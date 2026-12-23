@@ -1,4 +1,4 @@
-//! In the window: a locked or hidden layer's shapes are not picked by a click, a rubber band or Select All, the Layers menu opens the Layer Properties and Assign to
+//! Layers in the window: a locked or hidden layer's shapes are not picked by a click, a rubber band or Select All, the Layers menu opens the Layer Properties and Assign to
 //! Layer dialogs, and OK sends one `command.batch` that is one undo step. The pointer is given to egui as a person's would be, and what is checked is the document the commands
 //! changed.
 
@@ -10,8 +10,8 @@ use egui::{Key, Modifiers};
 use egui_kittest::kittest::{NodeT, Queryable};
 use serde_json::{Value, json};
 
-use crate::editing::{click_at, drag_with, edit_window, frame_of, key, shape_ids, three_shapes, type_text};
-use crate::saving::ctrl;
+use crate::edit::text::editing::{click_at, drag_with, edit_window, frame_of, key, shape_ids, three_shapes, type_text};
+use crate::files::saving::ctrl;
 use crate::support::{Rest, Window, press, run_command, window};
 
 fn centre(w: &Window, id: u32) -> (f64, f64) {
@@ -42,7 +42,7 @@ fn members(w: &Window, id: u32) -> Option<String> {
 }
 
 /// Whether the control named `name` is drawn and can be used.
-fn usable(w: &Window, name: &str) -> bool {
+pub(super) fn usable(w: &Window, name: &str) -> bool {
     w.state().element(name).unwrap_or_else(|| panic!("{name} is not drawn")).enabled
 }
 
@@ -121,6 +121,35 @@ fn a_shape_on_a_locked_or_hidden_layer_cannot_be_picked() {
     run_command(&mut w, "layer.set", json!({"layer": "Away", "visible": true}));
     run_command(&mut w, "edit.selectAll", json!({}));
     assert_eq!(selection(&w), [ids[0], ids[1], ids[2]]);
+}
+
+#[test]
+fn no_member_of_a_group_on_a_locked_layer_is_picked_though_the_member_is_on_no_layer() {
+    let mut w = edit_window([1280.0, 900.0]);
+    let ids = three_shapes(&mut w);
+    let first = centre(&w, ids[0]);
+    let group = selected_group(&mut w, &ids);
+    run_command(&mut w, "layer.add", json!({"name": "Held"}));
+    run_command(&mut w, "layer.assign", json!({"ids": [group], "layers": ["Held"]}));
+    assert_eq!(members(&w, ids[0]), None, "the member is on no layer of its own");
+    // Two clicks apart in time, so that they are not one double click.
+    let click_twice = |w: &mut Window| {
+        click_at(w, first.0, first.1);
+        for _ in 0..30 {
+            w.step();
+        }
+        click_at(w, first.0, first.1);
+    };
+    // The control: with nothing locked, the first click picks the group and the second its member.
+    run_command(&mut w, "edit.select", json!({"ids": []}));
+    click_twice(&mut w);
+    assert_eq!(selection(&w), [ids[0]]);
+    run_command(&mut w, "edit.select", json!({"ids": []}));
+    run_command(&mut w, "layer.set", json!({"layer": "Held", "lock": true}));
+    click_twice(&mut w);
+    assert!(selection(&w).is_empty(), "no click reaches a member of a group on a locked layer: {:?}", selection(&w));
+    drag_with(&mut w, (1.0, 7.5), (8.5, 5.0), egui::Modifiers::NONE);
+    assert!(selection(&w).is_empty(), "a selection net round the whole group selects nothing: {:?}", selection(&w));
 }
 
 #[test]
@@ -296,7 +325,7 @@ fn the_connector_tool_leaves_an_end_free_on_a_shape_whose_layers_allow_no_glue()
     run_command(&mut w, "tool.connector", json!({}));
     w.rest();
     drag_with(&mut w, (3.0, 6.0), (7.0, 6.0), egui::Modifiers::NONE);
-    let after = crate::editing::shape_ids(&w);
+    let after = crate::edit::text::editing::shape_ids(&w);
     assert_eq!(after.len(), 4, "a connector was added: {after:?}");
     let joins = connects(&w);
     assert_eq!(joins, [(after[3], Some(9), ids[0])], "the begin is glued and the end, on the shape whose layer takes no glue, is free: {joins:?}");
@@ -316,8 +345,8 @@ fn a_shape_deleted_leaves_a_connector_glued_to_it_that_is_on_a_locked_layer() {
     w.rest();
     click_on(&mut w, ids[0]);
     assert_eq!(selection(&w), [ids[0]]);
-    crate::editing::key(&mut w, egui::Key::Delete, egui::Modifiers::NONE);
-    let left = crate::editing::shape_ids(&w);
+    crate::edit::text::editing::key(&mut w, egui::Key::Delete, egui::Modifiers::NONE);
+    let left = crate::edit::text::editing::shape_ids(&w);
     assert_eq!(left, [ids[1], ids[2], connector], "the shape is gone and the locked connector stays");
 }
 
@@ -485,8 +514,8 @@ fn the_layers_menu_is_greyed_with_no_drawing_and_assign_needs_a_selection() {
     assert!(!usable(&w, "menu.LayerDialog"), "Assign to Layer... needs a selection");
 }
 
-/// R34 (d) as the owner ruled it, V42: Remove on a layer with shapes asks three ways. Cancel keeps the layer, and deleting the layer with its shapes deletes only those that
-/// are on that layer alone.
+/// R34 (d), V42: Remove on a layer with shapes asks three ways. Cancel keeps the layer, and deleting the layer with its shapes deletes only those
+/// that are on that layer alone.
 #[test]
 fn delete_with_shapes_keeps_a_shape_that_is_on_another_layer_too() {
     let mut w = edit_window([1280.0, 900.0]);
@@ -526,7 +555,7 @@ fn delete_with_shapes_keeps_a_shape_that_is_on_another_layer_too() {
 #[test]
 #[ignore = "writes pictures of the Layers dialogs to LAYERS_SHOTS, for a person to look at"]
 fn a_look_at_the_layers_dialogs() {
-    use crate::stencils::{Textures, paint, save_png};
+    use crate::stencils::stencils::{Textures, paint, save_png};
     let dir = std::path::PathBuf::from(std::env::var_os("LAYERS_SHOTS").expect("LAYERS_SHOTS names the folder to write to"));
     std::fs::create_dir_all(&dir).unwrap();
     for (size, wide) in [([1280.0_f32, 900.0], "wide"), ([640.0, 480.0], "narrow")] {
@@ -551,4 +580,52 @@ fn a_look_at_the_layers_dialogs() {
         shot(&w, "4-new-layer-refuses-a-name");
         assert_eq!(w.state().ui_panics(), 0);
     }
+}
+
+/// Enter in the box of a layer being renamed ends the typing, as the box of a sheet tab's name does, and the keyboard is then free for the New Layer dialog opened next.
+#[test]
+fn enter_ends_the_renaming_of_a_layer_and_a_new_layer_can_then_be_named() {
+    let mut w = edit_window([1280.0, 900.0]);
+    run_command(&mut w, "layer.add", json!({"name": "Walls"}));
+    run_command(&mut w, "window.layerProperties", json!({}));
+    press(&mut w, "layers.row.0.name");
+    press(&mut w, "layers.rename");
+    w.rest();
+    key(&mut w, Key::A, ctrl());
+    type_text(&mut w, "Doors");
+    key(&mut w, Key::Enter, Modifiers::NONE);
+    assert!(!drawn(&w, "layers.row.0.name_edit"), "the box is still open after Enter, and takes the keyboard back in every frame");
+    press_new(&mut w, "layers.new");
+    give_name(&mut w, "Roof");
+    assert_eq!(w.state().layer_properties_names(), ["Doors", "Roof"]);
+}
+
+/// A layer may be a part of a percent transparent, as a file or a program sets it. A look at it in Layer Properties and OK leave it so.
+#[test]
+fn ok_after_a_look_at_a_layer_keeps_a_transparency_that_is_no_whole_percent() {
+    let mut w = edit_window([1280.0, 900.0]);
+    run_command(&mut w, "layer.add", json!({"name": "Haze", "transparency": 0.335}));
+    let steps = w.state().session().history().unwrap().undo_len();
+    run_command(&mut w, "window.layerProperties", json!({}));
+    press(&mut w, "layers.row.0.name");
+    w.rest();
+    press(&mut w, "layers.ok");
+    w.rest();
+    assert_eq!(layers(&mut w)[0]["transparency"], json!(0.335), "OK rounded the transparency of a layer that was only looked at");
+    assert_eq!(w.state().session().history().unwrap().undo_len(), steps, "and made an undo step");
+}
+
+/// Escape in the box ends the typing alone: the dialog stays for the next Escape.
+#[test]
+fn escape_in_the_name_box_of_a_layer_ends_the_typing_and_leaves_the_dialog_open() {
+    let mut w = edit_window([1280.0, 900.0]);
+    run_command(&mut w, "layer.add", json!({"name": "Walls"}));
+    run_command(&mut w, "window.layerProperties", json!({}));
+    press(&mut w, "layers.row.0.name");
+    press(&mut w, "layers.rename");
+    w.rest();
+    key(&mut w, Key::Escape, Modifiers::NONE);
+    w.rest();
+    assert!(!drawn(&w, "layers.row.0.name_edit"), "the box is still open after Escape");
+    assert!(w.state().layer_properties_open(), "Escape in the box closed the whole dialog");
 }

@@ -1,3 +1,23 @@
+//! Undo and redo by whole-document snapshots.
+//!
+//! A step is the document as it was before an edit, and the edit's name. A document is a handful of shared lists (pages, masters, styles, themes) of
+//! `Arc`s, so a step costs one pointer for each list the edit did not write to, and for the one it did, the chunk pointers of that list, the chunk
+//! and the nodes on the way to what changed: not a copy of the document, and not of a page's shapes or connects.
+//!
+//! **The history is bounded by the bytes it holds as well as by steps** (`docs/commands/shapes.md`). Each step is **charged what it keeps that the
+//! next version does not** (`odgfile::hold::unshared_bytes`, priced as the save gate prices what the history holds), and the oldest steps are let go
+//! while the steps of a direction hold more than [`History::DEFAULT_BYTES`], whose doc gives the figure; the newest step is always kept. When steps
+//! were let go for their bytes, **an undo past the ones that are left is refused in words** ([`History::undo_refusal`]): nothing is lost silently.
+
+mod selected;
+
+pub(crate) use selected::Selected;
+
+use std::sync::Arc;
+
+use diacraft_doc::Document;
+
+use super::Session;
 
 /// One step: the document before an edit, what the edit was called, what was selected for it if its Undo selects that again, and what the step keeps that the next version does not.
 #[derive(Clone, Debug)]
@@ -6,6 +26,8 @@ struct Step {
     doc: Arc<Document>,
     bytes: u64,
     selected: Option<Selected>,
+    /// The title a Save As gave after this step's document was made: the document is called it when it is the drawing again.
+    named: Option<Arc<str>>,
 }
 
 /// The undo and redo steps of a document.
@@ -35,6 +57,21 @@ impl History {
     /// Most undo steps (and most redo steps) kept: the oldest go first.
     pub const DEFAULT_LIMIT: usize = 1_000;
 
+    /// Most bytes the undo steps hold (and the redo steps, each alone): 192 MiB.
+    ///
+    /// A count of steps says nothing of memory: an edit that rewrites 5,000 members of a group (a member moved past the group's edge, the group
+    /// refitted) leaves a step of about 20 MB of address space, which the price puts at about 41 MB (four such steps were priced
+    /// 164,608,634 bytes), and a move of 4,096 shapes about 16 MB, so 1,000 such steps are 16 to 41 GB.
+    ///
+    /// **The figure comes from the 3 GB** of address space a drawing is held to (`docs/diacraft-format.md` 6.4; the child tests run under
+    /// `ulimit -v 3000000`, 2.86 GiB). Beside the history the process holds the **model**, up to 960 MiB at the open of a `.diacraft` (1,344 MiB with
+    /// no pictures; an edit grows it, to the figure of an edit); a **save**, which holds the model a second time and what a read holds beside it (the
+    /// writer's gate counts them against 2.9 GB, with the history's measured bytes among them); the **snap reads** and indexes of a page (a few tens
+    /// of MiB at the most a page holds); and the **render** (a frame of the window, 64 MiB at 4k, and the paths and glyphs it keeps, a few hundred
+    /// MiB). The history is two directions, each bounded alone: 2 x 192 MiB = 384 MiB. 960 (model) + 384 (history) + 960 (a save's second model) +
+    /// 300 (render and snap) is 2.54 GiB, under the 2.86 GiB of the child tests (a drawing of more is held by the figure of an edit and the save's
+    /// own peak check, which refuse in words), with about 0.3 GiB to spare for the allocator, the stacks and a save's package. A step of the worst
+    /// edit the commands allow (5,000 shapes of 4 KB: 20 MB) leaves room for 9 steps in a direction.
     pub const DEFAULT_BYTES: u64 = 192 * 1024 * 1024;
 
     /// The fewest steps any history keeps, whatever limit it is given.
@@ -62,6 +99,8 @@ impl History {
     }
 
     /// Most bytes the steps of a direction may hold.
+    #[cfg_attr(not(test), expect(dead_code, reason = "read by the engine's tests"))]
+    fn byte_limit(&self) -> u64 {
         self.byte_limit
     }
 
@@ -114,6 +153,7 @@ impl History {
     }
 
     /// Why there is nothing to redo, in words (see [`History::undo_refusal`]).
+    pub(crate) fn redo_refusal(&self) -> String {
         if self.redo_cut {
             format!("the farther steps were let go to keep the history within {}, and nothing beyond them can be redone", size_words(self.byte_limit))
         } else {
@@ -136,6 +176,14 @@ impl History {
         self.redo.last().map(|s| &s.doc)
     }
 
+    /// Save As called the document `title`, and is no step: each document the steps hold is called that when it is the drawing again. A title set by a later edit is a step of its own, and
+    /// its undo gives this one back.
+    pub(crate) fn name_documents(&mut self, title: &Arc<str>) {
+        for step in self.undo.iter_mut().chain(&mut self.redo) {
+            step.named = Some(Arc::clone(title));
+        }
+    }
+
     /// Records an edit named `label` that started from `before`, and left a step that holds `bytes`. A new edit ends the redo steps.
     pub(crate) fn record(&mut self, label: Arc<str>, before: Arc<Document>, bytes: u64) {
         self.record_selected(label, before, bytes, None);
@@ -145,7 +193,7 @@ impl History {
     pub(crate) fn record_selected(&mut self, label: Arc<str>, before: Arc<Document>, bytes: u64, selected: Option<Selected>) {
         let bytes = bytes.saturating_add(selected_bytes(selected.as_ref()));
         self.undo_bytes = self.undo_bytes.saturating_add(bytes);
-        self.undo.push(Step { label, doc: before, bytes, selected });
+        self.undo.push(Step { label, doc: before, bytes, selected, named: None });
         self.redo.clear();
         self.redo_bytes = 0;
         self.redo_cut = false;
@@ -160,9 +208,9 @@ impl History {
         // What was selected goes with the step to the other direction, so that an Undo after the Redo finds it again.
         let redo_bytes = redo_bytes.saturating_add(selected_bytes(step.selected.as_ref()));
         self.redo_bytes = self.redo_bytes.saturating_add(redo_bytes);
-        self.redo.push(Step { label: Arc::clone(&step.label), doc: current, bytes: redo_bytes, selected: step.selected });
+        self.redo.push(Step { label: Arc::clone(&step.label), doc: current, bytes: redo_bytes, selected: step.selected, named: None });
         self.trim();
-        Some((step.label, step.doc))
+        Some((step.label, titled(step.doc, step.named.as_ref())))
     }
 
     /// Puts again the newest redo step: the mirror of [`History::undo`].
@@ -171,9 +219,16 @@ impl History {
         self.redo_bytes = self.redo_bytes.saturating_sub(step.bytes);
         let undo_bytes = undo_bytes.saturating_add(selected_bytes(step.selected.as_ref()));
         self.undo_bytes = self.undo_bytes.saturating_add(undo_bytes);
-        self.undo.push(Step { label: Arc::clone(&step.label), doc: current, bytes: undo_bytes, selected: step.selected });
+        self.undo.push(Step { label: Arc::clone(&step.label), doc: current, bytes: undo_bytes, selected: step.selected, named: None });
         self.trim();
-        Some((step.label, step.doc))
+        Some((step.label, titled(step.doc, step.named.as_ref())))
+    }
+
+    /// Lets go of the redo steps and gives their documents, for the session to take from its count what they free ([`Session::drop_redo_steps`]).
+    pub(crate) fn drop_redo(&mut self) -> Vec<Arc<Document>> {
+        self.redo_bytes = 0;
+        self.redo_cut = false;
+        self.redo.drain(..).map(|step| step.doc).collect()
     }
 
     /// Lets go of the oldest `n` undo steps (fewer if there are not so many), whatever they hold: what the session's count of the memory it holds decided before an edit was made
@@ -182,6 +237,13 @@ impl History {
         let n = n.min(self.undo.len());
         let gone: u64 = self.undo.drain(..n).fold(0, |sum, step| sum.saturating_add(step.bytes));
         self.undo_bytes = self.undo_bytes.saturating_sub(gone);
+    }
+
+    /// Lets go of every step of both directions, to make room for the drawing: an undo then says so.
+    pub(crate) fn let_go_of_all(&mut self) {
+        self.drawing_cut |= !self.undo.is_empty();
+        (self.undo, self.redo, self.cut) = (Vec::new(), Vec::new(), Vec::new());
+        (self.undo_bytes, self.redo_bytes) = (0, 0);
     }
 
     /// Notes that undo steps were let go of to keep the drawing within its memory: an undo that finds none says so ([`History::undo_refusal`]).
@@ -233,9 +295,35 @@ impl History {
     }
 }
 
+impl Session {
+    /// Lets go of the redo steps of the open document. It is for a frontend that takes back a step it made itself because the whole of it netted nothing (a slider dragged back to
+    /// where its drag began): `edit.undo`, a person's way, keeps the step to redo, and this is not a command, so it is not journaled. Nothing else changes.
+    pub fn drop_redo_steps(&mut self) {
+        let Some(state) = self.state.as_mut() else { return };
+        let cut = state.history.drop_redo();
+        Session::credit_history_cut(state, None, &self.shadow, cut, false);
+        // A cache of the session may still hold parts of what went (the reader index remembers a page), which the release above leaves in the count: it says that it may
+        // be over what is held, and is made again whole when it passes the figure.
+        state.held.drifted = true;
+        self.publish_held();
+    }
+}
+
 impl Default for History {
     fn default() -> Self {
         History::with_limits(History::DEFAULT_LIMIT, History::DEFAULT_BYTES)
+    }
+}
+
+/// `doc` called `title`, and `doc` itself when it is called that already or no title is given.
+fn titled(doc: Arc<Document>, title: Option<&Arc<str>>) -> Arc<Document> {
+    match title {
+        Some(title) if doc.title != *title => {
+            let mut copy = Document::clone(&doc);
+            copy.title = Arc::clone(title);
+            Arc::new(copy)
+        }
+        _ => doc,
     }
 }
 
@@ -249,6 +337,7 @@ fn size_words(bytes: u64) -> String {
 fn selected_bytes(selected: Option<&Selected>) -> u64 {
     selected.map_or(0, Selected::bytes)
 }
+
 /// Lets the oldest of `steps` go while what they hold (`held`) is past `allowed`; the newest stays. Says in `cut` that steps went for their bytes, and gives their documents to `out`.
 fn shed(steps: &mut Vec<Step>, held: &mut u64, cut: &mut bool, allowed: u64, out: &mut Vec<Arc<Document>>) {
     let mut dropped = 0;
@@ -265,3 +354,13 @@ fn shed(steps: &mut Vec<Step>, held: &mut u64, cut: &mut bool, allowed: u64, out
 }
 
 #[cfg(test)]
+#[path = "../../../../unit-tests/crates/engine/src/session/history/tests.rs"]
+mod tests;
+
+#[cfg(any(test, feature = "test-support"))]
+#[path = "../../../../unit-tests/crates/engine/src/session/history/probes.rs"]
+mod probes;
+
+#[cfg(any(test, feature = "test-support"))]
+#[path = "../../../../unit-tests/crates/engine/src/session/history/fixtures.rs"]
+mod fixtures;

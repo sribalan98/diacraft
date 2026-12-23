@@ -46,6 +46,8 @@ pub(super) struct Settled {
     /// Whether the file is in the store now.
     pub exists: bool,
     pub landing: Landing,
+}
+
 impl Destination {
     /// `to` of a call: `favorites`, a file name, or `{new: name}`.
     pub(super) fn of(p: &Value, cmd: &str) -> Result<Destination> {
@@ -60,8 +62,6 @@ impl Destination {
             _ => Err(bad(cmd, SHAPE)),
         }
     }
-}
-
 }
 
 /// Settles the file `to` names: it must be there for a name and for Favorites when one is, and must not be there for a new one.

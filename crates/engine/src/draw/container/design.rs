@@ -1,20 +1,21 @@
-//! A design on a container: making a container of a design, putting a design on a container that has another look and taking it off
-//! again. The drawing of each design is `stencil::container::designs`; what moves between the shapes here is the heading's words and their formatting.
+//! A design on a container: making a container of a design, putting a design on a container of another look and taking it off again
+//! (`docs/commands/containers.md` "The looks"). The drawing of each design is
+//! `stencil/families/drawn/container/designs.rs`; what moves between the shapes here is the heading's words and their formatting.
 //!
-//! * The words move with the look. A container of an older style holds its heading as its own text; a design holds it on its title member. A change between the two moves the
-//!   text, its fields, its `Character`, `Paragraph` and `Tabs` rows and the text cells a person set (margins, background, direction), and nothing else of the person's is written. The design's ink
-//!   goes on the rows that have no colour of their own or the old design's, and goes with the design when it is taken off, so a colour a person chose stays. The heading's alignment is the style's, as
-//!   it is between older styles. A heading with a field that reads the container's own cells is refused a design in words, since the field would read the title member's after the move; a design's title
-//!   with a field that reads the title's own cells is refused an older style the same way.
-//! * What a change replaces. A change to a design, or from one, draws the members again: what a person changed on a drawn member (its fill, its line) is replaced, as a style
-//!   replaces a container's own look. The members keep their `ID`s where the new look has a part for them (the title always does), a member that goes is unglued, and the members a person's own
-//!   shapes are (none the program makes) stay. A group that holds such a shape is not made an older style, which would take the shape with it.
+//! An older style holds its heading as the container's own text, and a design holds it on its title member. A change between the two moves the text,
+//! its fields, its `Character`, `Paragraph` and `Tabs` rows and the text cells a person set, and draws the members again: they keep their `ID`s where
+//! the new look has a part for them, a member that goes is unglued, and a person's own shapes among them stay. A heading whose field reads the cells
+//! of the shape that would lose it is refused the change in words.
+
+mod ids;
+
+pub(super) use ids::{Ids, new_container};
 
 use std::collections::{BTreeSet, HashSet};
 use std::sync::Arc;
 
 use diacraft_doc::{
-    Cell, CellAddr, CellName, Document, FormulaSlot, Owner, RowKey, Section, Shape, ShapeList, ShapeRef, ShapeType, SheetRef, Text, TextPart, Value,
+    Cell, CellAddr, CellName, Document, FormulaSlot, Owner, RowKey, Section, Shape, ShapeList, ShapeRef, ShapeType, SheetRef, Text, Value,
 };
 use diacraft_formula::{Expr, parse};
 
@@ -23,9 +24,6 @@ use crate::draw::text_edit::shows_something;
 use crate::draw::{Problem, shape_mut};
 use crate::stencil::container::designs::{self, Design, PART_ROW, Parts, TITLE_PART, UNIT_INCHES};
 use crate::stencil::container::{HEADING_ROW, STYLE_ROW, Side, StyleSpec, look};
-
-/// The most members a design makes: the caps of a page and the budgets count them.
-pub const MAX_DESIGN_MEMBERS: usize = 16;
 
 /// The sections that make a heading's text and its look.
 const TEXT_SECTIONS: [&str; 4] = ["Character", "Paragraph", "Field", "Tabs"];
@@ -113,12 +111,12 @@ fn part_of(shape: &Shape) -> Option<String> {
     user_text(shape, PART_ROW)
 }
 
-/// The drawn members the design container `shape` holds, which a change to a design takes the places of ([`apply`]). 0 for a shape that is no design's.
-pub(super) fn drawn_members(shape: &Shape) -> usize {
+/// The `ID`s of the drawn members the design container `shape` holds, which a change to a design takes the places of ([`apply`]). None for a shape that is no design's.
+pub(super) fn drawn_members(shape: &Shape) -> Vec<u32> {
     if shape.kind != ShapeType::Group || design_of(shape).is_none() {
-        return 0;
+        return Vec::new();
     }
-    shape.children.iter().filter(|member| part_of(member).is_some()).count()
+    shape.children.iter().filter(|member| part_of(member).is_some()).map(|member| member.id).collect()
 }
 
 /// The place among the members of the design container `shape` of the member that holds its words.
@@ -311,23 +309,6 @@ pub(super) fn work_out(doc: &mut Document, page: u32, at: usize) -> Result<(), P
     crate::draw::settle::settle_cells(doc, page, to_work_out)
 }
 
-/// `ID`s for new members: above every `ID` of the page and the session's mark.
-pub(super) struct Ids {
-    last: u32,
-}
-
-impl Ids {
-    pub(super) fn above(last: u32) -> Ids {
-        Ids { last }
-    }
-
-    /// The highest `ID` given.
-    pub(super) fn highest(&self) -> u32 {
-        self.last
-    }
-
-    fn next(&mut self) -> Result<u32, Problem> {
-pub(super) fn new_container(parts: &Parts<'_>, centre: (f64, f64), margin: f64, resize: u8, heading: &str, ids: &mut Ids) -> Result<Shape, Problem> {
 /// The members of the design container `container` that are not parts of a design: a person's own.
 fn own_members(container: &Shape) -> Vec<Arc<Shape>> {
     container.children.iter().filter(|m| part_of(m).is_none()).cloned().collect()
@@ -477,7 +458,5 @@ pub(super) fn side_after(now: Side, old: Option<&Design>, new: Option<&Design>) 
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-}
+#[path = "../../../../../unit-tests/crates/engine/src/draw/container/design/tests.rs"]
+mod tests;

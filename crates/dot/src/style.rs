@@ -71,4 +71,5 @@ fn items(text: &str) -> impl Iterator<Item = &str> {
 }
 
 #[cfg(test)]
+#[path = "../../../unit-tests/crates/dot/src/style/tests.rs"]
 mod tests;

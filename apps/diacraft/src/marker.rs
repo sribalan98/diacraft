@@ -1,25 +1,20 @@
-//! What a start remembers about graphics tests that never returned (public issue #17).
+//! What a start remembers about graphics tests that never returned.
 //!
-//! A graphics driver that crashes the process, or blocks inside a call, while [`graphics::probe`](crate::graphics::probe) tests an adapter ends the start with nothing said, and
-//! the next start tests the same adapter and ends the same way: the report was a Windows 10 laptop whose log stopped after the list of adapters, with Intel UHD Graphics through
-//! Vulkan first in the order. The tries of [`fallback`](crate::fallback) only help when a try *returns* an error. So the start remembers across starts:
+//! A driver that crashes the process or blocks while [`graphics::probe`](crate::graphics::probe) tests an adapter ends the start with nothing
+//! said, and the next start would test the same adapter and end the same way: the tries of [`fallback`](crate::fallback) help only when a try
+//! returns an error. So a start writes a [`Marker`] before each test ([`Store::begin`]), locked while the test runs and removed when it returns
+//! ([`Marker::done`]). The next start ([`Store::open`]) puts the adapter of a marker it can lock, a start that is gone, on the left-out list,
+//! which every try leaves out ([`Memory`](crate::graphics::Memory)). A marker it cannot lock belongs to a start still running, such as several
+//! drawings opened at once from the file manager, and is not blamed. `docs/architecture.md` gives the files and the list's limits.
 //!
-//! - **A marker** ([`Store::begin`]): before an adapter is tested a small file, `graphics-testing.<process id>.txt`, is written in the settings folder (`%AppData%\diacraft` on
-//!   Windows, next to `logs`) and flushed to the disk. It names the adapter (its [`Key`]: name and back end) and DiaCraft's version, and is removed when the test returns
-//!   ([`Marker::done`]), pass or fail. It is **locked** while the test runs, so a start that finds a marker can tell whose it is: one it can lock belongs to a start that is gone
-//!   (the process died, the driver hung and the person ended it, the machine went down); one it cannot lock belongs to a start that is still running, as when several
-//!   drawings are opened from the file manager at once, and is not blamed on anything.
-//! - **The left-out list** (`graphics-left-out.txt`): at the next start ([`Store::open`]) the adapter a marker of a gone start names is added to the list, with a line in the
-//!   log, and every try of the start leaves out the adapters of the list ([`Memory`](crate::graphics::Memory)). The list also takes an adapter whose test timed out in this
-//!   start ([`Store::leave_out`]). It holds at most [`MOST_LEFT_OUT`] adapters, lasts until DiaCraft's version changes (a newer build may have mended the driver's trouble) or the
-//!   person starts `diacraft --reset-graphics` ([`Store::reset`]), and is never trusted: a file that is too long, not text, from another version or not ours is ignored with a
-//!   line in the log, and a folder that cannot be written is a line in the log too. **None of this can stop a start.**
-//!
-//! A run with `DIACRAFT_NO_PREFS` (or no settings folder) keeps nothing on the disk: [`Store::default`] reads and writes no file, and what a start leaves out lives in its
-//! [`Memory`](crate::graphics::Memory) alone.
-//!
-//! The files are text: [`HEADER`], a `version` line and one `testing <back end> <name>` (a marker) or `left-out <back end> <name>` line for each adapter. The reading and writing of that
-//! text ([`format_file`], [`parse_file`]) is plain and tested without a disk.
+//! None of this can stop a start: a file that is no use, or a folder that cannot be written, is a line in the log.
+
+mod store;
+
+pub use store::{HEADER, LEFT_OUT_FILE, MARKER_PREFIX, MARKER_SUFFIX, MOST_LEFT_OUT, Parsed, Store, describe, format_file, parse_file};
+
+use std::fs::{self, File};
+use std::io;
 use std::path::{Path, PathBuf};
 
 /// The marker of a test that is running ([`Store::begin`]). Dropped without [`Marker::done`] it stays on the disk, as a crash leaves it (its lock goes with the handle).
@@ -37,6 +32,7 @@ impl Marker {
             }
             drop(file);
         }
+    }
 }
 
 /// Removes `path`; a file that is not there is removed already.
@@ -44,8 +40,5 @@ fn remove(path: &Path) -> Result<(), String> {
     match fs::remove_file(path) {
         Err(e) if e.kind() != io::ErrorKind::NotFound => Err(format!("{} could not be removed: {e}", path.display())),
         _ => Ok(()),
-    }
-}
-
     }
 }

@@ -1,69 +1,23 @@
-//! An element-level comparison of two OpenDocument packages (design, "Order of work" step 3): which parts are the same bytes, which differ
-//! in bytes only, and, in each XML part whose tree differs, which elements were added, removed, moved or changed, each named by its path
-//! (`/office:document-content/office:body/office:drawing/draw:page[2]/draw:custom-shape[7]`), and which changed in white space alone.
+//! An element-level comparison of two OpenDocument packages ([`diff_packages`]): which entries are the same bytes, which differ in bytes only, and,
+//! in each XML part whose tree differs, which elements were added, removed, moved or changed, each named by its path
+//! (`/office:document-content/office:body/office:drawing/draw:page[2]/draw:custom-shape[7]`) and its label, and which changed in white space alone.
 //!
-//! # What is compared
-//!
-//! * **Entries** by exact name: those only in the second are `added`, those only in the first `removed`, files in both with the same
-//!   bytes are `identical`. A file in both whose compression method differs is in `methods_changed`; entries in both that lie in another
-//!   order in the file make `order_changed`; entries in both whose headers say something else, besides where they lie (the versions, the
-//!   flags, the time or the date, the attributes, the extra field of either header, or the row's comment), are in `headers_changed`, with
-//!   what changed, as an edited save must keep them. **One flag is the writer's own on an entry whose bytes differ**: the
-//!   data descriptor's bit (bit 3). A save that changes an entry writes it under headers that state its sizes and checksum, and no descriptor
-//!   (valid ZIP, the sizes are known: [`ArchiveWriter::replace`](diacraft_container::zip::ArchiveWriter::replace)), so a descriptor the file had
-//!   goes with the entry's old bytes and is no change of the header (census: 16 of 19 real templates carry one on their manifest). On
-//!   an entry whose bytes are the same the bit is compared like the rest, since a copy that gives it up has rewritten the header.
-//! * **XML parts** (a name that ends in `.xml` or `.rdf`) whose bytes differ are parsed, each side within the container's XML limits and
-//!   this crate's [`Limits::max_xml_bytes`], and compared as trees. Equal trees (written differently: quotes, a declaration, references)
-//!   put the part in `bytes_only`; a part that does not parse on either side is in `unparsed` with the XML class. Any other part whose
-//!   bytes differ is in `bytes_only` (a picture, the thumbnail).
-//!
-//! # How two trees are compared
-//!
-//! Names are compared as written, prefixes included, and attributes by name as written; a round trip keeps both. Each element of each tree
-//! is given, in one pass from the leaves up, a 128-bit digest of everything in it (its name, its attributes in order, and its children in
-//! order, text, CDATA, comments and instructions included), and two elements with equal digests are taken as equal. Then the walk starts
-//! at the two roots and goes down only where digests differ, once for each pair of elements:
-//!
-//! 1. The pair's own attributes: each added, removed or changed attribute is named in an [`ElementChange`]; the same attributes in another
-//!    order make it `reordered`.
-//! 2. The pair's own content: its text, CDATA, comments and instructions in order, white-space-only text left out, make `text` when they
-//!    differ; when they do not and the white-space-only text does, the element is listed in `whitespace` and not in `changed`.
-//! 3. The pair's child elements: the longest run of equal children at the front and at the back is set aside. Of the children between, those
-//!    equal to one on the other side are matched (in order, by digest); those of them outside the longest run that keeps its order are
-//!    `moved`, each with its path before and after. The children left are matched by name, the k-th left of a name with the k-th left of
-//!    that name on the other side, and each such pair is walked in turn; a child with no partner is `added` or `removed`, with its whole
-//!    content, and nothing under it is listed.
-//!
-//! A pair whose digests differ always lists something: when nothing above applies, its text and child elements are where they were but
-//! interleaved otherwise, which is listed as `whitespace` when only white-space-only text moved and as a change of `text` otherwise.
-//!
-//! A path names each element from the root by its name as written and, where its parent has more than one child element of that name, its
-//! place among them from 1 (`draw:page[2]`). A path of the first package is given for what was removed or changed, and of the second for
-//! what was added; a move gives both. The two numberings differ where elements were added or removed before.
-//!
-//! Each path, and each attribute named, also has a **label** for a report that a person who must not see the file reads: the
-//! same steps and places, each name resolved by its namespace URI (never by the prefix the file wrote) and shown under that namespace's own
-//! prefix when the specs record it, and `(unlisted)` otherwise (`vocab.rs`). So `<d:rect>` with `d` bound to the drawing namespace is
-//! labelled `draw:rect`, and `<draw:MyPassword>` is labelled `(unlisted)`.
-//!
-//! **The digests are no defence against a file made to fool them.** They are SipHash with fixed keys, which anyone can collide on purpose
-//! with about 2^64 work, and two subtrees with equal digests are taken as equal unchecked. The bytes of a part are compared before any
-//! digest, so a collision cannot make two different parts the same; at worst it hides which element of a part already listed changed. The
-//! comparison is a tool for tests and harnesses, and never a security decision.
-//!
-//! # What it costs
-//!
-//! Each tree is walked once for its digests (each element, attribute and text once) and the comparison visits each element at most once
-//! as a child of a pair it walks, so the work is linear in the two parts, however deep, however many siblings follow a change, and however
-//! much white space there is; the longest ordered run of the matched children costs `k log k` for `k` of them. [`DiffWork`] counts each loop
-//! in its units. Lists are capped: at most [`Limits::max_diff_entries`] entries are listed over the whole comparison, and the counts of
-//! each part ([`DiffCounts`]) say how many there were; a path is cut at [`MAX_PATH_BYTES`] and each name in it at [`MAX_PATH_NAME_BYTES`].
+//! It is a tool for tests and harnesses, and never a security decision. [`PackageDiff`] says what is compared, [`diff_packages`] how two trees are
+//! compared, [`ElementPath`] what a path and its label are, and [`DiffWork`] what a comparison costs.
 
-use std::collections::hash_map::DefaultHasher;
-use std::collections::{HashMap, VecDeque};
+mod digest;
+mod element_path;
+mod flat;
+mod part_diff;
+mod report;
+mod side;
+mod walk;
+
+pub use element_path::ElementPath;
+pub use part_diff::{DiffCounts, PartDiff};
+
+use std::collections::HashMap;
 use std::fmt::Write as _;
-use std::hash::{Hash, Hasher};
 
 use diacraft_container::Work;
 use diacraft_container::xml::{self, El, Node};
@@ -74,6 +28,10 @@ use crate::limits::{Limits, MAX_PATH_BYTES, MAX_PATH_NAME_BYTES};
 use crate::ns::{self, Flow};
 use crate::package::{self, Package};
 use crate::vocab;
+use digest::Digest;
+use flat::Flat;
+use report::Report;
+use side::Side;
 
 /// The most attribute names one [`ElementChange`] lists; `attribute_count` says how many changed.
 const MOST_ATTRIBUTES: usize = 32;
@@ -81,7 +39,25 @@ const MOST_ATTRIBUTES: usize = 32;
 /// The general-purpose flag of a data descriptor (APPNOTE 4.4.4, bit 3): the sizes and the checksum follow the data.
 const FLAG_DESCRIPTOR: u16 = 0x0008;
 
+// ------------------------------------------------------------------------------------------------------------------------ the paths
+
+/// No parent.
+const NONE: usize = usize::MAX;
+
 /// What differs between two packages, as [`diff_packages`] finds it.
+///
+/// * **Entries** by exact name: those only in the second are `added`, those only in the first `removed`, and files in both with
+///   the same bytes are `identical`. A file in both whose compression method differs is in `methods_changed`; entries in both that lie in another
+///   order in the file make `order_changed`; entries in both whose headers say something else, besides where they lie, are in `headers_changed`, with
+///   what changed, as an edited save must keep them. **One flag is the writer's own on an entry whose bytes differ**: the data descriptor's bit
+///   (bit 3). A save that changes an entry writes it under headers that state its sizes and checksum, and no descriptor
+///   ([`ArchiveWriter::replace`](diacraft_container::zip::ArchiveWriter::replace)), so a descriptor the file had goes with the entry's old bytes and
+///   is no change of the header (most real templates carry one on their manifest). On an entry whose bytes are the same the bit is compared like the
+///   rest, since a copy that gives it up has rewritten the header.
+/// * **XML parts** (a name that ends in `.xml` or `.rdf`) whose bytes differ are parsed, each side within the container's XML limits and
+///   [`Limits::max_xml_bytes`], and compared as trees. Equal trees (written differently: quotes, a declaration, references) put the part in
+///   `bytes_only`; a part that does not parse on either side is in `unparsed` with the XML class. Any other part whose bytes differ is in
+///   `bytes_only` (a picture, the thumbnail).
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct PackageDiff {
     /// Files in both packages with the same bytes.
@@ -113,7 +89,6 @@ pub struct HeaderChange {
     pub fields: Vec<&'static str>,
 }
 
-/// An element's path, as written, and its label for a report (see the module documentation).
 /// An XML part that could not be compared as a tree, and the XML class of why.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Unparsed {
@@ -121,17 +96,12 @@ pub struct Unparsed {
     pub class: &'static str,
 }
 
-    fn is_empty(&self) -> bool {
-        self.counts == DiffCounts::default()
-    }
-}
-
 /// An element whose own attributes or content differ.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ElementChange {
     /// Its path in the first tree, as written.
     pub path: String,
-    /// The path's label (see the module documentation).
+    /// The path's label (see [`ElementPath`]).
     pub label: String,
     /// The attributes added, removed or changed, by name as written: those of the first in their order, then those only in the second. At
     /// most 32 are named, each cut as a path's names are.
@@ -156,6 +126,11 @@ pub struct Moved {
 }
 
 /// What a comparison cost, in the units each loop walks. Every field only grows.
+///
+/// Each tree is walked once for its digests, and the comparison visits each element at most once as a child of a pair it walks, so the work is linear
+/// in the two parts, however deep, however many siblings follow a change, and however much white space there is; the longest ordered run of `k`
+/// matched children costs `k log k`. Lists are capped: at most [`Limits::max_diff_entries`] entries are listed over the whole comparison, the counts
+/// of each part ([`DiffCounts`]) say how many there were, and a path is cut at [`MAX_PATH_BYTES`] and each name in it at [`MAX_PATH_NAME_BYTES`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct DiffWork {
     /// Reading the two packages and parsing their XML parts: the container's counts.
@@ -181,7 +156,7 @@ pub struct DiffWork {
 struct Seg<'t> {
     parent: usize,
     name: &'t str,
-    /// The element's label (see the module documentation).
+    /// The element's label (see [`ElementPath`]).
     label: &'static str,
     ordinal: usize,
     indexed: bool,
@@ -211,6 +186,25 @@ impl PackageDiff {
 }
 
 /// Compares the packages in `a` and `b`, read within `limits`. Either that does not read is the error it gives ([`Package::read`]).
+///
+/// Names are compared as written, prefixes included, and attributes by name as written. Each element of each tree is given, in one pass from the
+/// leaves up, a 128-bit digest of everything in it (its name, its attributes in order, and its children in order, text, CDATA, comments and
+/// instructions included), and two elements with equal digests are taken as equal. The walk starts at the two roots and goes down only where digests
+/// differ, once for each pair of elements:
+///
+/// 1. the pair's own attributes: each added, removed or changed attribute is named in an [`ElementChange`], and the same attributes in another order
+///    make it `reordered`;
+/// 2. the pair's own content, white-space-only text left out, makes `text` when it differs; when it does not and the white-space-only text does, the
+///    element is listed in `whitespace` and not in `changed`;
+/// 3. the pair's child elements: the longest run of equal children at the front and at the back is set aside. Of the children between, those equal to
+///    one on the other side are matched by digest, in order, and those outside the longest run that keeps its order are `moved`. The children left
+///    are matched by name, the k-th of a name with the k-th of that name on the other side, and each pair is walked in turn; a child with no partner
+///    is `added` or `removed` with its whole content, and nothing under it is listed.
+///
+/// A pair whose digests differ always lists something: when nothing above applies, its text and children are interleaved otherwise, which is
+/// `whitespace` when only white-space-only text moved and a change of `text` otherwise. **The digests are no defence against a file made to fool
+/// them**: SipHash with fixed keys collides on purpose with about 2^64 work. The bytes of a part are compared before any digest, so a collision
+/// cannot make two different parts the same; at worst it hides which element of a part already listed changed.
 pub fn diff_packages(a: &[u8], b: &[u8], limits: &Limits) -> Result<PackageDiff, OdgError> {
     diff_packages_counted(a, b, limits, &mut DiffWork::default())
 }
@@ -305,8 +299,8 @@ fn is_xml_name(name: &str) -> bool {
 }
 
 /// One side's part `name` parsed: the tree, or the XML class of why not. Its bytes are added to that side's total first, which may not pass
-/// [`Limits::max_xml_bytes`]. The manifest is read as the package reader reads it, with a DOCTYPE of an external id alone allowed (ruling
-///); every other part is not.
+/// [`Limits::max_xml_bytes`]. The manifest is read as the package reader reads it, with a DOCTYPE of an external id alone allowed;
+/// every other part is not.
 fn parse_side(name: &str, bytes: &[u8], parsed: &mut u64, limits: &Limits, work: &mut DiffWork) -> Result<Result<El, &'static str>, OdgError> {
     *parsed = parsed.saturating_add(bytes.len() as u64);
     if *parsed > limits.max_xml_bytes {
@@ -317,16 +311,6 @@ fn parse_side(name: &str, bytes: &[u8], parsed: &mut u64, limits: &Limits, work:
 }
 
 // ------------------------------------------------------------------------------------------------------------------------ the digests
-
-struct Flat<'t> {
-    els: Vec<&'t El>,
-    digest: Vec<u128>,
-    size: Vec<usize>,
-    /// Each element's label, and its attributes' labels, the attributes of the element at `i` from `attr_start[i]` on, in their order.
-    labels: Vec<&'static str>,
-    attr_labels: Vec<&'static str>,
-    attr_start: Vec<usize>,
-}
 
 /// The labels of every element of `root` and of every attribute, in document order, which is the order of [`flatten`]: one walk that
 /// resolves each name by its namespace ([`crate::ns::walk`]), one look at the vocabulary for each name.
@@ -350,20 +334,6 @@ fn label_tree(root: &El, work: &mut DiffWork) -> (Vec<&'static str>, Vec<&'stati
     (labels, attr_labels, attr_start)
 }
 
-/// Whether text is white space only, as XML defines it.
-fn is_blank(text: &str) -> bool {
-    text.bytes().all(|b| matches!(b, b' ' | b'\t' | b'\n' | b'\r'))
-}
-struct Digest(DefaultHasher, DefaultHasher);
-
-impl Digest {
-    fn new() -> Digest {
-    fn put<T: Hash + ?Sized>(&mut self, value: &T) {
-        value.hash(&mut self.0);
-        value.hash(&mut self.1);
-    }
-
-    fn finish(&self) -> u128 {
 /// The tree of `root` flattened, with every element's digest, from the leaves up.
 fn flatten<'t>(root: &'t El, work: &mut DiffWork) -> Flat<'t> {
     let mut els: Vec<&'t El> = Vec::new();
@@ -435,20 +405,6 @@ fn flatten<'t>(root: &'t El, work: &mut DiffWork) -> Flat<'t> {
     Flat { els, digest, size, labels, attr_labels, attr_start }
 }
 
-impl<'t> Flat<'t> {
-    fn el(&self, i: usize) -> Option<&'t El> {
-        self.els.get(i).copied()
-    }
-
-    fn digest(&self, i: usize) -> u128 {
-    fn label(&self, i: usize) -> &'static str {
-    fn attr_label(&self, i: usize, j: usize) -> &'static str {
-    fn children(&self, i: usize) -> Vec<usize> {
-// ------------------------------------------------------------------------------------------------------------------------ the paths
-
-/// No parent.
-const NONE: usize = usize::MAX;
-
 /// `name` cut to at most `most` bytes at a character's end, with `…` when it was cut.
 fn cut(name: &str, most: usize) -> String {
     if name.len() <= most {
@@ -517,23 +473,6 @@ fn places<'t>(flat: &Flat<'t>, children: &[usize]) -> Vec<(usize, bool)> {
 
 // ------------------------------------------------------------------------------------------------------------------------ the walk
 
-/// One side of the walk: its tree and its path steps.
-struct Side<'f, 't> {
-    flat: &'f Flat<'t>,
-    segs: Vec<Seg<'t>>,
-    fn step(&mut self, parent: usize, index: usize, place: (usize, bool)) -> usize {
-struct Report<'b> {
-    part: PartDiff,
-    budget: &'b mut usize,
-    fn take(&mut self) -> bool {
-        if *self.budget == 0 {
-            return false;
-        }
-        *self.budget -= 1;
-        true
-    }
-}
-
 /// Compares two trees of the part `name`.
 fn compare_trees(name: &str, a: &El, b: &El, budget: &mut usize, work: &mut DiffWork) -> PartDiff {
     let (fa, fb) = (flatten(a, work), flatten(b, work));
@@ -574,10 +513,10 @@ fn compare_trees(name: &str, a: &El, b: &El, budget: &mut usize, work: &mut Diff
 }
 
 /// One pair of the walk: lists what differs of its own, and gives the pairs of children to walk.
-fn walk_pair(
+fn walk_pair<'f, 't>(
     (ia, ib, sa, sb): (usize, usize, usize, usize),
-    left: &mut Side<'_, '_>,
-    right: &mut Side<'_, '_>,
+    left: &mut Side<'f, 't>,
+    right: &mut Side<'f, 't>,
     report: &mut Report<'_>,
     work: &mut DiffWork,
 ) -> Vec<(usize, usize, usize, usize)> {
@@ -586,101 +525,14 @@ fn walk_pair(
     let (ca, cb) = (fa.children(ia), fb.children(ib));
     work.children = work.children.saturating_add((ca.len() + cb.len()) as u64);
     let (pa, pb) = (places(fa, &ca), places(fb, &cb));
-    let mut listed_something = false;
-    // The equal runs at the front and at the back.
-    let (na, nb) = (ca.len(), cb.len());
-    let same = |(x, y): &(&usize, &usize)| fa.digest(**x) == fb.digest(**y);
-    // The run at the front ends where either side does; the run at the back may not reach into it.
-    let front = ca.iter().zip(&cb).take_while(same).count();
-    let back = ca.iter().rev().zip(cb.iter().rev()).take(na.min(nb) - front).take_while(same).count();
-    let (ma, mb) = (front..na - back, front..nb - back);
-        if let Some(&c) = cb.get(y) {
-            by_digest.entry(fb.digest(c)).or_default().push_back(y);
-        }
-    }
-    let mut partner_a: Vec<Option<usize>> = vec![None; na];
-    let mut taken_b: Vec<bool> = vec![false; nb];
-        let Some(&c) = ca.get(x) else { continue };
-        if let Some(y) = by_digest.get_mut(&fa.digest(c)).and_then(VecDeque::pop_front) {
-    // Those outside the longest run that keeps its order moved.
-    let kept = longest_ordered(&matched, work);
-        listed_something = true;
-        report.part.counts.moved += 1;
-        if report.take() {
-            let (Some(&c), Some(&d)) = (ca.get(x), cb.get(y)) else { continue };
-            let from = left.step(sa, c, pa.get(x).copied().unwrap_or((1, false)));
-            let to = right.step(sb, d, pb.get(y).copied().unwrap_or((1, false)));
-            let moved = Moved { from: path(&left.segs, from, work), to: path(&right.segs, to, work) };
-            report.part.moved.push(moved);
-        }
-    }
-        if taken_b.get(y).copied().unwrap_or(true) {
-            continue;
-        }
-        if let Some(el) = cb.get(y).and_then(|&c| fb.el(c)) {
-        if partner_a.get(x).copied().flatten().is_some() {
-            continue;
-        }
-        let Some(&c) = ca.get(x) else { continue };
-        let name = fa.el(c).map_or("", |el| el.name.as_str());
-        listed_something = true;
-                if let Some(slot) = taken_b.get_mut(y) {
-                    *slot = true;
-                }
-                let Some(&d) = cb.get(y) else { continue };
-                let from = left.step(sa, c, pa.get(x).copied().unwrap_or((1, false)));
-                let to = right.step(sb, d, pb.get(y).copied().unwrap_or((1, false)));
-                pushed.push((c, d, from, to));
-            }
-            None => {
-                report.part.counts.removed += 1;
-                if report.take() {
-                    let at = left.step(sa, c, pa.get(x).copied().unwrap_or((1, false)));
-                    report.part.removed.push(path(&left.segs, at, work));
-                }
-            }
-        }
-    }
-    for y in mb {
-        if taken_b.get(y).copied().unwrap_or(true) {
-            continue;
-        }
-        let Some(&d) = cb.get(y) else { continue };
-        listed_something = true;
-        report.part.counts.added += 1;
-        if report.take() {
-            let at = right.step(sb, d, pb.get(y).copied().unwrap_or((1, false)));
-            report.part.added.push(path(&right.segs, at, work));
-        }
-    }
-    // The pair's own attributes and content.
-    let (attributes, attribute_labels, attribute_count, reordered) = attribute_changes((fa, ia), (fb, ib));
-    let own = content(ea) != content(eb);
-    let blanks = blanks(ea) != blanks(eb);
-    if attribute_count > 0 || reordered || own {
-        report.part.counts.changed += 1;
-        if report.take() {
-            let ElementPath { path, label } = path(&left.segs, sa, work);
-            let change = ElementChange { path, label, attributes, attribute_labels, attribute_count, reordered, text: own };
-            report.part.changed.push(change);
-        }
-    } else if blanks || !listed_something {
-        // Nothing else of this pair differs, so its digests differ by its white space, or by how its content and children interleave.
-        let interleaved = !blanks && interleaving(ea) != interleaving(eb);
-        if interleaved {
-            report.part.counts.changed += 1;
-            if report.take() {
-                let ElementPath { path, label } = path(&left.segs, sa, work);
-                report.part.changed.push(change);
-            }
-        } else {
-            report.part.counts.whitespace += 1;
-            if report.take() {
-                report.part.whitespace.push(path(&left.segs, sa, work));
-            }
-        }
-    }
-    pushed
+    let mut pair =
+        walk::Pair { fa, fb, ca, cb, pa, pb, ia, ib, ea, eb, sa, sb, left, right, report, work, listed_something: false, pushed: Vec::new() };
+    let (ma, mb) = walk::equal_ranges(&pair);
+    let mut matches = walk::digest_matches(&pair, &ma, &mb);
+    walk::note_moved(&mut pair, &matches.matched);
+    walk::by_name(&mut pair, &ma, &mb, &mut matches);
+    walk::note_own(&mut pair);
+    pair.pushed
 }
 
 /// Which of `matched` (pairs of places, in the first side's order) belong to one longest run whose places on the second side rise: patience
@@ -754,7 +606,7 @@ fn attribute_changes((fa, ia): (&Flat<'_>, usize), (fb, ib): (&Flat<'_>, usize))
 fn piece(node: &Node) -> Option<Piece<'_>> {
     match node {
         Node::El(_) => None,
-        Node::Text(t) if is_blank(t) => None,
+        Node::Text(t) if diacraft_sheetxml::passthrough::is_blank(t) => None,
         Node::Text(t) => Some(Piece::Text(t)),
         Node::CData(t) => Some(Piece::CData(t)),
         Node::Comment(t) => Some(Piece::Comment(t)),
@@ -772,7 +624,7 @@ fn blanks(el: &El) -> Vec<&str> {
     el.children
         .iter()
         .filter_map(|n| match n {
-            Node::Text(t) if is_blank(t) => Some(t.as_str()),
+            Node::Text(t) if diacraft_sheetxml::passthrough::is_blank(t) => Some(t.as_str()),
             _ => None,
         })
         .collect()
@@ -796,8 +648,5 @@ fn interleaving(el: &El) -> Vec<(usize, Piece<'_>)> {
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-    use super::*;
-}
+#[path = "../../../../unit-tests/crates/odg/src/compare/diff/tests.rs"]
+mod tests;

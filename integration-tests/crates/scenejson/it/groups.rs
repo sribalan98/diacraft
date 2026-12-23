@@ -136,3 +136,16 @@ fn selection_helpers_cannot_change_visible_group_membership() {
     assert_eq!(r.doc.pages.get(0).unwrap().shapes.get(0).unwrap().kind, ShapeType::Group);
     assert!(!r.report.notes.contains_key("scenejson_group_flattened"));
 }
+#[test]
+fn the_groups_of_a_deleted_element_do_not_break_the_groups_that_are_drawn() {
+    // `c` was deleted while `inner` lay in `outer`; the two left were taken out of `outer` afterwards.
+    let live = [grouped("a", 0., &["inner"]), grouped("b", 96., &["inner"])];
+    let mut gone = grouped("c", 192., &["inner", "outer"]);
+    gone["isDeleted"] = json!(true);
+    let expected = read(&encoded(&live), &Limits::default()).unwrap();
+    assert_eq!(expected.doc.pages.get(0).unwrap().shapes.get(0).unwrap().kind, ShapeType::Group);
+    let [a, b] = live;
+    let r = read(&encoded(&[a, b, gone]), &Limits::default()).unwrap();
+    assert!(!r.report.notes.contains_key("scenejson_group_flattened"), "{:?}", r.report.notes.keys());
+    assert_eq!(r.doc.pages.get(0).unwrap().shapes.iter().map(|s| s.kind.clone()).collect::<Vec<_>>(), [ShapeType::Group]);
+}

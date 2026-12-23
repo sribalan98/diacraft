@@ -1,3 +1,10 @@
+//! Applying a task action to a chart's model: its tasks, their dates, and the links between them.
+
+use jiff::civil::Date;
+
+use super::super::dates;
+use super::{Action, Chart, MAX_TASKS, Task, days_between, default_task};
+use crate::draw::Problem;
 
 /// Moves the timescale so that it begins on `start`, keeping its length.
 fn scroll(chart: &mut Chart, start: Date) -> Result<(), Problem> {
@@ -27,6 +34,7 @@ pub fn apply(chart: &mut Chart, action: Action, tasks: &[usize]) -> Result<(), P
             let k = need()?;
             let task = chart.tasks.get_mut(k).ok_or_else(|| Problem::bad("no such task"))?;
             task.level = task.level.saturating_sub(1).max(1);
+            hold_levels(chart);
         }
         Action::Indent => indent(chart, need()?)?,
         Action::New => {
@@ -49,6 +57,7 @@ pub fn apply(chart: &mut Chart, action: Action, tasks: &[usize]) -> Result<(), P
                 .filter(|(a, b)| *a != k && *b != k)
                 .map(|(a, b)| (if *a > k { a - 1 } else { *a }, if *b > k { b - 1 } else { *b }))
                 .collect();
+            hold_levels(chart);
         }
         Action::ScrollToTask => {
             // From a scale cell, which names no task: the first task.
@@ -86,9 +95,9 @@ fn start_after(task: &mut Task, finish: Date) -> Result<(), Problem> {
     Ok(())
 }
 
-/// Moves the tasks that follow `root` (finish to start, along the chart's links) where they would start before a task they follow ends, as far as the links go.
-/// `held` is the task `root` has just been linked from: it is not moved, nor is anything beyond it by way of it. A link back to a task already on the path is not followed, so a
-/// ring of links ends. At most [`MAX_TASKS`] tasks, each placed once.
+/// Places `root`, just linked to, the day after the latest of the tasks it follows ends, then moves the tasks that follow it (finish to start, along the chart's links) where they
+/// would start before a task they follow ends, as far as the links go. `held` is the task `root` has just been linked from: it is not moved, nor is anything beyond it
+/// by way of it. A link back to a task already on the path is not followed, so a ring of links ends. At most [`MAX_TASKS`] tasks, each placed once.
 fn push_followers(chart: &mut Chart, root: usize, held: usize) -> Result<(), Problem> {
     // The links by task, made once: what comes after each task and what each follows. A link that names no task of the chart is left out.
     let mut after: Vec<Vec<usize>> = vec![Vec::new(); chart.tasks.len()];
@@ -123,25 +132,30 @@ fn push_followers(chart: &mut Chart, root: usize, held: usize) -> Result<(), Pro
         let next = after.get(task).into_iter().flatten().filter(|to| !seen.get(**to).copied().unwrap_or(true));
         stack.extend(next.map(|to| (*to, false)));
     }
-    let mut placed = vec![false; chart.tasks.len()];
-    for &task in order.iter().rev() {
-        if task != root {
-            let latest = before
-                .get(task)
-                .into_iter()
-                .flatten()
-                .filter(|from| placed.get(**from).copied().unwrap_or(false))
-                .filter_map(|from| chart.tasks.get(*from).map(|t| t.finish))
-                .max();
-            if let Some(finish) = latest
-                && let Some(follower) = chart.tasks.get_mut(task)
-                && follower.start <= finish
-            {
-                start_after(follower, finish)?;
-            }
+    // The tasks of the walk wait to be placed; every other task stands where it is.
+    let mut waiting = vec![false; chart.tasks.len()];
+    for task in &order {
+        if let Some(waiting) = waiting.get_mut(*task) {
+            *waiting = true;
         }
-        if let Some(placed) = placed.get_mut(task) {
-            *placed = true;
+    }
+    for &task in order.iter().rev() {
+        let latest = before
+            .get(task)
+            .into_iter()
+            .flatten()
+            .filter(|from| !waiting.get(**from).copied().unwrap_or(false))
+            .filter_map(|from| chart.tasks.get(*from).map(|t| t.finish))
+            .max();
+        // The task linked to starts just after, so it comes back as well as goes on; a task that follows it moves only on.
+        if let Some(finish) = latest
+            && let Some(follower) = chart.tasks.get_mut(task)
+            && (task == root || follower.start <= finish)
+        {
+            start_after(follower, finish)?;
+        }
+        if let Some(waiting) = waiting.get_mut(task) {
+            *waiting = false;
         }
     }
     Ok(())
@@ -157,15 +171,23 @@ fn link(chart: &mut Chart, tasks: &[usize]) -> Result<(), Problem> {
         if a == b {
             continue;
         }
-        let finish = task_at(chart, a)?.finish;
-        let later = chart.tasks.get_mut(b).ok_or_else(|| Problem::bad(format!("the chart has no task {}", b + 1)))?;
-        start_after(later, finish)?;
+        task_at(chart, a)?;
+        task_at(chart, b)?;
         if !chart.links.contains(&(a, b)) {
             chart.links.push((a, b));
         }
         push_followers(chart, b, a)?;
     }
     Ok(())
+}
+
+/// Lifts each task that stands more than one outline level below the task above it, after one has left or risen: the first task is at level 1.
+fn hold_levels(chart: &mut Chart) {
+    let mut most = 1;
+    for task in &mut chart.tasks {
+        task.level = task.level.min(most);
+        most = task.level.saturating_add(1);
+    }
 }
 
 /// Indents the task `k`: one level below the task above at the most.
@@ -181,3 +203,4 @@ fn indent(chart: &mut Chart, k: usize) -> Result<(), Problem> {
     }
     task.level += 1;
     Ok(())
+}

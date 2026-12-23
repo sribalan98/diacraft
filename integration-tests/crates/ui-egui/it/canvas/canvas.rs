@@ -1,11 +1,13 @@
 //! The drawing area: the page at its default size on launch, the grid and rulers, panning and zooming about the pointer.
 
+mod edit_occlusion;
+
 use egui::{Event, Modifiers, MouseWheelSource, MouseWheelUnit, TouchPhase, pos2, vec2};
 use serde_json::json;
 
 use crate::support::{Rest, drawing_window, move_to, run_command};
 
-mod edit_occlusion;
+const CTRL: Modifiers = Modifiers { alt: false, ctrl: true, shift: false, mac_cmd: false, command: true };
 
 /// A drag with the middle button: the primary button draws now, and the middle one moves the page.
 fn middle_drag(window: &mut crate::support::Window, from: egui::Pos2, by: egui::Vec2) {
@@ -39,8 +41,6 @@ fn wheel(window: &mut crate::support::Window, at: egui::Pos2, dy: f32, modifiers
         window.step();
     }
 }
-
-const CTRL: Modifiers = Modifiers { alt: false, ctrl: true, shift: false, mac_cmd: false, command: true };
 
 /// A new drawing is a white page of the default size (US Letter landscape), centred and fitted in the drawing area, with the
 /// grid and the rulers over it.

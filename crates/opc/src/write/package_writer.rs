@@ -1,11 +1,21 @@
+//! A package being written.
+
+use std::collections::BTreeSet;
+
 use diacraft_container::ContainerError;
 use diacraft_container::zip::{Add, ArchiveWriter, Method, Pack, Workers};
 
+use super::WriteError;
+use super::folded::Folded;
+
+use crate::archive::is_under;
+use crate::content_types::{self, CONTENT_TYPES_ITEM, ContentTypes};
 use crate::limits::{Limits, MAX_PART_NAME_BYTES};
 use crate::name::{fold, from_item_name};
 
 /// Extensions of parts that are stored and not deflated: pictures that are compressed already, and packages embedded whole.
 const STORED_EXTENSIONS: [&str; 14] = ["png", "jpg", "jpeg", "gif", "vsdx", "vsdm", "vssx", "vssm", "vstx", "vstm", "docx", "xlsx", "pptx", "zip"];
+
 /// A part that passed the checks of [`PackageWriter::add_with`], and what it is written as.
 struct Planned {
     /// The name of its item.
@@ -16,6 +26,23 @@ struct Planned {
     deflated: bool,
 }
 
+/// A package being written: `[Content_Types].xml` first, as the first item, then the parts in the order they should have, each
+/// written as it is added, so nothing is held twice. **What it promises**, each of which a test reads back with the reader of this crate:
+///
+/// * **Only legal names and methods**. A part name is checked by the rules the reader applies: the name, as an item name, has to
+///   come back from the reader as the same part. A name the reader would refuse, two names that compare equal, and a name that is a path
+///   prefix of another are errors. The item name is [`item_name`]'s.
+/// * **A type for every part**. A part the content types stream gives no type to is an error and not a package a reader would
+///   take for generic XML.
+/// * **Which method**: `.png`, `.jpg`, `.jpeg`, `.gif` and the extensions of packages that are embedded whole are stored, as the
+///   sample files R28 counts store them, and everything else is deflated; a part that deflate does not make smaller is stored. A part
+///   over 4 MiB is deflated at the fast level, since a person waits for a save and the size of the file is not content.
+/// * **The container's promises** (`ArchiveWriter`): local and central headers agree, with no data descriptor, extra field,
+///   comment or encryption, methods 0 and 8 only, and the time 1980-01-01 00:00, so the same parts always give the same bytes.
+///   No ZIP64: the format needs it past 4 GiB or 65,535 items, and this crate reads at most 50,000 parts and 1 GiB of them, so a
+///   package the writer cannot hold is [`WriteError::TooLarge`] or [`WriteError::TooMany`], not a file of the wrong shape.
+pub struct PackageWriter {
+    pub(super) archive: ArchiveWriter,
     types: ContentTypes,
     /// The folded names of the parts added, for the duplicate and prefix rules: no name is the prefix of another, so the one name that is
     /// above a new name is the one before it, and the one that is under it is the one after it.

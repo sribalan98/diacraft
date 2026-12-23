@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use diacraft_doc::{CellAddr, Document, FormulaSlot, Lookup, OdfShape, RowKey, SectionKey, Shape};
 
-use super::hold::rewrite_list;
+use super::hold::{put_on_page, rewrite_list};
 use super::{MAX_STEPS, TOO_BIG};
 
 /// Only a numeric local angle of zero on a tilted chord belongs to this representation. Other turns are authored local rotations.
@@ -105,15 +105,13 @@ pub(crate) fn for_vsdx(doc: &Document, rewrite_pages: bool) -> Result<Option<Doc
             }
             fit_bend(shape, &marker)
         };
-        if let Some(shapes) = rewrite_list(&page.shapes, &mut fit, &mut steps, 0)? {
-            let mut page = (**page).clone();
-            page.shapes = shapes;
-            // `at` is an existing index in the shared page list of the copy.
-            let _ = out.get_or_insert_with(|| doc.clone()).pages.set(at, Arc::new(page));
+        if let Some(shapes) = rewrite_list(&page.shapes, &mut fit, &mut steps)? {
+            put_on_page(doc, &mut out, at, shapes);
         }
     }
     Ok(out)
 }
 
 #[cfg(kani)]
-#[cfg(kani)]
+#[path = "../../../../../kani-tests/crates/engine/src/io/across/connector_text/kani_proofs.rs"]
+mod kani_proofs;

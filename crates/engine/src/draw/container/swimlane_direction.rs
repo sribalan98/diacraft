@@ -1,20 +1,13 @@
-//! Arrange > Direction of a cross-functional flowchart (`swimlane.direction`; census F43 and census answer): a flowchart runs from left to
-//! right, or from right to left. `docs/editing-commands.md` ("Swimlanes") has the rules.
+//! Arrange > Direction of a cross-functional flowchart (`swimlane.direction`;  `docs/commands/containers.md` "Swimlanes"):
+//! a flowchart runs from left to right or, seen in a mirror that stands on the middle of its lists, from
+//! right to left.
 //!
-//! * Right to Left is the flowchart seen in a mirror that stands on the middle of its lists: the labels of the lanes go to the other end (left and right change
-//!   places), the phases swap their order and keep their widths, and what the lanes hold goes to the mirrored place and keeps its size (a connector glued at both ends follows its shapes).
-//!   For standing lanes the first lane is at the right, and the band of phases at their right side. **The frame keeps its box, and so do the lanes, unless its title is down a side**: the
-//!   title of the Side Title styles and a pool's name strip go to the other side, the same width, and the frame's box moves by the title's width (its size and height stay), so that the lanes
-//!   stay where they are (census answers; the command grows the page for the frame when its Auto Size is on, as Orientation does). The frame's title across the top stays there, with the edge band the ordinary styles have beside it (read the
-//!   frame unmoved: the band is a strip a third as thick as the title along the frame's left side, and the mirror leaves it there). Left to Right is the mirror again.
-//! * **The cells.** The list that runs across the page (the phases of lanes that lie across the page, the lanes that stand) says 1 in `User.msvSDListDirection` (0 from left to right);
-//!   a structure with no such list (lanes across the page with no phases) says so in its frame's `User.DiaCraftSwimlaneRightToLeft`. The layout
-//!   reads them (`lists::right_to_left`), so a later edit keeps the way the flowchart runs. **The frame's title says which side it is on in the row it has already**, the container's
-//!   `User.DiaCraftContainerHeading`, and the layout (`lists::strips`) reads it, so a later edit and a saved and reopened drawing keep it: no cell is added for it.
-//! * **The page's routing** flows the way the flowchart runs (Page Setup's Direction reads Right to Left), where its routing style takes a direction (a style that takes none, Right
-//!   Angle, Straight and the others, stays) **and its lanes lie across the page**: standing lanes leave the routing as it is (read Top to Bottom kept). A pool follows the same rule
-//!   (ours: a pool across the page turns the routing, a pool of standing lanes does not).
-//! * A structure another program drew, whose labels are drawn by its own cells, is refused. One undo step, the command's; the direction a flowchart already has makes none.
+//! * The way is kept in cells the layout reads (`lists::right_to_left`): `User.msvSDListDirection` of the list that runs across the page,
+//!   else the frame's `User.DiaCraftSwimlaneRightToLeft`.
+//! * The frame and the lanes keep their boxes, unless the frame's title is down a side: that title goes to the other side, and the frame's box moves
+//!   by its width. Its side is the frame's `User.DiaCraftContainerHeading`, which `lists::strips` reads.
+//! * The page's routing flows the way the flowchart runs where its routing style takes a direction and its lanes lie across the page.
+//! * A structure another program drew is refused. One undo step; the direction a flowchart has already makes none.
 
 use std::collections::HashSet;
 
@@ -25,8 +18,8 @@ use super::page::{Page, Unique};
 use super::settings::{Settings, number_cell, put as put_row};
 use super::swimlane::structure_for;
 use crate::draw::routing::{RoutingChange, page_routing, set_page_routing_routed};
-use crate::draw::{Flow, Problem, RouteStyle, require_shape, settle, shape_mut};
-use crate::stencil::container::{HEADING_ROW, Side, StyleSpec, find_style, look};
+use crate::draw::{Flow, Problem, RouteStyle, require_shape_indexed, settle};
+use crate::stencil::container::{Side, StyleSpec, find_style};
 use crate::stencil::swimlane::{LIST_DIRECTION_ROW, RIGHT_TO_LEFT_ROW};
 
 /// The label of a lane or of a phase to move to the other side.
@@ -50,6 +43,8 @@ struct Mirrored {
     list: Option<usize>,
     /// Where the frame is, when the frame is to say the direction.
     frame: Option<usize>,
+}
+
 /// Arrange > Direction: the structure that `target` is a part of (the page's first when none) runs from right to left when `to_the_left`, else from left to right, and, **when its lanes lie across
 /// the page**, the page's routing flows the same way. Standing lanes leave the routing as it is. → whether it changed: the direction it has already changes nothing.
 pub fn set_direction(doc: &mut Document, page: u32, target: Option<u32>, to_the_left: bool) -> Result<bool, Problem> {
@@ -68,8 +63,6 @@ fn lies_across_the_page(doc: &Document, page: u32, target: Option<u32>) -> Resul
     Ok(direction(&p, s.lanes)? == Some(Dir::Down))
 }
 
-}
-
 /// The mirror of [`set_direction`] with the page's routing left as it is: what a turn of the orientation uses too.
 pub(super) fn mirror(doc: &mut Document, page: u32, target: Option<u32>, to_the_left: bool) -> Result<bool, Problem> {
     let Some(plan) = plan(doc, page, target, to_the_left)? else { return Ok(false) };
@@ -84,12 +77,12 @@ pub(super) fn mirror(doc: &mut Document, page: u32, target: Option<u32>, to_the_
     if !plan.moves.is_empty() {
         let mut paths = Vec::with_capacity(plan.moves.len());
         for (id, d) in &plan.moves {
-            paths.push((*id, require_shape(doc, page, *id)?, *d));
+            paths.push((*id, require_shape_indexed(doc, page, *id)?, *d));
         }
-        crate::draw::shapes::write_moves(doc, page, &paths)?;
+        crate::draw::shapes::write_moves(doc, page, &paths, &[])?;
     }
-    for heading in &plan.headings {
-        move_heading(doc, page, heading)?;
+    for h in &plan.headings {
+        super::turn_heading(doc, page, h.at, h.style, h.side, h.size, h.band)?;
     }
     let flag = if to_the_left { 1.0 } else { 0.0 };
     if let Some(at) = plan.list {
@@ -194,22 +187,6 @@ fn plan(doc: &Document, page: u32, target: Option<u32>, to_the_left: bool) -> Re
 
 fn row_of(name: &str) -> CellAddr {
     CellAddr::in_row("User", None, diacraft_doc::RowKey::name(name), "Value")
-}
-
-/// Puts the label of a lane or a phase on the other side: its outline and the text block of its label, and nothing else of its look ([`super::set_heading`] would put the line and the fill of
-/// the container style back over the flowchart style's).
-fn move_heading(doc: &mut Document, page: u32, h: &Heading) -> Result<(), Problem> {
-    let new = look(h.style, h.side, h.size, h.band);
-    let index = u32::try_from(h.at).map_err(|_| Problem::failed("a shape's place is out of range"))?;
-    {
-        let shape = shape_mut(doc, page, &[index]).ok_or_else(|| Problem::failed("a shape went away"))?;
-        let mut counted = shape.counted_sheet();
-        for (name, cell) in new.cells.into_iter().filter(|(name, _)| name.starts_with("Txt")) {
-            counted.set_cell(&CellAddr::direct(name), cell).map_err(|e| Problem::failed(e.to_string()))?;
-        }
-        super::put_geometry(&mut counted, new.geometry);
-    }
-    put_row(doc, page, h.at, HEADING_ROW, number_cell(f64::from(h.side.number())))
 }
 
 /// The page's routing flows the way the flowchart runs, where its style takes a direction, and its connectors that follow the page are routed again.

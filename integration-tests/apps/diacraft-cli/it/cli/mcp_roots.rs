@@ -117,10 +117,10 @@ fn the_server_says_to_the_client_which_folders_it_is_kept_to() {
     let out = serve(&w.flags(), &[], &input);
     let words = json_lines(&out.stdout)[0]["result"]["instructions"].as_str().unwrap().to_owned();
     assert!(words.contains(&w.p("read")) && words.contains(&w.p("write")), "{words}");
-    // With no flag it says its files are not limited.
+    // With no flag it says its files are not limited to a folder, and that network shares and device paths are refused.
     let out = serve(&["mcp".into(), "--headless".into()], &[], &input);
     let words = json_lines(&out.stdout)[0]["result"]["instructions"].as_str().unwrap().to_owned();
-    assert!(words.contains("not limited"), "{words}");
+    assert!(words.contains("not limited to any folder") && words.contains("network shares and device paths are refused"), "{words}");
 }
 
 #[test]

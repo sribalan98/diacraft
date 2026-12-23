@@ -2,6 +2,8 @@
 //! page and says the group's page turn and flips in its entry of the document file (`turn`), or in the pose of its face. This module puts the group back: the points the members take up on the page are
 //! taken back by the inverse of the group's map, the group takes the turn, its frame and its pin, and each member is measured in that frame, its own turn and flips what is left of the page's.
 //! The group is built in page terms first, so that a group round it can take it into its own frame in the same way (inner groups first).
+mod axes;
+mod carried;
 
 use std::sync::Arc;
 
@@ -11,9 +13,11 @@ use super::{Bounds, Built, FaceMark, Kindof, Reader, finish_member, number_of, p
 use crate::OdgError;
 use crate::ext::member_positions::Positions;
 use crate::index::PageShapes;
-use crate::read::cells;
-use crate::write::groups::{KeptFrame, turn_of_sheet};
-use crate::write::own::{NO_TURN, PageTurn, wrap_turn};
+use crate::read::values::cells;
+use crate::write::elements::groups::{KeptFrame, turn_of_sheet};
+use crate::write::elements::own::{NO_TURN, PageTurn, wrap_turn};
+use axes::Axes;
+pub(super) use carried::Carried;
 
 /// Where the group's turn comes from.
 enum Source<'a> {
@@ -41,7 +45,6 @@ struct Frame {
     holds: Bounds,
 }
 
-
 /// The four points a shape takes up on the page (inches, y up): the corners of a two-dimensional leaf's frame, a line's two ends twice over, or the four corners of a group's place.
 pub(super) type Corners = [(f64, f64); 4];
 
@@ -66,12 +69,12 @@ pub(super) fn corners_of(
     kind: Kindof,
     group: Option<Box<Corners>>,
     sheet: &Sheet,
-    line: Option<crate::read::connectors::Line>,
+    line: Option<crate::read::elements::connectors::Line>,
 ) -> Option<Box<Corners>> {
     if kind == Kindof::Group { group } else { leaf_corners(sheet, line) }
 }
 
-fn leaf_corners(sheet: &Sheet, line: Option<crate::read::connectors::Line>) -> Option<Box<Corners>> {
+fn leaf_corners(sheet: &Sheet, line: Option<crate::read::elements::connectors::Line>) -> Option<Box<Corners>> {
     if let Some(line) = line {
         let (b, e) = (line.begin, line.end);
         let slanted = (e.0 - b.0).abs() > NO_TURN && (e.1 - b.1).abs() > NO_TURN;
@@ -88,22 +91,6 @@ fn leaf_corners(sheet: &Sheet, line: Option<crate::read::connectors::Line>) -> O
     Some(Box::new([corner(-x, -y), corner(x, -y), corner(x, y), corner(-x, y)]))
 }
 
-pub(super) struct Carried {
-    pub(super) fn of(tier2: &crate::ext::payload::Tier2, geometry: bool) -> Carried {
-struct Axes {
-    turn: PageTurn,
-    sin: f64,
-    cos: f64,
-}
-
-impl Axes {
-    fn of(turn: PageTurn) -> Axes {
-    fn on_page(&self, (u, v): (f64, f64)) -> (f64, f64) {
-    fn back(&self, (x, y): (f64, f64)) -> (f64, f64) {
-    fn mirrored(&self) -> bool {
-        self.turn.flips.0 * self.turn.flips.1 < 0.0
-    }
-}
 /// The turn a group is read with, and where it comes from: the kept frame's `turn` (its entry's, or a flat drawing's style's), else a face that is turned or flipped (a face with a shear gives the group
 /// its box alone).
 fn source<'a>(kept: Option<KeptFrame>, face: Option<&'a (Built, FaceMark)>) -> Option<(PageTurn, Source<'a>)> {
@@ -183,7 +170,7 @@ fn put_frame(
 ) -> Result<(), OdgError> {
     let ((w, h), (lx, ly)) = (frame.size, frame.loc);
     // "At the middle" is judged at the precision the frame was written with: the size and the pin are written as numbers of twelve places (a model's own may have nine), so half of one may be off the other by a digit.
-    let tolerance = crate::write::groups::tolerance(w.abs().max(h.abs()));
+    let tolerance = crate::write::elements::groups::tolerance(w.abs().max(h.abs()));
     let locx = if (lx - w * 0.5).abs() <= tolerance { r.forms.cell("Width*0.5", lx, wu) } else { cells::length(lx, wu) };
     let locy = if (ly - h * 0.5).abs() <= tolerance { r.forms.cell("Height*0.5", ly, hu) } else { cells::length(ly, hu) };
     for (name, cell) in [
@@ -262,12 +249,14 @@ fn take_places(shape: &mut Shape, axes: &Axes, q: (f64, f64)) {
     }
 }
 
-/// The turn and flips of a two-dimensional member or a member group in the group's frame: `gx gy (page turn - a)`, brought into (-pi, pi], and the page flips with the group's.
+/// The turn and flips of a two-dimensional member or a member group in the group's frame: `gx gy (page turn - a)`, and the page flips with the group's. A turn the markup says is brought into
+/// (-pi, pi]; one that DiaCraft's data says stays the number the model has (a half turn written the other way round, or more than a half turn).
 fn take_turn(r: &mut Reader, shape: &mut Shape, axes: &Axes, carried: Carried) -> Result<(), OdgError> {
     let sheet = Arc::make_mut(&mut shape.sheet);
     let page = number_of(sheet, "Angle").unwrap_or(0.0);
     let (gx, gy) = axes.turn.flips;
-    let own = wrap_turn(gx * gy * (page - axes.turn.angle));
+    let own = gx * gy * (page - axes.turn.angle);
+    let own = if carried.angle_stands { own } else { wrap_turn(own) };
     let own = if own.abs() <= NO_TURN { 0.0 } else { own };
     set_turn(r, sheet, "Angle", own, carried.angle, cells::angle)?;
     for (name, group, held) in [("FlipX", gx, carried.flip_x), ("FlipY", gy, carried.flip_y)] {
@@ -275,6 +264,16 @@ fn take_turn(r: &mut Reader, shape: &mut Shape, axes: &Axes, carried: Carried) -
         set_turn(r, sheet, name, f64::from(u8::from(flipped)), held, cells::plain)?;
     }
     Ok(())
+}
+
+/// Puts `turn`, the angle a group holds in the group round it, on its sheet ([`KeptFrame::own_turn`]), where the angle it was read with is the same turn, some whole turns apart. A group that another
+/// program turned keeps the angle it was read with.
+pub(super) fn put_own_turn(r: &mut Reader, sheet: &mut Sheet, turn: f64) -> Result<(), OdgError> {
+    let read = number_of(sheet, "Angle").unwrap_or(0.0);
+    if wrap_turn(turn - read).abs() > NO_TURN {
+        return Ok(());
+    }
+    set_turn(r, sheet, "Angle", turn, true, cells::angle)
 }
 
 /// Sets the turn or flip cell `name` to `value`: a cell DiaCraft's data holds takes the value; one the markup made goes when it is 0 (the reader makes these cells only when they are not 0).
@@ -335,7 +334,7 @@ fn turn_line(r: &mut Reader, shape: &mut Shape, axes: &Axes, carried: Carried) -
 /// The rows of a route (`MoveTo`, `LineTo` and the one cubic form of `NURBSTo` the reader makes) turned over across the line's x axis.
 fn turn_over(r: &mut Reader, section: &mut Section) {
     for row in section.rows.iter_mut() {
-        let curve = (row.row_type.as_deref() == Some("NURBSTo")).then(|| crate::write::route::control_points(row)).flatten();
+        let curve = (row.row_type.as_deref() == Some("NURBSTo")).then(|| crate::write::splice::shapes::route::control_points(row)).flatten();
         let row = Arc::make_mut(row);
         if let Some(cell) = row.cells.get_mut("Y")
             && cell.formula.text().is_none()

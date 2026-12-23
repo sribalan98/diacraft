@@ -82,4 +82,5 @@ fn quoted<'a>(cursor: &mut Cursor<'a>, quote: char) -> Result<Cow<'a, str>, Refu
 }
 
 #[cfg(test)]
+#[path = "../../../unit-tests/crates/mermaid/src/metadata/tests.rs"]
 mod tests;

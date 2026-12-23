@@ -1,8 +1,10 @@
+//! What a task command does.
 
 // ---- what the commands change ------------------------------------------------------------------------------------------------------
 
 /// What a task command does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Action {
     Link,
     Unlink,
     Outdent,
@@ -17,6 +19,7 @@
 }
 
 impl Action {
+    const ALL: [(&'static str, Action); 11] = [
         ("link", Action::Link),
         ("unlink", Action::Unlink),
         ("outdent", Action::Outdent),
@@ -30,3 +33,7 @@ impl Action {
         ("scroll_right", Action::ScrollRight),
     ];
 
+    pub(crate) fn of_word(word: &str) -> Option<Action> {
+        Action::ALL.iter().find(|(w, _)| *w == word).map(|(_, a)| *a)
+    }
+}

@@ -91,8 +91,10 @@ fn flowchart(line: &[u8]) -> Option<(Direction, usize)> {
     }
 }
 
-#[cfg(kani)]
-mod kani_proofs;
-
 #[cfg(test)]
+#[path = "../../../unit-tests/crates/mermaid/src/header/tests.rs"]
 mod tests;
+
+#[cfg(kani)]
+#[path = "../../../kani-tests/crates/mermaid/src/header/kani_proofs.rs"]
+mod kani_proofs;

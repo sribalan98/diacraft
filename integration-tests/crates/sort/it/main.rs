@@ -1,10 +1,14 @@
 //! Every method of `diacraft-sort` sorts as the standard sort it stands for: the same order, equal elements in their own order, and the same
 //! treatment of the floating-point values a comparator of the program uses. The random cases come from a fixed seed, so every run is the same.
 //! Tests may unwrap and panic: a failing assertion is the point of a test.
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-// The standard calls are spelled as the sites the methods replace spell them: `sort_by` with a reversed comparator is what is compared, not `sort_by_key`.
-#![allow(clippy::unnecessary_sort_by)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "the helper functions of an integration test are not cfg(test) code")]
 #![forbid(unsafe_code)]
+#![allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_precision_loss,
+    reason = "the tests cast bounded counts, sizes and byte values"
+)]
 
 use std::cmp::{Ordering, Reverse};
 
@@ -12,6 +16,7 @@ use diacraft_sort::SharedSort;
 
 /// The floating-point values whose order differs between `total_cmp` and `partial_cmp`.
 const ODD: [f64; 10] = [0.0, -0.0, 1.0, -1.0, f64::INFINITY, f64::NEG_INFINITY, f64::MIN_POSITIVE, -f64::MIN_POSITIVE, f64::NAN, -f64::NAN];
+
 /// xorshift64*: enough for test inputs, and the same sequence on every host.
 struct Random(u64);
 
@@ -37,12 +42,15 @@ impl PartialEq for ByKeyOnly {
         self.0 == other.0
     }
 }
+
 impl Eq for ByKeyOnly {}
+
 impl PartialOrd for ByKeyOnly {
     fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
         Some(self.cmp(other))
     }
 }
+
 impl Ord for ByKeyOnly {
     fn cmp(&self, other: &Self) -> Ordering {
         self.0.cmp(&other.0)
@@ -80,7 +88,7 @@ fn sort_by_gives_the_order_of_the_standard_sort_by_with_a_reversed_and_a_two_par
         let mut ours = tagged(&mut random, len, 4);
         let mut theirs = ours.clone();
         ours.shared_sort_by(|a, b| b.0.cmp(&a.0));
-        theirs.sort_by(|a, b| b.0.cmp(&a.0));
+        theirs.sort_by_key(|a| Reverse(a.0));
         assert_eq!(ours, theirs, "reversed, len {len}");
 
         let mut ours = tagged(&mut random, len, 6);
@@ -104,7 +112,6 @@ fn sort_keeps_equal_elements_in_their_own_order() {
         assert_eq!(shape(&ours), shape(&theirs), "len {len}");
     }
 }
-
 
 fn floats(random: &mut Random, len: usize, values: &[f64]) -> Vec<(f64, usize)> {
     (0..len).map(|at| (values.get(random.below(values.len() as u64) as usize).copied().unwrap(), at)).collect()

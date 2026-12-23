@@ -1,12 +1,10 @@
 //! What a change of family and of style costs and keeps on an org chart.
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::sync::Arc;
 
 use diacraft_doc::{CellAddr, CellName, Document, Owner, Resolver, Row, RowKey, Section, SheetRef, Value as CellValue};
 use serde_json::{Value, json};
 
-use super::org::POSITIONS_READ;
 use super::org_family;
 use crate::Session;
 use crate::draw::shape_corners;
@@ -61,10 +59,10 @@ fn a_change_of_family_reads_the_positions_a_number_of_times_that_does_not_grow_w
             drop_at(&mut s, "orgchart.position", 1.5 + 2.0 * f64::from(n % 3), 2.0 + 1.5 * f64::from(n / 3));
         }
         let mut changed = doc(&s).clone();
-        POSITIONS_READ.with(|c| c.set(0));
+        crate::tally::draw::reset();
         let moved = org_family::change_family(&mut changed, 1, look, false, 10_000).unwrap();
         assert_eq!(moved.changed, usize::try_from(cards).unwrap(), "every card changed");
-        POSITIONS_READ.with(std::cell::Cell::get)
+        crate::tally::draw::positions_read()
     };
     for look in [Look::Round, Look::Compact] {
         assert_eq!(reads(5, look), reads(2, look), "{look:?}");
@@ -128,4 +126,38 @@ fn a_title_of_a_size_of_its_own_is_measured_with_the_name_of_a_belt_card() {
     run(&mut s, "orgchart.change_style", json!({"style": "tide-ledger"}));
     let size = character_size(doc(&s), name) * 72.0;
     assert!((size - 8.25).abs() < 1.0e-3, "the name takes 8.25 pt beside a title of a person's own that does not stand: {size} pt");
+}
+
+/// A command writes no shape on a locked layer, and a connector that links a position to its old manager is one it would delete.
+#[test]
+fn a_position_whose_link_is_on_a_locked_layer_is_not_given_another_manager() {
+    let mut s = session();
+    let [first, second, report] = [(2.0, 8.0), (6.0, 8.0), (4.0, 4.0)].map(|(x, y)| drop_at(&mut s, "orgchart.position", x, y));
+    let link = run(&mut s, "orgchart.link", json!({"id": report, "manager": first}))["connector"].clone();
+    run(&mut s, "layer.add", json!({"name": "L"}));
+    run(&mut s, "layer.assign", json!({"ids": [link], "layers": ["L"]}));
+    run(&mut s, "layer.set", json!({"layer": "L", "lock": true}));
+    let before = doc(&s).clone();
+    let answer = s.execute("orgchart.link", &json!({"id": report, "manager": second}));
+    assert!(answer.is_err(), "the link {link} is on a locked layer: {answer:?}");
+    assert_eq!(*doc(&s), before, "nothing changed");
+}
+
+/// The cards are changed in one pass of the page: a chart of four times the cards reads about four times the shapes.
+#[test]
+fn a_change_of_family_reads_a_number_of_shapes_that_grows_with_the_chart_and_not_with_its_square() {
+    let reads = |cards: u32| {
+        let mut s = session();
+        for n in 0..cards {
+            drop_at(&mut s, "orgchart.position", 1.5 + 2.0 * f64::from(n % 4), 2.0 + 1.5 * f64::from(n / 4));
+        }
+        let mut changed = doc(&s).clone();
+        diacraft_doc::work::reset();
+        let moved = org_family::change_family(&mut changed, 1, Look::Round, false, 10_000).unwrap();
+        assert_eq!(moved.changed, usize::try_from(cards).unwrap(), "every card changed");
+        diacraft_doc::work::finds_visited() + diacraft_doc::work::list_reads()
+    };
+    let (small, large) = (reads(16), reads(64));
+    assert!(small >= 16, "the counts read {small} for 16 cards: nothing was counted");
+    assert!(large <= small * 6, "4 times the cards read {large} shapes against {small}: more than linear");
 }

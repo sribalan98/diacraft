@@ -1,7 +1,9 @@
+use super::super::*;
+use crate::write::paragraphs::zero::tests::*;
 
 /// `page 3 of 9` to `page 12 of 9`, the page number a field of the model before and after (a refresh). The page count lies in the suffix and is
 /// kept; the page number's characters changed, and it lands on the model's field with the new characters. Without the model's field (or with a field of a kind
-/// the model holds as text) it is item 4's plain text and note.
+/// the model holds as text) it is R10 item 4's plain text and note.
 #[test]
 fn a_field_a_refresh_changed_lands_on_the_models_field_with_its_new_characters() {
     let old = [(0usize, "page 3 of 9")];
@@ -43,4 +45,3 @@ fn a_field_a_refresh_changed_lands_on_the_models_field_with_its_new_characters()
     land(&block, &anchors, &mut 0, &mut landed, &mut plain).unwrap();
     assert_eq!(plain, ["page-number"]);
 }
-

@@ -1,29 +1,11 @@
-//! **The finisher of the Icons stencils**: the master as a group of two members, the glyph and its outline form, with the picture as editable
-//! geometry, its line, its locks and its caption.
+//! The finisher of the Icons stencils: the master as a group of two members, the glyph and its outline form, with the picture as editable geometry,
+//! its line, its locks and its caption.
 //!
-//! * S-R4 and each master's M4, "a group of 2 members (the glyph and its outline form)"; the owner's ruling of 2026-11-30: the master
-//!   is a group whose two members fill its box (their frames are `GUARD`ed shares of the group's) and carry no lock. The **outline form** (the first
-//!   member, under the other) holds the picture's closed shapes and carries the Solid Line or Monoline look; the **glyph** (the
-//!   second, on top) holds the picture's open strokes and its dots. The group holds the size, the four points, the caption, the two items, the
-//!   `User` rows and `LockGroup`; a member with nothing to draw holds an unpainted box, so no reader takes it for a shape of its own.
-//!   [`sections`] keeps the one-shape form, which other families' masters draw (the software icons).
-//!
-//! * Our rule, S-R7 "scaled to the box of M5": the picture's outline with half its stroke around it is scaled by one factor to fit the
-//!   master's box, and set in its middle; the shares of the box its points then have are written in relative rows (`RelMoveTo`, `RelLineTo`,
-//!   `RelCubBezTo`, a quadratic curve as the same cubic one), so a resize of any proportion carries every point with no formula, and each point is a cell a person can change.
-//!   The line is the picture's stroke at that scale, with round ends (`LineCap` 0), as the Tabler set draws: one weight for the whole picture.
-//! * Our rule, S-R4 and S-R7, DiaCraft's reading of the two items: the open strokes of the picture are one `Geometry` section that is
-//!   never filled (its runs each start with their own `RelMoveTo`); each closed shape is a section of its own, filled with the shape's fill while
-//!   `User.Monoline` is false (**Solid Line**, checked on drop) and not filled while it is true (**Monoline**): `NoFill` is `IF(User.Monoline,1,0)`,
-//!   and in a group's outline form `IF(Sheet.5!User.Monoline,1,0)`, the group's cell.
-//!   A closed shape no wider and no taller than the stroke (a dot) goes with the open strokes as a point: a line of a thousandth of the box across its
-//!   middle, which the round ends draw as a dot as wide as the stroke (a stroke round a ring smaller than itself is drawn with a hole by the
-//!   renderers). The two items are the catalogue's rows (`Choose` of `User.Monoline`, one undo step each).
-//! * Our rule, S-R4: "the text block 1 in by 0.311 in under the picture (a caption)": the text block hangs from the middle of the box's
-//!   bottom edge, 1 in wide and 0.311 in tall on the master's paper, both following the drop scale, its words at its top (`VerticalAlign` 0) so that a
-//!   caption of more lines grows down from the picture; typing opens it, and a drop shows no text. **The words are the group's own** (the owner's
-//!   rulings of 2026-11-30 (icons and cursors as groups), which writes a group's text into an `.odg`): the group is the text edit
-//!   target, so typing on it stays on it, and neither member holds a text block of its own.
+//! The rules are (S-R4 and each master's M4: the outline form holds the picture's closed shapes under the glyph's open
+//! strokes and dots, and the group holds the size, the points, the caption, the two items, the `User` rows and `LockGroup`), (S-R7: one
+//! factor fits the picture with half its stroke to the box, in relative rows, and the line is the picture's stroke at that scale with round ends),
+//! (S-R4, S-R7: Solid Line and Monoline choose `User.Monoline`, which fills the closed shapes or not; a dot is a short line, [`POINT`])
+//! and (S-R4: the caption is the group's own words). [`sections`] keeps the one-shape form, which the software icons draw.
 
 use std::sync::Arc;
 

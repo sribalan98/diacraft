@@ -18,6 +18,7 @@ const HIGH: [char; 32] = [
     '\u{0152}', '\u{FFFD}', '\u{017D}', '\u{FFFD}', '\u{FFFD}', '\u{2018}', '\u{2019}', '\u{201C}', '\u{201D}', '\u{2022}', '\u{2013}', '\u{2014}',
     '\u{02DC}', '\u{2122}', '\u{0161}', '\u{203A}', '\u{0153}', '\u{FFFD}', '\u{017E}', '\u{0178}',
 ];
+
 pub(super) fn read(bytes: &[u8]) -> Result<Read, String> {
     read_as(bytes, true)
 }
@@ -77,7 +78,6 @@ fn utf16(bytes: &[u8], unit: fn([u8; 2]) -> u16) -> Option<String> {
     let end = units.iter().rposition(|u| *u != 0).map_or(0, |at| at.saturating_add(1));
     String::from_utf16(units.get(..end)?).ok()
 }
-
 
 /// The character of a byte of Windows-1252 (Western European).
 pub(super) fn windows_1252(byte: u8) -> char {

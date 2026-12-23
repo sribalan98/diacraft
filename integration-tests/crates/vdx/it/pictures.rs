@@ -1,22 +1,11 @@
 //! Pictures and icons: the bytes decide what each is. The bytes are made here.
 
 use diacraft_doc::{Media, ShapeType};
+use diacraft_testkit_base::base64::base64_lines;
 
 use crate::support::{Opened, document, open, shape, value, with_shapes};
 
-/// The base64 of `bytes` in lines of 76 characters, as writers break it.
-fn base64(bytes: &[u8]) -> String {
-    const DIGITS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut text = String::new();
-    for group in bytes.chunks(3) {
-        let bits = group.iter().fold(0u32, |bits, byte| (bits << 8) | u32::from(*byte)) << (8 * (3 - group.len()));
-        for at in 0..4 {
-            let digit = DIGITS[(bits >> (18 - 6 * at)) as usize & 63];
-            text.push(if at <= group.len() { digit as char } else { '=' });
-        }
-    }
-    text.as_bytes().chunks(76).map(|line| std::str::from_utf8(line).unwrap()).collect::<Vec<_>>().join("\r\n")
-}
+const WINDOWS: [u8; 24] = [1, 0, 9, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 0];
 
 fn png() -> Vec<u8> {
     [&[0x89, b'P', b'N', b'G', 13, 10, 26, 10][..], &[7; 90]].concat()
@@ -45,8 +34,6 @@ fn enhanced() -> Vec<u8> {
     bytes
 }
 
-const WINDOWS: [u8; 24] = [1, 0, 9, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 0];
-
 fn foreign(words: &str, text: &str) -> Opened {
     open(&with_shapes(
         "",
@@ -72,23 +59,23 @@ fn no_picture(opened: &Opened) {
 /// A picture of each kind, a text that is no base64, and a word for another kind.
 #[test]
 fn a_picture_is_the_file_its_base64_holds() {
-    let opened = foreign("ForeignType='Bitmap' CompressionType='PNG' ObjectWidth='3'", &base64(&png()));
+    let opened = foreign("ForeignType='Bitmap' CompressionType='PNG' ObjectWidth='3'", &base64_lines(&png(), 76, "\r\n"));
     let media = picture(&opened);
     assert_eq!((&*media.content_type, &*media.bytes), ("image/png", png().as_slice()));
     let data = opened.top(1).foreign.as_ref().unwrap();
     assert_eq!((data.attr("CompressionType"), data.attr("ObjectWidth")), (Some("PNG"), Some("3")));
     opened.counted(&[]);
 
-    let opened = foreign("ForeignType='Bitmap' CompressionType='PNG'", &base64(&png()).replacen('i', "*", 1));
+    let opened = foreign("ForeignType='Bitmap' CompressionType='PNG'", &base64_lines(&png(), 76, "\r\n").replacen('i', "*", 1));
     no_picture(&opened);
     opened.counted(&[("vdx_binary_invalid", 1, &["ForeignData"])]);
 
-    let opened = foreign("ForeignType='Bitmap' CompressionType='PNG'", &base64(&jpeg()));
+    let opened = foreign("ForeignType='Bitmap' CompressionType='PNG'", &base64_lines(&jpeg(), 76, "\r\n"));
     assert_eq!(&*picture(&opened).content_type, "image/jpeg");
     assert_eq!(opened.top(1).foreign.as_ref().unwrap().attr("CompressionType"), Some("JPEG"), "the words say what the bytes are");
     opened.counted(&[("vdx_value_invalid", 1, &["CompressionType=PNG"])]);
 
-    let opened = foreign("ForeignType='MetaFile'", &base64(&WINDOWS));
+    let opened = foreign("ForeignType='MetaFile'", &base64_lines(&WINDOWS, 76, "\r\n"));
     no_picture(&opened);
     opened.counted(&[("vdx_picture_left_out", 1, &["MetaFile"])]);
 }
@@ -96,7 +83,7 @@ fn a_picture_is_the_file_its_base64_holds() {
 /// A bitmap with no file header gets one, and a whole BMP file is kept as it is.
 #[test]
 fn a_bitmap_is_a_bmp_file_with_the_header_it_lacks() {
-    let opened = foreign("ForeignType='Bitmap'", &base64(&bitmap()));
+    let opened = foreign("ForeignType='Bitmap'", &base64_lines(&bitmap(), 76, "\r\n"));
     let media = picture(&opened);
     assert_eq!(&*media.content_type, "image/bmp");
     assert_eq!(&media.bytes[..14], &[b'B', b'M', 62, 0, 0, 0, 0, 0, 0, 0, 54, 0, 0, 0]);
@@ -104,12 +91,12 @@ fn a_bitmap_is_a_bmp_file_with_the_header_it_lacks() {
     opened.counted(&[]);
     let whole = [&[b'B', b'M', 62, 0, 0, 0, 0, 0, 0, 0, 54, 0, 0, 0][..], &bitmap()].concat();
     for words in ["ForeignType='Bitmap'", "ForeignType='Bitmap' CompressionType='None'"] {
-        let opened = foreign(words, &base64(&whole));
+        let opened = foreign(words, &base64_lines(&whole, 76, "\r\n"));
         assert_eq!(&*picture(&opened).bytes, whole.as_slice());
         opened.counted(&[]);
     }
     // A header's first number may begin anything: it is a bitmap only where no word says otherwise.
-    let opened = foreign("ForeignType='Bitmap' CompressionType='GIF'", &base64(&bitmap()));
+    let opened = foreign("ForeignType='Bitmap' CompressionType='GIF'", &base64_lines(&bitmap(), 76, "\r\n"));
     no_picture(&opened);
     opened.counted(&[("vdx_picture_left_out", 1, &["Bitmap"])]);
 }
@@ -117,17 +104,17 @@ fn a_bitmap_is_a_bmp_file_with_the_header_it_lacks() {
 /// Either metafile word may stand over either metafile, and the bytes say which it is.
 #[test]
 fn a_metafile_is_told_by_its_bytes_and_never_by_its_word() {
-    let opened = foreign("ForeignType='EnhMetaFile'", &base64(&WINDOWS));
+    let opened = foreign("ForeignType='EnhMetaFile'", &base64_lines(&WINDOWS, 76, "\r\n"));
     no_picture(&opened);
     opened.counted(&[("vdx_picture_left_out", 1, &["MetaFile"])]);
     for word in ["EnhMetaFile", "MetaFile"] {
-        let opened = foreign(&format!("ForeignType='{word}' MappingMode='8' ExtentX='100' ExtentY='50'"), &base64(&enhanced()));
+        let opened = foreign(&format!("ForeignType='{word}' MappingMode='8' ExtentX='100' ExtentY='50'"), &base64_lines(&enhanced(), 76, "\r\n"));
         assert_eq!((&*picture(&opened).content_type, &*picture(&opened).bytes), ("image/x-emf", enhanced().as_slice()));
         let data = opened.top(1).foreign.as_ref().unwrap();
         assert_eq!((data.attr("ForeignType"), data.attr("MappingMode")), (Some("EnhMetaFile"), Some("8")));
         opened.counted(&[]);
     }
-    let opened = foreign("ForeignType='Bitmap' CompressionType='PNG'", &base64(&[0; 8]));
+    let opened = foreign("ForeignType='Bitmap' CompressionType='PNG'", &base64_lines(&[0; 8], 76, "\r\n"));
     no_picture(&opened);
     opened.counted(&[("vdx_picture_left_out", 1, &["Bitmap"])]);
 }
@@ -150,7 +137,7 @@ fn an_instance_shows_its_master_s_picture() {
             "<Masters><Master ID='2'><Shapes><Shape ID='5' Type='Foreign'><ForeignData ForeignType='Bitmap'>{text}</ForeignData></Shape></Shapes></Master></Masters>"
         )
     };
-    let opened = open(&with_shapes(&master(&base64(&png())), "<Shape ID='1' Type='Foreign' Master='2'/>"));
+    let opened = open(&with_shapes(&master(&base64_lines(&png(), 76, "\r\n")), "<Shape ID='1' Type='Foreign' Master='2'/>"));
     assert_eq!((&opened.top(1).kind, opened.top(1).foreign.is_none()), (&ShapeType::Foreign, true));
     opened.counted(&[]);
     let opened = open(&with_shapes(&master("*"), "<Shape ID='1' Type='Foreign' Master='2'/>"));

@@ -5,6 +5,7 @@ use crate::limits::Limits;
 fn a_family_is_cut_where_trim_and_trim_matches_cut_it() {
     let limits = Limits::default();
     let mut r = Reader::new(&limits);
+    for text in ["", " ", "  'Free Serif'  ", "\"Free Serif\"", "' ' ", "'' a ''", "'", "\"'\"", " a b ", "'a' 'b'", "\t'x'\n", "\u{a0}'x'", "''''"] {
         let Typed::Family { from, to } = Typed::of(&mut r, P::FontFamily, text) else { panic!("{text:?} is not a family") };
         let expected = text.trim().trim_matches(|c| c == '\'' || c == '"');
         assert_eq!(text.get(from..to), Some(expected), "{text:?}");

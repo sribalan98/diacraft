@@ -1,89 +1,47 @@
-//! The model writer: a drawing written from the model alone, with no file to splice into (the native format's design, sections 4.1, 4.2 and 4.5).
-//!
-//! **When it is the writer.** `write_with(doc, None, ..)` writes a drawing that was never saved by [`skeleton`](super::skeleton) and the splice machinery (a package of no page, to which the save adds
-//! what the model has). That path knows nothing of what a drawing that came from a package holds beside its cells, so **a model that holds anything of VSDX is written here instead** ([`wanted`]): a
-//! document that was read from a package (`Document::vsdx`), one that holds a part of its own (`Document::parts`), or one that has unknown elements of its document. A drawing made new in
-//! DiaCraft holds none of it and is written as it always was. Both are one package of one kind: the same reader reads it, the same content check compares it.
-//!
-//! **What it writes, from the model alone** (`Document::parts`, `Document::vsdx`, the extension slots, the part names and relationship ids of pages and masters):
-//!
-//! * every **held part**, from the bytes the model holds (written from the `Arc`, never copied), under its name, with its type and the relationships from it as they were;
-//! * every **relationship row** the model holds, with its `Id`, type, target and mode, and the rows for the parts the writer makes (a page, a master, a picture, a theme, a window, a solution), **never
-//!   reusing an `Id` or a part name that a held row or part has, compared ASCII case-insensitively as OPC compares them**; a row from a part that is not written (a deleted page's) is dropped, and so
-//!   is an embedded object that only such a row reached. **Every name a part of the model goes by is reserved before the writer names a part of its own** (the part of each page, master and theme,
-//!   the source and the internal target of each held row, the name of each picture a shape names a relationship to), so that a page added after another was taken out is given none of the rows of
-//!   the other's part and a picture that was there is not renamed; **a part's rows are the rows of the name its page or master had** (a page written under another name carries its rows to it, their
-//!   targets taken to where they lead), and **the rows of a page to the masters its shapes use and to its background page are made from the model** (`model.rs`, `sync_rels`): a missing one is
-//!   made, one to a part that is not written goes, and those the model does not explain (to a master no shape uses, to a background page that is not the page's) are the file's own while the
-//!   drawing is as it was read and are made from the model after an edit;
-//! * the **document part, the indexes and the page and master parts**, with the elements and attributes of every place the reader types and gives no field to (the `vsdx` side of each slot, `unheld.rs`)
-//!   put back where they were, a page's part under the name it had (`Page::part_name`) and its row under the id it had (`Page::rel_id`), a part that two pages name written once while their content is the same (each gets a part of its own once one of them differs);
-//! * the **properties** (`core`, `app` and `custom`) from the fields of `DocProps` and what the parts held beside them, and `windows.xml` as it was held;
-//! * the **content types**: a row for each part, **a `Default` for a part whose type its extension gives (a picture, a `.bin` part, a type that is no XML) and an `Override` for
-//!   the others, and for every extension that a `Default` the model holds names** (a `Default` that no part relied on is held, and it says that every part of its extension had an `Override`), and
-//!   the rows the model holds beside them. **The choice between the two is not recorded in the model** (the report, item 7), so a package that types a part the other way gives a
-//!   row more and a row less; the content check says so, and EVID measures how often.
-//!
-//! **What a save may change** (design 4.4): with [`WriteOptions::content_unchanged`] the bookkeeping is as it was read (the thumbnail and its relationship, `Application`, `modified`); otherwise
-//! the thumbnail part and its relationship are left out (their `Default` row stays), `Application` is `DiaCraft` and `modified` is the save's. **A signature's parts are kept** and the save says they no
-//! longer match. A VBA project goes only into a macro-enabled type.
-//!
-//! **Costs.** Parts, rows, names and ids are looked at once each (`work::model_*`): a map of the held rows by source, a map of the names in use, and one walk up the numbers for each kind of name. What the
-//! held parts and rows would be charged by the read-back is counted before anything is made, and a model past a cap the reader holds a package to is refused in words.
+//! The writer's state.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use diacraft_doc::{ContentTypeRow, Document, Format, Master, Media, Page, Part, PartRole, Rel, ShapeList, Theme, VsdxHeld};
+use diacraft_doc::{ContentTypeRow, Document, Format, Media, Part, PartRole, Rel, ShapeList, VsdxHeld, is_macro_part};
 use diacraft_opc::name::{fold, is_rels_part, lenient_decode, resolve};
 use diacraft_opc::{MAX_CONTENT_TYPE_ENTRIES, MAX_PACKAGE_XML_BYTES, MAX_PARTS, MAX_RELATIONSHIPS};
 
-use super::parts::{OD, PK, RelRow, VIS, folder_of, rel_type, relative_target};
-use super::{CT_MASTER, CT_MASTERS, CT_PAGE, CT_PAGES, MACRO_NAMES_SHOWN, R, VBA_PROJECT, WriteError, WriteOptions, Written};
-use crate::holds::is_macro_type;
+use crate::ns::{OD, PK, REMOVABLE_TARGETS, THUMBNAIL, VIS, rel_type};
+use crate::parts::macro_type::is_macro_type;
+use crate::read::unheld::part_label;
 use crate::report::{Kind, Variant};
-use crate::unheld::part_label;
+use crate::theme::CT_THEME;
+use crate::write::trees::parts::{self, CT_PAGES, CT_WINDOWS, RelRow, folder_of, relative_target};
+use crate::write::{CT_MASTERS, MACRO_NAMES_SHOWN, R, VBA_PROJECT, WriteError, WriteOptions};
 
-pub(super) const CT_THEME: &str = "application/vnd.openxmlformats-officedocument.theme+xml";
-pub(super) const CT_WINDOWS: &str = "application/vnd.ms-visio.windows+xml"; // brand-ok: a content type the format defines
-pub(super) const CT_COMMENTS: &str = "application/vnd.ms-visio.comments+xml"; // brand-ok: a content type the format defines
-pub(super) const CT_VALIDATION: &str = "application/vnd.ms-visio.validation+xml"; // brand-ok: a content type the format defines
-pub(super) const CT_SOLUTIONS: &str = "application/vnd.ms-visio.solutions+xml"; // brand-ok: a content type the format defines
-pub(super) const CT_SOLUTION: &str = "application/vnd.ms-visio.solution+xml"; // brand-ok: a content type the format defines
-pub(super) const IMAGE: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/image";
+use super::{Body, Content, Item, MasterItem, PageItem, RowSet, TypeBook};
 
+pub(in crate::write) const CT_COMMENTS: &str = "application/vnd.ms-visio.comments+xml"; // brand-ok: a content type the format defines
+pub(in crate::write) const CT_VALIDATION: &str = "application/vnd.ms-visio.validation+xml"; // brand-ok: a content type the format defines
 /// What a save holds beside the bytes of the parts and pictures: the process (its stacks and its arenas, 0.37 GB measured), the trees of the part it is making, the archive's tables, the room a
 /// file grows into and the read-back's model of the drawing. **Measured** under `ulimit -v 3000000` (`model_hostile::child`): a model of 671 MB of parts is written and read back at an address
 /// space of 2.52 GB, and one of 805 MB at 2.79 GB, which is the bytes of the model, the file and the package the check inflates (each as large as the parts are) and 0.4 to 0.5 GB beside them.
 const PEAK_MARGIN_BYTES: u64 = 512 << 20;
 /// The most relationship rows all the held parts and rows of a model hold together. The reader holds each of them in the model it makes, and a model past this was not read from a package.
 const MAX_HELD_ROWS: usize = 2_000_000;
-/// The kinds of target a row to a part that only that row reached takes the part with it.
-const REMOVABLE: [&str; 4] = ["/image", "/oleObject", "/package", "/activeXControlBinary"];
-/// The relationship type of a thumbnail, and the base of those of a digital signature's parts.
-const THUMBNAIL: &str = "http://schemas.openxmlformats.org/package/2006/relationships/metadata/thumbnail";
-/// Whether a name a model gives to a part of its own can be one: a slash, then segments that are not empty or dots, and no character a package refuses or a reader would take for something else.
-pub(super) fn plausible(name: &str) -> bool {
 
 /// A part to write: its name, the content type it is given, and what it is made from. Its place in the list is its place in the package.
-pub(super) struct Entry<'a> {
+pub(in crate::write) struct Entry<'a> {
     pub name: String,
     pub ct: String,
     pub body: Body<'a>,
 }
 
 /// The picture of one or more shapes: the part it is written as, and the type it is given.
-pub(super) struct MediaPlan<'a> {
+pub(in crate::write) struct MediaPlan<'a> {
     pub name: String,
     pub media: &'a Arc<Media>,
 }
 
-pub(super) struct Content<'a> {
-    shapes: &'a ShapeList,
-    connects: &'a diacraft_doc::Connects,
 /// The names the writer makes: where each kind's walk up the numbers stands.
 #[derive(Default)]
-pub(super) struct Walks {
+pub(in crate::write) struct Walks {
     pub page: u32,
     pub master: u32,
     pub theme: u32,
@@ -98,7 +56,7 @@ pub(super) struct Walks {
 }
 
 /// The model, and what the writer has made of it so far.
-pub(super) struct Book<'a> {
+pub(in crate::write) struct Book<'a> {
     pub doc: &'a Document,
     pub opts: &'a WriteOptions,
     pub vsdx: Option<&'a VsdxHeld>,
@@ -133,7 +91,7 @@ pub(super) struct Book<'a> {
     /// The parts of a data list that was not read, left out of the file (`data_sets/unread.rs`).
     pub unread_left: Vec<String>,
     /// What the file carries of the other format's data.
-    pub carried_report: super::Carried,
+    pub carried_report: crate::write::Carried,
     /// The parts of the other format this save wrote as embeddings (`Written::natively`).
     pub natively_parts: Vec<std::sync::Arc<str>>,
     pub document_part: String,
@@ -171,16 +129,11 @@ pub(super) struct Book<'a> {
     /// The shapes a page part that had none is written with, by the place of the page, when a `Rel` was given or changed (`page_rows.rs`).
     pub carried_shapes: HashMap<usize, ShapeList>,
     /// The object frames carried back and the names of their object parts (`objects.rs`).
-    pub embedded: Option<super::objects::Planned>,
-}
-
-/// Whether the model writer writes `doc`: see the module documentation. A drawing of no file whose window settings were set holds a windows part and nothing else of VSDX:
-/// it is written here, as a drawing made new ([`Book::new`]'s `fresh`), so that the part is charged before it is made as any held part is.
-pub(super) fn wanted(doc: &Document) -> bool {
+    pub embedded: Option<crate::write::foreign::objects::Planned>,
 }
 
 impl<'a> Book<'a> {
-    fn new(doc: &'a Document, opts: &'a WriteOptions) -> Book<'a> {
+    pub(super) fn new(doc: &'a Document, opts: &'a WriteOptions) -> Book<'a> {
         let vsdx = doc.vsdx.as_deref();
         let fresh = written_new(doc);
         Book {
@@ -190,7 +143,7 @@ impl<'a> Book<'a> {
             fresh,
             edited: fresh || !opts.content_unchanged,
             target: opts.variant.unwrap_or(Variant { kind: Kind::Drawing, macro_enabled: false }),
-            now: opts.now.and_then(super::props::format_time),
+            now: opts.now.and_then(crate::write::beside_pages::props::format_time),
             warnings: Vec::new(),
             taken: HashSet::new(),
             reserved: HashSet::new(),
@@ -204,7 +157,7 @@ impl<'a> Book<'a> {
             removed: Vec::new(),
             macros_dropped: Vec::new(),
             unread_left: Vec::new(),
-            carried_report: super::Carried::default(),
+            carried_report: crate::write::Carried::default(),
             natively_parts: Vec::new(),
             document_part: String::new(),
             pages_index: None,
@@ -235,13 +188,15 @@ impl<'a> Book<'a> {
         }
     }
 
-    pub(super) fn plan(&mut self) -> R<()> {
+    pub(in crate::write) fn plan(&mut self) -> R<()> {
         self.claim_held()?;
         self.document_name()?;
         self.macros()?;
         self.thumbnail();
         self.signatures();
-        self.stencil_notes();
+        if self.target.kind == Kind::Stencil {
+            self.warnings.extend(crate::write::plan::stencil_notes(self.doc));
+        }
         self.indexes()?;
         self.windows()?;
         self.properties()?;
@@ -275,11 +230,11 @@ impl<'a> Book<'a> {
 
     /// **What the save and its read-back hold beside the model**: the bytes of the parts and pictures in the model, the file made (as large as they are) and the package the read-back inflates (as
     /// large again), and [`PEAK_MARGIN_BYTES`] beside them. **The check of the file reads it without moving the parts into a document** (`read::read_back`), so no copy of the largest part is made
-    /// and the reader's pool is not asked for one. A model whose parts and pictures would take the address space a process has for it is refused in words, before any of it is written. Since
-    /// the package of the check shares the bytes of the held parts with the model where its entries hold them (`read::Known`), so the third time is met by the pictures and
+    /// and the reader's pool is not asked for one. A model whose parts and pictures would take the address space a process has for it is refused in words, before any of it is written. The
+    /// package of the check shares the bytes of the held parts with the model where its entries hold them (`read::Known`), so the third time is met by the pictures and
     /// the themes alone: the rule is kept as it was measured, and errs toward a refusal for a model of large held parts.
     fn check_peak(&self) -> R<()> {
-        let objects: &[super::objects::Object] = self.embedded.as_ref().map_or(&[], |p| &p.emb.objects);
+        let objects: &[crate::write::foreign::objects::Object] = self.embedded.as_ref().map_or(&[], |p| &p.emb.objects);
         let held = self.entries.iter().fold(0u64, |sum, entry| sum.saturating_add(body_len(entry.body, &self.media, objects)));
         // The data parts are made before the file is, and are in it and in the package of its check as the others are.
         let held = self.data_bodies.iter().fold(held, |sum, bytes| sum.saturating_add(bytes.len() as u64));
@@ -296,38 +251,38 @@ impl<'a> Book<'a> {
 
     // ------------------------------------------------------------------------------------------------------------------- names
 
-    pub(super) fn claim(&mut self, name: &str) -> bool {
+    pub(in crate::write) fn claim(&mut self, name: &str) -> bool {
         self.taken.insert(fold(name))
     }
 
     /// Keeps a name from the parts the writer names: the part that goes by it claims it.
-    pub(super) fn reserve(&mut self, name: &str) {
+    pub(in crate::write) fn reserve(&mut self, name: &str) {
         self.reserved.insert(fold(name));
     }
 
-    pub(super) fn is_reserved(&self, name: &str) -> bool {
+    pub(in crate::write) fn is_reserved(&self, name: &str) -> bool {
         self.reserved.contains(&fold(name))
     }
 
     /// The bytes of a data part to write: the number its entry names it by.
-    pub(super) fn add_data_body(&mut self, bytes: Vec<u8>) -> usize {
+    pub(in crate::write) fn add_data_body(&mut self, bytes: Vec<u8>) -> usize {
         self.data_bodies.push(bytes);
         self.data_bodies.len().saturating_sub(1)
     }
 
     /// Takes out the rows of the document of this type.
-    pub(super) fn drop_document_rows(&mut self, ty: &str) {
+    pub(in crate::write) fn drop_document_rows(&mut self, ty: &str) {
         let source = self.document_part.clone();
         self.rows_of(&source).drop_where(|r| r.ty == ty);
     }
 
     /// Every name the writer must not give a new part, folded: the parts in use and the names the model's rows and content types give.
-    pub(super) fn names_in_use(&self) -> impl Iterator<Item = &str> {
+    pub(in crate::write) fn names_in_use(&self) -> impl Iterator<Item = &str> {
         self.taken.iter().chain(self.reserved.iter()).map(String::as_str)
     }
 
     /// A name for a new part in `dir` (with its trailing slash): `{dir}{stem}{n}{ext}` for the least `n` above the walk's last that nothing has taken. The walk goes up the numbers once.
-    pub(super) fn fresh_name(&mut self, dir: &str, stem: &str, ext: &str, counter: fn(&mut Walks) -> &mut u32) -> R<String> {
+    pub(in crate::write) fn fresh_name(&mut self, dir: &str, stem: &str, ext: &str, counter: fn(&mut Walks) -> &mut u32) -> R<String> {
         loop {
             let n = counter(&mut self.walks);
             *n = n.checked_add(1).ok_or(WriteError::Limit("no part name was left"))?;
@@ -342,7 +297,7 @@ impl<'a> Book<'a> {
     }
 
     /// The first row of `source` that is of type `ty`, leads inside the package and to a name a part of the writer's can have, and the name, spelt as the model holds the part ([`Book::as_held`]).
-    pub(super) fn usable(&self, source: &str, ty: &str) -> Option<String> {
+    pub(in crate::write) fn usable(&self, source: &str, ty: &str) -> Option<String> {
         let rows = self.rows.get(&fold(source))?;
         let row = rows.first_of(ty)?;
         let name = self.as_held(resolve(source, &row.target)?);
@@ -353,7 +308,7 @@ impl<'a> Book<'a> {
     /// so a target of `VISIO/Document.XML` reaches the part the package called `/visio/document.xml`, and the case a part arrived with is the case it keeps. A name the model knows a part by (the
     /// part of a page, a master or a theme, a held part, the source of held rows: [`Book::spelling`]) is that name; a name it knows no part by goes into the folder as the model's parts in that
     /// folder spell it, so that a part the save makes is not put in a second spelling of a folder beside the first; and a name in a folder the model has no part in is the name as it resolved.
-    pub(super) fn as_held(&self, name: String) -> String {
+    pub(in crate::write) fn as_held(&self, name: String) -> String {
         if let Some(known) = self.spelling.get(&fold(&name)) {
             return (*known).to_owned();
         }
@@ -378,13 +333,13 @@ impl<'a> Book<'a> {
     }
 
     /// Makes the rows of `source` from the rows the model holds for it, if they are not made.
-    pub(super) fn rows_of(&mut self, source: &str) -> &mut RowSet {
+    pub(in crate::write) fn rows_of(&mut self, source: &str) -> &mut RowSet {
         let key = fold(source);
         let held = self.held.get(&key);
         self.rows.entry(key).or_insert_with(|| RowSet::of(held.map(|rows| rows.iter().copied()).into_iter().flatten()))
     }
 
-    pub(super) fn warn(&mut self, text: String) {
+    pub(in crate::write) fn warn(&mut self, text: String) {
         self.warnings.push(text);
     }
 
@@ -405,7 +360,7 @@ impl<'a> Book<'a> {
             if self.taken.insert(fold(&part.name)) {
                 self.held_parts.push(part);
                 rows = rows.saturating_add(part.rels.len());
-                check_rows(&part.name, part.rels.len(), part.rels.iter().map(row_bytes))?;
+                check_rows(part.rels.len(), part.rels.iter().map(row_bytes))?;
             } else {
                 self.warn("a held part was left out: another part has its name, which differs from it at most in case".to_owned());
             }
@@ -423,8 +378,8 @@ impl<'a> Book<'a> {
                 *bytes = bytes.saturating_add(row_bytes(row));
             }
             rows = rows.saturating_add(vsdx.rels.len());
-            for (source, (n, bytes)) in &per_source {
-                check_rows(source, *n, std::iter::once(*bytes))?;
+            for (n, bytes) in per_source.values() {
+                check_rows(*n, std::iter::once(*bytes))?;
             }
             for row in &vsdx.content_types {
                 if let ContentTypeRow::Override { part, .. } = row {
@@ -516,7 +471,7 @@ impl<'a> Book<'a> {
     }
 
     /// A row of the document to the part `name`.
-    pub(super) fn document_row(&mut self, ty: &str, name: &str) {
+    pub(in crate::write) fn document_row(&mut self, ty: &str, name: &str) {
         let source = self.document_part.clone();
         let target = relative_target(&source, name);
         let rows = self.rows_of(&source);
@@ -526,7 +481,7 @@ impl<'a> Book<'a> {
     }
 
     /// The part of the document's relationship of this type, or a new one in `dir` and the row to it: `(the name, whether it is new)`.
-    pub(super) fn structural(&mut self, ty: &str, dir_file: (&str, &str, &str)) -> R<(String, bool)> {
+    pub(in crate::write) fn structural(&mut self, ty: &str, dir_file: (&str, &str, &str)) -> R<(String, bool)> {
         let document = self.document_part.clone();
         if let Some(name) = self.usable(&document, ty) {
             self.claim(&name);
@@ -538,7 +493,7 @@ impl<'a> Book<'a> {
     }
 
     /// A new part for a relationship of the document of this type, in `dir`: a name no part has, and the row to it.
-    pub(super) fn fresh_structural(&mut self, ty: &str, dir_file: (&str, &str, &str)) -> R<String> {
+    pub(in crate::write) fn fresh_structural(&mut self, ty: &str, dir_file: (&str, &str, &str)) -> R<String> {
         let name = self.fresh_structural_name(dir_file)?;
         self.document_row(ty, &name);
         Ok(name)
@@ -580,33 +535,27 @@ impl<'a> Book<'a> {
     /// save that wrote the comments over a page or the document would destroy it. Without such a part the comments are a part of their own, with a relationship of their own. It is planned after the
     /// pages and the masters, so that their names are taken before it looks for its own.
     fn comments(&mut self) -> R<()> {
-        let ty = crate::comments::comments_type();
-        let document = self.document_part.clone();
-        let read_as = self.doc.comments.part.as_deref().map(fold);
-        let existing = self.usable(&document, &ty).filter(|name| read_as.as_deref() == Some(fold(name).as_str()));
-        if self.doc.comments.is_empty() && existing.is_none() {
-            return Ok(());
-        }
-        let name = match existing {
-            Some(name) => {
-                self.claim(&name);
-                name
-            }
-            None => self.fresh_structural(&ty, ("", "comments", ".xml"))?,
-        };
-        self.entries.push(Entry { name, ct: CT_COMMENTS.to_owned(), body: Body::Comments });
-        Ok(())
+        let ty = crate::parts::comments::comments_type();
+        let doc = self.doc;
+        self.model_part(&ty, doc.comments.part.as_deref(), !doc.comments.is_empty(), "comments", CT_COMMENTS, Body::Comments)
     }
 
     /// The validation part (`validation.rs`): written when the model holds a validation, or a relationship of the document names the part it was read as (a part that was read is
     /// the model's, and its row is held: a save that left it out would leave the row with no part). **Only the part the model says it was read as** ([`diacraft_doc::Validation::part`]) is taken
     /// from the document's relationship of the type, as the comments part is.
     fn validation(&mut self) -> R<()> {
-        let ty = crate::validation::validation_type();
+        let ty = crate::parts::validation::validation_type();
+        let doc = self.doc;
+        self.model_part(&ty, doc.validation.part.as_deref(), !doc.validation.is_empty(), "validation", CT_VALIDATION, Body::Validation)
+    }
+
+    /// A part beside the document that the model holds, named `stem`, of the content type `ct`: written when the model holds one (`held`), or a relationship of the document
+    /// of the type `ty` names the part it was read as (`read_as`), which is then the part; a new part has a relationship of its own.
+    fn model_part(&mut self, ty: &str, read_as: Option<&str>, held: bool, stem: &str, ct: &str, body: Body<'a>) -> R<()> {
         let document = self.document_part.clone();
-        let read_as = self.doc.validation.part.as_deref().map(fold);
-        let existing = self.usable(&document, &ty).filter(|name| read_as.as_deref() == Some(fold(name).as_str()));
-        if self.doc.validation.is_empty() && existing.is_none() {
+        let read_as = read_as.map(fold);
+        let existing = self.usable(&document, ty).filter(|name| read_as.as_deref() == Some(fold(name).as_str()));
+        if !held && existing.is_none() {
             return Ok(());
         }
         let name = match existing {
@@ -614,9 +563,9 @@ impl<'a> Book<'a> {
                 self.claim(&name);
                 name
             }
-            None => self.fresh_structural(&ty, ("", "validation", ".xml"))?,
+            None => self.fresh_structural(ty, ("", stem, ".xml"))?,
         };
-        self.entries.push(Entry { name, ct: CT_VALIDATION.to_owned(), body: Body::Validation });
+        self.entries.push(Entry { name, ct: ct.to_owned(), body });
         Ok(())
     }
 
@@ -677,7 +626,8 @@ impl<'a> Book<'a> {
         Ok(())
     }
 
-    /// The held parts that are a macro project: reached by the package's or the document's relationship to one, reached from the project as its signature, or typed as VBA.
+    /// The held parts that are a macro project: reached by the package's or the document's relationship to one, reached from the project as its signature, typed as VBA, or said
+    /// to be one by its role or its name.
     fn macro_parts(&self) -> Vec<&'a Arc<Part>> {
         let by_name: HashMap<String, &'a Arc<Part>> = self.held_parts.iter().map(|p| (fold(&p.name), *p)).collect();
         let mut found: Vec<&'a Arc<Part>> = Vec::new();
@@ -702,8 +652,7 @@ impl<'a> Book<'a> {
             }
         }
         for part in &self.held_parts {
-            let by_role = matches!(part.role, PartRole::MacroProject | PartRole::MacroSignature | PartRole::MacroData);
-            if by_role || is_macro_type(&part.media_type) {
+            if is_macro_part(part) || is_macro_type(&part.media_type) {
                 add(part, &mut found);
             }
         }
@@ -744,26 +693,14 @@ impl<'a> Book<'a> {
         }
     }
 
-    /// What a drawing or a template saved as a stencil should be told (as a save into a file tells it).
-    fn stencil_notes(&mut self) {
-        if self.target.kind != Kind::Stencil {
-            return;
-        }
-        let with_shapes = self.doc.pages.iter().filter(|p| !p.shapes.is_empty()).count();
-            self.warn(format!(
-        if self.doc.masters.is_empty() {
-            self.warn("the stencil has no masters, so it offers no shapes to other drawings".to_owned());
-        }
-    }
-
     // ----------------------------------------------------------------------------------------------------------- properties
 
     /// The property parts: each is written when the package's relationships say there is one that the model rebuilds (a part the model could not read is a held part), or the model holds what it says.
     fn properties(&mut self) -> R<()> {
         let kinds = [
-            (rel_type(PK, "core-properties"), "/docProps/core.xml", crate::props::CT_CORE),
-            (rel_type(OD, "extended-properties"), "/docProps/app.xml", crate::props::CT_APP),
-            (rel_type(OD, "custom-properties"), "/docProps/custom.xml", crate::props::CT_CUSTOM),
+            (rel_type(PK, "core-properties"), "/docProps/core.xml", crate::parts::props::CT_CORE),
+            (rel_type(OD, "extended-properties"), "/docProps/app.xml", crate::parts::props::CT_APP),
+            (rel_type(OD, "custom-properties"), "/docProps/custom.xml", crate::parts::props::CT_CUSTOM),
         ];
         for (at, (ty, default, ct)) in kinds.iter().enumerate() {
             let existing = self.usable("/", ty);
@@ -771,7 +708,8 @@ impl<'a> Book<'a> {
             // **A part the package named and did not have** (the reader's `-absent/` entry): a save of the drawing as it was read makes none, and the row stays
             // as the file had it. An edited save makes it, for the bookkeeping it writes (`Application`, `modified`).
             let word = ty.rsplit('/').next().unwrap_or("");
-            let absent = self.vsdx.is_some_and(|v| v.props_rest.iter().any(|(k, _)| k.strip_prefix(crate::held::ABSENT_PROPERTY) == Some(word)));
+            let absent =
+                self.vsdx.is_some_and(|v| v.props_rest.iter().any(|(k, _)| k.strip_prefix(crate::read::held::ABSENT_PROPERTY) == Some(word)));
             if !wanted || (absent && !self.edited) {
                 continue;
             }
@@ -1001,7 +939,7 @@ impl<'a> Book<'a> {
         let rows = self.rows_of(index);
         let Some(part) = part else { return Ok(had.map(str::to_owned)) };
         let target = relative_target(index, part);
-        let row = RelRow { id: String::new(), ty: ty.to_owned(), target: target.clone(), external: false };
+        let row = RelRow { id: String::new(), ty: ty.to_owned(), target, external: false };
         if let Some(id) = had {
             match rows.get(id) {
                 None => {
@@ -1037,7 +975,7 @@ impl<'a> Book<'a> {
             if written.contains(source) {
                 continue;
             }
-            for row in rows.iter().filter(|r| !r.external && REMOVABLE.iter().any(|k| r.kind.ends_with(k))) {
+            for row in rows.iter().filter(|r| !r.external && REMOVABLE_TARGETS.iter().any(|k| r.kind.ends_with(k))) {
                 if let Some(target) = resolve(source, &row.target) {
                     candidates.push(fold(&target));
                 }
@@ -1072,23 +1010,13 @@ impl<'a> Book<'a> {
     }
 }
 
-pub(super) trait Item<'a> {
-struct PageItem<'a> {
-    at: usize,
-    page: &'a Arc<Page>,
-}
-
-struct MasterItem<'a> {
-    at: usize,
-    master: &'a Arc<Master>,
-// ------------------------------------------------------------------------------------------------------------ the checks of rows
 impl Book<'_> {
     /// Types every part: the two `Default` rows every package has, the rows the model holds, then a row for each part, and the `Default` of a thumbnail that is left out.
     fn decide_types(&mut self) -> R<()> {
         let mut types = TypeBook::default();
         types.thumbnails = std::mem::take(&mut self.types.thumbnails);
-        types.defaults.push(("rels".to_owned(), super::parts::CT_RELS.to_owned()));
-        types.defaults.push(("xml".to_owned(), super::parts::CT_XML.to_owned()));
+        types.defaults.push(("rels".to_owned(), parts::CT_RELS.to_owned()));
+        types.defaults.push(("xml".to_owned(), parts::CT_XML.to_owned()));
         if let Some(vsdx) = self.vsdx {
             for row in &vsdx.content_types {
                 if let ContentTypeRow::Default { extension, content_type } = row {
@@ -1119,6 +1047,8 @@ impl Book<'_> {
     }
 }
 
+/// Whether a name a model gives to a part of its own can be one: a slash, then segments that are not empty or dots, and no character a package refuses or a reader would take for something else.
+pub(in crate::write) fn plausible(name: &str) -> bool {
     name.len() <= 200
         && name.starts_with('/')
         && !name.ends_with('/')
@@ -1133,7 +1063,7 @@ fn parts_refused(entries: usize, with_rels: usize) -> bool {
 }
 
 /// The bytes a part of the model is written as, from the model's own: a held part's, a picture's, an embedding's, a theme's, and none for a part the writer makes from fields.
-fn body_len(body: Body<'_>, media: &[MediaPlan<'_>], objects: &[super::objects::Object]) -> u64 {
+fn body_len(body: Body<'_>, media: &[MediaPlan<'_>], objects: &[crate::write::foreign::objects::Object]) -> u64 {
     (match body {
         Body::Held(part) => part.bytes.len(),
         Body::Media(i) => media.get(i).map_or(0, |m| m.media.bytes.len()),
@@ -1150,37 +1080,17 @@ fn peak_refused(held: u64, space: u64) -> bool {
     held.saturating_mul(3).saturating_add(PEAK_MARGIN_BYTES) > most
 }
 
-// ------------------------------------------------------------------------------------------------------------------------ the rows
-pub(super) struct RowSet {
-    pub(super) fn of<'r>(rows: impl IntoIterator<Item = &'r Rel>) -> RowSet {
-    pub(super) fn push(&mut self, row: RelRow) -> bool {
-    pub(super) fn get(&self, id: &str) -> Option<&RelRow> {
-    pub(super) fn fresh_id(&mut self) -> Option<String> {
-    pub(super) fn add(&mut self, ty: &str, target: &str, external: bool) -> Option<String> {
-    pub(super) fn drop_where(&mut self, goes: impl Fn(&RelRow) -> bool) {
-    pub(super) fn first_of(&self, ty: &str) -> Option<&RelRow> {
-        self.rows.iter().find(|r| r.ty == ty && !r.external)
-    }
-}
-pub(super) enum Body<'a> {
+/// Whether the model writer writes `doc`: one read from a package, one with a part of its own, or one with unknown elements of its document. A drawing of no file whose window
+/// settings were set holds a windows part and nothing else of VSDX: it is written here, as a drawing made new ([`Book::new`]'s `fresh`), so the part is charged before it is made.
+pub(in crate::write) fn wanted(doc: &Document) -> bool {
     doc.vsdx.is_some() || doc.parts.iter().any(|p| p.format == Format::Vsdx) || doc.holds_more_than_snap_words()
-}
-
-/// Writes `doc` from the model alone.
-pub(super) fn write(doc: &Document, options: &WriteOptions) -> R<Written> {
-    // **The page names are the ones the program that opens the file keeps** (`page_names.rs`): a model has no file to compare with, so every page is looked at.
-    let kept = crate::page_names::keep_page_names(doc, None);
-    if let Some(words) = kept.as_ref().filter(|k| !k.renamed.is_empty()).map(crate::page_names::KeptNames::words) {
-        book.warn(words);
-    }
-    book.plan()?;
-    book.emit()
 }
 
 /// Whether the model is written as a new drawing: it came from no VSDX package. A model that holds a windows part and nothing else of a package came from no file, and is
 /// written as a new one with that part. Its first save gives the file the build number and the unit system a new drawing has (`props::new_custom`).
-pub(super) fn written_new(doc: &Document) -> bool {
+pub(in crate::write) fn written_new(doc: &Document) -> bool {
     doc.vsdx.as_deref().is_none_or(VsdxHeld::holds_windows_alone)
+}
 
 /// The bytes a held row takes in the relationships part it is written in, near enough: its three attributes and the element around them.
 fn row_bytes(row: &Rel) -> u64 {
@@ -1189,25 +1099,16 @@ fn row_bytes(row: &Rel) -> u64 {
 }
 
 /// A relationships part is held to the rows and the bytes a read of the package takes of one (`MAX_RELATIONSHIPS`, `MAX_PACKAGE_XML_BYTES`): counted from the model's own lengths, before any row is made.
-fn check_rows(source: &str, rows: usize, bytes: impl Iterator<Item = u64>) -> R<()> {
+fn check_rows(rows: usize, bytes: impl Iterator<Item = u64>) -> R<()> {
     if rows > MAX_RELATIONSHIPS {
         return Err(WriteError::Limit("more relationships from one part than a package holds"));
     }
     let total = bytes.fold(0u64, u64::saturating_add);
     if total > MAX_PACKAGE_XML_BYTES {
-        let _ = source;
         return Err(WriteError::Limit("the relationships from one part would be larger than a package allows for them"));
     }
     Ok(())
 }
-
-// ------------------------------------------------------------------------------------------------------------ the content types
-pub(super) struct TypeBook {
-    held_defaults: HashSet<String>,
-    fn part(&mut self, name: &str, ct: &str, emit: bool) {
-        crate::work::model_type();
-        let ct = if ct.is_empty() { super::CT_OCTET } else { ct };
 #[cfg(test)]
-mod tests {
-    use super::*;
-}
+#[path = "../../../../../../unit-tests/crates/vsdx/src/write/from_model/held/book/tests.rs"]
+mod tests;

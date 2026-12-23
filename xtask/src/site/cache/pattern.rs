@@ -1,6 +1,10 @@
+//! A path pattern of `_headers`.
 
 /// The most pieces a pattern has, and the longest path it is matched against: the matcher's work is the pieces times the square of the path.
 const MAX_TOKENS: usize = 64;
+
+const MAX_PATH: usize = 1024;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Token {
     Literal(Vec<char>),
@@ -10,8 +14,17 @@ enum Token {
     Splat,
 }
 
+/// A path pattern of `_headers`: a path with at most one splat (`*`, which matches any characters, `/` too) and any number of placeholders (`:name`,
+/// which match one or more characters but not `/`, and may be in the middle of a segment).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(in crate::site) struct Pattern {
     tokens: Vec<Token>,
     /// The names a value may refer to with a colon: the placeholders', and `splat` when there is a splat.
+    pub(super) names: Vec<String>,
+}
+
+impl Pattern {
+    pub(in crate::site) fn compile(text: &str) -> Result<Pattern, String> {
         if text.starts_with("https://") || text.starts_with("http://") {
             return Err(format!("`{text}` is a rule for a host: this check reads rules for paths only"));
         }
@@ -37,6 +50,7 @@ enum Token {
     }
 
     /// Whether the whole of `path` is matched. Reachable positions are carried from piece to piece, so the work is bounded by the pieces and the square of the path.
+    pub(in crate::site) fn matches(&self, path: &str) -> bool {
         let chars: Vec<char> = path.chars().collect();
         if chars.len() > MAX_PATH {
             return false;
@@ -112,4 +126,3 @@ fn scan(part: &str, names: &mut Vec<String>, tokens: &mut Vec<Token>) -> Result<
     }
     Ok(())
 }
-

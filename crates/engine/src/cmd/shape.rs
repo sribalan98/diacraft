@@ -3,18 +3,40 @@
 //! Every length these commands take or give is in **paper inches** on the page (the units of `diacraft_render::View`), whatever the page's
 //! scale: the command converts to the page's drawing units at its edge. On the pages new documents make the two are the same.
 
+pub(super) mod actions;
+pub(super) mod arrange;
+pub(super) mod autoalign;
+mod batch;
+pub(super) mod behavior;
+pub(super) mod change_shape;
+pub(super) mod distribute;
+pub(super) mod dropping;
+pub(super) mod group;
+pub(super) mod group_drop;
+pub(crate) mod locked;
+pub(super) mod moving;
+pub(super) mod placement;
+pub(crate) mod properties;
+pub(super) mod protect;
+pub(super) mod protection;
+pub(super) mod rename;
+mod resize;
+pub(super) mod select;
+
 use serde_json::{Value, json};
 
-use super::params::{optional_bool, optional_range, optional_whole, page_for, required_ids, required_number, units_per_inch};
+use super::params::{optional_bool, optional_range, optional_whole, page_scale, required_ids, required_number, target_page};
 use super::snap_params::{self, Ask};
 use super::{CommandSpec, always, has_document, optional_text, required_text, required_u32};
 use crate::Session;
 use crate::draw::{self, Problem};
-use crate::error::{Result, bad, failed};
+use crate::error::{Result, bad};
 use crate::history::Selected;
-use crate::snap::{Axis, OwnFrame, Rect, Subject, Use};
-use crate::stencil::{self, PartKind};
+use crate::snap::{Axis, Rect, Subject, Use};
+use crate::stencil;
 use crate::undo_label;
+pub(in crate::cmd) use batch::Batch;
+use resize::resize;
 
 /// A snap and the shapes it held to guides.
 pub(super) struct Held {
@@ -31,6 +53,7 @@ impl Held {
     }
 }
 
+#[expect(clippy::too_many_lines, reason = "command table")]
 pub(super) fn specs() -> Vec<CommandSpec> {
     vec![
         cmd!(
@@ -38,9 +61,9 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "List Stencils",
             [],
             None,
-            "page: whole number, optional, the id of a page of the open drawing (default: its first page that is not a background, and US with no drawing): a master with a US and a metric size \
-             (its units and variants) is listed in the size of the units that page's drawing scale shows; \
-             document: true or false, optional, true to list the Document Stencil too, first, the drawing's own masters that are not hidden in the drawing's order (its id is `document`, and with no drawing it is not listed)",
+            "page: whole number, optional, the id of a page of the open drawing (default: its first page that is not a background, and US with no drawing). A master with a US and \
+             a metric size (its units and variants) is listed in the size of the units that page's drawing scale shows; document: true or false, optional. With true the Document \
+             Stencil is listed too, first: the drawing's own masters that are not hidden, in the drawing's order (its id is `document`, and with no drawing it is not listed)",
             always,
             list
         ),
@@ -49,33 +72,33 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "Drop Shape",
             ["Home", "Shape"],
             None,
-            "master: text, the id or the name of a master of a built-in stencil, or of the stencil named by `stencil` (for a stencil opened from a file the \
-             master's id, a whole number or its text, or its name: see stencil.list); \
-             stencil: text, optional, the id of a stencil in stencil.list: basic, flowchart, an opened file's such as file-1, or a bundled stencil's such as crops-flowers, open or closed, whose file is \
-             then read and the stencil not opened, or `document` for a master the drawing holds, hidden or not, none brought in (the built-in stencils are searched when it is left out); page: whole number, the id of the page, whose drawing scale is compared with the master's (its page sheet's PageScale over DrawingScale): \
-             within a factor of 8 the shape keeps the master's size in drawing units and nothing is written, and beyond it the shape keeps the master's size on paper, \
-             its Width and Height being the master's times the ratio and its DropOnPageScale the ratio (a one-dimensional master has its length so scaled), and the result adds drop_on_page_scale, \
-             while a ratio that cannot be used drops the master unscaled and the result's notes say why; \
-             x: number, where the shape's centre goes, in inches from the page's left edge; y: number, in inches from the page's bottom edge; \
-             snap: true or {zoom, scaling, view}, optional, snap the dropped shape by the document's Snap & Glue settings (snap.settings), zoom being the screen points to an inch, default 96, \
-             scaling the screen's device pixels to a point, default 1 (1.25 at 125% display scaling), which the grid's lines depend on, \
-             and view [x0, y0, x1, y1] the visible part of the page in inches, which a drop has no use for and the window sends with every snapping command, \
-             and a shape pulled to a guide with glue to guides on is glued to it and follows it (the result's snap.held). \
-             A position of the orgchart stencil dropped with its centre inside another position becomes that position's report: a connector is made, the chart is laid out again in the same step, and the result adds reports_to and connector. \
-             A position master of the ten org chart families (not Compact's) is dropped as the master of the same kind in the page's chart family (orgchart.info's family: the page's \
-             choice made by orgchart.change_family, else the family its positions share, else outline), the family's Staff card where it has none of that kind, in the same step, \
-             and the result adds family when the master dropped is not the one asked for. \
-             The Pool of the bpmn stencil makes a structure of swimlanes, a frame with its name in a strip on the left and one lane, centred on the point, and answers the frame's id with master null, and its Lane \
-             is put into the pool under the point, before or after the lane it is dropped on (the lane's id with master null), and anywhere else is the shape the Lane master draws. \
-             A master that stands for a group a rule builds (the Planting Key) places that group, answering master null and built with the group's word. A report master (Door schedule, Equipment list and the other report masters) places no shape of its own: it runs its report on the page as report.run does and places the table \
-             centred at the point as one undo step, answering the run with the table's id and master null, and a run that matches nothing places nothing, records no undo step and answers matched 0 and message. \
-             A valve of the Valves and Fittings stencil dropped with its centre on a pipeline splits it in the same step: the valve turns to the line, the pipeline ends at the valve's inlet and a \
-             second pipeline of the same master runs from its outlet to where the first ended, and the result adds split with cut and added, the two pipelines' ids. \
-             Any other two-dimensional shape dropped with its middle on a connector splits it in the same step when the page's PageShapeSplit, the shape's ShapeSplit and the connector's ShapeSplittable allow it \
-             (a ShapeSplit that nothing holds allows it, and so does the ShapeSplittable of a connector): the connector ends at the shape, a copy of it without its text runs from the shape \
-             to where it ended, glued there as it was, the shape stays where it fell, and the result adds split with cut and added, the two connectors' ids; \
-             into_group: whole number, optional, the id of the group the shape was let go over (the window sends it): the shape becomes its member as Add to Group adds it \
-             when the group's IsDropTarget and the shape's IsDropSource both read 1, and a shape that cannot join only lands, with the words of why in notes, the answer adding group and joined",
+            "master: text, the id or the name of a master of a built-in stencil, or of the stencil named by `stencil`. For a stencil opened from a file it is the master's id, a whole \
+             number or its text, or its name (see stencil.list); stencil: text, optional. The id of a stencil in stencil.list: basic, flowchart, an opened file's such as file-1, or a \
+             bundled stencil's such as crops-flowers. A bundled one may be open or closed, and its file is then read and the stencil not opened. It may also be `document` for a master \
+             the drawing holds, hidden or not, none brought in (the built-in stencils are searched when it is left out); page: whole number. The id of the page, whose drawing scale is \
+             compared with the master's (its page sheet's PageScale over DrawingScale). Within a factor of 8 the shape keeps the master's size in drawing units and nothing is written. \
+             Beyond it the shape keeps the master's size on paper: its Width and Height are the master's times the ratio and its DropOnPageScale the ratio (a one-dimensional master has \
+             its length so scaled), and the result adds drop_on_page_scale. A ratio that cannot be used drops the master unscaled, and the result's notes say why; x: number. Where the \
+             shape's centre goes, in inches from the page's left edge; y: number, in inches from the page's bottom edge; snap: true or {zoom, scaling, view}, optional. Snap the dropped \
+             shape by the document's Snap & Glue settings (snap.settings). Its zoom is the screen points to an inch, default 96, and scaling the screen's device pixels to a point, \
+             default 1 (1.25 at 125% display scaling), which the grid's lines depend on. Its view [x0, y0, x1, y1] is the visible part of the page in inches, which a drop has no use for \
+             and the window sends with every snapping command. A shape pulled to a guide with glue to guides on is glued to it and follows it (the result's snap.held). A position of the \
+             orgchart stencil dropped with its centre inside another position becomes that position's report: a connector is made, the chart is laid out again in the same step, and the \
+             result adds reports_to and connector. A position master of the ten org chart families (not Compact's) is dropped as the master of the same kind in the page's chart family. \
+             That is orgchart.info's family: the page's choice made by orgchart.change_family, else the family its positions share, else outline. Where that family has none of that kind \
+             it is the family's Staff card, in the same step. The result adds family when the master dropped is not the one asked for. The Pool of the bpmn stencil makes a structure of \
+             swimlanes, a frame with its name in a strip on the left and one lane, centred on the point, and answers the frame's id with master null. Its Lane is put into the pool under \
+             the point, before or after the lane it is dropped on (the lane's id with master null), and anywhere else is the shape the Lane master draws. A master that stands for a \
+             group a rule builds (the Planting Key) places that group, answering master null and built with the group's word. A report master (Door schedule, Equipment list and the \
+             other report masters) places no shape of its own. It runs its report on the page as report.run does and places the table centred at the point as one undo step, answering \
+             the run with the table's id and master null. A run that matches nothing places nothing, records no undo step and answers matched 0 and message. A valve of the Valves and \
+             Fittings stencil dropped with its centre on a pipeline splits it in the same step. The valve turns to the line, the pipeline ends at the valve's inlet and a second pipeline \
+             of the same master runs from its outlet to where the first ended. The result adds split with cut and added, the two pipelines' ids. Any other two-dimensional shape dropped \
+             with its middle on a connector splits it in the same step when the page's PageShapeSplit, the shape's ShapeSplit and the connector's ShapeSplittable allow it. A ShapeSplit \
+             that nothing holds allows it, and so does the ShapeSplittable of a connector. The connector ends at the shape, a copy of it without its text runs from the shape to where it \
+             ended, glued there as it was, and the shape stays where it fell. The result adds split with cut and added, the two connectors' ids; into_group: whole number, optional, the \
+             id of the group the shape was let go over (the window sends it). The shape becomes its member as Add to Group adds it when the group's IsDropTarget and the shape's \
+             IsDropSource both read 1. A shape that cannot join only lands, with the words of why in notes, the answer adding group and joined",
             has_document,
             drop_command
         ),
@@ -84,17 +107,17 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "Move Shapes",
             ["Home", "Shape"],
             None,
-            "ids: array of whole numbers, the shapes to move. A move that the move locks hold to nothing fails in the words that say why; \
-             dx: number, inches to the right; dy: number, inches up; \
-             page: whole number, optional, the id of the page (default: the first page holding all the shapes); \
-             keys: true or false, optional, true for a press of an arrow key (the window sends it), which names the undo step Move Objects and not Move Object (several shapes keep Move shapes), unless a classifier's list changes; \
-             snap: true or {zoom, scaling, view, lock, nudge}, optional, snap the box of the shapes by the document's Snap & Glue settings (at most 512 shapes, see shape.drop, and one shape turned by other than whole quarter turns also lines up its own sides with the like sides of shapes turned alike and with slanted guides parallel to them), and lock: \"x\" or \"y\" keeps \
-             the move to that page axis, so the other axis moves not at all and the free axis snaps, and nudge: {tick} makes the move one press of an arrow key, dx and dy giving the direction \
-             (one of them is 0 and the other's sign is the way), so the shapes go to the next place they can snap to that way however far, or by tick inches (the ruler's tick at the zoom when it is left out) \
-             when nothing is ahead, and view [x0, y0, x1, y1] is the visible part of the page in inches, which a move has no use for. \
-             One two-dimensional shape moved with its middle onto a connector splits it in the same step, as shape.drop does, and the result adds split with cut and added, while a move of several shapes splits nothing; \
-             into_group: whole number, optional, the id of the group the shapes were let go over (the window sends it): the shapes with IsDropSource 1 become its members in their drawing order, as Add to Group adds them, \
-             when the group's IsDropTarget reads 1, in the same undo step as the move, and the others only move, with the words of why in notes, the answer adding group and joined. A move with no into_group joins nothing",
+            "ids: array of whole numbers, the shapes to move. A move that the move locks hold to nothing fails in the words that say why; dx: number, inches to the right; dy: number, inches up; \
+             page: whole number, optional. The id of the page (default: the first page holding all the shapes); keys: true or false, optional, true for a press of an arrow key (the window sends \
+             it). It names the undo step Move Objects and not Move Object (several shapes keep Move shapes), unless a classifier's list changes; snap: true or {zoom, scaling, view, lock, nudge}, \
+             optional. Snap the box of the shapes by the document's Snap & Glue settings (at most 512 shapes, see shape.drop). One shape turned by other than whole quarter turns also lines up \
+             its own sides with the like sides of shapes turned alike and with slanted guides parallel to them. With lock, \"x\" or \"y\" keeps the move to that page axis, so the other axis \
+             moves not at all and the free axis snaps. With nudge, {tick} makes the move one press of an arrow key, dx and dy giving the direction (one of them is 0 and the other's sign is the \
+             way). The shapes then go to the next place they can snap to that way however far, or by tick inches (the ruler's tick at the zoom when it is left out) when nothing is ahead. Its \
+             view [x0, y0, x1, y1] is the visible part of the page in inches, which a move has no use for. One two-dimensional shape moved with its middle onto a connector splits it in the same \
+             step, as shape.drop does. The result adds split with cut and added, while a move of several shapes splits nothing; into_group: whole number, optional, the id of the group the shapes \
+             were let go over (the window sends it). The shapes with IsDropSource 1 become its members in their drawing order, as Add to Group adds them, when the group's IsDropTarget reads 1, \
+             in the same undo step as the move. The others only move, with the words of why in notes, the answer adding group and joined. A move with no into_group joins nothing",
             has_document,
             move_command
         ),
@@ -103,19 +126,19 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "Resize Shape",
             ["Home", "Shape"],
             None,
-            "id: whole number, the shape (give id or ids, not both); \
-             ids: array of whole numbers, instead of id: several shapes resized as one. Then x, y, width and height are the box on the page that the joint box of the shapes \
-             (the box that holds their boxes, a connector counting by its two ends) is made, x and y its lower-left corner, and every shape is carried by the stretch that takes the old box to the new \
-             one: its place by the stretch, its width and height by the lengths the stretch gives its own axes, its turn kept, a connector's free ends by the stretch, and a group is one shape whose members follow it. \
-             A shape with LockHeight set keeps its height and is sized along its width and one with LockWidth the reverse, a shape with both locks or with one of them and LockAspect is left alone and listed in the result's locked, with says, the words of why, so is a connector with either lock, the resize is refused when every shape is left alone or nothing at all changes for it, and a shape with LockAspect alone is stretched by the same factor on both axes. With id the locks are read too: a shape with LockWidth or LockHeight keeps that length and takes the other, one with LockAspect alone is sized by one factor (the factor of the axis that changes, else the mean of the two), the side or corner pulled moving, both size locks or either with LockAspect refuse a size that differs, a lock that leaves nothing to change refuses it, and the answer lists under locked the shape a lock held, with says, the words of why; \
-             x: number, with id: inches from the page's left edge to the corner of the box that is at (0, 0) of the shape's own frame: the box's lower-left corner for a shape \
-             that is not turned or flipped, but its lower-right corner for one flipped left to right (FlipX), its upper-left corner for one flipped top to bottom \
-             (FlipY), and a corner that turns with the shape (after a quarter turn counterclockwise it is the lower-right corner on the page); \
-             y: number, with id: inches from the page's bottom edge to that same corner; \
-             width: number, more than 0, the box's size along the shape's own x axis (with ids, the width of the new joint box); height: number, more than 0, along its own y axis (with ids, its height); \
-             page: whole number, optional, the id of the page (default: the first page with the shape); \
-             snap: true or {zoom, scaling, view, keep}, optional, snap the edges the resize moves by the document's Snap & Glue settings (with ids, the edges of the joint box, which is square to the page, at most 512 shapes), where view [x0, y0, x1, y1] is the visible part of the page in inches and a width or height stops at that of a shape in it (all shapes when it is left out), and keep \"proportions\" keeps the shape's own proportions: from a corner the opposite corner stays, from a side the opposite side stays and the other axis grows about its middle (a shape that is turned or flipped is snapped along its own axes, its sides meeting the like sides of shapes turned alike and its corners and side middles meeting lines of the page, and one whose corners on the page are no rectangle is not snapped), \
-             and a shape too thin or too flat for its proportions to fit the page is refused with keep",
+            "id: whole number, the shape (give id or ids, not both); ids: array of whole numbers, instead of id: several shapes resized as one. Then x, y, width and height are the box on the page that the joint box of the shapes (the box that holds their boxes, a \
+             connector counting by its two ends) is made, x and y its lower-left corner. Every shape is carried by the stretch that takes the old box to the one asked for: its place by the stretch, its width and height by the lengths the stretch gives its own axes, \
+             and its turn kept. A connector's free ends go by the stretch, and a group is one shape whose members follow it. A shape with LockHeight set keeps its height and is sized along its width, and one with LockWidth the reverse. A shape with both locks or with \
+             one of them and LockAspect is left alone and listed in the result's locked, with says, the words of why, and so is a connector with either lock. The resize is refused when every shape is left alone or nothing at all changes for it, and a shape with \
+             LockAspect alone is stretched by the same factor on both axes. With id the locks are read too. A shape with LockWidth or LockHeight keeps that length and takes the other. One with LockAspect alone is sized by one factor (the factor of the axis that \
+             changes, else the mean of the two), the side or corner pulled moving. Both size locks or either with LockAspect refuse a size that differs, and a lock that leaves nothing to change refuses it. The answer lists under locked the shape a lock held, with \
+             says, the words of why; x: number, with id. It is inches from the page's left edge to the corner of the box that is at (0, 0) of the shape's own frame. That is the box's lower-left corner for a shape that is not turned or flipped, but its lower-right \
+             corner for one flipped left to right (FlipX) and its upper-left corner for one flipped top to bottom (FlipY). It is a corner that turns with the shape (after a quarter turn counterclockwise it is the lower-right corner on the page); y: number, with id. \
+             Inches from the page's bottom edge to that same corner; width: number, more than 0. The box's size along the shape's own x axis (with ids, the width of the joint box asked for); height: number, more than 0, along its own y axis (with ids, its height); \
+             page: whole number, optional. The id of the page (default: the first page with the shape); snap: true or {zoom, scaling, view, keep}, optional. Snap the edges the resize moves by the document's Snap & Glue settings (with ids, the edges of the joint box, \
+             which is square to the page, at most 512 shapes). Its view [x0, y0, x1, y1] is the visible part of the page in inches, and a width or height stops at that of a shape in it (all shapes when it is left out). With keep, \"proportions\" keeps the shape's own \
+             proportions: from a corner the opposite corner stays, and from a side the opposite side stays and the other axis grows about its middle. A shape that is turned or flipped is snapped along its own axes, its sides meeting the like sides of shapes turned \
+             alike and its corners and side middles meeting lines of the page. One whose corners on the page are no rectangle is not snapped. A shape too thin or too flat for its proportions to fit the page is refused with keep",
             has_document,
             resize
         ),
@@ -124,18 +147,18 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "Delete Shapes",
             ["Home", "Shape"],
             Some("Delete"),
-            "ids: array of whole numbers, the shapes to delete. A shape with LockDelete, and a member of a group with LockGroup, are not deleted and are listed in the answer's locked, with says, the words of why, \
-             and a delete of only such shapes is refused in words and changes nothing (a group goes whole, its members with it. A container goes with its members that have no LockDelete, \
-             and the locked ones stay and are listed. A list with a locked item and a free one stays with the locked items and loses the free ones. A flowchart's list of lanes with no locked lane, a locked shape standing in one lane and another lane holding none, stays and loses its lanes, and the locked shape stays. Any other list that holds a locked shape stays whole. \
-             A cross-functional flowchart asked by its frame alone, or whole as Select All names it, loses everything but what is locked: a locked lane, phase or shape in a lane stays, a locked lane keeps all it holds with the frame alone and its locked shapes with Select All, and Lock Container on the frame changes nothing (the cases no rule reads yet stay as before). \
-             A BPMN pool asked by its frame alone goes whatever it holds: a locked lane stays with all it holds, every other lane goes, and a locked shape in a lane that goes stays alone. A pool with something locked in it stays whole only for Lock Container or a locked layer on its frame or its list of lanes, or LockDelete on that list. \
-             Any other container that holds a list with a locked shape goes with that list and its free items, and the locked items stay, when the list stands in the container itself \
-             and is one that would lose its free items, no locked item holds a shape and no list of the container is named. Else the container stays whole. \
-             A flowchart's list of lanes with no locked shape takes the flowchart's frame, its list of phases and its phases with it, unless a lock, a layer or something else the frame holds keeps the frame. \
-             A container that is no flowchart's or pool's frame, deleted alone round a list and each of its items with one locked item, answers selected, the item to select after); \
-             connectors: true or false, optional (default true), true takes along the connectors glued to the shapes (and to the shapes inside them), as Delete does in the window, and says them in connectors_deleted, \
-             except a connector on a locked layer or on hidden layers only, which stays, and at most 4096 connectors are taken, more is refused. False leaves each connector with the end that was glued a plain point where it was; \
-             page: whole number, optional, the id of the page (default: the first page holding all the shapes)",
+            "ids: array of whole numbers, the shapes to delete. A shape with LockDelete, and a member of a group with LockGroup, are not deleted and are listed in the answer's locked, with says, the words of why. A delete of only \
+             such shapes is refused in words and changes nothing (a group goes whole, its members with it. A container goes with its members that have no LockDelete, and the locked ones stay and are listed. A list with a locked item \
+             and a free one stays with the locked items and loses the free ones. A flowchart's list of lanes with no locked lane, a locked shape standing in one lane and another lane holding none, stays and loses its lanes, and the \
+             locked shape stays. Any other list that holds a locked shape stays whole. A cross-functional flowchart asked by its frame alone, or whole as Select All names it, loses everything but what is locked. A locked lane, phase \
+             or shape in a lane stays, and a locked lane keeps all it holds with the frame alone and its locked shapes with Select All. Lock Container on the frame changes nothing (the cases no rule reads stay as before). A BPMN \
+             pool asked by its frame alone goes whatever it holds: a locked lane stays with all it holds, every other lane goes, and a locked shape in a lane that goes stays alone. A pool with something locked in it stays whole only \
+             for Lock Container or a locked layer on its frame or its list of lanes, or LockDelete on that list. Any other container that holds a list with a locked shape goes with that list and its free items, and the locked items \
+             stay. That is when the list stands in the container itself and is one that would lose its free items, no locked item holds a shape and no list of the container is named. Else the container stays whole. A flowchart's \
+             list of lanes with no locked shape takes the flowchart's frame, its list of phases and its phases with it, unless a lock, a layer or something else the frame holds keeps the frame. A container that is no flowchart's or \
+             pool's frame, deleted alone round a list and each of its items with one locked item, answers selected, the item to select after); connectors: true or false, optional (default true). True takes along the connectors glued \
+             to the shapes (and to the shapes inside them), as Delete does in the window, and says them in connectors_deleted. A connector on a locked layer or on hidden layers only stays, and at most 4096 connectors are taken, more \
+             is refused. False leaves each connector with the end that was glued a plain point where it was; page: whole number, optional, the id of the page (default: the first page holding all the shapes)",
             has_document,
             delete
         ),
@@ -162,12 +185,12 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "Set Shape Text",
             ["Home", "Shape"],
             None,
-            "id: whole number, the shape; text: text, the shape's new text (empty takes the text away); \
-             start: whole number, optional, and with end: replace only the characters from start up to end of the shape's text, counted in characters from 0 \
-             and not counting its fields, and keep its runs and fields (text is then what goes in their place, and start equal to end inserts it), \
-             where the shape's text is the text it shows, its master's when it holds none of its own, which the shape then holds as its own with the change made; \
-             end: whole number, optional, see start; \
-             page: whole number, optional, the id of the page (default: the first page with the shape)",
+            "id: whole number, the shape; text: text, the text the shape takes (empty takes the text away); start: whole \
+             number, optional, and with end. It replaces only the characters from start up to end of the shape's text, \
+             counted in characters from 0 and not counting its fields, and keeps its runs and fields. The text is then what \
+             goes in their place, and a start equal to end inserts it. The shape's text is the text it shows, its master's \
+             when it holds none of its own, which the shape then holds as its own with the change made; end: whole number, \
+             optional, see start; page: whole number, optional. The id of the page (default: the first page with the shape)",
             has_document,
             set_text
         ),
@@ -206,7 +229,7 @@ fn edit_drop<T>(
     f: impl FnOnce(&mut diacraft_doc::Document, f64) -> std::result::Result<T, Problem>,
     made: impl FnOnce(&T) -> u32,
 ) -> Result<T> {
-    let k = s.document().map_or(1.0, |doc| units_per_inch(doc, page));
+    let k = page_scale(s, page);
     s.edit_named(
         undo_label::DROP_ON_PAGE,
         |doc| f(doc, k).map(|value| (value, true)).map_err(|p| p.into_engine(cmd)),
@@ -222,7 +245,7 @@ fn edit_page<T>(
     page: u32,
     f: impl FnOnce(&mut diacraft_doc::Document, f64) -> std::result::Result<T, Problem>,
 ) -> Result<T> {
-    let k = s.document().map_or(1.0, |doc| units_per_inch(doc, page));
+    let k = page_scale(s, page);
     s.edit(label, |doc| f(doc, k).map_err(|p| p.into_engine(cmd)))
 }
 
@@ -246,25 +269,8 @@ fn drop_command(s: &mut Session, p: &Value) -> Result<Value> {
         None => stencil::find_master(&key)
             .ok_or_else(|| bad(ID, format!("no master `{}` in the built-in stencils (see stencil.list)", crate::error::shown(&key))))?,
     };
-    // A report master runs its report and places its table at the drop point, and no shape of its own (`cmd/report.rs`).
-    if let Some(report) = spec.report() {
-        return super::report::run_dropped(s, report, page, (x, y));
-        return super::stencils::drop_built(s, group, page, (x, y));
-        return super::swimlane::drop_part(s, spec, page, x, y);
-    }
-    // BPMN's Pool makes a structure of swimlanes, and its Lane is put into the pool under it (`cmd/swimlane.rs`); a lane dropped anywhere else is the shape its master draws.
-    match spec.part_kind() {
-        Some(PartKind::Pool) => {
-            // The Pool is made by code and not by an instance of its master, so the range of eight of the page's scale (`draw/drop_scale.rs`) is taken here, as the window's
-            let k = s.document().map_or(1.0, |doc| units_per_inch(doc, page));
-            return super::swimlane::drop_pool(s, page, (x, y), size, inch);
-        }
-        Some(PartKind::Lane) => {
-            if let Some(done) = super::swimlane::drop_lane(s, page, x, y)? {
+    if let Some(done) = dropping::dispatch_special(s, spec, page, x, y, (ask.is_some(), into_group))? {
         return Ok(done);
-    }
-        }
-        _ => {}
     }
     // The `ID` is above every one the session has given on the page and the file it saved from holds (`Session::id_floor`).
     let follow = s.apply_theme_to_new_shapes();
@@ -275,36 +281,21 @@ fn drop_command(s: &mut Session, p: &Value) -> Result<Value> {
     let now = s.now();
     // The page as the session kept it (the window's reader made its shapes' index and its targets there), read before the edit: the shape the drop makes is never a target.
     let read = ask.and_then(|_| snap_params::read_before_edit(s, page));
-    let (info, k, snapped, notes) = edit_drop(
-        s,
-        ID,
-        page,
-        |doc, k| {
-            let snapped = snap_dropped(doc, read.as_ref(), page, k, (x, y), &info, ask)?;
-            // A page with Auto Size on grows to take the shape in (`draw/page_fit.rs`), in the same undo step.
-            let (linked, left) =
-                draw::relayout::org::on_drop_with(doc, page, info.id, (x * k, y * k), above.max(info.id), dropping.positions.as_deref());
-            // follow it through their masters too (the lead's ruling of 2026-11-30).
-            Ok((info, k, snapped, (notes, linked, split, dropping.family, joined)))
-        },
-        |(info, ..)| info.id,
-    )?;
-    let (notes, linked, split, family, joined) = notes;
+    let place = dropping::DropPlace { page, spec, from, at: (x, y), above, ask, read: read.as_ref(), follow, today, now, into_group, fit: true };
+    let made = edit_drop(s, ID, page, |doc, k| dropping::place_dropped(doc, k, &place), |made| made.info.id)?;
     // Every `ID` the drop gave, the members of a group master's instance included, is above the next shape's.
-    let highest = s.page_stats(page).map_or(info.id, |(highest, _)| highest.max(info.id));
+    let highest = s.page_stats(page).map_or(made.info.id, |(highest, _)| highest.max(made.info.id));
     s.note_id(page, highest);
-    if let Some(done) = &linked {
+    if let Some(done) = &made.linked {
         s.note_id(page, done.linked.connector);
     }
-    if let Some((_, added)) = split {
+    if let Some((_, added)) = made.split {
         s.note_id(page, added);
     }
-    // A drop beyond the range of eight of the page's drawing scale says the factor it wrote (`draw/drop_scale.rs`), and one whose ratio could not be used says why.
-    let mut notes = notes;
-    Ok(out)
+    Ok(dropping::drop_answer(page, made))
 }
 
-/// Splits the connector shape `id` landed on (`draw/connector_split.rs`), with new `ID`s above `above`, in the caller's edit → the connector cut and the one added. A split
+/// Splits the connector shape `id` landed on (`draw/connect/connector_split.rs`), with new `ID`s above `above`, in the caller's edit → the connector cut and the one added. A split
 /// that fails leaves the drop or the move as it is, and `notes` says why.
 fn split_landed(doc: &mut diacraft_doc::Document, page: u32, id: u32, above: u32, notes: &mut Vec<String>) -> Option<(u32, u32)> {
     match draw::connector_split::on_arrive(doc, page, id, above) {
@@ -401,7 +392,7 @@ fn drop_from_file(s: &mut Session, stencil_id: &str, key: &str, at: (u32, f64, f
 fn drop_from_document(s: &mut Session, key: &str, at: (u32, f64, f64), ask: (Option<Ask>, Option<u32>)) -> Result<Value> {
     const ID: &str = "shape.drop";
     let (page, x, y) = at;
-    let doc = s.document().ok_or_else(|| failed(ID, "no document open"))?;
+    let doc = s.document_or(ID)?;
     let found = stencil::document_stencil::opened(doc).find(key).map(|entry| entry.id);
     let master = found.ok_or_else(|| bad(ID, format!("no master `{}` in the Document Stencil (see stencil.list)", crate::error::shown(key))))?;
     drop_made(s, stencil::document_stencil::ID, at, ask, |doc, k, above| {
@@ -422,29 +413,18 @@ fn drop_made(
     let follow = s.apply_theme_to_new_shapes();
     let above = s.id_floor(page);
     let read = ask.and_then(|_| snap_params::read_before_edit(s, page));
-    let (done, k, snapped, locked) = edit_drop(
+    let landing = dropping::Landing { page, at: (x, y), above, ask, read: read.as_ref(), follow, into_group, fit: true };
+    let (landed, k) = edit_drop(
         s,
         ID,
         page,
         |doc, k| {
             let done = make(doc, k, above)?;
-            // The instance and its members follow the page's theme where the master gives them no style, or keep their own look.
-            crate::theme::new_shapes(doc, page, &[done.info.id], follow)?;
-            crate::draw::layers::join_active(doc, page, done.info.id)?;
-            let snapped = snap_dropped(doc, read.as_ref(), page, k, (x, y), &done.info, ask)?;
-            draw::fit_page(doc, page, &[done.info.id])?;
-            let snapped = snapped.map(|sn| hold(doc, page, &[done.info.id], sn)).transpose()?;
-            // A shape let go over a group that accepts drops joins it, and a container leaves it to the group.
-            let joined = super::group_drop::join_dropped(doc, page, into_group, &[done.info.id])?;
-            let held = if joined.ids.is_empty() { draw::container::arrive(doc, page, &[done.info.id])?.locked } else { Vec::new() };
-            let mut locked = draw::container::locked_notes(doc, page, &held)?;
-            // A shape dropped on a connector splits it, in this same edit, after the hooks above as for a built-in master.
-            let split = if joined.ids.is_empty() { split_landed(doc, page, done.info.id, above.max(done.highest_id), &mut locked) } else { None };
-            Ok((done, k, snapped, (locked, split, joined)))
+            dropping::land(doc, k, done, &landing).map(|landed| (landed, k))
         },
-        |(done, ..)| done.info.id,
+        |(landed, _)| landed.done.info.id,
     )?;
-    let (locked, split, joined) = locked;
+    let dropping::Landed { done, snapped, locked, split, joined } = landed;
     s.note_id(page, done.highest_id);
     if let Some((_, added)) = split {
         s.note_id(page, added);
@@ -489,14 +469,7 @@ pub(super) fn move_command(s: &mut Session, p: &Value) -> Result<Value> {
     // release both ask it for the ruler's tick and for the snap, and the page is found or read once.
     let read = ask.and_then(|_| snap_params::read_for(s, page));
     // An arrow key: `dx` and `dy` give the direction (one is 0), and the shape goes to the next place it can snap to that way, however far.
-    let nudge = match (ask.and_then(|a| a.nudge), s.document()) {
-        (Some(tick), Some(_)) => {
-                _ => return Err(bad(ID, "`snap.nudge` takes one direction: one of `dx` and `dy` is 0, and the other's sign is the way")),
-            let tick = tick.unwrap_or_else(|| snap_params::ruler_tick(read.as_deref(), axis, zoom, ask.and_then(|a| a.scaling)));
-            Some(crate::snap::Nudge { axis, forward, tick })
-        }
-        _ => None,
-    };
+    let nudge = moving::nudge_of(s, ask, read.as_deref(), (dx, dy), ID)?;
     if let Some(a) = ask.as_mut() {
         a.pressed = nudge;
     }
@@ -508,14 +481,7 @@ pub(super) fn move_command(s: &mut Session, p: &Value) -> Result<Value> {
     };
     // The snap: the box of the shapes where the move would put it, pulled to the page's targets. It only adds to the distance asked for.
     let snapped = match (ask, s.document()) {
-        (Some(ask), Some(doc)) => {
-            // The box the shapes align by: round the paths of a turned shape, as the window's preview gets it.
-            snap_params::bounds_of(doc, page, &ids).map(|b| {
-                let (sx, sy) = if nudge.is_some() { (0.0, 0.0) } else { (dx, dy) };
-                let own = snap_params::own_points(doc, page, &ids, (sx, sy));
-                // One turned shape lines up by its own sides as well as by the box round its paths: its frame moves with the box.
-                let frame = snap_params::frame_of_shapes(doc, page, &ids).map(|f| OwnFrame { centre: (f.centre.0 + sx, f.centre.1 + sy), ..f });
-                let mut snapped = snap_params::run_with(doc, read.as_deref(), Subject::Box(moved), Use::Place, &ids, &own, Ask { frame, ..ask });
+        (Some(ask), Some(doc)) => moving::snapped_move(doc, read.as_deref(), page, &ids, (dx, dy), ask, nudge.is_some()),
         _ => None,
     };
     let (dx, dy) = match (&snapped, nudge) {
@@ -528,7 +494,7 @@ pub(super) fn move_command(s: &mut Session, p: &Value) -> Result<Value> {
     let k = page_scale(s, page);
     // The `ID` a split's new connector gets is above every one the session has given on the page (`Session::id_floor`).
     let above = s.id_floor(page);
-    // The step's own name, unless a list changes: one shape dragged, or an arrow key on one; of several, DiaCraft's own until the census reads them.
+    // The step's own name, unless a list changes: one shape dragged, or an arrow key on one; of several, DiaCraft's own for now.
     let own = match (keys, ids.len() > 1) {
         (false, false) => undo_label::MOVE_OBJECT,
         (true, false) => undo_label::MOVE_OBJECTS,
@@ -537,26 +503,20 @@ pub(super) fn move_command(s: &mut Session, p: &Value) -> Result<Value> {
     };
     // Inside a batch the batch's name stands, and the lists are not read for a name.
     let read_lists = !s.in_group();
-    let (mut out, held, split, _) = s.edit_named(
+    let done = s.edit_named(
         own,
         |doc| {
-            // The lists the shapes are in before they move (a read that fails leaves the command's own name).
-            let was = read_lists.then(|| draw::container::classifier_lists_held(doc, page, &ids).ok()).flatten();
-            let draw::ShapesMoved { moved, left, locked } =
-                draw::move_shapes_leaving(doc, page, &ids, dx * k, dy * k).map_err(|p| p.into_engine(ID))?;
-            let went = moving_ids(&ids, &locked);
-                draw::fit_page(doc, page, &ids).map_err(|p| p.into_engine(ID))?;
-                passed = draw::container::arrive_but(doc, page, &ids, &still).map_err(|p| p.into_engine(ID))?.locked;
-            if let ([id], true) = (ids.as_slice(), moved > 0 && joined.ids.is_empty()) {
-            super::protect::held_whole(ID, changed, &locked)?;
-            super::container::note_locked(doc, page, &passed, &mut out).map_err(|p| p.into_engine(ID))?;
-            Ok(((out, held, split, was), changed))
+            let done =
+                moving::move_in_doc(doc, moving::MoveEdit { page, ids: &ids, delta: (dx * k, dy * k), into_group, snapped, above, read_lists })?;
+            let changed = done.changed;
+            Ok((done, changed))
         },
-        |after, (_, _, _, was)| {
-            let was = was.as_ref()?;
+        |after, done| {
+            let was = done.was.as_ref()?;
             undo_label::by_list_change(was, &draw::container::classifier_lists_held(after, page, &ids).ok()?)
         },
     )?;
+    let moving::MoveDone { mut out, held, split, .. } = done;
     if let Some((_, added)) = split {
         s.note_id(page, added);
     }
@@ -607,24 +567,18 @@ fn note_left(left: &[(u32, &'static str)], out: &mut Value) {
     }
 }
 
-/// Sets the frame of a shape → `{page, id}`, or with `ids` makes the joint box of several shapes a new box → `{page, resized, locked?}`.
-fn resize(s: &mut Session, p: &Value) -> Result<Value> {
-fn resize_set(s: &mut Session, p: &Value) -> Result<Value> {
-        super::container::note_locked(doc, page, &passed, &mut out).map_err(|p| p.into_engine(ID))?;
-fn resize_one(s: &mut Session, p: &Value) -> Result<Value> {
-        super::container::note_locked(doc, page, &passed, &mut out)?;
 /// The shapes `ids` a delete or a cut names, and the ones they take with them, as the locks let them (`draw::protect::deletable`): a shape locked
 /// against deletion stays, also when it is a member of a container that goes; a member of a group locked against changes to its members is passed over; a list with a locked item and
 /// a free one stays with the locked ones and gives up the free ones, and so does a flowchart's list of free lanes with a locked shape in one of them (its lanes go), a cross-functional
-/// flowchart asked by its frame alone or by Select All loses everything but what is locked (census), a container that
+/// flowchart asked by its frame alone or by Select All loses everything but what is locked, a container that
 /// holds such a list may go with it, and every other list holding a shape locked against deletion (or another container that holds one) stays whole;
-/// a whole group goes with its members, locked or not (the owner's ruling on Q37, 2026-11-30, as the reference was
-/// observed to do, census); a container goes with its free members (census; owner ruling Q56), and a container or a list kept by its own
+/// a whole group goes with its members, locked or not (as the reference was
+/// observed to do); a container goes with its free members, and a container or a list kept by its own
 /// lock still gives up the free shapes it holds, but a flowchart's list of lanes keeps what its locked lanes hold. No Protection lock is refused
 /// here: what a delete or a cut that the locks leave nothing to remove answers is theirs to say. A shape given up that is on a locked layer refuses the command in the
 /// words of `what`: "deleted", "cut".
 pub(super) fn deletable(s: &Session, page: u32, ids: &[u32], cmd: &str, what: &str) -> Result<draw::protect::Deletable> {
-    let doc = s.document().ok_or_else(|| failed(cmd, "no document open"))?;
+    let doc = s.document_or(cmd)?;
     draw::protect::deletable_for(doc, page, ids, what).map_err(|problem| problem.into_engine(cmd))
 }
 
@@ -661,7 +615,7 @@ fn delete(s: &mut Session, p: &Value) -> Result<Value> {
         // A group that holds a shape on a locked layer is not deleted, named or held by a container deleted.
         draw::layers::refuse_locked_in_group(doc, page, &all, "deleted")?;
         // The connectors glued to what goes go too: the shapes and what they hold are known, and a connector that is a member of a locked container is refused as one named.
-        // **A connector with its own `LockDelete` stays** (meeting, the lead's ruling of 2026-11-30, observed, census): its glue to what goes is
+        // **A connector with its own `LockDelete` stays** (meeting, observed): its glue to what goes is
         // dropped with it, so its end keeps its place as a free end, as after any delete, and it is listed under `locked` with the shapes named that the locks kept.
         let (connectors, kept) = if with_connectors {
             draw::protect::split_own(doc, page, &draw::glued_connectors(doc, page, &all)?, draw::protect::Lock::Delete)?
@@ -674,8 +628,6 @@ fn delete(s: &mut Session, p: &Value) -> Result<Value> {
         }
         let holders = draw::container::holding(doc, page, &all)?;
         let deleted = draw::delete_shapes(doc, page, &all)?;
-        // No container or member keeps a tie to a shape that is gone, so that a new shape given its `ID` after a save is not a member of anything.
-        draw::container::release(doc, page, &all.iter().copied().collect())?;
         let fitted = draw::container::fit_after(doc, page, &holders)?;
         let mut out = json!({ "page": page, "deleted": deleted, "connectors_deleted": connectors });
         super::container::note_locked(doc, page, &fitted.locked, &mut out)?;
@@ -717,7 +669,7 @@ fn screen_tip(s: &mut Session, p: &Value) -> Result<Value> {
     const ID: &str = "shape.screen_tip";
     let id = required_u32(p, "id", ID)?;
     let page = target_page(s, p, &[id], ID)?;
-    let doc = s.document().ok_or_else(|| failed(ID, "no document open"))?;
+    let doc = s.document_or(ID)?;
     let tip = draw::screen_tip::read(doc, page, id).map_err(|why| why.into_engine(ID))?;
     Ok(json!({"page": page, "id": id, "text": tip.text, "truncated": tip.truncated}))
 }
@@ -732,16 +684,4 @@ fn set_screen_tip(s: &mut Session, p: &Value) -> Result<Value> {
         let changed = draw::screen_tip::set(doc, page, id, text).map_err(|why| why.into_engine(ID))?;
         Ok((json!({"page": page, "id": id, "changed": changed}), changed))
     })
-}
-
-/// The drawing units to a paper inch on a page (see [`edit_page`]).
-fn page_scale(s: &Session, page: u32) -> f64 {
-    s.document().map_or(1.0, |doc| units_per_inch(doc, page))
-}
-
-/// The page the command works on (see [`page_for`]).
-fn target_page(s: &Session, p: &Value, ids: &[u32], cmd: &str) -> Result<u32> {
-    let named = optional_whole(p, "page", cmd)?;
-    let doc = s.document().ok_or_else(|| failed(cmd, "no document open"))?;
-    page_for(doc, named, ids, cmd)
 }

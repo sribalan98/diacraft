@@ -9,7 +9,7 @@ use diacraft_doc::{CellAddr, Links, Owner, Resolver, Shape, SheetRef};
 use diacraft_engine::{EngineError, Session};
 use serde_json::{Value, json};
 
-use crate::edit::{doc, drop_shape, id_of};
+use crate::draw::shapes::edit::{doc, drop_shape, id_of};
 use crate::{blank_session, check_session, run, snapshot};
 
 const MAKERS: &[Maker] = &[
@@ -294,7 +294,7 @@ fn recolours(s: &mut Session) -> [(&'static str, Value); 3] {
 }
 
 /// The master was never themed: the theme went on an empty page and the first shape of the master was made with the setting off. A variant and a colour set give it the theme all the same
-/// (the owner's ruling of 2026-12-08), as it looks when its master was themed from the start.
+/// as it looks when its master was themed from the start.
 #[test]
 fn a_variant_or_a_colour_set_themes_a_shape_whose_master_was_never_themed() {
     for (command, params) in recolours(&mut themed()) {
@@ -386,7 +386,6 @@ fn a_uml_class_made_while_it_is_off_and_its_items_read_no_theme() {
     }
     assert_eq!(check_session(&s), Ok(()));
 }
-
 
 /// The shapes `maker` made in a themed drawing with the setting `on`: each with whether it selects a theme.
 fn made_by(maker: &Maker, on: bool) -> (Session, Vec<(u32, bool)>) {

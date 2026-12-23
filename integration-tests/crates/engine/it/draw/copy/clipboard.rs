@@ -7,16 +7,18 @@
 use diacraft_doc::{CellAddr, Document, Lookup, Owner, Resolver, Shape, ShapeRef, SheetRef};
 use diacraft_engine::draw::shape_corners;
 use diacraft_engine::{EngineError, Session};
-use diacraft_render::{Rendered, Renderer, View};
+use diacraft_render::{Rendered, View};
 use serde_json::{Value as Json, json};
 
-use crate::edit::{doc, drop_shape, id_of, num, paste_step};
-use crate::edit_foreign::{Dir, opened};
+use crate::draw::shapes::edit::{doc, drop_shape, id_of, num, paste_step};
+use crate::draw::shapes::edit_foreign::{Dir, opened};
 use crate::{Snapshot, bad_params_msg, blank_session, check_session, run, snapshot};
 
-type P = (f64, f64);
-
 const TOL: f64 = 1.0e-8;
+
+const PX_PER_INCH: f64 = 100.0;
+
+type P = (f64, f64);
 
 fn near_p(a: P, b: P) -> bool {
     (a.0 - b.0).abs() < TOL && (a.1 - b.1).abs() < TOL
@@ -83,11 +85,9 @@ fn assert_unchanged(s: &Session, before: &Snapshot, what: &str) {
     assert_eq!((now.undo_steps, now.redo_steps, now.revision), (before.undo_steps, before.redo_steps, before.revision), "{what}: no step");
 }
 
-const PX_PER_INCH: f64 = 100.0;
-
 fn render(s: &Session) -> Rendered {
     let d = s.document().unwrap();
-    Renderer::new().render(d, 1, &View::fit_page(d, 1, PX_PER_INCH).unwrap())
+    crate::support::untimed::renderer().render(d, 1, &View::fit_page(d, 1, PX_PER_INCH).unwrap())
 }
 
 /// Rectangle 1 at (2, 2), ellipse 2 at (6, 4), rectangle 3 at (9, 6) and a connector (4) from 1 to 2.
@@ -103,7 +103,7 @@ fn joined() -> Session {
 #[test]
 fn page_transfer_keeps_the_position_and_internal_glue_without_using_the_clipboard() {
     let mut s = joined();
-    let page = run(&mut s, "page.add", json!({"name":"Destination"}))["id"].as_u64().unwrap() as u32;
+    let page = u32::try_from(run(&mut s, "page.add", json!({"name":"Destination"}))["id"].as_u64().unwrap()).unwrap();
     let second = run(&mut s, "connector.add", json!({"from": {"id": 2}, "to": {"id": 3}}));
     let leaving = id_of(&second);
     run(&mut s, "edit.copy", json!({"ids":[3]}));
@@ -130,13 +130,13 @@ fn page_transfer_keeps_the_position_and_internal_glue_without_using_the_clipboar
 #[test]
 fn copying_to_a_page_with_a_different_scale_keeps_the_selection_s_middle_on_paper_and_its_distances_in_drawing_units() {
     let mut s = joined();
-    let target = run(&mut s, "page.add", json!({"name":"Scaled"}))["id"].as_u64().unwrap() as u32;
+    let target = u32::try_from(run(&mut s, "page.add", json!({"name":"Scaled"}))["id"].as_u64().unwrap()).unwrap();
     run(&mut s, "page.scale", json!({"page":target,"preset":"metric_1_10"}));
     let transfer = run(&mut s, "shape.transfer_page", json!({"page":1,"to":target,"ids":[1,2],"copy":true}));
     let d = doc(&s);
     let scale = diacraft_engine::draw::units_per_inch(d, target);
     assert_eq!(top(d), [1, 2, 3, 4]);
-    // The owner's ruling of 2026-12-13: a selection goes to a page of another drawing scale as one. Its middle keeps its place on paper, and the sizes and the distances stay in drawing
+    // A selection goes to a page of another drawing scale as one. Its middle keeps its place on paper, and the sizes and the distances stay in drawing
     // units, where each shape was put at its own place on paper before. The shapes were at (2, 2) and (6, 4), so their middle was at (4, 3) on paper.
     let middles: Vec<P> = ids_of(&transfer)
         .into_iter()
@@ -546,7 +546,7 @@ fn assert_stepped(what: &str, s: &Session, id: u32, was: [P; 4], mm: f64) {
 
 #[test]
 fn v12_a_paste_and_a_duplicate_with_no_place_step_by_three_percent_of_the_pages_width() {
-    // Census: 8.91 mm on A4 landscape, 12.6 mm on A3 landscape, and 89.1 mm of drawing on A4 landscape at 1 mm : 10 mm.
+    // 8.91 mm on A4 landscape, 12.6 mm on A3 landscape, and 89.1 mm of drawing on A4 landscape at 1 mm : 10 mm.
     for (size, scale, mm) in [("a4", None, 8.91), ("a3", None, 12.6), ("a4", Some("metric_1_10"), 89.1)] {
         let (mut s, r) = one_rectangle_on(size, scale);
         let was = corners(doc(&s), r);
@@ -590,7 +590,7 @@ fn assert_pins_mm(s: &Session, ids: &[u32], want: &[P], what: &str) {
 
 #[test]
 fn v13_each_later_paste_with_no_place_steps_from_the_copy_before_it() {
-    // Census: a rectangle with its pin at (90, 140) mm on A4 landscape, copied, pasted at (240, 60) mm (what a click on empty paper there sends), then twice
+    // A rectangle with its pin at (90, 140) mm on A4 landscape, copied, pasted at (240, 60) mm (what a click on empty paper there sends), then twice
     // with no place: the copies stand at the click and a step of 8.91 mm right and down of the one before.
     let mut s = blank_session();
     run(&mut s, "page.size", json!({"preset": "a4"}));
@@ -631,7 +631,7 @@ fn copied_rectangle() -> (Session, u32) {
 
 #[test]
 fn v14_a_paste_with_the_original_selected_steps_one_from_the_original_not_two() {
-    // Census (c): copy, paste; select the original again and paste: the second copy is one step from the original too.
+    // Copy, paste; select the original again and paste: the second copy is one step from the original too.
     let (mut s, r) = copied_rectangle();
     let steps = s.history().unwrap().undo_len();
     let first = ids_of(&run(&mut s, "edit.paste", json!({"selected": [r]})))[0];
@@ -713,7 +713,10 @@ fn v14_a_selection_of_the_originals_counts_after_a_paste_at_a_place_and_only_on_
 /// The pin of `id` on `page`, in millimetres, to the hundredth.
 fn pin_on_mm(s: &Session, page: u32, id: u32) -> P {
     let round = |v: f64| (v * 25.4 * 100.0).round() / 100.0;
-    (round(crate::stencil_open::num(doc(s), page, id, "PinX")), round(crate::stencil_open::num(doc(s), page, id, "PinY")))
+    (
+        round(crate::stencil::store::stencil_open::num(doc(s), page, id, "PinX")),
+        round(crate::stencil::store::stencil_open::num(doc(s), page, id, "PinY")),
+    )
 }
 
 #[test]
@@ -1269,7 +1272,7 @@ fn a_page_transfer_rebinds_the_picture_relationship_before_saving() {
     std::fs::write(&path, drawing_with_a_picture()).unwrap();
     let mut s = Session::isolated();
     run(&mut s, "file.open", json!({"path": path}));
-    let second = run(&mut s, "page.add", json!({"name":"Second"}))["id"].as_u64().unwrap() as u32;
+    let second = u32::try_from(run(&mut s, "page.add", json!({"name":"Second"}))["id"].as_u64().unwrap()).unwrap();
     let bytes = shape_of(doc(&s), 7).foreign.as_ref().unwrap().picture.as_ref().unwrap().bytes.clone();
     let id = ids_of(&run(&mut s, "shape.transfer_page", json!({"page":1,"to":second,"ids":[7]})))[0];
     run(&mut s, "file.save", json!({}));

@@ -59,6 +59,7 @@ macro_rules! radians_within {
 
 radians_within!(degrees_to_an_angles_most_are_written_as_finite_radians_within_it, angle_radians, ANGLE_MAX_DEGREES);
 radians_within!(degrees_to_a_perspectives_most_are_written_as_finite_radians_within_it, perspective_radians, PERSPECTIVE_MAX_DEGREES);
+
 /// The bevels' names in capitals, in [`BEVELS`]'s order: a word is matched in any case.
 const BEVELS_IN_CAPITALS: [&str; 11] =
     ["NONE", "ROUND", "RELAXED_INSET", "CROSS", "SLANT", "ANGLE", "SOFT_ROUND", "CONVEX", "DIVOT", "RIBLET", "HARD_EDGE"];
@@ -103,7 +104,6 @@ fn a_percent_is_written_as_a_finite_share_from_zero_to_one() {
     let percent: f64 = kani::any();
     let _ = share_cell(percent);
 }
-
 
 /// [`perspective_takes_type`], for **every** type: a perspective makes a shape of every type but 2 a perspective one, and a shape of type 2 is one already.
 #[kani::proof]

@@ -1,3 +1,5 @@
+use super::*;
+use crate::write::Shape;
 
 #[test]
 fn the_selections_model_counts_its_own_four_elements_toward_the_caps() {

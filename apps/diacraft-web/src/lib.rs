@@ -1,24 +1,17 @@
 //! The parts of DiaCraft's web build that do not need a browser, and the browser shell that does.
 //!
-//! [`files`] holds what the browser's file handling decides without a browser (the names a chooser offers, the pieces a file is read in, the words a refused file is told in); `web_files` (`wasm32` only)
-//! is the part that meets the browser: choosing, dropping and handing over files. [`assets`] reads the manifest of the files the module does not carry (the splash picture, the cover, the licence list), and
-//! `web_assets` (`wasm32` only) fetches them. [`stencils`] holds what the page decides of the stencil files it fetches on demand (their addresses, the queue of at most four fetches, the check against the engine's index), and `web_stencils` (`wasm32` only) fetches them. `web_page` (`wasm32` only) is the page's side of the window's place in the browser: the keys a browser would act on, a window of its own, full screen.
-//! [`my_shapes`] holds the stencils a person keeps in the browser's storage without a browser. [`prefs`] holds the person's settings in the browser without a browser (the keys of `localStorage`, the host over any storage, the budget of 1 MiB), and `web_prefs` (`wasm32` only) is the page's `localStorage` under it. [`canvas_size`] decides the pixels the canvas must have for the page's size and the device pixel ratio, and `web_canvas` (`wasm32` only) applies it before every frame.
-//! [`clipboard`] holds what the copy and the paste decide without a browser (the browser's types of a copy, its mark, the order and the source a paste reads), and `web_clipboard` (`wasm32` only) is the page's
-//! clipboard events and the asynchronous Clipboard API under it.
-//! [`page`] holds what the page and the program must agree on (the ids of the page's elements), the messages
-//! the page shows when the app cannot start, and [`page::new_app`], the one place the shell makes the window.
-//! It builds for every target, so the tests run it on the desktop. The shell itself (`start`) exists on
-//! `wasm32` only: it is the only code that touches the DOM, and `cargo xtask wasm` is what compiles it.
+//! Each part decides what it can without a browser and builds for every target, so the tests run it on the desktop: [`files`], [`assets`],
+//! [`stencils`], [`my_shapes`], [`prefs`], [`canvas_size`], [`clipboard`] and [`page`]. Each has a `web` module, on
+//! `wasm32` only, that meets the browser. [`page::new_app`] is the one place the shell makes the window, and the shell itself (`start`,
+//! `wasm32` only) is what `cargo xtask wasm` compiles.
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 #![forbid(unsafe_code)]
+#![allow(clippy::cast_precision_loss, reason = "pixel sizes are clamped and reported byte counts are bounded")]
 
 pub mod assets;
 pub mod canvas_size;
 pub mod clipboard;
 pub mod files;
-#[cfg(kani)]
-mod kani_proofs;
 pub mod my_shapes;
 pub mod page;
 pub mod prefs;
@@ -26,21 +19,11 @@ pub mod stencils;
 #[cfg(target_arch = "wasm32")]
 mod web;
 #[cfg(target_arch = "wasm32")]
-mod web_assets;
-#[cfg(target_arch = "wasm32")]
-mod web_canvas;
-#[cfg(target_arch = "wasm32")]
-mod web_clipboard;
-#[cfg(target_arch = "wasm32")]
-mod web_files;
-#[cfg(target_arch = "wasm32")]
-mod web_page;
-#[cfg(target_arch = "wasm32")]
-mod web_prefs;
-#[cfg(target_arch = "wasm32")]
-mod web_stencils;
-#[cfg(target_arch = "wasm32")]
 mod web_touch;
 
 #[cfg(target_arch = "wasm32")]
 pub use web::start;
+
+#[cfg(kani)]
+#[path = "../../../kani-tests/apps/diacraft-web/src/lib/kani_proofs.rs"]
+mod kani_proofs;

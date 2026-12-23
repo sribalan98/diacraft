@@ -1,18 +1,15 @@
-//! The tile of a master and the page's picture of the shape it drops, held to each other for every master the engine has.
-//!
-//! A tile is the shape's outline as the pointer reads it (`edit/scene.rs`), and the page's picture is the renderer's. They read the same cells, so they must agree on **which geometry is
-//! there**: a section that is hidden (`NoShow`), a shape that has no line and no fill (`LinePattern` 0 and `FillPattern` 0: the text boxes of a group's members), a path with no stroke
-//! and no fill (`NoLine` with `NoFill`) draw nothing on the page, and a tile that draws them is a blot where the page has an open figure (the BPMN gateway and events, the task and the
-//! data object). The test drops every master on a drawing, has the renderer draw the page onto a target that only records what it is told (in paper inches, the unit of the scene), and
-//! holds the tile's paths to what it recorded in two ways:
-//!
-//! * **Nothing the page does not draw.** Every point of every path of the tile lies on a path the renderer stroked or filled.
-//! * **Everything the page draws, except a line's ends.** Every point a path the renderer stroked or filled passes through (where its curves join, not the points between) lies on a path of
-//!   the tile. A one-dimensional master is left out of this half: the arrowheads of its ends are marks the tile draws apart (`tile_ends.rs`).
-//!
-//! The letters of a shape are left out of both: a tile has none, and the renderer is held to no text. **So is a fill of the paper's own white with no colour under it**: white on white shows
-//! nothing, and a tile that outlines it draws a box where the page has none (the box behind a valve of Pipes and Valves).
-#![allow(clippy::unwrap_used)]
+//! The tile of a master and the page's picture of the shape it drops, held to each other for every master the engine has. A tile is the shape's
+//! outline as the pointer reads it (`edit/scene.rs`), the page's picture the renderer's; they read the same cells, so they must agree on **which
+//! geometry is there**: a hidden section (`NoShow`), a shape with no line and no fill (`LinePattern` 0 and `FillPattern` 0: the text boxes of a
+//! group's members) and a path with no stroke and no fill (`NoLine` with `NoFill`) draw nothing on the page, and a tile that draws them is a blot
+//! where the page has an open figure (the BPMN gateway, events, task and data object). Every master is dropped, the renderer draws the page onto a
+//! target that records what it is told (in paper inches), and the tile holds to it both ways: **nothing the page does not draw** (every point of the
+//! tile lies on a path the renderer stroked or filled), and **everything the page draws, except a line's ends** (every point where a recorded path's
+//! curves join lies on the tile; a one-dimensional master is left out of this half, as the arrowheads of its ends are marks the tile draws apart,
+//! `tile_ends.rs`). The letters of a shape are left out of both, and **so is a fill of the paper's own white with no colour under it**: a tile that
+//! outlines it draws a box where the page has none (the box behind a valve of Pipes and Valves).
+
+use std::sync::Arc;
 
 use diacraft_render::{Limits, Paint, Renderer, SkipKind, Target};
 use kurbo::{Affine, BezPath, PathEl, Point, Shape as _, Stroke};
@@ -41,6 +38,7 @@ const PIPES_AND_VALVES: [&str; 12] = [
     "pe-valves-fittings",
     "pe-annotations",
 ];
+
 /// A target that keeps the geometry it is told to stroke and to fill: paper inches, as the renderer hands it over. Nothing is kept that is painted with a colour that is clear, **and a white
 /// fill with no colour under it is kept apart** (`blank`).
 struct Recorder {
@@ -239,8 +237,8 @@ fn the_tile_of_every_master_the_engine_has_draws_what_the_page_draws_of_the_shap
             !m.id.starts_with("xfunc.separator")
                 && !m.id.starts_with("xfunc.swimlane")
                 && !crate::stencils::runs_report(m)
-                && !diacraft_engine::schedule::follows_another(&m.id)
-                && !diacraft_engine::schedule::builds_on_drop(&m.id)
+                && !diacraft_engine::schedule::seams::follows_another(&m.id)
+                && !diacraft_engine::test_support::builds_on_drop(&m.id)
         })
         .filter_map(|m| disagreement(m).map(|why| format!("{}: {why}", m.id)))
         .collect();
@@ -271,7 +269,6 @@ fn the_tiles_of_the_bpmn_and_the_other_notation_shapes_are_their_default_figures
     // A label that has no line and no fill paints nothing, and has no figure: the window draws it as a plain box.
     assert!(figure_of(masters.iter().find(|m| m.id == "c4.title").unwrap()).is_none());
 }
-
 
 /// A session with a drawing and the bundled stencil `id` open, and the stencil's masters as the window lists them.
 fn opened(id: &str) -> (Session, Vec<MasterInfo>) {

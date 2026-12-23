@@ -40,6 +40,9 @@ impl Opened {
         let mut want: Vec<(&str, u64, Vec<&str>)> = want.iter().map(|(class, count, cases)| (*class, *count, cases.to_vec())).collect();
         want.sort_unstable();
         assert_eq!(got, want);
+    }
+}
+
 /// A document whose root holds `body`, in the core namespace.
 pub fn document(body: &str) -> String {
     format!("<{ROOT} xmlns='{CORE}' xmlns:vx='{VX}' xmlns:v14='{V14}'>{body}</{ROOT}>")
@@ -77,9 +80,6 @@ pub fn refused(xml: &str) -> String {
     match open_bytes(xml.as_bytes()) {
         Ok(_) => panic!("opened: {}", &xml[..xml.len().min(400)]),
         Err(error) => error.to_string(),
-    }
-}
-
     }
 }
 

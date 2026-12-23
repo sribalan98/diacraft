@@ -1,4 +1,4 @@
-//! The findings of the full review of 5987bb75, each a test that failed on it (B1, H1, H2, M1 to M5 and the low findings). A package here is made by this code,
+//! The findings of the full review of 5987bb75, each a test that failed on it. A package here is made by this code,
 //! and where a test needs one that another program zipped, it is a package this writer made and the ZIP builder wrote again with the headers a tool of its own would give.
 use std::sync::Arc;
 
@@ -10,11 +10,26 @@ use diacraft_native::{Limits, NativeError, Previous, ReadNote, State, WriteOptio
 use crate::util::*;
 use crate::zipbuild::Item;
 
+const TABLE: &str = include_str!("review.tsv");
+
+fn manifest_of(format: &str, case: &str, flag: Option<&str>) -> Vec<u8> {
+    let rows = diacraft_testkit_base::tsv::rows(TABLE);
+    let chosen: Vec<&diacraft_testkit_base::tsv::Row> = rows.iter().filter(|row| row.get("case") == case).collect();
+    let attrs: Vec<String> = chosen
+        .iter()
+        .map(|row| match row.get("attrs") {
+            "@required" => format!(" required=\"{}\"", flag.unwrap_or_default()),
+            other => other.to_owned(),
+        })
+        .collect();
+    let parts: Vec<(&str, &str, &str)> =
+        chosen.iter().zip(attrs.iter()).map(|(row, attrs)| (row.get("path"), row.get("role"), attrs.as_str())).collect();
+    manifest(format, "drawing", &parts)
+}
+
 fn save_from(doc: &Document, state: &State, bytes: &[u8], decoded: &diacraft_native::Decoded) -> diacraft_native::Written {
     write(doc, state, Some(&Previous { bytes, decoded }), &WriteOptions::default()).unwrap()
 }
-
-// ------------------------------------------------------------------------------------------------------------------------------------ B1
 
 /// Every entry of `bytes` has the headers this writer makes (2.1): the fixed date, no extra field, no comment, no data descriptor, the UTF-8 flag where the name needs it,
 /// and the version, attributes and name of a header that nothing else wrote.
@@ -138,8 +153,6 @@ fn an_entry_that_is_not_in_the_method_this_writer_picks_is_written_afresh() {
     assert!(open_ok(&saved.bytes).0 == back);
 }
 
-// ------------------------------------------------------------------------------------------------------------------------------------ H1
-
 #[test]
 fn a_part_named_twice_by_the_lists_is_damage() {
     // 3.3 and 2.10: the lists are exact. The same page named twice, a page and a master that name one entry, and a master named twice.
@@ -196,11 +209,9 @@ fn a_part_named_twice_by_the_lists_is_damage() {
     assert_eq!(refused(&both).class(), "part_listed_twice");
 }
 
-// ------------------------------------------------------------------------------------------------------------------------------------ H2
-
 #[test]
 fn a_page_is_not_copied_when_the_picture_it_names_is_another_of_the_same_size() {
-    // H02: the guard is the allocation and not the size. P and Q are one size; Q is added to page 1, so Q is blob 0 and P is blob 1, and page 3 names blob 0.
+    // The guard is the allocation and not the size. P and Q are one size; Q is added to page 1, so Q is blob 0 and P is blob 1, and page 3 names blob 0.
     let (p, q) = (png(7, 60), png(9, 60));
     assert_eq!(p.len(), q.len());
     let doc = drawing_of(vec![Page::new(1, "One"), Page::new(2, "Two"), page_showing(3, &[&p])]);
@@ -218,7 +229,7 @@ fn a_page_is_not_copied_when_the_picture_it_names_is_another_of_the_same_size() 
 
 #[test]
 fn what_a_copied_page_names_is_remembered_for_the_save_after_it() {
-    // H31: save, save again copying, add Q, and save from what the copy remembered: page 3 still names blob 0, which is Q's now, and is written again.
+    // Save, save again copying, add Q, and save from what the copy remembered: page 3 still names blob 0, which is Q's now, and is written again.
     let (p, q) = (png(7, 60), png(9, 60));
     let doc = drawing_of(vec![Page::new(1, "One"), Page::new(2, "Two"), page_showing(3, &[&p])]);
     let first = write(&doc, &State::default(), None, &WriteOptions::default()).unwrap();
@@ -241,7 +252,7 @@ fn what_a_copied_page_names_is_remembered_for_the_save_after_it() {
 
 #[test]
 fn a_blob_is_not_copied_under_a_name_it_does_not_have_now() {
-    // H05: the media type of the first use is the extension of the entry. P is shown by pages 1 and 2 as a PNG; page 1 is edited to show it as a JPEG, so the first use is
+    // The media type of the first use is the extension of the entry. P is shown by pages 1 and 2 as a PNG; page 1 is edited to show it as a JPEG, so the first use is
     // `image/jpeg` and the entry is `blobs/0.jpg`, and page 2 (unchanged, copied) still names blob 0.
     let p = png(5, 80);
     let doc = drawing_of(vec![page_of_typed(1, &[("image/png", p.clone())]), page_of_typed(2, &[("image/png", p.clone())])]);
@@ -263,25 +274,12 @@ fn a_blob_is_not_copied_under_a_name_it_does_not_have_now() {
 
 #[test]
 fn an_extra_part_is_copied_only_while_its_bytes_are_the_allocation_it_was() {
-    // H06: a part of an unknown role whose bytes were replaced by others of the same length (the same name and role) is written from the model, not copied.
+    // A part of an unknown role whose bytes were replaced by others of the same length (the same name and role) is written from the model, not copied.
     let mut items = vector_1();
-    replace(
-        &mut items,
-        "manifest.xml",
-        manifest(
-            "1.2",
-            "drawing",
-            &[
-                ("document.xml", "document", ""),
-                ("pages/page1.xml", "page", ""),
-                ("state.xml", "state", ""),
-                ("notes/review.txt", "annotation", " media-type=\"text/plain\""),
-            ],
-        ),
-    );
+    replace(&mut items, "manifest.xml", manifest_of("1.3", "plain", None));
     items.push(Item::deflated("notes/review.txt", b"check the margins"));
     let other = package(&items);
-    // The package is this writer's own (the headers of another tool's are never copied, B1), so the part is a candidate for a raw copy.
+    // The package is this writer's own (the headers of another tool's are never copied), so the part is a candidate for a raw copy.
     let (first, first_opened) = open_ok(&other);
     let own = save_from(&first, &first_opened.state, &other, &first_opened.decoded);
     let bytes = own.bytes;
@@ -300,7 +298,7 @@ fn an_extra_part_is_copied_only_while_its_bytes_are_the_allocation_it_was() {
 
 #[test]
 fn two_pages_of_one_id_are_copied_by_the_entry_they_were_read_from_and_never_by_their_id() {
-    // H04: duplicate page IDs get `pages/page1.xml` and `pages/page1-1.xml`. Swapped, each page is written under the name the list gives it now.
+    // Duplicate page IDs get `pages/page1.xml` and `pages/page1-1.xml`. Swapped, each page is written under the name the list gives it now.
     let doc = drawing_of(vec![Page::new(1, "A"), Page::new(1, "B")]);
     let first = write(&doc, &State::default(), None, &WriteOptions::default()).unwrap();
     assert!(names(&first.bytes).contains(&"pages/page1-1.xml".to_owned()));
@@ -315,11 +313,9 @@ fn two_pages_of_one_id_are_copied_by_the_entry_they_were_read_from_and_never_by_
     assert!(reopened == back);
 }
 
-// ------------------------------------------------------------------------------------------------------------------------------------ M2
-
 #[test]
 fn a_blob_that_the_stamp_loses_is_not_remembered() {
-    // M2: the entry's bytes are inflated, their stamp is not the record's, so the picture is lost: nothing of it is held for a later save to copy from.
+    // The entry's bytes are inflated, their stamp is not the record's, so the picture is lost: nothing of it is held for a later save to copy from.
     let mut changed = PICTURE.to_vec();
     *changed.last_mut().unwrap() ^= 0xFF;
     let mut items = vector_5();
@@ -334,11 +330,9 @@ fn a_blob_that_the_stamp_loses_is_not_remembered() {
     assert_eq!(open_ok(&package(&vector_5())).1.decoded.blobs(), 1);
 }
 
-// ------------------------------------------------------------------------------------------------------------------------------------ M4
-
 #[test]
 fn the_directory_of_a_package_is_charged_by_what_it_holds_and_not_by_the_most_it_could() {
-    // M4: a package of 5 MB with five entries (a picture of 5 MB, stored) read at the file's own length and 100 MB: the pools are what is left, the directory takes a few
+    // A package of 5 MB with five entries (a picture of 5 MB, stored) read at the file's own length and 100 MB: the pools are what is left, the directory takes a few
     // kilobytes, and the read opens. The worst case of a file that size (50,000 entries and their names) was 120 MB.
     let picture = patterned(2, 5 << 20);
     let doc = drawing_of(vec![page_showing(1, &[&picture])]);
@@ -350,11 +344,9 @@ fn the_directory_of_a_package_is_charged_by_what_it_holds_and_not_by_the_most_it
     assert_eq!(picture_of(&back, 0, 0).as_deref(), Some(&picture[..]));
 }
 
-// ------------------------------------------------------------------------------------------------------------------------------------ M5
-
 #[test]
 fn a_blob_whose_entry_is_not_the_size_its_record_states_is_not_inflated() {
-    // H09: the check of the size comes before the inflate: the bytes of the entry are not read when the record says another size.
+    // The check of the size comes before the inflate: the bytes of the entry are not read when the record says another size.
     let honest = open_ok(&package(&vector_5())).1.work.inflated;
     let lying = {
         let mut items = vector_5();
@@ -372,20 +364,7 @@ fn a_flag_of_the_manifest_is_one_zero_true_or_false() {
     // `parse_flag`: `required` is read as `0` and `false` (not required, so an extra part is kept) and as `1` and `true` (refused naming the role); any other text is damage.
     let with = |flag: &str| {
         let mut items = vector_1();
-        replace(
-            &mut items,
-            "manifest.xml",
-            manifest(
-                "1.2",
-                "drawing",
-                &[
-                    ("document.xml", "document", ""),
-                    ("pages/page1.xml", "page", ""),
-                    ("state.xml", "state", ""),
-                    ("notes/review.txt", "annotation", &format!(" required=\"{flag}\"")),
-                ],
-            ),
-        );
+        replace(&mut items, "manifest.xml", manifest_of("1.3", "required", Some(flag)));
         items.push(Item::deflated("notes/review.txt", b"x"));
         package(&items)
     };
@@ -421,7 +400,7 @@ fn least(ok: impl Fn(u64) -> bool) -> u64 {
 
 #[test]
 fn the_directory_of_the_previous_package_is_charged_to_the_save() {
-    // H26: a save that copies from a package holds its directory beside the one it makes, and asks the memory for it first.
+    // A save that copies from a package holds its directory beside the one it makes, and asks the memory for it first.
     let (p, q) = (patterned(1, 30_000), patterned(2, 30_000));
     let doc = drawing_of((1..=20).map(|i| page_showing(i, &[if i % 2 == 0 { &p } else { &q }])).collect());
     let first = write(&doc, &State::default(), None, &WriteOptions::default()).unwrap();
@@ -437,23 +416,10 @@ fn the_directory_of_the_previous_package_is_charged_to_the_save() {
 
 #[test]
 fn the_package_as_a_whole_is_held_to_the_cap_with_the_extra_parts_the_state_and_the_preview() {
-    // H29: the inflated total of a package is every entry (the parts of unknown roles, the state, the preview and the manifest too): written at that cap, refused at one byte
+    // The inflated total of a package is every entry (the parts of unknown roles, the state, the preview and the manifest too): written at that cap, refused at one byte
     // less, in words.
     let mut items = vector_1();
-    replace(
-        &mut items,
-        "manifest.xml",
-        manifest(
-            "1.2",
-            "drawing",
-            &[
-                ("document.xml", "document", ""),
-                ("pages/page1.xml", "page", ""),
-                ("state.xml", "state", ""),
-                ("notes/review.txt", "annotation", " media-type=\"text/plain\""),
-            ],
-        ),
-    );
+    replace(&mut items, "manifest.xml", manifest_of("1.3", "plain", None));
     items.push(Item::deflated("notes/review.txt", &[b'x'; 5_000]));
     let (doc, opened) = open_ok(&package(&items));
     let preview: Vec<u8> = [&[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A][..], &[7u8; 3_000][..]].concat();
@@ -469,8 +435,6 @@ fn the_package_as_a_whole_is_held_to_the_cap_with_the_extra_parts_the_state_and_
     assert_eq!(error.class(), "too_large", "{error}");
     assert!(error.to_string().contains("inflated"), "{error}");
 }
-
-// ------------------------------------------------------------------------------------------------------------------------------------ low
 
 /// Four bytes that make the CRC-32 of `prefix`, them and `suffix` equal `target`: the register run back through `suffix`, and then the four bytes of the message.
 fn forge_crc32(prefix: &[u8], suffix: &[u8], target: u32) -> [u8; 4] {
@@ -561,20 +525,7 @@ fn an_extra_part_written_afresh_keeps_the_method_it_had() {
     {
         let bytes = if want == Method::Stored { part_bytes[0] } else { part_bytes[1] };
         let mut items = vector_1();
-        replace(
-            &mut items,
-            "manifest.xml",
-            manifest(
-                "1.2",
-                "drawing",
-                &[
-                    ("document.xml", "document", ""),
-                    ("pages/page1.xml", "page", ""),
-                    ("state.xml", "state", ""),
-                    ("notes/review.txt", "annotation", " media-type=\"text/plain\""),
-                ],
-            ),
-        );
+        replace(&mut items, "manifest.xml", manifest_of("1.3", "plain", None));
         let mut item = item;
         item.date = 0x5A21;
         items.push(item);
@@ -594,20 +545,7 @@ fn a_blob_that_no_record_names_in_a_newer_minor_and_fails_its_checksum_is_a_lost
     let mut bad = Item::deflated("blobs/9.bin", b"nobody names me");
     bad.crc ^= 1;
     let mut items = vector_1();
-    replace(
-        &mut items,
-        "manifest.xml",
-        manifest(
-            "1.9",
-            "drawing",
-            &[
-                ("document.xml", "document", ""),
-                ("pages/page1.xml", "page", ""),
-                ("blobs/9.bin", "blob", " media-type=\"application/octet-stream\""),
-                ("state.xml", "state", ""),
-            ],
-        ),
-    );
+    replace(&mut items, "manifest.xml", manifest_of("1.9", "blob", None));
     items.push(bad);
     let (doc, opened) = open_ok(&package(&items));
     assert!(doc.parts.is_empty());
@@ -633,21 +571,16 @@ fn a_blob_that_no_record_names_in_a_newer_minor_and_fails_its_checksum_is_a_lost
 #[test]
 fn an_entry_named_like_one_of_the_package_has_the_role_of_it() {
     // `state.xml`, `preview.png` and `document.xml` listed as blobs or as anything else are damage: the entry is not the state, the preview or the document otherwise.
-    for (path, role) in [
-        ("state.xml", "blob"),
-        ("preview.png", "blob"),
-        ("document.xml", "blob"),
-        ("state.xml", "annotation"),
-        ("document.xml", "page"),
-        ("preview.png", "state"),
-    ] {
+    let roles = diacraft_testkit_base::tsv::rows(TABLE);
+    for row in roles.iter().filter(|row| row.get("case") == "roles") {
+        let (path, role) = (row.get("path"), row.get("role"));
         let mut items = vector_1();
         let rows: Vec<(&str, &str, &str)> =
             [("document.xml", "document"), ("pages/page1.xml", "page"), ("state.xml", "state"), ("preview.png", "preview")]
                 .into_iter()
                 .map(|(p, r)| if p == path { (p, role, "") } else { (p, r, "") })
                 .collect();
-        replace(&mut items, "manifest.xml", manifest("1.2", "drawing", &rows));
+        replace(&mut items, "manifest.xml", manifest("1.3", "drawing", &rows));
         items.push(Item::deflated("preview.png", b"\x89PNG\r\n\x1a\n"));
         let error = read(&package(&items), &limits()).err();
         assert!(error.as_ref().is_some_and(|e| e.class() == "manifest_row"), "{path} as {role}: {error:?}");
@@ -677,7 +610,7 @@ fn a_version_of_ten_digits_or_more_is_a_version_and_a_larger_major_is_named() {
 
 #[test]
 fn a_part_of_an_unknown_role_is_charged_to_the_pool_of_blobs_before_it_is_read() {
-    // H14: the bytes of a part kept as bytes are held beside the blobs, and are taken from their pool by the size the entry states. A read that is short of memory shrinks the pool
+    // The bytes of a part kept as bytes are held beside the blobs, and are taken from their pool by the size the entry states. A read that is short of memory shrinks the pool
     // (to about two megabytes here), a picture of 100 kB and a part of a megabyte fit it, and a part of three do not.
     let read_with = |extra: usize| {
         let mut doc = drawing_of(vec![page_showing(1, &[&patterned(3, 100_000)])]);
@@ -705,6 +638,8 @@ fn a_part_of_an_unknown_role_is_charged_to_the_pool_of_blobs_before_it_is_read()
     assert!(error.to_string().contains("pictures and parts"), "{error}");
 }
 
+// ------------------------------------------------------------------------------------------------------------------------------------
+
 /// A preview picture: a PNG signature and `tag`.
 fn preview_png(tag: &[u8]) -> Vec<u8> {
     [&[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A][..], tag].concat()
@@ -720,7 +655,7 @@ fn foreign(_: &str, item: &mut Item) {
 
 #[test]
 fn a_preview_of_a_file_another_tool_zipped_is_kept_while_the_drawing_is_unchanged() {
-    // 2.8: "A writer whose drawing is unchanged since it read the file copies the preview as it was." A file whose entries another tool zipped has none of them copied (B1), and
+    // 2.8: "A writer whose drawing is unchanged since it read the file copies the preview as it was." A file whose entries another tool zipped has none of them copied, and
     // the preview went with them: the first save lost it. It is written again, stored, from the bytes the file held, when the drawing is what it read.
     let preview = preview_png(b"the first page");
     let mut doc = drawing_of(vec![Page::new(1, "One"), Page::new(2, "Two")]);

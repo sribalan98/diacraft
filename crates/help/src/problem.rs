@@ -1,3 +1,9 @@
+//! A rule a text breaks: which one, where, and what the text said there.
+
+use std::fmt;
+
+use crate::Code;
+
 /// The most problems one read keeps: a hostile file can have a problem on every line, and the rest are not recorded.
 pub const MAX_PROBLEMS: usize = 100;
 

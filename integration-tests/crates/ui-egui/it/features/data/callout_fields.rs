@@ -6,11 +6,11 @@ use egui::{Event, Key, Modifiers, PointerButton, Pos2};
 use egui_kittest::kittest::Queryable;
 use serde_json::{Value as Json, json};
 
-use crate::editing::{at, drag_tile_to, edit_window, key, shape_ids};
+use crate::edit::text::editing::{at, drag_tile_to, edit_window, key, shape_ids};
 use crate::support::{Rest, Window, move_to, press, run_command};
 
 /// A window on a drawing with a rectangle that holds the rows Owner and Cost, and Custom callout 1, tied to it when `tied`.
-fn window_with_a_data_callout(tied: bool) -> (Window, u32, u32) {
+pub(crate) fn window_with_a_data_callout(tied: bool) -> (Window, u32, u32) {
     let mut w = edit_window([1200.0, 800.0]);
     let mut run = |command: &str, params: Json| w.state_mut().execute(command, &params).unwrap_or_else(|e| panic!("{command}: {e}"));
     let shape = run("shape.drop", json!({"master": "rectangle", "page": 1, "x": 3.0, "y": 4.0}))["id"].as_u64().unwrap() as u32;
@@ -94,6 +94,15 @@ fn cancel_and_escape_change_nothing_and_enter_is_ok() {
 }
 
 #[test]
+fn close_true_closes_the_dialog() {
+    let (mut w, _, c) = window_with_a_data_callout(true);
+    run_command(&mut w, "window.calloutFields", json!({"id": c}));
+    assert_eq!(dialog(&w)["id"], json!(c));
+    run_command(&mut w, "window.calloutFields", json!({"close": true}));
+    assert!(dialog(&w).is_null(), "close: true closes the dialog");
+}
+
+#[test]
 fn a_callout_tied_to_no_shape_opens_no_dialog_and_says_why() {
     let (mut w, _, c) = window_with_a_data_callout(false);
     let refused = w.state_mut().execute("window.calloutFields", &json!({"id": c})).unwrap_err().to_string();
@@ -135,4 +144,14 @@ fn a_gallery_drag_asks_nothing_and_the_shape_menu_opens_configure_callout_and_hi
     right_click(&mut w, on_callout);
     press(&mut w, "menu.ShapeAction.HideLeader");
     assert_ne!(hidden(&mut w), shown, "the menu turned the leader over");
+}
+
+/// A program's new drawing under the open Configure Callout dialog closes it: its OK would write on the shape that has that number in the new drawing.
+#[test]
+fn another_drawing_closes_the_configure_callout_dialog() {
+    let (mut w, _, c) = window_with_a_data_callout(true);
+    run_command(&mut w, "window.calloutFields", json!({"id": c}));
+    assert_eq!(dialog(&w)["id"], json!(c), "the dialog is open");
+    run_command(&mut w, "file.new", json!({}));
+    assert!(dialog(&w).is_null(), "the dialog is about the drawing that was replaced");
 }

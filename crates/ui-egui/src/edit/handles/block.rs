@@ -1,20 +1,12 @@
 //! The Text Block tool (Home, Tools; Ctrl+Shift+4) and Rotate Text: the text block of a shape moved, sized and turned apart from the shape.
 //!
-//! A shape's text sits in a rectangle of its own, the **text block** (`docs/editing-commands.md`, "Text boxes and the text block"). With the tool on,
-//! a click selects a shape and **the block of the one shape selected is drawn** from `draw::text_block_place`: its rectangle, the eight handles of its
-//! own frame and, above it, a rotation handle (the shape's own handles are not shown). **A drag is drawn at once and committed on release**, as every
-//! other drag of the window is, and the release sends one command, one undo step:
-//!
-//! * a drag of the block's body: `text.block_move {id, dx, dy}`, the distance on the page;
-//! * a drag of a handle: `text.block_resize {id, x, y, width, height}`, where (`x`, `y`) is the place of the corner at (0, 0) of the block's frame after
-//!   the drag and the sides are along the block's own axes (the frame `text.block` gives the corners of);
-//! * a drag of the rotation handle: `text.block_rotate {id, by}`, the change of the direction the text runs on the page, in the steps the shape's own
-//!   rotation handle takes.
-//!
-//! The block turns about its pin, which stays where it is. **Rotate Text** on the Home tab is `text.block_rotate {by: 90}` for each shape selected
-//! (`rotate_text`): the engine's rule that a quarter turn is counterclockwise on the page is ours (no desktop page gives the direction or the steps).
-//!
-//! Choices no specification settles are marked `Assumed` and listed in the task's report.
+//! The rules are `docs/commands/text.md`, "The Text tool and the Text Block tool". With the tool on, a click selects a shape
+//! and **the block of the one shape selected is drawn** from `draw::text_block_place`: its rectangle, the eight handles of its own frame and
+//! a rotation handle above it, and not the shape's own handles. **A drag is drawn at once and committed on release**, one command and one
+//! undo step: the body is `text.block_move`, a handle `text.block_resize` (the corner at (0, 0) of the block's frame, and its sides along
+//! its own axes), the rotation handle `text.block_rotate` in the steps of the shape's own. The block turns about its pin,
+//! which stays where it is. **Rotate Text** on the Home tab is `text.block_rotate {by: 90}` for each shape selected (`rotate_text`); that a
+//! quarter turn is counterclockwise on the page is ours, as no desktop page gives the direction or the steps.
 
 use diacraft_engine::doc::{CellAddr, Owner, Resolver, SheetRef};
 use diacraft_engine::draw::worked::Worked;
@@ -23,17 +15,17 @@ use egui::{CornerRadius, CursorIcon, Painter, Pos2, Rect, Shape, Stroke, StrokeK
 use kurbo::{Affine, Point, Rect as PaperRect};
 use serde_json::json;
 
-use super::geom::{self, Basis, Handle, P};
-use super::gesture::{Gesture, Mode, OnClick, ROTATION_ARM, handle_at};
-use super::paint::{HANDLE, ROTATION_RADIUS};
-use super::scene::Kind;
-use super::{After, Cx, HANDLE_REACH, HIT_REACH, Tool, inch};
 use crate::app::DiacraftApp;
-use crate::theme::Tokens;
+use crate::edit::drags::gesture::{Gesture, Mode, OnClick, ROTATION_ARM, handle_at};
+use crate::edit::geom::{self, Basis, Handle, P};
+use crate::edit::overlay::paint::{DASH, GAP, HANDLE, ROTATION_RADIUS, clipped_dashes};
+use crate::edit::scene::Kind;
+use crate::edit::{After, Cx, HANDLE_REACH, HIT_REACH, Tool, inch};
+use crate::window::theme::Tokens;
 
 /// Where the text block of the shape selected is, on the page in inches, as the drawing had it at one revision.
 #[derive(Debug)]
-pub(super) struct BlockView {
+pub(in crate::edit) struct BlockView {
     pub page: u32,
     pub id: u32,
     pub revision: u64,
@@ -82,7 +74,7 @@ impl BlockView {
 impl DiacraftApp {
     /// Reads where the text block of the one shape selected is, if the drawing, the page or the shape is not the one it was read for. Runs in every
     /// frame the Text Block tool is on.
-    pub(super) fn refresh_block(&mut self, page: u32) {
+    pub(in crate::edit) fn refresh_block(&mut self, page: u32) {
         let id = match self.ui.edit.selection.as_slice() {
             [only] if self.ui.edit.tool == Tool::TextBlock => *only,
             _ => {
@@ -180,7 +172,7 @@ impl DiacraftApp {
 
     /// The Text Block tool's press: a rotation handle, a handle or the body of the block of the shape selected starts a drag; a shape under the pointer
     /// is selected (and so is its block shown); bare page clears the selection.
-    pub(super) fn press_with_block(&mut self, cx: &Cx, p: P) -> Option<(Mode, OnClick)> {
+    pub(in crate::edit) fn press_with_block(&mut self, cx: &Cx, p: P) -> Option<(Mode, OnClick)> {
         let reach = cx.reach(HANDLE_REACH);
         if let Some(view) = self.block_shown(cx.page) {
             let (_, grip) = rotation_handle(view, cx);
@@ -207,19 +199,19 @@ impl DiacraftApp {
     }
 
     /// Where a finger takes hold of the block of the shape selected: its rotation handle and its handles, on the screen.
-    pub(super) fn block_handles(&self, cx: &Cx) -> Vec<Pos2> {
+    pub(in crate::edit) fn block_handles(&self, cx: &Cx) -> Vec<Pos2> {
         let Some(view) = self.block_shown(cx.page) else { return Vec::new() };
         let mut at = vec![cx.screen_at(rotation_handle(view, cx).1)];
         if let Some(basis) = Basis::of_corners(&view.corners) {
             let (lo, hi) = basis.local_box();
-            let size = f64::from(crate::theme::select::HANDLE);
+            let size = f64::from(crate::window::theme::select::HANDLE);
             at.extend(geom::visible_handles(lo, hi, cx.view.scale(), size).into_iter().map(|h| cx.screen_at(basis.to_page(h.at(lo, hi)))));
         }
         at
     }
 
     /// The cursor over the page with the Text Block tool: a grab over the rotation handle, the resize arrows over a handle, a move over the block.
-    pub(super) fn block_cursor(&self, cx: &Cx, p: P) -> CursorIcon {
+    pub(in crate::edit) fn block_cursor(&self, cx: &Cx, p: P) -> CursorIcon {
         let Some(view) = self.block_shown(cx.page) else { return CursorIcon::Crosshair };
         let (_, grip) = rotation_handle(view, cx);
         if geom::distance(grip, p) <= cx.reach(HANDLE_REACH) {
@@ -227,7 +219,7 @@ impl DiacraftApp {
         }
         match Basis::of_corners(&view.corners) {
             Some(basis) => match handle_at(&basis, p, cx) {
-                Some(handle) => super::gesture::resize_cursor(&basis, handle),
+                Some(handle) => crate::edit::drags::gesture::resize_cursor(&basis, handle),
                 None if geom::inside_polygon(&view.corners, p) => CursorIcon::Move,
                 None => CursorIcon::Crosshair,
             },
@@ -247,7 +239,7 @@ impl DiacraftApp {
 
     /// The block was dragged and let go (a move): `text.block_move`, by the distance the drag's landing gives (its middle snapped as a place:
     /// `gesture.rs`).
-    pub(super) fn finish_block_move(&mut self, cx: &Cx, gesture: &Gesture, id: u32) {
+    pub(in crate::edit) fn finish_block_move(&mut self, cx: &Cx, gesture: &Gesture, id: u32) {
         let (dx, dy) = gesture.move_delta();
         if dx.abs() < 1e-6 && dy.abs() < 1e-6 {
             return;
@@ -259,7 +251,7 @@ impl DiacraftApp {
     }
 
     /// A handle of the block was dragged and let go: `text.block_resize` with the corner at (0, 0) of the block's frame and the sides along its axes.
-    pub(super) fn finish_block_resize(&mut self, cx: &Cx, gesture: &Gesture, id: u32, handle: Handle, basis: Basis) {
+    pub(in crate::edit) fn finish_block_resize(&mut self, cx: &Cx, gesture: &Gesture, id: u32, handle: Handle, basis: Basis) {
         let (lo, hi) = gesture.new_frame(handle, basis);
         let (old_lo, old_hi) = basis.local_box();
         if geom::distance(lo, old_lo) < 1e-6 && geom::distance(hi, old_hi) < 1e-6 {
@@ -275,7 +267,7 @@ impl DiacraftApp {
     }
 
     /// The rotation handle of the block was let go: `text.block_rotate` with the change of the way the text runs.
-    pub(super) fn finish_block_rotate(&mut self, cx: &Cx, gesture: &Gesture, id: u32, (pin, grab, start): (P, P, f64)) {
+    pub(in crate::edit) fn finish_block_rotate(&mut self, cx: &Cx, gesture: &Gesture, id: u32, (pin, grab, start): (P, P, f64)) {
         let by = geom::normal_degrees(gesture.turn_to(cx, pin, grab, start) - start);
         if by.abs() < 1e-6 {
             return;
@@ -301,7 +293,7 @@ impl DiacraftApp {
     }
 
     /// Paints the block of the shape selected with the Text Block tool: its rectangle, the pin it turns about, the eight handles and the rotation handle.
-    pub(super) fn paint_block(&self, painter: &Painter, t: &Tokens, cx: &Cx) {
+    pub(in crate::edit) fn paint_block(&self, painter: &Painter, t: &Tokens, cx: &Cx) {
         let Some(view) = self.block_shown(cx.page) else { return };
         // While a drag of it is on, the preview is what shows (`paint_block_gesture`).
         if self
@@ -316,7 +308,7 @@ impl DiacraftApp {
         let corners: Vec<Pos2> = view.corners.iter().map(|c| cx.screen_at(*c)).collect();
         let mut line = corners.clone();
         line.push(corners[0]);
-        painter.extend(Shape::dashed_line(&line, Stroke::new(1.5, t.edit_line), 5.0, 3.0));
+        painter.extend(clipped_dashes(painter.clip_rect(), &line, Stroke::new(1.5, t.edit_line), DASH, GAP));
         let stroke = Stroke::new(1.5, t.edit_line);
         if let Some(basis) = Basis::of_corners(&view.corners) {
             let (lo, hi) = basis.local_box();
@@ -345,7 +337,7 @@ impl DiacraftApp {
     }
 
     /// Paints the block as the drag in progress would leave it.
-    pub(super) fn paint_block_gesture(&self, painter: &Painter, t: &Tokens, cx: &Cx, gesture: &Gesture) {
+    pub(in crate::edit) fn paint_block_gesture(&self, painter: &Painter, t: &Tokens, cx: &Cx, gesture: &Gesture) {
         let Some(view) = self.block_shown(cx.page) else { return };
         let corners: Vec<P> = match &gesture.mode {
             Mode::BlockMove { .. } => {
@@ -368,13 +360,15 @@ impl DiacraftApp {
         if let Some(first) = points.first() {
             line.push(*first);
         }
-        painter.extend(Shape::dashed_line(&line, Stroke::new(1.5, t.edit_line), 5.0, 3.0));
+        painter.extend(clipped_dashes(painter.clip_rect(), &line, Stroke::new(1.5, t.edit_line), DASH, GAP));
         if let Mode::BlockRotate { pin, .. } = &gesture.mode {
             let (at, pointer) = (cx.screen_at(*pin), cx.screen_at(gesture.now));
-            painter.extend(Shape::dashed_line(&[at, pointer], Stroke::new(1.0, t.edit_line), 5.0, 3.0));
+            painter.extend(clipped_dashes(painter.clip_rect(), &[at, pointer], Stroke::new(1.0, t.edit_line), DASH, GAP));
             super::pin::paint_mark(painter, t.edit_line, Some(t.handle_fill), at);
         }
     }
+}
+
 /// Where the rotation handle of a block is, and where its stem leaves the block: above the middle of the edge of the block that is at the top of
 /// the text (the corners are carried by the block's turn and by the shape's flips, so the edge is found by how far each corner is along "up").
 fn rotation_handle(view: &BlockView, cx: &Cx) -> (P, P) {
@@ -383,6 +377,4 @@ fn rotation_handle(view: &BlockView, cx: &Cx) -> (P, P) {
     let edge = (centre.0 + up.0 * top, centre.1 + up.1 * top);
     let arm = cx.reach(ROTATION_ARM);
     (edge, (edge.0 + up.0 * arm, edge.1 + up.1 * arm))
-}
-
 }

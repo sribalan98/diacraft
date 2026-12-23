@@ -133,6 +133,11 @@ fn the_extension_is_read_in_any_case() {
 }
 
 #[test]
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "the page's size at the resolution asked for is positive and fits u32 and u64"
+)]
 fn a_png_is_the_pages_size_at_the_resolution_asked_for() {
     let dir = Dir::new();
     let mut s = session_with_a_shape();

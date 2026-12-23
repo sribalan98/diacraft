@@ -169,8 +169,8 @@ fn the_model_holds_what_the_package_holds() {
     assert_eq!(holds_of(&diacraft_vsdx::read(&base().build(), &Limits::default()).unwrap().0), Holds::default());
 }
 
-/// **A package whose relationships all name one project is looked at once** (the security scan's finding: the project was pushed once for each relationship that named it, and the second loop parsed its
-/// relationships part for each). 60,000 relationships (30,000 of the root and 30,000 of the document part: a relationships part is at most 4 MiB) name `vbaProject.bin`, the project's own relationships part holds 50 rows of signatures: the answer is the project and its
+/// **A package whose relationships all name one project is looked at once** (a project pushed once for each relationship that names it would have its
+/// relationships part parsed for each). 60,000 relationships (30,000 of the root and 30,000 of the document part: a relationships part is at most 4 MiB) name `vbaProject.bin`, the project's own relationships part holds 50 rows of signatures: the answer is the project and its
 /// signature parts, once each, and **three relationships parts are parsed** (the root's, the document's and the project's, once), with the items of their trees within a small constant of the rows the
 /// package holds (the old loop parsed the project's 60,000 times).
 #[test]

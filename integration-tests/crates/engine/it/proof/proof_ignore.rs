@@ -5,9 +5,9 @@ use diacraft_engine::Session;
 use diacraft_engine::proof::{DictionaryLoad, LIVE_CHECK_BYTES};
 use serde_json::{Value, json};
 
-use crate::native_common::Dir;
-use crate::proof_common::*;
+use crate::proof::proof_common::*;
 use crate::run;
+use crate::support::native_common::Dir;
 
 fn ignore(s: &mut Session, id: u32, start: usize, end: usize, word: &str) -> Value {
     run(s, "spelling.ignore", json!({ "id": id, "start": start, "end": end, "word": word }))
@@ -147,4 +147,36 @@ fn an_editor_passes_over_only_a_word_the_check_finds() {
     let why = s.pass_over_in_editor_text(&doc, 1, 9, 0, 3, "teh").unwrap_err();
     assert!(why.contains("no shape 9"), "{why}");
     assert_eq!(run(&mut s, "spelling.ignored", json!({}))["places"], 0);
+}
+
+/// A place is of the document it is in. A master window holds a page 1 and a shape 1 of its own, and a word passed over there is still a finding in the drawing's shape 1, whose text is the same.
+#[test]
+fn a_word_ignored_in_a_master_window_is_still_a_finding_in_the_drawing() {
+    english();
+    let (mut s, _dir) = drawing(&texts(&["teh cat"]));
+    let master = s.document().unwrap().clone();
+    let window = diacraft_engine::test_support::add_side_master(&mut s, "drawing", 7, "Master 7", master).unwrap();
+    run(&mut s, "document.activate", json!({ "document": window }));
+    ignore(&mut s, 1, 0, 3, "teh");
+    assert!(walk(&mut s, Value::Null).is_empty(), "passed over in the master window");
+    run(&mut s, "document.activate", json!({ "document": "drawing" }));
+    assert_eq!(words(&walk(&mut s, Value::Null)), ["teh"], "and not in the drawing");
+}
+
+/// The places of a master's window are the master's: a window of it opened again in the session, which has a number of its own, has them.
+#[test]
+fn a_word_ignored_in_a_master_window_stays_ignored_when_the_window_is_opened_again() {
+    english();
+    let (mut s, _dir) = drawing(&texts(&["teh cat"]));
+    let master = s.document().unwrap().clone();
+    let open = |s: &mut Session| {
+        let window = diacraft_engine::test_support::add_side_master(s, "drawing", 7, "Master 7", master.clone()).unwrap();
+        run(s, "document.activate", json!({ "document": window }));
+        window
+    };
+    let window = open(&mut s);
+    ignore(&mut s, 1, 0, 3, "teh");
+    run(&mut s, "master.close", json!({ "update": false, "document": window }));
+    assert_ne!(open(&mut s), window);
+    assert!(walk(&mut s, Value::Null).is_empty(), "passed over in the window opened again");
 }

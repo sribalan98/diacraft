@@ -1,3 +1,9 @@
+//! What a save says of the flips of a 2-D shape of the file whose frame it writes again (the bullet on flips): for a shape whose flips on the page changed, and for one turned or resized while flipped.
+
+use crate::write::changes::compare::FrameChange;
+use crate::write::changes::compare::PointsEdit;
+use crate::write::{elements, elements::own::PageTurn};
+
 /// What a save says of the flips of a 2-D shape of the file whose frame it writes again (the bullet on flips): for a shape whose flips on the page
 /// changed, and for one turned or resized while flipped.
 #[derive(Clone, Debug)]
@@ -10,6 +16,7 @@ pub(crate) struct Flip {
     /// The turn it had in the file (radians, its flips undone), and the size of its frame there (inches).
     pub was_turn: f64,
     pub was_size: (f64, f64),
+    /// What the shape of the file kept as children: the solids of a 3-D scene, which its turn is fitted to (`write::elements::shapes::objects::scene_turn`).
     pub scene_children: diacraft_doc::Passthrough,
     /// The frame round the shape: what a read of the file gives is in its axes.
     pub outer: PageTurn,
@@ -35,3 +42,6 @@ impl Flip {
     /// Whether the shape is turned now or was turned in the file: a callout or a 3-D scene of the file that is turned has its turn in DiaCraft's data (the bullet on objects written again,
     /// items 5 and 6), and its frame is written upright.
     pub(crate) fn turned(&self) -> bool {
+        [self.turn, self.was_turn].iter().any(|t| elements::own::wrap_turn(*t).abs() > 1e-9)
+    }
+}

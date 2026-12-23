@@ -1,6 +1,25 @@
+//! What a query reads of the shapes near the subject that the library asks for: connection points and outlines, under the engine's budgets, which are the call's (`Spent`), not the query's.
+
+use craft_snap as cs;
+use diacraft_doc::Document;
+use kurbo::{BezPath, Point};
+
+use super::super::geometry::outline;
+use super::super::{MAX_CONNECTION_ROWS, MAX_OUTLINE_SHAPES, SnapPage};
+use super::Spent;
+use crate::draw::Reader;
 
 /// What a query reads of the shapes near the subject that the library asks for: connection points and outlines, under the engine's budgets, which are the
 /// call's (`Spent`), not the query's.
+pub(super) struct DocDetail<'a> {
+    pub(super) doc: &'a Document,
+    pub(super) page: &'a SnapPage,
+    pub(super) reader: Reader<'a>,
+    pub(super) points: bool,
+    pub(super) outlines: bool,
+    pub(super) spent: &'a mut Spent,
+    /// For a connector's end: the shapes whose layers allow no glue, whose points and outlines are not read.
+    pub(super) no_glue: Option<&'a std::collections::HashSet<u32>>,
 }
 
 impl DocDetail<'_> {
@@ -56,4 +75,3 @@ impl cs::Detail for DocDetail<'_> {
         self.spent.outlines_read.insert(n, shape.paths);
     }
 }
-

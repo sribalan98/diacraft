@@ -1,7 +1,7 @@
 //! Overlapping shapes: which top-level shapes of a page cover an area together, for the DiaCraft Rule Set's `OverlappingShapes`.
 //!
 //! **What is paired.** Two shapes overlap when both are top-level, two-dimensional, on the same foreground page, and the areas their filled outlines cover share more than
-//! [`MIN_SHARED_AREA`] square inches. A shape's outline is read as the shape operations read it ([`super::shapeops`]: its shown `Geometry` sections through its pose, so a turned or flipped
+//! [`MIN_SHARED_AREA`] square inches. A shape's outline is read as the shape operations read it (`crate::draw::shapeops`: its shown `Geometry` sections through its pose, so a turned or flipped
 //! shape is measured where it lies on the page), and the area two outlines share is the path library's (`craft-pathops`). An open path covers no area and so takes no part; a shape's fill being none
 //! does not matter. **Never paired:** a one-dimensional shape (a connector, a line), a guide, a deleted-member marker, a shape on layers that are all hidden, a container or list with a shape it
 //! contains or has as a member (`CONTAINERMEMBERS`, nested ones too), and a callout with its target. A shape on a locked layer is measured.
@@ -15,9 +15,9 @@ use diacraft_calc::{Budget, Evaluation, Expression, Value as Calc};
 use diacraft_doc::{Document, Owner, ShapeRef, ShapeType, SheetRef};
 use kurbo::{BezPath, Rect, Shape as _};
 
-use super::obstacle::HiddenLayers;
-use super::read::Reader;
-use super::shapeops;
+use crate::draw::obstacle::HiddenLayers;
+use crate::draw::read::Reader;
+use crate::draw::shapeops;
 
 /// The least area two shapes share to overlap, in square inches (0.01).
 pub const MIN_SHARED_AREA: f64 = 0.01;
@@ -27,11 +27,13 @@ pub const MAX_PAIRS: usize = 200_000;
 
 /// The shapes of a page that overlap another, and whether the page needed more than the check measures.
 #[derive(Debug, Default, PartialEq, Eq)]
-pub struct Found {
+pub(crate) struct Found {
     /// The `ID`s of the shapes that overlap another shape, in the page's drawing order.
     pub shapes: Vec<u32>,
     /// The page held more pairs of shapes than [`MAX_PAIRS`], and the pairs after the last measured were not looked at.
     pub cut: bool,
+    /// The shapes of a page that was cut whose pairs were not all measured and that were not found to overlap.
+    pub left: Vec<u32>,
 }
 
 /// One shape that takes part: its `ID`, its path and the box of it.
@@ -96,7 +98,12 @@ fn boxes_share(a: &Item, b: &Item) -> bool {
 }
 
 /// The shapes of the page `page` that overlap another shape.
-pub fn overlapping(doc: &Document, page: u32) -> Found {
+pub(crate) fn overlapping(doc: &Document, page: u32) -> Found {
+    overlapping_within(doc, page, MAX_PAIRS)
+}
+
+/// [`overlapping`] for a check that measures at most `most` pairs.
+fn overlapping_within(doc: &Document, page: u32, most: usize) -> Found {
     let Some(Prepared { items, never }) = prepare(doc, page) else { return Found::default() };
     if items.len() < 2 {
         return Found::default();
@@ -108,6 +115,7 @@ pub fn overlapping(doc: &Document, page: u32) -> Found {
     });
     let mut flagged: HashSet<u32> = HashSet::new();
     let (mut pairs, mut cut) = (0_usize, false);
+    let mut unfinished = order.len();
     'sweep: for (place, a) in order.iter().enumerate() {
         let Some(first) = items.get(*a) else { continue };
         for b in order.iter().skip(place + 1) {
@@ -122,8 +130,9 @@ pub fn overlapping(doc: &Document, page: u32) -> Found {
             {
                 continue;
             }
-            if pairs >= MAX_PAIRS {
+            if pairs >= most {
                 cut = true;
+                unfinished = place;
                 break 'sweep;
             }
             pairs += 1;
@@ -134,11 +143,13 @@ pub fn overlapping(doc: &Document, page: u32) -> Found {
         }
     }
     let shapes = items.iter().map(|i| i.id).filter(|id| flagged.contains(id)).collect();
-    Found { shapes, cut }
+    // The shapes from the place the sweep stopped at, in its order, had pairs left to measure.
+    let left = order.iter().skip(unfinished).filter_map(|&at| items.get(at)).map(|i| i.id).filter(|id| !flagged.contains(id)).collect();
+    Found { shapes, cut, left }
 }
 
 /// The shapes of the page `page` that overlap the shape `id`, in the page's drawing order: what Select Both selects with it.
-pub fn overlapping_with(doc: &Document, page: u32, id: u32) -> Vec<u32> {
+pub(crate) fn overlapping_with(doc: &Document, page: u32, id: u32) -> Vec<u32> {
     let Some(Prepared { items, never }) = prepare(doc, page) else { return Vec::new() };
     let Some(mine) = items.iter().find(|i| i.id == id) else { return Vec::new() };
     items
@@ -173,3 +184,7 @@ fn never_paired(doc: &Document, candidates: &[(u32, ShapeRef)]) -> HashSet<(u32,
     }
     never
 }
+
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/draw/place/overlap/tests.rs"]
+mod tests;

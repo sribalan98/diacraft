@@ -1,5 +1,4 @@
-//! The markup a shape kept of the file it was read from, as the model writer writes it back (`write_with(doc, None, ..)`, the security scan's three findings on
-//!). A name or a value XML cannot hold is refused in words and never written; a prefix is written only where it stands for the namespace it was read in (declared again on the
+//! The markup a shape kept of the file it was read from, as the model writer writes it back (`write_with(doc, None, ..)`). A name or a value XML cannot hold is refused in words and never written; a prefix is written only where it stands for the namespace it was read in (declared again on the
 //! element where the place binds it otherwise), and markup whose namespace the model does not know is left out and said; and the children a page kept are taken from the cap of the
 //! document's data by their size. Every file written is read again by a namespace-aware walk of the test's own and by the real reader.
 
@@ -7,11 +6,13 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use diacraft_container::xml::{El, Node};
-use diacraft_doc::{Document, Kept, RawAttrs, RawElement, RawNode};
+use diacraft_doc::alt_text::{SECTION, TITLE_ROW, standard_row};
+use diacraft_doc::{Document, Kept, RawAttrs, RawElement, RawNode, Section, SectionKey};
 use diacraft_odg::{Limits, SaveNote, WriteError, WriteOptions, Written, read, write_with};
 
-use crate::build::{DRAWING, package};
-use crate::drawing::Drawing;
+use crate::support::build::{DRAWING, package};
+use crate::support::drawing::Drawing;
+use crate::write::model::shapes_as_read::visit_styles::through_codec;
 
 const MY: &str = "urn:example:my";
 const OTHER: &str = "urn:example:other";
@@ -111,7 +112,7 @@ fn refusal(saved: Result<Written, WriteError>) -> &'static str {
     }
 }
 
-// ---- Finding 1: names and values XML cannot hold -------------------------------------------------------------------------------------------------------------------------
+// ---- names and values XML cannot hold -------------------------------------------------------------------------------------------------------------------------
 
 /// A value of an attribute a shape kept that holds U+0001 (a character XML 1.0 does not allow) is refused in the words of the element path, and nothing is written.
 #[test]
@@ -138,7 +139,7 @@ fn a_kept_attribute_name_that_is_no_xml_name_is_refused_and_never_written_as_mar
     assert!(words.contains("XML 1.0 does not allow"), "{words}");
 }
 
-// ---- Finding 2: namespaces -----------------------------------------------------------------------------------------------------------------------------------------------
+// ---- namespaces -----------------------------------------------------------------------------------------------------------------------------------------------
 
 /// A kept attribute whose prefix the file bound on the shape's own element is kept with that declaration, and written under it. **A prefix nothing binds** (here the one a sibling's kept
 /// element declares for itself, and a shape's own, which bind nothing where another shape is) is not written where it is used: the part made is namespace-well-formed, the attribute is left
@@ -172,7 +173,7 @@ fn kept_markup_whose_prefix_only_a_sibling_declares_is_left_out_and_said_and_the
     assert_eq!(left, [1], "the one attribute left out is said: {:?}", written.notes);
     // And the file reads back with the sibling's element in the namespace it was read in.
     let (back, _) = read(&written.bytes, &Limits::default()).unwrap();
-    let kept = crate::drawing::odf(crate::drawing::shape(&back, 0, 0));
+    let kept = crate::support::drawing::odf(crate::support::drawing::shape(&back, 0, 0));
     assert!(kept.kept.iter().any(|p| matches!(&p.node, RawNode::Element(e) if &*e.name == "my:a")), "{kept:?}");
 }
 
@@ -215,7 +216,7 @@ fn a_kept_attribute_the_writer_writes_under_another_prefix_is_not_written_twice(
     assert!(written.notes.iter().any(|n| matches!(n, SaveNote::NewShapeUnwritten { attributes: 1, .. })), "{:?}", written.notes);
 }
 
-// ---- Finding 3: the cap of a page's kept children ------------------------------------------------------------------------------------------------------------------------
+// ---- the cap of a page's kept children ------------------------------------------------------------------------------------------------------------------------
 
 /// A kept child of a page: an element of [`MY`] holding `text`.
 fn blob(text: &Arc<str>) -> RawNode {
@@ -248,4 +249,133 @@ fn a_page_s_kept_children_are_taken_from_the_cap_by_their_size_and_past_it_refus
     let xml = content(&written.bytes);
     assert_eq!(xml.matches("<my:blob").count(), 2);
     assert!(written.work.bytes_copied >= 2 << 20, "the copy of the children is charged by their size: {}", written.work.bytes_copied);
+}
+
+/// **The attributes of a text box** (its least height, its corner, the box its text flows on into) are the file's: they come back on the box, or the save says that it leaves them out.
+#[test]
+fn the_attributes_of_a_text_box_come_back_or_are_said_to_be_left_out() {
+    let attrs = r#"fo:min-height="2cm" draw:corner-radius="0.2cm" draw:chain-next-name="Next""#;
+    let frame = format!(
+        r#"<draw:frame svg:x="2cm" svg:y="3cm" svg:width="4cm" svg:height="2cm"><draw:text-box {attrs}><text:p>Berth</text:p></draw:text-box></draw:frame>"#
+    );
+    let written = saved(&model_of(&Drawing::a4().page(&frame)));
+    let xml = content(&written.bytes);
+    let said = written.notes.iter().any(|n| matches!(n, SaveNote::NewShapeUnwritten { attributes: 3, .. }));
+    let kept = ["fo:min-height=\"2cm\"", "draw:corner-radius=\"0.2cm\"", "draw:chain-next-name=\"Next\""].iter().all(|a| xml.contains(a));
+    assert!(kept || said, "the attributes are gone and no note says so ({:?}):\n{xml}", written.notes);
+}
+
+// ---- what ODF puts before a group's members -----------------------------------------------------------------------------------------------------------------
+
+/// A group of two rectangles, with `inside` before them.
+fn group(inside: &str) -> String {
+    let member = |x: u32| format!(r#"<draw:rect svg:x="{x}cm" svg:y="3cm" svg:width="4cm" svg:height="2cm"/>"#);
+    format!(r#"<draw:g draw:name="Yard">{inside}{}{}</draw:g>"#, member(2), member(8))
+}
+
+/// The group of the written content: its element children in order, each with its name and its text.
+fn group_children_of(xml: &str) -> Vec<(String, String)> {
+    let root = diacraft_container::xml::parse(xml.as_bytes()).unwrap();
+    let mut stack = vec![&root];
+    while let Some(el) = stack.pop() {
+        if el.name == "draw:g" {
+            return el.elements().map(|child| (child.name.clone(), child.text())).collect();
+        }
+        stack.extend(el.elements());
+    }
+    panic!("no group: {xml}")
+}
+
+fn left_out(written: &Written) -> bool {
+    written.notes.iter().any(|n| matches!(n, SaveNote::NewShapeUnwritten { .. }))
+}
+
+fn visited_group(inside: &str) -> (Document, Written) {
+    let doc = through_codec(&model_of(&with_my(&group(inside))));
+    let written = saved(&doc);
+    (doc, written)
+}
+
+#[test]
+fn a_groups_title_and_description_are_in_its_element_and_the_save_says_nothing_of_them() {
+    let (_, written) = visited_group("<svg:title>Yard</svg:title><svg:desc>All of it</svg:desc>");
+    let xml = content(&written.bytes);
+    let children = group_children_of(&xml);
+    assert_eq!(
+        children.iter().take(3).map(|(name, text)| (name.as_str(), text.as_str())).collect::<Vec<_>>(),
+        [("svg:title", "Yard"), ("svg:desc", "All of it"), ("draw:rect", "")],
+        "{xml}"
+    );
+    assert_eq!(xml.matches("<svg:title>").count(), 1, "{xml}");
+    assert_eq!(xml.matches("<svg:desc>").count(), 1, "{xml}");
+    assert!(!left_out(&written), "{:?}", written.notes);
+    let (again, _) = read(&written.bytes, &Limits::default()).unwrap();
+    let second = saved(&through_codec(&again));
+    assert_eq!(content(&second.bytes), xml, "a second visit writes the same");
+}
+
+#[test]
+fn a_groups_title_with_an_attribute_and_its_event_listeners_stand_before_its_members() {
+    let inside = concat!(
+        r#"<svg:title my:lang="en">Yard</svg:title><svg:desc>All of it</svg:desc>"#,
+        r#"<office:event-listeners><script:event-listener script:language="ooo:script" script:event-name="dom:click" xlink:type="simple" xlink:href="vnd.sun.star.script:Standard.Module1.Main"/></office:event-listeners>"#
+    );
+    let (_, written) = visited_group(inside);
+    let xml = content(&written.bytes);
+    let names: Vec<String> = group_children_of(&xml).into_iter().map(|(name, _)| name).collect();
+    assert_eq!(names, ["svg:title", "svg:desc", "office:event-listeners", "draw:rect", "draw:rect"], "{xml}");
+    assert!(xml.contains(r#"my:lang="en">Yard</svg:title>"#), "{xml}");
+    assert!(!left_out(&written), "{:?}", written.notes);
+}
+
+/// The schema puts a group's title and description before its glue points.
+#[test]
+fn a_groups_title_and_description_stand_before_its_glue_points() {
+    let inside = r#"<svg:title>Yard</svg:title><svg:desc>All of it</svg:desc><draw:glue-point draw:id="4" svg:x="1cm" svg:y="1cm"/>"#;
+    let (_, written) = visited_group(inside);
+    let xml = content(&written.bytes);
+    let names: Vec<String> = group_children_of(&xml).into_iter().map(|(name, _)| name).collect();
+    assert_eq!(names, ["svg:title", "svg:desc", "draw:glue-point", "draw:rect", "draw:rect"], "{xml}");
+}
+
+/// A title the file kept as markup (it has an attribute, so no row holds it) gives way to the title the session gives the group.
+#[test]
+fn a_title_given_to_a_group_stands_in_place_of_one_the_file_kept_with_an_attribute() {
+    let (mut doc, _) = visited_group(r#"<svg:title my:lang="en">Yard</svg:title>"#);
+    let page = Arc::make_mut(doc.pages.get_mut(0).unwrap());
+    let shape = Arc::make_mut(page.shapes.get_mut(0).unwrap());
+    let mut user = Section::new(SECTION, None);
+    user.rows.push(Arc::new(standard_row(TITLE_ROW, "Dock")));
+    Arc::make_mut(&mut shape.sheet).sections.push(Arc::new(user));
+    let written = saved(&doc);
+    let xml = content(&written.bytes);
+    assert_eq!(xml.matches("<svg:title").count(), 1, "{xml}");
+    assert!(xml.contains("<svg:title>Dock</svg:title>"), "{xml}");
+    assert!(left_out(&written), "{:?}", written.notes);
+}
+
+/// The alt text is the group's rows, so a change of them is what the file says, and no title of the file it was read from comes back beside them.
+#[test]
+fn a_changed_or_removed_title_of_a_group_is_what_is_written() {
+    let (mut doc, _) = visited_group("<svg:title>Yard</svg:title>");
+    let set_title = |doc: &mut Document, title: Option<&str>| {
+        let page = Arc::make_mut(doc.pages.get_mut(0).unwrap());
+        let shape = Arc::make_mut(page.shapes.get_mut(0).unwrap());
+        let section = Arc::make_mut(&mut shape.sheet).section_mut(&SectionKey::new(SECTION, None)).unwrap();
+        section.rows.retain(|row| row.name.as_deref() != Some(TITLE_ROW));
+        section.rows.extend(title.map(|t| Arc::new(standard_row(TITLE_ROW, t))));
+    };
+    set_title(&mut doc, Some("Dock"));
+    let xml = content(&saved(&doc).bytes);
+    assert_eq!(
+        group_children_of(&xml).first().map(|(name, text)| (name.clone(), text.clone())),
+        Some(("svg:title".to_owned(), "Dock".to_owned())),
+        "{xml}"
+    );
+    assert!(!xml.contains("Yard</svg:title>"), "{xml}");
+    set_title(&mut doc, None);
+    let written = saved(&doc);
+    let xml = content(&written.bytes);
+    assert!(!xml.contains("<svg:title"), "{xml}");
+    assert!(!left_out(&written), "{:?}", written.notes);
 }

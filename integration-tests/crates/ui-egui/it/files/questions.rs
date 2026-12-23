@@ -8,23 +8,23 @@ use diacraft_ui_egui::{ExportPicker, SavePicker};
 use egui::{Key, Modifiers, ViewportCommand, ViewportEvent, ViewportId};
 use serde_json::json;
 
-use crate::editing::{click_at, drag_tile_to, drag_with, edit_window_with, frame_of, key, shape_ids, three_shapes};
-use crate::fixture;
-use crate::saving::{ctrl, ctrl_shift};
+use crate::edit::text::editing::{click_at, drag_tile_to, drag_with, edit_window_with, frame_of, key, shape_ids, three_shapes};
+use crate::edit::text::text_edit::{labelled_window, page_xml};
+use crate::files::fixture;
+use crate::files::saving::{ctrl, ctrl_shift};
 use crate::support::{Rest, TempDir, Window, click, commands, press, run_command};
-use crate::text_edit::{labelled_window, page_xml};
-
-fn save_picker(path: PathBuf) -> SavePicker {
 
 const PRECIOUS: &[u8] = b"a file that is already here and must not be replaced without asking";
 const CHANGED: &[u8] = b"changed by something else since the drawing was opened";
 
+pub(crate) fn save_picker(path: PathBuf) -> SavePicker {
     Arc::new(move |_| Some(path.clone()))
 }
 
 fn export_picker(path: PathBuf) -> ExportPicker {
     Arc::new(move |_| Some(path.clone()))
 }
+
 // ---- M2: a file type the window added names a file that is there -------------------------------------------------------------------------
 
 /// The Save dialog returned `plan` and checked that `plan` is free; the window makes it `plan.vsdx`, which is there. Cancel leaves it; Replace
@@ -255,10 +255,9 @@ fn a_new_drawing_made_by_a_program_closes_the_question_about_replacing_a_file() 
     assert_eq!(std::fs::read(&existing).unwrap(), PRECIOUS, "nothing was written");
 }
 
-/// The question about replacing a picture file (Export) is about the file and not about a save of the drawing: a program that replaces the drawing leaves it, and
-/// Cancel still ends it.
+/// The question about replacing a picture file (Export) is about the drawing that was to be exported: Replace would have written the drawing that took its place.
 #[test]
-fn the_question_about_replacing_a_picture_is_not_closed_by_a_new_drawing() {
+fn the_question_about_replacing_a_picture_closes_when_another_drawing_takes_its_place() {
     let dir = TempDir::new("export-replaced");
     let existing = dir.file("pic.png");
     std::fs::write(&existing, PRECIOUS).unwrap();
@@ -268,11 +267,31 @@ fn the_question_about_replacing_a_picture_is_not_closed_by_a_new_drawing() {
     w.rest();
     assert!(w.state().replace_prompt_open(), "the person is asked");
     run_command(&mut w, "file.new", json!({}));
-    assert!(w.state().replace_prompt_open(), "a question about a picture file stays");
     w.rest();
-    press(&mut w, "replace.cancel");
-    assert!(!w.state().replace_prompt_open());
-    assert_eq!(std::fs::read(&existing).unwrap(), PRECIOUS, "Cancel writes nothing");
+    assert!(!w.state().replace_prompt_open() && !w.state().is_modal_open(), "the question is about a drawing that is gone");
+    assert!(w.state().element("replace.replace").is_none(), "and has no buttons");
+    assert!(w.state().notice().is_some_and(|n| n.contains("The drawing changed")), "the person is told: {:?}", w.state().notice());
+    assert_eq!(std::fs::read(&existing).unwrap(), PRECIOUS, "nothing was written");
+}
+
+/// The same for the question about replacing a PDF (Print to PDF).
+#[test]
+fn the_question_about_replacing_a_pdf_closes_when_another_drawing_takes_its_place() {
+    let dir = TempDir::new("print-replaced");
+    let existing = dir.file("plan.pdf");
+    std::fs::write(&existing, PRECIOUS).unwrap();
+    let (mut w, _) = labelled_window(&dir, |app| app.with_print_pdf_picker(export_picker(dir.file("plan"))));
+    run_command(&mut w, "window.backstage", json!({"page": "Print"}));
+    w.rest();
+    press(&mut w, "print.start");
+    w.rest();
+    assert!(w.state().replace_prompt_open(), "the person is asked");
+    run_command(&mut w, "file.new", json!({}));
+    w.rest();
+    assert!(!w.state().replace_prompt_open() && !w.state().is_modal_open(), "the question is about a drawing that is gone");
+    assert!(w.state().element("replace.replace").is_none(), "and has no buttons");
+    assert!(w.state().notice().is_some_and(|n| n.contains("The drawing changed")), "the person is told: {:?}", w.state().notice());
+    assert_eq!(std::fs::read(&existing).unwrap(), PRECIOUS, "nothing was written");
 }
 
 // ---- L6: under a question, or the File view, the drawing takes nothing ----------------------------------------------------------------------
@@ -314,7 +333,7 @@ fn a_question_takes_the_keys_and_the_pointer_from_everything_under_it() {
     let selection = w.state().selection().to_vec();
     // The ellipse (and the diamond beside the card) are clear of the card in the middle of the window.
     let card = w.state().element("prompt.dont_save").unwrap().rect;
-    let ellipse = crate::editing::at(&w, 5.0, 3.0);
+    let ellipse = crate::edit::text::editing::at(&w, 5.0, 3.0);
     assert!(ellipse.y > card.bottom() + 40.0, "the ellipse {ellipse:?} is under the card {card:?}");
     let centre = |w: &Window, id| {
         let (x, y, width, height) = frame_of(w, id);

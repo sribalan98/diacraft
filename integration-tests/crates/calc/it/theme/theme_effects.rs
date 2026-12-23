@@ -1,5 +1,5 @@
-//! The effect cells a theme answers (`shape-effects.md`): the vectors of
-//! and the marker half, the table of row by row, and what stands where an entry says
+//! The effect cells a theme answers (`shape-effects.md`): their
+//! vectors (the marker half), the table of the entries row by row, and what stands where an entry says
 //! nothing.
 //!
 //! A themed cell is made as files hold one: the formula `THEMEVAL()` beside the saved value `Themed`. The theme part is the composed one of
@@ -12,39 +12,50 @@ use diacraft_testkit::theme::{ThemeXml, scheme_clr, srgb_clr, style_variant};
 
 use crate::{E, mismatch};
 
+const TABLE: &str = include_str!("theme_effects.tsv");
+
 const FIVE: [&str; 5] = ["ThemeIndex", "ColorSchemeIndex", "EffectSchemeIndex", "ConnectorSchemeIndex", "FontSchemeIndex"];
 
 /// EMU in an inch.
 const EMU: f64 = 914_400.0;
 
-/// The 21 cells a theme can answer.
-const THEMED: [&str; 21] = [
-    "GlowColor",
-    "GlowColorTrans",
-    "GlowSize",
-    "ReflectionBlur",
-    "ReflectionDist",
-    "ReflectionSize",
-    "ReflectionTrans",
-    "SoftEdgesSize",
-    "SketchAmount",
-    "SketchEnabled",
-    "SketchFillChange",
-    "SketchLineChange",
-    "SketchLineWeight",
-    "BevelTopType",
-    "BevelTopWidth",
-    "BevelTopHeight",
-    "BevelContourColor",
-    "BevelContourSize",
-    "BevelMaterialType",
-    "BevelLightingType",
-    "BevelLightingAngle",
-];
+fn leak(s: &str) -> &'static str {
+    Box::leak(s.to_owned().into_boxed_str())
+}
 
-/// The seven cells of the 3-D rotation, which keep the root.
-const ROTATION: [&str; 7] =
-    ["RotationXAngle", "RotationYAngle", "RotationZAngle", "RotationType", "Perspective", "DistanceFromGround", "KeepTextFlat"];
+fn names(case: &str, count: usize) -> Vec<&'static str> {
+    let rows: Vec<_> = diacraft_testkit_base::tsv::rows(TABLE).into_iter().filter(|r| r.get("case") == case).collect();
+    assert_eq!(rows.len(), count, "{case}");
+    rows.into_iter().map(|r| leak(r.get("name"))).collect()
+}
+
+fn pairs(case: &str, count: usize) -> Vec<(&'static str, &'static str)> {
+    let rows: Vec<_> = diacraft_testkit_base::tsv::rows(TABLE).into_iter().filter(|r| r.get("case") == case).collect();
+    assert_eq!(rows.len(), count, "{case}");
+    rows.into_iter().map(|r| (leak(r.get("name")), leak(r.get("value")))).collect()
+}
+
+fn counts(case: &str, count: usize) -> Vec<(&'static str, i32)> {
+    let rows: Vec<_> = diacraft_testkit_base::tsv::rows(TABLE).into_iter().filter(|r| r.get("case") == case).collect();
+    assert_eq!(rows.len(), count, "{case}");
+    rows.into_iter().map(|r| (leak(r.get("name")), i32::try_from(r.i64("number")).unwrap())).collect()
+}
+
+fn effects(case: &str, count: usize) -> Vec<(&'static str, E)> {
+    let rows: Vec<_> = diacraft_testkit_base::tsv::rows(TABLE).into_iter().filter(|r| r.get("case") == case).collect();
+    assert_eq!(rows.len(), count, "{case}");
+    rows.into_iter()
+        .map(|r| {
+            let name = leak(r.get("name"));
+            let want = match r.get("result") {
+                "len" => length(r.i64("number")),
+                "num" => number(r.f64("number")),
+                other => panic!("theme_effects.tsv: unknown result {other:?}"),
+            };
+            (name, want)
+        })
+        .collect()
+}
 
 /// An `a:effectStyle` of an effect list (`list` holds the `a:effectLst`'s children) and what follows the list (`a:scene3d`, `a:sp3d`).
 fn effect(list: &str, after: &str) -> String {
@@ -95,40 +106,7 @@ fn themed(sb: ShapeBuilder, names: &[&str]) -> ShapeBuilder {
 
 /// A root style holding a number of its own in every effect cell, none the default.
 fn root(r: StyleBuilder) -> StyleBuilder {
-    [
-        ("GlowColor", "#0a0b0c"),
-        ("GlowColorTrans", "0.11"),
-        ("GlowSize", "0.21"),
-        ("ReflectionBlur", "0.31"),
-        ("ReflectionDist", "0.41"),
-        ("ReflectionSize", "0.51"),
-        ("ReflectionTrans", "0.61"),
-        ("SoftEdgesSize", "0.71"),
-        ("SketchAmount", "7"),
-        ("SketchEnabled", "0"),
-        ("SketchFillChange", "0.12"),
-        ("SketchLineChange", "0.13"),
-        ("SketchLineWeight", "0.14"),
-        ("SketchSeed", "99"),
-        ("BevelTopType", "0"),
-        ("BevelTopWidth", "0.15"),
-        ("BevelTopHeight", "0.16"),
-        ("BevelBottomType", "0"),
-        ("BevelContourColor", "#0d0e0f"),
-        ("BevelContourSize", "0.17"),
-        ("BevelMaterialType", "0"),
-        ("BevelLightingType", "0"),
-        ("BevelLightingAngle", "5"),
-        ("RotationXAngle", "0"),
-        ("RotationYAngle", "0"),
-        ("RotationZAngle", "0"),
-        ("RotationType", "0"),
-        ("Perspective", "0"),
-        ("DistanceFromGround", "0"),
-        ("KeepTextFlat", "0"),
-    ]
-    .iter()
-    .fold(r, |r, (n, v)| r.cell(n, v))
+    pairs("root", 30).into_iter().fold(r, |r, (n, v)| r.cell(n, v))
 }
 
 fn at(name: &str) -> CellAddress {
@@ -159,6 +137,7 @@ fn check(id: &str, got: Value, want: E) {
     }
 }
 
+#[expect(clippy::cast_precision_loss, reason = "the test's length is below 2^53")]
 fn length(emu: i64) -> E {
     E::Any(emu as f64 / EMU)
 }
@@ -233,59 +212,15 @@ fn themefx_v3_a_bevel_a_material_and_a_light_by_drawingmls_names() {
 
 #[test]
 fn themefx_r3_every_bevel_material_and_light_name_gives_its_number() {
-    let presets = [
-        ("angle", 5),
-        ("artDeco", 12),
-        ("circle", 1),
-        ("convex", 7),
-        ("coolSlant", 4),
-        ("cross", 3),
-        ("divot", 9),
-        ("hardEdge", 11),
-        ("relaxedInset", 2),
-        ("riblet", 10),
-        ("slope", 8),
-        ("softRound", 6),
-    ];
-    for (name, want) in presets {
+    for (name, want) in counts("bevel_types", 12) {
         let theme = one_entry(effect("", &format!("<a:sp3d><a:bevelT prst=\"{name}\"/></a:sp3d>")));
         check(&format!("BevelTopType {name}"), answer(&theme, "1", "BevelTopType"), number(f64::from(want)));
     }
-    let materials = [
-        ("clear", 11),
-        ("dkEdge", 5),
-        ("flat", 7),
-        ("legacyWireframe", 8),
-        ("matte", 1),
-        ("metal", 4),
-        ("plastic", 3),
-        ("powder", 9),
-        ("softEdge", 6),
-        ("translucentPowder", 10),
-        ("warmMatte", 2),
-    ];
-    for (name, want) in materials {
+    for (name, want) in counts("bevel_materials", 11) {
         let theme = one_entry(effect("", &format!("<a:sp3d prstMaterial=\"{name}\"/>")));
         check(&format!("BevelMaterialType {name}"), answer(&theme, "1", "BevelMaterialType"), number(f64::from(want)));
     }
-    let rigs = [
-        ("balanced", 2),
-        ("brightRoom", 15),
-        ("chilly", 10),
-        ("contrasting", 6),
-        ("flat", 12),
-        ("flood", 5),
-        ("freezing", 11),
-        ("glow", 14),
-        ("harsh", 4),
-        ("morning", 7),
-        ("soft", 3),
-        ("sunrise", 8),
-        ("sunset", 9),
-        ("threePt", 1),
-        ("twoPt", 13),
-    ];
-    for (name, want) in rigs {
+    for (name, want) in counts("light_rigs", 15) {
         let theme = one_entry(effect("", &scene3d(name, 0)));
         check(&format!("BevelLightingType {name}"), answer(&theme, "1", "BevelLightingType"), number(f64::from(want)));
     }
@@ -301,7 +236,7 @@ fn themefx_r3_what_an_absent_element_or_an_unlisted_name_gives() {
     check("THEMEFX", answer(&nothing, "1", "BevelLightingType"), number(0.0));
     check("THEMEFX", answer(&nothing, "1", "BevelTopType"), number(0.0));
     // Every other cell takes the root's value where the entry has no element of its kind.
-    for name in THEMED {
+    for name in names("themed", 21) {
         if matches!(name, "BevelMaterialType" | "BevelLightingType" | "BevelTopType" | "SketchEnabled") {
             continue;
         }
@@ -394,7 +329,7 @@ fn themefx_v6_colours_alone_make_no_bevel_and_a_local_value_beats_the_theme() {
 fn themefx_v7_a_theme_glow_is_worked_out_and_the_rotation_cells_keep_the_root() {
     let theme = one_entry(glow(63_500, &srgb_clr("ff0000", &[])));
     check("THEMEFX", answer(&theme, "1", "GlowSize"), length(63_500));
-    for name in ROTATION {
+    for name in names("rotation", 7) {
         check_root("THEMEFX", answer(&theme, "1", name), name);
     }
     check("THEMEFX", answer(&theme, "1", "RotationXAngle"), number(0.0));
@@ -480,31 +415,7 @@ fn themeval_every_effect_name_is_answered_from_the_theme() {
         Evaluator::new(&d, &mut ctx).evaluate(&probe)
     };
     let named = |name: &str| call(format!("THEMEVAL(\"{name}\")"));
-    for (name, want) in [
-        ("GlowSize", length(12_700)),
-        ("GlowColorTrans", number(0.25)),
-        ("GlowTransparency", number(0.25)),
-        ("ReflectionBlur", length(25_400)),
-        ("ReflectionDist", length(38_100)),
-        ("ReflectionSize", number(0.5)),
-        ("ReflectionTrans", number(0.4)),
-        ("SoftEdgesSize", length(50_800)),
-        ("BevelTopType", number(3.0)),
-        ("BevelTopWidth", length(76_200)),
-        ("BevelTopHeight", length(88_900)),
-        ("BevelContourSize", length(63_500)),
-        ("BevelMaterial", number(4.0)),
-        ("BevelLighting", number(9.0)),
-        ("BevelLightingType", number(9.0)),
-        ("BevelLightingAngle", number(90.0)),
-        ("SketchEnabled", number(1.0)),
-        ("SketchAmount", number(4.0)),
-        ("SketchLineChange", number(0.2)),
-        ("SketchFillChange", number(0.3)),
-        ("SketchLineWeight", length(6_350)),
-        // Names match without regard to case.
-        ("glowsize", length(12_700)),
-    ] {
+    for (name, want) in effects("themeval_effects", 22) {
         check(name, named(name), want);
     }
     check("GlowColor", named("GlowColor"), col("336699"));
@@ -516,7 +427,7 @@ fn themeval_every_effect_name_is_answered_from_the_theme() {
 #[test]
 fn themefx_with_no_theme_selected_the_cells_read_the_root() {
     let theme = one_entry(glow(63_500, &srgb_clr("ff0000", &[])));
-    for name in THEMED {
+    for name in names("themed", 21) {
         let d = doc(&theme, |s| themed(s.cell("ColorSchemeIndex", "0").cell("QuickStyleEffectsMatrix", "1"), &[name]));
         check_root("THEMEVAL", evaluate(&d, name), name);
     }

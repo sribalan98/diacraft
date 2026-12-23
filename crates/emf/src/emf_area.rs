@@ -1,3 +1,8 @@
+//! The area of paper a picture covers.
+
+use kurbo::Affine;
+
+use crate::limits::{PIXELS_PER_INCH, TWIPS_PER_INCH};
 
 /// The part of the paper a picture covers: its corners in inches from the page's lower-left corner, and its size in whole pixels at
 /// 96 to the inch, the size of the copy's PNG.
@@ -27,3 +32,6 @@ impl EmfArea {
     }
 }
 
+#[cfg(test)]
+#[path = "../../../unit-tests/crates/emf/src/emf_area/tests.rs"]
+mod tests;

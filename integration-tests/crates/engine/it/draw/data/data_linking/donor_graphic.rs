@@ -1,4 +1,4 @@
-//! The data graphic a newly linked shape gets is the one a shape already linked to the same row shows, as the census read it,
+//! The data graphic a newly linked shape gets is the one a shape already linked to the same row shows,
 //! through `Session::execute` as the control channel, the CLI and MCP call it. Where no such shape shows a graphic, the rule that was built stays:
 //! the design applied last on the page, then the data set's own data graphic (`a_linked_shape_with_no_data_graphic_gets_one_while_the_drawing_says_so` in the parent module).
 
@@ -26,7 +26,7 @@ fn look_of(s: &mut Session, shape: u32) -> (Json, Json, Json, Json) {
     (g["design"].clone(), g["field"].clone(), g["min"].clone(), g["max"].clone())
 }
 
-/// The census set-up: Alpha, Beta and Gamma linked to rows 1, 2 and 3 of a data set, each with a built-in graphic of its own; a custom data graphic (a Name text) on Alpha only; and a fourth
+/// The set-up: Alpha, Beta and Gamma linked to rows 1, 2 and 3 of a data set, each with a built-in graphic of its own; a custom data graphic (a Name text) on Alpha only; and a fourth
 /// shape with no graphic. → the set, and the shapes Alpha, Beta, Gamma and the fourth.
 fn census_page(s: &mut Session) -> (u32, [u32; 4]) {
     let set = costs(s);
@@ -44,7 +44,7 @@ fn census_page(s: &mut Session) -> (u32, [u32; 4]) {
 
 #[test]
 fn a_shape_linked_to_a_row_gets_the_graphic_the_shape_already_linked_to_it_has() {
-    // The census: Beta's row dragged onto the fourth shape; not the custom graphic applied last on the page (Alpha's), nor the design applied last (Gamma's).
+    // The case: Beta's row dragged onto the fourth shape; not the custom graphic applied last on the page (Alpha's), nor the design applied last (Gamma's).
     let mut s = crate::blank_session();
     let (set, [alpha, beta, gamma, fourth]) = census_page(&mut s);
     assert_eq!(definition_of(&mut s, alpha).as_deref(), Some("Callout"), "set-up: Alpha shows the custom graphic");

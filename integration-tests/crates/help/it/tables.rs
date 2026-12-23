@@ -1,4 +1,4 @@
-//! The three tables of a help tree: tips, the help map and the sections (design sections 2.2 and 6.3).
+//! The three tables of a help tree: tips, the help map and the sections.
 
 use diacraft_help::tables::{Map, MapTarget, Place, Sections, Tips, split_tsv_row, unescape};
 use diacraft_help::{Code, MAX_DESCRIPTION_CHARS, MAX_KEYWORDS, MAX_MAP_ROWS, MAX_ROW_BYTES, MAX_TIPS_ROWS};

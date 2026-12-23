@@ -2,17 +2,17 @@
 //!
 //! A model read from an `.odg` holds the file's package data **as it read it** (the roots, `mimetype`, the manifest's rows, `meta.xml`'s other fields, `settings.xml` and the
 //! entries nothing reads). A splice save writes things of its own into the package: DiaCraft's `meta:generator`, the thumbnail and the rows that name what it adds. The model the
-//! session keeps is not the file's reading of itself, so a `.diacraft` made from it after a save carried the old generator, the old thumbnail and the old rows. These tests save, and
+//! session keeps is not the file's reading of itself, so a `.diacraft` made from it after a save would carry the old generator, the old thumbnail and the old rows. These tests save, and
 //! ask that what a model writer is given (`PackageData`, the file's own package data put on the model) is what the file on disk holds, in the model's own words and in the codec's.
 
 use std::sync::Arc;
 
-use diacraft_doc::Document;
+use diacraft_doc::{CustomProp, Document, Format, RawAttrs};
 use diacraft_odg::{Limits, PackageData, read, read_package_data};
 use diacraft_sheetxml::model::{MemBlobs, encode};
 
-use crate::drawing::{Drawing, NS};
-use crate::write_core::{PNG, move_by, open_bytes, real};
+use crate::support::drawing::{Drawing, NS};
+use crate::write::plan::write_core::{PNG, move_by, open_bytes, real};
 
 /// The version a save writes as its generator: the crate's own.
 const GENERATOR: &str = concat!("DiaCraft/", env!("CARGO_PKG_VERSION"));
@@ -29,7 +29,7 @@ fn file() -> Vec<u8> {
             "<meta:user-defined meta:name=\"Project\" meta:value-type=\"string\">Alpha</meta:user-defined>"
         )
     ));
-    d.settings = Some(crate::drawing::settings(r#"<config:config-item config:name="ZoomValue" config:type="int">100</config:config-item>"#));
+    d.settings = Some(crate::support::drawing::settings(r#"<config:config-item config:name="ZoomValue" config:type="int">100</config:config-item>"#));
     d.files.push(("Thumbnails/thumbnail.png".to_owned(), [&PNG[..8], b"OLD-THUMB"].concat()));
     d.files.push(("Fonts/f.ttf".to_owned(), b"font bytes".to_vec()));
     d.bytes()
@@ -74,8 +74,8 @@ fn saved() -> (Document, Document, Vec<u8>) {
     (doc, on_disk, written.bytes)
 }
 
-/// **Red first** (`the_model_that_was_saved_holds_the_package_data_of_the_file_written` asserted that `rows(model) == rows(file)` and failed: the thumbnail of 17 bytes against 12,
-/// `LibreOffice/7.3` against `DiaCraft/0.1.0`): the model that was saved holds the package as it read it, and the file holds what the save wrote.
+/// The model that was saved holds the package as it read it, and the file holds what the save wrote, the thumbnail and the generator
+/// included.
 #[test]
 fn what_a_save_writes_of_its_own_is_in_the_file_and_not_in_the_model() {
     let (model, on_disk, _) = saved();
@@ -96,7 +96,7 @@ fn the_package_data_of_the_file_put_on_the_model_is_the_files_in_words_and_in_th
     let data = read_package_data(&bytes, &Limits::default()).expect("the package data of the file");
     assert_eq!(data, PackageData::of(&on_disk), "what the file says of its package is what a read of it says");
     let mut followed = model.clone();
-    data.put(&mut followed);
+    data.put(&mut followed, None);
     assert_eq!(rows(&followed), rows(&on_disk), "the package rows are the file's");
     // The drawing is the model's: its pages are as they were, whatever the file's package data says.
     assert!(followed.pages == model.pages && followed.styles == model.styles);
@@ -106,24 +106,24 @@ fn the_package_data_of_the_file_put_on_the_model_is_the_files_in_words_and_in_th
     assert!(a.document == b.document, "the document part of the `.diacraft` is the file's");
     // A model that held no package data (a drawing no file made) gets the file's.
     let mut empty = Document::new_blank();
-    data.put(&mut empty);
+    data.put(&mut empty, None);
     assert_eq!(rows(&empty).len(), rows(&on_disk).len());
     // And a model that is given the package data of a file that has none holds no slot for it.
     let mut none = followed.clone();
-    PackageData::of(&Document::new_blank()).put(&mut none);
+    PackageData::of(&Document::new_blank()).put(&mut none, None);
     assert!(
         none.parts.is_empty() && none.ext.get().is_none_or(|d| d.odf.roots.is_empty() && d.odf.manifest_rows.is_empty() && d.odf.settings.is_none())
     );
 }
 
 /// What a save writes of `meta.xml` is the generator and nothing else: **the generator is the save's own and not the drawing's** (it says DiaCraft wrote the file), and the dates, the
-/// editing cycles and the duration are the file's, as they were: a save does not renew them, in this task or in the spec's V15.
+/// editing cycles and the duration are the file's, as they were: the writer reads no clock and renews none of them.
 #[test]
 fn a_save_rewrites_the_generator_of_meta_and_leaves_the_rest_of_it() {
     let (model, on_disk, bytes) = saved();
     let data = read_package_data(&bytes, &Limits::default()).expect("the package data");
     let mut followed = model.clone();
-    data.put(&mut followed);
+    data.put(&mut followed, None);
     let fields = |d: &Document| -> Vec<(u32, String)> {
         d.ext
             .get()
@@ -162,7 +162,7 @@ fn an_entry_the_save_copied_is_held_once() {
     let (model, _, bytes) = saved();
     let data = read_package_data(&bytes, &Limits::default()).expect("the package data");
     let mut followed = model.clone();
-    data.put(&mut followed);
+    data.put(&mut followed, None);
     let bytes_of = |d: &Document, name: &str| d.parts.iter().find(|p| &*p.name == name).map(|p| Arc::clone(&p.bytes)).expect("the entry");
     assert!(
         Arc::ptr_eq(&bytes_of(&followed, "Fonts/f.ttf"), &bytes_of(&model, "Fonts/f.ttf")),
@@ -183,6 +183,23 @@ fn an_unedited_save_leaves_the_package_data_as_it_was() {
     let data = read_package_data(&written.bytes, &Limits::default()).expect("the package data");
     assert_eq!(data, PackageData::of(&o.doc));
     let mut followed = o.doc.clone();
-    data.put(&mut followed);
+    data.put(&mut followed, None);
     assert!(followed == o.doc, "putting the file's package data on the model it was read as changes nothing");
+}
+
+/// A user-defined property of an `.odg`, with this name and value.
+fn property(name: &str, value: &str) -> CustomProp {
+    CustomProp { format: Format::Odf, name: Arc::from(name), value_type: Arc::from("string"), value: Arc::from(value), raw: RawAttrs::new() }
+}
+
+/// A file may hold a user-defined name twice. **Both stay** when the person adds another property and changes one of the two.
+#[test]
+fn a_user_defined_name_that_is_there_twice_keeps_both_of_its_properties() {
+    let mut file = Document::new_blank();
+    Arc::make_mut(&mut file.props).custom = vec![property("A", "1"), property("A", "2")];
+    let mut drawing = file.clone();
+    Arc::make_mut(&mut drawing.props).custom = vec![property("A", "1"), property("A", "9"), property("B", "3")];
+    let mut written = drawing.clone();
+    PackageData::of(&file).put(&mut written, Some(&file));
+    assert_eq!(written.props.custom, drawing.props.custom);
 }

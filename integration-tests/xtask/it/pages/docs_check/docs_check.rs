@@ -1,8 +1,8 @@
 //! `cargo xtask docs`: what merges leave in the progress docs, and the form of the status line. The repeat checks are FigCraft's;
-//! the stacked-status-line check and the status line's form are DiaCraft's own (docs/progress-doc-templates.md): only the scored
+//! the stacked-status-line check and the status line's form are DiaCraft's own (docs/writing-style.md, "Scored pages"): only the scored
 //! docs have a status line, and it holds the date their scores were last checked against evidence and nothing else.
 
-use xtask::docs_check::{SCORED, check, repeats, run, status_lines};
+use xtask::pages::docs_check::{SCORED, check, repeats, run, status_lines};
 
 /// A scored doc's status line.
 const STATUS: &str = "> **Last reviewed:** 2026-10-31";
@@ -44,13 +44,12 @@ fn one_status_line_is_no_repeat() {
 }
 
 #[test]
-fn the_ten_scored_docs_each_keep_one_line_with_their_review_date() {
+fn the_nine_scored_docs_each_keep_one_line_with_their_review_date() {
     assert_eq!(
         SCORED,
         [
             "ROADMAP.md",
             "docs/gaps.md",
-            "docs/roadmap.md",
             "docs/parity-checklist.md",
             "docs/parity-evidence.md",
             "docs/target-app-parity.md",
@@ -95,7 +94,7 @@ fn a_change_list_or_a_history_in_a_status_line_is_refused() {
     }
     // The line the docs had until 2026-11-24 is refused for its date and for its history, each named once.
     let old = "> **Last reviewed:** 2026-11-01 · **Last updated:** 2026-11-24 · **Change:** minor (a; before that, b) · **Target:** t";
-    let found = status_lines("docs/roadmap.md", &format!("{old}\n"));
+    let found = status_lines("ROADMAP.md", &format!("{old}\n"));
     assert_eq!(found.len(), 2, "{found:?}");
     assert!(found[0].starts_with("1: a `Last updated` date") && found[1].starts_with("1: a change list or a history"), "{found:?}");
     // Elsewhere in a doc the words are free: in a revision row or in prose.
@@ -121,7 +120,16 @@ fn a_scored_doc_status_line_holds_its_review_date_and_nothing_else() {
 #[test]
 fn a_status_line_in_a_doc_without_scores_is_refused() {
     // The reference docs, a new doc, and names that are not a scored doc's whole path from the root.
-    for name in ["docs/provenance.md", "docs/editing-commands.md", "docs/new-page.md", "gaps.md", "docs/sub/gaps.md", "docs/Gaps.md", "roadmap.md"] {
+    for name in [
+        "docs/provenance.md",
+        "docs/editing-commands.md",
+        "docs/new-page.md",
+        "gaps.md",
+        "docs/sub/gaps.md",
+        "docs/Gaps.md",
+        "roadmap.md",
+        "docs/roadmap.md",
+    ] {
         let found = status_lines(name, &format!("# Title\n\n{STATUS}\n\ntext\n"));
         assert_eq!(found.len(), 1, "{name}: {found:?}");
         assert!(found[0].starts_with("3: a status line in a doc that has no scores"), "{name}: {found:?}");

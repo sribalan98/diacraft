@@ -3,15 +3,16 @@
 //! **One source of truth.** The file's text is the value. A [`Value`] holds that text and nothing else, behind an `Arc`, and
 //! every reading of it ([`Value::reading`], [`Value::number`]) is derived from the text on the call. So the typed value and
 //! the text cannot disagree: there is no second field to fall behind. A number made by a calculation enters through
-//! [`Value::from_number`], which writes it as text that reads back as exactly that number, and [`Value::with_number`] keeps
-//! the file's own text when an evaluation computes the number it already holds (`1.50` stays
-//! `1.50`).
+//! [`Value::from_number`], which writes it as text that reads back as exactly that number. An evaluation that gives the number
+//! a cell already holds writes nothing, so the file's own text stays (`1.50` stays `1.50`).
+
+mod value_kind;
+
+pub use value_kind::ValueKind;
 
 use std::sync::Arc;
 
-use diacraft_units::{Measure, parse_unit};
-
-/// The text of a `V` attribute, as the file gave it. See the [module documentation](self).
+/// The text of a `V` attribute, as the file gave it. It is the one source of truth of a value: every reading is derived from it.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Value(Arc<str>);
 
@@ -58,6 +59,8 @@ impl Value {
         Some(Value::from_text(&text))
     }
 
+    /// The value that holds `n` rounded to nine places ([`round9`]): `0` for what is no number.
+    pub fn number9(n: f64) -> Value {
         Value::from_number(round9(n)).unwrap_or_else(|| Value::from_text("0"))
     }
 
@@ -98,7 +101,21 @@ impl Value {
     pub fn is_themed(&self) -> bool {
         self.reading() == Reading::Themed
     }
+}
 
+/// `n` rounded to six places, the precision a reply and a share use, and 0 for a number that is not finite. A number too large to be rounded this way is kept as it
+/// is, and `-0` is 0.
+pub fn round6(n: f64) -> f64 {
+    if !n.is_finite() {
+        return 0.0;
+    }
+    let r = (n * 1.0e6).round() / 1.0e6;
+    if r.is_finite() { r + 0.0 } else { n + 0.0 }
+}
+
+/// `n` rounded to nine places, the precision the diagram importers write shares in, and 0 for a number that is not finite. A number too large to be rounded this
+/// way is kept as it is, and `-0` is 0.
+pub fn round9(n: f64) -> f64 {
     if !n.is_finite() {
         return 0.0;
     }
@@ -121,3 +138,6 @@ pub(crate) fn finite_number(text: &str) -> Option<f64> {
     text.parse::<f64>().ok().filter(|n| n.is_finite())
 }
 
+#[cfg(test)]
+#[path = "../../../../unit-tests/crates/doc/src/sheet/value/tests.rs"]
+mod tests;

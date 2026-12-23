@@ -1,4 +1,4 @@
-//! The contract the garden and panel tasks build on (0.2.6): the bundled stencils opened by id (to -5), the two follow hooks of `Session::edit_if` and
+//! The contract the garden and panel tasks build on: the bundled stencils opened by id, the two follow hooks of `Session::edit_if` and
 //! their words, the marker binding of a plant's menu row, the drop of a group a rule builds (the Planting Key) and the two commands that are registered with a
 //! body that refuses. The rules themselves are tested by the tasks that write them.
 
@@ -210,7 +210,7 @@ fn a_follow_that_errors_refuses_the_edit_and_changes_nothing() {
     run(&mut s, "shape.move", json!({"ids": [1], "dx": 1, "dy": 0}));
 }
 
-/// Gives shape 1 of page 1 the marker of a part and a menu row, as a plant's master holds them (design).
+/// Gives shape 1 of page 1 the marker of a part and a menu row, as a plant's master holds them.
 fn make_plant(s: &mut Session, formula: &str) {
     run(s, "sheet.add_section", json!({"id": 1, "section": "User"}));
     run(s, "sheet.add_row", json!({"id": 1, "section": "User", "name": "DiaCraftPart"}));

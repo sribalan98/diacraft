@@ -1,4 +1,4 @@
-//! The save note as a field of the command line's answer (design decision 8): `notes` in the result of `file.save` for an `.odg`, empty for a drawing that a
+//! The save note as a field of the command line's answer: `notes` in the result of `file.save` for an `.odg`, empty for a drawing that a
 //! LibreOffice save keeps whole and holding the note for one that holds behaviour it would drop. It is not among the `warnings`.
 
 use diacraft_container::zip::{ArchiveWriter, Method};

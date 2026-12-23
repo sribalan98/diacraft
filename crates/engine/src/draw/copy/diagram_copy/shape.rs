@@ -6,6 +6,23 @@
 //!
 //! **A line that is written as a box.** A draw.io arrow whose master in DiaCraft is a line ([`is_boxed_line`]) goes back as the vertex it was: as long as the line and as high as the shape.
 
+mod gradient_direction;
+mod mapper;
+mod table_row;
+
+pub(super) use mapper::{
+    Drawn, Mapper, Place, gradient_stops, is_boxed_line, keeps_library_name, paint, paint_at, parts_are_the_library_shapes, user_text,
+};
+
+use diacraft_doc::{Member, Shape, ShapeRef, SheetRef};
+
+use crate::draw::read::Reader;
+use crate::draw::route::P;
+use crate::shown;
+
+/// The longest a case of the summary is, in characters.
+const CASE_CHARS: usize = 120;
+
 /// A shape of the page as the walk reaches it: a shape of the page, or a master's member that an instance leaves out (which has no sheet of the instance's, and is read from the master's).
 #[derive(Clone, Debug)]
 pub(super) struct Node {
@@ -162,9 +179,14 @@ impl Node {
     }
 }
 
+/// What names a shape in the summary: its name, or `Sheet.<ID>`.
+pub(super) fn case_name(shape: &Shape) -> String {
+    let name = shape.name.as_deref().filter(|n| !n.is_empty()).or_else(|| shape.name_u.as_deref().filter(|n| !n.is_empty()));
+    name.map_or_else(|| format!("Sheet.{}", shape.id), |n| shown(n, CASE_CHARS))
+}
+
 /// `radians` as an angle from `0` to less than a whole turn.
 fn within_a_turn(radians: f64) -> f64 {
     let turn = radians.rem_euclid(std::f64::consts::TAU);
     if turn.is_finite() && (turn - std::f64::consts::TAU).abs() >= 1e-9 { turn } else { 0.0 }
 }
-

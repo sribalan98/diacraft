@@ -1,6 +1,5 @@
 //! **Reading an extrusion of an `.odg` back** into the effect cells, which side wins after another program edits it, and the record of an extrusion made from
-//! inherited values (the owner's rulings (b), Q-ODGEXTRUDE (a) and
-//! (a)).
+//! inherited values.
 
 use std::sync::Arc;
 
@@ -8,13 +7,13 @@ use diacraft_doc::Style;
 use diacraft_engine::Session;
 use serde_json::json;
 
-use crate::alt_text_files::reopened;
-use crate::conn_points_files::with_content;
-use crate::effects_extrusion::{
+use crate::draw::alt_text::alt_text_files::reopened;
+use crate::draw::connect::conn_points::conn_points_files::with_content;
+use crate::formatting::effects::effects_extrusion::{
     assert_holds_none, attr, bevel_shown, content, edit_first, effects, geometry, put, save_as, save_as_told, theme, themed, through_diacraft, v14,
 };
-use crate::odg_build::{Dir, Drawing, open_bytes_in, read_back};
 use crate::run;
+use crate::support::odg_build::{Dir, Drawing, open_bytes_in, read_back};
 
 /// The name of the record of an extrusion made from inherited values.
 const RECORD: &str = "diacraft:inherited-extrusion";

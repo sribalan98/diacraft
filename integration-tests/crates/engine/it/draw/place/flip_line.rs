@@ -4,19 +4,22 @@
 
 use diacraft_doc::{CellAddr, Document, Lookup, Owner};
 use diacraft_engine::Session;
-use diacraft_render::{Rendered, Renderer, View};
+use diacraft_render::{Rendered, View};
 use diacraft_testkit::package::{MasterSpec, PageSpec, VsdxBuilder, shape, shape_with};
 use serde_json::{Value as Json, json};
 
-use crate::edit::{doc, id_of};
-use crate::odg_build::{self, Dir, Drawing, open_bytes_in, open_drawing};
-use crate::odg_file::save;
+use crate::draw::shapes::edit::{doc, id_of};
+use crate::io::formats::odgfile::odg_file::save;
+use crate::support::odg_build::{self, Dir, Drawing, open_bytes_in, open_drawing};
 use crate::{Snapshot, blank_session, check_session, run, snapshot};
 
 const PAGE: &str = r#"<Cell N="PageWidth" V="8.5"/><Cell N="PageHeight" V="11"/>"#;
 
 /// Black, two hundredths of an inch: two pixel rows at 100 pixels an inch.
 const LINE: &str = r##"<Cell N="LinePattern" V="1"/><Cell N="LineColor" V="#000000"/><Cell N="LineWeight" V="0.02"/>"##;
+
+const A: P = (50.0 / 25.4, 80.0 / 25.4);
+const B: P = (150.0 / 25.4, 80.0 / 25.4);
 
 // ---- the one-dimensional shapes whose flips stay -----------------------------------------------------------------------------------
 
@@ -30,6 +33,10 @@ const MEASURE: &str = r#"<draw:measure draw:style-name="gr1" draw:layer="layout"
 const CONNECTOR: &str = r#"<draw:connector draw:style-name="gr1" draw:layer="layout" draw:name="C" svg:x1="1in" svg:y1="5in" svg:x2="3in" svg:y2="4in" draw:type="line"><text:p/></draw:connector>"#;
 
 const ODG_LINE: &str = r#"<draw:line draw:style-name="gr1" draw:layer="layout" draw:name="L" svg:x1="1in" svg:y1="3in" svg:x2="3in" svg:y2="3in"><text:p>T1</text:p></draw:line>"#;
+
+// ---- the text and the files --------------------------------------------------------------------------------------------------------
+
+const PX_PER_INCH: f64 = 100.0;
 
 type P = (f64, f64);
 
@@ -159,9 +166,6 @@ fn undo_label(s: &Session) -> Option<&str> {
 fn undo_steps(s: &Session) -> usize {
     s.history().map_or(0, |h| h.undo_len())
 }
-
-const A: P = (50.0 / 25.4, 80.0 / 25.4);
-const B: P = (150.0 / 25.4, 80.0 / 25.4);
 
 #[test]
 fn a_plain_line_flipped_left_to_right_swaps_its_ends_and_toggles_its_vertical_flip_in_one_step() {
@@ -394,13 +398,9 @@ fn a_connector_and_a_master_arrow_flip_their_ends_and_keep_their_flips() {
     }
 }
 
-// ---- the text and the files --------------------------------------------------------------------------------------------------------
-
-const PX_PER_INCH: f64 = 100.0;
-
 fn render(s: &Session, page: u32) -> Rendered {
     let d = s.document().unwrap();
-    Renderer::new().render(d, page, &View::fit_page(d, page, PX_PER_INCH).unwrap())
+    crate::support::untimed::renderer().render(d, page, &View::fit_page(d, page, PX_PER_INCH).unwrap())
 }
 
 /// Writes the first page as a PNG into the folder `FLIPLINE_OUT` names, for a look by eye; nothing when it names none.
@@ -411,6 +411,11 @@ fn keep_for_a_look(s: &mut Session, name: &str) {
 }
 
 /// The dark pixels of the 100 by 60 pixels round the point (`x`, `y`) of the page (inches), row by row from the top.
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "a point of the page at 100 pixels to the inch lies inside the frame's pixel grid"
+)]
 fn dark(r: &Rendered, x: f64, y: f64) -> Vec<bool> {
     let (width, height) = (r.width as usize, r.height as usize);
     let (left, top) = ((x * PX_PER_INCH).round() as usize - 50, height - (y * PX_PER_INCH).round() as usize - 30);

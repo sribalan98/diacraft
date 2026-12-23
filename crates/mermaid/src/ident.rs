@@ -28,4 +28,5 @@ pub(crate) fn start(text: &str) -> &str {
 }
 
 #[cfg(test)]
+#[path = "../../../unit-tests/crates/mermaid/src/ident/tests.rs"]
 mod tests;

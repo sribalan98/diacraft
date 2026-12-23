@@ -1,5 +1,4 @@
 //! At the command entry points: the effects a built-in master declares run through `shape.run_action`, one undo step each, and nothing a file or a lock forbids changes.
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use diacraft_doc::{CellAddr, CellEdit, CellName, Document, Resolver, RowKey, SectionKey, SheetRef, WriteOrigin};
 use serde_json::{Value, json};
@@ -32,6 +31,7 @@ static ROWS: [RowBehaviour; 12] = [
         formula: Some("SETF(GETREF(User.Kind),2)"),
     },
 ];
+
 /// Whether the shape holds the named row of a section, its own or its master's.
 pub(super) fn has_row(s: &Session, id: u32, section: &str, name: &str) -> bool {
     let doc = s.document().unwrap();
@@ -76,7 +76,6 @@ fn grow(doc: &mut Document, page: u32, id: u32) -> Result<(), Problem> {
 const fn row(row: &'static str, behaviour: Behaviour) -> RowBehaviour {
     RowBehaviour { row, behaviour, formula: None }
 }
-
 
 /// A session with a dropped shape that holds every row of [`ROWS`] and the cells they read; the declaration lasts as long as the guards.
 fn shape_with_rows(s: &mut Session) -> u32 {

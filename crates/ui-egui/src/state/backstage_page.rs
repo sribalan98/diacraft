@@ -1,3 +1,5 @@
+//! The pages of the File view.
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BackstagePage {
     Home,
@@ -28,4 +30,3 @@ impl BackstagePage {
             .find(|p| p.name().eq_ignore_ascii_case(name))
     }
 }
-

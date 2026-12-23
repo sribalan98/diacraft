@@ -50,3 +50,15 @@ fn a_length_is_refused_only_out_of_its_range() {
     assert_eq!(length_refusal(RulerZero, -MAX_COORD * 2.0, false), Some("is too large"));
     assert_eq!(length_refusal(GridOrigin, f64::NAN, false), Some("must be a number"));
 }
+
+#[test]
+fn a_width_that_reads_the_grid_spacing_follows_a_change_of_the_ruler_and_grid_settings() {
+    // What a command works out again is what it changed and what reads it.
+    let mut s = crate::Session::new();
+    s.execute("file.new", &serde_json::json!({"units": "us"})).unwrap();
+    s.execute("shape.draw", &serde_json::json!({"page": 1, "tool": "rectangle", "points": [[1.0, 1.0], [2.0, 2.0]]})).unwrap();
+    s.execute("sheet.set_cell", &serde_json::json!({"page": 1, "id": 1, "cell": "Width", "formula": "ThePage!XGridSpacing+1"})).unwrap();
+    s.execute("page.ruler_grid", &serde_json::json!({"page": 1, "min_spacing_x": 0.5})).unwrap();
+    let width = s.execute("sheet.cell", &serde_json::json!({"page": 1, "id": 1, "cell": "Width"})).unwrap();
+    assert_eq!(width["value"].as_f64(), Some(1.5), "the width reads the spacing the command wrote");
+}

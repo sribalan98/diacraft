@@ -1,10 +1,17 @@
 //! Private, bounded recovery snapshots. Every live slot owns a native file lock.
 
+mod checkpoint;
+mod deadline;
+mod slot;
+
+use checkpoint::Checkpoint;
+pub(super) use deadline::Deadline;
+pub(super) use slot::{Slot, discard, discard_within};
+
 use std::fs::{self, File, OpenOptions, TryLockError};
-use std::io::{self, Read, Write};
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
@@ -19,27 +26,14 @@ const PENDING_ACTIVE: &str = "pending-active";
 const PENDING_INFO: &str = "pending.json";
 const PENDING_DRAWING: &str = "pending.diacraft";
 const RETIRED: &str = "retired";
-const MAX_SLOTS: usize = 32;
 const MAX_ENTRIES: usize = 256;
 const MAX_DRAWING_BYTES: u64 = diacraft_engine::recovery::MAX_BYTES;
-const MAX_TOTAL_BYTES: u64 = 160 * 1024 * 1024;
 const MAX_INFO_BYTES: usize = 16 * 1024;
 /// The longest a scan, a write, a read or a removal waits for the store's lock. Another window holds it while it writes a copy, for a few seconds at most, and a window that is
 /// stopped while it holds it must not keep this one waiting for ever. A wait that runs out is an error (`TimedOut`) and the work is tried again later.
 pub(super) const LOCK_WAIT: Duration = Duration::from_secs(30);
 const FILES: &[&str] = &[DRAWING, INFO, OTHER_DRAWING, OTHER_INFO, ACTIVE, PENDING_ACTIVE, PENDING_DRAWING, PENDING_INFO, RETIRED];
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Checkpoint {
-    First,
-    Second,
-}
-
-impl Checkpoint {
-    fn names(self) -> (&'static str, &'static str) {
-    fn alternate(self) -> Self {
-    fn byte(self) -> u8 {
-    fn of_byte(byte: u8) -> Option<Self> {
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub(super) struct Snapshot {
     pub title: String,
@@ -55,12 +49,6 @@ pub(super) struct Record {
     live: bool,
 }
 
-pub(super) struct Slot {
-    pub fn retire(path: &Path) -> io::Result<()> {
-    pub fn purge(self) -> io::Result<()> {
-    /// [`Slot::purge`], waiting for the store's lock for `bound` at most. The store's lock is taken before the slot's own is let go, so that no scan of another
-    /// window can take the folder away in between.
-    pub fn purge_within(self, bound: Duration) -> io::Result<()> {
 /// Whether `path` is a file. A name that is not there is `false`; any other error is the answer, so that a copy whose files cannot be looked at now is not taken for
 /// one that has none.
 fn is_file(path: &Path) -> io::Result<bool> {
@@ -124,10 +112,6 @@ fn root_lock_within(root: &Path, bound: Duration) -> io::Result<File> {
     }
 }
 
-pub(super) struct Deadline(Instant);
-    pub(super) fn after(wait: Duration) -> Deadline {
-    pub(super) fn left(self) -> Duration {
-    pub(super) fn pause(self) -> bool {
 fn root_file(root: &Path) -> io::Result<File> {
     if !fs::symlink_metadata(root)?.is_dir() {
         return Err(io::Error::other("the recovery folder is not a private directory"));
@@ -320,9 +304,6 @@ fn lease_within(root: &Path, record: &Record, bound: Duration) -> io::Result<Fil
     Ok(lock)
 }
 
-/// Only a recovery slot known to the private root can be discarded. Other files are left untouched.
-pub(super) fn discard(root: &Path, record: &Record) -> io::Result<()> {
-pub(super) fn discard_within(root: &Path, record: &Record, bound: Duration) -> io::Result<()> {
 fn discard_locked(root: &Path, record: &Record) -> io::Result<()> {
     let path = match validated_path(root, record) {
         Ok(path) => path,
@@ -361,7 +342,9 @@ pub(super) fn is_gone(record: &Record) -> bool {
 }
 
 #[cfg(test)]
+#[path = "../../../../../unit-tests/crates/ui-egui/src/files/recovery/store/tests.rs"]
 mod tests;
 
 #[cfg(kani)]
+#[path = "../../../../../kani-tests/crates/ui-egui/src/files/recovery/store/kani_proofs.rs"]
 mod kani_proofs;

@@ -1,10 +1,10 @@
-//! `commit`, case by case (I1, I2, I8, I9): what it writes, what it leaves, and that a second commit writes nothing.
+//! `commit`, case by case: what it writes, what it leaves, and that a second commit writes nothing.
 
 use std::sync::Arc;
 
-use diacraft_calc::{Budget, EvalOptions, OperandMode, Value, commit, write_value};
+use diacraft_calc::{Budget, EvalOptions, OperandMode, commit, write_value};
 use diacraft_doc::{Cell, CellAddr, Document, Lookup, Owner, RowKey, ShapeRef, SheetRef, Value as DocValue, WriteOrigin};
-use diacraft_testkit::build::{DocBuilder, PageBuilder, ShapeBuilder};
+use diacraft_testkit::build::{DocBuilder, MasterBuilder, PageBuilder, ShapeBuilder};
 use diacraft_units::Quantity;
 use diacraft_units::Unit::Inch;
 
@@ -43,8 +43,8 @@ fn options() -> EvalOptions {
 
 #[test]
 fn a_second_commit_writes_nothing_and_a_kind_keeps_its_unit() {
-    // I8: `U` was not written, so a date, a currency, a point, a polyline, a multidimensional value and a text that spells a colour were
-    // read back as numbers or text and written again, 7, 6 and 6 cells on each repeat.
+    // Unless `U` is written, a date, a currency, a point, a polyline, a multidimensional value and a text that spells a colour are
+    // read back as numbers or text, and written again on each repeat.
     let kinds: &[(&str, &str, &str, &str)] = &[
         ("D", "DATE(2031,3,7)", "DATE", "2031-03-07T00:00:00"),
         ("Cy", r#"CY(12.5,"EUR")"#, "CY", "12.5000EUR"),
@@ -97,7 +97,7 @@ fn errors_in(doc: &Document, n: u32) -> Vec<u32> {
 
 #[test]
 fn a_spent_budget_writes_no_error_on_a_healthy_cell() {
-    // I1: a spent budget made `#VALUE!` the result of every cell after it, and the commit wrote it, at all 8 budgets tried.
+    // A spent budget made `#VALUE!` the result of every cell after it, and the commit wrote it, at all 8 budgets tried.
     for steps in [1u64, 2, 3, 5, 8, 13, 21, 40, 80, 120] {
         let mut doc = healthy(40);
         let r = commit(&mut doc, &Budget::with_steps(steps), options());
@@ -118,7 +118,7 @@ fn a_spent_budget_writes_no_error_on_a_healthy_cell() {
 
 #[test]
 fn a_spent_budget_counts_no_cell_it_did_not_finish() {
-    // I1: the cell the budget ran out in has no result. It is not written, and it is not counted as left alone either: every cell that did
+    // The cell the budget ran out in has no result. It is not written, and it is not counted as left alone either: every cell that did
     // finish here has a result and nothing saved, so each is a write, and `skipped` and `unchanged` stay 0 at every budget.
     let shape = || {
         let mut s = ShapeBuilder::new(1);
@@ -137,7 +137,7 @@ fn a_spent_budget_counts_no_cell_it_did_not_finish() {
 
 #[test]
 fn the_depth_limit_writes_no_error_and_a_real_cycle_writes_the_one_the_rule_gives() {
-    // I1: a cell that met the native depth limit has the limit's result and not its own; a cell in a cycle has the rule's.
+    // A cell that met the native depth limit has the limit's result and not its own; a cell in a cycle has the rule's.
     let mut shape = ShapeBuilder::new(1).set(user("A"), cell("User.B+1", "5", None, None)).set(user("B"), cell("User.A+1", "5", None, None));
     for k in 0..60u32 {
         shape = shape.set(user(&format!("C{k}")), cell(&format!("SHEETREF()!User.C{}+1", k + 1), "7", None, None));
@@ -181,8 +181,8 @@ fn chain_with_readers(readers_first: bool) -> Document {
 
 #[test]
 fn a_cell_that_reads_one_the_depth_limit_cut_short_is_not_written_either() {
-    // Round 2, item 1: a reader that finds the cut-short cell already worked out (a memo hit) took no hit of its own, so `ISERROR` of it
-    // was written as 1 over a saved 0 and `IFERROR` of it as 7 over a saved 1: healthy cells overwritten. Here every saved value is right.
+    // A reader that finds the cut-short cell already worked out (a memo hit) is cut short too: without that, `ISERROR` of it would be written
+    // as 1 over a saved 0 and `IFERROR` of it as 7 over a saved 1, over healthy cells. Here every saved value is right.
     for readers_first in [false, true] {
         let mut doc = chain_with_readers(readers_first);
         let r = commit(&mut doc, &Budget::default(), options());
@@ -209,7 +209,7 @@ fn a_cell_that_reads_one_the_depth_limit_cut_short_is_not_written_either() {
 
 #[test]
 fn a_themed_value_a_far_date_and_a_colour_index_are_left_as_they_are() {
-    // I2: `Themed` was overwritten with `#96afcf`, and a saved colour index 2 became `#ff0000`.
+    // A write over `Themed` or over a saved colour index 2 would put a hexadecimal colour (`#96afcf`, `#ff0000`) in its place.
     let shape = ShapeBuilder::new(1)
         .set(user("T"), cell("RGB(1,2,3)", "Themed", None, None))
         .set(user("F"), cell("DATE(2031,3,7)", "30177-04-13T00:00:00", Some("DATE"), None))
@@ -262,6 +262,147 @@ fn a_write_through_bound_keeps_the_unit_the_cell_shows() {
 }
 
 #[test]
+fn a_write_through_bound_keeps_every_byte_outside_the_first_argument() {
+    let prefix = "BOUND( 2 IN ,0,FALSE,UPPER( \"a\"  &  \"b\" )&0+0+0+0+0+0+0+0+0+0,\"";
+    let suffix = "\")";
+    let fill = diacraft_formula::MAX_SOURCE_BYTES - prefix.len() - suffix.len();
+    let formula = format!("{prefix}{}{suffix}", "x".repeat(fill));
+    let kept = &formula[formula.find(" ,0,FALSE").expect("the first argument's end")..];
+    let shape = ShapeBuilder::new(1).set(CellAddr::direct("Width"), cell(&formula, "2", Some("IN"), None));
+    let mut doc = doc_of(shape);
+    let at = SheetRef::Shape(ShapeRef::top(Owner::Page(1), 0));
+    write_value(&mut doc, &at, &CellAddr::direct("Width"), &Quantity::from_value(5.0, Inch), WriteOrigin::Drawing).expect("written");
+    let c = held(&doc, &CellAddr::direct("Width"));
+    let after = c.formula.text().expect("a formula");
+    assert!(after.ends_with(kept), "the bytes after the first argument changed");
+    let parsed = diacraft_formula::parse(after);
+    assert!(parsed.is_parsed(), "the rewritten formula parses");
+    let Ok(diacraft_formula::Expr::Call(call)) = &parsed.ast else { panic!("the formula is still a call") };
+    assert!(call.is("BOUND") && call.args.len() == 5, "the BOUND call is kept");
+    let Some(Some(diacraft_formula::Expr::Number(first))) = call.args.first() else { panic!("the first argument is a number") };
+    assert_eq!(first.quantity().map(|q| (q.stored, q.unit)), Some((5.0, Inch)));
+}
+
+#[test]
+fn a_write_through_bound_in_a_degrees_minutes_seconds_cell_survives_a_second_write() {
+    let formula = r#"BOUND( 10°15'30" ,0,FALSE,UPPER( "a"  &  "b" ),'Pages[Hidden]'!Width)"#;
+    let kept = &formula[formula.find(" ,0,FALSE").expect("the first argument's end")..];
+    let shape = ShapeBuilder::new(1).set(CellAddr::direct("Angle"), cell(formula, "10", Some("AD"), None));
+    let mut doc = doc_of(shape);
+    let at = SheetRef::Shape(ShapeRef::top(Owner::Page(1), 0));
+    write_value(&mut doc, &at, &CellAddr::direct("Angle"), &Quantity::degrees_minutes_seconds(10.0, 15.0, 30.0), WriteOrigin::Drawing)
+        .expect("first write");
+    let after_first = held(&doc, &CellAddr::direct("Angle")).formula.text().expect("a formula").to_owned();
+    assert!(after_first.ends_with(kept), "the first write changed the bytes after the first argument: {after_first}");
+    let first_argument = &after_first[after_first.find('(').expect("the call") + 1..after_first.find(" ,0,FALSE").expect("the comma")];
+    assert!(first_argument.contains('°') && first_argument.contains('\''), "the first write keeps a degrees literal: {first_argument}");
+    write_value(&mut doc, &at, &CellAddr::direct("Angle"), &Quantity::degrees_minutes_seconds(20.0, 45.0, 50.0), WriteOrigin::Drawing)
+        .expect("second write");
+    let after_second = held(&doc, &CellAddr::direct("Angle")).formula.text().expect("a formula").to_owned();
+    assert!(after_second.ends_with(kept), "the second write changed the bytes after the first argument: {after_second}");
+    let parsed = diacraft_formula::parse(&after_second);
+    assert!(parsed.is_parsed(), "the rewritten formula parses: {after_second}");
+    let Ok(diacraft_formula::Expr::Call(call)) = &parsed.ast else { panic!("the formula is still a call") };
+    assert!(call.is("BOUND") && call.args.len() == 5, "the BOUND call is kept");
+    let Some(Some(diacraft_formula::Expr::Number(first))) = call.args.first() else { panic!("the first argument is a number") };
+    let q = first.quantity().expect("a number with a unit");
+    let expected = Quantity::degrees_minutes_seconds(20.0, 45.0, 50.0);
+    assert_eq!(q.unit.code(), "AD");
+    assert!((q.stored - expected.stored).abs() <= 1e-12, "{} vs {}", q.stored, expected.stored);
+}
+
+#[test]
+fn a_write_through_bound_whose_first_argument_follows_a_word_operator_with_a_degrees_literal_keeps_the_other_bytes() {
+    // `_GT_` needs no blank after it: the minute mark of the literal behind it opens no quoted name, so the argument ends at its comma.
+    let formula = r#"BOUND( IF(1 _GT_10°15',2 IN,3 IN) ,0,FALSE,UPPER( "a"  &  "b" ),'Pages[Hidden]'!Width)"#;
+    let kept = &formula[formula.find(" ,0,FALSE").expect("the first argument's end")..];
+    let shape = ShapeBuilder::new(1).set(CellAddr::direct("Width"), cell(formula, "3", Some("IN"), None));
+    let mut doc = doc_of(shape);
+    let at = SheetRef::Shape(ShapeRef::top(Owner::Page(1), 0));
+    write_value(&mut doc, &at, &CellAddr::direct("Width"), &Quantity::from_value(5.0, Inch), WriteOrigin::Drawing).expect("written");
+    let after = held(&doc, &CellAddr::direct("Width")).formula.text().expect("a formula").to_owned();
+    assert!(after.ends_with(kept), "the bytes after the first argument changed: {after}");
+}
+
+#[test]
+fn a_write_through_bound_in_a_feet_and_inches_cell_survives_a_second_write() {
+    let formula = r#"BOUND( 8 FT 4 IN ,0,FALSE,UPPER( "a"  &  "b" ),'Pages[Hidden]'!Width)"#;
+    let kept = &formula[formula.find(" ,0,FALSE").expect("the first argument's end")..];
+    let shape = ShapeBuilder::new(1).set(CellAddr::direct("Length"), cell(formula, "100", Some("F_I"), None));
+    let mut doc = doc_of(shape);
+    let at = SheetRef::Shape(ShapeRef::top(Owner::Page(1), 0));
+    write_value(&mut doc, &at, &CellAddr::direct("Length"), &Quantity::feet_inches(10.0, 6.0), WriteOrigin::Drawing).expect("first write");
+    let after_first = held(&doc, &CellAddr::direct("Length")).formula.text().expect("a formula").to_owned();
+    assert!(after_first.ends_with(kept), "the first write changed the bytes after the first argument: {after_first}");
+    let first_argument = &after_first[after_first.find('(').expect("the call") + 1..after_first.find(" ,0,FALSE").expect("the comma")];
+    assert!(first_argument.contains("FT") && first_argument.contains("IN"), "the first write keeps a feet and inches literal: {first_argument}");
+    write_value(&mut doc, &at, &CellAddr::direct("Length"), &Quantity::feet_inches(20.0, 3.0), WriteOrigin::Drawing).expect("second write");
+    let after_second = held(&doc, &CellAddr::direct("Length")).formula.text().expect("a formula").to_owned();
+    assert!(after_second.ends_with(kept), "the second write changed the bytes after the first argument: {after_second}");
+    let parsed = diacraft_formula::parse(&after_second);
+    assert!(parsed.is_parsed(), "the rewritten formula parses: {after_second}");
+    let Ok(diacraft_formula::Expr::Call(call)) = &parsed.ast else { panic!("the formula is still a call") };
+    assert!(call.is("BOUND") && call.args.len() == 5, "the BOUND call is kept");
+    let Some(Some(diacraft_formula::Expr::Number(first))) = call.args.first() else { panic!("the first argument is a number") };
+    let q = first.quantity().expect("a number with a unit");
+    let expected = Quantity::feet_inches(20.0, 3.0);
+    assert_eq!(q.unit.code(), "F_I");
+    assert!((q.stored - expected.stored).abs() <= 1e-12, "{} vs {}", q.stored, expected.stored);
+}
+
+#[test]
+fn a_write_through_bound_in_a_ciceros_and_didots_cell_survives_a_second_write() {
+    let formula = r#"BOUND( 2C4 ,0,FALSE,UPPER( "a"  &  "b" ),'Pages[Hidden]'!Width)"#;
+    let kept = &formula[formula.find(" ,0,FALSE").expect("the first argument's end")..];
+    let shape = ShapeBuilder::new(1).set(CellAddr::direct("Length"), cell(formula, "4", Some("C_D"), None));
+    let mut doc = doc_of(shape);
+    let at = SheetRef::Shape(ShapeRef::top(Owner::Page(1), 0));
+    write_value(&mut doc, &at, &CellAddr::direct("Length"), &Quantity::cicero_didot(3.0, 5.0), WriteOrigin::Drawing).expect("first write");
+    let after_first = held(&doc, &CellAddr::direct("Length")).formula.text().expect("a formula").to_owned();
+    assert!(after_first.ends_with(kept), "the first write changed the bytes after the first argument: {after_first}");
+    let first_argument = &after_first[after_first.find('(').expect("the call") + 1..after_first.find(" ,0,FALSE").expect("the comma")];
+    assert!(first_argument.contains('C'), "the first write keeps a ciceros and didots literal: {first_argument}");
+    write_value(&mut doc, &at, &CellAddr::direct("Length"), &Quantity::cicero_didot(5.0, 7.0), WriteOrigin::Drawing).expect("second write");
+    let after_second = held(&doc, &CellAddr::direct("Length")).formula.text().expect("a formula").to_owned();
+    assert!(after_second.ends_with(kept), "the second write changed the bytes after the first argument: {after_second}");
+    let parsed = diacraft_formula::parse(&after_second);
+    assert!(parsed.is_parsed(), "the rewritten formula parses: {after_second}");
+    let Ok(diacraft_formula::Expr::Call(call)) = &parsed.ast else { panic!("the formula is still a call") };
+    assert!(call.is("BOUND") && call.args.len() == 5, "the BOUND call is kept");
+    let Some(Some(diacraft_formula::Expr::Number(first))) = call.args.first() else { panic!("the first argument is a number") };
+    let q = first.quantity().expect("a number with a unit");
+    let expected = Quantity::cicero_didot(5.0, 7.0);
+    assert_eq!(q.unit.code(), "C_D");
+    assert!((q.stored - expected.stored).abs() <= 1e-12, "{} vs {}", q.stored, expected.stored);
+}
+
+#[test]
+fn a_write_through_bound_in_a_picas_and_points_cell_survives_a_second_write() {
+    let formula = r#"BOUND( 3P6 ,0,FALSE,UPPER( "a"  &  "b" ),'Pages[Hidden]'!Width)"#;
+    let kept = &formula[formula.find(" ,0,FALSE").expect("the first argument's end")..];
+    let shape = ShapeBuilder::new(1).set(CellAddr::direct("Length"), cell(formula, "0.5", Some("P_PT"), None));
+    let mut doc = doc_of(shape);
+    let at = SheetRef::Shape(ShapeRef::top(Owner::Page(1), 0));
+    write_value(&mut doc, &at, &CellAddr::direct("Length"), &Quantity::pica_points(4.0, 8.0), WriteOrigin::Drawing).expect("first write");
+    let after_first = held(&doc, &CellAddr::direct("Length")).formula.text().expect("a formula").to_owned();
+    assert!(after_first.ends_with(kept), "the first write changed the bytes after the first argument: {after_first}");
+    let first_argument = &after_first[after_first.find('(').expect("the call") + 1..after_first.find(" ,0,FALSE").expect("the comma")];
+    assert!(first_argument.contains('P'), "the first write keeps a picas and points literal: {first_argument}");
+    write_value(&mut doc, &at, &CellAddr::direct("Length"), &Quantity::pica_points(2.0, 10.0), WriteOrigin::Drawing).expect("second write");
+    let after_second = held(&doc, &CellAddr::direct("Length")).formula.text().expect("a formula").to_owned();
+    assert!(after_second.ends_with(kept), "the second write changed the bytes after the first argument: {after_second}");
+    let parsed = diacraft_formula::parse(&after_second);
+    assert!(parsed.is_parsed(), "the rewritten formula parses: {after_second}");
+    let Ok(diacraft_formula::Expr::Call(call)) = &parsed.ast else { panic!("the formula is still a call") };
+    assert!(call.is("BOUND") && call.args.len() == 5, "the BOUND call is kept");
+    let Some(Some(diacraft_formula::Expr::Number(first))) = call.args.first() else { panic!("the first argument is a number") };
+    let q = first.quantity().expect("a number with a unit");
+    let expected = Quantity::pica_points(2.0, 10.0);
+    assert_eq!(q.unit.code(), "P_PT");
+    assert!((q.stored - expected.stored).abs() <= 1e-12, "{} vs {}", q.stored, expected.stored);
+}
+
+#[test]
 fn a_long_text_costs_steps_by_its_length_in_a_commit_too() {
     // A megabyte of text is charged at 64 bytes a step, before the work. 1,000 steps cannot buy it.
     let mut doc = doc_of(ShapeBuilder::new(1).set(user("U"), cell(r#"LEN(UPPER(REPT("x",1000000)))"#, "0", None, None)));
@@ -270,13 +411,11 @@ fn a_long_text_costs_steps_by_its_length_in_a_commit_too() {
     let r = commit(&mut doc, &Budget::default(), options());
     assert!(r.stats.steps > 1_000_000 / 64, "charged by length: {} steps", r.stats.steps);
     assert_eq!(text_of(&held(&doc, &user("U"))).as_deref(), Some("1000000"));
-    // `Value` is imported for the type of a cell value the tests above compare.
-    let _: Option<Value> = None;
 }
 
 #[test]
 fn a_saved_colour_index_of_the_documents_table_is_kept_when_it_names_the_colour() {
-    // I2: an index past the fixed palette names an entry of the document's colour table; `agrees` reads it there.
+    // An index past the fixed palette names an entry of the document's colour table; `agrees` reads it there.
     let mut doc = doc_of(ShapeBuilder::new(1).set(user("I"), cell("RGB(1,2,3)", "30", None, None)));
     doc.colors = Arc::new(vec![diacraft_doc::ColorEntry { ix: 30, rgb: "#010203".into() }]);
     let r = commit(&mut doc, &Budget::default(), options());
@@ -286,7 +425,7 @@ fn a_saved_colour_index_of_the_documents_table_is_kept_when_it_names_the_colour(
 
 #[test]
 fn the_writes_not_yet_made_are_held_memory() {
-    // C4: a cell costs its memo entry and its pending write; at a budget of 200,000 bytes about 190 of 400 are made, and the commit says so.
+    // A cell costs its memo entry and its pending write; at a budget of 200,000 bytes about 190 of 400 are made, and the commit says so.
     let mut s = ShapeBuilder::new(1);
     for k in 0..400u32 {
         s = s.row_formula("Scratch", None, RowKey::Ix(k), "A", &format!("{k}+{k}"), "x");
@@ -299,7 +438,7 @@ fn the_writes_not_yet_made_are_held_memory() {
 
 #[test]
 fn a_kind_unit_goes_with_the_result_in_a_typed_cell_too() {
-    // I8: a width is a measure, and holds no unit of its own to say how it is shown; a date, a currency, a truth value or a text in it is
+    // A width is a measure, and holds no unit of its own to say how it is shown; a date, a currency, a truth value or a text in it is
     // another kind, and the kind is what `U` says. Each is written once.
     let kinds: &[(&str, &str, &str)] = &[
         ("DATE(2031,3,7)", "DATE", "2031-03-07T00:00:00"),
@@ -339,4 +478,68 @@ fn a_page_scoped_commit_works_out_that_page_and_leaves_the_others() {
     assert_eq!((none.written, none.unchanged, none.skipped), (0, 0, 0));
     assert_eq!(commit(&mut doc, &Budget::default(), options()).written, 1);
     assert_eq!(value_on(&doc, 1).as_deref(), Some("5"));
+}
+
+#[test]
+fn a_result_of_another_kind_takes_the_old_kinds_unit_away() {
+    // A cell that held a text, a truth value, a date, a currency or a point, and whose formula now gives a plain number: the number is what the cell reads back,
+    // and a second commit has nothing to write.
+    let cases = [
+        ("STR", "Wide", r#"IF(Width>2,"Wide",5)"#),
+        ("BOOL", "1", "IF(Width>2,1=1,5)"),
+        ("DATE", "2031-03-07T00:00:00", "IF(Width>2,DATE(2031,3,7),5)"),
+        ("CY", "12.5000EUR", r#"IF(Width>2,CY(12.5,"EUR"),5)"#),
+        ("PNT", "PNT(1,2)", "IF(Width>2,PNT(1,2),5)"),
+    ];
+    let mut failures = Vec::new();
+    for (unit, saved, formula) in cases {
+        let mut doc = doc_of(ShapeBuilder::new(1).cell("Width", "1").set(user("A"), cell(formula, saved, Some(unit), None)));
+        let first = commit(&mut doc, &Budget::default(), options());
+        let c = held(&doc, &user("A"));
+        let second = commit(&mut doc, &Budget::default(), options());
+        if (first.written, text_of(&c).as_deref(), second.written) != (1, Some("5"), 0) || c.unit.as_deref() == Some(unit) {
+            failures.push(format!("{unit}: V={:?} U={:?}, written {} then {}", text_of(&c), c.unit, first.written, second.written));
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
+#[test]
+fn an_instance_of_a_master_that_says_a_kind_says_num_for_a_number() {
+    // A value with no `U` is read with the unit of the cell its formula is in, so an instance says `NUM` for a number that the master's `BOOL` would read as a truth value.
+    let master =
+        || MasterBuilder::new().shape(ShapeBuilder::new(5).cell("Width", "3").set(user("Flag"), cell("IF(Width>2,1=1,5)", "1", Some("BOOL"), None)));
+    let cached = Cell::inherited(Some(DocValue::from_text("1"))).with_unit("BOOL");
+    let instances = [
+        ("a cell the instance does not hold", ShapeBuilder::new(1).master(1).cell("Width", "1")),
+        ("a cached result of its own", ShapeBuilder::new(1).master(1).cell("Width", "1").set(user("Flag"), cached)),
+    ];
+    for (what, instance) in instances {
+        let mut doc = DocBuilder::new().master(1, master()).page(1, PageBuilder::new().shape(instance)).build();
+        let first = commit(&mut doc, &Budget::default(), options());
+        let c = held(&doc, &user("Flag"));
+        let second = commit(&mut doc, &Budget::default(), options());
+        let written = (first.written, second.written);
+        assert_eq!((written, text_of(&c).as_deref(), c.unit.as_deref()), ((1, 0), Some("5"), Some("NUM")), "{what}");
+    }
+}
+
+#[test]
+fn a_unit_stays_where_the_result_writes_the_value_the_cell_holds_or_it_holds_none() {
+    // A `U` that a definition declares for a formula: a result that writes no other `V` than the cell holds, or the first one of a cell that holds none, changes nothing that is read.
+    let cases = [
+        ("a truth value held, and its number", cell("IF(Width>2,1,0)", "1", Some("BOOL"), None), "1", "BOOL"),
+        ("a text held, and its number", cell("IF(Width>2,1,0)", "1", Some("STR"), None), "1", "STR"),
+        ("no value held yet", Cell::with_formula("IF(Width>2,0,1)", None).with_unit("BOOL"), "0", "BOOL"),
+    ];
+    let mut failures = Vec::new();
+    for (what, start, v, unit) in cases {
+        let mut doc = doc_of(ShapeBuilder::new(1).cell("Width", "3").set(user("A"), start));
+        commit(&mut doc, &Budget::default(), options());
+        let c = held(&doc, &user("A"));
+        if (text_of(&c).as_deref(), c.unit.as_deref()) != (Some(v), Some(unit)) {
+            failures.push(format!("{what}: V={:?} U={:?}", text_of(&c), c.unit));
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
 }

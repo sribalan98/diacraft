@@ -1,14 +1,32 @@
 //! The browser shell: finds the canvas, starts eframe's web runner on it and, when that cannot be done, says so on
-//! the page. The only code in the web build that touches the DOM, and it exists on `wasm32` only.
+//! the page. It exists on `wasm32` only, and touches the DOM, as `web_touch.rs` and each module's `web.rs` do.
 //!
 //! WebAssembly aborts on a panic, so nothing here may panic: every browser call that can fail is matched, and a
 //! failure is logged to the console and, where there is a page to show it on, shown there.
 
-use js_sys::Error;
+use js_sys::{Error, Reflect, Uint8Array};
 use wasm_bindgen::{JsCast as _, JsValue};
+use wasm_bindgen_futures::JsFuture;
 use web_sys::{Document, Element, HtmlCanvasElement};
 
+use crate::files::web::{call, call_async};
 use crate::page::{self, CANVAS_ID, LOADING_ID};
+
+/// Why a file could not be fetched from the page's site.
+pub(crate) enum FetchError {
+    NoWindow,
+    Fetch(String),
+    NoResponse,
+    Status(u16),
+    NoBody,
+    Reader(String),
+    Read(String),
+    NotBytes,
+    BadLength,
+    OutOfRange,
+    TooLong(usize),
+    NoRoom,
+}
 
 /// Starts the app on the page's canvas. Returns at once: the runner starts in the background, and when it has
 /// started the loading text goes. Nothing it can meet is fatal to the page: a failure is shown on it.
@@ -21,7 +39,7 @@ pub fn start() {
         return;
     };
     // The splash picture is the first thing the window shows: it is fetched while the graphics start, and not when the first frame asks for it.
-    crate::web_assets::begin(diacraft_ui_egui::Asset::Splash);
+    crate::assets::web::begin(diacraft_ui_egui::Asset::Splash);
     wasm_bindgen_futures::spawn_local(run(canvas));
 }
 
@@ -34,32 +52,32 @@ async fn run(canvas: HtmlCanvasElement) {
             eframe::WebOptions::default(),
             Box::new(|cc| {
                 // The canvas's pixels are held to the page's size times the device pixel ratio before every frame.
-                crate::web_canvas::install(&cc.egui_ctx);
+                crate::canvas_size::web::install(&cc.egui_ctx);
                 // Files dropped on the page are taken from now on, and the window is asked for a frame when one has been read.
-                crate::web_files::install(&cc.egui_ctx);
+                crate::files::web::install(&cc.egui_ctx);
                 // The keys a browser would act on are taken from now on, and the window is told when the browser offers a window of its own or goes to full screen.
-                let page_host = crate::web_page::WebPage::install(&cc.egui_ctx);
-                // The page's clipboard: copy, cut and paste of shapes, pictures and text through the browser's.
-                let clipboard = crate::web_clipboard::install(&cc.egui_ctx);
+                let page_host = crate::page::web::WebPage::install(&cc.egui_ctx);
+                // The page's clipboard: copy, cut and paste of shapes, pictures and text through the browser's clipboard.
+                let clipboard = crate::clipboard::web::install(&cc.egui_ctx);
                 let app = page::new_app_in_browser(
-                    std::sync::Arc::new(crate::web_files::WebFiles),
-                    std::sync::Arc::new(crate::web_assets::WebAssets),
+                    std::sync::Arc::new(crate::files::web::WebFiles),
+                    std::sync::Arc::new(crate::assets::web::WebAssets),
                     std::sync::Arc::new(page_host),
                     // The stencil files, fetched from `stencils/` beside the app when a stencil is opened or a command needs one.
-                    std::sync::Arc::new(crate::web_stencils::WebStencils),
+                    std::sync::Arc::new(crate::stencils::web::WebStencils),
                 )
                 .with_system_clipboard(Box::new(clipboard));
                 // The person's settings are the page's `localStorage`, within a budget of 1 MiB.
-                let storage = crate::prefs::StorageHost::new(crate::web_prefs::LocalStorage);
+                let storage = crate::prefs::StorageHost::new(crate::prefs::web::LocalStorage);
                 let app = page::with_prefs_in_browser(app, std::sync::Arc::new(storage));
                 // The stencils the person keeps are the page's `localStorage` too, within a budget of 2 MiB of their own.
-                let my_shapes = crate::my_shapes::BrowserStore::new(crate::web_prefs::LocalStorage);
+                let my_shapes = crate::my_shapes::BrowserStore::new(crate::prefs::web::LocalStorage);
                 let app = page::with_my_shapes_in_browser(app, std::sync::Arc::new(my_shapes));
                 let app = page::with_languages(app, diacraft_i18n::system_languages(), &address_query());
                 // The catalog of the language the window starts in is fetched while the graphics start, as the splash picture is.
                 let code = app.display_language_code();
                 if let Some(asset) = diacraft_ui_egui::Asset::catalog(code).filter(|_| !diacraft_i18n::has_rows(code)) {
-                    crate::web_assets::begin(asset);
+                    crate::assets::web::begin(asset);
                 }
                 // A phone's keyboard rises only for a focus made inside the touch that asks for it.
                 if let Some(canvas) = self::canvas() {
@@ -104,10 +122,17 @@ fn element(id: &str) -> Option<Element> {
 }
 
 /// What the browser said went wrong: the message of a JavaScript error, else the text it threw.
-fn describe(value: &JsValue) -> String {
-    match value.dyn_ref::<Error>() {
-        Some(error) => String::from(error.message()),
-        None => value.as_string().unwrap_or_else(|| format!("{value:?}")),
+pub(crate) fn describe(value: &JsValue) -> String {
+    if let Some(error) = value.dyn_ref::<Error>() {
+        return String::from(error.message());
+    }
+    value.as_string().unwrap_or_else(|| "the browser gave no reason".to_owned())
+}
+
+/// Asks the window for a frame when it has a context.
+pub(crate) fn wake(ctx: Option<egui::Context>) {
+    if let Some(ctx) = ctx {
+        ctx.request_repaint();
     }
 }
 
@@ -154,4 +179,42 @@ fn new_place(document: &Document) -> Option<Element> {
         return None;
     }
     Some(place)
+}
+
+/// Fetches the file at `url` (relative to the page) into at most `expected` bytes, without checking its length or its digest.
+pub(crate) async fn fetch(url: &str, expected: usize) -> Result<(web_sys::Window, Vec<u8>), FetchError> {
+    let window = web_sys::window().ok_or(FetchError::NoWindow)?;
+    let response: web_sys::Response = JsFuture::from(window.fetch_with_str(url))
+        .await
+        .map_err(|e| FetchError::Fetch(describe(&e)))?
+        .dyn_into()
+        .map_err(|_| FetchError::NoResponse)?;
+    if !response.ok() {
+        return Err(FetchError::Status(response.status()));
+    }
+    let body = response.body().ok_or(FetchError::NoBody)?;
+    let reader = call(body.as_ref(), "getReader", &[]).map_err(|e| FetchError::Reader(describe(&e)))?;
+    let mut bytes: Vec<u8> = Vec::new();
+    bytes.try_reserve_exact(expected).map_err(|_| FetchError::NoRoom)?;
+    loop {
+        let step = call_async(&reader, "read", &[]).await.map_err(|e| FetchError::Read(describe(&e)))?;
+        let done = Reflect::get(&step, &JsValue::from_str("done")).ok().and_then(|d| d.as_bool()).unwrap_or(true);
+        if done {
+            break;
+        }
+        let piece: Uint8Array = Reflect::get(&step, &JsValue::from_str("value")).ok().and_then(|v| v.dyn_into().ok()).ok_or(FetchError::NotBytes)?;
+        let length = usize::try_from(piece.length()).map_err(|_| FetchError::BadLength)?;
+        let at = bytes.len();
+        let to = at.checked_add(length).filter(|to| *to <= expected);
+        let Some(to) = to else {
+            // More than the file's length: the rest is not wanted. `Err` only when the stream is closed already.
+            let _ = call_async(&reader, "cancel", &[]).await;
+            return Err(FetchError::TooLong(at.saturating_add(length)));
+        };
+        // Within what was reserved: no allocation.
+        bytes.resize(to, 0);
+        let Some(room) = bytes.get_mut(at..to) else { return Err(FetchError::OutOfRange) };
+        piece.copy_to(room);
+    }
+    Ok((window, bytes))
 }

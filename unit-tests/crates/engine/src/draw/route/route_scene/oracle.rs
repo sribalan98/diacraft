@@ -8,22 +8,23 @@ use diacraft_route::{Point, Rect};
 
 use super::super::Scene;
 use crate::draw::hand::base_route_within;
-use crate::draw::obstacle::{HiddenLayers, candidates_of, glued_to};
+use crate::draw::obstacle::probes::candidates_of;
+use crate::draw::obstacle::{HiddenLayers, glued_to};
 use crate::draw::read::Reader;
 
-/// A connector's glue and legs, by its `ID`.
-pub(super) type Wired = BTreeMap<u32, ([Option<u32>; 2], Vec<(Point, Point)>)>;
+const END_CELLS: [&str; 4] = ["BeginX", "BeginY", "EndX", "EndY"];
 
 /// What the scene of a page holds.
 #[derive(Debug, Default)]
-pub(super) struct Expected {
+pub(in super::super) struct Expected {
     /// Each obstacle's box and its two pass flags.
     pub obstacles: BTreeMap<u32, (Rect, bool, bool)>,
     /// Each wired connector's glue and legs.
     pub wired: Wired,
 }
 
-const END_CELLS: [&str; 4] = ["BeginX", "BeginY", "EndX", "EndY"];
+/// A connector's glue and legs, by its `ID`.
+pub(in super::super) type Wired = BTreeMap<u32, ([Option<u32>; 2], Vec<(Point, Point)>)>;
 
 /// The legs of a route, as the router keeps them: level or upright, of some length, within the page.
 fn kept(points: &[(f64, f64)]) -> Vec<(Point, Point)> {
@@ -31,7 +32,7 @@ fn kept(points: &[(f64, f64)]) -> Vec<(Point, Point)> {
 }
 
 /// What the scene of page `page` of `doc` holds, with the caps of the scene (`shapes` shapes looked at in all).
-pub(super) fn expected(doc: &Document, page: u32, shapes: usize) -> Expected {
+pub(in super::super) fn expected(doc: &Document, page: u32, shapes: usize) -> Expected {
     let mut out = Expected::default();
     let Some(p) = doc.page(page) else { return out };
     let reader = Reader::new(doc);
@@ -93,7 +94,7 @@ pub(super) fn expected(doc: &Document, page: u32, shapes: usize) -> Expected {
 }
 
 /// The scene holds what the oracle says: the obstacles, and the glue and the legs of the wired connectors that have legs.
-pub(super) fn assert_matches(scene: &Scene, doc: &Document, shapes: usize, context: &str) {
+pub(in super::super) fn assert_matches(scene: &Scene, doc: &Document, shapes: usize, context: &str) {
     let want = expected(doc, scene.page(), shapes);
     let dump = scene.dump();
     let held: BTreeMap<u32, (Rect, bool, bool)> = dump.candidates.iter().filter_map(|(id, _, _, o)| o.map(|o| (*id, o))).collect();

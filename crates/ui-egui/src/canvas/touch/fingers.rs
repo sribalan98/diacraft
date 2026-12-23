@@ -5,11 +5,13 @@
 //! fingers pinch. A third finger is ignored, and after one of two pinching fingers is lifted the other does nothing until it is
 //! lifted too.
 
+mod finger;
+
+use finger::Finger;
+
 use std::time::Duration;
 
 use egui::{Pos2, pos2};
-
-use super::{SLOP, TAP_TIME};
 
 /// The least distance between two fingers, in points, at which the ratio of a pinch is read: fingers on top of one another give no ratio.
 const LEAST_SPREAD: f32 = 1.0;
@@ -42,7 +44,7 @@ pub(crate) enum Gesture {
     },
     /// The drag under way is called off, as Escape calls it off (a second finger, a lost touch).
     DragOff,
-    /// Down and up within [`TAP_TIME`] without moving more than [`SLOP`] points. `at` is where the finger came down.
+    /// Down and up within [`TAP_TIME`](super::TAP_TIME) without moving more than [`SLOP`](super::SLOP) points. `at` is where the finger came down.
     Tap {
         at: Pos2,
     },
@@ -63,22 +65,6 @@ pub(crate) enum Gesture {
     },
 }
 
-/// One finger.
-#[derive(Clone, Copy, Debug)]
-struct Finger {
-    id: u64,
-    start: Pos2,
-    at: Pos2,
-    moved: bool,
-}
-
-impl Finger {
-    fn new(id: u64, at: Pos2, now: Duration) -> Finger {
-        Finger { id, start: at, at, since: now, moved: false }
-    }
-
-    fn go(&mut self, at: Pos2) {
-    fn taps(&self, now: Duration) -> bool {
 #[derive(Clone, Copy, Debug, Default)]
 enum State {
     #[default]
@@ -313,4 +299,5 @@ fn between(a: Pos2, b: Pos2) -> (Pos2, f32) {
 }
 
 #[cfg(test)]
+#[path = "../../../../../unit-tests/crates/ui-egui/src/canvas/touch/fingers/tests.rs"]
 mod tests;

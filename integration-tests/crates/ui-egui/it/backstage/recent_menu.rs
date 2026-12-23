@@ -13,14 +13,14 @@ use egui::{Key, Modifiers};
 use egui_kittest::kittest::Queryable;
 use serde_json::json;
 
-use crate::connector_fill::hit;
-use crate::editing::{key, type_text};
+use crate::edit::text::editing::{key, type_text};
+use crate::features::format::connector_fill::hit;
+use crate::host::system_bin::FolderBin;
 use crate::support::{Rest, TempDir, Window, press, run_command, window};
-use crate::system_bin::FolderBin;
+
 // ---- The row's menu: what each action does to the list ----------------------------------------------------------------------------
 
 const BYTES: &[u8] = b"a drawing on the person's disk";
-
 
 fn open_text(text: Option<&str>) -> (Arc<MemoryHost>, DiacraftApp, Vec<String>) {
     let host = Arc::new(MemoryHost::default());
@@ -124,7 +124,7 @@ fn the_options_box_sets_the_number_and_refuses_what_is_out_of_range() {
 #[test]
 fn open_a_copy_makes_a_new_drawing_named_after_the_file() {
     let dir = TempDir::new("open-copy");
-    let path = crate::fixture::write(dir.path(), "plan.vsdx", &crate::fixture::labelled_vsdx());
+    let path = crate::files::fixture::write(dir.path(), "plan.vsdx", &crate::files::fixture::labelled_vsdx());
     let bytes = std::fs::read(&path).unwrap();
     let mut w = window(DiacraftApp::new(Session::new(), None), [1000.0, 700.0]);
     w.rest();
@@ -145,7 +145,7 @@ fn open_a_copy_makes_a_new_drawing_named_after_the_file() {
 #[test]
 fn a_copy_of_the_drawing_on_view_with_unsaved_changes_is_refused() {
     let dir = TempDir::new("open-copy-own");
-    let (mut w, own) = crate::text_edit::labelled_window(&dir, |app| app);
+    let (mut w, own) = crate::edit::text::text_edit::labelled_window(&dir, |app| app);
     let ctx = w.ctx.clone();
     let page = w.state().session().document().unwrap().pages.iter().next().unwrap().id;
     run_command(&mut w, "shape.drop", json!({"master": "rectangle", "page": page, "x": 2.0, "y": 2.0}));
@@ -206,7 +206,7 @@ fn act(w: &mut Window, path: &std::path::Path, action: RowAction) {
     w.rest();
 }
 
-/// As the census rewrote it: favourites added as c, a, b are listed a, b, c, on Home's Favorites tab and above the Open view's recent rows.
+/// Favourites added as c, a, b are listed a, b, c, on Home's Favorites tab and above the Open view's recent rows.
 #[test]
 fn favourites_are_listed_by_name_in_both_views() {
     let dir = TempDir::new("menu-v4-order");
@@ -360,7 +360,7 @@ fn a_file_the_bin_does_not_show_leaves_both_lists() {
     assert!(favorite_names(&w).is_empty());
 }
 
-/// As the census rewrote it: twelve drawings and the number at 50 show ten rows on Home and twelve on the Open view, in the same order; 3 shows three in each; 0
+/// Twelve drawings and the number at 50 show ten rows on Home and twelve on the Open view, in the same order; 3 shows three in each; 0
 /// shows none in either, keeps Home's More drawings link and the favourites, and leaves `recent.toml` as it was; 50 again shows the same rows in the same order. 999 typed in
 /// the box gives 9, and 51 gives 5.
 #[test]
@@ -472,7 +472,7 @@ fn the_search_rows_come_from_the_windows_list() {
 #[test]
 fn the_control_channels_open_takes_as_copy() {
     let dir = TempDir::new("open-copy-control");
-    let path = crate::fixture::write(dir.path(), "plan.vsdx", &crate::fixture::labelled_vsdx());
+    let path = crate::files::fixture::write(dir.path(), "plan.vsdx", &crate::files::fixture::labelled_vsdx());
     let (mut w, tx) = crate::support::controlled();
     let answer =
         crate::support::send(&tx, "engine.execute", json!({"command": "file.open", "params": {"path": path.to_str().unwrap(), "as_copy": true}}));
@@ -498,7 +498,7 @@ fn the_control_channels_open_takes_as_copy() {
     assert!(refused.unwrap_err().contains("`as_copy` must be true or false"));
 }
 
-// ---- The menu on the rows (draws them) ----------------------------------------------------------------------
+// ---- The menu on the rows (the list draws them) ----------------------------------------------------------------------
 
 /// A click with the secondary button at the middle of the element `name`.
 fn right_click(w: &mut Window, name: &str) {
@@ -618,4 +618,51 @@ fn delete_file_from_a_rows_menu() {
     file_view(&mut w, "Home");
     right_click(&mut w, "home.recent.row.0");
     assert!(!w.state().element("recent.menu.delete").unwrap().enabled, "no bin: quiet");
+}
+
+/// The window on `labelled.vsdx` with a rectangle dropped that is not saved, and the rectangle's master open in front of the drawing.
+fn behind_a_master(dir: &TempDir, build: impl FnOnce(DiacraftApp) -> DiacraftApp) -> (Window, std::path::PathBuf) {
+    let (mut w, own) = crate::edit::text::text_edit::labelled_window(dir, build);
+    let page = w.state().session().document().unwrap().pages.iter().next().unwrap().id;
+    run_command(&mut w, "shape.drop", json!({"master": "rectangle", "page": page, "x": 2.0, "y": 2.0}));
+    let master = w.state().session().document().and_then(|doc| doc.masters.iter().next_back().map(|m| m.id)).expect("a master");
+    run_command(&mut w, "master.edit", json!({"master": master}));
+    assert!(w.state().session().drawing_is_dirty() && w.state().session().drawing_path() == Some(own.as_path()));
+    (w, own)
+}
+
+/// The drawing the window holds is not deleted under it, and with one of its masters open in front of it the window holds it still.
+#[test]
+fn delete_file_refuses_the_drawing_behind_a_master_window() {
+    let dir = TempDir::new("menu-delete-master");
+    let bin = FolderBin::new(dir.file("bin"));
+    let (mut w, own) = behind_a_master(&dir, |app| app.with_system_bin(bin.clone()));
+    act(&mut w, &own, RowAction::Delete);
+    if w.state().bin_question_open() {
+        press(&mut w, "bin.move");
+        w.rest();
+    }
+    assert!(own.exists(), "the file of the drawing that is being edited went to the bin");
+}
+
+/// With a master open in front of it the drawing is still the file the window holds, and a copy of it is refused while it has changes that are not saved.
+#[test]
+fn a_copy_of_the_changed_drawing_behind_a_master_window_is_refused() {
+    let dir = TempDir::new("open-copy-master");
+    let (mut w, own) = behind_a_master(&dir, |app| app);
+    let ctx = w.ctx.clone();
+    let said = w.state_mut().open_copy(&ctx, &own);
+    assert!(said.is_err_and(|words| words.contains("not saved")), "a copy of the changed drawing was not refused");
+}
+
+/// The row of the drawing this window holds closes the File view and shows the drawing as it is, with one of its masters open in front of it too: no question and no reading.
+#[test]
+fn the_row_of_the_drawing_behind_a_master_window_only_closes_the_file_view() {
+    let dir = TempDir::new("menu-open-master");
+    let (mut w, own) = behind_a_master(&dir, |app| app);
+    run_command(&mut w, "window.openView", json!({}));
+    w.rest();
+    act(&mut w, &own, RowAction::Open);
+    assert!(!w.state().prompt_open(), "the drawing on view was asked about");
+    assert!(w.state().window_state()["backstage"].is_null(), "the File view stays open");
 }

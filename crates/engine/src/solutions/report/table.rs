@@ -1,16 +1,12 @@
-//! The table a report places on the page: DiaCraft's own figure, an ordinary group of boxes that a person can select, move,
-//! restyle and type in, and that every format saves as it saves any group.
+//! The table a report places on the page (`docs/commands/file.md`, "Shape reports"): DiaCraft's own figure, an ordinary group of
+//! boxes that a person can select, move, restyle and type in, and that every format saves as it saves any group.
 //!
-//! * **Its parts.** The group's first member is the table's frame, a white box with a line round it that covers the whole table (the `.odg` writer
-//!   and reader take a group's box from its members, so the box comes back where it was). Then the heading row, one box for each column, with the
-//!   column's heading in bold on a grey ground, and one row for each match, one box for each cell, each box holding its text. The boxes are laid out
-//!   in place: each member's pin and size are numbers in the group's frame, so a save writes them as they are and a reader puts them back.
-//! * **Its size comes from the text**, by a measure of our own that needs no face: a character is [`CHAR_IN`] wide at the table's [`FONT_PT`]
-//!   point, a column as wide as its longest text and between [`MIN_COLUMN_IN`] and [`MAX_COLUMN_IN`], and a cell's text wraps into as many lines as
-//!   that width takes, at most [`MAX_LINES`]. Lengths are paper inches, times the page's drawing units per inch, so a table on a plan drawn at 1:100
-//!   is as big on paper as on a plain page.
-//! * **It is locked as a whole against a resize** (`LockWidth`, `LockHeight`): a stretch would only pull its boxes out of shape. Its text stays editable.
-//! * **It is marked** with `User.DiaCraftReport`, the id of its report, so a later run reads past it.
+//! Its first member is the frame, a white box with a line round the whole table (the `.odg` writer and reader take a group's box from its members),
+//! then the heading row and one row for each match, one box for each cell; each member's pin and size are numbers in the group's frame. **Its size
+//! comes from the text**, by a measure of our own that needs no face: a character is [`CHAR_IN`] wide at the table's [`FONT_PT`] point, a column as
+//! wide as its longest text and between [`MIN_COLUMN_IN`] and [`MAX_COLUMN_IN`], and a cell's text wraps into at most [`MAX_LINES`] lines, in paper
+//! inches times the page's drawing units per inch, so a table on a plan drawn at 1:100 is as big on paper as on a plain page. It is locked against a
+//! resize (`LockWidth`, `LockHeight`), its text stays editable, and its `User.DiaCraftReport` (the report's id) makes a later run read past it.
 
 use std::sync::Arc;
 
@@ -23,18 +19,18 @@ use crate::draw::{Problem, page_mut, page_stats, require_page};
 use crate::stencil::number_text;
 
 /// The size of the table's letters, in points.
-pub const FONT_PT: f64 = 8.0;
+pub(crate) const FONT_PT: f64 = 8.0;
 /// How wide one character is taken to be, in paper inches: 0.6 of the letters' size, wide enough for the common faces (at 0.55 a word of ten letters
 /// that the measure fitted on a line wrapped in the picture).
-pub const CHAR_IN: f64 = 0.6 * FONT_PT / 72.0;
+pub(crate) const CHAR_IN: f64 = 0.6 * FONT_PT / 72.0;
 /// The height of one line of a cell's text, in paper inches.
-pub const LINE_IN: f64 = 1.25 * FONT_PT / 72.0;
+pub(crate) const LINE_IN: f64 = 1.25 * FONT_PT / 72.0;
 /// The room between a cell's box and its text on every side, in paper inches.
-pub const MARGIN_IN: f64 = 0.04;
+pub(crate) const MARGIN_IN: f64 = 0.04;
 /// The narrowest column, in paper inches.
-pub const MIN_COLUMN_IN: f64 = 0.5;
+pub(crate) const MIN_COLUMN_IN: f64 = 0.5;
 /// The widest column, in paper inches.
-pub const MAX_COLUMN_IN: f64 = 2.5;
+pub(crate) const MAX_COLUMN_IN: f64 = 2.5;
 /// The most lines a cell is made tall enough for.
 pub const MAX_LINES: usize = 8;
 
@@ -88,6 +84,7 @@ fn chars(text: &str) -> usize {
 }
 
 /// The lines a text of `n` characters takes in a column `width` paper inches wide.
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "a column's width is clamped to MIN_COLUMN_IN to MAX_COLUMN_IN")]
 fn lines(n: usize, width: f64) -> usize {
     // A hair over the quotient, so that a column made exactly as wide as its text holds it on one line.
     let per_line = ((width - 2.0 * MARGIN_IN) / CHAR_IN + 1e-9).floor();
@@ -96,6 +93,7 @@ fn lines(n: usize, width: f64) -> usize {
 }
 
 /// The layout of a table with these headings and rows.
+#[expect(clippy::cast_precision_loss, reason = "a text holds far fewer than 2^53 characters; lines clamp to MAX_LINES")]
 pub fn layout(headings: &[&str], rows: &[Vec<String>]) -> Layout {
     let widths: Vec<f64> = headings
         .iter()
@@ -326,8 +324,5 @@ pub fn place(doc: &mut Document, page: u32, report: &Report, scanned: &Scanned, 
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-}
+#[path = "../../../../../unit-tests/crates/engine/src/solutions/report/table/tests.rs"]
+mod tests;

@@ -1,3 +1,7 @@
+//! A point on the page.
+
+use super::{Dir, coord_ok};
+
 /// A point on the page.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Point {
@@ -10,6 +14,7 @@ impl Point {
         Point { x, y }
     }
 
+    /// Whether both numbers are finite and within [`MAX_COORD`](crate::geom::MAX_COORD).
     pub fn is_ok(&self) -> bool {
         coord_ok(self.x) && coord_ok(self.y)
     }
@@ -20,4 +25,3 @@ impl Point {
         Point { x: self.x + dx * d, y: self.y + dy * d }
     }
 }
-

@@ -1,3 +1,5 @@
+use crate::ext::fingerprint::OutlineFp;
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use diacraft_doc::{Cell, CellName, Section, Text, TextPart, Value};
@@ -6,20 +8,33 @@ use super::super::fingerprint::{cell_fp, name_fp, text_fp};
 use super::*;
 
 /// The key of a `Geometry` section `ix`.
+pub(super) fn outline_key(ix: Option<u32>) -> Key {
+    Key::Section(SectionKey::new(OUTLINE_SECTION, ix))
+}
+
+pub(super) fn fp(n: u64) -> Fp {
     Fp::parse(&format!("{n:016x}")).unwrap()
 }
 
 /// An outline whose whole is `fp(n)` (its parts are others, so that a test of the whole cannot take a part for it).
+pub(super) fn whole(n: u64) -> OutlineFp {
     OutlineFp { kind: super::super::fingerprint::OutlineKind::Custom, whole: fp(n), path: fp(n + 100), modifiers: fp(n + 200), rest: fp(n + 300) }
 }
 
+pub(super) fn with(t: &mut Tier2, key: &Key, fp: Fp) {
+    t.fps.insert(key.attr(), fp.text());
+}
+
+pub(super) fn text() -> Text {
     Text { parts: vec![TextPart::Chars("hi".into())], ..Default::default() }
 }
 
+pub(super) fn cell(n: f64) -> Cell {
     Cell::constant(Value::from_number(n).unwrap())
 }
 
 /// A tier 2 that holds one of each judged item, each with its fingerprint.
+pub(super) fn full() -> (Tier2, Natives) {
     let mut t = Tier2 { name: Some("N".into()), master: Some(3), master_shape: Some(4), text: Some(text()), ..Tier2::default() };
     t.cells.insert(CellName::new("EndArrow"), cell(254.0));
     t.cells.insert(CellName::new("Comment"), Cell::constant(Value::from_text("c")));
@@ -50,6 +65,7 @@ fn an_item_whose_outputs_are_as_they_were_stays() {
     assert_eq!(v, Verdict::default());
     assert_eq!(t, before);
 }
+
 /// An outline the element no longer has (a rectangle where a custom shape was) is a change of the outline.
 #[test]
 fn an_outline_that_is_gone_makes_what_rests_on_it_stale() {
@@ -58,6 +74,7 @@ fn an_outline_that_is_gone_makes_what_rests_on_it_stale() {
     let v = judge(&mut t, &natives, &Sheet::default());
     assert!(v.stale.contains(&Key::Master) && v.stale.contains(&outline_key(Some(0))), "{v:?}");
 }
+
 /// An item that has no fingerprint is not judged, a fingerprint that is not one is read as none (and counted), a fingerprint of an item the tier 2 does not
 /// hold judges nothing, and a key this build does not judge (a section that is no outline, a cell that is no style cell) asks for nothing.
 #[test]
@@ -105,6 +122,7 @@ fn the_natives_wanted_are_those_of_the_items_that_rest_on_an_output() {
     assert_eq!(needs(&other), Needs::default());
 }
 
+/// The master link that went is given back for the shape's own copies of what it inherited (the test `stale_master_link_keeps_shape_data`).
 #[test]
 fn the_link_a_stale_master_item_held_is_given_back() {
     let (mut t, mut natives) = full();
@@ -133,6 +151,8 @@ fn thousands_of_stale_keys_are_taken_out_whole() {
     assert!(t.sections.is_empty() && t.gone.is_empty() && t.fps.is_empty());
 }
 
+/// The file's natives: a fingerprint is the output's own wherever the save leaves the output as the file has it, and a missing one is stamped.
+/// A name given in DiaCraft is carried while `draw:name` is not rewritten, so the fingerprint is the file's own `draw:name`'s whether the name changed or
 /// not; the outline is the file's own unless the save writes it; a cell that did not change is the file's own and one that did is taken out.
 #[test]
 fn a_missing_fingerprint_is_stamped_from_the_files_own_outputs_and_an_unwritten_output_keeps_its_own() {
@@ -176,6 +196,7 @@ fn a_missing_fingerprint_is_stamped_from_the_files_own_outputs_and_an_unwritten_
     assert!(t.fps.contains_key("fp-name"));
 }
 
+pub(super) fn sheet_of(cells: &[(&str, f64)]) -> Sheet {
     let mut sheet = Sheet::default();
     for (name, v) in cells {
         sheet.cells.insert(CellName::new(name), cell(*v));
@@ -183,6 +204,7 @@ fn a_missing_fingerprint_is_stamped_from_the_files_own_outputs_and_an_unwritten_
     sheet
 }
 
+pub(super) fn carried(cells: &[(&str, f64)]) -> Tier2 {
     let mut t = Tier2::default();
     for (name, v) in cells {
         t.cells.insert(CellName::new(name), cell(*v));
@@ -224,6 +246,8 @@ fn a_fingerprint_of_a_section_that_is_no_outline_asks_for_no_native() {
     assert!(t.sections.iter().any(|s| s.name.as_str() == "User"));
 }
 
+/// The carried frame of a segment 1.5 inch long from (3.25, 3) to (4.75, 3), whose geometry in its own frame is a vee 0.1 deep (the box of its outline: 3.25 to 4.75 by 3.0 to 3.1).
+pub(super) fn segment() -> Tier2 {
     let mut t = carried(&[
         ("BeginX", 3.25),
         ("BeginY", 3.0),
@@ -258,6 +282,7 @@ fn a_fingerprint_of_a_section_that_is_no_outline_asks_for_no_native() {
 }
 
 /// What the reader makes of a polyline of the segment above, moved right by `by`: a 2-D shape of its box, and the rows of its points (shares of the box) in its one section.
+pub(super) fn polyline_box(by: f64) -> Sheet {
     let mut sheet = sheet_of(&[("PinX", 4.0 + by), ("PinY", 3.05), ("LocPinX", 0.75), ("LocPinY", 0.05), ("Width", 1.5), ("Height", 0.1)]);
     let mut section = Section::new("Geometry", Some(0));
     for (i, (kind, x, y)) in [("RelMoveTo", 0.0, 0.0), ("RelLineTo", 0.5, 1.0), ("RelLineTo", 1.0, 0.0)].into_iter().enumerate() {
@@ -357,3 +382,18 @@ fn a_segment_is_judged_by_what_it_draws_and_not_by_the_text_of_its_points() {
     assert!(judge(&mut line, &Natives::default(), &native).stale.is_empty(), "the ends are the markup's");
 }
 
+/// The line break that ends the text goes with the characters of the markup: other words have the line breaks they show. Another look of the same characters leaves it.
+#[test]
+fn the_line_break_that_ends_the_text_goes_when_the_characters_changed_and_stays_when_their_look_did() {
+    let was = Tier2 { text_end: true, ..Tier2::default() };
+    let natives = |words: &str, look: u64| Natives { text: Some(text_fp(words)), format: Some(fp(look)), ..Natives::default() };
+    for (words, look, carried, stays) in [("hi", 1, false, true), ("hi there", 1, false, false), ("hi", 2, true, true), ("hi there", 2, true, false)]
+    {
+        let mut t = Tier2 { text: carried.then(text), ..was.clone() };
+        with(&mut t, &Key::Text, text_fp("hi"));
+        with(&mut t, &Key::Format, fp(1));
+        let v = judge(&mut t, &natives(words, look), &Sheet::default());
+        assert_eq!(t.text_end, stays, "{words:?}, look {look}: {v:?}");
+        assert!(t.text.is_none(), "{words:?}, look {look}: the text carried goes with either");
+    }
+}

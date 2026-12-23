@@ -9,8 +9,10 @@
 pub mod check;
 pub mod keys;
 pub mod site;
-mod site_html;
+pub mod site_html;
 pub mod whatsnew;
+
+pub(crate) mod engine_commands;
 
 use std::path::Path;
 

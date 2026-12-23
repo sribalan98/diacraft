@@ -1,3 +1,7 @@
+//! What `shape.gradient` sets; a field left `None` is left alone.
+
+use super::StopFormat;
+
 /// What `shape.gradient` sets; a field left `None` is left alone.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct GradientFormat {
@@ -18,4 +22,3 @@ impl GradientFormat {
         *self == GradientFormat::default()
     }
 }
-

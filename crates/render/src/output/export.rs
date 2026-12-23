@@ -1,31 +1,30 @@
 //! Exporting a page: the parts every output shares, and the PNG.
 //!
-//! An export draws the same page the window does, through the same walk (`frame.rs`), onto another [`Target`]: this crate gives the raster
-//! one and the PNG made of it; `diacraft-svg` and `diacraft-pdf` give the vector ones. Everything they have in common is here: what a page
-//! maps to ([`PageLayout`]), what an export may spend ([`export_limits`]), what it gives back ([`Exported`]) and why it fails
-//! ([`ExportError`]).
-//!
-//! **What an export leaves out** is what the window does: no grid, ruler, guide or selection. **What it draws by a stand-in**
-//! is reported as the window reports it, in [`Exported::skipped`], so a caller that wants to warn its user has the same list.
-//!
-//! **Cost.** An export is an act the user asked for, so it may take longer than a frame of a window ([`export_limits`]: a minute for the
-//! page, half of it for text); the counts still hold, and a page that reaches one is exported as far as it got, with the rest in `skipped`.
+//! An export draws the page the window draws, through the same walk (`frame.rs`), onto another [`Target`]: this crate gives the raster one
+//! and the PNG made of it, and `diacraft-svg` and `diacraft-pdf` give the vector ones. Here is what they share: what a page maps to
+//! ([`PageLayout`]), what an export may spend ([`export_limits`]), what it gives back ([`Exported`]) and why it fails ([`ExportError`]). Like
+//! a frame of the window, an export draws no grid, ruler, guide or selection, and it reports what it draws by a stand-in in
+//! [`Exported::skipped`] as the window does, so a caller that warns its user has the same list.
+
+mod exported;
+mod page_layout;
+
+pub use exported::Exported;
+pub use page_layout::PageLayout;
 
 use std::fmt;
 use std::time::Duration;
 
 use diacraft_color::Rgba;
 use diacraft_doc::Document;
-use kurbo::Affine;
 use vello_cpu::Pixmap;
 
-use crate::limits::MAX_VIEW_PIXELS;
-use crate::skips::{SkipKind, Skipped};
+use crate::frames::limits::{EXPORT_MAX_CELL_STEPS, EXPORT_MAX_LABEL_CHARS, EXPORT_MAX_TEXT_CHARS, MAX_VIEW_PIXELS};
+use crate::frames::skips::{SkipKind, Skipped};
 use crate::{Limits, PageId, Rendered, Renderer, Target, View, page_paper_size};
 
-pub const MAX_EXPORT_UNITS: f64 = 1.0e6;
-
-/// The most bytes an export holds in memory before it gives up. A vector file of a page that fills this is not one anybody opens.
+/// The most bytes an export holds in memory before it gives up: the SVG, web page and PDF writers are held to it (the EMF and PNG writers have bounds of their
+/// own). A vector file of a page that fills this is not one anybody opens.
 pub const MAX_EXPORT_BYTES: usize = 512 * 1024 * 1024;
 
 /// Why a page was not exported.
@@ -56,7 +55,6 @@ pub enum TextMode {
     AsOutlines,
 }
 
-/// What an export may spend: a minute for the page and half of it for laying text out, and the counts of a frame.
 impl fmt::Display for ExportError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -72,11 +70,19 @@ impl fmt::Display for ExportError {
 
 impl std::error::Error for ExportError {}
 
+/// What an export may spend: a minute for the page, half of it for laying text out and half of it for the labels of placeholders. An export is an act the user asked for, so it may take
+/// longer than a frame of a window. **The counts of what that time pays for are an export's own**, past what the time allows in all but the fastest cases: the characters of text and labels
+/// ([`EXPORT_MAX_TEXT_CHARS`], [`EXPORT_MAX_LABEL_CHARS`]) and the steps of the cells that are worked out ([`EXPORT_MAX_CELL_STEPS`]), because what a frame of the window leaves out is drawn by a
+/// later one and what a file leaves out is gone. The other counts are a frame's. A page that reaches one is exported as far as it got, with the rest in [`Exported::skipped`].
 pub fn export_limits() -> Limits {
     Limits {
         frame_time: Some(Duration::from_secs(60)),
         text_time: Some(Duration::from_secs(30)),
         label_time: Some(Duration::from_secs(30)),
+        max_text_chars: EXPORT_MAX_TEXT_CHARS,
+        max_label_chars: EXPORT_MAX_LABEL_CHARS,
+        max_theme_steps: EXPORT_MAX_CELL_STEPS,
+        max_unsaved_steps: EXPORT_MAX_CELL_STEPS,
         ..Limits::default()
     }
 }
@@ -204,7 +210,7 @@ fn page_pixels(renderer: &mut Renderer, doc: &Document, page: PageId, px_per_inc
     let view = View::fit_page(doc, page, px_per_inch).ok_or_else(|| {
         ExportError::TooLarge(format!(
             "a page of {w:.1} by {h:.1} inches at {px_per_inch} pixels to the inch is past {} pixels a side",
-            crate::limits::MAX_VIEW_SIDE
+            crate::frames::limits::MAX_VIEW_SIDE
         ))
     })?;
     if u64::from(view.width) * u64::from(view.height) > MAX_VIEW_PIXELS {

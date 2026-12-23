@@ -1,21 +1,23 @@
-//! `cargo xtask stencils [--out <DIR> | --check]` (and 2, of the stencils-on-demand design): the pre-built stencil files and the stencil index, written
-//! by the generator `apps/diacraft-stencil-gen`, which this runs through cargo (xtask depends on no engine crate).
+//! `cargo xtask stencils`: the pre-built stencil files and the stencil index, written by the generator `apps/diacraft-stencil-gen`.
 //!
-//! * With no flag: **the one command that writes the stencils again**. The files go into `<target>/stencils`, with a copy of the stencil files in `stencils/` of each profile folder that holds a
-//!   built `diacraft`, where a development build of the program looks for them; and the committed index, [`INDEX`], is made what the run wrote. A merge conflict in a file of the index is
-//!   fixed by this command: the generator builds with a broken index (`crates/engine/build.rs`).
-//! * `--out <DIR>`: into `DIR`, the index in `DIR/index`; the committed index is left as it is.
-//! * `--check`: two runs, each into a folder of its own, compared byte for byte (the same tree must give the same files); then the committed index is compared with what they wrote, and
-//!   each stencil that is stale is named. A step of `ci`.
+//! The generator runs through cargo, as xtask depends on no engine crate. It is built with no `CRAFT_FONTS_DIR`: text is then measured in the faces
+//! every build holds, so the files do not depend on the machine's fonts. It is built with the dev profile, which writes the same bytes as a release
+//! build and compiles several times faster.
 //!
-//! The generator is built with no `CRAFT_FONTS_DIR`: text is then measured in the faces every build holds, so the files do not depend on the machine's fonts.
-//! It is built with the dev profile: it writes the same bytes as a release build, which takes several times as long to compile.
+//! [`Mode`] says what each flag does. docs/development.md, "Files a command writes", says when to run it and how to resolve a merge conflict in the
+//! index.
+
+mod documents;
+mod facts;
+mod listing;
+mod marker;
+mod page;
 
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-const USAGE: &str = "usage: cargo xtask stencils [--out <DIR> | --check]";
+const USAGE: &str = "usage: cargo xtask stencils [--write | --out <DIR> | --check]";
 /// The generator's package.
 const GENERATOR: &str = "diacraft-stencil-gen";
 /// The end of a stencil file's name.
@@ -36,8 +38,15 @@ const MAX_FILE_NAME: usize = 128;
 /// What the arguments ask for.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Mode {
-    /// Write the files: into the folder named, or into the target folder and beside the built programs.
+    /// Write the files. `--out DIR` names a folder: the files go into it and the index into its `index/`, and the committed index is left as it is.
+    ///
+    /// With no flag or `--write`, the files go into `<target>/stencils`, with a copy of the stencil files in `stencils/` of each profile folder that
+    /// holds a built `diacraft`, where a development build looks for them. The committed index ([`INDEX`]), the stencil list of `docs/stencils.md`
+    /// and the count lines (`documents`) become what the run wrote. The generator builds with a broken index too (`crates/engine/build.rs`), so this
+    /// also resolves a merge conflict in it.
     Write(Option<PathBuf>),
+    /// `--check`, a step of `ci`: two runs, each into a folder of its own, must give the same bytes. The committed index is then held to what they
+    /// wrote: each stale stencil is named, and each file that the index does not give.
     Check,
 }
 
@@ -58,7 +67,7 @@ pub struct IndexFile {
 /// The mode the arguments name.
 pub fn parse(args: &[&str]) -> Result<Mode, String> {
     match args {
-        [] => Ok(Mode::Write(None)),
+        [] | ["--write"] => Ok(Mode::Write(None)),
         ["--out", dir] if !dir.is_empty() => Ok(Mode::Write(Some(PathBuf::from(dir)))),
         ["--check"] => Ok(Mode::Check),
         _ => Err(USAGE.into()),
@@ -243,10 +252,15 @@ pub fn is_file_name(name: &str) -> bool {
     plain && shaped
 }
 
+/// The text of the file at `path`: a regular file, not a link, of at most [`MAX_INDEX_TEXT`] bytes of UTF-8.
+fn index_text(path: &Path) -> Result<String, String> {
+    let meta = fs::symlink_metadata(path).map_err(|e| at("reading", path, e))?;
     if !meta.is_file() || meta.len() > MAX_INDEX_TEXT {
         return Err(format!("{}: not a regular file of at most {MAX_INDEX_TEXT} bytes", path.display()));
     }
-        let text = String::from_utf8(read(&path)?).map_err(|_| format!("{}: not UTF-8", path.display()))?;
+    String::from_utf8(read(path)?).map_err(|_| format!("{}: not UTF-8", path.display()))
+}
+
 /// The stencil files the index in `dir` names, sorted by name: each `file` line of its `.tsv` files (`file`, the name, the size, the SHA-256, divided by tabs). A line that is not of that
 /// form, a name that is not the stencil's own (`<id>.<the first 16 digits of the SHA-256>.diacraft-stencil`, where `<id>` is the `.tsv`'s name), a stencil with two files, a name named
 /// twice, a folder that is not there and an index that names no file are errors, in words. What is read is bounded: at most 4096 files of at most 8 MiB each.
@@ -261,7 +275,7 @@ pub fn index_files(dir: &Path) -> Result<Vec<IndexFile>, String> {
     let mut files: Vec<IndexFile> = Vec::new();
     for tsv in &names {
         let path = dir.join(tsv);
-        let meta = fs::symlink_metadata(&path).map_err(|e| at("reading", &path, e))?;
+        let text = index_text(&path)?;
         let stencil = tsv.strip_suffix(".tsv").unwrap_or(tsv);
         let mut title = stencil.to_owned();
         let mut found: Option<IndexFile> = None;
@@ -346,6 +360,9 @@ pub fn run(args: &[&str]) -> Result<(), String> {
             generate(&dir)?;
             let changed = sync_index(&dir.join(RUN_INDEX), &crate::root().join(INDEX))?;
             println!("stencils: {changed} files of {INDEX} changed");
+            for file in documents::write(&crate::root(), &dir, documents::Floors::REPOSITORY)? {
+                println!("stencils: wrote {file}");
+            }
             let folders = profile_folders(&target)?;
             install(&dir, &folders)?;
             for folder in folders {
@@ -363,20 +380,16 @@ pub fn run(args: &[&str]) -> Result<(), String> {
             same_files(&first, &second)?;
             same_files(&first.join(RUN_INDEX), &second.join(RUN_INDEX))?;
             check_index(&first.join(RUN_INDEX), &crate::root().join(INDEX))?;
-            println!("stencils: two runs gave the same {} files, and the committed index is what they wrote", file_names(&first)?.len());
+            documents::check(&crate::root(), &first, documents::Floors::REPOSITORY)?;
+            println!(
+                "stencils: two runs gave the same {} files, the committed index is what they wrote, and the pages say its counts",
+                file_names(&first)?.len()
+            );
             clear()
         }
     }
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-        for wrong in [&["--out"][..], &["--out", ""], &["--check", "--out", "a"], &["--out", "a", "--check"], &["dir"]] {
-        for good in [
-            "arrows.0123456789abcdef.diacraft-stencil",
-            "crops-flowers.0123456789abcdef.diacraft-stencil",
-            "uml_class.0123456789abcdef.diacraft-stencil",
-        ] {
-}
+#[path = "../../../unit-tests/xtask/src/generators/stencils/tests.rs"]
+mod tests;

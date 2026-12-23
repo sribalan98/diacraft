@@ -1,0 +1,43 @@
+{"command":"file.new","params":{"template":"cross_functional_flowchart","units":"us"}}
+{"command":"shape.move","params":{"ids":[1],"dx":0.0833,"dy":-0.825}}
+{"command":"shape.set_text","params":{"id":1,"text":"From draft to release"}}
+{"command":"shape.set_text","params":{"id":3,"text":"Author"}}
+{"command":"shape.set_text","params":{"id":4,"text":"Reviewer"}}
+{"command":"shape.set_text","params":{"id":5,"text":"Publisher"}}
+{"command":"shape.set_text","params":{"id":7,"text":"Draft"}}
+{"command":"shape.set_text","params":{"id":8,"text":"Review"}}
+{"command":"shape.set_text","params":{"id":9,"text":"Release"}}
+{"command":"shape.drop","params":{"master":"terminator","stencil":"flowchart","page":1,"x":2.45,"y":5.825}}
+{"command":"shape.drop","params":{"master":"process","stencil":"flowchart","page":1,"x":5.5833,"y":5.825}}
+{"command":"shape.drop","params":{"master":"decision","stencil":"flowchart","page":1,"x":5.5833,"y":3.825}}
+{"command":"shape.drop","params":{"master":"process","stencil":"flowchart","page":1,"x":8.9167,"y":3.825}}
+{"command":"shape.drop","params":{"master":"document","stencil":"flowchart","page":1,"x":5.5833,"y":1.825}}
+{"command":"shape.drop","params":{"master":"terminator","stencil":"flowchart","page":1,"x":8.9167,"y":1.825}}
+{"command":"shape.resize","params":{"id":10,"x":1.7,"y":5.5,"width":1.5,"height":0.65}}
+{"command":"shape.resize","params":{"id":11,"x":4.8333,"y":5.425,"width":1.5,"height":0.8}}
+{"command":"shape.resize","params":{"id":12,"x":4.8333,"y":3.375,"width":1.5,"height":0.9}}
+{"command":"shape.resize","params":{"id":13,"x":8.1667,"y":3.425,"width":1.5,"height":0.8}}
+{"command":"shape.resize","params":{"id":14,"x":4.8333,"y":1.425,"width":1.5,"height":0.8}}
+{"command":"shape.resize","params":{"id":15,"x":8.1667,"y":1.5,"width":1.5,"height":0.65}}
+{"command":"shape.set_text","params":{"id":10,"text":"Start"}}
+{"command":"shape.set_text","params":{"id":11,"text":"Draw the flow"}}
+{"command":"shape.set_text","params":{"id":12,"text":"Clear?"}}
+{"command":"shape.set_text","params":{"id":13,"text":"Mark changes"}}
+{"command":"shape.set_text","params":{"id":14,"text":"Export a PDF"}}
+{"command":"shape.set_text","params":{"id":15,"text":"Share"}}
+{"command":"connector.add","params":{"from":{"id":10},"to":{"id":11},"context":"flowchart"}}
+{"command":"connector.add","params":{"from":{"id":11},"to":{"id":12},"context":"flowchart"}}
+{"command":"connector.add","params":{"from":{"id":12},"to":{"id":13},"context":"flowchart"}}
+{"command":"connector.add","params":{"from":{"id":13,"point":3},"to":{"id":11,"point":1},"context":"flowchart"}}
+{"command":"connector.add","params":{"from":{"id":12},"to":{"id":14},"context":"flowchart"}}
+{"command":"connector.add","params":{"from":{"id":14},"to":{"id":15},"context":"flowchart"}}
+{"command":"shape.set_text","params":{"id":18,"text":"No"}}
+{"command":"shape.set_text","params":{"id":20,"text":"Yes"}}
+{"command":"text.format","params":{"ids":[10,11,12,13,14,15],"size":12}}
+{"command":"text.format","params":{"ids":[11,13],"color":"#1f2a33"}}
+{"command":"text.format","params":{"ids":[18,20],"size":10}}
+{"command":"sheet.set_cell","params":{"id":18,"cell":"TextBkgndTrans","formula":"100%"}}
+{"command":"sheet.set_cell","params":{"id":20,"cell":"TextBkgndTrans","formula":"100%"}}
+{"command":"text.block_move","params":{"id":18,"dx":-0.45,"dy":0.12}}
+{"command":"text.block_move","params":{"id":20,"dx":0.22,"dy":0.3}}
+{"command":"file.save_as","params":{"path":"review.diacraft"}}

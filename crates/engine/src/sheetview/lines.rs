@@ -1,13 +1,20 @@
-//! A window of lines and their resolved cells (design 6).
+//! A window of lines and their resolved cells.
 //!
 //! [`read_lines`] gives the lines `from` to `from + count` of an [`Outline`], each with the cells it shows resolved, in the order of its section's columns, and **nothing else is
 //! resolved**: a scroll that brings k new lines on view resolves at most k times the columns of cells, a frame that brings none resolves none. The answer is cut when the text it
-//! holds passes [`MAX_ANSWER_BYTES`](super::MAX_ANSWER_BYTES), and always gives its first line.
+//! holds passes [`MAX_ANSWER_BYTES`], and always gives its first line.
+
+mod line_kind;
+mod row_view;
+
+pub use line_kind::LineKind;
+pub use row_view::RowView;
 
 use std::collections::HashMap;
 
 use diacraft_doc::{CellAddr, ix_to_row_number, section_spelling};
 use diacraft_doc::{Resolver, RowKey, SectionKey, SheetRef};
+use diacraft_prefs::words::commas;
 use diacraft_sort::SharedSort as _;
 use serde_json::{Value, json};
 
@@ -55,20 +62,7 @@ impl Line {
 
 /// The words of a note: "123,456 more rows are not listed here (`sheet.read` reads them)".
 fn note_words(unlisted: usize) -> String {
-    format!("{} more rows are not listed here (name this section in `sections` to read them with `sheet.read`)", thousands(unlisted))
-}
-
-/// A number with commas between its thousands.
-fn thousands(n: usize) -> String {
-    let digits = n.to_string();
-    let mut out = String::with_capacity(digits.len() + digits.len() / 3);
-    for (i, c) in digits.chars().enumerate() {
-        if i > 0 && (digits.len() - i).is_multiple_of(3) {
-            out.push(',');
-        }
-        out.push(c);
-    }
-    out
+    format!("{} more rows are not listed here (name this section in `sections` to read them with `sheet.read`)", commas(unlisted))
 }
 
 /// How a row's key reads in a reference: a name as it is, an index as its number.
@@ -158,7 +152,5 @@ pub fn read_lines(res: &Resolver<'_>, sheet: &SheetRef, outline: &Outline, from:
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-}
+#[path = "../../../../unit-tests/crates/engine/src/sheetview/lines/tests.rs"]
+mod tests;

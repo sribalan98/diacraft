@@ -1,4 +1,5 @@
 use super::*;
+use diacraft_doc::{is_macro_name, odf_role_of};
 
 #[test]
 fn entry_names_that_reach_outside_a_package_are_not_names() {
@@ -61,10 +62,10 @@ fn a_macro_project_is_known_by_its_name_in_any_case_and_a_role_is_made_from_the_
         "META-INF/macrosignatures.xml",
         "meta-inf/MacroSignatures.xml",
     ] {
-        assert!(odf_macro_name(name), "{name}");
+        assert!(is_macro_name(name), "{name}");
     }
     for name in ["Pictures/p.png", "Object 1/content.xml", "basics/x", "xBasic/x", "META-INF/documentsignatures.xml", "ScriptsX/y", ""] {
-        assert!(!odf_macro_name(name), "{name}");
+        assert!(!is_macro_name(name), "{name}");
     }
     for (name, role) in [
         ("Basic/x.xml", PartRole::MacroProject),

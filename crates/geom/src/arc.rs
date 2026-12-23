@@ -12,7 +12,7 @@ use crate::seg::Seg;
 
 /// The most a curve made of cubic Beziers may leave the exact one, in the shape's units (inches). Arcs and ellipses are cut into as many cubics as keep them
 /// within this, by the known error of a cubic against a circle. A spline that a cubic cannot stand for (rational, or over degree 3) is cut until the cubics are
-/// within it at three points each, and a warning says where that stopped short.
+/// within it at the middle of each and at as many points more as the degree asks for, and a warning says where that stopped short.
 pub const CURVE_TOLERANCE: f64 = 1e-7;
 
 /// The error of one cubic Bezier of a quarter circle, as a share of the radius (the known figure, 2.7E-4). The error falls with the
@@ -193,6 +193,12 @@ fn piece_step(size: f64) -> f64 {
 /// The cubic Beziers of the arc of `shape` from parameter `start_angle` through `sweep` radians. The first piece leaves `first` (the
 /// pen) and the last arrives exactly at `last`, so that rows join with no gap. `None` for an arc whose numbers are not finite: the caller draws a line and
 /// says so.
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_precision_loss,
+    reason = "the count is clamped to 1 to 4,096 and i is below it"
+)]
 pub(crate) fn arc_segments(shape: &Conjugate, start_angle: f64, sweep: f64, first: Point, last: Point) -> Option<Vec<Seg>> {
     if !(sweep.is_finite() && start_angle.is_finite() && shape.size().is_finite()) {
         return None;

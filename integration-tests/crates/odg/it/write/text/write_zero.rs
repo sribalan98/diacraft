@@ -8,14 +8,14 @@
 use diacraft_doc::TextPart;
 use diacraft_odg::{SaveNote, WriteError, Written};
 
-use crate::drawing::Drawing;
-use crate::write_core::{Case, Open, Saver, open, open_bytes, part, real};
-use crate::write_runs::{chars, chars_of, set_parts, set_row, shape, the_shape};
+use crate::support::drawing::Drawing;
+use crate::write::plan::write_core::{Case, Open, Saver, open, open_bytes, part, real};
+use crate::write::text::write_runs::{chars, chars_of, set_parts, set_row, shape, the_shape};
+
 // ----------------------------------------------------------------------------------------------------------------------------------------
 // Random paragraphs with elements, random edits: what the writer gives holds the properties, or it is refused in words.
 
 use proptest::prelude::*;
-
 
 /// The text style `T1` of the files that already have one: bold.
 const T1: &str = r#"<style:style style:name="T1" style:family="text"><style:text-properties fo:font-weight="bold"/></style:style>"#;
@@ -291,7 +291,7 @@ fn the_common_prefix_is_taken_before_the_common_suffix() {
 
 #[test]
 fn the_echo_control_fails_every_vector() {
-    crate::write_core::echo_control(&VECTORS);
+    crate::write::plan::write_core::echo_control(&VECTORS);
 }
 
 /// Saves `inner` as the content of the shape's text after the edit `f`, and gives the text of the saved shape.
@@ -522,10 +522,9 @@ fn a_soft_page_break_between_paragraphs_stays_with_the_paragraph_after_it() {
     holds(&real, &o, &w);
 }
 
-/// Two faults of the retext that the random test of R10 found in the code the elements share (the first read back as a refusal of the bytes made, the second too;
-/// neither dropped a character unsaid): an edit spliced into one run of raw text left the white space after it read another way when the edit took the text that
-/// stood before it (the plain space after a bookmark became the paragraph's leading space and was dropped), and a `text:span` kept as its bytes began with a plain space
-/// that the text before it no longer made one space of.
+/// Two edits that change how the white space after them is read. An edit spliced into one run of raw text may take the text before a plain space (the
+/// space after a bookmark would become the paragraph's leading space and be dropped): the paragraph is written whole. A `text:span` may begin with a
+/// plain space that the text before it no longer makes one space of: the span is not kept as its bytes. (The random test of R10 makes both.)
 #[test]
 fn an_edit_that_takes_the_text_before_a_plain_space_is_written_whole_and_a_span_that_starts_with_a_space_is_not_kept() {
     // `a`, a bookmark, a plain space and a counted one: the model is `a` and three spaces. `a` taken out: the spaces are the paragraph's leading ones, so each is
@@ -1013,9 +1012,9 @@ fn lo_fixtures() {
             // What the file is before our save.
             std::fs::write(format!("{dir}/in_{frame}_{name}.odg"), d.bytes()).unwrap();
             let mut o = open(&d);
-            let id = crate::write_runs::id_of(&o.doc);
+            let id = crate::write::text::write_runs::id_of(&o.doc);
             bold(&mut o, 1);
-            crate::write_core::shape_mut(&mut o.doc, 0, id).text =
+            crate::write::plan::write_core::shape_mut(&mut o.doc, 0, id).text =
                 Some(std::sync::Arc::new(diacraft_doc::Text { parts: parts.clone(), ..Default::default() }));
             match real(&o.doc, &o.bytes, &o.index) {
                 Ok(w) => {

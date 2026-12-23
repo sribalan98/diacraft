@@ -5,8 +5,8 @@
 use diacraft_doc::{Document, OdfRun, RawElement, RawNode, Shape};
 use diacraft_odg::{Limits, OdgError, SaveNote, WriteOptions, read, write_with};
 
-use crate::build::{DRAWING, package};
-use crate::drawing::Drawing;
+use crate::support::build::{DRAWING, package};
+use crate::support::drawing::Drawing;
 
 const ZZ: &str = "urn:example:keptns:zz";
 const XLINK: &str = "http://www.w3.org/1999/xlink";
@@ -16,6 +16,7 @@ const AUTO: &str = r#"<style:style style:name="T1" style:family="text"><style:te
 // ---------------------------------------------------------------------------------------------------------------- an earlier version's attribute
 
 const DIA: &str = "urn:app.diacraft:extension";
+
 fn drawing(shapes: &str) -> Drawing {
     Drawing::a4().auto(AUTO).page(shapes)
 }
@@ -97,6 +98,19 @@ fn an_attribute_a_shape_keeps_carries_the_declaration_beside_it() {
     assert_eq!(raw.get("zz:two"), Some("2"));
 }
 
+/// **A kept attribute of an ODF namespace is not brought to the usual prefix where the file binds that prefix to something else**: the shape binds `draw` to another namespace and `d` to
+/// the drawing namespace, so `d:note` and `draw:note` stay two attributes.
+#[test]
+fn a_kept_attribute_keeps_its_prefix_where_the_usual_one_stands_for_something_else() {
+    let shape = format!(
+        r#"<d:rect xmlns:d="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0" xmlns:draw="{ZZ}" d:style-name="gr1" svg:x="1cm" svg:y="1cm" svg:width="8cm" svg:height="3cm" d:note="2" draw:note="1"/>"#
+    );
+    let doc = read_back(&drawing(&shape));
+    let raw = &first_shape(&doc).ext.get().unwrap().odf.kept.raw;
+    let all = raw.iter().collect::<Vec<_>>();
+    assert_eq!((raw.get("d:note"), raw.get("draw:note")), (Some("2"), Some("1")), "{all:?}");
+}
+
 /// **The element a run of the text holds carries the declaration** of a prefix the paragraph, the shape or the page declared: each of the three is the same element after the read.
 #[test]
 fn the_element_of_a_run_carries_the_declaration_of_a_prefix_an_element_above_made() {
@@ -153,7 +167,7 @@ fn a_prefix_the_model_holds_is_not_declared_on_the_element() {
 /// A flat drawing: the one root is the model's, and what a container below it declares is local.
 #[test]
 fn in_a_flat_drawing_the_roots_declarations_are_the_models_and_the_containers_are_local() {
-    let flat = crate::flat::Flat::of(&drawing(&rect(r#" zz:flag="1""#, r#"<zz:extra/><text:p>Hello</text:p>"#))).text();
+    let flat = crate::package::flat::Flat::of(&drawing(&rect(r#" zz:flag="1""#, r#"<zz:extra/><text:p>Hello</text:p>"#))).text();
     let by_container = flat.replace("<office:drawing>", &format!(r#"<office:drawing xmlns:zz="{ZZ}">"#));
     let doc = read(by_container.as_bytes(), &Limits::default()).unwrap().0;
     let shape = first_shape(&doc);
@@ -285,11 +299,11 @@ fn a_graphic_style_namespace_survives_on_its_attribute_and_child() {
         );
         let mut drawing = Drawing::a4().auto(&element).page(&rect("", ""));
         drawing.ns.push_str(root);
-        let opened = crate::write_core::open(&drawing);
-        let clean = crate::write_core::real(&opened.doc, &opened.bytes, &opened.index).unwrap();
+        let opened = crate::write::plan::write_core::open(&drawing);
+        let clean = crate::write::plan::write_core::real(&opened.doc, &opened.bytes, &opened.index).unwrap();
         assert!(!clean.edited && clean.bytes == opened.bytes, "{scope}: clean save");
 
-        let (bytes, notes) = save(&crate::visit_styles::through_codec(&opened.doc));
+        let (bytes, notes) = save(&crate::write::model::shapes_as_read::visit_styles::through_codec(&opened.doc));
         let xml = content(&bytes);
         let root = diacraft_container::xml::parse(xml.as_bytes()).unwrap();
         let automatic = root.child("automatic-styles").unwrap();
@@ -356,7 +370,6 @@ fn the_properties_of_a_kept_style_carry_the_declaration_of_their_attribute() {
     let content = content(&bytes);
     assert!(content.contains(r#"xmlns:zz="urn:example:keptns:zz""#) && content.contains(r#"zz:keep="1""#), "{content}");
 }
-
 
 /// The properties of the kept automatic paragraph style `P7` of the drawing whose automatic styles are `styles`, as the reader keeps them (`None` when it keeps none).
 fn kept_paragraph_properties(styles: &str) -> Option<RawElement> {

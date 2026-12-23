@@ -1,6 +1,10 @@
+//! The first shape with each `ID` in one part (in document order: a group before its members), kept as each shape's parent and place so that the memory does not grow with the depth of the tree.
 
-/// No parent: a top-level shape.
-const NO_PARENT: u32 = u32::MAX;
+use std::collections::HashMap;
+
+use diacraft_doc::{MAX_SHAPE_DEPTH, PathEntry, ShapeList};
+
+use super::{CHARGE_EVERY, Charge};
 
 /// The most shapes an index holds; past it the later shapes of a part are not found by a formula. A project rule: it bounds the index of
 /// a hostile part at about 64 MB, and is far above the 1,000,000 shapes `doc` allows a page (`MAX_SHAPES_PER_PAGE` is checked at the
@@ -10,7 +14,7 @@ pub(crate) const MAX_INDEXED_SHAPES: usize = 4_000_000;
 /// The first shape with each `ID` in one part (in document order: a group before its members), kept as each shape's parent and place
 /// so that the memory does not grow with the depth of the tree.
 pub(crate) struct ShapeIndex {
-    entries: Vec<Entry>,
+    entries: Vec<PathEntry>,
     by_id: HashMap<u32, u32>,
 }
 
@@ -20,7 +24,7 @@ impl ShapeIndex {
     pub(crate) fn build(list: &ShapeList, charge: Charge<'_>) -> ShapeIndex {
         let mut index = ShapeIndex { entries: Vec::new(), by_id: HashMap::new() };
         // The shape list being walked at each level, the entry of the shape it belongs to, and the next place to visit.
-        let mut stack: Vec<(u32, &ShapeList, usize)> = vec![(NO_PARENT, list, 0)];
+        let mut stack: Vec<(u32, &ShapeList, usize)> = vec![(PathEntry::NO_PARENT, list, 0)];
         let mut uncharged = 0usize;
         while let Some(top) = stack.last_mut() {
             let (parent, shapes, next) = (top.0, top.1, top.2);
@@ -32,8 +36,8 @@ impl ShapeIndex {
             if index.entries.len() >= MAX_INDEXED_SHAPES {
                 break;
             }
-            let me = u32::try_from(index.entries.len()).unwrap_or(NO_PARENT);
-            if me == NO_PARENT {
+            let me = u32::try_from(index.entries.len()).unwrap_or(PathEntry::NO_PARENT);
+            if me == PathEntry::NO_PARENT {
                 break;
             }
             uncharged += 1;
@@ -43,7 +47,7 @@ impl ShapeIndex {
                 }
                 uncharged = 0;
             }
-            index.entries.push(Entry { parent, at: u32::try_from(next).unwrap_or(u32::MAX) });
+            index.entries.push(PathEntry { parent, at: u32::try_from(next).unwrap_or(u32::MAX) });
             // A deleted-member marker is no shape to find.
             if !shape.del {
                 index.by_id.entry(shape.id).or_insert(me);
@@ -60,21 +64,6 @@ impl ShapeIndex {
 
     /// The path of the first shape with this `ID`: the place of each shape on the way down from the top level.
     pub(crate) fn path(&self, id: u32) -> Option<Vec<u32>> {
-        let mut entry = *self.by_id.get(&id)?;
-        let mut path = Vec::new();
-        loop {
-            let found = self.entries.get(usize::try_from(entry).ok()?)?;
-            path.push(found.at);
-            if found.parent == NO_PARENT {
-                break;
-            }
-            // Parents are earlier entries, so the walk up ends; the bound is for an index not built here.
-            if path.len() > MAX_SHAPE_DEPTH {
-                return None;
-            }
-            entry = found.parent;
-        }
-        path.reverse();
-        Some(path)
+        PathEntry::path_to(&self.entries, *self.by_id.get(&id)?)
     }
 }

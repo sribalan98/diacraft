@@ -1,11 +1,45 @@
+//! The phases of adding a container: its room and id, its shape, and its place at the back of the page with its members.
+
+use std::collections::HashSet;
+use std::sync::Arc;
+
+use super::design;
+use super::fit::{Fitted, refit};
+use super::items;
+use super::membership::{Graph, underlying};
+use super::page::Page;
+use super::settings::{BAND_INCHES, DEFAULT_MARGIN_INCHES};
+use super::{Add, Added, Look, Problem, box_round, checked, locked_holder, locked_words, not_here, page_mut, refuse_frozen_holder};
+use crate::stencil::Units;
+use crate::stencil::container::designs::{self, PADDING_UNITS, Parts, UNIT_INCHES};
+use crate::stencil::container::{Side, reference};
+use diacraft_doc::{Document, MAX_SHAPES_PER_PAGE, Shape};
+
+/// A container made and ready to put on the page.
+pub(super) struct ContainerParts {
+    id: u32,
+    style: Look,
+    members: Vec<u32>,
+    shape: Shape,
+    highest: u32,
+}
+
+/// Refuses a page without room for a container and gives the id it takes.
+pub(super) fn room_and_id(style: Look, highest: u32, count: usize, above: u32) -> Result<u32, Problem> {
     // A design is the group and its members.
     let made_shapes = style.design().map_or(1, |d| 1 + designs::part_names(d).len());
     if count.saturating_add(made_shapes) > MAX_SHAPES_PER_PAGE {
         return Err(Problem::failed(format!("a page holds at most {MAX_SHAPES_PER_PAGE} shapes")));
     }
+    highest.max(above).checked_add(1).ok_or_else(|| Problem::failed("no shape ids are left on the page"))
+}
+
+/// Makes the container's shape, its members and the box round them.
+pub(super) fn make_container(doc: &Document, page: u32, req: &Add<'_>, id: u32, style: Look) -> Result<ContainerParts, Problem> {
     // A classifier list that is put in the container takes its items with it.
     let members = items::with_items(doc, page, req.around)?;
     let side = style.design().map_or(Side::Top, |d| d.side);
+    let units = Units::of_page(doc, page);
     let (k, margin, round) = {
         let p = Page::read(doc, page)?;
         for m in &members {
@@ -39,6 +73,21 @@
             ((cx, cy), (w, h))
         }
     };
+    let mut ids = design::Ids::above(id);
+    let shape = match style {
+        Look::Older(style) => {
+            let made = crate::stencil::container::Made {
+                id,
+                centre,
+                size,
+                style,
+                side,
+                band: BAND_INCHES * k,
+                margin,
+                resize: super::settings::Resize::Expand.number(),
+                heading: req.heading,
+            };
+            let mut shape = crate::stencil::container::container_shape(&made);
             if let Some(reference) = reference::of(style.id) {
                 reference.dress(&mut shape, size, units);
             }
@@ -48,6 +97,17 @@
             &Parts { design: d, group: id, side, size, scale: k, ids: &[] },
             centre,
             margin,
+            super::settings::Resize::Expand.number(),
+            req.heading,
+            &mut ids,
+        )?,
+    };
+    Ok(ContainerParts { id, style, members, shape, highest: ids.highest() })
+}
+
+/// Puts the container at the back of the page, joins its members to it and fits the container over it.
+pub(super) fn insert_container(doc: &mut Document, page: u32, parts: ContainerParts) -> Result<Added, Problem> {
+    let ContainerParts { id, style, members, shape, highest } = parts;
     // At the back, behind what it holds (and behind everything else: a container is a background frame).
     page_mut(doc, page)
         .ok_or_else(|| Problem::failed("the page went away"))?
@@ -62,6 +122,7 @@
         let mut graph = Graph::new();
         // The shapes leave the containers they were in, a container's list once, and join the new one.
         let mut by_old: Vec<(u32, Vec<u32>)> = Vec::new();
+        let mut at: std::collections::HashMap<u32, usize> = std::collections::HashMap::new();
         for m in &members {
             for c in graph.containers_of(&p, *m)? {
                 let place = *at.entry(c).or_insert_with(|| {
@@ -93,3 +154,5 @@
         None => Fitted::default(),
     }
     .passed(passed);
+    Ok(Added { id, members, style: style.id(), inside, fitted: fitted.resized, locked: fitted.locked, highest })
+}

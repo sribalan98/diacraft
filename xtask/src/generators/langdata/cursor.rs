@@ -1,3 +1,9 @@
+//! A cursor over the cleaned text, with the line of any place in it.
+
+/// A cursor over the cleaned text, with the line of any place in it.
+pub(super) struct Cursor<'a> {
+    pub(super) text: &'a str,
+    pub(super) at: usize,
 }
 
 impl<'a> Cursor<'a> {
@@ -5,6 +11,7 @@ impl<'a> Cursor<'a> {
         self.text.get(..at).map_or(1, |before| before.bytes().filter(|&b| b == b'\n').count() + 1)
     }
 
+    pub(super) fn fail(&self, at: usize, what: &str) -> String {
         format!("locmap.cpp: line {}: {what}", self.line(at))
     }
 
@@ -16,6 +23,12 @@ impl<'a> Cursor<'a> {
         self.at += self.rest().len() - self.rest().trim_start().len();
     }
 
+    pub(super) fn peek(&mut self) -> Option<char> {
+        self.skip_space();
+        self.rest().chars().next()
+    }
+
+    pub(super) fn expect(&mut self, wanted: char, context: &str) -> Result<(), String> {
         if self.peek() == Some(wanted) {
             self.at += wanted.len_utf8();
             Ok(())
@@ -25,6 +38,7 @@ impl<'a> Cursor<'a> {
     }
 
     /// Reads up to (not including) `stop`, at most `cap` bytes.
+    pub(super) fn until(&mut self, stop: char, cap: usize, context: &str) -> Result<&'a str, String> {
         self.skip_space();
         let rest = self.rest();
         let end = rest.find(stop).filter(|&end| end <= cap).ok_or_else(|| self.fail(self.at, &format!("expected `{stop}` {context}")))?;
@@ -33,4 +47,3 @@ impl<'a> Cursor<'a> {
         Ok(token)
     }
 }
-

@@ -1,5 +1,5 @@
-//! The menus of the Shapes window: **More Shapes**, the stencil title's right-click menu
-//! The master's and the menu of the pane that Alt+Spacebar opens.
+//! The menus of the Shapes window: **More Shapes**, the stencil title's right-click menu,
+//! the master's and the menu of the pane that Alt+Spacebar opens.
 //!
 //! **A command DiaCraft does not have yet is drawn disabled, in its place** (and -21). The menus' items answer what the person
 //! chose, and the window does it after the menu is drawn.
@@ -8,12 +8,12 @@ use egui::{CornerRadius, Painter, Pos2, Rect, Response, Sense, Stroke, Ui, pos2,
 
 use crate::app::DiacraftApp;
 use crate::help::ScreenTips as _;
-use crate::inner_window::Window;
 use crate::state::StripList;
 use crate::stencils::tree::{self, Folder, Offered};
 use crate::stencils::{AvailableStencil, Kind, StencilInfo};
-use crate::theme::{self, Tokens, size};
-use crate::widgets::{self, label_colour, paint_button_bg};
+use crate::window::inner_window::Window;
+use crate::window::theme::{self, Tokens, size};
+use crate::window::widgets::{self, label_colour, paint_button_bg};
 
 /// The rounding of a row of the window's lists.
 pub(super) const ROUND: CornerRadius = CornerRadius::same(6);
@@ -68,6 +68,8 @@ pub(super) enum TitleChoice {
     Reset,
     Float,
     Close,
+}
+
 impl MoreChoice {
     /// Whether the menu stays open after the choice: a stencil's row opens or closes it and leaves More Shapes and its submenus open; Open Stencil, which asks
     /// for a file, and a title row of the strip's menu, which shows a stencil, close it.
@@ -382,13 +384,12 @@ fn kept_row(ui: &mut Ui, t: &Tokens, label: &str, marks: Marks, key: (&str, &str
 }
 
 /// A row's look and its name: the ring of the keyboard, the check mark, the words and the chevron.
-fn paint_row(ui: &mut Ui, t: &Tokens, label: &str, enabled: bool, marks: Marks, rect: Rect, resp: &Response) {
+fn paint_row(ui: &Ui, t: &Tokens, label: &str, enabled: bool, marks: Marks, rect: Rect, resp: &Response) {
     widgets::name_button(resp, enabled, label);
     paint_button_bg(ui, rect, resp, enabled, false, t, 3);
     let c = mark_centre(rect);
     if marks.checked {
-        ui.painter().line_segment([c + vec2(-4.0, 0.0), c + vec2(-1.0, 3.0)], Stroke::new(1.5, t.accent));
-        ui.painter().line_segment([c + vec2(-1.0, 3.0), c + vec2(5.0, -4.0)], Stroke::new(1.5, t.accent));
+        widgets::paint_tick(ui.painter(), c, 1.0, Stroke::new(1.5, t.accent));
     } else if marks.holds {
         ui.painter().circle_filled(c, HOLDS_DOT, t.accent);
     }
@@ -428,6 +429,4 @@ pub(super) fn chevron_right(painter: &Painter, c: Pos2, s: f32, colour: egui::Co
 fn line(ui: &mut Ui, t: &Tokens) {
     let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 7.0), Sense::hover());
     ui.painter().hline(r.left() + 6.0..=r.right() - 6.0, r.center().y, Stroke::new(1.0, t.separator));
-}
-
 }

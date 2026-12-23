@@ -7,7 +7,7 @@ site: no
 ---
 Every shape you drop from a stencil is an instance of a master that the drawing keeps. The Document Stencil lists those masters, and two commands rename or delete one. The same commands change the masters of a stencil of your own, which you make, edit, save and close with the commands further down.
 
-In DiaCraft 0.2.8 these are commands for the command line and for agents. The window's menus for them come in DiaCraft 0.3.1: see [What is not available yet](#not-yet).
+These are commands for the command line and for agents. The window has no menus for them: see [Run the commands](#not-yet).
 
 ## The Document Stencil {#document}
 
@@ -15,7 +15,7 @@ The Document Stencil is the stencil of the masters your drawing holds. It is mad
 
 - It lists the masters in the order the drawing keeps them.
 - A hidden master is left out. A hidden master that a shape uses as a fill pattern, a line pattern or a line end is listed, because you can choose it.
-- Its id is `document`. Give that id to the commands that take a stencil: [Drop Shape](cmd:shape.drop) drops an instance of one of its masters, and no master is brought in or matched, because the drawing has it.
+- Its id is `document`. Give that id to the commands that take a stencil. [Drop Shape](cmd:shape.drop) then drops an instance of one of its masters, and brings in or matches no master.
 - A list of stencils shows it only when you ask for it, and shows it first. With no drawing open it is not listed.
 
 The Document Stencil is always open for editing. A stencil that comes with DiaCraft cannot be changed. Save As makes a copy of it that you can edit.
@@ -27,7 +27,7 @@ The Document Stencil is always open for editing. A stencil that comes with DiaCr
 - A name is 1 to 255 characters, with no control character such as a tab or a new line.
 - No other master of the stencil may have the name, in any case. **star** is taken when the drawing has a master **Star**. A hidden master counts.
 - The new name is written as the master's name, and as its universal name too when the two were the same. A master whose universal name differs keeps that name.
-- A master keeps its universal name when something names the master by it: a custom fill, line, line end or colour set that a shape, a style, a page or the drawing's own sheet asks for by name. Renaming it would break that link, so only the name you see changes.
+- A master keeps its universal name when something names the master by it, such as a custom fill, line, line end or colour set. Renaming it would break that link, so only the name you see changes.
 - A `USE` can find a master by its name when the master has no universal name. DiaCraft then writes the old name as the universal name, so the `USE` still finds the master. Another master that holds that name stops this, and the rename is refused.
 - A master with another universal name that a `USE` finds by its name is refused. Change that `USE` to the universal name, then rename the master.
 - Shapes that are instances of the master keep their own names.
@@ -38,7 +38,11 @@ If the name breaks a rule, DiaCraft says which one and changes nothing.
 
 [Delete Master](cmd:master.delete) takes masters out of the drawing. Name one or up to 256 in one call. The call is one undo step, named **Delete Master**, and undo brings the masters back as they were.
 
-A master that is used stays. DiaCraft says what uses it, as in "Box is used by 12 shapes in this drawing: delete them first". The count includes shapes in groups and on every page, and shapes inside other masters. A style, a page, another master or the drawing's own sheet that names the master counts too: a pattern or a line end, a colour set of a page, a data graphic, and any cell that holds a `USE` of it, in any letter case and inside a longer formula.
+A master that is used stays. DiaCraft says what uses it, as in "Box is used by 12 shapes in this drawing: delete them first".
+
+- The count includes shapes in groups and on every page, and shapes inside other masters.
+- A style, a page, another master or the drawing's own sheet that names the master counts too. It may name it as a pattern, a line end, a page's colour set or a data graphic.
+- So does any cell that holds a `USE` of it, in any letter case and inside a longer formula.
 
 If one master of the call is used, or is not in the drawing, nothing is deleted. The saved file holds no part for a master that was deleted. A call that names many masters lists the drawing once, not once for each master.
 
@@ -107,15 +111,23 @@ If another open stencil stands on that file, DiaCraft asks you to close it first
 
 ## Copies of DiaCraft's stencils {#copies}
 
-A stencil that comes with DiaCraft cannot be changed, but Save Stencil As makes a copy of it that you can edit: give it the stencil's id and a path. The copy holds the masters a drop would make, in the units of your drawing, except masters that are not a shape (a report, a built group such as a swimlane). The answer counts them. The copy then opens as a stencil file, read only, called by the original's title, and the original stays open. A stencil file that is open and read only is copied the same way. A stencil with more than 4,096 masters you can see is not copied: DiaCraft says so and writes no file. Edit Stencil makes the copy editable.
+A stencil that comes with DiaCraft cannot be changed, but Save Stencil As makes a copy of it that you can edit. Give it the stencil's id and a path. A stencil file that is open and read only is copied the same way.
+
+- The copy holds the masters a drop would make, in the units of your drawing. Masters that are not a shape, such as a report or a swimlane, are left out, and the answer counts them.
+- The copy then opens as a stencil file, read only, called by the original's title. The original stays open. Edit Stencil makes the copy editable.
+- A stencil with more than 4,096 masters you can see is not copied: DiaCraft says so and writes no file.
 
 ## Close a stencil {#close}
 
 [Close Stencil](cmd:stencil.close) closes a stencil. A stencil with unsaved changes is refused, and says so. Give `discard` as true to close it and drop the changes. A stencil with a master window open is refused until the window is closed.
 
+Closing the DiaCraft window asks about each stencil you edit that has unsaved changes: **Save**, **Don't Save** or **Cancel**. See [Save a drawing](topic:save-a-drawing#unsaved).
+
 ## Undo in a stencil {#undo}
 
-Each stencil that is open for editing has its own undo history. A master command in it is a step of that history, and not of the drawing's. Run [Run in Document](cmd:document.run) with the document `stencil:` and the stencil's id, and the command `edit.undo` or `edit.redo`. The list of stencils is made again after the step, so a renamed master has its old name back at once.
+Each stencil that is open for editing has its own undo history. A master command in it is a step of that history, and not of the drawing's.
+
+To undo or redo, run [Run in Document](cmd:document.run) with the document `stencil:` and the stencil's id, and the command `edit.undo` or `edit.redo`. The list of stencils is made again after the step, so a renamed master has its old name back at once.
 
 A new drawing or another drawing opened leaves the stencils you are editing open, with their unsaved changes.
 
@@ -123,6 +135,6 @@ A new drawing or another drawing opened leaves the stencils you are editing open
 
 A stencil file that is open is not open for editing until you run Edit Stencil on it. Until then DiaCraft says that it is not open for editing, and changes nothing. A stencil that comes with DiaCraft says that it cannot be changed, and offers Save As for a copy.
 
-## What is not available yet {#not-yet}
+## Run the commands {#not-yet}
 
-The window has no menu for the Document Stencil or for these commands. Run them from the command line, the control channel or an agent: see [Run DiaCraft from the command line](topic:use-diacraft-cli) and [Connect an AI agent over MCP](topic:agents-and-mcp). The window's menus come in DiaCraft 0.3.1.
+The window has no menu for the Document Stencil or for these commands. Run them from the command line, the control channel or an agent: see [Run DiaCraft from the command line](topic:use-diacraft-cli) and [Connect an AI agent over MCP](topic:agents-and-mcp).

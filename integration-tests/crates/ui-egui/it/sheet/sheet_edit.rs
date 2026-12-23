@@ -3,14 +3,14 @@
 //! The design is the ShapeSheet window's (5.8 for the editing, 5.9 for the keys, 5.11 for the feedback) and the spec of the window is
 //! (for how a sheet is laid out, for what a typed text does, R38 for a cut text, for
 //! the keys). The window edits only through the engine's `sheet.set_cell`, one undo step each; what a test asks of the engine's own rules is what
-//! `crates/engine/tests/it/sheet_write.rs` holds, and these tests hold what the window sends, shows and keeps.
+//! `integration-tests/crates/engine/it/sheetview/sheet_write.rs` holds, and these tests hold what the window sends, shows and keeps.
 
 use diacraft_doc::RowKey;
 use diacraft_testkit::build::{DocBuilder, MasterBuilder, PageBuilder, ShapeBuilder};
 use egui::{Event, Key, Modifiers, Rect};
 use serde_json::{Value, json};
 
-use crate::sheet_window::{
+use crate::sheet::sheet_window::{
     data_shape, flow_window, geometry_shape, is_drawn, labels, one_page, open_shape, overlaps, painted, rect_of, right_click, sheet, window_on,
 };
 use crate::support::{Rest, Window, click, drag, elements_named, fast_window, move_to, press, run_command};
@@ -121,7 +121,7 @@ fn fast_sheet_of(shape: ShapeBuilder) -> Window {
     w
 }
 
-// ---- typing a formula (design 5.8; of the window spec) -----------------------------------------------------------------------
+// ---- typing a formula (of the window spec) -----------------------------------------------------------------------
 
 /// V1 of the inventory: typing `3` and Enter in a Width holding `2 in` sends **one** `sheet.set_cell` with the tab's object, the cell's reference, the text and `force: true`
 /// (a formula typed in the sheet replaces a guarded one), as one undo step, and the cell shows `3 in`.
@@ -145,7 +145,7 @@ fn typing_3_and_enter_in_a_width_holding_2_in_sends_one_set_cell_with_force_and_
     assert_eq!(on(&w), "Height", "Enter moves down, as in a spreadsheet");
 }
 
-/// Census ask 5: a sketch percentage typed in the sheet is kept on a half-percent step and shown with no padding zeros, as the
+/// A sketch percentage typed in the sheet is kept on a half-percent step and shown with no padding zeros, as the
 /// reference shows `0.3` as 0.5 %, `30%` as 30 % and `0.004` as 0 %, in the Formulas view and in the Values view.
 #[test]
 fn a_sketch_percentage_typed_in_the_sheet_shows_as_the_reference_shows_it() {
@@ -272,7 +272,7 @@ fn delete_inside_an_open_edit_deletes_text_and_writes_nothing() {
     tap(&mut w, Key::Escape);
 }
 
-// ---- a refused formula (design 5.8: the fault is marked, the words are said) ----------------------------------------------------------
+// ---- a refused formula (the fault is marked, the words are said) ----------------------------------------------------------
 
 /// `1/` and Enter keeps the editor open with the fault marked and the words; the mark goes when the text changes, and the text that then parses is written.
 #[test]
@@ -326,7 +326,7 @@ fn the_refusal_of_the_command_is_said_in_the_footer_and_the_editor_stays_open() 
     assert_eq!(edit(&w), Value::Null);
 }
 
-// ---- the result while typing (design 5.8) ------------------------------------------------------------------------------------------------
+// ---- the result while typing ------------------------------------------------------------------------------------------------
 
 /// The bar's value changes as the text does, each change of the text asks `sheet.evaluate`, and nothing is written (the revision is as it was).
 #[test]
@@ -360,7 +360,7 @@ fn the_bars_live_value_changes_as_the_text_does_and_the_revision_does_not() {
     assert_eq!(sheet(&w)["work"]["evaluations"].as_u64().unwrap(), work, "a still frame does not evaluate again");
 }
 
-// ---- copy and paste a formula (design 5.8) -----------------------------------------------------------------------------------------------
+// ---- copy and paste a formula -----------------------------------------------------------------------------------------------
 
 #[test]
 fn ctrl_c_and_ctrl_v_copy_a_formula_from_one_cell_to_another() {
@@ -406,7 +406,7 @@ fn ctrl_z_shows_the_old_formula_and_ctrl_y_the_new_one() {
     assert_eq!(shown(&w, "Width"), "3 in");
 }
 
-// ---- the marks of what a commit worked out again (design 5.11) ------------------------------------------------------
+// ---- the marks of what a commit worked out again ------------------------------------------------------
 
 /// `LocPinX` reads Width: it has the changed mark after a write of Width, the footer says how many cells were worked out again, and the mark goes at the next commit. No timer.
 #[test]
@@ -456,7 +456,7 @@ fn the_footer_names_a_cell_that_now_reads_an_error() {
     assert!(!footer(&w).contains("Width now reads"), "a move of the selection says where the cell comes from instead: {}", footer(&w));
 }
 
-// ---- the keyboard (design 5.9) ------------------------------------------------------------------------------------------
+// ---- the keyboard ------------------------------------------------------------------------------------------
 
 /// A plain shape's Shape Transform lays its ten cells out as name and value pairs in three columns filled down each in turn: Width, Height, Angle; PinX, PinY, LocPinX,
 /// LocPinY; FlipX, FlipY, ResizeMode. The arrows move one cell, up and down in a column, left and right in a line, and on across the sections.
@@ -614,7 +614,7 @@ fn the_drawings_keys_stand_aside_while_the_sheet_has_the_focus() {
     assert!(w.state().session().document().unwrap().find_shape(diacraft_doc::Owner::Page(1), process).is_none(), "now Delete deleted the shape");
 }
 
-// ---- the keys inside an edit (design 5.9) ----------------------------------------------------------------------------------------------
+// ---- the keys inside an edit ----------------------------------------------------------------------------------------------
 
 /// In typing mode the arrows commit and move; in F2 mode they move the caret; Tab commits and moves right; Enter commits; Escape cancels.
 #[test]
@@ -648,7 +648,7 @@ fn in_typing_mode_the_arrows_commit_and_move_and_in_f2_mode_they_move_the_caret(
     assert_eq!(on(&w), "FlipY", "Tab commits and moves right: PinY's neighbour in its line");
 }
 
-// ---- the bar and its buttons (design 5.2, 5.8) --------------------------------------------------------------------------------------
+// ---- the bar and its buttons --------------------------------------------------------------------------------------
 
 /// The buttons before the bar's text are greyed while nothing is edited and work while a cell is: Accept commits and stays on the cell, Cancel sends nothing. A press in the bar
 /// begins an edit of the formula's text there.
@@ -873,7 +873,7 @@ fn a_row_name_is_red_when_the_rows_formula_has_an_error() {
     assert!(ink("Prop.Good").is_some(), "{rows}");
 }
 
-// ---- the window command (design 7.8) ---------------------------------------------------------------------------------------------------
+// ---- the window command ---------------------------------------------------------------------------------------------------
 
 /// `window.sheetEdit` drives the editor as a person would, from the control channel: it begins an edit on the selected cell, types the text, commits or cancels, and the answer
 /// says what the command answered.
@@ -960,7 +960,7 @@ fn an_open_edit_comes_to_rest_and_stays_inside_the_window_at_every_width() {
     }
 }
 
-// ---- the sheet's menu (design 5.12: Formulas and Values) --------------------------------------------------------------------------------
+// ---- the sheet's menu (Formulas and Values) --------------------------------------------------------------------------------
 
 /// A right click on a cell selects it and opens the sheet's menu; its two check boxes turn the View group's toggles through `window.sheetView`, the menu closes on an item, and the
 /// last one on cannot go off (the command says so in the notice).
@@ -1006,7 +1006,7 @@ fn a_row_name_too_long_for_its_column_is_cut_at_the_left_and_a_short_one_sits_at
     assert!(column.right() - (cost.3 + cost.2) < 12.0, "a short name ends at the column's right edge: {cost:?} in {column:?}");
 }
 
-// ---- the drawing and the sheet together (design 5.11) ------------------------------------------------------------------------------------
+// ---- the drawing and the sheet together ------------------------------------------------------------------------------------
 
 /// A move in the drawing changes `PinX` on the open sheet at once, and a cell typed in the sheet redraws the drawing: both read the one document.
 #[test]

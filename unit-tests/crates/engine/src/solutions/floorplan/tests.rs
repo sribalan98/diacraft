@@ -1,6 +1,5 @@
 //! The floor-plan behaviours against and the rules of the Building Plan specs they build (item 5),
 //! through the commands a person's program runs, on a metric page at 1:100 as the Floor Plan template has it. Lengths here are millimetres of the drawing unless they say otherwise.
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -16,6 +15,8 @@ use crate::stencil::find_master;
 const SCALE: f64 = 100.0;
 /// Millimetres a test allows a length to be out by.
 const NEAR_MM: f64 = 1.0e-3;
+
+// ---- round trips ---------------------------------------------------------------------------------------------------------------------
 
 /// A scratch folder under `TMPDIR`, removed on drop.
 struct Dir(std::path::PathBuf);
@@ -464,7 +465,6 @@ fn maps_dim_add_a_dimension_ties_one_to_the_wall_and_a_length_typed_into_it_resi
     near(mm(number(&s, w, "Width")), 4000.0, "words are no length");
 }
 
-// ---- round trips ---------------------------------------------------------------------------------------------------------------------
 #[test]
 fn a_door_in_a_wall_is_saved_and_read_back_in_each_format() {
     for format in ["diacraft", "vsdx", "odg"] {
@@ -526,4 +526,80 @@ fn union_is_refused_for_a_space_with_a_section_of_more_rows_than_an_area_is_read
         assert!(e.contains("Geometry") && e.contains("rows") && e.contains(&victim.to_string()) && e.contains("nothing was changed"), "{e}");
         assert_eq!(s.document().cloned(), before, "the sections and the other space are kept");
     }
+}
+
+/// The rules that follow an edit of a wall or a door (`follow`) read the floor-plan shapes of the page: each shape is looked up on the page a bounded
+/// number of times, so an edit of one door on a page of a file that holds thousands of doors costs what the page holds and not the doors times the page.
+#[test]
+fn an_edit_of_one_door_on_a_page_of_many_doors_looks_each_shape_of_the_page_up_a_bounded_number_of_times() {
+    const COPIES: u32 = 1_500;
+    let mut s = plan();
+    wall(&mut s, (0.0, 0.0), (8_000.0, 0.0));
+    let door = drop_at(&mut s, "walls-doors-windows", "walls-doors-windows.door", (4_000.0, 0.0));
+    let mut before = s.document().unwrap().clone();
+    let at = before.find_shape(Owner::Page(1), door).unwrap();
+    let shape: diacraft_doc::Shape = (**before.shape(&at).unwrap()).clone();
+    let page = crate::draw::page_mut(&mut before, 1).unwrap();
+    for k in 0..COPIES {
+        let mut copy = shape.clone();
+        copy.id = 100_000 + k;
+        page.push_shape(std::sync::Arc::new(copy));
+    }
+    let shapes = u64::try_from(before.page(1).unwrap().shapes.len()).unwrap();
+    // The edit: the first door is written again, as a move of it writes it.
+    let mut after = before.clone();
+    let _ = crate::draw::shape_mut(&mut after, 1, &at.path).unwrap();
+    diacraft_doc::work::reset();
+    super::follow(&mut after, &before).unwrap();
+    let visits = diacraft_doc::work::finds_visited();
+    let linear = 64 * shapes;
+    assert!(
+        visits <= linear,
+        "the rules after an edit of one door of {} on a page of {shapes} shapes visited {visits} shapes looking them up, more than {linear}",
+        COPIES + 1
+    );
+}
+
+// ---- when the walls are drawn again ------------------------------------------------------------------------------------------------
+
+#[test]
+fn a_door_given_another_text_leaves_the_walls_as_drawn() {
+    let mut s = plan();
+    wall(&mut s, (0.0, 0.0), (4000.0, 0.0));
+    let door = drop_at(&mut s, "walls-shell-structure", "walls-shell-structure.door", (2000.0, 0.0));
+    let drawn_again = |before: &diacraft_doc::Document, s: &Session| {
+        let after = s.document().unwrap();
+        super::kinds::page_changed(after, before, 1, &super::kinds::masters_of(after))
+    };
+    let before = s.document().unwrap().clone();
+    run(&mut s, "shape.set_text", json!({"id": door, "text": "D1", "page": 1}));
+    assert!(!drawn_again(&before, &s), "nothing the walls are drawn from changed");
+    let before = s.document().unwrap().clone();
+    run(&mut s, "shape.move", json!({"ids": [door], "dx": paper(500.0), "dy": 0.0, "page": 1}));
+    assert!(drawn_again(&before, &s), "the door opens its wall in another place");
+}
+
+#[test]
+fn a_line_colour_given_to_one_wall_works_out_no_wall() {
+    let mut s = plan();
+    let first = wall(&mut s, (0.0, 0.0), (4000.0, 0.0));
+    wall(&mut s, (0.0, 3000.0), (4000.0, 3000.0));
+    crate::tally::draw::reset();
+    run(&mut s, "shape.format", json!({"ids": [first], "line": "#cc0000", "page": 1}));
+    assert_eq!(crate::tally::draw::walls_worked(), 0, "no wall is drawn from its line colour");
+    crate::tally::draw::reset();
+    run(&mut s, "shape.move", json!({"ids": [first], "dx": 0.0, "dy": paper(500.0), "page": 1}));
+    assert_eq!(crate::tally::draw::walls_worked(), 2, "a wall moved draws the page's walls again");
+}
+
+#[test]
+fn doors_pasted_onto_a_page_are_looked_for_in_one_walk_of_the_page_as_it_was() {
+    let mut s = plan();
+    wall(&mut s, (0.0, 0.0), (20_000.0, 0.0));
+    let doors: Vec<u32> =
+        (0..8).map(|k| drop_at(&mut s, "walls-shell-structure", "walls-shell-structure.door", (1000.0 + 2000.0 * f64::from(k), 0.0))).collect();
+    run(&mut s, "edit.copy", json!({"ids": doors, "page": 1}));
+    crate::tally::draw::reset();
+    run(&mut s, "edit.paste", json!({"page": 1}));
+    assert_eq!(crate::tally::draw::old_page_walks(), 1, "one walk for all eight doors");
 }

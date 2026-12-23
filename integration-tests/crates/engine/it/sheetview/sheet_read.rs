@@ -1,7 +1,6 @@
 //! Reading a sheet: `sheet.read`, `sheet.cell`, `sheet.sections` and `sheet.evaluate`, and the `sheetview` module under them.
 //!
-//! The spec is (for the order and the sections, for the texts of values) and the design of
-//! the window (section 6 for the budgets and 7.1 to 7.3 for the commands). A cost is held to a count,
+//! The spec is (for the order and the sections, for the texts of values). A cost is held to a count,
 //! never to a time.
 
 use diacraft_doc::{Cell, CellAddr, Document, FormulaSlot, Owner, Resolver, RowKey, ShapeRef, ShapeType, SheetRef, Value as Held};
@@ -87,7 +86,7 @@ fn id_of(answer: &Value) -> u32 {
 
 // ---- a shape's sheet ----------------------------------------------------------------------------------------------------------
 
-/// Of the inventory: a dropped Process shape's sheet lists Shape Transform first, with the cells in the order the window lays them out, `PinX` its own
+/// V3 of the inventory: a dropped Process shape's sheet lists Shape Transform first, with the cells in the order the window lays them out, `PinX` its own
 /// and `Width` its master's, until it is resized.
 #[test]
 fn a_dropped_process_shapes_sheet_lists_shape_transform_first_with_pinx_local_and_width_inherited_until_it_is_resized() {
@@ -483,7 +482,7 @@ fn an_answer_stops_at_eight_mebibytes_of_text_and_says_there_is_more() {
     assert_eq!(sheetview::MAX_ANSWER_BYTES, 8 * 1024 * 1024);
 }
 
-/// An outline lists at most the lines it is given (design 6: 1,000,000 by default, here 400): a section past it lists the rows that fit and a note, and a section after it
+/// An outline lists at most the lines it is given (1,000,000 by default, here 400): a section past it lists the rows that fit and a note, and a section after it
 /// lists none, says how many it holds and is not merged.
 #[test]
 fn an_outline_past_its_budget_lists_the_rows_that_fit_with_a_note_and_leaves_later_sections_unmerged() {
@@ -715,7 +714,7 @@ fn sheet_cell_reads_one_cell_by_its_reference_with_its_kind_class_default_and_th
 
 // ---- sections --------------------------------------------------------------------------------------------------------------------
 
-/// V6 of the inventory: Shape Transform cannot be deleted; what Insert Section offers is what the rules of allow, less what the shape has.
+/// V6 of the inventory: Shape Transform cannot be deleted; what Insert Section offers is what the rules of the sections allow, less what the shape has.
 #[test]
 fn sheet_sections_says_what_insert_section_and_delete_section_offer() {
     let shape =
@@ -793,7 +792,7 @@ fn sheet_evaluate_works_a_formula_out_on_the_sheet_and_leaves_the_revision_as_it
     assert_eq!(snapshot(&s), before);
 }
 
-/// The brief's note: `1+` is `unexpected_end` and not `expected_operand`, and the words cover both, with the offset in the text as typed.
+/// `1+` is `unexpected_end` and not `expected_operand`, and the words cover both, with the offset in the text as typed.
 #[test]
 fn sheet_evaluate_reports_a_parse_error_with_its_kind_its_offset_in_the_typed_text_and_words() {
     let mut s = blank_session();
@@ -818,7 +817,7 @@ fn sheet_evaluate_reports_a_parse_error_with_its_kind_its_offset_in_the_typed_te
 
 #[test]
 fn sheet_evaluate_stops_at_its_budget_and_says_so_and_never_hangs_on_a_long_chain() {
-    // A chain of 10,000 cells each reading the one before: the text that reads the end of it is worked out with a step budget, and the answer says when it ran out.
+    // A chain of 10,000 cells each reading the one before: the text that reads the end of it takes the values held, within the step budget.
     let mut shape = ShapeBuilder::new(10);
     let user = |k: u32| CellAddr::in_row("User", None, RowKey::name(&format!("C{k}")), "Value");
     shape = shape.set(user(0), Cell::constant(Held::from_text("1")));
@@ -828,15 +827,27 @@ fn sheet_evaluate_stops_at_its_budget_and_says_so_and_never_hangs_on_a_long_chai
     let mut s = one_shape(shape);
     let before = snapshot(&s);
     let reached = run(&mut s, "sheet.evaluate", json!({"id": 10, "formula": "User.C9999"}));
-    assert!(reached["budget_exhausted"] == false || reached["budget_exhausted"] == true);
+    assert_eq!(reached["budget_exhausted"], false, "{reached}");
     assert!(reached["steps"].as_u64().unwrap() <= sheetview::EVALUATE_STEPS, "{reached}");
-    if reached["budget_exhausted"] == false {
-        assert_eq!(reached["value"], json!(10_000.0));
-    }
+    assert_eq!(reached["value"], json!(10_000.0), "{reached}");
     // A text of many names costs its length in steps and stops at the budget.
     let many = vec!["Width"; 10_000].join("+");
     let wide = run(&mut s, "sheet.evaluate", json!({"id": 10, "formula": many}));
     assert!(wide["steps"].as_u64().unwrap() <= sheetview::EVALUATE_STEPS, "{wide}");
+    assert_eq!(snapshot(&s), before);
+}
+
+#[test]
+fn sheet_evaluate_reports_a_text_that_passes_its_step_budget() {
+    let long = "a".repeat(60_000);
+    let shape = ShapeBuilder::new(10).set(CellAddr::in_row("User", None, RowKey::name("T"), "Value"), Cell::constant(Held::from_text(&long)));
+    let mut s = one_shape(shape);
+    let before = snapshot(&s);
+    let formula = "+LEN(UPPER(User.T))".repeat(200);
+    let reached = run(&mut s, "sheet.evaluate", json!({"id": 10, "formula": formula}));
+    assert_eq!(reached["budget_exhausted"], true, "{reached}");
+    assert_eq!(reached["worked_out"], false, "{reached}");
+    assert_eq!(reached["steps"], json!(199_064), "{reached}");
     assert_eq!(snapshot(&s), before);
 }
 

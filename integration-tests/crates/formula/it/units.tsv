@@ -1,0 +1,59 @@
+case	src	unit	per	value	expect
+every_suffix_in_any_case	IN	Inch	1.0		
+every_suffix_in_any_case	FT	Foot	12.0		
+every_suffix_in_any_case	YD	Yard	36.0		
+every_suffix_in_any_case	MI	Mile	63360.0		
+every_suffix_in_any_case	NM	NauticalMile	72913.38582677166		
+every_suffix_in_any_case	MM	Millimetre	0.03937007874015748		
+every_suffix_in_any_case	CM	Centimetre	0.39370078740157477		
+every_suffix_in_any_case	M	Metre	39.37007874015748		
+every_suffix_in_any_case	KM	Kilometre	39370.078740157485		
+every_suffix_in_any_case	DL	DrawingDefault	1.0		
+every_suffix_in_any_case	DP	PageDefault	1.0		
+every_suffix_in_any_case	PT	Point	0.013888888888888888		
+every_suffix_in_any_case	P	Pica	0.16666666666666666		
+every_suffix_in_any_case	D	Didot	0.014802027968503937		
+every_suffix_in_any_case	C	Cicero	0.17762433562204727		
+every_suffix_in_any_case	DEG	Degree	0.017453292519943295		
+every_suffix_in_any_case	RAD	Radian	1.0		
+every_suffix_in_any_case	DA	AngleDefault	1.0		
+every_suffix_in_any_case	ED	ElapsedDay	1.0		
+every_suffix_in_any_case	EH	ElapsedHour	0.041666666666666664		
+every_suffix_in_any_case	EM	ElapsedMinute	0.0006944444444444445		
+every_suffix_in_any_case	ES	ElapsedSecond	1.1574074074074073e-05		
+every_suffix_in_any_case	EW	ElapsedWeek	7.0		
+every_suffix_in_any_case	DE	DurationDefault	1.0		
+every_suffix_in_any_case	ACRE	Acre	6272640.0		
+stored_values_and_units	1 in	Inch		1.0	
+stored_values_and_units	2.54 cm	Centimetre		1.0	
+stored_values_and_units	1 ft	Foot		12.0	
+stored_values_and_units	36 pt	Point		0.5	
+stored_values_and_units	180 deg	Degree		3.141592653589793	
+stored_values_and_units	1 ew	ElapsedWeek		7.0	
+stored_values_and_units	12 eh	ElapsedHour		0.5	
+stored_values_and_units	7 ed	ElapsedDay		7.0	
+stored_values_and_units	168 eh	ElapsedHour		7.0	
+stored_values_and_units	2 DL	DrawingDefault		2.0	
+stored_values_and_units	1 ACRE	Acre		6272640.0	
+names_the_areas_by_their_longer_spellings	3 ACRES	Acre			
+names_the_areas_by_their_longer_spellings	3 acres	Acre			
+names_the_areas_by_their_longer_spellings	3 HECTARE	Hectare			
+names_the_areas_by_their_longer_spellings	3 hectares	Hectare			
+names_the_areas_by_their_longer_spellings	3 HA.	Hectare			
+names_the_areas_by_their_longer_spellings	3 EW.	ElapsedWeek			
+names_the_areas_by_their_longer_spellings	3 ed.	ElapsedDay			
+names_the_areas_by_their_longer_spellings	3 eweek	ElapsedWeek			
+names_the_areas_by_their_longer_spellings	3 eday	ElapsedDay			
+names_the_areas_by_their_longer_spellings	3 ehour	ElapsedHour			
+names_the_areas_by_their_longer_spellings	3 eminute	ElapsedMinute			
+names_the_areas_by_their_longer_spellings	3 esecond	ElapsedSecond			
+the_area_units_are_no_base_of_a_power	3 ACRE^2				(^ 3ACRE 2)
+the_area_units_are_no_base_of_a_power	3 acre^2				(^ 3ACRE 2)
+the_area_units_are_no_base_of_a_power	3 ACRES^2				(^ 3ACRE 2)
+the_area_units_are_no_base_of_a_power	3 AC^2				(^ 3ACRE 2)
+the_area_units_are_no_base_of_a_power	3 HA^2				(^ 3HA 2)
+the_area_units_are_no_base_of_a_power	3 HECTARE^2				(^ 3HA 2)
+the_area_units_are_no_base_of_a_power	3 HECTARES^2				(^ 3HA 2)
+the_area_units_are_no_base_of_a_power	3 HA.^2				(^ 3HA 2)
+the_area_units_are_no_base_of_a_power	3 ACRE^-1				(^ 3ACRE (neg 1))
+the_area_units_are_no_base_of_a_power	3 HA^2+1				(+ (^ 3HA 2) 1)

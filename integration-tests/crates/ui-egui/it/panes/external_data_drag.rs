@@ -13,7 +13,7 @@ use diacraft_ui_egui::render_worker::bundled_drawer;
 use egui::{Key, Modifiers, Pos2};
 use serde_json::{Value, json};
 
-use crate::editing::{at, frame_of, hold, key, shape_ids};
+use crate::edit::text::editing::{at, frame_of, hold, key, shape_ids};
 use crate::support::{Rest, Window, button, click, fast_window, move_to, run_command};
 
 const SIZE: [f32; 2] = [1400.0, 1000.0];
@@ -381,7 +381,7 @@ fn with_no_master_selected_rows_make_rectangles() {
     assert!(shape_ids(&w).is_empty(), "one Undo empties the page");
 }
 
-/// As census read it and the owner ruled ((a)): one row dropped on blank page space makes one linked shape with the data graphic of its data set, and the drop is one
+/// One row dropped on blank page space makes one linked shape with the data graphic of its data set, and the drop is one
 /// step of Undo with it.
 #[test]
 fn a_page_drop_shows_the_data_graphic_of_the_data_set() {
@@ -556,7 +556,7 @@ fn a_row_dragged_out_of_the_window_at_the_right_links_too() {
 #[test]
 #[ignore = "writes pictures of dragging rows to EXTDATA_DUMP, for a person to look at"]
 fn a_look_at_dragging_rows() {
-    use crate::stencils::{Textures, paint, save_png};
+    use crate::stencils::stencils::{Textures, paint, save_png};
     let dir = std::path::PathBuf::from(std::env::var_os("EXTDATA_DUMP").expect("EXTDATA_DUMP names the folder to write to"));
     for (theme, width, height) in [("light", 1400.0_f32, 1000.0_f32), ("dark", 1400.0, 1000.0), ("light", 800.0, 600.0)] {
         let (s, set) = parts_session();

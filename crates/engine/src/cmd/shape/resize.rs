@@ -1,3 +1,19 @@
+//! The resize command: the frame of one shape, or the joint box of several shapes resized as one.
+
+use serde_json::{Value, json};
+
+use super::super::params::{page_scale, required_ids, required_number, target_page};
+use super::super::snap_params::{self, Ask};
+use super::{Held, add_snap, edit_page, hold};
+use crate::Session;
+use crate::cmd::required_u32;
+use crate::draw;
+use crate::error::{Result, bad};
+use crate::snap::Axis;
+use crate::undo_label;
+
+/// Sets the frame of a shape → `{page, id}`, or with `ids` makes the joint box of several shapes a new box → `{page, resized, locked?}`.
+pub(super) fn resize(s: &mut Session, p: &Value) -> Result<Value> {
     const ID: &str = "shape.resize";
     let named = |key: &str| p.get(key).is_some_and(|v| !v.is_null());
     match (named("id"), named("ids")) {
@@ -10,6 +26,7 @@
 /// Makes the joint box of the shapes `ids` the box `x`, `y`, `width`, `height` (paper inches on the page) → `{page, resized, locked?, says?}`: how many shapes changed, and the
 /// shapes their locks left alone, with the words that say why. A resize to the box the shapes have is no undo step; one the locks leave
 /// with nothing to change fails in those words.
+pub(super) fn resize_set(s: &mut Session, p: &Value) -> Result<Value> {
     const ID: &str = "shape.resize";
     let ids = required_ids(p, "ids", ID)?;
     let (x, y) = (required_number(p, "x", ID)?, required_number(p, "y", ID)?);
@@ -62,6 +79,7 @@
         }
         let mut out = json!({ "page": page, "resized": scaled.resized });
         super::protect::note(&scaled.passed, "sized", &mut out);
+        super::super::container::note_locked(doc, page, &passed, &mut out).map_err(|p| p.into_engine(ID))?;
         Ok(((out, held), changed))
     })?;
     add_snap(&mut out, held.as_ref());
@@ -69,6 +87,7 @@
 }
 
 /// Sets the frame of one shape → `{page, id}`.
+pub(super) fn resize_one(s: &mut Session, p: &Value) -> Result<Value> {
     const ID: &str = "shape.resize";
     let id = required_u32(p, "id", ID)?;
     let (x, y) = (required_number(p, "x", ID)?, required_number(p, "y", ID)?);
@@ -119,6 +138,7 @@
             sn.holds = holds;
         }
         let mut out = json!({ "page": page, "id": id });
+        super::super::container::note_locked(doc, page, &passed, &mut out)?;
         super::protect::note(held.as_slice(), "sized as asked", &mut out);
         Ok((out, snapped.map(|snapped| Held { snapped, holding, changed: true })))
     })?;
@@ -138,4 +158,3 @@ fn snap_resize(
 ) -> Option<(crate::snap::Snapped, (f64, f64, f64, f64))> {
     crate::snap::snap_resize_ext(doc, page, read, id, sized, ask.zoom, ask.extras())
 }
-

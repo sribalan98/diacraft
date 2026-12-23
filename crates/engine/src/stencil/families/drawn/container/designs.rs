@@ -1,25 +1,25 @@
-//! The fifteen decorative container designs (`docs/editing-commands.md`, "Containers"): the recipes of
-//! the boards `containers-01` and `containers-02` of `docs/design/decorative-sets/0.2.6/` as code. DiaCraft's own artwork, rebuilt as editable shapes; no picture of a board is in the program, and
-//! nothing is traced from another product.
+//! The fifteen decorative container designs (in `docs/commands/containers.md`): the recipes of the boards
+//! `containers-01` and `containers-02` of `docs/design/decorative-sets/0.2.6/` as code. They are DiaCraft's own artwork rebuilt as editable shapes:
+//! no picture of a board is in the program, and nothing is traced from another product.
 //!
-//! * A group of members; ours. A shape has one fill and one line, and a design has two or three inks, so a container of a design is a **group**: it holds the role, the
-//!   settings, the connection points and the ties, and draws nothing of its own, and each member is one fill and one line (`User.DiaCraftContainerPart` names which part it is). Every member is the
-//!   group's box (the title member is the region of the heading), placed by `GUARD`ed formulas of the group, so that a resize of the group draws the design again and nobody drags a part away. The
-//!   **title member** is last: it is where typing on the selected container goes (`IsTextEditTarget` 0), and it holds the heading's words, since a drawing saved as `.odg` can hold
-//!   text on a member and not on a group.
-//! * The nominal container. A recipe is drawn on a container of 240 by 130 units with the heading along the top; **one unit is 1/72 inch on paper** (the boards' pixel), and the
-//!   recipe's strokes are widths of paper. A share is a share of the box; a number of units (a radius, a post, a bevel) is that long in a box whose shorter side is 130 units or more and shrinks with a
-//!   smaller one (`MIN(n, MIN(Width,Height)*n/130)`).
-//! * The heading's side. The whole design turns with the heading: along the heading's side and depth away from it. The three designs whose heading is down the side
-//!   (Quarry Lane, Reed Sleeve, Harbor Hinge) start on the left.
+//! A design container is a group that draws nothing of its own. Each member is one fill and one line (`User.DiaCraftContainerPart`), placed on the
+//! group's box by `GUARD`ed formulas, and the title member is last and takes the words (`IsTextEditTarget` 0). A recipe is drawn on a
+//! container of 240 by 130 units of 1/72 inch on paper, its strokes paper widths; a length in units shrinks in a box whose shorter side is under 130
+//! (`MIN(n, MIN(Width,Height)*n/130)`). The whole design turns with its heading.
 
+mod design;
+mod e;
+
+pub use design::Design;
+
+pub(crate) use e::E;
 use std::sync::Arc;
 
 use diacraft_doc::{Cell, CellName, Links, Row, Section, Shape, ShapeType, Sheet, Value};
 
 use super::{Side, user_rows_of};
 use crate::draw::decor::Ink;
-use crate::stencil::{flagged_section, length, length_formula, number_text, plain, put, row};
+use crate::stencil::{flagged_section, length, length_formula, number_text, plain, put, row, text_box};
 
 /// The paper length of one unit of the boards, in inches.
 pub(crate) const UNIT_INCHES: f64 = 1.0 / 72.0;
@@ -37,11 +37,9 @@ pub(crate) const PART_ROW: &str = "DiaCraftContainerPart";
 /// The part that holds the heading's words.
 pub(crate) const TITLE_PART: &str = "title";
 
-    draw: fn(&Frame) -> Drawing,
 const TOP: Side = Side::Top;
 const LEFT: Side = Side::Left;
 
-#[allow(clippy::too_many_arguments, reason = "one row of the table of designs")]
 const ONE: &str = "containers-01";
 const TWO: &str = "containers-02";
 const LEFT_TEXT: (u8, f64) = (0, PADDING_UNITS);
@@ -104,6 +102,8 @@ pub(crate) struct Piece {
 pub(crate) struct Drawing {
     pieces: Vec<Piece>,
     title: Region,
+}
+
 // ---- the shapes ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 
 /// What the members of a design container are made from.
@@ -122,6 +122,7 @@ pub(crate) struct Parts<'a> {
     pub ids: &'a [u32],
 }
 
+// ---- lengths as formulas ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 
 // ---- the frame a design is drawn in ------------------------------------------------------------------------------------------------------------------------------------------------------------------
 
@@ -195,6 +196,7 @@ impl Frame {
     }
 }
 
+#[expect(clippy::too_many_arguments, reason = "one row of the table of designs")]
 const fn design(
     id: &'static str,
     name: &'static str,
@@ -211,35 +213,6 @@ const fn design(
 /// The design with this id.
 pub(crate) fn find(id: &str) -> Option<&'static Design> {
     DESIGNS.iter().find(|d| d.id == id)
-}
-
-// ---- lengths as formulas ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------
-enum Bracket {
-    text: String,
-    value: f64,
-    bracket: Bracket,
-    share: Option<(String, f64)>,
-}
-
-impl E {
-    fn zero() -> E {
-    fn number(value: f64) -> E {
-    fn name(name: &str, value: f64) -> E {
-    fn times(&self, k: f64) -> E {
-    fn plus(&self, other: &E) -> E {
-    fn minus(&self, other: &E) -> E {
-    fn times_each(&self, other: &E) -> E {
-    fn min(&self, other: &E) -> E {
-        E::call("MIN", &[self, other], self.value.min(other.value))
-    }
-
-    fn at_least_zero(&self) -> E {
-        E::call("MAX", &[&E::zero(), self], self.value.max(0.0))
-    }
-
-    fn root(&self) -> E {
-    fn cell(&self) -> Cell {
-    fn guarded(&self) -> Cell {
 }
 
 fn filled(part: &'static str, ink: Ink, paths: Vec<Vec<Step>>) -> Piece {
@@ -773,7 +746,7 @@ pub(crate) fn group_sheet(design: &Design, side: Side, (width, height): (f64, f6
     }
     group_cells(cells);
     sheet.push_section(Arc::new(user_rows_of(Some(design.id), side, margin, resize, false)));
-    sheet.push_section(Arc::new(super::sides(width, height)));
+    sheet.push_section(Arc::new(text_box::sides("container", "Container", width, height)));
     sheet
 }
 
@@ -784,10 +757,5 @@ pub(crate) fn group_cells(cells: &mut std::collections::BTreeMap<CellName, Cell>
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-    use super::*;
-            assert!(names.len() <= crate::draw::container::MAX_DESIGN_MEMBERS, "{}", d.id);
-                    let ids: Vec<u32> = (2..2 + names.len() as u32).collect();
-}
+#[path = "../../../../../../../unit-tests/crates/engine/src/stencil/families/drawn/container/designs/tests.rs"]
+mod tests;

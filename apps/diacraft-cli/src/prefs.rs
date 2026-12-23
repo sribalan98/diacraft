@@ -1,24 +1,17 @@
 //! The command line's settings: the person's profile, opened for the commands that run a session of this process, and saved when the command ends.
 //!
-//! `run` and `mcp` (a session of its own: not `--connect`, which drives the window's session and its settings) open the same `config.toml` the window opens, through
-//! the engine's `Profile<EnginePrefs>`: the command line holds the engine's sections and keeps the window's own keys as they are. **`DIACRAFT_NO_PREFS`** (set to anything) and
-//! an empty **`DIACRAFT_CONFIG_DIR`** open it in memory, so that nothing is read or written, which is what a script or an agent that must not touch the person's settings sets;
-//! `DIACRAFT_CONFIG_DIR` set to a folder moves it there. What is wrong with the profile (a file broken, too big or from a newer build, a folder that cannot be written) is said once
-//! on standard error and the command goes on with the defaults or the file's values. The other commands (`commands`, `oracle`, `export`, `convert`, `roundtrip`, `compare`) open none.
+//! `run` and `mcp` in a session of their own open the window's `config.toml` through the engine's `Profile<EnginePrefs>`: the command line
+//! holds the engine's sections and keeps the window's keys as they are. `mcp --connect` drives the window's session and its settings, and
+//! the other commands open none. A session kept to automation folders reads the settings and keeps every change in memory only.
+//! `DIACRAFT_NO_PREFS`, `DIACRAFT_CONFIG_DIR` and the notes on standard error are in `docs/cli.md`, "The settings".
 //!
-//! **The editing languages** (`[language]`) are given to the session, which makes new drawings in the first; a command of the session may change them (`language.editing`), and
-//! [`close`] saves what it left.
-//!
-//! **The proofing settings** (`[proofing]` and the word lists) are given to the session, and each change a command makes is saved as it is made ([`sink_of`]), so that a
-//! server killed by its client loses none.
-//!
-//! **Apply Theme to New Shapes** (`[themes]`) is a setting a command of the session changes (`theme.apply_to_new_shapes`): `main` gives the command a copy of the section, the command's
-//! session works by it and leaves in it what it holds at the end, a step that failed or not, and [`close`] saves it.
+//! The session is given the editing languages, the proofing settings and Apply Theme to New Shapes. A proofing change is saved as it is
+//! made ([`sink_of`]), so a server its client kills loses none; [`close`] saves the languages and the theme setting the session left.
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use diacraft_engine::prefs::{EnginePrefs, Profile, ThemesPrefs, dictionaries_dir_from_env};
+use diacraft_engine::prefs::{EnginePrefs, LocaleSource, Profile, ThemesPrefs, dictionaries_dir_from_env};
 use diacraft_engine::proof::{ProfileSink, ProofingSetup, installed_packs_dir};
 
 use crate::args::{Action, Mode};
@@ -37,9 +30,6 @@ pub struct Person {
     pub changed_languages: Option<Vec<String>>,
 }
 
-/// What a command's session starts with: the profile's, or the defaults for a command that opened none.
-pub fn person_of(shared: Option<&Shared>) -> Person {
-    person_with(shared, dictionaries_dir_from_env())
 /// The profile of a process, shared by the session's saves and the end of the command.
 pub type Shared = Arc<Mutex<Profile<EnginePrefs>>>;
 
@@ -54,8 +44,20 @@ pub fn open() -> (Shared, Vec<String>) {
     (Arc::new(Mutex::new(profile)), report.notes)
 }
 
-/// Saves each change of the proofing settings at once.
-pub fn sink_of(profile: Shared) -> ProfileSink {
+/// Saves each change of the proofing settings at once: in `profile`, or when `rooted` in a profile in memory only, so that a session kept to automation folders writes none of
+/// the person's settings.
+pub fn sink_of(profile: Shared, rooted: bool) -> ProfileSink {
+    let profile = if rooted {
+        let mut memory = Profile::<EnginePrefs>::in_memory(LocaleSource::Fixed(None));
+        let settings = {
+            let profile = profile.lock().unwrap_or_else(PoisonError::into_inner);
+            profile.get().clone()
+        };
+        memory.update(|p| *p = settings);
+        Arc::new(Mutex::new(memory))
+    } else {
+        profile
+    };
     Arc::new(move |change| {
         let mut profile = profile.lock().unwrap_or_else(PoisonError::into_inner);
         profile.save_change(change).map_err(|e| e.to_string())?;
@@ -63,28 +65,31 @@ pub fn sink_of(profile: Shared) -> ProfileSink {
     })
 }
 
+/// What a command's session starts with: the profile's, or the defaults for a command that opened none. `rooted` keeps the settings changes in memory only.
+pub fn person_of(shared: Option<&Shared>, rooted: bool) -> Person {
+    person_with(shared, dictionaries_dir_from_env(), rooted)
 }
 
 /// [`person_of`] with the folder of the dictionaries the person adds, when the settings are kept.
-fn person_with(shared: Option<&Shared>, dictionaries: Option<PathBuf>) -> Person {
+fn person_with(shared: Option<&Shared>, dictionaries: Option<PathBuf>, rooted: bool) -> Person {
     let Some(shared) = shared else { return Person::default() };
+    let (themes, languages, proofing) = {
         let profile = shared.lock().unwrap_or_else(PoisonError::into_inner);
         let mut proofing = ProofingSetup::from_profile(&*profile);
         proofing.person_dictionaries = dictionaries.filter(|_| profile.is_persistent());
         // The packs a download holds beside the program are read whether or not the person's settings are kept.
         proofing.shipped_dictionaries = installed_packs_dir();
-    Person {
-        themes: profile.get().themes.clone(),
-        languages: profile.session_languages(),
-        proofing,
-        sink: Some(sink_of(Arc::clone(shared))),
-        changed_languages: None,
-    }
+        (profile.get().themes.clone(), profile.session_languages(), proofing)
+    };
+    Person { themes, languages, proofing, sink: Some(sink_of(Arc::clone(shared), rooted)), changed_languages: None }
 }
 
 /// Saves the profile as the command ends, with the theme settings and the editing languages as the command left them: what could not be saved is said, a profile that was read-only
-/// is not told of again (it was told of when it opened).
-pub fn close(shared: &Shared, themes: ThemesPrefs, languages: Option<Vec<String>>) -> Option<String> {
+/// is not told of again (it was told of when it opened). A session kept to automation folders saves nothing.
+pub fn close(shared: &Shared, themes: ThemesPrefs, languages: Option<Vec<String>>, rooted: bool) -> Option<String> {
+    if rooted {
+        return None;
+    }
     let mut profile = shared.lock().unwrap_or_else(PoisonError::into_inner);
     if profile.get().themes != themes {
         profile.update(|p| p.themes = themes);
@@ -99,4 +104,5 @@ pub fn close(shared: &Shared, themes: ThemesPrefs, languages: Option<Vec<String>
 }
 
 #[cfg(test)]
+#[path = "../../../unit-tests/apps/diacraft-cli/src/prefs/tests.rs"]
 mod tests;

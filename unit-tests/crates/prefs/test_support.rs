@@ -1,3 +1,11 @@
+//! What the tests of the settings crate and the crates above use to drive a profile in memory: the host's controls, the report's check for problems and the list's pinned zone.
+
+use crate::FileName;
+use crate::MemoryHost;
+use crate::Report;
+use crate::recent::{RecentStore, TimeZone};
+
+impl MemoryHost {
     /// The text of `config.toml` as it is now.
     pub fn config_text(&self) -> Option<String> {
         self.state().config.clone()
@@ -21,10 +29,17 @@
     /// Lets writes succeed again.
     pub fn allow_writes(&self) {
         self.state().refuse = None;
+    }
+}
+
+impl Report {
     /// Whether there is anything to tell the person.
     pub fn has_problems(&self) -> bool {
         !self.notes.is_empty()
     }
+}
+
+impl RecentStore {
     /// The store with `zone` as the time zone a row's time is told in, in place of the machine's (a test pins one, so that its labels do not depend on the machine).
     #[must_use]
     pub fn with_zone(mut self, zone: TimeZone) -> RecentStore {
@@ -36,3 +51,4 @@
     pub fn is_newer(&self) -> bool {
         self.newer
     }
+}

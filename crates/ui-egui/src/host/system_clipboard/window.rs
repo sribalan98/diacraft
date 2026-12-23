@@ -1,27 +1,18 @@
 //! The window's copy and paste through a host's system clipboard (ours).
 //!
-//! **A copy** puts the shapes, the browser's custom format of them, the copy's pictures (`picture.rs`) and, when the copy is text alone, the labels' text on the
-//! system clipboard (`offer.rs`) at the end of the frame that made it. A copy that holds shapes or a picture offers no plain text (the item 6, the owner's
-//! ruling of 2026-11-29). A host that cannot answer at once answers later: meanwhile nothing else is claimed, and a paste takes the
-//! session's copy, which is the one on its way. Only a definite failure gives the labels' text to egui, and only while no newer copy was made. A copy egui
-//! makes from a text field gives up a copy still on its way that has not begun. **A copy of selected label text** is an item of its own (`label_text.rs`): it holds
-//! nothing of the session's, so a paste made while it is on its way reads the system clipboard.
-//!
-//! **A paste** asks the host what the system clipboard holds, which may come back later; presses made meanwhile paste with the same answer. A newer copy or cut,
-//! and another drawing, drop the waiting paste. What the session does with the answer is its rule (`Session::receive_clipboard`): DiaCraft's
-//! shapes are pasted by `edit.paste`, another program's content by `edit.paste_external`. A drawing among pasted files, with nothing else to
-//! paste, is offered in a card and opened only if the person says so, after the question about unsaved changes (`paste_offer.rs`).
-//!
-//! **A cut** copies first. The shapes leave the page, in one undo step, only once the host says the system clipboard took them in the shapes format, and only
-//! if they are still as they were, in the same drawing, with no newer copy, text box or drag. A refusal, a copy that went as text only or cannot leave this
-//! program, a newer copy, or no answer within [`SAY_AFTER`] leaves them and the selection, and says so. Nothing is ever undone to put them back.
-//!
-//! **The control channel** (a request, and input it hands to the window) copies, cuts and pastes the session's copy: it reads nothing of the system clipboard
-//! and puts no shapes on it (for programs). Its copies keep putting the labels' text there, as before.
-//!
-//! **Raw keys** (a desktop whose host says so): the window system's Ctrl+C, X and V arrive as keys, since a clipboard that holds shapes and no text would raise no
-//! paste of egui's own. Copy and cut, and every key in a text box, are asked of egui as its own events (so that Wayland's claim is made on that key's input);
-//! a paste on the drawing is the window's. A repeat of a held key does nothing.
+//! `docs/commands/clipboard.md`, "Shapes on the system clipboard", gives the rules. A copy puts its item (`offer.rs`; no plain text with shapes or a
+//! picture) on the system clipboard at the end of the frame that made it; a copy of selected label text is an item of its own
+//! (`label_text.rs`). A host that cannot answer at once answers later, and the window is never held: a paste asks what the system clipboard holds,
+//! and what the session does with the answer is its rule (`Session::receive_clipboard`); a drawing among pasted files is offered in a
+//! card (`paste_offer.rs`). A cut copies first and takes the shapes off the page only once the host says the system clipboard took them, within
+//! [`SAY_AFTER`]. The control channel copies, cuts and pastes the session's copy and reads nothing of the system clipboard. On a
+//! desktop whose keys arrive raw, the window takes Ctrl+C, X and V itself.
+
+mod ask;
+mod board;
+
+pub(crate) use ask::Ask;
+pub(crate) use board::Board;
 
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -38,7 +29,6 @@ use serde_json::{Value, json};
 
 use super::label_text::text_item;
 use super::offer::{Platform, copy_item, page_picture_item, shapes_format, web_data_format, web_map_format};
-use super::paste_offer::Offered;
 use super::{PendingOffer, PendingPut, Put, ShapesOffer, Wake};
 use crate::app::DiacraftApp;
 
@@ -116,23 +106,13 @@ struct PageSent {
 struct Reading {
     pending: Box<dyn PendingOffer>,
     asks: Vec<Ask>,
-    /// The session's counts of copies and drawings when it was asked: a change drops it.
+    /// The session's count of copies and the window's generation of the drawing when it was asked: a change drops it.
     serials: (u64, u64),
     /// A reading of the window's clock when it was asked.
     since: Duration,
     said: bool,
 }
 
-    putting: Option<Putting>,
-    reading: Option<Reading>,
-    pub special: Option<crate::paste_special::SpecialDialog>,
-    /// Paste Special's read of one format, on its way.
-    pub one: Option<crate::paste_special::OneReading>,
-    /// Paste as Hyperlink's list and read, on their way (`paste_hyperlink.rs`).
-    pub link: Option<crate::paste_hyperlink::LinkReading>,
-    /// The list of the clipboard's formats the open Paste menu asked for, which says whether Paste as Hyperlink is quiet.
-    pub link_probe: Option<crate::paste_hyperlink::LinkProbe>,
-    ctx: Option<egui::Context>,
 /// What a key asks of the clipboard.
 #[derive(Clone, Copy)]
 enum Asked {
@@ -250,7 +230,9 @@ impl DiacraftApp {
         }
     }
 
-    /// Runs the clipboard keys of a window whose keys arrive raw, before anything else reads them.
+    /// Runs the clipboard keys of a window whose keys arrive raw, before anything else reads them: a clipboard that holds shapes and no text
+    /// would raise no paste of egui's own. Copy and cut, and every key in a text box, are asked of egui as its own events, so that Wayland's
+    /// claim is made on that key's input; a paste on the drawing is the window's, and a repeat of a held key does nothing.
     pub(crate) fn run_raw_clipboard_keys(&mut self, ctx: &egui::Context) {
         if !self.board.raw_keys || self.synthetic_frame {
             return;
@@ -468,7 +450,7 @@ impl DiacraftApp {
             }
         }
         if let Some(mut reading) = self.board.reading.take() {
-            if reading.serials != (self.session.copy_serial(), self.session.document_serial()) {
+            if reading.serials != (self.session.copy_serial(), self.ui.generation) {
                 log::debug!("a paste waiting for the system clipboard was dropped: a newer copy or another drawing");
             } else if let Some(offer) = reading.pending.poll() {
                 self.read_ended(offer, reading.asks);
@@ -503,9 +485,9 @@ impl DiacraftApp {
 
     /// A paste of the person's, through the system clipboard: whether it waits for the clipboard's answer, or the session's copy is to be pasted now.
     pub(crate) fn paste_through_the_system(&mut self, ask: Ask) -> bool {
-        // The copy on its way is the newest there is: it is what a paste gives. Characters of a label on their way are not in the session, and are read from
-        // the system clipboard, after them.
-        if self.board.putting.as_ref().is_some_and(|putting| !putting.copy.of_label) {
+        // A copy of shapes on its way is the newest there is: it is what a paste gives. Characters of a label and a page's picture on their way are not a
+        // shapes copy in the session, and are read from the system clipboard, after them.
+        if self.board.putting.as_ref().is_some_and(|putting| putting.copy.page.is_none() && !putting.copy.of_label) {
             return false;
         }
         if let Some(reading) = &mut self.board.reading {
@@ -515,7 +497,7 @@ impl DiacraftApp {
             return true;
         }
         let trust = self.session.holds_published_copy();
-        let serials = (self.session.copy_serial(), self.session.document_serial());
+        let serials = (self.session.copy_serial(), self.ui.generation);
         let wake = self.clipboard_wake();
         let Some(host) = self.system_clipboard.as_mut() else { return false };
         let Some(pending) = host.read_shapes(trust, wake) else { return false };
@@ -597,8 +579,8 @@ impl DiacraftApp {
         Ok(())
     }
 
-    /// `edit.paste` of the session's copy where `ask` says, with the shapes selected on that page, for a paste with no place (a paste with the originals selected steps from them, R23,
-    /// census answer); the shapes pasted are selected.
+    /// `edit.paste` of the session's copy where `ask` says, with the shapes selected on that page, for a paste with no place (a paste with the originals selected steps from them);
+    /// the shapes pasted are selected.
     pub(crate) fn paste_the_sessions_copy(&mut self, ask: Ask) -> diacraft_engine::Result<()> {
         let mut params = ask.params();
         let selection = self.ui.edit.selection();
@@ -734,5 +716,5 @@ fn wake(ctx: &egui::Context) -> Wake {
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../../unit-tests/crates/ui-egui/src/host/system_clipboard/window/tests.rs"]
+mod tests;

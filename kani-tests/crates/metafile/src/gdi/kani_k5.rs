@@ -1,14 +1,12 @@
-//! Kani proofs of group K5 of the 0.2.6-code Kani survey (task), beside the functions of the parent module; written by that group.
+//! Kani proofs of the object table and the saved states of the GDI interpreter: the indices a hostile EMF or WMF names are untrusted,
+//! and a wrong slot would be a silently wrong pen. Each harness builds a `Gdi` of its own and forgets it at the end (its `Rc`s are never dropped, so
+//! no drop glue runs). The saved states and the state of the moment are told apart by their `map_mode`, which none of the functions proved here
+//! reads; the objects in the table by their address (`Rc::ptr_eq`).
 //!
-//! The object table and the saved states of the GDI interpreter: the indices a hostile EMF or WMF names are untrusted, and a
-//! wrong slot would be a silently wrong pen. Each harness builds a `Gdi` of its own and forgets it at the end (its `Rc`s are never dropped,
-//! so no drop glue runs). The saved states and the state of the moment are told apart by their `map_mode`, which none of the functions proved
-//! here reads; the objects in the table by their address (`Rc::ptr_eq`).
-//!
-//! **Bounds.** `create_next` and `select` are proved over tables of up to four slots, `restore` over two saved states (its first form, up to
-//! three saved states of a drawn number, ran CBMC out of memory). `create_next` is proved from any table that keeps the law of the search's
-//! start (no free slot below it), which it keeps in turn (the harness checks it after). `create` and `delete` are out of Kani's reach here:
-//! their harnesses, over four slots and then over three, ran CBMC out of memory both times.
+//! **Bounds.** `create_next` and `select` are proved over tables of up to four slots, `restore` over two saved states (up to three saved
+//! states of a drawn number run CBMC out of memory). `create_next` is proved from any table that keeps the law of the search's start (no
+//! free slot below it), which it keeps in turn (the harness checks it after). `create` and `delete` are out of Kani's reach here: a harness
+//! of either, over four slots or over three, runs CBMC out of memory.
 
 use std::rc::Rc;
 

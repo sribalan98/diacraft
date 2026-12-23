@@ -1,3 +1,6 @@
+//! The two streams a person reads.
+
+use std::io::{self, IsTerminal};
 
 /// The two streams a person reads.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -23,4 +26,3 @@ impl Stream {
         size.map(|(width, _)| usize::from(width.0)).filter(|&columns| columns > 0)
     }
 }
-

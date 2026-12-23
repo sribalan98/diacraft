@@ -5,7 +5,7 @@ use diacraft_engine::{EngineError, OpenProblem, Session};
 use diacraft_testkit::package::VsdxBuilder;
 use serde_json::{Value, json};
 
-use crate::native_common::Dir;
+use crate::support::native_common::Dir;
 use crate::{run, session_with_history, snapshot};
 
 const NAMESPACE: &str = "http://schemas.microsoft.com/visio/2003/core";
@@ -65,7 +65,7 @@ fn a_drawing_and_a_template_open_as_new_drawings() {
         run(&mut s, "file.save_as", json!({"path": copy, "force": true}));
         assert_eq!(dir.read(name), xml.as_bytes());
         run(&mut s, "file.open", json!({"path": copy}));
-        assert_eq!(crate::edit::num(s.document().unwrap(), 17, "PinX"), 7.0);
+        assert_eq!(crate::draw::shapes::edit::num(s.document().unwrap(), 17, "PinX"), 7.0);
     }
 }
 
@@ -183,7 +183,11 @@ fn a_font_of_zero_under_a_theme_formula_leaves_the_text_size_working() {
         let character = shape.sheet.section(&SectionKey::new("Character", None)).unwrap().row(&RowKey::Ix(0)).unwrap().clone();
         let asian = character.cells.get("AsianFont").unwrap().clone();
         let width = shape.sheet.cell("TxtWidth").unwrap().clone();
-        (asian.value.as_ref().map(|value| value.text().to_owned()), width.error.clone(), crate::edit::num(s.document().unwrap(), 5, "TxtWidth"))
+        (
+            asian.value.as_ref().map(|value| value.text().to_owned()),
+            width.error.clone(),
+            crate::draw::shapes::edit::num(s.document().unwrap(), 5, "TxtWidth"),
+        )
     };
     let (asian, width_error, width) = drawn(&s);
     assert_eq!((asian.as_deref(), width_error), (Some("0"), None));
@@ -256,7 +260,7 @@ fn every_page_is_worked_out_at_the_open() {
     let mut s = Session::isolated();
     run(&mut s, "file.open", json!({"path": path}));
     let doc = s.document().unwrap();
-    assert_eq!((crate::edit::num(doc, 17, "LocPinX"), crate::edit::num(doc, 17, "PinX")), (1.5, 5.0));
+    assert_eq!((crate::draw::shapes::edit::num(doc, 17, "LocPinX"), crate::draw::shapes::edit::num(doc, 17, "PinX")), (1.5, 5.0));
 }
 
 /// An inherited text cell that a shape saves empty takes the master's text; a text cell of the shape's own that is empty stays empty. The width formula
@@ -284,7 +288,11 @@ fn an_inherited_text_cell_saved_empty_takes_the_master_s() {
     run(&mut s, "file.open", json!({"path": path}));
     let widths = |s: &Session| {
         let doc = s.document().unwrap();
-        (crate::edit::num(doc, 17, "Width"), crate::edit::num(doc, 18, "Width"), crate::edit::num(doc, 19, "Width"))
+        (
+            crate::draw::shapes::edit::num(doc, 17, "Width"),
+            crate::draw::shapes::edit::num(doc, 18, "Width"),
+            crate::draw::shapes::edit::num(doc, 19, "Width"),
+        )
     };
     assert_eq!(widths(&s), (3.0, 3.0, 1.5));
     let saved = dir.path("a.vsdx");

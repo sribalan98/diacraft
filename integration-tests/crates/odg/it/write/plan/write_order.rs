@@ -8,9 +8,10 @@ use std::sync::Arc;
 use diacraft_doc::{Document, Shape};
 use diacraft_odg::{OriginalPackage, WriteError, WriteOptions, WriteWork, Written, write_counted};
 
-use crate::drawing::Drawing;
-use crate::write_core::{Case, Open, Saver, compare, content_changes, custom, echo_control, open, open_bytes, part, real};
-use crate::write_new::rectangle;
+use crate::support::drawing::Drawing;
+use crate::write::plan::write_core::{Case, Open, Saver, compare, content_changes, custom, echo_control, open, open_bytes, part, real};
+use crate::write::shapes::write_new::rectangle;
+
 const TWO_SAVES: &str = "the model saved again is no edit";
 
 const CASES: [Case; 4] = [
@@ -212,7 +213,6 @@ fn chained_case(save: &Saver) {
     assert_eq!(names(&back.doc), names(&next));
 }
 
-
 #[test]
 fn a_new_shape_and_a_reorder_of_a_page_without_z_index_are_written_in_the_models_order() {
     plain_cases(&real);
@@ -238,7 +238,7 @@ fn echo_control_fails_every_order_case() {
     echo_control(&CASES);
 }
 
-/// A new shape alone on a page that carries `draw:z-index` is written with the attribute (the writer used to refuse it; ownership ask for it).
+/// A new shape alone on a page that carries `draw:z-index` is written with the attribute (ownership ask for it).
 #[test]
 fn a_new_shape_on_a_page_that_carries_z_index_is_written_with_the_attribute_of_the_shape_before_it() {
     let o = open(&zed(&[("a", Some(3)), ("b", Some(7))]));

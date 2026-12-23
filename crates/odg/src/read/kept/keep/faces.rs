@@ -1,7 +1,38 @@
+//! The faces a read has held, and how to find a declaration it has held already.
+
+use crate::read::values::names::{Names, Ns};
+
+use crate::read::elements::shapes::element_cost;
+use diacraft_sheetxml::passthrough::raw_element;
+
+use crate::read::{ITEM_BYTES, Reader};
+
+use crate::error::OdgError;
+
+use crate::read::{kept::keep::ARC, styling};
+
+use crate::read::kept::keep::charge;
+
+use diacraft_container::xml::{El, Node};
+
+use diacraft_doc::{ExtData, FaceName, Kept, Passthrough, Placed, RawAttrs, RawNode};
+
+use std::collections::{HashMap, HashSet};
+
+use std::hash::DefaultHasher;
+
+use std::hash::Hash;
+
+use std::hash::Hasher;
+
+use std::mem::size_of;
+
+use std::sync::Arc;
 
 /// Labelled choice: the most font faces a read holds, the cap the model gives its named definitions (`diacraft_doc::MAX_DEFINITIONS`). A real drawing declares
 /// about ten; the face past this refuses the drawing, and nothing is left out.
 pub(crate) const MAX_FACES: usize = 65_536;
+
 /// Items a font face costs beside its declaration's own markup: the [`FaceName`], the slot behind its pointer, its entry in the table that finds a declaration held before (an entry
 /// of 64 bytes at most, with the list it keeps), and what tells the parts apart: its byte of [`Faces::parts`] and its name's entry in [`Faces::names`] (a hash, in a
 /// set that keeps room for twice what it holds: 32 bytes at most).
@@ -22,6 +53,7 @@ pub(crate) struct Faces {
 impl Faces {
     /// The place of the face held for the declaration `el`, when it is one held already: the candidates are those of its hash, and one is the face when its attributes and children are the
     /// declaration's.
+    pub(super) fn find(&self, hash: u64, el: &El) -> (Option<usize>, u64, u64) {
         let (mut elements, mut attrs) = (0u64, 0u64);
         // A declaration with no attribute and no child is a slot of defaults, which is no slot (`Ext::get`).
         let nothing = Kept::default();
@@ -55,6 +87,11 @@ impl Faces {
     }
 }
 
+/// The bit of the part a declaration is in, for [`Faces::parts`].
+fn part_bit(file: styling::styles::File) -> u8 {
+    match file {
+        styling::styles::File::Styles => 1,
+        styling::styles::File::Content => 2,
     }
 }
 
@@ -153,6 +190,7 @@ fn face_name<'t>(names: &Names<'t>, el: &'t El) -> String {
 /// **What the one table cannot hold apart is counted** for the open's note: a declaration equal to one the same part declared already (the table holds it once, and a
 /// copy declares it once), and a declaration of a `style:name` an earlier declaration that is not the same one gave (a copy declares both in each part, so that a part finds the other
 /// part's under the name). A declaration the two parts make alike is one face of both, as the programs that write both write it, and is no loss.
+pub(crate) fn face<'t>(r: &mut Reader<'_>, names: &Names<'t>, el: &'t El, file: styling::styles::File) -> Result<(), OdgError> {
     let (hash, elements, attrs) = declaration_hash(el);
     r.saw_elements(elements);
     r.saw_attrs(usize::try_from(attrs).unwrap_or(usize::MAX));
@@ -196,3 +234,6 @@ fn face_name<'t>(names: &Names<'t>, el: &'t El) -> String {
     Ok(())
 }
 
+#[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/odg/src/read/kept/keep/faces/tests.rs"]
+mod tests;

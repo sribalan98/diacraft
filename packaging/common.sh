@@ -189,7 +189,7 @@ programs_arch() { # programs_arch linux|windows DIR
 
 # What a Linux download says of the CPU it is for, from the architecture (x86_64 or arm64): `cpu` (Intel or AMD, or ARM), `glibc` (the oldest C library the programs run
 # on) and `distros` (distributions that have one that new). The release workflow builds both CPUs on the oldest Ubuntu image GitHub offers for each (22.04, and
-# 22.04-arm), so that they run on any Linux with glibc 2.35 (release.yml, `linux`; the owner, 2026-11-24: ARM64 matches x64). The .deb's dependency on the C library, the .rpm's (rpm reads the version of every symbol from the programs) and
+# 22.04-arm), so that they run on any Linux with glibc 2.35 (release.yml, `linux`: ARM64 matches x64). The .deb's dependency on the C library, the .rpm's (rpm reads the version of every symbol from the programs) and
 # the README say it.
 linux_cpu_words() { # linux_cpu_words ARCH
     case $1 in
@@ -198,6 +198,22 @@ linux_cpu_words() { # linux_cpu_words ARCH
     esac
     glibc="2.35"
     distros="Ubuntu 22.04 and Debian 12"
+}
+
+# The .deb and .rpm scripts check the libraries a program names, which they read out of its bytes. Every build of the window program names the keyboard library and a
+# window system, so a scan that finds neither has read nothing of use (a program whose names are packed or hidden, or not the window program), and nothing would have
+# been checked. Uses `die`.
+check_window_libraries() { # check_window_libraries PROGRAM
+    local found
+    found=$(LC_ALL=C grep -a -o -E 'lib(xkbcommon|wayland-client|X11)\.so\.[0-9]+' "$1") || true
+    case $found in
+    *libxkbcommon.so.*) ;;
+    *) die "${1##*/} names no libxkbcommon, which every build loads: the scan of the program has found none of its libraries" ;;
+    esac
+    case $found in
+    *libwayland-client.so.* | *libX11.so.*) ;;
+    *) die "${1##*/} names neither libwayland-client nor libX11, one of which every build loads: the scan of the program has found no window system" ;;
+    esac
 }
 
 # Stage only the MIME registration and its icon resources into a package's share directory.

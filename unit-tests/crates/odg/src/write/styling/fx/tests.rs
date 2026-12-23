@@ -1,3 +1,8 @@
+use super::*;
+use crate::write::styling::fx::gradient_key::GRADIENT_PREFIX;
+use crate::write::styling::fx::hatch_key::HATCH_PREFIX;
+
+pub(super) fn gradient(dir: u8, angle: u16, stops: &[(u32, u16)]) -> GradientKey {
     let mut list = [Stop::default(); MOST_STOPS];
     for (slot, (rgb, pos)) in list.iter_mut().zip(stops) {
         *slot = Stop { rgb: *rgb, pos: *pos };
@@ -100,6 +105,7 @@ fn the_angle_of_the_file_is_ninety_degrees_less_the_angle_of_the_cell() {
     assert_eq!(odf_angle_tenths(f64::INFINITY), 0);
     assert!(odf_angle_tenths(1e300) < 3600);
 }
+
 /// A stipple is drawn as one flat mixture (`render`'s `pattern.rs`), so the file says that colour: the marks' share of each channel, rounded as `Rgba::lerp` rounds.
 #[test]
 fn a_stipple_is_the_flat_mixture_of_its_two_colours() {

@@ -1,7 +1,7 @@
 //! The tables of `diacraft_doc::lang`: LCID numbers, English names of languages, quotation marks, the script of a language and the first day of the week.
 //!
 //! The tables are generated from ICU4C's `locmap.cpp` (the numbers) and Unicode CLDR's JSON (names, marks, scripts, week data) by `cargo xtask langdata`; the generator's
-//! own tests are `xtask/tests/it/langdata.rs`. These tests read what the generated tables answer, and every one names the wrong answer it catches.
+//! own tests are `integration-tests/xtask/it/generators/langdata/langdata.rs`. These tests read what the generated tables answer, and every one names the wrong answer it catches.
 
 use std::sync::Arc;
 
@@ -13,12 +13,40 @@ use diacraft_doc::{Cell, CellAddr, Document, Value};
 use diacraft_prefs::LocaleSource;
 use proptest::prelude::*;
 
+const TABLE: &str = include_str!("lang_data.tsv");
+
 fn tag(text: &str) -> Tag {
     parse(text).unwrap_or_else(|e| panic!("`{text}` should be a well-formed tag: {e}"))
 }
 
 fn marks(open: &'static str, close: &'static str, open_inner: &'static str, close_inner: &'static str) -> Quotes {
     Quotes { open, close, open_inner, close_inner }
+}
+
+fn rows_for(case: &str) -> Vec<diacraft_testkit_base::tsv::Row> {
+    diacraft_testkit_base::tsv::rows(TABLE).into_iter().filter(|row| row.get("case") == case).collect()
+}
+
+fn script_kind(name: &str) -> ScriptKind {
+    match name {
+        "Latin" => ScriptKind::Latin,
+        "Asian" => ScriptKind::Asian,
+        "Complex" => ScriptKind::Complex,
+        other => panic!("lang_data.tsv: unknown script kind {other:?}"),
+    }
+}
+
+fn weekday(name: &str) -> Weekday {
+    match name {
+        "Monday" => Weekday::Monday,
+        "Tuesday" => Weekday::Tuesday,
+        "Wednesday" => Weekday::Wednesday,
+        "Thursday" => Weekday::Thursday,
+        "Friday" => Weekday::Friday,
+        "Saturday" => Weekday::Saturday,
+        "Sunday" => Weekday::Sunday,
+        other => panic!("lang_data.tsv: unknown weekday {other:?}"),
+    }
 }
 
 // ---- LCID numbers -------------------------------------------------------------------------------------------------------------------
@@ -210,30 +238,15 @@ fn the_tags_of_the_table_are_sorted_and_listed_once() {
 fn a_language_is_named_in_english_with_its_region_in_brackets() {
     // CLDR's own pattern (`{0} ({1})`) and its separator for a script and a region (`{0}, {1}`): the names a language list shows. Naive: the tag, or the name of the
     // language alone, or the dialect names ("British English") that CLDR keeps beside.
-    let rows = [
-        ("en", "English"),
-        ("en-US", "English (United States)"),
-        ("en-GB", "English (United Kingdom)"),
-        ("de-DE", "German (Germany)"),
-        ("fr-BE", "French (Belgium)"),
-        ("pt-BR", "Portuguese (Brazil)"),
-        ("pt-PT", "Portuguese (Portugal)"),
-        ("zh-CN", "Chinese (China)"),
-        ("zh-Hans-CN", "Chinese (Simplified, China)"),
-        ("zh-Hant", "Chinese (Traditional)"),
-        ("sr-Latn-RS", "Serbian (Latin, Serbia)"),
-        ("es-419", "Spanish (Latin America)"),
-        ("ca-ES-valencia", "Catalan (Spain, Valencian)"),
-        ("ja-JP", "Japanese (Japan)"),
-    ];
-    for (text, name) in rows {
+    for row in rows_for("language_name") {
+        let (text, name) = (row.get("text"), row.get("name"));
         assert_eq!(english_name(&tag(text)), name, "`{text}`");
     }
 }
 
 #[test]
 fn a_name_the_data_lacks_is_the_subtag_itself_and_an_extension_is_left_out() {
-    // A well-formed tag no table lists is still a tag (design 5.1): it gets a name, built from what is known. Naive: a panic, an empty name, or `-u-ca-gregory`
+    // A well-formed tag no table lists is still a tag: it gets a name, built from what is known. Naive: a panic, an empty name, or `-u-ca-gregory`
     // read as a region.
     assert_eq!(english_name(&tag("qaa")), "qaa");
     assert_eq!(english_name(&tag("en-AA")), "English (AA)");
@@ -323,28 +336,9 @@ fn every_tag_of_the_table_has_marks() {
 #[test]
 fn a_language_has_the_script_type_of_its_likely_script() {
     // The three types of the Character section's faces: East Asian, complex and the rest (Latin, Greek, Cyrillic). By CLDR's likely script of the language.
-    let rows = [
-        ("en", ScriptKind::Latin),
-        ("de-DE", ScriptKind::Latin),
-        ("ru", ScriptKind::Latin),
-        ("el", ScriptKind::Latin),
-        ("ja", ScriptKind::Asian),
-        ("ja-JP", ScriptKind::Asian),
-        ("ko", ScriptKind::Asian),
-        ("zh", ScriptKind::Asian),
-        ("zh-TW", ScriptKind::Asian),
-        ("yue", ScriptKind::Asian),
-        ("ar", ScriptKind::Complex),
-        ("ar-SA", ScriptKind::Complex),
-        ("he", ScriptKind::Complex),
-        ("fa", ScriptKind::Complex),
-        ("th", ScriptKind::Complex),
-        ("hi", ScriptKind::Complex),
-        ("ta", ScriptKind::Complex),
-        ("km", ScriptKind::Complex),
-    ];
-    for (text, kind) in rows {
-        assert_eq!(script_of_language(&tag(text)), Some(kind), "`{text}`");
+    for row in rows_for("script") {
+        let text = row.get("text");
+        assert_eq!(script_of_language(&tag(text)), Some(script_kind(row.get("kind"))), "`{text}`");
     }
 }
 
@@ -484,15 +478,9 @@ fn week_of(text: &str) -> Weekday {
 fn the_first_day_of_the_week_follows_the_region_of_the_locale() {
     // The vectors of the system's region, word for word. Naive: the language (`ar` and `pt` say nothing of the day: Egypt's weeks begin on Saturday, Portugal's on
     // Sunday), or Monday everywhere.
-    for (text, day) in [
-        ("en-US", Weekday::Sunday),
-        ("en-GB", Weekday::Monday),
-        ("ar-EG", Weekday::Saturday),
-        ("pt-PT", Weekday::Sunday),
-        ("dv-MV", Weekday::Friday),
-        ("fa-IR", Weekday::Saturday),
-    ] {
-        assert_eq!(week_of(text), day, "`{text}`");
+    for row in rows_for("weekday_locale") {
+        let text = row.get("text");
+        assert_eq!(week_of(text), weekday(row.get("day")), "`{text}`");
     }
     // A script between the language and the region changes nothing.
     assert_eq!(week_of("zh-Hant-TW"), Weekday::Sunday);
@@ -526,15 +514,8 @@ fn the_unicode_keyword_of_a_tag_wins_over_its_region() {
     assert_eq!(week_of("en-GB-u-fw-sun"), Weekday::Sunday);
     assert_eq!(week_of("en-US-u-ca-gregory-fw-sat-nu-latn"), Weekday::Saturday);
     assert_eq!(week_of("de-u-fw-fri"), Weekday::Friday);
-    for (name, day) in [
-        ("mon", Weekday::Monday),
-        ("tue", Weekday::Tuesday),
-        ("wed", Weekday::Wednesday),
-        ("thu", Weekday::Thursday),
-        ("fri", Weekday::Friday),
-        ("sat", Weekday::Saturday),
-        ("sun", Weekday::Sunday),
-    ] {
+    for row in rows_for("weekday_keyword") {
+        let (name, day) = (row.get("text"), weekday(row.get("day")));
         assert_eq!(week_of(&format!("en-US-u-fw-{name}")), day, "{name}");
         assert_eq!(week_of(&format!("EN-us-U-FW-{}", name.to_uppercase())), day, "{name} in capitals");
     }

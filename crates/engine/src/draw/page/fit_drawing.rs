@@ -1,34 +1,12 @@
-//! Fit to Drawing (owner ruling 2026-11-30, Q36 (a)): the page takes the size of the box round its shapes, with the page's print margins as
-//! the white space round it, and Auto Size goes off ("Fit to Drawing resizes the drawing page to the shapes with only the page margin as white
-//! space around, and turns Auto Size off if it was on"; "After Fit to Drawing, the margin set here is the white space kept
-//! around the shapes").
+//! Fit to Drawing: the page takes the size of the box round its shapes, with the page's print margins as the white space round it, and Auto Size goes
+//! off.
 //!
-//! **The rules.** The specification says what the page becomes; how the box is measured and how the drawing keeps its place are ours, and named:
-//!
-//! * Our rule. The box is round every **top-level shape of the page that shows**: not a guide, not deleted, and not a shape whose layers are all hidden
-//!   (the `hidden`, the rule the window's pointer uses). A shape counts by the box round the paths it draws, a group by its members' paths
-//!   (`snap::geometry::path_box`, the box Snap & Glue aligns a turned shape by), and by its frame's corners when it draws no path (a picture, a shape of text alone)
-//!   or when the page's budget for paths is spent ([`Budget::page`]). **Line widths are in the box**: each shape's box grows on every side by half the widest line
-//!   that it or a member of it draws (`LineWeight`, a thickness on paper; read as the renderer reads it, 0.01 inch where nothing holds it, and no line
-//!   where `LinePattern` is 0). Line ends, shadows, effects and text that runs past a shape's frame are not in the box.
-//! * The page on paper is the box plus the page's four print margins (`PageLeftMargin`, `PageRightMargin`, `PageTopMargin`, `PageBottomMargin`)
-//!   as printing reads them (`diacraft_render::print::PrintSetup`: a quarter of an inch where the page holds none, as the root style does; a new drawing's page
-//!   holds 0, so its shapes are fitted with no white space). The margins are inches on the page's paper: the print zoom is not applied to them.
-//! * Our rule. **The shapes are carried, not the page's origin.** A page's origin is its lower-left corner and no cell
-//!   moves it, so the box's lower-left corner is brought to the corner the left and bottom margins make by carrying every top-level shape of the page together
-//!   (guides, hidden shapes and the shapes of locked layers included), as Auto Size carries them when it grows on the left or the bottom (`page_fit.rs`):
-//!   the drawing does not change in itself, connectors are not routed again and a glued end follows its shape. The grid's and the rulers' origins stay with the
-//!   page. A page of more than [`MAX_SHIFT_SHAPES`] top-level shapes that needs carrying is refused in words.
-//! * Auto Size goes off: `DrawingResizeType` is written 2 when the page had Auto Size on or deferred to `DrawingSizeType` (0), and
-//!   `DrawingSizeType` is written 1, "hugging its contents".
-//! * Our rule. A page that shows no shape is left as it is, and the answer says so: no undo step.
-//! * Only the page's own shapes count, and its background page is not touched; a background page is fitted to its own
-//!   shapes when it is the page named.
-//! * Our rule. A box narrower or lower than [`MIN_PAGE_INCHES`] gives the least page, the shapes at its left and bottom margins; a page that would be
-//!   more than [`MAX_PAGE_INCHES`] on paper or [`MAX_COORD`] drawing units on a side, and a page whose size cells are protected by `GUARD`, are refused in words.
-//!
-//! **What it costs.** One walk of the page's top-level shapes, the walk of the page's layers when a layer is not plain, the page's budget for paths
-//! ([`Budget::page`]), and, when the page moves, one carry of its top-level shapes and `Connect` rows.
+//! The rules are in `docs/commands/page.md`, "Fit to Drawing": the box, round the shapes that show by the paths they
+//! draw (`snap::geometry::path_box`, [`Budget::page`]) and their line widths; the margins, as printing reads them (
+//! `diacraft_render::print::PrintSetup`); the shapes carried, not the page's origin, as Auto Size carries them;
+//! Auto Size off; an empty page, the background page
+//! and the limits ([`MIN_PAGE_INCHES`], [`MAX_PAGE_INCHES`], [`MAX_COORD`], [`MAX_SHIFT_SHAPES`]). An importer that fits a
+//! page round what it drew gives the white space itself, which then stands in place of the page's margins.
 
 use std::collections::HashMap;
 
@@ -36,19 +14,19 @@ use diacraft_calc::Changes;
 use diacraft_doc::{CellAddr, CellEdit, CellWrite, Document, Owner, ShapeRef, ShapeType, SheetRef, Value, WriteOrigin, WriteOutcome};
 use diacraft_render::print::PrintSetup;
 
-use super::layers::{Standing, page_standing};
-use super::page_fit::{MAX_SHIFT_SHAPES, shift_contents};
-use super::page_setup::{MAX_PAGE_INCHES, MIN_PAGE_INCHES, auto_size_on, geometry};
-use super::read::Reader;
-use super::settle::{route_recalculated, settle_kept};
-use super::{MAX_COORD, Problem};
+use crate::draw::layers::{Standing, page_standing};
+use crate::draw::page_fit::{MAX_SHIFT_SHAPES, shift_contents};
+use crate::draw::page_setup::{MAX_PAGE_INCHES, MIN_PAGE_INCHES, auto_size_on, geometry};
+use crate::draw::read::Reader;
+use crate::draw::settle::{route_recalculated, settle_kept};
+use crate::draw::{MAX_COORD, Problem};
 use crate::snap::geometry::{Budget, MAX_BOX_MEMBERS, PathBox, path_box};
 use crate::stencil::number_text;
 
 /// Two lengths closer than this, in inches or drawing units, are the same.
 const SAME: f64 = 1.0e-9;
 
-/// A line's width where nothing on a shape's way holds `LineWeight`: the renderer's (`render/src/style.rs`), 0.01 inch.
+/// A line's width where nothing on a shape's way holds `LineWeight`: the renderer's (`crates/render/src/cells/style.rs`), 0.01 inch.
 const DEFAULT_LINE_WEIGHT: f64 = 0.01;
 
 /// A box on paper, in inches: (left, bottom) and (right, top).
@@ -139,7 +117,7 @@ fn line_reach(reader: &Reader<'_>, doc: &Document, at: &ShapeRef) -> f64 {
             }
         }
         let sheet = SheetRef::Shape(cur);
-        // The renderer draws no line for `LinePattern` 0, and reads 0 where nothing on the way holds it (`render/src/style.rs`).
+        // The renderer draws no line for `LinePattern` 0, and reads 0 where nothing on the way holds it (`crates/render/src/cells/style.rs`).
         let pattern = reader.number(&sheet, "LinePattern");
         if !pattern.is_finite() || pattern.round() == 0.0 {
             continue;
@@ -190,7 +168,7 @@ pub(crate) fn drawn_extent(doc: &Document, page: u32, tops: &[u32], k: f64) -> O
 }
 
 /// The box round what page `page` shows, on paper at `k` drawing units to a paper inch, line widths in. `None` when it shows no shape.
-pub fn contents_box(doc: &Document, page: u32, k: f64) -> Result<Option<PaperBox>, Problem> {
+pub(crate) fn contents_box(doc: &Document, page: u32, k: f64) -> Result<Option<PaperBox>, Problem> {
     let p = doc.page(page).ok_or_else(|| Problem::bad(format!("there is no page {page}")))?;
     if !(k.is_finite() && k > 0.0) {
         return Err(Problem::failed("the page's drawing scale is not a number above 0"));
@@ -229,24 +207,33 @@ fn margins_of(doc: &Document, page: u32) -> Result<Margins, Problem> {
 /// paper and how far the shapes go. `None` for a page that shows no shape. A page that would pass the limits is refused in words.
 /// The Page Setup dialog's Preview asks it at the scale its draft holds.
 pub fn plan_fit(doc: &Document, page: u32, k: Option<f64>) -> Result<Option<FitPlan>, Problem> {
-    plan_around(doc, page, k, None, 0.0)
+    plan_around(doc, page, k, None, None)
 }
 
-/// [`plan_fit`] with the box `also`, in drawing units, taken in beside what measures, and `room` inches of white space round the whole of it, beside the page's margins.
-pub(crate) fn plan_around(doc: &Document, page: u32, k: Option<f64>, also: Option<kurbo::Rect>, room: f64) -> Result<Option<FitPlan>, Problem> {
+/// [`plan_fit`] with the box `also`, in drawing units, taken in beside what measures, and `white`, when given, inches of white space round the whole of it in place of the page's print margins.
+pub(crate) fn plan_around(
+    doc: &Document,
+    page: u32,
+    k: Option<f64>,
+    also: Option<kurbo::Rect>,
+    white: Option<f64>,
+) -> Result<Option<FitPlan>, Problem> {
     let reader = Reader::new(doc);
     let g = geometry(doc, &reader, page)?;
     let k = k.unwrap_or(g.k);
-    let margins = margins_of(doc, page)?;
+    let margins = match white {
+        Some(all) => Margins { left: all, right: all, top: all, bottom: all },
+        None => margins_of(doc, page)?,
+    };
     let also = also.and_then(|more| PaperBox::of_rect(kurbo::Rect::new(more.x0 / k, more.y0 / k, more.x1 / k, more.y1 / k)));
-    let Some(contents) = contents_box(doc, page, k)?.map(|drawn| also.map_or(drawn, |more| drawn.union(more)).grown(room)) else { return Ok(None) };
+    let Some(contents) = contents_box(doc, page, k)?.map(|drawn| also.map_or(drawn, |more| drawn.union(more))) else { return Ok(None) };
     let width = (contents.right - contents.left + margins.left + margins.right).max(MIN_PAGE_INCHES);
     let height = (contents.top - contents.bottom + margins.top + margins.bottom).max(MIN_PAGE_INCHES);
     if !(width.is_finite() && height.is_finite()) || width > MAX_PAGE_INCHES || height > MAX_PAGE_INCHES {
         return Err(Problem::failed(format!(
             "the drawing would need a page of {} by {} inches, and a page is at most {MAX_PAGE_INCHES} inches on a side",
-            number_text(width),
-            number_text(height)
+            number_text((width * 1000.0).round() / 1000.0),
+            number_text((height * 1000.0).round() / 1000.0)
         )));
     }
     if width * k > MAX_COORD || height * k > MAX_COORD {
@@ -259,13 +246,13 @@ pub(crate) fn plan_around(doc: &Document, page: u32, k: Option<f64>, also: Optio
 /// Fits page `page` to its drawing: writes the page's size, its size type and Auto Size, carries its shapes, and works out what
 /// reads them. → the plan and whether the document changed.
 pub fn fit_to_drawing(doc: &mut Document, page: u32) -> Result<Fitted, Problem> {
-    fit_around(doc, page, None, 0.0)
+    fit_around(doc, page, None, None)
 }
 
-/// [`fit_to_drawing`] with the box `also`, in drawing units, taken in: what an importer knows to be drawn outside the box measures, as the text of a connector is. `room` inches of
-/// white space stand round the whole of it, beside the page's margins.
-pub(crate) fn fit_around(doc: &mut Document, page: u32, also: Option<kurbo::Rect>, room: f64) -> Result<Fitted, Problem> {
-    let Some(plan) = plan_around(doc, page, None, also, room)? else { return Ok(Fitted { plan: None, changed: false }) };
+/// [`fit_to_drawing`] with the box `also`, in drawing units, taken in: what an importer knows to be drawn outside the box measures, as the text of a connector is. `white`, when given, is the
+/// inches of white space that stand round the whole of it in place of the page's print margins.
+pub(crate) fn fit_around(doc: &mut Document, page: u32, also: Option<kurbo::Rect>, white: Option<f64>) -> Result<Fitted, Problem> {
+    let Some(plan) = plan_around(doc, page, None, also, white)? else { return Ok(Fitted { plan: None, changed: false }) };
     let (k, writes) = {
         let reader = Reader::new(doc);
         let g = geometry(doc, &reader, page)?;
@@ -311,8 +298,8 @@ pub(crate) fn fit_around(doc: &mut Document, page: u32, also: Option<kurbo::Rect
     let changed: Vec<(SheetRef, CellAddr)> = writes.iter().map(|(name, _)| (size.clone(), CellAddr::direct(name))).collect();
     if !changed.is_empty() {
         settle_kept(doc, page, &Changes { cells: changed, ..Changes::default() })?;
-        // A shape whose formula reads the page's size (a title block as wide as the page) is resized by the recalculation, and the connectors glued to it follow
-        // As a size chosen does (`page_setup.rs`). This comes before the carry, which moves every shape and must route none again.
+        // A shape whose formula reads the page's size (a title block as wide as the page) is resized by the recalculation, and the connectors glued to it follow,
+        // as a size chosen does (`page_setup.rs`). This comes before the carry, which moves every shape and must route none again.
         route_recalculated(doc, &was, page)?;
     }
     if carries {
@@ -324,7 +311,5 @@ pub(crate) fn fit_around(doc: &mut Document, page: u32, also: Option<kurbo::Rect
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-}
+#[path = "../../../../../unit-tests/crates/engine/src/draw/page/fit_drawing/tests.rs"]
+mod tests;

@@ -1,14 +1,12 @@
 //! The tiles of the Variants menu's Effects and Connectors sub-menus (the design of the
 //! theme schemes).
 //!
-//! The window is thin: the list is `theme.list`'s `schemes`, so a scheme the engine adds shows with no change here, and a press sends `theme.effects`
-//! or `theme.connectors` for the page on view. **A tile's picture is the renderer's picture of the engine's sample** (`theme::scheme_sample`): the page's
-//! theme, colours, fonts and variant with the scheme's number, so a tile cannot show a look that a press does not give. The tile of the page's own scheme
-//! is marked (a page whose scheme is none of the list marks none), and a tile under the pointer is shown on the page (`theme_preview.rs`), except the
-//! page's own, a press on which changes nothing.
-//!
-//! **A picture is made once**, the first time its tile is on view, and kept while what it is made from is the same: the page's seven theme numbers, the
-//! drawing's theme parts, the master of the page's custom colour set and the pixels of a tile. Those are looked at once for each revision and page.
+//! The window is thin: the list is `theme.list`'s `schemes`, so a scheme the engine adds shows with no change here, and a press sends
+//! `theme.effects` or `theme.connectors` for the page on view. A tile's picture is the renderer's picture of the engine's sample
+//! (`theme::scheme_sample`) with the page's theme, colours, fonts and variant, so a tile cannot show a look a press does not give. The page's
+//! own scheme is marked (none, for a scheme not in the list), and a tile under the pointer is shown on the page (`theme_preview.rs`), but for the
+//! page's own, which a press does not change. A picture is made the first time its tile is on view and kept while what it is made from
+//! (`Source`) is the same, looked at once for each revision and page.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -16,8 +14,8 @@ use std::sync::Arc;
 use diacraft_engine::doc::{Document, Master, Theme};
 use diacraft_engine::theme::{self as schemes, ListKind, PreviewRequest};
 use diacraft_i18n::tc;
-use diacraft_render::{Renderer, View, page_paper_size};
-use egui::{Align2, ColorImage, Context, CornerRadius, Rect, RichText, Sense, Stroke, StrokeKind, TextureHandle, TextureOptions, Ui, pos2, vec2};
+use diacraft_render::{Renderer, page_paper_size};
+use egui::{Align2, Context, CornerRadius, Rect, RichText, Sense, Stroke, StrokeKind, TextureHandle, Ui, pos2, vec2};
 use serde_json::{Value, json};
 
 use super::controls::{Cx, chosen};
@@ -25,8 +23,9 @@ use super::design::{CAPTION_H, MENU_TILE};
 use super::spec::Body;
 use crate::app::DiacraftApp;
 use crate::help::ScreenTips as _;
-use crate::theme::{self, size};
-use crate::widgets::{self, label_colour};
+use crate::tile_pictures::tile_picture;
+use crate::window::theme::{self, size};
+use crate::window::widgets::{self, label_colour};
 
 /// The tiles in a row where the menu has room for them, and the gap between two.
 const COLUMNS: usize = 4;
@@ -44,7 +43,7 @@ struct Source {
 
 /// What the window keeps of the tiles.
 #[derive(Default)]
-pub struct SchemeTiles {
+pub(crate) struct SchemeTiles {
     /// The drawing's generation and revision and the page that `source` was last read for.
     read_for: Option<(u64, u64, u32)>,
     source: Option<Source>,
@@ -66,6 +65,8 @@ struct Tile<'a> {
     /// Whether it is the scheme the page has.
     current: bool,
     enabled: bool,
+}
+
 impl Source {
     fn of(doc: &Document, page: u32) -> Option<Source> {
         let numbers = schemes::selection_of(doc, page)?.numbers();
@@ -141,19 +142,10 @@ pub(super) fn kind_of(body: Body) -> Option<ListKind> {
 
 /// The picture of a sample drawing, as large as a tile of `pixels` across holds it, or `None` when it could not be drawn.
 fn draw(ctx: &Context, renderer: &mut Renderer, sample: &Document, pixels: u32, name: String) -> Option<TextureHandle> {
-    let page = sample.first_foreground_page()?.id;
-    let (width, height) = page_paper_size(sample, page)?;
     let across = f64::from(pixels);
     let down = across * f64::from(MENU_TILE.y) / f64::from(MENU_TILE.x);
-    let view = View::fit_page(sample, page, (across / width).min(down / height))?;
-    let rendered = renderer.render(sample, page, &view);
-    let size = [usize::try_from(rendered.width).ok()?, usize::try_from(rendered.height).ok()?];
-    if rendered.rgba_premul.len() != size[0].checked_mul(size[1])?.checked_mul(4)? {
-        return None;
-    }
-    Some(ctx.load_texture(name, ColorImage::from_rgba_premultiplied(size, &rendered.rgba_premul), TextureOptions::LINEAR))
-}
-
+    let zoom = |page| page_paper_size(sample, page).map(|(width, height)| (across / width).min(down / height));
+    tile_picture(ctx, renderer, sample, zoom, name)
 }
 
 /// Draws `tile` and its caption in `cell`, and says what the pointer did on it. The picture is the document's; the outline, the hover and quiet

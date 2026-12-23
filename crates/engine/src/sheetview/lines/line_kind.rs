@@ -1,3 +1,5 @@
+//! What a line is.
+
 /// What a line is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LineKind {
@@ -24,4 +26,3 @@ impl LineKind {
         }
     }
 }
-

@@ -182,7 +182,7 @@ fn a_new_drawing_saved_again_keeps_the_window_it_was_first_saved_with() {
 // -------------------------------------------------------------------------------------------------------------------- the font table
 
 /// The `FaceNames` of a `document.xml`, after the check a schema would make of it: the part's children come in the order of
-/// `FaceNames` is there once with at least one `FaceName` (MS-VSDX asks for one), and every `FaceName` has a `NameU`
+/// the schema, `FaceNames` is there once with at least one `FaceName` (MS-VSDX asks for one), and every `FaceName` has a `NameU`
 /// that is not empty. Returns the names.
 fn font_table(document_xml: &[u8]) -> Vec<String> {
     const ORDER: [&str; 9] = [

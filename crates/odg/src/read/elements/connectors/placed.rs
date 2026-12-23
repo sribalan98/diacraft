@@ -1,3 +1,6 @@
+//! **How the standard glue points of a shape whose element says no flips of its own are named** (under the bullet on flips, item 6): by the place the point has.
+
+use crate::read::glue_row_beside;
 
 /// **How the standard glue points of a shape whose element says no flips of its own are named** (under the bullet on flips, item 6): by the place the
 /// point has. `beside` is [`glue_row_beside`]'s flag for the element as it is written, and `across` the flips of the model's rows against the element's own.
@@ -29,3 +32,7 @@ pub(crate) fn mirrored_row(row: u32, (x, y): (bool, bool)) -> u32 {
         n => n,
     }
 }
+
+#[cfg(kani)]
+#[path = "../../../../../../kani-tests/crates/odg/src/read/elements/connectors/placed/kani_proofs.rs"]
+mod kani_proofs;

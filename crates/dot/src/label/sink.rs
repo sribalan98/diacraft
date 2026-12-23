@@ -111,11 +111,11 @@ impl Sink {
     pub(super) fn finish(mut self) -> (Vec<Paragraph>, bool) {
         self.end_block();
         (self.done, self.cut)
-impl Default for Sink {
-    fn default() -> Self {
-        Self { done: Vec::new(), text: String::new(), reference: String::new(), left: MAX_LABEL_CHARS, cut: false }
     }
 }
 
+impl Default for Sink {
+    fn default() -> Self {
+        Self { done: Vec::new(), text: String::new(), reference: String::new(), left: MAX_LABEL_CHARS, cut: false }
     }
 }

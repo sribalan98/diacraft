@@ -1,3 +1,4 @@
+use super::*;
 
 #[test]
 fn v10_the_cells_are_clamped() {
@@ -16,4 +17,3 @@ fn v10_the_cells_are_clamped() {
         assert_eq!(c, Cells { amount: 5, line_change: 0.0, fill_change: 0.0, line_weight: 0.0, seed: 0 }, "{bad}");
     }
 }
-

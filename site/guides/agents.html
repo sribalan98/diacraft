@@ -101,10 +101,11 @@
           </blockquote>
           <figure class="sheet-fig">
             <img class="sheet-paper" src="/assets/hashed/sheet-two-steps.ed3181e3ed31.webp" alt="Two rectangles side by side, labelled Draft and Review, joined by a straight connector with an arrowhead at Review." width="960" height="286" loading="lazy" />
-            <figcaption>The drawing that request describes. This one was made with the commands an agent runs through <code>command_run</code> (<code>file.new</code>, <code>shape.drop</code>, <code>shape.set_text</code> and <code>connector.add</code>), and the picture is the part of the page with the shapes, from <code>diacraft-cli export</code>.</figcaption>
+            <figcaption>The drawing that request describes. It was made with the commands an agent runs through <code>command_run</code>: <code>file.new</code>, <code>shape.drop</code>, <code>shape.set_text</code> and <code>connector.add</code>. The picture is the part of the page with the shapes, from <code>diacraft-cli export</code>.</figcaption>
           </figure>
           <p>The agent can use <code>command_list</code> to find commands and their parameters, and <code>command_run</code> to run them. A headless session ends with the server, so have the agent save the file before you close the client.</p>
-          <p>To keep the agent’s files to a folder of your choice, add <code>"--automation-read-root"</code> and <code>"--automation-write-root"</code> to the arguments, each followed by the folder. The agent’s commands then open files only from the first and save, export and print only into the second, a path outside is refused, and the server tells the client which folders it keeps to. Without them, the agent reaches any file you can.</p>
+          <p>To keep the agent’s files to a folder of your choice, add <code>"--automation-read-root"</code> and <code>"--automation-write-root"</code> to the arguments, each followed by the folder. The agent’s commands then open files only from the first, and save, export and print only into the second. A path outside is refused, and the server tells the client which folders it keeps to.</p>
+          <p>Without them, the agent reaches any file you can, except one on a network share or a device path, which it never reaches without a folder on that share.</p>
         </section>
         <section id="visible-window">
           <h2>Work in the visible window</h2>

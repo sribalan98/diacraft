@@ -14,3 +14,5 @@ fn hsl_gives_the_primaries() {
 
 #[test]
 fn a_byte_is_rounded_and_held() {
+    assert_eq!([to_u8(-3.0), to_u8(0.4), to_u8(0.5), to_u8(254.5), to_u8(1e300), to_u8(f64::NAN), to_u8(f64::INFINITY)], [0, 0, 1, 255, 255, 0, 255]);
+}

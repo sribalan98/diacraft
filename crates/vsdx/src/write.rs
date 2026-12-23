@@ -1,3 +1,45 @@
+//! Saving a document to a package: [`write()`] takes the document and, for one read from a file, the bytes of that file ([`OriginalBytes`]).
+//!
+//! A save into a file never rewrites the whole document from the model. Each part is the file's bytes, the file's tree
+//! patched at the edited nodes (`trees/patch.rs`), or regenerated from the file's rows (the content types and the relationships parts, `trees/types.rs`
+//! and `trees/parts.rs`): the lowest of those levels that works. A new drawing takes the same path from the package
+//! of no page that `from_model/skeleton.rs` makes. A model that holds anything of a VSDX package has no file to splice into and is written from the
+//! model alone (`from_model/held.rs`). Every save is read back by this crate's reader before it is returned ([`write()`] says what else a save does).
+//!
+//! Its rules
+//! are in `/`.
+
+mod beside_pages;
+mod foreign;
+mod from_model;
+mod macro_project;
+mod name_walk;
+mod part_size;
+mod plan;
+mod trees;
+mod written;
+
+pub use from_model::skeleton::new_windows_part;
+pub use part_size::largest_part;
+pub use written::Written;
+
+use std::fmt;
+
+use diacraft_doc::Document;
+
+use self::from_model::{held, root, skeleton};
+use self::macro_project::MacroProject;
+use self::name_walk::NameWalk;
+
+use self::trees::build::within;
+pub(crate) use self::trees::date_formulas::is_written_formula;
+pub(crate) use self::trees::parts::{CT_RELS, CT_XML, relative_target};
+use self::trees::parts::{Tree, rels_name};
+use crate::VsdxError;
+use crate::read::unheld::part_label;
+use crate::report::Variant;
+pub(super) use plan::read_back_failed;
+use plan::{CT_MASTER, CT_MASTERS, CT_OCTET, CT_PAGE, MACRO_NAMES_SHOWN, Plan, R, VBA_PROJECT, masters_used, run};
 
 /// The file a document was read from, for a save that keeps what the model does not hold.
 #[derive(Clone, Copy)]
@@ -12,6 +54,9 @@ pub struct OriginalBytes<'a> {
 /// What a save may be asked.
 #[derive(Clone, Debug, Default)]
 pub struct WriteOptions {
+    /// The variant to write: `None` keeps the original's, and a new drawing is a `.vsdx`. A Save As to another type rewrites the
+    /// document part's `Override` and keeps every other part. A stencil written as a drawing or a template gets an empty page part for each page
+    /// row that had none; a drawing or a template written as a stencil keeps its pages, and a warning says so.
     pub variant: Option<Variant>,
     /// Seconds since 1970-01-01 UTC, for `modified` when there are edits and for `created` and `modified` of a new drawing. The writer has no
     /// clock: the caller gives the time (so that a save in a test is the same bytes, and a web build has nothing to panic on). `None` leaves
@@ -29,6 +74,7 @@ pub struct WriteOptions {
     /// `docProps/core.xml` is set to `now` and `created` to the drawing's own creation date, or `now` when it has none (a splice takes the
     /// file's own date for the template's; both times are the template's otherwise), and every other property stays.
     pub new_copy: bool,
+    /// **The content of the drawing is as it was when it was read** (the content stamp of the native format): a save from the model alone has no file to
     /// compare with, so the caller says whether the model is the one it read. With `true` the writer keeps the bookkeeping as the file had it: the thumbnail and its
     /// relationship, `Application` of `docProps/app.xml`, and `modified` of `docProps/core.xml`. With `false` (the default) it writes the bookkeeping of an edited save: the
     /// thumbnail part and its relationship are left out (the `Default` row for its extension stays), `Application` is `DiaCraft`, and `modified` is the save's `now`. **Only the
@@ -39,8 +85,12 @@ pub struct WriteOptions {
     /// file the model writer wrote with the bookkeeping it read (`content_unchanged`, the unedited visit) names the program it was read from, and the Save after it
     /// named DiaCraft, other bytes with no edit. The caller gives `false` for a file it read from the disk, which is saved as before; an edit is stamped as before. The model writer does not read it.
     pub resave_unedited: bool,
+    /// **A Save As**: the file is given the save's time as `modified` even when nothing was edited, and every other part is as an
     /// unedited visit writes it. A Save into the drawing's own file with no edit writes nothing new, so the caller gives `false` there.
     pub save_as: bool,
+    /// **The most bytes of model that the check of the file may hold beside the drawing**: the check reads the file with the drawing's own shapes in the place of the equal ones, a page at a time,
+    /// and what a page says otherwise is held besides. A file that would hold more is not kept ([`WriteError::is_for_the_check`]). `None` is no limit.
+    pub check_room: Option<u64>,
 }
 
 /// What a save wrote into the file of the data of the other format that a VSDX file has no place for (`carry.rs`): how many items of DiaCraft's solution part and parts of DiaCraft's own, and whether a macro
@@ -62,9 +112,12 @@ pub struct Carried {
 pub enum WriteError {
     /// The original bytes could not be read again.
     Original(VsdxError),
+    /// The container refused: a name, a type, a size (it holds no package past 4 GiB or 65,535 parts).
     Package(diacraft_opc::WriteError),
     /// A tree that XML cannot hold: a character, a name.
     Xml { part: String, error: diacraft_opc::xml::XmlWriteError },
+    /// An edit to something the model keeps and the writer does not write yet. Nothing was written: the model and the file would otherwise
+    /// disagree after a save that said it worked.
     Unsupported(&'static str),
     /// The original is not the file the model was read from. Nothing was written.
     Mismatch(&'static str),
@@ -81,6 +134,8 @@ pub enum WriteError {
     /// The drawing holds data sets of its own and the file holds a data list DiaCraft could not read, which writing them into it would hide. Nothing was written.
     UnreadData,
 }
+
+// ------------------------------------------------------------------------------------------------------------------------ the plan
 
 impl WriteError {
     /// A word for a harness to compare.
@@ -137,10 +192,28 @@ impl fmt::Display for WriteError {
 
 impl std::error::Error for WriteError {}
 
+/// Writes `doc` as a package, with default options.
+///
+/// **A save is checked before it is returned.** The bytes are read again with this crate's own reader; a package that does not read is
+/// [`WriteError::SelfCheck`] and the caller never sees it, so the file it was going to replace is not replaced by a damaged one. The document
+/// that reading gives is what the file holds, and the baseline for the next save ([`Written::document`]).
+///
+/// **What a save does beyond the model**, our choices where no spec row settles them: `Application` of `docProps/app.xml` is `DiaCraft`;
+/// the thumbnail is removed when there are edits; `modified` is set when there are edits
+/// and a time is given; the page names in `app.xml` follow the pages; `RecalcDocument` is added on request.
+/// A property part that is not usable XML is kept as it was, and the save says so: the reader opens such a file,
+/// so the save must not refuse it. A save into a file writes a change to the document properties and to the unknown elements of the document.
 pub fn write(doc: &Document, original: Option<&OriginalBytes<'_>>) -> Result<Vec<u8>, WriteError> {
     write_with(doc, original, &WriteOptions::default()).map(|w| w.bytes)
 }
 
+/// [`write()`] with options, and the report of what was done. One thread: see [`write_with_threads`].
+///
+/// **The entries are in a defined order**, so that one model saved twice is the same bytes, in one process or in two: the content types stream
+/// first and the package relationships second, then the parts the source package had, in the order of its central
+/// directory, then the parts the save made, in the order the writer makes them, then the relationships parts it made, by the place of the part
+/// each belongs to. [`Written::rewritten`], [`Written::added`] and [`Written::removed`] are in the same orders. Nothing in the writer takes its
+/// order from a hash map.
 pub fn write_with(doc: &Document, original: Option<&OriginalBytes<'_>>, options: &WriteOptions) -> Result<Written, WriteError> {
     write_with_threads(doc, original, options, 1)
 }
@@ -167,10 +240,12 @@ pub fn write_with_threads(
 fn write_new(doc: &Document, options: &WriteOptions, threads: usize) -> R<Written> {
     // **A language cell is written as the files hold one** (`plain_languages.rs`): the tag alone, where the drawing holds a string formula for it. A model has no file to compare
     // with, so every cell is looked at; the engine asks for the same drawing before it writes one from the model, and the check after the save finds the file as it was written.
+    let plain = crate::pages::plain_languages::plain_languages(doc, None);
     let doc = plain.as_ref().unwrap_or(doc);
     // **The text of a `User` or `Field` row says `STR`** (`string_units.rs`): the `Value` of every such row that holds a text is given the unit, whatever made it (the text of an `.odg`
     // drawing's rows says none), **in a drawing whose units are DiaCraft's to state**: one that came from no VSDX package or from one that names DiaCraft. The
     // cells of the package of another program are written as they were read. The engine asks for the same drawing before it writes one from the model.
+    let strung = crate::read::string_units::string_units(doc);
     let doc = strung.as_ref().map_or(doc, |fitted| &fitted.doc);
     let ordered = doc.pages_background_first();
     // With the pages put in order the file is not what the drawing was read as, so the bookkeeping of an unedited visit (the thumbnail, the program's name) is not kept.
@@ -192,9 +267,11 @@ fn write_new(doc: &Document, options: &WriteOptions, threads: usize) -> R<Writte
     } else {
         // **The page names are the ones the program that opens the file keeps** (`page_names.rs`), before the skeleton is made: its list of page names in the properties is made from
         // the drawing it is given. `run` finds nothing more to rename in what it is handed.
+        let kept = crate::pages::names::keep_page_names(to_write, None);
         let to_make = kept.as_ref().map_or(to_write, |k| &k.doc);
         let skeleton = skeleton::build(to_make, options)?;
         let mut made = run(to_make, &skeleton, None, options, true, threads)?;
+        if let Some(words) = kept.as_ref().filter(|k| !k.renamed.is_empty()).map(crate::pages::names::KeptNames::words) {
             made.warnings.insert(0, words);
         }
         made
@@ -205,3 +282,12 @@ fn write_new(doc: &Document, options: &WriteOptions, threads: usize) -> R<Writte
     Ok(written)
 }
 
+// ------------------------------------------------------------------------------------------------------------------------ helpers
+
+#[cfg(test)]
+#[path = "../../../unit-tests/crates/vsdx/src/write/page_order_words.rs"]
+mod page_order_words;
+
+#[cfg(test)]
+#[path = "../../../unit-tests/crates/vsdx/src/write/read_back_words.rs"]
+mod read_back_words;

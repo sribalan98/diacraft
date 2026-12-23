@@ -1,6 +1,5 @@
 //! The Alternative fragment as a list of Interaction operands and the Node's keyword member (M4).
 //! Every test reads a real drop through the commands a person or a program uses, and reads it again from a saved `.vsdx` and `.odg`.
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -22,6 +21,7 @@ const KEYWORD: &str = "\u{ab}device/environment\u{bb}";
 // ---- the node's keyword ------------------------------------------------------------------------------------------------------------------
 
 const NODES: [(&str, &str); 2] = [("uml-deployment.node", "Node"), ("uml-deployment.node-instance", "Node Instance")];
+
 /// The folder of a test's files, removed on drop.
 struct Dir(PathBuf);
 
@@ -126,7 +126,6 @@ fn near(a: f64, b: f64) -> bool {
     (a - b).abs() < 1e-4
 }
 
-/// The folder of a test's files, removed on drop.
 /// The drawing saved as `name` and opened again.
 fn saved_and_opened(s: &mut Session, dir: &Dir, name: &str) -> Session {
     let path = dir.path(name);
@@ -226,7 +225,7 @@ fn an_interaction_operand_dropped_on_the_fragment_joins_it_and_the_fragment_grow
     assert!(near(l, left) && near(r, right) && near(b, now_bottom), "the new operand is as wide as the fragment, at its foot");
 }
 
-/// The owner's ruling (a): the fragment is as tall as its header and operands. A drag of its top or bottom edge snaps back and moves nothing, and an operand made taller makes the fragment
+/// The fragment is as tall as its header and operands. A drag of its top or bottom edge snaps back and moves nothing, and an operand made taller makes the fragment
 /// taller, downwards.
 #[test]
 fn a_drag_of_the_fragments_top_or_bottom_edge_snaps_back_and_a_taller_operand_makes_it_taller() {
@@ -287,7 +286,6 @@ fn an_alternative_fragment_reads_back_from_vsdx_and_odg_with_its_operands() {
         is_a_list_of_two_operands(&mut again, found, name).unwrap();
     }
 }
-
 
 /// Whether the node `id` shows its keyword over its name (`shown`), or hides it and stands its name at the top of the front face.
 fn keyword_is(s: &mut Session, id: u32, shown: bool, what: &str) -> Result<(), String> {

@@ -1,6 +1,17 @@
+//! The label being built.
+
+use std::borrow::Cow;
+
 use diacraft_container::entity;
 use diacraft_container::text::turns_text_round;
 
+use super::El;
+use crate::error::DrawioError;
+use crate::html::css::{self, Ctx};
+use crate::html::lexer::{Lexer, Tag, Tok};
+use crate::html::{Align, LINE_BREAK, Label, Link, Options, PARA_STEPS, Para, RUN_STEPS, Run, RunFmt, warn};
+use crate::read::decode::keep_char;
+use crate::report::{Reading, Unit};
 
 /// The number of kinds of [`El`]: the size of the count of what is open.
 const EL_COUNT: usize = 26;
@@ -49,8 +60,9 @@ struct ListState {
 }
 
 /// The label being built.
+pub(super) struct Builder<'r, 'l, 'o> {
     reading: &'r mut Reading<'l>,
-    opts: &'o Options<'o>,
+    pub(super) opts: &'o Options<'o>,
     /// The cell's font size, for `em`.
     base_px: f64,
     /// The largest size a run is given.
@@ -78,6 +90,7 @@ struct ListState {
     /// The last character in a `pre` was a carriage return, so that a line feed after it is the same break.
     last_cr: bool,
     /// A break at the very end is a line: a plain label's line feeds are all breaks (S-R26), where an HTML block's last `br` makes no line.
+    pub(super) keeps_end_break: bool,
     /// The format of text with no element open.
     root: RunFmt,
     link: Option<Link>,
@@ -87,6 +100,7 @@ struct ListState {
 }
 
 impl<'r, 'l, 'o> Builder<'r, 'l, 'o> {
+    pub(super) fn new(reading: &'r mut Reading<'l>, opts: &'o Options<'o>) -> Builder<'r, 'l, 'o> {
         let sane = |v: f64, fallback: f64| if v.is_finite() && v > 0.0 { v } else { fallback };
         Builder {
             base_px: sane(opts.font_px, 12.0),
@@ -116,24 +130,28 @@ impl<'r, 'l, 'o> Builder<'r, 'l, 'o> {
 
     /// Charges the steps owed for what the last token built: a paragraph and a run each cost more than a byte of text (an allocation, a format to compare), so that the work counted
     /// is the work done, and a label of a million paragraphs is not as cheap as a million bytes.
+    pub(super) fn flush(&mut self) -> Result<(), DrawioError> {
         let owed = std::mem::take(&mut self.owed);
         if owed == 0 { Ok(()) } else { self.reading.charge(Unit::LabelSteps, owed) }
     }
 
+    pub(super) fn charge(&mut self, steps: usize) -> Result<(), DrawioError> {
         self.reading.charge(Unit::LabelSteps, u64::try_from(steps).unwrap_or(u64::MAX))
     }
 
+    pub(super) fn into_label(self) -> Label {
         Label { paras: self.paras, link: self.link }
     }
 
     // ---------------------------------------------------------------------------------------------------------------------------------------- the walk
 
     /// Walks the tokens of `text`.
+    pub(super) fn run(&mut self, text: &str) -> Result<(), DrawioError> {
         let mut lexer = Lexer::new(text);
         while let Some(tok) = lexer.next() {
             self.charge(1)?;
             match tok {
-                Tok::Text(raw) => self.text(raw)?,
+                Tok::Text(raw) => self.token_text(raw)?,
                 Tok::Start => self.start(&mut lexer)?,
                 Tok::End(name) => self.end(name),
                 Tok::Skip => {}
@@ -144,7 +162,7 @@ impl<'r, 'l, 'o> Builder<'r, 'l, 'o> {
     }
 
     /// A piece of text: its references decoded, then each character as the paragraph takes it.
-    fn text(&mut self, raw: &str) -> Result<(), DrawioError> {
+    pub(super) fn text(&mut self, raw: &str) -> Result<(), DrawioError> {
         self.reading.charge(Unit::LabelSteps, entity::cost(raw))?;
         for c in entity::unescape(raw).chars() {
             self.html_char(c);
@@ -445,7 +463,7 @@ impl<'r, 'l, 'o> Builder<'r, 'l, 'o> {
     }
 
     /// A line break inside the paragraph, taking back the space before it.
-    fn line_break(&mut self) {
+    pub(super) fn line_break(&mut self) {
         self.trim_trailing_space();
         self.emit(LINE_BREAK);
         self.at_start = true;
@@ -453,6 +471,7 @@ impl<'r, 'l, 'o> Builder<'r, 'l, 'o> {
     }
 
     /// Ends the paragraph, if it holds anything. A break at the very end of an HTML block makes no line of its own, and the paragraph that is left with nothing is an empty line.
+    pub(super) fn finish_paragraph(&mut self) {
         if !self.started {
             return;
         }
@@ -520,6 +539,7 @@ impl<'r, 'l, 'o> Builder<'r, 'l, 'o> {
 
     /// The text of a plain label: as it stands, each line feed (a carriage return, or a pair) a line break, a character XML cannot hold or that turns text round
     /// left out.
+    pub(super) fn plain(&mut self, text: &str) {
         let mut chars = text.chars().peekable();
         while let Some(c) = chars.next() {
             match c {
@@ -536,6 +556,7 @@ impl<'r, 'l, 'o> Builder<'r, 'l, 'o> {
         }
     }
 }
+
 const fn dropped(name: &'static str, mode: Mode, counted: bool) -> Class {
     Class::Drop(Dropping { name, mode, counted })
 }
@@ -603,4 +624,3 @@ fn classify(name: &str) -> Class {
 fn is_html_ws(c: char) -> bool {
     matches!(c, ' ' | '\t' | '\n' | '\x0C' | '\r')
 }
-

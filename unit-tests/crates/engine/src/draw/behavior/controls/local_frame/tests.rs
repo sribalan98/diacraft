@@ -1,3 +1,4 @@
+use super::LocalFrame;
 
 #[test]
 fn a_frame_carries_a_point_to_the_page_and_back() {
@@ -9,4 +10,3 @@ fn a_frame_carries_a_point_to_the_page_and_back() {
     let flat = LocalFrame { origin: (0.0, 0.0), ex: (1.0, 0.0), ey: (2.0, 0.0) };
     assert_eq!(flat.to_local((1.0, 1.0)), None);
 }
-

@@ -1,19 +1,17 @@
 //! Pan & Zoom: a small picture of the page with a rectangle for the part of it the drawing area shows.
 //!
-//! **The rectangle is the view.** Drag it and the page pans (`view.pan`); press the page outside it and the view centres there; drag a corner of it and the
-//! view zooms about its middle (`view.zoom`), the rectangle growing as the zoom falls and shrinking as it rises; the slider under the picture sets the zoom
-//! (`view.zoom`). The pane changes no drawing: it asks the same window commands the wheel, the middle button and the status bar's slider ask.
-//!
-//! The picture shows the **outlines of the shapes** (from the scene the editing code keeps), not the rendered page: the rendered picture is made for the
-//! drawing area, and a second one for a few dozen pixels would cost the render worker a job each time a shape moves. It reaches a fifth of a page's size
-//! past the paper on every side, so the rectangle stays on view when the page is panned a little off. A rectangle larger than the picture (zoomed far out) is
-//! cut at its edge.
-//!
-//! **The work is bounded** (counted by tests, `work.rs`): the lines of the picture are made from the scene once for each revision of the drawing ([`Thumb`]),
-//! with at most [`PATH_POINTS`] points to a path, [`PATHS_PER_SHAPE`] paths to a shape and [`POINT_BUDGET`] points in all. **Every shape has its box first**
-//! (five points), and what the budget has over is shared equally among the shapes as detail (a path longer than its share is thinned, its ends kept); the
-//! picture says under it how many shapes are drawn simplified, or left out when not even their boxes fit. Each frame only moves those points into the
-//! picture's place and draws them, and looks the selection up in a set.
+//! The rectangle is the view. Dragging it pans (`view.pan`), a press on the page outside it centres the view there, a corner dragged zooms about
+//! its middle (`view.zoom`), and the slider sets the zoom: the window commands the wheel and the status bar send, and no drawing changes. The
+//! picture shows the shapes' outlines from the editing scene, not the rendered page, since a render job for a few dozen pixels would come each
+//! time a shape moves. It reaches a fifth of the page's size past the paper on every side, and a larger rectangle is cut at its edge. The work
+//! is bounded (`thumb.rs`, counted by tests through `test_support/work.rs`): the outlines are made once for each revision of the drawing, every
+//! shape has its box first, and what the budget has over is shared among the shapes as detail; the pane says how many are simplified or left out.
+
+mod map;
+mod thumb;
+
+pub(super) use map::Map;
+pub(crate) use thumb::Thumb;
 
 use std::collections::HashSet;
 
@@ -22,23 +20,13 @@ use serde_json::json;
 
 use crate::app::DiacraftApp;
 use crate::canvas::view::{self, MAX_TOP, MIN_ZOOM, POINTS_PER_INCH, View};
-use crate::edit::geom::P;
-use crate::edit::scene::Scene;
 use crate::help::ScreenTips as _;
-use crate::theme::{self, Tokens, size};
-use crate::widgets::tip;
+use crate::window::theme::{self, Tokens, size};
+use crate::window::widgets::tip;
 use crate::work;
 
 /// How near a press must be to a corner of the rectangle to take it, in points.
 const GRAB: f32 = 8.0;
-struct Line {
-    id: u32,
-    points: Vec<P>,
-}
-
-    key: (u64, u32, u64, usize),
-    lines: Vec<Line>,
-    fn words(&self) -> Option<String> {
 
 /// The selection as a set, kept while the selection is the same.
 #[derive(Debug, Default)]
@@ -58,7 +46,7 @@ enum Grab {
 
 /// What Pan & Zoom keeps between frames.
 #[derive(Default)]
-pub struct PanZoomState {
+pub(crate) struct PanZoomState {
     grab: Option<Grab>,
     /// Where in the rectangle the drag took hold, from its middle: the rectangle follows the pointer by this, so that it does not jump to the pointer and
     /// does not lose the distance the pointer went before the drag began.
@@ -77,11 +65,6 @@ impl PanZoomState {
     }
 }
 
-pub(super) struct Map {
-    origin: (f64, f64),
-    pub(super) fn new(page: (f64, f64), room: f32, left_top: Pos2) -> Option<Map> {
-    pub(super) fn thumb_point(&self, p: (f64, f64)) -> Pos2 {
-    pub(super) fn view_rect(&self, view: &View, area: Rect) -> Rect {
 impl DiacraftApp {
     pub(super) fn pan_zoom_body(&mut self, ui: &mut Ui, t: &Tokens, _body: Rect) {
         let Some(page) = self.current_page() else {
@@ -119,7 +102,7 @@ impl DiacraftApp {
     }
 
     /// The paper, the part in view tinted under the outlines of the shapes, and the outlines.
-    fn paint_thumb(&mut self, ui: &mut Ui, t: &Tokens, map: &Map, page: u32, page_size: (f64, f64), shown: Option<Rect>) {
+    fn paint_thumb(&mut self, ui: &Ui, t: &Tokens, map: &Map, page: u32, page_size: (f64, f64), shown: Option<Rect>) {
         self.ensure_scene(page);
         let painter = ui.painter_at(map.thumb);
         painter.rect_filled(map.thumb, CornerRadius::ZERO, t.canvas_fill);
@@ -162,7 +145,7 @@ impl DiacraftApp {
     }
 
     /// The rectangle of the view, with a handle at each corner that is in the picture.
-    fn paint_view_rect(&mut self, ui: &mut Ui, t: &Tokens, map: &Map, shown: Rect) {
+    fn paint_view_rect(&mut self, ui: &Ui, t: &Tokens, map: &Map, shown: Rect) {
         let painter = ui.painter_at(map.thumb);
         painter.rect_stroke(shown, CornerRadius::ZERO, Stroke::new(1.5, t.accent), StrokeKind::Inside);
         self.note("pane.pan_zoom.view", shown, true);
@@ -176,7 +159,7 @@ impl DiacraftApp {
     }
 
     /// Reads the drag in the picture and sends `view.pan` or `view.zoom`.
-    fn pan_zoom_drag(&mut self, ui: &mut Ui, resp: &egui::Response, map: &Map, view: &View, area: Rect, shown: Rect) {
+    fn pan_zoom_drag(&mut self, ui: &Ui, resp: &egui::Response, map: &Map, view: &View, area: Rect, shown: Rect) {
         let near_corner = |p: Pos2| corners(shown).iter().any(|c| c.distance(p) <= GRAB);
         if resp.drag_started()
             && let Some(p) = ui.input(|i| i.pointer.press_origin())
@@ -312,12 +295,5 @@ fn corners(r: Rect) -> [Pos2; 4] {
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used)]
-
-    use super::*;
-
-    fn area() -> Rect {
-        Rect::from_min_size(pos2(0.0, 0.0), vec2(800.0, 600.0))
-    }
-}
+#[path = "../../../../unit-tests/crates/ui-egui/src/panes/pan_zoom/tests.rs"]
+mod tests;

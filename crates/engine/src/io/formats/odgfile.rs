@@ -1,44 +1,21 @@
-//! A drawing that came from an `.odg`: what the engine keeps of it, and its save.
+//! A drawing that came from an `.odg`: what the engine keeps of it, and its save (`docs/commands/file.md` "Opening and saving an `.odg`"). The writer
+//! is `diacraft_odg::write`: a save compares the model with the file's own bytes and splices into them only what an edit touched, and the engine
+//! keeps what that needs and hands it over.
 //!
-//! **The design is the `.odg` format's** ("The writer that changes only what an edit touched"), and the
-//! writer is `diacraft_odg::write`: a save compares the model with the file's own bytes and splices into them only what an edit touched. The engine's
-//! part is to keep what that needs and to hand it over:
-//!
-//! * [`OdgState`], kept by the [`OpenFile`](crate::file::OpenFile) beside the file's bytes: the [`ShapeIndex`] that maps each shape of the model to
-//!   its element in those bytes, and the shapes an earlier save flattened. **After each save the file is the bytes that save made and the index is
-//!   the one it gave** (the writer holds the pages as it saved them, so the same model saved again is no edit and gives the same bytes,
-//!   and the engine does not read the file again to find out).
-//! * [`flatten`]: the copy of the drawing the writer is given, in which each new shape is what a new shape of an `.odg` is. The
-//!   engine's model is never changed by a save.
-//! * [`hold`]: what the engine holds beside the drawing (the undo history, the pages the last save was given, the shapes it flattened), which the writer's
-//!   gate cannot see, **measured** and taken from the memory the save may use.
-//! * [`save`]: the save itself: the copy, the thumbnail (an edited save writes a picture of the first page, rendered here, since the
-//!   writer renders nothing), the writer, and the words of what it said or refused.
-//!
-//! **What is refused is said.** A change the writer does not write yet (a paragraph added or removed, a run's formatting, a dash, a gradient or a
-//! hatch, a formula in a style cell, an arc or a NURBS in an outline, a new shape in a group or on a page that carries `draw:z-index`, and the
-//! rest) ends the save with the writer's own words in the error, nothing is written, and the drawing and the file are as they were. A drawing is
-//! saved in its own format: an `.odg` is not written as a VSDX file nor a VSDX drawing as an `.odg` (saving across formats waits), and
-//! both are refused in words.
-//!
-//! **A drawing with no `.odg` to splice into** (a `.diacraft` drawing, or a new one) is saved as an `.odg` or an `.otg` **from the model alone**, [`save::save_model`]:
-//! `diacraft_odg::write_with(doc, None, ..)` makes the package, with what the model holds of the file the drawing came from in its place. The shapes are handed over as a save into a file
-//! hands its new ones ([`flatten::flatten_model`]), and the thumbnail and the generator follow the content stamp, never the dirty flag. The file written is then the drawing's own
-//! file, the `.odg` its later saves splice into, with the index the writer gave.
+//! * [`OdgState`], kept by the [`OpenFile`](crate::file::OpenFile): the [`ShapeIndex`] that maps each shape of the model to its element in the file's
+//!   bytes, and the shapes an earlier save flattened. After each save they are the bytes that save made and the index it gave.
+//! * `flatten` makes the copy the writer is given, `hold` measures what the engine holds beside the drawing, and `save`
+//!   makes the copy, the thumbnail and the writer's call, and words what it said or refused: a refusal writes nothing.
+//! * A drawing with no `.odg` to splice into is saved as an `.odg` or an `.otg` from the model alone (`save::save_model`), and a save
+//!   across formats is written from the model ([`crate::across`]).
 
-#[cfg(test)]
-mod effects_cost;
+pub(crate) mod fit_pages;
 pub(crate) mod flatten;
 pub(crate) mod hold;
-#[cfg(test)]
-mod masters_cost;
 pub(crate) mod note;
-#[cfg(test)]
-mod preview_cost;
 pub(crate) mod save;
 pub(crate) mod skeleton;
-#[cfg(test)]
-mod tests;
+pub(crate) mod unique_ids;
 
 use std::sync::Arc;
 
@@ -47,17 +24,17 @@ use diacraft_odg::ShapeIndex;
 
 use flatten::Flattened;
 
-/// **What the save that wrote the file from the model left out of the drawing it gave the writer**, which every save into that file leaves out too: the drawing keeps it, and the
-/// file never held it, so a save given the drawing whole differs from the file in what no save of it writes. The next save after a Save As, with no edit, was refused or counted as a change: a drawing
-/// made from a built-in template ("a change of the document's own fields (the elements of its root)"), and one whose macro project the Save As was asked to leave out (the save put it back). A file
-/// read from disk left nothing out: its drawing is what the file reads as.
+/// What a person is told at the open of a flat OpenDocument file (`.fodg`: one XML document), as the first note of the open: Save writes it back as a flat file, and Save As writes it as a `.diacraft` file or an `.odg` package, which the person would otherwise
 /// learn only at the Save As.
 pub(crate) const FLAT_OPEN_NOTE: &str = "this is a flat OpenDocument file (.fodg): Save writes it back as a flat file, and Save As writes it as a .diacraft file or an .odg package (a .fodg is not written by Save As)";
 
 /// What a person is told when `file.save_as` is asked for a `.fodg` for a drawing that did not come from a flat file: a flat file is
-/// written by Save alone, for a drawing that came from one, and **no other drawing is saved as one** (the design's section 7: Save As `.fodg` is refused in words that point to the `.odg`
-/// package, which the model writer now writes from any drawing).
+/// written by Save alone, for a drawing that came from one, and **no other drawing is saved as one** (Save As `.fodg` is refused in words that point to the `.odg`
+/// package, which the model writer writes from any drawing).
 pub(crate) const FODG_NOT_OFFERED: &str = "a flat OpenDocument drawing (.fodg) is not written by Save As: a drawing opened from one is saved by Save, as a flat file. Save the drawing as an .odg, the OpenDocument package, instead. Nothing was written.";
+
+/// How the generator of a file that DiaCraft wrote begins.
+const OUR_GENERATOR: &str = "DiaCraft/";
 
 /// **The types of OpenDocument drawing file the engine opens and saves**, by the extension that names each, in lower case and with no dot: `.odg` a drawing and `.otg` a drawing template
 /// (`.otg` is a format to open and save, and no built-in template). A flat `.fodg` is not among them: it is opened, saved back as the flat file it is by Save, and never a Save As target (a drawing opened from one is saved by Save As as a `.diacraft` file or an `.odg` package). A
@@ -65,6 +42,11 @@ pub(crate) const FODG_NOT_OFFERED: &str = "a flat OpenDocument drawing (.fodg) i
 /// saved as.
 pub const SAVE_TYPES: [&str; 2] = ["odg", "otg"];
 
+/// **What the save that wrote the file from the model left out of the drawing it gave the writer**, which every save into that file leaves out too:
+/// the drawing keeps it, and the file never held it, so a save given the drawing whole differs from the file in what no save of it writes. Otherwise
+/// the next save after a Save As, with no edit, would be refused or counted as a change: a drawing made from a built-in template ("a change of the
+/// document's own fields (the elements of its root)"), and one whose macro project the Save As was asked to leave out (the save would put it back). A
+/// file read from disk left nothing out: its drawing is what the file reads as.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct LeftOut {
     /// The package data of DiaCraft's own skeleton ([`skeleton::without_skeleton`]): a drawing made from a built-in template is written without it.
@@ -72,15 +54,17 @@ pub(crate) struct LeftOut {
     /// What the Save As was asked to leave out (`file.save_as`'s `drop_macros` and `drop_objects`): the macro project of the other format, and the embedded objects (each shape that showed one shows
     /// its picture).
     pub asked: crate::across::Options,
-    /// The embeddings of VSDX objects the model writer wrote as object frames (`diacraft_odg::without_carried_objects`): the file holds each object once, as the frame's own `Object N`, and
-    /// no VSDX embedding rides in it. The drawing keeps the embedding, so a save into the file is given the drawing without it, or the splice finds a part riding that the file does not carry and writes the
-    /// object a second time in DiaCraft's own folder.
+    /// The drawing held VSDX embeddings when the model writer wrote the file, and it writes the objects they hold as object frames (`diacraft_odg::without_carried_objects`): the file holds each object
+    /// once, as the frame's own `Object N`, and no VSDX embedding of it rides there. The drawing keeps the embedding, so a save into the file is given the drawing without it, or the splice finds a part
+    /// riding that the file does not carry and writes the object a second time in DiaCraft's own folder.
     pub carried_objects: bool,
-    /// **The file was written from the model of the drawing** (`save_model`, a Save As), and the saves into it since: the drawing is not the file's reading, and the file holds nothing of
-    /// its own that the drawing lacks (what a splice writes of its own is bookkeeping, `meta:generator` and the thumbnail). So **a save from the model is given the drawing, not the file's package data**
-    /// ([`file_package_data`] gives none): the file's parts are what the model writer made of the drawing's (a VSDX object as the `.odg`'s own object file, a VBA project as an entry of DiaCraft's), and
-    /// put back on a drawing of VSDX shapes they named nothing it shows (a VSDX file written from it held the object as an entry of DiaCraft's own, and its shape named an embedding that was not there).
-    /// `false` for a file read from the disk, whose package data the drawing follows.
+    /// **The file was written from the model of the drawing** (`save_model`, a Save As), and the saves into it since: the drawing is not the file's
+    /// reading, and the file holds nothing of its own that the drawing lacks (what a splice writes of its own is bookkeeping, `meta:generator` and
+    /// the thumbnail). So **a save from the model is given the drawing, not the file's package data** ([`file_package_data`] gives none): the file's
+    /// parts are what the model writer made of the drawing's (a VSDX object as the `.odg`'s own object file, a VBA project as an entry of
+    /// DiaCraft's), and put back on a drawing of VSDX shapes they would name nothing it shows (a VSDX file written from it would hold the object as
+    /// an entry of DiaCraft's own, and its shape would name an embedding that is not there). `false` for a file read from the disk, whose package
+    /// data the drawing follows.
     pub from_model: bool,
 }
 
@@ -98,6 +82,8 @@ pub struct OdgState {
     left_out: LeftOut,
     /// The shapes and pages the saves into the file have rewritten, which the check after a save does not ask for the markup of.
     rewritten: Arc<crate::check::Rewritten>,
+    /// What [`OdgState::holds_all_of`] said of the file when it was read from the disk.
+    read_whole: bool,
 }
 
 /// What reading a theme of the document file could not do: the part, why nothing could be read of it if so, and how many entries and lists were left undone (as the VSDX
@@ -120,7 +106,19 @@ impl OdgState {
             saved: Arc::new(Vec::new()),
             left_out: LeftOut::default(),
             rewritten: Arc::default(),
+            read_whole: false,
         }
+    }
+
+    /// Whether the drawing holds all that a package just read says, and DiaCraft was the last program that wrote it: the model writer can then write it again with nothing lost.
+    pub(crate) fn holds_all_of(report: &diacraft_odg::ReadReport) -> bool {
+        let ours = report.generator.as_deref().is_some_and(|generator| generator.starts_with(OUR_GENERATOR));
+        ours && report.not_kept.is_empty() && report.form != diacraft_odg::Form::Flat
+    }
+
+    /// The state with what [`OdgState::holds_all_of`] said of the file when it was read.
+    pub(crate) fn with_read_whole(self, read_whole: bool) -> OdgState {
+        OdgState { read_whole, ..self }
     }
 
     /// The state after a save: the index the save gave, the shapes that save flattened (so that the save after gives their copies again when they have not
@@ -132,7 +130,24 @@ impl OdgState {
         left_out: LeftOut,
         rewritten: crate::check::Rewritten,
     ) -> OdgState {
-        OdgState { index: Arc::new(index), flattened: Arc::new(flattened), saved: Arc::new(pages), left_out, rewritten: Arc::new(rewritten) }
+        OdgState {
+            index: Arc::new(index),
+            flattened: Arc::new(flattened),
+            saved: Arc::new(pages),
+            left_out,
+            rewritten: Arc::new(rewritten),
+            read_whole: false,
+        }
+    }
+
+    /// Whether the file can be written whole from the drawing with nothing of it lost: DiaCraft wrote it from the drawing, in this session or in an earlier one.
+    pub(crate) fn written_whole(&self) -> bool {
+        self.left_out.from_model || self.read_whole
+    }
+
+    /// What [`OdgState::holds_all_of`] said of the file when it was read, which a save into it keeps true.
+    pub(crate) fn read_whole(&self) -> bool {
+        self.read_whole
     }
 
     /// The shapes and pages the saves into the file have rewritten.
@@ -163,16 +178,16 @@ impl OdgState {
 
 /// The package data of the file an `.odg` drawing stands on, as it is now: the file the drawing was opened from, or the one the last save wrote, which the
 /// source holds as its bytes. `None` for a source that is not an `.odg` package (a VSDX file, a `.diacraft`, no file, a flat drawing, which has no package). The file is read again
-/// beside the drawing, so it is refused, in words, when the process has not the room for the model of the read (what the read of the file cost, from its index, against what the
-/// `.odg` writer may hold less what the process holds); nothing is made then.
+/// beside the drawing with no second model of it, one top-level shape at a time, so it is refused, in words, when the process has not the room for what that read holds: the trees and the bytes of the
+/// package, its pictures, its largest shape and what is no shape's ([`diacraft_odg::ReadCost::package_data_bytes`], from the file's index, against what the `.odg` writer may hold less what the process
+/// holds). Nothing is made then.
 pub(crate) fn file_package_data(source: &crate::file::OpenFile) -> Result<Option<diacraft_odg::PackageData>, String> {
     let Some(state) = source.odg() else { return Ok(None) };
     // A file written from the model of the drawing holds nothing the drawing lacks (`LeftOut::from_model`).
     if source.is_flat() || state.left_out().from_model {
         return Ok(None);
     }
-    let cost = state.index().read_cost();
-    let need = cost.model_bytes().saturating_add(cost.transient_bytes());
+    let need = state.index().read_cost().package_data_bytes();
     let room = diacraft_odg::limits::MAX_WRITE_MEMORY.saturating_sub(crate::memory::held());
     if let Some(words) = no_room_words(need, room) {
         return Err(words);
@@ -182,7 +197,7 @@ pub(crate) fn file_package_data(source: &crate::file::OpenFile) -> Result<Option
         .map_err(|e| crate::shown(&format!("the drawing could not be saved: the file it was opened from cannot be read again: {e}"), 300))
 }
 
-/// What a save says when the file it stands on cannot be read again beside the drawing: the model of that read takes `need` bytes and the process has `room`. `None` when it fits.
+/// What a save says when the file it stands on cannot be read again beside the drawing: what that read makes takes `need` bytes (its trees, and the parts and data it keeps: it reads no shape) and the process has `room`. `None` when it fits.
 pub(crate) fn no_room_words(need: u64, room: u64) -> Option<String> {
     (need > room).then(|| {
         format!(
@@ -199,8 +214,7 @@ pub(crate) fn no_room_words(need: u64, room: u64) -> Option<String> {
 /// the number its components carry, and adds the part again when it finds none) answer as if the drawing had none. The part is read as the VSDX reader reads one
 /// (`diacraft_vsdx::read_theme_part_reported`, whose XML is held to the limits it has), **bounded as that reader bounds themes**: at most [`diacraft_vsdx::MAX_THEMES`] of
 /// them, and [`diacraft_vsdx::MAX_THEME_BYTES`] of bytes in all, in the order the file lists them; a theme past either is left as the bytes it is. What the writer
-/// compares of a theme is its part name and its bytes, so reading it changes nothing a save writes. **What could not be read is told** (
-/// a malformed theme opened with no word, where a VSDX file says `theme_unreadable`): a note for each theme that is not read whole.
+/// compares of a theme is its part name and its bytes, so reading it changes nothing a save writes. **What could not be read is told** (a malformed theme would open with no word, where a VSDX file says `theme_unreadable`): a note for each theme that is not read whole.
 pub(crate) fn read_themes(doc: &mut diacraft_doc::Document) -> Vec<ThemeNote> {
     let mut notes: Vec<ThemeNote> = Vec::new();
     if doc.themes.is_empty() {
@@ -240,9 +254,9 @@ pub(crate) fn read_themes(doc: &mut diacraft_doc::Document) -> Vec<ThemeNote> {
     notes
 }
 
-/// Reads an `.odg` as `file.open` does, **the one way an `.odg` is opened** (the command line's export read one with no theme parsed, so
-/// its colours were not what the window's): the `odg` crate's read, then the themes the document file carries read ([`read_themes`]), with a warning of the report for each
-/// theme that could not be read whole, worded as the VSDX reader words them.
+/// Reads an `.odg` as `file.open` does, **the one way an `.odg` is opened** (an export from the command line that read one without its themes would
+/// not have the window's colours): the `odg` crate's read, then the themes the document file carries read (`read_themes`), with a warning of the
+/// report for each theme that could not be read whole, worded as the VSDX reader words them.
 pub fn read_odg(bytes: &[u8], limits: &diacraft_odg::Limits) -> Result<(diacraft_doc::Document, diacraft_odg::ReadReport), diacraft_odg::OdgError> {
     let (mut doc, mut report) = diacraft_odg::read(bytes, limits)?;
     for note in read_themes(&mut doc) {
@@ -250,14 +264,41 @@ pub fn read_odg(bytes: &[u8], limits: &diacraft_odg::Limits) -> Result<(diacraft
             warn(&mut report, limits, class, words);
         }
     }
-    // A loop of containers the file holds is broken, and said first.
+    // A loop of containers the file holds is broken, and said after the reader's note of what the drawing does not hold.
     let loops = crate::draw::container::cycles::untangle(&mut doc);
-    if !loops.is_empty() {
+    note_loops(&mut report, limits, loops);
+    Ok((doc, report))
+}
+
+/// Puts the notes of the container loops in `report`, after the note of what the drawing does not hold, which stays first; the report lists at
+/// most `limits.max_report_entries` warnings, and one line counts the pages whose loop notes did not fit.
+fn note_loops(report: &mut diacraft_odg::ReadReport, limits: &diacraft_odg::Limits, loops: Vec<String>) {
+    if loops.is_empty() {
+        return;
+    }
     let count = report.warning_counts.entry("container_loop").or_insert(0);
     *count = count.saturating_add(u64::try_from(loops.len()).unwrap_or(u64::MAX));
-        report.warnings.splice(0..0, loops);
+    let at = report.not_kept_note().len().min(report.warnings.len());
+    let cap = limits.max_report_entries.max(at);
+    let room = cap.saturating_sub(report.warnings.len());
+    if room == 0 {
+        return;
     }
-    Ok((doc, report))
+    let total = loops.len();
+    let mut listed = loops;
+    let rest = if total > room {
+        let fits = room.saturating_sub(1);
+        let rest = total.saturating_sub(fits);
+        listed.truncate(fits);
+        rest
+    } else {
+        0
+    };
+    if rest > 0 {
+        let pages = if rest == 1 { "page" } else { "pages" };
+        listed.push(format!("the containers of {rest} more {pages} made a loop, and the ties that closed them were taken out"));
+    }
+    report.warnings.splice(at..at, listed);
 }
 
 /// What a person is told of a theme that could not be read whole, each with its class word, **worded as the VSDX reader words them** (`theme_unreadable`,
@@ -298,10 +339,32 @@ fn warn(report: &mut diacraft_odg::ReadReport, limits: &diacraft_odg::Limits, cl
     }
 }
 
-/// What a person is told at the open of a flat OpenDocument file (`.fodg`: one XML document), as the first note of the open:
-/// Save writes it back as a flat file, and Save As writes it as a `.diacraft` file or an `.odg` package, which the person would otherwise
 /// Whether the drawing in `file` is one saved as an `.odg`: its working file's format is OpenDocument (every place that depends on the format asks
 /// [`OpenFile::format`](crate::file::OpenFile::format), and not the presence of the `.odg` state, so that a drawing of another format that holds an `.odg`'s data is not taken for one).
 pub(crate) fn is_odg(file: Option<&crate::file::OpenFile>) -> bool {
     file.is_some_and(|f| f.format() == Some(crate::file::FileFormat::Odg))
 }
+
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/io/formats/odgfile/effects_cost.rs"]
+mod effects_cost;
+
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/io/formats/odgfile/masters_cost.rs"]
+mod masters_cost;
+
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/io/formats/odgfile/member_places.rs"]
+mod member_places;
+
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/io/formats/odgfile/preview_cost.rs"]
+mod preview_cost;
+
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/io/formats/odgfile/size_refusals.rs"]
+mod size_refusals;
+
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/io/formats/odgfile/tests.rs"]
+mod tests;

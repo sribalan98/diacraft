@@ -1,15 +1,45 @@
+//! What a command works with: the document, the reader of its cells, the format and the face it names.
+
+mod row_changes;
+
+use super::super::look::{Indent, Reader, Val, row_addr, text_of};
+use super::super::runs::{Alloc, Kind, MAX_NAMED_ROWS, number_rows_in_text_order, paragraph_bounds, plan as split, rows_named, too_many_rows};
+use super::super::settings::{
+    BulletSize, LineSpacing, MARGIN_CELLS, MAX_TAB_STOPS, TabSlots, TabStop, apply_slots, read_row_stops, read_stops, same_place, sorted_stops,
+    tab_rows,
+};
+use super::super::{Edits, New, holds_row};
+use super::rows::Rows;
+use super::{TabJob, TextFormat};
+use crate::draw::{Problem, shown_parts};
+use diacraft_doc::cells_of;
+use diacraft_doc::{Cell, CellAddr, CellName, Document, FormulaSlot, Reading, ShapeRef, SheetRef, TextPart, Value};
+use diacraft_sort::SharedSort as _;
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 /// The step of Decrease Indent and Increase Indent, in paper inches.
 pub(crate) const INDENT_STEP: f64 = 0.25;
+
 /// The most an indent step takes `IndLeft` to, in paper inches.
 pub(crate) const MAX_INDENT: f64 = 100.0;
+
 /// The indents of a bulleted paragraph in files, in paper inches: the text at a quarter inch, the first line back at the margin.
 const HANG: f64 = 0.25;
+
+/// What a command works with: the document, the reader of its cells, the format and the face it names.
+pub(super) struct Work<'w, 'd, 'c> {
+    pub(super) doc: &'d Document,
+    pub(super) reader: &'w Reader<'d, 'c>,
+    pub(super) f: &'w TextFormat,
+    pub(super) face: Option<&'w str>,
+    /// What a theme colour of the format comes to on the page, as the text its cell holds until the recalculation works it out on the shape.
+    pub(super) picked: Option<&'w str>,
 }
 
 impl Work<'_, '_, '_> {
     /// Plans the writes for one shape into `edits` and `texts`. With `text` false the shape takes its `tab` job alone (a group with no words of its own): nothing else
     /// of the format is written to it. → whether anything is to change.
+    pub(super) fn plan_shape(
         &self,
         at: &ShapeRef,
         range: Option<(usize, usize)>,
@@ -240,6 +270,10 @@ impl Work<'_, '_, '_> {
     /// The cells of a row to write for the format, with the row `base` standing for what the row is now (the row itself, or the row a new one is a
     /// copy of).
     fn row_changes(&self, sheet: &SheetRef, kind: Kind, base: u32) -> Vec<(&'static str, New)> {
+        let mut out: Vec<(&'static str, New)> = Vec::new();
+        match kind {
+            Kind::Run => self.run_changes(sheet, base, &mut out),
+            Kind::Paragraph => self.paragraph_changes(sheet, base, &mut out),
         }
         out
     }
@@ -323,11 +357,7 @@ impl Work<'_, '_, '_> {
 
     /// Plans `want` for a text cell when it holds another text, a formula or nothing (`""` stands for an empty or missing cell).
     fn text_change(&self, sheet: &SheetRef, addr: CellAddr, name: &'static str, want: &str, out: &mut Vec<(&'static str, New)>) {
-        let same = match self.reader.val(sheet, &addr) {
-            Val::Text(now) => &*now == want,
-            Val::Missing => want.is_empty(),
-            Val::Num(_) | Val::Colour(_) => false,
-        };
+        let same = self.reader.text_of(sheet, &addr) == want;
         if !same || !plain(self.reader, sheet, &addr) {
             out.push((name, New::Value(want.to_owned())));
         }
@@ -342,6 +372,7 @@ impl Work<'_, '_, '_> {
         local.put(self.doc, sheet, addr, &New::number(want))
     }
 
+    /// (ours that there is no range of stops, which R6 says is the selected
     /// paragraphs or the whole block): the stops are set for the whole text, with or without a range, **in one `Tabs` row, the first the text names (row 0 when it names none),
     /// which every paragraph then names**. A text that names several rows is given the list in the first, every marker of the text is made to name it, and each other row that
     /// holds stops goes: a row of the shape's own is taken out, a row a master or a style gives is deleted here (`Del`). A text that names one row is written in place, its markers as
@@ -394,6 +425,7 @@ impl Work<'_, '_, '_> {
         Ok(real)
     }
 
+    /// The shape's own stops, those of the first `Tabs` row its text names, take the slot
     /// change of the dialog's list ([`apply_slots`]), and the result is written as the whole list of the text, one row (the other rows go out, every marker names the first). A row that
     /// names more stops than are read refuses the command in words that name the shape, so that nothing is changed (a file's row would lose the others). → whether any row or marker is to change.
     fn plan_tabs_slots(
@@ -419,6 +451,7 @@ impl Work<'_, '_, '_> {
         self.plan_tabs_sorted(sheet, &wanted, shown, parts, local)
     }
 
+    /// Each `Tabs` row the shape's text names keeps its stops and
     /// gains `stops`, one at a place the row holds taking that stop's place (ours: no place holds two stops). A row that would then hold more than 60 stops refuses
     /// the whole command, in words that name the shape (ours: nothing of it), so that nothing is changed. → whether any row is to change.
     fn plan_tabs_add(&self, at: &ShapeRef, sheet: &SheetRef, stops: &[TabStop], local: &mut Edits) -> Result<bool, Problem> {
@@ -480,6 +513,7 @@ impl Work<'_, '_, '_> {
 
 /// A range must be of the characters there are: `start` not above `end`, and `end` not past the `total` (fields are not counted). Every command that
 /// takes a range (`text.format`, and `shape.formatting` with `start` and `end`) refuses a bad one in these words, with the document untouched.
+pub(in crate::formatting) fn check_range(start: usize, end: usize, total: usize) -> Result<(), Problem> {
     if start > end || end > total {
         return Err(Problem::bad(format!(
             "the range {start} to {end} is not within the text, which has {total} characters (fields are not counted); `start` must not be more than `end`"
@@ -488,8 +522,11 @@ impl Work<'_, '_, '_> {
     Ok(())
 }
 
+/// How many characters a text holds.
+pub(in crate::formatting) fn total_chars(parts: &[TextPart]) -> usize {
     parts.iter().map(|p| if let TextPart::Chars(s) = p { s.chars().count() } else { 0 }).fold(0, usize::saturating_add)
 }
+
 /// Where a step of Decrease or Increase Indent takes an `IndLeft` of `now` inches, or `None` when it stays: an indent that is no number, one of `MAX_INDENT` or more that
 /// is increased, one of 0 or less that is decreased, and **one so large that a quarter inch does not move it** (past about 2^51 inches, and past half the largest number, where its
 /// count of quarter inches is no number).
@@ -620,3 +657,5 @@ fn fill_touched(reader: &Reader<'_, '_>, sheet: &SheetRef, kind: Kind, source: u
 }
 
 #[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/formatting/text/work/tests.rs"]
+mod tests;

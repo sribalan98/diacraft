@@ -1,0 +1,22 @@
+case	formula	result	number	unit	dim	text
+a_category_is_found_whole_and_by_case	HASCATEGORY("Joint")	b				true
+a_category_is_found_whole_and_by_case	HASCATEGORY("Fan;Joint")	b				true
+a_category_is_found_whole_and_by_case	HASCATEGORY("Fan")	b				false
+a_category_is_found_whole_and_by_case	HASCATEGORY("Join")	b				false
+a_category_is_found_whole_and_by_case	HASCATEGORY("joint")	b				false
+a_category_is_found_whole_and_by_case	HASCATEGORY("")	b				false
+language_gives_a_tag_its_lcid	LANGUAGE("en-us")	n	1033.0			
+language_gives_a_tag_its_lcid	LANGUAGE("es-es")	n	3082.0			
+language_gives_a_tag_its_lcid	LANGUAGE("EN-US")=LANGUAGE(1033)	b				true
+language_gives_a_tag_its_lcid	LANGUAGE("zz-qq")	err				#VALUE!
+language_gives_a_tag_its_lcid	LANGUAGE("fr-fr")	n	1036.0			
+the_document_dates_are_the_core_properties_in_the_zone_of_the_machine	DOCCREATION()	date	0.0			2031-03-07T20:05:09
+the_document_dates_are_the_core_properties_in_the_zone_of_the_machine	DOCCREATION()	date	5.0			2031-03-08T01:05:09
+the_document_dates_are_the_core_properties_in_the_zone_of_the_machine	DOCLASTEDIT()	date	0.0			2031-03-07T20:05:09
+the_document_dates_are_the_core_properties_in_the_zone_of_the_machine	DOCLASTPRINT()	date	0.0			2031-03-07T20:05:09
+the_document_dates_are_the_core_properties_in_the_zone_of_the_machine	DOCLASTSAVE()	date	0.0			2031-03-07T20:05:09
+the_document_dates_are_the_core_properties_in_the_zone_of_the_machine	DOCLASTSAVE()	date	5.5			2031-03-08T01:35:09
+a_step_is_the_smaller_of_the_amount_and_a_percent_of_the_room_left	LUM(TINT(RGB(254,254,254),48))	n	239.0			
+a_step_is_the_smaller_of_the_amount_and_a_percent_of_the_room_left	LUM(TINT(RGB(153,153,153),28))	n	170.0			
+a_step_is_the_smaller_of_the_amount_and_a_percent_of_the_room_left	LUM(TINT(RGB(82,82,82),-53))	n	37.0			
+a_step_is_the_smaller_of_the_amount_and_a_percent_of_the_room_left	LUM(TINT(RGB(0,0,0),120))	n	120.0			

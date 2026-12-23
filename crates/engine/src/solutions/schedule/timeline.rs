@@ -1,17 +1,22 @@
-//! The timeline commands (`timeline.configure`, S-R7): a timeline's dates and its interim marks by its time scale, a milestone's and an interval's dates and their place
-//! on a timeline, and the forms that follow another shape.
+//! The timeline commands (`timeline.configure`, S-R7; `docs/commands/diagrams.md`): a timeline's dates and its interim marks by
+//! its time scale, a milestone's and an interval's dates and their place on a timeline, and the forms that follow another shape.
 //!
-//! * Our rule: configure timeline writes the timeline's dates (`Prop.Start`, `Prop.Finish`, and their serials in `User.BeginDate` and `User.EndDate`), its time scale, the day weeks
-//!   start on and the month the fiscal year starts on, and places an Interim mark (the hidden master) at its start, at its finish and at the start of each unit of its time scale between them,
-//!   each showing its date and following the timeline by formula when it moves. The marks it placed before are replaced, and the milestones and intervals on it are placed again by their dates.
-//! * Our rule, S-R7: a milestone or an interval dropped on a timeline (its middle within [`NEAR`] of the timeline's line) takes its date from where it lands, rounded to the day,
-//!   and stays on the timeline at that date by formula (`User.Timeline`, the timeline's `ID`); one dropped anywhere else takes today's date. The today marker and the elapsed time take today.
-//! * Our rule, S-R7: the synchronised milestone and interval follow the nearest milestone or interval of their kind (`User.Follows`), and the expanded timeline the nearest timeline:
-//!   their drop on a page with nothing to follow is **refused in words and changes nothing**.
-//! * Our rule: a timeline holds at most [`MAX_MARKS`] interim marks; a time scale that would make more is refused in words and nothing is written.
+//! Configures a timeline (`configure_timeline`). A milestone or an interval dropped on a timeline (its middle within
+//! [`NEAR`] of the timeline's line) takes its date from where it lands, rounded to the day, and is tied to that timeline (`User.Timeline`, the
+//! timeline's `ID`); one dropped anywhere else takes today's date. The synchronised milestone and interval
+//! follow the nearest milestone or interval of their kind (`User.Follows`), and the expanded timeline the nearest timeline; their drop on a page with
+//! nothing to follow is **refused in words and changes nothing**. At most [`MAX_MARKS`] interim marks; a time scale that would make
+//! more is refused in words and nothing is written. Every place is a number worked out when the command runs, so a moved timeline leaves its marks
+//! (`docs/gaps.md` F132).
+
+mod role;
+mod scale;
+
+pub use scale::Scale;
 
 use diacraft_doc::Document;
 use jiff::civil::Date;
+pub(crate) use role::{Role, role_word};
 
 use super::dates;
 use super::parts::{self, Writes, prop, user};
@@ -24,8 +29,7 @@ pub const MAX_MARKS: usize = 100;
 /// How far from a timeline's line a dropped milestone's middle may be and still land on it: 12 mm.
 pub const NEAR: f64 = 12.0 / 25.4;
 
-    fn of_code(n: f64) -> Option<Scale> {
-    fn next(self, date: Date, first: u8, fiscal: u32) -> Option<Date> {
+pub(crate) const SYNCHRONISE: Handler = Handler { key: "timeline_synchronise", word: "timeline_synchronise", run: synchronise };
 
 /// What a call asks of a timeline, a milestone or an interval: each `None` keeps what the shape holds.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -49,16 +53,6 @@ pub struct Done {
     /// The timeline the shape is on, if any.
     pub timeline: Option<u32>,
     pub marks: usize,
-}
-
-    fn is_timeline(self) -> bool {
-        matches!(self, Role::Timeline | Role::Expanded)
-    }
-
-    fn is_milestone(self) -> bool {
-    fn is_interval(self) -> bool {
-        matches!(self, Role::Interval | Role::SyncInterval)
-    }
 }
 
 /// A timeline's line and dates.
@@ -111,27 +105,30 @@ fn role_of(doc: &Document, page: u32, id: u32) -> Option<Role> {
     parts::master_id(doc, page, id).and_then(Role::of)
 }
 
+fn role_in(at: &parts::PageRead<'_>, id: u32) -> Option<Role> {
+    at.master_id(id).and_then(Role::of)
+}
+
 /// The line and dates of the timeline `id`, if it is one.
-fn line_of(doc: &Document, page: u32, id: u32) -> Option<Line> {
-    if !role_of(doc, page, id)?.is_timeline() {
+fn line_in(at: &parts::PageRead<'_>, id: u32) -> Option<Line> {
+    if !role_in(at, id)?.is_timeline() {
         return None;
     }
-    let n = |name: &str| parts::frame_number(doc, page, id, name);
-    let start = parts::number_of(doc, page, id, &user("BeginDate")).filter(|n| *n > 1.0)?;
-    let finish = parts::number_of(doc, page, id, &user("EndDate")).filter(|n| *n > start)?;
+    let n = |name: &str| at.frame_number(id, name);
+    let start = at.number_of(id, &user("BeginDate")).filter(|n| *n > 1.0)?;
+    let finish = at.number_of(id, &user("EndDate")).filter(|n| *n > start)?;
     Some(Line { id, begin: (n("BeginX")?, n("BeginY")?), end: (n("EndX")?, n("EndY")?), start, finish })
 }
 
-/// The timelines of the page that hold dates.
-fn timelines(doc: &Document, page: u32, not: u32) -> Vec<Line> {
-    let Some(p) = doc.page(page) else { return Vec::new() };
-    p.shapes.iter().map(|s| s.id).filter(|id| *id != not).take(10_000).filter_map(|id| line_of(doc, page, id)).collect()
+/// The timelines of the page that hold dates. A drop reads the page once and looks in it as often as it needs ([`parts::PageRead`]), so its work grows with the shapes of the page.
+fn timelines(read: &parts::PageRead<'_>, not: u32) -> Vec<Line> {
+    read.tops().filter(|id| *id != not).filter_map(|id| line_in(read, id)).collect()
 }
 
 /// The timeline whose line passes within [`NEAR`] of `at`, the nearest: the line and the share `at` falls at.
-fn timeline_under(doc: &Document, page: u32, at: (f64, f64), not: u32) -> Option<(Line, f64)> {
-    let k = draw::units_per_inch(doc, page);
-    timelines(doc, page, not)
+fn timeline_under(read: &parts::PageRead<'_>, at: (f64, f64), not: u32) -> Option<(Line, f64)> {
+    let k = read.units_per_inch();
+    timelines(read, not)
         .into_iter()
         .map(|line| {
             let (f, d) = line.project(at);
@@ -142,18 +139,14 @@ fn timeline_under(doc: &Document, page: u32, at: (f64, f64), not: u32) -> Option
         .map(|(line, f, _)| (line, f.clamp(0.0, 1.0)))
 }
 
-/// The shapes of the page whose role passes `keep`, the nearest to `at` first.
-fn nearest(doc: &Document, page: u32, at: (f64, f64), not: u32, keep: impl Fn(Role) -> bool) -> Option<u32> {
-    let p = doc.page(page)?;
-    p.shapes
-        .iter()
-        .map(|s| s.id)
+/// The shape of the page whose role passes `keep` that is nearest to `at`.
+fn nearest(read: &parts::PageRead<'_>, at: (f64, f64), not: u32, keep: impl Fn(Role) -> bool) -> Option<u32> {
+    read.tops()
         .filter(|id| *id != not)
-        .take(10_000)
-        .filter(|id| role_of(doc, page, *id).is_some_and(&keep))
+        .filter(|id| role_in(read, *id).is_some_and(&keep))
         .filter_map(|id| {
-            let x = parts::frame_number(doc, page, id, "PinX")?;
-            let y = parts::frame_number(doc, page, id, "PinY")?;
+            let x = read.frame_number(id, "PinX")?;
+            let y = read.frame_number(id, "PinY")?;
             Some((id, (x - at.0).hypot(y - at.1)))
         })
         .min_by(|a, b| a.1.total_cmp(&b.1))
@@ -166,11 +159,17 @@ fn date_words(date: Date) -> String {
 }
 
 /// The `ID` of the last member of a group: the one that shows its words.
-fn caption_of(doc: &Document, page: u32, id: u32) -> u32 {
-    draw::require_shape(doc, page, id).ok().and_then(|at| doc.shape(&at)?.children.iter().next_back().map(|m| m.id)).unwrap_or(id)
+fn caption_in(at: &parts::PageRead<'_>, id: u32) -> u32 {
+    at.shape(id).and_then(|shape| shape.children.iter().next_back().map(|m| m.id)).unwrap_or(id)
 }
 
-/// Writes the formulas that keep shape `id` on the line of timeline `t` at the share `f` (its pin, and for an interval its width from the share `f0` to `f1`).
+/// The `ID` of the last member of a group: the one that shows its words.
+fn caption_of(doc: &Document, page: u32, id: u32) -> u32 {
+    caption_in(&parts::PageRead::new(doc, page), id)
+}
+
+/// Puts shape `id` on the line of timeline `line` at the share `f` (its pin, and for an interval its width from the share `f0` to `f1`), and ties it
+/// to the timeline (`User.Timeline`).
 fn tie(w: &mut Writes, id: u32, line: &Line, f: f64, span: Option<(f64, f64)>) {
     // The places are numbers, worked out from the line now: an `.odg` holds no formula of one shape that reads another, and a moved timeline leaves them (gap F132).
     let (x, y) = line.at(f);
@@ -185,21 +184,22 @@ fn tie(w: &mut Writes, id: u32, line: &Line, f: f64, span: Option<(f64, f64)>) {
 // ---- configure a timeline ----------------------------------------------------------------------------------------------------------
 
 /// The settings of a timeline: the call's, else what it holds, else the defaults (the first of today's month to six months on, months, weeks from Monday, the fiscal year from January).
-fn timeline_settings(doc: &Document, page: u32, id: u32, ask: &Request, today: Date) -> Result<(Date, Date, Scale, u8, u32), Problem> {
-    let held = |row: &str| parts::number_of(doc, page, id, &user(row));
+fn timeline_settings(at: &parts::PageRead<'_>, id: u32, ask: &Request, today: Date) -> Result<(Date, Date, Scale, u8, u32), Problem> {
+    let held = |row: &str| at.number_of(id, &user(row));
     let held_date = |row: &str| held(row).filter(|n| *n > 1.0).and_then(dates::date_of);
     let start = ask.start.or_else(|| held_date("BeginDate")).unwrap_or_else(|| today.first_of_month());
+    // A start given alone keeps the finish held when that is after it.
     let finish = ask
         .finish
-        .or_else(|| if ask.start.is_none() { held_date("EndDate") } else { None })
+        .or_else(|| held_date("EndDate").filter(|held| ask.start.is_none() || *held > start))
         .unwrap_or_else(|| dates::add_months(start, 6).unwrap_or(start));
     if finish <= start {
         return Err(Problem::bad("a timeline's finish must come after its start"));
     }
     let scale = ask.scale.or_else(|| held("TimeScale").and_then(Scale::of_code)).unwrap_or(Scale::Months);
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "held to 0 to 6 and 1 to 12 at once")]
+    #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "held to 0 to 6 and 1 to 12 at once")]
     let first = ask.first.or_else(|| held("BeginWeek").map(|n| n.clamp(0.0, 6.0) as u8)).unwrap_or(0) % 7;
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "held to 1 to 12 at once")]
+    #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "held to 1 to 12 at once")]
     let fiscal = ask.fiscal.or_else(|| held("FiscalStart").map(|n| n.clamp(1.0, 12.0) as u32)).unwrap_or(1);
     if !(1..=12).contains(&fiscal) {
         return Err(Problem::bad("the fiscal year starts in a month of 1 to 12"));
@@ -222,10 +222,25 @@ fn mark_dates(start: Date, finish: Date, scale: Scale, first: u8, fiscal: u32) -
     Ok(out)
 }
 
-/// Configures the timeline `id`.
+/// Configures the timeline `id`: writes its dates (`Prop.Start`, `Prop.Finish`, and their serials in `User.BeginDate` and
+/// `User.EndDate`), its time scale, the day weeks start on and the month the fiscal year starts in, and places an Interim mark (the hidden master) at
+/// its start, at its finish and at the start of each unit of its time scale between them, each showing its date, in place of the marks it placed
+/// before. The milestones and intervals on it are placed again by their dates.
 fn configure_timeline(doc: &mut Document, page: u32, id: u32, ask: &Request, today: Date, above: u32) -> Result<Done, Problem> {
-    let (start, finish, scale, first, fiscal) = timeline_settings(doc, page, id, ask, today)?;
+    let (start, finish, scale, first, fiscal) = {
+        let at = parts::PageRead::new(doc, page);
+        timeline_settings(&at, id, ask, today)?
+    };
     let marks = mark_dates(start, finish, scale, first, fiscal)?;
+    // What stands on the timeline is moved or made again: none of it may be on a locked layer.
+    let was = doc.clone();
+    let tied = parts::tied(doc, page, "Timeline", id);
+    let old: Vec<u32> = {
+        let at = parts::PageRead::new(doc, page);
+        tied.iter().copied().filter(|m| at.master_id(*m) == Some("timeline.interim")).collect()
+    };
+    draw::layers::refuse_locked(doc, page, &old)?;
+    draw::layers::refuse_locked_in_group(doc, page, &old, "deleted")?;
     let mut w = Writes::default();
     w.put(id, prop("Start"), parts::date(dates::serial(start)));
     w.put(id, prop("Finish"), parts::date(dates::serial(finish)));
@@ -235,50 +250,64 @@ fn configure_timeline(doc: &mut Document, page: u32, id: u32, ask: &Request, tod
     w.put(id, user("BeginWeek"), parts::number(f64::from(first)));
     w.put(id, user("FiscalStart"), parts::number(f64::from(fiscal)));
     w.commit(doc, page)?;
-    let old: Vec<u32> =
-        parts::tied(doc, page, "Timeline", id).into_iter().filter(|m| parts::master_id(doc, page, *m) == Some("timeline.interim")).collect();
     let floor = parts::highest(doc, page, above);
     parts::delete(doc, page, &old)?;
-    let line = line_of(doc, page, id).ok_or_else(|| Problem::failed("the timeline lost its dates"))?;
-    let mut w = Writes::default();
-    let mut words = Vec::with_capacity(marks.len());
+    let line = {
+        let at = parts::PageRead::new(doc, page);
+        line_in(&at, id).ok_or_else(|| Problem::failed("the timeline lost its dates"))?
+    };
+    let mut placed = Vec::with_capacity(marks.len());
     let mut floor = floor;
     for date in &marks {
         let f = line.share_of(dates::serial(*date));
-        let at = (line.begin.0 + f * (line.end.0 - line.begin.0), line.begin.1 + f * (line.end.1 - line.begin.1));
-        let mark = parts::drop_part(doc, page, "timeline", "timeline.interim", at, floor)?;
+        let point = (line.begin.0 + f * (line.end.0 - line.begin.0), line.begin.1 + f * (line.end.1 - line.begin.1));
+        let mark = parts::drop_part(doc, page, "timeline", "timeline.interim", point, floor)?;
         floor = mark;
-        tie(&mut w, mark, &line, f, None);
+        placed.push((mark, point, *date));
+    }
+    let mut w = Writes::default();
+    let mut words = Vec::with_capacity(placed.len());
+    {
+        let at = parts::PageRead::new(doc, page);
+        for (mark, point, date) in &placed {
+            let f = line.share_of(dates::serial(*date));
+            tie(&mut w, *mark, &line, f, None);
             // The mark stands under the line: its top on it.
-        let high = parts::frame_number(doc, page, mark, "Height").unwrap_or(0.0);
-        w.direct(mark, "PinY", parts::length(at.1 - high / 2.0));
-        words.push((mark, date_words(*date)));
+            let high = at.frame_number(*mark, "Height").unwrap_or(0.0);
+            w.direct(*mark, "PinY", parts::length(point.1 - high / 2.0));
+            words.push((caption_in(&at, *mark), date_words(*date)));
+        }
     }
     w.commit(doc, page)?;
-    for (mark, text) in words {
-        let caption = caption_of(doc, page, mark);
+    for (caption, text) in words {
         draw::set_text(doc, page, caption, &text)?;
     }
+    // The marks are made on the page, at places told as the timeline's are: a timeline in a group has them join it.
+    draw::join_beside(doc, page, id, &placed.iter().map(|(mark, ..)| *mark).collect::<Vec<_>>())?;
     replace_riders(doc, page, &line)?;
+    // A milestone or an interval is moved only where the new line puts it elsewhere, which its cells now say.
+    draw::layers::refuse_locked_changes(&was, doc, page, &tied)?;
     Ok(Done { kind: "timeline", start: dates::iso(start), finish: dates::iso(finish), timeline: Some(id), marks: marks.len() })
 }
 
 /// Places again the milestones and intervals on the timeline `line` by their dates.
 fn replace_riders(doc: &mut Document, page: u32, line: &Line) -> Result<(), Problem> {
-    let riders: Vec<(u32, Role)> =
-        parts::tied(doc, page, "Timeline", line.id).into_iter().filter_map(|id| role_of(doc, page, id).map(|r| (id, r))).collect();
     let mut w = Writes::default();
+    {
+        let at = parts::PageRead::new(doc, page);
+        let riders: Vec<(u32, Role)> = at.tied("Timeline", line.id).into_iter().filter_map(|id| role_in(&at, id).map(|r| (id, r))).collect();
         for (id, role) in riders {
-        let start = parts::number_of(doc, page, id, &prop("Start"));
+            let start = at.number_of(id, &prop("Start"));
             if role.is_milestone() || role == Role::Today {
-            let serial = start.or_else(|| parts::number_of(doc, page, id, &user("Date"))).unwrap_or(line.start);
+                let serial = start.or_else(|| at.number_of(id, &user("Date"))).unwrap_or(line.start);
                 tie(&mut w, id, line, line.share_of(serial), None);
             } else if role.is_interval() {
-            let (s, f) = (start.unwrap_or(line.start), parts::number_of(doc, page, id, &prop("Finish")).unwrap_or(line.finish));
+                let (s, f) = (start.unwrap_or(line.start), at.number_of(id, &prop("Finish")).unwrap_or(line.finish));
                 let (f0, f1) = (line.share_of(s), line.share_of(f));
                 tie(&mut w, id, line, (f0 + f1) / 2.0, Some((f0, f1)));
             }
         }
+    }
     w.commit(doc, page)
 }
 
@@ -339,12 +368,13 @@ fn date_rider(
     Ok(Done { kind, start: dates::iso(start), finish: dates::iso(finish), timeline: line.map(|l| l.id), marks: 0 })
 }
 
-/// The timeline shape `id` is tied to, if it still holds dates.
+/// The timeline shape `id` is tied to, if it still holds dates and stands beside the shape: the places of one in a group are told in another frame.
 fn tied_line(doc: &Document, page: u32, id: u32) -> Option<Line> {
-    let t = parts::number_of(doc, page, id, &user("Timeline")).filter(|n| *n >= 1.0)?;
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "an ID is a whole number under 2^32, checked just before")]
+    let read = parts::PageRead::new(doc, page);
+    let t = read.number_of(id, &user("Timeline")).filter(|n| *n >= 1.0)?;
+    #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "an ID is a whole number under 2^32, checked just before")]
     let t = (t < f64::from(u32::MAX)).then_some(t as u32)?;
-    line_of(doc, page, t)
+    if read.stand_together(id, t) { line_in(&read, t) } else { None }
 }
 
 /// Configures the milestone or interval `id`: its dates and description, kept on its timeline.
@@ -374,7 +404,8 @@ pub(crate) fn configure(doc: &mut Document, page: u32, id: u32, ask: &Request, t
 pub(crate) fn settings(doc: &Document, page: u32, id: u32, role: Role, today: Date) -> Option<serde_json::Value> {
     use serde_json::json;
     if role.is_timeline() {
-        let (start, finish, scale, first, fiscal) = timeline_settings(doc, page, id, &Request::default(), today).ok()?;
+        let at = parts::PageRead::new(doc, page);
+        let (start, finish, scale, first, fiscal) = timeline_settings(&at, id, &Request::default(), today).ok()?;
         return Some(json!({
             "id": id,
             "page": page,
@@ -388,13 +419,14 @@ pub(crate) fn settings(doc: &Document, page: u32, id: u32, role: Role, today: Da
     if !(role.is_milestone() || role.is_interval()) {
         return None;
     }
-    let held = |row: &str| parts::number_of(doc, page, id, &prop(row)).filter(|n| *n > 1.0).and_then(dates::date_of);
+    let at = parts::PageRead::new(doc, page);
+    let held = |row: &str| at.number_of(id, &prop(row)).filter(|n| *n > 1.0).and_then(dates::date_of);
     let start = held("Start").unwrap_or(today);
     let mut out = json!({"id": id, "page": page, "start": dates::iso(start)});
     if role.is_interval() {
         out["finish"] = json!(dates::iso(held("Finish").unwrap_or(start)));
     }
-    out["description"] = json!(parts::text_of(doc, page, id, &prop("TaskName")).map(|(t, _)| t).unwrap_or_default());
+    out["description"] = json!(at.text_of(id, &prop("TaskName")).map(|(t, _)| t).unwrap_or_default());
     Some(out)
 }
 
@@ -406,9 +438,11 @@ pub(crate) fn on_drop(doc: &mut Document, page: u32, id: u32, role: Role, at: (f
     match role {
         Role::Timeline => configure_timeline(doc, page, id, &Request::default(), today, above),
         Role::Expanded => {
-            let source = nearest(doc, page, at, id, |r| r == Role::Timeline)
-                .and_then(|t| line_of(doc, page, t))
-                .ok_or_else(|| Problem::bad("an expanded timeline zooms into a timeline: put a timeline on the page first"))?;
+            let source = {
+                let read = parts::PageRead::new(doc, page);
+                nearest(&read, at, id, |r| r == Role::Timeline).and_then(|t| line_in(&read, t))
+            }
+            .ok_or_else(|| Problem::bad("an expanded timeline zooms into a timeline: put a timeline on the page first"))?;
             let ask = Request { start: dates::date_of(source.start), finish: dates::date_of(source.finish), ..Request::default() };
             let mut w = Writes::default();
             w.put(id, user("Follows"), parts::number(f64::from(source.id)));
@@ -417,15 +451,19 @@ pub(crate) fn on_drop(doc: &mut Document, page: u32, id: u32, role: Role, at: (f
         }
         Role::SyncMilestone | Role::SyncInterval => {
             let want_interval = role == Role::SyncInterval;
-            let followed =
-                nearest(doc, page, at, id, |r| if want_interval { r == Role::Interval } else { r == Role::Milestone }).ok_or_else(|| {
-                    Problem::bad(if want_interval {
-                        "a synchronized interval follows another interval: put a timeline and an interval on the page first"
-                    } else {
-                        "a synchronized milestone follows another milestone: put a timeline and a milestone on the page first"
-                    })
-                })?;
-            follow(doc, page, id, role, followed, at)
+            let (followed, under) = {
+                let read = parts::PageRead::new(doc, page);
+                let followed = nearest(&read, at, id, |r| if want_interval { r == Role::Interval } else { r == Role::Milestone });
+                (followed, timeline_under(&read, at, id))
+            };
+            let followed = followed.ok_or_else(|| {
+                Problem::bad(if want_interval {
+                    "a synchronized interval follows another interval: put a timeline and an interval on the page first"
+                } else {
+                    "a synchronized milestone follows another milestone: put a timeline and a milestone on the page first"
+                })
+            })?;
+            follow(doc, page, id, role, followed, under.map(|(line, _)| line))
         }
         Role::Milestone | Role::Interval | Role::Today | Role::Elapsed => land(doc, page, id, role, at, today),
     }
@@ -433,7 +471,7 @@ pub(crate) fn on_drop(doc: &mut Document, page: u32, id: u32, role: Role, at: (f
 
 /// A milestone, an interval or a marker dropped at `at`: its date from the timeline under it, today's elsewhere.
 fn land(doc: &mut Document, page: u32, id: u32, role: Role, at: (f64, f64), today: Date) -> Result<Done, Problem> {
-    let under = timeline_under(doc, page, at, id);
+    let under = timeline_under(&parts::PageRead::new(doc, page), at, id);
     let Some((line, f)) = under else {
         let finish = if role.is_interval() { dates::add_days(today, 7).unwrap_or(today) } else { today };
         return date_rider(doc, page, id, role, (today, finish), None, None);
@@ -459,8 +497,8 @@ fn land(doc: &mut Document, page: u32, id: u32, role: Role, at: (f64, f64), toda
     }
 }
 
-/// A synchronised milestone or interval `id` follows `followed`: it takes its dates, and stands at them on the timeline under its drop point, if any.
-fn follow(doc: &mut Document, page: u32, id: u32, role: Role, followed: u32, at: (f64, f64)) -> Result<Done, Problem> {
+/// A synchronised milestone or interval `id` follows `followed`: it takes its dates, and stands at them on the timeline `line`, the one under its drop point, if any.
+fn follow(doc: &mut Document, page: u32, id: u32, role: Role, followed: u32, line: Option<Line>) -> Result<Done, Problem> {
     let held = |row: &str| parts::number_of(doc, page, followed, &prop(row)).filter(|n| *n > 1.0).and_then(dates::date_of);
     let start = held("Start").ok_or_else(|| Problem::bad("the shape to follow holds no date"))?;
     let finish = held("Finish").unwrap_or(start);
@@ -468,19 +506,20 @@ fn follow(doc: &mut Document, page: u32, id: u32, role: Role, followed: u32, at:
     w.put(id, user("Follows"), parts::number(f64::from(followed)));
     w.commit(doc, page)?;
     // It stands on the timeline under where it was dropped, if any; elsewhere it keeps its place and size.
-    let line = timeline_under(doc, page, at, id).map(|(line, _)| line);
     date_rider(doc, page, id, role, (start, finish), line.as_ref(), None)
 }
 
 /// The menu's Synchronize Milestone and Synchronize Interval: the shape follows the nearest one of its kind; refused when there is none.
 fn synchronise(doc: &mut Document, page: u32, id: u32) -> Result<(), Problem> {
     let role = role_of(doc, page, id).ok_or_else(|| Problem::bad("no milestone or interval"))?;
-    let at = (parts::frame_number(doc, page, id, "PinX").unwrap_or(0.0), parts::frame_number(doc, page, id, "PinY").unwrap_or(0.0));
     let interval = role.is_interval();
-    let followed = nearest(doc, page, at, id, |r| if interval { r.is_interval() } else { r.is_milestone() }).ok_or_else(|| {
+    let (followed, under) = {
+        let read = parts::PageRead::new(doc, page);
+        let at = (read.frame_number(id, "PinX").unwrap_or(0.0), read.frame_number(id, "PinY").unwrap_or(0.0));
+        (nearest(&read, at, id, |r| if interval { r.is_interval() } else { r.is_milestone() }), timeline_under(&read, at, id))
+    };
+    let followed = followed.ok_or_else(|| {
         Problem::bad(if interval { "no other interval is on the page to follow" } else { "no other milestone is on the page to follow" })
     })?;
-    follow(doc, page, id, role, followed, at).map(|_| ())
+    follow(doc, page, id, role, followed, under.map(|(line, _)| line)).map(|_| ())
 }
-
-pub(crate) const SYNCHRONISE: Handler = Handler { key: "timeline_synchronise", word: "timeline_synchronise", run: synchronise };

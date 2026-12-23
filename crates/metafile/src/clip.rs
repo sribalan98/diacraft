@@ -2,15 +2,20 @@
 //!
 //! A clip is the **intersection of parts**, each a path with a fill rule, because that is what a target can do: push a clip, and push
 //! another inside it. The combine modes that are not an intersection are made from it where the parts allow: *exclude* is the intersection
-//! with the complement of a part (a rectangle around everything, with the part cut out by the odd-crossings rule); *union* and *xor* of two
-//! single parts are one part made of both paths. A combination that these cannot make, such as a union of two clips that are each an
-//! intersection, is refused with `None` and the caller reports the record. In files the regions hold one rectangle each and the
-//! modes are copy, intersect, and exclude once in a while, so the refusal is for hostile input.
+//! with the complement of a part; *union* and *xor* of two single parts are one part made of both. A rectangle or one convex ring is put
+//! together with another by its path alone; any other part is combined by the path library, which fills each side by its own rule
+//! ([`boolean`]). A combination that these cannot make, such as a union of two clips that are each an intersection, is refused and the
+//! caller reports the record. In files the regions hold one rectangle each and the modes are copy, intersect, and exclude once in
+//! a while.
+
+mod boolean;
 
 use std::rc::Rc;
 
+use craft_pathops::BoolOp;
+
 use crate::geom::{self, Op, P};
-use crate::limits::{MAX_CLIP_PARTS, MAX_CLIP_POINTS};
+use crate::limits::{Budget, MAX_CLIP_PARTS, MAX_CLIP_POINTS};
 use crate::model::{ClipPart, Path, Seg};
 use crate::xf::Xf;
 
@@ -55,6 +60,8 @@ pub(crate) enum Mode {
     Exclude,
     /// The region, less the clip.
     Complement,
+}
+
 pub(crate) type Clip = Rc<ClipSet>;
 
 impl ClipSet {
@@ -108,6 +115,7 @@ pub(crate) fn path_of(ops: &[Op]) -> Option<Path> {
     Some(Path { segs })
 }
 
+#[expect(clippy::cast_possible_truncation, reason = "clamped to BOUND, inside the finite range of f32")]
 pub(crate) fn clamp(v: f64) -> f32 {
     v.clamp(-BOUND, BOUND) as f32
 }
@@ -239,14 +247,16 @@ pub(crate) fn intersect(a: &ClipSet, b: &ClipSet) -> Result<Clip, ClipError> {
     Ok(Rc::new(ClipSet { parts }))
 }
 
-}
-
-/// The complement of one part: everything, with the part cut out by the odd-crossings rule.
-fn complement(part: &RPart) -> Option<RPart> {
+/// The complement of one part: everything, less the part. A rectangle or one convex ring is cut out by the odd-crossings rule, which fills
+/// it as its own rule does; any other part is cut out by the path library under its own rule.
+fn complement(budget: &mut Budget, part: &RPart) -> Result<RPart, ClipError> {
     let mut ops = geom::rect(-BOUND, -BOUND, BOUND, BOUND);
-    ops.extend(path_ops(&part.part.path));
-    // The cut-out is by the odd-crossings rule whatever rule the part had: for the parts that arise (one ring, or a rectangle) the rules agree.
-    part_of(&ops, true)
+    if boolean::is_simple(part) {
+        ops.extend(path_ops(&part.part.path));
+        return part_of(&ops, true).ok_or(ClipError::Cannot);
+    }
+    let everywhere = part_of(&ops, false).ok_or(ClipError::Cannot)?;
+    boolean::combined(budget, &everywhere.part, &part.part, BoolOp::Difference)
 }
 
 /// The ops of a path.
@@ -264,21 +274,20 @@ pub(crate) fn path_ops(path: &Path) -> Vec<Op> {
 }
 
 /// `old` combined with `new` by `mode`. The sizes are checked before anything is built: a combination of parts that would pass the caps is
-/// `TooBig`, and one these parts cannot make is `Cannot`.
-pub(crate) fn combine(old: &ClipSet, new: &ClipSet, mode: Mode) -> Result<Clip, ClipError> {
+/// `TooBig`, and one these parts cannot make is `Cannot`. A combination the path library makes charges `budget` for its work.
+pub(crate) fn combine(budget: &mut Budget, old: &ClipSet, new: &ClipSet, mode: Mode) -> Result<Clip, ClipError> {
     let one = |set: &ClipSet| single_part(set).ok_or(ClipError::Cannot);
-    let cut_of = |part: &RPart| complement(part).ok_or(ClipError::Cannot);
     match mode {
         Mode::Replace => copy_of(new),
         Mode::And => intersect(old, new),
         Mode::Exclude => match one(new)? {
             // Less everything: nothing is left.
             None => Ok(nothing()),
-            Some(cut) => intersect(old, &ClipSet { parts: vec![cut_of(&cut)?] }),
+            Some(cut) => intersect(old, &ClipSet { parts: vec![complement(budget, &cut)?] }),
         },
         Mode::Complement => match one(old)? {
             None => Ok(nothing()),
-            Some(cut) => intersect(new, &ClipSet { parts: vec![cut_of(&cut)?] }),
+            Some(cut) => intersect(new, &ClipSet { parts: vec![complement(budget, &cut)?] }),
         },
         Mode::Or => {
             // Everywhere, and anything, is everywhere.
@@ -289,6 +298,9 @@ pub(crate) fn combine(old: &ClipSet, new: &ClipSet, mode: Mode) -> Result<Clip, 
                 return Err(ClipError::TooBig);
             }
             let (Some(a), Some(b)) = (one(old)?, one(new)?) else { return Ok(unbounded()) };
+            if !(boolean::is_simple(&a) && boolean::is_simple(&b)) {
+                return boolean::combined(budget, &a.part, &b.part, BoolOp::Union).map(single);
+            }
             // Both rings turned the same way, so that the non-zero rule takes their union.
             let mut ops = path_ops(&oriented(&a.part.path));
             ops.extend(path_ops(&oriented(&b.part.path)));
@@ -300,8 +312,14 @@ pub(crate) fn combine(old: &ClipSet, new: &ClipSet, mode: Mode) -> Result<Clip, 
             }
             match (one(old)?, one(new)?) {
                 (None, None) => Ok(nothing()),
-                (None, Some(only)) | (Some(only), None) => Ok(single(cut_of(&only)?)),
+                (None, Some(only)) | (Some(only), None) => Ok(single(complement(budget, &only)?)),
                 (Some(a), Some(b)) => {
+                    // The odd crossings of both paths together are the points in one and not both, when each side fills so by its own rule or
+                    // fills the same by either.
+                    let by_parity = |p: &RPart| p.part.even_odd || boolean::is_simple(p);
+                    if !(by_parity(&a) && by_parity(&b)) {
+                        return boolean::combined(budget, &a.part, &b.part, BoolOp::Xor).map(single);
+                    }
                     let mut ops = path_ops(&a.part.path);
                     ops.extend(path_ops(&b.part.path));
                     part_of(&ops, true).map(single).ok_or(ClipError::Cannot)

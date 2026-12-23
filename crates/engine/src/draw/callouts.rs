@@ -1,24 +1,22 @@
-//! Callouts: the ties that tie a callout to a shape, adding one from the gallery, moving its leader's end, and what moves, copies and deletes with the shape it is tied to
-//! The shapes of the gallery are `stencil/callout.rs`'s.
+//! Callouts: the ties between a callout and its shape, adding one from the gallery, moving its leader's end, and what moves, copies and deletes with
+//! the shape it is tied to. The gallery's shapes are the
+//! stencil family's (`stencil/families/drawn/callout.rs`).
 //!
-//! The reading is, the upkeep is ours. A callout and the shape it points at hold the tie **on both sides**, in their `Relationships` cells, as the files do: the
-//! callout's `DEPENDSON(6, Sheet.<target>!SheetRef())` and the target's `DEPENDSON(3, Sheet.<callout>!SheetRef(), ...)`. A call this module does not own (the ties of containers and lists, codes 1, 2, 4, 5 and
-//! 7 to 11) is kept as it is, and a target it cannot read as `Sheet.<id>` is kept as the text it was. Tying, untying, a copy and a delete change both cells, so stays true. A shape may have at most
-//! [`MAX_CALLOUTS_PER_SHAPE`] callouts.
-//!
-//! A shape that moves takes the callouts tied to it, and theirs, along by the same distance on the page ("it moves with the shape"), in the same undo step: the move
-//! commands, nudges, the pin of the Size & Position window and Align all reach it ([`followers`]). A callout that moves on its own leaves the target where it is, and its leader's end stays on the target, so
-//! the line gets longer or shorter. A callout moved with its target (both selected) moves once. At most [`MAX_FOLLOWING`] callouts follow one edit, and a move that would take more is refused in words.
-//!
-//! A copy of a shape takes the callouts tied to it that are on the page's top level, and a paste ties each copy to the copy of its target ("copying S copies the callout").
-//! A callout copied **alone** is a callout tied to nothing: the copy holds its leader's end where it was in its own frame (a paste is a move of the copies together, so the end is where it was relative to the
-//! callout), and the original keeps its tie (the specifications do not say; the choice loses nothing). A shape copied that is tied to a callout not copied is tied to nothing.
-//!
-//! Deleting a shape deletes the callouts tied to it, and theirs ("deleting S deletes it"). Deleting a callout takes its name out of its target's `Relationships`, so that no cell names
-//! a shape that is not there (an `ID` may be given again by a later drawing). A cut is a copy and a delete.
-//!
-//! Our rule. A callout is tied to a shape of the page's top level only, and is itself on it: the end of the leader is worked out from the target's `PinX` and `PinY`, which are in the frame of its
-//! parent, and the callout's own pin is in another if the two are not in the same list. A shape inside a group is not a target (tie the group), and a tie that would make a circle of callouts is refused.
+//! The rules are in `docs/commands/containers.md`, "Callouts".
+//! The tie is held on both sides, in the `Relationships` cells: the callout's `DEPENDSON(6, ...)` and the target's `DEPENDSON(3, ...)`; a call of
+//! another code, or a target that cannot be read as `Sheet.<id>`, is kept as it is. A shape has at most [`MAX_CALLOUTS_PER_SHAPE`] callouts, and at
+//! most [`MAX_FOLLOWING`] follow one edit (`callouts/following.rs`).
+
+pub mod callout_fields;
+pub mod callout_preview;
+
+mod add_phases;
+mod following;
+pub(crate) mod staying;
+
+pub use super::ties::MAX_TIE_MARKS;
+
+pub(crate) use following::{Following, follow_of, followers, followers_held};
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
@@ -29,11 +27,11 @@ use diacraft_doc::{
 };
 use diacraft_sort::SharedSort as _;
 
-use super::read::Reader;
-use super::route::P;
-use super::scan::{scan, scan_every};
-use super::{Problem, checked, page_mut, require_page, require_shape, write_cells};
-use crate::stencil::{CalloutFrame, CalloutStyle, callout_shape, free_tip_cells, tied_tip_cells};
+use super::scan::scan;
+use super::ties::{CALLOUTS, TARGET, Ties};
+use super::{Problem, checked, require_page, require_shape, write_cells};
+use super::{read::Reader, route::P};
+use crate::stencil::{CalloutStyle, free_tip_cells, tied_tip_cells};
 
 /// The most callouts one shape has.
 pub const MAX_CALLOUTS_PER_SHAPE: usize = 256;
@@ -45,10 +43,6 @@ pub const MAX_FOLLOWING: usize = 20_000;
 const MAX_ROUNDS: usize = 16;
 const MAX_CHAIN: usize = 64;
 
-pub use super::ties::MAX_TIE_MARKS;
-use super::ties::{CALLOUTS, LIST_MEMBERS, MEMBERS, TARGET, Ties};
-#[cfg(test)]
-use super::ties::{MARKS_SCANNED, TIES_READ};
 /// The gap between a target's box and the callout beside it, in inches.
 const GAP: f64 = 0.3;
 
@@ -86,13 +80,6 @@ pub struct Added {
     pub members: u32,
 }
 
-impl Added {
-    /// The highest `ID` the callout took.
-    pub fn last_id(&self) -> u32 {
-        self.id.saturating_add(self.members)
-    }
-}
-
 // ---- what a delete takes ---------------------------------------------------------------------------------------------------
 
 /// What deleting shapes takes besides them.
@@ -106,6 +93,12 @@ pub(crate) struct DeleteExtra {
     pub writes: Vec<(SheetRef, CellAddr, CellEdit)>,
 }
 
+impl Added {
+    /// The highest `ID` the callout took.
+    pub(crate) fn last_id(&self) -> u32 {
+        self.id.saturating_add(self.members)
+    }
+}
 
 /// The text of a `User` row's `Value`, held by the shape itself.
 fn user_text(shape: &Shape, row: &str) -> Option<String> {
@@ -128,7 +121,7 @@ fn is_callout(doc: &Document, at: &ShapeRef, shape: &Shape) -> bool {
 }
 
 /// Whether DiaCraft keeps the end of the shape's leader in `Scratch` row 0: a callout of the gallery, or a data callout.
-fn holds_tip(doc: &Document, at: &ShapeRef, shape: &Shape) -> bool {
+pub(super) fn holds_tip(doc: &Document, at: &ShapeRef, shape: &Shape) -> bool {
     style_of(shape).is_some() || effective_user_text(doc, at, super::callout_fields::MARK_ROW).is_some()
 }
 
@@ -137,7 +130,7 @@ fn style_of(shape: &Shape) -> Option<String> {
     user_text(shape, "CalloutStyle")
 }
 
-fn tip_addr(cell: &str) -> CellAddr {
+pub(super) fn tip_addr(cell: &str) -> CellAddr {
     CellAddr::in_row("Scratch", None, RowKey::Ix(0), cell)
 }
 
@@ -151,7 +144,7 @@ pub fn info(doc: &Document, page: u32, id: u32) -> Result<Info, Problem> {
     let style = style_of(shape);
     let ours = holds_tip(doc, &at, shape);
     let tip = ours.then(|| reader.to_page(&at, (reader.addr_number(&sheet, &tip_addr("X")), reader.addr_number(&sheet, &tip_addr("Y")))));
-    // The words of a design of several paints are the member on top (`stencil/callout/decor.rs`).
+    // The words of a design of several paints are the member on top (`stencil/families/drawn/callout/decor.rs`).
     let words = ours.then(|| shape.children.iter().next_back().map_or(shape.id, |member| member.id));
     let says = is_callout(doc, &at, shape);
     let nearest = if says && !ours { nearest_tile(doc, shape) } else { None };
@@ -334,7 +327,7 @@ pub fn untie(doc: &mut Document, page: u32, callout: u32, at: Option<P>) -> Resu
 /// Adds one callout of `style` for each shape of `targets`, or one tied to nothing at `at` when there are none (the page's drawing units; the middle of the page when `at` is `None`). A callout for a shape
 /// is up and to the right of it, or below or to the left when the page has no room there, with its leader's end at the shape's edge nearest it. Their `ID`s are above `above` as well as above every `ID` on
 /// the page (the session's high-water mark). The caller puts them on the page's theme and layers and recalculates.
-pub fn add_callouts(
+pub(crate) fn add_callouts(
     doc: &mut Document,
     page: u32,
     style: &CalloutStyle,
@@ -352,23 +345,14 @@ pub fn add_callouts(
     let (highest, count) = super::shapes::page_stats(doc, page).ok_or_else(|| Problem::bad(format!("there is no page {page}")))?;
     let wanted = targets.len().max(1);
     let members = u32::try_from(style.members()).map_err(|_| Problem::failed("a callout holds too many shapes"))?;
+    add_phases::check_room(style, count, wanted)?;
     let k = super::units_per_inch(doc, page);
-    // A basic tile takes the size of the reference style in the page's units.
-    let units = crate::stencil::Units::of_page(doc, page);
-    // Where each callout goes, and which shape each points at, found before anything is added.
-    let mut plans: Vec<(P, Option<u32>)> = Vec::with_capacity(wanted);
+    let tile = add_phases::tile(doc, page, style, k, members);
+    let (plans, target_ats) = add_phases::plan(doc, page, style, targets, at, &tile)?;
     let first = highest.max(above).checked_add(1).ok_or_else(|| Problem::failed("no shape ids are left on the page"))?;
-    // The callouts go at the end of the page's list, so the place of each is known.
-    let base = doc.page(page).map_or(0, |p| p.shapes.len());
-    let no_ids = || Problem::failed("no shape ids are left on the page");
-    // Every `ID` is found before a shape is added, so a set that runs out leaves the page as it was.
-        let step = u32::try_from(k_id).ok().and_then(|n| n.checked_mul(members.saturating_add(1)));
-        let id = step.and_then(|n| first.checked_add(n)).ok_or_else(no_ids)?;
-        id.checked_add(members).ok_or_else(no_ids)?;
-        let frame = CalloutFrame { pin: *pin, width, height, tip: style.default_tip(width, k, units), units: k };
-        added.push(Added { id, target: *target, members });
-    }
-    write_cells(doc, writes)?;
+    let base = add_phases::base(doc, page);
+    let added = add_phases::add_shapes(doc, page, style, text, &plans, first, &tile)?;
+    add_phases::tie(doc, page, &added, &target_ats, base)?;
     Ok(added)
 }
 
@@ -394,12 +378,12 @@ fn subtree_callouts(shape: &Shape, visits: &mut usize, ids: &mut HashSet<u32>, c
 }
 
 /// The `ID`s of the shape and of everything inside it, and what `link` says goes along with each of them.
-fn subtree_links(
+fn subtree_links<T>(
     shape: &Shape,
     visits: &mut usize,
     ids: &mut HashSet<u32>,
-    out: &mut Vec<u32>,
-    link: impl Fn(&Shape, &Ties) -> Result<Vec<u32>, Problem>,
+    out: &mut Vec<T>,
+    link: impl Fn(&Shape, &Ties) -> Result<Vec<T>, Problem>,
 ) -> Result<(), Problem> {
     each_in(shape, visits, |s| {
         ids.insert(s.id);
@@ -424,47 +408,6 @@ fn callouts_named(id: u32, ties: &Ties) -> Result<Vec<u32>, Problem> {
     Ok(named)
 }
 
-/// What goes along with a shape that is moved: its callouts and, when it is a container, its members and its list's items (**one walk for both**, so a callout tied to a member follows
-/// the container too and no shape is looked at twice). The members are those of a plain list of ties ([`Ties::lists_members`]: a formula with anything else in it is not read as a container's), at most
-/// what a formula is read as naming ([`MAX_TIE_MARKS`]), and all that follow one edit are bounded by [`MAX_FOLLOWING`]. A list's items are the ones tied both ways, as the layout reads them:
-/// a name the list does not get back is no item and stays where it is.
-fn follows(doc: &Document, page: u32, shape: &Shape, ties: &Ties) -> Result<Vec<u32>, Problem> {
-    let id = shape.id;
-    let mut named = callouts_named(id, ties)?;
-    if ties.holds_parts() {
-        // A container's members, and a list's (a frame that moves takes its lists, and a list takes its lanes). A list's items are read again only where it names any: a container
-        // with none costs no more than it did.
-        named.extend(ties.ids(MEMBERS).into_iter().filter(|m| *m != id));
-        if ties.has_code(LIST_MEMBERS) {
-            named.extend(super::container::list_items(doc, page, id)?);
-        }
-    }
-    Ok(named)
-}
-
-/// The shapes that go along with `shape` when it is moved: its callouts and, if it is a container, its members and its list's items, as [`followers`] finds them, for one shape and with no walk of the
-/// page. A layout asks it of every shape it would move, to leave out the ones that move with another (`relayout/scope.rs`).
-pub(crate) fn follow_of(doc: &Document, page: u32, shape: &Shape) -> Result<Vec<u32>, Problem> {
-    match Ties::of_shape(shape) {
-        Some(ties) => follows(doc, page, shape, &ties),
-        None => Ok(Vec::new()),
-    }
-}
-
-/// The shapes of `found` (each with its place), the outermost only, in document order: a shape inside another of them is reached from it. A shape's members follow it directly in document order, so the last
-/// shape kept is the only one that can hold the next.
-fn outermost_of(mut found: Vec<(u32, ShapeRef)>) -> Vec<(u32, ShapeRef)> {
-    found.shared_sort_by(|a, b| a.1.path.cmp(&b.1.path));
-    let mut kept: Vec<(u32, ShapeRef)> = Vec::with_capacity(found.len());
-    for (id, at) in found {
-        if kept.last().is_some_and(|(_, last)| at.path.len() > last.path.len() && at.path.starts_with(&last.path)) {
-            continue;
-        }
-        kept.push((id, at));
-    }
-    kept
-}
-
 /// Where the shapes `ids` are on a page: a search for each of a few, one walk of the page for more (a search walks the page from its top, so many of them would cost the product).
 fn found_in(doc: &Document, page: u32, ids: &[u32]) -> Result<Vec<(u32, ShapeRef)>, Problem> {
     if ids.len() <= 8 {
@@ -472,106 +415,6 @@ fn found_in(doc: &Document, page: u32, ids: &[u32]) -> Result<Vec<(u32, ShapeRef
     }
     let wanted: HashSet<u32> = ids.iter().copied().collect();
     Ok(scan(doc, page, &wanted)?.found.into_iter().collect())
-}
-
-/// The callouts that follow the shapes moved, each with where it is and the distance of the shape it follows (the page's drawing units): the callouts tied to a shape moved or to a shape inside one, and
-/// theirs, but not a callout that moves already (named, or inside a shape that is). `moved` are the shapes named, **each with where it is**, which the caller has found already: a callout is found with the
-/// one walk of the page that every round of callouts costs, never by a search from the top of the page for each (a shape a file ties thousands of callouts to would cost a walk each). A shape inside a
-/// shape moved that is moved itself is carried by both, and its callouts go by the sum. Empty, with no walk of the page, when none of the shapes holds a tie to a callout. Each shape is looked at once,
-/// whatever the nesting.
-pub(crate) fn followers(doc: &Document, page: u32, moved: &[(u32, ShapeRef, P)]) -> Result<Vec<(u32, ShapeRef, P)>, Problem> {
-    followers_leaving(doc, page, moved, &HashSet::new())
-}
-
-/// [`followers`] that passes over the shapes `left` (a move leaves them where they are, `shapes::move_shapes_leaving`): none of them is among the followers, and
-/// what follows them is not followed through them (it follows still when another shape that moves leads to it).
-pub(crate) fn followers_leaving(
-    doc: &Document,
-    page: u32,
-    moved: &[(u32, ShapeRef, P)],
-    left: &HashSet<u32>,
-) -> Result<Vec<(u32, ShapeRef, P)>, Problem> {
-    // A shape named twice moves twice.
-    let mut named: HashMap<u32, P> = HashMap::with_capacity(moved.len());
-    for (id, _, d) in moved {
-        let total = named.entry(*id).or_insert((0.0, 0.0));
-        *total = (total.0 + d.0, total.1 + d.1);
-    }
-    let mut first: HashSet<u32> = HashSet::with_capacity(moved.len());
-    let roots = outermost_of(moved.iter().filter(|(id, _, _)| first.insert(*id)).map(|(id, at, _)| (*id, at.clone())).collect());
-    let mut visits = MAX_SHAPES_PER_PAGE;
-    let mut inside: HashSet<u32> = HashSet::new();
-    let mut wanted: Vec<(u32, P)> = Vec::new();
-    let mut queued: HashSet<u32> = HashSet::new();
-    for (_, at) in &roots {
-        let Some(root) = doc.shape(at) else { continue };
-        // Depth first, each shape with the distance it has gone: the sum of the shapes moved on the way down to it and itself.
-        let mut stack: Vec<(&Shape, P)> = vec![(root, (0.0, 0.0))];
-        while let Some((shape, carried)) = stack.pop() {
-            if visits == 0 {
-                return Err(Problem::failed(format!(
-                    "the callouts of the shapes cannot be found: they reach more than {MAX_SHAPES_PER_PAGE} shapes"
-                )));
-            }
-            visits -= 1;
-            inside.insert(shape.id);
-            let own = named.get(&shape.id).copied().unwrap_or((0.0, 0.0));
-            let gone = (carried.0 + own.0, carried.1 + own.1);
-            if let Some(ties) = Ties::of_shape(shape) {
-                // A shape that a container holds, or a callout is tied to, is asked for once, whatever the number of the shapes that name it.
-                wanted.extend(follows(doc, page, shape, &ties)?.into_iter().filter(|c| queued.insert(*c)).map(|c| (c, gone)));
-            }
-            stack.extend(shape.children.iter().rev().map(|c| (&**c, gone)));
-        }
-    }
-    if wanted.is_empty() {
-        return Ok(Vec::new());
-    }
-    let mut out: Vec<(u32, ShapeRef, P)> = Vec::new();
-    let mut seen: HashSet<u32> = inside;
-    seen.extend(named.keys().copied());
-    // Every shape of the page by its `ID`, made once, when a second round is needed (a container in a container, a callout of a callout): a walk of the page for each round would cost the depth of the nesting
-    // times the page. Each round adds a shape not seen before, so the rounds end within [`MAX_FOLLOWING`].
-    let mut every: Option<HashMap<u32, ShapeRef>> = None;
-    for round in 0..=MAX_FOLLOWING {
-        wanted.retain(|(c, _)| seen.insert(*c));
-        if wanted.is_empty() {
-            break;
-        }
-        if out.len().saturating_add(wanted.len()) > MAX_FOLLOWING {
-            return Err(Problem::failed(format!("more than {MAX_FOLLOWING} callouts and members would follow the shapes moved")));
-        }
-        let first;
-        let found: &HashMap<u32, ShapeRef> = if round == 0 {
-            let ids: HashSet<u32> = wanted.iter().map(|(c, _)| *c).collect();
-            first = scan(doc, page, &ids)?.found;
-            &first
-        } else {
-            if every.is_none() {
-                every = Some(scan_every(doc, page)?);
-            }
-            let Some(all) = every.as_ref() else { break };
-            all
-        };
-        let mut next: Vec<(u32, P)> = Vec::new();
-        for (c, d) in wanted {
-            if left.contains(&c) {
-                continue;
-            }
-            let Some(at) = found.get(&c) else { continue };
-            let Some(shape) = doc.shape(at) else { continue };
-            out.push((c, at.clone(), d));
-            // What follows a callout or a member follows too: its callouts, and its members if it is a container.
-            let (mut more, mut ignore) = (Vec::new(), HashSet::new());
-            subtree_links(shape, &mut visits, &mut ignore, &mut more, |s, t| follows(doc, page, s, t))?;
-            next.extend(more.into_iter().filter(|m| queued.insert(*m)).map(|m| (m, d)));
-        }
-        wanted = next;
-    }
-    // A shape on a locked layer is not moved by what it follows either: the move is refused in words that name the layer.
-    let moving = out.iter().filter(|(_, _, d)| d.0 != 0.0 || d.1 != 0.0).filter_map(|(id, at, _)| doc.shape(at).map(|s| (*id, at.clone(), &**s)));
-    super::layers::refuse_locked_followers(doc, page, moving, "moved")?;
-    Ok(out)
 }
 
 /// The paths of `paths` that are not inside another of them, in document order.
@@ -782,35 +625,5 @@ pub(crate) fn cut_uncopied(id: u32, sheet: &Arc<Sheet>, copied: &HashMap<u32, u3
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-        super::page_mut(&mut doc, 1).unwrap().shapes = diacraft_doc::ShapeList::from_vec(shapes.into_iter().map(Arc::new).collect());
-            crate::draw::NODES_WALKED.with(|c| c.set(0));
-            assert_eq!(
-                crate::draw::move_shapes(&mut doc, 1, &ids, 1.0, 0.0).unwrap(),
-                ids.len(),
-                "the callouts are not counted among the shapes moved"
-            );
-            (diacraft_doc::work::finds_visited(), crate::draw::NODES_WALKED.with(std::cell::Cell::get), doc)
-        MARKS_SCANNED.with(|c| c.set(0));
-        let cut = cut_uncopied(1, &shape.sheet, &copied).unwrap();
-        let scanned = MARKS_SCANNED.with(std::cell::Cell::get);
-        crate::draw::NODES_WALKED.with(|c| c.set(0));
-        assert!(crate::draw::NODES_WALKED.with(std::cell::Cell::get) <= 2 * n as usize, "one walk of the page for the targets");
-        MARKS_SCANNED.with(|c| c.set(0));
-        crate::draw::delete_shapes(&mut doc, 1, &ids).unwrap();
-        let scanned = MARKS_SCANNED.with(std::cell::Cell::get);
-        TIES_READ.with(|c| c.set(0));
-        let walked = followers(&doc, 1, &[(1, at, (1.0, 0.0))]).unwrap();
-        let reads = TIES_READ.with(std::cell::Cell::get);
-        crate::draw::NODES_WALKED.with(|c| c.set(0));
-        assert_eq!(crate::draw::move_shapes(&mut doc, 1, &[1], 1.0, 0.0).unwrap(), 1);
-        let walked = crate::draw::NODES_WALKED.with(std::cell::Cell::get);
-        tie_cell(super::page_mut(&mut odd, 1).unwrap().shapes.get_mut(0).map(Arc::make_mut).unwrap(), "IF(1,DEPENDSON(1,Sheet.2!SheetRef()),0)");
-        TIES_READ.with(|c| c.set(0));
-        crate::draw::NODES_WALKED.with(|c| c.set(0));
-        let walked = followers(&doc, 1, &[(1, at, (1.0, 0.0))]).unwrap();
-        let reads = TIES_READ.with(std::cell::Cell::get);
-        let nodes = crate::draw::NODES_WALKED.with(std::cell::Cell::get);
-}
+#[path = "../../../../unit-tests/crates/engine/src/draw/callouts/tests.rs"]
+mod tests;

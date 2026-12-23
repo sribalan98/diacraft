@@ -6,6 +6,7 @@ license.workspace = true
 rust-version.workspace = true
 description = "Bounded presentation writer for drawing exports"
 publish = false
+autotests = false
 
 [dependencies]
 diacraft-container = { workspace = true }
@@ -16,3 +17,7 @@ proptest = { workspace = true }
 
 [lints]
 workspace = true
+
+[[test]]
+name = "it"
+path = "../../integration-tests/crates/pptx/it/main.rs"

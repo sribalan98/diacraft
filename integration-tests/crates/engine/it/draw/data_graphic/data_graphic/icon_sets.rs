@@ -10,8 +10,8 @@ use diacraft_engine::draw::data_graphic::definition::{self, Item, ItemType, Oper
 use serde_json::{Value as Json, json};
 
 use super::{close, doc, num, shape, txt, user_of, value};
-use crate::edit::drop_shape;
-use crate::native_common::Dir;
+use crate::draw::shapes::edit::drop_shape;
+use crate::support::native_common::Dir;
 use crate::{blank_session, check_session, run, snapshot};
 
 const GREEN: &str = "#009944";
@@ -47,6 +47,7 @@ const FOUR: [(&str, usize); 4] = [("Icon set 1", 3), ("Icon set 2", 2), ("Icon s
 
 /// The Open alerts of the four stations of a drawing whose icon set is changed.
 const OPEN_ALERTS: [u32; 4] = [0, 2, 1, 4];
+
 /// A rectangle with a number field Progress of `value`.
 fn host(s: &mut Session, value: &str) -> u32 {
     let id = drop_shape(s, "rectangle", 3.0, 5.0);
@@ -82,6 +83,7 @@ fn holder(member: &Shape) -> Shape {
 
 /// The icon a member shows, 0 for none.
 #[track_caller]
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "an icon index is a small non-negative whole number")]
 fn icon_shown(s: &Session, member: &Shape) -> usize {
     let inside = holder(member);
     let held = value(s, 1, inside.id, &CellAddr::in_row("User", None, RowKey::name("Icon"), "Value"));
@@ -427,7 +429,6 @@ fn a_data_graphic_of_a_traffic_signal_draws_its_lamps() {
     assert_eq!(in_order(lit_lamps(&s, signal.id, &signal), false), [YELLOW]);
     check_session(&s).unwrap();
 }
-
 
 /// The icon each of the four stations shows with the first `rows` of the rules "0", "1 to 2" and "3 or more" (rule N shows icon N): 0 for none.
 fn station_icons(rows: usize) -> Vec<usize> {

@@ -1,3 +1,7 @@
+//! What a comparison found: for each class the items that differ, and whether anything was the same content in another form.
+
+use super::super::class::{ALL, Class};
+
 /// What a comparison found: for each class the items that differ, and whether anything was the same content in another form.
 #[derive(Clone, Debug)]
 pub(crate) struct Tally {
@@ -35,3 +39,6 @@ impl Default for Tally {
     }
 }
 
+#[cfg(kani)]
+#[path = "../../../../../../kani-tests/crates/engine/src/io/check/compare/tally/kani_proofs.rs"]
+mod kani_proofs;

@@ -5,8 +5,8 @@ use diacraft_engine::Session;
 use serde_json::{Value, json};
 
 use super::{BOOK_ROWS, imported, with, workbook_with_names};
-use crate::native_common::Dir;
-use crate::shapedata::refused;
+use crate::draw::data::shapedata::refused;
+use crate::support::native_common::Dir;
 use crate::{blank_session, run};
 
 /// The named range `Costs`, which is `Data!A1:B3`, beside the worksheet `Costs`.

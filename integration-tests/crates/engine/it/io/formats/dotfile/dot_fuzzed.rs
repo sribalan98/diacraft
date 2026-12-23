@@ -1,6 +1,6 @@
 //! The fuzz target `graph_open` of `crates/engine/fuzz` run here: its law (`fuzz/src/graph.rs`, which `external_fuzzed` includes) held to crafted files and to graphs made of random statements.
 
-use crate::external_fuzzed::law::graph as law;
+use crate::io::clipboard::external_fuzzed::law::graph as law;
 
 #[test]
 fn the_law_holds_for_crafted_files() {

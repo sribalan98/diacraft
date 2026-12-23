@@ -37,6 +37,7 @@ fn a_rows_attributes_are_the_held_ones_with_the_media_type_where_it_belongs() {
     assert_eq!(pairs(row_attrs(Some(&held), "text/xml", true, &[])), ["manifest:size=9", "manifest:media-type=text/xml", "manifest:x=1"]);
     let none = attrs(&[("manifest:x", "1")]);
     assert_eq!(pairs(row_attrs(Some(&none), "text/xml", false, &[])), ["manifest:x=1", "manifest:media-type=text/xml"]);
+    assert_eq!(pairs(row_attrs(None, "text/xml", false, &[("manifest:version", "1.4")])), ["manifest:version=1.4", "manifest:media-type=text/xml"]);
     // Two media types held: the first is the one, the second is kept as it is.
     let twice = attrs(&[("manifest:media-type", "a"), ("m:media-type", "b")]);
     assert_eq!(pairs(row_attrs(Some(&twice), "t", true, &[])), ["manifest:media-type=t", "m:media-type=b"]);

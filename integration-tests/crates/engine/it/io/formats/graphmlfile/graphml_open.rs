@@ -4,8 +4,8 @@ use diacraft_doc::{Document, Owner, ShapeType, TextPart};
 use diacraft_engine::{Session, draw::shape_frame};
 use serde_json::json;
 
-use crate::native_common::Dir;
 use crate::run;
+use crate::support::native_common::Dir;
 
 fn file(contents: &str) -> (Dir, String) {
     let dir = Dir::new();
@@ -58,7 +58,7 @@ fn graphml_opens_a_new_drawing_with_layout_glue_and_typed_node_data() {
     let glue: Vec<_> = page.connects.iter().map(|link| (link.from_sheet, link.to_sheet)).collect();
     assert_eq!(glue, [(3, 1), (3, 2)]);
     assert_eq!(page.shapes.get(2).unwrap().sheet.cell("EndArrow").unwrap().value.as_ref().unwrap().text(), "0");
-    let fields = crate::shapedata::fields(&mut s, 1);
+    let fields = crate::draw::data::shapedata::fields(&mut s, 1);
     assert!(fields.iter().any(|f| f["label"] == "Check count" && f["type_code"] == 2));
     assert!(fields.iter().any(|f| f["label"] == "Active" && f["type_code"] == 3));
 }
@@ -107,17 +107,17 @@ fn graphml_keeps_authored_geometry_a_container_and_an_edge_out_of_it() {
     assert!((inside.width - 1.0).abs() < 1e-6 && (inside.height - 0.5).abs() < 1e-6);
     let glue: Vec<_> = page.connects.iter().map(|link| (link.from_sheet, link.to_sheet)).collect();
     assert_eq!(glue, [(4, 2), (4, 3)]);
-    let path = crate::edit::route(doc, 4);
+    let path = crate::draw::shapes::edit::route(doc, 4);
     assert_eq!(path.len(), 4, "two authored bends and two glued endpoints: {path:?}");
     assert!((path[2].0 - path[1].0 - 37.0 / 72.0).abs() < 1e-6);
     assert!((path[2].1 - path[1].1 + 48.0 / 72.0).abs() < 1e-6);
     // The connector stays glued to the member, not to the container's box or to a frozen path.
     run(&mut s, "shape.move", json!({"page": 1, "ids": [1], "dx": 0.7, "dy": 0.0}));
-    let moved = crate::edit::route(s.document().unwrap(), 4);
+    let moved = crate::draw::shapes::edit::route(s.document().unwrap(), 4);
     assert!((moved.first().unwrap().0 - path.first().unwrap().0 - 0.7).abs() < 1e-6, "{moved:?}");
     // The other end is glued to the whole of its shape, which did not move: it is still on that shape's side.
     assert!((moved.last().unwrap().0 - path.last().unwrap().0).abs() < 0.01, "{moved:?}");
     run(&mut s, "shape.move", json!({"page": 1, "ids": [3], "dx": 0.4, "dy": 0.0}));
-    let moved_end = crate::edit::route(s.document().unwrap(), 4);
+    let moved_end = crate::draw::shapes::edit::route(s.document().unwrap(), 4);
     assert!((moved_end.last().unwrap().0 - moved.last().unwrap().0 - 0.4).abs() < 1e-6, "{moved_end:?}");
 }

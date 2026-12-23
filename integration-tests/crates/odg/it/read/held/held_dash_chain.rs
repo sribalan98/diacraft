@@ -2,7 +2,7 @@
 //!
 //! A style that says `draw:stroke="dash"` and names no `draw:stroke-dash` takes its dash from the parent that names one, or has none (a program of another make draws its own for it). The cells
 //! say it as a `LinePattern` that is a stand-in (2, or the table's row for lengths another make wrote), and the stroke is held beside it. The writer writes the stroke as it was read and **names
-//! no dash of DiaCraft's own beside it** (the owner's ruling "Keep the file's form"), until the pattern is changed. A style whose dash is DiaCraft's own and which the cells say again exactly
+//! no dash of DiaCraft's own beside it**, until the pattern is changed. A style whose dash is DiaCraft's own and which the cells say again exactly
 //! (the pattern its name says, and the cap form its name says) holds none of it, and the cells write it as they do for a new shape.
 
 use std::sync::Arc;
@@ -10,8 +10,8 @@ use std::sync::Arc;
 use diacraft_doc::{Cell, CellName, Document, HeldGroup, Value};
 use diacraft_odg::{Limits, WriteOptions, read, write_with};
 
-use crate::build::{DRAWING, package};
-use crate::drawing::Drawing;
+use crate::support::build::{DRAWING, package};
+use crate::support::drawing::Drawing;
 
 const LINE: &str = r#"<draw:line draw:style-name="gr1" svg:x1="1cm" svg:y1="1cm" svg:x2="5cm" svg:y2="3cm"/>"#;
 
@@ -24,11 +24,11 @@ const OWN_4_FLAT: &str = r#"<draw:stroke-dash draw:name="DiaCraft_20_dash_20_4_2
 
 /// The weight and the colour of a 0.05 cm black line.
 const LOOK: &str = r##" svg:stroke-width="0.05cm" svg:stroke-color="#000000""##;
+
 fn style(name: &str, parent: Option<&str>, props: &str) -> String {
     let parent = parent.map(|p| format!(r#" style:parent-style-name="{p}""#)).unwrap_or_default();
     format!(r#"<style:style style:name="{name}" style:family="graphic"{parent}><style:graphic-properties{props}/></style:style>"#)
 }
-
 
 /// A drawing with the common style `Kerb` (`kerb` properties) and the dashes `defs`, and a line on the automatic style `gr1` (`own` properties) whose parent is `Kerb`.
 fn drawing(defs: &str, kerb: &str, own: &str) -> Drawing {

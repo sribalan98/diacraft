@@ -24,6 +24,8 @@ fn a_typed_length_is_read_in_the_pages_unit_and_carried_through_the_drawing_scal
 
 #[test]
 fn the_flags_the_boxes_say_are_the_sum_of_one_two_and_four() {
+    let dialog =
+        |periodic, circles, abrupt| FitCurveDialog { text: String::new(), settings: PageSettings::default(), periodic, circles, abrupt, error: None };
     assert_eq!(dialog(false, false, false).flags(), 0);
     assert_eq!(dialog(true, false, false).flags(), 1);
     assert_eq!(dialog(false, true, false).flags(), 2);

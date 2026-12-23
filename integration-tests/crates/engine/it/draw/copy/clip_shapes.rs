@@ -14,9 +14,9 @@ use diacraft_native::fragment;
 use diacraft_testkit::build::{DocBuilder, MasterBuilder, PageBuilder, ShapeBuilder, StyleBuilder};
 use serde_json::{Value as Json, json};
 
-use crate::across::png;
-use crate::edit::{doc, drop_shape, id_of, num, paste_step};
-use crate::edit_foreign::Dir;
+use crate::draw::shapes::edit::{doc, drop_shape, id_of, num, paste_step};
+use crate::draw::shapes::edit_foreign::Dir;
+use crate::io::across::across::png;
 use crate::{Snapshot, blank_session, run, snapshot};
 
 const TOL: f64 = 1.0e-6;
@@ -125,14 +125,14 @@ fn assert_unchanged(s: &Session, before: &Snapshot, what: &str) {
 }
 
 /// The bytes the destination's clipboard is given: what `edit.copy` took, in the shapes format.
-pub(super) fn fragment_of(s: &Session) -> Vec<u8> {
+pub(crate) fn fragment_of(s: &Session) -> Vec<u8> {
     let made = s.clipboard_fragment().expect("the copy can be written").expect("the clipboard holds shapes");
     assert_eq!(made.not_carried, None);
     made.fragment
 }
 
 /// Hands `bytes` to the session as what the system clipboard holds, then pastes → the answer of `edit.paste`.
-pub(super) fn paste_from(s: &mut Session, bytes: &[u8]) -> Json {
+pub(crate) fn paste_from(s: &mut Session, bytes: &[u8]) -> Json {
     s.receive_clipboard(ClipboardOffer::Shapes(bytes)).expect("the shapes are read");
     run(s, "edit.paste", json!({}))
 }
@@ -589,7 +589,7 @@ fn a_copy_comes_with_the_system_clipboard_into_a_new_drawing() {
 }
 
 /// A copy the shapes format cannot carry (an embedded object only its drawing's file keeps) goes to the system clipboard as a marker of that copy: the session
-/// pastes it as before, and another program is told it stayed.
+/// pastes it, and another program is told it stayed.
 #[test]
 fn a_copy_that_cannot_leave_stays_with_its_program_and_is_pasted_there() {
     let object = ForeignData {
@@ -715,7 +715,7 @@ fn named_by_use() -> Document {
     d
 }
 
-/// A master that only a `USE` names, by a `UniqueID` in braces or by a name and in any letter case, goes with the copy, and so do the masters it names the same way
+/// A master that only a `USE` names, by a `UniqueID` in braces or by a name and in any letter case, goes with the copy, and so do the masters it names the same way.
 /// A master nothing names stays behind.
 #[test]
 fn a_master_only_a_use_names_goes_with_the_copy_in_any_letter_case() {
@@ -731,4 +731,170 @@ fn a_master_only_a_use_names_goes_with_the_copy_in_any_letter_case() {
     let shape = d.shape(&d.find_shape(Owner::Page(1), made).unwrap()).unwrap();
     let row = shape.sheet.section(&SectionKey::new("User", None)).unwrap().row(&diacraft_doc::RowKey::name("visDGDisplayFormat")).unwrap();
     assert_eq!(row.cells.get("Value").and_then(|c| c.formula.text()), Some(DEFINITION_USE), "the formula that names it is as it was");
+}
+
+/// `Boxy.1!` names the instance of `ID` 1, which has no name of its own, by its master: copied with it, the formula reads the copy.
+#[test]
+fn a_formula_that_names_a_copied_instance_by_its_master_reads_the_copy_in_another_drawing() {
+    let mut d = with_resources();
+    let mut page = (**d.pages.get(0).unwrap()).clone();
+    let reader = DocBuilder::new()
+        .page(
+            1,
+            PageBuilder::new()
+                .shape(ShapeBuilder::new(2).cell("PinX", "5").cell("PinY", "3").formula("Width", "Boxy.1!Width*2", "2").cell("Height", "1")),
+        )
+        .build();
+    page.push_shape(Arc::clone(reader.page(1).unwrap().shapes.get(0).unwrap()));
+    d.pages.set(0, Arc::new(page)).unwrap();
+    let mut source = session_on(d);
+    run(&mut source, "edit.copy", json!({"ids": [1, 2]}));
+    let same = ids_of(&run(&mut source, "edit.paste", json!({})));
+    assert_eq!(formula_of(doc(&source), same[1], "Width"), Some(format!("Sheet.{}!Width*2", same[0])), "in the same drawing");
+    let bytes = fragment_of(&source);
+    let mut dest = session_on(colliding());
+    let made = ids_of(&paste_from(&mut dest, &bytes));
+    assert_eq!(formula_of(doc(&dest), made[1], "Width"), Some(format!("Sheet.{}!Width*2", made[0])), "in another drawing");
+    // A shape that was not copied is not there to read: the reader copied alone is its value there.
+    run(&mut source, "edit.copy", json!({"ids": [2]}));
+    let alone = ids_of(&paste_from(&mut dest, &fragment_of(&source)));
+    assert_eq!(formula_of(doc(&dest), alone[0], "Width"), None);
+}
+
+/// A copy outlives the undo of what it was made from: the master it puts back comes with the style, the colour and the face it uses.
+#[test]
+fn a_copy_pasted_after_the_undo_that_took_its_master_away_keeps_its_look() {
+    let mut source = session_on(with_resources());
+    run(&mut source, "edit.copy", json!({"ids": [1]}));
+    let mut s = session_on(DocBuilder::new().page(1, PageBuilder::new()).build());
+    let first = ids_of(&paste_from(&mut s, &fragment_of(&source)))[0];
+    let look = |d: &Document, id: u32| {
+        let ix: i64 = text_of(d, id, "FillForegnd").unwrap().parse().unwrap();
+        (d.color(ix).map(|c| (c.r, c.g, c.b)), text_of(d, id, "LineWeight"))
+    };
+    let was = look(doc(&s), first);
+    assert_eq!(was, (Some((0x12, 0x34, 0x56)), Some("0.05".to_owned())), "the fixture");
+    run(&mut s, "edit.copy", json!({"ids": [first]}));
+    run(&mut s, "edit.undo", json!({}));
+    let again = ids_of(&run(&mut s, "edit.paste", json!({})))[0];
+    assert_eq!(look(doc(&s), again), was);
+    crate::check_session(&s).unwrap();
+}
+
+/// Shape 1, `Door`, and shape 2, whose width is worked out from the text of `Door` by a call.
+fn door_and_reader() -> Document {
+    DocBuilder::new()
+        .page(
+            1,
+            PageBuilder::new()
+                .shape(ShapeBuilder::new(1).named("Door", "Door").cell("PinX", "2").cell("PinY", "3").cell("Width", "1").text("Oak"))
+                .shape(
+                    ShapeBuilder::new(2)
+                        .cell("PinX", "5")
+                        .cell("PinY", "3")
+                        .formula("Width", "LEN(Door!SHAPETEXT(TheText))", "3")
+                        .cell("Height", "1"),
+                ),
+        )
+        .build()
+}
+
+/// A call reads a shape as a reference to a cell does: `Door!SHAPETEXT()` names `Door`.
+#[test]
+fn a_formula_whose_call_names_a_shape_left_behind_is_its_value_in_another_drawing() {
+    let mut source = session_on(door_and_reader());
+    run(&mut source, "edit.copy", json!({"ids": [2]}));
+    let mut dest = session_on(colliding());
+    let alone = ids_of(&paste_from(&mut dest, &fragment_of(&source)));
+    assert_eq!(formula_of(doc(&dest), alone[0], "Width"), None);
+    run(&mut source, "edit.copy", json!({"ids": [1, 2]}));
+    let both = ids_of(&paste_from(&mut dest, &fragment_of(&source)));
+    assert_eq!(formula_of(doc(&dest), both[1], "Width").as_deref(), Some("LEN(Door!SHAPETEXT(TheText))"), "with the shape it names");
+}
+
+/// A rename reads the calls of a formula as it reads its references: what named a shape by one names it by its `ID` after.
+#[test]
+fn a_call_pasted_into_another_drawing_follows_the_shape_it_names_through_a_rename() {
+    let mut source = session_on(door_and_reader());
+    run(&mut source, "edit.copy", json!({"ids": [1, 2]}));
+    let mut dest = session_on(colliding());
+    let made = ids_of(&paste_from(&mut dest, &fragment_of(&source)));
+    run(&mut dest, "shape.rename", json!({"id": made[0], "name": "Gate"}));
+    assert_eq!(formula_of(doc(&dest), made[1], "Width"), Some(format!("LEN(Sheet.{}!SHAPETEXT(TheText))", made[0])));
+}
+
+/// [`with_resources`] and shape 2, of no master, with the style and the colour of its own.
+fn with_own_parts() -> Document {
+    let mut d = with_resources();
+    let own = DocBuilder::new()
+        .page(
+            1,
+            PageBuilder::new().shape(ShapeBuilder::new(2).cell("PinX", "5").cell("PinY", "3").cell("FillForegnd", "24").links(
+                Some(40),
+                Some(40),
+                Some(40),
+            )),
+        )
+        .build();
+    let mut page = (**d.pages.get(0).unwrap()).clone();
+    page.push_shape(Arc::clone(own.page(1).unwrap().shapes.get(0).unwrap()));
+    d.pages.set(0, Arc::new(page)).unwrap();
+    d
+}
+
+/// A shape's own style, colour and face are not its master's: the undo of what brought them takes them away too, and the paste gives them back.
+#[test]
+fn what_a_shape_holds_of_its_own_comes_back_with_a_paste_after_the_undo_that_took_it_away() {
+    let mut source = session_on(with_own_parts());
+    run(&mut source, "edit.copy", json!({"ids": [1, 2]}));
+    let mut s = session_on(DocBuilder::new().page(1, PageBuilder::new()).build());
+    let first = ids_of(&paste_from(&mut s, &fragment_of(&source)));
+    let held = |d: &Document| (d.fonts.iter().filter(|f| &*f.name_u == "Fancy Face").count(), d.styles.len(), d.colors.len());
+    let was = held(doc(&s));
+    assert_eq!(was, (1, 2, 1), "the fixture: Style 0 and the style of the shapes");
+    run(&mut s, "edit.copy", json!({"ids": first}));
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(held(doc(&s)), (0, 1, 0), "the undo took them and left Style 0");
+    let again = ids_of(&run(&mut s, "edit.paste", json!({})));
+    assert_eq!(held(doc(&s)), was, "each comes back, and once");
+    assert_eq!(text_of(doc(&s), again[1], "LineWeight").as_deref(), Some("0.05"), "the shape has its own style");
+    crate::check_session(&s).unwrap();
+}
+
+/// A style the drawing still holds is the drawing's, whatever was changed in it since the copy: the paste does not add it again.
+#[test]
+fn a_style_changed_since_the_copy_stays_as_the_drawing_has_it_and_is_not_added_twice() {
+    let mut source = session_on(with_own_parts());
+    run(&mut source, "edit.copy", json!({"ids": [2]}));
+    source
+        .edit("test: a wider line", |d| {
+            let style = Arc::make_mut(d.styles.get_mut(1).unwrap());
+            let weight = diacraft_doc::Cell::constant(diacraft_doc::Value::from_text("0.2"));
+            Arc::make_mut(&mut style.sheet).set_cell(&CellAddr::direct("LineWeight"), weight).unwrap();
+            Ok(())
+        })
+        .unwrap();
+    let made = ids_of(&run(&mut source, "edit.paste", json!({})))[0];
+    assert_eq!(doc(&source).styles.len(), 2, "Style 0 and the one that was there");
+    assert_eq!(text_of(doc(&source), made, "LineWeight").as_deref(), Some("0.2"));
+}
+
+/// The undo of a drop takes the master and leaves a style the drawing had: the master put back finds that style, changed or not.
+#[test]
+fn a_master_put_back_takes_the_style_the_drawing_still_has_and_adds_no_second_one() {
+    let mut s = session_on(with_resources());
+    run(&mut s, "edit.copy", json!({"ids": [1]}));
+    run(&mut s, "shape.delete", json!({"ids": [1]}));
+    s.edit("test: lose the master and widen the line of its style", |d| {
+        d.masters = Document::empty().masters;
+        let style = Arc::make_mut(d.styles.get_mut(1).unwrap());
+        let weight = diacraft_doc::Cell::constant(diacraft_doc::Value::from_text("0.2"));
+        Arc::make_mut(&mut style.sheet).set_cell(&CellAddr::direct("LineWeight"), weight).unwrap();
+        Ok(())
+    })
+    .unwrap();
+    let made = ids_of(&run(&mut s, "edit.paste", json!({})))[0];
+    assert_eq!((doc(&s).masters.len(), doc(&s).styles.len()), (1, 2), "Style 0 and the one that was there");
+    assert_eq!(text_of(doc(&s), made, "LineWeight").as_deref(), Some("0.2"));
+    crate::check_session(&s).unwrap();
 }

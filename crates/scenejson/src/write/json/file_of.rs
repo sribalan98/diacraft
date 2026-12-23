@@ -1,7 +1,15 @@
+//! A scene as a whole JSON file: its envelope, its state, its elements and its pictures.
+
+use diacraft_color::Rgba;
+use serde::ser::{Serialize, SerializeMap, Serializer};
+
+use super::{Elements, Pictures};
+use crate::write::Scene;
 
 /// The `source` every file names, from every build.
 pub const SOURCE: &str = "https://diacraft.dev";
 
+pub(super) struct FileOf<'a>(pub(super) &'a Scene, pub(super) Rgba);
 impl Serialize for FileOf<'_> {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
         struct State(Rgba);

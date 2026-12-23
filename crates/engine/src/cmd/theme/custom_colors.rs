@@ -1,3 +1,13 @@
+//! The custom theme colour commands: making, editing, copying and deleting a drawing's own sets of theme colours.
+
+use diacraft_color::Rgba;
+use serde_json::{Value, json};
+
+use super::{COLOUR_KEYS, outcome_json, themed_pages};
+use crate::Session;
+use crate::cmd::{optional_text, required_text};
+use crate::error::{Result, bad, shown};
+use crate::theme::{self, CUSTOM_PREFIX, Choice, CustomSet, SetEdit, parsed};
 
 /// The `colors` object of a command: each key one of [`COLOUR_KEYS`] and each value `#RRGGBB`. `None` where it is left out.
 fn colours_given(p: &Value, cmd: &str) -> Result<Option<[Option<Rgba>; 9]>> {
@@ -12,6 +22,7 @@ fn colours_given(p: &Value, cmd: &str) -> Result<Option<[Option<Rgba>; 9]>> {
         let Some(slot) = slot else {
             return Err(bad(cmd, format!("`colors` has no colour `{}`: it has accent1 to accent6, dark, light and background", shown(key))));
         };
+        *slot = Some(value.as_str().and_then(parsed).ok_or_else(|| bad(cmd, format!("the colour `{}` must be text as #RRGGBB", shown(key))))?);
     }
     Ok(Some(out))
 }
@@ -26,6 +37,7 @@ fn custom_named(s: &Session, p: &Value, cmd: &str) -> Result<CustomSet> {
 
 /// Makes a set of theme colours of the drawing's own and gives it to pages → `{name, id, scope, pages, changed_pages, shapes_linked, cells_rewritten, theme_added, style_added,
 /// locked}`, as `theme.color_set` answers. A page with no theme is refused, and with scope `all` the pages that have none are left out.
+pub(super) fn colors_new(s: &mut Session, p: &Value) -> Result<Value> {
     const ID: &str = "theme.colors_new";
     let name = required_text(p, "name", ID)?.to_owned();
     theme::check_set_name(&name).map_err(|why| bad(ID, why))?;
@@ -58,6 +70,7 @@ fn custom_named(s: &Session, p: &Value, cmd: &str) -> Result<CustomSet> {
 }
 
 /// Changes a custom set's colours or name, and the pages that use it follow → `{name, id, changed_pages}`. An edit that says what the set holds is no undo step.
+pub(super) fn colors_edit(s: &mut Session, p: &Value) -> Result<Value> {
     const ID: &str = "theme.colors_edit";
     let set = custom_named(s, p, ID)?;
     let colours = colours_given(p, ID)?;
@@ -77,6 +90,7 @@ fn custom_named(s: &Session, p: &Value, cmd: &str) -> Result<CustomSet> {
 }
 
 /// Copies a custom set → `{name, id}` of the copy. No page changes.
+pub(super) fn colors_duplicate(s: &mut Session, p: &Value) -> Result<Value> {
     const ID: &str = "theme.colors_duplicate";
     let set = custom_named(s, p, ID)?;
     s.edit_if("Duplicate Theme Colors", |doc| {
@@ -86,6 +100,7 @@ fn custom_named(s: &Session, p: &Value, cmd: &str) -> Result<CustomSet> {
 }
 
 /// Takes a custom set out of the drawing → `{name}`. Refused while anything uses it.
+pub(super) fn colors_delete(s: &mut Session, p: &Value) -> Result<Value> {
     const ID: &str = "theme.colors_delete";
     let set = custom_named(s, p, ID)?;
     s.edit_if("Delete Theme Colors", |doc| {
@@ -93,4 +108,3 @@ fn custom_named(s: &Session, p: &Value, cmd: &str) -> Result<CustomSet> {
         Ok((json!({ "name": set.name }), true))
     })
 }
-

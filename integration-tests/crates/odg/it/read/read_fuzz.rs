@@ -7,7 +7,7 @@
 use diacraft_odg::{Limits, read_partial};
 use proptest::prelude::*;
 
-use crate::drawing::Drawing;
+use crate::support::drawing::Drawing;
 
 /// The error classes a read may give.
 pub const CLASSES: &[&str] = &[
@@ -88,16 +88,33 @@ fn check(bytes: &[u8], limits: &Limits) {
                 }
             }
             check_package_data(bytes, limits, &doc, &report);
-            the_model_holds_the_constructs(&doc);
+            the_model_holds_the_constructs(&doc, limits.max_items);
         }
     }
 }
 
+/// The items the reader has charged at least for holding `element` with all it holds: three for each element, and two for each attribute and each other node
+/// (the reader's `element_cost`, which adds the bytes of the strings).
+fn held_items(element: &diacraft_doc::RawElement) -> usize {
+    let mut items = 0usize;
+    let mut stack = vec![element];
+    while let Some(here) = stack.pop() {
+        items = items.saturating_add(3 + 2 * here.attrs.len());
+        for node in &here.children {
+            match node {
+                diacraft_doc::RawNode::Element(child) => stack.push(child),
+                _ => items = items.saturating_add(2),
+            }
+        }
+    }
+    items
+}
+
 /// What the model holds of the constructs its cells do not say, for any drawing (the fuzz target `odg_read` asserts the same): a style sheet's text values are
 /// stamped by their group of its row 0 and its other values are of the groups a style gives; the container markup is a chain of elements, one inside the other, with the
-/// attributes of the containers among the roots; a paragraph holds at most the cap of levels, the first paragraph of a text opens every list it is in, an element is held
-/// without its children, and the runs of a paragraph are in the order they begin (an outer before an inner).
-fn the_model_holds_the_constructs(doc: &diacraft_doc::Document) {
+/// attributes of the containers among the roots; a paragraph holds at most the cap of levels, the first paragraph of a text opens every list it is in, an element is held without its
+/// children (a run's may hold what [`held_items`] counts against `max_items`), and runs are in the order they begin (an outer before an inner).
+fn the_model_holds_the_constructs(doc: &diacraft_doc::Document, max_items: usize) {
     use diacraft_doc::{HeldGroup, RawNode, RowKey, SectionKey, stamp_text_group};
     for style in doc.styles.iter() {
         let Some(data) = style.ext.get() else { continue };
@@ -132,6 +149,7 @@ fn the_model_holds_the_constructs(doc: &diacraft_doc::Document) {
             assert!(name.matches('/').count() <= 4, "a root is a part, or a container below it: {name}");
         }
     }
+    let mut held = 0usize;
     for page in doc.pages.iter().map(|p| p.as_ref()) {
         let mut stack: Vec<&diacraft_doc::Shape> = page.shapes.iter().map(|s| s.as_ref()).collect();
         while let Some(shape) = stack.pop() {
@@ -143,7 +161,18 @@ fn the_model_holds_the_constructs(doc: &diacraft_doc::Document) {
                     assert!(paragraph.levels.iter().all(|l| l.list.is_some() && l.item.is_some()), "the first paragraph opens every list it is in");
                 }
                 assert!(paragraph.element.as_ref().is_none_or(|e| e.children.is_empty()));
-                assert!(paragraph.runs.iter().all(|r| r.element.as_ref().is_none_or(|e| e.children.is_empty())));
+                // A run over characters holds the counts of what stands at its ends, if anything. A run of no character, and white space or a field with what it
+                // holds, is held whole, at items the reader charged: no file grows the model past `Limits::max_items` through runs that show nothing.
+                for run in &paragraph.runs {
+                    let Some(element) = run.element.as_deref() else { continue };
+                    if element.children.iter().all(|c| diacraft_doc::count_read_here(c).is_some()) {
+                        continue;
+                    }
+                    let local = element.name.rsplit(':').next().unwrap_or_default();
+                    let shows_its_own = matches!(local, "s" | "tab" | "line-break" | "page-number" | "page-count" | "file-name" | "date" | "time");
+                    assert!(run.from == run.to || shows_its_own, "a run over characters holds no more than what its ends hold: {element:?}");
+                    held = held.saturating_add(held_items(element));
+                }
                 assert!(
                     paragraph.runs.windows(2).all(|w| w[0].from < w[1].from || (w[0].from == w[1].from && w[0].to >= w[1].to)),
                     "runs are in the order they begin, an outer one first"
@@ -151,6 +180,7 @@ fn the_model_holds_the_constructs(doc: &diacraft_doc::Document) {
             }
         }
     }
+    assert!(held <= max_items, "what runs hold whole was charged to the items: {held}");
 }
 
 /// What the `.odg` data of a shape holds for any drawing (the fuzz target `odg_read` asserts the same): a value of the Frame group is judged by the pose and has no stamp, no glue
@@ -549,12 +579,12 @@ fn package_data() -> impl Strategy<Value = Option<Vec<u8>>> {
             if with_meta {
                 d.meta = Some(format!(
                     "<?xml version=\"1.0\"?>\n<office:document-meta {} xmlns:x=\"urn:x\" office:version=\"1.3\"><office:meta>{}</office:meta></office:document-meta>",
-                    crate::drawing::NS,
+                    crate::support::drawing::NS,
                     fields.concat()
                 ));
             }
             if with_settings {
-                d.settings = Some(crate::drawing::settings(&settings));
+                d.settings = Some(crate::support::drawing::settings(&settings));
             }
             d.fonts = faces.iter().map(|(n, p, src)| {
                 let src = if *src { r#"<svg:font-face-src><svg:font-face-uri xlink:href="Fonts/a.ttf"/></svg:font-face-src>"# } else { "" };
@@ -570,10 +600,10 @@ fn package_data() -> impl Strategy<Value = Option<Vec<u8>>> {
             }
             let manifest = format!(
                 "<?xml version=\"1.0\"?>\n<manifest:manifest xmlns:manifest=\"urn:oasis:names:tc:opendocument:xmlns:manifest:1.0\" xmlns:x=\"urn:x\" manifest:version=\"1.3\"><manifest:file-entry manifest:full-path=\"/\" manifest:media-type=\"{}\"/>{rows}</manifest:manifest>",
-                crate::build::DRAWING
+                crate::support::build::DRAWING
             );
             files.push(("META-INF/manifest.xml".to_owned(), manifest.into_bytes()));
-            Some(crate::build::write(Some(crate::build::DRAWING), &files))
+            Some(crate::support::build::write(Some(crate::support::build::DRAWING), &files))
         })
 }
 
@@ -615,7 +645,7 @@ proptest! {
         if let Some(first) = files.first_mut() {
             first.1 = content;
         }
-        check(&crate::build::package(crate::build::DRAWING, files), &Limits::default());
+        check(&crate::support::build::package(crate::support::build::DRAWING, files), &Limits::default());
     }
 
     #[test]

@@ -1,5 +1,5 @@
 //! A drawing opened from an `.odg` is saved back to it after the glue of a connector changed (`connector.reconnect`, `connector.reverse_ends`, an end taken off its
-//! shape, a glued shape moved or deleted). The splice writer used to refuse every change of glue, and `file.save` said so in words; it writes the glue now (
+//! shape, a glued shape moved or deleted). The splice writer writes the glue (
 //! the rows for `draw:start-shape`, `draw:end-shape`, `draw:start-glue-point` and `draw:end-glue-point`).
 //!
 //! Each case opens a hand-written drawing, runs real commands, saves in place and holds the file to four things: the attributes of the connector's tag, the glue and the ends the file
@@ -10,9 +10,9 @@ use diacraft_doc::Document;
 use diacraft_engine::Session;
 use serde_json::json;
 
-use crate::odg_build::{Dir, Drawing, content_of, id_of, open_drawing};
-use crate::odg_file::{assert_reopens_as_saved, assert_saves_again_as_no_edit, save_clean as save};
+use crate::io::formats::odgfile::odg_file::{assert_reopens_as_saved, assert_saves_again_as_no_edit, save_clean as save};
 use crate::run;
+use crate::support::odg_build::{Dir, Drawing, content_of, id_of, open_drawing};
 
 /// A rectangle called `name` with `xml:id` and `draw:id` `id`, `w` by `h` cm at (`x`, `y`) cm from the page's top left.
 fn rectangle(name: &str, id: &str, (x, y, w, h): (f64, f64, f64, f64)) -> String {
@@ -292,7 +292,13 @@ fn an_undo_of_a_saved_reconnection_is_saved_as_the_glue_the_file_had() {
     assert_eq!(attr(&t, "draw:end-shape").as_deref(), Some("b"), "{t}");
     assert_eq!(attr(&t, "draw:end-glue-point").as_deref(), Some("3"), "{t}");
     assert_eq!(glue_by_name(s.document().unwrap()), glued(&[("C", "begin", "A", 103), ("C", "end", "B", 101)]));
-    assert_eq!(tag(&original).split(" svg:x1").next(), t.split(" svg:x1").next(), "the tag is the file's again up to its ends");
+    // The style is the connector's own since the reconnection, which gave its label a place, and holds none of that again.
+    let up_to_the_ends = |tag: &str, style: &str| tag.split(" svg:x1").next().unwrap().replacen(&format!(" draw:style-name=\"{style}\""), "", 1);
+    let (was, own) = (tag(&original), attr(&t, "draw:style-name").expect("a style"));
+    assert_eq!(up_to_the_ends(&was, "gr1"), up_to_the_ends(&t, &own), "the tag is the file's again up to its ends, but for its style");
+    let content = content_of(&dir.read("a.odg"));
+    let style = content.split("<style:style ").find(|style| style.starts_with(&format!("style:name=\"{own}\""))).expect("the style");
+    assert!(!style.split("</style:style>").next().unwrap().contains("diacraft:cells="), "{style}");
     holds(&dir, &mut s, "an undone reconnection");
 }
 
@@ -328,7 +334,7 @@ fn an_end_reconnected_to_a_shape_dropped_in_the_session_is_saved_with_the_shape(
     holds(&dir, &mut s, "an end reconnected to a new shape");
 }
 
-/// A connection point added in the session (the doubling gives a rectangle a point in the middle of each portion of an edge) that a connector is glued to: the file does not
+/// A connection point added in the session (a doubling gives a rectangle a point in the middle of each portion of an edge) that a connector is glued to: the file does not
 /// declare the point, so the glue is saved naming its number (the rows the shape has beyond the four standard ones are numbered as the reader numbers them) and the shape's changed
 /// section rides in DiaCraft's data; the file reads back with the connector glued to the same row of the same shape.
 #[test]
@@ -354,7 +360,7 @@ fn an_end_glued_to_a_point_the_session_added_is_saved_naming_its_number_and_read
 #[test]
 fn a_flat_drawing_is_saved_with_the_glue_of_a_reconnected_end() {
     let dir = Dir::new();
-    let mut s = crate::odg_build::open_bytes_in(&dir, "a.fodg", &points().flat_bytes());
+    let mut s = crate::support::odg_build::open_bytes_in(&dir, "a.fodg", &points().flat_bytes());
     let d = named(&s, "D");
     reconnect(&mut s, "end", json!({ "id": d, "point": 1 }));
     assert_eq!(save(&mut s)["edited"], true);

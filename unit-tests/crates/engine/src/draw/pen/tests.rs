@@ -1,5 +1,3 @@
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
 use diacraft_geom::NurbsCurve;
 use kurbo::{Point, Shape as _};
 
@@ -12,7 +10,6 @@ use super::*;
 /// A small deterministic generator, so that a failure is the same on every run.
 struct Rng(u64);
 
-
 impl Rng {
     fn next(&mut self) -> u64 {
         self.0 ^= self.0 << 13;
@@ -21,6 +18,7 @@ impl Rng {
         self.0
     }
 
+    #[expect(clippy::cast_precision_loss, reason = "the top 53 bits of the state and 2^53 are exact in f64")]
     fn unit(&mut self) -> f64 {
         (self.next() >> 11) as f64 / (1_u64 << 53) as f64
     }
@@ -71,11 +69,13 @@ fn refused(tool: Tool, points: &[P]) -> String {
 }
 
 /// A deterministic wobble in -1..1 that is not a pattern a fit could lock on to.
+#[expect(clippy::cast_precision_loss, reason = "the point index is a small count, exact in f64")]
 fn wobble(i: usize) -> f64 {
     ((i as f64 * 12.9898).sin() * 43_758.545_3).rem_euclid(1.0) * 2.0 - 1.0
 }
 
 /// Points on the circle of centre `c` and radius `r` from `from` to `to` degrees (counterclockwise for `to` above `from`), `n` of them, each moved by up to `noise`.
+#[expect(clippy::cast_precision_loss, reason = "the arc's point index and count are small counts, exact in f64")]
 fn on_circle(c: P, r: f64, from: f64, to: f64, n: usize, noise: f64) -> Vec<P> {
     (0..n)
         .map(|i| {
@@ -88,6 +88,7 @@ fn on_circle(c: P, r: f64, from: f64, to: f64, n: usize, noise: f64) -> Vec<P> {
 }
 
 /// Points along the segment from `a` to `b`, `n` of them, each moved by up to `noise` across it.
+#[expect(clippy::cast_precision_loss, reason = "the line's point index and count are small counts, exact in f64")]
 fn along(a: P, b: P, n: usize, noise: f64) -> Vec<P> {
     let (dx, dy) = (b.0 - a.0, b.1 - a.1);
     let length = dx.hypot(dy);
@@ -263,6 +264,7 @@ fn the_box_of_an_arc_is_the_box_round_the_curve_the_geometry_crate_builds() {
 // ---- strokes: what is refused ----------------------------------------------------------------------------------------------------
 
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "the point index is within MAX_STROKE_POINTS, exact in f64")]
 fn a_stroke_that_cannot_be_read_is_refused_in_words() {
     let many: Vec<P> = (0..=MAX_STROKE_POINTS).map(|i| (i as f64 * 1.0e-3, 0.0)).collect();
     assert!(refused(Tool::Pencil, &many).contains("at most 5000 points"));
@@ -403,6 +405,7 @@ fn samples(curve: &NurbsCurve) -> Vec<P> {
 }
 
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "the stroke's point index and wobble argument are small counts, exact in f64")]
 fn a_wavy_stroke_is_one_clamped_cubic_spline_that_starts_and_ends_where_the_stroke_does_and_stays_near_it() {
     let stroke: Vec<P> = (0..200).map(|i| (i as f64 * 0.03, (i as f64 * 0.06).sin() * 1.2 + 0.02 * wobble(i))).collect();
     let drawn = draw_with(Tool::Freeform, &stroke, false).unwrap();
@@ -421,6 +424,7 @@ fn a_wavy_stroke_is_one_clamped_cubic_spline_that_starts_and_ends_where_the_stro
 }
 
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "the stroke's point index, knot index and piece count are small counts, exact in f64")]
 fn the_curve_of_a_stroke_is_a_composite_bezier_with_knots_one_apart_each_repeated_three_times() {
     let stroke: Vec<P> = (0..120).map(|i| (i as f64 * 0.05, (i as f64 * 0.1).sin() * 1.5)).collect();
     let drawn = draw_with(Tool::Freeform, &stroke, false).unwrap();
@@ -458,6 +462,7 @@ fn a_stroke_with_a_sharp_turn_keeps_the_corner() {
 }
 
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "the stroke's point index and wobble argument are small counts, exact in f64")]
 fn smoothing_takes_the_jitter_out_of_a_stroke_and_never_makes_it_more_pieces() {
     let stroke: Vec<P> = (0..160).map(|i| (i as f64 * 0.04, (i as f64 * 0.05).sin() + 0.06 * wobble(i))).collect();
     let pieces = |smoothing: f64| -> usize {
@@ -484,6 +489,7 @@ fn two_points_of_a_freeform_stroke_are_a_line_and_a_stroke_that_closes_ends_on_i
 }
 
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "the point index is within MAX_STROKE_POINTS, exact in f64")]
 fn a_stroke_of_the_most_points_is_fitted_and_a_stroke_on_one_spot_is_refused() {
     let wave: Vec<P> = (0..MAX_STROKE_POINTS).map(|i| (i as f64 * 0.002, (i as f64 * 0.01).sin() + 0.01 * wobble(i))).collect();
     let drawn = draw_with(Tool::Freeform, &wave, false).unwrap();
@@ -495,6 +501,7 @@ fn a_stroke_of_the_most_points_is_fitted_and_a_stroke_on_one_spot_is_refused() {
 }
 
 /// Strokes of every shape a hostile caller or a jittery hand makes: the places a few millionths apart, the whole page's reach apart, a spot, a line, a spiral, noise.
+#[expect(clippy::cast_precision_loss, reason = "the hostile stroke has at most 301 points, exact in f64")]
 fn hostile_stroke(rng: &mut Rng, kind: u64) -> Vec<P> {
     let n = 2 + (rng.next() % 300) as usize;
     let scale = [1.0e-6, 1.0e-3, 1.0, 100.0, 9.0e5][(rng.next() % 5) as usize];

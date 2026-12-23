@@ -1,45 +1,34 @@
-//! What the batch specs say about each cell, as data: the class of that decides which sheets a cell
-//! is looked for on, the kind of value that gives its default, and the formula a few cells read when they are missing.
+//! What the batch specs say about each cell, as data: its class, which decides the sheets it is looked for on, the kind of
+//! value that gives its default, and the formula a few cells read when they are missing.
 //!
-//! The table in [`table`] is derived from the cell tables of and the "At a glance" table of the
-//! cell batches written so far: transform, geometry, fill and gradient, line and theme, effects and images, text block, text
-//! character, page, page layout, actions and layers, and data and links. A cell no batch lists yet (the shape layout, protection and
-//! review batches are still to come; of the protection batch the 25 cells of the `Protection` section are listed, `style-any` plain numbers, so that a person can set a
-//! lock, and of the shape layout and miscellaneous batch the four cells that turn a selection's marks off or fit its box, `NoAlignBox`,
-//! `NoCtlHandles`, `NoObjHandles` and `UpdateAlignBox`, so that the ShapeSheet sets them) is [`CellClass::Unlisted`], and resolves like a cell of the class `style-any` (local, master,
-//! root style, default): a root style that holds such a cell is found, and one that does not costs a lookup. The cells of the data and
-//! links batch (`Property`, `User`, `Hyperlink`, `MasterSelectors` and `ContentLayout`) are `style-any` by project rule:
-//! that is how they resolved while unlisted, and no spec says which sheets MS-VSDX allows these sections on, so listing them changes
-//! their kinds and nothing of where they are looked for. Nothing here is
-//! a closed list of cells: a name this table does not know is an unknown cell, kept and resolved all the same.
-//!
-//! A cell the catalogue lists has the kind its batch's Type gives, whatever else the batch says of how it reads: the eight spacing
-//! cells of the page layout are `vScalar` there and so [`ValueKind::Scalar`] here, and the defaults the
-//! layer batch sets by project rule for a missing `Visible`, `Print`, `Snap`, `Glue` and `Color` are not kinds, so they
-//! are the reader's to apply, as `render` does.
-//!
-//! Names match exactly, in case: `pinx` is not `PinX`. That is how a file's cells are read; **a formula's reference names a cell without regard to case**
-//! ([`direct_cell_spelling`]).
+//! The table in [`table`] comes from the specification's cell tables and the batches' "At a glance" tables, but for the batches
+//! names. Nothing here is a closed list: a cell no batch lists is [`CellClass::Unlisted`], and kept and
+//! resolved all the same. A listed cell has the kind its batch's Type gives, whatever else the batch says of how it reads (the page layout's eight
+//! spacing cells are `vScalar` there and [`ValueKind::Scalar`] here), and a default a batch sets by project rule
+//! is no kind but the reader's to apply, as `render` does. Names match exactly, in case (`pinx` is not `PinX`), as a file's cells are
+//! read; **a formula's reference names a cell without regard to case** ([`direct_cell_spelling`]).
 
-mod display;
+mod cell_class;
+mod cell_info;
+
+pub(crate) mod display;
 mod table;
 pub(crate) mod write_order;
 
+pub use cell_class::{CellClass, Family};
+pub use cell_info::CellInfo;
 pub use display::{
     DISPLAY_ORDER, DisplaySection, SECTION_SPELLINGS, SectionKind, SectionRules, SheetKind, display_group, display_section, ix_to_row_number,
-    next_row_number, row_number_to_ix, section_for_spelling, section_rules, section_spelling,
+    next_row_number, row_number_to_ix, section_spelling,
 };
+
+pub(crate) use cell_class::DirectEntry;
 
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
-use crate::ValueKind;
+use crate::{CellAddr, ValueKind};
 
-    /// No batch lists the cell: resolved as `style-any`.
-    Unlisted,
-}
-    /// and the two picture size cells.
-    const UNLISTED: CellInfo = CellInfo { class: CellClass::Unlisted, kind: ValueKind::Scalar, default_formula: None, listed: false };
 /// The names of the 17 predefined sections, which are `Section` elements in a file.
 pub const SECTION_NAMES: [&str; 17] = [
     "Geometry",
@@ -60,7 +49,6 @@ pub const SECTION_NAMES: [&str; 17] = [
     "Layer",
     "Reviewer",
 ];
-
 
 pub(crate) struct RowEntry {
     pub section: &'static str,
@@ -108,11 +96,26 @@ fn row_entry(section: &str, name: &str) -> Option<&'static RowEntry> {
 /// The class of the cells of a section, when every cell the catalogue lists in it has the same one; the class that decides
 /// which sheets a whole row is merged from. [`CellClass::Unlisted`] for a section no batch lists.
 pub fn section_class(section: &str) -> CellClass {
-    let mut classes = table::ROWS.iter().filter(|e| e.section == section).map(|e| e.class);
-    match classes.next() {
-        Some(first) if classes.all(|c| c == first) => first,
-        _ => CellClass::Unlisted,
-    }
+    section_classes().get(section).copied().unwrap_or(CellClass::Unlisted)
+}
+
+/// The class of each section whose listed cells share one.
+fn section_classes() -> &'static HashMap<&'static str, CellClass> {
+    static CLASSES: OnceLock<HashMap<&'static str, CellClass>> = OnceLock::new();
+    CLASSES.get_or_init(|| {
+        let mut classes: HashMap<&'static str, CellClass> = HashMap::new();
+        for entry in table::ROWS {
+            classes
+                .entry(entry.section)
+                .and_modify(|class| {
+                    if *class != entry.class {
+                        *class = CellClass::Unlisted;
+                    }
+                })
+                .or_insert(entry.class);
+        }
+        classes
+    })
 }
 
 /// The catalogue's own copy of a cell name, so that the many cells with a known name share one allocation.
@@ -164,8 +167,13 @@ pub fn keying(name: &str) -> Keying {
 /// a `T` in the files of the sample-file run ("Every `Geometry` row has a `T`"), and so has the row of an instance that holds only the cells that differ from the
 /// master's. **`Connection` is not one**: its rows hold a `T` in some files and none in others, and "absent on a partial local row" is how the files write the
 /// row of an instance, so a row of that section is left as the master's has it. No other section has a row type.
-pub fn rows_inherit_type(name: &str) -> bool {
+pub(crate) fn rows_inherit_type(name: &str) -> bool {
     name == "Geometry"
+}
+
+/// Whether the cell at `addr` is looked for on its own sheet and nowhere else ([`CellClass::LocalOnly`]).
+pub(crate) fn local_only(addr: &CellAddr) -> bool {
+    cell_info(addr.section.as_ref().map(|k| k.name.as_str()), addr.cell.as_str()).class == CellClass::LocalOnly
 }
 
 /// The names of the cells the catalogue lists directly under a sheet, and of those in rows, as `(section, name)`; for tests

@@ -9,9 +9,13 @@
 //! * Our rule: an appointment or a multi-day event dropped on a day of a calendar takes that day for its date (`Prop.Date`, or `Prop.StartDate` and `Prop.EndDate`), and a
 //!   multi-day event as wide as the days it spans there; one dropped anywhere else takes today's date.
 
+mod kind;
+
+pub(crate) use kind::Kind;
+
 use std::sync::Arc;
 
-use diacraft_doc::{Document, Shape};
+use diacraft_doc::{Document, Owner, Shape, ShapeRef};
 use jiff::civil::Date;
 
 use super::dates::{self, LANGUAGES};
@@ -19,11 +23,11 @@ use super::parts::{self, Cellbox, Writes, prop, user};
 use crate::draw::{self, Problem};
 
 /// The most days a calendar's range holds: a year and a week.
-pub const MAX_DAYS: i64 = 371;
+const MAX_DAYS: i64 = 371;
 
 /// What a call asks: each `None` keeps what the shape holds (or the default of a new one).
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct Request {
+pub(crate) struct Request {
     pub month: Option<u32>,
     pub year: Option<i32>,
     pub start: Option<Date>,
@@ -43,7 +47,7 @@ pub struct Request {
 
 /// What a build made.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Built {
+pub(crate) struct Built {
     pub kind: &'static str,
     /// How many day cells.
     pub days: usize,
@@ -98,7 +102,7 @@ fn prop_text(doc: &Document, page: u32, id: u32, row: &str) -> Option<String> {
 fn held_month(doc: &Document, page: u32, id: u32) -> Option<Date> {
     let month: u32 = prop_text(doc, page, id, "Month")?.get(..2)?.parse().ok()?;
     let year = parts::number_of(doc, page, id, &prop("Year"))?;
-    #[allow(clippy::cast_possible_truncation, reason = "a year the list holds is a whole number of four digits, checked by the calendar just after")]
+    #[expect(clippy::cast_possible_truncation, reason = "a year the list holds is a whole number of four digits, checked by the calendar just after")]
     dates::first_of(year as i32, month)
 }
 
@@ -144,7 +148,7 @@ fn period(doc: &Document, page: u32, id: u32, kind: Kind, ask: &Request, today: 
         }
         Kind::Year => {
             let held = parts::number_of(doc, page, id, &prop("Year")).filter(|n| *n >= 1.0);
-            #[allow(clippy::cast_possible_truncation, reason = "a year the shape holds is a whole number, checked by the calendar just after")]
+            #[expect(clippy::cast_possible_truncation, reason = "a year the shape holds is a whole number, checked by the calendar just after")]
             let year = ask.year.or(held.map(|n| n as i32)).unwrap_or_else(|| i32::from(today.year()));
             let first = dates::first_of(year, 1).ok_or_else(|| Problem::bad(format!("{year} is no year of the calendar (1 to 9999)")))?;
             let last = dates::first_of(year, 12).and_then(|d| dates::add_days(d, 30)).ok_or_else(|| Problem::bad("the year is past the calendar"))?;
@@ -157,7 +161,8 @@ fn period(doc: &Document, page: u32, id: u32, kind: Kind, ask: &Request, today: 
         _ => {
             let start = ask.start.or_else(|| held_date("StartDate")).unwrap_or_else(|| dates::week_start(today, 0).unwrap_or(today));
             let span = if kind == Kind::Week { 6 } else { 13 };
-            let end = ask.end.or_else(|| if ask.start.is_none() { held_date("EndDate") } else { None });
+            // A start given alone keeps the end held when that is after it.
+            let end = ask.end.or_else(|| held_date("EndDate").filter(|held| ask.start.is_none() || *held > start));
             let end = match end {
                 Some(end) if kind != Kind::Week => end,
                 _ => dates::add_days(start, span).ok_or_else(|| Problem::bad("the week is past the calendar"))?,
@@ -265,6 +270,7 @@ fn title_box(text: String, size: (f64, f64), high: f64, points: f64) -> Cellbox 
 
 /// The members of a month (or a thumbnail month): the headings, a cell for each day in its week row and its weekday's column, and the title last.
 /// `origin` is where the month's box has its bottom-left corner in the group's frame: a year lays its twelve months out in its own box.
+#[expect(clippy::cast_precision_loss, reason = "a month's weeks and day slot are whole numbers at most 42, exact in f64")]
 fn month_members(set: &Settings, size: (f64, f64), thumb: bool, origin: (f64, f64), take: &mut impl FnMut() -> u32) -> (Vec<Arc<Shape>>, usize) {
     let (w, h) = size;
     let title_h = if set.title || thumb { h * if thumb { 0.125 } else { 0.057 } } else { 0.0 };
@@ -316,6 +322,7 @@ fn headings(set: &Settings, (x0, y): (f64, f64), cell: (f64, f64), thumb: bool, 
 }
 
 /// The members of a week or a run of weeks: the headings, a cell for each day of the range in its week row and its weekday's column, and the title last.
+#[expect(clippy::cast_precision_loss, reason = "a calendar range is held to MAX_DAYS days, exact in f64")]
 fn range_members(set: &Settings, size: (f64, f64), week: bool, take: &mut impl FnMut() -> u32) -> (Vec<Arc<Shape>>, usize) {
     let (w, h) = size;
     let title_h = if set.title { h * 0.14 } else { 0.0 };
@@ -398,9 +405,14 @@ fn year_members(set: &Settings, size: (f64, f64), take: &mut impl FnMut() -> u32
 /// The day of a calendar under the page point `at` (drawing units): the calendar's `ID`, the day's serial and the day cell's width; `None` where no day is.
 fn day_under(doc: &Document, page: u32, at: (f64, f64), not: u32) -> Option<(u32, f64, f64)> {
     let p = doc.page(page)?;
+    let reader = draw::Reader::new(doc);
     let mut walked = 0usize;
-    for shape in p.shapes.iter().filter(|s| s.id != not && !s.children.is_empty()) {
-        for member in shape.children.iter() {
+    for (i, shape) in p.shapes.iter().enumerate() {
+        if shape.id == not || shape.children.is_empty() {
+            continue;
+        }
+        let parent = ShapeRef::top(Owner::Page(page), u32::try_from(i).ok()?);
+        for (k, member) in shape.children.iter().enumerate() {
             walked += 1;
             if walked > 4_096 {
                 return None;
@@ -409,7 +421,7 @@ fn day_under(doc: &Document, page: u32, at: (f64, f64), not: u32) -> Option<(u32
                 sec.row(&diacraft_doc::RowKey::name("CalDay"))?.cells.get(&diacraft_doc::CellName::new("Value"))?.value.as_ref()?.number()
             });
             let Some(serial) = serial else { continue };
-            let corners = draw::shape_corners(doc, page, member.id)?;
+            let corners = reader.corners(&parent.child(u32::try_from(k).ok()?));
             let (x0, x1) = corners.iter().fold((f64::MAX, f64::MIN), |(a, b), c| (a.min(c.0), b.max(c.0)));
             let (y0, y1) = corners.iter().fold((f64::MAX, f64::MIN), |(a, b), c| (a.min(c.1), b.max(c.1)));
             if (x0..=x1).contains(&at.0) && (y0..=y1).contains(&at.1) {
@@ -427,7 +439,7 @@ pub(crate) fn settings(doc: &Document, page: u32, id: u32, kind: Kind, today: Da
     let text = |row: &str| prop_text(doc, page, id, row).unwrap_or_default();
     let minutes = |row: &str, default: u32| {
         parts::number_of(doc, page, id, &prop(row)).filter(|n| *n > 0.0).map_or(default, |n| {
-            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "the part of a day is held to 0 to 1439 minutes")]
+            #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "the part of a day is held to 0 to 1439 minutes")]
             let m = (n.fract() * 1440.0).round().clamp(0.0, 1439.0) as u32;
             m
         })
@@ -501,7 +513,7 @@ fn event(doc: &mut Document, page: u32, id: u32, kind: Kind, ask: &Request, toda
         let day = ask.date.or_else(|| held("Date")).unwrap_or(today);
         let held_time = |row: &str, default: u32| {
             parts::number_of(doc, page, id, &prop(row)).filter(|n| *n > 0.0).map_or(default, |n| {
-                #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "the part of a day is held to 0 to 1440 minutes")]
+                #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "the part of a day is held to 0 to 1440 minutes")]
                 let minutes = ((n.fract() * 1440.0).round().clamp(0.0, 1439.0)) as u32;
                 minutes
             })
@@ -557,7 +569,5 @@ pub(crate) fn dropped_on(doc: &Document, page: u32, id: u32, at: (f64, f64)) -> 
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-}
+#[path = "../../../../../unit-tests/crates/engine/src/solutions/schedule/calendar/tests.rs"]
+mod tests;

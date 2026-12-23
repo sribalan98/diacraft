@@ -1,32 +1,31 @@
-//! Edit Points: the vertices of a drawn shape are listed ([`list`]) and edited ([`move_vertex`],
-//! [`add_vertex`], [`delete_vertex`], [`bend_segment`], [`set_eccentricity`]). Every edit is a write of `Geometry` cells, one undo step for the command that makes it.
+//! Edit Points (`docs/commands/draw.md` "Edit Points"): the vertices of a drawn
+//! shape are listed ([`list`]) and edited (`move_vertex`, `add_vertex`, `delete_vertex`, `bend_segment`, `set_eccentricity`). Every edit is a write
+//! of `Geometry` cells, one undo step. The path is read in the shape's own frame (`read`, as Combine carries the rows, so a turned or flipped shape
+//! is edited where its vertices lie), an edit is made on those rows (`geometry`), and `write` writes them back: with `LockCalcWH` clear and
+//! the path's box changed the box is refitted and every row written again as the shares of it (as writes them), else only the rows
+//! that changed. An instance takes the written rows as its own, a vertex taken out of a master's row is a local row with `Del`, and
+//! a `GUARD` or a formula of another cell refuses the edit in words.
 //!
-//! **The path is read in the shape's own frame** ([`read`]): the rows of each `Geometry` section carried to absolute points, as Combine carries them, so a turned or flipped shape is
-//! edited where its vertices lie on the page (a point of the page goes through the shape's pose). **An edit is made on those rows** ([`geometry`] for the figures) and
-//! **written back by [`write`]**: with `LockCalcWH` clear the box is refitted to the path when the path's box changed and every row of every section is written again as the shares
-//! of the new box, the pin moved so that nothing else moves (as `continue` writes them); with `LockCalcWH` set, or the path's box unchanged, only the rows that changed
-//! are written, as the shares of the kept box. An instance of a master takes the written rows as its own and the master is never changed; a vertex taken out of a row the master holds
-//! is a local row with `Del`. A cell that holds a `GUARD`, or a formula of another cell, is not overwritten: the edit is refused in words that name it.
-//!
-//! **What an edit changes is worked out apart from writing it** (the `plan_` functions give the rows a section is to have), so that the window can ask what a drag would make
-//! ([`outline`]) with the very numbers the release will send. **The lists and the outline are in paper inches on the page**, the edits' places too at the commands' edge; inside, the
-//! page's drawing units.
+//! What an edit changes is worked out apart from writing it (the `plan_` functions), so [`outline`] shows a drag with the numbers its release sends.
+//! The lists and the outline are in paper inches on the page; inside, the page's drawing units.
 
 mod geometry;
 mod read;
 mod write;
 
+pub use self::write::Done;
+
 use diacraft_doc::Document;
 use kurbo::Point;
 
 use self::read::{MAX_ROWS, Sec, Vr};
-pub(crate) use self::read::{Model, holds_guard, holds_number, read_paths};
-pub use self::write::Done;
-use self::write::{Change, commit};
-pub(crate) use self::write::{move_pin, rewrite_rows};
+pub(crate) use self::read::{Model, WRITTEN, binding_in, held_refusal, holds_guard, holds_number, read_drawn_on, read_paths};
+use self::write::{Change, commit, require_ends_free};
+pub(crate) use self::write::{held_frame, move_pin, rewrite_rows};
 use crate::draw::pen::bounds;
+use crate::draw::pen::oned::is_drawn_line_at;
 use crate::draw::shapeops::CRow;
-use crate::draw::{Problem, checked};
+use crate::draw::{Problem, Reader, checked};
 
 /// The cells a row an edit rewrites may hold a `GUARD` in.
 const CELLS: [&str; 6] = ["X", "Y", "A", "B", "C", "D"];
@@ -82,7 +81,7 @@ pub struct Listing {
     /// Whether the shape's points may be edited at all.
     pub editable: bool,
     pub reason: Option<String>,
-    /// The shape has more than [`MAX_ROWS`] rows, and its list was cut.
+    /// The shape has more than `MAX_ROWS` rows, and its list was cut.
     pub cut: bool,
     pub sections: Vec<ListedSection>,
 }
@@ -106,6 +105,8 @@ pub enum Draft {
     Bend { section: u32, row: u32, to: P, reach: f64 },
     /// The elliptical arc of the row takes an axis angle and a ratio.
     Eccentricity { section: u32, row: u32, angle: f64, ratio: f64 },
+}
+
 /// A point of the page, in paper inches (in the lists and the outline) or in drawing units (inside).
 pub type P = (f64, f64);
 
@@ -248,7 +249,7 @@ fn plan_move(model: &Model, si: usize, at: usize, to: P) -> Result<Change, Probl
             *slot = Some(local);
         }
     }
-    Ok(Change { section: si, rows: followed(&sec.rows, &ends), removed: Vec::new() })
+    Ok(Change { section: si, rows: followed(&sec.rows, &ends), removed: Vec::new(), renumbered: Vec::new() })
 }
 
 /// What bending the segment that ends at row `at` of the section `si` through `to` makes.
@@ -264,7 +265,7 @@ fn plan_bend(model: &Model, si: usize, at: usize, to: P, reach: f64) -> Result<C
     let prev = at.checked_sub(1).and_then(|p| sec.rows.get(p)).and_then(Vr::end).ok_or_else(|| Problem::failed("the segment has no start"))?;
     model.require_free(si, vr, &CELLS)?;
     let bent = geometry::bend(prev, &vr.row, model.down(to), reach).map_err(Problem::bad)?;
-    Ok(Change { section: si, rows: replaced(sec, at, &bent), removed: Vec::new() })
+    Ok(Change { section: si, rows: replaced(sec, at, &bent), removed: Vec::new(), renumbered: Vec::new() })
 }
 
 /// What setting the axis angle (radians) and the ratio of the elliptical arc at row `at` of the section `si` makes.
@@ -288,6 +289,7 @@ fn plan_eccentricity(model: &Model, si: usize, at: usize, angle: f64, ratio: f64
         section: si,
         rows: replaced(sec, at, &CRow::EllipticalArc { to: *to, mid: *mid, angle: model.frame_angle(angle), ratio }),
         removed: Vec::new(),
+        renumbered: Vec::new(),
     })
 }
 
@@ -349,14 +351,16 @@ fn plan_add(model: &Model, section: Option<u32>, at: P, reach: f64) -> Result<Ch
     let own: Vec<&'static str> = old.own.iter().copied().filter(|name| !old.tied.contains(name)).collect();
     rows.push(Vr { row: first, own, tied: Vec::new(), ..old.clone() });
     rows.push(Vr { ix: new_ix, kind: old.kind.clone(), rel: old.rel, row: second, held: Vec::new(), own: old.tied.clone(), tied: old.tied.clone() });
-    // The rows after are numbered on only as far as they would meet the new one.
+    // The rows after are numbered on only as far as they would meet the new one. The vertex the split row ended on is the second part's now, so a formula that names it follows it there.
+    let mut renumbered = vec![(old.ix, new_ix)];
     let mut last = new_ix;
     for vr in sec.rows.iter().skip(found.row + 1) {
         let ix = vr.ix.max(last.checked_add(1).ok_or_else(no_numbers)?);
         last = ix;
+        renumbered.push((vr.ix, ix));
         rows.push(Vr { ix, ..vr.clone() });
     }
-    Ok(Change { section: found.section, rows, removed: Vec::new() })
+    Ok(Change { section: found.section, rows, removed: Vec::new(), renumbered })
 }
 
 /// The rows of a section after the vertex at `at` is taken out, and the `IX` of the rows that went: the next segment draws from the vertex before; the first vertex of an
@@ -412,7 +416,7 @@ fn plan_delete(model: &Model, si: usize, at: usize) -> Result<Change, Problem> {
     let sec = model.sections.get(si).ok_or_else(|| Problem::failed("the section went away"))?;
     model.require_free(si, model.row(si, at)?, &["X", "Y"])?;
     let (rows, removed) = without(sec, at)?;
-    Ok(Change { section: si, rows, removed })
+    Ok(Change { section: si, rows, removed, renumbered: Vec::new() })
 }
 
 // ---- the edits ------------------------------------------------------------------------------------------------------------------------
@@ -457,8 +461,6 @@ pub(crate) fn set_eccentricity(doc: &mut Document, page: u32, id: u32, section: 
     commit(doc, &model, change)
 }
 
-}
-
 /// A place of the page in drawing units, from inches.
 fn units(p: P, k: f64) -> P {
     (p.0 * k, p.1 * k)
@@ -495,6 +497,9 @@ pub fn outline(doc: &Document, page: u32, id: u32, draft: &Draft) -> Option<Vec<
         return None;
     }
     let change = plan_of(&model, draft)?;
+    if is_drawn_line_at(&Reader::new(doc), &model.at) {
+        require_ends_free(doc, &model, &change.rows).ok()?;
+    }
     let mut out = Vec::with_capacity(model.sections.len());
     for (si, sec) in model.sections.iter().enumerate() {
         let rows: Vec<CRow> =

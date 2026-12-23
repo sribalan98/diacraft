@@ -1,6 +1,11 @@
+//! What a drawing holds that a LibreOffice save would drop, counted by shape.
+
+use super::WHAT_A_SAVE_DOES;
+use serde_json::{Value, json};
 
 /// The `class` of the note in the save's `notes`.
 pub(crate) const CLASS: &str = "libreoffice_would_drop";
+
 /// What a drawing holds that a LibreOffice save would drop, counted by shape.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Found {
@@ -48,3 +53,5 @@ pub(crate) fn note(found: &Found) -> Option<Value> {
 }
 
 #[cfg(test)]
+#[path = "../../../../../../../unit-tests/crates/engine/src/io/formats/odgfile/note/found/tests.rs"]
+mod tests;

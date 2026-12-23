@@ -8,13 +8,14 @@
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 #![forbid(unsafe_code)]
 
+pub mod dicts;
+pub mod sources;
+
 mod budget;
 mod check;
-pub mod dicts;
 mod english;
 mod filters;
 mod offsets;
-pub mod sources;
 
 pub use budget::{MAX_DOC_LANGUAGES, MAX_PIECE_BYTES, MAX_SUGGESTIONS, MAX_TEXT_CHARS_CHECKED, MAX_WORD_CHARS, MENU_SUGGESTIONS};
 pub use check::{Checked, FIELD_SEPARATOR, Finding, Kind, Options, Span, Unchecked, Words, Work, check_paragraph, suggest};
@@ -26,3 +27,6 @@ pub use sources::{Load, Source, Sources, State, Why, dictionary_generation, inst
 pub fn words(text: &str) -> Vec<(usize, usize)> {
     craft_proof::words(text)
 }
+#[cfg(any(test, feature = "test-support"))]
+#[path = "../../../unit-tests/crates/proof/test_support.rs"]
+pub mod test_support;

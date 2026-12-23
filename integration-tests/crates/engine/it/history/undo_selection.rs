@@ -4,9 +4,9 @@
 use diacraft_engine::Session;
 use serde_json::{Value, json};
 
-use crate::container::members;
-use crate::edit::{drop_shape, id_of};
-use crate::protect::{BOTH, a_class_in_a_container, box_at, contain, lock_delete, on_page};
+use crate::draw::container::container::members;
+use crate::draw::protect::protect::{BOTH, a_class_in_a_container, box_at, contain, lock_delete, on_page};
+use crate::draw::shapes::edit::{drop_shape, id_of};
 use crate::{blank_session, run, snapshot};
 
 /// The name of the step a command makes.
@@ -59,8 +59,8 @@ fn an_undo_of_a_cut_of_seven_shapes_of_a_flowchart_answers_the_same_seven_in_ord
     let made = run(&mut s, "swimlane.create", json!({"x": 1.0, "y": 8.0, "length": 6.0, "thickness": 1.5, "lanes": 2, "phases": 1}));
     let one = |name: &str| u32::try_from(made[name].as_u64().unwrap()).unwrap();
     let (frame, lane_list, phase_list) = (one("frame"), one("lane_list"), one("phase_list"));
-    let lanes = crate::swimlane::ids(&made["lanes"]);
-    let phases = crate::swimlane::ids(&made["phases"]);
+    let lanes = crate::draw::container::swimlane::ids(&made["lanes"]);
+    let phases = crate::draw::container::swimlane::ids(&made["phases"]);
     let drawn = box_at(&mut s, 9.0, 2.0);
     let seven = [drawn, frame, lane_list, lanes[0], lanes[1], phase_list, phases[0]];
     lock_delete(&mut s, &[lanes[1]]);
@@ -93,7 +93,7 @@ fn an_undo_of_a_delete_of_one_shape_of_a_flowchart_answers_that_shape_alone() {
 fn an_undo_after_the_one_locked_item_of_a_class_in_a_container_stayed_answers_the_container() {
     let (s, c, class, items) = a_class_in_a_container();
     let ours = (s, None, c, class, items);
-    let file = crate::classifier_lists::a_class_of_a_file_in_a_container();
+    let file = crate::draw::container::classifier_lists::a_class_of_a_file_in_a_container();
     for (mut s, _dir, c, class, items) in [ours, file] {
         let member = items[0];
         lock_delete(&mut s, &[member]);

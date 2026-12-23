@@ -97,9 +97,10 @@ makes from Cargo.lock and the crates' own files. It carries each crate's licence
 it is in every download, and the window shows it (File, About, Third-party licences).
 
 Fonts inside the egui crate. The desktop app (apps/diacraft) and the web build (apps/diacraft-web, which runs
-the same window) each compile two typefaces into the binary, taken by name from the `epaint_default_fonts`
-crate (from the egui fork pinned in Cargo.toml). Neither is in this repository, and DiaCraft does not modify
-them:
+the same window) each compile two typefaces into the binary, taken from the `epaint_default_fonts` crate
+(from the egui fork pinned in Cargo.toml) through its functions `hack_regular()` and `ubuntu_light()`. The web
+build holds each compressed with brotli and unpacks it the first time it is asked for. Neither is in this
+repository, and DiaCraft does not modify them:
 
 - Hack Regular. Copyright 2018 Source Foundry Authors, MIT License. It derives from DejaVu (public
   domain) and Bitstream Vera Sans Mono (Copyright 2003 Bitstream Inc., Bitstream Vera License, with the
@@ -107,7 +108,7 @@ them:
 - Ubuntu Light, from the Ubuntu Font Family. Copyright 2011 Canonical Ltd., Ubuntu Font Licence 1.0.
   https://design.ubuntu.com/font
 
-The `diacraft-fonts` crate (`crates/fonts/src/db.rs`) takes the same two typefaces from the same crate, by the same names, as the
+The `diacraft-fonts` crate (`crates/fonts/src/db.rs`) takes the same two typefaces from the same crate, through the same functions, as the
 last-resort faces of the font database that draws a drawing's text: Ubuntu Light for proportional text and Hack for monospace font
 names. They are the same bytes the window carries, so a binary holds each once.
 
@@ -115,8 +116,8 @@ The same crate holds three more typefaces, none of which DiaCraft compiles in; t
 check that keeps them out. egui registers the first of them, `egui-icons`, together with Hack and Ubuntu Light
 whenever its `default_fonts` feature is on, and compiles its bytes in whether or not the app installs it, so
 DiaCraft leaves that feature off. `cargo xtask ci` fails if Cargo.lock lists `epaint_default_fonts` as a
-dependency of `epaint`, which is where the feature shows for every member and every target (xtask/tests/it/
-workspace.rs); a second test in crates/ui-egui/tests/it/fonts.rs checks only the build it runs on. When the project began,
+dependency of `epaint`, which is where the feature shows for every member and every target (integration-tests/xtask/it/
+workspace.rs); a second test in integration-tests/crates/ui-egui/it/window/fonts/fonts.rs checks only the build it runs on. When the project began,
 the whole file of each of the five typefaces in the crate was searched for in the debug desktop binary and in
 the release web build: Hack Regular and Ubuntu Light were found, and none of the three below.
 
@@ -146,7 +147,7 @@ it keeps the settings in the browser's `localStorage`.
 Tabler Icons. The icon importer (`cargo xtask icons`) reads outline icons of Tabler Icons (https://github.com/tabler/tabler-icons), release v3.53.0, commit
 999041dfbde45ad28e6da8af9d96b492461ffb59: the files in assets/icons/tabler/outline/ are some of them, unchanged, with the set's licence text, each listed with its
 SHA-256 in assets/icons/tabler/manifest.toml and ATTRIBUTION.md. The data the importer writes from them holds their outlines: crates/engine/src/stencil/icon_data/tabler.rs,
-which DiaCraft ships and draws the masters of its Icons stencils and the glyphs of its generic cloud stencils from, and crates/engine/tests/it/iconset/tabler_examples.rs, which only tests read. They are under the
+which DiaCraft ships and draws the masters of its Icons stencils and the glyphs of its generic cloud stencils from, and integration-tests/crates/engine/it/stencil/families/iconset/tabler_examples.rs, which only tests read. They are under the
 MIT License, whose notice is kept here, as it asks:
 
   MIT License
@@ -245,12 +246,14 @@ are in lower case without their spaces, each name is kept once, and `gray` and `
   FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
   DEALINGS IN THE SOFTWARE.
 
-Unicode data (ICU and CLDR). The language tables of the `diacraft-doc` crate (crates/doc/src/lang/lcid.rs, names.rs, quotes.rs, scripts.rs and weekdays.rs,
+Unicode data (ICU, CLDR and a code page mapping file). The language tables of the `diacraft-doc` crate (crates/doc/src/lang/lcid.rs, names.rs, quotes.rs, scripts.rs and weekdays.rs,
 made by `cargo xtask langdata`) are made from data of Unicode, Inc. under the Unicode License V3 (SPDX Unicode-3.0): the pairs of LCID numbers and language tags
 from the file icu4c/source/common/locmap.cpp of ICU4C at release-79.1 (https://github.com/unicode-org/icu), and the English names of languages, scripts and
 regions, the quotation marks and the likely scripts of languages and the first day of the week of each region from the JSON release 49.0.0 of the Unicode Common
 Locale Data Repository (https://github.com/unicode-org/cldr-json). DiaCraft changes the data only by choosing rows and writing them as Rust tables; the generator, the pinned releases and the
-checks are in xtask/src/langdata.rs and docs/development.md, and each table names its sources in its first lines. The licence's notice is kept here, as it asks:
+checks are in xtask/src/generators/langdata.rs and docs/development.md, and each table names its sources in its first lines. The table of code page 437
+in crates/metafile/src/charset.rs, by which a WMF's text in the OEM character set is read, is copied from the Unicode Consortium's mapping file of that code page
+(https://www.unicode.org/Public/MAPPINGS/VENDORS/MICSFT/PC/CP437.TXT) under the same licence. The licence's notice is kept here, as it asks:
 
   UNICODE LICENSE V3
 

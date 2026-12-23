@@ -8,7 +8,7 @@ use diacraft_engine::Session;
 use diacraft_engine::draw::{JumpChange, line_jump_settings};
 use serde_json::json;
 
-use crate::edit::{doc, drop_shape, id_of};
+use crate::draw::shapes::edit::{doc, drop_shape, id_of};
 use crate::{blank_session, check_session, run, snapshot};
 
 const CHORD: f64 = 0.125 * 2.0 / 3.0;
@@ -260,7 +260,7 @@ fn moving_a_shape_rebuilds_the_jumps_of_the_connectors_it_moves_and_of_those_the
     assert_eq!(check_session(&s), Ok(()));
 }
 
-/// For a drawing that is a `.vsdx`'s (class F2): a connector the rebuild reaches because its legs cross the old or the new route
+/// For a drawing that is a `.vsdx`'s: a connector the rebuild reaches because its legs cross the old or the new route
 /// of one that was routed, and which has no hop and needs none, keeps the rows it has, however they are written. Here the upright connector's end is written a
 /// ten-millionth of an inch off the line (a route a file made, which a rebuild would write back level), and a move of a shape that the level connector is glued
 /// to leaves the upright one, which the level one still crosses, as it was: in the session, and in the `.vsdx` saved and opened again.
@@ -291,7 +291,7 @@ fn a_neighbour_a_rebuild_reaches_that_has_no_hop_and_needs_none_keeps_its_rows_i
     assert!(held(&s) == before, "The neighbour that needs no hop is as it was");
     assert_eq!(check_session(&s), Ok(()));
     // The same in a `.vsdx` saved and opened again.
-    let dir = crate::edit_foreign::Dir::new();
+    let dir = crate::draw::shapes::edit_foreign::Dir::new();
     let path = dir.path("kept.vsdx");
     run(&mut s, "file.save_as", json!({"path": path}));
     let mut t = Session::isolated();
@@ -396,7 +396,7 @@ fn jumps_curves_and_a_hand_edited_route_are_saved_and_read_back_row_for_row() {
     let curve_ends = (connect(&mut s, (1.0, 8.0), (3.0, 9.5)), connect(&mut s, (4.0, 8.0), (9.0, 9.5)));
     run(&mut s, "connector.style", json!({"style": "curved", "ids": [curve_ends.0]}));
     run(&mut s, "connector.edit_path", json!({"id": curve_ends.1, "leg": 1, "to": 8.6}));
-    let dir = crate::edit_foreign::Dir::new();
+    let dir = crate::draw::shapes::edit_foreign::Dir::new();
     let path = dir.path("rows.vsdx");
     run(&mut s, "file.save_as", json!({"path": path}));
     let mut t = Session::isolated();

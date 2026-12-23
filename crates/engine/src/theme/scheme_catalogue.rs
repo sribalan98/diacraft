@@ -9,35 +9,20 @@
 //! Each scheme is made into a whole theme part, of which only its lists are ever copied into a drawing: the colours and typefaces
 //! the part is made with are placeholders no drawing sees.
 
-use std::sync::Arc;
+mod fx;
+mod paint;
+mod scheme_recipe;
 
+use self::fx::Fx;
+use self::paint::Paint;
+use self::scheme_recipe::SchemeRecipe;
 use diacraft_color::{ColorTransform as T, Rgba, SchemeSlot};
-use diacraft_doc::{
-    BevelEntry, CameraEntry, EffectEntry, FillEntry, FillProps, FillToRect, GlowEntry, GradientKind, LightRigEntry, LineEx, ReflectionEntry,
-    Rotation3d, Scene3dEntry, SchemeId, ShadowEntry, Shape3dEntry, StyleLists, ThemeBase, ThemeColour, ThemeEntries, ThemeStop,
-};
-use diacraft_vsdx::{ThemeDef, theme_part_bytes};
+use diacraft_doc::{FillToRect, ThemeBase, ThemeColour};
 
-use super::kit::{background_gradient_fills, connector_background_fills, fonts, gradient_of, line, line_extensions};
 use super::schemes::OfferedScheme;
 
 const TOP_CENTRE: FillToRect = FillToRect { l: 50_000, t: 0, r: 50_000, b: 100_000 };
 const TOP_LEFT: FillToRect = FillToRect { l: 0, t: 0, r: 100_000, b: 100_000 };
-
-/// What an effect entry holds.
-#[derive(Clone, Copy)]
-struct Fx {
-    /// Radius and colour.
-    glow: Option<(i64, Tone)>,
-    /// Blur, distance, direction and colour.
-    shadow: Option<(i64, i64, i64, Tone)>,
-    /// Blur, start alpha, end position and distance.
-    reflection: Option<(i64, i64, i64, i64)>,
-    /// Radius.
-    soft_edge: Option<i64>,
-    /// Preset, width and height of the top bevel.
-    bevel: Option<(&'static str, i64, i64)>,
-}
 
 /// An entry with no effect: an empty `a:effectLst`.
 const NONE: Fx = Fx { glow: None, shadow: None, reflection: None, soft_edge: None, bevel: None };
@@ -406,7 +391,6 @@ static RECIPES: [SchemeRecipe; 12] = [
     },
 ];
 
-    fn part(&self) -> Option<Arc<[u8]>> {
 /// A colour of a scheme.
 #[derive(Clone, Copy)]
 enum Tone {
@@ -428,7 +412,6 @@ struct Surface {
     contour: Option<(i64, Tone)>,
 }
 
-    fn entry(self, surface: Option<Surface>) -> EffectEntry {
 /// The connector half of a scheme.
 struct ConnectorHalf {
     /// The widths of lines 1 to 3.
@@ -441,24 +424,6 @@ struct ConnectorHalf {
     effects: [Fx; 3],
 }
 
-/// A scheme: an entry of the catalogue.
-struct SchemeRecipe {
-    id: &'static str,
-    name: &'static str,
-    number: u32,
-    /// The six fills.
-    fills: [Paint; 6],
-    /// The widths of lines 1 to 5.
-    widths: [i64; 5],
-    edge: Tone,
-    cap: &'static str,
-    rounding: i64,
-    surface: Option<Surface>,
-    /// Effects 1, 3, 4 and 5. Entries 2 and 6 are empty in every scheme.
-    effects: [Fx; 4],
-    connector: ConnectorHalf,
-}
-
 impl Tone {
     fn colour(self) -> ThemeColour {
         match self {
@@ -469,11 +434,6 @@ impl Tone {
     }
 }
 
-/// A fill of a scheme.
-#[derive(Clone, Copy)]
-enum Paint {
-impl Paint {
-    fn entry(self) -> FillEntry {
 const fn shadow(blur: i64, dist: i64, dir: i64, tone: Tone) -> Fx {
     Fx { shadow: Some((blur, dist, dir, tone)), ..NONE }
 }
@@ -502,8 +462,6 @@ const fn fills(second: Paint, third: Paint, fourth: Paint, dark: &'static [T]) -
 /// A solid fill of a tint of the colour.
 const fn pale(tint: &'static [T]) -> Paint {
     Paint::Solid(Tone::Ph(tint))
-}
-
 }
 
 /// The twelve schemes as the menus offer them, in the order of their numbers.

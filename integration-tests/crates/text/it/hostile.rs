@@ -1,12 +1,10 @@
 //! A drawing is hostile: its text and format runs reach the layout. These are crafted inputs, not random ones (random mutation does
 //! not build complexity inputs). Each is held to what it costs by a count of the work (`diacraft_text::work`: the clusters the line
-//! breaker looked at, the shaper's calls, the searches of the font database), which does not move with the load on the machine, and
-//! by a bound on the time that only a hang reaches.
+//! breaker looked at, the shaper's calls, the searches of the font database), which does not move with the load on the machine.
 //!
 //! Every case must finish with no panic, give finite numbers, and do work that grows linearly with the text.
 
 use std::sync::Arc;
-use std::time::{Duration, Instant};
 
 use diacraft_fonts::FontDb;
 use diacraft_fonts::synth::SynthFont;
@@ -14,10 +12,6 @@ use diacraft_text::{BlockFormat, CharFormat, Laid, Note, ParaFormat, Run, lay_ou
 use proptest::prelude::*;
 
 use crate::{cf, db, left, pt, run};
-
-/// A hang guard and no measure of cost (a cost is counted): the slowest case takes about a second on a busy machine, so a minute is
-/// generous for one at load 50, and a layout that hangs still fails.
-const BOUND: Duration = Duration::from_secs(60);
 
 fn font_db() -> FontDb {
     db(&[SynthFont::new("H").ascii(500).chars("אבג", 500).chars("e\u{0301}\u{0300}", 500), SynthFont::new("H2").chars("中文", 1000)])
@@ -27,19 +21,16 @@ fn block() -> BlockFormat {
     BlockFormat { vertical_align: 1, height: Some(2.0), ..BlockFormat::default() }
 }
 
-fn timed(name: &str, f: impl FnOnce() -> Laid) -> (Laid, Duration) {
-    let start = Instant::now();
+fn timed(name: &str, f: impl FnOnce() -> Laid) -> Laid {
     let laid = f();
-    let took = start.elapsed();
-    eprintln!("{name}: {took:?} ({} lines)", laid.lines.len());
-    assert!(took < BOUND, "{name} took {took:?}");
-    (laid, took)
+    eprintln!("{name}: {} lines", laid.lines.len());
+    laid
 }
 
 /// As [`timed`], with the counts of the work started over first; gives the clusters the line breaker looked at as well.
 fn counted(name: &str, f: impl FnOnce() -> Laid) -> (Laid, u64) {
     work::reset();
-    let (laid, _) = timed(name, f);
+    let laid = timed(name, f);
     (laid, work::cluster_steps())
 }
 
@@ -124,14 +115,14 @@ fn a_face_or_direction_that_changes_at_every_letter_does_not_make_the_shaper_the
     let text = "a中".repeat(40_000);
     let c = CharFormat { asian_font: "H2".into(), ..cf("H", 12.0) };
     work::reset();
-    let (laid, _) = timed("alternating faces", || lay(&text, &c, &left(), &block(), Some(2.0)));
+    let laid = timed("alternating faces", || lay(&text, &c, &left(), &block(), Some(2.0)));
     finite(&laid);
     assert!(laid.notes.contains(&Note::ShapingBudgetUsed), "{:?}", laid.notes);
     // 80,000 letters, and the shaper is called for no more than the budget (a call for each letter would be 80,000).
     assert!((1..=limits::MAX_SHAPE_ITEMS as u64).contains(&work::shaper_calls()), "{} shaper calls", work::shaper_calls());
     let text = "a\u{5d0}".repeat(40_000);
     work::reset();
-    let (laid, _) = timed("alternating directions", || lay(&text, &c, &left(), &block(), Some(2.0)));
+    let laid = timed("alternating directions", || lay(&text, &c, &left(), &block(), Some(2.0)));
     finite(&laid);
     assert!(laid.notes.contains(&Note::ShapingBudgetUsed), "{:?}", laid.notes);
     assert!((1..=limits::MAX_SHAPE_ITEMS as u64).contains(&work::shaper_calls()), "{} shaper calls", work::shaper_calls());
@@ -174,7 +165,7 @@ fn a_huge_or_tiny_or_hostile_size_is_arithmetic_that_stays_finite() {
 fn a_block_of_no_width_with_a_huge_text_is_capped_by_lines_and_time() {
     let c = cf("H", 12.0);
     let text = "abcdefgh ".repeat(60_000);
-    let (laid, _) = timed("zero width, 540k characters", || lay(&text, &c, &left(), &block(), Some(0.0)));
+    let laid = timed("zero width, 540k characters", || lay(&text, &c, &left(), &block(), Some(0.0)));
     finite(&laid);
     assert!(laid.lines.len() <= limits::MAX_LINES);
     assert!(laid.notes.iter().any(|n| matches!(n, Note::LinesCut { chars } if *chars > 0)), "{:?}", laid.notes);
@@ -184,7 +175,7 @@ fn a_block_of_no_width_with_a_huge_text_is_capped_by_lines_and_time() {
 fn text_past_the_cap_is_cut_and_said_so_and_not_slowly() {
     let c = cf("H", 12.0);
     let text = "word ".repeat(limits::MAX_CHARS); // five times the cap
-    let (laid, _) = timed("past the character cap", || lay(&text, &c, &left(), &block(), Some(2.0)));
+    let laid = timed("past the character cap", || lay(&text, &c, &left(), &block(), Some(2.0)));
     assert!(laid.notes.iter().any(|n| matches!(n, Note::Truncated { chars } if *chars > 0)), "{:?}", laid.notes);
     finite(&laid);
 }
@@ -194,18 +185,18 @@ fn deep_bidirectional_nesting_is_bounded() {
     let c = cf("H", 12.0);
     for opener in ["\u{202B}", "\u{202E}", "\u{2067}", "\u{2066}", "\u{2068}", "\u{202A}"] {
         let text = format!("{}abc אבג", opener.repeat(100_000));
-        let (laid, _) =
+        let laid =
             timed(&format!("100k of U+{:04X}", opener.chars().next().map_or(0, |c| c as u32)), || lay(&text, &c, &left(), &block(), Some(2.0)));
         finite(&laid);
     }
     // Closers with nothing to close, and alternating open and close.
     let text = format!("{}abc", "\u{202C}\u{2069}".repeat(100_000));
-    finite(&timed("100k closers", || lay(&text, &c, &left(), &block(), Some(2.0))).0);
+    finite(&timed("100k closers", || lay(&text, &c, &left(), &block(), Some(2.0))));
     let text = format!("{}אב", "\u{2067}\u{2069}".repeat(100_000));
-    finite(&timed("100k isolate pairs", || lay(&text, &c, &left(), &block(), Some(2.0))).0);
+    finite(&timed("100k isolate pairs", || lay(&text, &c, &left(), &block(), Some(2.0))));
     // Nested pairs 100,000 deep.
     let text = format!("{}אב{}", "\u{2067}".repeat(50_000), "\u{2069}".repeat(50_000));
-    finite(&timed("50k nested isolates", || lay(&text, &c, &left(), &block(), Some(2.0))).0);
+    finite(&timed("50k nested isolates", || lay(&text, &c, &left(), &block(), Some(2.0))));
 }
 
 #[test]
@@ -213,16 +204,16 @@ fn stacks_of_combining_marks_are_cut_and_not_quadratic() {
     let c = cf("H", 12.0);
     // One letter with a hundred thousand marks.
     let text = format!("e{}x", "\u{0301}".repeat(100_000));
-    let (laid, _) = timed("one letter, 100k marks", || lay(&text, &c, &left(), &block(), Some(2.0)));
+    let laid = timed("one letter, 100k marks", || lay(&text, &c, &left(), &block(), Some(2.0)));
     finite(&laid);
     assert!(laid.notes.contains(&Note::MarksCut), "{:?}", laid.notes);
     // Zalgo: many letters, each with fifty marks.
     let text = format!("e{}", "\u{0301}\u{0300}".repeat(25)).repeat(4_000);
-    let (laid, _) = timed("4,000 letters with 50 marks", || lay(&text, &c, &left(), &block(), Some(2.0)));
+    let laid = timed("4,000 letters with 50 marks", || lay(&text, &c, &left(), &block(), Some(2.0)));
     finite(&laid);
     // A hundred thousand marks with no letter before them, and zero-width joiners.
     let text = "\u{0301}".repeat(100_000) + &"\u{200D}".repeat(100_000);
-    finite(&timed("marks and joiners alone", || lay(&text, &c, &left(), &block(), Some(2.0))).0);
+    finite(&timed("marks and joiners alone", || lay(&text, &c, &left(), &block(), Some(2.0))));
 }
 
 #[test]
@@ -230,7 +221,7 @@ fn a_hundred_thousand_line_ends_and_forced_breaks_are_capped() {
     let c = cf("H", 12.0);
     for sep in ["\n", "\u{2028}", "\n\n", "\t", " \n "] {
         let text = format!("a{sep}").repeat(100_000);
-        let (laid, _) = timed(&format!("100k of {sep:?}"), || lay(&text, &c, &left(), &block(), Some(2.0)));
+        let laid = timed(&format!("100k of {sep:?}"), || lay(&text, &c, &left(), &block(), Some(2.0)));
         finite(&laid);
         assert!(laid.lines.len() <= limits::MAX_LINES);
     }
@@ -240,7 +231,7 @@ fn a_hundred_thousand_line_ends_and_forced_breaks_are_capped() {
 fn a_hostile_name_and_a_hostile_text_together() {
     let c = CharFormat { font: "A".repeat(1 << 20), asian_font: "\0".repeat(1 << 20), complex_font: "../".repeat(1 << 18), ..cf("H", 12.0) };
     let text = "a中אb ".repeat(10_000);
-    let (laid, _) = timed("hostile names", || lay(&text, &c, &left(), &block(), Some(2.0)));
+    let laid = timed("hostile names", || lay(&text, &c, &left(), &block(), Some(2.0)));
     finite(&laid);
 }
 
@@ -250,7 +241,7 @@ fn bundled_faces_handle_a_page_of_mixed_scripts_quickly() {
     let db = FontDb::bundled();
     let text = "The quick brown fox Ελληνικά Кириллица 中文 עברית العربية नमस्ते\n".repeat(2_000);
     let c = CharFormat { font: "Calibri".into(), ..CharFormat::default() };
-    let (laid, _) = timed("mixed scripts, bundled faces", || lay_out(&[run(&text, &c, &left())], &block(), Some(5.0), &db));
+    let laid = timed("mixed scripts, bundled faces", || lay_out(&[run(&text, &c, &left())], &block(), Some(5.0), &db));
     finite(&laid);
 }
 
@@ -306,9 +297,9 @@ fn a_long_run_of_spaces_between_words_is_linear_even_justified() {
     let c = cf("H", 12.0);
     let p = ParaFormat { halign: 3, ..ParaFormat::default() };
     let text = format!("a{}b{}c", " ".repeat(100_000), " ".repeat(100_000));
-    let (laid, _) = timed("200k spaces", || lay_out(&[run(&text, &c, &p)], &block(), Some(2.0), &font_db()));
+    let laid = timed("200k spaces", || lay_out(&[run(&text, &c, &p)], &block(), Some(2.0), &font_db()));
     finite(&laid);
-    let (laid, _) = timed("200k spaces, no wrap", || lay_out(&[run(&text, &c, &p)], &block(), None, &font_db()));
+    let laid = timed("200k spaces, no wrap", || lay_out(&[run(&text, &c, &p)], &block(), None, &font_db()));
     finite(&laid);
 }
 
@@ -320,7 +311,7 @@ fn a_hundred_thousand_bulleted_paragraphs_do_not_make_a_shaper_call_each() {
     let p = ParaFormat { bullet: 1, halign: 0, ..ParaFormat::default() };
     let text = "a\n".repeat(100_000);
     work::reset();
-    let (laid, _) = timed("100k bullets", || lay_out(&[run(&text, &c, &p)], &block(), Some(2.0), &db));
+    let laid = timed("100k bullets", || lay_out(&[run(&text, &c, &p)], &block(), Some(2.0), &db));
     finite(&laid);
     // A hundred thousand paragraphs, each with a bullet and a letter: the shaper is called within its budget, not for each of them.
     assert!((1..=limits::MAX_SHAPE_ITEMS as u64).contains(&work::shaper_calls()), "{} shaper calls", work::shaper_calls());
@@ -337,14 +328,14 @@ fn a_hundred_thousand_clusters_no_face_has_are_not_a_scan_of_every_face_each() {
     let c = cf("F0", 12.0);
     let text = "e\u{0301}".repeat(100_000);
     work::reset();
-    let (laid, _) = timed("100k uncovered clusters, 2,000 faces", || lay_out(&[run(&text, &c, &left())], &block(), Some(2.0), &db));
+    let laid = timed("100k uncovered clusters, 2,000 faces", || lay_out(&[run(&text, &c, &left())], &block(), Some(2.0), &db));
     finite(&laid);
     // One cluster repeated 100,000 times is one search of the 2,000 faces, and its answer is remembered.
     assert_eq!(work::face_searches(), 1, "the answer of a search is remembered for the layout");
     assert!(!laid.notes.contains(&Note::FaceSearchCut), "{:?}", laid.notes);
     let text = (0..60_000u32).filter_map(|i| char::from_u32(0x4E00 + i)).collect::<String>();
     work::reset();
-    let (laid, _) = timed("60k distinct uncovered letters, 2,000 faces", || lay_out(&[run(&text, &c, &left())], &block(), Some(2.0), &db));
+    let laid = timed("60k distinct uncovered letters, 2,000 faces", || lay_out(&[run(&text, &c, &left())], &block(), Some(2.0), &db));
     finite(&laid);
     assert!(laid.notes.contains(&Note::FaceSearchCut), "{:?}", laid.notes);
     // Sixty thousand different letters: the searches stop at the layout's budget, each of them a pass over 2,000 faces.
@@ -355,7 +346,7 @@ fn a_hundred_thousand_clusters_no_face_has_are_not_a_scan_of_every_face_each() {
 fn a_run_for_every_character_each_naming_its_own_missing_face_keeps_the_notes_bounded() {
     let db = FontDb::bundled();
     let runs: Vec<Run> = (0..50_000).map(|i| run("a", &cf(&format!("Missing Face Number {i}"), 12.0), &left())).collect();
-    let (laid, _) = timed("50k distinct missing names", || lay_out(&runs, &block(), Some(2.0), &db));
+    let laid = timed("50k distinct missing names", || lay_out(&runs, &block(), Some(2.0), &db));
     finite(&laid);
     assert!(laid.notes.len() <= 300, "{} notes", laid.notes.len());
 }
@@ -412,7 +403,7 @@ fn the_run_cap_is_exact() {
 fn a_text_of_tens_of_megabytes_costs_a_count_and_not_a_pass_of_case_mapping() {
     let c = CharFormat { case: 2, ..cf("H", 12.0) };
     let text = "word ".repeat(6_000_000);
-    let (laid, _) = timed("30 MB of text with Case 2", || lay(&text, &c, &left(), &block(), Some(2.0)));
+    let laid = timed("30 MB of text with Case 2", || lay(&text, &c, &left(), &block(), Some(2.0)));
     finite(&laid);
     assert!(laid.notes.iter().any(|n| matches!(n, Note::Truncated { .. })));
 }

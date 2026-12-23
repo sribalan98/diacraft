@@ -1,3 +1,5 @@
+//! What a rule that follows an edit said and made (`draw::garden::follow`, `draw::panel::follow`): the words for the answer of the command that made the edit, `(page, id)` of the highest `ID` it gave on each page it made shapes on, which the session keeps from being given again, and whether it put the drawing back.
+
 /// What a rule that follows an edit said and made (`draw::garden::follow`, `draw::panel::follow`): the words for the answer of the command that made the edit,
 /// `(page, id)` of the highest `ID` it gave on each page it made shapes on, which the session keeps from being given again, and whether it put the drawing back. A rule names the
 /// fields it has to say and takes the others from `..Followed::default()`.
@@ -19,4 +21,3 @@ impl Followed {
         self
     }
 }
-

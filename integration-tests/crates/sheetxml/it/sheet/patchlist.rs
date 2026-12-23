@@ -9,7 +9,9 @@ use diacraft_container::xml::{El, Node, write_element};
 use diacraft_sheetxml::patch::{Items, after_last, at_end, has_name, is_ours, match_items, patch_list, set_attr, sync_attrs};
 use diacraft_sheetxml::{PatchError, Scope};
 
-use super::{Main, parse};
+use crate::{MAIN, Main, parse};
+
+const TWO: &str = r#"<p><h/><i k="1" t="a"/>T1<i k="2" t="b"/>T2</p>"#;
 
 #[derive(Clone, Debug, PartialEq)]
 struct Item {
@@ -58,8 +60,6 @@ fn patched(xml: &str, base: &[Item], now: &[Item], first_at: &dyn Fn(&[Node]) ->
     )?;
     Ok((text_of(&el), calls.get()))
 }
-
-const TWO: &str = r#"<p><h/><i k="1" t="a"/>T1<i k="2" t="b"/>T2</p>"#;
 
 #[test]
 fn a_list_that_did_not_change_is_not_touched_and_nothing_is_patched() {
@@ -111,6 +111,41 @@ fn items_in_another_order_move_with_their_trailers() {
     let (out, calls) = patched(TWO, &[item(1, "a"), item(2, "b")], &[item(2, "b"), item(1, "a")], &at_end).unwrap();
     assert_eq!(out, r#"<p><h/><i k="2" t="b"/>T2<i k="1" t="a"/>T1</p>"#);
     assert_eq!(calls, 0);
+}
+
+/// 1,000 items that each declare a prefix and 1,000 that have it from the element round them, every one of them changed. The prefix is too long for a scope to
+/// keep what it is bound to, so that each question is a look-up. An item is open while it is asked about and while it is patched, and not beside the others.
+#[test]
+fn items_that_declare_a_prefix_take_a_few_steps_each_however_many_there_are() {
+    const EACH: u32 = 1_000;
+    let prefix = "p".repeat(65);
+    let declares = |k: u32| format!(r#"<{prefix}:i xmlns:{prefix}="{MAIN}" k="{k}" t="a"/>"#);
+    let asks = |k: u32| format!(r#"<{prefix}:i k="{k}" t="a"/>"#);
+    let items: String = (0..EACH).map(declares).chain((EACH..2 * EACH).map(asks)).collect();
+    let mut el = parse(&format!(r#"<p xmlns:{prefix}="{MAIN}">{items}</p>"#));
+    let sc = Scope::<Main>::empty().enter(&el);
+    let kind = Items {
+        modelled: &|c: &El, csc: &Scope<Main>| is_ours(c, csc, "i"),
+        key: &|i: &Item| Some(i.key),
+        first_at: &at_end,
+        is_it: &|e: &El, i: &Item| e.attr("k") == Some(i.key.to_string().as_str()),
+    };
+    let list = |text: &'static str| -> Vec<Item> { (0..2 * EACH).map(|k| item(k, text)).collect() };
+    let (base, now) = (list("a"), list("b"));
+    let (b, n): (Vec<&Item>, Vec<&Item>) = (base.iter().collect(), now.iter().collect());
+    let mut ours = 0;
+    let mut patch = |e: &mut El, esc: &Scope<Main>, _: &Item, new: &Item| {
+        ours += u32::from(is_ours(e, esc, "i"));
+        set_t(e, new.text);
+        Ok(())
+    };
+    patch_list::<_, _, _, PatchError>(&mut el, &sc, &kind, &b, &n, &mut patch, &mut |i| Ok(made(i))).unwrap();
+    assert_eq!(ours, 2 * EACH);
+    assert!(el.elements().all(|e| e.attr("t") == Some("b")));
+    let steps = sc.lookup_steps();
+    // Each item is entered twice, to tell that it is one and to patch it. Each time takes a step to look its name up, and two more to close one that declares the prefix,
+    // which the element round it declares too: 8,000 steps, where items held open beside each other took 2,503,500.
+    assert!(steps <= u64::from(8 * 2 * EACH), "{steps} steps for {} items", 2 * EACH);
 }
 
 #[test]

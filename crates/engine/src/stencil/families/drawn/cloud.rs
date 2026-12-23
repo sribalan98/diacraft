@@ -2,9 +2,9 @@
 //! (`family_cloud`) fills it: its 46 masters (identities `(19, 1)` to `(19, 46)`), their names, glyphs, search words and finisher are the
 //! family's, and this module keeps the stencil's line in the catalogue's first list.
 
-pub(super) use super::family_cloud::GENERAL as MASTERS;
+pub(in crate::stencil) use crate::stencil::family_cloud::GENERAL as MASTERS;
 
 /// The search words of the master with this id, space separated, or `""`: the family's table holds them, and is read first.
-pub(super) fn keywords(_master_id: &str) -> &'static str {
+pub(in crate::stencil) fn keywords(_master_id: &str) -> &'static str {
     ""
 }

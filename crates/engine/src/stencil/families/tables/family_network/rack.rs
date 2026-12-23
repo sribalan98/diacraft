@@ -1,24 +1,18 @@
-//! **The rack**: the Rack and the Cabinet, two-dimensional frames
-//! with one connection point at each rack unit of each rail, and fifteen pieces of 19-inch equipment, one-dimensional shapes whose ends are the lower corners of their front panel, so that
-//! dropping the ends on two facing points of the rails seats them. The masters are drawn at 1:20 (MAPSCALE's `rack-equipment` row), but the two dimension lines at 1:1: every length here is a drawing length.
+//! The rack: the Rack and the Cabinet,
+//! two-dimensional frames with one connection point at each rack unit of each rail, and fifteen pieces of 19-inch equipment, one-dimensional shapes
+//! whose ends are the lower corners of their front panel, so dropping the ends on two facing points of the rails seats them.
 //!
-//! * Our rule: a frame is `BaseHeight + UCount * OneUHeight + TopHeight` high and a piece of equipment `UCount * OneUHeight` (its height locked: the
-//!   count sets it, and a drop scale keeps the formula), read from the Shape Data's
-//!   `UCount` and the `User` rows; `Height` in the Shape Data is the real height those give (44.45 mm a unit). The rows are lengths of the master's drawing times the drop factor
-//!   So a drop beyond the range of eight keeps the size on paper, as the blank-page pass read it (a one-unit server 24.13 x 2.2225 mm).
-//! * Our rule, provisional, from and each master's M10: a master drops with the unit count its spec measured **on a page within the range of eight of its 1:20** (the Rack
-//!   Diagram's 1:20 and 1:12 pages: Rack and Cabinet 42 U, Server and Router 2 8 U, ...) and with the count the blank-page pass read **beyond it** (an unscaled page: Rack 1 U). Pages
-//!   between were not measured. The count is the Shape Data's own after the drop: a person's number replaces it; how a changed count reshapes the frame was not observed.
-//! * Our rule, and M7: the frame's 102 points are 51 levels of two, one on each rail, at the base and at the top of each unit; the levels past the frame's count stand
-//!   at its top, as the 1 U frame shows them (M7: four places in all).
-//! * Our rule: Hide U sizes turns `User.ShowU` over (one undo step) and hides the unit scale: the rack's ticks at each unit and a piece's ticks at its units.
+//! The masters are drawn at 1:20 (MAPSCALE's `rack-equipment` row), but the two dimension lines at 1:1: every length here is a drawing length. The
+//! rules are the spec's (heights follow `UCount`, in lengths of the master's drawing times the drop factor),
+//! (provisional, M10: the unit count on drop within the range of eight of 1:20 and beyond it),
+//! (M7).
 
 use std::sync::Arc;
 
 use diacraft_doc::{Cell, CellAddr, RowKey, Shape, Sheet, Value};
 
-use super::super::family_general::figure::{E, Facts, Path, Pen, h, w};
 use super::put;
+use crate::stencil::family_general::figure::{E, Facts, Path, Pen, h, w};
 use crate::stencil::meta::Units;
 use crate::stencil::{MasterSpec, number_text};
 
@@ -116,8 +110,8 @@ fn frame(cabinet: bool, p: &mut Pen) {
     let mut ticks = Vec::with_capacity(LEVELS * 2);
     for k in 1..LEVELS {
         let y = format!("User.BaseHeight+MIN({k},Prop.UCount)*User.OneUHeight");
-        ticks.push(super::super::family_general::figure::Seg::Move(f(format!("{LEFT}-{rail}*2")), f(y.clone())));
-        ticks.push(super::super::family_general::figure::Seg::Line(f(LEFT), f(y)));
+        ticks.push(crate::stencil::family_general::figure::Seg::Move(f(format!("{LEFT}-{rail}*2")), f(y.clone())));
+        ticks.push(crate::stencil::family_general::figure::Seg::Line(f(LEFT), f(y)));
     }
     p.path(Path { segs: ticks, fill: false, stroke: true, hidden: Some("NOT(User.ShowU)".to_owned()) });
     for level in 0..LEVELS {
@@ -129,6 +123,7 @@ fn frame(cabinet: bool, p: &mut Pen) {
 }
 
 /// A front panel: the body, the details of the piece, and the ticks of its units at its left edge.
+#[expect(clippy::cast_precision_loss, reason = "a panel's grid has at most sixteen columns and four rows, exact in f64")]
 fn panel(local: &str, p: &mut Pen) {
     p.path(Path::shares(&[(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)]));
     let mut details: Vec<Path> = Vec::new();
@@ -140,11 +135,11 @@ fn panel(local: &str, p: &mut Pen) {
                 let (a, b) = (x0 + cw * c as f64 + cw * 0.1, y0 + rh * r as f64 + rh * 0.2);
                 let (c2, d) = (a + cw * 0.8, b + rh * 0.6);
                 segs.extend([
-                    super::super::family_general::figure::Seg::Move(w(a), h(b)),
-                    super::super::family_general::figure::Seg::Line(w(c2), h(b)),
-                    super::super::family_general::figure::Seg::Line(w(c2), h(d)),
-                    super::super::family_general::figure::Seg::Line(w(a), h(d)),
-                    super::super::family_general::figure::Seg::Line(w(a), h(b)),
+                    crate::stencil::family_general::figure::Seg::Move(w(a), h(b)),
+                    crate::stencil::family_general::figure::Seg::Line(w(c2), h(b)),
+                    crate::stencil::family_general::figure::Seg::Line(w(c2), h(d)),
+                    crate::stencil::family_general::figure::Seg::Line(w(a), h(d)),
+                    crate::stencil::family_general::figure::Seg::Line(w(a), h(b)),
                 ]);
             }
         }
@@ -177,8 +172,8 @@ fn panel(local: &str, p: &mut Pen) {
     let mut ticks = Vec::new();
     for k in 1..LEVELS {
         let y = format!("MIN({k},Prop.UCount)*User.OneUHeight");
-        ticks.push(super::super::family_general::figure::Seg::Move(w(0.0), f(y.clone())));
-        ticks.push(super::super::family_general::figure::Seg::Line(w(0.03), f(y)));
+        ticks.push(crate::stencil::family_general::figure::Seg::Move(w(0.0), f(y.clone())));
+        ticks.push(crate::stencil::family_general::figure::Seg::Line(w(0.03), f(y)));
     }
     p.path(Path { segs: ticks, fill: false, stroke: true, hidden: Some("NOT(User.ShowU)".to_owned()) });
     p.handle_at(0, w(1.05), h(0.5));
@@ -299,3 +294,7 @@ pub(super) fn rows(spec: &MasterSpec, units: Units, sheet: &mut Sheet) {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "../../../../../../../unit-tests/crates/engine/src/stencil/families/tables/family_network/rack/tests.rs"]
+mod tests;

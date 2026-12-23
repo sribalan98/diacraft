@@ -1,3 +1,7 @@
+//! One axis's behaviour (`XCon` or `YCon`), read.
+
+use super::Keeps;
+
 /// One axis's behaviour (`XCon` or `YCon`), read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Behavior {
@@ -26,11 +30,12 @@ impl Behavior {
 
     /// The behaviour a cell's number gives: a whole number of a byte by [`Behavior::of_code`], anything else (a fraction, a negative, a number too large, no number)
     /// as 0, with no code.
+    pub(crate) fn of_number(n: f64) -> Behavior {
         let rounded = n.round();
         if n.is_finite() && (0.0..=255.0).contains(&rounded) && (n - rounded).abs() < 1.0e-9 {
+            #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "a whole number from 0 to 255: the cast keeps it")]
             return Behavior::of_code(rounded as u8);
         }
         Behavior { code: None, ..Behavior::of_code(0) }
     }
 }
-

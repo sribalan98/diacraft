@@ -1,3 +1,10 @@
+use diacraft_doc::{Cell, CellName, Section, Value};
+
+use super::super::super::shapes::route::*;
+use crate::read::elements::geometry;
+
+const CUBIC: &str = "NURBS(1,3,1,1,2.5,1,0,1,2.75,1,0,1)";
+const TABLE: &str = include_str!("tests.tsv");
 
 /// A small generator of the tests' own (xorshift64*): the inputs are made by code, never taken from a file.
 struct Rng(u64);
@@ -19,6 +26,11 @@ impl Rng {
     }
 }
 
+fn rows(case: &str, count: usize) -> Vec<diacraft_testkit_base::tsv::Row> {
+    let rows: Vec<_> = diacraft_testkit_base::tsv::rows(TABLE).into_iter().filter(|row| row.get("case") == case).collect();
+    assert_eq!(rows.len(), count, "{case}");
+    rows
+}
 
 #[test]
 fn a_route_is_written_in_libreoffices_form() {
@@ -131,9 +143,10 @@ fn what_is_not_a_route_the_writer_writes_is_none() {
     let mut no_x = (*row("LineTo", 1.0, 0.0, &[])).clone();
     no_x.cells.remove("X");
     assert!(none(vec![row("MoveTo", 0.0, 0.0, &[]), std::sync::Arc::new(no_x)]).is_none(), "a row with no X");
-    // No section numbered 0, or an end that is not a number.
-    assert!(of(&connector(vec![(Some(1), two())]), &Affine::IDENTITY).is_none());
-    assert!(of(&connector(vec![(None, two())]), &Affine::IDENTITY).is_none());
+    // The one section that draws is the route, whatever its number; two that draw are no one route, and an end that is not a number is none.
+    assert!(of(&connector(vec![(Some(1), two())]), &Affine::IDENTITY).is_some());
+    assert!(of(&connector(vec![(None, two())]), &Affine::IDENTITY).is_some());
+    assert!(of(&connector(vec![(Some(0), two()), (Some(1), two())]), &Affine::IDENTITY).is_none());
     let mut sheet = connector(vec![(Some(0), two())]);
     sheet.cells.insert(CellName::new("EndY"), Cell::constant(Value::from_text("text")));
     assert!(of(&sheet, &Affine::IDENTITY).is_none());
@@ -260,6 +273,7 @@ fn same_as(found: &Option<Vec<(f64, f64)>>, want: &[(f64, f64)]) -> bool {
     found.as_ref().is_some_and(|f| f.len() == want.len() && f.iter().zip(want).all(|(a, b)| close(*a, *b)))
 }
 
+/// A route is the same route in whatever rows it is spelled. The corners leave out a hop (the chord's two ends lie on its
 /// leg, `ArcTo`, `PolylineTo` or the `MoveTo` of a gap) and the points on a leg, and every row costs a step.
 #[test]
 fn the_corners_of_a_route_leave_out_its_hops_and_the_points_on_its_legs() {
@@ -308,6 +322,7 @@ fn the_corners_of_a_route_leave_out_its_hops_and_the_points_on_its_legs() {
 #[test]
 fn the_corners_of_a_slanted_connector_are_taken_to_the_page_through_its_frame() {
     let slanted = |(bx, by, ex, ey): (f64, f64, f64, f64)| {
+        let mut sheet = connector(vec![(Some(0), vec![row("MoveTo", 0.0, 0.0, &[]), row("LineTo", 5.0, 0.0, &[]), row("LineTo", 5.0, 1.0, &[])])]);
         for (name, v) in [("BeginX", bx), ("BeginY", by), ("EndX", ex), ("EndY", ey)] {
             sheet.cells.insert(CellName::new(name), Cell::constant(Value::from_number(v).unwrap_or_else(|| Value::from_text("0"))));
         }
@@ -318,10 +333,12 @@ fn the_corners_of_a_slanted_connector_are_taken_to_the_page_through_its_frame() 
     assert!(same_as(&slanted((1.0, 1.0, 1.0, 1.0)), &[(1.0, 1.0), (6.0, 1.0), (6.0, 2.0)]), "a connector of no length is not turned");
 }
 
+/// A point is dropped from the leg between its neighbours **again and again** while it lies on the leg the new point makes (a `while`, not an `if`):
 /// a (0, 0), b1 (5, 0.95E-6), b2 (7, -0.3E-6) and p (10, 0). b1 is 1.16E-6 inch off the leg a to b2, so it stays when b2 comes; b2 is 0.87E-6 off the leg b1 to p, so
 /// it goes when p comes; and then b1 is 0.95E-6 off the leg a to p, so it goes too, in the same pass. Only at the edge of the tolerance can the second go be needed.
 #[test]
 fn a_point_goes_from_the_leg_again_when_the_one_before_it_lies_on_the_leg_it_makes_in_turn() {
+    let route = vec![row("MoveTo", 0.0, 0.0, &[]), row("LineTo", 5.0, 0.95e-6, &[]), row("LineTo", 7.0, -0.3e-6, &[]), row("LineTo", 10.0, 0.0, &[])];
     let (found, _) = corners_of(route);
     assert!(same_as(&found, &[(1.0, 2.0), (1.0, 12.0)]), "both go: {found:?}");
     // b1 further off (2E-6): it stays, though b2, 0.7E-6 off the leg b1 to p, still goes.
@@ -330,7 +347,7 @@ fn a_point_goes_from_the_leg_again_when_the_one_before_it_lies_on_the_leg_it_mak
 }
 
 /// What is not a route of lines is no corners: a curve, a route that does not start with its move, a deleted row, a row with no number, a point that is no
-/// number, one corner only, and a sheet with no ends or no route section 0.
+/// number, one corner only, and a sheet with no ends or no section that draws.
 #[test]
 fn a_route_that_is_not_lines_has_no_corners() {
     let two = || vec![row("MoveTo", 0.0, 0.0, &[]), row("LineTo", 2.0, 0.0, &[])];
@@ -338,11 +355,13 @@ fn a_route_that_is_not_lines_has_no_corners() {
     let none = |rows: Vec<std::sync::Arc<diacraft_doc::Row>>| corners_of(rows).0;
     assert!(none(vec![row("MoveTo", 0.0, 0.0, &[]), row("NURBSTo", 2.0, 0.0, &[("E", nurbs(CUBIC))])]).is_none(), "a curve");
     assert!(none(vec![row("LineTo", 0.0, 0.0, &[]), row("LineTo", 2.0, 0.0, &[])]).is_none(), "the first row is a move");
+    assert!(none(vec![row("MoveTo", 0.0, 0.0, &[]), row("ArcTo", 2.0, 0.0, &[]), row("Ellipse", 3.0, 0.0, &[])]).is_none(), "a row of another type");
     assert!(none(vec![row("MoveTo", 0.0, 0.0, &[])]).is_none(), "one corner");
     assert!(
         same_as(&none(vec![row("MoveTo", 0.0, 0.0, &[]), row("LineTo", 0.0, 0.0, &[])]), &[(1.0, 2.0)]),
         "two points that are one: the one corner"
     );
+    assert!(none(vec![row("MoveTo", 0.0, 0.0, &[]), row("LineTo", 0.0, 0.0, &[]), row("LineTo", 5.0e-7, 0.0, &[])]).is_some(), "three that are one");
     assert!(none(vec![]).is_none());
     // A row deleted here, with its numbers and all: the route is not the rows that remain.
     let mut deleted = (*row("LineTo", 2.0, 0.0, &[])).clone();
@@ -359,8 +378,8 @@ fn a_route_that_is_not_lines_has_no_corners() {
     let far_y = Affine { f: f64::INFINITY, ..Affine::IDENTITY };
     assert!(corners(&connector(vec![(Some(0), two())]), &far_y, &mut steps).is_none(), "and the other way");
     let mut steps = 0;
-    let other_section = connector(vec![(Some(1), two())]);
-    assert!(corners(&other_section, &Affine::IDENTITY, &mut steps).is_none() && steps == 0, "no section 0 and no step taken");
+    let no_section = connector(vec![]);
+    assert!(corners(&no_section, &Affine::IDENTITY, &mut steps).is_none() && steps == 0, "no section and no step taken");
     let mut no_ends = connector(vec![(Some(0), two())]);
     no_ends.cells.remove("EndY");
     assert!(corners(&no_ends, &Affine::IDENTITY, &mut steps).is_none());
@@ -392,6 +411,7 @@ fn a_point_is_on_a_leg_within_a_millionth_of_an_inch_and_between_its_ends_and_co
     let corners = [(0.0, 0.0), (1.0, 0.0), (1.0, 2.0)];
     assert!(same_corners(&corners, &corners));
     assert!(same_corners(&corners, &[(0.0, 9.0e-7), (1.0, -9.0e-7), (1.0 + 9.0e-7, 2.0)]), "each within a millionth");
+    assert!(!same_corners(&corners, &[(0.0, 1.1e-6), (1.0, 0.0), (1.0, 2.0)]) && !same_corners(&corners, &[(1.1e-6, 0.0), (1.0, 0.0), (1.0, 2.0)]));
     assert!(!same_corners(&corners, &corners[..2]) && !same_corners(&corners[..2], &corners), "as many corners");
     assert!(same_corners(&[], &[]));
 }
@@ -407,12 +427,16 @@ fn written(before: &str, value: f64, places: usize) -> Option<String> {
 /// digit or a point before it, unless it begins with its sign. A number that fails leaves what was written as it was.
 #[test]
 fn a_number_is_written_to_the_places_asked_for_with_no_trailing_zeros() {
+    for row in rows("written", 19) {
+        let (value, places, text) = (row.f64("value"), usize::try_from(row.i64("places")).unwrap(), row.get("expected"));
         assert_eq!(written("", value, places).as_deref(), Some(text), "{value} to {places}");
     }
     for value in [1.0e12 + 1.0, -1.0e12 - 1.0, f64::NAN, f64::INFINITY, f64::NEG_INFINITY, 1.0e300] {
         assert_eq!(written("", value, 4), None, "{value}");
     }
     // A space between it and a digit or a point before it, none after a letter or a space or before a sign, and for a negative zero (which has no sign left) one.
+    for row in rows("spaced", 8) {
+        let (before, value, text) = (row.get("before"), row.f64("value"), row.get("expected"));
         assert_eq!(written(before, value, 4).as_deref(), Some(text), "{before:?} then {value}");
     }
     let mut out = String::from("M 1");
@@ -423,6 +447,8 @@ fn a_number_is_written_to_the_places_asked_for_with_no_trailing_zeros() {
 /// The places a number's text has: the digits after its point, taken from by its exponent, between none and ten.
 #[test]
 fn the_places_a_number_has_count_its_exponent_and_stop_at_ten() {
+    for row in rows("places", 17) {
+        let (text, places) = (row.get("text"), usize::try_from(row.i64("places")).unwrap());
         assert_eq!(places_of(text), places, "{text}");
     }
 }
@@ -431,6 +457,8 @@ fn the_places_a_number_has_count_its_exponent_and_stop_at_ten() {
 /// is copied as it was written.
 #[test]
 fn a_path_is_moved_down_the_page_by_the_y_of_its_absolute_commands() {
+    for row in rows("shifted", 52) {
+        let (path, by, expected) = (row.get("path"), row.f64("by"), row.get("expected"));
         assert_eq!(shifted(path, by).as_deref(), Some(expected), "{path:?} by {by}");
     }
 }
@@ -591,6 +619,7 @@ fn a_path_moved_and_moved_back_has_the_numbers_it_had() {
         assert_eq!(numbers(&back), numbers(path), "{path} through {moved}");
     }
 }
+
 /// A number as a path may write it: a whole number, a fraction of binary places (so a sum of them is exact in a double and the reader's comparison of two points is
 /// not a matter of rounding), with five and six places among them, or an exponent form.
 fn random_number(rng: &mut Rng, signed: bool) -> String {
@@ -760,9 +789,31 @@ fn a_path_shifted_reads_as_the_path_moved_and_the_two_readings_agree_on_what_a_p
     assert!(read > 15_000 && refused > 1_000, "{read} read and {refused} refused");
 }
 
+/// The counted cost of a shift against the reader's own pass over the same path (`shifted` was about five times the reader, with two allocations for
+/// each number that moved). A hand check, so it is no part of the suite: run by hand with `--ignored --nocapture`.
+#[test]
+#[ignore = "a hand check of the counted work"]
 fn the_shift_costs_about_what_the_reader_does() {
     let path: String = std::iter::once("M 0 0".to_owned()).chain((0..60_000).map(|k| format!(" L {} {}", k % 977, (k * 7) % 1013))).collect();
     assert!(path.len() < MOST_PATH_BYTES, "{}", path.len());
+    let unit = geometry::ViewBox { left: 0.0, top: 0.0, width: 1.0, height: 1.0 };
+    let mut budget = geometry::Budget::new(usize::MAX);
+    assert!(matches!(geometry::path(&path, &unit, (1.0, 1.0), &mut budget), Ok(Ok(_))));
+    let reader_steps = budget.spent as u64;
+    let (mut lo, mut hi) = (0usize, path.len());
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2;
+        if shifted_within(&path, 12.5, mid).is_some() {
+            hi = mid;
+        } else {
+            lo = mid + 1;
+        }
+    }
+    let shift_steps = lo as u64;
+    let (a, b) = (reader_rows(&path).map_or(0, |rows| rows.len()), shifted(&path, 12.5).map_or(0, |text| text.len()));
+    eprintln!("the reader {reader_steps} steps, the shift {shift_steps} steps ({a} rows, {b} bytes)");
+    assert!(reader_steps > 0 && shift_steps > 0);
+    assert!(shift_steps <= 4 * reader_steps + 16, "the shift took {shift_steps} steps against the reader's {reader_steps}");
 }
 
 /// The arcs the rows above are not held to: an arc whose radii are large for its ends (never scaled up, so the sweep is not half a turn exactly), absolute and relative, of

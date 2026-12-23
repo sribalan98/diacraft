@@ -1,8 +1,8 @@
-//! The names the Currency list of Types and Units shows (owner's ruling (a)): one for each code of but `SYS` and `XXX`
+//! The names the Currency list of Types and Units shows: one for each code of the table of currencies but `SYS` and `XXX`
 //! ([`diacraft_engine::data_units::offered_currency_codes`]), sorted by name.
 //!
-//! [`NAMES`] is the table, in its order, each name as it spells it. [`order`] is the order of the list, in one place (owner's ruling
-//! (a)).
+//! [`NAMES`] is the table, in its order, each name as it spells it. [`order`] is the order of the list, in one
+//! place.
 
 use std::cmp::Ordering;
 
@@ -226,5 +226,5 @@ pub(super) fn currencies() -> Vec<(&'static str, &'static str)> {
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../../unit-tests/crates/ui-egui/src/panes/external_data/currency_names/tests.rs"]
+mod tests;

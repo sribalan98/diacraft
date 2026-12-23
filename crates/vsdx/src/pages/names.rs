@@ -2,24 +2,17 @@
 //!
 //! **A page name the program that opens a VSDX file would rename is never written.** That program renames a page called "page" and digits (`page1`: the name an `.odg` gives its pages) and
 //! a page whose name another page has, and gives the renamed page's `Name` and `NameU` different numbers. A drawing can hold such names (one read from an `.odg`, a `.diacraft` file or a
-//! file of another program, or one made by a build before this check), so every writer that makes a page row gives the page the default form instead, **`Page-N` for the lowest N that no
-//! page has**, the same in `Name` and in `NameU`, and says so in the save's warnings. The three writers (a drawing never saved, the model writer and a save into a file) all ask
-//! [`keep_page_names`] for the drawing they write.
-//!
-//! * **Names are compared without regard to case** ([`diacraft_doc::page_name_key`]): no specification says how the program compares them, so a repeat in another case is a repeat.
-//! * **A page keeps its name when the name stands.** The first page of a name keeps it, and a later one with the same name is renamed. A renamed page never takes a name that a page
-//!   of the list keeps, whatever the order, so a page called `Page-1` after one called `page1` is not renamed for it.
-//! * **A name a file already holds is left as it is** by a save into that file: the splice writes only what an edit changed, and a page whose names are those of the file's own model (the
-//!   baseline) is not looked at (the reader keeps whatever names a file has, and a save with no edit writes what it read). A page that is new or renamed is.
-//! * **`NameU` is held to the same rules.** A page whose `Name` stands but whose `NameU` does not (a page a person renamed keeps its universal name) gets a new `NameU` only.
+//! file of another program), so every writer that makes a page row gives the page the default form instead, **`Page-N` for the lowest N that no page has**, the same in `Name` and in
+//! `NameU`, and says so in the save's warnings. The three writers (a drawing never saved, the model writer and a save into a file) all ask [`keep_page_names`] for the drawing they write,
+//! and it says which names stand. Formulas and links that named a renamed page follow it (`follow.rs`).
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use diacraft_doc::{Document, Page, is_page_and_digits, page_name_key};
 
-use crate::page_follow::follow_renames;
-use crate::page_hrefs::follow_hrefs;
+use crate::pages::follow::follow_renames;
+use crate::pages::hrefs::follow_hrefs;
 
 /// The most pages the warning of a save lists by place and name: the count says the rest.
 const SHOWN: usize = 5;
@@ -42,11 +35,11 @@ pub struct KeptNames {
     pub doc: Document,
     /// The pages that were given a new name in the file, in order. A page that the file the save goes into holds under this very name is not among them.
     pub renamed: Vec<Renamed>,
-    /// How many formulas that named a renamed page by the name it had were rewritten to name it by its new name (`page_follow.rs`), with their values kept. A formula about a page the file holds under
+    /// How many formulas that named a renamed page by the name it had were rewritten to name it by its new name (`pages/follow.rs`), with their values kept. A formula about a page the file holds under
     /// its new name already is counted too.
     pub formulas: usize,
-    /// How many links to a renamed page by its name were rewritten to name its new name: the `SubAddress` of a `Hyperlink` row (`page_follow.rs`) and an `.odg`'s page link, an
-    /// `xlink:href` of the form `#<page>` that the model keeps as markup (`page_hrefs.rs`).
+    /// How many links to a renamed page by its name were rewritten to name its new name: the `SubAddress` of a `Hyperlink` row (`pages/follow.rs`) and an `.odg`'s page link, an
+    /// `xlink:href` of the form `#<page>` that the model keeps as markup (`pages/hrefs.rs`).
     pub links: usize,
 }
 
@@ -89,6 +82,13 @@ impl KeptNames {
 ///
 /// `baseline` is the drawing a file was read as, for a save into that file: a page of `doc` whose `Name` and `NameU` are those of the baseline's page with the same `ID` is the file's own and
 /// stands as it is, whatever its names are. With `None` (a drawing never saved, a model written from the model alone) every page is looked at.
+///
+/// * **Names are compared without regard to case** ([`diacraft_doc::page_name_key`]): no specification says how the program compares them, so a repeat in another case is a repeat.
+/// * **A page keeps its name when the name stands.** The first page of a name keeps it, and a later one with the same name is renamed. A renamed page never takes a name that a page
+///   of the list keeps, whatever the order, so a page called `Page-1` after one called `page1` is not renamed for it.
+/// * **A name a file already holds is left as it is** by a save into that file: the splice writes only what an edit changed, and a page whose names are those of the file's own model (the
+///   baseline) is not looked at (the reader keeps whatever names a file has, and a save with no edit writes what it read). A page that is new or renamed is.
+/// * **`NameU` is held to the same rules.** A page whose `Name` stands but whose `NameU` does not (a page a person renamed keeps its universal name) gets a new `NameU` only.
 pub fn keep_page_names(doc: &Document, baseline: Option<&Document>) -> Option<KeptNames> {
     // The file's own page of each `ID` (the first, as every lookup finds it).
     let mut of_file: HashMap<u32, &Page> = HashMap::new();
@@ -159,9 +159,9 @@ pub fn keep_page_names(doc: &Document, baseline: Option<&Document>) -> Option<Ke
             renamed.push(Renamed { place: at + 1, name: name_goes.then(|| fresh.clone()), name_u: fresh });
         }
     }
-    // The formulas that named a renamed page by the name it had name it by its new name (`page_follow.rs`).
+    // The formulas that named a renamed page by the name it had name it by its new name (`pages/follow.rs`).
     let followed = follow_renames(&mut out, doc, &new_names);
-    // And the links to it by its name: a link of the drawing (the `SubAddress` of a `Hyperlink` row, in `follow_renames`) and an `.odg`'s page link (`page_hrefs.rs`).
+    // And the links to it by its name: a link of the drawing (the `SubAddress` of a `Hyperlink` row, in `follow_renames`) and an `.odg`'s page link (`pages/hrefs.rs`).
     let links = followed.links.saturating_add(follow_hrefs(&mut out, doc));
     // (When every renamed page is as the file holds it, `renamed` is empty: the drawing to write is the renamed one, and there is nothing to say.)
     Some(KeptNames { doc: out, renamed, formulas: followed.formulas, links })

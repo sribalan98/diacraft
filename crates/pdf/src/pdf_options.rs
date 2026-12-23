@@ -1,11 +1,15 @@
+//! What [`export_page`] is asked.
 
 use craft_pdf::write::{self, Metadata, Writer, backend as krilla};
 use diacraft_color::Rgba;
 use diacraft_doc::Document;
+use diacraft_render::export::{ExportError, Exported, MAX_EXPORT_BYTES, PageLayout, TextMode, draw_page_within, export_limits};
 use diacraft_render::{Limits, Renderer};
 use krilla::geom::Size;
 use krilla::page::PageSettings;
 
+use super::Failure;
+use crate::target::{PdfTarget, Pictures};
 
 /// Points to a paper inch: a PDF's own unit.
 pub const POINTS_PER_INCH: f64 = 72.0;
@@ -20,13 +24,17 @@ pub struct PdfOptions {
     pub title: Option<String>,
     /// Compress the page's content (small files). Off, the content is plain operators: for looking at a file, and for the tests.
     pub compress: bool,
+    /// The most bytes of drawing the file may hold, counted as a print's are; past it, or for a file larger than it, the export fails
+    /// ([`ExportError::TooLarge`]). At most [`MAX_EXPORT_BYTES`], which is the default.
+    pub max_bytes: usize,
 }
 
 impl Default for PdfOptions {
     fn default() -> PdfOptions {
-        PdfOptions { paper: Some(Rgba::WHITE), text: TextMode::AsText, title: None, compress: true }
+        PdfOptions { paper: Some(Rgba::WHITE), text: TextMode::AsText, title: None, compress: true, max_bytes: MAX_EXPORT_BYTES }
     }
 }
+
 /// Writes `page` of `doc` as a one-page PDF.
 ///
 /// The renderer is the caller's: it holds the fonts the text is laid out in and what it keeps between pages. Its paper colour and limits
@@ -69,13 +77,21 @@ pub fn export_area(
         let mut writer = Writer::new(settings, metadata);
         let mut pdf_page = writer.document_mut().start_page_with(PageSettings::new(size));
         let skipped = {
-            let mut target = PdfTarget::new(pdf_page.surface(), layout.to_px, (layout.width, layout.height), options.text);
+            let mut pictures = Pictures::default();
+            let mut target = PdfTarget::new(pdf_page.surface(), layout.to_px, (layout.width, layout.height), options.text, &mut pictures)
+                .with_max_bytes(options.max_bytes);
             let skipped = draw_page_within(renderer, doc, page, options.paper, &mut target, limits)?;
             target.finish()?;
             skipped
         };
         pdf_page.finish();
-        Ok((writer.finish()?, skipped))
+        // What the count could not see (fonts, the file's own structure) is judged by the file.
+        let bytes = writer.finish()?;
+        let cap = options.max_bytes.min(MAX_EXPORT_BYTES);
+        if bytes.len() > cap {
+            return Err(ExportError::TooLarge(format!("the file would pass {cap} bytes")).into());
+        }
+        Ok((bytes, skipped))
     })
     .map_err(|Failure(e)| e)?;
     Ok(Exported { bytes, width, height, skipped })

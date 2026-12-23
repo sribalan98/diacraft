@@ -1,12 +1,14 @@
-//! The stencil files in the downloads (of the stencils-on-demand design): what `packaging/stencils.sh` holds a folder of them to, what the Linux archive,
+//! The stencil files in the downloads: what `packaging/stencils.sh` holds a folder of them to, what the Linux archive,
 //! the Windows zip and the installers put where a program looks for them, and what the scripts that look at a package check. The index here is a small one written by
 //! `packaging::stencils`; one test reads the repository's own.
 
 use std::path::Path;
 use std::process::{Command, Output};
 
+use diacraft_testkit_base::tool;
+
 use crate::TempDir;
-use crate::packaging::{PACKS, STAND_IN_RUN, elf, language_packs, names, package, programs, say, stencil_files, stencils, write_script};
+use crate::ci::packaging::{PACKS, STAND_IN_RUN, elf, language_packs, names, package, programs, say, stencil_files, stencils, write_script};
 
 /// Runs the shell `script` after `packaging/stencils.sh` is read, with `die` as the scripts that read it have it, on a plain `PATH`, with the test's index (`dir/index`) when
 /// `index` is given and the repository's own when it is not.
@@ -183,11 +185,11 @@ fn the_files_are_added_to_a_package_folder_and_looked_at_again_there() {
 }
 
 /// A command line stand-in that answers `--version` and, for `run`, what a program does that finds the stencil files by its own place (or one that holds the tables, and needs none).
-/// It stops when the person's own `DIACRAFT_STENCILS_DIR` reaches it.
+/// It stops when the person's own `DIACRAFT_STENCILS_DIR` reaches it; the empty folder the checks name for the copy of it is theirs to name.
 fn stand_in_program(dir: &TempDir, rel: &str, holds_the_tables: bool) -> std::path::PathBuf {
     let tables = "run)\n    echo '{\"command\":\"shape.drop\",\"result\":{\"id\":1},\"step\":1}'\n    echo '{\"command\":\"stencil.open\",\"result\":{\"id\":\"crops-flowers\"},\"step\":2}'\n    ;;\n";
     let run = if holds_the_tables { tables.to_owned() } else { STAND_IN_RUN.to_owned() };
-    let guard = "[ -z \"${DIACRAFT_STENCILS_DIR:-}\" ] || { echo \"the person's own variable reached the program\" >&2; exit 1; }\n";
+    let guard = "case \"${DIACRAFT_STENCILS_DIR:-}\" in ''|*/lone-cli/no-stencils) ;; *) echo \"the person's own variable reached the program\" >&2; exit 1 ;; esac\n";
     write_script(dir, rel, &format!("#!/bin/sh\n{guard}case \"$1\" in\n--version) echo 'diacraft-cli 0.0.0' ;;\n{run}esac\n"));
     dir.path().join(rel)
 }
@@ -215,6 +217,20 @@ fn a_command_line_that_drops_from_the_files_beside_it_passes_and_one_that_needs_
     let tables = stand_in_program(&dir, "tables/diacraft-cli", true);
     let out = bash(&dir, true, &format!("check_cli_stencils {} {}", tables.display(), work.display()));
     assert!(!out.status.success() && say(&out).contains("it holds the tables of the stencils, which a release leaves out"), "{}", say(&out));
+}
+
+#[test]
+fn the_check_of_a_program_with_no_stencil_file_passes_on_a_mac_that_has_diacraft_installed() {
+    let dir = TempDir::new("stencils-installed");
+    // A program on a Mac with DiaCraft.app in /Applications: given no folder it finds the files there, wherever it is, and given one it reads that one first.
+    let run = "run)\n    if [ -n \"${DIACRAFT_STENCILS_DIR:-}\" ] && ! ls \"$DIACRAFT_STENCILS_DIR\"/*.diacraft-stencil >/dev/null 2>&1; then\n        \
+               echo 'shape.drop failed (stencil_unavailable): the stencil files are not installed' >&2\n        exit 1\n    fi\n    \
+               echo '{\"command\":\"shape.drop\",\"result\":{\"id\":1},\"step\":1}'\n    \
+               echo '{\"command\":\"stencil.open\",\"result\":{\"id\":\"crops-flowers\"},\"step\":2}'\n    ;;\n";
+    write_script(&dir, "package/diacraft-cli", &format!("#!/bin/sh\ncase \"$1\" in\n--version) echo 'diacraft-cli 0.0.0' ;;\n{run}esac\n"));
+    let cli = dir.path().join("package/diacraft-cli");
+    let out = bash(&dir, true, &format!("check_cli_stencils {} {}", cli.display(), dir.path().join("work").display()));
+    assert!(out.status.success(), "{}", say(&out));
 }
 
 #[test]
@@ -311,7 +327,7 @@ fn the_installer_stops_for_a_download_with_no_stencil_files() {
 #[test]
 fn a_download_is_not_made_of_stencil_files_that_are_not_the_builds() {
     for platform in ["linux", "windows"] {
-        let (machine, exe) = if platform == "linux" { (elf(0x3e), "") } else { (crate::packaging::pe(0x8664), ".exe") };
+        let (machine, exe) = if platform == "linux" { (elf(0x3e), "") } else { (crate::ci::packaging::pe(0x8664), ".exe") };
         for case in ["no folder", "a file changed", "an extra file"] {
             let dir = TempDir::new("stencils-refused");
             programs(&dir, &machine, &machine, exe);
@@ -332,12 +348,11 @@ fn a_download_is_not_made_of_stencil_files_that_are_not_the_builds() {
 
 #[test]
 fn a_windows_zip_holds_the_stencil_files_beside_the_programs() {
-    if Command::new("zip").arg("-v").output().is_err() || Command::new("unzip").arg("-v").output().is_err() {
-        eprintln!("zip or unzip is not here: the Windows archive is not made or read");
+    if !(tool::is_here("zip") && tool::is_here("unzip")) {
         return;
     }
     let dir = TempDir::new("stencils-windows");
-    programs(&dir, &crate::packaging::pe(0x8664), &crate::packaging::pe(0x8664), ".exe");
+    programs(&dir, &crate::ci::packaging::pe(0x8664), &crate::ci::packaging::pe(0x8664), ".exe");
     let made = package("windows", &dir.path().join("out"), &dir.path().join("bin"));
     assert!(made.status.success(), "{}", say(&made));
     let archive = dir.path().join("out/diacraft-dev-test-windows-x64-portable.zip");
@@ -440,4 +455,23 @@ fn a_macos_download_holds_the_stencil_files_in_the_apps_resources_before_the_app
     std::fs::write(dir.path().join("bin/stencils").join(&stencil_files()[0].0), b"changed").unwrap();
     let out = run(&dir);
     assert!(!out.status.success() && say(&out).contains("another size or SHA-256 than the index says"), "{}", say(&out));
+}
+
+/// Every place the Mac's texts tell a person to copy the command line to is one from which it finds the stencil files and the dictionaries, which are in the
+/// application: beside `DiaCraft.app`, or anywhere when the program looks in the Applications folder too.
+#[test]
+fn the_mac_texts_send_the_command_line_to_no_folder_where_it_finds_no_stencil() {
+    let read = |path: &str| std::fs::read_to_string(xtask::root().join(path)).unwrap();
+    // The folder each of the two lists holds for the application in /Applications, in the code that makes the list and not in a comment.
+    let searches_applications = ["crates/engine/src/stencil/store/provider.rs", "crates/proof/src/sources/shipped.rs"]
+        .iter()
+        .all(|path| read(path).lines().any(|line| line.starts_with("const ") && line.contains("\"/Applications/DiaCraft.app/Contents/Resources/")));
+    for path in ["packaging/macos/README.txt", "help/topics/automate/use-diacraft-cli.md"] {
+        let text = read(path).split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase();
+        let sent = text.contains("copy diacraft-cli to /usr/local/bin") || text.contains("copy it to `/usr/local/bin`");
+        assert!(
+            !sent || searches_applications,
+            "{path} sends diacraft-cli to /usr/local/bin, where it finds neither the stencils nor the dictionaries"
+        );
+    }
 }

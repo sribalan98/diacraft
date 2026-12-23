@@ -1,39 +1,18 @@
-//! Home > Clipboard > Format Painter: copies the look of the shape selected and puts it on the next shape the
-//! pointer presses.
+//! Home > Clipboard > Format Painter: copies the look of the first shape
+//! selected and puts it on the next shape the pointer presses.
 //!
-//! **The painter is a mode of the drawing area, as a tool is**: a press on the button picks the formatting up, with the pointer a paint cursor over the page,
-//! and the next press on a shape paints it; the painter then turns itself off. A double click on the button keeps it on, so that several shapes can be painted in
-//! turn (the one source for it is a tutorial, `community-report`), until Escape, the Pointer Tool or any other tool puts it down.
-//!
-//! **What is copied** is what `shape.formatting` says the first shape selected is: the fill, the line (its colour, weight, dash pattern, cap, compound type and two ends), the
-//! transparency of both, a pattern fill and the rounding of its corners, which `shape.format` sets, the gradients of the fill and the line, which `shape.gradient` sets, and the
-//! shadow, which `shape.shadow` sets (a source with no shadow takes the shadow away), the reflection, glow, soft edges, bevel and 3-D rotation, which
-//! `shape.reflection`, `shape.glow`, `shape.soft_edges`, `shape.bevel` and `shape.rotation_3d` set (a source with no effect of one of the five takes that effect away too), and
-//! the face, size, styles, colour and alignment of its text and where the text sits in its block, which `text.format` sets. Nothing of the shape's data or its place is copied.
-//! **An effect the source takes from the theme is a link, not constants**: the cells of the shadow, the glow, the reflection,
-//! the soft edges, the top bevel and the sketch's four amounts that call `THEMEVAL()` are written so on the shape painted, with the Quick Style numbers the call reads
-//! (`shadow_theme` and `effects_theme` of `shape.formatting`, `theme` of each effect's command), so it draws the source's effect and follows a later theme change. A cell the
-//! source holds as a constant is painted as a constant, and so are the bottom bevel, the depth and the 3-D rotation, which no theme answers.
-//! **The hand-drawn sketch's switch is a constant**, wherever the source takes it from, so the shape painted stays sketched when the
-//! drawing's switch or the theme gives no sketch. **The seed is not the source's**: the shape painted keeps the seed it draws with, its own `SketchSeed`, or is given the one
-//! made for it where it holds none (`shape.sketch` with `only` and `on` does that for each shape painted). Its four amounts go as the source takes them, and one that comes from
-//! a style is not written where the shape painted reads the same from its own styles. A source that draws no sketch sends only the sketch cells it holds, its switch and its
-//! amounts (a switch held as off), and one that holds none sends nothing.
-//! **A paint is one undo step**: the commands run together as one `command.batch`.
-//!
-//! **With two shapes or more selected** the first is the source and the others are painted at once, as the page says ("select the source shape, hold Ctrl and click
-//! the shapes to change, then choose Format Painter"): no mode is turned on, unless the button was double-clicked.
-//!
-//! **A shape that is a member of a group cannot be copied from** (the page says so), and a press on a member paints the group it is in: the format goes to every shape
-//! of the group, as `shape.format` does for a group.
-//!
-//! The window command is `format.painter` (`commands.rs`); the button, the key (Ctrl+Shift+P) and the control channel all reach it.
+//! The painter is a mode of the drawing area, as a tool is; its window command is `format.painter`, which the button, the key
+//! (Ctrl+Shift+P) and the control channel all reach. `docs/commands/format.md` says what it
+//! picks up, the theme links and the sketch it passes on, a double click that keeps it on, several shapes selected and the members of a
+//! group (the sketch's switch). Nothing of the shape's data or its place is copied, and a paint is
+//! one undo step: its commands run together as one `command.batch`.
 
+use diacraft_engine::Result;
 use diacraft_engine::json_object;
-use diacraft_engine::{EngineError, Result};
 use serde_json::{Map, Value, json};
 
 use crate::app::DiacraftApp;
+use crate::commands::bad;
 use crate::edit::{Cx, HIT_REACH};
 
 /// What `shape.formatting` answers for a shape and `shape.format` takes: the fill and line, the weight and the pattern of the line, its two ends and their sizes, the corners, the
@@ -64,6 +43,9 @@ const MAX_DEPTH: usize = 64;
 const SKETCH_AMOUNTS: [(&str, &str); 4] =
     [("amount", "SketchAmount"), ("line", "SketchLineChange"), ("fill", "SketchFillChange"), ("weight", "SketchLineWeight")];
 
+/// The window command whose parameter failures these are.
+const PAINTER_ID: &str = "format.painter";
+
 /// What the painter holds: the look it picked up, and whether it stays on after a paint.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Painter {
@@ -93,7 +75,7 @@ impl Painter {
 
 impl DiacraftApp {
     /// Whether the Format Painter is on.
-    pub fn format_painter_on(&self) -> bool {
+    pub(crate) fn format_painter_on(&self) -> bool {
         self.ui.edit.painter.is_some()
     }
 
@@ -130,19 +112,22 @@ impl DiacraftApp {
     /// Picks the look of the first shape selected up. With more shapes selected the others are painted at once.
     fn pick_up(&mut self, keep: bool) -> Result<()> {
         let (page, ids) = self.selection_target("format.painter")?;
-        let Some(&source) = ids.first() else { return Err(bad("nothing is selected")) };
+        let Some(&source) = ids.first() else { return Err(bad(PAINTER_ID, "nothing is selected")) };
         // The painter is a mode: a tool that was on is put down.
         self.set_tool(crate::edit::Tool::Pointer);
         self.ensure_scene(page);
         if self.ui.edit.scene().and_then(|s| s.get(source)).is_some_and(|item| item.parent.is_some()) {
-            return Err(bad("the Format Painter cannot copy from a shape that is in a group: select the group, or a shape that is not in one"));
+            return Err(bad(
+                PAINTER_ID,
+                "the Format Painter cannot copy from a shape that is in a group: select the group, or a shape that is not in one",
+            ));
         }
         let answer = self.execute("shape.formatting", &json!({"ids": [source], "page": page}))?;
         let look = answer
             .get("shapes")
             .and_then(Value::as_array)
             .and_then(|shapes| shapes.first())
-            .ok_or_else(|| bad("the shape has no formatting to copy"))?;
+            .ok_or_else(|| bad(PAINTER_ID, "the shape has no formatting to copy"))?;
         let (shape, text) = held_from(look);
         let painter = Painter { shape, text, extra: extras_from(look), from: (source, page), keep };
         let others: Vec<u32> = ids.iter().copied().filter(|id| *id != source).collect();
@@ -159,9 +144,9 @@ impl DiacraftApp {
     /// Paints `ids` of the page on view with what the painter holds, and puts it down unless it stays on.
     fn paint_ids(&mut self, ids: &[u32], keep: bool) -> Result<()> {
         let Some(painter) = self.ui.edit.painter.clone() else {
-            return Err(bad("the Format Painter is not on: choose it first, with a shape selected, and then paint"));
+            return Err(bad(PAINTER_ID, "the Format Painter is not on: choose it first, with a shape selected, and then paint"));
         };
-        let page = self.current_page().ok_or_else(|| bad("no document open"))?;
+        let page = self.current_page().ok_or_else(|| bad(PAINTER_ID, "no document open"))?;
         self.paint(&painter, page, ids)?;
         if !(keep || painter.keeps()) {
             self.ui.edit.painter = None;
@@ -185,7 +170,7 @@ impl DiacraftApp {
             steps.push(json!({"command": command, "params": params}));
         }
         if steps.is_empty() {
-            return Err(bad("the shape has no formatting to copy"));
+            return Err(bad(PAINTER_ID, "the shape has no formatting to copy"));
         }
         self.execute("command.batch", &json!({"commands": steps, "label": "Paste Format"})).map(|_| ())
     }
@@ -436,12 +421,6 @@ fn effects_from(look: &Value) -> Vec<(&'static str, Map<String, Value>)> {
     out
 }
 
-fn bad(msg: impl Into<String>) -> EngineError {
-    EngineError::BadParams { cmd: "format.painter".to_owned(), msg: msg.into() }
-}
-
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-}
+#[path = "../../../unit-tests/crates/ui-egui/src/painter/tests.rs"]
+mod tests;

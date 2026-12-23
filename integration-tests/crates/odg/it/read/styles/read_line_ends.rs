@@ -1,7 +1,7 @@
 //! Line ends read back by number and size class: a marker of DiaCraft's own
 //! name gives its number, and the size class comes from the width, the line's weight and the number's spread, within 0.1 pt of a class's width.
 
-use crate::drawing::{Drawing, cell, close, num, only};
+use crate::support::drawing::{Drawing, cell, close, num, only};
 use diacraft_odg::ReadReport;
 
 /// One rectangle whose style is the automatic style `gr1` with these graphic properties.

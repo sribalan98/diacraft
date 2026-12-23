@@ -1,3 +1,6 @@
+//! What is held that a read of a file leaves room for ([`Session::held_memory`](crate::Session::held_memory)).
+
+/// What is held that a read of a file leaves room for ([`Session::held_memory`](crate::Session::held_memory)).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct HeldMemory {
     /// The session's open drawing: its file's bytes and its model.
@@ -41,4 +44,3 @@ impl HeldMemory {
         )
     }
 }
-

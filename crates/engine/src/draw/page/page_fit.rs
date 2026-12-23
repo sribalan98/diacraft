@@ -1,3 +1,27 @@
+//! Auto Size: a page that grows by itself, a tile of its printer paper at a time, when a shape is put or moved past its edge
+//! (and its V1).
+//!
+//! [`fit_page`] is called inside the edit of a command that puts a shape somewhere or changes where it reaches, so the growth is part of its one undo
+//! step, with the shapes the command named or made and no other. The rules are in `docs/commands/page.md`, "Auto Size": the growth by whole tiles,
+//! the shapes carried when the page grows on the left or the bottom, as its origin is its lower-left corner
+//! (`draw::settle::settle_kept`), and the limits ([`MAX_PAGE_INCHES`], [`MAX_COORD`], [`MAX_SHIFT_SHAPES`]). With Auto Size off
+//! the hook reads two cells; with it on it finds the shapes (one by the session's index of the page, `page_index.rs`, several by one walk) and writes
+//! two cells, three the first time.
+
+use std::collections::HashSet;
+
+use diacraft_calc::Changes;
+use diacraft_doc::{CellAddr, CellEdit, CellWrite, Document, Owner, ShapeRef, SheetRef, Value, WriteOrigin, WriteOutcome};
+use diacraft_render::print::{Cut, PrintSetup};
+
+use crate::draw::group::glued_ends;
+use crate::draw::lift::{Affine, Lift, lift};
+use crate::draw::page_setup::{Geometry, MAX_PAGE_INCHES, auto_size_on, geometry};
+use crate::draw::read::Reader;
+use crate::draw::route::P;
+use crate::draw::scan::scan;
+use crate::draw::settle::settle_kept;
+use crate::draw::{MAX_COORD, Problem};
 use crate::stencil::number_text;
 
 /// Most top-level shapes a growth on the left or the bottom carries.
@@ -16,6 +40,7 @@ struct Sheets {
 }
 
 /// How many whole sheets of `sheet` take in `over` (drawing units past an edge): none for nothing, and `u32::MAX` for more than anything may have.
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "the sheets are a finite count from 0 to u32::MAX")]
 fn sheets_for(over: f64, sheet: f64) -> u32 {
     if over.is_nan() || over <= EDGE {
         return 0;
@@ -53,6 +78,16 @@ fn bounds<'a>(reader: &Reader<'_>, found: impl Iterator<Item = &'a ShapeRef>) ->
     out
 }
 
+/// The strip of the page, in drawing units, that each sheet of a print takes across and down: the paper (`PaperKind`) held the way
+/// `PrintPageOrientation` says, less both margins (margins that leave no room are left out), at the print scale, or at 100% for a print that fits
+/// sheets, whose scale follows the size, times the page's drawing units per paper inch.
+fn tile(g: &Geometry, setup: &PrintSetup) -> (f64, f64) {
+    let cut = Cut::new((g.paper.width, g.paper.height), setup).usable();
+    let scale = if setup.fit { 1.0 } else { setup.scale_x };
+    (cut.across.step() / scale * g.k, cut.down.step() / scale * g.k)
+}
+
+/// What the page needs to take in the shapes `ids`: the tiles to add on each side and one tile's size. `None` when Auto Size is off
 /// or the page needs nothing.
 fn plan(doc: &Document, page: u32, ids: &[u32], whatever_auto_size_says: bool) -> Option<(Sheets, (f64, f64))> {
     if ids.is_empty() {
@@ -63,11 +98,13 @@ fn plan(doc: &Document, page: u32, ids: &[u32], whatever_auto_size_says: bool) -
         return None;
     }
     let g = geometry(doc, &reader, page).ok()?;
+    let (sheet_w, sheet_h) = tile(&g, &PrintSetup::of(doc, page)?);
     if !(sheet_w.is_finite() && sheet_h.is_finite() && sheet_w > 0.0 && sheet_h > 0.0) {
         return None;
     }
     // One shape (a drop's) is asked of the index of the page, which reads the chunk it is in; many are found in one walk of the page.
     let found: Vec<ShapeRef> = match ids {
+        [one] => crate::draw::page_index::find_shape(doc, page, *one).into_iter().collect(),
         _ => scan(doc, page, &ids.iter().copied().collect::<HashSet<u32>>()).ok()?.found.into_values().collect(),
     };
     let (low, high) = bounds(&reader, found.iter())?;
@@ -79,6 +116,7 @@ fn plan(doc: &Document, page: u32, ids: &[u32], whatever_auto_size_says: bool) -
 }
 
 /// Carries every top-level shape of the page by (`dx`, `dy`). → the cells written, for the recalculation.
+pub(in crate::draw) fn shift_contents(doc: &mut Document, page: u32, (dx, dy): P) -> Result<Vec<(SheetRef, CellAddr)>, Problem> {
     let tops = doc.page(page).ok_or_else(|| Problem::failed("the page went away"))?.shapes.len();
     if tops > MAX_SHIFT_SHAPES {
         return Err(Problem::failed("the page holds too many shapes to be carried"));
@@ -95,6 +133,9 @@ fn plan(doc: &Document, page: u32, ids: &[u32], whatever_auto_size_says: bool) -
             items.push(Lift { id: shape.id, at: ShapeRef { owner: Owner::Page(page), path: vec![place] }, by: Affine::translation(dx, dy) });
         }
     }
+    let mut moving: Vec<(u32, ShapeRef, Affine)> = items.into_iter().map(|item| (item.id, item.at, item.by)).collect();
+    crate::draw::data_graphic::drop_followers(doc, &mut moving);
+    let items: Vec<Lift> = moving.into_iter().map(|(id, at, by)| Lift { id, at, by }).collect();
     let ids: HashSet<u32> = items.iter().map(|item| item.id).collect();
     let glued = glued_ends(doc, page, &ids);
     let written = lift(doc, &items, &glued)?;
@@ -140,29 +181,25 @@ fn grow(doc: &mut Document, page: u32, sheets: Sheets, sheet: (f64, f64)) -> Res
 /// Auto Size is off. That is the one place an error here is let go, and it is right: refusing a drop because a shape elsewhere on the page is
 /// protected from moving would be worse than a shape off the page.
 pub fn fit_page(doc: &mut Document, page: u32, ids: &[u32]) -> Result<bool, Problem> {
-    grow_for(doc, page, ids, false)
+    Ok(grow_for(doc, page, ids, false))
 }
 
 /// Enlarges the page to take in the shapes `ids` whatever Auto Size says (ours: `ResizePage` 1 makes a layout "enlarge the page to enclose the drawing when it's
-pub fn enlarge_page(doc: &mut Document, page: u32, ids: &[u32]) -> Result<bool, Problem> {
+/// done", and the page grows as Auto Size grows it, by whole tiles of its printer paper). → whether it grew.
+pub fn enlarge_page(doc: &mut Document, page: u32, ids: &[u32]) -> bool {
     grow_for(doc, page, ids, true)
 }
 
-fn grow_for(doc: &mut Document, page: u32, ids: &[u32], whatever_auto_size_says: bool) -> Result<bool, Problem> {
-    let Some((sheets, sheet)) = plan(doc, page, ids, whatever_auto_size_says) else { return Ok(false) };
+fn grow_for(doc: &mut Document, page: u32, ids: &[u32], whatever_auto_size_says: bool) -> bool {
+    let Some((sheets, sheet)) = plan(doc, page, ids, whatever_auto_size_says) else { return false };
     let backup = doc.clone();
-    match grow(doc, page, sheets, sheet) {
-        Ok(grew) => {
-            if !grew {
-                *doc = backup;
-            }
-            Ok(grew)
-        }
-        Err(_) => {
-            *doc = backup;
-            Ok(false)
-        }
+    let grew = grow(doc, page, sheets, sheet).unwrap_or(false);
+    if !grew {
+        *doc = backup;
     }
+    grew
 }
 
 #[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/draw/page/page_fit/tests.rs"]
+mod tests;

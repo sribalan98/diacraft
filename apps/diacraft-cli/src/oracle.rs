@@ -1,25 +1,13 @@
 //! `diacraft-cli oracle`: the oracle harness over files, and the aggregation of what it printed.
 //!
-//! **This is where the reader meets the comparer**. `diacraft-vsdx` reads a file into the document model and says what it could
-//! not hold; `diacraft-calc` works every formula cell out and compares the result with the `V` and `E` the file saved, and decides what is left
-//! out of a score and why; this module reads, asks, and prints what may cross (`AGENTS.md`: a hash, a category, a score, cell and function
-//! names, an error class, expected and actual values; no formula text, no text content, no name a person made up). It lives in the app layer
-//! and not in a format crate, so the format crate and the web build carry no JSON, no name lists and no harness.
+//! Here the reader meets the comparer: `diacraft-vsdx` reads a file and says what it could not hold, `diacraft-calc` works every formula cell
+//! out against the `V` and `E` the file saved, and this module prints only what may cross (`AGENTS.md`, clean-room rule 3). It lives in the
+//! app layer so that the format crate and the web build carry no JSON, no name lists and no harness.
 //!
-//! * [`file`] is one file's report. [`score`] turns `calc`'s report into what may be printed. [`control`] is the salted control that every run
-//!   begins with. [`aggregate`] adds reports up. [`refusal`] words why a file would not read. [`names`] is the spec's name lists, and [`words`]
-//!   the rules for using them.
-//! * **The control.** A score of 100% proves nothing by itself, so every run first scores a document with known-wrong values, through the
-//!   function a file goes through. When any salted cell fails to differ, or an honest one fails to agree, the run has no score: each report
-//!   says so, the command ends with status 1, and a test shows that a calculator which hands back the saved values is caught.
-//! * **The real-file salt**. The control is one synthetic document, and a calculator that hands back the saved values agrees with every
-//!   cell of a real file, so every scored file is salted too: a seeded sample of the real cells that agreed (the first of each kind of value, and
-//!   one in a thousand of the rest) gets a wrong saved value of its kind, is worked out again and compared by the same comparer. The report says how
-//!   many were caught (`calc.real_salt`). A salted cell that still agrees, but for `ATAN2`'s zero-length rule, withholds the file's score and the
-//!   run ends with status 1.
-//! * **Coverage.** A report says how many cells it met, how many were compared, left out (by reason) and not calculated (by function, or the
-//!   budget), how many hold no formula, and the aggregate says how many files were refused and how many were scored. A mean of scores over
-//!   the files that scored is never the whole story, and is never printed alone.
+//! [`mod@file`] is one file's report, and [`score`] turns `calc`'s report into what may be printed. [`control`] is the salted control every run
+//! begins with; every scored file is salted too, since a calculator that hands back the saved values agrees with every real cell.
+//! [`mod@aggregate`] adds reports up, [`refusal`] words why a file would not read, and [`names`] and [`mod@words`] are the spec's name lists and the
+//! rules for using them. `docs/cli.md`, "oracle", gives the parts of a report and both salts.
 
 mod aggregate;
 mod control;
@@ -27,9 +15,6 @@ mod file;
 mod names;
 mod refusal;
 mod score;
-mod sha256;
-pub(crate) use sha256::sha256_hex;
-
 mod words;
 
 use std::path::Path;
@@ -66,8 +51,7 @@ pub(crate) fn cell_word(name: &str) -> &'static str {
 pub(crate) fn section_word(name: &str) -> &'static str {
     words::section_name_word(name)
 }
-#[cfg(test)]
-mod tests;
+
 pub fn run(args: OracleArgs) -> Result<(), Failure> {
     if args.aggregate {
         return aggregate_reports(&args);
@@ -221,3 +205,7 @@ fn aggregate_reports(args: &OracleArgs) -> Result<(), Failure> {
     }
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "../../../unit-tests/apps/diacraft-cli/src/oracle/tests.rs"]
+mod tests;

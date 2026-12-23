@@ -1,14 +1,14 @@
-//! A `SETF` call dropped past the caps is said in the status bar (`docs/editing-commands.md`: the effects past the cap
+//! A `SETF` call dropped past the caps is said in the status bar (`docs/commands/sheet.md`: the effects past the cap
 //! "are dropped with a note").
 //!
-//! The engine counts the calls and says them in the edit's answer (`crates/engine/tests/it/setf_edit.rs`); what these tests hold is the window's part: every command it runs, the
+//! The engine counts the calls and says them in the edit's answer (`integration-tests/crates/engine/it/sheetview/setf_edit.rs`); what these tests hold is the window's part: every command it runs, the
 //! ShapeSheet window's commit included, puts the words in the status bar, and the next thing done takes them away.
 
 use diacraft_doc::RowKey;
 use diacraft_testkit::build::ShapeBuilder;
 use serde_json::json;
 
-use crate::sheet_window::{one_page, window_on};
+use crate::sheet::sheet_window::{one_page, window_on};
 
 /// A shape with a counter: `Tick` adds `Step` to `N`, which it reads, each time it is worked out, so each write works it out again; `Other` is read by nobody.
 fn counter() -> ShapeBuilder {

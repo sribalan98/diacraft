@@ -1,12 +1,22 @@
+//! What `changes_between_with` remembers from one call to the next: a page whose shapes were indexed by `ID` (`index_shapes`) within the size the index allows (two of one list alike are told apart by their order), so that a copy of it that holds the same `ID`s in the same places is one too, without the pass.
+
+use std::sync::Arc;
+
+use diacraft_doc::{MAX_SHAPE_DEPTH, Page, ShapeList};
+
+use super::index_shapes;
+
 /// What `changes_between_with` remembers from one call to the next: a page whose shapes were indexed by `ID` (`index_shapes`) within the size the index allows (two of one list
 /// alike are told apart by their order), so that a copy of it that holds the same `ID`s in the same places is one too, without the pass.
 #[derive(Debug, Default)]
 pub(crate) struct KnownShapes {
+    pub(super) indexed: Option<Arc<Page>>,
 }
 
 impl KnownShapes {
     /// Whether `page`'s shapes are as `index_shapes` wants them (an index is made of them: the tree is within its size): by the page it remembers where the two hold the
     /// same `ID`s in the same places, and otherwise by the pass. Remembers `page` when it is.
+    pub(super) fn covers(&mut self, page: &Arc<Page>) -> bool {
         if let Some(known) = &self.indexed
             && (Arc::ptr_eq(known, page) || same_ids(&known.shapes, &page.shapes, 0))
         {
@@ -45,4 +55,3 @@ fn same_ids(old: &ShapeList, new: &ShapeList, depth: usize) -> bool {
     }
     true
 }
-

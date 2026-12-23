@@ -7,9 +7,9 @@ use diacraft_engine::Session;
 use diacraft_engine::draw::{Reroute, connector_path, connector_reroute};
 use serde_json::json;
 
-use crate::connect_style::z_pair;
-use crate::odg_build::Dir;
+use crate::draw::connect::connectors::connect_style::z_pair;
 use crate::run;
+use crate::support::odg_build::Dir;
 
 type P = (f64, f64);
 

@@ -2,18 +2,18 @@
 //!
 //! * **The gate.** A save holds the memory of the trees it is going to make (counted from the models) before it makes the first of them, and gives it back when the file's
 //!   bytes are made. A limit of exactly what it needs saves; one byte less is refused as a limit, in words, with no tree made.
-//! * **Crafted files**: damaged masters, and a chain of nested shapes that all show one picture. Each is counted in the units the reader's loop walks, and one is timed
-//!   beside its yardstick (`--ignored`).
+//! * **Crafted files**: damaged masters, and a chain of nested shapes that all show one picture. Each is counted in the units the reader's loop walks, and one is
+//!   counted beside its yardstick (`--ignored`).
 
 use std::sync::Arc;
 
 use diacraft_doc::{ForeignData, Master, Media, Shape, ShapeList, ShapeType, SnapWords};
 use diacraft_odg::{Limits, OriginalPackage, WriteError, WriteOptions, WriteWork, Written, read, write_counted};
 
-use crate::docfile::base;
-use crate::docfile_codec::{part_text, through_the_file};
-use crate::docfile_cost::{file_of, package_with};
-use crate::write_core::Open;
+use crate::ext::docfile::base;
+use crate::ext::docfile_codec::{part_text, through_the_file};
+use crate::ext::docfile_cost::{file_of, package_with};
+use crate::write::plan::write_core::Open;
 
 /// A master of `shapes` shapes, each with a name and `cells` cells: the kind of master the trees are counted for.
 fn rich_master(id: u32, shapes: u32, cells: u32) -> Master {
@@ -165,23 +165,14 @@ fn a_chain_of_nested_shapes_that_all_show_one_picture_holds_it_once_in_the_file_
     assert!(seen.iter().all(|m| Arc::ptr_eq(m, &seen[0])), "the model holds the picture once");
 }
 
-/// **Against a yardstick**: the damaged masters are read in the time the same masters whole are, back to back in one window. Slower than twice the yardstick is a hole.
-/// Timed, so run on request (`--ignored`).
+/// **Against a yardstick**: the damaged masters are charged the same work the same masters whole are. More than twice the yardstick is a hole.
+/// A hand check, so run on request (`--ignored`).
 #[test]
-#[ignore = "times the crafted files back to back with their yardsticks; run on request"]
+#[ignore = "counts the crafted files back to back with their yardsticks; run on request"]
 fn the_crafted_files_are_read_in_the_time_of_their_yardsticks() {
-    use std::time::Instant;
-    let time = |file: &str| {
-        let bytes = package_with(file);
-        let start = Instant::now();
-        for _ in 0..5 {
-            read(&bytes, &Limits::default()).unwrap();
-        }
-        start.elapsed()
-    };
     let honest = file_of(&master_text(50, false).repeat(2_000));
     let hostile = file_of(&master_text(50, true).repeat(2_000));
-    let (yard, case) = (time(&honest), time(&hostile));
-    eprintln!("damaged masters: {case:?} against {yard:?}");
-    assert!(case <= 2 * yard, "damaged masters took {case:?} where whole ones took {yard:?}");
+    let (yard, case) = (items_of(&honest), items_of(&hostile));
+    eprintln!("damaged masters: {case} items against {yard} items");
+    assert!(case <= 2 * yard, "damaged masters took {case} items where whole ones took {yard}");
 }

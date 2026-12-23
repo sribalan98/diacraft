@@ -134,10 +134,6 @@ impl SynthFont {
         self
     }
 
-    /// Add a glyph for each character of `chars` that is a picture whose outline is two contours of one point each, at the corners of its
-    /// box: a path with points and no area, as the glyphs of a colour emoji face on a Mac are. The renderer fills
-    /// such an outline with nothing.
-
     /// Add the printable ASCII characters with one advance.
     pub fn ascii(self, advance: u16) -> SynthFont {
         let all: String = (0x20u8..0x7F).map(char::from).collect();
@@ -153,6 +149,7 @@ impl SynthFont {
     }
 
     /// The glyph id the face gives `ch`, or 0: ids follow the order of [`SynthFont::glyphs`] from 1, sorted by character.
+    #[expect(clippy::cast_possible_truncation, reason = "OpenType glyph ids are u16 and the test face has few glyphs")]
     pub fn gid(&self, ch: char) -> u16 {
         let mut chars: Vec<char> = self.glyphs.iter().map(|g| g.ch).collect();
         chars.sort_unstable();
@@ -199,6 +196,7 @@ impl SynthFont {
     }
 
     /// A `GSUB` table with one `liga` lookup: for each ligature, the two letters become its glyph.
+    #[expect(clippy::cast_possible_truncation, reason = "OpenType GSUB table offsets and counts are u16 and the test face is small")]
     fn gsub(&self, glyphs: &[GlyphSpec]) -> Vec<u8> {
         let gid = |c: char| glyphs.iter().position(|g| g.ch == c).map_or(0, |i| i as u16 + 1);
         // Ligature sets keyed by the first letter's glyph, in glyph order (a coverage table is sorted).
@@ -250,6 +248,7 @@ impl SynthFont {
         t
     }
 
+    #[expect(clippy::cast_possible_truncation, reason = "OpenType loca offsets are u32 and glyph box coordinates are i16")]
     fn glyf_and_loca(&self, all: &[&GlyphSpec]) -> (Vec<u8>, Vec<u8>) {
         let (mut glyf, mut loca) = (Vec::new(), Vec::new());
         for g in all {
@@ -288,6 +287,7 @@ impl SynthFont {
         t
     }
 
+    #[expect(clippy::cast_possible_truncation, reason = "OpenType hhea counts are u16 and the test face is small")]
     fn hhea(&self, all: &[&GlyphSpec]) -> Vec<u8> {
         let mut t = Vec::new();
         t.extend_from_slice(&0x0001_0000u32.to_be_bytes());
@@ -305,6 +305,7 @@ impl SynthFont {
         t
     }
 
+    #[expect(clippy::cast_sign_loss, reason = "OpenType OS/2 usWinAscent is a non-negative u16")]
     fn os2(&self, glyphs: &[GlyphSpec]) -> Vec<u8> {
         let mut t = Vec::new();
         let push16 = |t: &mut Vec<u8>, v: i16| t.extend_from_slice(&v.to_be_bytes());
@@ -356,6 +357,7 @@ impl SynthFont {
         t
     }
 
+    #[expect(clippy::cast_possible_truncation, reason = "OpenType name table lengths and offsets are u16 and the test names are short")]
     fn name(&self) -> Vec<u8> {
         let full = format!("{} {}", self.family, self.style);
         let dashed = full.replace(' ', "-");
@@ -382,6 +384,7 @@ impl SynthFont {
         t
     }
 
+    #[expect(clippy::cast_possible_truncation, reason = "OpenType kern table lengths and counts are u16 and the test pairs are few")]
     fn kern_table(&self, glyphs: &[GlyphSpec]) -> Vec<u8> {
         let gid = |c: char| glyphs.iter().position(|g| g.ch == c).map_or(0, |i| i as u16 + 1);
         let mut pairs: Vec<(u16, u16, i16)> = self.kern.iter().map(|(a, b, v)| (gid(*a), gid(*b), *v)).collect();
@@ -450,6 +453,7 @@ fn point_glyph(advance: u16, top: i16) -> Vec<u8> {
 /// An `sbix` table of one strike, 20 pixels to the em at 72 pixels to the inch, in which each glyph that has a picture holds a `png `
 /// record. The record's data is the eight bytes of the PNG signature and nothing more: no reader here decodes a picture, and the test
 /// face is ours, made in code (no picture of any real font).
+#[expect(clippy::cast_possible_truncation, reason = "OpenType sbix offsets are u32 and the test strikes are small")]
 fn sbix(all: &[&GlyphSpec]) -> Vec<u8> {
     const SIGNATURE: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
     // The strike's header: its size and resolution, then an offset for every glyph and one past the last, from the strike's start.
@@ -483,6 +487,7 @@ fn hmtx(all: &[&GlyphSpec]) -> Vec<u8> {
     all.iter().flat_map(|g| g.advance.to_be_bytes().into_iter().chain([0, 0])).collect()
 }
 
+#[expect(clippy::cast_possible_truncation, reason = "OpenType maxp numGlyphs is u16 and the test face has few glyphs")]
 fn maxp(glyph_count: usize, contours: u16) -> Vec<u8> {
     let mut t = Vec::new();
     t.extend_from_slice(&0x0001_0000u32.to_be_bytes());
@@ -494,6 +499,7 @@ fn maxp(glyph_count: usize, contours: u16) -> Vec<u8> {
 }
 
 /// A format 12 cmap, platform 3 encoding 10, one group a character.
+#[expect(clippy::cast_possible_truncation, reason = "OpenType cmap format 12 lengths and glyph ids are u32 and the test face is small")]
 fn cmap(glyphs: &[GlyphSpec]) -> Vec<u8> {
     let mut t = Vec::new();
     t.extend_from_slice(&0u16.to_be_bytes());
@@ -523,6 +529,7 @@ fn checksum(data: &[u8]) -> u32 {
 }
 
 /// The font file for these tables, sorted by tag, each padded to four bytes.
+#[expect(clippy::cast_possible_truncation, reason = "OpenType table directory counts are u16 and offsets and lengths u32")]
 fn assemble(mut tables: Vec<([u8; 4], Vec<u8>)>) -> Vec<u8> {
     tables.sort_by_key(|(tag, _)| *tag);
     let n = tables.len() as u16;

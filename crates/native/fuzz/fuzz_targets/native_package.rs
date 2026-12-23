@@ -47,7 +47,7 @@ fn seed() -> Vec<u8> {
         bytes: Arc::from(b"check the margins".to_vec()),
     };
     doc.parts = diacraft_doc::SharedVec::from_vec(vec![Arc::new(held), Arc::new(extra)]);
-    // With the picture of the first page (GATE.b94e.F1): a save of a package that changed nothing copies it.
+    // With the picture of the first page: a save of a package that changed nothing copies it.
     let preview = [&[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A][..], b"first page"].concat();
     write(&doc, &State::default(), None, &WriteOptions { preview: Some(preview), ..WriteOptions::default() }).expect("the seed is written").bytes
 }

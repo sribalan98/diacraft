@@ -1,3 +1,9 @@
+//! Kani proof of what the CSV writer takes for a plain number (`is_plain_number`), for **every** text of six bytes: it holds one digit or
+//! more, at most one point, signs only at its start or after the `e` of an exponent, and nothing else. `csv_write/kani_proofs.rs` proves the guard
+//! that asks it (`would_run`).
+
+use super::*;
+
 /// `is_plain_number` for **every** text of six bytes: never a panic, and a plain number holds a digit and nothing but digits, signs, a point and `e` or `E`, with a
 /// sign only first or after the `e`.
 #[kani::proof]

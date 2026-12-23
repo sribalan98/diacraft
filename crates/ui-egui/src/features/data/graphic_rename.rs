@@ -1,8 +1,8 @@
-//! The Rename Data Graphic dialog (census): Rename... in a data graphic tile's menu of the Data Graphics gallery opens it, `window.renameDataGraphic` is its command.
+//! The Rename Data Graphic dialog: Rename... in a data graphic tile's menu of the Data Graphics gallery opens it, `window.renameDataGraphic` is its command.
 //!
 //! The dialog is titled **Rename Data Graphic**. Its **Name** box holds the current name, selected, with the keyboard; the buttons are **Help** (the data graphics topic), **OK** and
-//! **Cancel**. OK sends one `data_graphic.rename` (the undo step "Rename Data Graphic"), Cancel and Escape send nothing. What the census did not read, an empty name or a name another master
-//! has, is as built (provisional): the engine refuses it in words and the dialog stays open with the words under the box.
+//! **Cancel**. OK sends one `data_graphic.rename` (the undo step "Rename Data Graphic"), Cancel and Escape send nothing. An empty name or a name another master
+//! has is provisional, since what the reference does there is not read: the engine refuses it in words and the dialog stays open with the words under the box.
 
 use diacraft_engine::draw::data_graphic::definition;
 use diacraft_engine::{EngineError, Result, shown};
@@ -10,15 +10,16 @@ use egui::{Context, Id, Key, Modifiers, RichText, TextEdit, vec2};
 use serde_json::json;
 
 use crate::app::DiacraftApp;
-use crate::insert_links::heading;
-use crate::shape_data::words;
-use crate::theme::{self, Tokens, size};
+use crate::dialogs::shape_data::words;
+use crate::insert::links::heading;
+use crate::window::theme::{self, Tokens, size};
+
 /// The frames the Name box asks for the keyboard after the dialog opens or a refusal is shown.
 const FOCUS_FRAMES: u8 = 4;
 
 /// The Rename Data Graphic dialog while it is open.
 #[derive(Clone, Debug)]
-pub struct RenameDialog {
+pub(crate) struct RenameDialog {
     /// The data graphic being renamed, as the drawing names it.
     from: String,
     /// The name in the box.
@@ -110,7 +111,7 @@ impl DiacraftApp {
             }
             ui.add_space(10.0);
             ui.horizontal(|ui| {
-                crate::widgets::dialog_help(ui, "rename_data_graphic", None);
+                crate::window::widgets::dialog_help(ui, "rename_data_graphic", None);
                 for (label, key, is_ok) in [("OK", "dgrename.ok", true), ("Cancel", "dgrename.cancel", false)] {
                     let button = ui.add(egui::Button::new(RichText::new(label).font(theme::font(size::LABEL))).min_size(vec2(84.0, 26.0)));
                     seen.push((key.to_owned(), button.rect, true));
@@ -120,7 +121,7 @@ impl DiacraftApp {
                 }
             });
         });
-        crate::ask::keep_centred(ctx, modal.response.rect);
+        crate::dialogs::ask::keep_centred(ctx, modal.response.rect);
         for (name, rect, enabled) in seen {
             self.note(name, rect, enabled);
         }
@@ -135,10 +136,9 @@ impl DiacraftApp {
             ctx.request_repaint();
         }
     }
+}
 
 /// The box's `Id`: the text typed lives under it between frames.
 fn name_id() -> Id {
     Id::unique("rename_data_graphic_name")
-}
-
 }

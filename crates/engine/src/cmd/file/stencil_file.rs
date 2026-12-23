@@ -1,4 +1,4 @@
-//! A stencil file as a document of the session, and the save of the stencil that is the active document (`stencil.edit`, `stencil.save`, `stencil.save_as`; -7, -8).
+//! A stencil file as a document of the session, and the save of the stencil that is the active document (`stencil.edit`, `stencil.save`, `stencil.save_as`).
 //!
 //! A stencil is edited as the document its file reads as, so that a save splices into the file as a drawing's does: a `.vssx` or `.vssm` keeps the parts DiaCraft does not read, and a
 //! `.diacraft-stencil` is written from the model and copies what did not change. The reads are `file.open`'s, within the reader's limits and under a brief reservation of the room.
@@ -10,7 +10,7 @@ use diacraft_native::Kind as NativeKind;
 use diacraft_vsdx::{Kind, check_extension};
 use serde_json::Value;
 
-use super::{Form, Loaded, Options, Why, load_for_read, make_save_in_form, read_package_as_read, refused_save, save_to};
+use super::{Loaded, Options, Why, load_for_read, read_package_as_read, refused_save, save_to};
 use crate::Session;
 use crate::error::{Result, bad, cannot_open, failed};
 use crate::file::{FileStamp, OpenFile, resolved_link};
@@ -64,7 +64,7 @@ fn read_native(s: &Session, cmd: &str, path: &Path, loaded: Loaded) -> Result<As
         .with_target(resolved_link(path))
         .with_content_stamp(opened.state.content_stamp)
         .with_model_bytes(model_bytes)
-        .with_native(NativeState::new(kind, opened.decoded));
+        .with_native(NativeState::new(kind, opened.decoded, opened.room));
     Ok(AsDocument { state: State::read_from(Arc::new(doc), source), stamp, warnings })
 }
 
@@ -114,7 +114,7 @@ pub(in crate::cmd) fn save_active(s: &mut Session, cmd: &str, force: bool) -> Re
 /// In words: the name is no stencil type, the file cannot be written, or the stencil is the file of another that is open.
 pub(in crate::cmd) fn save_active_as(s: &mut Session, cmd: &str, path: &Path, force: bool) -> Result<Value> {
     check_stencil_type(cmd, path)?;
-    make_save_in_form(s, cmd, path, true, force, Options::default(), Form::default())?.commit(s, cmd)
+    save_to(s, cmd, path, true, force, Options::default())
 }
 
 /// Whether the name of `path` is one of a stencil's types, or the words that say what a stencil is saved as: `.diacraft-stencil`, `.vssx` and `.vssm`. An OpenDocument name and a

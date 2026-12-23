@@ -1,10 +1,18 @@
 //! Reading a display list back: what each path item is, where it lies, and what clips it.
 
+#![allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_precision_loss,
+    reason = "a test colour is a byte of a channel rounded and clamped to 0 to 255"
+)]
+
 use diacraft_metafile::{Drawn, Item, Paint, Path, Picture, RadialPaint, Seg};
 
 pub const BLUE: [u8; 4] = [0, 0, 255, 255];
 pub const RED: [u8; 4] = [255, 0, 0, 255];
 pub const GREEN: [u8; 4] = [0, 255, 0, 255];
+
 /// A path item as the tests ask about it.
 #[derive(Clone, Debug)]
 pub struct Ink {
@@ -84,7 +92,6 @@ pub fn near(a: f64, b: f64) -> bool {
 pub fn bbox_is(got: [f64; 4], want: [f64; 4]) -> bool {
     got.iter().zip(want.iter()).all(|(a, b)| near(*a, *b))
 }
-
 
 /// The bounding box of a clip's single part.
 pub fn clip_bbox(pic: &Picture, clip: u32) -> Option<[f64; 4]> {

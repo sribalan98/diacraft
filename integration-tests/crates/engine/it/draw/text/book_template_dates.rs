@@ -12,8 +12,7 @@ use diacraft_testkit::package::{MasterSpec, PageSpec, VsdxBuilder, shape, shape_
 use serde_json::json;
 
 use crate::run;
-use crate::stencil_open::Dir;
-
+use crate::stencil::store::stencil_open::Dir;
 
 /// 2030-04-05 12:00 UTC: the session's clock for the vectors.
 const NOW: i64 = 1_901_620_800;
@@ -26,6 +25,7 @@ const OLD: &str = "2001-02-03";
 fn template_type() -> &'static str {
     diacraft_vsdx::Variant::from_extension("vstx").unwrap().content_type()
 }
+
 /// The whole `docProps/core.xml` of the template: `dcterms:modified` is 2001-02-03.
 fn core() -> &'static str {
     r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><dc:title>Book C7</dc:title><dcterms:created xsi:type="dcterms:W3CDTF">2000-01-02T03:04:05Z</dcterms:created><dcterms:modified xsi:type="dcterms:W3CDTF">2001-02-03T04:05:06Z</dcterms:modified></cp:coreProperties>"#
@@ -143,7 +143,7 @@ fn created(s: &Session) -> Option<&str> {
 fn entry(path: &str, name: &str) -> String {
     let bytes = std::fs::read(path).unwrap();
     if !name.starts_with('/') {
-        return crate::odg_build::part_of(&bytes, name);
+        return crate::support::odg_build::part_of(&bytes, name);
     }
     let package = Package::read(&bytes, &Limits::default()).unwrap();
     String::from_utf8(package.part(name).unwrap_or_else(|| panic!("no part {name}")).to_vec()).unwrap()

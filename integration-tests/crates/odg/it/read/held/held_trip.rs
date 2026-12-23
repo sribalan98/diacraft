@@ -10,8 +10,10 @@ use diacraft_container::xml::{El, Node, to_bytes};
 use diacraft_doc::Document;
 use diacraft_sheetxml::model::{Budget, MemBlobs, decode, encode};
 
-use crate::build::replace;
-use crate::drawing::Drawing;
+use crate::support::build::replace;
+use crate::support::drawing::Drawing;
+
+const NS_X: &str = r#" xmlns:x="urn:example:extension""#;
 
 /// What the encoded parts say: the strings of every element and attribute, and the pairs of each `attr` element.
 #[derive(Default)]
@@ -106,8 +108,6 @@ fn survives_bytes(bytes: &[u8], probes: &[Probe]) {
     }
     assert!(lost.is_empty(), "the model does not hold, and the codec does not write: {lost:?}");
 }
-
-const NS_X: &str = r#" xmlns:x="urn:example:extension""#;
 
 fn with_x(mut d: Drawing) -> Drawing {
     d.ns.push_str(NS_X);
@@ -264,7 +264,7 @@ fn package_with(d: &Drawing, content: &[(&str, &str)], styles: &[(&str, &str)]) 
         st = st.replacen(from, to, 1);
     }
     let files = replace(replace(d.files(), "content.xml", c.into_bytes()), "styles.xml", st.into_bytes());
-    crate::build::package(crate::build::DRAWING, files)
+    crate::support::build::package(crate::support::build::DRAWING, files)
 }
 
 fn plain() -> Drawing {
@@ -364,7 +364,7 @@ fn the_markup_of_a_shape_a_page_and_a_frame_comes_through_the_codec() {
     );
 }
 
-/// Controls (2): the other style families, the definitions the common styles name, the generator, the settings and the roots, as and 3 hold them.
+/// Controls (2): the other style families, the definitions the common styles name, the generator, the settings and the roots, as the reader holds them.
 #[test]
 fn the_documents_own_data_comes_through_the_codec() {
     let d = with_x(
@@ -392,7 +392,7 @@ fn the_documents_own_data_comes_through_the_codec() {
     );
 }
 
-/// The same values on an **automatic** style of a shape, which holds on the shape: the control of the common styles' tests above.
+/// The same values on an **automatic** style of a shape, which the reader holds on the shape: the control of the common styles' tests above.
 #[test]
 fn the_values_of_a_shapes_own_style_come_through_the_codec() {
     let d = Drawing::a4()
@@ -475,5 +475,18 @@ fn an_empty_paragraph_with_attributes_and_an_empty_heading_come_through_the_code
     survives(
         &shape_with(r##"<text:p text:style-name="Pe" text:class-names="EmptyClassTok"/><text:h text:outline-level="3"/>"##),
         &[Probe::Any("EmptyClassTok"), Probe::Any("text:h")],
+    );
+}
+
+/// What stands in a list, in an item of a list and in a date field and is no paragraph, no list and no character: a child of another program's, and OpenDocument's own soft page break.
+#[test]
+fn the_other_children_of_a_list_an_item_and_a_field_come_through_the_codec() {
+    let list = concat!(
+        r##"<text:list><x:lk k="ListKidTok"/><text:list-item><x:ik k="ItemKidTok"/><text:soft-page-break/><text:p>one"##,
+        r##"<text:date text:date-value="2026-01-02">2026<x:dk k="DateKidTok"/></text:date></text:p></text:list-item></text:list>"##
+    );
+    survives(
+        &with_x(shape_with(list)),
+        &[Probe::Any("ListKidTok"), Probe::Any("ItemKidTok"), Probe::Any("text:soft-page-break"), Probe::Any("DateKidTok")],
     );
 }

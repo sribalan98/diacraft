@@ -1,31 +1,15 @@
-//! The shapes a layout, an auto-space or a move off the page breaks works on, read from a page with every count checked before anything is made of it.
+//! The shapes a layout, an auto-space or a move off the page breaks works on, every count checked before anything is made
+//! (`docs/commands/diagrams.md`, ours). A shape is one at the top of the page that is no guide and not
+//! one-dimensional, and a connector one there with a glued end. A shape on a locked layer and one that moves with another (a
+//! container's member, a callout: `callouts::followers`; a data graphic by its own place formulas) stay out of the graph. Auto Space
+//! reads the joined shapes or a selection's chains, each with its data graphic ([`read_autospace`]), Auto Align the same
+//! ([`read_alignment`]), Rotate Diagram the joined shapes and links ([`read_diagram`]).
 //!
-//! **What is in the scope** (ours: only "the selected part of the diagram, or the whole page when nothing is selected"):
-//!
-//! * **a shape** is a shape at the top of the page's list that is not a guide and not one-dimensional. A group is one shape. A shape named that is inside a group is
-//!   not (the group is the shape that moves), and is counted in [`Scope::inside_groups`] so that the answer can say it;
-//! * **a connector** is a one-dimensional shape at the top of the page that a `Connect` row glues an end of. One whose ends are both glued to shapes of the scope
-//!   (or to a shape inside one) joins them in the graph. On a page, every connector of the page is routed again; on a selection, the connectors glued to the shapes
-//!   selected are;
-//! * **left where they are**: a shape on a locked layer (the rule, applied to the shapes a layout does not name: the layers' Lock "stops shapes on the
-//!   layer from being selected, moved or edited"), and a shape that **moves with another** of the scope (a member of a container and a callout tied to a shape: the
-//!   shape they follow is the one laid out, and they go along, `callouts::followers`; a data graphic follows the shape it shows by its own place formulas).
-//!   None of these is in the graph, and the locked ones are listed in the answer;
-//! * **Auto Space** ([`read_autospace`]): with nothing selected it keeps only the shapes that a connector joins to another shape (the owner's ruling of 2026-11-29 on Q10), so a
-//!   page of loose shapes has none. A selection that holds a joined shape is read as **the chains of its joined shapes**: those shapes and every shape joined to them through
-//!   connectors, directly or through other shapes, selected or not, and the loose shapes selected with them are left out ((ii), the owner's ruling of 2026-11-29 on Q30). A
-//!   selection that holds no joined shape is read as it is named (iii). Auto Space measures each shape **together with its data graphic** (the owner's
-//!   ruling of 2026-11-29 on Q14, [`Piece::extent`]), and says how the gaps close ([`Closing`]). Re-Layout Page and Move off Page Breaks read the whole page and each shape's own box as before;
-//! * **Auto Align** ([`read_alignment`]) reads what Auto Space reads, with the joined shapes on a locked layer as well (they stay, and the shapes joined to them line up with them), and
-//!   the connectors that join two of them, from the begin of each to its end, with where its two ends are glued;
-//! * **Rotate Diagram** ([`read_diagram`]) reads the shapes of the page that a connector joins to another shape, selected or not, and the links between them from the begin of each
-//!   connector to its end (`turn.rs`).
-//!
-//! **What it costs.** One pass over the page's top list (at most [`MAX_PAGE_SHAPES`] shapes) and one over its `Connect` rows (at most [`MAX_GLUE_ROWS`]), one walk of the
-//! page for the shapes it must find by `ID` (a selection, the connectors of a selection, the shapes inside groups that a connector is glued to), and the callouts'
-//! and containers' one walk. Auto Space on a selection reads the page's top list once more, for the connectors that join the chains, and walks the chains once (each joined pair
-//! once), and so does Auto Align, selected or not. Rotate Diagram reads it twice more at most: for the links, and, where a selection turns, for the shapes that stay ([`staying_boxes`]). A page over a count is **refused in
-//! words** before any list of it is made.
+//! **Cost.** One pass over the top list (at most [`MAX_PAGE_SHAPES`]) and one over the `Connect` rows (at most [`MAX_GLUE_ROWS`]), one walk for the
+//! shapes found by `ID` and the followers' walk, and for Auto Space, Auto Align and Rotate Diagram ([`staying_boxes`]) the top list once or twice
+//! more. A page over a count is refused in words first.
+
+mod alignment;
 
 use std::collections::{HashMap, HashSet};
 
@@ -38,9 +22,6 @@ use super::super::read::Reader;
 use super::super::route::P;
 use super::super::scan;
 use super::super::{MAX_ROUTED_PER_EDIT, Problem};
-
-mod alignment;
-
 pub(super) use alignment::{Alignment, read_alignment};
 
 /// The most shapes a layout lays out at once.
@@ -96,7 +77,7 @@ pub(super) struct Scope {
     pub followers: usize,
 }
 
-/// How Auto Space closes the gaps between the groups of its scope (the owner's ruling of 2026-11-29 on Q30). The first group stays in every case.
+/// How Auto Space closes the gaps between the groups of its scope. The first group stays in every case.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) enum Closing {
     /// (i) Nothing selected: a gap of at most [`LINE`](super::spacing::LINE) times the spacing closes, the boundary included, and a wider gap is kept.
@@ -169,7 +150,7 @@ pub(super) fn read(doc: &Document, page: u32, ids: Option<&[u32]>) -> Result<Sco
     read_with(doc, page, &ends, Tops { list, inside_groups, whole_page: ids.is_none() }, Keep::All, false)
 }
 
-/// Reads the scope of Auto Space and how its gaps close (the owner's ruling of 2026-11-29 on Q30):
+/// Reads the scope of Auto Space and how its gaps close:
 ///
 /// * `ids` `None`: only the shapes of the page that a connector **joins to another shape** ([`joined`]), so a page of loose shapes gives an empty scope, which moves
 ///   nothing; the gaps close up to the line ([`Closing::UpToLine`], (i));
@@ -481,7 +462,7 @@ fn piece_of(reader: &Reader<'_>, id: u32, at: ShapeRef) -> Option<Piece> {
     Some(Piece { id, at, centre: ((lo.0 + hi.0) / 2.0, (lo.1 + hi.1) / 2.0), size: (hi.0 - lo.0, hi.1 - lo.1), with_graphic: None })
 }
 
-/// Joins to the box of each shape of `nodes` the box of its data graphic (the owner's ruling of 2026-11-29 on Q14), into [`Piece::with_graphic`]. A design graphic is a
+/// Joins to the box of each shape of `nodes` the box of its data graphic, into [`Piece::with_graphic`]. A design graphic is a
 /// group at the top of the page that says it is one (`data_graphic::is_graphic`), tied to the shape its `User.DiaCraftDataHost` names; a graphic of a shape inside
 /// a group gives its box to that group. A data graphic of a definition is the members its shape holds, which give their boxes to the shape at the top of the page that
 /// holds them. The graphic stays out of the scope and follows its shape by its own formulas: only the box measured grows. A graphic whose box is not a number, or that names no shape
@@ -646,7 +627,5 @@ fn inside_groups(
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-}
+#[path = "../../../../../unit-tests/crates/engine/src/draw/relayout/scope/tests.rs"]
+mod tests;

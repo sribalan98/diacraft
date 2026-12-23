@@ -1,4 +1,5 @@
 //! What the tests of the spelling check share: synthetic dictionaries registered as bytes, so that no test reads the system's or the build's, and drawings made by code.
+#![deny(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::cast_precision_loss)]
 
 use diacraft_doc::lang::{self, Tag};
 use diacraft_engine::Session;
@@ -6,9 +7,9 @@ use diacraft_proof::{Load, Sources};
 use diacraft_testkit::package::{PageSpec, VsdxBuilder, shape_with};
 use serde_json::{Value, json};
 
-use crate::native_common::Dir;
 use crate::run;
-use crate::stencil_open::box_cells;
+use crate::stencil::store::stencil_open::box_cells;
+use crate::support::native_common::Dir;
 
 pub const PAGE_SHEET: &str = r#"<Cell N="PageWidth" V="8.5"/><Cell N="PageHeight" V="11"/>"#;
 
@@ -60,11 +61,13 @@ pub fn drawing(shapes: &str) -> (Session, Dir) {
 }
 
 /// The shapes `texts`, numbered from 1.
+#[expect(clippy::cast_possible_truncation, reason = "the test's shape lists are small")]
 pub fn texts(texts: &[&str]) -> String {
     texts.iter().enumerate().map(|(i, text)| shape(i as u32 + 1, "", text)).collect()
 }
 
 /// The words the walk stops at, from the first call to the end, with their places, and how many calls it took.
+#[expect(clippy::cast_possible_truncation, reason = "a page id and a shape id are whole numbers within u32")]
 pub fn walk(s: &mut Session, start: Value) -> Vec<(u32, u32, String)> {
     let mut found = Vec::new();
     let mut from = start;

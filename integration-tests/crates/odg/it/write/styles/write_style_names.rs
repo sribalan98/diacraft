@@ -1,4 +1,4 @@
-//! The review (`task-ODG.NEWSAVE-review.md`): the names a style sheet of the file is held by, a style sheet the model no longer has,
+//! The names a style sheet of the file is held by, a style sheet the model does not have,
 //! the cells of a style sheet the file's markup says nothing of, and the characters an `NCName` forbids. Every case saves a model, reads the bytes back with the
 //! reader and compares what came back with what went in, and saves again, which must be no edit.
 
@@ -7,9 +7,9 @@ use std::sync::Arc;
 use diacraft_doc::{Cell, CellName, Document, Links, Value};
 use diacraft_odg::{Limits, WriteError, Written, read};
 
-use crate::drawing::Drawing;
-use crate::write_core::{Open, custom, open, open_bytes, part, real};
-use crate::write_styles_new::style_sheet;
+use crate::support::drawing::Drawing;
+use crate::write::plan::write_core::{Open, custom, open, open_bytes, part, real};
+use crate::write::styles::write_styles_new::style_sheet;
 
 const PATH: &str = "DiaCraft/document.xml";
 
@@ -54,11 +54,11 @@ fn saves_again_as_no_edit(o: &Open, saved: &Written) {
     assert!(!third.edited && third.bytes == saved.bytes, "nor is a save of the model the file reads as");
 }
 
-// ----: the name the file holds a style by ------------------------------------------------------------------------------------------
+// ---- the name the file holds a style by ------------------------------------------------------------------------------------------
 
-/// A style sheet `My Theme` the file holds as `My_20_Theme` is read with the `NameU` `My Theme` (the document file gives it back). **A shape relinked to it has the style the
-/// file holds as its parent**, `My_20_Theme`, and not `My Theme`, a name no style has (the review: the file was saved, read back with the root's links and a warning, and the save
-/// said nothing). A child style of it names it by the file's name too. The links read back from the file are the model's.
+/// A style sheet `My Theme` the file holds as `My_20_Theme` is read with the `NameU` `My Theme` (the document file gives it back). **A shape
+/// relinked to it has the style the file holds as its parent**, `My_20_Theme`, and not `My Theme`, a name no style has. A child style of it names it
+/// by the file's name too. The links read back from the file are the model's.
 #[test]
 fn a_parent_is_named_by_the_name_the_file_holds_the_style_by_and_not_by_the_nameu_the_document_file_restored() {
     let mut o = two_shapes();
@@ -108,8 +108,8 @@ fn a_second_style_that_would_be_written_under_the_name_the_file_holds_one_by_is_
     assert!(refusal(&o).contains("a new style sheet that is not an empty common style"));
 }
 
-/// What the save wrote the parents of is read back: a relink alone makes the file be read again and its links compared (the review's mutant M32 deleted the call that does it
-/// for the new style sheets, and nothing failed): the bytes read again are counted, and a save that writes no parent and no style sheet reads nothing again.
+/// What the save wrote the parents of is read back: a relink alone makes the file be read again and its links compared, so a call deleted for the new
+/// style sheets fails the count: the bytes read again are counted, and a save that writes no parent and no style sheet reads nothing again.
 #[test]
 fn a_save_that_writes_a_parent_or_a_style_sheet_reads_the_file_back_and_a_save_that_writes_none_does_not() {
     let mut o = two_shapes();
@@ -125,13 +125,13 @@ fn a_save_that_writes_a_parent_or_a_style_sheet_reads_the_file_back_and_a_save_t
     // A move is neither.
     let mut o = reopened(&relinked);
     let id = o.doc.pages.get(0).unwrap().shapes.get(0).unwrap().id;
-    crate::write_core::move_by(&mut o.doc, 0, id, 0.5, 0.0);
+    crate::write::plan::write_core::move_by(&mut o.doc, 0, id, 0.5, 0.0);
     let moved = real(&o.doc, &o.bytes, &o.index).unwrap();
     assert!(moved.edited);
     assert_eq!(moved.work.read_back_bytes, 0, "a save that writes no parent and no style sheet reads nothing again");
 }
 
-// ----: the characters of a name ----------------------------------------------------------------------------------------------------
+// ---- the characters of a name ----------------------------------------------------------------------------------------------------
 
 /// `ª`, `µ`, `²` and `½` are letters and digits to a program's `is_alphanumeric` and are no `NCName` characters (XML 1.0 gives a name neither the letters of the Latin-1
 /// block before U+00C0 nor the digit-like numbers): each is written `_`, its code point in upper-case hexadecimal and `_`, and the name is the one the reader keeps. Letters of
@@ -158,7 +158,7 @@ fn the_characters_an_ncname_forbids_that_a_program_calls_letters_and_digits_are_
     saves_again_as_no_edit(&o, &saved);
 }
 
-// ----: a style sheet the model no longer has -----------------------------------------------------------------------------------------
+// ---- a style sheet the model no longer has -----------------------------------------------------------------------------------------
 
 /// A drawing saved with a style sheet added and a shape on it, and the model as an undo leaves it: the style sheet gone and the shape on the root. The save takes the empty
 /// common style out of `office:styles` and the shape's parent out of its style; the document file holds no entry for it; the file reads with the style sheets the model has;
@@ -185,7 +185,7 @@ fn a_style_sheet_the_model_no_longer_has_is_taken_out_of_the_file_with_its_entry
     assert!(!part(&second.bytes, "content.xml").contains("Theme"), "and no shape names it");
     // The document file held nothing but that entry: it goes with its manifest row (the model carries nothing else).
     assert!(
-        !crate::write_core::has_part(&second.bytes, PATH) || !part(&second.bytes, PATH).contains("Theme"),
+        !crate::write::plan::write_core::has_part(&second.bytes, PATH) || !part(&second.bytes, PATH).contains("Theme"),
         "and the document file holds no entry for it"
     );
     let (back, report) = read(&second.bytes, &Limits::default()).unwrap();
@@ -244,7 +244,7 @@ fn a_style_sheet_that_cannot_be_taken_out_of_the_file_is_refused_in_words_that_n
     assert!(refusal(&none).contains("taken back by an undo"));
 }
 
-// ----: the cells of a style sheet the file's markup says nothing of -------------------------------------------------------------
+// ---- the cells of a style sheet the file's markup says nothing of -------------------------------------------------------------
 
 /// A LibreOffice save keeps an empty common style and drops the document file: the `Theme` style is in the file with no cell. **Its sheet may be filled in again**: the document
 /// file carries the cells as it does for a style the save adds, the file reads back with them, and a second save is no edit. A style whose markup holds a property still may not
@@ -304,9 +304,9 @@ fn the_cells_of_an_empty_common_style_the_file_holds_are_carried_by_the_document
     assert!(refusal(&root).contains("a change of"));
 }
 
-// ----: what the review's mutants left alive ------------------------------------------------------------------------------------------
+// ---- what the mutants left alive ----------------------------------------------------------------------------------------------------
 
-/// M13 (`style_entries`' `entry ||`): a new style sheet whose `NameU` is not the name R11 writes and which holds no cell has an entry of the document file for its `NameU`
+/// A new style sheet whose `NameU` is not the name R11 writes and which holds no cell has an entry of the document file for its `NameU`
 /// alone. The entry is written, the `NameU` is read back, and the second save is no edit. (With the condition gone the entry was left out, and the only thing that stopped
 /// the save was the check of the bytes made.)
 #[test]
@@ -329,7 +329,7 @@ fn a_style_sheet_with_no_cell_whose_nameu_is_not_its_file_name_has_an_entry_for_
     saves_again_as_no_edit(&o, &saved);
 }
 
-/// M17 (`plan`'s `!style.passthrough.is_empty()`), closed: a new style sheet that keeps a node of the model's has a place to say it, DiaCraft's document file, and is saved
+/// A new style sheet that keeps a node of the model's has a place to say it, DiaCraft's document file, and is saved
 /// with the node, which a read gives back.
 #[test]
 fn a_new_style_sheet_that_keeps_a_node_is_saved_and_the_node_is_read_back() {
@@ -346,7 +346,7 @@ fn a_new_style_sheet_that_keeps_a_node_is_saved_and_the_node_is_read_back() {
     assert_eq!(theme.raw.get("IsCustomName"), Some("1"), "and so does the attribute");
 }
 
-/// M33 (`names_by_id`'s charge): the names a parent is written with are made for each style sheet, and the save counts them: a drawing of 200 more style sheets costs 200 more
+/// The names a parent is written with are made for each style sheet, and the save counts them: a drawing of 200 more style sheets costs 200 more
 /// steps when a shape's parent changes than when a shape moves (on top of the two looks at the style sheets that every save of a model with styles makes).
 #[test]
 fn the_names_of_the_style_sheets_a_parent_is_written_with_are_counted_by_the_sheet() {
@@ -359,7 +359,7 @@ fn the_names_of_the_style_sheets_a_parent_is_written_with_are_counted_by_the_she
     };
     let moved = |mut o: Open| {
         let id = o.doc.pages.get(0).unwrap().shapes.get(0).unwrap().id;
-        crate::write_core::move_by(&mut o.doc, 0, id, 0.5, 0.0);
+        crate::write::plan::write_core::move_by(&mut o.doc, 0, id, 0.5, 0.0);
         real(&o.doc, &o.bytes, &o.index).unwrap().work.cells_compared
     };
     let with_names = relinked(with_styles) - moved(open(&drawing));
@@ -373,7 +373,7 @@ fn the_names_of_the_style_sheets_a_parent_is_written_with_are_counted_by_the_she
     assert!(with_names >= few + 199, "200 more style sheets cost {with_names} against {few}: the names are counted for each");
 }
 
-/// M34 (`put_common_styles`' charges): each attribute a new style sheet's element is written with is charged: the name and the family, the display name and the parent, so
+/// Each attribute a new style sheet's element is written with is charged: the name and the family, the display name and the parent, so
 /// that a save of a hundred of them is held to the most attributes a save writes.
 #[test]
 fn the_attributes_of_the_elements_of_new_style_sheets_are_charged_each() {
@@ -400,7 +400,7 @@ fn the_attributes_of_the_elements_of_new_style_sheets_are_charged_each() {
 /// the save of a drawing that is themed reads the file once when it puts a shape on the theme, and not when it puts one on none.
 #[test]
 fn a_new_shape_on_a_style_sheet_the_file_holds_is_read_back_and_one_on_the_root_is_not() {
-    use crate::write_new::{push_shape, rectangle};
+    use crate::write::shapes::write_new::{push_shape, rectangle};
     let mut o = two_shapes();
     let n = u32::try_from(o.doc.styles.len()).unwrap();
     o.doc.styles.push(Arc::new(style_sheet(n, "Theme", 0)));

@@ -1,3 +1,5 @@
+//! The type of a column: one of the eight Shape Data types, by the numbers of the `Type` cell.
+
 /// The type of a column: one of the eight Shape Data types, by the numbers of the `Type` cell. A linked field takes its column's type.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ColumnType {
@@ -68,4 +70,3 @@ impl ColumnType {
         matches!(self, ColumnType::Number | ColumnType::Duration | ColumnType::Currency)
     }
 }
-

@@ -2,9 +2,12 @@
 //! 31 threads. The pages and masters of these drawings are parts large enough to be parsed ahead of the read's turn for them (16 KiB and over), so the threads do work.
 
 use diacraft_testkit::package::{MasterSpec, PageSpec, Pkg, VsdxBuilder, typical_shape};
+use diacraft_testkit_base::cost;
 use diacraft_vsdx::{Limits, VsdxError, read_partial};
 
 const THREADS: [usize; 4] = [1, 2, 7, 31];
+
+const CHILD: &str = "PAR_READ_CHILD";
 
 /// Makes a read on this thread wait for the threads to parse the parts it asked them for while it is held (`diacraft_vsdx::work::wait_for_the_work_ahead`), and stops that when it is dropped,
 /// so that a test that fails leaves no switch on for the next test on the thread.
@@ -235,17 +238,6 @@ fn the_memory_the_threads_hold_is_never_more_than_the_budget_set_aside_for_it_wh
     assert_eq!(diacraft_vsdx::work::lookahead_violations(), before, "a tree was in flight with its bytes not set aside");
 }
 
-const CHILD: &str = "PAR_READ_CHILD";
-
-/// A line of `/proc/self/status`, in kibibytes.
-fn status_kib(key: &str) -> u64 {
-    let text = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
-    text.lines()
-        .find_map(|l| l.strip_prefix(key))
-        .and_then(|r| r.trim_start_matches(':').split_whitespace().next().and_then(|x| x.parse().ok()))
-        .unwrap_or(0)
-}
-
 /// The child of the test below: a drawing of `shapes:pages` read on `threads` with `memory` bytes of budget (0 is the reader's own), under `ulimit -v 3000000`; prints how it ended, the trees the
 /// threads parsed ahead of the read and the address space it reached.
 #[test]
@@ -262,7 +254,7 @@ fn par_read_child() {
     }
     let bytes = builder.build();
     drop(builder);
-    let build_peak = status_kib("VmPeak") >> 10;
+    let build_peak = cost::status_kib("VmPeak").unwrap_or(0) >> 10;
     let mut limits = Limits { threads, ..Limits::default() };
     if memory > 0 {
         limits.max_memory = memory;
@@ -276,7 +268,7 @@ fn par_read_child() {
     println!(
         "PARREAD threads={threads} build_peak={build_peak} taken={} vm_peak_mib={} ended={ended}",
         diacraft_vsdx::work::trees_taken_ahead(),
-        status_kib("VmPeak") >> 10
+        cost::status_kib("VmPeak").unwrap_or(0) >> 10
     );
     println!("par read child: no abort");
 }
@@ -284,7 +276,7 @@ fn par_read_child() {
 /// What a child ended as, the trees its threads parsed ahead, the address space it reached, and the address space its drawing took to build.
 fn child(shapes: usize, pages: usize, threads: usize, memory: u64) -> (String, u64, u64, u64) {
     let exe = std::env::current_exe().expect("the path of this test binary");
-    let script = "ulimit -v 3000000 && exec \"$0\" --exact par_read::par_read_child --ignored --nocapture --test-threads=1";
+    let script = "ulimit -v 3000000 && exec \"$0\" --exact read::reader::par_read::par_read_child --ignored --nocapture --test-threads=1";
     let out = std::process::Command::new("/bin/sh")
         .arg("-c")
         .arg(script)

@@ -3,6 +3,7 @@
 //! along the axis: the head's outline round the shank's circle with a centre cross (Hide Hidden Detail leaves the cross out).
 
 /// The figure of master `id` in the family's drawing words; "" for a master of another stencil.
+#[expect(clippy::too_many_lines, reason = "drawing table: one arm per figure")]
 pub(in crate::stencil) fn figure(id: &str) -> &'static str {
     match id {
         "me-fasteners-1.square-head" => {

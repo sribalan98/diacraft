@@ -3,13 +3,17 @@
 //! At most ten numbers of degrees, apart by commas in the dialog's box and one `SnapAngle` each in a file. An angle is counterclockwise from level, from -360 to 360, and is
 //! held to a millionth of a degree, so that the settings of a drawing compare and copy as whole numbers do.
 
+mod not_angles;
+
+pub use not_angles::NotAngles;
+
 use std::sync::Arc;
 
 /// The most angles a drawing lists.
 pub const MAX_ANGLES: usize = 10;
 
 /// The largest angle, either way round.
-pub const ANGLE_LIMIT: f64 = 360.0;
+const ANGLE_LIMIT: f64 = 360.0;
 
 /// How many steps a degree has.
 const STEPS: f64 = 1.0e6;
@@ -21,7 +25,6 @@ pub struct Angles {
     held: [Option<i32>; MAX_ANGLES],
 }
 
-/// The steps of an angle of `degrees`; `None` for one that is no number within the limit.
 impl Angles {
     /// The angles `degrees` lists.
     pub fn new(degrees: &[f64]) -> Result<Angles, NotAngles> {
@@ -56,7 +59,7 @@ impl Angles {
 
     /// The angles of a file's list (the text of each `SnapAngle`): the first ten that are numbers within the limit. An entry that is none is not read, as an option whose word
     /// is text is not.
-    pub fn of_words(words: &[Arc<str>]) -> Angles {
+    pub(super) fn of_words(words: &[Arc<str>]) -> Angles {
         let mut angles = Angles::default();
         let read = words.iter().filter_map(|w| w.trim().parse::<f64>().ok().and_then(steps_of));
         for (slot, steps) in angles.held.iter_mut().zip(read) {
@@ -71,6 +74,7 @@ impl Angles {
     }
 
     /// The directions of the lines the angles give, in degrees from 0 to under 180, in order: two angles that are half a turn apart are one line.
+    #[expect(clippy::cast_possible_truncation, reason = "half a turn is 180 * STEPS = 180 million, inside i32")]
     pub fn lines(&self) -> Vec<f64> {
         let half = (180.0 * STEPS) as i32;
         let mut lines: Vec<i32> = Vec::with_capacity(MAX_ANGLES);
@@ -98,10 +102,13 @@ impl Angles {
     }
 }
 
+/// The steps of an angle of `degrees`; `None` for one that is no number within the limit.
+#[expect(clippy::cast_possible_truncation, reason = "ANGLE_LIMIT * STEPS is 3.6e8, inside i32")]
 fn steps_of(degrees: f64) -> Option<i32> {
     // Within the limit the product is at most 3.6E8, which an `i32` holds.
     (degrees.abs() <= ANGLE_LIMIT).then(|| (degrees * STEPS).round() as i32)
 }
 
 #[cfg(test)]
+#[path = "../../../../unit-tests/crates/engine/src/snap/angles/tests.rs"]
 mod tests;

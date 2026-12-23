@@ -1,3 +1,24 @@
+//! The part of SVG the icon importer reads from a filled set: an icon a drawing program saved as filled and stroked shapes of a few colours, with
+//! words for its label.
+//!
+//! [`parse`] says what is read and what is refused, and [`Filled`] what is made. The input is hostile: its bytes, its XML nodes, its depth, its
+//! parts, the elements of their paths and of their dashes, and the outlines and rows of every area are capped. No input makes the reader panic, loop
+//! or recurse past its depth.
+
+mod own;
+mod paints;
+mod reader;
+mod style;
+
+pub use paints::Paints;
+pub use reader::{MAX_CONTOURS, MAX_LABEL_CHARS, MAX_LABELS, MAX_LAYER_ROWS, MAX_PAINTS};
+
+use super::svg::{self, Pt, Run};
+use craft_geom::{FillRule, PathData};
+use craft_pathops::try_boolean_n;
+use kurbo::Affine;
+use reader::Reader;
+use style::Style;
 
 /// The most bytes of one icon file of a filled set.
 pub const MAX_FILLED_BYTES: usize = 64 * 1024;
@@ -9,6 +30,7 @@ const MAX_DASH_NUMBERS: usize = 16;
 pub const MAX_COLOURS: usize = 8;
 /// The longer side of the view box while the areas are worked out, in units of the path operations.
 const WORK_SIDE: f64 = 1_000.0;
+
 const SVG_NAMESPACE: &str = "http://www.w3.org/2000/svg";
 const XML_NAMESPACE: &str = "http://www.w3.org/XML/1998/namespace";
 /// The editor namespaces whose attributes and `namedview` say nothing about the picture.
@@ -40,6 +62,14 @@ pub struct Layer {
     pub runs: Vec<Run>,
 }
 
+/// One icon of a filled set, read: the picture as the list's `paints` stack it.
+///
+/// The bottom paint is the area all its parts cover. Each paint above is the area where it is the last thing painted. So the areas, laid one on
+/// another in the list's order, are the picture as the file paints it, whatever order it paints them in. A stroke is its outline (its dashes, ends
+/// and joins included), so every area is filled.
+///
+/// The areas are worked out by `craft_pathops` on a box whose longer side is 1,000 units, and written as shares of the view box, y up, as the outline
+/// reader writes them.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Filled {
     /// The view box's width and height, in its units.
@@ -57,6 +87,8 @@ enum Paint {
     Colour(Rgb),
 }
 
+/// A colour: red, green and blue.
+pub type Rgb = [u8; 3];
 
 /// A colour written `#rgb` or `#rrggbb`.
 pub fn colour(text: &str) -> Option<Rgb> {
@@ -156,6 +188,21 @@ fn root_attributes(root: roxmltree::Node<'_, '_>) -> Result<(), String> {
 }
 
 /// Reads one icon file of a filled set, painted with `paints`. The error says in words what is wrong, with no path.
+///
+/// It reads:
+///
+/// - the root `svg` and its `viewBox`, and `g` and `a` (an `a` that links nowhere) as groups;
+/// - `path`, `rect`, `circle` and `ellipse`, each filled, stroked or both, and `text` and its `tspan` lines as labels;
+/// - `transform` on any of them (`matrix`, `translate`, `scale`, `rotate`, `skewX`, `skewY`);
+/// - the paint of each, from presentation attributes and `style`: a colour of `paints` (a colour of its `alike` list is drawn as the colour it
+///   names), `fill-rule`, a stroke's width, dashes, ends, joins and miter limit, and an opacity, a `display` or a `visibility` that shows a part
+///   whole or hides it.
+///
+/// It passes over the editor's own markup (a `metadata` element, a `sodipodi:namedview`, attributes in the `inkscape:` and `sodipodi:` namespaces, an
+/// empty `defs`), and a style property that changes nothing the importer draws (a font family, a line height, `marker: none`).
+///
+/// Everything else is refused: another element or attribute, a gradient or a pattern, a clip or a mask, a part drawn half see-through, a colour the
+/// list does not name, a stroke under a transform that stretches one way more than the other, and a label that is turned or holds no plain words.
 pub fn parse(bytes: &[u8], paints: &Paints) -> Result<Filled, String> {
     if bytes.len() > MAX_FILLED_BYTES {
         return Err(format!("the file is too large ({} bytes, at most {MAX_FILLED_BYTES})", bytes.len()));
@@ -182,6 +229,8 @@ pub fn parse(bytes: &[u8], paints: &Paints) -> Result<Filled, String> {
     if reader.parts.is_empty() {
         return Err("there is no geometry to import".to_owned());
     }
+    let paths: Vec<PathData> = reader.parts.iter().map(|p| PathData::from_bezpath(&p.path)).collect();
+    let inputs: Vec<(&PathData, FillRule)> = paths.iter().zip(&reader.parts).map(|(path, p)| (path, p.rule)).collect();
     let layer_of: Vec<usize> = reader.parts.iter().map(|p| p.layer).collect();
     let mut layers = Vec::with_capacity(paints.colours.len());
     for (k, colour) in paints.colours.iter().enumerate() {
@@ -189,6 +238,7 @@ pub fn parse(bytes: &[u8], paints: &Paints) -> Result<Filled, String> {
         let shows = |inside: &[usize]| {
             if k == 0 { inside.iter().any(|i| layer_of.get(*i) == Some(&0)) } else { inside.last().and_then(|i| layer_of.get(*i)) == Some(&k) }
         };
+        let area = try_boolean_n(&inputs, shows).map_err(|e| format!("the parts painted #{} could not be combined: {e}", hex(*colour)))?.to_bezpath();
         layers.push(Layer { colour: *colour, runs: reader.contours(&area, *colour)? });
     }
     Ok(Filled { width, height, layers, labels: reader.labels })
@@ -198,4 +248,3 @@ pub fn parse(bytes: &[u8], paints: &Paints) -> Result<Filled, String> {
 pub fn hex(c: Rgb) -> String {
     format!("{:02x}{:02x}{:02x}", c[0], c[1], c[2])
 }
-

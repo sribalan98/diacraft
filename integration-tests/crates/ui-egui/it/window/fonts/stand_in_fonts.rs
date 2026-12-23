@@ -1,16 +1,13 @@
-//! Issue 9: the findings mark says which font is missing and what the text is drawn in.
+//! The findings mark says which font is missing and what the text is drawn in. A drawing made by DiaCraft names Liberation Sans for its text (its
+//! built-in themes do), which a Linux desktop usually has and the browser's bundled faces do not: the mark is right there (the text is drawn in
+//! another face where the file's is not installed, on a Mac or a Windows machine as well), and its words name the font and the face that drew it. The
+//! window of these tests draws with the bundled faces only, as the browser does.
 //!
-//! A drawing made by DiaCraft names Liberation Sans for its text (its built-in themes do), which a Linux desktop usually has and the browser's bundled faces do not. The browser's status bar
-//! then showed a mark for a file the desktop showed none for, and its list said "1 text block drawn in a stand-in font or cut short" with the font named nowhere. The mark is right (the
-//! text is drawn in another face where the file's is not installed, on a Mac or a Windows machine as well); its words now name the font and the face that drew it. The window of these
-//! tests draws with the bundled faces only, as the browser does.
-//!
-//! A drawing DiaCraft made, unmodified, said "1 font is missing" (Arial). The face is the one row the VSDX writer puts in the font table of a drawing whose
-//! table is empty (MS-VSDX asks for a row; no cell names it), which every built-in template holds because a template is made as the bytes of a `.vstx` and read back. It is an
-//! unused declared face: no text is set in it, so a window whose faces lack Arial draws nothing in a stand-in for it, and a save that leaves the row out lost nothing. The
-//! check after a save looks for such a face only where a cell names it (the engine's `save_check_faces.rs`); these tests hold the window to that on faces
-//! without Arial: a new drawing made, saved, reopened and saved again in each format shows no font in its findings and no missing font in its save card, and a drawing whose
-//! text is genuinely set in Arial still says so, before and after a save.
+//! The one row the VSDX writer puts in the font table of a drawing whose table is empty (Arial: MS-VSDX asks for a row, and no cell names it), which
+//! every built-in template holds, is an unused declared face: no text is set in it, so a window whose faces lack Arial draws nothing in a stand-in
+//! for it. The check after a save looks for such a face only where a cell names it (the engine's `save_check_faces.rs`). On faces without Arial, a
+//! new drawing made, saved, reopened and saved again in each format shows no font in its findings and no missing font in its save card, and a drawing
+//! whose text is set in Arial still says so, before and after a save.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -24,9 +21,9 @@ use diacraft_ui_egui::{ControlRequest, SavePicker};
 use egui::Key;
 use serde_json::json;
 
-use crate::editing::key;
-use crate::fixture::{placed, rectangle};
-use crate::saving::ctrl_shift;
+use crate::edit::text::editing::key;
+use crate::files::fixture::{placed, rectangle};
+use crate::files::saving::ctrl_shift;
 use crate::support::{Rest, TempDir, Window, call, controlled, controlled_with, send};
 
 /// The lines of the list behind the status bar's mark of the window's drawing, after the picture of full quality has arrived.
@@ -164,7 +161,7 @@ fn a_drawing_whose_text_is_set_in_arial_still_says_so_and_keeps_the_face() {
                 .shapes(&shape(1, &[placed(2.0, 2.0, 2.0, 1.0), rectangle(2.0, 1.0), text.to_owned()].concat())),
         )
         .build();
-    let source = crate::fixture::write(dir.path(), "arial.vsdx", &bytes);
+    let source = crate::files::fixture::write(dir.path(), "arial.vsdx", &bytes);
     let odg = dir.file("arial.odg");
     let (mut w, tx) = saving_window(vec![odg.clone()]);
     open_in(&mut w, &tx, &source);

@@ -1,18 +1,8 @@
-//! **Ducts that join** (item 6). DiaCraft's own way of doing what the support page describes, written in the cells of the
-//! shapes, so that a file holds what the window shows and the drop or the move is one undo step.
+//! Ducts that join (item 6): DiaCraft's own way of doing what the support page
+//! describes, written in the cells of the shapes, so that a file holds what the window shows and the drop or the move is one undo step.
 //!
-//! **When.** A duct of HVAC Ductwork that has connection points (not a line, a register or a piece of equipment), dropped or moved so that one of its points lies
-//! within [`NEAR_PAPER`] of a point of another such duct on the page, on paper, joins it; of several, the nearest pair. A duct that holds the other already, or is held by it, is passed
-//! over (a duct that follows another is moved with it, and is not joined again to it).
-//!
-//! **What is written.** With `A` the duct joined and `B` the duct that arrives, `i` and `j` their points:
-//! * **it turns into place**: `B`'s `Angle` is `Sheet.A!Angle` plus the constant that makes its point face the other way from `A`'s (each point's `DirX`, `DirY`, as the page shows them);
-//! * **it takes the size**: `B`'s duct width is `A`'s (`Prop.DuctWidth`): its `Height` where its width row follows its height, else the row itself; and its depth row the same
-//!   where it does not follow the height;
-//! * **it glues**: `B`'s `PinX` and `PinY` are formulas of `A`'s point `i` (`Sheet.A!PinX`, `Sheet.A!Connections.X<i>`, `Sheet.A!Angle`) less `B`'s own point `j` turned by its angle,
-//!   so that `B` follows `A` when `A` moves, turns or is resized. A move of `B` itself writes its pin and lets go.
-//!
-//! Registers, grilles, diffusers and the equipment are never joined: their masters are not ducts.
+//! [`arrive`] says when a duct joins and [`join`] what it writes. Registers, grilles, diffusers and the equipment are never joined: their masters are
+//! not ducts.
 
 use std::collections::HashMap;
 
@@ -58,9 +48,6 @@ pub(super) fn ties(id: &str) -> Option<&'static [&'static str]> {
     DUCTS.iter().find(|(duct, _)| *duct == local).map(|(_, rows)| *rows)
 }
 
-/// The bytes the ducts' hook data takes in the program.
-#[cfg(test)]
-pub(super) fn table_bytes() -> usize {
 /// The master spec of a drawing master if it is a duct of HVAC Ductwork that joins: told by its identity (`BaseID`, else `UniqueID`) through the catalogue's table, no lookup by name.
 fn duct_master(master: &diacraft_doc::Master) -> Option<&'static crate::stencil::MasterSpec> {
     let guid = master.raw.get("BaseID").or(master.unique_id.as_deref())?;
@@ -108,6 +95,10 @@ fn digits(n: f64) -> String {
 }
 
 /// The ducts `ids` of `page` that were dropped or moved join a duct their point arrived on: the caller's edit, which is then one undo step.
+///
+/// A duct of HVAC Ductwork that has connection points (not a line, a register or a piece of equipment), dropped or moved so
+/// that one of its points lies within [`NEAR_PAPER`] of a point of another such duct on the page, on paper, joins it; of several, the nearest pair.
+/// A duct that holds the other already, or is held by it, is passed over (a duct that follows another is moved with it, and is not joined again).
 pub(super) fn arrive(doc: &mut Document, page: u32, ids: &[u32]) -> Result<(), Problem> {
     if ids.is_empty() || ids.len() > MAX_ARRIVING {
         return Ok(());
@@ -169,7 +160,14 @@ pub(super) fn arrive(doc: &mut Document, page: u32, ids: &[u32]) -> Result<(), P
     Ok(())
 }
 
-/// Joins the duct `b` by its point `j` to the duct `a` at its point `i`.
+/// Joins the duct `b` by its point `j` to the duct `a` at its point `i`:
+///
+/// * **it turns into place**: `b`'s `Angle` is `Sheet.a!Angle` plus the constant that makes its point face the other way from `a`'s (each point's
+///   `DirX`, `DirY`, as the page shows them);
+/// * **it takes the size**: `b`'s duct width is `a`'s (`Prop.DuctWidth`): its `Height` where its width row follows its height, else
+///   the row itself; and its depth row the same where it does not follow the height;
+/// * **it glues**: `b`'s `PinX` and `PinY` are formulas of `a`'s point `i` (`Sheet.a!PinX`, `Sheet.a!Connections.X<i>`, `Sheet.a!Angle`) less `b`'s
+///   own point `j` turned by its angle, so that `b` follows `a` when `a` moves, turns or is resized. A move of `b` itself writes its pin and lets go.
 fn join(
     doc: &mut Document,
     page: u32,
@@ -239,3 +237,7 @@ fn join(
     write_cells(doc, writes)?;
     settle(doc, &before, page, &[b], &[])
 }
+
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/stencil/hooks/duct_join/tests.rs"]
+pub(super) mod tests;

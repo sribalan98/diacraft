@@ -13,8 +13,8 @@ use diacraft_testkit::package::{DIR, PageSpec, Pkg, VsdxBuilder, cell, shape_wit
 use diacraft_testkit::theme::ThemeXml;
 use serde_json::json;
 
-use crate::native_common::Dir;
 use crate::run;
+use crate::support::native_common::Dir;
 
 const CT_THEME: &str = "application/vnd.openxmlformats-officedocument.theme+xml";
 const ACCENT1: &str = "#5b9bd5";

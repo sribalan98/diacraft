@@ -1,3 +1,9 @@
+//! The lanes of a layout, by the `ID` of the connector.
+
+use std::collections::HashMap;
+
+use diacraft_layout::Lane;
+
 /// The lanes of a layout, by the `ID` of the connector.
 #[derive(Clone, Debug, Default)]
 pub(in crate::draw) struct Lanes {
@@ -10,7 +16,12 @@ pub(in crate::draw) struct Lanes {
 
 impl Lanes {
     /// The lane of connector `id`.
+    pub(in crate::draw::route::obstacle_detour) fn of(&self, id: u32) -> Option<&Lane> {
         self.lanes.get(&id).filter(|lane| lane.corners.len() >= 2)
     }
 
     /// Whether connector `id` may bend though it is straight.
+    pub(in crate::draw::route::obstacle_detour) fn bends(&self, id: u32) -> bool {
+        self.bend_straight && self.of(id).is_some()
+    }
+}

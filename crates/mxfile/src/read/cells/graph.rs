@@ -1,3 +1,10 @@
+//! The cells of one page, repaired into a tree.
+
+use std::collections::HashMap;
+
+use super::{Cell, CellId};
+use crate::read::geom::Pt;
+
 /// The cells of one page, repaired into a tree.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Graph {
@@ -5,6 +12,9 @@ pub struct Graph {
     pub cells: Vec<Cell>,
     /// The page's root cell, if it has one.
     pub root: Option<CellId>,
+    pub(super) child_start: Vec<u32>,
+    pub(super) child_list: Vec<CellId>,
+    pub(super) ids: HashMap<String, CellId>,
 }
 
 impl Graph {
@@ -28,7 +38,7 @@ impl Graph {
         self.cells.iter().enumerate().filter_map(|(i, c)| CellId::at(i).map(|id| (id, c)))
     }
 
-    /// The children of a cell in drawing order: the file's order, then the cells moved into the first layer by and the depth cap, in document order. A later cell is drawn
+    /// The children of a cell in drawing order: the file's order, then the cells moved into the first layer (and the depth cap), in document order. A later cell is drawn
     /// over the earlier ones.
     pub fn children(&self, id: CellId) -> &[CellId] {
         let i = id.index();
@@ -52,4 +62,3 @@ impl Graph {
         Some(Pt { x: cell.frame.x + p.x, y: cell.frame.y + p.y })
     }
 }
-

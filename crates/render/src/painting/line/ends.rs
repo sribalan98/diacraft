@@ -1,3 +1,24 @@
+//! Line ends.
+//!
+//! **The marks are DiaCraft's own.** The specification gives each number's kind, its size class and a box (how far back from the vertex it
+//! reaches, how wide it spreads, where the shaft stops), not an outline (and the asset rules of `AGENTS.md`). The box is measured for
+//! 32 of the 45 numbers and set by the rule for the other 13. Each mark is drawn from plain pieces (a triangle, an open head, a
+//! disc, a bar) as shapes it, in those boxes, so the canvas and a saved `.odg` draw the same shape in the same box.
+//! A mark's unit `S` is a base for its size class ([`SIZE_BASE`]) plus the line's weight, on paper and not scaled by the drawing.
+//! A solid part is filled in the line's colour, a hollow one is an outline of one line weight ([`Ends::hollow`]), and an open mark
+//! has no closed part. [`plan`] places the marks and cuts the shaft; a custom end (254, `custom_end.rs`) comes to it as a [`CustomEnd`].
+
+mod art;
+mod end_part;
+mod form;
+
+use kurbo::{BezPath, ParamCurve, ParamCurveArclen, PathEl, PathSeg, Point, Vec2};
+
+use art::Art;
+pub(crate) use end_part::EndPart;
+use form::Form;
+
+/// Base of each size class in paper inches: 1.44, 1.8, 2.52, 3.24, 3.96 and 9 points. A class outside 0 to 6 is drawn as class 2.
 const SIZE_BASE: [f64; 6] = [0.020, 0.025, 0.035, 0.045, 0.055, 0.125];
 
 /// Base of class 6: 18 points, twice class 5's. No source measures a class 6; the rule is DiaCraft's own.
@@ -50,6 +71,8 @@ pub(crate) struct Ends {
     pub fill: BezPath,
     /// The strokes: open pieces and the outlines of hollow ones, to be stroked at the line weight.
     pub strokes: BezPath,
+    /// The closed parts of the hollow pieces, one path each (paper inches), the same outlines as in [`Ends::strokes`]: the frame paints the shape's fill in each, its colour,
+    /// transparency, pattern or gradient, before the outline is stroked. A shape with no fill leaves the inside transparent.
     /// Never more than two for a mark (34, 38 and 40 have two closed parts). A custom end has none.
     pub hollow: Vec<BezPath>,
     /// The sections of a custom end that are filled, to be filled by the odd-crossings rule as a shape's fill is (a hole in a section stays a hole).
@@ -93,7 +116,7 @@ enum CornerCut {
 }
 
 /// The two ends of an open path: the vertex and the direction pointing back along the path from it.
-struct OpenEnds {
+pub(super) struct OpenEnds {
     begin: Point,
     begin_back: Vec2,
     end: Point,
@@ -101,7 +124,7 @@ struct OpenEnds {
 }
 
 /// What kind of path a subpath is, for its line ends.
-enum Course {
+pub(super) enum Course {
     /// It starts and ends at different points, and has a direction at both: the marks go on its two ends.
     Open(OpenEnds),
     /// It comes back to where it began: no marks.
@@ -210,6 +233,8 @@ fn art(number: i64) -> Option<Art> {
 }
 
 /// Whether a line end's number is one whose box no source measures (the dashes): 8, 18, 19, 31, 32, 34 to 38, 40, 44 and 45. It is drawn
+/// in the box DiaCraft's own rule gives it: a head of a kind no number measures takes 4's box, so 8 does and 19 takes 8's; a disc
+/// takes 1.5 along; a crossbar is 1.5 long leading a mark and 0.75 behind a part; a group's reach is the sum of its parts.
 pub(crate) fn is_unmeasured(number: i64) -> bool {
     matches!(number, 8 | 18 | 19 | 31 | 32 | 34..=38 | 40 | 44 | 45)
 }
@@ -250,6 +275,16 @@ pub(crate) fn box_share(size: i64, weight: f64) -> f64 {
     if medium > 0.0 { unit(size, weight) / medium } else { 1.0 }
 }
 
+/// Plans the line ends of `path`, which is in paper inches.
+///
+/// - **Which paths.** Each open path has its two ends, and a closed path has none. A vertex that repeats at an end is
+///   still the end: the mark sits on it, turned along the nearest segment that has a direction.
+/// - **Where.** The tip is on the end vertex and the body lies back along the path; a disc or a square sits centred on the vertex.
+///   Nothing is drawn past the tip.
+/// - **The shaft** stops 0.1 `S` inside the back of an opaque solid mark and exactly at the back otherwise, the back being the
+///   rearmost solid or hollow part's; an open mark leaves it running on to the vertex. A cut never goes past a corner ([`CornerCut`]).
+/// - **A custom end** has its pin put on the end vertex and is turned to point out of the line there, or left upright; one that turns cuts
+///   the shaft where its drawing's back is. A numbered end on the same path is drawn as without it.
 pub(crate) fn plan(path: &BezPath, request: &Request) -> Plan {
     let (end_art, begin_art) = (art(request.end), art(request.begin));
     let (end_custom, begin_custom) = (request.end_custom.as_ref(), request.begin_custom.as_ref());
@@ -330,7 +365,7 @@ fn corner_cut(art: &Art, request: &Request) -> CornerCut {
 /// The two ends of an open path, found by walking in from each end past the segments that have no direction (a `LineTo` onto the point the
 /// pen is on, a repeated vertex): puts a mark on the first and the last vertex, and takes them off only a closed path, so a
 /// repeated end vertex changes neither. The tip stays on the vertex itself; only the direction is read from the nearest real segment.
-fn classify(segs: &[PathSeg]) -> Course {
+pub(super) fn classify(segs: &[PathSeg]) -> Course {
     let (Some(first), Some(last)) = (segs.first(), segs.last()) else {
         return Course::Directionless;
     };
@@ -349,6 +384,7 @@ fn classify(segs: &[PathSeg]) -> Course {
 /// The unit direction of travel at the start (or the end) of a segment; `None` when the segment has no length, which no direction can
 /// be read from.
 fn tangent(seg: &PathSeg, at_start: bool) -> Option<Vec2> {
+    crate::tally::tangent_asked();
     // The first of these that is not too short: the handle, then the chord to the farther control point, then the chord of the whole segment.
     let candidates: [Vec2; 3] = match (seg, at_start) {
         (PathSeg::Line(l), _) => [l.p1 - l.p0, Vec2::ZERO, Vec2::ZERO],
@@ -361,7 +397,7 @@ fn tangent(seg: &PathSeg, at_start: bool) -> Option<Vec2> {
 }
 
 /// The segments of each subpath of `path` (a `MoveTo` starts one; a `ClosePath` adds the closing line).
-fn subpaths(path: &BezPath) -> Vec<Vec<PathSeg>> {
+pub(super) fn subpaths(path: &BezPath) -> Vec<Vec<PathSeg>> {
     let mut out: Vec<Vec<PathSeg>> = Vec::new();
     let mut cur: Vec<PathSeg> = Vec::new();
     let (mut start, mut pen) = (Point::ZERO, Point::ZERO);
@@ -568,3 +604,5 @@ fn polygon(path: &mut BezPath, mut points: impl Iterator<Item = Point>) {
 }
 
 #[cfg(test)]
+#[path = "../../../../../unit-tests/crates/render/src/painting/line/ends/tests.rs"]
+mod tests;

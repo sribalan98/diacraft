@@ -20,6 +20,7 @@ fn what_needs_a_value_is_not_listed_and_nothing_is_a_query() {
     for id in NOT_LISTED {
         assert!(!ids.contains(&id), "{id}");
     }
+    for id in ["page.rename", "document.inspect", "file.status", "template.list", "edit.copy", "edit.paste", "shape.group", "connector.reverse_ends"]
     {
         assert!(!ids.contains(&id), "{id}");
     }

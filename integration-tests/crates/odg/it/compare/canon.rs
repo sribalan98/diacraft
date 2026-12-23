@@ -1,12 +1,12 @@
-//! The content check for OpenDocument drawings (`diacraft_odg::compare_content`): the planted differences and the planted reformatting of the
-//! design's section 4.3 on real packages, the lists of `CANON_RULES` one entry at a time, the echo control and the salted copy. Every package is
+//! The content check for OpenDocument drawings (`diacraft_odg::compare_content`): the planted differences and the planted reformatting on real
+//! packages, the lists of `CANON_RULES` one entry at a time, the echo control and the salted copy. Every package is
 //! built in code from the ODF standard (`build.rs`, `drawing.rs`), and none is a file anyone made with another program.
 
 use diacraft_container::canon::{ContentDiff, Found, KeyFold};
 use diacraft_odg::{CANON_RULES, Limits, compare_content};
 
-use crate::build::{DRAWING, TEMPLATE, manifest, write};
-use crate::drawing::{Drawing, NS};
+use crate::support::build::{DRAWING, TEMPLATE, manifest, write};
+use crate::support::drawing::{Drawing, NS};
 
 const PNG: [u8; 12] = [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3, 4];
 
@@ -303,7 +303,7 @@ fn text_s_against_spaces_passes_in_a_paragraph() {
     same(&text_of("a <text:s/>b"), &text_of("a<text:s text:c=\"2\"/>b"));
     same(&text_of("a<text:s/><text:s/>b"), &text_of("a<text:s text:c=\"2\"/>b"));
     // The edges of a paragraph: leading white space is dropped, and white space that lays the file out at its end; a run of spaces at its end is a space of its text
-    // And an explicit space is never dropped.
+    // and an explicit space is never dropped.
     same(&text_of("  a\n  "), &text_of("a"));
     same(&text_of("  a  "), &text_of("a<text:s/>"));
     assert!(!diff(&text_of("a "), &text_of("a")).same(), "a space that ends a paragraph stays");
@@ -484,12 +484,12 @@ fn the_paragraph_and_length_rules_are_on() {
 fn a_file_against_itself_is_the_same() {
     let mut with_everything =
         Drawing::a4().common(&format!("{}{}", graphic("a", "#ff0000"), paragraph("p", "1cm"))).page(&shape_with("s", &at("1cm"), "a<text:s/>b"));
-    with_everything.meta = Some(crate::drawing::meta("Test/1"));
-    with_everything.settings = Some(crate::drawing::settings(""));
+    with_everything.meta = Some(crate::support::drawing::meta("Test/1"));
+    with_everything.settings = Some(crate::support::drawing::settings(""));
     with_everything.files.push(("Pictures/a.png".to_owned(), PNG.to_vec()));
     with_everything.files.push(("Thumbnails/thumbnail.png".to_owned(), PNG.to_vec()));
     with_everything.files.push(("Configurations2/".to_owned(), Vec::new()));
-    let template = crate::build::package(TEMPLATE, with_everything.files());
+    let template = crate::support::build::package(TEMPLATE, with_everything.files());
     for bytes in [Drawing::a4().bytes(), with_everything.bytes(), template, text_of("a  b")] {
         let d = compare_content(&bytes, &bytes, &Limits::default()).unwrap();
         assert!(d.same(), "{:?}", d.shown);
@@ -528,7 +528,7 @@ fn a_respelling_is_no_salt() {
 #[test]
 fn a_dropped_part_a_dropped_folder_and_a_changed_picture_byte_fail() {
     let mut d = Drawing::a4().page(&shape_with("s", &at("1cm"), "x"));
-    d.meta = Some(crate::drawing::meta_with("Test/1", "<dc:title>A plan</dc:title>"));
+    d.meta = Some(crate::support::drawing::meta_with("Test/1", "<dc:title>A plan</dc:title>"));
     d.files.push(("Pictures/a.png".to_owned(), PNG.to_vec()));
     d.files.push(("Configurations2/".to_owned(), Vec::new()));
     let full = d.bytes();
@@ -558,7 +558,7 @@ fn a_dropped_part_a_dropped_folder_and_a_changed_picture_byte_fail() {
 #[test]
 fn a_template_is_not_a_drawing() {
     let d = Drawing::a4().page(&shape_with("s", &at("1cm"), "x"));
-    let (drawing, template) = (d.bytes(), crate::build::package(TEMPLATE, d.files()));
+    let (drawing, template) = (d.bytes(), crate::support::build::package(TEMPLATE, d.files()));
     let diff_ = differs(&drawing, &template);
     assert!(diff_.shown.iter().any(|x| x.found == Found::Bytes && x.part == "mimetype"), "{:?}", diff_.shown);
     assert!(diff_.shown.iter().any(|x| x.part == "META-INF/manifest.xml"), "the manifest's root row says it too: {:?}", diff_.shown);

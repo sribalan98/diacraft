@@ -20,6 +20,8 @@ pub(crate) struct Decoded {
     pub(crate) width: u32,
     pub(crate) height: u32,
     pub(crate) rgba: Vec<u8>,
+}
+
 /// A picture kept as its bytes are.
 pub(super) fn as_is(kind: Kind, bytes: &[u8]) -> Result<Read, String> {
     let info = pictures::inspect(bytes).map_err(|problem| format!("the {} cannot be pasted: {}", kind.word(), problem.message))?;
@@ -68,8 +70,6 @@ pub(super) fn tiff(bytes: &[u8]) -> Result<Read, String> {
         Some(Decoded { width, height, rgba }) => png_of(width, height, &rgba),
         None => as_is(Kind::Tiff, bytes),
     }
-}
-
 }
 
 /// The pixels of a TIFF as straight RGBA, of the forms the decoder reads here: 8 or 16 bits a sample, grey or RGB, with or without alpha; `None` for any

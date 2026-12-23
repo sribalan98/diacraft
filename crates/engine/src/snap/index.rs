@@ -1,24 +1,16 @@
-//! The shapes of a page, indexed by area, for the snaps that reach other shapes.
+//! The shapes of a page, indexed by area, for the snaps that reach other shapes (`docs/commands/page.md`).
 //!
-//! **Why an index.** A drag asks "what is near the pointer" at every move, and a page may hold 100,000 shapes (`MAX_SHAPES_PER_PAGE` is a
-//! million). A scan of the page for each ask is what the reviews found, in other places, to be the cost to avoid. Here the page is read **once**
-//! into a [`ShapeIndex`]: the box of each top-level shape on the page, in paper inches, put into the buckets of a uniform grid it covers. A query is
-//! the buckets its window touches, and the shapes in them: its cost is the shapes near the window, and not the shapes of the page.
-//!
-//! **What is read, and the bound.** At most [`MAX_INDEXED`] top-level shapes, in page order: reading a shape's frame is a handful of cells
-//! resolved through its master and styles (8 to 12 microseconds each: 10,000 shapes cost about 100 milliseconds, which the window pays on a thread of its own,
-//! `ui-egui` `snap_reader.rs`; a command pays it on the thread that runs it). A page with more has
-//! [`ShapeIndex::truncated`] set, and the shapes after those are not snap targets. A shape that is deleted from its master, a guide, a
-//! one-dimensional shape (a connector) and one whose box is not a finite number is not indexed. The members of a group are not indexed (a group
-//! is one box, as if its `IsSnapTarget` were 0). The counts are plain fields, so that a test holds the work to
-//! a number and not to a time ([`ShapeIndex::read`], and [`Gathered::examined`] for a query).
-//!
-//! **Hostile pages.** A box past [`COORD_LIMIT`] paper inches from the origin is indexed in the farthest bucket it can name; a box that covers more
-//! than [`MAX_BUCKETS_PER_SHAPE`] buckets goes to the list of big shapes, which every query looks at first. **None is left out**: the list has no size of its
-//! own, and each of its entries is a visit counted against the same [`MAX_VISITS`] as a bucket entry is, so a page of thousands of huge shapes costs the
-//! cap and a query that reaches it is cut (and says so), as it is in a crowded bucket. **The buckets are visited from the middle of the window outward**
-//! (the ring of buckets at each distance from the middle one in turn), so that when the visits run out it is the shapes farthest from the pointer that are
-//! not looked at, and not the ones under it.
+//! A drag asks what is near the pointer at every move, and a page may hold 100,000 shapes (`MAX_SHAPES_PER_PAGE` is a million), so the page is read
+//! **once** into a [`ShapeIndex`]: the box of each of its first [`MAX_INDEXED`] top-level shapes, in paper inches, put into the buckets of a uniform
+//! grid it covers. A query is the buckets its window touches and the shapes in them: its cost is the shapes near the window, and not the shapes of
+//! the page, and a hostile page costs a capped number of visits ([`MAX_VISITS`], [`MAX_BUCKETS_PER_SHAPE`], [`COORD_LIMIT`]). A shape deleted from
+//! its master, a guide, a one-dimensional shape (a connector), one whose box is not a finite number and the members of a group (a group is one box,
+//! as if its `IsSnapTarget` were 0) are not indexed. The counts are plain fields, so that a test holds the
+//! work to a number and not to a time ([`ShapeIndex::read`], and [`Gathered::examined`] for a query).
+
+mod rect;
+
+pub use rect::Rect;
 
 use std::collections::HashMap;
 
@@ -28,21 +20,29 @@ use super::geometry::{OutlineWork, PathBox};
 use crate::draw::Reader;
 use crate::draw::connector_split::is_connector;
 
+/// The most top-level shapes of a page that are read into the index, in page order: 10,000 (the window makes the page's index ready off its own
+/// thread). Reading a shape's frame is a handful of cells resolved through its master and styles, 8 to 12 microseconds: 10,000 shapes cost about 100
+/// milliseconds, which the window pays on a thread of its own (`ui-egui` `snap_reader.rs`) and a command on the thread that runs it. A page with more
+/// has [`ShapeIndex::truncated`] set, and the shapes after these are not snap targets.
 pub const MAX_INDEXED: usize = 10_000;
 
-/// The most buckets one shape may cover before it is a big shape, one of a list every query looks at.
+/// The most buckets one shape may cover before it is a big shape, one of a list every query looks at first. **None is left out**: the list has no
+/// size of its own, and each of its entries is a visit counted against the same [`MAX_VISITS`] as a bucket entry is, so a page of thousands of huge
+/// shapes costs the cap and a query that reaches it is cut (and says so), as it is in a crowded bucket.
 pub const MAX_BUCKETS_PER_SHAPE: usize = 16;
 
 /// The most bucket entries one query looks at (a shape in several buckets is an entry in each): the cap that bounds a gather, whatever sits in the
 /// buckets it meets. A query that reaches it is cut, and says so. A shape is in at most [`MAX_BUCKETS_PER_SHAPE`] buckets, so a window of a few
-/// inches on a crowded page is far under it (2,500 squares over one spot made a gather push and sort a million ids).
+/// inches on a crowded page is far under it (2,500 squares over one spot made a gather push and sort a million ids). The buckets are visited from the
+/// middle of the window outward (the ring of buckets at each distance from the middle one in turn), so that when the visits run out it is the shapes
+/// farthest from the pointer that are not looked at, and not the ones under it.
 pub const MAX_VISITS: usize = 4_096;
 
 /// The farthest a coordinate may be from the origin, in paper inches, to name a bucket: a box beyond it is put in the farthest one.
 pub const COORD_LIMIT: f64 = 1.0e6;
 
 /// The most buckets in each direction a query window may cover: a window wider than this many buckets is cut to the part round its middle.
-pub const MAX_WINDOW_BUCKETS: i64 = 48;
+const MAX_WINDOW_BUCKETS: i64 = 48;
 
 /// The heap block of an item's path, a bucket's table entry and entries, a big shape's entry and a table entry of an `ID`, in bytes ([`price_index`]).
 pub(super) const ITEM_HEAP: usize = 16;
@@ -54,6 +54,7 @@ pub(super) const ID_ENTRY: usize = 16;
 /// How many steps of the largest coordinate a corner may lie off from where its shape's own sides put it, for the rounding of the numbers it was made of (a corner is a sum
 /// of a pin as far from the origin as the page goes and a product by the shape's turn, through a group's transform or several).
 const CORNER_STEPS: f64 = 16.0;
+
 /// One indexed shape.
 #[derive(Clone, Debug)]
 pub struct Item {
@@ -125,8 +126,6 @@ pub struct Gathered<'a> {
 
 /// A point in paper inches, x right and y up.
 pub type P = (f64, f64);
-
-/// The most top-level shapes of a page that are read into the index: 10,000 (it was 5,000 until the window made the page's index ready off its own thread).
 
 impl ShapeIndex {
     /// Reads page `page`: the box of each top-level shape (up to `limit`, which is [`MAX_INDEXED`] for a page the engine reads), in paper inches, `k` being the drawing
@@ -382,9 +381,10 @@ impl ShapeIndex {
         out
     }
 
-    /// What the index holds in memory, in bytes, **estimated** from the number of its entries ([`price_index`]): each item with the heap block of its path, each bucket with its
-    /// entries, the list of big shapes and the table of `ID`s. Measured 111 to 230 bytes a shape on pages of 10,000 (`reads.rs`: `measure_what_a_kept_read_holds`),
-    /// against the 368 to 404 this says: generous.
+    /// What the index holds in memory, in bytes, **estimated** from the number of its entries (`price_index`): each item with the heap block of its path, each bucket with its
+    /// entries, the list of big shapes and the table of `ID`s. On pages of 10,000 shapes the index takes 398 to 455 bytes a shape of the heap (`reads.rs`:
+    /// `measure_what_a_kept_read_holds`) and this says 380 to 404, up to 15 percent less. A kept page is charged more than it holds all the same, since its targets are
+    /// priced over what they take ([`SnapPage::held_bytes`](super::SnapPage::held_bytes)).
     pub fn held_bytes(&self) -> usize {
         let in_buckets: usize = self.buckets.values().map(Vec::len).sum();
         price_index(self.items.len(), self.buckets.len(), in_buckets, self.big.len(), self.by_id.len().saturating_add(self.parents.len()))
@@ -423,6 +423,7 @@ pub(super) fn price_index(items: usize, buckets: usize, in_buckets: usize, big: 
         .saturating_add(ids.saturating_mul(ID_ENTRY));
     bytes.saturating_add(bytes / 2)
 }
+
 /// The buckets at the distance `r` (the larger of the two differences in x and y) from the bucket `(cx, cy)`: that one alone for 0, else the sides of the square
 /// round it, each bucket once. At most `8 r` of them.
 fn ring(cx: i64, cy: i64, r: i64) -> impl Iterator<Item = (i64, i64)> {
@@ -449,6 +450,7 @@ pub(super) fn item_at(reader: &Reader<'_>, id: u32, at: ShapeRef, k: f64) -> Opt
     Some(Item { id, corners, bbox, at, line, angle, frame_angle, path_box: None, path_cut: false })
 }
 
+#[expect(clippy::cast_possible_truncation, reason = "the coordinate is clamped to COORD_LIMIT and the cell to 0.25-8, so it fits i64")]
 fn bucket_of(v: f64, cell: f64) -> i64 {
     let v = v.clamp(-COORD_LIMIT, COORD_LIMIT);
     (v / cell).floor() as i64
@@ -480,14 +482,5 @@ pub(super) fn is_turned(c: &[P; 4]) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-        assert!(
-            is_turned(&turned_corners(2.0, 1.0, 30.0)) && is_turned(&turned_corners(2.0, 1.0, -30.0)) && is_turned(&turned_corners(1.0, 2.0, 135.0))
-        );
-        // L-c: 256 was the most big shapes, and the ones past it were left out of the index. None is, now.
-    /// picture reads it: read as 0, every shape of a Basic Flowchart drawing was one with no line, and was passed over by the alignment of the adopted policy.
-        let made =
-            s.execute("shape.drop", &serde_json::json!({"master": "Process", "stencil": "flowchart", "page": page, "x": 3.0, "y": 3.0})).unwrap();
-}
+#[path = "../../../../unit-tests/crates/engine/src/snap/index/tests.rs"]
+mod tests;

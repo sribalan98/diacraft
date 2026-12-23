@@ -9,10 +9,10 @@ use diacraft_text::{BlockFormat, CharFormat, ParaFormat, Run, style};
 use kurbo::{Affine, Rect, Shape};
 
 use super::{JobPlan, Sheet};
-use crate::frame::Frame;
-use crate::read::Cx;
-use crate::skips::{SkipKind, Skips};
-use crate::target::{Target, TextSource};
+use crate::cells::read::Cx;
+use crate::frames::frame::Frame;
+use crate::frames::skips::{SkipKind, Skips};
+use crate::painting::target::{Target, TextSource};
 use crate::{Renderer, eval_ctx};
 
 const MAX_EXPANDED_CHARS: usize = 2_048;
@@ -38,18 +38,6 @@ pub(super) struct Labels {
     fields: PrintFields,
 }
 
-/// Leave enough physical room for a line wherever this document prints text, without changing its page cells.
-pub(super) fn gutters(doc: &Document) -> [f64; 2] {
-    let settings = doc.print_header_footer();
-    let [header, footer] = settings.text;
-    let [top, bottom] = settings.margins;
-    let needed = |row: [String; 3], margin| {
-        if row.iter().any(|text| !text.trim().is_empty()) { reserved(margin, settings.font_points) } else { 0.0 }
-    };
-    [needed(header, top), needed(footer, bottom)]
-}
-
-/// The strip a header or footer takes from the paper's edge, in inches: its margin and a line and a half of its font (**ours**).
 impl JobPlan {
     /// Attaches one shared snapshot after the print scope, sheet count and order are final.
     pub fn prepare_header_footer(&mut self, doc: &Document, fields: PrintFields) {
@@ -106,7 +94,12 @@ impl Renderer {
         });
         let width = sheet.printable.width() / 3.0;
         for (row, (slots, padding)) in settings.text.iter().zip(settings.margins).enumerate() {
-            let (top, bottom) = if row == 0 { (padding, sheet.printable.y0) } else { (sheet.printable.y1, sheet.height - padding) };
+            let strip = reserved(padding, settings.font_points);
+            let (top, bottom) = if row == 0 {
+                (padding, sheet.printable.y0.max(strip))
+            } else {
+                (sheet.printable.y1.min(sheet.height - strip), sheet.height - padding)
+            };
             if bottom <= top {
                 continue;
             }
@@ -152,6 +145,8 @@ impl Renderer {
     }
 }
 
+/// How far from the paper's edge a header or footer reaches, in inches: its margin and a line and a half of its font (**ours**). Its box is at
+/// least that high, whatever the page's margins, so that a large font is not cut off; it is printed over the drawing.
 fn reserved(margin: f64, points: u32) -> f64 {
     margin + f64::from(points) / 72.0 * 1.5
 }
@@ -205,7 +200,9 @@ fn fill_within(raw: &str, number: &str, page: &str, labels: &Labels, cap: usize,
 }
 
 #[cfg(test)]
+#[path = "../../../../../unit-tests/crates/render/src/output/print/header_footer/tests.rs"]
 mod tests;
 
 #[cfg(kani)]
+#[path = "../../../../../kani-tests/crates/render/src/output/print/header_footer/kani_proofs.rs"]
 mod kani_proofs;

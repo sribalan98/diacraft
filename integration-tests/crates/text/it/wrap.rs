@@ -102,6 +102,7 @@ fn units(face: &Face, text: &str) -> i64 {
 }
 
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "the test's advances are a few thousand font units")]
 fn wrap_in_a_real_face_breaks_where_its_shaped_advances_say_between_the_two_candidate_breaks() {
     // In a face whose advances are not all one: the bundled Ubuntu Light at 12 pt, margins of 4 pt.
     let (db, face, name) = ubuntu_light();
@@ -251,4 +252,25 @@ fn a_soft_hyphen_shows_a_hyphen_only_when_the_line_breaks_there() {
     assert_eq!(short.lines.len(), 1);
     assert_eq!(glyph_count(&short.lines[0]), 4);
     close(short.lines[0].width, 0.4);
+}
+
+/// `Customerservice` in a face of the advances of Carlito Bold (Calibri Bold's open twin, 2,048 units to the em), 12 pt, margins of
+/// 4 pt. A word longer than the measure breaks after the letters that fit, so the break moves with the block's width: one letter earlier or later at any of
+/// the three widths fails. The closest is 0.92 inch, where the next letter is 0.0117 inch over the line.
+#[test]
+fn a_word_longer_than_the_block_breaks_after_the_letters_that_fit_at_each_width() {
+    let mut face = SynthFont::new("Census").styled("Bold");
+    face.units_per_em = 2048;
+    for (ch, advance) in
+        [('C', 1084), ('u', 1099), ('s', 817), ('t', 710), ('o', 1101), ('m', 1666), ('e', 1031), ('r', 728), ('v', 969), ('i', 503), ('c', 857)]
+    {
+        face = face.advance(ch, advance);
+    }
+    let (faces, chars) = (db(&[face]), CharFormat { style: 1, ..cf("Census", 12.0) });
+    let block = BlockFormat { left_margin: pt(4.0), right_margin: pt(4.0), height: Some(1.0), ..BlockFormat::default() };
+    let word = "Customerservice";
+    for (width, lines) in [(0.90, ["Customers", "ervice"]), (0.92, ["Customers", "ervice"]), (0.95, ["Customerse", "rvice"])] {
+        let laid = lay_text(&faces, word, &chars, &left(), &block, Some(width));
+        assert_eq!(texts(word, &laid), lines.to_vec(), "a block {width} inch wide");
+    }
 }

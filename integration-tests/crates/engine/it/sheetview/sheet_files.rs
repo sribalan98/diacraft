@@ -1,26 +1,14 @@
-//! **Every ShapeSheet edit survives a save and a reopen** in each of the six types of a VSDX file and in `.diacraft`, with the exact cells, formulas, units, `IX` and `Del`
-//! markers, and with nothing that was not edited changed (design 11, "Round trips"; design 9, "File effects").
+//! **Every ShapeSheet edit survives a save and a reopen** in each of the six types of a VSDX file and in `.diacraft`, with the exact cells, formulas, units, `IX` and `Del` markers.
 //!
-//! A trip starts from the hand-written drawing of [`world`] (a master, an instance, a shape of its own, a connector, a group, a second page, a style and the two sheets), opens it as
-//! a person's file, makes one edit through the sheet commands, and saves it in its own format, which splices into the file (VSDX) or copies what it did not change (`.diacraft`). A
-//! trip then asks six things of the file:
-//!
-//! 1. **The parts that hold no edited sheet are the same bytes**, and the parts that hold one differ only inside the elements the edit reaches, which the edit names
-//!    ([`world::only_within`]: every element outside them has the same attributes and stands in the same order). **One addition is a stencil save's own** (owner 2026-11-28):
-//!    a save into a `.vssx` or `.vssm` that changes it gives each master row that has no `Prompt` one, and the comparison accepts exactly that
-//!    ([`without_given_prompts`]) and nothing beside it.
-//! 2. **The file reads back the model that was saved**: every sheet of the document is equal, cell by cell, row by row (`IX`, `N`, `T`, `Del`), unknown attributes and elements included,
-//!    and, in a file that a writer made from the model (`.diacraft`, and a VSDX file made by Save As from a `.diacraft` file), **the place of each unknown node among the rows and sections**
-//!    for every command (the row and section commands; the cell commands). **A count is its own witness in this comparison** (a writer that left it stale
-//!    wrote the node after as many children as it said, and the file read back says the same), so the files that show the node after the row, the cell or the shape it followed are
-//!    `sheet_places.rs`, `sheet_places_writers.rs` and `shape_places.rs`, which read the order of the elements.
-//! 3. **`sheet.read` of the edited sheets** gives the same lines as the session that saved.
-//! 4. **The edit changed something**: the model after it is not the model before.
-//! 5. **A plain save is no edit**: the file that was read back, saved again, is the same bytes.
-//! 6. For the `.diacraft` entries, as 1, by entry.
-//!
-//! Each test goes through a family of edits and every type, and **reports every trip that failed** (not the first), so that one run shows the whole of what is wrong. The trips of
-//! Save As across the formats (`.vsdx` to `.diacraft` and `.diacraft` to `.vsdx`) ask 2 and 3.
+//! A trip opens the drawing of [`world`], makes one edit through the sheet commands, saves it in its own format and asks six things of the file:
+//! 1. The parts that hold no edited sheet are the same bytes, and the others differ only inside the elements the edit reaches ([`trip_vsdx_in`]).
+//! 2. The file reads back the model that was saved ([`agrees`]).
+//! 3. `sheet.read` of the edited sheets gives the lines it gave in the session that saved.
+//! 4. The edit changed something: the model after it is not the model before.
+//! 5. A plain save is no edit: the file that was read back, saved again, is the same bytes.
+//! 6. For a `.diacraft` file, as 1, by entry ([`trip_native_as`]).
+
+mod edits;
 
 use std::collections::BTreeMap;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -30,10 +18,12 @@ use diacraft_doc::{Owner, SheetRef};
 use diacraft_engine::Session;
 use serde_json::{Value, json};
 
-use crate::odg_build::Dir;
-use crate::save_check_splice::names_nothing;
-use crate::sheet_files_world as world;
-use crate::sheet_files_world::{changed_parts, only_within, parts_of, read_all, sheets_differ};
+use edits::{all_edits, chained_edits};
+
+use crate::io::check::save_check_splice::names_nothing;
+use crate::support::odg_build::Dir;
+use crate::support::sheet_files_world as world;
+use crate::support::sheet_files_world::{changed_parts, only_within, parts_of, read_all, sheets_differ};
 
 // -------------------------------------------------------------------------------------------------------------------------------- parts
 
@@ -95,7 +85,7 @@ struct Edit {
     /// The `.diacraft` entries the save may change.
     native: Vec<Native>,
     /// Whether the place each unknown node says it stands (the count of typed children before it) is compared when a model writer made the file (Save As from `.diacraft` to a VSDX
-    /// file). **True for every command, which keep the counts in step** (for the row and section commands, for the cell commands; the splice into a VSDX
+    /// file). **True for every command, which keep the counts in step** (the row and section commands, the cell commands; the splice into a VSDX
     /// file keeps the nodes attached to elements and is compared without the places: `sheets_differ`, `unplaced`).
     places: bool,
 }
@@ -142,6 +132,7 @@ fn delete_section(s: &mut Session, target: &str, section: &str) {
 // ------------------------------------------------------------------------------------------------------------------------------- edits
 
 /// A cell directly under a sheet, a cell of a named row, a Geometry cell, a page's cell, the document's, a style's and a master shape's: each a formula, a value and a clear.
+#[expect(clippy::too_many_lines, reason = "table of test cases: one row per edit")]
 fn cell_edits() -> Vec<Edit> {
     use Native::{Document, Master, Page};
     vec![
@@ -248,6 +239,7 @@ fn cell_edits() -> Vec<Edit> {
 }
 
 /// Each row command on each section that takes rows, at the end and in the middle, and the deletes.
+#[expect(clippy::too_many_lines, reason = "table of test cases: one row per edit")]
 fn row_edits() -> Vec<Edit> {
     use Native::{Document, Master, Page};
     vec![
@@ -490,6 +482,7 @@ fn row_edits() -> Vec<Edit> {
 }
 
 /// Each section command, on each sheet that allows it.
+#[expect(clippy::too_many_lines, reason = "table of test cases: one row per edit")]
 fn section_edits() -> Vec<Edit> {
     use Native::{Document, Master, Page};
     vec![
@@ -587,9 +580,6 @@ fn section_edits() -> Vec<Edit> {
     ]
 }
 
-/// Several commands, one save; and an edit undone.
-fn chained_edits() -> Vec<Edit> {
-fn all_edits() -> Vec<Edit> {
 // ------------------------------------------------------------------------------------------------------------------------------- trips
 
 /// Opens the file at `path`, a template as the file itself.
@@ -615,11 +605,13 @@ fn reads_of(s: &mut Session, edit: &Edit) -> Vec<Value> {
     edit.reads.iter().map(|target| read_all(s, &serde_json::from_str(target).unwrap())).collect()
 }
 
-/// What a session read back from a file must agree with in the session that saved it: every sheet, and the lines of the sheets the edit names. With `exact` the place each unknown node
-/// says it stands is compared too (a writer that makes the file from the model writes the model as it is: `.diacraft`, and the model writer of a VSDX file, for the commands that keep the
-/// counts in step); without it the nodes and their order are (a splice keeps each node attached to the element that held the item it followed, which it finds by what the
-/// item holds, and a row that holds nothing is paired with any element that holds nothing, so the node may stand on either side of a row the edit put in; and the file read back counts
-/// the typed children before it again).
+/// What a session read back from a file must agree with in the session that saved it: every sheet, cell by cell and row by row (`IX`, `N`, `T`, `Del`) with its unknown attributes
+/// and elements, and the lines of the sheets the edit names. With `exact` the place each unknown node says it stands is compared too (a writer that makes the file from the model
+/// writes the model as it is: `.diacraft`, and the model writer of a VSDX file, for the commands that keep the counts in step); without it the nodes and their order are (a splice
+/// keeps each node attached to the element that held the item it followed, which it finds by what the item holds, and a row that holds nothing is paired with any element that
+/// holds nothing, so the node may stand on either side of a row the edit put in; and the file read back counts the typed children before it again). **A count is its own witness
+/// here**: a writer that left it stale wrote the node after as many children as it said, and the file read back says the same. `sheet_places.rs`, `sheet_places_writers.rs` and
+/// `shape_places.rs` read the order of the elements.
 fn agrees(ext: &str, saved: &mut Session, back: &mut Session, edit: &Edit, reads: &[Value], exact: bool) -> Result<(), String> {
     let held = saved.document().unwrap();
     let differ = sheets_differ(held, &without_given_in(ext, back.document().unwrap(), held), exact);
@@ -741,7 +733,8 @@ fn trip_vsdx(ext: &str, edit: &Edit) -> Result<(), String> {
     trip_vsdx_in(&world::package(ext), ext, edit)
 }
 
-/// One edit saved into the file `original` of the type `ext` and read back.
+/// One edit saved into the file `original` of the type `ext`, which the save splices into, and read back. Outside the elements the edit names ([`only_within`]) one addition is
+/// accepted, a stencil save's own ([`without_given_prompts`]).
 fn trip_vsdx_in(original: &[u8], ext: &str, edit: &Edit) -> Result<(), String> {
     let dir = Dir::new();
     let path = dir.write(&format!("world.{ext}"), original);
@@ -836,8 +829,8 @@ fn trip_native(edit: &Edit) -> Result<(), String> {
     trip_native_as("diacraft", edit)
 }
 
-/// One edit saved into a file of the kind `ext` (`diacraft`, `diacraft-template` or `diacraft-stencil`) and read back. The file is the drawing saved as that kind from a `.vsdx` file (the
-/// stencil from a `.vssx` file that holds masters and no page).
+/// One edit saved into a file of the kind `ext` (`diacraft`, `diacraft-template` or `diacraft-stencil`), which copies what the edit did not change, and read back. The file is the
+/// drawing saved as that kind from a `.vsdx` file (the stencil from a `.vssx` file that holds masters and no page).
 fn trip_native_as(ext: &str, edit: &Edit) -> Result<(), String> {
     let dir = Dir::new();
     let (source_ext, source) = if ext == "diacraft-stencil" { ("vssx", world::stencil_package("vssx")) } else { ("vsdx", world::package("vsdx")) };
@@ -845,12 +838,12 @@ fn trip_native_as(ext: &str, edit: &Edit) -> Result<(), String> {
     let mut maker = open(&vsdx, source_ext)?;
     let native = dir.path(&format!("world.{ext}"));
     // Both saves record their time in the drawing's properties: one pinned clock, so that the entries compared below differ by the edit alone.
-    maker.pin_clock(Some(crate::native_common::PINNED));
+    maker.pin_clock(Some(crate::support::native_common::PINNED));
     maker.execute("file.save_as", &json!({ "path": native })).map_err(|e| format!("the drawing does not save as .{ext}: {e}"))?;
     let original = dir.read(&format!("world.{ext}"));
 
     let mut s = open(&native, ext)?;
-    s.pin_clock(Some(crate::native_common::PINNED));
+    s.pin_clock(Some(crate::support::native_common::PINNED));
     let before = s.document().unwrap().clone();
     edited(&mut s, edit)?;
     let after = s.document().unwrap().clone();
@@ -892,7 +885,7 @@ fn trip_native_as(ext: &str, edit: &Edit) -> Result<(), String> {
     Ok(())
 }
 
-/// One edit made in a drawing read from `from`, saved as `to` (a model writer) and read back.
+/// One edit made in a drawing read from `from`, saved as `to` (a model writer) and read back: checks 2 and 3 alone.
 fn trip_across(from: &str, to: &str, edit: &Edit) -> Result<(), String> {
     let dir = Dir::new();
     let vsdx = dir.write("world.vsdx", &world::package("vsdx"));
@@ -913,7 +906,7 @@ fn trip_across(from: &str, to: &str, edit: &Edit) -> Result<(), String> {
     agrees(to, &mut s, &mut back, edit, &reads, to == "diacraft" || edit.places)
 }
 
-/// Runs `trip` for each edit and each name, and fails with every trip that failed.
+/// Runs `trip` for each edit and each name, and fails with every trip that failed, not the first alone, so that one run shows all that is wrong.
 fn all_trips(edits: &[Edit], names: &[&str], trip: impl Fn(&str, &Edit) -> Result<(), String>) {
     let mut failures: Vec<String> = Vec::new();
     for edit in edits {
@@ -1065,7 +1058,7 @@ fn a_section_a_sheet_edit_reaches_loses_its_ix_but_a_geometry_section_and_a_sect
 }
 
 /// A section of 31,273 rows (the most a file of the sample set holds in one) takes an insert near its start: every row after it is numbered again, the save patches each row's `IX` and no
-/// other part of the file is touched, and the file reads back the rows as they are numbered. **The cost is held to counts** in the patcher's own test (`crates/sheetxml/tests/it/patch_moved.rs`):
+/// other part of the file is touched, and the file reads back the rows as they are numbered. **The cost is held to counts** in the patcher's own test (`integration-tests/crates/sheetxml/it/sheet/patch_moved.rs`):
 /// here the save and the reopen end, in the size of the file.
 #[test]
 fn a_section_of_31273_rows_numbered_again_is_saved_and_read_back() {

@@ -1,3 +1,17 @@
+//! The plant master of the garden test.
+
+use std::sync::Arc;
+
+use diacraft_doc::{Cell, Shape, ShapeList, ShapeType, Sheet, Value as Held};
+
+use super::{Crop, cells, data_row, formula, inches, indexed_row, member, named_row, number, rectangle, section, string};
+
+/// The plant's group: the group 5, the footprint 6, one art member 7 and the dates 8.
+pub(super) fn plant_shape(crop: Crop) -> Shape {
+    let sheet = plant_sheet(crop);
+    let footprint = footprint_member();
+    let art = art_member();
+    let dates = dates_member();
     Shape {
         kind: ShapeType::Group,
         name: Some(Arc::from(crop.name)),
@@ -8,6 +22,7 @@
     }
 }
 
+fn plant_sheet(crop: Crop) -> Sheet {
     let size = "GUARD(IF(Prop.Spacing>0,Prop.Spacing,1*IF(DropOnPageScale>0,DropOnPageScale,1)))";
     let mut sheet = Sheet {
         cells: cells(vec![
@@ -57,6 +72,11 @@
     for s in [user, data, actions] {
         sheet.push_section(s);
     }
+    sheet
+}
+
+fn footprint_member() -> Arc<Shape> {
+    member(
         6,
         "Footprint",
         ["Sheet.5!Width*0.5", "Sheet.5!Height*0.5", "Sheet.5!Width", "Sheet.5!Height"],
@@ -82,6 +102,11 @@
             ("LinePattern", number(2.0)),
             ("LineColor", Cell::with_formula("Sheet.5!User.Tint", Some(Held::from_text("#709256")))),
         ],
+    )
+}
+
+fn art_member() -> Arc<Shape> {
+    member(
         7,
         "Art 1",
         [
@@ -92,6 +117,10 @@
         ],
         vec![rectangle(vec![("NoFill", number(0.0)), ("NoLine", number(1.0))])],
         vec![("LinePattern", number(0.0)), ("FillPattern", number(1.0)), ("FillForegnd", Cell::constant(Held::from_text("#3a7a2f")))],
+    )
+}
+
+fn dates_member() -> Arc<Shape> {
     let mut dates = member(
         8,
         "Dates",
@@ -116,3 +145,5 @@
         ],
     );
     Arc::make_mut(&mut dates).kind = ShapeType::Shape;
+    dates
+}

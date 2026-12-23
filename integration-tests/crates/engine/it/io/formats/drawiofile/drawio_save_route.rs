@@ -1,16 +1,16 @@
-//! Save As, Save and Export of `.drawio` files, the routes of (its) and W-R1 and W-R12.
+//! Save As, Save and Export of `.drawio` files, by every route (its; W-R1 and W-R12).
 //!
 //! What the file holds is the mapping's and the writer's own tests. Here the routes are held: what the answer says, what the session is after, what is on the disk, and what is refused with
 //! nothing written. Every drawing is made by code.
 
 use diacraft_doc::PartRole;
-use diacraft_engine::file::with_drawio_caps;
+use diacraft_engine::file::seams::with_drawio_caps;
 use diacraft_engine::{EngineError, Session};
 use diacraft_mxfile::write_file::FileLimits;
-use diacraft_testkit::package::{PageSpec, Pkg, VsdxBuilder, shape};
+use diacraft_testkit::package::{MasterSpec, PageSpec, Pkg, VsdxBuilder, shape};
 use serde_json::{Value, json};
 
-use crate::native_common::{Dir, pinned};
+use crate::support::native_common::{Dir, pinned};
 use crate::{Snapshot, check_session, run, snapshot};
 
 /// The relationship type that names a VBA project.
@@ -61,6 +61,30 @@ fn vsdm_with_vba() -> Vec<u8> {
 /// Whether the drawing in `s` holds a macro project.
 fn holds_macros(s: &Session) -> bool {
     s.document().is_some_and(|doc| doc.parts.iter().any(|part| part.role == PartRole::MacroProject))
+}
+
+/// A VSDX drawing with the master "Process" and a shape on one page, written as `name` and opened, so that its file is the drawing's own.
+fn opened_with_master(dir: &Dir, name: &str) -> (Session, String, Vec<u8>) {
+    let cells = r#"<Cell N="PinX" V="2"/><Cell N="PinY" V="2"/><Cell N="Width" V="2"/><Cell N="Height" V="1"/><Cell N="LocPinX" V="1"/><Cell N="LocPinY" V="0.5"/>"#;
+    let mut master = MasterSpec::new(1, "Process");
+    master.sheet = Some(r#"<Cell N="PageWidth" V="8.5"/><Cell N="PageHeight" V="11"/>"#.to_owned());
+    let bytes = VsdxBuilder::new().master(master.shapes(&shape(1, cells))).page(PageSpec::new(1, "Page-1").shapes(&shape(10, cells))).build();
+    let path = dir.write(name, &bytes);
+    let mut s = Session::isolated();
+    run(&mut s, "file.open", json!({ "path": path }));
+    (s, path, bytes)
+}
+
+/// Two flowchart shapes on the first page and a second page, saved as `mine.drawio`: its bytes as saved.
+fn flowchart_saved_as_drawio(dir: &Dir) -> (Session, String, Vec<u8>) {
+    let mut s = pinned();
+    run(&mut s, "shape.drop", json!({"page": 1, "stencil": "flowchart", "master": "Process", "x": 2, "y": 8}));
+    run(&mut s, "shape.drop", json!({"page": 1, "stencil": "flowchart", "master": "Decision", "x": 5, "y": 8}));
+    run(&mut s, "page.add", json!({"name": "Second"}));
+    let path = dir.path("mine.drawio");
+    run(&mut s, "file.save_as", json!({"path": path}));
+    let bytes = std::fs::read(&path).expect("the file");
+    (s, path, bytes)
 }
 
 // ------------------------------------------------------------------------------------------------------------------------------------------------ what is read back
@@ -212,7 +236,7 @@ fn a_drawing_that_stands_on_a_drawio_file_is_saved_as_the_other_types_from_the_m
 #[test]
 fn save_of_another_formats_file_called_drawio_is_refused_with_the_way_out() {
     let dir = Dir::new();
-    let path = dir.write("plan.drawio", &crate::native_common::vsdx_drawing());
+    let path = dir.write("plan.drawio", &crate::support::native_common::vsdx_drawing());
     let mut s = Session::isolated();
     run(&mut s, "file.open", json!({ "path": path, "edit_template": true }));
     let before = std::fs::read(&path).expect("the file");
@@ -308,6 +332,47 @@ fn an_export_never_writes_the_drawings_own_file() {
         let words = refusal(s.execute("file.export", &json!({ "path": spelling })));
         assert!(words.contains("the drawing's own file"), "{words}");
     }
+    assert_eq!(std::fs::read(&path).expect("the file"), before);
+}
+
+/// An export from a master window, and through `document.run` in one, never writes the drawing's own `.drawio` file.
+#[test]
+fn an_export_from_a_master_window_never_writes_the_drawings_own_file() {
+    let dir = Dir::new();
+    let (mut s, path, before) = flowchart_saved_as_drawio(&dir);
+    let opened = run(&mut s, "master.edit", json!({ "master": "Process" }));
+    assert_eq!(opened["document"], "master:1");
+    let words = refusal(s.execute("file.export", &json!({ "path": path })));
+    assert!(words.contains("the drawing's own file"), "{words}");
+    assert_eq!(std::fs::read(&path).expect("the file"), before);
+
+    run(&mut s, "document.activate", json!({ "document": "drawing" }));
+    let words = refusal(s.execute("document.run", &json!({ "document": "master:1", "command": "file.export", "params": { "path": path } })));
+    assert!(words.contains("the drawing's own file"), "{words}");
+    assert_eq!(std::fs::read(&path).expect("the file"), before);
+}
+
+/// A report export from a master window never writes the drawing's own file, named like a CSV.
+#[test]
+fn a_report_export_from_a_master_window_never_writes_the_drawings_own_file() {
+    let dir = Dir::new();
+    let (mut s, path, before) = opened_with_master(&dir, "mine.csv");
+    let opened = run(&mut s, "master.edit", json!({ "master": "Process" }));
+    assert_eq!(opened["document"], "master:1");
+    let words = refusal(s.execute("report.export", &json!({ "report": "inventory", "path": path })));
+    assert!(words.contains("the drawing's own file"), "{words}");
+    assert_eq!(std::fs::read(&path).expect("the file"), before);
+}
+
+/// A print from a master window never writes the drawing's own file, named like a PDF.
+#[test]
+fn a_print_from_a_master_window_never_writes_the_drawings_own_file() {
+    let dir = Dir::new();
+    let (mut s, path, before) = opened_with_master(&dir, "mine.pdf");
+    let opened = run(&mut s, "master.edit", json!({ "master": "Process" }));
+    assert_eq!(opened["document"], "master:1");
+    let words = refusal(s.execute("file.print", &json!({ "path": path })));
+    assert!(words.contains("the drawing's own file"), "{words}");
     assert_eq!(std::fs::read(&path).expect("the file"), before);
 }
 

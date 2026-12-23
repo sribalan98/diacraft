@@ -2,6 +2,7 @@ use std::collections::BTreeSet;
 
 use super::*;
 use crate::line_styles::END_DESIGNS;
+use crate::stencil::{MasterSpec, fixtures::registered, line_ends};
 
 fn every_master() -> impl Iterator<Item = &'static MasterSpec> {
     registered().iter().flat_map(|stencil| stencil.masters()).chain(line_ends::MASTERS.iter())
@@ -20,6 +21,8 @@ fn lookup(mut table: impl Iterator<Item = (&'static str, &'static str)>, id: &st
 fn every_stencil_and_master_takes_its_name_from_the_tables() {
     let stencils =
         registered().iter().filter(|s| lookup(stencil_names(), s.id) != Some(s.name)).map(|s| format!("NAME\tstencil\t{}\t{}", s.id, s.name));
+    let masters =
+        every_id_and_name().filter(|(id, name)| lookup(master_names(), id) != Some(*name)).map(|(id, name)| format!("NAME\tmaster\t{id}\t{name}"));
     let missing: Vec<String> = stencils.chain(masters).collect();
     assert!(missing.is_empty(), "names that are not the tables':\n{}", missing.join("\n"));
 }

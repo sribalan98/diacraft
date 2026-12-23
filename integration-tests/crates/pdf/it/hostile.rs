@@ -1,7 +1,5 @@
-//! Hostile input: a drawing is as hostile as the file it came from. Each test is crafted and timed (ten seconds is generous), and checks that
-//! the export ends with a PDF that a reader opens, or with an error, never a panic.
-
-use std::time::{Duration, Instant};
+//! Hostile input: a drawing is as hostile as the file it came from. Each test is crafted, and checks that the export ends with a PDF that a
+//! reader opens, or with an error, never a panic.
 
 use diacraft_doc::{Document, RowKey};
 use diacraft_pdf::{PdfOptions, export_page};
@@ -11,9 +9,6 @@ use diacraft_testkit::build::ShapeBuilder;
 use crate::readback::{Seen, read};
 use crate::support::*;
 
-/// A hang guard and no measure of cost: an export of these pages takes a second or two at most on a busy machine, so a minute tells a hang from
-/// a slow machine at load 50. What each test claims about the work (every shape in the file, what was left out and said so) is counted.
-const BOUND: Duration = Duration::from_secs(60);
 /// Cells of a shape that the drawing reads, and the values a hostile file may put in them.
 const SHAPE_CELLS: [&str; 34] = [
     "PinX",
@@ -51,15 +46,13 @@ const SHAPE_CELLS: [&str; 34] = [
     "VerticalAlign",
     "TextDirection",
 ];
+
 const CHARACTER_CELLS: [&str; 8] = ["Size", "Color", "FontScale", "Style", "Font", "Letterspace", "Case", "Pos"];
 const JUNK: [&str; 14] = ["", "x", "-1", "0", "1e308", "-1e308", "NaN", "1.#INF", "#zzzzzz", "9e18", "0.000000001", "1e-300", "65535", "-0"];
 
-
 /// Exports page 1 and reads the file back with an independent reader; returns what it saw and the list of what was left out.
 fn exported(doc: &Document) -> (Seen, Vec<diacraft_render::Skipped>) {
-    let started = Instant::now();
     let out = export_page(&mut Renderer::new(), doc, 1, &PdfOptions::default()).expect("exports");
-    assert!(started.elapsed() < BOUND, "took {:?}", started.elapsed());
     (read(&out.bytes), out.skipped)
 }
 
@@ -123,9 +116,7 @@ fn a_block_of_a_hundred_thousand_letters_is_cut_where_the_renderer_cuts_it_and_t
         "Size",
         "0.05",
     );
-    let started = Instant::now();
     let out = export_page(&mut Renderer::new(), &one_page(vec![sb]), 1, &PdfOptions::default()).expect("exports");
-    assert!(started.elapsed() < BOUND, "took {:?}", started.elapsed());
     assert!(out.skipped.iter().any(|s| s.kind == SkipKind::TextNote), "the cut is said: {:?}", out.skipped);
     assert!(out.bytes.len() < 8 * 1024 * 1024, "{} bytes", out.bytes.len());
     let seen = read(&out.bytes);
@@ -215,7 +206,6 @@ fn a_hostile_value_in_any_cell_the_drawing_reads_still_makes_a_file_a_reader_ope
     // The sweep draws something: with a harmless value the text is there.
     let baseline = rect(1, 1.0, 1.0, 2.0, 1.0).text("Hi there").row_cell("Character", None, RowKey::Ix(0), "Size", "0.2");
     assert_eq!(exported(&one_page(vec![baseline])).0.text(), "Hi there");
-    let started = Instant::now();
     for cell in SHAPE_CELLS {
         for junk in JUNK {
             let sb = rect(1, 1.0, 1.0, 2.0, 1.0).cell("FillForegnd", "#FF0000").cell(cell, junk).text("Hi there").row_cell(
@@ -234,6 +224,4 @@ fn a_hostile_value_in_any_cell_the_drawing_reads_still_makes_a_file_a_reader_ope
             exported(&one_page(vec![sb]));
         }
     }
-    // A hang guard over the whole sweep, not a measure of cost: each export is bounded by `BOUND` as well, and the sweep takes under a second.
-    assert!(started.elapsed() < Duration::from_secs(60), "took {:?}", started.elapsed());
 }

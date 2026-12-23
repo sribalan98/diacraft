@@ -8,17 +8,16 @@
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 #![forbid(unsafe_code)]
 
+pub mod notes;
+
 mod arrow;
 mod budget;
 mod error;
 mod graph;
-#[cfg(kani)]
-mod kani_proofs;
 mod keys;
 mod label;
 mod limits;
 mod look;
-pub mod notes;
 mod ns;
 mod outline;
 mod text;
@@ -79,4 +78,9 @@ pub fn read(bytes: &[u8], allowance: usize) -> Result<Drawing, Error> {
 }
 
 #[cfg(test)]
+#[path = "../../../unit-tests/crates/graphml/src/lib/tests.rs"]
 mod tests;
+
+#[cfg(kani)]
+#[path = "../../../kani-tests/crates/graphml/src/lib/kani_proofs.rs"]
+mod kani_proofs;

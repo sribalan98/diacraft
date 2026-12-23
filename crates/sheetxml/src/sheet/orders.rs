@@ -4,16 +4,17 @@
 //! orders it has met, and a place that was read in one of them shares its list. The table holds at most [`ORDERS_MOST`] lists, and an order past that is a list of the place's own,
 //! charged to the reader's budget as every list is.
 
-use std::borrow::Borrow;
+mod held;
+
 use std::collections::HashSet;
-use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
 use diacraft_doc::CellName;
 
+use held::Held;
+
 /// Most distinct orders a reader keeps to share.
 pub(crate) const ORDERS_MOST: usize = 4_096;
-struct Held(Arc<Vec<CellName>>);
 
 /// The orders one reader has met.
 #[derive(Default)]

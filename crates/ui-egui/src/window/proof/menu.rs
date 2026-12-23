@@ -1,11 +1,11 @@
-//! The spelling rows of the menu an open text shows for a right click or Shift+F10 on a marked word (design 9.3).
+//! The spelling rows of the menu an open text shows for a right click or Shift+F10 on a marked word.
 //!
 //! For a word no dictionary knows: up to five suggestions, or a greyed line that says there are none, then Ignore All and Add to Dictionary. For a word written twice:
 //! one row, Delete Repeated Word, which takes the second word and the white space before it. A suggestion and a delete change the editor's own characters, each as one
 //! step of the editor's own undo, so Ctrl+Z puts the word back and the whole edit is one step of the drawing when it ends. Ignore All and Add to Dictionary are the
 //! engine's commands: they change no drawing and leave the editor open.
 //!
-//! The open text's menu (`edit/text_menu.rs`) calls [`DiacraftApp::spelling_menu_rows`] for the rows that stand above its own.
+//! The open text's menu (`edit/typing/text_menu.rs`) calls [`DiacraftApp::spelling_menu_rows`] for the rows that stand above its own.
 
 use std::ops::Range;
 
@@ -15,8 +15,8 @@ use egui::{Align2, Sense, Ui, pos2, vec2};
 use serde_json::{Value, json};
 
 use crate::app::DiacraftApp;
-use crate::theme::{self, Tokens, size};
-use crate::widgets;
+use crate::window::theme::{self, Tokens, size};
+use crate::window::widgets;
 
 /// The rows of one marked word.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -169,4 +169,5 @@ pub(crate) fn repeat_range(text: &str, word: &Range<usize>) -> Range<usize> {
 }
 
 #[cfg(test)]
+#[path = "../../../../../unit-tests/crates/ui-egui/src/window/proof/menu/tests.rs"]
 mod tests;

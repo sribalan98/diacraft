@@ -7,11 +7,11 @@ use std::sync::Arc;
 use diacraft_doc::{Cell, CellName, Document, Shape};
 use diacraft_odg::WriteError;
 
-use crate::drawing::Drawing;
-use crate::flat::Flat;
-use crate::flat_write::save;
-use crate::write_core::{Open, custom, drawing_of, open, open_bytes, part, real};
-use crate::write_new::{connector, glue_part, push_shape, rectangle};
+use crate::package::flat::Flat;
+use crate::package::flat_write::save;
+use crate::support::drawing::Drawing;
+use crate::write::plan::write_core::{Open, custom, drawing_of, open, open_bytes, part, real};
+use crate::write::shapes::write_new::{connector, glue_part, push_shape, rectangle};
 
 const PAGE_HEIGHT_CM: f64 = 29.7;
 
@@ -298,4 +298,20 @@ fn a_connection_row_that_names_a_shape_of_the_file_gives_it_its_id_only_when_the
         let glued = back.doc.pages.get(0).unwrap().connects.iter().next().map(|c| c.to_sheet).unwrap();
         assert_eq!(all(&back.doc).into_iter().find(|s| s.id == glued).and_then(|s| s.name.as_deref()), Some("s3"), "moves {moves}");
     }
+}
+
+/// A formula that names a shape the page does not hold names none after a reopen either: the shapes behind the one taken away do not take its number.
+#[test]
+fn a_formula_that_names_a_shape_taken_away_names_no_other_after_a_reopen() {
+    let mut o = open(&drawing_of(4));
+    tie(&mut o.doc, "s4", "s1");
+    let (_, o) = saved(&o.doc, &o, "the formula");
+    let mut doc = o.doc.clone();
+    let gone = named(&doc, "s1").id;
+    Arc::make_mut(doc.pages.get_mut(0).unwrap()).shapes.remove(0);
+    let (bytes, back) = saved(&doc, &o, "the shape taken away");
+    assert!(all(&back.doc).iter().all(|shape| shape.id != gone), "a shape took the number {gone}");
+    let formula = named(&back.doc, "s4").sheet.cell("Ref").and_then(|cell| cell.formula.text().map(str::to_owned));
+    assert_eq!(formula, Some(format!("Sheet.{gone}!Width")));
+    assert!(!real(&back.doc, &bytes, &back.index).unwrap().edited, "no edit");
 }

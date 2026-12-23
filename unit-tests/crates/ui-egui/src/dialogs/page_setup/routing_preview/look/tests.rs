@@ -1,3 +1,4 @@
+use super::*;
 
 #[test]
 fn the_look_of_a_style_code_is_the_jump_rules() {
@@ -9,4 +10,3 @@ fn the_look_of_a_style_code_is_the_jump_rules() {
         assert_eq!(Look::Sides(n).word(), format!("sides{n}"));
     }
 }
-

@@ -12,9 +12,9 @@ use diacraft_engine::{EngineError, Session};
 use diacraft_testkit::build::{DocBuilder, MasterBuilder, PageBuilder, ShapeBuilder};
 use serde_json::{Value, json};
 
-use crate::edit::{doc, drop_shape, id_of};
-use crate::sheet_cross_pages::session_of;
-use crate::stencil_open::{Dir, num as page_num, open, stencil_bytes};
+use crate::draw::shapes::edit::{doc, drop_shape, id_of};
+use crate::sheetview::sheet_cross_pages::session_of;
+use crate::stencil::store::stencil_open::{Dir, num as page_num, open, stencil_bytes};
 use crate::{blank_session, check_session, run, snapshot};
 
 // ------------------------------------------------------------------------------------------------------------------------------- fixtures
@@ -122,9 +122,7 @@ fn set_in_window(s: &mut Session, id: u32, cell: &str, formula: &str) {
     run(s, "sheet.set_cell", json!({"id": id, "page": 1, "cell": cell, "formula": formula}));
 }
 
-// ------------------------------------------------------------------------------------------------------------------------------------ V-E1
-
-/// V-E1. `master.edit {master: "Box"}` opens a window that holds the master's shape, a change made there is not the master's until `master.close {update: true}`, and then the master and both
+/// `master.edit {master: "Box"}` opens a window that holds the master's shape, a change made there is not the master's until `master.close {update: true}`, and then the master and both
 /// instances read it (a width that was inherited with a saved value, and a height that reads it, are worked out again), the instances keep the pin they held, and the whole is one undo step named
 /// Edit Master that undo takes back and redo gives again. Catches an update that leaves the instances' saved values as they were, one that loses what an instance holds of its own, and one that is
 /// more than one step or has another name.
@@ -174,9 +172,7 @@ fn an_update_changes_the_master_and_its_instances_in_one_undo_step_named_edit_ma
     assert_eq!(check_session(&s), Ok(()));
 }
 
-// ------------------------------------------------------------------------------------------------------------------------------------ V-E2
-
-/// V-E2. `master.close {update: false}` closes the window and changes nothing of the drawing: not the master, not an instance, not the history. Catches a close that puts the window's changes
+/// `master.close {update: false}` closes the window and changes nothing of the drawing: not the master, not an instance, not the history. Catches a close that puts the window's changes
 /// back whatever `update` says, and one that makes an undo step for nothing.
 #[test]
 fn closing_without_update_changes_nothing_and_makes_no_step() {
@@ -194,9 +190,7 @@ fn closing_without_update_changes_nothing_and_makes_no_step() {
     assert_eq!(check_session(&s), Ok(()));
 }
 
-// ------------------------------------------------------------------------------------------------------------------------------------ V-E3
-
-/// V-E3. A group master edited in its window (a member added and a member deleted) updates the instances' members to follow the master's: the member that stays keeps what it held, the one
+/// A group master edited in its window (a member added and a member deleted) updates the instances' members to follow the master's: the member that stays keeps what it held, the one
 /// that went goes, the one that is new is listed with an `ID` of its own on the page, standing for the master's new shape, and holding no cell. Catches an instance left with the members of
 /// the old master, one that loses what a kept member held, and a new member given an `ID` another shape of the page has.
 #[test]
@@ -223,8 +217,6 @@ fn a_group_masters_instances_follow_its_members() {
     assert!(new_member.sheet.cells.is_empty(), "a new member holds no cell");
     assert_eq!(check_session(&s), Ok(()));
 }
-
-// ------------------------------------------------------------------------------------------------------------------------------------ V-E4
 
 /// A shape of 2 by 1 inches whose pin is at (`x`, `y`) and which has three connection points: the middle of the left side, of the top and of the right side.
 fn pointed(id: u32, x: &str, y: &str) -> ShapeBuilder {
@@ -258,7 +250,7 @@ pub(crate) fn cell_of(s: &mut Session, id: u32, cell: &str) -> Value {
     run(s, "sheet.cell", json!({"id": id, "cell": cell}))
 }
 
-/// V-E4. Box has three connection points, a connector begins on point 1 (the top) of an instance and another on point 2 (the right side), and the window deletes point 1. After Update the first
+/// Box has three connection points, a connector begins on point 1 (the top) of an instance and another on point 2 (the right side), and the window deletes point 1. After Update the first
 /// connector is glued to the whole shape, with no reference that reads `#REF!`, and the second is on the point it was on, now row 1 (the rows after the deleted one moved up), its cells naming the
 /// new row and its end where it was. Catches an end left naming a row that is another point now, an end left naming a row that is gone, and one that moved.
 #[test]
@@ -287,9 +279,7 @@ fn a_connector_on_a_point_the_master_lost_is_glued_to_the_whole_shape() {
     assert_eq!(check_session(&s), Ok(()));
 }
 
-// ------------------------------------------------------------------------------------------------------------------------------------ V-E5
-
-/// V-E5. A built-in master dropped in the window and put in the group is a plain shape in the master after Update, as in the instances' members: it holds no link to the master it came from,
+/// A built-in master dropped in the window and put in the group is a plain shape in the master after Update, as in the instances' members: it holds no link to the master it came from,
 /// holds the cells it had, and the drawing gets no master from the window. Catches a shape of the master that is still an instance of a master the drawing does not have, and a master that
 /// leaks from the window into the drawing.
 #[test]
@@ -312,9 +302,7 @@ fn a_master_dropped_in_the_window_is_made_plain_on_update() {
     assert_eq!(check_session(&s), Ok(()));
 }
 
-// ------------------------------------------------------------------------------------------------------------------------------------ V-E6
-
-/// V-E6 (one window). Editing a master that is open already gives the window it has, however the master is named, and lists no second one. Catches a second window of the same master.
+/// Editing a master that is open already gives the window it has, however the master is named, and lists no second one. Catches a second window of the same master.
 #[test]
 fn a_master_opened_twice_is_one_window() {
     let mut s = drawing();
@@ -328,7 +316,7 @@ fn a_master_opened_twice_is_one_window() {
     assert_eq!(list["documents"].as_array().unwrap().len(), 2, "the drawing and one window");
 }
 
-/// V-E6 (the limit). The ninth window is refused in words, with the eight that are open as they were. Catches a ninth window.
+/// The ninth window is refused in words, with the eight that are open as they were. Catches a ninth window.
 #[test]
 fn a_ninth_window_is_refused() {
     let mut built = DocBuilder::new();
@@ -345,7 +333,7 @@ fn a_ninth_window_is_refused() {
     assert_eq!(list["documents"].as_array().unwrap().len(), 9, "the drawing and eight windows");
 }
 
-/// V-E6 (the refusals). The window is saved with its drawing, so `file.save` is refused in it; `master.close` with no `update` is refused in words that say what it takes, and the window
+/// The window is saved with its drawing, so `file.save` is refused in it; `master.close` with no `update` is refused in words that say what it takes, and the window
 /// stays. Catches a save of a master window as a file, and a close that guesses what the person wants.
 #[test]
 fn a_window_is_not_saved_and_is_closed_only_with_update_said() {
@@ -358,9 +346,7 @@ fn a_window_is_not_saved_and_is_closed_only_with_update_said() {
     assert!(is_open(&s, "master:1").unwrap(), "the window stays open");
 }
 
-// ------------------------------------------------------------------------------------------------------------------------------------ V-E7
-
-/// V-E7. A master of a stencil open for editing is edited in a window and updated into the stencil's document: its master changes, with one step in the stencil's history named Edit Master that
+/// A master of a stencil open for editing is edited in a window and updated into the stencil's document: its master changes, with one step in the stencil's history named Edit Master that
 /// the stencil's undo takes back, and a drawing that took the master from the stencil earlier keeps the copy it took, with no step. Catches an update that goes to the drawing, one that is no
 /// step of the stencil, and one that reaches the copy a drawing has.
 #[test]
@@ -397,9 +383,7 @@ fn a_stencils_master_is_updated_in_the_stencil_and_not_in_a_drawing_that_took_it
     assert_eq!(check_session(&s), Ok(()));
 }
 
-// ------------------------------------------------------------------------------------------------------------------------------------ V-E8
-
-/// V-E8. An update that would reach more instances than the cap says, or add more members than it says, is refused in words with nothing changed and the window still open; at the cap it goes
+/// An update that would reach more instances than the cap says, or add more members than it says, is refused in words with nothing changed and the window still open; at the cap it goes
 /// through. The test sets lower caps through the test API. Catches an update with no cap, a cap that counts from one more or one less, and a refusal that leaves the master changed.
 #[test]
 fn an_update_past_the_caps_is_refused_and_changes_nothing() {
@@ -426,14 +410,12 @@ fn an_update_past_the_caps_is_refused_and_changes_nothing() {
     assert_eq!(members_of(doc(&s), 1, 10), [(11, Some(2))], "one member taken away is one change");
 }
 
-// ------------------------------------------------------------------------------------------------------------------------------------ V-E9
-
 /// The text a cell of a master's page sheet reads.
 fn page_sheet_text(d: &Document, master: u32, cell: &str) -> Option<String> {
     Resolver::new(d).resolve(&SheetRef::Master(master), &CellAddr::direct(cell)).and_then(|f| Some(f.value.cell?.value.as_ref()?.text().to_owned()))
 }
 
-/// V-E9. `master.properties` writes the master's prompt and its search words in one undo step named Master Properties, and undo takes both back. Catches two steps, a prompt that is not
+/// `master.properties` writes the master's prompt and its search words in one undo step named Master Properties, and undo takes both back. Catches two steps, a prompt that is not
 /// written, and keywords written where the search does not read them.
 #[test]
 fn master_properties_writes_the_prompt_and_the_keywords_in_one_step() {
@@ -480,9 +462,7 @@ fn master_properties_leaves_the_name_an_instance_with_no_name_is_read_by() {
     assert_eq!(check_session(&s), Ok(()));
 }
 
-// ------------------------------------------------------------------------------------------------------------------------------------ V-E10
-
-/// V-E10. `master.parts` in a window of a group master lists the tree of the master's shapes, the group with its two members, each with its `ID` and name; with no window active it is refused
+/// `master.parts` in a window of a group master lists the tree of the master's shapes, the group with its two members, each with its `ID` and name; with no window active it is refused
 /// in words. Catches a listing that is flat, one that leaves the names out, and one that answers for the drawing.
 #[test]
 fn master_parts_lists_the_tree_of_the_windows_master() {

@@ -1,5 +1,5 @@
-//! The words: `snap.at` takes the design's subjects and words (review M5), a command takes only the words of `snap` it has (review L8), and a
-//! kept side resize that snaps the other axis by size tells its hit (review L6).
+//! The words: `snap.at` takes the design's subjects and words, a command takes only the words of `snap` it has, and a
+//! kept side resize that snaps the other axis by size tells its hit.
 
 use diacraft_doc::Document;
 use diacraft_engine::snap::Axis;
@@ -346,7 +346,7 @@ fn l8_a_command_takes_the_words_of_snap_it_has_and_refuses_the_others_in_words()
 
 #[test]
 fn l8_a_drop_that_is_sent_lock_does_not_snap_by_it_and_a_resize_that_is_sent_nudge_is_refused() {
-    // The review's cases: `shape.drop {snap: {lock: "y"}}` moved the shape by dx -0.03 (to the guide) and not by 0, and the resize took `nudge` and `radius` in silence.
+    // The cases: `shape.drop {snap: {lock: "y"}}` moved the shape by dx -0.03 (to the guide) and not by 0, and the resize took `nudge` and `radius` in silence.
     let mut doc = page_of(&[(1, 1.0, 1.0, 3.0, 2.0)]);
     add_guide(&mut doc, 1, Axis::X, 4.97, 0).unwrap();
     let mut s = session_of(doc);
@@ -383,7 +383,7 @@ fn l8_the_params_doc_of_shape_rotate_says_what_it_takes_and_the_other_commands_n
 
 #[test]
 fn l8_a_kept_resize_of_a_shape_with_no_width_to_keep_is_refused_in_words_and_changes_nothing() {
-    // The review's case: a shape 1e-12 inch wide, resized with `keep`, was refused as "`y` must be within 1000000": its proportions are a ratio of 1e12, and the box
+    // The case: a shape 1e-12 inch wide, resized with `keep`: its proportions are a ratio of 1e12, and the box
     // they ask for is 2e12 inches high. The refusal names the proportions.
     for width in [1.0e-12, 1.0e-9, 1.0e-7] {
         let mut s = session_of(page_of(&[(1, 5.0, 5.0, 5.0 + width, 6.0)]));
@@ -397,16 +397,16 @@ fn l8_a_kept_resize_of_a_shape_with_no_width_to_keep_is_refused_in_words_and_cha
         assert!(!err.contains("must be a number within"), "{width}: {err}");
         assert_eq!(s.document().cloned(), before, "{width}");
     }
-    // A shape whose proportions can be kept is resized as before.
+    // A shape whose proportions can be kept is resized.
     let mut s = session_of(page_of(&[(1, 5.0, 5.0, 5.01, 6.0)]));
     run(&mut s, "shape.resize", json!({"id": 1, "x": 5.0, "y": 5.0, "width": 0.02, "height": 1.0, "snap": {"zoom": 96.0, "keep": "proportions"}}));
 }
 
-// ---------------------------------------------------------------------------------------------------------------- L6, a kept side resize snaps the other axis by size
+// ---------------------------------------------------------------------------------------------------------------- a kept side resize snaps the other axis by size
 
 #[test]
 fn a_kept_side_resize_that_snaps_the_other_axis_by_size_tells_its_hit() {
-    // The review's case: (1, 1) to (3, 2) kept in proportion (2 to 1), its right side dragged to 3.97, and another shape 1.5 high. The box grows to height 1.5 about its
+    // The case: (1, 1) to (3, 2) kept in proportion (2 to 1), its right side dragged to 3.97, and another shape 1.5 high. The box grows to height 1.5 about its
     // middle, (1, 0.75) to (4, 2.25): a size match on y that no side of y was named for, so `hits` was empty.
     let mut s = session_of(page_of(&[(1, 1.0, 1.0, 3.0, 2.0), (2, 10.0, 10.0, 15.0, 11.5)]));
     let r = run(

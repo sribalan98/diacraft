@@ -1,36 +1,27 @@
-//! A picture from a file: Insert, Illustrations, Pictures (`stencil/picture.rs` says what the shape holds).
+//! A picture from a file: Insert, Illustrations, Pictures (`stencil/model/picture.rs` says what the shape holds).
+//! The rules are
+//! `docs/commands/clipboard.md`'s, "Pictures".
 //!
-//! **What is a picture.** The file's bytes, judged by themselves and never by the name: PNG, JPEG, GIF, BMP and TIFF are bitmaps (`ForeignType` `Bitmap`), an SVG (and an SVGZ, held
-//! inflated: `pictures/svg.rs`) is one too, shown through its PNG stand-in, and EMF and WMF are metafiles (`EnhMetaFile`). A WMF is typed `image/x-emf`, as the drawings of the sample files hold theirs (a part typed EMF holding a WMF is
-//! the ordinary case), since the six types MS-VSDX lists have none for it. The bytes are copied into the model **as they are** and never decoded here: the renderer decodes them, with
-//! its own checks.
-//!
-//! **Project rules** (ours; the specs say only that a bitmap stays a bitmap, that a picture may be up to 6 MB, and what File, Open lists):
-//!
-//! * The formats above are taken. The renderer draws PNG, JPEG, BMP, EMF and WMF, and an SVG through its stand-in; **a GIF or a TIFF is held and drawn as a placeholder**
-//!   (the renderer does not decode them yet), as is an SVG the SVG reader does not draw, and the answer says so, so that nothing a person inserted is lost. Any other bytes are
-//!   refused in words.
-//! * A picture is as big as its header says at 96 pixels to the inch, a metafile as its frame (an EMF's `rclFrame`, a placeable WMF's box over its units to the inch), and is
-//!   made to fit within 80 percent of the page when it is bigger. A width or a height the caller gives keeps the picture's proportions when it is the only one.
-//! * The budgets are the readers': a file of more than [`MAX_PICTURE_BYTES`] (the renderer decodes no more), a picture of more than [`MAX_PICTURE_PIXELS`] pixels once
-//!   decoded, and pictures that together hold more than [`MAX_DRAWING_MEDIA_BYTES`] (what the VSDX reader copies into one drawing). Each is refused in words, before the file is read where its
-//!   size says so. The same bytes are **one picture however many shapes show them**.
-//!
-//! **No visible pixels** (the owner's rule of 2026-12-09). A BMP whose every pixel is see-through (alpha 0, the fourth byte of a 32-bit pixel
-//! being alpha by the owner's ruling) is kept as its bytes are and draws nothing, and the person is told: the answer of an insertion and the notes of a paste say
-//! [`NO_VISIBLE_PIXELS_NOTE`], and an open or an import counts the shapes of its pages that show such a picture ([`no_visible_pixels_count`], [`no_visible_pixels_words`]).
-//!
-//! **Hostile input.** A header is read at fixed places, within the bytes there are (a JPEG's segments within [`MAX_SEGMENTS`], a TIFF's entries within [`MAX_TIFF_ENTRIES`]), and the pixels
-//! are counted from it before anything is made. The walk that sums the drawing's pictures stops at [`MAX_WALK`] shapes.
+//! The file's bytes are judged by themselves and never by the name, and copied **as they are**: the renderer decodes them. A WMF is
+//! typed `image/x-emf`, as the sample files hold theirs, since the six types MS-VSDX lists have none for it. A BMP with no visible pixels
+//! is kept, and the person told ([`NO_VISIBLE_PIXELS_NOTE`], [`no_visible_pixels_count`], [`no_visible_pixels_words`]).
+//! **Hostile input.** A header is read at fixed places, within the bytes there are (a JPEG's segments within [`MAX_SEGMENTS`], a TIFF's entries
+//! within [`MAX_TIFF_ENTRIES`]), and the pixels are counted from it before anything is made. The walk that sums the drawing's pictures stops at
+//! [`MAX_WALK`] shapes.
 
+mod bytes;
+mod inspect;
 pub(crate) mod svg;
 
 pub use diacraft_render::limits::MAX_PICTURE_PIXELS;
-pub use svg::{MAX_SVG_PICTURE_BYTES, Taken};
+pub use inspect::inspect;
+pub use svg::Taken;
 
+pub(crate) use bytes::{be16, be32, le_i32, le16, le32};
 use std::sync::Arc;
+pub(crate) use svg::MAX_SVG_PICTURE_BYTES;
 
-use diacraft_doc::{Document, MAX_SHAPE_DEPTH, Media, Owner, Resolver, Shape, ShapeList, ShapeRef, ShapeType};
+use diacraft_doc::{Document, ForeignData, MAX_SHAPE_DEPTH, Media, Owner, Resolver, Shape, ShapeList, ShapeRef, ShapeType};
 
 use super::{Problem, checked, page_mut, require_page};
 
@@ -106,6 +97,8 @@ pub struct Where {
     pub centre: Option<(f64, f64)>,
     pub width: Option<f64>,
     pub height: Option<f64>,
+}
+
 impl Format {
     /// The word the answer says.
     pub fn word(self) -> &'static str {
@@ -252,12 +245,11 @@ pub(crate) fn tiff_size(b: &[u8]) -> Option<(u32, u32)> {
     Some((width?, height?))
 }
 
-/// What a picture's header says of it. Refused, in words, for bytes of no format, a header cut short, a size of 0 and a picture of more than [`MAX_PICTURE_PIXELS`] pixels.
-/// What a file's bytes are, as a picture to put on a page: [`inspect`]'s formats, an SVG, and an SVGZ, whose inflated bytes are what is held.
+/// What a file's bytes are, as a picture to put on a page: [`inspect()`]'s formats, an SVG, and an SVGZ, whose inflated bytes are what is held.
 ///
 /// # Errors
-/// In words, what [`inspect`] and refuse.
-pub fn read_picture(bytes: Vec<u8>) -> Result<Taken, Problem> {
+/// In words, what [`inspect()`] and refuse.
+pub(crate) fn read_picture(bytes: Vec<u8>) -> Result<Taken, Problem> {
     if svg::is_gzip(&bytes) {
         let inflated = svg::inflate_svgz(&bytes)?;
         if !diacraft_doc::standin::is_svg(&inflated) {
@@ -399,7 +391,7 @@ pub(crate) fn distinct(doc: &Document) -> Result<Vec<Arc<Media>>, Problem> {
 
 /// Whether the bytes of a picture have no visible pixels: a BMP whose every pixel is see-through, read by the renderer's own reader of
 /// BMP files within its picture limits. Other formats are not looked at.
-pub fn has_no_visible_pixels(bytes: &[u8]) -> bool {
+pub(crate) fn has_no_visible_pixels(bytes: &[u8]) -> bool {
     diacraft_render::no_visible_pixels(bytes)
 }
 
@@ -455,23 +447,31 @@ pub fn no_visible_pixels_count(doc: &Document) -> u64 {
     count
 }
 
-/// The picture a shape shows, as the renderer finds it: its own, or its master shape's, for a picture shape (`Type` `Foreign`, or one holding
-/// foreign data); `None` for any other shape. `path` is the path of the list the shape is at `place` in.
-fn shown_media(res: &Resolver<'_>, owner: Owner, path: &[u32], place: u32, shape: &Shape) -> Option<Arc<Media>> {
-    if let Some(own) = &shape.foreign {
-        return own.picture.clone();
+/// The foreign data the shape at `at` shows, as the renderer finds it: its own, or for a picture shape (`Type` `Foreign`) its master shape's.
+pub(crate) fn shown_foreign<'d>(res: &Resolver<'d>, at: &ShapeRef, shape: &'d Shape) -> Option<&'d Arc<ForeignData>> {
+    if shape.foreign.is_some() {
+        return shape.foreign.as_ref();
     }
     if shape.kind != ShapeType::Foreign {
         return None;
     }
-    let mut full = path.to_vec();
-    full.push(place);
-    let step = res.master_step(&ShapeRef { owner, path: full }).ok().flatten()?;
-    res.shape(&step.shape)?.foreign.as_ref()?.picture.clone()
+    let step = res.master_step(at).ok().flatten()?;
+    res.shape(&step.shape)?.foreign.as_ref()
 }
 
-/// The media a picture of `bytes` (which `info` says what they are) is held as in `doc` → it and whether the drawing held the same bytes already. The same bytes are one picture
-/// And the drawing's pictures are held to what a file may hold: a picture that would pass [`MAX_DRAWING_MEDIA_BYTES`] is refused in words.
+/// The picture a shape shows ([`shown_foreign`]), `None` for a shape that shows none. `path` is the path of the list the shape is at `place` in.
+fn shown_media(res: &Resolver<'_>, owner: Owner, path: &[u32], place: u32, shape: &Shape) -> Option<Arc<Media>> {
+    // Most shapes are no picture: their path is not put together.
+    if shape.foreign.is_none() && shape.kind != ShapeType::Foreign {
+        return None;
+    }
+    let mut full = path.to_vec();
+    full.push(place);
+    shown_foreign(res, &ShapeRef { owner, path: full }, shape)?.picture.clone()
+}
+
+/// The media a picture of `bytes` (which `info` says what they are) is held as in `doc` → it and whether the drawing held the same bytes already. The same bytes are one picture,
+/// and the drawing's pictures are held to what a file may hold: a picture that would pass [`MAX_DRAWING_MEDIA_BYTES`] is refused in words.
 pub(crate) fn media_for(doc: &Document, info: &Info, bytes: Arc<[u8]>) -> Result<(Arc<Media>, bool), Problem> {
     let walked = held(doc, &bytes)?;
     match walked.same {
@@ -490,8 +490,6 @@ pub(crate) fn media_for(doc: &Document, info: &Info, bytes: Arc<[u8]>) -> Result
             Ok((Arc::new(Media { part: Arc::from(part), content_type: Arc::from(info.format.content_type()), bytes }), false))
         }
     }
-}
-
 }
 
 /// Puts a picture of `bytes` (which `info` says what they are) on a page as a shape, centred where `at` says (the middle of the page without), as big as `at` says or,

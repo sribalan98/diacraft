@@ -1,3 +1,10 @@
+//! The counts of one XML tree.
+
+use diacraft_opc::xml::{El, Node};
+
+use super::tree_bytes;
+
+/// The figures of one XML tree that [`XmlMetrics`](crate::read::unheld::xml_metrics::XmlMetrics) keeps the largest of: a pure function of the tree, so that they can be taken on another thread than the read's.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct TreeFigures {
     pub items: usize,
@@ -29,4 +36,3 @@ impl TreeFigures {
         TreeFigures { items, depth: deepest, attr_bytes: longest, bytes: tree_bytes(root) }
     }
 }
-

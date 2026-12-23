@@ -4,8 +4,10 @@ use std::io::{Read, Write};
 use std::process::Stdio;
 #[test]
 fn unused_png_profile_does_not_expand_in_the_renderer() {
+    let peak_kib = || -> u64 {
         let status = std::fs::read_to_string("/proc/self/status").unwrap();
         status.lines().find_map(|line| line.strip_prefix("VmHWM:")).unwrap().split_whitespace().next().unwrap().parse().unwrap()
+    };
     const INPUT: &str = "DIACRAFT_PNG_PROFILE_CHILD";
     if std::env::var_os(INPUT).is_some() {
         let mut bytes = Vec::new();
@@ -29,5 +31,22 @@ fn unused_png_profile_does_not_expand_in_the_renderer() {
     let mut child = std::process::Command::new(std::env::current_exe().unwrap())
         .args([
             "--exact",
+            "painting::picture::metadata_memory_tests::unused_png_profile_does_not_expand_in_the_renderer",
+            "--nocapture",
+            "--test-threads=1",
+        ])
+        .env(INPUT, "1")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
     child.stdin.take().unwrap().write_all(&bytes).unwrap();
     let result = child.wait_with_output().unwrap();
+    assert!(
+        result.status.success() && String::from_utf8_lossy(&result.stdout).contains("1 passed"),
+        "{}\n{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+}

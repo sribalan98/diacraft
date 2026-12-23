@@ -1,3 +1,7 @@
+use super::super::*;
+use crate::ext::payload::tests::glue;
+use crate::limits::Limits;
+
 /// An attribute value is written up to what the file's attribute holds and refused past it, in words.
 #[test]
 fn a_value_of_the_most_item_bytes_is_encoded_and_one_byte_more_is_refused() {
@@ -21,3 +25,15 @@ fn the_place_of_an_end_glued_to_a_connector_rides_in_its_token() {
     assert!(decode_free(&Limits::default(), 1_000, &pairs).unwrap().0.connects.is_empty());
 }
 
+/// The line break that ends the text is one attribute with one value; another value of it says nothing.
+#[test]
+fn the_line_break_that_ends_the_text_is_written_and_read_back() {
+    let t = Tier2 { text_end: true, ..Tier2::default() };
+    let attrs = encode(&t).unwrap().unwrap();
+    assert!(attrs.contains(&(names::TEXT_END.to_owned(), "lf".to_owned())), "{attrs:?}");
+    assert_eq!(decode_free(&Limits::default(), 1_000, &attrs).unwrap().0, t);
+    for other in ["", "crlf", "LF", "1"] {
+        let pairs = vec![(names::TEXT_END.to_owned(), other.to_owned())];
+        assert!(!decode_free(&Limits::default(), 1_000, &pairs).unwrap().0.text_end, "{other:?}");
+    }
+}

@@ -14,13 +14,13 @@ cargo-fuzz = true
 # every fuzz crate (a test in xtask checks that they agree).
 libfuzzer-sys = "=0.4.13"
 arbitrary = "=1.5.0"
-diacraft-prefs = { path = ".." }
+diacraft-prefs = { path = "..", features = ["test-support"] }
 
 # A workspace of its own: cargo-fuzz needs nightly and sanitizer flags, so this crate stays out of DiaCraft's workspace and its lockfile
-# (`xtask/src/stats.rs` skips a nested `fuzz` folder).
+# (`xtask/src/code/stats.rs` skips a nested `fuzz` folder).
 [workspace]
 
-# The input and the properties of the target, which the crate's tests include (`crates/prefs/tests/it/prefs_fuzz.rs` includes `src/lib.rs`).
+# The input and the properties of the target, which the crate's tests include (`integration-tests/crates/prefs/it/prefs_fuzz.rs` includes `src/lib.rs`).
 [lib]
 test = false
 doc = false

@@ -1,15 +1,9 @@
-//! Kani proofs of this crate: the harnesses are in the kani_k* child modules beside the functions they prove (see the module notes there).
+//! Kani proofs of this crate sit in child modules beside the functions they prove, each with its own module note: `bytes` (the reader of hostile
+//! bytes), `limits` (a picture's budget), `plus` (an EMF+ object's cursor, a string's positions and a raw bitmap's layout), `bmp` (a packed bitmap's
+//! file header), `dib` (a device-independent bitmap's sizes and pixels), `emf` (a header's frame; `merge_pairs` is out of reach), `gdi` (the object
+//! table and the saved states) and `wmf` (a record's points and rectangles).
 //!
-//! - `bytes/kani_k3.rs`: the reader of hostile bytes, `Bytes` (each read `Some` exactly when its bytes are there, little-endian, a single
-//!   float that is not finite refused, no offset sum or count product that overflows).
-//! - `limits/kani_k3.rs`: the budget of a picture, `Budget`, by induction (no cap is ever passed; a refusal empties its counter and keeps
-//!   the first cap reached; asking spends nothing).
-//! - `plus/kani_k3.rs`: the cursor over an EMF+ object's optional data (`Cursor::take`, `take_if`) and the positions of a string's
-//!   characters (`merge_positions`).
-//! - `bmp/kani_proofs.rs`: the file header a packed bitmap is given (its size, and pixels that start inside the bitmap).
-//! - `emf/kani_k3.rs`: no harness yet; the advances of an EMF string's characters (`merge_pairs`) ran CBMC out of memory in 0.2.7.
-//!
-//! Beside the list, the model of the text harnesses: where each character of a list of UTF-16 code units starts.
+//! This file holds the model of the text harnesses: where each character of a list of UTF-16 code units starts.
 
 /// The most code units and positions (or advances) the text harnesses draw.
 pub(crate) const MOST_UNITS: usize = 4;

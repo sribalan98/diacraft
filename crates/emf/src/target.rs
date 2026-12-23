@@ -1,37 +1,22 @@
 //! The EMF writer: a [`Target`] that writes what the walk of a page says as EMF records.
 //!
-//! **State**. The writer keeps its own copy of the drawing state the file sets (the fill rule, the text colour, the
-//! mitre limit and the objects selected), and a stack of it in step with the file's saves. Pens use slots 1 and 2, brushes 3 and 4 and fonts 5
-//! and 6: a new object goes in its kind's other slot, is selected, and only then is the old one deleted, so a selected object is never deleted.
-//! Before every save, every restore and the end, the stock objects are selected and the live ones deleted, so no saved state names an object
-//! the writer has deleted.
-//!
-//! **A fill and its line as one**: an opaque solid fill is held back until the next call, so that the outline that follows it on
-//! the same path is painted with it by one `EMR_POLYGON16`.
-//!
-//! **Lines are not stroked paths**: a program that breaks the picture into shapes drops `EMR_STROKEPATH` and
-//! `EMR_STROKEANDFILLPATH`, so the writer writes neither. A line whose caps and join are all round and that has no dashes is drawn by a LOGPEN
-//! (`EMR_CREATEPEN`), which the reference diagramming program keeps when it ungroups the picture (owner ruling 2026-11-30, Q41
-//! (a)): a `EMR_POLYLINE16` (or `EMR_POLYLINE` when a point needs 32 bits), a curve an `EMR_POLYBEZIER16`, and a closed, line-only shape both
-//! filled and outlined an `EMR_POLYGON16` with the brush and the pen selected.
-//!
-//! **Every other line is its filled outline** (owner ruling 2026-11-30, Q47 (a)): a flat or square cap, a mitre or bevel join, or a
-//! dash pattern needs a geometric pen, whose shapes that program's Ungroup drops. The line's path (a dashed line's dashes laid out by kurbo's
-//! dashing as the renderer lays them out, all of them the open figures of one path) is stroked by kurbo, made free of overlaps by the
-//! path library's union under the non-zero rule (within the budget it shares), flattened, rounded to whole twips and put in fixed
-//! bytes (`path::outline`), then written as one `EMR_POLYGON16` or `EMR_POLYPOLYGON16` (or their 32-bit forms) with a brush of the line's
-//! colour, `WINDING` and the stock `NULL_PEN`; past 16,000 points as a path bracket filled by `EMR_FILLPATH`. No pen is geometric: the
-//! writer writes no `EMR_EXTCREATEPEN` and no `EMR_SETMITERLIMIT`. A see-through or gradient line is the same outline, filled.
-//!
-//! **EMF+ Dual** (section I, `dual`): each call writes its EMF+ records in a comment before its GDI records, or opens a GetDC section for an
-//! item drawn by GDI only. The GDI records are the same as in a file that is not Dual, so a reader without EMF+ draws the same picture.
+//! **State**: the writer keeps its copy of the drawing state the file sets, and a stack of it in step with the file's saves. Pens use slots 1
+//! and 2, brushes 3 and 4 and fonts 5 and 6: a new object goes in its kind's other slot and is selected before the old one is deleted, and the stock objects are
+//! selected before every save, restore and the end, so that no selected or saved object is ever one the writer has deleted.
+//! **A fill and its line as one**: an opaque solid fill waits for the next call, so that the outline that follows it on its path is one `EMR_POLYGON16`.
+//! **Lines**: a program that breaks the picture into shapes drops stroked paths and geometric pens, so the writer writes neither. A round,
+//! undashed line is drawn by a LOGPEN (`EMR_POLYLINE16`, `EMR_POLYBEZIER16`); every other line is its filled outline (kurbo's dashes and stroke, the path
+//! library's union, `path::outline`), one `EMR_POLYGON16` or `EMR_POLYPOLYGON16` with `NULL_PEN`, or past 16,000 points a path filled by `EMR_FILLPATH`.
+//! **EMF+ Dual** (section I, `dual`): each call writes its EMF+ records before its GDI records, which stay those of a file that is not Dual.
+
+mod line_kind;
 
 use std::sync::Arc;
 
 use diacraft_color::Rgba;
 use diacraft_render::export::{ExportError, TextMode};
-use diacraft_render::{Paint, Pixmap, Target, TextRun};
-use kurbo::{Affine, BezPath, Cap, Join, PathEl, Stroke, StrokeOpts};
+use diacraft_render::{Paint, Pixmap, Target, TextRun, without_points};
+use kurbo::{Affine, BezPath, Cap, PathEl, Stroke, StrokeOpts};
 
 use crate::dual::{Dual, PlusFill, Unions};
 use crate::limits::{
@@ -41,9 +26,10 @@ use crate::limits::{
 use crate::num::{color_ref, frame_edge, next_slot, over, round_within};
 use crate::path::{self, Figure, Outline, Plan, in_twips};
 use crate::records::{Out, ty};
-use crate::scene::{ClipArea, Piece, Scene, Under, over_gradient};
+use crate::scene::{ClipArea, Piece, Scene, Under, outline_tolerance, over_gradient};
 use crate::text::Written;
 use crate::{EmfArea, EmfOptions, NOTHING_DRAWN, Refusal};
+use line_kind::LineKind;
 
 /// Stock objects (MS-EMF §2.1.31).
 pub(crate) const NULL_PEN: u32 = 0x8000_0008;
@@ -62,15 +48,12 @@ const WINDING: u32 = 2;
 /// The pen style of the one kind of pen the writer makes (MS-EMF §2.1.25): a LOGPEN's, whose caps and join are round.
 const PS_SOLID: u32 = 0;
 
-/// How finely a line's outline follows its curves, in twips.
-const OUTLINE_TOLERANCE: f64 = 0.25;
-
 /// The shortest dash period the writer dashes a line by, in twips: a pattern shorter than this is drawn solid.
 const MIN_DASH_PERIOD: f64 = 0.01;
 
-/// The shortest mark of a dash under a round or square cap, in twips. A dot (a mark of 0, or nearly) is written this long, so that its ends
-/// round to two points (a dash of at least √2 twips does, whatever its angle) and every program draws its cap: a path of one point may draw
-/// nothing.
+/// The shortest mark of a dash, and dot of a solid line, under a round or square cap, in twips. A dot (nearly no length) is written this long, so
+/// that its ends round to two points (a dash of at least √2 twips does, whatever its angle) and every program draws its cap: a path of one point
+/// may draw nothing.
 const MIN_DOT: f64 = 2.0;
 
 /// The fewest points of a line's outline a dash gives: a dash counts as this many before the outline is made.
@@ -153,7 +136,7 @@ pub struct EmfTarget {
     clip_points: u64,
     pub(crate) picture_pixels: u64,
     pub(crate) painted: bool,
-    /// What has been drawn, for the see-through fills to come (as amends it).
+    /// What has been drawn, for the see-through fills to come (as amended).
     pub(crate) scene: Scene,
     /// The budget of the unions of fills and of lines' outlines.
     pub(crate) unions: Unions,
@@ -200,8 +183,7 @@ impl EmfTarget {
         t.header();
         if t.dual.is_some() {
             // The EMF+ header alone in the first comment, the prologue, the settings and the first GetDC section.
-            let dpi = if options.logical_dpi == 0 { PIXELS_PER_INCH } else { options.logical_dpi.min(100_000) };
-            t.plus_start(dpi);
+            t.plus_start(PIXELS_PER_INCH);
         } else {
             t.prologue();
         }
@@ -334,7 +316,7 @@ impl EmfTarget {
         let old = self.pen.as_ref().map(|p| p.0);
         let slot = next_slot(PEN_SLOT, old);
         // A round cap and join is what `CreatePen` makes itself, and the reference diagramming program keeps its LOGPEN when it ungroups the
-        // picture (owner ruling 2026-11-30, Q41 (a)). The width is in twips; GDI reads 1 (or 0) as a cosmetic one-pixel pen, which
+        // picture. The width is in twips; GDI reads 1 (or 0) as a cosmetic one-pixel pen, which
         // is the hairline the renderer draws.
         if let Some(mut r) = self.out.rec(ty::CREATEPEN, 20) {
             r.u32(slot).u32(PS_SOLID).i32(i32::try_from(key.width).unwrap_or(i32::MAX)).i32(0).u32(key.color);
@@ -535,7 +517,7 @@ impl EmfTarget {
         self.restore();
     }
 
-    /// A see-through fill (as amends it): opaque pieces, each its colour mixed over what lies under it
+    /// A see-through fill (as amended): opaque pieces, each its colour mixed over what lies under it
     /// ([`crate::scene`]), then the text under it drawn again over it. Past a cap it is one piece, its colour over white (the stopgap). With
     /// `hold` (a fill the walk asked for, and its EMF+ form), a fill that is one piece of one colour, with no text to draw again, waits for its
     /// line as an opaque fill does; any other writes its EMF+ form before its pieces. Without, it is a part of another item.
@@ -699,7 +681,7 @@ impl EmfTarget {
             return;
         };
         let grow = i32::try_from(key.width.div_ceil(2)).unwrap_or(i32::MAX);
-        let Some(figures) = path::figures(els.iter().copied(), m) else {
+        let Some(figures) = path::pen_figures(els, m, MIN_DOT) else {
             return;
         };
         if let Some((color, even_odd)) = fill {
@@ -863,7 +845,7 @@ impl EmfTarget {
         }
         let line = self.plus_line(path, stroke, paint, &dashing);
         if same && let Some(h) = self.held.take() {
-            // The GDI records paint a fill and its round solid line together; the EMF+ records do whenever both are EMF+ items
+            // The GDI records paint a fill and its round solid line together; the EMF+ records do whenever both are EMF+ items.
             // A fill under a line that is its outline, or a fill or a line drawn by GDI only, goes apart from the
             // other, the fill first.
             let plus_pairs = !self.is_dual() || self.begin_pair(&h.plus, &line);
@@ -943,10 +925,7 @@ impl EmfTarget {
             return None;
         }
         let twips = self.to_px * path.clone();
-        // A quarter of a twip, or a ten-millionth of the line's extent on a line far larger than any picture, so that the work stays bounded:
-        // a round join or cap is made of more pieces the larger it is against the tolerance.
-        let extent = f64::from(bbox[2].abs_diff(bbox[0]).max(bbox[3].abs_diff(bbox[1]))) + width;
-        let tolerance = OUTLINE_TOLERANCE.max(extent * 1.0e-7);
+        let tolerance = outline_tolerance(f64::from(bbox[2].abs_diff(bbox[0]).max(bbox[3].abs_diff(bbox[1]))) + width)?;
         let style = Stroke {
             width,
             join: stroke.join,
@@ -962,7 +941,7 @@ impl EmfTarget {
                     self.out.refuse(Refusal::Points);
                     return None;
                 }
-                twips
+                path::capped_dots(twips, stroke.start_cap, MIN_DOT)
             }
             Dashing::Dashed(pattern, offset) => {
                 let ready = visible_dots(&pattern, stroke.start_cap);
@@ -974,7 +953,7 @@ impl EmfTarget {
             self.out.refuse(Refusal::Points);
             return None;
         }
-        let stroked = kurbo::stroke(input.iter(), &style, &StrokeOpts::default(), tolerance);
+        let stroked = kurbo::stroke(without_points(&input).iter(), &style, &StrokeOpts::default(), tolerance);
         let area = self.unions.unite(&stroked).unwrap_or(stroked);
         Some((area, tolerance))
     }
@@ -1213,7 +1192,6 @@ impl Target for EmfTarget {
     }
 }
 
-#[cfg(kani)]
 /// `path` dashed by `pattern` from `offset` (SVG's meaning: the pattern starts again at each figure), as open figures in the order they lie
 /// along each figure, or `None` past `limit` elements. kurbo holds a figure's first dash back to its end (to join it with a dash through the
 /// close): on a figure that does not join it, the dash is put back first.
@@ -1356,8 +1334,6 @@ fn kept_stroke(stroke: &Stroke, key: PenKey) -> Stroke {
     Stroke::new(f64::from(key.width)).with_join(stroke.join).with_caps(stroke.start_cap)
 }
 
-enum LineKind {
-    fn of(stroke: &Stroke, paint: &Paint, dashing: &Dashing) -> LineKind {
 /// The bytes after the type and size of a polypolygon record of `figures` and `points`, each point `step` bytes: the box, the two counts,
 /// each figure's count and the points; `None` past `usize`.
 fn polypolygon_fields(figures: usize, points: usize, step: usize) -> Option<usize> {
@@ -1389,6 +1365,10 @@ fn text_extent(width: u32, height: u32, twips: u32) -> [u32; 2] {
     [width.saturating_mul(twips), height.saturating_mul(twips)]
 }
 
-mod kani_k10;
 #[cfg(kani)]
+#[path = "../../../kani-tests/crates/emf/src/target/kani_k10.rs"]
+mod kani_k10;
+
+#[cfg(kani)]
+#[path = "../../../kani-tests/crates/emf/src/target/kani_k13.rs"]
 mod kani_k13;

@@ -39,6 +39,7 @@ fn the_free_prefixes_are_the_ones_used_where_nothing_inside_declares_them() {
     assert_eq!(free(&own), Vec::<String>::new());
     // A descendant's declaration binds its subtree only: the sibling after it, and the attribute of the root, are free.
     let inner = el("my:b", &[("xmlns:my", "urn:m")], vec![RawNode::Element(el("my:c", &[], vec![]))]);
+    let tree = el("x:a", &[("y:k", "v")], vec![RawNode::Element(inner), RawNode::Element(el("my:d", &[], vec![])), RawNode::Text(Arc::from("t"))]);
     assert_eq!(free(&tree), ["my", "x", "y"]);
     // An element name with no prefix needs the default namespace, unless the element or one above it in the markup declares it.
     assert_eq!(free(&el("a", &[], vec![])), [""]);
@@ -112,7 +113,7 @@ fn a_kept_element_is_placeable_where_its_free_prefixes_are_bound_and_written_wit
     assert!(element_text(&el("a", &[("k", "\u{1}")], vec![]), &[]).is_none(), "a character XML cannot hold");
 }
 
-/// **A prefix bound where the markup is written to another namespace than it was read in is never taken as the same** (the scan's finding 2): it is declared again on the markup,
+/// **A prefix bound where the markup is written to another namespace than it was read in is never taken as the same**: it is declared again on the markup,
 /// or, on the writer's own start tag, where a declaration would bind the writer's own names too, the markup is left out; a prefix whose namespace is not known is left out.
 #[test]
 fn a_prefix_bound_elsewhere_where_it_is_written_is_declared_again_or_left_out_and_never_taken_as_the_same() {

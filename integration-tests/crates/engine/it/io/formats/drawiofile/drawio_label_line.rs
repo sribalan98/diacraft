@@ -9,9 +9,11 @@ use diacraft_engine::draw::{move_shapes, text_block_place};
 use diacraft_testkit::mxfile::{ROOT_CELLS, mxfile};
 use serde_json::json;
 
-use crate::drawio_save_shapes::{attr, cell, reopen, save, style_of};
-use crate::native_common::Dir;
+use crate::io::formats::drawiofile::drawio_save_shapes::{attr, cell, reopen, save, style_of};
+use crate::support::native_common::Dir;
 use crate::{blank_session, run};
+
+const ALONG_52: &str = "IF(FlipX=FlipY,0 deg,180 deg)+ANGLEALONGPATH(Geometry1.Path,0.46455)+180 deg";
 
 // ------------------------------------------------------------------------------------------------------------------------------------------------ the files
 
@@ -157,8 +159,6 @@ fn move_s(session: &mut Session) {
     let id = all_shapes(doc_of(session)).into_iter().find(|s| !s.sheet.cells.contains_key("BeginX")).unwrap().id;
     run(session, "shape.move", json!({"ids": [id], "dx": 1.0, "dy": 0.0}));
 }
-
-const ALONG_52: &str = "IF(FlipX=FlipY,0 deg,180 deg)+ANGLEALONGPATH(Geometry1.Path,0.46455)+180 deg";
 
 #[test]
 fn v52_a_label_within_three_degrees_of_its_line_lies_along_it_and_follows_it() {

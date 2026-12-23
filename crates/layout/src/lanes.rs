@@ -4,13 +4,14 @@
 //! between shapes from the shapes and the lanes beside it, and it changes its line in the middle of the space between two layers, where no shape stands. A connector between two layers that
 //! follow each other passes nothing and has no lane.
 
+mod laid;
+
+pub(crate) use laid::Laid;
+
 use std::collections::HashMap;
 
 use crate::layered::Band;
 use crate::model::size;
-
-/// A place in the frame or on the page.
-type P = (f64, f64);
 
 /// The way a layout keeps free for a connector.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -20,6 +21,9 @@ pub struct Lane {
     /// The middle of the room kept for the connector's label on it, when it asked for some.
     pub label: Option<P>,
 }
+
+/// A place in the frame or on the page.
+type P = (f64, f64);
 
 impl Lane {
     fn each(&mut self) -> impl Iterator<Item = &mut P> {
@@ -64,4 +68,5 @@ pub(crate) fn as_given(edges: &[(u32, u32)], clean: &[(u32, u32)], lanes: &[Lane
 }
 
 #[cfg(test)]
+#[path = "../../../unit-tests/crates/layout/src/lanes/tests.rs"]
 mod tests;

@@ -1,21 +1,22 @@
-//! 0.2.6: what a built-in master carries besides its figure, through the public commands. The Basic Flowchart's Decision is the one worked example
-//! A US and a metric size on drop, four connection points at the middles of its sides, seven typed Shape Data rows with
-//! the specified Status choices, and three shortcut-menu rows, of which Properties shows and runs and the two resize rows are hidden on a fresh drop (gives the other Basic Flowchart masters their rows too).
+//! What a built-in master carries besides its figure, through the public commands. The Basic Flowchart's Decision is the one worked example:
+//! a US and a metric size on drop, four connection points at the middles of its sides, seven typed Shape Data rows with
+//! the specified Status choices, and three shortcut-menu rows, of which Properties shows and runs and the two resize rows are hidden on a fresh drop.
 //! Every drawing here is built by DiaCraft or written by hand.
+#![deny(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::cast_precision_loss)]
 
 use diacraft_testkit::package::{MasterSpec, PageSpec, VsdxBuilder, shape};
 use serde_json::{Value, json};
 
-use crate::stencil_open::{Dir, box_cells};
+use crate::stencil::store::stencil_open::{Dir, box_cells};
 use crate::{blank_session, check_session, run, snapshot};
 use diacraft_engine::Session;
 // The helpers marked `pub(crate)` below are also what `stencil_pattern` walks the same master with.
 
-/// The two sizes of M5, in inches: 1 by 0.75 inches for the US file, and 25 by 15 millimetres for the metric one. Neither is the other rounded.
+/// The two sizes of a master (M5), in inches: 1 by 0.75 inches for the US file, and 25 by 15 millimetres for the metric one. Neither is the other rounded.
 pub(crate) const US: (f64, f64) = (1.0, 0.75);
 pub(crate) const METRIC: (f64, f64) = (25.0 / 25.4, 15.0 / 25.4);
 
-/// The rows of M10 in order: the row name, the label, the number of the type and the format.
+/// The Shape Data rows of a master (M10) in order: the row name, the label, the number of the type and the format.
 pub(crate) const ROWS: [(&str, &str, i64, &str); 7] = [
     ("Cost", "Cost", 7, ""),
     ("ProcessNumber", "Process Number", 2, ""),
@@ -601,6 +602,7 @@ fn master_rows(path: &str) -> Vec<(String, Option<String>)> {
 /// A stencil file written from a drawing that holds both Decision masters: the one with an authored description has it as its `Prompt`, the other its name; the catalogue
 /// gives none of its own. Opened again, each master drops at its own size with its data and menu.
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "the two decision masters are small, exact in f64")]
 fn a_stencil_file_of_both_decision_masters_takes_the_description_else_the_name_as_each_prompt() {
     let dir = Dir::new();
     let mut s = blank_session();

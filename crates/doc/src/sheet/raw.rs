@@ -1,8 +1,27 @@
+//! What the model has no typed place for, kept as the file had it: unknown attributes ([`RawAttrs`]) and unknown or unused elements, comments and
+//! processing instructions ([`Passthrough`]).
+//!
+//! An attribute or element the model does not understand survives a save, at its place among its siblings and in its order.
+//! What the model has typed fields for (an `ID`, a `Master`, an `F`) is read into them; what MS-VSDX calls unused (`OriginalID`,
+//! `IsCustomName`, `Icon`, `ViewScale`) and what no one knows (a foreign-namespace attribute, a `Tab` element under `Tabs`, `<?NewValue V?>`) are
+//! kept here, in file order. An attribute its typed field could not hold (an `ID` of 4294967296) is kept here as the text
+//! it was, and the field holds the nearest value its type allows: the entry is the file's truth, and a writer gives it back as it is. A reader
+//! applies the caps of element depth 200, a part's size before it builds these, so a [`RawElement`] is never deeper than a
+//! part's XML may be.
+
+mod passthrough;
+
+pub use passthrough::{Passthrough, Placed, RawElement, RawNode};
+
+use std::sync::Arc;
+
 /// A list of attribute `(name, value)` pairs in file order, names with their prefix as written. Cheap to clone and empty
 /// (a null pointer) for the common case of none.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct RawAttrs(Option<Arc<AttrList>>);
 
 /// Attribute `(name, value)` pairs.
+pub(crate) type AttrList = Vec<(Arc<str>, Arc<str>)>;
 
 impl RawAttrs {
     /// No attributes.
@@ -49,3 +68,7 @@ impl RawAttrs {
     }
 }
 
+/// An element or attribute name without its prefix.
+pub fn local_name(name: &str) -> &str {
+    name.rsplit_once(':').map_or(name, |(_, local)| local)
+}

@@ -27,14 +27,17 @@ pub(crate) const FRAME: Rgba = Rgba::rgb(0xbb, 0xbb, 0xbb);
 
 /// The schemes of the links a drawing keeps as a person's way to somewhere else.
 const FOLLOWED: [&str; 3] = ["http", "https", "mailto"];
+
 /// Whether any of the colour shows: an alpha of 0 is transparent.
 pub(crate) fn shows(c: Rgba) -> bool {
     c.a > 0
 }
+
 /// The share of the colour that shows, 0 to 1.
 pub(crate) fn alpha(c: Rgba) -> f64 {
     f64::from(c.a) / 255.0
 }
+
 /// `#RRGGBB`, without the alpha: the text of a colour cell.
 pub(crate) fn cell_text(c: Rgba) -> String {
     format!("#{}", c.hex())
@@ -137,5 +140,5 @@ pub(crate) fn radius_on(side: f64, kind: f64, value: Option<f64>) -> Option<f64>
 }
 
 #[cfg(kani)]
-mod kani_proofs {
-}
+#[path = "../../../kani-tests/crates/scenejson/src/paint/kani_proofs.rs"]
+mod kani_proofs;

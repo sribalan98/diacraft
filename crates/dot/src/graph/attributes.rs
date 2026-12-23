@@ -1,3 +1,7 @@
+//! The attributes of one object: those its statements set, over the defaults in force where it was made.
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
 
 /// The value of an attribute: its text as the file has it, and whether it was written as an HTML string (`<...>`), which only a label reads otherwise.
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -1,4 +1,4 @@
-//! Owner ruling Q-ODGCOPY (a), 2026-12-06, "Write originals again": **a copy of a drawing, and a new shape in a save into the file, write a callout, a dimension line, a 3-D scene and
+//! **A copy of a drawing, and a new shape in a save into the file, write a callout, a dimension line, a 3-D scene and
 //! a text box beside an image map or a contour as their own elements** (the bullet on objects written again; the vectors are), from the element
 //! the reader holds in the shape's held `geometry` group. A form control, and an object whose element cannot say what the drawing holds, is a stand-in custom shape with the note
 //! `object_stand_in` (the stand-in, in `model_standin.rs`).
@@ -12,11 +12,11 @@ use std::sync::Arc;
 use diacraft_doc::{Document, RawAttrs, Shape, Text, TextPart};
 use diacraft_odg::{Limits, OriginalPackage, WriteOptions, Written, read, write_with};
 
-use crate::drawing::Drawing;
-use crate::model_safe::schema_errors;
-use crate::write_core::{Open, num_of, open, part, real, shape_mut};
-use crate::write_splice_flip::{attr, connected, element, flips, id_of, keep_for_a_look, put, shape_named, start_tag, style};
-use crate::write_splice_flip2::{PLAIN_TRIANGLE, row, with_rows};
+use crate::support::drawing::Drawing;
+use crate::write::model::plan::model_safe::schema_errors;
+use crate::write::plan::write_core::{Open, num_of, open, part, real, shape_mut};
+use crate::write::plan::write_splice_flip::{attr, connected, element, flips, id_of, keep_for_a_look, put, shape_named, start_tag, style};
+use crate::write::plan::write_splice_flip2::{PLAIN_TRIANGLE, row, with_rows};
 
 /// A style the callout names: its fill, and the properties of a callout (`draw:caption-type`, ODF 1.4 §20.153) that no cell reads.
 const CAPTION_STYLE: &str = r##"<style:style style:name="gr1" style:family="graphic"><style:graphic-properties draw:fill="solid" draw:fill-color="#3465a4" draw:stroke="solid" svg:stroke-color="#000000" svg:stroke-width="0.05cm" draw:caption-type="straight-line"/></style:style>"##;
@@ -258,7 +258,7 @@ fn v139_a_copy_of_a_scene_is_a_scene_with_its_lights_solids_and_the_solids_style
 #[test]
 fn v142_a_copy_of_a_flipped_text_box_beside_an_image_map_or_a_contour_is_an_unflipped_frame_with_the_flip_in_data() {
     for (what, more, element_name) in [("map", MAP, "<draw:image-map>"), ("contour", CONTOUR, "<draw:contour-polygon ")] {
-        let o = drawing_of(crate::write_splice_flip::GR, &text_box(more));
+        let o = drawing_of(crate::write::plan::write_splice_flip::GR, &text_box(more));
         assert_eq!(connected(&o.doc), [("F".to_owned(), 3)], "{what}");
         let mut doc = o.doc.clone();
         put(&mut doc, id_of(&o, "F"), "FlipX", 1.0);
@@ -300,7 +300,7 @@ fn v143_a_callout_given_a_text_is_a_stand_in_that_keeps_the_words_and_the_point_
     let text = content(&written.bytes);
     let q = element(&text, "Q");
     assert!(q.starts_with("<draw:custom-shape "), "{q}");
-    assert!(q.contains("NEW") && q.contains("CAP"), "the new words and the kept ones: {q}");
+    assert!(q.contains("NEW") && !q.contains("CAP"), "the new words alone: {q}");
     assert!(!text.contains("<draw:caption"), "a draw:caption holding NEW fails: {text}");
     assert!(style_of(&text, "Q").contains("diacraft:markup"), "the caption's points are in diacraft:markup: {}", style_of(&text, "Q"));
     let notes = object_stand_ins(&written);
@@ -311,14 +311,14 @@ fn v143_a_callout_given_a_text_is_a_stand_in_that_keeps_the_words_and_the_point_
     let read = shape_named(&back, "Q");
     let words: String =
         read.text.iter().flat_map(|t| t.parts.iter()).filter_map(|p| if let TextPart::Chars(c) = p { Some(c.to_string()) } else { None }).collect();
-    assert!(words.contains("NEW"), "{words:?}");
+    assert!(words.contains("NEW") && !words.contains("CAP"), "{words:?}");
     let kept = read.ext.get().map(|d| d.odf.kept.raw.get("draw:caption-point-x").map(str::to_owned)).unwrap_or_default();
     assert_eq!(kept.as_deref(), Some("-0.5in"), "the caption's markup is kept");
 }
 
 #[test]
 fn v143_a_form_control_is_always_a_stand_in_with_the_note() {
-    let o = drawing_of(crate::write_splice_flip::GR, CONTROL);
+    let o = drawing_of(crate::write::plan::write_splice_flip::GR, CONTROL);
     let written = copy(&o.doc, "control");
     let q = element(&content(&written.bytes), "Q");
     assert!(q.starts_with("<draw:custom-shape "), "{q}");
@@ -354,7 +354,7 @@ fn v143_a_scene_given_a_text_is_a_stand_in_and_never_a_scene_holding_a_text_p() 
 
 #[test]
 fn v143_an_object_that_is_no_stand_in_says_nothing() {
-    let o = drawing_of(crate::write_splice_flip::GR, PLAIN_TRIANGLE);
+    let o = drawing_of(crate::write::plan::write_splice_flip::GR, PLAIN_TRIANGLE);
     assert!(object_stand_ins(&copy(&o.doc, "a plain custom shape")).is_empty());
 }
 
@@ -380,7 +380,7 @@ fn duplicated(o: &Open, name: &str, copy_name: &str) -> Document {
             data.odf.kept.raw.iter().filter(|(k, _)| !matches!(*k, "xml:id" | "draw:id")).map(|(k, v)| (k.to_owned(), v.to_owned())).collect();
         data.odf.kept.raw = RawAttrs::from_pairs(kept);
     }
-    crate::write_new::push_shape(&mut doc, shape);
+    crate::write::shapes::write_new::push_shape(&mut doc, shape);
     doc
 }
 

@@ -1,3 +1,11 @@
+//! The new pictures of a package: a new picture shape is a `draw:frame` whose `draw:image` names a new entry under `Pictures/`, which the save puts
+//! in the package with a row of the manifest.
+//!
+//! Each rule here is a rule of the save and tested as such. **The type is told by the bytes** ([`picture_type`], as the reader judges a picture):
+//! PNG, JPEG, GIF, BMP, EMF and WMF, and SVG and WebP, which are two entries, the original and the PNG that stands for it (`diacraft_doc::standin`). A
+//! picture of another format (TIFF, any) is refused in words: R51 names no media type for it. **The same bytes are one entry**, and **the name
+//! is the writer's own** ([`PictureBook::add`]). **The package made must be one DiaCraft reads**: each cap the reader holds a package to is checked
+//! before a byte is copied, and a picture that deflates past the ratio the container reads is refused in words ([`WORDS_RATIO`], [`made_error`]).
 
 use std::collections::{HashMap, HashSet};
 use std::hash::Hasher;
@@ -7,17 +15,21 @@ use diacraft_container::zip::Method;
 use diacraft_doc::{Cell, CellAddr, Shape, Sheet};
 use diacraft_sheetxml::model::BUCKET_MAX;
 
+use super::own::{PageTurn, wrap_turn};
 use crate::limits::Limits;
 use crate::package::Opened;
+use crate::read::values::cells;
+use crate::read::values::names::Ns;
+use crate::write::markup::scan::{Holder, PartKind, scan_part};
+use crate::write::splice::package::archive::Changes;
+use crate::write::styling::stylemap::{GRAPHIC, Op, Val};
+use crate::write::{WriteError, WriteWork};
 
 /// The words of a refusal of a picture whose bytes are in none of the formats the reader draws.
-pub(crate) const WORDS_NOT_DRAWN: &str = "a new picture in a format the reader does not draw (PNG, JPEG, GIF, BMP and EMF are)";
+pub(crate) const WORDS_NOT_DRAWN: &str = "a new picture in a format the reader does not draw (PNG, JPEG, GIF, BMP, EMF and WMF are)";
 
 /// The words of a refusal of an SVG or WebP picture the drawing holds no PNG stand-in for: the engine makes one before every save.
 pub(crate) const WORDS_NO_STANDIN: &str = "a new SVG or WebP picture with no PNG replacement (DiaCraft draws one before it saves)";
-
-/// The words of a refusal of a connector glued to a connection point of a new picture that a frame does not have in ODF.
-pub(crate) const WORDS_GLUE: &str = "a new connector glued to a connection point of a new picture past the four a frame has in ODF (the file has no place for another point of a frame)";
 
 /// The words of a refusal of a picture that deflates past the ratio the package layer reads.
 pub(crate) const WORDS_RATIO: &str =
@@ -58,6 +70,9 @@ pub(crate) struct NewPicture {
     pub media: &'static str,
 }
 
+/// The new pictures of one save: the entries to add, and what is needed to name each and tell one from another. **The bytes are not copied by the
+/// book**: it holds the model's `Arc` of them, and the archive is made from it. What the save then holds beside the model (the deflated copy and the
+/// archive being put together) is taken from the save's memory room when a picture is put in the book, before either is made.
 #[derive(Debug, Default)]
 pub(crate) struct PictureBook {
     /// The names no new picture may take, lower-cased: the package's entries, its manifest's rows and the hrefs of the parts written.
@@ -184,6 +199,15 @@ impl PictureBook {
         Ok(())
     }
 
+    /// The entry a picture of `bytes`, of type `ty`, is written as: the name an earlier picture of the same bytes has, else a new entry, after each
+    /// cap is checked and the memory the save will hold for it is taken from its room.
+    ///
+    /// **The same bytes are one entry**: a picture two new frames show is written once and named by both frames, as the reader reads a part that many
+    /// frames name as one copy (the media budget). Bytes are told equal by their length and a hash, then by a comparison of the
+    /// bytes, each pass charged: a hash alone would let two pictures be one. **An entry the package already holds is never reused**: telling it holds
+    /// the same bytes would take the entry inflated (or its checksum on trust), and a save reads no entry it is not told to; a picture copied from a
+    /// frame of the file is written again. **The caps**: one picture past the container's cap for a part, more entries than it reads, more bytes than
+    /// it reads over the package, or more rows than the manifest may hold is refused in words.
     pub(crate) fn add(&mut self, bytes: &Arc<[u8]>, ty: PictureType, limits: &Limits, work: &mut WriteWork) -> Result<&str, WriteError> {
         self.add_as(bytes, ty, None, limits, work)
     }
@@ -264,6 +288,11 @@ impl PictureBook {
         self.entries.get(at).map(|e| e.name.as_str()).ok_or(WriteError::Mismatch("a picture the book names is not in it"))
     }
 
+    /// The least name `Pictures/image<n>.<ext>` from the cursor up that nothing takes; the cursor moves past it. Each name tried is a look in a set
+    /// and a step. **The name is the writer's own and never the model's**: no entry of the package, no row of its manifest and no `href` of the part
+    /// being written has it, whatever the case (R7 matches exactly, but a file system that does not would write two entries as one). The cursor only
+    /// moves on, so each name is tried once over the save. [`diacraft_doc::Media::part`] is never the name: it is the one the picture had in the file
+    /// it was read from, and a VSDX package names its pictures under a folder of its own format.
     fn fresh_name(&mut self, ty: PictureType, work: &mut WriteWork) -> String {
         loop {
             let name = format!("Pictures/image{}.{}", self.cursor, ty.ext);
@@ -349,11 +378,13 @@ pub(crate) fn index_cost<'a>(names: impl Iterator<Item = &'a str>) -> u64 {
 /// The type of a picture by its first bytes, as the reader judges it: never by a name or a type a model says. `None` for a format the reader
 /// does not hold. SVG and WebP are written with a PNG replacement.
 pub(crate) fn picture_type(bytes: &[u8]) -> Option<PictureType> {
+    crate::package::picturetype::held_kind(bytes).map(|kind| PictureType { media: kind.media, ext: kind.ext })
 }
 
 /// The type a new picture is written as: [`picture_type`], or an SVG by its given type when its bytes are XML text (an SVG whose root is not
 /// `svg`, V116, which is carried with a placeholder replacement).
 pub(crate) fn media_type_of(media: &diacraft_doc::Media) -> Option<PictureType> {
+    crate::package::picturetype::media_kind(media).map(|kind| PictureType { media: kind.media, ext: kind.ext })
 }
 
 /// Whether the picture link `href` is broken: a path in the package, and no entry of it is the one it names. What is not a path in the package is no broken link of the package's: an IRI
@@ -438,3 +469,5 @@ pub(crate) fn made_error(e: &crate::OdgError, limits: &Limits) -> WriteError {
 }
 
 #[cfg(test)]
+#[path = "../../../../../unit-tests/crates/odg/src/write/elements/picture/tests.rs"]
+mod tests;

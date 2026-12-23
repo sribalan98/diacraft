@@ -1,31 +1,25 @@
-//! The family of the residential electrical stencils: the stencil **Residential Equipment** (`residential-equipment`, series 1070) in
-//! Engineering, Electrical Engineering: the enclosures of 8, 12 and 24 spaces (Q49 (c)), the single-pole breaker, the breaker with a test button, the tied double-pole
-//! breaker, the filler plate, the schematic symbols of the two breakers, a named load and the panel directory. The drawings are DiaCraft's own ([`figures`]); the sizes
-//! are the design's. The panel rules (`draw::panel`) read the cells written here and never the master:
+//! The residential electrical family: the stencil Residential Equipment (`residential-equipment`, series 1070) in Engineering, Electrical
+//! Engineering, with its enclosures of 8, 12 and 24 spaces, breakers, filler plate, symbols, named load and panel directory (of
+//!). The drawings are DiaCraft's own ([`figures`]), and the sizes the design's.
 //!
-//! * Every master holds `User.DiaCraftPart` with its word (`enclosure-8`, `enclosure-12`, `enclosure-24`, `breaker-1`, `breaker-2`, `filler`, `symbol-1`,
-//!   `symbol-2`, `load`, `directory`), so a copy in another drawing or file stays a part. An enclosure holds `User.Spaces` as a number; a symbol holds it empty, as the text the
-//!   rules write; a breaker and a filler hold `User.Conflict`, 0.
-//! * The line of a breaker and of a filler is `IF(User.Conflict=1,RGB(200,30,30),RGB(40,40,40))`, so a part with no space shows red with no other mark.
-//! * A breaker shows its Shape Data row `Circuit` as its own text, a field; it is empty when dropped, and a person's drop asks for it
-//!   As a symbol's does. A symbol has no text of its own: the rules write its label, which stands below the symbol's box. The directory holds the
-//!   placeholder `Panel Directory`, which the rules replace, and is locked against typing.
-//! * Every master has a connection point in the middle of each side, so that a connector glues to a point and saves as one. No master is
-//!   one-dimensional, and every one is a single shape, with its local pin in the middle of its box, where the rules put it on the middle of a space.
+//! The panel rules (`solutions::panel`) read the cells written here, never the master: each part's `User.DiaCraftPart` word and its `User.Spaces` or
+//! `User.Conflict`, the red line of a part with no space, the texts, and a connection point in the
+//! middle of each side of a one-shape master whose pin is the middle of its box.
+
+mod figures;
 
 use std::sync::Arc;
 
 use diacraft_doc::{Cell, Row, SectionKey, Shape, Value};
 
-use super::family::Family;
-use super::kit::SIDES;
-use super::meta::{Catalog, Units};
-use super::{CharRow, Dress, FieldDef, FieldKind, FieldText, MasterSpec, More, Outline, StencilSpec, TextBox, TextSpec, names, plain, put, tree};
 use crate::draw::actions::Dialog;
 use crate::stencil::dress::{CellSet, RowCell};
-
-mod figures;
-
+use crate::stencil::family::Family;
+use crate::stencil::kit::SIDES;
+use crate::stencil::meta::{Catalog, Units};
+use crate::stencil::{
+    CharRow, Dress, FieldDef, FieldKind, FieldText, MasterSpec, More, Outline, StencilSpec, TextBox, TextSpec, names, plain, put, tree,
+};
 use figures::{ENCLOSURE_WIDTH, enclosure_height};
 
 /// The series of the family's identities.
@@ -77,11 +71,13 @@ const CIRCUIT: FieldDef = FieldDef {
     value: "",
     prompt: "The circuit's name, such as Kitchen outlets. A symbol with the same name belongs to this breaker.",
 };
+
 static BREAKER_DATA: [FieldDef; 3] = [
     CIRCUIT,
     FieldDef { row: "Rating", label: "Rating", kind: FieldKind::String, value: "", prompt: "The breaker's rating, such as 20 A." },
     FieldDef { row: "Load", label: "Load", kind: FieldKind::String, value: "", prompt: "What the circuit feeds." },
 ];
+
 static SYMBOL_DATA: [FieldDef; 1] = [FieldDef {
     row: "Circuit",
     label: "Circuit",
@@ -97,6 +93,7 @@ static BREAKER_CHARS: [CharRow; 1] = [CharRow { size_pt: 7.0, style: 0, color: S
 static LABEL_CHARS: [CharRow; 1] = [CharRow { size_pt: 8.0, style: 0, color: Some("RGB(25,25,25)") }];
 static LOAD_CHARS: [CharRow; 1] = [CharRow { size_pt: 10.0, style: 0, color: Some("RGB(25,25,25)") }];
 static DIRECTORY_CHARS: [CharRow; 1] = [CharRow { size_pt: 9.0, style: 0, color: Some("RGB(25,25,25)") }];
+
 /// The directory's lines: left aligned, with a tab stop after the number.
 static DIRECTORY_ROWS: [RowCell; 3] = [
     RowCell { section: "Paragraph", ix: 0, cell: "HorzAlign", set: CellSet::Number(0.0) },
@@ -105,11 +102,14 @@ static DIRECTORY_ROWS: [RowCell; 3] = [
 ];
 
 static ENCLOSURE_DRESS: Dress = Dress { obj_type: Some(4), no_rounding: true, ..Dress::NONE };
+
 static BREAKER_DRESS: Dress =
     Dress { data: &BREAKER_DATA, text: TextSpec::Fields(&CIRCUIT_TEXT), chars: &BREAKER_CHARS, no_rounding: true, ..Dress::NONE };
+
 static FILLER_DRESS: Dress = Dress { no_rounding: true, ..Dress::NONE };
 static SYMBOL_DRESS: Dress = Dress { data: &SYMBOL_DATA, chars: &LABEL_CHARS, obj_type: Some(1), no_rounding: true, ..Dress::NONE };
 static LOAD_DRESS: Dress = Dress { text: TextSpec::Plain("Load"), chars: &LOAD_CHARS, obj_type: Some(1), ..Dress::NONE };
+
 static DIRECTORY_DRESS: Dress = Dress {
     text: TextSpec::Plain("Panel Directory"),
     chars: &DIRECTORY_CHARS,
@@ -171,6 +171,7 @@ static CATALOG: [((u16, u16), &Catalog); 5] = [
     ((SERIES, 9), &SYMBOL_CATALOG),
 ];
 
+pub(in crate::stencil) static FAMILY: Family = Family {
     stencils: &STENCILS,
     stencil_names: &STENCIL_NAMES,
     master_names: &MASTER_NAMES,
@@ -180,6 +181,7 @@ static CATALOG: [((u16, u16), &Catalog); 5] = [
     finish: Some(finish),
     ..Family::EMPTY
 };
+
 /// What a master is, which says what its finisher writes.
 #[derive(Clone, Copy)]
 enum Kind {
@@ -196,7 +198,7 @@ const fn master(
     at: u16,
     id: &'static str,
     (width, height): (f64, f64),
-    build: fn() -> Vec<super::OwnedPath>,
+    build: fn() -> Vec<crate::stencil::OwnedPath>,
     text: TextBox,
     more: &'static More,
 ) -> MasterSpec {
@@ -258,7 +260,7 @@ fn look(shape: &mut Shape, fill: &str, line: &str, weight_pt: f64) {
     put(cells, "FillForegnd", color(fill));
     put(cells, "FillPattern", plain(1.0));
     put(cells, "LineColor", color(line));
-    put(cells, "LineWeight", Cell::constant(Value::from_text(&super::number_text(weight_pt / 72.0))).with_unit("PT"));
+    put(cells, "LineWeight", Cell::constant(Value::from_text(&crate::stencil::number_text(weight_pt / 72.0))).with_unit("PT"));
 }
 
 fn finish(spec: &MasterSpec, _: Units, shape: &mut Shape) {
@@ -269,7 +271,7 @@ fn finish(spec: &MasterSpec, _: Units, shape: &mut Shape) {
     let Some(&(word, kind)) = at.checked_sub(1).and_then(|at| KINDS.get(usize::from(at))) else { return };
     // The outline's shares are written to nine places, and so is the value the build cached beside each: a recalculation on a far drop scale gives the formula's own value, a hair
     // from the cached one. Forgetting the cached values makes the build work every one out from its formula, so that the two are one.
-    super::meta::forget_values(shape);
+    crate::stencil::meta::forget_values(shape);
     user_row(shape, PART_ROW, string(word));
     match kind {
         Kind::Enclosure(spaces) => {
@@ -295,13 +297,12 @@ fn finish(spec: &MasterSpec, _: Units, shape: &mut Shape) {
             let cells = &mut Arc::make_mut(&mut shape.sheet).cells;
             put(cells, "VerticalAlign", plain(0.0));
             for margin in ["LeftMargin", "RightMargin", "TopMargin", "BottomMargin"] {
-                put(cells, margin, Cell::constant(Value::from_text(&super::number_text(8.0 / 72.0))).with_unit("PT"));
+                put(cells, margin, Cell::constant(Value::from_text(&crate::stencil::number_text(8.0 / 72.0))).with_unit("PT"));
             }
         }
     }
 }
 
-pub(super) static FAMILY: Family = Family {
-
 #[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/engine/src/stencil/families/drawn/family_residential/tests.rs"]
 mod tests;

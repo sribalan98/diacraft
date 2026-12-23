@@ -1,5 +1,9 @@
 //! The styles of a flowchart as cells: the look that classes and styles ask for.
 
+mod looks;
+
+pub(super) use looks::Looks;
+
 use diacraft_color::Rgba;
 use diacraft_doc::{Cell, Section, Sheet};
 use diacraft_mermaid::notes::class;
@@ -150,11 +154,6 @@ fn rgba(text: &str) -> Option<Rgba> {
     }
 }
 
-/// The looks of a flowchart's styles, by their places. Each colour is read, and counted when it is none, once.
-pub(super) struct Looks(Vec<Look>);
-
-impl Looks {
-    pub(super) fn of(styles: &[Style], notes: &mut Notes) -> Looks {
-    pub(super) fn together(&self, places: &[usize]) -> Look {
 #[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/engine/src/io/formats/mermaidfile/look/tests.rs"]
 mod tests;

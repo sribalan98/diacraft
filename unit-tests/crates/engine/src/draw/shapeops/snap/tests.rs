@@ -45,6 +45,7 @@ fn two_ends_that_meet_end_to_end_stay_and_a_path_does_not_snap_to_the_end_it_has
 
 #[test]
 fn an_end_near_a_vertex_of_a_ring_goes_to_the_vertex() {
+    let ring = Run { start: p(0.0, 0.0), segs: vec![Seg::Line(p(2.0, 0.0)), Seg::Line(p(2.0, 2.0)), Seg::Line(p(0.0, 2.0)), Seg::Line(p(0.0, 0.0))] };
     let mut runs = [ring, line((5.0, -3.0), (2.000_004, -0.000_003))];
     assert_eq!(snapped(&mut runs), 1);
     assert_eq!(runs[1].segs[0], Seg::Line(p(2.0, 0.0)), "onto the corner, which is where the ring's two edges meet");
@@ -53,6 +54,8 @@ fn an_end_near_a_vertex_of_a_ring_goes_to_the_vertex() {
 #[test]
 fn a_path_that_touches_itself_farther_along_is_snapped_and_a_closed_ring_is_left_alone() {
     // A "6": the end comes back to just short of the first segment.
+    let six =
+        Run { start: p(0.0, 0.0), segs: vec![Seg::Line(p(4.0, 0.0)), Seg::Line(p(4.0, 4.0)), Seg::Line(p(1.0, 4.0)), Seg::Line(p(1.0, 0.000_004))] };
     let mut runs = [six];
     assert_eq!(snapped(&mut runs), 1);
     assert_eq!(runs[0].end(), p(1.0, 0.0));

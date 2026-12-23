@@ -67,4 +67,5 @@ pub(crate) fn listing(doc: &Document) -> Listing {
 }
 
 #[cfg(test)]
+#[path = "../../../../unit-tests/crates/engine/src/master_window/parts/tests.rs"]
 mod tests;

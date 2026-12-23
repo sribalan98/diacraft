@@ -1,15 +1,23 @@
+//! A writer of delimited text that holds the file in memory, one record at a time, and never past its byte cap.
+
+use std::borrow::Cow;
+
+use super::{Separator, Written};
 use crate::{Error, MAX_COLUMNS};
 
 /// The most characters a field keeps: the most a cell of a spreadsheet holds.
 pub const MAX_FIELD_CHARS: usize = 32_767;
 
+/// The byte order mark that begins a file, so that a spreadsheet opens it as UTF-8 in any locale.
 pub const BYTE_ORDER_MARK: [u8; 3] = [0xEF, 0xBB, 0xBF];
 
 /// The mark that closes a field cut at [`MAX_FIELD_CHARS`].
 pub const ELLIPSIS: char = '\u{2026}';
+
 /// A writer of delimited text that holds the file in memory, one record at a time, and never past its byte cap.
 #[derive(Debug)]
 pub struct Writer {
+    pub(crate) out: Vec<u8>,
     separator: Separator,
     cap: usize,
     width: Option<usize>,
@@ -115,6 +123,8 @@ impl Writer {
     }
 }
 
+/// `raw` with a NUL made a blank (this crate's reader cannot read a NUL back), the guard's quote in front when a spreadsheet would run it, and at
+/// most [`MAX_FIELD_CHARS`] characters.
 fn field_text(raw: &str) -> Made {
     let raw: Cow<'_, str> = if raw.contains('\0') { Cow::Owned(raw.replace('\0', " ")) } else { Cow::Borrowed(raw) };
     let guarded = would_run(&raw);
@@ -136,6 +146,7 @@ fn field_text(raw: &str) -> Made {
 
 /// Whether a spreadsheet may read `text` as a formula: it begins with a tab, a CR or an LF, or its first character after any blanks is one of the
 /// characters that start a formula and what follows is not a plain number.
+pub(super) fn would_run(text: &str) -> bool {
     if text.starts_with(['\t', '\r', '\n']) {
         return true;
     }
@@ -144,6 +155,7 @@ fn field_text(raw: &str) -> Made {
 }
 
 /// Whether `text` as a whole is an optional sign, digits with at most one decimal point (digits on at least one side of it), and an optional exponent.
+pub(super) fn is_plain_number(text: &str) -> bool {
     let bytes = text.as_bytes();
     let mut at = usize::from(matches!(bytes.first(), Some(b'+' | b'-')));
     let whole = digits_from(bytes, at);
@@ -180,3 +192,7 @@ fn needs_quotes(text: &str, separator: char) -> bool {
         || text.chars().next().is_some_and(char::is_whitespace)
         || text.chars().next_back().is_some_and(char::is_whitespace)
 }
+
+#[cfg(kani)]
+#[path = "../../../../kani-tests/crates/data/src/csv_write/writer/kani_proofs.rs"]
+mod kani_proofs;

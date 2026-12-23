@@ -1,3 +1,8 @@
+//! One part of the package that no model field reads, as it came: `Document.parts` holds one for each.
+
+use super::Rel;
+use crate::sheet::raw::RawAttrs;
+use std::sync::Arc;
 
 /// The manifest attribute that marks a [`Part`] as a blob that kept content names, and says the number it names it by.
 pub const KEPT_BLOB: &str = "kept-blob";
@@ -9,6 +14,7 @@ pub enum Format {
     Vsdx,
     /// An `.odg` package's. Filled by the `.odg` reader; written by the `.odg` writer, carried by the VSDX writer.
     Odf,
+    /// An unknown-role part of a newer `.diacraft` (`docs/diacraft-format.md` 5.2). Filled and written back by its own reader and writer; no foreign
     /// writer emits it, and the carriers route it as DiaCraft data like other content the target cannot say, so it survives every Save As.
     Native,
 }
@@ -77,6 +83,7 @@ pub struct CustomProp {
     /// Its other attributes, verbatim.
     pub raw: RawAttrs,
 }
+
 impl Part {
     /// The part that holds blob `number` for the kept content that names it: of format [`Format::Native`] and role [`PartRole::Other`], named `name` (the entry the blob
     /// is written at), with `number` in its manifest under [`KEPT_BLOB`]. A write numbers its own blobs around the number, and writes the bytes under it.
@@ -100,4 +107,3 @@ impl Part {
         self.manifest.get(KEPT_BLOB)?.parse::<u32>().ok()
     }
 }
-

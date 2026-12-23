@@ -1,15 +1,13 @@
 //! DiaCraft's one sort for the lists that are not hot.
 //!
-//! The standard library writes out a copy of its sort for every element type and every comparator it meets, about 3 to 5 KB of WebAssembly each, and the program has hundreds of such
-//! sites. The web module is downloaded by every visitor, so the sites of the program that can bear it go through here: the positions `0..n` are sorted by one copy of the standard
-//! stable sort, whatever the elements are, through a comparator it calls indirectly, and the elements are then swapped into that order.
+//! The standard library writes out a copy of its sort for every element type and every comparator it meets, about 3 to 5 KB of WebAssembly each, and the program
+//! has hundreds of such sites. The web module is downloaded by every visitor, so the sites that can bear it go through here: the positions `0..n` are sorted by one
+//! copy of the standard stable sort, through a comparator it calls indirectly, and the elements are then swapped into that order.
 //!
-//! **The order is the standard sort's.** Each method sorts stably, so elements that compare equal stay in their own order, and a comparator sees the same values as it would in
-//! `<[T]>::sort_by`: `total_cmp` and `partial_cmp` mean what they mean there. A comparator that is not a total order (`partial_cmp(..).unwrap_or(Equal)` over a NaN) has no defined
-//! order in either, and the two need not agree on it.
-//!
-//! **Where not to use it.** A sort that runs many times for each frame or each recalculated cell keeps its own copy (the indirect call and the second pass cost time there), and so does
-//! an unstable sort whose equal elements can be told apart, because this one would break the tie by position where the unstable one does not.
+//! **The order is the standard sort's**: stable, with `total_cmp` and `partial_cmp` meaning what they mean in `<[T]>::sort_by`. A comparator that is not a total
+//! order (`partial_cmp(..).unwrap_or(Equal)` over a NaN) has no defined order in either, and the two need not agree on it. A sort that runs many times for each
+//! frame or each recalculated cell keeps its own copy (the indirect call and the second pass cost time there), and so does an unstable sort whose equal elements
+//! can be told apart, for this one breaks the tie by position.
 
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 #![forbid(unsafe_code)]

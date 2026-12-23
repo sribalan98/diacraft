@@ -320,17 +320,19 @@ fn a_label_is_cut_at_sixty_four_characters() {
 fn the_labels_of_many_placeholders_are_laid_out_once_for_each_label_and_size_and_within_the_budget() {
     let page_of = |shapes: Vec<ShapeBuilder>| one_page(shapes);
     let mut renderer = Renderer::new();
+    renderer.set_limits(Limits::unlimited_time());
     let same: Vec<ShapeBuilder> = (1..=2_000).map(|id| object(id, 1.0, 1.0, 1.2, 0.8, "Table")).collect();
     let pic = draw_with(&mut renderer, &page_of(same));
     assert_eq!(renderer.texts_laid_out(), 1, "one label at one size is one layout");
     assert_eq!(pic.r.count(SkipKind::ObjectPlaceholder), 2_000);
     let mut renderer = Renderer::new();
+    renderer.set_limits(Limits::unlimited_time());
     let many: Vec<ShapeBuilder> = (1..=40).map(|id| object(id, 1.0, 1.0, 1.2, 0.8, &format!("Kind {id}"))).collect();
     draw_with(&mut renderer, &page_of(many));
     assert_eq!(renderer.texts_laid_out(), 40);
     // A budget of 100 characters of labels (their own, beside the file's): the labels past it are not laid out, and the boxes are all there.
     let mut renderer = Renderer::new();
-    renderer.set_limits(Limits { max_label_chars: 100, ..Limits::default() });
+    renderer.set_limits(Limits { max_label_chars: 100, ..Limits::unlimited_time() });
     let many: Vec<ShapeBuilder> = (1..=40).map(|id| object(id, 0.1 * f64::from(id % 30), 1.0, 1.2, 0.8, &format!("Object kind {id}"))).collect();
     let pic = draw_with(&mut renderer, &page_of(many));
     assert!(renderer.texts_laid_out() < 40 && renderer.texts_laid_out() >= 1, "{}", renderer.texts_laid_out());
@@ -382,7 +384,7 @@ fn the_label_is_never_mirrored_whatever_the_flips_of_the_shape() {
     }
 }
 
-// ----: the labels have a budget of their own, and a placeholder outside the view costs nothing (M20) -----------------------
+// ---- the labels have a budget of their own, and a placeholder outside the view costs nothing (M20) -----------------------
 
 /// A text box of the file's own, below the placeholders of these tests: black text of 22 characters on a frame that nothing else covers.
 fn file_text() -> ShapeBuilder {
@@ -430,7 +432,7 @@ fn the_labels_of_placeholders_do_not_spend_the_time_the_files_text_has() {
     assert!(file_text_is_drawn(&pic), "the file's text is the first block of the file's time: {:?}", pic.r.skipped);
 }
 
-/// **The review's input**: 27,000 placeholders of widths no two share, then one text box of 22 characters, drawn with no time limit (so that the frame's time
+/// **The input**: 27,000 placeholders of widths no two share, then one text box of 22 characters, drawn with no time limit (so that the frame's time
 /// is not what ends it). At fifteen characters a label, 27,000 are 405,000: over the 400,000 characters a frame lays out, which is what took the file's text.
 /// The file's text is drawn, every box is there, and the labels stop at their own budget and not at the file's.
 #[test]

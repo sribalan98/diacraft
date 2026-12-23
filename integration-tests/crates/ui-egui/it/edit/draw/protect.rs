@@ -1,6 +1,8 @@
-//! In the window (owner ruling, 2026-11-30: "DiaCraft honours every Protection lock as the reference does"): a click, a rubber band and Select
-//! All pass over a shape with `LockSelect` while the drawing protects shapes; the Delete key, the handles and Flip leave a locked shape, and the status bar tells the engine's
-//! words. The window holds no rule of its own: it asks the engine which shapes may be selected, sends the commands and shows the answers.
+//! In the window (DiaCraft honours every Protection lock as the reference does): a click, a rubber band
+//! and Select All pass over `LockSelect` shapes while the drawing protects shapes; the Delete key, the handles and Flip leave a locked shape, and
+//! the status bar tells the engine's words. The window holds no rule: it asks the engine what may be selected, sends the commands and shows answers.
+
+mod looks;
 
 use std::sync::Arc;
 
@@ -11,8 +13,8 @@ use diacraft_ui_egui::render_worker::bundled_drawer;
 use egui::{Event, Key, Modifiers};
 use serde_json::json;
 
-use crate::clipboard_shapes::{Shared, select, send, settle, window as system_window};
-use crate::editing::{click_at, drag_with, frame_of, key};
+use crate::edit::clipboard::clipboard_shapes::{Shared, select, send, settle, window as system_window};
+use crate::edit::text::editing::{click_at, drag_with, frame_of, key};
 use crate::support::{Rest, Window, fast_window, run_command};
 
 fn steps(w: &Window) -> usize {
@@ -188,7 +190,7 @@ fn the_delete_key_keeps_a_shape_locked_against_deletion_and_says_why() {
     key(&mut w, Key::Delete, Modifiers::NONE);
     assert!(on_page(&w, locked) && !on_page(&w, free), "the free one goes");
     assert!(notice(&w).contains("is locked against deletion, so it was not deleted"), "the status bar: {:?}", notice(&w));
-    // Cut of the locked shape (the owner's ruling on Q37): it stays, no undo step, a note in the status bar and no refusal.
+    // Cut of the locked shape: it stays, no undo step, a note in the status bar and no refusal.
     run_command(&mut w, "edit.select", json!({"ids": [locked]}));
     let before = steps(&w);
     run_command(&mut w, "clipboard.cut", json!({}));
@@ -197,7 +199,7 @@ fn the_delete_key_keeps_a_shape_locked_against_deletion_and_says_why() {
     assert_eq!(w.state().ui_panics(), 0);
 }
 
-/// Observed, census: a Delete or a Cut that removes nothing keeps the selection. A shape with `LockDelete` selected alone stays selected after the
+/// Observed: a Delete or a Cut that removes nothing keeps the selection. A shape with `LockDelete` selected alone stays selected after the
 /// Delete key and after Cut, with no undo step.
 #[test]
 fn a_delete_or_cut_that_removes_nothing_keeps_the_shape_selected() {
@@ -232,9 +234,9 @@ fn press(w: &mut Window, cut: bool) {
     }
 }
 
-/// Observed, census; owner ruling, 2026-12-03: the Delete key and Cut on a container with a locked member remove the frame and
+/// Observed: the Delete key and Cut on a container with a locked member remove the frame and
 /// the free member, leave the locked one, leave nothing selected, make one undo step, and the status bar names the locked member and not the frame. This was
-/// `a_delete_or_cut_of_a_container_holding_a_locked_member_keeps_it_selected` (census the rule, superseded).
+/// `a_delete_or_cut_of_a_container_holding_a_locked_member_keeps_it_selected`.
 #[test]
 fn a_delete_or_cut_of_a_container_holding_a_locked_member_takes_the_frame_and_leaves_the_member() {
     for free in [true, false] {
@@ -281,7 +283,7 @@ fn a_delete_of_a_container_and_its_locked_member_keeps_the_member_selected() {
 }
 
 /// By Ctrl+X through the system clipboard: the Cut copies first and takes the shapes off when the system clipboard has them; a locked shape that
-/// stayed keeps its selection, whether it was selected alone or beside a container that went (the window dropped every shape the cut copied from the selection).
+/// stayed keeps its selection, whether it was selected alone or beside a container that went (the window once dropped every shape the cut copied from the selection).
 #[test]
 fn a_cut_through_the_system_clipboard_keeps_a_locked_shape_that_stayed_selected() {
     let desk = Shared::default();
@@ -313,7 +315,7 @@ fn a_cut_through_the_system_clipboard_keeps_a_locked_shape_that_stayed_selected(
     assert_eq!(w.state().ui_panics(), 0);
 }
 
-/// Observed, census: a mixed selection loses the shapes a Delete removes and keeps the locked one selected.
+/// Observed: a mixed selection loses the shapes a Delete removes and keeps the locked one selected.
 #[test]
 fn a_mixed_delete_keeps_the_locked_shape_selected() {
     let (s, locked, free) = locked_session(&["LockDelete"], false);
@@ -347,7 +349,7 @@ fn the_delete_key_on_a_locked_list_keeps_it_and_deletes_its_items() {
     assert_eq!(w.state().ui_panics(), 0);
 }
 
-/// observed, census and V23 (census, Home > Cut is the same command as Ctrl+X): the Delete key and Cut on a list with a locked item remove the
+/// observed and V23 (Home > Cut is the same command as Ctrl+X): the Delete key and Cut on a list with a locked item remove the
 /// free items, keep the list selected, make one undo step, and the status bar names the list and the item; by the system clipboard the list stays selected too.
 #[test]
 fn a_delete_or_cut_of_a_list_with_a_locked_item_keeps_the_list_selected_and_says_why() {
@@ -402,7 +404,7 @@ fn flowchart_with_a_locked_lane_session() -> (diacraft_engine::Session, u32, u32
     (s, frame, list, lanes)
 }
 
-/// Observed, census; owner ruling, 2026-12-03: the Delete key and Cut on a flowchart's frame with one locked lane remove the frame, its list and its
+/// Observed: the Delete key and Cut on a flowchart's frame with one locked lane remove the frame, its list and its
 /// free lane, leave the locked one, leave nothing selected, make one undo step, and the status bar names the lane and neither the frame nor the list. Ctrl+X through the system
 /// clipboard does the same.
 #[test]
@@ -442,7 +444,7 @@ fn shape_count(w: &Window) -> usize {
     w.state().session().document().map_or(0, |d| d.pages.iter().map(|p| p.shapes.len()).sum())
 }
 
-/// Observed, census F882; owner ruling, 2026-12-03; the words are ours: a flowchart's frame and its list of lanes selected, and nothing else, with an empty
+/// Observed; the words are ours: a flowchart's frame and its list of lanes selected, and nothing else, with an empty
 /// locked lane: the Delete key, Cut and Ctrl+X leave that lane alone on the page with nothing selected, make one undo step, and the status bar names the lane and neither the frame
 /// nor the list. Undo gives the flowchart back with the frame and its list selected again (which replaces the vector's "selects nothing" after Undo). Ctrl+X through the system clipboard does the same.
 #[test]
@@ -491,7 +493,7 @@ fn a_delete_or_cut_of_a_flowchart_frame_and_its_list_selected_leaves_the_locked_
     assert_eq!(w.state().ui_panics(), 0);
 }
 
-/// Observed, census F881: after Select All the Delete key and Cut on a flowchart alone on its page with an empty locked lane leave the lane alone, on the page and
+/// Observed: after Select All the Delete key and Cut on a flowchart alone on its page with an empty locked lane leave the lane alone, on the page and
 /// selected, make one undo step, and the status bar names the lane and neither the frame nor the list. Ctrl+X through the system clipboard does the same.
 #[test]
 fn select_all_and_delete_keeps_only_the_locked_lane_of_a_flowchart() {
@@ -529,7 +531,7 @@ fn select_all_and_delete_keeps_only_the_locked_lane_of_a_flowchart() {
     assert_eq!(w.state().ui_panics(), 0);
 }
 
-/// Observed, census: the Delete key and Cut on the list of lanes of a flowchart with no locked lane remove the whole flowchart, leave nothing selected, make
+/// Observed: the Delete key and Cut on the list of lanes of a flowchart with no locked lane remove the whole flowchart, leave nothing selected, make
 /// one undo step and say nothing. Ctrl+X through the system clipboard does the same.
 #[test]
 fn a_delete_or_cut_of_a_flowcharts_list_of_lanes_takes_the_whole_flowchart_and_says_nothing() {
@@ -574,7 +576,7 @@ fn flowchart_with_a_locked_shape_in_a_lane_session() -> (diacraft_engine::Sessio
     (s, frame, list, lanes, r)
 }
 
-/// Observed, census, F859: the Delete key and Cut on a flowchart's list of lanes with a locked rectangle in a free lane remove the lanes, leave the
+/// Observed: the Delete key and Cut on a flowchart's list of lanes with a locked rectangle in a free lane remove the lanes, leave the
 /// frame, the list and the rectangle, keep the list selected, make one undo step, and the status bar names the list and the rectangle. Ctrl+X through the system clipboard does the
 /// same.
 #[test]
@@ -610,7 +612,7 @@ fn a_delete_or_cut_of_a_list_of_lanes_round_a_locked_shape_keeps_the_list_select
     assert_eq!(w.state().ui_panics(), 0);
 }
 
-/// Observed, the frame rider of census, F890: the Delete key and Cut on a flowchart's frame with a locked rectangle in a free lane remove everything
+/// Observed: the Delete key and Cut on a flowchart's frame with a locked rectangle in a free lane remove everything
 /// but the rectangle, leave nothing selected, make one undo step, and the status bar names the rectangle and neither the frame nor the list. Ctrl+X through the system
 /// clipboard does the same.
 #[test]
@@ -655,8 +657,8 @@ fn selected(w: &Window) -> Vec<u32> {
     ids
 }
 
-/// The first case (observed, census): after Select All the Delete key on a flowchart with a locked rectangle in a free lane removes everything but
-/// the rectangle, which stays selected, and the status bar names it. (Until a later change the frame and the list stayed too.)
+/// The first case (observed): after Select All the Delete key on a flowchart with a locked rectangle in a free lane removes everything but
+/// the rectangle, which stays selected, and the status bar names it.
 #[test]
 fn select_all_and_delete_leaves_only_a_locked_shape_of_a_free_lane_selected() {
     let (s, frame, list, lanes, r) = flowchart_with_a_locked_shape_in_a_lane_session();
@@ -678,7 +680,7 @@ fn flowchart_with_a_locked_lane_and_a_locked_shape_in_the_free_one_session() -> 
     (s, frame, list, lanes, r)
 }
 
-/// The second case (observed, census, F1208): after Select All the Delete key and Cut on a flowchart with a locked lane and a locked rectangle in
+/// The second case (observed): after Select All the Delete key and Cut on a flowchart with a locked lane and a locked rectangle in
 /// the free one leave the two alone, on the page and selected, make one undo step, and the status bar names both and neither the frame nor the list. Ctrl+X through the system
 /// clipboard does the same.
 #[test]
@@ -713,7 +715,7 @@ fn select_all_and_delete_leaves_a_locked_lane_and_a_locked_rectangle_both_select
     assert_eq!(w.state().ui_panics(), 0);
 }
 
-/// The eighth case (observed, census, F1214): the Delete key and Cut on the frame of that flowchart leave the locked lane and the locked rectangle,
+/// The eighth case (observed): the Delete key and Cut on the frame of that flowchart leave the locked lane and the locked rectangle,
 /// leave nothing selected, make one undo step, and the status bar names both. Ctrl+X through the system clipboard does the same.
 #[test]
 fn a_delete_or_cut_of_a_flowchart_frame_with_a_locked_lane_and_a_locked_rectangle_leaves_both_and_selects_nothing() {
@@ -766,7 +768,7 @@ fn flowchart_with_a_locked_lane_of_shapes_session() -> (diacraft_engine::Session
     (s, frame, list, lanes, [x, y, k])
 }
 
-/// Observed, census, F880: the Delete key and Cut on a flowchart's frame with a locked lane that holds a free and a locked rectangle remove the frame,
+/// Observed: the Delete key and Cut on a flowchart's frame with a locked lane that holds a free and a locked rectangle remove the frame,
 /// its list, the free lane and its rectangle, leave the locked lane with both its rectangles, leave nothing selected, make one undo step, and the status bar names the lane and
 /// neither the frame, the list nor a rectangle. Ctrl+X through the system clipboard does the same.
 #[test]
@@ -815,7 +817,7 @@ fn flowchart_with_free_shapes_in_its_lanes_session() -> (diacraft_engine::Sessio
     (s, frame, list, lanes, [x, y])
 }
 
-/// Observed, census, F926: after Select All the Delete key and Cut on a flowchart alone on its page with a locked lane and a free rectangle in each lane
+/// Observed: after Select All the Delete key and Cut on a flowchart alone on its page with a locked lane and a free rectangle in each lane
 /// leave the locked lane alone, on the page and selected, make one undo step, and the status bar names the lane and no other shape. Ctrl+X through the system clipboard does the
 /// same.
 #[test]
@@ -854,7 +856,7 @@ fn select_all_and_delete_takes_the_free_shapes_of_the_lanes_and_leaves_the_locke
     assert_eq!(w.state().ui_panics(), 0);
 }
 
-/// The second case (observed, census, F885): the Delete key and Cut on a flowchart's frame with both lanes locked and empty remove the frame, its list and its
+/// The second case (observed): the Delete key and Cut on a flowchart's frame with both lanes locked and empty remove the frame, its list and its
 /// phases, leave the lanes, leave nothing selected, make one undo step, and the status bar names the lanes and neither the frame nor the list. Ctrl+X through the system clipboard
 /// does the same.
 #[test]
@@ -895,7 +897,7 @@ fn a_delete_or_cut_of_a_flowchart_frame_with_every_lane_locked_takes_the_frame_a
     assert_eq!(w.state().ui_panics(), 0);
 }
 
-/// The first case (observed for the Delete key, census F927): after Select All the Delete key and Cut on a flowchart alone on its page with a locked lane, free
+/// The first case (observed for the Delete key): after Select All the Delete key and Cut on a flowchart alone on its page with a locked lane, free
 /// rectangles in both lanes and a locked one in the locked lane leave the lane and the locked rectangle, both selected, in one undo step. Ctrl+X through the system clipboard
 /// does the same.
 #[test]
@@ -988,7 +990,7 @@ fn class_in_a_container_session(locked: &[usize]) -> (diacraft_engine::Session, 
     (s, container, class, items)
 }
 
-/// Observed, census (a), F1007: the Delete key and Cut on a container round a classifier list with one locked item remove the container, the list and the
+/// Observed: the Delete key and Cut on a container round a classifier list with one locked item remove the container, the list and the
 /// other items, and **the locked item is then the one shape selected**; with two locked items nothing is selected. Ctrl+X through the system clipboard does the same. One Undo then
 /// gives back every shape with the container alone selected.
 #[test]
@@ -1035,13 +1037,11 @@ fn a_delete_or_cut_of_a_class_in_a_container_selects_the_one_locked_item() {
 #[test]
 #[ignore = "writes pictures of the window to PROTECT_DUMP, for a person to look at"]
 fn a_look_at_the_words_of_the_protection_locks() {
-    use crate::stencils::{Textures, paint, save_png};
+    use crate::stencils::stencils::{paint, save_png};
     let dir = std::path::PathBuf::from(std::env::var_os("PROTECT_DUMP").expect("PROTECT_DUMP names the folder to write to"));
-    let window = |session: diacraft_engine::Session| {
-    };
     let look = |cells: &[&str], protected: bool| {
         let (session, locked, free) = locked_session(cells, protected);
-        let (w, textures) = window(session);
+        let (w, textures) = looks::window(session);
         (w, textures, locked, free)
     };
     let (mut w, textures, locked, free) = look(&["LockDelete"], false);
@@ -1057,14 +1057,14 @@ fn a_look_at_the_words_of_the_protection_locks() {
     let was = frame_of(&w, locked);
     drag_with(&mut w, (was.0 + was.2, was.1 + was.3), (was.0 + was.2 + 1.0, was.1 + was.3 + 2.0), Modifiers::NONE);
     save_png(&dir.join("3-handle-drag-of-a-shape-locked-in-width.png"), paint(&w, &textures));
-    // A list with its own `LockDelete`, before and after the Delete key.
-    // A container with a locked member, selected, and after the Delete key and after Cut: the frame and the free member go and the locked member stays.
-    // A list with a locked item, selected, and after the Delete key: the free items go and the list and the locked item stay.
-    // A flowchart's frame with a locked lane, selected and after the Delete key; then Select All and the Delete key.
-    // A flowchart's list of lanes with no locked shape, selected, and after the Delete key.
-    // A flowchart with a locked rectangle in a free lane, the list of lanes selected and after the Delete key; the frame likewise; then Select All and the Delete key.
-    // A flowchart's frame round a locked lane that holds shapes, selected and after the Delete key.
-    // Select All and the Delete key on a flowchart with a locked lane and a free rectangle in each lane.
-    // A flowchart with a locked lane and a locked rectangle in the free one, the frame selected and after the Delete key; then Select All and the Delete key.
-    // A container round a Class with one locked Member, selected and after the Delete key: the Member stays and is selected.
+    looks::a_list_locked_against_deletion(&dir);
+    looks::a_container_with_a_locked_member(&dir);
+    looks::a_list_with_a_locked_item(&dir);
+    looks::a_flowchart_frame_with_a_locked_lane(&dir);
+    looks::a_flowchart_list_of_lanes_with_no_locked_shape(&dir);
+    looks::a_flowchart_with_a_locked_shape_in_a_lane(&dir);
+    looks::a_flowchart_frame_round_a_locked_lane_of_shapes(&dir);
+    looks::select_all_on_a_flowchart_with_a_locked_lane_and_free_shapes(&dir);
+    looks::a_flowchart_with_a_locked_lane_and_a_locked_shape_in_the_free_one(&dir);
+    looks::a_container_round_a_class_with_a_locked_member(&dir);
 }

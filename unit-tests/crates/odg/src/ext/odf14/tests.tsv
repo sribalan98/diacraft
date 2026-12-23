@@ -1,0 +1,29 @@
+case	holder	local	value	nearest
+properties	paragraph-properties	line-number		
+properties	paragraph-properties	number-lines		
+properties	paragraph-properties	relative-tab-stop-position		
+properties	text-properties	condition		
+properties	text-properties	display		
+nearest			250	200
+nearest			251	300
+nearest			249.9	200
+nearest			350	300
+nearest			550	500
+nearest			650	600
+nearest			0	100
+nearest			-40	100
+nearest			1000	900
+nearest			1e9	900
+nearest			599.9	500
+nearest			600.1	600
+nearest			bolder	bold
+nearest			Bold	bold
+nearest			 bold 	bold
+nearest			NORMAL	normal
+nearest			lighter	normal
+nearest				normal
+nearest			heavy	normal
+nearest			NaN	normal
+nearest			inf	normal
+nearest			-inf	normal
+nearest			1e999	normal

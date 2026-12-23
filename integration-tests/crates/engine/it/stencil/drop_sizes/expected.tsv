@@ -1,11 +1,3 @@
-# The size each catalogued built-in master drops at on an empty Blank Drawing (metric: A4 portrait, US: Letter portrait, both 1:1).
-# One line per master and unit system, sorted by stencil, master and page. Tab separated:
-#   stencil, master, page (metric or us), Width, Height, unit of both (mm or in), DropOnPageScale, run of the ends in mm (x, y), source.
-# A "-" is a value no reading gives; it is not compared.
-# Sources: m5 = the metric size read for the stencil; same = one size in both units; metric = no US size is known, so the metric one
-# is expected on a US page; us-read = read on a US page; us-sample = a US size read from public drawings;
-# us-sample-drawing-units and us-sample-unusable = a public drawing's value that is no size on a blank page; us-class = UML Class;
-# ruled = the owner keeps DiaCraft's own size in place of the reading.
 alarm-access-control	alarm-access-control.biometric-access	metric	0.3937	0.3937	in	-	-	-	m5
 alarm-access-control	alarm-access-control.biometric-access	us	0.3937	0.3937	in	-	-	-	metric
 alarm-access-control	alarm-access-control.camera-with-card-reader	metric	0.3937	0.4724	in	-	-	-	m5

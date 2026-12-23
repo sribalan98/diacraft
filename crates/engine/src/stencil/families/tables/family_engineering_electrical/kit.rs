@@ -2,7 +2,11 @@
 //! become `Geometry` sections in shares of the box. Every stroke of a figure shares one section (a pen lifted and put down), so a symbol of many strokes stays within the
 //! sections a Shapes window tile draws; each solid mark is a closed run of its own, filled in the line's colour. These are DiaCraft's own figures.
 
-use std::f64::consts::{FRAC_PI_2, PI, TAU};
+mod f;
+
+pub(in crate::stencil) use f::F;
+
+use std::f64::consts::TAU;
 
 use super::look::Ee;
 use crate::stencil::family_general::figure::{E, Member, Path, Seg, mm, mm_member};
@@ -273,6 +277,7 @@ impl Cv {
     }
 
     /// A zigzag of `n` full peaks from `a` to `b`, `amp` to each side.
+    #[expect(clippy::cast_precision_loss, reason = "an electrical zigzag has at most three peaks, exact in f64")]
     pub(in crate::stencil) fn zigzag(&mut self, a: P, b: P, n: usize, amp: f64) {
         let (dx, dy) = (b.0 - a.0, b.1 - a.1);
         let l = dx.same_hypot(dy).max(1e-9);
@@ -293,6 +298,7 @@ impl Cv {
     }
 
     /// `n` touching half-loops from `a` to `b`, bulging to the left of the way (to the right for a negative `n`'s mirror: `side` -1).
+    #[expect(clippy::cast_precision_loss, reason = "an electrical bump row has at most five bumps, exact in f64")]
     pub(in crate::stencil) fn bumps(&mut self, a: P, b: P, n: usize, side: f64) {
         let (dx, dy) = (b.0 - a.0, b.1 - a.1);
         let l = dx.same_hypot(dy).max(1e-9);
@@ -311,6 +317,7 @@ impl Cv {
     }
 
     /// A sine-like wave of `n` periods from `a` to `b`, `amp` to each side, drawn as arcs.
+    #[expect(clippy::cast_precision_loss, reason = "an electrical wave has at most two periods, exact in f64")]
     pub(in crate::stencil) fn wave(&mut self, a: P, b: P, n: usize, amp: f64) {
         let (dx, dy) = (b.0 - a.0, b.1 - a.1);
         let l = dx.same_hypot(dy).max(1e-9);
@@ -328,6 +335,7 @@ impl Cv {
     }
 
     /// A regular polygon of `n` corners about `c`, the first at `start` degrees.
+    #[expect(clippy::cast_precision_loss, reason = "the qualifying symbol's polygon has six corners, exact in f64")]
     pub(in crate::stencil) fn polygon(&mut self, c: P, r: f64, n: usize, start: f64) {
         let points: Vec<P> = (0..n)
             .map(|k| {
@@ -418,9 +426,23 @@ impl Cv {
 }
 
 impl Cv {
-    /// The frame of the line from connection point `a` to `b`, its origin midway.
+    /// The two ends of a figure that runs between connection points `a` and `b`: the two points where they are apart, else the places
+    /// `or` names, in shares of the box (on a one-dimensional master `y` is on the line). A master may have both points at one end, or neither.
+    pub(in crate::stencil) fn ends(&self, a: usize, b: usize, or: ((f64, f64), (f64, f64))) -> (P, P) {
+        let points = self.ee.facts.points.len();
+        let (p, q) = (self.pt(a), self.pt(b));
+        if a < points && b < points && p != q {
+            return (p, q);
+        }
+        let h = if self.ee.one_d() { 0.0 } else { self.h };
+        let at = |(x, y): (f64, f64)| (x * self.w, y * h);
+        (at(or.0), at(or.1))
+    }
+
+    /// The frame of the line from connection point `a` to `b`, its origin midway; across the middle of the box where the two are not apart.
     pub(in crate::stencil) fn between(&self, a: usize, b: usize) -> F {
-        self.line_frame(self.pt(a), self.pt(b))
+        let (p, q) = self.ends(a, b, ((0.0, 0.5), (1.0, 0.5)));
+        self.line_frame(p, q)
     }
 
     /// The frame of the line from `a` to `b`, its origin midway.
@@ -547,19 +569,8 @@ pub(in crate::stencil) fn placeholder(c: &mut Cv) {
     }
 }
 
-/// The angle of the way from `a` to `b`, in radians.
-#[allow(dead_code, reason = "a word the builders use where a mark turns with a line")]
-pub(in crate::stencil) fn heading(a: P, b: P) -> f64 {
-    (b.1 - a.1).same_atan2(b.0 - a.0)
-}
-
 /// The place `r` from `c` at `deg` degrees.
 pub(in crate::stencil) fn polar(c: P, r: f64, deg: f64) -> P {
     let a = deg.to_radians();
     (c.0 + r * a.same_cos(), c.1 + r * a.same_sin())
 }
-
-#[allow(dead_code, reason = "constants the builders draw angles with")]
-pub(in crate::stencil) const QUARTER: f64 = FRAC_PI_2;
-#[allow(dead_code, reason = "constants the builders draw angles with")]
-pub(in crate::stencil) const HALF: f64 = PI;

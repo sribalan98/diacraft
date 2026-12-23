@@ -1,6 +1,6 @@
 //! Drawings for the engine's `.odg` tests, written by hand from the OASIS ODF standard (Part 2 for the package and the manifest, Part 3 for the
 //! parts and the drawing's elements) and put together by the container's archive writer: `mimetype` first and stored, the parts after it, and a
-//! manifest that lists them. The names are those of (the master page `Default`, the layout `PM1`, the automatic styles `gr1` and
+//! manifest that lists them. The names are those the application writes (the master page `Default`, the layout `PM1`, the automatic styles `gr1` and
 //! `P1`, the five layers). No file made by another program is read.
 
 use diacraft_container::zip::{ArchiveWriter, Method};
@@ -182,6 +182,8 @@ impl Drop for Dir {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.0);
     }
+}
+
 /// The manifest of `media` listing `names` (each with its media type).
 fn manifest(media: &str, names: &[(String, &str)]) -> String {
     let mut out = String::from(concat!(
@@ -269,8 +271,6 @@ pub fn rect_with_extras(name: &str, frame: (f64, f64, f64, f64)) -> String {
     )
 }
 
-}
-
 /// The bytes of one part of a package, as text.
 pub fn part_of(bytes: &[u8], name: &str) -> String {
     let package = diacraft_odg::Package::read(bytes, &diacraft_odg::Limits::default()).unwrap();
@@ -282,9 +282,54 @@ pub fn part_bytes(bytes: &[u8], name: &str) -> Option<Vec<u8>> {
     diacraft_odg::Package::read(bytes, &diacraft_odg::Limits::default()).unwrap().part(name).map(<[u8]>::to_vec)
 }
 
+/// The names of the parts of a package.
+pub fn part_names(bytes: &[u8]) -> Vec<String> {
+    diacraft_odg::Package::read(bytes, &diacraft_odg::Limits::default()).unwrap().parts().map(str::to_owned).collect()
+}
+
 /// `content.xml` of a package.
 pub fn content_of(bytes: &[u8]) -> String {
     part_of(bytes, "content.xml")
+}
+
+/// The package `bytes` as a program that knows nothing of DiaCraft reads it: the parts under `DiaCraft/`, their manifest rows, and every `diacraft:` attribute with its
+/// namespace declaration are gone. The rest stays as it was written, in the same order.
+pub fn without_ours(bytes: &[u8]) -> Vec<u8> {
+    let package = diacraft_odg::Package::read(bytes, &diacraft_odg::Limits::default()).unwrap();
+    let mut w = ArchiveWriter::new();
+    for name in package.parts().filter(|name| !name.starts_with("DiaCraft/")) {
+        let mut data = package.part(name).unwrap().to_vec();
+        if name.ends_with(".xml") {
+            data = without_our_markup(std::str::from_utf8(&data).unwrap()).into_bytes();
+        }
+        let how = if name == "mimetype" { Method::Stored } else { Method::Deflated };
+        w.add(name, &data, how).unwrap();
+    }
+    w.finish().unwrap()
+}
+
+/// `xml` without the manifest rows of the parts under `DiaCraft/` and without the attributes written under the `diacraft` prefix.
+fn without_our_markup(xml: &str) -> String {
+    let mut rows = String::new();
+    let mut rest = xml;
+    while let Some(at) = rest.find("<manifest:file-entry ") {
+        let end = at + rest[at..].find("/>").unwrap() + 2;
+        rows.push_str(&rest[..at]);
+        if !rest[at..end].contains("manifest:full-path=\"DiaCraft/") {
+            rows.push_str(&rest[at..end]);
+        }
+        rest = &rest[end..];
+    }
+    rows.push_str(rest);
+    let mut out = String::new();
+    let mut rest = rows.as_str();
+    while let Some(at) = [" diacraft:", " xmlns:diacraft="].iter().filter_map(|mark| rest.find(mark)).min() {
+        out.push_str(&rest[..at]);
+        let value = at + rest[at..].find("=\"").unwrap() + 2;
+        rest = &rest[value + rest[value..].find('"').unwrap() + 1..];
+    }
+    out.push_str(rest);
+    out
 }
 
 /// A drawing read through the reader of the `odg` crate (never through the writer's own tokenizer).

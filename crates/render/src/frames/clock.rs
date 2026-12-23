@@ -64,5 +64,5 @@ impl Default for Clock {
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../unit-tests/crates/render/src/frames/clock/tests.rs"]
+mod tests;

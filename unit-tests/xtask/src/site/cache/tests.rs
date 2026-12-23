@@ -1,8 +1,8 @@
 //! Tests of what the browser is told to keep (`cache.rs`): the reading of `_headers` the way Pages applies it, the shape of a hashed name, and each rule of the check with a
 //! crafted `_headers` that breaks it.
 
-use super::cache::{self, Headers, Kind, Pattern, Summary, YEAR};
-use super::parts::sha256;
+use super::super::cache::{self, Headers, Kind, Pattern, Summary, YEAR};
+use super::super::parts::sha256;
 use std::collections::BTreeMap;
 
 // ------------------------------------------------------------------------------------------------------------------------- the file
@@ -13,6 +13,8 @@ const SITE_HEADERS: &str = "# a comment\n/*\n  Content-Security-Policy: default-
 const PAGES_POLICY: &str = "/*\n  Content-Security-Policy: default-src 'self'; script-src 'self'; connect-src 'self' https://api.github.com; img-src 'self'; style-src 'self'; frame-ancestors 'none'\n  X-Content-Type-Options: nosniff\n";
 const APP_POLICY: &str = "/*\n  Content-Security-Policy: default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; img-src 'self'; style-src 'self'; manifest-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'none'\n  X-Content-Type-Options: nosniff\n";
 const KEEP: &str = "  Cache-Control: public, max-age=31536000, immutable\n";
+
+const RULES: [&str; 5] = ["/parts/*", "/assets/*", "/diacraft-web-*.js", "/page-*.css", "/diacraft-icon-256-*.png"];
 
 // ------------------------------------------------------------------------------------------------------------------------ the check
 
@@ -286,8 +288,6 @@ fn app() -> Folder {
     folder.hashed("", "diacraft-icon-256", "png", b"icon");
     folder
 }
-
-const RULES: [&str; 5] = ["/parts/*", "/assets/*", "/diacraft-web-*.js", "/page-*.css", "/diacraft-icon-256-*.png"];
 
 fn app_rules() -> String {
     headers(APP_POLICY, &RULES)

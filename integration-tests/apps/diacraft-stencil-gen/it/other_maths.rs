@@ -55,6 +55,7 @@ __attribute__((destructor)) static void said(void) {
 
 /// What to do about it, in the message of a failure.
 const FIX: &str = "a stencil's numbers come from the functions of `stencil::maths` (engine) and `maths` (calc), never from `f64::sin` and its kin";
+
 fn index_files(dir: &Path) -> BTreeSet<String> {
     std::fs::read_dir(dir).unwrap().map(|entry| entry.unwrap().file_name().into_string().unwrap()).filter(|name| name.ends_with(".tsv")).collect()
 }
@@ -95,7 +96,6 @@ fn with_other_maths(mode: &str) -> (Vec<String>, Vec<String>) {
     (differ, called)
 }
 
-
 #[test]
 fn the_files_are_the_same_where_hypot_is_made_with_a_fused_multiply_add() {
     let (differ, _) = with_other_maths("hypot");
@@ -106,5 +106,7 @@ fn the_files_are_the_same_where_hypot_is_made_with_a_fused_multiply_add() {
 fn the_files_are_the_same_whatever_the_last_digit_of_the_systems_maths_library_and_it_is_not_asked() {
     let (differ, called) = with_other_maths("every");
     assert!(differ.is_empty(), "{} files of the index differ: {differ:?}; the generator asked the system for {called:?}: {FIX}", differ.len());
+    // The union of outlines (`linesweeper`, `balance_quadratic`) asks for `log2`, to see whether a product is past 2 to the power 1000. No number of a file comes from it.
+    let called: Vec<String> = called.into_iter().filter(|name| name != "log2").collect();
     assert!(called.is_empty(), "the generator asked the system's maths library for {called:?}: {FIX}");
 }

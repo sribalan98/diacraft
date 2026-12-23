@@ -1,15 +1,11 @@
-//! The finisher of the Drawing Aids stencils: what a master's shape holds besides what the generic build gives it (after a change finisher).
-//!
-//! * Our rule: a master is drawn on the General batch's pen (`family_general::figure`): its own geometry, its connection points and control handles as its spec records them
-//!   (M7, M8), its locks (M9) and its members. The figure is the stencil's drawing, written from the spec's words (M18).
-//! * M6: the words of a group stand on its last member, which typing goes to (`IsTextEditTarget` 0 on the group): a member the drawing names, or else one of
-//!   our own over the whole box that paints nothing. The shape or member that holds the words takes the text size and the alignment M6 records. A placeholder sentence of the reference is
-//!   never copied (each spec's E1): such a master shows no words. A member may show fields the drawing names (a title block's date, page number or scale).
-//! * M13: the line weight, the line pattern and the fill pattern the tester read are the master's own cells; the colours are the theme's and DiaCraft's palette. A
-//!   one-dimensional master paints no fill (`connector_default_fill`). The arrowheads M13 records as line ends (a dimension's, a benchmark's) are drawn in the figure, so that a
-//!   figure of several paths shows them where they belong; the line carries no line end.
-//! * M10: a Shape Data row the spec marks hidden holds `Invisible` 1.
-//! * M11: a row the spec shows in a submenu holds `FlyoutChild` 1, and one with a separator above it `BeginGroup` 1.
+//! The finisher of the Drawing Aids stencils: what a master's shape holds besides what the generic build gives it. A master is drawn on
+//! the General batch's pen (`family_general::figure`) with its geometry, its connection points and control handles (M7, M8), its locks (M9) and its
+//! members, the figure written from the spec's words (M18). A group's words (M6) stand on its last member, which typing
+//! goes to (`IsTextEditTarget` 0): one the drawing names, else one of our own over the box that paints nothing. It takes M6's text size and
+//! alignment, copies no placeholder sentence and may show fields. The line weight and pattern and the fill pattern (M13) are the
+//! master's own cells and the colours the theme's; a one-dimensional master paints no fill, and an arrowhead is drawn in the figure, not as a line
+//! end. A hidden Shape Data row (M10) holds `Invisible` 1. A row of a submenu (M11) holds `FlyoutChild` 1, and one under a
+//! separator `BeginGroup` 1.
 
 use std::sync::Arc;
 
@@ -203,8 +199,11 @@ pub(super) fn finish(spec: &MasterSpec, facts: &'static Facts, extra: &'static E
     } else {
         text_format(extra, shape);
     }
-    if matches!(extra.obj, 1 | 2 | 4) {
+    if matches!(extra.obj, 1 | 2 | 4 | 12) {
         put(shape, &CellAddr::direct("ObjType"), number(f64::from(extra.obj)));
+    }
+    if extra.glue != 0 {
+        put(shape, &CellAddr::direct("GlueType"), number(f64::from(extra.glue)));
     }
     hide_data(extra, shape);
     menu_flags(extra, shape);
@@ -279,6 +278,11 @@ fn text_format(extra: &Extra, shape: &mut Shape) {
     put(shape, &CellAddr::in_row("Character", None, RowKey::Ix(0), "Size"), points(extra.text_pt));
     put(shape, &CellAddr::in_row("Paragraph", None, RowKey::Ix(0), "HorzAlign"), number(f64::from(extra.align.0)));
     put(shape, &CellAddr::direct("VerticalAlign"), number(f64::from(extra.align.1)));
+    if let Some(margins) = extra.margins {
+        for (cell, pt) in ["LeftMargin", "RightMargin", "TopMargin", "BottomMargin"].into_iter().zip(margins) {
+            put(shape, &CellAddr::direct(cell), points(pt));
+        }
+    }
 }
 
 /// `Invisible` 1 on the Shape Data rows the spec marks hidden.

@@ -3,14 +3,18 @@
 //! An item is first held to the boxes of the clip's parts: one wholly inside them ignores the clip, and one outside any of them shows nothing. What the boxes do not tell is laid on the clip by the
 //! path library, within [`Sweeps`].
 
+mod sweeps;
+
+pub(in super::super) use sweeps::Sweeps;
+
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use craft_pathops::{BoolOp, FillRule, Limits, MAX_SWEEP_WORK, try_area, try_boolean, try_outline_stroke, with_limits};
+use craft_geom::{FillRule, PathData};
+use craft_pathops::{BoolOp, try_area, try_boolean, try_outline_stroke, with_limits};
 use diacraft_metafile as mf;
+use diacraft_render::{bez_of, without_points};
 use kurbo::{Affine, BezPath, Rect, Shape as _};
-
-use super::outline::bez_of;
 
 /// The larger side of the frame while the path library works on it, so that its fixed precision (a hundredth) is a hundred-thousandth of the picture.
 const WORK_SIDE: f64 = 1_000.0;
@@ -22,26 +26,6 @@ const SLIVER: f64 = 1.0e-6;
 const SLACK_SHARE: f64 = 0.005;
 /// The most of an item that a clip may take away and still be said to hold it all, as a share of its area.
 const SLACK_AREA: f64 = 0.02;
-
-/// The work the path library may be given for one element of the paths of a call, and the least for a call, in its own measure (nanoseconds of sweep).
-const WORK_PER_ELEMENT: usize = 1 << 14;
-const LEAST_WORK: usize = 1 << 18;
-/// What the library takes for one place where two lines cross, in the same measure.
-const WORK_PER_CROSSING: usize = 3_500;
-
-/// What the path library may still be asked to do for one command: its own limit for one operation, shared by all of them. Each call is charged the most it is allowed.
-pub(in super::super) struct Sweeps {
-    left: usize,
-    fn allow(&mut self, elements: usize) -> Option<Limits> {
-        let ask = elements.saturating_mul(WORK_PER_ELEMENT).max(LEAST_WORK);
-        self.left = self.left.checked_sub(ask)?;
-        let mut limits = Limits::default();
-        limits.sweep_work = ask;
-        limits.real_crossings = (ask / WORK_PER_CROSSING).clamp(1, limits.real_crossings);
-        limits.segment_pairs = limits.offset_segment_pairs;
-        Some(limits)
-    }
-}
 
 /// An area an item paints, in frame units.
 pub(super) struct Region {
@@ -163,7 +147,7 @@ impl<'p> Clips<'p> {
     fn meet(&self, region: &Region, clip: u32, sides: &[Side], sweeps: &mut Sweeps) -> Option<(BezPath, f64, f64)> {
         let up = Affine::scale(self.to_work());
         let (mut left, mut rule) = (up * region.path.clone(), region.rule);
-        let before = with_limits(sweeps.allow(left.elements().len())?, || try_area(&left, rule)).ok()?;
+        let before = with_limits(sweeps.allow(left.elements().len())?, || try_area(&PathData::from_bezpath(&left), rule)).ok()?;
         for side in sides {
             let count = match side {
                 Side::Frame => 5,
@@ -171,13 +155,14 @@ impl<'p> Clips<'p> {
             };
             let limits = sweeps.allow(left.elements().len().saturating_add(count))?;
             let (by, by_rule) = self.side_path(clip, *side)?;
-            left = with_limits(limits, || try_boolean(&left, rule, &(up * by), by_rule, BoolOp::Intersect, PRECISION)).ok()?;
+            let (a, b) = (PathData::from_bezpath(&left), PathData::from_bezpath(&(up * by)));
+            left = with_limits(limits, || try_boolean(&a, rule, &b, by_rule, BoolOp::Intersect, PRECISION)).ok()?.to_bezpath();
             rule = FillRule::EvenOdd;
             if left.elements().is_empty() {
                 return Some((left, before, 0.0));
             }
         }
-        let after = with_limits(sweeps.allow(left.elements().len())?, || try_area(&left, rule)).ok()?;
+        let after = with_limits(sweeps.allow(left.elements().len())?, || try_area(&PathData::from_bezpath(&left), rule)).ok()?;
         Some((Affine::scale(1.0 / self.to_work()) * left, before, after))
     }
 
@@ -256,9 +241,12 @@ impl<'p> Clips<'p> {
         let up = self.to_work();
         let path = Affine::scale(up) * path.clone();
         let limits = sweeps.allow(path.elements().len().saturating_mul(4))?;
-        let outline = with_limits(limits, || try_outline_stroke(&path, line.width * up, cap, join, line.miter_limit.clamp(1.0, 100.0))).ok()?;
-        (!outline.elements().is_empty()).then(|| Region { path: Affine::scale(1.0 / up) * outline, rule: FillRule::EvenOdd })
+        let spine = PathData::from_bezpath(&without_points(&path));
+        let outline = with_limits(limits, || try_outline_stroke(&spine, line.width * up, cap, join, line.miter_limit.clamp(1.0, 100.0))).ok()?;
+        (!outline.is_empty()).then(|| Region { path: Affine::scale(1.0 / up) * outline.to_bezpath(), rule: FillRule::EvenOdd })
     }
+}
+
 /// The rectangle a path is, when its sides run across and down.
 fn upright_rect(path: &mf::Path) -> Option<Rect> {
     let mut points: Vec<mf::Pt> = Vec::with_capacity(5);
@@ -279,7 +267,6 @@ fn upright_rect(path: &mf::Path) -> Option<Rect> {
     (across || down).then(|| Rect::from_points((f64::from(a[0]), f64::from(a[1])), (f64::from(c[0]), f64::from(c[1]))))
 }
 
-}
-
 #[cfg(test)]
+#[path = "../../../../../../../unit-tests/crates/engine/src/draw/group/convert_group/metafile/clips/tests.rs"]
 mod tests;

@@ -8,7 +8,7 @@ use diacraft_scenejson::write::{Crop, Filed, Picture};
 use super::{Mapper, refused};
 use crate::draw::Problem;
 use crate::draw::diagram_copy::shape::Node;
-use crate::draw::pictures::{self, Format};
+use crate::draw::pictures::{self, Format, shown_foreign};
 use crate::picture_standin::webp_size;
 
 /// What is known of the pictures of a drawing, each looked at once however many shapes show it: by where its bytes are, which stay there as long as the drawing does.
@@ -27,10 +27,15 @@ pub(super) enum Part {
 }
 
 impl<'d> Mapper<'_, 'd> {
-    /// The picture that the shape holds, when the file holds one of its kind and has room for it. An embedded object's picture is none.
-    pub(super) fn picture_of(&mut self, shape: &'d Shape) -> Result<Option<(Filed, &'d Media)>, Problem> {
-        let Some(media) = shape.foreign.as_ref().filter(|foreign| foreign.attr("ForeignType") != Some("Object")).and_then(|f| f.picture.as_deref())
-        else {
+    /// Whether the shape of `node` shows foreign data, its own or its master's.
+    pub(super) fn shows_foreign(&self, node: &Node, shape: &'d Shape) -> bool {
+        shown_foreign(self.reader.resolver(), node.at(), shape).is_some()
+    }
+
+    /// The picture that the shape shows, its own or its master's, when the file holds one of its kind and has room for it. An embedded object's picture is none.
+    pub(super) fn picture_of(&mut self, node: &Node, shape: &'d Shape) -> Result<Option<(Filed, &'d Media)>, Problem> {
+        let shown = shown_foreign(self.reader.resolver(), node.at(), shape);
+        let Some(media) = shown.filter(|foreign| foreign.attr("ForeignType") != Some("Object")).and_then(|f| f.picture.as_deref()) else {
             return Ok(None);
         };
         let key = media.bytes.as_ptr();
@@ -72,6 +77,8 @@ impl<'d> Mapper<'_, 'd> {
         let (wide, high) = (wide.min(1.0 - x), high.min(1.0 - y));
         Part::Cropped(Crop { x: x * natural.0, y: y * natural.1, width: wide * natural.0, height: high * natural.1, natural })
     }
+}
+
 /// The kind of a picture that the file holds, told by its bytes: the kind a drawing says may be wrong, and what opens the file believes the bytes. `None` for any other.
 fn mime(bytes: &[u8]) -> Option<&'static str> {
     match pictures::sniff(bytes) {
@@ -96,6 +103,4 @@ fn natural(bytes: &[u8]) -> Option<(f64, f64)> {
         _ => pictures::inspect(bytes).ok().map(|info| pixels((info.width, info.height))).map(|(w, h)| (w.round(), h.round())),
     }
     .filter(|(w, h)| w.is_finite() && h.is_finite() && *w > 0.0 && *h > 0.0)
-}
-
 }

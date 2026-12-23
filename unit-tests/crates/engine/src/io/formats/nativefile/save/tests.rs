@@ -65,3 +65,26 @@ fn a_refusal_for_memory_says_what_is_held_and_any_other_is_not_told_as_one() {
     let words = refusal("file.save", &other, &held).to_string();
     assert!(words.contains("larger than a DiaCraft file may be") && !words.contains("beside what is open"), "{words}");
 }
+
+#[test]
+fn a_drawing_saved_again_unedited_at_a_later_time_keeps_its_picture() {
+    use serde_json::json;
+
+    let pictured = |s: &Session| {
+        let (_, opened) = diacraft_native::read(s.source().unwrap().bytes(), &diacraft_native::Limits::default()).unwrap();
+        opened.decoded.has_preview()
+    };
+    crate::memfs::use_on_this_thread(true);
+    let mut s = Session::new();
+    s.pin_clock(Some(1_720_000_000));
+    s.replace_document("file.new", Document::new_blank()).unwrap();
+    s.execute("file.save_as", &json!({ "path": "/web/pictured.diacraft" })).unwrap();
+    assert!(pictured(&s), "the first save makes the picture");
+    let mut s = Session::new();
+    s.pin_clock(Some(1_720_000_060));
+    s.execute("file.open", &json!({ "path": "/web/pictured.diacraft" })).unwrap();
+    s.execute("file.save_as", &json!({ "path": "/web/again.diacraft" })).unwrap();
+    let kept = pictured(&s);
+    crate::memfs::use_on_this_thread(false);
+    assert!(kept, "the picture of the file that was opened is not in the file saved a minute later");
+}

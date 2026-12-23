@@ -1,3 +1,6 @@
+use super::super::renamed_refs;
+use super::super::tests::{level, names};
+use super::name_text;
 
 #[test]
 fn a_reference_by_the_old_name_names_the_new_one_and_nothing_else_is_touched() {
@@ -42,3 +45,11 @@ fn a_reference_by_the_old_name_names_the_new_one_and_nothing_else_is_touched() {
     );
 }
 
+#[test]
+fn a_call_that_names_a_shape_by_its_old_name_names_the_new_one() {
+    let reached = level(&[("Rectangle", 3, "Ellipse", 9)]);
+    let pages = names(&[(1, "Page-1", Some("Page-1"))]);
+    let on = |src: &str| renamed_refs(src, 1, &pages, Some(&reached), Some(&reached));
+    assert_eq!(on("LEN(Rectangle!SHAPETEXT(TheText))+Rectangle !Width").as_deref(), Some("LEN(Ellipse!SHAPETEXT(TheText))+Ellipse !Width"));
+    assert_eq!(on("DEPENDSON(1,Pages[Page-1]!Rectangle!SheetRef())").as_deref(), Some("DEPENDSON(1,Pages[Page-1]!Ellipse!SheetRef())"));
+}

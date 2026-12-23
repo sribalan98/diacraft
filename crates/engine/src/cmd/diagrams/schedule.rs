@@ -1,16 +1,18 @@
 //! The commands of the Schedule stencils: `calendar.configure`, `gantt.chart`, `gantt.task` and `timeline.configure`. Each builds or changes in one undo step, opens no dialog
-//! and takes its dates as `YYYY-MM-DD` text, never from the machine's language or time zone; the rules are named in `crate::schedule` and in `docs/editing-commands.md`.
+//! and takes its dates as `YYYY-MM-DD` text, never from the machine's language or time zone; the rules are named in `crate::schedule` and in `docs/commands/diagrams.md`.
 
+use diacraft_doc::Document;
 use jiff::civil::Date;
 use serde_json::{Value, json};
 
-use super::params::{optional_number, optional_whole, page_for, required_ids};
-use super::{CommandSpec, has_document, optional_text, required_text, required_u32};
 use crate::Session;
+use crate::cmd::params::{optional_bool, optional_number, optional_whole, page_for, required_ids};
+use crate::cmd::{CommandSpec, has_document, optional_text, required_text, required_u32};
+use crate::draw::{self, protect};
 use crate::error::{Result, bad};
 use crate::schedule::{calendar, dates, gantt, timeline};
 
-pub(super) fn specs() -> Vec<CommandSpec> {
+pub(in crate::cmd) fn specs() -> Vec<CommandSpec> {
     vec![
         cmd!(
             "calendar.configure",
@@ -18,17 +20,17 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             ["Insert", "Calendar"],
             None,
             "id: whole number, the shape: a calendar of Calendar Shapes (Month, Week, Multiple week, Day, Thumbnail month or Year), an Appointment or a Multi-day event; \
-             page: whole number, optional, the id of the page (default: the first page holding the shape); \
+             page: whole number, optional. The id of the page (default: the first page holding the shape); \
              month: whole number, optional, 1 to 12, the month of a Month or a Thumbnail month; \
-             year: whole number, optional, 1 to 9999, the year of a Month, a Thumbnail month or a Year; \
+             year: whole number, optional, 1 to 9999. The year of a Month, a Thumbnail month or a Year; \
              start: text, optional, a date as YYYY-MM-DD, the first day of a Week, a Multiple week or a Multi-day event; \
-             end: text, optional, a date as YYYY-MM-DD, the last day of a Multiple week or a Multi-day event (a range holds at most 371 days); \
+             end: text, optional. A date as YYYY-MM-DD, the last day of a Multiple week or a Multi-day event (a range holds at most 371 days); \
              date: text, optional, a date as YYYY-MM-DD, the day of a Day or an Appointment; \
-             first_weekday: text, optional, the day weeks begin on, monday to sunday; \
+             first_weekday: text, optional. The day weeks begin on, monday to sunday; \
              shade_weekends: true or false, optional, whether Saturdays and Sundays are tinted; \
-             title: true or false, optional, whether the title band shows; \
+             title: true or false, optional. Whether the title band shows; \
              language: text, optional, the language of the day and month names, English, Deutsch, Español, Français, Italiano, Nederlands or Português; \
-             subject: text, optional, what an Appointment or a Multi-day event is; location: text, optional, where it is; \
+             subject: text, optional. What an Appointment or a Multi-day event is; location: text, optional, where it is; \
              start_time: text, optional, an Appointment's start as hh:mm, 24 hours; end_time: text, optional, its end as hh:mm. \
              What is left out keeps what the shape holds, and a shape built before is built again in the place of its old cells, all in one undo step",
             has_document,
@@ -39,16 +41,16 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "Gantt Chart Options",
             ["Gantt Chart", "Manage"],
             None,
-            "id: whole number, the shape: a Gantt Chart frame; page: whole number, optional, the id of the page (default: the first page holding the frame); \
-             tasks: whole number, optional, 0 to 200, how many tasks the chart has (default: 5 on a frame with no chart, else the ones it has, adding or taking away the last); \
-             start: text, optional, the timescale's first day as YYYY-MM-DD (default: today, or the chart's); \
-             finish: text, optional, the day after the timescale's last as YYYY-MM-DD (default: two weeks after the start, or the chart's); \
-             working_days: array of text, optional, the days people work, monday to sunday (default: monday to friday); \
-             day_start: number, optional, the hour a working day starts, 0 to 24 (default: 8); day_end: number, optional, the hour it ends (default: 16); \
-             minor: text, optional, the unit of the timescale's lower row, days, weeks, months or years (default: days); \
-             major: text, optional, the unit of its upper row (default: weeks); \
-             duration: text, optional, the unit durations are written in, days or weeks (default: days). \
-             The chart is built again from the frame's top-left corner in one undo step, its tasks and links kept, with at most 400 cells in a row of the timescale",
+            "id: whole number, the shape: a Gantt Chart frame; page: whole number, optional. The id of the page (default: the first page \
+             holding the frame); tasks: whole number, optional, 0 to 200. It is how many tasks the chart has (default: 5 on a frame with \
+             no chart, else the ones it has, adding or taking away the last); start: text, optional. The timescale's first day as \
+             YYYY-MM-DD (default: today, or the chart's); finish: text, optional, the day after the timescale's last as YYYY-MM-DD \
+             (default: two weeks after the start, or the chart's); working_days: array of text, optional. The days people work, monday \
+             to sunday (default: monday to friday); day_start: number, optional, the hour a working day starts, 0 to 24 (default: 8); \
+             day_end: number, optional, the hour it ends (default: 16); minor: text, optional. The unit of the timescale's lower row, \
+             days, weeks, months or years (default: days); major: text, optional, the unit of its upper row (default: weeks); duration: \
+             text, optional. The unit durations are written in, days or weeks (default: days). The chart is built again from the frame's \
+             top-left corner in one undo step, its tasks and links kept, with at most 400 cells in a row of the timescale",
             has_document,
             chart
         ),
@@ -57,10 +59,10 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "Gantt Chart Task",
             ["Gantt Chart", "Tasks"],
             None,
-            "action: text, link, unlink, outdent, indent, new, delete, scroll_to_task, scroll_to_start, scroll_to_finish, scroll_left or scroll_right; \
-             ids: array of whole numbers, task bars, milestones, rows or text entries of one Gantt chart (link links each task to the next named, finish to start, \
-             and the other actions take the first, a frame or a scale cell naming the chart for the scrolls and for new, which then adds a task at the end); \
-             page: whole number, optional, the id of the page (default: the first page holding the shapes). The chart is built again in one undo step",
+            "action: text, link, unlink, outdent, indent, `new`, delete, scroll_to_task, scroll_to_start, scroll_to_finish, scroll_left or scroll_right; ids: \
+             array of whole numbers, task bars, milestones, rows or text entries of one Gantt chart. With link each task is linked to the next named, finish \
+             to start, and the other actions take the first. A frame or a scale cell names the chart for the scrolls and for `new`, which then adds a task at \
+             the end; page: whole number, optional, the id of the page (default: the first page holding the shapes). The chart is built again in one undo step",
             has_document,
             task
         ),
@@ -69,12 +71,12 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "Configure Timeline",
             ["Insert", "Timeline"],
             None,
-            "id: whole number, the shape: a timeline, a milestone or an interval of Timeline Shapes; page: whole number, optional, the id of the page (default: the first page holding the shape); \
-             start: text, optional, a date as YYYY-MM-DD, the timeline's or the interval's start or the milestone's date; \
+            "id: whole number, the shape: a timeline, a milestone or an interval of Timeline Shapes; page: whole number, optional. The id of the page (default: the first page holding the shape); \
+             start: text, optional. A date as YYYY-MM-DD, the timeline's or the interval's start or the milestone's date; \
              finish: text, optional, a date as YYYY-MM-DD, the timeline's or the interval's finish; \
-             scale: text, optional, the unit of a timeline's interim marks, days, weeks, months, quarters or years (at most 100 marks); \
+             scale: text, optional. The unit of a timeline's interim marks, days, weeks, months, quarters or years (at most 100 marks); \
              first_weekday: text, optional, the day a timeline's weeks begin on, monday to sunday; \
-             fiscal_start: whole number, optional, 1 to 12, the month a timeline's fiscal year starts in, which its quarters and years count from; \
+             fiscal_start: whole number, optional, 1 to 12. The month a timeline's fiscal year starts in, which its quarters and years count from; \
              description: text, optional, what a milestone or an interval shows under its date. \
              A timeline places its interim marks again and moves the milestones and intervals on it to their dates, in one undo step",
             has_document,
@@ -86,15 +88,6 @@ pub(super) fn specs() -> Vec<CommandSpec> {
 /// The date `p` gives for `key` as `YYYY-MM-DD`.
 fn optional_date(p: &Value, key: &str, cmd: &str) -> Result<Option<Date>> {
     optional_text(p, key, cmd)?.map(|t| dates::parse(t).ok_or_else(|| bad(cmd, format!("`{key}` must be a date as YYYY-MM-DD")))).transpose()
-}
-
-/// The truth value `p` gives for `key`.
-fn optional_bool(p: &Value, key: &str, cmd: &str) -> Result<Option<bool>> {
-    match p.get(key) {
-        None | Some(Value::Null) => Ok(None),
-        Some(Value::Bool(b)) => Ok(Some(*b)),
-        Some(_) => Err(bad(cmd, format!("`{key}` must be true or false"))),
-    }
 }
 
 /// The weekday `p` names for `key` (0 Monday).
@@ -132,6 +125,20 @@ fn note_ids(s: &mut Session, page: u32) {
     if let Some((highest, _)) = s.page_stats(page) {
         s.note_id(page, highest);
     }
+}
+
+/// The members of the calendar `id` on `page` that a build takes out: those that do not stand for one of its master's own members.
+fn calendar_removed_members(doc: &Document, page: u32, id: u32) -> std::result::Result<Vec<u32>, draw::Problem> {
+    let at = draw::require_shape(doc, page, id)?;
+    let Some(shape) = doc.shape(&at) else { return Ok(Vec::new()) };
+    let master_members: Vec<u32> = shape
+        .master
+        .and_then(|master| doc.master(master))
+        .and_then(|master| master.shapes.iter().next().map(|top| top.children.iter().map(|m| m.id).collect()))
+        .unwrap_or_default();
+    let kept: Vec<u32> =
+        master_members.iter().filter_map(|stands_for| shape.children.iter().find(|c| c.master_shape == Some(*stands_for)).map(|c| c.id)).collect();
+    Ok(shape.children.iter().filter(|c| !c.del && !kept.contains(&c.id)).map(|c| c.id).collect())
 }
 
 /// → `{page, id, kind, days, first, last}`.
@@ -172,6 +179,12 @@ fn configure_calendar(s: &mut Session, p: &Value) -> Result<Value> {
         let kind = master
             .and_then(calendar::Kind::of)
             .ok_or_else(|| bad(ID, format!("shape {id} is no calendar, appointment or multi-day event of Calendar Shapes")))?;
+        // The parts of a calendar, an appointment or an event are written or made again: none may be on a locked layer.
+        draw::layers::refuse_locked_inside(doc, page, &[id]).map_err(|problem| problem.into_engine(ID))?;
+        if !matches!(kind, calendar::Kind::Appointment | calendar::Kind::Event) {
+            let removed = calendar_removed_members(doc, page, id).map_err(|problem| problem.into_engine(ID))?;
+            protect::refuse_deleting_locked(doc, page, &removed).map_err(|problem| problem.into_engine(ID))?;
+        }
         calendar::configure(doc, page, id, kind, &ask, day).map_err(|problem| problem.into_engine(ID))
     })?;
     note_ids(s, page);
@@ -248,7 +261,13 @@ fn chart(s: &mut Session, p: &Value) -> Result<Value> {
         duration,
     };
     let (day, above) = (today(s), s.id_floor(page));
-    let made = s.edit("Gantt chart", |doc| gantt::chart(doc, page, id, &change, day, above).map_err(|problem| problem.into_engine(ID)))?;
+    let made = s.edit("Gantt chart", |doc| {
+        if crate::schedule::parts::master_id(doc, page, id) == Some("gantt.gantt-chart-frame") {
+            let old = crate::schedule::parts::tied(doc, page, "GanttChart", id);
+            protect::refuse_deleting_locked(doc, page, &old).map_err(|problem| problem.into_engine(ID))?;
+        }
+        gantt::chart(doc, page, id, &change, day, above).map_err(|problem| problem.into_engine(ID))
+    })?;
     note_ids(s, page);
     Ok(made_json(page, &made))
 }
@@ -266,7 +285,16 @@ fn task(s: &mut Session, p: &Value) -> Result<Value> {
     let doc = s.document().ok_or_else(|| bad(ID, "no document open"))?;
     let page = page_for(doc, optional_whole(p, "page", ID)?, &ids, ID)?;
     let (day, above) = (today(s), s.id_floor(page));
-    let made = s.edit("Gantt chart task", |doc| gantt::run(doc, page, &ids, action, day, above).map_err(|problem| problem.into_engine(ID)))?;
+    let made = s.edit("Gantt chart task", |doc| {
+        let frame = ids.first().and_then(|first| gantt::frame_of(doc, page, *first).ok());
+        if let Some(frame) = frame
+            && ids.iter().all(|id| gantt::frame_of(doc, page, *id).ok() == Some(frame))
+        {
+            let old = crate::schedule::parts::tied(doc, page, "GanttChart", frame);
+            protect::refuse_deleting_locked(doc, page, &old).map_err(|problem| problem.into_engine(ID))?;
+        }
+        gantt::run(doc, page, &ids, action, day, above).map_err(|problem| problem.into_engine(ID))
+    })?;
     note_ids(s, page);
     Ok(made_json(page, &made))
 }
@@ -292,7 +320,17 @@ fn configure_timeline(s: &mut Session, p: &Value) -> Result<Value> {
         description: optional_text(p, "description", ID)?.map(str::to_owned),
     };
     let (day, above) = (today(s), s.id_floor(page));
-    let done = s.edit("Configure timeline", |doc| timeline::configure(doc, page, id, &ask, day, above).map_err(|problem| problem.into_engine(ID)))?;
+    let done = s.edit("Configure timeline", |doc| {
+        let role = crate::schedule::parts::master_id(doc, page, id).and_then(timeline::Role::of);
+        if matches!(role, Some(timeline::Role::Timeline | timeline::Role::Expanded)) {
+            let old: Vec<u32> = crate::schedule::parts::tied(doc, page, "Timeline", id)
+                .into_iter()
+                .filter(|m| crate::schedule::parts::master_id(doc, page, *m) == Some("timeline.interim"))
+                .collect();
+            protect::refuse_deleting_locked(doc, page, &old).map_err(|problem| problem.into_engine(ID))?;
+        }
+        timeline::configure(doc, page, id, &ask, day, above).map_err(|problem| problem.into_engine(ID))
+    })?;
     note_ids(s, page);
     Ok(json!({"page": page, "id": id, "kind": done.kind, "start": done.start, "finish": done.finish, "timeline": done.timeline, "marks": done.marks}))
 }

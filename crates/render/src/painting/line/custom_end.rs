@@ -1,41 +1,32 @@
 //! A line end drawn from a master (DD18).
 //!
-//! A cell `BeginArrow` or `EndArrow` of 254 whose formula is `USE("<name>")` names a **master pattern**, a master that is a line end by its `PatternFlags` (bit 2). The master is one
-//! shape or one group, drawn **pointing right** with its **pin** (`LocPinX`, `LocPinY`) on the line's end point. DiaCraft draws it so:
-//!
-//! * **What is drawn** are the sections of its shape, and of each member of a group, as a shape's own are: a section that paints a fill is filled, one that paints an outline is stroked.
-//!   Everything takes **the line's colour and transparency** (text and gradient fills in the master are not drawn), and an outline is **one line weight** wide, as the
-//!   outline of a hollow numbered mark is. The line ends of the master's own shapes are not drawn: a pattern is geometry, and a `USE` among them is not followed.
-//! * **Size.** An unscaled end is as tall as the line is heavy at Medium size: the height of the master's alignment box (its top shape's `Height`) is the weight, and the
-//!   drawing is that much scaled, whatever the box is (the geometry may be larger than the box). At another size class the box is the weight times the unit `S` at that class over the
-//!   unit at Medium, at the same weight ([`crate::ends::box_share`]: the project rule). A **scaled** end (bit 1024) keeps the master's own size under the page's scale, and the
-//!   weight and the size class do not change it.
-//! * **Orientation.** An end that turns with the line points the way the line runs at the end, and out of the line at the begin (the project rule for the begin,
-//!   places a numbered mark at either end). An upright end (bit 256) keeps the page's orientation.
-//! * **The shaft.** A turning end cuts the line where its drawing's back is (the geometry's back along the line, the project rule); an upright end does not trim it.
-//!
-//! **DiaCraft's own line ends** (the 30 designs of `diacraft_engine::line_styles`) are masters whose top shape holds the `User` row [`END_ROW`]. DiaCraft draws each shape of
-//! such a master with **its own width**: its outline is as wide as the shape's `LineWeight` (a length of the master, scaled with the drawing), and a shape that holds [`END_PAINT_ROW`]
-//! `own` keeps **its own fill and line colours**, under the line's transparency; every other shape takes the line's colour, as any custom end does. A program that knows no such rows draws
-//! the whole figure in the line's colour at the line's weight.
-//!
-//! **Caps.** The master is counted before anything is built ([`survey`]): at most [`MAX_END_SECTIONS`] sections and [`MAX_END_ROWS`] rows in all its shapes, at most [`MAX_END_SHAPES`]
-//! shapes and [`MAX_END_DEPTH`] levels of groups. A master past a cap, one that is no line end, one with no geometry and one the line's sizes cannot draw are **number 4** with the note
-//! The frame charges the counted rows as work before the master is built, so a page of lines that name one master is counted.
+//! A `BeginArrow` or `EndArrow` of 254 whose formula is `USE("<name>")` names a master that is a line end by its `PatternFlags` (bit 2):
+//! one shape or one group, drawn pointing right with its pin on the line's end point. Its sections are drawn as
+//! a shape's own are, in the line's colour and transparency, an outline one line weight wide; its text, gradient fills and line ends are not
+//! drawn, and a `USE` among them is not followed. Its size, its turn and where it cuts the shaft follow
+//! (`ends::box_share` and `ends::plan`). DiaCraft's own line ends are drawn by their own rows ([`END_ROW`], [`END_PAINT_ROW`]). A master past a
+//! cap (`survey`), one that is no line end, one with no geometry and one the line's sizes cannot draw are number 4 with the note
+//! ([`Refusal`]).
+
+mod form;
+mod survey;
+
+pub(crate) use form::{Form, Sizing};
+pub(crate) use survey::Survey;
 
 use std::sync::Arc;
 
 use diacraft_doc::{CellAddr, Document, FormulaSlot, Master, Owner, RowKey, ShapeRef, SheetRef};
 use diacraft_formula::Expr;
-use diacraft_geom::{combined_fill, kurbo::Size};
-use kurbo::{Affine, BezPath, Shape as _};
+use diacraft_geom::{combined_fill, finite_or_zero, kurbo::Size};
+use kurbo::{Affine, BezPath};
 
-use crate::ends::{CustomEnd, EndPart};
-use crate::frame::local_transform;
-use crate::geometry;
-use crate::limits::{MAX_END_DEPTH, MAX_END_ROWS, MAX_END_SECTIONS, MAX_END_SHAPES};
-use crate::read::{Cx, sheet_of};
-use crate::style::{FillLook, Looks};
+use crate::cells::geometry;
+use crate::cells::read::{Cx, sheet_of};
+use crate::cells::style::{FillLook, Looks};
+use crate::frames::frame::local_transform;
+use crate::frames::limits::{MAX_END_DEPTH, MAX_END_ROWS, MAX_END_SECTIONS, MAX_END_SHAPES};
+use crate::painting::line::ends::{Course, EndPart, classify, subpaths};
 
 /// The `PatternFlags` bit that makes a master a line end.
 const IS_END: u32 = 2;
@@ -44,9 +35,13 @@ const UPRIGHT: u32 = 256;
 /// The bit that makes the end scaled (`0x400`).
 const SCALED: u32 = 1024;
 
-/// The name of the `User` row of the top shape of a line-end master of DiaCraft's own: its `Value` is the design's id.
+/// The name of the `User` row of the top shape of a line-end master of DiaCraft's own (the 30 designs of `diacraft_engine::line_styles`):
+/// its `Value` is the design's id. Each shape of such a master is drawn with its own width: its outline is as wide as its `LineWeight`, a
+/// length of the master scaled with the drawing. A program that knows no such rows draws the whole figure in the line's colour at the
+/// line's weight.
 pub const END_ROW: &str = "DiaCraftLineEnd";
-/// The name of the `User` row of a shape of such a master that keeps its own colours.
+/// The name of the `User` row of a shape of such a master that keeps its own fill and line colours, under the line's transparency; every
+/// other shape takes the line's colour, as any custom end does.
 pub const END_PAINT_ROW: &str = "DiaCraftEndPaint";
 /// What [`END_PAINT_ROW`] holds for a shape that keeps its own colours.
 pub const END_PAINT_OWN: &str = "own";
@@ -55,7 +50,6 @@ pub const END_PAINT_OWN: &str = "own";
 pub(crate) const END_CAPS: Caps =
     Caps { sections: MAX_END_SECTIONS, rows: MAX_END_ROWS, shapes: MAX_END_SHAPES, depth: MAX_END_DEPTH, one_top: true };
 
-
 /// Why a master is not drawn as a line end: every one of them is number 4 with the note, except [`Refusal::Budget`], which draws nothing (the frame's work budget said no).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Refusal {
@@ -63,7 +57,7 @@ pub(crate) enum Refusal {
     NotAnEnd,
     /// The master holds no top shape, more than one (a pattern is one shape or one group) or nothing that paints.
     NoGeometry,
-    /// More sections, rows, shapes or levels than the caps.
+    /// More sections, rows, shapes or levels than the caps, or a line of more pieces than copies of the end are drawn on.
     PastCaps,
     /// The master's box has no height, or the scale the line's weight asks for is no number a drawing can hold.
     Unusable,
@@ -91,6 +85,13 @@ pub(crate) struct Count {
     pub rows: usize,
 }
 
+impl Caps {
+    /// The most rows a build of a master within the caps counts: its rows, and one for each section it lists (`geometry::build`).
+    pub(crate) const fn built_rows(&self) -> usize {
+        self.rows.saturating_add(self.sections)
+    }
+}
+
 /// The name a cell's `USE` holds, when its formula is one (`USE("Name")` or `USE({GUID})`): found through inheritance, so a connector that inherits the end from its master has it.
 pub(crate) fn used_name(cx: &Cx<'_, '_>, at: &SheetRef, cell: &str) -> Option<Arc<str>> {
     let found = cx.res.resolve(at, &CellAddr::direct(cell))?;
@@ -109,7 +110,6 @@ pub(crate) fn master_named<'d>(doc: &'d Document, name: &str) -> Option<&'d Mast
     doc.masters.iter().find(|m| m.name_u.as_deref() == Some(name) || m.unique_id.as_deref() == Some(name)).map(|m| &**m)
 }
 
-    /// Rows of geometry over all of them: the work the master costs ([`crate::limits::WORK_PER_END_ROW`] each).
 /// Counts what `master` holds against `caps`: `Err(PastCaps)` past one, `Err(NoGeometry)` for a master with no top shape (or not exactly one where `caps` asks for one) or no section in any
 /// shape. A look at each layer of each shape, not at each row, so a master of a million rows costs what a master of ten does; nothing is built. **The one count** a line end and a pattern share.
 pub(crate) fn count(cx: &Cx<'_, '_>, master: &Master, caps: &Caps) -> Result<Count, Refusal> {
@@ -164,6 +164,7 @@ pub(crate) fn count(cx: &Cx<'_, '_>, master: &Master, caps: &Caps) -> Result<Cou
 }
 
 /// Counts what `master` holds, and refuses it when it is no line end or is past a cap, by [`count`] with [`END_CAPS`].
+/// The frame charges the counted rows as work before the master is built, so a page of lines that name one master is counted.
 pub(crate) fn survey(cx: &Cx<'_, '_>, master: &Master) -> Result<Survey, Refusal> {
     let flags = master.pattern_flags.unwrap_or(0);
     if flags & IS_END == 0 {
@@ -173,15 +174,9 @@ pub(crate) fn survey(cx: &Cx<'_, '_>, master: &Master) -> Result<Survey, Refusal
     Ok(Survey { shapes, rows, flags, master: master.id })
 }
 
-    fill: BezPath,
-    stroke: BezPath,
-    /// The shapes of a DiaCraft line end, each drawn with its own width and, where it keeps them, colours: empty for any other master, whose drawing is `fill` and `stroke`.
-    parts: Vec<EndPart>,
-    upright: bool,
-    scaled: bool,
-/// A finite number, or 0.
-fn finite(n: f64) -> f64 {
-    if n.is_finite() { n } else { 0.0 }
+/// How many copies of an end a line of this `path` takes at each of its ends: one for every open piece of it, which is what `ends::plan` puts a mark on.
+pub(crate) fn copies_on(path: &BezPath) -> usize {
+    subpaths(path).iter().filter(|piece| matches!(classify(piece), Course::Open(_))).count()
 }
 
 /// The text of the `Value` of the `User` row `name` of the shape at `at`.
@@ -189,9 +184,10 @@ fn user_text(cx: &Cx<'_, '_>, at: &SheetRef, name: &str) -> Option<Arc<str>> {
     cx.text_at(at, &CellAddr::in_row("User", None, RowKey::name(name), "Value"))
 }
 
-/// Builds the master `survey` counted: the sections of each shape as a shape draws them, moved to the pin of the master's top shape. `rows_left` is what the frame may still build; the build
-/// is within the counts, which were held to the caps.
+/// Builds the master `survey` counted: the sections of each shape as a shape draws them, moved to the pin of the master's top shape. `rows_left` is what the frame may still build. The caps the
+/// survey held the rows to hold them again by the paths they make.
 pub(crate) fn build(cx: &Cx<'_, '_>, survey: &Survey, rows_left: usize) -> Result<Form, Refusal> {
+    let rows_left = rows_left.min(END_CAPS.built_rows());
     let owner = Owner::Master(survey.master);
     let who = || "a line end's master".to_owned();
     let (mut fill, mut stroke) = (BezPath::new(), BezPath::new());
@@ -208,12 +204,12 @@ pub(crate) fn build(cx: &Cx<'_, '_>, survey: &Survey, rows_left: usize) -> Resul
         let sheet = sheet_of(&at);
         let local = local_transform(cx, &sheet);
         let affine = if depth == 0 {
-            box_height = finite(cx.num(&sheet, "Height"));
-            Affine::translate((-finite(cx.num(&sheet, "PinX")), -finite(cx.num(&sheet, "PinY")))) * local
+            box_height = finite_or_zero(cx.num(&sheet, "Height"));
+            Affine::translate((-finite_or_zero(cx.num(&sheet, "PinX")), -finite_or_zero(cx.num(&sheet, "PinY")))) * local
         } else {
             parent * local
         };
-        let size = Size::new(finite(cx.num(&sheet, "Width")), finite(cx.num(&sheet, "Height")));
+        let size = Size::new(finite_or_zero(cx.num(&sheet, "Width")), finite_or_zero(cx.num(&sheet, "Height")));
         let Some(geom) = geometry::build(cx, &sheet, size, rows_left.saturating_sub(rows), &who) else { return Err(Refusal::PastCaps) };
         rows = rows.saturating_add(geom.rows);
         // The shape's own look says whether it fills and whether it outlines (a fill pattern or a line pattern of 0 paints none of its sections).
@@ -234,8 +230,8 @@ pub(crate) fn build(cx: &Cx<'_, '_>, survey: &Survey, rows_left: usize) -> Resul
                 stroke: outline,
                 fill_color: colour("FillForegnd"),
                 stroke_color: colour("LineColor"),
-                width: finite(cx.num(&sheet, "LineWeight")).max(0.0),
-                cap: finite(cx.num(&sheet, "LineCap")).clamp(0.0, 2.0) as u8,
+                width: finite_or_zero(cx.num(&sheet, "LineWeight")).max(0.0),
+                cap: finite_or_zero(cx.num(&sheet, "LineCap")).clamp(0.0, 2.0) as u8,
             };
             if !(part.fill.is_empty() && part.stroke.is_empty()) {
                 parts.push(part);
@@ -259,7 +255,6 @@ pub(crate) fn build(cx: &Cx<'_, '_>, survey: &Survey, rows_left: usize) -> Resul
     Ok(Form { fill, stroke, parts, box_height, upright: survey.flags & UPRIGHT != 0, scaled: survey.flags & SCALED != 0, rows })
 }
 
-    /// a scaled end keeps the master's own size under the page's scale; an unscaled one is as tall as the weight times [`crate::ends::box_share`], whatever the box is.
-            weight * crate::ends::box_share(size, weight) / self.box_height
 #[cfg(test)]
+#[path = "../../../../../unit-tests/crates/render/src/painting/line/custom_end/tests.rs"]
 mod tests;

@@ -3,12 +3,12 @@
 use diacraft_i18n::best_match;
 use diacraft_i18n::limits::{MAX_PREFERRED, MAX_TAG_BYTES};
 
+const GERMAN_AND_FRENCH: &[&str] = &["en", "de", "fr"];
+
 /// The code `preferred` picks among `offered`, `en` when none fits.
 fn pick<'a>(preferred: &[&str], offered: &[&'a str]) -> &'a str {
     best_match(preferred, offered).and_then(|at| offered.get(at)).copied().unwrap_or("en")
 }
-
-const GERMAN_AND_FRENCH: &[&str] = &["en", "de", "fr"];
 
 #[test]
 fn an_exact_code_a_region_and_a_system_locale_name_the_language() {

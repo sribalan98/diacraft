@@ -325,6 +325,7 @@ fn a_transparency_outside_zero_to_one_is_held_to_it() {
 }
 
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "the test's tab stops number at most 65")]
 fn only_the_first_64_tab_stops_are_read() {
     // The near stop at 0.5 comes after far ones, and counts only if it is within the first 64.
     let tab_goes_to = |far: usize| {

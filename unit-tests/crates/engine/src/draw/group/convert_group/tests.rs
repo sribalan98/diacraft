@@ -11,12 +11,17 @@ const SVG: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height
 
 /// A page holding the picture `Picture`, 5 by 5, with `rows` Shape Data rows.
 fn picture_with(rows: u32) -> diacraft_doc::Document {
+    let mut picture =
+        ShapeBuilder::new(100).named("Picture", "Picture").cell("PinX", "2.5").cell("PinY", "2.5").cell("Width", "5").cell("Height", "5").foreign(
+            ForeignData {
                 picture: Some(Arc::new(Media {
                     part: Arc::from("/visio/media/image1.svg"),
                     content_type: Arc::from("image/svg+xml"),
                     bytes: Arc::from(SVG),
                 })),
                 ..ForeignData::default()
+            },
+        );
     for ix in 0..rows {
         picture = picture.row_cell("Property", None, RowKey::Ix(ix), "Value", "x");
     }

@@ -1,11 +1,11 @@
 //! The comments of a drawing (`comment.add`, `comment.reply`, `comment.edit`, `comment.delete`, `comment.list`, `comment.markers`, `comment.next`,
 //! `comment.previous`, `comment.author`), through `Session::execute` as the control channel, the CLI and MCP call them. The rules are the specs';
-//! the decisions the specs leave open are in `docs/editing-commands.md`, "Comments".
+//! the decisions the specs leave open are in `docs/commands/review.md`, "Comments".
 
 use diacraft_engine::{EngineError, Session};
 use serde_json::{Value as Json, json};
 
-use crate::edit::{doc, drop_shape};
+use crate::draw::shapes::edit::{doc, drop_shape};
 use crate::{blank_session, check_session, run, snapshot};
 
 /// A session whose clock is pinned, so a comment's date is known, with an author named.
@@ -134,7 +134,7 @@ fn editing_changes_the_text_and_says_when() {
     assert!(refused(&mut s, "comment.edit", json!({"comment": id, "text": ""})).contains("some text"));
     assert!(refused(&mut s, "comment.edit", json!({"comment": 77, "text": "x"})).contains("no comment"));
     run(&mut s, "edit.undo", json!({}));
-    assert_eq!(doc(&s).comments.get(id as u32).unwrap().text.as_ref(), "before");
+    assert_eq!(doc(&s).comments.get(u32::try_from(id).unwrap()).unwrap().text.as_ref(), "before");
 }
 
 #[test]
@@ -336,6 +336,21 @@ fn a_shape_gone_from_the_page_leaves_its_comment_shown_as_the_pages() {
 }
 
 #[test]
+fn comment_list_refuses_an_id_that_names_no_shape_of_the_page() {
+    let mut s = session();
+    let shape = drop_shape(&mut s, "rectangle", 3.0, 3.0);
+    run(&mut s, "comment.add", json!({"id": shape, "text": "on it"}));
+    assert_eq!(list(&mut s, json!({"id": shape})).len(), 1);
+    let before = snapshot(&s);
+    for params in [json!({"id": 999_999}), json!({"page": 1, "id": 999_999})] {
+        let e = s.execute("comment.list", &params).expect_err("an id that names no shape is refused");
+        let words = e.to_string();
+        assert!(words.contains("has no shape") && words.contains("999999"), "{params}: {words}");
+    }
+    assert_eq!(snapshot(&s), before);
+}
+
+#[test]
 fn a_comment_on_a_shape_names_the_shapes_text_for_the_pane() {
     let mut s = session();
     let shape = drop_shape(&mut s, "rectangle", 3.0, 3.0);
@@ -383,4 +398,19 @@ fn a_drawing_whose_comments_part_could_not_be_read_takes_no_new_comment_in_words
     let words = refused(&mut s, "comment.reply", json!({"comment": 1, "text": "t"}));
     assert!(words.contains("comments part"), "{words}");
     assert_eq!(snapshot(&s), before);
+}
+
+/// Show Markup is a View setting that is no undo step (`docs/commands/review.md`, the row of `comment.markers`: a setting of the drawing that is no undo step, by the View settings' rule), and by that rule an undo and a redo
+/// leave it as it was set (`Session::edit_view`, `view::carry_settings`): an Undo of the edit before it does not turn the markers back on.
+#[test]
+fn an_undo_and_a_redo_leave_show_markup_as_it_was_set() {
+    let mut s = session();
+    run(&mut s, "comment.add", json!({"text": "t"}));
+    drop_shape(&mut s, "rectangle", 3.0, 3.0);
+    run(&mut s, "comment.markers", json!({"show": false}));
+    assert_eq!(run(&mut s, "comment.list", json!({}))["markers"], false);
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(run(&mut s, "comment.list", json!({}))["markers"], false, "an undo leaves Show Markup as it was set");
+    run(&mut s, "edit.redo", json!({}));
+    assert_eq!(run(&mut s, "comment.list", json!({}))["markers"], false, "a redo leaves Show Markup as it was set");
 }

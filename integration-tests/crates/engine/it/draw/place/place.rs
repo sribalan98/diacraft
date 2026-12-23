@@ -5,8 +5,10 @@ use diacraft_engine::EngineError;
 use diacraft_testkit::package::shape;
 use serde_json::json;
 
-use crate::edit::{doc, drop_shape, id_of, num, route};
-use crate::panels::{P, assert_unchanged, ends, error_of, file_line, group_with_members, near, near_p, open_page, pin, placement, shape_entry};
+use crate::draw::place::panels::{
+    P, assert_unchanged, ends, error_of, file_line, group_with_members, near, near_p, open_page, pin, placement, shape_entry,
+};
+use crate::draw::shapes::edit::{doc, drop_shape, id_of, num, route};
 use crate::{blank_session, check_session, run, snapshot};
 
 /// Where `shape.placement` says the pin of each shape is, `(x, y)` in inches.
@@ -314,7 +316,7 @@ fn a_shape_that_has_no_place_is_left_and_the_answer_says_so_and_the_others_are_p
     let member = shape(22, r#"<Cell N="PinX" V="1"/><Cell N="PinY" V="1"/><Cell N="Width" V="1"/><Cell N="Height" V="1"/>"#);
     let inner = diacraft_testkit::package::shape_with(21, r#" Type="Group""#, &format!("{huge}<Shapes>{member}</Shapes>"));
     let outer = diacraft_testkit::package::shape_with(20, r#" Type="Group""#, &format!("{huge}<Shapes>{inner}</Shapes>"));
-    let (mut s, _dir) = open_page(&format!("{}{outer}", crate::panels::file_box(1, 3.0, 2.0, "")), "");
+    let (mut s, _dir) = open_page(&format!("{}{outer}", crate::draw::place::panels::file_box(1, 3.0, 2.0, "")), "");
     let before = snapshot(&s);
     let r = run(&mut s, "shape.place", json!({"ids": [1, 22], "x": 5.0}));
     assert_eq!((r["moved"].clone(), r["unplaced"].clone()), (json!(1), json!(1)), "{r}");
@@ -440,7 +442,7 @@ fn a_place_is_snapped_only_when_asked_and_the_pull_is_one_for_every_shape() {
 // ---- the cost, counted ---------------------------------------------------------------------------------------------------------------
 
 /// A page of `n` plain boxes, the `ID`s 1 to `n`, at nine places across and seven down, as a file holds them.
-fn boxes(n: u32) -> (diacraft_engine::Session, crate::edit_foreign::Dir) {
+fn boxes(n: u32) -> (diacraft_engine::Session, crate::draw::shapes::edit_foreign::Dir) {
     let shapes: String = (1..=n)
         .map(|id| {
             shape(

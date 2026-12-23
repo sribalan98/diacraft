@@ -38,12 +38,16 @@ fn a_comparison_takes_the_largest_tolerance_of_the_functions_in_any_order() {
     assert_eq!(comparison_for(&[path.to_owned()]).colour_step, 0);
 }
 
+/// The real-file salt excuses a salted `C` or `D` that agrees through the curve only for two circles, or an angle a half turn off with the same
+/// ratio, and the test of that is fixed, not the comparison's tolerance. So a curve rule made too loose (here, the planned tolerance raised to 0.45,
+/// which is far from raw agreement for both salted values, and agrees the wrong angle and the wrong ratio as ellipses) shows as a salt miss in both
 /// cells, where the honest tolerance catches both.
 #[test]
 fn a_curve_rule_made_too_loose_shows_as_a_salt_miss() {
     use diacraft_doc::RowKey;
     use diacraft_testkit::build::{DocBuilder, PageBuilder, ShapeBuilder};
 
+    use crate::functions::ellipse::{ecc, theta};
     use crate::salt::SaltPolicy;
 
     let resize = [0.5, 2.0, 4.0, 2.0, 8.0, 2.0];

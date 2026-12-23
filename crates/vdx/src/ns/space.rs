@@ -1,3 +1,5 @@
+//! The namespaces of the legacy XML formats, and what each means.
+
 /// The core namespaces: the 2003 edition's, the one the 2007 reference prints, and the 2002 edition's. A document with no namespace at all is a 2002 one.
 const CORE: [&str; 3] = [
     "http://schemas.microsoft.com/visio/2003/core", // brand-ok: a namespace the format defines
@@ -12,6 +14,7 @@ const EXTENSION: [&str; 3] = [
     "http://schemas.microsoft.com/office/visio/2010/extension", // brand-ok: a namespace the format defines
     "http://schemas.microsoft.com/office/visio/2009/7/extension", // brand-ok: a namespace the format defines
 ];
+
 /// Which vocabulary an element belongs to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Space {
@@ -39,3 +42,7 @@ impl Space {
         self != Space::Foreign
     }
 }
+
+#[cfg(test)]
+#[path = "../../../../unit-tests/crates/vdx/src/ns/space/tests.rs"]
+mod tests;

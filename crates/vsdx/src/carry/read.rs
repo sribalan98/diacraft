@@ -1,42 +1,45 @@
-//! Reading the items of the carrier, and judging them (the design's 5.4, tier 3). See the module documentation of `carry`.
+//! Reading the items of the carrier, and judging them (`docs/diacraft-format.md` 7.2). See the module documentation of `carry`.
 //!
-//! **Order.** The reader calls this when the document, its pages, masters and styles are read: an item is judged against the objects the file now holds. The parts of the package
-//! that DiaCraft's solution part names are DiaCraft's and are never held as parts of the package (`read.rs` marks them rebuilt); a part is **copied into the model only when the item that
-//! names it is good**, and its bytes are charged to the pool first.
-//!
-//! **What each judgement costs.** One look at each item. A page, master or style is found by a table made once for the document; the shapes of a page that has items are walked twice (the
-//! first finds each shape that has an item and its place, and a key two shapes share; the second puts the data where it belongs); the stamp of an object is made once and of a shared
-//! sheet once. A fragment is decoded within the room the pool has left, and the room is charged what the decode spent: **a fragment the pool cannot pay for ends the reading of items,
-//! and says so**; reading never fails the drawing for what the carrier holds.
-//!
-//! **What is left out, and how it is said.** An item whose object is not in the file, or whose key two objects have, is dropped without a word (a count in the report). An item
-//! whose stamp no longer matches is dropped (a count). An item that is damaged, a part the package does not have, two records that name one part, a record whose bytes are not the ones
-//! it describes, an entry name no package could hold and a part the model cannot hold any more of are dropped with a warning that names none of them.
+//! The reader calls this when the document, its pages, masters and styles are read, so an item is judged against the objects the file now holds. The parts of the package
+//! that DiaCraft's solution part names are DiaCraft's and are never held as parts of the package (`read.rs` marks them rebuilt); a part is **copied into the model only when
+//! the item that names it is good**, and its bytes are charged to the pool first. A judgement is one look at the item: a page, master or style is found by a table made once
+//! for the document, and the stamp of an object is made once and of a shared sheet once. A fragment is decoded within the room the pool has left, and the room is charged
+//! what the decode spent: **a fragment the pool cannot pay for ends the reading of items, and says so**; reading never fails the drawing for what the carrier holds.
+//! [`Reader::carry_items`] says what is left out and how it is said.
+
+mod blobs;
+mod load;
+mod no_blobs;
+mod surface;
+
+use blobs::Blobs;
+use load::{BlobLoad, macro_blobs};
+use no_blobs::NoBlobs;
+use surface::Surface;
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use diacraft_doc::stamp::Stamp;
 use diacraft_doc::standin::Original;
-use diacraft_doc::{Comments, Document, Format, MAX_PARTS, Shape};
+use diacraft_doc::{Comments, Document, Format, MAX_PARTS, Master, Page, Shape, digits, is_macro_part, odf_role_of};
 use diacraft_opc::Rels;
 use diacraft_opc::xml::{El, Node};
-use diacraft_sheetxml::model::{
-    BlobId, BlobSource, Budget, CodecError, DecodeNote, decode, decode_master, decode_page, decode_shape, decode_style, part_lists, stamp_of_bytes,
-};
+use diacraft_sheetxml::model::unique::{Alone, by_key};
+use diacraft_sheetxml::model::{Budget, CodecError, DecodeNote, decode, decode_shape, decode_style, part_lists, stamp_of_bytes};
 use diacraft_sheetxml::price::arc_str;
 use diacraft_sort::SharedSort as _;
 
 use super::stamp::{self, SheetStamps};
 use super::{Kind, get_text, shell};
-use crate::reader::Reader;
+use crate::read::reader::Reader;
 
 /// The bytes the copy of one node of a sheet (a cell with its name in a map, a pointer to a section or a row) takes, at the dearest: a cell is 80 bytes in a node of the map, its name is held
 /// beside it, and the node has room for others.
 const COPY_BYTES: u64 = 128;
 
 /// The bytes of a text's characters that make one step of the judge's work: a copy of characters is a copy of bytes, which costs less than a node.
-const TEXT_BYTES_PER_STEP: u64 = 64;
+pub(super) const TEXT_BYTES_PER_STEP: u64 = 64;
 
 /// The bytes a decode of a fragment may spend on blobs: the pool is charged for them where they are copied, so the codec's own budget is not the limit of anything.
 const BLOBS_UNLIMITED: u64 = u64::MAX / 2;
@@ -69,8 +72,6 @@ struct Parts<'r> {
     copies: HashMap<String, Option<Arc<[u8]>>>,
 }
 
-/// The source of the bytes a decode asks for, by the number of the blob in the item that is decoded.
-struct Blobs(HashMap<u32, Arc<[u8]>>);
 /// What a decode gave.
 enum Decoded<T> {
     /// The fragment as a shell.
@@ -106,14 +107,15 @@ enum Drop {
     Gone,
 }
 
-/// A source with no bytes: the items of a page, master, style or shape hold none.
-struct NoBlobs;
 /// The shapes of a page or master that have items, by `ID`: how many shapes have it, and the place of the first, as the indexes down through the groups.
 type Places = HashMap<u32, (u32, Vec<u32>)>;
 
-
 impl<'p> Reader<'p> {
-    /// Judges the items and puts the good ones in the model. `rels` are the relationships of the solution part (empty when it has none); `part` is its name.
+    /// Judges the items and puts the good ones in the model. `rels` are the relationships of the solution part (empty when it has none). The shapes of a page that has
+    /// items are walked twice: the first finds each shape that has an item and its place, and a key two shapes share; the second puts the data where it belongs. An item
+    /// whose object is not in the file, or whose key two objects have, is dropped without a word (a count in the report), and one whose stamp no longer matches is
+    /// dropped (a count). An item that is damaged, a part the package does not have, two records that name one part, a record whose bytes are not the ones it describes,
+    /// an entry name no package could hold and a part the model cannot hold any more of are dropped with a warning that names none of them.
     pub(crate) fn carry_items(&mut self, doc: &mut Document, items: &[Item<'_>], rels: &Rels) {
         if items.is_empty() {
             return;
@@ -154,9 +156,9 @@ impl<'p> Reader<'p> {
         self.judge_pictures(doc, items, &mut parts, &mut state);
         self.judge_comments(doc, items, &mut state);
         self.judge_data_sources(doc, items, &mut state);
-        self.judge_masters(doc, items, &mut state);
+        self.judge_surfaces::<Master>(doc, items, &mut state);
         self.judge_styles(doc, items, &mut state);
-        self.judge_pages(doc, items, &mut state);
+        self.judge_surfaces::<Page>(doc, items, &mut state);
         self.judge_shapes(doc, items, &mut state);
         if state.out_of_steps {
             self.notes.warn("diacraft_items_not_read", || {
@@ -171,28 +173,6 @@ impl<'p> Reader<'p> {
 
     // ------------------------------------------------------------------------------------------------------------------- the budget
 
-    /// Takes `steps` from the judge's budget; a judge that passes it stops, and says so at the end.
-    fn spend(&mut self, state: &mut State, steps: u64) {
-        match state.steps_left.checked_sub(steps) {
-            Some(left) => state.steps_left = left,
-            None => {
-                state.steps_left = 0;
-                state.stopped = true;
-                state.out_of_steps = true;
-            }
-        }
-    }
-
-    /// Makes a stamp, and charges the judge's budget what it cost: **twice the steps it took**, for the stamp and for the copy of the sheet an item that puts data on it makes (the
-    /// sheet of an object that is stamped is held by the table of stamps, so it is copied and not changed in place).
-    fn stamped<T>(&mut self, state: &mut State, make: impl FnOnce(&mut SheetStamps) -> T) -> T {
-        let before = stamp::steps();
-        let out = make(&mut state.stamps);
-        let spent = stamp::steps().saturating_sub(before);
-        self.spend(state, spent.saturating_mul(2).max(1));
-        out
-    }
-
     /// Charges what an item's put costs in copies, before it is made: **what an item puts data on is copied where others share it** (the table of stamps holds each sheet and text it has
     /// looked at, so none is changed in place): the sheet (its nodes, `SheetStamps::copy_steps`), the list of connects, **the text** (its parts, the nodes of the markup they keep, and the
     /// bytes of its characters, which a part that rides is put among), and the slots of the shape, which are copied with it. The steps are taken from the judge's budget and, at
@@ -200,7 +180,7 @@ impl<'p> Reader<'p> {
     fn copy_charge(&mut self, state: &mut State, copies: Copies<'_>) -> bool {
         let (steps, bytes) = copy_cost(&mut state.stamps, &copies);
         crate::work::carry_copied(usize::try_from(steps).unwrap_or(usize::MAX));
-        self.spend(state, steps);
+        spend(state, steps);
         if state.stopped {
             return false;
         }
@@ -214,20 +194,7 @@ impl<'p> Reader<'p> {
     /// The items whose key is theirs alone: **two items for one object, or for none that can be told, name nothing**, and are all left out with a word (the document's two kinds are
     /// judged so too). A key that cannot be read is a damaged item. Each is found once, before any is judged: an object is never stamped for each of many items.
     fn unique<'a, 'e>(&mut self, list: Vec<&'a Item<'e>>, what: &'static str, key: impl Fn(&Item<'e>) -> Option<String>) -> Vec<&'a Item<'e>> {
-        let keys: Vec<Option<String>> = list.iter().map(|i| key(i)).collect();
-        let mut count: HashMap<&str, u32> = HashMap::with_capacity(keys.len());
-        for k in keys.iter().flatten() {
-            *count.entry(k.as_str()).or_insert(0) += 1;
-        }
-        let (mut damaged, mut twice) = (0u64, 0u64);
-        let mut out = Vec::with_capacity(list.len());
-        for (item, k) in list.iter().zip(&keys) {
-            match k.as_deref().map(|k| count.get(k).copied().unwrap_or(0)) {
-                None => damaged += 1,
-                Some(1) => out.push(*item),
-                Some(_) => twice += 1,
-            }
-        }
+        let Alone { kept, damaged, twice } = by_key(&list, key);
         let report = &mut self.notes.report.carry;
         report.left_out = report.left_out.saturating_add(damaged).saturating_add(twice);
         if damaged > 0 {
@@ -238,7 +205,7 @@ impl<'p> Reader<'p> {
                 format!("{twice} items of DiaCraft's part for {what} name an object that another item names, and are left out")
             });
         }
-        out
+        kept.into_iter().map(|(item, _)| item).collect()
     }
 
     // --------------------------------------------------------------------------------------------------------------------- the pool
@@ -340,9 +307,9 @@ impl<'p> Reader<'p> {
         let mut seen: HashSet<String> = doc.parts.iter().filter(|p| p.format != Format::Vsdx).map(|p| p.name.to_ascii_lowercase()).collect();
         let (mut refused, mut twice, mut over, mut macro_refused, mut roles) = (0u64, 0u64, 0u64, 0u64, 0u64);
         for part in shell.parts.iter().filter(|p| p.format != Format::Vsdx) {
-            let derived = if part.format == Format::Odf { super::odf_role_of(&part.name) } else { part.role };
+            let derived = if part.format == Format::Odf { odf_role_of(&part.name) } else { part.role };
             let judged = diacraft_doc::Part { role: derived, ..(**part).clone() };
-            if super::is_macro_part(&judged) && !macros {
+            if is_macro_part(&judged) && !macros {
                 macro_refused += 1;
                 continue;
             }
@@ -406,19 +373,7 @@ impl<'p> Reader<'p> {
     /// are charged or read, and a warning says so.
     fn load_blobs(&mut self, fragment: &El, parts: &mut Parts<'_>, macros: bool) -> Option<Blobs> {
         let lists = part_lists(fragment).ok()?;
-        let mut skip: HashSet<u32> = HashSet::new();
-        if !macros {
-                let name = get_text(part, "name").unwrap_or_default();
-                let by_role = matches!(part.attr("role"), Some("macro-project" | "macro-signature" | "macro-data"));
-                let macro_part = part.attr("format") != Some("vsdx") && (by_role || super::odf_macro_name(&name));
-                if macro_part {
-                    of_macros.insert(blob)
-                } else {
-                    of_others.insert(blob)
-                };
-            }
-            skip = of_macros.difference(&of_others).copied().collect();
-        }
+        let skip = macro_blobs(fragment, macros);
         let mut named: HashMap<&str, u32> = HashMap::new();
         for record in &lists.blobs {
             *named.entry(record.path.as_str()).or_insert(0) += 1;
@@ -426,22 +381,20 @@ impl<'p> Reader<'p> {
         let mut out: HashMap<u32, Arc<[u8]>> = HashMap::new();
         let (mut missing, mut twice, mut unaffordable, mut macro_skipped) = (0u64, 0u64, 0u64, 0u64);
         for record in &lists.blobs {
-                macro_skipped += 1;
-                continue;
-                twice += 1;
-                continue;
-                missing += 1;
-                continue;
-                missing += 1;
-                continue;
-                missing += 1;
-                continue;
+            match self.load_one(record, &skip, &named, parts) {
+                BlobLoad::Loaded(copy) => {
+                    out.insert(record.id.0, copy);
+                }
+                BlobLoad::Missing => missing += 1,
+                BlobLoad::Twice => twice += 1,
+                BlobLoad::Unaffordable => {
                     unaffordable += 1;
-                out.insert(record.id.0, copy);
-            } else {
-                missing += 1;
+                    missing += 1;
+                }
+                BlobLoad::MacroSkipped => macro_skipped += 1,
             }
         }
+        self.warn_blob_losses(missing, twice, unaffordable, macro_skipped);
         Some(Blobs(out))
     }
 
@@ -452,7 +405,7 @@ impl<'p> Reader<'p> {
         let before = stamp::steps();
         let found = stamp::comments_stamp(comments);
         let cost = stamp::steps().saturating_sub(before).max(1);
-        self.spend(state, cost);
+        spend(state, cost);
         (!state.stopped).then_some(found == fp)
     }
 
@@ -482,7 +435,7 @@ impl<'p> Reader<'p> {
         }
         // One step for each link, before any is read, and no more links than there are comments (a thread has a reply for each link).
         let count = comment_nodes(item.fragment).count();
-        self.spend(state, count as u64);
+        spend(state, count as u64);
         if state.stopped {
             return;
         }
@@ -493,13 +446,12 @@ impl<'p> Reader<'p> {
         if pairs.try_reserve_exact(count).is_err() {
             return self.left_out(state, Decoded::Unaffordable, "the comments");
         }
-        let number = |text: Option<&str>| text.filter(|t| !t.is_empty() && t.bytes().all(|b| b.is_ascii_digit())).and_then(|t| t.parse::<u32>().ok());
         for node in comment_nodes(item.fragment) {
             let link = match node {
                 Node::El(link) if link.is("link") && comment_nodes(link).next().is_none() => link,
                 _ => return self.left_out(state, Decoded::Damaged, "the comments"),
             };
-            let (Some(id), Some(parent)) = (number(link.attr("id")), number(link.attr("parent"))) else {
+            let (Some(id), Some(parent)) = (link.attr("id").and_then(digits::<u32>), link.attr("parent").and_then(digits::<u32>)) else {
                 return self.left_out(state, Decoded::Damaged, "the comments");
             };
             pairs.push((id, parent));
@@ -516,14 +468,14 @@ impl<'p> Reader<'p> {
 
     /// Where each data set's rows came from, put back while the file's connection says what it said when the item was written.
     fn judge_data_sources(&mut self, doc: &mut Document, items: &[Item<'_>], state: &mut State) {
-        for item in items.iter().filter(|i| i.kind == Kind::DataSource) {
+        let list = items.iter().filter(|i| i.kind == Kind::DataSource).collect();
+        for item in self.unique(list, "a data set", |i| i.wrapper.attr("id").and_then(|v| v.parse::<u32>().ok()).map(|n| n.to_string())) {
             crate::work::carry_judged(1);
-            self.spend(state, 1);
+            spend(state, 1);
             if state.stopped {
                 return;
             }
-            let id = item.wrapper.attr("id").and_then(|t| t.parse::<u32>().ok());
-            let (Some(id), Some(fp)) = (id, item.wrapper.attr("fp").and_then(Stamp::parse)) else {
+            let (Some(id), Some(fp)) = (item.wrapper.attr("id").and_then(|t| t.parse().ok()), item.wrapper.attr("fp").and_then(Stamp::parse)) else {
                 self.left_out(state, Decoded::Damaged, "a data set");
                 continue;
             };
@@ -531,7 +483,7 @@ impl<'p> Reader<'p> {
                 self.drop_item(Drop::Gone);
                 continue;
             };
-            if crate::data_parts::connection_texts(set).map(|texts| stamp::data_source_stamp(&texts)) != Some(fp) {
+            if crate::parts::data_parts::connection_texts(set).map(|texts| stamped(state, |_| stamp::data_source_stamp(&texts))) != Some(fp) {
                 self.drop_item(Drop::Stale);
                 continue;
             }
@@ -553,15 +505,16 @@ impl<'p> Reader<'p> {
         }
     }
 
-    fn judge_pages(&mut self, doc: &mut Document, items: &[Item<'_>], state: &mut State) {
-        let list: Vec<&Item<'_>> = items.iter().filter(|i| i.kind == Kind::Page).collect();
-        let wanted = self.unique(list, "a page", |i| i.wrapper.attr("id").and_then(|v| v.parse::<u32>().ok()).map(|n| n.to_string()));
+    /// The items of the pages, or of the masters: what rides in each is put on the page or master of its id while that says what it said when the item was written (its stamp).
+    fn judge_surfaces<S: Surface>(&mut self, doc: &mut Document, items: &[Item<'_>], state: &mut State) {
+        let list: Vec<&Item<'_>> = items.iter().filter(|i| i.kind == S::KIND).collect();
+        let wanted = self.unique(list, S::WHAT, |i| i.wrapper.attr("id").and_then(|v| v.parse::<u32>().ok()).map(|n| n.to_string()));
         if wanted.is_empty() {
             return;
         }
-        let mut table: HashMap<u32, (u32, usize)> = HashMap::with_capacity(doc.pages.len());
-        for (at, page) in doc.pages.iter().enumerate() {
-            table.entry(page.id).and_modify(|e| e.0 += 1).or_insert((1, at));
+        let mut table: HashMap<u32, (u32, usize)> = HashMap::with_capacity(S::list(doc).len());
+        for (at, one) in S::list(doc).iter().enumerate() {
+            table.entry(one.id()).and_modify(|e| e.0 += 1).or_insert((1, at));
         }
         for item in wanted {
             crate::work::carry_judged(1);
@@ -578,91 +531,34 @@ impl<'p> Reader<'p> {
                 continue;
             }
             let Some(fp) = item.wrapper.attr("fp").and_then(Stamp::parse) else {
-                self.left_out(state, Decoded::Damaged, "a page");
+                self.left_out(state, Decoded::Damaged, S::WHAT);
                 continue;
             };
-            let current = doc.pages.get(at).map(|p| self.stamped(state, |stamps| stamp::page_stamp(p, stamps)));
+            let current = S::list(doc).get(at).map(|one| stamped(state, |stamps| one.stamp(stamps)));
             if current != Some(fp) {
                 self.drop_item(Drop::Stale);
                 continue;
             }
             let fragment = item.fragment;
-            match self.decode_in(|budget, notes| decode_page(fragment, &NoBlobs, budget, notes)) {
+            match self.decode_in(|budget, notes| S::decode(fragment, budget, notes)) {
                 Decoded::Made(shell, notes) => {
                     let paid = {
-                        let page = doc.pages.get(at);
-                        let sheet = page.filter(|_| shell::touches(&shell.sheet)).map(|p| &p.sheet);
-                        let connects = page.filter(|_| !shell.connects.is_empty()).map_or(0, |p| p.connects.len());
-                        let slots = page.filter(|_| shell::rides(&shell.ext)).map_or(0, |p| 1 + super::size::slot(&p.ext));
+                        let one = S::list(doc).get(at);
+                        let sheet = one.filter(|_| shell::touches(shell.sheet())).map(|o| o.sheet());
+                        let connects = one.filter(|_| !shell.connects().is_empty()).map_or(0, |o| o.connects().len());
+                        let slots = one.filter(|_| shell.rides()).map_or(0, |o| 1 + o.slot_size());
                         self.copy_charge(state, Copies { sheet, connects, slots, ..Copies::default() })
                     };
                     if !paid {
                         return;
                     }
-                    if let Some(page) = doc.pages.get_mut(at) {
-                        self.after_put(shell::page_put(Arc::make_mut(page), &shell));
+                    if let Some(one) = S::list_mut(doc).get_mut(at) {
+                        self.after_put(Arc::make_mut(one).put(&shell));
                     }
                     self.kept_item(notes);
                 }
-                Decoded::Damaged => self.left_out(state, Decoded::Damaged, "a page"),
-                Decoded::Unaffordable => self.left_out(state, Decoded::Unaffordable, "a page"),
-            }
-        }
-    }
-
-    fn judge_masters(&mut self, doc: &mut Document, items: &[Item<'_>], state: &mut State) {
-        let list: Vec<&Item<'_>> = items.iter().filter(|i| i.kind == Kind::Master).collect();
-        let wanted = self.unique(list, "a master", |i| i.wrapper.attr("id").and_then(|v| v.parse::<u32>().ok()).map(|n| n.to_string()));
-        if wanted.is_empty() {
-            return;
-        }
-        let mut table: HashMap<u32, (u32, usize)> = HashMap::with_capacity(doc.masters.len());
-        for (at, master) in doc.masters.iter().enumerate() {
-            table.entry(master.id).and_modify(|e| e.0 += 1).or_insert((1, at));
-        }
-        for item in wanted {
-            crate::work::carry_judged(1);
-            if state.stopped {
-                return;
-            }
-            let Some(id) = item.wrapper.attr("id").and_then(|v| v.parse::<u32>().ok()) else { continue };
-            let Some(&(uses, at)) = table.get(&id) else {
-                self.drop_item(Drop::Gone);
-                continue;
-            };
-            if uses > 1 {
-                self.drop_item(Drop::Gone);
-                continue;
-            }
-            let Some(fp) = item.wrapper.attr("fp").and_then(Stamp::parse) else {
-                self.left_out(state, Decoded::Damaged, "a master");
-                continue;
-            };
-            let current = doc.masters.get(at).map(|m| self.stamped(state, |stamps| stamp::master_stamp(m, stamps)));
-            if current != Some(fp) {
-                self.drop_item(Drop::Stale);
-                continue;
-            }
-            let fragment = item.fragment;
-            match self.decode_in(|budget, notes| decode_master(fragment, &NoBlobs, budget, notes)) {
-                Decoded::Made(shell, notes) => {
-                    let paid = {
-                        let master = doc.masters.get(at);
-                        let sheet = master.filter(|_| shell::touches(&shell.sheet)).map(|m| &m.sheet);
-                        let connects = master.filter(|_| !shell.connects.is_empty()).map_or(0, |m| m.connects.len());
-                        let slots = master.filter(|_| shell::rides(&shell.ext)).map_or(0, |m| 1 + super::size::slot(&m.ext));
-                        self.copy_charge(state, Copies { sheet, connects, slots, ..Copies::default() })
-                    };
-                    if !paid {
-                        return;
-                    }
-                    if let Some(master) = doc.masters.get_mut(at) {
-                        self.after_put(shell::master_put(Arc::make_mut(master), &shell));
-                    }
-                    self.kept_item(notes);
-                }
-                Decoded::Damaged => self.left_out(state, Decoded::Damaged, "a master"),
-                Decoded::Unaffordable => self.left_out(state, Decoded::Unaffordable, "a master"),
+                Decoded::Damaged => self.left_out(state, Decoded::Damaged, S::WHAT),
+                Decoded::Unaffordable => self.left_out(state, Decoded::Unaffordable, S::WHAT),
             }
         }
     }
@@ -720,7 +616,7 @@ impl<'p> Reader<'p> {
                 self.left_out(state, Decoded::Damaged, "a style");
                 continue;
             };
-            let current = doc.styles.get(at).map(|s| self.stamped(state, |stamps| stamp::style_stamp(s, stamps)));
+            let current = doc.styles.get(at).map(|s| stamped(state, |stamps| stamp::style_stamp(s, stamps)));
             if current != Some(fp) {
                 self.drop_item(Drop::Stale);
                 continue;
@@ -834,7 +730,7 @@ impl<'p> Reader<'p> {
         ) else {
             return self.left_out(state, Decoded::Damaged, "a picture");
         };
-        self.spend(state, place.len() as u64);
+        spend(state, place.len() as u64);
         let list = if in_master { doc.masters.get(at).map(|m| &m.shapes) } else { doc.pages.get(at).map(|p| &p.shapes) };
         let shown = list.and_then(|l| shape_at(l, &place)).and_then(|s| s.foreign.as_ref()).and_then(|f| f.picture.clone());
         let Some(png) = shown.filter(|m| m.part.eq_ignore_ascii_case(part)) else { return self.drop_item(Drop::Gone) };
@@ -855,7 +751,7 @@ impl<'p> Reader<'p> {
                 Arc::clone(&found.media)
             }
             None => {
-                self.spend(state, (png.bytes.len() as u64 / TEXT_BYTES_PER_STEP).max(1));
+                spend(state, (png.bytes.len() as u64 / TEXT_BYTES_PER_STEP).max(1));
                 if state.stopped {
                     return;
                 }
@@ -1006,7 +902,7 @@ impl<'p> Reader<'p> {
             }
         }
         // The walk is charged to the judge's budget: a page that many containers share, or many pages that share one part, are walked for each of them.
-        self.spend(state, visited);
+        spend(state, visited);
         Some(places)
     }
 
@@ -1028,10 +924,10 @@ impl<'p> Reader<'p> {
                 self.left_out(state, Decoded::Damaged, "a shape");
                 continue;
             };
-            self.spend(state, place.len() as u64);
+            spend(state, place.len() as u64);
             let current = {
                 let list = if in_master { doc.masters.get(at).map(|m| &m.shapes) } else { doc.pages.get(at).map(|p| &p.shapes) };
-                list.and_then(|l| shape_at(l, &place)).map(|s| self.stamped(state, |stamps| stamp::shape_stamp(s, stamps)))
+                list.and_then(|l| shape_at(l, &place)).map(|s| stamped(state, |stamps| stamp::shape_stamp(s, stamps)))
             };
             if current != Some(fp) {
                 self.drop_item(Drop::Stale);
@@ -1072,6 +968,28 @@ impl<'p> Reader<'p> {
             }
         }
     }
+}
+
+/// Takes `steps` from the judge's budget; a judge that passes it stops, and says so at the end.
+fn spend(state: &mut State, steps: u64) {
+    match state.steps_left.checked_sub(steps) {
+        Some(left) => state.steps_left = left,
+        None => {
+            state.steps_left = 0;
+            state.stopped = true;
+            state.out_of_steps = true;
+        }
+    }
+}
+
+/// Makes a stamp, and charges the judge's budget what it cost: **twice the steps it took**, for the stamp and for the copy of the sheet an item that puts data on it makes (the
+/// sheet of an object that is stamped is held by the table of stamps, so it is copied and not changed in place).
+fn stamped<T>(state: &mut State, make: impl FnOnce(&mut SheetStamps) -> T) -> T {
+    let before = stamp::steps();
+    let out = make(&mut state.stamps);
+    let spent = stamp::steps().saturating_sub(before);
+    spend(state, spent.saturating_mul(2).max(1));
+    out
 }
 
 /// What an item's put costs in copies: **the steps taken from the judge's budget, and the bytes taken from the pool**. The sheet (`SheetStamps::copy_steps`), the connects, the text (its parts
@@ -1130,6 +1048,7 @@ fn comment_nodes(el: &El) -> impl Iterator<Item = &Node> {
         Node::Comment(_) | Node::Pi { .. } => false,
     })
 }
+
 /// The original a picture item's `type` names.
 fn original_of(media_type: &str) -> Option<Original> {
     [Original::Svg, Original::Webp].into_iter().find(|o| o.media_type() == media_type)
@@ -1156,11 +1075,5 @@ fn shape_at_mut<'a>(list: &'a mut diacraft_doc::ShapeList, place: &[u32]) -> Opt
 }
 
 #[cfg(test)]
-mod tests {
-        assert_eq!(
-            copy_cost(&mut SheetStamps::default(), &shape_copies(&foreign_target, &Shape::new(1))).0,
-            1,
-            "and nothing when the shell has none"
-        );
-    }
-}
+#[path = "../../../../unit-tests/crates/vsdx/src/carry/read/tests.rs"]
+mod tests;

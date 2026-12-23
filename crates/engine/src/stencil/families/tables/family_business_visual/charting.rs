@@ -1,17 +1,8 @@
-//! Our own drawing of Charting Shapes (M18).
-//!
-//! * M8, M10: Bar graph 1 and Bar graph 2 draw as many bars as their `Number of Bars` row says, 1 to 12, each a member that takes its own fill. The first handle
-//!   sets the height that stands for the whole scale and every bar's height follows it; the second sets the width of a bar, and the graph is as wide as its bars together (its width is
-//!   locked: a drag of the second handle, or a new number of bars, changes the box). A bar's height is its value (the group's `User.Value<n>`) of the scale.
-//! * M10: the 3-D bar graph draws `Bar count` bars, each as high as its `Bar <n> value` of the `Range`, in the colour its `Bar <n> Color` names, with a darker side
-//!   and top of our own.
-//! * M10: the pie chart is cut into `Slices` slices, 2 to 10, from the top clockwise; slice `n` takes the share `Pie <n>` has of the slices' sum. The group holds the
-//!   turn each slice starts at (`User.Turn<n>`, a share of a whole turn) and each slice is a member that reads its two turns; a slice past the count draws nothing.
-//! * M10: a chart whose rows count its parts (the line graph's data points, the process chart's steps, the deployment chart's departments and phases, the feature
-//!   comparison's features and products, the grid's rows and columns, the graph scale's divisions) draws as many as its row says: a part past the count hides its figure and its words.
-//! * M8: an axis master's handles set the length of its axes, which its figure reads.
-//!
-//! A list row's choice is read by its place in its list (`LOOKUP`), as calc reads one.
+//! Our own drawing of Charting Shapes (M18). Bar graph 1 and Bar graph 2 draw as
+//! many bars as `Number of Bars` says, the 3-D bar graph its `Bar count` and the pie chart its `Slices`, from the turns the
+//! group holds. A chart whose rows count its parts draws as many as its row says, and a part past the count hides its figure and its
+//! words. An axis master's handles set the length of its axes, which its figure reads (M8). A list row's choice is read by
+//! its place in its list (`LOOKUP`), as calc reads one.
 
 use diacraft_doc::Cell;
 
@@ -38,6 +29,7 @@ const BAR_VALUES: [u8; 12] = [75, 60, 85, 45, 70, 90, 55, 80, 65, 50, 95, 40];
 /// The names of the `User` rows that hold the bars' values.
 const VALUE_ROWS: [&str; 12] =
     ["Value1", "Value2", "Value3", "Value4", "Value5", "Value6", "Value7", "Value8", "Value9", "Value10", "Value11", "Value12"];
+
 const BAR_NAMES: [&str; 12] = ["Bar 1", "Bar 2", "Bar 3", "Bar 4", "Bar 5", "Bar 6", "Bar 7", "Bar 8", "Bar 9", "Bar 10", "Bar 11", "Bar 12"];
 const LABELS: [&str; 12] = ["75", "60", "85", "45", "70", "90", "55", "80", "65", "50", "95", "40"];
 const PER_CENT_LABELS: [&str; 12] = ["75%", "60%", "85%", "45%", "70%", "90%", "55%", "80%", "65%", "50%", "95%", "40%"];
@@ -47,6 +39,8 @@ const SIDE_NAMES: [&str; 5] = ["Bar 1 side", "Bar 2 side", "Bar 3 side", "Bar 4 
 
 const TURNS: [&str; 11] = ["Turn0", "Turn1", "Turn2", "Turn3", "Turn4", "Turn5", "Turn6", "Turn7", "Turn8", "Turn9", "Turn10"];
 const SLICE_NAMES: [&str; 10] = ["Slice 1", "Slice 2", "Slice 3", "Slice 4", "Slice 5", "Slice 6", "Slice 7", "Slice 8", "Slice 9", "Slice 10"];
+
+const STEP_NAMES: [&str; 10] = ["Step 1", "Step 2", "Step 3", "Step 4", "Step 5", "Step 6", "Step 7", "Step 8", "Step 9", "Step 10"];
 
 const STEP_BODIES: [&str; 10] = [
     "Step 1 text",
@@ -60,6 +54,7 @@ const STEP_BODIES: [&str; 10] = [
     "Step 9 text",
     "Step 10 text",
 ];
+
 const STEP_LABELS: [&str; 10] = ["STEP 1", "STEP 2", "STEP 3", "STEP 4", "STEP 5", "STEP 6", "STEP 7", "STEP 8", "STEP 9", "STEP 10"];
 
 const DEPT_NAMES: [&str; 6] = ["Department 1", "Department 2", "Department 3", "Department 4", "Department 5", "Department 6"];
@@ -70,8 +65,10 @@ const PHASE_LABELS: [&str; 5] = ["PHASE 1", "PHASE 2", "PHASE 3", "PHASE 4", "PH
 
 const PRODUCT_NAMES: [&str; 10] =
     ["Product 1", "Product 2", "Product 3", "Product 4", "Product 5", "Product 6", "Product 7", "Product 8", "Product 9", "Product 10"];
+
 const FEATURE_NAMES: [&str; 10] =
     ["Feature 1", "Feature 2", "Feature 3", "Feature 4", "Feature 5", "Feature 6", "Feature 7", "Feature 8", "Feature 9", "Feature 10"];
+
 /// The list of 1 to `n` as a list row holds it.
 fn counting(from: usize, to: usize) -> String {
     (from..=to).map(|n| n.to_string()).collect::<Vec<_>>().join(";")
@@ -101,6 +98,7 @@ pub(super) fn listed_colour(row: &str) -> String {
     formula
 }
 
+#[expect(clippy::too_many_lines, reason = "drawing table: one arm per figure")]
 pub(super) fn draw(facts: &'static Facts, _extra: &'static Extra, fig: &mut Figure) {
     let id = facts.id;
     match id {
@@ -257,7 +255,7 @@ fn bar_graph(facts: &'static Facts, fig: &mut Figure, per_cent: bool) {
     let scale = format!("{GROUP}!Controls.Row_1.Y");
     for (n, value) in BAR_VALUES.iter().enumerate() {
         let k = n + 1;
-        #[allow(clippy::cast_precision_loss, reason = "twelve bars")]
+        #[expect(clippy::cast_precision_loss, reason = "twelve bars")]
         let place = k as f64 - 0.5;
         let height = format!("{scale}*{GROUP}!User.{}/100", VALUE_ROWS[n]);
         let frame = [
@@ -281,7 +279,7 @@ fn bar_graph(facts: &'static Facts, fig: &mut Figure, per_cent: bool) {
 fn bars_3d(fig: &mut Figure) {
     count_row(fig, "Count", "Bars", 1, 5);
     for k in 1..=5usize {
-        #[allow(clippy::cast_precision_loss, reason = "five bars")]
+        #[expect(clippy::cast_precision_loss, reason = "five bars")]
         let x0 = tidy(0.04 + (k - 1) as f64 * 0.19);
         let share = format!("MAX(MIN({GROUP}!Prop.Bar{k}/MAX({GROUP}!Prop.Range,0.000001),1),0)");
         let height = format!("{GROUP}!Height*0.72*{share}");
@@ -469,7 +467,7 @@ fn table_rows(fig: &mut Figure, row: &str, most: usize, word: &str) {
     fig.pen.member(words(heading, "Process chart", 12.0));
     let _ = word;
     for n in 1..=most {
-        #[allow(clippy::cast_precision_loss, reason = "ten rows")]
+        #[expect(clippy::cast_precision_loss, reason = "ten rows")]
         let top = 0.92 - (n - 1) as f64 * 0.092;
         let bottom = tidy(top - 0.092);
         let label = part(STEP_NAMES[n - 1], (0.0, bottom, 0.22, tidy(top)), vec![rect(0.0, 0.0, 1.0, 1.0).hidden_when(past("Count", n))]);
@@ -479,14 +477,13 @@ fn table_rows(fig: &mut Figure, row: &str, most: usize, word: &str) {
     }
 }
 
-const STEP_NAMES: [&str; 10] = ["Step 1", "Step 2", "Step 3", "Step 4", "Step 5", "Step 6", "Step 7", "Step 8", "Step 9", "Step 10"];
 /// The deployment chart: department headings across the top, phase headings down the side, ruled cells.
 fn deployment(fig: &mut Figure) {
     count_row(fig, "Departments", "Dept", 1, 6);
     count_row(fig, "Phases", "Phase", 1, 5);
     fig.pen.member(words(filled(part("Title", (0.0, 0.9, 1.0, 1.0), vec![rect(0.0, 0.0, 1.0, 1.0)]), &kit::tint(1, 40)), "Deployment chart", 12.0));
     for n in 1..=6 {
-        #[allow(clippy::cast_precision_loss, reason = "six departments")]
+        #[expect(clippy::cast_precision_loss, reason = "six departments")]
         let x0 = tidy(0.16 + (n - 1) as f64 * 0.14);
         let cell = part(DEPT_NAMES[n - 1], (x0, 0.8, tidy(x0 + 0.14), 0.9), vec![rect(0.0, 0.0, 1.0, 1.0).hidden_when(past("Departments", n))]);
         fig.pen.member(with(words(filled(cell, &kit::tint(2, 60)), DEPT_LABELS[n - 1], 9.0), "HideText", &past("Departments", n)));
@@ -500,7 +497,7 @@ fn deployment(fig: &mut Figure) {
         fig.pen.member(part(DEPT_COLUMNS[n - 1], (x0, 0.0, tidy(x0 + 0.14), 0.8), ruled));
     }
     for n in 1..=5 {
-        #[allow(clippy::cast_precision_loss, reason = "five phases")]
+        #[expect(clippy::cast_precision_loss, reason = "five phases")]
         let top = tidy(0.8 - (n - 1) as f64 * 0.16);
         let cell = part(PHASE_NAMES[n - 1], (0.0, tidy(top - 0.16), 0.16, top), vec![rect(0.0, 0.0, 1.0, 1.0).hidden_when(past("Phases", n))]);
         fig.pen.member(with(words(filled(cell, &kit::tint(3, 60)), PHASE_LABELS[n - 1], 9.0), "HideText", &past("Phases", n)));
@@ -517,11 +514,11 @@ fn feature_grid(fig: &mut Figure) {
         12.0,
     ));
     for n in 1..=10 {
-        #[allow(clippy::cast_precision_loss, reason = "ten products")]
+        #[expect(clippy::cast_precision_loss, reason = "ten products")]
         let x0 = tidy(0.2 + (n - 1) as f64 * 0.08);
         let head = part(PRODUCT_NAMES[n - 1], (x0, 0.84, tidy(x0 + 0.08), 0.92), vec![rect(0.0, 0.0, 1.0, 1.0).hidden_when(past("Products", n))]);
         fig.pen.member(with(words(filled(head, &kit::tint(2, 60)), "Product", 7.0), "HideText", &past("Products", n)));
-        #[allow(clippy::cast_precision_loss, reason = "ten features")]
+        #[expect(clippy::cast_precision_loss, reason = "ten features")]
         let top = tidy(0.84 - (n - 1) as f64 * 0.084);
         let side = part(FEATURE_NAMES[n - 1], (0.0, tidy(top - 0.084), 0.2, top), vec![rect(0.0, 0.0, 1.0, 1.0).hidden_when(past("Features", n))]);
         fig.pen.member(with(words(filled(side, &kit::tint(3, 60)), "Feature", 8.0), "HideText", &past("Features", n)));
@@ -529,7 +526,7 @@ fn feature_grid(fig: &mut Figure) {
     // The cells: a rule under each feature and beside each product that is there.
     let mut rules = Vec::new();
     for n in 1..=10usize {
-        #[allow(clippy::cast_precision_loss, reason = "ten rows and columns")]
+        #[expect(clippy::cast_precision_loss, reason = "ten rows and columns")]
         let k = n as f64;
         rules.push(polyline(&[(0.2, tidy(0.84 - k * 0.084)), (1.0, tidy(0.84 - k * 0.084))]).hidden_when(past("Features", n)));
         rules.push(polyline(&[(tidy(0.2 + k * 0.08), 0.0), (tidy(0.2 + k * 0.08), 0.84)]).hidden_when(past("Products", n)));
@@ -538,7 +535,6 @@ fn feature_grid(fig: &mut Figure) {
         fig.pen.member(member);
     }
 }
-
 
 /// A feature mark: a filled circle, a hollow circle or nothing, as its `Status` row says; in a long cell for the yes/no box.
 fn on_off(fig: &mut Figure, in_cell: bool) {

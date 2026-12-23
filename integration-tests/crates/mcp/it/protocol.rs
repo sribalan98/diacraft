@@ -54,6 +54,8 @@ impl std::io::Write for Notes {
     fn flush(&mut self) -> std::io::Result<()> {
         Ok(())
     }
+}
+
 fn initialize(id: u64, version: Value) -> Value {
     request(id, "initialize", json!({"protocolVersion": version, "capabilities": {}, "clientInfo": {"name": "test", "version": "0"}}))
 }
@@ -76,7 +78,7 @@ fn is_plain(text: &str) -> bool {
 
 #[test]
 fn the_limits_are_the_documented_ones() {
-    // docs/mcp.md and the task brief: 16 MiB a line, batches of 64, 256 steps in a command_batch, revision 2025-06-18.
+    // docs/mcp.md: 16 MiB a line, batches of 64, 256 steps in a command_batch, revision 2025-06-18.
     assert_eq!(MAX_LINE_BYTES, 16 * 1024 * 1024);
     assert_eq!(MAX_BATCH_MESSAGES, 64);
     assert_eq!(MAX_BATCH_STEPS, 256);
@@ -107,7 +109,7 @@ fn initialize_then_tools_list() {
     assert!(list["result"]["tools"].as_array().is_some_and(|t| !t.is_empty()), "{list}");
 }
 
-/// In-app help design §10: the instructions name `help.search` and `help.topic` as the way to learn what DiaCraft can do, and `command_run` answers them.
+/// The instructions name `help.search` and `help.topic` as the way to learn what DiaCraft can do, and `command_run` answers them.
 #[test]
 fn the_instructions_name_the_help_queries_and_command_run_answers_them() {
     let replies = talk(&[
@@ -209,7 +211,7 @@ fn command_list_narrows_by_filter_enabled_and_brief() {
         call(5, "command_list", json!({"enabled_only": true, "filter": "page."})),
     ]);
     let ids = |reply: &Value| -> Vec<String> { tool_json(reply).as_array().unwrap().iter().map(|c| c["id"].as_str().unwrap().to_owned()).collect() };
-    // The filter ignores case and matches the id or the label: every page command, and nothing else (the page setup commands came).
+    // The filter ignores case and matches the id or the label: every page command, and nothing else (the page setup commands are included).
     let page_commands = ids(&replies[0]);
     assert!(page_commands.starts_with(&["page.add".to_owned(), "page.rename".to_owned()]), "{page_commands:?}");
     // The label counts too: Move off Page Breaks, the Page Breaks box and Move Shapes to Page are named for the page and are not
@@ -718,8 +720,6 @@ fn oversized_line_is_an_error_and_the_server_continues() {
     assert!(message(&replies[0]).contains("longer than"), "{:?}", replies[0]);
     assert_eq!(replies[1]["result"], json!({}), "the server went on with the next line");
     assert!(tool_text(&replies[2]).contains("no document open"), "the oversized request ran: {:?}", replies[2]);
-}
-
 }
 
 #[test]

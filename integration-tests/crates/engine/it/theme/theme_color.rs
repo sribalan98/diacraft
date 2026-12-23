@@ -7,7 +7,7 @@ use diacraft_engine::Session;
 use diacraft_engine::theme;
 use serde_json::{Value, json};
 
-use crate::edit::{doc, drop_shape};
+use crate::draw::shapes::edit::{doc, drop_shape};
 use crate::{bad_params_msg, blank_session, check_session, run, snapshot};
 
 fn session_with_rectangle() -> (Session, u32) {
@@ -43,6 +43,7 @@ fn palette(s: &mut Session) -> Value {
     run(s, "theme.colors", json!({}))
 }
 
+#[expect(clippy::cast_possible_truncation, reason = "the test's colour is six hex digits")]
 fn rgb(hex: &str) -> (u8, u8, u8) {
     let v = u32::from_str_radix(hex.trim_start_matches('#'), 16).unwrap();
     ((v >> 16) as u8, (v >> 8) as u8, v as u8)
@@ -432,4 +433,16 @@ fn the_standard_colors_are_named_with_a_capital_for_each_word() {
     let answer = run(&mut s, "theme.colors", json!({}));
     let listed: Vec<&str> = answer["standard_colors"].as_array().unwrap().iter().map(|c| c["label"].as_str().unwrap()).collect();
     assert_eq!(listed, want, "theme.colors: {answer}");
+}
+
+/// With scope `all` a variant passes over the pages with no theme, in the preview as in the command.
+#[test]
+fn a_variant_previewed_for_all_pages_passes_over_a_page_with_no_theme() {
+    let (mut s, _) = session_with_rectangle();
+    run(&mut s, "theme.apply", json!({"theme": "tidepool"}));
+    run(&mut s, "page.add", json!({}));
+    run(&mut s, "theme.apply", json!({"theme": "none", "page": 2}));
+    let shown = s.execute("theme.preview", &json!({"variant": 1, "scope": "all"})).map_err(|e| e.to_string());
+    let made = run(&mut s, "theme.variant", json!({"variant": 1, "scope": "all"}));
+    assert_eq!(shown.map(|r| r["pages"].clone()), Ok(made["pages"].clone()), "the pages the preview and the command work on");
 }

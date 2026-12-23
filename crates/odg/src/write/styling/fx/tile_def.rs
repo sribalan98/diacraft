@@ -1,3 +1,5 @@
+//! A tile of a custom fill pattern as a `draw:fill-image` of DiaCraft's own: named by the hash of its picture, whose package entry the name gives (`tiles::picture_name`).
+
 /// The prefix of DiaCraft's own fill images: the tiles of custom fill patterns (`tiles.rs`).
 pub(crate) const TILE_PREFIX: &str = "DiaCraft_20_tile_20_";
 
@@ -29,3 +31,7 @@ impl TileDef {
             "<{draw}:fill-image{declare} {draw}:name=\"{}\" {draw}:display-name=\"{}\" {xlink}:href=\"{}\" {xlink}:type=\"simple\" {xlink}:show=\"embed\" {xlink}:actuate=\"onLoad\"/>",
             self.name(),
             self.display_name(),
+            crate::write::splice::styles::tiles::picture_name(self.hash)
+        )
+    }
+}

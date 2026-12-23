@@ -80,6 +80,8 @@ struct Tie {
     below: Under,
     /// The master and the shape of it that this one stands for.
     stands_for: Option<(u32, u32)>,
+}
+
 impl MasterShapes {
     /// The shapes an instance lists when it lists them all: everything below the one shape the instance stands for, or every shape of a master that has
     /// several at the top, for which an instance is a group made for it.
@@ -298,8 +300,6 @@ impl Reader<'_> {
     pub(crate) fn connects_of(list: Vec<Connect>) -> Connects {
         Connects::from_vec(list)
     }
-}
-
 }
 
 /// The shapes `el` lists below it, deleted ones too, counted no further than `most`.

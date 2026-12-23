@@ -2,10 +2,10 @@
 //! crashed on is replayed here through the very same code (add it to `CRASHES`, with the commit that fixed it), and so that the law is checked on every run of the suite and not only by
 //! the fuzzer.
 
-use proptest::prelude::*;
-
-#[path = "../../fuzz/src/label.rs"]
+#[path = "../../../../../crates/mxfile/fuzz/src/label.rs"]
 mod law;
+
+use proptest::prelude::*;
 
 /// Inputs the target crashed on, each with what it was.
 const CRASHES: &[(&str, &[u8])] = &[];

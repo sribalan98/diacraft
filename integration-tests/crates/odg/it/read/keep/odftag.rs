@@ -8,8 +8,8 @@ use diacraft_doc::{Document, Kept, Page, Passthrough, RawNode, Shape};
 use diacraft_odg::{Limits, ReadReport, read};
 use diacraft_sheetxml::model::{Budget, MemBlobs, decode, encode};
 
-use crate::drawing::Drawing;
-use crate::write_core::{open, real};
+use crate::support::drawing::Drawing;
+use crate::write::plan::write_core::{open, real};
 
 /// A page holding a rectangle with an attribute of another namespace and two children kept whole, and a group with a title, on a page whose own element has an attribute no
 /// field reads and a child kept whole.
@@ -40,7 +40,7 @@ fn read_it() -> (Document, ReadReport) {
 }
 
 /// What the `.odg` reader keeps is in the `odf` slot of the shape, the group and the page, and the VSDX `raw` and `passthrough` of each are empty, as are the slots' VSDX and
-/// native sides: the model tags each format's markup, so that no writer of the other format meets it (the design's 3.2).
+/// native sides: the model tags each format's markup, so that no writer of the other format meets it.
 #[test]
 fn odf_markup_goes_to_the_odf_slot_and_the_vsdx_slots_stay_empty() {
     let (doc, _) = read_it();
@@ -86,10 +86,10 @@ fn an_unedited_odg_splice_save_is_byte_identical_as_before() {
     // A move of the shape that holds markup: the markup is as the file had it, and the slots read back the same.
     let mut doc = o.doc.clone();
     let id = the_shape(&doc, "R").id;
-    crate::write_core::move_by(&mut doc, 0, id, 0.5, 0.0);
+    crate::write::plan::write_core::move_by(&mut doc, 0, id, 0.5, 0.0);
     let saved = real(&doc, &o.bytes, &o.index).unwrap();
     assert!(saved.edited);
-    let content = crate::write_core::part(&saved.bytes, "content.xml");
+    let content = crate::write::plan::write_core::part(&saved.bytes, "content.xml");
     for kept in [
         r#"x:cell="2""#,
         r#"xml:id="idR""#,
@@ -107,8 +107,8 @@ fn an_unedited_odg_splice_save_is_byte_identical_as_before() {
     assert!(!second.edited, "a second save is no edit");
 }
 
-fn open_after(bytes: &[u8]) -> crate::write_core::Open {
-    crate::write_core::open_bytes(bytes.to_vec())
+fn open_after(bytes: &[u8]) -> crate::write::plan::write_core::Open {
+    crate::write::plan::write_core::open_bytes(bytes.to_vec())
 }
 
 /// The writer compares what the `odf` slot keeps: a kept node the model lost, or an attribute it changed, on a shape or on a page, is refused, in words, as the same loss of a

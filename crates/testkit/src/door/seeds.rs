@@ -10,14 +10,13 @@
 //! A [`Seed`] also carries the [`Profile`] of its format: what its XML calls its formula cells, its references and its groups, which the XML mutators need.
 
 // A seed that cannot be built must fail its test, like an assertion; the shipped-code ban on panicking (AGENTS.md, Never crash) is for code that runs for users.
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test support: a broken fixture must fail the test that builds it")]
 
 use super::pipeline::engine_convert;
 use super::xml::{CellNames, Chain, Profile};
 use super::zipfile::{Archive, Entry};
-use crate::mxfile as enc;
-use crate::package::{CT_PAGE, DIR, MasterSpec, NS_2012, OD, PageSpec, Pkg, VIS, VsdxBuilder, cell, cell_f, shape, shape_with, typical_shape};
-
+use crate::build::package::{CT_PAGE, DIR, MasterSpec, NS_2012, OD, PageSpec, Pkg, VIS, VsdxBuilder, cell, cell_f, shape, shape_with, typical_shape};
+use crate::formats::mxfile as enc;
 
 // ---------------------------------------------------------------------------------------------------------------- profiles
 
@@ -99,6 +98,7 @@ const NS: &str = concat!(
     r#"xmlns:meta="urn:oasis:names:tc:opendocument:xmlns:meta:1.0" "#,
     r#"xmlns:script="urn:oasis:names:tc:opendocument:xmlns:script:1.0""#
 );
+
 const MEDIA: &str = "application/vnd.oasis.opendocument.graphics";
 const LAYERS: &str = r#"<draw:layer draw:name="layout"/><draw:layer draw:name="background"/><draw:layer draw:name="backgroundobjects"/><draw:layer draw:name="controls"/><draw:layer draw:name="measurelines"/>"#;
 const GR1: &str = r##"<style:style style:name="gr1" style:family="graphic" style:parent-style-name="Base"><style:graphic-properties draw:fill="solid" draw:fill-color="#3465a4" draw:stroke="solid" svg:stroke-width="0.05cm" svg:stroke-color="#000000"/></style:style>"##;
@@ -133,6 +133,7 @@ impl Seed {
 fn converted(bytes: &[u8], from: &str, to: &str) -> Vec<u8> {
     engine_convert(bytes, from, to).unwrap_or_else(|why| panic!("a seed of the door sweeps could not be made: {why}"))
 }
+
 /// A chain of shapes that each take their width from the next: item `k` of `n` is the shape with `ID` `1000 + k`.
 fn shape_chain(k: usize, n: usize) -> String {
     let next = 1000 + (k + 1) % n;
@@ -423,5 +424,5 @@ pub fn drawio() -> Vec<Seed> {
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../unit-tests/crates/testkit/src/door/seeds/tests.rs"]
+mod tests;

@@ -7,8 +7,6 @@ mod graph;
 mod known;
 mod node;
 
-use diacraft_color::Rgba;
-
 pub use edge::{EdgeLook, EndLook, Glue};
 pub use graph::{Direction, FileLayout, GraphLook, Routes};
 pub use node::{LABEL_SPACE, NodeLook, Outline, VAlign};
@@ -20,12 +18,13 @@ use crate::limits::MAX_POINT_SIZE;
 use crate::notes::{Notes, class};
 use crate::style::{Dash, Style};
 use crate::value::number;
+use diacraft_color::Rgba;
+
 /// The weight of a line the file says nothing of, in points.
 const USUAL_WEIGHT: f64 = 1.0;
 
 /// The size of text the file says nothing of, in points.
 const USUAL_SIZE: f64 = 14.0;
-
 
 /// A line: its colour, its dashes, or `None` for no line, and its weight in points.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -103,4 +102,5 @@ fn letters(attributes: &Attributes, notes: &mut Notes) -> Letters {
 }
 
 #[cfg(test)]
+#[path = "../../../unit-tests/crates/dot/src/look/tests.rs"]
 mod tests;

@@ -7,6 +7,7 @@ use diacraft_bpmn::Notes;
 use diacraft_bpmn::model::{End, Kind, Node, Page};
 use diacraft_bpmn::notes::class;
 use diacraft_doc::{CellAddr, Document, Lookup, RowKey, Shape, ShapeList, ShapeType, Sheet, Text, TextPart};
+use diacraft_sheetxml::model::SharedUnits;
 
 use super::grid::Frames;
 use super::pools::common;
@@ -23,12 +24,27 @@ const ACTIVITY_BYTES: usize = 524_288;
 const EVENT_BYTES: usize = 458_752;
 const NODE_BYTES: usize = 163_840;
 
+/// What it holds for each further shape of the same figure and size, whose members have the geometry of the first: the members themselves, and their places in the shape.
+const ACTIVITY_OWN_BYTES: usize = 32_768;
+const EVENT_OWN_BYTES: usize = 24_576;
+const NODE_OWN_BYTES: usize = 24_576;
+
 /// How often the model holds each text of a shape: as its name, its Shape Data and what is worked out from them.
 const TEXT_COPIES: usize = 4;
 
-/// Puts the shapes of `page` on the page `id`, each where `frames` says. → their `ID`s, in the order of the page's list.
+/// Charges `meter` for all the shapes of `page`, before one of them is made.
+pub(super) fn charge(page: &Page, frames: &Frames, meter: &mut Meter) -> Result<(), NoMemory> {
+    let mut figures: HashSet<(&str, [u64; 2])> = HashSet::new();
+    page.nodes.iter().zip(&frames.nodes).try_for_each(|(node, frame)| {
+        let is_first = figures.insert((rows::master(node), [frame.size.0.to_bits(), frame.size.1.to_bits()]));
+        meter.charge(bytes(node, is_first))
+    })
+}
+
+/// Puts the shapes of `page` on the page `id`, each where `frames` says. → their `ID`s, in the order of the page's list. [`charge`] has charged for them.
 ///
-/// Each is made while the page holds nothing else, so that what is asked of the page does not grow with it, and nothing is worked out before the page is whole.
+/// Each is made while the page holds nothing else, so that what is asked of the page does not grow with it, and nothing is worked out before the page is whole. What a shape has like one before
+/// it is one allocation, so that the page never holds the geometry of a figure for each of its shapes.
 pub(super) fn make(
     doc: &mut Document,
     id: u32,
@@ -40,9 +56,9 @@ pub(super) fn make(
     let glued: HashSet<usize> =
         page.links.iter().flat_map(|link| [link.from, link.to]).filter_map(|end| if let End::Node(node) = end { Some(node) } else { None }).collect();
     let mut all = take(doc, id)?;
+    let mut units = SharedUnits::default();
     let mut made = Vec::with_capacity(page.nodes.len());
     for (at, node) in page.nodes.iter().enumerate() {
-        meter.charge(bytes(node))?;
         let (frame, is_usual) = frames.nodes.get(at).zip(frames.is_usual.get(at)).ok_or(NoMemory)?;
         let mut shape = Shape::new(given.next_id()?);
         shape.kind = ShapeType::Shape;
@@ -63,6 +79,7 @@ pub(super) fn make(
         made.push(shape.id);
         let mut shape = with_members(doc, id, shape, master, given)?;
         set_text(Arc::make_mut(&mut shape), &node.label.text, matches!(node.kind, Kind::Annotation));
+        units.share(&mut shape);
         all.push(shape);
     }
     page_mut(doc, id).ok_or(NoMemory)?.shapes = ShapeList::from_vec(all);
@@ -88,12 +105,16 @@ fn with_members(doc: &mut Document, id: u32, shape: Shape, master: &MasterSpec, 
     Ok(take(doc, id)?.pop().ok_or(NoMemory)?)
 }
 
-fn bytes(node: &Node) -> usize {
+/// What the shape of `node` is charged, the first of its figure and size or a further one.
+fn bytes(node: &Node, is_first: bool) -> usize {
     let label = &node.label;
     let figure = match node.kind {
-        Kind::Activity { .. } => ACTIVITY_BYTES,
-        Kind::Event { .. } => EVENT_BYTES,
-        _ => NODE_BYTES,
+        Kind::Activity { .. } if is_first => ACTIVITY_BYTES,
+        Kind::Activity { .. } => ACTIVITY_OWN_BYTES,
+        Kind::Event { .. } if is_first => EVENT_BYTES,
+        Kind::Event { .. } => EVENT_OWN_BYTES,
+        _ if is_first => NODE_BYTES,
+        _ => NODE_OWN_BYTES,
     };
     let script = if let Kind::Activity { form: diacraft_bpmn::model::Form::Task { script, .. }, .. } = &node.kind { script.len() } else { 0 };
     let texts = [&label.id, &label.name, &label.documentation, &label.text].iter().map(|text| text.len()).fold(script, usize::saturating_add);

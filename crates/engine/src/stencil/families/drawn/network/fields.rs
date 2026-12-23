@@ -1,43 +1,43 @@
-//! The Shape Data and the label of a device:.
+//! The Shape Data and the label of a device (of
+//!). The rows are the reference's, by name, in two of its groups: *equipment* and *network*. The labels are the row
+//! names in spaced words; every row is text and starts empty, but `NetworkName`, which starts as the device's kind.
 //!
-//! **The rows are those of the reference application's device masters**, by name, in its three groups: *equipment* on every device (`Manufacturer` to `Room`), *network* on every networked
-//! device (`NetworkName` to `NetworkDescription`: every network device and computer but the firewall, and every cloud service), and *computer* on the computers (`CPU` to `HardDriveSize`),
-//! with `Department` after them on the computers and, as the samples show, on the backbones. The labels are ours: the row name in spaced words. The order of the rows is ours (the groups as
-//! the spec lists them), every row is text, and every row starts empty but `NetworkName`, which starts as the device's kind.
-//!
-//! **The label** is two fields of the master's text, `NetworkName` over `IPAddress`: a person types them in the Shape Data window and the text follows. The text sits below the
-//! figure and flows down from the top of its block, so a second line never climbs onto the figure. **A firewall holds the equipment group only**, so it has no such rows to show: its label is text
-//! of its own that starts as `Firewall`, which a person types over.
-//!
-//! A master's four statics (its rows, its text, its dress and its extras) are made by the `device!` macro below, from the groups it holds and its kind. The rows are built at compile time, and a
-//! test holds each group's count to the rows it holds. Cloud Services calls the same pieces for its services.
+//! The label is two fields of the master's text, `NetworkName` over `IPAddress`, below the figure and flowing down from its top. The `device!` macro makes a master's
+//! four statics (rows, text, dress, extras) from its kind at compile time, and Cloud Services calls the same pieces.
 
 use crate::stencil::dress::{CharRow, Dress, FieldDef, FieldKind, FieldText, TextSpec};
 
-    /// Makes the statics of a device inside a module of its own: `module::MORE` is the master's extras. `kind` is the text the name starts as, `groups` a variant of [`Groups`], and the braces,
-    /// when there are any, are fields of the dress that differ from [`device_dress`] (a fill, a line weight).
+#[macro_use]
+mod device_macro {
+    /// Makes the statics of a device inside a module of its own: `module::MORE` is the master's extras. `kind` is the text the name starts as, and the braces, when there are
+    /// any, are fields of the dress that differ from [`device_dress`] (a fill, a line weight).
     macro_rules! device {
-        ($module:ident, $kind:literal, $groups:ident) => {
-            $crate::stencil::network::fields::device!($module, $kind, $groups, {});
+        ($module:ident, $kind:literal) => {
+            $crate::stencil::network::fields::device!($module, $kind, {});
         };
-        ($module:ident, $kind:literal, $groups:ident, { $($over:tt)* }) => {
+        ($module:ident, $kind:literal, { $($over:tt)* }) => {
             mod $module {
                 use $crate::stencil::dress::{Dress, FieldDef, FieldText, More};
-                use $crate::stencil::network::fields::{self, Groups};
+                use $crate::stencil::network::fields;
 
-                const GROUPS: Groups = Groups::$groups;
-                static DATA: [FieldDef; GROUPS.count()] = fields::data::<{ GROUPS.count() }>($kind, GROUPS);
+                static DATA: [FieldDef; fields::COUNT] = fields::data($kind);
                 static TEXT: [FieldText; 2] = fields::label($kind);
-                static DRESS: Dress = Dress { $($over)* ..fields::device_dress(GROUPS, $kind, &DATA, &TEXT) };
+                static DRESS: Dress = Dress { $($over)* ..fields::device_dress(&DATA, &TEXT) };
                 pub(super) static MORE: More = More { dress: Some(&DRESS), hidden: false, brings: &[] };
             }
         };
     }
-pub(in crate::stencil) use device;
 
+    pub(crate) use device;
+}
 
-/// Every row a device may hold, in the order the Shape Data window lists them: equipment (0 to 8), network (9 to 16), computer (17 to 20) and `Department` (21).
-const ROWS: [FieldDef; 22] = [
+pub(in crate::stencil) use device_macro::device;
+
+/// How many rows a device holds.
+pub(in crate::stencil) const COUNT: usize = 17;
+
+/// The rows a device holds, in the order the Shape Data window lists them: equipment (0 to 8) and network (9 to 16).
+const ROWS: [FieldDef; COUNT] = [
     row("Manufacturer", "Manufacturer", "Who makes the device"),
     row("ProductNumber", "Product Number", "The maker's product number"),
     row("PartNumber", "Part Number", "The part number"),
@@ -55,11 +55,6 @@ const ROWS: [FieldDef; 22] = [
     row("NumberofPorts", "Number of Ports", "How many ports the device has"),
     row("CommunityString", "Community String", "The management community string"),
     row("NetworkDescription", "Network Description", "What the device does on the network"),
-    row("CPU", "CPU", "The processor"),
-    row("Memory", "Memory", "How much memory"),
-    row("OperatingSystem", "Operating System", "The operating system"),
-    row("HardDriveSize", "Hard Drive Size", "The size of the hard drive"),
-    row("Department", "Department", "The department that uses the device"),
 ];
 
 /// The index of `NetworkName` in [`ROWS`]: the one row that does not start empty.
@@ -72,68 +67,15 @@ static LABEL_CHARS: [CharRow; 2] = [CharRow { size_pt: 9.0, style: 0, color: Non
 /// has no field for a text block's cells, so the cell goes in with the protection cells, which are written as plain numbers.)
 static TOP_ALIGNED: [(&str, f64); 1] = [("VerticalAlign", 0.0)];
 
-/// Which groups of rows a device holds.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(in crate::stencil) enum Groups {
-    /// The equipment group only: the firewall of the first batch (the specs' masters hold their own rows).
-    #[allow(dead_code, reason = "no master of the catalogue holds the group alone any more; the group's tests read it")]
-    Equipment,
-    /// Equipment and network: a network device, a printer, a phone, storage, a user.
-    Networked,
-    /// Equipment, network and `Department`: a backbone of the first batch.
-    #[allow(dead_code, reason = "the backbones hold their spec's rows now; the group's tests read it")]
-    Backbone,
-    /// Equipment, network, computer and `Department`: a computer.
-    #[allow(dead_code, reason = "the computers hold their spec's rows; the group's tests read it")]
-    Computer,
-}
-
-impl Groups {
-    /// How many rows the device holds.
-    pub(in crate::stencil) const fn count(self) -> usize {
-        match self {
-            Groups::Equipment => 9,
-            Groups::Networked => 17,
-            Groups::Backbone => 18,
-            Groups::Computer => 22,
-        }
-    }
-
-    /// Whether the label shows `NetworkName` over `IPAddress`: the device holds those rows. A firewall holds the equipment group only, so its label is text of its own.
-    pub(in crate::stencil) const fn labelled(self) -> bool {
-        !matches!(self, Groups::Equipment)
-    }
-
-    /// Whether the device holds row `at` of [`ROWS`].
-    const fn holds(self, at: usize) -> bool {
-        match self {
-            Groups::Equipment => at < 9,
-            Groups::Networked => at < 17,
-            Groups::Backbone => at < 17 || at == 21,
-            Groups::Computer => true,
-        }
-    }
-}
-
 /// A text row of Shape Data that starts empty.
 const fn row(name: &'static str, label: &'static str, prompt: &'static str) -> FieldDef {
     FieldDef { row: name, label, kind: FieldKind::String, value: "", prompt }
 }
-/// The rows a device of these groups holds, in order, with `NetworkName` starting as `kind`. `N` is [`Groups::count`], which the `device!` macro passes.
-pub(in crate::stencil) const fn data<const N: usize>(kind: &'static str, groups: Groups) -> [FieldDef; N] {
-    let mut out = [ROWS[0]; N];
-    let (mut from, mut into) = (0, 0);
-    while from < ROWS.len() {
-        if groups.holds(from) && into < N {
-            let mut chosen = ROWS[from];
-            if from == NETWORK_NAME {
-                chosen.value = kind;
-            }
-            out[into] = chosen;
-            into += 1;
-        }
-        from += 1;
-    }
+
+/// The rows a device holds, in order, with `NetworkName` starting as `kind`.
+pub(in crate::stencil) const fn data(kind: &'static str) -> [FieldDef; COUNT] {
+    let mut out = ROWS;
+    out[NETWORK_NAME].value = kind;
     out
 }
 
@@ -145,15 +87,11 @@ pub(in crate::stencil) const fn label(kind: &'static str) -> [FieldText; 2] {
     ]
 }
 
-/// The dress of a device: its Shape Data, the label (over two fields of the data, or for a firewall, which holds no network rows, plain text that starts as `kind`), `ObjType` 1 (a shape people
-/// join) and the text top aligned.
-pub(in crate::stencil) const fn device_dress(groups: Groups, kind: &'static str, data: &'static [FieldDef], text: &'static [FieldText]) -> Dress {
-    let label = if groups.labelled() { TextSpec::Fields(text) } else { TextSpec::Plain(kind) };
-    Dress { text: label, chars: &LABEL_CHARS, data, locks: &TOP_ALIGNED, obj_type: Some(1), ..Dress::NONE }
+/// The dress of a device: its Shape Data, the label over two fields of the data, `ObjType` 1 (a shape people join) and the text top aligned.
+pub(in crate::stencil) const fn device_dress(data: &'static [FieldDef], text: &'static [FieldText]) -> Dress {
+    Dress { text: TextSpec::Fields(text), chars: &LABEL_CHARS, data, locks: &TOP_ALIGNED, obj_type: Some(1), ..Dress::NONE }
 }
 
 #[cfg(test)]
-mod tests {
-        let filled: Vec<(&str, &str)> =
-            data::<22>("Kind", Groups::Computer).iter().filter(|r| !r.value.is_empty()).map(|r| (r.row, r.value)).collect();
-}
+#[path = "../../../../../../../unit-tests/crates/engine/src/stencil/families/drawn/network/fields/tests.rs"]
+mod tests;

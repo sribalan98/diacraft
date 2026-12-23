@@ -1,3 +1,5 @@
+use diacraft_engine::Session;
+
 use super::*;
 
 #[test]
@@ -58,6 +60,12 @@ fn a_refusal_is_said_without_the_commands_name() {
 }
 
 #[test]
+fn a_refusal_past_the_steps_is_said_as_any_other_refusal_is() {
+    let past = EngineError::PastSteps { cmd: "sheet.set_cell".to_owned(), msg: "the page is too large to recalculate".to_owned() };
+    assert_eq!(refusal_words(&past), "the page is too large to recalculate");
+}
+
+#[test]
 fn a_change_of_the_text_takes_the_fault_and_the_refusal_away() {
     let mut edit = EditState::new(Sel::Header { section: "A".to_owned() }, "Width".to_owned(), "length".to_owned(), "1/".to_owned(), true);
     edit.dirty = false;
@@ -67,4 +75,28 @@ fn a_change_of_the_text_takes_the_fault_and_the_refusal_away() {
     assert!(edit.fault.is_some() && edit.refusal.is_some() && !edit.dirty, "the same text is no change");
     edit.set_text("1/2".to_owned());
     assert!(edit.fault.is_none() && edit.refusal.is_none() && edit.dirty);
+}
+
+/// A frame in which nothing changed asks no value again, makes no command and leaves the edit as it was.
+#[test]
+fn a_frame_in_which_nothing_changed_makes_no_command_and_leaves_the_edit_as_it_was() {
+    let mut app = DiacraftApp::new(Session::new(), None);
+    for (id, params) in [
+        ("file.new", json!({})),
+        ("shape.drop", json!({"master": "rectangle", "page": 1, "x": 2.0, "y": 2.0})),
+        ("window.shapesheet", json!({"of": "shape", "id": 1})),
+    ] {
+        app.execute(id, &params).unwrap_or_else(|e| panic!("{id}: {e}"));
+    }
+    app.sheet_prepare();
+    app.execute("window.sheetSelect", &json!({"cell": "Width"})).unwrap();
+    app.execute("window.sheetEdit", &json!({"text": "1 in"})).unwrap();
+    app.sheet_prepare();
+    let (revision, evaluations) = (app.session.revision(), app.ui.sheet.work.evaluations);
+    assert!(evaluations > 0, "the value of the typed text was asked for");
+    let edit = format!("{:?}", app.ui.sheet.tabs[0].edit);
+    app.sheet_prepare();
+    app.sheet_prepare();
+    assert_eq!((app.session.revision(), app.ui.sheet.work.evaluations), (revision, evaluations));
+    assert_eq!(format!("{:?}", app.ui.sheet.tabs[0].edit), edit);
 }

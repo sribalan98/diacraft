@@ -1,3 +1,5 @@
+//! What a hit snapped to.
+
 /// What a hit snapped to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Target {

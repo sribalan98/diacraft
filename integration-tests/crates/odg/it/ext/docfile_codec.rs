@@ -13,9 +13,9 @@ use diacraft_doc::{
 };
 use diacraft_odg::{Limits, read};
 
-use crate::docfile::{a_master, base, body_shape};
-use crate::docfile_cost::{file_of, package_with};
-use crate::write_core::{part_bytes, real};
+use crate::ext::docfile::{a_master, base, body_shape};
+use crate::ext::docfile_cost::{file_of, package_with};
+use crate::write::plan::write_core::{part_bytes, real};
 
 const PATH: &str = "DiaCraft/document.xml";
 const NS: &str = "urn:app.diacraft:extension";
@@ -51,7 +51,7 @@ pub fn through_the_file(master: Master) -> (Vec<u8>, Master) {
     (saved.bytes, got)
 }
 
-/// A kept element is written as data, never as literal XML (the design's 2.2): its name is an attribute of an `el` element, and what it declares is an `attr`
+/// A kept element is written as data, never as literal XML: its name is an attribute of an `el` element, and what it declares is an `attr`
 /// child, so the file holds no element of the kept element's own prefix and no declaration of it. A kept attribute named as a typed one cannot clash with it.
 #[test]
 fn a_master_bodys_kept_element_is_written_as_data() {

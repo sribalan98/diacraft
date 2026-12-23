@@ -1,4 +1,4 @@
-//! The tab strip of the sheet area (design 5.3): one tab a sheet, named by the title of its object, each with a close button, and at the right a menu with Below,
+//! The tab strip of the sheet area: one tab a sheet, named by the title of its object, each with a close button, and at the right a menu with Below,
 //! Beside and Fill. In Fill the drawing has a tab of its own at the left of the sheet tabs, to go back to it.
 //!
 //! A title longer than its tab is cut with an ellipsis and whole in the tooltip. A strip with more tabs than it has room for scrolls sideways (the tab brought forward is scrolled into
@@ -10,11 +10,11 @@ use super::Dock;
 use super::cell;
 use super::grid::Note;
 use crate::help::ScreenTips as _;
-use crate::theme::{self, Tokens, size};
-use crate::widgets::{self, paint_button_bg, text_width};
+use crate::window::theme::{self, Tokens, size};
+use crate::window::widgets::{self, paint_button_bg, text_width};
 
 /// The height of the strip, in points.
-pub const TAB_H: f32 = 28.0;
+pub(crate) const TAB_H: f32 = 28.0;
 
 /// The narrowest and the widest a tab is, in points.
 const TAB_MIN_W: f32 = 96.0;
@@ -25,7 +25,7 @@ const CLOSE_W: f32 = 18.0;
 const MENU_W: f32 = 28.0;
 
 /// What the strip is given.
-pub struct TabsIn<'a> {
+pub(crate) struct TabsIn<'a> {
     pub titles: &'a [String],
     pub active: usize,
     pub dock: Dock,
@@ -37,7 +37,7 @@ pub struct TabsIn<'a> {
 
 /// What a press on the strip asked for.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum TabAct {
+pub(crate) enum TabAct {
     Activate(usize),
     Close(usize),
     Dock(Dock),
@@ -47,7 +47,7 @@ pub enum TabAct {
 
 /// The widths of `n` tabs whose titles are `wanted` points wide, in a strip `room` points wide: each as wide as its title wants (between the bounds), all of them narrower when the
 /// strip lacks the room, and never narrower than the least. Finite for any input.
-pub fn tab_widths(wanted: &[f32], room: f32) -> Vec<f32> {
+pub(crate) fn tab_widths(wanted: &[f32], room: f32) -> Vec<f32> {
     let n = wanted.len().max(1) as f32;
     let room = if room.is_finite() { room.max(0.0) } else { 0.0 };
     let each = (room / n).clamp(TAB_MIN_W, TAB_MAX_W);
@@ -62,9 +62,13 @@ pub fn paint(ui: &mut Ui, strip: Rect, t: &Tokens, input: &TabsIn<'_>) -> (Vec<T
     let painter = ui.painter_at(strip);
     painter.rect_filled(strip, 0.0, t.panel_header_fill);
     painter.hline(strip.x_range(), strip.bottom() - 0.5, Stroke::new(1.0, t.separator));
-    let font = theme::font(size::LABEL);
+    let menu = dock_menu(ui, &painter, strip, t, input, &mut acts, &mut notes);
+    paint_tabs(ui, strip, t, input, menu, &mut acts, &mut notes);
+    (acts, notes)
+}
 
-    // The menu at the right.
+/// The menu at the right.
+fn dock_menu(ui: &Ui, painter: &egui::Painter, strip: Rect, t: &Tokens, input: &TabsIn<'_>, acts: &mut Vec<TabAct>, notes: &mut Vec<Note>) -> Rect {
     let menu = Rect::from_min_size(pos2(strip.right() - MENU_W, strip.top()), vec2(MENU_W, strip.height()));
     let resp = ui.interact(menu, ui.scope_id().with("sheet_dock_menu"), Sense::click());
     widgets::name_button(&resp, true, "ShapeSheet window position");
@@ -84,8 +88,13 @@ pub fn paint(ui: &mut Ui, strip: Rect, t: &Tokens, input: &TabsIn<'_>) -> (Vec<T
             }
         }
     });
+    menu
+}
 
-    // The drawing's own tab in Fill, then the sheets'.
+/// The drawing's own tab in Fill, then the sheets'.
+fn paint_tabs(ui: &mut Ui, strip: Rect, t: &Tokens, input: &TabsIn<'_>, menu: Rect, acts: &mut Vec<TabAct>, notes: &mut Vec<Note>) {
+    let painter = ui.painter_at(strip);
+    let font = theme::font(size::LABEL);
     let mut x = strip.left() + 4.0;
     if let Some(name) = input.drawing {
         let w = (text_width(ui, name, &font) + 24.0).clamp(TAB_MIN_W, TAB_MAX_W);
@@ -151,7 +160,6 @@ pub fn paint(ui: &mut Ui, strip: Rect, t: &Tokens, input: &TabsIn<'_>) -> (Vec<T
                 }
             }
         });
-    (acts, notes)
 }
 
 /// The shape of a tab: the active one takes the sheet's ground and an accent line, the others the strip's.
@@ -171,5 +179,5 @@ fn paint_tab(ui: &Ui, t: &Tokens, rect: Rect, active: bool, resp: &egui::Respons
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../unit-tests/crates/ui-egui/src/sheet/tabs/tests.rs"]
+mod tests;

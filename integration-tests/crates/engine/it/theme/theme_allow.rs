@@ -6,9 +6,9 @@ use diacraft_doc::{FormulaSlot, Owner};
 use diacraft_engine::{Session, theme};
 use serde_json::{Value, json};
 
-use crate::edit::{doc, drop_shape};
-use crate::odg_build::Dir;
-use crate::{blank_session, check_session, run, snapshot};
+use crate::draw::shapes::edit::{doc, drop_shape};
+use crate::support::odg_build::Dir;
+use crate::{bad_params_msg, blank_session, check_session, run, snapshot};
 
 /// The six locks that Allow Themes sets, in the order of the Protection dialog's boxes (`From theme colors` to `From theme index`) and `LockVariation`.
 const LOCKS: [&str; 6] = ["LockThemeColors", "LockThemeEffects", "LockThemeConnectors", "LockThemeFonts", "LockThemeIndex", "LockVariation"];
@@ -19,7 +19,7 @@ const SELECTORS: [&str; 7] =
 
 // ---- helpers ----------------------------------------------------------------------------------------------------------------------------
 
-/// A drawing with two rectangles P1 and P2 and Tidepool applied, as the census fixture had Ion.
+/// A drawing with two rectangles P1 and P2 and Tidepool applied.
 fn themed_pair() -> (Session, u32, u32) {
     let mut s = blank_session();
     let p1 = drop_shape(&mut s, "rectangle", 3.0, 6.0);
@@ -155,6 +155,7 @@ fn every_theme_command_leaves_a_pinned_shape_as_it_is() {
 }
 
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "the seven guarded locks are exact in f64")]
 fn each_of_the_locks_keeps_the_number_it_guards_even_when_the_others_are_off() {
     // A shape with a number of its own (a shape pasted from a drawing with another theme) keeps it while the matching lock is set, and takes the page's number when it is not.
     let (mut s, ..) = themed_pair();
@@ -335,6 +336,27 @@ fn several_shapes_are_one_step_and_a_shape_with_lock_format_is_passed_over() {
 }
 
 #[test]
+fn ids_given_twice_and_out_of_order_change_each_shape_once_and_a_missing_id_changes_nothing() {
+    let (mut s, p1, p2) = themed_pair();
+    let was = snapshot(&s);
+    let err = s.execute("shape.allow_themes", &json!({"ids": [p2, 999, p1], "page": 1, "allow": false})).unwrap_err();
+    assert_eq!(bad_params_msg(&err), "page 1 has no shape 999");
+    assert_eq!(snapshot(&s), was, "a missing id refuses the call and changes nothing");
+    let r = allow(&mut s, &[p2, p1, p2], false);
+    assert_eq!(r["changed"], 2, "{r}");
+    assert_eq!(undo_len(&s), was.undo_steps + 1, "one step for both shapes");
+    for id in [p1, p2] {
+        for lock in LOCKS {
+            assert_eq!(own(&s, id, lock), Some(("1".to_owned(), false)), "{id}: {lock}");
+        }
+        for name in SELECTORS {
+            assert_eq!(own(&s, id, name).map(|(_, formula)| formula), Some(false), "{id}: {name}");
+        }
+    }
+    assert_eq!(check_session(&s), Ok(()));
+}
+
+#[test]
 fn a_page_with_no_theme_pins_the_shape_to_no_theme() {
     let mut s = blank_session();
     let p = drop_shape(&mut s, "rectangle", 3.0, 3.0);
@@ -436,4 +458,50 @@ fn the_eleven_cells_are_kept_as_constants_by_a_save_in_each_format_and_the_shape
         assert_eq!(look(&mut back, q1), shown, "{ext}: and a theme applied after the reopen leaves it");
         let _ = p2;
     }
+}
+
+/// Ticking Allow Themes again takes the seven numbers away, the formula that names a custom colour set among them: the shape follows its page.
+#[test]
+fn a_shape_ticked_again_on_a_page_with_a_custom_colour_set_holds_no_selector_of_its_own() {
+    let (mut s, p1, _) = themed_pair();
+    let colors = json!({
+        "accent1": "#112233", "accent2": "#223344", "accent3": "#334455", "accent4": "#445566", "accent5": "#556677", "accent6": "#667788",
+        "dark": "#101010", "light": "#fafafa", "background": "#ffffff"
+    });
+    run(&mut s, "theme.colors_new", json!({"name": "Mine", "colors": colors}));
+    for allow in [false, true] {
+        run(&mut s, "shape.allow_themes", json!({"ids": [p1], "allow": allow}));
+    }
+    let held: Vec<&str> = SELECTORS.into_iter().filter(|cell| own(&s, p1, cell).is_some()).collect();
+    assert_eq!(held, Vec::<&str>::new(), "the selectors the shape still holds");
+    run(&mut s, "theme.apply", json!({"theme": "fernwood"}));
+    run(&mut s, "theme.colors_delete", json!({"name": "Mine"}));
+}
+
+/// A group is written itself and its members read its numbers: cleared on a page with no theme, a later theme passes over them too.
+#[test]
+fn the_members_of_a_group_cleared_on_a_page_with_no_theme_keep_their_look_under_a_later_theme() {
+    let mut s = blank_session();
+    let members = [drop_shape(&mut s, "rectangle", 3.0, 6.0), drop_shape(&mut s, "rectangle", 5.0, 6.0)];
+    let group = run(&mut s, "shape.group", json!({"ids": members, "page": 1}))["id"].clone();
+    run(&mut s, "shape.allow_themes", json!({"ids": [group], "allow": false}));
+    let before = members.map(|id| look(&mut s, id));
+    run(&mut s, "theme.apply", json!({"theme": "tidepool"}));
+    assert_eq!(members.map(|id| look(&mut s, id)), before, "the look of the members");
+}
+
+/// A member that holds one of the five scheme cells reads its own, and not its group's: under a cleared group a theme still reaches it.
+#[test]
+fn a_member_with_a_scheme_cell_of_its_own_under_a_cleared_group_follows_the_theme() {
+    let mut s = blank_session();
+    let members = [drop_shape(&mut s, "rectangle", 3.0, 6.0), drop_shape(&mut s, "rectangle", 5.0, 6.0)];
+    let group = run(&mut s, "shape.group", json!({"ids": members, "page": 1}))["id"].clone();
+    run(&mut s, "shape.allow_themes", json!({"ids": [group], "allow": false}));
+    run(&mut s, "sheet.set_cell", json!({"id": members[1], "page": 1, "cell": "ColorSchemeIndex", "formula": "1"}));
+    let before = members.map(|id| look(&mut s, id));
+    run(&mut s, "theme.apply", json!({"theme": "tidepool"}));
+    assert_eq!(look(&mut s, members[0]), before[0], "the member without a cell of its own reads the group's");
+    assert!(links(&s, members[0]).fill.is_none(), "and is linked to no style");
+    assert!(links(&s, members[1]).fill.is_some(), "the member with a cell of its own is linked");
+    assert_ne!(look(&mut s, members[1]), before[1], "and shows the theme");
 }

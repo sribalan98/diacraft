@@ -1,24 +1,26 @@
 //! Why a package is refused, and what was odd about one that was read, as data with a class word a harness compares instead of wording.
 //!
-//! The classes are: the container's (the VSDX reader's `not_zip`, `zip_corrupt`, `path_traversal`,
-//! `invalid_part_name`, `zip_ratio_exceeded`, `part_too_large`, `too_many_parts`, `package_too_large`, `out_of_memory`,
-//! `unsupported_compression`, `duplicate_part`, `xml_malformed`, `xml_entity_refused`, `xml_too_complex`), and ODF's own (`missing_manifest`,
-//! `manifest_malformed`, `not_a_drawing`, `no_drawing_content`, `encrypted_package`). A cap of this crate's passed has a class of its own
-//! ([`LimitKind`]). The warning classes `mimetype_irregular`, `manifest_incomplete` and `manifest_lists_missing_file` are the spec's;
-//! the others are this crate's and say so.
+//! The classes are: the container's (the VSDX reader's) and ODF's own (`missing_manifest`, `manifest_malformed`,
+//! `not_a_drawing`, `no_drawing_content`, `encrypted_package`). A cap of this crate's has a class of its own ([`LimitKind`]). The warning classes
+//! `mimetype_irregular`, `manifest_incomplete` and `manifest_lists_missing_file` are the spec's; the others are this crate's.
 //!
-//! Names, media types and messages come from the file, which is hostile: [`Display`](fmt::Display) escapes them and cuts them short, so an
-//! error shown in a log or a dialog cannot carry control characters or terminal escapes, nor be as long as the file.
+//! Names, media types and messages come from the file, which is hostile: [`Display`](fmt::Display) escapes them and cuts them short, so an error
+//! shown in a log or a dialog cannot carry control characters or terminal escapes, nor be as long as the file.
 
-use std::fmt;
+mod limit_kind;
+mod mimetype_fault;
+mod warning;
+
+pub use limit_kind::LimitKind;
+pub use mimetype_fault::MimetypeFault;
+pub use warning::Warning;
 
 use diacraft_container::{ContainerError, XmlError};
+use std::fmt;
 
 /// The longest piece of the file a message repeats, in characters.
 const MOST_SHOWN: usize = 64;
 
-/// `text` cut to [`MOST_SHOWN`] characters, with `…` when it was cut.
-pub(crate) fn shown(text: &str) -> String {
 /// What a caller shows a person, in three values, as the VSDX reader's `ErrorKind` does: [`OdgError::class`] is for harnesses that compare
 /// words; this is for people.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -150,9 +152,9 @@ impl fmt::Display for OdgError {
         match self {
             OdgError::Container(e) => write!(f, "{e}"),
             OdgError::MissingManifest => write!(f, "this is not an OpenDocument package: it has no META-INF/manifest.xml"),
-            OdgError::ManifestMalformed { detail } => write!(f, "the package's manifest cannot be read: {}", shown(detail).escape_debug()),
+            OdgError::ManifestMalformed { detail } => write!(f, "the package's manifest cannot be read: {}", shown_escaped(detail).escape_debug()),
             OdgError::NotADrawing { media_type } => {
-                write!(f, "this is not a drawing: the package says it is \"{}\"", shown(media_type).escape_debug())
+                write!(f, "this is not a drawing: the package says it is \"{}\"", shown_escaped(media_type).escape_debug())
             }
             OdgError::NoDrawingContent { missing: Missing::ContentPart } => write!(f, "the package holds no drawing: it has no content.xml"),
             OdgError::NoDrawingContent { missing: Missing::DrawingBody } => {
@@ -162,12 +164,12 @@ impl fmt::Display for OdgError {
                 write!(f, "the document holds no drawing: it has no office:body, or its body holds no office:drawing")
             }
             OdgError::UnexpectedFlatRoot { root } => {
-                write!(f, "this XML file is not an OpenDocument drawing: its root is \"{}\", not office:document", shown(root).escape_debug())
+                write!(f, "this XML file is not an OpenDocument drawing: its root is \"{}\", not office:document", shown_escaped(root).escape_debug())
             }
             OdgError::EncryptedPackage => {
                 write!(f, "the drawing is password-protected, and DiaCraft cannot open protected drawings yet")
             }
-            OdgError::Xml { part, error } => write!(f, "\"{}\": {error}", shown(part).escape_debug()),
+            OdgError::Xml { part, error } => write!(f, "\"{}\": {error}", shown_escaped(part).escape_debug()),
             OdgError::Limit { kind, max } => write!(f, "the package holds more than {max} {}", kind.what()),
             OdgError::CompareCopies { max } => write!(
                 f,
@@ -191,13 +193,8 @@ impl std::error::Error for OdgError {
     }
 }
 
-/// Why a package's `mimetype` is not what R2 asks of it. A package with any of these is read, with one [`Warning::MimetypeIrregular`].
-            Warning::ManifestIncomplete { name } => write!(f, "the manifest does not list \"{}\"", shown(name).escape_debug()),
-                write!(f, "the manifest lists \"{}\", which the package does not have", shown(path).escape_debug())
-                write!(f, "the manifest lists \"{}\" twice: the first row is used", shown(path).escape_debug())
-                write!(f, "\"{}\" was not looked through for macros: {class}", shown(part).escape_debug())
-            }
-        }
+/// `text` cut to [`MOST_SHOWN`] characters, with `…` when it was cut; control characters stay for the caller to escape.
+pub(crate) fn shown_escaped(text: &str) -> String {
     let mut out: String = text.chars().take(MOST_SHOWN).collect();
     if text.chars().nth(MOST_SHOWN).is_some() {
         out.push('…');
@@ -209,8 +206,5 @@ fn xml_kind(error: &XmlError) -> ErrorKind {
     match error {
         XmlError::Malformed { .. } | XmlError::EntityRefused { .. } => ErrorKind::Damaged,
         XmlError::TooDeep { .. } | XmlError::TooManyNodes { .. } | XmlError::AttributeTooLarge { .. } => ErrorKind::TooBig,
-    }
-}
-
     }
 }

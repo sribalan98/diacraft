@@ -1,15 +1,13 @@
-//! Vertical text in the bytes of a VSDX file. A text sample that the program wrote with `TextDirection` 1 read as 0 in the reference application, so these
-//! tests read the bytes each writer gives for `text.format` with `vertical` and say what the specification says of the cell:
+//! Vertical text in the bytes of a VSDX file: each writer's bytes for `text.format` with `vertical`, held to what the specification says of the cell.
+//! `TextDirection` is a cell of the **Text Block Format** group, which is no section: it stands **directly under the shape**, among the shape's other
+//! cells and before its sections and its text. It is a `vScalar` holding a whole number with **no unit**,
+//! and the shape's own cell is local, so it wins over the style and the master by the local rule: the cell
+//! holds **`V` and no `F`**, a local constant, and the root style's own cell (0) and the master's are left as they are.
+//! `VerticalAlign`, the group's other cell a command writes, is written the same way.
 //!
-//! * `TextDirection` is a cell of the **Text Block Format** group, which is no section: it stands **directly under the shape**, among the shape's other cells and before its
-//!   sections and its text;
-//! * it is a `vScalar` holding a whole number with **no unit**, and the shape's own cell is local, so it wins over the style and the master by the local
-//!   rule: the cell holds **`V` and no `F`**, which is a local constant, and the root style's own cell (0)
-//!   and the master's are left as they are;
-//! * the other cells of the group that a command writes (`VerticalAlign`, the only one) are written the same way.
-//!
-//! Each of the writers is read: a new drawing, a drawing opened from `.diacraft` (the model writer), a drawing opened from an `.odg` and saved as a VSDX file, and a VSDX file
-//! saved over itself (the splice writer), for a shape that has no master (a text box) and for an instance of a master. Every input is built in code.
+//! Each writer is read: a new drawing, a drawing opened from `.diacraft` (the model writer), a drawing opened from an `.odg` and saved as a VSDX
+//! file, and a VSDX file saved over itself (the splice writer), for a shape with no master (a text box) and for an instance of a master. Every input
+//! is built in code.
 
 use diacraft_engine::Session;
 use diacraft_opc::xml::{self, El, Node};
@@ -17,8 +15,8 @@ use diacraft_opc::{Limits, Package};
 use diacraft_testkit::package::{MasterSpec, PageSpec, VsdxBuilder, shape, shape_with};
 use serde_json::{Value, json};
 
-use crate::edit::drop_shape;
-use crate::odg_build::{Dir, Drawing, open_drawing, rect};
+use crate::draw::shapes::edit::drop_shape;
+use crate::support::odg_build::{Dir, Drawing, open_drawing, rect};
 use crate::{blank_session, run};
 
 /// How the part that holds the first page of a VSDX package ends.
@@ -102,7 +100,7 @@ fn vertical(s: &mut Session, id: u32, on: bool) {
 /// A new drawing of a text box (no master) with text, and an instance of a master, each given vertical text: → (the session, the box, the instance).
 fn drawn() -> (Session, u32, u32) {
     let mut s = blank_session();
-    let text_box = run(&mut s, "text.box", json!({"page": 1, "x": 3, "y": 6, "text": "Hello"}))["id"].as_u64().unwrap() as u32;
+    let text_box = u32::try_from(run(&mut s, "text.box", json!({"page": 1, "x": 3, "y": 6, "text": "Hello"}))["id"].as_u64().unwrap()).unwrap();
     let instance = drop_shape(&mut s, "rectangle", 3.0, 4.0);
     run(&mut s, "shape.set_text", json!({ "id": instance, "text": "hello world" }));
     vertical(&mut s, text_box, true);

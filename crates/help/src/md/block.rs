@@ -1,3 +1,6 @@
+//! A block of a topic.
+
+use super::Span;
 
 /// A block of a topic.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -63,6 +66,7 @@ pub struct Text {
     /// The line of the file the text starts at (0 for a text made by hand).
     pub line: usize,
 }
+
 /// One item of a list, and the list nested in it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Item {
@@ -80,6 +84,7 @@ pub struct List {
     /// The items.
     pub items: Vec<Item>,
 }
+
 impl Block {
     /// Every run of text of the block, in order: a heading's, a paragraph's, each item's and nested item's, a note's, the cells of a table. Code and pictures have none.
     pub fn texts(&self) -> Vec<&Text> {
@@ -101,4 +106,3 @@ impl Block {
         out
     }
 }
-

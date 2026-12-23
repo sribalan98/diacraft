@@ -1,4 +1,10 @@
-/// Why a picture was refused: a cap of it would pass. [`Refusal::words`] are the spec's.
+//! Refusals of pictures past a cap.
+
+use std::fmt;
+
+use crate::limits::{self, MAX_INCHES};
+
+/// Why a picture was refused: a cap of the writer it would pass. [`Refusal::words`] are the spec's.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Refusal {
     /// The file would pass this many bytes.
@@ -69,3 +75,7 @@ fn inches(v: f64) -> String {
     let s = s.trim_end_matches('0').trim_end_matches('.');
     s.to_owned()
 }
+
+#[cfg(test)]
+#[path = "../../../unit-tests/crates/emf/src/refusal/tests.rs"]
+mod tests;

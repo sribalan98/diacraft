@@ -41,11 +41,11 @@ DiaCraft's website has five short guides, each a walk through one job from start
 
 ## Try it in a browser {#browser}
 
-The [web app](https://diacraft.app) is DiaCraft in a browser tab, with nothing to install. Your drawings stay on your own computer: the page keeps a drawing while you work, and a save downloads the file or, in a browser that allows it, writes the file you chose.
+The [web app](https://diacraft.app) is DiaCraft in a browser tab, with nothing to install. Your drawings stay on your own computer. The page keeps a drawing while you work. A save downloads the file or, in a browser that allows it, writes the file you chose.
 
 ## Keys and commands {#keys}
 
-[Keyboard shortcuts](topic:keyboard-shortcuts) lists every key of your system, and [All commands](topic:all-commands) lists every command with its tab and its key.
+To work faster, keep [Keyboard shortcuts](topic:keyboard-shortcuts) at hand. When you know a command's name but not where it is, look it up in [All commands](topic:all-commands).
 
 ## What is new {#new}
 

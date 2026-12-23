@@ -1,6 +1,6 @@
 //! **In the readers of the edit commands**: a `THEMEVAL` call that a shape takes from its master answers with
 //! the shape's own Quick Style cells in the ShapeSheet view (`sheet.cell`), in what the formatting controls say (`shape.formatting`) and in the reader the commands
-//! use (`draw::worked::Worked`), as in the picture (`crates/render/tests/it/theme_bare.rs`). A call that gets no answer leaves the value the master saved: it is
+//! use (`draw::worked::Worked`), as in the picture (`integration-tests/crates/render/it/cells/style/theme_bare.rs`). A call that gets no answer leaves the value the master saved: it is
 //! not read as a cell that holds nothing.
 
 use std::sync::Arc;

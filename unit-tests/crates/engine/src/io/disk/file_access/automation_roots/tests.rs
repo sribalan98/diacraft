@@ -1,3 +1,14 @@
+//! The automation roots: what a root grants, what resolves where, and the work a hostile path costs (counted, not timed).
+//!
+//! Tests may unwrap and panic: a failing assertion is the point of a test.
+
+use super::*;
+
+use std::path::{Path, PathBuf};
+
+use super::super::tests::Tree;
+
+#[test]
 fn the_answer_is_the_real_path_to_use() {
     let t = Tree::new();
     let real = t.read("in/sub/../a.vsdx").unwrap();
@@ -58,6 +69,7 @@ fn only_a_drive_letter_ignores_case_in_a_component() {
     assert!(same_component_with(a[0], b[0], false));
 }
 
+#[test]
 fn roots_are_checked_when_they_are_given() {
     let t = Tree::new();
     let e = AutomationRoots::new(&[&t.p("nope")], &[]).unwrap_err();
@@ -99,4 +111,3 @@ fn the_roots_are_told_in_words_and_as_json() {
     assert!(json["read"][0].as_str().unwrap().ends_with("in"), "{json}");
     assert_eq!(t.roots.read_roots(), shown_in.read_roots());
 }
-

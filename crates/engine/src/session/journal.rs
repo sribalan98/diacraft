@@ -2,7 +2,7 @@
 //!
 //! It is bounded in what it holds in memory, not only in what it shows: by a number of entries
 //! ([`JOURNAL_LIMIT`]) and by an estimate of their memory ([`JOURNAL_MAX_BYTES`], with the leaves of the maps
-//! under the objects counted: see [`entry_bytes`]). [`Journal::held_len`] and [`Journal::held_bytes`] report
+//! under the objects counted: see [`entry_bytes`]). `Journal::held_len` and [`Journal::held_bytes`] report
 //! what is held, so a test can see that the trims really run.
 
 use serde_json::Value;
@@ -17,8 +17,8 @@ pub const JOURNAL_SLACK: usize = 1_000;
 /// The most memory the entries are allowed, by estimate: a legal batch of 256 `comment.author` calls with
 /// 255-character names is about 275 KB of params, so the entry count alone would allow about 3 GB. The estimate counts the
 /// leaves of the maps under the objects. In a release build the resident memory of the entries was 0.94 to 0.99 of it for
-/// batches with long names, batches with one-letter names, batches of steps with no params and single commands (measured
-///); before the leaves were counted it was 1.8 to 6.2 times the estimate (6.2 for 256 steps of `{"command": "page.add"}`).
+/// batches with long names, batches with one-letter names, batches of steps with no params and single commands (measured);
+/// without the leaves counted, the memory is 1.8 to 6.2 times the estimate (6.2 for 256 steps of `{"command": "page.add"}`).
 pub const JOURNAL_MAX_BYTES: usize = 64 * 1024 * 1024;
 
 /// What a [`serde_json::Value`] node takes before what it points to.
@@ -109,16 +109,13 @@ impl Journal {
         self.entries.get(self.entries.len().saturating_sub(self.max_entries)..).unwrap_or_default()
     }
 
-    /// How many entries are held in memory: [`Journal::entries`] shows at most the limit of them.
-    pub fn held_len(&self) -> usize {
-        self.entries.len()
-    }
-
     /// The estimated size of the entries held in memory: at most the budget, unless the only entry held
     /// is larger than it.
     pub fn held_bytes(&self) -> usize {
         self.bytes
     }
+}
+
 impl Default for Journal {
     fn default() -> Self {
         Journal::new()
@@ -175,4 +172,6 @@ pub fn entry_bytes(id: &str, params: &Value, cap: usize) -> usize {
     total
 }
 
-}
+#[cfg(any(test, feature = "test-support"))]
+#[path = "../../../../unit-tests/crates/engine/src/session/journal/seams.rs"]
+mod seams;

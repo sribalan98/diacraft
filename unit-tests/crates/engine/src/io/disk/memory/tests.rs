@@ -1,5 +1,43 @@
+use super::seams::{set_read_wait, when_room_given_back};
+use super::*;
+
+use std::sync::OnceLock;
 
 // Each test counts on a ledger of its own: the process's is shared with every other test of the binary, which holds and releases at the same time.
+
+/// A clock that a test moves by hand, for a ledger of its own: a fixed start plus what the test moved it, and it counts its readings (each look a waiting read takes reads it once).
+struct HandClock {
+    start: OnceLock<Instant>,
+    moved_ms: AtomicU64,
+    readings: AtomicU64,
+}
+
+impl HandClock {
+    const fn new() -> HandClock {
+        HandClock { start: OnceLock::new(), moved_ms: AtomicU64::new(0), readings: AtomicU64::new(0) }
+    }
+
+    fn read(&self) -> Instant {
+        self.readings.fetch_add(1, Ordering::SeqCst);
+        *self.start.get_or_init(Instant::now) + Duration::from_millis(self.moved_ms.load(Ordering::SeqCst))
+    }
+
+    fn advance(&self, by: Duration) {
+        self.moved_ms.fetch_add(u64::try_from(by.as_millis()).unwrap(), Ordering::SeqCst);
+    }
+
+    fn readings(&self) -> u64 {
+        self.readings.load(Ordering::SeqCst)
+    }
+}
+
+/// Waits until a read waits on `ledger`, and checks that it reads the time from the hand clock: a ledger that did not would wait in real time.
+fn until_a_read_waits(ledger: &Ledger, clock: &HandClock) {
+    while ledger.waiting() == 0 {
+        std::thread::yield_now();
+    }
+    assert!(clock.readings() > 0, "the wait reads the clock it was given");
+}
 
 #[test]
 fn a_hold_adds_its_bytes_and_gives_them_back_when_it_is_dropped() {
@@ -94,6 +132,10 @@ fn the_total_neither_wraps_nor_goes_under_nothing() {
     drop(a);
     assert_eq!(LEDGER.total(), 0, "and a total that was cut at the most is never given back more than it has");
 }
+
+// ---------------------------------------------------------------------------------------------------------------------------------- the reservation of a read in flight
+
+/// The probe of a test (`when_room_given_back`) is called in its own thread each time a read's room is given back, after the ledger has it back, and for nothing else: not for a hold of a
 /// drawing, not for a reservation of nothing, not in another thread, and not once `run` is over.
 #[test]
 fn the_probe_of_a_test_is_called_when_a_read_gives_its_room_back_and_for_nothing_else() {
@@ -133,6 +175,7 @@ fn a_reservation_takes_what_is_left_of_the_budget_and_a_second_finds_nothing_unt
     let first = Reservation::on(&LEDGER, 10_000);
     assert_eq!((first.bytes(), first.beside(), first.beside_reads()), (9_000, 1_000, 0));
     assert_eq!(LEDGER.held(), 1_000, "what is held is what the drawings hold, and the reservation is not in it");
+    assert_eq!((LEDGER.total(), LEDGER.reserved()), (10_000, 9_000), "the reservation is in the total, and is told apart from what a drawing holds");
     // A read that is running at the same moment is given nothing, and says that a read is running.
     let second = Reservation::on(&LEDGER, 10_000);
     assert_eq!((second.bytes(), second.beside(), second.beside_reads()), (0, 10_000, 9_000));
@@ -219,6 +262,13 @@ fn a_reservation_that_waits_is_given_the_room_when_the_read_that_holds_it_ends()
 
 #[test]
 fn a_reservation_that_waits_gives_up_when_the_wait_ends_and_the_room_is_still_held() {
+    static CLOCK: HandClock = HandClock::new();
+    static LEDGER: Ledger = Ledger::timed(|| CLOCK.read());
+    let running = Reservation::on(&LEDGER, 10_000);
+    let waiter = std::thread::spawn(|| Reservation::waiting(&LEDGER, 10_000, Duration::from_secs(600)));
+    until_a_read_waits(&LEDGER, &CLOCK);
+    CLOCK.advance(Duration::from_secs(600));
+    let none = waiter.join().unwrap();
     assert_eq!((none.bytes(), none.beside(), none.beside_reads()), (0, 10_000, 10_000), "nothing was taken, and it says a read holds the room");
     assert_eq!(LEDGER.waiting(), 0);
     drop((none, running));
@@ -265,10 +315,20 @@ fn readers_that_wait_for_each_other_never_share_the_room_and_every_one_is_given_
 
 #[test]
 fn a_waiter_takes_no_part_of_the_room_a_drawing_gives_back_while_a_read_still_holds_the_budget() {
+    // A drawing that is closed while a read waits gives part of the budget back, and the read that holds the rest has not ended. A waiter that took
+    // that part would be given too little, and refused at once where main opens the file.
+    static CLOCK: HandClock = HandClock::new();
+    static LEDGER: Ledger = Ledger::timed(|| CLOCK.read());
     let drawing = Hold::on(&LEDGER, 4_000);
     let running = Reservation::on(&LEDGER, 10_000);
     assert_eq!(running.bytes(), 6_000);
     let waiter = std::thread::spawn(|| Reservation::waiting(&LEDGER, 10_000, std::time::Duration::from_secs(600)));
+    until_a_read_waits(&LEDGER, &CLOCK);
+    drop(drawing);
+    // The waiter is given every chance to take what is free: it looks again every `POLL` and reads the clock at each look, and one that took it would have stopped waiting.
+    let seen = CLOCK.readings();
+    while LEDGER.waiting() == 1 && CLOCK.readings() < seen + 3 {
+        std::thread::yield_now();
     }
     assert_eq!(LEDGER.waiting(), 1, "it is waiting still");
     assert_eq!((LEDGER.total(), LEDGER.reserved()), (6_000, 6_000), "and has taken nothing of the 4,000 that are free");
@@ -280,9 +340,15 @@ fn a_waiter_takes_no_part_of_the_room_a_drawing_gives_back_while_a_read_still_ho
 
 #[test]
 fn a_waiter_whose_wait_is_over_takes_what_there_is_and_says_a_read_holds_the_rest() {
+    static CLOCK: HandClock = HandClock::new();
+    static LEDGER: Ledger = Ledger::timed(|| CLOCK.read());
     let drawing = Hold::on(&LEDGER, 4_000);
     let running = Reservation::on(&LEDGER, 10_000);
     drop(drawing);
+    let waiter = std::thread::spawn(|| Reservation::waiting(&LEDGER, 10_000, Duration::from_secs(600)));
+    until_a_read_waits(&LEDGER, &CLOCK);
+    CLOCK.advance(Duration::from_secs(600));
+    let got = waiter.join().unwrap();
     assert_eq!((got.bytes(), got.beside(), got.beside_reads()), (4_000, 6_000, 6_000));
     drop((got, running));
     assert_eq!((LEDGER.total(), LEDGER.reserved(), LEDGER.waiting()), (0, 0, 0));
@@ -332,11 +398,13 @@ fn a_brief_reservation_is_given_a_slice_beside_a_read_that_holds_the_budget_one_
 #[test]
 fn a_brief_reservation_is_given_no_slice_when_drawings_hold_the_budget_and_no_read_runs() {
     // A slice is room beside a read that holds the budget. Drawings that hold the budget, and no read running, leave nothing for a read and no slice: the slice would be room beside
+    // nothing, on top of a budget that is held.
     static LEDGER: Ledger = Ledger::new();
     const BUDGET: u64 = 10 * SLICE_BYTES;
     let drawings = Hold::on(&LEDGER, BUDGET);
     let brief = Reservation::brief(&LEDGER, BUDGET);
     assert_eq!((brief.bytes(), brief.beside(), brief.beside_reads()), (0, BUDGET, 0));
+    assert_eq!((LEDGER.total(), LEDGER.reserved(), LEDGER.slice.load(Ordering::Acquire)), (BUDGET, 0, 0), "nothing was taken, and no slice is out");
     let past = Hold::on(&LEDGER, 3 * SLICE_BYTES);
     let brief_past = Reservation::brief(&LEDGER, BUDGET);
     assert_eq!(brief_past.bytes(), 0, "drawings past the budget leave nothing either");

@@ -1,13 +1,34 @@
+//! The `Layer` section of one page's sheet.
+
+use std::collections::HashMap;
+
+use diacraft_doc::{CellAddr, CellName, RowKey, SectionKey, SheetRef};
+
+use crate::cells::read::{Cx, Val};
+
+use super::{LayerColour, Verdict};
+
+#[derive(Clone, Debug)]
+struct LayerRow {
     visible: bool,
     /// `Print`: shapes on the layer go to paper. A missing cell reads 1.
     print: bool,
     colour: Option<LayerColour>,
 }
 
-/// The `Layer` section of one page's (or master's) sheet.
+/// The `Layer` section of one page's sheet.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct LayerTable {
-    /// The table of the sheet `at`: a page's or a master's. A sheet with no `Layer` section has an empty table.
+    rows: HashMap<u32, LayerRow>,
+}
+
+impl LayerTable {
+    /// How many rows the `Layer` section of `at` holds on its layers, before they are merged: what a frame charges before it reads the table.
+    pub(crate) fn rows_at(cx: &Cx<'_, '_>, at: &SheetRef) -> u64 {
+        cx.res.rows_held(at, &SectionKey::new("Layer", None)).unwrap_or(0) as u64
+    }
+
+    /// The table of the sheet `at`, a page's. A sheet with no `Layer` section has an empty table.
     pub(crate) fn read(cx: &Cx<'_, '_>, at: &SheetRef) -> LayerTable {
         let key = SectionKey::new("Layer", None);
         let mut table = LayerTable::default();
@@ -28,22 +49,19 @@ pub(crate) struct LayerTable {
                 Val::Missing | Val::Text(_) => None,
                 _ => cx.colour_at(at, &cell("Color")).map(|color| LayerColour { color, trans: cx.num_at(at, &cell("ColorTrans"), 0.0) }),
             };
-            let name_univ = cx.text_at(at, &cell("NameUniv")).filter(|n| !n.is_empty());
             // A row with a `Status` of 1 or 2 and no name is the place a removed layer left: it keeps its number, and a list that names
             // only it names no layer.
             let vacant = matches!(cx.num_at(at, &cell("Status"), 0.0) as i64, 1 | 2) && cx.text_at(at, &cell("Name")).is_none_or(|n| n.is_empty());
             if vacant {
                 continue;
             }
-            table.rows.insert(ix, LayerRow { visible, print, colour, name_univ });
+            table.rows.insert(ix, LayerRow { visible, print, colour });
         }
         table
     }
 
     pub(crate) fn is_empty(&self) -> bool {
         self.rows.is_empty()
-    }
-
     }
 
     /// What the list `members` (row numbers of this table) makes of a shape. On screen a shape is drawn when a listed layer is visible; on
@@ -63,4 +81,3 @@ pub(crate) struct LayerTable {
         Verdict { drawn, colour }
     }
 }
-

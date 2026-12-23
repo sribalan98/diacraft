@@ -1,17 +1,10 @@
-//! A data graphic as a page holds it (the owner's rulings of 2026-12-11): the rows of the shape that
-//! has one (its **host**), which shapes are its **members**, the page's `Data Graphic` layer and the master of the border.
+//! A data graphic as a page holds it: the rows of the shape that has one (its **host**), which shapes are its **members**, the page's `Data Graphic`
+//! layer and the master of the border.
 //!
-//! * A host names its definition in `User.visDGDisplayFormat` by a `USE` of the definition master's `UniqueID` in braces; a name in quotes is read too. The
-//!   braced `UniqueID` is matched in any letter case, a name by the master's `NameU` and then its `Name`, in any letter case. A host that names no definition master of the drawing has none
-//!   It also says the definition's default position in `User.visDGDefaultPos`.
-//! * A host's members are its direct members that hold `visDGCalloutItem`, their own or that of their style's master. They are tied to the definition's members
-//!   by their order: no row of a member on the page says which item it draws.
-//! * The owner's ruling of 2026-12-11. Every member, and every shape inside it, is on the page's layer `Data Graphic` and on no other. The layer is made, as any new
-//!   layer is, when the first member is drawn on a page that has none of that name; one that is there is used as it is.
-//! * The border is an instance of a hidden master `Border rectangle`, one for the drawing, whose one shape says `visDGMinBorderSize`; where another master has
-//!   that name it takes the name with the lowest free number from 2 after it.
-//! * Census. A member at an outside place stands the page's `User.msvDGCalloutGap` from its shape, its pins referring to that row; the row is
-//!   written on the page with the first member that needs it (`callout_gap`).
+//! The rules are in `docs/commands/data.md`, "Data graphics on shapes": how a host names its definition, which members are its own and
+//! how they are tied to the items, the layer, the master of the border, and the gap of a member at an outside
+//! place, which `callout_gap` writes on the page with the first member that needs it. A host also says the definition's default position
+//! in `User.visDGDefaultPos`.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -75,7 +68,8 @@ impl<'d> Definitions<'d> {
         found
     }
 
-    /// The definition master the host `shape` names; `None` for a shape that names none, or one the drawing has not.
+    /// The definition master the host `shape` names: a `UniqueID` in braces, matched in any letter case, or a name in quotes, matched
+    /// with the masters' `NameU` and then their `Name`, in any letter case. `None` for a shape that names none, or one the drawing has not.
     pub(super) fn named_by(&self, shape: &Shape) -> Option<&'d Master> {
         match reference(shape)? {
             Reference::Id(id) => self.by_id.get(&id).copied(),
@@ -89,7 +83,8 @@ fn guid_key(id: &str) -> String {
     id.trim().trim_start_matches('{').trim_end_matches('}').to_ascii_lowercase()
 }
 
-fn user_cell<'a>(shape: &'a Shape, row: &str) -> Option<&'a Cell> {
+/// The `Value` of the `User` row `row` of `shape`; a deleted row reads as none.
+pub(super) fn user_cell<'a>(shape: &'a Shape, row: &str) -> Option<&'a Cell> {
     let held = shape.sheet.section(&SectionKey::new("User", None))?.row(&RowKey::name(row))?;
     (!held.del).then_some(())?;
     held.cells.get("Value")
@@ -242,12 +237,17 @@ pub(super) fn callout_gap(doc: &mut Document, page: u32) -> Result<f64, Problem>
 
 // ---- the layer -----------------------------------------------------------------------------------------------------------------
 
-/// The number of the page's layer `Data Graphic`, which is made with a new layer's settings where the page has none.
-pub(super) fn data_layer(doc: &mut Document, page: u32) -> Result<u32, Problem> {
+/// The number of the page's layer of data graphics, when it has one.
+pub(super) fn find_data_layer(doc: &Document, page: u32) -> Result<Option<u32>, Problem> {
     let all = layers::read_layers(doc, page)?;
     let found = all.iter().find(|l| l.name.trim() == LAYER).or_else(|| all.iter().find(|l| l.name_univ.trim() == LAYER));
-    match found {
-        Some(layer) => Ok(layer.ix),
+    Ok(found.map(|layer| layer.ix))
+}
+
+/// The number of the page's layer `Data Graphic`, which is made with a new layer's settings where the page has none.
+pub(super) fn data_layer(doc: &mut Document, page: u32) -> Result<u32, Problem> {
+    match find_data_layer(doc, page)? {
+        Some(ix) => Ok(ix),
         None => layers::add_layer(doc, page, &layers::Settings { name: Some(LAYER.to_owned()), ..layers::Settings::default() }),
     }
 }
@@ -346,31 +346,9 @@ fn free_name(doc: &Document, wanted: &str) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-        for text in [
-            "",
-            "{}",
-            "0F1E2D3C-4B5A-6978-8796-A5B4C3D2E1F0",
-            "{0F1E2D3C4B5A-6978-8796-A5B4C3D2E1F0}",
-            "{0F1E2D3C-4B5A-6978-8796-A5B4C3D2E1FG}",
-            "{é}",
-        ] {
-}
+#[path = "../../../../../unit-tests/crates/engine/src/draw/data_graphic/page/tests.rs"]
+mod tests;
 
 #[cfg(kani)]
-mod kani_proofs {
-    //! Kani harnesses of how a host's `USE` names its definition by `UniqueID`.
-    //!
-    //! * `only_the_whole_braced_guid_of_a_text_is_one`: of any part of a `UniqueID` in two pairs of braces, only the one in one pair is one.
-    //!
-    //! Called: `is_braced_guid`.
-    //!
-    //! **Not proved here:**
-    //! * that one character of a braced `UniqueID` changed to any byte leaves one exactly when the character is a brace at the ends, a hyphen at a place of the hyphens and a
-    //!   hexadecimal digit elsewhere: past 600 s with the place symbolic over all 38, and past 600 s at a fixed place too (the 38-byte text is checked as UTF-8 and walked
-    //!   character by character with one symbolic byte). Its unit test `a_unique_id_in_braces_is_told_from_any_other_text` holds examples;
-    //! * that two ids that differ only in the case of letters give one key, which has no capital letter (`guid_key`): proved over five symbolic characters in 293 s and over
-    //!   four in 353 s, too near or past the 300 s `cargo xtask kani` gives a harness, so taken out. The same unit test holds an example.
-}
+#[path = "../../../../../kani-tests/crates/engine/src/draw/data_graphic/page/kani_proofs.rs"]
+mod kani_proofs;

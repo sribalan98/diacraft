@@ -6,7 +6,7 @@ use diacraft_engine::doc::bevel as table;
 use diacraft_engine::formatting::bevel_type;
 use egui::{Color32, CornerRadius, Mesh, Painter, Pos2, Rect, Shape, Stroke, pos2, vec2};
 
-use crate::theme::{Tokens, effect_art};
+use crate::window::theme::{Tokens, effect_art};
 
 /// The share of a tile's width and height that a bevel's edge is drawn across.
 const EDGE_ACROSS: f32 = 0.62;
@@ -269,5 +269,5 @@ pub(super) fn nudge(painter: &Painter, rect: Rect, face: Face, ink: Color32) {
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../unit-tests/crates/ui-egui/src/panes/effect_art/tests.rs"]
+mod tests;

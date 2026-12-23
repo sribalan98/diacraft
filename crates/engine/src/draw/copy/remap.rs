@@ -1,86 +1,79 @@
-//! Giving a copy the `ID`s of its own in the formulas that name shapes.
+//! Giving a copy the `ID`s of its own in the formulas that name shapes (`docs/commands/clipboard.md` "Formulas in a copy").
 //!
-//! A copy has new `ID`s, and a formula in a copy that names a shape that was copied with it must name the copy: a connector's
-//! `PAR(PNT(Sheet.4!Connections.X1,...))`, its `BegTrigger` `_XFTRIGGER(Sheet.4!EventXFMod)`, a cell that reads `Sheet.4!Width`.
-//! (ours; `Sheet.<id>` reaches a shape of the page by its `ID`): every `Sheet.<id>!` in the formula of a cell of a
-//! copy, whose `<id>` is the `ID` of a shape copied, becomes `Sheet.<new>!`. **So does `<stem>.<id>!` where it names a shape copied that has no name of its own**, an instance read by
-//! its master's stem and its `ID` (`Disc.7!`): the copy has the `ID` of its own, and the text would read the original ([`remap_instances`]). Otherwise no formula text is changed in a name: a reference by name
-//! (`Process!Width`) is a reference to a peer by `NameU` and is kept as it is, so it goes on naming what it named (the first peer of that name); a
-//! `Sheet.<id>` that follows another qualifier (`Pages[Site-2]!Sheet.9!EndY`) is on another page and is kept; and text inside a string or a quoted
-//! name is not a reference. The rest of the formula is kept character for character. A reference to a shape not copied stays with the original on
-//! the page the shapes were copied from; **on another page** it would reach whatever shape has that `ID` there, so such a cell is made the
-//! constant of its cached value: the formula goes (a `GUARD` with it) and so does the cached error, and a cell with no cached value is left as it is.
+//! Every `Sheet.<id>!` in a copy's formula whose `<id>` is a shape copied becomes `Sheet.<new>!`, and so does a `<stem>.<id>!` that names a shape
+//! copied with no name of its own ([`remap_instances`]). A reference by name, a `Sheet.<id>` after another qualifier and text in a string or a quoted
+//! name are kept, as is the rest of the formula, character for character. The references are the ones the formula parser reads ([`chains_of`]), so a
+//! name that ends in `Sheet.<id>` is a name, and a formula the parser does not read is kept as it is. On another page a reference to a shape not copied
+//! would reach another shape, so that cell is made the constant of its cached value, its `GUARD` and cached error going with the formula; a cell
+//! with no cached value is left as it is.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use diacraft_doc::{Cell, CellAddr, FormulaSlot, Sheet};
-use diacraft_formula::Qualifier;
+use diacraft_doc::{Cell, CellAddr, FormulaSlot, Rebind, Resolved, Resolver, Sheet};
+use diacraft_formula::{PathQualifier, QualifierChain, Segment};
 use diacraft_sort::SharedSort as _;
 
 /// The longest `ID` in digits (`u32::MAX` has ten).
 const MAX_DIGITS: usize = 10;
 
-/// Whether the byte can be part of a name: a letter, a digit or `_`.
-fn is_name_byte(b: u8) -> bool {
-    b.is_ascii_alphanumeric() || b == b'_'
+/// The qualifiers before each reference and call of a formula, as the parser reads it; none for a formula that does not parse.
+pub(crate) fn chains_of(source: &str) -> Vec<QualifierChain> {
+    crate::tally::draw::formula_parsed();
+    diacraft_formula::qualifier_chains(source).unwrap_or_default()
 }
 
-/// Whether a `Sheet.` that starts at `at` starts a qualifier: nothing before it joins it to a name or to another qualifier.
-fn starts_qualifier(bytes: &[u8], at: usize) -> bool {
-    match at.checked_sub(1).and_then(|before| bytes.get(before)) {
-        None => true,
-        Some(b) => !(is_name_byte(*b) || matches!(b, b'.' | b'!' | b'[' | b']' | b'\'' | b'"')),
+/// Whether the text can hold a `Sheet.<id>!`: a `!` and the word "sheet" in any case. Only such a formula is given to the parser.
+pub(crate) fn may_name_a_sheet(source: &str) -> bool {
+    source.contains('!') && source.as_bytes().windows(b"sheet".len()).any(|word| word.eq_ignore_ascii_case(b"sheet"))
+}
+
+/// The `ID` of a qualifier `Sheet.<id>`, with where its digits sit in `source`, the text it was read from: the word "Sheet" in any case, then one to ten
+/// digits, neither with a row number. `None` for any other qualifier.
+pub(crate) fn sheet_id(source: &str, qualifier: &PathQualifier) -> Option<(usize, usize, u32)> {
+    let ([word, number], [_, place]) = (qualifier.path.as_slice(), qualifier.segments.as_slice()) else { return None };
+    let digits: &str = &number.name;
+    if !word.name.eq_ignore_ascii_case("sheet") || word.index.is_some() || number.index.is_some() {
+        return None;
     }
+    if !(1..=MAX_DIGITS).contains(&digits.len()) || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    // A quoted name holds its digits one byte in.
+    let start = place.name.start + usize::from(source.get(place.name.clone())?.starts_with('\''));
+    Some((start, start + digits.len(), digits.parse().ok()?))
 }
 
-/// The `Sheet.<id>!` references in a formula that name a shape of the page the formula is on: where the digits start and end, and the `ID`. Not the
-/// ones in a string or a quoted name, nor one that follows another qualifier or a name.
+/// The `Sheet.<id>!` references in a formula that name a shape of the page the formula is on, before a cell and before a call alike, in the order of the
+/// text: where the digits start and end, and the `ID`. Only the first qualifier of a chain does: one after another qualifier is read on the sheet that
+/// one names. Not the ones in a string or a quoted name, and none for a formula that does not parse.
 pub(crate) fn sheet_refs(source: &str) -> Vec<(usize, usize, u32)> {
-    let bytes = source.as_bytes();
-    let mut out: Vec<(usize, usize, u32)> = Vec::new();
-    let (mut i, mut in_text, mut in_name) = (0_usize, false, false);
-    while let Some(&b) = bytes.get(i) {
-        match b {
-            b'"' if !in_name => in_text = !in_text,
-            b'\'' if !in_text => in_name = !in_name,
-            b'S' | b's' if !in_text && !in_name && starts_qualifier(bytes, i) => {
-                let digits_at = i + "Sheet.".len();
-                if bytes.get(i..digits_at).is_some_and(|word| word.eq_ignore_ascii_case(b"sheet.")) {
-                    let digits = bytes.get(digits_at..).map_or(0, |rest| rest.iter().take_while(|d| d.is_ascii_digit()).count());
-                    let end = digits_at + digits;
-                    let id = source.get(digits_at..end).filter(|_| (1..=MAX_DIGITS).contains(&digits)).and_then(|text| text.parse::<u32>().ok());
-                    if let (Some(id), Some(&b'!')) = (id, bytes.get(end)) {
-                        out.push((digits_at, end, id));
-                        i = end;
-                        continue;
-                    }
-                }
-            }
-            _ => {}
-        }
-        i += 1;
+    if !may_name_a_sheet(source) {
+        return Vec::new();
     }
-    out
+    chains_of(source).iter().filter_map(|chain| sheet_id(source, chain.first()?.as_ref()?)).collect()
 }
 
 /// The formula `source` with each `Sheet.<id>!` whose `<id>` is a key of `map` naming the value instead; `None` when none does.
 pub(crate) fn rewrite_refs(source: &str, map: &HashMap<u32, u32>) -> Option<String> {
-    let mut out = String::new();
-    // The text before `copied` is in `out`.
-    let mut copied = 0_usize;
-    for (digits_at, end, id) in sheet_refs(source) {
-        if let Some(new) = map.get(&id) {
-            out.push_str(source.get(copied..digits_at)?);
-            out.push_str(&new.to_string());
-            copied = end;
-        }
-    }
-    if copied == 0 {
-        return None;
-    }
-    out.push_str(source.get(copied..)?);
-    Some(out)
+    let edits: Vec<(usize, usize, String)> =
+        sheet_refs(source).into_iter().filter_map(|(start, end, id)| map.get(&id).map(|new| (start, end, new.to_string()))).collect();
+    if edits.is_empty() { None } else { splice(source, edits) }
+}
+
+/// The formula `source`, found on a master, as a sheet of the instance shows it: each `Sheet.<id>!` names the shape of the page that stands for the master's `<id>`,
+/// and an `<id>` that none stands for is kept. `None` when no `<id>` has a shape. `res` finds the members of an instance once, however
+/// many formulas name them.
+pub(crate) fn page_names(res: &Resolver<'_>, rebind: &Rebind, source: &str) -> Option<String> {
+    let map: HashMap<u32, u32> =
+        sheet_refs(source).into_iter().filter_map(|(_, _, id)| Some((id, res.shape(&res.rebind(rebind, id)?)?.id))).collect();
+    rewrite_refs(source, &map)
+}
+
+/// The formula of the cell the resolver `found`, as a sheet shows it ([`page_names`] for one found on a master). `None` for a cell with no formula.
+pub(crate) fn shown_formula(res: &Resolver<'_>, found: &Resolved<'_>) -> Option<String> {
+    let text = found.formula.cell?.formula.text()?;
+    Some(found.rebind.as_ref().and_then(|rebind| page_names(res, rebind, text)).unwrap_or_else(|| text.to_owned()))
 }
 
 /// Whether the formula names, by `Sheet.<id>!`, a shape that is not a key of `map`: a shape that was not copied.
@@ -117,26 +110,28 @@ pub(crate) fn splice(source: &str, mut edits: Vec<(usize, usize, String)>) -> Op
     Some(out)
 }
 
-/// The formula `source` with each qualifier `<stem>.<id>`, alone before a `!`, whose `<stem>` is the one `stems` holds for `<id>` (the master's stem of a shape copied that has no
-/// name of its own, `diacraft_calc::master_stem`) naming `Sheet.<new>` for the `ID` `map` gives; `None` when none does. The qualifier is read as the calculation reads it
-/// (`diacraft_calc::shape_name_of`), so `Disc.7`, `'Disc.7'` and `Big disc.v2.8` are told alike.
+/// The formula `source` with each qualifier `<stem>.<id>`, alone before a `!`, of a reference or a call, naming `Sheet.<new>` for the `ID` `map` gives; `None`
+/// when none does. `<stem>` is the one `stems` holds for `<id>`: the master's stem of a shape copied that has no name of its own (`diacraft_calc::master_stem`).
 fn instance_refs(source: &str, stems: &HashMap<u32, Arc<str>>, map: &HashMap<u32, u32>) -> Option<String> {
     if !may_name_by_id(source) {
         return None;
     }
     let mut edits: Vec<(usize, usize, String)> = Vec::new();
-    for span in diacraft_formula::reference_spans(source).ok()? {
-        let [Qualifier::Path(segments)] = span.reference.qualifiers.as_slice() else { continue };
-        let Some(whole) = diacraft_calc::shape_name_of(segments) else { continue };
-        let Some((stem, id)) = diacraft_calc::name_and_id(&whole) else { continue };
-        let (Some(new), true) = (map.get(&id), stems.get(&id).is_some_and(|held| **held == *stem)) else { continue };
-        // The qualifier is the text from where the reference begins to the `!` before its path.
-        let Some(bang) = span.segments.first().and_then(|s| s.name.start.checked_sub(1)) else { continue };
-        if source.as_bytes().get(bang) == Some(&b'!') && span.start < bang {
-            edits.push((span.start, bang, format!("Sheet.{new}")));
-        }
+    for chain in chains_of(source) {
+        let [Some(qualifier)] = chain.as_slice() else { continue };
+        let Some(new) = instance_named(&qualifier.path, stems).and_then(|id| map.get(&id)) else { continue };
+        let (Some(first), Some(last)) = (qualifier.segments.first(), qualifier.segments.last()) else { continue };
+        edits.push((first.name.start, last.name.end, format!("Sheet.{new}")));
     }
     if edits.is_empty() { None } else { splice(source, edits) }
+}
+
+/// The `ID` of the shape of `stems` (a shape with no name of its own, by its master's stem) that the qualifier `path` names by stem and `ID`, read as the
+/// calculation reads it (`diacraft_calc::shape_name_of`): `Disc.7`, `'Disc.7'` and `Big disc.v2.8` are told alike.
+pub(crate) fn instance_named(path: &[Segment], stems: &HashMap<u32, Arc<str>>) -> Option<u32> {
+    let whole = diacraft_calc::shape_name_of(path)?;
+    let (stem, id) = diacraft_calc::name_and_id(&whole)?;
+    stems.get(&id).is_some_and(|held| **held == *stem).then_some(id)
 }
 
 /// A sheet whose formulas that read a shape copied, which has no name of its own, by its master's stem and its `ID` (`Disc.7!`) read its copy by `Sheet.<new>!`.
@@ -179,7 +174,7 @@ pub(crate) fn cells(sheet: &Sheet) -> Vec<(CellAddr, &Cell)> {
 }
 
 /// A sheet with these cells replaced, found by their addresses; the same sheet (one more reference to it) when there are none.
-pub(super) fn with_cells(sheet: &Arc<Sheet>, changed: Vec<(CellAddr, Cell)>) -> Arc<Sheet> {
+pub(in crate::draw) fn with_cells(sheet: &Arc<Sheet>, changed: Vec<(CellAddr, Cell)>) -> Arc<Sheet> {
     if changed.is_empty() {
         return Arc::clone(sheet);
     }
@@ -198,7 +193,7 @@ pub(super) fn with_cells(sheet: &Arc<Sheet>, changed: Vec<(CellAddr, Cell)>) -> 
 /// for ever, and on the end of a connector would make a reroute skip the connector), its value, unit and the rest kept. `None` for a cell
 /// with **no cached value** (a malformed cell): it has nothing to be a constant of, and an empty cell would read as 0, so its formula is
 /// kept.
-pub(super) fn frozen(cell: &Cell) -> Option<Cell> {
+pub(in crate::draw) fn frozen(cell: &Cell) -> Option<Cell> {
     cell.value.as_ref()?;
     Some(Cell { formula: FormulaSlot::Absent, error: None, ..cell.clone() })
 }
@@ -206,8 +201,8 @@ pub(super) fn frozen(cell: &Cell) -> Option<Cell> {
 /// A sheet whose formulas name the copies in `map` where they named the shapes they were copied from. The same sheet (one more reference to it)
 /// when no formula names one, which is what most shapes' are: an instance holds a pin and little else.
 ///
-/// With `other_page` the copy is on another page, where `Sheet.<id>!` reaches the shape of the new page with that `ID` and not the original
-/// A cell whose formula names a shape that was not copied is made the constant of its cached value, as the end of a connector
+/// With `other_page` the copy is on another page, where `Sheet.<id>!` reaches the shape of the new page with that `ID` and not the original:
+/// a cell whose formula names a shape that was not copied is made the constant of its cached value, as the end of a connector
 /// whose shape was not copied is, since it would be read against some other shape or none.
 pub(crate) fn remap_sheet(sheet: &Arc<Sheet>, map: &HashMap<u32, u32>, other_page: bool) -> Arc<Sheet> {
     let changed: Vec<(CellAddr, Cell)> = cells(sheet)
@@ -227,6 +222,12 @@ pub(crate) fn remap_sheet(sheet: &Arc<Sheet>, map: &HashMap<u32, u32>, other_pag
         })
         .collect();
     with_cells(sheet, changed)
+}
+
+/// The sheet of the copy of a shape: each name of a shape copied with it is made the name of that shape's copy, in a formula that reads it by `Sheet.<id>!` or by its master's stem and `ID`,
+/// and in the plain numbers that name one ([`crate::schedule::parts::remap_ties`]).
+pub(crate) fn remap_copy(sheet: &Arc<Sheet>, stems: &HashMap<u32, Arc<str>>, map: &HashMap<u32, u32>, other_page: bool) -> Arc<Sheet> {
+    crate::schedule::parts::remap_ties(&remap_instances(&remap_sheet(sheet, map, other_page), stems, map), map)
 }
 
 /// A sheet in which each cell whose formula names, by `Sheet.<id>!`, a shape in `gone` is the constant of its cached value (a group that
@@ -272,7 +273,5 @@ pub(crate) fn renamed(name: &str, old: u32, new: u32) -> Option<String> {
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-}
+#[path = "../../../../../unit-tests/crates/engine/src/draw/copy/remap/tests.rs"]
+mod tests;

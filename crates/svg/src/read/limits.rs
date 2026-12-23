@@ -44,6 +44,8 @@ pub struct Work {
     pub walked_bytes: u64,
     /// Children looked at for the title and the description of an element.
     pub alt_children: u64,
+}
+
 impl Limits {
     /// The ceilings, which are also the defaults.
     pub const CEILING: Limits = Limits {
@@ -81,6 +83,4 @@ impl Default for Limits {
     fn default() -> Limits {
         Limits::CEILING
     }
-}
-
 }

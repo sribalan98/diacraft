@@ -42,6 +42,7 @@ fn a_table_is_a_sheet_a_range_or_a_name() {
 
 #[test]
 fn a_table_of_a_text_file_has_the_last_point_of_the_file_as_a_hash() {
+    for (file, table) in [("costs.csv", "costs#csv"), ("a.b.csv", "a.b#csv"), ("a#b.csv", "a#b#csv"), ("x.tar.gz", "x.tar#gz"), ("costs", "costs")] {
         assert_eq!(table_of_file(file), table, "{file}");
         assert_eq!(file_of_table(table), file, "{table}");
     }

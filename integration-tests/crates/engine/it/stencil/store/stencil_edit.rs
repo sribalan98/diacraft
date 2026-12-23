@@ -4,14 +4,14 @@
 //! Each test names the wrong result it catches.
 
 use diacraft_engine::Session;
-use diacraft_engine::stencil::MAX_OPEN_STENCILS;
+use diacraft_engine::file_access::{self, AutomationRoots};
 use diacraft_testkit::package::Pkg;
 use serde_json::{Value, json};
 
-use crate::stencil_open::{Dir, open, refusal, stencil_builder};
+use crate::stencil::store::stencil_open::{Dir, open, refusal, stencil_builder};
 use crate::{blank_session, run};
 
-// ------------------------------------------------------------------------------------------------------------------------------------ V-C5, a Save As that fails
+// ------------------------------------------------------------------------------------------------------------------------------------ a Save As that fails
 
 /// A folder of `dir` that cannot be written, made writable again when it is dropped so that `dir` can be removed.
 #[cfg(unix)]
@@ -120,9 +120,7 @@ fn native_stencil(dir: &Dir) -> String {
     path
 }
 
-// ------------------------------------------------------------------------------------------------------------------------------------ V-C1
-
-/// V-C1. `stencil.new` makes `Stencil1` with no master, editable and in no way unsaved, whose page sheet is in the units asked for; the second is `Stencil2`. Catches a title that does not
+/// `stencil.new` makes `Stencil1` with no master, editable and in no way unsaved, whose page sheet is in the units asked for; the second is `Stencil2`. Catches a title that does not
 /// count, a stencil that is not listed, a page sheet in the system's units whatever was asked, and a stencil that starts out with an unsaved mark.
 #[test]
 fn a_new_stencil_is_empty_editable_titled_in_order_and_has_the_page_sheet_of_its_units() {
@@ -152,9 +150,7 @@ fn a_new_stencil_is_empty_editable_titled_in_order_and_has_the_page_sheet_of_its
     assert!(words.contains("units must be metric or us"), "{words}");
 }
 
-// ------------------------------------------------------------------------------------------------------------------------------------ V-C2
-
-/// V-C2. A `.vssx` of Process, Decision and Link: `stencil.edit`, one master renamed and another deleted, `stencil.save`. Reopened it holds two masters, the new name and Link, none of the part
+/// A `.vssx` of Process, Decision and Link: `stencil.edit`, one master renamed and another deleted, `stencil.save`. Reopened it holds two masters, the new name and Link, none of the part
 /// of the deleted one, and the part DiaCraft does not read is in the file as it was. Catches a save that writes the old masters, one that keeps the deleted master's part, and one that
 /// writes the package whole and drops what nothing models.
 #[test]
@@ -187,9 +183,7 @@ fn an_edited_vsdx_stencil_is_saved_with_the_new_name_without_the_deleted_master_
     assert_eq!(names_in_file(&path), ["Task", "Arrow"]);
 }
 
-// ------------------------------------------------------------------------------------------------------------------------------------ V-C3
-
-/// V-C3. The same with a `.diacraft-stencil`. Catches a native stencil that is not written back, or one that keeps the deleted master.
+/// The same with a `.diacraft-stencil`. Catches a native stencil that is not written back, or one that keeps the deleted master.
 #[test]
 fn an_edited_native_stencil_is_saved_with_the_new_name_and_without_the_deleted_master() {
     let dir = Dir::new();
@@ -206,9 +200,7 @@ fn an_edited_native_stencil_is_saved_with_the_new_name_and_without_the_deleted_m
     assert_eq!(master_parts(&std::fs::read(&path).unwrap()) + 1, before, "one master part fewer");
 }
 
-// ------------------------------------------------------------------------------------------------------------------------------------ V-C4
-
-/// V-C4. A new stencil has no file: `stencil.save` says to use `stencil.save_as`, an `.odg` is refused in the words a save of a stencil to one has, and a `.diacraft-stencil`, a `.vssx` and a
+/// A new stencil has no file: `stencil.save` says to use `stencil.save_as`, an `.odg` is refused in the words a save of a stencil to one has, and a `.diacraft-stencil`, a `.vssx` and a
 /// `.vssm` are written, the title becoming the file's name each time. Catches a save with nowhere to write, a stencil that is written as a drawing, and a title that stays `Stencil1`.
 #[test]
 fn a_new_stencil_has_no_file_and_save_as_gives_it_one_of_the_stencil_types_and_its_name() {
@@ -238,9 +230,7 @@ fn a_new_stencil_has_no_file_and_save_as_gives_it_one_of_the_stencil_types_and_i
     run(&mut s, "stencil.save", json!({"stencil": id}));
 }
 
-// ------------------------------------------------------------------------------------------------------------------------------------ V-C5
-
-/// V-C5. A stencil with unsaved changes is not closed or put away without a word: `stencil.close` and `stencil.edit {on: false}` are refused in words, and with `discard: true` they go, the file
+/// A stencil with unsaved changes is not closed or put away without a word: `stencil.close` and `stencil.edit {on: false}` are refused in words, and with `discard: true` they go, the file
 /// as it was. Catches a close that drops work and a discard that keeps the changes in the list.
 #[test]
 fn a_stencil_with_unsaved_changes_is_closed_or_put_away_only_with_discard() {
@@ -282,7 +272,7 @@ fn a_saved_stencil_closes_and_a_stencil_with_no_file_is_not_put_away() {
     assert_eq!(run(&mut s, "stencil.close", json!({"id": new}))["closed"], true);
 }
 
-/// -10. The refusal of a new stencil with unsaved changes names `stencil.save_as`, which gives it a file, and not `stencil.save`, which refuses it. Catches words that send a
+/// The refusal of a new stencil with unsaved changes names `stencil.save_as`, which gives it a file, and not `stencil.save`, which refuses it. Catches words that send a
 /// person to a command that fails, and an end of editing that offers a `discard` it then refuses.
 #[test]
 fn the_refusal_of_a_new_stencil_with_unsaved_changes_names_save_as() {
@@ -325,11 +315,38 @@ fn a_save_as_that_fails_leaves_the_title_the_file_and_the_unsaved_mark() {
     assert_eq!(open(&mut again, &path)["name"], "shapes", "the file says the old title");
 }
 
+/// A Save As that the automation roots refuse changes nothing, with and without an unsaved change: the title that the save gives the stencil before it writes is put back, with
+/// the listing and the unsaved mark. Catches a refused Save As that keeps the new name.
+#[test]
+fn a_save_as_that_the_roots_refuse_changes_nothing() {
+    let (mut s, id, dir, path) = editing(&stencil_with_a_vendor_part(), "shapes.vssx");
+    let (granted, elsewhere) = (dir.path(""), Dir::new());
+    let granted = std::path::Path::new(&granted);
+    let roots = AutomationRoots::new(&[granted], &[granted]).unwrap().unwrap();
+    let target = elsewhere.path("New name.vssx");
+    let original = std::fs::read(&path).unwrap();
+    for renamed in [false, true] {
+        if renamed {
+            run(&mut s, "master.rename", json!({"stencil": id, "master": "Process", "name": "Task"}));
+        }
+        let (shown, held) = (listed(&mut s, &id), documents(&mut s));
+        let answer = file_access::confine_automation(Some(&roots), || s.execute("stencil.save_as", &json!({"stencil": id, "path": target})));
+        let error = answer.map_or_else(|e| e.to_string(), |done| format!("not refused: {done}"));
+        assert!(error.contains("outside the folders granted for writing"), "{error}");
+        assert_eq!(listed(&mut s, &id), shown, "the listing is as it was");
+        assert_eq!(documents(&mut s), held, "the titles and the unsaved marks are as they were");
+        assert_eq!(std::fs::read(&path).unwrap(), original, "the old file is as it was");
+        assert!(!std::path::Path::new(&target).exists());
+    }
+}
+
 /// A copy that cannot be written leaves no stencil open and no document, however often it fails, with no editable stencil and beside one. Catches a temporary editable stencil
 /// left open, which would fill the limit of open stencils.
 #[cfg(unix)]
 #[test]
 fn copies_that_fail_leave_no_stencil_open() {
+    use diacraft_engine::stencil::MAX_OPEN_STENCILS;
+
     let dir = Dir::new();
     let Some(locked) = Locked::new(&dir) else { return };
     let target = locked.path("copy.vssx");
@@ -348,9 +365,7 @@ fn copies_that_fail_leave_no_stencil_open() {
     run(&mut s, "stencil.new", json!({}));
 }
 
-// ------------------------------------------------------------------------------------------------------------------------------------ V-C6
-
-/// V-C6. `stencil.edit {stencil: "basic"}` is refused in the words a master command gives for a stencil that comes with DiaCraft; `stencil.save_as {stencil: "basic", path}` writes a stencil of
+/// `stencil.edit {stencil: "basic"}` is refused in the words a master command gives for a stencil that comes with DiaCraft; `stencil.save_as {stencil: "basic", path}` writes a stencil of
 /// Basic Shapes' masters, which opens as a stencil file that is read only, and Basic Shapes stays open. Catches a built-in stencil that can be edited, a copy that leaves masters out and a copy
 /// that closes the original.
 #[test]
@@ -387,9 +402,7 @@ fn a_stencil_that_comes_with_diacraft_is_copied_and_never_edited() {
     assert!(words.contains("is not open for editing"), "{words}");
 }
 
-// ------------------------------------------------------------------------------------------------------------------------------------ V-C7
-
-/// V-C7. After `master.rename` in an editable stencil, `stencil.list` and `shape.drop {stencil, master: newname}` see it at once, and `document.run {document: "stencil:<id>", command:
+/// After `master.rename` in an editable stencil, `stencil.list` and `shape.drop {stencil, master: newname}` see it at once, and `document.run {document: "stencil:<id>", command:
 /// "edit.undo"}` gives the old name back to both. Catches a listing that is made again only by a save, a drop that finds the old name and an undo that leaves the listing as it was.
 #[test]
 fn a_rename_is_listed_and_dropped_by_its_new_name_at_once_and_undo_gives_the_old_one_back() {
@@ -397,7 +410,7 @@ fn a_rename_is_listed_and_dropped_by_its_new_name_at_once_and_undo_gives_the_old
     run(&mut s, "master.rename", json!({"stencil": id, "master": "Process", "name": "Task"}));
     assert_eq!(master_names(&listed(&mut s, &id)), ["Task", "Decision", "Link"]);
     let dropped = run(&mut s, "shape.drop", json!({"stencil": id, "master": "Task", "page": 1, "x": 4.0, "y": 4.0}));
-    assert!(crate::edit::id_of(&dropped) > 0, "{dropped}");
+    assert!(crate::draw::shapes::edit::id_of(&dropped) > 0, "{dropped}");
     let words = refusal(&mut s, "shape.drop", json!({"stencil": id, "master": "Process", "page": 1, "x": 4.0, "y": 4.0}));
     assert!(words.contains("no master `Process`"), "{words}");
     let undone = run(&mut s, "document.run", json!({"document": format!("stencil:{id}"), "command": "edit.undo"}));
@@ -422,9 +435,7 @@ fn a_master_command_in_a_stencil_leaves_the_drawing_and_its_history_alone() {
     assert_eq!((after.document, after.undo_steps, after.next_undo), (before.document, before.undo_steps, before.next_undo));
 }
 
-// ------------------------------------------------------------------------------------------------------------------------------------ V-C8
-
-/// V-C8. An editable stencil and its unsaved changes survive `file.new` of the drawing. Catches a new drawing that closes the stencils a person is editing and loses their work.
+/// An editable stencil and its unsaved changes survive `file.new` of the drawing. Catches a new drawing that closes the stencils a person is editing and loses their work.
 #[test]
 fn an_editable_stencil_and_its_unsaved_changes_survive_a_new_drawing() {
     let (mut s, id, _dir, _path) = editing(&stencil_with_a_vendor_part(), "shapes.vssx");
@@ -476,4 +487,72 @@ fn a_stencil_is_not_saved_over_a_file_that_changed_on_the_disk_unless_forced() {
     assert!(words.contains("changed") || words.contains("force"), "{words}");
     run(&mut s, "stencil.save", json!({"stencil": id, "force": true}));
     assert_eq!(names_in_file(&path), ["Task", "Decision", "Link"]);
+}
+
+/// `stencil.save_as` of a stencil that is not edited writes a copy that opens read only after the original's title (the command's words), whichever type a stencil is saved as. Catches a
+/// `.diacraft-stencil` copy listed by its file's name where a `.vssx` copy is listed by the title.
+#[test]
+fn a_copy_saved_as_a_native_stencil_opens_after_the_originals_title_as_a_vsdx_copy_does() {
+    let dir = Dir::new();
+    let mut s = blank_session();
+    let title = listed(&mut s, "basic")["name"].as_str().unwrap().to_owned();
+    for name in ["Copy.vssx", "Copy.diacraft-stencil"] {
+        let copied = run(&mut s, "stencil.save_as", json!({"stencil": "basic", "path": dir.path(name)}));
+        assert_eq!(copied["stencil"]["name"], title.as_str(), "{name}: {copied}");
+    }
+}
+
+/// Quick Shapes of a stencil file are kept by the file's name and place. After `stencil.save_as` the stencil stands on the new file, so the Quick Shapes set then are the new
+/// file's, and the stencil opened again from that file shows them. Catches a Save As that keeps the old file's name in what the Quick Shapes are kept by.
+#[test]
+fn quick_shapes_set_after_save_as_are_the_new_files_when_it_is_opened_again() {
+    let (mut s, id, dir, _) = editing(&stencil_with_a_vendor_part(), "Old.vssx");
+    let new = dir.path("New.vssx");
+    run(&mut s, "stencil.save_as", json!({"stencil": id, "path": new}));
+    let first = master_names(&listed(&mut s, &id))[0].clone();
+    run(&mut s, "stencil.add_quick", json!({"stencil": id, "master": first}));
+    run(&mut s, "stencil.close", json!({"id": id}));
+    let again = open(&mut s, &new)["id"].as_str().unwrap().to_owned();
+    let quick = run(&mut s, "stencil.quick", json!({"stencil": again}));
+    assert_eq!(quick["stencils"][0]["customized"], true, "{quick}");
+}
+
+/// Save As names the stencil after its file and is no undo step, so an undo of an edit made before it takes the edit back and leaves the name. Catches an undo that brings back
+/// the title the stencil had before Save As: the next save then lists the stencil by it, and writes it into a `.diacraft-stencil`.
+#[test]
+fn an_undo_after_save_as_leaves_the_stencil_the_name_of_its_file() {
+    let dir = Dir::new();
+    for file in ["Renamed.vssx", "Renamed.diacraft-stencil"] {
+        let mut s = blank_session();
+        let id = run(&mut s, "stencil.new", json!({"units": "us"}))["id"].as_str().unwrap().to_owned();
+        let document = format!("stencil:{id}");
+        run(&mut s, "master.new", json!({"stencil": id, "name": "Kept"}));
+        run(&mut s, "master.new", json!({"stencil": id, "name": "Taken back"}));
+        run(&mut s, "stencil.save_as", json!({"stencil": id, "path": dir.path(file)}));
+        let title = |s: &mut Session| documents(s).into_iter().find(|(doc, _, _)| *doc == document).map(|d| d.1);
+        assert_eq!(title(&mut s).as_deref(), Some("Renamed"), "{file}");
+        run(&mut s, "document.run", json!({"document": document, "command": "edit.undo"}));
+        assert_eq!(master_names(&listed(&mut s, &id)), ["Kept"], "{file}: the undo takes the second master back");
+        run(&mut s, "stencil.save", json!({"stencil": id}));
+        assert_eq!(title(&mut s).as_deref(), Some("Renamed"), "{file}: the stencil saved after the undo has the name of its file");
+    }
+}
+
+/// The name Save As gives is carried across undo for that write only: a title set as an edit, after it, is a step like any other, and its undo gives the name of the file back and its redo
+/// the title set. Catches a title that no undo can take back.
+#[test]
+fn a_title_set_after_save_as_is_an_edit_that_undo_takes_back() {
+    let dir = Dir::new();
+    let mut s = blank_session();
+    let id = run(&mut s, "stencil.new", json!({"units": "us"}))["id"].as_str().unwrap().to_owned();
+    let document = format!("stencil:{id}");
+    run(&mut s, "master.new", json!({"stencil": id, "name": "Kept"}));
+    run(&mut s, "stencil.save_as", json!({"stencil": id, "path": dir.path("Renamed.diacraft-stencil")}));
+    run(&mut s, "document.run", json!({"document": document, "command": "document.set_properties", "params": {"title": "Mine"}}));
+    for (command, title) in [("edit.undo", "Renamed"), ("edit.redo", "Mine")] {
+        run(&mut s, "document.run", json!({"document": document, "command": command}));
+        run(&mut s, "stencil.save", json!({"stencil": id}));
+        let shown = documents(&mut s).into_iter().find(|(doc, _, _)| *doc == document).map(|d| d.1);
+        assert_eq!(shown.as_deref(), Some(title), "after {command}");
+    }
 }

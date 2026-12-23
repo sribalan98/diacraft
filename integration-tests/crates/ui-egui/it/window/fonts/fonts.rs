@@ -48,8 +48,8 @@ fn no_optional_faces_still_means_only_the_two_bundled_text_typefaces() {
     assert_eq!(definitions.families.get(&strong_family()), Some(&vec!["Ubuntu-Light".to_owned(), "Hack".to_owned()]));
 }
 
-/// The web build hands the bundled faces in (`app.rs`), which hold the DejaVu Sans every build carries for a drawing's words
-/// The interface keeps Ubuntu Light and Hack, and takes no face for Arabic or Hebrew from it.
+/// The web build hands the bundled faces in (`app.rs`), which hold the DejaVu Sans every build carries for a drawing's words:
+/// the interface keeps Ubuntu Light and Hack, and takes no face for Arabic or Hebrew from it.
 #[test]
 fn the_dejavu_sans_every_build_carries_does_not_become_an_interface_face() {
     let db = FontDb::bundled();
@@ -78,7 +78,7 @@ fn no_platform_logo_can_be_drawn_and_the_windows_text_still_can() {
 /// is off, so egui's own default definitions are empty: if a manifest turns it on again for the build this test
 /// runs in, it fails. It sees only that build: the feature on another target (`cfg(windows)`), in another member or
 /// in a build of another package does not reach it. The guard that covers all of them reads Cargo.lock
-/// (`the_lockfile_does_not_link_epaint_to_the_icon_font` in xtask/tests/it/workspace.rs).
+/// (`the_lockfile_does_not_link_epaint_to_the_icon_font` in integration-tests/xtask/it/ci/workspace.rs).
 #[test]
 fn egui_default_fonts_stay_off() {
     assert_eq!(FontDefinitions::builtin_font_names(), &[] as &[&str], "egui's `default_fonts` feature is on again");

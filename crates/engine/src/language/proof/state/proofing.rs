@@ -1,19 +1,20 @@
-use std::collections::BTreeMap;
-use std::path::PathBuf;
-use std::sync::Arc;
+//! The spelling check's part of a session.
 
+use super::super::cache::Cache;
+use super::super::passed::PassedPlaces;
+use super::super::shape_text::ShapeText;
+use super::super::visit::Visit;
+use super::{Notes, ProofingSetup};
 use diacraft_doc::lang::Tag;
-use diacraft_prefs::{FileKind, Prefs, Profile, ProfileChange, ProofingPrefs, WordFile};
+use diacraft_prefs::{ProfileChange, ProofingPrefs, WordFile};
 use diacraft_proof::dicts::{CustomDictionaries, IgnoreList};
-use diacraft_proof::{Finding, Load, Options, Sources, Unchecked, Words, Work, check_paragraph};
-
-use super::cache::Cache;
-use super::passed::PassedPlaces;
-use super::shape_text::ShapeText;
-use super::visit::Visit;
+use diacraft_proof::{Finding, Load, Options, Sources, Words, Work, check_paragraph};
+use std::collections::BTreeMap;
+use std::sync::Arc;
 
 /// The most findings one shape gives.
 pub(crate) const MAX_FINDINGS_PER_SHAPE: usize = 1_000;
+
 /// The most changes that wait to be saved.
 const MAX_WAITING: usize = 4_096;
 
@@ -29,7 +30,7 @@ pub struct Counts {
 }
 
 /// A finding of one shape, with where it stands in its paragraph.
-pub(super) struct Located {
+pub(in crate::language::proof) struct Located {
     /// Counted in the characters of the shape, as `shape.set_text` counts them.
     pub finding: Finding,
     /// Which paragraph of the shape's text, and the finding as the paragraph counts it.
@@ -39,28 +40,30 @@ pub(super) struct Located {
 
 /// The spelling check's part of a session.
 pub struct Proofing {
-    pub(super) options: ProofingPrefs,
+    pub(in crate::language::proof) options: ProofingPrefs,
     /// The word lists by file name, as the person's folder has them with what the commands changed.
-    pub(super) files: BTreeMap<String, WordFile>,
-    pub(super) custom: Option<CustomDictionaries>,
-    pub(super) ignored: IgnoreList,
+    pub(in crate::language::proof) files: BTreeMap<String, WordFile>,
+    pub(in crate::language::proof) custom: Option<CustomDictionaries>,
+    pub(in crate::language::proof) ignored: IgnoreList,
     /// The words of the Ignore All list as given, in the order given.
-    pub(super) ignored_words: Vec<String>,
-    pub(super) sources: Sources,
-    pub(super) cache: Cache,
+    pub(in crate::language::proof) ignored_words: Vec<String>,
+    pub(in crate::language::proof) sources: Sources,
+    pub(in crate::language::proof) cache: Cache,
     /// Moved by a change of the person's words and of the Ignore All list.
-    pub(super) custom_generation: u64,
-    pub(super) ignored_generation: u64,
+    pub(in crate::language::proof) custom_generation: u64,
+    pub(in crate::language::proof) ignored_generation: u64,
     notes: Notes,
-    pub(super) counts: Counts,
+    pub(in crate::language::proof) counts: Counts,
     /// The places Ignore passed over in the open drawing.
-    pub(super) passed: PassedPlaces,
+    pub(in crate::language::proof) passed: PassedPlaces,
     waiting: Vec<ProfileChange>,
     sink: Option<ProfileSink>,
     /// Which drawing the Ignore All list and the count of languages are of.
     drawing: Option<u64>,
     /// Whether the dictionaries a person adds last the visit (the browser), and what was added.
-    pub(super) visit: Visit,
+    pub(in crate::language::proof) visit: Visit,
+}
+
 /// Saves one change of the settings as a command made it: what could not be saved, in words.
 pub type ProfileSink = Arc<dyn Fn(&ProfileChange) -> Result<(), String> + Send + Sync>;
 
@@ -89,13 +92,18 @@ impl Proofing {
         }
     }
 
+    /// Makes the places Ignore passed over, and passes over, those of the document `document`.
+    pub(crate) fn of_document(&mut self, document: String) {
+        self.passed.of_document(document);
+    }
+
     /// Where each change of the settings is told as a command makes it.
     pub(crate) fn set_sink(&mut self, sink: ProfileSink) {
         self.sink = Some(sink);
     }
 
     /// Records a change of the settings: told to the sink at once, or kept for the host.
-    pub(super) fn record(&mut self, change: ProfileChange) -> Result<(), String> {
+    pub(in crate::language::proof) fn record(&mut self, change: ProfileChange) -> Result<(), String> {
         match &self.sink {
             Some(sink) => sink(&change),
             None if self.waiting.len() >= MAX_WAITING => Err("too many changes of the settings wait to be saved".to_owned()),
@@ -112,11 +120,11 @@ impl Proofing {
     }
 
     /// The options of a check; grammar is not offered.
-    pub(super) fn check_options(&self) -> Options {
+    pub(in crate::language::proof) fn check_options(&self) -> Options {
         Options { grammar: false, ..Options::from(&self.options) }
     }
 
-    pub(super) fn custom(&mut self) -> &CustomDictionaries {
+    pub(in crate::language::proof) fn custom(&mut self) -> &CustomDictionaries {
         if self.custom.is_none() {
             let mut custom = CustomDictionaries::default();
             for entry in &self.options.dictionaries {
@@ -134,7 +142,7 @@ impl Proofing {
     }
 
     /// The findings of one shape's text with where each stands in its paragraph. `hide_passed` leaves out the places Ignore passed over.
-    pub(super) fn locate(&mut self, text: &ShapeText, hide_passed: bool) -> Vec<Located> {
+    pub(in crate::language::proof) fn locate(&mut self, text: &ShapeText, hide_passed: bool) -> Vec<Located> {
         let options = self.check_options();
         self.custom();
         let Proofing { custom: Some(custom), ignored, sources, cache, counts, notes, custom_generation, ignored_generation, passed, .. } = self
@@ -223,6 +231,7 @@ impl Proofing {
 
     pub(crate) fn sources(&self) -> &Sources {
         &self.sources
+    }
 }
 
 impl Default for Proofing {
@@ -245,7 +254,5 @@ impl Default for Proofing {
             drawing: None,
             visit: Visit::default(),
         }
-    }
-}
     }
 }

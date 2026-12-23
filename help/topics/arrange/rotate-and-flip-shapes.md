@@ -21,7 +21,9 @@ The rows run on keys too. [Ctrl+L](key:Cmd+L) rotates left and [Ctrl+R](key:Cmd+
 
 ## Any angle {#handle}
 
-A shape you select has a round rotation handle above it. Drag the handle round the shape to turn it. Close to the shape the angle goes in steps of 15 degrees, and the farther out the pointer is, the finer the steps: 5 degrees, then 1, then a tenth. Press [Esc](key:Escape) during the drag to leave the shape as it was. Several shapes selected have one handle, and turn together.
+A shape you select has a round rotation handle above it. Drag the handle round the shape to turn it. Close to the shape the angle goes in steps of 15 degrees, and the farther out the pointer is, the finer the steps: 5 degrees, then 1, then a tenth.
+
+Press [Esc](key:Escape) during the drag to leave the shape as it was. Several shapes selected have one handle, and turn together.
 
 To type an angle, use the Size & Position pane: View, Task Panes, Size & Position.
 
@@ -39,4 +41,4 @@ The nine places of a single shape's pin are also in [Size & Position](topic:size
 
 ## Shapes that do not turn {#locked}
 
-A shape locked against turning has no rotation handle, and the rows and keys leave it as it is. When every shape selected is locked, the turn is refused and the status bar says why. See [Shapes locked against changes](topic:locked-shapes).
+A shape locked against turning has no rotation handle, and the rows and keys leave it as it is. When every shape selected is locked, the turn is refused and the status bar says why. See [Lock and protect shapes](topic:locked-shapes).

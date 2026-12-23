@@ -1,23 +1,16 @@
-//! The grid of the External Data window: a line for each row of the data set in front, in the order it is arranged in (`sort.rs`), with the columns
-//! that show, left to right by their order, headed by their names, as wide as the drawing says, and each value written by its column's type. A narrow first column marks the
-//! rows linked to a shape. Nothing in the grid can be edited.
+//! The grid of the External Data window: a line for each row of the data set
+//! in front, in the order it is arranged in (`sort.rs`), and a column for each column that shows. Nothing in it can be edited.
 //!
-//! **A heading's right edge is dragged** to make its column wider or narrower; letting go sends the width by `data.columns`, as Column Settings does (that the reference's
-//! window does this too is unknown, census ask).
-//!
-//! **Which rows are selected** is the window's, one selection for each tab, and no command: a click takes one row, Ctrl+click adds a row or takes it out, Shift+click takes
-//! the run of rows from the focus row, and a right click on a row that is not selected takes it alone.
-//!
-//! **A row is dragged** from its line onto a shape or onto the page (`drag.rs`): a drag that starts on a selected row carries every selected row, and one that starts on
-//! a row that is not selected takes that row alone.
-//!
-//! **The keyboard** goes to the grid with a press in it, and typing then does nothing: the keys that act on the drawing stand aside until a press elsewhere or Escape gives them
-//! back.
-//!
-//! Only the lines in view are drawn, and what takes work for all the rows (the order they are arranged in, how many shapes each is linked to) is done once for a drawing and
-//! the way it is arranged.
+//! A heading's right edge is dragged to size its column, and letting go sends the width by `data.columns`, as Column Settings does.
+//! Which rows are selected is the window's, one selection a tab and no command. A press gives the grid the keyboard, and the keys that act on the
+//! drawing stand aside until a press elsewhere or Escape. A drag of a line starts `drag.rs`. Only the lines in view are drawn, and
+//! the work for all the rows (their order, how many shapes each is linked to) is done once for a drawing and its arrangement (`Work`).
 
-use std::collections::{BTreeSet, HashMap};
+mod selection;
+
+use selection::Selection;
+
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use diacraft_engine::doc::data_sets::{Column, DataSet, MAX_COLUMN_WIDTH, MIN_COLUMN_WIDTH, Row};
@@ -29,8 +22,8 @@ use serde_json::json;
 use super::{HEADINGS_H, LINE_H, SHOWN_CHARS, drag, elided, sort};
 use crate::app::DiacraftApp;
 use crate::help::ScreenTips as _;
-use crate::icons::{self, Base, Icon};
-use crate::theme::Tokens;
+use crate::window::icons::{self, Base, Icon};
+use crate::window::theme::Tokens;
 
 /// The room between a cell's edge and its text.
 const CELL_PAD: f32 = 6.0;
@@ -51,17 +44,6 @@ struct Resize {
     to: f32,
 }
 
-struct Selection {
-    rows: BTreeSet<u32>,
-    focus: Option<u32>,
-}
-
-impl Selection {
-    /// A click: the row alone.
-    fn only(&mut self, row: u32) {
-    fn toggle(&mut self, row: u32) {
-    fn run_to(&mut self, lines: &[u32], row: u32, add: bool) {
-    fn context(&mut self, row: u32) {
 /// What a press on a line asks.
 #[derive(Clone, Copy)]
 enum Press {
@@ -277,8 +259,8 @@ impl DiacraftApp {
     }
 
     /// The names of the columns over the lines, which are scrolled `offset` points to the left. A name cut short is whole in its tooltip. A left click on one arranges the rows by its
-    /// column (census), as Arrange by does. Gives where a right click on a heading was, for its menu.
-    fn external_data_headings(&mut self, ui: &mut Ui, t: &Tokens, headings: Rect, columns: &[Shown<'_>], offset: f32, set: u32) -> Option<Pos2> {
+    /// column, as Arrange by does. Gives where a right click on a heading was, for its menu.
+    fn external_data_headings(&mut self, ui: &Ui, t: &Tokens, headings: Rect, columns: &[Shown<'_>], offset: f32, set: u32) -> Option<Pos2> {
         let painter = ui.painter_at(headings);
         painter.rect_filled(headings, 0.0, t.panel_header_fill);
         let mut left = headings.left() - offset + LINK_W;
@@ -300,7 +282,7 @@ impl DiacraftApp {
             if resp.secondary_clicked() {
                 menu_at = resp.interact_pointer_pos();
             }
-            // A left click arranges the rows by the column, as Arrange by does (census). A press on the grab zone of a heading's edge is the edge's, which is drawn after the
+            // A left click arranges the rows by the column, as Arrange by does. A press on the grab zone of a heading's edge is the edge's, which is drawn after the
             // headings and senses the drag: no click reaches the heading at the end of a drag of a width, or from a click on the edge (pinned by a test).
             if resp.clicked() {
                 let column = &*shown.column.identity;
@@ -318,7 +300,7 @@ impl DiacraftApp {
     }
 
     /// The right edge of each heading, which a drag makes the column wider or narrower with. The width follows the pointer, between 16 and 2,000 pixels, and letting go sends it.
-    fn external_data_edges(&mut self, ui: &mut Ui, headings: Rect, columns: &[Shown<'_>], offset: f32, set: &DataSet) {
+    fn external_data_edges(&mut self, ui: &Ui, headings: Rect, columns: &[Shown<'_>], offset: f32, set: &DataSet) {
         let mut right = headings.left() - offset + LINK_W;
         let mut released = None;
         for shown in columns {
@@ -427,8 +409,6 @@ impl DiacraftApp {
     }
 }
 
-#[cfg(test)]
-mod tests {
 /// The columns that show, left to right (by their place, and by their order among a row's values where two have one place), their widths held to the range a command holds them
 /// to: a file may hold any.
 fn shown_columns(set: &DataSet) -> Vec<Shown<'_>> {
@@ -516,6 +496,4 @@ fn press_of(ui: &Ui, resp: &Response) -> Option<Press> {
     } else {
         Press::Only
     })
-}
-
 }

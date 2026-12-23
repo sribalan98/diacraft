@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use diacraft_doc::Document;
-use diacraft_render::{Renderer, SkipKind};
+use diacraft_render::{Parallel, Renderer, SkipKind};
 use diacraft_testkit::build::{MasterBuilder, PageBuilder, ShapeBuilder};
 
 use crate::support::*;
@@ -194,6 +194,45 @@ fn a_use_inside_a_pattern_master_is_not_followed() {
     assert!(pic.is_white(1.5, 1.5), "{:?}", pic.at(1.5, 1.5));
 }
 
+/// The tile `Gx1` on a page `side` inches wide, holding one filled square of `sections` sections of 4 rows each.
+fn small_tile(side: f64, sections: u32) -> MasterBuilder {
+    let at = side * 0.25;
+    let mut shape = shape_at(5, at, at, at * 2.0, at * 2.0).cell("FillPattern", "1").cell("FillForegnd", "#0000FF").cell("LinePattern", "0");
+    for ix in 0..sections {
+        for (i, (x, y)) in [(0.0, 0.0), (at * 2.0, 0.0), (at * 2.0, at * 2.0), (0.0, 0.0)].into_iter().enumerate() {
+            let row = diacraft_doc::RowKey::Ix(u32::try_from(i).unwrap());
+            shape = shape
+                .row_type("Geometry", Some(ix), row.clone(), if i == 0 { "MoveTo" } else { "LineTo" })
+                .row_cell("Geometry", Some(ix), row.clone(), "X", &x.to_string())
+                .row_cell("Geometry", Some(ix), row, "Y", &y.to_string());
+        }
+    }
+    tile_page(side, side, 1.0).name("Gx1").shape(shape)
+}
+
+#[test]
+fn a_page_past_the_frames_count_of_tile_rows_is_drawn_the_same_on_one_thread_and_on_many() {
+    // Each of six rectangles takes 900 to 961 copies of a tile of 48 sections of 4 rows, 240 counted with the sections: under the 250,000 a shape may draw, and six
+    // are over the million a frame may. The last ones are painted plain, whichever threads the page is shared out over.
+    let mut paper = page(8.0, 8.0);
+    for i in 0..6u32 {
+        let (x, y) = (0.2 + f64::from(i % 3) * 2.5, 0.2 + f64::from(i / 3) * 2.5);
+        paper = paper.shape(
+            rect(10 + i, x, y, 1.8, 1.8).formula("FillPattern", "USE(\"Gx1\")", "254").cell("FillForegnd", "#FF0000").cell("LinePattern", "0"),
+        );
+    }
+    let doc = with_masters(paper, vec![(small_tile(0.06, 48), 4)]);
+    let mut one = untimed();
+    let alone = draw_with(&mut one, &doc);
+    let plain = alone.r.count(SkipKind::CustomPattern);
+    assert!((1..6).contains(&plain), "some are drawn from the tile and the ones past the count are plain: {:?}", alone.r.skipped);
+    let mut many = untimed();
+    many.set_parallel(Parallel::eager(4));
+    let shared = draw_with(&mut many, &doc);
+    assert_eq!(shared.r.skipped, alone.r.skipped, "what is left out does not depend on the threads");
+    assert!(shared.r.rgba_premul == alone.r.rgba_premul, "nor do the pixels");
+}
+
 // --- Line patterns ---
 
 /// The line pattern `Zigzag`: a master page of `len` by 0.2 drawing units at 1:1, holding a zigzag up to the middle of the page and back down, outlined and not filled.
@@ -322,16 +361,19 @@ fn flags_33_stretch_the_copies_to_a_whole_count() {
 
 #[test]
 fn a_stretched_line_pattern_of_one_copy_still_draws_the_outline() {
-    // A closed 1 inch square has a 4 inch perimeter: a 4 inch stretched tile makes one copy whose start and end are the same point of the closed
-    // subpath. No copy can be drawn, so the line falls back to a plain stroke instead of vanishing.
+    // A closed 1 inch square has a 4 inch perimeter: a 4 inch stretched tile makes one copy, which covers the whole outline and has no chord. It is cut at the corners and each
+    // piece is laid along its own edge: the zigzag is 0.05 inch off the middle of each edge, outside the square on the bottom and the left, inside it on the others.
     let square = rect(1, 1.5, 1.5, 1.0, 1.0)
         .cell("FillPattern", "0")
         .formula("LinePattern", "USE(\"Zigzag\")", "254")
         .cell("LineWeight", "0.02")
         .cell("LineColor", "#000000");
     let pic = draw(&line_doc(square, 4.0, 33));
-    assert!(pic.is_dark(2.0, 1.5), "the outline is drawn: {:?}", pic.at(2.0, 1.5));
-    assert_eq!(pic.r.count(SkipKind::CustomPattern), 1, "{:?}", pic.r.skipped);
+    for (x, y) in [(2.0, 1.45), (2.45, 2.0), (2.0, 2.45), (1.45, 2.0)] {
+        assert!(pic.is_dark(x, y), "the outline is drawn at ({x}, {y}): {:?}", pic.at(x, y));
+    }
+    assert!(!pic.is_dark(2.0, 1.5), "as the pattern, not as a plain stroke: {:?}", pic.at(2.0, 1.5));
+    assert_eq!(pic.r.count(SkipKind::CustomPattern), 0, "{:?}", pic.r.skipped);
 }
 
 #[test]
@@ -387,4 +429,27 @@ fn a_look_at_the_patterns() {
     let r = renderer.render(&doc, 1, &view);
     let png = diacraft_render::export::encode_png(r.width, r.height, &diacraft_render::export::unpremultiply(&r.rgba_premul), Some(150.0)).unwrap();
     std::fs::write(dir.join("patterns-page.png"), png).unwrap();
+}
+
+#[test]
+fn a_tile_whose_one_row_holds_two_thousand_points_is_held_to_the_copies_its_points_allow() {
+    // The rows of a tile are counted so that a shape draws no more than 250,000 pieces of outline. A `PolylineTo` is one row of up to 50,000 points: 1,000 copies
+    // of a tile of one row of 2,000 points are 2,000,000 pieces.
+    let points: String = (0..2_000).map(|i| format!(",{},{}", f64::from(i) / 2_000.0, if i % 2 == 0 { 0.2 } else { 0.8 })).collect();
+    let row = diacraft_doc::RowKey::Ix;
+    let shape = shape_at(5, 0.01, 0.01, 0.04, 0.04)
+        .cell("FillPattern", "1")
+        .cell("FillForegnd", "#0000FF")
+        .cell("LinePattern", "0")
+        .row_type("Geometry", Some(0), row(0), "MoveTo")
+        .row_cell("Geometry", Some(0), row(0), "X", "0")
+        .row_cell("Geometry", Some(0), row(0), "Y", "0")
+        .row_type("Geometry", Some(0), row(1), "PolylineTo")
+        .row_cell("Geometry", Some(0), row(1), "X", "0")
+        .row_cell("Geometry", Some(0), row(1), "Y", "0")
+        .row_cell("Geometry", Some(0), row(1), "A", &format!("POLYLINE(0,0{points})"));
+    let tile = tile_page(0.06, 0.06, 1.0).name("Gx1").shape(shape);
+    let doc = with_masters(page(4.0, 4.0).shape(patterned("Gx1")), vec![(tile, 4)]);
+    let pic = draw(&doc);
+    assert_eq!(pic.r.count(SkipKind::CustomPattern), 1, "{:?}", pic.r.skipped);
 }

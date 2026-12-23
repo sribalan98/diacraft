@@ -1,16 +1,15 @@
-//! Issue 3: the refusal of a save for a group with no name that holds data of DiaCraft's names the group that needs a name, and offers Save As `.diacraft`.
+//! The refusal of a save for a group with no name that holds data of DiaCraft's names the group that needs a name, and offers Save As `.diacraft`.
 //! It does not tell a person to undo "the change".
 //!
 //! An `.odg` finds the data of a group by the group's name, so a group with no name that is given data of its own (or a link to a master) cannot be saved into the file
-//! (`diacraft_odg`, "saving does not yet write this change: a group with no name ..."). The words ended with the way out of every other refusal: "Undo the change
-//! (edit.undo) to save". A person who saved a second time, or moved another shape after the first refusal, did nothing the undo would take back: the undo went to
-//! the shape that was moved, and the save was refused again.
+//! (`diacraft_odg`, "saving does not yet write this change: a group with no name ..."). Undoing "the change" is no way out: after a second save, or after another
+//! shape moved, the undo goes to the shape that moved, and the save is refused again. The words name the group and offer Save As `.diacraft`.
 
 use diacraft_engine::{EngineError, Session};
 use serde_json::json;
 
-use crate::odg_build::{Dir, Drawing, id_of, open_bytes_in, rect};
 use crate::run;
+use crate::support::odg_build::{Dir, Drawing, id_of, open_bytes_in, rect};
 
 /// A page of a group with no name that holds two rectangles, and a rectangle beside it.
 fn drawing() -> Drawing {
@@ -73,7 +72,7 @@ fn a_second_save_and_a_save_after_moving_another_shape_are_refused_by_the_group_
     run(&mut s, "shape.move", json!({"page": 0, "ids": [other], "dx": 0.5, "dy": 0.0}));
     let moved = refused(&mut s);
     assert_eq!(moved, first, "{name}: moving another shape changes nothing about the cause");
-    // What the old words asked for takes back the move and not the data: the save is refused still.
+    // Undoing the move takes back the move and not the data: the save is refused.
     run(&mut s, "edit.undo", json!({}));
     assert_eq!(refused(&mut s), first, "{name}: the undo of the move does not save");
     // The way out the words offer: Save As a `.diacraft` file, which holds the group's data.

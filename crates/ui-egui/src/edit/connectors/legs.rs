@@ -1,42 +1,36 @@
 //! The legs of the connector selected: the handle at the middle of each leg of a right-angle route, and the drag that moves a leg.
 //!
-//! "Edit a connector path by hand": *dragging a midpoint to a new place reroutes it, keeping that path until reset*. The selection look's R30
-//! draws a connector's bend or middle handle as a filled blue disc, which is what a handle here is ([`select::BEND`](crate::theme::select::BEND), the token
-//! `bend_handle`). **A handle is at the middle of each leg of a route of right angles** that the engine can edit (`draw::connector_path`: a connector that is not in a
-//! group, with level and upright legs only); a leg shorter than [`select::BEND_LEG`](crate::theme::select::BEND_LEG) points on the screen has none, so that the handle
-//! never touches the marks at the ends. **A straight or a curved connector has none**: no specification says what a handle on one does (the report's Q1), and a handle
-//! that did nothing would only mislead.
-//!
-//! **The drag** is a leg's, in the one direction across it (a level leg goes up and down, an upright one left and right): the leg's line is where it was when the press
-//! was made plus how far the pointer has gone since. **Where it lands is the engine's snap** (`snapping.rs`, `snap_leg`): the middle of the leg is the place the snap pulls,
-//! along the one axis the leg moves on, and the release is one `connector.edit_path` sent with `snap` so that the engine lands it the way the preview did (the engine's
-//! `draw::leg_subject` makes the place for both). The preview is the route the engine will write (`draw::moved_route`), drawn dashed over the picture.
-//! Escape drops the drag, Alt turns the snap off for it, and a drag that comes back to where it began sends nothing.
-//!
-//! **The keys** (the same row says "Shift with arrow keys moves it a pixel at a time"): with one connector selected whose ends are both glued (a nudge of the shape
-//! would move nothing), Shift with an arrow key moves **the leg that key moves across** (Left and Right an upright leg, Up and Down a level one) **by one screen point**, with no
-//! snap: one `connector.edit_path`, one undo step. **Assumed** (the specifications give no leg): of the legs with a handle that the key moves, the one nearest the middle of the
-//! route. A connector with a free end is nudged as a shape, as before (`Legs::nudge_target`, `DiacraftApp::nudge_leg`).
+//! The rules are `docs/commands/connectors.md`, "The window's connector path handles", "Edit a connector
+//! path by hand", and the selection look's R30 (the handle is [`select::BEND`], the token `bend_handle`). A
+//! handle stands at the middle of each leg of a route of right angles the engine can edit (`draw::connector_path`); a leg shorter than
+//! `select::BEND_LEG` points has none, and a straight or a curved connector has none. **The drag is a leg's**, across it only, and lands
+//! where the engine's snap puts the middle of the leg (`snapping.rs`, `snap_leg`); the preview is the route the engine will
+//! write (`draw::moved_route`), and the release is one `connector.edit_path`. Shift with an arrow key moves a leg by one screen point
+//! (`Legs::nudge_target`, `DiacraftApp::nudge_leg`).
 
-use diacraft_engine::draw::{connector_path, connector_reroute, leg_subject, moved_route};
-use egui::{Painter, Pos2, Rect, Shape, Stroke, vec2};
+use diacraft_engine::draw::{agreed_reroute, connector_path, connector_reroute, leg_subject, moved_route};
+use egui::{Painter, Pos2, Rect, Stroke, vec2};
 use serde_json::{Value, json};
 
-use super::geom::{self, P};
-use super::gesture::{Gesture, Landing, Mode, NO_CHANGE};
-use super::scene::Kind;
-use super::{Cx, HANDLE_REACH, Tool, inch};
 use crate::app::DiacraftApp;
-use crate::theme::{Tokens, select};
+use crate::edit::drags::gesture::{Gesture, Landing, Mode, NO_CHANGE};
+use crate::edit::geom::{self, P};
+use crate::edit::scene::Kind;
+use crate::edit::{Cx, HANDLE_REACH, Tool, inch};
+use crate::window::theme::{Tokens, select};
 
 /// The most handles drawn and offered at once: a file's route can have thousands of legs, and a person takes hold of one of the first few that fit.
 const MAX_HANDLES: usize = 256;
 
+/// How near to level two heights are for a leg to be level: the engine's own (`crates/engine/src/draw/route/hand.rs`).
+const LEVEL: f64 = 1.0e-9;
+
+/// How far under `select::BEND_LEG` a leg may come on the screen and still have its handle, in points: a leg a quarter inch long (the standoff of a route) is 24 points at 100%
 /// and a hair less by the rounding of the rows it is written in, and it should not lose its handle to that.
 const LEG_SLACK: f64 = 0.5;
 
 /// What the window reads of the route of the one connector selected, for one revision of the drawing.
-pub(super) struct Legs {
+pub(in crate::edit) struct Legs {
     /// The drawing's generation, the revision, the page and the connector it was read for.
     key: (u64, u64, u32, u32),
     /// The corners of the route on the page in the page's drawing units, which the engine's functions take, begin first.
@@ -47,7 +41,7 @@ pub(super) struct Legs {
 
 /// A handle: which leg it is on, where it is on the page (paper inches) and whether the leg is level.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct LegHandle {
+pub(crate) struct LegHandle {
     pub leg: usize,
     pub at: P,
     pub level: bool,
@@ -55,13 +49,13 @@ pub struct LegHandle {
 
 /// How a leg lands while it is dragged: the line the pointer gives (as it is sent) and the line it comes to, snapped.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) struct LegLanding {
+pub(in crate::edit) struct LegLanding {
     pub raw: f64,
     pub to: f64,
 }
 
 impl Legs {
-    pub(super) fn connector(&self) -> u32 {
+    pub(in crate::edit) fn connector(&self) -> u32 {
         self.key.3
     }
 
@@ -71,7 +65,7 @@ impl Legs {
     }
 
     /// The handles that fit at `scale` screen points to an inch: one at the middle of each leg that is long enough on the screen.
-    pub(super) fn handles(&self, scale: f64) -> Vec<LegHandle> {
+    pub(in crate::edit) fn handles(&self, scale: f64) -> Vec<LegHandle> {
         let mut out = Vec::new();
         for (leg, w) in self.units.windows(2).enumerate().take(MAX_HANDLES) {
             let (a, b) = (w[0], w[1]);
@@ -87,7 +81,7 @@ impl Legs {
 
     /// The handle of the leg a Shift-arrow key moves: of the handles at `scale` whose leg is level (`level`) or upright, the one nearest the middle of the route (the middle of its
     /// first and last corner), the first of two the same distance away. `None` when no leg of that kind has a handle.
-    pub(super) fn nudge_target(&self, scale: f64, level: bool) -> Option<LegHandle> {
+    pub(in crate::edit) fn nudge_target(&self, scale: f64, level: bool) -> Option<LegHandle> {
         let (first, last) = (self.units.first()?, self.units.last()?);
         let middle = ((first.0 + last.0) / 2.0 / self.per_inch, (first.1 + last.1) / 2.0 / self.per_inch);
         self.handles(scale)
@@ -105,11 +99,9 @@ impl Legs {
     }
 }
 
-/// How near to level two heights are for a leg to be level: the engine's own (`draw/hand.rs`).
-const LEVEL: f64 = 1.0e-9;
-
-/// How far under [`select::BEND_LEG`] a leg may come on the screen and still have its handle, in points: a leg a quarter inch long (the standoff of a route) is 24 points at 100%
 impl DiacraftApp {
+    /// Reads the route of the one connector selected for the revision of `cx`, once for each revision: the Pointer Tool on and no text typed.
+    fn legs_refresh(&mut self, cx: &Cx) {
         let id = match self.single() {
             Some(item)
                 if item.kind == Kind::Connector && !item.no_obj_handles && self.ui.edit.tool == Tool::Pointer && self.ui.edit.text.is_none() =>
@@ -133,9 +125,12 @@ impl DiacraftApp {
                 .filter(|path| path.editable)
                 .map(|path| Legs { key, units: path.points, per_inch });
         }
+    }
+
     /// Once a frame, with the drawing area: reads the route of the connector selected (when it is the one shape selected, the Pointer Tool is on and no text is being
     /// typed), once for each revision, and tells the frame's elements where the handles are. A drawn line (1-D, no connector) has no legs: its two ends are its handles.
     pub(crate) fn legs_update(&mut self, cx: &Cx) {
+        self.legs_refresh(cx);
         let scale = cx.view.scale();
         let hits: Vec<(usize, Rect)> = match &self.ui.edit.legs {
             Some(legs) => legs
@@ -154,12 +149,14 @@ impl DiacraftApp {
     /// it was taken: not when the selection is not one connector with handles, when it moves by itself (an end is free: it is nudged as a shape), or when no leg has a handle the key
     /// moves.
     pub(crate) fn nudge_leg(&mut self, page: u32, (x, y): (f64, f64)) -> bool {
+        let Some(cx) = self.cx_of(page) else { return false };
+        self.ensure_scene(page);
+        self.legs_refresh(&cx);
         let Some(item) = self.single() else { return false };
         if item.kind != Kind::Connector || item.moves_by_itself() {
             return false;
         }
         let id = item.id;
-        let Some(cx) = self.cx_of(page) else { return false };
         let Some(legs) = self.ui.edit.legs.as_ref().filter(|l| l.connector() == id) else { return false };
         // A level leg goes up and down, an upright one left and right.
         let level = y != 0.0;
@@ -176,7 +173,6 @@ impl DiacraftApp {
         true
     }
 
-
     /// The handle at the page point `p`, the nearest within reach, if the connector `id` selected has handles.
     fn leg_at(&self, cx: &Cx, id: u32, p: P) -> Option<LegHandle> {
         let legs = self.ui.edit.legs.as_ref().filter(|l| l.connector() == id)?;
@@ -190,26 +186,26 @@ impl DiacraftApp {
     }
 
     /// A press at `p` on a handle of the connector `id` selected: the drag that moves its leg.
-    pub(super) fn press_on_leg(&self, cx: &Cx, id: u32, p: P) -> Option<Mode> {
+    pub(in crate::edit) fn press_on_leg(&self, cx: &Cx, id: u32, p: P) -> Option<Mode> {
         let handle = self.leg_at(cx, id, p)?;
         let legs = self.ui.edit.legs.as_ref()?;
         Some(Mode::Leg { id, leg: handle.leg, level: handle.level, line: legs.line_of(handle.leg)? })
     }
 
     /// The cursor over a handle of the connector selected: the two-headed arrow across the leg, the way it goes.
-    pub(super) fn leg_cursor(&self, cx: &Cx, id: u32, p: P) -> Option<egui::CursorIcon> {
+    pub(in crate::edit) fn leg_cursor(&self, cx: &Cx, id: u32, p: P) -> Option<egui::CursorIcon> {
         let handle = self.leg_at(cx, id, p)?;
         Some(if handle.level { egui::CursorIcon::ResizeVertical } else { egui::CursorIcon::ResizeHorizontal })
     }
 
     /// A leg's landing (`Mode::Leg`): the line the pointer gives, and where the engine's snap puts it (`snap_leg`).
-    pub(super) fn land_leg(&mut self, cx: &Cx, g: &Gesture, (id, leg, level, line): (u32, usize, bool, f64), out: &mut Landing) {
+    pub(in crate::edit) fn land_leg(&mut self, cx: &Cx, g: &Gesture, (id, leg, level, line): (u32, usize, bool, f64), out: &mut Landing) {
         let along = if level { g.now.1 - g.origin.1 } else { g.now.0 - g.origin.0 };
-        let raw = super::snapping::sent(line + along);
+        let raw = crate::edit::drags::snapping::sent(line + along);
         let mut to = raw;
         if out.snap {
             let subject = self.ui.edit.legs.as_ref().filter(|l| l.connector() == id).and_then(|l| leg_subject(&l.units, l.per_inch, leg, raw));
-            match subject.and_then(|subject| self.snap_leg(cx.page, id, subject, cx.view.scale(), super::snapping::view_of(cx))) {
+            match subject.and_then(|subject| self.snap_leg(cx.page, id, subject, cx.view.scale(), crate::edit::drags::snapping::view_of(cx))) {
                 Some((snapped, marks)) => {
                     to = snapped;
                     out.marks = marks;
@@ -223,7 +219,7 @@ impl DiacraftApp {
     /// The button came up on a handle: leg `leg` of connector `id` goes to the line the drag landed on, in one `connector.edit_path`. With `snap` the line the pointer gave
     /// is sent and the engine snaps it as the preview did; without (Alt, or a page that was not ready) the line the preview showed. A drag that lands where the leg was sends
     /// nothing.
-    pub(super) fn finish_leg(&mut self, cx: &Cx, gesture: &Gesture, (id, leg, line): (u32, usize, f64)) {
+    pub(in crate::edit) fn finish_leg(&mut self, cx: &Cx, gesture: &Gesture, (id, leg, line): (u32, usize, f64)) {
         let Some(landed) = gesture.landing.leg.filter(|_| gesture.landing.worked_out()) else { return };
         if (landed.to - line).abs() < NO_CHANGE {
             return;
@@ -251,7 +247,7 @@ impl DiacraftApp {
     }
 
     /// Paints the handles of the connector selected: a filled blue disc with a white halo at the middle of each leg that fits.
-    pub(super) fn paint_leg_handles(&self, painter: &Painter, t: &Tokens, cx: &Cx) {
+    pub(in crate::edit) fn paint_leg_handles(&self, painter: &Painter, t: &Tokens, cx: &Cx) {
         let Some(legs) = self.ui.edit.legs.as_ref() else { return };
         for h in legs.handles(cx.view.scale()) {
             paint_bend(painter, t, cx.screen_at(h.at));
@@ -260,12 +256,18 @@ impl DiacraftApp {
 
     /// Paints the drag of a leg: the route it would make, dashed in the edit colour (in the snap's orange where the engine would refuse the place, and then the route as it is), the
     /// handle where the leg goes, and what the snap pulled it to.
-    pub(super) fn paint_leg_gesture(&self, painter: &Painter, t: &Tokens, cx: &Cx, gesture: &Gesture) {
+    pub(in crate::edit) fn paint_leg_gesture(&self, painter: &Painter, t: &Tokens, cx: &Cx, gesture: &Gesture) {
         let Some((route, taken)) = self.leg_preview(gesture) else { return };
         let points: Vec<Pos2> = route.iter().map(|p| cx.screen_at(*p)).collect();
         if points.len() >= 2 && points.iter().all(|p| p.x.is_finite() && p.y.is_finite()) {
             let colour = if taken { t.edit_line } else { t.snap_mark };
-            painter.extend(Shape::dashed_line(&points, Stroke::new(1.75, colour), super::paint::DASH, super::paint::GAP));
+            painter.extend(crate::edit::overlay::paint::clipped_dashes(
+                painter.clip_rect(),
+                &points,
+                Stroke::new(1.75, colour),
+                crate::edit::overlay::paint::DASH,
+                crate::edit::overlay::paint::GAP,
+            ));
         }
         if let (Mode::Leg { id, leg, .. }, Some(landed)) = (&gesture.mode, gesture.landing.leg)
             && let Some(legs) = self.ui.edit.legs.as_ref().filter(|l| l.connector() == *id)
@@ -273,7 +275,7 @@ impl DiacraftApp {
         {
             paint_bend(painter, t, cx.screen_at(subject.place));
         }
-        super::paint::paint_marks(painter, t, cx, &gesture.landing.marks);
+        crate::edit::overlay::paint::paint_marks(painter, t, cx, &gesture.landing.marks);
     }
 
     /// What `ui.inspect` tells of the legs: the connector selected and its handles, the reroute setting it has, and the drag of a leg in progress. `null` when the
@@ -295,9 +297,7 @@ impl DiacraftApp {
     pub(crate) fn selected_reroute(&self) -> Option<&'static str> {
         let page = self.ui.edit.selection_page()?;
         let doc = self.session.document()?;
-        let mut words = self.ui.edit.selection().iter().filter_map(|id| connector_reroute(doc, page, *id)).map(|mode| mode.word());
-        let first = words.next()?;
-        words.all(|w| w == first).then_some(first)
+        self.kept_verdict(|a| &mut a.reroute, || agreed_reroute(doc, page, self.ui.edit.selection()).map(|mode| mode.word()))
     }
 }
 
@@ -315,5 +315,9 @@ fn inch_of(v: f64) -> f64 {
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../../unit-tests/crates/ui-egui/src/edit/connectors/legs/tests.rs"]
+mod tests;
+
+#[cfg(any(test, feature = "test-support"))]
+#[path = "../../../../../unit-tests/crates/ui-egui/src/edit/connectors/legs/seams.rs"]
+mod seams;

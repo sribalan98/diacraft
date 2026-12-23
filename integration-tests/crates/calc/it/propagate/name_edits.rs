@@ -1,4 +1,4 @@
-//! A cell that reads a shape by a name with spaces, by its master's name and its `ID`, or a row of `Controls` by its number, is worked out again when what it reads changes
+//! A cell that reads a shape by a name with spaces, by its master's name and its `ID`, or a row of `Controls` by its number, is worked out again when what it reads changes.
 //! The tests go through the commit of an edit (`changes_between`, then `commit_changed`), which is the path of every editing command's
 //! recalculation: the evaluator, the scanner of references and the index that says which cells to work out again must all find the same cell.
 

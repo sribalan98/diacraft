@@ -1,3 +1,6 @@
+use super::*;
+use crate::Limits;
+use crate::read::kept::keep::tests::*;
 
 /// The caps summed over their items: the most faces, each of the least a declaration is, are a small part of the items a read has, so the faces' own cap and the read's cap are
 /// two different things, and each is the one that binds where it should.
@@ -11,6 +14,7 @@ fn the_most_faces_of_the_least_size_fit_the_items_of_a_read() {
     r.faces.list.resize(MAX_FACES, FaceName { name_u: Arc::from(""), raw: RawAttrs::new(), ext: Default::default() });
     let names = Names::default();
     let tree = el(r#"<style:font-face xmlns:style="urn:x" style:name="one more"/>"#);
+    match face(&mut r, &names, &tree, crate::read::styling::styles::File::Styles) {
         Err(OdgError::TooComplex { what: "font faces", max }) => assert_eq!(max, MAX_FACES as u64),
         other => panic!("{other:?}"),
     }
@@ -65,4 +69,3 @@ fn nodes_are_the_same_only_when_every_byte_of_them_is() {
         assert!(!same(base, other).0, "{other}");
     }
 }
-

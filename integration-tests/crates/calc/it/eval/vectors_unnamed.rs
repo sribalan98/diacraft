@@ -10,6 +10,35 @@ use diacraft_testkit::build::{DocBuilder, MasterBuilder, PageBuilder, ShapeBuild
 
 use crate::{E, check_table, eval_on, mismatch, probe, probe_addr, relationships};
 
+const TABLE: &str = include_str!("vectors_unnamed.tsv");
+
+fn leak(s: &str) -> &'static str {
+    Box::leak(s.to_owned().into_boxed_str())
+}
+
+fn vectors(case: &str, count: usize) -> Vec<(&'static str, &'static str, E)> {
+    let rows: Vec<_> = diacraft_testkit_base::tsv::rows(TABLE).into_iter().filter(|r| r.get("case") == case).collect();
+    assert_eq!(rows.len(), count, "{case}");
+    rows.into_iter()
+        .map(|r| {
+            let formula = leak(r.get("formula"));
+            let expected = match r.get("result") {
+                "n" => E::N(r.f64("number")),
+                "b" => E::B(r.bool("text")),
+                "err" => E::Err(diacraft_calc::CellError::from_text(r.get("text")).unwrap()),
+                other => panic!("vectors_unnamed.tsv: unknown result {other:?}"),
+            };
+            (leak(r.id()), formula, expected)
+        })
+        .collect()
+}
+
+fn date_rows(case: &str, count: usize) -> Vec<(&'static str, f64, &'static str, &'static str)> {
+    let rows: Vec<_> = diacraft_testkit_base::tsv::rows(TABLE).into_iter().filter(|r| r.get("case") == case).collect();
+    assert_eq!(rows.len(), count, "{case}");
+    rows.into_iter().map(|r| (leak(r.get("formula")), r.f64("number"), leak(r.get("text")), leak(r.id()))).collect()
+}
+
 fn user(name: &str) -> CellAddr {
     CellAddr::in_row("User", None, RowKey::name(name), "Value")
 }
@@ -78,16 +107,8 @@ fn the_data_boxes_are_three_boxes() {
 #[test]
 fn a_category_is_found_whole_and_by_case() {
     let cats = |s: ShapeBuilder| s.row_cell("User", None, RowKey::name("msvShapeCategories"), "Value", "Pipe;Joint");
-    let rows: &[(&str, bool)] = &[
-        ("HASCATEGORY(\"Joint\")", true),
-        ("HASCATEGORY(\"Fan;Joint\")", true),
-        ("HASCATEGORY(\"Fan\")", false),
-        ("HASCATEGORY(\"Join\")", false),
-        ("HASCATEGORY(\"joint\")", false),
-        ("HASCATEGORY(\"\")", false),
-    ];
-    for (formula, want) in rows {
-        assert_eq!(mismatch(&eval_on(cats, formula), &E::B(*want)), None, "{formula}");
+    for (_, formula, expected) in vectors("a_category_is_found_whole_and_by_case", 6) {
+        assert_eq!(mismatch(&eval_on(cats, formula), &expected), None, "{formula}");
     }
     // A shape with no such row.
     assert_eq!(mismatch(&eval_on(|s| s, "HASCATEGORY(\"Pipe\")"), &E::B(false)), None);
@@ -122,14 +143,8 @@ fn a_shape_is_one_dimensional_when_any_of_its_ends_is_there() {
 
 #[test]
 fn language_gives_a_tag_its_lcid() {
-    for (formula, want) in [
-        ("LANGUAGE(\"en-us\")", E::N(1033.0)),
-        ("LANGUAGE(\"es-es\")", E::N(3082.0)),
-        ("LANGUAGE(\"EN-US\")=LANGUAGE(1033)", E::B(true)),
-        ("LANGUAGE(\"zz-qq\")", E::Err(Bad)),
-        ("LANGUAGE(\"fr-fr\")", E::N(1036.0)),
-    ] {
-        assert_eq!(mismatch(&eval_on(|s| s, formula), &want), None, "{formula}");
+    for (_, formula, expected) in vectors("language_gives_a_tag_its_lcid", 5) {
+        assert_eq!(mismatch(&eval_on(|s| s, formula), &expected), None, "{formula}");
     }
 }
 
@@ -159,6 +174,7 @@ fn the_type_of_a_shape_is_its_code() {
 }
 
 #[test]
+#[expect(clippy::cast_possible_truncation, reason = "the test's hours are small")]
 fn the_document_dates_are_the_core_properties_in_the_zone_of_the_machine() {
     let hours = |h: f64| (h * 3600.0) as i32;
     let at = |offset: i32| EvalOptions { clock: Clock { now: None, utc_offset_seconds: offset }, ..EvalOptions::default() };
@@ -167,18 +183,10 @@ fn the_document_dates_are_the_core_properties_in_the_zone_of_the_machine() {
         p.modified = Some(Arc::from("2031-03-07T20:05:09Z"));
         p.last_printed = Some(Arc::from("2031-03-07T20:05:09Z"));
     };
-    let rows: &[(&str, f64, &str, &str)] = &[
-        ("DOCCREATION()", 0.0, "2031-03-07T20:05:09", "DOCCREATION"),
-        ("DOCCREATION()", 5.0, "2031-03-08T01:05:09", "DOCCREATION"),
-        ("DOCLASTEDIT()", 0.0, "2031-03-07T20:05:09", "DOCLASTEDIT"),
-        ("DOCLASTPRINT()", 0.0, "2031-03-07T20:05:09", "DOCLASTPRINT"),
-        ("DOCLASTSAVE()", 0.0, "2031-03-07T20:05:09", "DOCLASTSAVE"),
-        ("DOCLASTSAVE()", 5.5, "2031-03-08T01:35:09", "DOCLASTSAVE"),
-    ];
-    for (formula, zone, want, id) in rows {
-        let v = with_props(|s| s, formula, set, at(hours(*zone)));
+    for (formula, zone, want, id) in date_rows("the_document_dates_are_the_core_properties_in_the_zone_of_the_machine", 6) {
+        let v = with_props(|s| s, formula, set, at(hours(zone)));
         let e = encode(&v).expect("a date has a V");
-        assert_eq!((e.v.as_str(), e.u.as_deref()), (*want, Some("DATE")), "{id}: {v:?}");
+        assert_eq!((e.v.as_str(), e.u.as_deref()), (want, Some("DATE")), "{id}: {v:?}");
     }
     // A file never printed has `lastPrinted` equal to `created`, and that is the value.
     let v = with_props(|s| s, "DOCLASTPRINT()", |p| p.last_printed = Some(Arc::from("2031-03-07T20:05:09Z")), at(0));
@@ -320,12 +328,7 @@ fn a_font_is_a_number_of_the_table_and_an_unknown_one_is_value() {
 fn a_step_is_the_smaller_of_the_amount_and_a_percent_of_the_room_left() {
     // Through the rule's callers: `TINT` moves the lightness of a grey by a step, and `LUM` reads it back. Plain adding gives 240, 172,
     // 24 and 240 where the rule gives 239, 170, 37 and 120.
-    check_table(&[
-        ("STEP", "LUM(TINT(RGB(254,254,254),48))", E::N(239.0)),
-        ("STEP", "LUM(TINT(RGB(153,153,153),28))", E::N(170.0)),
-        ("STEP", "LUM(TINT(RGB(82,82,82),-53))", E::N(37.0)),
-        ("STEP", "LUM(TINT(RGB(0,0,0),120))", E::N(120.0)),
-    ]);
+    check_table(&vectors("a_step_is_the_smaller_of_the_amount_and_a_percent_of_the_room_left", 4));
 }
 
 #[test]

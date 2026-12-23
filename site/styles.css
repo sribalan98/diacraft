@@ -453,10 +453,10 @@ a:hover > .arrow-out { translate: .14em -.14em; }
 .plate-stage { position: relative; container-type: inline-size; border-radius: var(--radius-m); box-shadow: var(--shadow-plate); }
 .plate-stage picture, .plate-stage img { display: block; width: 100%; height: auto; border-radius: inherit; }
 .plate .pin { position: absolute; translate: -50% -50%; width: clamp(1.2rem, 2.2cqw, 1.75rem); height: clamp(1.2rem, 2.2cqw, 1.75rem); font-size: clamp(.6rem, 1cqw, .78rem); box-shadow: 0 0 0 3px var(--paper-raised), 0 4px 10px rgb(0 0 0 / .35); transition: scale .2s var(--ease); }
-.pin-1 { left: 9.7%; top: 20.2%; }
-.pin-2 { left: 83.6%; top: 42.7%; }
+.pin-1 { left: 17.3%; top: 33%; }
+.pin-2 { left: 86.3%; top: 42.8%; }
 .pin-3 { left: 19.3%; top: 17.4%; }
-.pin-4 { left: 73%; top: 82.3%; }
+.pin-4 { left: 75.4%; top: 82.1%; }
 .plate-hint { display: none; margin-top: 1rem; }
 /* A note that is pointed at makes its pin on the plate larger. */
 .editor:has(.feature:nth-child(1):hover) .pin-1, .editor:has(.feature:nth-child(2):hover) .pin-2, .editor:has(.feature:nth-child(3):hover) .pin-3, .editor:has(.feature:nth-child(4):hover) .pin-4 { scale: 1.4; }

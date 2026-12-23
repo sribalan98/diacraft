@@ -1,14 +1,13 @@
-//! The master window: a master of the drawing, or of a stencil open for editing, opened as a document of its own and put back into its owner by Update (to **-6**, **-11**).
+//! The master window: a master of the drawing, or of a stencil open for editing, opened as a document of its own and put back into its owner by
+//! Update. The commands are in `cmd::master_window`: this module is what they ask.
 //!
-//! **What the window holds** ([`open`]): one page named for the master, whose page sheet, shapes and connects are the master's, with the `ID`s they have in the master, and beside it what the owner
-//! holds of styles, themes, colours, faces and settings. It holds no master, no other page and no comment, and is never written to a file.
+//! **What the window holds** ([`open`]): one page named for the master, with the master's page sheet, shapes and connects and their `ID`s, and beside
+//! it the owner's styles, themes, colours, faces and settings; no master, no other page and no comment. It is never written to a file.
 //!
-//! **What an Update does** ([`update`]): worked out first, from a read of the owner, and written in one step. Every shape of the window that is an instance is made plain, the master takes the
-//! window's page sheet, shapes and connects, the instances follow the master's shapes ([`refresh`]), the connectors glued to a point the master lost are glued to the whole shape and the ones
-//! glued to a point that moved follow it ([`points`]), a member an instance loses is forgotten as a deleted shape is ([`taken`]), and the pages that use the master are worked out again. The work is counted before it is written: an Update past [`UpdateCaps`] is refused in
-//! words and nothing is changed.
-//!
-//! The commands are in `cmd::master_window`: this module is what they ask.
+//! **What an Update does** ([`update`]): worked out first, from a read of the owner, and written in one step. The window's instances are made plain,
+//! the master takes the window's page sheet, shapes and connects, its instances follow its shapes ([`refresh`]), connectors glued to a point the
+//! master lost or moved are glued again ([`points`]), a member an instance loses is forgotten as a deleted shape is ([`taken`]), and the pages that
+//! use the master are worked out again. An Update past [`UpdateCaps`], counted first, is refused in words and changes nothing.
 
 mod open;
 mod parts;

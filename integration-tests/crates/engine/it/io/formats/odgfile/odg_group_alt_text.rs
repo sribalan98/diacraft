@@ -1,13 +1,14 @@
-//! The gate's GATEBAE6-GROUP-ALTTEXT: a group of an `.odg` with no name that has a title and a description (`svg:title` and `svg:desc`, which reads as the rows
-//! `visAltText` and `visAltDescription` of the group) is saved to `.odg` again after a visit through `.diacraft` or through a VSDX file, and the title and the description come back. They were
-//! refused in words ("a group with no name that is unique among the page's groups is given data of its own"): the model has the rows as data of the group, and a group of the file that no program
-//! named has no key to find its entry by. Each vector is the plain visit: `file.open`, then `file.save_as`, one leg a session.
+//! A group of an `.odg` with no name that has a title and a description (`svg:title` and `svg:desc`, which the rows
+//! `visAltText` and `visAltDescription` of the group hold) is saved to `.odg` again after a visit through `.diacraft` or through a VSDX file, and the title and the description come back.
+//! The model has the rows as data of the group, and a group of the file that no program named has no key to find its entry by: its title and description stay the file's own. Each vector is the plain visit: `file.open`, then `file.save_as`, one leg a session.
 
 use serde_json::json;
 
-use crate::native_common::{Dir, opened};
-use crate::odg_build::{Drawing, part_of};
-use crate::save_check_misses::leg;
+use crate::io::check::save_check_misses::leg;
+use crate::support::native_common::{Dir, opened};
+use crate::support::odg_build::{Drawing, part_of};
+
+const TITLE: &str = "<svg:title>Pump group</svg:title>";
 
 /// The group's markup: `name` (an attribute or none), its `title` element when there is one, its description, then two rectangles, the first with `member` inside it.
 fn group(name: &str, title: &str, member: &str) -> String {
@@ -22,8 +23,6 @@ fn group(name: &str, title: &str, member: &str) -> String {
         member = member
     )
 }
-
-const TITLE: &str = "<svg:title>Pump group</svg:title>";
 
 /// The visit `a` to `b` to `c`, each leg a session of its own; `c` is the last file's text of `content.xml`.
 fn visit(source: &[u8], a: &str, b: &str, c: &str) -> String {
@@ -54,7 +53,7 @@ fn the_flat_drawing_of_the_vector_finishes_the_plain_visit_too() {
     assert_kept(&visit(&source, "a.fodg", "b.diacraft", "c.odg"));
 }
 
-/// The controls the gate named: a group with a name of its own, one with no title (and a description), a title on a member, and a plain Save of the file all finish.
+/// The controls: a group with a name of its own, one with no title (and a description), a title on a member, and a plain Save of the file all finish.
 #[test]
 fn the_controls_of_the_vector_finish_the_plain_visit() {
     let named = Drawing::new().page(&group(r#" draw:name="Pump""#, TITLE, "")).bytes();
@@ -71,6 +70,21 @@ fn the_controls_of_the_vector_finish_the_plain_visit() {
     let saved = s.execute("file.save", &json!({})).unwrap_or_else(|e| panic!("a plain save: {e}"));
     assert_eq!(saved["edited"], false, "{saved}");
     assert_kept(&part_of(&dir.read("a.odg"), "content.xml"));
+}
+
+/// A copy of a group of the file that has a title and a description is saved into the file with both, and the save does not say that something is left out.
+#[test]
+fn a_copy_of_a_group_with_a_title_is_saved_with_no_warning() {
+    let dir = Dir::new();
+    dir.write("a.odg", &Drawing::new().page(&group(r#" draw:name="Pump""#, TITLE, "")).bytes());
+    let mut s = opened(&dir.path("a.odg"));
+    let id =
+        s.document().and_then(|d| d.pages.get(0)).and_then(|p| p.shapes.iter().find(|x| !x.children.is_empty()).map(|x| x.id)).expect("the group");
+    crate::run(&mut s, "shape.duplicate", json!({ "ids": [id] }));
+    let saved = crate::run(&mut s, "file.save", json!({}));
+    assert!(saved["warnings"].as_array().is_none_or(Vec::is_empty), "{saved}");
+    let content = part_of(&dir.read("a.odg"), "content.xml");
+    assert_eq!(content.matches(TITLE).count(), 2, "{content}");
 }
 
 /// A title changed on the group in the session, then a Save into the file: the new title is **never left out of the file without a word**: the save writes it, or is refused in words (a group

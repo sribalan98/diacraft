@@ -1,6 +1,5 @@
 //! The unit tests of Quick Shapes: the data's limits and what a hostile stencil costs. The commands, the formats and the undo of the choice are in
-//! `crates/engine/tests/it/stencil_quick.rs`.
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+//! `integration-tests/crates/engine/it/stencil/store/stencil_quick.rs`.
 
 use std::sync::Arc;
 
@@ -9,16 +8,15 @@ use diacraft_doc::{Cell, CellName, Document, Sheet, Value};
 use super::*;
 use crate::stencil::opened::ModelCost;
 
-fn basic() -> View<'static> {
+pub(super) fn basic() -> View<'static> {
     View::Builtin(builtin_stencil("basic").unwrap())
 }
 
-fn data(entries: &[(&str, &str, &[&str])]) -> String {
+pub(super) fn data(entries: &[(&str, &str, &[&str])]) -> String {
     let list: Vec<serde_json::Value> = entries.iter().map(|(kind, stencil, masters)| json!([kind, stencil, masters])).collect();
     serde_json::Value::Array(list).to_string()
 }
 
-#[test]
 #[test]
 fn the_data_has_exact_limits_and_what_is_past_them_is_unreadable() {
     let key = |n: usize| "k".repeat(n);
@@ -107,7 +105,7 @@ fn adding_moving_and_removing_keep_the_order_and_the_limit() {
     assert_eq!(full.entries[0].masters.len(), MAX_QUICK_PER_STENCIL);
 }
 
-fn file_master(id: u32, name: &str, one_d: bool) -> Arc<diacraft_doc::Master> {
+pub(super) fn file_master(id: u32, name: &str, one_d: bool) -> Arc<diacraft_doc::Master> {
     let mut shape = diacraft_doc::Shape::new(1);
     let mut sheet = Sheet::default();
     let cell = |n: f64| Cell::constant(Value::from_text(&n.to_string()));
@@ -125,22 +123,22 @@ fn file_master(id: u32, name: &str, one_d: bool) -> Arc<diacraft_doc::Master> {
     })
 }
 
-fn file_stencil(masters: Vec<Arc<diacraft_doc::Master>>) -> OpenedStencils {
+pub(super) fn file_stencil(masters: Vec<Arc<diacraft_doc::Master>>) -> OpenedStencils {
     named_stencil("Many", masters)
 }
 
-fn named_stencil(name: &str, masters: Vec<Arc<diacraft_doc::Master>>) -> OpenedStencils {
+pub(super) fn named_stencil(name: &str, masters: Vec<Arc<diacraft_doc::Master>>) -> OpenedStencils {
     let mut doc = Document::new_blank();
     for m in masters {
         doc.masters.push(m);
     }
     let mut opened = OpenedStencils::new();
     let id = opened.next_id();
-    opened.add(OpenedStencil::new(id, name.to_owned(), None, 0, ModelCost::default(), doc));
+    opened.try_add(OpenedStencil::new(id, name.to_owned(), None, 0, ModelCost::default(), doc), None).unwrap();
     opened
 }
 
-fn six_boxes() -> Vec<Arc<diacraft_doc::Master>> {
+pub(super) fn six_boxes() -> Vec<Arc<diacraft_doc::Master>> {
     (1..=6).map(|i| file_master(i, &format!("Box {i}"), false)).collect()
 }
 
@@ -291,6 +289,4 @@ fn data_edited_at_random_is_unreadable_or_within_the_limits_and_reads_back() {
         }
     }
     assert!(readable > 100 && unreadable > 100, "both kinds are met: {readable} readable, {unreadable} not");
-}
-
 }

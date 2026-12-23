@@ -1,12 +1,17 @@
 //! A document's print header and footer. The retained root element is the edit's single source of truth.
 
+mod header_footer_edit;
+
+pub use header_footer_edit::HeaderFooterEdit;
+
 use std::sync::Arc;
 
 use diacraft_color::Rgba;
 
-use crate::document::Document;
-use crate::raw::{Placed, RawAttrs, RawElement, RawNode};
-use crate::snap_words::{MAIN_NAMESPACE, is_other_namespace, namespace_attribute};
+use crate::parts::document::{ColorEntry, Document};
+use crate::parts::package::Kept;
+use crate::parts::snap_words::{MAIN_NAMESPACE, is_other_namespace, namespace_attribute};
+use crate::sheet::raw::{Placed, RawAttrs, RawElement, RawNode, local_name};
 
 /// The file format's six positions, each ordered left, centre and right.
 const SLOT_NAMES: [[&str; 3]; 2] = [["HeaderLeft", "HeaderCenter", "HeaderRight"], ["FooterLeft", "FooterCenter", "FooterRight"]];
@@ -24,9 +29,11 @@ const MARGINS: [&str; 2] = ["HeaderMargin", "FooterMargin"];
 /// A margin's attribute naming the unit a dialog shows it in, and the word for inches, which a drawing with no unit of length measures in.
 const UNIT: &str = "Unit";
 const INCHES: &str = "IN";
+
 /// The order of a `HeaderFooter`'s children, in which a new child takes its place.
 const CHILD_ORDER: [&str; 9] =
     ["HeaderMargin", "FooterMargin", "HeaderLeft", "HeaderCenter", "HeaderRight", "FooterLeft", "FooterCenter", "FooterRight", FONT];
+
 /// The root's children that come before a `HeaderFooter` (with the four the model holds in fields); every other element, ours
 /// (`DataTransferInfo`, `PublishSettings`) or another namespace's, comes after it.
 const BEFORE_HEADER: [&str; 2] = ["DocumentSettings", "EventList"];
@@ -67,9 +74,7 @@ impl Document {
             }
         }
         for (name, margin) in MARGINS.iter().zip(&mut settings.margins) {
-            if let Some(value) =
-                find(el, name, root).and_then(|el| text(el, 48).trim().parse::<f64>().ok()).filter(|v| (0.0..=MAX_MARGIN).contains(v))
-            {
+            if let Some(value) = find(el, name, root).and_then(margin_of) {
                 *margin = value;
             }
         }
@@ -96,9 +101,10 @@ impl Document {
             return false;
         }
         let root = root_attrs(&self.ext);
+        let typed = typed_children(&self.colors, &self.ext);
         let nodes = self.passthrough.nodes_mut();
         let made = !nodes.iter().any(|entry| is_header_footer(&entry.node, root));
-        let position = header_footer_at(nodes, root);
+        let position = header_footer_at(nodes, typed, root);
         let Some(Placed { node: RawNode::Element(el), .. }) = nodes.get_mut(position) else { return false };
         let unit = edit.unit.as_deref().unwrap_or(INCHES);
         for ((names, row), old) in SLOT_NAMES.iter().zip(&edit.text).zip(&before.text) {
@@ -142,6 +148,8 @@ impl Document {
         }
         true
     }
+}
+
 impl Default for PrintHeaderFooter {
     fn default() -> Self {
         Self {
@@ -156,9 +164,8 @@ impl Default for PrintHeaderFooter {
     }
 }
 
-    fn changes(&self, before: &PrintHeaderFooter) -> bool {
 fn name_is(el: &RawElement, name: &str, parent: Option<&RawAttrs>, root: Option<&RawAttrs>) -> bool {
-    if el.name.rsplit(':').next() != Some(name) {
+    if local_name(&el.name) != name {
         return false;
     }
     let declaration = namespace_attribute(&el.name);
@@ -182,15 +189,47 @@ fn find<'a>(node: &'a RawElement, name: &str, root: Option<&RawAttrs>) -> Option
 }
 
 fn text(el: &RawElement, limit: usize) -> String {
-    el.children
+    el.text().chars().take(limit).collect()
+}
+
+/// The number in a margin element: its text trimmed and no longer than 48 characters. A longer token, text that is not a number or
+/// a margin out of range is none.
+fn margin_of(el: &RawElement) -> Option<f64> {
+    let mut token = String::new();
+    let mut pending = String::new();
+    let mut pending_too_long = false;
+    for c in el
+        .children
         .iter()
         .filter_map(|child| match child {
             RawNode::Text(t) => Some(t.chars()),
             _ => None,
         })
         .flatten()
-        .take(limit)
-        .collect()
+    {
+        if c.is_whitespace() {
+            if token.is_empty() {
+                continue;
+            }
+            if pending.chars().count() >= 48 {
+                pending_too_long = true;
+            } else {
+                pending.push(c);
+            }
+        } else {
+            if pending_too_long {
+                return None;
+            }
+            token.push_str(&pending);
+            pending.clear();
+            token.push(c);
+            if token.chars().count() > 48 {
+                return None;
+            }
+        }
+    }
+    let value = token.parse::<f64>().ok()?;
+    (0.0..=MAX_MARGIN).contains(&value).then_some(value)
 }
 
 /// The child `name` of a `HeaderFooter`, made in its place of [`CHILD_ORDER`] when the element has none: before the first of its own children that comes later.
@@ -245,18 +284,31 @@ fn replace_attr(el: &mut RawElement, name: &str, value: &str) {
     }
 }
 
+/// How many typed children the root of the document part is written with: the styles and the document sheet always, the font table unless the file had
+/// none, and the colour table when the drawing has colours or kept something of one.
+fn typed_children(colors: &[ColorEntry], ext: &crate::Ext<crate::OdfDoc>) -> u32 {
+    let colour_table = !colors.is_empty() || kept_of(ext, "Colors").is_some();
+    let font_table = kept_of(ext, "NoFaceNames").is_none();
+    2 + u32::from(colour_table) + u32::from(font_table)
+}
+
 /// The index of the root's `HeaderFooter` among its kept children, made in its place when there is none.
-fn header_footer_at(nodes: &mut Vec<Placed>, root: Option<&RawAttrs>) -> usize {
+fn header_footer_at(nodes: &mut Vec<Placed>, typed: u32, root: Option<&RawAttrs>) -> usize {
     if let Some(at) = nodes.iter().position(|entry| is_header_footer(&entry.node, root)) {
         return at;
     }
     let attrs = RawAttrs::from_pairs([("xmlns", MAIN_NAMESPACE)]);
     let el = RawElement { name: Arc::from(ELEMENT), attrs, children: Vec::new() };
-    // The colour and font tables, the styles and the document sheet are the typed children (four, or as many as the file had: `after` counts those read).
-    // The new element stands after the last of them, before the first kept element of that group that follows it; with none, last, after all four.
+    // A kept element's `after` counts the typed children before it, so one at `typed` or more stands after all of them. The new element goes before the first
+    // of those (in the order they are written) that follows it. When every kept element stands ahead of a typed child it goes last, with `after` 4: no
+    // drawing has more typed children.
     let last = nodes.iter().map(|entry| entry.after).max().unwrap_or(0);
-    let next = nodes.iter().position(|entry| entry.after == last && follows_header(&entry.node, root));
-    let (at, after) = next.map_or((nodes.len(), last.max(4)), |at| (at, last));
+    let (at, after) = if last < typed {
+        (nodes.len(), 4)
+    } else {
+        let behind = nodes.iter().enumerate().filter(|(_, entry)| entry.after >= typed && follows_header(&entry.node, root));
+        behind.min_by_key(|(_, entry)| entry.after).map_or((nodes.len(), last), |(at, entry)| (at, entry.after))
+    };
     nodes.insert(at, Placed { after, node: RawNode::Element(el) });
     at
 }
@@ -280,10 +332,13 @@ fn follows_header(node: &RawNode, root: Option<&RawAttrs>) -> bool {
     }
 }
 
-fn root_attrs(ext: &crate::Ext<crate::OdfDoc>) -> Option<&RawAttrs> {
-    ext.get()?.vsdx.0.iter().find(|(name, _)| name.as_ref() == ROOT).map(|(_, kept)| &kept.raw)
+/// What a VSDX file said of the element `name` of its document part and no field holds.
+fn kept_of<'a>(ext: &'a crate::Ext<crate::OdfDoc>, name: &str) -> Option<&'a Kept> {
+    ext.get()?.vsdx.0.iter().find(|(held, _)| held.as_ref() == name).map(|(_, kept)| kept)
 }
 
+fn root_attrs(ext: &crate::Ext<crate::OdfDoc>) -> Option<&RawAttrs> {
+    kept_of(ext, ROOT).map(|kept| &kept.raw)
 }
 
 /// The format's RGB spelling.
@@ -292,4 +347,5 @@ pub fn rgb_hex(color: Rgba) -> String {
 }
 
 #[cfg(kani)]
+#[path = "../../../kani-tests/crates/doc/src/print_header_footer/kani_proofs.rs"]
 mod kani_proofs;

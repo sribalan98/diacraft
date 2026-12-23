@@ -17,7 +17,13 @@ Look through the [open issues](https://github.com/intergrado/diacraft/issues) fo
 
 ## Report a problem or a request {#report}
 
-If nobody has reported it, open a new issue. [Feedback](ctl:OfficeFeedbackHelpTab) on the Help tab, **Feedback** in the File view and **Report a problem or suggest a feature** at the top of the help home each open the new issue page in your browser, with DiaCraft's version and build, your system and the language already written, and a heading to write under. DiaCraft sends nothing: you read the page, change what you like, and file the issue or not. You need an account on the site that keeps the repository. You can also [open a new issue](https://github.com/intergrado/diacraft/issues/new) there yourself.
+If nobody has reported it, open a new issue. Three places start one in your browser:
+
+- [Feedback](ctl:OfficeFeedbackHelpTab) on the Help tab;
+- **Feedback** in the File view;
+- **Report a problem or suggest a feature** at the top of the help home.
+
+The new issue page already holds DiaCraft's version and build, your system and the language, and a heading to write under. DiaCraft sends nothing: you read the page, change what you like, and file the issue or not. You need an account on the site that keeps the repository. You can also [open a new issue](https://github.com/intergrado/diacraft/issues/new) there yourself.
 
 Write one problem or one request in each issue, and say:
 
@@ -28,10 +34,12 @@ Write one problem or one request in each issue, and say:
 
 A small drawing that shows the problem helps most. Everything in a public issue can be read by anyone, so attach only a file you may share, and take out anything private first.
 
-A request for something DiaCraft does not do yet is welcome in the same way: say what you want to make, and why.
+A request for something DiaCraft does not do is welcome in the same way: say what you want to make, and why.
 
 [Contact Support](ctl:ContactUs) on the Help tab opens this topic. DiaCraft has no support desk: the public issues are the way to reach the project.
 
 ## Report a security problem {#security}
 
-A security problem is never reported in a public issue: everyone could read it before a fix is out. Examples are a file that makes DiaCraft read or write files it should not, run code, or lose your work. Report it privately with [Report a vulnerability](https://github.com/intergrado/diacraft/security/advisories/new), as the [security policy](https://github.com/intergrado/diacraft/security/policy) says, and give the version, the system and the steps or a small file that shows it.
+A security problem is never reported in a public issue: everyone could read it before a fix is out. Examples are a file that makes DiaCraft read or write files it should not, run code, or lose your work.
+
+Report it privately with [Report a vulnerability](https://github.com/intergrado/diacraft/security/advisories/new), as the [security policy](https://github.com/intergrado/diacraft/security/policy) says. Give the version, the system and the steps or a small file that shows it.

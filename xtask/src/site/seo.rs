@@ -1,26 +1,8 @@
-//! What the pages give to search engines and to the cards of social sites, written by `cargo xtask site --write` and held by `cargo xtask site`.
+//! What the pages give to search engines and to the cards of social sites: written by `cargo xtask site --write` and held by `cargo xtask site`.
 //!
-//! **Social cards.** Each page of the site has the `twitter:*` tags that go with its `og:*` ones: `twitter:card` is `summary_large_image`, and the title, the description, the picture and the
-//! picture's description are the page's own `og:title`, `og:description`, `og:image` and `og:image:alt`. They are lines of the head that this module makes again from the `og:*` ones, so
-//! the two sets never differ.
-//!
-//! **Structured data.** A page has JSON-LD (`<script type="application/ld+json" data-generated="">`, a block of data that a browser does not run and a content security policy does not see) of the kind its
-//! place in the site gives it ([`Kind`]): the home page is a `SoftwareApplication` (the version, the release page, the licences and the share picture are the workspace's and `site.json`'s
-//! own, so they are true on every release) and a `WebSite`; a guide or a help topic is a `TechArticle`, and the guides' own index (`guides/index.html`) and the help home
-//! (`help/index.html`) a `CollectionPage`; any other page that is for people
-//! to read is a `WebPage`; the page for a missing address has none. A page that links a video with `<a data-video="">` (the home page's tour) has a `VideoObject` for it after
-//! those, made from what the link and the elements it names say (`html::videos`, [`video_document`]).
-//! Nothing is in them that the site does not say elsewhere: no rating, no review and no author. **No date of change** is in a page: the last commit that touched a page would be a commit
-//! of the page, which holds the date, and the two would never settle. The dates are in `sitemap.xml`, which is another file (`lastmod`, below).
-//!
-//! **The text of the data.** The pages are read as XML by the checks, and a browser reads the script as raw text, so the JSON holds no `<`, `>` or `&`: each is written as the JSON escape
-//! `<`, `>` or `&`, which every reader of JSON turns into the character. The keys are in alphabetical order (serde_json's map is a `BTreeMap`; a test holds that), and the
-//! text is indented by lines, so that a line is one value and the export's allowlist can name the lines of the home page that carry the format words.
-//!
-//! **`lastmod`.** [`git_dates`] gives each page the date of the last commit that touched its file, in UTC. Where the history is not what the date needs (a shallow checkout holds the last
-//! commit as the first, so every file would have its date; `git` is not there; the folder is not in a repository) it gives none, and the sitemap has no `<lastmod>`, and not a wrong one.
-//! The workflows check out with a depth of one commit, so there the dates are not computed: the sitemap committed in `site/` is what is deployed, and `cargo xtask site` only holds its dates
-//! to the form of a date (it never compares them with the history).
+//! The `twitter:*` tags are made from the page's own `og:*` ones, so that the two sets never differ. The structured data is of the [`Kind`] the
+//! page's place in the site gives it, and nothing is in it that the site does not say elsewhere. docs/website.md, "Search engines and social cards",
+//! has the rules for both. The web app's page gets its tags and its data from [`app_page`].
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -31,14 +13,11 @@ use serde_json::{Value, json};
 
 use super::html::{self, Head};
 use super::settings::{self, Settings};
-
 /// The picture every page names as its share picture, as a path of the pages' site (`site/assets/social.jpg`).
 pub(super) const SOCIAL_PATH: &str = "/assets/social.jpg";
-
 /// What that picture shows, as each page says it in `og:image:alt`, and its size in `og:image:width` and `og:image:height`: the web app's page says the same of its own copy.
 pub(super) const SOCIAL_ALT: &str = "DiaCraft diagramming software, illustrated with an octopus connecting shapes.";
 pub(super) const SOCIAL_SIZE: (u32, u32) = (1200, 630);
-
 /// The name of the product, and of the site.
 const NAME: &str = "DiaCraft";
 
@@ -182,7 +161,9 @@ fn site(settings: &Settings) -> Value {
     json!({"@type": "WebSite", "name": NAME, "url": format!("{}/", settings.domain)})
 }
 
-/// The blocks of data of a page of the kind `kind`, at the address `url`, with the head `head`.
+/// The blocks of data of a page of the kind `kind`, at the address `url`, with the head `head`. No date of change is in them: the last commit that
+/// touched a page would be a commit of the page, which holds the date, and the two would never settle. The dates are in `sitemap.xml`, which is
+/// another file.
 pub(super) fn documents(kind: Kind, head: &Head, settings: &Settings, url: &str) -> Vec<Value> {
     let image = format!("{}{SOCIAL_PATH}", settings.domain);
     match kind {
@@ -251,7 +232,8 @@ pub(super) fn video_document(video: &html::Video, settings: &Settings) -> Value 
 }
 
 /// `value` as the lines of a block of data in the head: the opening line, the JSON indented, and the closing line. The JSON has no `<`, `>` or `&` (each is its JSON escape), so that the page is
-/// well-formed XML and no text can end the script.
+/// well-formed XML and no text can end the script. The keys are in alphabetical order (serde_json's map is a `BTreeMap`; a test holds that), and a line is one value, so that the
+/// export's allowlist can name the lines of the home page that carry the format words.
 pub(super) fn script(value: &Value) -> Result<String, String> {
     let text = serde_json::to_string_pretty(value).map_err(|e| format!("structured data: {e}"))?;
     let text = text.replace('<', "\\u003c").replace('>', "\\u003e").replace('&', "\\u0026");
@@ -362,7 +344,7 @@ fn git(root: &Path, args: &[&str]) -> Option<String> {
 
 /// The date (`YYYY-MM-DD`, UTC) of the last commit that touched each of `files` (paths from `root`, the root of the repository), by `git log`. A file that no commit has touched (it is new, or not
 /// tracked) is not in the map. **No dates at all** when the history cannot be relied on: `git` is missing, `root` is not in a repository, or the repository is shallow, where the first commit of
-/// what was fetched holds every file and gives each its date.
+/// what was fetched holds every file and gives each its date. The workflows check out with a depth of one commit, so there the sitemap committed in `site/` is what is deployed.
 pub(super) fn git_dates(root: &Path, files: &[String]) -> Dates {
     let Some(shallow) = git(root, &["rev-parse", "--is-shallow-repository"]) else {
         return Dates::Unavailable("git has no history for this folder".into());
@@ -684,3 +666,7 @@ fn app_document_shape(data: &Value) -> Result<(&str, bool, bool), String> {
     let browsers = data.get("browserRequirements").and_then(Value::as_str).is_some_and(|text| !text.trim().is_empty());
     Ok((url, free, browsers))
 }
+
+#[cfg(test)]
+#[path = "../../../unit-tests/xtask/src/site/seo/tests.rs"]
+mod tests;

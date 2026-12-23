@@ -1,6 +1,6 @@
-//! What the reader makes of the forms the first review and the sample-file run found it did not handle: rows with no name, an `ID` used twice, a
-//! relationship of the wrong type, a picture of a format no viewer draws, a theme read slot by slot, the DiaCraft version's own namespace,
-//! the dates in the core properties, the sizes a report carries, and what a refused file still reports.
+//! What the reader makes of forms that are easy to miss: rows with no name, an `ID` used twice, a relationship of the wrong type, a picture of a
+//! format no viewer draws, a theme read slot by slot, the DiaCraft version's own namespace, the dates in the core properties, the sizes a report
+//! carries, and what a refused file still reports.
 
 use std::sync::Arc;
 
@@ -472,7 +472,10 @@ fn the_colour_table_is_capped_and_an_entry_with_a_number_that_is_not_plain_is_co
     let (doc, report) = read_ok(&VsdxBuilder::new().colors(r##"<ColorEntry IX="024" RGB="#123456"/>"##).build());
     assert_eq!(doc.color(24), diacraft_color::Rgba::from_hex("123456"));
     assert_eq!(report.skipped_counts.len(), 0);
-    assert_eq!(crate::held::dump(crate::held::rest(&doc.ext.get().expect("the document's slot").vsdx, "ColorEntry/24")[0]), " IX=\"024\"");
+    assert_eq!(
+        crate::read::held::held::dump(crate::read::held::held::rest(&doc.ext.get().expect("the document's slot").vsdx, "ColorEntry/24")[0]),
+        " IX=\"024\""
+    );
 }
 
 // ------------------------------------------------------------------------------------------------------ a page named a space
@@ -591,7 +594,7 @@ fn a_refused_file_reports_what_the_reader_knew_when_it_refused_it() {
     assert!(read_with(&VsdxBuilder::new().build(), &Limits::default()).1.refused_at.is_none());
 }
 
-// ---------------------------------------------------------------------------------------------------- the review's survivors
+// ---------------------------------------------------------------------------------------------------- cases the other tests let through
 
 #[test]
 fn a_section_name_used_again_in_one_sheet_is_warned_of_each_time_and_a_new_one_is_not() {
@@ -613,7 +616,7 @@ fn a_root_declares_the_standard_two_for_nothing_and_anything_else_is_held() {
         let (doc, report) = read_ok(&VsdxBuilder::new().page(PageSpec::new(1, "P").part(&part)).build());
         assert_eq!(report.skipped_counts.len(), 0);
         let page = doc.pages.get(0).unwrap();
-        let held = page.ext.get().map(|e| crate::held::rest(&e.vsdx, "PageContents")).unwrap_or_default();
+        let held = page.ext.get().map(|e| crate::read::held::held::rest(&e.vsdx, "PageContents")).unwrap_or_default();
         held.iter().flat_map(|k| k.raw.iter().map(|(name, _)| name.to_owned())).collect()
     };
     assert!(part(&format!("xmlns=\"{NS_2012}\" xmlns:r=\"{NS_R}\"")).is_empty());

@@ -1,6 +1,6 @@
-//! The header of a topic (design section 2.3).
+//! The header of a topic.
 
-use diacraft_help::{Code, MAX_HEADER_BYTES, MAX_KEYWORDS, parse};
+use diacraft_help::{Code, MAX_ALIASES, MAX_HEADER_BYTES, MAX_KEYWORDS, parse};
 
 const BASE: &str = "id: sample\ntitle: Sample\nsummary: A sample.\nkeywords: one, two words , three\n";
 
@@ -180,4 +180,47 @@ fn the_body_starts_after_the_header_and_its_lines_count_from_the_file() {
     let parsed = parse(&format!("{}\nfirst *line\n", file(&format!("{BASE}site: no\n")))).unwrap();
     assert_eq!(parsed.topic.body, "Body.\n\nfirst *line\n");
     assert_eq!(parsed.problems.iter().map(|p| (p.line, p.code)).collect::<Vec<_>>(), [(10, Code::UnclosedEmphasis)]);
+}
+
+#[test]
+fn the_aliases_are_the_ids_of_the_topics_merged_into_this_one_with_the_page_each_had() {
+    let lines = format!("{BASE}site: no\naliases: old-page, , agents=guides/agents ,x = help/y\n");
+    let parsed = parse(&file(&lines)).unwrap();
+    assert!(parsed.problems.is_empty(), "{:?}", parsed.problems);
+    let header = parsed.topic.header;
+    let found: Vec<_> = header.aliases.iter().map(|a| (a.id.as_str(), a.path.as_deref(), a.path_or_default())).collect();
+    assert_eq!(
+        found,
+        [
+            ("old-page", None, "help/old-page".to_owned()),
+            ("agents", Some("guides/agents"), "guides/agents".to_owned()),
+            ("x", Some("help/y"), "help/y".to_owned())
+        ]
+    );
+    assert_eq!(header.lines.aliases, 7);
+    assert!(parse(&file(&format!("{BASE}site: no\n"))).unwrap().topic.header.aliases.is_empty());
+    let home = parse(&file(&format!("{BASE}site: no\naliases: home\n"))).unwrap().topic.header;
+    assert_eq!(home.aliases[0].path_or_default(), "help/index", "the home's page is its folder's index");
+}
+
+#[test]
+fn an_alias_that_is_no_id_or_no_path_is_a_problem_and_is_left_out() {
+    for entry in ["Old", "old page", "-old", "old=Guides/x", "old=", "old=guides//x", "=guides/x", &format!("old={}", text(65))] {
+        let parsed = parse(&file(&format!("{BASE}site: no\naliases: kept, {entry}\n"))).unwrap();
+        let found: Vec<_> = parsed.problems.iter().map(|p| (p.line, p.code, p.detail.as_str())).collect();
+        assert_eq!(found, [(7, Code::HeaderValue, "aliases")], "{entry}");
+        let ids: Vec<_> = parsed.topic.header.aliases.iter().map(|a| a.id.as_str()).collect();
+        assert_eq!(ids, ["kept"], "{entry}");
+    }
+}
+
+#[test]
+fn a_header_holds_at_most_32_aliases() {
+    let entries = |n: usize| (0..n).map(|i| format!("a{i}")).collect::<Vec<_>>().join(", ");
+    let ok = parse(&file(&format!("{BASE}site: no\naliases: {}\n", entries(MAX_ALIASES)))).unwrap();
+    assert!(ok.problems.is_empty(), "{:?}", ok.problems);
+    assert_eq!(ok.topic.header.aliases.len(), MAX_ALIASES);
+    let over = parse(&file(&format!("{BASE}site: no\naliases: {}\n", entries(MAX_ALIASES + 1)))).unwrap();
+    assert_eq!(over.problems.iter().map(|p| (p.line, p.code)).collect::<Vec<_>>(), [(7, Code::TooManyAliases)]);
+    assert_eq!(over.topic.header.aliases.len(), MAX_ALIASES);
 }

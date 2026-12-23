@@ -1,4 +1,4 @@
-//! Our own figures of the VHF-UHF-SHF masters, written from the words of each look in (M18) and the points it
+//! Our own figures of the VHF-UHF-SHF masters, written from the words of each look (M18) and the points it
 //! records (`facts.rs`): the reactance squares on a line, tuners and couplers, circles of the ferrite parts, filters, resonators and lasers.
 
 use super::super::kit::{Cv, P, polar};

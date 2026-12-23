@@ -1,14 +1,9 @@
-//! **What the system, program and website family writes on a master besides its figure**: the observed look of each master (its line, fill, text, text block,
-//! layout cells and frame, spec fields M6, M12 and M13) and the finisher that puts the facts, the look and the drawing on a master's shape.
+//! What the system, program and website family writes on a master besides its figure: the observed look of each master (spec fields M6, M12 and M13)
+//! and the finisher that puts the facts, the look and the drawing on its shape.
 //!
-//! * Our rule, from the specs' M5: a one-dimensional master is framed the way the spec reads its `Width` and `Height` cells. **Along** the line (most of them): the width is the
-//!   length, the angle follows the ends, and a height of its own where the spec gives one. **Level** (the COM and OLE Connector, the Stack pointer): the width and the height are the end's
-//!   place from the begin, signs and all, and the shape is not turned. **Upright** (the Enterprise Application Label): a box of its own size turned a quarter, which holds the label's text.
-//!   **Routed** (the three dynamic connectors): DiaCraft's own connector, whose frame is the connector tool's.
-//! * Our rule: a one-dimensional master drops with no fill of its own (`FillPattern` 0); a filled part of its figure (a diamond, a dot) is a member of the group.
-//! * Our rule: a text block the spec places is written as shares of the box (two-dimensional) or lengths in the line's frame (one-dimensional), and where the master has a
-//!   "Reposition Text" handle the block's pin is that handle, so a drag of it moves the text.
-//! * Our rule: a master that holds a hyperlink on drop holds one `Hyperlink` row, `Row_1`, with no address; a file's address replaces it.
+//! The rules are (M5: the Along, Level, Upright and Routed frames, [`Frame`]), (a placed
+//! block's pin is the "Reposition Text" handle where the master has one, so a drag of it moves the text); and the hyperlink on drop
+//! are on their items.
 
 use std::sync::Arc;
 
@@ -20,6 +15,8 @@ use crate::stencil::family_general::figure::{self, E, Facts, Member, Pen, UserVa
 use crate::stencil::group_master::{Factor, drop_factor};
 use crate::stencil::meta::{Units, exact_length};
 use crate::stencil::number_text;
+
+const MM_PER_INCH: f64 = 25.4;
 
 const MARGINS: [&str; 4] = ["LeftMargin", "RightMargin", "TopMargin", "BottomMargin"];
 
@@ -57,9 +54,9 @@ pub(in crate::stencil) struct Look {
     /// `LinePattern`: 0 no line, 1 solid, the others dashes and dots.
     pub line_pattern: u8,
     /// The line ends' numbers at the begin and the end (the descriptor's look writes them; the tests hold it to these).
-    #[allow(dead_code, reason = "a transcription the tests hold the descriptors' line ends to")]
+    #[cfg_attr(not(test), expect(dead_code, reason = "a transcription the tests hold the descriptors' line ends to"))]
     pub begin: u8,
-    #[allow(dead_code, reason = "a transcription the tests hold the descriptors' line ends to")]
+    #[cfg_attr(not(test), expect(dead_code, reason = "a transcription the tests hold the descriptors' line ends to"))]
     pub end: u8,
     pub fill_pattern: u8,
     /// The corners' rounding, in inches.
@@ -92,8 +89,6 @@ pub(in crate::stencil) struct Sys {
 
 /// A drawing function of a stencil: it writes the figure of a master into the pen.
 pub(in crate::stencil) type Draw = fn(&Sys, &mut Pen);
-
-const MM_PER_INCH: f64 = 25.4;
 
 impl Sys {
     pub(in crate::stencil) fn one_d(&self) -> bool {
@@ -318,7 +313,8 @@ fn menu(sys: &Sys, sheet: &mut Sheet) {
     }
 }
 
-/// The hyperlink a node holds on drop: one row with no address.
+/// The hyperlink a node holds on drop: one row with no address (ours): a master that holds a hyperlink on drop
+/// holds one `Hyperlink` row, `Row_1`, with no address, which a file's address replaces.
 fn link(sheet: &mut Sheet) {
     for cell in ["Description", "Address", "SubAddress"] {
         put(sheet, &CellAddr::in_row("Hyperlink", None, RowKey::name("Row_1"), cell), text(""));

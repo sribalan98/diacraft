@@ -35,6 +35,8 @@ impl DiacraftApp {
         }
         self
     }
+}
+
 /// A session on the drawing a program starts with (and -2): `file.new` with no parameters, the command of Ctrl+N and of the Blank drawing tile, so that the paper, the
 /// units, the View settings and the open stencils are the ones New gives, and a change of the blank drawing needs no second change for the start. If the command fails, the
 /// failure is in the log, the session has no drawing and New works.
@@ -44,6 +46,4 @@ pub fn start_session() -> Session {
         log::warn!("could not start a new drawing: {e}");
     }
     session
-}
-
 }

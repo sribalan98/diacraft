@@ -1,3 +1,8 @@
+//! Everything the notices are made from.
+
+use super::{Build, Package};
+use crate::release::licenses::assemble::allowed::Allowed;
+
 /// Everything the notices are made from.
 #[derive(Debug, Clone)]
 pub struct Inputs {
@@ -17,4 +22,3 @@ impl Inputs {
         }
     }
 }
-

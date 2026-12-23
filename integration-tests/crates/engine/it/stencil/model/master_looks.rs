@@ -33,6 +33,8 @@ impl Section {
     fn length(&self) -> f64 {
         self.segments().iter().map(|(a, b)| (b.0 - a.0).hypot(b.1 - a.1)).sum()
     }
+}
+
 fn doc(s: &Session) -> &Document {
     s.document().unwrap()
 }
@@ -84,8 +86,6 @@ fn parts(s: &Session, id: u32) -> Vec<(SheetRef, &Shape)> {
 fn runs(rows: &[Step]) -> Vec<&[Step]> {
     let starts: Vec<usize> = rows.iter().enumerate().filter(|(_, r)| r.0 == "MoveTo").map(|(n, _)| n).collect();
     starts.iter().enumerate().map(|(i, from)| &rows[*from..starts.get(i + 1).copied().unwrap_or(rows.len())]).collect()
-}
-
 }
 
 fn geometry(s: &Session, sheet: &SheetRef) -> Vec<Section> {

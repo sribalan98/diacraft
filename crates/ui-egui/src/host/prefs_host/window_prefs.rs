@@ -1,3 +1,9 @@
+//! What the window keeps in `config.toml`: the engine's sections and its own.
+
+use diacraft_engine::prefs::{EnginePrefs, Prefs, SCHEMA_VERSION, Settings};
+use serde::{Deserialize, Serialize};
+
+use super::InterfacePrefs;
 
 /// What the window keeps in `config.toml`: the engine's sections and its own.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -32,3 +38,6 @@ impl Prefs for WindowPrefs {
     }
 }
 
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/ui-egui/src/host/prefs_host/window_prefs/tests.rs"]
+mod tests;

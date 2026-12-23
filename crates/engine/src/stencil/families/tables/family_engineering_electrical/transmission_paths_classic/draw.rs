@@ -1,4 +1,4 @@
-//! Our own figures of the Transmission Paths (Classic) masters the current file lacks, from
+//! Our own figures of the Transmission Paths (Classic) masters the current file lacks
 //! (M18): the junction dot and the crossing.
 
 use super::super::kit::Cv;

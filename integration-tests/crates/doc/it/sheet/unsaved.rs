@@ -4,6 +4,8 @@
 use diacraft_doc::{Cell, CellAddr, Document, Owner, Resolved, Resolver, ShapeRef, SheetRef, Value};
 use diacraft_testkit::build::{DocBuilder, PageBuilder, ShapeBuilder, StyleBuilder};
 
+const CELL: &str = "FillForegnd";
+
 fn top() -> SheetRef {
     SheetRef::Shape(ShapeRef { owner: Owner::Page(1), path: vec![0] })
 }
@@ -29,8 +31,6 @@ fn doc_of(own: Option<Cell>, style: Option<Cell>) -> Document {
 fn marker(formula: &str) -> Cell {
     Cell::with_formula(formula, Some(Value::from_text("Themed")))
 }
-
-const CELL: &str = "FillForegnd";
 
 #[test]
 fn a_formula_with_no_value_anywhere_on_the_way_is_unsaved_whether_it_is_the_shapes_own_or_a_styles() {

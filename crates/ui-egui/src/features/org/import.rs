@@ -1,18 +1,21 @@
-//! Map a chosen employee file by column position before sending it to the engine.
-use crate::{FileHost, FilePicker, Want, startup_wizard::Body};
-use crate::{app::DiacraftApp, startup_wizard::Setup};
+//! Map a chosen employee file by column position before sending it to the engine. The file, its table and the import's own reading of it are read beside the window's thread
+//! (`features/data/reads.rs`).
+use crate::features::data::file::chooser_closed;
+use crate::features::data::reads::DataRead;
+use crate::files::chooser::{Answer, Chooser};
+use crate::files::file_dialog::FileDialog;
+use crate::{FileHost, FilePicker, Want, backstage::startup_wizard::Body};
+use crate::{app::DiacraftApp, backstage::startup_wizard::Setup};
 use diacraft_engine::stencil::Units;
 use diacraft_engine::{
+    FileWork, FilesRead,
     data::{SourceKind, Table},
     org_import::{self, EmployeeSource, Mapping, Preview},
 };
 use egui::{ComboBox, Ui};
 use serde_json::{Value, json};
 use std::path::PathBuf;
-use std::sync::{
-    Arc,
-    mpsc::{self, Receiver, TryRecvError},
-};
+use std::sync::Arc;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Step {
@@ -27,7 +30,7 @@ pub(crate) struct Import {
     step: Step,
     path: String,
     format: Option<&'static str>,
-    source: Option<EmployeeSource>,
+    source: Option<Arc<EmployeeSource>>,
     choice: usize,
     headers: bool,
     table: Option<Table>,
@@ -38,7 +41,10 @@ pub(crate) struct Import {
     dismiss: bool,
     picker: Option<FilePicker>,
     host: Option<Arc<dyn FileHost>>,
-    pending: Option<Receiver<Option<PathBuf>>>,
+    /// The chooser of the employee file, until it answers.
+    pending: Option<Chooser>,
+    /// Browse was pressed and the window has not started the chooser.
+    wanted: bool,
     held: Option<PathBuf>,
     picker_error: Option<String>,
 }
@@ -61,6 +67,7 @@ impl Import {
             picker,
             host,
             pending: None,
+            wanted: false,
             held: None,
             picker_error: None,
         }
@@ -84,26 +91,11 @@ impl Import {
         ui.add(egui::TextEdit::singleline(&mut self.path).hint_text("CSV, TSV or XLSX file path").char_limit(4096).desired_width(f32::INFINITY));
         if (self.picker.is_some() || self.host.is_some()) && ui.add_enabled(self.pending.is_none(), egui::Button::new("Browse…")).clicked() {
             self.picker_error = None;
-            if let Some(host) = &self.host {
-                self.pending = Some(host.choose(ui.ctx(), Want::EmployeeTable));
-            } else if let Some(picker) = self.picker.clone() {
-                let (send, rx) = mpsc::channel();
-                let ctx = ui.ctx().clone();
-                match std::thread::Builder::new().name("diacraft-employee-file".into()).spawn(move || {
-                    // The wizard may close while the system chooser is open.
-                    let _ = send.send(picker());
-                    ctx.request_repaint();
-                }) {
-                    Ok(_) => self.pending = Some(rx),
-                    Err(e) => self.picker_error = Some(e.to_string()),
-                }
-            }
+            self.wanted = true;
         }
-        if let Some(rx) = &self.pending {
-            match rx.try_recv() {
-                Ok(path) => {
-                    self.pending = None;
-                    if let Some(path) = path {
+        if let Some(answer) = self.pending.as_mut().and_then(Chooser::take) {
+            self.pending = None;
+            self.take_file(answer);
         }
         if let Some(e) = &self.picker_error {
             ui.label(e);
@@ -115,6 +107,17 @@ impl Import {
             }
         });
     }
+
+    /// What the chooser of the employee file answered.
+    fn take_file(&mut self, answer: Answer) {
+        let path = match answer {
+            Answer::Chosen(path) => path,
+            Answer::Nothing => return,
+            Answer::Failed => {
+                self.picker_error = Some(chooser_closed().to_owned());
+                return;
+            }
+        };
         self.release();
         if let Some(name) = path.to_str() {
             self.path = name.into();
@@ -126,13 +129,6 @@ impl Import {
             self.held = Some(path);
         }
     }
-                }
-                Err(TryRecvError::Empty) => {}
-                Err(TryRecvError::Disconnected) => {
-                    self.pending = None;
-                    self.picker_error = Some("The file chooser closed.".into());
-                }
-            }
 
     fn table_choices(&mut self, ui: &mut Ui) {
         let Some(source) = &self.source else { return };
@@ -192,6 +188,18 @@ impl DiacraftApp {
         self
     }
 
+    /// The chooser of the employee file the wizard's Browse asked for: the page's in the browser, else the desktop's on a thread of its own.
+    pub(crate) fn choose_employee_file(&mut self, ctx: &egui::Context) -> Result<Chooser, String> {
+        if let Some(busy) = self.file_dialog_busy() {
+            return Err(busy);
+        }
+        if let Some(chooser) = self.host_chooser(ctx, FileDialog::EmployeeTable, Want::EmployeeTable) {
+            return Ok(chooser);
+        }
+        let picker = self.ui.new_page.employee_picker.clone().ok_or("This build has no file chooser: type the path of the file.")?;
+        self.start_chooser(ctx, FileDialog::EmployeeTable, "diacraft-employee-file", move || picker())
+    }
+
     pub(crate) fn open_employee_import(&mut self) {
         let Some(page) = self.current_page() else { return };
         let Some(doc) = self.session.document() else { return };
@@ -199,33 +207,50 @@ impl DiacraftApp {
         self.ui.new_page.wizard = Setup::new(self, "organization_chart_wizard", units, Some((page, self.session.revision())));
     }
 
-    pub(crate) fn finish_employee_import(&mut self, page: u32, revision: u64, completion: Value) -> Result<(), String> {
-        if self.session.revision() != revision {
-            return Err("The drawing changed. Reopen Import to use the current drawing.".into());
-        }
+    /// Has the employee file read for its import on the page `page` of the drawing at `revision`. → what the command is given, and the read.
+    pub(crate) fn finish_employee_import(&mut self, page: u32, revision: u64, completion: Value) -> Result<(Value, DataRead), String> {
+        self.same_drawing(revision)?;
         let mut input = completion.get("input").cloned().ok_or("Employee input is missing.")?;
         let object = input.as_object_mut().ok_or("The employee input is not an object.")?;
         object.insert("page".to_owned(), json!(page));
-        let answer = self.execute("orgchart.import", &input).map_err(|e| e.to_string())?;
+        let read = self.read_for_command("orgchart.import", &input).map_err(|e| e.to_string())?;
+        Ok((input, read.ok_or("Employee input is missing.")?))
+    }
+
+    /// The employee file was read: its chart comes into the drawing, unless the drawing has changed since the import was opened.
+    pub(crate) fn imported_employees(&mut self, revision: u64, input: &Value, read: FilesRead) -> Result<(), String> {
+        self.same_drawing(revision)?;
+        let answer = self.execute_read("orgchart.import", input, read).map_err(|e| e.to_string())?;
         if let Some(page) = answer["pages"].as_array().and_then(|pages| pages.first()).and_then(Value::as_u64).and_then(|p| u32::try_from(p).ok()) {
             self.ui.page = Some(page);
         }
         Ok(())
     }
+
+    fn same_drawing(&self, revision: u64) -> Result<(), String> {
+        if self.session.revision() == revision { Ok(()) } else { Err("The drawing changed. Reopen Import to use the current drawing.".into()) }
+    }
 }
 
 impl Drop for Import {
     fn drop(&mut self) {
-        if let (Some(rx), Some(host)) = (&self.pending, &self.host)
-            && let Ok(Some(path)) = rx.try_recv()
-        {
-            host.release(&path);
-        }
+        // A chooser still up is left to the window, which lets go of the file it answers with (`files/chooser.rs`).
         self.release();
     }
 }
 
 impl Body for Import {
+    fn asks_for_file(&mut self) -> bool {
+        std::mem::take(&mut self.wanted)
+    }
+
+    fn chooses(&mut self, chooser: Result<Chooser, String>) {
+        match chooser {
+            Ok(chooser) => self.pending = Some(chooser),
+            Err(words) => self.picker_error = Some(words),
+        }
+    }
+
     fn show(&mut self, ui: &mut Ui) {
         match self.step {
             Step::Source => self.file(ui),
@@ -249,9 +274,6 @@ impl Body for Import {
         }
     }
 
-    fn choosing_file(&self) -> bool {
-        self.pending.is_some()
-    }
     fn dismiss(&self) -> bool {
         self.dismiss
     }
@@ -275,24 +297,36 @@ impl Body for Import {
         };
         true
     }
+
+    fn reads(&self) -> Option<FileWork> {
+        match (self.step, &self.source) {
+            (Step::Source, _) if !self.empty => Some(FileWork::employees(&self.path, self.format)),
+            (Step::Table, Some(source)) => Some(FileWork::employee_table(Arc::clone(source), self.choice, self.headers)),
+            _ => None,
+        }
+    }
+
+    fn takes(&mut self, read: FilesRead) -> Result<(), String> {
+        if self.step == Step::Source {
+            self.source = Some(Arc::new(read.into_employees().map_err(|e| e.to_string())?));
+            self.choice = 0;
+            self.step = Step::Table;
+        } else {
+            let table = read.into_employee_table().map_err(|e| e.to_string())?;
+            if self.table.as_ref() != Some(&table) {
+                self.mapping = Some(defaults(&table));
+            }
+            self.table = Some(table);
+            self.step = Step::Mapping;
+        }
+        Ok(())
+    }
+
     fn advance(&mut self) -> Result<Option<Value>, String> {
         match self.step {
             Step::Source if self.empty => return Ok(Some(json!({"empty":true}))),
-            Step::Source => {
-                let source = org_import::open_source(&self.path, self.format).map_err(|e| e.to_string())?;
-                self.source = Some(source);
-                self.choice = 0;
-                self.step = Step::Table;
-            }
-            Step::Table => {
-                let source = self.source.as_ref().ok_or("Choose an employee file.")?;
-                let table = source.table(self.choice, self.headers).map_err(|e| e.to_string())?;
-                if self.table.as_ref() != Some(&table) {
-                    self.mapping = Some(defaults(&table));
-                }
-                self.table = Some(table);
-                self.step = Step::Mapping;
-            }
+            // The file and its table are read first (`reads`).
+            Step::Source | Step::Table => return Err("Choose an employee file.".to_owned()),
             Step::Mapping => {
                 self.summary = Some(
                     org_import::preview(self.table.as_ref().ok_or("Select a table.")?, self.mapping.as_ref().ok_or("Map the columns.")?)
@@ -330,5 +364,9 @@ fn defaults(table: &Table) -> Mapping {
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../../unit-tests/crates/ui-egui/src/features/org/import/tests.rs"]
+mod tests;
+
+#[cfg(any(test, feature = "test-support"))]
+#[path = "../../../../../unit-tests/crates/ui-egui/src/features/org/import/seams.rs"]
+mod seams;

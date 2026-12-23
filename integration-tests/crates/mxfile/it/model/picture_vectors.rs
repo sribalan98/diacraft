@@ -10,7 +10,9 @@ use diacraft_mxfile::{Limits, Read, read};
 use diacraft_testkit::mxfile as enc;
 use proptest::prelude::*;
 
-use crate::mapping_vectors::shapes_model::{S, close, read_cells, read_xml, top, vtx, warning};
+use crate::model::mapping_vectors::shapes_model::{S, close, read_cells, read_xml, top, vtx, warning};
+
+const VECTORS: &str = include_str!("picture_vectors.tsv");
 
 // ------------------------------------------------------------------------------------------------------------------------------------------------ the pictures
 
@@ -288,7 +290,7 @@ fn the_label_of_a_picture_is_the_shapes_text_below_it() {
     let read = read_cells(&cell);
     let shapes = top(&read);
     assert_eq!(shapes[0].kind, ShapeType::Foreign, "the named style `image` is `shape=image`");
-    assert_eq!(crate::text_vectors::text(&shapes[0]), "Logo");
+    assert_eq!(crate::model::text_vectors::text(&shapes[0]), "Logo");
     close(S(&shapes[0]).n("TxtPinY"), -0.24, "below the box");
 }
 
@@ -450,7 +452,7 @@ fn a_picture_past_the_cap_of_one_or_of_the_file_is_a_placeholder_and_counted() {
     let mut bigger = big.clone();
     bigger.extend_from_slice(&[0; 100]);
     let limits = Limits { max_picture_bytes: bigger.len() - 1, ..Limits::default() };
-    let xml = crate::mapping_vectors::shapes_model::model(
+    let xml = crate::model::mapping_vectors::shapes_model::model(
         "pageWidth=\"850\" pageHeight=\"1100\"",
         &[
             pictured("a", "shape=image;", &data("png", &small), 0.0, 0.0, 40.0, 40.0),
@@ -469,7 +471,7 @@ fn a_picture_past_the_cap_of_one_or_of_the_file_is_a_placeholder_and_counted() {
     assert!(top(&read).iter().all(|s| s.kind == ShapeType::Foreign));
     // All of them together: the first fits, the second would pass the file's share, and the first is not read again for the second cell that names it.
     let total = Limits { max_media_bytes: (small.len() + big.len() - 1) as u64, ..Limits::default() };
-    let xml = crate::mapping_vectors::shapes_model::model(
+    let xml = crate::model::mapping_vectors::shapes_model::model(
         "pageWidth=\"850\" pageHeight=\"1100\"",
         &[
             pictured("a", "shape=image;", &data("png", &small), 0.0, 0.0, 40.0, 40.0),
@@ -522,6 +524,18 @@ fn pages(list: &[(&str, &str, &str, &str)]) -> String {
     format!("<mxfile>{body}</mxfile>")
 }
 
+fn pages_tsv(case: &str) -> String {
+    let body: String = diacraft_testkit_base::tsv::rows(VECTORS)
+        .into_iter()
+        .filter(|r| r.get("case") == case)
+        .map(|r| {
+            let (id, name, settings, cells) = (r.get("id"), r.get("name"), r.get("settings"), r.get("cells"));
+            format!("<diagram id=\"{id}\" name=\"{name}\"><mxGraphModel {settings}><root><mxCell id=\"0\"/><mxCell id=\"1\" parent=\"0\"/>{cells}</root></mxGraphModel></diagram>")
+        })
+        .collect();
+    format!("<mxfile>{body}</mxfile>")
+}
+
 /// `backgroundImage` naming `src`.
 fn behind(src: &str) -> String {
     format!("backgroundImage=\"{{&quot;src&quot;:&quot;{src}&quot;}}\"")
@@ -548,12 +562,7 @@ fn mapping_v19_a_page_link_makes_the_page_named_a_background_page() {
 
 #[test]
 fn a_chain_that_loops_gets_no_back_page_and_a_page_naming_itself_neither() {
-    let read = read_xml(&pages(&[
-        ("a", "A", &behind("data:page/id,b"), ""),
-        ("b", "B", &behind("data:page/id,a"), ""),
-        ("c", "C", &behind("data:page/id,c"), ""),
-        ("d", "D", &behind("data:page/id,a"), ""),
-    ]));
+    let read = read_xml(&pages_tsv("a_chain_that_loops_gets_no_back_page_and_a_page_naming_itself_neither"));
     assert_eq!((page(&read, 0).back_page, page(&read, 1).back_page, page(&read, 2).back_page), (None, None, None));
     assert_eq!(page(&read, 3).back_page, Some(page(&read, 0).id), "D leads into the loop and ends at A, which has none");
     assert!(page(&read, 0).background && page(&read, 1).background && page(&read, 2).background);
@@ -563,14 +572,7 @@ fn a_chain_that_loops_gets_no_back_page_and_a_page_naming_itself_neither() {
 
 #[test]
 fn a_chain_of_backgrounds_is_kept_and_a_link_to_no_page_or_to_a_picture_is_lost_and_counted() {
-    let read = read_xml(&pages(&[
-        ("a", "A", &behind("data:page/id,b"), ""),
-        ("b", "B", &behind("data:page/id,c"), ""),
-        ("c", "C", "", ""),
-        ("d", "D", &behind("data:page/id,nowhere"), ""),
-        ("e", "E", &behind("https://example.com/paper.png"), ""),
-        ("f", "F", &behind("data:image/png,iVBORw0KGgo="), ""),
-    ]));
+    let read = read_xml(&pages_tsv("a_chain_of_backgrounds_is_kept_and_a_link_to_no_page_or_to_a_picture_is_lost_and_counted"));
     assert_eq!(page(&read, 0).back_page, Some(page(&read, 1).id));
     assert_eq!(page(&read, 1).back_page, Some(page(&read, 2).id));
     assert!(page(&read, 1).background && page(&read, 2).background);
@@ -619,14 +621,7 @@ fn a_page_colour_is_a_shared_background_page_with_one_rectangle() {
 
 #[test]
 fn white_and_none_are_no_colour_and_a_page_with_a_background_page_keeps_it_and_drops_the_colour() {
-    let read = read_xml(&pages(&[
-        ("a", "A", "background=\"#ffffff\"", ""),
-        ("b", "B", "background=\"none\"", ""),
-        ("c", "C", "background=\"default\"", ""),
-        ("d", "D", &format!("background=\"#123456\" {}", behind("data:page/id,e")), ""),
-        ("e", "E", "", ""),
-        ("f", "F", "background=\"not a colour\"", ""),
-    ]));
+    let read = read_xml(&pages_tsv("white_and_none_are_no_colour_and_a_page_with_a_background_page_keeps_it_and_drops_the_colour"));
     assert_eq!(read.doc.pages.len(), 6);
     assert_eq!(page(&read, 3).back_page, Some(page(&read, 4).id));
     assert_eq!(warning(&read, "drawio_page_colour_dropped").0, 1, "the page with its own background page");
@@ -657,15 +652,7 @@ fn the_made_page_takes_a_free_name_and_the_cap_of_pages_drops_the_colour() {
 
 #[test]
 fn mapping_v22_two_pages_of_a_colour_share_one_background_page_and_a_page_with_its_own_keeps_it() {
-    let tiled = "pageWidth=\"850\" pageHeight=\"1100\" pageScale=\"1\"";
-    let yellow = format!("{tiled} background=\"#FFCC00\"");
-    let read = read_xml(&pages(&[
-        ("a", "A", &yellow, ""),
-        ("b", "B", tiled, ""),
-        ("c", "C", &format!("{tiled} background=\"#ffffff\""), ""),
-        ("d", "D", &format!("{tiled} background=\"#00FF00\" {}", behind("data:page/id,b")), ""),
-        ("e", "E", &yellow, ""),
-    ]));
+    let read = read_xml(&pages_tsv("mapping_v22_two_pages_of_a_colour_share_one_background_page_and_a_page_with_its_own_keeps_it"));
     assert_eq!(read.doc.pages.len(), 6, "one more page, after the file's");
     let made = page(&read, 5);
     assert_eq!(&*made.name, "Background colour");
@@ -706,7 +693,7 @@ fn mapping_v23_an_image_on_a_label_shape_is_a_group_with_one_member_flush_with_i
     assert_eq!(group.kind, ShapeType::Group);
     close(S(group).n("Width"), 1.0, "width");
     close(S(group).n("Height"), 0.4, "height");
-    assert_eq!(crate::text_vectors::text(group), "A");
+    assert_eq!(crate::model::text_vectors::text(group), "A");
     assert!(!S(group).geo().is_empty(), "the box is its own outline");
     let members: Vec<_> = group.children.iter().cloned().collect();
     assert_eq!(members.len(), 1);

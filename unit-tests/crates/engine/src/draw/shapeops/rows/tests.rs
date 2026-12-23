@@ -167,6 +167,19 @@ fn the_extent_of_a_curve_is_its_true_extent_and_not_its_control_points() {
 }
 
 #[test]
+fn a_section_has_the_same_five_flags_as_the_stencils_section_with_either_fill() {
+    let run = Run { start: Point::new(0.0, 0.0), segs: vec![Seg::Line(Point::new(1.0, 0.0))] };
+    let frame = Frame { min: Point::ORIGIN, width: 1.0, height: 1.0 };
+    for no_fill in [false, true] {
+        let made = section_of_runs(std::slice::from_ref(&run), &frame, 0, Flags::new(no_fill));
+        let stencil = crate::stencil::flagged_section(0, !no_fill);
+        for name in ["NoFill", "NoLine", "NoShow", "NoSnap", "NoQuickDrag"] {
+            assert_eq!(text(made.cells.get(name)), text(stencil.cells.get(name)), "{name} with no_fill {no_fill}");
+        }
+    }
+}
+
+#[test]
 fn a_quadratic_is_raised_to_a_cubic_and_a_reversed_loop_runs_the_other_way_round() {
     let mut path = BezPath::new();
     path.move_to((0.0, 0.0));

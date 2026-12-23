@@ -1,5 +1,11 @@
+use super::*;
+
+pub(super) const O: &str = "urn:oasis:names:tc:opendocument:xmlns:office:1.0";
+
+pub(super) fn doc(root: &str) -> String {
     format!("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n{root}<office:body/></office:document>")
 }
+
 #[test]
 fn the_root_is_found_by_its_uri_whatever_its_prefix() {
     let plain = doc(&format!("<office:document xmlns:office=\"{O}\" office:mimetype=\"application/vnd.oasis.opendocument.graphics\">"));
@@ -16,6 +22,7 @@ fn the_root_is_found_by_its_uri_whatever_its_prefix() {
     let h = head(doc(&default).as_bytes()).expect("a default-namespace root");
     assert_eq!((&h.claim, h.prefix(), h.attr_prefix.as_deref()), (&Claim::Drawing, "", Some("o")));
 }
+
 #[test]
 fn nothing_that_is_no_start_tag_before_the_root_is_passed() {
     let root = format!("<office:document xmlns:office=\"{O}\">");

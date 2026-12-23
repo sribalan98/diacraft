@@ -1,3 +1,11 @@
+//! The names the pages of a drawing, or the layers of a page, have been given: each is taken once.
+
+use std::collections::{HashMap, HashSet};
+
+use diacraft_doc::{MAX_NAME_CHARS, page_name_key};
+
+use crate::error::DrawioError;
+use crate::report::{Reading, Unit};
 
 /// The widest number a candidate holds: `u64` goes to 20 digits, and 10^19 names are beyond any file.
 const MAX_DIGITS: u32 = 19;
@@ -10,11 +18,12 @@ pub(crate) struct Names {
     taken: HashSet<String>,
     /// Whether names differing only in case are one name.
     any_case: bool,
-    /// The next number to try after a prefix, **kept for each prefix that forms a candidate and not for each name that was asked for** (the security finding): two
+    /// The next number to try after a prefix, **kept for each prefix that forms a candidate and not for each name that was asked for**: two
     /// names that differ only past the cut make the same candidates, and a memo of each would make each new one walk again the numbers the others had used, which is quadratic in
     /// the names. Each string `prefix (n)` is tried at most once, whoever asks, so the tries are the names asked for and the names the file already holds that they step over.
     next: HashMap<String, u64>,
 }
+
 impl Names {
     /// `base`, or `base (2)`, `base (3)` and so on until the name is not taken, the base cut so that the whole is within the model's 255 characters. Each name tried is
     /// charged to the read's work before it is looked up ([`Unit::NameTries`]).
@@ -56,6 +65,7 @@ impl Names {
     }
 
     /// A set of names that holds each of `reserved` already: the layers of a page are named in one of these, with the names an OpenDocument drawing reserves taken.
+    pub(in crate::model) fn with_taken(reserved: &[&str]) -> Names {
         Names { taken: reserved.iter().map(|n| (*n).to_owned()).collect(), ..Names::default() }
     }
 
@@ -69,3 +79,8 @@ impl Names {
         let key = self.key(name);
         self.taken.insert(key)
     }
+}
+
+#[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/mxfile/src/model/drawing/pages/names/tests.rs"]
+mod tests;

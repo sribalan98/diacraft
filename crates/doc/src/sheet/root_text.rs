@@ -1,49 +1,34 @@
-//! The text cells a root style states: what this program assumes when no cell on a shape's way says.
+//! The text cells a root style states: what this program assumes when no cell on a shape's way says (`docs/commands/file.md`).
 //!
-//! **Why the root says it.** The renderer reads a paragraph with no `HorzAlign` anywhere on its way as centred, a line with no `SpLine` as 1.2 lines, and so on (`diacraft_text`'s
-//! `ParaFormat`, `BlockFormat` and `CharFormat`). A reader of a file that finds nothing takes the default of the cell's kind, 0, which is left for `HorzAlign`,
-//! no line spacing for `SpLine` and a size of 0 for `Size`: the root style is what stands between the two (the root of every file of the census
-//! holds the whole `Paragraph` row 0 and all 17 cells of the `Character` row 0, and all nine cells of the text block). The reference application, opening a
-//! file written with a root that held no `Paragraph` section, aligned the shapes' text to the left where this program centres it (the first check of written files in it). **A root that states
-//! the assumption makes both read one value.**
-//!
-//! **What is stated.** [`CELLS`]: 12 of the 13 documented cells of the `Paragraph` row 0, the five cells of the text block that the root of a new drawing does not state by itself (the margins
-//! are the drawing's own choice, [`crate::Document::new_blank`]), and 12 of the 17 cells of the `Character` row 0, the ones that name no face and no language (a face is the font database's
-//! default and a language the document's: this program assumes no value for them, and a root states none). Each value is the one the renderer assumes; `diacraft_render`'s tests hold the two
-//! together. **Two cells are left out, `TextPosAfterBullet` and `ColorTrans`**: a file that lacks them reads 0, which is what is assumed, so stating them changes no reading, and an OpenDocument
-//! style has no attribute for either, while the rows the engine makes for a formatted run or paragraph hold every cell the row resolves to (the root's row 0 among them) and the `.odg` writer
-//! refuses a cell it cannot say.
-//!
-//! **Two scopes.** [`Scope::Whole`] is the root of a new drawing, which states every cell, as the root of every file of the census does. [`Scope::Reading`] is what the writers of a model that
-//! came from no VSDX package add to a root that lacks them (a drawing read from an `.odg`, say): **only the cells whose absence reads as another value than the assumed one**, which are the
-//! cells whose assumed value is not the kind's default 0. A cell the root holds, whatever it holds (a formula, a value of a drawing that was left-aligned on purpose), is never changed; a
-//! section the root marks deleted is not brought back.
-//!
-//! **A text row past the first states the same cells** ([`row_cells`], [`complete_row_cells`]).
-//! A style holds row 0 alone, so a `Character` or `Paragraph` row of `IX` 1 or more takes a cell it lacks from the master's row of that `IX` and from nowhere else: a reader of a file
-//! that finds none there reads the default of the cell's kind, 0, and the renderer here reads the value it assumes (the same table). The reference application, opening drawings DiaCraft wrote
-//! with an org chart title in a `Character` row of `IX` 1 holding `Size` and `Style` alone, drew the title's letters piled on one another, and read the row's `Font` as 0 (the first check of the
-//! features, 2026-11-27): a `FontScale` of 0 is letters of no width. Every row of `IX` 1 or more in the files of the census holds all its cells, and a writer that adds a run "writes the
-//! whole new row". **A row DiaCraft makes past the first, with no row of its `IX` on a master to merge with, holds every cell of this table in its section**: each one it lacks, with the
-//! value the renderer assumes, so that a reader of the file and the renderer read one value. The cells the table leaves out are those whose absence reads as what the renderer assumes in both
-//! readers (`ColorTrans` 0, `TextPosAfterBullet` 0) or that name a face or a language, for which this program assumes no value (the font database's default face, the document's language: a
-//! `Font` of 0 reads the same).
-//!
-//! **Whose rows they are, and the value a row of an `.odg` is given**. A writer states them only in a drawing whose rows are DiaCraft's to state ([`rows_are_ours_to_state`]): one that
-//! came from no VSDX package; the rows of a VSDX file are that file's, and every route writes them as they were read.
-//! A cell of a row of an `.odg` is given the value the format reads ([`odf_row_value`]): a paragraph that states no alignment is left-aligned, 0, where the renderer centres.
+//! **Why the root says it.** The renderer reads a paragraph with no `HorzAlign` anywhere on its way as centred, a line with no `SpLine` as 1.2 lines,
+//! and so on (`diacraft_text`'s `ParaFormat`, `BlockFormat` and `CharFormat`), where a reader of a file that finds nothing takes the default of the
+//! cell's kind, 0. The root of every file of the census holds those rows whole,
+//! and the reference application, opening a file whose root held no `Paragraph` section, aligned the shapes' text
+//! to the left where this program centres it. **A root that states the assumption makes both read one value**, and so does a text row past the first
+//! that DiaCraft makes ([`row_cells`]). [`Scope`] says which cells a root is given, and [`rows_are_ours_to_state`] which drawings' rows a writer
+//! completes.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use crate::cell::Cell;
-use crate::document::Document;
-use crate::name::CellName;
-use crate::package::Format;
-use crate::part::Style;
+use crate::parts::document::Document;
+use crate::parts::package::Format;
+use crate::parts::part::Style;
+use crate::sheet::cell::Cell;
+use crate::sheet::name::CellName;
+use crate::sheet::value::Value;
 use crate::sheet::{CellAddr, Lookup, Row, RowKey, Sheet};
-use crate::value::Value;
 
+/// The cells, in the order a file lists them: the text block's, the `Character` row 0, the `Paragraph` row 0. The values are `diacraft_text`'s
+/// defaults (`CharFormat::default`, `ParaFormat::default`, `BlockFormat::default`), written as a file writes them (`Size` in inches, a share as a
+/// fraction); `diacraft_render`'s tests hold the two together.
+///
+/// They are 12 of the 13 documented cells of the `Paragraph` row 0, the five cells of the text block that the root of a new drawing does not state by
+/// itself (the margins are the drawing's own choice, [`crate::Document::new_blank`]), and 12 of the 17 cells of the `Character` row 0, the ones that
+/// name no face and no language: a face is the font database's default and a language the document's, so this program assumes no value for them, and
+/// a `Font` of 0 reads the same. **Two cells are left out, `TextPosAfterBullet` and `ColorTrans`**: a file that lacks them reads 0, which
+/// is what is assumed, and an OpenDocument style has no attribute for either, while the rows the engine makes for a formatted run or paragraph hold
+/// every cell the row resolves to (the root's row 0 among them), and the `.odg` writer refuses a cell it cannot say.
 pub const CELLS: &[RootCell] = &[
     // The text block: the middle, the stops every half inch, no background, left to right.
     cell(None, "VerticalAlign", "1", true),
@@ -121,8 +106,6 @@ const fn cell(section: Option<&'static str>, name: &'static str, value: &'static
     RootCell { section, name, value, reading }
 }
 
-/// The cells, in the order a file lists them: the text block's, the `Character` row 0, the `Paragraph` row 0. The values are `diacraft_text`'s defaults (`CharFormat::default`,
-/// `ParaFormat::default`, `BlockFormat::default`), written as a file writes them (`Size` in inches, a share as a fraction).
 /// The cells of `scope` that `style` lacks.
 pub fn missing(style: &Style, scope: Scope) -> Vec<RootCell> {
     CELLS.iter().filter(|c| (scope == Scope::Whole || c.reading) && c.is_missing_in(&style.sheet)).copied().collect()
@@ -146,8 +129,14 @@ pub fn complete(style: &Style, scope: Scope) -> Option<Style> {
     (added > 0).then(|| Style { sheet: Arc::new(sheet), ..style.clone() })
 }
 
-/// The cells of [`CELLS`] in a row of `section` (`Character` or `Paragraph`; none for any other section): what a row of `IX` 1 or more that DiaCraft makes holds whole (
-/// see the module's documentation).
+/// The cells of [`CELLS`] in a row of `section` (`Character` or `Paragraph`; none for any other section): what a row of `IX` 1 or more that DiaCraft
+/// makes holds whole.
+///
+/// A style holds row 0 alone, so such a row takes a cell it lacks from the master's row of that `IX` and from nowhere else: a reader of a file that
+/// finds none there reads the default of the cell's kind, 0, where the renderer here reads the value it assumes. The reference application, opening
+/// drawings DiaCraft wrote with an org chart title in a `Character` row of `IX` 1 holding `Size` and `Style` alone, drew the title's letters piled on
+/// one another: it read the row's `FontScale` as 0, letters of no width. Every row of `IX` 1 or more in the files of the census holds all its cells,
+/// and a writer that adds a run "writes the whole new row".
 pub fn row_cells(section: &str) -> impl Iterator<Item = &'static RootCell> + '_ {
     CELLS.iter().filter(move |c| c.section == Some(section))
 }
@@ -165,10 +154,7 @@ pub fn complete_row_cells(section: &str, cells: &mut BTreeMap<CellName, Cell>) -
     added
 }
 
-/// [`complete_row_cells`] for a row of the model, **for the cells `wanted` says yes to** (a writer leaves out a cell the row takes from a master's row of its `IX`), through [`Row::put_cell`], so
-/// that the nodes kept among its cells stay where they stood (a cell goes in ahead of the nodes that followed the cell before it). A cell the row holds is never changed, and a cell the row cannot
-/// take (a row at the most cells it may hold) is left out, as it is now. → how many were put in.
-/// [`complete_row_with`] with **the value each cell is given chosen by the caller**: `value` says `None` for a cell that is left out, and the text a cell holds otherwise (the table's own, or what a
+/// `complete_row_with` with **the value each cell is given chosen by the caller**: `value` says `None` for a cell that is left out, and the text a cell holds otherwise (the table's own, or what a
 /// row of another origin reads as, [`odf_row_value`]). A cell the row holds is never changed. → how many were put in.
 pub fn complete_row_valued(section: &str, row: &mut Row, mut value: impl FnMut(&RootCell) -> Option<&'static str>) -> usize {
     let mut added = 0usize;

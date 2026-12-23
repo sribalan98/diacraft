@@ -3,6 +3,10 @@
 //!
 //! The record readers (`emf.rs`, `wmf.rs`) decode a record's bytes and call these methods; nothing here reads bytes.
 
+mod dc;
+
+pub(crate) use dc::Dc;
+
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -13,14 +17,13 @@ use crate::limits::{MAX_CLIP_POINTS, MAX_OBJECT_SLOTS};
 use crate::model::{Cap, Detail, Drawn, Fill, Font, HAlign, Join, Paint, PathItem, Placement, Stroke, TextItem, VAlign};
 use crate::xf::Xf;
 
-/// `MM_*` map modes.
-pub(crate) const MM_TEXT: u32 = 1;
 pub(crate) const MM_ISOTROPIC: u32 = 7;
 pub(crate) const MM_ANISOTROPIC: u32 = 8;
 
 pub(crate) const WHITE: [u8; 4] = [255, 255, 255, 255];
 pub(crate) const BLACK: [u8; 4] = [0, 0, 0, 255];
-
+const ETO_OPAQUE: u32 = 0x2; // the rectangle is filled with the background colour first
+const ETO_CLIPPED: u32 = 0x4; // the text is cut by the rectangle
 #[derive(Clone, Debug)]
 pub(crate) enum PenStyle {
     Solid,
@@ -115,6 +118,7 @@ pub(crate) struct TextOut<'a> {
     pub rect: Option<[f64; 4]>,
     pub options: u32,
 }
+
 impl Gdi {
     pub fn new(surface: Surface, handles: usize, dpi_y: f64) -> Gdi {
         Gdi {
@@ -139,9 +143,8 @@ impl Gdi {
             Surface::Wmf { frame } => {
                 let sx = if dc.win_ext[0] != 0.0 { frame[0] / dc.win_ext[0] } else { 1.0 };
                 let sy = if dc.win_ext[1] != 0.0 { frame[1] / dc.win_ext[1] } else { 1.0 };
-                let ex = if sx < 0.0 { frame[0] } else { 0.0 };
-                let ey = if sy < 0.0 { frame[1] } else { 0.0 };
-                Xf { a: sx, b: 0.0, c: 0.0, d: sy, e: -dc.win_org[0] * sx + ex, f: -dc.win_org[1] * sy + ey }
+                // The origin lands at 0 and origin + extent at the frame's size, whatever the extent's sign.
+                Xf { a: sx, b: 0.0, c: 0.0, d: sy, e: -dc.win_org[0] * sx, f: -dc.win_org[1] * sy }
             }
             Surface::Emf { px_per_mm, .. } => {
                 // The fixed modes: millimetres a unit, y up (the conversion to pixels is the header's).
@@ -357,7 +360,8 @@ impl Gdi {
         if !cv.budget.work(copied.saturating_add(1)) {
             return Err(ClipError::TooBig);
         }
-        let made = clip::capped(cv, clip::combine(&self.dc.clip, new, mode))?;
+        let answer = clip::combine(cv.budget, &self.dc.clip, new, mode);
+        let made = clip::capped(cv, answer)?;
         let effective = clip::capped(cv, effective_of(&made, &self.dc.meta))?;
         if !cv.budget.points(made.points()) {
             return Err(ClipError::TooBig);
@@ -409,18 +413,17 @@ impl Gdi {
         self.built.take()
     }
 
-    /// Adds ops (in frame coordinates) to the path being built, starting a figure at the current position first when `connect` and none
-    /// is open.
+    /// Adds ops (in frame coordinates) to the path being built. When no figure is open and `from` is a point, one starts there first.
     ///
     /// The points are charged as they are added: a path built from many records and never painted is held all the same.
-    fn append(&mut self, cv: &mut Canvas, ops: Vec<Op>, connect: bool) {
+    fn append(&mut self, cv: &mut Canvas, ops: Vec<Op>, from: Option<P>) {
         if !cv.budget.points(geom::point_count(&ops).saturating_add(1)) {
             return;
         }
-        let start = self.to_frame().apply(self.dc.pos);
+        let start = from.map(|p| self.to_frame().apply(p));
         let Some(path) = self.building.as_mut() else { return };
         let open = !path.is_empty() && path.last() != Some(&Op::Z);
-        if connect && !open {
+        if let Some(start) = start.filter(|_| !open) {
             path.push(Op::M(start));
         }
         path.extend(ops);
@@ -440,10 +443,7 @@ impl Gdi {
         if pen.null {
             return None;
         }
-        let width = if pen.cosmetic || pen.width <= 0.0 { 1.0 } else { pen.width * xf.mean_scale() };
-        if !width.is_finite() {
-            return None;
-        }
+        let width = Some(if pen.cosmetic || pen.width <= 0.0 { 1.0 } else { pen.width * xf.mean_scale() }).filter(|w| w.is_finite())?;
         // A cosmetic pen's dashes are in pixels, a geometric pen's in widths of the pen.
         let pattern: (&[f64], &[f64]) = match &pen.dash {
             PenStyle::Solid | PenStyle::User(_) => (&[], &[]),
@@ -469,6 +469,7 @@ impl Gdi {
             miter_limit: self.dc.miter.max(1.0),
             dashes,
             dash_offset: 0.0,
+            dash_caps_inside: false,
         })
     }
 
@@ -485,7 +486,7 @@ impl Gdi {
     }
 
     /// Paints a path in frame coordinates by the pen and the brush, or adds it to the path being built.
-    fn put(&mut self, cv: &mut Canvas, ops: Vec<Op>, fill: bool, stroke: bool, what: &str) {
+    fn put(&self, cv: &mut Canvas, ops: Vec<Op>, fill: bool, stroke: bool, what: &str) {
         let xf = self.to_frame();
         let fill = if fill { self.fill(cv, what) } else { None };
         let stroke = if stroke { self.stroke(&xf) } else { None };
@@ -504,7 +505,7 @@ impl Gdi {
         }
         let ops = geom::transformed(logical, &self.to_frame());
         if self.building.is_some() {
-            self.append(cv, ops, false);
+            self.append(cv, ops, None);
         } else {
             self.put(cv, ops, fill, stroke, what);
         }
@@ -558,12 +559,16 @@ impl Gdi {
         self.shape(cv, &geom::subpaths(pts, counts, close), close, true, "a poly-polygon");
     }
 
-    pub fn move_to(&mut self, p: P) {
+    pub fn move_to(&mut self, cv: &mut Canvas, p: P) {
+        if self.building.is_some() && !cv.budget.points(1) {
+            return;
+        }
         self.dc.pos = p;
         if self.building.is_some() {
             let q = self.to_frame().apply(p);
             if let Some(path) = self.building.as_mut() {
                 path.push(Op::M(q));
+                crate::work::bracket_points_held(path.len());
             }
         }
     }
@@ -578,7 +583,7 @@ impl Gdi {
         let xf = self.to_frame();
         let ops = vec![Op::L(xf.apply(p))];
         if self.building.is_some() {
-            self.append(cv, ops, true);
+            self.append(cv, ops, Some(from));
         } else {
             let ops = vec![Op::M(xf.apply(from)), ops[0]];
             self.put(cv, ops, false, true, "a line");
@@ -595,7 +600,7 @@ impl Gdi {
         }
         let xf = self.to_frame();
         if self.building.is_some() {
-            self.append(cv, pts.iter().map(|p| Op::L(xf.apply(*p))).collect(), true);
+            self.append(cv, pts.iter().map(|p| Op::L(xf.apply(*p))).collect(), Some(from));
         } else {
             let mut ops = vec![Op::M(xf.apply(from))];
             ops.extend(pts.iter().map(|p| Op::L(xf.apply(*p))));
@@ -628,9 +633,9 @@ impl Gdi {
             if from_first {
                 ops.push(Op::M(xf.apply(start)));
                 ops.extend(cubic);
-                self.append(cv, ops, false);
+                self.append(cv, ops, None);
             } else {
-                self.append(cv, cubic, true);
+                self.append(cv, cubic, Some(start));
             }
         } else {
             ops.push(Op::M(xf.apply(start)));
@@ -752,10 +757,9 @@ impl Gdi {
         };
         let background = (self.dc.bk_mode == 2).then_some(self.dc.bk_color);
         let clip = self.text_clip(cv, rect, options);
-        if options & 0x2 != 0
+        if options & ETO_OPAQUE != 0
             && let Some(r) = rect
         {
-            // ETO_OPAQUE: the rectangle is filled with the background colour first.
             let ops = geom::transformed(&geom::rect(r[0], r[1], r[2], r[3]), &xf);
             if let Some(path) = clip::path_of(&ops) {
                 let item = PathItem { path, fill: Some(Fill { paint: Paint::Solid(self.dc.bk_color), even_odd: false }), stroke: None };
@@ -771,7 +775,7 @@ impl Gdi {
             basis,
             placement,
             v_align,
-            background: if options & 0x2 != 0 { None } else { background },
+            background: if options & ETO_OPAQUE != 0 { None } else { background },
         };
         // The characters (and their positions) a text item keeps are charged as points: a file of long strings is held in full.
         cv.emit(&clip, Drawn::Text(Box::new(item)), chars.len() as u64);
@@ -779,8 +783,8 @@ impl Gdi {
     }
 
     /// The clip a text run is cut by: the clip, and the record's rectangle under `ETO_CLIPPED`.
-    fn text_clip(&mut self, cv: &mut Canvas, rect: Option<[f64; 4]>, options: u32) -> Clip {
-        let Some(r) = rect.filter(|_| options & 0x4 != 0) else { return self.clip() };
+    fn text_clip(&self, cv: &mut Canvas, rect: Option<[f64; 4]>, options: u32) -> Clip {
+        let Some(r) = rect.filter(|_| options & ETO_CLIPPED != 0) else { return self.clip() };
         let Some(n) = clip::region_of_rects(&[r], &self.to_frame()) else { return self.clip() };
         if !cv.budget.work(self.dc.effective.points().saturating_add(n.points()).saturating_add(1)) {
             return clip::nothing();
@@ -829,6 +833,10 @@ pub(crate) fn default_font() -> Rc<FontObj> {
     })
 }
 
+#[cfg(test)]
+#[path = "../../../unit-tests/crates/metafile/src/gdi/tests.rs"]
+mod tests;
 
 #[cfg(kani)]
+#[path = "../../../kani-tests/crates/metafile/src/gdi/kani_k5.rs"]
 mod kani_k5;

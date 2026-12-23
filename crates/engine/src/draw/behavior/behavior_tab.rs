@@ -5,12 +5,18 @@
 //! resize and shape-splits boxes a two-dimensional shape, the connector box a connector or a line, and the rest every shape but a guide. A cell that already reads what is asked
 //! is not written. Reading a cell that no sheet on the way holds gives the value the root style gives the shape, which is what the tab shows.
 
-use diacraft_doc::{CellAddr, CellEdit, ShapeRef, ShapeType, SheetRef, Value};
+mod change;
 
-use super::connector_split::{splits, splittable};
-use super::obstacle::flags_of;
-use super::read::Reader;
-use super::{Problem, members::is_group};
+pub use change::Change;
+
+use diacraft_doc::{CellAddr, CellEdit, ShapeRef, ShapeType, SheetRef};
+
+use super::number_write;
+use crate::draw::connector_split::{splits, splittable};
+use crate::draw::obstacle::flags_of;
+use crate::draw::read::Reader;
+use crate::draw::{Problem, members::is_group};
+
 macro_rules! words {
     ($ty:ident: $first:ident = $first_code:literal $first_word:literal $(, $variant:ident = $code:literal $word:literal)* $(,)?) => {
         impl $ty {
@@ -51,7 +57,6 @@ macro_rules! words {
 words!(Resize: Group = 0 "group", Reposition = 1 "reposition", Scale = 2 "scale");
 words!(Select: GroupOnly = 0 "group_only", GroupFirst = 1 "group_first", MembersFirst = 2 "members_first");
 words!(Content: Hide = 0 "hide", Behind = 1 "behind", Front = 2 "front");
-
 
 /// What kind of shape a box is asked of.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -200,7 +205,7 @@ impl Field {
 }
 
 /// The kind of the shape at `at`.
-pub(super) fn kind_of(reader: &Reader<'_>, at: &ShapeRef) -> Kind {
+pub(in crate::draw) fn kind_of(reader: &Reader<'_>, at: &ShapeRef) -> Kind {
     let Some(shape) = reader.doc().shape(at) else { return Kind::Guide };
     if shape.kind == ShapeType::Guide {
         Kind::Guide
@@ -224,7 +229,7 @@ fn ticked(reader: &Reader<'_>, sheet: &SheetRef, name: &str, unheld: bool) -> bo
 }
 
 /// What the shape at `at` reads of every box of the tab.
-pub(super) fn read(reader: &Reader<'_>, at: &ShapeRef) -> Values {
+pub(in crate::draw) fn read(reader: &Reader<'_>, at: &ShapeRef) -> Values {
     let sheet = SheetRef::Shape(at.clone());
     let sheet = &sheet;
     Values {
@@ -244,12 +249,8 @@ pub(super) fn read(reader: &Reader<'_>, at: &ShapeRef) -> Values {
     }
 }
 
-fn number_write(sheet: &SheetRef, name: &str, value: u8) -> Write {
-    (sheet.clone(), CellAddr::direct(name), CellEdit::Value(Value::from_text(&value.to_string())))
-}
-
 /// The refusal of a box asked of a shape it does not fit.
-pub(super) fn refuse(id: u32, kind: Kind, field: Field) -> Problem {
+pub(in crate::draw) fn refuse(id: u32, kind: Kind, field: Field) -> Problem {
     let what = match kind {
         Kind::Guide => return Problem::bad(format!("shape {id} is a guide: it is an aid, and none of the boxes of the Behavior tab fits it")),
         Kind::Connector => "a connector or a line",
@@ -260,7 +261,7 @@ pub(super) fn refuse(id: u32, kind: Kind, field: Field) -> Problem {
 }
 
 /// The writes that bring the cells of the shape at `at` to what `change` asks, leaving out each that reads it already. The caller has checked that every box fits.
-pub(super) fn plan(reader: &Reader<'_>, at: &ShapeRef, change: &Change, writes: &mut Vec<Write>) {
+pub(in crate::draw) fn plan(reader: &Reader<'_>, at: &ShapeRef, change: &Change, writes: &mut Vec<Write>) {
     let now = read(reader, at);
     let sheet = SheetRef::Shape(at.clone());
     // A box that is ticked when its cell is 0.
@@ -297,4 +298,5 @@ pub(super) fn plan(reader: &Reader<'_>, at: &ShapeRef, change: &Change, writes: 
 }
 
 #[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/draw/behavior/behavior_tab/tests.rs"]
 mod tests;

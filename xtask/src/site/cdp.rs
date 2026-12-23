@@ -207,3 +207,7 @@ pub(super) fn parse_active_port(text: &str) -> Result<(u16, String), String> {
     }
     Ok((port, path.to_owned()))
 }
+
+#[cfg(test)]
+#[path = "../../../unit-tests/xtask/src/site/cdp/tests.rs"]
+mod tests;

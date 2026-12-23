@@ -2,7 +2,7 @@
 use std::sync::Arc;
 
 use diacraft_doc::Format;
-use diacraft_native::{FORMAT, NativeError, Previous, ReadNote, WriteOptions, write};
+use diacraft_native::{FORMAT, NEWEST_FORMAT, NativeError, Previous, ReadNote, WriteOptions, format_of, write};
 
 use crate::util::*;
 use crate::zipbuild::Item;
@@ -49,7 +49,9 @@ fn a_higher_minor_opens() {
     assert_eq!(doc.pages.len(), 1);
     // And a file of the version this build writes, and of 1.0, which every newer reader reads.
     assert_eq!(open_ok(&with_format("1.0")).1.format, (1, 0));
-    assert_eq!(open_ok(&with_format(&format!("{}.{}", FORMAT.0, FORMAT.1))).1.format, FORMAT);
+    for this in [FORMAT, NEWEST_FORMAT] {
+        assert_eq!(open_ok(&with_format(&format!("{}.{}", this.0, this.1))).1.format, this);
+    }
     assert_eq!(open_ok(&with_format("1.999999999")).1.format, (1, 999_999_999));
 }
 
@@ -61,7 +63,7 @@ fn vector_6(required: bool, role: &str) -> Vec<u8> {
         &mut items,
         "manifest.xml",
         manifest(
-            "1.2",
+            "1.3",
             "drawing",
             &[
                 ("document.xml", "document", ""),
@@ -119,7 +121,7 @@ fn the_other_attributes_of_an_extra_parts_row_come_back() {
         &mut items,
         "manifest.xml",
         manifest(
-            "1.2",
+            "1.3",
             "drawing",
             &[
                 ("document.xml", "document", ""),
@@ -161,7 +163,7 @@ fn an_extra_part_that_is_listed_and_missing_is_damage() {
         &mut items,
         "manifest.xml",
         manifest(
-            "1.2",
+            "1.3",
             "drawing",
             &[("document.xml", "document", ""), ("pages/page1.xml", "page", ""), ("state.xml", "state", ""), ("notes/review.txt", "annotation", "")],
         ),
@@ -204,7 +206,8 @@ fn a_blob_entry_that_no_record_names_is_dropped_and_said_and_kept_in_a_newer_min
     // A blob entry that no record names is ignored for the model. In a file of this version's minor it is dropped and the person is told; in a newer minor it is held as an
     // extra part and written again at its own path (2.6).
     let this = format!("{}.{}", FORMAT.0, FORMAT.1);
-    for (format, kept) in [("1.0", false), (this.as_str(), false), ("1.9", true)] {
+    let newest = format!("{}.{}", NEWEST_FORMAT.0, NEWEST_FORMAT.1);
+    for (format, kept) in [("1.0", false), (this.as_str(), false), (newest.as_str(), false), ("1.9", true)] {
         let mut items = vector_1();
         replace(
             &mut items,
@@ -265,4 +268,71 @@ fn the_words_of_a_part_of_an_unknown_role_are_held_to_what_a_manifest_row_holds(
         doc.parts = diacraft_doc::SharedVec::from_vec(vec![Arc::new(changed)]);
         assert_eq!(write(&doc, &opened.state, None, &WriteOptions::default()).unwrap_err().class(), "unwritable");
     }
+}
+
+/// A drawing of one page whose shape is an object that names the part its ids belong to, when `part` is one.
+fn with_an_object_of(part: Option<&str>) -> diacraft_doc::Document {
+    let mut page = page_showing(1, &[&png(1, 40)]);
+    let mut shape = diacraft_doc::Shape::clone(page.shapes.get(0).unwrap());
+    let object = diacraft_doc::ForeignData {
+        attrs: diacraft_doc::RawAttrs::from_pairs([("ForeignType", "Object")]),
+        rel_id: Some(Arc::from("rId1")),
+        ..diacraft_doc::ForeignData::clone(shape.foreign.as_ref().unwrap())
+    };
+    shape.foreign = Some(Arc::new(object));
+    shape.set_rel_source(part);
+    page.shapes.set(0, Arc::new(shape)).unwrap();
+    drawing_of(vec![page])
+}
+
+fn manifest_format(bytes: &[u8]) -> String {
+    let manifest = String::from_utf8(entry(bytes, "manifest.xml")).unwrap();
+    manifest.split_once(" format=\"").and_then(|(_, rest)| rest.split_once('"')).unwrap().0.to_owned()
+}
+
+#[test]
+fn a_file_states_the_first_version_that_has_everything_it_says() {
+    let (plain, named) = (with_an_object_of(None), with_an_object_of(Some("/pages/page2.xml")));
+    assert_eq!((format_of(&plain), format_of(&named)), ((1, 1), (1, 2)));
+    let (before, bytes) = (write_doc(&plain), write_doc(&named));
+    assert_eq!((manifest_format(&before).as_str(), manifest_format(&bytes).as_str()), ("1.1", "1.2"));
+    let (back, opened) = open_ok(&bytes);
+    assert_eq!((opened.format, opened.notes.len()), ((1, 2), 0));
+    assert_eq!(first_difference(&back, &named), None);
+    // The shape names no part any more: the file is the one of the drawing that never named one.
+    let mut again = back;
+    let page = Arc::make_mut(again.pages.get_mut(0).unwrap());
+    let mut shape = diacraft_doc::Shape::clone(page.shapes.get(0).unwrap());
+    shape.set_rel_source(None);
+    page.shapes.set(0, Arc::new(shape)).unwrap();
+    assert_eq!(write_doc(&again), before);
+}
+
+#[test]
+fn a_shape_of_a_master_or_a_member_of_a_group_that_names_the_part_counts_too() {
+    let named = |doc: &diacraft_doc::Document| diacraft_doc::Shape::clone(doc.pages.get(0).unwrap().shapes.get(0).unwrap());
+    let shape = named(&with_an_object_of(Some("/pages/page2.xml")));
+    let mut group = diacraft_doc::Shape::new(9);
+    group.children = std::iter::once(Arc::new(shape.clone())).collect();
+    let mut page = page_showing(1, &[]);
+    page.push_shape(Arc::new(group));
+    assert_eq!(format_of(&drawing_of(vec![page])), (1, 2));
+    let mut doc = drawing_of(vec![page_showing(1, &[])]);
+    assert_eq!(format_of(&doc), (1, 1));
+    let mut holding = master(3, "Object");
+    holding.shapes = std::iter::once(Arc::new(shape)).collect();
+    doc.masters.push(Arc::new(holding));
+    assert_eq!(format_of(&doc), (1, 2));
+}
+
+#[test]
+fn the_part_a_shape_names_is_read_in_a_file_that_states_an_earlier_version() {
+    // A program of 1.1 keeps the attribute as one it does not know and states its own version (the spec's 5.3).
+    let named = with_an_object_of(Some("/pages/page2.xml"));
+    let older = |text: &str| text.replace(" format=\"1.2\"", " format=\"1.1\"").into_bytes();
+    let items =
+        rebuilt(&write_doc(&named), |name, bytes| Some(if name == "manifest.xml" { older(&String::from_utf8(bytes).unwrap()) } else { bytes }));
+    let (back, opened) = open_ok(&package(&items));
+    assert_eq!(opened.format, (1, 1));
+    assert_eq!(back.pages.get(0).unwrap().shapes.get(0).unwrap().rel_source(), Some("/pages/page2.xml"));
 }

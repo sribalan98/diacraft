@@ -1,13 +1,13 @@
-//! How a reply goes into a VSDX file and how a file with no record of DiaCraft's own is read (ruling
-//! Q7: one thread for each page-and-shape anchor, the earliest `Date` first, ties by `CommentID`). Every file is built by the engine itself or written here; every clock is pinned.
+//! How a reply goes into a VSDX file and how a file with no record of DiaCraft's own is read:
+//! one thread for each page-and-shape anchor, the earliest `Date` first, ties by `CommentID`. Every file is built by the engine itself or written here; every clock is pinned.
 
 use diacraft_engine::Session;
 use diacraft_opc::xml::El;
 use diacraft_testkit::package::{NS_2012, NS_R, PageSpec, Pkg, VIS, VsdxBuilder};
 use serde_json::{Value as Json, json};
 
-use crate::edit::drop_shape;
-use crate::native_common::Dir;
+use crate::draw::shapes::edit::drop_shape;
+use crate::support::native_common::Dir;
 use crate::{blank_session, run};
 
 const COMMENTS: &str = "/visio/comments.xml"; // brand-ok: a part name the format defines
@@ -25,6 +25,7 @@ const R29: [&str; 8] = ["AuthorID", "PageID", "CommentID", "Date", "ShapeID", "E
 
 /// What [`other_programs_file`] reads as, in the order of the list: a thread's comments in the order of their dates, in the places the thread has.
 const AS_ANCHORS: [(u64, Option<u64>); 6] = [(2, None), (1, Some(2)), (3, Some(2)), (4, None), (5, Some(4)), (6, None)];
+
 fn session() -> Session {
     let mut s = blank_session();
     s.pin_clock(Some(TEN));
@@ -259,7 +260,6 @@ fn other_programs_file() -> Vec<u8> {
     let extra = Pkg::new().part(COMMENTS, CT, &xml).rel(DOC, "rId91", &format!("{VIS}comments"), "comments.xml");
     VsdxBuilder::new().page(PageSpec::new(1, "One")).page(PageSpec::new(2, "Two")).with(extra).build()
 }
-
 
 fn holds_a_comments_item(bytes: &[u8]) -> bool {
     items(bytes).iter().any(|(_, b)| String::from_utf8_lossy(b).contains("kind=\"comments\""))

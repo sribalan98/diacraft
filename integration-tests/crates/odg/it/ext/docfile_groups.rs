@@ -1,11 +1,11 @@
-//! A group's own data in DiaCraft's document file (the proposal of Spec question 1), read before the pages and put on the group as it
+//! A group's own data in DiaCraft's document file, read before the pages and put on the group as it
 //! is built. Every input is built by hand, as a crafted file is.
 
 use diacraft_doc::SectionKey;
 use diacraft_odg::{Limits, read};
 
-use crate::docfile_cost::{file_of, package_with};
-use crate::drawing::{Drawing, cell, num, shape};
+use crate::ext::docfile_cost::{file_of, package_with};
+use crate::support::drawing::{Drawing, cell, num, shape};
 
 const PATH: &str = "DiaCraft/document.xml";
 
@@ -169,8 +169,8 @@ fn the_groups_of_a_page_are_found_in_work_that_follows_their_number_and_the_entr
     assert!(small >= none + 2_500, "the entries of 2,500 groups cost {} items more than none", small - none);
 }
 
-/// The review: an entry that no group of an existing page takes (the group was renamed in another program) was dropped with no word, and the group
-/// lost its `ID`, its data and its link to a master. It is warned of, once, and a group that has its entry reads as before and is not warned of.
+/// An entry that no group of an existing page takes (the group was renamed in another program, and so has lost its `ID`, its data and its link to a
+/// master) is warned of, once, and a group that has its entry reads as before and is not warned of.
 #[test]
 fn an_entry_no_group_of_its_page_takes_is_warned_of_and_one_that_is_taken_is_not() {
     let file = file_of(&format!("{}{}", entry("Box", 1, Some(7), &cost("4")), entry("Renamed", 1, Some(8), &cost("5"))));
@@ -247,7 +247,7 @@ fn an_entry_numbered_zero_is_the_first_and_an_overlay_that_takes_a_section_out_i
     );
 }
 
-/// The review, reader side: an entry with no `nth` is keyed by the name the writer saw unique on the page, so it binds to a group only while exactly
+/// Reader side: an entry with no `nth` is keyed by the name the writer saw unique on the page, so it binds to a group only while exactly
 /// one group of the page has the name. One group of the name: it binds (the `ID`, the cells), and the page says nothing.
 #[test]
 fn an_entry_with_no_nth_binds_to_the_one_group_that_has_its_name() {

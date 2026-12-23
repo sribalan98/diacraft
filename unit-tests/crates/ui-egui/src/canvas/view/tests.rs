@@ -1,10 +1,16 @@
+use super::*;
 
 /// Letter, 8.5 by 11 inches.
 const LETTER: (f64, f64) = (8.5, 11.0);
 
+impl View {
     /// Device pixels to one paper inch at this zoom on a display of `ppp` device pixels to a point (egui's `pixels_per_point`): [`View::scale`]
     /// times `ppp`, so 96 at 100% zoom at 100% display scaling and 120 at 125%. The one mapping from the zoom to the
     /// screen's pixels: the grid's one-pixel lines and the page's picture use it.
+    fn device_px_per_inch(&self, ppp: f32) -> f64 {
+        self.scale() * f64::from(ppp)
+    }
+}
 
 fn area() -> Rect {
     Rect::from_min_size(pos2(100.0, 50.0), egui::vec2(800.0, 600.0))
@@ -43,6 +49,7 @@ fn fit_centres_the_page_and_leaves_a_margin() {
     assert!(area().contains_rect(page), "{page:?} in {:?}", area());
     assert!(v.fitted);
 }
+
 /// A zoom given in percent, to compare with one of the specification's numbers.
 fn pct(zoom: f64) -> f64 {
     (zoom * 100.0 * 100.0).round() / 100.0
@@ -186,6 +193,20 @@ fn the_wheel_steps_once_a_notch_and_adds_up_smaller_turns() {
     assert_eq!(wheel_steps([(Line, -0.25)], 0.75), (0, -0.25), "a turn the other way drops what was left");
     assert_eq!(wheel_steps([(Line, f32::NAN), (Line, f32::INFINITY), (Line, 0.0)], f32::NAN), (0, 0.0));
     assert_eq!(wheel_steps(std::iter::repeat_n((Line, 1.0), 1000), 0.0).0, 32, "a hostile stream is bounded");
+}
+
+/// A wheel that turns sideways by pages sends an event with no turn up or down in it: that is no notch.
+#[test]
+fn a_page_event_with_no_turn_up_or_down_is_no_notch() {
+    assert_eq!(wheel_steps([(MouseWheelUnit::Page, 0.0)], 0.0), (0, 0.0));
+    assert_eq!(wheel_steps([(MouseWheelUnit::Page, -0.0)], 0.5), (0, 0.5), "what was left of the turn before stays");
+}
+
+/// A turn in pages goes one step the way it turns.
+#[test]
+fn a_page_event_turns_one_step_each_way() {
+    assert_eq!(wheel_steps([(MouseWheelUnit::Page, 1.0)], 0.0), (1, 0.0));
+    assert_eq!(wheel_steps([(MouseWheelUnit::Page, -1.0)], 0.0), (-1, 0.0));
 }
 
 #[test]

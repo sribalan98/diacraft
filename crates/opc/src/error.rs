@@ -1,5 +1,5 @@
-//! What can go wrong, as data. Every error has a [`class`](OpcError::class): the snake-case word of the error table in
-//! where the spec names one, so that a harness compares classes and not wording. Where the
+//! What can go wrong, as data. Every error has a [`class`](OpcError::class): the snake-case word of the error table
+//! where the table names one, so that a harness compares classes and not wording. Where the
 //! spec's table has no word for a case, the class is this crate's own and the variant says so; the spec owner may rename it.
 //!
 //! Names and messages come from the file, which is hostile: [`Display`](std::fmt::Display) escapes them, so an error shown in a
@@ -8,8 +8,12 @@
 //! The errors of the archive and of an XML tree are the container crate's, by the same classes: [`XmlError`] is its type, and its
 //! `ContainerError` becomes the [`OpcError`] of the same name and class.
 
+mod warning;
+
 /// Why an XML part could not be read: the container crate's, under the name it always had here.
 pub use diacraft_container::XmlError;
+pub use warning::Warning;
+
 use std::fmt;
 
 use diacraft_container::ContainerError;
@@ -64,8 +68,8 @@ pub enum OpcError {
     OutOfMemory { what: String },
 }
 
-/// What a caller shows the user, in three values, so that nobody re-derives it from the whole of [`OpcError`] (
-/// finding 13). [`OpcError::class`] is for harnesses that compare words; this is for people.
+/// What a caller shows the user, in three values, so that nobody re-derives it from the whole of [`OpcError`].
+/// [`OpcError::class`] is for harnesses that compare words; this is for people.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ErrorKind {
     /// Not something this reader reads as a package: not a ZIP, a compound file, no content types stream, encrypted, or compressed in a
@@ -195,9 +199,6 @@ impl From<ContainerError> for OpcError {
             ContainerError::DuplicatePart { first, second } => OpcError::DuplicatePart { first, second },
             ContainerError::Xml { part, error } => OpcError::Xml { part, error },
             ContainerError::OutOfMemory { what } => OpcError::OutOfMemory { what },
-        }
-    }
-}
         }
     }
 }

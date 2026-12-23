@@ -1,5 +1,5 @@
 //! The markers of the Pin Marking Shapes: DiaCraft's own marker for each master, as its M18 words describe it. A marker fills the box; the label
-//! stands to its right (a member of the group, `pin_marking.rs`).
+//! stands to its right (a member of the group, `groups.rs`).
 
 use super::draw::{OVAL, bow, curve, disc, line, on, open, poly, solid, to};
 use crate::stencil::PathSpec;
@@ -69,6 +69,7 @@ const ROUNDED_TRIANGLE: PathSpec = solid(&[
     on(0.04, 0.2),
     bow((0.12, 0.067), (0.025, 0.11)),
 ]);
+
 pub(super) static ROUNDED_TRIANGLE_1: [PathSpec; 1] = [ROUNDED_TRIANGLE];
 pub(super) static ROUNDED_TRIANGLE_2: [PathSpec; 2] = [ROUNDED_TRIANGLE, poly![(0.2, 0.17), (0.8, 0.17), (0.5, 0.72)]];
 
@@ -85,11 +86,14 @@ pub(super) static ARROW_6: [PathSpec; 1] = [poly![(0.28, 1.0), (0.72, 1.0), (0.7
 /// A chevron pointing right.
 pub(super) static ARROW_7: [PathSpec; 1] = [poly![(0.0, 0.0), (0.55, 0.0), (1.0, 0.5), (0.55, 1.0), (0.0, 1.0), (0.45, 0.5)]];
 pub(super) static ARROW_8: [PathSpec; 1] = [poly![(1.0, 0.0), (0.45, 0.0), (0.0, 0.5), (0.45, 1.0), (1.0, 1.0), (0.55, 0.5)]];
+
 /// A notched arrow.
 pub(super) static ARROW_9: [PathSpec; 1] =
     [poly![(0.0, 0.2), (0.55, 0.2), (0.55, 0.0), (1.0, 0.5), (0.55, 1.0), (0.55, 0.8), (0.0, 0.8), (0.2, 0.5)]];
+
 pub(super) static ARROW_10: [PathSpec; 1] =
     [poly![(1.0, 0.2), (0.45, 0.2), (0.45, 0.0), (0.0, 0.5), (0.45, 1.0), (0.45, 0.8), (1.0, 0.8), (0.8, 0.5)]];
+
 /// A long arrow pointing down.
 pub(super) static ARROW_11: [PathSpec; 1] = [poly![(0.34, 1.0), (0.66, 1.0), (0.66, 0.35), (1.0, 0.35), (0.5, 0.0), (0.0, 0.35), (0.34, 0.35)]];
 
@@ -97,18 +101,22 @@ pub(super) static PIN_1: [PathSpec; 1] = [teardrop!(0.7)];
 pub(super) static PIN_2: [PathSpec; 2] = [teardrop!(0.7), disc!(0.2, 0.42, 0.8, 0.9)];
 /// A round head on a short stem.
 pub(super) static PIN_3: [PathSpec; 2] = [disc!(0.05, 0.2, 0.95, 1.0), poly![(0.44, 0.0), (0.56, 0.0), (0.56, 0.2), (0.44, 0.2)]];
+
 /// A square head on a stem.
 pub(super) static PIN_4: [PathSpec; 2] =
     [poly![(0.05, 0.3), (0.95, 0.3), (0.95, 1.0), (0.05, 1.0)], poly![(0.44, 0.0), (0.56, 0.0), (0.56, 0.3), (0.44, 0.3)]];
+
 /// A ring head on a stem.
 pub(super) static PIN_5: [PathSpec; 3] =
     [disc!(0.05, 0.25, 0.95, 1.0), disc!(0.3, 0.46, 0.7, 0.79), poly![(0.44, 0.0), (0.56, 0.0), (0.56, 0.25), (0.44, 0.25)]];
+
 /// A tall pin with a long stem.
 pub(super) static PIN_6: [PathSpec; 2] = [disc!(0.05, 0.5, 0.95, 1.0), poly![(0.45, 0.0), (0.55, 0.0), (0.55, 0.5), (0.45, 0.5)]];
 
 /// A small flag on a pole.
 pub(super) static FLAG: [PathSpec; 2] =
     [poly![(0.1, 0.45), (1.0, 0.6), (1.0, 1.0), (0.1, 0.95)], poly![(0.0, 0.0), (0.1, 0.0), (0.1, 1.0), (0.0, 1.0)]];
+
 /// A plus sign with square ends.
 pub(super) static CROSS: [PathSpec; 1] = [poly![
     (0.33, 0.0),
@@ -124,10 +132,12 @@ pub(super) static CROSS: [PathSpec; 1] = [poly![
     (0.0, 0.33),
     (0.33, 0.33),
 ]];
+
 /// A tick with a thick stroke.
 pub(super) static TICK: [PathSpec; 1] = [poly![(0.0, 0.45), (0.18, 0.6), (0.38, 0.4), (0.85, 1.0), (1.0, 0.86), (0.38, 0.05)]];
 
 pub(super) static STAR_1: [PathSpec; 1] = [STAR_5];
+
 pub(super) static STAR_2: [PathSpec; 2] = [
     STAR_5,
     poly![
@@ -143,6 +153,7 @@ pub(super) static STAR_2: [PathSpec; 2] = [
         (0.418, 0.565),
     ],
 ];
+
 /// A six-pointed star.
 pub(super) static STAR_3: [PathSpec; 1] = [poly![
     (0.5, 1.0),
@@ -158,6 +169,7 @@ pub(super) static STAR_3: [PathSpec; 1] = [poly![
     (0.0, 0.75),
     (0.333, 0.75),
 ]];
+
 /// A four-pointed star.
 pub(super) static STAR_4: [PathSpec; 1] =
     [poly![(0.5, 1.0), (0.62, 0.62), (1.0, 0.5), (0.62, 0.38), (0.5, 0.0), (0.38, 0.38), (0.0, 0.5), (0.38, 0.62)]];

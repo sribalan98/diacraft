@@ -1,6 +1,6 @@
-//! The faults that milestone 1 measured (classes F1 to F5 and the refusals), each at the writer: the model is
+//! The measured faults (classes F1 to F5 and the refusals), each at the writer: the model is
 //! changed as the engine's commands change it, the bytes are made by `write_with`, and what they say is read by the crate's own reader. The engine's own tests
-//! (`crates/engine/tests/it/odg_faults.rs`) run the same vectors through the commands and the file they save; these are here so that the writer is held by its
+//! (`integration-tests/crates/engine/it/io/formats/odgfile/odg_faults.rs`) run the same vectors through the commands and the file they save; these are here so that the writer is held by its
 //! own crate's tests, which a mutation of it is run against.
 
 use std::sync::Arc;
@@ -9,11 +9,12 @@ use diacraft_doc::Document;
 use diacraft_doc::{Cell, CellName, Shape, Text, TextPart, Value};
 use diacraft_odg::WriteError;
 
-use crate::build::{DRAWING, package};
-use crate::drawing::{Drawing, close};
-use crate::write_core::{Open, PNG, custom, num_of, object_with_manifest_under, open, open_bytes, part, real, set_num, shape_mut};
-use crate::write_more::{CONNECTOR_BODY, set_route_end};
-use crate::write_new::{connector, glue, push_shape, rectangle};
+use crate::support::build::{DRAWING, package};
+use crate::support::drawing::{Drawing, close};
+use crate::write::plan::write_core::{Open, PNG, custom, num_of, object_with_manifest_under, open, open_bytes, part, real, set_num, shape_mut};
+use crate::write::plan::write_more::{CONNECTOR_BODY, set_route_end};
+use crate::write::shapes::write_new::{connector, glue, push_shape, rectangle};
+
 const QUARTER: &str = "rotate (1.5707963267948966) translate (8cm 6cm)";
 
 // ---- V9 -------------------------------------------------------------------------------------------------------------------------------------------
@@ -134,7 +135,7 @@ fn a_connector_routed_again_in_a_part_of_odf_1_0_or_1_1_gets_no_svg_d_and_loses_
     {
         let what = format!("version {version}, {}", if body.contains("svg:d") { "an svg:d in the file" } else { "none in the file" });
         let mut o = open_bytes(versioned(&Drawing::a4().page(body), Some(version)));
-        crate::write_core::move_by(&mut o.doc, 0, 1, 1.0, 0.0);
+        crate::write::plan::write_core::move_by(&mut o.doc, 0, 1, 1.0, 0.0);
         {
             let c = shape_mut(&mut o.doc, 0, 2);
             let x = num_of(c, "BeginX");
@@ -170,10 +171,10 @@ fn text_of(s: &str) -> Option<Arc<Text>> {
     Some(Arc::new(Text { parts: vec![TextPart::Chars(Arc::from(s))], ..Default::default() }))
 }
 
-/// V5 (F3): a text set on a picture frame or an object frame is refused in words, whatever the frame holds beside the picture (an empty paragraph,
-/// none), since no spec says where in the file the text of a graphic frame goes and the reader reads none from there. A text frame is written, in its `draw:text-box`.
+/// V5 (F3): a text set on a picture frame is written in its `draw:image`, whether that holds an empty paragraph or none, and a text frame's in its `draw:text-box`. One set on an object frame is
+/// refused in words: the reader reads none from there.
 #[test]
-fn a_text_set_on_a_picture_or_an_object_frame_is_refused_in_words_and_on_a_text_frame_it_is_written() {
+fn a_text_set_on_a_picture_or_a_text_frame_is_written_and_on_an_object_frame_it_is_refused_in_words() {
     let frames = [
         r#"<draw:frame draw:name="P" svg:x="2cm" svg:y="3cm" svg:width="4cm" svg:height="3cm"><draw:image xlink:href="Pictures/p.png"><text:p/></draw:image></draw:frame>"#,
         r#"<draw:frame draw:name="P" svg:x="2cm" svg:y="3cm" svg:width="4cm" svg:height="3cm"><draw:image xlink:href="Pictures/p.png"/></draw:frame>"#,
@@ -187,8 +188,18 @@ fn a_text_set_on_a_picture_or_an_object_frame_is_refused_in_words_and_on_a_text_
         assert_eq!(o.doc.pages.get(0).unwrap().shapes.get(0).unwrap().kind, diacraft_doc::ShapeType::Foreign, "{frame}");
         shape_mut(&mut o.doc, 0, 1).text = text_of("Ab");
         match real(&o.doc, &o.bytes, &o.index) {
-            Err(WriteError::Unsupported(words)) => assert!(words.contains("a text on a picture or an object frame"), "{words}"),
-            other => panic!("{frame}: expected a refusal: {other:?}"),
+            Err(WriteError::Unsupported(words)) if frame.contains("draw:object") => assert!(words.contains("a text on an object frame"), "{words}"),
+            Ok(saved) if !frame.contains("draw:object") => {
+                let content = part(&saved.bytes, "content.xml");
+                assert!(content.contains("Ab</text:p></draw:image>"), "{content}");
+                let back = open_bytes(saved.bytes.clone());
+                assert_eq!(
+                    back.doc.pages.get(0).unwrap().shapes.get(0).unwrap().text.as_ref().map(|t| t.parts.clone()),
+                    text_of("Ab").map(|t| t.parts.clone())
+                );
+                saves_again_as_no_edit(&o, &saved);
+            }
+            other => panic!("{frame}: {other:?}"),
         }
         // The frame's text taken back (the undo) saves.
         shape_mut(&mut o.doc, 0, 1).text = None;
@@ -460,7 +471,7 @@ fn empty_page(form: &str, second_page: bool) -> Vec<u8> {
         "white space" => content.replacen("></draw:page>", ">\n  </draw:page>", 1),
         _ => content,
     };
-    crate::build::package(DRAWING, crate::build::replace(d.files(), "content.xml", content.into_bytes()))
+    crate::support::build::package(DRAWING, crate::support::build::replace(d.files(), "content.xml", content.into_bytes()))
 }
 
 /// A rectangle, a connector and both on a page with no shape: the page that is an empty element is opened and closed round what is put in it, in the order it was put,
@@ -510,7 +521,7 @@ fn no_automatic_styles() -> (Drawing, String) {
 }
 
 fn opened_without_styles(content: &str, d: &Drawing) -> Open {
-    open_bytes(package(DRAWING, crate::build::replace(d.files(), "content.xml", content.as_bytes().to_vec())))
+    open_bytes(package(DRAWING, crate::support::build::replace(d.files(), "content.xml", content.as_bytes().to_vec())))
 }
 
 /// A restyle and a new shape (and both, and a connector) in a part with no `office:automatic-styles` make the element, empty, before `office:body` and after
@@ -599,9 +610,8 @@ fn a_part_with_no_automatic_styles_gets_the_element_before_the_body_when_a_style
 }
 
 fn move_first(o: &mut Open) {
-    crate::write_core::move_by(&mut o.doc, 0, 1, 1.0, 0.0);
+    crate::write::plan::write_core::move_by(&mut o.doc, 0, 1, 1.0, 0.0);
 }
-
 
 /// Deleting a frame that holds an object, and a save that adds a row, in a package whose manifest has the OpenOffice.org document type declaration, which the reader
 /// reads and ignores: the save reads its manifest as the reader does, takes the object's rows out, adds the thumbnail's, and leaves the declaration as it was.
@@ -618,13 +628,16 @@ fn a_manifest_with_the_open_office_document_type_declaration_is_edited_with_the_
         !manifest.contains("Object 1") && manifest.contains("Object 2/content.xml") && manifest.contains("Thumbnails/thumbnail.png"),
         "{manifest}"
     );
-    assert!(crate::write_core::has_part(&saved.bytes, "Object 2/content.xml") && !crate::write_core::has_part(&saved.bytes, "Object 1/content.xml"));
+    assert!(
+        crate::write::plan::write_core::has_part(&saved.bytes, "Object 2/content.xml")
+            && !crate::write::plan::write_core::has_part(&saved.bytes, "Object 1/content.xml")
+    );
     let back = open_bytes(saved.bytes.clone());
     assert_eq!(back.doc.pages.get(0).unwrap().shapes.len(), 1);
     saves_again_as_no_edit(&o, &saved);
     // A move alone adds the thumbnail's row, which the same scan makes.
     let mut o = open_bytes(object_with_manifest_under(OOO_DOCTYPE));
-    crate::write_core::move_by(&mut o.doc, 0, 1, 1.0, 0.0);
+    crate::write::plan::write_core::move_by(&mut o.doc, 0, 1, 1.0, 0.0);
     let saved = real(&o.doc, &o.bytes, &o.index).unwrap();
     let manifest = part(&saved.bytes, "META-INF/manifest.xml");
     assert!(manifest.contains(OOO_DOCTYPE) && manifest.contains("Thumbnails/thumbnail.png"), "{manifest}");

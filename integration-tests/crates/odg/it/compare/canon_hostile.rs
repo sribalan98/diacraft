@@ -6,9 +6,10 @@ use diacraft_container::Work;
 use diacraft_container::canon::Found;
 use diacraft_odg::{Limits, compare_content, compare_content_counted};
 
-use crate::build::{DRAWING, package, replace};
-use crate::drawing::Drawing;
-use crate::flat::Flat;
+use crate::package::flat::Flat;
+use crate::support::build::{DRAWING, package, replace};
+use crate::support::drawing::Drawing;
+
 // ------------------------------------------------------------------------------------------------------------------------------ counted
 
 /// Measured on 20,000 declarations and 20,000 children (see the report), the bound set a little above.
@@ -18,10 +19,9 @@ const BYTES_PER_ITEM: f64 = 52.0;
 /// Measured on 20,000 attributes in each of two containers (see the report), the bound set a little above.
 const STEPS_PER_ATTRIBUTE: f64 = 7.5;
 
-/// Measured on 20,000 automatic styles in each of two parts (72.8 steps for each style: the join, the names and the keyed sort of 40,000 siblings; 93.0 whose pass
+/// Measured on 20,000 automatic styles in each of two parts (72.8 steps for each style: the join, the names and the keyed sort of 40,000 siblings; 93.0, whose pass
 /// weighs the container and matches the styles by their content: a step for each element of the container and the content of each style written out once), the bound set a little above.
 const STEPS_PER_NAMED_STYLE: f64 = 98.0;
-
 
 fn text_of(files: &[(String, Vec<u8>)], name: &str) -> String {
     files.iter().find(|(n, _)| n == name).map(|(_, b)| String::from_utf8(b.clone()).unwrap()).unwrap()
@@ -139,7 +139,7 @@ fn a_container_of_many_attributes_in_both_parts_is_joined_in_a_pass() {
 fn many_automatic_styles_in_both_parts_are_joined_and_named_in_a_pass() {
     // The join gives each child of a shared container its name (a number of its element, family and name) and looks it up among the first part's, once.
     let n = 20_000;
-    let styles = |prefix: &str| -> String { (0..n).map(|i| crate::canon::graphic(&format!("{prefix}{i}"), "#000000")).collect() };
+    let styles = |prefix: &str| -> String { (0..n).map(|i| crate::compare::canon::graphic(&format!("{prefix}{i}"), "#000000")).collect() };
     let mut d = base();
     d.styles_auto = format!("{}{}", d.styles_auto, styles("a"));
     d.auto = styles("c");
@@ -152,9 +152,9 @@ fn many_automatic_styles_in_both_parts_are_joined_and_named_in_a_pass() {
     // A quarter as many cost a quarter of the work, and the same names in both parts are found as clashes in a pass too.
     let q = n / 4;
     let mut e = base();
-    let quarter: String = (0..q).map(|i| crate::canon::graphic(&format!("a{i}"), "#000000")).collect();
+    let quarter: String = (0..q).map(|i| crate::compare::canon::graphic(&format!("a{i}"), "#000000")).collect();
     e.styles_auto = format!("{}{quarter}", e.styles_auto);
-    e.auto = (0..q).map(|i| crate::canon::graphic(&format!("c{i}"), "#000000")).collect();
+    e.auto = (0..q).map(|i| crate::compare::canon::graphic(&format!("c{i}"), "#000000")).collect();
     let (_, small) = counted(&Flat::of(&e).bytes(), &e.bytes());
     assert!(small.canon_steps as f64 * 4.0 <= work.canon_steps as f64 * 1.05 + 400.0, "{} for {q}, {} for {n}", small.canon_steps, work.canon_steps);
     let mut clash = base();
@@ -199,7 +199,10 @@ fn what_a_side_may_add_is_at_most_a_quarter_of_the_cap_on_a_part_and_not_a_byte_
         let data = "A".repeat(characters);
         f.body = f.body.replace(
             "</draw:page>",
-            &format!("{}</draw:page>", crate::flat::frame(&format!("<draw:image><office:binary-data>{data}</office:binary-data></draw:image>"))),
+            &format!(
+                "{}</draw:page>",
+                crate::package::flat::frame(&format!("<draw:image><office:binary-data>{data}</office:binary-data></draw:image>"))
+            ),
         );
         f.bytes()
     };
@@ -342,11 +345,11 @@ fn a_declaration_carried_to_a_child_that_binds_the_prefix_itself_is_not_added() 
     let pkg = package(DRAWING, replace(files, "content.xml", content.into_bytes()));
     let mut f = Flat::of(&d);
     f.tail = "<p0:k xmlns:p0=\"urn:own\"/>".to_owned();
-    crate::canon::same(&f.bytes(), &pkg);
+    crate::compare::canon::same(&f.bytes(), &pkg);
     // The same child in the other namespace is another element.
     let mut other = Flat::of(&d);
     other.tail = "<p0:k xmlns:p0=\"urn:root\"/>".to_owned();
-    let diff = crate::canon::differs(&other.bytes(), &pkg);
+    let diff = crate::compare::canon::differs(&other.bytes(), &pkg);
     assert_eq!(diff.shown.first().map(|x| x.found), Some(Found::Element), "{:?}", diff.shown);
 }
 

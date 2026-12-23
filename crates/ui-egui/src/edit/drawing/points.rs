@@ -1,32 +1,27 @@
-//! Edit Points in the window: the Pencil tool on one selected shape shows its vertices and the middle of each
-//! segment, and reshapes the shape by them. The window is thin: it reads the list the engine gives (`diacraft_engine::draw::pen::vertices::list`: the vertices and control points on the
-//! page, turned and flipped with the shape, and whether each may be edited) and sends the commands `shape.vertex_move`, `shape.vertex_add`, `shape.vertex_delete`, `shape.segment_bend` and
-//! `shape.arc_eccentricity`, one undo step each. The words of every refusal are the engine's, and show in the status bar.
+//! Edit Points in the window: the Pencil tool on one selected shape shows its
+//! vertices and the middle of each segment, and reshapes the shape by them.
 //!
-//! **What shows.** With the Pencil on and exactly one shape selected: a **square** at each vertex and a **round mark** at the middle of each segment, as the engine lists them. A vertex the
-//! engine will not edit (a lock, a `GUARD`, a bound cell) is drawn grey and takes no press, and hovering it says why. The vertex selected is filled. The two ends of an open path keep their
-//! own marks (`draw.rs`): a press on the **end** vertex goes on drawing from it, and so does a press on the first vertex of a drawn line.
-//!
-//! **What a press does.** On a vertex: it is selected, and a drag moves it (`shape.vertex_move` on the release, snapped as a place is: grid, guides and the vertices of the shapes, this one's
-//! own other vertices too). On a round mark: a drag bends the segment (`shape.segment_bend`); with Ctrl held on the mark of an elliptical arc it shows the arc's two **eccentricity
-//! handles**, and a drag of one turns the axis or changes the ratio (`shape.arc_eccentricity`). **Ctrl+click on the outline** adds a vertex there (`shape.vertex_add`). A drag that does not
-//! change anything sends nothing, Escape in the middle drops it, and Escape with a vertex selected clears the selection before it leaves the tool.
-//!
-//! **The preview is the engine's.** While a drag is on, the window asks the engine for the outline the release would make (`vertices::outline`), from the same numbers it will send.
+//! The rules are `docs/commands/draw.md`, "Edit Points". **The window is thin**: it reads the list the engine gives
+//! (`diacraft_engine::draw::pen::vertices::list`: the vertices and control points on the page, turned and flipped with the shape, and
+//! whether each may be edited) and sends `shape.vertex_move`, `shape.vertex_add`, `shape.vertex_delete`, `shape.segment_bend` and
+//! `shape.arc_eccentricity`, one undo step each; every refusal is in the engine's words, in the status bar. **The preview is the engine's**:
+//! while a drag is on, the window asks for the outline the release would make (`vertices::outline`), from the numbers it will send. The two
+//! ends of an open path keep their own marks (`draw.rs`): a press on the end vertex goes on drawing from it, and so does a
+//! press on the first vertex of a drawn line.
 
 use diacraft_engine::draw::pen::Tool as PenTool;
 use diacraft_engine::draw::pen::vertices::{self as engine, Draft, Ellipse, ListedRow, Listing};
 use egui::{Context, CursorIcon, Event, Key, Modifiers, Painter, Pos2, Rect, Role, Sense, Shape, Stroke, Ui, WidgetInfo, vec2};
 use serde_json::{Value, json};
 
-use super::geom::{self, P};
-use super::gesture::{Gesture, Landing, Mode, NO_CHANGE};
-use super::paint::{DASH, GAP};
-use super::scene::Kind;
-use super::{Cx, HANDLE_REACH, HIT_REACH, Tool, inch};
 use crate::app::DiacraftApp;
-use crate::measure::length_text;
-use crate::theme::Tokens;
+use crate::edit::drags::gesture::{Gesture, Landing, Mode, NO_CHANGE};
+use crate::edit::geom::{self, P};
+use crate::edit::overlay::paint::{DASH, GAP, clipped_dashes};
+use crate::edit::scene::Kind;
+use crate::edit::{Cx, HANDLE_REACH, HIT_REACH, Tool, inch};
+use crate::panes::measure::length_text;
+use crate::window::theme::Tokens;
 
 /// Half the side of the square at a vertex, in screen points.
 const VERTEX_HALF: f32 = 4.0;
@@ -49,13 +44,13 @@ const MOST_RATIO: f64 = 1_000.0;
 
 /// What the window keeps of the points of the shape selected.
 #[derive(Default)]
-pub(super) struct Points {
+pub(in crate::edit) struct Points {
     /// The list the engine gave for the shape, with the drawing's generation, the revision, the page and the shape it was read for.
     listed: Option<Listed>,
     /// The vertex selected: its section and its row.
-    pub(super) vertex: Option<(u32, u32)>,
+    pub(in crate::edit) vertex: Option<(u32, u32)>,
     /// The elliptical arc whose eccentricity handles show: its section and its row.
-    pub(super) ecc: Option<(u32, u32)>,
+    pub(in crate::edit) ecc: Option<(u32, u32)>,
     /// The keys of the vertex editor that the window took before egui read them (Tab, the arrows and Insert, `points_input`), waiting for the frame to act on them.
     keys: Vec<(Key, Modifiers)>,
 }
@@ -67,14 +62,14 @@ struct Listed {
 
 /// The two handles of an elliptical arc: the end of the half-axis the arc's axis angle points along, and the end of the half-axis across it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Handle {
+pub(in crate::edit) enum Handle {
     Major,
     Minor,
 }
 
 /// What a press on the marks of a shape starts.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) enum PointsMode {
+pub(in crate::edit) enum PointsMode {
     /// A vertex of row `row` of section `section` of shape `id`: a click selects it, a drag moves it.
     Vertex { id: u32, section: u32, row: u32 },
     /// The round mark of the segment that ends at row `row`: a drag bends it.
@@ -134,13 +129,21 @@ impl DiacraftApp {
         (points.vertex, points.ecc) = (vertex, ecc);
     }
 
-    /// The listing of the shape the marks are drawn for, if the Pencil shows them.
+    /// Brings the listing of the points to the revision of the page on view and says the page and where it is on the screen.
+    fn points_current(&mut self) -> Option<(u32, Cx)> {
+        let cx = self.current_page().and_then(|page| self.cx_of(page))?;
+        self.ensure_scene(cx.page);
+        self.points_update(&cx);
+        Some((cx.page, cx))
+    }
+
     /// The places of the marks the Pencil shows on the shape selected, in paper inches.
-    pub(super) fn points_marks(&self) -> Vec<P> {
+    pub(in crate::edit) fn points_marks(&self) -> Vec<P> {
         let listed = self.points_listing().map_or_else(Vec::new, |listing| marks(listing).collect::<Vec<_>>());
         listed.iter().flat_map(|m| std::iter::once(m.row.at).chain(m.row.control)).collect()
     }
 
+    /// The listing of the shape the marks are drawn for, if the Pencil shows them.
     fn points_listing(&self) -> Option<&Listing> {
         self.ui.edit.points.listed.as_ref().map(|l| &l.listing)
     }
@@ -178,7 +181,7 @@ impl DiacraftApp {
 
     /// The press of a drawing tool, first asked whether it is on the marks of the shape selected: **`None`**, it is not and the tool draws as it does; **`Some(None)`**, the press is the
     /// marks' and starts no drag (a greyed mark, the handles of an arc shown); **`Some(Some(mode))`**, the drag it starts.
-    pub(super) fn press_on_points(&mut self, cx: &Cx, p: P, tool: PenTool, ctrl: bool) -> Option<Option<Mode>> {
+    pub(in crate::edit) fn press_on_points(&mut self, cx: &Cx, p: P, tool: PenTool, ctrl: bool) -> Option<Option<Mode>> {
         if tool != PenTool::Pencil || self.points_listing().is_none() {
             return None;
         }
@@ -215,7 +218,7 @@ impl DiacraftApp {
     }
 
     /// The vertex a drag with the pointer at `now` lands on, and the marks the snap drew: where the vertex goes (snapped as a place is, the shape's own other vertices too).
-    pub(super) fn land_points(&mut self, cx: &Cx, g: &Gesture, mode: PointsMode, out: &mut Landing) {
+    pub(in crate::edit) fn land_points(&mut self, cx: &Cx, g: &Gesture, mode: PointsMode, out: &mut Landing) {
         out.snap = false;
         match mode {
             PointsMode::Vertex { .. } => {
@@ -255,7 +258,7 @@ impl DiacraftApp {
     }
 
     /// The button came up on the marks of a shape. A vertex or a bend that did not go anywhere, and a drag that came back to where it began, send nothing.
-    pub(super) fn finish_points(&mut self, cx: &Cx, gesture: &Gesture, mode: PointsMode) {
+    pub(in crate::edit) fn finish_points(&mut self, cx: &Cx, gesture: &Gesture, mode: PointsMode) {
         let page = cx.page;
         match mode {
             PointsMode::Add { id } => {
@@ -295,13 +298,9 @@ impl DiacraftApp {
 
     /// Delete with a vertex selected takes the vertex out (`shape.vertex_delete`). `false` when no vertex is selected, so that Delete deletes the shape as it does.
     pub(crate) fn points_delete_vertex(&mut self) -> bool {
-        let Some((section, row)) = self.ui.edit.points.vertex else { return false };
-        let (Some(page), Some(id)) = (self.current_page(), self.ui.edit.selection.first().copied()) else { return false };
-        if self.points_listing().is_none() {
-            return false;
-        }
-        let params = json!({"id": id, "section": section, "row": row, "page": page});
-        if self.run_edit("shape.vertex_delete", &params).is_some() {
+        let Some((page, _)) = self.points_current() else { return false };
+        let (Some((section, row)), Some(id)) = (self.ui.edit.points.vertex, self.ui.edit.selection.first().copied()) else { return false };
+        if self.run_edit("shape.vertex_delete", &json!({"id": id, "section": section, "row": row, "page": page})).is_some() {
             self.ui.edit.points.vertex = None;
             self.keep_preview(page, &[id]);
         }
@@ -317,7 +316,7 @@ impl DiacraftApp {
     }
 
     /// What hovering a mark says: why a greyed vertex is not edited.
-    pub(super) fn points_tip(&self, cx: &Cx, p: P) -> Option<String> {
+    pub(in crate::edit) fn points_tip(&self, cx: &Cx, p: P) -> Option<String> {
         if self.ui.edit.gesture.is_some() {
             return None;
         }
@@ -333,14 +332,14 @@ impl DiacraftApp {
     }
 
     /// The cursor over a mark the Pencil would take hold of.
-    pub(super) fn points_cursor(&self, cx: &Cx, p: P) -> Option<CursorIcon> {
+    pub(in crate::edit) fn points_cursor(&self, cx: &Cx, p: P) -> Option<CursorIcon> {
         let (_, editable) = self.hit_at(cx, p)?;
         Some(if editable { CursorIcon::PointingHand } else { CursorIcon::NotAllowed })
     }
 
     /// Paints the marks: a square at each vertex and a round mark at the middle of each segment, the vertex selected filled, a mark the engine will not edit grey, and the two
     /// handles of the arc whose eccentricity shows.
-    pub(super) fn paint_vertex_marks(&self, painter: &Painter, t: &Tokens, cx: &Cx) {
+    pub(in crate::edit) fn paint_vertex_marks(&self, painter: &Painter, t: &Tokens, cx: &Cx) {
         let (Some(listing), true) = (self.points_listing(), self.ui.edit.text.is_none()) else { return };
         let moving = self.ui.edit.gesture.as_ref().filter(|g| g.active);
         if moving.is_some_and(|g| matches!(g.mode, Mode::Draw { .. })) {
@@ -364,7 +363,7 @@ impl DiacraftApp {
     }
 
     /// Paints the drag of a mark: the outline the release would make, and the mark where it comes to.
-    pub(super) fn paint_points_gesture(&self, painter: &Painter, t: &Tokens, cx: &Cx, gesture: &Gesture) {
+    pub(in crate::edit) fn paint_points_gesture(&self, painter: &Painter, t: &Tokens, cx: &Cx, gesture: &Gesture) {
         let Mode::Points(mode) = &gesture.mode else { return };
         if !gesture.active {
             return;
@@ -375,7 +374,7 @@ impl DiacraftApp {
                 painter.add(Shape::line(line, Stroke::new(1.75, t.edit_line)));
             }
         }
-        super::paint::paint_marks(painter, t, cx, &gesture.landing.marks);
+        crate::edit::overlay::paint::paint_marks(painter, t, cx, &gesture.landing.marks);
         if let (PointsMode::Vertex { .. } | PointsMode::Bend { .. }, Some(to)) = (mode, gesture.landing.vertex) {
             let at = cx.screen_at(to);
             if matches!(mode, PointsMode::Vertex { .. }) {
@@ -482,6 +481,9 @@ impl DiacraftApp {
 
     /// Tab and Shift+Tab: the next and the previous vertex are selected, round the path. With none selected Tab takes the first and Shift+Tab the last.
     fn points_step(&mut self, back: bool) {
+        if self.points_current().is_none() {
+            return;
+        }
         let Some(listing) = self.points_listing() else { return };
         let steps = steps_of(listing);
         if steps.is_empty() {
@@ -499,11 +501,8 @@ impl DiacraftApp {
 
     /// An arrow key with a vertex selected: it moves by the step a shape's nudge goes (one ruler tick at the zoom), Shift by one screen point: `shape.vertex_move`.
     fn points_nudge(&mut self, (x, y): (f64, f64), fine: bool) {
-        let Some(page) = self.current_page() else { return };
-        let (Some(cx), Some((section, row)), Some(id)) = (self.cx_of(page), self.ui.edit.points.vertex, self.ui.edit.selection.first().copied())
-        else {
-            return;
-        };
+        let Some((page, cx)) = self.points_current() else { return };
+        let (Some((section, row)), Some(id)) = (self.ui.edit.points.vertex, self.ui.edit.selection.first().copied()) else { return };
         let Some(from) = self.points_listing().and_then(|l| row_of(l, section, row)).filter(|r| r.editable).map(|r| r.at) else { return };
         let step =
             if fine { cx.reach(1.0) } else { crate::canvas::grid::ruler_tick(&cx.settings, cx.view.scale(), x != 0.0).unwrap_or(0.125).max(1.0e-6) };
@@ -514,13 +513,9 @@ impl DiacraftApp {
     /// Insert: a vertex is added at the middle of the next segment, the one that starts at the vertex selected. At the last vertex of an open path no segment follows, and
     /// nothing changes but the status bar's words. The new vertex is selected.
     fn points_insert(&mut self) {
-        let Some(page) = self.current_page() else { return };
-        let (Some(cx), Some((section, row)), Some(id)) = (self.cx_of(page), self.ui.edit.points.vertex, self.ui.edit.selection.first().copied())
-        else {
-            return;
-        };
-        let next = self.points_listing().and_then(|l| next_segment(l, section, row));
-        let Some((next_row, middle)) = next else {
+        let Some((page, cx)) = self.points_current() else { return };
+        let (Some((section, row)), Some(id)) = (self.ui.edit.points.vertex, self.ui.edit.selection.first().copied()) else { return };
+        let Some((next_row, middle)) = self.points_listing().and_then(|l| next_segment(l, section, row)) else {
             self.set_notice("No segment follows the last vertex of an open path, so there is nowhere to add a vertex.");
             return;
         };
@@ -658,7 +653,7 @@ fn paint_handles(painter: &Painter, t: &Tokens, cx: &Cx, e: &Ellipse, editable: 
         if ![centre, end].iter().all(|p| p.x.is_finite() && p.y.is_finite()) {
             continue;
         }
-        painter.extend(Shape::dashed_line(&[centre, end], Stroke::new(1.0, t.edit_line), DASH, GAP));
-        super::controls::paint_diamond(painter, t, end, editable);
+        painter.extend(clipped_dashes(painter.clip_rect(), &[centre, end], Stroke::new(1.0, t.edit_line), DASH, GAP));
+        crate::edit::handles::controls::paint_diamond(painter, t, end, editable);
     }
 }

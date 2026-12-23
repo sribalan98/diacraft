@@ -3,14 +3,17 @@
 //! The `SubAddress` cell of such a link holds `Pages[<NameU of the page>]!ThePage!PAGENAME()` and, for a shape, `&"/<shape>"` after it; its value is the text. A rename of the page changes what
 //! `hyperlink.list` answers, in the drawing and in a file saved and opened again. A cell the call does not change stays as it was, a link with an address or with no page named stays text.
 
+use std::sync::Arc;
+
 use diacraft_doc::{Document, FormulaSlot, Owner, RowKey, SectionKey};
 use diacraft_engine::Session;
 use diacraft_testkit::mxfile::{mxfile, plain_page};
 use serde_json::{Value as Json, json};
 
-use crate::clip_shapes::{fragment_of, paste_from};
-use crate::edit::{doc, drop_shape};
-use crate::native_common::Dir;
+use crate::draw::copy::clip_shapes::{fragment_of, paste_from};
+use crate::draw::shapes::edit::{doc, drop_shape};
+use crate::sheetview::sheet_cross_pages::session_of;
+use crate::support::native_common::Dir;
 use crate::{blank_session, run};
 
 const REFERENCE: &str = "Pages[Second]!ThePage!PAGENAME()";
@@ -256,4 +259,20 @@ fn the_web_page_export_and_an_odg_follow_the_rename_too() {
     let mut reopened = Session::isolated();
     run(&mut reopened, "file.open", json!({"path": dir.path("plan.odg")}));
     assert_eq!(first_link(&mut reopened, l.from), ("Plan".to_owned(), "page".to_owned()));
+}
+
+/// `Pages[X]` reads the page whose `NameU` is X. A link to the page that has X only as its `Name` cannot be written as a reference, and stays text.
+#[test]
+fn a_link_to_a_page_that_another_pages_name_u_hides_stays_text() {
+    let mut s = blank_session();
+    let named = u32::try_from(run(&mut s, "page.add", json!({"name": "X"}))["id"].as_u64().unwrap()).unwrap();
+    run(&mut s, "page.add", json!({"name": "Other"}));
+    let mut d = doc(&s).clone();
+    Arc::make_mut(d.pages.get_mut(1).unwrap()).name_u = None;
+    Arc::make_mut(d.pages.get_mut(2).unwrap()).name_u = Some(Arc::from("X"));
+    let mut s = session_of(d);
+    let from = drop_shape(&mut s, "rectangle", 3.0, 3.0);
+    run(&mut s, "hyperlink.set", json!({"id": from, "links": [{"sub_address": "X"}]}));
+    assert_eq!(sub_address(doc(&s), from, "Row_1"), (None, Some("X".to_owned())));
+    assert_eq!(run(&mut s, "hyperlink.follow", json!({"id": from}))["target_page"].as_u64(), Some(u64::from(named)));
 }

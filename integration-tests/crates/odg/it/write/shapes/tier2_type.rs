@@ -1,12 +1,12 @@
-//! Item 3: the kind of a shape that ODF has no element for. A guide is a page shape of kind `Guide` in the model; the writer writes it as a
+//! The kind of a shape that ODF has no element for. A guide is a page shape of kind `Guide` in the model; the writer writes it as a
 //! shape of no size, and `diacraft:type="Guide"` on its own automatic style says what it is, so that the file reads back with the kind it had. The attribute is the extension's
 //! (the name is proposed in the report), read and written like the others of tier 2.
 
 use diacraft_doc::ShapeType;
 
-use crate::drawing::{Drawing, only};
-use crate::write_core::{open, part, real};
-use crate::write_new::{push_shape, rectangle};
+use crate::support::drawing::{Drawing, only};
+use crate::write::plan::write_core::{open, part, real};
+use crate::write::shapes::write_new::{push_shape, rectangle};
 
 fn style(attrs: &str) -> String {
     format!(r#"<style:style style:name="gr1" style:family="graphic"><style:graphic-properties draw:fill="none" {attrs}/></style:style>"#)
@@ -44,7 +44,7 @@ fn any_other_kind_is_left_out_with_a_warning() {
 /// other kind has no such attribute.
 #[test]
 fn a_new_guide_is_written_with_its_kind_and_reads_back_as_one() {
-    let mut o = open(&Drawing::a4().page(&crate::write_core::custom("s1", "1cm")));
+    let mut o = open(&Drawing::a4().page(&crate::write::plan::write_core::custom("s1", "1cm")));
     let id = o.index.next_id(0).unwrap();
     let mut guide = rectangle(id, "Guide.1", (2.0, 3.0, 4.0, 2.0));
     guide.kind = ShapeType::Guide;

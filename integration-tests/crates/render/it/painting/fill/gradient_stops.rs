@@ -1,4 +1,4 @@
-//! The colours of a gradient between its stops (item 3):
+//! The colours of a gradient between its stops:
 //! how the bytes blend (no gamma curve, no premultiplication), where the stops sit, and how a stop's see-through share counts.
 //!
 //! Every vector reads pixels at their centres, on a gradient along x over a shape 2 inches wide from x = 1 to 3, so the pixel at `x` is at

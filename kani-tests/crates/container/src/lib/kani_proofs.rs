@@ -1,18 +1,13 @@
-//! Kani proof harnesses for the container's integer code of the threads of a read, a save and a frame (`spare::fit`, the one rule, and `spare::beside`, a
-//! read's; `par::from_setting`, the count `DIACRAFT_THREADS` and the cores give), and for a value of the canonical form (`canon::Val`, its order, its equality and its hash);
-//! and, a model of a lane's protocol on its own worker counts (`par::Workers`). Run with `cargo xtask kani` (`docs/development.md`, Proofs).
+//! Kani proof harnesses for the container's integer code of the threads of a read, a save and a frame (`spare::fit`, the one rule, and
+//! `spare::beside`, a read's; `par::from_setting`, the count `DIACRAFT_THREADS` and the cores give), for a value of the canonical form (`canon::Val`,
+//! its order, its equality and its hash), and for a model of a lane's protocol on its own worker counts (`par::Workers`). Run with `cargo xtask kani`
+//! (`docs/proofs.md`).
 //!
-//! **Not proved:** a signature's writers and the interner of `canon::names` (`Sig::put`, `Sig::num`, `Interner::intern`: a signature holds a `&mut` of a hash
-//! map of names, and `HashMap::new()` alone reaches the futex `syscall`, which Kani 0.68 does not support: a probe failed at once), `weight` (a tree of `El`, which holds elements of
-//! its own kind: the drop trap), `resolve_attr` (the splitting of a list of names); `put_in_order`, the order the definitions a name is resolved through are put in (a
-//! walk on an explicit stack of the graph of the definitions, a loop in a loop in a loop; three definitions that name one each, and two that name two each, ran past 300 s, with the
-//! law stated by the graph's closure).
-//!
-//! **Not proved here:** `spare::threads_fit` and `threads_beside` themselves (they read the process's limit and its address space from `/proc`, which Kani has no model of; what they add
-//! to `fit` and `beside` is a clamp); a total order of three values (`Val::cmp` is the order of a pair, the kind and the text, then the bits, which the standard library's order of
-//! tuples makes total; only what the canonical form adds to it is asked); `Builder::placing`'s choice and `with_attr` (a choice among the fixed words of a format's rules, and a tree of
-//! the canonical form, whose drop calls itself); `holds_an_empty_root`'s guard (it looks at a format's predicate of a name, `is_rels_part` for VSDX, which searches the name for `/`
-//! from its end: the memchr trap); the plan of an archive's reads (`plan_inflate`, `count_read`: the state of an archive is made only by reading one). The unit tests hold them.
+//! **Not proved here:** `Sig::put`, `Sig::num` and `Interner::intern` (a hash map of names: the futex trap); `weight`, `Builder::placing`'s choice
+//! and `with_attr` (trees that drop themselves); `resolve_attr` (a split list of names); `put_in_order` (a walk on an explicit stack: past 300 s at
+//! three definitions); `spare::threads_fit` and `threads_beside` (they read `/proc`; what they add to `fit` and `beside` is a clamp); a total order
+//! of three `Val`s (the standard library's order of tuples); `holds_an_empty_root`'s guard (the memchr trap); `plan_inflate` and `count_read` (an
+//! archive's state comes only from a read). The unit tests hold them.
 
 use crate::canon::{Hash, Val};
 use crate::par::{MAX_THREADS, from_setting};
@@ -47,9 +42,11 @@ const SETTING_KINDS: &[u8; 8] = b"079+- \tx";
 /// The characters the texts of a value are drawn from.
 const TEXT_KINDS: &[u8; 2] = b"ab";
 
+// --- the workers of a lane ---
 
 /// The steps of the lane's model in `a_lane_never_starts_more_workers_than_tasks_in_flight_whatever_order_its_steps_run_in`.
 const LANE_STEPS: usize = 8;
+
 /// What the limit leaves beside what is in use and the room, as `fit` takes it: 0 when they pass it.
 fn left_of(limit: u64, used: u64, room: u64) -> u128 {
     u128::from(limit).saturating_sub(u128::from(used)).saturating_sub(u128::from(room))
@@ -210,8 +207,6 @@ fn a_text_and_an_owned_text_of_one_string_are_hashed_alike() {
     let text = any_text(&mut raw);
     assert!(hash_of(&Val::Text(text)) == hash_of(&Val::Owned(text.to_owned())));
 }
-
-// ---: the workers of a lane ---
 
 /// `par::Workers` (the counts of a lane's workers, which `Lane::submit` and the loop of a worker change, each in one hold of the lock) in **every order of up to eight
 /// holds of the lock**, at most one to four workers allowed: a task given (and started a worker, or found that the system makes none, or run on the caller's thread when there is no

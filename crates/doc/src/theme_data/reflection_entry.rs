@@ -1,3 +1,4 @@
+//! An `a:reflection` of an effect entry: each attribute as the part states it, and ECMA-376's default (`CT_ReflectionEffect`) where it states none.
 
 /// An `a:reflection` of an effect entry: each attribute as the part states it, and ECMA-376's default (`CT_ReflectionEffect`) where it states
 /// none. Distances are in EMU, angles in 60000ths of a degree, and alphas, positions and scales in 100000ths.
@@ -46,4 +47,3 @@ impl Default for ReflectionEntry {
         }
     }
 }
-

@@ -23,14 +23,13 @@ const MARKS: [char; 16] = ['~', '(', ')', ' ', '\'', '"', '&', ';', '=', '+', ',
 const MORE_MARKS: [char; 13] = ['%', '#', '[', ']', '{', '}', '^', '`', '|', '<', '>', '*', '?'];
 
 /// The words the tool has of its own where a name could be: the roles `part_label` gives a part, the classes of warnings and of errors.
-const OWN_WORDS: [&str; 22] = [
+const OWN_WORDS: [&str; 21] = [
     "a part",
     "a property part",
     "other",
     "stencil_keeps_pages",
     "stencil_without_masters",
     "macro_project_dropped",
-    "page_or_master_removed",
     "signature_no_longer_holds",
     "page_name_list_not_found",
     "property_part_kept",
@@ -47,6 +46,7 @@ const OWN_WORDS: [&str; 22] = [
     "damaged",
     "too_big",
 ];
+
 /// A drawing with two shapes, a master, and a part the model does not hold. The names are ones a person made up.
 fn drawing(document_type: &str) -> Vec<u8> {
     let first = shape(5, &format!("{}{}{}", cell("PinX", "1"), cell("PinY", "2"), cell("Width", "1")));
@@ -241,7 +241,6 @@ fn a_part_name_that_holds_words_is_never_in_the_report_whatever_the_save_says() 
     let parts = &report["parts"];
     assert_eq!(parts["identical"].as_u64().unwrap() + parts["changed_count"].as_u64().unwrap(), parts["in"].as_u64().unwrap(), "{parts}");
 }
-
 
 /// The package of a drawing with `extra` parts the model does not hold (each with an `Override` for its type when `typed`), and with its properties
 /// part named `app` and holding XML or not.

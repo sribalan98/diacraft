@@ -1,45 +1,30 @@
 //! Quick Import: a small box that takes a file, then a progress box of four phases. It reads the file, imports its rows and links them to the
 //! shapes whose text is a value of the data in one step of Undo, **Quick Link** (`data.import` with `quick_link`, which gives the linked shapes a data graphic), brings up the External Data
 //! window, and says how far it got. A file that cannot be imported says why, offers Custom Import and changes nothing. Each phase shows in a frame after the one that showed the one before.
+//! The file is read once, beside the window's thread (`reads.rs`), and Cancel lets go of the read: until the rows are imported nothing has changed.
 
+mod outcome;
+mod phase;
+mod stage;
+
+use outcome::Outcome;
+use phase::Phase;
+use stage::Stage;
+
+use diacraft_engine::FilesRead;
+use diacraft_engine::file_access::ScopeHandle;
 use egui::{Context, Id, Key, Modifiers, RichText, Ui, vec2};
 use serde_json::{Value, json};
 
 use crate::app::DiacraftApp;
-use crate::data_file::{self, FileKind, PathBox, Seen, Wanted};
-use crate::data_selector::{self, Selector};
-use crate::theme::{self, Tokens, size};
+use crate::features::data::file::{self as data_file, FileKind, PathBox, Seen, Wanted};
+use crate::features::data::reads::DataRead;
+use crate::features::data::selector::{self as data_selector, Selector};
+use crate::window::theme::{self, Tokens, size};
 
 /// The phases of the progress box, in order.
 const PHASES: [&str; 4] = ["Identify source data", "Import rows", "Link data to diagram shapes", "Apply data graphics"];
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
-enum Outcome {
-    #[default]
-    Waiting,
-    Done,
-    Skipped,
-    Failed,
-}
-
-impl Outcome {
-    fn word(self) -> &'static str {
-    fn shown(self) -> &'static str {
-#[derive(Clone, Debug, Default)]
-struct Phase {
-    outcome: Outcome,
-    words: String,
-}
-
-impl Phase {
-    fn done(words: impl Into<String>) -> Phase {
-        Phase { outcome: Outcome::Done, words: words.into() }
-    }
-
-    fn skipped(words: impl Into<String>) -> Phase {
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Stage {
-    fn word(self) -> &'static str {
 enum Act {
     Close,
     Done,
@@ -55,25 +40,45 @@ pub(crate) struct Quick {
     phases: [Phase; 4],
     /// The phase that runs next.
     next: usize,
+    /// The read of the file, which the first phase waits for.
+    reading: Option<DataRead>,
+    /// What was read, until its rows are imported.
+    read: Option<FilesRead>,
     /// The data set made.
     set: Option<u32>,
     /// What the import's link did, as `data.import` answers it under `quick`: none when there was no page to link on.
     linked: Option<Value>,
     message: Option<String>,
+    /// The automation roots in force when Done was pressed: the phases run in later frames, and under them.
+    scope: ScopeHandle,
 }
 
 impl Quick {
     fn new() -> Quick {
-        Quick { stage: Stage::Box, file: PathBox::default(), phases: Default::default(), next: 0, set: None, linked: None, message: None }
-    }
-
+        Quick {
+            stage: Stage::Box,
+            file: PathBox::default(),
+            phases: Default::default(),
+            next: 0,
+            reading: None,
+            read: None,
+            set: None,
+            linked: None,
+            message: None,
+            scope: ScopeHandle::default(),
+        }
     }
 
     fn path(&self) -> &str {
         self.file.path.trim()
     }
 
-    /// What `data.preview` and `data.import` are given: the file, and its kind by its name.
+    /// Whether Done was chosen and no row is imported yet: Cancel leaves the drawing as it is.
+    pub(crate) fn can_stop(&self) -> bool {
+        self.stage == Stage::Running && self.set.is_none()
+    }
+
+    /// What `data.import` is given: the file, and its kind by its name.
     fn params(&self) -> Value {
         json!({"kind": FileKind::of_path(self.path()).word(), "path": self.path()})
     }
@@ -85,14 +90,18 @@ impl Quick {
             return;
         }
         self.message = None;
+        self.scope = ScopeHandle::capture();
         self.stage = Stage::Running;
     }
 
-    /// Runs the next phase. A file that cannot be read or imported ends the run: nothing was changed.
+    /// Runs the next phase, once the file is read. A file that cannot be read or imported ends the run: nothing was changed.
     fn step(&mut self, app: &mut DiacraftApp) {
         let n = self.next;
         let ran = match n {
-            0 => self.identify(app),
+            0 => match self.identify(app) {
+                Some(ran) => ran,
+                None => return,
+            },
             1 => self.import_rows(app),
             2 => Ok(self.link_rows()),
             _ => Ok(self.graphics_applied()),
@@ -117,12 +126,25 @@ impl Quick {
         }
     }
 
-    fn identify(&self, app: &mut DiacraftApp) -> Result<Phase, String> {
-        let preview = data_file::preview(app, &self.params())?;
-        match preview.refusal {
-            Some(refusal) => Err(refusal),
-            None => Ok(Phase::done(format!("{} columns, {} rows", preview.headings.len(), preview.row_count))),
+    /// Has the file read, and says what is in it. `None` while it is being read.
+    fn identify(&mut self, app: &mut DiacraftApp) -> Option<Result<Phase, String>> {
+        if self.reading.is_none() {
+            match app.read_for_command("data.import", &self.params()) {
+                Ok(read) => self.reading = read,
+                Err(error) => return Some(Err(data_file::words(&error))),
+            }
+            if let Some(first) = self.phases.first_mut() {
+                first.words = data_file::reading_words(self.file.path.trim());
+            }
         }
+        let read = self.reading.as_ref()?.take()?;
+        self.reading = None;
+        let size = read.and_then(|read| {
+            let size = read.imported_size()?;
+            self.read = Some(read);
+            Ok(size)
+        });
+        Some(size.map(|(columns, rows)| Phase::done(format!("{columns} columns, {rows} rows"))).map_err(|error| data_file::words(&error)))
     }
 
     fn import_rows(&mut self, app: &mut DiacraftApp) -> Result<Phase, String> {
@@ -132,7 +154,8 @@ impl Quick {
             params["quick_link"] = json!(true);
             params["page"] = json!(page);
         }
-        let answer = app.execute("data.import", &params).map_err(|e| data_file::words(&e))?;
+        let read = self.read.take().ok_or("The file was not read.")?;
+        let answer = app.execute_read("data.import", &params, read).map_err(|e| data_file::words(&e))?;
         self.set = answer["set"].as_u64().and_then(|n| u32::try_from(n).ok());
         self.linked = answer.get("quick").cloned();
         app.imported_data_file(&self.file);
@@ -174,7 +197,7 @@ impl Quick {
         if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
             acts.push(Act::Close);
         }
-        if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Enter)) {
+        if crate::window::widgets::take_default_enter(ctx) {
             match self.stage {
                 Stage::Box => acts.push(Act::Done),
                 Stage::Done => acts.push(Act::Close),
@@ -261,7 +284,7 @@ impl Quick {
     fn buttons(&self, ui: &mut Ui, seen: &mut Seen, acts: &mut Vec<Act>) {
         ui.horizontal_wrapped(|ui| {
             // The dialog's help button and F1 open the topic's section on the dialog.
-            crate::widgets::dialog_help(ui, "quick_import", None);
+            crate::window::widgets::dialog_help(ui, "quick_import", None);
             let mut button = |ui: &mut Ui, label: &str, name: &str, enabled: bool| {
                 let b = ui.add_enabled(enabled, egui::Button::new(RichText::new(label).font(theme::font(size::LABEL))).min_size(vec2(84.0, 26.0)));
                 seen.push((name.to_owned(), b.rect, enabled));
@@ -277,8 +300,10 @@ impl Quick {
                     }
                 }
                 Stage::Running | Stage::Done => {
-                    // Nothing runs that could be stopped: each phase is over within a frame.
-                    button(ui, "Cancel", "data.quick.cancel", false);
+                    // Once the rows are imported there is nothing to stop: each phase after that is over within a frame.
+                    if button(ui, "Cancel", "data.quick.cancel", self.can_stop()) {
+                        acts.push(Act::Close);
+                    }
                     if button(ui, "Close", "data.quick.close", true) {
                         acts.push(Act::Close);
                     }
@@ -301,7 +326,15 @@ impl Quick {
     fn state(&self, recent: &[String]) -> Value {
         let phases: Vec<Value> =
             PHASES.iter().zip(&self.phases).map(|(name, phase)| json!({"name": name, "state": phase.outcome.word(), "words": phase.words})).collect();
-        json!({"stage": self.stage.word(), "path": self.file.path, "recent": recent, "set": self.set, "message": self.message, "phases": phases})
+        json!({
+            "stage": self.stage.word(),
+            "path": self.file.path,
+            "recent": recent,
+            "set": self.set,
+            "message": self.message,
+            "phases": phases,
+            "reading": self.reading.is_some(),
+        })
     }
 }
 
@@ -339,7 +372,7 @@ impl DiacraftApp {
             ui.set_width(width);
             quick.draw(ui, &t, &recent, &mut seen, &mut acts);
         });
-        crate::ask::keep_centred(ctx, modal.response.rect);
+        crate::dialogs::ask::keep_centred(ctx, modal.response.rect);
         seen.push(("data.quick.dialog".to_owned(), modal.response.rect, true));
         for (name, rect, enabled) in seen {
             self.note(name, rect, enabled);
@@ -351,9 +384,10 @@ impl DiacraftApp {
             }
         }
         if was_running && quick.stage == Stage::Running {
-            quick.step(self);
+            quick.scope.clone().run_beneath(|| quick.step(self));
         }
-        if quick.stage == Stage::Running {
+        // The end of a read asks for a frame itself.
+        if quick.stage == Stage::Running && quick.reading.is_none() {
             ctx.request_repaint();
         }
         self.ui.data.quick = Some(quick);
@@ -367,5 +401,9 @@ fn named(words: &str, path: &str) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../../unit-tests/crates/ui-egui/src/features/data/quick_import/tests.rs"]
+mod tests;
+
+#[cfg(any(test, feature = "test-support"))]
+#[path = "../../../../../unit-tests/crates/ui-egui/src/features/data/quick_import/seams.rs"]
+mod seams;

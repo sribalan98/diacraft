@@ -1,8 +1,8 @@
-//! What the window does while the page's reader has not answered yet, and when the drawing changes under it. The reader works on a thread of its
-//! own, and a **gate in its hook orders it** (never time): the request `i` waits until the test lets it go, so a test holds the reader back for as many frames as it likes, edits the
-//! drawing under it, makes it panic, or lets it answer, and counts what the window's thread did. Where the reader has not answered, a drag goes as the pointer made it and what is sent
-//! carries no `snap`, so that **the release is what the preview showed**: a move, a resize, a turn and a drop each have a test of that here. (The reviewer's hook-gated tests of the
-//! reader, taken in with the rest.)
+//! What the window does while the page's reader has not answered yet, and when the drawing changes under it. The reader works on a thread of its own,
+//! and a **gate in its hook orders it** (never time): the request `i` waits until the test lets it go, so a test holds the reader back for as many
+//! frames as it likes, edits the drawing under it, makes it panic, or lets it answer, and counts what the window's thread did. Where the reader has
+//! not answered, a drag goes as the pointer made it and what is sent carries no `snap`, so that **the release is what the preview showed**: a move, a
+//! resize, a turn and a drop each have a test of that here. Hook-gated tests of the reader are here too.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
@@ -16,9 +16,9 @@ use diacraft_ui_egui::work;
 use egui::{Key, Modifiers, Pos2, vec2};
 use serde_json::json;
 
-use crate::editing::{at, click_at, edit_window_with, key_without_waiting, shape_ids};
-use crate::fixture;
-use crate::guides::{bounds, near, page_id};
+use crate::edit::guides::guides::{bounds, near, page_id};
+use crate::edit::text::editing::{at, click_at, edit_window_with, key_without_waiting, shape_ids};
+use crate::files::fixture;
 use crate::support::{Rest, TempDir, Window, button, fast_window, move_to, run_command};
 
 /// Call `i` of the reader's hook waits until `allowed > i`; `panic_at` makes that call panic instead.
@@ -120,8 +120,8 @@ fn press_at(w: &mut Window, from: Pos2) {
 
 // ---------------------------------------------------------------------------------------------------------------- a release before the reader answers is what the preview showed
 
-/// A drop released before the reader answers lands where its ghost was, and is sent with no `snap` (of the review): the ghost went as the pointer made it, 0.03 inch under
-/// where an alignment would have pulled it, so a drop sent with `snap` would have landed on the alignment and the ghost never was there.
+/// A drop released before the reader answers lands where its ghost was, and is sent with no `snap`: the ghost went as the pointer made it, 0.03 inch
+/// under where an alignment would have pulled it, so a drop sent with `snap` would have landed on the alignment and the ghost never was there.
 #[test]
 fn a_drop_released_before_the_reader_answers_lands_where_its_ghost_was_and_goes_without_snap() {
     let gate = Gate::new();
@@ -174,9 +174,9 @@ fn a_drop_released_a_little_off_its_ghost_lands_on_the_ghost() {
     wait_for(&mut w, "the reader answered", |w| !w.state().snap_reading());
 }
 
-/// **M13 of the re-review**: the release is the ghost only when the ghost was worked out for the page the release is over. The page changes in the frame of the release (the command
-/// is run with no frame after it, as a key that turns the page is, and the button comes up in the next frame), so the ghost on the screen is the other page's: the shape is dropped
-/// on the page the pointer is over, where the pointer is, and not at the other page's ghost.
+/// The release is the ghost only when the ghost was worked out for the page the release is over. The page changes in the frame of the release (the
+/// command is run with no frame after it, as a key that turns the page is, and the button comes up in the next frame), so the ghost on the screen is
+/// the other page's: the shape is dropped on the page the pointer is over, where the pointer is, and not at the other page's ghost.
 #[test]
 fn a_drop_released_as_the_page_changes_lands_where_the_pointer_is_and_not_at_the_ghost_of_the_other_page() {
     let gate = Gate::new();
@@ -209,7 +209,7 @@ fn a_drop_released_as_the_page_changes_lands_where_the_pointer_is_and_not_at_the
     wait_for(&mut w, "the reader answered", |w| !w.state().snap_reading());
 }
 
-/// A drop whose ghost was snapped (the reader had answered) is sent with `snap` and lands on the ghost, as before.
+/// A drop whose ghost was snapped (the reader had answered) is sent with `snap` and lands on the ghost.
 #[test]
 fn a_drop_whose_ghost_was_snapped_is_sent_with_snap_and_lands_on_the_ghost() {
     let gate = Gate::new();
@@ -558,10 +558,10 @@ fn the_page_changed_under_a_held_drag_snaps_nothing_stale() {
     assert_eq!(work::work().index_built_here, 0, "no index was made on this thread");
 }
 
-// ---------------------------------------------------------------------------------------------------------------- a release and an arrow press on a ready page build nothing here
+// ----------------------------------------------------------------------------------- a release and an arrow press on a ready page build nothing here
 
-/// A window on a drawing of `n` small boxes (the crowded page of the review) at 100%, whose reader works on a thread of its own and is let go: the page it makes ready is the
-/// session's, and the commands the window sends find it.
+/// A window on a drawing of `n` small boxes (a crowded page) at 100%, whose reader works on a thread of its own and is let go: the page it makes
+/// ready is the session's, and the commands the window sends find it.
 fn crowded_window(dir: &TempDir, n: u32) -> Window {
     let path = fixture::write(dir.path(), "drawing.vsdx", &fixture::crowded_vsdx(n));
     let mut session = Session::new();
@@ -624,8 +624,9 @@ fn a_release_and_an_arrow_press_on_a_ready_page_of_ten_thousand_shapes_build_not
     until_ready(&mut w);
 }
 
-/// The reviewer's yardstick, kept (run with `--ignored`): a snapped release and an arrow press beside a Shift-arrow, which is a plain move, on crowded pages of 2,500 to
-/// 10,000 shapes, **timed**: what the window's thread spends in the frame, and how long the reader works while frames go on. A test never asserts a time.
+/// The yardstick (run with `--ignored`): a snapped release and an arrow press beside a Shift-arrow, which is a plain move, on crowded pages of 2,500
+/// to 10,000 shapes, **timed**: what the window's thread spends in the frame, and how long the reader works while frames go on. A test never asserts
+/// a time.
 #[test]
 #[ignore = "a measurement: it times, and a test never asserts a time"]
 fn yardstick_the_frames_of_a_release_and_an_arrow_press_beside_a_plain_move_on_crowded_pages() {
@@ -728,7 +729,7 @@ fn the_text_tools_drag_is_snapped_in_every_frame_once_the_reader_has_answered_bo
     assert!(asked <= 8, "a handful of requests, not one a frame: {asked}");
 }
 
-// ---------------------------------------------------------------------------------------------------------------- a page made ready for one drag and then another (of the re-review)
+// --------------------------------------------------------------------------------------------------- a page made ready for one drag and then another
 
 /// One drag of shape `id` that goes through the reader and is cancelled with Escape (no edit: the revision stays): the page is made ready for the shape that moves, the preview
 /// snaps, and nothing is sent. → whether the preview snapped.
@@ -748,10 +749,10 @@ fn one_drag_cancelled(w: &mut Window, id: u32) -> bool {
     snapped
 }
 
-/// **Of the re-review.** Three drags at one revision, none of which edits (each is cancelled): A, then B, then A again. The page was made ready for A and then for B, and the
-/// engine holds **one** set of targets, the one it built last, for B's shapes: a window that still said the page was ready for A built A's set on its own thread in the first frame
-/// of the third drag (14.4 ms on a page of 10,000 shapes). What was made ready for other shapes is not ready any more: the third drag asks the reader again, and no frame of it builds
-/// an index or a set of targets here.
+/// Three drags at one revision, none of which edits (each is cancelled): A, then B, then A again. The page was made ready for A and then for B, and
+/// the engine holds **one** set of targets, the one it built last, for B's shapes: a window that still said the page was ready for A built A's set on
+/// its own thread in the first frame of the third drag (14.4 ms on a page of 10,000 shapes). What was made ready for other shapes is not ready any
+/// more: the third drag asks the reader again, and no frame of it builds an index or a set of targets here.
 #[test]
 fn a_third_drag_at_one_revision_builds_nothing_on_the_windows_thread() {
     let gate = Gate::new();
@@ -769,10 +770,10 @@ fn a_third_drag_at_one_revision_builds_nothing_on_the_windows_thread() {
     assert!(c.reads_asked >= 1, "the third drag asked the reader again for the shape it was not made ready for any more: {c:?}");
 }
 
-// ---------------------------------------------------------------------------------------------------------------- the re-review's held cases, taken in
+// ---------------------------------------------------------------------------------------------------------------- held cases
 
-/// A move of A (3, 4) held before the reader answers, B at (7, 4.53): the preview is unsnapped (A's middle goes to 4.5), and the release is the preview, sent without `snap`. (The
-/// re-review's case: the resize, the turn and the drop had tests of an early release, and the move, the commonest, was held only by the drags' own.)
+/// A move of A (3, 4) held before the reader answers, B at (7, 4.53): the preview is unsnapped (A's middle goes to 4.5), and the release is the
+/// preview, sent without `snap`. The resize, the turn and the drop have tests of their own, and the move, the commonest, is held here too.
 #[test]
 fn a_move_released_before_the_reader_answers_is_the_preview_and_goes_without_snap() {
     let gate = Gate::new();
@@ -800,7 +801,7 @@ fn a_move_released_before_the_reader_answers_is_the_preview_and_goes_without_sna
     wait_for(&mut w, "the reader is idle", |w| !w.state().snap_reading());
 }
 
-/// The Text tool's drag, once the reader has answered both its kinds: no frame builds an index or a set of targets on the window's thread (the first held case of the re-review).
+/// The Text tool's drag, once the reader has answered both its kinds: no frame builds an index or a set of targets on the window's thread.
 #[test]
 fn the_text_tools_frames_build_nothing_on_the_windows_thread_once_the_reader_has_answered() {
     let gate = Gate::new();

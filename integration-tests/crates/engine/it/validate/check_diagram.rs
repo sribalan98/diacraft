@@ -1,17 +1,18 @@
 //! Check Diagram on drawings, the ignore commands, the two rule sets, the rules a file brings, and the files a checked drawing is saved in.
-//! The vectors are (V4 and the alt text rule are 0.3.1's).
+//! The vectors are.
 
 use diacraft_engine::{EngineError, Session};
 use diacraft_testkit::package::{DIR, NS_2012, PageSpec, Pkg, VIS, VsdxBuilder};
 use serde_json::{Value, json};
 
-use crate::edit::drop_shape;
-use crate::native_common::Dir;
+use crate::draw::shapes::edit::drop_shape;
+use crate::support::native_common::Dir;
 use crate::{blank_session, run};
 
 // ------------------------------------------------------------------------------------------------------------------------------------ rules a file brings
 
 const CT_VALIDATION: &str = "application/vnd.ms-visio.validation+xml"; // brand-ok: a content type the format defines
+
 fn id_of(made: &Value) -> u32 {
     u32::try_from(made["id"].as_u64().expect("an id")).unwrap()
 }
@@ -202,7 +203,6 @@ fn the_same_import_twice_leaves_one_flowchart_rule_set() {
     assert!(s.execute("process.import_rules", &json!({"from": "/no/such/drawing.vsdx"})).is_err());
 }
 
-
 /// A package with one shape (no `Prop.Cost`) and a validation part holding a set of rules the tests use: a filter that cannot be worked out, a test that cannot, a call that acts, a rule that
 /// calls a function DiaCraft lacks (with an issue the file holds for it) and a rule that is ignored with an issue ignored on its own.
 fn package() -> Vec<u8> {
@@ -350,4 +350,46 @@ fn the_commands_refuse_what_they_cannot_do_in_words() {
     let id = sets["rule_sets"][0]["id"].as_u64().unwrap();
     run(&mut s, "process.rule_set_enable", json!({"rule_set": id, "enabled": false}));
     assert!(issues(&mut s, true).is_empty());
+}
+
+/// A check that stops at 10,000 issues says so, whichever rule it stops in: the last one too, which leaves no rule after it to be stopped before. A drawing whose shapes raise
+/// 10,000 issues and no more was looked at whole.
+#[test]
+fn a_check_that_stops_in_its_last_rule_says_so() {
+    use diacraft_engine::validate::{self, Cut};
+    use std::sync::Arc;
+    let dir = Dir::new();
+    let s = open(&dir, "rules.vsdx", &package());
+    let checked = |shapes: u32| {
+        let mut doc = crate::snap::snap_reads::rects(shapes);
+        let mut rules = (*s.document().unwrap().validation).clone();
+        Arc::make_mut(&mut rules.rule_sets[0]).rules.retain(|r| &*r.name_u == "NeedsCost");
+        rules.issues.clear();
+        doc.validation = Arc::new(rules);
+        validate::run(&doc, None)
+    };
+    let whole = checked(10_000);
+    assert_eq!((whole.raised, whole.cut), (10_000, None));
+    let stopped = checked(10_001);
+    assert_eq!((stopped.raised, stopped.cut), (10_000, Some(Cut::Issues)));
+}
+
+/// What was said of a target the check stopped before stands, an issue the person ignored among it.
+#[test]
+fn an_issue_ignored_on_a_target_past_the_stop_is_kept() {
+    use diacraft_doc::Issue;
+    use diacraft_engine::validate;
+    use std::sync::Arc;
+    let dir = Dir::new();
+    let s = open(&dir, "rules.vsdx", &package());
+    let mut doc = crate::snap::snap_reads::rects(10_001);
+    let mut rules = (*s.document().unwrap().validation).clone();
+    Arc::make_mut(&mut rules.rule_sets[0]).rules.retain(|r| &*r.name_u == "NeedsCost");
+    let (set, rule) = (rules.rule_sets[0].id, rules.rule_sets[0].rules[0].id);
+    rules.issues = vec![Arc::new(Issue { id: 7, ignored: true, page: Some(1), shape: Some(10_001), rule_set: set, rule, ..Issue::default() })];
+    doc.validation = Arc::new(rules);
+    let after = validate::run(&doc, None).validation;
+    let kept: Vec<_> = after.issues.iter().filter(|issue| issue.shape == Some(10_001)).map(|issue| (issue.id, issue.ignored)).collect();
+    assert_eq!(kept, [(7, true)]);
+    assert_eq!(after.issues.len(), 10_001);
 }

@@ -1,17 +1,7 @@
-//! What egui is given on Windows when a person types a character with AltGr, and that the window types it. The sequences are the ones the pinned winit and egui-winit
-//! produce, read from their code (not pressed on a Windows machine):
-//!
-//! * **The AltGr key** (the right Alt key of a layout that has an AltGr character on it). Windows sends a Ctrl key down that the keyboard makes up (`LCtrl`), and the right Alt key down. winit's
-//!   Windows backend tells `ModifiersChanged` before each key (`event_loop.rs`, `update_modifiers`), so the made-up Ctrl is first told as held (the right Alt key is not down yet), its own key
-//!   event is dropped (`keyboard.rs`, `is_current_fake`), and the right Alt key's press then takes **both Ctrl and Alt out of the modifiers while AltGr is down** (`keyboard_layout.rs`,
-//!   `get_agnostic_mods`: `filter_out_altgr`). The character's key then arrives with **no modifier at all**, and its text is the character (`keyboard.rs`: `ctrl_on` is off for a layout with
-//!   AltGr while Alt is down). egui-winit turns that into a press of the key's own letter (the Windows virtual-key letter) and an `Event::Text`.
-//! * **Ctrl and the left Alt key** types the same character on a layout with AltGr (Windows reads Ctrl+Alt as AltGr when it turns a key into a character), and winit reports it with Ctrl and Alt
-//!   held. The egui-winit of the pin keeps its text on Windows (`typed_text_event`, the `intergrado` egui fork's change; upstream's `is_cmd` drops the text of every press with Ctrl held, and
-//!   the pin did until then). The key press and the text come in one frame, and Ctrl and Alt held in the frames before. These tests feed egui the events that conversion gives: winit's key
-//!   event cannot be built outside winit, so the rule itself is held by the fork's unit test `typed_text_is_text_and_a_chord_is_not`.
-//!
-//! The window must type the character in both, whatever frame the modifier events fall in, and run no command for it.
+//! What egui is given on Windows when a person types a character with AltGr, and that the window types it, whatever frame the modifier events fall
+//! in, and runs no command for it. The sequences ([`Typed`]) are the ones the pinned winit and egui-winit produce, read from their code (not pressed
+//! on a Windows machine). winit's key event cannot be built outside winit, so these tests feed egui the events that conversion gives, and the rule
+//! itself is held by the egui fork's unit test `typed_text_is_text_and_a_chord_is_not`.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -21,8 +11,8 @@ use egui::os::OperatingSystem;
 use egui::{Event, Key, Modifiers};
 use serde_json::{Value, json};
 
-use crate::editing::{edit_window, edit_window_with, key, shape_ids, three_shapes, type_text};
-use crate::sheet_window::{one_page, open_shape, sheet, window_on};
+use crate::edit::text::editing::{edit_window, edit_window_with, key, shape_ids, three_shapes, type_text};
+use crate::sheet::sheet_window::{one_page, open_shape, sheet, window_on};
 use crate::support::{Rest, Window, click, press, run_command};
 
 const WIDE: [f32; 2] = [1280.0, 900.0];
@@ -35,12 +25,24 @@ const BOTH: [Typed; 2] = [Typed::TheAltGrKey, Typed::CtrlAndLeftAlt];
 /// Characters on keys of a German, a Polish, a Czech and a Portuguese layout: the key and what AltGr types on it.
 const CHARACTERS: [(Key, &str); 8] =
     [(Key::E, "€"), (Key::Q, "@"), (Key::L, "ł"), (Key::S, "ś"), (Key::A, "ą"), (Key::Num7, "{"), (Key::Num8, "["), (Key::Num0, "}")];
+
 /// The two ways a person types a character with AltGr on Windows.
 #[derive(Clone, Copy, Debug)]
 enum Typed {
     /// The AltGr key: Ctrl told as held for the made-up key, then no modifier, with the key's press and the text.
+    /// The right Alt key of a layout that has an AltGr character on it. Windows sends a Ctrl key down that the keyboard makes up (`LCtrl`), and the
+    /// right Alt key down. winit's Windows backend tells `ModifiersChanged` before each key (`event_loop.rs`, `update_modifiers`), so the made-up
+    /// Ctrl is first told as held (the right Alt key is not down yet), its own key event is dropped (`keyboard.rs`, `is_current_fake`), and the right
+    /// Alt key's press then takes **both Ctrl and Alt out of the modifiers while AltGr is down** (`keyboard_layout.rs`, `get_agnostic_mods`:
+    /// `filter_out_altgr`). The character's key then arrives with **no modifier at all**, and its text is the character (`keyboard.rs`: `ctrl_on` is
+    /// off for a layout with AltGr while Alt is down). egui-winit turns that into a press of the key's own letter (the Windows virtual-key letter)
+    /// and an `Event::Text`.
     TheAltGrKey,
     /// Ctrl and the left Alt key.
+    /// It types the same character on a layout with AltGr (Windows reads Ctrl+Alt as AltGr when it turns a key into a character), and winit reports
+    /// it with Ctrl and Alt held. The egui-winit of the pin keeps its text on Windows (`typed_text_event`, the `intergrado` egui fork's change;
+    /// upstream's `is_cmd` drops the text of every press with Ctrl held). The key press and the text come in one frame, and Ctrl and Alt held in the
+    /// frames before.
     CtrlAndLeftAlt,
 }
 
@@ -128,7 +130,6 @@ fn click_on(w: &mut Window, name: &str) {
     click(w, to);
     w.rest();
 }
-
 
 /// A selected shape and a character typed with AltGr: it starts the shape's text, and no Ctrl+key command of the key runs (Link for K and L, Save for S, Select All for A, Undo for Z, Bold for B).
 #[test]

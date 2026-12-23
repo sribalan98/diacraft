@@ -69,6 +69,8 @@ impl Drop for Peer {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::SeqCst);
     }
+}
+
 fn arb_json() -> impl Strategy<Value = Value> {
     let leaf = prop_oneof![
         Just(Value::Null),
@@ -121,8 +123,6 @@ fn arb_method() -> impl Strategy<Value = String> {
         6 => proptest::sample::select(vec!["engine.execute", "engine.commands", "document.inspect", "ui.inspect", "ui.screenshot", "app.quit"]).prop_map(str::to_owned),
         1 => arb_text(),
     ]
-}
-
 }
 
 /// The fake app on a free port, answering from `script`.

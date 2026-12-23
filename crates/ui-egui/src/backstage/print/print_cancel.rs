@@ -1,3 +1,7 @@
+//! Stops a job before it reaches the spooler, from any thread.
+
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 /// Stops a job before it reaches the spooler, from any thread.
 #[derive(Default)]
@@ -39,3 +43,8 @@ impl PrintCancel {
             }
         }
     }
+}
+
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/ui-egui/src/backstage/print/print_cancel/tests.rs"]
+mod tests;

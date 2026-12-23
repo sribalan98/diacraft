@@ -5,15 +5,17 @@
 //! a row imports one (`process.import_rules {from}`), which replaces the set the drawing holds under the same universal name. DiaCraft keeps one drawing open in a window, so the other open drawings
 //! the reference lists have no rows here: `process.import_rules {from: <path>}` imports the sets of a file.
 
+use std::sync::Arc;
+
 use diacraft_i18n::{n_, tc};
 use egui::{Align2, Sense, Stroke, Ui, pos2, vec2};
 use serde_json::{Value, json};
 
 use super::controls::{self, Cx};
 use crate::app::DiacraftApp;
-use crate::i18n::ribbon_label;
-use crate::theme::{self, size};
-use crate::widgets::{self, label_colour, paint_button_bg};
+use crate::window::i18n::ribbon_label;
+use crate::window::theme::{self, size};
+use crate::window::widgets::{self, label_colour, paint_button_bg};
 
 /// The width of both sub-menus: room for "DiaCraft Rule Set" and "(some rules are not run)".
 pub(crate) const WIDTH: f32 = 260.0;
@@ -34,8 +36,29 @@ pub(crate) struct SetRow {
     pub partial: bool,
 }
 
+/// The rows of Rules to Check as last read, with the drawing and the revision they were read of. A list held open draws every frame, and the answer reads every rule and issue.
+#[derive(Default)]
+pub(crate) struct KeptRows(Option<ReadRows>);
+
+/// What was read, after the generation and the revision of the drawing it was read of.
+type ReadRows = ((u64, u64), Arc<[SetRow]>);
+
+/// The rows of the list: read once for each drawing and revision.
+pub(crate) fn kept(app: &mut DiacraftApp) -> Arc<[SetRow]> {
+    let key = (app.ui.generation, app.session.revision());
+    if let Some((at, rows)) = &app.ui.rule_rows.0
+        && *at == key
+    {
+        return Arc::clone(rows);
+    }
+    let rows: Arc<[SetRow]> = read(app).into();
+    app.ui.rule_rows.0 = Some((key, Arc::clone(&rows)));
+    rows
+}
+
 /// The rule sets of the drawing that its menu lists, in the file's order: those that are not hidden.
 pub(crate) fn read(app: &mut DiacraftApp) -> Vec<SetRow> {
+    crate::work::count(|w| w.rule_sets_read += 1);
     let Ok(answer) = app.session.execute("process.rule_sets", &json!({})) else { return Vec::new() };
     answer.get("rule_sets").and_then(Value::as_array).map(|list| rows_of(list)).unwrap_or_default()
 }
@@ -43,7 +66,6 @@ pub(crate) fn read(app: &mut DiacraftApp) -> Vec<SetRow> {
 /// The rows of the sets `process.rule_sets` answered.
 pub(crate) fn rows_of(list: &[Value]) -> Vec<SetRow> {
     list.iter()
-        .take(MAX_ROWS)
         .filter(|set| set.get("hidden").and_then(Value::as_bool) != Some(true))
         .filter_map(|set| {
             let id = set.get("id").and_then(Value::as_u64).and_then(|n| u32::try_from(n).ok())?;
@@ -54,6 +76,7 @@ pub(crate) fn rows_of(list: &[Value]) -> Vec<SetRow> {
                 .is_some_and(|rules| rules.iter().any(|r| r.get("runs").and_then(Value::as_bool) == Some(false)));
             Some(SetRow { id, name: name.to_owned(), enabled: set.get("enabled").and_then(Value::as_bool).unwrap_or(false), partial })
         })
+        .take(MAX_ROWS)
         .collect()
 }
 
@@ -63,10 +86,7 @@ fn row(app: &mut DiacraftApp, ui: &mut Ui, cx: Cx, label: &str, ticked: Option<b
     widgets::name_button(&resp, true, label);
     paint_button_bg(ui, rect, &resp, true, false, &cx.t, 3);
     if ticked == Some(true) {
-        let b = egui::Rect::from_center_size(pos2(rect.left() + 14.0, rect.center().y), vec2(10.0, 10.0));
-        let (a, m, z) = (b.left_top() + vec2(0.5, 5.0), b.left_top() + vec2(3.5, 8.0), b.left_top() + vec2(9.5, 1.5));
-        ui.painter().line_segment([a, m], Stroke::new(1.6, cx.t.text));
-        ui.painter().line_segment([m, z], Stroke::new(1.6, cx.t.text));
+        widgets::paint_tick(ui.painter(), pos2(rect.left() + 14.0, rect.center().y), 1.0, Stroke::new(1.6, cx.t.text));
     }
     ui.painter().text(pos2(rect.left() + 30.0, rect.center().y), Align2::LEFT_CENTER, label, theme::font(size::LABEL), label_colour(&cx.t, true));
     app.note(name.to_owned(), rect, true);
@@ -75,14 +95,14 @@ fn row(app: &mut DiacraftApp, ui: &mut Ui, cx: Cx, label: &str, ticked: Option<b
 
 /// The rows of Rules to Check: each rule set, ticked while it is checked.
 pub(crate) fn sets(app: &mut DiacraftApp, ui: &mut Ui, cx: Cx) {
-    let rows = read(app);
+    let rows = kept(app);
     if rows.is_empty() {
         ui.add_space(2.0);
         ui.label(egui::RichText::new(tc!("ribbon", "The drawing holds no rule set.")).font(theme::font(size::LABEL)).color(cx.t.text_dim));
         ui.add_space(2.0);
         return;
     }
-    for set in rows {
+    for set in rows.iter() {
         let label = if set.partial { tc!("ribbon", "{name} (some rules are not run)").replace("{name}", &set.name) } else { set.name.clone() };
         if row(app, ui, cx, &label, Some(set.enabled), &format!("menu.RulesToCheck.{}", set.id)) {
             if let Err(e) = app.execute("process.rule_set_enable", &json!({"rule_set": set.id, "enabled": !set.enabled})) {
@@ -106,5 +126,5 @@ pub(crate) fn sources(app: &mut DiacraftApp, ui: &mut Ui, cx: Cx) {
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../unit-tests/crates/ui-egui/src/ribbon/rule_rows/tests.rs"]
+mod tests;

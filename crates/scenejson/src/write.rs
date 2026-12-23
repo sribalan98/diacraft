@@ -5,30 +5,27 @@
 //! [`Scene`] it gives is written as a file, as clipboard text, or inside a picture ([`carrier`]).
 
 pub mod carrier;
+
 mod identity;
 mod json;
 mod look;
 mod order;
 mod place;
+mod scene;
+mod write_error;
 
-use std::fmt;
 pub use identity::{Group, Kept, Stream};
 pub use json::SOURCE;
 pub use look::{Ink, Look, corner_is_kept};
 pub use place::{BoxKind, Place, is_a_dot, is_too_long};
-    fn complex(words: String) -> Self {
-        Self { class: "scenejson_too_complex", words }
-    }
-    fn large(words: String) -> Self {
-        Self { class: "scenejson_too_large", words }
-    }
-    fn number() -> Self {
-    fn memory() -> Self {
+pub use scene::Scene;
+pub use write_error::WriteError;
 
-use crate::Limits;
+use crate::model::price;
 use crate::scene::{Binding, Corner, Element};
 use crate::setting::Setting;
 use crate::tables;
+use crate::{ImportError, Limits};
 
 /// An element of a [`Writer`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -54,6 +51,7 @@ pub enum Align {
     Center,
     Right,
 }
+
 /// Where a text stands down its box.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum VerticalAlign {
@@ -61,6 +59,7 @@ pub enum VerticalAlign {
     Middle,
     Bottom,
 }
+
 /// A text as it is laid out.
 #[derive(Debug, Clone)]
 pub struct Words {
@@ -87,9 +86,11 @@ pub struct Picture<'a> {
     pub mime: &'static str,
     pub bytes: &'a [u8],
 }
+
 /// A picture that is among the files of its scene, by its place.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Filed(usize);
+
 /// The part of a picture that shows: from its top left, in its own pixels.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Crop {
@@ -126,12 +127,14 @@ pub struct Writer<'l> {
     /// The bytes of the texts, the links and the kept ids of its elements.
     letters: usize,
     files: json::Files,
+    /// What the reader is charged for the elements it holds, so far ([`price::element`]).
+    price: u64,
 }
 
 impl<'l> Writer<'l> {
     /// A scene that stays within the reader's `limits`.
     pub fn new(limits: &'l Limits) -> Self {
-        Self { limits, drafts: Vec::new(), groups: Vec::new(), points: 0, letters: 0, files: json::Files::new(limits) }
+        Self { limits, drafts: Vec::new(), groups: Vec::new(), points: 0, letters: 0, files: json::Files::new(limits), price: price::DOCUMENT }
     }
 
     /// How many elements it holds.
@@ -193,7 +196,7 @@ impl<'l> Writer<'l> {
         Look::default().apply(&mut element);
         element.file = self.files.id(file.0);
         let sign = |flip: bool| if flip { -1. } else { 1. };
-        element.scale = vec![sign(flipped.0), sign(flipped.1)];
+        element.scale = vec![Some(sign(flipped.0)), Some(sign(flipped.1))];
         let made = self.add(element, of)?;
         if let Some(draft) = self.drafts.get_mut(made.0) {
             draft.crop = crop;
@@ -254,7 +257,7 @@ impl<'l> Writer<'l> {
             target: String::new(),
             focus: Some(0.),
             gap: Some(place::gap(&held.element)),
-            fixed_point: Some(place::fixed_point(&held.element, [x + dx, y + dy])),
+            fixed_point: Some(place::fixed_point(&held.element, [x + dx, y + dy]).map(Some)),
             mode: Some(if inside { "inside" } else { "orbit" }.to_owned()),
         };
         // An arrow that holds one shape at both ends is listed once: its two ends are bound one after the other.
@@ -365,7 +368,12 @@ impl<'l> Writer<'l> {
         if letters > most {
             return Err(WriteError::large(format!("its text is longer than {} bytes", grouped(most))));
         }
-        self.letters = letters;
+        // The reader's price of each element is kept as it is added: a page past what the reader has memory for is refused here, and not when all of it is held.
+        let price = self.price.saturating_add(price::element(&element, self.limits).map_err(WriteError::read)?);
+        if price > self.limits.live_bytes() {
+            return Err(WriteError::read(ImportError::live_memory()));
+        }
+        (self.letters, self.price) = (letters, price);
         self.drafts.try_reserve(1).map_err(|_| WriteError::memory())?;
         self.drafts.push(Draft {
             element,
@@ -410,35 +418,32 @@ impl<'l> Writer<'l> {
             });
         }
         let elements = drafts.into_iter().map(|draft| draft.element).zip(written).collect();
-        Ok(Scene { elements, files, now, most: limits.max_file_bytes.min(64 << 20) })
+        Ok(Scene { elements, files, now, most: limits.max_file_bytes.min(64 << 20), limits: limits.clone() })
     }
 }
 
-    elements: Vec<(Element, json::Written)>,
-    files: json::Files,
-    now: i64,
-    most: usize,
 /// The number of the family that a text of the face `face` is written in, and whether it is the face's own.
 fn family_of(face: &str) -> (&'static tables::Family, bool) {
-    const OTHERWISE: &str = "Liberation Sans";
     let called = |name: &str| tables::FAMILIES.iter().find(|family| family.name.eq_ignore_ascii_case(name.trim()));
     match called(face) {
         Some(family) => (family, true),
-        None => (called(OTHERWISE).unwrap_or(&tables::FAMILIES[0]), false),
+        None => (tables::OTHERWISE_FAMILY, false),
     }
 }
+
 /// The name of the family a text of the face `face` is written in: the face's own, or the one in its place.
 pub fn family_name(face: &str) -> &'static str {
     family_of(face).0.name
 }
+
 /// Whether a scene has a family for the face `face`.
 pub fn has_family(face: &str) -> bool {
     family_of(face).1
 }
+
 /// What draws the line end `end` of a drawing (`BeginArrow`, `EndArrow`), `None` for none, and whether that is only the nearest kind.
 pub fn arrowhead(end: f64) -> (Option<&'static str>, bool) {
     tables::head_for(end)
-}
 }
 
 /// A count with commas between its thousands, as a person reads it.
@@ -455,4 +460,5 @@ fn grouped(n: usize) -> String {
 }
 
 #[cfg(test)]
+#[path = "../../../unit-tests/crates/scenejson/src/write/tests.rs"]
 mod tests;

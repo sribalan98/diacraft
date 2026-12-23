@@ -9,7 +9,9 @@ A drawing can break rules that no one writes down: a connector that joins nothin
 
 ## Check the drawing {#check}
 
-On the Process tab, in the Diagram Validation group, choose [Check Diagram](ctl:DiagramCheckMenu). The check looks at every foreground page and lists the issues in the **Issues** pane, which opens at the right of the drawing area. The pane does not check again by itself: choose Check Diagram again after you change the drawing. Undo takes a check back, and the list returns to what it was.
+On the Process tab, in the Diagram Validation group, choose [Check Diagram](ctl:DiagramCheckMenu). The check looks at every foreground page and lists the issues in the **Issues** pane, at the right of the drawing area.
+
+The pane does not check again by itself: choose Check Diagram again after you change the drawing. Undo takes a check back, and the list returns to what it was.
 
 When the drawing breaks none of its rules, a box says so and the pane stays closed.
 
@@ -19,14 +21,28 @@ A drawing that holds no rule set is checked against the **DiaCraft Rule Set**, w
 
 A drawing holds **rule sets**. Each rule set holds rules, and each rule has a category. DiaCraft ships two:
 
-| Rule set | What it looks for |
-|---|---|
-| DiaCraft Rule Set | A connector that is not glued to a shape at one end or both (**Loose connector**); a shape that overlaps another shape on the same page (**Overlapping shapes**) |
-| Flowchart Rule Set | A connector not glued at both ends; a step with no connector in or no connector out; a page with no start shape or no end shape; a shape that nothing joins; a start or end shape with connectors both in and out; a decision with fewer than two ways out; a connector glued to a shape that is not a flowchart shape; a flowchart shape with no text; a shape in no swimlane of a cross-functional flowchart |
+The **DiaCraft Rule Set** looks for two things:
+
+- a connector that is not glued to a shape at one end or both: **Loose connector**;
+- a shape that overlaps another shape on the same page: **Overlapping shapes**.
+
+The **Flowchart Rule Set** looks for these:
+
+- a connector not glued at both ends;
+- a step with no connector in or no connector out;
+- a page with no start shape or no end shape;
+- a shape that nothing joins;
+- a start or end shape with connectors both in and out;
+- a decision with fewer than two ways out;
+- a connector glued to a shape that is not a flowchart shape;
+- a flowchart shape with no text;
+- a shape in no swimlane of a cross-functional flowchart.
 
 The Flowchart Basic and Cross-Functional Flowchart templates hold the Flowchart Rule Set already.
 
-Two shapes overlap when both are at the top of the page, both have an area, and the area they share is larger than a hundredth of a square inch. A shape inside a container, a callout and its shape, and a shape that stays on the border of another are not counted. The check follows the outline of a shape, so a shape that only has the other's box over it does not count.
+Two shapes overlap when both are at the top of the page, both have an area, and the area they share is larger than a hundredth of a square inch. The check follows the outline of a shape, so a shape that only has the other's box over it does not count.
+
+A shape inside a container, a callout and its shape, and a shape that stays on the border of another are not counted.
 
 ## Go through the issues {#pane}
 
@@ -66,10 +82,12 @@ Choose [Import Rules From](ctl:RulesImportFrom) to put the Flowchart Rule Set or
 
 ## What a file keeps {#files}
 
-A `.vsdx` file may carry rule sets that DiaCraft cannot run, such as the BPMN 2.0 rule set or a company's own. They are kept as they are, listed in Rules to Check and saved again with the file, and the check leaves their issues in place. DiaCraft runs a rule when every function in its expressions is one it knows.
+A `.vsdx` file may carry rule sets that DiaCraft cannot run, such as the BPMN 2.0 rule set or a company's own. They are kept as they are, listed in Rules to Check and saved again with the file. The check leaves their issues in place.
+
+DiaCraft runs a rule when every function in its expressions is one it knows.
 
 Saving as a `.vsdx` drawing writes the rule sets, the issues and when the drawing was last checked into the file. A DiaCraft drawing and an OpenDocument drawing keep them too.
 
-## What is not available yet {#not-yet}
+## What the check leaves out {#not-yet}
 
 The check does not look for missing alt text. For that, see [Check a drawing's accessibility](topic:accessibility-check). It also does not offer a fix that glues a connector or moves a shape for you.

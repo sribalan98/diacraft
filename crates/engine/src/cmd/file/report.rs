@@ -1,21 +1,21 @@
 //! Shape reports: `report.list` gives the ten definitions, and `report.run` reads a page for one and, when asked, places its table
 //! there as one undo step. Inventory's rows are kinds of shape with their counts, the nine's one row for each shape. A drop of a report master runs the same code ([`run_dropped`]). `report.export` reads as `report.run`
-//! reads and writes a CSV file. The rules are named in `crate::report` and `docs/editing-commands.md`, "Shape reports".
+//! reads and writes a CSV file. The rules are named in `crate::report` and `docs/commands/file.md`, "Shape reports".
 
 use std::path::Path;
 
 use diacraft_data::Separator;
 use serde_json::{Value, json};
 
-use super::file::is_the_open_drawing;
-use super::params::{optional_whole, page_for, units_per_inch};
-use super::{CommandSpec, has_document, optional_text, required_text};
 use crate::Session;
+use crate::cmd::file::is_the_open_drawing;
+use crate::cmd::params::{optional_bool, optional_whole, page_for, units_per_inch};
+use crate::cmd::{CommandSpec, has_document, optional_text, required_text};
 use crate::error::{Result, bad, failed, shown};
 use crate::file::{save_target, write_target};
 use crate::report::{self, Report, Scanned, Scope};
 
-pub(super) fn specs() -> Vec<CommandSpec> {
+pub(in crate::cmd) fn specs() -> Vec<CommandSpec> {
     vec![
         cmd!(
             query "report.list",
@@ -23,7 +23,7 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             ["Review", "Reports"],
             None,
             "none",
-            super::always,
+            crate::cmd::always,
             list
         ),
         cmd!(
@@ -32,16 +32,16 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             ["Review", "Reports"],
             None,
             "report: text, the id of a report that report.list gives (inventory, door-schedule, window-schedule, space-report, asset-report, move-report, equipment-list, \
-             pipeline-list, valve-list or instrument-list) or its name in any letter case; \
-             page: whole number, optional, the id of the page read (default: the first page that is not a background); \
-             place: true or false, optional, whether the table is placed on the page as well, as one undo step (default false); \
-             at: array of two numbers, optional, with place: where the table's centre goes, in inches from the page's left edge and from its bottom edge (default: the page's centre). \
-             Answers {report, name, page, matched, columns, rows, read, cut, notes, message, id, width, height}: matched the shapes of the report's class, columns {key, label} in order \
-             (each list's first column, Displayed Text, is always there, and in the equipment, pipeline and instrument lists it holds the shape's tag where the shape has no text), \
-             rows the cells of each match as plain text (for inventory one row for each master's name with how many shapes of it the page holds, in name order, \
-             the connectors of the Connector tool in the row Dynamic connector, the shapes with no master's name left out, and matched the shapes counted), at most 500 rows of at most 16 columns and 160 characters a cell, read the shapes the scan read (at most 20000, top-level \
-             shapes and members), cut whether a cap stopped it, and with place the table's id and its size in inches. A run that matches nothing answers matched 0 and message \
-             (inventory's goes on to say what it counts when the scan read shapes), places nothing and records no undo step",
+             pipeline-list, valve-list or instrument-list) or its name in any letter case; page: whole number, optional. The id of the page read (default: the first page \
+             that is not a background); place: true or false, optional. Whether the table is placed on the page as well, as one undo step (default false); at: array of two \
+             numbers, optional, with place. It is where the table's centre goes, in inches from the page's left edge and from its bottom edge (default: the page's centre). \
+             Answers {report, name, page, matched, columns, rows, read, cut, notes, message, id, width, height}. Its matched is the shapes of the report's class, and \
+             columns {key, label} in order. Each list's first column, Displayed Text, is always there, and in the equipment, pipeline and instrument lists it holds the \
+             shape's tag where the shape has no text. Its rows are the cells of each match as plain text, at most 500 rows of at most 16 columns and 160 characters a cell. \
+             For inventory there is one row for each master's name with how many shapes of it the page holds, in name order. The connectors of the Connector tool are in \
+             the row Dynamic connector, the shapes with no master's name are left out, and matched is the shapes counted. Its read is the shapes the scan read (at most \
+             20000, top-level shapes and members), and cut whether a cap stopped it. With place it adds the table's id and its size in inches. A run that matches nothing \
+             answers matched 0 and message (inventory's goes on to say what it counts when the scan read shapes), places nothing and records no undo step",
             has_document,
             run
         ),
@@ -50,18 +50,18 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "Export Shape Report to CSV",
             ["Review", "Reports"],
             None,
-            "report: text, the id of a report that report.list gives or its name in any letter case, as report.run reads it; \
-             path: text, the file to write, whose name must end in .csv in any letter case (another type is refused before anything is read, and so is the drawing's own file), \
-             written whole or not at all; \
-             scope: text, optional, page (the default) reads one page, all reads every foreground page in order with a Page column first and no background page; \
-             page: whole number, optional, only with scope page, the id of the page read (default: the first page that is not a background); \
-             separator: text, optional, comma (the default), semicolon or tab. \
-             Answers {report, name, path, bytes, scope, pages, matched, rows, read, cut, notes, message}: bytes the file's size, pages the pages read, matched the shapes of the report's class, \
-             rows the records written under a heading record (for inventory one for each kind of shape, and with scope all one for each page and kind), read the shapes the scan read, cut whether a cap stopped it (at most 20000 shapes read on a page and 200000 in all, 100000 records and 64 MiB), \
-             notes the caps met, the fields that got a quote before them because a spreadsheet would run them and the fields cut at 32767 characters, never written into the file. \
-             The columns are report.run's, so the heading of a process list's file starts with Displayed Text. \
-             A run that matches nothing answers matched 0 and message (inventory's goes on to say what it counts when the scan read shapes) and writes no file. \
-             It changes nothing in the drawing and records no undo step",
+            "report: text, the id of a report that report.list gives or its name in any letter case, as report.run reads it; path: text, the file to \
+             write, whose name must end in .csv in any letter case. Another type is refused before anything is read, and so is the drawing's own file, and \
+             the file is written whole or not at all; scope: text, optional. With page (the default) it reads one page, and with all every foreground page \
+             in order with a Page column first and no background page; page: whole number, optional, only with scope page. The id of the page read \
+             (default: the first page that is not a background); separator: text, optional, comma (the default), semicolon or tab. Answers {report, name, \
+             path, bytes, scope, pages, matched, rows, read, cut, notes, message}. Its bytes is the file's size, pages the pages read and matched the \
+             shapes of the report's class. Its rows are the records written under a heading record (for inventory one for each kind of shape, and with \
+             scope all one for each page and kind). Its read is the shapes the scan read, and cut whether a cap stopped it (at most 20000 shapes read on a \
+             page and 200000 in all, 100000 records and 64 MiB). Its notes are the caps met, the fields that got a quote before them because a spreadsheet \
+             would run them and the fields cut at 32767 characters, never written into the file. The columns are report.run's, so the heading of a process \
+             list's file starts with Displayed Text. A run that matches nothing answers matched 0 and message (inventory's goes on to say what it counts \
+             when the scan read shapes) and writes no file. It changes nothing in the drawing and records no undo step",
             has_document,
             export
         ),
@@ -90,16 +90,8 @@ fn list(_: &mut Session, _: &Value) -> Result<Value> {
     }))
 }
 
-fn optional_flag(p: &Value, key: &str, cmd: &str) -> Result<Option<bool>> {
-    match p.get(key) {
-        None | Some(Value::Null) => Ok(None),
-        Some(Value::Bool(b)) => Ok(Some(*b)),
-        Some(_) => Err(bad(cmd, format!("`{key}` must be true or false"))),
-    }
-}
-
 /// `at`: two finite numbers, paper inches.
-pub(super) fn optional_point(p: &Value, key: &str, cmd: &str) -> Result<Option<(f64, f64)>> {
+pub(in crate::cmd) fn optional_point(p: &Value, key: &str, cmd: &str) -> Result<Option<(f64, f64)>> {
     match p.get(key) {
         None | Some(Value::Null) => Ok(None),
         Some(Value::Array(items)) => match items.as_slice() {
@@ -118,13 +110,13 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
     let key = required_text(p, "report", ID)?;
     let report = report::find(key).ok_or_else(|| bad(ID, format!("there is no report `{}`; report.list names them", shown(key))))?;
     let named = optional_whole(p, "page", ID)?;
-    let place = optional_flag(p, "place", ID)?.unwrap_or(false);
+    let place = optional_bool(p, "place", ID)?.unwrap_or(false);
     let at = optional_point(p, "at", ID)?;
     if at.is_some() && !place {
         return Err(bad(ID, "`at` goes with `place`: true"));
     }
     let page = {
-        let doc = s.document().ok_or_else(|| failed(ID, "no document open"))?;
+        let doc = s.document_or(ID)?;
         let page = page_for(doc, named, &[], ID)?;
         doc.page(page).ok_or_else(|| bad(ID, format!("there is no page {page}")))?;
         page
@@ -142,7 +134,7 @@ fn scope_of(s: &Session, p: &Value, cmd: &str) -> Result<Scope> {
     let page = optional_whole(p, "page", cmd)?;
     match optional_text(p, "scope", cmd)? {
         None | Some("page") => {
-            let doc = s.document().ok_or_else(|| failed(cmd, "no document open"))?;
+            let doc = s.document_or(cmd)?;
             let page = page_for(doc, page, &[], cmd)?;
             doc.page(page).ok_or_else(|| bad(cmd, format!("there is no page {page}")))?;
             Ok(Scope::Page(page))
@@ -174,14 +166,14 @@ fn export(s: &mut Session, p: &Value) -> Result<Value> {
     };
     let scope = scope_of(s, p, ID)?;
     // The file that would be written, judged before it is read: a link is refused unless it leads to the drawing's own file, and then the drawing is.
-    let target = save_target(path, s.path()).map_err(|e| failed(ID, format!("the report could not be saved: {e}")))?;
+    let target = save_target(path, s.path().or(s.drawing_path())).map_err(|e| failed(ID, format!("the report could not be saved: {e}")))?;
     if !is_csv_name(&target) {
         return Err(bad(ID, "`path` must name a file that ends in .csv: a report is written as CSV, and no other type"));
     }
-    if is_the_open_drawing(&target, s.path()) {
+    if is_the_open_drawing(&target, &[s.path(), s.drawing_path()]) {
         return Err(failed(ID, "the report could not be saved: that is the drawing's own file, which an export never writes"));
     }
-    let doc = s.document().ok_or_else(|| failed(ID, "no document open"))?;
+    let doc = s.document_or(ID)?;
     let made = report::export(doc, scope, report, separator, report::Limits::STANDARD).map_err(|e| e.into_engine(ID))?;
     let mut out = json!({
         "report": report.id,
@@ -206,7 +198,7 @@ fn export(s: &mut Session, p: &Value) -> Result<Value> {
 }
 
 /// The paper inches of the centre of page `page`.
-pub(super) fn page_centre(doc: &diacraft_doc::Document, page: u32) -> (f64, f64) {
+pub(in crate::cmd) fn page_centre(doc: &diacraft_doc::Document, page: u32) -> (f64, f64) {
     let reader = crate::draw::Reader::new(doc);
     let sheet = diacraft_doc::SheetRef::Page(page);
     let k = units_per_inch(doc, page);
@@ -217,9 +209,9 @@ pub(super) fn page_centre(doc: &diacraft_doc::Document, page: u32) -> (f64, f64)
 
 /// Runs `report` on page `page`; with `place`, places its table there, centred at the point given in paper inches or at the
 /// page's centre, as one undo step. A run that matches nothing changes nothing and answers the words of [`report::nothing_matched`].
-pub(super) fn run_report(s: &mut Session, report: &'static Report, page: u32, place: Option<Option<(f64, f64)>>, cmd: &str) -> Result<Value> {
+pub(in crate::cmd) fn run_report(s: &mut Session, report: &'static Report, page: u32, place: Option<Option<(f64, f64)>>, cmd: &str) -> Result<Value> {
     let (scanned, k, centre) = {
-        let doc = s.document().ok_or_else(|| failed(cmd, "no document open"))?;
+        let doc = s.document_or(cmd)?;
         let scanned = report::scan(doc, page, report).map_err(|e| e.into_engine(cmd))?;
         (scanned, units_per_inch(doc, page), page_centre(doc, page))
     };
@@ -260,7 +252,7 @@ fn answer(report: &Report, page: u32, scanned: &Scanned) -> Value {
 
 /// A drop of a master that declares `report`: the report runs on the page and its table is placed centred at the drop point
 /// (`x`, `y` paper inches); nothing else is placed, and a run that matches nothing changes nothing. The answer is the run's, with `master` null.
-pub(super) fn run_dropped(s: &mut Session, report: &'static Report, page: u32, (x, y): (f64, f64)) -> Result<Value> {
+pub(in crate::cmd) fn run_dropped(s: &mut Session, report: &'static Report, page: u32, (x, y): (f64, f64)) -> Result<Value> {
     const ID: &str = "shape.drop";
     if s.document().and_then(|doc| doc.page(page)).is_none() {
         return Err(bad(ID, format!("there is no page {page}")));

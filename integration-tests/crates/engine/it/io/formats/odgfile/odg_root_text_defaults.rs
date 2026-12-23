@@ -1,15 +1,17 @@
 //! **The text a shape holds with no paragraph or run row of its own looks in other programs as it does in
-//! DiaCraft.** DiaCraft's root style centres such a paragraph and spaces its lines 1.2 to the line; the markup of the shape says neither, and LibreOffice drew the words
-//! left and at a single line (measured in headless 26.8.3.1: a plain rectangle's "Hello", and a Class's keyword line, `«Interface»`). A new package now says the root's two on its
-//! default graphic style, which LibreOffice applies to the text of every shape and which the reader makes the root from, so DiaCraft reads the same root back. The size of a run is not said
-//! there: LibreOffice takes none from the default graphic style, and a text property on it makes the reader build the root's `Character` row from that property alone.
+//! DiaCraft**. DiaCraft's root style centres such a paragraph and spaces its
+//! lines 1.2 to the line; the markup of the shape says neither, and alone it has LibreOffice draw the words left and at a single line (measured in
+//! headless 26.8.3.1: a plain rectangle's "Hello", and a Class's keyword line, `«Interface»`). So a new package says the root's two on its default
+//! graphic style, which LibreOffice applies to the text of every shape and which the reader makes the root from, so DiaCraft reads the same root
+//! back. The size of a run is not said there: LibreOffice takes none from the default graphic style, and a text property on it makes the reader build
+//! the root's `Character` row from that property alone.
 
 use diacraft_container::xml::El;
 use diacraft_doc::{CellAddr, Document, Lookup, RowKey};
 use serde_json::json;
 
-use crate::odg_build::{Dir, part_of};
-use crate::save_check_misses::parse;
+use crate::io::check::save_check_misses::parse;
+use crate::support::odg_build::{Dir, part_of};
 use crate::{blank_session, run};
 
 /// The number the root style holds in row 0 of `section`'s cell `name`.
@@ -53,7 +55,7 @@ fn a_new_odg_says_the_roots_alignment_and_line_spacing_on_its_default_graphic_st
     // DiaCraft reads the same root back.
     let mut back = diacraft_engine::Session::new();
     run(&mut back, "file.open", json!({ "path": path }));
-    let (had, now) = (crate::edit::doc(&s), crate::edit::doc(&back));
+    let (had, now) = (crate::draw::shapes::edit::doc(&s), crate::draw::shapes::edit::doc(&back));
     for (section, name) in [("Paragraph", "HorzAlign"), ("Paragraph", "SpLine")] {
         let (was, is) = (root_cell(had, section, name), root_cell(now, section, name));
         assert!(was.is_some() && is.is_some_and(|v| (v - was.unwrap_or(f64::NAN)).abs() < 1e-9), "{section}.{name}: {was:?} read back as {is:?}");

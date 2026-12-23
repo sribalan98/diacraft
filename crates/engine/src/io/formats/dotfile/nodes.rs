@@ -89,6 +89,9 @@ impl Nodes {
             extra.push(Extra::Apart(on_page));
         }
         Ok(Some((ix, on_page)))
+    }
+}
+
 /// The place of a compass point in shares of the box, y up, and the row of the four it is when it is the middle of a side.
 fn compass(point: Compass) -> ((f64, f64), Option<u32>) {
     match point {
@@ -101,9 +104,6 @@ fn compass(point: Compass) -> ((f64, f64), Option<u32>) {
         Compass::SouthWest => ((0.0, 0.0), None),
         Compass::NorthWest => ((0.0, 1.0), None),
         Compass::Any => ((0.5, 0.5), None),
-    }
-}
-
     }
 }
 

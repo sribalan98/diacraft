@@ -44,6 +44,6 @@ The Font and Font Size boxes are empty when the text selected uses more than one
 
 ## More settings {#dialog}
 
-The small button in the corner of the group, [Font](ctl:FontDialog), opens the Text dialog on its Font tab, which adds superscript and subscript, the language and the transparency of the text, and on its other tabs the spacing of the letters. See [Format text with the Text dialog](topic:format-text).
+The small button in the corner of the group, [Font](ctl:FontDialog), opens the Text dialog on its Font tab. The tab adds superscript and subscript, the language and the transparency of the text. The dialog's other tabs set the spacing of the letters. See [Format text with the Text dialog](topic:format-text).
 
 To align the text, indent it or give it bullets, see [Align, indent and list text](topic:text-paragraph).

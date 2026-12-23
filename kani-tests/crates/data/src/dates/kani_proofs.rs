@@ -44,6 +44,7 @@ date_code_harnesses! {
     a_number_format_of_five_characters_shows_a_date_by_its_y_d_and_month_m: 5,
     a_number_format_of_six_characters_shows_a_date_by_its_y_d_and_month_m: 6,
 }
+
 /// `closing` for **every** run of up to eight bytes and every end byte: the length up to and including the first `end` after the first byte, or the whole run; so a step
 /// of `code_is_date` is never 0 on a run that holds anything, and never passes its end.
 #[kani::proof]
@@ -73,4 +74,3 @@ fn a_quoted_or_bracketed_run_ends_at_its_first_closing_byte_after_the_first_or_a
     kani::cover!((len == 8) & (n == 8) & (bytes[7] != end), "never closed");
     kani::cover!((len > 1) & (bytes[0] == end) & (n == len), "the first byte is not the closing one");
 }
-

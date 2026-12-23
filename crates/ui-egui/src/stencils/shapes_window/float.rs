@@ -10,10 +10,10 @@ use egui::{Frame, Rect, Sense, Stroke, StrokeKind, Ui, UiBuilder, pos2, vec2};
 
 use crate::app::DiacraftApp;
 use crate::help::ScreenTips as _;
-use crate::inner_window::Window;
 use crate::stencils::metrics::{self, MIN_WIDTH, Metrics};
-use crate::theme::Tokens;
-use crate::widgets::{self, paint_button_bg};
+use crate::window::inner_window::Window;
+use crate::window::theme::Tokens;
+use crate::window::widgets::{self, paint_button_bg};
 
 /// Space round the strip's tiles, in points.
 const STRIP_GAP: f32 = 2.0;
@@ -74,7 +74,7 @@ impl DiacraftApp {
     }
 
     /// The arrow at the top of the strip.
-    fn strip_expand(&mut self, ui: &mut Ui, t: &Tokens, area: Rect) {
+    fn strip_expand(&mut self, ui: &Ui, t: &Tokens, area: Rect) {
         let r = Rect::from_center_size(pos2(area.center().x, area.top() + 15.0), vec2(24.0, 22.0));
         let resp = ui.interact(r, ui.scope_id().with("shapes_expand"), Sense::click());
         widgets::name_button(&resp, true, "Expand the Shapes window");
@@ -89,7 +89,7 @@ impl DiacraftApp {
     }
 
     /// The More Shapes icon under the arrow; → the bottom of the strip's heading.
-    fn strip_more(&mut self, ui: &mut Ui, t: &Tokens, area: Rect) -> f32 {
+    fn strip_more(&mut self, ui: &Ui, t: &Tokens, area: Rect) -> f32 {
         let r = Rect::from_center_size(pos2(area.center().x, area.top() + 43.0), vec2(28.0, 26.0));
         let resp = ui.interact(r, ui.scope_id().with("shapes_strip_more"), Sense::click());
         widgets::name_button(&resp, true, "More Shapes");

@@ -1,16 +1,11 @@
-//! `cargo fuzz run row_refs`: the references to a section's rows in formula text, found and renumbered. The input is any bytes: the first picks
-//! the shape asked for and the way the rows move, the rest is read as text by lossy UTF-8 (a byte that is no character becomes U+FFFD, so the fuzzer reaches every
-//! text and the properties stay about text).
+//! `cargo fuzz run row_refs`: the references to a section's rows in formula text, found and renumbered, on any bytes.
 //!
-//! **`find`** never panics, and charges **exactly the bytes of the text**: every byte is passed over once, whatever the text holds. Its references are in the
-//! order they stand, do not overlap, and have spans on character boundaries; a row number that does not fit is the one error it gives.
+//! The first byte picks the shape asked for; the rest is read as text by lossy UTF-8 (a byte that is no character becomes U+FFFD, so the fuzzer
+//! reaches every text and the properties stay about text). `find` never panics and charges exactly the bytes of the text; `renumber` changes no byte
+//! for a map that moves no row, and for the map that raises each row by one it moves exactly the references of that shape, within the bytes it is
+//! charged. The comment above each check says what it holds.
 //!
-//! **`renumber`**, with a map that names every row as it is (or names none), gives `None`: not one byte changes. With the map that raises each row's number by
-//! one, a text that holds no number past the largest comes out with the **same number of references**, each of the shape asked for one higher and every other
-//! unchanged, and **every byte outside the tails of the references it moved is the byte of the text**. The bytes it writes are charged, and a budget too small for
-//! them is the error in words and gives no text.
-//!
-//! The recipe of a run by hand is in `docs/development.md` ("How a target is run by hand"); nothing here needs a corpus, and none is committed.
+//! The recipe of a run by hand is in `docs/testing.md` ("How a target is run by hand"); nothing here needs a corpus, and none is committed.
 #![no_main]
 
 use diacraft_calc::row_refs::{CONNECTIONS, RowName, RowRef, RowRefError, RowTarget, find, renumber};
@@ -46,7 +41,8 @@ fuzz_target!(|data: &[u8]| {
     // The shape asked for is shape 5 or 6, as the formula of its own sheet or of another one: the texts the fuzzer starts from name `Sheet.5` and `Sheet.6`.
     let of = RowTarget { sheet: 5 + u32::from(head & 1), unqualified: head & 2 != 0 };
 
-    // `find`: the bytes, once each.
+    // `find`: no panic, and exactly the bytes of the text charged, every byte passed over once whatever the text holds. Its references are in the
+    // order they stand, do not overlap and have spans on character boundaries; a row number that does not fit is the one error it gives.
     let budget_for = |n: usize| n.saturating_mul(4).saturating_add(64);
     let mut budget = budget_for(text.len());
     let before = budget;
@@ -68,7 +64,7 @@ fuzz_target!(|data: &[u8]| {
         }
     };
 
-    // The map that changes nothing, and the one that names no row: no byte changes.
+    // The map that names every row as it is, and the one that names no row: `renumber` gives `None`, and not one byte changes.
     let mut budget = budget_for(text.len());
     let same = renumber(&text, CONNECTIONS, of, &|row| Some(as_given(row)), &mut budget);
     assert!(matches!(same, Ok(None) | Err(RowRefError::NumberTooLarge { .. })), "the identity map changed the text: {same:?}");
@@ -76,14 +72,15 @@ fuzz_target!(|data: &[u8]| {
     let none = renumber(&text, CONNECTIONS, of, &|_| None, &mut budget);
     assert!(matches!(none, Ok(None) | Err(RowRefError::NumberTooLarge { .. })), "a map of no row changed the text: {none:?}");
 
-    // A budget that cannot hold the text is refused in words, with nothing written.
+    // The bytes `renumber` writes are charged: a budget that cannot hold them is refused in words, and gives no text.
     let mut small = text.len().saturating_sub(1);
     if !text.is_empty() {
         assert_eq!(renumber(&text, CONNECTIONS, of, &up, &mut small), Err(RowRefError::BudgetSpent));
         assert_eq!(small, 0);
     }
 
-    // Each number one higher: the same references, the shape's one higher, the rest untouched.
+    // Each number one higher: a text that holds no number past the largest comes out with the same number of references, each of the shape asked for
+    // one higher and every other unchanged, and every byte outside the tails of the references it moved is the byte of the text.
     let mut budget = budget_for(text.len()).saturating_add(text.len().saturating_mul(12));
     match renumber(&text, CONNECTIONS, of, &up, &mut budget) {
         Ok(None) => {}

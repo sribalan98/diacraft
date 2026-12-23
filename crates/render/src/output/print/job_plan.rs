@@ -1,3 +1,7 @@
+//! The sheets of a print.
+
+use super::{PagePlan, Sheet};
+
 /// The sheets of a print.
 #[derive(Clone, Debug, PartialEq)]
 pub struct JobPlan {
@@ -48,4 +52,3 @@ impl JobPlan {
         runs.into_iter().map(|(run, _)| run).collect()
     }
 }
-

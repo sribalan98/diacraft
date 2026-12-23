@@ -1,29 +1,20 @@
 //! Alt text of a shape, a page and a master: the title and the description a screen reader speaks in place of the picture.
 //!
-//! **What is kept in cells.** The two texts are the `Value` cells of the rows `visAltText` (the title) and `visAltDescription` (the description) of the sheet's `User` section, as the public files
-//! hold them, and a read is [`diacraft_doc::alt_text::read`]: the sheet's own row, else its master shape's, else nothing. A page's and a shape's sheet are what they say; **a master's
-//! texts are those of its master shape** (the Edit Master Shape window's Alt Text section), and the master's page sheet is not read.
+//! The texts are the `Value` cells of the `User` rows `visAltText` and `visAltDescription`, and a read is [`diacraft_doc::alt_text::read`]: the
+//! sheet's own row, else its master shape's. A master's texts are those of its master shape, and its page sheet is not read.
 //!
-//! **Project rules** (ours; the spec leaves them open, and `docs/editing-commands.md`, "Alt text and the accessibility check", lists them):
-//!
-//! * A set writes **the sheet's own row and never the master's**: an own `Value` cell becomes a string constant (`U` `STR`, no formula, the cell's other attributes kept); a sheet with no
-//!   own cell gets one, in a row made for it, with an empty `Prompt` beside it, the form the files hold. A text equal to the own value, as a constant, writes nothing, and **a text that clears a sheet
-//!   that has no text writes nothing**: clearing is setting the empty string, **never deleting the row** (an instance whose master has a title shows none once its own is cleared).
-//!   Setting both texts is one undo step and writes nothing else.
-//! * A text typed in replaces a formula of the cell with the constant; **a cell a `GUARD` protects, on the sheet or by inheritance, is refused in words** and nothing changes.
-//! * A text is at most [`MAX_TEXT_CHARS`] characters and holds none of the controls XML 1.0 cannot hold (a control other than tab, line feed and carriage return, U+FFFE and
-//!   U+FFFF); it is kept **character for character**: no trimming, no case change, no change of a line break (the window's one-line Title box turns a pasted line break into a space before it asks).
-//!   A value of a file that is longer than the cap is read whole by the doc crate, and answered cut ([`Part::length`] says how long it is).
-//! * A master is named with its shape: `shape`, or, left out, **the master's one top-level shape** that is not deleted; a master with none or several is refused in words that name them.
-//!
-//! **Hostile input.** A call checks every text before anything is written; the rows are written in one batch (all or nothing), through the document's own checks of names and sizes.
+//! A write follows `docs/commands/review.md`, "Alt text and the accessibility check":
+//! the sheet's own row only, clearing is the empty string and never a deleted row, a guarded cell is refused,
+//! and a text is at most [`MAX_TEXT_CHARS`] characters, kept character for character. A call checks every text before it writes anything, and writes
+//! the rows in one batch, all or nothing.
 
 use diacraft_doc::alt_text::{self, AltText, Where};
 use diacraft_doc::{
     Cell, CellAddr, CellEdit, CellWrite, Document, FormulaSlot, Lookup, Owner, Resolver, ShapeRef, SheetRef, Value, WriteOrigin, WriteOutcome,
 };
 
-use super::{Problem, require_page, require_shape};
+use crate::draw::remap::shown_formula;
+use crate::draw::{Problem, require_page, require_shape};
 
 /// The most characters one text is given with, and the most a read answers whole.
 pub const MAX_TEXT_CHARS: usize = 32_768;
@@ -74,6 +65,12 @@ pub struct Read {
 }
 
 impl Part {
+    /// The text of the row `row` of `sheet`, its formula shown as a sheet shows it: one of the master names the shapes of the page.
+    fn on(res: &Resolver<'_>, sheet: &SheetRef, row: &str, text: &alt_text::Text<'_>) -> Part {
+        let shown = text.formula.and_then(|_| shown_formula(res, &res.resolve(sheet, &alt_text::value_addr(row))?));
+        Part::of(&alt_text::Text { formula: shown.as_deref().or(text.formula), ..*text })
+    }
+
     fn of(text: &alt_text::Text<'_>) -> Part {
         let end = text.text.char_indices().nth(MAX_TEXT_CHARS).map_or(text.text.len(), |(at, _)| at);
         let whole = text.text.get(..end).unwrap_or_default();
@@ -134,8 +131,11 @@ pub fn locate(doc: &Document, target: &Target) -> Result<Located, Problem> {
 
 /// What the sheet has now.
 pub fn read(doc: &Document, at: &Located) -> Read {
-    let found = alt_text::read_in(doc, &at.sheet);
-    Read { title: Part::of(&found.title), description: Part::of(&found.description), has_alt_text: found.has_text() }
+    let res = Resolver::new(doc);
+    let found = alt_text::read(&res, &at.sheet);
+    let title = Part::on(&res, &at.sheet, alt_text::TITLE_ROW, &found.title);
+    let description = Part::on(&res, &at.sheet, alt_text::DESCRIPTION_ROW, &found.description);
+    Read { title, description, has_alt_text: found.has_text() }
 }
 
 /// Whether `text` is one a call may give: at most [`MAX_TEXT_CHARS`] characters, and no character XML 1.0 cannot hold.
@@ -230,13 +230,11 @@ pub fn apply(doc: &mut Document, at: &Located, title: Option<&str>, description:
         return Err(Problem::failed("the cell is protected by GUARD and cannot be changed here"));
     }
     if let Some(page) = at.page {
-        super::settle::settle_cells(doc, page, touched)?;
+        crate::draw::settle::settle_cells(doc, page, touched)?;
     }
     Ok(true)
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-}
+#[path = "../../../../../unit-tests/crates/engine/src/draw/accessibility/alt_text/tests.rs"]
+mod tests;

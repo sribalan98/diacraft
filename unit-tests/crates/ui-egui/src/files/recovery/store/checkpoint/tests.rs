@@ -1,3 +1,6 @@
+use super::super::slot_name;
+use super::*;
+
 /// The byte of an `active` marker names a pair only when it is `0` or `1`; the name of a slot's folder is `recovery-` and digits and hyphens.
 #[test]
 fn a_marker_byte_and_a_folder_name_are_read_strictly() {
@@ -10,4 +13,3 @@ fn a_marker_byte_and_a_folder_name_are_read_strictly() {
     }
     assert!(!slot_name(&format!("recovery-{}", "1".repeat(81))));
 }
-

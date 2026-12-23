@@ -6,15 +6,21 @@
 //! the decoded size is worked out from the letters and never allocated before it is known to be within [`MAX_ICON_BYTES`], and the window is
 //! told the kind of picture from its first bytes. The file's `IconSize` attribute says nothing here and is never read.
 
+mod icon_problem;
+
+pub(crate) use icon_problem::IconProblem;
+
+use diacraft_container::base64::sextet;
+
 /// The most bytes a decoded icon may hold and still be listed or answered. Real icons are a few kilobytes; this is ours.
-pub const MAX_ICON_BYTES: usize = 256 * 1024;
+const MAX_ICON_BYTES: usize = 256 * 1024;
 
 /// The most characters of base64 text (white space included) looked at: a little over what [`MAX_ICON_BYTES`] takes to write.
-pub const MAX_ICON_TEXT: usize = 400_000;
+pub(crate) const MAX_ICON_TEXT: usize = 400_000;
+
 /// The most characters of icon text one listing reads, all the icons of a stencil together: the passes over them are charged to this, so a
 /// stencil of thousands of icons each just under [`MAX_ICON_TEXT`] costs a few tens of milliseconds and not more.
-pub const MAX_ICON_SCAN: usize = 32 * 1024 * 1024;
-
+pub(crate) const MAX_ICON_SCAN: usize = 32 * 1024 * 1024;
 
 /// What kind of picture the first bytes of an icon say it is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -32,10 +38,10 @@ pub enum IconFormat {
 
 /// What an icon is, found without decoding it whole.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct IconInfo {
-    pub format: IconFormat,
+pub(crate) struct IconInfo {
+    pub(crate) format: IconFormat,
     /// The size of the picture once decoded.
-    pub bytes: usize,
+    pub(crate) bytes: usize,
 }
 
 impl IconFormat {
@@ -54,7 +60,7 @@ impl IconFormat {
     }
 
     /// The format [`IconFormat::word`] writes as `word`.
-    pub(super) fn from_word(word: &str) -> Option<IconFormat> {
+    pub(in crate::stencil) fn from_word(word: &str) -> Option<IconFormat> {
         [IconFormat::Ico, IconFormat::Png, IconFormat::Bmp, IconFormat::Gif, IconFormat::Jpeg, IconFormat::Emf, IconFormat::Wmf, IconFormat::Unknown]
             .into_iter()
             .find(|format| format.word() == word)
@@ -78,19 +84,6 @@ impl IconFormat {
         } else {
             IconFormat::Unknown
         }
-    }
-}
-
-    /// Not looked at: the stencil's icons together are more text than a listing reads ([`MAX_ICON_SCAN`]).
-/// One base64 letter's value; `None` for any other character.
-fn sextet(c: u8) -> Option<u8> {
-    match c {
-        b'A'..=b'Z' => Some(c - b'A'),
-        b'a'..=b'z' => Some(c - b'a' + 26),
-        b'0'..=b'9' => Some(c - b'0' + 52),
-        b'+' => Some(62),
-        b'/' => Some(63),
-        _ => None,
     }
 }
 
@@ -139,7 +132,7 @@ fn scan(text: &str, mut put: impl FnMut(u8) -> bool) -> Result<usize, IconProble
 }
 
 /// What the icon text is: its kind and its decoded size, from one pass over the text and no allocation but the first bytes.
-pub fn inspect(text: &str) -> Result<IconInfo, IconProblem> {
+pub(super) fn inspect(text: &str) -> Result<IconInfo, IconProblem> {
     let mut head: Vec<u8> = Vec::with_capacity(48);
     let bytes = scan(text, |b| {
         head.push(b);
@@ -149,7 +142,7 @@ pub fn inspect(text: &str) -> Result<IconInfo, IconProblem> {
 }
 
 /// The icon's bytes, for a window that draws it.
-pub fn decode(text: &str) -> Result<(IconFormat, Vec<u8>), IconProblem> {
+pub(super) fn decode(text: &str) -> Result<(IconFormat, Vec<u8>), IconProblem> {
     // Checked first, so that the buffer is reserved only for an icon that is within the cap.
     let info = inspect(text)?;
     let mut out: Vec<u8> = Vec::new();
@@ -162,29 +155,10 @@ pub fn decode(text: &str) -> Result<(IconFormat, Vec<u8>), IconProblem> {
 }
 
 /// The text without its white space, as it is answered.
-pub fn compact(text: &str) -> String {
+pub(crate) fn compact(text: &str) -> String {
     text.chars().filter(|c| !matches!(c, ' ' | '\t' | '\r' | '\n')).collect()
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-    use super::*;
-        let enc = |bytes: &[u8]| {
-            const A: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-            let mut s = String::new();
-            for c in bytes.chunks(3) {
-                let n = (u32::from(c[0]) << 16) | (u32::from(*c.get(1).unwrap_or(&0)) << 8) | u32::from(*c.get(2).unwrap_or(&0));
-                for k in 0..4 {
-                    s.push(if k <= c.len() { A[((n >> (18 - 6 * k)) & 63) as usize] as char } else { '=' });
-                }
-            }
-            s
-        };
-        assert_eq!(inspect(&enc(&png)).unwrap(), IconInfo { format: IconFormat::Png, bytes: 8 });
-        assert_eq!(inspect(&enc(&[0, 0, 1, 0, 1, 0])).unwrap().format, IconFormat::Ico);
-        assert_eq!(inspect(&enc(b"BM12")).unwrap().format, IconFormat::Bmp);
-        assert_eq!(inspect(&enc(b"plain")).unwrap().format, IconFormat::Unknown);
-        assert_eq!(inspect(&enc(&emf)).unwrap().format, IconFormat::Emf);
-}
+#[path = "../../../../../unit-tests/crates/engine/src/stencil/store/icon/tests.rs"]
+mod tests;

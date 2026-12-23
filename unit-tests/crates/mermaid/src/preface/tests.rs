@@ -1,5 +1,4 @@
 use super::{Preface, Source};
-use crate::error::Refusal;
 use crate::notes::{Notes, class};
 
 fn lines(text: &str) -> Vec<(String, u32)> {
@@ -41,5 +40,4 @@ fn directives_go_over_lines_and_the_rest_of_their_line_stays() {
     let text = "%%{init: {\"theme\":\"dark\"}}%%\n%%{\n  initialize: {\n}\n}%% graph LR\nA\n  %%{ wrap }%%%%{x}%%\nB";
     assert_eq!(lines(text), [(" graph LR".to_owned(), 5), ("A".to_owned(), 6), ("B".to_owned(), 8)]);
     assert_eq!(cases(text, class::DIRECTIVE_IGNORED), ["init", "initialize", "wrap", "x"]);
-}
 }

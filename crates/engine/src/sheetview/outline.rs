@@ -1,26 +1,30 @@
-//! The outline of a sheet (design 6): the sections it shows in the window's order, and for each the keys of its rows and the number of its lines, found by
-//! one walk of the sheet's sections and rows and of the sheets it inherits from, with **no cell worked out or resolved**.
+//! The outline of a sheet (`docs/commands/sheet.md` "Lines"): the sections it shows in the window's order, and for each the keys
+//! of its rows and the number of its lines, with **no cell worked out or resolved**.
 //!
-//! **Lines.** A section is laid out in lines, as the window paints it: a **header** line, for a Geometry section its five own cells as **cell** lines, a line of column
-//! **titles** (a section of rows), one line a **row**, and when a section is too long to list a last **note** line saying how many rows are not listed. A display group is a header
-//! line and one cell line a cell. The lines of the sheet are numbered from 0 through its sections in order, and [`line_at`] finds the section of a line by a binary search of the
-//! sections' first lines.
-//!
-//! **Budgets** (design 6). At most [`MAX_OUTLINE_LINES`](super::MAX_OUTLINE_LINES) lines are listed: a section past that lists the rows that fit and a note line, and a section
-//! after the budget is spent lists none and says how many it holds (counted without a merge). The row keys held are those of the lines, 24 bytes each at most, so 24 MiB at the
-//! most. The outline costs the sections and rows of the sheet and of each sheet it inherits from, once ([`Counts`]): the model's own walk (`Resolver::effective_row_keys`)
-//! visits each row of each layer once.
-//!
-//! **Which sections** are those of `show.rs` and **in the order** of (`DISPLAY_ORDER` of `diacraft-doc`, the window's own order, of the
-//! window's spec): the sections of the table in the table's order, a Geometry section by `IX`, then any section the sheet holds that the table does not list, by name, then **Other
-//! Cells**: the cells directly under the sheet that no display group lists.
+//! **Lines.** A section is a **header** line, for a Geometry section its five own cells as **cell** lines, a line of column **titles** (a section of
+//! rows), a **row** line a row, and a last **note** line when it is too long to list. A display group is a header line and one cell line a cell.
+//! Lines are numbered from 0 through the sections, and [`line_at`] finds a line's section by a binary search of their first lines. **Budgets.** At
+//! most [`MAX_OUTLINE_LINES`](super::MAX_OUTLINE_LINES) lines are listed: a section past that lists the rows that fit and a note line, and one after
+//! lists none and says how many it holds. A row key held is 24 bytes at most, and the walk visits each row of each sheet once ([`Counts`],
+//! `Resolver::effective_row_keys`). The sections are those the window shows (`show.rs`) in the window's order (`DISPLAY_ORDER`, its
+//! spec), then any other the sheet holds, by name, then **Other Cells**.
+
+mod options;
+mod planned;
+mod section_info;
+mod view_error;
+
+pub use options::Options;
+pub use section_info::{SectionInfo, Slot};
+pub use view_error::ViewError;
+
+use self::planned::Planned;
 
 use std::collections::HashSet;
 
 use diacraft_doc::{DISPLAY_ORDER, DisplaySection, Resolver, RowKey, SectionKey, SectionKind, SheetKind, SheetRef, display_group, section_spelling};
 use diacraft_sort::SharedSort as _;
 
-use super::MAX_OUTLINE_LINES;
 use super::show::{Facts, group_shown};
 
 /// The most columns a section of rows gets beyond the cells the table lists for it.
@@ -58,9 +62,6 @@ struct Scope<'r, 'd> {
     max_lines: u64,
 }
 
-/// What an outline plans for a section before it looks at its rows.
-enum Planned {
-    fn names(&self) -> (String, String) {
 impl Outline {
     /// The outline of `sheet` in the document `res` reads. `Err` when the sheet is not there, or a section asked for is not shown.
     pub fn build(res: &Resolver<'_>, sheet: &SheetRef, options: &Options) -> Result<Outline, ViewError> {
@@ -317,12 +318,5 @@ fn has_own_cells(res: &Resolver<'_>, sheet: &SheetRef, key: &SectionKey) -> bool
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-        assert_eq!(
-            (section.at(0), section.at(1), section.at(2), section.at(3)),
-            (Some(Slot::Header), Some(Slot::Cell(0)), Some(Slot::Cell(1)), None)
-        );
-    }
-}
+#[path = "../../../../unit-tests/crates/engine/src/sheetview/outline/tests.rs"]
+mod tests;

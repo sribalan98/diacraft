@@ -1,19 +1,11 @@
-//! The face a run is shown in (gap U21): what the window's Font box and `shape.formatting` name for a run's text.
+//! The face a run is shown in: what the window's Font box and `shape.formatting` name for a run's text (`docs/commands/format.md`).
 //!
-//! Our rule. The name is the one the renderer sets the run in:
-//! `diacraft_render::FaceReader::named_font` reads it by the function the renderer's own layout uses (the `Font` cell of the run's `Character` row
-//! through the shape, its master and the style chain; the theme's font where the cell holds the marker), so the two cannot read different cells.
-//! The name is **the document's or the theme's, as written**: Calibri stays Calibri where Carlito draws it (keeps the cell and the font
-//! table as they are). When no cell names a face (a `Font` of 0 or empty names none, whatever the root style, the font table or the theme holds),
-//! the renderer draws the font database's default for an unnamed run (`FontDb::resolve("")`) and this names that face's
-//! family (`FontDb::default_family`), which depends on the faces the machine has: it is the name of what is drawn, since nothing in the document
-//! names one.
-//!
-//! **Which database.** The default is the database's, and the renderer's database is the application's. The query asks the database the application
-//! shared with the engine (`measure::set_measure_fonts`, `start_system_fonts`: the one its renderer draws in) **if it is in hand, and never waits for
-//! it**: the window reads this in its frame, and the scan of the machine's faces can take seconds. While the scan is going, or when nothing is shared
-//! (a library, a test, the control channel without a window), it asks the bundled faces, the same on every machine. A caller that has the renderer's
-//! database asks [`look_of_in`](super::look_of_in) with it, and a view of the window that was read before the scan ended is read again when it has.
+//! The name is the one the renderer sets the run in, read by the function its own layout uses (`diacraft_render::FaceReader::named_font`), so the two
+//! cannot read different cells, and it is **the document's or the theme's, as written**. Where no cell names a face it is the family of the
+//! font database's default (`FontDb::default_family`), which depends on the faces the machine has. The database is the one the application shared
+//! with the engine (`measure::set_measure_fonts`, `start_system_fonts`) **if it is in hand, and never waited for**: the window reads this in its
+//! frame, and the scan of the machine's faces can take seconds. While the scan is going, or when nothing is shared (a library, a test, the control
+//! channel without a window), the bundled faces answer. A caller that has the renderer's database asks [`look_of_in`](super::look_of_in) with it.
 
 use std::cell::OnceCell;
 use std::sync::{Arc, OnceLock};
@@ -21,7 +13,6 @@ use std::sync::{Arc, OnceLock};
 use diacraft_doc::ShapeRef;
 use diacraft_fonts::FontDb;
 
-/// The faces `shape.formatting` names a default from: the application's shared database when it is in hand, else the bundled faces, built once.
 /// The face names of the runs of one document, as the window shows them.
 pub(super) struct Faces<'r> {
     named: &'r dyn Fn(&ShapeRef, u32) -> Option<String>,
@@ -42,13 +33,14 @@ impl<'r> Faces<'r> {
     }
 
     fn default_name(&self) -> Option<String> {
-        #[cfg(test)]
-        super::counts::default_looked_up();
+        crate::tally::core::default_looked_up();
         self.fonts.default_family()
     }
+}
+
+/// The faces `shape.formatting` names a default from: the application's shared database when it is in hand, else the bundled faces, built once. A
+/// view of the window that was read before the scan ended is read again when it has.
 pub(super) fn query_fonts() -> Arc<FontDb> {
     static BUNDLED: OnceLock<Arc<FontDb>> = OnceLock::new();
     crate::measure::measure_fonts_now().unwrap_or_else(|| Arc::clone(BUNDLED.get_or_init(|| Arc::new(FontDb::bundled()))))
-}
-
 }

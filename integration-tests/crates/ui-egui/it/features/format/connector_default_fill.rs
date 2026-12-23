@@ -1,13 +1,13 @@
-//! The owner's ruling of 2026-11-26: a connector DiaCraft makes has No Fill, so a hollow end stays see-through on a coloured box until a person picks a fill colour, and
+//! A connector DiaCraft makes has No Fill, so a hollow end stays see-through on a coloured box until a person picks a fill colour, and
 //! Home > Fill then colours its inside. Each way a person makes a connector in the window is driven by the pointer as a person would: the Connector tool, a drag that starts at a shape's
 //! connection point, AutoConnect's arrow clicked and dragged. What is checked is the document the commands made and the picture the renderer makes of it.
 
 use egui::Modifiers;
 use serde_json::json;
 
-use crate::autoconnect::{arrow, glide, glued, rest_at, show_arrows};
-use crate::connector_fill::{hit, look, page_id, pick_swatch, pixel};
-use crate::editing::{at, drag_with, edit_window, shape_ids, three_shapes};
+use crate::edit::autoconnect::autoconnect::{arrow, glide, glued, rest_at, show_arrows};
+use crate::edit::text::editing::{at, drag_with, edit_window, shape_ids, three_shapes};
+use crate::features::format::connector_fill::{hit, look, page_id, pick_swatch, pixel};
 use crate::support::{Rest, Window, button, click, run_command};
 
 const BLUE: [u8; 3] = [0x33, 0x66, 0xCC];
@@ -88,7 +88,7 @@ fn a_connector_dragged_from_a_connection_point_has_no_fill_and_home_fill_colours
 fn a_connector_autoconnect_makes_has_no_fill_by_a_click_and_by_a_drag() {
     // A click on an arrow with no neighbour makes a copy of the shape beside it and joins it (the copy keeps the shape's blue).
     let mut w = edit_window([1100.0, 800.0]);
-    let a = crate::autoconnect::rectangle_at(&mut w, 4.0, 4.0);
+    let a = crate::edit::autoconnect::autoconnect::rectangle_at(&mut w, 4.0, 4.0);
     let page = page_id(&w);
     w.state_mut().execute("shape.format", &json!({"ids": [a], "fill": "#3366CC", "page": page})).unwrap();
     w.rest();
@@ -104,8 +104,8 @@ fn a_connector_autoconnect_makes_has_no_fill_by_a_click_and_by_a_drag() {
     assert_no_fill_then_fill_it(&mut w, connector, "an AutoConnect arrow clicked");
     // A drag from an arrow onto another shape joins the two.
     let mut w = edit_window([1100.0, 800.0]);
-    let a = crate::autoconnect::rectangle_at(&mut w, 3.0, 4.0);
-    let c = crate::autoconnect::rectangle_at(&mut w, 7.0, 7.0);
+    let a = crate::edit::autoconnect::autoconnect::rectangle_at(&mut w, 3.0, 4.0);
+    let c = crate::edit::autoconnect::autoconnect::rectangle_at(&mut w, 7.0, 7.0);
     let page = page_id(&w);
     w.state_mut().execute("shape.format", &json!({"ids": [a, c], "fill": "#3366CC", "page": page})).unwrap();
     w.rest();

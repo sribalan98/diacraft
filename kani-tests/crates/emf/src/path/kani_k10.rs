@@ -1,6 +1,4 @@
-//! Kani proofs of group K10 of the 0.2.6-code Kani survey (task), beside the functions of the parent module; written by that group.
-//!
-//! **The exact geometry of a line's outline**: twice the signed area of a figure of whole twips ([`area2`], which picks the
+//! Kani proofs of the exact geometry of a line's outline: twice the signed area of a figure of whole twips ([`area2`], which picks the
 //! direction every figure of an outline is written in) and whether three points lie on one straight line ([`collinear`], which drops the
 //! points that add nothing). Both work in `i128` on `i32` points.
 

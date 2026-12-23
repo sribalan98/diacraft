@@ -95,3 +95,15 @@ fn a_layer_colour_goes_over_a_shape_on_exactly_that_one_layer() {
     assert!(pic.is_red(2.4, 1.4), "on two layers: the shape's own fill");
     assert!(pic.is_dark(2.0, 1.4), "and its own line");
 }
+
+#[test]
+fn a_layer_named_twice_in_a_shapes_list_is_one_layer_and_gives_its_colour() {
+    // The list is a set. A shape on exactly one layer takes the colour of the layer, however often its list names it.
+    let mut p = layer_row(page(4.0, 4.0), 0, "1");
+    p = p.row_cell("Layer", None, RowKey::Ix(0), "Color", "#FF0000").row_cell("Layer", None, RowKey::Ix(0), "ColorTrans", "0");
+    let lined = |layers: &str, x: f64| on(layers, x, "#0000FF").cell("LineColor", "#000000").cell("LineWeight", "0.06");
+    let p = p.shape(lined("0", 1.0)).shape(lined("0;0", 2.0));
+    let pic = draw(&base().page(1, p).build());
+    assert!(pic.is_red(1.0, 1.4), "the line of a shape that names it once: {:?}", pic.at(1.0, 1.4));
+    assert!(pic.is_red(2.0, 1.4), "the line of a shape that names it twice: {:?}", pic.at(2.0, 1.4));
+}

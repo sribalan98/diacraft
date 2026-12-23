@@ -1,4 +1,4 @@
-//! The cells that read other pages (the rest of gap F40): **a command that changes the pages themselves** (a page renamed, added, copied, deleted or moved) works out the cells whose
+//! The cells that read other pages: **a command that changes the pages themselves** (a page renamed, added, copied, deleted or moved) works out the cells whose
 //! formulas name a page; **a formula a master, a style or the document's sheet holds** is listed with the others, and an instance that inherits one follows it; **a formula that reads at run time**
 //! (`EVALTEXT`) is worked out after a change to any other page; and **the connectors glued to a shape that another page moved are routed again** whatever command made the change.
 //!
@@ -15,10 +15,12 @@ use diacraft_engine::Session;
 use diacraft_testkit::build::{DocBuilder, MasterBuilder, PageBuilder, ShapeBuilder, StyleBuilder};
 use serde_json::{Value, json};
 
-use crate::native_common::Dir;
-use crate::sheet_cross_pages::{session_of, settled, sheet_of};
+use crate::sheetview::sheet_cross_pages::{session_of, settled, sheet_of};
+use crate::support::native_common::Dir;
 use crate::{blank_session, check_session, run, snapshot};
 
+#[macro_use]
+mod timed_twin_macro {
     /// A timed twin of a counted case: `#[ignore]`d, and run by hand on a quiet machine (`--ignored --nocapture`).
     macro_rules! timed_twin {
         ($name:ident, $seconds:expr, $case:ident) => {
@@ -33,7 +35,12 @@ use crate::{blank_session, check_session, run, snapshot};
             }
         };
     }
-pub(crate) use timed_twin;
+
+    pub(crate) use timed_twin;
+}
+
+pub(crate) use timed_twin_macro::timed_twin;
+
 // ---- 256 pages, counted ------------------------------------------------------------------------------------------------------------------------
 
 pub(crate) const PAGES: u32 = 256;
@@ -170,18 +177,58 @@ fn deleting_a_page_works_out_the_cells_that_name_it() {
     });
 }
 
-/// A move that renumbers renames the pages that have a default name, and the name a formula gives finds another page: the first page of the list that has the name is the one found.
+/// A move that renumbers renames the pages that have a default name, and the name a formula gives finds another page: the first page of the list that has the name is the one found. Neither
+/// numbered page has a `NameU`, as in a file that gives none, so the formula goes by the `Name`. A page with a `NameU` keeps its formula
+/// (`moving_a_page_with_renumbering_leaves_a_formula_on_the_page_whose_name_u_it_gives`).
 #[test]
 fn moving_a_page_with_renumbering_works_out_the_cells_that_name_a_page_by_a_number_it_took() {
-    let doc = DocBuilder::new()
+    let mut doc = DocBuilder::new()
         .page(1, PageBuilder::new().shape(ShapeBuilder::new(10).cell("Width", "3")))
         .page(2, PageBuilder::new().shape(ShapeBuilder::new(10).cell("Width", "4")))
         .page(3, PageBuilder::new().name("Reader").shape(ShapeBuilder::new(10).formula("Width", "Pages[Page-1]!Sheet.10!Width", "3")))
         .build();
+    for at in [0, 1] {
+        Arc::make_mut(doc.pages.get_mut(at).unwrap()).name_u = None;
+    }
     let mut s = session_of(doc);
     exact(&mut s, "page.move", json!({"id": 2, "to": 0, "renumber": true}), |s| {
         assert_eq!(value(s, 3, 10, "Width"), json!(4.0), "page 2 is the first of the list now, and is called Page-1");
     });
+}
+
+/// A formula names a page by its `NameU` before any page's `Name`: a move that renumbers gives another page that `Name`, and the formula keeps its page.
+#[test]
+fn moving_a_page_with_renumbering_leaves_a_formula_on_the_page_whose_name_u_it_gives() {
+    let doc = DocBuilder::new()
+        .page(1, PageBuilder::new().shape(ShapeBuilder::new(10).cell("Width", "3")))
+        .page(2, PageBuilder::new().shape(ShapeBuilder::new(10).cell("Width", "4")))
+        .page(3, PageBuilder::new().shape(ShapeBuilder::new(10).cell("Width", "5")))
+        .page(4, PageBuilder::new().name("Reader").shape(ShapeBuilder::new(10).formula("Width", "Pages[Page-2]!Sheet.10!Width", "4")))
+        .build();
+    let mut s = session_of(doc);
+    exact(&mut s, "page.move", json!({"id": 2, "to": 2, "renumber": true}), |s| {
+        assert_eq!(value(s, 4, 10, "Width"), json!(4.0), "page 3 is called Page-2 now, and page 2 keeps the `NameU` Page-2");
+    });
+}
+
+/// A file another program wrote may give two pages one `NameU`. The first of them in the list is found, though an earlier page has the text as its `Name`, and a move that puts the other first works
+/// the formula out again.
+#[test]
+fn moving_one_of_two_pages_of_one_name_u_works_out_the_formula_that_gives_it() {
+    let mut doc = DocBuilder::new()
+        .page(1, PageBuilder::new().name("Plan").shape(ShapeBuilder::new(10).cell("Width", "3")))
+        .page(2, PageBuilder::new().name("Board").shape(ShapeBuilder::new(10).cell("Width", "4")))
+        .page(3, PageBuilder::new().name("Desk").shape(ShapeBuilder::new(10).cell("Width", "5")))
+        .page(4, PageBuilder::new().name("Reader").shape(ShapeBuilder::new(10).formula("Width", "Pages[Plan]!Sheet.10!Width", "4")))
+        .build();
+    Arc::make_mut(doc.pages.get_mut(0).unwrap()).name_u = Some(Arc::from("Site-1"));
+    for at in [1, 2] {
+        Arc::make_mut(doc.pages.get_mut(at).unwrap()).name_u = Some(Arc::from("Plan"));
+    }
+    let mut s = session_of(doc);
+    run(&mut s, "page.move", json!({"id": 3, "to": 1}));
+    assert_eq!(value(&mut s, 4, 10, "Width"), json!(5.0), "page 3 is the first of the two now");
+    settled(s.document().unwrap());
 }
 
 /// A formula that reads the list of pages (`PAGENAME()`, `PAGENUMBER()`, `PAGECOUNT()`) names no page, and is worked out after a change to the list.
@@ -367,7 +414,6 @@ pub(crate) fn counted(s: &mut Session, id: &str, params: Value) -> (Value, Cost)
     let answer = run(s, id, params);
     (answer, Cost { steps: work::steps(), commits: work::commits() })
 }
-
 
 /// 256 pages called "Pg1" to "Pg256" by `Name` and "N1" to "N256" by `NameU`: shape 10 of each page after the first reads that of the page before it **by its name**. Page 257, "Decoy" by
 /// its `NameU` and "Pg99" by its `Name`, comes after the others and holds a width of 1000: the page the name Pg99 finds once page 99 is renamed.

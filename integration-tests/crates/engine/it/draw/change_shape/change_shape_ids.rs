@@ -1,5 +1,5 @@
-//! Change Shape gives the result a new `ID` (census answer (a) and (g), vector V20),
-//! and what reached the old shape by its `ID` reaches the new one (the project rule until the rest of is read): the glue of connectors, the formulas that name
+//! Change Shape gives the result a new `ID` (vector V20),
+//! and what reached the old shape by its `ID` reaches the new one (the project rule): the glue of connectors, the formulas that name
 //! it on its page and through `Pages[...]`, the ties of containers, lists and callouts, and the anchors of comments. One undo gives everything back.
 
 use std::sync::Arc;
@@ -8,7 +8,7 @@ use diacraft_doc::{Cell, CellAddr, Document, FormulaSlot, Owner, RowKey, SheetRe
 use diacraft_engine::Session;
 use serde_json::{Value as Json, json};
 
-use crate::edit::{doc, drop_shape, num};
+use crate::draw::shapes::edit::{doc, drop_shape, num};
 use crate::{blank_session, check_session, run};
 
 fn near(a: f64, b: f64) -> bool {
@@ -110,6 +110,7 @@ fn ties(calls: &[(u32, &[u32])]) -> Cell {
 // ---- V20: the new ID, its place, the answer, the next drop and undo ------------------------------------------------------------------
 
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "the five masters are indexed below five, exact in f64")]
 fn v20_the_changed_shape_takes_the_next_free_id_in_its_place_and_the_next_drop_the_one_after() {
     let mut s = Session::isolated();
     run(&mut s, "file.new", json!({"units": "metric"}));
@@ -147,9 +148,10 @@ fn v20_the_changed_shape_takes_the_next_free_id_in_its_place_and_the_next_drop_t
     assert_eq!(drop_shape(&mut s, "circle", 8.0, 5.0), 8, "an ID given once is not given again");
 }
 
-/// V28 (R31 (h), (a)): three overlapping Rectangles, 3 sent to the back (drawn 3, 1, 2), changed with `ids` [2, 3, 1]: 2 → 4 "Ellipse", 3 → 5 "Ellipse.5", 1 → 6 "Ellipse.6",
+/// V28 (R31 (h)): three overlapping Rectangles, 3 sent to the back (drawn 3, 1, 2), changed with `ids` [2, 3, 1]: 2 → 4 "Ellipse", 3 → 5 "Ellipse.5", 1 → 6 "Ellipse.6",
 /// each with its old text, drawn 5, 6, 4 from the back; one undo gives back 1, 2, 3 drawn 3, 1, 2.
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "the three texts are indexed below three, exact in f64")]
 fn v28_three_shapes_take_new_ids_in_the_order_of_the_selection_and_keep_their_places() {
     let mut s = Session::isolated();
     run(&mut s, "file.new", json!({"units": "metric"}));
@@ -188,9 +190,10 @@ fn several_shapes_take_new_ids_in_the_order_named_and_a_shape_left_as_it_is_keep
     let b = drop_shape(&mut s, "rectangle", 4.0, 2.0);
     let e = drop_shape(&mut s, "ellipse", 6.0, 2.0);
     let c = drop_shape(&mut s, "rectangle", 8.0, 2.0);
-    let line = run(&mut s, "connector.add", json!({"from": {"x": 1.0, "y": 6.0}, "to": {"x": 3.0, "y": 6.0}}))["id"].as_u64().unwrap() as u32;
+    let line = u32::try_from(run(&mut s, "connector.add", json!({"from": {"x": 1.0, "y": 6.0}, "to": {"x": 3.0, "y": 6.0}}))["id"].as_u64().unwrap())
+        .unwrap();
     let top = *order(doc(&s), 1).iter().max().unwrap();
-    // Named bottom first: the order of `ids` decides ((a)), not the order of the drawing.
+    // Named bottom first: the order of `ids` decides, not the order of the drawing.
     let r = run(&mut s, "shape.change", json!({"ids": [a, e, c, line], "master": "ellipse"}));
     assert_eq!(renumbered(&r), [(a, top + 1), (c, top + 2)], "each changed shape takes the next free ID, in the order named: {r}");
     assert_eq!(ids(&r["changed"]), [top + 1, top + 2]);
@@ -206,8 +209,8 @@ fn several_shapes_take_new_ids_in_the_order_named_and_a_shape_left_as_it_is_keep
     check_session(&s).unwrap();
 }
 
-/// V21 (R31 (h), (a)): two Rectangles changed at once take new `ID`s in the order `ids` lists them: [2, 1] gives 2 → 3 "Ellipse" and 1 → 4 "Ellipse.4", as the census's case
-/// gave, and [1, 2] gives 1 → 3 "Ellipse" and 2 → 4 "Ellipse.4"; each keeps its own text, in one undo step.
+/// V21 (R31 (h)): two Rectangles changed at once take new `ID`s in the order `ids` lists them: [2, 1] gives 2 → 3 "Ellipse" and 1 → 4 "Ellipse.4",
+/// and [1, 2] gives 1 → 3 "Ellipse" and 2 → 4 "Ellipse.4"; each keeps its own text, in one undo step.
 #[test]
 fn v21_two_shapes_changed_at_once_take_new_ids_in_the_order_named() {
     for named in [[1_u32, 2], [2, 1]] {
@@ -253,7 +256,9 @@ fn a_connector_glued_at_a_point_and_one_glued_to_the_whole_shape_follow_the_new_
     let mut s = blank_session();
     let a = drop_shape(&mut s, "rectangle", 3.0, 3.0);
     let b = drop_shape(&mut s, "rectangle", 7.0, 3.0);
-    let at_point = run(&mut s, "connector.add", json!({"from": {"id": a, "point": 0}, "to": {"id": b, "point": 0}}))["id"].as_u64().unwrap() as u32;
+    let at_point =
+        u32::try_from(run(&mut s, "connector.add", json!({"from": {"id": a, "point": 0}, "to": {"id": b, "point": 0}}))["id"].as_u64().unwrap())
+            .unwrap();
     // A shape with no connection point is glued to as a whole (`ToPart` 3, `_XFTRIGGER(Sheet.<id>!EventXFMod)`); the new master's points leave that glue as it is.
     let w = drop_shape(&mut s, "rectangle", 3.0, 7.0);
     s.edit("test: no points", |d| {
@@ -269,7 +274,7 @@ fn a_connector_glued_at_a_point_and_one_glued_to_the_whole_shape_follow_the_new_
         Ok(())
     })
     .unwrap();
-    let whole = run(&mut s, "connector.add", json!({"from": {"id": w}, "to": {"id": b, "point": 1}}))["id"].as_u64().unwrap() as u32;
+    let whole = u32::try_from(run(&mut s, "connector.add", json!({"from": {"id": w}, "to": {"id": b, "point": 1}}))["id"].as_u64().unwrap()).unwrap();
     assert!(connects(doc(&s)).iter().any(|c| c.0 == whole && c.2 == w && c.3 == 3), "glued to the whole shape: {:?}", connects(doc(&s)));
     let r = run(&mut s, "shape.change", json!({"ids": [a, w], "master": "ellipse"}));
     let (na, nw) = (now_of(&r, a), now_of(&r, w));
@@ -320,7 +325,8 @@ fn v22_an_end_glued_at_a_point_goes_to_the_new_masters_point_at_the_old_place_an
             diacraft_engine::draw::connection_points(d, 1, id).into_iter().find(|p| near(p.x, x) && near(p.y, y)).map(|p| p.index)
         };
         let from = point_at(doc(&s), a).unwrap_or_else(|| panic!("a rectangle has a point at {share:?}"));
-        let c = run(&mut s, "connector.add", json!({"from": {"id": a, "point": from}, "to": {"id": b}}))["id"].as_u64().unwrap() as u32;
+        let c =
+            u32::try_from(run(&mut s, "connector.add", json!({"from": {"id": a, "point": from}, "to": {"id": b}}))["id"].as_u64().unwrap()).unwrap();
         assert!(connects(doc(&s)).contains(&(c, "EndX".to_owned(), b, 3)), "the end is glued to the whole of shape 2: {:?}", connects(doc(&s)));
         let n = now_of(&run(&mut s, "shape.change", json!({"ids": [a], "master": "ellipse"})), a);
         let d = doc(&s);
@@ -372,7 +378,8 @@ fn v22_an_end_glued_to_the_whole_of_a_drawn_shape_stays_glued_to_the_whole_of_th
         let (x, y) = (num(d, a, "PinX"), num(d, a, "PinY"));
         diacraft_engine::draw::connection_points(d, 1, a).into_iter().find(|p| near(p.x, x) && near(p.y, y)).map(|p| p.index).expect("a middle point")
     };
-    let c = run(&mut s, "connector.add", json!({"from": {"id": a, "point": middle}, "to": {"id": d2}}))["id"].as_u64().unwrap() as u32;
+    let c =
+        u32::try_from(run(&mut s, "connector.add", json!({"from": {"id": a, "point": middle}, "to": {"id": d2}}))["id"].as_u64().unwrap()).unwrap();
     assert!(connects(doc(&s)).contains(&(c, "EndX".to_owned(), d2, 3)), "glued to the whole of the drawn shape: {:?}", connects(doc(&s)));
     let begin = (formula(doc(&s), 1, c, "BeginX"), num(doc(&s), c, "BeginX"), num(doc(&s), c, "BeginY"));
     let n = now_of(&run(&mut s, "shape.change", json!({"ids": [d2], "master": "ellipse"})), d2);
@@ -410,7 +417,8 @@ fn v22_an_end_on_a_rectangle_changed_to_a_triangle_goes_to_its_bottom_right_corn
         diacraft_engine::draw::connection_points(d, 1, id).into_iter().find(|p| near(p.x, x) && near(p.y, y)).map(|p| p.index)
     };
     let from = share_point(doc(&s), rect, (1.0, 0.5)).expect("the Rectangle's point at the middle of its right side");
-    let c = run(&mut s, "connector.add", json!({"from": {"id": rect, "point": from}, "to": {"id": circle}}))["id"].as_u64().unwrap() as u32;
+    let c = u32::try_from(run(&mut s, "connector.add", json!({"from": {"id": rect, "point": from}, "to": {"id": circle}}))["id"].as_u64().unwrap())
+        .unwrap();
     let n = now_of(&run(&mut s, "shape.change", json!({"ids": [rect], "master": "triangle"})), rect);
     let d = doc(&s);
     let corner = share_point(d, n, (1.0, 0.0)).expect("the Triangle's bottom right corner");
@@ -422,7 +430,7 @@ fn v22_an_end_on_a_rectangle_changed_to_a_triangle_goes_to_its_bottom_right_corn
 
 /// V29 (R31 (c)): a Rectangle at its master's 40 × 30 mm changed to Ellipse is 60 × 40 mm, the Ellipse master's; one set to 50 × 20 mm keeps 50 × 20 mm; each keeps its
 /// pin, and its `Width` and `Height` are cells of its own. A Rectangle at its master's size with a connector on its point 2, changed to Triangle, is the Triangle master's size with its
-/// pin at the Rectangle's pin. One turned 30 degrees, changed to Ellipse, is 60 × 40 mm at the same pin and keeps its turn ((b)). One undo gives back each Rectangle.
+/// pin at the Rectangle's pin. One turned 30 degrees, changed to Ellipse, is 60 × 40 mm at the same pin and keeps its turn. One undo gives back each Rectangle.
 #[test]
 fn v29_a_changed_shape_takes_the_new_masters_size_where_it_had_its_old_masters_and_keeps_its_pin() {
     const MM: f64 = 1.0 / 25.4;
@@ -471,7 +479,7 @@ fn v29_a_changed_shape_takes_the_new_masters_size_where_it_had_its_old_masters_a
     let now = pins(d, t);
     assert!(near(was.0, now.0) && near(was.1, now.1), "the Triangle's pin is at the Rectangle's: {was:?} {now:?}");
     assert!(near(num(d, t, "LocPinY"), lock_y), "and its local pin is its master's");
-    // A Rectangle at its master's size turned 30 degrees: the Ellipse master's size, the same pin, and the turn kept ((b)).
+    // A Rectangle at its master's size turned 30 degrees: the Ellipse master's size, the same pin, and the turn kept.
     let turned = drop_shape(&mut s, "rectangle", 6.0, 6.0);
     run(&mut s, "shape.rotate", json!({"ids": [turned], "angle": 30}));
     let (angle, was) = (num(doc(&s), turned, "Angle"), pins(doc(&s), turned));
@@ -495,7 +503,8 @@ fn a_changed_connector_takes_a_new_id_and_stays_glued_at_both_ends() {
     let mut s = blank_session();
     let a = drop_shape(&mut s, "rectangle", 3.0, 3.0);
     let b = drop_shape(&mut s, "rectangle", 7.0, 3.0);
-    let c = run(&mut s, "connector.add", json!({"from": {"id": a, "point": 0}, "to": {"id": b, "point": 1}}))["id"].as_u64().unwrap() as u32;
+    let c = u32::try_from(run(&mut s, "connector.add", json!({"from": {"id": a, "point": 0}, "to": {"id": b, "point": 1}}))["id"].as_u64().unwrap())
+        .unwrap();
     let r = run(&mut s, "shape.change", json!({"ids": [c], "master": "gane-sarson.data-flow"}));
     let [(was, now)] = renumbered(&r)[..] else { panic!("one shape changed: {r}") };
     assert_eq!(was, c);
@@ -538,7 +547,7 @@ fn formulas_naming_the_shape_name_its_new_id_on_its_page_and_one_on_another_page
     assert_eq!(formula(d, 1, b, "Width").as_deref(), Some(format!("Sheet.{n}!Width*2").as_str()));
     assert_eq!(formula(d, 1, b, "PinY").as_deref(), Some(format!("Pages[Page-1]!Sheet.{n}!PinY").as_str()), "a page that names itself");
     assert_eq!(user_formula(d, 1, b, "Said").as_deref(), Some(format!("\"Sheet.{a}!Width\"").as_str()), "a string is kept");
-    // Census answer (c): a formula of another page that named the changed shape through `Pages[...]` becomes the value it had, with no formula and no error.
+    // A formula of another page that named the changed shape through `Pages[...]` becomes the value it had, with no formula and no error.
     assert_eq!(formula(d, 2, c, "Height"), None, "another page's formula is made the constant of its value");
     assert!(near(value(d, 2, c, "Height"), had), "the value it had");
     assert_eq!(
@@ -642,7 +651,7 @@ fn v26_a_comment_is_anchored_to_the_new_shape_follows_it_and_an_undo_anchors_it_
 
 /// V27 (R31 (d)): a fresh metric UML Class (`ID` 1) holds Member 6, Separator 7 and Member.8 8; the Separator changed to Member is item 9, "Member.9",
 /// in the same middle place, 6.35 mm tall and as wide as the list's inside, the last item moves down and the Class grows by what the new item adds (5.35 mm: a 6.35 mm Member for a
-/// 1 mm Separator, the census's 16 px at about 3 px to the millimetre), its top edge where it was, in one undo step.
+/// 1 mm Separator), its top edge where it was, in one undo step.
 #[test]
 fn v27_an_item_of_a_list_changed_takes_its_place_with_a_new_id_at_its_masters_size_and_the_list_is_laid_out_again() {
     const MM: f64 = 1.0 / 25.4;
@@ -699,8 +708,8 @@ fn container_list_and_callout_ties_follow_the_new_id_on_both_sides_in_their_orde
     let mut s = blank_session();
     let a = drop_shape(&mut s, "rectangle", 3.0, 3.0);
     let b = drop_shape(&mut s, "rectangle", 5.0, 3.0);
-    let k = run(&mut s, "container.add", json!({"ids": [a, b]}))["id"].as_u64().unwrap() as u32;
-    let callout = run(&mut s, "callout.insert", json!({"ids": [a]}))["id"].as_u64().unwrap() as u32;
+    let k = u32::try_from(run(&mut s, "container.add", json!({"ids": [a, b]}))["id"].as_u64().unwrap()).unwrap();
+    let callout = u32::try_from(run(&mut s, "callout.insert", json!({"ids": [a]}))["id"].as_u64().unwrap()).unwrap();
     // A plain list (nothing DiaCraft lays out) of x, y and z, with ties on both sides; y is changed, so its place in the middle is kept.
     let x = drop_shape(&mut s, "rectangle", 2.0, 7.0);
     let y = drop_shape(&mut s, "rectangle", 4.0, 7.0);
@@ -740,8 +749,8 @@ fn container_list_and_callout_ties_follow_the_new_id_on_both_sides_in_their_orde
 fn v24_a_containers_membership_and_a_callouts_target_follow_the_new_shape_and_the_callout_keeps_its_own() {
     let mut s = blank_session();
     let rect = drop_shape(&mut s, "rectangle", 4.0, 4.0);
-    let callout = run(&mut s, "callout.insert", json!({"ids": [rect]}))["id"].as_u64().unwrap() as u32;
-    let k = run(&mut s, "container.add", json!({"ids": [rect, callout], "style": "strip"}))["id"].as_u64().unwrap() as u32;
+    let callout = u32::try_from(run(&mut s, "callout.insert", json!({"ids": [rect]}))["id"].as_u64().unwrap()).unwrap();
+    let k = u32::try_from(run(&mut s, "container.add", json!({"ids": [rect, callout], "style": "strip"}))["id"].as_u64().unwrap()).unwrap();
     let members = |s: &mut Session| {
         let mut m = ids(&run(s, "container.info", json!({"ids": [k]}))["containers"][0]["members"]);
         m.sort_unstable();
@@ -824,9 +833,9 @@ fn a_comment_on_the_shape_stays_on_it() {
     let mut s = blank_session();
     let a = drop_shape(&mut s, "rectangle", 3.0, 3.0);
     let other = drop_shape(&mut s, "rectangle", 6.0, 3.0);
-    let note = run(&mut s, "comment.add", json!({"text": "Check this", "id": a}))["comment"]["id"].as_u64().unwrap() as u32;
-    let page_note = run(&mut s, "comment.add", json!({"text": "On the page"}))["comment"]["id"].as_u64().unwrap() as u32;
-    let theirs = run(&mut s, "comment.add", json!({"text": "Not this one", "id": other}))["comment"]["id"].as_u64().unwrap() as u32;
+    let note = u32::try_from(run(&mut s, "comment.add", json!({"text": "Check this", "id": a}))["comment"]["id"].as_u64().unwrap()).unwrap();
+    let page_note = u32::try_from(run(&mut s, "comment.add", json!({"text": "On the page"}))["comment"]["id"].as_u64().unwrap()).unwrap();
+    let theirs = u32::try_from(run(&mut s, "comment.add", json!({"text": "Not this one", "id": other}))["comment"]["id"].as_u64().unwrap()).unwrap();
     let r = run(&mut s, "shape.change", json!({"ids": [a], "master": "ellipse"}));
     let n = renumbered(&r)[0].1;
     let d = doc(&s);

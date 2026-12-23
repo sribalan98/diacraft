@@ -5,7 +5,7 @@ use diacraft_engine::Session;
 use diacraft_engine::draw::data_graphic::offered_fill;
 use serde_json::{Value as Json, json};
 
-use crate::edit::drop_shape;
+use crate::draw::shapes::edit::drop_shape;
 use crate::{blank_session, check_session, run, snapshot};
 
 fn undo_steps(s: &Session) -> usize {
@@ -57,7 +57,7 @@ fn hosts(s: &mut Session) -> Vec<(u32, String, Vec<String>)> {
                 .iter()
                 .map(|i| format!("{}:{}:{}", i["type"].as_str().unwrap(), i["field"].as_str().unwrap(), i["style"].as_str().unwrap_or("")))
                 .collect();
-            (h["shape"].as_u64().unwrap() as u32, name.to_owned(), items)
+            (u32::try_from(h["shape"].as_u64().unwrap()).unwrap(), name.to_owned(), items)
         })
         .collect()
 }

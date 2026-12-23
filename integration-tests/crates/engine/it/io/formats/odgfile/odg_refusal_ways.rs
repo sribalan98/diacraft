@@ -1,12 +1,12 @@
-//! The rest of the review's fixes to the engine's `.odg` path: the way out of a refusal and the warnings at the time of the action
-//! And the behaviours the review's mutants showed no test held (the masters a drop adds, the file's stamp after a save, the stencils an open puts back).
+//! The way out of a refusal and the warnings at the time of the action, and what an `.odg` save and open keep in order: the masters a drop adds, the
+//! file's stamp after a save, the stencils an open puts back.
 
 use diacraft_engine::{EngineError, Session};
 use serde_json::{Value, json};
 
-use crate::odg_build::{Dir, id_of, open_drawing};
-use crate::odg_file::{assert_reopens_as_saved, assert_saves_again_as_no_edit, four, refused, save};
+use crate::io::formats::odgfile::odg_file::{assert_reopens_as_saved, assert_saves_again_as_no_edit, four, refused, save};
 use crate::run;
+use crate::support::odg_build::{Dir, id_of, open_drawing};
 
 fn warnings(answer: &Value) -> Vec<String> {
     answer.get("warnings").and_then(Value::as_array).map(|w| w.iter().filter_map(|t| t.as_str().map(str::to_owned)).collect()).unwrap_or_default()
@@ -18,10 +18,10 @@ fn warnings(answer: &Value) -> Vec<String> {
 #[test]
 fn each_refusal_of_an_odg_save_says_to_undo_the_change_and_the_undo_saves() {
     type Change = Box<dyn Fn(&mut Session)>;
-    // (A dashed line, a triangle, the rounded corners of a shape of the file, a master of one of the new stencils and a curved new connector are no longer among them:
-    // the extension carries a dash and a rounding no attribute says and the connection points of a triangle, the twenty masters of are written, a turned
-    // new shape is written too, and a curved connector is written as cubics. What is left is a change of the outline of a shape of the file to
-    // rows the writer cannot say as a path.)
+    // (A dashed line, a triangle, the rounded corners of a shape of the file, a master of one of the new stencils and a curved new connector are each written: the extension
+    // carries a dash and a rounding no attribute says and the connection points of a triangle, the first twenty masters of the stencil library are
+    // written, a turned new shape is written, and a curved connector is written as cubics. What is left is a change of the outline of a shape of the
+    // file to rows the writer cannot say as a path.)
     let cases: [(&str, Change); 1] = [(
         "an arc in the outline of a shape of the file",
         Box::new(|s| {
@@ -56,42 +56,40 @@ fn each_refusal_of_an_odg_save_says_to_undo_the_change_and_the_undo_saves() {
     }
 }
 
-/// **A shape put back by an undo, with a connector of the file glued to it, is saved with its glue** (it was refused with a redo as the way out, since the undo is the
-/// change and undoing again goes round): deleting both ends of a connector and saving, then undoing the delete, leaves a connector glued to shapes the file no longer holds. The
+/// **A shape put back by an undo, with a connector of the file glued to it, is saved with its glue**: deleting both ends of a connector and saving, then undoing the delete, leaves a connector glued to shapes the file no longer holds. The
 /// save writes the shapes and the glue, the file reads back with the connector glued to both, and the redo and the undo after it save as the drawing the session holds.
 #[test]
 fn a_shape_an_undo_put_back_is_saved_with_the_glue_of_the_connector_of_the_file() {
     let dir = Dir::new();
     let ided = |text: String, id: &str| text.replacen("<draw:custom-shape ", &format!("<draw:custom-shape xml:id=\"{id}\" draw:id=\"{id}\" "), 1);
     let shapes = [
-        ided(crate::odg_build::rect("A", (2.0, 3.0, 4.0, 2.0), ""), "id1"),
-        ided(crate::odg_build::rect("B", (12.0, 3.0, 4.0, 2.0), ""), "id2"),
-        crate::odg_build::glued("K", "id1", "id2", (6.0, 4.0, 12.0, 4.0)),
+        ided(crate::support::odg_build::rect("A", (2.0, 3.0, 4.0, 2.0), ""), "id1"),
+        ided(crate::support::odg_build::rect("B", (12.0, 3.0, 4.0, 2.0), ""), "id2"),
+        crate::support::odg_build::glued("K", "id1", "id2", (6.0, 4.0, 12.0, 4.0)),
     ]
     .concat();
-    let mut s = open_drawing(&dir, &crate::odg_build::Drawing::new().page(&shapes));
+    let mut s = open_drawing(&dir, &crate::support::odg_build::Drawing::new().page(&shapes));
     let (a, b) = (id_of(s.document().unwrap(), 0, "A"), id_of(s.document().unwrap(), 0, "B"));
     run(&mut s, "shape.delete", json!({ "ids": [a, b] }));
-    assert_eq!(crate::odg_file::save(&mut s)["edited"], true);
+    assert_eq!(crate::io::formats::odgfile::odg_file::save(&mut s)["edited"], true);
     run(&mut s, "edit.undo", json!({}));
-    assert_eq!(crate::odg_file::save(&mut s)["edited"], true, "the shapes and the glue come back");
+    assert_eq!(crate::io::formats::odgfile::odg_file::save(&mut s)["edited"], true, "the shapes and the glue come back");
     assert_reopens_as_saved(&dir, &mut s, "a.odg", 0);
     let glued = |s: &Session| s.document().unwrap().pages.get(0).unwrap().connects.len();
     assert_eq!(glued(&s), 2, "the connector is glued at both ends");
     // The redo is the drawing with the shapes gone, and the undo after it the drawing with them: each saves as the session holds it.
     run(&mut s, "edit.redo", json!({}));
-    assert_eq!(crate::odg_file::save(&mut s)["edited"], true);
+    assert_eq!(crate::io::formats::odgfile::odg_file::save(&mut s)["edited"], true);
     assert_eq!(glued(&s), 0);
     assert_reopens_as_saved(&dir, &mut s, "a.odg", 0);
     run(&mut s, "edit.undo", json!({}));
-    assert_eq!(crate::odg_file::save(&mut s)["edited"], true);
+    assert_eq!(crate::io::formats::odgfile::odg_file::save(&mut s)["edited"], true);
     assert_eq!(glued(&s), 2);
     assert_reopens_as_saved(&dir, &mut s, "a.odg", 0);
 }
 
-/// **Nothing warns at the time it is made any more** (warned of a curved connector while the save refused it; writes it as cubics): a
-/// shape the writer writes (every master of the built-in stencils), a straight connector and a curved one on an `.odg`, and a drawing that is not an `.odg`, get no
-/// warning, and the drawing saves.
+/// **Nothing warns at the time it is made**: a shape the writer writes (every master of the built-in stencils), a straight connector and a curved one
+/// on an `.odg`, and a drawing that is not an `.odg`, get no warning, and the drawing saves.
 #[test]
 fn a_curved_connector_does_not_warn_when_it_is_made_and_is_saved() {
     let dir = Dir::new();
@@ -118,10 +116,9 @@ fn a_curved_connector_does_not_warn_when_it_is_made_and_is_saved() {
     assert_saves_again_as_no_edit(&dir, &mut s, "a.odg");
 }
 
-/// **The page's connector style is saved** (before it, the page's own cells were not written and the save was refused for them): `connector.style` with no `ids`
-/// changes the page's own cells, which DiaCraft's document file carries. The answer says nothing of the page, for straight, right-angled and curved (which warned until
-///); the drawing saves, reads back and saves again as no edit; a style on connectors by `ids`, a style that changes nothing and a drawing that is not an `.odg` say
-/// nothing.
+/// **The page's connector style is saved**: `connector.style` with no `ids` changes the page's own cells, which DiaCraft's document file carries. The
+/// answer says nothing of the page, for straight, right-angled and curved; the drawing saves, reads back and saves again as no edit; a style on
+/// connectors by `ids`, a style that changes nothing and a drawing that is not an `.odg` say nothing.
 #[test]
 fn setting_the_pages_connector_style_on_an_odg_is_saved_in_the_document_file() {
     let dir = Dir::new();
@@ -154,8 +151,7 @@ fn setting_the_pages_connector_style_on_an_odg_is_saved_in_the_document_file() {
     assert!(warnings(&style).is_empty(), "{style}");
 }
 
-/// The masters a drop adds to the document are not the file's, and the copy leaves them out **whether or not a shape was flattened** (the review's mutant M3 kept
-/// them on the path where nothing is to be flattened, and the writer refused a changed list of masters): a shape dropped, saved and deleted, then saved again
+/// The masters a drop adds to the document are not the file's, and the copy leaves them out **whether or not a shape was flattened**: a shape dropped, saved and deleted, then saved again
 /// with nothing flattened and a master in the document.
 #[test]
 fn the_masters_a_drop_added_are_left_out_of_the_copy_when_nothing_is_flattened() {
@@ -171,20 +167,19 @@ fn the_masters_a_drop_added_are_left_out_of_the_copy_when_nothing_is_flattened()
     assert_saves_again_as_no_edit(&dir, &mut s, "a.odg");
 }
 
-/// The file the engine wrote is the file it holds, as it looked when written (the review's mutant M4: a save that kept no stamp let a change made on the disk
-/// after the save go unnoticed, and the next save replaced it): after a save, the file is changed by something else, the drawing is edited, and the save is
+/// The file the engine wrote is the file it holds, as it looked when written: after a save, the file is changed by something else, the drawing is edited, and the save is
 /// refused as `ChangedOnDisk`, and made with `force`.
 #[test]
 fn a_file_changed_on_the_disk_after_a_save_is_not_replaced_without_force() {
     let dir = Dir::new();
     let mut s = open_drawing(&dir, &four());
-    crate::odg_file::shift(&mut s, "A", 0.5, 0.0);
+    crate::io::formats::odgfile::odg_file::shift(&mut s, "A", 0.5, 0.0);
     save(&mut s);
     // Something else writes the file: another drawing, of another size.
     let other = four().page("").bytes();
     assert_ne!(other.len(), dir.read("a.odg").len());
     dir.write("a.odg", &other);
-    crate::odg_file::shift(&mut s, "A", 0.5, 0.0);
+    crate::io::formats::odgfile::odg_file::shift(&mut s, "A", 0.5, 0.0);
     match s.execute("file.save", &json!({})) {
         Err(EngineError::ChangedOnDisk { .. }) => {}
         other => panic!("the file that changed after the save was replaced, or refused another way: {other:?}"),
@@ -195,8 +190,7 @@ fn a_file_changed_on_the_disk_after_a_save_is_not_replaced_without_force() {
     assert_reopens_as_saved(&dir, &mut s, "a.odg", 0);
 }
 
-/// **An open puts the built-in stencils back** (the review's mutant M5: `open_odg` did not, so a drawing opened after a template had that template's stencils, in
-/// its order): the Basic Flowchart template opens the flowchart stencil first, and an `.odg` opened after it has them as a drawing has them, Basic Shapes first.
+/// **An open puts the built-in stencils back**: the Basic Flowchart template opens the flowchart stencil first, and an `.odg` opened after it has them as a drawing has them, Basic Shapes first.
 #[test]
 fn opening_an_odg_after_a_template_has_the_built_in_stencils_as_a_drawing_has_them() {
     let mut s = Session::isolated();
@@ -216,17 +210,18 @@ fn opening_an_odg_after_a_template_has_the_built_in_stencils_as_a_drawing_has_th
 fn a_vsdx_drawing_called_odg_is_refused_by_file_save_as_a_failure_with_a_way_out_and_by_save_as_as_a_bad_name() {
     use diacraft_testkit::package::{PageSpec, VsdxBuilder, shape};
     let dir = Dir::new();
-    let vsdx = VsdxBuilder::new().page(PageSpec::new(1, "First").shapes(&shape(5, r#"<Cell N="Width" V="2.50"/>"#))).build();
-    let mut s = crate::odg_build::open_bytes_in(&dir, "v.odg", &vsdx);
+    let vsdx =
+        VsdxBuilder::new().page(PageSpec::new(1, "First").shapes(&shape(5, r#"<Cell N="Width" V="2.50"/>"#))).page(PageSpec::new(2, "First")).build();
+    let mut s = crate::support::odg_build::open_bytes_in(&dir, "v.odg", &vsdx);
     match s.execute("file.save", &json!({})) {
         Err(EngineError::Failed { msg, .. }) => assert!(msg.contains("use file.save_as") && msg.contains(".vsdx"), "{msg}"),
         other => panic!("file.save of a VSDX drawing called v.odg was not a failure: {other:?}"),
     }
-    // `file.save_as` names a type: a VSDX drawing saved as an `.odg` is a save across the formats, written, or refused by what the drawing holds in words (this one has a
-    // first page with no size), and a name that is no type is a bad parameter.
+    // `file.save_as` names a type: a VSDX drawing saved as an `.odg` is a save across the formats, written, or refused by what the drawing holds in words (this one has two
+    // pages of one name), and a name that is no type is a bad parameter.
     match s.execute("file.save_as", &json!({ "path": dir.path("w.odg") })) {
-        Err(EngineError::Failed { msg, .. }) => assert!(msg.contains("first page") && msg.contains("Nothing was written"), "{msg}"),
-        other => panic!("file.save_as of a drawing with a first page of no size as an .odg was not refused in words: {other:?}"),
+        Err(EngineError::Failed { msg, .. }) => assert!(msg.contains("two pages under one name") && msg.contains("Nothing was written"), "{msg}"),
+        other => panic!("file.save_as of a drawing with two pages of one name as an .odg was not refused in words: {other:?}"),
     }
     match s.execute("file.save_as", &json!({ "path": dir.path("w.txt") })) {
         Err(EngineError::BadParams { .. }) => {}
@@ -258,7 +253,7 @@ fn the_type_of_the_file_a_drawing_has_is_the_type_it_was_read_as_or_last_saved_a
     }
     // An `.odg` saved as an `.odg` is still one.
     let mut odg = open_drawing(&dir, &four());
-    crate::odg_file::shift(&mut odg, "A", 0.5, 0.0);
+    crate::io::formats::odgfile::odg_file::shift(&mut odg, "A", 0.5, 0.0);
     save(&mut odg);
     assert_eq!(odg.source().and_then(|f| f.extension()), Some("odg"));
 }

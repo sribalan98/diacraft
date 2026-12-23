@@ -1,16 +1,22 @@
-//! **Raised bed gardens**: what the engine does with the plants and beds of a drawing beyond their
-//! drawing and data. A shape is a part of the garden by the word its `User.DiaCraftPart` row holds (`plant`, `bed`, `planting-key`), whatever its master.
+//! **Raised bed gardens**: what the engine does with the plants and beds of a
+//! drawing beyond their drawing and data. A shape is a part of the garden by the word its `User.DiaCraftPart` row holds (`plant`, `bed`,
+//! `planting-key`), whatever its master.
 //!
-//! The rules follow an edit ([`follow`], called by `Session::edit_if` on the copy of the drawing the edit made), so that their writes are in the edit's one undo step, and a drop, a move,
-//! a paste, a duplicate and a Shape Data edit all go through them. They run on a page the edit changed a part of, or whose drawing scale it changed, and write only what differs:
-//!
-//! * `varieties`: the plants of a page of one name share their data and tint, and [`varieties_of`] lists them for the Planting Key.
-//! * `blocks`: a repeated block keeps its plants, loses the one moved or renamed by hand, and is laid out again when the spacing changes unless it would leave its bed.
-//! * `frames`: a plant or bed whose size came from another format as numbers follows its data again.
-//! * `dates`: the expected dates stand under each plant that is at least 36 pt wide on paper.
-//! * `repeat`: `garden.repeat`.
-//!
-//! [`key`] and [`art`] are the Planting Key's.
+//! The rules follow an edit (`follow`, called by `Session::edit_if` on the copy of the drawing the edit made), so that their writes are in the edit's
+//! one undo step, and a drop, a move, a paste, a duplicate and a Shape Data edit all go through them. They run on a page the edit changed a part of,
+//! or whose drawing scale it changed, and write only what differs: `varieties` ([`varieties_of`] lists them for the Planting Key), `blocks`,
+//! `frames` and `dates`. `repeat` is `garden.repeat`, and [`key`] and [`art`] are the
+//! Planting Key's.
+
+pub mod art;
+pub mod key;
+
+mod blocks;
+mod dates;
+mod frames;
+mod parts;
+mod repeat;
+mod varieties;
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -22,24 +28,13 @@ use serde::Serialize;
 use crate::draw::{Problem, Reader, require_shape_indexed, route_recalculated, shape_mut, units_per_inch};
 use crate::schedule::parts::{Writes, prop, user};
 use crate::session::Followed;
-
-pub mod art;
-mod blocks;
-mod dates;
-mod frames;
-pub mod key;
-mod parts;
-mod repeat;
-mod varieties;
-
 pub(crate) use repeat::repeat;
 
 /// The id of the built-in Raised Bed master.
 pub const BED_MASTER: &str = "garden-planning.raised-bed";
 
-/// Whether the shape `id` of `page` is a Raised Bed: `User.DiaCraftPart` says `bed`, on the shape or its master. No connector joins a bed, so it has no AutoConnect arrows
 /// The word the Shape Data row of a part holds, which a menu row is bound by.
-pub const PLANT_PART: &str = "plant";
+pub(crate) const PLANT_PART: &str = "plant";
 /// The word of the dialog the row `RepeatPlants` of a plant opens: the window's card of Repeat Plants, which sends `garden.repeat`.
 pub const REPEAT_PLANTS_DIALOG: &str = "repeat_plants";
 
@@ -152,6 +147,7 @@ impl Cells {
     }
 }
 
+/// Whether the shape `id` of `page` is a Raised Bed: `User.DiaCraftPart` says `bed`, on the shape or its master. No connector joins a bed, so it has no AutoConnect arrows.
 /// A page or shape that is not there is no bed.
 pub fn is_bed(doc: &Document, page: u32, id: u32) -> bool {
     require_shape_indexed(doc, page, id).is_ok_and(|at| is_bed_at(&Reader::new(doc), &at))
@@ -227,8 +223,8 @@ fn kind_at(reader: &Reader<'_>, page: u32, at: usize) -> Option<parts::Kind> {
     parts::kind_of(reader, &SheetRef::Shape(ShapeRef::top(Owner::Page(page), index)))
 }
 
-/// The top-level shapes of `list` in the chunks that `other` does not share, each with its place in the list. An edit replaces only the chunks it writes, so this reads a bounded part
-/// of a list however long it is: a chunk both share holds the very same shapes (counts what a drop reads).
+/// The top-level shapes of `list` in the chunks that `other` does not share, each with its place in the list. An edit replaces only the chunks it
+/// writes, so this reads a bounded part of a list however long it is: a chunk both share holds the very same shapes.
 fn replaced_in<'a>(list: &'a ShapeList, other: Option<&ShapeList>) -> Vec<(usize, &'a Arc<Shape>)> {
     let shared: HashSet<*const Vec<Arc<Shape>>> = other.map(|o| o.chunk_arcs().iter().map(Arc::as_ptr).collect()).unwrap_or_default();
     let mut at = 0_usize;
@@ -275,7 +271,7 @@ fn concerns(after: &Document, before: &Document, page: u32) -> bool {
 fn move_plants(doc: &mut Document, page: u32, moves: &[(u32, (f64, f64))], cells: &mut Cells) -> Result<(), Problem> {
     let was = doc.clone();
     for (id, (x, y)) in moves {
-        let Ok(at) = crate::draw::require_shape(doc, page, *id) else { continue };
+        let Ok(at) = require_shape_indexed(doc, page, *id) else { continue };
         let sheet = SheetRef::Shape(at);
         let unit = {
             let reader = Reader::new(doc);
@@ -326,6 +322,8 @@ fn follow_page(after: &mut Document, before: &Document, page: u32, cells: &mut C
     if now.cut {
         push_once(notes, "Only the first 5,000 shapes of a page follow the garden rules.");
     }
+    // The drawing as the edit left it, to tell after the rules which of the plants and beds they wrote.
+    let edited = after.clone();
     for (id, (block, row, column)) in blocks::membership(&now, &was, notes) {
         for (name, n) in [("Block", block), ("BlockRow", row), ("BlockColumn", column)] {
             cells.put(id, user(name), crate::schedule::parts::number(f64::from(n)));
@@ -350,9 +348,11 @@ fn follow_page(after: &mut Document, before: &Document, page: u32, cells: &mut C
     }
     dates::write(after, page, &now, cells)?;
     cells.commit(after, page)?;
-    Ok(())
+    // The rules write no plant or bed on a locked layer. A shape the edit made is not among those they found.
+    let found: Vec<u32> = was.plants.iter().map(|p| p.id).chain(was.beds.iter().map(|b| b.id)).collect();
+    crate::draw::layers::refuse_locked_changes(&edited, after, page, &found)
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../unit-tests/crates/engine/src/solutions/garden/tests.rs"]
+mod tests;

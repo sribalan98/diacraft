@@ -7,6 +7,12 @@
 //! clap reads the line ([`crate::cli`] describes it) and this module reads what each command was asked out of what clap found, checks the values and says what is wrong in the
 //! words the command line has always used. The help page is not clap's: it is [`crate::help`]'s table.
 
+mod edit_kind;
+mod format;
+
+pub use edit_kind::EditKind;
+pub use format::Format;
+
 use clap::ArgMatches;
 use clap::error::{ContextKind, ErrorKind};
 use clap_complete::Shell;
@@ -129,7 +135,7 @@ pub enum ConvertTo {
 pub struct CompareArgs {
     pub first: String,
     pub second: String,
-    /// `--content`: the content check (the design's section 4.3) on two files of one format, a VSDX package or an OpenDocument drawing, and not the part-by-part comparison of two OpenDocument
+    /// `--content`: the content check on two files of one format, a VSDX package or an OpenDocument drawing, and not the part-by-part comparison of two OpenDocument
     /// drawings.
     pub content: bool,
     /// `--changes`: the changes between two drawings of any type, the older first and the newer second (`drawing.compare`).
@@ -243,6 +249,8 @@ struct PictureOptions {
     page: Option<usize>,
     dpi: Option<f64>,
     text: Option<String>,
+}
+
 /// Reads the command line (without the program name). `--bundled-fonts` is an option of the commands that set text (`mcp`, `run`, `export`,
 /// `roundtrip` and `convert` to a picture); `oracle` has the faces of its own machine, which its report names, and `commands` sets none.
 ///
@@ -418,8 +426,6 @@ fn dpi_value(value: &str) -> Result<f64, String> {
 /// The value of `--text`: `text` or `outlines`.
 fn text_value(value: &str) -> Result<&str, String> {
     if matches!(value, "text" | "outlines") { Ok(value) } else { Err("--text must be `text` or `outlines`".to_owned()) }
-}
-
 }
 
 fn picture_options(sub: &ArgMatches) -> Result<PictureOptions, String> {
@@ -637,7 +643,7 @@ fn compare(sub: &ArgMatches) -> Result<CompareArgs, String> {
         if !changes {
             return Err("--results goes with --changes: it writes the changes between two drawings".to_owned());
         }
-        if !path.to_ascii_lowercase().ends_with(".csv") {
+        if !is_csv_name(path) {
             return Err("--results must name a file that ends in .csv".to_owned());
         }
     }

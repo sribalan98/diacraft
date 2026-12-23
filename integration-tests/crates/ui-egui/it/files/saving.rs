@@ -10,7 +10,7 @@ use diacraft_ui_egui::SavePicker;
 use egui::{Key, Modifiers, ViewportCommand, ViewportEvent, ViewportId};
 use serde_json::json;
 
-use crate::editing::{drag_tile_to, edit_window_with, key, key_without_waiting, shape_ids};
+use crate::edit::text::editing::{drag_tile_to, edit_window_with, key, key_without_waiting, shape_ids};
 use crate::support::{Rest, TempDir, Window, click, commands, press, run_command};
 
 /// A Save dialog that answers `path` and remembers the names it was asked to start with.
@@ -227,6 +227,30 @@ fn a_save_dialog_that_never_answers_holds_no_close_back() {
     drop(keep);
 }
 
+/// A Save dialog can still be up when a new drawing takes the place of the one it was opened for. The name was chosen for the drawing that is gone, so the new one is not written over the
+/// file of that name and does not take the file for its own.
+#[test]
+fn a_save_dialog_answered_after_new_does_not_save_the_new_drawing() {
+    let dir = TempDir::new("save-after-new");
+    let target = dir.file("old.vsdx");
+    std::fs::write(&target, b"the person's file, which the dialog was told to replace").unwrap();
+    let before = std::fs::read(&target).unwrap();
+    let (answer, waiting) = std::sync::mpsc::channel::<PathBuf>();
+    let waiting = Mutex::new(waiting);
+    let held: SavePicker = Arc::new(move |_| waiting.lock().unwrap().recv().ok());
+    let mut w = edit_window_with([1280.0, 900.0], |app| app.with_save_picker(held));
+    key_without_waiting(&mut w, Key::S, ctrl_shift());
+    w.rest_holding();
+    assert_eq!(w.state().window_state()["fileDialog"], "save");
+    key_without_waiting(&mut w, Key::N, ctrl());
+    w.rest_holding();
+    assert_eq!(w.state().window_title(), "Drawing2 - DiaCraft", "New works while the dialog is up");
+    answer.send(target.clone()).unwrap();
+    w.rest();
+    assert!(std::fs::read(&target).unwrap() == before, "the new drawing was written over the file chosen for the old one");
+    assert!(w.state().session().path().is_none(), "the new drawing has no file");
+}
+
 /// New asks first when the drawing has changes that are not saved: Cancel leaves everything, Don't Save goes on, Save saves and goes on. A
 /// drawing with nothing to save is not asked about.
 #[test]
@@ -332,8 +356,8 @@ fn the_save_controls_follow_the_commands_and_the_dialog() {
     assert!(w.state().element("backstage.Save").unwrap().enabled && w.state().element("backstage.Save As").unwrap().enabled);
 }
 
-/// "Saved plan.vsdx." is about the drawing it saved, and goes when a new drawing replaces it. (Until a later change a notice about the window stayed through
-/// `file.new`; now `file.new`, like any command that changes something, takes every notice away: `notices.rs`.)
+/// "Saved plan.vsdx." is about the drawing it saved, and goes when a new drawing replaces it. (`file.new`, like any command that changes something,
+/// takes every notice away: `notices.rs`.)
 #[test]
 fn what_the_status_bar_said_of_a_saved_drawing_goes_when_another_replaces_it() {
     let dir = TempDir::new("notice");
@@ -347,7 +371,7 @@ fn what_the_status_bar_said_of_a_saved_drawing_goes_when_another_replaces_it() {
     assert!(w.state().notice().is_none(), "the drawing it spoke of is gone");
 }
 
-/// The File view's rail holds eight entries now; in a short window they scroll and never lie over each other.
+/// The File view's rail holds eight entries; in a short window they scroll and never lie over each other.
 #[test]
 fn the_file_views_rail_never_overlaps_its_entries() {
     let mut w = edit_window_with([480.0, 420.0], |app| app);
@@ -414,8 +438,8 @@ pub fn small_odg() -> Vec<u8> {
     ])
 }
 
-/// `small_odg` with a second rectangle, B, and a formula in A that reads it: A's own style carries DiaCraft's data (the cell `Cost`, `Sheet.2!Width`) and B's its `ID`
-/// As a save of DiaCraft writes them.
+/// `small_odg` with a second rectangle, B, and a formula in A that reads it: A's own style carries DiaCraft's data (the cell `Cost`, `Sheet.2!Width`) and B's its `ID`,
+/// as a save of DiaCraft writes them.
 fn odg_with_a_cross_shape_formula() -> Vec<u8> {
     use diacraft_testkit::package::{ZipItem, zip};
     const NS: &str = concat!(
@@ -459,7 +483,7 @@ fn odg_with_a_cross_shape_formula() -> Vec<u8> {
     ])
 }
 
-/// **The save note is shown once in a session, in the banner** (design decision 8): a drawing that a LibreOffice save keeps whole shows none (a shape moved,
+/// **The save note is shown once in a session, in the banner**: a drawing that a LibreOffice save keeps whole shows none (a shape moved,
 /// a shape dropped from a stencil: its link to a master is no trigger), and one that holds a formula that reads another shape shows it with its first
 /// save, which a person dismisses, and not again with the next.
 #[test]
@@ -524,8 +548,8 @@ fn an_odg_opened_in_the_window_is_saved_in_place_as_an_odg() {
     assert_eq!(w.state().ui_panics(), 0);
 }
 
-/// A curved connector is saved (the writer writes it as cubics; the window's banner used to show the writer's words of a refusal for it): the save is made, the drawing
-/// is clean and the file holds a `draw:connector` with a path.
+/// A curved connector is saved (the writer writes it as cubics, so the window's banner says nothing of a refusal for it): the save is made, the
+/// drawing is clean and the file holds a `draw:connector` with a path.
 #[test]
 fn a_curved_connector_is_saved_by_the_window_and_the_banner_says_nothing_against_it() {
     let dir = TempDir::new("odg-curved");
@@ -555,7 +579,7 @@ fn window_opening(file: &Path, answer: PathBuf, asked: &Arc<Mutex<Vec<String>>>)
     w
 }
 
-/// **Save As follows the drawing, not the file's name** (the review): an `.odg` called `a.vsdx` or `a.dat` is offered an `.odg` name, and a
+/// **Save As follows the drawing, not the file's name**: an `.odg` called `a.vsdx` or `a.dat` is offered an `.odg` name, and a
 /// name typed with no type gets `.odg`; a VSDX drawing called `v.odg` is offered a `.vsdx` name and a typed name gets `.vsdx`. The type is the one the engine read
 /// (what the package is), so the dialog's filters, which go by the name it starts with, and the extension added, are the type the engine writes.
 #[test]
@@ -595,8 +619,8 @@ fn save_as_offers_and_adds_the_type_the_drawing_was_read_as_whatever_its_file_is
     assert!(dir.file("typed-v.vsdx").exists() && !typed.exists(), "a name typed with no type gets .vsdx: {:?}", w.state().open_error());
 }
 
-/// The status bar says what a save that wrote a new shape without what the file has no place for did not write (the first of it), and a shape of the new
-/// stencils, which a gate refused until a later change, is dropped without a word.
+/// The status bar says what a save that wrote a new shape without what the file has no place for did not write (the first of it), and a shape of any
+/// built-in stencil is dropped without a word.
 #[test]
 fn the_status_bar_says_nothing_of_what_an_odg_save_writes_and_a_drop_it_writes() {
     let dir = TempDir::new("odg-notes");
@@ -606,7 +630,7 @@ fn the_status_bar_says_nothing_of_what_an_odg_save_writes_and_a_drop_it_writes()
     let mut w = window_opening(&file, file.clone(), &asked);
     drag_tile_to(&mut w, "Rectangle", 4.0, 4.0);
     assert!(!w.state().notice().is_some_and(|n| n.contains("cannot be saved")), "a rectangle is written: {:?}", w.state().notice());
-    // A text formatted on a new shape is written (carries it: the status bar used to say it was not).
+    // A text formatted on a new shape is written (the writer carries it, so the status bar says nothing against it).
     let id = *shape_ids(&w).last().unwrap();
     run_command(&mut w, "shape.set_text", json!({"id": id, "text": "Hello"}));
     run_command(&mut w, "text.format", json!({"ids": [id], "bold": true}));

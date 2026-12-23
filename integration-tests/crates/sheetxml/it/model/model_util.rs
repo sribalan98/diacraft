@@ -2,7 +2,7 @@
 
 use diacraft_container::Limits;
 use diacraft_container::limits::XML_DEPTH_CEILING;
-use diacraft_container::xml::{El, XmlLimits, parse_with, to_bytes};
+use diacraft_container::xml::{El, Node, XmlLimits, parse_with, to_bytes};
 use diacraft_doc::Document;
 use diacraft_sheetxml::model::{BlobSource, Budget, CodecError, DecodeNote, Encoded, MemBlobs, decode, encode};
 
@@ -22,15 +22,36 @@ impl Packed {
         out.extend(self.masters.iter().map(Vec::as_slice));
         out
     }
+}
+
 /// The limits a native part is parsed at: the container's depth ceiling, not the default 200.
 pub fn native_limits() -> XmlLimits {
     XmlLimits { max_depth: XML_DEPTH_CEILING, ..XmlLimits::default() }
 }
 
-pub fn bytes_of_el(e: &El) -> Vec<u8> {
-    to_bytes(e, &[], &[], true).unwrap()
+/// The tree of `text` with `made-` taken from the target of each of its processing instructions: what is left (nothing, or `1a`) is no XML name, so the
+/// reader refuses a file that holds it and only a tree made by other means than a read holds it.
+pub fn parse_made(text: &str) -> El {
+    fn strip(element: &mut El) {
+        for node in &mut element.children {
+            match node {
+                Node::El(child) => strip(child),
+                Node::Pi { target, .. } => {
+                    if let Some(rest) = target.strip_prefix("made-") {
+                        *target = rest.to_owned();
+                    }
+                }
+                Node::Text(_) | Node::CData(_) | Node::Comment(_) => {}
+            }
+        }
+    }
+    let mut tree = parse_with(text.as_bytes(), &native_limits()).unwrap();
+    strip(&mut tree);
+    tree
 }
 
+pub fn bytes_of_el(e: &El) -> Vec<u8> {
+    to_bytes(e, &[], &[], true).unwrap()
 }
 
 pub fn pack_encoded(e: &Encoded, blobs: MemBlobs) -> Packed {

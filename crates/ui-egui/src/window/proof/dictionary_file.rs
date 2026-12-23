@@ -1,4 +1,4 @@
-//! Add a dictionary from a file (design 11.3): the system's chooser and the params of `language.add_dictionary`.
+//! Add a dictionary from a file: the system's chooser and the params of `language.add_dictionary`.
 //!
 //! On the desktop a Hunspell `.aff` or `.dic` goes with the file beside it of the other kind; anything else, a zip or a LibreOffice extension, goes whole. In the browser
 //! the page chooses one file at a time and puts it in the engine's memory, with no file beside it: an `.aff` or a `.dic` waits for the other, which the next press of the
@@ -7,18 +7,17 @@
 //! desktop app's dialog only: the browser has no file to attach.
 
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::{Receiver, TryRecvError, channel};
-use std::time::Duration;
 
 use diacraft_engine::doc::lang;
-use diacraft_engine::guard;
 use egui::Context;
 use serde_json::{Value, json};
 
 use crate::app::DiacraftApp;
-use crate::data_file::chooser_closed;
-use crate::file_host::Want;
-use crate::file_open::FilePicker;
+use crate::features::data::file::chooser_closed;
+use crate::files::chooser::{self, Answer, Chooser};
+use crate::files::file_dialog::FileDialog;
+use crate::files::file_open::FilePicker;
+use crate::host::file_host::Want;
 
 /// What the chooser's file is for.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -30,16 +29,13 @@ enum Use {
     WordList,
 }
 
-/// How often the window looks again at the chooser's thread if the thread has not woken it.
-const POLL: Duration = Duration::from_millis(250);
-
 /// What the window keeps for the chooser of a dictionary.
 #[derive(Default)]
 pub(crate) struct DictionaryChooser {
     /// The desktop app's native dialog (`with_dictionary_picker`).
     picker: Option<FilePicker>,
     /// The chooser on its thread, until it answers, and what its file is for.
-    pick: Option<(Use, Receiver<Option<PathBuf>>)>,
+    pick: Option<(Use, Chooser)>,
     /// The button was pressed: the next frame shows the chooser.
     want: Option<Use>,
     /// Where a host put the first file of a pair, until the other is chosen.
@@ -99,22 +95,19 @@ impl DiacraftApp {
         if let Some(wanted) = self.ui.proof.dictionary.want.take() {
             self.show_dictionary_chooser(ctx, wanted);
         }
-        let Some((wanted, rx)) = &self.ui.proof.dictionary.pick else { return };
+        let Some((wanted, chooser)) = self.ui.proof.dictionary.pick.as_mut() else { return };
         let wanted = *wanted;
-        match rx.try_recv() {
-            Ok(chosen) => {
-                self.ui.proof.dictionary.pick = None;
-                if let Some(chosen) = chosen {
-                    self.add_chosen(wanted, chosen);
+        let Some(answer) = chooser.take() else {
+            ctx.request_repaint_after(chooser::POLL);
+            return;
+        };
+        self.ui.proof.dictionary.pick = None;
+        match answer {
+            Answer::Chosen(chosen) => self.add_chosen(wanted, chosen),
+            Answer::Nothing => {}
+            Answer::Failed => self.set_notice(chooser_closed()),
         }
         ctx.request_repaint();
-    }
-            Err(TryRecvError::Empty) => ctx.request_repaint_after(POLL),
-            Err(TryRecvError::Disconnected) => {
-                self.ui.proof.dictionary.pick = None;
-                self.set_notice(chooser_closed());
-            }
-        }
     }
 
     /// Lets go of the first file of a pair whose other file was never chosen.
@@ -198,12 +191,13 @@ impl DiacraftApp {
     }
 
     fn show_dictionary_chooser(&mut self, ctx: &Context, wanted: Use) {
-        if self.ui.proof.dictionary.pick.is_some() {
+        if self.ui.proof.dictionary.pick.is_some() || self.refuse_while_a_file_dialog_is_open() {
             return;
         }
         if self.has_file_host() {
             if wanted == Use::Language {
-                self.ui.proof.dictionary.pick = self.host_choose(ctx, Want::Dictionary).map(|rx| (wanted, rx));
+                let chooser = self.host_chooser(ctx, FileDialog::Dictionary, Want::Dictionary);
+                self.ui.proof.dictionary.pick = chooser.map(|chooser| (wanted, chooser.of_any_drawing()));
             } else {
                 self.set_notice("Adding a file needs a file dialog, which this build does not have.");
             }
@@ -213,19 +207,13 @@ impl DiacraftApp {
             self.set_notice("Adding a dictionary needs a file dialog, which this build does not have.");
             return;
         };
-        let (tx, rx) = channel();
-        let wake = ctx.clone();
-        let spawned = std::thread::Builder::new().name("diacraft-dictionary-dialog".into()).spawn(move || {
-            if let Ok(chosen) = guard::catch_panic(|| picker()) {
-                let _ = tx.send(chosen);
-            }
-            wake.request_repaint();
-        });
-        match spawned {
-            Ok(_) => self.ui.proof.dictionary.pick = Some((wanted, rx)),
-            Err(e) => self.set_notice(&format!("The file dialog could not be started: {e}")),
+        match self.start_chooser(ctx, FileDialog::Dictionary, "diacraft-dictionary-dialog", move || picker()) {
+            Ok(chooser) => self.ui.proof.dictionary.pick = Some((wanted, chooser.of_any_drawing())),
+            Err(words) => self.set_notice(&words),
         }
     }
+}
+
 fn kind_of(path: &Path) -> Kind {
     match path.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase).as_deref() {
         Some("aff") => Kind::Affix,
@@ -275,7 +263,6 @@ fn kept_words(done: &Value) -> Option<String> {
     Some(format!("{what} It is kept until this page is closed."))
 }
 
-}
-
 #[cfg(test)]
+#[path = "../../../../../unit-tests/crates/ui-egui/src/window/proof/dictionary_file/tests.rs"]
 mod tests;

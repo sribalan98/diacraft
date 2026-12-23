@@ -1,9 +1,10 @@
 //! The gauge of a book file draws the day's value and the cells a drop worked out are held as the instance's
-//! own cells (the owner's ruling of 2026-12-09 on where a drop holds its answers); an opened file reads a container's cell as the container holds it, and an edit of a text works a cell that reads it out and
-//! gives the instance its own (the owner's ruling of 2026-12-09). Every input is built in code and the clock is the test's.
+//! own cells; an opened file reads a container's cell as the container holds it, and an edit of a text works a cell that reads it out and
+//! gives the instance its own. Every input is built in code and the clock is the test's.
 //!
 //! The gauge, as the vector has it: a group G with the date `Joined` and three cells that follow `DOCLASTSAVE()` (`Tenure`, `Shown` and `Share`), a member T whose text is one field
 //! that shows `Shown`, and a member N whose `Angle` is the needle's end, read from `Share`. Each cell holds the number of the day the master was saved, as its cache.
+#![deny(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::cast_precision_loss)]
 
 use diacraft_doc::{Document, FormulaSlot, Owner, Resolver, RowKey, SectionKey, TextPart};
 use diacraft_engine::Session;
@@ -12,7 +13,7 @@ use diacraft_testkit::package::{MasterSpec, PageSpec, VsdxBuilder, shape_with};
 use serde_json::{Value, json};
 
 use crate::run;
-use crate::stencil_open::{CT_STENCIL, Dir, LOOK, box_cells, ids};
+use crate::stencil::store::stencil_open::{CT_STENCIL, Dir, LOOK, box_cells, ids};
 
 /// 2030-04-05 12:00 UTC.
 const NOW: i64 = 1_901_620_800;
@@ -166,6 +167,7 @@ fn shows_the_day(s: &mut Session, group: u32, t: u32, n: u32) {
 }
 
 #[test]
+#[expect(clippy::cast_possible_truncation, reason = "a shape id from the engine is a whole number within u32")]
 fn doclastsave_v9_a_drop_works_the_chain_out_and_holds_the_answers_as_the_instances_own_cells() {
     let dir = Dir::new();
     let stencil = dir.write("gauge.vssx", &gauge_stencil());
@@ -179,7 +181,7 @@ fn doclastsave_v9_a_drop_works_the_chain_out_and_holds_the_answers_as_the_instan
     assert_eq!(drawn_characters(&s, t), 4, "the picture draws `10.3`, and not the master's `0.2`");
     assert_eq!(shown_text(&s, t), "10.3", "the text the editors read");
 
-    // By the owner's ruling of 2026-12-09, each answer that differs from the master's cache is the instance's own cell, `F` `Inh` with the new value.
+    // Each answer that differs from the master's cache is the instance's own cell, `F` `Inh` with the new value.
     assert_the_five_are_held(&five_held(doc(&s), group, t, n));
 
     // The file the drop is saved to holds them as well, and a session that opens it shows the same.

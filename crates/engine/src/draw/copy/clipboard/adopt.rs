@@ -1,30 +1,25 @@
 //! A paste of shapes that came from another drawing: what they refer to outside themselves is brought into this drawing or taken off.
 //!
-//! Our rule. *Masters* are matched as a stencil's are (`stencil/bring.rs`): the drawing's own master that is the same is used, and a
+//! Our rule. *Masters* are matched as a stencil's are (`stencil/store/bring.rs`): the drawing's own master that is the same is used, and a
 //! master it lacks is added under an `ID` of its own, with the styles, colours, faces and pictures it uses; a pattern master named only by `USE()` is the
 //! drawing's master of that name when it has one. *Styles* are found by name and definition, else added under a free `ID`; *colours* by colour, else added
 //! under a free number; *faces* by name. *Layers* are matched by name: a shape joins the drawing's layer of the same name, made with its settings when there is
 //! none, and a locked layer takes no new member. *Pictures* the drawing holds already are its own; another one is added under a part name no
 //! picture of the drawing has, within what a drawing's pictures may hold. A formula that names, by name or by `Pages[..]`, `Masters[..]` or
 //! `Styles!`, something that did not come with the shapes is made the constant of its cached value, as one that names a shape by `ID` that did not come is.
+//! A master that a copy of this drawing's puts back, the drawing having lost it since, comes the same way ([`put_back`]). The styles, colours and faces the
+//! copied shapes hold of their own and the drawing lost come back too, under the `ID`s, numbers and names they had.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::hash::{BuildHasher, RandomState};
 use std::sync::Arc;
 
-use diacraft_doc::{Cell, Document, FormulaSlot, MAX_SHAPE_DEPTH, Master, Media, Shape, ShapeList, Value};
-use diacraft_formula::Qualifier;
+use diacraft_doc::{Cell, ColorEntry, Document, FaceName, FormulaSlot, MAX_SHAPE_DEPTH, Master, Media, Shape, ShapeList, Style, Value};
 
 use super::{Contents, Entry, Foreign, each_shape};
 use crate::draw::pictures::{self, MAX_DRAWING_MEDIA_BYTES};
 use crate::draw::{Problem, data_graphic, layers, remap};
-use crate::stencil::{bring_carried, bring_shapes};
-
-// How many pictures this thread compared byte for byte: what the test of that cost counts.
-#[cfg(test)]
-thread_local! {
-    static PICTURE_COMPARES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-}
+use crate::stencil::{Copying, bring_shapes, used_by};
 
 /// What a paste of another drawing's shapes uses in place of the copy's entries.
 pub(super) struct Adopted {
@@ -73,8 +68,7 @@ impl Pictures {
             list.hashed.entry(self.hasher.hash_one(&held.bytes[..])).or_default().push(held);
         }
         let found = list.hashed.get(&self.hasher.hash_one(&media.bytes[..]))?.iter().find(|held| {
-            #[cfg(test)]
-            PICTURE_COMPARES.with(|c| c.set(c.get().saturating_add(1)));
+            crate::tally::draw::picture_compared();
             held.bytes == media.bytes
         });
         found.map(Arc::clone)
@@ -193,6 +187,7 @@ fn masters(
     // The drawing's masters by their names, which a pattern named by `USE()` is looked for among (`USE` finds a master by `NameU` or `UniqueID`).
     let names: HashSet<Arc<str>> = doc.masters.iter().flat_map(|m| [m.name_u.clone(), m.unique_id.clone()]).flatten().collect();
     let mut map = HashMap::new();
+    let mut copying = Copying::of_pasted();
     for (position, master) in from.masters.iter().enumerate() {
         // A data graphic definition is brought by its name, once the shapes are here (`data_graphic::bring_definitions`).
         if data_graphic::definition::is_definition(master) {
@@ -205,7 +200,7 @@ fn masters(
         }
         let identity =
             foreign.identity(master.id).ok_or_else(|| Problem::failed("the shapes are damaged: a master of theirs says nothing of itself"))?;
-        let brought = bring_carried(doc, from, position, identity).map_err(|why| {
+        let brought = copying.bring(doc, from, position, identity).map_err(|why| {
             let name = master.name_u.as_deref().or(master.name.as_deref()).unwrap_or("");
             Problem::failed(format!("the master \"{}\" cannot be pasted: {why}", crate::text::shown(name, 64)))
         })?;
@@ -213,6 +208,89 @@ fn masters(
         map.insert(master.id, brought.id);
     }
     Ok(map)
+}
+
+/// Gives the drawing back the styles, colours and faces that the shapes of a copy of its own name and it no longer holds, from `from`, what it held of them when the shapes were
+/// copied: each under the `ID`, number or name it had. What the drawing holds under them stays as it is, so nothing is held twice and no change made since the copy is undone.
+fn restore_parts(doc: &mut Document, from: &Document, entries: &[Entry]) -> Result<(), Problem> {
+    let shapes = ShapeList::from_vec(entries.iter().map(|e| Arc::clone(&e.shape)).collect());
+    // Shapes that cannot be read through for what they use are pasted as they are.
+    let Ok(used) = used_by(from, &shapes, &[]) else { return Ok(()) };
+    let held: HashSet<u32> = doc.styles.iter().map(|s| s.id).collect();
+    for style in used.styles.iter().filter(|s| !held.contains(&s.id)) {
+        doc.add_style(Style::clone(style)).map_err(|why| Problem::failed(format!("the shapes cannot be pasted: {why}")))?;
+    }
+    let numbers: HashSet<u32> = doc.colors.iter().map(|c| c.ix).collect();
+    let colours: Vec<ColorEntry> = from.colors.iter().filter(|c| used.colours.contains(&c.ix) && !numbers.contains(&c.ix)).cloned().collect();
+    if !colours.is_empty() {
+        Arc::make_mut(&mut doc.colors).extend(colours);
+    }
+    let names: HashSet<Arc<str>> = doc.fonts.iter().map(|f| Arc::clone(&f.name_u)).collect();
+    let faces: Vec<FaceName> = from.fonts.iter().filter(|f| used.faces.contains(&*f.name_u) && !names.contains(&f.name_u)).cloned().collect();
+    if !faces.is_empty() {
+        Arc::make_mut(&mut doc.fonts).extend(faces);
+    }
+    Ok(())
+}
+
+/// `from` with each style that the drawing still holds as the drawing has it, so that what is brought from it finds that style and adds no second one. A style is still held when
+/// the drawing has one of its `ID` with its names or its sheet.
+fn with_styles_held(doc: &Document, from: &Document) -> Result<Document, Problem> {
+    let mut held: HashMap<u32, &Arc<Style>> = HashMap::new();
+    for style in doc.styles.iter() {
+        held.entry(style.id).or_insert(style);
+    }
+    let mut from = from.clone();
+    for at in 0..from.styles.len() {
+        let Some(was) = from.styles.get(at) else { continue };
+        let still = held.get(&was.id).copied().filter(|now| (now.name_u == was.name_u && now.name == was.name) || now.sheet == was.sheet);
+        if let Some(now) = still.map(Arc::clone) {
+            from.styles.set(at, now).map_err(|_| Problem::failed("a style went away"))?;
+        }
+    }
+    Ok(from)
+}
+
+/// The masters of a copy of this drawing's, as `ensure_masters` gives them (its map, and the count of references left out). One the drawing still has stays as it is, whatever was
+/// changed in it since. One it lacks is put back, and comes as a master of another drawing does: with the styles, colours, faces and pictures of `from`, what the drawing
+/// held of them when the shapes were copied. A style the drawing still holds is taken as the drawing has it ([`with_styles_held`]). What the shapes of `entries` hold of their own
+/// comes back first ([`restore_parts`]), so that a style a master shares with one of them is the drawing's one.
+pub(super) fn put_back(doc: &mut Document, from: &Document, entries: &[Entry], held: &[Arc<Master>]) -> Result<(HashMap<u32, u32>, usize), Problem> {
+    restore_parts(doc, from, entries)?;
+    let had: HashSet<u32> = doc.masters.iter().map(|m| m.id).collect();
+    // The pictures are listed before the masters are back, so that one of theirs takes no name that another picture of the drawing has taken since.
+    let mut shows = false;
+    for shape in held.iter().flat_map(|m| m.shapes.iter()) {
+        each_shape(shape, |s| {
+            shows |= s.foreign.as_ref().is_some_and(|f| f.picture.is_some());
+            Ok(())
+        })?;
+    }
+    let mut pictures = shows.then(|| Pictures::of(doc)).transpose()?;
+    let (map, left_out) = super::ensure_masters(doc, held)?;
+    let added: HashSet<u32> = map.values().copied().filter(|id| !had.contains(id)).collect();
+    if added.is_empty() {
+        return Ok((map, left_out));
+    }
+    let from = with_styles_held(doc, from)?;
+    let places: Vec<usize> = doc.masters.iter().enumerate().filter(|(_, m)| added.contains(&m.id)).map(|(at, _)| at).collect();
+    for at in places {
+        let Some(mut master) = doc.masters.get(at).map(|m| Master::clone(m)) else { continue };
+        if let Some(pictures) = &mut pictures {
+            master.shapes = ShapeList::from_vec(master.shapes.iter().map(|s| pictures.shape(s, 1)).collect::<Result<Vec<_>, _>>()?);
+        }
+        // The page sheet goes as a shape of its own, so that the colours of its layers are the drawing's too.
+        let page_sheet = Arc::new(Shape { sheet: Arc::clone(&master.sheet), ..Shape::default() });
+        let list = ShapeList::from_vec(std::iter::once(page_sheet).chain(master.shapes.iter().cloned()).collect());
+        let brought = bring_shapes(doc, &from, &list).map_err(|why| Problem::failed(format!("the shapes cannot be pasted: {why}")))?;
+        let mut brought = brought.iter().cloned();
+        if let Some(page_sheet) = brought.next() {
+            master.sheet = Arc::clone(&page_sheet.sheet);
+        }
+        master.shapes = ShapeList::from_vec(brought.collect());
+        doc.masters.set(at, Arc::new(master)).map_err(|_| Problem::failed("a master went away"))?;
+    }
+    Ok((map, left_out))
 }
 
 /// The lists of layers of the shapes, rewritten to the drawing's layers of the same names, made where it has none.
@@ -304,15 +382,16 @@ fn relayered(shape: &Arc<Shape>, map: &HashMap<u32, u32>, depth: usize) -> Resul
     Ok(changed.map_or_else(|| Arc::clone(shape), Arc::new))
 }
 
-/// Whether the formula `source` names, by something other than `Sheet.<id>` (which looks after), what did not come with the shapes: a shape by a name no shape of theirs has, or a
-/// page, a master or a style. `ThePage!` and `TheDoc!` are the drawing the shapes are pasted into.
-fn names_outside(source: &str, names: &HashSet<String>) -> bool {
+/// Whether the formula `source` names, by something other than what looks after (`Sheet.<id>`, and the master stem and `ID` of a shape of `stems`, copied with no name of its own),
+/// what did not come with the shapes: a shape by a name no shape of theirs has, or a page, a master or a style. `ThePage!` and `TheDoc!` are the drawing the shapes are pasted into.
+fn names_outside(source: &str, names: &HashSet<String>, stems: &HashMap<u32, Arc<str>>) -> bool {
     if !source.contains('!') {
         return false;
     }
-    let Ok(spans) = diacraft_formula::reference_spans(source) else { return false };
-    spans.iter().any(|span| {
-        let Some(Qualifier::Path(path)) = span.reference.qualifiers.first() else { return false };
+    let Ok(chains) = diacraft_formula::qualifier_chains(source) else { return false };
+    chains.iter().any(|chain| {
+        let Some(Some(qualifier)) = chain.first() else { return false };
+        let path = &qualifier.path;
         let Some(head) = path.first().map(|segment| segment.name.to_ascii_lowercase()) else { return false };
         match head.as_str() {
             "thepage" | "thedoc" => false,
@@ -320,13 +399,13 @@ fn names_outside(source: &str, names: &HashSet<String>) -> bool {
             "sheet" => false,
             _ => {
                 let whole = path.iter().map(|segment| segment.name.to_ascii_lowercase()).collect::<Vec<_>>().join(".");
-                !head.starts_with("sheet.") && !names.contains(&whole)
+                !head.starts_with("sheet.") && !names.contains(&whole) && remap::instance_named(path, stems).is_none()
             }
         }
     })
 }
 
-fn frozen_names(shape: &Arc<Shape>, names: &HashSet<String>, depth: usize) -> Result<Arc<Shape>, Problem> {
+fn frozen_names(shape: &Arc<Shape>, names: &HashSet<String>, stems: &HashMap<u32, Arc<str>>, depth: usize) -> Result<Arc<Shape>, Problem> {
     if depth >= MAX_SHAPE_DEPTH {
         return Err(Problem::failed("shapes are nested too deeply"));
     }
@@ -334,7 +413,7 @@ fn frozen_names(shape: &Arc<Shape>, names: &HashSet<String>, depth: usize) -> Re
         .into_iter()
         .filter_map(|(addr, cell)| {
             let FormulaSlot::Local(formula) = &cell.formula else { return None };
-            (cell.value.is_some() && names_outside(&formula.source, names))
+            (cell.value.is_some() && names_outside(&formula.source, names, stems))
                 .then(|| (addr, Cell { formula: FormulaSlot::Absent, error: None, ..cell.clone() }))
         })
         .collect();
@@ -347,7 +426,7 @@ fn frozen_names(shape: &Arc<Shape>, names: &HashSet<String>, depth: usize) -> Re
         changed.get_or_insert_with(|| (**shape).clone()).sheet = Arc::new(sheet);
     }
     if !shape.children.is_empty() {
-        let members = shape.children.iter().map(|m| frozen_names(m, names, depth + 1)).collect::<Result<Vec<_>, _>>()?;
+        let members = shape.children.iter().map(|m| frozen_names(m, names, stems, depth + 1)).collect::<Result<Vec<_>, _>>()?;
         if shape.children.iter().zip(&members).any(|(was, now)| !Arc::ptr_eq(was, now)) {
             changed.get_or_insert_with(|| (**shape).clone()).children = ShapeList::from_vec(members);
         }
@@ -385,21 +464,12 @@ pub(super) fn adopt(doc: &mut Document, page: u32, c: &Contents, foreign: &Forei
             Ok(())
         })?;
     }
-    let shapes = shapes.iter().map(|s| frozen_names(s, &names, 0)).collect::<Result<Vec<_>, _>>()?;
+    let stems = super::instance_stems(c)?;
+    let shapes = shapes.iter().map(|s| frozen_names(s, &names, &stems, 0)).collect::<Result<Vec<_>, _>>()?;
     let entries = shapes.into_iter().zip(&c.entries).map(|(shape, e)| Entry { shape, lifted_by: e.lifted_by, leaves: e.leaves.clone() }).collect();
     Ok(Adopted { entries, notes })
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-        let before = layers::TABLE_READS.with(std::cell::Cell::get);
-        let pasted = paste_shapes(&mut dest, 1, &clip, Placement::Offset(0.0, 0.0), 0, PasteRoute::Paste).unwrap();
-        let reads = layers::TABLE_READS.with(std::cell::Cell::get) - before;
-                let media =
-                    Arc::new(Media { part: Arc::from(format!("media/p{n}.bin")), content_type: Arc::from("image/png"), bytes: Arc::from(bytes) });
-        PICTURE_COMPARES.with(|c| c.set(0));
-        paste_shapes(&mut dest, 1, &clip, Placement::Offset(0.0, 0.0), 0, PasteRoute::Paste).unwrap();
-        let compared = PICTURE_COMPARES.with(std::cell::Cell::get);
-}
+#[path = "../../../../../../unit-tests/crates/engine/src/draw/copy/clipboard/adopt/tests.rs"]
+mod tests;

@@ -1,42 +1,45 @@
-//! Reading sheets: the `Cell`, `Section`, `Row` and `Trigger` elements that every `PageSheet`, `Shape`, `StyleSheet` and `DocumentSheet` holds
-//! And a cell from the attributes alone.
+//! Reading sheets: the `Cell`, `Section`, `Row` and `Trigger` elements that every `PageSheet`, `Shape`, `StyleSheet` and `DocumentSheet` holds,
+//! and a cell from the attributes alone.
 //!
-//! A cell is read as the file gave it: `F`, `V`, `U` and `E` as the strings they are (`FormulaSlot::read` parses `F` against the
-//! document's budget and keeps its text whether or not it parses), any other attribute in `raw`, and the text and children inside it in
-//! `extra`. A cell directly under a sheet, under a section, or in a row is told apart by where it is read.
-//!
-//! **Keys.** A section is `Section N`, and only `Geometry` has an `IX`: an absent one is the number of `Geometry` sections
-//! before it, and `IX` on any other section is kept as an attribute and is no key. A row is keyed by `N` in a section keyed by name and
-//! by `IX` in one keyed by index (`doc::keying`); an absent `IX` in a section keyed by index, or keyed either way, is the number of
-//! rows before it. Nothing is renumbered: a section whose first row is 2 holds rows 2 and on.
-//!
-//! **What a hostile sheet does.** A cell with no `N` or an empty one is kept as an unknown element and warned of; a name over
-//! `MAX_NAME_BYTES`, more cells in one place, more rows in a section or more sections in a sheet than the model allows is refused before
-//! the item is stored. A second cell of one name in one place is kept as an unknown element (the first is the one found), and a
-//! repeated row key or section key keeps both, in file order, with a warning: a lookup finds the first, as everywhere in the model.
-//!
-//! **What a read costs.** The budgets of the document (cells, items, formula nodes) are in the [`SheetReader`], charged before what they pay
-//! for is stored, and the tallies the report wants (the most cells in one place, the most rows in a section) are kept beside them. The
-//! reader is one value for a whole document: every sheet of every part is read through it, so that the budgets are summed over the document.
+//! A cell is read as the file gave it: `F`, `V`, `U` and `E` as strings (`FormulaSlot::read` parses `F` against the document's budget and keeps
+//! its text whether or not it parses), any other attribute in `raw`, and the text and children inside it in `extra`. **Keys.** A section is
+//! `Section N`, and only `Geometry` has an `IX`, an absent one being the number of `Geometry` sections before it; a row is keyed by
+//! `N` or by `IX` as its section is (`doc::keying`), an absent `IX` being the number of rows before it; nothing is renumbered.
+//! **Hostile sheets.** A cell with no `N`, and a second cell of one name in one place, are kept as unknown elements and warned of; a repeated
+//! row or section key keeps both, in file order; a name or a count past the model's caps is refused before the item is stored. One
+//! [`SheetReader`] reads a whole document, so its budgets (cells, items, formula nodes) and the report's tallies are summed over every sheet.
 
-use std::collections::{HashMap, HashSet};
+mod cx;
+pub(crate) mod row;
+mod section;
+mod shared;
+mod sheet_tally;
+mod units;
+
+pub use cx::Cx;
+pub use shared::UnitsMet;
+pub use sheet_tally::SheetTally;
+
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use diacraft_container::xml::{El, Node};
 use diacraft_doc::{
-    Cell, CellExtra, CellName, Cells, FormulaSlot, INHERIT_MARKER, Keying, MAX_CELLS_PER_CONTAINER, MAX_NAME_BYTES, MAX_ROWS_PER_SECTION,
-    MAX_SECTIONS_PER_SHEET, NO_FORMULA_MARKER, Passthrough, RawAttrs, RawNode, Row, RowKey, Section, Sheet, TEXT_VALUE_CELL, Value, keying,
+    Cell, CellExtra, CellName, Cells, FormulaSlot, INHERIT_MARKER, Keying, MAX_CELLS_PER_CONTAINER, MAX_NAME_BYTES, MAX_SECTIONS_PER_SHEET,
+    NO_FORMULA_MARKER, Passthrough, RawAttrs, RawNode, Row, Section, Sheet, TEXT_VALUE_CELL, Value,
 };
 
-use crate::diag::Diagnostics;
 use crate::limits::{Caps, LimitError, LimitKind};
-use crate::model::BUCKET_MAX;
 use crate::model::byvalue;
 use crate::model::cost::push_bytes;
-use crate::ns::{Scope, Vocabulary};
-use crate::orders::Orders;
-use crate::passthrough::{canonical_u32, element_cost, is_blank, keep, raw_element, raw_node, read_flag, read_u32};
-use crate::price::{self, FORMULA_BYTES, FORMULA_NODE_BYTES, POINTER_BYTES, ROW_BYTES, SECTION_BYTES};
+use crate::sheet::diag::Diagnostics;
+use crate::sheet::ns::{Scope, Vocabulary};
+use crate::sheet::orders::Orders;
+use crate::sheet::passthrough::{element_cost, is_blank, keep, raw_element, raw_node, read_u32};
+use crate::sheet::price::{self, FORMULA_BYTES, FORMULA_NODE_BYTES, POINTER_BYTES};
+pub(crate) use shared::Shared;
+use shared::SharedSheet;
+use units::Units;
 
 /// Most distinct strings the interner keeps. A file has a few dozen units and error words; a hostile one could have a million different `U`.
 const INTERNED_MOST: usize = 4096;
@@ -44,23 +47,8 @@ const INTERNED_MOST: usize = 4096;
 /// The longest word, in bytes, that the table of repeated words takes: a unit, an error value, a type is a few bytes, and a long string is not one that repeats.
 const INTERNED_LONGEST: usize = 32;
 
-    /// or a cell that was shared): what a sheet that turns out to be a copy of another gives back ([`SheetReader::share_sheet`]).
-    bytes: u64,
-    /// `Geometry` sections so far.
-    geometry: usize,
-    /// The `IX` of the last `Geometry` section.
-    last_geometry_ix: Option<u32>,
-    /// The names of the sections other than `Geometry` so far.
-    names: HashSet<String>,
-    /// The names of the cells directly under the sheet, in the order of the file: the order the sheet is written back in ([`SheetReader::note_sheet`]).
-    order: Vec<CellName>,
-}
-
-impl SheetTally {
-    fn note(&mut self, section: &Section) {
 /// What an entry of the table of a sharing reader costs the model: the key, the list of units under it and the pointer to the unit.
 pub const SHARING_ENTRY_BYTES: u64 = 96;
-
 
 /// What a sheet element's child turned out to be.
 pub enum Took {
@@ -139,47 +127,9 @@ pub struct SheetReader {
     row_order: Vec<CellName>,
     section_order: Vec<CellName>,
     /// The sections and sheets read so far, when the reader shares what is equal ([`SheetReader::with_sharing`]).
-    shared: Option<Shared>,
+    pub(crate) shared: Option<Shared>,
 }
 
-/// The units a sharing reader has met, by the key of each: at most [`BUCKET_MAX`] different units under one key.
-///
-/// **The table keeps its entries out of the model's way** (B2): every entry of it is in one of a few arrays that grow by doubling, and no entry is an
-/// allocation of its own. A list of units under a key, and the pointers of a sheet's sections, made as small allocations between the shapes' own, left holes between the model's
-/// objects when the table was dropped at the end of the read, and a drawing of distinct shapes read with the table was edited half again as slowly as the same read without it
-/// (the model was the same size, and the work of the calculation was the same: the objects were farther apart).
-struct Shared {
-    sections: Units<Arc<Section>>,
-    sheets: Units<SharedSheet>,
-    /// What the key of a unit is held to: all of it, unless a test makes every key agree ([`SheetReader::with_colliding_keys`]).
-    key_mask: u64,
-    /// The addresses of the sections of every sheet in the table, one after the other: a [`SharedSheet`] names its own.
-    pointers: Vec<usize>,
-    /// The addresses of the sections of the sheet in hand, to be compared with the table's and, if it is entered, taken into `pointers`.
-    scratch: Vec<usize>,
-}
-
-impl Default for Shared {
-    fn default() -> Shared {
-        Shared { sections: Units::default(), sheets: Units::default(), key_mask: u64::MAX, pointers: Vec::new(), scratch: Vec::new() }
-    }
-}
-
-/// A sheet a sharing reader has met, and where in [`Shared`]'s `pointers` the sections it holds are, each by the address of its allocation.
-struct SharedSheet {
-    sheet: Arc<Sheet>,
-    start: usize,
-    len: usize,
-}
-
-struct Units<T> {
-    heads: HashMap<u64, u32>,
-    entries: Vec<(u32, T)>,
-}
-
-    fn under(&self, key: u64) -> impl Iterator<Item = &T> {
-    fn has_room(&self, key: u64) -> bool {
-    fn enter(&mut self, key: u64, unit: T) {
 impl SheetReader {
     /// A reader with the whole of the budgets in `caps` left.
     #[must_use]
@@ -217,12 +167,6 @@ impl SheetReader {
     #[must_use]
     pub fn with_sharing(mut self) -> SheetReader {
         self.shared = Some(Shared::default());
-        self
-    }
-
-    /// This reader, **sharing, with every key the same**: what finds the candidates for a unit finds all of them, so that only the comparison (`==`) and the room of a key
-    /// ([`BUCKET_MAX`] units) decide what is shared. It is for the tests that say a key never proves two units one.
-        self.shared = Some(Shared { key_mask: 0, ..Shared::default() });
         self
     }
 
@@ -924,10 +868,9 @@ impl SheetReader {
         self.take_items(1 + el.attrs.len())?;
         let is_geometry = name == "Geometry";
         let mut section = Section::new(name, None);
-            cx.notes.warn("duplicate_section", || {
-                format!("a section is named twice in one sheet in {}; the first is the one found", part.escape_debug())
-            });
-        }
+        self.section_attrs_into(el, name, &mut section, is_geometry, sections_before)?;
+        section::number_geometry(cx, &mut section, is_geometry, tally);
+        self.read_section_children(cx, &mut section, el, sc, name)?;
         Ok(Some(section))
     }
 
@@ -943,7 +886,7 @@ impl SheetReader {
         let part = cx.part;
         self.take_items(1 + el.attrs.len())?;
         let mut row = Row::default();
-                    // An empty name is no name (`N=""` used to refuse the whole file as a model limit): the attribute is kept as it was.
+        self.row_attrs_into(el, &mut row)?;
         // A row of a section keyed by name that has no `N` (3,274 rows in 36 real files have only a `LocalName`) cannot be
         // found by name. It is read as it is, kept, and warned of; the `LocalName` is not made its name.
         if keying == Keying::Named && row.name.is_none() {
@@ -955,12 +898,14 @@ impl SheetReader {
                 )
             });
         }
-        // An absent `IX` is the count of earlier rows, in a section keyed by index, or keyed either way when the row has no name.
-        if wants_ix && row.ix.is_none() && !el.attrs.iter().any(|(k, _)| k == "IX") {
-            row.ix = Some(u32::try_from(before).unwrap_or(u32::MAX));
+        if let Some(ix) = row::implicit_ix(keying, &row, el, before) {
+            row.ix = Some(ix);
         }
+        self.read_row_cells(cx, &mut row, el, sc)?;
         Ok(row)
     }
+}
+
 /// The three style links of a sheet element, and the attributes that go to `raw`. `LineStyle`, `FillStyle` and `TextStyle` are typed
 /// when they are the text of their number; an empty link is no link (`None`) and is kept as the attribute it was, with any other text.
 /// Whether `name` is one of the three, and was read as one.
@@ -983,6 +928,4 @@ pub fn style_link(sheet: &mut Sheet, name: &str, value: &str) -> bool {
 /// file defines is content.
 fn section_word(name: &str) -> &'static str {
     diacraft_doc::SECTION_NAMES.iter().find(|n| **n == name).copied().unwrap_or("<other section>")
-}
-
 }

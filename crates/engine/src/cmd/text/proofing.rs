@@ -1,4 +1,4 @@
-//! The proofing options and the dictionaries the checker reads, as commands (design 8.2 and 8.3): `proofing.options`, `language.dictionaries`,
+//! The proofing options and the dictionaries the checker reads, as commands: `proofing.options`, `language.dictionaries`,
 //! `language.add_dictionary` and `language.remove_dictionary`. They are the person's settings; nothing is written into a drawing.
 
 use std::path::{Path, PathBuf};
@@ -8,10 +8,10 @@ use diacraft_proof::sources::{ImportError, MAX_ARCHIVE_BYTES, MAX_DICTIONARY_FIL
 use diacraft_proof::{Source, State};
 use serde_json::{Value, json};
 
-use super::dictionary::saved;
-use super::params::optional_bool;
-use super::{CommandSpec, always, optional_text, required_text};
 use crate::Session;
+use crate::cmd::dictionary::saved;
+use crate::cmd::params::optional_bool;
+use crate::cmd::{CommandSpec, always, optional_text, refuse_in_group, required_text};
 use crate::error::{Result, bad, failed};
 use crate::file::read_file;
 use crate::proof::{Proofing, install, remove_pair};
@@ -20,13 +20,13 @@ use crate::proof::{Proofing, install, remove_pair};
 const OPTIONS: [&str; 7] =
     ["check_as_you_type", "hide_errors", "ignore_uppercase", "ignore_numbers", "ignore_internet", "flag_repeated", "main_dictionary_only"];
 
-pub(super) fn specs() -> Vec<CommandSpec> {
 /// What a call names to add: the two files of one pair, or an archive.
 enum Given<'a> {
     Pair(&'a str, &'a str),
     Archive(&'a str),
 }
 
+pub(in crate::cmd) fn specs() -> Vec<CommandSpec> {
     vec![
         cmd!(
             "proofing.options",
@@ -34,7 +34,7 @@ enum Given<'a> {
             ["Review", "Proofing"],
             None,
             "check_as_you_type: boolean, optional, marks while text is edited; hide_errors: boolean, optional, hide the marks; \
-             ignore_uppercase: boolean, optional, words in capitals are right; ignore_numbers: boolean, optional, words with numbers are right; \
+             ignore_uppercase: boolean, optional, words in capitals are right; ignore_numbers: boolean, optional. Words with numbers are right; \
              ignore_internet: boolean, optional, web, mail and file addresses are not read; flag_repeated: boolean, optional, flag a word written twice in a row; \
              main_dictionary_only: boolean, optional, custom dictionaries are not used",
             always,
@@ -47,7 +47,7 @@ enum Given<'a> {
             ["Review", "Language"],
             None,
             "aff: text, optional, the path of a Hunspell .aff file, with dic; dic: text, optional, the path of its .dic file; \
-             file: text, optional, the path of a zip archive or LibreOffice extension (.oxt) holding pairs, instead of aff and dic; \
+             file: text, optional. The path of a zip archive or LibreOffice extension (.oxt) holding pairs, instead of aff and dic; \
              language: text, optional, the language a single pair is for, when its name says none or another",
             always,
             add_command
@@ -79,6 +79,7 @@ fn options_json(s: &mut Session) -> Value {
 
 fn options_command(s: &mut Session, p: &Value) -> Result<Value> {
     const ID: &str = "proofing.options";
+    refuse_in_group(s, ID)?;
     let mut wanted = [None; OPTIONS.len()];
     for (slot, key) in wanted.iter_mut().zip(OPTIONS) {
         *slot = optional_bool(p, key, ID)?;
@@ -135,13 +136,18 @@ fn state_json(state: &State) -> (&'static str, Option<String>) {
 }
 
 /// The dictionaries found without reading one, for [`proofing_of`].
-pub(super) fn found_dictionaries(s: &mut Session) -> Vec<(String, Source)> {
+pub(in crate::cmd) fn found_dictionaries(s: &mut Session) -> Vec<(String, Source)> {
     s.proofing_mut().sources().available()
 }
 
 /// What `language.list` says of a language's dictionary: `proofing`, and `source` when it is ready. The dictionary is read when `read` is asked; else what is known without
 /// reading tells it, and a language with no dictionary among `found` is missing. `None` for no language.
-pub(super) fn proofing_of(s: &mut Session, tag: &Tag, read: bool, found: &[(String, Source)]) -> Option<(&'static str, Option<&'static str>)> {
+pub(in crate::cmd) fn proofing_of(
+    s: &mut Session,
+    tag: &Tag,
+    read: bool,
+    found: &[(String, Source)],
+) -> Option<(&'static str, Option<&'static str>)> {
     if lang::is_no_language(tag.as_str()) {
         return None;
     }
@@ -241,6 +247,7 @@ fn language_of(p: &Value, cmd: &str) -> Result<Option<Tag>> {
 
 fn add_command(s: &mut Session, p: &Value) -> Result<Value> {
     const ID: &str = "language.add_dictionary";
+    refuse_in_group(s, ID)?;
     let given = given_of(p, ID)?;
     let language = language_of(p, ID)?;
     let folder = folder_of(s, ID)?;
@@ -263,6 +270,7 @@ fn add_command(s: &mut Session, p: &Value) -> Result<Value> {
 
 fn remove_command(s: &mut Session, p: &Value) -> Result<Value> {
     const ID: &str = "language.remove_dictionary";
+    refuse_in_group(s, ID)?;
     required_text(p, "language", ID)?;
     let folder = folder_of(s, ID)?;
     let tag = language_of(p, ID)?.ok_or_else(|| bad(ID, "`language` is needed"))?;

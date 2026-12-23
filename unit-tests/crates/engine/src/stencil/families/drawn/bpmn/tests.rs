@@ -1,11 +1,17 @@
 //! BPMN Shapes (tests first): the nineteen masters, their Shape Data in the reference application's row names and words, the markers a value of
 //! each variant field shows, the throwing markers dark and the catching ones hollow, the dashed, dotted and thick borders, the flows' ends and guarded patterns, and
-//! the Pool and the Lane that make and join a structure of swimlanes. The catalogue's invariants (`stencil/catalogue_tests.rs`) and the five per-stencil checks
-//! (`tests/it/stencils2_bpmn.rs`) run on every master beside these.
+//! the Pool and the Lane that make and join a structure of swimlanes. The catalogue's invariants and the five per-stencil checks
+//! (`integration-tests/crates/engine/it/stencil/families/stencils2_bpmn.rs`) run on every master beside these.
 //!
 //! The pictures are looked at by pixels in paper inches, round the shape's centre, as `flowchart_tests.rs` does: **a value that shows a marker changes the pixels inside that marker's box, and
 //! none outside it**.
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+mod activity;
+mod figures;
+mod menus;
+mod pixels;
+
+use std::sync::LazyLock;
 
 use diacraft_doc::{CellAddr, Document, Owner, Resolver, SheetRef};
 use diacraft_render::{Rendered, Renderer, View};
@@ -13,10 +19,9 @@ use serde_json::{Value, json};
 
 use crate::stencil::{MasterSpec, builtin_stencil};
 use crate::{Session, draw};
+use pixels::*;
 
-mod activity;
-mod figures;
-mod menus;
+const TABLE: &str = include_str!("tests.tsv");
 
 // ---- what the design and the spec list ------------------------------------------------------------------------------------------------
 
@@ -74,24 +79,11 @@ const RADIUS: f64 = 0.15625;
 /// The masters changed after their first identity (the pool another drop size; the flows and the message their line, ends and fill, which follow their Shape Data; the Task, the Sub-Process and the Call
 /// Activity the plus box, the order of the bottom markers and the Shape Data rows shown, which follow `BpmnActivityType`; the Expanded Sub-Process the order of its markers) and the five whose menu rows took their sort keys (`meta/renewed.rs`),
 /// with the ordinal each writes. A drawing's master under an earlier one stays as that drawing holds it, so none of them keeps an old identity.
-const RESIZED: [(&str, u16); 15] = [
-    ("bpmn.sequence-flow", 55),
-    ("bpmn.message-flow", 56),
-    ("bpmn.association", 57),
-    ("bpmn.message", 58),
-    ("bpmn.data-association", 59),
-    ("bpmn.pool", 42),
-    ("bpmn.task", 46),
-    ("bpmn.sub-process", 47),
-    ("bpmn.call-activity", 48),
-    ("bpmn.expanded-sub-process", 49),
-    ("bpmn.gateway", 50),
-    ("bpmn.start-event", 51),
-    ("bpmn.end-event", 52),
-    ("bpmn.intermediate-event", 53),
-    ("bpmn.text-annotation", 54),
-];
+static RESIZED: LazyLock<Vec<(&'static str, u16)>> =
+    LazyLock::new(|| rows("resized", 15).iter().map(|row| (leak(row.get("master")), u16::try_from(row.i64("ordinal")).unwrap())).collect());
 
+/// The Task, the Gateway and the Start Event of another build, as far as a drawing needs to tell them from the current ones: their sizes (M19), under a series
+/// nobody has, so that no family's finisher touches them. `(id, ordinal of that build, the build)`.
 static OLD_0_2_5: [(&str, u16, MasterSpec); 3] = [
     ("bpmn.task", 1, old_build(1, "bpmn.task", 1.4, 0.9, crate::stencil::Outline::Polygon(&[(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)]))),
     ("bpmn.gateway", 2, old_build(2, "bpmn.gateway", 0.6, 0.6, crate::stencil::Outline::Polygon(&[(0.5, 0.0), (1.0, 0.5), (0.5, 1.0), (0.0, 0.5)]))),
@@ -100,29 +92,25 @@ static OLD_0_2_5: [(&str, u16, MasterSpec); 3] = [
 
 /// The Shape Data rows of each master, as name them: the master's id, then each row's name, what it holds (`list:` with its items joined by `;`, or `bool`) and its default.
 type Row = (&'static str, &'static str, &'static str);
+
 /// A box in inches, round the centre of the shape: (left, bottom, right, top).
 type Box4 = (f64, f64, f64, f64);
-
-/// The page's `window` (left, bottom, right, top, in inches) drawn on white paper at 200 pixels to the inch.
-fn render_window(doc: &Document, page: u32, window: Box4) -> Rendered {
-fn around_centre(half: f64) -> Box4 {
-fn picture(s: &Session) -> Rendered {
-/// The pixel at an offset (`dx`, `dy` inches, y up) from the centre of the shape.
-fn pixel(r: &Rendered, (dx, dy): (f64, f64)) -> [u8; 4] {
-fn is_dark(p: [u8; 4]) -> bool {
-fn is_light(p: [u8; 4]) -> bool {
-fn difference(a: &Rendered, b: &Rendered) -> Option<Box4> {
-fn within(inner: Box4, outer: Box4, slack: f64) -> bool {
-fn square(x: f64, y: f64, size: f64) -> Box4 {
-    (x - size / 2.0, y - size / 2.0, x + size / 2.0, y + size / 2.0)
-}
 
 // ---- the markers: every value of every variant field shows exactly its marker ----------------------------------------------------------------
 
 /// A variant to try: the master, the row, and the value; and the box (offsets from the shape's centre) that the pixels it changes lie in, or `None` for a value that shows no marker.
 type Try = (&'static str, &'static str, Value, Option<Box4>);
 
-/// The boxes of the markers, as offsets from the centre of the shape (`stencil/bpmn/markers.rs` and `bpmn.rs` give each its place).
+fn rows(case: &str, count: usize) -> Vec<diacraft_testkit_base::tsv::Row> {
+    let rows: Vec<_> = diacraft_testkit_base::tsv::rows(TABLE).into_iter().filter(|row| row.get("case") == case).collect();
+    assert_eq!(rows.len(), count, "{case}");
+    rows
+}
+
+fn leak(text: &str) -> &'static str {
+    Box::leak(text.to_owned().into_boxed_str())
+}
+
 /// The rows each master's figure reads, among the spec's (M10), with their words and defaults.
 fn fields_of(id: &str) -> Vec<Row> {
     let activity = |boundary: &'static str| -> Vec<Row> {
@@ -283,7 +271,7 @@ fn the_quick_shapes_are_task_gateway_intermediate_event_and_end_event_and_the_fl
     let quick = builtin_stencil("bpmn").unwrap().default_quick();
     assert_eq!(quick, Some(&["bpmn.task", "bpmn.gateway", "bpmn.intermediate-event", "bpmn.end-event"][..]));
     for m in masters() {
-        // The Expanded Sub-Process and the Group are containers, which the strip passes over for every stencil (the `is_container`, met by this test).
+        // The Expanded Sub-Process and the Group are containers, which the strip passes over for every stencil (the same check as the UML Class stencil).
         let expect = !m.is_connector() && !matches!(m.id, "bpmn.pool" | "bpmn.lane" | "bpmn.expanded-sub-process" | "bpmn.group");
         assert_eq!(m.on_strip(), expect, "{}: the AutoConnect strip offers it or not", m.id);
     }
@@ -295,15 +283,8 @@ fn every_master_has_search_words_and_the_inventorys_names_find_their_masters() {
         assert!(!super::keywords(m.id).is_empty(), "{} has search words", m.id);
     }
     // The names of C5's samples (Task, Gateway, Start Event, Sequence Flow, End Event, Pool / Lane, Collapsed Sub-Process, Data Store) find the masters that serve them.
-    for (query, id) in [
-        ("Collapsed Sub-Process", "bpmn.sub-process"),
-        ("Pool / Lane", "bpmn.pool"),
-        ("Pool / Lane", "bpmn.lane"),
-        ("Sequence Flow", "bpmn.sequence-flow"),
-        ("Data Store", "bpmn.data-store"),
-        ("exclusive", "bpmn.gateway"),
-        ("timer", "bpmn.start-event"),
-    ] {
+    for row in rows("search", 7) {
+        let (query, id) = (row.get("query"), row.get("master"));
         let words = super::keywords(id).to_lowercase();
         let wanted = master(id).name.to_lowercase();
         let found =
@@ -367,7 +348,7 @@ fn every_master_has_the_reference_rows_with_their_words_and_defaults_and_no_othe
     }
 }
 
-// ---- 2-D masters hold ObjType 1 and the swimlane parts 4 (the owner's ruling); a data store and a message leave it to the program (M12) ----------------------------------
+// ---- 2-D masters hold ObjType 1 and the swimlane parts 4; a data store and a message leave it to the program (M12) ----------------------------------
 
 #[test]
 fn every_two_dimensional_master_holds_objtype_1_and_the_pool_and_the_lane_hold_4() {
@@ -386,6 +367,7 @@ fn every_two_dimensional_master_holds_objtype_1_and_the_pool_and_the_lane_hold_4
     }
 }
 
+/// The boxes of the markers, as offsets from the centre of the shape (`stencil/families/drawn/bpmn/markers.rs` and `bpmn.rs` give each its place).
 mod at {
     use super::{Box4, square};
     /// A task's type marker: 0.2 inch, 0.07 inch in from the top left corner of the 1 by 0.75 inch box.
@@ -484,10 +466,9 @@ fn every_value_of_every_variant_field_shows_exactly_its_marker() {
         }
     }
     // Every row of the rows that carry a marker was tried.
-    for (id, row) in
-        [("bpmn.task", "BpmnTaskType"), ("bpmn.task", "BpmnLoopType"), ("bpmn.gateway", "BpmnGatewayType"), ("bpmn.data-object", "BpmnDataRole")]
-    {
-        assert!(seen.contains(&(id, row)), "{id} {row} was tried");
+    for row in rows("marked", 4) {
+        let (id, name) = (row.get("master"), row.get("row"));
+        assert!(seen.iter().any(|(seen_id, seen_row)| *seen_id == id && *seen_row == name), "{id} {name} was tried");
     }
 }
 
@@ -553,7 +534,7 @@ fn a_throwing_marker_is_dark_and_a_catching_one_hollow() {
 
 #[test]
 fn the_dark_of_a_throwing_marker_follows_its_line_colour_under_every_theme() {
-    // The marker's fill is its own line colour (`LineColor`), as dark as the outline under any theme (the design's 4.7).
+    // The marker's fill is its own line colour (`LineColor`), as dark as the outline under any theme.
     let (mut s, shape) = one("bpmn.end-event");
     set_data(&mut s, shape, "BpmnTriggerOrResult", json!("Terminate"));
     let themes: Vec<String> = run(&mut s, "theme.list", json!({}))["themes"]
@@ -590,9 +571,8 @@ fn ink_round(r: &Rendered, radius: f64) -> usize {
 
 #[test]
 fn a_non_interrupting_event_is_dashed() {
-    for (id, solid, dashed) in
-        [("bpmn.start-event", "Start", "Start (Non-Interrupting)"), ("bpmn.intermediate-event", "Intermediate", "Intermediate (Non-Interrupting)")]
-    {
+    for row in rows("dashed", 2) {
+        let (id, solid, dashed) = (row.get("master"), row.get("solid"), row.get("dashed"));
         let (mut s, shape) = one(id);
         let (page, a) = (first_page(&s), ink_round(&picture(&s), RADIUS));
         assert!(a >= 110, "{id}: a solid ring is ink all the way round, {a} of 120");
@@ -758,7 +738,7 @@ fn same_in(a: &Rendered, b: &Rendered, (left, bottom, right, top): Box4) -> bool
     true
 }
 
-/// A Task whose Activity Type item says Collapsed Sub-Process drew no plus box, though the item was checked. Each item writes its row, and the figure follows the row.
+/// Each item writes its row, and the figure follows the row, so a Task whose Activity Type item says Collapsed Sub-Process draws the plus box.
 #[test]
 fn a_task_set_to_collapsed_sub_process_by_its_menu_draws_the_plus_box_and_the_task_item_takes_it_away() {
     let (mut s, shape) = one("bpmn.task");
@@ -778,7 +758,8 @@ fn a_task_set_to_collapsed_sub_process_by_its_menu_draws_the_plus_box_and_the_ta
 /// A Task that is a collapsed sub-process stands its loop, compensation and plus markers 0.2 inch apart, centred together, as a Sub-Process does.
 #[test]
 fn the_markers_of_a_task_that_is_a_collapsed_sub_process_are_centred_together_as_a_sub_process_has_them() {
-    for (loop_type, compensation) in [("Standard", false), ("None", true), ("Sequential MultiInstance", true), ("Parallel MultiInstance", false)] {
+    for row in rows("markers", 4) {
+        let (loop_type, compensation) = (row.get("loop_type"), row.bool("compensation"));
         let (mut task, task_id) = one("bpmn.task");
         run(&mut task, "shape.run_action", json!({ "id": task_id, "row": "CollapsedSubProcess" }));
         let (mut sub, sub_id) = one("bpmn.sub-process");
@@ -875,7 +856,8 @@ fn the_message_flow_and_the_associations_have_their_ends_and_their_guarded_patte
     assert_eq!(ends(&s, message), (Some(20.0), Some(16.0), Some(2.0)), "a message flow: a hollow disc, a hollow triangle, dashed");
     let association = flow(&mut s, "bpmn.association");
     assert_eq!(ends(&s, association), (Some(0.0), Some(0.0), Some(3.0)), "an association: no marks, dotted");
-    for (direction, begin, end) in [("One", 0.0, 3.0), ("Both", 3.0, 3.0), ("None", 0.0, 0.0)] {
+    for row in rows("directions", 3) {
+        let (direction, begin, end) = (row.get("direction"), row.f64("begin"), row.f64("end"));
         set_data(&mut s, association, "BpmnDirection", json!(direction));
         assert_eq!(ends(&s, association), (Some(begin), Some(end), Some(3.0)), "association direction {direction}");
     }
@@ -908,9 +890,9 @@ fn info(s: &mut Session) -> Value {
     run(s, "swimlane.info", json!({}))
 }
 
-/// **Meets the Pool**. The Pool is made by code, so the range of eight of the page's scale is taken where it is dropped: on a page whose drawing scale is beyond it (100
-/// to 1) the pool keeps its size on paper ([`POOL`]) and is no longer refused for a width of a hundredth of it; within the range (1:2 to 1:8) it is the master's size in drawing units (a
-/// fraction of an inch tall on paper at 1:8, which was refused there for holding the least of a lane, 0.4 inch, to drawing units of the page).
+/// **DROPSCALE meets the Pool**. The Pool is made by code, so the range of eight of the page's scale is taken where it is dropped: on a page whose drawing scale is beyond it (100
+/// to 1) the pool keeps its size on paper ([`POOL`]); within the range (1:2 to 1:8) it is the master's size in drawing units (a
+/// fraction of an inch tall on paper at 1:8, with the least of a lane, 0.4 inch, scaled to the page).
 #[test]
 fn a_pool_dropped_on_a_page_of_another_scale_keeps_its_paper_size_beyond_the_range_of_eight_and_its_drawing_size_within_it() {
     for k in [1.0, 2.0, 4.0, 8.0, 16.0, 100.0] {
@@ -1344,10 +1326,10 @@ fn a_task_that_is_a_call_has_a_thick_border() {
     assert_eq!(thickness_at(&picture(&s), (0.0, 0.375)), thin, "and the thin one back");
 }
 
-// ---- the identity (and the owner's ruling of 2026-12-05 12:15 UTC for the other eighteen) ----------------------
+// ---- the identity --------------------------------------------------------------------------------------------------------------
 
-/// `(id, ordinal now, ordinal 0.2.5 wrote)` of every master of the stencil: 0.2.5 shipped them under ordinals 1 to 19 of series 15, and 0.2.6 changed them, so each takes a new one from 20, in
-/// the window's order.
+/// `(id, the ordinal its descriptor declares, the one it held before)` of every master of the stencil, all of series 15: 1 to 19 before, and from 20
+/// since, in the window's order.
 fn identity_pairs() -> impl Iterator<Item = (&'static str, u16, u16)> {
     BPMN.iter().zip(1_u16..).map(|((id, ..), was)| (*id, was + 19, was))
 }
@@ -1359,6 +1341,7 @@ fn base_id(at: u16) -> String {
 
 #[test]
 fn every_bpmn_master_has_a_new_identity_and_the_one_of_0_2_5_names_no_master() {
+    assert_eq!(RESIZED.len(), 15);
     assert_eq!(master("bpmn.task").identity, (15, 20), "The ordinal Task's descriptor declares");
     assert_eq!(master("bpmn.task").guid(), "{D1AC000F-0000-4000-8000-00000000002E}", "Task's BaseID, (15, 46)");
     for (id, now, was) in identity_pairs() {
@@ -1385,8 +1368,6 @@ fn every_bpmn_master_has_a_new_identity_and_the_one_of_0_2_5_names_no_master() {
     }
 }
 
-/// The Task, the Gateway and the Start Event as 0.2.5 had them, as far as a drawing needs to tell them from today's: their sizes (M19), under a series
-/// nobody has, so that no family's finisher touches them. `(id of today, ordinal 0.2.5 wrote, the old build)`.
 const fn old_build(at: u16, id: &'static str, width: f64, height: f64, outline: crate::stencil::Outline) -> MasterSpec {
     MasterSpec { identity: (999, at), id, name: id, width, height, outline, points: &crate::stencil::SIDES, more: &crate::stencil::More::PLACEABLE }
 }
@@ -1401,7 +1382,7 @@ fn a_drawing_that_holds_bpmn_masters_of_0_2_5_reads_back_as_it_was_and_a_new_dro
     let page = first_page(&s);
     s.edit_view("test", |doc: &mut Document| {
         for (at, (_, was, spec)) in OLD_0_2_5.iter().enumerate() {
-            draw::drop_shape(doc, page, spec, 2.0 + 2.5 * at as f64, 6.0).unwrap();
+            draw::drop_shape(doc, page, spec, 2.0 + 2.5 * f64::from(u32::try_from(at).unwrap()), 6.0).unwrap();
             let held = doc.masters.iter().position(|m| m.raw.get("BaseID") == Some(spec.guid().as_str())).unwrap();
             let id = doc.masters.get(held).unwrap().id;
             let mut master = crate::stencil::build_master_in(spec, id, crate::stencil::Units::Us);
@@ -1419,7 +1400,7 @@ fn a_drawing_that_holds_bpmn_masters_of_0_2_5_reads_back_as_it_was_and_a_new_dro
     let ids = shapes(s.document().unwrap());
     assert_eq!(ids.len(), 3);
     let before: Vec<_> = ids.iter().map(|id| drawn(s.document().unwrap(), *id)).collect();
-    let dir = super::super::flowchart_tests::Dir::new();
+    let dir = crate::stencil::flowchart_tests::Dir::new();
     for name in ["old.diacraft", "old.vsdx", "old.odg"] {
         let path = dir.path(name);
         run(&mut s, "file.save_as", json!({ "path": path }));
@@ -1430,7 +1411,7 @@ fn a_drawing_that_holds_bpmn_masters_of_0_2_5_reads_back_as_it_was_and_a_new_dro
         assert_eq!(after, before, "{name}: what the old masters' shapes draw");
         for (at, (id, was, _)) in OLD_0_2_5.iter().enumerate() {
             let held = other.document().unwrap().masters.len();
-            drop_at(&mut other, id, (2.0 + 2.5 * at as f64, 2.0));
+            drop_at(&mut other, id, (2.0 + 2.5 * f64::from(u32::try_from(at).unwrap()), 2.0));
             let doc = other.document().unwrap();
             let count = |guid: &str| doc.masters.iter().filter(|m| m.raw.get("BaseID") == Some(guid)).count();
             let now = master(id).guid();

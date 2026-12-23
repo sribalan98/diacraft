@@ -15,7 +15,7 @@ The Font, Paragraph and Shape Styles controls of the Home tab format the shapes 
 
 The rectangle has the red fill, and the text you type in it is bold and 18 points.
 
-While nothing is selected, the controls show what the next shape will be: the Font Size box shows the size it will have, and Bold shows pressed when its text will be bold. A press toggles from what the controls show, so a second press of Bold turns bold off again for the next shapes.
+While nothing is selected, the controls show what the next shape will be. The Font Size box shows the size it will have, and Bold shows pressed when its text will be bold. A press toggles from what the controls show, so a second press of Bold turns bold off again for the next shapes.
 
 ## What the controls set {#controls}
 
@@ -31,7 +31,7 @@ Each press is one step of the undo list, named after its control: Bold, Fill Col
 
 ## Which shapes take it {#which}
 
-The shapes drawn with the tools of [Drawing Tools](ctl:DrawingToolsMenu) take it: Rectangle, Ellipse, Line, Freeform, Arc and Pencil. Shapes dropped from a stencil, pasted or inserted, and text boxes and connectors, are not available yet: they keep the formatting they come with.
+The shapes drawn with the tools of [Drawing Tools](ctl:DrawingToolsMenu) take it: Rectangle, Ellipse, Line, Freeform, Arc and Pencil. Shapes dropped from a stencil, pasted or inserted, and text boxes and connectors, do not take it: they keep the formatting they come with.
 
 ## Saving {#saving}
 

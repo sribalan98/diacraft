@@ -1,4 +1,6 @@
 use super::*;
+use crate::geometry::scale::MARGIN;
+use crate::raw::Bounds;
 
 fn near(a: f64, b: f64) -> bool {
     (a - b).abs() < 1.0e-9

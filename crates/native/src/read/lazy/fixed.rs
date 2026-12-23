@@ -1,8 +1,45 @@
+//! What every read of a part is made with: fixed once the document part is read.
+
+use std::borrow::Cow;
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use diacraft_container::zip::Archive;
+use diacraft_doc::{Document, Master, SharedVec};
+use diacraft_sheetxml::model::{Budget, CodecError, DecodeNote, PartContext, decode_master_part};
+
+use crate::error::NativeError;
+use crate::limits::Pools;
+use crate::manifest;
+
+use super::super::{Blobs, Package, Record};
+use super::{Live, Loaded};
+
+/// What every read of a part is made with: fixed once the document part is read.
+pub(super) struct Fixed {
+    pub(super) bytes: Cow<'static, [u8]>,
+    pub(super) limits: diacraft_container::Limits,
+    pub(super) pools: Pools,
+    pub(super) records: Arc<HashMap<u32, Record>>,
+    pub(super) context: PartContext,
+}
+
+/// What one read of a part spent of its budget.
+pub(super) struct Spent {
+    /// Bytes of model and of blobs.
+    pub(super) bytes: u64,
+    pub(super) items: u64,
 }
 
 impl Fixed {
     /// Runs `with` over the archive attached to the file's bytes again, and takes it back: whatever `with` answers, the archive, the index and what it cost are
     /// where they were.
+    pub(super) fn with_package<T>(
+        &self,
+        live: &mut Live,
+        with: impl FnOnce(&RefCell<Package<'_>>) -> Result<T, NativeError>,
+    ) -> Result<T, NativeError> {
         let detached = live.archive.take().ok_or_else(|| NativeError::damaged("part_missing"))?;
         let archive: Archive<'_> = detached.attach(self.bytes.as_ref())?;
         let package = RefCell::new(Package {
@@ -25,6 +62,7 @@ impl Fixed {
     }
 
     /// A budget of its own for one part, with `items` of the open's items left for it.
+    pub(super) fn budget(&self, items: u64) -> Budget {
         let mut budget = self.pools.budget(&self.limits);
         budget.items = items;
         budget
@@ -33,6 +71,7 @@ impl Fixed {
     /// The part named `name`, inflated and given to `decode` with the blobs it names and a budget of its own. A part or a blob that could not be given is the
     /// refusal, in place of whatever the decode made of its absence. `loaded` is the blobs inflated already, and takes the ones this part adds: a caller that
     /// reads many parts keeps it, so that a blob they share is inflated once.
+    pub(super) fn part<T>(
         &self,
         live: &mut Live,
         loaded: &mut Loaded,
@@ -57,6 +96,7 @@ impl Fixed {
     }
 
     /// The master of the part named `name`, whose `ID` is `id`: decoded, and held to the model's caps.
+    pub(super) fn master(
         &self,
         live: &mut Live,
         loaded: &mut Loaded,
@@ -74,4 +114,3 @@ impl Fixed {
         Ok((master, spent))
     }
 }
-

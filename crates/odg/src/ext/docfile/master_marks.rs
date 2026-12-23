@@ -1,7 +1,11 @@
+//! What the `page` entries keyed by `master` say of the master pages of the file (item 4): which is a background page and which is a copy of one made for another page size.
+
 /// What the `page` entries keyed by `master` say of the master pages of the file (item 4): which is a background page and which is a copy of one made for
 /// another page size.
 #[derive(Debug, Default)]
 pub(crate) struct MasterMarks {
+    pub(super) copy_of: std::collections::HashMap<String, String>,
+    pub(super) backgrounds: std::collections::HashSet<String>,
 }
 
 impl MasterMarks {
@@ -20,4 +24,3 @@ impl MasterMarks {
         self.is_background(name) || self.copy_of(name).is_some()
     }
 }
-

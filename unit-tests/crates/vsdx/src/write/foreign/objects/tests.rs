@@ -1,3 +1,5 @@
+use super::*;
+use diacraft_testkit_base::base64::base64;
 
 /// A compound file as R9 asks one to be: 1,536 bytes, the header and a root entry.
 fn compound() -> Vec<u8> {
@@ -123,7 +125,7 @@ fn the_budgets_of_the_judge_are_kept_to_the_byte() {
         doc.parts.push(entry(&format!("Object {i}")));
     }
     let made = |native: u64| {
-        let emb = Embeddings::judge_within(&doc, native, 0).unwrap();
+        let emb = Embeddings::judge_within(&doc, native, 0, Default::default());
         (emb.objects.len(), emb.frames.len(), emb.riding.len())
     };
     assert_eq!(made(1536 * 3), (3, 3, 0), "room for all three");
@@ -144,7 +146,7 @@ fn the_budgets_of_the_judge_are_kept_to_the_byte() {
     page.shapes.push(shared);
     page.shapes.push(Arc::new(twin));
     doc.parts.push(entry("Object 0"));
-    let emb = Embeddings::judge_within(&doc, 1536, 0).unwrap();
+    let emb = Embeddings::judge_within(&doc, 1536, 0, Default::default());
     assert_eq!((emb.objects.len(), emb.frames.len()), (1, 2), "the second frame costs nothing more");
 }
 
@@ -165,7 +167,7 @@ fn inline_objects_are_kept_to_the_room_left_for_them() {
         slot.odf.kept.kept.push(0, RawNode::Element(object));
         page.shapes.push(Arc::new(shape));
     }
-    let made = |inline: u64| Embeddings::judge_within(&doc, u64::MAX, inline).unwrap().objects.len();
+    let made = |inline: u64| Embeddings::judge_within(&doc, u64::MAX, inline, Default::default()).objects.len();
     assert_eq!(made(1536 * 3), 3);
     assert_eq!(made(1536 * 3 - 1), 2, "one byte short for the third");
     assert_eq!(made(1535), 0);

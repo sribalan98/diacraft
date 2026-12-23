@@ -74,6 +74,24 @@ fn a_file_is_refused_for_what_is_wrong_with_it() {
     assert!(read(&[&[0xEF, 0xBB, 0xBF], format!("{HEAD}</definitions>").as_bytes()].concat(), 1 << 30).is_ok(), "a byte order mark");
 }
 
+/// The line a refusal names is the line the person's editor shows: XML ends a line at a line feed, at a carriage return and a line feed, and at a carriage return alone
+/// (Extensible Markup Language 1.0, 2.11), as the DOT reader counts them.
+#[test]
+fn a_refusal_names_its_line_whatever_ends_the_lines() {
+    let refused = |text: &str| read(text.as_bytes(), 1 << 30).unwrap_err();
+    for ending in ["\n", "\r\n", "\r"] {
+        let text = format!("<a>{ending}<c/>{ending}<b></a>");
+        assert_eq!(refused(&text).line, Some(3), "lines ended by {ending:?}");
+    }
+}
+
+/// A byte order mark is no line of its own: it does not move the line a refusal names.
+#[test]
+fn a_byte_order_mark_does_not_move_the_line_a_refusal_names() {
+    let marked = [&[0xEF, 0xBB, 0xBF], "<a>\n\n\n</b>".as_bytes()].concat();
+    assert_eq!(read(&marked, 1 << 30).unwrap_err().line, Some(4));
+}
+
 #[test]
 fn depth_memory_and_size_have_limits() {
     let deep = format!("{}{}", "<process>".repeat(200), "</process>".repeat(200));

@@ -1,10 +1,11 @@
-//! Small real part lists admitted by Find/Replace before copying and markup descent.
+//! Small real part lists admitted by Find/Replace before copying and markup descent, and a match that touches a field.
 use std::borrow::Cow;
 use std::mem::ManuallyDrop;
 
 use diacraft_doc::{RawAttrs, RawElement};
 
 use super::*;
+use crate::visits::MARKUP_VISITS;
 
 // These witnesses inspect refusal and the remaining charge. Formatting the human-readable
 // diagnostic does not feed back into either. The actual debit, iterator and rewrite still run.
@@ -113,11 +114,13 @@ fn copy_charge_field_only_place_leaves_zero_room_untouched() {
     let parts = [TextPart::Fld { ix: 0, text: Arc::from("a") }];
     let mut src = text_source(&parts, kani::any());
     src.how = How::Text { fields: vec![(0, 1)] };
-    let mut room = 0;
+    let doc = ManuallyDrop::new(Document::empty());
+    let at = ShapeRef { owner: Owner::Page(1), path: Vec::new() };
+    let mut planning = Planning { remaining: 0, given: BTreeMap::new() };
     MARKUP_VISITS.set(0);
-    let (apply, left, _) = plan_place(&src, vec![(0, 1)], "b", &mut room).unwrap();
+    let (apply, left, _) = plan_place(&doc, &at, 1, &src, vec![(0, 1)], "b", &mut planning).unwrap();
     assert!(apply.is_empty() && matches!(left.as_slice(), [(0, 1, Why::InField)]));
-    assert_eq!(room, 0);
+    assert_eq!(planning.remaining, 0);
     assert_eq!(MARKUP_VISITS.get(), 0);
     kani::cover!(src.inherited, "an inherited field");
     kani::cover!(!src.inherited, "an owned field");
@@ -157,6 +160,8 @@ fn copy_charge_two_leaf_places_share_their_actual_allowance() {
     assert_eq!(room, if short { node - 1 } else { 0 });
     kani::cover!(accepted, "both places admitted at exact fit");
     kani::cover!(!accepted, "second boxed root one byte short");
+}
+
 /// `find::replace::touches_field` (a match that touches what a field shows is left) for **every** three fields in order of their starts (each from no further than its
 /// end) and three matches in order of their starts, each asked in turn with the walk of the fields going on from where it was: a match touches a field exactly when they share a
 /// character (the field starts before the match ends and ends after it starts), whatever the walk skipped for the matches before.

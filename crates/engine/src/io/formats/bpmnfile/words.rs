@@ -1,4 +1,4 @@
-//! What the open of a BPMN model tells the person: a sentence for each class of that applied.
+//! What the open of a BPMN model tells the person: a sentence for each class of note that applied.
 
 use diacraft_bpmn::notes::class;
 
@@ -80,4 +80,5 @@ pub(crate) fn opened(name: &str) -> Option<String> {
 }
 
 #[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/engine/src/io/formats/bpmnfile/words/tests.rs"]
 mod tests;

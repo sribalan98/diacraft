@@ -4,10 +4,10 @@
 
 use diacraft_odg::{Limits, OriginalPackage, WriteOptions, WriteWork, read, read_partial, write_counted};
 
-use crate::drawing::Drawing;
-use crate::flat::{Flat, base64_lines, frame, picture};
-use crate::flat_write::text_of;
-use crate::write_core::{custom, full_meta, move_by, open_bytes};
+use crate::package::flat::{Flat, base64_lines, frame, picture};
+use crate::package::flat_write::text_of;
+use crate::support::drawing::Drawing;
+use crate::write::plan::write_core::{custom, full_meta, move_by, open_bytes};
 
 impl Flat {
     /// The page element of the first page's pictures, as the text of what `office:drawing` holds.
@@ -21,6 +21,7 @@ impl Flat {
         let end = inside.rfind("</draw:page>").unwrap_or(inside.len());
         inside[start..end].to_owned()
     }
+}
 
 /// A flat drawing of `n` frames, each holding a picture of `size` bytes of its own (no two alike), inline.
 fn pictures(n: usize, size: usize) -> Flat {
@@ -132,7 +133,7 @@ fn odg_package_a_deep_flat_document_is_linear_and_refused_past_the_depth_cap() {
 /// The length of the document the pass of a save made, in which the generator is still the producer's `TestWriter/9$Linux` (the last pass writes DiaCraft's),
 /// from the document the save gave.
 fn made_by_the_pass(saved: &[u8]) -> u64 {
-    saved.len() as u64 + "TestWriter/9$Linux".len() as u64 - crate::flat_write::generator(&text_of(saved)).len() as u64
+    saved.len() as u64 + "TestWriter/9$Linux".len() as u64 - crate::package::flat_write::generator(&text_of(saved)).len() as u64
 }
 
 /// An unedited save scans nothing and copies nothing of the document; an edit of one shape scans and copies it a fixed number of times (the pass, the last
@@ -196,5 +197,4 @@ fn odg_package_saving_a_document_of_many_pictures_decodes_them_once() {
     assert_eq!(b.baseline_read.media_bytes, 200 * 2004);
     assert_eq!((a.scan_bytes, b.scan_bytes), (a_len + a_pass + 2 * a_out, b_len + b_pass + 2 * b_out));
     assert!(a.attributes_written <= 4 && b.attributes_written == a.attributes_written);
-}
 }

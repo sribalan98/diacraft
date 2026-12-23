@@ -11,8 +11,10 @@ const SIGNATURE: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
 /// The drawing: one empty page "P".
 const PAGE_P: &str =
     r#"<mxfile><diagram name="P"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/></root></mxGraphModel></diagram></mxfile>"#;
+
 /// The text, as the vector writes it.
 const ENCODED_P: &str = "%3Cmxfile%3E%3Cdiagram%20name%3D%22P%22%3E%3C%2Fdiagram%3E%3C%2Fmxfile%3E";
+
 /// One PNG chunk: the length, the type, the data and the CRC of the type and the data.
 fn chunk(kind: &[u8; 4], data: &[u8]) -> Vec<u8> {
     let mut crc = flate2::Crc::new();
@@ -65,7 +67,6 @@ fn compressed_chunk(keyword: &str, method: u8, stream: &[u8]) -> Vec<u8> {
     data.extend_from_slice(stream);
     chunk(b"zTXt", &data)
 }
-
 
 /// An SVG whose root has `content` written as `value` (already escaped).
 fn svg(value: &str) -> Vec<u8> {

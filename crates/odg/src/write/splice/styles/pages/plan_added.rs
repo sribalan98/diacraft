@@ -1,3 +1,30 @@
+//! The master page each page the model added names: by the layout cells of the pages that stay, or a copy.
+
+use std::collections::HashMap;
+
+use diacraft_doc::Document;
+
+use super::super::PlanAdded;
+use super::super::backgrounds::is_blank;
+use super::{NO_MASTER, PagePlan, layout_key, refuse};
+use crate::index::PageSource;
+use crate::write::WriteError;
+use crate::write::changes::compare::Diff;
+use crate::write::changes::structure::Slot;
+use crate::write::markup::scan::Scan;
+use crate::write::styling::stylemap::page_ops;
+
+/// The template of each page the save adds: the page of the file with a master page with no shapes before it and the first of them, and the first page the save takes away
+/// that has one.
+struct Templates {
+    before: Vec<Option<usize>>,
+    first: Option<usize>,
+    taken: Option<(usize, usize)>,
+}
+
+/// The master page each page the model added names (`plan`): by the layout cells of the pages that stay, or a copy.
+pub(super) fn plan_added(args: PlanAdded<'_>) -> Result<HashMap<usize, (usize, String)>, WriteError> {
+    let PlanAdded { added, diff, doc, content, styles: (styles, masters), layouts: (by_name, layouts), namer, plans, made_page, work } = args;
     let shapeless = |master: &str| {
         by_name.get(master).is_some_and(|&at| styles.pages.get(at).is_some_and(|m| m.shapes.is_empty()) && masters.get(at).is_none_or(is_blank))
     };
@@ -28,6 +55,7 @@
         }
     }
     work.check_steps()?;
+    let Templates { before: template_before, first, taken } = template_pages(diff, doc, content, &shapeless)?;
     let mut out: HashMap<usize, (usize, String)> = HashMap::new();
     for page in added {
         work.page_steps = work.page_steps.saturating_add(1);
@@ -62,6 +90,7 @@
         // What the layout of that master page has, the file's, against what the new page has.
         let base_sheet = diff.structure.base_sheets.get(h).ok_or(WriteError::Mismatch("the plan has no sheet for a page of the file"))?;
         let template_page = diacraft_doc::Page { sheet: std::sync::Arc::clone(base_sheet), ..diacraft_doc::Page::new(0, "") };
+        let edit = crate::write::changes::compare::page_edit(model, &template_page, &mut work.cells_compared)?;
         let ops = match &edit {
             Some(e) => page_ops(&e.changes).map_err(WriteError::Unsupported)?,
             None => Vec::new(),
@@ -69,7 +98,9 @@
         // The master page of the file is the template's own, as the file has it, when this save does not touch the page: a page that is resized has its master page's layout
         // edited where it is, or has a copy made, and a layout that a page on another master page edits in place is no longer the size the template's page had (the two
         // master pages name one layout). The template page that stays as it is still names its master page, so no master page is left unnamed by the join.
-        if edit.is_none() && !planned.contains_key(&k) {
+        // (A formula that comes to what the layout says asks for no other: DiaCraft's data holds the formula.)
+        let as_held = edit.is_none() || layout_key(base_sheet).is_ok_and(|held| held == key);
+        if as_held && !planned.contains_key(&k) {
             by_cells.insert(key, master.clone());
             out.insert(page.page_at, (made, master));
             continue;
@@ -83,6 +114,9 @@
     Ok(out)
 }
 
+/// The page of the file that stays and has a master page with no shapes, before each page of the model (the template of a copy), and the first of them; and the first
+/// page the save takes away that has a master page with no shapes: the template when no page stays that has one.
+fn template_pages(diff: &Diff, doc: &Document, content: &Scan, shapeless: &dyn Fn(&str) -> bool) -> Result<Templates, WriteError> {
     // The page of the file that stays and has a master page with no shapes, before each page of the model (the template of a copy), and the first of them.
     let mut template_before: Vec<Option<usize>> = Vec::new();
     template_before
@@ -109,3 +143,5 @@
         .zip(&diff.structure.deleted_held)
         .find(|(k, _)| content.pages.get(**k).and_then(|s| s.master.as_deref()).is_some_and(shapeless))
         .map(|(k, h)| (*k, *h));
+    Ok(Templates { before: template_before, first, taken })
+}

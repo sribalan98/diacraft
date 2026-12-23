@@ -1,14 +1,13 @@
 //! A refusal is not an abort (done-criterion D3): the content check's claim that a part past the XML limits is an error in words, and not a
-//! crash, run in a child process under `ulimit -v 3000000` (an address space of 2.86 GiB). The pattern is `crates/engine/tests/it/odg_memory.rs`:
+//! crash, run in a child process under `ulimit -v 3000000` (an address space of 2.86 GiB). The pattern is `integration-tests/crates/engine/it/io/formats/odgfile/odg_memory.rs`:
 //! the child is `#[ignore]` and does the work, and each parent runs it with one scenario and reads what it printed.
 //!
 //! What the check does not claim, and these tests do not test: a pair of parts *within* the limits that is more than the machine holds (a pair
 //! at the item limit holds 3 GB) is not refused, since the trees are built with ordinary allocation, as the parser's are.
 
-use std::process::Command;
-
 use diacraft_container::canon::{Entry, Name, ODF_TEXT_NAMESPACE, QKind, Qualified, Rules, compare_entries};
 use diacraft_container::{Work, XmlLimits};
+use diacraft_testkit_base::cost;
 
 const SCENARIO: &str = "CANON_MEMORY_SCENARIO";
 
@@ -122,18 +121,6 @@ fn child() {
     }
 }
 
-/// Runs the child's `scenario` under `ulimit -v limit_kib`: whether it ended well, and what it printed.
-fn run_child(scenario: &str, limit_kib: u64) -> (bool, String) {
-    let exe = std::env::current_exe().expect("the path of this test binary");
-    let script = format!("ulimit -v {limit_kib} && exec \"$0\" --exact canon_memory::child --ignored --nocapture --test-threads=1");
-    let out = Command::new("/bin/sh").arg("-c").arg(script).arg(exe).env(SCENARIO, scenario).output().expect("run /bin/sh");
-    let (stdout, stderr) = (String::from_utf8_lossy(&out.stdout).into_owned(), String::from_utf8_lossy(&out.stderr).into_owned());
-    if !out.status.success() {
-        eprintln!("child `{scenario}` under {limit_kib} KiB ended with {:?}\nstdout:\n{stdout}\nstderr:\n{stderr}", out.status);
-    }
-    (out.status.success(), stdout)
-}
-
 fn result_line(stdout: &str) -> String {
     stdout.lines().find(|l| l.starts_with("RESULT")).unwrap_or("no RESULT line").to_owned()
 }
@@ -144,7 +131,7 @@ fn result_line(stdout: &str) -> String {
     ignore = "macOS cannot limit a process's address space (`ulimit -v` fails there), and this test runs its child under that limit"
 )]
 fn a_part_at_the_item_limit_against_one_past_it_is_refused_in_words_and_does_not_abort() {
-    let (ended_well, stdout) = run_child("item_limit_then_past", 3_000_000);
+    let (ended_well, stdout) = cost::run_child("canon::canon_memory::child", SCENARIO, "item_limit_then_past", 3_000_000);
     assert!(ended_well, "the child aborted, or its assertion failed: {stdout}");
     assert_eq!(result_line(&stdout), "RESULT xml_too_complex");
 }
@@ -155,7 +142,7 @@ fn a_part_at_the_item_limit_against_one_past_it_is_refused_in_words_and_does_not
     ignore = "macOS cannot limit a process's address space (`ulimit -v` fails there), and this test runs its child under that limit"
 )]
 fn a_part_past_the_item_limit_is_refused_before_its_partner_is_read() {
-    let (ended_well, stdout) = run_child("past_then_item_limit", 3_000_000);
+    let (ended_well, stdout) = cost::run_child("canon::canon_memory::child", SCENARIO, "past_then_item_limit", 3_000_000);
     assert!(ended_well, "the child aborted, or its assertion failed: {stdout}");
     let line = result_line(&stdout);
     // The events are those of reading the first part alone: the second was never read.
@@ -171,7 +158,7 @@ fn a_part_past_the_item_limit_is_refused_before_its_partner_is_read() {
     ignore = "macOS cannot limit a process's address space (`ulimit -v` fails there), and this test runs its child under that limit"
 )]
 fn a_part_with_an_attribute_or_a_depth_past_the_limits_is_refused_in_words_and_does_not_abort() {
-    let (ended_well, stdout) = run_child("attribute_and_depth", 3_000_000);
+    let (ended_well, stdout) = cost::run_child("canon::canon_memory::child", SCENARIO, "attribute_and_depth", 3_000_000);
     assert!(ended_well, "the child aborted, or its assertion failed: {stdout}");
     assert_eq!(result_line(&stdout), "RESULT attribute=xml_too_complex depth=xml_too_complex");
 }
@@ -182,7 +169,7 @@ fn a_part_with_an_attribute_or_a_depth_past_the_limits_is_refused_in_words_and_d
     ignore = "macOS cannot limit a process's address space (`ulimit -v` fails there), and this test runs its child under that limit"
 )]
 fn a_paragraph_of_32_mib_of_words_is_compared_under_the_address_limit_and_does_not_abort() {
-    let (ended_well, stdout) = run_child("paragraph_32_mib", 3_000_000);
+    let (ended_well, stdout) = cost::run_child("canon::canon_memory::child", SCENARIO, "paragraph_32_mib", 3_000_000);
     assert!(ended_well, "the child aborted, or its assertion failed: {stdout}");
     assert_eq!(result_line(&stdout), "RESULT compared count=1");
 }
@@ -193,7 +180,7 @@ fn a_paragraph_of_32_mib_of_words_is_compared_under_the_address_limit_and_does_n
     ignore = "macOS cannot limit a process's address space (`ulimit -v` fails there), and this test runs its child under that limit"
 )]
 fn a_prefix_bound_to_a_long_uri_and_used_100000_times_is_refused_in_words_and_does_not_abort() {
-    let (ended_well, stdout) = run_child("qualified_long_uri", 3_000_000);
+    let (ended_well, stdout) = cost::run_child("canon::canon_memory::child", SCENARIO, "qualified_long_uri", 3_000_000);
     assert!(ended_well, "the child aborted, or its assertion failed: {stdout}");
     let line = result_line(&stdout);
     assert!(line.starts_with("RESULT xml_too_complex \"/p.xml\": "), "{line}");

@@ -5,8 +5,8 @@
 
 use serde_json::json;
 
-use crate::odg_build::{Dir, Drawing, part_of, rect};
 use crate::run;
+use crate::support::odg_build::{Dir, Drawing, part_of, rect};
 
 #[test]
 fn a_trip_through_a_diacraft_drawing_writes_a_groups_members_with_the_lengths_the_file_had() {

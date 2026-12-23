@@ -8,10 +8,10 @@ use diacraft_doc::{Cell, CellName, Document, Links, Master, Shape, ShapeList, Sh
 use diacraft_engine::Session;
 use serde_json::json;
 
-use crate::alt_text_files::{ids, reopened};
-use crate::edit::{doc, drop_shape};
-use crate::hyperlinks::edit_shape;
-use crate::odg_build::Dir;
+use crate::draw::alt_text::alt_text_files::{ids, reopened};
+use crate::draw::data::hyperlinks::edit_shape;
+use crate::draw::shapes::edit::{doc, drop_shape};
+use crate::support::odg_build::Dir;
 use crate::{blank_session, run};
 
 /// The three formats a drawing is saved as.
@@ -24,65 +24,35 @@ const STYLE: u32 = 9;
 /// The name the test style sheet has, which a read finds it by.
 const STYLE_NAME: &str = "Effects sheet";
 
+const TABLE: &str = include_str!("effects_files.tsv");
+
+/// **Every cell, each with a value that is not its default, some as formulas**.
+static CELLS: std::sync::LazyLock<Vec<Wanted>> = std::sync::LazyLock::new(|| wanted("cells", 38));
 
 /// The cells a theme answers: kept as written, with the value the theme gave or none ("a theme's effect formulas are kept as written").
-const THEMED: [Wanted; 4] = [
-    ("ReflectionSize", Some("THEMEVAL()"), "0.5", None),
-    ("GlowSize", Some("THEMEVAL()"), "Themed", None),
-    ("SoftEdgesSize", Some("THEMEGUARD(THEMEVAL())"), "0.05", Some("PT")),
-    ("BevelTopType", Some("THEMEVAL()"), "Themed", None),
-];
+static THEMED: std::sync::LazyLock<Vec<Wanted>> = std::sync::LazyLock::new(|| wanted("themed", 4));
+
+static SHADOW_NAMES: std::sync::LazyLock<Vec<Wanted>> = std::sync::LazyLock::new(|| wanted("shadow_names", 6));
+
 /// One effect cell: its name, its formula (none for a constant), its value and its unit.
 type Wanted = (&'static str, Option<&'static str>, &'static str, Option<&'static str>);
 
-/// **Every cell, each with a value that is not its default, some as formulas**.
-const CELLS: [Wanted; 38] = [
-    // The shadow.
-    ("ShdwPattern", None, "1", None),
-    ("ShapeShdwType", Some("GUARD(2)"), "2", None),
-    ("ShdwForegnd", Some("RGB(18,52,86)"), "#123456", None),
-    ("ShdwForegndTrans", None, "0.35", None),
-    ("ShapeShdwScaleFactor", None, "0.8", None),
-    ("ShapeShdwBlur", Some("6 pt"), "0.08333333333333333", Some("PT")),
-    ("ShapeShdwOffsetX", Some("Width*0.1"), "0.2", None),
-    ("ShapeShdwOffsetY", None, "-0.125", Some("IN")),
-    ("ShapeShdwObliqueAngle", None, "0.5235987755982988", Some("DEG")),
-    // The reflection.
-    ("ReflectionTrans", None, "0.4", None),
-    ("ReflectionSize", Some("28%"), "0.28", None),
-    ("ReflectionBlur", None, "0.09722222222222222", Some("PT")),
-    ("ReflectionDist", Some("4 pt"), "0.05555555555555555", Some("PT")),
-    // The glow.
-    ("GlowColor", Some("RGB(60,120,216)"), "#3c78d8", None),
-    ("GlowSize", None, "0.1111111111111111", Some("PT")),
-    ("GlowColorTrans", Some("60%"), "0.6", None),
-    // The soft edges.
-    ("SoftEdgesSize", Some("5 pt"), "0.06944444444444445", Some("PT")),
-    // 3-D Format.
-    ("BevelTopType", None, "5", None),
-    ("BevelTopWidth", Some("6 pt"), "0.08333333333333333", Some("PT")),
-    ("BevelTopHeight", None, "0.04166666666666666", Some("PT")),
-    ("BevelBottomType", Some("1+1"), "2", None),
-    ("BevelBottomWidth", None, "0.0625", Some("PT")),
-    ("BevelBottomHeight", None, "0.02083333333333333", Some("PT")),
-    ("BevelDepthColor", Some("RGB(128,128,128)"), "#808080", None),
-    ("BevelDepthSize", None, "0.1666666666666667", Some("PT")),
-    ("BevelContourColor", None, "#ff0000", None),
-    ("BevelContourSize", Some("2 pt"), "0.02777777777777778", Some("PT")),
-    ("BevelMaterialType", None, "4", None),
-    ("BevelLightingType", None, "12", None),
-    ("BevelLightingAngle", None, "45", None),
-    // 3-D Rotation.
-    ("RotationXAngle", Some("30 deg"), "0.5235987755982988", Some("DEG")),
-    ("RotationYAngle", None, "0.1745329251994329", Some("DEG")),
-    ("RotationZAngle", None, "6.1", Some("DEG")),
-    ("Perspective", Some("45 deg"), "0.7853981633974483", Some("DEG")),
-    ("KeepTextFlat", None, "1", Some("BOOL")),
-    ("DistanceFromGround", Some("-12 pt"), "-0.1666666666666667", Some("PT")),
-    ("RotationType", None, "2", None),
-    // The switch of the group shadow, which is not one of the pane's fields, rides with the shadow's cells.
-    ("ShapeShdwShow", None, "1", None),
-];
+fn rows(case: &str, count: usize) -> Vec<diacraft_testkit_base::tsv::Row> {
+    let rows: Vec<_> = diacraft_testkit_base::tsv::rows(TABLE).into_iter().filter(|row| row.get("case") == case).collect();
+    assert_eq!(rows.len(), count, "{case}");
+    rows
+}
+
+fn leak(text: &str) -> &'static str {
+    Box::leak(text.to_owned().into_boxed_str())
+}
+
+fn wanted(case: &str, count: usize) -> Vec<Wanted> {
+    rows(case, count)
+        .iter()
+        .map(|row| (leak(row.get("name")), row.option("formula").map(leak), leak(row.get("value")), row.option("unit").map(leak)))
+        .collect()
+}
 
 fn cell(wanted: &Wanted) -> Cell {
     let (_, formula, value, unit) = *wanted;
@@ -107,9 +77,9 @@ fn give(sheet: &mut Sheet, wanted: &[Wanted]) {
 fn made() -> Session {
     let mut s = blank_session();
     let mut master_shape = Shape::new(1);
-    give(Arc::make_mut(&mut master_shape.sheet), &CELLS);
+    give(Arc::make_mut(&mut master_shape.sheet), CELLS.as_slice());
     let mut sheet = Sheet { links: Links { line: Some(0), fill: Some(0), text: Some(0) }, ..Sheet::default() };
-    give(&mut sheet, &CELLS);
+    give(&mut sheet, CELLS.as_slice());
     s.edit("test: a master and a style sheet", |d| {
         d.add_master(Master { id: MASTER, shapes: ShapeList::from_vec(vec![Arc::new(master_shape)]), ..Master::default() }).unwrap();
         d.add_style(Style {
@@ -125,8 +95,8 @@ fn made() -> Session {
     .unwrap();
     let all = drop_shape(&mut s, "rectangle", 2.0, 3.0);
     let themed = drop_shape(&mut s, "rectangle", 5.0, 3.0);
-    edit_shape(&mut s, all, |shape| give(Arc::make_mut(&mut shape.sheet), &CELLS));
-    edit_shape(&mut s, themed, |shape| give(Arc::make_mut(&mut shape.sheet), &THEMED));
+    edit_shape(&mut s, all, |shape| give(Arc::make_mut(&mut shape.sheet), CELLS.as_slice()));
+    edit_shape(&mut s, themed, |shape| give(Arc::make_mut(&mut shape.sheet), THEMED.as_slice()));
     s
 }
 
@@ -154,10 +124,10 @@ fn held(d: &Document, units: bool) -> Vec<(&'static str, Vec<String>)> {
     let master = d.masters.iter().find(|m| m.id == MASTER).unwrap_or_else(|| panic!("no master {MASTER}"));
     let style = d.styles.iter().find(|s| s.name_u.as_deref() == Some(STYLE_NAME)).unwrap_or_else(|| panic!("no style sheet {STYLE_NAME}"));
     vec![
-        ("page shape", lines(&shapes[0].sheet, &CELLS, units)),
-        ("themed page shape", lines(&shapes[1].sheet, &THEMED, units)),
-        ("master shape", lines(&master.shapes.iter().next().unwrap().sheet, &CELLS, units)),
-        ("style sheet", lines(&style.sheet, &CELLS, units)),
+        ("page shape", lines(&shapes[0].sheet, CELLS.as_slice(), units)),
+        ("themed page shape", lines(&shapes[1].sheet, THEMED.as_slice(), units)),
+        ("master shape", lines(&master.shapes.iter().next().unwrap().sheet, CELLS.as_slice(), units)),
+        ("style sheet", lines(&style.sheet, CELLS.as_slice(), units)),
     ]
 }
 
@@ -204,14 +174,8 @@ fn every_effect_cell_comes_back_from_a_drawing_saved_in_place_in_each_format() {
         let id = ids(&open)[0];
         edit_shape(&mut open, id, |shape| {
             let sheet = Arc::make_mut(&mut shape.sheet);
-            for (name, value) in [
-                ("ShapeShdwBlur", "0.02"),
-                ("ReflectionTrans", "0.9"),
-                ("GlowColorTrans", "0.1"),
-                ("SoftEdgesSize", "0.03"),
-                ("BevelContourColor", "#00ff00"),
-                ("RotationZAngle", "0.25"),
-            ] {
+            for row in rows("changed", 6) {
+                let (name, value) = (row.get("name"), row.get("value"));
                 sheet.cells.insert(CellName::new(name), Cell::constant(Value::from_text(value)));
             }
         });
@@ -248,7 +212,7 @@ fn the_cells_the_effect_commands_write_come_back_in_each_format() {
     // Everything in the table the commands wrote on the shape itself (a command writes only what it was given, so a cell of the table it did not write is none on both sides).
     let held_of = |d: &Document, units: bool| {
         let page = d.pages.iter().find(|p| !p.background).unwrap();
-        lines(&page.shapes.iter().next().unwrap().sheet, &CELLS, units)
+        lines(&page.shapes.iter().next().unwrap().sheet, CELLS.as_slice(), units)
     };
     let written = held_of(doc(&s), true).iter().filter(|l| !l.ends_with(": none")).count();
     assert!(written >= 30, "the commands wrote the cells: {written}");
@@ -272,18 +236,10 @@ fn content_of(path: &str) -> String {
 /// The shadow cells of the drawing's only shape.
 fn shadow_lines(s: &Session) -> Vec<String> {
     let page = doc(s).pages.iter().find(|p| !p.background).unwrap();
-    let names: [Wanted; 6] = [
-        ("ShdwPattern", None, "", None),
-        ("ShapeShdwType", None, "", None),
-        ("ShapeShdwOffsetX", None, "", None),
-        ("ShapeShdwOffsetY", None, "", None),
-        ("ShapeShdwBlur", None, "", None),
-        ("ShdwForegndTrans", None, "", None),
-    ];
-    lines(&page.shapes.iter().next().unwrap().sheet, &names, false)
+    lines(&page.shapes.iter().next().unwrap().sheet, SHADOW_NAMES.as_slice(), false)
 }
 
-/// **An inner shadow writes no visible shadow and reopens as type 3 with its offsets** (the owner's ruling (a)), from a new drawing and from an edit of an opened file.
+/// **An inner shadow writes no visible shadow and reopens as type 3 with its offsets**, from a new drawing and from an edit of an opened file.
 #[test]
 fn an_inner_shadow_of_a_drawing_is_hidden_in_an_odg_and_reopens_as_an_inner_shadow() {
     let mut s = blank_session();

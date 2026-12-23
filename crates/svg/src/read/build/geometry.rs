@@ -2,10 +2,9 @@
 
 use std::sync::Arc;
 
-use diacraft_doc::{Section, Sheet};
+use diacraft_doc::{Cell, Row, Section, Sheet};
 use kurbo::{Affine, PathEl, Point, Shape as _, Vec2};
 
-use super::cells::{number, put, row};
 use super::{Builder, Pose, half, settled, turn};
 use crate::read::scene::{Paint, ShapeItem};
 use crate::read::values::PX_PER_IN;
@@ -31,7 +30,7 @@ impl Rows {
     fn new(ix: usize, pose: Pose, fill: bool, line: bool) -> Rows {
         let mut section = Section::new("Geometry", Some(u32::try_from(ix).unwrap_or(u32::MAX)));
         for (name, off) in [("NoFill", !fill), ("NoLine", !line), ("NoShow", false), ("NoSnap", false)] {
-            put(&mut section.cells, name, number(if off { 1.0 } else { 0.0 }));
+            section.cells.put(name, Cell::number(if off { 1.0 } else { 0.0 }));
         }
         Rows { section, next: 1, width: pose.width, height: pose.height }
     }
@@ -46,10 +45,10 @@ impl Rows {
         let mut cells = Vec::with_capacity(points.len() * 2);
         for (x, y, p) in points {
             let (sx, sy) = self.share(*p);
-            cells.push((*x, number(sx)));
-            cells.push((*y, number(sy)));
+            cells.push((*x, Cell::number(sx)));
+            cells.push((*y, Cell::number(sy)));
         }
-        self.section.rows.push(row(self.next, Some(kind), cells));
+        self.section.rows.push(Row::indexed(self.next, Some(kind), cells));
         self.next += 1;
     }
 
@@ -198,7 +197,7 @@ pub(super) fn ellipse(builder: &mut Builder<'_>, sheet: &mut Sheet, (centre, u, 
         ("C", m.formula("Width*0.5", width * 0.5)),
         ("D", m.formula("Height", height)),
     ];
-    section.rows.push(row(1, Some("Ellipse"), cells));
+    section.rows.push(Row::indexed(1, Some("Ellipse"), cells));
     sheet.sections.push(Arc::new(section));
     pose
 }

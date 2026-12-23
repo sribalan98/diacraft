@@ -29,6 +29,7 @@ fn origins(line: &Line) -> Vec<(f64, f64)> {
 }
 
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "the test's line holds three glyphs")]
 fn one_column_is_centred_across_and_starts_at_the_top() {
     // A block 1 inch wide and 2 tall, margins 0, `VerticalAlign` 1, `HAlign` 0: one column whose centre line is at x 0.5, starting
     // at the block's top. Running across, or starting at the bottom, fails.

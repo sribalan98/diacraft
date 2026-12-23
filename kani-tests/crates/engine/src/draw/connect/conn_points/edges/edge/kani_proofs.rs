@@ -1,3 +1,7 @@
+//! Kani proofs that a finite point is near one box exactly when it is within a finite reach of 0 or more on both axes ([`near_box`]), and of the
+//! shortest portion of an edge of length 1, open or closed, with no point on it or two at any 256ths ([`least_portion`]).
+
+use super::*;
 
 /// A nonempty box, arbitrary finite point coordinates and a nonnegative finite reach.
 #[kani::proof]
@@ -28,4 +32,3 @@ fn connection_point_least_portion_includes_the_end_or_wrap_gaps() {
     kani::cover!(!closed & (ends < b - a) & (gap > 0.0), "end gap is shortest");
     kani::cover!((a == b) & (gap == 0.0), "coincident points have zero gap");
 }
-

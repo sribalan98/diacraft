@@ -1,10 +1,10 @@
 //! A cell given as attributes: the form a cell takes where it is no element of its own (a tier of DiaCraft's data in an `.odg` shape).
 
 use diacraft_doc::{Cells, FormulaSlot};
-use diacraft_sheetxml::build::cell_attrs;
+use diacraft_sheetxml::test_support::cell_attrs;
 use diacraft_sheetxml::{Cx, LimitKind, SheetReader, Warnings};
 
-use super::{BIG, read};
+use crate::{BIG, read};
 
 const ATTRS: [(&str, &str); 5] = [("V", "1.50"), ("U", "IN"), ("F", "B+1"), ("E", "#REF!"), ("X", "y")];
 

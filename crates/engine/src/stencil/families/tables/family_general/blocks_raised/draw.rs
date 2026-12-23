@@ -1,4 +1,4 @@
-//! **Our own geometry of the 19 Blocks Raised**, written from the words about each look in (M18) and from the handles and menu rows it
+//! **Our own geometry of the 19 Blocks Raised**, written from the words about each look (M18) and from the handles and menu rows it
 //! records (`facts.rs`). A raised figure is a face with a shadow along the edges that face away from the light: for each edge of the face a quadrilateral reaches from the edge by the shadow's
 //! offset, and shows only while the edge faces that way. Nothing is traced from, or measured on, another application's drawing.
 
@@ -52,7 +52,7 @@ fn held(value: &str, least: &str, most: &str) -> String {
 /// The shadow's offset and the menu that says whether the program or a person sets it. The automatic shadow falls down and to the right on the page (S-R7, a drawing-wide direction), so the
 /// offset, which is written in the shape's own frame, is the page's turned back by the shape's angle and its flips. A manual shadow starts at the same place and is then the person's own.
 fn shadow_cells(p: &mut Pen) {
-    let depth = format!("MIN(Width,Height)*{}", super::super::super::number_text(SHADOW));
+    let depth = format!("MIN(Width,Height)*{}", crate::stencil::number_text(SHADOW));
     let right = format!("IF(FlipX,-1,1)*{depth}*(COS(Angle)-SIN(Angle))");
     let down = format!("-IF(FlipY,-1,1)*{depth}*(SIN(Angle)+COS(Angle))");
     p.user("AutoShadow", UserValue::Flag(true));
@@ -169,7 +169,7 @@ fn rails(corners: &[Corner], skip: &[usize]) -> Vec<Path> {
 
 fn turned(p: &mut Pen, degrees: f64) {
     if degrees != 0.0 {
-        p.set("Angle", Cell::with_formula(&format!("{} deg", super::super::super::number_text(degrees)), None));
+        p.set("Angle", Cell::with_formula(&format!("{} deg", crate::stencil::number_text(degrees)), None));
     }
 }
 

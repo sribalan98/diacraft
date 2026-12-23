@@ -1,37 +1,29 @@
-//! The import card in the window (the draw.io import design's section 6): what the open of a draw.io file did beside the drawing, told in a card over it.
+//! The import card in the window: what the open of a draw.io file did beside the drawing, told in a card over it.
 //!
-//! **The words are the engine's.** An import answers with an `imported` field (`{name, notes: [{class, count, cases}], routed, left_unrouted}`), and
-//! [`diacraft_engine::import::words`] says it: the first sentence says the file was opened as a new drawing and what saving does, then one sentence for each thing that was left out, drawn
-//! plainly or routed again, with its count. The window keeps no copy of the sentences and never reads a class of warning: it reads the field with `Imported::from_json` and shows what `words`
-//! gives, as it shows the save note with `across::words` (`save_note.rs`). A result with no `imported` field, which is every non-import file's, has no card.
-//!
-//! **A card over the drawing, as the save note is** (`save_note.rs`): it is drawn over the drawing area under the banner, in the room the area has (it scrolls when the window is too short
-//! for the words, and wraps to the width), with a button that closes it. It is no modal: the window keeps taking keys and the pointer, and a key the drawing knows reaches the drawing. **One
-//! card at a time**: an import replaces the card of the last, and a New or an Open of another drawing takes it away (`drawing_replaced`).
-//!
-//! **The folder.** The drawing an import makes has no file, so Save asks for one; the Save dialog starts in the folder the diagram came from (the design's 1.9), for as long as the drawing
-//! has no file. A browser has no folder to start in, and the window gives its page none.
+//! The rules are `docs/commands/file.md`. **The words are the engine's**: an import answers with an `imported` field, and
+//! [`diacraft_engine::import::words`] says it, the first sentence what was opened and what saving does, then one for each thing left out,
+//! drawn plainly or routed again. The window keeps no copy of the sentences and never reads a class of warning: it reads the field with
+//! `Imported::from_json` and shows what `words` gives, as the save note shows `across::words` (`save_note.rs`). **A card over the drawing,
+//! as the save note is**, and no modal: the window keeps taking keys and the pointer. One card at a time: an import replaces the last, and
+//! another drawing takes it away (`drawing_replaced`). The drawing an import makes has no file, so the Save dialog starts in the folder the
+//! diagram came from while it has none; a browser has no folder to start in.
 
 use std::path::{Path, PathBuf};
 
 use diacraft_engine::import::{Imported, MAX_NOTES, what_changed, words};
 use diacraft_engine::shown;
-use egui::{Align2, Color32, Context, CornerRadius, FontId, Frame, Id, Margin, Order, Rect, ScrollArea, Sense, Stroke, Ui, vec2};
+use egui::{Context, Rect};
 use serde_json::{Value, json};
 
+use super::note_card::NoteCard;
 use crate::app::DiacraftApp;
-use crate::help::ScreenTips as _;
-use crate::theme::{self, Tokens, size};
-use crate::widgets;
+use crate::window::theme::{self, Tokens, size};
 
 /// The most characters of one sentence the window keeps: the engine's words are far shorter (the names in them are cut), so this only holds a result that is not the engine's to a limit.
 const PART_CHARS: usize = 2000;
 
 /// The most sentences the card holds: the engine's notes (at most [`MAX_NOTES`]), the first sentence and the two of the routing.
 const MOST_PARTS: usize = MAX_NOTES + 3;
-
-/// The space between two sentences, in points.
-const GAP: f32 = 6.0;
 
 /// What the window keeps of an import while its card is on the screen.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -60,7 +52,7 @@ impl DiacraftApp {
     }
 
     /// Takes the import card away (the person closed it).
-    pub fn dismiss_import_note(&mut self) {
+    pub(crate) fn dismiss_import_note(&mut self) {
         self.opening.imports.note = None;
     }
 
@@ -100,66 +92,27 @@ impl DiacraftApp {
     /// note is drawn under it, so that the two share the height of the area. → where the next card starts (the card's bottom and a gap), or `top` when there is none.
     pub(crate) fn import_note_overlay(&mut self, ctx: &Context, t: Tokens, area: Rect, top: f32, share: bool) -> f32 {
         let Some(note) = self.opening.imports.note.clone() else { return top };
-        let mut dismissed = false;
         // The words wrap inside the room the area has, whatever its width, and the button stays beside them; what does not fit the height scrolls.
-        let art_width = if area.width() >= 450.0 { 64.0 } else { 0.0 };
-        let art_space = if art_width > 0.0 { art_width + 8.0 } else { 0.0 };
-        let words_width = (area.width() - 40.0 - 24.0 - 30.0 - art_space).clamp(120.0, 520.0);
-        let room = ((area.bottom() - top - 16.0 - 12.0) / if share { 2.0 } else { 1.0 }).max(80.0);
-        let shown = egui::Area::new(Id::unique("import_note"))
-            .order(Order::Foreground)
-            .pivot(Align2::CENTER_TOP)
-            .fixed_pos(egui::pos2(area.center().x, top))
-            .show(ctx, |ui| {
-                let needs = paragraphs_height(ui, &note.parts, t.text, words_width);
-                Frame::new()
-                    .fill(t.ribbon_fill)
-                    .stroke(Stroke::new(1.0, t.notice_text))
-                    .corner_radius(CornerRadius::same(6))
-                    .inner_margin(Margin::symmetric(12, 8))
-                    .show(ui, |ui| {
-                        ui.horizontal_top(|ui| {
-                            if art_width > 0.0 {
-                                self.illustration(ui, crate::Asset::ImportedFile, art_width, &t);
-                            }
-                            ui.scope(|ui| {
-                                ui.set_max_width(words_width);
-                                // A column: the scope takes the row's layout, which would put the paragraphs side by side.
-                                ui.vertical(|ui| {
-                                    if needs > room {
-                                        ScrollArea::vertical()
-                                            .id_salt(("import_note", note.serial))
-                                            .min_scrolled_height(room)
-                                            .max_height(room)
-                                            .auto_shrink([false, false])
-                                            .scroll_bar_visibility(egui::containers::scroll_area::ScrollBarVisibility::AlwaysVisible)
-                                            .show(ui, |ui| paragraphs(ui, &note.parts, &t));
-                                    } else {
-                                        paragraphs(ui, &note.parts, &t);
-                                    }
-                                });
-                            });
-                            let (rect, resp) = ui.allocate_exact_size(vec2(22.0, 22.0), Sense::click());
-                            widgets::name_button(&resp, true, "Close note");
-                            widgets::paint_button_bg(ui, rect, &resp, true, false, &t, 4);
-                            let c = rect.center();
-                            let ink = Stroke::new(1.4, t.text);
-                            ui.painter().line_segment([c + vec2(-4.0, -4.0), c + vec2(4.0, 4.0)], ink);
-                            ui.painter().line_segment([c + vec2(-4.0, 4.0), c + vec2(4.0, -4.0)], ink);
-                            if resp.screen_tip("Close").clicked() {
-                                dismissed = true;
-                            }
-                            self.note("import-note.dismiss", rect, true);
-                        });
-                    })
-                    .response
-                    .rect
-            });
-        self.note("import-note", shown.inner, true);
+        let art = (area.width() >= 450.0).then_some((crate::Asset::ImportedFile, 64.0));
+        let art_space = art.map_or(0.0, |(_, width)| width + 8.0);
+        let card = NoteCard {
+            id: "import_note",
+            element: "import-note",
+            serial: note.serial,
+            parts: &note.parts,
+            first: theme::font_strong(size::TAB),
+            heading: None,
+            art,
+            words_width: (area.width() - 40.0 - 24.0 - 30.0 - art_space).clamp(120.0, 520.0),
+            room: ((area.bottom() - top - 16.0 - 12.0) / if share { 2.0 } else { 1.0 }).max(80.0),
+            top: egui::pos2(area.center().x, top),
+            close: ("Close note", "Close"),
+        };
+        let (shown, dismissed) = self.note_card(ctx, t, &card);
         if dismissed {
             self.opening.imports.note = None;
         }
-        shown.inner.bottom() + 8.0
+        shown.bottom() + 8.0
     }
 }
 
@@ -179,33 +132,6 @@ pub(crate) fn sentences_of(result: &Value) -> Option<u64> {
     imported_of(result).map(|imported| u64::try_from(what_changed(&imported).len()).unwrap_or(u64::MAX))
 }
 
-/// The sentences as paragraphs, one under the other, each wrapped to the width the column has; the first, which says what was done, in the strong face.
-fn paragraphs(ui: &mut Ui, parts: &[String], t: &Tokens) {
-    for (at, part) in parts.iter().enumerate() {
-        if at > 0 {
-            ui.add_space(GAP);
-        }
-        let font = if at == 0 { theme::font_strong(size::TAB) } else { theme::font(size::TAB) };
-        let label = ui.add(egui::Label::new(egui::RichText::new(part).font(font).color(t.text)).wrap());
-        label.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, part));
-    }
-}
-
-/// The height the sentences take wrapped to `width`, as [`paragraphs`] lays them out, and the gaps. **Measured, so that the card is the height of its words in the frame it is first drawn**:
-/// a scroll area takes the room it is given for its height, and is used only when the words need more than the drawing area has.
-fn paragraphs_height(ui: &Ui, parts: &[String], colour: Color32, width: f32) -> f32 {
-    let strong: FontId = theme::font_strong(size::TAB);
-    let plain: FontId = theme::font(size::TAB);
-    let lines: f32 = ui.fonts_mut(|fonts| {
-        parts
-            .iter()
-            .enumerate()
-            .map(|(at, part)| fonts.layout(part.clone(), if at == 0 { strong.clone() } else { plain.clone() }, colour, width).size().y)
-            .sum()
-    });
-    lines + GAP * parts.len().saturating_sub(1) as f32
-}
-
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../unit-tests/crates/ui-egui/src/files/open_note/tests.rs"]
+mod tests;

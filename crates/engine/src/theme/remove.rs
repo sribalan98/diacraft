@@ -1,31 +1,29 @@
-//! Remove Theme (`docs/editing-commands.md`): the Quick Styles menu item that takes the theme off the shapes selected.
+//! Remove Theme (`docs/commands/themes.md`): the Quick Styles menu item that takes the
+//! theme off the shapes selected.
 //!
-//! On each shape named, and each shape inside it, that **shows a theme** (one of its five scheme numbers reads other than 0, as Allow Themes reads them):
+//! On each shape named, and each shape inside it, that shows a theme with Allow Themes ticked, the eight cells of [`REMOVED_CELLS`] take a plain 0,
+//! and nothing else is written: the shape's own `LineWeight` stays, as a file does not tell a weight a person set from one a drop wrote. A later
+//! theme, variant, effects or connectors of the page takes the eight cells away again (`apply.rs`, [`holds_removed`]), and a colour set takes
+//! [`RECOLOURED_CELLS`] alone.
 //!
-//! * the eight cells of [`REMOVED_CELLS`], the seven that select a theme and `EmbellishmentIndex`, take a plain **0** with no unit and no formula. 0 reads as no theme, so the shape is
-//!   drawn with the look of no theme, while its page and the other shapes keep theirs;
-//! * nothing else is written: the shape's own `LineWeight` stays, whether a person set it or the drop of a shape wrote it, because a file does not tell the two apart.
-//!
-//! A shape whose Allow Themes is cleared (one of the six theme locks reads on) keeps its theme and is listed. A later theme, variant, effects or connectors of the page takes the eight
-//! cells away again (`apply.rs`, [`holds_removed`]), so the shape follows its page once more. A colour set takes `ColorSchemeIndex` alone ([`RECOLOURED_CELLS`]): the shape stays without
-//! the theme, and a later theme still takes the other seven.
-//!
-//! One edit, so one undo step ("Remove Theme", `undo_label.rs`). A call that writes nothing is no step. The shapes looked at are bounded by [`MAX_THEMED_SHAPES`].
+//! One edit, so one undo step ("Remove Theme", `undo_label.rs`); a call that writes nothing is no step. The shapes looked at are bounded by
+//! [`MAX_THEMED_SHAPES`].
 
 use std::collections::HashSet;
+use std::ops::ControlFlow;
 
 use diacraft_calc::{Budget, Since};
 use diacraft_doc::{
-    Cell, CellAddr, CellEdit, CellWrite, Document, FormulaSlot, MAX_SHAPE_DEPTH, Owner, Shape, ShapeRef, SheetRef, Value, WriteOrigin, WriteOutcome,
+    Cell, CellAddr, CellEdit, CellWrite, Document, FormulaSlot, MAX_SHAPE_DEPTH, Shape, ShapeRef, SheetRef, Value, WriteOrigin, WriteOutcome,
 };
 
 use super::allow::{Reading, named_shapes};
 use super::apply::{MAX_THEMED_SHAPES, recalculate_page, route_changed};
 use super::custom::COLOUR_CELL;
-use crate::draw::Problem;
+use crate::draw::{Problem, find_named, layers};
 
 /// The eight cells Remove Theme writes 0 in: what selects a theme for a shape, and the embellishment level.
-pub const REMOVED_CELLS: [&str; 8] = [
+pub(super) const REMOVED_CELLS: [&str; 8] = [
     "ColorSchemeIndex",
     "ConnectorSchemeIndex",
     "EffectSchemeIndex",
@@ -69,8 +67,18 @@ pub(super) fn holds_removed(shape: &Shape) -> bool {
 
 /// The shapes among those named, and inside them, that show a theme and whose Allow Themes is ticked; and the named shapes whose Allow Themes is cleared.
 fn find(doc: &Document, page: u32, shapes: &[(u32, ShapeRef)]) -> Result<(Vec<Target>, Vec<u32>), Problem> {
-    let reading = Reading::new(doc, page)?;
     let mut targets = Vec::new();
+    let cleared = each_target(doc, page, shapes, |target| {
+        targets.push(target);
+        ControlFlow::Continue(())
+    })?;
+    Ok((targets, cleared))
+}
+
+/// Goes through the shapes named and the shapes inside them and hands `take` each that shows a theme and whose Allow Themes is ticked, until `take` breaks. → the named
+/// shapes, of those gone through, whose Allow Themes is cleared.
+fn each_target(doc: &Document, page: u32, shapes: &[(u32, ShapeRef)], mut take: impl FnMut(Target) -> ControlFlow<()>) -> Result<Vec<u32>, Problem> {
+    let reading = Reading::new(doc, page)?;
     let mut cleared = Vec::new();
     // A shape named and a shape inside another that is named too is looked at once.
     let mut seen: HashSet<Vec<u32>> = HashSet::new();
@@ -96,27 +104,36 @@ fn find(doc: &Document, page: u32, shapes: &[(u32, ShapeRef)]) -> Result<(Vec<Ta
                     work.push(inside);
                 }
             }
-            if !reading.is_locked(&here) && reading.shows_a_theme(&here) {
-                targets.push(Target { named: *named, at: here });
+            if !reading.is_locked(&here) && reading.shows_a_theme(&here) && take(Target { named: *named, at: here }).is_break() {
+                return Ok(cleared);
             }
         }
     }
-    Ok((targets, cleared))
+    Ok(cleared)
 }
 
 /// Whether Remove Theme has something to do for the shapes `ids` of page `page`: one of them, or a shape inside one, shows a theme and its Allow Themes is ticked. Shapes the page does not
 /// hold and a page that is not there have none.
 pub fn can_remove_theme(doc: &Document, page: u32, ids: &[u32]) -> bool {
-    let present: Vec<u32> = ids.iter().copied().filter(|id| doc.find_shape(Owner::Page(page), *id).is_some()).collect();
-    named_shapes(doc, page, &present).and_then(|shapes| find(doc, page, &shapes)).is_ok_and(|(targets, _)| !targets.is_empty())
+    let wanted: HashSet<u32> = ids.iter().copied().collect();
+    let Ok(found) = find_named(doc, page, &wanted) else { return false };
+    let present: Vec<(u32, ShapeRef)> = ids.iter().filter_map(|id| Some((*id, found.get(id)?.clone()))).collect();
+    let mut any = false;
+    let looked = each_target(doc, page, &present, |_| {
+        any = true;
+        ControlFlow::Break(())
+    });
+    looked.is_ok() && any
 }
 
-/// Takes the theme off the shapes `ids` of page `page` (see the module documentation). A shape that is not on the page is an error and nothing changes.
+/// Takes the theme off the shapes `ids` of page `page`. A shape that is not on the page is an error and nothing changes.
 pub fn remove_theme(doc: &mut Document, page: u32, ids: &[u32]) -> Result<Removed, Problem> {
     let shapes = named_shapes(doc, page, ids)?;
     let (targets, cleared) = find(doc, page, &shapes)?;
     let mut writes: Vec<(SheetRef, CellWrite)> = Vec::new();
     let mut owners: Vec<u32> = Vec::new();
+    // The shapes written, among them members of a group that is named.
+    let mut written: Vec<u32> = Vec::new();
     for target in &targets {
         let Some(shape) = doc.shape(&target.at) else { continue };
         for name in REMOVED_CELLS {
@@ -127,12 +144,16 @@ pub fn remove_theme(doc: &mut Document, page: u32, ids: &[u32]) -> Result<Remove
             let edit = CellEdit::Cell(Cell::constant(Value::from_text("0")));
             writes.push((SheetRef::Shape(target.at.clone()), CellWrite { addr: CellAddr::direct(name), edit, origin: WriteOrigin::Drawing }));
             owners.push(target.named);
+            if written.last() != Some(&shape.id) {
+                written.push(shape.id);
+            }
         }
     }
     let mut out = Removed { cleared, ..Removed::default() };
     if writes.is_empty() {
         return Ok(out);
     }
+    layers::refuse_locked(doc, page, &written)?;
     let before = Since::of(doc);
     let outcomes = doc.write_batch(writes)?;
     let mut changed: HashSet<u32> = HashSet::new();

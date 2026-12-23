@@ -1,11 +1,33 @@
 //! Reading cells to draw them: the saved value, found by inheritance, and nothing recalculated.
 //!
-//! **Draw what was saved**: a cell's `V` stands, found by through the
+//! **Draw what was saved**: a cell's `V` stands, found by inheritance through the
+//! document's [`Resolver`]. A few readings need more than the saved text, and each is narrow ([`Cx`]):
+//!
+//! * the seven `Text Transform` cells and the two picture size cells that a file leaves out read a printed formula, a cell's name and a factor;
+//! * a value that is the marker `Themed` is asked of the theme;
+//! * a cell with a formula and no value saved anywhere on the way (`holds_unsaved_formula`), or whose value is a master's or a style's beside
+//!   a call that answers for the shape (`INSTANCE_ANSWERED_CALLS`), has its formula worked out on the shape, and the answer
+//!   is kept. Nothing else is evaluated: a cell with a value of its own stands as saved.
 
-/// The steps `calc` may spend on themed cells in one frame. A `THEMEVAL()` is a handful of steps, and the answers are kept.
-pub(crate) const THEME_STEPS: u64 = 4_000_000;
+mod allowance;
+mod cx;
+mod quiet;
 
-/// The steps `calc` may spend, **beside** [`THEME_STEPS`] and not out of them, on the cells a frame reads that hold a formula and no saved value. A
+pub(crate) use allowance::Allowance;
+pub(crate) use cx::Cx;
+pub(crate) use quiet::Quiet;
+
+use std::sync::Arc;
+
+use diacraft_calc::EvalCtx;
+use diacraft_color::Rgba;
+use diacraft_doc::{CellAddr, Document, ShapeRef, SheetRef};
+
+/// The steps `calc` may spend on the themed cells of one reading that is no frame: the cells of a shape or a page. A frame has [`Limits::max_theme_steps`](crate::Limits::max_theme_steps).
+pub(crate) const READING_STEPS: u64 = 4_000_000;
+
+/// The steps `calc` may spend, **beside** those of the themed cells and not out of them, on the cells a frame of the window reads that hold a formula and no saved value
+/// ([`Limits::max_unsaved_steps`](crate::Limits::max_unsaved_steps)). A
 /// `THEMEVAL()` is 25 steps and each shape that follows a style of them has an answer of its own for each cell it reads: a page of 30,000 shapes that read seven is
 /// five million, which the steps of the themed cells (and a formula that drew its steps from them) would have spent on the first 23,000, leaving the rest to the defaults.
 /// The clock of a window's frame (`Limits::frame_time`) is what bounds the time; this bounds what an export that has no clock can be asked to work out.
@@ -24,16 +46,9 @@ pub enum Val {
     Text(Arc<str>),
 }
 
-/// The state `calc`'s evaluator borrows for a frame.
+/// The state `calc`'s evaluator borrows for a reading that is no frame.
 pub(crate) fn eval_ctx() -> EvalCtx {
-    eval_ctx_steps(THEME_STEPS)
-}
-
-/// As [`eval_ctx`] with `steps` to spend: a share of a parallel walk has a part of the frame's (`share.rs`).
-pub(crate) fn eval_ctx_steps(steps: u64) -> EvalCtx {
-    // `Cached`: a referenced cell reads as saved, which is all a themed cell's formula does (it names no cell).
-    let opts = EvalOptions { operands: OperandMode::Cached, ..EvalOptions::default() };
-    EvalCtx::new(opts, Budget::with_steps(steps))
+    Allowance::of_reading().themed_ctx()
 }
 
 /// The sheet of a shape.
@@ -57,3 +72,5 @@ pub fn read_cell_within(doc: &Document, sheet: &SheetRef, addr: &CellAddr, steps
 }
 
 #[cfg(test)]
+#[path = "../../../../unit-tests/crates/render/src/cells/read/tests.rs"]
+mod tests;

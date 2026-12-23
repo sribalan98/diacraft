@@ -1,4 +1,4 @@
-//! Item 3: **a reader that shares gives equal sections and sheets one allocation**, as the decoder of `.diacraft` does, and gives back what the copies it
+//! **A reader that shares gives equal sections and sheets one allocation**, as the decoder of `.diacraft` does, and gives back what the copies it
 //! drops were charged, so that the bytes it has charged are the bytes the model holds. It is a choice of the reader (`with_sharing`): a reader that does not choose it builds every
 //! unit as it always did. What is equal is decided by `==` and never by a hash.
 use std::sync::Arc;
@@ -6,7 +6,7 @@ use std::sync::Arc;
 use diacraft_doc::Sheet;
 use diacraft_sheetxml::{Cx, Scope, SheetReader, SheetTally, Warnings};
 
-use super::{BIG, Main, parse};
+use crate::{BIG, Main, parse};
 
 const PATH: &str = r#"<Section N="Geometry" IX="0"><Row IX="1" T="MoveTo"><Cell N="X" V="0"/><Cell N="Y" V="0"/></Row><Row IX="2" T="LineTo"><Cell N="X" V="1"/><Cell N="Y" V="0"/></Row></Section>"#;
 
@@ -161,7 +161,7 @@ fn distinct_shapes_are_walked_as_fast_after_a_read_that_shares_as_after_one_that
         (0..3)
             .map(|_| {
                 let out = std::process::Command::new(std::env::current_exe().unwrap())
-                    .args(["--exact", "shared_read::walk_of_distinct_shapes_child", "--ignored", "--nocapture", "--test-threads=1"])
+                    .args(["--exact", "sheet::shared_read::walk_of_distinct_shapes_child", "--ignored", "--nocapture", "--test-threads=1"])
                     .env("SHARED_READ_N", "12000")
                     .env("SHARED_READ_SHARING", sharing)
                     .output()

@@ -2,31 +2,37 @@
 //! the check found something, and what **Issues Window** shows and hides. It lists the issues `process.issues` answers in a table with the columns **Rule** and **Category** and, while the ignored
 //! issues are shown, **Ignored**; a row of an ignored issue is shaded and its words are dimmer. A status line says when the drawing was last checked and how many issues are listed and ignored.
 //!
-//! **What it does.** A click on a row goes to the issue's page and selects its shape (`window.showIssue`); the row selected shows its one fix button, **Delete Connector** or **Select Both**
-//! Under the table. The right-click menu has the ignore choices, Show Ignored Issues and Arrange By (the rules' order, rule, category or page). **The pane never checks by itself**: it
+//! **What it does.** A click on a row goes to the issue's page and selects its shape (`window.showIssue`); the row selected shows its one fix button, **Delete Connector** or **Select Both**,
+//! under the table. The right-click menu has the ignore choices, Show Ignored Issues and Arrange By (the rules' order, rule, category or page). **The pane never checks by itself**: it
 //! reads the issues the drawing holds, again after each edit (once for each revision, never for each frame), and the next check is the person's (Check Diagram, or the button at the top of the pane).
 //! An issue whose shape or page the drawing no longer has stays on the list, dimmed, with the words the engine gives (`shape not found`), until the next check.
 //!
 //! **What it does not do.** It changes no shape: a fix runs the engine's command the issue names, as one undo step. It lists at most [`MAX_ROWS`] rows (the command lists them all).
 
+mod arrange;
+mod fix_view;
+mod table;
+
+pub(crate) use arrange::Arrange;
+pub(crate) use fix_view::FixView;
+
 use std::sync::Arc;
 
-use egui::{Align2, CornerRadius, RichText, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
+use egui::{Align2, CornerRadius, RichText, Sense, Ui, pos2, vec2};
 use serde_json::{Value, json};
 
 use crate::app::DiacraftApp;
-use crate::comments_ui::text_button;
-use crate::edit::keyboard_menu::{MenuAgain, opened_again};
+use crate::edit::keyboard::keyboard_menu::{MenuAgain, opened_again};
+use crate::features::comments::text_button;
 use crate::panes::Pane;
-use crate::theme::{self, Tokens, size};
-use crate::widgets::{self, label_colour, paint_button_bg};
+use crate::window::theme::{self, Tokens, size};
+use crate::window::widgets::{self, label_colour, paint_button_bg};
+
+use table::{IssueColumns, issue_empty, issue_more};
 
 /// The most rows of the table the pane draws: a check holds up to 10,000 issues, and a frame draws a list.
 const MAX_ROWS: usize = 300;
 
-    fn words(self) -> &'static str {
-    const fn word(self) -> &'static str {
-    fn words(&self) -> &'static str {
 /// One issue as the pane keeps it.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct IssueView {
@@ -59,7 +65,7 @@ pub(crate) struct Listed {
 
 /// What the pane keeps between frames.
 #[derive(Default)]
-pub struct IssuesState {
+pub(crate) struct IssuesState {
     listed: Option<Arc<Listed>>,
     /// The issue selected, by its `ID`.
     selected: Option<u32>,
@@ -81,6 +87,8 @@ enum MenuChoice {
     Ignore { rule: bool, on: bool },
     ShowIgnored,
     Arrange(Arrange),
+}
+
 impl IssuesState {
     /// A new frame: the pane has not been drawn in it yet.
     pub(crate) fn next_frame(&mut self) {
@@ -250,7 +258,7 @@ impl DiacraftApp {
             return;
         };
         ui.horizontal(|ui| {
-            let check = text_button(ui, t, "Check Diagram", true, "issues.check");
+            let check = text_button(ui, t, "Check Diagram", true);
             self.note("issues.check", check.rect, true);
             if check.clicked()
                 && let Err(e) = self.execute("window.checkDiagram", &json!({}))
@@ -292,33 +300,19 @@ impl DiacraftApp {
             painter.text(pos2(head.left() + rule_w + category_w + 6.0, head.center().y), Align2::LEFT_CENTER, "Ignored", heading_font, t.text);
         }
         if rows.is_empty() {
+            issue_empty(ui, t, listed);
             return;
         }
+        let columns = IssueColumns { width, rule_w, category_w, ignored_w, ignored_column };
         let mut chosen: Option<u32> = None;
         let mut menu_for: Option<u32> = None;
         for issue in rows.iter().take(MAX_ROWS) {
-                let clip = ui.painter().with_clip_rect(egui::Rect::from_min_size(
-                    pos2(rect.left() + rule_w + category_w, rect.top()),
-                    vec2(ignored_w - 2.0, rect.height()),
-                ));
-            if resp.clicked() {
-                chosen = Some(issue.id);
-            }
-            if resp.secondary_clicked() {
-                menu_for = Some(issue.id);
-            }
+            let (picked, menu) = self.issue_row(ui, t, issue, &columns);
+            chosen = picked.or(chosen);
+            menu_for = menu.or(menu_for);
         }
-        let more = rows.len().saturating_sub(MAX_ROWS);
-        if more > 0 {
-            ui.add(
-                egui::Label::new(
-                    RichText::new(format!("and {more} more: the command lists them all.")).font(theme::font(size::LABEL)).color(t.text_dim),
-                )
-                .wrap(),
-            );
-        }
-        // A right click marks the row it is on, as a click does, so the menu's choices work on it.
-        if let Some(id) = chosen.or(menu_for)
+        issue_more(ui, t, rows.len().saturating_sub(MAX_ROWS));
+        self.issue_marked(chosen.or(menu_for));
     }
 
     /// The right-click menu of a row: the ignore choices, Show Ignored Issues, and how the rows are arranged.
@@ -376,7 +370,7 @@ impl DiacraftApp {
         let button = ui
             .horizontal(|ui| {
                 ui.add_space(6.0);
-                text_button(ui, t, fix.words(), enabled, "issues.fix")
+                text_button(ui, t, fix.words(), enabled)
             })
             .inner;
         self.note("issues.fix", button.rect, enabled);
@@ -399,7 +393,7 @@ impl DiacraftApp {
                 if let Some(page) = answer.get("page").and_then(whole)
                     && self.current_page() != Some(page)
                 {
-                    let _ = self.execute("page.select", &json!({"id": page}));
+                    self.execute_or_say("page.select", &json!({"id": page}));
                 }
                 self.select(&shapes);
             }),
@@ -412,7 +406,7 @@ impl DiacraftApp {
 
     /// The box that says the check found no issue: "No issues were found." with OK.
     pub(crate) fn no_issues_box(&mut self, ctx: &egui::Context, t: Tokens) {
-        let card = crate::ask::Card {
+        let card = crate::dialogs::ask::Card {
             id: "issues.none",
             heading: "No issues were found.",
             detail: "The drawing breaks none of the rules that are checked.",
@@ -521,8 +515,6 @@ fn column_widths(width: f32, category: f32, ignored: Option<f32>) -> (f32, f32, 
     (rule_w, category_w, ignored_w)
 }
 
-}
-
 /// One row of the right-click menu: drawn as the other panes' menus are, and answering whether it was clicked.
 fn menu_row(app: &mut DiacraftApp, ui: &mut Ui, t: &Tokens, label: &str, enabled: bool, name: &str) -> bool {
     let (rect, row) = ui.allocate_exact_size(vec2(ui.available_width(), 24.0), if enabled { Sense::click() } else { Sense::hover() });
@@ -534,9 +526,5 @@ fn menu_row(app: &mut DiacraftApp, ui: &mut Ui, t: &Tokens, label: &str, enabled
 }
 
 #[cfg(test)]
-mod tests {
-        assert_eq!(
-            (listed.issues[1].ignored, listed.issues[1].ignored_by.as_str(), listed.issues[1].note.as_str()),
-            (true, "issue", "shape not found")
-        );
-}
+#[path = "../../../../unit-tests/crates/ui-egui/src/panes/issues/tests.rs"]
+mod tests;

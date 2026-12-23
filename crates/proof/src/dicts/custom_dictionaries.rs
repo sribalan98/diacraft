@@ -1,6 +1,10 @@
+//! The custom dictionaries that are read, in the order the person keeps them.
+
 use std::collections::HashSet;
 
 use diacraft_doc::lang::Tag;
+
+use super::{Dictionary, MAX_DICTIONARIES, WordList, word_key};
 
 /// The custom dictionaries that are read, in the order the person keeps them.
 #[derive(Debug, Default)]

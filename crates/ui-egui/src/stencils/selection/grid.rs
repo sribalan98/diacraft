@@ -1,3 +1,4 @@
+//! The tiles of the gallery as the window laid them out: rows of keys from the top, each from the left.
 
 /// The tiles of the gallery as the window laid them out: rows of keys from the top, each from the left.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -21,6 +22,7 @@ pub enum Move {
     ColumnStart,
     ColumnEnd,
 }
+
 impl Grid {
     /// Starts a new row, for the first tile of a section or the next row of one.
     pub fn row(&mut self, keys: impl IntoIterator<Item = String>) {
@@ -65,3 +67,8 @@ impl Grid {
         };
         Some(found.map_or_else(|| from.to_owned(), Clone::clone))
     }
+}
+
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/ui-egui/src/stencils/selection/grid/tests.rs"]
+mod tests;

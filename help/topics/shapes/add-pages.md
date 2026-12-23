@@ -25,7 +25,9 @@ Click [New Page](ctl:BlankPageInsertMenu), or choose [Blank Page](ctl:BlankPageI
 
 ## A copy of the page {#duplicate}
 
-[Duplicate This Page](ctl:DuplicateThisPage) copies the page on view, with its shapes, the connectors between them, its layers and its setup. The copy comes right after the page, is called by the next name a new page would have, such as Page-5 when Page-1 to Page-4 are taken, and shows at once. A copy of a background page is a background page. It is called Background-3 or the like and comes after the other background pages.
+[Duplicate This Page](ctl:DuplicateThisPage) copies the page on view, with its shapes, the connectors between them, its layers and its setup. The copy comes right after the page and shows at once.
+
+The copy takes the next name a new page would have, such as Page-5 when Page-1 to Page-4 are taken. A copy of a background page is a background page. It is called Background-3 or the like and comes after the other background pages.
 
 ## Undo and names {#undo}
 

@@ -5,6 +5,7 @@ fn p(x: f64, y: f64) -> Point {
 }
 
 /// The vertices of a circle of radius 1 at every `degrees`, as a closed run of lines.
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::cast_precision_loss, reason = "degrees is 1 to 360, a whole number")]
 fn polygon_of_circle(degrees: f64) -> Run {
     let n = (360.0 / degrees).round() as usize;
     let at = |i: usize| {
@@ -219,6 +220,7 @@ fn a_loop_the_library_gives_as_many_or_more_segments_than_the_run_had_is_not_a_f
 }
 
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "the loop's point index and count are small counts, exact in f64")]
 fn a_closed_run_fitted_as_a_loop_needs_no_vertex_at_its_seam_and_without_the_periodic_flag_the_seam_is_one() {
     // A pie slice: a quarter of a circle of radius 4 (40 lines) and the two radii, started in the middle of the arc.
     let n = 40_usize;
@@ -301,6 +303,7 @@ fn an_arc_that_crosses_the_angle_where_the_circles_angles_wrap_is_an_arc_the_way
 }
 
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "the test's point index and count are small counts, exact in f64")]
 fn what_the_fit_cannot_make_smaller_keeps_its_rows_exactly_alone_and_between_arcs() {
     // Two thousand and one segments: two thousand collinear lines and an S of one cubic, fitted as one run: far fewer segments, the ends are the run's, and it stays within the
     // tolerance of the run both ways.
@@ -346,6 +349,7 @@ fn what_the_fit_cannot_make_smaller_keeps_its_rows_exactly_alone_and_between_arc
 }
 
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "the test's point index and count are small counts, exact in f64")]
 fn four_lines_are_the_fewest_that_make_an_arc_and_an_outlier_before_one_is_a_segment_of_its_own() {
     let arc_points = |from: f64, to: f64, n: usize| -> Vec<Point> {
         (0..=n)
@@ -401,17 +405,21 @@ fn a_straight_run_longer_than_a_look_is_skipped_half_a_look_at_a_time_and_an_arc
 }
 
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "the straight run has 100,000 points, exact in f64")]
 fn a_long_straight_run_with_the_circles_flag_costs_a_few_looks_and_is_not_refused_for_them() {
     // A hundred thousand points on a line: every stretch is flat. Looking at each place would cost 256 points for each of the hundred thousand; the next place looked
     // at is half way along, so it costs a few hundred looks.
     let n = 100_000_usize;
     let run = Run { start: p(0.0, 0.0), segs: (1..=n).map(|i| Seg::Line(p(i as f64 * 0.001, i as f64 * 0.0005))).collect() };
     let mut steps = STEPS;
+    let fitted =
+        fit(std::slice::from_ref(&run), &options(0.01, Args::DO_CIRCLES), &mut steps).unwrap().pop().flatten().expect("the library makes it lines");
     assert!(fitted.segs.iter().all(|s| matches!(s, Seg::Line(_))), "no arc in a line");
     assert!(STEPS - steps < 2_000_000, "{} steps for a straight run of {n}", STEPS - steps);
 }
 
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "the test's point index and count are small counts, exact in f64")]
 fn an_arc_through_points_is_flat_when_it_bows_no_more_than_the_tolerance_and_not_one_when_the_points_stray() {
     let mut steps = STEPS;
     let on_circle = |from: f64, to: f64, n: usize| -> Vec<Point> {
@@ -482,6 +490,7 @@ fn the_answers_of_the_library_go_to_the_stretches_they_fit_in_order_and_a_stretc
     let (first, second, third) = (line((0.0, 0.0), (4.0, 0.0)), line((0.0, 5.0), (4.0, 5.0)), line((0.0, 9.0), (4.0, 9.0)));
     let answer = |a: (f64, f64), b: (f64, f64)| Run { start: p(a.0, a.1), segs: vec![Seg::Line(p(b.0, b.1))] };
     // All three answered, in order.
+    let all = align(&[first, second, third], vec![answer((0.0, 0.0), (4.0, 0.0)), answer((0.0, 5.0), (4.0, 5.0)), answer((0.0, 9.0), (4.0, 9.0))]);
     assert!(all.iter().all(Option::is_some));
     // The second dropped: the third's answer is not taken for it.
     let (first, second, third) = (line((0.0, 0.0), (4.0, 0.0)), line((0.0, 5.0), (4.0, 5.0)), line((0.0, 9.0), (4.0, 9.0)));
@@ -531,6 +540,7 @@ fn many_runs_are_fitted_by_one_call_in_the_order_given_and_each_gets_its_own_ans
 }
 
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "the point index and count are small counts, exact in f64")]
 fn a_polyline_that_is_a_sine_wave_of_many_points_is_fitted_to_fewer_segments_within_the_tolerance() {
     // The library once handed back a run of a few thousand segments as it was (a sine wave of 5,983 points was the most an earlier pin fitted): today's pin fits runs in parts.
     for n in [2_000_usize, 7_500, 20_000] {

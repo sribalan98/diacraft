@@ -1,36 +1,32 @@
-//! The index of readers held to the walk it replaced. **`oracle.rs` is the walk of every formula of the page that each edit made before the
-//! index; the index keeps its answer from one edit to the next, and these tests hold the two to the same answer.** Over generated pages (shapes and groups,
-//! instances of masters with formulas that read beyond their sheets, qualified references by `ID` and by name, frame functions, text measures, path
-//! functions, cells read through a call, cells that read a shape that is not there, `Connect` rows) and generated edits (a value, a formula, a formula
-//! taken away, a cached result, a row, a shape added in a list or in a group, a shape taken out, a name, a master, a master's cell, a `Connect` row, a
-//! page's name, and an undo that goes back to a document from several edits ago), the index of one drawing, kept through all of them, is compared at
-//! each step with the walk:
-//!
-//! * the graph itself: every key and the readers listed under it, in the order, the readers of cells their text does not name and the readers that find no
-//!   sheet, the memory the graph is charged for it (a charge for each entry, exactly);
-//! * the cells that an edit reaches, in the order they are handed out, when the cells they change are decided by a rule that does not depend on either;
-//! * the document after a commit: the same cells written with the same values, and the same report.
+//! The index of readers, which keeps its answer from one edit to the next, held to the walk of the whole page (`oracle.rs`, which asks every formula
+//! of the page for each edit). Over generated pages (shapes and groups, instances of masters with formulas that read beyond their sheets, qualified
+//! references by `ID` and by name, frame functions, text measures, path functions, cells read through a call, cells that read a shape that is not
+//! there, `Connect` rows) and generated edits (a value, a formula or its removal, a cached result, a row, a shape added in a list or a group or taken
+//! out, a name, a master and its cell, a `Connect` row, a page's name, an undo of several edits), the index of one drawing, kept through all of them,
+//! is compared at each step with the walk: the graph itself (every key and the readers listed under it, in the order, the readers of cells their text
+//! does not name and the readers that find no sheet, and the memory the graph is charged, exactly); the cells that an edit reaches, in the order they
+//! are handed out, when the cells they change are decided by a rule that depends on neither; and the document after a commit (the same cells written
+//! with the same values, and the same report).
 
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
+mod oracle;
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
 use diacraft_doc::{
-    CellAddr, CellEdit, Connect, Connects, Document, Lookup, Owner, Row, RowKey, SectionKey, Shape, ShapeList, ShapeRef, SheetRef, Value as DocValue,
-    WriteOrigin,
+    CachedUnit, CellAddr, CellEdit, Connect, Connects, Document, Lookup, Owner, Row, RowKey, SectionKey, Shape, ShapeList, ShapeRef, SheetRef,
+    Value as DocValue, WriteOrigin,
 };
 use diacraft_formula::parse;
 use diacraft_testkit::build::{DocBuilder, MasterBuilder, PageBuilder, ShapeBuilder};
 use proptest::prelude::*;
 
-use super::{Affected, Reader, oracle};
-use crate::changes::{Changes, changes_between, changes_between_with, each_cell};
-use crate::commit::{Pending, apply, work_inherited, work_real};
+use super::{Affected, Reader};
 use crate::eval::{Budget, EvalCtx, EvalOptions, Evaluator, OperandMode};
-use crate::index::ReaderIndex;
-use crate::rules::{COMMIT_ADDS_DIFFERING_INHERITED_CELLS, KEY_BYTES};
+use crate::propagate::changes::{Changes, changes_between, changes_between_with, each_cell};
+use crate::propagate::commit::{Pending, apply, work_inherited, work_real};
+use crate::propagate::index::ReaderIndex;
+use crate::rules::{COMMIT_ADDS_DIFFERING_INHERITED_CELLS, READING_BYTES};
 use crate::{CommitReport, commit_changed, commit_changed_with};
 
 thread_local! {
@@ -237,22 +233,42 @@ fn edit(rng: &mut Rng, doc: &mut Document, n: u32, history: &[Document]) {
     let shapes = shapes_of(doc);
     let at = (!shapes.is_empty()).then(|| shapes[rng.below(shapes.len())].clone());
     match rng.below(24) {
-        // A value in a cell the shape holds: a move, a fill; on a cell with a formula it takes the formula away.
-        0..=3 => {
+        0..=3 => edit_value(rng, doc, at),
+        4..=6 => edit_formula(rng, doc, n, at, false),
+        7 => edit_formula(rng, doc, n, at, true),
+        8 | 9 => edit_result(rng, doc, at),
+        10 | 11 => edit_shape_added(rng, doc, n, at, &shapes),
+        12 => edit_shape_removed(doc, at),
+        13 | 14 => edit_name_or_master(rng, doc, at),
+        15 => edit_master_cell(rng, doc),
+        16 => edit_connect_row(rng, doc, n),
+        17 => edit_page_name(rng, doc),
+        18 => edit_undo(rng, doc, history),
+        19 => edit_shared_id(rng, doc, at, &shapes),
+        20 => edit_copy_beside(doc, at),
+        21 => edit_keyless_row(rng, doc, at),
+        22 => edit_another_allocation(doc, at),
+        _ => edit_same_value(rng, doc, at),
+    }
+}
+
+/// A value in a cell the shape holds: a move, a fill; on a cell with a formula it takes the formula away.
+fn edit_value(rng: &mut Rng, doc: &mut Document, at: Option<ShapeRef>) {
     if let Some(at) = at
         && let Some(addr) = some_cell(rng, doc, &at)
     {
         let _ = doc.write_cell(&SheetRef::Shape(at), &addr, CellEdit::Value(DocValue::from_text("7")), WriteOrigin::Drawing);
     }
 }
-        // A formula in a cell, one it has or a new one.
-        4..=6 => {
+
+/// A formula in a cell, one it has or a new one, or the formula taken away.
+fn edit_formula(rng: &mut Rng, doc: &mut Document, n: u32, at: Option<ShapeRef>, clear: bool) {
     if let Some(at) = at {
+        if clear {
+            if let Some(addr) = some_cell(rng, doc, &at) {
                 let _ = doc.write_cell(&SheetRef::Shape(at), &addr, CellEdit::ClearFormula, WriteOrigin::Drawing);
             }
-        }
-        // A result of an evaluation: the cell's value, not its formula.
-        8 | 9 => {
+        } else {
             let addr = match rng.below(3) {
                 0 => some_cell(rng, doc, &at),
                 1 => Some(CellAddr::direct(rng.pick(&["LocPinX", "Angle", "TxtPinY", "FlipX"]))),
@@ -265,24 +281,24 @@ fn edit(rng: &mut Rng, doc: &mut Document, n: u32, history: &[Document]) {
             }
         }
     }
-        7 => {
-            if let Some(at) = at
-                && let Some(addr) = some_cell(rng, doc, &at)
-            {
+}
+
+/// A result of an evaluation: the cell's value, not its formula.
+fn edit_result(rng: &mut Rng, doc: &mut Document, at: Option<ShapeRef>) {
     if let Some(at) = at
         && let Some(addr) = some_cell(rng, doc, &at)
     {
-        let edit = CellEdit::Cached { value: DocValue::from_text("5"), error: None, unit: None };
+        let edit = CellEdit::Cached { value: DocValue::from_text("5"), error: None, unit: CachedUnit::Keep };
         let _ = doc.write_cell(&SheetRef::Shape(at), &addr, edit, WriteOrigin::Evaluation);
     }
 }
-        // A shape added: at the end of the page or among the others, or in a group; now and then with an `ID` that a reference or a `Connect` row names and found no shape of
-        // (`formula` names up to `n + 3` and 9999, a `Connect` row `n + 1`), which it then finds (a shape added at the end is put in the graph kept).
-        10 | 11 => {
+
+/// A shape added: at the end of the page or among the others, or in a group; now and then with an `ID` that a reference or a `Connect` row names and found no shape of
+/// (`formula` names up to `n + 3` and 9999, a `Connect` row `n + 1`), which it then finds (a shape added at the end is put in the graph kept).
+fn edit_shape_added(rng: &mut Rng, doc: &mut Document, n: u32, at: Option<ShapeRef>, shapes: &[ShapeRef]) {
     let id = if rng.below(3) == 0 { *rng.pick(&[n + 1, n + 2, n + 3, 9999]) } else { n + 10 + u32::try_from(rng.below(1000)).unwrap_or(0) };
     let mut ids = id..=id;
-            let donor =
-                DocBuilder::new().page(1, PageBuilder::new().shape(shape(rng, &mut ids, n, 3).unwrap_or_else(|| ShapeBuilder::new(id)))).build();
+    let donor = DocBuilder::new().page(1, PageBuilder::new().shape(shape(rng, &mut ids, n, 3).unwrap_or_else(|| ShapeBuilder::new(id)))).build();
     let Some(new) = donor.page(1).and_then(|p| p.shapes.get(0)).cloned() else { return };
     let path: Vec<u32> = match (&at, rng.below(3)) {
         (Some(at), 0) => at.path.clone(),
@@ -293,16 +309,18 @@ fn edit(rng: &mut Rng, doc: &mut Document, n: u32, history: &[Document]) {
         let _ = list.insert(place.min(list.len()), new);
     }
 }
-        // A shape taken out.
-        12 => {
+
+/// A shape taken out.
+fn edit_shape_removed(doc: &mut Document, at: Option<ShapeRef>) {
     if let Some(at) = at
         && let Some((list, place)) = list_of(doc, &at.path)
     {
         list.remove(place);
     }
 }
-        // A name, a master.
-        13 | 14 => {
+
+/// A name, a master.
+fn edit_name_or_master(rng: &mut Rng, doc: &mut Document, at: Option<ShapeRef>) {
     if let Some(at) = at
         && let Some(page) = doc.pages.get_mut(0)
         && let Some(s) = shape_in(&mut Arc::make_mut(page).shapes, &at.path)
@@ -314,16 +332,18 @@ fn edit(rng: &mut Rng, doc: &mut Document, n: u32, history: &[Document]) {
         }
     }
 }
-        // A cell of a master.
-        15 => {
+
+/// A cell of a master.
+fn edit_master_cell(rng: &mut Rng, doc: &mut Document) {
     let master = 10 + u32::try_from(rng.below(MASTERS as usize)).unwrap_or(0);
     let text = formula(rng, 1);
     let sheet = SheetRef::Shape(ShapeRef { owner: Owner::Master(master), path: vec![0] });
     let edit = CellEdit::Formula { formula: Arc::new(parse(&text)), value: Some(DocValue::from_text("3")) };
     let _ = doc.write_cell(&sheet, &CellAddr::direct(rng.pick(&["LocPinX", "LocPinY", "Angle"])), edit, WriteOrigin::Drawing);
 }
-        // A `Connect` row, or none.
-        16 => {
+
+/// A `Connect` row, or none.
+fn edit_connect_row(rng: &mut Rng, doc: &mut Document, n: u32) {
     if let Some(page) = doc.pages.get_mut(0) {
         let page = Arc::make_mut(page);
         if rng.below(3) == 0 {
@@ -343,18 +363,21 @@ fn edit(rng: &mut Rng, doc: &mut Document, n: u32, history: &[Document]) {
         }
     }
 }
-        // The name of a page.
-        17 => {
+
+/// The name of a page.
+fn edit_page_name(rng: &mut Rng, doc: &mut Document) {
     let _ = doc.rename_page(if rng.below(2) == 0 { 1 } else { 2 }, &format!("Name{}", rng.below(4)));
 }
-        // An undo, or a jump to an earlier document: the index is for the one before.
-        18 => {
+
+/// An undo, or a jump to an earlier document: the index is for the one before.
+fn edit_undo(rng: &mut Rng, doc: &mut Document, history: &[Document]) {
     if !history.is_empty() {
         *doc = history[rng.below(history.len())].clone();
     }
 }
-        // A shape given the `ID` of another: two shapes of a list may hold one `ID`, which a comparison by `ID` cannot tell apart.
-        19 => {
+
+/// A shape given the `ID` of another: two shapes of a list may hold one `ID`, which a comparison by `ID` cannot tell apart.
+fn edit_shared_id(rng: &mut Rng, doc: &mut Document, at: Option<ShapeRef>, shapes: &[ShapeRef]) {
     if let Some(at) = at
         && let Some(other) = doc.shape(&shapes[rng.below(shapes.len())]).map(|s| s.id)
         && let Some(page) = doc.pages.get_mut(0)
@@ -363,8 +386,9 @@ fn edit(rng: &mut Rng, doc: &mut Document, n: u32, history: &[Document]) {
         s.id = other;
     }
 }
-        // A copy of a shape beside it: the same `ID` twice in one list.
-        20 => {
+
+/// A copy of a shape beside it: the same `ID` twice in one list.
+fn edit_copy_beside(doc: &mut Document, at: Option<ShapeRef>) {
     if let Some(at) = at
         && let Some(copy) = doc.shape(&at).cloned()
         && let Some((list, place)) = list_of(doc, &at.path)
@@ -372,9 +396,10 @@ fn edit(rng: &mut Rng, doc: &mut Document, n: u32, history: &[Document]) {
         let _ = list.insert(place + 1, copy);
     }
 }
-        // A row with no key in the first section of a sheet (compared by its place among the rows of no key), or the sheet's line style link changed, which
-        // no comparison of the sheet can attribute to a cell: it gives up, and the shape is new in every cell.
-        21 => {
+
+/// A row with no key in the first section of a sheet (compared by its place among the rows of no key), or the sheet's line style link changed, which
+/// no comparison of the sheet can attribute to a cell: it gives up, and the shape is new in every cell.
+fn edit_keyless_row(rng: &mut Rng, doc: &mut Document, at: Option<ShapeRef>) {
     let keyless = rng.below(2) == 0;
     if let Some(at) = at
         && let Some(page) = doc.pages.get_mut(0)
@@ -390,8 +415,9 @@ fn edit(rng: &mut Rng, doc: &mut Document, n: u32, history: &[Document]) {
         }
     }
 }
-        // The same sheet in another allocation: no change in content, and none for a comparison by pointer to skip.
-        22 => {
+
+/// The same sheet in another allocation: no change in content, and none for a comparison by pointer to skip.
+fn edit_another_allocation(doc: &mut Document, at: Option<ShapeRef>) {
     if let Some(at) = at
         && let Some(page) = doc.pages.get_mut(0)
         && let Some(s) = shape_in(&mut Arc::make_mut(page).shapes, &at.path)
@@ -399,16 +425,15 @@ fn edit(rng: &mut Rng, doc: &mut Document, n: u32, history: &[Document]) {
         s.sheet = Arc::new((*s.sheet).clone());
     }
 }
-        // The same value again: another allocation, the same content.
-        _ => {
+
+/// The same value again: another allocation, the same content.
+fn edit_same_value(rng: &mut Rng, doc: &mut Document, at: Option<ShapeRef>) {
     if let Some(at) = at
         && let Some(addr) = some_cell(rng, doc, &at)
         && let Some(Lookup::Found(cell)) = doc.shape(&at).map(|s| s.sheet.lookup(&addr))
         && let Some(value) = cell.value.clone()
     {
-        let _ = doc.write_cell(&SheetRef::Shape(at), &addr, CellEdit::Cached { value, error: None, unit: None }, WriteOrigin::Evaluation);
-    }
-}
+        let _ = doc.write_cell(&SheetRef::Shape(at), &addr, CellEdit::Cached { value, error: None, unit: CachedUnit::Keep }, WriteOrigin::Evaluation);
     }
 }
 
@@ -466,7 +491,7 @@ fn graph_matches_the_walk(index: &mut ReaderIndex, doc: &Document) -> Result<(),
     let mut ctx2 = EvalCtx::new(options(), Budget::default());
     let mut ev2 = Evaluator::new(doc, &mut ctx2);
     oracle::list_cross_readers(&mut ev2, doc, 1, &mut walked);
-    let as_readers = |entries: &[crate::index::Entry]| -> Vec<Reader> { entries.iter().map(|e| e.reader.clone()).collect() };
+    let as_readers = |entries: &[crate::propagate::index::Entry]| -> Vec<Reader> { entries.iter().map(|e| e.reader.clone()).collect() };
     if kept.cross.len() != walked.cross.len() {
         return Err(format!("{} keys kept, {} walked", kept.cross.len(), walked.cross.len()));
     }
@@ -479,7 +504,8 @@ fn graph_matches_the_walk(index: &mut ReaderIndex, doc: &Document) -> Result<(),
     if as_readers(&kept.dynamic) != walked.dynamic {
         return Err(format!("dynamic: kept {:?}, walked {:?}", as_readers(&kept.dynamic), walked.dynamic));
     }
-    let named = |entries: &[crate::index::Entry]| -> Vec<(Reader, Option<u32>)> { entries.iter().map(|e| (e.reader.clone(), e.named)).collect() };
+    let named =
+        |entries: &[crate::propagate::index::Entry]| -> Vec<(Reader, Option<u32>)> { entries.iter().map(|e| (e.reader.clone(), e.named)).collect() };
     if named(&kept.dangling) != walked.dangling {
         return Err(format!("dangling: kept {:?}, walked {:?}", named(&kept.dangling), walked.dangling));
     }
@@ -493,7 +519,7 @@ fn graph_matches_the_walk(index: &mut ReaderIndex, doc: &Document) -> Result<(),
         s.3 += 1;
     });
     let held = kept.bytes;
-    if held != 2 * KEY_BYTES * u64::try_from(entries).unwrap_or(u64::MAX) {
+    if held != READING_BYTES * u64::try_from(entries).unwrap_or(u64::MAX) {
         return Err(format!("{entries} entries are charged {held}"));
     }
     Ok(())
@@ -550,7 +576,7 @@ fn run(seed: u64, shapes: u32, steps: usize) -> Result<(), String> {
         // The comparison in step, from what the index remembers, says what the comparison by `ID` says: the same cells, rows, shapes and `ID`s, in the same order.
         let in_step = changes_between_with(&mut index, &before, &doc, 1);
         // The end cells of the connectors whose `Connect` rows changed are listed in the order a hash set gives them, which differs from one call to the next
-        // (`connect_changes`, as it always did): then the cells are compared as a list sorted, and as a list in order when no `Connect` row changed.
+        // (`connect_changes`): then the cells are compared as a list sorted, and as a list in order when no `Connect` row changed.
         let sorted = |c: &Changes| {
             let mut c = c.clone();
             c.cells.sort_by_key(|(sheet, addr)| format!("{sheet:?}{addr:?}"));
@@ -608,7 +634,7 @@ fn run(seed: u64, shapes: u32, steps: usize) -> Result<(), String> {
 }
 
 proptest! {
-    #![proptest_config(ProptestConfig { cases: 1_000, max_shrink_iters: 0, ..ProptestConfig::default() })]
+    #![proptest_config(ProptestConfig { cases: 1_000, max_shrink_iters: 0, failure_persistence: Some(Box::new(proptest::test_runner::FileFailurePersistence::WithSource("proptest-regressions"))), ..ProptestConfig::default() })]
 
     /// The index of a drawing, kept through generated edits, is the walk of the page each edit made before it: the graph, the cells an edit reaches and the
     /// document after the commit (see the module documentation).
@@ -625,7 +651,7 @@ proptest! {
 /// read a sheet whose rows changed put right), and the graphs hold entries of every kind.
 #[test]
 fn the_generated_edits_go_down_every_path_of_the_index() {
-    use crate::index::tally;
+    use crate::tally;
     for seed in 0..400_u64 {
         run(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1, 2 + (seed % 24) as u32, 12).unwrap();
     }
@@ -660,9 +686,9 @@ fn small_page() -> Document {
         .build()
 }
 
-/// A sheet that another allocation holds the same content of is no change, and the comparison by `ID` says so; so does the comparison in step, **also when a row of the
-/// sheet has no key** (compared by its place among the rows of no key; comparing the sheets gave up on it before): the comparison by `ID` skips two lists
-/// that are equal without looking at their sheets, and the comparison in step must say the same of a shape that is equal in content though it is not the same allocation.
+/// A sheet that another allocation holds the same content of is no change, and the comparison by `ID` says so; so does the comparison in step, **also
+/// when a row of the sheet has no key** (compared by its place among such rows; a comparison of the sheets gives up on it): the comparison by `ID`
+/// skips two equal lists without looking at their sheets, and the comparison in step must say the same of an equal shape in another allocation.
 #[test]
 fn an_equal_copy_of_a_sheet_with_a_row_that_has_no_key_is_no_change_by_id_and_in_step() {
     let mut keyless = small_page();
@@ -694,9 +720,9 @@ fn an_equal_copy_of_a_sheet_with_a_row_that_has_no_key_is_no_change_by_id_and_in
     assert_eq!(changes_between_with(&mut ReaderIndex::new(), &before, &other, 1), changes_between(&before, &other, 1));
 }
 
-/// Two shapes of a list that hold one `ID` are told apart by their order (a file may keep a deleted shape beside a live one of its `ID`, and a page worked out whole
-/// gave every instance on it the inherited cells the edit never reached), by `ID` and in step alike, whatever the index remembers of the page before; and when the `ID`s are in
-/// order again the comparison in step is as it was.
+/// Two shapes of a list that hold one `ID` are told apart by their order (a file may keep a deleted shape beside a live one of its `ID`, and a page
+/// worked out whole would give every instance on it the inherited cells the edit never reaches), by `ID` and in step alike, whatever the index
+/// remembers of the page before; and when the `ID`s are in order again the comparison in step is as it was.
 #[test]
 fn two_shapes_of_a_list_with_one_id_are_told_apart_by_their_order_by_id_and_in_step() {
     let mut index = ReaderIndex::new();
@@ -731,7 +757,6 @@ fn two_shapes_of_a_list_with_one_id_are_told_apart_by_their_order_by_id_and_in_s
     assert_eq!(found, changes_between(&edited, &again, 1));
     assert_eq!(found.cells, vec![(sheet, CellAddr::direct("PinX"))]);
 }
-
 /// A page of `n` shapes, each with a cell that reads a cell of the shape before it, and the document after a write to the pin of the first.
 fn chain_page(n: u32) -> (Document, Document) {
     let mut page = PageBuilder::new();
@@ -750,7 +775,6 @@ fn chain_page(n: u32) -> (Document, Document) {
     after.write_cell(&sheet, &CellAddr::direct("PinX"), CellEdit::Value(DocValue::from_text("5")), WriteOrigin::Drawing).unwrap();
     (before, after)
 }
-
 /// A graph that is kept is charged to every commit that uses it, as the walk was charged when it made it: a commit whose budget cannot hold the graph ends as out of memory
 /// and leaves none, and the commit after it, with the memory it needs, makes the graph again and does what a commit with no index does.
 #[test]
@@ -762,8 +786,8 @@ fn a_graph_that_is_kept_is_charged_to_the_commit_that_uses_it_and_a_budget_too_s
     let made = commit_changed_with(&mut index, &mut first, &Budget::default(), EvalOptions::default(), 1, &changes);
     assert!(!made.budget_exhausted);
     let held = index.held_bytes();
-    // Thirty shapes, each reading the one before: 29 readers, each charged for what it was before the index.
-    assert_eq!(held, 2 * KEY_BYTES * 29);
+    // Thirty shapes, each reading the one before: 29 readers, each charged as one reading.
+    assert_eq!(held, READING_BYTES * 29);
     // The memory of the commit cannot hold the graph that is kept (nor the cells it queues): it ends as out of memory, and no graph is kept.
     let mut tight = after.clone();
     let small = Budget { bytes: held - 1, ..Budget::default() };
@@ -781,7 +805,6 @@ fn a_graph_that_is_kept_is_charged_to_the_commit_that_uses_it_and_a_budget_too_s
     assert!(report.written >= 29, "{report:?}");
     assert_eq!(index.held_bytes(), held);
 }
-
 /// A budget of steps that runs out while the graph is made leaves none (a graph that is partly made would hide readers from the commits after it), and the commits after it are
 /// right.
 #[test]
@@ -800,7 +823,6 @@ fn a_budget_of_steps_that_runs_out_while_the_graph_is_made_leaves_none() {
     assert_eq!(full, plain);
     assert!(report.written >= 59, "{report:?}");
 }
-
 /// A graph past the figure a session may keep is let go of at the end of a commit, and one at it is kept.
 #[test]
 fn a_graph_past_the_most_that_is_kept_is_let_go_of() {
@@ -809,13 +831,12 @@ fn a_graph_past_the_most_that_is_kept_is_let_go_of() {
     let mut index = ReaderIndex::new();
     commit_changed_with(&mut index, &mut after.clone(), &Budget::default(), EvalOptions::default(), 1, &changes);
     let held = index.held_bytes();
-    assert!(held > 0 && held <= crate::index::MAX_KEPT_BYTES);
+    assert!(held > 0 && held <= crate::propagate::index::MAX_KEPT_BYTES);
     index.finish_within(held);
     assert_eq!(index.held_bytes(), held, "a graph at the figure is kept");
     index.finish_within(held - 1);
     assert_eq!(index.held_bytes(), 0, "a graph past it is not");
 }
-
 /// `n` shapes whose `Width` reads their own `PinX` and whose `Height` reads the `Width` of the shape before, each holding one `Geometry` section of `rows` rows of
 /// constants between them (one allocation, as the copies of a shape hold it: a paste, a file's thousand copies of one connector), and a copy with every `PinX` written.
 fn shapes_sharing_a_section(n: u32, rows: u32) -> (Document, Document) {
@@ -849,10 +870,9 @@ fn shapes_sharing_a_section(n: u32, rows: u32) -> (Document, Document) {
     }
     (before, after)
 }
-
-/// A section the copies of a shape share is walked **once for a commit**, however many copies hold it: by the index of the page when it is made, by the
-/// comparison of the versions of a sheet when it is put right (a section behind the same pointer in both is not walked at all), and by the cells of a sheet that read its
-/// own cells. The commits are the commits with no index, cell for cell (ten thousand connectors sharing a route of 4,000 rows were 160 million cells for a move).
+/// A section the copies of a shape share is walked **once for a commit**, however many copies hold it: by the index of the page when it is made, by
+/// the comparison of two versions of a sheet when it is put right (a section behind one pointer in both is not walked), and by the cells of a sheet
+/// that read its own cells. The commits equal those with no index, cell for cell (10,000 connectors on a 4,000-row route: 160 million cells a move).
 #[test]
 fn a_section_the_copies_of_a_shape_share_is_walked_once_for_a_commit_and_the_commits_are_the_same() {
     let (n, rows) = (300_u32, 2_000_u32);
@@ -889,7 +909,6 @@ fn a_section_the_copies_of_a_shape_share_is_walked_once_for_a_commit_and_the_com
     assert_eq!(again, plain_next);
     assert_eq!((put_right.written, put_right.unchanged), (expected_next.written, expected_next.unchanged));
 }
-
 /// `doc` with the `PinX` of its first `n` top-level shapes written as `value`.
 fn written_pins(doc: &Document, n: u32, value: &str) -> Document {
     let mut out = doc.clone();
@@ -899,9 +918,8 @@ fn written_pins(doc: &Document, n: u32, value: &str) -> Document {
     }
     out
 }
-
-/// A group master whose members read rows of the group's own sheet (`Sheet.1!User.Flag`, `Sheet.1!Prop.Name`), as the members of a position of an organization chart read their group's
-/// And a shape the master does not hold (`Sheet.9`, which an instance's members never answer, whatever the page holds), and a page of `n` instances of it.
+/// A group master whose members read rows of the group's own sheet (`Sheet.1!User.Flag`, `Sheet.1!Prop.Name`), as the members of a position of an organization chart read their group's,
+/// and a shape the master does not hold (`Sheet.9`, which an instance's members never answer, whatever the page holds), and a page of `n` instances of it.
 fn instances_reading_their_group(n: u32) -> Document {
     let member = |id: u32| {
         ShapeBuilder::new(id)
@@ -924,7 +942,6 @@ fn instances_reading_their_group(n: u32) -> Document {
     }
     DocBuilder::new().master(10, MasterBuilder::new().name("Position").shape(group)).page(1, page).build()
 }
-
 /// The instance of place `k` of [`instances_reading_their_group`]: `ID` `3k + 1`, with a member for each member of the master, the two `ID`s after it.
 fn instance_of_the_group(k: u32) -> ShapeBuilder {
     let id = 3 * k + 1;
@@ -936,7 +953,6 @@ fn instance_of_the_group(k: u32) -> ShapeBuilder {
         .child(ShapeBuilder::new(id + 1).master_shape(2))
         .child(ShapeBuilder::new(id + 2).master_shape(3))
 }
-
 /// The work of the commit that follows one more instance put at the end of a page of `n` instances of [`instances_reading_their_group`], as a drop puts it, with the index kept from the commit
 /// before: (formulas asked whether they read beyond their sheet, steps, cells walked). The commit and the graph are held to the ones with no index kept.
 fn work_of_one_more(n: u32) -> (u64, u64, u64) {
@@ -967,17 +983,15 @@ fn work_of_one_more(n: u32) -> (u64, u64, u64) {
     assert_eq!(unfound, 2 * (n as usize + 1), "each member's `Sheet.9` finds no shape");
     work
 }
-
-/// **A shape added at the end of a page** (a drop) puts the graph that is kept right by what it holds, and the commit that follows costs the same on a page of 400 shapes as on
-/// one of 40: the graph used to be given up for a list that grew and made again by a walk of every formula of the page, so that each drop of a group whose members read rows of the
-/// group's sheet cost more than the one before. Counted, not timed.
+/// **a shape added at the end of a page** (a drop) puts the graph that is kept right by what it holds, and the commit that follows costs the same on
+/// a page of 400 shapes as on one of 40: giving the graph up for a list that grew and making it again by a walk of every formula of the page would
+/// make each drop of a group whose members read rows of the group's sheet cost more than the one before. Counted, not timed.
 #[test]
 fn a_shape_added_at_the_end_of_a_page_costs_its_commit_the_same_whatever_the_page_holds() {
     let (small, big) = (work_of_one_more(40), work_of_one_more(400));
     assert_eq!(small, big, "(formulas asked, steps, cells walked) of the commit of one more instance, on a page of 40 and of 400");
     assert!(small.0 > 0 && small.0 < 40, "the formulas of the instance added are asked, and no more: {small:?}");
 }
-
 /// A shape added at the end of a page with the `ID` a reference found no shape of: the reference finds it, as a walk of the page finds it, and a change to the shape reaches the cell.
 #[test]
 fn a_reference_that_found_no_shape_finds_the_one_added_at_the_end_of_the_page() {
@@ -991,9 +1005,9 @@ fn a_reference_that_found_no_shape_finds_the_one_added_at_the_end_of_the_page() 
     let donor = DocBuilder::new().page(1, PageBuilder::new().shape(ShapeBuilder::new(7).cell("PinX", "3"))).build();
     let mut after = doc.clone();
     Arc::make_mut(after.pages.get_mut(0).unwrap()).shapes.push(Arc::clone(donor.page(1).unwrap().shapes.get(0).unwrap()));
-    let appended = crate::index::tally::get(&crate::index::tally::APPENDED);
+    let appended = crate::tally::get(&crate::tally::APPENDED);
     graph_matches_the_walk(&mut index, &after).unwrap();
-    assert_eq!(crate::index::tally::get(&crate::index::tally::APPENDED), appended + 1, "the graph was put right, not made again");
+    assert_eq!(crate::tally::get(&crate::tally::APPENDED), appended + 1, "the graph was put right, not made again");
     assert!(index.graph_of(1).unwrap().dangling.is_empty(), "the reference finds the shape added");
     let moved = written_pins(&after, 3, "5");
     let changes = changes_between(&after, &moved, 1);
@@ -1020,14 +1034,26 @@ fn a_connect_row_that_named_no_shape_reads_the_one_added_at_the_end_with_its_id(
         after
     };
     let other = push(&doc, 8);
-    let (appended, made) = (crate::index::tally::get(&crate::index::tally::APPENDED), crate::index::tally::get(&crate::index::tally::MADE));
+    let (appended, made) = (crate::tally::get(&crate::tally::APPENDED), crate::tally::get(&crate::tally::MADE));
     graph_matches_the_walk(&mut index, &other).unwrap();
-    assert_eq!(crate::index::tally::get(&crate::index::tally::APPENDED), appended + 1, "a shape of another ID is put in the graph kept");
-    assert_eq!(crate::index::tally::get(&crate::index::tally::MADE), made);
+    assert_eq!(crate::tally::get(&crate::tally::APPENDED), appended + 1, "a shape of another ID is put in the graph kept");
+    assert_eq!(crate::tally::get(&crate::tally::MADE), made);
     let named = push(&other, 9);
     graph_matches_the_walk(&mut index, &named).unwrap();
-    assert_eq!(crate::index::tally::get(&crate::index::tally::MADE), made + 1, "the shape the row names makes the graph again");
+    assert_eq!(crate::tally::get(&crate::tally::MADE), made + 1, "the shape the row names makes the graph again");
     // The row's end reads the frame of the shape it names, listed under the name the seven pose cells share (`POSE_GROUP`).
     let pose = (SheetRef::Shape(ShapeRef { owner: Owner::Page(1), path: vec![3] }), (None, None, diacraft_doc::CellName::new(super::POSE_GROUP)));
     assert!(index.graph_of(1).unwrap().cross.contains_key(&pose), "the row's end reads the pose of the shape added");
+}
+
+/// A connector end glued to point 1 of a box reads that box's pose once, not once for each coordinate of the point.
+#[test]
+fn a_point_glued_connector_end_reads_the_shape_pose_once() {
+    let glue = "PAR(PNT(Sheet.1!Connections.X1,Sheet.1!Connections.Y1))";
+    let box_shape = ShapeBuilder::new(1).row_cell("Connection", None, RowKey::Ix(0), "X", "0").row_cell("Connection", None, RowKey::Ix(0), "Y", "0");
+    let doc = DocBuilder::new().page(1, PageBuilder::new().shape(box_shape).shape(ShapeBuilder::new(2).formula("BeginX", glue, "2"))).build();
+    let mut index = ReaderIndex::new();
+    graph_matches_the_walk(&mut index, &doc).unwrap();
+    let pose = (SheetRef::Shape(ShapeRef { owner: Owner::Page(1), path: vec![0] }), (None, None, diacraft_doc::CellName::new(super::POSE_GROUP)));
+    assert_eq!(index.graph_of(1).unwrap().cross.get(&pose).unwrap().len(), 1, "the end reads the box's pose once");
 }

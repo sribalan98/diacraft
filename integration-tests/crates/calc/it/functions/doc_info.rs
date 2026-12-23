@@ -14,6 +14,8 @@ use diacraft_testkit::build::{DocBuilder, MasterBuilder, PageBuilder, ShapeBuild
 
 use crate::{E, mismatch, probe_addr};
 
+const TABLE: &str = include_str!("doc_info.tsv");
+
 fn fixture() -> Document {
     let mut doc = DocBuilder::new()
         .master(2, MasterBuilder::new().name("Valve").shape(ShapeBuilder::new(12)))
@@ -116,56 +118,55 @@ fn check(rows: &[(&str, SheetRef, &str, E)]) {
     assert!(failures.is_empty(), "{} of {} vectors failed:\n{}", failures.len(), rows.len(), failures.join("\n"));
 }
 
+fn leak(s: &str) -> &'static str {
+    Box::leak(s.to_owned().into_boxed_str())
+}
+
+fn sheet_ref(name: &str) -> SheetRef {
+    match name {
+        "roof:0" => roof(0),
+        "roof:1" => roof(1),
+        "roof:2" => roof(2),
+        "cellar" => cellar(),
+        "ground" => ground(),
+        "valve" => valve_shape(),
+        "fan" => fan_shape(),
+        "member" => member(),
+        "roof_shape:3" => SheetRef::Shape(ShapeRef::top(Owner::Page(8), 3)),
+        "page:8" => SheetRef::Page(8),
+        "document" => SheetRef::Document,
+        "style:0" => SheetRef::Style(0),
+        other => panic!("doc_info.tsv: unknown sheet {other:?}"),
+    }
+}
+
+fn vectors(case: &str) -> Vec<(&'static str, SheetRef, &'static str, E)> {
+    diacraft_testkit_base::tsv::rows(TABLE)
+        .into_iter()
+        .filter(|r| r.get("case") == case)
+        .map(|r| {
+            let sheet = sheet_ref(r.get("sheet"));
+            let formula = leak(r.get("formula"));
+            let expected = match r.get("result") {
+                "n" => E::N(r.f64("number")),
+                "b" => E::B(r.bool("text")),
+                "t" => E::T(leak(r.get("text"))),
+                "err" => E::Err(diacraft_calc::CellError::from_text(r.get("text")).unwrap()),
+                other => panic!("doc_info.tsv: unknown result {other:?}"),
+            };
+            (leak(r.id()), sheet, formula, expected)
+        })
+        .collect()
+}
+
 #[test]
 fn the_page_functions() {
-    check(&[
-        ("PAGENAME", roof(0), "PAGENAME()&\"!\"", E::T("Roof!")),
-        ("PAGENAME", roof(0), "PAGENAME(750)&\"!\"", E::T("Dach!")),
-        ("ALL", roof(0), "PAGENAME(1)&\"!\"", E::T("Roof!")),
-        ("ALL", roof(0), "PAGENAME(9999)&\"!\"", E::T("Roof!")),
-        ("PAGENAME", cellar(), "PAGENAME()&\"!\"", E::T("Cellar!")),
-        ("PAGENAME", ground(), "PAGENAME()&\"!\"", E::T("Ground!")),
-        ("PAGENAME", ground(), "Pages[Dach]!ThePage!PAGENAME()", E::T("Roof")),
-        ("PAGENAME", valve_shape(), "PAGENAME()&\"!\"", E::T("Valve!")),
-        ("PAGENAME", valve_shape(), "PAGENAME(750)&\"!\"", E::T("Schieber!")),
-        ("PAGENAME", ground(), "Pages[Nowhere]!ThePage!PAGENAME()", E::Err(diacraft_calc::CellError::Ref)),
-        ("PAGENUMBER", ground(), "PAGENUMBER()+0", E::N(1.0)),
-        ("PAGENUMBER", roof(0), "PAGENUMBER()+0", E::N(2.0)),
-        ("PAGENUMBER", cellar(), "PAGENUMBER()+0", E::N(0.0)),
-        ("PAGENUMBER", valve_shape(), "PAGENUMBER()+0", E::N(1.0)),
-        ("PAGENUMBER", fan_shape(), "PAGENUMBER()+0", E::N(3.0)),
-        ("PAGENUMBER", cellar(), "PAGENUMBER()=0", E::B(true)),
-        ("PAGECOUNT", roof(0), "PAGECOUNT()+0", E::N(2.0)),
-        ("PAGECOUNT", valve_shape(), "PAGECOUNT()+0", E::N(2.0)),
-        ("BKGPAGENAME", ground(), "BKGPAGENAME()&\"!\"", E::T("Cellar!")),
-        ("BKGPAGENAME", ground(), "BKGPAGENAME(750)&\"!\"", E::T("Keller!")),
-        ("BKGPAGENAME", roof(0), "BKGPAGENAME()&\"!\"", E::T("<no background>!")),
-        ("BKGPAGENAME", roof(0), "BKGPAGENAME(750)&\"!\"", E::T("<no background>!")),
-        ("BKGPAGENAME", ground(), "BKGPAGENAME(7/0)", E::Err(DivZero)),
-    ]);
+    check(&vectors("the_page_functions"));
 }
 
 #[test]
 fn names_and_ids() {
-    check(&[
-        ("MASTERNAME", roof(0), "MASTERNAME()&\"!\"", E::T("Valve!")),
-        ("MASTERNAME", roof(0), "MASTERNAME(750)&\"!\"", E::T("Schieber!")),
-        ("MASTERNAME", roof(1), "MASTERNAME()&\"!\"", E::T("Pump.17!")),
-        ("MASTERNAME", member(), "MASTERNAME()&\"!\"", E::T("Fan!")),
-        ("MASTERNAME", valve_shape(), "MASTERNAME()&\"!\"", E::T("<no master>!")),
-        ("MASTERNAME", roof(2), "MASTERNAME()&\"!\"", E::T("<no master>!")),
-        ("MASTERNAME", roof(2), "MASTERNAME(750)&\"!\"", E::T("<no master>!")),
-        ("NAME", roof(2), "NAME()&\"!\"", E::T("Door!")),
-        ("NAME", roof(2), "NAME(750)&\"!\"", E::T("Tuer!")),
-        ("NAME", roof(0), "NAME()&\"!\"", E::T("Valve.41!")),
-        ("NAME", roof(1), "NAME()&\"!\"", E::T("Pump.42!")),
-        ("NAME", member(), "NAME()&\"!\"", E::T("Sheet.45!")),
-        ("ALL", roof(2), "NAME(\"x\")&\"!\"", E::T("Door!")),
-        ("ID", roof(0), "ID()*1", E::N(41.0)),
-        ("ID", member(), "ID()*1", E::N(45.0)),
-        ("ID", roof(0), "Sheet.43!ID()", E::N(43.0)),
-        ("ID", roof(0), "Sheet.777777!ID()", E::Err(diacraft_calc::CellError::Ref)),
-    ]);
+    check(&vectors("names_and_ids"));
     // An error argument comes back.
     let v = on(roof(2), "NAME(7/0)");
     assert_eq!(mismatch(&v, &E::Err(DivZero)), None, "{v:?}");
@@ -188,35 +189,7 @@ fn a_formula_found_on_a_master_answers_for_the_instance() {
 
 #[test]
 fn document_properties() {
-    check(&[
-        ("CATEGORY", roof(0), "CATEGORY()", E::T("Survey")),
-        ("COMPANY", roof(0), "COMPANY()", E::T("Noor Ltd")),
-        ("CREATOR", roof(0), "CREATOR()", E::T("J. Noor")),
-        ("DESCRIPTION", roof(0), "DESCRIPTION()", E::T("First issue")),
-        ("HYPERLINKBASE", roof(0), "HYPERLINKBASE()", E::T("https://example.org/docs/")),
-        ("KEYWORDS", roof(0), "KEYWORDS()", E::T("pipes valves")),
-        ("KEYWORDS", roof(0), "KEYWORD()", E::T("pipes valves")),
-        ("MANAGER", roof(0), "MANAGER()", E::T("R. Okafor")),
-        ("SUBJECT", roof(0), "SUBJECT()", E::T("Wiring")),
-        ("TITLE", roof(0), "TITLE()", E::T("Plant A")),
-        ("CATEGORY", cellar(), "CATEGORY()", E::T("Survey")),
-        ("CATEGORY", fan_shape(), "CATEGORY()", E::T("Survey")),
-        ("VERSION", roof(0), "VERSION()+0", E::N(16.0)),
-        ("ALL", roof(0), "TITLE(1)", E::Err(ValueError)),
-        ("ALL", roof(0), "HASCATEGORY()", E::Err(ValueError)),
-        ("TYPE", roof(0), "TYPE()*1", E::N(72.0)),
-        ("TYPE", member(), "TYPE()*1", E::N(72.0)),
-        ("TYPEDESC", SheetRef::Shape(ShapeRef::top(Owner::Page(8), 3)), "TYPEDESC()&\"!\"", E::T("Group!")),
-        ("TYPEDESC", roof(0), "TYPEDESC()&\"!\"", E::T("Shape!")),
-        ("TYPEDESC", SheetRef::Page(8), "TYPEDESC()&\"!\"", E::T("Page!")),
-        ("TYPEDESC", SheetRef::Document, "TYPEDESC()&\"!\"", E::T("Document!")),
-        ("TYPEDESC", SheetRef::Style(0), "TYPEDESC()&\"!\"", E::T("Style!")),
-        ("TYPE", SheetRef::Page(8), "TYPE()*1", E::N(70.0)),
-        ("TYPE", SheetRef::Document, "TYPE()*1", E::N(79.0)),
-        ("TYPE", SheetRef::Style(0), "TYPE()*1", E::N(74.0)),
-        ("IS1D", SheetRef::Page(8), "IS1D()", E::Err(diacraft_calc::CellError::Ref)),
-        ("IS1D", roof(0), "IS1D()", E::B(false)),
-    ]);
+    check(&vectors("document_properties"));
     // An empty element, and a title with spaces kept.
     let mut doc = fixture();
     doc.title = Arc::from("  Plant A ");

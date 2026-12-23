@@ -9,9 +9,9 @@ use diacraft_doc::{Cell, CellName, Row, Section, SectionKey, Shape, Value};
 use diacraft_odg::{Limits, read};
 use proptest::prelude::*;
 
-use crate::drawing::{Drawing, cm};
-use crate::write_core::{custom, open, open_bytes, part, real};
-use crate::write_new::{push_shape, rectangle};
+use crate::support::drawing::{Drawing, cm};
+use crate::write::plan::write_core::{custom, open, open_bytes, part, real};
+use crate::write::shapes::write_new::{push_shape, rectangle};
 
 /// The points a whole ellipse is sampled at: the chord of a step is within 2E-3 inches (`EPS`) of an ellipse of up to 1.6 inches across. An arc is sampled by the angle it turns.
 const SAMPLES: u32 = 192;
@@ -57,7 +57,6 @@ struct Random {
 struct Ink {
     strokes: Vec<Vec<(f64, f64)>>,
     rings: Vec<Vec<(f64, f64)>>,
-}
 }
 
 impl Frame {
@@ -141,6 +140,8 @@ fn cell(formula: Option<&str>, value: f64) -> Cell {
 
 fn flag(on: bool) -> Cell {
     Cell::constant(Value::from_number(if on { 1.0 } else { 0.0 }).unwrap())
+}
+
 /// A frame of 4 by 2 centimetres, the size of the rectangle.
 fn frame() -> Frame {
     Frame { w: cm(4.0), h: cm(2.0) }
@@ -589,7 +590,6 @@ fn random_section(f: &Frame, ix: u32, r: &Random) -> Arc<Section> {
     }
     section(ix, &flags, rows)
 }
-
 
 fn arc_points(pen: (f64, f64), row: &Row) -> Vec<(f64, f64)> {
     let at = |a: &str, b: &str| (value(row.cells.get(a)), value(row.cells.get(b)));

@@ -1,19 +1,18 @@
 //! The keyboard in the Shapes window (to -17 and -27).
 //!
-//! **F6** goes into the pane and out of it. In the pane, **Tab and Shift+Tab** go through its parts from the top (the minimise arrow, the search
-//! box, More Shapes, the title list and the gallery, and after the gallery each **More results** of the search results,
-//! which Enter or Space presses). In the title list the arrows move between rows, Enter or Space shows
-//! one and Shift+F10 opens its menu. In the gallery the arrows, Home, End, Page Up and Page Down move between masters, Shift+Enter selects or
-//! deselects, Ctrl+A selects all, Esc cancels, **Ctrl+Enter inserts the selected masters** and Enter adds nothing. **Alt+Spacebar** opens the
-//! pane's own menu (Float Window).
-//!
-//! **The keys the pane takes are taken out of the frame** before the shortcuts and the drawing's keys read it, so that Right, Delete or Ctrl+A in
-//! the gallery never move, delete or select the shapes of the page. The other shortcuts (Undo, Save) stay.
+//! F6 goes into the pane and out of it. In the pane, Tab and Shift+Tab go through its parts from the top (the minimise arrow, the search
+//! box, More Shapes, the title list and the gallery, then each More results of the search results, which Enter or
+//! Space presses). In the title list the arrows move between rows, Enter or Space shows one and Shift+F10 opens its menu. In the gallery
+//! the arrows, Home, End, Page Up and Page Down move between masters, Shift+Enter selects or deselects, Ctrl+A selects all, Esc cancels,
+//! Ctrl+Enter inserts the selected masters and Enter adds nothing. Alt+Spacebar opens the pane's own menu (Float Window). The keys the
+//! pane takes are taken out of the frame before the shortcuts and the drawing's keys read it, so that Right, Delete or Ctrl+A in the
+//! gallery never move, delete or select the shapes of the page; the other shortcuts (Undo, Save) stay.
 
 use egui::{Context, Event, EventFilter, Id, Key, Modifiers, Rect, Response, Ui};
 
 use crate::app::DiacraftApp;
-use crate::edit::keyboard_menu::{MenuAgain, opened_again};
+use crate::commands::shortcuts::consume_exact;
+use crate::edit::keyboard::keyboard_menu::{MenuAgain, opened_again};
 use crate::stencils::selection::Move;
 
 /// A part of the pane that takes the keyboard.
@@ -304,15 +303,7 @@ fn take(ctx: &Context, modifiers: Modifiers, key: Key) -> bool {
 
 /// Takes a press of `key` with **no modifier at all** out of the frame: → whether there was one.
 fn take_alone(ctx: &Context, key: Key) -> bool {
-    ctx.input_mut(|i| {
-        let mut found = false;
-        i.events.retain(|e| {
-            let hit = matches!(e, Event::Key { key: k, pressed: true, modifiers, .. } if *k == key && modifiers.matches_exact(Modifiers::NONE));
-            found |= hit;
-            !hit
-        });
-        found
-    })
+    ctx.input_mut(|i| consume_exact(i, Modifiers::NONE, key))
 }
 
 /// Tab or Shift+Tab: → whether it goes back.
@@ -321,13 +312,5 @@ fn tab(ctx: &Context) -> Option<bool> {
 }
 
 #[cfg(test)]
-mod tests {
-        let parts = [
-            Part::Collapse,
-            Part::Search,
-            Part::More,
-            Part::Title("basic".into()),
-            Part::Tile("file-1\u{1}5".into()),
-            Part::Results("plumbing".into()),
-        ];
-}
+#[path = "../../../../../unit-tests/crates/ui-egui/src/stencils/shapes_window/keys/tests.rs"]
+mod tests;

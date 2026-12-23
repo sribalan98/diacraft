@@ -1,6 +1,6 @@
-//! The one comparer, case by case: the cells it asks for and how it addresses them (the mutants of the review's I4), what is
-//! left out and why (I1, I2), the error compared first (I6), every cell of a document in one place, a calculator that hands back the saved
-//! values (I3), a sheet the model cannot tell from another (M9), and the allowance a score rests on (M8).
+//! The one comparer, case by case: the cells it asks for and how it addresses them, what is left out and why, the error compared first, every cell of
+//! a document in one place, a calculator that hands back the saved values, a sheet the model cannot tell from another, and the allowance a score
+//! rests on.
 
 use std::sync::Arc;
 
@@ -70,7 +70,7 @@ fn shape_at(owner: Owner, path: &[u32]) -> SheetRef {
     SheetRef::Shape(ShapeRef { owner, path: path.to_vec() })
 }
 
-// ---- how the walk addresses a cell (I4) ---------------------------------------------------------------------------------------
+// how the walk addresses a cell ---------------------------------------------------------------------------------------
 
 /// A document with one formula cell on every kind of sheet and at every depth, each worth `1+1`, saved as 2.
 fn every_place() -> Document {
@@ -129,7 +129,7 @@ fn the_walk_asks_for_every_formula_cell_at_its_full_address_and_once() {
 
 #[test]
 fn a_difference_names_its_sheet_by_ids_and_its_cell_by_section_row_and_name() {
-    // I7: the sheet's id, the shape's own `ID` and depth, the section's `IX`, the row, the unit and whether the cell inherited.
+    // The sheet's id, the shape's own `ID` and depth, the section's `IX`, the row, the unit and whether the cell inherited.
     let doc = DocBuilder::new()
         .master(3, MasterBuilder::new().shape(ShapeBuilder::new(5).formula("Width", "1+1", "2")))
         .page(
@@ -163,7 +163,7 @@ fn a_text_value_is_a_class_with_its_length_and_never_the_text_itself() {
     assert_eq!((d.saved_class, d.actual_class), (Some(ValueClass::Text { chars: 4 }), Some(ValueClass::Text { chars: 6 })));
 }
 
-// ---- every cell in one place (I6) ---------------------------------------------------------------------------------------------
+// every cell in one place ---------------------------------------------------------------------------------------------
 
 fn count_sheet(s: &Sheet) -> u64 {
     let mut n = s.cells.len() as u64;
@@ -239,7 +239,7 @@ fn a_deleted_row_or_section_is_not_a_candidate_and_is_counted() {
     assert_eq!(r.not_formulas.deleted, 3);
 }
 
-// ---- E first (I6) -----------------------------------------------------------------------------------------------------------------
+// E first -----------------------------------------------------------------------------------------------------------------
 
 fn score_cell(c: Cell) -> RecalcReport {
     recalc_all(&doc_of(ShapeBuilder::new(1).set(user("X"), c)), &Budget::default())
@@ -300,7 +300,7 @@ fn an_inherited_cell_with_an_error_and_no_value_is_compared_by_its_error() {
     assert_eq!((r.agreed, r.differed[0].inherited), (1, false));
 }
 
-// ---- what reads the machine, by address and not by name (I1) ---------------------------------------------------------------------
+// what reads the machine, by address and not by name ---------------------------------------------------------------------
 
 #[test]
 fn a_cell_is_left_out_for_what_it_reads_and_not_for_the_name_it_shares() {
@@ -340,7 +340,7 @@ fn a_cell_that_inherits_a_machine_formula_from_its_master_is_left_out() {
     assert_eq!((r.skipped.clock_readers, r.agreed, r.differed.len()), (2, 0, 0), "the master's cell and the instance that inherits it: {r:?}");
 }
 
-// ---- the rules of the specs, one cell each (I2) ----------------------------------------------------------------------------------
+// the rules of the specs, one cell each ----------------------------------------------------------------------------------
 
 #[test]
 fn every_oracle_rule_of_the_specs_is_a_reason_the_report_gives() {
@@ -380,7 +380,7 @@ fn every_oracle_rule_of_the_specs_is_a_reason_the_report_gives() {
     assert_eq!((r.skipped.clock_readers, r.document_date_checks.fit, r.document_date_checks.not_fit), (1, 1, 0), "{r:?}");
 }
 
-// ---- a calculator that hands back the saved values (I3) --------------------------------------------------------------------------
+// a calculator that hands back the saved values --------------------------------------------------------------------------
 
 #[test]
 fn a_calculator_that_echoes_the_saved_values_agrees_with_every_cell_and_the_report_cannot_say_so() {
@@ -396,7 +396,7 @@ fn a_calculator_that_echoes_the_saved_values_agrees_with_every_cell_and_the_repo
     assert_eq!((echo.agreed, echo.differed.len()), (3, 0), "an echo scores 1.0: only a control document with wrong values can tell: {echo:?}");
 }
 
-// ---- a sheet the model cannot tell from another (M9) -----------------------------------------------------------------------------
+// a sheet the model cannot tell from another -----------------------------------------------------------------------------
 
 #[test]
 fn a_page_master_or_style_with_an_id_an_earlier_one_has_is_left_out_with_its_shapes() {
@@ -415,7 +415,7 @@ fn a_page_master_or_style_with_an_id_an_earlier_one_has_is_left_out_with_its_sha
     assert_eq!(r.cells_in_document(), cells_in(&doc), "and they are counted: {r:?}");
 }
 
-// ---- the allowance a score rests on (M8) ------------------------------------------------------------------------------------------
+// the allowance a score rests on ------------------------------------------------------------------------------------------
 
 #[test]
 fn a_cell_that_agrees_only_through_an_allowance_is_counted_apart() {

@@ -4,10 +4,11 @@ use super::*;
 use crate::Limits;
 use crate::cells::{Link, Role};
 use crate::geom::Pt;
+use crate::style::{CellKind, Direction};
 
 /// A drawing of the figures, with no more.
 fn drawing(figures: Vec<Painted>) -> Drawing {
-    Drawing { w: 10.0, h: 10.0, fixed: false, figures, connections: Vec::new(), dropped: false, cost: 20_000 }
+    Drawing { w: 10.0, h: 10.0, fixed: false, figures, connections: Vec::new(), dropped: false, overlap: false, compared: 0, cost: 20_000 }
 }
 
 /// A shape of no box and no text, for the words of a warning.
@@ -128,6 +129,8 @@ fn a_drawing_past_what_is_kept_is_not_kept_and_a_page_begins_empty() {
         figures: Vec::new(),
         connections: vec![Cp { x: 0.0, y: 0.0, dx: 0.0, dy: 0.0 }; MOST_KEPT + 1],
         dropped: false,
+        overlap: false,
+        compared: 0,
         cost: 0,
     }));
     stencils.keep(Known::Text("x"), &big);
@@ -138,4 +141,27 @@ fn a_drawing_past_what_is_kept_is_not_kept_and_a_page_begins_empty() {
     assert!(stencils.texts.is_empty() && stencils.kept == 0);
     assert_eq!(stencils.defs.get(&1).map(AsRef::as_ref), Some("abc"));
     assert_eq!(stencils.defs.len(), 1);
+}
+
+/// A filled box of 1 by 1, the `k`-th of a row of boxes that stand apart.
+fn box_apart(k: u32) -> Painted {
+    Painted { fill: true, line: true, figure: Figure::Rect { x: f64::from(k) * 2.0, y: 0.0, w: 1.0, h: 1.0 } }
+}
+
+#[test]
+fn figures_apart_from_one_another_are_paid_for_as_their_boxes_are_compared() {
+    let mut figures: Vec<Painted> = (0..200).map(box_apart).collect();
+    let compared = overlap::one_fill(&mut figures, 400.0, 1.0);
+    assert!(!compared.overlap, "200 boxes are compared to the last");
+    // 800 points, and 19,900 pairs of boxes at one for sixteen of them.
+    assert_eq!(compared.pairs, 800 + 19_900 / 16);
+}
+
+#[test]
+fn a_stencil_of_more_boxes_than_are_compared_keeps_the_fill_of_the_rest_and_is_counted() {
+    // 6,000 figures make 17,997,000 pairs of boxes, past the 16,000,000 that are compared.
+    let mut figures: Vec<Painted> = (0..6_000).map(box_apart).collect();
+    let compared = overlap::one_fill(&mut figures, 12_000.0, 1.0);
+    assert!(compared.overlap);
+    assert!(figures.iter().all(|painted| painted.fill), "no figure lies over another");
 }

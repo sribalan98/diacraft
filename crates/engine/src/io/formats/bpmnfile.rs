@@ -1,8 +1,8 @@
 //! Opens a BPMN 2.0 model as a new drawing made of the BPMN masters DiaCraft ships.
 //!
 //! The reader ([`diacraft_bpmn`]) says what each page shows, in plain values; here that becomes a drawing. Each element is an instance of its master with the Shape Data that says its kind
-//! ([`rows`]), each pool the structure a Pool's drop makes ([`pools`]), each flow a connector glued to its two ends ([`links`]). A page with positions is drawn where the file says, and one
-//! without is laid out ([`grid`], [`arrange`]). What could not be kept is told on the card ([`words`]).
+//! (`rows`), each pool the structure a Pool's drop makes (`pools`), each flow a connector glued to its two ends (`links`). A page with positions is drawn where the file says, and one
+//! without is laid out (`grid`, `arrange`). What could not be kept is told on the card (`words`).
 //!
 //! An import is a new drawing, as a draw.io file's is: the session keeps no file and no bytes, and the drawing opens clean with nothing to undo. A file is read as BPMN when its name ends in
 //! `.bpmn` and no other reader has claimed its bytes. DiaCraft writes no BPMN file.
@@ -29,7 +29,7 @@ use crate::drawiofile::{Done, keep_to_open_again};
 use crate::error::{OpenProblem, Result, cannot_open};
 use crate::graphpage::cells::put;
 use crate::graphpage::instances::{Instances, Unmade};
-use crate::graphpage::{Meter, arrange::within, blank};
+use crate::graphpage::{Meter, NoMemory, arrange::within, blank};
 use crate::import::Imported;
 use crate::memory::Reservation;
 use crate::stencil::{length, plain};
@@ -133,6 +133,9 @@ fn read(bytes: &[u8], name: &str, reserved: u64) -> std::result::Result<(Documen
 fn drawing(read: Drawing, file_name: &str, room: u64) -> std::result::Result<(Document, Imported), Unmade> {
     let Drawing { pages, mut notes } = read;
     let is_blank = pages.iter().all(|page| page.nodes.is_empty() && page.pools.is_empty() && page.links.is_empty());
+    // A drawing too large is refused before one of its shapes is made.
+    let mut meter = Meter { left: room };
+    pages.iter().try_for_each(|page| charge(page, &grid::frames(page), &mut meter))?;
     let mut doc = blank(is_blank)?;
     let ids = name_pages(&mut doc, &pages);
     let mut meter = Meter { left: room };
@@ -168,6 +171,13 @@ fn name_pages(doc: &mut Document, pages: &[Page]) -> Vec<u32> {
     ids
 }
 
+/// Charges `meter` for all that [`build`] makes of `page` but the masters, which a drawing has once.
+fn charge(page: &Page, frames: &grid::Frames, meter: &mut Meter) -> std::result::Result<(), NoMemory> {
+    pools::charge(page, meter)?;
+    nodes::charge(page, frames, meter)?;
+    links::charge(page, meter)
+}
+
 /// Puts what `page` holds on the page `id` of `doc`.
 fn build(doc: &mut Document, id: u32, page: &Page, meter: &mut Meter, notes: &mut Notes) -> std::result::Result<arrange::Built, Unmade> {
     let frames = grid::frames(page);
@@ -177,7 +187,8 @@ fn build(doc: &mut Document, id: u32, page: &Page, meter: &mut Meter, notes: &mu
         put(sheet, "PageHeight", length(height));
         put(sheet, "DrawingSizeType", plain(CUSTOM_SIZE));
     }
-    let pools = pools::make(doc, id, page, &frames, meter)?;
+    charge(page, &frames, meter)?;
+    let pools = pools::make(doc, id, page, &frames)?;
     let mut given = Instances::of(doc, id)?;
     let nodes = nodes::make(doc, id, page, &frames, &mut given, (meter, notes))?;
     let links = links::make(doc, id, page, &links::Ends { frames: &frames, pools: &pools, nodes: &nodes }, &mut given, meter)?;
@@ -208,9 +219,9 @@ pub(crate) fn open(s: &mut Session, cmd: &str, path: &str, bytes: Vec<u8>, reser
 /// # Errors
 /// The words of the refusal.
 pub fn read_unattended(bytes: &[u8], name: &str) -> std::result::Result<Option<(Document, Imported)>, String> {
-    if !is_ours(name, bytes) {
-    read(bytes, name, reservation.bytes()).map(Some).map_err(|refusal| refusal.said(&HeldMemory::default(), 0))
+    super::read_unattended(|| is_ours(name, bytes), |room| read(bytes, name, room), |refusal, held, reads| refusal.said(held, reads))
 }
 
 #[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/io/formats/bpmnfile/tests.rs"]
 mod tests;

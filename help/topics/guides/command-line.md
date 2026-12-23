@@ -25,12 +25,14 @@ The first command makes a native working copy. The second reads that copy and wr
 
 ```sh
 $ diacraft-cli export review.diacraft --out review.png --dpi 144
-{"bytes":63738,"format":"png","height":1224,"out":"review.png","page":{"id":1,"name":"Page-1"},"skipped":[],"width":1584}
+{"bytes":61365,"format":"png","height":1224,"out":"review.png","page":{"id":1,"name":"Page-1"},"skipped":[],"width":1584}
 $ diacraft-cli export review.diacraft --out review.svg --page 1
-{"bytes":17035,"format":"svg","height":816,"out":"review.svg","page":{"id":1,"name":"Page-1"},"skipped":[],"width":1056}
+{"bytes":12670,"format":"svg","height":816,"out":"review.svg","page":{"id":1,"name":"Page-1"},"skipped":[],"width":1056}
 ```
 
-Page numbers start at 1, and the first page that is not a background page is the default. Use `--dpi` to control the size of a PNG. Choose an output name ending in `.svg` or `.pdf` for vector output. A name ending in `.html` writes every page that is not a background page as one web page, and `--page` then writes that page alone; `--dpi` and `--transparent` are not for a web page. A name ending in `.pptx` writes the same pages as the slides of a presentation, and takes `--page` in the same way.
+Page numbers start at 1, and the first page that is not a background page is the default. Use `--dpi` to control the size of a PNG. Choose an output name ending in `.svg` or `.pdf` for vector output.
+
+A name ending in `.html` writes every page that is not a background page as one web page, and `--page` then writes that page alone. `--dpi` and `--transparent` are not for a web page. A name ending in `.pptx` writes the same pages as the slides of a presentation, and takes `--page` in the same way.
 
 ## Read the result {#read-the-result}
 
@@ -38,9 +40,9 @@ A successful command prints a JSON object. For a conversion, check `warning_coun
 
 ```sh
 $ diacraft-cli convert review.vsdx --out review.diacraft
-{"bytes":20619,"carried":{"classes":[],"document_level":false,"macros":false,"objects":false,"signatures_stale":0},"checked":{"as_values":false,"classes":[],"done":true,"reason":null},"copied":0,"format":"diacraft","in":"vsdx","macros_dropped":0,"out":"review.diacraft","parts":null,"variant":"diacraft","warning_count":0,"warnings":[]}
+{"bytes":26513,"carried":{"classes":[],"document_level":false,"macros":false,"objects":false,"signatures_stale":0},"checked":{"as_values":false,"classes":[],"done":true,"reason":null},"copied":0,"format":"diacraft","in":"vsdx","macros_dropped":0,"out":"review.diacraft","parts":null,"variant":"diacraft","warning_count":0,"warnings":[]}
 $ diacraft-cli convert review.diacraft --out handoff.odg
-{"bytes":13353,"carried":{"classes":["window settings","unknown parts","page data","document data"],"document_level":true,"macros":false,"objects":false,"signatures_stale":0},"checked":{"as_values":true,"classes":[],"done":true,"reason":null},"copied":null,"format":"odg","in":"diacraft","macros_dropped":0,"out":"handoff.odg","parts":null,"variant":"odg","warning_count":2,"warnings":[{"class":"text_format_not_written","words":"text formatting (the character and paragraph settings a style sheet gives the text) of 21 new shapes were not written to the file, which will be missing when it is opened again (the first is shape 1 on page 1): the .odg save has no attribute for it yet"},{"class":"style_links_not_written","words":"21 shapes of the drawing follow the style sheets of the drawing: the .odg holds their own values and not the links, so they follow no style sheet when the file is opened again (the drawing keeps them; save it as .diacraft to keep them in a file)"}]}
+{"bytes":18185,"carried":{"classes":["window settings","unknown parts","page data","document data"],"document_level":true,"macros":false,"objects":false,"signatures_stale":0},"checked":{"as_values":true,"classes":[{"class":"kept-data","count":1,"words":"1 item differs"}],"done":true,"reason":null},"copied":null,"format":"odg","in":"diacraft","macros_dropped":0,"out":"handoff.odg","parts":null,"variant":"odg","warning_count":2,"warnings":[{"class":"text_format_not_written","words":"text formatting (the character and paragraph settings a style sheet gives the text) of 12 new shapes were not written to the file, which will be missing when it is opened again (the first is shape 10 on page 1): the .odg save has no attribute for it yet"},{"class":"style_links_not_written","words":"6 shapes of the drawing follow the style sheets of the drawing: the .odg holds their own values and not the links, so they follow no style sheet when the file is opened again (the drawing keeps them; save it as .diacraft to keep them in a file)"}]}
 ```
 
 Exit status `1` means the operation failed. Status `2` means the command line needs correcting. Read standard error for the reason.

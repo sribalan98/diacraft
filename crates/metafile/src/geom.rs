@@ -8,8 +8,6 @@ use std::f64::consts::{FRAC_PI_2, PI, TAU};
 
 use crate::xf::Xf;
 
-pub(crate) type P = [f64; 2];
-
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Op {
     M(P),
@@ -25,6 +23,8 @@ pub(crate) enum ArcKind {
     Chord,
     Pie,
 }
+
+pub(crate) type P = [f64; 2];
 
 pub(crate) fn rect(l: f64, t: f64, r: f64, b: f64) -> Vec<Op> {
     vec![Op::M([l, t]), Op::L([r, t]), Op::L([r, b]), Op::L([l, b]), Op::Z]
@@ -84,6 +84,12 @@ fn center(l: f64, t: f64, r: f64, b: f64) -> (f64, f64, f64, f64) {
 
 /// Cubic pieces along an ellipse from parameter `a0` over signed `sweep` radians. The current point must already be at
 /// `(cx + rx cos a0, cy + ry sin a0)`.
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_precision_loss,
+    reason = "the sweep is at most one turn, so its pieces number 1 to 8 and both counts are exact in f64"
+)]
 fn arc(cx: f64, cy: f64, rx: f64, ry: f64, a0: f64, sweep: f64) -> Vec<Op> {
     let n = ((sweep.abs() / FRAC_PI_2).ceil() as usize).clamp(1, 8);
     let step = sweep / n as f64;

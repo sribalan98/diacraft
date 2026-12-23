@@ -1,3 +1,12 @@
+use diacraft_doc::Resolver;
+use serde_json::json;
+
+use super::super::tests::{
+    MM, assert_mm, cell, drop_master, install_fixture, master_scale, metric_page, near, number, on_template, page_of, paper_mm, run, size_mm,
+};
+use crate::Session;
+use crate::stencil::{Units, find_master};
+
 /// Whether shape `id` holds a cell `name` of its own.
 fn holds(s: &Session, id: u32, name: &str) -> bool {
     let doc = s.document().unwrap();
@@ -100,8 +109,8 @@ fn a_group_and_a_line_are_scaled_once() {
     }
 }
 
-/// An explicitly data-sized master: the Elevator's size is given in drawing units, so the build keeps it (2,709 by 2,489 mm at 1:100, never times 100), the 1:50 Floor Plan keeps it
-/// And its size rows read the real lengths, once.
+/// An explicitly data-sized master: the Elevator's size is given in drawing units, so the build keeps it (2,709 by 2,489 mm at 1:100, never times 100), the 1:50 Floor Plan keeps it,
+/// and its size rows read the real lengths, once.
 #[test]
 fn a_master_sized_by_its_data_keeps_its_drawing_size_and_its_size_rows() {
     let _fixture = install_fixture();
@@ -113,7 +122,7 @@ fn a_master_sized_by_its_data_keeps_its_drawing_size_and_its_size_rows() {
     assert!(near(drawing / paper, 100.0, 1e-9));
 }
 
-/// At the drop: the US Boiler (36 by 48 in, its US scale unknown, built at the metric 1:50) keeps its size on the US 1:48 plan; the Valve (one identity) is built at its
+/// And one identity at the drop: the US Boiler (36 by 48 in, its US scale unknown, built at the metric 1:50) keeps its size on the US 1:48 plan; the Valve (one identity) is built at its
 /// metric 1:200 on a US page too.
 #[test]
 fn an_unknown_us_scale_is_the_metric_ratio_and_one_identity_is_metric() {
@@ -169,4 +178,3 @@ fn text_size_and_line_weight_stay_on_paper() {
     let (blank, plan) = (read(metric_page(1.0)), read(on_template("space_plan", Units::Metric)));
     assert_eq!(blank, plan);
 }
-

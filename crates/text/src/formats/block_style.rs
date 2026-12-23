@@ -1,3 +1,7 @@
+//! The block's format with numbers made safe.
+
+use crate::formats::Sanitizer;
+use crate::model::{BlockFormat, Rgba};
 
 /// The block's format with numbers made safe.
 #[derive(Clone, Debug)]
@@ -31,3 +35,4 @@ impl BlockStyle {
             background: b.background.map(|(c, t)| (c, san.share(t, 0.0).clamp(0.0, 1.0))),
         }
     }
+}

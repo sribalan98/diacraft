@@ -1,48 +1,30 @@
-//! The page's routing settings: what the Layout and Routing tab of Page Setup reads and writes.
+//! The page's routing settings: what the Layout and Routing tab of Page Setup reads and writes (
+//! `docs/commands/connectors.md` "The page's routing settings").
 //!
-//! ours: the tab's mapping of controls to cells is "our reading from the cells' definitions":
-//!
-//! | control | cell | words |
-//! |---|---|---|
-//! | Style and Direction | `RouteStyle` | the codes of ([`RouteStyle`]) |
-//! | Separate | `LineAdjustFrom` | 0 `unrelated`, 1 `all`, 2 `none`, 3 `by_style` |
-//! | Overlap | `LineAdjustTo` | 0 `by_style`, 1 `all`, 2 `none`, 3 `related` |
-//! | Appearance | `LineRouteExt` | 1 `straight`, 2 `curved` (0 reads as straight) |
-//! | Move other shapes away on drop | `PlowCode` | 0 or 1 |
-//! | Enable connector splitting | `PageShapeSplit` | 0 or 1 |
-//! | Space between shapes | `AvenueSizeX`, `AvenueSizeY` | |
-//! | Average shape size | `BlockSizeX`, `BlockSizeY` | |
-//! | Connector to connector | `LineToLineX`, `LineToLineY` | |
-//! | Connector to shape | `LineToNodeX`, `LineToNodeY` | |
-//!
-//! * **What a page reads** ([`page_routing`]): each cell through inheritance (the root style holds them in every file); a number outside a cell's list reads as the root's 0
-//!   A spacing cell that is no number, below 0 or found nowhere is the root's US value (1/8 inch for the two connector gaps, 3/8 for the space between shapes and 1/4 for
-//!   the shape size), in the page's drawing units as the jump size takes its own (`jumps.rs`); a connector gap of 0 is 0, and a space between shapes or a shape size must be more than
-//!   0, as the layout reads them. Each setting says whether **the page holds it** (a cell of the page's own sheet) or reads it from the root or the default.
-//! * **What it writes** ([`set_page_routing`]): the cells the call names, **each once and in one write**, and only those that read differently now; a call that writes nothing
-//!   changes nothing. The lengths are **drawing units** (the cell holds a length of the drawing, which is paper's divided by the page's scale), which the command makes from
-//!   its paper inches.
-//! * (ours, a design call: the project rule follows the reading that a change of the page's routing policy asks for a reroute, and
-//!   says the tab changes only dynamic connectors). A call that gives the page **another routing style** (not the same style again, and not a 0 made a 1)
-//!   asks a new route of every connector of the page that **follows the page** (its own `ShapeRouteStyle` is 0), **is set to reroute freely** (`ConFixedCode` reads as 0) and is not on a
-//!   locked layer, as a command about the connector does (`settle_forced`). A connector with a style of its own, one set to 1, 2 or 3 (3 is also the mark of a hand edit) and one on a
-//!   locked layer are left as they are. **Nothing else routes anything:** not the appearance (it "concerns new connectors", and a connector takes it at its next
-//!   route), not the spacing cells ("the next route keeps the new gap, and paths already saved stay as they are"), not Separate or Overlap, and not the Connectors menu
-//!   with nothing selected (`connector.style` without `ids`: it "sets the default for new connectors").
+//! [`page_routing`] reads each cell through inheritance and says whether the page holds it. [`set_page_routing`] writes only the cells that read
+//! differently, each once in one write, lengths in drawing units. Another routing style asks a route of the connectors that follow the page, reroute
+//! freely and are not on a locked layer; no other setting routes anything. The docs page has the controls, cells and words.
 
-use std::collections::HashSet;
+mod appearance;
+mod overlap;
+mod routing_change;
+
+pub use appearance::Appearance;
+pub use overlap::Overlap;
+pub use routing_change::{Pair, RoutingChange};
 
 use diacraft_doc::{CellAddr, CellEdit, Document, SheetRef, Source, Value};
+use std::collections::HashSet;
 
-use super::jump_settings::{LineJumpSettings, line_jump_settings};
-use super::layers::Locks;
-use super::read::{Reader, units_per_inch};
-use super::reroute::Reroute;
-use super::route_scene::clamp_spacing;
-use super::scan;
-use super::settle::settle_forced;
-use super::style::{RouteStyle, route_style_of};
-use super::{MAX_COORD, Problem, require_page, write_cells};
+use crate::draw::jump_settings::{LineJumpSettings, line_jump_settings};
+use crate::draw::layers::Locks;
+use crate::draw::read::{Reader, units_per_inch};
+use crate::draw::reroute::{Reroute, is_wire};
+use crate::draw::route_scene::clamp_spacing;
+use crate::draw::scan;
+use crate::draw::settle::settle_forced;
+use crate::draw::style::{RouteStyle, route_style_of};
+use crate::draw::{MAX_COORD, Problem, require_page, write_cells};
 use crate::stencil::number_text;
 
 /// The root's US values of the spacing cells, in drawing units, for a page that reads none (1/8, 1/4 and 3/8 inch).
@@ -54,7 +36,6 @@ const DEFAULT_SHAPE_SIZE: f64 = 0.25;
 /// Numbers closer than this are the same.
 const SAME: f64 = 1.0e-9;
 
-/// The whole number a cell says, from 0 to 255: `None` for one that is no number, is between two or is outside.
 /// Which connectors running over each other are pushed apart: `LineAdjustFrom`, the tab's Separate.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Separate {
@@ -68,8 +49,6 @@ pub enum Separate {
     ByStyle,
 }
 
-impl Separate {
-    pub const fn code(self) -> u8 {
 /// Which of a page's settings the page holds itself (a cell of its own sheet) and which it reads from the root or finds nowhere (the default).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Held {
@@ -118,6 +97,8 @@ pub struct RoutingDone {
     pub routed: usize,
 }
 
+impl Separate {
+    const fn code(self) -> u8 {
         match self {
             Separate::Unrelated => 0,
             Separate::All => 1,
@@ -126,8 +107,6 @@ pub struct RoutingDone {
         }
     }
 
-    pub const fn word(self) -> &'static str {
-        match self {
     pub(crate) const fn word(self) -> &'static str {
         match self {
             Separate::Unrelated => "unrelated",
@@ -138,7 +117,7 @@ pub struct RoutingDone {
     }
 
     /// What a cell says: a number outside 0 to 3 reads as the root's 0.
-    pub fn of(code: f64) -> Separate {
+    fn of(code: f64) -> Separate {
         match whole(code) {
             Some(1) => Separate::All,
             Some(2) => Separate::NoLines,
@@ -148,6 +127,8 @@ pub struct RoutingDone {
     }
 }
 
+/// The whole number a cell says, from 0 to 255: `None` for one that is no number, is between two or is outside.
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "the number is rounded and checked whole from 0 to 255")]
 fn whole(code: f64) -> Option<u8> {
     let nearest = code.round();
     (code.is_finite() && (code - nearest).abs() < 0.5 && (0.0..=255.0).contains(&nearest)).then_some(nearest as u8)
@@ -210,11 +191,6 @@ pub fn page_routing(doc: &Document, page: u32) -> PageRouting {
             connector_to_connector: any(&["LineToLineX", "LineToLineY"]),
             connector_to_shape: any(&["LineToNodeX", "LineToNodeY"]),
         },
-    }
-}
-
-    pub fn is_empty(&self) -> bool {
-        *self == RoutingChange::default()
     }
 }
 
@@ -318,7 +294,7 @@ fn followers(doc: &Document, page: u32) -> Result<Vec<u32>, Problem> {
             continue;
         }
         let sheet = SheetRef::Shape(at.clone());
-        if !reader.is_one_d(&sheet) || !(glued.contains(id) || reader.is_routed(&sheet)) {
+        if !reader.is_one_d(&sheet) || !(glued.contains(id) || reader.is_routed(&sheet)) || !is_wire(&reader, page, at) {
             continue;
         }
         if reader.number(&sheet, "ShapeRouteStyle") != 0.0 || Reroute::from_code(reader.number(&sheet, "ConFixedCode")) != Reroute::Freely {
@@ -334,7 +310,5 @@ fn followers(doc: &Document, page: u32) -> Result<Vec<u32>, Problem> {
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-}
+#[path = "../../../../../unit-tests/crates/engine/src/draw/route/routing/tests.rs"]
+mod tests;

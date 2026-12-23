@@ -1,14 +1,13 @@
-//! The census's finding on file `515a9b4e`: a read inflated every part of the package, 40 MB of embedded fonts that
-//! nothing reads among them. **A read for the drawing's reader inflated the structure, the four XML parts and the files its content names by an `href` attribute, and no other** until
-//! The model now keeps every entry no field reads (`Document.parts`), so `read` inflates and keeps them, charged to the media budget before each is inflated, and a
-//! damaged one is left out and said. The package's own `read_deferred`, which the tests of the package use, still inflates only what a reader reads, and the comparison, which
-//! compares every part's bytes, still inflates all.
+//! What a read inflates of a package. `read_kept`, the drawing's reader's, inflates the structure, the four XML parts and the files its content
+//! names by an `href` attribute first, and every other file after, since the model keeps every entry no field reads (`Document.parts`): each of
+//! those is charged to the media budget before it is inflated, and a damaged one is left out and said. The comparison, which compares every
+//! part's bytes, inflates all.
 
 use diacraft_odg::package::Package;
 use diacraft_odg::{Limits, diff_packages, read};
 
-use crate::build::{DRAWING, package};
-use crate::drawing::Drawing;
+use crate::support::build::{DRAWING, package};
+use crate::support::drawing::Drawing;
 
 const PNG: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
 
@@ -70,13 +69,13 @@ fn a_part_nothing_reads_is_kept_by_the_model_and_a_part_a_frame_names_is_a_pictu
 }
 
 #[test]
-fn what_nothing_names_is_listed_and_not_read_and_the_comparison_still_reads_it() {
+fn what_nothing_names_is_kept_and_counted_apart_from_what_the_drawing_names_and_the_comparison_reads_it() {
     let bytes = drawing(1000).bytes();
     let mut work = diacraft_container::Work::default();
-    let package = Package::read_deferred(&bytes, &Limits::default(), &mut work).unwrap();
+    let package = Package::read_kept(&bytes, &Limits::default(), &mut work).unwrap();
     assert!(package.parts().any(|n| n == "Fonts/big.ttf") && package.parts().any(|n| n == "Pictures/unused.png"), "the files are listed");
-    assert_eq!(package.part("Fonts/big.ttf"), None, "and not inflated");
-    assert_eq!(package.part("Pictures/unused.png"), None);
+    // The font, the unused picture and the macro are what nothing names: the pictures the frames show are not counted among them.
+    assert_eq!(package.kept_bytes(), 1000 + 40 + 9);
     assert_eq!(package.part("Pictures/shown.png").map(<[u8]>::len), Some(8 + 32));
     assert!(package.part("content.xml").is_some() && package.part("META-INF/manifest.xml").is_some());
     assert!(package.has_macros(), "a macro is known by its name");
@@ -116,9 +115,9 @@ fn damage_where_nothing_reads_does_not_stop_a_read_and_damage_where_something_do
 
 #[test]
 fn a_font_an_svg_font_face_uri_names_is_kept_as_a_part_beside_the_face_that_names_it() {
-    // ODF names an embedded font by `svg:font-face-uri xlink:href` in `office:font-face-decls` (found by the review: the first version
-    // inflated every file any `href` named, so a font so named, the case the census found, was inflated for nothing). The reader reads an `href` of a
-    // `draw:image` only, and the model keeps the font as a part of the package and the face that names it as a face of the font table.
+    // ODF names an embedded font by `svg:font-face-uri xlink:href` in `office:font-face-decls`. A font so named is not a picture the drawing reads:
+    // the reader reads an `href` of a `draw:image` only, and the model keeps the font as a part of the package and the face that names it as a
+    // face of the font table.
     let make = |named: bool, font: usize| {
         let mut d = Drawing::a4().page(r#"<draw:frame svg:width="2cm" svg:height="2cm"><draw:image xlink:href="Pictures/shown.png"/></draw:frame>"#);
         if named {
@@ -139,10 +138,10 @@ fn a_font_an_svg_font_face_uri_names_is_kept_as_a_part_beside_the_face_that_name
     assert_eq!(doc.parts.iter().map(|p| (p.name.as_ref(), p.role)).collect::<Vec<_>>(), [("Fonts/big.ttf", diacraft_doc::PartRole::Font)]);
     assert_eq!(doc.fonts.len(), 1, "the declaration of the face is one face, though both parts declare it");
     assert_eq!(doc.fonts.first().map(|f| f.name_u.as_ref()), Some("Big"));
-    // The font is in the package and the picture is read: only what the frame shows is inflated.
+    // The font is in the package and the picture is read: the font is not among what the drawing names, and is counted as kept.
     let mut work = diacraft_container::Work::default();
-    let package = Package::read_deferred(&named, &Limits::default(), &mut work).unwrap();
+    let package = Package::read_kept(&named, &Limits::default(), &mut work).unwrap();
     assert!(package.parts().any(|n| n == "Fonts/big.ttf"));
-    assert_eq!(package.part("Fonts/big.ttf"), None);
+    assert_eq!(package.kept_bytes(), 8 << 20);
     assert_eq!(package.part("Pictures/shown.png").map(<[u8]>::len), Some(8 + 32));
 }

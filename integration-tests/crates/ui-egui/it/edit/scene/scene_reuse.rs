@@ -13,8 +13,8 @@ use serde_json::json;
 
 use diacraft_testkit::package::shape;
 
-use crate::editing::{click_at, frame_of, shape_ids};
-use crate::fixture::{page_with, placed};
+use crate::edit::text::editing::{click_at, frame_of, shape_ids};
+use crate::files::fixture::{page_with, placed};
 use crate::support::{Rest, TempDir, fast_window, run_command};
 
 /// What the resolver and the lists did, since the counts were last reset.
@@ -266,7 +266,7 @@ fn polyline_page(shapes: u32) -> (Session, u32, TempDir) {
         .map(|id| shape(id, &[placed(0.5 + f64::from(id % 20) * 0.5, 0.5 + f64::from(id / 20) * 0.5, 0.4, 0.4), row.clone()].concat()))
         .collect();
     let dir = TempDir::new("polyline-room");
-    let path = crate::fixture::write(dir.path(), "room.vsdx", &page_with(&all));
+    let path = crate::files::fixture::write(dir.path(), "room.vsdx", &page_with(&all));
     let mut session = Session::new();
     session.execute("file.open", &json!({"path": path.to_str().unwrap()})).unwrap();
     let page = session.document().unwrap().pages.get(0).unwrap().id;

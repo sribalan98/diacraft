@@ -1,23 +1,25 @@
 //! Crafted inputs for the model writer's text (D1 of the plan's shared done-criteria): each is a text a file or a person could make, written beside **a yardstick of plain text of
-//! the same size**, in the units the loops walk (steps of the save, bytes copied, attributes written), with a bound near what was measured. An `#[ignore]` test of each times the case back to back
-//! with its yardstick.
+//! the same size**, in the units the loops walk (steps of the save, bytes copied, attributes written), with a bound near what was measured. An `#[ignore]` test of each counts the case beside
+//! its yardstick.
 //!
-//! * 50,000 fields on one shape (the security scan's first finding: a field found its row by a scan of the shape's `Field` rows);
-//! * 10,000 elements of a paragraph that cross one another (the second: covers that cross were closed and opened again at every place where one ended, before anything was charged);
-//! * 100,000 runs naming faces by the numbers of a table of 10,000 faces, each on a row of its own (the third: a face was found by a scan of the document's table for each row, and a colour was
+//! * 50,000 fields on one shape (no field finds its row by a scan of the shape's `Field` rows);
+//! * 10,000 elements of a paragraph that cross one another (covers that cross are not closed and opened again at every place where one ends, and the work is charged first);
+//! * 100,000 runs naming faces by the numbers of a table of 10,000 faces, each on a row of its own (no face is found by a scan of the document's table for each row, and no colour is
 //!   formatted for each call);
 //! * 100,000 one-letter runs, a list nested to the limit and one past it, a paragraph of 10 MB.
 
 use std::sync::Arc;
-use std::time::Instant;
 
 use diacraft_doc::{
-    Cell, CellName, Digest, Document, FaceName, OdfParagraph, OdfRun, OdfText, OdfTextStyle, RawAttrs, RawElement, Row, Section, Stamp, TextPart,
-    Value,
+    Cell, CellName, Digest, Document, FaceName, OdfParagraph, OdfRun, OdfText, OdfTextStyle, RawAttrs, RawElement, Row, Stamp, TextPart,
 };
 use diacraft_odg::{WriteOptions, WriteWork, write_counted};
 
-use crate::model_text::{STYLES, chars, doc_with, drawing_with, model_of, number, row, section};
+use crate::write::model::text_model::model_text::{STYLES, chars, doc_with, drawing_with, model_of, row, section};
+
+// ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ 50,000 fields
+
+const FIELDS: usize = 50_000;
 
 // ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ crossing covers
 
@@ -28,6 +30,17 @@ const SPAN: usize = 5_000;
 
 const RUNS: usize = 100_000;
 const FACES: usize = 10_000;
+
+// ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ the rest
+
+const LETTERS: usize = 100_000;
+
+const BIG: usize = 10 * 1024 * 1024;
+
+const NESTED: usize = 10_000;
+
+const BIG_RUNS: u32 = 100_000;
+
 /// 500 paragraphs of 20,000 characters, none of which the one held paragraph (20,000 runs) is: a held paragraph that matches nothing is looked at again for each of them.
 const MANY: usize = 500;
 const LONG: usize = 20_000;
@@ -45,10 +58,11 @@ struct Cost {
     refused: Option<String>,
 }
 
-// ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ round 2 of the scan
+// ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ what the cases share
 
 /// The held paragraph of [`held_doc`]: the places of its runs, the name of their element, and whether its stamp is the first paragraph's.
 type Held<'a> = (Vec<(u32, u32)>, &'a str, bool);
+
 fn cost(doc: &Document) -> Cost {
     let mut work = WriteWork::default();
     let result = write_counted(doc, None, &WriteOptions::default(), &mut work);
@@ -58,17 +72,6 @@ fn cost(doc: &Document) -> Cost {
     };
     Cost { steps: work.steps_used(), bytes: work.bytes_copied, attributes: work.attributes_written, notes, refused }
 }
-
-fn timed(doc: &Document) -> f64 {
-    let start = Instant::now();
-    let mut work = WriteWork::default();
-    let _ = write_counted(doc, None, &WriteOptions::default(), &mut work);
-    start.elapsed().as_secs_f64()
-}
-
-// ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ 50,000 fields
-
-const FIELDS: usize = 50_000;
 
 /// One shape whose text is `n` fields, a word before each: `w 0w 1w 2...`, with the `Field` row of each.
 fn fields_doc(n: usize) -> Document {
@@ -110,11 +113,14 @@ fn fifty_thousand_fields_in_one_shape_cost_what_the_same_words_do() {
 }
 
 #[test]
-#[ignore = "timed: run by hand with --ignored --nocapture"]
+#[ignore = "counted: run by hand with --ignored --nocapture"]
 fn fifty_thousand_fields_take_no_longer_than_a_few_times_the_same_words() {
-    let (case, yard) = (timed(&fields_doc(FIELDS)), timed(&words_doc(FIELDS)));
-    println!("FIELDS {case:.3} s against {yard:.3} s");
-    assert!(case <= 6.0 * yard + 0.5, "{case} s against {yard} s");
+    let (case, yard) = (cost(&fields_doc(FIELDS)), cost(&words_doc(FIELDS)));
+    println!("FIELDS steps {} against {} bytes {} against {}", case.steps, yard.steps, case.bytes, yard.bytes);
+    assert!(case.refused.is_none(), "{:?}", case.refused);
+    assert!(yard.refused.is_none(), "{:?}", yard.refused);
+    assert!(case.steps <= 12 * FIELDS as u64, "{} steps for {FIELDS} fields", case.steps);
+    assert!(case.bytes <= 8 * yard.bytes + 4_000_000, "{} bytes against {}", case.bytes, yard.bytes);
 }
 
 /// A paragraph of `COVERS + SPAN` characters whose text holds `COVERS` elements `[i, i + SPAN)`: each crosses the next, which a file's markup never does (a forged model's held runs).
@@ -160,11 +166,13 @@ fn ten_thousand_elements_that_cross_one_another_are_left_out_and_said_and_cost_w
 }
 
 #[test]
-#[ignore = "timed: run by hand with --ignored --nocapture"]
+#[ignore = "counted: run by hand with --ignored --nocapture"]
 fn ten_thousand_crossing_elements_take_no_longer_than_a_few_times_the_plain_paragraph() {
-    let (case, yard) = (timed(&crossing_doc(COVERS)), timed(&crossing_doc(0)));
-    println!("CROSSING {case:.3} s against {yard:.3} s");
-    assert!(case <= 6.0 * yard + 0.5, "{case} s against {yard} s");
+    let (case, yard) = (cost(&crossing_doc(COVERS)), cost(&crossing_doc(0)));
+    println!("CROSSING steps {} against {} bytes {} against {}", case.steps, yard.steps, case.bytes, yard.bytes);
+    assert!(case.refused.is_none(), "{:?}", case.refused);
+    assert!(case.bytes <= 4 * yard.bytes + 1_000_000, "{} bytes against {}", case.bytes, yard.bytes);
+    assert!(case.steps <= 8 * yard.steps + 20 * COVERS as u64, "{} steps against {}", case.steps, yard.steps);
 }
 
 /// A document with `FACES` faces numbered 1 to `FACES`, and one shape whose text is `RUNS` one-letter runs on `RUNS` rows of the `Character` section: row `i` is bold and names face
@@ -213,16 +221,14 @@ fn a_hundred_thousand_runs_naming_faces_in_a_table_of_ten_thousand_cost_what_the
 }
 
 #[test]
-#[ignore = "timed: run by hand with --ignored --nocapture"]
+#[ignore = "counted: run by hand with --ignored --nocapture"]
 fn a_hundred_thousand_runs_naming_faces_take_no_longer_than_a_few_times_the_same_runs_without_them() {
-    let (case, yard) = (timed(&faces_doc(true)), timed(&faces_doc(false)));
-    println!("FACES {case:.3} s against {yard:.3} s");
-    assert!(case <= 6.0 * yard + 1.0, "{case} s against {yard} s");
+    let (case, yard) = (cost(&faces_doc(true)), cost(&faces_doc(false)));
+    println!("FACES steps {} against {} bytes {} against {}", case.steps, yard.steps, case.bytes, yard.bytes);
+    assert_eq!(case.refused.is_some(), yard.refused.is_some(), "the faces change nothing of what is refused");
+    assert!(case.steps <= 4 * yard.steps + 4 * (RUNS + FACES) as u64, "{} steps against {}", case.steps, yard.steps);
+    assert!(case.bytes <= 8 * yard.bytes + 50_000_000, "{} bytes against {}", case.bytes, yard.bytes);
 }
-
-// ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ the rest
-
-const LETTERS: usize = 100_000;
 
 /// `LETTERS` one-letter runs that alternate between two rows (a bold and an italic), or the same letters in one run.
 fn letters_doc(runs: bool) -> Document {
@@ -279,14 +285,15 @@ fn a_hundred_thousand_one_letter_runs_a_person_formatted_cost_a_few_steps_each_a
 }
 
 #[test]
-#[ignore = "timed: run by hand with --ignored --nocapture"]
+#[ignore = "counted: run by hand with --ignored --nocapture"]
 fn a_hundred_thousand_one_letter_runs_take_no_longer_than_a_few_times_the_same_letters_in_one_run() {
-    let (case, yard) = (timed(&letters_file(true)), timed(&letters_file(false)));
-    println!("LETTERS {case:.3} s against {yard:.3} s");
-    assert!(case <= 30.0 * yard + 1.0, "{case} s against {yard} s");
+    let (case, yard) = (cost(&letters_file(true)), cost(&letters_file(false)));
+    println!("LETTERS steps {} against {} bytes {} against {}", case.steps, yard.steps, case.bytes, yard.bytes);
+    assert!(case.refused.is_none(), "{:?}", case.refused);
+    assert!(case.steps <= 12 * LETTERS as u64, "{} steps for {LETTERS} runs", case.steps);
+    assert!(case.attributes <= 3 * LETTERS as u64 + 1_000, "{} attributes", case.attributes);
+    assert!(case.bytes <= 60 * yard.bytes + 20_000_000, "{} bytes against {}", case.bytes, yard.bytes);
 }
-
-const BIG: usize = 10 * 1024 * 1024;
 
 /// A paragraph of 10 MB of words (one text of one paragraph), or the same bytes as paragraphs of about 100 characters.
 fn big_doc(one_paragraph: bool) -> Document {
@@ -310,19 +317,14 @@ fn a_paragraph_of_ten_megabytes_is_copied_a_few_times_as_the_same_bytes_in_many_
 }
 
 #[test]
-#[ignore = "timed: run by hand with --ignored --nocapture"]
+#[ignore = "counted: run by hand with --ignored --nocapture"]
 fn a_paragraph_of_ten_megabytes_takes_no_longer_than_a_few_times_the_same_bytes_in_many_paragraphs() {
-    let (case, yard) = (timed(&big_doc(true)), timed(&big_doc(false)));
-    println!("BIG {case:.3} s against {yard:.3} s");
-    assert!(case <= 4.0 * yard + 1.0, "{case} s against {yard} s");
+    let (case, yard) = (cost(&big_doc(true)), cost(&big_doc(false)));
+    println!("BIG steps {} against {} bytes {} against {}", case.steps, yard.steps, case.bytes, yard.bytes);
+    assert!(case.refused.is_none(), "{:?}", case.refused);
+    assert!(case.bytes <= 4 * yard.bytes + 40_000_000, "{} bytes against {}", case.bytes, yard.bytes);
+    assert!(case.bytes >= BIG as u64, "the paragraph is copied at least once: {}", case.bytes);
 }
-
-/// Keeps the helpers the file shares with `model_text` from being reported unused when a case is ignored.
-#[allow(dead_code)]
-fn unused(_: Section, _: Value) -> Cell {
-    number(0.0)
-}
-
 
 /// A drawing whose one shape holds `paragraphs` (each a text of `a`s of the length given, the last ten characters telling them apart), and, when `held` is given, one held paragraph with `runs`
 /// elements named `name` at the places `place` gives, whose stamp matches none of them (the stamp is that of the first paragraph when `matches`).
@@ -397,8 +399,6 @@ fn write_counted_bytes(doc: &Document) -> Vec<u8> {
     diacraft_odg::package::Package::read(&written.bytes, &diacraft_odg::Limits::default()).unwrap().part("content.xml").unwrap().to_vec()
 }
 
-const NESTED: usize = 10_000;
-
 #[test]
 fn ten_thousand_nested_elements_are_left_out_down_to_the_depth_and_cost_what_the_plain_paragraph_does() {
     for name in ["text:a", "text:subject"] {
@@ -417,16 +417,16 @@ fn ten_thousand_nested_elements_are_left_out_down_to_the_depth_and_cost_what_the
 }
 
 #[test]
-#[ignore = "timed: run by hand with --ignored --nocapture"]
+#[ignore = "counted: run by hand with --ignored --nocapture"]
 fn ten_thousand_nested_elements_take_no_longer_than_a_few_times_the_plain_paragraph() {
     for name in ["text:a", "text:subject"] {
-        let (case, yard) = (timed(&nested_doc(NESTED, name)), timed(&held_doc(&[2 * NESTED], None)));
-        println!("NESTED {name} {case:.3} s against {yard:.3} s");
-        assert!(case <= 6.0 * yard + 0.5, "{name}: {case} s against {yard} s");
+        let (case, yard) = (cost(&nested_doc(NESTED, name)), cost(&held_doc(&[2 * NESTED], None)));
+        println!("NESTED {name} steps {} against {} bytes {} against {}", case.steps, yard.steps, case.bytes, yard.bytes);
+        assert!(case.refused.is_none(), "{name}: {:?}", case.refused);
+        assert!(case.bytes <= 4 * yard.bytes + 2_000_000, "{name}: {} bytes against {}", case.bytes, yard.bytes);
+        assert!(case.steps <= 8 * yard.steps + 20 * NESTED as u64, "{name}: {} steps against {}", case.steps, yard.steps);
     }
 }
-
-const BIG_RUNS: u32 = 100_000;
 
 #[test]
 fn a_paragraph_of_a_hundred_thousand_held_runs_is_not_hashed_for_a_model_paragraph_it_cannot_be() {
@@ -455,15 +455,17 @@ fn a_held_paragraph_that_matches_nothing_is_charged_for_the_hashing_and_the_matc
 }
 
 #[test]
-#[ignore = "timed: run by hand with --ignored --nocapture"]
+#[ignore = "counted: run by hand with --ignored --nocapture"]
 fn a_held_paragraph_that_matches_nothing_takes_no_longer_than_a_few_times_the_same_text_with_none() {
     let runs: Vec<(u32, u32)> = (0..LONG as u32).map(|i| (i, i + 1)).collect();
     let lengths = vec![LONG; MANY];
-    let (case, yard) = (timed(&held_doc(&lengths, Some((runs, "text:a", false)))), timed(&held_doc(&lengths, None)));
-    println!("MATCHING {case:.3} s against {yard:.3} s");
-    assert!(case <= 4.0 * yard + 0.5, "{case} s against {yard} s");
+    let (case, yard) = (cost(&held_doc(&lengths, Some((runs, "text:a", false)))), cost(&held_doc(&lengths, None)));
+    println!("MATCHING steps {} against {} bytes {} against {}", case.steps, yard.steps, case.bytes, yard.bytes);
+    assert!(case.refused.is_none(), "{:?}", case.refused);
+    let budget = 8 * (MANY + LONG + MANY * LONG / 64) as u64 + 1024;
+    assert!(case.steps >= yard.steps + budget / 2, "the hashing of the runs is charged: {} steps against {}", case.steps, yard.steps);
+    assert!(case.steps <= yard.steps + budget + 2 * LONG as u64, "{} steps against {} and a budget of {budget}", case.steps, yard.steps);
 }
-
 
 #[test]
 fn a_held_paragraph_of_a_hundred_thousand_runs_costs_its_runs_once_beside_twenty_thousand_short_paragraphs() {
@@ -477,11 +479,13 @@ fn a_held_paragraph_of_a_hundred_thousand_runs_costs_its_runs_once_beside_twenty
 }
 
 #[test]
-#[ignore = "timed: run by hand with --ignored --nocapture"]
+#[ignore = "counted: run by hand with --ignored --nocapture"]
 fn a_held_paragraph_of_a_hundred_thousand_runs_beside_twenty_thousand_short_paragraphs_takes_no_longer_than_the_same_text_with_none() {
     let runs: Vec<(u32, u32)> = (0..BIG_RUNS).map(|i| (i, i + 1)).collect();
     let lengths = vec![10usize; SHORT];
-    let (case, yard) = (timed(&held_doc(&lengths, Some((runs, "text:a", false)))), timed(&held_doc(&lengths, None)));
-    println!("SHORT {case:.3} s against {yard:.3} s");
-    assert!(case <= 4.0 * yard + 0.5, "{case} s against {yard} s");
+    let (case, yard) = (cost(&held_doc(&lengths, Some((runs, "text:a", false)))), cost(&held_doc(&lengths, None)));
+    println!("SHORT steps {} against {} bytes {} against {}", case.steps, yard.steps, case.bytes, yard.bytes);
+    assert!(case.refused.is_none(), "{:?}", case.refused);
+    assert!(case.steps >= yard.steps + BIG_RUNS as u64, "the runs are charged once: {} steps against {}", case.steps, yard.steps);
+    assert!(case.steps <= yard.steps + 3 * BIG_RUNS as u64, "{} steps against {}", case.steps, yard.steps);
 }

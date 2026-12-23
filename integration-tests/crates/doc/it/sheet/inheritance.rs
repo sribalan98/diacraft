@@ -1,7 +1,7 @@
 //! Where a cell's formula and value come from. Each test names the vector it runs and the
 //! wrong answer that vector exists to catch; the mutation runs in the task report flip each rule and show these fail.
 //!
-//! Evaluation is `calc`'s (Task 6): a vector that asks for a computed number (the 3, the 9.4) is run here as far as the
+//! Evaluation is `calc`'s: a vector that asks for a computed number (the 3, the 9.4) is run here as far as the
 //! model goes, which is the cell to evaluate, the sheet to evaluate it on and the sheet `Sheet.N` rebinds to.
 
 use diacraft_doc::{
@@ -349,6 +349,22 @@ fn a_cell_in_no_family_reads_the_root_style_and_not_the_default() {
         .page(1, PageBuilder::new().shape(ShapeBuilder::new(10).group().links(Some(1), Some(1), Some(1))))
         .build();
     assert_eq!(value_text(&read(&other, &page_shape(&[0]), "SelectMode")), Some("1"));
+}
+
+#[test]
+fn a_list_of_layers_is_read_from_the_shape_alone() {
+    // `LayerMember` is `local-only`: no master shape and no style gives one, and the root style's stands in for none.
+    let master = MasterBuilder::new().shape(ShapeBuilder::new(5).cell("LayerMember", "0"));
+    let doc = DocBuilder::new()
+        .root(|root| root.cell("LayerMember", "1"))
+        .master(1, master)
+        .page(1, PageBuilder::new().shape(ShapeBuilder::new(10).master(1)).shape(ShapeBuilder::new(11).master(1).cell("LayerMember", "2")))
+        .build();
+    let unlisted = read(&doc, &page_shape(&[0]), "LayerMember");
+    assert_eq!((unlisted.formula.source.clone(), value_text(&unlisted)), (Source::Default, None));
+    assert!(Resolver::new(&doc).root_standin(&page_shape(&[0]), &CellAddr::direct("LayerMember"), &unlisted).is_none());
+    let own = read(&doc, &page_shape(&[1]), "LayerMember");
+    assert_eq!((own.formula.source.clone(), value_text(&own)), (Source::Local, Some("2")));
 }
 
 #[test]

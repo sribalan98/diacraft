@@ -4,7 +4,7 @@
 
 use serde_json::{Value as Json, json};
 
-use crate::editing::{drag_tile_to, edit_window, shape_ids};
+use crate::edit::text::editing::{drag_tile_to, edit_window, shape_ids};
 use crate::support::Window;
 
 /// A window that shows the stencil `stencil`.

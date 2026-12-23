@@ -1,4 +1,4 @@
-//! The fix round of the content check: what the review of `canon.rs` found, each planted so that it fails on the code the review read.
+//! Cases of the content check, each planted so that it fails if its rule is broken.
 //!
 //! * a package's picture whose href and whose inline data disagree is what the href names (the package reader follows the href), not what the data holds;
 //! * a name that both parts of a package hold is a package no flat file is the same as (`convert.rs` refuses to join them);
@@ -9,14 +9,14 @@
 use diacraft_container::canon::Found;
 use diacraft_odg::{Limits, compare_content};
 
-use crate::build::{DRAWING, manifest, write};
-use crate::canon::{diff, differs, graphic, only, same};
-use crate::drawing::Drawing;
-use crate::flat::{Flat, base64_lines, frame, picture};
+use crate::compare::canon::{diff, differs, graphic, only, same};
+use crate::package::flat::{Flat, base64_lines, frame, picture};
+use crate::support::build::{DRAWING, manifest, write};
+use crate::support::drawing::Drawing;
+
 const SIMPLE: &str = r#"xlink:type="simple" xlink:show="embed" xlink:actuate="onLoad""#;
 /// The media type the manifest of the tests' packages gives a `.png` entry, and so the one the converter writes for it.
 const MIME: &str = " draw:mime-type=\"image/png\"";
-
 
 fn base() -> Drawing {
     let mut d = Drawing::a4();
@@ -46,6 +46,8 @@ fn flat_inline(bytes: &[u8], mime: &str) -> Vec<u8> {
 fn names_the_href(href: &str, inline: Option<&[u8]>) -> String {
     format!("<draw:image xlink:href=\"{href}\" {SIMPLE}>{}</draw:image>", inline.map(data).unwrap_or_default())
 }
+
+// --------------------------------------------------------------------------------------------------------------------------------------------- the package's href wins over the inline data beside it
 
 #[test]
 fn a_packages_href_wins_over_the_inline_data_beside_it_as_the_package_reader_has_it() {
@@ -110,6 +112,8 @@ fn an_href_that_names_no_entry_beside_inline_data_is_kept_in_a_package_and_dropp
     same(&flat_with_href, &flat_inline(&png, ""));
 }
 
+// --------------------------------------------------------------------------------------------------------------------------------------------- a picture's manifest row and its type
+
 /// A package whose entry `Pictures/a.png` has the manifest row `row` (its media type), holding `bytes`, named by an href.
 fn linked(row: &str, bytes: &[u8], image: &str) -> Vec<u8> {
     let d = with_image(image, Some(bytes));
@@ -147,6 +151,8 @@ fn a_picture_named_by_an_href_takes_the_media_type_the_converter_writes_before_i
     same(&flat_inline(&png, MIME), &linked("image/png", &png, &default_ns));
 }
 
+// --------------------------------------------------------------------------------------------------------------------------------------------- the flat files assembled in other ways
+
 /// The flat files that could be the pieces of `d`'s container (`auto` or the faces) in another way: the two parts' pieces in the other order, and each part's alone
 /// (the first is the faithful assembly, `Flat::of(d)`).
 fn flats_of(d: &Drawing, styles_piece: &str, content_piece: &str, container: &str) -> Vec<Vec<u8>> {
@@ -171,7 +177,7 @@ fn marked(d: &diacraft_container::canon::ContentDiff) -> bool {
 #[test]
 fn an_automatic_style_that_both_parts_hold_makes_the_package_differ_from_every_flat_file() {
     let (blue, red) = (graphic("gr1", "#0000ff"), graphic("gr1", "#ff0000"));
-    // The review's case: `gr1` blue in `styles.xml` and red in `content.xml`. The package's shapes use the content's; a flat file reads the first it meets.
+    // Case: `gr1` blue in `styles.xml` and red in `content.xml`. The package's shapes use the content's; a flat file reads the first it meets.
     let mut d = base();
     d.styles_auto = format!("{}{blue}", d.styles_auto);
     d.auto = red.clone();
@@ -209,13 +215,13 @@ fn an_automatic_style_that_both_parts_hold_makes_the_package_differ_from_every_f
 fn a_face_that_both_parts_hold_and_is_not_the_same_makes_the_package_differ_and_the_same_face_is_one() {
     let (mono, other) =
         (r#"<style:font-face style:name="Mono" svg:font-family="Mono"/>"#, r#"<style:font-face style:name="Mono" svg:font-family="Other"/>"#);
-    // The review's case: `Mono` is another family in `styles.xml`.
+    // Case: `Mono` is another family in `styles.xml`.
     let d = base();
     let files = d.files();
     let styles = String::from_utf8(files.iter().find(|(n, _)| n == "styles.xml").map(|(_, b)| b.clone()).unwrap()).unwrap();
-    let changed = crate::build::package(
+    let changed = crate::support::build::package(
         DRAWING,
-        crate::build::replace(files, "styles.xml", styles.replacen("svg:font-family=\"Mono\"", "svg:font-family=\"Other\"", 1).into_bytes()),
+        crate::support::build::replace(files, "styles.xml", styles.replacen("svg:font-family=\"Mono\"", "svg:font-family=\"Other\"", 1).into_bytes()),
     );
     for faces in [format!("{other}{mono}"), format!("{mono}{other}"), other.to_owned(), mono.to_owned()] {
         let mut f = Flat::of(&d);
@@ -240,7 +246,7 @@ fn a_face_that_both_parts_hold_and_is_not_the_same_makes_the_package_differ_and_
     e.fonts = String::new();
     let mut files = e.files();
     let styles = String::from_utf8(files.iter().find(|(n, _)| n == "styles.xml").map(|(_, b)| b.clone()).unwrap()).unwrap();
-    files = crate::build::replace(
+    files = crate::support::build::replace(
         files,
         "styles.xml",
         styles
@@ -249,7 +255,7 @@ fn a_face_that_both_parts_hold_and_is_not_the_same_makes_the_package_differ_and_
     );
     let mut flat = Flat::of(&e);
     flat.fonts = format!("<office:font-face-decls>{mono}</office:font-face-decls>");
-    same(&flat.bytes(), &crate::build::package(DRAWING, files));
+    same(&flat.bytes(), &crate::support::build::package(DRAWING, files));
 }
 
 #[test]
@@ -415,7 +421,7 @@ fn the_refusal_of_a_sides_budget_says_what_it_is_in_words() {
     let big = Flat::of(&base().page(&frame(&data))).bytes();
     let refused = compare_content(&big, &flat, &limits).map(|_| ()).unwrap_err();
     assert!(refused.to_string().contains("copy"), "{refused}");
-    let (flat, pkg) = crate::canon_hostile::declaring(1, 1_000, &"x".repeat(100_000), 1);
+    let (flat, pkg) = crate::compare::canon_hostile::declaring(1, 1_000, &"x".repeat(100_000), 1);
     let refused = compare_content(&flat, &pkg, &limits).map(|_| ()).unwrap_err();
     assert!(refused.to_string().contains("copy"), "{refused}");
     // The caps that are the XML's own keep their words.

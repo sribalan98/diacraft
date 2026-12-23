@@ -1,4 +1,4 @@
-//! The alt text of a shape and a page in the SVG file (and the owner's ruling of 2026-11-26 that a shape with no alt text
+//! The alt text of a shape and a page in the SVG file (a shape with no alt text
 //! has its name as the `<title>`). Each file is read back with the strict parser of `opc`, which knows nothing of the writer, and every assertion is a value of what it read.
 
 use diacraft_doc::{Document, RowKey};

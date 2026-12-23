@@ -3,13 +3,14 @@
 
 use std::sync::Arc;
 
-use diacraft_doc::{NewComment, Shape, ShapeList, ShapeType};
+use diacraft_doc::alt_text::{DESCRIPTION_ROW, SECTION, TITLE_ROW, standard_row};
+use diacraft_doc::{NewComment, Section, Shape, ShapeList, ShapeType};
 
-use crate::drawing::{Drawing, cm};
-use crate::write_core::{Open, custom, open, open_bytes, part, real};
-use crate::write_groups::{group, member, num};
-use crate::write_groups_face::faced;
-use crate::write_new::{connector, glue_part, push_shape};
+use crate::support::drawing::{Drawing, cm};
+use crate::write::plan::write_core::{Open, custom, open, open_bytes, part, real};
+use crate::write::shapes::write_groups::{group, member, num};
+use crate::write::shapes::write_groups_face::faced;
+use crate::write::shapes::write_new::{connector, glue_part, push_shape};
 
 /// The `draw:id` of the one `draw:g` of the content.
 fn group_id_in(content: &str) -> String {
@@ -173,4 +174,30 @@ fn a_connector_glued_to_a_group_written_anew_beside_a_new_group_with_a_figure_ke
     group_shape.edit_members(|list| *list = ShapeList::from_vec(made));
     let again = real(&doc, &saved.bytes, &back.index).unwrap_or_else(|e| panic!("not saved: {e}"));
     assert_eq!(glued_name(&again.bytes), Some("Kept".to_owned()), "the group written anew, not the one beside it");
+}
+
+/// A group made in the session and saved into an opened file says its title and description in its `draw:g`, before its members.
+#[test]
+fn a_new_group_saved_into_the_file_says_its_title_and_description() {
+    let mut o = open(&Drawing::a4().page(&custom("s1", "1cm")));
+    let first = o.index.next_id(0).unwrap();
+    let members = vec![member(first, "A", (4.0, 2.0), (2.0, 1.0)), member(first + 1, "B", (3.0, 3.0), (6.5, 4.5))];
+    let mut made = group(first + 2, (10.0, 12.0, 18.0, 18.0), members);
+    let mut user = Section::new(SECTION, None);
+    user.rows.push(Arc::new(standard_row(TITLE_ROW, "Yard")));
+    user.rows.push(Arc::new(standard_row(DESCRIPTION_ROW, "All of it")));
+    Arc::make_mut(&mut made.sheet).sections.push(Arc::new(user));
+    // Its rows are data the document file keeps by the group's name.
+    made.name = Some(Arc::from("Yard"));
+    made.name_u = Some(Arc::from("Yard"));
+    push_shape(&mut o.doc, made);
+    let saved = real(&o.doc, &o.bytes, &o.index).unwrap_or_else(|e| panic!("not saved: {e}"));
+    let content = part(&saved.bytes, "content.xml");
+    let at = content.find("<draw:g ").unwrap_or_else(|| panic!("no group: {content}"));
+    let after_tag = &content[at + content[at..].find('>').unwrap() + 1..];
+    assert!(after_tag.starts_with("<svg:title>Yard</svg:title><svg:desc>All of it</svg:desc>"), "{content}");
+    assert_eq!((content.matches("<svg:title>").count(), content.matches("<svg:desc>").count()), (1, 1), "{content}");
+    let back = open_bytes(saved.bytes.clone());
+    let again = real(&back.doc, &saved.bytes, &back.index).unwrap();
+    assert!(!again.edited && again.bytes == saved.bytes, "a second save is no edit");
 }

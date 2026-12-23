@@ -1,3 +1,8 @@
+//! Read a workbook (`.xlsx`): its worksheets and defined names as choices, and the cells of one as rows, by the cached values and with no formula
+//! evaluated.
+//!
+//! The package is opened with caps of its own, and its relationships never lead outside it.
+
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
@@ -6,10 +11,7 @@ use diacraft_opc::{Limits, Package, Rel, XmlLimits};
 
 use crate::dates::{DateStyle, builtin_is_date, code_is_date, serial_date};
 use crate::range::{Address, Area, named_area};
-use crate::{
-    Cell, Choice, Error, MAX_CELL_BYTES, MAX_CELL_STYLES, MAX_CELLS, MAX_DEFINED_NAMES, MAX_ROWS, MAX_SHEETS, MAX_TABLE_TEXT_BYTES, SourceKind,
-};
-
+use crate::{Cell, Choice, Error, MAX_CELL_BYTES, MAX_CELL_STYLES, MAX_DEFINED_NAMES, MAX_SHEETS, MAX_TABLE_TEXT_BYTES, SourceKind};
 
 pub(crate) struct Workbook {
     package: Package,
@@ -91,10 +93,8 @@ impl Workbook {
         }
         if let Some(rel) = rels.items.iter().find(|r| relationship(r, "sharedStrings")) {
             let tree = part(&workbook.package, rel.target.as_deref().ok_or(Error::Invalid("external string table"))?, "sst")?;
+            // The texts of every sheet: how many a table holds is counted by its cells, and how many the part holds is bounded by [`xml_limits`].
             for item in tree.children_named("si") {
-                if workbook.values.shared.len() == MAX_CELLS {
-                    return Err(Error::Limit("shared strings"));
-                }
                 workbook.values.shared.push(rich_text(item)?);
             }
         }
@@ -147,6 +147,7 @@ impl Workbook {
     }
 }
 
+/// The limits of each XML part. A part holds at most 1,000,000 elements, attributes and texts, which is what bounds the rows and cells of a sheet that no table counts.
 fn xml_limits() -> XmlLimits {
     XmlLimits { max_depth: 48, max_nodes: 1_000_000, max_attr_bytes: MAX_CELL_BYTES }
 }
@@ -169,6 +170,7 @@ fn relationship(rel: &Rel, kind: &str) -> bool {
             )
     })
 }
+
 /// Whether the main part's namespace is the strict one. The namespace is declared on the root itself, as `xmlns` or `xmlns:<prefix>` of its name.
 fn strict_form(book: &El) -> bool {
     let declaration = if book.prefix().is_empty() { "xmlns".to_owned() } else { format!("xmlns:{}", book.prefix()) };
@@ -293,6 +295,10 @@ fn cell_value(el: &El, values: &Values) -> Result<(Cell, bool), Error> {
     Ok((cell, false))
 }
 
+/// The rows of the area `selected`, or of the rectangle of the data of a whole sheet, and how many of their cells hold a formula with no saved result.
+///
+/// The caps of a table are those of that rectangle ([`Area::dimensions`]), so a sheet may hold more round it. Every row and cell is still looked at, to know
+/// that they are in order: what bounds those is the cap of the XML part, 1,000,000 nodes ([`xml_limits`]).
 fn read_rows(data: &El, selected: Option<Area>, book: &Values) -> Result<(Vec<Vec<Cell>>, usize), Error> {
     if let Some(area) = selected {
         area.dimensions()?;
@@ -300,13 +306,9 @@ fn read_rows(data: &El, selected: Option<Area>, book: &Values) -> Result<(Vec<Ve
     let mut used: Option<Area> = None;
     let mut values = Vec::new();
     let mut last_row = 0usize;
-    let mut n_cells = 0usize;
     let mut text_bytes = 0usize;
     let mut blank_formulas = 0usize;
-    for (index, row) in data.children_named("row").enumerate() {
-        if index >= MAX_ROWS {
-            return Err(Error::Limit("worksheet rows"));
-        }
+    for row in data.children_named("row") {
         let number = match row.attr("r") {
             Some(r) => r.parse().map_err(|_| Error::Invalid("invalid worksheet row"))?,
             None => last_row + 1,
@@ -317,10 +319,6 @@ fn read_rows(data: &El, selected: Option<Area>, book: &Values) -> Result<(Vec<Ve
         last_row = number;
         let mut last_col = 0usize;
         for cell in row.children_named("c") {
-            n_cells += 1;
-            if n_cells > MAX_CELLS {
-                return Err(Error::Limit("worksheet cells"));
-            }
             let a = match cell.attr("r") {
                 Some(r) => Address::parse(r).ok_or(Error::Invalid("invalid cell address"))?,
                 None => Address { row: number, col: last_col + 1 },
@@ -341,7 +339,11 @@ fn read_rows(data: &El, selected: Option<Area>, book: &Values) -> Result<(Vec<Ve
             }
             let bounds = used.get_or_insert(Area { first: a, last: a });
             bounds.extend(a);
-            bounds.dimensions()?;
+            // Past a cap nothing is kept, and the rest of the sheet is still measured, so that the refusal says how large the table is.
+            if bounds.dimensions().is_err() {
+                values = Vec::new();
+                continue;
+            }
             text_bytes += value.text_bytes();
             if text_bytes > MAX_TABLE_TEXT_BYTES {
                 return Err(Error::Limit("selected cell text bytes"));
@@ -364,4 +366,5 @@ fn read_rows(data: &El, selected: Option<Area>, book: &Values) -> Result<(Vec<Ve
 }
 
 #[cfg(test)]
+#[path = "../../../unit-tests/crates/data/src/workbook/tests.rs"]
 mod tests;

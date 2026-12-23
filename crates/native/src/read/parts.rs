@@ -1,5 +1,23 @@
+//! The parts of a drawing, asked for one at a time by the decode, and the blobs each names.
+
+use std::borrow::Cow;
+use std::cell::RefCell;
+
+use diacraft_container::xml::El;
+use diacraft_sheetxml::model::{CodecError, PartSource};
+
+use crate::decoded::blobs_named_bytes;
+
+use super::Package;
+
 /// The parts of a drawing, asked for one at a time by the decode, and the blobs each names. **A page or a master part is given as its bytes**, which the codec reads as a stream of
 /// the children of the part's root, one child's tree at a time: the part is never a tree, and the one held is the bytes of the part in hand.
+pub(super) struct Parts<'c, 'a> {
+    pub(super) package: &'c RefCell<Package<'a>>,
+    pub(super) pages: Vec<Option<Vec<u32>>>,
+    pub(super) masters: Vec<Option<Vec<u32>>>,
+    /// The bytes of the part in hand, let go when the next is asked for.
+    pub(super) held: Vec<u8>,
 }
 
 impl Parts<'_, '_> {
@@ -47,4 +65,3 @@ impl PartSource for Parts<'_, '_> {
         Ok(Some(Cow::Borrowed(self.held.as_slice())))
     }
 }
-

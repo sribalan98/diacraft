@@ -6,8 +6,8 @@ use diacraft_engine::theme::{MAX_PREVIEW_SHAPES, PreviewRequest};
 use diacraft_engine::{CommandPreview, PreviewAsk, PreviewWork, Session};
 use serde_json::{Value, json};
 
-use crate::edit::doc;
-use crate::relayout::{join, squares, us_page};
+use crate::draw::relayout::relayout::{join, squares, us_page};
+use crate::draw::shapes::edit::doc;
 use crate::{run, snapshot};
 
 /// Three squares joined in a chain, each a little lower than the one before and across from it, so that every command has something to move.
@@ -112,7 +112,7 @@ fn page_of(n: usize) -> Session {
         let page = Arc::make_mut(doc.pages.get_mut(0).unwrap());
         let mut shapes: Vec<Arc<diacraft_doc::Shape>> = page.shapes.iter().cloned().collect();
         let model = Arc::clone(&shapes[0]);
-        for k in 1..n as u32 {
+        for k in 1..u32::try_from(n).unwrap() {
             let mut shape = (*model).clone();
             shape.id = 100 + k;
             shapes.push(Arc::new(shape));
@@ -145,6 +145,7 @@ fn a_page_of_more_shapes_than_a_preview_is_made_for_is_said_too_large_and_the_pa
 }
 
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "the test's shape index is taken modulo 30, exact in f64")]
 fn a_page_whose_recalculation_passes_the_previews_steps_is_said_too_large() {
     // Under the cap of shapes, past the budget of steps: many cells that read the place of each shape, which the align moves.
     let mut s = page_of(1_000);

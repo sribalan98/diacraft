@@ -5,9 +5,9 @@ use std::panic::AssertUnwindSafe;
 
 use serde_json::json;
 
-use super::build::{placeable, row_of_boxes};
-use super::{assert_same, plenty};
 use crate::Session;
+use crate::draw::route_scene::tests::build::{self, placeable, row_of_boxes};
+use crate::draw::route_scene::tests::{assert_same, plenty};
 use crate::draw::route_scene::{InUse, KeptScenes, Reads, Scene, with_scene};
 
 fn put_right(doc: &diacraft_doc::Document, page: u32) -> crate::draw::route_scene::Changed {
@@ -35,7 +35,7 @@ fn drop_box(s: &mut Session, x: f64, y: f64) -> u32 {
 /// An entry that ends restores what was there, so a call that runs a call is not left with none; with none entered a call makes a scene of its own.
 #[test]
 fn entering_inside_an_entry_gives_the_outer_one_back_and_no_entry_makes_a_scene_for_the_call() {
-    let doc = super::build::page(row_of_boxes(1, 6), Vec::new());
+    let doc = build::page(row_of_boxes(1, 6), Vec::new());
     let (outer, inner) = (KeptScenes::default(), KeptScenes::default());
     // Outside any entry: a scene for the call, kept by nobody.
     assert_eq!(put_right(&doc, 1).obstacles.len(), 6);
@@ -183,7 +183,7 @@ fn a_command_that_failed_leaves_the_scene_the_drawings() {
 /// A call that panics while it holds a scene leaves it not trusted: the scenes are let go, and the next call makes its own.
 #[test]
 fn a_scene_a_panic_left_is_not_trusted() {
-    let doc = super::build::page(vec![placeable(1, (0.0, 0.0, 1.0, 1.0))], Vec::new());
+    let doc = build::page(vec![placeable(1, (0.0, 0.0, 1.0, 1.0))], Vec::new());
     let kept = KeptScenes::default();
     let _in_use = InUse::enter(&kept);
     put_right(&doc, 1);
@@ -197,7 +197,7 @@ fn a_scene_a_panic_left_is_not_trusted() {
 
 #[test]
 fn sync_does_not_read_a_scene_that_routing_never_used() {
-    let doc = super::build::page(row_of_boxes(1, 6), Vec::new());
+    let doc = build::page(row_of_boxes(1, 6), Vec::new());
     let kept = KeptScenes::default();
     let _in_use = InUse::enter(&kept);
     // A round with no eligible connector visits the cache but does not refresh its scene.
@@ -215,7 +215,7 @@ fn sync_does_not_read_a_scene_that_routing_never_used() {
 #[test]
 fn scenes_over_the_cap_let_the_page_used_longest_ago_go() {
     let doc = {
-        let mut doc = super::build::page(row_of_boxes(1, 40), Vec::new());
+        let mut doc = build::page(row_of_boxes(1, 40), Vec::new());
         for id in [2, 3] {
             let mut page = (**doc.pages.get(0).unwrap()).clone();
             page.id = id;
@@ -246,7 +246,7 @@ fn scenes_over_the_cap_let_the_page_used_longest_ago_go() {
 /// A call inside a call finds the scenes held and is given a scene of its own, rather than waiting for itself.
 #[test]
 fn a_call_inside_a_call_gets_a_scene_of_its_own() {
-    let doc = super::build::page(row_of_boxes(1, 4), Vec::new());
+    let doc = build::page(row_of_boxes(1, 4), Vec::new());
     let kept = KeptScenes::default();
     let _in_use = InUse::enter(&kept);
     let inner = with_scene(1, |outer| {

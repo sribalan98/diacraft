@@ -1,25 +1,7 @@
+//! The index of the styles of one family that a part holds, by their attributes.
 
-/// The styles of one family that a part holds, by their attributes: the canonical key of a style to its place among the part's definitions. It reads as the map it holds
-/// (`get`, `contains_key`, `len`), and **drops keys by one way only, [`StyleKeys::retain`], a walk of every key that counts the keys it goes over**. A save
-#[derive(Default)]
-pub(crate) struct StyleKeys {
-    keys: HashMap<String, usize>,
-    /// The keys the walks of [`StyleKeys::retain`] have gone over, in all.
-        StyleKeys { keys, walked: 0 }
-    }
+use std::collections::HashMap;
 
-    /// Keeps the keys `keep` says yes to, and counts every key it asks about: the cost of the walk, whatever it keeps.
-    #[cfg_attr(not(test), expect(dead_code, reason = "nothing walks the index; a walk that is put back is counted here"))]
-        self.walked = self.walked.saturating_add(self.keys.len() as u64);
-        self.keys.retain(|key, place| keep(key, place));
-    }
-}
-
-impl std::ops::Deref for StyleKeys {
-    type Target = HashMap<String, usize>;
-
-    fn deref(&self) -> &HashMap<String, usize> {
-        &self.keys
-    }
-}
-
+/// The canonical key of each style of one family to its place among the part's definitions. Nothing walks it: a style edited where it stands is a miss
+/// when the index is asked (`Editor::existing_style`), since a walk of every key for each edit in place would be quadratic in the edits.
+pub(crate) type StyleKeys = HashMap<String, usize>;

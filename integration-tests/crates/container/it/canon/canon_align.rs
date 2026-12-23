@@ -4,8 +4,8 @@
 //!
 //! The lists are this file's own (`IDENTIFIED` names the attribute `id` as what says which thing an element is). The formats' lists are tested in their crates.
 
-use diacraft_container::canon::test_support::with_hash_mask;
 use diacraft_container::canon::{ContentDiff, Entry, Found, MAX_ALIGNED, Name, Rules, compare_entries};
+use diacraft_container::test_support::hash_mask::with_hash_mask;
 use diacraft_container::{Work, XmlLimits};
 use proptest::prelude::*;
 
@@ -20,9 +20,9 @@ const DOCTYPED: Rules = Rules { doctype_parts: &["META-INF/manifest.xml"], ..Rul
 
 const MANIFEST: &str =
     r#"<manifest:manifest xmlns:manifest="urn:m"><manifest:file-entry manifest:full-path="/" manifest:media-type="x"/></manifest:manifest>"#;
-const DOCTYPE: &str = r#"<!DOCTYPE manifest:manifest PUBLIC "-//OpenOffice.org//DTD Manifest 1.0//EN" "Manifest.dtd">"#;
 
 const DOCTYPE: &str = r#"<!DOCTYPE manifest:manifest PUBLIC "-//OpenOffice.org//DTD Manifest 1.0//EN" "Manifest.dtd">"#;
+
 // ----------------------------------------------------------------------------------------------------------------------------- symmetry, in general
 
 /// An element of a generated list: its name (one of three), its `id` (one of three or none) and its `v` (one of three or none).
@@ -493,7 +493,6 @@ fn siblings_past_the_cap_are_set_side_by_side_by_place_and_counted() {
     assert_eq!(d.count, MAX_ALIGNED as u64);
     assert_eq!(work.canon_by_place, 0);
 }
-
 
 fn part_diff(name: &str, a: &str, b: &str) -> ContentDiff {
     let (ea, eb) = ([Entry { name, xml: true, bytes: a.as_bytes() }], [Entry { name, xml: true, bytes: b.as_bytes() }]);

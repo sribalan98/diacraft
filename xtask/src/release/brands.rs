@@ -1,54 +1,31 @@
-//! `cargo xtask brands`: no other vendor's product or company names in what users and agents read.
+//! `cargo xtask brands`: what users and agents read names no other vendor's product or company.
 //!
-//! DiaCraft names its own features; where a comparison is needed, text says "the reference app".
-//! Scanned:
-//! * string literals in Rust sources (command labels and params docs, menus, panels, MCP tool
-//!   definitions…). Comments and test code (`tests*.rs`, `*_tests.rs`, `tests/` and `benches/`
-//!   folders, items under `#[cfg(test)]`) and the Kani harness files (`kani_proofs.rs`) are skipped;
-//! * the `description` of every `Cargo.toml`;
-//! * every text file under `packaging/`, and under `docs/` except Markdown pages. Markdown docs
-//!   (like `README.md`, `ROADMAP.md` and `docs/*.md`) may name the reference app and compare
-//!   against it, so no Markdown is scanned;
-//! * every file of the help tree, `help/`, and of the help catalogs, `i18n/help/`, Markdown included: it is the program's text. The product's name is a hit there but
-//!   in an exact text of [`PRODUCT_USES`] and in the two site-only fields of a topic's header, `description` and `seo_title` (and the rows of a help catalog whose context is
-//!   one of them), which the site's SEO ruling of 2026-11-25 lets name it; the company's name and the other vendors' are hits everywhere;
-//! * every text file of the website under `site/` (its pages, script, style and data; not its pictures). A page (an `.html` file) may name the
-//!   product anywhere since the owner's ruling of 2026-11-25 ([`SITE_PAGE_NAMES`]); the company's name and the other vendors' are hits there
-//!   as elsewhere, and so is the product's name in the site's other files.
+//! DiaCraft names its own features; a comparison says "the reference app" (docs/writing-style.md, "Naming another product"). Three scans hold that:
 //!
-//! A line that has to keep a name (a file type or MIME type that another project defines) says
-//! `brand-ok` in a comment on that line or, in a file listed in `MARK_ABOVE`, on a `#` comment line
-//! just above it.
-//!
-//! **The uses the owner allows** (2026-11-23, "Labels + site/docs format lists"): the file-type labels of the dialogs, the lists of the
-//! formats DiaCraft opens and saves in the site and the docs, and one trademark notice ([`TRADEMARK`]). Each is an exact text in the files it may be in
-//! ([`PRODUCT_USES`]); a name inside one of them is no hit, and a name anywhere else is one. An entry whose file is there and holds
-//! no line with its text is stale, and an error, so the list stays what the files say.
-//!
-//! A second scan is wider: the names of the suite DiaCraft follows ([`BANNED_NAMES`]: its brand, its link
-//! domains and its app id prefix) may not be in any file of the repository, in any kind of text and any case.
-//! The few lines that say DiaCraft is not that suite's product, or keep a copyright notice, are listed with
-//! their text in [`NAME_EXCEPTIONS`].
-//!
-//! A third scan refuses known-wrong domains ([`WRONG_DOMAINS`]): a domain that no longer serves the project it named is a hit
-//! anywhere in any tracked file, in any case. The line of this file that names each domain is excepted ([`WRONG_DOMAIN_EXCEPTIONS`]);
-//! every other line that holds one is an error, with the address to use instead.
+//! - the vendor names ([`DENY`]) in the text a person reads: [`kind_of`] says which files, and [`PRODUCT_USES`] which exact texts may hold one;
+//! - the names of the suite DiaCraft follows ([`BANNED_NAMES`]), in any file;
+//! - the known-wrong domains ([`WRONG_DOMAINS`]), in any file.
+
+pub mod data;
+pub mod gone;
+pub mod rust_lexer;
 
 use std::path::Path;
 
-/// Vendor product and company names, lowercase, matched case-insensitively as whole words. `draw.io` and `diagrams.net` are here (owner, 2026-11-26: the Open dialog's
+use rust_lexer::{Lexer, Token, TokenKind};
+
+/// Vendor product and company names, lowercase, matched case-insensitively as whole words. `draw.io` and `diagrams.net` are here (the owner, 2026-11-26: the Open dialog's
 /// filter names draw.io diagrams, once the terms of the name were read): they match with the dot, so the extension `drawio` is no hit, and they may be named only in the uses of
 /// [`PRODUCT_USES`], in a page of the site ([`SITE_PAGE_NAMES`]) and in the comparison's files ([`COMPARISON_FILES`]).
 pub const DENY: &[&str] = &["microsoft", "visio", "lucidchart", "lucid", "draw.io", "diagrams.net"];
 
 /// The names of [`DENY`] that a page of the website may hold anywhere and in any words (owner, 2026-11-25: "Yes use it for SEO with no restrictions", a ruling for the site's pages
-/// only): the product's name, and the name of the tool the feature comparison page sets DiaCraft beside (`draw.io`, which that page has named). In a page ([`is_site_page`])
+/// only): the product's name, and the name of the tool the feature comparison page sets DiaCraft beside (`draw.io`, which that page names). In a page ([`is_site_page`])
 /// they are no hit; the company's name and the other vendors' still are, outside the trademark notice. The names stay a hit in every other file (the site's style, script and data, the
 /// docs' text files, the program) and in a file's name.
 pub const SITE_PAGE_NAMES: [&str; 2] = ["visio", "draw.io"];
 
-/// The files that hold the comparison of the tools DiaCraft is set beside: the data of the feature comparison page and the program that makes the page. They name the tools
-/// they compare, so the names of [`COMPARED_NAMES`] are no hit in them.
+/// The files that hold the comparison of the tools DiaCraft is set beside: the data of the feature comparison page and the program that makes the page. They name the tools they compare, so the names of [`COMPARED_NAMES`] are no hit in them.
 pub const COMPARISON_FILES: [&str; 2] = ["docs/parity-matrix.toml", "xtask/src/site/compare.rs"];
 
 /// The names of [`DENY`] that [`COMPARISON_FILES`] may hold anywhere: the tool the comparison names besides the reference product.
@@ -63,13 +40,15 @@ pub const PROVIDER_NAMES: [&str; 3] = ["aws", "amazon", "azure"];
 /// **The one file that may hold the names of [`DENY`] and [`PROVIDER_NAMES`] as data**: the import keys of the generic cloud stencils, the reference app's
 /// names of the providers' masters, which DiaCraft matches only when it reads a drawing and never shows (the owner's
 /// ruling of 2026-11-29 on the import keys). One exact path and no pattern: no other file is let through, and this one is not scanned.
-pub const IMPORT_KEY_FILE: &str = "crates/engine/src/stencil/family_cloud/import_keys.tsv";
+pub const IMPORT_KEY_FILE: &str = "crates/engine/src/stencil/families/tables/family_cloud/import_keys.tsv";
 
 /// **The one other file that may hold those names as data**: the key table of the draw.io reader, whose keys are the names a `.drawio` file
 /// writes for the shapes of the providers' icon libraries (`mxgraph.<library>.<name>`), each with the id of the generic cloud master it opens as. It is read only while a `.drawio` file is
 /// read, and no listing, search, tooltip or text shows a key. One exact path and no pattern, like [`IMPORT_KEY_FILE`].
 pub const LIBRARY_KEY_FILE: &str = "crates/mxfile/src/model/library_keys.tsv";
 
+/// Marks a line that keeps a name on purpose (a file type or a MIME type that another project defines): in a comment on the line or, in a file of
+/// [`MARK_ABOVE`], on a `#` line just above it.
 const ALLOW: &str = "brand-ok";
 
 /// The notice, the same words wherever it is: NOTICE, the About box and the footer of the site's pages. Its first sentence is the trademark line it began with (an allowed use of the
@@ -86,20 +65,20 @@ pub const COMPARE_NOTICE: &str = "Visio is a trademark of the Microsoft group of
 
 /// The notice of the Excalidraw mark (the owner, 2026-12-14: "We should mention Excalidraw the same way we are mentioning the other apps"): the site names Excalidraw, whose
 /// drawings 0.2.7 opens, so every page's footer says, after [`TRADEMARK`] and in the same paragraph, whose mark the name is and that its owner does not make or endorse DiaCraft, and
-/// NOTICE says it on a line of its own, and the About box says it after [`TRADEMARK`] (`crates/ui-egui/src/splash.rs` keeps the same words, and a test holds them together). The
+/// NOTICE says it on a line of its own, and the About box says it after [`TRADEMARK`] (`crates/ui-egui/src/window/splash.rs` keeps the same words, and a test holds them together). The
 /// owner is the company that runs Excalidraw (its own pages name Excalidraw s.r.o.), and the words are neutral, since Excalidraw's pages claim nothing more. The name is no vendor
 /// name of [`DENY`]: it is the program's file type, `.excalidraw`.
 pub const EXCALIDRAW_NOTICE: &str =
     "Excalidraw is a trademark of Excalidraw s.r.o.; DiaCraft is not affiliated with or endorsed by Excalidraw s.r.o.";
 
-/// The Save dialog's kinds (the desktop's own dialog, the browser's chooser and the window's name card take their labels from it).
-const SAVE_KINDS: &str = "crates/ui-egui/src/save_kinds.rs";
-/// The desktop app's Open dialog.
-const OPEN_DIALOG: &str = "apps/diacraft/src/dialogs.rs";
+/// The Save dialog's kinds (every chooser and the name card read them), the desktop's Export dialog, and the Open dialog's groups (both apps list them).
+const SAVE_KINDS: &str = "crates/ui-egui/src/files/save_kinds.rs";
+const APP_DIALOGS: &str = "apps/diacraft/src/dialogs.rs";
+const OPEN_KINDS: &str = "crates/ui-egui/src/files/kinds.rs";
 /// The engine's file commands (the params doc of `file.open`).
 const FILE_COMMANDS: &str = "crates/engine/src/cmd/file.rs";
 /// The engine's entry of a draw.io save, whose refusal of a stencil is the commands'.
-const SAVE_DRAWIO: &str = "crates/engine/src/draw/diagram_copy/save.rs";
+const SAVE_DRAWIO: &str = "crates/engine/src/draw/copy/diagram_copy/save.rs";
 /// The engine's clipboard commands (the label of `edit.copy_drawio`).
 const CLIPBOARD_COMMANDS: &str = "crates/engine/src/cmd/clipboard.rs";
 /// The ribbon's tables, which write the same label so that the list of translated words has it.
@@ -112,11 +91,11 @@ const HELP_TIPS: &str = "help/tips.tsv";
 const GUIDES_INDEX: &str = "help/topics/guides/guides.md";
 const GUIDE_FORMATS: &str = "help/topics/guides/file-formats.md";
 /// The engine's sentences of the card an opened draw.io file shows (`import::words`).
-const IMPORT_WORDS: &str = "crates/engine/src/drawiofile/words.rs";
+const IMPORT_WORDS: &str = "crates/engine/src/io/formats/drawiofile/words.rs";
 /// The command line's help.
 const CLI_HELP: &str = "apps/diacraft-cli/src/help/text.rs";
 /// The About box.
-const ABOUT: &str = "crates/ui-egui/src/splash.rs";
+const ABOUT: &str = "crates/ui-egui/src/window/splash.rs";
 
 /// The feature comparison page, which `cargo xtask site` makes parts of from the docs.
 pub const COMPARE_PAGE: &str = "site/feature-comparison.html";
@@ -147,8 +126,8 @@ pub const SITE_PAGES: [&str; 17] = [
 /// denied name that lies inside an occurrence of a text listed for its file is no hit; any other occurrence is one. The texts are
 /// case-sensitive and whole: a label is the label, a list is the list. An entry whose file is there and does not hold its text is stale.
 ///
-/// `cargo xtask site` lets a page hold its entries and the [`SITE_PAGE_NAMES`] and nothing else, and the export's allowlist (`xtask/src/export/allowlist.txt`)
-/// keeps the lines that hold them in the public tree (a test holds the two lists together): a page of the site whole, by a `free` entry, and any other
+/// `cargo xtask site` lets a page hold its entries and the [`SITE_PAGE_NAMES`] and nothing else, and the list of the lines the public tree may hold
+/// keeps the lines that hold them there (a test holds the two lists together): a page of the site whole, by a `free` entry, and any other
 /// file's line by line.
 pub const PRODUCT_USES: &[(&str, &str)] = &[
     // The file-type labels: the Save dialog's kinds, the Open dialog's filter and the list of types in the command line's help.
@@ -158,31 +137,31 @@ pub const PRODUCT_USES: &[(&str, &str)] = &[
     (SAVE_KINDS, "Visio Macro-Enabled Stencil (.vssm)"),
     (SAVE_KINDS, "Visio Template (.vstx)"),
     (SAVE_KINDS, "Visio Macro-Enabled Template (.vstm)"),
-    (OPEN_DIALOG, "Visio and OpenDocument drawings, stencils and templates"),
+    (OPEN_KINDS, "Visio and OpenDocument drawings, stencils and templates"),
     // The owner, 2026-12-12 ((a)): the labels of the legacy XML drawing format's three types, in the Open dialog and in the command line's list of types.
-    (OPEN_DIALOG, "Visio 2003-2010 XML Drawing (.vdx)"),
-    (OPEN_DIALOG, "Visio 2003-2010 XML Stencil (.vsx)"),
-    (OPEN_DIALOG, "Visio 2003-2010 XML Template (.vtx)"),
+    (OPEN_KINDS, "Visio 2003-2010 XML Drawing (.vdx)"),
+    (OPEN_KINDS, "Visio 2003-2010 XML Stencil (.vsx)"),
+    (OPEN_KINDS, "Visio 2003-2010 XML Template (.vtx)"),
     (CLI_HELP, "Visio 2003-2010 XML Drawing (.vdx)"),
     (CLI_HELP, "Visio 2003-2010 XML Stencil (.vsx)"),
     (CLI_HELP, "Visio 2003-2010 XML Template (.vtx)"),
-    // The owner, 2026-11-26 (read, Q1 settled): the Open dialog's filter for draw.io diagrams, and the words of `file.open`'s params doc that say what it opens
-    // (the terms of the name: text that says truthfully that DiaCraft works with draw.io's files).
-    (OPEN_DIALOG, "draw.io diagrams (*.drawio, *.dio)"),
+    // The owner, 2026-11-26, after the terms were read: the Open dialog's filter for draw.io diagrams, and the words of `file.open`'s params doc that say what it opens
+    // (the terms of the name, D4: text that says truthfully that DiaCraft works with draw.io's files).
+    (OPEN_KINDS, "draw.io diagrams (*.drawio, *.dio)"),
     (FILE_COMMANDS, "a draw.io diagram (.drawio or .dio"),
     // The owner, 2026-12-03 (Save As draw.io in 0.2.6): the label of the type in the Save dialog's kinds (which the browser's chooser and the window's
     // name card read) and in the desktop's Export dialog.
     (SAVE_KINDS, "draw.io diagram (.drawio)"),
-    (OPEN_DIALOG, "draw.io diagram (.drawio)"),
+    (APP_DIALOGS, "draw.io diagram (.drawio)"),
     // The same, 2026-12-05 ("Build it in 0.2.6"): the labels of the two types of a diagram inside a picture.
     (SAVE_KINDS, "draw.io diagram in an SVG image (.drawio.svg)"),
-    (OPEN_DIALOG, "draw.io diagram in an SVG image (.drawio.svg)"),
+    (APP_DIALOGS, "draw.io diagram in an SVG image (.drawio.svg)"),
     (SAVE_KINDS, "draw.io diagram in a PNG image (.drawio.png)"),
-    (OPEN_DIALOG, "draw.io diagram in a PNG image (.drawio.png)"),
+    (APP_DIALOGS, "draw.io diagram in a PNG image (.drawio.png)"),
     // The owner, 2026-12-03 (Save As draw.io in 0.2.6): the words that refuse a stencil, in the engine's save routes.
     (FILE_COMMANDS, "a stencil is not saved as a draw.io diagram"),
     (SAVE_DRAWIO, "a stencil is not saved as a draw.io diagram"),
-    // The owner, 2026-11-29 ((a)): the label of Copy as draw.io Diagram, in the one constant the engine's command, the window's command and its menus
+    // The owner, 2026-11-29 (Q11 (a)): the label of Copy as draw.io Diagram, in the one constant the engine's command, the window's command and its menus
     // read, and the help that names it: text that says truthfully that DiaCraft works with draw.io's diagrams. The About box's notice stays as it is.
     (CLIPBOARD_COMMANDS, "Copy as draw.io Diagram"),
     (RIBBON_TABLES, "Copy as draw.io Diagram"),
@@ -190,7 +169,7 @@ pub const PRODUCT_USES: &[(&str, &str)] = &[
     (COPY_HELP, "A diagram copied in draw.io pastes as shapes you can edit."),
     (HELP_TIPS, "diagram text that draw.io pastes as shapes you can edit"),
     (CLI_HELP, "the Visio types .vsdx, .vsdm, .vssx, .vssm, .vstx and .vstm"),
-    // The in-app help's design, section 11.3: the guides' own words, now in the help tree, which `cargo xtask help --write` makes the site's guides from. The
+    // The guides' own words, now in the help tree, which `cargo xtask help --write` makes the site's guides from. The
     // format list of the formats guide's first section; the names of the tool whose diagrams DiaCraft opens and saves, in the guides' words; and the
     // titles and descriptions the site's pages have, which the help's check allows in those two header fields and the export keeps by these entries.
     (GUIDE_FORMATS, "Visio drawings, stencils and templates"),
@@ -236,10 +215,9 @@ pub const PRODUCT_USES: &[(&str, &str)] = &[
 ];
 
 /// This file lists the names it rejects.
-const SELF: &str = "xtask/src/brands.rs";
+const SELF: &str = "xtask/src/release/brands.rs";
 
-/// The lists that copy, whole, lines holding a banned name, each of which the scan of names reads in its own file: the export's
-/// allowlist of the public tree (`cargo xtask export-public`). The scan of names does not read them, as it does not read this file.
+/// The lists that copy whole lines with a banned name, which the scan reads in their own files (the export's allowlist, `cargo xtask export-public`): not read, like this file.
 pub const NAME_LISTS: [&str; 1] = ["xtask/src/export/allowlist.txt"];
 
 /// Packaging files whose comments take whole lines (a desktop entry has no end-of-line comments):
@@ -257,20 +235,19 @@ pub const BANNED_NAMES: &[&str] = &["artcraft", "getartcraft", "ai.storyteller",
 pub const WRONG_DOMAINS: &[(&str, &str)] = &[("trunkrs.dev", "https://github.com/trunk-rs/trunk")];
 
 /// The lines that may hold a banned name, as (file, text the line contains). Each is a statement that DiaCraft is not the
-/// other project's product or may not use its marks, a deny list that checks for them, the notice of the copyright of
-/// code that was copied (the licence keeps it), or a line of the design and the plans, which record what was decided. A new
-/// line that holds a name is an error, not an entry here: change the line. An entry whose file is there and whose text is
-/// not is stale, and an error too.
+/// other project's product or may not use its marks, a deny list that checks for them, or the notice of the copyright of
+/// code that was copied (the licence keeps it). A new line that holds a name is an error, not an entry here: change the line.
+/// An entry whose file is there and whose text is not is stale, and an error too.
 pub const NAME_EXCEPTIONS: &[(&str, &str)] = &[
     ("AGENTS.md", "independent project, not an ArtCraft product"),
     ("AGENTS.md", "No ArtCraft name, logo or link appears anywhere"),
     ("NOTICE", "ArtCraft Team and the respective app's contributors"),
-    // The MIT texts of the two craft-libs checkouts the lock pins: `cargo xtask licenses` copies each licence text as the crate ships it, and the licence keeps the
-    // copyright line (a line that is kept this way must stay as the licence has it, so it is listed here, not changed).
+    // The MIT texts of the craft-libs crates the lock pins, which `cargo xtask licenses` copies as shipped: a licence's copyright line is listed, not changed.
     ("THIRD-PARTY-LICENSES.txt", "ArtCraft Team and the craft-libs contributors"),
+    ("THIRD-PARTY-LICENSES.txt", "ArtCraft Team and the Craft Anything contributors"),
     ("THIRD-PARTY-LICENSES.txt", "ArtCraft Team and the PhotoCraft contributors"),
     ("THIRD-PARTY-LICENSES-WEB.txt", "ArtCraft Team and the craft-libs contributors"),
-    ("apps/diacraft-web/tests/it/html.rs", "const OTHER_NAMES"),
+    ("integration-tests/apps/diacraft-web/it/html.rs", "const OTHER_NAMES"),
 ];
 
 /// The lines that may hold a known-wrong domain, as (file, text the line contains): the one line of this file where
@@ -283,7 +260,9 @@ const MOST_SCANNED_BYTES: u64 = 32 * 1024 * 1024;
 /// The extensions of the website's text files (its pages, script, style, data, robots and sitemap); `_headers` is one too.
 const SITE_TEXT: [&str; 7] = ["html", "css", "js", "json", "txt", "xml", "webmanifest"];
 
-/// How `path` is scanned, or `None` when it is not (Markdown, tests, pictures, everything else).
+/// The root folders that hold test code only, each mirroring the sources it tests: unit tests, integration tests and Kani harnesses.
+pub const TEST_TREES: [&str; 3] = ["unit-tests/", "integration-tests/", "kani-tests/"];
+
 /// A denied name found in a file.
 #[derive(Debug, PartialEq)]
 pub struct Hit {
@@ -333,7 +312,7 @@ pub struct Domains {
 /// How a file is scanned.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Kind {
-    /// String literals outside comments and test code.
+    /// String literals outside comments and test code: command labels and params docs, menus, panels, MCP tool definitions.
     Rust,
     /// `description` lines.
     Manifest,
@@ -341,7 +320,7 @@ pub enum Kind {
     Help,
     /// Every line.
     Text,
-    /// Every line of a data file the program reads in (a `.tsv` under `crates/` or `apps/`, outside the tests), but [`IMPORT_KEY_FILE`] and [`LIBRARY_KEY_FILE`].
+    /// Every line of a data file the program or the project ships ([`data`]), but [`IMPORT_KEY_FILE`] and [`LIBRARY_KEY_FILE`].
     Data,
 }
 
@@ -368,7 +347,6 @@ pub fn denied_in(path: &str) -> Vec<&'static str> {
     vendors.chain(PROVIDER_NAMES.iter().copied().filter(|_| program)).collect()
 }
 
-/// Marks a line that keeps a name on purpose.
 /// Whether `path` is a page that `cargo xtask help --write` makes under `site/help/`.
 pub fn is_help_page(path: &str) -> bool {
     path.starts_with("site/help/") && path.ends_with(".html")
@@ -435,7 +413,7 @@ pub fn run(root: &Path) -> Result<(), String> {
     if !hits.is_empty() {
         problems.push(format!(
             "{} vendor name(s) in user-visible text (say \"the reference app\" or name the feature; mark a required file or MIME type name `{ALLOW}`; the uses the owner \
-             allows are PRODUCT_USES in xtask/src/brands.rs):\n  {}",
+             allows are PRODUCT_USES in xtask/src/release/brands.rs):\n  {}",
             hits.len(),
             list(&hits)
         ));
@@ -443,7 +421,7 @@ pub fn run(root: &Path) -> Result<(), String> {
     if !names.hits.is_empty() {
         problems.push(format!(
             "{} name(s) of another project (AGENTS.md: no brand, link or app id of it anywhere; change the line, or if it says DiaCraft is not that project's \
-             product add it to NAME_EXCEPTIONS in xtask/src/brands.rs):\n  {}",
+             product add it to NAME_EXCEPTIONS in xtask/src/release/brands.rs):\n  {}",
             names.hits.len(),
             list(&names.hits)
         ));
@@ -457,7 +435,7 @@ pub fn run(root: &Path) -> Result<(), String> {
             domains.hits.iter().map(|h| format!("{}:{}: {} is a known-wrong domain; use {}", h.path, h.line, h.domain, h.replacement)).collect();
         problems.push(format!(
             "{} line(s) name a known-wrong domain (a link must name the project's current address; change the line, or add a line that has to keep it to \
-             WRONG_DOMAIN_EXCEPTIONS in xtask/src/brands.rs):\n  {}",
+             WRONG_DOMAIN_EXCEPTIONS in xtask/src/release/brands.rs):\n  {}",
             domains.hits.len(),
             list.join("\n  ")
         ));
@@ -599,11 +577,13 @@ pub fn scan_text_with(path: &str, text: &str, allowed: &[&str]) -> Vec<Hit> {
             found.into_iter().filter(|(line, term, _)| !exempt.contains(line) || !SITE_PAGE_NAMES.contains(term)).collect()
         }
         Kind::Text => scan_lines(text, |_| true, false, MARK_ABOVE.contains(&path), allowed, &denied),
-        Kind::Data => scan_lines(text, |_| true, true, false, allowed, &denied),
+        Kind::Data => data::but_the_names_of_the_english(path, text, scan_lines(text, |_| true, true, false, allowed, &denied)),
     };
     found.into_iter().map(|(line, term, context)| Hit { path: path.to_owned(), line, term, context }).collect()
 }
 
+/// How `path` is scanned, or `None` when it is not (Markdown, tests, pictures, everything else). A Markdown doc may name the reference app and
+/// compare against it. The help tree and the help catalogs are the program's text, so they are scanned whole, Markdown included.
 pub fn kind_of(path: &str) -> Option<Kind> {
     if path.starts_with("help/") || path.starts_with("i18n/help/") {
         Some(Kind::Help)
@@ -619,7 +599,7 @@ pub fn kind_of(path: &str) -> Option<Kind> {
         Some(Kind::Manifest)
     } else if path == IMPORT_KEY_FILE || path == LIBRARY_KEY_FILE {
         None
-    } else if path.ends_with(".tsv") && ["crates/", "apps/"].iter().any(|d| path.starts_with(d)) && !is_test_path(path) {
+    } else if data::is_data(path) {
         Some(Kind::Data)
     } else if path.ends_with(".rs") && ["crates/", "apps/", "xtask/"].iter().any(|d| path.starts_with(d)) && path != SELF && !is_test_path(path) {
         Some(Kind::Rust)
@@ -662,13 +642,16 @@ pub fn help_exempt_lines(path: &str, text: &str) -> Vec<usize> {
     found
 }
 
-/// Whether `path` is test code by its place or name: a `tests.rs`, `tests_*` or `*_tests.rs` file, a Kani harness file (`kani_proofs.rs`,
-/// behind `#[cfg(kani)]`, which no ordinary build compiles), or anything under a `tests` or `benches` folder.
+/// Whether `path` is test code by its place or name: any file of the [`TEST_TREES`], a `tests.rs`, `tests_*` or `*_tests.rs` file, a Kani harness
+/// file (`kani_proofs.rs`, behind `#[cfg(kani)]`, which no ordinary build compiles), or anything under a `tests` or `benches` folder.
 pub fn is_test_path(path: &str) -> bool {
+    if TEST_TREES.iter().any(|tree| path.starts_with(tree)) {
+        return true;
+    }
     let mut parts = path.split('/').rev();
     let file = parts.next().unwrap_or_default();
     file == "tests.rs"
-        || file == crate::kani::HARNESS_FILE
+        || file == crate::code::kani::HARNESS_FILE
         || file.starts_with("tests_")
         || file.ends_with("_tests.rs")
         || parts.any(|d| d == "tests" || d == "benches")
@@ -738,64 +721,30 @@ fn short(s: &str) -> String {
 /// String literals of a Rust source, skipping comments and items under `#[cfg(test)]`.
 fn rust_literals(src: &str) -> Vec<Lit> {
     let b = src.as_bytes();
+    let line_ends: Vec<usize> = b.iter().enumerate().filter(|&(_, &byte)| byte == b'\n').map(|(i, _)| i).collect();
+    let line_of = |at: usize| 1 + line_ends.partition_point(|&end| end < at);
     let mut out = vec![];
-    let (mut i, mut line) = (0usize, 1usize);
     let mut depth = 0usize;
     // `#[cfg(test)]` seen, its item not opened yet (the paren and bracket depth it was seen at); brace
     // depth the test item was opened at.
     let (mut test_attr, mut test_depth) = (None::<usize>, None::<usize>);
     let mut parens = 0usize;
-    while i < b.len() {
-        match b[i] {
-            b'\n' => {
-                line += 1;
-                i += 1;
+    for Token { kind, start, end } in Lexer::new(b) {
+        match kind {
+            TokenKind::Str { raw } if test_depth.is_none() => {
+                let body = b.get(start..end).unwrap_or_default();
+                let text = if raw { String::from_utf8_lossy(body).into_owned() } else { unescaped(body) };
+                out.push(Lit { first: line_of(start), last: line_of(end), text });
             }
-            b'/' if b.get(i + 1) == Some(&b'/') => {
-                while i < b.len() && b[i] != b'\n' {
-                    i += 1;
-                }
-            }
-            b'/' if b.get(i + 1) == Some(&b'*') => {
-                let mut nest = 0usize;
-                while i < b.len() {
-                    if b[i..].starts_with(b"/*") {
-                        nest += 1;
-                        i += 2;
-                    } else if b[i..].starts_with(b"*/") {
-                        nest = nest.saturating_sub(1);
-                        i += 2;
-                        if nest == 0 {
-                            break;
-                        }
-                    } else {
-                        line += usize::from(b[i] == b'\n');
-                        i += 1;
-                    }
-                }
-            }
-            b'"' => {
-                let first = line;
-                let (text, end) = quoted(b, i + 1, &mut line);
-                i = end;
-                if test_depth.is_none() {
-                    out.push(Lit { first, last: line, text });
-                }
-            }
-            b'\'' => i = after_char_or_lifetime(src, i),
-            b'#' if b[i..].starts_with(b"#[cfg(test)]") => {
-                test_attr = Some(parens);
-                i += "#[cfg(test)]".len();
-            }
-            b'{' => {
+            TokenKind::CfgTest => test_attr = Some(parens),
+            TokenKind::Open(b'{') => {
                 if test_attr.is_some() && test_depth.is_none() {
                     test_depth = Some(depth);
                 }
                 test_attr = None;
                 depth += 1;
-                i += 1;
             }
-            b'}' => {
+            TokenKind::Close(b'}') => {
                 depth = depth.saturating_sub(1);
                 if test_depth == Some(depth) {
                     test_depth = None;
@@ -803,87 +752,34 @@ fn rust_literals(src: &str) -> Vec<Lit> {
                 // An attribute still waiting for its block belonged to the last field, variant or arm of
                 // the scope that just closed.
                 test_attr = None;
-                i += 1;
             }
-            b'(' | b'[' => {
-                parens += 1;
-                i += 1;
-            }
-            b')' | b']' => {
-                parens = parens.saturating_sub(1);
-                i += 1;
-            }
+            TokenKind::Open(_) => parens += 1,
+            TokenKind::Close(_) => parens = parens.saturating_sub(1),
             // A field, variant, match arm or argument ends at its comma; the commas of its own
             // parentheses, brackets and generics do not (a wrong reset only reports more, never less).
-            b',' => {
-                if test_attr == Some(parens) {
-                    test_attr = None;
-                }
-                i += 1;
-            }
-            b';' => {
-                test_attr = None;
-                i += 1;
-            }
-            c if c.is_ascii_alphabetic() || c == b'_' => {
-                let start = i;
-                while i < b.len() && (b[i].is_ascii_alphanumeric() || b[i] == b'_') {
-                    i += 1;
-                }
-                let hashes = b[i..].iter().take_while(|&&h| h == b'#').count();
-                // Raw strings (r"…", r#"…"#, br…, cr…); b"…" and c"…" are read as plain strings next.
-                if matches!(src.get(start..i), Some("r" | "br" | "cr")) && b.get(i + hashes) == Some(&b'"') {
-                    let first = line;
-                    let body = i + hashes + 1;
-                    let close: Vec<u8> = std::iter::once(b'"').chain(std::iter::repeat_n(b'#', hashes)).collect();
-                    let end = (body..b.len()).find(|&j| b[j..].starts_with(&close)).unwrap_or(b.len());
-                    let text = String::from_utf8_lossy(b.get(body..end).unwrap_or_default()).into_owned();
-                    line += text.matches('\n').count();
-                    i = (end + close.len()).min(b.len());
-                    if test_depth.is_none() {
-                        out.push(Lit { first, last: line, text });
-                    }
-                }
-            }
-            _ => i += 1,
+            TokenKind::Comma if test_attr == Some(parens) => test_attr = None,
+            TokenKind::Semicolon => test_attr = None,
+            _ => {}
         }
     }
     out
 }
 
-/// Read a `"…"` literal whose body starts at `i`: (text with escapes as spaces, index after the
-/// closing quote).
-fn quoted(b: &[u8], mut i: usize, line: &mut usize) -> (String, usize) {
+/// The text of the body of a plain string: `\"`, `\\` and `\'` are their characters, and any other escape a space.
+fn unescaped(body: &[u8]) -> String {
     let mut text = Vec::new();
-    while i < b.len() && b[i] != b'"' {
-        if b[i] == b'\\' {
-            match b.get(i + 1) {
-                Some(&c @ (b'"' | b'\\' | b'\'')) => text.push(c),
-                Some(b'\n') => {
-                    *line += 1;
-                    text.push(b' ');
-                }
-                _ => text.push(b' '),
-            }
+    let mut i = 0;
+    while let Some(&byte) = body.get(i) {
+        if byte == b'\\' {
+            text.push(match body.get(i + 1) {
+                Some(&c @ (b'"' | b'\\' | b'\'')) => c,
+                _ => b' ',
+            });
             i += 2;
         } else {
-            *line += usize::from(b[i] == b'\n');
-            text.push(b[i]);
+            text.push(byte);
             i += 1;
         }
     }
-    (String::from_utf8_lossy(&text).into_owned(), (i + 1).min(b.len()))
-}
-
-/// Skip a char literal (`'x'`, `'\n'`, `'\u{…}'`) at `i`, or just the quote of a lifetime/label.
-fn after_char_or_lifetime(src: &str, i: usize) -> usize {
-    let b = src.as_bytes();
-    if b.get(i + 1) == Some(&b'\\') {
-        let close = (i + 3..b.len()).find(|&j| b[j] == b'\'').unwrap_or(b.len());
-        return (close + 1).min(b.len());
-    }
-    match src.get(i + 1..).and_then(|rest| rest.chars().next()) {
-        Some(c) if b.get(i + 1 + c.len_utf8()) == Some(&b'\'') => i + 2 + c.len_utf8(),
-        _ => i + 1,
-    }
+    String::from_utf8_lossy(&text).into_owned()
 }

@@ -1,3 +1,5 @@
+use super::*;
+
 #[test]
 fn the_words_of_a_result_are_sentences_with_no_command_in_them() {
     assert_eq!(sentence("the margins leave no room"), "The margins leave no room.");

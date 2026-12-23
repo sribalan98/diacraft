@@ -1,4 +1,4 @@
-//! The browser's side of the stencil files: fetching a stencil's file from `stencils/` beside the app when the window asks for it. It exists on `wasm32` only, and is, with `web_assets.rs`,
+//! The browser's side of the stencil files: fetching a stencil's file from `stencils/` beside the app when the window asks for it. It exists on `wasm32` only, and is, with `assets/web.rs`,
 //! a place that touches the browser. `stencils.rs` holds what does not need a browser (the address, the queue of at most four fetches, the check against the engine's index).
 //!
 //! **Same origin, and nothing else.** The address is relative to the page's folder (`stencils::address`), so the page's content security policy keeps `connect-src 'self'`, and the request sends
@@ -13,16 +13,14 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use crate::stencils::{self, Queue};
+use crate::web::{FetchError, wake};
 use diacraft_engine::stencil::store::{Want, Why};
 use diacraft_ui_egui::{StencilFetch, StencilHost};
-use js_sys::{Reflect, Uint8Array};
-use wasm_bindgen::{JsCast as _, JsValue};
-use wasm_bindgen_futures::JsFuture;
 
-use crate::stencils::{self, Queue};
-use crate::web_files::{call, call_async, describe};
 thread_local! {
     static STATE: RefCell<State> = RefCell::new(State::default());
+}
 
 /// Where one stencil's file stands in the page.
 enum Slot {
@@ -102,9 +100,7 @@ fn start_what_may() {
             })
             .flatten();
             // The window draws what it was waiting for; a place in the queue is free for the next.
-            if let Some(ctx) = ctx {
-                ctx.request_repaint();
-            }
+            wake(ctx);
             start_what_may();
         });
     }
@@ -124,43 +120,11 @@ fn describe_why(why: &Why) -> String {
 
 /// Fetches the file `want` names, bounded and checked.
 async fn fetch(want: &Want) -> Result<Arc<[u8]>, Why> {
-    let window = web_sys::window().ok_or_else(|| Why::Unreadable("the page has no window".to_owned()))?;
     let address = stencils::address(want).ok_or(Why::OtherVersion)?;
     let expected = usize::try_from(want.bytes).map_err(|_| Why::OtherVersion)?;
     // Relative to the page: the app's own folder.
-    let response: web_sys::Response =
-        JsFuture::from(window.fetch_with_str(&format!("./{address}"))).await.map_err(|_| Why::Network)?.dyn_into().map_err(|_| Why::Network)?;
-    if !response.ok() {
-        return Err(Why::Server(response.status()));
-    }
-    let body = response.body().ok_or(Why::Network)?;
-    let reader = call(body.as_ref(), "getReader", &[]).map_err(|_| Why::Network)?;
-    let mut bytes: Vec<u8> = Vec::new();
-    bytes.try_reserve_exact(expected).map_err(|_| Why::Memory)?;
-    loop {
-        let step = call_async(&reader, "read", &[]).await.map_err(|e| {
-            log::warn!("diacraft-web: a stencil could not be read ({})", describe(&e));
-            Why::Network
-        })?;
-        let done = Reflect::get(&step, &JsValue::from_str("done")).ok().and_then(|d| d.as_bool()).unwrap_or(true);
-        if done {
-            break;
-        }
-        let piece: Uint8Array = Reflect::get(&step, &JsValue::from_str("value")).ok().and_then(|v| v.dyn_into().ok()).ok_or(Why::Network)?;
-        let length = usize::try_from(piece.length()).map_err(|_| Why::Network)?;
-        let at = bytes.len();
-        let to = at.checked_add(length).filter(|to| *to <= expected);
-        let Some(to) = to else {
-            // More than the index says: the rest is not wanted. `Err` only when the stream is closed already.
-            let _ = call_async(&reader, "cancel", &[]).await;
-            return Err(Why::OtherVersion);
-        };
-        // Within what was reserved: no allocation.
-        bytes.resize(to, 0);
-        let Some(room) = bytes.get_mut(at..to) else { return Err(Why::OtherVersion) };
-        piece.copy_to(room);
-    }
-    let digest = match crate::web_assets::digest(&window, &bytes).await {
+    let (window, bytes) = crate::web::fetch(&format!("./{address}"), expected).await.map_err(fetch_why)?;
+    let digest = match crate::assets::web::digest(&window, &bytes).await {
         Ok(found) => found,
         // The browser has the means and they failed: the download is not vouched for.
         Err(words) => return Err(Why::Unreadable(format!("its file could not be checked ({words})"))),
@@ -173,4 +137,21 @@ async fn fetch(want: &Want) -> Result<Arc<[u8]>, Why> {
     }
     stencils::verdict(want, bytes.len(), digest)?;
     Ok(Arc::from(bytes))
+}
+
+/// Why a fetch failed, as the stencil host tells it.
+fn fetch_why(error: FetchError) -> Why {
+    match error {
+        FetchError::NoWindow => Why::Unreadable("the page has no window".to_owned()),
+        FetchError::Status(status) => Why::Server(status),
+        FetchError::Read(reason) => {
+            log::warn!("diacraft-web: a stencil could not be read ({reason})");
+            Why::Network
+        }
+        FetchError::NoRoom => Why::Memory,
+        FetchError::TooLong(_) | FetchError::OutOfRange => Why::OtherVersion,
+        FetchError::Fetch(_) | FetchError::NoResponse | FetchError::NoBody | FetchError::Reader(_) | FetchError::NotBytes | FetchError::BadLength => {
+            Why::Network
+        }
+    }
 }

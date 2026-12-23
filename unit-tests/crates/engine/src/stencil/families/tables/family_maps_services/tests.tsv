@@ -1,0 +1,36 @@
+case	stencil	title	master	what	count
+stencils	hvac-ductwork	HVAC Ductwork			
+stencils	hvac-equipment	HVAC Equipment			
+stencils	registers-grills-diffusers	Registers Grills and Diffusers			
+stencils	hvac-controls	HVAC Controls			
+stencils	hvac-controls-equipment	HVAC Controls Equipment			
+stencils	plumbing	Plumbing			
+stencils	pipes-1	Pipes and Valves - Pipes 1			
+stencils	pipes-2	Pipes and Valves - Pipes 2			
+stencils	valves-1	Pipes and Valves - Valves 1			
+stencils	valves-2	Pipes and Valves - Valves 2			
+stencils	shop-floor-machines	Shop Floor - Machines and Equipment			
+stencils	warehouse-shipping	Warehouse - Shipping and Receiving			
+stencils	shop-floor-storage	Shop Floor - Storage and Distribution			
+stencils	alarm-access-control	Alarm and Access Control			
+stencils	initiation-annunciation	Initiation and Annunciation			
+stencils	video-surveillance	Video Surveillance			
+gaps			hvac-ductwork.flexible-duct	menu	
+gaps			video-surveillance.wire-connecter	menu	
+gaps			hvac-controls.power-connection	metric template page	
+counts	hvac-ductwork				20
+counts	hvac-equipment				19
+counts	registers-grills-diffusers				6
+counts	hvac-controls				24
+counts	hvac-controls-equipment				32
+counts	plumbing				22
+counts	pipes-1				42
+counts	pipes-2				28
+counts	valves-1				21
+counts	valves-2				17
+counts	shop-floor-machines				25
+counts	warehouse-shipping				19
+counts	shop-floor-storage				27
+counts	alarm-access-control				15
+counts	initiation-annunciation				9
+counts	video-surveillance				20

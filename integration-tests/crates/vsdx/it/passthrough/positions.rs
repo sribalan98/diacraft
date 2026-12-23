@@ -3,8 +3,8 @@
 //! Every element the reader reads into typed children keeps what it does not know in a `Passthrough`, each node with `after`: how many of the
 //! element's typed children came before it. This asserts the number at every place the reader computes one, with an unknown node before the
 //! first typed child, between two, and after the last, so that a `typed` that is off by one, or not advanced where it should be, shows as a
-//! different list. (The review's mutants of `after` survived five in six: the signature of the preservation test hid position, and the
-//! columns, rows and indexes were not looked at.)
+//! different list. (The signature of the preservation test hides position, and the columns, rows and indexes are not looked at in the
+//! other tests: five in six mutants of `after` would survive.)
 
 use diacraft_doc::{Passthrough, RawNode};
 use diacraft_testkit::package::{MasterSpec, NS_2012, NS_R, OD, PageSpec, Pkg, VsdxBuilder};
@@ -20,6 +20,8 @@ impl BuildDoc for VsdxBuilder {
     fn build_doc(&self) -> diacraft_doc::Document {
         read_with(&self.build(), &Limits::default()).0
     }
+}
+
 /// The unknown nodes of a passthrough as `(after, what)`: the name of an element, or `comment`, `pi` or `text`.
 fn placed(pass: &Passthrough) -> Vec<(u32, String)> {
     pass.iter()
@@ -43,8 +45,6 @@ fn expect(pass: &Passthrough, wanted: &[(u32, &str)]) {
 
 fn shape_doc(xml: &str) -> diacraft_doc::Document {
     VsdxBuilder::new().page(PageSpec::new(1, "P").shapes(xml)).build_doc()
-}
-
 }
 
 /// The package of `builder` with the bytes of `part` replaced.

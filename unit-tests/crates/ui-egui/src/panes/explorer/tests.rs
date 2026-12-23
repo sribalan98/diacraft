@@ -1,3 +1,5 @@
+use super::*;
+
 #[test]
 fn branches_are_found_by_word_or_title_and_the_pages_start_unfolded() {
     assert_eq!(Branch::from_name("masters"), Some(Branch::Masters));

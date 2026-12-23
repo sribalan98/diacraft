@@ -1,24 +1,22 @@
-//! **A row command keeps the place of every unknown node** of the section, the sheet and the shape it changes.
-//!
-//! The model keeps an unknown node (a foreign element, a comment) as the count of typed children that stood before it (`Placed::after`), and a model writer puts it back
-//! after that many. A command that puts a row, a section or a cell before the node, or takes one out, has to move the count with it, or the node is written one place off:
-//! a comment that stood after row 2 stands after row 1 (or row 3) in the file a model writer makes (a `.diacraft` file saved as a VSDX file, a Save As across the formats).
-//!
-//! The drawing is [`PACKAGE`]: a shape whose `Scratch` section has an unknown element before its first row, one after its second and one after its last, a `User` section of named
-//! rows with one between them, a comment between the two sections, an unknown element after the last section, and an instance of a master whose section holds the same kind of nodes.
-//! **Every row of `Scratch` carries an unknown attribute of its own** (`K`), so that each row is told apart by what it holds and the splice into a VSDX file, which matches a row by
-//! that, follows the same row the model does: **the outline of the file a model writer makes is the outline of the file a splice makes**, and both are what [`Case::expect`] says.
-//!
-//! An outline lists the children of the shape that are not cells, in order: a section as `Name[its rows and its unknown nodes]`, a row by its `K` or its name (`new` for a row
-//! the command made), an unknown element as `?Name` and a comment as `#text`.
+//! **A row command keeps the place of every unknown node** of the section, the sheet and the shape it changes. The model keeps an unknown node (a
+//! foreign element, a comment) as the count of typed children that stood before it (`Placed::after`), and a model writer puts it back after that
+//! many; a command that puts a row, a section or a cell before the node, or takes one out, has to move the count with it, or the node is written one
+//! place off in the file a model writer makes. The drawing is [`PACKAGE`]: a shape whose `Scratch` section has an unknown element before its first
+//! row, one after its second and one after its last, a `User` section of named rows with one between them, a comment between the two sections, an
+//! unknown element after the last section, and an instance of a master whose section holds the same kind of nodes. **Every row of `Scratch` carries
+//! an unknown attribute of its own** (`K`), so that the splice into a VSDX file, which matches a row by that, follows the same row the model does:
+//! **the outline of the file a model writer makes is the outline of the file a splice makes**, and both are what [`Case::expect`] says (a section as
+//! `Name[its rows and its unknown nodes]`, a row by its `K` or name, `new` for a row the command made, `?Name` an unknown element, `#text` a
+//! comment).
+#![deny(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::cast_precision_loss)]
 
 use diacraft_container::xml::{El, Node};
 use diacraft_engine::Session;
 use diacraft_testkit::package::{MasterSpec, PageSpec, VsdxBuilder};
 use serde_json::{Value, json};
 
-use crate::odg_build::Dir;
-use crate::sheet_files_world::parts_of;
+use crate::support::odg_build::Dir;
+use crate::support::sheet_files_world::parts_of;
 
 const X: &str = r#"xmlns:x="urn:test:unknown""#;
 
@@ -158,108 +156,157 @@ fn shape_2() -> Vec<String> {
 
 fn cases() -> Vec<Case> {
     let mut list = Vec::new();
-    let mut case = |name: &'static str, steps: usize, run: fn(&mut Session), shape: &'static str, expect: &[&str]| {
-    list.push(Case { name, run, steps, shape, expect: words(expect) });
-    };
     let (comment, user, foreign) = ("#between the sections", "User[Rate,?Mid,Total]", "?Foreign");
+    row_before_the_first(&mut list, (comment, user, foreign));
+    rows_at_an_indexed_position(&mut list, (comment, user, foreign));
+    row_at_the_end(&mut list, (comment, user, foreign));
+    deleted_rows(&mut list, (comment, user, foreign));
+    named_rows(&mut list, (comment, user, foreign));
+    several_commands_in_sequence(&mut list, (comment, user, foreign));
+    section_changes(&mut list, (comment, user, foreign));
+    text_transform_section_cells(&mut list, (comment, user, foreign));
+    instance_rows(&mut list);
+    list
+}
+
+fn add_case(list: &mut Vec<Case>, name: &'static str, steps: usize, run: fn(&mut Session), shape: &'static str, expect: &[&str]) {
+    list.push(Case { name, run, steps, shape, expect: words(expect) });
+}
+
+fn row_before_the_first(list: &mut Vec<Case>, shared: (&str, &str, &str)) {
+    let (comment, user, foreign) = shared;
     // A row before the first: the node before the first row stays before it, and the node that stood after row 2 still stands after it.
-    case(
+    add_case(
+        list,
         "an indexed row before row 1",
         1,
         |s| call(s, "sheet.add_row", SHAPE_1, json!({"section": "Scratch", "before": 1})),
         "1",
         &["Scratch[?Lead,new,r1,r2,?Hint,r3,?Trail]", comment, user, foreign],
     );
+}
+
+fn rows_at_an_indexed_position(list: &mut Vec<Case>, shared: (&str, &str, &str)) {
+    let (comment, user, foreign) = shared;
     // A row after row 2 and a row before row 3 are the same place: the new row goes ahead of the node that stood there.
-    case(
+    add_case(
+        list,
         "an indexed row after row 2",
         1,
         |s| call(s, "sheet.add_row", SHAPE_1, json!({"section": "Scratch", "after": 2})),
         "1",
         &["Scratch[?Lead,r1,r2,new,?Hint,r3,?Trail]", comment, user, foreign],
     );
-    case(
+    add_case(
+        list,
         "an indexed row before row 3",
         1,
         |s| call(s, "sheet.add_row", SHAPE_1, json!({"section": "Scratch", "before": 3})),
         "1",
         &["Scratch[?Lead,r1,r2,new,?Hint,r3,?Trail]", comment, user, foreign],
     );
-    case(
+    add_case(
+        list,
         "an indexed row after row 1",
         1,
         |s| call(s, "sheet.add_row", SHAPE_1, json!({"section": "Scratch", "after": 1})),
         "1",
         &["Scratch[?Lead,r1,new,r2,?Hint,r3,?Trail]", comment, user, foreign],
     );
+}
+
+fn row_at_the_end(list: &mut Vec<Case>, shared: (&str, &str, &str)) {
+    let (comment, user, foreign) = shared;
     // A row at the end goes ahead of the node that trails the last row.
-    case(
+    add_case(
+        list,
         "an indexed row at the end",
         1,
         |s| call(s, "sheet.add_row", SHAPE_1, json!({"section": "Scratch"})),
         "1",
         &["Scratch[?Lead,r1,r2,?Hint,r3,new,?Trail]", comment, user, foreign],
     );
+}
+
+fn deleted_rows(list: &mut Vec<Case>, shared: (&str, &str, &str)) {
+    let (comment, user, foreign) = shared;
     // Deletes: the node that stood after the row goes with the row before it.
-    case(
+    add_case(
+        list,
         "delete the row just before the node",
         1,
         |s| call(s, "sheet.delete_row", SHAPE_1, json!({"section": "Scratch", "row": 2})),
         "1",
         &["Scratch[?Lead,r1,?Hint,r3,?Trail]", comment, user, foreign],
     );
-    case(
+    add_case(
+        list,
         "delete the first row",
         1,
         |s| call(s, "sheet.delete_row", SHAPE_1, json!({"section": "Scratch", "row": 1})),
         "1",
         &["Scratch[?Lead,r2,?Hint,r3,?Trail]", comment, user, foreign],
     );
-    case(
+    add_case(
+        list,
         "delete the row just after the node",
         1,
         |s| call(s, "sheet.delete_row", SHAPE_1, json!({"section": "Scratch", "row": 3})),
         "1",
         &["Scratch[?Lead,r1,r2,?Hint,?Trail]", comment, user, foreign],
     );
+}
+
+fn named_rows(list: &mut Vec<Case>, shared: (&str, &str, &str)) {
+    let (comment, _, foreign) = shared;
     // Named rows.
-    case(
+    add_case(
+        list,
         "a named row after Rate",
         1,
         |s| call(s, "sheet.add_row", SHAPE_1, json!({"section": "User", "name": "X", "after": "Rate"})),
         "1",
         &["Scratch[?Lead,r1,r2,?Hint,r3,?Trail]", comment, "User[Rate,X,?Mid,Total]", foreign],
     );
-    case(
+    add_case(
+        list,
         "a named row before Total",
         1,
         |s| call(s, "sheet.add_row", SHAPE_1, json!({"section": "User", "name": "X", "before": "Total"})),
         "1",
         &["Scratch[?Lead,r1,r2,?Hint,r3,?Trail]", comment, "User[Rate,X,?Mid,Total]", foreign],
     );
-    case(
+    add_case(
+        list,
         "a named row at the end",
         1,
         |s| call(s, "sheet.add_row", SHAPE_1, json!({"section": "User", "name": "X"})),
         "1",
         &["Scratch[?Lead,r1,r2,?Hint,r3,?Trail]", comment, "User[Rate,?Mid,Total,X]", foreign],
     );
-    case(
+    add_case(
+        list,
         "delete the named row before the node",
         1,
         |s| call(s, "sheet.delete_row", SHAPE_1, json!({"section": "User", "row": "Rate"})),
         "1",
         &["Scratch[?Lead,r1,r2,?Hint,r3,?Trail]", comment, "User[?Mid,Total]", foreign],
     );
-    case(
+    add_case(
+        list,
         "delete the named row after the node",
         1,
         |s| call(s, "sheet.delete_row", SHAPE_1, json!({"section": "User", "row": "Total"})),
         "1",
         &["Scratch[?Lead,r1,r2,?Hint,r3,?Trail]", comment, "User[Rate,?Mid]", foreign],
     );
+}
+
+fn several_commands_in_sequence(list: &mut Vec<Case>, shared: (&str, &str, &str)) {
+    let (comment, user, foreign) = shared;
     // Several commands one after the other.
-    case(
+    add_case(
+        list,
         "a row before row 1, then the row that is now the third",
         2,
         |s| {
@@ -269,7 +316,8 @@ fn cases() -> Vec<Case> {
         "1",
         &["Scratch[?Lead,new,r1,?Hint,r3,?Trail]", comment, user, foreign],
     );
-    case(
+    add_case(
+        list,
         "a row at the end, then the first, then one in the middle",
         3,
         |s| {
@@ -280,37 +328,50 @@ fn cases() -> Vec<Case> {
         "1",
         &["Scratch[?Lead,r2,new,?Hint,r3,new,?Trail]", comment, user, foreign],
     );
+}
+
+fn section_changes(list: &mut Vec<Case>, shared: (&str, &str, &str)) {
+    let (comment, user, foreign) = shared;
     // Sections: the nodes among the shape's sections.
-    case(
+    add_case(
+        list,
         "a section added at the end goes ahead of the node that trails the sections",
         1,
         |s| call(s, "sheet.add_section", SHAPE_1, json!({"section": "Hyperlink"})),
         "1",
         &["Scratch[?Lead,r1,r2,?Hint,r3,?Trail]", comment, user, "Hyperlink[Row_1]", foreign],
     );
-    case(
+    add_case(
+        list,
         "the section that follows the comment is deleted",
         1,
         |s| call(s, "sheet.delete_section", SHAPE_1, json!({"section": "User"})),
         "1",
         &["Scratch[?Lead,r1,r2,?Hint,r3,?Trail]", comment, foreign],
     );
-    case(
+    add_case(
+        list,
         "the first section is deleted: the comment that followed it leads",
         1,
         |s| call(s, "sheet.delete_section", SHAPE_1, json!({"section": "Scratch"})),
         "1",
         &[comment, user, foreign],
     );
+}
+
+fn text_transform_section_cells(list: &mut Vec<Case>, shared: (&str, &str, &str)) {
+    let (comment, user, foreign) = shared;
     // Cells that a section command makes directly under the sheet go among the cells, which stand before every section.
-    case(
+    add_case(
+        list,
         "the Text Transform cells",
         1,
         |s| call(s, "sheet.add_section", SHAPE_1, json!({"section": "Text Transform"})),
         "1",
         &["Scratch[?Lead,r1,r2,?Hint,r3,?Trail]", comment, user, foreign],
     );
-    case(
+    add_case(
+        list,
         "the Text Transform cells added and deleted",
         2,
         |s| {
@@ -320,22 +381,26 @@ fn cases() -> Vec<Case> {
         "1",
         &["Scratch[?Lead,r1,r2,?Hint,r3,?Trail]", comment, user, foreign],
     );
+}
+
+fn instance_rows(list: &mut Vec<Case>) {
     // An instance: the section its master gives is copied into it before an insert in the middle, and the section it had the master's rows are put around.
-    case(
+    add_case(
+        list,
         "an instance: a row after the first of what the master gives (copy, then insert)",
         1,
         |s| call(s, "sheet.add_row", SHAPE_2, json!({"section": "Scratch", "after": 1})),
         "2",
         &["Scratch[?Lead2,new,new,i1,new,?Note]", "?Tail"],
     );
-    case(
+    add_case(
+        list,
         "an instance: a row at the end (no copy)",
         1,
         |s| call(s, "sheet.add_row", SHAPE_2, json!({"section": "Scratch"})),
         "2",
         &["Scratch[?Lead2,i1,new,?Note]", "?Tail"],
     );
-    list
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------------- trips
@@ -542,6 +607,7 @@ fn a_copy_of_thousands_of_rows_into_an_instance_moves_the_nodes_of_its_section_i
 /// **Counted, not timed.** A command that puts in or takes out a row reads the places of the nodes of the section once, however many rows it numbers again: a section of rows with a
 /// node after each costs a pass over the nodes for the command, and not a pass for each row that moved.
 #[test]
+#[expect(clippy::cast_possible_truncation, reason = "ROWS is 3,000, so the count fits u32")]
 fn a_command_reads_the_nodes_of_a_section_in_one_pass_whatever_number_of_rows_it_numbers_again() {
     const ROWS: usize = 3_000;
     let rows: String = (0..ROWS).map(|i| format!(r#"<Row IX="{i}"><Cell N="A" V="{i}"/></Row><!--after row {i}-->"#)).collect();

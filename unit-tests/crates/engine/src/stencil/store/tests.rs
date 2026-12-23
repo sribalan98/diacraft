@@ -1,7 +1,6 @@
-//! The store of built-in masters (point 4, of the stencils-on-demand design): through the tables it answers as before for every
+//! The store of built-in masters: through the tables it answers as before for every
 //! master and both units, through the files it answers as through the tables, the commands that make a built-in master read it there, and a file that cannot be used is words that
 //! change nothing.
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -24,10 +23,10 @@ const UNITS: [Units; 2] = [Units::Us, Units::Metric];
 const SHARDS: usize = 4;
 
 /// A folder of this test's own, removed when it is dropped.
-struct Folder(PathBuf);
+pub(super) struct Folder(pub(super) PathBuf);
 
 impl Folder {
-    fn new(name: &str) -> Folder {
+    pub(super) fn new(name: &str) -> Folder {
         let dir = std::env::temp_dir().join(format!("stencil-store-{}-{name}", std::process::id()));
         std::fs::remove_dir_all(&dir).ok();
         std::fs::create_dir_all(&dir).unwrap();
@@ -235,6 +234,7 @@ fn same_through_both(name: &str, stencils: &[&str], steps: &dyn Fn(&mut Session)
 }
 
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "the test drops five masters, exact in f64")]
 fn a_drop_is_the_same_through_the_files() {
     same_through_both("drop", &["uml-class", "arrows", "orgchart"], &|s| {
         for (k, master) in ["uml-class.composition", "uml-class.class", "arrows.simple", "arrows.four-way", "orgchart.manager"].iter().enumerate() {
@@ -478,8 +478,9 @@ fn a_part_that_is_not_what_the_index_says_or_names_a_master_it_does_not_list_is_
     }
 }
 
-// ---- where the files are --------------------------------------------------------------------------------------------------------------------------------------------
-// ---- errors in words -----------------------------------------------------------------------------------------------------------------------------------------------
+// ---- where the files are -------------------------------------------------------------------------------------------------------------------------------------------------------
+
+// ---- errors in words -----------------------------------------------------------------------------------------------------------------------------------------------------------
 
 #[test]
 fn a_stencil_that_cannot_be_had_answers_with_the_code_and_the_words() {
@@ -559,7 +560,7 @@ fn a_bundled_stencil_is_read_from_the_folder_and_a_file_that_cannot_be_used_is_w
     }
 }
 
-// ---- the files a page fetches -------------------------------------------------------------------------------------------------------------
+// ---- the files a page fetches ----------------------------------------------------------------------------------------------------------------------------------------------
 
 /// The bytes of the file of the stencil `id`, as the page would fetch them.
 fn file_of_stencil(id: &str) -> Vec<u8> {

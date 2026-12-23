@@ -1,12 +1,23 @@
+//! The rows of a section: a list that behaves as a `Vec<Arc<Row>>` (it dereferences to one) and holds the lookup table of a large section's rows, so that a row is found by key and not by a scan.
+
+use super::{Row, RowKey, RowTable, Table};
+use std::collections::HashMap;
+use std::ops::{Deref, DerefMut};
+use std::sync::{Arc, PoisonError};
 
 /// The rows of a section: a list that behaves as a `Vec<Arc<Row>>` (it dereferences to one) and holds the lookup table of a large section's
 /// rows, so that a row is found by key and not by a scan.
 ///
 /// The table maps each key to the position of the first row that has it. It is built the first time a lookup asks for a row of a section
+/// of more than [`ROW_SCAN_LIMIT`](crate::sheet::ROW_SCAN_LIMIT) rows, is shared by a clone (the rows are the same at that moment), and is **dropped by any mutable
+/// access to the rows** (`push`, `insert`, `truncate`, `get_mut`, a store by index), which is the whole of its correctness: no code can
+/// change the list and be answered from a table of the old one. The writes of this crate keep the table as they go ([`Sheet::row_mut`](crate::sheet::Sheet::row_mut)
+/// and its kin), so a run of writes is not a run of rebuilds. A key changed in place through the `&mut Row` of [`Sheet::row_mut`](crate::sheet::Sheet::row_mut) is the
 /// one change the table does not see: put a new row instead.
 #[derive(Clone, Debug, Default)]
 pub struct Rows {
     list: Vec<Arc<Row>>,
+    pub(super) table: RowTable,
 }
 
 impl Rows {
@@ -16,6 +27,7 @@ impl Rows {
     }
 
     /// The table for the rows as they are: the one held, or a new one, kept.
+    pub(super) fn table(&self, keying_of: &str) -> Arc<Table> {
         let mut held = self.table.0.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(table) = held.as_ref() {
             return Arc::clone(table);
@@ -34,6 +46,7 @@ impl Rows {
     }
 
     /// Puts `row` after the others, keeping the table (if one is held) as it goes.
+    pub(super) fn push_keeping_table(&mut self, row: Row, section: &str) {
         let key = row.key(section);
         let at = self.list.len();
         self.list.push(Arc::new(row));
@@ -47,6 +60,7 @@ impl Rows {
 
     /// Puts `row` at `at` (at the end when that is past the rows), **keeping the table (if one is held) as it goes**: the places the table holds for the rows from `at` on move up by one
     /// and the new key is put in, so the cost is the rows from `at` to the end and not one rebuild of the table. A key that two rows hold keeps the place of the first of them, as a scan finds it.
+    pub(super) fn insert_keeping_table(&mut self, at: usize, row: Row, section: &str) {
         let at = at.min(self.list.len());
         let key = row.key(section);
         let held = self.table.0.get_mut().unwrap_or_else(PoisonError::into_inner);
@@ -68,6 +82,7 @@ impl Rows {
     }
 
     /// The row at `at`, to change its cells, without dropping the table: its key is not to be changed through it.
+    pub(super) fn slot_mut(&mut self, at: usize) -> Option<&mut Arc<Row>> {
         self.list.get_mut(at)
     }
 }
@@ -119,4 +134,3 @@ impl IntoIterator for Rows {
         self.list.into_iter()
     }
 }
-

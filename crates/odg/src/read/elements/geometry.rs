@@ -5,6 +5,17 @@
 //!
 //! **Bounded**: every command and every coordinate pair is charged to the page's budget ([`Budget`]) before it is
 //! stored, and a single `draw:points` is held to [`crate::Limits::max_points`] pairs. Past either, `xml_too_complex`.
+mod budget;
+mod tokens;
+mod view_box;
+
+use std::f64::consts::PI;
+
+use crate::error::OdgError;
+use crate::read::values::units;
+pub(crate) use budget::Budget;
+pub(crate) use tokens::Tokens;
+pub(crate) use view_box::ViewBox;
 
 /// Why a view box is not one: `None` from [`view_box`] means the attribute is absent or unreadable.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -21,11 +32,12 @@ pub(crate) enum ArcAxes {
     /// Turned: `C` and `D` the formulas of `_ELLIPSE_THETA` and `_ELLIPSE_ECC` from the axis angle `c0` and ratio `d0` in the frame at
     /// the size it was read at.
     Turned { c0: f64, d0: f64 },
-    /// A value of each: `C` 0 and `D` the ratio (the kinds of `draw:ellipse` and `draw:circle`, R6: all as values).
+    /// A value of each: `C` 0 and `D` the ratio (a kind of `draw:ellipse` or `draw:circle` in a frame of no width or height).
     Values { d: f64 },
 }
 
 /// One row of a section, in shares of the frame. The variants are named after the model's row types.
+#[expect(clippy::enum_variant_names, reason = "the variants are named after the model's row types")]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Row {
     RelMoveTo(f64, f64),
@@ -72,6 +84,28 @@ struct Building {
     rows: Vec<Row>,
     start: (f64, f64),
     closed: bool,
+}
+
+/// The state of an SVG path being read, in view-box units and shares of the frame.
+struct PathState<'a> {
+    vb: &'a ViewBox,
+    size: (f64, f64),
+    out: Vec<Section>,
+    sub: Option<Building>,
+    pen: (f64, f64),
+    /// The second control point of the last cubic, or the control of the last quadratic, for `S` and `T`.
+    last_cubic: Option<(f64, f64)>,
+    last_quad: Option<(f64, f64)>,
+}
+
+impl ArcAxes {
+    /// The axes of the arc of a kind of `draw:ellipse` or `draw:circle` in a frame `w` by `h`, its curve in the box `square` of the
+    /// frame in shares of it: `D`, the x axis over the y axis, is a formula of the frame, as the arc's points are shares of it, so that a
+    /// resize keeps the arc the file gives. The factor of that formula is kept to six decimals: the quotient of the sides of frames in proportion
+    /// differs in its last bits, and a save is to read back the formula it had. A frame of no width or height has no ratio: the value 1.
+    pub(crate) fn of_kind(square: (f64, f64, f64, f64), w: f64, h: f64) -> ArcAxes {
+        if w > 0.0 && h > 0.0 { ArcAxes::Upright { k: (square.2 / square.3 * 1e6).round().max(1.0) / 1e6 } } else { ArcAxes::Values { d: 1.0 } }
+    }
 }
 
 /// `svg:viewBox`: four numbers separated by white space or commas. `Err(Empty)` for one of width or height 0 or less.
@@ -131,6 +165,8 @@ pub(crate) fn poly(points: &[(f64, f64)], vb: &ViewBox, closed: bool) -> Vec<Sec
 /// `Err(Malformed)` for data that breaks the syntax; a budget passed is the read's error.
 pub(crate) fn path(text: &str, vb: &ViewBox, size: (f64, f64), budget: &mut Budget) -> Result<Result<Vec<Section>, Malformed>, OdgError> {
     let mut t = Tokens::new(text);
+    let mut state = PathState { vb, size, out: Vec::new(), sub: None, pen: (0.0, 0.0), last_cubic: None, last_quad: None };
+    let mut command: Option<u8> = None;
     loop {
         if t.done() {
             break;
@@ -148,27 +184,169 @@ pub(crate) fn path(text: &str, vb: &ViewBox, size: (f64, f64), budget: &mut Budg
         budget.take(1)?;
         command = Some(c);
         let relative = c.is_ascii_lowercase();
+        let other = c.to_ascii_uppercase();
+        let res = match other {
+            b'M' => move_to(&mut t, &mut state, relative),
+            b'Z' => close(&mut state),
+            b'L' | b'H' | b'V' => line_to(&mut t, &mut state, other, relative),
+            b'C' | b'S' | b'Q' | b'T' => curves(&mut t, &mut state, other, relative),
+            b'A' => arc(&mut t, &mut state, relative),
+            _ => Err(Malformed),
+        };
         // More numbers after a command repeat it; numbers after `Z`, which takes none, are refused on the next pass, as no command repeats
         // after it.
         if res.is_err() {
             return Ok(Err(Malformed));
         }
     }
+    finish(state.sub, &mut state.out);
+    Ok(Ok(state.out))
+}
+
+/// Finishes the subpath being built: a subpath of more than its move is a section, open and so not filled unless it was closed.
+fn finish(sub: Option<Building>, out: &mut Vec<Section>) {
     if let Some(b) = sub
         && b.rows.len() > 1
     {
         out.push(Section { rows: b.rows, no_fill: !b.closed });
     }
+}
+
+/// A point relative to the pen, when the command is lowercase.
+fn rel(p: (f64, f64), pen: (f64, f64), relative: bool) -> (f64, f64) {
+    if relative { (p.0 + pen.0, p.1 + pen.1) } else { p }
+}
+
+/// The next pair of numbers.
+fn pair(t: &mut Tokens<'_>) -> Result<(f64, f64), Malformed> {
+    Ok((t.number()?, t.number()?))
+}
+
+/// The subpath being built, started at the pen when there is none.
+fn ensure_sub<'a>(state: &'a mut PathState<'_>) -> &'a mut Building {
+    let vb = state.vb;
+    let pen = state.pen;
+    state.sub.get_or_insert_with(|| {
         let s = vb.share(pen.0, pen.1);
         Building { rows: vec![Row::RelMoveTo(s.0, s.1)], start: pen, closed: false }
+    })
+}
+
+/// `M` and `m`: a new subpath at the point.
+fn move_to(t: &mut Tokens<'_>, state: &mut PathState<'_>, relative: bool) -> Result<(), Malformed> {
+    let p = rel(pair(t)?, state.pen, relative);
+    finish(state.sub.take(), &mut state.out);
+    let s = state.vb.share(p.0, p.1);
+    state.sub = Some(Building { rows: vec![Row::RelMoveTo(s.0, s.1)], start: p, closed: false });
+    state.pen = p;
+    state.last_cubic = None;
+    state.last_quad = None;
+    Ok(())
+}
+
+/// `Z`: closes the subpath back to its start.
+fn close(state: &mut PathState<'_>) -> Result<(), Malformed> {
+    if let Some(b) = state.sub.as_mut() {
+        if state.pen != b.start {
+            let s = state.vb.share(b.start.0, b.start.1);
+            b.rows.push(Row::RelLineTo(s.0, s.1));
+        }
+        b.closed = true;
+        state.pen = b.start;
+        let start = b.start;
+        finish(state.sub.take(), &mut state.out);
+        // A command after `Z` that is not a move starts a new subpath at the same point (SVG's rule).
+        let s = state.vb.share(start.0, start.1);
+        state.sub = Some(Building { rows: vec![Row::RelMoveTo(s.0, s.1)], start, closed: false });
+    }
+    state.last_cubic = None;
+    state.last_quad = None;
+    Ok(())
+}
+
+/// `L`, `H` and `V`: a line to the point.
+fn line_to(t: &mut Tokens<'_>, state: &mut PathState<'_>, other: u8, relative: bool) -> Result<(), Malformed> {
+    ensure_sub(state);
+    let p = match other {
+        b'L' => rel(pair(t)?, state.pen, relative),
+        b'H' => {
+            let x = t.number()?;
+            (if relative { x + state.pen.0 } else { x }, state.pen.1)
+        }
+        _ => {
+            let y = t.number()?;
+            (state.pen.0, if relative { y + state.pen.1 } else { y })
+        }
+    };
+    let s = state.vb.share(p.0, p.1);
+    ensure_sub(state).rows.push(Row::RelLineTo(s.0, s.1));
+    state.pen = p;
+    state.last_cubic = None;
+    state.last_quad = None;
+    Ok(())
+}
+
+/// `C`, `S`, `Q` and `T`: a cubic or quadratic curve to the point.
+fn curves(t: &mut Tokens<'_>, state: &mut PathState<'_>, other: u8, relative: bool) -> Result<(), Malformed> {
+    ensure_sub(state);
+    match other {
+        b'C' | b'S' => {
+            let c1 = if other == b'C' {
+                rel(pair(t)?, state.pen, relative)
+            } else {
+                state.last_cubic.map_or(state.pen, |(x, y)| (2.0 * state.pen.0 - x, 2.0 * state.pen.1 - y))
+            };
+            let c2 = rel(pair(t)?, state.pen, relative);
+            let p = rel(pair(t)?, state.pen, relative);
+            let (s1, s2, s) = (state.vb.share(c1.0, c1.1), state.vb.share(c2.0, c2.1), state.vb.share(p.0, p.1));
+            ensure_sub(state).rows.push(Row::RelCubBezTo { x: s.0, y: s.1, a: s1.0, b: s1.1, c: s2.0, d: s2.1 });
+            state.pen = p;
+            state.last_cubic = Some(c2);
+            state.last_quad = None;
+        }
+        _ => {
+            let q = if other == b'Q' {
+                rel(pair(t)?, state.pen, relative)
+            } else {
+                state.last_quad.map_or(state.pen, |(x, y)| (2.0 * state.pen.0 - x, 2.0 * state.pen.1 - y))
+            };
+            let p = rel(pair(t)?, state.pen, relative);
+            let (sq, s) = (state.vb.share(q.0, q.1), state.vb.share(p.0, p.1));
+            ensure_sub(state).rows.push(Row::RelQuadBezTo { x: s.0, y: s.1, a: sq.0, b: sq.1 });
+            state.pen = p;
+            state.last_quad = Some(q);
+            state.last_cubic = None;
+        }
+    }
+    Ok(())
+}
+
+/// `A`: an elliptical arc to the point.
+fn arc(t: &mut Tokens<'_>, state: &mut PathState<'_>, relative: bool) -> Result<(), Malformed> {
+    ensure_sub(state);
     let (rx, ry) = (t.number()?, t.number()?);
     let phi = t.number()?;
     let (large, sweep) = (t.flag()?, t.flag()?);
+    let p = rel(pair(t)?, state.pen, relative);
+    let pen = state.pen;
+    let vb = state.vb;
+    let size = state.size;
+    arc_rows(&mut ensure_sub(state).rows, pen, (rx, ry, phi), (large, sweep), p, vb, size);
+    state.pen = p;
+    state.last_cubic = None;
+    state.last_quad = None;
+    Ok(())
 }
 
 /// The rows of an SVG arc from `from` to `to`: the arc as SVG's implementation notes define it (centre, radii scaled up when too
-/// small, F.6.5 and F.6.6), cut into pieces of at most 180 degrees, each one `RelElliptical ArcTo` with its end and its middle point (half
+/// small, F.6.5 and F.6.6), cut into pieces of at most 180 degrees, each one `RelEllipticalArcTo` with its end and its middle point (half
 /// the piece's sweep of the ellipse's parameter). A radius of 0, or two equal ends, is a line or nothing, as SVG says.
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_precision_loss,
+    reason = "the sweep is normalized to at most one turn, so pieces is 1 or 2 and i is at most it"
+)]
 fn arc_rows(rows: &mut Vec<Row>, from: (f64, f64), radii: (f64, f64, f64), flags: (bool, bool), to: (f64, f64), vb: &ViewBox, size: (f64, f64)) {
     let (mut rx, mut ry, phi_deg) = (radii.0.abs(), radii.1.abs(), radii.2);
     if from == to {
@@ -255,9 +433,9 @@ fn kind_point(t: f64, square: (f64, f64, f64, f64)) -> (f64, f64) {
 
 /// The kinds of `draw:ellipse` and `draw:circle` other than `full`: `section` a slice from the centre, `cut` a
 /// segment closed by its chord, `arc` the open arc (`NoFill` 1). `square` is the box of the curve in shares of the frame (the whole frame for
-/// an ellipse, the circle's centred square for a circle), and `ratio` the length of its x axis over its y axis. The arc runs from `start`
-/// to `end` degrees counterclockwise; equal angles are no slice, and `None` says the shape is read as a full one.
-pub(crate) fn kind(kind: &str, start: f64, end: f64, square: (f64, f64, f64, f64), ratio: f64) -> Option<Vec<Section>> {
+/// an ellipse, the circle's centred square for a circle), and `axes` what the arc's `C` and `D` say. The arc runs from `start` to `end`
+/// degrees counterclockwise; equal angles are no slice, and `None` says the shape is read as a full one.
+pub(crate) fn kind(kind: &str, start: f64, end: f64, square: (f64, f64, f64, f64), axes: ArcAxes) -> Option<Vec<Section>> {
     let mut sweep = (end - start).rem_euclid(360.0);
     if sweep == 0.0 {
         return None;
@@ -268,7 +446,7 @@ pub(crate) fn kind(kind: &str, start: f64, end: f64, square: (f64, f64, f64, f64
     let from = kind_point(start, square);
     let to = kind_point(start + sweep, square);
     let mid = kind_point(start + sweep / 2.0, square);
-    let arc = Row::RelEllipticalArcTo { x: to.0, y: to.1, a: mid.0, b: mid.1, axes: ArcAxes::Values { d: ratio } };
+    let arc = Row::RelEllipticalArcTo { x: to.0, y: to.1, a: mid.0, b: mid.1, axes };
     let centre = (square.0 + square.2 / 2.0, square.1 + square.3 / 2.0);
     let section = match kind {
         "section" => Section {
@@ -322,3 +500,5 @@ pub(crate) fn regular_polygon(corners: u32, concave: bool, sharpness: f64) -> Op
 }
 
 #[cfg(test)]
+#[path = "../../../../../unit-tests/crates/odg/src/read/elements/geometry/tests.rs"]
+mod tests;

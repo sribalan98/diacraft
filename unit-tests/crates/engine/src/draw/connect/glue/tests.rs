@@ -35,3 +35,25 @@ fn other_places_are_not() {
     assert!(!at_side_middles(&SQUARE, [top; 4]));
     assert!(!at_side_middles(&SQUARE, [(f64::NAN, 1.0), left, bottom, right]));
 }
+
+/// The evaluator lists the shapes of a page when a formula first names one. That is done once for the ends of all connectors, and what an end costs does not grow with the page.
+#[test]
+fn the_page_is_listed_once_for_all_the_ends_that_are_looked_at() {
+    let edges: String = (1..400).map(|at| format!("n{} -> n{at};", at - 1)).collect();
+    let doc = crate::dotfile::read_unattended(format!("digraph {{ {edges} }}").as_bytes(), "a.dot").unwrap().unwrap().0;
+    let page = doc.page(1).unwrap();
+    assert_eq!(page.shapes.len(), 799);
+    let reader = Reader::new(&doc);
+    let steps_of = |connectors: usize| {
+        let all: BTreeSet<u32> = page.connects.iter().map(|row| row.from_sheet).collect();
+        let followers: BTreeSet<u32> = all.into_iter().take(connectors).collect();
+        let mut paths = Located::default();
+        paths.find(&doc, 1, followers.iter().copied()).unwrap();
+        let mut steps = 1 << 30;
+        let found = unplaced_ends(&doc, &reader, 1, &followers, &paths, &mut steps, false).unwrap();
+        assert_eq!(found.values().map(Vec::len).sum::<usize>(), 2 * connectors);
+        (1_u64 << 30) - steps
+    };
+    let each = (steps_of(300) - steps_of(100)) / 400;
+    assert!(each < 200, "{each} steps for an end on a page of 799 shapes");
+}

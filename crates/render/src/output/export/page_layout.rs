@@ -1,5 +1,16 @@
+//! Where a page goes on a target: paper inches (y up) to output units (y down), and the size in them.
+
+use diacraft_doc::Document;
+use kurbo::Affine;
+
+use crate::{PageId, page_paper_size};
+
+use super::ExportError;
+
 /// The largest page an export writes, in output units (pixels, points) along a side. A page of 1,000,000 points is 13,888 inches: far past
 /// any drawing, and short of the sizes where a coordinate loses its fractions in a 32-bit float.
+pub(crate) const MAX_EXPORT_UNITS: f64 = 1.0e6;
+
 /// Where a page goes on a target: paper inches (y up) to output units (y down), and the size in them.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PageLayout {
@@ -32,4 +43,3 @@ impl PageLayout {
         (self.width.ceil().max(1.0) as u32, self.height.ceil().max(1.0) as u32)
     }
 }
-

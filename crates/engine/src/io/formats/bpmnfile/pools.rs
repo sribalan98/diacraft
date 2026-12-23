@@ -17,7 +17,7 @@ use crate::draw::{page_mut, page_stats};
 use crate::graphpage::{Meter, NoMemory};
 
 /// What the model holds for a frame, a list or a lane beside its texts.
-const PART_BYTES: usize = 98_304;
+const PART_BYTES: usize = 131_072;
 
 /// How often the model holds each text of a pool or a lane: as the heading, and as Shape Data.
 const TEXT_COPIES: usize = 4;
@@ -35,13 +35,19 @@ pub(super) fn common(label: &Label) -> Rows<'_> {
     vec![("BpmnId", text(&label.id)), ("BpmnName", text(&label.name)), ("BpmnDocumentation", text(&label.documentation))]
 }
 
-/// Puts the pools of `page` on the page `id`. → what each is made of, in the order of the page's list.
-pub(super) fn make(doc: &mut Document, id: u32, page: &Page, frames: &Frames, meter: &mut Meter) -> Result<Vec<Created>, NoMemory> {
-    let mut made = Vec::with_capacity(page.pools.len());
-    for (pool, frame) in page.pools.iter().zip(&frames.pools) {
+/// Charges `meter` for all the pools of `page`, before one of them is made.
+pub(super) fn charge(page: &Page, meter: &mut Meter) -> Result<(), NoMemory> {
+    page.pools.iter().try_for_each(|pool| {
         let lanes = pool.lanes.iter().map(|lane| bytes(&lane.label).saturating_add(bytes(&pool.label)));
         let parts = pool.lanes.len().saturating_add(2).saturating_mul(PART_BYTES);
-        meter.charge(lanes.fold(parts.saturating_add(bytes(&pool.label)), usize::saturating_add))?;
+        meter.charge(lanes.fold(parts.saturating_add(bytes(&pool.label)), usize::saturating_add))
+    })
+}
+
+/// Puts the pools of `page` on the page `id`. → what each is made of, in the order of the page's list. [`charge`] has charged for them.
+pub(super) fn make(doc: &mut Document, id: u32, page: &Page, frames: &Frames) -> Result<Vec<Created>, NoMemory> {
+    let mut made = Vec::with_capacity(page.pools.len());
+    for (pool, frame) in page.pools.iter().zip(&frames.pools) {
         let first = page_stats(doc, id).and_then(|(highest, _)| highest.checked_add(1)).ok_or(NoMemory)?;
         let wanted = Pool {
             dir: if frame.is_vertical { Dir::Across } else { Dir::Down },

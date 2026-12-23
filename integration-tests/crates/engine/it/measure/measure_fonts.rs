@@ -1,4 +1,4 @@
-//! The faces the engine's commits measure text in (of the task review): a window shares the renderer's font database with the commits it
+//! The faces the engine's commits measure text in: a window shares the renderer's font database with the commits it
 //! makes, so a block that is sized by `TEXTWIDTH` is sized in the faces its text is drawn in. Typing into a shape works out the cells that read its
 //! text, and the width they get is the width of the letters of the database that was set.
 //!
@@ -20,6 +20,7 @@ static SETTING: Mutex<()> = Mutex::new(());
 
 /// The small term a measure of a text that holds a character carries, in paper inches (a project rule).
 const TERM: f64 = 5e-5;
+
 /// A database of one face, `Em`, in which every printable ASCII character advances `advance` thousandths of an em.
 fn em_db(advance: u16) -> FontDb {
     let mut db = FontDb::empty();
@@ -30,7 +31,6 @@ fn em_db(advance: u16) -> FontDb {
 fn em(advance: u16) -> Arc<FontDb> {
     Arc::new(em_db(advance))
 }
-
 
 /// A shape whose text is `a` in face `Em` at 12 points, with no margins, and a cell `User.W` holding `TEXTWIDTH(TheText)` that is stale.
 fn doc() -> Document {

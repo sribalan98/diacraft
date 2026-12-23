@@ -3,6 +3,7 @@
 # Original AI-assisted translation written for DiaCraft from the meaning of the English text, by the Spanish style note of docs/translating.md and the glossary beside this
 # file. No other program's translation was consulted. The labels of the tab row were contributed in public pull requests; see ATTRIBUTION.md.
 # A row is: context, the English text, the translation, separated by tabs. A label with no row shows in English.
+	(and {n} more)	(y {n} más)
 	A text longer than a million characters was checked up to its first million.	Un texto de más de un millón de caracteres se comprobó hasta su primer millón.
 	Accessibility	Accesibilidad
 	Add	Agregar
@@ -61,7 +62,7 @@
 	Equal gaps down	Espacios iguales en vertical
 	Flag repeated words	Marcar palabras repetidas
 	General	Generales
-	Grammar checking comes in DiaCraft 0.3.1.	La comprobación gramatical llegará en DiaCraft 0.3.1.
+	Grammar checking is planned for a later release.	La comprobación gramatical está prevista para una versión posterior.
 	Hide spelling errors	Ocultar errores de ortografía
 	Horizontal	Horizontal
 	Horizontal distribution	Reparto horizontal
@@ -108,6 +109,7 @@
 	Spelling...	Ortografía...
 	Suggest from main dictionary only	Sugerir solo del diccionario principal
 	Suggestions	Sugerencias
+	The drawing changed, so nothing was saved, exported or put in.	El dibujo ha cambiado, así que no se ha guardado, exportado ni insertado nada.
 	The file chooser closed.	El selector de archivos se cerró.
 	The spelling check is complete.	La comprobación de ortografía ha terminado.
 	Top	Arriba

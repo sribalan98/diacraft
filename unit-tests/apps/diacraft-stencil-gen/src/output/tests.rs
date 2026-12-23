@@ -8,6 +8,8 @@ use super::*;
 /// A folder of the test's own under the temporary folder, empty.
 fn scratch(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("diacraft-stencil-gen-{}-{name}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
     dir
 }
 
@@ -117,14 +119,86 @@ fn the_index_folder_holds_the_run_s_files_and_no_older_one() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// The modules below `stencil` that compile only with `stencil-tables`, as paths below it, from `stencil.rs` and every source file below `stencil/` in `src`.
+fn gated_paths(src: &Path) -> BTreeSet<String> {
+    let mut found = gated_modules(&source(&src.join("stencil.rs")));
+    gated_below(&src.join("stencil"), "", &mut found);
+    found
+}
+
+/// Adds the gated modules of the sources in `dir` and below it, where `path` is the module path of `dir` below `stencil`: `store.rs` declares its modules below `store`.
+fn gated_below(dir: &Path, path: &str, found: &mut BTreeSet<String>) {
+    for entry in std::fs::read_dir(dir).unwrap() {
+        let file = entry.unwrap().path();
+        let name = file.file_stem().unwrap().to_str().unwrap();
+        let below = format!("{path}{name}::");
+        if file.is_dir() {
+            gated_below(&file, &below, found);
+        } else if file.extension().is_some_and(|extension| extension == "rs") {
+            found.extend(gated_modules(&source(&file)).into_iter().map(|module| format!("{below}{module}")));
+        }
+    }
+}
+
+fn source(file: &Path) -> String {
+    std::fs::read_to_string(file).unwrap_or_else(|e| panic!("{}: {e}", file.display()))
+}
+
+/// The modules a source declares under `#[cfg(feature = "stencil-tables")]`: `mod x;` or `mod x {`, after any visibility, on the first line after the attribute that is no other attribute
+/// and no comment.
+fn gated_modules(source: &str) -> BTreeSet<String> {
+    let mut found = BTreeSet::new();
+    let mut gated = false;
+    for line in source.lines().map(str::trim) {
+        if line == "#[cfg(feature = \"stencil-tables\")]" {
+            gated = true;
+        } else if gated && !line.starts_with("#[") && !line.starts_with("//") {
+            gated = false;
+            let declared = after_visibility(line).strip_prefix("mod ");
+            if let Some(name) = declared.and_then(|rest| rest.strip_suffix(';').or_else(|| rest.strip_suffix(" {"))) {
+                found.insert(name.to_owned());
+            }
+        }
+    }
+    found
+}
+
+/// A declaration line without its `pub`, `pub(crate)`, `pub(super)` or `pub(in ...)`.
+fn after_visibility(line: &str) -> &str {
+    if let Some(rest) = line.strip_prefix("pub(in ") {
+        return rest.split_once(") ").map_or(line, |(_, after)| after);
+    }
+    ["pub(crate) ", "pub(super) ", "pub "].iter().find_map(|visibility| line.strip_prefix(visibility)).unwrap_or(line)
 }
 
 #[test]
 fn the_list_of_the_builders_modules_is_every_module_the_engine_compiles_only_with_the_tables() {
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/engine/src");
+    let declared = gated_paths(&src);
+    let listed: BTreeSet<String> = BUILDER_MODULES.iter().map(|m| (*m).to_owned()).collect();
+    assert_eq!(listed, declared, "BUILDER_MODULES and the gated modules below {}", src.display());
     let mut sorted = BUILDER_MODULES.to_vec();
     sorted.sort_unstable();
     assert_eq!(sorted, BUILDER_MODULES, "sorted");
     // The reader of the attribute finds what it should.
+    let sample = "#[cfg(feature = \"stencil-tables\")]\nmod a;\n#[cfg(feature = \"stencil-tables\")]\npub(crate) mod b;\n#[cfg(feature = \"stencil-tables\")]\nfn c() {}\nmod d;\n#[cfg(feature = \"stencil-tables\")]\npub(super) mod e;\n#[cfg(feature = \"stencil-tables\")]\npub(in crate::stencil) mod f;\n#[cfg(feature = \"stencil-tables\")]\npub(super) mod g {\n    mod inner;\n}\n#[cfg(feature = \"stencil-tables\")]\n// Why.\n#[rustfmt::skip]\nmod h;\n";
+    assert_eq!(gated_modules(sample), BTreeSet::from(["a", "b", "e", "f", "g", "h"].map(str::to_owned)));
+}
+
+#[test]
+fn a_gated_module_in_any_source_below_stencil_is_listed_by_its_path_below_stencil() {
+    let dir = scratch("sources");
+    std::fs::create_dir_all(dir.join("stencil/families/drawn")).unwrap();
+    let gated = |line: &str| format!("#[cfg(feature = \"stencil-tables\")]\n{line}\n");
+    std::fs::write(dir.join("stencil.rs"), gated("mod a;") + "mod families;\n").unwrap();
+    std::fs::write(dir.join("stencil/store.rs"), gated("pub(super) mod files;") + "pub mod quick;\n").unwrap();
+    // Not the head of a folder of modules: a source with a gated module of its own.
+    std::fs::write(dir.join("stencil/family_x.rs"), gated("mod draw;") + &gated("pub(super) mod blocks {\n}")).unwrap();
+    std::fs::write(dir.join("stencil/families/drawn/uml.rs"), gated("pub(crate) mod uml_class;")).unwrap();
+    std::fs::write(dir.join("stencil/families/notes.md"), gated("mod not_a_source;")).unwrap();
+    let expected = ["a", "store::files", "family_x::draw", "family_x::blocks", "families::drawn::uml::uml_class"];
+    assert_eq!(gated_paths(&dir), BTreeSet::from(expected.map(str::to_owned)));
+    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 #[test]
@@ -136,6 +210,10 @@ fn the_list_of_the_builders_modules_is_a_comment_and_a_path_to_a_line() {
     assert!(lines.next().unwrap().starts_with("# "), "{text}");
     let paths: Vec<&str> = lines.collect();
     assert_eq!(paths.len(), BUILDER_MODULES.len());
+    assert!(
+        paths.contains(&"diacraft_engine::stencil::families::drawn::family_garden") && paths.contains(&"diacraft_engine::stencil::store::files"),
+        "{text}"
+    );
     assert!(text.ends_with('\n'));
     std::fs::remove_dir_all(&dir).unwrap();
 }
@@ -143,6 +221,8 @@ fn the_list_of_the_builders_modules_is_a_comment_and_a_path_to_a_line() {
 #[test]
 fn a_stencil_that_cannot_be_made_stops_the_run_with_its_reason_and_writes_no_table() {
     let dir = scratch("fails");
+    let why =
+        write_into(&dir, &["arrows", "decorative"], |id| if id == "arrows" { Ok(bytes_of(id)) } else { Err(format!("{id} is broken")) }).unwrap_err();
     assert!(why.contains("decorative is broken"), "{why}");
     assert!(!dir.join(TABLE_NAME).exists());
     std::fs::remove_dir_all(&dir).unwrap();

@@ -1,73 +1,24 @@
-//! The model: a page's cells, repaired into a tree and styled, become the pages, layers, shapes, outlines, fill and groups of a
-//! [`Document`], the ShapeSheet, in two passes that each visit every cell once and charge it.
-//!
-//! * **The first pass** ([`walk`]) takes the cells parents first, in drawing order: it gives each its id (from 1 across the page and its groups, the ids of connectors reserved), its
-//!   style and colours, its box with a collapsed container's expansion, and takes in the extent of the drawing, from which [`pages`] makes the tiles: the grid the page is,
-//!   and the origin of the y flip.
-//! * **The connectors** ([`edges`]) are made between the two, one after another in drawing order: each end placed on its shape's outline ([`ends`], [`perimeter`]) and glued, the
-//!   rows the connectors add to the connection points of a shape ([`points`]) kept for the shape's turn, the ends on other connectors ([`onto`]), the route ([`route`]), the line ends ([`arrows`]) and the labels ([`labels`]). They
-//!   are in `built` when the second pass reaches their parents, which take them as members, with the shapes of their labels after them.
-//! * **The second pass** ([`shapes`]) takes them children first, so that a group holds its members when it is made: each vertex becomes a [`Shape`] whose cells are the frame
-//!   ([`groups`] measures it in its group's frame), the look ([`fill`], [`outlines`]) and the locks ([`protect`]), with the layers' rows ([`layers`]) on the page's sheet.
-//!
-//! **The document starts as [`Document::empty`] with the root style of a new drawing**, which every shape is linked to, as the shapes of every other reader are, so that a cell no
-//! reader writes reads the same default in each. Every cell, row and section is counted in bytes by the sizes of the model's own types as it is made ([`cost`]), and a shape that
-//! would pass [`Limits::max_model_bytes`] is refused in words: no page of a million cells is built whole.
-//!
-//! **The inline stencils** are [`stencil`], and **the pictures, background pages and page colours** are [`images`]. **The text and the data**
-//! are [`text`] and [`data`]: the label as the shape's text with its fields, the properties, links, tooltip and tags as rows and cells, and the page's and the file's own data; what waits
-//! for the last page (a link to a page that comes later, the count of pages) is [`fixups`], made right when the file is read.
-
-mod arrows;
-#[cfg(kani)]
-pub(super) mod charge_proofs;
-mod cost;
-mod data;
-mod edges;
-mod ends;
-mod fill;
-mod fixups;
-mod groups;
-mod images;
-mod kit;
-mod labels;
-mod layers;
-pub mod library;
-mod lookup;
-mod onto;
-mod outlines;
-mod pages;
-mod perimeter;
-mod placeholders;
-mod points;
-mod protect;
-mod route;
-mod shapes;
-mod stencil;
-mod text;
-mod walk;
+//! The shapes a read builds, in the order their cells' pages come, and what it counts as it builds them.
 
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use diacraft_doc::{CellName, Cells, DocError, Document, ForeignData, FormulaSlot, Sheet, Text};
+use diacraft_doc::{CellName, Cells, DocError, Document, FormulaSlot, Sheet};
 use diacraft_sort::SharedSort as _;
 
-pub use arrows::nearest_end_size;
-pub use onto::{MIDDLE_X, MIDDLE_Y};
-pub(crate) use pages::{Names, page_name};
-/// What the reader of inline stencils builds at most, which the writer of them holds to.
-pub(crate) use stencil::{ARC_ROWS, MAX_FIGURES, MAX_STENCIL_ROWS, SIZE_RANGE};
-
-use crate::cells::{Graph, Role};
-use crate::decode;
-use crate::error::{DrawioError, shown};
-use crate::file::{Mxfile, PageSettings, PageSource};
+use super::kit::Forms;
+use crate::error::DrawioError;
 use crate::limits::Limits;
-use crate::report::{NAME_CHARS, Reading, page_case, warn};
+use crate::model::drawing::groups::Frame;
+use crate::model::{
+    Approx, connectors::edges, contents::data, contents::lookup, drawing::layers, drawing::pages, figures::images, figures::stencil, passes::cost,
+    passes::fixups, passes::shapes, passes::walk,
+};
+use crate::read::cells::{Graph, Role};
+use crate::read::decode;
+use crate::read::file::{Mxfile, PageSettings, PageSource};
+use crate::report::{Reading, page_case, warn};
 use crate::style::StyleCache;
-use groups::Frame;
-use kit::Forms;
 
 /// The cells of a connector, or of a label of one, that a later label of the page may move ([`Builder::shift_edge_shape`]).
 const MOVED: [&str; 6] = ["PinX", "PinY", "BeginX", "BeginY", "EndX", "EndY"];
@@ -81,81 +32,71 @@ const TOP_NAMED: usize = crate::style::TOP_IGNORED;
 /// The shapes a read builds, in the order their cells' pages come, and what it counts as it builds them.
 pub(crate) struct Builder {
     /// Each distinct style text, parsed once for the whole read.
-    styles: StyleCache,
+    pub(in crate::model) styles: StyleCache,
     /// Each formula of an outline, parsed once.
-    parsed: HashMap<String, FormulaSlot>,
+    pub(in crate::model) parsed: HashMap<String, FormulaSlot>,
     /// What the model holds, in bytes, against the budget of memory.
-    tally: cost::Tally,
+    pub(in crate::model) tally: cost::Tally,
     /// The stand-ins, by name (S-R13).
-    approx: Approx,
+    pub(in crate::model) approx: Approx,
     /// The library shapes marked to be drawn as DiaCraft's masters, by their key (S-R50).
-    drawn: Approx,
+    pub(in crate::model) drawn: Approx,
     /// What the pictures keep, and the pages waiting for the last page to be put behind.
-    pictures: images::State,
-    /// The cells that turned on `glass`, `sketch`, `comic` and `rough`, in that order.
-    effects: [u64; 4],
+    pub(in crate::model) pictures: images::State,
+    /// The cells that turned on `glass`, `sketch`, `comic` and `rough`, in that order; the fifth counts the pictures whose `opacity` is not drawn (M-LOST).
+    pub(in crate::model) effects: [u64; 5],
+    /// The shapes and connectors whose own label has a border that is not drawn.
+    pub(in crate::model) unkept_borders: u64,
     /// The name of the page being built, for the cases of a warning.
-    label: String,
+    pub(in crate::model) label: String,
     /// The inline stencils of the page being built, each decoded once.
-    stencils: stencil::Stencils,
+    pub(in crate::model) stencils: stencil::Stencils,
     /// The indexes of property lists that the placeholders of a page look names up in.
-    lookups: lookup::Lookups,
+    pub(in crate::model) lookups: lookup::Lookups,
     /// What waits for the last page: a link to a page that comes later, the count of pages.
-    fixups: Vec<fixups::Fixup>,
+    pub(in crate::model) fixups: Vec<fixups::Fixup>,
     /// The pages read so far by the id the file gave them, with the name each has in the drawing: the first page of an id keeps it.
-    page_names: HashMap<String, Arc<str>>,
+    pub(in crate::model) page_names: HashMap<String, Arc<str>>,
     /// A read that only counts ([`crate::count`]) lets each shape go once it is charged: what it let go, in the bytes of the tally.
-    let_go: Option<u64>,
+    pub(in crate::model) let_go: Option<u64>,
     /// The drawing's root is charged ([`cost::BASE`]): with the first page.
     based: bool,
     /// The bytes of the text of a shape's or a page's properties that were charged when their rows were reserved ([`data`]), which the sheet that holds them is charged for again when it is
     /// made: the sheet's charge leaves them out, so that the text is paid for once.
-    paid: usize,
-}
+    pub(in crate::model) paid: usize,
 }
 
 /// What one page's shapes need to know of the page.
-struct PageFacts<'a> {
+pub(in crate::model) struct PageFacts<'a> {
     /// The page's place among the drawing's pages, from 0 (the connectors to route name it).
-    position: u32,
-    layout: pages::Layout,
+    pub(in crate::model) position: u32,
+    pub(in crate::model) layout: pages::Layout,
     /// The page has more than one layer, so that each shape names its own.
-    layered: bool,
+    pub(in crate::model) layered: bool,
     /// Shapes on a hidden sole layer carry its visibility because the page has no layer row.
-    hidden_sole_layer: bool,
+    pub(in crate::model) hidden_sole_layer: bool,
     /// The page's `shadow="1"`.
-    shadow: bool,
+    pub(in crate::model) shadow: bool,
     /// The `def` values of the page, which `image=def(n)` names (S-R3).
-    defs: &'a [String],
+    pub(in crate::model) defs: &'a [String],
     /// What the text of the page's shapes needs.
-    text: TextFacts<'a>,
+    pub(in crate::model) text: TextFacts<'a>,
 }
 
 /// What the text and data of a page's shapes need to know of the page: its cells, for the ancestors a placeholder looks through, the file's `vars`, the page's name and place, and
 /// whether its model has `math` on.
-struct TextFacts<'a> {
-    graph: &'a Graph,
-    vars: &'a [(String, String)],
+pub(in crate::model) struct TextFacts<'a> {
+    pub(in crate::model) graph: &'a Graph,
+    pub(in crate::model) vars: &'a [(String, String)],
     /// The page's name in the drawing.
-    name: &'a str,
+    pub(in crate::model) name: &'a str,
     /// The page's place among the pages, from 1: what `%pagenumber%` shows.
-    number: usize,
+    pub(in crate::model) number: usize,
     /// How many pages the drawing has so far: what `%pagecount%` shows until the last page is read.
-    count: usize,
-    math: bool,
+    pub(in crate::model) count: usize,
+    pub(in crate::model) math: bool,
     /// The page's `id` in the drawing.
-    page_id: u32,
-}
-
-/// A shape on its way to being made: what a stub of a later task may add to (its text, a picture) before it is put together.
-    props: data::Props,
-}
-struct Approx {
-    other: u64,
-    count: u64,
-    fn add(&mut self, name: &str) {
-    fn top_libraries(&self, room: usize) -> Vec<(String, u64)> {
-    fn top(&self, room: usize) -> Vec<String> {
+    pub(in crate::model) page_id: u32,
 }
 
 impl Builder {
@@ -173,7 +114,8 @@ impl Builder {
             approx: Approx::default(),
             drawn: Approx::default(),
             pictures: images::State::default(),
-            effects: [0; 4],
+            effects: [0; 5],
+            unkept_borders: 0,
             label: String::new(),
             stencils: stencil::Stencils::default(),
             lookups: lookup::Lookups::default(),
@@ -198,7 +140,7 @@ impl Builder {
     ///
     /// # Errors
     /// The sheet is past a limit of the model.
-    pub(super) fn let_go(&mut self, sheet: &mut Sheet, charged: usize, moved: bool) -> Result<(), DrawioError> {
+    pub(crate) fn let_go(&mut self, sheet: &mut Sheet, charged: usize, moved: bool) -> Result<(), DrawioError> {
         let Some(gone) = self.let_go.as_mut() else { return Ok(()) };
         sheet.check_limits().map_err(past_limits)?;
         let mut kept = Cells::default();
@@ -215,7 +157,7 @@ impl Builder {
         Ok(())
     }
 
-    fn forms(&mut self) -> Forms<'_> {
+    pub(in crate::model) fn forms(&mut self) -> Forms<'_> {
         Forms::new(&mut self.parsed, &mut self.tally)
     }
 
@@ -231,7 +173,7 @@ impl Builder {
     }
 
     /// Puts what a shape waits for the last page to give (a page's name for a link, the count of pages) in the list, held to the memory of the model.
-    fn wait_for(&mut self, page: u32, shape: u32, what: fixups::What) -> Result<(), DrawioError> {
+    pub(in crate::model) fn wait_for(&mut self, page: u32, shape: u32, what: fixups::What) -> Result<(), DrawioError> {
         self.tally.charge(fixups::bytes(&what))?;
         self.fixups.push(fixups::Fixup { page, shape, what });
         Ok(())
@@ -262,9 +204,10 @@ impl Builder {
         }
         self.tally.charge(cost::page(name.len()))?;
         self.note_page(&source.id, &name)?;
-        let walk = self.walk(reading, graph)?;
+        let of_layers = self.layer_rows(reading, graph)?;
+        let walk = self.walk(reading, graph, &of_layers.of_cells)?;
         self.pictures.start_page(walk.ids);
-        let plan = self.plan_layers(reading, graph)?;
+        let plan = self.plan_layers(reading, graph, &of_layers.firsts)?;
         let text = TextFacts {
             graph,
             vars: &file.vars,
@@ -286,6 +229,7 @@ impl Builder {
         let (top, connects) = self.build(reading, graph, &walk, &mut facts, &source.settings)?;
         self.page_level(reading, page_id, &source.id, &source.settings)?;
         let own = data::page(self, reading, graph)?;
+        let own = layers::rows::add(self, reading, graph, &of_layers.firsts, plan.section.as_deref(), own)?;
         let Some(slot) = at.and_then(|at| doc.pages.get_mut(at)) else { return Ok(()) };
         let page = Arc::make_mut(slot);
         let mut sheet = pages::page_sheet(&page.sheet, &facts.layout);
@@ -325,8 +269,8 @@ impl Builder {
         facts.layout = pages::layout(settings, &edges.bounds);
         // A label can extend the grid to the left or down. Only page-frame pins already built need moving:
         // vertices below use the final layout, and a group's members keep their local coordinates.
-        let shift_x = (initial.origin.x - facts.layout.origin.x) / crate::geom::PX_PER_IN;
-        let shift_y = facts.layout.height - initial.height + (facts.layout.origin.y - initial.origin.y) / crate::geom::PX_PER_IN;
+        let shift_x = (initial.origin.x - facts.layout.origin.x) / crate::read::geom::PX_PER_IN;
+        let shift_y = facts.layout.height - initial.height + (facts.layout.origin.y - initial.origin.y) / crate::read::geom::PX_PER_IN;
         for id in walk.order.iter().rev() {
             reading.charge(crate::report::Unit::ModelCells, 1)?;
             let Some(cell) = graph.cell(*id) else { continue };
@@ -342,7 +286,11 @@ impl Builder {
                         place.group.checked_sub(1).and_then(|g| walk.places.get(g as usize)).map(|g| Frame { rect: g.rect, rotation: g.rotation });
                     let connectors = graph.children(*id).iter().any(|k| graph.cell(*k).is_some_and(|c| c.role == Role::Connector));
                     let added = edges.take_added(i);
-                    let input = shapes::Input { cell, cid: *id, style, paints: *paints, place: *place, parent, members, connectors, added };
+                    let front = walk.fronts.get(&i);
+                    let words = front.and_then(|front| graph.cell(front.cell));
+                    let paints = front.map_or(*paints, |front| front.paints);
+                    let input =
+                        shapes::Input { cell, words, cid: *id, style, paints, place: *place, parent, members, connectors, added, figure: None };
                     let shape = self.make_shape(reading, input, facts)?;
                     if let Some(slot) = built.get_mut(i) {
                         *slot = Some(shape);
@@ -367,13 +315,13 @@ impl Builder {
         Ok((top, edges.connects))
     }
 
-    /// What a page holds besides its cells that a later task reads: its colour or picture behind. Its own data (the root cell's wrapper) is [`data::page`]'s.
+    /// What a page holds besides its cells, which [`images::page`] reads: its colour or picture behind. Its own data (the root cell's wrapper) is [`data::page`]'s.
     fn page_level(&mut self, reading: &mut Reading<'_>, page_id: u32, source_id: &str, settings: &PageSettings) -> Result<(), DrawioError> {
         images::page(self, reading, page_id, source_id, settings)
     }
 
     /// Notes a collapsed container that opens expanded.
-    pub(super) fn note_expanded(&self, reading: &mut Reading<'_>, cell: &crate::cells::Cell) {
+    pub(crate) fn note_expanded(&self, reading: &mut Reading<'_>, cell: &crate::read::cells::Cell) {
         let label = &self.label;
         reading.note_lazy(warn::CONTAINER_EXPANDED, || page_case(label, &cell.id));
     }
@@ -393,15 +341,17 @@ impl Builder {
         let waiting = std::mem::take(&mut self.fixups);
         fixups::apply(doc, &waiting, &self.page_names, reading)?;
         images::finish(&mut self, doc, reading)?;
-        let Builder { styles, approx, drawn, effects, tally, let_go, .. } = self;
+        let Builder { styles, approx, drawn, effects, unkept_borders, tally, let_go, .. } = self;
         styles.finish(reading)?;
+        note_counted(reading, crate::style::warn::STYLE_KEYS_IGNORED, unkept_borders, vec![format!("labelBorderColor {unkept_borders}")]);
         let room = TOP_NAMED.min(reading.limits.max_cases);
         note_counted(reading, warn::LIBRARY_SHAPE_DRAWN, drawn.count, drawn.top(room));
         note_counted(reading, warn::SHAPE_APPROXIMATED, approx.count, approx.top(room));
         if approx.count > 0 {
             reading.report.warnings.entry(warn::SHAPE_APPROXIMATED).or_default().parts = approx.top_libraries(MOST_LIBRARIES_NAMED);
         }
-        let mut effect_cases: Vec<(&str, u64)> = ["glass", "sketch", "comic", "rough"].into_iter().zip(effects).filter(|(_, n)| *n > 0).collect();
+        let mut effect_cases: Vec<(&str, u64)> =
+            ["glass", "sketch", "comic", "rough", "opacity"].into_iter().zip(effects).filter(|(_, n)| *n > 0).collect();
         effect_cases.shared_sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(b.0)));
         note_counted(
             reading,
@@ -417,6 +367,7 @@ impl Builder {
 /// The refusal of a drawing past a limit of the model (`Document::check_limits`).
 pub(crate) fn past_limits(e: DocError) -> DrawioError {
     DrawioError::too_complex(format!("The drawing is past a limit of the model: {e}."))
+}
 
 /// Adds `count` to the warning `class` of the report with `cases` among its cases, as many as there is room for.
 fn note_counted(reading: &mut Reading<'_>, class: &'static str, count: u64, cases: Vec<String>) {
@@ -431,11 +382,13 @@ fn note_counted(reading: &mut Reading<'_>, class: &'static str, count: u64, case
             noted.cases.push(case);
         }
     }
+}
+
 /// The members a cell holds, taken from the shapes already made: its children that are shapes, in order, and the shapes of a child that is neither vertex nor edge, which is drawn
 /// as nothing and hands its own to its parent where it stood.
 fn take_members(
     graph: &Graph,
-    id: crate::cells::CellId,
+    id: crate::read::cells::CellId,
     built: &mut [Option<Arc<diacraft_doc::Shape>>],
     spliced: &mut HashMap<usize, Vec<Arc<diacraft_doc::Shape>>>,
 ) -> Vec<Arc<diacraft_doc::Shape>> {

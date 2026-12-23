@@ -1,11 +1,19 @@
+use diacraft_container::xml::El;
+
+use super::Check;
+
+use crate::model::cost::element_bytes;
+use crate::model::decode::tests::{HUGE, document_of, part, part_bytes};
+use crate::model::vocab::el;
+use crate::model::{Budget, CodecError, DecodeNote, MemBlobs};
 
 /// What a check of the page `tree` and the master `master` costs a budget with everything to spend: its items and its bytes.
 fn cost_of_check(document: &El, page: &El, master: &El) -> (u64, u64) {
     let (mut budget, mut notes) = (Budget::new(HUGE, HUGE, HUGE), Vec::new());
     let blobs = MemBlobs::new();
     let mut check = Check::begin(document, &blobs, &mut budget, &mut notes).unwrap();
-    check.page(page, 1).unwrap();
-    check.master(master, 2).unwrap();
+    check.page_bytes(&part_bytes(page), 1).unwrap();
+    check.master_bytes(&part_bytes(master), 2).unwrap();
     check.finish().unwrap();
     (HUGE - budget.items, HUGE - budget.bytes)
 }
@@ -20,8 +28,8 @@ fn a_check_reads_each_page_and_master_charges_the_budget_for_it_and_refuses_what
         let (mut budget, mut notes) = (Budget::new(items, bytes, HUGE), Vec::new());
         let blobs = MemBlobs::new();
         let mut check = Check::begin(&document, &blobs, &mut budget, &mut notes)?;
-        check.page(&page, 1)?;
-        check.master(&master, 2)?;
+        check.page_bytes(&part_bytes(&page), 1)?;
+        check.master_bytes(&part_bytes(&master), 2)?;
         check.finish()
     };
     assert_eq!(attempt(items, bytes), Ok(()), "what it costs is enough");
@@ -35,7 +43,7 @@ fn a_check_reads_each_page_and_master_charges_the_budget_for_it_and_refuses_what
         {
             let mut check = Check::begin(&document, &blobs, &mut budget, &mut notes).unwrap();
             if with_page {
-                check.page(&page, 1).unwrap();
+                check.page_bytes(&part_bytes(&page), 1).unwrap();
             }
         }
         HUGE - budget.bytes
@@ -53,7 +61,7 @@ fn what_a_check_lost_is_counted_by_the_end_as_an_item_and_a_note_and_is_refused_
         let (mut budget, mut notes) = (Budget::new(items, HUGE, HUGE), Vec::new());
         let blobs = MemBlobs::new();
         let mut check = Check::begin(&document, &blobs, &mut budget, &mut notes)?;
-        check.page(&page, 1)?;
+        check.page_bytes(&part_bytes(&page), 1)?;
         check.finish()?;
         Ok::<_, CodecError>(notes)
     };
@@ -64,7 +72,7 @@ fn what_a_check_lost_is_counted_by_the_end_as_an_item_and_a_note_and_is_refused_
         let (mut budget, mut notes) = (Budget::new(HUGE, HUGE, HUGE), Vec::new());
         let blobs = MemBlobs::new();
         let mut check = Check::begin(&document, &blobs, &mut budget, &mut notes).unwrap();
-        check.page(&page, 1).unwrap();
+        check.page_bytes(&part_bytes(&page), 1).unwrap();
         if end {
             check.finish().unwrap();
         } else {

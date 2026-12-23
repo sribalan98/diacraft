@@ -2,13 +2,14 @@
 //! `enabled` check and a `run` function. Menus, the CLI, the control channel and the MCP server all
 //! reach the same registry through [`crate::Session::execute`].
 //!
-//! A module per area declares its commands with the [`cmd!`] macro in a `specs()` function;
+//! A module per area declares its commands with the `cmd!` macro in a `specs()` function;
 //! [`command_specs`] puts them together.
 
-use std::borrow::Cow;
-
-use serde::Serialize;
-use serde_json::{Map, Value};
+#[macro_use]
+mod cmd_macro {
+    /// Declares a [`CommandSpec`](crate::cmd::CommandSpec): `cmd!("id", "Label", ["Menu", "Submenu"], Some("Cmd+K"), "params doc", enabled, run)`.
+    /// `cmd!(query …)` is for a command that is not journaled: it reads, or changes only the person's settings (`comment.author`, `theme.apply_to_new_shapes`), and never the drawing.
+    /// The label is a literal or a constant (`clipboard::COPY_DRAWIO_LABEL`), and so is the params doc, which may be a `concat!` of literals.
     macro_rules! cmd {
         ($id:literal, $label:expr, [$($menu:literal),*], $shortcut:expr, $params:expr, $enabled:expr, $run:expr) => {
             $crate::cmd::CommandSpec {
@@ -35,114 +36,122 @@ use serde_json::{Map, Value};
             }
         };
     }
+}
 
-mod actions;
 mod alt_text;
 mod app;
-mod arrange;
-mod autoalign;
 mod autoconnect;
-mod batch;
-mod behavior;
-mod callout;
-mod change_shape;
 mod clipboard;
-pub use clipboard::{COPY_DRAWIO_LABEL, COPY_EXCALIDRAW_LABEL, COPY_PAGE_EXCALIDRAW_LABEL};
 mod comment;
 mod compare;
-mod conn_points;
 mod connector;
-mod container;
-mod control;
-mod data_graphic;
-mod data_graphic_definitions;
-mod data_graphic_fields;
-mod data_graphic_json;
-mod data_link;
-mod data_linking;
-mod data_refresh;
-mod dictionary;
-mod distribute;
-mod documents;
-mod draw_tools;
-mod edit;
-mod edit_points;
-mod effects;
-mod file;
-mod find;
+mod containers;
+mod data;
+mod diagrams;
+mod drawing;
+pub(crate) mod file;
 mod format;
-mod garden;
-mod group;
-mod group_drop;
-mod hand_drawn;
-mod help;
 mod insert;
-mod language;
-mod layer;
-mod list;
-pub(crate) mod locked;
-mod master_add;
-mod master_window;
-mod masters;
-mod my_shapes;
-mod next_shape;
-mod orgchart;
 mod page;
 mod page_decor;
-mod page_setup;
-mod panel;
 mod params;
-mod path;
-mod placement;
-mod print;
-pub use print::print_snapshot;
-mod process;
-mod proofing;
-pub(crate) mod properties;
-mod protect;
-mod protection;
-mod relayout;
-mod rename;
-mod report;
 mod routing;
-mod ruler_grid;
-mod sample;
-mod schedule;
-mod select;
 mod shape;
-mod shape_effects;
-mod shapedata;
-mod shapedata_sets;
-mod shapeops;
 mod sheet;
 mod sheet_rows;
-mod snap_params;
-mod snapping;
-mod spelling;
-mod stencil_copy;
-mod stencil_edit;
 mod stencils;
-mod swimlane;
 mod template;
-mod text_box;
+mod text;
 mod theme;
-mod window;
 
 pub use batch::MAX_BATCH_STEPS;
+pub use clipboard::{COPY_DRAWIO_LABEL, COPY_EXCALIDRAW_LABEL, COPY_PAGE_EXCALIDRAW_LABEL};
+pub use data::file_work::FileWork;
+pub use data::files_read::FilesRead;
+pub use print::print_snapshot;
+pub use stencils::Arrived;
+
+use std::borrow::Cow;
+
+use serde::Serialize;
+use serde_json::{Map, Value, json};
 
 use crate::Session;
 use crate::error::{EngineError, Result, bad, failed, internal, shown, shown_panic};
 use crate::guard;
-
-/// Declares a [`CommandSpec`]: `cmd!("id", "Label", ["Menu", "Submenu"], Some("Cmd+K"), "params doc", enabled, run)`.
-/// `cmd!(query …)` is for a command that only reads: it is not journaled. The label is a literal or a constant (`clipboard::COPY_DRAWIO_LABEL`), and so is the params doc, which
-/// may be a `concat!` of literals.
+use app::batch;
+use app::edit;
+use app::help;
+use app::window;
+use containers::callout;
+use containers::container;
+use containers::list;
+use containers::swimlane;
+use data::data_graphic;
+use data::data_graphic_definitions;
+use data::data_graphic_fields;
+use data::data_graphic_json;
+use data::data_link;
+use data::data_linking;
+use data::data_refresh;
+pub(crate) use data::files_read::ReadHalf;
+use data::shapedata;
+use data::shapedata_sets;
+use diagrams::garden;
+use diagrams::orgchart;
+use diagrams::panel;
+use diagrams::process;
+use diagrams::relayout;
+use diagrams::schedule;
+use drawing::conn_points;
+use drawing::control;
+use drawing::draw_tools;
+use drawing::edit_points;
+use drawing::hand_drawn;
+use drawing::path;
+use drawing::shapeops;
+use file::documents;
+use file::print;
+use file::report;
+use file::sample;
 pub(crate) use file::save_as_allows;
-#[cfg(kani)]
-pub(crate) use file::{SavePath, Target, Why, odg_variant_of_extension, save_path, save_peak};
-pub use stencils::Arrived;
+use format::effects;
+use format::next_shape;
+use format::shape_effects;
+use page::layer;
+use page::page_setup;
+use page::ruler_grid;
+use page::snap_params;
+use page::snapping;
+use shape::actions;
+use shape::arrange;
+use shape::autoalign;
+use shape::behavior;
+use shape::change_shape;
+use shape::distribute;
+use shape::group;
+use shape::group::members;
+use shape::group_drop;
+pub(crate) use shape::locked;
+use shape::placement;
+pub(crate) use shape::properties;
+use shape::protect;
+use shape::protection;
+use shape::rename;
+use shape::select;
+use stencils::master_add;
+use stencils::master_window;
+use stencils::masters;
+use stencils::my_shapes;
 pub(crate) use stencils::reopen_file as reopen_stencil_file;
-
+use stencils::stencil_copy;
+use stencils::stencil_edit;
+use text::dictionary;
+use text::find;
+use text::language;
+use text::proofing;
+use text::spelling;
+use text::text_box;
 
 /// Everything about one command.
 pub struct CommandSpec {
@@ -183,6 +192,7 @@ pub type Run = fn(&mut Session, &Value) -> Result<Value>;
 
 /// Whether a command can run now: `Err` carries the reason it cannot.
 pub type Enabled = fn(&Session) -> std::result::Result<(), String>;
+
 impl CommandSpec {
     /// This command as `session` sees it now. Every menu refresh and `engine.commands` call asks this of
     /// every command, so an `enabled` that panics (a bug) must not take the caller down: the command is
@@ -212,7 +222,7 @@ pub fn always(_: &Session) -> std::result::Result<(), String> {
 }
 
 /// A document is open.
-pub fn has_document(s: &Session) -> std::result::Result<(), String> {
+fn has_document(s: &Session) -> std::result::Result<(), String> {
     s.document().map(|_| ()).ok_or_else(|| "no document open".to_owned())
 }
 
@@ -227,7 +237,7 @@ pub fn can_undo(s: &Session) -> std::result::Result<(), String> {
 }
 
 /// A document is open and has a step to redo.
-pub fn can_redo(s: &Session) -> std::result::Result<(), String> {
+fn can_redo(s: &Session) -> std::result::Result<(), String> {
     has_document(s)?;
     match s.history() {
         Some(h) if h.redo_len() > 0 => Ok(()),
@@ -239,6 +249,7 @@ pub fn can_redo(s: &Session) -> std::result::Result<(), String> {
 // ---------- the registry ----------
 
 /// Every command, in the order a menu or palette lists them.
+#[expect(clippy::too_many_lines, reason = "command table")]
 pub fn command_specs() -> &'static [CommandSpec] {
     static SPECS: std::sync::OnceLock<Vec<CommandSpec>> = std::sync::OnceLock::new();
     SPECS.get_or_init(|| {
@@ -290,6 +301,7 @@ pub fn command_specs() -> &'static [CommandSpec] {
         specs.extend(shape_effects::specs());
         specs.extend(clipboard::specs());
         specs.extend(group::specs());
+        specs.extend(members::specs());
         specs.extend(change_shape::specs());
         specs.extend(layer::specs());
         specs.extend(list::specs());
@@ -433,9 +445,41 @@ pub(crate) fn required_text<'a>(p: &'a Value, key: &str, cmd: &str) -> Result<&'
     optional_text(p, key, cmd)?.ok_or_else(|| bad(cmd, format!("missing `{key}`")))
 }
 
+/// The answer of a View setting: whether it is on, and what the drawing holds (`null` for nothing).
+pub(crate) fn view_setting(
+    s: &mut Session,
+    id: &str,
+    on: fn(&diacraft_doc::Document) -> bool,
+    held: fn(&diacraft_doc::Document) -> Option<bool>,
+) -> Result<Value> {
+    let doc = s.document_or(id)?;
+    Ok(json!({ "on": on(doc), "held": held(doc) }))
+}
+
+/// Turns a View setting of the drawing on or off -> its answer as [`view_setting`] has it, in no undo step; nothing changes when it is as asked.
+pub(crate) fn set_view_setting(
+    s: &mut Session,
+    p: &Value,
+    id: &str,
+    on: fn(&diacraft_doc::Document) -> bool,
+    held: fn(&diacraft_doc::Document) -> Option<bool>,
+    set: fn(&mut diacraft_doc::Document, bool) -> std::result::Result<bool, &'static str>,
+) -> Result<Value> {
+    let value = params::optional_bool(p, "on", id)?.ok_or_else(|| bad(id, "missing `on`"))?;
+    s.edit_view(id, |doc| {
+        let changed = set(doc, value).map_err(|words| failed(id, words))?;
+        Ok((json!({ "on": on(doc), "held": held(doc) }), changed))
+    })
+}
+
+/// Refuses `cmd`, which writes to the person's files, inside a batch or other undo group: a later step that failed could not take the file back.
+pub(crate) fn refuse_in_group(s: &Session, cmd: &str) -> Result<()> {
     if s.in_group() {
         return Err(failed(cmd, format!("`{cmd}` cannot run inside a batch or other undo group")));
     }
+    Ok(())
+}
+
 /// The whole number `p` gives for `key`, which it must give, from 0 to `u32::MAX`.
 pub(crate) fn required_u32(p: &Value, key: &str, cmd: &str) -> Result<u32> {
     match p.get(key) {
@@ -470,3 +514,12 @@ pub(crate) fn from_doc(cmd: &str, error: diacraft_doc::DocError) -> EngineError 
         | DocError::EvaluationEdit => failed(cmd, error.to_string()),
     }
 }
+
+/// Whether `path` is the place of a file of My Shapes, which the session's store keeps, and not a path of the disk.
+pub(crate) fn is_my_shapes_file(path: &std::path::Path) -> bool {
+    my_shapes::place::name_of(path).is_some()
+}
+
+#[cfg(kani)]
+#[path = "../../../kani-tests/crates/engine/src/cmd/kani_proofs.rs"]
+mod kani_proofs;

@@ -1,13 +1,19 @@
 //! The vectors for the plain shapes, pages, master pages and layers, the reader's side (for frames).
-//! Custom shapes, glue, connectors, groups and objects are; here they are
+//! Custom shapes, glue, connectors, groups and objects are another file's tests; here they are
 //! numbered and kept (V7 numbers a group without modelling it).
+
+mod pictures;
 
 use std::sync::Arc;
 
 use diacraft_doc::{ShapeType, TextPart};
 use diacraft_odg::{Limits, read};
+use diacraft_testkit_base::base64::base64;
 
-use crate::drawing::{Drawing, as_text, cell, close, cm, formula, num, odf, only, page, row_cell, row_type, rows, settings, shape, text, unit};
+use crate::support::drawing::{
+    Drawing, as_text, cell, close, cm, formula, num, odf, odf_text, only, page, row_cell, row_type, rows, settings, shape, text, unit,
+};
+
 /// One term of a transform as the test applies it to a point, in centimetres on the y-down page: the rotate, translate and scale.
 #[derive(Clone, Copy)]
 enum Term {
@@ -16,10 +22,9 @@ enum Term {
     Scale(f64),
 }
 
-
 #[test]
 fn odg_shapes_frame_and_the_y_flip_against_page_height() {
-    // V1 names a custom shape; its frame rule is every 2-D shape's, so a rectangle carries it here and repeats it for custom
+    // V1 names a custom shape; its frame rule is every 2-D shape's, so a rectangle carries it here and the tests of custom shapes repeat it for custom
     // shapes.
     let (doc, _) = Drawing::a4().page(r#"<draw:rect svg:x="2cm" svg:y="3cm" svg:width="4cm" svg:height="2.5cm"/>"#).read();
     let s = only(&doc);
@@ -211,7 +216,7 @@ fn a_subpath_of_more_rows_than_a_section_holds_is_too_complex() {
 
 #[test]
 fn odg_shapes_a_transform_of_more_terms_than_are_read_is_unreadable() {
-    // `read/shapes.rs` MOST_TERMS: 64 terms are read; real transforms hold two.
+    // `read/elements/shapes.rs` MOST_TERMS: 64 terms are read; real transforms hold two.
     let terms = |n: usize| vec!["translate (0.5cm 0cm)"; n].join(" ");
     let (doc, report) = Drawing::a4()
         .page(&format!(
@@ -338,7 +343,8 @@ fn odg_shapes_layers_but_not_libreoffice_s_five() {
     let p = page(&doc, 0);
     let layers = p.sheet.section(&diacraft_doc::SectionKey::new("Layer", None)).expect("a layer section");
     assert_eq!(layers.rows.len(), 1);
-    let at = |name: &str| crate::drawing::cell_at(&p.sheet, &diacraft_doc::CellAddr::in_row("Layer", None, diacraft_doc::RowKey::Ix(0), name));
+    let at =
+        |name: &str| crate::support::drawing::cell_at(&p.sheet, &diacraft_doc::CellAddr::in_row("Layer", None, diacraft_doc::RowKey::Ix(0), name));
     assert_eq!(text(at("Name")), "Notes");
     assert_eq!(text(at("NameUniv")), "Notes");
     assert_eq!(text(at("Visible")), "0");
@@ -688,7 +694,7 @@ fn a_prefix_bound_on_one_element_is_not_bound_on_its_siblings() {
 
 #[test]
 fn a_kept_element_is_charged_for_every_element_attribute_and_text_node_it_holds() {
-    // A hyperlink wrapper kept whole: three items for each element, two for each attribute and two for each text node.
+    // A hyperlink round no shape, kept whole: three items for each element, two for each attribute and two for each text node.
     let children: String = (0..1_000).map(|k| format!(r#"<draw:equation draw:name="f{k}"/><draw:handle>t</draw:handle>"#)).collect();
     let page_of = |inner: &str| format!(r#"<draw:a svg:width="1cm" svg:height="1cm">{inner}</draw:a>"#);
     let items = |inner: &str, most: usize| {
@@ -728,8 +734,8 @@ fn a_frame_holding_an_object_is_an_object_whatever_else_it_holds_and_a_scene_is_
 
 #[test]
 fn a_diacraft_line_written_by_the_spec_s_rules_reads_back_to_its_rows() {
-    // A line from (3 cm, 5 cm) to (9 cm, 8 cm) up the page, with the 1-D cells and rows `connector.add` writes
-    // Written as R24 says (its ends into `svg:x1` to `svg:y2`, y flipped against the page's height),
+    // A line from (3 cm, 5 cm) to (9 cm, 8 cm) up the page, with the 1-D cells and rows `connector.add` writes,
+    // written as R24 says (its ends into `svg:x1` to `svg:y2`, y flipped against the page's height),
     // reads back to the same formulas and values; only the `U`s differ, which the rebuild test ignores.
     let (bx, by, ex, ey) = (cm(3.0), cm(5.0), cm(9.0), cm(8.0));
     let page_height = cm(29.7);
@@ -806,14 +812,12 @@ fn odg_shapes_pictures_by_their_signature_href_spelling_inline_data_and_budget()
         assert_eq!(media.content_type.as_ref(), expected, "{name}");
         assert_eq!(media.part.as_ref(), format!("Pictures/{name}"));
     }
-    // A percent-encoded href, and one with a raw space.
-    // An entry whose name holds a literal %: the href as written.
-    // Inline data, base64.
-    // Missing, and past the budget.
-    // The media budget is charged once for each part, whatever the number of frames that name it, and they share its bytes: two frames of
-    // one 6-byte part and a 3-byte part fit a budget of 9; a third part of 6 bytes does not, and no picture is left out of a model that is to hold the
-    // package's entries: the read is refused, in the class of the budget of pictures, where it left the picture out and went on.
-    // Inline data past the budget is refused by its length before it is decoded.
+    pictures::a_percent_encoded_href_and_one_with_a_raw_space();
+    pictures::an_entry_name_with_a_literal_percent_uses_the_href_as_written();
+    pictures::inline_data_is_base64();
+    pictures::missing_pictures_and_past_the_budget();
+    pictures::the_media_budget_is_charged_once_for_each_part_and_frames_share_its_bytes();
+    pictures::inline_data_past_the_budget_is_refused_before_decoding();
 }
 
 #[test]
@@ -882,7 +886,7 @@ fn odg_shapes_kept_children_of_a_modelled_shape_by_kind() {
     assert_eq!((report.kept("glue_point"), report.kept("event_listeners"), report.kept("image_map"), report.kept("shape_text_node")), (1, 1, 1, 1));
     assert_eq!(odf(shape(&doc, 0, 0)).kept.len(), 4);
     assert_eq!(report.kept("text_box_child"), 1);
-    assert_eq!(odf(shape(&doc, 0, 1)).kept.len(), 1);
+    assert_eq!((odf_text(shape(&doc, 0, 1)).kept.len(), odf(shape(&doc, 0, 1)).kept.len()), (1, 0), "a box's child is its text's own");
     // White space between children is no text node to keep; a text box inside a shape that is no frame is a child like any other; and
     // a text box's paragraphs are its text, whatever else it holds.
     let (doc, report) = Drawing::a4()
@@ -907,7 +911,7 @@ fn odg_shapes_kept_children_of_a_modelled_shape_by_kind() {
 
 #[test]
 fn odg_shapes_a_frame_shows_the_first_child_diacraft_supports_and_keeps_the_rest() {
-    // A picture DiaCraft does not hold, then a PNG, drew a placeholder, and the PNG was neither shown nor kept.
+    // A picture DiaCraft does not hold, then a PNG, draws no placeholder: the PNG is shown and kept.
     let frame = |children: &str| format!(r#"<draw:frame svg:width="1cm" svg:height="1cm">{children}</draw:frame>"#);
     let image = |name: &str| format!(r#"<draw:image xlink:href="Pictures/{name}"/>"#);
     let read_frame = |children: &str| {
@@ -956,27 +960,10 @@ fn odg_shapes_a_frame_shows_the_first_child_diacraft_supports_and_keeps_the_rest
     emf[40..44].copy_from_slice(b" EMF");
     let inline = format!(
         r#"<draw:image><office:binary-data>{}</office:binary-data></draw:image><draw:image><office:binary-data>iVBORw==</office:binary-data></draw:image>"#,
-        base64_of(&emf)
+        base64(&emf)
     );
     let (doc, _) = read_frame(&inline);
     assert_eq!(only(&doc).foreign.as_ref().and_then(|f| f.picture.as_ref()).map(|p| p.bytes.len()), Some(48), "the EMF");
-}
-
-/// Base64 of `bytes` (RFC 4648), for inline pictures built here.
-fn base64_of(bytes: &[u8]) -> String {
-    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut out = String::new();
-    for chunk in bytes.chunks(3) {
-        let n = chunk.iter().enumerate().fold(0u32, |n, (i, b)| n | (u32::from(*b) << (16 - 8 * i)));
-        for k in 0..4 {
-            if k <= chunk.len() {
-                out.push(char::from(ALPHABET[((n >> (18 - 6 * k)) & 63) as usize]));
-            } else {
-                out.push('=');
-            }
-        }
-    }
-    out
 }
 
 #[test]
@@ -995,23 +982,21 @@ fn odg_shapes_a_text_frame_has_the_rectangle_so_its_style_draws() {
 }
 
 #[test]
-fn shapes_kept_inside_kept_shapes_are_counted_too() {
-    // With the one kind still kept whole (a hyperlink wrapper) in place of a group: a wrapper holding a rectangle and a
-    // group of a custom shape and a connector, then a custom shape. The five shapes of the wrapper are kept shapes, counted by their kind;
-    // the custom shape after it is modelled.
+fn shapes_inside_a_hyperlink_are_shapes_of_the_page_it_stands_in() {
+    // A hyperlink round a rectangle and a group of a custom shape and a connector, then a custom shape: the hyperlink is no shape, and takes no number.
     let (doc, report) = Drawing::a4()
         .page(r#"<draw:a xlink:href="u"><draw:rect/><draw:g><draw:custom-shape/><draw:connector/></draw:g></draw:a><draw:custom-shape/>"#)
         .read();
-    assert_eq!(report.index.page(0).map(|p| p.kept().len()), Some(5));
-    assert_eq!(page(&doc, 0).shapes.len(), 1);
-    assert_eq!(report.stats.kept_shapes, 5);
+    assert_eq!(report.index.page(0).map(|p| (p.modelled(), p.kept().len(), p.elements())), Some((5, 0, 5)));
+    let shapes: Vec<(u32, usize)> = page(&doc, 0).shapes.iter().map(|s| (s.id, s.children.len())).collect();
+    assert_eq!(shapes, [(1, 0), (2, 2), (5, 0)], "the rectangle, the group of two and the custom shape");
     assert_eq!(
         (report.kept("hyperlink_wrapper"), report.kept("group"), report.kept("custom_shape"), report.kept("connector"), report.kept("nested_shape")),
-        (1, 1, 1, 1, 1)
+        (1, 0, 0, 0, 0)
     );
-    // A page's child that is no shape is no kept shape.
+    // A page's child that is no shape is counted as one.
     let mut d = Drawing::a4();
     d.ns.push_str(r#" xmlns:x="urn:example:unknown""#);
     let (_, report) = d.page("<x:other/>").read();
-    assert_eq!((report.stats.kept_shapes, report.kept("page_child")), (0, 1));
+    assert_eq!(report.kept("page_child"), 1);
 }

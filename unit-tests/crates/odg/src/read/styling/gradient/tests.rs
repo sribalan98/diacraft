@@ -16,6 +16,7 @@ fn def(layout: Layout) -> Definition {
 }
 
 fn rows(s: &StandIn) -> Vec<(String, f64)> {
+    s.stops.iter().map(|(c, at)| (crate::read::values::units::hex(*c), *at)).collect()
 }
 
 fn row(c: &str, at: f64) -> (String, f64) {
@@ -80,6 +81,11 @@ fn a_centre_is_taken_to_the_nearest_origin_and_its_places_to_the_writers_scale()
         [7, 6, 2, 1]
     );
     assert_eq!(
+        [at(Layout::Rectangular, 0.0, 0.0), at(Layout::Square, 100.0, 0.0), at(Layout::Rectangular, 0.0, 100.0), at(Layout::Square, 100.0, 100.0)],
+        [12, 11, 9, 8]
+    );
+    assert_eq!(
+        [at(Layout::Ellipsoid, 50.0, 100.0), at(Layout::Ellipsoid, 50.0, 0.0), at(Layout::Rectangular, 50.0, 100.0), at(Layout::Square, 50.0, 0.0)],
         [4, 5, 4, 5]
     );
     assert_eq!(

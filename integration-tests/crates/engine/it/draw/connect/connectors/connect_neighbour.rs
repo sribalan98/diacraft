@@ -6,7 +6,7 @@ use diacraft_engine::draw::route::Dir;
 use diacraft_engine::draw::{neighbour, shape_corners};
 use serde_json::json;
 
-use crate::edit::{doc, drop_shape};
+use crate::draw::shapes::edit::{doc, drop_shape};
 use crate::{blank_session, check_session, run, snapshot};
 
 fn near(a: f64, b: f64) -> bool {
@@ -85,7 +85,7 @@ fn a_connector_is_no_neighbour_and_a_group_with_no_connection_point_is_one() {
     // A group has no connection point, and a connector is glued to the whole of it: it is the neighbour, being nearer than b.
     let near_one = drop_shape(&mut s, "legacy.rectangle", 5.0, 4.0);
     let far_one = drop_shape(&mut s, "legacy.ellipse", 5.2, 4.0);
-    let group = run(&mut s, "shape.group", json!({"ids": [near_one, far_one]}))["id"].as_u64().unwrap() as u32;
+    let group = u32::try_from(run(&mut s, "shape.group", json!({"ids": [near_one, far_one]}))["id"].as_u64().unwrap()).unwrap();
     assert_eq!(neighbour(doc(&s), 1, a, Dir::Right), Some(group), "the group between them is the nearest shape a connector can be glued to");
 }
 
@@ -107,7 +107,7 @@ fn nothing_is_a_neighbour_of_a_shape_that_is_not_there_or_a_connector() {
     assert_eq!(neighbour(doc(&s), 1, 999, Dir::Right), None);
     assert_eq!(neighbour(doc(&s), 9, a, Dir::Right), None, "a page that is not there");
     let joined = run(&mut s, "connector.add", json!({"from": {"id": a}, "to": {"id": b}}));
-    let connector = joined["id"].as_u64().unwrap() as u32;
+    let connector = u32::try_from(joined["id"].as_u64().unwrap()).unwrap();
     assert_eq!(neighbour(doc(&s), 1, connector, Dir::Right), None);
 }
 
@@ -193,7 +193,7 @@ fn a_drag_onto_a_shape_joins_it_whatever_side_it_is_on_and_a_point_can_be_named(
 fn a_join_that_cannot_be_made_is_refused_in_words_and_changes_nothing() {
     let (mut s, a, b, _) = row();
     let joined = run(&mut s, "connector.add", json!({"from": {"id": a}, "to": {"id": b}}));
-    let connector = joined["id"].as_u64().unwrap() as u32;
+    let connector = u32::try_from(joined["id"].as_u64().unwrap()).unwrap();
     let fresh = drop_shape(&mut s, "legacy.rectangle", 3.0, 8.0);
     let before = snapshot(&s);
     let refuse = |s: &mut diacraft_engine::Session, params: serde_json::Value, words: &[&str]| {
@@ -221,7 +221,7 @@ fn a_group_is_joined_by_a_drag_as_a_whole_and_a_point_named_on_it_is_refused() {
     let b = drop_shape(&mut s, "legacy.rectangle", 6.0, 4.0);
     let c = drop_shape(&mut s, "legacy.rectangle", 6.0, 6.0);
     let group = run(&mut s, "shape.group", json!({"ids": [b, c]}));
-    let group = group["id"].as_u64().unwrap() as u32;
+    let group = u32::try_from(group["id"].as_u64().unwrap()).unwrap();
     // It has no connection point, so none can be named: refused in words, nothing changes.
     let before = snapshot(&s);
     let e = s.execute("connector.autoconnect", &json!({"from": a, "direction": "right", "to": group, "to_point": 0})).unwrap_err().to_string();

@@ -60,10 +60,13 @@ pub fn bytes_of_diacraft_parts(package: &Package) -> HashSet<Vec<u8>> {
         .collect()
 }
 
-/// Whether the name of a part of the other format is a macro project's, by the rule of `.odg` packages, any case.
+/// Whether the name of a part of the other format is a macro project's: a VBA part's in any folder, or by the rule of `.odg` packages, any case and with or without a leading slash.
 pub fn macro_name(name: &str) -> bool {
-    let folded = name.to_ascii_lowercase();
-    folded.starts_with("basic/") || folded.starts_with("scripts/") || folded == "meta-inf/macrosignatures.xml"
+    let folded = name.trim_start_matches('/').to_ascii_lowercase();
+    ["vbaproject.bin", "vbadata.xml", "vbaprojectsignature.bin"].iter().any(|end| folded.ends_with(end))
+        || folded.starts_with("basic/")
+        || folded.starts_with("scripts/")
+        || folded == "meta-inf/macrosignatures.xml"
 }
 
 /// What a read that kept parts of the other format holds of them, whatever the file said (the carrier's promises, `carry.rs`):
@@ -125,7 +128,7 @@ pub fn carried_parts_are_sound(input: &[u8], doc: &Document, report: &ReadReport
     }
 }
 
-/// What a document that read holds of its package (the plan's, as `tests/it/fuzz.rs` holds it): **the bytes of each held part are the package's, exactly**, no two
+/// What a document that read holds of its package (the plan's D5, as `integration-tests/crates/vsdx/it/read/reader/fuzz.rs` holds it): **the bytes of each held part are the package's, exactly**, no two
 /// held parts are one part (ASCII case folded), the report says how many and how many bytes, a held part is never the document part or a part the model names as a page's or a master's,
 /// the rows held come from parts of the package that are not held, and nothing is skipped.
 pub fn held_is_the_packages(bytes: &[u8], doc: &Document, report: &ReadReport) {

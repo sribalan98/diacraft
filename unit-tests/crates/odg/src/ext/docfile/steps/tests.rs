@@ -1,3 +1,9 @@
+use super::super::*;
+use crate::ext::docfile::tests::constant;
+use crate::ext::docfile::tests::four_rows;
+use crate::ext::docfile::tests::groups_of;
+use crate::ext::docfile::tests::page_of_groups;
+use diacraft_doc::{Cell, CellName, Page, Value};
 
 /// An entry is made for a group with a `Connection` section that is not the standard one, and for none that has the standard one. **A group with a name of its own
 /// and no `Connection` section has an entry that says the section is gone**: the reader gives every group the standard rows, so without it the group
@@ -44,6 +50,7 @@ fn page_with_a_group(connects: &[u32]) -> Page {
     page
 }
 
+/// An entry is keyed by the name of its group when no other group of the page has it (no `nth`); one whose group has no name, an empty
 /// one or one another group has says its place among the groups of the name in `nth`, always (even the first), which is the mark of an entry with no key.
 #[test]
 fn an_entry_is_keyed_by_a_name_unique_on_the_page_and_the_others_say_their_number() {
@@ -71,6 +78,7 @@ fn an_entry_is_keyed_by_a_name_unique_on_the_page_and_the_others_say_their_numbe
         .iter()
         .map(|e| (e.attr("name").unwrap().to_owned(), e.attr("nth").map(str::to_owned)))
         .collect();
+    assert_eq!(nested, [pair("A", None), pair("B", Some("1")), pair("B", Some("2"))], "the inner group has the name of the second: neither is keyed");
 }
 
 /// An `ID` that a `Connect` row names is kept for a group that has a key, and is not kept for one with none (it would be found by its place): the entry is for data and
@@ -85,6 +93,9 @@ fn an_id_alone_is_kept_for_a_keyed_group_and_not_for_one_with_no_key() {
     };
     let keyed = with_connect(&[Some("A")]);
     assert_eq!((keyed.len(), keyed[0].attr("id"), keyed[0].attr("nth")), (1, Some("10"), None), "a keyed group keeps the `ID` a row names");
+    let mut plain = page_of_groups(&[Some("A")], None);
+    Arc::make_mut(&mut Arc::make_mut(plain.shapes.get_mut(0).unwrap()).sheet).sections.push(Arc::new(four_rows("Connection")));
+    assert!(groups_of(&plain, 1, &mut Steps::new(u64::MAX)).is_empty(), "one that no row names has no entry for its `ID`");
     assert!(with_connect(&[None]).is_empty(), "a group with no name keeps none");
     assert!(with_connect(&[Some("T"), Some("T")]).is_empty(), "nor does one whose name another group has");
     // With data, or a link to a master, the unkeyed group has an entry that says so, and the `ID` is in it when a row names it.
@@ -156,7 +167,7 @@ fn the_ids_a_page_names_are_those_of_its_groups_and_no_other_shape() {
         diacraft_doc::Connect { from_sheet: 30, to_sheet: 11, ..diacraft_doc::Connect::default() },
     ]);
     let named = |p: &Page| -> Vec<u32> {
-        let mut ids: Vec<u32> = named_ids(p, &mut Steps::new(u64::MAX)).into_iter().collect();
+        let mut ids: Vec<u32> = named_ids(p, &[], &mut Steps::new(u64::MAX)).into_iter().collect();
         ids.sort_unstable();
         ids
     };
@@ -167,7 +178,18 @@ fn the_ids_a_page_names_are_those_of_its_groups_and_no_other_shape() {
     assert_eq!(named(&by_row), [10], "a row that names the group");
     let mut by_formula = page.clone();
     let reader = Arc::make_mut(by_formula.shapes.get_mut(2).unwrap());
+    Arc::make_mut(&mut reader.sheet).cells.insert(CellName::new("Cost"), Cell::with_formula("Sheet.10!X+Sheet.20!X", Some(Value::from_text("1"))));
     assert_eq!(named(&by_formula), [10], "a formula that reads the group");
+    let kept = |from_sheet: u32, to_sheet: u32| KeptRow {
+        row: diacraft_doc::Connect { from_sheet, to_sheet, ..diacraft_doc::Connect::default() },
+        by_element: false,
+        missing: [false; 2],
+        at: None,
+    };
+    for rows in [[kept(10, 77)], [kept(77, 10)]] {
+        let ids = named_ids(&page, &rows, &mut Steps::new(u64::MAX));
+        assert_eq!(ids.into_iter().collect::<Vec<_>>(), [10], "a row that DiaCraft's data keeps names the group by either of its shapes");
+    }
 }
 
 /// A group with a link to a master has an entry for it whatever else it holds (a group has no style of its own to carry the link): the
@@ -191,21 +213,23 @@ fn a_group_linked_to_a_master_has_an_entry_that_names_the_link() {
     assert_eq!((only_shape.len(), only_shape[0].attr("master"), only_shape[0].attr("master-shape")), (1, None, Some("9")));
 }
 
-/// A group that a `Connect` row names (a connector glued to it) keeps its `ID` in the entry, and so does one a formula names; one that nothing names does not. Each
+/// The entry of a group holds its `ID`, whether something names the group (a `Connect` row, for a connector glued to it) or not. Each `Connect` row is a step, charged before it is looked at (the look at the groups whose frame an entry keeps has none for them: a glued group keeps its frame). A page that has any has its groups
+/// looked through once for the one-dimensional ones, whose entries hold the glue of their ends: a step for the group and one for its member.
 #[test]
-fn a_group_that_a_connect_row_names_keeps_its_id_and_each_row_is_a_step() {
+fn an_entry_holds_the_id_of_its_group_and_each_connect_row_is_a_step() {
     let entry = |connects: &[u32]| {
         let mut steps = Steps::new(u64::MAX);
         let out = groups_of(&page_with_a_group(connects), 1, &mut steps);
         (out.first().and_then(|e| e.attr("id").map(str::to_owned)), steps.used())
     };
     let (none, base) = entry(&[]);
-    assert_eq!(none, None, "nothing names it");
-    assert_eq!(entry(&[7]).0, None, "a row that names another shape");
+    assert_eq!(none.as_deref(), Some("1"), "nothing names it, and it has an entry for its data");
+    assert_eq!(entry(&[7]).0.as_deref(), Some("1"), "a row that names another shape");
     let (named, with_one) = entry(&[1]);
     assert_eq!(named.as_deref(), Some("1"), "a row that names the group");
-    assert_eq!(with_one, base + 1, "one row is one step");
-    assert_eq!(entry(&[7, 1, 7, 7]).1, base + 4, "four rows are four steps, whatever they name");
+    let looked_through = 2;
+    assert_eq!(with_one, base + looked_through + 1, "one row is one step");
+    assert_eq!(entry(&[7, 1, 7, 7]).1, base + looked_through + 4, "four rows are four steps, whatever they name");
     assert_eq!(entry(&[7, 1]).0.as_deref(), Some("1"), "the first row does not end the look");
 }
 

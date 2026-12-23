@@ -1,6 +1,6 @@
 //! Setting cells: `sheet.set_cell` and `sheet.set_cells`.
 //!
-//! The rules are named in `docs/editing-commands.md`, "The ShapeSheet (SHEETWIN)": what a write does, a typed number
+//! The rules are named in `docs/commands/sheet.md`: what a write does, a typed number
 //! (a cell must be there), the limits. The spec is .
 //! A cost is held to a count, never to a time.
 
@@ -11,8 +11,10 @@ use diacraft_engine::{EngineError, Session};
 use diacraft_testkit::build::{DocBuilder, MasterBuilder, PageBuilder, ShapeBuilder, StyleBuilder};
 use serde_json::{Value, json};
 
-use crate::edit::{doc, drop_shape, id_of, route};
+use crate::draw::shapes::edit::{doc, drop_shape, id_of, route};
 use crate::{blank_session, check_session, run, snapshot};
+
+const ME: Value = Value::Null;
 
 /// A session whose document is `doc`.
 fn session_of(doc: Document) -> Session {
@@ -66,8 +68,6 @@ fn near(a: f64, b: f64) -> bool {
     (a - b).abs() < 1.0e-9
 }
 
-const ME: Value = Value::Null;
-
 // ---- the answer and the history ---------------------------------------------------------------------------------------------------------
 
 /// V1 of the inventory and V9 of the window's spec: typing `3` in a Width holding `2 in` gives `3 in`; the answer names the sheet and the cell, says it changed, gives the cell as the
@@ -84,7 +84,7 @@ fn typing_a_bare_number_in_a_width_holding_two_inches_gives_three_inches_in_one_
     assert_eq!((answer["origin"].clone(), answer["error"].clone(), answer["worked_out"].clone()), (json!("local"), ME, json!(true)));
     assert_eq!(answer["formula"], "3 in", "a value with no formula shows as a literal with its unit");
     assert_eq!(undo_len(&s), before + 1, "one undo step");
-    assert_eq!(s.history().unwrap().next_undo_label(), Some("Edit formula"));
+    assert_eq!(s.history().unwrap().next_undo_label(), Some("Set Formula or Name"));
     let read = cell(&mut s, "Width");
     assert_eq!((read["value"].clone(), read["unit"].clone(), read["origin"].clone()), (json!(3.0), json!("IN"), json!("local")));
     assert_eq!(held_number(&s, "Width"), 3.0);
@@ -634,7 +634,7 @@ fn a_batch_is_one_step_with_one_answer_and_each_write_may_name_its_own_sheet() {
         ]}),
     );
     assert_eq!(undo_len(&s), before + 1, "one step for the whole call");
-    assert_eq!(s.history().unwrap().next_undo_label(), Some("Edit formulas"));
+    assert_eq!(s.history().unwrap().next_undo_label(), Some("Set Formula or Name"));
     assert_eq!((answer["written"].clone(), answer["unchanged"].clone()), (json!(4), json!(1)), "{answer}");
     let results = answer["results"].as_array().unwrap();
     assert_eq!(results.len(), 5);
@@ -1016,7 +1016,7 @@ fn doc_of(s: &Session) -> &Document {
     doc(s)
 }
 
-// ---- the sheets no page holds ------------------------------------------------------------------------------------------------
+// ---- the sheets no page holds ----------------------------------------------------------------------------------------------------------------
 
 /// A sheet's keys with `extra` beside them.
 fn on(keys: &Value, extra: Value) -> Value {
@@ -1053,8 +1053,8 @@ fn a_chain_on(s: &mut Session, label: &str, keys: &Value) {
     assert_eq!(check_session(s), Ok(()));
 }
 
-/// The sheets no page works out: the document's, a style's, a master's page sheet, and a master's shape when no page holds an instance of it. The property test found the first of
-/// them left at the 0 it was given, whatever it read, and a full recalculation saying so. (A master's shape that a page holds an instance of is worked out by that page.)
+/// The sheets no page works out: the document's, a style's, a master's page sheet, and a master's shape when no page holds an instance of it. The
+/// edit works each of them out, and none is left at the 0 it was given. (A page that holds an instance works out the master's shape.)
 #[test]
 fn a_formula_in_the_sheet_of_the_document_a_style_a_masters_page_or_a_masters_shape_is_worked_out_and_followed() {
     let master = MasterBuilder::new().shape(ShapeBuilder::new(5).cell_u("Width", "1", "IN"));
@@ -1070,8 +1070,8 @@ fn a_formula_in_the_sheet_of_the_document_a_style_a_masters_page_or_a_masters_sh
     }
 }
 
-/// A call that puts every cell back as it was is no change and no step, though the first write of it stood a value in the cell until the recalculation gave it the value it had (
-/// the property test found a batch that wrote a cell and wrote it back made an undo step, and the drawing after it was equal to the drawing before).
+/// A call that puts every cell back as it was is no change and no step, though a first write of it stands a value in the cell until the recalculation
+/// gives it the value it had: a batch that writes a cell and writes it back makes no undo step.
 #[test]
 fn a_batch_that_writes_a_cell_and_writes_it_back_is_no_step() {
     let mut s = one_shape(ShapeBuilder::new(10).cell_u("Width", "2", "IN").formula("Height", "Width*2", "4"));
@@ -1088,4 +1088,18 @@ fn a_formula_in_the_shape_of_a_master_a_page_holds_an_instance_of_is_worked_out_
     let page = PageBuilder::new().name("Page-1").shape(ShapeBuilder::new(10).master(1));
     let mut s = session_of(DocBuilder::new().master(1, master).page(1, page).build());
     a_chain_on(&mut s, "the shape of a master with an instance", &json!({"master": 1, "id": 5}));
+}
+
+/// Holds whatever else the call holds: a write that names a shape on a locked layer refuses the whole call. A `page` of the call that is no whole number, beside an
+/// `id` of the call, is no way round the rule: the writes name their own sheets, so the call's own `page` and `id` are not read for them, and the write on the locked shape
+/// must still be refused.
+#[test]
+fn a_page_of_the_call_that_is_no_whole_number_does_not_let_a_write_past_a_locked_layer() {
+    let mut s = locked();
+    let anchor = state(&s);
+    let e = s
+        .execute("sheet.set_cells", &json!({"id": 2, "page": "x", "writes": [{"id": 1, "page": 1, "cell": "Width", "formula": "3"}]}))
+        .expect_err("a write on a shape on a locked layer is refused");
+    assert!(e.to_string().contains("shape 1 is on layer"), "refused for the lock: {e}");
+    assert_eq!(state(&s), anchor, "nothing was written");
 }

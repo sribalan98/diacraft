@@ -1,17 +1,12 @@
-//! Data Source of the row menu: **Rename**, in the data set's tab, and **Remove**. Add... starts Custom Import (`window.dataSelector`), and Properties...
-//! is `source_properties.rs`.
+//! Data Source of the row menu: Rename, in the data set's tab, and Remove. Add... starts
+//! Custom Import (`window.dataSelector`), and Properties... is `source_properties.rs`.
 //!
-//! **Rename** (`window.renameDataSet {set?, close?}`) is typed in the tab itself, over the name, which it starts with, all of it selected: the census read an editor in the strip of
-//! names and no dialog, a name that was kept, and a warning for a name in use (2026-12-13). Enter keeps the name typed (one `data.set {rename}`, a step of Undo called Rename Data
-//! Set) and Escape puts the old one back. An empty name and one that another data set has, ignoring letter case, are refused in words over the tab, and the editor stays with the old name
-//! standing. A data set that is removed frees its name. A press elsewhere keeps a good name and drops a refused one, whose refusal the status bar says (ours, as in a page tab).
-//!
-//! **Remove** is `data.set {remove}`, one step of Undo called Remove Data Set, with no question: Undo brings the data set back with its links. The linked shapes and their shape
-//! data stay (the engine's). The tab to the right of the one removed comes to the front, or the one to the left when it was the last.
-//!
-//! A script or an agent can take the data set away while its name is typed, or close the window: the editor then closes with it, and nothing is renamed.
-//!
-//! **Provisional** until the rest of census ask is read: that the reference asks nothing before it removes, and what its Undo brings back.
+//! Rename (`window.renameDataSet`) is typed in the tab itself, over the name it starts with, all of it selected. Enter sends one
+//! `data.set {rename}` (Undo: Rename Data Set) and Escape puts the old name back; an empty name, or one another data set has in any letter
+//! case, is refused in words over the tab, and the editor stays. A press elsewhere keeps a good name and drops a refused one, whose refusal the
+//! status bar says (ours, as in a page tab). Remove is `data.set {remove}` (Undo: Remove Data Set) with no question; the linked shapes keep
+//! their data, and the tab to the right comes to the front, or the one to the left for the last. A script or an agent that
+//! removes the data set or closes the window while its name is typed closes the editor, and nothing is renamed.
 
 use diacraft_engine::doc::{Document, MAX_NAME_CHARS, page_name_key};
 use diacraft_engine::{EngineError, Result};
@@ -21,8 +16,8 @@ use serde_json::{Value, json};
 
 use super::tabs_of;
 use crate::app::DiacraftApp;
-use crate::shape_data::words as refusal_words;
-use crate::theme::{self, Tokens, size};
+use crate::dialogs::shape_data::words as refusal_words;
+use crate::window::theme::{self, Tokens, size};
 
 /// The widest the note of a refused name is, in points.
 const REFUSAL_W: f32 = 320.0;
@@ -165,6 +160,8 @@ impl DiacraftApp {
         }
         Ok(())
     }
+}
+
 /// The words of a dialog: the window's label size.
 pub(super) fn words(text: impl Into<String>) -> RichText {
     RichText::new(text).font(theme::font(size::LABEL))
@@ -179,8 +176,6 @@ pub(super) fn name_refusal(doc: &Document, set: u32, name: &str) -> Option<Strin
     let key = page_name_key(name);
     let taken = doc.data_sets.iter().any(|other| other.id() != set && page_name_key(other.name().trim()) == key);
     taken.then(|| format!("Another data source is called \"{}\". Each data source needs a name of its own.", diacraft_engine::shown(name, 40)))
-}
-
 }
 
 /// Says over the editor at `area` why its name is refused. → where the note is.

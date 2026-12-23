@@ -1,5 +1,4 @@
-//! `text.format` with `tabs_slots {from, to}` gives each shape the dialog's changed stop slots (census answers
-//! (c)).
+//! `text.format` with `tabs_slots {from, to}` gives each shape the dialog's changed stop slots.
 //!
 //! The stops of the list the dialog opened with (`from`) and of the list at OK (`to`) are numbered from the left, slot 1, slot 2 and so on. Every shape the edit reaches (each shape named,
 //! and for a group the group and every shape inside it) takes `to`'s stop in each slot where `to` differs from `from` or has a stop `from` had not, loses the stop of each slot past `to`'s
@@ -10,7 +9,7 @@ use diacraft_engine::Session;
 use diacraft_testkit::build::{DocBuilder, PageBuilder, ShapeBuilder};
 use serde_json::{Value, json};
 
-use crate::edit::{doc, drop_shape, id_of};
+use crate::draw::shapes::edit::{doc, drop_shape, id_of};
 use crate::{bad_params_msg, blank_session, check_session, run};
 
 // ---- helpers --------------------------------------------------------------------------------------------------------------------------------------
@@ -72,7 +71,7 @@ fn refused(s: &mut Session, params: Value) -> String {
     bad_params_msg(&e).to_owned()
 }
 
-// ---- the census cases -----------------------------------------------------------------------------------------------------------------------------
+// ---- the cases -----------------------------------------------------------------------------------------------------------------------------
 
 /// [2 in] became [2 in, 3 in]. Slot 2 is new: Rectangle 1 holds 1 in and 3 in, Rectangle 2 2 in and 3 in, in one undo step.
 #[test]
@@ -127,7 +126,7 @@ fn cm16_96_a_stop_added_before_the_shown_one_takes_the_shapes_own_slot() {
     assert_eq!(shown(&mut s, second), stops(&[(0.5, "left"), (2.0, "left")]));
 }
 
-/// **(c)**: the group's own list [] became [5 in]: slot 1 is new, so the group, both members and the free rectangle (which held 4 in) hold 5 in alone, one row each, in one undo step.
+/// The group's own list [] became [5 in]: slot 1 is new, so the group, both members and the free rectangle (which held 4 in) hold 5 in alone, one row each, in one undo step.
 #[test]
 fn cm16_118_c_a_group_beside_a_free_shape_gives_everything_one_stop() {
     let mut s = blank_session();
@@ -250,7 +249,7 @@ fn a_slot_in_place_of_a_stop_never_passes_60_stops() {
 
 // ---- a group --------------------------------------------------------------------------------------------------------------------------------------
 
-/// A group takes the slot law on its own stops and gives it to every member, each keeping what the slots do not reach ((c): "the slot law reaches inside a group as well").
+/// A group takes the slot law on its own stops and gives it to every member, each keeping what the slots do not reach ("the slot law reaches inside a group as well").
 #[test]
 fn a_group_and_every_member_take_the_changed_slots_and_keep_the_rest() {
     let mut s = blank_session();
@@ -302,7 +301,7 @@ fn two_rows() -> Session {
     Session::with_test_document(DocBuilder::new().page(1, PageBuilder::new().shape(shape)).build()).unwrap()
 }
 
-/// A text with two `Tabs` rows is given the slots on the first row its text names, and ends with that one row, which both paragraphs name (the one row for the text).
+/// A text with two `Tabs` rows is given the slots on the first row its text names, and ends with that one row, which both paragraphs name (one row for the text).
 #[test]
 fn a_text_with_two_rows_takes_the_slots_on_its_first_row_and_keeps_one_row() {
     let mut s = two_rows();

@@ -1,3 +1,37 @@
+use diacraft_testkit::build::{DocBuilder, PageBuilder};
+
+use super::*;
+use crate::canvas::render_worker::Drawer;
+
+/// A drawer that meets a bug on every sheet.
+struct Fails;
+
+impl Drawer for Fails {
+    fn draw(&mut self, _: &Job) -> diacraft_render::Rendered {
+        panic!("a sheet that cannot be drawn")
+    }
+}
+
+/// A sheet whose drawing fails is said to have no picture, and is not asked for again in each frame after it: nothing about it has changed, and the answer wakes the window, so the window
+/// would draw the sheet that fails for as long as the Print page is open.
+#[test]
+fn a_sheet_that_cannot_be_drawn_is_not_asked_for_again_until_something_changes() {
+    let ctx = Context::default();
+    let doc = DocBuilder::new().page(1, PageBuilder::new().cell("PageWidth", "11").cell("PageHeight", "8.5")).build();
+    let plan = diacraft_engine::print::plan(&doc, diacraft_engine::print::Pages::One(1)).unwrap();
+    let (_, sheet) = plan.sheet(0).unwrap();
+    let mut preview =
+        Preview { make: None, worker: Some(RenderWorker::inline(Box::new(|| Box::new(Fails)))), ..Preview::with_drawer(bundled_drawer()) };
+    for _ in 0..5 {
+        preview.want(&ctx, &doc, (1, 1, 1, 1), 0, sheet, (24.0, PrintColor::Color));
+        preview.poll(&ctx);
+    }
+    assert!(preview.lost().is_some(), "the page says why there is no picture");
+    assert_eq!(preview.requested, 1, "five frames asked for the same sheet that cannot be drawn");
+    preview.want(&ctx, &doc, (1, 2, 1, 1), 0, sheet, (24.0, PrintColor::Color));
+    assert_eq!(preview.requested, 2, "a drawing that changed is asked for");
+}
+
 /// A newer request stops the sheet being drawn. One for the same sheet at a later moment does not: a sheet that takes longer to draw than its clock takes to move would
 /// never be shown. It is drawn to its end and shown, and stays on view while the one that tells the new moment is drawn.
 #[test]

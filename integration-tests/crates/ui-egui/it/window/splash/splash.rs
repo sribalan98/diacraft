@@ -20,8 +20,8 @@ use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 use serde_json::json;
 
-use crate::editing::{at, key, shape_ids};
-use crate::fixture;
+use crate::edit::text::editing::{at, key, shape_ids};
+use crate::files::fixture;
 use crate::support::{Rest, TempDir, Window, click, move_to, run_command, window};
 
 /// The notice of Excalidraw's mark: the line NOTICE has, and the words every page of the site says after the trademark line.
@@ -31,8 +31,6 @@ const EXCALIDRAW: &str = "Excalidraw is a trademark of Excalidraw s.r.o.; DiaCra
 const SIX_SIZES: [([f32; 2], f32); 6] =
     [([1280.0, 800.0], 1.0), ([900.0, 600.0], 1.0), ([480.0, 320.0], 1.0), ([1280.0, 800.0], 2.0), ([640.0, 400.0], 1.5), ([800.0, 300.0], 1.0)];
 
-/// The notice (owner, 2026-11-23): the first sentence is the one the notice has always had; the others say that OpenDocument is an OASIS Standard, whose
-/// marks LibreOffice and OpenOffice are, whose marks ArchiMate (owner, 2026-11-25), UML and BPMN are (the site names the three), whose mark draw.io is (0.2.4: the
 /// The page of the project's repository, which About's GitHub link opens (the other test files of the link read it here).
 pub(crate) const PROJECT_URL: &str = "https://github.com/intergrado/diacraft";
 
@@ -106,7 +104,7 @@ fn the_start_splash_shows_the_version_the_git_release_the_year_and_both_licence_
     w.get_by_label_contains("Licensed under the");
     w.get_by_label("MIT License");
     w.get_by_label("Apache License 2.0");
-    // The owner, 2026-11-23: no "at your option" row; the sentence ends with a full stop after the second licence.
+    // No "at your option" row; the sentence ends with a full stop after the second licence.
     assert!(w.query_by_label_contains("at your option").is_none());
     w.get_by_label(".");
     for name in [
@@ -133,8 +131,9 @@ fn a_build_with_no_git_release_shows_unknown_and_the_last_resort_year() {
     w.get_by_label("© 2026 the DiaCraft contributors");
 }
 
-/// The image is the popup, edge to edge: the panel is the picture's size in points, 836 × 470 **at every pixel density** (the owner, 2026-11-24: the same size on every screen), in the
-/// middle of the window, with no strip or margin round it; in a window too small for it, it is scaled to fit with a margin, the same at one and at two pixels to the point.
+/// The image is the popup, edge to edge: the panel is the picture's size in points, 836 × 470 **at every pixel density** (the same size on every
+/// screen), in the middle of the window, with no strip or margin round it; in a window too small for it, it is scaled to fit with a margin, the same
+/// at one and at two pixels to the point.
 #[test]
 fn the_picture_is_the_whole_popup_at_836_by_470_points_at_every_density() {
     assert_eq!(ART_SIZE, vec2(836.0, 470.0));
@@ -184,9 +183,10 @@ pub(crate) fn panel_picture(w: &Window) -> (String, [usize; 2]) {
     (meta.name, meta.size)
 }
 
-/// On a dense screen the panel is painted from the cover, 1672 × 941 pixels, which the desktop carries, and not from the splash copy blown up (the owner, 2026-11-24): at two pixels to the
-/// point the panel of 836 × 470 points is 1672 × 940 pixels, the cover's own. At one pixel to the point it is the copy's, and so is a panel shrunk to fewer pixels than the copy has. The
-/// timer and the About panel are as they are on any screen, and the window comes to rest (no repaint loop).
+/// On a dense screen the panel is painted from the cover, 1672 × 941 pixels, which the desktop carries, and not from the splash copy blown up: at two
+/// pixels to the point the panel of 836 × 470 points is 1672 × 940 pixels, the cover's own. At one pixel to the point it is the copy's, and so is a
+/// panel shrunk to fewer pixels than the copy has. The timer and the About panel are as they are on any screen, and the window comes to rest (no
+/// repaint loop).
 #[test]
 fn at_two_pixels_to_the_point_the_panel_is_836_by_470_points_painted_from_the_cover() {
     const COVER: [usize; 2] = [1672, 941];
@@ -240,7 +240,7 @@ fn the_text_stays_in_the_zone_of_the_picture_that_is_clear_at_every_size() {
             let r = rect_of(&w, name);
             assert!(zone.expand(0.6).contains_rect(r), "{size:?} at {ppp}: {name} {r:?} is not inside the zone {zone:?}");
         }
-        // In the order of the brief, top to bottom: the version, the git release, the © line, the licence, and the link to the third-party licences.
+        // In order, top to bottom: the version, the git release, the © line, the licence, and the link to the third-party licences.
         let tops: Vec<f32> = ["splash.version", "splash.git", "splash.copyright", "splash.licence", "splash.link.licenses"]
             .iter()
             .map(|n| rect_of(&w, n).min.y)
@@ -253,7 +253,7 @@ fn the_text_stays_in_the_zone_of_the_picture_that_is_clear_at_every_size() {
     }
 }
 
-/// The owner, 2026-11-23: the last row (the link to the third-party licences) is not at the picture's bottom edge. Below it there is clear space as wide as the margin at
+/// The last row (the link to the third-party licences) is not at the picture's bottom edge. Below it there is clear space as wide as the margin at
 /// the text's left (the gap between the picture's left edge and the text), at every size of the window and the pixels to the point, in the start splash and in About; and
 /// the rows are laid out from that margin up, so the space under the last row is that margin.
 #[test]
@@ -280,6 +280,8 @@ fn the_last_row_ends_a_left_margin_above_the_pictures_bottom_edge() {
     }
 }
 
+/// The notice: the first sentence is the trademark line; the others say that OpenDocument is an OASIS Standard, whose
+/// marks LibreOffice and OpenOffice are, whose marks ArchiMate, UML and BPMN are (the site names the three), whose mark draw.io is (the
 /// public text says the files DiaCraft writes are being tested by opening them in draw.io), and that DiaCraft is not affiliated with or endorsed by any of the seven owners.
 #[test]
 fn the_notice_keeps_its_first_sentence_and_names_the_owners_of_the_other_marks() {
@@ -326,7 +328,7 @@ fn the_notice_is_three_steps_under_its_usual_size_at_the_most_with_the_windows_f
     }
 }
 
-/// About DiaCraft says the notice (owner, 2026-11-23: in NOTICE, the About box and the site), the trademark line and then whose mark Excalidraw is (the owner, 2026-12-14), in
+/// About DiaCraft says the notice (in NOTICE, the About box and the site), the trademark line and then whose mark Excalidraw is, in
 /// the clear corner of the picture over its title, whole and inside that zone at every size of the window and the pixels to the point; the start splash, which is the same
 /// panel on a timer, does not.
 #[test]
@@ -754,9 +756,10 @@ fn title_top(picture: &(usize, usize, Vec<[u8; 3]>)) -> f32 {
         .map_or(ART_SIZE.y, |y| y as f32)
 }
 
-/// The notice's corner is kept (owner, 2026-11-23) in the window `w` of `size` at `ppp`: the rectangle the whole of the notice takes, taken back into the picture's pixels,
-/// lies over cream and nothing else (no tentacle, no line, no box of the drawing on the right, not the title), ends above the title with room to spare, keeps off the rows of the
-/// version and the licence, and starts at the corner's left and top edges or after them. **The text is the whole notice**, not cut or shortened to fit.
+/// The notice's corner is kept in the window `w` of `size` at `ppp`: the rectangle the whole of the notice takes, taken back into the picture's
+/// pixels, lies over cream and nothing else (no tentacle, no line, no box of the drawing on the right, not the title), ends above the title with room
+/// to spare, keeps off the rows of the version and the licence, and starts at the corner's left and top edges or after them. **The text is the whole
+/// notice**, not cut or shortened to fit.
 #[track_caller]
 fn assert_the_notice_keeps_its_corner(w: &Window, (size, ppp): ([f32; 2], f32), picture: &(usize, usize, Vec<[u8; 3]>)) {
     let cream = |c: &[u8; 3]| c[0] >= 228 && c[1] >= 218 && c[2] >= 203;
@@ -778,7 +781,7 @@ fn assert_the_notice_keeps_its_corner(w: &Window, (size, ppp): ([f32; 2], f32), 
     assert_eq!(w.state().ui_panics(), 0);
 }
 
-/// The notice stays in the clear corner at all six sizes (owner, 2026-11-23), with the faces the window has.
+/// The notice stays in the clear corner at all six sizes, with the faces the window has.
 #[test]
 fn the_notice_stays_in_the_clear_corner_at_all_six_sizes() {
     let picture = picture();
@@ -865,13 +868,13 @@ fn the_two_inks_come_from_the_art_and_read_on_its_cream() {
 fn a_look_at_about() {
     let dir = std::path::PathBuf::from(std::env::var_os("ABOUT_SHOTS").expect("ABOUT_SHOTS names the folder to write to"));
     for (size, ppp) in [([1280.0_f32, 800.0_f32], 1.0_f32), ([1280.0, 800.0], 2.0), ([480.0, 320.0], 1.0), ([800.0, 300.0], 1.0)] {
-        let textures = crate::stencils::Textures::default();
+        let textures = crate::stencils::stencils::Textures::default();
         let builder = Harness::builder().with_size(size).with_pixels_per_point(ppp).renderer(textures.clone());
         let mut w = builder.build_eframe(|_| app().with_clock(Clock::manual()));
         w.rest();
         run_command(&mut w, "app.about", json!({}));
         w.rest();
         let name = format!("about-{}x{}-at-{ppp}.png", size[0], size[1]);
-        crate::stencils::save_png(&dir.join(name), crate::stencils::paint(&w, &textures));
+        crate::stencils::stencils::save_png(&dir.join(name), crate::stencils::stencils::paint(&w, &textures));
     }
 }

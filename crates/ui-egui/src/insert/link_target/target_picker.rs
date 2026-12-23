@@ -1,3 +1,9 @@
+//! The picker while it is open.
+
+use serde_json::{Value, json};
+
+use super::{ZOOM_LIST, zoom::Zoom};
+use crate::insert::links::Row;
 
 /// The least and the most percentage a follow shows a page at from a link's `ExtraInfo` (R24 (b)).
 const FOLLOWED: std::ops::RangeInclusive<u16> = 10..=400;
@@ -9,6 +15,15 @@ const ZOOM_KEY: &str = "zoom=";
 #[derive(Clone, Debug)]
 pub(crate) struct TargetPicker {
     /// The place of the page chosen, in the drawing's pages.
+    pub(super) page: usize,
+    pub(super) shape: String,
+    pub(super) zoom: Zoom,
+    /// The person chose from the Zoom list, so Default Zoom takes a zoom away.
+    pub(super) zoom_chosen: bool,
+    /// A frame has passed since the press that opened the picker, which is not to act on it too.
+    pub(super) waited: bool,
+}
+
 impl TargetPicker {
     /// The picker over `row`, with the drawing's `pages` in order.
     pub(crate) fn open(row: &Row, pages: &[String]) -> TargetPicker {
@@ -18,6 +33,7 @@ impl TargetPicker {
     }
 
     /// Writes what the picker chose into `row`: its sub-address, and its `ExtraInfo` when the zoom changes it.
+    pub(super) fn write_into(&self, row: &mut Row, pages: &[String]) {
         let Some(page) = pages.get(self.page) else { return };
         let shape = self.shape.trim();
         row.sub_address = if shape.is_empty() { page.clone() } else { format!("{page}/{shape}") };
@@ -71,3 +87,10 @@ fn split_target<'a>(sub_address: &'a str, pages: &[String]) -> Option<(usize, &'
     })
 }
 
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/ui-egui/src/insert/link_target/target_picker/tests.rs"]
+mod tests;
+
+#[cfg(kani)]
+#[path = "../../../../../kani-tests/crates/ui-egui/src/insert/link_target/target_picker/kani_proofs.rs"]
+mod kani_proofs;

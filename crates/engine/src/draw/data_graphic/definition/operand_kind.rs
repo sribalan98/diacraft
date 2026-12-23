@@ -1,3 +1,4 @@
+//! The kinds of a rule's operand.
 
 /// Where the value of an operand comes from: a value as typed, a date, a ShapeSheet expression or another field.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -24,4 +25,3 @@ impl OperandKind {
         OperandKind::ALL.into_iter().find(|k| k.word() == word)
     }
 }
-

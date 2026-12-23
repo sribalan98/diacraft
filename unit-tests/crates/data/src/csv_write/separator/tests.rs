@@ -1,3 +1,7 @@
+use super::super::tests::bom;
+use super::*;
+use crate::delimited;
+use crate::{Writer, write_table};
 
 fn file(rows: &[&[&str]], separator: Separator) -> String {
     let mut writer = Writer::new(separator, 1 << 20).unwrap();

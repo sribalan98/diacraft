@@ -1,3 +1,7 @@
+//! `[themes]`: how the person works with themes.
+
+use serde::{Deserialize, Serialize};
+
 /// `[themes]`: how the person works with themes. It is not part of a drawing.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -9,3 +13,5 @@ pub struct ThemesPrefs {
 impl Default for ThemesPrefs {
     fn default() -> Self {
         ThemesPrefs { apply_to_new_shapes: true }
+    }
+}

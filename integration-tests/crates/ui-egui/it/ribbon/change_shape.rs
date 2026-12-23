@@ -1,10 +1,10 @@
-//! In the window: Home, Editing, Change Shape is quiet until a shape is selected, opens a gallery of the masters that fit the selection, and a press on
+//! Home, Editing, Change Shape in the window is quiet until a shape is selected, opens a gallery of the masters that fit the selection, and a press on
 //! a tile sends `arrange.changeShape` (`shape.change` of the selection, one undo step). The pointer is given to egui as a person's would be, and what is checked is the
 //! document the command changed and the selection the window kept.
 
 use serde_json::json;
 
-use crate::editing::{click_with, edit_window, three_shapes};
+use crate::edit::text::editing::{click_with, edit_window, three_shapes};
 use crate::support::{Rest, Window, elements_named, press, run_command};
 
 const CONTROL: &str = "ribbon.Home.ReplaceShape";
@@ -168,7 +168,7 @@ fn the_gallery_opens_in_both_themes() {
 #[test]
 #[ignore = "writes pictures of Change Shape to CHANGE_SHAPE_DUMP, for a person to look at"]
 fn a_look_at_change_shape() {
-    use crate::stencils::{Textures, paint, save_png};
+    use crate::stencils::stencils::{Textures, paint, save_png};
     let dir = std::path::PathBuf::from(std::env::var_os("CHANGE_SHAPE_DUMP").expect("CHANGE_SHAPE_DUMP names the folder to write to"));
     for theme in ["light", "dark"] {
         let textures = Textures::default();

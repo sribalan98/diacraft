@@ -1,3 +1,6 @@
+//! The units of EMF+ points and widths.
+
+use crate::limits::{PIXELS_PER_INCH, TWIPS_PER_INCH, TWIPS_PER_PIXEL};
 
 /// EMUs to an inch.
 pub(crate) const EMU_PER_INCH: f64 = 914_400.0;
@@ -22,6 +25,7 @@ impl Unit {
     }
 
     /// The world transform that takes this unit to the reference device's pixels.
+    #[expect(clippy::cast_possible_truncation, reason = "the unit's scale is 1, 96 or 96 / EMU_PER_INCH, inside f32's range")]
     pub(crate) fn matrix(self) -> [f32; 6] {
         let k = match self {
             Unit::Px => 1.0,
@@ -32,4 +36,3 @@ impl Unit {
         [k, 0.0, 0.0, k, 0.0, 0.0]
     }
 }
-

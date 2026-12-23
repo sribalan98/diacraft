@@ -21,6 +21,16 @@ fn the_named_sizes_are_the_standard_ones_in_portrait() {
 }
 
 #[test]
+fn a_named_size_that_is_a_paper_of_the_table_sets_that_paper() {
+    // A named size with no paper has no size in the table either.
+    for s in SIZES.iter().filter(|s| s.paper_kind.is_none()) {
+        let same = PAPERS.iter().find(|p| (p.width - s.width).abs() < SIZE_TOLERANCE && (p.height - s.height).abs() < SIZE_TOLERANCE);
+        assert_eq!(same, None, "{} is a paper of the table", s.id);
+    }
+    assert_eq!(["a2", "a6"].map(|id| size_preset(id).and_then(|s| s.paper_kind)), [Some(66), Some(70)]);
+}
+
+#[test]
 fn the_papers_are_portrait_and_their_codes_are_unique() {
     assert!(PAPERS.iter().all(|p| p.width <= p.height && p.width > 0.0));
     let kinds: HashSet<u32> = PAPERS.iter().map(|p| p.kind).collect();

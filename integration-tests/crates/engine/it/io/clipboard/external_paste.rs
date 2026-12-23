@@ -5,6 +5,8 @@ use std::sync::Arc;
 
 use diacraft_engine::external::{self, Content, External, Kind, Picture, Read};
 
+const NS: &str = "http://www.w3.org/2000/svg";
+
 /// A GIF 2 pixels by 1: its header, a colour table, one frame and the trailer.
 pub(crate) const GIF: &[u8] = b"GIF89a\x02\0\x01\0\x80\0\0\0\0\0\xff\xff\xff,\0\0\0\0\x02\0\x01\0\0\x02\x02\x44\x0a\0;";
 
@@ -510,8 +512,6 @@ fn what_is_read_twice_is_the_same_and_an_empty_format_is_nothing() {
     assert_eq!(external::read(Kind::Text, b"a"), Ok(Read::Content(Box::new(a))));
 }
 
-const NS: &str = "http://www.w3.org/2000/svg";
-
 #[test]
 fn an_svg_comes_as_shapes_and_what_cannot_be_is_refused_or_passed_over() {
     let drawing = format!("<svg xmlns='{NS}' width='96' height='48'><rect width='96' height='48'/><script>alert(1)</script></svg>");
@@ -595,6 +595,8 @@ fn every_type_of_drawing_of_file_open_is_named_by_a_pasted_list() {
         "drawio",
         "dio",
         "vsd",
+        "vss",
+        "vst",
         "vdx",
         "vsx",
         "vtx",
@@ -603,6 +605,8 @@ fn every_type_of_drawing_of_file_open_is_named_by_a_pasted_list() {
         "dot",
         "gv",
         "bpmn",
+        "mmd",
+        "mermaid",
     ];
     for extension in types {
         let list = format!("file:///nowhere/plan.{}\r\n", extension.to_uppercase());
@@ -611,4 +615,17 @@ fn every_type_of_drawing_of_file_open_is_named_by_a_pasted_list() {
         assert_eq!(files.drawings.len(), 1, "{extension}");
         assert!(external.notes.iter().any(|note| note.contains("a paste opens no drawing")), "{extension}: {:?}", external.notes);
     }
+}
+
+/// A pasted list with a Mermaid file and an old binary stencil gives both as drawings to open.
+#[test]
+fn a_list_with_mermaid_and_old_binary_stencil_files_gives_drawings_to_open() {
+    let list = "file:///nowhere/a.mmd\r\nfile:///nowhere/b.vss\r\n";
+    let external = match external::read(Kind::UriList, list.as_bytes()) {
+        Ok(Read::Content(external)) => external,
+        other => panic!("a list of drawings is read with the words of a drawing to open: {other:?}"),
+    };
+    let Content::Files(files) = &external.content else { panic!("a list of files: {:?}", external.content) };
+    assert_eq!(files.drawings, [std::path::PathBuf::from("/nowhere/a.mmd"), std::path::PathBuf::from("/nowhere/b.vss")], "{:?}", files.drawings);
+    assert!(external.notes.iter().any(|note| note == "a.mmd and 1 more: a paste opens no drawing, open it with File, Open"), "{:?}", external.notes);
 }

@@ -3,6 +3,16 @@
 //! A group master's figures are measured on a drawing of its own, with one instance and then a second: what the second adds is what each after the first adds. The finish works the pages
 //! out one after another, so the page that asks the most counts beside the whole model, and past what the finish stops at (the evaluator's steps and its own memory) nothing is charged.
 
+mod instance_cost;
+
+pub(super) use instance_cost::measure;
+
+use instance_cost::InstanceCost;
+use std::collections::BTreeMap;
+
+use diacraft_calc::{Budget, Scope, commit_scratch_estimate};
+use diacraft_doc::Document;
+
 /// The room the open has for the masters and their instances, and what is taken of it: the model that was added, and the memo of each page.
 #[derive(Debug)]
 pub(super) struct Allowance {
@@ -41,3 +51,6 @@ impl Allowance {
     }
 }
 
+#[cfg(test)]
+#[path = "../../../../../../../unit-tests/crates/engine/src/io/formats/drawiofile/library/allowance/tests.rs"]
+mod tests;

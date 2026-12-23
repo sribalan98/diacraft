@@ -22,6 +22,12 @@ pub struct Limits {
     pub max_cases: usize,
     pub max_case_chars: usize,
 }
+impl Limits {
+    /// The live memory a scene is given: what the caller allows, and never more than 512 MiB.
+    pub(crate) fn live_bytes(&self) -> u64 {
+        self.max_live_bytes.min(512 << 20)
+    }
+}
 impl Default for Limits {
     fn default() -> Self {
         Self {

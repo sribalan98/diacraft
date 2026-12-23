@@ -1,7 +1,7 @@
 //! Places: a model with no diagram is laid out, and one with a diagram is where it says.
 
 use super::*;
-use crate::edit::{geometry, route};
+use crate::draw::shapes::edit::{geometry, route};
 
 /// The diagram, the shape of `s` at `x`, and its attributes.
 fn v2(x: f64, more: &str) -> String {
@@ -230,7 +230,7 @@ fn the_end_of_a_line_on_another_line_is_at_the_middle_of_it() {
 }
 
 /// For a model with no diagram: half an inch of white space stands round what is drawn, on every side, as it does for one that has a diagram. Fitting the page to the drawing, which
-/// leaves none, takes that much from each side.
+/// keeps the page's quarter inch margins, takes a quarter of an inch from each side.
 #[test]
 fn a_model_with_no_diagram_has_half_an_inch_of_white_space_on_every_side() {
     let pool = r#"<bpmn:collaboration id="c"><bpmn:participant id="P" name="Shop" processRef="p"/></bpmn:collaboration>"#;
@@ -242,7 +242,7 @@ fn a_model_with_no_diagram_has_half_an_inch_of_white_space_on_every_side() {
         let (fitted_pin, fitted_page) = held(&o);
         for axis in 0..2 {
             let gone = (pin[axis] - fitted_pin[axis], page[axis] - fitted_page[axis]);
-            assert!((gone.0 - 0.5).abs() < 1.0e-6 && (gone.1 - 1.0).abs() < 1.0e-6, "{of}: {gone:?} on axis {axis}, from the page {page:?}");
+            assert!((gone.0 - 0.25).abs() < 1.0e-6 && (gone.1 - 0.5).abs() < 1.0e-6, "{of}: {gone:?} on axis {axis}, from the page {page:?}");
         }
     }
 }

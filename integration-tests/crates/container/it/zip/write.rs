@@ -7,7 +7,7 @@ use diacraft_container::zip::{Archive, ArchiveWriter, Method};
 use diacraft_container::{Limits, Work};
 
 use crate::read_all;
-use crate::zipbuild::{Item, build};
+use crate::support::zipbuild::{Item, build};
 
 const MEDIA_TYPE: &[u8] = b"application/vnd.oasis.opendocument.graphics";
 
@@ -34,14 +34,14 @@ struct Written {
     data_at: usize,
     made_by: u16,
     external: u32,
+}
+
 fn u16_at(b: &[u8], at: usize) -> u16 {
     u16::from_le_bytes([b[at], b[at + 1]])
 }
 
 fn u32_at(b: &[u8], at: usize) -> u32 {
     u32::from_le_bytes([b[at], b[at + 1], b[at + 2], b[at + 3]])
-}
-
 }
 
 fn rows(zip: &[u8]) -> Vec<Written> {

@@ -1,22 +1,20 @@
 //! A connector end glued to a glue point of a shape of the file follows that point when the shape is moved, resized or turned, whatever kind of
 //! glue point it is: a standard one, a custom shape's own, or a `draw:glue-point` child of a frame, a custom shape, another draw shape or a group.
 //!
-//! - **The regression** (found by the full gate's sample-file check: 16 ends in 3 files left 0.25 inch behind a 0.25 inch move): made a frame's
-//!   `draw:glue-point` no row and an end naming it whole-shape glue (LibreOffice 26.8.2.2 gives a frame no glue point of its own), and nothing placed that end when the
-//!   frame moved. A frame's points are rows again, placed where LibreOffice places them (in the page's axes, from the box the frame takes up: as a custom shape's,
-//!   measured by this task; the frames had their points before the text box or the picture, which LibreOffice drops), and the end is glued to its row, which a move
+//! - **A frame's `draw:glue-point`**: a frame's points are rows, placed where LibreOffice places them (in the page's axes, from the box the frame takes up: as a custom shape's,
+//!   measured here; even a frame's point before its text box or picture, which LibreOffice drops, is a row), and the end is glued to its row, which a move
 //!   and a resize carry; a turn is refused at save in words, as for a custom shape.
 //! - **Whole-shape glue of an `.odg` connector**: the reader gives such an end plain values for the engine to place, and marks every connector
-//!   it reads as one DiaCraft may route again, which the engine took for a connector of its own, glued by formulas, and placed nothing: the end stayed where the file had it.
+//!   it reads as one DiaCraft may route again, so the engine places the end at the shape's connection point nearest the other end.
 //!
 //! Each drawing is written by hand from the OASIS ODF standard (`odg_build.rs`); the oracle is the place of the glue point on the page, worked out here from the markup.
 
 use diacraft_engine::Session;
 use serde_json::json;
 
-use crate::odg_build::{Dir, Drawing, content_of, id_of, open_bytes_in, open_drawing};
-use crate::odg_file::{refused, save};
+use crate::io::formats::odgfile::odg_file::{refused, save};
 use crate::run;
+use crate::support::odg_build::{Dir, Drawing, content_of, id_of, open_bytes_in, open_drawing};
 
 const PAGE_H: f64 = 29.7 / 2.54;
 
@@ -175,7 +173,7 @@ fn reads_back_on_the_point(dir: &Dir, what: &str) {
 }
 
 /// The reproducer: a move of a text frame by 0.25 inch moves the stated end of a connector glued to its `draw:glue-point` child by 0.25 inch, and leaves its other
-/// coordinate where it was (on main the end stayed where it was, 0.25 inch from the moved point).
+/// coordinate where it was.
 #[test]
 fn frameglue_a_move_of_a_frame_moves_the_end_glued_to_its_own_glue_point() {
     let dir = Dir::new();
@@ -227,7 +225,7 @@ fn frameglue_a_resize_of_any_shape_takes_the_end_glued_to_its_glue_point_child_t
 }
 
 /// A text frame and a picture frame turned to 30 degrees about their centre: in the session the end turns with the row of the frame's `draw:glue-point`. LibreOffice
-/// places a frame's `draw:glue-point` in the page's axes from the box the frame takes up on the page, as it places a custom shape's (measured by this task: text and picture
+/// places a frame's `draw:glue-point` in the page's axes from the box the frame takes up on the page, as it places a custom shape's (measured: text and picture
 /// frames turned 0 and 30 degrees, every end within 0.001 cm), so a turn the file does not say would put the point elsewhere than the row: the save is refused in words, as
 /// it is for a custom shape, and a turn of a frame glued only at a standard point is saved.
 #[test]
@@ -278,8 +276,8 @@ fn frameglue_a_move_of_a_turned_frame_moves_the_end_glued_to_its_glue_point_by_t
     reads_back_on_the_point(&dir, "a turned text frame moved");
 }
 
-/// A frame whose `draw:glue-point` comes before its text box or its picture (the drawings; the standard puts the point after them): LibreOffice drops such a
-/// point and glues a connector that names it to the frame as a whole (measured by this task), but the file names the point, and by an end glued to it follows
+/// A frame whose `draw:glue-point` comes before its text box or its picture (the standard puts the point after them): LibreOffice drops such a
+/// point and glues a connector that names it to the frame as a whole (measured), but the file names the point, and an end glued to it follows
 /// it: the element is a row, and a move carries the end by the move.
 #[test]
 fn frameglue_a_frames_glue_point_before_its_content_is_a_row_too_and_the_end_follows_it() {
@@ -296,7 +294,7 @@ fn frameglue_a_frames_glue_point_before_its_content_is_a_row_too_and_the_end_fol
     }
 }
 
-/// Kept (what was right): an end glued to a custom shape's own glue point (the fifth its geometry lists, id 8) moves 0.25 inch right with the shape, and no other way.
+/// Kept: an end glued to a custom shape's own glue point (the fifth its geometry lists, id 8) moves 0.25 inch right with the shape, and no other way.
 #[test]
 fn frameglue_an_end_glued_to_a_custom_shapes_listed_glue_point_moves_with_it() {
     // Five listed points in the view box 0 0 21600 21600; the fifth (id 8) is three quarters along the top side: (7 cm, 4 cm).
@@ -311,7 +309,7 @@ fn frameglue_an_end_glued_to_a_custom_shapes_listed_glue_point_moves_with_it() {
     near(stated_end(&content_of(&dir.read("a.odg")), "C"), (cm(AT.0) + 0.25, cm(AT.1)), "a custom shape's listed point 8");
 }
 
-/// Kept (what was right): ends glued to the standard point 0 of a polygon turned half a turn move 0.25 inch right with it. LibreOffice puts that point at the middle of the
+/// Kept: ends glued to the standard point 0 of a polygon turned half a turn move 0.25 inch right with it. LibreOffice puts that point at the middle of the
 /// top side of the box of the polygon's outline on the page, so the end is on the page's top side, which a move carries right.
 #[test]
 fn frameglue_an_end_glued_to_point_0_of_a_polygon_turned_half_a_turn_moves_with_it() {
@@ -334,7 +332,7 @@ fn frameglue_an_end_glued_to_point_0_of_a_polygon_turned_half_a_turn_moves_with_
 }
 
 /// An end of an `.odg` connector glued to the whole of a shape (`draw:end-shape` and no glue point) is at the shape's connection point nearest the other end
-/// after the shape moves: the left side's middle, 0.25 inch right after a move of 0.25 inch. On main the end stayed where the file had it.
+/// after the shape moves: the left side's middle, 0.25 inch right after a move of 0.25 inch.
 #[test]
 fn frameglue_an_end_glued_to_the_whole_of_a_moved_shape_follows_it() {
     for kind in ["rectangle", "custom shape", "text frame"] {
@@ -379,10 +377,10 @@ fn frameglue_the_model_writer_writes_the_glue_point_child_of_a_moved_shape_and_t
     }
 }
 
-/// The model path writes a picture's `draw:glue-point` back only while the row it made is unchanged: a row edited since (its held element's stamp is no longer the row's)
-/// is no point the file can name, and a connector glued to it is refused in words, as a connector to any later row of a new picture is.
+/// The model path writes a picture's `draw:glue-point` back only while the row it made is unchanged. A row edited after it (its held element's stamp is not the row's) makes the points the picture's own:
+/// each row has an element of its own, the connector names the edited one, and the end is on that row when the file is read again.
 #[test]
-fn frameglue_the_model_writer_refuses_a_connector_to_an_edited_glue_point_of_a_picture() {
+fn frameglue_the_model_writer_writes_an_edited_glue_point_of_a_picture_as_its_own() {
     let dir = Dir::new();
     let s = open_drawing(&dir, &drawing("picture frame"));
     let mut doc = s.document().unwrap().clone();
@@ -394,10 +392,17 @@ fn frameglue_the_model_writer_refuses_a_connector_to_an_edited_glue_point_of_a_p
     let section = sheet.sections.iter_mut().find(|x| x.name.as_str() == "Connection").map(std::sync::Arc::make_mut).expect("its points");
     let row = section.rows.iter_mut().find(|r| r.ix == Some(4)).map(std::sync::Arc::make_mut).expect("point 4");
     row.cells.insert(diacraft_doc::CellName::new("X"), diacraft_doc::Cell::constant(diacraft_doc::Value::from_text("0.1")).with_unit("IN"));
-    match diacraft_odg::write_with(&doc, None, &diacraft_odg::WriteOptions::default()) {
-        Err(e) => assert!(e.to_string().contains("a new connector glued to a connection point of a new picture past the four"), "{e}"),
-        Ok(_) => panic!("a connector to an edited point of a picture is written"),
-    }
-    // The same drawing unedited is written.
-    assert!(diacraft_odg::write_with(s.document().unwrap(), None, &diacraft_odg::WriteOptions::default()).is_ok());
+    let written = diacraft_odg::write_with(&doc, None, &diacraft_odg::WriteOptions::default()).unwrap_or_else(|e| panic!("refused: {e}"));
+    let content = content_of(&written.bytes);
+    assert_eq!(content.matches("<draw:glue-point ").count(), 5, "one for each row: {content}");
+    assert_eq!(attr(connector_tag(&content, "C"), "draw:end-glue-point").as_deref(), Some("8"), "the row 4 is the fifth of them");
+    let (back, _) = diacraft_odg::read(&written.bytes, &diacraft_odg::Limits::default()).unwrap();
+    let id = id_of(&back, 0, "S");
+    let page = back.pages.get(0).unwrap();
+    assert_eq!(page.connects.iter().map(|c| (c.to_sheet, c.to_part)).collect::<Vec<_>>(), [(id, Some(104))]);
+    let picture = page.shapes.iter().find(|x| x.id == id).unwrap();
+    let points = picture.sheet.sections.iter().find(|x| x.name.as_str() == "Connection").unwrap();
+    assert_eq!(points.rows.iter().map(|r| r.ix).collect::<Vec<_>>(), (0..5).map(Some).collect::<Vec<_>>());
+    let x = points.rows[4].cells.get("X").and_then(|c| c.value.as_ref()?.number());
+    assert_eq!(x, Some(0.1));
 }

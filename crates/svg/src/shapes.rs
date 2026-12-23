@@ -10,4 +10,5 @@ pub use crate::read::scene::{Alt, Axes, Colour, GroupItem, Ink, Item, Letters, L
 pub use crate::read::style::Anchor;
 
 #[cfg(test)]
+#[path = "../../../unit-tests/crates/svg/src/shapes/tests.rs"]
 mod tests;

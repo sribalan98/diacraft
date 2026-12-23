@@ -8,9 +8,9 @@ use diacraft_doc::{CellAddr, CellName, EffectiveRow, Resolved, Resolver, Section
 use diacraft_geom::kurbo::{BezPath, Size};
 use diacraft_geom::{BuiltPaths, GeomRow, Nurbs, Polyline, SectionFlags, build_paths};
 
-use crate::limits::MAX_GEOMETRY_SECTIONS;
-use crate::read::{Cx, Val};
-use crate::skips::SkipKind;
+use crate::cells::read::{Cx, Val};
+use crate::frames::limits::{ELEMENTS_PER_ROW, MAX_GEOMETRY_SECTIONS};
+use crate::frames::skips::SkipKind;
 
 /// The paths of one `Geometry` section, in the shape's own frame (drawing units, x right, y up).
 pub(crate) struct SectionPaths {
@@ -149,12 +149,20 @@ fn section_rows(cx: &Cx<'_, '_>, at: &SheetRef, key: &SectionKey, rows: &[Effect
     out
 }
 
+/// What a section of `rows` rows that made `elements` pieces of path counts for in rows: its rows, or one for every [`ELEMENTS_PER_ROW`] pieces where that is more. A line and an
+/// arc are a row each; a `PolylineTo` or a `NURBSTo` is one row of up to 50,000 points, and counts for the paths it makes. **Rows counted so hold at most [`ELEMENTS_PER_ROW`] pieces each**, whatever
+/// the rows are.
+pub(crate) fn section_weight(rows: usize, elements: usize) -> usize {
+    rows.max(elements.div_ceil(ELEMENTS_PER_ROW))
+}
+
 /// The geometry of the shape at `at`, for a frame that may build `rows_left` more rows. `size` is `Width` and `Height`, which the relative
-/// rows need. Returns what was built, and `None` for the paths when the budget does not allow them.
+/// rows need. Returns what was built, and `None` for the paths when the budget does not allow them: the rows are counted before a section is built and by what they made after
+/// ([`section_weight`]), so a shape is past the budget by the paths of one section at most.
 pub(crate) fn build(cx: &Cx<'_, '_>, at: &SheetRef, size: Size, rows_left: usize, who: &dyn Fn() -> String) -> Option<ShapeGeometry> {
     let res: &Resolver<'_> = &cx.res;
     let keys = res.effective_sections(at, "Geometry")?;
-    // Listing the sections of a sheet costs about 279 microseconds for 1,024 of them (the Task 4 review): each counts as a row.
+    // Listing the sections of a sheet costs about 279 microseconds for 1,024 of them: each counts as a row.
     let mut out = ShapeGeometry { has_geometry: !keys.is_empty(), rows: keys.len().min(MAX_GEOMETRY_SECTIONS), ..ShapeGeometry::default() };
     if keys.len() > MAX_GEOMETRY_SECTIONS {
         cx.note_n(SkipKind::SectionsCut, keys.len() - MAX_GEOMETRY_SECTIONS, who);
@@ -177,6 +185,11 @@ pub(crate) fn build(cx: &Cx<'_, '_>, at: &SheetRef, size: Size, rows_left: usize
             Ok(built) => {
                 note_warnings(&built, cx, who);
                 let BuiltPaths { stroke, fill, infinite_lines, .. } = built;
+                let elements = stroke.elements().len().max(fill.elements().len());
+                out.rows = out.rows.saturating_add(section_weight(rows.len(), elements).saturating_sub(rows.len()));
+                if out.rows > rows_left {
+                    return None;
+                }
                 if !infinite_lines.is_empty() {
                     cx.note_n(SkipKind::InfiniteLine, infinite_lines.len(), who);
                 }
@@ -203,3 +216,7 @@ fn note_warnings(built: &BuiltPaths, cx: &Cx<'_, '_>, who: &dyn Fn() -> String) 
         format!("{}: {first}", who())
     });
 }
+
+#[cfg(test)]
+#[path = "../../../../unit-tests/crates/render/src/cells/geometry/tests.rs"]
+mod tests;

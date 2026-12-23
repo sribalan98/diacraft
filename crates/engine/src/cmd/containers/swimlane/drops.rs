@@ -1,8 +1,26 @@
+//! Drops of the Cross-Functional Flowchart's lanes into a drawing: [`drop_part`], [`drop_pool`] and [`drop_lane`].
+
+use serde_json::{Value, json};
+
+use super::{second_half, settle_new, within};
+use crate::Session;
+use crate::cmd::params::page_scale;
+use crate::draw;
+use crate::draw::container::Dir;
+use crate::draw::container::swimlane::{self, Create, POOL_LANE_LABEL, Place, PoolCreate};
+use crate::error::{Result, bad, failed};
+use crate::stencil::swimlane::{LANE_LABEL, PHASE_LABEL};
+use crate::stencil::{MasterSpec, xfunc};
+use crate::undo_label;
 
 /// A drop of a Swimlane or a Separator (horizontal or vertical) of the Cross-Functional Flowchart stencil at the paper-inch point (`x`, `y`) of page `page` (`shape.drop`): on a
 /// page that has a structure of lanes a Swimlane is **inserted** in the list of lanes under the point, before the lane it is dropped on when the point is in its first half and after it when it is in
 /// its second (at the end when no lane is under it), and a Separator splits the phase it is dropped across, at the point. **On a page with no lanes** a Swimlane makes a structure centred on the
 /// point ([`create_by_drop`]) and a Separator is refused. → `{id, master: null, name, page, width, height}` as a drop answers.
+pub(in crate::cmd) fn drop_part(s: &mut Session, spec: &MasterSpec, page: u32, x: f64, y: f64) -> Result<Value> {
+    const ID: &str = "shape.drop";
+    let found = {
+        let doc = s.document_or(ID)?;
         swimlane::describe(doc, page).map_err(|e| e.into_engine(ID))?
     };
     let lane = matches!(spec.id, xfunc::SWIMLANE | xfunc::SWIMLANE_VERTICAL);
@@ -14,6 +32,7 @@
         }
         return Err(bad(ID, "a separator needs a cross-functional flowchart: drop a Swimlane on the page first"));
     };
+    let k = page_scale(s, page);
     let above = s.id_floor(page);
     if lane {
         let under = here.lanes.iter().find(|l| within(&l.rect, x, y));
@@ -64,6 +83,7 @@
 fn create_by_drop(s: &mut Session, spec: &MasterSpec, page: u32, (x, y): (f64, f64)) -> Result<Value> {
     const ID: &str = "shape.drop";
     let dir = if spec.id == xfunc::SWIMLANE_VERTICAL { Dir::Across } else { Dir::Down };
+    let k = page_scale(s, page);
     let ((width, height), inch) = draw::drop_scale::built_in_fit(spec.width, spec.height, k);
     let (length, thickness) = match dir {
         Dir::Down => (width, height),
@@ -104,8 +124,10 @@ fn create_by_drop(s: &mut Session, spec: &MasterSpec, page: u32, (x, y): (f64, f
 /// A drop of BPMN's Pool at the paper-inch point (`x`, `y`) of page `page`, the master being `width` by `height` drawing units, an inch of the master's measure being `inch` drawing units
 /// (`shape.drop`, ours: puts a pool on the swimlane structure): **a structure is made**, a frame with the pool's name in a strip on its left and one lane, centred on the
 /// point, whatever the page holds. → `{id, master: null, name, page, width, height}` with the frame's `ID`.
+pub(in crate::cmd) fn drop_pool(s: &mut Session, page: u32, (x, y): (f64, f64), (width, height): (f64, f64), inch: f64) -> Result<Value> {
     const ID: &str = "shape.drop";
     // The master's size is in drawing units, as every master's is (a drop gives the shape that size): on a page drawn at 2 to 1 the pool is half the paper inches.
+    let k = page_scale(s, page);
     let above = s.id_floor(page);
     let follow = s.apply_theme_to_new_shapes();
     let made = s.edit(undo_label::DROP_ON_PAGE, |doc| {
@@ -137,6 +159,10 @@ fn create_by_drop(s: &mut Session, spec: &MasterSpec, page: u32, (x, y): (f64, f
 /// A drop of BPMN's Lane at the paper-inch point (`x`, `y`): **put into the pool under the point**, as puts a Swimlane into a structure: before the lane it is dropped on when the
 /// point is in its first half and after it when it is in its second, a new lane as thick as that one. **Anywhere else it is no part of a structure** (`None`: the caller drops the master, a
 /// shape of the lane's outline), and so it is over a cross-functional flowchart that is no pool.
+pub(in crate::cmd) fn drop_lane(s: &mut Session, page: u32, x: f64, y: f64) -> Result<Option<Value>> {
+    const ID: &str = "shape.drop";
+    let found = {
+        let doc = s.document_or(ID)?;
         swimlane::describe(doc, page).map_err(|e| e.into_engine(ID))?
     };
     let Some(here) = found.iter().find(|st| st.pool && within(&st.rect, x, y)) else { return Ok(None) };
@@ -167,3 +193,4 @@ fn dropped_json(s: &Session, page: u32, id: u32, name: &str) -> Value {
         .and_then(|found| found.iter().flat_map(|st| st.lanes.iter().chain(st.phases.iter())).find(|p| p.id == id).and_then(|p| p.rect))
         .map_or((0.0, 0.0), |[x0, y0, x1, y1]| (x1 - x0, y1 - y0));
     json!({ "id": id, "master": Value::Null, "name": name, "page": page, "width": size.0, "height": size.1 })
+}

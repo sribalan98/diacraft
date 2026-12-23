@@ -1,10 +1,16 @@
 //! The `opc` crate's integration tests: one binary, each file a module (AGENTS.md: one test binary per crate).
 //!
-//! Every input is built in code: by hand from (its vectors carry their id, `V1`...) or as a hostile case
+//! Every input is built in code: by hand from the vectors (they carry their id, `V1`...) or as a hostile case
 //! that no honest writer makes (`zipbuild.rs`). No file from the reference app, or from anyone, is read. Tests may unwrap and panic: a failing
 //! assertion is the point of a test.
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "the helper functions of an integration test are not cfg(test) code")]
 #![forbid(unsafe_code)]
+#![allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_precision_loss,
+    reason = "the tests cast sizes and counts checked against the OPC limits, and small test vectors"
+)]
 
 mod content_types;
 mod directory;

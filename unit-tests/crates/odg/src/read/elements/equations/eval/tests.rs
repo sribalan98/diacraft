@@ -1,3 +1,5 @@
+use super::*;
+use crate::read::elements::equations::tests::*;
 
 #[test]
 fn the_translation_is_term_by_term_and_the_value_follows_the_odf_rules() {
@@ -79,4 +81,3 @@ fn every_function_gives_its_own_value() {
     }
     assert_eq!(read("sqrt(0-0.5)", &[]).1.error, Some("#NUM!"));
 }
-

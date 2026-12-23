@@ -1,3 +1,5 @@
+use super::*;
+use crate::write::trees::build::element;
 
 const BOM: &[u8] = &[0xEF, 0xBB, 0xBF];
 

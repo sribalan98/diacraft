@@ -1,23 +1,21 @@
-//! No position drops silently (and the first review, I9). The reader keeps in the model what the model has slots for and counts
-//! what it has not, and the file is the session's to keep (`diacraft_engine::file::OpenFile`). So whatever is *in* a part must end up in one of
-//! two places after the read: in the model, where a re-emission shows it, or in the report's `skipped` count. **There is one place: the
-//! model** (the report's skipped count is empty, and its slots hold what the model has no field for). This test makes the claim checkable.
+//! No position drops silently. The reader keeps in the model what the model has slots for and counts what it has not, and the file is the session's
+//! to keep (`diacraft_engine::file::OpenFile`), so whatever is *in* a part must end up in the model, where a re-emission shows it, or in the report's
+//! `skipped` count; **the model holds all of it** (the report's skipped count is empty, and its slots hold what the model has no field for). This
+//! test makes the claim checkable.
 //!
-//! It takes a package that has every element the reader types, and for each element of each XML part it makes six files: one with a foreign
-//! attribute on that element, one with a foreign child element, one with a comment, one with a processing instruction, one with a run of
-//! text, and one with a namespace declaration, each marked with a word of its own. Each file is read. The marked thing must be in the
-//! text `emit::everything` gives back from the model, **its extension slots included**, and nothing may be skipped.
-//! A position where it is not is a silent drop, and is named by part, element and kind (never by content: the markers are fixed words).
-//!
-//! The first review found 122 of 252 injected positions absent from the model and 77 of those counted nowhere.
+//! It takes a package that has every element the reader types, and for each element of each XML part it makes six files: one with a foreign attribute
+//! on that element, one with a foreign child element, one with a comment, one with a processing instruction, one with a run of text, and one with a
+//! namespace declaration, each marked with a word of its own. Each file is read. The marked thing must be in the text `emit::everything` gives back
+//! from the model, **its extension slots included**, and nothing may be skipped; a position where it is not is a silent drop, named by part, element
+//! and kind (never by content: the markers are fixed words).
 
 use diacraft_opc::Package;
 use diacraft_opc::xml::{self, El, Node};
 use diacraft_testkit::package::{MasterSpec, NS_2012, NS_R, OD, PageSpec, Pkg, VsdxBuilder};
 use diacraft_vsdx::{Limits, read};
 
-use crate::emit::{everything, to_xml};
-use crate::preservation::RICH_SHAPES;
+use crate::passthrough::preservation::RICH_SHAPES;
+use crate::support::emit::{everything, to_xml};
 
 /// The parts whose elements are injected into.
 const PARTS: &[&str] = &[
@@ -68,6 +66,7 @@ impl Kind {
             Kind::Declaration => el.attrs.push(("xmlns:zzqx".to_owned(), "urn:zzqx".to_owned())),
         }
     }
+}
 
 /// A package with every kind of element the reader reads into a typed place, each once at least.
 fn builder() -> VsdxBuilder {
@@ -93,7 +92,6 @@ fn builder() -> VsdxBuilder {
         )
         .page(PageSpec::new(2, "Q").without_part())
         .with(Pkg::new().part("/visio/media/image1.png", "image/png", [1u8, 2, 3]))
-}
 }
 
 /// The element at preorder number `target`, to change; counts as it goes. No recursion deeper than the tree.

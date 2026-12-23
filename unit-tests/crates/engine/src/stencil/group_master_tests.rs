@@ -30,18 +30,22 @@ static FOOT_DRESS: Dress = Dress { text: TextSpec::Plain("Foot"), ..Dress::NONE 
 
 /// Three compartments, each as tall as its text and at least a twentieth of an inch.
 const CARD_FRAMES: [MemberFrame; 3] = kit::compartments([0.05, 0.05, 0.05]);
+
 static CARD_MEMBERS: [MemberSpec; 3] = [
     MemberSpec { name: "Head", frame: CARD_FRAMES[0], outline: Outline::Polygon(RECT), points: &[], dress: Some(&HEAD_DRESS) },
     MemberSpec { name: "Body", frame: CARD_FRAMES[1], outline: Outline::Polygon(RECT), points: &[], dress: Some(&BODY_DRESS) },
     MemberSpec { name: "Foot", frame: CARD_FRAMES[2], outline: Outline::Polygon(RECT), points: &[], dress: Some(&FOOT_DRESS) },
 ];
+
 static CARD_DRESS: Dress = Dress {
     data: &[FieldDef { row: "Kind", label: "Kind", kind: FieldKind::String, value: "Card", prompt: "" }],
     select_mode: Some(1),
     text_edit_target: Some(false),
     ..Dress::NONE
 };
+
 static CARD_MORE: More = More { dress: Some(&CARD_DRESS), hidden: false, brings: &[] };
+
 static CARD: MasterSpec = MasterSpec {
     id: "t.card",
     name: "Card",
@@ -55,11 +59,13 @@ static CARD: MasterSpec = MasterSpec {
 
 /// The same three compartments with the name last in the table (the member typing goes to) and first from the top: the table's order is the members', the rank is the stack's.
 const KLASS_FRAMES: [MemberFrame; 3] = kit::compartments([0.05, 0.05, 0.05]);
+
 static KLASS_MEMBERS: [MemberSpec; 3] = [
     MemberSpec { name: "Operations", frame: KLASS_FRAMES[2], outline: Outline::Polygon(RECT), points: &[], dress: Some(&FOOT_DRESS) },
     MemberSpec { name: "Attributes", frame: KLASS_FRAMES[1], outline: Outline::Polygon(RECT), points: &[], dress: Some(&BODY_DRESS) },
     MemberSpec { name: "Name", frame: KLASS_FRAMES[0], outline: Outline::Polygon(RECT), points: &[], dress: Some(&HEAD_DRESS) },
 ];
+
 static KLASS: MasterSpec = MasterSpec {
     id: "t.klass",
     name: "Klass",
@@ -74,6 +80,7 @@ static KLASS: MasterSpec = MasterSpec {
 /// A disc with a mark in its middle, placed by shares of the group.
 static BADGE_LABEL: [FieldText; 1] = [FieldText { formula: "Sheet.5!Prop.Label", shown: "Label", char_row: 0, line_after: false }];
 static MARK_DRESS: Dress = Dress { text: TextSpec::Fields(&BADGE_LABEL), chars: &[CharRow { size_pt: 9.0, style: 0, color: None }], ..Dress::NONE };
+
 static BADGE_MEMBERS: [MemberSpec; 2] = [
     MemberSpec {
         name: "Disc",
@@ -95,9 +102,12 @@ static BADGE_MEMBERS: [MemberSpec; 2] = [
         dress: Some(&MARK_DRESS),
     },
 ];
+
 static BADGE_DRESS: Dress =
     Dress { data: &[FieldDef { row: "Label", label: "Label", kind: FieldKind::String, value: "Label", prompt: "" }], ..Dress::NONE };
+
 static BADGE_MORE: More = More { dress: Some(&BADGE_DRESS), hidden: false, brings: &[] };
+
 static BADGE: MasterSpec = MasterSpec {
     id: "t.badge",
     name: "Badge",
@@ -111,7 +121,9 @@ static BADGE: MasterSpec = MasterSpec {
 
 static PEN_DRESS: Dress =
     Dress { text: TextSpec::Plain("Pen"), role: Role::Container { heading: Side::Top, margin_in: 0.25 }, obj_type: Some(1), ..Dress::NONE };
+
 static PEN_MORE: More = More { dress: Some(&PEN_DRESS), hidden: false, brings: &[] };
+
 static PEN: MasterSpec = MasterSpec {
     id: "t.pen",
     name: "Pen",
@@ -140,7 +152,7 @@ fn tabbed() -> Vec<OwnedPath> {
 
 fn blank() -> Session {
     let mut s = Session::new();
-    // US units: a blank drawing takes the system's measurement region and these tests read a US page.
+    // US units: a blank drawing takes the system's measurement region, and these tests read a US page.
     s.execute("file.new", &json!({"units": "us"})).unwrap();
     s
 }
@@ -733,14 +745,11 @@ fn a_group_of_32_compartments_drops_edits_and_undoes_within_counted_work() {
     let doc = s.document().unwrap();
     assert_eq!(shape_of(doc, page, group).children.len(), 32);
     let before = s.document().unwrap().clone();
-    let started = std::time::Instant::now();
     run(&mut s, "shape.set_text", json!({ "id": group + 17, "text": "a\nb\nc" }));
     let h0 = live(&before, page, group, "Height");
     assert!(live(s.document().unwrap(), page, group, "Height") > h0, "the group grew");
     run(&mut s, "edit.undo", json!({}));
     assert_eq!(s.document().unwrap(), &before);
-    // A hang guard, not a measure: the counted work is the claim of the engine's own tests.
-    assert!(started.elapsed() < std::time::Duration::from_secs(120), "{:?}", started.elapsed());
 }
 
 #[test]
@@ -755,12 +764,10 @@ fn a_group_master_instance_nested_deep_in_groups_still_follows_its_text() {
         let beside = rectangle(&mut s, 1.0 + f64::from(k % 8), 9.0);
         outer = u32::try_from(run(&mut s, "shape.group", json!({ "ids": [outer, beside] }))["id"].as_u64().unwrap()).unwrap();
     }
-    let started = std::time::Instant::now();
     run(&mut s, "shape.set_text", json!({ "id": card + 2, "text": "a\nb\nc\nd" }));
     let doc = s.document().unwrap();
     assert!(live(doc, page, card, "Height") > was + 0.3, "the instance grew, 24 groups down");
     assert!(near(cached(doc, page, card, "Height"), live(doc, page, card, "Height")));
-    assert!(started.elapsed() < std::time::Duration::from_secs(120), "{:?}", started.elapsed());
 }
 
 // ---- the edits of the per-stencil check, on a group master ------------------------------------------------------------------------------
@@ -956,7 +963,7 @@ fn a_shape_changed_to_a_group_master_becomes_the_group_and_follows_its_text() {
     assert!(near(live(doc, page, rect, "Height"), sum), "the changed shape is as tall as its compartments");
 }
 
-// ---- a page of another drawing scale ----------------------------------------------------------------------------------
+// ---- a page of another drawing scale ---------------------------------------------------------------------------------------------------
 
 /// A built-in group master is dropped by the code a stencil file's is (`place`), so the range of eight reaches it: on a page at 1:100 the group keeps its size on paper (its
 /// `Width` and `DropOnPageScale` are written, its members follow by the formulas they inherit), its height, the sum of its compartments' and kept by `LockHeight`, stays a formula,

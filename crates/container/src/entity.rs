@@ -1,14 +1,11 @@
-//! Character references in the markup of a label: `&amp;` and its five named kin, and numeric references. The draw.io reader's labels (S-R25's first row) and the DOT reader's
-//! are decoded here.
+//! Character references in the markup of a label: `&amp;` and its five named kin, and numeric references. The draw.io reader's labels
+//! (S-R25's first row) and the DOT reader's are decoded here.
 //!
-//! Adapted from WordCraft's `entity.rs` (`docs/provenance.md`): the numeric branch of `decode_entity` and the bound on how far past an `&` `unescape` looks for the `;`. What
-//! changed: the table of about 230 names is not kept, since both readers read six (`amp`, `lt`, `gt`, `quot`, `apos`, `nbsp`) and leaves any other name as its literal text; the
-//! charset sniffing and the decoding of bytes are not kept (the container gives this crate text); a number is read with saturating arithmetic, so that a reference with a hundred
-//! digits is a number past the last character and not an overflow; the numbers HTML gives other characters (0x80 to 0x9F are Windows-1252's, a surrogate or a number past
-//! U+10FFFF is U+FFFD) are the standard's; and `unescape` borrows the text when it holds no `&` and never copies a character by itself.
-//!
-//! **A reference needs its `;`**, within [`WINDOW`] bytes of its `&`: one without it, and a name that is not one of the six, is not a reference, and its `&` is a character like
-//! any other. A browser reads a few references with no `;`; the label reader does not.
+//! **A reference needs its `;`**, within [`WINDOW`] bytes of its `&`: one without it, and a name that is not one of the six (`amp`, `lt`,
+//! `gt`, `quot`, `apos`, `nbsp`), is not a reference, and its `&` is a character like any other. A browser reads a few references with no
+//! `;`; the label reader does not. A number is read with saturating arithmetic, so a reference of a hundred digits is a number past the
+//! last character and not an overflow, and the numbers HTML gives other characters are the standard's (0x80 to 0x9F are Windows-1252's;
+//! a surrogate or a number past U+10FFFF is U+FFFD). `docs/provenance.md` says what was adapted from WordCraft's `entity.rs`.
 
 use std::borrow::Cow;
 
@@ -50,7 +47,7 @@ fn numeric(rest: &str) -> Option<char> {
 }
 
 /// The character a number names as HTML reads a numeric reference: 0x80 to 0x9F are Windows-1252's characters, a surrogate and a number past U+10FFFF are U+FFFD.
-pub fn numeric_char(value: u32) -> char {
+pub(crate) fn numeric_char(value: u32) -> char {
     match value {
         0x80..=0x9F => windows_1252(value),
         _ => char::from_u32(value).unwrap_or('\u{FFFD}'),
@@ -120,7 +117,5 @@ pub fn cost(raw: &str) -> u64 {
 }
 
 #[cfg(test)]
-mod tests {
-        for text in ["&copy;", "&hellip;", "&amp", "&amp ;", "&;", "&#;", "&#x;", "&#xZZ;", "&#12a;", "&", "&&", "a & b", "&AmP;", "&NBSP;", "&APOS;"]
-        {
-}
+#[path = "../../../unit-tests/crates/container/src/entity/tests.rs"]
+mod tests;

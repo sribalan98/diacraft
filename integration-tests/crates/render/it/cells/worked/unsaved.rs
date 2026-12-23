@@ -1,5 +1,5 @@
-//! A cell with a formula and no saved value is worked out and drawn, not read from a default. The renderer draws what a file saved
-//! And a cell with no `V` anywhere on the way saved nothing: its formula, found by inheritance, is the only
+//! A cell with a formula and no saved value is worked out and drawn, not read from a default. The renderer draws what a file saved,
+//! and a cell with no `V` anywhere on the way saved nothing: its formula, found by inheritance, is the only
 //! thing that says what it holds, and it runs on the sheet that asked, with the cells it reads worked out as well (a cell it reads may have no
 //! saved value either). A result that is no value (an error, a function this evaluator lacks) leaves the cell as it was read before: the root style's
 //! value for a shape that finds none, else the default.
@@ -20,7 +20,7 @@ fn square(id: u32) -> diacraft_testkit::build::ShapeBuilder {
 
 #[test]
 fn a_colour_formula_with_no_saved_value_is_worked_out() {
-    // The root style's fill is white. A shape whose `FillForegnd` holds a formula and no value finds no `V` on the way, and used to read the root's.
+    // The root style's fill is white. A shape whose `FillForegnd` holds a formula and no value finds no `V` on the way, and does not read the root's.
     let sb = square(1).set(CellAddr::direct("FillForegnd"), unsaved("RGB(10,20,30)"));
     let pic = draw(&one_page(vec![sb]));
     assert!(pic.is(2.0, 2.0, (10, 20, 30), 2), "{:?}", pic.at(2.0, 2.0));

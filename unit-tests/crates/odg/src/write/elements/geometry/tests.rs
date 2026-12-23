@@ -27,6 +27,7 @@ fn row(kind: &str, cells: &[(&str, &str, Option<&str>)]) -> Arc<Row> {
     Arc::new(r)
 }
 
+pub(super) fn sheet(rows: Vec<Arc<Row>>) -> Sheet {
     let mut s = Sheet::default();
     let mut section = Section::new("Geometry", Some(0));
     for r in rows {
@@ -113,9 +114,7 @@ fn a_path_is_m_l_c_q_and_z_and_a_closed_section_closes() {
 }
 
 #[test]
-fn dia_craft_s_rectangle_and_ellipse_are_written_as_give_them() {
-    let w = |k: &str| (k.to_owned(), format!("Width*{k}"));
-    let _ = w;
+fn diacrafts_rectangle_and_ellipse_are_written_as_their_paths() {
     // MoveTo (0, 0), LineTo (Width, 0), (Width, Height), (0, Height), (0, 0).
     let cell = |v: &'static str, f: Option<&'static str>| (v, f);
     let at = |x: (&'static str, Option<&'static str>), y: (&'static str, Option<&'static str>)| row("", &[("X", x.0, x.1), ("Y", y.0, y.1)]);
@@ -355,6 +354,7 @@ fn a_new_outline_writes_a_set_for_each_kind_of_section_and_a_subpath_for_each_ru
     // One section of two open runs is a ring with `S` and its runs with `F`.
     let runs = [("MoveTo", 0, 0), ("LineTo", 8, 0), ("LineTo", 8, 8), ("MoveTo", 0, 4), ("LineTo", 4, 4)];
     let o = new_outline(&framed(vec![eighths(0, &[], &runs)])).unwrap();
+    assert_eq!(o.path, "M 0 21600 L 21600 21600 21600 0 L 0 10800 L 10800 10800 Z S N M 0 21600 L 21600 21600 21600 0 M 0 10800 L 10800 10800 F N");
     assert_eq!((o.subpaths, o.reader_form), (3, false));
     // Runs that are all closed stay in the set as subpaths, and are not one section for the reader.
     let closed = [("MoveTo", 0, 0), ("LineTo", 4, 0), ("LineTo", 0, 0), ("MoveTo", 4, 4), ("LineTo", 8, 4), ("LineTo", 4, 4)];
@@ -491,12 +491,16 @@ fn a_new_outline_is_refused_in_words_for_a_row_that_is_not_one_it_writes_and_pas
     assert_eq!(refused(&[("MoveTo", 0, 0), ("NURBSTo", 8, 0)]), WORDS_FORM);
     assert!(refused(&[]).contains("no row"));
     assert!(new_outline(&Sheet::default()).unwrap_err().contains("no geometry"));
-    let mut deleted = eighths(0, &[], &SQUARE);
-    Arc::make_mut(deleted.rows.get_mut(1).unwrap()).del = true;
-    assert_eq!(new_outline(&framed(vec![deleted])).unwrap_err(), WORDS_FORM);
+    // A deleted section draws nothing, and a deleted row is left out of the path, which gives no deletion back.
     let mut gone = eighths(0, &[], &SQUARE);
     gone.del = true;
-    assert_eq!(new_outline(&framed(vec![gone])).unwrap_err(), WORDS_FORM);
+    assert!(new_outline(&framed(vec![gone])).unwrap_err().contains("no geometry"));
+    let mut deleted = eighths(0, &[], &SQUARE);
+    Arc::make_mut(deleted.rows.get_mut(1).unwrap()).del = true;
+    let drawn = new_outline(&framed(vec![deleted])).unwrap();
+    assert!(
+        !drawn.reader_form && !drawn.path.is_empty() && drawn.path.len() < new_outline(&framed(vec![eighths(0, &[], &SQUARE)])).unwrap().path.len()
+    );
     // An arc row whose axis is turned or whose ratio is not above 0.
     let arc = |c: &str, d: &str| {
         let mut s = eighths(0, &[], &[("MoveTo", 0, 0)]);
@@ -559,6 +563,8 @@ fn a_whole_ellipse_is_u_from_0_to_360_whatever_its_size_and_a_turned_one_is_curv
     assert_eq!(flat.path.matches(" C ").count(), 16, "{}", flat.path);
 }
 
+/// A shape 2 by 1 with the connection rows `rows` (X and Y as a coordinate each, then the way out).
+pub(super) fn with_points(rows: &[(Coordinate<'_>, Coordinate<'_>, (f64, f64))]) -> Sheet {
     let mut sheet = Sheet::default();
     for (name, v) in [("Width", "2"), ("Height", "1")] {
         sheet.cells.insert(CellName::new(name), Cell::constant(Value::from_text(v)));
@@ -643,6 +649,7 @@ fn a_glue_point_element_is_in_centimetres_from_the_centre_with_y_down_and_an_esc
     assert_eq!(at(0.5, 0.5, Some((1.0, 1.0)))[3].1, "auto", "a way that is none of the four axes");
     assert!(glue_point_attributes(0, &GluePoint { x: 1e300, y: 0.5, way: None }, &frame).is_none(), "a place out of range is no element");
 }
+
 // ---- PolylineTo (odg-shapes R33, sections-geometry) -------------------------------------------------------------------------------
 
 /// A `Geometry` section `ix` of a `RelMoveTo` to the share `start` and one `PolylineTo` to the end cells `end` (value, formula) through the constructor `a`.

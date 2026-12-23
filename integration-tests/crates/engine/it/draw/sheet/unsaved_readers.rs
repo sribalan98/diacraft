@@ -1,4 +1,4 @@
-//! The readers that read a saved value for what is not a place, a size or a flag of a layer (the last of public issue 14's follow-ups): shape data, the text a field
+//! The readers that read a saved value for what is not a place, a size or a flag of a layer: shape data, the text a field
 //! shows, hyperlinks, the cells of a container, the cells a stencil's master is sized and dropped from, the rows of a connector's route, and a constructor text. A cell with a formula and
 //! **no saved value** is what its formula works out to in each, as the picture draws it, and not a cell that holds nothing.
 //!
@@ -15,15 +15,16 @@ use diacraft_testkit::build::{DocBuilder, PageBuilder, ShapeBuilder};
 use diacraft_testkit::package::{MasterSpec, PageSpec, VsdxBuilder, shape};
 use serde_json::json;
 
-use crate::edit::{doc, drop_shape};
-use crate::hyperlinks::edit_shape;
-use crate::stencil_open::{CT_STENCIL, Dir, ids, open};
+use crate::draw::data::hyperlinks::edit_shape;
+use crate::draw::shapes::edit::{doc, drop_shape};
+use crate::stencil::store::stencil_open::{CT_STENCIL, Dir, ids, open};
 use crate::{blank_session, run};
 
 // ---- the rows of a connector's route ----------------------------------------------------------------------------------------------------------------
 
 /// A row of a route: its `IX`, its type and its `X` and `Y` as text.
 type RouteRow<'a> = (u32, &'a str, [(&'a str, &'a str); 2]);
+
 fn unsaved(formula: &str) -> Cell {
     Cell::with_formula(formula, None)
 }
@@ -170,7 +171,6 @@ fn a_master_sized_by_formulas_and_no_saved_values_is_listed_and_dropped_at_the_s
     let dropped = run(&mut s, "shape.drop", json!({"master": "Sized", "stencil": "file-1", "page": 1, "x": 3, "y": 3}));
     assert_eq!((dropped["width"].as_f64(), dropped["height"].as_f64()), (Some(2.0), Some(1.0)), "the drop: {dropped}");
 }
-
 
 /// A connector from (1, 1) to (4, 3) in right angles: four rows, of which `unsaved` names the cells that are a formula and no saved value (`(row, cell, formula)`), and the rest are numbers.
 fn connector_with(unsaved_cells: &[(u32, &str, &str)]) -> Document {

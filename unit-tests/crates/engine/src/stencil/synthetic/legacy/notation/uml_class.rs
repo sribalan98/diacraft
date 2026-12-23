@@ -1,4 +1,4 @@
-//! The first batch's uml-class masters as they were on the base of `d1369ceb9`, before the spec's figures took their ids: test-only copies under ids, names
+//! The first batch's uml-class masters as they were before the spec's figures took their ids: test-only copies under ids, names
 //! and a series of their own (`legacy.uml-class.<id>`, series 901), for the tests whose subject is an operation on such a shape (compartments that follow their text, a group, a
 //! connector glued to its points) rather than the master itself (`synthetic::legacy`).
 #![allow(dead_code, reason = "a copy of a first-batch module: what its masters do not read is kept as it was")]
@@ -11,7 +11,7 @@ use crate::stencil::{
     TextBox, TextSpec, fh, fr, fw, pc, pt,
 };
 
-/// The GUID series of this stencil's masters (design section 4.1).
+/// The GUID series of this stencil's masters.
 const SERIES: u16 = 901;
 
 const Z: Co = fw(0.0);
@@ -58,8 +58,10 @@ static OBJECT_NAME: Dress = Dress { text: TextSpec::Plain("object : Class"), cha
 
 static INTERFACE_KEYWORD: Dress =
     Dress { text: TextSpec::Plain("\u{ab}interface\u{bb}"), chars: &KEYWORD_CHARS, locks: &NO_MARGIN_BELOW, ..Dress::NONE };
+
 static ENUMERATION_KEYWORD: Dress =
     Dress { text: TextSpec::Plain("\u{ab}enumeration\u{bb}"), chars: &KEYWORD_CHARS, locks: &NO_MARGIN_BELOW, ..Dress::NONE };
+
 static DATA_TYPE_KEYWORD: Dress =
     Dress { text: TextSpec::Plain("\u{ab}dataType\u{bb}"), chars: &KEYWORD_CHARS, locks: &NO_MARGIN_BELOW, ..Dress::NONE };
 
@@ -90,22 +92,26 @@ static CLASS_MEMBERS: [MemberSpec; 3] = [
     boxed("Attributes", CLASS_FRAMES[1], &ATTRIBUTES),
     boxed("Name", CLASS_FRAMES[0], &CLASS_NAME),
 ];
+
 static INTERFACE_MEMBERS: [MemberSpec; 4] = [
     boxed("Operations", INTERFACE_FRAMES[3], &OPERATIONS),
     boxed("Attributes", INTERFACE_FRAMES[2], &ATTRIBUTES),
     keyword("Keyword", INTERFACE_FRAMES[0], &INTERFACE_KEYWORD),
     name_under("Name", INTERFACE_FRAMES[1], &INTERFACE_NAME),
 ];
+
 static ENUMERATION_MEMBERS: [MemberSpec; 3] = [
     boxed("Literals", ENUMERATION_FRAMES[2], &LITERALS),
     keyword("Keyword", ENUMERATION_FRAMES[0], &ENUMERATION_KEYWORD),
     name_under("Name", ENUMERATION_FRAMES[1], &ENUMERATION_NAME),
 ];
+
 static DATA_TYPE_MEMBERS: [MemberSpec; 3] = [
     boxed("Attributes", DATA_TYPE_FRAMES[2], &ATTRIBUTES),
     keyword("Keyword", DATA_TYPE_FRAMES[0], &DATA_TYPE_KEYWORD),
     name_under("Name", DATA_TYPE_FRAMES[1], &DATA_TYPE_NAME),
 ];
+
 static OBJECT_MEMBERS: [MemberSpec; 2] = [boxed("Slots", OBJECT_FRAMES[1], &SLOTS), boxed("Name", OBJECT_FRAMES[0], &OBJECT_NAME)];
 
 /// What the group of a classifier wears: the group is selected first, typing goes to its members, and a person joins it. A class has the field `Abstract`.
@@ -122,6 +128,7 @@ static CLASS_DRESS: Dress = Dress {
     obj_type: Some(1),
     ..Dress::NONE
 };
+
 static CLASSIFIER_DRESS: Dress = Dress { select_mode: Some(1), text_edit_target: Some(false), obj_type: Some(1), ..Dress::NONE };
 static CLASS_MORE: More = More { dress: Some(&CLASS_DRESS), hidden: false, brings: &[] };
 static CLASSIFIER_MORE: More = More { dress: Some(&CLASSIFIER_DRESS), hidden: false, brings: &[] };
@@ -158,6 +165,7 @@ static PACKAGE_DRESS: Dress = Dress {
     role: Role::Container { heading: Side::Top, margin_in: 0.25 },
     ..Dress::NONE
 };
+
 static PACKAGE_MORE: More = More { dress: Some(&PACKAGE_DRESS), hidden: false, brings: &[] };
 
 // ---- the note -------------------------------------------------------------------------------------------------------------------------
@@ -165,6 +173,7 @@ static PACKAGE_MORE: More = More { dress: Some(&PACKAGE_DRESS), hidden: false, b
 /// A note's text is plain, flush left and at the top, as a comment's is. (The Use Case stencil's note is this one.)
 pub(super) static NOTE_DRESS: Dress =
     Dress { text: TextSpec::Plain("Note"), chars: &LIST_CHARS, rows: &[LEFT], locks: &AT_TOP, obj_type: Some(1), ..Dress::NONE };
+
 pub(super) static NOTE_MORE: More = More { dress: Some(&NOTE_DRESS), hidden: false, brings: &[] };
 
 /// A line to a note: dashed, no ends, straight.
@@ -218,6 +227,7 @@ pub(in crate::stencil::synthetic) static MASTERS: [MasterSpec; 15] = [
     line("legacy.uml-class.dependency", "Legacy Dependency", 14, relationship(LineEnd::None, LineEnd::Number(3), 2), &More::NONE),
     line("legacy.uml-class.note-link", "Legacy Note Link", 15, NOTE_LINK, &More::NONE),
 ];
+
 const fn list(text: &'static str) -> Dress {
     Dress { text: TextSpec::Plain(text), chars: &LIST_CHARS, rows: &[LEFT], locks: &AT_TOP, ..Dress::NONE }
 }
@@ -294,4 +304,3 @@ const fn classifier(
         more,
     }
 }
-

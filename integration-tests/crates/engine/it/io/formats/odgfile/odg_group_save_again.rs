@@ -1,13 +1,12 @@
-//! The user's path to the refusal the `odg_write` fuzz target found with the six bytes `0a 0a 50 50 54 54`. A group of an `.odg` with no name, whose data is what its
-//! markup gives it (its own graphic style and a glue point of its own), is moved in the window and saved, and the save after it was refused in words that tell the person to name the
-//! group, though the person never gave the group any data: the saved file reads back with cells a few units in the last place from the session's, and the writer took the difference
-//! for data given to a group it cannot key.
+//! A group of an `.odg` with no name, whose data is what its markup gives it (its own graphic style and a glue point of its own), is moved in the
+//! window and saved, and the save after it is written too: the saved file reads back with cells a few units in the last place from the session's, and
+//! the writer does not take the difference for data given to a group it cannot key.
 
 use serde_json::json;
 
-use crate::odg_build::{Dir, Drawing, open_drawing, read_back};
-use crate::odg_file::{save, shift};
+use crate::io::formats::odgfile::odg_file::{save, shift};
 use crate::run;
+use crate::support::odg_build::{Dir, Drawing, open_drawing, read_back};
 
 /// The page the fuzz target's seed shapes give: a rectangle, and a group with no name, no `draw:id`, its own style and its own glue point, holding two rectangles.
 fn with_a_group() -> Drawing {

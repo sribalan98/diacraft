@@ -1,7 +1,7 @@
 //! The vectors for the plain shapes, pages and text: the cells, formulas and
 //! units the reader writes, cell by cell. Are custom shapes, glue and connectors.
 
-use crate::drawing::{Drawing, cell, close, cm, formula, num, only, page, row_cell, row_type, rows, settings, text, unit};
+use crate::support::drawing::{Drawing, cell, close, cm, formula, num, only, page, row_cell, row_type, rows, settings, text, unit};
 
 #[test]
 fn odg_reader_defaults_rectangle_frame_cells() {
@@ -130,6 +130,21 @@ fn odg_reader_defaults_svg_arc_as_one_relative_elliptical_arc() {
     close(num(c("D")), 2.0);
 }
 
+/// The quotients of the sides of 5 by 1 cm and of 6.25 by 1.25 cm differ in their last bit, and both frames are to give the one formula, so that a save after a
+/// resize in proportion reads back the formula it had.
+#[test]
+fn odg_reader_defaults_circle_arcs_in_proportional_frames_have_one_ratio_formula() {
+    let ratio = |width: &str, height: &str| {
+        let circle = format!(
+            r#"<draw:circle svg:x="1cm" svg:y="1cm" svg:width="{width}" svg:height="{height}" draw:kind="arc" draw:start-angle="0" draw:end-angle="90"/>"#
+        );
+        let (doc, _) = Drawing::a4().page(&circle).read();
+        formula(row_cell(only(&doc), "Geometry", Some(0), 2, "D")).map(str::to_owned)
+    };
+    assert_eq!(ratio("5cm", "1cm").as_deref(), Some("0.2*Width/Height"));
+    assert_eq!(ratio("6.25cm", "1.25cm"), ratio("5cm", "1cm"));
+}
+
 #[test]
 fn odg_reader_defaults_page_layout_and_scale() {
     let mut d = Drawing::a4();
@@ -172,4 +187,30 @@ fn odg_reader_defaults_writes_only_the_cells_it_lists() {
     assert!(section.cells.is_empty());
     // A shape with no style links the root on all three.
     assert_eq!((s.sheet.links.line, s.sheet.links.fill, s.sheet.links.text), (Some(0), Some(0), Some(0)));
+}
+
+/// A hatch over its ground reads as the solid fill of that ground, **whatever its style fills with**: a shape whose style has a gradient turns the gradient off, as a solid fill
+/// does, or it would draw the style's gradient in place of the ground it states.
+#[test]
+fn a_hatch_over_its_ground_turns_off_the_gradient_of_its_style() {
+    let gradient = r##"<draw:gradient draw:name="G" draw:style="linear" draw:start-color="#ff0000" draw:end-color="#0000ff" draw:angle="0"/>"##;
+    let style = |name: &str, parent: &str, attrs: &str| {
+        format!(r#"<style:style style:name="{name}" style:family="graphic"{parent}><style:graphic-properties {attrs}/></style:style>"#)
+    };
+    let of_p = r#" style:parent-style-name="P""#;
+    let (doc, _) = Drawing::a4()
+        .common(gradient)
+        .common(&style("P", "", r#"draw:fill="gradient" draw:fill-gradient-name="G""#))
+        .auto(&style("solid", of_p, r##"draw:fill="solid" draw:fill-color="#00ff00""##))
+        .auto(&style("hatch", of_p, r##"draw:fill="hatch" draw:fill-hatch-name="H" draw:fill-hatch-solid="true" draw:fill-color="#00ff00""##))
+        .page(concat!(
+            r#"<draw:rect draw:style-name="solid" svg:x="1cm" svg:y="1cm" svg:width="4cm" svg:height="2cm"/>"#,
+            r#"<draw:rect draw:style-name="hatch" svg:x="1cm" svg:y="5cm" svg:width="4cm" svg:height="2cm"/>"#
+        ))
+        .read();
+    for (at, what) in ["a solid fill", "a hatch over its ground"].into_iter().enumerate() {
+        let shape = crate::support::drawing::shape(&doc, 0, at);
+        assert_eq!(text(cell(shape, "FillForegnd")), "#00FF00", "{what}");
+        assert_eq!(cell(shape, "FillGradientEnabled").map(|c| num(Some(c))), Some(0.0), "{what} leaves the gradient of its style on");
+    }
 }

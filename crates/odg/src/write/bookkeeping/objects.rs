@@ -11,8 +11,8 @@
 
 use std::collections::{HashMap, HashSet};
 
-use super::scan::{Holder, HrefAt};
 use crate::package::percent_decode;
+use crate::write::markup::scan::{Holder, HrefAt};
 
 /// What the deleted shapes of one part are: the references the part holds, and which shapes of each page are gone (by the page's index in the
 /// part's scan, then the shape's ordinal; index 0 is the page).
@@ -95,5 +95,5 @@ pub(crate) fn doomed(parts: &[PartRefs<'_>], names: &[&str]) -> Doomed {
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../../unit-tests/crates/odg/src/write/bookkeeping/objects/tests.rs"]
+mod tests;

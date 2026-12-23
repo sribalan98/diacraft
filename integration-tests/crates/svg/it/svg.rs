@@ -439,7 +439,7 @@ fn a_made_up_bold_is_a_text_element_of_weight_700_with_no_stroke_of_its_own() {
     let texts = named(&root, "text");
     assert_eq!(texts.iter().map(|t| t.text()).collect::<Vec<_>>(), ["Plain words", "Bold words"]);
     let (plain, bold) = (texts[0], texts[1]);
-    assert!(attr(plain, "font-family").starts_with("Plain Sans") && attr(bold, "font-family").starts_with("Plain Sans"), "the face's family");
+    assert!(attr(plain, "font-family").starts_with("'Plain Sans'") && attr(bold, "font-family").starts_with("'Plain Sans'"), "the face's family");
     assert_eq!((plain.attr("font-weight"), plain.attr("stroke"), plain.attr("font-style")), (None, None, None), "the plain run is as before");
     assert_eq!(attr(bold, "font-weight"), "700");
     assert_eq!(bold.attr("font-style"), None);

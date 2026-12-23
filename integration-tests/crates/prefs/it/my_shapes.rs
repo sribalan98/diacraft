@@ -1,4 +1,4 @@
-//! My Shapes (to -3): where the folder is, what a name may be, and what a store lists, reads and writes. The environment is always given by a probe and never read from the
+//! My Shapes: where the folder is, what a name may be, and what a store lists, reads and writes. The environment is always given by a probe and never read from the
 //! process, and every folder a test writes in is a scratch folder of its own.
 
 use std::ffi::OsString;
@@ -41,7 +41,7 @@ fn name(text: &str) -> MyShapesName {
     MyShapesName::parse(text).unwrap_or_else(|e| panic!("{text}: {e}"))
 }
 
-// ----, V-H1: where the folder is -----------------------------------------------------------------------------------------------------------------------------
+// ---- where the folder is -----------------------------------------------------------------------------------------------------------------------------
 
 #[test]
 fn v_h1_no_prefs_gives_no_folder() {
@@ -117,7 +117,7 @@ fn v_h1_opening_gives_the_folder_or_a_store_in_memory_and_says_it_once() {
     assert!(report.notice.is_none(), "no profile is not a fault: {report:?}");
 }
 
-// ----, V-H2: names -------------------------------------------------------------------------------------------------------------------------------------
+// ---- names -------------------------------------------------------------------------------------------------------------------------------------
 
 #[test]
 fn v_h2_a_plain_name_with_a_stencil_type_is_taken() {
@@ -178,7 +178,7 @@ fn v_h2_a_name_without_a_type_is_given_diacrafts_own() {
     assert!(MyShapesName::with_default_type("").is_err());
 }
 
-// ----, V-H3: the stores --------------------------------------------------------------------------------------------------------------------------------
+// ---- the stores --------------------------------------------------------------------------------------------------------------------------------
 
 fn put(store: &dyn MyShapesStore, text: &str, bytes: &[u8]) {
     store.write(&name(text), bytes).unwrap();

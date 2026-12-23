@@ -1,6 +1,6 @@
 //! Containers, the settings and the ways in: lock, fit, resizing, margins, styles, the heading, select contents, Add to Underlying Container, the shapes on an
-//! edge, and a container whose ties are no list. Through `Session::execute`. Numbers are paper inches on a page of the default scale. Each test names the row of
-//! it holds to.
+//! edge, and a container whose ties are no list. Through `Session::execute`. Numbers are paper inches on a page of the default scale. Each test names the row it
+//! holds to.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -9,10 +9,10 @@ use diacraft_doc::{Cell, CellAddr, CellName, Document, Owner, RowKey, Value};
 use diacraft_engine::{EngineError, Session};
 use serde_json::json;
 
-use crate::container::{MARGIN, add_container, assert_box, boxed, info, members, near, ties, two_in_a_container};
-use crate::edit::{doc, drop_shape, num};
-use crate::protect::{clipboard_now, locked_container_words, on_page, put_ties, refused};
-use crate::shapeops::{rect, session_with};
+use crate::draw::container::container::{MARGIN, add_container, assert_box, boxed, info, members, near, ties, two_in_a_container};
+use crate::draw::protect::protect::{clipboard_now, locked_container_words, on_page, put_ties, refused};
+use crate::draw::shapeops::shapeops::{rect, session_with};
+use crate::draw::shapes::edit::{doc, drop_shape, num};
 use crate::{bad_params_msg, blank_session, run, snapshot};
 
 #[test]
@@ -58,7 +58,7 @@ fn held_by_two() -> (Session, u32, u32, u32) {
     (s, x, c1, c2)
 }
 
-/// A shape held by a container that goes and a member of another locked container (project rule: a locked container loses no shape;  owner ruling, 2026-12-06, Q-LOCKEDGE (a)):
+/// A shape held by a container that goes and a member of another locked container (project rule: a locked container loses no shape):
 /// a Delete and a Cut of C1 are refused in the words of the shape and of the locked container that stays, with a connector
 /// glued to what goes and without one. Nothing changes and the clipboard is as it was.
 #[test]
@@ -377,7 +377,7 @@ fn a_container_whose_ties_are_no_list_is_left_alone_by_a_move_and_refused_in_wor
 fn moving_a_container_moves_its_members_and_a_callout_tied_to_a_member_goes_too_each_once() {
     let (mut s, a, b, c) = two_in_a_container();
     let made = run(&mut s, "callout.insert", json!({"ids": [a]}));
-    let callout = made["id"].as_u64().unwrap() as u32;
+    let callout = u32::try_from(made["id"].as_u64().unwrap()).unwrap();
     let pins = |s: &Session| [a, b, c, callout].map(|id| (num(doc(s), id, "PinX"), num(doc(s), id, "PinY")));
     let before = pins(&s);
     assert_eq!(members(&mut s, c), [a, b], "the callout is no member");
@@ -423,7 +423,7 @@ fn a_container_on_a_locked_layer_takes_no_member_by_a_command_that_names_it() {
 fn guarded_member() -> (Session, u32, u32, u32) {
     let mut s = blank_session();
     let a = drop_shape(&mut s, "rectangle", 3.0, 4.0);
-    let line = crate::edit::id_of(&run(&mut s, "connector.add", json!({"from": {"x": 4.5, "y": 3.5}, "to": {"x": 6.0, "y": 4.5}})));
+    let line = crate::draw::shapes::edit::id_of(&run(&mut s, "connector.add", json!({"from": {"x": 4.5, "y": 3.5}, "to": {"x": 6.0, "y": 4.5}})));
     let c = add_container(&mut s, json!({"ids": [a, line]}));
     assert_eq!(members(&mut s, c), [a, line], "both are members");
     s.edit("guard", |d| {
@@ -445,7 +445,7 @@ fn ends(d: &Document, id: u32) -> [f64; 4] {
     ["BeginX", "BeginY", "EndX", "EndY"].map(|cell| num(d, id, cell))
 }
 
-/// The gate found two sample drawings whose container move was refused whole because a member's end is guarded. The container now moves with every member that
+/// A container moves with every member that
 /// can move; the member a GUARD holds is left where it was, still a member, and the move's answer names it and the cell. One undo step takes all of it back.
 #[test]
 fn a_container_moves_with_its_free_members_and_leaves_the_one_a_guard_holds_with_a_note() {
@@ -472,7 +472,7 @@ fn a_container_moves_with_its_free_members_and_leaves_the_one_a_guard_holds_with
     assert_eq!(doc(&s), &before, "which takes all of it back");
 }
 
-/// A shape named whose own end is guarded still refuses the move in words, as before, and a member on a locked layer still refuses the container's: only a
+/// A shape named whose own end is guarded still refuses the move in words, and a member on a locked layer still refuses the container's: only a
 /// follower a GUARD holds is left.
 #[test]
 fn a_guarded_shape_named_and_a_locked_member_still_refuse_the_move() {
@@ -513,4 +513,111 @@ fn a_shape_the_move_locks_leave_where_it_is_joins_no_container_in_a_move_of_seve
             assert_eq!(boxed(doc(&s), inside), was, "it stays where it was");
         }
     }
+}
+
+/// `observed`: a container's style is no formatting for this lock. A container with `LockFormat` takes the new look and keeps the lock, and a fill command on it is still refused.
+#[test]
+fn a_container_locked_against_formatting_takes_a_new_style_and_keeps_the_lock() {
+    let (mut s, _a, _b, c) = two_in_a_container();
+    run(&mut s, "sheet.set_cell", json!({"page": 1, "id": c, "cell": "LockFormat", "formula": "1"}));
+    run(&mut s, "container.style", json!({"ids": [c], "style": "tint-strip-centre"}));
+    assert_eq!(num(doc(&s), c, "FillPattern"), 1.0, "the box is filled");
+    assert_eq!(num(doc(&s), c, "LockFormat"), 1.0, "the lock stays");
+    let before = snapshot(&s);
+    assert!(s.execute("shape.format", &json!({"ids": [c], "page": 1, "fill": "#ff0000"})).is_err(), "a fill is formatting");
+    assert_eq!(snapshot(&s).document, before.document, "nothing changed");
+}
+
+/// `observed`: the side of a container's heading is no formatting for this lock.
+#[test]
+fn a_container_locked_against_formatting_has_its_heading_moved_and_keeps_the_lock() {
+    let (mut s, _a, _b, c) = two_in_a_container();
+    run(&mut s, "sheet.set_cell", json!({"id": c, "cell": "LockFormat", "formula": "1"}));
+    run(&mut s, "container.heading", json!({"ids": [c], "side": "left"}));
+    assert_eq!(info(&mut s, &[c])[0]["heading"], "left");
+    assert_eq!(num(doc(&s), c, "LockFormat"), 1.0, "the lock stays");
+}
+
+/// Two squares that overlap, and a container round them. → (session, the squares, the container)
+fn two_overlapping_in_a_container() -> (Session, u32, u32, u32) {
+    let mut s = blank_session();
+    let a = drop_shape(&mut s, "rectangle", 3.0, 4.0);
+    let b = drop_shape(&mut s, "rectangle", 3.5, 4.0);
+    let c = add_container(&mut s, json!({"ids": [a, b], "heading": "Stage"}));
+    (s, a, b, c)
+}
+
+/// A locked container loses no member, by whatever command it would go: a group, an ungroup and an operation on the shapes as well as a move and a delete.
+#[test]
+fn no_command_takes_a_member_out_of_a_locked_container() {
+    let mut lost = Vec::new();
+    for id in ["shape.group", "shape.fragment", "shape.trim", "shape.subtract"] {
+        let (mut s, a, b, c) = two_overlapping_in_a_container();
+        run(&mut s, "container.lock", json!({"ids": [c], "locked": true}));
+        let _ = s.execute(id, &json!({"ids": [a, b]}));
+        if members(&mut s, c) != [a, b] {
+            lost.push(id);
+        }
+    }
+    // A member added to a group that stands outside.
+    let (mut s, a, b, c) = two_overlapping_in_a_container();
+    let (d, e) = (drop_shape(&mut s, "rectangle", 9.0, 2.0), drop_shape(&mut s, "rectangle", 9.5, 2.0));
+    let group = run(&mut s, "shape.group", json!({"ids": [d, e]}))["id"].clone();
+    run(&mut s, "container.lock", json!({"ids": [c], "locked": true}));
+    let _ = s.execute("shape.add_to_group", &json!({"group": group, "ids": [a]}));
+    if members(&mut s, c) != [a, b] {
+        lost.push("shape.add_to_group");
+    }
+    assert!(lost.is_empty(), "the locked container lost a member to {lost:?}");
+}
+
+/// A command that would take a member out of a container on a locked layer is refused in words.
+#[test]
+fn a_group_takes_no_member_out_of_a_container_on_a_locked_layer() {
+    let (mut s, a, b, c) = two_overlapping_in_a_container();
+    run(&mut s, "layer.add", json!({"name": "Held"}));
+    run(&mut s, "layer.assign", json!({"ids": [c], "layers": ["Held"]}));
+    run(&mut s, "layer.set", json!({"layer": "Held", "lock": true}));
+    let answer = s.execute("shape.group", &json!({"ids": [a, b]}));
+    assert_eq!(members(&mut s, c), [a, b], "{answer:?}");
+}
+
+/// A disband deletes the frame, and `LockDelete` holds a frame against every command that would.
+#[test]
+fn a_container_locked_against_deletion_is_not_disbanded() {
+    let (mut s, a, b, c) = two_in_a_container();
+    run(&mut s, "sheet.set_cell", json!({"id": c, "cell": "LockDelete", "formula": "1"}));
+    let answer = s.execute("container.disband", &json!({"ids": [c]}));
+    assert!(doc(&s).find_shape(Owner::Page(1), c).is_some(), "the locked frame was deleted: {answer:?}");
+    assert_eq!(members(&mut s, c), [a, b]);
+}
+
+/// Rotate Heading moves the heading: the line and the fill a person gave the container are not its business.
+#[test]
+fn a_container_keeps_the_colours_a_person_gave_it_when_its_heading_moves() {
+    let (mut s, _a, _b, c) = two_in_a_container();
+    let given = [("LineColor", "RGB(200,0,0)"), ("LineWeight", "3 pt"), ("FillForegnd", "RGB(255,240,200)")];
+    for (cell, formula) in given {
+        run(&mut s, "sheet.set_cell", json!({"id": c, "page": 1, "cell": cell, "formula": formula}));
+    }
+    let look = |s: &Session| {
+        let at = doc(s).find_shape(Owner::Page(1), c).unwrap();
+        let sheet = &doc(s).shape(&at).unwrap().sheet;
+        given.map(|(cell, _)| (cell, sheet.cell(cell).cloned()))
+    };
+    let was = look(&s);
+    run(&mut s, "container.heading", json!({"ids": [c], "side": "left"}));
+    assert_eq!(look(&s), was, "the look of the container whose heading went to the left");
+}
+
+/// A person asks for the move of the shape an edge takes, so a move lock holds the shape on its axis.
+#[test]
+fn a_shape_locked_against_moving_is_not_moved_onto_a_containers_edge() {
+    let (mut s, _a, _b, c) = two_in_a_container();
+    let held = drop_shape(&mut s, "square", 4.5, 4.0);
+    run(&mut s, "sheet.set_cell", json!({"id": held, "cell": "LockMoveX", "formula": "1"}));
+    let x = num(doc(&s), held, "PinX");
+    let answer = s.execute("container.attach_edge", &json!({"id": held, "container": c, "edge": "left"}));
+    let now = num(doc(&s), held, "PinX");
+    assert!(near(now, x), "the shape moved from {x} to {now}: {answer:?}");
 }

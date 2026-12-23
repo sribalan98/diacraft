@@ -2,6 +2,13 @@
 //! follow the cap wherever it moved. A cap is proved by the case just inside it, which is let through, and the case just outside,
 //! which is not.
 
+#![allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_precision_loss,
+    reason = "the test's sizes are small and fit the OpenType table field"
+)]
+
 use std::path::{Path, PathBuf};
 
 use diacraft_fonts::synth::SynthFont;
@@ -33,10 +40,10 @@ impl Drop for Dir {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.0);
     }
-pub fn font(family: &str) -> SynthFont {
-    SynthFont::new(family).ascii(500)
 }
 
+pub fn font(family: &str) -> SynthFont {
+    SynthFont::new(family).ascii(500)
 }
 
 fn tables_in(font: &[u8]) -> usize {

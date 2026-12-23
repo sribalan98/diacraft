@@ -1,4 +1,4 @@
-//! The test vectors of that no other test states whole.
+//! The test vectors that no other test states whole.
 use super::support::*;
 use diacraft_scenejson::{Limits, read};
 use serde_json::json;

@@ -1,12 +1,30 @@
+//! The rows of one shape that a fixed end may be glued to, by where they are on the page, and the ones the reader added.
+
+use std::collections::HashMap;
+
+use diacraft_doc::MAX_ROWS_PER_SECTION;
+
+use super::super::perimeter::Xf;
+use super::{Added, Base};
+use crate::error::DrawioError;
+use crate::read::geom::Pt;
+use crate::report::{Reading, Unit};
 
 /// How near an end must be to a row's place to be glued to the row, in px.
+pub(in crate::model) const WITHIN: f64 = 0.5;
 
 /// The rows of one shape that a fixed end may be glued to, by where they are on the page, and the ones the reader added.
+pub(in crate::model) struct Grid {
+    /// The rows the shape has of its own.
+    pub(in crate::model) base: usize,
+    /// The rows the reader added, in order: `IX` is `base` plus the place in this list.
+    pub(in crate::model) added: Vec<Added>,
     spots: HashMap<(i64, i64), Vec<(u32, Pt)>>,
 }
 
 impl Grid {
     /// The grid of a shape with `base` rows of its own, carried to the page by `xf` (`w` and `h` in px).
+    pub(in crate::model) fn new(base: &Base, xf: &Xf) -> Grid {
         let mut grid = Grid { base: base.count(), added: Vec::new(), spots: HashMap::new() };
         for k in 0..base.count() {
             if let Some(local) = base.local(k, xf.w, xf.h) {
@@ -23,6 +41,7 @@ impl Grid {
     }
 
     /// The nearest row within [`WITHIN`] px of `p` in the nine cells round it, with each candidate charged before the comparison.
+    pub(in crate::model) fn find(&self, p: Pt, reading: &mut Reading<'_>) -> Result<Option<(u32, Pt)>, DrawioError> {
         let (cx, cy) = cell_of(p);
         let mut best: Option<(f64, u32, Pt)> = None;
         for dx in -1..=1i64 {
@@ -41,10 +60,12 @@ impl Grid {
     }
 
     /// Whether another row fits in the section.
+    pub(in crate::model) fn has_room(&self) -> bool {
         self.base.saturating_add(self.added.len()) < MAX_ROWS_PER_SECTION
     }
 
     /// Adds a row at `local` (px in the box, y down), which is `page` on the page: its `IX`.
+    pub(in crate::model) fn add(&mut self, local: Pt, page: Pt) -> u32 {
         let ix = u32::try_from(self.base.saturating_add(self.added.len())).unwrap_or(u32::MAX);
         self.added.push(Added { at: local });
         self.index(ix, page);

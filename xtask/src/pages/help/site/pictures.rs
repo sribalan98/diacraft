@@ -1,5 +1,12 @@
+//! The site's pictures (and fonts) by the name before their hash.
+
+use super::{MAX_SITE_FILES, head_of};
+use std::collections::BTreeMap;
+use std::path::Path;
+
 /// The folder of the site's pictures and fonts, named by their hashes.
 const HASHED: &str = "site/assets/hashed";
+
 /// A picture or font of the site.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Picture {
@@ -25,6 +32,7 @@ impl Pictures {
     }
 
     /// Reads the folder of the files named by their hashes.
+    pub(super) fn read(root: &Path) -> Result<Pictures, String> {
         let mut out = Pictures::default();
         let folder = root.join(HASHED);
         let entries = std::fs::read_dir(&folder).map_err(|e| format!("help: cannot list {HASHED}: {e}"))?;
@@ -52,6 +60,7 @@ impl Pictures {
     }
 
     /// The preload of the font `name`.
+    pub(super) fn preload(&self, name: &str) -> Result<String, String> {
         let address = self.fonts.get(name).ok_or_else(|| format!("help: {HASHED} has no font `{name}`"))?;
         Ok(format!("  <link rel=\"preload\" href=\"{address}\" as=\"font\" type=\"font/woff2\" crossorigin=\"anonymous\" />\n"))
     }
@@ -72,3 +81,4 @@ fn webp_size(bytes: &[u8]) -> Option<(u32, u32)> {
         b"VP8 " if bytes.get(23..26)? == [0x9d, 0x01, 0x2a] => Some((le(26, 2)? & 0x3fff, le(28, 2)? & 0x3fff)),
         _ => None,
     }
+}

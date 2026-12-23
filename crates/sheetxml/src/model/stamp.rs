@@ -1,20 +1,14 @@
-//! Stamps: the fingerprint of the model's content, one part at a time.
+//! Stamps: the fingerprint of the model's content, one part at a time (`docs/diacraft-format.md` 3.17), which tells an edited drawing from an
+//! unedited one.
 //!
-//! A [`Stamp`] is the FNV-1a hash over 64 bits that the fingerprints use, each field of a [`Digest`] prefixed by its length as eight little-endian
-//! bytes, so that two ways of cutting the same bytes into fields are two stamps (NP3). Both types are the document crate's (`diacraft_doc::stamp`), which
-//! the readers and writers share with this codec.
-//!
-//! [`content_stamp`] is the fingerprint of a whole [`Document`]: each part the codec makes of it (the document, each page, each master),
-//! walked and hashed one at a time, the tree dropped before the next is built, then the table of blobs by what each holds (size and the stamp of
-//! its bytes), so that a picture replaced by other bytes of the same size is another content, and an undo that puts the old bytes back is the
-//! first one again ("Blobs: bytes stored once"; the plan's `content_stamp_encodes_one_part_at_a_time`).
-//!
-//! **The stamp is over the content and not over how a part says it** (the spec's 3.17 and 5.5). A part that names a sheet or a section once and refers to it after
-//! (`def` and `same`, 3.19) is walked **as the part of version 1.0 would have said it**: each `same` is the element it names, and no `def` is there, so that a drawing has
-//! the stamp it had when each place held its own copy, and a stamp that was stored with a drawing is good for the file that says it once. The cells of each place are walked in the
-//! order of their names, as that writer wrote them, whatever order a part says them in. The walk goes over the element
-//! a `same` names each time it is met, without making a tree of it, so what it costs in time is what the drawing is once nothing is said once, and the items it
-//! charges are those it walks.
+//! [`Stamp`] and [`Digest`] are the document crate's (`diacraft_doc::stamp`), shared with the readers and writers: FNV-1a over 64 bits, each field
+//! after its length, so that two ways of cutting the same bytes into fields are two stamps. [`content_stamp`] feeds each part the codec makes of a
+//! [`Document`], then the blob records by size and the stamp of their bytes, so that a picture replaced by other bytes of the same size is other
+//! content and an undo that puts the bytes back is the first again. **The stamp is over the content and not over how a part says it** (3.17, 3.19,
+//! 5.5): each `same` is walked as the element it names, without a tree made of it, no `def` is fed, and the cells of each place go in the order of
+//! their names, so that a stored stamp stays good for a file that says its units once.
+
+pub use diacraft_doc::stamp::{Digest, Stamp};
 
 use std::collections::HashMap;
 
@@ -23,16 +17,13 @@ use super::encode::Encoder;
 use super::stream::{ChildCap, PartSink};
 use super::vocab::{at, el};
 use super::{Budget, CodecError, PREFIX};
-
 use diacraft_container::limits::MAX_XML_NODES;
 use diacraft_container::xml::{El, Node};
 use diacraft_doc::Document;
-pub use diacraft_doc::stamp::{Digest, Stamp};
 
 /// The spelling of DiaCraft's namespace that a stamp and a fingerprint are made over. It is part of what a stamp is (5.5 of the format: a later version keeps every stamp
 /// already stored), and nothing reads it or writes it as a namespace.
 const STAMPED_NAMESPACE: &str = "urn:io.github.one_bit.diacraft:extension";
-
 
 /// What a [`content_stamp_counted`] cost: the parts it made, the items of the codec's trees summed, and the largest tree held at one time.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -89,6 +80,7 @@ impl PartSink for StampSink<'_, '_> {
 pub fn stamp_of_bytes(bytes: &[u8]) -> Stamp {
     Digest::new("bytes").bytes(bytes).finish()
 }
+
 /// The local name of an element of the codec's own.
 fn ours(e: &El) -> Option<&str> {
     e.name.strip_prefix(PREFIX).and_then(|rest| rest.strip_prefix(':'))
@@ -121,6 +113,9 @@ fn named_by<'a>(parent: &El, e: &El, defs: &HashMap<&'a str, &'a El>) -> Option<
 /// own stack and does not recurse. A name is given **when its element is closed**, as the decoder gives it, so that a `same` names a unit that is complete and no walk
 /// of a unit can come to itself: the walk is a tree of what was named before, however a hostile part names. It charges `budget` an item for each element,
 /// attribute and node it feeds, before it feeds it, and gives how many that was.
+///
+/// The trees of this crate's own callers come from an encoder that shares nothing and hold no `def` and no `same`; the expansion keeps the stamp of a file that
+/// says each unit once, which `docs/diacraft-format.md` section 5.5 promises (writers outside DiaCraft may make such files).
 fn feed_tree(digest: &mut Digest, root: &El, budget: &mut Budget) -> Result<u64, CodecError> {
     let mut fed = 0u64;
     let mut defs: HashMap<&str, &El> = HashMap::new();
@@ -194,8 +189,8 @@ pub(super) fn as_version_1_0(value: &str) -> std::borrow::Cow<'_, str> {
 
 /// The content stamp of `doc`, and what it cost. See the module documentation. `budget` pays for the items of every element walked and for the bytes
 /// of every distinct blob hashed (a blob that many shapes name is hashed once). **A page and a master are made a child of the root at a time**, each child
-/// walked and let go, by an encoder that writes every unit in full: what is held is one child's tree, whatever the number of shapes, and the stamp is the one the walk of the
-/// part that says no unit once has always given.
+/// walked and let go, by an encoder that writes every unit in full: what is held is one child's tree, whatever the number of shapes, and the stamp is the one a walk of the
+/// whole part, with every unit written in full, gives.
 pub fn content_stamp_counted(doc: &Document, budget: &mut Budget) -> Result<(Stamp, StampCost), CodecError> {
     let mut cost = StampCost::default();
     let mut digest = Digest::new("content");
@@ -211,8 +206,8 @@ pub fn content_stamp_counted(doc: &Document, budget: &mut Budget) -> Result<(Sta
     enc.finish_document(&mut el, doc)?;
     count(feed_tree(&mut digest, &el, budget)?);
     drop(el);
-    // The stamp walks a drawing the model holds, a child at a time: a child is held to the items of a tree that a container reads (the figure the whole tree of a part was held to before
-    // pages were streams), so that a drawing that a save writes is a drawing that is stamped.
+    // The stamp walks a drawing the model holds, a child at a time: a child is held to the items of a tree that a container reads,
+    // so that a drawing that a save writes is a drawing that is stamped.
     let items = MAX_XML_NODES as u64;
     let child = ChildCap { items, what: "XML items in one element of a part", max: items, part: u64::MAX };
     for page in &doc.pages {
@@ -243,13 +238,9 @@ pub fn content_stamp(doc: &Document, budget: &mut Budget) -> Result<Stamp, Codec
 }
 
 #[cfg(test)]
-mod tests {
-        // The review's input: a section that holds a `same` for a name that a later unit gives, and a `same` for the section: no walk comes round to itself, at any
-        assert!(
-            walk(kind, u64::MAX).unwrap() > walk(plain, u64::MAX).unwrap(),
-            "an element like any other, one item and its attribute, is still walked"
-        );
-}
+#[path = "../../../../unit-tests/crates/sheetxml/src/model/stamp/tests.rs"]
+mod tests;
 
 #[cfg(kani)]
+#[path = "../../../../kani-tests/crates/sheetxml/src/model/stamp/kani_k8.rs"]
 mod kani_k8;

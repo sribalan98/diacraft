@@ -10,6 +10,13 @@ fn the_masters_of_the_five_first_stencils_have_search_words_and_no_entry_is_dead
             assert!(!crate::stencil::catalogue::current().keywords(master.id).is_empty(), "{} has no search words", master.id);
         }
     }
+    let mut ids = std::collections::BTreeSet::new();
+    for (id, words) in FIRST_SEVEN {
+        assert!(ids.insert(*id), "`{id}` has two entries in the table: only the first is read");
+        assert!(!words.is_empty(), "`{id}` has an entry with no words");
+        assert!(crate::stencil::all_masters().any(|m| m.id == *id), "the table has words for `{id}`, which is no built-in master");
+    }
+    assert!(ids.len() >= 50, "the table has lost most of its entries: {}", ids.len());
 }
 
 #[test]
@@ -37,6 +44,7 @@ fn keywords_of_asks_the_family_table_for_an_id_with_its_prefix() {
 fn every_family_of_the_second_batch_is_a_stencil_of_the_catalogue() {
     // The stencils of the families say their words in their own tables (`family::Family::keywords`).
     let added = |id: &str| crate::stencil::family::FAMILIES.iter().any(|f| f.stencils.iter().any(|s| s.id == id));
+    let registered: Vec<&str> = crate::stencil::fixtures::registered().iter().map(|s| s.id).filter(|id| !added(id)).collect();
     for (id, _) in FAMILIES {
         assert!(registered.contains(&id), "{id} is no registered stencil");
     }

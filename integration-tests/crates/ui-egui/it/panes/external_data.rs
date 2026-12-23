@@ -177,7 +177,7 @@ fn the_command_shows_hides_and_toggles_the_window_and_makes_no_undo_step() {
 
 // ----: the empty window ----------------------------------------------------------------------------------------------------
 
-/// Census: with no data set the window shows one enabled button, Quick Link Data to Shapes..., and no text, no grid and no tab. Its place is ours, and so is what it opens
+/// With no data set the window shows one enabled button, Quick Link Data to Shapes..., and no text, no grid and no tab. Its place is ours, and so is what it opens
 /// (`window.quickImport`): what the reference's button opens was not read.
 #[test]
 fn a_drawing_with_no_data_set_shows_one_button_that_opens_quick_import() {
@@ -208,7 +208,7 @@ fn a_drawing_with_no_data_set_shows_one_button_that_opens_quick_import() {
     assert_eq!(w.state().ui_panics(), 0);
 }
 
-/// Census: the button sends `window.quickImport`, which opens Quick Import, and makes no step of Undo.
+/// The button sends `window.quickImport`, which opens Quick Import, and makes no step of Undo.
 #[test]
 fn the_button_of_the_empty_window_sends_quick_import() {
     let mut w = window_on(drawing(Vec::new()), [1280.0, 900.0]);
@@ -220,7 +220,7 @@ fn the_button_of_the_empty_window_sends_quick_import() {
     assert_eq!(undo_steps(&w), steps, "and opening a box is no step of Undo");
 }
 
-/// Census: in a blank drawing with no data set the Data tab's box shows the window with that one button, unticking it closes the window and ticking it opens it again.
+/// In a blank drawing with no data set the Data tab's box shows the window with that one button, unticking it closes the window and ticking it opens it again.
 #[test]
 fn the_box_of_the_data_tab_shows_and_closes_the_empty_window() {
     let mut w = window_on(drawing(Vec::new()), [1280.0, 900.0]);
@@ -447,7 +447,7 @@ fn the_header_menu_and_the_pane_close_button_close_the_window() {
     assert!(drawn(&w, "pane.external_data"), "the box brings it back where it docks");
 }
 
-/// Census: the window's own Close, on the strip at the left of the window below the drawing, closes it and clears the Data tab's box. It sends `window.externalData`
+/// The window's own Close, on the strip at the left of the window below the drawing, closes it and clears the Data tab's box. It sends `window.externalData`
 /// with `shown` false, as the header menu's Close does, and the menu keeps its Close.
 #[test]
 fn the_close_button_of_the_strip_closes_the_window_and_clears_the_box() {
@@ -478,7 +478,7 @@ fn the_close_button_of_the_strip_closes_the_window_and_clears_the_box() {
     assert!(drawn(&w, "externaldata.menu.close"), "the menu has Close still");
 }
 
-/// Census: Close is on the strip of the empty window too, and at the least height of the window the strip's three parts still stand clear of one another.
+/// Close is on the strip of the empty window too, and at the least height of the window the strip's three parts still stand clear of one another.
 #[test]
 fn the_strip_holds_close_the_menu_and_the_title_at_every_height() {
     for lines in [0, 3] {
@@ -497,7 +497,7 @@ fn the_strip_holds_close_the_menu_and_the_title_at_every_height() {
     }
 }
 
-/// Census: Close is drawn as the right-hand panes draw theirs and has a ScreenTip. At the right dock the pane has its own close button and the strip is not drawn.
+/// Close is drawn as the right-hand panes draw theirs and has a ScreenTip. At the right dock the pane has its own close button and the strip is not drawn.
 #[test]
 fn the_close_button_has_a_screen_tip_and_the_right_dock_keeps_the_panes_close() {
     let mut w = window_on(drawing(vec![parts()]), [1280.0, 900.0]);
@@ -657,7 +657,7 @@ fn f1_over_the_window_opens_its_help_in_either_place() {
 #[test]
 #[ignore = "writes pictures of the External Data window to EXTDATA_DUMP, for a person to look at"]
 fn a_look_at_the_external_data_window() {
-    use crate::stencils::{Textures, paint, save_png};
+    use crate::stencils::stencils::{Textures, paint, save_png};
     let dir = std::path::PathBuf::from(std::env::var_os("EXTDATA_DUMP").expect("EXTDATA_DUMP names the folder to write to"));
     for (theme, width, height) in [("light", 1280.0_f32, 900.0_f32), ("dark", 1280.0, 900.0), ("light", 900.0, 650.0)] {
         let textures = Textures::default();
@@ -685,7 +685,7 @@ fn a_look_at_the_external_data_window() {
         run_command(&mut w, "window.shapesheet", json!({}));
         shot(&w, "bottom-under-sheet");
     }
-    // The empty window (census): one button, in both places, and at a height as short as the window goes with the strip's Close, menu and title.
+    // The empty window: one button, in both places, and at a height as short as the window goes with the strip's Close, menu and title.
     for (name, sets, height) in [("empty", Vec::new(), 900.0_f32), ("empty-short", Vec::new(), 330.0), ("data-short", vec![parts()], 330.0)] {
         let textures = Textures::default();
         let app = DiacraftApp::new(drawing(sets), None).with_inline_pictures(bundled_drawer());

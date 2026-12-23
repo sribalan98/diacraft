@@ -1,72 +1,60 @@
-//! Following a renumber (as the window's spec R29 amends it): when rows are numbered again, **every formula that names one of them names the
-//! same row**, and a formula that named a row that went reads `#REF!`.
+//! Following a renumber (amended by the window's spec R29; `docs/commands/sheet.md` "Numbers, inserts and deletes"): every formula
+//! that names a row that moved names the same row, and one that named a row that went reads `#REF!`.
 //!
-//! A reference names a row by its number (`Scratch.A3`, `Geometry1.X4`, `Connections.X2`, `Char.Size[2]`, `Sheet.20!Connections.X3`), so a row that moves under its number would leave
-//! every such reference reading another row. [`follow`] finds them and writes the new number into the text:
+//! [`follow`] looks at the local formulas of the sheet's page and of the document's sheet, of the styles and masters for the document's own rows
+//! (`TheDoc!`), and of another page only through `Pages[..]`; a formula is read only when its text holds the section's name. Each reference is
+//! located by the evaluator's own reading ([`diacraft_calc::Locator`]), and only the bytes of its number are written
+//! (`diacraft_formula::reference_spans`), or `REF()` for a row that went; a reference after a call (`LISTSHEETREF()!Width`, `EVALTEXT`) or by a row's
+//! name is not followed. The page's `Connect` rows follow a connection point. The work is counted ([`Work`]) against the evaluator's budget, with at
+//! most [`MAX_FOLLOWED_FORMULAS`] formulas written and [`MAX_FOLLOWED_NODES`] parts parsed again in one call.
 //!
-//! * **Which formulas.** Every local formula of the sheets a reference to the section can be on: the page the sheet is on, the document's sheet, and, for the document's own
-//!   rows, the styles and masters too (`TheDoc!`); the formulas of another page only when they hold a `Pages[..]` qualifier, the one way a formula reaches another page's
-//!   shapes. A formula is looked at only when its text holds the section's name (a substring test, no parse), so a drawing of 30,000 formulas that do not name the section
-//!   costs a pass over their text.
-//! * **Which references.** Each reference of such a formula is read **by the evaluator's own reading** ([`diacraft_calc::Locator`]: `Sheet.<id>!`, `ThePage!`, `TheDoc!`, a peer's
-//!   name, a row's name in any letter case), so a reference is followed exactly when the evaluator would have read the row it names. A reference with a call before it
-//!   (`LISTSHEETREF()!Width`) and a formula that builds a reference as text (`EVALTEXT`) are chosen when the formula runs and are not followed; a reference that names a row by a name
-//!   (`Prop.Cost`) is not renumbered, since a name does not move. A reference that names a row of `Controls`, `Connections` or `Actions` by its number follows the row to
-//!   the place it takes, also where the row has a name.
-//! * **What is written.** The bytes of the number and nothing else (`diacraft_formula::reference_spans` says where they are), or `REF()` for the whole reference of a row that
-//!   went: the spacing, the strings and every other reference of a formula are kept as they were (a formula is kept verbatim). The formula is parsed again within the
-//!   parser's limits and the call's budget, and a text that does not parse is an error and changes nothing.
-//! * **`Connect` rows** of the page (`ToPart` 100 plus the point's `IX`, `ToCell` `Connections.X3`) follow a connection point that moves, and one that went is dropped.
-//!
-//! **Costs, as counts** ([`Work`]): the formulas looked at, the formulas read for their references, and the references located; the locator charges the evaluator's budget, and a
-//! page too large to follow within it is an error and changes nothing. At most [`MAX_FOLLOWED_FORMULAS`] formulas are written and [`MAX_FOLLOWED_NODES`] parts of formulas parsed
-//! again in one call.
+//! [`follow_row_names`] does the same for rows of `Property` that take another name.
 
-use std::collections::{BTreeSet, HashMap};
+mod named_moves;
+mod remap;
+mod row_renames;
+
+pub(in crate::draw) use named_moves::NamedMoves;
+pub(in crate::draw) use remap::Remap;
+pub(in crate::draw) use row_renames::RowRenames;
+
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::ops::Range;
 use std::sync::Arc;
 
 use diacraft_calc::{Budget, EvalCtx, EvalOptions, Locator, cell_address, reference_name};
 use diacraft_doc::{
-    Cell, CellAddr, Connect, Connects, Document, FormulaSlot, MAX_SHAPE_DEPTH, MAX_SHAPES_PER_PAGE, Owner, RowKey, RowShape, Section, Shape,
-    ShapeList, ShapeRef, Sheet, SheetRef, ix_to_row_number, section_spelling,
+    Cell, CellAddr, CellEdit, Connect, Connects, Document, FormulaSlot, MAX_SHAPE_DEPTH, MAX_SHAPES_PER_PAGE, Owner, RowKey, RowShape, Section,
+    Shape, ShapeList, ShapeRef, Sheet, SheetRef, section_spelling,
 };
-use diacraft_formula::{MAX_NODES, RefSpan, SegmentSpan, parse_with_budget, reference_spans};
+use diacraft_formula::{MAX_NODES, parse_with_budget, reference_spans};
 use diacraft_sort::SharedSort as _;
 
-use super::Problem;
-use super::sheet_rows::sheet_mut;
+use crate::draw::Problem;
+use crate::draw::drop_scale::exact_length;
+use crate::draw::read::Reader;
+use crate::draw::shapes::end_cells;
+use crate::draw::sheet_rows::sheet_mut;
+use crate::draw::write_cells;
 
 /// The most formulas one call writes again.
-pub const MAX_FOLLOWED_FORMULAS: usize = 200_000;
+pub(crate) const MAX_FOLLOWED_FORMULAS: usize = 200_000;
 
 /// The most parts of formulas one call parses again: a tree costs 72 to 128 bytes a part, so this holds the trees of a call to about 130 MB.
-pub const MAX_FOLLOWED_NODES: usize = 1 << 20;
+pub(crate) const MAX_FOLLOWED_NODES: usize = 1 << 20;
 
 /// The `ToPart` of a `Connect` row at a connection point is this plus the point's `IX`.
 const TO_PART_BASE: u32 = 100;
 
 /// What becomes of a row or a section that a call numbers again.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Fate {
+pub(in crate::draw) enum Fate {
     /// It is taken out: a reference to it reads `#REF!`.
     Goes,
     /// It takes this `IX`.
     To(u32),
 }
 
-pub(super) struct Remap {
-    pub(super) fn new(sheet: SheetRef, name: &str) -> Remap {
-    pub(super) fn is_empty(&self) -> bool {
-    fn edit(&self, sheet: &SheetRef, addr: &CellAddr, span: &RefSpan, source: &str) -> Option<(Range<usize>, String)> {
-pub(super) struct NamedMoves {
-    pub(super) fn is_empty(&self) -> bool {
-        self.by_name.is_empty()
-    }
-}
-
-/// The named rows that take another place when a row goes in at the old place `at`.
-pub(super) fn named_after_insert(effective: &[RowShape], at: usize) -> NamedMoves {
 /// What a call's following did, as counts.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Work {
@@ -80,7 +68,7 @@ pub struct Work {
 
 /// What [`follow`] changed.
 #[derive(Clone, Debug, Default)]
-pub(super) struct Followed {
+pub(in crate::draw) struct Followed {
     /// The formulas written again.
     pub formulas: usize,
     /// The `Connect` rows that follow a point, or are dropped with it.
@@ -90,10 +78,17 @@ pub(super) struct Followed {
     pub work: Work,
 }
 
+/// How the scan writes a reference again: for rows numbered again, or for rows that take another name.
+#[derive(Clone, Copy)]
+enum Change<'a> {
+    Numbers(&'a Remap),
+    Names(&'a RowRenames),
+}
+
 /// What the scan of a document keeps.
 struct Scan<'a, 'c> {
-    remap: &'a Remap,
-    /// A formula is read only when its text holds one of these: the section's name as a reference spells it and as a file names it.
+    change: Change<'a>,
+    /// A formula is read only when its text holds one of these: the section's name as a reference spells it and as a file names it, or a renamed row's old name.
     needles: Vec<&'a str>,
     locator: Locator<'a, 'c>,
     edits: Vec<(SheetRef, CellAddr, Cell)>,
@@ -102,17 +97,24 @@ struct Scan<'a, 'c> {
     nodes: usize,
 }
 
-impl<'a> Scan<'a, '_> {
+impl<'a, 'c> Scan<'a, 'c> {
+    fn new(change: Change<'a>, needles: Vec<&'a str>, locator: Locator<'a, 'c>) -> Scan<'a, 'c> {
+        Scan { change, needles, locator, edits: Vec::new(), pages: BTreeSet::new(), work: Work::default(), nodes: 0 }
+    }
+
     /// Looks at every local formula of `sheet`, which `at` names. `pages_only`: only a formula that holds a `Pages[..]` qualifier is read.
     fn sheet(&mut self, sheet: &Sheet, at: &dyn Fn() -> SheetRef, pages_only: bool) -> Result<(), Problem> {
         let mut found: Vec<(Option<&Section>, Option<RowKey>, &str, &Cell)> = Vec::new();
         let needles = &self.needles;
+        // A renamed row's name may be spelled in any letter case; the section's names are spelled as the drawing spells them.
+        let any_case = matches!(self.change, Change::Names(_));
         let mut seen = 0_u64;
         each_formula(sheet, |section, row, name, cell| {
             seen += 1;
             let FormulaSlot::Local(formula) = &cell.formula else { return };
             let source: &str = &formula.source;
-            if formula.is_parsed() && needles.iter().any(|needle| source.contains(needle)) && (!pages_only || holds_ignoring_case(source, "pages[")) {
+            let named = needles.iter().any(|needle| if any_case { holds_ignoring_case(source, needle) } else { source.contains(needle) });
+            if formula.is_parsed() && named && (!pages_only || holds_ignoring_case(source, "pages[")) {
                 found.push((section, row, name, cell));
             }
         });
@@ -138,7 +140,10 @@ impl<'a> Scan<'a, '_> {
             let located = self.locator.locate(&sheet, &span.reference);
             self.work.located = self.work.located.saturating_add(1);
             match located {
-                Some((target, found)) => edits.extend(self.remap.edit(&target, &found, span, &formula.source)),
+                Some((target, found)) => edits.extend(match self.change {
+                    Change::Numbers(remap) => remap.edit(&target, &found, span, &formula.source),
+                    Change::Names(renames) => renames.edit(&target, &found, span, &formula.source),
+                }),
                 None if self.locator.exhausted() => return Err(too_large()),
                 None => {}
             }
@@ -195,8 +200,8 @@ impl Scan<'_, '_> {
 
     /// Every sheet a reference to the section can be on: the pages (the page of the section whole, the others for `Pages[..]` only), the document's sheet, and for the
     /// document's own rows the styles and the masters.
-    fn document(&mut self, reading: &Document) -> Result<(), Problem> {
-        let (page, document) = match &self.remap.sheet {
+    fn document(&mut self, reading: &Document, remap: &Remap) -> Result<(), Problem> {
+        let (page, document) = match &remap.sheet {
             SheetRef::Shape(ShapeRef { owner: Owner::Page(page), .. }) | SheetRef::Page(page) => (Some(*page), false),
             other => (None, matches!(other, SheetRef::Document)),
         };
@@ -218,7 +223,23 @@ impl Scan<'_, '_> {
                 self.shapes(&master.shapes, Owner::Master(id), false)?;
             }
         } else {
-            self.own_sheets(reading)?;
+            self.own_sheets(reading, remap)?;
+        }
+        Ok(())
+    }
+
+    /// Every sheet that can name a renamed row: the pages that hold one, and the other pages, the document's sheet and the styles where they name a page.
+    fn naming(&mut self, reading: &Document, held: &BTreeSet<u32>) -> Result<(), Problem> {
+        for p in reading.pages.iter() {
+            let id = p.id;
+            let pages_only = !held.contains(&id);
+            self.sheet(&p.sheet, &|| SheetRef::Page(id), pages_only)?;
+            self.shapes(&p.shapes, Owner::Page(id), pages_only)?;
+        }
+        self.sheet(&reading.sheet, &|| SheetRef::Document, true)?;
+        for style in reading.styles.iter() {
+            let id = style.id;
+            self.sheet(&style.sheet, &|| SheetRef::Style(id), true)?;
         }
         Ok(())
     }
@@ -226,8 +247,8 @@ impl Scan<'_, '_> {
     /// The formulas of the sheets that hold the section themselves when it is a style's or a master's: a formula on a style, on a master's page sheet or on the shapes of a
     /// master that names a row of its own sheet names it as one on a page does, and reads `#REF!` when the row goes. The property test found a formula on a master's shape left naming
     /// a row that had gone, to read the row that took its number later.
-    fn own_sheets(&mut self, reading: &Document) -> Result<(), Problem> {
-        match &self.remap.sheet {
+    fn own_sheets(&mut self, reading: &Document, remap: &Remap) -> Result<(), Problem> {
+        match &remap.sheet {
             SheetRef::Style(id) => {
                 let id = *id;
                 if let Some(style) = reading.style(id) {
@@ -247,6 +268,8 @@ impl Scan<'_, '_> {
     }
 }
 
+/// The named rows that take another place when a row goes in at the old place `at`.
+pub(in crate::draw) fn named_after_insert(effective: &[RowShape], at: usize) -> NamedMoves {
     let mut moves = NamedMoves::default();
     for (place, row) in effective.iter().enumerate() {
         let RowKey::Name(name) = &row.key else { continue };
@@ -262,7 +285,7 @@ impl Scan<'_, '_> {
 }
 
 /// The named rows that take another place when the row at the place `gone` goes: the row goes with them.
-pub(super) fn named_after_delete(effective: &[RowShape], gone: usize) -> NamedMoves {
+pub(in crate::draw) fn named_after_delete(effective: &[RowShape], gone: usize) -> NamedMoves {
     let mut moves = NamedMoves::default();
     for (place, row) in effective.iter().enumerate() {
         let RowKey::Name(name) = &row.key else { continue };
@@ -331,6 +354,7 @@ fn each_shape<'a>(top: &'a ShapeList, mut visit: impl FnMut(&[u32], &'a Shape)) 
             continue;
         };
         frame.1 = at.saturating_add(1);
+        walked = walked.saturating_add(1);
         if walked > MAX_SHAPES_PER_PAGE {
             return;
         }
@@ -355,7 +379,7 @@ fn too_large() -> Problem {
 
 /// Writes every formula that names a row of `remap` as it is named now, and puts the `Connect` rows right, on `doc`. The rows themselves are not touched here: the caller
 /// numbers them again after, so that a formula that is in a row that moves is found where it is.
-pub(super) fn follow(doc: &mut Document, remap: &Remap) -> Result<Followed, Problem> {
+pub(in crate::draw) fn follow(doc: &mut Document, remap: &Remap) -> Result<Followed, Problem> {
     if remap.is_empty() {
         return Ok(Followed::default());
     }
@@ -365,16 +389,8 @@ pub(super) fn follow(doc: &mut Document, remap: &Remap) -> Result<Followed, Prob
         let mut ctx = EvalCtx::new(EvalOptions::default(), Budget::default());
         let mut needles: Vec<&str> = vec![remap.name.as_ref()];
         needles.extend(section_spelling(remap.name.as_ref()));
-        let mut scan = Scan {
-            remap,
-            needles,
-            locator: Locator::new(reading, &mut ctx),
-            edits: Vec::new(),
-            pages: BTreeSet::new(),
-            work: Work::default(),
-            nodes: 0,
-        };
-        scan.document(reading)?;
+        let mut scan = Scan::new(Change::Numbers(remap), needles, Locator::new(reading, &mut ctx));
+        scan.document(reading, remap)?;
         followed.work = scan.work;
         followed.pages = std::mem::take(&mut scan.pages);
         std::mem::take(&mut scan.edits)
@@ -383,6 +399,28 @@ pub(super) fn follow(doc: &mut Document, remap: &Remap) -> Result<Followed, Prob
     write_formulas(doc, edits)?;
     followed.connects = follow_connects(doc, remap)?;
     Ok(followed)
+}
+
+/// Writes every formula that names a row of `renames` by its new name, on `doc`. The rows themselves are not renamed here: the caller does that after, so that each
+/// reference is found where its row is.
+pub(in crate::draw) fn follow_row_names(doc: &mut Document, renames: &RowRenames) -> Result<(), Problem> {
+    let edits = {
+        let reading: &Document = doc;
+        let mut ctx = EvalCtx::new(EvalOptions::default(), Budget::default());
+        let needles: BTreeSet<&str> = renames.sheets.values().flatten().map(|(old, _)| old.as_ref()).collect();
+        let held: BTreeSet<u32> = renames
+            .sheets
+            .keys()
+            .filter_map(|sheet| match sheet {
+                SheetRef::Shape(ShapeRef { owner: Owner::Page(page), .. }) => Some(*page),
+                _ => None,
+            })
+            .collect();
+        let mut scan = Scan::new(Change::Names(renames), needles.into_iter().collect(), Locator::new(reading, &mut ctx));
+        scan.naming(reading, &held)?;
+        std::mem::take(&mut scan.edits)
+    };
+    write_formulas(doc, edits)
 }
 
 /// Puts the cells in the sheets they are of, a sheet at a time.
@@ -400,8 +438,29 @@ fn write_formulas(doc: &mut Document, edits: Vec<(SheetRef, CellAddr, Cell)>) ->
     Ok(())
 }
 
+/// The ends that were glued to a point that went stand where they are, as plain numbers: without the point, the glue formula of the end would read one that is not
+/// there, and no edit that moves the other end of the connector could work it out.
+fn stand_free(doc: &mut Document, page: u32, gone: &[Connect]) -> Result<(), Problem> {
+    let ends: Vec<(u32, (&str, &str))> = gone.iter().filter_map(|c| Some((c.from_sheet, end_cells(c.from_cell.as_deref())?))).collect();
+    if ends.is_empty() {
+        return Ok(());
+    }
+    let wanted: HashSet<u32> = ends.iter().map(|(id, _)| *id).collect();
+    let found = crate::draw::scan(doc, page, &wanted)?;
+    let reader = Reader::new(doc);
+    let mut writes = Vec::with_capacity(ends.len().saturating_mul(2));
+    for (id, (x, y)) in ends {
+        let Some(at) = found.found.get(&id) else { continue };
+        let sheet = SheetRef::Shape(at.clone());
+        for name in [x, y] {
+            writes.push((sheet.clone(), CellAddr::direct(name), CellEdit::Cell(exact_length(reader.number(&sheet, name)))));
+        }
+    }
+    write_cells(doc, writes)
+}
+
 /// The `Connect` rows of the page of a shape whose connection points are numbered again: a row glued to a point that moves follows it (`ToPart` and `ToCell`), and one glued to
-/// a point that went, or to a section that went, is dropped (the end that was glued reads `#REF!`). → how many rows changed.
+/// a point that went, or to a section that went, is dropped, and its end stands where it was ([`stand_free`]). → how many rows changed.
 fn follow_connects(doc: &mut Document, remap: &Remap) -> Result<usize, Problem> {
     let SheetRef::Shape(at) = &remap.sheet else { return Ok(0) };
     let Owner::Page(page) = at.owner else { return Ok(0) };
@@ -419,6 +478,7 @@ fn follow_connects(doc: &mut Document, remap: &Remap) -> Result<usize, Problem> 
     };
     let mut changed = 0_usize;
     let mut list: Vec<Connect> = Vec::with_capacity(held.connects.len());
+    let mut gone: Vec<Connect> = Vec::new();
     for connect in held.connects.iter() {
         let mut connect = connect.clone();
         if connect.to_sheet != id {
@@ -439,9 +499,20 @@ fn follow_connects(doc: &mut Document, remap: &Remap) -> Result<usize, Problem> 
             },
             _ => None,
         };
-        match old_ix.and_then(fate_of) {
+        // A row that tells its point by name alone (no `ToPart`) goes with the point, whatever letter case it spells the name in, as the evaluator reads names.
+        let named = by_cell.as_ref().filter(|_| connect.to_part.is_none()).and_then(|addr| match &addr.row {
+            Some(RowKey::Name(name)) => Some(name),
+            _ => None,
+        });
+        let goes_by_name =
+            |name: &Arc<str>| whole || remap.named_rows.iter().any(|(gone, fate)| *fate == Fate::Goes && gone.eq_ignore_ascii_case(name));
+        let fate = if named.is_some_and(goes_by_name) { Some(Fate::Goes) } else { old_ix.and_then(fate_of) };
+        match fate {
             None => list.push(connect),
-            Some(Fate::Goes) => changed += 1,
+            Some(Fate::Goes) => {
+                changed += 1;
+                gone.push(connect);
+            }
             Some(Fate::To(new)) => {
                 connect.to_part = connect.to_part.map(|_| TO_PART_BASE.saturating_add(new));
                 if let Some(mut addr) = by_cell {
@@ -456,17 +527,13 @@ fn follow_connects(doc: &mut Document, remap: &Remap) -> Result<usize, Problem> 
         }
     }
     if changed > 0 {
-        let page = super::page_mut(doc, page).ok_or_else(|| Problem::failed("the page went away"))?;
+        let page = crate::draw::page_mut(doc, page).ok_or_else(|| Problem::failed("the page went away"))?;
         page.connects = Connects::from_vec(list);
     }
+    stand_free(doc, page, &gone)?;
     Ok(changed)
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-        assert_eq!(
-            remap.edit(&SheetRef::Style(1), &CellAddr::in_row("Scratch", None, RowKey::Ix(2), "A"), &span("Scratch.A3", 0), "Scratch.A3"),
-            None
-        );
-}
+#[path = "../../../../../unit-tests/crates/engine/src/draw/sheet/sheet_follow/tests.rs"]
+mod tests;

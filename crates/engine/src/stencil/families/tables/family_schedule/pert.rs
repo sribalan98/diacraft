@@ -1,5 +1,5 @@
 //! The drawings of PERT Chart Shapes (S-R7 and M18): the task boxes as groups of labelled cells, the summarisation structure, the
-//! connectors, the legend and the callouts. Our rule, S-R7: a task box computes nothing; its cells show their labels until a person types the values, and the task's name
+//! connectors, the legend and the callouts. Ours (S-R7): a task box computes nothing; its cells show their labels until a person types the values, and the task's name
 //! stands on the box's name band, the last member, which typing on the box reaches.
 
 use super::build::Figure;
@@ -22,6 +22,7 @@ fn name_band(centre: (f64, f64), size: (f64, f64)) -> Member {
 }
 
 /// Draws the master `facts` names.
+#[expect(clippy::cast_precision_loss, reason = "the PERT box has three bands, exact in f64")]
 pub(super) fn draw(facts: &'static Facts, _: &'static Extra, fig: &mut Figure) {
     let kind = facts.id.strip_prefix("pert.").unwrap_or(facts.id);
     let third = 1.0 / 3.0;

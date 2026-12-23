@@ -1,4 +1,4 @@
-//! The law of the `scene_write` target, which the engine's tests include (`tests/it/excalidraw_fuzzed.rs`): a drawing built from the input's bytes, its page written as an Excalidraw scene, read
+//! The law of the `scene_write` target, which the engine's tests include (`integration-tests/crates/engine/it/io/clipboard/excalidraw_fuzzed.rs`): a drawing built from the input's bytes, its page written as an Excalidraw scene, read
 //! back by the scene reader and written again. No file is read or written.
 //!
 //! The bytes choose the pages, the shapes with their cells, outlines, texts, groups, pictures, layers, glue and kept rows, ordinary numbers and hostile ones. The page is refused in words, or it

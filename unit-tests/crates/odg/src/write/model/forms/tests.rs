@@ -38,6 +38,7 @@ fn pair(k: &str, v: &str) -> (String, String) {
 /// `text:enable-numbering` moves to its carrier in the place it stood, and the prefix is declared on the element.
 #[test]
 fn enable_numbering_moves_to_its_carrier_in_its_place_and_the_prefix_is_declared() {
+    let mut s = style("style:paragraph-properties", &[("fo:text-align", "center"), ("text:enable-numbering", "false"), ("fo:margin-left", "1cm")]);
     let mut work = WriteWork::default();
     assert_eq!(in_1_4_form(&mut s, &standard(), &mut work).unwrap(), 0);
     assert_eq!(

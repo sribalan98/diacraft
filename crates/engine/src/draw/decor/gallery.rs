@@ -1,20 +1,11 @@
-//! What the Backgrounds and the Borders & Titles galleries take from the reference galleries (
-//! `docs/editing-commands.md`, "The page galleries"). DiaCraft's designs keep their own names, order and drawings: what is taken is the count, the shape a design is, its cells, the
-//! footer and the Hide Footer item.
+//! What the Backgrounds and the Borders & Titles galleries take from the reference galleries: the count, the shape a design is, its cells, the footer
+//! and the Hide Footer item (S-R2, S-R4, S-R6, S-R7, M6 to M12).
+//! DiaCraft's designs keep their own names, order and drawings.
 //!
-//! * S-R4, S-R7 of both specs. A design is **one page-sized group** on its design page: its pieces are the group's members, at their places on the page (the group stands at the
-//!   page's lower-left corner, so a member's place in the group is its place on the page). Its place and size are `GUARD`ed formulas of the page's cells, so a move or a resize of it changes
-//!   nothing and a page that changes size draws it again. It joins no container (`User.msvShapeCategories` `DoNotContain`) and has no connection point, handle or Shape Data row.
-//! * Backgrounds S-R4, M6 to M12. A background is locked against sizing, moving, turning and typing (`LockWidth`, `LockHeight`, `LockMoveX`, `LockMoveY`, `LockRotate`,
-//!   `LockTextEdit`), takes no dynamic glue (`GlueType` 8), says `User.Background` 0 and has no right-click item. Its ground (the paper or the gradient) is its first member.
-//! * Borders S-R4, M6, M11, M12. A border has no lock; it says `User.Background` 2, `User.ShowFooter` TRUE, `User.AntiScale` 1 and `User.Scale` 1; typing on it goes to its
-//!   title, its last member (`IsTextEditTarget` 0). Its **footer** is two members in the bottom margin, under the frame: "Page" and the number of the page the border was put
-//!   on at the left (a `PAGENUMBER()` field), and the date at the right (a `NOW()` field, month, day and year). **Hide Footer** (our reading of the item's label, M11) is its one right-click item: it
-//!   turns `User.ShowFooter` over in one undo step, the footer's members hide their words while it is false (`HideText`), and the item is ticked while the footer is hidden. A field on a background
-//!   page that reads the page keeps the text it has, so the footer shows the number of the page the border was put on for every page that shares it.
-//! * S-R2, S-R6 of both specs: the reference's names are import keys. A shape of a background page that is an instance of a master named as one of the reference's designs,
-//!   whose `User.Background` says the family (0 a background, 2 a border), is that family's design of the page: the page shows it by its reference name, which no tile has, and None takes it
-//!   off with its page as it takes off DiaCraft's own.
+//! The rules are: a design is one page-sized group of its pieces, a formula of the page's cells;
+//! a background is locked; a border holds a footer of the page number and the date, and the Hide
+//! Footer item (typing goes to its title; the page number stays that of the page the border was put on);
+//! and a design a drawing holds by the reference's name is the page's design.
 
 use std::sync::Arc;
 
@@ -33,11 +24,11 @@ const HIDE_FOOTER_ACTION: &str = "SETF(GetRef(User.ShowFooter),NOT(User.ShowFoot
 /// The `User` row that says whether a border's footer shows.
 const SHOW_FOOTER_ROW: &str = "ShowFooter";
 
-/// The reference's background designs, the import keys of (S-R6; None is a command, not a shape).
-pub const BACKGROUND_KEYS: [&str; 10] =
+/// The reference's background designs, as import keys (S-R6; None is a command, not a shape).
+pub(crate) const BACKGROUND_KEYS: [&str; 10] =
     ["Solid", "Vertical Gradient", "Horizontal Gradient", "Corner Gradient", "Center Gradient", "World", "Verve", "Flow", "Technic", "Currency"];
 /// The reference's border designs (S-R6).
-pub const BORDER_KEYS: [&str; 14] = [
+pub(crate) const BORDER_KEYS: [&str; 14] = [
     "Tiles",
     "Urban",
     "Alphabet",
@@ -260,4 +251,5 @@ pub(crate) fn declared_rows(doc: &Document, page: u32, id: u32) -> Option<Vec<Ro
 }
 
 #[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/draw/decor/gallery/tests.rs"]
 mod tests;

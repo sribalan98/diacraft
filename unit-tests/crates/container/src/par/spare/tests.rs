@@ -32,6 +32,9 @@ fn a_frame_and_a_save_are_held_by_the_rule_of_a_read_and_only_a_read_to_a_few_th
     assert_eq!(fit(31, Some(1 << 30), None, 0), 1, "a limit and no figure for what is in use: no thread");
     assert_eq!(fit(31, Some(u64::MAX), Some(0), 0), 31, "never more than were wanted, and no overflow");
     assert_eq!(fit(1, Some(u64::MAX), Some(0), 0), 1, "one is the thread of the caller");
+    for (limit, used, room) in
+        [(None, None, 0), (Some(3_072_000_000), Some(250_000_000), 0), (Some(16 << 30), Some(100_000_000), 1 << 30), (Some(8 * 3 * t), Some(0), 0)]
+    {
         assert_eq!(
             beside(31, limit, used, room),
             fit(31, limit, used, room).min(READ_THREADS_MOST),

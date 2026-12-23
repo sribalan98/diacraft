@@ -1,3 +1,4 @@
+//! The two kinds of file the settings keep beside `config.toml`.
 
 /// The two kinds of file the settings keep beside `config.toml`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -36,6 +37,10 @@ impl FileKind {
         }
     }
 
+    /// The most bytes of a file of the kind (1 MB a dictionary, 1 MiB an AutoCorrect list).
+    pub const fn max_bytes(self) -> usize {
+        match self {
+            FileKind::Dictionary => crate::words::MAX_DICT_FILE_BYTES,
             FileKind::AutoCorrect => 1 << 20,
         }
     }
@@ -45,4 +50,3 @@ impl FileKind {
         FileKind::ALL.into_iter().find(|kind| kind.folder() == folder)
     }
 }
-

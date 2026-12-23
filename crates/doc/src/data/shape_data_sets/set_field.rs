@@ -1,5 +1,15 @@
+//! One field of a set: a `CustProp` element.
+
+use super::{CUST_PROP, MAX_FIELD_CELLS, SetCell, ShapeDataSetsError, attrs_with, element, other_attrs, qualified, read_children};
+use crate::parts::package::Kept;
+use crate::sheet::raw::RawElement;
+use std::sync::Arc;
+
 /// The cells of a field, in the order a new field is written in. The cell that is `Verify` on a shape is `Ask` here.
 pub const SET_CELLS: [&str; 10] = ["Label", "Prompt", "Type", "Format", "Value", "SortKey", "Invisible", "Ask", "LangID", "Calendar"];
+
+const ROW_NAME: &str = "rowname";
+
 /// One field of a set: a `CustProp` element.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SetField {
@@ -16,7 +26,7 @@ impl SetField {
     pub fn new(row: &str, mut value: impl FnMut(&str) -> String) -> SetField {
         let cells = SET_CELLS
             .iter()
-            .map(|name| SetCell { name: Arc::from(*name), result: Some(Arc::from(value(name).as_str())), kept: Kept::default() })
+            .map(|name| SetCell { name: Arc::from(*name), result: Some(Arc::from(value(name).as_str())), ..SetCell::default() })
             .collect();
         SetField { row: Arc::from(row), cells, kept: Kept::default() }
     }
@@ -34,23 +44,26 @@ impl SetField {
                     cell.result = Some(Arc::from(value));
                 }
             }
-            None => self.cells.push(SetCell { name: Arc::from(name), result: Some(Arc::from(value)), kept: Kept::default() }),
+            None => self.cells.push(SetCell { name: Arc::from(name), result: Some(Arc::from(value)), ..SetCell::default() }),
         }
     }
 }
 
+impl SetField {
+    pub(super) fn read(el: &RawElement, prefix: &str) -> Result<SetField, ShapeDataSetsError> {
         let mut cells = Vec::new();
         let kept = read_children(el, |child| {
             if cells.len() >= MAX_FIELD_CELLS {
                 return Err(ShapeDataSetsError::TooManyCells);
             }
-            cells.push(SetCell::read(child)?);
+            cells.push(SetCell::read(child, prefix)?);
             Ok(true)
         })?;
         Ok(SetField { row: Arc::from(el.attrs.get(ROW_NAME).unwrap_or_default()), cells, kept: Kept { raw: other_attrs(el, &[ROW_NAME]), kept } })
     }
 
-        element(CUST_PROP, attrs_with(&[(ROW_NAME, &self.row)], &self.kept.raw), self.cells.iter().map(SetCell::write).collect(), &self.kept.kept)
+    pub(super) fn write(&self, prefix: &str) -> RawElement {
+        let cells = self.cells.iter().map(|c| c.write(prefix)).collect();
+        element(&qualified(prefix, CUST_PROP), attrs_with(&[(ROW_NAME, &self.row)], &self.kept.raw), cells, &self.kept.kept)
     }
 }
-

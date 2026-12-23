@@ -1,4 +1,4 @@
-//! Our own figures of the Telecom Switch and Peripheral Equipment masters, written from the words of each look in
+//! Our own figures of the Telecom Switch and Peripheral Equipment masters, written from the words of each look
 //! (M18) and the points it records (`facts.rs`).
 
 use super::super::kit::{Cv, P};

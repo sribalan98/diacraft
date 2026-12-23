@@ -36,6 +36,8 @@ fn a_scaled_page_gives_paper_over_drawing_and_a_page_with_no_unit_counts_inches(
 
 #[test]
 fn a_unit_that_is_no_length_or_no_unit_at_all_reads_inches_and_a_scale_that_is_no_number_reads_one() {
+    let odd =
+        PageBuilder::new().cell("PageWidth", "4").cell("PageHeight", "4").cell_u("PageScale", "0", "DEG").cell_u("DrawingScale", "-3", "not a unit");
     let s = settings_of(odd);
     assert_eq!((s.ruler_unit, s.drawing_scale), (Unit::Inch, 1.0));
 }

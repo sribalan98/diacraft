@@ -1,11 +1,5 @@
 //! What the model keeps without a field, as data: `attr` children for [`RawAttrs`], `kept` children for a [`Passthrough`], and a kept element as an
-//! `el` element that holds its name as an attribute (the design's 2.2).
-//!
-//! ```text
-//! kept := <kept after="N"> NODE </kept>                      (after is absent when 0)
-//! NODE := <el name="v:foo"> <attr name="x" value="1"/>* NODE* </el>
-//!       | <txt>characters</txt> | <comment>characters</comment> | <pi target="t">data</pi>
-//! ```
+//! `el` element that holds its name as an attribute (`docs/diacraft-format.md` 3.12 gives the elements).
 //!
 //! A node is never literal XML, so a kept prefix cannot clash with the codec's and a kept attribute cannot clash with a typed one. A string with a
 //! character XML forbids is in base64 under a `b64="1"` flag. A kept element is copied with a stack of its own, in both directions, at most
@@ -14,6 +8,7 @@
 use std::borrow::Cow;
 use std::sync::Arc;
 
+use base64::{Engine as _, engine::general_purpose::STANDARD};
 use diacraft_container::xml::{El, Node};
 use diacraft_doc::{Passthrough, RawAttrs, RawElement, RawNode};
 
@@ -21,9 +16,10 @@ use super::CodecError;
 use super::cost::{ATTR_PAIR_BYTES, push_bytes};
 use super::decode::{Dec, Ours};
 use super::encode::{Encoder, MAX_KEPT_DEPTH};
-use super::escape::{base64_encode, base64_string, needs_base64};
+use super::escape::{base64_string, needs_base64};
 use super::vocab::{at, el};
-use crate::ns::Scope;
+use crate::sheet::ns::Scope;
+
 // ---------------------------------------------------------------------------------------------------------------------- decoding
 
 /// What an object keeps without a field, gathered from its children as they are read.
@@ -33,6 +29,7 @@ pub(super) struct Rest {
     pub kept: Passthrough,
 }
 
+/// One open element of the kept tree a decode reads, and the children it has still to read.
 struct Frame<'a> {
     name: String,
     attrs: RawAttrs,
@@ -40,6 +37,8 @@ struct Frame<'a> {
     rest: std::slice::Iter<'a, Node>,
     sc: Scope<Ours>,
 }
+
+/// What the next child of a kept element is.
 enum Step<'a> {
     Open(&'a El, Scope<Ours>),
     Attr(&'a El, Scope<Ours>),
@@ -91,7 +90,7 @@ impl Encoder<'_> {
                 self.put_req(&mut p, at::TARGET, target)?;
                 let content = if needs_base64(data) {
                     p.attrs.push((at::B64.to_owned(), "1".to_owned()));
-                    base64_encode(data.as_bytes())
+                    STANDARD.encode(data.as_bytes())
                 } else {
                     data.to_string()
                 };
@@ -275,9 +274,9 @@ impl Dec<'_> {
         let first = Frame { name: first_name, attrs: RawAttrs::new(), children: Vec::new(), rest: root.children.iter(), sc: csc.clone() };
         let mut stack: Vec<Frame<'_>> = vec![first];
         loop {
-            let step = {
-                let Some(top) = stack.last_mut() else { return Err(CodecError::malformed(self.part(), "a kept element with no frame")) };
-                match top.rest.next() {
+            let step = match stack.last_mut() {
+                Some(top) => self.kept_step(top)?,
+                None => return Err(CodecError::malformed(self.part(), "a kept element with no frame")),
             };
             match step {
                 Step::Skip => self.saw_unknown(),
@@ -314,6 +313,11 @@ impl Dec<'_> {
                 }
             }
         }
+    }
+
+    /// What the next child of `top` is.
+    fn kept_step<'a>(&mut self, top: &mut Frame<'a>) -> Result<Step<'a>, CodecError> {
+        Ok(match top.rest.next() {
             Some(Node::El(c)) => {
                 let ksc = self.enter(&top.sc, c)?;
                 if !ksc.is_ours(c) {
@@ -335,7 +339,7 @@ impl Dec<'_> {
             // The text between the elements of the data form is layout, which the codec never writes.
             Some(_) => Step::Ignore,
             None => Step::Close,
-                }
+        })
     }
 
     /// The name an `el` element holds, with its items charged.

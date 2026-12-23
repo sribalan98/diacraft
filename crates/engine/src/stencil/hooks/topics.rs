@@ -1,16 +1,11 @@
-//! The topic commands of the brainstorming topics: what Add Subtopic, Add Peer Topic and Change Topic Shape... do when a person
-//! chooses them on a main topic or a topic. Each runs in one undo step on a copy of the drawing, and an error leaves the drawing as it was.
+//! The topic commands of the brainstorming topics: what Add Subtopic, Add Peer Topic and Change Topic Shape... do
+//! when a person chooses them on a main topic or a topic.
 //!
-//! * Add Subtopic drops a Topic under the topic, one topic's height and a gap below it and as far right as the subtopics it already has reach, and joins them with
-//!   a connector whose begin is glued to the parent and whose end to the new topic.
-//! * Add Peer Topic drops a Topic beside the topic, to its right, and joins it to the topic's parent: the shape the begin of the connector that ends on the topic is
-//!   glued to. A topic with no parent is refused in words and the drawing does not change.
-//! * Change Topic Shape... gives the topic the next outline of its list, after the last the first, and writes its number in `User.shapelook` and as the
-//!   text of the hidden row `Prop.shapelook`.
-//!
-//! Add Multiple Subtopics... asks for a list of names, and Move Topic to New Page... moves a subtree to a new page and leaves a link: neither is built yet, and both rows stay greyed (`docs/gaps.md`).
+//! Each runs in one undo step on a copy of the drawing, and an error leaves the drawing as it was. The rules are the spec's
+//! a topic with no parent is refused in words. Add Multiple Subtopics... and Move Topic to
+//! New Page... are not built, and their rows stay greyed (`docs/gaps.md`).
 
-use diacraft_doc::{CellAddr, Document, Owner, Resolver, RowKey, SheetRef};
+use diacraft_doc::{CellAddr, Document, RowKey};
 
 use crate::draw::actions::Handler;
 use crate::draw::sheet::{Write, apply};
@@ -26,10 +21,6 @@ pub(in crate::stencil) const NEXT_OUTLINE: Handler = Handler { key: "change_topi
 pub(in crate::stencil) const MAIN_LOOKS: [u8; 4] = [1, 2, 3, 4];
 /// The outlines of a topic, by their number in its list.
 pub(in crate::stencil) const TOPIC_LOOKS: [u8; 6] = [1, 2, 3, 5, 6, 7];
-
-/// The bytes the topics' looks take in the program.
-#[cfg(test)]
-pub(super) const TABLE_BYTES: usize = size_of_val(&MAIN_LOOKS) + size_of_val(&TOPIC_LOOKS);
 
 /// The master a subtopic and a peer topic are drops of.
 const TOPIC: &str = "brainstorming.topic";
@@ -106,19 +97,13 @@ fn add_peer(doc: &mut Document, page: u32, id: u32) -> Result<(), Problem> {
     topic_under(doc, page, up, (right + GAP + wide / 2.0, (bottom + top) / 2.0)).map(|_| ())
 }
 
-/// A number the shape holds or inherits.
-fn number(doc: &Document, page: u32, id: u32, addr: &CellAddr) -> Option<f64> {
-    let at = doc.find_shape(Owner::Page(page), id)?;
-    Resolver::new(doc).resolve(&SheetRef::Shape(at), addr)?.value.cell?.value.as_ref()?.number()
-}
-
 fn next_outline(doc: &mut Document, page: u32, id: u32) -> Result<(), Problem> {
     let looks: &[u8] = match builtin_of_shape(doc, page, id).map(|spec| spec.id) {
         Some("brainstorming.main-topic") => &MAIN_LOOKS,
         Some("brainstorming.topic") => &TOPIC_LOOKS,
         _ => return Err(Problem::bad(format!("shape {id} is not a brainstorming topic"))),
     };
-    let now = number(doc, page, id, &CellAddr::in_row("User", None, RowKey::name("shapelook"), "Value")).unwrap_or(0.0);
+    let now = super::shape_number(doc, page, id, &CellAddr::in_row("User", None, RowKey::name("shapelook"), "Value")).unwrap_or(0.0);
     let at = looks.iter().position(|look| f64::from(*look) == now);
     let next = at.map_or(looks.first(), |at| looks.get(at + 1).or(looks.first())).copied().unwrap_or(1);
     let write = |section: &str, text: String| Write {
@@ -129,3 +114,7 @@ fn next_outline(doc: &mut Document, page: u32, id: u32) -> Result<(), Problem> {
     };
     apply(doc, &[write("User", next.to_string()), write("Property", format!("\"{next}\""))], true).map(|_| ())
 }
+
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/stencil/hooks/topics/tests.rs"]
+pub(super) mod tests;

@@ -1,3 +1,9 @@
+//! One decode of the vocabulary's trees into the model, within its budget, with the blobs it reads and the notes it makes.
+
+mod document;
+mod kept_element;
+
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
@@ -5,6 +11,31 @@ use diacraft_container::XmlLimits;
 use diacraft_container::limits::XML_DEPTH_CEILING;
 use diacraft_container::xml::{El, Node, ParseOptions, Pull, PullLimits, XmlError, XmlText, parse_size};
 use diacraft_doc::{
+    Cell, CellExtra, CellName, Cells, ColorEntry, Connect, Connects, DocProps, Ext, FaceName, ForeignData, FormulaSlot, INHERIT_MARKER, Kept, Links,
+    MAX_CELLS_PER_CONTAINER, MAX_NAME_BYTES, MAX_ROWS_PER_SECTION, MAX_SECTIONS_PER_SHEET, MAX_SHAPE_DEPTH, MAX_SHAPES_PER_PAGE, Master, Media,
+    NO_FORMULA_MARKER, Page, Passthrough, RawAttrs, RawElement, RawNode, Row, Rows, Section, SectionName, Shape, ShapeList, Sheet, Style, Text,
+    TextPart, Theme, Value,
+};
+
+use super::super::cost::{
+    ATTR_BYTES, ATTR_PAIR_BYTES, PLACED_BYTES, RAW_NODE_BYTES, TEXT_PART_BYTES, UNKNOWN_ATTR_BYTES, cells_bytes, element_bytes, order_bytes,
+    push_bytes, text_bytes, tree_text_bytes, vec_bytes,
+};
+use super::super::escape::{ATTR_WRITTEN_MAX, attr_written_len, base64_string, setting};
+use super::super::kept::Rest;
+use super::super::share::{Def, Defs, Made, SHARE_ENTRY_BYTES, SHARED_REF_BYTES, Share, Sharing, Unit};
+use super::super::stamp::stamp_of_bytes;
+use super::super::unitfp::fingerprint;
+use super::super::vocab::{at, el};
+use super::super::{
+    BlobId, BlobRecord, BlobSource, Budget, CodecError, DecodeNote, FORMAT_PART_ITEMS, FORMULA_NODE_BYTES, OPEN_ELEMENT_ITEMS, OPEN_PART_BYTES,
+    PREFIX, URN,
+};
+use crate::sheet::ns::Scope;
+use crate::sheet::orders::Orders;
+use crate::sheet::price::ORDER_ENTRY_BYTES;
+
+use super::{ChildLoop, DecodeUnit, KeyedList, ONCE, Ours, ShapeFields, frame_charge, limit, part_scope, with_rel_source};
 
 /// What the entry of a named unit costs the model beside its name: the name's `String`, the pointer to the copy and the table's room.
 pub const DEF_ENTRY_BYTES: u64 = 96;
@@ -26,19 +57,33 @@ enum Named {
 /// What the reading of a unit can leave beside it ([`Dec::footprint`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Footprint {
+    pub(super) notes: usize,
+    pub(super) blobs: u64,
+    pub(super) keyed: (usize, usize),
+}
+
+pub(crate) struct Dec<'b> {
+    pub(in crate::model) budget: &'b mut Budget,
     pub(super) notes: &'b mut Vec<DecodeNote>,
     blobs: &'b dyn BlobSource,
     /// What the document part states of each blob, when a document is being decoded: a blob is checked against its record. `None` for a fragment.
+    pub(in crate::model) records: Option<Arc<HashMap<u32, BlobRecord>>>,
     cache: HashMap<u32, Option<Arc<[u8]>>>,
     /// The blobs that content this build keeps without reading names (5.3), by number: the media type of its record and its bytes ([`Dec::hold_named_by_element`]).
+    pub(in crate::model) kept_blobs: BTreeMap<u32, (String, Arc<[u8]>)>,
     media: HashMap<u32, Vec<Arc<Media>>>,
     noted: HashSet<u32>,
+    pub(super) unknown: u64,
     shapes: usize,
     part: &'static str,
     /// The attributes the last [`Dec::fields`] did not know, as written: the object that was read takes them ([`Dec::native_attrs`]), or the next call
     /// of `fields` counts them as lost.
     pending: Vec<(String, String)>,
     /// The unknown content of the records read since the owner that collects them began, each as a kept element named by its record's kind and key
+    /// (`docs/diacraft-format.md` 5.3). The owner (the document, a shape, a row) takes them into its native slot when it is done.
+    pub(in crate::model) keyed: KeyedList,
+    /// The sheets and sections read so far, so that an equal one is the copy of the first ([`share`](crate::model::share)).
+    pub(super) share: Share,
     /// The sheets and sections of the part in hand that its elements named.
     defs: Defs,
     /// The name the unit being read gave itself, until the unit is done ([`Dec::shared`]).
@@ -55,6 +100,9 @@ struct CellList(Vec<(CellName, Cell)>);
 
 /// What gives the next child of a part's root, for [`Dec::page_with`] and [`Dec::master_with`]: it is given the decode, so that a stream can hold back the room of a child's
 /// tree while the child is read, and gives `None` when there are no more.
+pub(in crate::model) type NextChild<'k> = dyn FnMut(&mut Dec<'_>) -> Result<Option<Cow<'k, El>>, CodecError> + 'k;
+/// What reads the fields an `s` child of an element holds, for a part read as a stream: the child, and the scope inside it.
+pub(in crate::model) type LongField<'a> = dyn FnMut(&mut Dec<'_>, &El, &Scope<Ours>) -> Result<(), CodecError> + 'a;
 
 impl<'b> Dec<'b> {
     pub(crate) fn new(budget: &'b mut Budget, notes: &'b mut Vec<DecodeNote>, blobs: &'b dyn BlobSource) -> Dec<'b> {
@@ -89,6 +137,11 @@ impl<'b> Dec<'b> {
         self
     }
 
+    pub(in crate::model) fn part(&self) -> &'static str {
+        self.part
+    }
+
+    pub(super) fn begin_part(&mut self, part: &'static str) {
         self.part = part;
         self.shapes = 0;
         // The names of the units of a part are the part's own.
@@ -96,6 +149,11 @@ impl<'b> Dec<'b> {
         self.pending_def = None;
     }
 
+    pub(in crate::model) fn saw_unknown(&mut self) {
+        self.unknown = self.unknown.saturating_add(1);
+    }
+
+    pub(in crate::model) fn bad(&self, why: &'static str) -> CodecError {
         CodecError::malformed(self.part, why)
     }
 
@@ -110,22 +168,28 @@ impl<'b> Dec<'b> {
     }
 
     /// Pushes a kept node onto the list of one element's kept nodes, charging what the push adds to the list (the room of four at the first, and the header).
+    pub(in crate::model) fn push_kept(&mut self, list: &mut Passthrough, after: u32, node: RawNode) -> Result<(), CodecError> {
         self.budget.charge_bytes(push_bytes(list.len(), PLACED_BYTES))?;
         list.push(after, node);
         Ok(())
     }
 
     /// Pushes an attribute onto the kept attributes of one element, charging what the push adds to the list.
+    pub(in crate::model) fn push_attr(&mut self, raw: &mut RawAttrs, name: &str, value: &str) -> Result<(), CodecError> {
         self.budget.charge_bytes(push_bytes(raw.len(), ATTR_PAIR_BYTES))?;
         raw.push(name, value);
         Ok(())
     }
 
     /// The list of the nodes inside a kept element of `n` children: the room it makes for them, charged where the element is opened.
+    pub(in crate::model) fn charge_children(&mut self, n: usize) -> Result<(), CodecError> {
         self.budget.charge_bytes(vec_bytes(n, RAW_NODE_BYTES))
     }
 
     /// The scope inside `e`, `sc` being the one outside it. **What its namespace declarations make is charged first**, and an element that declares more
+    /// prefixes than [`MAX_PREFIXES_PER_ELEMENT`](crate::sheet::ns::MAX_PREFIXES_PER_ELEMENT) is refused before anything is made of them: a frame is a table of the prefixes,
+    /// hundreds of bytes for each (`PREFIX_BYTES`), and a part can declare millions.
+    pub(in crate::model) fn enter(&mut self, sc: &Scope<Ours>, e: &El) -> Result<Scope<Ours>, CodecError> {
         if let Some(bytes) = frame_charge(e)? {
             self.budget.charge_bytes(bytes)?;
         }
@@ -133,12 +197,14 @@ impl<'b> Dec<'b> {
     }
 
     /// An element nothing keeps: its items are charged, and it is counted. It builds nothing.
+    pub(in crate::model) fn unknown_el(&mut self, e: &El) -> Result<(), CodecError> {
         self.budget.charge_items(1u64.saturating_add(u64::try_from(e.attrs.len()).unwrap_or(u64::MAX)))?;
         self.saw_unknown();
         Ok(())
     }
 
     /// Counts the attributes the last `fields` left that nobody took.
+    pub(in crate::model) fn flush_pending(&mut self) {
         let lost = u64::try_from(self.pending.len()).unwrap_or(u64::MAX);
         self.unknown = self.unknown.saturating_add(lost);
         self.pending.clear();
@@ -147,6 +213,7 @@ impl<'b> Dec<'b> {
     /// Reads the fields `e` holds in its attributes and in its `s` children, calling `apply` with each field's name and text (base64 already
     /// undone): `apply` says whether it knew the field. An attribute it did not know is set aside, as written, for [`Dec::native_attrs`]. The element's
     /// items and the bytes of every value are charged before a value is copied. `sc` is the scope inside `e`, which the `s` children are read in.
+    pub(in crate::model) fn fields<F>(&mut self, e: &El, sc: &Scope<Ours>, mut apply: F) -> Result<(), CodecError>
     where
         F: FnMut(&mut Dec<'_>, &str, Cow<'_, str>) -> Result<bool, CodecError>,
     {
@@ -217,6 +284,7 @@ impl<'b> Dec<'b> {
     }
 
     /// The direct text of `e`, charged by its bytes (and one item for each node of it) before it is joined.
+    pub(in crate::model) fn element_text(&mut self, e: &El) -> Result<String, CodecError> {
         let mut total = 0usize;
         let mut nodes = 0u64;
         for node in &e.children {
@@ -237,21 +305,21 @@ impl<'b> Dec<'b> {
         Ok(out)
     }
 
+    pub(in crate::model) fn u32(&self, text: &str) -> Result<u32, CodecError> {
         text.parse::<u32>().map_err(|_| self.bad("a number that is not a number"))
     }
 
-        match text {
-            "1" | "true" => Ok(true),
-            "0" | "false" => Ok(false),
-            _ => Err(self.bad("a flag that is neither 1 nor 0")),
-        }
+    pub(in crate::model) fn flag(&self, text: &str) -> Result<bool, CodecError> {
+        setting(text).ok_or_else(|| self.bad("a flag that is neither 1 nor 0"))
     }
 
+    pub(in crate::model) fn arc(text: &str) -> Arc<str> {
         Arc::from(text)
     }
 
     /// The attributes the last `fields` did not know, as the model keeps them: as written, each prefixed name after the declaration of its prefix, taken
     /// from the scope, so that they are written back as the XML they were. `sc` is the scope inside the element they were on. Call it right after `fields`.
+    pub(in crate::model) fn native_attrs(&mut self, sc: &Scope<Ours>) -> Result<RawAttrs, CodecError> {
         let mut raw = RawAttrs::new();
         let mut declared: BTreeSet<String> = BTreeSet::new();
         let pending = std::mem::take(&mut self.pending);
@@ -297,6 +365,12 @@ impl<'b> Dec<'b> {
     /// Calls `each` with every child element of `e` that is the codec's own and is not an `s` (those are fields): `each` says whether it took the
     /// element. An element of another namespace, and one `each` did not take, is what a newer build wrote: with a `native` list it is kept there, with
     /// the number of known children before it, and without one it is charged and counted. `sc` is the scope inside `e`.
+    pub(in crate::model) fn children<F>(
+        &mut self,
+        e: &El,
+        sc: &Scope<Ours>,
+        mut native: Option<&mut Passthrough>,
+        mut each: F,
     ) -> Result<(), CodecError>
     where
         F: FnMut(&mut Dec<'_>, &El, &str, &Scope<Ours>) -> Result<bool, CodecError>,
@@ -319,6 +393,7 @@ impl<'b> Dec<'b> {
         native: Option<&mut Passthrough>,
         each: &mut F,
         long: Option<&mut LongField<'_>>,
+    ) -> Result<(), CodecError>
     where
         F: FnMut(&mut Dec<'_>, &El, &str, &Scope<Ours>) -> Result<bool, CodecError>,
     {
@@ -363,12 +438,18 @@ impl<'b> Dec<'b> {
 
     /// An unknown element and all that is in it, as a kept element that writes back as XML that is well-formed where it stands: every namespace declaration
     /// its names use that it does not declare itself is taken from `sc` (the scope it was read in) and put on it. The copy keeps its own stack, at most
+    /// [`MAX_KEPT_DEPTH`](crate::model::encode::MAX_KEPT_DEPTH) levels deep, and every element and string is charged before it is stored.
+    pub(in crate::model) fn unknown_element(&mut self, root: &El, sc: &Scope<Ours>) -> Result<RawElement, CodecError> {
+        let mut used: BTreeSet<String> = BTreeSet::new();
+        let mut done = self.walk_kept(root, &mut used)?;
+        let mut declarations = self.declarations_for(root, &used, sc)?;
         if !declarations.is_empty() {
             let own: Vec<(String, String)> = done.attrs.iter().map(|(k, v)| (k.to_owned(), v.to_owned())).collect();
             declarations.extend(own);
             done.attrs = RawAttrs::from_pairs(declarations);
         }
         // A blob that only this content names is held with the drawing, so that a save writes it under the number the content names (5.3).
+        self.hold_kept_blobs(&done)?;
         Ok(done)
     }
 
@@ -376,6 +457,7 @@ impl<'b> Dec<'b> {
 
     /// The bytes of blob `id`: from the cache, or charged by the size its record states and fetched. `None` when they are lost: there is no record,
     /// the source has none, or what it gave is not what the record states. A fragment has no records and is charged by what the source gave.
+    pub(in crate::model) fn blob(&mut self, id: u32) -> Result<Option<Arc<[u8]>>, CodecError> {
         if let Some(held) = self.cache.get(&id) {
             return Ok(held.clone());
         }
@@ -402,6 +484,7 @@ impl<'b> Dec<'b> {
     }
 
     /// The note of a picture whose bytes are lost: one for each blob.
+    pub(in crate::model) fn lost_picture(&mut self, id: u32) -> Result<(), CodecError> {
         if self.noted.insert(id) {
             self.budget.charge_items(1)?;
             self.notes.push(DecodeNote::PictureLost { blob: BlobId(id) });
@@ -410,6 +493,7 @@ impl<'b> Dec<'b> {
     }
 
     /// The note of a part whose bytes are lost.
+    pub(in crate::model) fn lost_part(&mut self, name: &str) -> Result<(), CodecError> {
         self.budget.charge_items(1)?;
         self.notes.push(DecodeNote::PartLost { name: name.to_owned() });
         Ok(())
@@ -575,6 +659,7 @@ impl<'b> Dec<'b> {
     }
 
     /// A page whose root is `head` (its attributes; the children it holds, if any, are not read from it) and whose children are what `next` gives, one at a time, until
+    /// it gives none: the elements of a tree, or the children a stream of the part reads as they come ([`PartSource::page_bytes`](crate::model::PartSource::page_bytes)), each let go before the next is asked for.
     /// `next` is given the decode, so that a stream can hold back the room of the tree of a child that is more than the tree pool ([`Budget::reserve_child`]) for as long as
     /// the child is read. A field held in an `s` child is read where the child stands.
     pub(super) fn page_with<'k>(&mut self, head: &El, sc: &Scope<Ours>, next: &mut NextChild<'k>) -> Result<Page, CodecError> {
@@ -718,6 +803,7 @@ impl<'b> Dec<'b> {
     }
 
     /// A page part's tree, read: its root is the page element, the page is decoded, and its `ID` is the one the document part's list gives.
+    pub(in crate::model) fn read_page(&mut self, tree: &El, id: u32) -> Result<Page, CodecError> {
         let sc = part_scope(self, tree, el::PAGE, "page")?;
         let page = self.page(tree, &sc)?;
         if page.id != id {
@@ -728,6 +814,7 @@ impl<'b> Dec<'b> {
 
     /// A page part's bytes, read **as a stream of the children of its root**: the root's start tag and then each child, whole, one at a time, so that the tree held is one
     /// child's and not the part's ([`stream_pull`]). What is read is what [`Dec::read_page`] reads of the tree of the same bytes, charged the same.
+    pub(in crate::model) fn read_page_bytes(&mut self, bytes: &[u8], id: u32) -> Result<Page, CodecError> {
         let text = stream_text(bytes, "page")?;
         let (mut pull, head) = stream_pull(&text, "page")?;
         let sc = part_scope(self, &head, el::PAGE, "page")?;
@@ -741,6 +828,7 @@ impl<'b> Dec<'b> {
     }
 
     /// A master part's tree, read, as [`Dec::read_page`] reads a page's.
+    pub(in crate::model) fn read_master(&mut self, tree: &El, id: u32) -> Result<Master, CodecError> {
         let sc = part_scope(self, tree, el::MASTER, "master")?;
         let master = self.master(tree, &sc)?;
         if master.id != id {
@@ -750,6 +838,7 @@ impl<'b> Dec<'b> {
     }
 
     /// A master part's bytes, read as a stream ([`Dec::read_page_bytes`]).
+    pub(in crate::model) fn read_master_bytes(&mut self, bytes: &[u8], id: u32) -> Result<Master, CodecError> {
         let text = stream_text(bytes, "master")?;
         let (mut pull, head) = stream_pull(&text, "master")?;
         let sc = part_scope(self, &head, el::MASTER, "master")?;
@@ -853,7 +942,7 @@ impl<'b> Dec<'b> {
             children: ShapeList::from_vec(children),
             raw: rest.raw,
             passthrough: rest.kept,
-            ext,
+            ext: with_rel_source(self, f.rel_source.as_deref(), ext)?,
         })
     }
 
@@ -1062,6 +1151,7 @@ impl<'b> Dec<'b> {
         Ok(Sheet { links, cells, sections, raw: rest.raw, passthrough: rest.kept, ext })
     }
 
+    pub(super) fn section(&mut self, e: &El, sc: &Scope<Ours>) -> Result<Section, CodecError> {
         let (mut name, mut ix, mut del) = (String::new(), None, false);
         self.fields(e, sc, |d, n, v| {
             match n {
@@ -1136,6 +1226,9 @@ impl<'b> Dec<'b> {
         Ok(Row { name, ix, local_name, row_type, del, cells, raw: rest.raw, passthrough: rest.kept, ext })
     }
 
+    /// A unit (a sheet or a section) as a shared copy ([`share`](crate::model::share)): a unit that is the same as one read before (its key is known **and its stream is the
+    /// same**, byte for byte: the key only finds the candidate) is not decoded again, and costs what it cost the items (the comparison is as long as the unit and
+    /// that is what the items stand for), a reference in bytes, and its unknown content; the first of a stream is decoded in full and kept for the next, at the
     /// price of its entry and its stream.
     pub(super) fn shared<T: Unit + DecodeUnit>(&mut self, e: &El, sc: &Scope<Ours>) -> Result<Option<Arc<T>>, CodecError> {
         // What the element before this one left unread is its own to count, and not the unit's: the count a unit makes is the unit's alone, whether it is decoded or
@@ -1225,6 +1318,7 @@ impl<'b> Dec<'b> {
         Footprint { notes: self.notes.len(), blobs: self.budget.blobs_charged(), keyed: self.keyed.mark() }
     }
 
+    /// A unit read as a copy that an equal one read before shares ([`share`](crate::model::share)).
     fn shared_by_stream<T: Unit + DecodeUnit>(&mut self, e: &El, sc: &Scope<Ours>) -> Result<Arc<T>, CodecError> {
         let (key, len, relative) = self.share.key_len(e, sc);
         // A unit that gives a name, or that names one, is read where it stands and is no unit that another is the same as.
@@ -1386,6 +1480,9 @@ impl<'b> Dec<'b> {
     }
 
     /// What a record that has no slot of its own and no child of its own keeps that no field of it reads: its unknown attributes (from the last `fields`) and
+    /// unknown child elements, as one kept element named by the record's `kind` and `key`, for the nearest owner to take into its native slot. A record
+    /// with nothing unknown keeps nothing. `sc` is the scope inside the record.
+    pub(in crate::model) fn record_unknowns(&mut self, e: &El, sc: &Scope<Ours>, kind: &str, key: &str) -> Result<(), CodecError> {
         let attrs = self.native_attrs(sc)?;
         let mut nodes = Passthrough::new();
         self.children(e, sc, Some(&mut nodes), |_, _, _, _| Ok(false))?;
@@ -1410,13 +1507,16 @@ fn shape_data_sets_of(raw: &RawElement) -> Result<diacraft_doc::ShapeDataSets, C
 }
 
 /// Puts `native` in the slot when it holds anything.
+pub(in crate::model) fn set_native<T: Default + Clone + PartialEq>(slot: &mut Ext<T>, native: Kept) {
     if native != Kept::default() {
         slot.make_mut().native = native;
     }
 }
+
 /// The limits a part is read at as a stream of the children of its root: **a child's own tree** is at most [`OPEN_ELEMENT_ITEMS`] items and as deep as the container
 /// reads, and the whole part at most [`FORMAT_PART_ITEMS`] (the format's limit of a part, 6.1; the budget's items bound the drawing). The part's bytes are held beside the child that is made
 /// of them, as they are beside a whole tree.
+pub(in crate::model) fn stream_limits() -> PullLimits {
     let max_nodes = usize::try_from(OPEN_ELEMENT_ITEMS).unwrap_or(usize::MAX);
     let max_document_nodes = usize::try_from(FORMAT_PART_ITEMS).unwrap_or(usize::MAX);
     PullLimits { xml: XmlLimits { max_depth: XML_DEPTH_CEILING, max_nodes, ..XmlLimits::default() }, max_document_nodes }
@@ -1453,6 +1553,8 @@ fn child_error(budget: &Budget, part: &str, e: &XmlError) -> CodecError {
 }
 
 /// What an XML error of a part read as a stream is, as the codec says it: a limit in words (its figure is the XML reader's), and a part that is not well-formed as
+/// damage. A caller that wants the XML reader's own class words reads the part itself ([`PartSource::page`](crate::model::PartSource::page)).
+pub(in crate::model) fn xml_error(part: &str, e: &XmlError) -> CodecError {
     match e {
         XmlError::TooManyNodes { limit } => {
             let (what, max) = if u64::try_from(*limit).is_ok_and(|l| l == OPEN_ELEMENT_ITEMS) {
@@ -1488,3 +1590,6 @@ fn stream_pull<'t>(text: &'t XmlText<'_>, part: &str) -> Result<(Pull<'t>, El), 
     text.pull(&stream_limits(), ParseOptions::default()).map_err(|e| xml_error(part, &e))
 }
 
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/sheetxml/src/model/decode/dec/tests.rs"]
+mod tests;

@@ -1,14 +1,51 @@
+//! Shape operations: Union, Combine, Fragment, Intersect and Subtract, Join and Trim, and Offset and Fit Curve (`docs/commands/draw.md` "Shape
+//! operations" and "Offset and Fit Curve").
+//!
+//! The areas are worked out by `craft-pathops`, the Craft apps' path library, through [`ops`], which takes and gives `kurbo::BezPath`s and knows no
+//! document (so the pure part can move to the layer-2 `pathops` crate); Join, Trim, Offset and Fit Curve work on the operands' paths ([`runs`]). The
+//! steps of a command, so that a refusal changes nothing: [`operand::validate`]; [`operand::read`] in the container's coordinates,
+//! counted against [`Budget`] before any section is merged; [`ops`] near the origin, its refusals in words; [`rows`] and [`look`];
+//! [`apply`], which deletes the originals by the engine's own delete and puts the made shapes at the front, in one undo step.
+
+mod apply;
+mod args;
+mod budget;
+mod carry;
+mod fit;
+mod join;
+mod look;
+mod offset;
+mod operand;
+mod ops;
+mod rows;
+mod runs;
+mod snap;
+mod ties;
+mod touch;
+mod trim;
+
+pub use apply::{Made, check, run, run_with};
+pub use args::Args;
+
+pub(crate) use operand::MAX_OPERANDS;
 
 /// What the drawing tools (`draw/pen.rs`) share with Combine's writer: a row of any kind in absolute coordinates, written as the shares of a box (`carry::drawn_row_of`), and read
 /// back from a shape's rows (`carry::carry`).
+pub(crate) use budget::Budget;
 pub(crate) use carry::{CRow, NurbsKnots, carry, closing_row_of, drawn_row_of, rel_row_of, tie_to_first};
 pub(crate) use operand::why_not;
-pub(crate) use rows::{Frame, flagged, share_of, share_text};
+pub(crate) use ops::only_path;
+pub(super) use ops::{may_cover_area, sweep_limits};
+pub(crate) use rows::{Frame, share_of, share_text};
 
+use kurbo::Point;
+
+use self::args::{MAX_REACH, MAX_WORK_EXTENT};
 
 // ---- the limits (SHAPEOPS-CAPS) ------------------------------------------------------------------------------------------
 
 /// The most shapes one command produces: a Fragment past it is refused. Ours, not the reference app's.
+const MAX_PRODUCED: usize = 10_000;
 
 /// The most `Geometry` sections one shape may have, counted over the shape, its master and its styles before any is merged, to be an operand at all.
 pub(crate) const MAX_SECTIONS_PER_SHAPE: usize = 1_024;
@@ -31,6 +68,7 @@ pub(crate) const MERGE: f64 = 1.0e-5;
 
 /// A region of less area than this is dropped, in square cell units.
 pub(crate) const MIN_AREA: f64 = 1.0e-8;
+
 /// The nine operations.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Op {
@@ -122,6 +160,13 @@ impl Op {
     pub(crate) const fn gives_text(self) -> bool {
         matches!(self, Op::Union | Op::Combine | Op::Intersect | Op::Join)
     }
+}
+
+/// The cell of a hash [`MERGE`] wide that the point `p` falls in.
+#[expect(clippy::cast_possible_truncation, reason = "the cell is floored and saturates at i64's range")]
+pub(super) fn cell_of(p: Point) -> (i64, i64) {
+    // The casts saturate: a point so far out that its cell is the last one is looked at with the others there, and the test of the distance is exact.
+    ((p.x / MERGE).floor() as i64, (p.y / MERGE).floor() as i64)
 }
 
 /// The area each of the top-level shapes of a page covers, in the page's coordinates (inches), for the check of overlapping shapes: see [`operand::fill_areas`].

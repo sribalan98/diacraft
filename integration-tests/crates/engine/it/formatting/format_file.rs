@@ -13,7 +13,7 @@ use diacraft_testkit::package::{PageSpec, VsdxBuilder, cell, cell_f, cell_u, sha
 use diacraft_testkit::theme::ThemeXml;
 use serde_json::json;
 
-use crate::format::{close, count, fv, local, number, px, render};
+use crate::formatting::shape_cells::format::{close, count, fv, local, number, px, render};
 use crate::{check_session, run};
 
 /// The root style as a file holds it, as far as formatting goes: solid white fill, a thin black line, 12 point text in a face, centred.
@@ -347,14 +347,14 @@ fn the_formatting_of_a_themed_shape_is_what_the_picture_draws_and_follows_a_form
 #[test]
 fn the_formatting_of_a_blank_page_shape_and_of_a_missing_one() {
     let mut s = crate::blank_session();
-    let id = crate::edit::drop_shape(&mut s, "legacy.rectangle", 3.0, 4.0);
+    let id = crate::draw::shapes::edit::drop_shape(&mut s, "legacy.rectangle", 3.0, 4.0);
     let r = run(&mut s, "shape.formatting", json!({"ids": [id]}));
     let shape = &r["shapes"][0];
     assert_eq!((shape["fill"].as_str(), shape["line"].as_str()), (Some("#ffffff"), Some("#000000")));
     assert_eq!(shape["weight"].as_f64(), Some(0.72), "the blank page's line is 0.01 inch, 0.72 point");
     assert!((shape["size"].as_f64().unwrap() - 12.0).abs() < 1e-4, "the blank root holds 0.1666667 inch: {shape}");
-    // The blank page's root names no face, so the shape is shown in the face the renderer draws it in, and not a blank (it was null).
-    assert_eq!(shape["font"], json!(crate::face_query::shown_default()));
+    // The blank page's root names no face, so the shape is shown in the face the renderer draws it in, and not a blank.
+    assert_eq!(shape["font"], json!(crate::formatting::look::face_query::shown_default()));
     assert!(shape["font"].is_string(), "{shape}");
     assert!(s.execute("shape.formatting", &json!({"ids": [99]})).is_err());
 }
@@ -378,9 +378,9 @@ fn write_formatted_drawings() {
     run(&mut label, "file.save_as", json!({"path": dir.join("label-formatted.vsdx").to_str().unwrap()}));
     // A new drawing: shapes of both stencils and a connector, formatted every way.
     let mut s = crate::blank_session();
-    let a = crate::edit::drop_shape(&mut s, "rectangle", 2.0, 5.0);
-    let b = crate::edit::drop_shape(&mut s, "decision", 6.0, 5.0);
-    let c = crate::edit::id_of(&run(&mut s, "connector.add", json!({"from": {"id": a}, "to": {"id": b}})));
+    let a = crate::draw::shapes::edit::drop_shape(&mut s, "rectangle", 2.0, 5.0);
+    let b = crate::draw::shapes::edit::drop_shape(&mut s, "decision", 6.0, 5.0);
+    let c = crate::draw::shapes::edit::id_of(&run(&mut s, "connector.add", json!({"from": {"id": a}, "to": {"id": b}})));
     run(&mut s, "shape.set_text", json!({"id": a, "text": "Hello world\nsecond"}));
     run(&mut s, "shape.set_text", json!({"id": b, "text": "Yes?"}));
     run(&mut s, "shape.format", json!({"ids": [a], "fill": "#3C78D8", "line": "#1C4587", "weight": 3, "pattern": 2, "rounding": 0.2}));
@@ -390,12 +390,12 @@ fn write_formatted_drawings() {
     run(&mut s, "text.format", json!({"ids": [a], "start": 12, "end": 18, "italic": true, "align": "left"}));
     run(&mut s, "text.format", json!({"ids": [b], "size": 14, "underline": true, "strike": true, "valign": "top"}));
     run(&mut s, "file.save_as", json!({"path": dir.join("new-formatted.vsdx").to_str().unwrap()}));
-    // The three drawings of the review of round 0: a rectangle of the stencil with `Hello world` in its row 0, which the root style gives, with `lo`
+    // Three drawings: a rectangle of the stencil with `Hello world` in its row 0, which the root style gives, with `lo`
     // made bold and red (`lo-a`); the same after the text was given a row 0 of its own by a format of the whole text (`lo-b`); and `lo-a` with `H` then made
     // blue and italic, a split in a run that has later runs (`lo-c`).
     for (name, local_row_0, then_h) in [("lo-a", false, false), ("lo-b", true, false), ("lo-c", false, true)] {
         let mut s = crate::blank_session();
-        let big = crate::edit::drop_shape(&mut s, "rectangle", 3.0, 4.0);
+        let big = crate::draw::shapes::edit::drop_shape(&mut s, "rectangle", 3.0, 4.0);
         run(&mut s, "shape.set_text", json!({"id": big, "text": "Hello world"}));
         if local_row_0 {
             run(&mut s, "text.format", json!({"ids": [big], "size": 12}));
@@ -417,9 +417,9 @@ fn write_formatted_drawings() {
 fn the_size_of_an_arrowhead_is_kept_by_a_save_and_a_read_in_each_format() {
     let dir = Dir::new();
     let mut s = crate::blank_session();
-    let a = crate::edit::drop_shape(&mut s, "rectangle", 2.0, 5.0);
-    let b = crate::edit::drop_shape(&mut s, "rectangle", 6.0, 5.0);
-    let c = crate::edit::id_of(&run(&mut s, "connector.add", json!({"from": {"id": a}, "to": {"id": b}})));
+    let a = crate::draw::shapes::edit::drop_shape(&mut s, "rectangle", 2.0, 5.0);
+    let b = crate::draw::shapes::edit::drop_shape(&mut s, "rectangle", 6.0, 5.0);
+    let c = crate::draw::shapes::edit::id_of(&run(&mut s, "connector.add", json!({"from": {"id": a}, "to": {"id": b}})));
     run(&mut s, "shape.format", json!({"ids": [c], "begin_arrow": 4, "end_arrow": 13, "begin_arrow_size": 4, "end_arrow_size": 3}));
     for name in ["sizes.diacraft", "sizes.vsdx", "sizes.odg"] {
         let path = dir.path(name);

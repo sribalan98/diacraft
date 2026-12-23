@@ -1,3 +1,5 @@
+//! What a read cost, in the units each loop walks: a test holds a read to these and not to a time.
+
 /// What a read cost, in the units each loop walks: a test holds a read to these and not to a time.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ReadWork {
@@ -28,6 +30,7 @@ pub struct ReadWork {
     pub name_bytes: u64,
     /// Style property values parsed: each value a style holds as a length, a percentage, a colour, a size and so on, once, when its style is
     /// read, whatever the number of runs, paragraphs, list items and shapes that show it. A value is read into its typed form then, and
+    /// every use reads the typed form (`read/styling/typed.rs`).
     pub value_parses: u64,
     /// Levels of list styles visited to choose the one a list's depth names: the most a binary search of the style's levels can take, for
     /// each list that has a style.
@@ -69,6 +72,26 @@ pub struct ReadWork {
     /// The items of [`ReadWork::items`] that DiaCraft's document file cost: its bytes, the entries it holds for groups (read ahead of the pages) and the rest of it, read over the
     /// document. A save asks for it: what the rest of the file costs is `items` less this, and what is left of the reader's items for a document file the save writes.
     pub docfile_items: u64,
+    /// The most shapes held at once, each group and each member counted: every shape of the pages and the master pages for a read that makes a model, and those of one top-level shape for a read of the
+    /// package data alone ([`crate::read_package_data`]), which lets go of each once it is read.
+    pub most_shapes_held: u64,
+    /// The items of [`ReadWork::items`] that the children of the pages and of the master pages cost (shapes, kept markup and comments) and that go with them: not those that pay for what the read holds
+    /// for the shapes to come (a style worked out once, a parsed formula, a shared list).
+    pub shape_items: u64,
+    /// The most of [`ReadWork::shape_items`] that one child of a page cost: a group with all its members.
+    pub largest_shape_items: u64,
+    /// What the model that those items were counted for holds ([`crate::ReadCost::shape_figures`]).
+    pub shape_figures: crate::figures::Figures,
+    /// Places of the document's user-defined properties looked at when the properties DiaCraft's data holds are put back over them: each
+    /// property that matches takes one place.
+    pub places_looked_at: u64,
+    /// Bytes of the long texts (over 64 bytes, a style's text such as a font's family) of text rows that are hashed into stamps and
+    /// fingerprints, or copied to spell them: a long text that many shapes show is one text, and the rows that hold it in the same way are
+    /// worked out once.
+    pub stamped_bytes: u64,
+    /// Bytes looked at to tell the kind of a picture by its first bytes (at most 64 KiB of one): once for each picture part, however
+    /// many frames name it, and for each inline picture.
+    pub scanned_bytes: u64,
 }
 
 impl ReadWork {
@@ -82,6 +105,9 @@ impl ReadWork {
             tree_nodes: nodes.min(crate::limits::MAX_READ_XML_NODES as u64),
             inflated_bytes: self.package.inflated,
             figures: crate::figures::Figures::default(),
+            shape_items: self.shape_items,
+            largest_shape_items: self.largest_shape_items,
+            shape_figures: self.shape_figures,
         }
     }
 }

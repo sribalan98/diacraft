@@ -1,7 +1,6 @@
 //! Rows and sections of a ShapeSheet: `sheet.add_row`, `sheet.delete_row`, `sheet.add_section` and `sheet.delete_section`.
 //!
-//! The rules are the design of the ShapeSheet window's (section 7.6) as the window's spec amends them
-//! A delete closes the numbers up, an insert in the middle numbers the rows after it again, the formulas that
+//! The rules are the window's spec: a delete closes the numbers up, an insert in the middle numbers the rows after it again, the formulas that
 //! name a row that moved follow it (a project rule) and one that names a row that went reads `#REF!`; a master's or a style's row that a sheet drops is written as a `Del`
 //! row. A cost is held to a count, never to a time (a real-time check is `#[ignore]`d).
 
@@ -12,8 +11,10 @@ use diacraft_engine::{EngineError, Session};
 use diacraft_testkit::build::{DocBuilder, MasterBuilder, PageBuilder, ShapeBuilder, StyleBuilder};
 use serde_json::{Value, json};
 
-use crate::edit::{doc, drop_shape, geometry, id_of};
+use crate::draw::shapes::edit::{doc, drop_shape, geometry, id_of};
 use crate::{blank_session, check_session, run, snapshot};
+
+const NULL: Value = Value::Null;
 
 /// A session whose document is `doc`.
 fn session_of(doc: Document) -> Session {
@@ -105,11 +106,9 @@ fn scratch_shape(n: u32) -> ShapeBuilder {
     shape
 }
 
-const NULL: Value = Value::Null;
-
 // ---- naming a row, and the answer -----------------------------------------------------------------------------------------------------
 
-/// A section added holds one row, named `Row_1`; the next row added is `Row_2` (design 11): one undo step each, named for what it did; the answer names the sheet, the
+/// A section added holds one row, named `Row_1`; the next row added is `Row_2`: one undo step each, named for what it did; the answer names the sheet, the
 /// section and the row and gives the cells the row holds, each at its default.
 #[test]
 fn a_user_row_is_named_row_1_then_row_2_and_each_is_one_undo_step() {
@@ -392,14 +391,14 @@ fn a_delete_closes_the_numbers_up_and_a_formula_that_named_the_row_that_went_rea
     let a = cell(&mut s, "Scratch.A1");
     assert_eq!(a["error"], "#REF!", "{a}");
     assert_eq!(a["value"], json!(3.0), "the last good value stands");
-    // A cell that reads the failing cell reads its last good value, with no error (the coordinator's ruling 2026-11-26).
+    // A cell that reads the failing cell reads its last good value, with no error.
     let reader = cell(&mut s, "Scratch.C1");
     assert_eq!((reader["error"].clone(), reader["value"].clone()), (NULL, json!(4.0)), "{reader}");
     assert_eq!(s.history().unwrap().next_undo_label(), Some("Delete row"));
     assert_eq!(check_session(&s), Ok(()));
 }
 
-/// A delete and then an insert at the same place give the row its number again (design 11).
+/// A delete and then an insert at the same place give the row its number again.
 #[test]
 fn a_delete_then_an_insert_at_the_same_place_reuses_the_number() {
     let mut s = one_shape(scratch_shape(5));
@@ -507,7 +506,7 @@ fn a_geometry_row_takes_a_type_and_the_cells_that_type_uses() {
 // ---- the formulas of other sheets, and the glue ---------------------------------------------------------------------------------------
 
 /// A row of one shape that other shapes, the page and the document read through `Sheet.<id>!`, `ThePage!` and `TheDoc!` is numbered again with the formulas that name it
-/// followed wherever they are (the design's refusal of this case was replaced by R29: rewrite them), and the answer counts them.
+/// followed wherever they are (rewrite them), and the answer counts them.
 #[test]
 fn the_formulas_of_other_shapes_and_the_page_that_name_a_row_follow_it() {
     let reader = |id: u32, text: &str, value: &str| ShapeBuilder::new(id).formula("Width", text, value);
@@ -610,14 +609,11 @@ fn a_connector_follows_its_connection_point_when_points_are_inserted_or_deleted(
     assert_eq!(begin_x(&mut s)["formula"], "PAR(PNT(Sheet.20!Connections.X3,Sheet.20!Connections.Y3))");
     assert_eq!(begin_x(&mut s)["value"], at);
     assert!(connects(&s).contains(&(connector, "BeginX".to_owned(), 20, "Connections.X3".to_owned(), 102)));
-    // The point it is glued to deleted: the end reads #REF! and keeps where it was, and the Connect row is gone.
+    // The point it is glued to deleted: the end stands where it was as a plain number, and the Connect row is gone.
     run(&mut s, "sheet.delete_row", json!({"id": 20, "section": "Connections", "row": 3}));
     let gone = begin_x(&mut s);
-    assert_eq!(
-        (gone["formula"].clone(), gone["error"].clone(), gone["value"].clone()),
-        (json!("PAR(PNT(REF(),REF()))"), json!("#REF!"), at),
-        "{gone}"
-    );
+    assert_eq!((gone["error"].clone(), gone["value"].clone()), (Value::Null, at), "{gone}");
+    assert!(!gone["formula"].as_str().unwrap().contains('('), "a plain number: {gone}");
     assert!(!connects(&s).iter().any(|c| c.0 == connector && c.1 == "BeginX"), "no glue to a point that is not there: {:?}", connects(&s));
     assert_eq!(check_session(&s), Ok(()));
 }
@@ -682,15 +678,15 @@ fn glued_pair() -> (Session, u32) {
     (s, connector)
 }
 
-/// A whole section of connection points that goes takes the glue to its points with it: the `Connect` rows to them are dropped, the connector's ends that were glued there read
-/// `#REF!`, and the glue to another shape is as it was.
+/// A whole section of connection points that goes takes the glue to its points with it: the `Connect` rows to them are dropped, the connector's ends that were glued there stand
+/// where they were as plain numbers, and the glue to another shape is as it was.
 #[test]
 fn a_connection_section_that_goes_takes_the_glue_to_its_points_with_it() {
     let (mut s, connector) = glued_pair();
     let gone = run(&mut s, "sheet.delete_section", json!({"id": 20, "section": "Connections"}));
     assert_eq!((gone["how"].clone(), gone["renumbered"]["connects"].clone()), (json!("removed"), json!(1)), "{gone}");
     let begin = run(&mut s, "sheet.cell", json!({"id": connector, "cell": "BeginX"}));
-    assert_eq!((begin["formula"].clone(), begin["error"].clone()), (json!("PAR(PNT(REF(),REF()))"), json!("#REF!")), "{begin}");
+    assert_eq!((begin["formula"].clone(), begin["error"].clone()), (json!("4 in"), Value::Null), "{begin}");
     let connects: Vec<(u32, u32)> = doc(&s).page(1).unwrap().connects.iter().map(|c| (c.from_sheet, c.to_sheet)).collect();
     assert!(!connects.iter().any(|(from, to)| *from == connector && *to == 20), "{connects:?}");
     assert!(connects.iter().any(|(from, to)| *from == connector && *to == 21), "the glue to the other shape stays: {connects:?}");
@@ -702,7 +698,7 @@ fn a_connection_section_that_goes_takes_the_glue_to_its_points_with_it() {
     assert_eq!(check_session(&s), Ok(()));
 }
 
-/// The other side of R56 (the coordinator's ruling of 2026-11-26): a reference to a failing cell that has **no value** to fall back on errors. A formula cell that had no cached
+/// The other side of R56: a reference to a failing cell that has **no value** to fall back on errors. A formula cell that had no cached
 /// value and named a row that went reads `#REF!`, and the cell that reads it reads `#REF!` too; with a value (the test of the delete above) it keeps that value and reads no error.
 #[test]
 fn a_cell_that_named_a_row_that_went_and_had_no_value_makes_the_cells_that_read_it_error() {
@@ -787,7 +783,7 @@ fn a_row_cannot_be_put_by_a_named_row_a_master_gives_and_goes_at_the_end() {
     assert!(e.contains("a row of User that the master gives comes before the sheet's own rows: add the row at the end"), "{e}");
     assert_eq!(add_row(&mut s, "User", json!({}))["row"], "Row_1");
     assert_eq!(keys(&mut s, "User"), [json!("Cost"), json!("Row_1")]);
-    // And now the sheet's own row can be gone by.
+    // And the sheet's own row can be gone by.
     assert_eq!(add_row(&mut s, "User", json!({"before": "row_1", "name": "Mine"}))["row"], "Mine");
     assert_eq!(keys(&mut s, "User"), [json!("Cost"), json!("Mine"), json!("Row_1")]);
 }
@@ -983,7 +979,7 @@ fn a_gradient_takes_a_row_past_its_tenth_stop_and_the_answer_says_it_is_ignored(
     assert!(add_row(&mut s, "Fill Gradient Stops", json!({})).get("note").is_none());
 }
 
-// ---- copy, then insert: the rows an instance gets from its master or its style (the owner's ruling of 2026-11-26) ----------------------------------
+// ---- copy, then insert: the rows an instance gets from its master or its style -----------------------------------------------------------------
 
 /// The rows the sheet of shape `id` on page 1 holds itself in a section: each one's `IX` and whether it is deleted (`Del`).
 fn own_rows(s: &Session, id: u32, section: &str, ix: Option<u32>) -> Vec<(Option<u32>, bool)> {
@@ -1011,7 +1007,7 @@ fn number_of(s: &mut Session, id: u32, name: &str) -> f64 {
 }
 
 /// A middle insert into a section an instance gets from its master is allowed: the instance first takes its own copy of the master's rows, then the insert goes as it does into
-/// the sheet's own section. One undo step, no deleted row left behind; a later edit of the master's rows no longer reaches the instance, and still reaches the other instances.
+/// the sheet's own section. One undo step, no deleted row left behind; a later edit of the master's rows does not reach the instance, and still reaches the other instances.
 #[test]
 fn an_instance_takes_a_copy_of_its_masters_rows_and_the_insert_goes_in_the_middle() {
     let mut s = two_instances_of_a_scratch_master();
@@ -1031,7 +1027,7 @@ fn an_instance_takes_a_copy_of_its_masters_rows_and_the_insert_goes_in_the_middl
     );
     assert!(own_rows(&s, 11, "Scratch", None).is_empty(), "the other instance holds nothing of its own");
     assert_eq!(doc(&s).master(1).unwrap().shapes.len(), 1);
-    // A later edit of the master's rows reaches the instance that has no copy, and no longer the one that has.
+    // A later edit of the master's rows reaches the instance that has no copy, and not the one that has.
     run(&mut s, "sheet.set_cell", json!({"master": 1, "id": 5, "cell": "Scratch.A3", "formula": "99"}));
     assert_eq!(number_of(&mut s, 11, "Scratch.A3"), 99.0);
     assert_eq!(number_of(&mut s, 10, "Scratch.A3"), 1.0, "the instance's own copy");
@@ -1048,7 +1044,7 @@ fn an_instance_takes_a_copy_of_its_masters_rows_and_the_insert_goes_in_the_middl
     assert_eq!(number_of(&mut s, 10, "Scratch.A4"), 2.0);
 }
 
-/// An add at the end needs no copy: the instance gets the one row and keeps inheriting the others (what it did before the ruling).
+/// An add at the end needs no copy: the instance gets the one row and keeps inheriting the others.
 #[test]
 fn an_add_at_the_end_of_an_inherited_section_takes_no_copy() {
     let mut s = two_instances_of_a_scratch_master();
@@ -1061,7 +1057,7 @@ fn an_add_at_the_end_of_an_inherited_section_takes_no_copy() {
     assert_eq!(number_of(&mut s, 10, "Scratch.A2"), 77.0);
 }
 
-/// A dropped Process shape's own Geometry is its master's, and takes an insert in the middle now: the path is what it was with the one new point in it, the rows after it are
+/// A dropped Process shape's own Geometry is its master's, and takes an insert in the middle: the path is what it was with the one new point in it, the rows after it are
 /// numbered again, and the copy follows the shape's size as the master's rows did.
 #[test]
 fn a_dropped_process_shapes_geometry_takes_an_insert_in_the_middle_and_goes_on_following_its_size() {
@@ -1157,7 +1153,7 @@ fn an_insert_among_the_stops_a_shape_gets_from_its_style_takes_a_copy_of_them() 
         "the stops after the new one are the style's, moved"
     );
     assert_eq!(doc(&s).style(3).unwrap().sheet.sections.iter().map(|sec| sec.rows.len()).sum::<usize>(), 3, "the style is as it was");
-    // A later edit of the style's stop no longer reaches the shape.
+    // A later edit of the style's stop does not reach the shape.
     run(&mut s, "sheet.set_cell", json!({"style": 3, "cell": "FillGradientStops.GradientStopPosition[3]", "formula": "0.9"}));
     assert_eq!(position(&mut s, 4), 1.0);
     assert_eq!(check_session(&s), Ok(()));
@@ -1486,7 +1482,7 @@ fn a_row_the_shape_added_is_taken_out_and_one_it_overrides_is_marked_deleted() {
 }
 
 /// An instance adds a row at the end of what its master gives with no copy, and the number of a row it dropped stays taken: the next row is not given it again. (The insert in
-/// the middle is the next test's: since the owner's ruling of 2026-11-26 it takes a copy.)
+/// the middle is the next test's and takes a copy.)
 #[test]
 fn an_instance_adds_a_row_at_the_end_of_its_masters_and_the_number_of_a_dropped_row_stays_taken() {
     let mut master_shape = ShapeBuilder::new(5);
@@ -2006,11 +2002,11 @@ fn the_resolver_reads_the_rows_a_command_wrote() {
     assert_eq!(rows.iter().map(|r| r.key.clone()).collect::<Vec<_>>(), [RowKey::Ix(1), RowKey::Ix(2), RowKey::Ix(3), RowKey::Ix(4)]);
 }
 
-// ---- the sheets no page works out ------------------------------------------------------------------------------------------------
+// ---- the sheets no page works out ---------------------------------------------------------------------------------------------------------------
 
 /// A formula on a sheet no page works out (the document's, a style's, a master's page sheet, the shape of a master no page holds an instance of) that names a row that went reads
-/// `#REF!` as one on a page does, with the value it had, and the cell that reads it follows. Nothing worked these sheets out, so the error was never recorded: the property test of
-/// found it by a full recalculation that disagreed with the drawing.
+/// `#REF!` as one on a page does, with the value it had, and the cell that reads it follows. No page works these sheets out, so the edit itself
+/// records the error, and a full recalculation agrees with the drawing.
 #[test]
 fn a_formula_on_a_sheet_no_page_works_out_that_named_a_row_that_went_records_ref() {
     let master = MasterBuilder::new().shape(ShapeBuilder::new(5).cell_u("Width", "1", "IN"));
@@ -2047,7 +2043,7 @@ fn a_formula_on_a_sheet_no_page_works_out_that_named_a_row_that_went_records_ref
     }
 }
 
-// ---- rows whose names differ only in letter case ---------------------------------------------------------------------------
+// ---- rows whose names differ only in letter case -------------------------------------------------------------------------------------------
 
 /// Shape 10 with Shape Data rows as a file from another program may hold them: `Cost`, then `first` and `second`, which differ only in letter case, holding 1 and 2 in `Value`.
 fn twin_shape(first: &str, second: &str) -> ShapeBuilder {

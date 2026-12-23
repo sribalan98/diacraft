@@ -100,4 +100,5 @@ impl DiacraftApp {
 }
 
 #[cfg(test)]
+#[path = "../../../../unit-tests/crates/ui-egui/src/ribbon/gallery_preview/tests.rs"]
 mod tests;

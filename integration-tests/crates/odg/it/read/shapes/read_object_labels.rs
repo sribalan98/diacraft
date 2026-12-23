@@ -4,7 +4,7 @@
 
 use diacraft_doc::{CellAddr, RowKey, Shape, ShapeType};
 
-use crate::drawing::{Drawing, cell_at, only, rows, shape};
+use crate::support::drawing::{Drawing, cell_at, only, rows, shape};
 
 const PNG: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
 
@@ -81,7 +81,7 @@ fn odg_shapes_the_markers_of_many_objects_are_counted_and_charged() {
     assert_eq!(many.object_placeholders, 1_000);
     let (items_one, items_many) = (one.work.items, many.work.items);
     let per_object = (items_many - items_one) / 999;
-    // The shape and its frame cells, and the marker: a section, a row and one cell (read/mod.rs). Measured: 84 items for each table (83 until the model's
+    // The shape and its frame cells, and the marker: a section, a row and one cell (read.rs). Measured: 84 items for each table (83 until the model's
     // rows gained a slot for their extension data), which a charge of the marker by another rule (one that multiplied the section by the row, or
     // left it out) would change.
     // And the slot of the shape's `odf` data, for the attributes its element keeps: an allocation of its own, charged.
@@ -120,7 +120,7 @@ fn odg_shapes_shapes_of_an_unknown_kind_are_said_once_with_their_number() {
     assert_eq!((pages.warned("unknown_shape_type"), pages.kept("shape_type"), pages.boxed_shapes), (1, 2, 2));
 }
 
-/// **What was kept is counted once** (`skipped_count` of `file.open` is the sum of [`ReadReport::kept`], which the census compares): the label of an object and the
+/// **What was kept is counted once** (`skipped_count` of `file.open` is the sum of [`ReadReport::kept`]): the label of an object and the
 /// word for a box are counted in fields of their own (`object_placeholders`, `boxed_shapes`) and add nothing to `kept`, so each element is one entry as before.
 #[test]
 fn odg_shapes_the_placeholders_and_boxes_add_nothing_to_what_was_kept() {
@@ -132,7 +132,7 @@ fn odg_shapes_the_placeholders_and_boxes_add_nothing_to_what_was_kept() {
     let no_geometry = r#"<draw:custom-shape svg:width="3cm" svg:height="2cm"/>"#;
     let rectangle = r#"<draw:custom-shape svg:width="3cm" svg:height="2cm"><draw:enhanced-geometry draw:type="rectangle"/></draw:custom-shape>"#;
     let kinds = |report: &diacraft_odg::ReadReport| report.kept.iter().map(|(k, n)| format!("{k}={n}")).collect::<Vec<_>>().join(" ");
-    // Each of these is kept under its own kinds, exactly as before this task, and under none of the two names of the new counts.
+    // Each of these is kept under its own kinds, and under neither name of the two counts (`object_placeholders`, `boxed_shapes`).
     let cases = [
         ("a table", table, "attribute=0 frame_object=1 shape_child=1"),
         ("a dimension line", measure, "attribute=0 measure=1"),

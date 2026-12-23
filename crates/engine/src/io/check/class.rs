@@ -4,7 +4,7 @@
 //! (a shape, a paragraph, a picture, a formula). The ids and the words are the vocabulary of the check, and this table is the one place they are written.
 
 /// Every class, in the order the check lists them.
-pub const ALL: [Class; 25] = [
+pub const ALL: [Class; 26] = [
     Class::Pages,
     Class::Shapes,
     Class::ShapeNumbers,
@@ -29,6 +29,7 @@ pub const ALL: [Class; 25] = [
     Class::ShapeAttributes,
     Class::Properties,
     Class::Comments,
+    Class::DataSets,
     Class::KeptData,
 ];
 
@@ -83,6 +84,8 @@ pub enum Class {
     Properties,
     /// Comments: their authors, text, dates, replies, Done marks and the shapes and pages they are on.
     Comments,
+    /// The data sets: their names, columns, rows and the links of rows to shapes.
+    DataSets,
     /// Data kept beside the cells (attributes, elements and parts a format has no cell for) that does not come back as it was.
     KeptData,
 }
@@ -120,6 +123,7 @@ impl Class {
             Class::ShapeAttributes => "shape-attributes",
             Class::Properties => "properties",
             Class::Comments => "comments",
+            Class::DataSets => "data-sets",
             Class::KeptData => "kept-data",
         }
     }
@@ -156,6 +160,7 @@ impl Class {
             Class::ShapeAttributes => "other shape attributes",
             Class::Properties => "document properties",
             Class::Comments => "comments",
+            Class::DataSets => "data sets",
             Class::KeptData => "data kept beside the cells",
         }
     }
@@ -164,7 +169,12 @@ impl Class {
     const fn items(self) -> (&'static str, &'static str, &'static str, &'static str) {
         match self {
             Class::Pages => ("page", "pages", "differs", "differ"),
-            Class::Shapes => ("shape", "shapes", "is missing, added or of another kind", "are missing, added or of another kind"),
+            Class::Shapes => (
+                "shape",
+                "shapes",
+                "is missing, added, of another kind or in another order",
+                "are missing, added, of another kind or in another order",
+            ),
             Class::ShapeNumbers => ("shape", "shapes", "has another number", "have another number"),
             Class::Geometry => ("shape", "shapes", "differs in position, size or outline", "differ in position, size or outline"),
             Class::Text => ("paragraph", "paragraphs", "differs", "differ"),
@@ -187,6 +197,7 @@ impl Class {
             Class::ShapeAttributes => ("shape", "shapes", "differs", "differ"),
             Class::Properties => ("property", "properties", "differs", "differ"),
             Class::Comments => ("comment", "comments", "is missing or differs", "are missing or differ"),
+            Class::DataSets => ("data set", "data sets", "is missing or differs", "are missing or differ"),
             Class::KeptData => ("item", "items", "differs", "differ"),
         }
     }
@@ -199,5 +210,5 @@ impl Class {
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../../unit-tests/crates/engine/src/io/check/class/tests.rs"]
+mod tests;

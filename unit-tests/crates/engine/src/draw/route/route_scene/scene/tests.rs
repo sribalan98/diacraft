@@ -1,3 +1,17 @@
+//! What a scene reads, reports, costs and settles: the put right of a page, the settings it gives the router, and that a scene put right equals one read whole.
+
+mod counted;
+mod diff;
+mod links;
+mod props;
+mod read;
+mod settings;
+mod timed;
+
+use crate::draw::route_scene::tests::build::{self, group, line, ours, page, placeable, shift};
+use crate::draw::route_scene::tests::oracle::{self, assert_matches};
+use crate::draw::route_scene::tests::{assert_same, plenty};
+use crate::draw::route_scene::{MAX_SCENE_SHAPES, Scene};
 
 /// Numbers that are not boxes: a shape at 1e300, one of no size, one whose size is 1e-300 and a connector whose route is at 1e300 are left out by the router's own checks, counted, and
 /// nothing panics.
@@ -52,3 +66,4 @@ fn a_kept_shape_is_valid_when_a_read_now_would_give_what_it_gave() {
     assert!(fits(0, None, 0), "a shape of no cost fits nothing left");
     assert!(fits(7, Some(7), 7) && !fits(7, Some(7), 8) && !fits(7, Some(7), 6), "a group that was cut is valid only at the budget that cut it");
     assert!(!fits(u32::MAX, None, 5) && fits(u32::MAX, None, usize::MAX) && !fits(1, Some(u32::MAX), 5));
+}

@@ -1,6 +1,5 @@
 //! The residential electrical stencil through the public commands: the plan's red tests, and the places of an
 //! enclosure's spaces, which are one contract with the panel rules.
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::collections::BTreeMap;
 
@@ -14,6 +13,7 @@ use crate::draw::worked::Worked;
 
 const STENCIL: &str = "residential-equipment";
 const ENCLOSURES: [u32; 3] = [8, 12, 24];
+
 /// Every master of the stencil, in the order of the Shapes window: its id after the stencil's, its marker word and its default size in inches.
 const MASTERS: [(&str, &str, f64, f64); 11] = [
     ("enclosure-8", "enclosure-8", 3.4, 3.28),
@@ -28,6 +28,7 @@ const MASTERS: [(&str, &str, f64, f64); 11] = [
     ("load", "load", 1.4, 0.6),
     ("panel-directory", "directory", 3.0, 5.0),
 ];
+
 const PARTS: [&str; 4] = ["breaker", "test-button-breaker", "double-pole-breaker", "filler-plate"];
 
 /// A place in a shape's own inches, and a straight line between two.
@@ -260,6 +261,7 @@ fn the_slot_rows_stand_where_the_spaces_are() {
 }
 
 /// A digit's strokes, relative to the left end of its strokes and the middle of its row, in the contract's inches, in a form that does not depend on the order they are drawn in.
+#[expect(clippy::cast_possible_truncation, reason = "a digit's strokes are within its cell, so their millionths fit i64")]
 fn shape_of(cluster: &[Line], left: f64, middle: f64, (sx, sy): (f64, f64)) -> String {
     // Millionths of an inch, as whole numbers: no place of a digit's grid lies half way between two.
     let whole = |n: f64| (n * 1_000_000.0).round() as i64;

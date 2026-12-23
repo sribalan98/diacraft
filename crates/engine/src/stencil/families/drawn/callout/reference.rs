@@ -39,6 +39,7 @@ const NEAREST: [(&str, &str); 14] = [
     ("Notch", "header_box"),
     ("Price Tag", "double_box"),
 ];
+
 /// What a tile takes from its reference style.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Basic {

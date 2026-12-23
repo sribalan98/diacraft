@@ -1,3 +1,4 @@
+//! The carry-over of an offset of the old text of a block to the new text of it (R10 item 3): the longest common prefix, of length `p`, then the longest common suffix of what is left, of length `s`.
 
 /// The carry-over of an offset of the old text of a block to the new text of it (R10 item 3): the longest common prefix, of length `p`, then the longest common
 /// suffix of what is left, of length `s`.
@@ -58,3 +59,7 @@ fn joined_back<'a>(parts: &'a [&'a str]) -> impl Iterator<Item = char> + 'a {
     // of [`Mapping::of`] is bounded by the length of the shorter text, so it never reaches it.
     parts.iter().rev().flat_map(|s| s.chars().rev().chain(std::iter::once('\n')))
 }
+
+#[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/odg/src/write/paragraphs/zero/mapping/tests.rs"]
+mod tests;

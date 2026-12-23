@@ -1,3 +1,10 @@
+use super::*;
+
+pub(super) fn vb(w: f64, h: f64) -> ViewBox {
+    ViewBox { left: 0.0, top: 0.0, width: w, height: h }
+}
+
+#[test]
 fn arcs_scale_too_small_radii_and_cut_long_sweeps() {
     let mut budget = Budget::new(100);
     // Radii of 1 between ends 10 apart are scaled up to 5: a half circle over the top (sweep 1 runs clockwise on the y-down page).

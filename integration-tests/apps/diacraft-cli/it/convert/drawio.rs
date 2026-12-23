@@ -198,3 +198,28 @@ fn heavy_the_largest_pages_are_opened_or_refused_in_words_under_three_gigabytes_
         }
     }
 }
+
+/// The open of this file draws a library's shape as a rectangle and says so in its `imported`. The line of a `convert` and of an `export` says it too, as the line of every other import does.
+#[test]
+fn the_line_of_a_drawio_file_says_what_the_open_drew_plainly() {
+    let dir = TempDir::new("drawio-notes");
+    let input = dir.write("flow.drawio", &flow());
+    let mut session = Session::new();
+    let opened = session.execute("file.open", &json!({ "path": input })).unwrap();
+    let classes = |line: &Value| -> Vec<Value> {
+        line["imported"]["notes"].as_array().into_iter().flatten().map(|note| json!([note["class"], note["count"]])).collect()
+    };
+    let expected = classes(&opened);
+    assert!(!expected.is_empty(), "the open has something to say: {opened}");
+    for (command, out) in [("convert", "flow.diacraft"), ("export", "flow.svg")] {
+        let run = cli(&[command, s(&input), "--out", s(&dir.path(out))], None);
+        assert!(run.status.success(), "{command}: {}", text(&run.stderr));
+        let mut line = json_lines(&run.stdout).remove(0);
+        assert_eq!(classes(&line), expected, "{command}: {line}");
+        // The line of an `export` names the page it drew, for a drawing of any type (`docs/cli.md`). No other field holds a name a person made up.
+        if command == "export" {
+            assert_eq!(line.as_object_mut().unwrap().remove("page").unwrap()["name"], "Secret page name");
+        }
+        assert!(!line.to_string().contains("Secret"), "{command}: the names a person made up are not in a line: {line}");
+    }
+}

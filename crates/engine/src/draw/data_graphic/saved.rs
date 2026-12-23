@@ -1,26 +1,20 @@
-//! A data graphic definition in the reference application's saved form (owner ruling of 2026-12-11): the rows of the master,
-//! its top group and its members, read and written. The model is [`super::definition`]; the masters of the styles are [`super::style_master`].
+//! A data graphic definition in the reference application's saved form: the rows of the master, its top group and its members, read and written.
+//! The model is [`super::definition`]; the style masters are
+//! [`super::style_master`].
 //!
-//! * A definition is a master whose page sheet holds `User.visDGNextItemID` and whose one top shape is a group. `MasterType` is written (2) and not
-//!   tested. Its page sheet holds the settings; the top group the default position, `PNT(horizontal, vertical)`; and **each item that draws is a member of the group**, which holds a copy
-//!   of its style master's top group and sub-shapes with the item's rows and Details. All are on the master's layer `Data Graphic`. **The members are saved in the reverse of the list
-//!   order** (the reference's census of 2026-12-11): a new graphic's members stand the highest item number first, and a move reorders the members and changes nothing else. A member is
-//!   named as its style; where two have one style, the one of the highest number has the plain name and each other the name, a dot and its own `ID`.
-//! * Our rule, until the reference's form has been read. A Color by Value item has no member: its settings are `visDGColorItem` rows of the top group in the reference's form
-//!   (`colour_text.rs`: the unique-value and the range method, on a text field or a number field), and for an item that form cannot hold (the range method on a field of another type, a value
-//!   or a colour with a single quote, a `theme:` colour word) `User` rows of the top group, each named `DiaCraft`, the item's number and the setting. It comes **first** in the list, before the
-//!   items that have members, in the order of the numbers (the census of 2026-12-12). An item's own position is its member's place against the top group, as the reference holds it:
-//!   each pin refers only to the cells its place needs (`place::own_across`, `place::own_up`), and no row of DiaCraft's says the place. The tag (`DiaCraftTag`, when not empty) is a row
-//!   of the member. **The rules of an icon set** are the reference's: `visDGField` rows for the operands and the field, and the formula `visDGCalloutIconNumber` (`icon_rule`); the
-//!   member holds `visDGCalloutItem` 19, `msvCalloutIconCount` 5 and `msvCalloutIconNumber` 0, and no `visDGCalloutField`, `visDGIconField` or row of DiaCraft's.
-//! * An own position is read from the cells each pin refers to (the list, `place::read_across` and `place::read_up`); a pin of another form (DiaCraft's own
-//!   with both sizes, or one a person wrote) is read from the member's edges against the top group, within 0.001 inch: Center or Middle where it fits, else the first value that does; where
-//!   none does, the value of the member its `PinY` refers to, else Center or Middle. A file's `DiaCraftHorizontal` and `DiaCraftVertical`, where a member still has them, win over both. A
-//!   member whose pins are in none of DiaCraft's forms keeps them as read until its item is edited.
-//! * A file's item that is not read whole (an icon set without DiaCraft's rules; the reference's `visDGColorItem` row) is listed with what is read, and
-//!   its rows stay as they are until that item is edited. A member with no number, a number another member has, or no type or field it can read is no item and stays. At most 32 items are read.
-//!
-//! **Hostile input** (AGENTS.md): what a file holds is cut to the limits of the model, numbers are checked, and no more than [`MAX_MEMBERS_READ`] members are looked at.
+//! The form is in `docs/commands/data.md`, "Data graphic definitions": a hidden master whose top group holds a member for each item that draws, in
+//! the reverse of the list order; a Color by Value item as a `visDGColorItem` row of the top group
+//! (`colour_text.rs`), and what that row cannot hold as `User` rows named `DiaCraft`, the item's number and the setting; an icon set's
+//! rules as the reference writes them (`icon_rule`); an own position read from the cells each pin refers to (`own_place`); and an item
+//! not read whole, kept as it is until it is edited. A file is hostile input (AGENTS.md): what it holds is cut to the limits of the
+//! model, numbers are checked, and at most [`MAX_MEMBERS_READ`] members are read.
+
+mod numbers;
+mod plan;
+mod write_phases;
+
+pub(super) use numbers::item_number;
+pub(super) use plan::Plan;
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -31,18 +25,19 @@ use diacraft_doc::{
 };
 use diacraft_formula::Expr;
 
+use self::numbers::point;
 use super::colour_text;
 use super::definition::{
     Assignment, ColoringMethod, Definition, Horizontal, Item, ItemType, MAX_ASSIGNMENTS, MAX_DETAIL_NAME_CHARS, MAX_DETAILS, MAX_FIELD_CHARS,
     MAX_ITEMS, MAX_VALUE_CHARS, Matches, Operand, OperandKind, Position, RULES, Rule, Vertical,
 };
 use super::host::FieldKind;
-use super::icon_rule::{self, Refer, Used};
+use super::icon_rule::{self, Refer, Used, quoted};
 use super::settings::{self, Detail, Takes};
-use super::{callout, page, place, style_master};
+use super::{page, place, style_master};
 use crate::draw::Problem;
 use crate::draw::remap::sheet_refs;
-use crate::stencil::{MASTER_SHAPE_ID, Units, number_text};
+use crate::stencil::{MASTER_SHAPE_ID, number_text};
 
 // ---- the rows ------------------------------------------------------------------------------------------------------------------
 
@@ -76,7 +71,7 @@ const DETAIL_PREFIX: &str = "msvCalloutProp";
 pub(super) const SAMPLE_ROW: &str = "msvCalloutField";
 /// DiaCraft's own rows.
 const OWN_PREFIX: &str = "DiaCraft";
-/// The rows files of 0.2.7 builds before a change hold for an own position: read where a member has them, and no longer written.
+/// The rows a file holds for an own position: read where a member has them, where they win over its pins, and not written.
 const HORIZONTAL_ROW: &str = "DiaCraftHorizontal";
 const VERTICAL_ROW: &str = "DiaCraftVertical";
 const TAG_ROW: &str = "DiaCraftTag";
@@ -176,8 +171,8 @@ pub(super) fn name_of(master: &Master) -> Option<&str> {
     master.name.as_deref().or(master.name_u.as_deref())
 }
 
-/// The one top shape of a master.
-fn top_of(master: &Master) -> Option<&Shape> {
+/// The top shape of a master that has one and no other.
+fn only_top(master: &Master) -> Option<&Shape> {
     let mut shapes = master.shapes.iter().filter(|s| !s.del);
     let top = shapes.next()?;
     shapes.next().is_none().then_some(&**top)
@@ -187,12 +182,9 @@ fn top_of(master: &Master) -> Option<&Shape> {
 pub(super) fn is_definition(master: &Master) -> bool {
     name_of(master).is_some()
         && master.sheet.section(&SectionKey::new("User", None)).is_some_and(|s| s.rows.iter().any(|r| !r.del && r.name.as_deref() == Some(NEXT_ROW)))
-        && top_of(master).is_some_and(|top| top.kind == ShapeType::Group)
+        && only_top(master).is_some_and(|top| top.kind == ShapeType::Group)
 }
 
-/// A whole number from 1 to [`MAX_NUMBER`] that `text` writes.
-pub(super) fn item_number(text: &str) -> Option<u32> {
-fn point(text: &str) -> Option<Position> {
 fn number_of(shape: &Shape, cell: &str) -> Option<f64> {
     shape.sheet.cell(cell).and_then(|c| c.value.as_ref()).and_then(|v| v.number()).filter(|n| n.is_finite())
 }
@@ -282,7 +274,9 @@ fn up_by_cells(member: &Shape, top: &Shape, frame: Frame) -> Option<Vertical> {
     place::read_up(formula, value, top.id, frame.size.1, NEAR)
 }
 
-/// The position of a member that does not use the default and has no row of DiaCraft's, read from the cells its pins refer to and else from its place.
+/// The position of a member that does not use the default and has no row of DiaCraft's: read from the cells its pins refer to; else from
+/// the member's edges against the top group, within [`NEAR`] (Center or Middle where it fits, else the first value that does); else from the edges of
+/// the member its `PinY` refers to; else Center or Middle.
 fn own_place(member: &Shape, top: &Shape, frame: Frame) -> Position {
     let other = || leaned_on(member, top);
     Position {
@@ -582,7 +576,7 @@ pub(super) fn parse(master: &Master) -> Option<Saved<'_>> {
     if !is_definition(master) {
         return None;
     }
-    let top = top_of(master)?;
+    let top = only_top(master)?;
     let page = Rows::of(&master.sheet);
     let group = Rows::of(&top.sheet);
     let default_position = group.value(DEFAULT_POS_ROW).and_then(point).unwrap_or_default();
@@ -644,7 +638,7 @@ pub(super) fn parse(master: &Master) -> Option<Saved<'_>> {
             colours.push((item, Held::TheirColour(name.to_owned())));
         }
     }
-    // They have no member, and stand first, before the items that have one, in the order of their numbers (the census of 2026-12-12).
+    // They have no member, and stand first, before the items that have one, in the order of their numbers.
     colours.sort_by_key(|(item, _)| item.number);
     colours.append(&mut found);
     let mut found = colours;
@@ -769,10 +763,6 @@ pub(super) fn hidden_row_cells() -> [(&'static str, Cell); 5] {
 }
 
 /// A name as a formula holds it: in quotes, a quote doubled.
-fn quoted(name: &str) -> String {
-    format!("\"{}\"", name.replace('"', "\"\""))
-}
-
 /// The page sheet of a new definition master.
 fn new_page_cells(sheet: &mut Sheet) -> Result<(), Problem> {
     for (name, value, unit) in [
@@ -928,7 +918,7 @@ fn colour_suffix(name: &str) -> Option<u32> {
 pub(super) fn used_suffixes(doc: &Document, but: u32) -> HashSet<u32> {
     let mut used = page_suffixes(doc);
     for master in doc.masters.iter().filter(|m| m.id != but && is_definition(m)) {
-        let Some(top) = top_of(master) else { continue };
+        let Some(top) = only_top(master) else { continue };
         used.extend(Rows::of(&top.sheet).starting(COLOR_ITEM_PREFIX).filter_map(colour_suffix));
         used.extend(top.children.iter().take(MAX_MEMBERS_READ).flat_map(|c| suffixes_of(c)));
     }
@@ -1232,10 +1222,6 @@ fn place_members(top: u32, frame: Frame, members: &mut [(Position, Shape)], owns
     Ok(())
 }
 
-/// What [`write`] puts into a master.
-pub(super) struct Plan<'a> {
-    fn was(&self, i: usize) -> Option<(&'a Item, &'a Held)> {
-    fn stays(&self, i: usize) -> bool {
 /// Writes a definition into `master`: a new master, or one it replaces, which keeps its identity, the rows DiaCraft does not read and the members of the items that stay as they were.
 pub(super) fn write(doc: &Document, master: &mut Master, plan: &Plan<'_>) -> Result<(), Problem> {
     let definition = plan.definition;
@@ -1247,42 +1233,18 @@ pub(super) fn write(doc: &Document, master: &mut Master, plan: &Plan<'_>) -> Res
     };
     let frame = Frame { size: (number_of(&top, "Width").unwrap_or(TOP_SIZE.0), number_of(&top, "Height").unwrap_or(TOP_SIZE.1)), gap };
     let old_members: Vec<Arc<Shape>> = plan.old.map_or_else(Vec::new, |o| o.top.children.iter().cloned().collect());
-    // The old members that are no item's: kept, but the borders, which are made again.
-
-    // The suffixes taken: by the other data graphics, by the members kept, and by what is no item.
-
+    let write_phases::KeptMembers { item_places, strays, old_border } = write_phases::kept_members(plan, &old_members);
+    let suffixes = write_phases::taken_suffixes(doc, master, plan, &old_members, &strays, &top);
+    let mut used = suffixes.used;
+    let dropped_colour_rows = suffixes.dropped_colour_rows;
     let mut next_id = highest_id(&top, 0).checked_add(1).ok_or_else(|| Problem::failed("no shape ids are left in the data graphic"))?;
-    let mut members: Vec<(Position, Shape)> = Vec::new();
-    // For each member, whether its item has an own position, which the reference's pins say by the cells they refer to.
-    let mut owns: Vec<bool> = Vec::new();
-    // An own position a file gave by the member's place alone stays as read until the item is edited.
-                if !item.use_default_position && Rows::of(&shape.sheet).value(HORIZONTAL_ROW).is_none() && !in_our_form(&shape, top.id, position) {
-                    place::callout_width(
-                        &format!("Sheet.{}!Width", top.id),
-                        frame.size.0,
-                        position,
-                        callout::least_width(Units::of_drawing(Some(doc))),
-                    )
-                });
-                new_member(doc, (style_top, style_name), item, wide.as_ref(), former, &mut used, &mut next_id)?
-            }
-        };
-        members.push((position, shape));
-        owns.push(!item.use_default_position);
-    }
-
-    // The members are placed again where anything that places one changed; else those that stayed keep their pins.
-        place_members(top.id, frame, &mut members, &owns, &as_read)?;
-    }
-    // A move or a setting alone changes no name; a member that comes or goes may.
-    if !all_kept || members.len() != item_places.len() {
-        let drawn: Vec<&Item> = definition.items.iter().filter(|i| i.kind != ItemType::ColorByValue).collect();
-        name_members(&mut members, &drawn);
-    }
-
-    let mut children: Vec<Arc<Shape>> = Vec::new();
-    children.extend(border_of(definition, &members, old_border.as_ref(), next_id)?);
-    // What is no item stands first, so that it is read as the last of the list and never takes the number of an item; the items stand in the reverse of the list.
+    let owns = write_phases::member_owns(definition);
+    let built = write_phases::build_members(doc, plan, &old_members, frame, top.id, &mut used, &mut next_id)?;
+    let mut members = built.members;
+    let as_read = built.as_read;
+    let all_kept = write_phases::place_if_changed(top.id, frame, definition, plan, &mut members, &owns, &as_read)?;
+    write_phases::name_if_changed(definition, &mut members, all_kept, item_places.len());
+    write_phases::assemble_members(&mut top, definition, members, old_border.as_ref(), next_id, strays)?;
 
     write_colour_rows(doc, &mut top, plan, &dropped_colour_rows, &mut used)?;
     let said = Rows::of(&top.sheet).value(DEFAULT_POS_ROW).and_then(point);
@@ -1374,50 +1336,9 @@ fn write_colour_rows(doc: &Document, top: &mut Shape, plan: &Plan<'_>, dropped: 
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-}
+#[path = "../../../../../unit-tests/crates/engine/src/draw/data_graphic/saved/tests.rs"]
+mod tests;
 
 #[cfg(kani)]
-mod kani_proofs {
-    //! Kani harnesses of the numbers and names a saved data graphic is read by: an item's number ([`item_number`]), the default position ([`point`]), the rows
-    //! of a Color by Value item ([`colour_row_parts`]), the suffix of a field row ([`suffix_number`]), a member's style ([`style_in`]) and the place a member's edges fit
-    //! ([`fitting`]).
-    //!
-    //! * `an_item_number_is_a_whole_number_from_1_to_the_most` and `a_point_is_two_whole_numbers_from_0_to_6`: `diacraft_calc::parse_decimal` is put out of the way by
-    //!   [`any_decimal`], which gives any finite `f64` (as `parse_decimal` does) or none and keeps what it gave. Whatever it gives, a number read is a whole number from 1 to
-    //!   [`MAX_NUMBER`] (a point's, from 0 to 6), the cast to an integer is exact, and every such number is read. What `parse_decimal` reads is its own harnesses' and tests'
-    //!   affair;
-    //! * `a_colour_row_number_is_at_most_the_most`: for row names at the limits (1,000,000,000, one more, past 32 bits, 0, leading zeros), the number read is the
-    //!   decimal digits after `DiaCraft` exactly when from 1 to [`MAX_NUMBER`];
-    //! * `a_field_suffix_fits_32_bits`: for a list of suffixes at the limit of 32 bits (eight and nine digits, small letters, leading zeros, a sign), a suffix is read
-    //!   exactly as its value when that fits;
-    //! * `a_style_is_a_name_less_a_dot_and_digits_at_its_end`: a member's style is its name, or the part of it before a last dot that has only digits after it (any part of
-    //!   a concrete name of six characters; one of nine took 475 s);
-    //! * `the_middle_place_wins_and_else_the_first_that_fits`: for any seven lower edges, the middle value where it fits, else the first that does, and none only where
-    //!   none fits;
-    //! * `a_text_is_rejoined_round_its_first_quote`, `..._comma_in_quotes` and `..._end_of_a_part` ([`up_to`], a `visDGColorItem` text): for any part of a concrete text
-    //!   and each stop the reading uses, the part before, the stop and the part after are the text, and the stop is the first in it; with none, the text has none (the
-    //!   stops of three and four characters over texts of eight characters: eleven ran past 600 s);
-    //! * `operands_are_in_a_transitive_order` ([`operand_order`], the order of an icon set's operand rows): for any three operands, none or a value or a field of one of four
-    //!   texts, the order is transitive. `icon_rule::literal` is put out of the way by [`literal_by_digit`] (any two numbers, so the law holds for any `literal` that is a
-    //!   function of the text), and `str::to_lowercase` by [`ascii_lowercase`], the same on the ASCII texts here. That the order is reflexive and antisymmetric and puts an
-    //!   empty operand last, over any two operands of six texts, was proved in 246 s and taken out as too near the 300 s of `cargo xtask kani`; the three laws over three
-    //!   operands of six texts ran out of memory.
-    //!
-    //! **Not proved here:**
-    //! * that a point is read only from a text of the form `PNT(`, a comma and `)` (`point` over texts picked from a list, `parse_decimal` stood in for): out of memory over
-    //!   nine texts of up to 14 characters, and 274 s over five of up to eight, too near the 300 s of `cargo xtask kani`, so taken out;
-    //! * that any row name gives a number from 1 to [`MAX_NUMBER`] that is its digits, and a setting that ends the name (`colour_row_parts` over symbolic
-    //!   characters): past 600 s at three characters and out of memory at two;
-    //! * that a suffix of any characters is read exactly when it is hexadecimal digits, as their value: proved over three symbolic bytes in 340 s and over four in
-    //!   450 s, past the 300 s `cargo xtask kani` gives a harness, so taken out;
-    //! * `lowest_free` (the lowest number a `HashSet` lacks): a `HashSet` draws its keys at random from the system, which Kani does not model. It has no unit test of
-    //!   its own.
-    use super::{
-        MAX_NUMBER, NEAR, Operand, OperandKind, colour_row_parts, fitting, item_number, operand_order, point, style_in, suffix_number, up_to,
-    };
-
-    up_to_rejoins!(a_text_is_rejoined_round_its_first_quote, "'", COLOUR_TEXT, 14);
-}
+#[path = "../../../../../kani-tests/crates/engine/src/draw/data_graphic/saved/kani_proofs.rs"]
+mod kani_proofs;

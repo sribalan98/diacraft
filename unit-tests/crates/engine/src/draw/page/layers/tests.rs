@@ -1,3 +1,5 @@
+use super::*;
+use crate::draw::{page_mut, write_cells};
 
 /// A document whose first page holds `n` shapes, each on the layers `0` and `1` of a table of two, with the shapes' lists written as the commands write them.
 fn page_of(n: u32) -> Document {
@@ -18,6 +20,11 @@ fn page_of(n: u32) -> Document {
 }
 
 fn walked() -> usize {
+    crate::tally::draw::nodes_walked()
+}
+
+fn reset() {
+    crate::tally::draw::reset();
 }
 
 #[test]
@@ -167,6 +174,7 @@ fn removing_half_of_ten_thousand_layers_is_refused_in_words_before_a_walk() {
 /// The most layers a page holds, 4,096, on a page of 76,000 shapes each on ten of them: removing half of them is one walk, **every number of every list is one probe of a set and
 /// one search of the removed numbers**, and the lists come out renumbered: the work is the numbers read, not the numbers times the layers.
 #[test]
+#[expect(clippy::cast_possible_truncation, reason = "MAX_LAYERS is the engine's layer cap of 4,096, below u32")]
 fn removing_half_of_the_most_layers_from_a_page_of_many_shapes_costs_a_probe_for_each_number() {
     let mut doc = Document::new_blank();
     let page = doc.pages.get(0).map(|p| p.id).unwrap();
@@ -295,6 +303,7 @@ fn named_layers_go_before_the_active_ones_and_keep_the_layers_a_shape_is_on() {
 fn a_full_layer_table_passes_over_a_new_layer_and_a_shape_that_is_not_there_is_refused() {
     let mut doc = Document::new_blank();
     let writes = (0..u32::try_from(MAX_LAYERS).unwrap())
+        .map(|ix| (SheetRef::Page(1), CellAddr::in_row("Layer", None, RowKey::Ix(ix), "Name"), CellEdit::Value(Value::from_text(&format!("L{ix}")))))
         .collect();
     write_cells(&mut doc, writes).unwrap();
     let id = dropped(&mut doc, "rectangle");
@@ -328,4 +337,56 @@ fn a_drop_and_its_layer_are_one_undo_step_and_survive_saving_as_vsdx() {
     std::fs::remove_file(&path).unwrap();
     opened.unwrap();
     assert_eq!(names_of(again.document().unwrap(), id), ["Flowchart"]);
+}
+
+/// A session whose page 1 has the layers `A` (shown) and `B` (hidden), and a rectangle whose `Width` holds `formula`.
+fn session_with_a_width_of(formula: &str) -> crate::Session {
+    let mut s = crate::Session::new();
+    s.execute("file.new", &serde_json::json!({"units": "us"})).unwrap();
+    s.execute("shape.draw", &serde_json::json!({"page": 1, "tool": "rectangle", "points": [[1.0, 1.0], [2.0, 2.0]]})).unwrap();
+    for name in ["A", "B"] {
+        s.execute("layer.add", &serde_json::json!({"page": 1, "name": name})).unwrap();
+    }
+    s.execute("layer.set", &serde_json::json!({"page": 1, "layer": 1, "visible": false})).unwrap();
+    s.execute("sheet.set_cell", &serde_json::json!({"page": 1, "id": 1, "cell": "Width", "formula": formula})).unwrap();
+    s
+}
+
+fn width(s: &mut crate::Session) -> Option<f64> {
+    s.execute("sheet.cell", &serde_json::json!({"page": 1, "id": 1, "cell": "Width"})).unwrap()["value"].as_f64()
+}
+
+#[test]
+fn a_width_that_reads_whether_a_layer_is_visible_follows_a_change_of_the_layer() {
+    // What a command works out again is what it changed and what reads it.
+    let mut s = session_with_a_width_of("ThePage!Layers.Visible[2]+2");
+    assert_eq!(width(&mut s), Some(2.0));
+    s.execute("layer.set", &serde_json::json!({"page": 1, "layer": 1, "visible": true})).unwrap();
+    assert_eq!(width(&mut s), Some(3.0), "the width reads the layer as the command left it");
+}
+
+#[test]
+fn a_width_that_reads_a_layer_by_its_number_follows_the_layer_when_an_earlier_one_is_deleted() {
+    // For the layers: the rows after a deleted one move up, and a formula that names one of them names it by its new number.
+    let mut s = session_with_a_width_of("ThePage!Layers.Visible[2]+2");
+    s.execute("layer.delete", &serde_json::json!({"page": 1, "layer": 0})).unwrap();
+    s.execute("layer.set", &serde_json::json!({"page": 1, "layer": 0, "visible": true})).unwrap();
+    let cell = s.execute("sheet.cell", &serde_json::json!({"page": 1, "id": 1, "cell": "Width"})).unwrap();
+    assert_eq!(cell["formula"].as_str(), Some("ThePage!Layers.Visible[1]+2"), "the layer the formula read is the first one now");
+}
+
+#[test]
+fn a_width_that_reads_the_shapes_own_layers_follows_an_assignment() {
+    let mut s = session_with_a_width_of("LEN(LayerMember)+1");
+    assert_eq!(width(&mut s), Some(1.0));
+    s.execute("layer.assign", &serde_json::json!({"page": 1, "ids": [1], "layers": ["A"]})).unwrap();
+    assert_eq!(width(&mut s), Some(2.0), "the width reads the list the assignment wrote");
+}
+
+#[test]
+fn a_width_that_reads_a_layer_that_is_not_there_yet_follows_the_adding_of_it() {
+    let mut s = session_with_a_width_of("IFERROR(ThePage!Layers.Visible[3], 0)+1");
+    assert_eq!(width(&mut s), Some(1.0));
+    s.execute("layer.add", &serde_json::json!({"page": 1, "name": "C"})).unwrap();
+    assert_eq!(width(&mut s), Some(2.0), "the width reads the row the command made");
 }

@@ -1,31 +1,19 @@
-//! Rows and sections of a ShapeSheet: what `sheet.add_row`, `sheet.delete_row`, `sheet.add_section` and `sheet.delete_section` do to a document, on the rules of the
-//! design of the ShapeSheet window (section 7.6) as the window's spec amends them.
+//! Rows and sections of a ShapeSheet: what `sheet.add_row`, `sheet.delete_row`, `sheet.add_section` and `sheet.delete_section` do to a document
+//! (`docs/commands/sheet.md` "Rows and sections").
 //!
-//! * **Which sections allow it** (`diacraft_doc::DISPLAY_ORDER`, the rules of each entry): rows of Geometry, Connection Points, Controls, Scratch, Shape Data, User-defined Cells,
-//!   Hyperlinks, Actions and Action Tag, and the stops of the two gradients; sections of those, on a shape or on any sheet as the entry says, and the groups Text Transform and
-//!   Layer Membership on a shape. The text makes the rows of Character, Paragraph, Tabs and Text Fields, the layer commands those of Layers and the comments those of Reviewer and
-//!   Annotation: a refusal names the command that does.
-//! * **A new row** holds every cell the catalogue lists for its section, at its default as a value; a Geometry row's `X` and `Y` are the row before it's, so that the drawing does
-//!   not change until it is edited, and its other cells are those its type uses, at 0. An unnamed row of a named section is `Row_1`, `Row_2` and on, the first free in any
-//!   letter case. A new section holds one row, a Geometry section a `MoveTo` and a `LineTo`, an Ellipse or an Infinite Line section one row; Text Transform holds the seven
-//!   formulas of and Layer Membership an empty `LayerMember`.
-//! * **Indexed rows keep their `IX` as their key, and a reference names a row by its number**. An insert takes the
-//!   number after the row it goes after (or the number of the row it goes before, which and what follows move up one): **a number nobody holds is taken, and nothing moves; a
-//!   number a row holds is taken by that row and the run of rows after it, numbered one up**; at the end it is one past the largest. A delete closes the run after it up. **Every
-//!   formula that names a row that moved names it still, and one that named a row that went reads `#REF!`** ([`super::sheet_follow`], R29, a project rule), the `Connect` rows
-//!   of the connection points too. **A master's own rows, a style's and the root's keep their numbers** (the instances and the shapes that read them hold rows by them), and an insert
-//!   that would move them is refused in words, so that the row goes at the end. **A sheet that inherits the section** (a dropped shape's Geometry and connection points, the stops a
-//!   shape gets from its style) **takes its own copy of the rows first** ([`super::sheet_copy`], the owner's ruling of 2026-11-26) and the insert goes as it goes into a section the sheet
-//!   holds: a later edit of the master's rows no longer reaches that instance, and the copy and the insert are one undo step, with no `Del` row left behind.
-//! * A Geometry section that holds an Ellipse or an Infinite Line row holds that row alone: no row is added to it, and such a row is added only to an empty section or made
-//!   with a new one (`sheet.add_section`'s `variant`). No command changes a row's type, so there is no change of type to refuse.
-//! * **Rows and sections a master or a style gives** are dropped by a local `Del` row or section with its key and no cell, the numbers of the others
-//!   staying as they are; a row or a section the sheet holds and no other sheet gives is taken out.
-//! * **One step, all or nothing.** The caller edits a copy of the document, so a refusal leaves the drawing as it was. The pages that read what changed are worked out again once,
-//!   at the end ([`settle`]).
-//!
-//! **Costs, as counts**: the sheet's section is read once for its rows and once for the keys of every sheet it is looked for on; the formulas are found by [`super::sheet_follow`],
-//! which reads a formula only when its text holds the section's name; the rows of a section move in one pass over its rows.
+//! The sections that take rows are the entries of `diacraft_doc::DISPLAY_ORDER`. A new row holds every cell the catalogue lists, at its default (Text Transform the formulas).
+//! An indexed row's `IX` is its key:
+//! an insert takes a free number or moves the run after it up one, and the formulas that name the moved rows follow (`sheet_follow.rs`). A master's,
+//! a style's and the root's rows keep their numbers, and a sheet that inherits the section copies it first (`sheet_copy.rs`). An Ellipse or an
+//! Infinite Line row is alone in its section. A row a master or a style gives is dropped by a local `Del` row. A
+//! call is one step, all or nothing, and the pages that read what changed are worked out once at the end.
+
+mod how;
+mod renumbered;
+
+pub use crate::draw::sheet_follow::Work;
+pub use how::How;
+pub use renumbered::Renumbered;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
@@ -38,18 +26,17 @@ use diacraft_doc::{
     next_row_number, row_number_to_ix, section_class, section_spelling,
 };
 
-use super::sheet::{default_text, pages_using_master, too_large};
-use super::sheet_copy::{CopyPlan, MAX_COPIED_CELLS, apply_copy, mask_leaks, plan_copy};
-pub use super::sheet_follow::Work;
-use super::sheet_follow::{Fate, Followed, NamedMoves, Remap, follow, named_after_delete, named_after_insert};
-use super::{Problem, settle};
+use crate::draw::sheet::{default_text, pages_using_master, too_large};
+use crate::draw::sheet_copy::{CopyPlan, MAX_COPIED_CELLS, apply_copy, mask_leaks, plan_copy};
+use crate::draw::sheet_follow::{Fate, Followed, NamedMoves, Remap, follow, named_after_delete, named_after_insert};
+use crate::draw::{Problem, settle};
 use crate::sheetview::{CellView, Counts, Ctx, Place, Target, label_of, name_of, view};
 
 /// The most characters of a row's name (the model holds names to 1,024 bytes: four bytes a character).
-pub const MAX_NAME_CHARS: usize = 256;
+const MAX_NAME_CHARS: usize = 256;
 
 /// The fifteen row types of a Geometry section, in the order of the section's spec.
-pub const GEOMETRY_ROW_TYPES: [&str; 15] = [
+const GEOMETRY_ROW_TYPES: [&str; 15] = [
     "MoveTo",
     "RelMoveTo",
     "LineTo",
@@ -69,14 +56,14 @@ pub const GEOMETRY_ROW_TYPES: [&str; 15] = [
 
 /// A row a call names: by its number, as a reference spells it, or by its name.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum RowRef {
+pub(crate) enum RowRef {
     Number(u32),
     Text(String),
 }
 
 /// Where a new row goes.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum At {
+pub(crate) enum At {
     /// After the last row.
     End,
     After(RowRef),
@@ -85,7 +72,7 @@ pub enum At {
 
 /// What `sheet.add_row` asks.
 #[derive(Clone, Debug)]
-pub struct AddRow {
+pub(crate) struct AddRow {
     pub section: String,
     pub at: At,
     /// The name of a row of a named section; none for the first `Row_n` that is free.
@@ -94,11 +81,9 @@ pub struct AddRow {
     pub row_type: Option<String>,
 }
 
-    fn of(followed: &Followed, rows: usize, sections: usize) -> Renumbered {
-    fn copying(self, copy: Option<&CopyPlan>) -> Renumbered {
 /// A section as an answer names it.
 #[derive(Clone, Debug)]
-pub struct SectionId {
+pub(crate) struct SectionId {
     /// The spelling a reference uses (`Geometry2`, `Prop`, `User`), or a group's label.
     pub name: String,
     /// What the window titles it (`Geometry 2`, `Shape Data`).
@@ -110,7 +95,7 @@ pub struct SectionId {
 
 /// What a row command did.
 #[derive(Clone, Debug)]
-pub struct RowDone {
+pub(crate) struct RowDone {
     pub place: Place,
     pub section: SectionId,
     pub row: RowKey,
@@ -127,7 +112,7 @@ pub struct RowDone {
 
 /// What a section command did.
 #[derive(Clone, Debug)]
-pub struct SectionDone {
+pub(crate) struct SectionDone {
     pub place: Place,
     pub section: SectionId,
     /// The rows a new section holds.
@@ -255,7 +240,7 @@ impl Layers<'_> {
 // ---- the sheet to change -----------------------------------------------------------------------------------------------------------------
 
 /// The sheet `at` names, to change: every `Arc` on the way is made unique first, so a copy of the document that shares them keeps what it had. `None` for a sheet that is not there.
-pub(super) fn sheet_mut<'a>(doc: &'a mut Document, at: &SheetRef) -> Option<&'a mut Sheet> {
+pub(in crate::draw) fn sheet_mut<'a>(doc: &'a mut Document, at: &SheetRef) -> Option<&'a mut Sheet> {
     doc.counted_mut(at).map(|counted| counted.sheet)
 }
 
@@ -349,9 +334,9 @@ fn parse_named(res: &Resolver<'_>, sheet: &SheetRef, text: &str) -> Result<Named
     }
     let held = res.effective_section_names(sheet).unwrap_or_default().iter().any(|n| norm(n.as_str()) == t);
     Err(Problem::bad(if held {
-        format!("the rules of the window let no row or section of {text} be added or deleted")
+        format!("the rules of the window let no row or section of {} be added or deleted", crate::error::shown(text))
     } else {
-        format!("no section called {text}")
+        format!("no section called {}", crate::error::shown(text))
     }))
 }
 
@@ -522,7 +507,7 @@ fn is_relative(row_type: &str) -> bool {
     row_type.starts_with("Rel")
 }
 
-pub(super) fn plain(text: &str) -> Cell {
+pub(in crate::draw) fn plain(text: &str) -> Cell {
     Cell::constant(Held::from_text(text))
 }
 
@@ -545,7 +530,7 @@ fn geometry_cells(row_type: &str, x: Option<Cell>, y: Option<Cell>) -> Vec<(Stri
 }
 
 /// The default of a cell of a row of a section, as a value: by the kind the catalogue gives the cell. A cell with no default is not made.
-pub(super) fn default_cell(element: &str, name: &str) -> Option<Cell> {
+pub(in crate::draw) fn default_cell(element: &str, name: &str) -> Option<Cell> {
     let kind = cell_info(Some(element), name).kind;
     let text = default_text(kind)?;
     let cell = plain(text);
@@ -939,11 +924,11 @@ fn rows_that_moved(shifts: usize, named: &NamedMoves) -> usize {
 
 /// Works out again the pages that read what changed, once each: the sheet's page and the pages a formula was written on, the pages that use a master, or every page for the
 /// document's sheet and a style's.
-fn settle_after(doc: &mut Document, before: &Document, place: &Place, also: &BTreeSet<u32>) -> Result<(), Problem> {
+pub(in crate::draw) fn settle_after(doc: &mut Document, before: &Document, place: &Place, also: &BTreeSet<u32>) -> Result<(), Problem> {
     // The pages the call works out share one budget of the evaluator's steps.
     let _shared = crate::calc_index::SharedSteps::enter(diacraft_calc::Budget::DEFAULT_STEPS);
     // The sheets no page works out (the document's, a style's, a master's) first, with the formulas that read the rows that went or moved on them.
-    super::unpaged::work_out(doc, before)?;
+    crate::draw::unpaged::work_out(doc, before)?;
     let mut pages: BTreeMap<u32, Vec<u32>> = BTreeMap::new();
     match place {
         Place::Shape { owner: Owner::Page(page), id } => pages.entry(*page).or_default().push(*id),
@@ -988,7 +973,7 @@ fn views(doc: &Document, sheet: &SheetRef, key: &SectionKey, row: &RowKey, names
 }
 
 /// Adds one row to a section of a sheet (`sheet.add_row`).
-pub fn add_row(doc: &mut Document, target: &Target, request: &AddRow) -> Result<RowDone, Problem> {
+pub(crate) fn add_row(doc: &mut Document, target: &Target, request: &AddRow) -> Result<RowDone, Problem> {
     let before = doc.clone();
     let opened = open(doc, target)?;
     let plan = plan_row(&Resolver::new(&before), &opened, request)?;
@@ -1045,7 +1030,7 @@ fn plan_delete(res: &Resolver<'_>, opened: &Opened, section: &str, row: &RowRef)
     let removes = how == How::Removed && numbered;
     let closes = removes && layers.others.is_empty() && !is_source(&opened.sheet);
     let (shifts, follows) = match &row_key {
-        RowKey::Ix(gone) if removes => (if closes { run_down(&indexes(&taken), *gone) } else { Vec::new() }, true),
+        RowKey::Ix(gone) if removes || element == "Connection" => (if closes { run_down(&indexes(&taken), *gone) } else { Vec::new() }, true),
         _ => (Vec::new(), false),
     };
     let named = if counted_by_place(&element) && matches!(row_key, RowKey::Name(_)) {
@@ -1104,7 +1089,7 @@ fn take_row(doc: &mut Document, sheet: &SheetRef, plan: &DeletePlan) -> Result<(
 }
 
 /// Deletes one row of a section of a sheet (`sheet.delete_row`).
-pub fn delete_row(doc: &mut Document, target: &Target, section: &str, row: &RowRef) -> Result<RowDone, Problem> {
+pub(crate) fn delete_row(doc: &mut Document, target: &Target, section: &str, row: &RowRef) -> Result<RowDone, Problem> {
     let before = doc.clone();
     let opened = open(doc, target)?;
     let plan = plan_delete(&Resolver::new(&before), &opened, section, row)?;
@@ -1258,7 +1243,7 @@ fn put_section(doc: &mut Document, sheet: &SheetRef, plan: &SectionPlan) -> Resu
 }
 
 /// Adds a section to a sheet (`sheet.add_section`).
-pub fn add_section(doc: &mut Document, target: &Target, section: &str, variant: Option<&str>) -> Result<SectionDone, Problem> {
+pub(crate) fn add_section(doc: &mut Document, target: &Target, section: &str, variant: Option<&str>) -> Result<SectionDone, Problem> {
     let before = doc.clone();
     let opened = open(doc, target)?;
     let plan = plan_section(&Resolver::new(&before), &opened, section, variant)?;
@@ -1338,7 +1323,7 @@ fn plan_delete_section(res: &Resolver<'_>, opened: &Opened, section: &str) -> Re
             let how = if layers.others.is_empty() { How::Removed } else { How::Marked };
             // The formulas that name a section that goes read `#REF!` on any sheet (a master's and a style's too); the later Geometry sections are numbered again only on a
             // sheet that is no source.
-            let follows = how == How::Removed;
+            let follows = how == How::Removed || key.name.as_str() == "Connection";
             let shifts = match (follows && !is_source(&opened.sheet), key.ix, res.sheet(&opened.sheet)) {
                 (true, Some(gone), Some(local)) if key.name.as_str() == "Geometry" => geometry_run(local, gone),
                 _ => Vec::new(),
@@ -1371,7 +1356,7 @@ fn take_section(doc: &mut Document, sheet: &SheetRef, key: &SectionKey, how: How
 }
 
 /// Deletes a section of a sheet (`sheet.delete_section`).
-pub fn delete_section(doc: &mut Document, target: &Target, section: &str) -> Result<SectionDone, Problem> {
+pub(crate) fn delete_section(doc: &mut Document, target: &Target, section: &str) -> Result<SectionDone, Problem> {
     let before = doc.clone();
     let opened = open(doc, target)?;
     match plan_delete_section(&Resolver::new(&before), &opened, section)? {
@@ -1416,7 +1401,5 @@ pub fn delete_section(doc: &mut Document, target: &Target, section: &str) -> Res
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-}
+#[path = "../../../../../unit-tests/crates/engine/src/draw/sheet/sheet_rows/tests.rs"]
+mod tests;

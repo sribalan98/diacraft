@@ -1,3 +1,6 @@
+//! A draw.io diagram inside a picture (W-R14): a `.drawio.svg` or a `.drawio.png`.
+
+use std::path::Path;
 
 /// A draw.io diagram inside a picture (W-R14): a `.drawio.svg` or a `.drawio.png`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -39,4 +42,3 @@ impl DrawioImage {
         DrawioImage::ALL.into_iter().find(|image| name.strip_suffix(image.extension()).is_some_and(|stem| stem.ends_with('.')))
     }
 }
-

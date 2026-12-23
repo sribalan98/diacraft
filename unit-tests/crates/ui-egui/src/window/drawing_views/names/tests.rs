@@ -46,3 +46,35 @@ fn a_long_name_is_cut_before_the_number_and_never_through_it() {
 fn a_cut_leaves_no_blank_before_the_ellipsis() {
     assert_eq!(fit("ab cd", ":2", 5.0, width), "ab\u{2026}:2");
 }
+
+/// The answer a search from the whole name down, one character at a time, gives.
+fn by_hand(name: &str, suffix: &str, room: f32, width: &dyn Fn(&str) -> f32) -> String {
+    let whole = format!("{name}{suffix}");
+    if width(&whole) <= room {
+        return whole;
+    }
+    let mut kept: Vec<char> = name.chars().collect();
+    while !kept.is_empty() {
+        kept.pop();
+        let cut = format!("{}\u{2026}{suffix}", kept.iter().collect::<String>().trim_end());
+        if width(&cut) <= room {
+            return cut;
+        }
+    }
+    format!("\u{2026}{suffix}")
+}
+
+#[test]
+fn fit_agrees_with_a_search_character_by_character() {
+    let spaces_narrower = |text: &str| text.chars().map(|c| if c == ' ' { 0.5 } else { 1.0 }).sum::<f32>();
+    for length in 1..=60 {
+        let name: String = (0..length).map(|i| if i % 2 == 0 { ' ' } else { 'a' }).collect();
+        let suffix = ":2";
+        let whole = format!("{name}{suffix}");
+        let mut room = 0.0;
+        while room <= spaces_narrower(&whole) {
+            assert_eq!(fit(&name, suffix, room, spaces_narrower), by_hand(&name, suffix, room, &spaces_narrower), "name {name:?} at {room}");
+            room += 0.5;
+        }
+    }
+}

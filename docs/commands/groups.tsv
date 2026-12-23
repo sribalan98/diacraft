@@ -1,0 +1,27 @@
+# Which page of docs/commands/ each module of crates/engine/src/cmd/ is on. `cargo xtask commands` reads this: a module on no page, or on two, fails.
+module	page
+file	file
+template	file
+stencils	stencils
+shape	shapes
+drawing	draw
+connector	connectors
+autoconnect	connectors
+routing	connectors
+text	text
+format	format
+theme	themes
+page_decor	themes
+page	page
+clipboard	clipboard
+insert	clipboard
+data	data
+containers	containers
+diagrams	diagrams
+comment	review
+alt_text	review
+compare	review
+sheet	sheet
+sheet_rows	sheet
+app	app
+params	app

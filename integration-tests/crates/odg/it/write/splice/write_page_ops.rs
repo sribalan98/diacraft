@@ -10,9 +10,9 @@ use std::sync::Arc;
 use diacraft_doc::{Document, Page, ShapeList};
 use diacraft_odg::{WriteError, Written};
 
-use crate::drawing::{Drawing, without_package};
-use crate::write_core::{Open, compare, custom, open, open_bytes, part, real};
-use crate::write_new::rectangle;
+use crate::support::drawing::{Drawing, without_package};
+use crate::write::plan::write_core::{Open, compare, custom, open, open_bytes, part, real};
+use crate::write::shapes::write_new::rectangle;
 
 /// A drawing of `n` pages `page1` to `pagen`, each holding the custom shapes `p<k>a` and `p<k>b`.
 pub fn pages_of(n: usize) -> Drawing {
@@ -197,7 +197,7 @@ fn glued_page(doc: &Document, id: u32, name: &str) -> Page {
     let shapes = vec![
         rectangle(1, "a", (2.0, 3.0, 4.0, 2.0)),
         rectangle(2, "b", (12.0, 3.0, 4.0, 2.0)),
-        crate::write_new::connector(3, (6.0, 22.7, 12.0, 22.7)),
+        crate::write::shapes::write_new::connector(3, (6.0, 22.7, 12.0, 22.7)),
     ];
     let mut page = new_page(doc, id, name, shapes);
     let connect = |begin: bool, to: u32, row: u32| diacraft_doc::Connect {
@@ -205,7 +205,7 @@ fn glued_page(doc: &Document, id: u32, name: &str) -> Page {
         from_cell: Some(Arc::from(if begin { "BeginX" } else { "EndX" })),
         from_part: Some(if begin { 9 } else { 12 }),
         to_sheet: to,
-        to_cell: Some(Arc::from("PinX")),
+        to_cell: Some(Arc::from(format!("Connections.X{}", row + 1))),
         to_part: Some(100 + row),
         ..diacraft_doc::Connect::default()
     };
@@ -253,7 +253,7 @@ fn a_page_that_moves_keeps_the_edits_made_inside_it_in_the_same_save() {
     let last = o.doc.pages.remove(2).unwrap();
     o.doc.pages.insert(0, last).unwrap();
     // The moved page's first shape (now on page 0) is moved by 1 cm, and a shape of the page after it is taken away.
-    crate::write_core::move_by(&mut o.doc, 0, 1, 1.0, 0.0);
+    crate::write::plan::write_core::move_by(&mut o.doc, 0, 1, 1.0, 0.0);
     Arc::make_mut(o.doc.pages.get_mut(2).unwrap()).shapes.remove(1);
     let saved = save(&o);
     let after = part(&saved.bytes, "content.xml");
@@ -278,8 +278,8 @@ fn a_page_whose_size_the_file_has_names_the_master_page_of_that_size_and_one_tha
     let mut page = new_page(&o.doc, 2, "Wide", vec![rectangle(1, "Box", (3.0, 3.0, 4.0, 2.0))]);
     {
         let sheet = Arc::make_mut(&mut page.sheet);
-        sheet.cells.get_mut("PageWidth").unwrap().value = diacraft_doc::Value::from_number(crate::drawing::cm(29.7));
-        sheet.cells.get_mut("PageHeight").unwrap().value = diacraft_doc::Value::from_number(crate::drawing::cm(42.0));
+        sheet.cells.get_mut("PageWidth").unwrap().value = diacraft_doc::Value::from_number(crate::support::drawing::cm(29.7));
+        sheet.cells.get_mut("PageHeight").unwrap().value = diacraft_doc::Value::from_number(crate::support::drawing::cm(42.0));
     }
     o.doc.pages.push(Arc::new(page));
     let saved = save(&o);
@@ -302,9 +302,9 @@ fn a_page_whose_size_the_file_has_names_the_master_page_of_that_size_and_one_tha
     assert!(page_element(&content, "page1").contains("draw:master-page-name=\"Default\""));
     let back = reopen(&saved);
     assert_eq!(names(&back.doc), ["page1", "page2", "Wide"]);
-    assert!((number_of(&back.doc, 2, "PageWidth") - crate::drawing::cm(29.7)).abs() < 1e-9);
-    assert!((number_of(&back.doc, 2, "PageHeight") - crate::drawing::cm(42.0)).abs() < 1e-9);
-    assert!((number_of(&back.doc, 0, "PageHeight") - crate::drawing::cm(29.7)).abs() < 1e-9, "the other pages are the size they were");
+    assert!((number_of(&back.doc, 2, "PageWidth") - crate::support::drawing::cm(29.7)).abs() < 1e-9);
+    assert!((number_of(&back.doc, 2, "PageHeight") - crate::support::drawing::cm(42.0)).abs() < 1e-9);
+    assert!((number_of(&back.doc, 0, "PageHeight") - crate::support::drawing::cm(29.7)).abs() < 1e-9, "the other pages are the size they were");
     assert_second_save_is_no_edit(&o, &saved);
 }
 
@@ -315,8 +315,8 @@ fn new_pages_of_one_size_share_the_master_page_made_for_the_first_of_them() {
         let mut page = new_page(&o.doc, id, name, Vec::new());
         {
             let sheet = Arc::make_mut(&mut page.sheet);
-            sheet.cells.get_mut("PageWidth").unwrap().value = diacraft_doc::Value::from_number(crate::drawing::cm(29.7));
-            sheet.cells.get_mut("PageHeight").unwrap().value = diacraft_doc::Value::from_number(crate::drawing::cm(42.0));
+            sheet.cells.get_mut("PageWidth").unwrap().value = diacraft_doc::Value::from_number(crate::support::drawing::cm(29.7));
+            sheet.cells.get_mut("PageHeight").unwrap().value = diacraft_doc::Value::from_number(crate::support::drawing::cm(42.0));
         }
         o.doc.pages.push(Arc::new(page));
     }
@@ -336,8 +336,8 @@ fn new_pages_of_one_size_share_the_master_page_made_for_the_first_of_them() {
 #[test]
 fn a_page_added_beside_a_page_resized_in_the_same_save_names_the_master_page_the_resized_page_has() {
     let mut o = open(&pages_of(1));
-    set_page_cell(&mut o.doc, 0, "PageWidth", crate::drawing::cm(29.7));
-    set_page_cell(&mut o.doc, 0, "PageHeight", crate::drawing::cm(42.0));
+    set_page_cell(&mut o.doc, 0, "PageWidth", crate::support::drawing::cm(29.7));
+    set_page_cell(&mut o.doc, 0, "PageHeight", crate::support::drawing::cm(42.0));
     // The page that is new is the page the first now is (as `page.add` with `like` makes one).
     let mut page = new_page(&o.doc, 1, "Copy", Vec::new());
     page.sheet = Arc::clone(&o.doc.pages.get(0).unwrap().sheet);
@@ -351,7 +351,7 @@ fn a_page_added_beside_a_page_resized_in_the_same_save_names_the_master_page_the
     );
     assert!(styles.contains("fo:page-width=\"29.7cm\"") && styles.contains("fo:page-height=\"42cm\""), "{styles}");
     let back = reopen(&saved);
-    assert!((number_of(&back.doc, 1, "PageHeight") - crate::drawing::cm(42.0)).abs() < 1e-9);
+    assert!((number_of(&back.doc, 1, "PageHeight") - crate::support::drawing::cm(42.0)).abs() < 1e-9);
     assert_second_save_is_no_edit(&o, &saved);
 }
 
@@ -362,8 +362,8 @@ fn a_page_added_in_the_size_of_a_page_taken_away_does_not_name_a_layout_the_save
     let mut o = open(&pages_of(2));
     let first = new_page(&o.doc, 2, "Back to A4", Vec::new());
     o.doc.pages.remove(0);
-    set_page_cell(&mut o.doc, 0, "PageWidth", crate::drawing::cm(29.7));
-    set_page_cell(&mut o.doc, 0, "PageHeight", crate::drawing::cm(42.0));
+    set_page_cell(&mut o.doc, 0, "PageWidth", crate::support::drawing::cm(29.7));
+    set_page_cell(&mut o.doc, 0, "PageHeight", crate::support::drawing::cm(42.0));
     o.doc.pages.push(Arc::new(first));
     let saved = save(&o);
     let styles = part(&saved.bytes, "styles.xml");
@@ -376,8 +376,11 @@ fn a_page_added_in_the_size_of_a_page_taken_away_does_not_name_a_layout_the_save
     // (The page holds no shape: it is written as an empty element.)
     assert!(content.contains("<draw:page draw:name=\"Back to A4\" draw:master-page-name=\"Default_2\"/>"), "the new page names a copy: {content}");
     let back = reopen(&saved);
-    assert!((number_of(&back.doc, 0, "PageHeight") - crate::drawing::cm(42.0)).abs() < 1e-9);
-    assert!((number_of(&back.doc, 1, "PageHeight") - crate::drawing::cm(29.7)).abs() < 1e-9, "the page added is the size it has in the model");
+    assert!((number_of(&back.doc, 0, "PageHeight") - crate::support::drawing::cm(42.0)).abs() < 1e-9);
+    assert!(
+        (number_of(&back.doc, 1, "PageHeight") - crate::support::drawing::cm(29.7)).abs() < 1e-9,
+        "the page added is the size it has in the model"
+    );
     assert_second_save_is_no_edit(&o, &saved);
 }
 
@@ -404,8 +407,8 @@ fn the_styles_and_the_files_only_a_page_taken_away_named_go_with_it() {
     ));
     for (name, bytes) in [
         ("Object 1/content.xml", &b"<office:document-content/>"[..]),
-        ("ObjectReplacements/Object 1", &crate::write_core::PNG[..]),
-        ("Pictures/keep.png", &crate::write_core::PNG[..]),
+        ("ObjectReplacements/Object 1", &crate::write::plan::write_core::PNG[..]),
+        ("Pictures/keep.png", &crate::write::plan::write_core::PNG[..]),
     ] {
         d.files.push((name.to_owned(), bytes.to_vec()));
     }
@@ -418,7 +421,7 @@ fn the_styles_and_the_files_only_a_page_taken_away_named_go_with_it() {
     let mut removed = diff.removed.clone();
     removed.sort_unstable();
     assert_eq!(removed, ["Object 1/content.xml", "ObjectReplacements/Object 1"], "{diff:?}");
-    assert!(crate::write_core::has_part(&saved.bytes, "Pictures/keep.png"));
+    assert!(crate::write::plan::write_core::has_part(&saved.bytes, "Pictures/keep.png"));
     assert_second_save_is_no_edit(&o, &saved);
 }
 
@@ -448,7 +451,7 @@ fn a_page_renamed_to_the_name_another_page_has_is_refused_and_a_name_the_file_al
     twins.pages.push_str(r#"<draw:page draw:name="page1" draw:master-page-name="Default"></draw:page>"#);
     let mut o = open(&twins);
     assert_eq!(names(&o.doc), ["page1", "page1"]);
-    crate::write_core::move_by(&mut o.doc, 0, 1, 1.0, 0.0);
+    crate::write::plan::write_core::move_by(&mut o.doc, 0, 1, 1.0, 0.0);
     let saved = save(&o);
     assert!(saved.edited);
     assert_eq!(names(&reopen(&saved).doc), ["page1", "page1"]);
@@ -538,7 +541,7 @@ fn a_page_without_a_name_that_moves_is_given_the_name_the_reader_gave_it() {
     assert_second_save_is_no_edit(&o, &saved);
     // A page without a name that stays where it is is not given one.
     let mut o = open(&d);
-    crate::write_core::move_by(&mut o.doc, 1, 1, 1.0, 0.0);
+    crate::write::plan::write_core::move_by(&mut o.doc, 1, 1, 1.0, 0.0);
     let after = part(&save(&o).bytes, "content.xml");
     assert!(!after.contains("draw:name=\"Page-"), "{after}");
 }
@@ -797,8 +800,8 @@ fn pages_are_renamed_taken_away_and_moved_in_a_package_with_no_styles_part_and_a
 
 #[test]
 fn a_flat_drawing_refuses_pages_added_taken_away_or_moved_in_words_and_keeps_the_pages_it_has() {
-    let flat = crate::flat_write::three().bytes();
-    let refusal = |o: &Open| match crate::flat_write::save(&o.doc, &o.bytes, &o.index) {
+    let flat = crate::package::flat_write::three().bytes();
+    let refusal = |o: &Open| match crate::package::flat_write::save(&o.doc, &o.bytes, &o.index) {
         Err(WriteError::Unsupported(words)) => words.to_owned(),
         other => panic!("a flat drawing is refused in words: {other:?}"),
     };
@@ -812,7 +815,7 @@ fn a_flat_drawing_refuses_pages_added_taken_away_or_moved_in_words_and_keeps_the
     assert!(refusal(&renamed).contains("page's own fields"));
     // The pages put in another order: refused in the words of a page put in another place, as a page taken away is; and pages of other `ID`s, as many
     // as the drawing has, are the change of the pages' own fields they always were.
-    let several = crate::flat::Flat::of(&pages_of(3)).bytes();
+    let several = crate::package::flat::Flat::of(&pages_of(3)).bytes();
     let mut reordered = open_bytes(several.clone());
     assert_eq!(reordered.doc.pages.len(), 3);
     let last = reordered.doc.pages.remove(2).unwrap();
@@ -829,8 +832,8 @@ fn a_flat_drawing_refuses_pages_added_taken_away_or_moved_in_words_and_keeps_the
     assert!(refusal(&other_ids).contains("page's own fields"));
     // The same drawing saved with another edit is saved, pages as they were.
     let mut moved = open_bytes(flat);
-    crate::write_core::move_by(&mut moved.doc, 0, 1, 1.0, 0.0);
-    assert!(crate::flat_write::save(&moved.doc, &moved.bytes, &moved.index).is_ok());
+    crate::write::plan::write_core::move_by(&mut moved.doc, 0, 1, 1.0, 0.0);
+    assert!(crate::package::flat_write::save(&moved.doc, &moved.bytes, &moved.index).is_ok());
 }
 
 #[test]
@@ -996,8 +999,8 @@ fn a_page_added_in_the_size_of_a_page_that_shared_its_master_page_and_was_resize
     // `page1` and `page2` share `Default`; `page1` is resized and so names a copy (`Default_2`). A page added in `page1`'s new size names that copy, the one master page
     // of that size, and no second copy is made.
     let mut o = open(&pages_of(2));
-    set_page_cell(&mut o.doc, 0, "PageWidth", crate::drawing::cm(29.7));
-    set_page_cell(&mut o.doc, 0, "PageHeight", crate::drawing::cm(42.0));
+    set_page_cell(&mut o.doc, 0, "PageWidth", crate::support::drawing::cm(29.7));
+    set_page_cell(&mut o.doc, 0, "PageHeight", crate::support::drawing::cm(42.0));
     let mut page = new_page(&o.doc, 2, "Same as the first", Vec::new());
     page.sheet = Arc::clone(&o.doc.pages.get(0).unwrap().sheet);
     o.doc.pages.push(Arc::new(page));
@@ -1026,10 +1029,10 @@ fn a_page_added_in_the_size_a_layout_had_before_a_page_on_another_master_page_ed
         custom("b", "1cm")
     );
     let mut o = open(&d);
-    set_page_cell(&mut o.doc, 0, "PageWidth", crate::drawing::cm(29.7));
-    set_page_cell(&mut o.doc, 0, "PageHeight", crate::drawing::cm(42.0));
-    set_page_cell(&mut o.doc, 1, "PageWidth", crate::drawing::cm(14.8));
-    set_page_cell(&mut o.doc, 1, "PageHeight", crate::drawing::cm(21.0));
+    set_page_cell(&mut o.doc, 0, "PageWidth", crate::support::drawing::cm(29.7));
+    set_page_cell(&mut o.doc, 0, "PageHeight", crate::support::drawing::cm(42.0));
+    set_page_cell(&mut o.doc, 1, "PageWidth", crate::support::drawing::cm(14.8));
+    set_page_cell(&mut o.doc, 1, "PageHeight", crate::support::drawing::cm(21.0));
     let page = new_page(&o.doc, 2, "Back to A4", Vec::new());
     let mut page = page;
     Arc::make_mut(&mut page.sheet).cells = o.doc.pages.get(0).unwrap().sheet.cells.clone();
@@ -1040,9 +1043,9 @@ fn a_page_added_in_the_size_a_layout_had_before_a_page_on_another_master_page_ed
     let saved = save(&o);
     let back = reopen(&saved);
     assert_eq!(names(&back.doc), ["page1", "Back to A4", "page2"]);
-    assert!((number_of(&back.doc, 0, "PageHeight") - crate::drawing::cm(42.0)).abs() < 1e-9);
-    assert!((number_of(&back.doc, 1, "PageHeight") - crate::drawing::cm(29.7)).abs() < 1e-9, "the page added is the size the model gave it");
-    assert!((number_of(&back.doc, 2, "PageHeight") - crate::drawing::cm(21.0)).abs() < 1e-9);
+    assert!((number_of(&back.doc, 0, "PageHeight") - crate::support::drawing::cm(42.0)).abs() < 1e-9);
+    assert!((number_of(&back.doc, 1, "PageHeight") - crate::support::drawing::cm(29.7)).abs() < 1e-9, "the page added is the size the model gave it");
+    assert!((number_of(&back.doc, 2, "PageHeight") - crate::support::drawing::cm(21.0)).abs() < 1e-9);
     assert_second_save_is_no_edit(&o, &saved);
 }
 
@@ -1083,7 +1086,7 @@ fn a_page_added_is_written_under_the_prefix_the_drawing_element_binds_and_not_th
             *bytes = content.clone().into_bytes();
         }
     }
-    let mut o = open_bytes(crate::build::package(crate::build::DRAWING, files));
+    let mut o = open_bytes(crate::support::build::package(crate::support::build::DRAWING, files));
     assert_eq!(names(&o.doc), ["page1"]);
     let new = new_page(&o.doc, 1, "Added", vec![rectangle(1, "Box", (3.0, 3.0, 4.0, 2.0))]);
     o.doc.pages.push(Arc::new(new));
@@ -1140,8 +1143,6 @@ fn a_new_page_in_a_file_where_no_page_names_a_master_page_is_refused_in_words() 
     assert!(words.contains("master page"), "{words}");
 }
 
-// ------------------------------------------------------------------------------------------------------------------------------: the review's findings
-
 /// A save of the model from the file and the index the save before it gave.
 #[track_caller]
 fn save_from(o: &Open, from: &Written) -> Written {
@@ -1157,8 +1158,8 @@ fn put_shape(doc: &mut Document, at: usize) {
 
 #[test]
 fn a_page_renamed_in_a_save_after_one_that_changed_it_is_renamed_back_by_the_third_and_the_second_saved_again_is_no_edit() {
-    // The index of a save holds the page as the model had it when that save changed it, and the next save compared the name with that page's even
-    // when a save since had renamed it, so the rename back was lost and the save said it had been written.
+    // The index a save gives holds each page as the model has it at that save, so the next save compares a name with the page's name then, and a rename
+    // back is written.
     let mut o = open(&pages_of(3));
     put_shape(&mut o.doc, 1);
     let first = save(&o);

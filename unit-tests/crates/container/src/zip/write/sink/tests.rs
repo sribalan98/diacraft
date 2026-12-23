@@ -1,3 +1,7 @@
+use super::super::deflate_into;
+use super::super::tests::noise;
+use super::Sink;
+use crate::fault::Refuse;
 
 #[test]
 fn memory_that_is_not_had_is_an_error_of_its_own_and_the_exact_reservation_is_the_one_that_is_tried_second() {

@@ -1,26 +1,20 @@
-//! Part A: the full review's findings. Each case that would take the address space runs in a child under
-//! `ulimit -v 3000000` and ends refused in words or saved; an abort is the failure.
+//! What a model holds and what an edit added to it, counted before a save takes the memory for it. Each case that would take the address space runs
+//! in a child under `ulimit -v 3000000` and ends refused in words or saved; an abort is the failure.
 #[cfg(target_os = "linux")]
 use std::process::Command;
 use std::sync::Arc;
 
 use diacraft_doc::{Cell, CellName, Document, FormulaSlot, Page, Section, Shape, ShapeList, Sheet, Text, TextPart, Value};
 use diacraft_sheetxml::model::{
-    CodecError, MemBlobs, OPEN_MODEL_BYTES, OPEN_PART_BYTES, OPEN_POOL_BYTES, PartRole, decode, encode, encode_for_save, grown_bytes_until,
-    held_bytes, held_bytes_of, open_limits, save_parts,
+    CodecError, MemBlobs, OPEN_MODEL_BYTES, OPEN_PART_BYTES, OPEN_POOL_BYTES, PartRole, SaveThreads, decode, encode, held_bytes, held_bytes_of,
+    open_limits, save_parts_owned,
 };
+use diacraft_sheetxml::test_support::{encode_for_save, grown_bytes_until};
 use proptest::prelude::*;
 
-const SCENARIO: &str = "SHEETXML_CAPACITY2_SCENARIO";
+use crate::support::status_kib;
 
-/// A line of `/proc/self/status`, in kibibytes.
-fn status_kib(key: &str) -> u64 {
-    let text = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
-    text.lines()
-        .find_map(|l| l.strip_prefix(key))
-        .and_then(|r| r.trim_start_matches(':').split_whitespace().next().and_then(|x| x.parse().ok()))
-        .unwrap_or(0)
-}
+const SCENARIO: &str = "SHEETXML_CAPACITY2_SCENARIO";
 
 /// One page of `n` shapes that all hold one sheet whose one cell is a value of `len` bytes: what a duplicate of a shape makes (the sheet is an `Arc`).
 fn long_value_doc(n: usize, len: usize) -> Document {
@@ -95,14 +89,14 @@ fn shape_doc(sheet: Sheet, text: Option<Text>) -> Document {
     doc
 }
 
-/// What `save_parts` says of `doc`: the error, or the number of parts it handed over.
+/// What `save_parts_owned` says of `doc`: the error, or the number of parts it handed over.
 fn saved_parts(doc: &Document) -> Result<usize, CodecError> {
     let mut parts = 0usize;
-    save_parts(doc, &mut MemBlobs::new(), &open_limits(), &mut |_| {
+    save_parts_owned(doc, &mut MemBlobs::new(), &open_limits(), SaveThreads::ONE, &mut |_| {
         parts += 1;
         Ok(())
     })
-    .map(|()| parts)
+    .map(|_| parts)
 }
 
 fn limit_words(r: Result<impl std::fmt::Debug, CodecError>) -> String {
@@ -112,8 +106,11 @@ fn limit_words(r: Result<impl std::fmt::Debug, CodecError>) -> String {
     }
 }
 
+// A1: twelve thousand shapes that share a sheet of one cell of 256 KiB. The model holds it once, and the file says it once: saved as
+// what it holds (not written for each shape, 3 GiB, which would abort the process), and read back as it was.
+fn long_value_shared() {
     let doc = long_value_doc(12_000, 256 << 10);
-    assert_eq!(saved_parts(&doc), Ok(2), "save_parts");
+    assert_eq!(saved_parts(&doc), Ok(2), "save_parts_owned");
     let held = encode_for_save(&doc, &mut MemBlobs::new(), &open_limits()).expect("encode_for_save");
     let again = encode(&doc, &mut MemBlobs::new()).expect("encode");
     assert_eq!((held.pages.len(), again.pages.len()), (1, 1));
@@ -124,10 +121,11 @@ fn limit_words(r: Result<impl std::fmt::Debug, CodecError>) -> String {
     println!("CAP2 shared: peak {} MiB", status_kib("VmHWM") >> 10);
     assert!(status_kib("VmHWM") >> 10 < 400);
 }
+
 // A1: the same value, a copy of its own on each shape: 400 of 256 KiB are 100 MiB of part, saved and read back.
-        "long_value_400" => {
+fn long_value_400() {
     let doc = distinct_value_doc(400, 256 << 10);
-    assert_eq!(saved_parts(&doc), Ok(2), "save_parts");
+    assert_eq!(saved_parts(&doc), Ok(2), "save_parts_owned");
     let held = encode_for_save(&doc, &mut MemBlobs::new(), &open_limits()).expect("encode_for_save");
     assert_eq!(held.pages.len(), 1);
     let pages: Vec<&_> = held.pages.iter().map(|(_, e)| e).collect();
@@ -135,39 +133,43 @@ fn limit_words(r: Result<impl std::fmt::Debug, CodecError>) -> String {
     let opened = decode(&held.document, &pages, &[], &MemBlobs::new(), &mut budget, &mut Vec::new()).expect("opens");
     assert!(opened == doc, "the document that was saved is the one that was opened");
 }
+
 // A1: 600 values of 256 KiB, a copy of its own each, are 150 MiB of model (within the pool of an open) and 150 MiB of part, past the 128 MiB a part may be:
 // refused **while the part is made**, at the byte that passes the cap, so that the process never holds the tree it refuses.
-        "long_value_600" => {
+fn long_value_600() {
     let doc = distinct_value_doc(600, 256 << 10);
     assert!(held_bytes_of([&doc], u64::MAX) < OPEN_MODEL_BYTES, "within the pool, so that only the part's bytes refuse it");
     let before = status_kib("VmHWM") >> 10;
-    assert_eq!(limit_words(saved_parts(&doc)), format!("bytes in one part as written:{OPEN_PART_BYTES}"), "save_parts");
+    assert_eq!(limit_words(saved_parts(&doc)), format!("bytes in one part as written:{OPEN_PART_BYTES}"), "save_parts_owned");
     assert_eq!(limit_words(encode(&doc, &mut MemBlobs::new())), format!("bytes in one part as written:{OPEN_PART_BYTES}"), "encode");
     let peak = status_kib("VmHWM") >> 10;
     println!("CAP2 refused at a peak of {peak} MiB (the model {before} MiB)");
     assert!(peak < before + 200, "the refused part was held: {peak} MiB against the model's {before} MiB");
 }
+
 // A1: 3,000 values of 256 KiB are 750 MiB of model, within what a save holds (1.5 GiB) and 750 MiB of part: refused at the byte that passes a part's cap.
-        "long_value_3000" => {
+fn long_value_3000() {
     let doc = distinct_value_doc(3_000, 256 << 10);
     let before = status_kib("VmHWM") >> 10;
-    assert_eq!(limit_words(saved_parts(&doc)), format!("bytes in one part as written:{OPEN_PART_BYTES}"), "save_parts");
+    assert_eq!(limit_words(saved_parts(&doc)), format!("bytes in one part as written:{OPEN_PART_BYTES}"), "save_parts_owned");
     let peak = status_kib("VmHWM") >> 10;
     assert!(peak < before + 200, "the refused part was held: {peak} MiB against the model's {before} MiB");
 }
+
 // A1: 6,400 values of 256 KiB are 1.6 GiB of model: past what a save holds, counted as it is held before any tree is made.
-        "long_value_6400" => {
+fn long_value_6400() {
     let doc = distinct_value_doc(6_400, 256 << 10);
     let before = status_kib("VmHWM") >> 10;
     let want = format!("bytes of the model in memory:{}", diacraft_sheetxml::model::EDIT_MODEL_BYTES);
-    assert_eq!(limit_words(saved_parts(&doc)), want, "save_parts");
+    assert_eq!(limit_words(saved_parts(&doc)), want, "save_parts_owned");
     assert_eq!(limit_words(encode_for_save(&doc, &mut MemBlobs::new(), &open_limits())), want, "encode_for_save");
     let peak = status_kib("VmHWM") >> 10;
     assert!(peak < before + 50, "a tree was made: {peak} MiB against the model's {before} MiB");
 }
+
 // A4: a page that the pre-flight's first pass takes (its items, its bytes and the floor are within their caps) and that an open refuses as a model of more than the
 // pool of the model: the second pass reads each part as an open does, and refuses it there, after the document part was handed over.
-        "model_pool" => {
+fn model_pool() {
     // The pool is 1,344 MiB (the model's 960 and the blobs' 384, which this drawing does not spend), and a shape of these is 13.4 MiB (12 before a change priced a node of
     // cells at the law of the memory tests): 108 of them, 1,450 MiB, are past it and within the 1,536 MiB the first pass lets by (120 were, at 12). A page of them is a
     // stream (each shape is a child), so that the items of the page are not what refuses it.
@@ -175,7 +177,7 @@ fn limit_words(r: Result<impl std::fmt::Debug, CodecError>) -> String {
     let held = held_bytes_of([&doc], u64::MAX);
     println!("CAP2 model pool: held {} MiB of {} MiB", held >> 20, OPEN_POOL_BYTES >> 20);
     let mut roles = Vec::new();
-    let out = diacraft_sheetxml::model::save_parts_bytes(&doc, &mut MemBlobs::new(), &open_limits(), &mut |part| {
+    let out = save_parts_owned(&doc, &mut MemBlobs::new(), &open_limits(), SaveThreads::ONE, &mut |part| {
         roles.push(part.role);
         Ok(())
     });
@@ -183,14 +185,18 @@ fn limit_words(r: Result<impl std::fmt::Debug, CodecError>) -> String {
     assert_eq!(limit_words(out), format!("bytes of the model in memory:{OPEN_POOL_BYTES}"));
     assert_eq!(roles, vec![PartRole::Document], "the page the open refuses was not handed over");
 }
+
 #[test]
 #[ignore = "run by the tests below under `ulimit -v`; alone it needs the scenario in the environment"]
 fn capacity2_child() {
     let scenario = std::env::var(SCENARIO).unwrap_or_default();
     match scenario.as_str() {
-        // A1, as the review found it: twelve thousand shapes that share a sheet of one cell of 256 KiB. The model holds it once, and the file says it once: saved as
-        // what it holds (it was written for each shape, 3 GiB, and the process aborted), and read back as it was.
-        "long_value_shared" => {
+        "long_value_shared" => long_value_shared(),
+        "long_value_400" => long_value_400(),
+        "long_value_600" => long_value_600(),
+        "long_value_3000" => long_value_3000(),
+        "long_value_6400" => long_value_6400(),
+        "model_pool" => model_pool(),
         other => panic!("no scenario {other}"),
     }
     println!("capacity2: no abort");
@@ -199,7 +205,8 @@ fn capacity2_child() {
 #[cfg(target_os = "linux")]
 fn run(scenario: &str) -> String {
     let exe = std::env::current_exe().unwrap();
-    let script = "ulimit -v 3000000 && exec \"$0\" --exact model_capacity_review::capacity2_child --ignored --nocapture --test-threads=1";
+    let script =
+        "ulimit -v 3000000 && exec \"$0\" --exact model::save::model_capacity_review::capacity2_child --ignored --nocapture --test-threads=1";
     let out = Command::new("/bin/sh").arg("-c").arg(script).arg(exe).env(SCENARIO, scenario).output().unwrap();
     let text = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
     assert!(out.status.success() && text.contains("capacity2: no abort"), "{scenario}: {text}");

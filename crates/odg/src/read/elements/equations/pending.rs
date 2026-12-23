@@ -1,5 +1,10 @@
+//! An operator on the stack the formula is read with.
+
+use crate::read::elements::equations::Op;
+
 /// An operator on the stack the formula is read with.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Pending {
     Neg,
     Add,
     Sub,
@@ -10,6 +15,7 @@
 }
 
 impl Pending {
+    pub(super) fn power(self) -> u8 {
         match self {
             Pending::Mark => 0,
             Pending::Add | Pending::Sub => 1,
@@ -18,6 +24,7 @@ impl Pending {
         }
     }
 
+    pub(super) fn op(self) -> Option<Op> {
         Some(match self {
             Pending::Neg => Op::Neg,
             Pending::Add => Op::Add,
@@ -28,4 +35,3 @@ impl Pending {
         })
     }
 }
-

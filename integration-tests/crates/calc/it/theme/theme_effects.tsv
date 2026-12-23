@@ -1,0 +1,119 @@
+case	name	value	result	number
+themed	GlowColor			
+themed	GlowColorTrans			
+themed	GlowSize			
+themed	ReflectionBlur			
+themed	ReflectionDist			
+themed	ReflectionSize			
+themed	ReflectionTrans			
+themed	SoftEdgesSize			
+themed	SketchAmount			
+themed	SketchEnabled			
+themed	SketchFillChange			
+themed	SketchLineChange			
+themed	SketchLineWeight			
+themed	BevelTopType			
+themed	BevelTopWidth			
+themed	BevelTopHeight			
+themed	BevelContourColor			
+themed	BevelContourSize			
+themed	BevelMaterialType			
+themed	BevelLightingType			
+themed	BevelLightingAngle			
+rotation	RotationXAngle			
+rotation	RotationYAngle			
+rotation	RotationZAngle			
+rotation	RotationType			
+rotation	Perspective			
+rotation	DistanceFromGround			
+rotation	KeepTextFlat			
+root	GlowColor	#0a0b0c		
+root	GlowColorTrans	0.11		
+root	GlowSize	0.21		
+root	ReflectionBlur	0.31		
+root	ReflectionDist	0.41		
+root	ReflectionSize	0.51		
+root	ReflectionTrans	0.61		
+root	SoftEdgesSize	0.71		
+root	SketchAmount	7		
+root	SketchEnabled	0		
+root	SketchFillChange	0.12		
+root	SketchLineChange	0.13		
+root	SketchLineWeight	0.14		
+root	SketchSeed	99		
+root	BevelTopType	0		
+root	BevelTopWidth	0.15		
+root	BevelTopHeight	0.16		
+root	BevelBottomType	0		
+root	BevelContourColor	#0d0e0f		
+root	BevelContourSize	0.17		
+root	BevelMaterialType	0		
+root	BevelLightingType	0		
+root	BevelLightingAngle	5		
+root	RotationXAngle	0		
+root	RotationYAngle	0		
+root	RotationZAngle	0		
+root	RotationType	0		
+root	Perspective	0		
+root	DistanceFromGround	0		
+root	KeepTextFlat	0		
+bevel_types	angle			5
+bevel_types	artDeco			12
+bevel_types	circle			1
+bevel_types	convex			7
+bevel_types	coolSlant			4
+bevel_types	cross			3
+bevel_types	divot			9
+bevel_types	hardEdge			11
+bevel_types	relaxedInset			2
+bevel_types	riblet			10
+bevel_types	slope			8
+bevel_types	softRound			6
+bevel_materials	clear			11
+bevel_materials	dkEdge			5
+bevel_materials	flat			7
+bevel_materials	legacyWireframe			8
+bevel_materials	matte			1
+bevel_materials	metal			4
+bevel_materials	plastic			3
+bevel_materials	powder			9
+bevel_materials	softEdge			6
+bevel_materials	translucentPowder			10
+bevel_materials	warmMatte			2
+light_rigs	balanced			2
+light_rigs	brightRoom			15
+light_rigs	chilly			10
+light_rigs	contrasting			6
+light_rigs	flat			12
+light_rigs	flood			5
+light_rigs	freezing			11
+light_rigs	glow			14
+light_rigs	harsh			4
+light_rigs	morning			7
+light_rigs	soft			3
+light_rigs	sunrise			8
+light_rigs	sunset			9
+light_rigs	threePt			1
+light_rigs	twoPt			13
+themeval_effects	GlowSize		len	12700
+themeval_effects	GlowColorTrans		num	0.25
+themeval_effects	GlowTransparency		num	0.25
+themeval_effects	ReflectionBlur		len	25400
+themeval_effects	ReflectionDist		len	38100
+themeval_effects	ReflectionSize		num	0.5
+themeval_effects	ReflectionTrans		num	0.4
+themeval_effects	SoftEdgesSize		len	50800
+themeval_effects	BevelTopType		num	3.0
+themeval_effects	BevelTopWidth		len	76200
+themeval_effects	BevelTopHeight		len	88900
+themeval_effects	BevelContourSize		len	63500
+themeval_effects	BevelMaterial		num	4.0
+themeval_effects	BevelLighting		num	9.0
+themeval_effects	BevelLightingType		num	9.0
+themeval_effects	BevelLightingAngle		num	90.0
+themeval_effects	SketchEnabled		num	1.0
+themeval_effects	SketchAmount		num	4.0
+themeval_effects	SketchLineChange		num	0.2
+themeval_effects	SketchFillChange		num	0.3
+themeval_effects	SketchLineWeight		len	6350
+themeval_effects	glowsize		len	12700

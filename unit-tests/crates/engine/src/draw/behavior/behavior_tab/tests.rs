@@ -1,5 +1,3 @@
-#![allow(clippy::unwrap_used)]
-
 use super::*;
 
 /// The kinds a box can fit, a connector, a two-dimensional shape and a group, in that order.

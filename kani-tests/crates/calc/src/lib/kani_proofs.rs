@@ -1,46 +1,23 @@
-//! Kani proof harnesses for the calculator's number code: the conversions of `convert.rs`, and the arithmetic and comparisons of `ops.rs`.
-//! Run with `cargo xtask kani` (`docs/development.md`, Proofs).
+//! Kani proof harnesses for the calculator's number code: the conversions of `convert.rs`, the arithmetic and comparisons of `ops.rs`, the folds of
+//! the angle wrap and of `MODULUS` (`functions/math.rs`), the order of a page's graph (`index.rs`) and the decimal reader of the connection-row
+//! scanner. Run with `cargo xtask kani` (`docs/proofs.md`). Harnesses of private functions sit beside them, in child modules.
 //!
-//! **Harnesses beside the code they prove**, in child modules that reach its private items: `fn_math/kani_k12.rs` (`BOUND`'s sweep and bounds,
-//! `quotient`'s sign) and `fn_math/kani_k11.rs` (the snap of `CEILING`, `FLOOR`, `TRUNC` and `ROUND` to a whole number); `fn_color/kani_proofs.rs`
-//! (the hue, lightness and saturation of a colour and back, `TINT`'s step, the test for a selected theme) and `fn_color/kani_custom_set.rs` (the cell
-//! and the formula that hold a custom colour set's number); `theme_eval/kani_proofs.rs` (the theme part whose lists answer, the entry a Quick Style
-//! matrix cell asks for, the colour a Quick Style number names); `theme_effects/kani_proofs.rs` (the share a DrawingML percentage gives);
-//! `fn_measure/kani_proofs.rs` (the bytes `TEXTWIDTH` and `TEXTHEIGHT` charge for a text's formats) and `fn_measure/kani_space.rs` (the width of the
-//! space that ends a measured text).
+//! Every `f64` from `kani::any()` ranges over all 2^64 bit patterns, NaN and both infinities included, unless a harness assumes otherwise;
+//! `Cargo.toml` switches Kani's NaN check off for this crate (the reason is there). A harness that drops a [`Value`] has `#[kani::unwind(2)]`: the
+//! drop of a set of shapes is a loop, which the solver is given before it knows that no value here is one.
 //!
-//! Checks the connection-row scanner's decimal reader on up to sixteen bytes and on every canonical decimal spelling through 256.
-//! The full formula splice timed out at 120 s. Its bracketed printer alone timed out at 150 s on one-digit numbers in standard formatting.
-//!
-//! Every `f64` from `kani::any()` ranges over all 2^64 bit patterns, NaN and both infinities included, unless a harness assumes
-//! otherwise. Kani models `+ - * /` and comparisons bit-precisely; `powf` is an over-approximation, so a harness that goes through it
-//! asserts only what holds for any result. `Cargo.toml` switches Kani's NaN check off for this crate (the reason is there).
-//!
-//! **The fixes of F29 are proved here**: `wrap_turn` lands from 0 up to a turn (`fold_remainder`, for every
-//! remainder), `MODULUS` is below its divisor in size and takes its sign (`fold_modulo`), and the symbol comparisons follow IEEE for an infinite
-//! number. Kani over-approximates the float remainder `%` (what it gives is not bounded by the divisor: a harness of `wrap_turn` or `floor_modulo` as
-//! a whole fails on a counterexample no real `%` gives), so the two folds are proved for every remainder a `%` can give, which is below the divisor in
-//! size and of the sign of the number, and the remainder itself, the exact `fmod` of the standard library, is tested on the real code (`fn_math.rs`,
-//! `tests/it/math.rs`).
-//!
-//! **Two traps for a harness that does arithmetic on symbolic floats.** (1) Do not compute the same `*`, `/` or `+` again in the harness
-//! to compare with the code's result: the solver has to prove two floating-point circuits equal, which it cannot do for a multiplier or a
-//! divider, and the proof times out. State the answer from the classes of the operands (NaN, infinity, zero) instead, as
-//! `assert_arithmetic_result` does. (2) Keep a choice between kinds of operand out of the harness (one `kani::any()` that picks a pair): make
-//! each kind its own call, as `for_each_pair` does.
-//!
-//! **A harness that drops a [`Value`] has a loop bound** (`#[kani::unwind(2)]`), though nothing it calls loops. The drop of a `Value` is a match over every kind of
-//! value, and one kind, a set of shapes, holds a list, whose drop is a loop over its items. No value here is a set, but the solver is given that loop before it knows
-//! it, and with no bound it unrolls it until its time is up. The bound is proved enough, as Kani checks: no set is ever dropped.
+//! **Not proved here:** `wrap_turn` and `floor_modulo` whole (Kani over-approximates `%`; their folds are proved); `row_refs::renumber`, the splice
+//! of a formula (past 120 s), and its printer of bracketed numbers alone (past 150 s on one-digit numbers).
 
 use diacraft_formula::{BinaryOp, CURRENCIES, Currency};
 use diacraft_units::{Quantity, Unit};
 
-use crate::convert::{float_range, signed_int, signed_long, unsigned_int};
-use crate::fn_math::{fold_modulo, fold_remainder};
-use crate::ops::{Operand, add_sub, compare, div, finish, mul, pow};
+use crate::eval::calls::convert::{float_range, signed_int, signed_long, unsigned_int};
+use crate::eval::values::ops::{Operand, add_sub, compare, div, finish, mul, pow};
+use crate::eval::values::value::{CellError, Value};
+use crate::functions::math::{fold_modulo, fold_remainder};
 use crate::rules::BAD_ARGUMENT_ERROR;
-use crate::value::{CellError, Value};
+
 /// Which kinds of result an arithmetic harness has seen over its pairs, for the `kani::cover!` at its end. A cover inside the checks would be
 /// one per pair, and a pair of two numbers cannot give a currency amount: it would be unreachable there and say nothing about the proof.
 #[derive(Default)]
@@ -60,7 +37,6 @@ impl Seen {
         kani::cover!(self.num_error, "#NUM!");
     }
 }
-
 
 fn q(x: f64) -> Quantity {
     Quantity::new(x, Unit::Unitless)
@@ -547,9 +523,9 @@ fn exact_comparisons_are_ieee() {
     kani::cover!(a.is_nan() && !compare(BinaryOp::ExactEq, a, a), "NaN is not equal to itself");
 }
 
-/// The symbol comparisons follow IEEE when a number is infinite: two infinities of one sign are equal (`=`, `>=` and `<=` hold, `<>`, `>` and `<`
-/// do not), and an infinity against anything else is the plain order. Before the fix `(1E308*10) = (1E308*10)` was FALSE, and so were `<>`, `>=` and
-/// `<=`, because `inf - inf` is NaN. A NaN, which no cell holds, makes every symbol comparison false (`<>` too), as it did.
+/// The symbol comparisons follow IEEE when a number is infinite: two infinities of one sign are equal (`=`, `>=`
+/// and `<=` hold, `<>`, `>` and `<` do not), and an infinity against anything else is the plain order, though `inf - inf` is NaN: so
+/// `(1E308*10) = (1E308*10)` is TRUE. A NaN, which no cell holds, makes every symbol comparison false (`<>` too).
 #[kani::proof]
 fn compare_follows_ieee_when_a_number_is_infinite() {
     let (a, b): (f64, f64) = (kani::any(), kani::any());
@@ -567,11 +543,14 @@ fn compare_follows_ieee_when_a_number_is_infinite() {
     }
 }
 
-// ---- fn_math.rs: the turn of an angle and MODULUS ----------------------------------------------------------------------------
+// ---- functions/math.rs: the turn of an angle and MODULUS ----------------------------------------------------------------------------
 
-/// `fold_remainder`, the last step of `wrap_turn`: for the remainder `r` of an angle by a turn, which is below a turn in size and of the sign of
-/// the angle, the result is from 0 up to but not including the turn, a positive remainder is itself, and a negative one is a turn short of it or, when
-/// that rounds to a whole turn, 0. The turn is every number `fold_remainder` can be given from 1E-300 up to 1E300 (the real one is `TAU`).
+/// `fold_remainder`, the last step of `wrap_turn`: for the remainder `r` of an
+/// angle by a turn, which is below a turn in size and of the sign of the angle, the result is from 0 up to but not including the turn, a positive
+/// remainder is itself, and a negative one is a turn short of it or, when that rounds to a whole turn, 0. The turn is every number `fold_remainder`
+/// can be given from 1E-300 up to 1E300 (the real one is `TAU`). Kani over-approximates the float remainder `%`: what it gives is not bounded by the
+/// divisor, so a harness of `wrap_turn` or `floor_modulo` whole fails on a counterexample no real `%` gives. So the two folds are proved for every
+/// remainder a `%` can give, and the remainder itself, the exact `fmod` of the standard library, is tested on the real code.
 #[kani::proof]
 fn fold_remainder_lands_from_zero_up_to_a_turn() {
     let (r, turn): (f64, f64) = (kani::any(), kani::any());
@@ -590,9 +569,10 @@ fn fold_remainder_lands_from_zero_up_to_a_turn() {
     kani::cover!(r == 0.0, "a zero remainder");
 }
 
-/// `fold_modulo`, the last step of `floor_modulo`: for the remainder `r` of `n % d`, which is below `d` in size and of the sign of `n`, the result is
-/// below `d` in size, has the sign of `d` (or is zero), is `r` when the signs agree, and is a divisor from `r` otherwise or, when that rounds to the
-/// divisor, the largest number below it in size. `MODULUS(-1E-20, 1)` was 1, `MODULUS(-2, 3E38)` was 3E38.
+/// `fold_modulo`, the last step of `floor_modulo`: for the remainder `r` of `n % d`, which is below `d` in size
+/// and of the sign of `n`, the result is below `d` in size, has the sign of `d` (or is zero), is `r` when the signs agree, and is a divisor from
+/// `r` otherwise or, when that rounds to the divisor, the largest number below it in size: `MODULUS(-1E-20, 1)` is 0.9999999999999999, and
+/// `MODULUS(-2, 3E38)` the largest number below 3E38.
 #[kani::proof]
 fn fold_modulo_is_below_the_divisor_and_takes_its_sign() {
     let (r, d): (f64, f64) = (kani::any(), kani::any());
@@ -612,7 +592,7 @@ fn fold_modulo_is_below_the_divisor_and_takes_its_sign() {
 // --- The order of a page's graph (`index.rs`) ---
 
 /// A reader of any cell: the ordering of the graph reads only its place, not the cell.
-fn any_reader() -> crate::affected::Reader {
+fn any_reader() -> crate::propagate::affected::Reader {
     (diacraft_doc::SheetRef::Document, diacraft_doc::CellAddr::direct("PinX"))
 }
 
@@ -621,7 +601,8 @@ fn any_reader() -> crate::affected::Reader {
 /// whatever the two numbers. Each place is one number for one input, so no two formulas, and no two ends, share one.
 #[kani::proof]
 fn a_connect_rows_place_is_after_every_formulas_and_keeps_its_number() {
-    use crate::index::{Entry, connect_ord, walk_ord};
+    use crate::propagate::index::built::connect_ord;
+    use crate::propagate::index::{Entry, walk_ord};
     let (a, b): (u32, u32) = (kani::any(), kani::any());
     let (w, c) = (walk_ord(a), connect_ord(b));
     assert!(w >> 32 == 0 && w as u32 == a);

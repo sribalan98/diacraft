@@ -14,6 +14,7 @@ use std::collections::HashMap;
 use diacraft_doc::{Document, SheetRef, TextPart};
 
 use super::look::{Reader, eval_ctx, row_addr};
+use super::runs::paragraph_rows;
 use super::text::single;
 use super::{Align, Direction};
 use crate::draw::{Problem, replaced, shown_parts};
@@ -33,30 +34,6 @@ pub struct EditorParagraph {
     /// paragraph reads.
     pub ind_left: f64,
     pub ind_right: f64,
-}
-
-/// The `Paragraph` row each paragraph of `parts` takes: for each line feed the row in force where it stands, and for the last paragraph the row in force at the end.
-/// At most [`MAX_EDITOR_PARAGRAPHS`].
-fn paragraph_rows(parts: &[TextPart]) -> Vec<u32> {
-    let mut rows = Vec::new();
-    let mut in_force = 0_u32;
-    for part in parts {
-        match part {
-            TextPart::Pp(ix) => in_force = *ix,
-            TextPart::Chars(chars) => {
-                for _ in chars.chars().filter(|c| *c == '\n') {
-                    if rows.len() < MAX_EDITOR_PARAGRAPHS {
-                        rows.push(in_force);
-                    }
-                }
-            }
-            _ => {}
-        }
-    }
-    if rows.len() < MAX_EDITOR_PARAGRAPHS {
-        rows.push(in_force);
-    }
-    rows
 }
 
 /// The paragraphs of the text of shape `id` on a page as the box lays them out when `edit` has been made to it: the characters `start..end` (counted in
@@ -82,7 +59,7 @@ pub fn editor_paragraphs(doc: &Document, page: u32, id: u32, edit: Option<(usize
     let reader = Reader::new(doc, &mut ctx);
     let sheet = SheetRef::Shape(at);
     let mut read: HashMap<u32, EditorParagraph> = HashMap::new();
-    let paragraphs = paragraph_rows(parts)
+    let paragraphs = paragraph_rows(parts, 0, usize::MAX, MAX_EDITOR_PARAGRAPHS)
         .into_iter()
         .map(|row| {
             *read.entry(row).or_insert_with(|| {

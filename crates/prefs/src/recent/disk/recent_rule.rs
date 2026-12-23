@@ -1,3 +1,5 @@
+//! Why the list is where it is, or why there is none.
+
 /// Why the list is where it is, or why there is none.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RecentRule {

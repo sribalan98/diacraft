@@ -1,4 +1,4 @@
-//! How the reader recognises a file (the design's §1.9): by its first bytes and never by its name, looking at no more than
+//! How the reader recognises a file: by its first bytes and never by its name, looking at no more than
 //! 64 KiB before the name of the root, and claiming only what it can read, so that a VSDX, an `.odg` or a `.diacraft` file is never read as a drawing.
 
 use diacraft_container::zip::{ArchiveWriter, Method};
@@ -176,7 +176,7 @@ fn no_more_than_64_kib_of_prolog_is_looked_at_and_a_root_that_comes_later_is_not
 fn a_library_is_refused_in_words_and_other_roots_are_not_mine() {
     let (kind, class, words) = refusal(b"<mxlibrary>[{\"xml\":\"x\"}]</mxlibrary>");
     assert_eq!((kind, class), (ErrorKind::Refused, "drawio_library_not_drawing"));
-    assert!(words.contains("library"), "{words}");
+    assert_eq!(words, "This file is a library of shapes, not a drawing, and DiaCraft does not open shape libraries.");
     for doc in [&b"<html><body/></html>"[..], b"<foo/>", b"plain text", b"", b"<svg/>"] {
         let (kind, class, _) = refusal(doc);
         assert_eq!((kind, class), (ErrorKind::NotMine, "drawio_not_a_drawing"), "{}", String::from_utf8_lossy(doc));

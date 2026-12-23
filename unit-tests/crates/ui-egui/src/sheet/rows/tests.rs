@@ -1,3 +1,8 @@
+use diacraft_engine::doc::RowKey;
+
+use super::*;
+
+pub(super) fn section(name: &str, rows: bool) -> SectionFact {
     SectionFact {
         name: name.to_owned(),
         label: name.to_owned(),
@@ -21,6 +26,7 @@ fn nothing_selected_greys_every_control_but_insert_section() {
     assert_eq!(none.verdict(Op::Add(Add::Data)), Ok(()), "Shape Data and Link need no selection");
     assert_eq!(none.verdict(Op::Add(Add::Link)), Ok(()));
 }
+
 #[test]
 fn shape_action_needs_the_actions_section_selected() {
     let outside = Facts { section: Some(section("Scratch", true)), row: None, cell: false };

@@ -1,3 +1,7 @@
+//! What a run's language is.
+
+use super::Tag;
+
 /// What a run's language is.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Effective {
@@ -21,4 +25,3 @@ impl Effective {
         self.tag().map_or("", Tag::as_str)
     }
 }
-

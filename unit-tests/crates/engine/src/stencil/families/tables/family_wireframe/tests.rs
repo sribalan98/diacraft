@@ -1,19 +1,22 @@
 //! The wireframe family held to `/`: each master as the catalogue builds it, every formula a number, every fill closed, its points, locks and named parts
 //! where its spec records them (M4, M7, M9), and every menu row that DiaCraft gives an effect run through `shape.run_action` as one undo step. `facts.rs` is a transcription of the spec's
-//! fields and the drawing code reads them separately; the vectors of each spec's M20 are checked through the commands in `tests/it/wireframes.rs`.
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+//! fields and the drawing code reads them separately; the vectors of each spec's M20 are checked through the commands in `integration-tests/crates/engine/it/stencil/families/wireframes.rs`.
 
 use diacraft_doc::{CellAddr, CellName, Owner, RowKey, ShapeRef, SheetRef};
 use serde_json::json;
 
 use crate::draw::actions::{Behaviour, Bound, Literal, Local, MAX_STEP};
 
-use super::all;
 use super::look::{Wf, Words};
 use crate::Session;
 use crate::stencil::family_general::figure::Kind;
 use crate::stencil::family_general::figure::harness_tests::{self as harness, Built};
 use crate::stencil::{catalogue, group_master};
+
+/// Every master of the family, with its facts, in DiaCraft's order.
+pub(in crate::stencil) fn all() -> impl Iterator<Item = &'static Wf> {
+    super::FIGURES.iter().flat_map(|(facts, _)| facts.iter())
+}
 
 /// Runs `check` over every master the family draws, built for a page of either units, and gathers what is wrong.
 fn every(check: impl Fn(&Wf, &mut Built) -> Vec<String>) -> Vec<String> {

@@ -1,28 +1,54 @@
+//! How the faces of a solid are lit: the rig, the material and the angle the rig is turned by, in degrees.
+
+use diacraft_color::Rgba;
 use diacraft_doc::bevel as table;
 use diacraft_doc::{CellAddr, SheetRef};
+
+use crate::cells::read::Cx;
+use crate::cells::style::{FillLook, GradientSpec, Stop};
+use crate::painting::effects::vector::dot;
+
+use super::{Light, table_number};
 
 /// What a warm and a cool light multiply the red, green and blue of a face by: DiaCraft's own.
 const WARM: [f64; 3] = [1.0, 0.94, 0.84];
 const COOL: [f64; 3] = [0.86, 0.93, 1.0];
 
 /// How much the dark edge material takes from a face turned a right angle from the front, a wall: a face between is darkened by as much as it is turned.
+pub(super) const DARK_EDGE: f64 = 0.5;
 
 /// How much of a wall shows under the soft edge material.
 const SOFT_WALL: f64 = 0.5;
 
 /// A rig with no key and a material that changes nothing, for the tables to fall back on; they hold both.
 const NO_RIG: table::Rig = table::Rig { key: None, second: None, ambient: 1.0, tint: table::Tint::None };
+
 const NO_MATERIAL: table::Material =
     table::Material { diffuse: 1.0, specular: 0.0, shininess: 0.0, opacity: 1.0, warm: false, metal: false, surface: table::Surface::Shaded };
 
+/// How the faces of a solid are lit: the rig, the material and the angle the rig is turned by, in degrees.
+///
+/// The light is the rig of `BevelLightingType`, its key lights turned clockwise about the view axis by `BevelLightingAngle`, on the material
+/// of `BevelMaterialType`, both from `diacraft_doc::bevel`'s tables. A face shows its colour by the rig's ambient share and the material's
+/// diffuse share of each key by how square the key strikes it, tinted warm or cool. A highlight adds the material's specular share of each
+/// key, sharpened by its shininess about the direction half way between the light and the viewer, in white, or in the face's colour for
+/// metal. The light is fixed to the viewer, so a turned face is lit by where it then faces.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Shading {
+    pub(super) rig: table::Rig,
+    pub(super) material: table::Material,
+    angle: f64,
+}
+
+impl Shading {
+    /// The Three Point rig on Matte at angle 0 (**ours**): what a bevel whose cells are 0 is lit with, and a flat shape with no bevel type.
     pub(crate) fn stand_in() -> Shading {
         Shading::of(0, 0, 0.0)
     }
 
     /// The rig of `BevelLightingType` `lighting` and the material of `BevelMaterialType` `material`, each the stand-in where the tables have no such number, with the rig turned by
     /// `angle` degrees.
+    pub(super) fn of(lighting: i64, material: i64, angle: f64) -> Shading {
         let rig = table::rig(lighting).or_else(|| table::rig(1)).unwrap_or(NO_RIG);
         let material = table::material(material).or_else(|| table::material(1)).unwrap_or(NO_MATERIAL);
         Shading { rig, material, angle }
@@ -138,3 +164,7 @@ fn lighting_angle(cx: &Cx<'_, '_>, at: &SheetRef) -> f64 {
     });
     if radians { held.to_degrees() } else { held }
 }
+
+#[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/render/src/painting/effects/bevel/shading/tests.rs"]
+mod tests;

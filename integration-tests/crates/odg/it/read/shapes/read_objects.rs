@@ -1,9 +1,10 @@
 //! The objects DiaCraft cannot draw, read as `Foreign` shapes
-//! on their frames with the replacement image when there is one, and counted by kind; and the three tests the plan names for this task.
+//! on their frames with the replacement image when there is one, and counted by kind; a shape known by the name of its type alone, and a connector
+//! glued to a glue point.
 
 use diacraft_doc::ShapeType;
 
-use crate::drawing::{Drawing, cell, close, cm, formula, num, odf, only, page, row_cell, rows, shape};
+use crate::support::drawing::{Drawing, cell, close, cm, formula, num, odf, only, page, row_cell, rows, shape};
 
 const PNG: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
 
@@ -103,9 +104,13 @@ fn odg_shapes_fontwork_is_an_object_an_extrusion_is_not_and_a_measure_is_a_1_d_o
 
 #[test]
 fn odg_shapes_an_object_frame_whose_image_is_not_one_diacraft_draws_still_shows_it() {
-    // A WMF replacement: the shape holds its bytes as the picture (the renderer judges the format), and the format is counted. An SVG one is a
-    // picture DiaCraft holds (E5 as amended).
-    for (name, bytes, kind, counted) in [("o.wmf", &b"\xD7\xCD\xC6\x9A\0\0\0\0"[..], None, 1), ("o.svg", &b"<svg/>"[..], Some("Bitmap"), 0)] {
+    // A TIFF replacement: the shape holds its bytes as the picture (the renderer judges the format), and the format is counted. A WMF and an SVG one are
+    // pictures DiaCraft holds.
+    for (name, bytes, kind, counted) in [
+        ("o.tif", &b"II*\0\x08\0\0\0"[..], None, 1),
+        ("o.wmf", &b"\xD7\xCD\xC6\x9A\0\0\0\0"[..], Some("EnhMetaFile"), 0),
+        ("o.svg", &b"<svg/>"[..], Some("Bitmap"), 0),
+    ] {
         let mut d = Drawing::a4().page(&format!(
             r#"<draw:frame svg:width="2cm" svg:height="2cm"><draw:object-ole xlink:href="./Object 2"/><draw:image xlink:href="Pictures/{name}"/></draw:frame>"#
         ));

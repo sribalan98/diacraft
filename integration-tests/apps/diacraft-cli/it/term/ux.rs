@@ -8,6 +8,7 @@ use std::io::Write;
 use std::path::Path;
 use std::process::{Command, Output, Stdio};
 
+use diacraft_testkit_base::tool;
 use serde_json::Value;
 
 use crate::{BIN, TempDir, s, text};
@@ -17,6 +18,7 @@ const SHELLS: [&str; 5] = ["bash", "zsh", "fish", "powershell", "elvish"];
 
 /// Every command of the program, and the options each takes (the options every command takes are in [`EVERY_COMMAND`]).
 const COMMANDS: [&str; 11] = ["mcp", "run", "commands", "oracle", "export", "report", "convert", "roundtrip", "compare", "completions", "man"];
+
 const OPTIONS: &[(&str, &[&str])] = &[
     ("mcp", &["--headless", "--connect", "--bundled-fonts"]),
     ("run", &["--cmd", "--params", "--commands", "--bundled-fonts"]),
@@ -29,6 +31,7 @@ const OPTIONS: &[(&str, &[&str])] = &[
     ("completions", &["--program"]),
     ("man", &["--list"]),
 ];
+
 const EVERY_COMMAND: [&str; 3] = ["--color", "--help", "--version"];
 
 /// The shells whose scripts carry the values an option takes and the command ids: clap_complete writes none of them into Elvish's, and PowerShell's gets them from a block added after.
@@ -114,12 +117,18 @@ fn pwsh(command: &str) -> Option<Output> {
             .output()
             .ok()
     };
-    run("exit 0").filter(|probe| probe.status.success())?;
+    if !tool::found_or_skip("pwsh", run("exit 0").is_some_and(|probe| probe.status.success())) {
+        return None;
+    }
     run(command)
 }
 
 /// Runs `program args... script_path` and says whether it ended well; `None` when the program is not on this machine.
 fn syntax_check(program: &str, args: &[&str], script_path: &Path) -> Option<(bool, String)> {
+    // fish is installed where `CI` is set, so it is a failure there to find none. Another shell is checked where it is.
+    if program == "fish" && !tool::is_here(program) {
+        return None;
+    }
     let out = Command::new(program).args(args).arg(script_path).stdin(Stdio::null()).output().ok()?;
     Some((out.status.success(), text(&out.stderr)))
 }
@@ -331,10 +340,13 @@ fn bash_completes_files_by_their_types_and_always_the_folders() {
     let at = dir.path("");
     // Where a drawing is read: the drawings (in any case of the extension) and the folder (bash shows it with its slash), and not the text file or the PNG. An SVG is a drawing there
     // (`export` and `convert` open it as `file.open` does).
-    for command in ["export", "convert", "roundtrip"] {
+    for command in ["export", "convert"] {
         let found = bash_completes(&path, &["diacraft-cli", command, ""], &at).unwrap();
         assert_eq!(found, ["B.ODG", "a.vsdx", "p.svg", "sub"], "{command}: {found:?}");
     }
+    // `roundtrip` writes the type it reads, so it is offered the packages it reads and no SVG.
+    let found = bash_completes(&path, &["diacraft-cli", "roundtrip", ""], &at).unwrap();
+    assert_eq!(found, ["B.ODG", "a.vsdx", "sub"], "{found:?}");
     assert_eq!(bash_completes(&path, &["diacraft-cli", "export", "a"], &at).unwrap(), ["a.vsdx"]);
     // Where a picture is written: the picture types, and the folder.
     let found = bash_completes(&path, &["diacraft-cli", "export", "a.vsdx", "--out", ""], &at).unwrap();
@@ -385,7 +397,10 @@ fn powershell_completes_the_commands_the_options_the_values_and_the_ids() {
 /// Asks fish what it would complete after `line`, in `dir`, with the script loaded; `None` when fish is not here.
 fn fish_completes(script_path: &Path, line: &str, dir: &Path) -> Option<Vec<String>> {
     let program = format!("source {}; complete -C '{}'", script_path.display(), line);
-    let out = Command::new("fish").current_dir(dir).args(["--no-config", "-c", &program]).stdin(Stdio::null()).output().ok()?;
+    if !tool::is_here("fish") {
+        return None;
+    }
+    let out = Command::new("fish").current_dir(dir).args(["--no-config", "-c", &program]).stdin(Stdio::null()).output().unwrap();
     assert!(out.status.success(), "fish: {}", text(&out.stderr));
     // Each candidate is the word and, after a tab, its description.
     let mut found: Vec<String> = text(&out.stdout).lines().map(|l| l.split('\t').next().unwrap_or("").to_owned()).collect();
@@ -557,7 +572,7 @@ fn two_dashes_end_the_options_of_every_command() {
 #[cfg(unix)]
 mod terminal {
     use super::*;
-    use crate::pty::in_terminal;
+    use crate::term::pty::in_terminal;
 
     #[test]
     fn at_a_terminal_the_help_is_coloured() {

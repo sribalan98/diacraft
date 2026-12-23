@@ -3,6 +3,7 @@
 //! square (arrows, T-marks for blocked ports); the actuators at the row's ends, one-dimensional parts whose ends glue to the envelope; and the line parts.
 
 /// The figure of master `id` in the family's drawing words; "" for a master of another stencil.
+#[expect(clippy::too_many_lines, reason = "drawing table: one arm per figure")]
 pub(in crate::stencil) fn figure(id: &str) -> &'static str {
     match id {
         "me-fluid-power-valve-assembly.2-position-2-3-4-port" => {

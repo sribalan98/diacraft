@@ -1,35 +1,29 @@
 //! What the browser version decides about its clipboard without a browser:
-//! the browser's types of a copy's formats, the copy's mark, the order a paste reads in, and which
-//! clipboard a paste reads. `web_clipboard` (`wasm32` only) is the page's side, which meets the browser; the tests run this on the desktop.
+//! the browser's types of a copy's formats, the copy's mark, the order a paste reads in,
+//! and which clipboard a paste reads. `web.rs` (`wasm32` only) is the page's side, which meets the browser; the tests run this on the desktop.
 //!
-//! **A copy** (ours) is the window's item (`diacraft_ui_egui::system_clipboard::copy_item`, the same as the desktop's on X11 and Wayland)
-//! in the browser's types: the shapes as the web custom format `web application/x-diacraft-shapes`, then SVG, PNG and HTML. **A copy that holds shapes
-//! offers no plain text** (owner ruling, 2026-11-29): its labels travel in the HTML and in DiaCraft's own format, and plain text is
-//! offered only when the copy is text, as from a text box being edited. The map and the numbered format a desktop writes for a page are the browser's own
-//! business here, and are left out. Inside the copy or cut event the page sets the event's HTML, which every browser takes, even over plain HTTP; in the same
-//! user action it writes one item of every type the browser says it supports ([`plan`]), which takes the place of the event's when the browser lets it.
-//! **The HTML carries a mark of the copy**
-//! (`data-diacraft-copy`, [`mark_html`]), so that a paste in the same page knows its own copy without reading the clipboard again, and a browser with no
-//! custom formats (Safari) still pastes the shapes in the page that copied them.
-//!
-//! **A paste** (ours) takes DiaCraft's shapes first, then what PASTEIN's order takes (`diacraft_ui_egui::system_clipboard::OfferRead` over
-//! the browser's MIME names: SVG, PNG and the other pictures, HTML, rich text, plain text), each within its cap. The browser's paste event (Ctrl+V or
-//! Command+V) gives its data with no question: plain text, HTML and pictures as files, never a custom format. So a paste event ([`resolve`]): (1) holding
-//! this page's own copy by its mark, while the window still holds that copy, pastes the window's copy; (2) holding another copy's mark (another page of
-//! DiaCraft), nothing the page can read, or met while the browser already lets the page read its clipboard, reads the custom format through the
-//! asynchronous Clipboard API (where Firefox and Safari may ask the person first) and takes the event's data when that gives no shapes, is refused or is
-//! not there; (3) anything else is the event's data. **Paste from the ribbon or a menu** has no event: it reads the clipboard through the asynchronous API
-//! alone, and a refusal is said in words. One paste reads one clipboard: the event's data and the asynchronous read are never both pasted.
-//!
-//! **What another page put there is another page's**: a web custom format of another type is left out ([`listed`]), a type the page cannot read
-//! by itself (a list of files by their paths) too, and every load is capped before it is copied into the program.
+//! A copy is the window's item in the browser's types, set as the event's HTML and written as one item of every type the browser
+//! supports ([`plan`]); a copy that holds shapes offers no plain text. The HTML carries a mark of the copy ([`mark_html`]), so a
+//! paste in the same page knows its own copy, and a browser with no custom formats still pastes the shapes in the page that copied them. A
+//! paste takes DiaCraft's shapes first, then the window's order, each within its cap; [`resolve`] picks the one clipboard it
+//! reads, and another page's custom formats are left out ([`listed`]). `docs/commands/clipboard.md`, "The browser build's
+//! clipboard", gives both rules in full.
+
+mod reading;
+mod write_plan;
+
+#[cfg(target_arch = "wasm32")]
+pub(crate) mod web;
+
+pub use reading::Reading;
+pub use write_plan::WritePlan;
 
 use std::future::Future;
 use std::sync::Arc;
 
-use diacraft_clipboard::{ClipboardError, CustomFormat, Format, Item, Written};
+use diacraft_clipboard::{ClipboardError, CustomFormat, Format, Item};
 use diacraft_engine::native_fragment;
-use diacraft_ui_egui::system_clipboard::{OfferRead, Platform, ShapesOffer, Want, shapes_format};
+use diacraft_ui_egui::system_clipboard::{ShapesOffer, shapes_format};
 use web_time::Instant;
 
 /// The browser's type of DiaCraft's shapes: a web custom format of the shapes' MIME type.
@@ -47,7 +41,7 @@ pub const MARK_SCAN: usize = 8 * 1024;
 /// The most types of one clipboard that are looked at.
 pub const MAX_TYPES: usize = 64;
 
-/// The most steps of a read: the steps of [`OfferRead`] end of themselves, and the bound keeps a mistake from spinning.
+/// The most steps of a read: the steps of [`OfferRead`](diacraft_ui_egui::system_clipboard::OfferRead) end of themselves, and the bound keeps a mistake from spinning.
 const MAX_STEPS: usize = 64;
 
 /// One part of the item a copy writes through the asynchronous API.
@@ -60,10 +54,6 @@ pub struct Part {
     /// The type of its blob: the key without `web `.
     pub blob_type: String,
     pub bytes: Arc<[u8]>,
-}
-
-    event_formats: Vec<Format>,
-    order: Vec<Format>,
 }
 
 /// What a read needs next, in the browser's types.
@@ -98,6 +88,8 @@ pub trait AsyncClipboard {
     fn read_granted(&self) -> impl Future<Output = bool>;
     /// Its first item, `None` when it holds none; refused, in the browser's words.
     fn read(&self) -> impl Future<Output = Result<Option<Self::Item>, String>>;
+}
+
 /// The HTML format of a copy, as the window's pictures name it.
 fn html_format() -> Option<Format> {
     CustomFormat::new("HTML Format", "public.html", "text/html").ok().map(Format::Custom)
@@ -183,7 +175,7 @@ pub fn mark_of(html: &str) -> Option<u64> {
 pub fn plan(item: &mut Item, mark: u64, supports: &dyn Fn(&str) -> bool, deadline: Instant) -> WritePlan {
     let mut plan = WritePlan { order: item.formats(), ..WritePlan::default() };
     let shapes = shapes_format();
-    // A copy that holds shapes offers no plain text (owner ruling): its labels travel in the HTML and in DiaCraft's own format. Only a
+    // A copy that holds shapes offers no plain text: its labels travel in the HTML and in DiaCraft's own format. Only a
     // copy that is text, such as one from a text box being edited, offers the text.
     let carries_shapes = shapes.as_ref().is_some_and(|shapes| plan.order.contains(shapes));
     for format in item.formats() {

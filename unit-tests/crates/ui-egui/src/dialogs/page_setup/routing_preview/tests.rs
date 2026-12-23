@@ -16,6 +16,7 @@ fn inputs(style: RouteStyle) -> Inputs {
 fn near(a: P, b: P) -> bool {
     (a.0 - b.0).abs() < 1.0e-9 && (a.1 - b.1).abs() < 1.0e-9
 }
+
 #[test]
 fn a_bump_has_the_points_each_look_needs_and_starts_and_ends_on_the_line() {
     for (look, count) in [(Look::Arc, 13), (Look::Gap, 0), (Look::Square, 4), (Look::Sides(2), 3), (Look::Sides(7), 8)] {
@@ -87,4 +88,19 @@ fn hostile_numbers_make_a_scene_and_no_panic() {
         assert_eq!(scene.boxes.len(), 3);
         assert!(scene.route.len() >= 2);
     }
+}
+
+#[test]
+fn the_route_keeps_half_the_space_between_shapes_from_a_box_however_long_its_end_legs_are() {
+    let mut i = inputs(RouteStyle::RightAngle);
+    i.clearance = (0.5, 0.5);
+    let route = build(&i).route;
+    let middle = BOXES[1];
+    let beside: Vec<f64> = legs(&route)
+        .filter(|(a, b)| (a.1 - b.1).abs() < 1.0e-9 && a.0.min(b.0) < middle[2] && a.0.max(b.0) > middle[0])
+        .map(|(a, _)| (a.1 - middle[3]).max(middle[1] - a.1))
+        .collect();
+    assert_eq!(beside.len(), 1, "one level leg goes round the middle box: {route:?}");
+    assert!((beside[0] - i.between.1 / 2.0).abs() < 1.0e-9, "{} from the box, not half of Space between shapes: {route:?}", beside[0]);
+    assert!(route[1].0 - route[0].0 >= 0.5 - 1.0e-9, "the end leg is Connector to shape at least: {route:?}");
 }

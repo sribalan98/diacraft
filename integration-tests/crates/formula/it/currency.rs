@@ -99,7 +99,7 @@ fn a_code_is_matched_whole_and_in_capitals() {
 
 #[test]
 fn ids_126_and_127_follow_ms_vsdx_and_not_the_page() {
-    // Table half: `CY(1,126)` is `1.0000ERN` by MS-VSDX, where the page gives `TPE`. Task 6 reads `V` through this lookup.
+    // Table half: `CY(1,126)` is `1.0000ERN` by MS-VSDX, where the page gives `TPE`. the calculation task reads `V` through this lookup.
     assert_eq!(currency_by_id(126), Some(&Currency { id: 126, code: "ERN" }));
     assert_eq!(currency_by_id(127), Some(&Currency { id: 127, code: "TPE" }));
     assert_eq!(currency_by_code("ERN").map(|c| c.id), Some(126));

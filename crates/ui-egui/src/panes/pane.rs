@@ -1,3 +1,5 @@
+//! A pane of the dock.
+
 /// A pane of the dock.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Pane {
@@ -9,18 +11,20 @@ pub enum Pane {
     ShapeData,
     /// The Shape Data Sets window (`panes/shape_data_sets.rs`), which the Shape Data window's right-click menu opens.
     ShapeDataSets,
-    /// The Comments pane (`comments_ui.rs`).
+    /// The Comments pane (`features/comments.rs`).
     Comments,
     /// The Accessibility Assistant pane that Review, Accessibility, Check Accessibility opens (`panes/accessibility.rs`).
     Accessibility,
     /// The Issues pane that Process, Diagram Validation, Check Diagram opens (`panes/issues.rs`).
     Issues,
+    /// The Help pane (`help.rs`), which the Help tab, F1 and `window.help` open.
     Help,
-    /// The Compare pane (`compare_ui.rs`), which Review, Compare, Compare Drawings opens.
+    /// The Compare pane (`features/compare.rs`), which Review, Compare, Compare Drawings opens.
     Compare,
     /// The Data Graphic Fields pane (`panes/data_graphic_fields.rs`), which Data, Show/Hide, Data Graphic Fields opens.
     DataGraphicFields,
     /// The External Data window while it docks at the right (`external_data/`): it docks below the drawing instead until its menu moves it here, so it
+    /// is opened and closed through the window's own command ([`DiacraftApp::set_external_data_shown`](crate::app::DiacraftApp::set_external_data_shown)).
     ExternalData,
     /// The Refresh Conflicts pane (`refresh_conflicts.rs`), which a refresh that leaves conflicts opens.
     RefreshConflicts,
@@ -92,3 +96,6 @@ impl Pane {
     }
 }
 
+#[cfg(test)]
+#[path = "../../../../unit-tests/crates/ui-egui/src/panes/pane/tests.rs"]
+mod tests;

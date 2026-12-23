@@ -2,12 +2,22 @@
 //! `.github/codeql/codeql-config.yml` leaves out the test and fuzz code, which the default setup had flagged (34 alerts, every one dismissed as used
 //! in tests). The files are read as text, as the other workflows are: xtask has no YAML reader. Nothing here runs a workflow or reaches GitHub.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::process::Command;
+
+use xtask::code::i18n::source::test_modules;
+use xtask::code::kani::declarations;
 
 const WORKFLOW: &str = ".github/workflows/codeql.yml";
 const CONFIG: &str = ".github/codeql/codeql-config.yml";
 const CI: &str = ".github/workflows/ci.yml";
+
+/// The root folders that hold test code only, each mirroring the sources it tests.
+const TREES: [&str; 3] = ["unit-tests/", "integration-tests/", "kani-tests/"];
+
+/// The trees whose files a source file loads as modules of its own, and only for a test build or a `cargo kani` one. (The integration tests are
+/// crate targets of their own.)
+const MODULE_TREES: [&str; 2] = ["unit-tests/", "kani-tests/"];
 
 fn read(rel: &str) -> String {
     std::fs::read_to_string(xtask::root().join(rel)).unwrap_or_else(|e| panic!("{rel}: {e}"))
@@ -136,7 +146,7 @@ fn a_new_push_cancels_a_pull_requests_older_run_only_and_every_job_has_a_time_li
     );
     let job = block(&lines, "  analyze:");
     assert!(job.contains(&"    timeout-minutes: ${{ matrix.timeout }}"), "{job:?}");
-    // The Rust job gets the longest limit, as the gate does (90 minutes), and no job more.
+    // The Rust job gets the longest limit, 90 minutes, and no job more.
     let timeouts: Vec<u32> = lines.iter().filter_map(|l| l.trim().strip_prefix("timeout: ")).map(|t| t.parse().unwrap()).collect();
     assert_eq!(timeouts.len(), 3);
     assert_eq!(timeouts.iter().max(), Some(&90));
@@ -209,14 +219,16 @@ fn each_filter_follows_the_rules_of_codeql_and_none_is_listed_twice() {
 }
 
 /// Whether a file is test or fuzz code by where it is and what it is called, as the project's conventions have it (AGENTS.md: "Tests may unwrap and
-/// panic"; `docs/architecture.md`: the fuzz crates and `testkit`), independently of the filters.
+/// panic"; `docs/architecture.md`: the fuzz crates, `testkit` and `testkit-base`), independently of the filters.
 fn is_test_code(path: &str) -> bool {
     let parts: Vec<&str> = path.split('/').collect();
     let (name, folders) = parts.split_last().expect("a path has a name");
-    folders.iter().any(|f| matches!(*f, "tests" | "fuzz" | "proptest-regressions"))
+    TREES.iter().any(|tree| path.starts_with(tree))
+        || folders.iter().any(|f| matches!(*f, "tests" | "fuzz" | "proptest-regressions"))
         || *name == "tests.rs"
         || name.ends_with("_tests.rs")
         || path.starts_with("crates/testkit/")
+        || path.starts_with("crates/testkit-base/")
 }
 
 #[test]
@@ -256,75 +268,250 @@ fn the_filters_skip_every_test_and_fuzz_source_and_no_shipped_file() {
 fn each_filter_still_names_a_file_of_the_repository() {
     let files = tracked_files();
     for filter in paths_ignore() {
-        assert!(files.iter().any(|f| matches(&filter, f, 0)), "the filter `{filter}` names no file of the repository");
+        // A test tree with no file yet: its filter names nothing until the first test moves there, and must name one from then on.
+        let empty_tree = TREES.iter().any(|tree| filter == format!("{tree}**") && !files.iter().any(|f| f.starts_with(tree)));
+        assert!(empty_tree || files.iter().any(|f| matches(&filter, f, 0)), "the filter `{filter}` names no file of the repository");
     }
 }
 
-/// A module file that the filters skip by its name (`tests.rs`, `*_tests.rs`, a folder `tests`) under a crate's `src` is skipped for being test code,
-/// so each of them must be one: declared under `#[cfg(test)]` in its parent, never a part of what the program ships. Returns the folder of the module's
-/// parent, the module's name and its file's name, for a path of that kind.
-fn in_source_test_module(path: &str) -> Option<(String, String, String)> {
-    let parts: Vec<&str> = path.split('/').collect();
-    let src = parts.iter().position(|p| *p == "src")?;
-    for (i, part) in parts.iter().enumerate().skip(src + 1) {
-        let last = i + 1 == parts.len();
-        if (!last && *part == "tests") || (last && (*part == "tests.rs" || part.ends_with("_tests.rs"))) {
-            let name = part.strip_suffix(".rs").unwrap_or(part);
-            return Some((parts[..i].join("/"), name.to_owned(), (*part).to_owned()));
+/// Every file of the three root test trees is test code that a filter skips, however a reading of `**` goes. A file of the same name elsewhere is not.
+#[test]
+fn the_files_of_the_three_test_trees_are_skipped() {
+    let filters = paths_ignore();
+    for path in [
+        "unit-tests/crates/a/src/b/tests.rs",
+        "unit-tests/crates/a/src/b/topic.rs",
+        "unit-tests/xtask/src/a/topic.rs",
+        "integration-tests/crates/a/it/main.rs",
+        "integration-tests/crates/a/it/canon/align.rs",
+        "integration-tests/crates/a/proptest-regressions/canon/align.txt",
+        "kani-tests/crates/a/src/lib/kani_proofs.rs",
+        "kani-tests/crates/a/src/zipdir/kani_k1.rs",
+    ] {
+        assert!(is_test_code(path), "{path}");
+        assert!(filters.iter().any(|f| matches(f, path, 1)), "`{path}` is in a test tree and no filter skips it");
+    }
+    for path in ["crates/a/src/b/topic.rs", "crates/a/integration-tests/b.rs"] {
+        assert!(!filters.iter().any(|f| matches(f, path, 0)), "`{path}` is not in a tree and a filter skips it");
+    }
+}
+
+/// `rel` in the folder `folder`, with `.` and `..` worked out; `None` when it climbs above the root.
+fn resolve(folder: &str, rel: &str) -> Option<String> {
+    let mut parts: Vec<&str> = folder.split('/').filter(|p| !p.is_empty()).collect();
+    for part in rel.split('/') {
+        match part {
+            "" | "." => {}
+            ".." => {
+                parts.pop()?;
+            }
+            other => parts.push(other),
         }
     }
-    None
+    Some(parts.join("/"))
 }
 
+/// The test sources that their own paths do not tell: a file that `#[cfg(test)]` or `#[cfg(kani)]` loads by `#[path]`, wherever it is, and every
+/// Rust file of the folder of each `[[test]]` and `[[bench]]` target of a manifest. (A module that is declared by its name beside its source is
+/// scanned, as the configuration says.) Also how many manifests and `#[path]` declarations were read.
+fn declared_test_files(files: &[String], text_of: impl Fn(&str) -> String) -> (BTreeSet<String>, usize, usize) {
+    let mut found = BTreeSet::new();
+    let (mut manifests, mut declarations) = (0, 0);
+    for file in files {
+        if file.ends_with(".rs") {
+            for module in test_modules(file, &text_of(file)).into_iter().filter(|m| m.by_path) {
+                declarations += 1;
+                found.insert(module.file);
+            }
+        } else if file == "Cargo.toml" || file.ends_with("/Cargo.toml") {
+            manifests += 1;
+            let folder = file.rsplit_once('/').map_or("", |(folder, _)| folder);
+            let table: toml::Table = toml::from_str(&text_of(file)).unwrap_or_else(|e| panic!("{file}: {e}"));
+            let targets = ["test", "bench"].iter().filter_map(|key| table.get(*key)?.as_array()).flatten();
+            for target in targets.filter_map(|t| t.get("path")?.as_str()) {
+                let root = resolve(folder, target).unwrap_or_else(|| panic!("{file}: the target path {target} leaves the repository"));
+                let below = root.rsplit_once('/').map_or(String::new(), |(dir, _)| format!("{dir}/"));
+                found.extend(files.iter().filter(|f| f.ends_with(".rs") && f.starts_with(&below)).cloned());
+                found.insert(root);
+            }
+        }
+    }
+    (found, manifests, declarations)
+}
+
+/// The test sources of `found` that no filter skips.
+fn unskipped<'a>(found: &'a BTreeSet<String>, filters: &[String]) -> Vec<&'a String> {
+    found.iter().filter(|file| !filters.iter().any(|f| matches(f, file, 1))).collect()
+}
+
+/// A test file in a place that no filter covers fails: here one that a `#[path]` under `#[cfg(test)]` loads from a tree of its own, and the files of
+/// a `[[test]]` target outside the folders the filters name. A file the same declarations load from a tree the filters skip is not reported.
+#[test]
+fn a_test_file_in_a_place_that_no_filter_covers_is_reported() {
+    let lib = concat!(
+        "#[cfg(test)]\n#[path = \"../../../bench-tests/a.rs\"]\nmod a;\n",
+        "#[cfg(test)]\n#[path = \"../../../unit-tests/crates/a/src/lib/tests.rs\"]\nmod tests;\n",
+    );
+    let manifest = "[package]\nname = \"a\"\n\n[[test]]\nname = \"it\"\npath = \"../../elsewhere/crates/a/it/main.rs\"\n";
+    let files: Vec<String> = [
+        "crates/a/Cargo.toml",
+        "crates/a/src/lib.rs",
+        "bench-tests/a.rs",
+        "unit-tests/crates/a/src/lib/tests.rs",
+        "elsewhere/crates/a/it/main.rs",
+        "elsewhere/crates/a/it/more.rs",
+    ]
+    .iter()
+    .map(|f| (*f).to_owned())
+    .collect();
+    let text_of = |file: &str| match file {
+        "crates/a/Cargo.toml" => manifest.to_owned(),
+        "crates/a/src/lib.rs" => lib.to_owned(),
+        _ => String::new(),
+    };
+    let (found, manifests, declarations) = declared_test_files(&files, text_of);
+    assert_eq!((manifests, declarations), (1, 2));
+    assert_eq!(unskipped(&found, &paths_ignore()), ["bench-tests/a.rs", "elsewhere/crates/a/it/main.rs", "elsewhere/crates/a/it/more.rs"]);
+}
+
+/// The same over the repository: every test source that a declaration or a manifest names is skipped.
+#[test]
+fn every_test_file_that_a_declaration_or_a_manifest_names_is_skipped() {
+    let files = tracked_files();
+    let (found, manifests, declarations) = declared_test_files(&files, read);
+    assert!(manifests >= 40 && declarations >= 2, "the manifests and `#[path]` declarations were not read: {manifests}, {declarations}");
+    assert!(unskipped(&found, &paths_ignore()).is_empty(), "test files that no filter skips: {:?}", unskipped(&found, &paths_ignore()));
+}
+
+/// Whether the filters skip `path`, a file under a crate's `src` folder, for its name: `tests.rs`, `*_tests.rs`, or any file in a folder `tests`.
+/// (A file of the root test trees is skipped for its tree.)
+fn skipped_by_name(path: &str) -> bool {
+    let parts: Vec<&str> = path.split('/').collect();
+    let Some(below) = parts.iter().position(|p| *p == "src").and_then(|src| parts.get(src + 1..)) else { return false };
+    let Some((name, folders)) = below.split_last() else { return false };
+    !TREES.iter().any(|tree| path.starts_with(tree)) && (folders.contains(&"tests") || *name == "tests.rs" || name.ends_with("_tests.rs"))
+}
+
+/// The Rust files that the filters skip and that a test build or a `cargo kani` build alone may compile: those of the unit and Kani trees, and
+/// those under a crate's `src` skipped for their name. Returns each that does not hold to that, with why, and how many `#[path]` declarations under
+/// `#[cfg(test)]` or `#[cfg(kani)]` load a file of those trees. A module of a file that only a test or Kani build compiles is such a file too.
+fn not_loaded_by_test_builds_only(files: &[String], text_of: impl Fn(&str) -> String) -> (BTreeMap<String, String>, usize) {
+    let rust: Vec<(&str, String)> = files.iter().filter(|f| f.ends_with(".rs")).map(|f| (f.as_str(), text_of(f))).collect();
+    let present: BTreeSet<&str> = rust.iter().map(|(file, _)| *file).collect();
+    // A file that a `#[path]` names keeps its modules beside it.
+    let by_path: BTreeSet<String> =
+        rust.iter().flat_map(|(file, text)| declarations(file, text, false)).filter(|d| d.by_path).flat_map(|d| d.files).collect();
+    // The declarations of each file that is there: who declares it, and whether only a test or Kani build compiles it, and by `#[path]`.
+    let mut declared: BTreeMap<String, Vec<(&str, bool, bool)>> = BTreeMap::new();
+    for (file, text) in &rust {
+        for declaration in declarations(file, text, by_path.contains(*file)) {
+            for target in declaration.files.into_iter().filter(|t| present.contains(t.as_str())) {
+                declared.entry(target).or_default().push((*file, declaration.test_only, declaration.by_path));
+            }
+        }
+    }
+    // What a shipped build compiles: the files that nothing declares, outside the test trees, and every module they declare with no gate.
+    let mut plain: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+    for (target, by) in &declared {
+        for (declarer, _, _) in by.iter().filter(|(_, test_only, _)| !test_only) {
+            plain.entry(*declarer).or_default().push(target);
+        }
+    }
+    let mut shipped: BTreeSet<&str> =
+        present.iter().copied().filter(|f| !declared.contains_key(*f) && !TREES.iter().any(|tree| f.starts_with(tree))).collect();
+    let mut todo: Vec<&str> = shipped.iter().copied().collect();
+    while let Some(file) = todo.pop() {
+        for target in plain.get(file).into_iter().flatten() {
+            if shipped.insert(*target) {
+                todo.push(*target);
+            }
+        }
+    }
+    let in_a_tree = |file: &str| MODULE_TREES.iter().any(|tree| file.starts_with(tree));
+    let mut problems = BTreeMap::new();
+    for file in present.iter().copied().filter(|f| in_a_tree(f) || skipped_by_name(f)) {
+        let Some(by) = declared.get(file) else {
+            problems.insert(file.to_owned(), "no `mod` declaration loads it".to_owned());
+            continue;
+        };
+        if let Some((declarer, _, _)) = by.iter().find(|(declarer, test_only, _)| !test_only && shipped.contains(declarer)) {
+            problems.insert(file.to_owned(), format!("`{declarer}` declares it with no `#[cfg(test)]` or `#[cfg(kani)]`"));
+        }
+    }
+    let gated = declared.iter().filter(|(file, _)| in_a_tree(file)).flat_map(|(_, by)| by).filter(|(_, test_only, path)| *test_only && *path);
+    (problems, gated.count())
+}
+
+/// A file of the unit or Kani trees, or one that the filters skip by its name, is reported when no declaration loads it, and when a shipped file
+/// declares it with no `#[cfg(test)]` or `#[cfg(kani)]`: the filters would hide shipped code from the scan. One that a test or Kani build alone
+/// loads, directly or through a module of such a file, is not.
+#[test]
+fn a_skipped_file_that_a_test_build_does_not_load_alone_is_reported() {
+    let lib = concat!(
+        "#[cfg(test)]\n#[path = \"../../../unit-tests/crates/a/src/lib/tests.rs\"]\nmod tests;\n",
+        "#[cfg(all(test, target_os = \"linux\"))]\n#[path = \"../../../unit-tests/crates/a/src/lib/linux_tests.rs\"]\nmod linux_tests;\n",
+        "#[cfg(any(test, feature = \"x\"))]\n#[path = \"../../../unit-tests/crates/a/src/lib/either_tests.rs\"]\nmod either_tests;\n",
+        "#[path = \"../../../unit-tests/crates/a/src/lib/open_tests.rs\"]\nmod open_tests;\n",
+        "#[cfg(kani)]\n#[path = \"../../../kani-tests/crates/a/src/lib/kani_proofs.rs\"]\nmod kani_proofs;\n",
+        "#[cfg(test)]\nmod checked_tests;\n",
+        "mod hidden_tests;\n",
+    );
+    let files: Vec<String> = [
+        "crates/a/src/lib.rs",
+        "crates/a/src/checked_tests.rs",
+        "crates/a/src/hidden_tests.rs",
+        "crates/a/src/orphan_tests.rs",
+        "unit-tests/crates/a/src/lib/tests.rs",
+        "unit-tests/crates/a/src/lib/helpers.rs",
+        "unit-tests/crates/a/src/lib/linux_tests.rs",
+        "unit-tests/crates/a/src/lib/either_tests.rs",
+        "unit-tests/crates/a/src/lib/open_tests.rs",
+        "unit-tests/crates/a/src/lib/stray.rs",
+        "kani-tests/crates/a/src/lib/kani_proofs.rs",
+        "kani-tests/crates/a/src/lib/stray.rs",
+    ]
+    .iter()
+    .map(|f| (*f).to_owned())
+    .collect();
+    let text_of = |file: &str| match file {
+        "crates/a/src/lib.rs" => lib.to_owned(),
+        "unit-tests/crates/a/src/lib/tests.rs" => "mod helpers;\n".to_owned(),
+        _ => String::new(),
+    };
+    let (problems, gated) = not_loaded_by_test_builds_only(&files, text_of);
+    assert_eq!(
+        problems.keys().collect::<Vec<_>>(),
+        [
+            "crates/a/src/hidden_tests.rs",
+            "crates/a/src/orphan_tests.rs",
+            "kani-tests/crates/a/src/lib/stray.rs",
+            "unit-tests/crates/a/src/lib/either_tests.rs",
+            "unit-tests/crates/a/src/lib/open_tests.rs",
+            "unit-tests/crates/a/src/lib/stray.rs",
+        ],
+        "{problems:?}"
+    );
+    assert_eq!(problems["unit-tests/crates/a/src/lib/stray.rs"], "no `mod` declaration loads it");
+    assert_eq!(problems["crates/a/src/hidden_tests.rs"], "`crates/a/src/lib.rs` declares it with no `#[cfg(test)]` or `#[cfg(kani)]`");
+    assert_eq!(gated, 3, "the `#[path]` declarations under a test or Kani gate");
+}
+
+/// The same over the repository: the files that the filters skip are compiled by no shipped build.
 #[test]
 fn a_test_module_skipped_by_its_name_is_declared_under_cfg_test() {
-    let files = tracked_files();
-    let mut seen = BTreeSet::new();
-    for file in files.iter().filter(|f| f.ends_with(".rs")) {
-        let Some((dir, module, file_name)) = in_source_test_module(file) else { continue };
-        if !seen.insert((dir.clone(), module.clone(), file_name.clone())) {
-            continue;
-        }
-        // `mod <name>;` in the parent module's file, and `#[path = "<file>"]` in any file beside it.
-        let parents = [format!("{dir}.rs"), format!("{dir}/mod.rs"), format!("{dir}/lib.rs"), format!("{dir}/main.rs")];
-        let mut declarations = Vec::new();
-        for candidate in files.iter().filter(|f| f.ends_with(".rs")) {
-            let beside = candidate.rsplit_once('/').is_some_and(|(d, _)| d == dir);
-            let is_parent = parents.contains(candidate);
-            if !beside && !is_parent {
-                continue;
-            }
-            let text = read(candidate);
-            let lines: Vec<&str> = text.lines().map(str::trim).collect();
-            for (at, line) in lines.iter().enumerate() {
-                let declares_module = is_parent
-                    && (*line == format!("mod {module};") || *line == format!("pub mod {module};") || *line == format!("pub(crate) mod {module};"));
-                let declares_path = line.starts_with("#[path = ") && line.contains(&format!("\"{file_name}\""));
-                if declares_module || declares_path {
-                    declarations.push((candidate.clone(), at, lines[at.saturating_sub(3)..at].contains(&"#[cfg(test)]")));
-                }
-            }
-        }
-        assert!(!declarations.is_empty(), "`{file}` is skipped as test code, but no module declares it");
-        for (declared_in, at, under_cfg_test) in declarations {
-            assert!(
-                under_cfg_test,
-                "`{file}` is skipped by its name as test code, but `{declared_in}` line {} declares it with no `#[cfg(test)]`",
-                at + 1
-            );
-        }
-    }
-    assert!(seen.len() >= 30, "the test modules of the sources were not found: {seen:?}");
+    let (problems, gated) = not_loaded_by_test_builds_only(&tracked_files(), read);
+    // The floor on the declarations found, just under their count: a scan that lost them would hold over nothing.
+    assert!(gated >= 1300, "the `#[path]` declarations of the unit and Kani trees were not read: {gated}");
+    assert!(problems.is_empty(), "files that the filters skip and a shipped build may compile: {problems:#?}");
 }
 
 #[test]
-fn the_in_source_test_module_reader_names_the_parent_the_module_and_the_file() {
-    assert_eq!(in_source_test_module("crates/a/src/b/tests.rs"), Some(("crates/a/src/b".into(), "tests".into(), "tests.rs".into())));
-    assert_eq!(
-        in_source_test_module("crates/a/src/b/batch_tests.rs"),
-        Some(("crates/a/src/b".into(), "batch_tests".into(), "batch_tests.rs".into()))
-    );
-    assert_eq!(in_source_test_module("apps/a/src/oracle/tests/names.rs"), Some(("apps/a/src/oracle".into(), "tests".into(), "tests".into())));
-    assert_eq!(in_source_test_module("crates/a/tests/it/x.rs"), None, "an integration test is no module of the source");
-    assert_eq!(in_source_test_module("crates/a/src/lib.rs"), None);
+fn the_names_that_skip_a_file_of_a_source_folder() {
+    for path in ["crates/a/src/b/tests.rs", "crates/a/src/b/batch_tests.rs", "apps/a/src/oracle/tests/names.rs", "crates/a/src/tests.rs"] {
+        assert!(skipped_by_name(path), "{path}");
+    }
+    // An integration test is no module of the source, and a file of a test tree is skipped for its tree.
+    for path in ["crates/a/tests/it/x.rs", "crates/a/src/lib.rs", "crates/a/src/testsuite.rs", "unit-tests/crates/a/src/b/tests.rs"] {
+        assert!(!skipped_by_name(path), "{path}");
+    }
 }

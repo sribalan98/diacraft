@@ -29,7 +29,7 @@ pub(in crate::stencil) struct Menu {
 }
 
 /// What the specs record of a master's text, line and fill, layout cells, layer and menu (M6, M12 to M14, M11).
-#[allow(
+#[expect(
     dead_code,
     reason = "a transcription of the specs: the dress writes the text and the style from its own table, and the family's tests hold both to this one"
 )]

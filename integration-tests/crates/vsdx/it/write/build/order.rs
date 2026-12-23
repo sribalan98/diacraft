@@ -1,17 +1,12 @@
-//! The order of the entries of a saved package, and with it the bytes: a save of one model is the same file every time.
+//! The order of the entries of a saved package, and with it the bytes: a save of one model is the same file every time. The rule:
 //!
-//! The writer put the relationships parts it makes into the package in the order a hash map listed them, so two saves of one model, in one
-//! process or in two, gave the entries in different orders and the lists of what a save wrote in different orders too (the order of the
-//! zip's entries is why two runs of the old code never gave the same bytes). The rule is now:
+//! * a part the source package has keeps its place, in the order of the source's central directory, except that `[Content_Types].xml` is first and
+//!   `_rels/.rels` second (which a writer may follow);
+//! * a part the save makes goes after those, parts in the order the writer makes them, and then the relationships parts the save made or rewrote, by
+//!   the place of the part each belongs to (the package's own first), and by the name where two places are the same.
 //!
-//! * a part the source package has keeps its place, in the order of the source's central directory, except that `[Content_Types].xml` is
-//!   first and `_rels/.rels` second (which a writer may follow);
-//! * a part the save makes goes after those, parts in the order the writer makes them, and then the relationships parts the save made or
-//!   rewrote, by the place of the part each belongs to (the package's own first), and by the name where two places are the same.
-//!
-//! Every input is built in code. Standard `HashMap`s take a new random seed in every process and a new one for every map, and std has no
-//! knob to set it, so "several hash seeds" here means several saves in this process and several processes of this test binary
-//! (`run_child`, the pattern of `timing.rs`), each of which has seeds of its own.
+//! Every input is built in code. A standard `HashMap` takes a new random seed in every process and for every map, and std has no knob to set it, so
+//! "several hash seeds" here means several saves in this process and several processes of this test binary (`run_child`, the pattern of `timing.rs`).
 
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
@@ -379,7 +374,7 @@ fn every_kind_of_save_gives_the_same_bytes_and_lists_in_one_process() {
 fn run_child() -> Vec<(String, u64)> {
     let exe = std::env::current_exe().expect("the path of this test binary");
     let out = std::process::Command::new(exe)
-        .args(["--exact", "order::child", "--ignored", "--nocapture", "--test-threads=1"])
+        .args(["--exact", "write::build::order::child", "--ignored", "--nocapture", "--test-threads=1"])
         .env(CHILD, "1")
         .output()
         .expect("run the test binary");

@@ -1,13 +1,13 @@
 //! S-R8: a **page-sized** master takes the page's size and stands on its middle wherever it is dropped, whatever the stencil. The master says so itself:
 //! its shape's size and pin are the page's formulas ([`CELLS`]), which a master of a stencil file or of the drawing holds as the built-in one does. The drops of a built-in master
-//! ([`super::drop_shape_from`]) and of a stencil file's master ([`crate::stencil::drop_opened_following`]) both end here, so that every command that drops a master, and the preview of a drag,
+//! ([`crate::draw::drop_shape_from`]) and of a stencil file's master ([`crate::stencil::drop_opened_following`]) both end here, so that every command that drops a master, and the preview of a drag,
 //! gives the same shape.
 
 use std::sync::Arc;
 
 use diacraft_doc::{Cell, CellAddr, Document, Owner, SheetRef, Value};
 
-use super::{DropInfo, Problem};
+use crate::draw::{DropInfo, Problem};
 
 /// The size and the pin of a page-sized master's shape: the page's size, and its middle. The built-in masters are written with these, and a master that holds them all is page-sized.
 pub(crate) const CELLS: [(&str, &str); 4] = [
@@ -35,7 +35,7 @@ pub(crate) fn stand(doc: &mut Document, page: u32, info: &mut DropInfo) -> Resul
     let number = |name: &str| held.sheet.cell(name).and_then(|c| c.value.as_ref()).and_then(Value::number);
     let (Some(width), Some(height)) = (number("PageWidth"), number("PageHeight")) else { return Ok(()) };
     let Some(at) = doc.find_shape(Owner::Page(page), info.id) else { return Ok(()) };
-    let Some(shape) = super::shape_mut(doc, page, &at.path) else { return Ok(()) };
+    let Some(shape) = crate::draw::shape_mut(doc, page, &at.path) else { return Ok(()) };
     let sheet = Arc::make_mut(&mut shape.sheet);
     let mut written = Vec::new();
     // The values, in the order of `CELLS`.
@@ -47,7 +47,7 @@ pub(crate) fn stand(doc: &mut Document, page: u32, info: &mut DropInfo) -> Resul
             Err(why) => log::warn!("a page-sized master's cell at {addr:?} was refused: {why}"),
         }
     }
-    super::drop_scale::recalculate(doc, page, written)?;
+    crate::draw::drop_scale::recalculate(doc, page, written)?;
     (info.width, info.height, info.page_sized) = (width, height, true);
     Ok(())
 }

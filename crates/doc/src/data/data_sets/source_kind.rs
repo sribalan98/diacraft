@@ -1,3 +1,5 @@
+//! The kind of file a data set's rows came from.
+
 /// The kind of file a data set's rows came from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SourceKind {
@@ -13,4 +15,3 @@ impl SourceKind {
         }
     }
 }
-

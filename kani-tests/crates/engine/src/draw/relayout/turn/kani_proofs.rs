@@ -1,3 +1,8 @@
+//! Kani harnesses of the arithmetic of Rotate Diagram and Flip Diagram: whether two shapes turned about each other ([`turned_about`]), and
+//! what four quarter turns do to a link between two boxes; the four ways a vector goes are proved in
+//! `way/kani_proofs.rs`. `f64::hypot` is a function of the C library, which Kani does not model: [`any_length_of`] stands in, with any length within
+//! bounds every C library keeps, so what is proved holds for the real one. Each harness says its law; the limit of the rule as read and what is not
+//! proved are the last section of this file.
 
 use super::{P, Way, link_after, moved_to_axis, turned_about};
 
@@ -11,6 +16,11 @@ macro_rules! with_boxes {
     };
 }
 
+// Four quarter turns of `link_after` give back the offset of any link whose boxes are apart along it, diagonal links included,
+// where each coordinate of the offset is one on which the boxes are apart or touch, or is less than the smaller of the two half-size sums. Each
+// axis's gap goes to the other axis and back, and an offset where the boxes overlap is kept as it is. A turn that read
+// the link along the axis on which the boxes are further apart, and kept the offset across it as a distance between middles, would bring two 2 by 1
+// boxes whose middles are 8.25 apart across the page and 7.9375 down it back 10.25 across and 9.9375 down.
 with_boxes!(any_link_comes_back, four_right_turns_bring_back_any_link_between_two_boxes_of_2_by_1, (2.0, 1.0), (2.0, 1.0));
 with_boxes!(any_link_comes_back, four_right_turns_bring_back_any_link_between_boxes_of_2_by_1_and_1_by_1, (2.0, 1.0), (1.0, 1.0));
 
@@ -21,6 +31,9 @@ const LARGE: f64 = 1.0e150;
 /// The most a coordinate of the offset between the middles of a link's two shapes is in these harnesses, in drawing units.
 const FAR: f64 = 1000.0;
 
+/// A vector of any two numbers: NaN, the infinities and both zeros included.
+pub(super) fn any_vector() -> P {
+    (kani::any(), kani::any())
 }
 
 /// `f64::hypot` as these harnesses take it: +inf when either coordinate is infinite (a NaN beside it included), NaN when either is NaN, and otherwise any number from half
@@ -94,6 +107,7 @@ fn gap_and_across(offset: P, half: P) -> (f64, f64) {
 }
 
 /// Whether `d` is `offset` to within a part in 10^9 of the offset's size, and 10^-9 of a unit near the origin.
+pub(super) fn back(d: P, offset: P) -> bool {
     let room = 1.0e-9 * (1.0 + offset.0.abs() + offset.1.abs());
     (d.0 - offset.0).abs() <= room && (d.1 - offset.1).abs() <= room
 }
@@ -105,6 +119,8 @@ fn four_right(offset: P, first: P, second: P) -> P {
 }
 
 /// Rotate Diagram applied four times is no turn, for any link whose boxes are apart along its axis, diagonal or straight, within the limit of the rule as read (a
+/// coordinate where the boxes overlap is less than the smaller half-size sum). A turn that kept the offset across the link as a distance between middles fails it:
+/// between two 2 by 1 boxes the offset (8.25, -7.9375) comes back as (10.25, -9.9375), and between a 2 by 1 box and a 1 by 1 box (-256, -255.749...) as
 /// (-257, -256.749...).
 fn any_link_comes_back(first: P, second: P) {
     let offset = any_offset();
@@ -135,7 +151,21 @@ fn a_coordinate_comes_back(from: f64, to: f64) {
     assert!((d - v).abs() <= 1.0e-9 * (1.0 + v.abs()));
 }
 
+// What four quarter turns do to one coordinate of an offset, [`moved_to_axis`] there and back twice, for each pair of half sizes of those boxes. A
+// turn moves each coordinate alone, and the sign only goes along, so these are the four-turn law one axis at a time. Boxes that touch count as apart:
+// read as overlapping, a gap of a part in 2^52 of an inch above boxes whose half heights add up to 1 would be lost to rounding on the axis where the
+// widths add up to 2, and read there as an offset of the middles of 2, so four turns would put the boxes 1 inch further out.
 with_boxes!(a_coordinate_comes_back, a_coordinate_moved_to_the_other_axis_and_back_twice_comes_back_from_2_to_1, 2.0, 1.0);
 with_boxes!(a_coordinate_comes_back, a_coordinate_moved_to_the_other_axis_and_back_twice_comes_back_from_1_to_2, 1.0, 2.0);
 with_boxes!(a_coordinate_comes_back, a_coordinate_moved_to_the_other_axis_and_back_twice_comes_back_from_1_5_to_1, 1.5, 1.0);
 with_boxes!(a_coordinate_comes_back, a_coordinate_moved_to_the_other_axis_and_back_twice_comes_back_from_1_to_1_5, 1.0, 1.5);
+
+// --- Not proved here ---
+
+// **The limit of the rule as read** (not a harness): a coordinate on which the boxes overlap but which is at least the other axis's half-size sum
+// does not come back. Between two 2 by 1 boxes, (1.5, -5) comes back as (2.5, -5): after the first turn the 1.5 lies up and down, past the 1 half the
+// heights add up to, and the next turns keep that gap of 0.5 (unit test `an_offset_across_a_link_is_kept_as_a_distance_between_the_middles`).
+//
+// **Not proved here:** that the same way twice, or a way and a positive multiple of it, have not turned: the cross product `x * y - y * x` is 0 only
+// because a product does not depend on the order of its factors, which the solver must prove of two different multiplier circuits. Both ran past 600
+// s, also with one coordinate from a list of four numbers.

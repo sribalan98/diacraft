@@ -3,9 +3,11 @@
 //! No test depends on a font the machine has: the renderer here uses the bundled faces, and every assertion is about where ink is, not
 //! about what a glyph looks like.
 
-use diacraft_doc::RowKey;
+use std::sync::Arc;
+
+use diacraft_doc::{Cell, CellAddr, RowKey, TextPart, Value as Held};
 use diacraft_render::SkipKind;
-use diacraft_testkit::build::ShapeBuilder;
+use diacraft_testkit::build::{MasterBuilder, ShapeBuilder};
 
 use crate::support::*;
 
@@ -221,6 +223,29 @@ fn an_instance_with_no_text_of_its_own_shows_its_masters() {
     assert!(pic.ink_pixels() > 100);
 }
 
+/// The renderer builds no more of a master's fields than a text block can show: a field whose picture grows it past that shows the master's
+/// characters, and the frame says nothing of a block cut short, as none was built.
+#[test]
+fn a_field_of_a_masters_text_too_long_for_a_block_is_not_built_and_shows_the_masters_characters() {
+    let field = |ix: u32, cell: &str| CellAddr::in_row("Field", None, RowKey::Ix(ix), cell);
+    let placed = |shape: ShapeBuilder| {
+        shape.cell("PinX", "2").cell("PinY", "2").cell("Width", "2").cell("Height", "2").cell("LocPinX", "1").cell("LocPinY", "1")
+    };
+    let parts: Vec<TextPart> = (0..8).map(|ix| TextPart::Fld { ix, text: Arc::from("a") }).collect();
+    let mut master = placed(ShapeBuilder::new(6).text_parts(parts));
+    let mut instance = placed(ShapeBuilder::new(10).master(1));
+    for ix in 0..8 {
+        master = master.set(field(ix, "Format"), Cell::constant(Held::from_text(&"@".repeat(4_095))));
+        instance = instance.set(field(ix, "Value"), Cell::constant(Held::from_text(&"x".repeat(256))).with_unit("STR"));
+    }
+    let doc = base().master(1, MasterBuilder::new().shape(master)).page(1, page(4.0, 4.0).shape(instance)).build();
+    let grown = draw(&doc);
+    let said = draw(&base().page(1, page(4.0, 4.0).shape(placed(ShapeBuilder::new(10)).text("aaaaaaaa"))).build());
+    assert_eq!(grown.r.count(SkipKind::TextNote), 0, "{:?}", grown.r.skipped);
+    assert!(said.ink_pixels() > 0);
+    assert!(grown.r.rgba_premul == said.r.rgba_premul, "the fields show the master's characters");
+}
+
 #[test]
 fn an_empty_text_draws_nothing_and_a_cp_marker_alone_is_kept_without_ink() {
     let pic = draw(&one_page(vec![label("", 1.0)]));
@@ -249,6 +274,73 @@ fn laid_out_text_is_kept_so_a_second_frame_does_not_lay_it_out_again() {
     assert_eq!(renderer.texts_laid_out(), 1, "a second frame lays nothing out again");
     renderer.clear_caches();
     assert_eq!(draw_with(&mut renderer, &doc).r.count(SkipKind::TextCharBudget), 1, "the same block needs room on a cache miss");
+}
+
+/// A page of thousands of labels that all differ. The frame after the first draws the same page, so the layouts that were kept are used: a table that held some thousands and was emptied when it was
+/// full would keep none of those the next frame asks for first, and the whole page would be laid out again at every pan, zoom and edit. The renderer's table is of bytes and has room for all of these;
+/// the test below fills it.
+#[test]
+fn a_second_frame_of_a_page_with_more_labels_than_are_kept_still_uses_the_ones_that_are() {
+    const LABELS: u32 = 5_000;
+    let labels = (0..LABELS).map(|i| {
+        let (column, row) = (f64::from(i % 100), f64::from(i / 100));
+        rect(i + 1, 0.02 + column * 0.0395, 0.02 + row * 0.0395, 0.03, 0.03)
+            .cell("FillPattern", "0")
+            .cell("LinePattern", "0")
+            .text(&format!("{i}"))
+            .row_cell("Character", None, RowKey::Ix(0), "Size", "0.01")
+    });
+    let doc = one_page(labels.collect());
+    let mut renderer = diacraft_render::Renderer::new();
+    renderer.set_limits(diacraft_render::Limits::unlimited_time());
+    let first = draw_with(&mut renderer, &doc);
+    assert_eq!(first.r.count(SkipKind::TextCharBudget), 0, "every label has room");
+    let laid = renderer.texts_laid_out();
+    assert_eq!(laid, u64::from(LABELS), "each label is laid out once");
+    draw_with(&mut renderer, &doc);
+    let again = renderer.texts_laid_out() - laid;
+    assert!(again <= u64::from(LABELS) / 2, "the second frame of the same page laid {again} of its {LABELS} labels out again");
+}
+
+/// Labels of ten digits in boxes narrower than a digit, a line for each: some seven kilobytes of layout a label, and more in all than the table of layouts has room for.
+#[test]
+fn a_second_frame_lays_out_again_only_the_labels_that_a_full_table_had_no_room_for() {
+    const LABELS: u32 = 12_000;
+    let labels = (0..LABELS).map(|i| {
+        rect(i + 1, 0.02 + f64::from(i % 120) * 0.03, 0.02 + f64::from(i / 120) * 0.03, 0.004, 0.004)
+            .cell("FillPattern", "0")
+            .cell("LinePattern", "0")
+            .text(&format!("{i:010}"))
+            .row_cell("Character", None, RowKey::Ix(0), "Size", "0.01")
+    });
+    let doc = one_page(labels.collect());
+    let mut renderer = diacraft_render::Renderer::new();
+    renderer.set_limits(diacraft_render::Limits::unlimited_time());
+    draw_with(&mut renderer, &doc);
+    let first = renderer.texts_laid_out();
+    assert_eq!(first, u64::from(LABELS), "each label is laid out once");
+    for frame in 2..=3 {
+        let before = renderer.texts_laid_out();
+        draw_with(&mut renderer, &doc);
+        let again = renderer.texts_laid_out() - before;
+        assert!(again > 0, "the table has room for the layouts of all {LABELS} labels, so this page does not fill it");
+        assert!(again <= first / 2, "frame {frame} of the same page laid {again} of its {LABELS} labels out again");
+    }
+}
+
+#[test]
+fn a_block_that_matches_a_kept_one_is_not_laid_out_again_and_one_that_differs_is() {
+    let boxed = |id: u32, x: f64, width: f64| rect(id, x, 1.0, width, 1.0).cell("FillPattern", "0").cell("LinePattern", "0").text("Same words");
+    // The layouts of a page with two boxes: the first, then `second`, whose count says whether it was found in the cache.
+    let laid = |second: ShapeBuilder| {
+        let mut renderer = diacraft_render::Renderer::new();
+        draw_with(&mut renderer, &one_page(vec![boxed(1, 0.25, 1.0), second]));
+        renderer.texts_laid_out()
+    };
+    assert_eq!(laid(boxed(2, 2.25, 1.0)), 1, "the same words in the same formats are laid out once");
+    assert_eq!(laid(boxed(2, 2.25, 1.0).row_cell("Character", None, RowKey::Ix(0), "Style", "1")), 2, "bold is laid out again");
+    assert_eq!(laid(boxed(2, 2.25, 1.0).cell("LeftMargin", "0.2")), 2, "another margin is laid out again");
+    assert_eq!(laid(boxed(2, 2.25, 1.5)), 2, "another width is laid out again");
 }
 
 /// Issue 9: a face the file names that the machine lacks is its own kind of note, and the sample says which face and what drew it. A drawing made where Liberation Sans is

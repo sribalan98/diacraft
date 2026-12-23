@@ -1,20 +1,9 @@
-//! Checked bitmap allocation arithmetic, without constructing an image.
+//! Kani proofs of the checked arithmetic of a bitmap's allocation, without making an image, and of the work a read charges: its counters, a
+//! displacement kept finite on paper, the file probes and a thin JPEG's grants.
 //!
-//! Harnesses of private functions sit beside them, each in a `kani_proofs` module of the function's own file:
-//! - `model::images`: `b64`, the length of a decoded base64 text of 4 or 8 bytes and the refusal of other lengths;
-//! - `paint`: `radius_on`, the corner radius between 0 and a quarter of the side.
-//!
-//! Harnesses in a `kani_proofs.rs` file of their module's own folder:
-//! - `scene`: `turned` (a negative size turned positive, the box kept in place), `held_on_path` (a label position held from 0 to 1) and
-//!   `points_box` (the box of up to three points);
-//! - `work`: the identity credit `indexes` takes back, never more than the lookups paid;
-//! - `geom`: the page a square of bounds is fitted to, and where its corners land;
-//! - `model::text`: `kept`, the character `sanitize` keeps in place of each one, for every character;
-//! - `write::order`: the order keys of a scene's elements, which rise to the last element a scene may hold;
-//! - `write::place`: `normal`, the share of a box that an arrow is held at;
-//! - `write::look`: `held`, `opacity` and `alpha`, a transparency as a whole percent and as a byte;
-//! - `write::carrier`: `letters`, each byte of a packed scene as the letters of a JSON text;
-//! - `write::identity`: `seed` and `kept_seed`, a seed from 1 to the largest, drawn or given back.
+//! Harnesses of private functions sit in a `kani_proofs` module beside them, each saying what it proves: `model::images` (`b64`), `paint`
+//! (`radius_on`), `scene` (`turned`, `held_on_path`, `points_box`), `work` (`indexes`), `geom`, `model::text` (`kept`), and `write`'s `order`,
+//! `place` (`normal`), `look` (`held`, `opacity`, `alpha`), `carrier` (`letters`) and `identity` (`seed`, `kept_seed`).
 #[kani::proof]
 fn base64_allocation_bound_never_wraps() {
     let n: usize = kani::any();
@@ -39,7 +28,7 @@ fn charged_counters_never_overflow_or_overspend() {
 fn bounded_source_displacement_maps_to_finite_paper() {
     let delta: f64 = kani::any();
     kani::assume(delta.is_finite() && delta.abs() <= 2_000_000.);
-    let p = crate::geom::page_axis(delta);
+    let p = crate::geom::page_transform::page_axis(delta);
     assert!(p.is_finite());
     assert!(p.abs() < 21000.);
 }

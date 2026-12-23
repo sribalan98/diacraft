@@ -2,7 +2,7 @@
 //!
 //! The properties: nothing panics; a page is refused in words or is a scene that its reader mends nothing of; what it opens as is written as the same elements. No file is read or written.
 //!
-//! The recipe of a run by hand is in `docs/development.md` ("How a target is run by hand"); no corpus is committed.
+//! The recipe of a run by hand is in `docs/testing.md` ("How a target is run by hand"); no corpus is committed.
 #![no_main]
 
 use std::cell::RefCell;

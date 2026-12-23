@@ -1,32 +1,28 @@
 //! The Windows clipboard, through `clipboard-win`'s safe calls.
 //!
-//! Every format is made when the item is written (delayed rendering needs a null `SetClipboardData` and a window answering `WM_RENDERFORMAT`, which this crate
-//! cannot do safely), and the system keeps the data after the program ends. Text is written as UTF-16 with CR LF lines (`CF_UNICODETEXT`, from which the system
-//! makes `CF_TEXT` and `CF_OEMTEXT`), a bitmap as `CF_DIBV5` (from which the system makes `CF_DIB` and `CF_BITMAP`), an EMF as a handle to an enhanced
-//! metafile (`CF_ENHMETAFILE`, from which the system makes `CF_METAFILEPICT`), every other format under its registered name. The handle is made from the
-//! EMF's bytes by the fork's safe `raw::set_enh_metafile` and `raw::set_enh_metafile_with` (`SetEnhMetaFileBits`), which delete it when the clipboard does
-//! not take it and leave it to the system when it does: the bytes never go under number 14 as a block of memory. The clipboard is emptied by the
-//! first format that can be put (`backend::put_formats`), and by no other, so a copy of which nothing can be written leaves what was there. A registered format's block may be longer than the data put
-//! in it: a reader of a format of a program's own finds the data's end itself. The standard formats read from another program besides (`CF_DIB`,
-//! `CF_HDROP`) are blocks of memory too, read as their bytes are. A metafile handle (`CF_ENHMETAFILE`) is not: the bytes of the EMF it holds are copied by the
-//! fork's safe `raw::get_enh_metafile` (`GetEnhMetaFileBits`), which reads no more than the cap and leaves the handle the system's. The change
-//! count is the clipboard's sequence number.
+//! Every format is made when the item is written, since delayed rendering (a null `SetClipboardData` and a window that answers
+//! `WM_RENDERFORMAT`) cannot be done safely, and the system keeps the data after the program ends. Text goes as `CF_UNICODETEXT` with CR LF
+//! lines, a bitmap as `CF_DIBV5` and an EMF as an enhanced metafile handle, `CF_ENHMETAFILE`, and the system makes `CF_TEXT`,
+//! `CF_OEMTEXT`, `CF_DIB`, `CF_BITMAP` and `CF_METAFILEPICT` from them; any other format goes under its registered name. The fork's safe `raw`
+//! calls make the handle from checked bytes (deleting one the clipboard does not take) and read one within the cap (`metafile`). The clipboard
+//! is emptied by the first format that can be put (`backend::put_formats`), so a copy of which nothing can be written leaves what was there.
+//! A registered format's block may be longer than its data: a reader of a program's own format finds the end itself. Other standard formats
+//! read (`CF_DIB`, `CF_HDROP`) are blocks of memory, read as their bytes are. The change count is the clipboard's sequence number.
 
+mod open;
+
+use open::Open;
 use std::num::NonZeroU32;
 use std::time::{Duration, Instant};
 
-use clipboard_win::options::NoClear;
 use clipboard_win::{formats, raw};
 
-use crate::backend::{Board, make_all, put_formats};
-use crate::text::{from_system, to_windows};
+use crate::backend::{make_all, put_formats};
+use crate::text::from_system;
 use crate::{Backend, Capabilities, ClipboardError, Format, Item, MAX_LISTED_FORMATS, Persistence, WindowsData, Written};
 
 /// How long between two tries to open a clipboard another program holds open.
 const HELD_OPEN_PAUSE: Duration = Duration::from_millis(10);
-
-/// What the fork's `raw::get_enh_metafile` says of a metafile larger than the bytes it may read (`ERROR_INSUFFICIENT_BUFFER`).
-const ERROR_INSUFFICIENT_BUFFER: i32 = 122;
 
 /// A client of the Windows clipboard.
 #[derive(Default)]
@@ -93,6 +89,8 @@ impl Backend for Windows {
     fn change_count(&mut self) -> Option<u64> {
         raw::seq_num().map(|n| u64::from(n.get()))
     }
+}
+
 fn failed(why: clipboard_win::ErrorCode) -> ClipboardError {
     ClipboardError::Failed(format!("{why}"))
 }
@@ -136,16 +134,17 @@ fn listed_name(id: u32) -> String {
     }
 }
 
-struct Open;
-                if empty { raw::set_enh_metafile(bytes) } else { raw::set_enh_metafile_with(bytes, NoClear) }.map_err(failed)
-/// The bytes of the enhanced metafile the open clipboard holds a handle to, at most `cap`: copied out of the handle, which stays the system's.
+/// The bytes of the enhanced metafile the open clipboard holds a handle to, at most `cap`: its size is asked first, then the bytes are copied out of the
+/// handle, which stays the system's. A metafile whose size cannot be told is not read, so that nothing is read without the cap.
 fn metafile(cap: usize) -> Result<Vec<u8>, ClipboardError> {
-    let mut data = Vec::new();
-    match raw::get_enh_metafile(&mut data, cap) {
-        Ok(_) => Ok(data),
-        Err(why) if why.raw_code() == ERROR_INSUFFICIENT_BUFFER => Err(ClipboardError::TooLarge { limit: cap }),
-        Err(why) => Err(failed(why)),
+    let Some(size) = raw::size_enh_metafile() else {
+        return Err(failed(clipboard_win::ErrorCode::last_system()));
+    };
+    if size.get() > cap {
+        return Err(ClipboardError::TooLarge { limit: cap });
     }
-}
-
+    let mut data = Vec::new();
+    raw::get_enh_metafile(&mut data).map_err(failed)?;
+    // No other program can change the clipboard while it is open; what was read is held to the cap all the same.
+    if data.len() > cap { Err(ClipboardError::TooLarge { limit: cap }) } else { Ok(data) }
 }

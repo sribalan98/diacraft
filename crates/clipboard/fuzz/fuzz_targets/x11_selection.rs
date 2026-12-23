@@ -3,7 +3,7 @@
 //! The properties: nothing panics; every operation ends (the server's events run out); a read gives at most its cap and a listing at most 256 names; no piece
 //! larger than the server takes is put in a property; text in the systems' forms keeps its lines and holds no NUL or lone CR.
 //!
-//! The recipe of a run by hand is in `docs/development.md` ("How a target is run by hand"); no corpus is committed.
+//! The recipe of a run by hand is in `docs/testing.md` ("How a target is run by hand"); no corpus is committed.
 #![no_main]
 
 use libfuzzer_sys::fuzz_target;

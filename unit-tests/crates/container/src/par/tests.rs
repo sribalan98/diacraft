@@ -1,18 +1,33 @@
+use super::*;
+use crate::fault;
+use std::sync::{Arc, Condvar, Mutex};
+
+/// A gate a thread of a test waits at until the test opens it.
+pub(super) struct Gate {
+    open: Mutex<bool>,
+    signal: Condvar,
 }
 
 /// Opens its gates when it is dropped, so that a test that fails with threads at a gate ends instead of waiting to join them.
+pub(super) struct OpenAll(pub(super) Vec<Arc<Gate>>);
+
+impl Gate {
+    pub(super) fn new() -> Arc<Gate> {
         Arc::new(Gate { open: Mutex::new(false), signal: Condvar::new() })
     }
 
+    pub(super) fn wait(&self) {
         let mut open = self.open.lock().unwrap_or_else(PoisonError::into_inner);
         while !*open {
             open = self.signal.wait(open).unwrap_or_else(PoisonError::into_inner);
         }
     }
 
+    pub(super) fn open(&self) {
         *self.open.lock().unwrap_or_else(PoisonError::into_inner) = true;
         self.signal.notify_all();
     }
+}
 
 impl Drop for OpenAll {
     fn drop(&mut self) {
@@ -38,6 +53,10 @@ fn the_count_is_the_setting_when_it_is_a_whole_number_held_to_the_range_and_else
     assert_eq!(from_setting(None, 1), 1, "a core is left for the window, and at least one is had");
     assert_eq!(from_setting(None, 0), 1);
     assert_eq!(from_setting(None, 500), MAX_THREADS);
+    assert_eq!(from_setting(Some(" 7 "), 32), 7);
+    assert_eq!(from_setting(Some("9999"), 32), MAX_THREADS);
+    assert_eq!(from_setting(Some("many"), 4), 3, "text that is not a number is not an override");
+    assert_eq!(from_setting(Some("-2"), 4), 3);
 }
 
 #[test]
@@ -77,6 +96,8 @@ fn results_come_in_the_order_the_tasks_were_given_at_any_number_of_workers() {
         assert_eq!(all(workers, 40), expected, "{workers} workers");
     }
 }
+
+#[test]
 fn try_take_never_waits_and_gives_only_the_oldest_when_it_is_made() {
     lane(2, |lane: &Lane<'_, '_, u32>| {
         assert!(lane.try_take().is_none(), "nothing given");
@@ -117,6 +138,7 @@ fn a_worker_the_system_is_slow_to_start_is_counted_free_and_no_other_is_started_
             }
         })
     };
+    let out = lane_with(31, Starter(fault::Hold(Some(hold))), |lane: &Lane<'_, '_, u32>| {
         let _open = OpenAll(vec![Arc::clone(&held), Arc::clone(&first), Arc::clone(&second), Arc::clone(&running)]);
         let (gate, started) = (Arc::clone(&first), Arc::clone(&running));
         lane.submit(1, move || {
@@ -165,4 +187,3 @@ fn run_ordered_gives_every_result_in_order_and_a_panic_in_its_place() {
         }
     }
 }
-

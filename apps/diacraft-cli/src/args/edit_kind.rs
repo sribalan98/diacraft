@@ -1,3 +1,5 @@
+//! The salted edits of `roundtrip --via diacraft --edit` (plan ruling NP13).
+
 /// The salted edits of `roundtrip --via diacraft --edit` (plan ruling NP13). Each acts on the first shape of the first page that has one, as `--move` picks it, and each has one
 /// command and fixed numbers, so that the same file gets the same edit on every run and every machine.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -34,4 +36,3 @@ impl EditKind {
         EditKind::ALL.into_iter().find(|kind| kind.word() == word)
     }
 }
-

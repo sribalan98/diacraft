@@ -1,16 +1,15 @@
 //! A refusal is not an abort (done-criterion D3): the content check's claim that what is past a limit is an error in words, and not a crash, run in a
-//! child process under `ulimit -v 3000000` (an address space of 2.86 GiB). The pattern is `crates/container/tests/it/canon_memory.rs`: the child is
+//! child process under `ulimit -v 3000000` (an address space of 2.86 GiB). The pattern is `integration-tests/crates/container/it/canon/canon_memory.rs`: the child is
 //! `#[ignore]` and does the work, and each parent runs it with one scenario and reads what it printed.
 //!
 //! These are the inputs of the flat path, which builds a tree for each side: a picture named again and again, a picture of text past what one side may
 //! inline, and a flat file or a part at the item limit.
 
-use std::process::Command;
-
 use diacraft_odg::{Limits, compare_content};
+use diacraft_testkit_base::cost;
 
-use crate::drawing::Drawing;
-use crate::flat::{Flat, frame, picture};
+use crate::package::flat::{Flat, frame, picture};
+use crate::support::drawing::Drawing;
 
 const SCENARIO: &str = "ODG_CANON_MEMORY_SCENARIO";
 
@@ -72,7 +71,7 @@ fn child() {
         }
         // One declaration of a 900 KB address and 100,000 children that use it: 90 GB of copies if each child were given it, which is refused at the 75th.
         "address_used_by_many_children" => {
-            let (flat, pkg) = crate::canon_hostile::declaring(1, 100_000, &"x".repeat(900_000), 1);
+            let (flat, pkg) = crate::compare::canon_hostile::declaring(1, 100_000, &"x".repeat(900_000), 1);
             println!("\nRESULT {}", class_of(&flat, &pkg));
         }
         // Two parts of 1.1 million items each: each is under the 2 million the parts may hold together (and under the 6 million of one part), and the two are over 2 million.
@@ -104,25 +103,13 @@ fn child() {
     }
 }
 
-/// Runs the child's `scenario` under `ulimit -v limit_kib`: whether it ended well, and what it printed.
-fn run_child(scenario: &str, limit_kib: u64) -> (bool, String) {
-    let exe = std::env::current_exe().expect("the path of this test binary");
-    let script = format!("ulimit -v {limit_kib} && exec \"$0\" --exact canon_memory::child --ignored --nocapture --test-threads=1");
-    let out = Command::new("/bin/sh").arg("-c").arg(script).arg(exe).env(SCENARIO, scenario).output().expect("run /bin/sh");
-    let (stdout, stderr) = (String::from_utf8_lossy(&out.stdout).into_owned(), String::from_utf8_lossy(&out.stderr).into_owned());
-    if !out.status.success() {
-        eprintln!("child `{scenario}` under {limit_kib} KiB ended with {:?}\nstdout:\n{stdout}\nstderr:\n{stderr}", out.status);
-    }
-    (out.status.success(), stdout)
-}
-
 fn result_line(stdout: &str) -> String {
     stdout.lines().find(|l| l.starts_with("RESULT")).unwrap_or("no RESULT line").to_owned()
 }
 
 #[track_caller]
 fn refused(scenario: &str, class: &str) {
-    let (ended_well, stdout) = run_child(scenario, 3_000_000);
+    let (ended_well, stdout) = cost::run_child("compare::canon_memory::child", SCENARIO, scenario, 3_000_000);
     assert!(ended_well, "the child aborted, or its assertion failed: {stdout}");
     assert_eq!(result_line(&stdout), format!("RESULT {class}"));
 }

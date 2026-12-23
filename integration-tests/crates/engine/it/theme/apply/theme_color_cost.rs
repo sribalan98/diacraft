@@ -7,11 +7,11 @@ use diacraft_engine::Session;
 use diacraft_engine::theme::MAX_PREVIEW_SHAPES;
 use serde_json::{Value, json};
 
-use crate::edit_cost::{CONNECTORS, big_page, steps_of_the_whole_page};
+use crate::draw::shapes::edit_cost::{CONNECTORS, big_page, steps_of_the_whole_page};
 use crate::{check_session, run, snapshot};
 
 /// The most shape ids a command takes (`cmd/params.rs`).
-const MAX_IDS: usize = 4_096;
+const MAX_IDS: usize = diacraft_engine::draw::MAX_SHAPES_NAMED;
 
 fn counted(s: &mut Session, id: &str, params: Value) -> (Value, u64, u64) {
     diacraft_calc::work::reset();
@@ -81,7 +81,7 @@ fn page_of(n: usize) -> Session {
         let page = Arc::make_mut(doc.pages.get_mut(0).unwrap());
         let mut shapes: Vec<Arc<diacraft_doc::Shape>> = page.shapes.iter().cloned().collect();
         let model = Arc::clone(&shapes[0]);
-        for k in 1..n as u32 {
+        for k in 1..u32::try_from(n).unwrap() {
             let mut shape = (*model).clone();
             shape.id = 100 + k;
             shapes.push(Arc::new(shape));
@@ -167,7 +167,7 @@ fn themed_page_of(n: usize, grouped: bool) -> (Session, Vec<u32>) {
         let page = Arc::make_mut(doc.pages.get_mut(0).unwrap());
         let mut shapes: Vec<Arc<diacraft_doc::Shape>> = page.shapes.iter().cloned().collect();
         let model = Arc::clone(&shapes[0]);
-        let copies: Vec<Arc<diacraft_doc::Shape>> = (1..n as u32)
+        let copies: Vec<Arc<diacraft_doc::Shape>> = (1..u32::try_from(n).unwrap())
             .map(|k| {
                 let mut shape = (*model).clone();
                 shape.id = 100 + k;
@@ -200,7 +200,7 @@ fn followed(s: &mut Session, id: &str, params: Value) -> (u64, u64, diacraft_eng
 
 #[test]
 fn a_theme_colour_on_a_selection_follows_the_theme_in_one_pass_and_costs_what_a_plain_colour_does_by_a_small_constant() {
-    // A page of 100,000 shapes, 4,096 of them named (the most a command takes).
+    // A page of 100,000 shapes, 5,000 of them named (the most a command takes).
     let (mut s, ids) = themed_page_of(100_000, false);
     let chosen: Vec<u32> = ids[..MAX_IDS].to_vec();
     let (plain_commits, plain_steps, plain) = followed(&mut s, "shape.format", json!({"ids": chosen, "fill": "#336699", "line": "#112233"}));
@@ -246,7 +246,7 @@ fn a_theme_colour_on_a_group_of_more_shapes_than_the_cap_is_refused_in_words_bef
     }
     // A plain colour on the same group is not held to the cap of a colour of the theme.
     run(&mut s, "shape.format", json!({"ids": [50], "fill": "#336699"}));
-    // A group of 100,000 members: past the cap of the shapes a command formats at all, the old refusal, in words.
+    // A group of 100,000 members: past the cap of the shapes a command formats at all, a refusal in words.
     let (mut big, _) = themed_page_of(100_001, true);
     let e = big.execute("shape.format", &json!({"ids": [50], "fill": "theme:accent2"})).unwrap_err().to_string();
     assert!(e.contains("more than"), "{e}");
@@ -271,7 +271,7 @@ fn spread(ids: &[u32], count: usize) -> Vec<u32> {
 
 #[test]
 fn the_shapes_a_command_names_are_found_in_one_walk_of_the_page_and_not_one_walk_each() {
-    // A themed page of 30,000 shapes and the 4,096 ids a command takes, spread over all of it. Found one by one by `find_shape`, each costs about half the page, and the commands
+    // A themed page of 30,000 shapes and the 5,000 ids a command takes, spread over all of it. Found one by one by `find_shape`, each costs about half the page, and the commands
     // below did it three times over (the page the ids are on, the shapes to format, and each shape made to follow the theme): about 180 million visits.
     let (mut s, ids) = themed_page_of(30_000, false);
     let chosen = spread(&ids, MAX_IDS);

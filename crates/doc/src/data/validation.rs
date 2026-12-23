@@ -1,22 +1,18 @@
 //! The validation of a document: the rule sets a drawing is checked against, and the issues the last check raised.
 //!
-//! The VSDX validation part is a `Validation` root with `ValidationProperties` (`LastValidated`, `ShowIgnored`), `RuleSets` (each
-//! `RuleSet` with `ID`, `Name`, `NameU`, `Description`, `Enabled`, an optional `RuleSetFlags` with `Hidden`, and its `Rule` elements with `ID`, `NameU`, `Category`, `Description`,
-//! `RuleTarget`, `Ignored`, a `RuleFilter` and a `RuleTest`) and `Issues` (each `Issue` with `ID`, `Ignored`, an `IssueTarget` with `PageID` and `ShapeID`, and a `RuleInfo` with `RuleSetID`
-//! and `RuleID`). What each is for. This is that part as data: every attribute and element the model has no field for stays in the
-//! `kept` of the record it was on (a record is the root, a rule set, a rule or an issue: the three small elements of the part that carry no more than a few attributes are refused in
-//! words when they hold more, and the part then stays bytes), and nothing here parses or checks an expression (the engine does that).
-//!
-//! **The model.** [`Validation`] is one value a document holds behind an `Arc` ([`crate::Document::validation`]): a clone takes one count, and an edit copies the one rule set or issue
-//! it changes. The caps are project rules (no spec gives them): [`MAX_RULE_SETS`], [`MAX_RULES`], [`MAX_ISSUES`], [`MAX_EXPRESSION_BYTES`] and [`MAX_VALIDATION_TEXT_BYTES`]. They hold at each door:
-//! [`Validation::check`] is the one a file enters by (the readers of the three formats), and [`Validation::import_rule_set`] and [`Validation::add_issue`] are the engine's.
-//!
-//! **New ids** are one more than the highest in use ([`Validation::next_rule_set_id`], [`Validation::next_issue_id`]).
+//! This is the VSDX validation part as data, and says what each
+//! element is for. Every attribute and element the model has no field for stays in the `kept` of the record it was on (the root, a rule set, a rule
+//! or an issue). The part's three small elements that carry no more than a few attributes are refused in words when they hold more, and the part then
+//! stays bytes. Nothing here parses or checks an expression: the engine does.
 
-use std::collections::HashSet;
+mod rule_set;
+
+pub use rule_set::RuleSet;
+
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use crate::package::Kept;
+use crate::parts::package::Kept;
 
 /// Most rule sets a document holds: 1,000. A project rule: a real drawing holds one to four.
 pub const MAX_RULE_SETS: usize = 1_000;
@@ -107,7 +103,13 @@ pub struct Issue {
     pub kept: Kept,
 }
 
-/// The validation of a document: see the module documentation.
+/// The validation of a document: its properties, rule sets and issues.
+///
+/// A document holds it behind an `Arc` ([`crate::Document::validation`]): a clone takes one count, and an edit copies the one rule set or issue it
+/// changes. The caps are project rules (no spec gives them): [`MAX_RULE_SETS`], [`MAX_RULES`], [`MAX_ISSUES`], [`MAX_EXPRESSION_BYTES`] and
+/// [`MAX_VALIDATION_TEXT_BYTES`]. They hold at each door: [`Validation::check`] is the one a file enters by (the readers of the three formats), and
+/// [`Validation::import_rule_set`] is the engine's. New ids are one more than the highest in use (`next_rule_set_id`,
+/// [`Validation::next_issue_id`]).
 #[derive(Clone, Debug, Default)]
 pub struct Validation {
     /// The name of the package part the validation was read from, as the package gave it: **the one part a save into that package rewrites** (a relationship alone leads wherever a file says).
@@ -134,19 +136,9 @@ impl Validation {
         self.properties.is_none() && self.rule_sets.is_empty() && self.issues.is_empty() && self.kept == Kept::default()
     }
 
-    /// How many rules, all sets together.
-    pub fn rule_count(&self) -> usize {
-        self.rule_sets.iter().map(|s| s.rules.len()).sum()
-    }
-
     /// The rule set with `id`.
     pub fn rule_set(&self, id: u32) -> Option<&Arc<RuleSet>> {
         self.rule_sets.iter().find(|s| s.id == id)
-    }
-
-    /// The rule set whose `NameU` is `name_u`, matched exactly.
-    pub fn rule_set_named(&self, name_u: &str) -> Option<&Arc<RuleSet>> {
-        self.rule_sets.iter().find(|s| &*s.name_u == name_u)
     }
 
     /// The rule `rule` of the set `set`.
@@ -178,7 +170,7 @@ impl Validation {
     ///
     /// # Errors
     /// [`ValidationError::IdsExhausted`] when the highest is `u32::MAX`.
-    pub fn next_rule_set_id(&self) -> Result<u32, ValidationError> {
+    pub(crate) fn next_rule_set_id(&self) -> Result<u32, ValidationError> {
         self.rule_sets.iter().map(|s| s.id).max().map_or(Ok(1), |m| m.checked_add(1).ok_or(ValidationError::IdsExhausted))
     }
 
@@ -246,10 +238,13 @@ impl Validation {
     /// A cap passed or no id left.
     pub fn import_rule_set(&mut self, mut set: RuleSet) -> Result<u32, ValidationError> {
         let at = self.rule_sets.iter().position(|s| s.name_u == set.name_u);
-        let id = match at.and_then(|i| self.rule_sets.get(i)) {
+        let old = at.and_then(|i| self.rule_sets.get(i));
+        let id = match old {
             Some(old) => old.id,
             None => self.next_rule_set_id()?,
         };
+        let old_names: HashMap<u32, Arc<str>> =
+            old.map(|old| old.rules.iter().map(|rule| (rule.id, Arc::clone(&rule.name_u))).collect()).unwrap_or_default();
         set.id = id;
         for (place, rule) in set.rules.iter_mut().enumerate() {
             rule.id = u32::try_from(place).ok().and_then(|p| p.checked_add(1)).ok_or(ValidationError::IdsExhausted)?;
@@ -257,11 +252,22 @@ impl Validation {
         let mut next = self.clone();
         match at {
             Some(i) => {
+                let new_ids: HashMap<Arc<str>, u32> = set.rules.iter().map(|rule| (Arc::clone(&rule.name_u), rule.id)).collect();
                 if let Some(slot) = next.rule_sets.get_mut(i) {
                     *slot = Arc::new(set);
                 }
-                let kept: Vec<Arc<Issue>> =
-                    next.issues.iter().filter(|issue| issue.rule_set != id || next.rule(id, issue.rule).is_some()).cloned().collect();
+                let mut kept = Vec::with_capacity(next.issues.len());
+                for issue in &next.issues {
+                    if issue.rule_set != id {
+                        kept.push(Arc::clone(issue));
+                    } else if let Some(name_u) = old_names.get(&issue.rule)
+                        && let Some(&rule) = new_ids.get(name_u)
+                    {
+                        let mut moved = (**issue).clone();
+                        moved.rule = rule;
+                        kept.push(Arc::new(moved));
+                    }
+                }
                 next.issues = kept;
             }
             None => next.rule_sets.push(Arc::new(set)),
@@ -270,6 +276,7 @@ impl Validation {
         *self = next;
         Ok(id)
     }
+}
 
 impl PartialEq for Validation {
     fn eq(&self, other: &Validation) -> bool {
@@ -282,9 +289,16 @@ impl Eq for Validation {}
 
 /// The bytes of text a rule set and its rules hold.
 fn set_bytes(set: &RuleSet) -> u64 {
-    let own = set.name.len() + set.name_u.len() + set.description.len();
-    let rules: usize = set.rules.iter().map(|r| r.name_u.len() + r.category.len() + r.description.len() + r.filter.len() + r.test.len()).sum();
-    (own as u64).saturating_add(rules as u64)
+    let mut total = 0_u64;
+    for len in [set.name.len(), set.name_u.len(), set.description.len()] {
+        total = total.saturating_add(len as u64);
+    }
+    for rule in &set.rules {
+        for len in [rule.name_u.len(), rule.category.len(), rule.description.len(), rule.filter.len(), rule.test.len()] {
+            total = total.saturating_add(len as u64);
+        }
+    }
+    total
 }
 
 /// Whether one text is within the cap of a single text.
@@ -292,8 +306,6 @@ fn within(text: &str) -> bool {
     text.len() <= MAX_EXPRESSION_BYTES
 }
 
-}
-
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../unit-tests/crates/doc/src/data/validation/tests.rs"]
+mod tests;

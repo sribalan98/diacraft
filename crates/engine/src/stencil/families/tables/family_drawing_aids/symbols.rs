@@ -7,7 +7,8 @@
 use super::build::Figure;
 use super::looks;
 use super::spec::Extra;
-use crate::stencil::family_general::figure::Facts;
+use crate::stencil::family_engineering_process::kit::paths;
+use crate::stencil::family_general::figure::{Facts, enclosed, inked};
 use crate::stencil::{MasterSpec, Units};
 
 /// DiaCraft's rounded square sign frame.
@@ -16,7 +17,7 @@ const FRAME: &str =
 
 /// The glyphs inside the frame, in drawing words (shares of the box, y up).
 const GLYPHS: [(&str, &str); 34] = [
-    ("zone", "S 0.08 0 0.92 0 1 0.08 1 0.92 0.92 1 0.08 1 0 0.92 0 0.08; ~R 0.15 0.15 0.85 0.85"),
+    ("zone", ZONE),
     ("no-sign", "~C 0.5 0.5 0.48; ~C 0.5 0.5 0.4; M 0.22 0.78 L 0.78 0.22"),
     ("no-smoking", "~C 0.5 0.5 0.48; M 0.22 0.78 L 0.78 0.22; ~R 0.2 0.44 0.68 0.52; ~R 0.7 0.44 0.78 0.52; M 0.74 0.56 A 0.74 0.7 0.78 0.63"),
     ("warning-sign", "~G 0.5 0.98 0.98 0.04 0.02 0.04; ~G 0.5 0.86 0.88 0.1 0.12 0.1; M 0.5 0.66 L 0.5 0.32; M 0.5 0.22 L 0.5 0.17"),
@@ -103,9 +104,27 @@ const UNFRAMED: [&str; 14] = [
     "lightning",
 ];
 
+/// The outline of the Zone.
+const ZONE: &str = "G 0.08 0 0.92 0 1 0.08 1 0.92 0.92 1 0.08 1 0 0.92 0 0.08";
+/// The empty middle of the Zone.
+const ZONE_MIDDLE: &str = "~R 0.15 0.15 0.85 0.85";
+
+/// The Zone, a thick frame with an empty middle (M18): its own line is off, so the frame is the member "Figure", filled between the outline and the middle.
+fn zone(facts: &Facts, fig: &mut Figure) {
+    looks::words(fig, "^R 0 0 1 1");
+    let (width, height) = facts.metric_mm;
+    let aspect = width / height;
+    let ring = [paths(ZONE, aspect), paths(ZONE_MIDDLE, aspect)].concat();
+    fig.pen.member(inked("Figure", enclosed(&ring, (width / 25.4, height / 25.4))));
+}
+
 /// Draws a master of the stencil.
 pub(super) fn draw(spec: &MasterSpec, facts: &'static Facts, _extra: &'static Extra, _units: Units, fig: &mut Figure) {
     let short = spec.id.split('.').nth(1).unwrap_or("");
+    if short == "zone" {
+        zone(facts, fig);
+        return;
+    }
     let Some((_, glyph)) = GLYPHS.iter().find(|(id, _)| *id == short) else {
         looks::plain(facts, fig);
         return;

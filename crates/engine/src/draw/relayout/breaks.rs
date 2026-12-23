@@ -1,22 +1,24 @@
-//! Page breaks: where the drawing passes the printer paper (View, Show, Page Breaks; Home, Arrange, Position, Move off Page Breaks).
+//! Page breaks: where the drawing passes the printer paper (View, Show, Page Breaks; Move off Page Breaks; `docs/commands/diagrams.md` "Page
+//! breaks").
 //!
-//! The "a dashed line marks the border between tiles, each of which is the part of the drawing that prints on one sheet". The
-//! breaks are the borders between the sheets a print of the page takes: the tiles `diacraft_render::print::plan_page` works out from the page's `Print Properties` cells (the
-//! paper, the way it is held, the margins, the print scale, the centring), the same tiles Print Preview and Print use, so what the window marks is what the printer is given. A
-//! page that is one sheet has none. [`page_breaks`] gives the places along x and along y of the lines, **in drawing units** (the places of the page's cells).
-//!
-//! The reading is ours: "it moves any shape that crosses a printed page break off it". [`move_off_breaks`] moves each shape
-//! of the scope that a break runs across to the side of the break it is nearer, along that axis only, until the break is [`BREAK_MARGIN_INCHES`] away from it, so a shape
-//! stays on one sheet. A shape too large for one sheet cannot be moved off and is counted in [`MovedOff::too_large`] and left. Shapes on a locked layer are left, and listed.
+//! The breaks are where the next sheet of a print of the page begins: the tiles
+//! `diacraft_render::print::plan_page` makes of the page's `Print Properties` cells, as Print Preview and Print do. Neighbours share a band as wide
+//! as both margins, so a line stands at the start of the later sheet's strip. [`page_breaks`] gives their places in
+//! drawing units. The reading is ours. [`move_off_breaks`] moves each shape a break runs
+//! across to the side it is nearer, along that axis, until the break is [`BREAK_MARGIN_INCHES`] away. A shape too large for one sheet
+//! ([`MovedOff::too_large`]) and one on a locked layer are left.
 
-use diacraft_doc::Document;
+use diacraft_doc::{CellAddr, CellEdit, Document, SheetRef, Value};
 
+use super::Problem;
+use super::moving::carry_out;
 use super::scope::{self, Piece};
-use super::{Problem, carry_out};
+use crate::draw::page::written::write_and_settle;
 use crate::draw::route::P;
+use crate::stencil::number_text;
 
 /// How far from a break a shape is put when it is moved off it, in paper inches.
-pub const BREAK_MARGIN_INCHES: f64 = 0.05;
+pub(crate) const BREAK_MARGIN_INCHES: f64 = 0.05;
 
 /// The tolerance of "the break runs across the shape": a shape whose edge is this near a break only touches it, in drawing units.
 pub(crate) const TOUCH: f64 = 1.0e-6;
@@ -33,7 +35,6 @@ pub struct Breaks {
     pub y_span: (f64, f64),
 }
 
-/// Where the breaks of page `page` fall. `Err` in words for a page that cannot be printed as it is (it has no size, its margins leave no printable area, or it needs more
 /// What [`move_off_breaks`] did.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct MovedOff {
@@ -45,12 +46,25 @@ pub struct MovedOff {
     pub too_large: usize,
     /// The shapes on a locked layer that were left (the first of them).
     pub locked: Vec<u32>,
+    /// The containers on a locked layer that were passed over.
+    pub passed: Vec<u32>,
     /// How many shapes named are inside a group, and so are left to it.
     pub inside_groups: usize,
     /// Whether the document changed.
     pub changed: bool,
 }
 
+/// Sets the page's `AvoidPageBreaks` to `on` and works out in the same edit what reads it. → whether it changed: a page that holds the value already is written nothing.
+pub fn set_avoid_page_breaks(doc: &mut Document, page: u32, on: bool) -> Result<bool, Problem> {
+    if super::current(doc, page)?.avoid_page_breaks == on {
+        return Ok(false);
+    }
+    let edit = CellEdit::Value(Value::from_text(&number_text(f64::from(u8::from(on)))));
+    write_and_settle(doc, page, vec![(SheetRef::Page(page), CellAddr::direct("AvoidPageBreaks"), edit)])?;
+    Ok(true)
+}
+
+/// Where the breaks of page `page` fall. `Err` in words for a page that cannot be printed as it is (it has no size, its margins leave no room on a sheet, or it needs more
 /// sheets than a print takes): a window draws no break for it.
 pub fn page_breaks(doc: &Document, page: u32) -> Result<Breaks, Problem> {
     let plan = diacraft_render::print::plan_page(doc, page).map_err(|e| Problem::failed(e.to_string()))?;
@@ -105,7 +119,7 @@ pub fn move_off_breaks(doc: &mut Document, page: u32, ids: Option<&[u32]>) -> Re
         }
     }
     out.moved = paths.len();
-    carry_out(doc, page, &before, &paths, &[], false)?;
+    out.passed = carry_out(doc, page, &before, &paths, &[], false)?;
     out.changed = *doc != before;
     Ok(out)
 }
@@ -122,7 +136,9 @@ pub(super) fn has_breaks(b: &Breaks) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#[path = "../../../../../unit-tests/crates/engine/src/draw/relayout/breaks/tests.rs"]
+mod tests;
 
-}
+#[cfg(kani)]
+#[path = "../../../../../kani-tests/crates/engine/src/draw/relayout/breaks/kani_proofs.rs"]
+mod kani_proofs;

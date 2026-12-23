@@ -154,5 +154,5 @@ pub(crate) fn fits(marker: &Shape, above: usize) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../unit-tests/crates/odg/src/delmarkers/tests.rs"]
+mod tests;

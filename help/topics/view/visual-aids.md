@@ -9,7 +9,8 @@ As you drag a shape, DiaCraft can pull it to the grid, to guides and to other sh
 
 ## The boxes {#boxes}
 
-- [Dynamic Grid](ctl:DynamicGrid): a shape you drag lines up with the edges and middles of the shapes near it, with the page's margins, and with the gap the shapes next to it already keep. Inside a container it also lines up with the container's margins and middles: a shape you bring in stops a margin from each side and from the heading, or on a middle line, and a dashed line shows across the container's whole height or width.
+- [Dynamic Grid](ctl:DynamicGrid): a shape you drag lines up with the edges and middles of the shapes near it. It also lines up with the page's margins, and with the gap the shapes next to it already keep.
+- Inside a container, Dynamic Grid also lines up with the container's margins and middles. A shape you bring in stops a margin from each side and from the heading, or on a middle line. A dashed line shows across the container's whole height or width.
 - [AutoConnect](ctl:AutoConnect): blue arrows appear round a shape when the pointer rests on it. Click an arrow to join the shape to its nearest neighbour that way, or to a copy of it. See [AutoConnect](#autoconnect) below.
 - [Connection Points](ctl:ConnectionPoints): marks the connection points of the shapes in view with every tool. With the box off, they show only while you draw or drag a connector.
 - [Snap](ctl:SnapToggle): the switch for all snapping. With it off, a drag goes where the pointer goes.
@@ -36,4 +37,6 @@ The box is greyed while [Enable AutoConnect](cmd:window.enableAutoConnect) is of
 
 ## Snap & Glue {#snap-and-glue}
 
-The arrow at the lower right of the group, [Snap & Glue](ctl:SnapAndGlueDialog), opens a dialog with the finer choices: what shapes snap to (the grid, the ruler, guides, handles, vertices, connection points, outlines and more), what connector ends glue to, the shape extension lines, and how strongly each kind of target pulls. Its choices are kept with the drawing in the same way.
+The arrow at the lower right of the group, [Snap & Glue](ctl:SnapAndGlueDialog), opens a dialog with the finer choices. It sets what shapes snap to, such as the grid, the ruler, guides, handles, vertices, connection points and outlines. It also sets what connector ends glue to, the shape extension lines, and how strongly each kind of target pulls.
+
+Its choices are kept with the drawing in the same way.

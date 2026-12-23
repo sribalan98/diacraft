@@ -1,3 +1,7 @@
+use diacraft_container::xml::parse;
+
+use super::*;
+use crate::names::Names;
 
 #[test]
 fn a_prefix_stands_for_the_innermost_declaration_and_comes_back_after_it() {
@@ -13,3 +17,4 @@ fn a_prefix_stands_for_the_innermost_declaration_and_comes_back_after_it() {
     }
     assert_eq!(names.binding("a"), Some(MODEL));
     assert_eq!(names.binding(""), None);
+}

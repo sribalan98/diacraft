@@ -1,6 +1,5 @@
 //! Icons for Kubernetes inside: which icon each master draws, the members the finisher writes and the caps they keep. The spec's own numbers are checked
-//! through the commands in `tests/it/kubernetes_icons.rs`.
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+//! through the commands in `integration-tests/crates/engine/it/stencil/families/kubernetes_icons.rs`.
 
 use std::collections::BTreeSet;
 

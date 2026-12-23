@@ -7,10 +7,10 @@ use diacraft_doc::data_sets::{
     LinkRule, LinkTarget, ReadOnly, RecordMarkup, Row, SetsRecord, Settings, Sort, Source, SourceKind, WindowState,
 };
 use diacraft_doc::{Document, Passthrough, RawAttrs, RawElement, RawNode};
-use diacraft_sheetxml::model::{pack_cells, unpack_cells};
+use diacraft_sheetxml::model::{DecodeNote, pack_cells, unpack_cells};
 use proptest::prelude::*;
 
-use super::model_util::{pack, round_trip};
+use crate::model::model_util::{pack, round_trip, unpack};
 
 fn element(name: &str) -> RawNode {
     RawNode::Element(RawElement { name: Arc::from(name), attrs: RawAttrs::from_pairs([("A", "1")]), children: Vec::new() })
@@ -74,7 +74,7 @@ fn full(id: u32, read_only: Option<ReadOnly>) -> DataSet {
         headers: false,
         delimiter: Some('\t'),
         encoding: Some(Arc::from("utf-16")),
-        columns_kept: Some(Vec::new()),
+        columns_kept: Some(if read_only.is_none() { vec![Arc::from("ID")] } else { Vec::new() }),
         rows_left_out: vec![vec![Arc::from("a\tb"), Arc::from("")]],
     };
     let record = FileRecord {
@@ -180,6 +180,39 @@ fn a_column_with_an_empty_label_and_a_source_with_an_empty_path_come_back() {
 }
 
 #[test]
+fn an_attribute_no_build_knows_on_an_element_of_a_data_set_is_counted_among_what_the_read_dropped() {
+    let mut packed = pack(&drawing());
+    let text = String::from_utf8(packed.document.clone()).unwrap();
+    let elements = [
+        "data-connections",
+        "data-connection",
+        "data-sort",
+        "data-source",
+        "data-kept",
+        "data-left-out",
+        "data-columns",
+        "data-column",
+        "data-row",
+        "data-link",
+        "data-conflict",
+        "data-rule",
+        "data-markup",
+    ];
+    let mut silent = Vec::new();
+    for name in elements {
+        let tag = format!("<diacraft:{name}");
+        let at = text.match_indices(&tag).map(|(at, _)| at + tag.len()).find(|&end| text[end..].starts_with([' ', '>', '/']));
+        let at = at.unwrap_or_else(|| panic!("no {name} in the part"));
+        packed.document = format!("{} future=\"1\"{}", &text[..at], &text[at..]).into_bytes();
+        let (_, notes) = unpack(&packed).unwrap();
+        if notes != [DecodeNote::Unknown { count: 1 }] {
+            silent.push((name, notes));
+        }
+    }
+    assert!(silent.is_empty(), "dropped with no count: {silent:?}");
+}
+
+#[test]
 fn a_drawing_with_no_data_set_writes_no_data_sets_element() {
     let packed = pack(&Document::new_blank());
     assert!(!String::from_utf8(packed.document).unwrap().contains("data-recordsets"));
@@ -193,6 +226,19 @@ fn a_drawing_whose_data_sets_are_all_removed_keeps_the_next_number() {
     }
     Arc::make_mut(&mut doc.data_sets).set_file_record(None);
     assert_eq!(round_trip(&doc).data_sets.next_id(), 9);
+}
+
+#[test]
+fn a_drawing_that_keeps_more_unused_connections_than_it_may_hold_data_sets_comes_back() {
+    // The VSDX reader keeps up to 1,024 data connections, and those no data set names stay in the drawing's record: what the encoder writes, the decoder must read.
+    let mut doc = drawing();
+    let sets = Arc::make_mut(&mut doc.data_sets);
+    let mut record = sets.file_record().cloned().unwrap();
+    record.unused_connections = (100..165).map(connection).collect();
+    sets.set_file_record(Some(record));
+    let back = unpack(&pack(&doc));
+    assert!(back.is_ok(), "a drawing with 65 unused connections does not read back: {:?}", back.as_ref().err());
+    assert_eq!(back.unwrap().0.data_sets, doc.data_sets);
 }
 
 #[test]

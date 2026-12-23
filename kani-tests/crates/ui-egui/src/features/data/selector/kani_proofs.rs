@@ -62,6 +62,7 @@ texts! {
     address_reads_every_ascii_text_of_five_characters: 5,
     address_reads_every_ascii_text_of_six_characters: 6,
 }
+
 /// A whole or half point within 32,768 points of the screen's origin, where the grid's scrolled area may put its corner (the grid is 3,788 by 20,020 points): every sum and
 /// difference of the presses below is then exact.
 fn half_point() -> f32 {
@@ -130,4 +131,3 @@ fn address_by_bytes(text: &[u8]) -> Option<(usize, usize)> {
     let row = digits.iter().fold(0usize, |n, &b| n * 10 + usize::from(b - b'0'));
     Some((row.checked_sub(1)?, column - 1))
 }
-

@@ -63,6 +63,7 @@ fn the_reads_of_one_edit_share_one_budget_and_a_read_outside_an_edit_has_its_own
 #[test]
 fn a_shape_asked_about_is_one_probe_of_a_set_and_not_a_search_of_the_list() {
     let mut list = Unique::new();
+    crate::tally::draw::reset();
     for round in 0..3_u32 {
         for id in 0..20_000_u32 {
             list.push(id + round);
@@ -70,6 +71,11 @@ fn a_shape_asked_about_is_one_probe_of_a_set_and_not_a_search_of_the_list() {
     }
     assert_eq!(list.len(), 20_002);
     assert!(list.contains(20_001));
+    assert_eq!(crate::tally::draw::unique_probes(), 60_000, "one step for each shape asked about, however long the list");
+}
+
+/// A box whose sides are past half the largest number has its middle in it (the sum of two sides can overflow to an infinity), so a shape there is in a container
+/// and a member's edge is not moved by an infinity.
 #[test]
 fn a_box_at_the_far_end_of_the_numbers_holds_its_own_middle() {
     for (lo, hi) in [(f64::MAX, f64::MAX), (f64::MAX / 2.0 * 1.5, f64::MAX), (-f64::MAX, -f64::MAX), (-f64::MAX, f64::MAX), (1.0, 3.0)] {

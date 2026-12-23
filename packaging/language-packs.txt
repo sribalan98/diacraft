@@ -1,7 +1,7 @@
 # The spelling dictionaries that every desktop download carries, one row a language pack. A release fetches each, checks it against its SHA-256 and lays it
 # out in `language-packs/<locale>/` (packaging/language-packs.sh). Each pack is a separate work under its own licence, shipped beside DiaCraft and not linked into it.
 # A ruling on the packs adds or removes rows only. `cargo xtask licenses` checks every row: a licence outside its list must be a named exception of
-# xtask/src/licenses/packs.rs. No hyphenation file ships, so the files that cover only one are left out.
+# xtask/src/release/licenses/packs.rs. No hyphenation file ships, so the files that cover only one are left out.
 #
 # Columns, separated by one tab:
 #   locale     the pack's folder name (lowercase BCP 47)

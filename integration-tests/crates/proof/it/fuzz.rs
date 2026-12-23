@@ -1,11 +1,11 @@
 //! The fuzz targets of `crates/proof/fuzz` run here on crafted inputs (the hostile ones a fuzzer is slow to reach), each bounded by a count.
 
+#[path = "../../../../crates/proof/fuzz/src/lib.rs"]
+mod law;
+
 use diacraft_proof::{MAX_PIECE_BYTES, Options};
 
 use crate::support::{all, check, held, sources};
-
-#[path = "../../fuzz/src/lib.rs"]
-mod law;
 
 fn pair(aff: &[u8], dic: &[u8]) -> Vec<u8> {
     let mut input = u16::try_from(aff.len()).expect("a short aff").to_le_bytes().to_vec();

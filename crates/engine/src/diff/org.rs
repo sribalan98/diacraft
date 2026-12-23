@@ -6,12 +6,12 @@
 
 use std::collections::HashSet;
 
-use diacraft_doc::{Document, Owner, SheetRef};
+use diacraft_doc::{Document, Owner, Resolver, SheetRef};
 use diacraft_units::Unit;
 
 use super::sheets::{Mode, SheetCtx, gather};
 use super::show::{VALUE_CHARS, label, plain, sentence};
-use super::walk::{Node, PageCx};
+use super::walk::{Node, PageCx, page_cx};
 use super::{Item, Kind, MarkStyle, OtherAt, PageRef, Walk};
 use crate::check::meter::Stop;
 use crate::draw::relayout::org::{self, Chart};
@@ -61,14 +61,14 @@ impl<'d> Walk<'d> {
 
     /// A page only one drawing holds: each of its positions is added or removed.
     fn org_lone_page(&self, page: &diacraft_doc::Page, in_this: bool) -> Result<(), Stop> {
-        let doc = if in_this == self.req.this_is_newer { self.new.doc } else { self.old.doc };
-        let chart = self.chart_of(doc, page.id);
+        let side = if in_this == self.req.this_is_newer { &self.new } else { &self.old };
+        let chart = self.chart_of(side.doc, page.id);
         self.step(chart.positions.len())?;
         let is_new = in_this == self.req.this_is_newer;
         let kind = if is_new { Kind::PositionAdded } else { Kind::PositionRemoved };
         let page_ref = PageRef { id: page.id, name: page.name.to_string() };
         for position in &chart.positions {
-            let Some(shape) = doc.find_shape(Owner::Page(page.id), position.id).and_then(|at| doc.shape(&at)) else { continue };
+            let Some(shape) = side.resolver.shape(&position.at) else { continue };
             self.emit(kind, || Item {
                 kind,
                 words: sentence(&label(shape), kind.words(), None, None, None),
@@ -94,7 +94,7 @@ impl<'d> Walk<'d> {
         }
         let this = if self.req.this_is_newer { np } else { op };
         let other = if self.req.this_is_newer { op } else { np };
-        let mut cx = self.page_cx(
+        let mut cx = page_cx(
             Some(PageRef { id: this.id, name: this.name.to_string() }),
             Some(PageRef { id: other.id, name: other.name.to_string() }),
             Unit::Inch,
@@ -171,7 +171,7 @@ impl<'d> Walk<'d> {
         *cx.here.borrow_mut() = vec![u32::try_from(if self.req.this_is_newer { ni } else { oi }).unwrap_or(u32::MAX)];
         let text = |t: Option<String>| t.map(|t| plain(&t, VALUE_CHARS));
         for (kind, row, item) in [(Kind::Name, "Name", "Name"), (Kind::Title, "Title", "Title")] {
-            let (was, now) = (text(data_of(self.old.doc, old_chart, so.id, row)), text(data_of(self.new.doc, new_chart, sn.id, row)));
+            let (was, now) = (text(data_of(&self.old.resolver, old_chart, so.id, row)), text(data_of(&self.new.resolver, new_chart, sn.id, row)));
             if was != now {
                 self.org_item(cx, this, kind, item, was, now);
             }
@@ -188,16 +188,18 @@ impl<'d> Walk<'d> {
             self.org_item(cx, this, Kind::Data, &item, was, now);
         }
         // The manager: told by the manager's name, else the manager's label.
-        let manager = |doc: &Document,
+        let manager = |resolver: &Resolver<'d>,
                        chart: &Chart,
                        id: u32,
                        shapes: &std::collections::HashMap<u32, &'d std::sync::Arc<diacraft_doc::Shape>>|
          -> Option<(u32, String)> {
             let boss = chart.manager_and_reports(id).0?;
-            let name = data_of(doc, chart, boss, "Name").or_else(|| shapes.get(&boss).map(|s| label(s))).unwrap_or_else(|| format!("Shape {boss}"));
+            let name =
+                data_of(resolver, chart, boss, "Name").or_else(|| shapes.get(&boss).map(|s| label(s))).unwrap_or_else(|| format!("Shape {boss}"));
             Some((boss, plain(&name, VALUE_CHARS)))
         };
-        let (was_boss, now_boss) = (manager(self.old.doc, old_chart, so.id, &cx.old_by_id), manager(self.new.doc, new_chart, sn.id, &cx.new_by_id));
+        let (was_boss, now_boss) =
+            (manager(&self.old.resolver, old_chart, so.id, &cx.old_by_id), manager(&self.new.resolver, new_chart, sn.id, &cx.new_by_id));
         // A manager is the same when the two drawings' managers are a pair of positions.
         let same_boss = match (&was_boss, &now_boss) {
             (None, None) => true,
@@ -213,13 +215,13 @@ impl<'d> Walk<'d> {
         }
         Ok(())
     }
-/// The text of the Shape Data row `row` of a position, of its own or through its master.
-fn data_of(doc: &Document, chart: &Chart, id: u32, row: &str) -> Option<String> {
-    let at = chart.position(id)?.at.clone();
-    let found = diacraft_doc::Resolver::new(doc)
-        .resolve(&SheetRef::Shape(at), &diacraft_doc::CellAddr::in_row("Property", None, diacraft_doc::RowKey::name(row), "Value"))?;
-    let text = found.value.cell?.value.as_ref()?.text().to_owned();
-    (!text.is_empty()).then_some(text)
 }
 
+/// The text of the Shape Data row `row` of a position, of its own or through its master.
+fn data_of(resolver: &Resolver<'_>, chart: &Chart, id: u32, row: &str) -> Option<String> {
+    let at = chart.position(id)?.at.clone();
+    let found =
+        resolver.resolve(&SheetRef::Shape(at), &diacraft_doc::CellAddr::in_row("Property", None, diacraft_doc::RowKey::name(row), "Value"))?;
+    let text = found.value.cell?.value.as_ref()?.text().to_owned();
+    (!text.is_empty()).then_some(text)
 }

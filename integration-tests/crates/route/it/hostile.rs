@@ -1,5 +1,5 @@
-//! The crafted inputs of design §2.11, counted: each is routed on a budget, and the work it cost is a number the test holds, never a time. Each has an ignored timed twin
-//! beside the yardstick (the wall routed 10,000 times), for the gate's machine and.
+//! The crafted inputs, counted: each is routed on a budget, and the work it cost is a number the test holds, never a time. Each has an ignored timed twin
+//! beside the yardstick (the wall routed 10,000 times), run by hand.
 
 use std::time::Instant;
 
@@ -140,10 +140,12 @@ fn band(n: u32) -> (Vec<Obstacle>, Request) {
 
 #[test]
 fn the_area_obstacle_cap_itself_is_a_route_and_one_past_it_is_out_of_work() {
+    #[expect(clippy::cast_possible_truncation, reason = "the area caps are 2,048 obstacles and 4,096 wires")]
     let (boxes, req) = band(MAX_AREA_OBSTACLES as u32);
     let (outcome, work) = run(boxes, Vec::new(), &req, &settings(0.25));
     assert!(matches!(outcome, Outcome::Routed { .. }), "{outcome:?}");
     assert!(work.spent() <= MAX_ROUTE_WORK);
+    #[expect(clippy::cast_possible_truncation, reason = "the area caps are 2,048 obstacles and 4,096 wires")]
     let (boxes, req) = band(MAX_AREA_OBSTACLES as u32 + 1);
     let (outcome, work) = run(boxes, Vec::new(), &req, &settings(0.25));
     assert_eq!(outcome, Outcome::OutOfWork);
@@ -156,10 +158,12 @@ fn wires_band(n: u32) -> (Vec<Wire>, Request) {
 
 #[test]
 fn the_area_wire_cap_itself_is_a_route_and_one_past_it_is_out_of_work() {
+    #[expect(clippy::cast_possible_truncation, reason = "the area caps are 2,048 obstacles and 4,096 wires")]
     let (wires, req) = wires_band(MAX_AREA_WIRES as u32);
     let (outcome, work) = run(Vec::new(), wires, &req, &settings(0.25));
     assert!(matches!(outcome, Outcome::Routed { .. }), "{outcome:?}");
     assert!(work.spent() <= MAX_ROUTE_WORK);
+    #[expect(clippy::cast_possible_truncation, reason = "the area caps are 2,048 obstacles and 4,096 wires")]
     let (wires, req) = wires_band(MAX_AREA_WIRES as u32 + 1);
     let (outcome, _) = run(Vec::new(), wires, &req, &settings(0.25));
     assert_eq!(outcome, Outcome::OutOfWork);
@@ -173,6 +177,7 @@ fn the_grid_line_cap_is_out_of_work_and_a_grid_under_it_is_a_route() {
     let (wires, req) = wires_band(4_000);
     let (outcome, _) = run(Vec::new(), wires, &req, &s);
     assert!(matches!(outcome, Outcome::Routed { .. }), "{outcome:?}");
+    #[expect(clippy::cast_possible_truncation, reason = "the area caps are 2,048 obstacles and 4,096 wires")]
     let (wires, req) = wires_band(MAX_AREA_WIRES as u32);
     let (outcome, _) = run(Vec::new(), wires, &req, &s);
     assert_eq!(outcome, Outcome::OutOfWork);
@@ -212,7 +217,7 @@ fn the_expansion_cap_ends_a_search_that_would_never_end() {
     assert!(work.charged().states <= MAX_EXPANSIONS, "{:?}", work.charged());
 }
 
-// --- the timed twins, ignored: for the gate's machine, beside the yardstick ----------------------------------------------------------------------------------
+// --- the timed twins, ignored: run by hand, beside the yardstick ----------------------------------------------------------------------------------
 
 /// The yardstick: the wall of the vectors routed 10,000 times.
 fn yardstick() -> f64 {
@@ -241,7 +246,7 @@ fn timed(name: &str, make: impl Fn() -> (Vec<Obstacle>, Vec<Wire>, Request, Sett
 }
 
 #[test]
-#[ignore = "timed: for the gate's machine"]
+#[ignore = "timed: run by hand"]
 fn timed_the_spiral() {
     timed("spiral of 1,000 walls", || {
         (spiral(1000), Vec::new(), request(end(1.5, 1.5, Dir::Right, None), end(5000.0, 5000.0, Dir::Left, None)), settings(0.25))
@@ -249,7 +254,7 @@ fn timed_the_spiral() {
 }
 
 #[test]
-#[ignore = "timed: for the gate's machine"]
+#[ignore = "timed: run by hand"]
 fn timed_the_comb() {
     timed("comb of 2,000 teeth", || {
         let mut comb = vec![obstacle(5000, 0.0, 100.0, 4000.0, 101.0)];
@@ -259,13 +264,15 @@ fn timed_the_comb() {
 }
 
 #[test]
-#[ignore = "timed: for the gate's machine"]
+#[ignore = "timed: run by hand"]
 fn timed_the_largest_areas() {
     timed("2,048 obstacles in the area", || {
+        #[expect(clippy::cast_possible_truncation, reason = "the area caps are 2,048 obstacles and 4,096 wires")]
         let (b, r) = band(MAX_AREA_OBSTACLES as u32);
         (b, Vec::new(), r, settings(0.25))
     });
     timed("4,096 wires in the area", || {
+        #[expect(clippy::cast_possible_truncation, reason = "the area caps are 2,048 obstacles and 4,096 wires")]
         let (w, r) = wires_band(MAX_AREA_WIRES as u32);
         (Vec::new(), w, r, settings(0.25))
     });
@@ -275,7 +282,7 @@ fn timed_the_largest_areas() {
 }
 
 #[test]
-#[ignore = "timed: for the gate's machine"]
+#[ignore = "timed: run by hand"]
 fn timed_a_chain_of_ten_thousand_routes_each_a_wire_for_the_next() {
     let base = yardstick();
     let mut work = Work::new(u64::MAX / 4);

@@ -1,4 +1,4 @@
-//! In the window (owner ruling, 2026-11-30): a drag, an arrow key and Size & Position's X and Y leave a shape on the axis its `LockMoveX` or `LockMoveY`
+//! In the window: a drag, an arrow key and Size & Position's X and Y leave a shape on the axis its `LockMoveX` or `LockMoveY`
 //! holds. A move that moves nothing is no undo step, and the status bar tells the engine's words. The window holds no rule of its own: it sends the move and shows the answer.
 
 use diacraft_doc::{CellAddr, CellEdit, Owner, SheetRef, Value, WriteOrigin};
@@ -7,8 +7,8 @@ use diacraft_ui_egui::render_worker::bundled_drawer;
 use egui::{Key, Modifiers};
 use serde_json::json;
 
-use crate::editing::{click_at, drag_with, frame_of, key, type_text};
-use crate::saving::ctrl;
+use crate::edit::text::editing::{click_at, drag_with, frame_of, key, type_text};
+use crate::files::saving::ctrl;
 use crate::support::{Rest, Window, click, fast_window, run_command};
 
 fn steps(w: &Window) -> usize {
@@ -133,7 +133,7 @@ fn a_shape_locked_both_ways_is_still_selected_by_a_click() {
 #[test]
 #[ignore = "writes pictures of the window to MOVE_LOCK_DUMP, for a person to look at"]
 fn a_look_at_the_words_of_a_move_lock() {
-    use crate::stencils::{Textures, paint, save_png};
+    use crate::stencils::stencils::{Textures, paint, save_png};
     let dir = std::path::PathBuf::from(std::env::var_os("MOVE_LOCK_DUMP").expect("MOVE_LOCK_DUMP names the folder to write to"));
     let look = |cells: &[&str]| {
         let textures = Textures::default();

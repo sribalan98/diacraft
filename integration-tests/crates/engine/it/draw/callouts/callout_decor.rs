@@ -8,7 +8,7 @@ use diacraft_doc::{CellAddr, Document, Owner, Resolver, RowKey, Shape, ShapeRef,
 use diacraft_engine::Session;
 use serde_json::{Value as Json, json};
 
-use crate::edit::{doc, drop_shape};
+use crate::draw::shapes::edit::{doc, drop_shape, id_of};
 use crate::{blank_session, check_session, run};
 
 const PX: f64 = 1.0 / 96.0;
@@ -59,7 +59,6 @@ struct Spec {
     text: &'static str,
 }
 
-#[allow(clippy::too_many_arguments, reason = "a row of the manifest's table")]
 /// A geometry section of one of the callout's parts, as painted: its points in the page's inches and what paints it.
 #[derive(Clone, Debug)]
 struct Path {
@@ -77,6 +76,7 @@ type Circle = ((f64, f64), f64, Path);
 /// An open path of straight segments: its points, and the colour and width of its stroke.
 type Open = (Vec<(f64, f64)>, (String, f64));
 
+#[expect(clippy::too_many_arguments, reason = "a row of the manifest's table")]
 const fn spec(
     id: &'static str,
     name: &'static str,
@@ -92,7 +92,7 @@ const fn spec(
 
 /// The shape that holds the words of callout `c` on page `page`: the callout, or the member on top of a design that is a group.
 fn words_on(s: &mut Session, page: u32, c: u32) -> u32 {
-    run(s, "callout.list", json!({"id": c, "page": page}))["text_shape"].as_u64().unwrap() as u32
+    u32::try_from(run(s, "callout.list", json!({"id": c, "page": page}))["text_shape"].as_u64().unwrap()).unwrap()
 }
 
 fn words(s: &mut Session, c: u32) -> u32 {
@@ -100,7 +100,7 @@ fn words(s: &mut Session, c: u32) -> u32 {
 }
 
 fn made(s: &mut Session, params: Json) -> u32 {
-    run(s, "callout.insert", params)["id"].as_u64().unwrap() as u32
+    u32::try_from(run(s, "callout.insert", params)["id"].as_u64().unwrap()).unwrap()
 }
 
 /// A callout of `style` tied to nothing, in the middle of the page.
@@ -120,7 +120,7 @@ fn parts_on(d: &Document, page: u32, id: u32) -> Vec<(SheetRef, &Shape)> {
     while let Some(at) = stack.pop() {
         let shape: &Shape = d.shape(&at).unwrap();
         for n in 0..shape.children.len() {
-            stack.push(at.child(n as u32));
+            stack.push(at.child(u32::try_from(n).unwrap()));
         }
         out.push((SheetRef::Shape(at), shape));
     }
@@ -346,7 +346,7 @@ fn each_design_ties_to_a_shape_follows_it_resizes_is_deleted_with_it_and_undo_re
         let t = drop_shape(&mut s, "rectangle", 3.0, 3.0);
         let before = s.document().cloned();
         let answer = run(&mut s, "callout.insert", json!({"ids": [t], "style": want.id, "text": "Note"}));
-        let c = answer["id"].as_u64().unwrap() as u32;
+        let c = u32::try_from(answer["id"].as_u64().unwrap()).unwrap();
         assert_eq!(answer["targets"], json!([t]), "{}", want.id);
         assert_eq!(answer["style"], want.id);
         let tied = tip(&mut s, c);
@@ -408,7 +408,7 @@ fn a_copy_of_each_design_draws_by_its_own_cells_and_not_the_original_s() {
     for want in &SPECS {
         let mut s = blank_session();
         let c = free(&mut s, want.id);
-        let copy = run(&mut s, "shape.duplicate", json!({"ids": [c], "dx": 2.0, "dy": 0.0}))["ids"][0].as_u64().unwrap() as u32;
+        let copy = u32::try_from(run(&mut s, "shape.duplicate", json!({"ids": [c], "dx": 2.0, "dy": 0.0}))["ids"][0].as_u64().unwrap()).unwrap();
         assert_ne!(copy, c);
         let original = paths(doc(&s), c);
         let copied = paths(doc(&s), copy);
@@ -667,15 +667,15 @@ fn every_design_comes_back_from_each_format_as_it_was_and_still_follows_its_shap
     for ext in ["diacraft", "vsdx", "odg"] {
         let mut s = blank_session();
         let mut made_here = Vec::new();
-        for (n, want) in SPECS.iter().enumerate() {
-            let (x, y) = (1.5 + 2.5 * (n % 3) as f64, 1.5 + 1.6 * (n / 3) as f64);
+        for (n, want) in (0_u32..).zip(SPECS.iter()) {
+            let (x, y) = (1.5 + 2.5 * f64::from(n % 3), 1.5 + 1.6 * f64::from(n / 3));
             let t = drop_shape(&mut s, "rectangle", x, y);
             let c = made(&mut s, json!({"ids": [t], "style": want.id, "text": format!("Note {n}")}));
             made_here.push((t, c));
         }
         let page = s.document().unwrap().pages.iter().next().unwrap().id;
         let want: Vec<Json> = made_here.iter().map(|(_, c)| seen(&mut s, page, *c)).collect();
-        let dir = crate::odg_build::Dir::new();
+        let dir = crate::support::odg_build::Dir::new();
         let path = dir.path(&format!("designs.{ext}"));
         run(&mut s, "file.save_as", json!({ "path": path }));
         let mut back = Session::isolated();
@@ -713,7 +713,7 @@ fn pixels(s: &Session) -> Vec<u8> {
     let d = doc(s);
     let page = d.pages.iter().next().unwrap().id;
     let view = diacraft_render::View::fit_page(d, page, 40.0).unwrap();
-    diacraft_render::Renderer::new().render(d, page, &view).rgba_premul
+    crate::support::untimed::renderer().render(d, page, &view).rgba_premul
 }
 
 #[test]
@@ -721,8 +721,8 @@ fn a_theme_put_on_the_page_after_the_designs_changes_none_of_what_they_paint() {
     let mut s = blank_session();
     // No words, so that a theme's face does not change what is drawn.
     let mut made_here = Vec::new();
-    for (n, want) in SPECS.iter().enumerate() {
-        let c = made(&mut s, json!({"style": want.id, "x": 1.5 + 2.5 * (n % 3) as f64, "y": 1.5 + 1.6 * (n / 3) as f64, "text": ""}));
+    for (n, want) in (0_u32..).zip(SPECS.iter()) {
+        let c = made(&mut s, json!({"style": want.id, "x": 1.5 + 2.5 * f64::from(n % 3), "y": 1.5 + 1.6 * f64::from(n / 3), "text": ""}));
         made_here.push(c);
     }
     let plain = pixels(&s);
@@ -747,8 +747,8 @@ fn a_design_pasted_on_another_page_draws_by_the_cells_of_that_page() {
     for want in &SPECS {
         let c = free(&mut s, want.id);
         run(&mut s, "edit.copy", json!({"ids": [c], "page": 1}));
-        let page = run(&mut s, "page.add", json!({}))["id"].as_u64().unwrap() as u32;
-        let pasted = run(&mut s, "edit.paste", json!({"page": page, "x": 4.0, "y": 4.0}))["ids"][0].as_u64().unwrap() as u32;
+        let page = u32::try_from(run(&mut s, "page.add", json!({}))["id"].as_u64().unwrap()).unwrap();
+        let pasted = u32::try_from(run(&mut s, "edit.paste", json!({"page": page, "x": 4.0, "y": 4.0}))["ids"][0].as_u64().unwrap()).unwrap();
         let before = paths(doc(&s), c);
         let there = paths_on(doc(&s), page, pasted);
         assert_eq!(there.len(), before.len(), "{}", want.id);
@@ -774,17 +774,17 @@ fn designs_added_to_a_drawing_opened_from_each_format_are_kept_by_a_save_in_its_
     for ext in ["diacraft", "vsdx", "odg"] {
         let mut plain = blank_session();
         drop_shape(&mut plain, "rectangle", 1.0, 1.0);
-        let dir = crate::odg_build::Dir::new();
+        let dir = crate::support::odg_build::Dir::new();
         let source = dir.path(&format!("source.{ext}"));
         run(&mut plain, "file.save_as", json!({ "path": source }));
         let mut s = Session::isolated();
         run(&mut s, "file.open", json!({ "path": source }));
         let page = s.document().unwrap().pages.iter().find(|p| !p.background).unwrap().id;
         let mut made_here = Vec::new();
-        for (n, want) in SPECS.iter().enumerate() {
-            let (x, y) = (1.5 + 2.5 * (n % 3) as f64, 2.5 + 1.4 * (n / 3) as f64);
+        for (n, want) in (0_u32..).zip(SPECS.iter()) {
+            let (x, y) = (1.5 + 2.5 * f64::from(n % 3), 2.5 + 1.4 * f64::from(n / 3));
             // A shape made in this session takes a tie in every format; the file's own shape takes one only where its format keeps `ID`s for formulas.
-            let t = run(&mut s, "shape.drop", json!({"master": "ellipse", "page": page, "x": x, "y": y}))["id"].as_u64().unwrap() as u32;
+            let t = id_of(&run(&mut s, "shape.drop", json!({"master": "ellipse", "page": page, "x": x, "y": y})));
             let c = made(&mut s, json!({"ids": [t], "page": page, "style": want.id, "text": format!("Note {n}")}));
             made_here.push(c);
         }
@@ -980,7 +980,7 @@ fn pebble_replys_hook_does_not_cross_itself_wherever_its_end_is_put() {
     }
 }
 
-// ----: Bay Aperture's and Quay Elbow's legs at the ring -------------------------------------------------------------
+// ---- Bay Aperture's and Quay Elbow's legs at the ring -------------------------------------------------------------
 
 /// The shortest distance from `p` to the segment from `a` to `b`.
 fn off(p: (f64, f64), a: (f64, f64), b: (f64, f64)) -> f64 {

@@ -1,3 +1,5 @@
+//! A cap this codec applies.
+
 /// A cap this codec applies. Each has a class word and the number that was passed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LimitKind {

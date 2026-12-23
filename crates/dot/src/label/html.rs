@@ -1,8 +1,15 @@
 //! HTML-like labels read as text: each cell of a table and each line is a paragraph, and the lettering is left out.
 
+mod pieces;
+mod reader;
+mod tag;
+
 use super::sink::Sink;
-use super::{Align, Form, Label};
-struct Element<'a> {
+use super::{Form, Label};
+
+use pieces::Pieces;
+use reader::Reader;
+use tag::Tag;
 
 /// A piece of a label.
 enum Piece<'a> {
@@ -10,26 +17,6 @@ enum Piece<'a> {
     Comment,
     /// What is between `<` and `>`.
     Tag(&'a str),
-}
-struct Pieces<'a> {
-    rest: &'a str,
-    fn next(&mut self) -> Option<Result<Piece<'a>, ()>> {
-/// A tag's name, its attributes and whether it closes itself.
-struct Tag<'a> {
-    name: &'a str,
-    attributes: Vec<(&'a str, &'a str)>,
-    closed: bool,
-impl Tag<'_> {
-    fn value(&self, key: &str) -> Option<&str> {
-    fn is(&self, name: &str) -> bool {
-    fn align(&self, key: &str) -> Option<Align> {
-/// A label as it is read.
-struct Reader<'a> {
-    open: Vec<Element<'a>>,
-    sink: Sink,
-    has_table: bool,
-    label: Label,
-    fn piece(&mut self, piece: &Piece<'a>) -> bool {
 }
 
 /// Reads the label `text`, which is what stands between its outer `<` and `>`. One that is not well formed is its text with every `<...>` taken out.

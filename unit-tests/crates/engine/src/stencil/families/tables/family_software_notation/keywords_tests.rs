@@ -1,6 +1,5 @@
 //! The keyword lines of the Artifact, the Deployment Spec and the Component figures, the names of the deployment masters, and their instances' names.
 //! Every test reads a real drop through the commands a person or a program uses.
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -38,6 +37,12 @@ const INSTANCES: [(&str, &str); 4] = [
     ("uml-deployment.component-instance", "name : Component"),
 ];
 
+/// The folder of a test's files, removed on drop.
+struct Dir(PathBuf);
+
+impl Dir {
+    fn new() -> Dir {
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
         let dir = std::env::temp_dir().join(format!("diacraft-umlkeywords-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
         std::fs::create_dir_all(&dir).unwrap();
         Dir(dir)
@@ -247,6 +252,7 @@ fn a_kinds_name_is_its_word_followed_by_a_field_of_its_label_row() {
 }
 
 #[test]
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "a character row's style is a small whole bit field, below u32")]
 fn an_instances_name_is_written_as_an_instance_and_underlined() {
     let style = CellAddr::in_row("Character", None, RowKey::Ix(0), "Style");
     let mut wrong = Vec::new();
@@ -306,6 +312,7 @@ fn the_keyword_and_the_name_read_back_from_vsdx_and_odg_and_show_stereotype_stil
 }
 
 #[test]
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "a character row's style is a small whole bit field, below u32")]
 fn an_instances_underline_and_a_kinds_field_read_back_from_vsdx_and_odg() {
     let style = CellAddr::in_row("Character", None, RowKey::Ix(0), "Style");
     let mut wrong = Vec::new();

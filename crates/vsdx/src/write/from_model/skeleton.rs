@@ -1,27 +1,12 @@
 //! The package of a new drawing, before its pages: the starting point a save of a new drawing patches.
 //!
-//! A drawing that was never saved has no file to patch, and a saved one is patched from its file. So that there is one way to write and not
-//! two, a new drawing is written by patching **this**: the eleven parts V15 lists, with no page and no master, a document part that holds what
-//! R54 asks (`xml:space="preserve"` on the root, `DocumentSettings`, `FaceNames`, `StyleSheets`, `DocumentSheet`), and the property parts
-//! already saying the drawing's title, its pages and its writer. The document is read from these bytes as the baseline model, and the save
-//! then brings it to the document: the styles, the sheet, the pages and the masters are added exactly as they are added to a file that was
-//! read.
-//!
-//! **The window.** A new drawing's `windows.xml` holds one drawing `Window` for the first page that is not a background page (a file lists its background pages first, and
-//! a window that opened on one would show a frame where the person drew; so `TopPage` of the document settings names it too), with `ShowRulers` and `ShowGrid` on
-//! So that it reopens with the grid
-//! and the rulers showing. A drawing whose window settings nothing set holds no windows part, so it takes the new drawing's, on. A file that was
-//! read keeps its windows part byte for byte but for the flags a save sets in it (`sync_windows` of the splice): this module is only the starting point of
-//! a drawing that has no file. **A drawing of no file whose window settings were set** holds a windows part of its own (the model holds the
-//! settings as this part holds them, made from [`new_windows_part`] and then set), and the model writer writes it (`held.rs`), with that part.
-//!
-//! **The font table.** `FaceNames` holds the model's own table (`Document::fonts`) as it is, then a row for every other name that a `Font`,
-//! `AsianFont`, `ComplexScriptFont` or `BulletFont` cell of a style or a shape names (a cell names a face by a `NameU` of the table),
-//! and, when that leaves it empty, one default face, since MS-VSDX asks for at least one row and R54 asks for the element.
-//!
-//! What the choices here are, none of them settled by a spec and all of them listed in the report as assumed about the reference app: the content of
-//! `DocumentSettings` (every default style is the root style, 0), a client area of 1024 by 768, which of the `Window` attributes and
-//! children a new drawing holds, and the default face.
+//! So that there is one way to write and not two, a new drawing is written by patching this ([`build`]): the eleven parts V15 lists, with no page and
+//! no master, a document part that holds what R54 asks, and the property parts already saying the drawing's title, its pages and its writer. The
+//! document is read from these bytes as the baseline model, and the save brings it to the document as it brings a file that was read. A file that was
+//! read keeps its windows part byte for byte but for the flags a save sets in it (`sync_windows`); a drawing of no file whose window settings were set
+//! holds a windows part of its own ([`new_windows_part`]), which the model writer writes. [`windows_root`], [`face_names`] and [`default_settings`]
+//! say what the parts hold. What no spec settles here (the content of `DocumentSettings`, a client area of 1024 by 768, the `Window` attributes a new
+//! drawing holds, the default face) is our choice.
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -31,25 +16,20 @@ use diacraft_opc::PackageWriter;
 use diacraft_opc::dates::is_w3cdtf;
 use diacraft_opc::xml::{El, Node};
 
-use super::build::{element, fonts_el};
-use super::parts::{CT_RELS, CT_XML, OD, PK, RelsTree, Tree, VIS, rel_type};
-use super::props::{new_app, new_core, new_custom};
-use super::types::TypesTree;
-use super::{WriteError, WriteOptions};
-use crate::ns::{NS_2012, NS_REL};
-use crate::report::Kind;
+use crate::ns::{NS_2012, NS_REL, OD, PK, VIS, rel_type};
+use crate::parts::props::{CT_APP, CT_CORE, CT_CUSTOM};
+use crate::report::{Kind, Variant};
+use crate::write::beside_pages::props::{self, new_app, new_core, new_custom};
+use crate::write::trees::build::{element, fonts_el};
+use crate::write::trees::parts::{CT_PAGES, CT_RELS, CT_WINDOWS, CT_XML, RelsTree, Tree};
+use crate::write::trees::types::TypesTree;
+use crate::write::{WriteError, WriteOptions, beside_pages::settings};
 
 const PART_DOCUMENT: &str = "/visio/document.xml"; // brand-ok: a part name the format defines
 const PART_DOCUMENT_RELS: &str = "/visio/_rels/document.xml.rels"; // brand-ok: a part name the format defines
 const PART_PAGES: &str = "/visio/pages/pages.xml"; // brand-ok: a part name the format defines
 const PART_PAGES_RELS: &str = "/visio/pages/_rels/pages.xml.rels"; // brand-ok: a part name the format defines
 const PART_WINDOWS: &str = "/visio/windows.xml"; // brand-ok: a part name the format defines
-const CT_DOCUMENT: &str = "application/vnd.ms-visio.drawing.main+xml"; // brand-ok: a content type the format defines
-const CT_PAGES: &str = "application/vnd.ms-visio.pages+xml"; // brand-ok: a content type the format defines
-const CT_WINDOWS: &str = "application/vnd.ms-visio.windows+xml"; // brand-ok: a content type the format defines
-const CT_APP: &str = "application/vnd.openxmlformats-officedocument.extended-properties+xml";
-const CT_CORE: &str = "application/vnd.openxmlformats-package.core-properties+xml";
-const CT_CUSTOM: &str = "application/vnd.openxmlformats-officedocument.custom-properties+xml";
 
 /// The face a new drawing's font table holds when the drawing names none: the table must have a row, and the model's
 /// root style has no `Font`, so this row is listed and used by nothing.
@@ -62,7 +42,7 @@ const FACE_CELLS: [&str; 4] = ["Font", "AsianFont", "ComplexScriptFont", "Bullet
 const FACE_SECTIONS: [&str; 2] = ["Character", "Paragraph"];
 
 /// The root of a VSDX part: `<name xmlns=".." xmlns:r=".." xml:space="preserve">`.
-pub(super) fn part_root(name: &str, children: Vec<diacraft_opc::xml::Node>) -> diacraft_opc::xml::El {
+pub(in crate::write) fn part_root(name: &str, children: Vec<diacraft_opc::xml::Node>) -> diacraft_opc::xml::El {
     element(
         name,
         vec![("xmlns".to_owned(), NS_2012.to_owned()), ("xmlns:r".to_owned(), NS_REL.to_owned()), ("xml:space".to_owned(), "preserve".to_owned())],
@@ -89,7 +69,7 @@ fn text_node(name: &str, text: &str) -> Node {
 /// order) when DiaCraft's own data says the drawing's Page Breaks box is on (a drawing of no VSDX file keeps the box in that data,
 /// and its VSDX file says it where the format has a place for it); a box that is off writes nothing, which a reader takes as off. The other attributes and
 /// children that R27 lists are left out: no spec gives a value for them, and one written here would stand for a choice nobody made.
-pub(super) fn drawing_window(doc: &Document) -> Option<Node> {
+pub(in crate::write) fn drawing_window(doc: &Document) -> Option<Node> {
     let page = doc.first_foreground_page()?;
     let half = |name: &str| match page.sheet.cells.get(name)?.value.as_ref()?.reading() {
         Reading::Number(n) => Some(n / 2.0),
@@ -112,7 +92,7 @@ pub(super) fn drawing_window(doc: &Document) -> Option<Node> {
 
 /// The `FaceNames` of a new drawing: the model's table, then the faces its cells name that the table lacks (in name order), and the default
 /// face if that is nothing.
-pub(super) fn face_names(doc: &Document) -> El {
+pub(in crate::write) fn face_names(doc: &Document) -> El {
     let mut table: Vec<FaceName> = doc.fonts.iter().cloned().collect();
     let have: BTreeSet<&str> = doc.fonts.iter().map(|f| f.name_u.as_ref()).collect();
     let used = faces_used(doc);
@@ -146,15 +126,10 @@ fn faces_used(doc: &Document) -> BTreeSet<String> {
     for style in doc.styles.iter() {
         scan(&style.sheet, &mut found);
     }
-    // The shapes, by a stack of lists and not by recursion: a group nests as deep as a hostile file made it.
-    let mut lists = Vec::new();
-    lists.extend(doc.pages.iter().map(|p| &p.shapes));
-    lists.extend(doc.masters.iter().map(|m| &m.shapes));
-    while let Some(list) = lists.pop() {
-        for shape in list.iter() {
+    // The shapes, list by list and not by recursion: a group nests as deep as a hostile file made it.
+    let lists = doc.pages.iter().map(|p| &p.shapes).chain(doc.masters.iter().map(|m| &m.shapes));
+    for (shape, _) in lists.rev().flat_map(|list| list.walk().list_by_list()) {
         scan(&shape.sheet, &mut found);
-            lists.push(&shape.children);
-        }
     }
     found
 }
@@ -167,8 +142,9 @@ fn rels(name: &str, rows: &[(&str, String, &str)]) -> RelsTree {
     tree
 }
 
-/// The `DocumentSettings` of a new drawing (`TopPage` is [`Document::first_foreground_page`]'s): the attributes are the skeleton's; the children are the model's Snap & Glue words, when it has any (`settings.rs`).
-pub(super) fn default_settings(doc: &Document) -> El {
+/// The `DocumentSettings` of a new drawing (`TopPage` is [`Document::first_foreground_page`]'s): the attributes are the skeleton's (every default style is the root style, 0); the
+/// children are the model's Snap & Glue words, when it has any (`settings.rs`).
+pub(in crate::write) fn default_settings(doc: &Document) -> El {
     let top_page = doc.first_foreground_page().map_or(0, |p| p.id);
     let settings_attrs = [
         ("TopPage".to_owned(), top_page.to_string()),
@@ -177,10 +153,10 @@ pub(super) fn default_settings(doc: &Document) -> El {
         ("DefaultFillStyle".to_owned(), "0".to_owned()),
         ("DefaultGuideStyle".to_owned(), "0".to_owned()),
     ];
-    element("DocumentSettings", settings_attrs.to_vec(), super::settings::words_el(&doc.snap_words()))
+    element("DocumentSettings", settings_attrs.to_vec(), settings::words_el(&doc.snap_words()))
 }
 
-/// The windows part of a new drawing, as the model holds one ([`diacraft_doc::VsdxHeld::windows`]): what [`windows_root`] makes, for a command that sets the window settings
+/// The windows part of a new drawing, as the model holds one ([`diacraft_doc::VsdxHeld::windows`]): what `windows_root` makes, for a command that sets the window settings
 /// of a drawing that holds no windows part yet. Its flags are the ones a new drawing shows (the rulers and the grid on, and no guide or connection point
 /// flag, which a reader takes as on and off), so making it changes nothing that is read of the drawing.
 pub fn new_windows_part(doc: &Document) -> diacraft_doc::RawElement {
@@ -188,7 +164,7 @@ pub fn new_windows_part(doc: &Document) -> diacraft_doc::RawElement {
 }
 
 /// The `Windows` of a new drawing: one drawing window for its first page that is not a background ([`Document::first_foreground_page`]).
-pub(super) fn windows_root(doc: &Document) -> El {
+pub(in crate::write) fn windows_root(doc: &Document) -> El {
     element(
         "Windows",
         vec![
@@ -203,9 +179,9 @@ pub(super) fn windows_root(doc: &Document) -> El {
 }
 
 /// The bytes of the package of a new drawing with no page, for `doc`'s title and page names.
-pub(super) fn build(doc: &Document, options: &WriteOptions) -> Result<Vec<u8>, WriteError> {
-    let now = options.now.and_then(super::props::format_time);
-    let variant = options.variant.map_or(CT_DOCUMENT, |v| v.content_type());
+pub(in crate::write) fn build(doc: &Document, options: &WriteOptions) -> Result<Vec<u8>, WriteError> {
+    let now = options.now.and_then(props::format_time);
+    let variant = options.variant.unwrap_or(Variant { kind: Kind::Drawing, macro_enabled: false }).content_type();
 
     let mut types = TypesTree::new(&[("rels", CT_RELS), ("xml", CT_XML)]);
     for (name, ct) in [

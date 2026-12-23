@@ -1,21 +1,23 @@
 //! What the drawing area paints over the picture while editing: the preview of a drag, the connection points, the highlight of what a connector would be glued to.
 //! The selection, its handles and the net of a drag from bare page are `select_look.rs`'s. Every colour is a theme token.
 
+mod phases;
+
 use std::sync::Arc;
 
 use diacraft_engine::snap::{Axis, Target as SnapTarget};
 use egui::epaint::PathShape;
 use egui::{Painter, Pos2, Shape, Stroke, Vec2, pos2, vec2};
 
-use super::geom::{self, P};
-use super::gesture::{Gesture, Mode, Target, Which};
-use super::scene::{Item, Kind, Scene};
 use super::select_look;
-use super::set_stretch::{Go, Stretch};
-use super::snapping::Mark;
-use super::{Cx, Tool};
 use crate::app::DiacraftApp;
-use crate::theme::{self, Tokens};
+use crate::edit::drags::gesture::{Gesture, Mode, Target, Which};
+use crate::edit::drags::set_stretch::{Go, Stretch};
+use crate::edit::drags::snapping::Mark;
+use crate::edit::geom::{self, P};
+use crate::edit::scene::{Item, Kind, Scene};
+use crate::edit::{Cx, Tool};
+use crate::window::theme::{self, Tokens};
 
 /// How far, in points, the line of a snap runs past the shapes it joins on either side, the radius of the ring at a place snapped to, and the size of the ticks and the
 /// arrowheads that end a gap's arrow.
@@ -32,10 +34,12 @@ const ANGLE_RAY: f32 = 56.0;
 const LABEL_TEXT: f32 = 11.0;
 const LABEL_PAD: f32 = 3.0;
 
+/// The side of a handle's square of a text block (the Text Block tool), in points. The handles of a selected shape are the selection look's (`select_look.rs`, `theme::select`).
+pub(in crate::edit) const HANDLE: f32 = 7.0;
 /// The radius of the mark at a connector's end, in points.
 const END_RADIUS: f32 = 5.0;
 /// The radius of the rotation handle of a text block, in points.
-pub(super) const ROTATION_RADIUS: f32 = 6.5;
+pub(in crate::edit) const ROTATION_RADIUS: f32 = 6.5;
 /// The reach of a connection point's cross, and the radius of the highlight under the pointer, in points.
 const POINT_ARM: f32 = 3.0;
 const POINT_HIGHLIGHT: f32 = 6.0;
@@ -47,8 +51,8 @@ const MAX_MARKED: usize = 300;
 /// grid of four-point shapes is 3,600).
 pub const MAX_POINTS_MARKED: usize = 4_096;
 /// Dashes of an outline that is a promise and not yet a fact, in points.
-pub(super) const DASH: f32 = 5.0;
-pub(super) const GAP: f32 = 3.0;
+pub(in crate::edit) const DASH: f32 = 5.0;
+pub(in crate::edit) const GAP: f32 = 3.0;
 
 /// The most shapes a preview of a drag draws: a group of thousands of members is drawn by its box and the first of them, as a page of thousands of shapes is not read at all.
 const MAX_PREVIEWED: usize = 2_000;
@@ -71,9 +75,9 @@ impl DiacraftApp {
             // AutoConnect's arrows, flyout and the preview of the master under the pointer, over the marks (`autoconnect.rs`).
             self.paint_auto(painter, t, cx);
         }
-        // The markers of the comments of the page (`comments_ui.rs`); they are the window's, over the picture, and no part of what a print or an export draws.
+        // The markers of the comments of the page (`features/comments.rs`); they are the window's, over the picture, and no part of what a print or an export draws.
         self.paint_comment_markers(painter, t, cx);
-        // The outlines of Compare Drawings' changes (`compare_ui.rs`): the window's too, and shown only while the Compare pane is open.
+        // The outlines of Compare Drawings' changes (`features/compare.rs`): the window's too, and shown only while the Compare pane is open.
         self.paint_compare_marks(painter, t, cx);
         let net = self.ui.edit.gesture.as_ref().filter(|g| matches!(g.mode, Mode::Marquee { .. }) && g.now != g.origin);
         if let Some(gesture) = net.filter(|_| self.ui.edit.scene.as_ref().is_some_and(|s| s.page == cx.page)) {
@@ -103,7 +107,7 @@ impl DiacraftApp {
         if !typing {
             select_look::paint_selection(painter, t, cx, &self.selected_items(scene), with_handles);
         }
-        // The container of a member selected shows (`container_ui.rs`).
+        // The container of a member selected shows (`features/container.rs`).
         self.paint_container_glow(painter, t, cx);
         // The handles at the middle of the legs of the connector selected (`legs.rs`).
         if with_handles {
@@ -143,7 +147,7 @@ impl DiacraftApp {
         for path in &after.paths {
             let points = screen_path(cx, path);
             fill_path(painter, t, &points);
-            paint_path(painter, t, points, Stroke::new(1.5, t.edit_line));
+            paint_path(painter, points, Stroke::new(1.5, t.edit_line));
         }
     }
 
@@ -187,7 +191,7 @@ impl DiacraftApp {
             for path in preview_paths(item) {
                 let points = screen_path(cx, &path);
                 painter.add(PathShape::convex_polygon(points.clone(), t.glue_halo, Stroke::NONE));
-                paint_path(painter, t, points, Stroke::new(2.0, t.glue_on));
+                paint_path(painter, points, Stroke::new(2.0, t.glue_on));
             }
         }
     }
@@ -196,40 +200,20 @@ impl DiacraftApp {
         match &gesture.mode {
             // The net and the lasso's trail are painted over everything, from the first movement, by `paint_edit`.
             Mode::Marquee { .. } | Mode::Lasso { .. } => {}
-            Mode::Move { ids, .. } => {
-                        paint_path(painter, t, points, Stroke::new(1.5, t.edit_line));
-                super::list_place::paint_places(painter, t, cx, &gesture.landing.places);
-            Mode::Guide { held, .. } | Mode::GuidePoint { held, .. } => {
-                        paint_path(painter, t, points, Stroke::new(1.5, t.edit_line));
-                    }
-                }
-            }
-            Mode::Resize { id, handle, basis } => {
-                        paint_path(painter, t, points, Stroke::new(1.5, t.edit_line));
-            Mode::Rotate { id, pin, grab, start } => {
-                        paint_path(painter, t, points, Stroke::new(1.5, t.edit_line));
-                super::pin::paint_mark(painter, t.edit_line, Some(t.handle_fill), at);
-            Mode::ResizeSet { ids, handle, basis, margin } => {
-                        paint_path(painter, t, points, Stroke::new(1.5, t.edit_line));
-            Mode::RotateSet { ids, pin, .. } => {
-                        paint_path(painter, t, points, Stroke::new(1.5, t.edit_line));
-                super::pin::paint_mark(painter, t.edit_line, Some(t.handle_fill), at);
-            }
-            // The pin dragged: where it would land, filled as a handle pointed at is, and what the snap pulled it to. The shape stands still.
-            Mode::Pin { .. } | Mode::PinSet { .. } => {
-                if let Some(landed) = &gesture.landing.pin {
-                    super::pin::paint_mark(painter, t.select_box, Some(t.handle_fill), cx.screen_at(landed.at));
-                }
-                paint_marks(painter, t, cx, &gesture.landing.marks);
-            }
+            Mode::Move { ids, .. } => self.paint_move_ghost(painter, t, cx, scene, gesture, ids),
+            Mode::Guide { held, .. } | Mode::GuidePoint { held, .. } => self.paint_guide_ghost(painter, t, cx, scene, gesture, held),
+            Mode::Resize { .. } => self.paint_resize_preview(painter, t, cx, scene, gesture),
+            Mode::Rotate { .. } => self.paint_turn_preview(painter, t, cx, scene, gesture),
+            Mode::ResizeSet { .. } => self.paint_resize_set_preview(painter, t, cx, scene, gesture),
+            Mode::RotateSet { .. } => self.paint_turn_set_preview(painter, t, cx, scene, gesture),
+            Mode::Pin { .. } | Mode::PinSet { .. } => self.paint_pin_gesture(painter, t, cx, gesture),
             Mode::BlockMove { .. } | Mode::BlockResize { .. } | Mode::BlockRotate { .. } => self.paint_block_gesture(painter, t, cx, gesture),
             Mode::Draw { .. } => self.paint_draw(painter, t, cx, gesture),
             Mode::Points(_) => self.paint_points_gesture(painter, t, cx, gesture),
             Mode::TextBox { on: None } => self.paint_text_box_drag(painter, t, cx, gesture),
             Mode::TextBox { on: Some(_) } => {}
             Mode::Join { from } => self.paint_join(painter, t, cx, scene, *from, gesture),
-            // A drag from an arrow: the line from the middle of its side to where the pointer is, green over a shape it would join.
-            Mode::Arrow { anchor, .. } => self.paint_rubber_line(painter, t, cx, *anchor, gesture),
+            Mode::Arrow { anchor, .. } => self.paint_arrow_gesture(painter, t, cx, *anchor, gesture),
             Mode::Leg { .. } => self.paint_leg_gesture(painter, t, cx, gesture),
             Mode::Tip { .. } => self.paint_tip_gesture(painter, t, cx, gesture),
             Mode::Control { .. } => self.paint_control_gesture(painter, t, cx, gesture),
@@ -261,7 +245,7 @@ impl DiacraftApp {
         let free = matches!(target, Target::Free(_));
         let colour = if free { t.edit_line } else { t.glue_on };
         let points = [cx.screen_at(fixed), cx.screen_at(end)];
-        painter.extend(Shape::dashed_line(&points, Stroke::new(1.75, colour), DASH, GAP));
+        painter.extend(clipped_dashes(painter.clip_rect(), &points, Stroke::new(1.75, colour), DASH, GAP));
         if free {
             paint_marks(painter, t, cx, &gesture.landing.marks);
         }
@@ -288,7 +272,7 @@ fn line_direction(axis: Axis, normal: Option<f64>, p: Pos2, q: Pos2) -> Vec2 {
 /// on it, a little past each; an equal gap is a double arrow with end ticks and a label of its length, along the row (a turned row's label turned with it); a place is a
 /// ring; an extension line is dotted, from where it starts on the shape; a size is the length marked on the side that has it and on the side of the shape it matches, with its label; an angle is a ray from the pin, with its label.
 /// Labels are placed so that none overlaps another (`snap::label::place`).
-pub(super) fn paint_marks(painter: &Painter, t: &Tokens, cx: &Cx, marks: &[Mark]) {
+pub(in crate::edit) fn paint_marks(painter: &Painter, t: &Tokens, cx: &Cx, marks: &[Mark]) {
     let line = Stroke::new(1.0, t.snap_mark);
     let mut tags: Vec<Tag> = Vec::new();
     for mark in marks {
@@ -305,7 +289,7 @@ pub(super) fn paint_marks(painter: &Painter, t: &Tokens, cx: &Cx, marks: &[Mark]
                     let far = cx.area.size().length();
                     painter.line_segment([p - dir * far, q + dir * far], Stroke::new(2.0, t.snap_mark));
                 } else {
-                    painter.extend(Shape::dashed_line(&[p - dir * MARK_OVERHANG, q + dir * MARK_OVERHANG], line, DASH, GAP));
+                    painter.extend(clipped_dashes(painter.clip_rect(), &[p - dir * MARK_OVERHANG, q + dir * MARK_OVERHANG], line, DASH, GAP));
                 }
             }
             Mark::Gap { normal, from, to, label, .. } => {
@@ -357,7 +341,7 @@ pub(super) fn paint_marks(painter: &Painter, t: &Tokens, cx: &Cx, marks: &[Mark]
                 }
                 // The page's y runs up, the screen's down.
                 let end = p + vec2(radians.cos() as f32, -(radians.sin() as f32)) * ANGLE_RAY;
-                painter.extend(Shape::dashed_line(&[p, end], line, DASH, GAP));
+                painter.extend(clipped_dashes(painter.clip_rect(), &[p, end], line, DASH, GAP));
                 tags.push(Tag { text: label.clone(), line: (p, end), along: false });
             }
         }
@@ -375,8 +359,15 @@ fn dotted(cx: &Cx, points: &[Pos2], t: &Tokens) -> Vec<Shape> {
 /// The part of the line from `a` to `b` inside `area`, if it has one.
 fn cut_to(area: egui::Rect, a: Pos2, b: Pos2) -> Option<(Pos2, Pos2)> {
     let d = b - a;
-    let (mut lo, mut hi) = (0.0_f32, 1.0_f32);
-    for (from, way, least, most) in [(a.x, d.x, area.left(), area.right()), (a.y, d.y, area.top(), area.bottom())] {
+    span_inside(area, a, b).map(|(lo, hi)| (a + d * lo as f32, a + d * hi as f32))
+}
+
+/// How far along the line from `a` to `b` its part inside `area` starts and ends (0 to 1), if it has one.
+fn span_inside(area: egui::Rect, a: Pos2, b: Pos2) -> Option<(f64, f64)> {
+    let (a, b) = ((f64::from(a.x), f64::from(a.y)), (f64::from(b.x), f64::from(b.y)));
+    let (mut lo, mut hi) = (0.0_f64, 1.0_f64);
+    for (from, way, least, most) in [(a.0, b.0 - a.0, area.left(), area.right()), (a.1, b.1 - a.1, area.top(), area.bottom())] {
+        let (least, most) = (f64::from(least), f64::from(most));
         if way == 0.0 {
             if from < least || from > most {
                 return None;
@@ -386,7 +377,47 @@ fn cut_to(area: egui::Rect, a: Pos2, b: Pos2) -> Option<(Pos2, Pos2)> {
         let (s, e) = ((least - from) / way, (most - from) / way);
         (lo, hi) = (lo.max(s.min(e)), hi.min(s.max(e)));
     }
-    (lo <= hi).then(|| (a + d * lo, a + d * hi))
+    (lo <= hi).then_some((lo, hi))
+}
+
+/// The dashes of the line through `points` that show in `area`, `dash` points long with `gap` points between them. They keep step along the whole line and over its corners, as
+/// `Shape::dashed_line` draws them, but are made only for the part of each segment that `area` and the stroke's width reach, so that a line far longer than the window costs no more
+/// than one across it. A line with a point that is not a number has none.
+pub(crate) fn clipped_dashes(area: egui::Rect, points: &[Pos2], stroke: impl Into<Stroke>, dash: f32, gap: f32) -> Vec<Shape> {
+    let stroke = stroke.into();
+    let (dash, period) = (f64::from(dash), f64::from(dash) + f64::from(gap));
+    let mut shapes = Vec::new();
+    if !(period > 0.0 && period.is_finite()) || !points.iter().all(|p| p.x.is_finite() && p.y.is_finite()) {
+        return shapes;
+    }
+    let shown = area.expand(stroke.width.max(1.0));
+    // How far into its period the line is where the segment begins: in `f64`, which keeps it over lines of any length.
+    let mut phase = 0.0_f64;
+    for (a, b) in points.iter().copied().zip(points.iter().copied().skip(1)) {
+        let (dx, dy) = (f64::from(b.x) - f64::from(a.x), f64::from(b.y) - f64::from(a.y));
+        let length = dx.hypot(dy);
+        if let Some((lo, hi)) = span_inside(shown, a, b).filter(|_| length > 0.0) {
+            let at = |s: f64| {
+                if s <= 0.0 {
+                    a
+                } else if s >= length {
+                    b
+                } else {
+                    pos2((f64::from(a.x) + dx * (s / length)) as f32, (f64::from(a.y) + dy * (s / length)) as f32)
+                }
+            };
+            let (from, to) = (lo * length, hi * length);
+            let mut start = ((from + phase) / period).floor() * period - phase;
+            while start < to && start < length {
+                if start + dash > from {
+                    shapes.push(Shape::line_segment([at(start), at(start + dash)], stroke));
+                }
+                start += period;
+            }
+        }
+        phase = (phase + length) % period;
+    }
+    shapes
 }
 
 /// A length marked on the screen from `a` to `b`: a line with an arrowhead and a tick across it at each end.
@@ -455,11 +486,9 @@ fn paint_labels(painter: &Painter, t: &Tokens, tags: Vec<Tag>) {
     }
 }
 
-/// The side of a handle's square of a text block (the Text Block tool), in points. The handles of a selected shape are the selection look's (`select_look.rs`, `theme::select`).
-pub(super) const HANDLE: f32 = 7.0;
 /// The paths that stand for an item in a preview: what the page paints of its geometry (`Item::painted_paths`: a section the shape hides is not there), or its box when it paints none. A
 /// shape whose geometry is all hidden (a marker of a group's member) has no part in the preview.
-pub(super) fn preview_paths(item: &Item) -> Vec<Vec<P>> {
+pub(in crate::edit) fn preview_paths(item: &Item) -> Vec<Vec<P>> {
     let painted: Vec<Vec<P>> = item.painted_paths().cloned().collect();
     if !painted.is_empty() {
         painted
@@ -472,7 +501,7 @@ pub(super) fn preview_paths(item: &Item) -> Vec<Vec<P>> {
 
 /// The items that stand for `ids` in a preview: a shape or a connector itself, and for a group the shapes in it (a group draws nothing of its own), to any depth the scene
 /// read, at most [`MAX_PREVIEWED`] of them. A group none of whose members were read (it is set to group only) is drawn by its box.
-pub(super) fn preview_items<'a>(scene: &'a Scene, ids: &[u32]) -> Vec<&'a Item> {
+pub(in crate::edit) fn preview_items<'a>(scene: &'a Scene, ids: &[u32]) -> Vec<&'a Item> {
     let mut out: Vec<&Item> = Vec::new();
     let mut waiting: Vec<&Item> = ids.iter().rev().filter_map(|id| scene.get(*id)).collect();
     let mut looked = 0_usize;
@@ -514,13 +543,12 @@ fn screen_path(cx: &Cx, path: &[P]) -> Vec<Pos2> {
 }
 
 /// A path as a shape: filled lightly and outlined when it encloses something, a line otherwise.
-fn paint_path(painter: &Painter, t: &Tokens, points: Vec<Pos2>, stroke: Stroke) {
+fn paint_path(painter: &Painter, points: Vec<Pos2>, stroke: Stroke) {
     if points.len() >= 3 {
         painter.add(Shape::closed_line(points, stroke));
     } else if points.len() == 2 {
         painter.add(Shape::line(points, stroke));
     }
-    let _ = t;
 }
 
 /// Fills a closed path with the preview colour (concave outlines are filled as their convex hull would be, which is fine for a preview
@@ -536,17 +564,15 @@ fn dashed(painter: &Painter, points: &[Pos2], stroke: Stroke, closed: bool) {
     if closed && let Some(first) = points.first() {
         line.push(*first);
     }
-    painter.extend(Shape::dashed_line(&line, stroke, DASH, GAP));
+    painter.extend(clipped_dashes(painter.clip_rect(), &line, stroke, DASH, GAP));
 }
 
 /// The mark of a connection point that a release would glue an end to.
-pub(super) fn paint_lit_point(painter: &Painter, t: &Tokens, at: Pos2) {
+pub(in crate::edit) fn paint_lit_point(painter: &Painter, t: &Tokens, at: Pos2) {
     painter.circle_filled(at, POINT_HIGHLIGHT + 4.0, t.glue_halo);
     painter.circle(at, POINT_HIGHLIGHT, t.glue_on, Stroke::new(1.5, t.handle_fill));
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used)]
-
-}
+#[path = "../../../../../unit-tests/crates/ui-egui/src/edit/overlay/paint/tests.rs"]
+mod tests;

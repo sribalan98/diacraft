@@ -1,25 +1,27 @@
-//! Loops to `Geometry` rows, and the box that gives a produced shape its frame (SHAPEOPS-FRAME, SHAPEOPS-ROWS).
+//! Loops to `Geometry` rows, and the box that gives a made shape its frame (SHAPEOPS-FRAME, SHAPEOPS-ROWS; `docs/commands/draw.md`
+//! "What is written").
 //!
-//! **The loops.** What the path library gives back is a `BezPath` of closed contours, outer boundaries counter-clockwise and holes clockwise (its README: the
-//! result fills the same under either fill rule). [`clean`] reads it as [`Loop`]s, rings of nodes with the edge that leaves each (a line or one cubic), merges
-//! vertices closer than [`MERGE`] and takes out the vertices a straight run passes through (the library keeps its inputs' own anchors, so the union of four bars
-//! that form a ring would otherwise list a vertex in the middle of each side), drops a region of less area than [`MIN_AREA`], and turns the loops about if
-//! the library's outer boundaries were clockwise, so that **outer boundaries run anticlockwise and holes clockwise** whatever it did.
-//!
-//! **The rows**. Each loop is one section: a `MoveTo`, then a `LineTo` for each straight edge and one clamped cubic `NURBSTo` for each curved one (degree 3,
-//! knots 0, 0, 0, 0, 1, weights 1), each coordinate a share of the box (`Width*0.666666666667`, the constant 0 for a share of 0 and plain `Width` or
-//! `Height` for 1, the constant 0 where the box is flat), the control points of the constructor in the relative type. A closed loop ends on the formulas
-//! its `MoveTo` starts with. The flags are those of R11: `NoFill` 0 for a closed section, `NoLine`, `NoShow`, `NoSnap` and `NoQuickDrag` 0. A share is written to
-//! twelve places, so that a coordinate is within 1E-9 of the one worked out (a cell holds nine, `stencil::number_text`, and this is why a share is not one).
+//! [`clean`] reads the library's contours as [`Loop`]s: vertices closer than [`MERGE`] merge, the vertices a straight run passes through go, a region
+//! of less area than [`MIN_AREA`] is dropped, and outer boundaries run anticlockwise and holes clockwise. Each loop is a section of a
+//! `MoveTo`, a `LineTo` for each straight edge and a clamped cubic `NURBSTo` for each curved one, its flags 0. Each
+//! coordinate is a share of the box written to twelve places, so that it is within 1E-9 of the one worked out (a cell's number holds nine,
+//! `stencil::number_text`).
+
+mod flags;
+#[path = "rows/loop.rs"]
+mod loop_;
+
+pub(super) use flags::Flags;
+pub(super) use loop_::{Loop, bounds};
 
 use std::sync::Arc;
 
 use diacraft_doc::{Cell, CellName, Row, Section, Value};
-use kurbo::{BezPath, PathEl, Point, Rect, Shape as _};
+use kurbo::{BezPath, PathEl, Point, Rect};
 
-use super::runs::{Run, Seg};
+use super::runs::{Run, Seg, cubic_of_quad};
 use super::{MERGE, MIN_AREA};
-use crate::stencil::number_text;
+use crate::stencil::{flagged_section, number_text};
 
 /// How far a vertex may lie from the line through its two neighbours to be taken out of a straight run (cell units), and the share of the coordinates' size added
 /// to it for rounding.
@@ -41,14 +43,6 @@ pub(super) struct Node {
     pub out: Edge,
 }
 
-pub(super) struct Loop {
-    pub(super) fn path(&self) -> BezPath {
-    pub(super) fn area(&self) -> f64 {
-        self.path().area()
-    }
-
-    /// The loop run the other way round.
-    fn reversed(&self) -> Loop {
 /// A box a section's rows are shares of: its lower-left corner in the frame of the loops, and its size.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Frame {
@@ -79,13 +73,6 @@ impl Frame {
     fn y_cell(&self, p: Point) -> Cell {
         share_cell("Height", self.y(p), self.height)
     }
-}
-
-    }
-}
-
-fn cubic_of_quad(from: Point, c: Point, to: Point) -> (Point, Point) {
-    (from + (c - from) * (2.0 / 3.0), to + (c - to) * (2.0 / 3.0))
 }
 
 /// The contours of `path` as rings. A contour with a point that is not a number is left out.
@@ -241,8 +228,6 @@ pub(super) fn clean(path: &BezPath) -> Vec<Loop> {
     loops
 }
 
-/// The smallest box with sides along the axes that holds the loops: curves count by their true extent. `None` for no loops.
-pub(super) fn bounds(loops: &[Loop]) -> Option<Rect> {
 // ---- cells ----------------------------------------------------------------------------------------------------------------------
 
 fn put(cells: &mut std::collections::BTreeMap<CellName, Cell>, name: &str, cell: Cell) {
@@ -339,18 +324,9 @@ fn cubic_row(ix: u32, frame: &Frame, (a, b): (Point, Point), to: Point) -> Arc<R
     )
 }
 
-/// A `Geometry` section with its five flags: `no_fill` for a section that only strokes.
-pub(crate) fn flagged(ix: u32, no_fill: bool) -> Section {
-    let mut section = Section::new("Geometry", Some(ix));
-    for flag in ["NoFill", "NoLine", "NoShow", "NoSnap", "NoQuickDrag"] {
-        put(&mut section.cells, flag, plain(if flag == "NoFill" && no_fill { 1.0 } else { 0.0 }));
-    }
-    section
-}
-
 /// The section of one loop, its coordinates shares of `frame`, numbered `ix`; the rows start at `IX` 1 as a file's do.
 pub(super) fn section_of(ring: &Loop, frame: &Frame, ix: u32) -> Section {
-    let mut section = flagged(ix, false);
+    let mut section = flagged_section(ix, true);
     let Some(first) = ring.nodes.first() else { return section };
     let mut row_ix = 1_u32;
     section.append_row(row(row_ix, "MoveTo", vec![("X", frame.x_cell(first.p)), ("Y", frame.y_cell(first.p))]));
@@ -367,8 +343,6 @@ pub(super) fn section_of(ring: &Loop, frame: &Frame, ix: u32) -> Section {
     section
 }
 
-pub(super) struct Flags {
-    pub(super) const fn new(no_fill: bool) -> Flags {
 /// The section of one run (a path that is not a ring of the area operations: a chain Join made, a stretch Trim cut, a side Offset drew), its coordinates shares of `frame`,
 /// numbered `ix`: a `MoveTo`, a `LineTo` for each straight segment and one clamped cubic `NURBSTo` for each curved one. A run whose ends meet ends on the formulas its
 /// `MoveTo` starts with, so that it closes exactly. `no_fill` is the section's `NoFill`: 1 for a section that strokes only, which is every open one, and every piece
@@ -380,7 +354,7 @@ pub(super) fn section_of_run(run: &Run, frame: &Frame, ix: u32, no_fill: bool) -
 /// The section of several runs one after the other, each starting with a `MoveTo` (a section of many paths, as Fit Curve keeps one and Offset's side of a section is), numbered
 /// `ix`, with the five flags as `flags` gives them; the rows are numbered on from 1. A segment that is an arc is an `ArcTo` row: `X`, `Y` and `A`, the bow, a length.
 pub(super) fn section_of_runs(runs: &[Run], frame: &Frame, ix: u32, flags: Flags) -> Section {
-    let mut section = flagged(ix, flags.no_fill);
+    let mut section = flagged_section(ix, !flags.no_fill);
     for (name, on) in [("NoLine", flags.no_line), ("NoSnap", flags.no_snap), ("NoQuickDrag", flags.no_quick_drag)] {
         put(&mut section.cells, name, plain(if on { 1.0 } else { 0.0 }));
     }
@@ -408,7 +382,5 @@ pub(super) fn section_of_runs(runs: &[Run], frame: &Frame, ix: u32, flags: Flags
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-}
+#[path = "../../../../../unit-tests/crates/engine/src/draw/shapeops/rows/tests.rs"]
+mod tests;

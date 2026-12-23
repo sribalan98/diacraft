@@ -1,21 +1,15 @@
-//! Dragging rows out of the External Data window (the replace choices; vectors).
+//! Dragging rows out of the External Data window onto a shape or the page.
 //!
-//! **A drag starts on a line of the grid** (`grid.rs`) and carries every row selected there, as the lines show them; one that starts on a row that is not selected takes that
-//! row alone. From then on the window follows the pointer itself, not the line it began on: a line that scrolls out of view or a data set that changes does not lose the drag, and
-//! the button coming up ends it wherever the pointer is.
-//!
-//! **Where the pointer is** decides what letting go does, and the pointer shows it (the cursor, and a note beside the pointer on the drawing):
-//!
-//! - **Over a shape** (the front-most shape a click there would meet, which is highlighted): the first row carried is linked to it by `window.linkRow`, one undo step, **Link Row to
-//!   Shape**. That command asks the question of where the data set's rule is Prompt on existing link and the shape holds another of its rows, so the drag asks no
-//!   question of its own. Under Never the shape keeps its row and the status bar says so, with no command sent; under Always the new row takes the place of the old.
-//! - **Over blank space of the page**: one shape for each row, of the master selected in the Shapes window (the Rectangle with none), by `data.create_shapes` with the first shape
-//!   centred where the pointer is and each of the next down and right of the one before, one undo step, **Drop On Page** for one row and **Drop Many Linked Shapes** for more (census
-//!   2026-12-13). The shapes are selected.
-//! - **Anywhere else** (the window itself, the ribbon, the status bar, outside the drawing): nothing happens.
-//!
-//! **Escape cancels** the drag. The drag then stays until the button comes up, so that letting go does nothing and the keys that act on the drawing leave it alone meanwhile. A drag
-//! never edits the data set; a window command that opens a dialog over the drag ends it.
+//! The spec's row says where the rows go, what a drop sends and what the pointer shows; on a shape that holds another row of the data set the
+//! data set's replace choice decides, and vectors pin the drops. A drag starts on a line of the grid
+//! (`grid.rs`), and from then on the window follows the pointer itself, not the line it began on: a line that scrolls out of view or a data
+//! set that changes does not lose the drag, and the button coming up ends it wherever the pointer is. Escape cancels it, and the drag then
+//! stays until the button comes up, so that letting go does nothing and the keys that act on the drawing leave it alone meanwhile. A drag
+//! never edits the data set.
+
+mod over;
+
+pub(super) use over::Over;
 
 use diacraft_engine::doc::data_sets::LinkReplace;
 use diacraft_engine::shown;
@@ -23,16 +17,14 @@ use egui::{Context, CursorIcon, Id, Key, LayerId, Modifiers, Order, Rect, Stroke
 use serde_json::{Value, json};
 
 use crate::app::DiacraftApp;
+use crate::dialogs::shape_data::words;
 use crate::edit::inch;
-use crate::shape_data::words;
-use crate::theme::{self, Tokens, size};
+use crate::window::theme::{self, Tokens, size};
 
 /// The most characters of a data set's name the status bar repeats.
 const NAME_CHARS: usize = 40;
 /// The room, in points, between the pointer and the note beside it.
 const NOTE_GAP: f32 = 16.0;
-pub(super) enum Over {
-    const fn word(self) -> &'static str {
 
 /// Rows being dragged out of the grid.
 #[derive(Clone, Debug)]

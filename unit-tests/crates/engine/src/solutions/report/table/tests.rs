@@ -1,3 +1,7 @@
+use super::*;
+
+#[test]
+#[expect(clippy::cast_precision_loss, reason = "MAX_LINES is the table's line cap of 8, exact in f64")]
 fn a_column_is_as_wide_as_its_longest_text_within_its_bounds() {
     let rows = vec![vec!["V1".to_owned(), "x".repeat(400)]];
     let plan = layout(&["Text", "Description"], &rows);

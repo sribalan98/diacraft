@@ -1,8 +1,8 @@
 //! Bug 1: **a save says that data of the other format was left out only when an item of it really is**. The carrier (`crates/vsdx/src/carry.rs`) keys an
-//! item to its page or master by `ID` and to its style by name, and an object whose key another has names nothing. Before this fix a save counted every such object as data left out, even
-//! one that holds nothing that rides: an unedited save of a file with two `StyleSheet` rows of one `Name` said "the data of 2 pages, masters or styles was left out", and so did a file with
-//! two pages of one `ID`, though nothing was carried and the bytes written were the file's. Now an object is counted only when it holds data, and **a style whose name another style has is
-//! keyed by its `ID`** (the design's 5.1 keys a style by its name; the `ID`, which a file keys a style by, is taken only where the name is not the style's alone), so its data comes back.
+//! item to its page or master by `ID` and to its style by name, and an object whose key another has names nothing. A save counts such an object as data left out only
+//! when it holds data: an unedited save of a file with two `StyleSheet` rows of one `Name` says nothing was left out, and so does a file with
+//! two pages of one `ID`, since nothing is carried and the bytes written are the file's. **A style whose name another style has is
+//! keyed by its `ID`** (a style is keyed by its name; the `ID`, which a file keys a style by, is taken only where the name is not the style's alone), so its data comes back.
 //!
 //! Every input is built in code.
 
@@ -21,6 +21,15 @@ const SOLUTION: &str = "/visio/solutions/solution1.xml";
 /// The words of the carrier when it leaves the data of pages, masters, styles or shapes out.
 const LEFT_OUT: &str = "was left out";
 
+const PATHS: [Path; 2] = [Path::Splice, Path::Model];
+
+/// Which writer.
+#[derive(Clone, Copy, Debug)]
+enum Path {
+    Splice,
+    Model,
+}
+
 /// A drawing whose document part's `StyleSheets` holds the rows `ID` 0, 4 and 5, the last two of one `Name` (their `NameU`s differ), and `more` after them.
 fn twin_styles(more: &str) -> Vec<u8> {
     VsdxBuilder::new()
@@ -34,15 +43,6 @@ fn twin_styles(more: &str) -> Vec<u8> {
 fn opts() -> WriteOptions {
     WriteOptions { now: Some(NOW), ..WriteOptions::default() }
 }
-
-/// Which writer.
-#[derive(Clone, Copy, Debug)]
-enum Path {
-    Splice,
-    Model,
-}
-
-const PATHS: [Path; 2] = [Path::Splice, Path::Model];
 
 /// The save of `doc` by `path`: into `original` (with `baseline`, the model the file was read as, when given) or by the model writer.
 fn save(doc: &Document, original: &[u8], baseline: Option<&Document>, path: Path) -> Written {
@@ -150,7 +150,7 @@ fn the_data_of_the_second_of_two_styles_that_share_a_name_is_keyed_by_its_id_and
 
 #[test]
 fn a_style_keyed_by_a_name_another_program_gave_a_second_style_is_still_found_by_its_id() {
-    // A style that is alone in its name is keyed by it (the design's 5.1); one whose name two styles share is found by its ID, whatever the other program named the others.
+    // A style that is alone in its name is keyed by it; one whose name two styles share is found by its ID, whatever the other program named the others.
     let bytes = twin_styles(r#"<StyleSheet ID="7" Name="Solo" NameU="Solo"/>"#);
     let (mut doc, _) = read_ok(&bytes);
     style_mut(&mut doc, 7).ext.make_mut().odf = odf_style("Solo");

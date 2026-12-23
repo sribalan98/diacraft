@@ -1,3 +1,31 @@
+//! The edges of a shape's outline and the connection points on each (`docs/commands/draw.md`, "Connection points: double and
+//! halve").
+//!
+//! The outline is what the shape's effective `Geometry` rows draw, as the renderer reads them (`diacraft_render::geom_rows`,
+//! `diacraft_geom::build_row_draws`), in the shape's own frame; a section whose `NoShow` is 1 gives no edge. A straight step is an edge, the curved
+//! steps of one row are one, a closed run of curved rows that turns nowhere is one closed edge (`CORNER_TURN`), an edge shorter than `MIN_EDGE` is
+//! none, and edges are numbered from 0, in `IX` order and then as drawn. A row is a point of an edge within [`ON_EDGE`] of it, of the nearer edge,
+//! then of the lower-numbered. Everything is charged to the call's [`OutlineWork`] before it is done; a call that spends one refuses the shape that
+//! met the limit and every later one in words.
+
+mod builder;
+mod edge;
+mod section_cost;
+mod spent;
+
+pub use builder::MAX_EDGES_PER_SHAPE;
+pub use edge::MAX_PATH_POINTS;
+pub use spent::Spent;
+
+pub(crate) use edge::{Edge, smallest_new_gap};
+pub(crate) use section_cost::SectionCost;
+
+use std::sync::Arc;
+
+use self::builder::Builder;
+use diacraft_doc::{CellAddr, EffectiveRow, FormulaSlot, RowKey, SectionKey, ShapeRef, SheetRef};
+use diacraft_geom::kurbo::{ParamCurveArclen, PathSeg, Point, Rect, Size, Vec2};
+use diacraft_geom::{Bound, DrawStep, GeomError, MAX_ROWS, RowDraw, build_row_draws};
 use diacraft_sort::SharedSort as _;
 
 use super::{MAX_CONNECTION_ROWS_READ, Skip};
@@ -6,18 +34,23 @@ use crate::draw::worked::RowView;
 
 /// How far a connection point may lie from an edge and belong to it: a thousandth of an inch in the shape's own frame, the tolerance within which the files' point-glued
 /// ends lie on their rows (26,649 of 26,649).
+pub(crate) const ON_EDGE: f64 = 0.001;
 
 /// The slack the comparison with [`ON_EDGE`] allows for the floating-point places a distance is worked out from: a point exactly a thousandth off is on.
 const ON_EDGE_SLACK: f64 = 1.0e-12;
 
+/// The most `Geometry` sections of one shape that are read, counted over the shape, its master and the styles before any is merged.
+pub(crate) const MAX_OUTLINE_SECTIONS: usize = 64;
 
 /// The most rows of `Geometry` sections that one call merges, over all its shapes (**ours**: the plan's table bounds steps, and a row that draws nothing costs a merge
 /// and no step).
+pub(crate) const MAX_OUTLINE_ROWS: usize = 1_000_000;
 
 /// The most steps one call draws, over all its shapes (`diacraft_geom::Bound::path_elements`).
 pub const MAX_OUTLINE_STEPS: usize = 1_000_000;
 
 /// The most spline work, in multiplications, one call spends, over all its shapes (`diacraft_geom::Bound::curve_work`).
+pub(crate) const MAX_OUTLINE_WORK: u64 = 50_000_000;
 
 /// The most arc calls one call makes, over all its shapes: a length worked out, a place found by length and a piece tried against a point, each one.
 pub const MAX_ARC_CALLS: usize = 1_000_000;
@@ -566,3 +599,10 @@ pub(crate) fn points_on(outline: &Outline, rows: &[PointRow], work: &mut Outline
     Ok(OnEdges { edges, other })
 }
 
+#[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/engine/src/draw/connect/conn_points/edges/tests.rs"]
+mod tests;
+
+#[cfg(kani)]
+#[path = "../../../../../../kani-tests/crates/engine/src/draw/connect/conn_points/edges/kani_proofs.rs"]
+mod kani_proofs;

@@ -1,13 +1,13 @@
-//! The look gaps that the fixes noted and left. Each test drops one master through the public commands, sets what a person would set (a control
+//! What a master looks like once a person has set it. Each test drops one master through the public commands, sets what a person would set (a control
 //! handle, a size, a Shape Data row) and reads the cells and the `Geometry` the drawing is painted from. Every length is in inches, in the shape's frame; the rules are in `/`
 //! (M8 handle places, M18 looks) and the sizes are those of each master's own picture.
 
-use diacraft_doc::{CellAddr, RowKey, SheetRef};
+use diacraft_doc::{CellAddr, Resolver, RowKey, ShapeRef, SheetRef};
 use diacraft_engine::Session;
 use serde_json::json;
 
-use crate::master_looks_b::{Part, Row, Section, all_sections, at, drop_master, group_cell, parts, read, resize, session, set};
 use crate::run;
+use crate::stencil::model::master_looks_b::{Part, Row, Section, all_sections, at, doc, drop_master, group_cell, parts, read, resize, session, set};
 
 const EPS: f64 = 1.0e-6;
 const MM: f64 = 1.0 / 25.4;
@@ -277,4 +277,133 @@ fn circular_arrows_end_in_arrowheads_that_chase_each_other() {
             assert!(turn < -5.0 && turn > -30.0, "{count}: the head turns {turn} degrees from base to tip");
         }
     }
+}
+
+/// How wide the ink of the page is, in inches, in the five inches round the drop.
+fn inked_width(s: &Session) -> f64 {
+    const SIDE: u32 = 500;
+    const PER_INCH: f64 = 100.0;
+    let half = f64::from(SIDE) / 2.0;
+    let to_px = kurbo::Affine::new([PER_INCH, 0.0, 0.0, -PER_INCH, half - 4.0 * PER_INCH, half + 5.0 * PER_INCH]);
+    let frame = diacraft_render::Renderer::new().render(doc(s), 1, &diacraft_render::View { to_px, width: SIDE, height: SIDE });
+    let mut ink: Option<(u32, u32)> = None;
+    for (x, pixel) in (0..SIDE).cycle().zip(frame.rgba_premul.as_chunks::<4>().0) {
+        if pixel[..3].iter().any(|c| *c < 235) {
+            ink = Some(ink.map_or((x, x), |(a, b)| (a.min(x), b.max(x))));
+        }
+    }
+    ink.map_or(0.0, |(a, b)| f64::from(b - a + 1) / PER_INCH)
+}
+
+/// A master whose own line is off (`LinePattern` 0) shows its figure all the same: what is made of strokes is filled, or has a line of its own.
+#[test]
+fn a_master_whose_line_is_off_still_shows_its_figure() {
+    let mut blank = Vec::new();
+    for master in [
+        "metro-shapes.metro-curve-1",
+        "metro-shapes.metro-curve-2",
+        "metro-shapes.station",
+        "garden-accessories.chain-link-gate",
+        "garden-accessories-classic.chain-link-gate",
+        "site-accessories.accessible-sign",
+        "site-accessories-classic.accessible-sign",
+        "line-patterns.dot",
+        "line-patterns.dot2",
+        "line-patterns.dotx2",
+        "symbols.zone",
+        "network-symbols-3d.host",
+        "network-symbols-3d.atm-fastgb-etherswitch",
+    ] {
+        let mut s = session();
+        let id = drop_master(&mut s, master);
+        let (width, ink) = (group_cell(&s, id, "Width"), inked_width(&s));
+        if ink < width / 3.0 {
+            blank.push(format!("{master}: {ink:.2} in of ink in a box {width:.2} in wide"));
+        }
+    }
+    assert!(blank.is_empty(), "{blank:#?}");
+}
+
+/// The pictogram of a sign and the details of the others are drawn by strokes, so the shape that holds them has a line: a path with no fill in a shape
+/// whose line is off is never seen.
+#[test]
+fn a_path_drawn_by_strokes_alone_stands_in_a_shape_with_a_line() {
+    const SIGNS: [&str; 28] = [
+        "amphitheater",
+        "campfire",
+        "campground",
+        "parking",
+        "potable-water",
+        "restroom",
+        "rv",
+        "shower",
+        "supplies-store",
+        "boat-launch",
+        "canoe-access",
+        "fishing",
+        "kayaking",
+        "marina",
+        "scuba-diving",
+        "swimming",
+        "cross-country-skiing",
+        "downhill-skiing",
+        "skating",
+        "snowboarding",
+        "snowmobile",
+        "climbing",
+        "golf",
+        "hiking",
+        "horseback-riding",
+        "racquetball-handball",
+        "tennis",
+        "volleyball",
+    ];
+    let others = [
+        "wireframe-web-media.audio-player",
+        "wireframe-web-media.video-player",
+        "wireframe-mobile-media.audio-player",
+        "wireframe-mobile-media.video-player",
+        "icon-sets.traffic-signal-1",
+        "com-ole.object-model",
+    ];
+    let mut unseen = Vec::new();
+    for master in SIGNS.iter().map(|sign| format!("recreation-shapes.{sign}")).chain(others.map(str::to_owned)) {
+        let mut s = session();
+        let id = drop_master(&mut s, &master);
+        let lost = parts(&s, id)
+            .iter()
+            .filter(|part| read(&s, &SheetRef::Shape(part.at.clone()), &CellAddr::direct("LinePattern")) == Some(0.0))
+            .flat_map(|part| &part.sections)
+            .filter(|g| !g.hidden && g.no_fill && !g.no_line)
+            .count();
+        if lost > 0 {
+            unseen.push(master);
+        }
+    }
+    assert!(unseen.is_empty(), "{unseen:#?}");
+}
+
+/// The colour a cell of `shape` gives, as text.
+fn colour_of(s: &Session, shape: &ShapeRef, name: &str) -> String {
+    let found = Resolver::new(doc(s)).resolve(&SheetRef::Shape(shape.clone()), &CellAddr::direct(name));
+    let value = found.and_then(|found| found.value.cell).and_then(|cell| cell.value.clone());
+    value.unwrap_or_else(|| panic!("no value in {name}")).text().to_owned()
+}
+
+/// The figure of a master whose line is off is filled with the colour of its line: a line colour that a person sets changes the figure, and a fill changes the
+/// sign under it and leaves the figure.
+#[test]
+fn the_figure_of_a_station_follows_the_line_colour_a_person_sets() {
+    let mut s = session();
+    let id = drop_master(&mut s, "metro-shapes.station");
+    let (sign, figure) = (at(&s, id).child(0), at(&s, id).child(1));
+    let mut painted = Vec::new();
+    for (line, fill) in [("#CC2027", "#FFE0A0"), ("#0066CC", "#A0E0FF")] {
+        run(&mut s, "shape.format", json!({"ids": [id], "line": line, "fill": fill}));
+        let ink = colour_of(&s, &figure, "FillForegnd");
+        assert_eq!(ink, colour_of(&s, &sign, "LineColor"), "{line}");
+        assert_ne!(ink, colour_of(&s, &sign, "FillForegnd"), "{fill}");
+        painted.push((ink, colour_of(&s, &sign, "FillForegnd")));
+    }
+    assert!(painted[0].0 != painted[1].0 && painted[0].1 != painted[1].1, "{painted:?}");
 }

@@ -1,4 +1,4 @@
-//! The shape's own `Connection` section (design §5).
+//! The shape's own `Connection` section.
 //!
 //! A shape that inherits its connection points from its master, wholly or in part, **takes the section as its own** when a doubling or a halving changes it: every row it will hold
 //! is written as a row of its own with every cell (the formula as it resolves, with its value and unit), and every inherited row it will not hold is a row of its own that is deleted
@@ -12,11 +12,10 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use diacraft_doc::cells_of;
-use diacraft_doc::{
-    Cell, CellName, Document, FormulaSlot, Owner, Resolved, Row, RowKey, Rows, Section, SectionKey, ShapeRef, SheetRef, Source, section_class,
-};
+use diacraft_doc::{Cell, CellName, Document, Owner, Row, RowKey, Rows, Section, SectionKey, ShapeRef, SheetRef, Source, section_class};
 use diacraft_sort::SharedSort as _;
 
+use crate::draw::sheet_copy::copied;
 use crate::draw::{Problem, Reader, shape_mut};
 
 /// The element name of the section.
@@ -27,25 +26,6 @@ pub(super) const ELEMENT: &str = "Connection";
 pub(super) struct Inherited {
     pub keys: Vec<RowKey>,
     pub masks: HashMap<RowKey, Vec<CellName>>,
-}
-
-/// The cell the shape holds of its own for what `found` resolves to: the cell that gives the formula (its text and unit), with the value (and the error) of the cell that gives the
-/// value. `None` for a cell that says nothing.
-fn copied(found: &Resolved<'_>) -> Option<Cell> {
-    let source = found.formula.cell.or(found.value.cell)?;
-    let mut cell = source.clone();
-    if let Some(valued) = found.value.cell {
-        cell.value = valued.value.clone();
-        cell.error = valued.error.clone();
-        if cell.unit.is_none() {
-            cell.unit = valued.unit.clone();
-        }
-    }
-    // The cell that gives the formula ends the search for one, so it holds none to inherit: a stray marker is no formula here.
-    if matches!(cell.formula, FormulaSlot::Inherit) {
-        cell.formula = FormulaSlot::Absent;
-    }
-    Some(cell)
 }
 
 /// Every effective row of the shape's `Connection` section as a row of its own, in the section's order, each with every cell it reads: its `IX` or name set as it is now. A row the

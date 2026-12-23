@@ -1,7 +1,7 @@
 //! `changes_between` on a page whose lists repeat an `ID`, and on sheets with a row of no key. Both are in files: a deleted member
-//! (`Del="1"`) beside a live one of its `ID`, and a row of a section keyed by name that has no `N`. They used to make the page one `changes_between`
-//! gave up on: the whole page was worked out, every stale cached value was written again and **every instance on the page was given the inherited cells
-//! its master's formulas give it another value for** (rows the shapes never had), though the edit was a move of one shape.
+//! (`Del="1"`) beside a live one of its `ID`, and a row of a section keyed by name that has no `N`. They do not make `changes_between` give up on the
+//! page. A page it gave up on would be worked out whole for a move of one shape: every stale cached value written again, and **every instance on the
+//! page given the inherited cells its master's formulas give it another value for** (rows the shapes never had).
 
 use std::sync::Arc;
 
@@ -85,9 +85,8 @@ fn the_control_a_page_with_no_repeated_id_was_and_is_worked_out_the_same() {
     let report = commit(&mut doc, &before);
     assert_eq!((report.written, report.added), (0, 0), "{report:?}");
     assert_eq!(saved_at(&doc, 1, "Half"), None);
-    // And a pass over every cell of the page, which is what the repeated ID used to cost (`commit_changed` with the whole page was the recalculation of the
-    // page then; it gives an instance only the inherited cells the edit changed), gives the instance its inherited cell: the cell the test
-    // above must not see.
+    // And a pass over every cell of the page (`commit_in`; `commit_changed` with the whole page gives an instance only the inherited cells the edit
+    // changed) gives the instance its inherited cell: the cell the test above must not see.
     let mut whole = before.clone();
     set_at(&mut whole, 0, &CellAddr::direct("PinX"), "5");
     let report = diacraft_calc::commit_in(&mut whole, &Budget::default(), EvalOptions::default(), diacraft_calc::Scope::Page(1));

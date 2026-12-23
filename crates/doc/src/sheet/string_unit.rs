@@ -1,3 +1,23 @@
+//! The unit of a text a cell holds: `STR`.
+//!
+//! **A text in `V` carries `U="STR"`.** A program that takes the `U` to say what `V` is reads a text with no unit as a number it cannot read: the
+//! Shape Data of a position then shows `0 0` for a name and a title. The unit belongs to the cell that holds the value, so **a cell an instance holds of
+//! its own (`F="Inh"` and a cached result) says it too**. By the catalogue ([`cell_info`]), a cell of a text kind ([`ValueKind::Text`]) holds a text
+//! whatever it reads as (`0001` is a sort key), the empty one too, and a cell of any value (`vAny`) holds one when its `V` reads as one: a number, an
+//! empty value and a colour (`#RRGGBB`) need no unit. A cell that says a unit is never changed, and a cell with no value is not a text. A save into a
+//! file gives the unit only to a text the file does not hold, and a writer from the model only in a drawing whose units are DiaCraft's to state
+//! ([`units_are_ours_to_state`]).
+
+use std::sync::Arc;
+
+use crate::catalogue::cell_info;
+use crate::data::alt_text::STRING_UNIT;
+use crate::parts::document::Document;
+use crate::parts::shape::{MAX_SHAPE_DEPTH, Shape};
+use crate::sheet::cell::Cell;
+use crate::sheet::root_text::came_from_a_vsdx_package;
+use crate::sheet::value::{Reading, ValueKind};
+use crate::sheet::{Row, Sheet};
 
 /// The sections whose `vAny` cells hold what a person typed: a text in them is a string.
 const ANY_VALUE_SECTIONS: [&str; 4] = ["Property", "User", "Field", "Scratch"];
@@ -13,6 +33,7 @@ const VALUE_CELL: &str = "Value";
 
 impl Cell {
     /// Whether this cell, `name` directly under a sheet when `section` is `None` and inside a row of the section `section` otherwise, holds a text and says no unit, where a text
+    /// carries `STR` (see the `string_unit` module).
     #[must_use]
     pub fn lacks_string_unit(&self, section: Option<&str>, name: &str) -> bool {
         if self.unit.as_deref().is_some_and(|u| !u.trim().is_empty()) {
@@ -31,6 +52,21 @@ impl Cell {
         }
     }
 
+    /// Whether this cell is **the `Value` of a `User` or a `Field` row** that [lacks](Cell::lacks_string_unit) `STR`: the cells whose unit alone
+    /// tells the application that the value is a text. A text of a text kind and the `Value` of a `Property` row are not these, and neither is the
+    /// `Value` of a row whose own `Type` says it is no string (`row`, the row the cell is in, when the caller has it: a date field's cached value is
+    /// a date's).
+    ///
+    /// These are the cells that **pass through** a writer as they are held, and that a pass gives the unit to
+    /// (`Sheet::fit_untyped_string_units_beyond`). The application warns of such a cell once for each ("an element in this file contains data that is
+    /// invalid or inappropriate for the expected type of data"), since no `Type` cell in its row says it is a string. A text the files hold in the
+    /// `Value` of a `User` or `Field` row says `STR` ("A top-level string result holds `U` `STR` in
+    /// `Field.Value`, `Prop.Value` and `User.Value`"). A `Property` row's `Value` is typed by its row's `Type` (104,655 string rows of the sample
+    /// files say no unit), and the cells of a text kind carry none in the files of the program that opens
+    /// them (`Prop.Format`, `User.Prompt`, `Hyperlink.SubAddress`), so a file that came from another program is not changed in them. **A
+    /// `Field` row whose `Type` cell says the value is no string** (a date, a number, a duration, a currency, a list item: `Type` other than 0) is
+    /// typed by it, as a `Property` row is: the field rows of the files hold `U` `DATE` and a date as text,
+    /// so its cached value is its type's to say and is left as it is.
     #[must_use]
     pub fn lacks_untyped_string_unit(&self, section: Option<&str>, name: &str, row: Option<&Row>) -> bool {
         name == VALUE_CELL
@@ -50,6 +86,8 @@ impl Cell {
 }
 
 impl Sheet {
+    /// Whether any cell of the sheet is the `Value` of a `User` or `Field` row that [lacks](Cell::lacks_untyped_string_unit) `STR` (the read-only
+    /// pass of [`Sheet::fit_untyped_string_units_beyond`] with nothing held).
     #[must_use]
     pub fn lacks_untyped_string_units(&self) -> bool {
         sheet_lacks_with(self, lacks_untyped)
@@ -83,6 +121,8 @@ impl Sheet {
         sheet_lacks_with(self, |cell, section, name, row| lacks_untyped(cell, section, name, row) && !is_held(cell, section, &held))
     }
 
+    /// Gives `STR` to every cell of the sheet that is the `Value` of a `User` or `Field` row and [lacks](Cell::lacks_untyped_string_unit) it, leaving
+    /// out the texts `held` says (by section and text) are to stay as they are. → whether any cell was given the unit.
     pub fn fit_untyped_string_units_beyond(&mut self, held: impl Fn(&str, &str) -> bool) -> bool {
         self.fit_with(|cell, section, name, row| lacks_untyped(cell, section, name, row) && !is_held(cell, section, &held))
     }
@@ -169,6 +209,7 @@ fn row_is_typed_not_a_string(row: &Row) -> bool {
 }
 
 /// Whether the units of the text a VSDX file holds are **DiaCraft's to state** when `doc` is written from the model: the drawing came from no VSDX package (a new one, one read
+/// from an `.odg`, one read from a `.diacraft` file that holds no VSDX package: [`came_from_a_vsdx_package`]), or came from one whose extended properties name DiaCraft (`VsdxHeld::names_diacraft`:
 /// a file DiaCraft wrote or has saved, or a template of DiaCraft's own). **A drawing that came from the package of another program holds that program's cells**, which a writer says as they were read on
 /// every save from the model, as a save into the file does: the text of its `User` and `Field` rows that says no unit is no cell to be given one. A package that names no program is another program's.
 #[must_use]
@@ -202,3 +243,5 @@ fn sheet_lacks_with(sheet: &Sheet, lacks: impl Fn(&Cell, Option<&str>, &str, Opt
 }
 
 #[cfg(test)]
+#[path = "../../../../unit-tests/crates/doc/src/sheet/string_unit/tests.rs"]
+mod tests;

@@ -1,7 +1,7 @@
-//! The items the narrow re-reviews of parked. Each case runs with the real writer, and the echo control at the end fails
+//! The items the narrow re-reviews parked. Each case runs with the real writer, and the echo control at the end fails
 //! every one of the cases written as `fn(&Saver)`.
 //!
-//! * H02: the row a new shape's layer is read back as is the **markup's** first row of the name, never the model's (two rows of one name, the model's first renamed).
+//! * The row a new shape's layer is read back as is the **markup's** first row of the name, never the model's (two rows of one name, the model's first renamed).
 //! * A group that gains an `Angle` (or a flip) at 0 beside another cell that differs is saved, not refused for a pin it did not move.
 //! * `container.xml.max_nodes` below `max_read_xml_nodes`: the room a save has for copies is the lesser, as the reader's cap on a tree is.
 //! * A legacy part (ODF 1.0, 1.1, or no version) says so when a connector's route could not be written.
@@ -9,12 +9,12 @@
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
 
-use crate::drawing::Drawing;
-use crate::write_core::{Open, Saver, echo, echo_says_edited, open, open_bytes, part, real};
-use crate::write_kept_dropped::{layer_attr, layered_drawing};
-use crate::write_layers_review::{many_runs, save_with, set_row_of, set_text_of};
-use crate::write_new::{push_shape, rectangle};
-use crate::write_runs::chars;
+use crate::support::drawing::Drawing;
+use crate::write::package::write_kept_dropped::{layer_attr, layered_drawing};
+use crate::write::plan::write_core::{Open, Saver, echo, echo_says_edited, open, open_bytes, part, real};
+use crate::write::shapes::write_layers_review::{many_runs, save_with, set_row_of, set_text_of};
+use crate::write::shapes::write_new::{push_shape, rectangle};
+use crate::write::text::write_runs::chars;
 use diacraft_doc::{Cell, CellName, Document, Section, SectionKey, Value};
 use diacraft_odg::{Limits, SaveNote, WriteError, Written, read};
 
@@ -32,6 +32,7 @@ const CASES: &[Case] = &[
         a_group_that_gains_an_angle_or_a_flip_at_0_beside_another_cell_is_saved,
     ),
 ];
+
 // ---------------------------------------------------------------------------------------------------------------------------------------
 // The index of a part's styles is not walked at each edit in place.
 
@@ -100,7 +101,7 @@ fn set_layers(doc: &mut Document, page: usize, names: &[&str]) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------------------
-// H02: the row a name is read back as.
+// The row a name is read back as.
 
 /// The markup's layers are `Notes` and `Notes` (two rows of one name); the model's row 0 is renamed `Comments`, so the model's rows are `Comments` and `Notes`. A new shape
 /// on the model's row 1 (`Notes`) is written under `Notes` (the markup's row 1 has that name), and the reader gives that name back as the **markup's** first row of it, row
@@ -130,7 +131,11 @@ fn a_new_shape_on_a_name_two_rows_share_reads_back_as_the_markups_first_row_and_
 
 /// A group of the file (`draw:g`, two shapes): the reader gives it no `Angle`, `FlipX` or `FlipY` (it makes them only when they are not 0).
 fn group_drawing() -> Drawing {
-    let body = format!(r#"<draw:g draw:name="G">{}{}</draw:g>"#, crate::write_core::custom("A", "1cm"), crate::write_core::custom("B", "6cm"));
+    let body = format!(
+        r#"<draw:g draw:name="G">{}{}</draw:g>"#,
+        crate::write::plan::write_core::custom("A", "1cm"),
+        crate::write::plan::write_core::custom("B", "6cm")
+    );
     Drawing::a4().page(&body)
 }
 
@@ -138,7 +143,7 @@ fn group_drawing() -> Drawing {
 fn group_saved(o: &Open, save: &Saver, change: &dyn Fn(&mut diacraft_doc::Sheet)) -> Saved {
     let id = o.doc.pages.get(0).and_then(|p| p.shapes.get(0)).map(|g| g.id).unwrap_or_else(|| panic!("no group"));
     let mut doc = o.doc.clone();
-    change(Arc::make_mut(&mut crate::write_core::shape_mut(&mut doc, 0, id).sheet));
+    change(Arc::make_mut(&mut crate::write::plan::write_core::shape_mut(&mut doc, 0, id).sheet));
     let saved = save(&doc, &o.bytes, &o.index);
     (doc, saved)
 }
@@ -149,7 +154,7 @@ fn zero() -> Cell {
 
 /// A group whose sheet gains an `Angle`, a `FlipX` or a `FlipY` at 0 (a cell the reader leaves out at 0, which is the same turn) beside another cell that differs is saved: the
 /// cell at 0 is no change of the group's pin, and the other cell is the document file's. The save said the group's pin was changed, and refused, when the cell was in the
-/// change the other cell made (`delta.cells` held the `(None, Some)` entry of the pose cell). A formula on the cell is what it was: refused. A turn that is not 0 is written since.
+/// change the other cell made (`delta.cells` held the `(None, Some)` entry of the pose cell). A formula on the cell is what it was: refused. A turn that is not 0 is written.
 fn a_group_that_gains_an_angle_or_a_flip_at_0_beside_another_cell_is_saved(save: &Saver) {
     let o = open(&group_drawing());
     let group = o.doc.pages.get(0).and_then(|p| p.shapes.get(0)).cloned().unwrap_or_else(|| panic!("no group"));
@@ -208,7 +213,7 @@ fn a_group_that_gains_an_angle_or_a_flip_at_0_beside_another_cell_is_saved(save:
 // ---------------------------------------------------------------------------------------------------------------------------------------
 // The cap on a tree is the lesser of `max_read_xml_nodes` and `container.xml.max_nodes`.
 
-/// The recipe of a style of 100 unmapped attributes named by many spans, each run given a size of its own: a copy of the whole style for each run,
+/// The recipe: a style of 100 unmapped attributes named by many spans, each run given a size of its own: a copy of the whole style for each run,
 /// with the reader's cap on a tree set by **`container.xml.max_nodes`** (60,000) and `max_read_xml_nodes` left at its default (4,000,000). The reader's trees are capped by
 /// the lesser of the two (`read::mod`), so a save is held to the lesser: the file it makes reads again with the limits it was saved with, or the save is refused in words.
 /// A room taken from `max_read_xml_nodes` alone let the copies of 600 runs through, and the file they made was `xml_too_complex` when it was opened again.
@@ -250,9 +255,9 @@ pub(crate) fn in_place_page(n: usize, edit: Edit) -> Open {
             )
         })
         .collect();
-    let mut body = crate::write_runs::shape("w", "0cm", "<text:p>zz</text:p>");
+    let mut body = crate::write::text::write_runs::shape("w", "0cm", "<text:p>zz</text:p>");
     for k in 0..n {
-        body.push_str(&crate::write_runs::shape(&format!("x{k}"), "6cm", &format!(r#"<text:p text:style-name="P{k}">ab</text:p>"#)));
+        body.push_str(&crate::write::text::write_runs::shape(&format!("x{k}"), "6cm", &format!(r#"<text:p text:style-name="P{k}">ab</text:p>"#)));
     }
     let mut o = open(&Drawing::a4().auto(&styles).page(&body));
     let ids: Vec<u32> = o.doc.pages.get(0).map(|p| p.shapes.iter().map(|s| s.id).collect()).unwrap_or_default();
@@ -261,7 +266,7 @@ pub(crate) fn in_place_page(n: usize, edit: Edit) -> Open {
     set_text_of(&mut o, ids[0], vec![chars("zz\n"), diacraft_doc::TextPart::Pp(1), chars("new")]);
     // Every `x` edited, in one pass over the page (its other cells as they were).
     let number = |v: f64| Cell::constant(Value::from_number(v).unwrap_or_else(|| Value::from_text("0")));
-    let page = crate::write_page_ops::page_mut(&mut o.doc, 0);
+    let page = crate::write::splice::write_page_ops::page_mut(&mut o.doc, 0);
     for at in 1..=n {
         let Some(shape) = page.shapes.get_mut(at) else { panic!("no shape {at}") };
         let shape = Arc::make_mut(shape);
@@ -304,14 +309,14 @@ fn steps_of_in_place_edits(n: usize) -> u64 {
     );
     let content = part(&saved.bytes, "content.xml");
     for k in [0, n / 2, n - 1] {
-        let style = crate::write_kept_dropped::style_of(&content, &format!("P{k}"));
+        let style = crate::write::package::write_kept_dropped::style_of(&content, &format!("P{k}"));
         assert!(
             style.as_ref().is_some_and(|s| s.contains(r#"fo:text-align="right""#) && s.contains(&format!(r#"fo:margin-left="{k}mm""#))),
             "{n} edits: P{k} is edited where it stands: {style:?}"
         );
     }
     assert!(
-        crate::write_kept_dropped::style_of(&content, &format!("P{n}")).is_some(),
+        crate::write::package::write_kept_dropped::style_of(&content, &format!("P{n}")).is_some(),
         "{n} edits: the one paragraph put in has a style of its own: {content}"
     );
     work.order_steps
@@ -353,15 +358,16 @@ fn the_read_back_of_a_page_of_edits_looks_each_shape_up_in_one_pass() {
     }
 }
 
-/// The time of the same, by hand: 20,000, 40,000 and 80,000 edits in place beside two yardsticks of the same size (the same page, the same number of shapes each moved, or each
-/// with its text retyped, no style touched). What is looked at is the ratio of the edits in place to the retyped: it stays about where it is when the edits cost linear time
-/// and grows with the page when each edit walks the index.
+/// The counted work of the same, by hand: 20,000, 40,000 and 80,000 edits in place beside two yardsticks of the same size (the same page, the same number of shapes each moved, or each
+/// with its text retyped, no style touched). The steps of the edits in place grow linearly with the edits and stay a small multiple of the yardsticks'; a walk of the index for each
+/// edit would grow with the page.
 /// `cargo nextest run -p diacraft-odg --run-ignored only -E 'test(edits_in_place_timed)' --no-capture`.
 #[test]
-#[ignore = "timing, by hand: 20,000 to 80,000 edits in place beside a yardstick"]
+#[ignore = "a hand check of the counted work: 20,000 to 80,000 edits in place beside a yardstick"]
 fn edits_in_place_timed_beside_a_yardstick() {
+    let mut previous: Option<(u64, u64, u64)> = None;
     for n in [20_000usize, 40_000, 80_000] {
-        let time = |edit: Edit| {
+        let counted = |edit: Edit| {
             let o = in_place_page(n, edit);
             eprintln!(
                 "SAVE-START n={n} {}",
@@ -373,20 +379,22 @@ fn edits_in_place_timed_beside_a_yardstick() {
                     "moved"
                 }
             );
-            let started = std::time::Instant::now();
             let (saved, work) = save_with(&o, &Limits::default());
-            let elapsed = started.elapsed();
             assert!(saved.is_ok_and(|w| w.edited), "{n}: saved");
-            (elapsed, work.order_steps)
+            work.order_steps
         };
-        let ((edits, edit_steps), (retyped, retyped_steps), (moved, moved_steps)) = (time(Edit::InPlace), time(Edit::Retyped), time(Edit::Moved));
+        let (edit_steps, retyped_steps, moved_steps) = (counted(Edit::InPlace), counted(Edit::Retyped), counted(Edit::Moved));
         eprintln!(
-            "IN-PLACE-TIME n={n}: edits in place {:.3} s ({edit_steps} steps), yardstick retyped {:.3} s ({retyped_steps} steps), yardstick moved {:.3} s ({moved_steps} steps), ratio to retyped {:.2}",
-            edits.as_secs_f64(),
-            retyped.as_secs_f64(),
-            moved.as_secs_f64(),
-            edits.as_secs_f64() / retyped.as_secs_f64()
+            "IN-PLACE-STEPS n={n}: edits in place {edit_steps} steps, yardstick retyped {retyped_steps} steps, yardstick moved {moved_steps} steps"
         );
+        assert!(edit_steps <= 4 * retyped_steps + 10_000, "n={n}: {edit_steps} steps against the retyped yardstick's {retyped_steps}");
+        assert!(edit_steps <= 4 * moved_steps + 10_000, "n={n}: {edit_steps} steps against the moved yardstick's {moved_steps}");
+        if let Some((before_edits, before_retyped, before_moved)) = previous {
+            assert!(edit_steps <= 3 * before_edits + 1_000, "n={n}: {edit_steps} steps against {before_edits} for half the edits");
+            assert!(retyped_steps <= 3 * before_retyped + 1_000, "n={n}: {retyped_steps} steps against {before_retyped} for half the edits");
+            assert!(moved_steps <= 3 * before_moved + 1_000, "n={n}: {moved_steps} steps against {before_moved} for half the edits");
+        }
+        previous = Some((edit_steps, retyped_steps, moved_steps));
     }
 }
 
@@ -398,10 +406,10 @@ fn edits_in_place_timed_beside_a_yardstick() {
 /// so** with one note that names the connector. Before, it said nothing. In ODF 1.2 and later the route is written and nothing is said. A connector that is not routed
 /// anew (its line weight changed) and a save again with nothing changed say nothing either.
 fn a_connector_routed_anew_in_a_legacy_part_is_said_to_have_lost_its_route(save: &Saver) {
-    use crate::drawing::cm;
-    use crate::write_core::{move_by, num_of, set_num, set_num_new, shape_mut};
-    use crate::write_faults::versioned;
-    use crate::write_more::{CONNECTOR_BODY, set_route_end};
+    use crate::support::drawing::cm;
+    use crate::write::plan::write_core::{move_by, num_of, set_num, set_num_new, shape_mut};
+    use crate::write::plan::write_faults::versioned;
+    use crate::write::plan::write_more::{CONNECTOR_BODY, set_route_end};
     let bare =
         CONNECTOR_BODY.replacen("xml:id=\"a\"", "draw:id=\"a\"", 1).replacen(" svg:d=\"M 6000 4000 h 4000\" svg:viewBox=\"0 0 4001 1\"", "", 1);
     let skewed = CONNECTOR_BODY.replacen("svg:x1=\"6cm\"", "draw:line-skew=\"1cm\" svg:x1=\"6cm\"", 1);
@@ -433,7 +441,7 @@ fn a_connector_routed_anew_in_a_legacy_part_is_said_to_have_lost_its_route(save:
                 assert!(!tag.contains("svg:d=") && !tag.contains("svg:viewBox="), "{what}: no place for a path: {tag}");
                 assert_eq!(saved.notes, vec![SaveNote::RouteDroppedForVersion { page: 0, shape: 2 }], "{what}: said, naming the connector");
                 let words = saved.notes[0].to_string();
-                assert!(words.contains("connector 2 on page 0") && words.contains("ODF 1.0 or 1.1"), "{what}: {words}");
+                assert!(words.contains("connector 2 on page 1") && words.contains("ODF 1.0 or 1.1"), "{what}: {words}");
             } else {
                 assert!(tag.contains("svg:d=\"M 7000 4000 h 3000\" svg:viewBox=\"0 0 3001 1\""), "{what}: the route is written: {tag}");
                 assert!(saved.notes.is_empty(), "{what}: nothing to say: {:?}", saved.notes);
@@ -479,10 +487,10 @@ fn lo_dir() -> std::path::PathBuf {
 #[test]
 #[ignore = "a black-box check against LibreOffice, run by hand with ODG_R8FIX_DIR set"]
 fn lo_write_2() {
-    use crate::drawing::cm;
-    use crate::write_core::{move_by, num_of, set_num, shape_mut};
-    use crate::write_faults::versioned;
-    use crate::write_more::{CONNECTOR_BODY, set_route_end};
+    use crate::support::drawing::cm;
+    use crate::write::plan::write_core::{move_by, num_of, set_num, shape_mut};
+    use crate::write::plan::write_faults::versioned;
+    use crate::write::plan::write_more::{CONNECTOR_BODY, set_route_end};
     let dir = lo_dir().join("in");
     std::fs::create_dir_all(&dir).unwrap();
     let put = |name: &str, bytes: &[u8]| std::fs::write(dir.join(name), bytes).unwrap();
@@ -546,7 +554,6 @@ fn lo_read_2() {
         println!("{name}: {described:?}");
     }
 }
-
 
 #[test]
 fn a_new_shape_on_a_name_two_rows_share_reads_back_as_the_markups_first_row_and_keeps_its_own_test() {

@@ -4,7 +4,7 @@
 //! **Directions** are in the face's own axes as the viewer sees it: x to the right, y down, z towards the viewer. A light's *azimuth* is measured clockwise from the top of the face.
 
 /// How high every key light is above the face, in degrees.
-pub const KEY_ELEVATION: f64 = 45.0;
+pub(crate) const KEY_ELEVATION: f64 = 45.0;
 /// The azimuth of a key light from the upper left.
 const UPPER_LEFT: f64 = -45.0;
 /// The azimuth of the second key of the two-point rig, from the upper right.
@@ -93,8 +93,8 @@ fn round_from_level(p: (f64, f64), q: (f64, f64)) -> Profile {
         .collect()
 }
 
-/// The profile of the bevel type `n` (1 to 12): one cross-section for each type, DiaCraft's own and no claim about how the reference looks
-/// (the owner's ruling (c)). `None` for 0 (no bevel) and for a number the table has not. The top and the bottom bevel
+/// The profile of the bevel type `n` (1 to 12): one cross-section for each type, DiaCraft's own and no claim about how the reference looks.
+/// `None` for 0 (no bevel) and for a number the table has not. The top and the bottom bevel
 /// use the same table.
 #[must_use]
 pub fn profile(n: i64) -> Option<Profile> {
@@ -198,7 +198,7 @@ pub fn material(n: i64) -> Option<Material> {
     })
 }
 
-/// The unit vector **towards** a light of azimuth `azimuth` (degrees, clockwise from the top) at [`KEY_ELEVATION`], in the axes of the module. `BevelLightingAngle` turns a rig's keys clockwise
+/// The unit vector **towards** a light of azimuth `azimuth` (degrees, clockwise from the top) at `KEY_ELEVATION`, in the axes of the module. `BevelLightingAngle` turns a rig's keys clockwise
 /// about the view axis, so it is added to the azimuth. A number that is not finite counts as 0.
 #[must_use]
 pub fn direction(azimuth: f64) -> [f64; 3] {
@@ -209,5 +209,5 @@ pub fn direction(azimuth: f64) -> [f64; 3] {
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../unit-tests/crates/doc/src/bevel/tests.rs"]
+mod tests;

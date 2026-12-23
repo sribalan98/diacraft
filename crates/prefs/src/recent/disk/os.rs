@@ -1,3 +1,5 @@
+//! The system whose folder rules apply.
+
 /// The system whose folder rules apply. A test names one; the program asks [`Os::this`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Os {
@@ -19,4 +21,3 @@ impl Os {
         }
     }
 }
-

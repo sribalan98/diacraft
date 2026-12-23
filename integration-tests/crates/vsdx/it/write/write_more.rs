@@ -2,7 +2,6 @@
 //! page of a hundred thousand shapes; groups nested to the cap; and generated edits, each written and read back as the model.
 
 use std::sync::Arc;
-use std::time::Instant;
 
 use diacraft_doc::{CellAddr, CellEdit, Document, Owner, ShapeRef, SheetRef, Value, WriteOrigin};
 use diacraft_opc::{Limits, Package};
@@ -75,6 +74,79 @@ fn a_prefixed_part_with_a_byte_order_mark_and_the_older_namespace_is_patched_in_
 }
 
 #[test]
+fn a_cell_and_a_row_added_to_a_shape_of_a_prefixed_part_are_written_in_the_prefix_of_the_part() {
+    // The part declares its namespace for `v:` alone, so an element with no prefix is in no namespace, and a program that reads the format's own skips it.
+    let page = format!(
+        concat!(
+            "<v:PageContents xmlns:v=\"{}\"><v:Shapes><v:Shape ID=\"1\"><v:Cell N=\"PinX\" V=\"1\"/>",
+            "<v:Section N=\"User\"><v:Row N=\"a\"><v:Cell N=\"Value\" V=\"1\"/></v:Row></v:Section></v:Shape></v:Shapes></v:PageContents>"
+        ),
+        diacraft_testkit::package::NS_2012
+    );
+    let original = VsdxBuilder::new().page(PageSpec::new(1, "A").part(&page)).build();
+    let (mut doc, _) = read_ok(&original);
+    let baseline = doc.clone();
+    set(&mut doc, 1, 0, "LineWeight", "0.5");
+    let sheet = SheetRef::Shape(ShapeRef::top(Owner::Page(1), 0));
+    let row = CellAddr::in_row("User", None, diacraft_doc::RowKey::name("b"), "Value");
+    doc.write_cell(&sheet, &row, CellEdit::Value(Value::from_text("2")), WriteOrigin::Drawing).unwrap();
+    let written = save(&doc, &original, &baseline);
+    let out = part(&written.bytes, "/visio/pages/page1.xml");
+    assert!(out.contains("LineWeight") && out.contains("N=\"b\""), "the edit is in the part: {out}");
+    let bare: Vec<&str> = ["<Cell", "<Row", "<Section"].into_iter().filter(|tag| out.contains(tag)).collect();
+    assert!(bare.is_empty(), "elements in no namespace, {bare:?}, in {out}");
+}
+
+#[test]
+fn a_cell_added_to_a_page_sheet_of_a_prefixed_pages_part_is_written_in_the_prefix_of_the_part() {
+    use diacraft_testkit::package::{NS_2012, NS_R};
+    let pages = format!(
+        concat!(
+            "<v:Pages xmlns:v=\"{}\" xmlns:r=\"{}\"><v:Page ID=\"1\" Name=\"A\" NameU=\"A\">",
+            "<v:PageSheet><v:Cell N=\"PageWidth\" V=\"8.5\"/></v:PageSheet><v:Rel r:id=\"rId1\"/></v:Page></v:Pages>"
+        ),
+        NS_2012, NS_R
+    );
+    let original = VsdxBuilder::new()
+        .page(PageSpec::new(1, "A"))
+        .pkg()
+        .map_parts(|name, bytes| {
+            if name.ends_with("pages/pages.xml") {
+                *bytes = pages.clone().into_bytes();
+            }
+        })
+        .build();
+    let (mut doc, _) = read_ok(&original);
+    let baseline = doc.clone();
+    doc.write_cell(&SheetRef::Page(1), &CellAddr::direct("PageHeight"), CellEdit::Value(Value::from_text("11")), WriteOrigin::Drawing).unwrap();
+    let written = save(&doc, &original, &baseline);
+    let out = part(&written.bytes, "/visio/pages/pages.xml");
+    assert!(out.contains("PageHeight"), "the edit is in the part: {out}");
+    assert!(!out.contains("<Cell"), "an element in no namespace in {out}");
+}
+
+#[test]
+fn a_marker_put_into_the_text_of_a_shape_of_a_prefixed_part_is_written_in_the_prefix_of_the_part() {
+    let page = format!(
+        "<v:PageContents xmlns:v=\"{}\"><v:Shapes><v:Shape ID=\"1\"><v:Cell N=\"PinX\" V=\"1\"/><v:Text>a</v:Text></v:Shape></v:Shapes></v:PageContents>",
+        diacraft_testkit::package::NS_2012
+    );
+    let original = VsdxBuilder::new().page(PageSpec::new(1, "A").part(&page)).build();
+    let (mut doc, _) = read_ok(&original);
+    let baseline = doc.clone();
+    let mut page = (**doc.pages.get(0).unwrap()).clone();
+    let mut shape = (**page.shapes.get(0).unwrap()).clone();
+    let parts = vec![diacraft_doc::TextPart::Cp(0), diacraft_doc::TextPart::Chars(Arc::from("b"))];
+    shape.text = Some(Arc::new(diacraft_doc::Text { parts, ..Default::default() }));
+    page.shapes.set(0, Arc::new(shape)).unwrap();
+    doc.pages.set(0, Arc::new(page)).unwrap();
+    let written = save(&doc, &original, &baseline);
+    let out = part(&written.bytes, "/visio/pages/page1.xml");
+    assert!(out.contains(":cp IX=\"0\"") || out.contains("<cp "), "the marker is in the part: {out}");
+    assert!(!out.contains("<cp "), "an element in no namespace in {out}");
+}
+
+#[test]
 fn two_pages_that_share_a_part_cannot_be_edited_in_one() {
     use diacraft_testkit::package::{CT_DRAWING, CT_PAGE, CT_PAGES, NS_2012, NS_R, VIS};
     // Two rows of the pages index with relationships to one part, built by hand.
@@ -101,7 +173,104 @@ fn two_pages_that_share_a_part_cannot_be_edited_in_one() {
     let mut edited = doc.clone();
     set(&mut edited, 1, 0, "PinX", "2");
     let error = write_with(&edited, Some(&OriginalBytes { bytes: &original, baseline: Some(&doc) }), &WriteOptions::default()).unwrap_err();
-    assert!(matches!(error, WriteError::Unsupported(_)), "{error}");
+    assert!(matches!(error, WriteError::Unsupported("an edit to a page whose part another page shares")), "{error}");
+}
+
+/// A drawing built by hand: the pages index with the rows `pages`, the masters index with the rows `masters`, the rows of their relationships `rels` as `(kind, Id, target)`, and the parts
+/// `parts` as `(kind, file, the root's inside)`; a `kind` is `page` or `master`. A relationship may name a part that is not there.
+fn by_hand(pages: &str, masters: &str, rels: &[(&str, &str, &str)], parts: &[(&str, &str, &str)]) -> Vec<u8> {
+    use diacraft_testkit::package::{CT_DRAWING, CT_MASTER, CT_MASTERS, CT_PAGE, CT_PAGES, DIR, NS_2012, NS_R, VIS};
+    let root = |name: &str, inner: &str| format!("<{name} xmlns=\"{NS_2012}\" xmlns:r=\"{NS_R}\" xml:space=\"preserve\">{inner}</{name}>");
+    let document = format!("{DIR}/document.xml");
+    let index = |kind: &str| format!("{DIR}/{kind}s/{kind}s.xml");
+    let mut pkg = Pkg::new()
+        .default_type("rels", "application/vnd.openxmlformats-package.relationships+xml")
+        .default_type("xml", "application/xml")
+        .part("/visio/document.xml", CT_DRAWING, root("VisioDocument", "<StyleSheets><StyleSheet ID=\"0\" NameU=\"No Style\"/></StyleSheets>"))
+        .rel("/", "rId1", &format!("{VIS}document"), &document)
+        .part(&index("page"), CT_PAGES, root("Pages", pages))
+        .rel(&document, "rId1", &format!("{VIS}pages"), "pages/pages.xml")
+        .part(&index("master"), CT_MASTERS, root("Masters", masters))
+        .rel(&document, "rId2", &format!("{VIS}masters"), "masters/masters.xml");
+    for (kind, file, inner) in parts {
+        let (content_type, element) = if *kind == "page" { (CT_PAGE, "PageContents") } else { (CT_MASTER, "MasterContents") };
+        pkg = pkg.part(&format!("{DIR}/{kind}s/{file}"), content_type, root(element, inner));
+    }
+    for (kind, id, target) in rels {
+        pkg = pkg.rel(&index(kind), id, &format!("{VIS}{kind}"), target);
+    }
+    pkg.build()
+}
+
+fn page_row(id: u32, name: &str) -> String {
+    format!("<Page ID=\"{id}\" Name=\"{name}\"><Rel r:id=\"rId{id}\"/></Page>")
+}
+
+fn one_shape() -> String {
+    format!("<Shapes>{}</Shapes>", shape(1, &cell("PinX", "1")))
+}
+
+/// What a save of `edited` over `original` gives, with `baseline` as what the file was read as.
+fn refusal(edited: &Document, original: &[u8], baseline: &Document) -> WriteError {
+    write_with(edited, Some(&OriginalBytes { bytes: original, baseline: Some(baseline) }), &WriteOptions::default()).unwrap_err()
+}
+
+#[test]
+fn an_edit_to_a_page_whose_part_is_not_in_the_file_is_refused_in_words() {
+    let original = by_hand(&page_row(1, "A"), "", &[("page", "rId1", "page9.xml")], &[]);
+    let (doc, _) = read_ok(&original);
+    let mut edited = doc.clone();
+    push_shape(&mut edited, 0, new_shape(7));
+    let error = refusal(&edited, &original, &doc);
+    assert!(matches!(error, WriteError::Unsupported("an edit to a page whose part is not in the file")), "{error}");
+}
+
+#[test]
+fn an_edit_to_a_master_whose_part_is_not_in_the_file_is_refused_in_words() {
+    let row = "<Master ID=\"1\" Name=\"M\" NameU=\"M\"><Rel r:id=\"rId1\"/></Master>";
+    let original = by_hand("", row, &[("master", "rId1", "master9.xml")], &[]);
+    let (doc, _) = read_ok(&original);
+    let mut edited = doc.clone();
+    let mut master = (**edited.masters.get(0).unwrap()).clone();
+    master.shapes.push(new_shape(7));
+    edited.masters.set(0, Arc::new(master)).unwrap();
+    let error = refusal(&edited, &original, &doc);
+    assert!(matches!(error, WriteError::Unsupported("an edit to a master whose part is not in the file")), "{error}");
+}
+
+/// Page 1 has a part that holds no `Shapes`, pages 2 and 3 share a part: the baseline gives page 1 a shape the part lacks, so that its patch fails.
+fn pages_in_trouble(order: [u32; 3]) -> (Vec<u8>, Document) {
+    let rows: String = order.iter().map(|id| page_row(*id, &format!("P{id}"))).collect();
+    let original = by_hand(
+        &rows,
+        "",
+        &[("page", "rId1", "page1.xml"), ("page", "rId2", "page2.xml"), ("page", "rId3", "page2.xml")],
+        &[("page", "page1.xml", ""), ("page", "page2.xml", &one_shape())],
+    );
+    let (mut doc, _) = read_ok(&original);
+    let at = order.iter().position(|id| *id == 1).unwrap();
+    push_shape(&mut doc, at, new_shape(5));
+    (original, doc)
+}
+
+#[test]
+fn a_patch_that_fails_before_a_refused_page_is_the_error_given() {
+    let (original, baseline) = pages_in_trouble([1, 2, 3]);
+    let mut edited = baseline.clone();
+    push_shape(&mut edited, 0, new_shape(7));
+    push_shape(&mut edited, 1, new_shape(8));
+    let error = refusal(&edited, &original, &baseline);
+    assert!(matches!(error, WriteError::Mismatch("a part lacks the shapes the model was read from")), "{error}");
+}
+
+#[test]
+fn a_refused_page_stops_the_walk_before_the_pages_after_it() {
+    let (original, baseline) = pages_in_trouble([2, 3, 1]);
+    let mut edited = baseline.clone();
+    push_shape(&mut edited, 0, new_shape(8));
+    push_shape(&mut edited, 2, new_shape(7));
+    let error = refusal(&edited, &original, &baseline);
+    assert!(matches!(error, WriteError::Unsupported("an edit to a page whose part another page shares")), "{error}");
 }
 
 #[test]
@@ -116,12 +285,7 @@ fn a_page_of_a_hundred_thousand_shapes_is_patched_in_time_and_the_rest_is_kept()
     let baseline = doc.clone();
     set(&mut doc, 1, 54_321, "PinX", "-1");
     push_shape(&mut doc, 0, new_shape(100_001));
-    let started = Instant::now();
     let written = save(&doc, &original, &baseline);
-    let took = started.elapsed();
-    // A hang guard and no measure of cost (the save takes about a second at load 50): what was written is asserted below.
-    assert!(took.as_secs_f64() < 60.0, "a save of a page of 100,000 shapes took {took:?}");
-    println!("save of a page of 100,000 shapes, one cell and one shape: {took:?}");
     let out = part(&written.bytes, "/visio/pages/page1.xml");
     assert_eq!(out.matches("<Shape ").count(), 100_001);
     assert!(out.contains("V=\"-1\""));

@@ -1,3 +1,18 @@
+//! Opening draw.io files: `file.open` reads a file by its bytes with the reader of the `diacraft-mxfile` crate, after the `.diacraft` and `.odg`
+//! readers have declined it and before the VSDX reader (`cmd/file.rs`), finishes the drawing it made and makes it the session's. The rules are
+//! `docs/commands/file.md` "Opening a draw.io file".
+//!
+//! A file the reader says is not a drawing of its kind (`NotMine`) goes on to the VSDX reader; any other refusal ends the open in words, and the
+//! drawing that was open stays as it was. **The memory** the read and the finish may use is what is left of the open's reservation after the file,
+//! and the finish is refused before it starts when the evaluator's estimate for the biggest page does not fit beside the model
+//! (`room::Room::finish_fits`). [`finish`](mod@crate::io::formats::drawiofile::finish) routes and works out,
+//! [`words`](mod@crate::io::formats::drawiofile::words) says what the open did, `library` makes library shapes instances of masters, and `paper`
+//! tells a page's family of paper.
+
+pub mod finish;
+pub mod words;
+pub mod written;
+
 pub(crate) mod library;
 pub(crate) mod paper;
 pub(crate) mod room;
@@ -18,6 +33,7 @@ use crate::error::{OpenProblem, Result, cannot_open};
 use crate::memory::Reservation;
 use crate::stencil::Units;
 use crate::{HeldMemory, Session, shown};
+
 /// The extensions a draw.io file's name has that are taken off to make the drawing's own name, longest first, in any case.
 const NAME_ENDS: [&str; 5] = [".drawio.png", ".drawio.svg", ".drawio", ".dio", ".xml"];
 
@@ -144,6 +160,7 @@ fn finish_reserved(
 }
 
 /// Finishes `doc`, which `report` describes, within `live_room`: the room's count of the live model and the evaluator's charges refuses a drawing whose finish does not fit, in the words an
+/// open gives. The library shapes have been made instances of their masters before this is called, and an open has written the page references too.
 pub(crate) fn finish_in_room(
     doc: &mut diacraft_doc::Document,
     report: &diacraft_mxfile::Report,
@@ -156,13 +173,14 @@ pub(crate) fn finish_in_room(
     };
     let room = room::Room::new(doc, live_room).ok_or_else(short)?;
     // A drawing whose biggest page would not be worked out beside the model is refused before any page is: the refusal the finish gives half way, without the work.
-    if !room.finish_fits(doc) {
+    if !room.finish_fits(doc, u64::MAX) {
         return Err(short());
     }
     let finished = room.enter(|| finish(doc, report));
     if room.accepted(doc) { Ok(finished) } else { Err(short()) }
 }
 
+/// The reader's pages are in inches, and each page takes its measurement
 /// units on its own, from what `pages` says of it (the reader's entries, one a page, in the drawing's order): DiaCraft's units attribute when the file has it, else the family
 /// of its paper ([`paper::paper_family`]; Millimeters or Inches, the units a new drawing has in a metric or a US region), else `region`'s, the system's measurement region, as
 /// `file.new` does. The units are given as `page.units` gives them: `DrawingScale` holds the code as its unit, and the size, the scale and
@@ -280,3 +298,9 @@ fn refused(e: &DrawioError, held: &HeldMemory, reads: u64) -> String {
 }
 
 #[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/io/formats/drawiofile/units_tests.rs"]
+mod units_tests;
+
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/io/formats/drawiofile/tests.rs"]
+mod tests;

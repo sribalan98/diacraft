@@ -1,4 +1,4 @@
-//! Part 1: **a master that no `Master` attribute names and a `USE` does**. A data graphic's definition is named only that way, by
+//! **A master that no `Master` attribute names and a `USE` does**. A data graphic's definition is named only that way, by
 //! its `UniqueID` in braces, and a style master by its name in quotes when no page draws its style. A save keeps such a master, gives a new one its part and its relationship, and keeps the row a
 //! page has to it (no row is added for a master the page never had one to).
 //!
@@ -11,8 +11,8 @@ use diacraft_opc::{Package, TargetMode};
 use diacraft_testkit::package::{MasterSpec, PageSpec, VIS, VsdxBuilder, shape, shape_with};
 use diacraft_vsdx::{OriginalBytes, WriteOptions, write_with};
 
-use crate::model_writer::NOW;
 use crate::read_ok;
+use crate::write::model::model_writer::NOW;
 
 /// The definition's `UniqueID`, its letters capitals, as a master holds it.
 const GUID: &str = "{ABCDEF01-2345-6789-ABCD-EF0123456789}";

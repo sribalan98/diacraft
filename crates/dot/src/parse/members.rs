@@ -111,9 +111,9 @@ impl Token {
     pub(super) fn opens_subgraph(&self) -> bool {
         *self == Token::LBrace || self.is("subgraph")
     }
+}
+
 /// Whether the attributes a subgraph ends with make it a cluster.
 fn says_cluster(graph: &Map) -> bool {
     graph.get("cluster").is_some_and(|value| value::boolean(&value.text) == Some(true))
-}
-
 }

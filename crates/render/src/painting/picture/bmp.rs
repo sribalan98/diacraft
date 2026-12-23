@@ -1,29 +1,14 @@
-//! BMP files: the one reader of a BMP's headers and pixels. `decode_bmp` gives the straight RGBA
-//! every drawn output takes, and `no_visible_pixels` says, from the same reading of the headers, whether every pixel's alpha is 0, without
-//! decoding a colour.
+//! BMP files: the one reader of a BMP's headers and pixels.
 //!
-//! * **Headers.** The 14-byte file header, then a core (12), `BITMAPINFOHEADER` (40) or later (52, 56, 108, 124) header.
-//!   1, 4, 8, 16, 24 and 32 bits; uncompressed, by bit fields (`BI_BITFIELDS`) or by four bit fields (`BI_ALPHABITFIELDS`, 6). Run-length,
-//!   JPEG and PNG bitmaps are refused. Rows run bottom-up unless the height is negative.
-//! * **Colour masks**: with bit fields, at file offset 54, after a 40-byte header or inside a later one. Under `BI_RGB` the standard
-//!   layout, whatever a later header holds there.
-//! * **Alpha** (the owner's revised ruling): the fourth byte of a 32-bit pixel is alpha, even when it is 0 in
-//!   every pixel and whatever its header. Under bit fields, a header of 56 bytes or more and `BI_ALPHABITFIELDS` take it from their alpha mask
-//!   at file offset 66 instead, with 16 bits as with 32. 1, 4, 8 and 24 bits, the core header and a 16-bit bitmap with no alpha mask are
-//!   opaque.
-//! * **Where the pixels start**: the larger of `bfOffBits` and the end of the headers, masks and colour table: a writer's
-//!   `bfOffBits` that points at the masks does not move the picture.
-//! * **Straight colour** (the owner's ruling): the colour of a bitmap with alpha is always straight, as the reference
-//!   app reads it.
-//!
-//! The two choices the owner may still rule on (owner questions and 5) are each one small function: `pixel_start` and
-//! `alpha_from_mask`.
-//!
-//! **Hostile bytes.** Every read is within the bytes there are; the size is checked against the picture limits before a pixel is allocated,
-//! and the rows against the file's length before one is read.
+//! `decode_bmp` gives the straight RGBA every drawn output takes, and [`no_visible_pixels`] says, from the same reading of the headers,
+//! whether every pixel's alpha is 0, without decoding a colour. It reads a core, `BITMAPINFOHEADER` or later header; 1, 4, 8, 16, 24 and
+//! 32 bits; uncompressed or by bit fields (`BI_BITFIELDS`, `BI_ALPHABITFIELDS`). Run-length, JPEG and PNG bitmaps are refused.
+//! Rows run bottom-up unless the height is negative. The masks, the alpha and where the pixels start are `colour_masks`,
+//! `alpha_mask` and `pixel_start`. **Hostile bytes:** every read is within the bytes there are, the size is checked against the picture
+//! limits before a pixel is allocated, and the rows against the file's length before one is read.
 
-use crate::limits::MAX_PICTURE_BYTES;
-use crate::picture::{Raw, agree, check_size};
+use crate::frames::limits::MAX_PICTURE_BYTES;
+use crate::painting::picture::{Raw, agree, check_size};
 
 /// Uncompressed.
 const BI_RGB: u32 = 0;
@@ -88,7 +73,8 @@ fn le16(bytes: &[u8], at: usize) -> Option<u32> {
     Some(u32::from(u16::from_le_bytes([*bytes.get(at)?, *bytes.get(at.checked_add(1)?)?])))
 }
 
-fn le32(bytes: &[u8], at: usize) -> Option<u32> {
+/// The 32-bit number, least byte first, at `at` in `bytes`; `None` past their end.
+pub fn le32(bytes: &[u8], at: usize) -> Option<u32> {
     let b = bytes.get(at..at.checked_add(4)?)?;
     Some(u32::from_le_bytes([*b.first()?, *b.get(1)?, *b.get(2)?, *b.get(3)?]))
 }
@@ -135,9 +121,9 @@ fn colour_masks(bytes: &[u8], head: &Header) -> Result<[u32; 3], String> {
 }
 
 /// The alpha mask of a 16-bit or 32-bit pixel, `None` for a bitmap with no alpha. A 32-bit `BI_RGB` bitmap takes the
-/// fourth byte, whatever its header (the owner's revised ruling). Under bit fields a header of 56 bytes or more, and
-/// `BI_ALPHABITFIELDS`, take the alpha mask at file offset 66; a 40-byte header with `BI_BITFIELDS` takes the fourth byte when no colour mask
-/// does, and a 16-bit pixel has none.
+/// fourth byte, even when it is 0 in every pixel and whatever its header. Under bit fields a header of 56 bytes or more, and
+/// `BI_ALPHABITFIELDS`, take the alpha mask at file offset 66; a 40-byte header with `BI_BITFIELDS` takes the fourth byte when no colour
+/// mask does, and a 16-bit pixel has none.
 fn alpha_mask(bytes: &[u8], head: &Header, masks: &[u32; 3]) -> Result<Option<u32>, String> {
     if !matches!(head.bits, 16 | 32) || head.size == 12 {
         return Ok(None);
@@ -193,13 +179,13 @@ fn layout(bytes: &[u8], expect: Option<(u32, u32)>) -> Result<Layout, String> {
     Ok(Layout { width, height, top_down: head.raw_height < 0, bits, masks, alpha, table_at, entry, entries, start, stride })
 }
 
-/// **Where the pixels start** (owner question, option (a)): the larger of `bfOffBits` and the end of the headers, masks and
+/// **Where the pixels start**: the larger of `bfOffBits` and the end of the headers, masks and
 /// colour table, `headers_end` (the table's start) and `table_len` past it. `None` past what an address holds.
 fn pixel_start(off_bits: usize, headers_end: usize, table_len: usize) -> Option<usize> {
     Some(off_bits.max(headers_end.checked_add(table_len)?))
 }
 
-/// **An alpha mask's alpha** (the owner's revised ruling on keeps option (a) under bit fields): a mask of 0 says the
+/// **An alpha mask's alpha** (the rule holds under bit fields too): a mask of 0 says the
 /// bitmap has no alpha, and every pixel is opaque.
 fn alpha_from_mask(mask: u32) -> Option<u32> {
     (mask != 0).then_some(mask)
@@ -251,6 +237,7 @@ fn pixel(lay: &Layout, palette: &[[u8; 3]], line: &[u8], x: usize) -> Option<[u8
 }
 
 /// A BMP decoded to straight RGBA: `expect` is the size a caller counted from the header, which the decoder holds the body to.
+/// The colour of a bitmap with alpha is always read as straight, never premultiplied.
 pub(crate) fn decode_bmp(bytes: &[u8], expect: Option<(u32, u32)>) -> Result<Raw, String> {
     let lay = layout(bytes, expect)?;
     let palette: Vec<[u8; 3]> = (0..lay.entries)
@@ -286,12 +273,9 @@ pub fn no_visible_pixels(bytes: &[u8]) -> bool {
 }
 
 #[cfg(test)]
+#[path = "../../../../../unit-tests/crates/render/src/painting/picture/bmp/tests.rs"]
 mod tests;
 
 #[cfg(kani)]
-mod kani_proofs {
-    use crate::limits::MAX_PICTURE_PIXELS;
-
-    /// Where the pixels start (owner question (a)) for **every** `bfOffBits`, end of the headers and length of the colour table: the larger of
-    /// An alpha mask's alpha (owner question (a)) for **every** mask: none exactly for 0, else the mask itself.
-}
+#[path = "../../../../../kani-tests/crates/render/src/painting/picture/bmp/kani_proofs.rs"]
+mod kani_proofs;

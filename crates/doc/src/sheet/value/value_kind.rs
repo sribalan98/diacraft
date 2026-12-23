@@ -1,3 +1,7 @@
+//! The kind of value a cell holds, which decides what it is when nothing gives it a value: by the cell's type, and R20 by its unit when the cell is there with no `V`.
+
+use diacraft_units::{Measure, parse_unit};
+
 /// The kind of value a cell holds, which decides what it is when nothing gives it a value: by the cell's
 /// type, and R20 by its unit when the cell is there with no `V`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

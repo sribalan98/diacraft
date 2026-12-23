@@ -8,8 +8,8 @@ use diacraft_doc::{
     Placed, RawAttrs, RawElement, RawNode, Row, Section, Shape, ShapeList, ShapeType, Sheet, Style, Text, TextPart, Value,
 };
 use diacraft_sheetxml::model::{
-    CodecError, MemBlobs, PartRole, SaveCaps, gauge_bytes_read, open_limits, save_check, save_check_within, save_figures, save_growth,
-    save_parts_bytes,
+    CodecError, MemBlobs, PartRole, SaveCaps, SaveThreads, gauge_bytes_read, open_limits, save_check_within, save_figures, save_growth,
+    save_parts_owned,
 };
 
 /// A shape with `id`, a cell, and `text` for its words.
@@ -45,7 +45,7 @@ fn drawing(shapes: Vec<Shape>) -> Document {
 /// The bytes of the largest part the save makes, of all of them, and of the blobs.
 fn written(doc: &Document) -> (u64, u64) {
     let (mut largest, mut all) = (0u64, 0u64);
-    save_parts_bytes(doc, &mut MemBlobs::new(), &open_limits(), &mut |part| {
+    save_parts_owned(doc, &mut MemBlobs::new(), &open_limits(), SaveThreads::ONE, &mut |part| {
         let n = u64::try_from(part.bytes.len()).unwrap();
         all += n;
         if !matches!(part.role, PartRole::Document) {
@@ -71,7 +71,7 @@ fn a_check_within_caps_smaller_than_the_drawing_refuses_it_and_one_within_the_ca
     shapes.push(picture(41, &pictures));
     let doc = drawing(shapes);
     let open = SaveCaps::open();
-    assert!(save_check_within(&doc, &open).is_ok() && save_check(&doc, 0).is_ok());
+    assert!(save_check_within(&doc, &open).is_ok());
     let (largest, all) = written(&doc);
     // Each cap one under what the drawing is of it, the others the save's own.
     refused(&doc, SaveCaps { part_bytes: largest - 1, ..open }, "bytes in one part as written");

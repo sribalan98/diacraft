@@ -63,7 +63,7 @@ fn the_format_commands_on_a_page_of_500_shapes_and_300_connectors() {
     let one = ids[(5 * COLUMNS + 4) as usize];
     let colour = |round: u32| if round.is_multiple_of(2) { "#3C78D8" } else { "#D83C78" };
 
-    // What a format used to cost if it had worked out the page: every formula of the page, in steps, on the same page.
+    // What a format would cost if it worked out the page: every formula of the page, in steps, on the same page.
     let mut copy = s.document().unwrap().clone();
     let report =
         diacraft_calc::commit_in(&mut copy, &diacraft_calc::Budget::default(), diacraft_calc::EvalOptions::default(), diacraft_calc::Scope::Page(1));
@@ -129,12 +129,12 @@ fn the_format_commands_on_a_page_of_500_shapes_and_300_connectors() {
 
 #[test]
 fn the_most_shapes_one_command_names_are_formatted_in_a_bounded_time() {
-    // The hostile size: 4,096 ids (the cap) on a page of 4,100 shapes. Counted, not timed: one commit for each command at the most, and no more
+    // The hostile size: 5,000 ids (the cap) on a page of 5,004 shapes. Counted, not timed: one commit for each command at the most, and no more
     // steps than the page has.
     let mut s = blank_session();
     let rectangle = find_master("rectangle").unwrap();
     s.edit("build", |doc| {
-        for i in 0..4_100_u32 {
+        for i in 0..5_004_u32 {
             let info = drop_shape(doc, 1, rectangle, 1.0 + f64::from(i % 80) * 2.0, 1.0 + f64::from(i / 80) * 2.0)
                 .map_err(|p| EngineError::Failed { cmd: "test".into(), msg: p.message })?;
             set_text(doc, 1, info.id, "x").map_err(|p| EngineError::Failed { cmd: "test".into(), msg: p.message })?;
@@ -147,18 +147,18 @@ fn the_most_shapes_one_command_names_are_formatted_in_a_bounded_time() {
         diacraft_calc::commit_in(&mut copy, &diacraft_calc::Budget::default(), diacraft_calc::EvalOptions::default(), diacraft_calc::Scope::Page(1))
             .stats
             .steps;
-    let ids: Vec<u32> = (1..=4_096).collect();
+    let ids: Vec<u32> = (1..=5_000).collect();
     for (what, command, params) in [
-        ("formatting 4,096 shapes", "shape.format", json!({"ids": ids, "fill": "#3C78D8", "line": "#7F6000", "weight": 1.5})),
+        ("formatting 5,000 shapes", "shape.format", json!({"ids": ids, "fill": "#3C78D8", "line": "#7F6000", "weight": 1.5})),
         (
-            "formatting the text of 4,096 shapes",
+            "formatting the text of 5,000 shapes",
             "text.format",
             json!({"ids": ids, "font": "Liberation Sans", "size": 10, "bold": true, "align": "right"}),
         ),
-        ("reading the formatting of 4,096 shapes", "shape.formatting", json!({"ids": ids})),
+        ("reading the formatting of 5,000 shapes", "shape.formatting", json!({"ids": ids})),
     ] {
         let (commits, steps) = recalculation_of(&mut s, command, &params);
-        eprintln!("{what} on a page of 4,100: {commits} commits of {steps} steps; the whole page is {whole} steps");
+        eprintln!("{what} on a page of 5,004: {commits} commits of {steps} steps; the whole page is {whole} steps");
         assert!(commits <= 1, "{what} made {commits} commits");
         assert!(steps < whole, "{what} took {steps} steps, the whole page {whole}");
     }

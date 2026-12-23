@@ -1,5 +1,8 @@
+//! The ScreenTip style of Options, General.
+
 /// The ScreenTip style of Options, General.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum ScreenTipStyle {
     /// Show feature descriptions in ScreenTips.
     #[default]
     Descriptions,
@@ -36,3 +39,7 @@ impl ScreenTipStyle {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/ui-egui/src/help/tips/screen_tip_style/tests.rs"]
+mod tests;

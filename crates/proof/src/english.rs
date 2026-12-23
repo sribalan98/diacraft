@@ -46,4 +46,5 @@ impl English {
 }
 
 #[cfg(test)]
+#[path = "../../../unit-tests/crates/proof/src/english/tests.rs"]
 mod tests;

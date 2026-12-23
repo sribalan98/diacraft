@@ -1,4 +1,4 @@
-//! A dictionary a person adds where the program keeps no folder, the browser's way (design 11.3): the pair is given to the
+//! A dictionary a person adds where the program keeps no folder, the browser's way: the pair is given to the
 //! checker as bytes, is used at once, is listed as the person's own, lasts as long as the session, and is taken out again. A desktop test turns it on with
 //! `Session::add_dictionaries_for_the_visit`.
 
@@ -6,9 +6,9 @@ use diacraft_engine::Session;
 use diacraft_engine::proof::English;
 use serde_json::{Value, json};
 
-use crate::native_common::Dir;
-use crate::proof_common::*;
+use crate::proof::proof_common::*;
 use crate::run;
+use crate::support::native_common::Dir;
 
 fn suggest(s: &mut Session, word: &str, language: &str) -> Value {
     run(s, "spelling.suggest", json!({ "word": word, "language": language }))

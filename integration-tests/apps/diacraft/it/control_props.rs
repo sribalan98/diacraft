@@ -35,6 +35,8 @@ struct Talk {
     replies: Vec<Value>,
     /// The methods the fake window was asked to run, in order.
     seen: Vec<String>,
+}
+
 impl Line {
     /// The bytes on the wire, without the newline: a newline inside a line would make it two lines.
     fn bytes(&self) -> Vec<u8> {
@@ -122,8 +124,6 @@ fn arb_line() -> impl Strategy<Value = Line> {
         1 => Just(Line::Raw(Vec::new())),
         1 => Just(Line::Raw(b"  \t ".to_vec())),
     ]
-}
-
 }
 
 /// The server on a free port, with a fake window that records each method and answers it.

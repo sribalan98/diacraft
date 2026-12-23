@@ -54,6 +54,7 @@ pub(crate) fn percent_decode(s: &str) -> Decoded {
             && let (Some(h), Some(l)) = ((h as char).to_digit(16), (l as char).to_digit(16))
         {
             // Two hex digits make a value below 256.
+            #[expect(clippy::cast_possible_truncation, reason = "two hex digits make a value below 256")]
             let value = (h * 16 + l) as u8;
             smuggled |= value == b'/' || value == b'\\';
             unreserved |= value.is_ascii_alphanumeric() || matches!(value, b'-' | b'.' | b'_' | b'~');

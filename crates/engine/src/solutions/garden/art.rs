@@ -1,16 +1,12 @@
-//! The pictures of the Planting Key (design "The planting key"): the art of a variety's first plant copied as the key's own geometry, scaled into 0.45 inch, or a ring of the
-//! variety's tint with the first letter of its name where the plant holds no art. **Writes it.**
+//! The pictures of the Planting Key, which writes them: the art of a variety's first plant copied
+//! as the key's own geometry, scaled into 0.45 inch, or a ring of the variety's tint with the first letter of its name where the plant holds no art.
 //!
-//! **What a plant shows.** Its members as [`Resolver::effective_members`] gives them, its master's where the plant holds none, and for a plant that is no group the plant itself. A member
-//! is art when it fills something: it has a `FillPattern` and a `Geometry` section that is shown and filled. So the footprint (no fill) and the words under the art (no fill, no line)
-//! are none of it, and members named `Footprint` or `Dates` are left out whatever they hold.
-//!
-//! **What a copy is.** One member for each art member, in the paint order from the back, in the member's colour and with no line. Each section is the area it fills, flattened to
-//! straight sides and written as the files' compact form: a `RelMoveTo` row and one `PolylineTo` row, whose points are shares of the member's box, four decimals. Every copy's box is
-//! the whole picture, and the art of all members is scaled together into it, keeping its shape.
-//!
-//! **A plant is from a file, and is not trusted.** The walk of a plant's tree, the sections, the rows, the constructor text, the path elements, the points of a member and the members of a
-//! picture are all counted; a picture that passes a count is no picture, and the key draws the ring.
+//! **What a plant shows.** Its members as [`Resolver::effective_members`](diacraft_doc::Resolver::effective_members) gives them, its master's where
+//! the plant holds none, and for a plant that is no group the plant itself. A member is art when it fills something: it has a `FillPattern` and a
+//! `Geometry` section that is shown and filled. So the footprint (no fill) and the words under the art (no fill, no line) are none of it, and members
+//! named `Footprint` or `Dates` are left out whatever they hold. **A copy** is one member for each art member, in the paint order from the back, all
+//! scaled together into the picture, keeping its shape (`picture`, `art_member`). **A plant is from a file, and is not trusted**: its tree, sections,
+//! rows, constructor text, path elements and points are counted, and a picture past a count is no picture (the key draws the ring).
 
 use std::sync::Arc;
 
@@ -154,7 +150,7 @@ fn is_not_art(reader: &Reader<'_>, at: &ShapeRef) -> bool {
 }
 
 /// What the shape paints. `None` when the picture's budget ran out (the whole picture is then none); `Some(None)` for a shape that paints nothing.
-#[allow(clippy::option_option, reason = "the outer None stops the picture, the inner one passes the shape over")]
+#[expect(clippy::option_option, reason = "the outer None stops the picture, the inner one passes the shape over")]
 fn paint(reader: &Reader<'_>, at: &ShapeRef, spend: &mut Spend) -> Option<Option<Painted>> {
     let sheet = SheetRef::Shape(at.clone());
     // A shape with no fill pattern is read as the renderer reads it (the root style's), and one with none paints nothing.
@@ -186,7 +182,7 @@ fn paint(reader: &Reader<'_>, at: &ShapeRef, spend: &mut Spend) -> Option<Option
 }
 
 /// The area the section `key` fills, in the shape's own frame; `None` when the picture's budget ran out.
-#[allow(clippy::option_option, reason = "the outer None stops the picture, the inner one passes the section over")]
+#[expect(clippy::option_option, reason = "the outer None stops the picture, the inner one passes the section over")]
 fn section_fill(reader: &Reader<'_>, sheet: &SheetRef, key: &SectionKey, size: Size, spend: &mut Spend) -> Option<Option<BezPath>> {
     let flag = |name: &str| reader.addr_number(sheet, &CellAddr::in_section("Geometry", key.ix, name)) != 0.0;
     if flag("NoShow") || flag("NoFill") {
@@ -341,7 +337,7 @@ fn colour(reader: &Reader<'_>, sheet: &SheetRef, name: &str) -> Option<String> {
     } else {
         let index = text.parse::<f64>().ok().filter(|n| (0.0..=100_000.0).contains(n) && n.fract() == 0.0)?;
         // The cast is exact: the index is held to a hundred thousand above.
-        #[allow(clippy::cast_possible_truncation, reason = "the index is held to a hundred thousand")]
+        #[expect(clippy::cast_possible_truncation, reason = "the index is held to a hundred thousand")]
         let index = index as i64;
         reader.doc().color(index)?
     };
@@ -420,7 +416,9 @@ pub(crate) fn rectangle((w, h): (f64, f64), no_fill: bool, no_line: bool) -> Arc
     geometry(0, no_fill, no_line, rows)
 }
 
-/// The member that copies `area` into a picture box of side `side` centred at (`x`, `y`).
+/// The member that copies `area` into a picture box of side `side` centred at (`x`, `y`), in the member's colour and with no line: the area flattened
+/// to straight sides, written in the files' compact form, a `RelMoveTo` row and one `PolylineTo` row whose points are shares of the member's box,
+/// four decimals. Every copy's box is the whole picture.
 pub(crate) fn art_member(id: u32, area: &Area, centre: (f64, f64), side: f64) -> Shape {
     let mut own = placed_cells(centre, (side, side));
     own.extend([("FillPattern", plain(1.0)), ("FillForegnd", constant(&area.fill)), ("LinePattern", plain(0.0))]);
@@ -498,5 +496,5 @@ fn ix_section(name: &str, cells: Vec<(&str, Cell)>) -> Arc<Section> {
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../../unit-tests/crates/engine/src/solutions/garden/art/tests.rs"]
+mod tests;

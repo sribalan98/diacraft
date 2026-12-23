@@ -1,24 +1,25 @@
 //! The electrical engineering family held to `/`: each master as the catalogue builds it, every formula a number, every fill closed,
 //! its points, handles, locks and `User` rows where its spec records them (M7, M8, M9, M12), its look drawn by its own builder, and no word of it naming a standard.
 //! `facts.rs` is a transcription of those fields and the drawing code reads them separately, so a place the drawing computes and the table says is a real check; the vectors
-//! of each spec's M20 are checked through the commands in `tests/it/engineering_electrical.rs`.
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+//! of each spec's M20 are checked through the commands in `integration-tests/crates/engine/it/stencil/families/engineering_electrical.rs`.
+
+mod product;
 
 use std::collections::BTreeMap;
 
-use super::all;
+use super::fixtures::all;
+use super::kit::Cv;
 use super::look::{Class, Ee};
 use crate::stencil::family_general::figure::harness_tests::{self as harness, Built};
 use crate::stencil::family_general::figure::leaving;
+use crate::stencil::meta::Units;
 
-mod product;
 /// The most `Geometry` sections a Shapes window tile draws of one sheet that are shown, out of the first it looks at.
 const TILE_SECTIONS: usize = 8;
 const TILE_LOOKED_AT: usize = 64;
 
 /// The names of standards no shipped word may hold, as whole words in any letter case.
 const STANDARDS: [&str; 4] = ["iec", "ieee", "ansi", "iso"];
-
 
 /// Runs `check` over every master the family draws, built for a page of either units, and gathers what is wrong.
 fn every(check: impl Fn(&Ee, &mut Built) -> Vec<String>) -> Vec<String> {
@@ -234,7 +235,7 @@ fn no_name_search_word_tip_or_title_of_the_family_names_a_standard() {
             bad.push(format!("{id}: its title {title:?}"));
         }
     }
-    let help = include_str!("../../../../../help/topics/shapes/electrical-diagrams.md");
+    let help = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../help/topics/shapes/electrical-diagrams.md"));
     if names_a_standard(help) {
         bad.push("the help topic names a standard".to_owned());
     }
@@ -258,4 +259,36 @@ fn a_classic_master_drops_at_its_own_size() {
         }
     }
     assert!(compared > 150, "{compared} classic masters have a current namesake");
+}
+
+/// A figure takes its two ends from its connection points wherever those are apart: the box stands in for two points that are not.
+#[test]
+fn a_figure_runs_between_its_points_wherever_they_are_apart() {
+    let mut bad = Vec::new();
+    for ee in all() {
+        for units in [Units::Metric, Units::Us] {
+            let cv = Cv::new(ee, ee.box_mm(units));
+            let marks = ee.facts.points.len();
+            for (a, b) in (0..marks).flat_map(|a| (0..marks).map(move |b| (a, b))) {
+                let points = (cv.pt(a), cv.pt(b));
+                let ends = cv.ends(a, b, ((0.0, 0.5), (1.0, 0.5)));
+                if points.0 != points.1 && ends != points {
+                    bad.push(format!("{}: points {a} and {b} are at {points:?}, the ends at {ends:?}", ee.facts.id));
+                }
+            }
+        }
+    }
+    none(bad);
+}
+
+/// A master whose two points are at one end, or that lacks a point the figure asks for, gives the figure the places it names in the box.
+#[test]
+fn a_figure_without_two_places_of_its_own_runs_across_its_box() {
+    let classic = |name: &str| all().find(|ee| ee.facts.id == format!("ee-fundamental-items-classic.{name}")).expect("the master");
+    for (name, pair) in [("resistor", (0, 1)), ("oscillator", (0, 1)), ("step-function", (2, 1))] {
+        let ee = classic(name);
+        let cv = Cv::new(ee, ee.box_mm(Units::Metric));
+        let (w, h) = (cv.w, cv.h);
+        assert_eq!(cv.ends(pair.0, pair.1, ((0.0, 0.25), (1.0, 0.75))), ((0.0, h * 0.25), (w, h * 0.75)), "{name}");
+    }
 }

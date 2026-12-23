@@ -49,6 +49,8 @@ fn a_newer_version_is_named_and_is_not_called_damage() {
 
 #[test]
 fn a_refusal_for_memory_says_what_is_held_when_something_is_and_is_otherwise_as_it_always_was() {
+    let memory =
+        NativeError::TooLarge("the file needs more memory to open than is free: the drawing and the other files that are open leave no room for it");
     let model = NativeError::Codec(CodecError::Limit { what: "bytes of the model in memory", max: 1_000 });
     let blobs = NativeError::Codec(CodecError::Limit { what: "bytes of pictures and parts in the drawing", max: 1_000 });
     let items = NativeError::Codec(CodecError::Limit { what: "items in the drawing", max: 1_000 });
@@ -85,6 +87,8 @@ fn the_budget_a_refusal_names_is_the_most_a_read_is_held_to_and_is_never_more_th
     assert_eq!(limits_with(1_000), Limits { max_memory: 1_000, ..Limits::default() });
     assert_eq!(limits_with(0).max_memory, 0);
     // A refusal beside a read that is running names the same figure as one beside what is held.
+    let memory =
+        NativeError::TooLarge("the file needs more memory to open than is free: the drawing and the other files that are open leave no room for it");
     let waiting = refused(&memory, &something(), 1_234);
     assert!(waiting.contains(&format!("holds 1234 of the {READ_BUDGET} bytes that reading a file may use at once")), "{waiting}");
     let other = diacraft_native::MAX_MEMORY.max(diacraft_vsdx::MAX_MEMORY);

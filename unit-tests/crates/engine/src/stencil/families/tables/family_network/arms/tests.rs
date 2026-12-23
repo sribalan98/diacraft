@@ -2,7 +2,7 @@
 
 use serde_json::json;
 
-use super::{drawing, drop_at, page, run};
+use super::super::tests::{drawing, drop_at, page, run};
 use crate::Session;
 
 /// The page place of the handle `row` of shape `id`, in paper inches.
@@ -78,9 +78,9 @@ fn an_arm_dragged_over_a_page_of_shapes_searches_the_page_for_none_of_them() {
     }
     let spec = crate::stencil::find_master("network.ethernet").unwrap();
     let doc = s.document().unwrap();
-    crate::draw::FINDS.with(|c| c.set(0));
+    crate::tally::draw::reset();
     let writes = spec.control_drag_writes(doc, page, bar, "Row_1", (0.0, 1.0));
-    let finds = crate::draw::FINDS.with(std::cell::Cell::get);
+    let finds = crate::tally::draw::finds();
     assert!(writes.is_none(), "the drag ends on no shape: {writes:?}");
     assert!(finds <= 1, "{finds} searches of the page: only the backbone's own corners need one");
 }

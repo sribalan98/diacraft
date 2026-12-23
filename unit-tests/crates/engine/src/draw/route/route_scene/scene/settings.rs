@@ -4,7 +4,7 @@
 use diacraft_route::{Overlap, Separate};
 use diacraft_testkit::build::{DocBuilder, PageBuilder};
 
-use super::plenty;
+use crate::draw::route_scene::tests::plenty;
 use crate::draw::route_scene::{Scene, clamp_spacing};
 
 /// A document of one empty page holding these cells on its sheet and these on the root style.

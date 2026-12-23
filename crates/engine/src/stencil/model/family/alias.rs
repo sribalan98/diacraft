@@ -1,3 +1,4 @@
+//! A name a master is also found by (ours): an imported or former display name, or a former id.
 
 /// A name a master is also found by (ours): an imported or former display name, or a former id. A drop, a lookup and the saved Quick Shapes take it, and the master a drawing
 /// holds is never changed by it. The order of a lookup is the ids and names of the masters that are shown, then the aliases, then the hidden masters.
@@ -29,4 +30,3 @@ impl Alias {
         Alias { stencil: Some(stencil), ..self }
     }
 }
-

@@ -1,4 +1,4 @@
-//! The seam between the drawing area and what a page draws: [`paint_page_paper`] and [`paint_page_picture`].
+//! The seam between the drawing area and what a page draws: `paint_page_paper` and `paint_page_picture`.
 //!
 //! The canvas asks for a page's drawing through these two functions and nowhere else: the paper first, then, over the grid, the
 //! picture `render` drew for the page (`picture.rs` asks the render worker for it and keeps it). The grid and the rulers are
@@ -16,11 +16,11 @@ use diacraft_units::{Unit, parse_unit};
 use egui::{CornerRadius, Painter, Rect, Shadow, Stroke, StrokeKind, pos2, vec2};
 
 use super::picture::PageImage;
-use crate::theme::{self, Tokens, size};
+use crate::window::theme::{self, Tokens, size};
 
 /// US Letter landscape, in inches: what a new document's page is (`crates/doc`, `default_page_sheet`) and what a page
 /// whose sheet holds no readable size is shown as.
-pub const DEFAULT_PAGE_INCHES: (f64, f64) = (11.0, 8.5);
+pub(crate) const DEFAULT_PAGE_INCHES: (f64, f64) = (11.0, 8.5);
 
 /// The roots of the `Ruler & Grid` cells, which a page that holds none reads:
 /// the root style's `XGridDensity` 8, `XGridSpacing` 0 and origin 0, `XRulerDensity` 32.
@@ -69,7 +69,7 @@ pub(crate) struct PageReads {
 
 /// Where the page is on the screen.
 #[derive(Clone, Copy, Debug)]
-pub struct PageFrame {
+pub(crate) struct PageFrame {
     /// The page's id in the document.
     pub id: u32,
     /// The page's rectangle on the screen, in points.
@@ -128,8 +128,8 @@ fn number(cell: Option<&Cell>) -> Option<f64> {
 }
 
 /// The settings of page `id` of `doc`. A cell the page does not hold reads the root's value; a size that is not a
-/// positive number reads as the default page's. A cell that holds a formula and **no saved value** is what the formula works out to, as the picture reads it
-/// One whose formula gives no number reads as a cell the page does not hold. The window asks `DiacraftApp::page_settings_now`, which keeps them.
+/// positive number reads as the default page's. A cell that holds a formula and **no saved value** is what the formula works out to, as the picture reads it;
+/// one whose formula gives no number reads as a cell the page does not hold. The window asks `DiacraftApp::page_settings_now`, which keeps them.
 pub fn page_settings(doc: &Document, id: u32) -> Option<PageSettings> {
     let page = doc.page(id)?;
     let worked = Worked::new(doc);
@@ -161,7 +161,7 @@ pub fn page_settings(doc: &Document, id: u32) -> Option<PageSettings> {
 
 /// Paints the paper of page `frame`: its soft edge, its fill and its border. The first of the two calls the canvas makes for a
 /// page, because the grid goes over the paper and under the drawing.
-pub fn paint_page_paper(painter: &Painter, t: &Tokens, frame: &PageFrame) {
+pub(crate) fn paint_page_paper(painter: &Painter, t: &Tokens, frame: &PageFrame) {
     // The soft edge: a shadow that falls a little below the page.
     painter.add(Shadow { offset: [0, 2], blur: 12, spread: 1, color: t.page_shadow }.as_shape(frame.rect, CornerRadius::ZERO));
     painter.rect_filled(frame.rect, CornerRadius::ZERO, t.page_fill);
@@ -170,7 +170,7 @@ pub fn paint_page_paper(painter: &Painter, t: &Tokens, frame: &PageFrame) {
 
 /// Paints the words of a page whose drawing failed, in a panel in the middle of the part of the page on view, over whatever the picture
 /// shows. A small mark in the status bar is not enough for a page that came up empty. → the panel's rectangle.
-pub fn paint_page_lost(painter: &Painter, t: &Tokens, frame: &PageFrame, words: &str) -> Rect {
+pub(crate) fn paint_page_lost(painter: &Painter, t: &Tokens, frame: &PageFrame, words: &str) -> Rect {
     let clip = painter.clip_rect();
     let on_view = frame.rect.intersect(clip);
     let on_view = if on_view.is_finite() && on_view.width() > 0.0 && on_view.height() > 0.0 { on_view } else { clip };
@@ -186,7 +186,7 @@ pub fn paint_page_lost(painter: &Painter, t: &Tokens, frame: &PageFrame, words: 
 /// Paints the picture of the page: what `render` drew, clear where it drew nothing, laid where the page is now. The second call
 /// the canvas makes. A picture drawn for another view is still laid by the inches it covers, so it stays on its shapes while a new
 /// one is drawn. Nothing is painted for a page with no picture yet.
-pub fn paint_page_picture(painter: &Painter, t: &Tokens, image: Option<&PageImage>, frame: &PageFrame) {
+pub(crate) fn paint_page_picture(painter: &Painter, t: &Tokens, image: Option<&PageImage>, frame: &PageFrame) {
     let Some(image) = image else { return };
     let rect = image.screen_rect(frame.rect, frame.scale);
     if rect.width() > 0.0
@@ -201,12 +201,5 @@ pub fn paint_page_picture(painter: &Painter, t: &Tokens, image: Option<&PageImag
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used)]
-
-        let odd = PageBuilder::new().cell("PageWidth", "4").cell("PageHeight", "4").cell_u("PageScale", "0", "DEG").cell_u(
-            "DrawingScale",
-            "-3",
-            "not a unit",
-        );
-}
+#[path = "../../../../unit-tests/crates/ui-egui/src/canvas/page_drawing/tests.rs"]
+mod tests;

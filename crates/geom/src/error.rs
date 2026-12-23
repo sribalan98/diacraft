@@ -1,5 +1,11 @@
 //! What can go wrong building a path, and what is reported when a row is skipped or drawn by a fallback rule.
 
+mod warning;
+mod warning_kind;
+
+pub use warning::Warning;
+pub use warning_kind::WarningKind;
+
 /// A failure that stops a whole path: too much to draw, or a number that cannot be a size. A row that cannot be drawn is not an
 /// error of the path: it is skipped, or drawn by the spec's fallback, and a [`Warning`] says so.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -21,5 +27,4 @@ pub enum GeomError {
     /// text that is not a call of that name (a wrong count evaluates to `#VALUE!`).
     #[error("the {name} constructor cannot be read: {problem}")]
     BadConstructor { name: &'static str, problem: &'static str },
-}
 }

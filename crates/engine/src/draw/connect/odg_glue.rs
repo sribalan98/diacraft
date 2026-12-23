@@ -1,37 +1,15 @@
-//! Where the end of an `.odg` connector glued to the whole of a shape goes, as LibreOffice puts it.
+//! Where the end of an `.odg` connector glued to the whole of a shape goes, as LibreOffice puts it (`docs/commands/connectors.md`, "Where
+//! an end on a whole shape goes"). LibreOffice places such an end itself whenever it loads the file, so DiaCraft places it there too; the VSDX rule
+//! (`glue.rs`) is for every other connector.
 //!
-//! An end of a `draw:connector` that names a shape (`draw:start-shape`, `draw:end-shape`) and no glue point is glued to the whole of the shape. LibreOffice places such an end
-//! itself every time it loads the file (the ends and the path the file states for it are not read), so a drawing read from an `.odg` draws the same in both programs only if
-//! DiaCraft places the end where LibreOffice will. The rule below is LibreOffice 26.8.2.2's, measured as a black box (the report: 13,272 connectors between two
-//! boxes of three shapes on a grid of places, 62,200 with each pair of points forced, and turned, elliptic and custom shapes), and is **not** the VSDX rule (in
-//! `glue.rs`, which follows the reference application's dynamic glue and places the end at the connection point nearest the other end): an `.odg` file is drawn by LibreOffice.
-//!
-//! **The places.** An end goes to one of the shape's **four standard glue points** (the middles of the sides of its frame as it is drawn, or of the box of an outline: the rows 0
-//! to 3 the `.odg` reader made), never to a point the shape lists of its own. Each point leaves the shape along a page axis, the way out of its side rounded to the nearest axis
-//! (at an exact diagonal, either). LibreOffice numbers them 0 up, 1 right, 2 down and 3 left, and of two equal choices takes the lower numbers, the start shape's first.
-//!
-//! **Standard and curved connectors** (`standard`, the default, and `curve`, which LibreOffice places alike) take the pair of points whose right-angled route is best. The route
-//! of a pair is LibreOffice's: across the gap and back (a middle leg halfway between the two boxes) for points that face each other, one bend for points at right angles, round
-//! both shapes for points that face the same way, and nothing simpler for the rest, which LibreOffice never took. A route is worse when it crosses a gap narrower than
-//! 1.02 cm (twice [`ESCAPE`]: LibreOffice goes round instead), then when it passes within 0.5 cm of either shape ([`MARGIN`]), then by its length, a route of one bend counted
-//! 1.5 cm longer ([`BEND_PENALTY`]) and one that leaves a shape by less than 0.51 cm 1.5 cm longer again ([`SHORT_PENALTY`]). Two routes across that tie (shapes whose
-//! widths add up to their heights) go across the wider gap when it is wider by more than 0.3 cm ([`ACROSS_TIE`]), else up or down (LibreOffice's own choice there wavers by
-//! a quarter of a centimetre; 96 % of 1,875 such ties measured go so).
-//!
-//! **Straight connectors** (`line`) take the pair that makes the least of two distances counted along the axes: from the start's point to the middle of the end shape's
-//! box, and from the end's point to the start's point. **Three-line connectors** (`lines`) do the same from the points 0.51 cm out along their ways out ([`STUB`]).
-//!
-//! **One end glued to the whole of a shape, the other not**: a point glued to a glue point is where it is and leaves its shape its own way, and the whole end takes the point the
-//! same rules pick for it; for a free other end a standard connector takes the nearest point (counted along the axes) that the free end lies at least 0.51 cm beyond, and the
-//! straight ones the nearest point.
-//!
-//! Measured agreement (LibreOffice 26.8.2.2, the rule as written here run over every measured case): with both ends glued to the whole of a shape, 9,130 of 9,166 standard
-//! and curved connectors (the 36 others are ties of the kind above, between two squares), 3,318 of 3,318 straight and 3,306 of 3,318 three-line ones (12 between two squares
-//! near each other), 42 of 42 to turned, elliptic and custom shapes, and 1,801 of 1,875 of the ties; with the other end free, 28 of 28 of each kind; with it glued to a point,
-//! 28 of 28 straight and three-line ones and 64 of 66 standard and curved ones (the two, one drawing each: a point that faces away from the shape, which LibreOffice reaches by a route
-//! round the shape that no rule here makes). Lengths are page inches.
+//! An end goes to one of the shape's four standard glue points ([`Target::of`]), numbered as LibreOffice numbers them ([`id_of`]), the lower numbers
+//! first of equals. [`pair`] places two whole ends by the best right-angled route for a standard or curved connector ([`ESCAPE`], [`MARGIN`],
+//! [`BEND_PENALTY`], [`SHORT_PENALTY`], [`ACROSS_TIE`]) and by the least distance along the axes for a straight or three-line one ([`STUB`]);
+//! [`toward`] places one whole end. Lengths are page inches. The rule is LibreOffice 26.8.2.2's, measured as a black box (13,272 connectors between
+//! two boxes on a grid of places, 62,200 with each pair of points forced, and turned, elliptic and custom shapes); [`pair`] and [`toward`] say how
+//! far it agrees.
 
-use super::route::P;
+use crate::draw::route::{P, dot, sub};
 
 /// The least a route leaves a shape by: 0.51 cm (LibreOffice's escape of 0.5 cm and a hundredth of a millimetre past it, measured: a leg of 0.505 cm is short, a gap of 1.015 cm too narrow).
 pub(crate) const ESCAPE: f64 = 0.51 / 2.54;
@@ -49,7 +27,9 @@ pub(crate) const BEND_PENALTY: f64 = 1.5 / 2.54;
 /// route round it, and not where another bend leaves both shapes by enough: any value from 0.6 cm to 2.5 cm gives the same picks on every measured case).
 pub(crate) const SHORT_PENALTY: f64 = 1.5 / 2.54;
 
-/// How much wider the gap across must be than the gap up or down for a tie of two routes across to go across: 0.3 cm.
+/// How much wider the gap across must be than the gap up or down for a tie of two routes across (shapes whose widths add up to their heights) to go
+/// across: 0.3 cm; else the route goes up or down. LibreOffice's own choice there wavers by a quarter of a centimetre: 96 % of 1,875 such ties
+/// measured go so.
 pub(crate) const ACROSS_TIE: f64 = 0.3 / 2.54;
 
 /// Lengths closer than this are equal.
@@ -90,14 +70,6 @@ pub(crate) enum Other {
     Free(P),
 }
 
-fn dot(a: P, b: P) -> f64 {
-    a.0 * b.0 + a.1 * b.1
-}
-
-fn sub(a: P, b: P) -> P {
-    (a.0 - b.0, a.1 - b.1)
-}
-
 /// A route of a standard connector and how good it is: whether it is a route across a gap too narrow for one (LibreOffice goes round instead), whether it passes near a shape,
 /// its length counted with the penalties of a bend and of a leg that leaves a shape by too little, and the legs that leave the first shape and reach the second (for a tie
 /// of two routes across).
@@ -108,8 +80,6 @@ struct Route {
     cost: f64,
     ends: f64,
     across: Option<bool>,
-}
-
 }
 
 impl Target {
@@ -177,7 +147,7 @@ pub(crate) fn axes_of(v: P) -> [Option<P>; 2] {
     }
     let across = (v.0.signum(), 0.0);
     let upright = (0.0, v.1.signum());
-    // Halved, so that the sum of two large parts is no infinity, which made every direction of parts past half the largest number a diagonal; halving is exact, so
+    // Halved, so that the sum of two large parts is no infinity: a direction of parts past half the largest number would otherwise be a diagonal; halving is exact, so
     // the test is the same as `|ax - ay| <= EPS (ax + ay).max(1)` wherever that sum is a number.
     if (ax - ay).abs() * 0.5 <= EPS * (ax * 0.5 + ay * 0.5).max(0.5) {
         [Some(across), Some(upright)]
@@ -199,6 +169,8 @@ pub(crate) fn id_of(way: P) -> u8 {
     } else {
         3
     }
+}
+
 /// How far a box reaches along a page axis `way`.
 fn reach(lo: P, hi: P, way: P) -> f64 {
     (lo.0 * way.0).max(hi.0 * way.0) + (lo.1 * way.1).max(hi.1 * way.1)
@@ -270,9 +242,6 @@ fn better(x: &Route, y: &Route) -> Option<bool> {
     None
 }
 
-/// For the Kani harnesses of the crate (`crate::kani_proofs`): [`better`] of two routes given by whether each is across too narrow a gap, whether it passes near a shape, and its cost.
-#[cfg(kani)]
-pub(crate) fn better_of(x: (bool, bool, f64), y: (bool, bool, f64)) -> Option<bool> {
 /// The best route between a spot of each of two shapes (each spot with each of its ways), as `(route, index of a's spot, index of b's spot)`.
 fn best_standard(a: &Target, b: &[(Spot, (P, P))]) -> Option<(usize, usize)> {
     // Every pair's best route over the ways of its points, in LibreOffice's order of the numbers.
@@ -323,6 +292,10 @@ fn stubs(spot: &Spot) -> impl Iterator<Item = P> + '_ {
 }
 
 /// The `.odg` glue rule for a connector glued to the whole of two shapes, `a` at its start and `b` at its end: the place of each end, on the page.
+///
+/// Run over every measured case, it agrees with LibreOffice 26.8.2.2 on 9,130 of 9,166 standard and curved connectors (the 36 others are ties between
+/// two squares, [`ACROSS_TIE`]), 3,318 of 3,318 straight and 3,306 of 3,318 three-line ones (12 between two squares near each other), 42 of 42 to
+/// turned, elliptic and custom shapes, and 1,801 of 1,875 of the ties.
 pub(crate) fn pair(kind: Kind, a: &Target, b: &Target) -> Option<(P, P)> {
     let (i, j) = match kind {
         Kind::Standard => {
@@ -356,6 +329,10 @@ pub(crate) fn pair(kind: Kind, a: &Target, b: &Target) -> Option<(P, P)> {
 }
 
 /// The `.odg` glue rule for a connector glued to the whole of `a` at one end and not at the other (`other`): the place of the end on `a`.
+///
+/// Run over every measured case, it agrees with LibreOffice 26.8.2.2 on 28 of 28 connectors of each kind with the other end free; with it glued to a
+/// point, on 28 of 28 straight and three-line ones and 64 of 66 standard and curved ones. The two, one drawing each, have a point that faces away
+/// from the shape, which LibreOffice reaches by a route round the shape that no rule here makes.
 pub(crate) fn toward(kind: Kind, a: &Target, other: Other) -> Option<P> {
     let index = match (kind, other) {
         (Kind::Standard, Other::Glued { at, way, lo, hi }) => {
@@ -395,15 +372,9 @@ fn nearest(a: &Target, cost: impl Fn(&Spot) -> (u8, f64)) -> Option<usize> {
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#[path = "../../../../../unit-tests/crates/engine/src/draw/connect/odg_glue/tests.rs"]
+mod tests;
 
-    use super::*;
-
-    /// A direction of two large parts leaves by the axis of the larger alone, as a short one does (the two parts' sum passed the largest number, so the tolerance was an
-    /// infinity and every such direction was taken for a diagonal); an exact diagonal of large parts still leaves by both.
-        let corners =
-            [page(x - w / 2.0, y + h / 2.0), page(x + w / 2.0, y + h / 2.0), page(x + w / 2.0, y - h / 2.0), page(x - w / 2.0, y - h / 2.0)];
-    /// The picks LibreOffice 26.8.2.2 made for a box A 4 cm by 2 cm at (0, 0) and B 3 cm by 2 cm at the offset (cm, y down), with both ends glued to the whole of each
-    /// (the grid, `lo/g1.jsonl`): rows of offset, standard, lines, line.
-}
+#[cfg(kani)]
+#[path = "../../../../../kani-tests/crates/engine/src/draw/connect/odg_glue/kani_proofs.rs"]
+mod kani_proofs;

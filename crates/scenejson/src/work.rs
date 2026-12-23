@@ -1,6 +1,6 @@
 //! Precharged live memory and deterministic work for a read.
 use crate::report::{Noted, Report};
-use crate::{ErrorKind, Form, ImportError, Limits};
+use crate::{Form, ImportError, Limits};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ReadWork {
@@ -34,8 +34,7 @@ impl<'a> Budget<'a> {
     }
     pub fn charge(&mut self, work: u64, bytes: u64) -> Result<(), ImportError> {
         let total = grant(self.report.work.total, work, self.limits.max_work.min(250_000_000)).ok_or_else(ImportError::limit)?;
-        let live = grant(self.live, bytes, self.limits.max_live_bytes.min(512 << 20))
-            .ok_or_else(|| ImportError::new(ErrorKind::OutOfMemory, "scenejson_out_of_memory", "the scene exceeds the live memory limit"))?;
+        let live = grant(self.live, bytes, self.limits.live_bytes()).ok_or_else(ImportError::live_memory)?;
         self.report.work.total = total;
         self.live = live;
         self.report.work.peak_live_bytes = self.report.work.peak_live_bytes.max(live);
@@ -130,4 +129,5 @@ pub(crate) fn grant(used: u64, amount: u64, limit: u64) -> Option<u64> {
 }
 
 #[cfg(kani)]
+#[path = "../../../kani-tests/crates/scenejson/src/work/kani_proofs.rs"]
 mod kani_proofs;

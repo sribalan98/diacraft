@@ -7,10 +7,10 @@ use diacraft_doc::lang::{self, Effective, Tag};
 use diacraft_prefs::MAX_EDITING_LANGUAGES;
 use serde_json::{Value, json};
 
-use super::params::{optional_bool, optional_range, optional_whole, page_for, required_ids};
-use super::proofing::{found_dictionaries, proofing_of};
-use super::{CommandSpec, always, has_document, optional_text, required_text};
 use crate::Session;
+use crate::cmd::params::{optional_bool, optional_range, optional_whole, page_for, required_ids};
+use crate::cmd::proofing::{found_dictionaries, proofing_of};
+use crate::cmd::{CommandSpec, always, has_document, optional_text, required_text};
 use crate::error::{Result, bad, failed};
 use crate::formatting::{Said, Unchecked, read_language};
 use crate::language::{Ask, list_languages, set_document_language};
@@ -19,14 +19,14 @@ use crate::undo_label;
 /// The most characters of the words `language.list` filters by.
 const MAX_FILTER_CHARS: usize = 256;
 
-pub(super) fn specs() -> Vec<CommandSpec> {
+pub(in crate::cmd) fn specs() -> Vec<CommandSpec> {
     vec![
         cmd!(
             "document.language",
             "Set Document Language",
             ["Review", "Language"],
             None,
-            "language: text, the drawing's language as a language tag such as en-US or fr-FR, never no language: it is written to DocLangID and to the language of the core properties together in the tag's canonical case, and no run of text is rewritten",
+            "language: text, the drawing's language as a language tag such as en-US or fr-FR, never no language. It is written to DocLangID and to the language of the core properties together, in the tag's canonical case, and no run of text is rewritten",
             has_document,
             document_language
         ),
@@ -55,8 +55,8 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             ["Review", "Language"],
             None,
             "ids: array of whole numbers, optional, the shapes whose text to read (a group is read through the shapes inside it, and its own words with them when it shows any), none for the drawing's language; \
-             page: whole number, optional, the id of the page (default: the first page holding all the shapes); \
-             start: whole number, optional, and with end: read only the characters from start up to end of the one shape named, counted in characters from 0 and not counting its fields, as text.format counts them, and a point (start equal to end) reads the run before it, the one text typed there joins; \
+             page: whole number, optional. The id of the page (default: the first page holding all the shapes); \
+             start: whole number, optional, and with end. It reads only the characters from start up to end of the one shape named, counted in characters from 0 and not counting its fields, as text.format counts them. A point (start equal to end) reads the run before it, the one text typed there joins; \
              end: whole number, optional, see start",
             has_document,
             at
@@ -177,7 +177,11 @@ fn at(s: &mut Session, p: &Value) -> Result<Value> {
         Some(_) => required_ids(p, "ids", ID)?,
     };
     let range = optional_range(p, ID)?;
-    let doc = s.document().ok_or_else(|| failed(ID, "no document open"))?;
+    let doc = s.document_or(ID)?;
+    let named = optional_whole(p, "page", ID)?;
+    if let Some(page) = named {
+        crate::draw::require_page(doc, page).map_err(|e| e.into_engine(ID))?;
+    }
     let document = lang::reading_language(doc);
     let own = json!({ "language": document.as_str(), "name": lang::english_name(&document) });
     if ids.is_empty() {
@@ -188,7 +192,7 @@ fn at(s: &mut Session, p: &Value) -> Result<Value> {
             json!({ "scope": "drawing", "language": own["language"], "name": own["name"], "first": own, "no_proofing": Value::Null, "document": own }),
         );
     }
-    let page = page_for(doc, optional_whole(p, "page", ID)?, &ids, ID)?;
+    let page = page_for(doc, named, &ids, ID)?;
     let read = read_language(doc, page, &ids, range, &document).map_err(|problem| problem.into_engine(ID))?;
     let ((language, name), mixed) = match &read.said {
         Said::One(now) => (spoken(now), false),

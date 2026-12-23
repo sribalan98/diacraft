@@ -2,6 +2,7 @@ use diacraft_color::Rgba;
 use kurbo::{Circle, Shape as _};
 
 use super::*;
+use crate::painting::canvas::Canvas;
 
 /// Counts what is drawn, and says nothing is blurred away.
 #[derive(Default)]
@@ -11,6 +12,8 @@ struct Count {
     blurs: usize,
     inner_fills_in_blurs: usize,
     in_blur: usize,
+    pictures: usize,
+    grey_pictures: usize,
 }
 
 impl Target for Count {
@@ -38,7 +41,12 @@ impl Target for Count {
         self.clips += 1;
     }
     fn pop_clip(&mut self) {}
-    fn image(&mut self, _: &Arc<Pixmap>, _: Affine) {}
+    fn image(&mut self, _: &Arc<Pixmap>, _: Affine) {
+        self.pictures += 1;
+    }
+    fn gray_image(&mut self, _: &Arc<Pixmap>, _: Affine) {
+        self.grey_pictures += 1;
+    }
     fn mark(&self) -> usize {
         0
     }
@@ -61,6 +69,11 @@ fn drawing<T: Target>(t: &mut T) {
     line.move_to((0.5, 9.5));
     line.curve_to((3.0, 2.0), (6.0, 12.0), (9.5, 0.5));
     t.stroke(&line, &Stroke::new(0.3).with_join(kurbo::Join::Miter), &solid(0, 0, 255));
+    let gradient = Paint::Gradient(crate::painting::target::Gradient {
+        kind: crate::painting::target::GradientKind::Linear { start: kurbo::Point::new(0.0, 0.0), end: kurbo::Point::new(10.0, 0.0) },
+        stops: vec![
+            crate::painting::target::GradientStop { offset: 0.0, color: Rgba::rgb(255, 255, 0) },
+            crate::painting::target::GradientStop { offset: 1.0, color: Rgba::rgb(0, 128, 128) },
         ],
     });
     t.fill_with_paint_transform(&rect(6.0, 6.0, 9.5, 9.5), &gradient, false, Affine::translate((0.5, 0.0)));
@@ -75,6 +88,17 @@ fn drawing<T: Target>(t: &mut T) {
 
 fn to_px() -> Affine {
     Affine::new([20.0, 0.0, 0.0, -20.0, 0.0, 200.0])
+}
+
+#[test]
+fn a_picture_asked_for_in_grey_is_written_down_and_asked_for_in_grey_again() {
+    let picture = Arc::new(Pixmap::new(2, 2));
+    let mut recorder = Recorder::new(100, 100, Affine::IDENTITY);
+    recorder.gray_image(&picture, Affine::IDENTITY);
+    recorder.image(&picture, Affine::IDENTITY);
+    let mut replayed = Count::default();
+    replay(&recorder.finish().nodes, &mut replayed);
+    assert_eq!((replayed.pictures, replayed.grey_pictures), (1, 1));
 }
 
 #[test]
@@ -100,10 +124,12 @@ fn bands_of_a_recording_are_the_frame_at_every_thread_count_with_a_blur_across_e
     let recording = recorder.finish();
     for threads in [2usize, 3, 7, 31] {
         let par = crate::Parallel::eager(threads);
+        let (pixels, used) = crate::frames::par::raster(&recording, par, threads).unwrap();
         assert!(used > 1, "{threads} threads: the frame is drawn in bands");
         assert!(pixels == whole, "{threads} threads: the bands are the frame");
     }
 }
+
 #[test]
 fn a_band_leaves_out_the_steps_that_cannot_reach_it_and_draws_a_blur_that_does_whole() {
     let mut recorder = Recorder::new(1000, 2000, Affine::IDENTITY);
@@ -126,6 +152,7 @@ fn a_band_leaves_out_the_steps_that_cannot_reach_it_and_draws_a_blur_that_does_w
     assert_eq!(band(450.0, 650.0), (1, 0, 0, 0), "only the fill in the band");
     assert_eq!(band(690.0, 710.0), (1, 1, 0, 0), "the clip that the band meets, with the fill in it");
     assert_eq!(band(1000.0, 1040.0), (0, 0, 0, 0), "between: nothing reaches it");
+    assert_eq!(band(1540.0, 1545.0), (2, 0, 1, 2), "in the blur's reach of its second fill: the whole blur, the first fill far from the band too");
     let mut count = Count::default();
     replay(&recording.nodes, &mut count);
     assert_eq!((count.fills, count.clips, count.blurs), (5, 1, 1), "everywhere: all of it");
@@ -142,6 +169,35 @@ fn a_blurs_reach_is_what_its_box_has_over_what_it_blurs() {
     assert!(reach <= 3.0 * 1.5 * 2.0 * 2.0_f64.sqrt() + 8.0 + 1.0e-9, "and no more than the norm of the scale gives: {reach}");
     assert_eq!(recording.blur_boxes().len(), 1);
     assert_eq!(Recording { width: 1, height: 1, to_px: Affine::IDENTITY, nodes: Vec::new() }.blur_reach(), 0.0);
+}
+
+#[test]
+fn a_masked_layer_is_counted_with_its_mask_and_its_own_blur_as_the_rasteriser_makes_them_while_it_is_made() {
+    // A layer of 400 by 300 pixels whose mask is blurred by 10 pixels (as soft edges' is) all over it and far past it. `vello_cpu` draws the
+    // mask on a surface of the layer's size, makes the blur's layer that surface padded by three deviations rounded up to whole tiles (32
+    // pixels) on every side, and blurs it with a scratch buffer as large. Beside it a layer of 100 pixels square with no blur of its own.
+    let mut recorder = Recorder::new(1000, 1000, Affine::IDENTITY);
+    recorder.push_mask(&Layer { area: Rect::new(100.0, 50.0, 500.0, 350.0), reach: 30.0, outside: false, opacity: 1.0 });
+    recorder.blurred(10.0, |t| t.fill(&rect(-500.0, -500.0, 1500.0, 1500.0), &solid(255, 255, 255), false));
+    recorder.mask_content();
+    recorder.fill(&rect(100.0, 50.0, 500.0, 350.0), &solid(255, 0, 0), false);
+    recorder.pop_mask();
+    recorder.push_mask(&Layer { area: Rect::new(600.0, 600.0, 700.0, 700.0), reach: 0.0, outside: false, opacity: 1.0 });
+    recorder.fill(&rect(600.0, 600.0, 700.0, 700.0), &solid(255, 255, 255), false);
+    recorder.mask_content();
+    recorder.fill(&rect(600.0, 600.0, 700.0, 700.0), &solid(0, 0, 255), false);
+    recorder.pop_mask();
+    let layers = recorder.finish().masked_layers();
+    let [(_, kept, making), (_, plain_kept, plain_making)] = layers[..] else { panic!("two layers: {}", layers.len()) };
+    assert_eq!(kept, 400 * 300, "what is kept is the layer's own size");
+    let made = 400 * 300 + 2 * (400 + 2 * 32) * (300 + 2 * 32);
+    assert!(making >= made, "the mask, the blur's layer and its scratch: {making} against {made}");
+    // The blur's layer is cut to the surface and the recorder's reach past it (three deviations times the norm of the view, and 8 pixels of
+    // slack), not to the fill that runs far past it.
+    let reach = 3.0 * 10.0 * 2.0_f64.sqrt() + 8.0;
+    let cut = ((400.0 + 2.0 * reach) * (300.0 + 2.0 * reach)) as u64;
+    assert!(making <= 400 * 300 + 2 * cut + 2, "{making} past the surface and the reach, {cut} each");
+    assert_eq!((plain_kept, plain_making), (100 * 100, 2 * 100 * 100), "a layer with no blur of its own: two buffers of its size");
 }
 
 #[test]
@@ -176,6 +232,25 @@ fn a_recorder_counts_the_steps_it_is_given_nested_ones_too() {
     recorder.pop_clip();
     // Two fills and the clip that closed over one of them.
     assert_eq!(recorder.recorded(), 3);
+}
+
+/// A step that draws a page of letters holds the outlines of all of them: it is one step, and the memory of thousands.
+#[test]
+fn a_recorder_counts_a_long_path_for_the_memory_it_holds() {
+    let long = |pieces: usize| {
+        let mut path = BezPath::new();
+        path.move_to((0.0, 0.0));
+        (1..pieces).for_each(|i| path.line_to((i as f64, 1.0)));
+        path
+    };
+    let mut recorder = Recorder::new(100, 100, Affine::IDENTITY);
+    recorder.fill(&long(1_600), &solid(0, 0, 0), true);
+    assert_eq!(recorder.recorded(), 100);
+    recorder.stroke(&long(800), &Stroke::new(1.0), &solid(0, 0, 0));
+    recorder.push_clip(&long(1_600));
+    recorder.fill_with_paint_transform(&long(3_200), &solid(0, 0, 0), true, Affine::IDENTITY);
+    recorder.pop_clip();
+    assert_eq!(recorder.recorded(), 450, "every path that a step or a clip holds");
 }
 
 #[test]

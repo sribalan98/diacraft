@@ -195,12 +195,7 @@ pub(crate) fn capped_string(raw: &[u8], cap: usize) -> Result<(), ImportError> {
     fn hex(raw: &[u8], at: usize) -> Result<u16, ImportError> {
         let mut n = 0u16;
         for c in raw.get(at..at.checked_add(4).ok_or_else(ImportError::limit)?).ok_or_else(ImportError::malformed)? {
-            let v = match c {
-                b'0'..=b'9' => c - b'0',
-                b'a'..=b'f' => c - b'a' + 10,
-                b'A'..=b'F' => c - b'A' + 10,
-                _ => return Err(ImportError::malformed()),
-            };
+            let v = diacraft_color::hex_digit(*c).ok_or_else(ImportError::malformed)?;
             n = n * 16 + u16::from(v);
         }
         Ok(n)
@@ -250,21 +245,5 @@ pub(crate) fn capped_string(raw: &[u8], cap: usize) -> Result<(), ImportError> {
 }
 
 #[cfg(kani)]
-mod kani_proofs {
-    //! The bounded lexical pass of the scene JSON reader on hostile bytes. `string_end` and `value_end` over **every** input of up to eight
-    //! bytes and from **every** start, and the bracket count of `value_end` over every input of up to six bytes (eight ran out of memory);
-    //! `capped_string` over every input of up to eight bytes with no backslash and every cap (ten ran out of memory), and over `\u` escapes of every
-    //! value.
-    //!
-    //! **Not proved here:**
-    //! - `object` and `preflight`: both decode with `serde_json` (`object` each key of up to 1538 bytes, `preflight` the whole document), which is out of
-    //!   Kani's reach. `object`'s walk is `array`'s with a key and a colon before each value.
-    //! - `array`'s walk (each value it visits is a part of the input, not empty, in order and one comma apart): CBMC ran out of time (600 s) over eight
-    //!   bytes and again over six. The harness is in commit 954d95636. Each value ends where `value_end` says, which is proved below.
-    //! - `capped_string` over inputs with a backslash anywhere: no panic, more room keeps a string taken, and it decodes no more bytes than its raw text
-    //!   holds. CBMC ran out of time (600 s) over ten bytes and again over eight, as each of the two harnesses calls `capped_string` twice; both are in
-    //!   commit 954d95636. The `\u` harnesses below count each escape exactly.
-    //! - The depth cap of 64 in `value_end` and `preflight`: eight bytes open at most eight brackets. The cap is one comparison after each opening bracket.
-    //! - That brackets pair by kind: `value_end` counts depth only, so `[}` ends a value (a cover below shows it). `preflight` checks the whole document
-    //!   with `serde_json` before any walk, so a scene with such a pair is refused before `object` or `array` sees it.
-}
+#[path = "../../../kani-tests/crates/scenejson/src/json/kani_proofs.rs"]
+mod kani_proofs;

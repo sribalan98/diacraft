@@ -1,8 +1,8 @@
 //! The effect and connector schemes the Variants menu offers: **catalogue data**, an entry
 //! for each scheme. `theme.effects` and `theme.connectors` take an entry's id, so that a new scheme is a new entry and no code of a command.
 //!
-//! There are two kinds: the lists of each theme of the catalogue, and the schemes that are no themes (`scheme_catalogue.rs`;  the design of the theme schemes),
-//! which `theme.apply` refuses.
+//! There are two kinds: the lists of each theme of the catalogue, and the schemes that are no themes (`scheme_catalogue.rs`, by
+//! the design of the theme schemes), which `theme.apply` refuses.
 
 use std::sync::{Arc, OnceLock};
 

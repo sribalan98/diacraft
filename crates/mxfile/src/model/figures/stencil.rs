@@ -1,50 +1,44 @@
 //! Inline stencils, `shape=stencil(<text>)` (M-STENCIL; S-R14 to S-R16): the shape's drawing is in the style itself.
 //!
-//! * **Decoded** (S-R14) by the steps of a compressed page ([`crate::decode`]): forgiving Base64, the bounded inflate (zlib behind a zlib header), URI decoding unless it was
-//!   never encoded, and the clean; then parsed by the container's bounded XML, whose document type is the open's refusal, as a page's is.
-//! * **The budget** (S-R16): the decoded XML is at most [`Limits::max_stencil_bytes`] and [`Limits::max_stencil_elements`] elements. The inflate is stopped at three times the XML's
-//!   cap, since URI encoding makes a byte at most three, so that every XML within the budget reads and nothing past it is held. A stencil past it, or whose drawing would pass what a
-//!   sheet holds, is the stand-in with `drawio_stencil_too_large`.
-//! * **Charged** for what it costs: its decoding to the units of a compressed page's steps, and each cell's walk of the drawing, drawn or not, to the model's items.
-//! * **Once a page** for each distinct text (S-R16): a `shape=def(n)` (S-R3) is looked up by its number, never expanded. What is kept of the drawings of a page is capped
-//!   ([`MOST_KEPT`]); past it a stencil is decoded again, each decode charged to the read's work.
-//! * **A failing step** (a text that does not decode, XML that does not parse, a root that is no `shape`, no size) is the stand-in of S-R13, counted by the name `stencil`: draw.io
-//!   draws the default shape for it (S-R14). No `User` row keeps the text, which is no shape name to write back.
-//! * **Built** (M-STENCIL) as [`outlines::Path`]s of [`outlines::Free`] rows, one section for each figure (`path`, `rect`, `roundrect`, `ellipse`) that a paint follows, `NoFill` for
-//!   `stroke` and `NoLine` for `fill`; two paints of one figure add up. The angle and the ratio of an arc in a stencil that stretches are formulas of the box too, so that a resize
-//!   draws the stretched ellipse, tilted or not ([`outlines::Ratio`]). A figure of `background` is painted by the first paint of `foreground`, and drawn with `fillstroke` when the
-//!   `foreground` starts with a figure or has no paint. Points are formulas of `Width` and `Height` (`aspect="fixed"`: scaled by the smaller of the two ratios and centred), turned by
-//!   `direction` and mirrored by a group's flips as the outlines of the table are.
-//! * **A curve** is one row: a `quad` is a `RelQuadBezTo` and a `curve` a `RelCubBezTo`, whose coordinates are shares of the box. The row holds the curve itself, so it
-//!   draws the same at every size and costs the model one row.
-//! * **What is dropped** (M-STENCIL): colours, alphas, dashes, widths and the rest of the stencil's own style, and `text`, `image` and `include-shape`, counted once a shape
-//!   (`drawio_stencil_style_dropped`); a section takes the shape's own fill and line.
-//!
-//! **Choices where the specification is silent** (the report names them): a `roundrect` has its corners as arcs, not the shape's `Rounding`, which would round every other figure
-//! of the stencil too; `arcsize` is a percent of the shorter side, 15 when 0 or missing; the corner is at most half of it; commands of a `path` before its first `move` draw nothing,
-//! as a path of SVG with no `M` draws nothing; a number that is none is 0 (as a missing attribute is); a point is held within 1,000 sizes of the stencil; an arc of more than three
-//! quarters of an ellipse is two rows, so that the three points of each are apart; an arc whose axes are more than 1,000 to 1 is two lines.
+//! * **Decoded** (S-R14) by the steps of a compressed page ([`crate::decode`]), then parsed by the container's bounded XML, whose document type ends the open.
+//! * **The budget** (S-R16): [`max_stencil_bytes`](crate::Limits::max_stencil_bytes) of XML and [`max_stencil_elements`](crate::Limits::max_stencil_elements)
+//!   elements, the inflate stopped at three times the XML's cap (URI encoding makes a byte at most three). Past them it is the stand-in (`drawio_stencil_too_large`).
+//! * **A failing step** is the stand-in of S-R13, counted by the name `stencil`, with no `User` row (its text is no shape name to write back). **Once a page**
+//!   for each distinct text (S-R16), up to [`MOST_KEPT`]: past it a stencil is decoded again, each decode charged to the read's work.
+//! * **Built** (M-STENCIL) as [`Path`]s of [`Free`] rows, formulas of `Width` and `Height` so that a resize stretches
+//!   it, turned by `direction` and mirrored by a group's flips; its own style is dropped and counted (`drawio_stencil_style_dropped`), and a stencil past what a
+//!   sheet holds is the stand-in too. Where the specification is silent, the choices are [`Machine`]'s, [`MOST_OUT`]'s and [`MOST_RATIO`]'s.
 
+mod arc_of;
+mod figure;
+mod machine;
+mod overlap;
+mod space;
+
+use arc_of::{ArcForm, ArcOf, arc_form};
+pub(crate) use figure::ARC_ROWS;
+use figure::Figure;
+use machine::Machine;
+pub(crate) use machine::{MAX_FIGURES, MAX_STENCIL_ROWS};
+use space::Space;
 use std::collections::HashMap;
-use std::f64::consts::{FRAC_1_SQRT_2, FRAC_PI_2, FRAC_PI_4, PI, TAU};
+use std::f64::consts::{FRAC_1_SQRT_2, FRAC_PI_2, FRAC_PI_4, PI};
 use std::sync::Arc;
 
 use diacraft_container::Work;
 use diacraft_container::inflate::{self, InflateError};
 use diacraft_container::xml::{El, ParseOptions, XmlError, XmlLimits, parse_with_options};
-use super::Builder;
-use super::cost;
-use super::outlines::{Coord, Ctx, Family, Free, FreeRow, Path, Pnt, Ratio, Scale};
-use super::points::{Base, Cp, MOST_POINTS};
-use crate::cells::Cell;
-use crate::decode::{self, Fail, base64_forgiving, trim_js, xml_refusal};
+
+use super::outlines::{Ctx, Family, Free, FreeRow, Path, Pnt, Ratio, Scale};
 use crate::error::DrawioError;
+use crate::model::Builder;
+use crate::model::connectors::points::{Base, Cp, MOST_POINTS};
+use crate::model::passes::cost;
+use crate::read::cells::Cell;
+use crate::read::decode::{self, Fail, base64_forgiving, trim_js, xml_refusal};
 use crate::report::{Reading, Unit, page_case, warn};
 use crate::style::keys::{def_ref, parse_decimal, stencil_payload};
-use crate::style::{Direction, Key, Style};
-
-/// The most rows an `arc` is drawn as: two pieces of two lines, when it goes more than three quarters of the way round and its axes are past [`MOST_RATIO`].
-pub(crate) const ARC_ROWS: u32 = 4;
+use crate::style::{Key, Style};
 
 /// What a command of a drawing holds, in bytes, near enough: the unit of [`MOST_KEPT`].
 const COMMAND_BYTES: usize = 60;
@@ -82,10 +76,6 @@ enum Command {
     Close,
 }
 
-enum Figure {
-    fn rows(&self) -> usize {
-    fn least_rows(&self) -> usize {
-    fn held(&self) -> usize {
 /// A figure and how it is painted.
 #[derive(Debug, Clone, PartialEq)]
 struct Painted {
@@ -106,6 +96,10 @@ struct Drawing {
     connections: Vec<Cp>,
     /// Something of the stencil's own style, or a `text`, `image` or `include-shape`, was left out.
     dropped: bool,
+    /// Filled figures lie partly over one another, so that the area they share is not filled.
+    overlap: bool,
+    /// The work it took to tell which figures keep their fill, in pairs of lines.
+    compared: u64,
     /// What building the drawing for a cell walks: its commands and the rows they can make, charged to the read's work for each cell that draws it.
     cost: u64,
 }
@@ -122,7 +116,7 @@ enum Decoded {
 
 /// The stencils of the page being built.
 #[derive(Default)]
-pub(super) struct Stencils {
+pub(in crate::model) struct Stencils {
     /// The `def`s of the page that are stencils, by their number, as their text between `stencil(` and the end.
     defs: HashMap<usize, Arc<str>>,
     /// What each inline text gave.
@@ -150,52 +144,12 @@ struct At {
     uv: f64,
 }
 
-/// How a stencil's space goes into the box of a shape.
-struct Space {
-    w: f64,
-    h: f64,
-    fixed: bool,
-    /// The box the stencil is built in, in px.
-    frame: (f64, f64),
-    direction: Direction,
-    flip: (bool, bool),
-}
-
-impl Space {
-    fn new(drawing: &Drawing, ctx: &Ctx<'_>, flip: (bool, bool)) -> Space {
-    fn at(&self, p: P) -> At {
-    fn scale(&self, x: f64, y: f64) -> Scale {
-    fn fixed_scale(&self) -> Scale {
-    fn point(&self, a: At) -> Pnt {
-    fn map(&self, p: P) -> Pnt {
-    fn vector(&self, d: P) -> P {
-    fn box_size(&self) -> (f64, f64) {
-struct ArcOf {
-    centre: P,
-    rx: f64,
-    ry: f64,
-    phi: f64,
-    start: f64,
-    sweep: f64,
-}
-
-impl ArcOf {
-    fn at(&self, t: f64) -> P {
-/// What an `arc` command is.
-enum ArcForm {
-    /// The ends are the same place: nothing is drawn (SVG).
-    Nothing,
-    /// A radius of 0, or numbers that make none: a line (SVG).
-    Line,
-    Ellipse(ArcOf),
-}
-
 /// A point in the stencil's own space, y down.
 type P = (f64, f64);
 
 impl Stencils {
     /// Begins a page: nothing of the page before is kept.
-    pub(super) fn new_page(&mut self, defs: &[String]) {
+    pub(in crate::model) fn new_page(&mut self, defs: &[String]) {
         *self = Stencils::default();
         for (n, def) in defs.iter().enumerate() {
             if let Some(payload) = stencil_payload(def) {
@@ -236,7 +190,7 @@ fn def_stencil(b: &Builder, style: &Style) -> Option<usize> {
 }
 
 /// The family of the shape of `style`: the table's, and the stencil of a `shape=def(n)` that names one (S-R3).
-pub(super) fn family(b: &Builder, style: &Style) -> Family {
+pub(in crate::model) fn family(b: &Builder, style: &Style) -> Family {
     let family = Family::of(style.text(Key::Shape));
     if family == Family::Stand && def_stencil(b, style).is_some() { Family::Stencil } else { family }
 }
@@ -265,7 +219,7 @@ fn find(b: &mut Builder, reading: &mut Reading<'_>, style: &Style) -> Result<Opt
 }
 
 /// The paths the stencil of a cell draws, or `None` when it is the stand-in; either way what it lost is counted, once for the shape.
-pub(super) fn outline(
+pub(in crate::model) fn outline(
     b: &mut Builder,
     reading: &mut Reading<'_>,
     cell: &Cell,
@@ -285,6 +239,9 @@ pub(super) fn outline(
             if drawing.dropped {
                 reading.note_lazy(warn::STENCIL_STYLE_DROPPED, || page_case(label, &cell.id));
             }
+            if drawing.overlap {
+                reading.note_lazy(warn::STENCIL_OVERLAP, || page_case(label, &cell.id));
+            }
             Ok(Some(paths(drawing, ctx, flip)))
         }
         Decoded::Broken => {
@@ -299,7 +256,7 @@ pub(super) fn outline(
 }
 
 /// The connection points of the shape of `style`: its own rows ([`Base::of`]), and when those are the standard four, the stencil's `connections` in their place.
-pub(super) fn base(b: &mut Builder, reading: &mut Reading<'_>, style: &Style, connectable: Option<bool>) -> Result<Base, DrawioError> {
+pub(in crate::model) fn base(b: &mut Builder, reading: &mut Reading<'_>, style: &Style, connectable: Option<bool>) -> Result<Base, DrawioError> {
     let base = Base::of(style, connectable);
     if base != Base::Standard || family(b, style) != Family::Stencil {
         return Ok(base);
@@ -380,7 +337,11 @@ fn parse(reading: &mut Reading<'_>, text: &str) -> Result<Decoded, DrawioError> 
         stack.extend(el.elements());
     }
     reading.charge(Unit::TreeNodes, u64::try_from(elements).unwrap_or(u64::MAX))?;
-    Ok(read_shape(&root))
+    let drawn = read_shape(&root);
+    if let Decoded::Read(drawing) = &drawn {
+        reading.charge(Unit::ModelItems, drawing.compared)?;
+    }
+    Ok(drawn)
 }
 
 /// The number of an attribute, or `None` when it is missing or no finite decimal.
@@ -397,21 +358,6 @@ fn size(el: &El, name: &str) -> Option<f64> {
     SIZE_RANGE.contains(&n).then_some(n)
 }
 
-/// What reads the figures of `background` and `foreground`, with the paints that follow them.
-#[derive(Default)]
-struct Machine {
-    w: f64,
-    h: f64,
-    figures: Vec<Painted>,
-    /// The figure no paint has taken yet, and whether it is `background`'s.
-    waiting: Option<(Figure, bool)>,
-    /// Whether the last figure is in `figures` already, for a second paint of it.
-    painted: bool,
-    dropped: bool,
-    rows: usize,
-    too_large: bool,
-    fn push(&mut self, figure: Figure, fill: bool, line: bool) {
-    fn element(&mut self, el: &El, background: bool) {
 /// The drawing of a `shape` element; `Broken` with no size, `TooLarge` when it would pass what a sheet holds.
 fn read_shape(root: &El) -> Decoded {
     let (Some(w), Some(h)) = (size(root, "w"), size(root, "h")) else { return Decoded::Broken };
@@ -449,6 +395,7 @@ fn read_shape(root: &El) -> Decoded {
             connections.push(Cp { x, y, dx: 0.0, dy: 0.0 });
         }
     }
+    let compared = overlap::one_fill(&mut machine.figures, w, h);
     let cost = machine.figures.iter().fold(0usize, |n, f| n.saturating_add(f.figure.held()).saturating_add(f.figure.rows()));
     Decoded::Read(Drawing {
         w,
@@ -457,54 +404,10 @@ fn read_shape(root: &El) -> Decoded {
         figures: machine.figures,
         connections,
         dropped: machine.dropped,
+        overlap: compared.overlap,
+        compared: compared.pairs,
         cost: u64::try_from(cost).unwrap_or(u64::MAX),
     })
-}
-
-/// SVG's endpoint form of an arc as a centre and angles (SVG 2, the implementation notes of arcs), the radii scaled up when too small to reach. No division is by zero: the radii are
-/// above 0 and the ends differ before any is made.
-fn arc_form(from: P, rx: f64, ry: f64, rotation: f64, large: bool, sweep: bool, to: P) -> ArcForm {
-    if from == to {
-        return ArcForm::Nothing;
-    }
-    let (mut rx, mut ry) = (rx.abs(), ry.abs());
-    // A radius that is 0 or no number.
-    if rx.is_nan() || ry.is_nan() || rx <= 0.0 || ry <= 0.0 {
-        return ArcForm::Line;
-    }
-    let phi = rotation.to_radians();
-    let (cos, sin) = (phi.cos(), phi.sin());
-    let (dx, dy) = ((from.0 - to.0) / 2.0, (from.1 - to.1) / 2.0);
-    let (x1, y1) = (cos * dx + sin * dy, -sin * dx + cos * dy);
-    let reach = (x1 / rx).powi(2) + (y1 / ry).powi(2);
-    if reach > 1.0 {
-        let grow = reach.sqrt();
-        rx *= grow;
-        ry *= grow;
-    }
-    let below = (rx * y1).powi(2) + (ry * x1).powi(2);
-    if below.is_nan() || below <= 0.0 {
-        return ArcForm::Line;
-    }
-    let above = (rx * ry).powi(2) - below;
-    let mut factor = (above / below).max(0.0).sqrt();
-    if large == sweep {
-        factor = -factor;
-    }
-    let (cx1, cy1) = (factor * rx * y1 / ry, -factor * ry * x1 / rx);
-    let centre = (cos * cx1 - sin * cy1 + (from.0 + to.0) / 2.0, sin * cx1 + cos * cy1 + (from.1 + to.1) / 2.0);
-    let angle = |x: f64, y: f64| y.atan2(x);
-    let start = angle((x1 - cx1) / rx, (y1 - cy1) / ry);
-    let end = angle((-x1 - cx1) / rx, (-y1 - cy1) / ry);
-    let mut turn = end - start;
-    if sweep && turn < 0.0 {
-        turn += TAU;
-    } else if !sweep && turn > 0.0 {
-        turn -= TAU;
-    }
-    let arc = ArcOf { centre, rx, ry, phi, start, sweep: turn };
-    let finite = [centre.0, centre.1, rx, ry, start, turn].iter().all(|v| v.is_finite());
-    if finite { ArcForm::Ellipse(arc) } else { ArcForm::Line }
 }
 
 /// The angle (`C`) and the ratio (`D`) of the ellipse that the arc is after the box has stretched and turned it: the principal axes of the image of its two half-axes (conjugate
@@ -679,9 +582,5 @@ fn paths(drawing: &Drawing, ctx: &Ctx<'_>, flip: (bool, bool)) -> Vec<Path> {
 }
 
 #[cfg(test)]
-mod tests {
-    use crate::style::CellKind;
-}
-
-#[cfg(kani)]
-mod kani_k7;
+#[path = "../../../../../unit-tests/crates/mxfile/src/model/figures/stencil/tests.rs"]
+mod tests;

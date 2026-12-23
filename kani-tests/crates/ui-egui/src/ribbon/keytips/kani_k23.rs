@@ -1,15 +1,13 @@
-//! Kani proofs of group K23 of the 0.2.6-code Kani survey (task), beside the functions of the parent module; written by that group.
+//! Kani proofs of the character a KeyTips box takes from a key (`character`), for **every** key egui has: one exactly for the 26 letters and the ten
+//! digits, upper case. And where a box is moved to be inside the screen (`inside`), one axis at a time, for every box and screen on a grid of 1/64
+//! point as far as 65,536 points either way: not moved at all when it was inside.
 //!
-//! The character a KeyTips box takes from a key (`character`), for **every** key egui has: one exactly for the 26 letters and the ten digits, upper case. And
-//! where a box is moved to be inside the screen (`inside`), one axis at a time, for every box and screen on a grid of 1/64 point as far as 65,536 points either way: not moved
-//! at all when it was inside.
-//!
-//! **Out of reach: that a box no larger than the screen is moved inside it and keeps its size, on a grid.** CBMC ran past 600 s on the grid above and past 900 s again on
-//! whole points as far as 4,096 points either way, for each axis: the moved box chains more `f32` sums than the box that stays.
+//! **Out of reach: that a box no larger than the screen is moved inside it and keeps its size, on a grid.** CBMC runs past 600 s on the grid above
+//! and past 900 s on whole points as far as 4,096 points either way, for each axis: the moved box chains more `f32` sums than the box that stays.
 //!
 //! **Not proved: the same of `inside` for any finite numbers.** It is false by rounding: a box moved inward can start or end one `f32` step outside the screen, and its size
 //! can differ by one step, because the box is moved by the difference of two numbers and egui's `Rect::translate` adds its size back to the moved corner. A box one step of
-//! 1/10,000,000 point outside a screen looks the same (the red harness is on the branch).
+//! 1/10,000,000 point outside a screen looks the same.
 
 use egui::{Key, Rect, pos2};
 
@@ -31,6 +29,7 @@ macro_rules! inside_one_axis {
 
 inside_one_axis!(true, a_box_inside_the_screen_across_is_not_moved_on_the_grid);
 inside_one_axis!(false, a_box_inside_the_screen_up_or_down_is_not_moved_on_the_grid);
+
 /// The finest a coordinate is here, 1/64 point, and how far the grid goes, 65,536 points either way (2^22 steps: every sum and difference of two of them is a whole `f32`).
 const STEPS: i32 = 64;
 const FAR: i32 = 65_536 * STEPS;
@@ -123,4 +122,3 @@ fn box_and_screen() -> (i32, i32, i32, i32) {
     kani::assume((a <= b) & (s <= t) & (b - a <= t - s));
     (a, b, s, t)
 }
-

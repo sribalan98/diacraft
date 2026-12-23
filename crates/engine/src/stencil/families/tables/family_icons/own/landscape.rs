@@ -4,7 +4,7 @@
 use crate::stencil::family_icons::art::Pen;
 
 /// A canyon: two stepped cliffs with their layers, the river between them, the ground and the sun above.
-pub(in crate::stencil::family_icons) fn canyon_scene(p: &mut Pen) {
+pub(in crate::stencil::families::tables::family_icons) fn canyon_scene(p: &mut Pen) {
     p.poly(&[(1.0, 20.0), (1.0, 8.0), (5.0, 8.0), (6.0, 11.0), (9.0, 11.0), (10.0, 20.0)]);
     p.poly(&[(23.0, 20.0), (23.0, 6.0), (19.0, 6.0), (18.0, 10.0), (15.0, 10.0), (14.0, 20.0)]);
     p.line(1.0, 14.0, 8.5, 14.0);
@@ -15,7 +15,7 @@ pub(in crate::stencil::family_icons) fn canyon_scene(p: &mut Pen) {
 }
 
 /// A hill: one broad hill with a path up to a tree on its top, the ground, and the sun with its rays.
-pub(in crate::stencil::family_icons) fn hill_scene(p: &mut Pen) {
+pub(in crate::stencil::families::tables::family_icons) fn hill_scene(p: &mut Pen) {
     p.m(1.0, 20.0).c(5.0, 9.0, 19.0, 9.0, 23.0, 20.0);
     p.line(1.0, 20.0, 23.0, 20.0);
     p.line(12.0, 11.7, 12.0, 8.5);
@@ -28,7 +28,7 @@ pub(in crate::stencil::family_icons) fn hill_scene(p: &mut Pen) {
 }
 
 /// A park with trees and a path: two trees, the ground, a path coming forward and a bench.
-pub(in crate::stencil::family_icons) fn park_scene(p: &mut Pen) {
+pub(in crate::stencil::families::tables::family_icons) fn park_scene(p: &mut Pen) {
     p.circle(6.0, 7.0, 4.0);
     p.line(6.0, 11.0, 6.0, 16.0);
     p.circle(17.0, 8.0, 3.0);
@@ -42,7 +42,7 @@ pub(in crate::stencil::family_icons) fn park_scene(p: &mut Pen) {
 }
 
 /// A rainforest: a tall tree with a crowded crown and a hanging vine, a fern in front, and the ground.
-pub(in crate::stencil::family_icons) fn rainforest(p: &mut Pen) {
+pub(in crate::stencil::families::tables::family_icons) fn rainforest(p: &mut Pen) {
     p.circle(15.0, 7.0, 4.0);
     p.circle(19.5, 9.0, 3.5);
     p.circle(11.5, 9.5, 3.0);
@@ -56,7 +56,7 @@ pub(in crate::stencil::family_icons) fn rainforest(p: &mut Pen) {
 }
 
 /// Rolling hills: three rows of hills one before the other, the sun, and a bird.
-pub(in crate::stencil::family_icons) fn rolling_hills(p: &mut Pen) {
+pub(in crate::stencil::families::tables::family_icons) fn rolling_hills(p: &mut Pen) {
     p.m(1.0, 12.0).c(5.0, 7.0, 9.0, 7.0, 13.0, 11.0).c(16.0, 8.5, 20.0, 8.0, 23.0, 10.0);
     p.m(1.0, 16.0).c(4.0, 13.0, 8.0, 13.0, 11.0, 15.5).c(14.0, 13.0, 19.0, 12.5, 23.0, 15.0);
     p.m(1.0, 20.0).c(5.0, 17.5, 10.0, 17.5, 14.0, 19.5).c(17.0, 18.0, 20.0, 18.0, 23.0, 19.5);
@@ -65,7 +65,7 @@ pub(in crate::stencil::family_icons) fn rolling_hills(p: &mut Pen) {
 }
 
 /// A waterfall: the water coming over the lip between two cliffs, falling in two streams into a pool, with spray at its sides.
-pub(in crate::stencil::family_icons) fn waterfall_scene(p: &mut Pen) {
+pub(in crate::stencil::families::tables::family_icons) fn waterfall_scene(p: &mut Pen) {
     p.poly(&[(2.0, 2.0), (7.0, 2.0), (7.0, 14.0), (2.0, 16.0)]);
     p.poly(&[(22.0, 2.0), (17.0, 2.0), (17.0, 14.0), (22.0, 16.0)]);
     p.m(7.0, 2.0).c(9.5, 3.5, 14.5, 3.5, 17.0, 2.0);

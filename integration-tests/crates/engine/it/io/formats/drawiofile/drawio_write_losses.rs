@@ -2,13 +2,13 @@
 //! refused in words, a link and a glue point go where the cell is written, and a cost is held to a count of the model's work (`diacraft_doc::work`), never to a time.
 
 use diacraft_doc::{CellAddr, Connect, Connects, Document, Owner, Resolver, RowKey, SectionKey, SheetRef, TextPart, work};
-use diacraft_engine::draw::{DrawingBudgets, copy_diagram, save_drawio, save_drawio_within_budgets, save_drawio_within_rows};
+use diacraft_engine::draw::{DrawingBudgets, copy_diagram, save_drawio_within, save_drawio_within_budgets};
 use diacraft_engine::drawiofile::written::words;
 use diacraft_mxfile::write_file::FileLimits;
 use diacraft_testkit::build::{DocBuilder, MasterBuilder, ShapeBuilder};
 use std::sync::Arc;
 
-use crate::drawio_save_shapes::{
+use crate::io::formats::drawiofile::drawio_save_shapes::{
     attr, boxed, cell, flag, geometry_at, key_of, letter, lines, one_page, options, rect, reopen, save, stencil_of, style_of, v25_doc,
 };
 
@@ -49,7 +49,7 @@ fn a_shape_with_more_shape_data_than_is_read_is_refused_in_words() {
     let master = MasterBuilder::new().shape(rows(ShapeBuilder::new(5).cell("Width", "1").cell("Height", "1"), "M", half));
     let instance = rows(rect(1, 2.0, 2.0, 1.0, 1.0).master(1), "I", half + 1);
     let doc = DocBuilder::new().master(1, master).page(1, letter().shape(instance)).build();
-    let said = save_drawio(&doc, &options()).expect_err("a save that cannot hold the data is refused");
+    let said = save_drawio_within(&doc, &options(), &FileLimits::default()).expect_err("a save that cannot hold the data is refused");
     assert!(said.message.contains("shape data") && said.message.contains("Sheet.1"), "{}", said.message);
     let said = copy_diagram(&doc, 1, &[1]).expect_err("a copy that cannot hold the data is refused");
     assert!(said.message.contains("shape data"), "{}", said.message);
@@ -277,6 +277,7 @@ fn a_see_through_colour_page_is_written_as_a_page() {
 
 /// Instances of one master each read its rows: the rows of the whole drawing are held to one budget, and a shape past it is a box that is counted.
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "ROWS is 100, so the point index and count are exact in f64")]
 fn the_geometry_rows_of_a_drawing_are_read_within_one_budget() {
     const ROWS: usize = 100;
     const INSTANCES: u32 = 30;
@@ -296,7 +297,9 @@ fn the_geometry_rows_of_a_drawing_are_read_within_one_budget() {
         whole.written.notes
     );
     work::reset();
-    let saved = save_drawio_within_rows(&doc, &options(), &FileLimits::default(), BUDGET).expect("saved");
+    let saved =
+        save_drawio_within_budgets(&doc, &options(), &FileLimits::default(), DrawingBudgets { geometry: BUDGET, ..DrawingBudgets::default() })
+            .expect("saved");
     let merged = work::rows_merged();
     assert!(merged <= BUDGET as u64 + 100, "{merged} rows merged for a budget of {BUDGET}");
     let boxes = saved.written.notes.iter().find(|n| n.class == "drawio_write_outline_as_box").map_or(0, |n| n.count);

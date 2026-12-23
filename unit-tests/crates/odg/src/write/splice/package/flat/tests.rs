@@ -1,3 +1,8 @@
+use std::sync::Arc;
+
+use diacraft_doc::RawAttrs;
+
+use super::super::super::package::flat::*;
 
 const OFFICE: &str = "urn:oasis:names:tc:opendocument:xmlns:office:1.0";
 
@@ -7,6 +12,16 @@ fn el(name: &str, attrs: &[(&str, &str)], children: Vec<RawNode>) -> RawElement 
 
 fn text_of(el: &RawElement) -> Result<String, WriteError> {
     element_text(el, &mut WriteWork::default(), &Limits::default())
+}
+
+#[test]
+fn a_name_with_a_connector_or_a_combining_mark_is_an_xml_name() {
+    for name in ["a\u{203F}b", "a\u{2040}b", "a\u{0301}b"] {
+        let written = text_of(&el(name, &[], Vec::new()));
+        assert_eq!(written.unwrap(), format!("<{name}/>"), "{name}");
+    }
+    assert!(matches!(text_of(&el("1a", &[], Vec::new())), Err(WriteError::Unsupported(_))));
+    assert!(matches!(text_of(&el("a b", &[], Vec::new())), Err(WriteError::Unsupported(_))));
 }
 
 #[test]
@@ -21,6 +36,7 @@ fn a_name_is_an_xml_name_and_nothing_that_ends_one() {
 
 #[test]
 fn text_is_escaped_as_content_and_a_carriage_return_is_a_reference() {
+    let out = crate::write::splice::shapes::alt::content("a&b<c>d\re'\"");
     assert_eq!(out, "a&amp;b&lt;c&gt;d&#13;e'\"");
 }
 
@@ -112,6 +128,8 @@ fn an_extension_is_held_to_its_bytes_and_charged_to_the_copy() {
 fn head_of(text: &str) -> Option<Head> {
     shape::head(text.as_bytes())
 }
+
+#[test]
 fn a_kind_is_written_when_the_root_does_not_say_it() {
     let root = |media: Option<&str>| {
         let attr = media.map(|m| format!(" office:mimetype=\"{m}\"")).unwrap_or_default();

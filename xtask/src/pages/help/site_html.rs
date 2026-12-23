@@ -1,4 +1,4 @@
-//! The blocks and inlines of a topic as the website's HTML, in the classes `site/styles.css` styles (design section 11.1).
+//! The blocks and inlines of a topic as the website's HTML, in the classes `site/styles.css` styles.
 //!
 //! What Help Markdown cannot say is said by the template: a paragraph of emphasis alone after a picture is its caption; a note that starts with `**words**` is a note with
 //! that label, and one that starts with `*words*` a quoted request with that label; a code span that is a key (`Esc`, `Ctrl+…`) is a key cap; a code block is a terminal
@@ -200,6 +200,8 @@ impl Context<'_> {
         let _ = writeln!(out, "{pad}</figure>");
         Ok(())
     }
+}
+
 /// `text` as the content of an element.
 pub fn escape(text: &str) -> String {
     text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
@@ -221,8 +223,6 @@ pub fn words(spans: &[Span]) -> String {
         }
     }
     out
-}
-
 }
 
 /// What a `ctl:` or `cmd:` link reads as: the label the window has (the link's words where it has none), and the keys of both platforms.

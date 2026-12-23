@@ -220,6 +220,7 @@ fn the_shapes_of_a_master_are_mapped_once_and_charged_by_the_shapes_visited() {
     assert!(a >= 50 + 50, "the master's 50 shapes are walked, and the page's: {a}");
 }
 
+/// The walk of a page for the shapes that went stale is one visit for each shape of the page, charged: the plain shapes beside the stale one cost
 /// one item each.
 #[test]
 fn the_walk_of_a_page_for_the_stale_shapes_is_charged_by_the_shapes_it_visits() {
@@ -237,6 +238,7 @@ fn the_walk_of_a_page_for_the_stale_shapes_is_charged_by_the_shapes_it_visits() 
     assert_eq!(cost(110) - cost(10), 100, "one item for each shape of the page that is only looked at");
 }
 
+/// The copies are put into a section the shape does not hold only while the shape has room for one more section; past the cap of a sheet the
 /// read says so and stops (a model that holds more sections than a sheet can is no model), and with room for one it is made.
 #[test]
 fn a_section_the_shape_lacks_is_made_only_while_the_sheet_has_room_for_it() {

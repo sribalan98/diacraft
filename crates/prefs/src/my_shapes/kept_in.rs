@@ -1,3 +1,5 @@
+//! Where a store keeps its files, for the words a program says about them.
+
 /// Where a store keeps its files, for the words a program says about them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum KeptIn {
@@ -19,4 +21,3 @@ impl KeptIn {
         }
     }
 }
-

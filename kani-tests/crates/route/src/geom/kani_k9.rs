@@ -1,3 +1,14 @@
+//! Kani proof of [`sign`], which is all the search's `forced_bends` reads of its two numbers, for **every** number: it is odd and three-valued
+//! with its dead band.
+
+use super::{DIRS, Dir, EPS, sign};
+
+pub(super) fn any_dir() -> Dir {
+    let i: usize = kani::any();
+    kani::assume(i < 4);
+    DIRS[i]
+}
+
 /// The sign of any number (NaN, the infinities, the zeros and the subnormals included): -1, 0 or 1; 1 exactly above the dead band, -1 exactly below it, 0
 /// for NaN; and the sign of the negated number is the negated sign. So a quarter turn of the plane, `(dx, dy)` to `(-dy, dx)`, turns the signs alike.
 #[kani::proof]

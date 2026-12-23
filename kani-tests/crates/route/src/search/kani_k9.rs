@@ -1,18 +1,11 @@
-//! Kani proofs of group K9 of the 0.2.6-code Kani survey (task), beside the functions of the parent module; written by that group.
+//! Kani proofs of the numbers of the search's states and the bends two ways force: [`state_index`] for **every** line, way and count of lines; that
+//! two states never share a number and that [`unpack_id`] (what `Search::unpack` reads) is its inverse both ways round, for six fixed counts of y
+//! lines (1, 3, one below the grid's limit, the limit, 65,536 and `u32::MAX`); and the one cell of its table [`forced_bends`] reads, for every
+//! number. With the sign's oddness (the geometry's harness) and the unit test that turns every cell of the table a quarter, that is the law that
+//! turning the plane a quarter changes nothing.
 //!
-//! The numbers of the search's states and the bends two ways force.
-//! - [`state_index`] for **every** line, way and count of lines: `None` exactly off the lines and the ways and when the number passes `u32`, and otherwise
-//!   the number worked out in wider integers; within the grid's limits every state's number is below the goals' numbers.
-//! - Two different states never share a number, and [`unpack_id`] (what `Search::unpack` reads) is the inverse of [`state_index`] both ways round: unpacking
-//!   a state's number gives the state, and every number is the number of the state it unpacks to. These are stated for six fixed counts of y lines, 1, 3,
-//!   one below the grid's limit, the limit, 65,536 and `u32::MAX`, with every line, way and number (that no two states share a number, for five of them).
-//! - [`forced_bends`] reads one cell of its table, and which cell depends on the two ways and the signs of the two numbers alone, for every number
-//!   (NaN and the infinities included); with the sign's oddness (the geometry's harness) and the unit test that checks every cell of the table turned a
-//!   quarter, that is the law that turning the plane a quarter changes nothing, for every number.
-//!
-//! **Not proved here:** the laws of the numbers for any count of y lines at once (each ran past the time a harness is given), that no two states share
-//! a number with 8,191 lines (233 s, too near that time), and the quarter turn's law with the real table built (the table's construction runs out of
-//! memory).
+//! **Not proved here:** the laws of the numbers for any count of y lines at once (each runs past the time a harness is given), that no two states
+//! share a number with 8,191 lines (233 s, too near that time), and the quarter turn's law with the real table built (out of memory).
 
 use super::{MAX_GRID_LINES, forced_bends, goal_id, state_index, unpack_id};
 use crate::geom::{DIRS, Dir, EPS};
@@ -43,6 +36,7 @@ with_lines!(
     unpacking_a_state_number_gives_the_state_back_with_1_line,
     every_number_is_the_number_of_the_state_it_unpacks_to_with_1_line
 );
+
 with_lines!(
     3,
     two_different_states_never_share_a_number_with_3_lines,
@@ -60,6 +54,7 @@ const NUMBERED: [u8; 144] = {
     }
     table
 };
+
 fn any_dir() -> Dir {
     let i: usize = kani::any();
     kani::assume(i < 4);
@@ -153,19 +148,20 @@ with_lines!(
     unpacking_a_state_number_gives_the_state_back_with_8192_lines,
     every_number_is_the_number_of_the_state_it_unpacks_to_with_8192_lines
 );
+
 with_lines!(
     65_536,
     two_different_states_never_share_a_number_with_65536_lines,
     unpacking_a_state_number_gives_the_state_back_with_65536_lines,
     every_number_is_the_number_of_the_state_it_unpacks_to_with_65536_lines
 );
+
 with_lines!(
     u32::MAX,
     two_different_states_never_share_a_number_with_u32_max_lines,
     unpacking_a_state_number_gives_the_state_back_with_u32_max_lines,
     every_number_is_the_number_of_the_state_it_unpacks_to_with_u32_max_lines
 );
-
 
 fn numbered_table() -> [u8; 144] {
     NUMBERED

@@ -1,3 +1,4 @@
+//! The methods of Color by Value.
 
 /// How Color by Value picks a colour: one colour for each value, or one for each range of values.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -19,4 +20,3 @@ impl ColoringMethod {
         [ColoringMethod::Unique, ColoringMethod::Range].into_iter().find(|m| m.word() == word)
     }
 }
-

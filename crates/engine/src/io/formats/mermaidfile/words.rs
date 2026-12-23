@@ -1,4 +1,4 @@
-//! What the open or the paste of a flowchart tells the person: a sentence for each class of that applied.
+//! What the open or the paste of a flowchart tells the person: a sentence for each class of note that applied.
 
 use diacraft_mermaid::notes::class;
 
@@ -54,4 +54,5 @@ pub(crate) fn opened(name: &str) -> Option<String> {
 }
 
 #[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/engine/src/io/formats/mermaidfile/words/tests.rs"]
 mod tests;

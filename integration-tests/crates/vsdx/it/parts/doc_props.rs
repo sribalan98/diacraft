@@ -304,3 +304,52 @@ fn a_save_that_changes_no_property_is_no_edit() {
     assert!(after.contains_key("/docProps/thumbnail.emf"));
     assert!(written.warnings.iter().all(|w| !w.contains("signature no longer holds")), "{:?}", written.warnings);
 }
+
+/// **A drawing with nothing of a VSDX package behind it keeps its custom properties when it is written**: a legacy XML drawing's `CustomProps` are read into
+/// the model as properties of the VSDX side, and a drawing that holds no windows, no part and no settings of a package is written from the
+/// skeleton. The file lists each property as the model does, as the drawing written from the model alone lists them.
+#[test]
+fn a_drawing_written_from_the_skeleton_keeps_its_custom_properties() {
+    let mut doc = Document::new_blank();
+    doc.vsdx = None;
+    Arc::make_mut(&mut doc.props).custom.push(CustomProp {
+        format: Format::Vsdx,
+        name: Arc::from("Kind"),
+        value_type: Arc::from("vt:lpwstr"),
+        value: Arc::from("probe"),
+        raw: RawAttrs::new(),
+    });
+    let written = write_with(&doc, None, &options()).unwrap_or_else(|e| panic!("{e}"));
+    let (back, _) = read_ok(&written.bytes);
+    let listed: Vec<(String, String)> = back.props.custom.iter().map(|c| (c.name.to_string(), c.value.to_string())).collect();
+    assert!(listed.contains(&("Kind".to_owned(), "probe".to_owned())), "the custom properties the file lists: {listed:?}");
+}
+
+/// **Every custom property a drawing written from the model alone lists has its `fmtid` and its `pid`** (the part follows ECMA-376
+/// Part 1 section 22.3, where both are required; E5 numbers a new one). A legacy XML drawing's properties come with neither, and a drawing that holds the
+/// windows of its file is written from the model alone.
+#[test]
+fn a_drawing_written_from_the_model_alone_numbers_every_custom_property() {
+    let mut doc = Document::new_blank();
+    let windows = diacraft_doc::RawElement { name: Arc::from("Windows"), attrs: RawAttrs::new(), children: Vec::new() };
+    doc.vsdx = Some(Arc::new(diacraft_doc::VsdxHeld { windows: Some(Arc::new(windows)), ..diacraft_doc::VsdxHeld::default() }));
+    for (name, value) in [("Kind", "probe"), ("Code", "7")] {
+        Arc::make_mut(&mut doc.props).custom.push(CustomProp {
+            format: Format::Vsdx,
+            name: Arc::from(name),
+            value_type: Arc::from("vt:lpwstr"),
+            value: Arc::from(value),
+            raw: RawAttrs::new(),
+        });
+    }
+    let written = write_with(&doc, None, &options()).unwrap_or_else(|e| panic!("{e}"));
+    let custom = String::from_utf8(parts(&written.bytes)["/docProps/custom.xml"].clone()).unwrap();
+    let root = diacraft_container::xml::parse(custom.as_bytes()).unwrap();
+    let unnumbered: Vec<String> = root
+        .elements()
+        .filter(|p| p.is("property"))
+        .filter(|p| p.attr("fmtid").is_none() || p.attr("pid").is_none())
+        .map(|p| p.attr("name").unwrap_or_default().to_owned())
+        .collect();
+    assert!(unnumbered.is_empty(), "properties written without fmtid or pid: {unnumbered:?} in {custom}");
+}

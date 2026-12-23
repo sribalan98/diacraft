@@ -1,3 +1,4 @@
+//! Why a row was skipped or drawn by a fallback.
 
 /// Why a row was skipped or drawn by a fallback. Each names the spec's rule.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

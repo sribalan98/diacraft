@@ -1,5 +1,5 @@
-//! In-app help design §10: `help.search`, `help.topic` and `help.topics`, the queries agents use to learn what DiaCraft can do. The tests run
-//! on the help tree the engine was built with; the translated language is tested beside the commands (`cmd/help.rs`), where a catalog can be built.
+//! The help queries agents use to learn what DiaCraft can do: `help.search`, `help.topic` and `help.topics`. The tests run
+//! on the help tree the engine was built with; the translated language is tested beside the commands (`cmd/app/help.rs`), where a catalog can be built.
 
 use diacraft_engine::{EngineError, Session, command_specs, find_command};
 use diacraft_help::{Target, Topic};
@@ -176,7 +176,7 @@ fn a_query_of_spaces_finds_nothing_and_a_huge_one_is_cut() {
     let mut s = blank_session();
     let answer = search(&mut s, json!({"query": "   "}));
     assert_eq!((&answer["commands"], &answer["topics"]), (&json!([]), &json!([])));
-    // Over 1 MiB of text: only the first 255 characters are read (design section 13.1), so a word past them does not narrow the search.
+    // Over 1 MiB of text: only the first 255 characters are read, so a word past them does not narrow the search.
     let long = format!("page size{}{}", " ".repeat(300), "zzqq ".repeat(250_000));
     assert_eq!(search(&mut s, json!({"query": long})), search(&mut s, json!({"query": "page size"})));
 }

@@ -1,16 +1,17 @@
 //! Tests of `cargo xtask web-dpr` (`dpr.rs`): the verdict on a canvas, the scenarios, the file server, the browser's arguments, and what the command holds in common with the web app's source. The
-//! run in a browser is not a test: it needs Chrome, and is what the command is for (`docs/website.md`). Tests may unwrap and panic.
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+//! run in a browser is not a test: it needs Chrome, and is what the command is for (`docs/web-app.md`). Tests may unwrap and panic.
 
 use std::fs;
 use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::path::{Path, PathBuf};
 
-use super::dpr::{
-    BROWSER_CANDIDATES, Browser, CANVAS_ID, LOADING_ID, Probe, Profile, SCENARIOS, Step, TOLERANCE, browser_args, content_type, create_private_dir,
-    find_browser, judge, parse_args, parse_probe, probe_script, random_name, remove_folder, request_target, resolve, run, serve, started_script,
+use super::super::dpr::{
+    BROWSER_CANDIDATES, CANVAS_ID, LOADING_ID, Probe, SCENARIOS, Step, TOLERANCE, content_type, find_browser, judge, parse_args, parse_probe,
+    probe_script, request_target, resolve, run, serve, started_script,
 };
+use super::browser::{Browser, browser_args, random_name};
+use super::profile::{Profile, create_private_dir, remove_folder};
 
 /// A folder of its own under the system's temporary folder, removed when it is dropped.
 struct Folder(PathBuf);
@@ -129,17 +130,30 @@ fn app_source(rel: &str) -> String {
     fs::read_to_string(xtask::root().join("apps/diacraft-web").join(rel)).unwrap_or_else(|e| panic!("{rel}: {e}"))
 }
 
+/// The sources of the web app's module at `module` (a path from the app's folder without `.rs`: its file and the folder beside it), joined.
+fn app_module(module: &str) -> String {
+    let file = format!("apps/diacraft-web/{module}.rs");
+    let folder = format!("apps/diacraft-web/{module}/");
+    let files: Vec<String> = xtask::repo_files(&xtask::root())
+        .unwrap()
+        .into_iter()
+        .filter(|f| *f == file || (f.starts_with(&folder) && f.ends_with(".rs") && !f.ends_with("/tests.rs")))
+        .collect();
+    assert!(!files.is_empty(), "no source of the web app's module {module}: did it move?");
+    files.iter().map(|f| fs::read_to_string(xtask::root().join(f)).unwrap()).collect::<Vec<_>>().join("\n")
+}
+
 /// The check lets go what the app's own guard lets go: a check stricter than the guard would fail a canvas the app accepts, and a laxer one would pass a canvas the guard corrects.
 #[test]
 fn the_tolerance_is_the_guards() {
-    let source = app_source("src/canvas_size.rs");
+    let source = app_module("src/canvas_size");
     assert!(source.contains(&format!("pub const TOLERANCE: u32 = {TOLERANCE};")), "src/canvas_size.rs has another TOLERANCE than {TOLERANCE}");
 }
 
 /// The scripts read the elements the page has: the ids are the program's (`page.rs`) and the page's (`index.html`).
 #[test]
 fn the_scripts_read_the_elements_of_the_page() {
-    let page = app_source("src/page.rs");
+    let page = app_module("src/page");
     assert!(page.contains(&format!("pub const CANVAS_ID: &str = \"{CANVAS_ID}\";")));
     assert!(page.contains(&format!("pub const LOADING_ID: &str = \"{LOADING_ID}\";")));
     let html = app_source("index.html");
@@ -375,7 +389,7 @@ fn names_that_are_all_taken_are_an_error() {
     assert!(error.contains("16 tries"), "{error}");
 }
 
-/// The case the security scan raised: a `DevToolsActivePort` that was on the machine before the browser started. The profile used to be `<temporary folder>/diacraft-web-dpr-<process number>`, made with `create_dir_all` (which
+/// A `DevToolsActivePort` that was on the machine before the browser started. The profile used to be `<temporary folder>/diacraft-web-dpr-<process number>`, made with `create_dir_all` (which
 /// takes a folder that is there), so a file planted at that path was read as the browser's and the check would have driven whatever listened on the port in it. A program that ends at once (`true`) writes no file of its own, so
 /// anything the start returns was not written by it.
 #[cfg(unix)]

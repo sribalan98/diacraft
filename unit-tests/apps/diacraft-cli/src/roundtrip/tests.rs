@@ -12,6 +12,7 @@ fn an_error_is_told_by_its_kind_and_nothing_of_its_message_is_used() {
         (EngineError::Disabled { cmd: cmd.clone(), reason: msg.clone() }, "disabled", None),
         (EngineError::BadParams { cmd: cmd.clone(), msg: msg.clone() }, "bad_params", None),
         (EngineError::Failed { cmd: cmd.clone(), msg: msg.clone() }, "failed", None),
+        (EngineError::PastSteps { cmd: cmd.clone(), msg: msg.clone() }, "failed", None),
         (EngineError::CannotOpen { cmd: cmd.clone(), problem: OpenProblem::Damaged, msg: msg.clone() }, "cannot_open", Some("damaged")),
         (EngineError::CannotOpen { cmd: cmd.clone(), problem: OpenProblem::TooBig, msg: msg.clone() }, "cannot_open", Some("too_big")),
         (EngineError::ChangedOnDisk { cmd: cmd.clone(), msg: msg.clone() }, "changed_on_disk", None),
@@ -22,6 +23,11 @@ fn an_error_is_told_by_its_kind_and_nothing_of_its_message_is_used() {
     ] {
         assert_eq!(engine_error(&error), (word, problem));
     }
+    // A recalculation past its steps is answered as any other failure is.
+    let past = EngineError::PastSteps { cmd: cmd.clone(), msg: msg.clone() };
+    let failed = EngineError::Failed { cmd, msg };
+    assert_eq!(crate::convert::engine_words(&past), crate::convert::engine_words(&failed));
+    assert_eq!(past.to_string(), failed.to_string());
 }
 
 /// What a save writes of its own is left out of a comparison of two models, and nothing else: the relationship `Id` always; and, only for the trip through `.diacraft`, the name of a part

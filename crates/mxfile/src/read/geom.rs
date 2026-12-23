@@ -2,8 +2,9 @@
 //!
 //! draw.io's coordinates are **px**, `x` to the right and `y` down, 100 px to the inch. A [`Px`] here is a length that the reader has made safe: **finite, and within the
 //! limits' `max_coord_px` (10,000,000)**, so that everything built on it, sums of ancestors' places included, stays a number a model can hold. The small functions are pure and
-//! total on every float, NaN and infinity included, so that a proof can hold them (design §9).
+//! total on every float, NaN and infinity included, so that a proof can hold them.
 
+use crate::style::keys::is_decimal;
 
 /// Pixels in an inch: draw.io counts 100 px to the inch.
 pub const PX_PER_IN: f64 = 100.0;
@@ -58,6 +59,7 @@ pub struct Geometry {
 
 /// A length or a coordinate in draw.io's px: finite and within the cap (`Limits::max_coord_px`), by [`clamp_to`] and by every place the reader makes.
 pub type Px = f64;
+
 impl Rect {
     /// The top-left corner.
     pub fn origin(&self) -> Pt {
@@ -68,34 +70,31 @@ impl Rect {
     pub fn centre(&self) -> Pt {
         Pt { x: self.x + self.width * 0.5, y: self.y + self.height * 0.5 }
     }
-}
 
-/// Whether `text` (already trimmed) is `[+-]? (digits ('.' digits?)? | '.' digits) ([eE] [+-]? digits)?`: a decimal number in any of the forms a number is written, and nothing else.
-fn is_decimal(text: &str) -> bool {
-    let bytes = text.as_bytes();
-    let mut i = usize::from(matches!(bytes.first(), Some(b'+' | b'-')));
-    let digits = |from: usize| bytes.get(from..).map_or(0, |rest| rest.iter().take_while(|b| b.is_ascii_digit()).count());
-    let whole = digits(i);
-    i += whole;
-    let mut fraction = 0;
-    if bytes.get(i) == Some(&b'.') {
-        i += 1;
-        fraction = digits(i);
-        i += fraction;
+    /// The right side.
+    pub fn right(&self) -> Px {
+        self.x + self.width
     }
-    if whole == 0 && fraction == 0 {
-        return false;
+
+    /// The bottom.
+    pub fn bottom(&self) -> Px {
+        self.y + self.height
     }
-    if matches!(bytes.get(i), Some(b'e' | b'E')) {
-        i += 1;
-        i += usize::from(matches!(bytes.get(i), Some(b'+' | b'-')));
-        let exponent = digits(i);
-        if exponent == 0 {
-            return false;
-        }
-        i += exponent;
+
+    /// Whether `x` is within the width, the edges too (to 1e-6 px).
+    pub fn holds_x(&self, x: Px) -> bool {
+        x >= self.x - 1.0e-6 && x <= self.right() + 1.0e-6
     }
-    i == bytes.len()
+
+    /// Whether `y` is within the height, the edges too.
+    pub fn holds_y(&self, y: Px) -> bool {
+        y >= self.y - 1.0e-6 && y <= self.bottom() + 1.0e-6
+    }
+
+    /// Whether `p` is within the box, the edges too.
+    pub fn holds(&self, p: Pt) -> bool {
+        self.holds_x(p.x) && self.holds_y(p.y)
+    }
 }
 
 /// `text` as a decimal number, or `None` when it is not a finite one: the value trimmed of white space, then `[+-]digits[.digits][e[+-]digits]` in any of the forms of a decimal
@@ -106,7 +105,7 @@ pub fn parse_px(text: &str, max_bytes: usize) -> Option<f64> {
         return None;
     }
     let trimmed = text.trim_matches(|c: char| c.is_ascii_whitespace());
-    if !is_decimal(trimmed) {
+    if !is_decimal(trimmed.as_bytes()) {
         return None;
     }
     // A number written out in full that is too large for a float is infinity, which is no number here.
@@ -132,8 +131,6 @@ pub fn anchor_t(x: f64) -> f64 {
         return 0.5;
     }
     ((x + 1.0) / 2.0).clamp(0.0, 1.0)
-}
-
 }
 
 /// `v` held within `max` like [`clamp_to`], and whether it had to be: an overflow past the cap is held at it, and a value that is no number is 0 (both are "held").

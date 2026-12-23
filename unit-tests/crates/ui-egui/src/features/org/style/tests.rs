@@ -21,6 +21,7 @@ fn a_failed_list_is_asked_again_on_the_next_opening() {
     assert!(gallery.error.is_none(), "and the failure is over");
 }
 
+/// A zoom draws the pictures at a new width. The set of the width before is let go, so the cache holds one set.
 #[test]
 fn the_cache_holds_the_pictures_of_one_width() {
     let ctx = egui::Context::default();

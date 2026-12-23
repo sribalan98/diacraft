@@ -1,21 +1,9 @@
-//! Who is in which container: joining, leaving, the shapes a drop or a move puts in or takes out, and the ties kept on both sides.
+//! Who is in which container: joining, leaving, the shapes a drop or a move puts in or takes out, and the ties kept on both sides. The rules
+//! are in `docs/commands/containers.md` "Membership and what follows".
 //!
-//! (ours where the specifications are silent: they say a shape dropped inside joins, a shape moved a
-//! little inside joins, a locked container takes and loses none, and give no rule for "inside"). A shape is **inside** a container when the middle of its box is in the
-//! container's box; the container that takes it is the **innermost** one (the smallest box) that it is inside, and a shape is a direct member of at most one container, which is
-//! the innermost one it is inside: a shape moved into an inner container leaves the outer one, which holds the inner container. A shape leaves its container when its middle is
-//! no longer in the container's box. A locked container takes and loses no member: a shape that is in one stays in it, and cannot be moved out of it, and one dropped over it does
-//! not join. A shape never joins a container it holds, itself or through its members, and a list takes no member by this step (a classifier list takes
-//! its items by `items::arrive`, which writes codes 2 and 5, never 1 and 4). A **container** that is dropped, moved or pasted joins
-//! another only when its whole box is inside (a copy a paste step off its original may have its middle in the original, and is not inside it).
-//!
-//! A shape whose `Relationships` formula is not a list of ties (a `SUM` of `DEPENDSON` calls) is never rewritten: the automatic steps (a move's membership, a
-//! fit) leave it and its containers as they are and say nothing, and a command that names it is refused in words.
-//!
-//! (a shape on a locked layer is not moved or edited, and the specifications say nothing of a container on one, so it is passed
-//! over and the command says so). A container whose own list names a locked layer takes and loses no member by a drop, a move or a paste: a shape over it does not join it (it
-//! joins the container under it that is not, if one is), a member moved out of it stays a member, and it is not fitted; the command notes each container it passed over
-//! ([`Page::pass_over`]). A tie to a shape that is gone still goes, as a connector's glue to a shape deleted does.
+//! A shape joins the innermost container whose box holds its middle, and a container joins another only when its whole box is inside. A list takes no
+//! member by this step: a classifier list takes its items by `items::arrive`, which writes codes 2 and 5, never 1 and 4. A container on a locked
+//! layer takes and loses no member, and the command notes each container it passed over ([`Page::pass_over`]).
 
 use std::collections::hash_map::Entry;
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -29,8 +17,8 @@ use crate::draw::{Problem, shape_mut};
 /// The ties of the shapes a command changes, read once and written once.
 #[derive(Default)]
 pub(super) struct Graph {
-    /// The ties of each shape touched, and where the shape is in the page's list.
-    ties: HashMap<u32, (usize, Ties)>,
+    /// The ties of each shape touched, and the path of the shape.
+    ties: HashMap<u32, (Vec<u32>, Ties)>,
     dirty: BTreeSet<u32>,
     /// The shapes a walk met whose `Relationships` is no list of ties: they hold no member and are in no container for it, and are not read again.
     odd: HashSet<u32>,
@@ -43,8 +31,8 @@ impl Graph {
 
     fn load(&mut self, page: &Page<'_>, id: u32) -> Result<&mut Ties, Problem> {
         if let Entry::Vacant(slot) = self.ties.entry(id) {
-            let at = page.at(id).ok_or_else(|| Problem::failed(format!("page {} has no shape {id}", page.id)))?;
-            slot.insert((at, page.ties(id)?));
+            let at = page.shape_ref(id).ok_or_else(|| Problem::failed(format!("page {} has no shape {id}", page.id)))?;
+            slot.insert((at.path, page.ties(id)?));
         }
         self.ties.get_mut(&id).map(|(_, t)| t).ok_or_else(|| Problem::failed("a shape went away"))
     }
@@ -56,11 +44,11 @@ impl Graph {
             return Ok(Vec::new());
         }
         if !self.ties.contains_key(&id) {
-            let (Some(at), Some(ties)) = (page.at(id), page.plain_ties(id)?) else {
+            let (Some(at), Some(ties)) = (page.shape_ref(id), page.plain_ties(id)?) else {
                 self.odd.insert(id);
                 return Ok(Vec::new());
             };
-            self.ties.insert(id, (at, ties));
+            self.ties.insert(id, (at.path, ties));
         }
         let Some((_, ties)) = self.ties.get(&id) else { return Ok(Vec::new()) };
         // What a shape holds, or what holds it, counts a list too (a lane is in its list, which is in the frame): a tie that would close a loop through one is refused too.
@@ -201,6 +189,24 @@ impl Graph {
         Ok(())
     }
 
+    /// Puts the members of `container` in the order `order`, on the container's side. A member it does not name is not added.
+    pub(super) fn member_order(&mut self, page: &Page<'_>, container: u32, order: &[u32]) -> Result<(), Problem> {
+        let c = self.load(page, container)?;
+        let held: Vec<u32> = order.iter().copied().filter(|id| c.contains(MEMBERS, *id)).collect();
+        if held.len() == c.ids(MEMBERS).len() && c.set_order(MEMBERS, &held) {
+            self.dirty.insert(container);
+        }
+        Ok(())
+    }
+
+    /// [`Graph::list_order`] for a command that does not name the list: one on a locked layer keeps its order, which is cells of its own.
+    pub(super) fn list_order_unlocked(&mut self, page: &Page<'_>, list: u32, order: &[u32]) -> Result<(), Problem> {
+        if page.list_members_of(list)? != order {
+            crate::draw::layers::refuse_locked(page.doc, page.id, &[list])?;
+        }
+        self.list_order(page, list, order)
+    }
+
     /// Takes `member` out of `container`, on both sides.
     pub(super) fn leave(&mut self, page: &Page<'_>, container: u32, member: u32) -> Result<(), Problem> {
         self.leave_many(page, container, &[member])
@@ -230,7 +236,7 @@ impl Graph {
     /// words, and nothing is written.
     pub(super) fn write(self, doc: &mut Document, page: u32) -> Result<usize, Problem> {
         let Graph { mut ties, dirty, .. } = self;
-        let mut writes: Vec<(usize, String)> = Vec::with_capacity(dirty.len());
+        let mut writes: Vec<(Vec<u32>, String)> = Vec::with_capacity(dirty.len());
         for id in &dirty {
             let Some((at, t)) = ties.get_mut(id) else { continue };
             // A call that a shape left empty goes, but a container's list of members stays, empty: it says the shape is a container.
@@ -241,12 +247,11 @@ impl Graph {
                     "shape {id} would name more shapes than a formula can hold ({MAX_TIE_MARKS} at most): it holds too many containers or members"
                 )));
             }
-            writes.push((*at, source));
+            writes.push((at.clone(), source));
         }
         let mut written = 0_usize;
         for (at, source) in writes {
-            let index = u32::try_from(at).map_err(|_| Problem::failed("a shape's place is out of range"))?;
-            let shape = shape_mut(doc, page, &[index]).ok_or_else(|| Problem::failed("a shape went away"))?;
+            let shape = shape_mut(doc, page, &at).ok_or_else(|| Problem::failed("a shape went away"))?;
             let mut counted = shape.counted_sheet();
             let old = counted.sheet.cell("Relationships").cloned();
             if source == "SUM()" {
@@ -260,11 +265,11 @@ impl Graph {
         }
         Ok(written)
     }
+}
+
 /// The refusal of a tie that would put a container inside what it holds.
 pub(super) fn holds_words(member: u32, container: u32) -> Problem {
     Problem::bad(format!("shape {member} holds container {container}: a container is not put inside what it holds"))
-}
-
 }
 
 /// The innermost container a shape is inside: the smallest box among the containers that take members and whose box has the middle of the shape's, never the shape itself or a

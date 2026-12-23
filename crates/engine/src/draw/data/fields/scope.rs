@@ -1,3 +1,7 @@
+//! Which fields a refresh looks at.
+
+use diacraft_doc::ShapeRef;
+
 /// Which fields a refresh looks at.
 #[derive(Clone, Copy, Debug)]
 pub enum Scope<'a> {
@@ -15,3 +19,7 @@ pub enum Scope<'a> {
 
 impl Scope<'_> {
     /// Whether the refresh is for the fields that show the name of a page only ([`Scope::PageNames`]).
+    pub(super) fn shows_names_only(&self) -> bool {
+        matches!(self, Scope::PageNames)
+    }
+}

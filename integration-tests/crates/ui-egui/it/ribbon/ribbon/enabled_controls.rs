@@ -1,3 +1,11 @@
+//! Helpers of the ribbon enabled-control check.
+
+use diacraft_ui_egui::ribbon::spec::{self, all_tabs};
+use serde_json::json;
+
+use crate::support::{Window, run_command};
+
+const WORKING_CONTROLS: &[&str] = &[
     "PointerTool",
     "ConnectorTool",
     "TextTool",
@@ -67,6 +75,7 @@
     // Data, External Data, Quick Import and Custom Import open their dialogs wherever there is a drawing.
     "QuickDataLinkDataToShapes",
     "DataLinkDataToShapes",
+    // Data, External Data, Refresh All: its own part waits for a data set, but the menu's check item Autolink After Refresh is live wherever there is a drawing
     // with no data set, so the split button is live.
     "RefreshMenu",
     // View, Show's launcher opens the Ruler & Grid dialog wherever there is a drawing.
@@ -74,6 +83,7 @@
     // View, Views, Presentation Mode starts the mode wherever there is a drawing.
     "ViewFullScreenView",
     // Home, Font, Paragraph and Shape Styles set what the next shapes drawn take with nothing selected: the 22 controls of the
+    // reference's live list, and the three text direction buttons, which send the same commands. Rotate Text, Quick Styles, Effects and the Font and Paragraph launchers wait for a shape.
     "Font",
     "FontSize",
     "FontSizeIncrease",
@@ -104,12 +114,21 @@
     // View, Window: New Window opens another window of the drawing and Switch Windows lists the windows, wherever there is a drawing.
     "WindowNew",
     "WindowSwitchWindowsMenuWord",
+];
+
+pub(super) fn show_language_controls(window: &mut Window) {
+    // A right-to-left and an East Asian language show the direction buttons and Vertical Text, which this walk expects (`lang_ui.rs`).
+    run_command(window, "language.editing", json!({"languages": ["en-US", "ar-SA", "ja-JP"]}));
+}
+
+pub(super) fn enabled_controls_seen(window: &mut Window) -> Vec<&'static str> {
     let mut enabled_seen = Vec::new();
     // Developer, Org Chart, Container Format and Cross-Functional Flowchart are not on the row until their object is there (the last two are tested in `container.rs` and `swimlane.rs`).
     for tab in all_tabs()
         .into_iter()
         .filter(|t| !matches!(t.label, "Developer" | "Org Chart" | "Container Format" | "Cross-Functional Flowchart" | "ShapeSheet Design"))
     {
+        run_command(window, "window.tab", json!({ "tab": tab.label }));
         for group in tab.groups {
             let mut tops = group.top_level();
             tops.extend(group.launcher.iter());
@@ -143,10 +162,22 @@
             }
         }
     }
+    enabled_seen
+}
+
+pub(super) fn controls_that_work_are_enabled(enabled_seen: &[&str]) {
     // The controls that work today: Pointer Tool, Connector, Text and Text Block, the Drawing Tools menu, Select (it holds Select All), Ruler, Grid, Guides,
     // Task Panes (it holds Shapes), Fit to Window, Page Width, New Page and Text Box (split buttons: their own parts add a page and turn the Text tool on), and the Design tab's
     // Orientation, Size, Auto Size and the launchers of Page Setup, and
     // the View tab's Dynamic Grid, Connection Points and the launcher of Visual Aids, the Snap & Glue dialog, and its Snap and Snap to Grid boxes
     // and the Zoom dialog's button, and the Design tab's Themes gallery and Connectors menu; its Variants gallery waits for a theme, as its variants do,
+    // the Draw tab's Lasso Select, the Home tab's Find menu (it holds Find and Replace) and the Insert tab's Pictures menu (Link, Field and Symbol need a shape selected) and its Callout gallery.
+    for &id in WORKING_CONTROLS {
         assert!(enabled_seen.contains(&id), "{id} should work: {enabled_seen:?}");
     }
+}
+
+pub(super) fn ninety_controls_are_enabled(enabled_seen: &[&str]) {
+    // 90 controls are enabled, the controls of the ribbon whose command can run now or whose menu holds one that can.
+    assert_eq!(enabled_seen.len(), 90, "{enabled_seen:?}");
+}

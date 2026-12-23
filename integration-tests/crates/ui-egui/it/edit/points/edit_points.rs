@@ -8,8 +8,9 @@ use diacraft_ui_egui::render_worker::bundled_drawer;
 use egui::{Key, Modifiers, Pos2};
 use serde_json::{Value, json};
 
-use crate::editing::{at, click_at, click_with, drag_with, edit_window, key, shape_ids};
-use crate::stencils::{Textures, paint, save_png};
+use crate::edit::autoconnect::keyboard_presses::press_in_one_frame;
+use crate::edit::text::editing::{at, click_at, click_with, drag_with, edit_window, key, shape_ids};
+use crate::stencils::stencils::{Textures, paint, save_png};
 use crate::support::{Rest, Window, button, move_to, run_command};
 
 const WIDE: [f32; 2] = [1280.0, 900.0];
@@ -369,6 +370,106 @@ fn ep_v10_tab_steps_through_the_vertices_the_arrows_move_the_one_selected_and_de
     key(&mut w, Key::Tab, Modifiers::NONE);
     key(&mut w, Key::Delete, Modifiers::NONE);
     assert_eq!(kinds(&w, id).len(), 3);
+}
+
+/// Two presses that reach the window in one frame move the vertex as far as two presses in a frame each, in as many undo steps.
+#[test]
+fn each_arrow_press_of_one_frame_moves_the_vertex_selected() {
+    let moved = |in_one_frame: bool| {
+        let mut w = edit_window(WIDE);
+        let id = pencil_on_a_path(&mut w);
+        click_at(&mut w, 6.0, 3.0);
+        assert_eq!(points(&w)["vertex"], json!([0, 2]));
+        let steps = undo_steps(&w);
+        for _ in 0..2 {
+            if in_one_frame {
+                press_in_one_frame(&mut w, Key::ArrowRight, Modifiers::NONE);
+            } else {
+                key(&mut w, Key::ArrowRight, Modifiers::NONE);
+            }
+        }
+        w.step();
+        w.rest();
+        (vertex_at(&mut w, id, 1).0 - 6.0, undo_steps(&w) - steps)
+    };
+    let (apart, together) = (moved(false), moved(true));
+    assert!(apart.0 > 0.0 && near(apart.0, together.0) && apart.1 == together.1, "a frame each: {apart:?}, in one frame: {together:?}");
+}
+
+/// Two Insert presses that reach the window in one frame add the vertices they add in a frame each, in as many undo steps.
+#[test]
+fn each_insert_press_of_one_frame_adds_a_vertex_as_a_frame_each_does() {
+    let added = |in_one_frame: bool| {
+        let mut w = edit_window(WIDE);
+        let id = pencil_on_a_path(&mut w);
+        click_at(&mut w, 6.0, 3.0);
+        let steps = undo_steps(&w);
+        for _ in 0..2 {
+            if in_one_frame {
+                press_in_one_frame(&mut w, Key::Insert, Modifiers::NONE);
+            } else {
+                key(&mut w, Key::Insert, Modifiers::NONE);
+            }
+        }
+        w.step();
+        w.rest();
+        (kinds(&w, id).len(), vertex_at(&mut w, id, 2), vertex_at(&mut w, id, 3), points(&w)["vertex"].clone(), undo_steps(&w) - steps)
+    };
+    let (apart, together) = (added(false), added(true));
+    assert_eq!(together, apart, "a frame each: {apart:?}, in one frame: {together:?}");
+    assert_eq!(apart.4, 2);
+    assert_eq!(apart.3, json!([0, 4]));
+    assert!(near_p(apart.1, (6.0, 3.5)) && near_p(apart.2, (6.0, 3.75)), "{apart:?}");
+}
+
+/// Tab after an Insert of the same frame steps from the vertex that Insert selected, as it does when the keys come in frames of their own.
+#[test]
+fn a_tab_after_an_insert_of_one_frame_steps_from_the_vertex_the_insert_selected() {
+    let stepped = |in_one_frame: bool| {
+        let mut w = edit_window(WIDE);
+        let id = pencil_on_a_path(&mut w);
+        click_at(&mut w, 6.0, 3.0);
+        assert_eq!(points(&w)["vertex"], json!([0, 2]));
+        if in_one_frame {
+            press_in_one_frame(&mut w, Key::Insert, Modifiers::NONE);
+            press_in_one_frame(&mut w, Key::Tab, Modifiers::NONE);
+            press_in_one_frame(&mut w, Key::Tab, Modifiers::NONE);
+            w.step();
+            w.rest();
+        } else {
+            key(&mut w, Key::Insert, Modifiers::NONE);
+            key(&mut w, Key::Tab, Modifiers::NONE);
+            key(&mut w, Key::Tab, Modifiers::NONE);
+        }
+        (points(&w)["vertex"].clone(), kinds(&w, id).len())
+    };
+    let (apart, together) = (stepped(false), stepped(true));
+    assert_eq!(together, apart, "a frame each: {apart:?}, in one frame: {together:?}");
+    assert_eq!(apart, (json!([0, 5]), 5));
+}
+
+/// The Pointer Tool key before Delete in one frame clears the vertex selection the Pencil showed, as it does in two frames: Delete removes the shape, not a vertex.
+#[test]
+fn a_pointer_tool_key_before_delete_in_one_frame_deletes_the_shape() {
+    let deleted = |in_one_frame: bool| {
+        let mut w = edit_window(WIDE);
+        pencil_on_a_path(&mut w);
+        click_at(&mut w, 6.0, 3.0);
+        assert_eq!(points(&w)["vertex"], json!([0, 2]));
+        if in_one_frame {
+            press_in_one_frame(&mut w, Key::Num1, Modifiers::COMMAND);
+            press_in_one_frame(&mut w, Key::Delete, Modifiers::NONE);
+            w.step();
+            w.rest();
+        } else {
+            key(&mut w, Key::Num1, Modifiers::COMMAND);
+            key(&mut w, Key::Delete, Modifiers::NONE);
+        }
+        shape_ids(&w)
+    };
+    let (apart, together) = (deleted(false), deleted(true));
+    assert_eq!(together, apart, "a frame each: {apart:?}, in one frame: {together:?}");
+    assert!(apart.is_empty(), "the shape is deleted: {apart:?}");
 }
 
 #[test]

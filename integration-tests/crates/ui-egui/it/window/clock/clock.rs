@@ -9,8 +9,8 @@ use diacraft_ui_egui::canvas::picture::REST_AFTER;
 use diacraft_ui_egui::render_worker::bundled_drawer;
 use serde_json::json;
 
-use crate::editing::edit_window;
-use crate::fixture;
+use crate::edit::text::editing::edit_window;
+use crate::files::fixture;
 use crate::support::{Rest, TempDir, Window, controlled_with, send};
 
 fn requested(w: &Window) -> u64 {
@@ -99,11 +99,11 @@ fn source_files() -> Vec<(String, String)> {
 
 /// Where each file of the window reads the machine's time, if it does: `Instant::now`, the system time and an `elapsed`. The window's own logic reads the
 /// window's clock, so the files that may read the machine's are the clock itself and what is about real time on purpose: the render worker's limits on its
-/// own thread, the time a read of the system clipboard is given on the thread that reads (`read_time.rs`), the wait of a window that is closing for the recovery store's lock (`recovery/store.rs`: no frame runs then), and a hang guard in a test of the scene. (The control channel's quit delay and screenshot timeout were on this list until a later change: they
+/// own thread, the time a read of the system clipboard is given on the thread that reads (`read_time.rs`), the wait of a window that is closing for the recovery store's lock (`recovery/store/deadline.rs`: no frame runs then), and a hang guard in a test of the scene. (The control channel's quit delay and screenshot timeout were on this list before: they
 /// read the window's clock now, and `control.rs` reads no time of its own.)
 #[test]
 fn nothing_but_the_clock_and_what_is_about_real_time_reads_the_time() {
-    let allowed = ["clock.rs", "render_worker.rs", "scene.rs", "system_clipboard/read_time.rs", "recovery/store.rs"];
+    let allowed = ["clock.rs", "render_worker.rs", "scene.rs", "system_clipboard/read_time.rs", "recovery/store/deadline.rs"];
     let spellings = ["Instant::now", "SystemTime", ".elapsed()", "duration_since("];
     let mut found = Vec::new();
     for (path, text) in source_files() {
@@ -124,25 +124,33 @@ fn nothing_but_the_clock_and_what_is_about_real_time_reads_the_time() {
 /// machine's time. The files that ask for one are listed with what each wakes up for; another file that does asks the person who adds it to look at this.
 #[test]
 fn a_timed_repaint_is_asked_for_only_where_it_is_known_what_it_wakes_up() {
-    let known: [(&str, &str); 33] = [
+    let known: [(&str, &str); 31] = [
         (
             "app.rs",
             "a frame after a panic, so that the notice shows, and while the shared scan of the faces goes, so that the Font box reads them when it ends",
         ),
-        ("canvas/picture.rs", "the view's rest and a failed drawing's backoff, both by the window's clock"),
-        ("compare_ui.rs", "the thread of a comparison and the threads of Compare Drawings' two file choosers"),
+        (
+            "canvas/picture.rs",
+            "the view's rest, a failed drawing's backoff and the wait before a picture that ran out of time is asked for again, all by the window's clock",
+        ),
+        ("features/compare.rs", "the thread of a comparison"),
+        ("files/chooser.rs", "the next look at a file chooser that has not answered: its thread or the browser page may not wake the window"),
         (
             "control.rs",
             "what is left of the quit delay and a pending screenshot's poll, to look at the window's clock again (the deadlines are by the clock; the wake-up is the machine's time)",
         ),
         (
-            "edit/autoconnect.rs",
+            "edit/connectors/autoconnect/update.rs",
             "the end of the rest before AutoConnect's arrows show, before its flyout opens and before the flyout's grace runs out, by the window's clock",
         ),
-        ("edit/mod.rs", "the outline of a finished edit, until the picture shows it or the window's clock runs out its patience"),
-        ("edit/pin.rs", "the end of the half second the pin stays after the pointer has left the handle, the pin and the box, by the window's clock"),
+        ("edit.rs", "the outline of a finished edit, until the picture shows it or the window's clock runs out its patience"),
+        (
+            "edit/handles/pin.rs",
+            "the end of the half second the pin stays after the pointer has left the handle, the pin and the box, by the window's clock",
+        ),
         ("export.rs", "the thread of an export"),
         ("file_host.rs", "a file handed to the page that the page has not answered for yet (a download or a write in place)"),
+        ("file_host/delivery.rs", "the drawing's or a stencil's own file handed to the page, until the page answers or the wait is given up"),
         ("file_open.rs", "the thread of a file being read"),
         ("font_list.rs", "the scan of the machine's fonts"),
         (
@@ -150,10 +158,8 @@ fn a_timed_repaint_is_asked_for_only_where_it_is_known_what_it_wakes_up() {
             "the end of the rest of the pointer on a row or tile of a gallery, after which its preview is made, by the window's clock",
         ),
         ("help/links.rs", "the end of the two seconds a control a help link points at stays outlined, by the window's clock"),
-        ("help/mod.rs", "the end of the wait for the browser's help file, after which the pane calls it late, by the window's clock"),
+        ("help.rs", "the end of the wait for the browser's help file, after which the pane calls it late, by the window's clock"),
         ("help/tips.rs", "the end of the rest before a tip shows and of the 30 seconds it stays, by egui's frame time, which a test's frames drive"),
-        ("insert_links.rs", "the thread of the file chooser behind Local File... in the Hyperlinks dialog"),
-        ("insert_picture.rs", "the thread of the picture file chooser"),
         ("link_open.rs", "the thread that hands an address to the web browser"),
         ("notice.rs", "the end of the status bar's notice, by the window's clock"),
         ("page_tabs.rs", "the end of the rest over a destination tab, by the window's clock"),
@@ -164,14 +170,12 @@ fn a_timed_repaint_is_asked_for_only_where_it_is_known_what_it_wakes_up() {
         ("print.rs", "the threads of the printers and of a job"),
         ("proof/dictionary_file.rs", "the thread of the chooser of a dictionary file (Add a dictionary from a file)"),
         (
-            "refresh_data.rs",
+            "features/data/refresh.rs",
             "the next look at which data sets are due for a refresh by their interval, by the window's clock (a test advances it), and the wait for the file chooser of the browser",
         ),
-        ("reports_run.rs", "the thread of the file chooser behind Browse in the Run Report step"),
         ("recovery.rs", "the next recovery checkpoint, by the window's clock"),
         ("system_clipboard/window.rs", "a copy or a paste on its way to or from the system clipboard, beside the wake the host gives"),
         ("system_bin.rs", "the thread of a file on its way to the system's bin, beside the wake the thread gives when it ends"),
-        ("save.rs", "the thread of a save"),
         ("splash.rs", "the end of the start splash's four seconds, by the window's clock; none while the pointer holds it, and none for About"),
         ("stencil_files.rs", "the thread of a stencil file being read"),
         (

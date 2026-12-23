@@ -1,20 +1,19 @@
 //! The fuzz target `canon_compare` (`crates/container/fuzz`) replayed on the inputs it crashed on: its properties are its library's, which this file includes, so the test
 //! runs the very law the fuzzer holds the check to, and a seeded run of generated inputs holds that law where the fuzzer took millions of runs to reach.
 //!
-//! The full gate's run on `786463e8` stopped at `count(a, b) == count(b, a)` with 2 against 1. The cause is the one rule that orients the check,
+//! A fuzz run stopped at `count(a, b) == count(b, a)` with 2 against 1. The cause is the one rule that orients the check,
 //! `Rules::ignored_when_extra`: what only the second package has of its namespace counts as nothing, and what the first has must be in the second. The
 //! target listed that rule and still asked every pair for symmetry. Without the rule the same pair counts 1 either way round; the law now asks for symmetry without it,
 //! for the same count with it wherever nothing of its namespace is declared, and for the orientation itself where it is planted.
 
-use diacraft_container::canon::{ContentDiff, Found, Rules};
-use proptest::prelude::*;
-
-#[path = "../../fuzz/src/lib.rs"]
+#[path = "../../../../../crates/container/fuzz/src/lib.rs"]
 mod harness;
 
+use diacraft_container::canon::{ContentDiff, Found, Rules};
 use harness::{Part, RULES, SYMMETRIC, compare_with, count_with, mutate, parts_of};
+use proptest::prelude::*;
 
-/// The input the full gate's 10-minute run on `786463e8` crashed on, after about 7.95 million runs (`crash-8e3be10ced42182842b64582dc246ca98218a0f5`, 226 bytes, the fuzzer's own):
+/// The input a 10-minute fuzz run crashed on, after about 7.95 million runs (`crash-8e3be10ced42182842b64582dc246ca98218a0f5`, 226 bytes, the fuzzer's own):
 /// four parts, the first an element `X:-` twice, each with a child `r` of the namespace `urn:x`, and one edit that takes the `s` out of the second child's `xmlns`.
 const CRASH_8E3B: &[u8] = b"\xa4<f><f>s[1|||||\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"<X:- QQQQQQ=\"  \"><r xmlns=\"urn:x\"/></X:->\"\"\"\
     |\"\"\"||||||||~|||||||\"\"\"\"\"\"\"\"\"\"\"\"\"<X:- Q-QQQQQ=\"  \"><r xmlns=\"urn:x\"/></X:->\"\"\"\
@@ -60,8 +59,10 @@ const FRAGMENTS: [&str; 32] = [
     "<z xmlns=\"urn:a\" k=\"1\"/>",
     "<z xmlns=\"urn:a\" xmlns:p=\"urn:a\" p:k=\"1\" v=\"2\"/>",
 ];
+
 const ROOTS: [(&str, &str); 5] =
     [("<f>", "</f>"), ("<Shape>", "</Shape>"), ("<f xmlns:q=\"urn:x\" q:r=\"1\">", "</f>"), ("<Empty>", "</Empty>"), ("<w xmlns=\"urn:a\">", "</w>")];
+
 /// The two packages of an input of the target: the parts it cuts, and a copy with its edits made.
 fn packages(data: &[u8]) -> (Vec<Part>, Vec<Part>) {
     let (a, edits) = parts_of(data);
@@ -150,7 +151,6 @@ fn the_undeclarations_are_planted_on_a_plain_part_and_a_broken_part_is_its_bytes
     harness::check(b"\x00<!DOCTYPE f [<!ENTITY e \"x\">]><f/>\xff\x00<f/>\xff\x00\x01\x01");
     harness::check(b"\x00<f><pg id=\"1\" v=\"1\"/><pg id=\"2\" v=\"1\"/><only v=\"1\"/></f>\xff\x00\x01\x01\x00\x01\x02\x01\x01\x02\x00");
 }
-
 
 /// A generated input of the target: up to four parts, each a root and fragments (some nested in a shape), as XML, as a relationships part or as bytes, and the edits.
 fn input() -> impl Strategy<Value = Vec<u8>> {

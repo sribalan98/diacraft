@@ -1,5 +1,12 @@
 //! Helpers: a writer of an area, the records of a file, and the reader's picture.
 
+#![allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_precision_loss,
+    reason = "test vectors write EMF record fields and use known small sizes and finite coordinates"
+)]
+
 use diacraft_emf::{EmfArea, EmfOptions, EmfTarget};
 use diacraft_metafile::{Detail, Picture};
 use kurbo::{BezPath, Cap, Join, Stroke};
@@ -7,8 +14,21 @@ use kurbo::{BezPath, Cap, Join, Stroke};
 /// A record whose fields are all 32-bit words: its type and the words, negative ones as `i32`.
 #[macro_export]
 macro_rules! r {
-    ($ty:expr) => { ($ty as u32, Vec::<u32>::new()) };
-    ($ty:expr; $($w:expr),* $(,)?) => { ($ty as u32, vec![$(($w) as i64 as i32 as u32),*]) };
+    ($ty:expr) => {{
+        let rec = ($ty as u32, Vec::<u32>::new());
+        rec
+    }};
+    ($ty:expr; $($w:expr),* $(,)?) => {{
+        #[expect(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "test EMF record fields are 32-bit words"
+        )]
+        let rec = ($ty as u32, vec![$(($w) as i64 as i32 as u32),*]);
+        rec
+    }};
+}
+
 /// One record: its type and its bytes after the type and size.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Rec {
@@ -87,8 +107,6 @@ pub fn records(bytes: &[u8]) -> Vec<Rec> {
     }
     assert_eq!(at, bytes.len());
     out
-}
-
 }
 
 /// The records after the header and the prologue, as types and words.
@@ -326,7 +344,7 @@ pub fn check_the_text_map(bytes: &[u8]) -> usize {
     scaled_texts
 }
 
-/// Holds every text record of a file to and answers their `Bounds`, in the order of the file. Each record's `Bounds` must be the box of
+/// Holds every text record of a file to the rule of its bounds and answers their `Bounds`, in the order of the file. Each record's `Bounds` must be the box of
 /// its piece's cell in device pixels, computed again from what the file holds: the record's reference point and advances, the height and the
 /// angle of the font selected for it, the twips to a unit of the map it is drawn under (the viewport extent over the picture's pixels), and the
 /// line of the test faces, 0.8 em above the baseline and 0.2 em below it. A box made from stale data, another piece's or the whole picture's

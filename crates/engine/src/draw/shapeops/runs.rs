@@ -9,17 +9,13 @@
 //!
 //! Nothing here knows a document: runs are plain kurbo values in the container's coordinates (or the working frame near the origin the library is given).
 
+mod seg;
+
+pub(super) use seg::Seg;
+
 use kurbo::{Arc as KArc, BezPath, CubicBez, PathEl, Point, Rect, Shape as _, Vec2};
 
 use super::MERGE;
-
-pub(super) enum Seg {
-    pub(super) fn end(&self) -> Point {
-        match *self {
-            Seg::Line(p) | Seg::Cubic(_, _, p) | Seg::Arc { to: p, .. } => p,
-        }
-    }
-}
 
 /// One path: its start and its segments.
 #[derive(Clone, Debug, PartialEq)]
@@ -121,7 +117,7 @@ impl Run {
 }
 
 /// A cubic's control points for the quadratic from `from` through `c` to `to`: two thirds of the way to the control point from each end.
-fn cubic_of_quad(from: Point, c: Point, to: Point) -> (Point, Point) {
+pub(super) fn cubic_of_quad(from: Point, c: Point, to: Point) -> (Point, Point) {
     (from + (c - from) * (2.0 / 3.0), to + (c - to) * (2.0 / 3.0))
 }
 
@@ -264,7 +260,5 @@ pub(super) fn bow_through(from: Point, to: Point, through: Point) -> Option<f64>
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-}
+#[path = "../../../../../unit-tests/crates/engine/src/draw/shapeops/runs/tests.rs"]
+mod tests;

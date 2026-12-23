@@ -6,8 +6,8 @@ use diacraft_i18n::{nc_, tc};
 use diacraft_sort::SharedSort as _;
 use egui::{RichText, Ui, vec2};
 
-use crate::i18n::ribbon_label;
-use crate::theme::{self, size};
+use crate::window::i18n::ribbon_label;
+use crate::window::theme::{self, size};
 
 /// One Language box: what it shows and offers, and the names its parts are noted under.
 pub(crate) struct LanguageBox<'a> {
@@ -24,6 +24,7 @@ pub(crate) struct LanguageBox<'a> {
     pub width: f32,
     /// What the box says and is called while it shows no language: a button that adds one. `None` for a box that names the language chosen.
     pub caption: Option<&'static str>,
+}
 
 /// Every language a person can pick, `(tag, English name)`, by name: each tag of `lang::known`. The table is the program's own, so the list is no longer than it.
 pub(crate) fn languages() -> Vec<(String, String)> {
@@ -31,7 +32,6 @@ pub(crate) fn languages() -> Vec<(String, String)> {
         lang::known().iter().filter_map(|tag| lang::parse(tag).ok()).map(|tag| (tag.to_string(), lang::english_name(&tag))).collect();
     list.shared_sort_by(|a, b| a.1.cmp(&b.1));
     list
-}
 }
 
 /// Draws the box and, while it is open, its list. → the tag picked in this frame. `filter` is what is typed in the list's find box.

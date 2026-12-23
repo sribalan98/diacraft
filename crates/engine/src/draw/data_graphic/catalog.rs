@@ -1,24 +1,22 @@
 //! The data graphics of a drawing as the gallery's tile menu changes them: [`rename`], [`duplicate`] and [`delete`].
-//! The commands are `data_graphic.rename`, `data_graphic.duplicate` and `data_graphic.delete` (`cmd/data_graphic_definitions.rs`).
+//! The commands are `data_graphic.rename`, `data_graphic.duplicate` and `data_graphic.delete` (`cmd/data/data_graphic_definitions.rs`).
 //!
-//! * Our rule (the census read the menu's entries, not their rules). A data graphic is renamed in place: its master keeps its place and `UniqueID`, and the shapes that use it
+//! * Our rule (the menu's entries are read, not their rules). A data graphic is renamed in place: its master keeps its place and `UniqueID`, and the shapes that use it
 //!   name it by that `UniqueID`, so they follow. A name another master has is refused, in any letter case; the same name in another letter case is a rename.
-//! * The census: the copy of "Data Graphic" was "Data Graphic.15". A copy has the items and settings of the data graphic and no shape. Its name is the name
+//! * Observed: the copy of "Data Graphic" was "Data Graphic.15". A copy has the items and settings of the data graphic and no shape. Its name is the name
 //!   given, else the data graphic's name, a dot and the number the new master takes (`definition::numbered`); a name that ends in a dot and digits loses them first (not read: kept as for shapes).
-//! * Our rule, the owner's question (a). Delete takes the graphic off every shape that uses it, on every page, as `data_graphic.remove` does (the shapes and
+//! * Our rule. Delete takes the graphic off every shape that uses it, on every page, as `data_graphic.remove` does (the shapes and
 //!   their data stay, a Color by Value shape gets its colours back), and then takes the data graphic out of the drawing. The masters of its styles stay. It is one function,
-//!   [`free_of_users`], so that a rule that refuses a data graphic in use is a change of that function.
+//!   `free_of_users`, so that a rule that refuses a data graphic in use is a change of that function.
 
 use std::sync::Arc;
 
-use diacraft_doc::{Document, Master, SheetRef};
+use diacraft_doc::{Document, Master};
 
-use super::definition::{self, check_name, is_definition};
+use super::definition::{self, check_name, is_definition, same_name};
 use super::{remove, saved};
 use crate::draw::Problem;
-use crate::draw::layers::{self, Locks};
-use crate::draw::scan::Named;
-use crate::draw::worked::Worked;
+use crate::draw::layers;
 use crate::error::shown;
 
 /// What [`delete`] did.
@@ -28,8 +26,6 @@ pub struct Deleted {
     pub name: String,
     /// How many shapes had it, which no longer do.
     pub shapes: usize,
-fn same_name(a: &str, b: &str) -> bool {
-    a.to_lowercase() == b.to_lowercase()
 }
 
 /// Where in the masters the data graphic called `name` is, in any letter case.
@@ -99,30 +95,12 @@ pub fn users_of(doc: &Document, name: &str) -> Result<Vec<(u32, Vec<u32>)>, Prob
     Ok(found)
 }
 
-/// The first of `ids` that is on a locked layer of the page, if any.
-fn first_locked(doc: &Document, page: u32, ids: &[u32]) -> Result<Option<u32>, Problem> {
-    if !layers::has_locked_layer(doc, page) {
-        return Ok(None);
-    }
-    let at = Named::of(doc, page, ids.iter().copied())?;
-    let worked = Worked::new(doc);
-    let mut locks = Locks::default();
-    for id in ids {
-        let Some(place) = at.get(*id) else { continue };
-        let Some(shape) = doc.shape(place) else { continue };
-        if locks.of(&worked, page, shape, || SheetRef::Shape(place.clone()))?.is_some() {
-            return Ok(Some(*id));
-        }
-    }
-    Ok(None)
-}
-
 /// What Delete does to the shapes that use the data graphic: the graphic comes off each of them. A shape on a locked layer is not changed: it refuses the delete, in words.
 /// → how many shapes had it. **This is the one place that says what a data graphic in use means for Delete.**
 fn free_of_users(doc: &mut Document, name: &str) -> Result<usize, Problem> {
     let users = users_of(doc, name)?;
     for (page, ids) in &users {
-        if let Some(id) = first_locked(doc, *page, ids)? {
+        if let Some((id, _)) = layers::first_locked(doc, *page, ids)? {
             return Err(Problem::failed(format!("shape {id} on page {page} uses the data graphic and is on a locked layer: unlock it first")));
         }
     }
@@ -131,8 +109,6 @@ fn free_of_users(doc: &mut Document, name: &str) -> Result<usize, Problem> {
         count = count.saturating_add(remove(doc, *page, ids)?.shapes.len());
     }
     Ok(count)
-}
-
 }
 
 /// Deletes the data graphic `name`.

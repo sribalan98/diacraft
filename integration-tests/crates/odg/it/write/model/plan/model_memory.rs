@@ -8,24 +8,15 @@
 
 #![cfg(target_os = "linux")]
 
-use std::process::Command;
 use std::sync::Arc;
 
 use diacraft_doc::{Document, Format, Part, PartRole, RawAttrs, RawElement, RawNode};
 use diacraft_odg::{WriteOptions, WriteWork, write_counted};
+use diacraft_testkit_base::cost;
 
-use crate::model_write::blank;
+use crate::write::model::document::model_write::blank;
 
 const SCENARIO: &str = "ODG_MODEL_MEMORY_SCENARIO";
-
-/// A line of `/proc/self/status`, in kibibytes.
-fn status_kib(key: &str) -> u64 {
-    let text = std::fs::read_to_string("/proc/self/status").unwrap_or_else(|e| panic!("this test needs /proc/self/status (Linux): {e}"));
-    text.lines()
-        .find_map(|l| l.strip_prefix(key))
-        .and_then(|rest| rest.trim_start_matches(':').split_whitespace().next().and_then(|n| n.parse().ok()))
-        .unwrap_or_else(|| panic!("no {key} line in /proc/self/status"))
-}
 
 /// `megabytes` MiB of noise (a generator of its own, so that the bytes do not deflate): the bytes of a part that a ratio of a thousand would not refuse.
 fn noise(megabytes: usize, seed: u64) -> Arc<[u8]> {
@@ -71,13 +62,17 @@ fn save(doc: &Document) -> (String, String, WriteWork, Option<Vec<u8>>) {
 #[ignore = "run by the tests below under `ulimit -v`; alone it needs the scenario in the environment"]
 fn child() {
     let scenario = std::env::var(SCENARIO).expect("run by a parent test, with the scenario in the environment");
-    println!("\nSTART VmSize={}KiB", status_kib("VmSize"));
+    println!("\nSTART VmSize={}KiB", cost::status_kib("VmSize").unwrap_or_else(|| panic!("no VmSize line in /proc/self/status")));
     match scenario.as_str() {
         "four_parts_of_200mb" => {
             // 800 MB of parts: four times that is past the 2.9 GB a save may hold, so it is refused from the lengths the parts state, before a byte is made.
             let doc = with_parts(4, 200);
             let (class, words, work, _) = save(&doc);
-            println!("\nRESULT {scenario} class={class} copied={} VmHWM={}KiB {words}", work.bytes_copied, status_kib("VmHWM"));
+            println!(
+                "\nRESULT {scenario} class={class} copied={} VmHWM={}KiB {words}",
+                work.bytes_copied,
+                cost::status_kib("VmHWM").unwrap_or_else(|| panic!("no VmHWM line in /proc/self/status"))
+            );
             assert_eq!(class, "write_limit", "{scenario}: {words}");
             assert!(words.contains("bytes of memory a save holds"), "{scenario}: {words}");
             assert_eq!(work.bytes_copied, 0, "{scenario}: nothing was made");
@@ -87,7 +82,11 @@ fn child() {
             // the plan's, before a byte is made.
             let doc = with_parts(3, 190);
             let (class, words, work, _) = save(&doc);
-            println!("\nRESULT {scenario} class={class} copied={} VmHWM={}KiB {words}", work.bytes_copied, status_kib("VmHWM"));
+            println!(
+                "\nRESULT {scenario} class={class} copied={} VmHWM={}KiB {words}",
+                work.bytes_copied,
+                cost::status_kib("VmHWM").unwrap_or_else(|| panic!("no VmHWM line in /proc/self/status"))
+            );
             assert_eq!(class, "write_limit", "{scenario}: {words}");
             assert!(words.contains("bytes of memory a save holds"), "{scenario}: {words}");
             assert_eq!(work.bytes_copied, 0, "{scenario}: nothing was made");
@@ -96,21 +95,27 @@ fn child() {
             // 400 MB of parts: the most of this kind the gates let through (five copies of it and the largest part are 2.2 GB), and written under 3 GB of address space.
             let doc = with_parts(2, 200);
             let (class, words, _, made) = save(&doc);
-            println!("\nRESULT {scenario} class={class} VmHWM={}KiB {words}", status_kib("VmHWM"));
+            println!(
+                "\nRESULT {scenario} class={class} VmHWM={}KiB {words}",
+                cost::status_kib("VmHWM").unwrap_or_else(|| panic!("no VmHWM line in /proc/self/status"))
+            );
             assert_eq!(class, "saved", "{scenario}: {words}");
             drop(doc);
             if let Some(made) = made {
-                crate::write_core::assert_reads_back(&scenario, &made);
+                crate::write::plan::write_core::assert_reads_back(&scenario, &made);
             }
         }
         "two_parts_of_100mb" => {
             let doc = with_parts(2, 100);
             let (class, words, _, made) = save(&doc);
-            println!("\nRESULT {scenario} class={class} VmHWM={}KiB {words}", status_kib("VmHWM"));
+            println!(
+                "\nRESULT {scenario} class={class} VmHWM={}KiB {words}",
+                cost::status_kib("VmHWM").unwrap_or_else(|| panic!("no VmHWM line in /proc/self/status"))
+            );
             assert_eq!(class, "saved", "{scenario}: {words}");
             drop(doc);
             if let Some(made) = made {
-                crate::write_core::assert_reads_back(&scenario, &made);
+                crate::write::plan::write_core::assert_reads_back(&scenario, &made);
             }
         }
         "a_settings_tree_of_a_million_nodes" => {
@@ -121,9 +126,9 @@ fn child() {
                 attrs: RawAttrs::from_pairs([("xmlns:office", "urn:oasis:names:tc:opendocument:xmlns:office:1.0")]),
                 children: vec![RawNode::Element(RawElement { name: Arc::from("office:settings"), attrs: RawAttrs::new(), children: texts })],
             }));
-            let before = status_kib("VmHWM");
+            let before = cost::status_kib("VmHWM").unwrap_or_else(|| panic!("no VmHWM line in /proc/self/status"));
             let (class, words, work, _) = save(&doc);
-            let after = status_kib("VmHWM");
+            let after = cost::status_kib("VmHWM").unwrap_or_else(|| panic!("no VmHWM line in /proc/self/status"));
             println!("\nRESULT {scenario} class={class} copied={} VmHWM={before}..{after}KiB {words}", work.bytes_copied);
             assert_eq!(class, "write_unsupported", "{scenario}: {words}");
             assert!(after < before + 60_000, "{scenario}: a tree of ten million bytes was made ({before} to {after} KiB)");
@@ -131,10 +136,10 @@ fn child() {
         "a_page_of_three_thousand_kept_mebibytes" => {
             // A page keeps three thousand children of a mebibyte each, one text shared by all (the model holds a mebibyte). Each fits the cap of the document's
             // data alone; a save that did not take each from what is left made a tree of three gigabytes of them and aborted. It is refused in words once they pass the cap.
-            let doc = crate::model_kept::page_keeping(3000);
-            let before = status_kib("VmHWM");
+            let doc = crate::write::model::shapes_as_read::model_kept::page_keeping(3000);
+            let before = cost::status_kib("VmHWM").unwrap_or_else(|| panic!("no VmHWM line in /proc/self/status"));
             let (class, words, work, _) = save(&doc);
-            let after = status_kib("VmHWM");
+            let after = cost::status_kib("VmHWM").unwrap_or_else(|| panic!("no VmHWM line in /proc/self/status"));
             println!("\nRESULT {scenario} class={class} copied={} VmHWM={before}..{after}KiB {words}", work.bytes_copied);
             assert_eq!(class, "write_unsupported", "{scenario}: {words}");
             assert!(words.contains("larger than the reader reads of a part"), "{scenario}: {words}");
@@ -144,50 +149,39 @@ fn child() {
     }
 }
 
-/// Runs the child's `scenario` under `ulimit -v limit_kib`: whether it ended well, and what it printed.
-fn run_child(scenario: &str, limit_kib: u64) -> (bool, String) {
-    let exe = std::env::current_exe().expect("the path of this test binary");
-    let script = format!("ulimit -v {limit_kib} && exec \"$0\" --exact model_memory::child --ignored --nocapture --test-threads=1");
-    let out = Command::new("/bin/sh").arg("-c").arg(script).arg(exe).env(SCENARIO, scenario).output().expect("run /bin/sh");
-    let (stdout, stderr) = (String::from_utf8_lossy(&out.stdout).into_owned(), String::from_utf8_lossy(&out.stderr).into_owned());
-    if !out.status.success() {
-        eprintln!("child `{scenario}` under {limit_kib} KiB ended with {:?}\nstdout:\n{stdout}\nstderr:\n{stderr}", out.status);
-    }
-    (out.status.success(), stdout)
-}
-
 #[test]
 fn parts_past_what_a_save_may_hold_are_refused_in_words_before_anything_is_made_and_do_not_abort() {
-    let (ended_well, stdout) = run_child("four_parts_of_200mb", 3_000_000);
+    let (ended_well, stdout) = cost::run_child("write::model::plan::model_memory::child", SCENARIO, "four_parts_of_200mb", 3_000_000);
     assert!(ended_well, "the child aborted, or its assertion failed: {stdout}");
 }
 
 #[test]
 fn parts_the_splices_own_gate_refuses_are_refused_by_the_plans_before_anything_is_made() {
-    let (ended_well, stdout) = run_child("three_parts_of_190mb", 3_000_000);
+    let (ended_well, stdout) = cost::run_child("write::model::plan::model_memory::child", SCENARIO, "three_parts_of_190mb", 3_000_000);
     assert!(ended_well, "the child aborted, or its assertion failed: {stdout}");
 }
 
 #[test]
 fn two_parts_of_200mb_are_written_under_the_address_limit() {
-    let (ended_well, stdout) = run_child("two_parts_of_200mb", 3_000_000);
+    let (ended_well, stdout) = cost::run_child("write::model::plan::model_memory::child", SCENARIO, "two_parts_of_200mb", 3_000_000);
     assert!(ended_well, "the child aborted, or its assertion failed: {stdout}");
 }
 
 #[test]
 fn two_parts_of_100mb_are_written_under_the_address_limit() {
-    let (ended_well, stdout) = run_child("two_parts_of_100mb", 3_000_000);
+    let (ended_well, stdout) = cost::run_child("write::model::plan::model_memory::child", SCENARIO, "two_parts_of_100mb", 3_000_000);
     assert!(ended_well, "the child aborted, or its assertion failed: {stdout}");
 }
 
 #[test]
 fn a_settings_tree_of_a_million_nodes_is_refused_by_the_bound_and_no_tree_is_made() {
-    let (ended_well, stdout) = run_child("a_settings_tree_of_a_million_nodes", 3_000_000);
+    let (ended_well, stdout) = cost::run_child("write::model::plan::model_memory::child", SCENARIO, "a_settings_tree_of_a_million_nodes", 3_000_000);
     assert!(ended_well, "the child aborted, or its assertion failed: {stdout}");
 }
 
 #[test]
 fn a_page_of_three_thousand_kept_mebibytes_is_refused_in_words_and_does_not_abort() {
-    let (ended_well, stdout) = run_child("a_page_of_three_thousand_kept_mebibytes", 3_000_000);
+    let (ended_well, stdout) =
+        cost::run_child("write::model::plan::model_memory::child", SCENARIO, "a_page_of_three_thousand_kept_mebibytes", 3_000_000);
     assert!(ended_well, "the child aborted, or its assertion failed: {stdout}");
 }

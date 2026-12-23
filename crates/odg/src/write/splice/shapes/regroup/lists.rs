@@ -1,39 +1,43 @@
-//! **A shape of the file moved into or out of a group**: the elements of a page whose tree the model changed are put into the
-//! lists (the page, a `draw:g` of the file, a new `draw:g`) that hold their shapes in the model.
-//!
-//! **An element moves whole**, from its start tag to its end tag, with every edit the save makes inside it. An element whose list and place are what the file had does not move: of the elements
-//! that stay in their list, a longest run that keeps its order stays, and every other element of the list goes after the stayer before it in the model's order, or before the first that stays.
-//! The elements the model does not hold (kept elements) and the face of a group stay where they are in their list; those of a group that is taken apart move out with its members.
-//!
-//! **What a move changes besides the place**: `draw:z-index` goes from an element inside a `draw:g`, and a page whose top-level shapes carry it numbers its top level by place again; a
-//! namespace declaration of a group the element leaves is declared on the element.
-//!
-//! Other pages, whose elements keep their lists, are written by [`plan`](super::plan) as before.
+//! The plan of the lists of one page.
+mod phases;
+
+use super::super::super::super::WriteError;
+
+use super::super::super::super::changes::compare::{FaceEdit, PageDiff};
+
+use super::super::super::super::elements::frame::Editor;
+
+use super::super::super::super::changes::plan::{FacePlan, filled, write_face};
+
+use super::super::super::super::markup::scan::{ScanPage, ScanShape};
+
+use super::super::super::super::elements::shapes::NewWrote;
+
+use super::super::super::attrs::TagEdit;
+
+use crate::index::PageShapes;
+
+use crate::read::values::names::Ns;
+
+use crate::write::splice::shapes::regroup::Item;
+
+use crate::write::splice::shapes::regroup::ListAt;
+
+use crate::write::splice::shapes::regroup::Tree;
+
+use crate::write::splice::shapes::regroup::starved;
+
+use diacraft_container::xml_scan::{AttrSpan, tag_attributes};
 
 use std::collections::{HashMap, HashSet};
 
-use diacraft_container::xml_scan::{AttrSpan, tag_attributes};
-use diacraft_doc::{Page, ShapeList};
-
-use super::attrs::TagEdit;
-use super::compare::{FaceEdit, NewShape, PageDiff};
-use super::frame::Editor;
-use super::plan::{FacePlan, filled, longest_run, write_face};
-use super::scan::{ScanPage, ScanShape};
-use super::shapes::NewWrote;
-use super::{WriteError, WriteWork};
-use crate::index::PageShapes;
-use crate::read::names::Ns;
-    lists: Vec<(ListAt, Vec<Item>)>,
 /// The words of a refusal of a move that would put an element where one of its XML prefixes names something else.
 const WORDS_NAMESPACES: &str = "a shape moved into or out of a group that declares XML namespaces of its own that the shape's element uses";
 
-    fn homes(&self) -> HashMap<u32, ListAt> {
-    fn items(&self, at: ListAt) -> Option<&[Item]> {
 /// The plan of the lists of one page.
 struct Lists<'e, 'p, 's, 'd> {
     ed: &'e mut Editor<'p, 's>,
-    scan: &'d ScanPage,
+    pub(super) scan: &'d ScanPage,
     diff: &'d PageDiff,
     tree: &'d Tree,
     /// The list each element of the file that is a shape of the model is in.
@@ -55,13 +59,13 @@ struct Lists<'e, 'p, 's, 'd> {
     bound: HashMap<u32, Vec<(String, String)>>,
     /// The list each new group stands in.
     new_homes: HashMap<usize, ListAt>,
-    children: Vec<Vec<u32>>,
+    pub(super) children: Vec<Vec<u32>>,
     seq: usize,
 }
 
 /// The elements of the page as the save leaves them, by list: `children[0]` the page's top level, `children[ord]` the group of the file with that ordinal, `children[n + 1 + k]` the new group
 /// at place `k`, and after them the faces added; and what was written of each new shape.
-pub(super) struct Placed {
+pub(in crate::write) struct Placed {
     pub children: Vec<Vec<u32>>,
     pub wrote: Vec<NewWrote>,
 }
@@ -79,14 +83,9 @@ enum Emit {
     Text(String),
 }
 
-}
-
 /// The elements the model does not hold that move out of groups taken apart, by the list they go to: each with the element of the model it goes in front of, or `None` for the list's end.
 type MovedKept = HashMap<u32, Vec<(Option<u32>, u32)>>;
 
-/// Puts the elements of the page into the lists the model has (see the [module documentation](self)): removes what goes, writes the new shapes, moves the elements and writes the faces. `gone` is
-/// [`gone`]'s, `faces` the plan of the groups' figures and `z` whether the page's top-level shapes carry `draw:z-index`.
-pub(super) fn place<'d>(
 impl<'d> Lists<'_, '_, '_, 'd> {
     /// The elements the model does not hold that move out of a group taken apart, by the list they go to and the element of the file they go beside: `(list, before, element)`, where `before`
     /// is the element of the model they go in front of, or `None` for the end of the list.
@@ -125,23 +124,14 @@ impl<'d> Lists<'_, '_, '_, 'd> {
     fn file_list(&mut self, list: u32, items: &'d [Item], moved_kept: &MovedKept) -> Result<(), WriteError> {
         let scan = self.scan;
         let group = if list == 0 { None } else { Some(*element(scan, list)?) };
-        // What the list holds in the file, in file order, and what of it stays in the list.
-        // The shapes of the model that are in this list in the file too, by the places they had: the longest run that keeps its order stays.
-        let stay: HashSet<u32> = own.iter().filter(|(_, p)| run.contains(p)).map(|(o, _)| *o).collect();
-        // Where the list starts: before its first element, or, behind a face that is first, after it; an empty element is opened.
-        // A face added behind the members goes first.
+        let (file, fixed, place) = self.file_list_file(list, items)?;
+        let stay = Self::file_list_stay(items, &place);
+        let (empty, start, before_first) = self.file_list_start(list, items, group, (&file, &fixed), &stay)?;
         let added = self.added.get(&list).copied();
-        if let Some(edit) = added.filter(|e| e.now.as_ref().is_some_and(|n| n.face.behind)) {
+        let mut puts = self.file_list_behind(list, items, group, empty, (&file, start))?;
         let kept_here = moved_kept.get(&list).map_or(&[][..], Vec::as_slice);
-        // The kept elements that go in front of a shape, by the shape: found once, so that a list of many shapes does not look through all of them for each.
-                    self.put(list, Item::File(kept), at, &mut puts)?;
-                }
-            }
-            self.put(list, *item, at, &mut puts)?;
-        }
-        // The kept elements with no shape of theirs to go before, at the end of what the list is given.
-            self.put(list, Item::File(kept), at, &mut puts)?;
-        }
+        let anchor = self.file_list_kept_forward(list, items, kept_here, &stay, before_first, &mut puts)?;
+        self.file_list_kept_rest(list, kept_here, &stay, (before_first, anchor), &mut puts)?;
         if let Some(edit) = added.filter(|e| e.now.as_ref().is_some_and(|n| !n.face.behind)) {
             let at = if empty { start } else { group.map_or(start, |g| g.close_start) };
             self.add_face(list, edit, at, &mut puts)?;
@@ -152,7 +142,7 @@ impl<'d> Lists<'_, '_, '_, 'd> {
             self.ed.splicer.insert(at, format!("</{name}>"));
             self.ed.splicer.remove(at, g.open.1);
         }
-        // The elements of the list as the document will hold them: what stays where it is, and what is put among it.
+        self.file_list_order(list, &fixed, &stay, &puts)
     }
 
     /// The qualified name of the element, as written.
@@ -205,7 +195,7 @@ impl<'d> Lists<'_, '_, '_, 'd> {
                 Emit::Item(Item::File(ord)) => {
                     let shape = *element(self.scan, ord)?;
                     self.declarations(&shape, chain)?;
-                    self.ed.splicer.move_unit((shape.lead, shape.end), at);
+                    self.ed.splicer.move_unit(self.scan.unit(&shape), at);
                 }
                 Emit::Item(Item::New(k)) => {
                     let text = self.texts.get_mut(k).and_then(Option::take).ok_or(WriteError::Mismatch("a new shape is put twice"))?;
@@ -238,17 +228,20 @@ impl<'d> Lists<'_, '_, '_, 'd> {
         if left.is_empty() && entered.is_empty() {
             return Ok(());
         }
-        let mut own: HashSet<String> = self.declarations_of(shape)?.into_iter().map(|(p, _)| p).collect();
+        // What moves is the element with the hyperlinks round it: the outermost element of them declares.
+        let outermost = self.scan.links_round(shape).last();
+        let open = outermost.map_or(shape.open, |link| link.open);
+        let mut own: HashSet<String> = self.declarations_of(open)?.into_iter().map(|(p, _)| p).collect();
         let bytes = self.ed.bytes;
-        let unit = bytes.get(shape.open.0..shape.end).unwrap_or_default();
-        let end = shape.open.1.saturating_sub(if shape.close_start == shape.end { 2 } else { 1 });
+        let unit = bytes.get(open.0..self.scan.unit(shape).1).unwrap_or_default();
+        let end = open.1.saturating_sub(if outermost.is_none() && shape.close_start == shape.end { 2 } else { 1 });
         for group in left {
             for (prefix, uri) in self.declared_by(group)? {
                 if prefix.is_empty() {
                     return Err(WriteError::Unsupported(WORDS_NAMESPACES));
                 }
                 if own.insert(prefix.clone()) {
-                    self.ed.splicer.declare(shape.open.0, end, &prefix, &uri);
+                    self.ed.splicer.declare(open.0, end, &prefix, &uri);
                 }
             }
         }
@@ -264,12 +257,12 @@ impl<'d> Lists<'_, '_, '_, 'd> {
         Ok(())
     }
 
-    /// The prefixes the start tag of the element declares, each with its URI.
-    fn declarations_of(&mut self, shape: &ScanShape) -> Result<Vec<(String, String)>, WriteError> {
+    /// The prefixes the start tag `open` declares, each with its URI.
+    fn declarations_of(&mut self, open: (usize, usize)) -> Result<Vec<(String, String)>, WriteError> {
         let bytes = self.ed.bytes;
-        self.ed.work.charge_attribute_bytes(shape.open.1 - shape.open.0)?;
+        self.ed.work.charge_attribute_bytes(open.1.saturating_sub(open.0))?;
         let mut spans: Vec<AttrSpan> = Vec::new();
-        if tag_attributes(bytes, shape.open.0, shape.open.1, &mut spans).is_none() {
+        if tag_attributes(bytes, open.0, open.1, &mut spans).is_none() {
             return Err(WriteError::Mismatch("a start tag the writer cannot read the attributes of"));
         }
         Ok(spans
@@ -322,12 +315,21 @@ impl<'d> Lists<'_, '_, '_, 'd> {
         Err(WriteError::Mismatch("a new group is inside itself"))
     }
 
+    /// The prefixes that the start tag of the group of the file declares, and those the hyperlinks round it do: the innermost declaration of each.
     fn declared_by(&mut self, group: u32) -> Result<Vec<(String, String)>, WriteError> {
         if let Some(held) = self.declared.get(&group) {
             return Ok(held.clone());
         }
-        let shape = *element(self.scan, group)?;
-        let found = self.declarations_of(&shape)?;
+        let scan = self.scan;
+        let shape = element(scan, group)?;
+        let mut found = self.declarations_of(shape.open)?;
+        for link in scan.links_round(shape) {
+            for (prefix, uri) in self.declarations_of(link.open)? {
+                if found.iter().all(|(own, _)| *own != prefix) {
+                    found.push((prefix, uri));
+                }
+            }
+        }
         self.declared.insert(group, found.clone());
         Ok(found)
     }
@@ -370,7 +372,13 @@ impl<'d> Lists<'_, '_, '_, 'd> {
 
 /// Which elements of the page go: those of shapes the model deleted, the faces taken out (`faces`) and what is inside an element that goes, but for the elements that move out of it: the
 /// shapes of the model and the elements it does not hold (`held`'s kept elements) of a group that is taken apart. Index 0 is the page, never gone.
-pub(super) fn gone(scan: &ScanPage, diff: &PageDiff, held: &PageShapes, tree: &Tree, faces: &[FacePlan<'_>]) -> Result<Vec<bool>, WriteError> {
+pub(in crate::write) fn gone(
+    scan: &ScanPage,
+    diff: &PageDiff,
+    held: &PageShapes,
+    tree: &Tree,
+    faces: &[FacePlan<'_>],
+) -> Result<Vec<bool>, WriteError> {
     let homes = tree.homes();
     let mut gone = filled(scan.shapes.len() + 1, false)?;
     for &ord in &diff.deleted {
@@ -408,6 +416,11 @@ pub(super) fn gone(scan: &ScanPage, diff: &PageDiff, held: &PageShapes, tree: &T
         }
     }
     Ok(gone)
+}
+
+/// Puts the elements of the page into the lists the model has: removes what goes, writes the new shapes, moves the elements and writes the faces. `gone` is
+/// [`gone`]'s, `faces` the plan of the groups' figures and `z` whether the page's top-level shapes carry `draw:z-index`.
+pub(in crate::write) fn place<'d>(
     ed: &mut Editor<'_, '_>,
     scan: &'d ScanPage,
     diff: &'d PageDiff,
@@ -418,8 +431,7 @@ pub(super) fn gone(scan: &ScanPage, diff: &PageDiff, held: &PageShapes, tree: &T
 ) -> Result<Placed, WriteError> {
     remove_gone(ed, scan, gone)?;
     let pseudo = scan.shapes.len() + 1;
-    // The places of the top level, which a page with `draw:z-index` numbers its shapes by.
-    let zs: Vec<Option<i64>> = (0..diff.new.len()).map(|k| place_of.get(&k).copied()).collect();
+    let zs = phases::top_level_places(ed, tree, diff, z)?;
     let (texts, wrote) = if diff.new.is_empty() {
         // No new shape: what is left is the glue of connectors of the file, which names the shapes it is glued to and writes the glue points.
         if diff.glue.iter().any(|g| g.to.is_some()) {
@@ -431,8 +443,7 @@ pub(super) fn gone(scan: &ScanPage, diff: &PageDiff, held: &PageShapes, tree: &T
     };
     renumber_levels(ed, scan, tree, z)?;
 
-    // The elements that stay in the lists the tree does not hold, in file order: a kept wrapper's, and the lists of groups that are gone.
-    let mut children: Vec<Vec<u32>> = filled(pseudo + diff.new.len(), Vec::new())?;
+    let (children, file_kids, homes) = phases::staying_lists(scan, tree, gone, diff.new.len())?;
     let stays = |ord: u32| !gone.get(ord as usize).copied().unwrap_or(false);
     let mut new_homes: HashMap<usize, ListAt> = HashMap::new();
     for (at, items) in &tree.lists {
@@ -506,23 +517,24 @@ fn remove_gone(ed: &mut Editor<'_, '_>, scan: &ScanPage, gone: &[bool]) -> Resul
             continue;
         }
         let inside = out_of.get(&ord).map_or(&[][..], Vec::as_slice);
+        let unit = scan.unit(shape);
         if inside.is_empty() {
-            ed.splicer.remove(shape.lead, shape.end);
+            ed.splicer.remove(unit.0, unit.1);
         } else {
-            ed.splicer.drop_unit((shape.lead, shape.end));
+            ed.splicer.drop_unit(unit);
         }
         if ed.book.is_some() {
-            let mut from = shape.lead;
+            let mut from = unit.0;
             for &member in inside {
                 let (lead, end) =
-                    scan.shape(member).map(|s| (s.lead, s.end)).ok_or(WriteError::Mismatch("a shape of the model has no element in the part"))?;
+                    scan.shape(member).map(|s| scan.unit(s)).ok_or(WriteError::Mismatch("a shape of the model has no element in the part"))?;
                 if let Some(book) = ed.book.as_mut() {
                     book.unit_removed(from, lead, ed.work);
                 }
                 from = end;
             }
             if let Some(book) = ed.book.as_mut() {
-                book.unit_removed(from, shape.end, ed.work);
+                book.unit_removed(from, unit.1, ed.work);
             }
         }
     }
@@ -545,7 +557,7 @@ fn renumber_levels(ed: &mut Editor<'_, '_>, scan: &ScanPage, tree: &Tree, z: boo
             if *at == ListAt::Page && z {
                 let place = i64::try_from(i).unwrap_or(i64::MAX);
                 let tag = TagEdit::new(ed.bytes, shape.open, shape.scope, ed.work)?;
-                let held = tag.find(&mut ed.scopes, Ns::Draw, "z-index", ed.work).and_then(|a| crate::read::units::integer(&tag.text(a)));
+                let held = tag.find(&mut ed.scopes, Ns::Draw, "z-index", ed.work).and_then(|a| crate::read::values::units::integer(&tag.text(a)));
                 if held != Some(place) {
                     ed.set_z(shape, place)?;
                 }
@@ -563,6 +575,4 @@ fn renumber_levels(ed: &mut Editor<'_, '_>, scan: &ScanPage, tree: &Tree, z: boo
 
 fn element(scan: &ScanPage, ord: u32) -> Result<&ScanShape, WriteError> {
     scan.shape(ord).ok_or(WriteError::Mismatch("a shape of the model has no element in the part"))
-}
-
 }

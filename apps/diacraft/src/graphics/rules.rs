@@ -1,8 +1,15 @@
+//! How a try chooses among the adapters (`fallback::Rung::rules`).
+
+use super::{GraphicsEnv, System};
+
 /// How a try chooses among the adapters (`fallback::Rung::rules`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Rules {
     /// Only the adapters that run on the processor (wgpu's fallback adapter: WARP on Windows, llvmpipe or lavapipe on Linux).
     pub software_only: bool,
+    /// Whether each adapter must pass the probe ([`probe`](crate::graphics::probe)) before the window draws on it. Without it the first adapter of the order is taken as it is.
+    pub probe: bool,
+    /// Whether DirectX 12 comes before Vulkan for the same kind of GPU ([`adapter_order`](crate::graphics::adapter_order)): on Windows, unless the person named a back end.
     pub dx12_first: bool,
 }
 

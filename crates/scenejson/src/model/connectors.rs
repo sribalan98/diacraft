@@ -1,21 +1,54 @@
 //! Native saved routes and point glue. Import never invokes a router.
-use super::cells::{formula, put};
+use super::{
+    cells::{formula, put},
+    price::{CONNECT, ROW, SECTION, SHAPE},
+};
 use crate::{
     ImportError,
     geom::{PageTransform, Point, source_point},
-    scene::{Element, Scene, memory},
+    scene::{Binding, Element, Scene, memory},
     setting::Setting,
     tables,
     work::Budget,
 };
 use diacraft_doc::{Connect, Links, Row, Section, Shape, Sheet};
 use std::{collections::BTreeMap, sync::Arc};
+struct Positions<'a> {
+    ids: BTreeMap<&'a str, usize>,
+    positions: BTreeMap<usize, usize>,
+}
+struct Attach<'a, 'b> {
+    scene: &'a Scene,
+    shapes: &'a mut [Shape],
+    ids: BTreeMap<&'a str, usize>,
+    positions: BTreeMap<usize, usize>,
+    rows: BTreeMap<(usize, u64, u64), u32>,
+    b: &'a mut Budget<'b>,
+}
+impl Attach<'_, '_> {
+    fn attach_end(&mut self, source: usize, e: &Element, binding: &Binding, begin: bool) -> Result<Option<Connect>, ImportError> {
+        self.b.charge(1, 0)?;
+        let from = self.positions.get(&source).copied().ok_or_else(ImportError::malformed)?;
+        let target = self.ids.get(binding.target.as_str()).copied().and_then(|i| self.positions.get(&i).copied().map(|at| (i, at)));
+        let Some((target_source, target_at)) = target else {
+            self.b.note("binding_unresolved", &e.id)?;
+            return Ok(None);
+        };
+        let target_element = self.scene.elements.get(target_source).ok_or_else(ImportError::malformed)?;
+        if target_element.degenerate || !matches!(target_element.kind.as_str(), "rectangle" | "ellipse" | "diamond" | "text" | "image") {
+            self.b.note("binding_unresolved", &e.id)?;
+            return Ok(None);
+        }
+        let names = if begin { ("BeginX", "BeginY") } else { ("EndX", "EndY") };
+        let from_shape = self.shapes.get(from).ok_or_else(ImportError::malformed)?;
+        let p = Point { x: number(&from_shape.sheet, names.0)?, y: number(&from_shape.sheet, names.1)? };
+        let target_shape = self.shapes.get(target_at).ok_or_else(ImportError::malformed)?;
         let sheet = &target_shape.sheet;
         let w = number(sheet, "Width")?;
         let h = number(sheet, "Height")?;
         if w <= 0. || h <= 0. {
-                b.note("binding_unresolved", &e.id)?;
-                continue;
+            self.b.note("binding_unresolved", &e.id)?;
+            return Ok(None);
         }
         let (sin, cos) = number(sheet, "Angle")?.sin_cos();
         let dx = p.x - number(sheet, "PinX")?;
@@ -25,22 +58,20 @@ use std::{collections::BTreeMap, sync::Arc};
         let u = x / w;
         let v = y / h;
         if !u.is_finite() || !v.is_finite() {
-                b.note("binding_unresolved", &e.id)?;
-                continue;
-            }
-            let key = (target_at, x.to_bits(), y.to_bits());
-            b.charge(1, 128)?;
-            let ix = if let Some(ix) = rows.get(&key) {
-                *ix
-            } else {
-                let target = shapes.get_mut(target_at).ok_or_else(ImportError::malformed)?;
+            self.b.note("binding_unresolved", &e.id)?;
+            return Ok(None);
+        }
+        let ix = self.connection_row(target_at, (x, y), (u, v))?;
+        let target_id = self.shapes.get(target_at).ok_or_else(ImportError::malformed)?.id;
+        let from_shape = self.shapes.get_mut(from).ok_or_else(ImportError::malformed)?;
         let from_id = from_shape.id;
         let sheet = Arc::make_mut(&mut from_shape.sheet);
         let row_number = u64::from(ix) + 1;
         let glue = format!("PAR(PNT(Sheet.{target_id}!Connections.X{row_number},Sheet.{target_id}!Connections.Y{row_number}))");
-            formula(&mut sheet.cells, names.0, &glue, p.x, b)?;
-            formula(&mut sheet.cells, names.1, &glue, p.y, b)?;
-            b.model(1024)?;
+        formula(&mut sheet.cells, names.0, &glue, p.x, self.b)?;
+        formula(&mut sheet.cells, names.1, &glue, p.y, self.b)?;
+        self.b.model(CONNECT)?;
+        Ok(Some(Connect {
             from_sheet: from_id,
             from_cell: Some(Arc::from(names.0)),
             from_part: Some(if begin { 9 } else { 12 }),
@@ -48,13 +79,21 @@ use std::{collections::BTreeMap, sync::Arc};
             to_cell: Some(Arc::from(format!("Connections.X{row_number}"))),
             to_part: Some(100u32.checked_add(ix).ok_or_else(ImportError::limit)?),
             ..Default::default()
-            });
-            b.note("binding_approximated", &e.id)?;
+        }))
+    }
+
+    fn connection_row(&mut self, target_at: usize, (x, y): (f64, f64), (u, v): (f64, f64)) -> Result<u32, ImportError> {
+        let key = (target_at, x.to_bits(), y.to_bits());
+        self.b.charge(1, 128)?;
+        let ix = if let Some(ix) = self.rows.get(&key) {
+            *ix
+        } else {
+            let target = self.shapes.get_mut(target_at).ok_or_else(ImportError::malformed)?;
             let sheet = Arc::make_mut(&mut target.sheet);
             let section = if let Some(at) = sheet.sections.iter().position(|s| s.name.as_str() == "Connection") {
                 at
             } else {
-                    b.model(2048)?;
+                self.b.model(SECTION)?;
                 sheet.push_section(Arc::new(Section::new("Connection", None)));
                 sheet.sections.len().checked_sub(1).ok_or_else(ImportError::malformed)?
             };
@@ -63,24 +102,25 @@ use std::{collections::BTreeMap, sync::Arc};
                 return Err(ImportError::limit());
             }
             let ix = u32::try_from(section.rows.len()).map_err(|_| ImportError::limit())?;
-                b.model(2048)?;
-                let mut row = Row { ix: Some(ix), ..Default::default() };
-                formula(&mut row.cells, "X", &format!("Width*{u:.17}"), x, b)?;
-                formula(&mut row.cells, "Y", &format!("Height*{v:.17}"), y, b)?;
-                for name in ["DirX", "DirY", "Type"] {
-                    put(&mut row.cells, name, 0., None, b)?;
-                }
-                section.rows.push(Arc::new(row));
-                rows.insert(key, ix);
-                ix
-            };
-            let target_id = shapes.get(target_at).ok_or_else(ImportError::malformed)?.id;
-            let from_shape = shapes.get_mut(from).ok_or_else(ImportError::malformed)?;
+            self.b.model(ROW)?;
+            let mut row = Row { ix: Some(ix), ..Default::default() };
+            formula(&mut row.cells, "X", &format!("Width*{u:.17}"), x, self.b)?;
+            formula(&mut row.cells, "Y", &format!("Height*{v:.17}"), y, self.b)?;
+            for name in ["DirX", "DirY", "Type"] {
+                put(&mut row.cells, name, 0., None, self.b)?;
+            }
+            section.rows.push(Arc::new(row));
+            self.rows.insert(key, ix);
+            ix
+        };
+        Ok(ix)
+    }
+}
 pub(super) fn is_linear(e: &Element) -> bool {
     matches!(e.kind.as_str(), "line" | "arrow")
 }
 pub(super) fn build(e: &Element, id: u32, place: &PageTransform, b: &mut Budget<'_>) -> Result<Shape, ImportError> {
-    b.model(8192)?;
+    b.model(SHAPE)?;
     let mut points = Vec::new();
     b.charge(1, u64::try_from(e.points.len().max(2)).map_err(|_| ImportError::limit())?.checked_mul(32).ok_or_else(ImportError::limit)?)?;
     points.try_reserve(e.points.len().max(2)).map_err(|_| memory())?;
@@ -111,16 +151,21 @@ pub(super) fn build(e: &Element, id: u32, place: &PageTransform, b: &mut Budget<
         formula(&mut sheet.cells, name, source, n, b)?;
     }
     put(&mut sheet.cells, "Height", 0., Some("IN"), b)?;
+    sheet.push_section(Arc::new(geometry(&points, begin, sin, cos, b)?));
+    super::styles::apply(&mut sheet, e, b)?;
+    end_cells(e, &mut sheet, b)?;
     let mut shape = Shape::new(id);
     shape.kind = diacraft_doc::ShapeType::Shape;
     shape.sheet = Arc::new(sheet);
     Ok(shape)
+}
+fn geometry(points: &[Point], begin: Point, sin: f64, cos: f64, b: &mut Budget<'_>) -> Result<Section, ImportError> {
     let mut geometry = Section::new("Geometry", Some(0));
-    b.model(2048)?;
+    b.model(SECTION)?;
     put(&mut geometry.cells, "NoFill", 1., None, b)?;
     let last = points.len().saturating_sub(1);
     for (at, p) in points.iter().enumerate() {
-        b.model(2048)?;
+        b.model(ROW)?;
         let mut row = Row {
             ix: Some(u32::try_from(at).map_err(|_| ImportError::limit())?.checked_add(1).ok_or_else(ImportError::limit)?),
             row_type: Some(Arc::from(if at == 0 { "MoveTo" } else { "LineTo" })),
@@ -138,8 +183,9 @@ pub(super) fn build(e: &Element, id: u32, place: &PageTransform, b: &mut Budget<
         put(&mut row.cells, "Y", y, Some("IN"), b)?;
         geometry.rows.push(Arc::new(row));
     }
-    sheet.push_section(Arc::new(geometry));
-    super::styles::apply(&mut sheet, e, b)?;
+    Ok(geometry)
+}
+fn end_cells(e: &Element, sheet: &mut Sheet, b: &mut Budget<'_>) -> Result<(), ImportError> {
     // A route is open, regardless of the appearance metadata on it.
     if let Some(g) = sheet.sections.iter_mut().find(|g| g.name.as_str() == "Geometry") {
         put(&mut Arc::make_mut(g).cells, "NoFill", 1., None, b)?;
@@ -157,12 +203,13 @@ pub(super) fn build(e: &Element, id: u32, place: &PageTransform, b: &mut Budget<
     } else if !matches!(e.roundness, Setting::Missing | Setting::Null) {
         b.note("style_defaulted", &e.id)?;
     }
-    b.model(4096)?;
+    b.model(SECTION + ROW)?;
     let mut user = Section::new("User", None);
     let mut row = Row { name: Some(Arc::from("DiaCraftRoute")), ..Default::default() };
     put(&mut row.cells, "Value", 1., None, b)?;
     user.rows.push(Arc::new(row));
     sheet.push_section(Arc::new(user));
+    Ok(())
 }
 fn arrow(value: &Setting, default: f64, e: &Element, b: &mut Budget<'_>) -> Result<f64, ImportError> {
     Ok(match value {
@@ -186,6 +233,7 @@ fn arrow(value: &Setting, default: f64, e: &Element, b: &mut Budget<'_>) -> Resu
         }
     })
 }
+fn positions<'a>(scene: &'a Scene, b: &mut Budget<'_>) -> Result<Positions<'a>, ImportError> {
     let mut ids = BTreeMap::new();
     let mut positions = BTreeMap::new();
     let mut at = 0usize;
@@ -197,9 +245,12 @@ fn arrow(value: &Setting, default: f64, e: &Element, b: &mut Budget<'_>) -> Resu
             at = at.checked_add(1).ok_or_else(ImportError::limit)?;
         }
     }
-    let mut rows = BTreeMap::new();
+    Ok(Positions { ids, positions })
+}
 /// Add connection rows after all leaf shapes exist, so later targets resolve identically.
 pub(super) fn attach(scene: &Scene, shapes: &mut [Shape], b: &mut Budget<'_>) -> Result<Vec<Connect>, ImportError> {
+    let Positions { ids, positions } = positions(scene, b)?;
+    let mut state = Attach { scene, shapes, ids, positions, rows: BTreeMap::new(), b };
     let mut connects = Vec::new();
     // Only an arrow binds: the source editor drops the bindings of a `line`.
     for (source, e) in scene.elements.iter().enumerate().filter(|(_, e)| !e.deleted && e.kind == "arrow") {
@@ -207,24 +258,11 @@ pub(super) fn attach(scene: &Scene, shapes: &mut [Shape], b: &mut Budget<'_>) ->
             let Some(binding) = binding else {
                 continue;
             };
-            b.charge(1, 0)?;
-            let from = positions.get(&source).copied().ok_or_else(ImportError::malformed)?;
-            let target = ids.get(binding.target.as_str()).copied().and_then(|i| positions.get(&i).copied().map(|at| (i, at)));
-            let Some((target_source, target_at)) = target else {
-                b.note("binding_unresolved", &e.id)?;
-                continue;
-            };
-            let target_element = scene.elements.get(target_source).ok_or_else(ImportError::malformed)?;
-            if target_element.degenerate || !matches!(target_element.kind.as_str(), "rectangle" | "ellipse" | "diamond" | "text" | "image") {
-                b.note("binding_unresolved", &e.id)?;
-                continue;
-            }
-            let names = if begin { ("BeginX", "BeginY") } else { ("EndX", "EndY") };
-            let from_shape = shapes.get(from).ok_or_else(ImportError::malformed)?;
-            let p = Point { x: number(&from_shape.sheet, names.0)?, y: number(&from_shape.sheet, names.1)? };
-            let target_shape = shapes.get(target_at).ok_or_else(ImportError::malformed)?;
+            if let Some(connect) = state.attach_end(source, e, binding, begin)? {
                 connects.try_reserve(1).map_err(|_| memory())?;
-            connects.push(Connect {
+                connects.push(connect);
+                state.b.note("binding_approximated", &e.id)?;
+            }
         }
     }
     Ok(connects)
@@ -234,9 +272,5 @@ fn number(sheet: &Sheet, name: &str) -> Result<f64, ImportError> {
 }
 
 #[cfg(test)]
-mod allocation_tests {
-    #![allow(clippy::unwrap_used, clippy::panic)]
-            let e: Element = serde_json::from_value(
-                serde_json::json!({"id":"line","type":"line","x":0,"y":0,"width":96,"height":96,"points":vec![[0.,0.];count]}),
-            )
-}
+#[path = "../../../../unit-tests/crates/scenejson/src/model/connectors/tests.rs"]
+mod tests;

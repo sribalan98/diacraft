@@ -1,9 +1,16 @@
+//! A segment measured and found long enough to sketch.
+
+use kurbo::{CubicBez, ParamCurve, ParamCurveArclen, ParamCurveDeriv, Point, Vec2};
+
+/// A segment measured and found long enough to sketch.
+pub(super) enum Measured {
     Line { from: Point, to: Point, length: f64 },
     Curve { curve: CubicBez, length: f64, accuracy: f64 },
 }
 
 impl Measured {
     /// The point at `along` the segment's length and the way the segment runs there, a unit long.
+    pub(super) fn at(&self, along: f64) -> (Point, Vec2) {
         match *self {
             Measured::Line { from, to, length } => (from.lerp(to, along / length), (to - from) / length),
             Measured::Curve { curve, accuracy, .. } => {
@@ -14,6 +21,7 @@ impl Measured {
     }
 
     /// The way the segment leaves its start and comes into its end, each a unit long.
+    pub(super) fn end_tangents(&self) -> (Vec2, Vec2) {
         match *self {
             Measured::Line { from, to, length } => ((to - from) / length, (to - from) / length),
             Measured::Curve { curve: c, .. } => (

@@ -1,18 +1,13 @@
-//! **The lists a classifier's drop fills, and the handle that sets its width**,
+//! The lists a classifier's drop fills, and the handle that sets its width,
 //! on the pattern (`hooks::wireframe_lists`).
 //!
-//! A drop of Class, Interface or Enumeration, by a person or a program, drops a Member, a Separator and a Member of this stencil, stacks them under the header of the new classifier, makes each as wide
-//! as its inside, ties them to it as its list members (`draw::container::fill_list`) and lays the list out (`draw::container::lay_out_classifier`), all in the drop's one undo step. The places are worked
-//! out here as well, so that a drop is right whatever the layout finds to do. No note is added to the drop's answer.
-//!
-//! **Crow's Foot's Entity and Entity With Attributes** are filled the same way: a Primary Key
-//! Attribute, a Primary Key Separator and two Attributes. An attribute's height follows its place (`User.ItemIndex`), so their ties are written and worked out before their heights are read.
-//!
-//! **UML Sequence's Alternative fragment** is filled with two Interaction operands.
-//!
-//! The **Resize List handle** (`Row_1`) is the one way to set a classifier's width (its locks stop the sizing handles): a drag writes the group's `Width`, from 25 mm (or `User.WidthMin` plus
-//! both margins while `User.Test` is on) to 2540 mm, and keeps the left edge where it was ([`control_drag_writes`], census answer). The items take the new width by the list's layout.
-//! The Alternative fragment's "Resize list" handle does the same (M8).
+//! A drop of Class, Interface or Enumeration, by a person or a program, drops a Member, a Separator and a Member, stacks them under the new
+//! classifier's header, makes each as wide as its inside, ties them to it as its list members (`draw::container::fill_list`) and lays the list out
+//! (`draw::container::lay_out_classifier`), all in the drop's one undo step; the places are worked out here too, so a drop is right whatever the
+//! layout does, and no note is added to the drop's answer. Crow's Foot's Entity and Entity With Attributes are filled the same way,
+//! and UML Sequence's Alternative fragment with two Interaction operands.
+//! The Resize List handle (`Row_1`) is the one way to set a classifier's width
+//! ([`control_drag_writes`]).
 
 use diacraft_doc::{CellAddr, Document, Owner, Resolver, RowKey, SheetRef};
 use serde_json::{Value, json};
@@ -43,12 +38,16 @@ const LISTS: [Filled; 6] = [
 ];
 
 /// The hidden masters whose id drops a list master: Entity with Keys drops an Entity, which makes its items.
+#[cfg_attr(
+    not(any(test, feature = "test-support")),
+    expect(dead_code, reason = "read by `fills_on_drop`, which a test that counts a drop's shapes reads through `test-support`")
+)]
 const FOLDED: [&str; 1] = ["crows-foot.entity-with-keys"];
 
 /// The control row of the Resize List handle (M8).
 const HANDLE: &str = "Row_1";
 
-/// The narrowest and the widest a drag may make a classifier while `User.Test` is FALSE, in millimetres on the master's paper (census answer).
+/// The narrowest and the widest a drag may make a classifier while `User.Test` is FALSE, in millimetres on the master's paper.
 const FLOOR_MM: f64 = 25.0;
 const CEILING_MM: f64 = 2540.0;
 
@@ -89,11 +88,16 @@ fn filled(id: &str) -> Option<&'static Filled> {
 }
 
 /// Whether a drop of the built-in master `id` makes more shapes than its own (a test that counts the shapes of one drop passes them over), and whether its handle is the Resize List handle.
+#[cfg_attr(
+    not(any(test, feature = "test-support")),
+    expect(dead_code, reason = "a test that counts a drop's shapes reads it through the hook registry and `test-support`")
+)]
 pub(super) fn fills_on_drop(id: &str) -> bool {
     filled(id).is_some() || FOLDED.contains(&id)
 }
 
-/// Whether the master `id` has the Resize List handle's law ([`control_drag_writes`]): the lists a drop fills, not the hidden masters folded into one.
+/// Whether the master `id` has the Resize List handle's law ([`control_drag_writes`]): the lists a drop fills, not the hidden masters folded into
+/// one. The Alternative fragment's "Resize list" handle is one of them (M8).
 pub(super) fn resizes_by_handle(id: &str) -> bool {
     filled(id).is_some()
 }
@@ -110,6 +114,7 @@ fn finite(n: f64) -> f64 {
 
 /// After the drop of the master `master` as the shape `id` of `page`: the items of a classifier, for any other master nothing. `above` is the greatest `ID` of the page, which the new items' are above.
 /// The items join the active layers as every new shape does. → the items made, in list order.
+#[expect(clippy::cast_precision_loss, reason = "a filled list holds at most four items, exact in f64")]
 pub(super) fn on_drop(doc: &mut Document, page: u32, id: u32, master: &str, above: u32) -> Result<Vec<u32>, Problem> {
     let Some(filled) = filled(master) else { return Ok(Vec::new()) };
     let masters = builtin_stencil(filled.stencil).map(|s| s.masters()).unwrap_or_default();
@@ -229,7 +234,7 @@ fn local_pin_after(doc: &Document, page: u32, id: u32, sheet: &SheetRef, new: f6
 
 /// The writes of a drag of the Resize List handle `row` of the classifier `id` of `page` by `delta` (the local distance asked), as one `sheet.set_cells` request; `None` leaves any other row, and any
 /// other master, to the generic rule. The width becomes the handle's distance from the left edge, held from 25 mm (or `User.WidthMin` plus both margins while `User.Test` is on) to
-/// 2540 mm, and the left edge stays where it is (census answer). The writes are forced past the list's own size locks, which stop a person's resize and not the handle's.
+/// 2540 mm, and the left edge stays where it is. The writes are forced past the list's own size locks, which stop a person's resize and not the handle's.
 pub(super) fn control_drag_writes(spec: &MasterSpec, doc: &Document, page: u32, id: u32, row: &str, delta: (f64, f64)) -> Option<Value> {
     if !(resizes_by_handle(spec.id) && row.eq_ignore_ascii_case(HANDLE)) {
         return None;
@@ -240,7 +245,7 @@ pub(super) fn control_drag_writes(spec: &MasterSpec, doc: &Document, page: u32, 
     let read = Reader::new(doc);
     let (width, pin_x, pin_y) = (read.number(&sheet, "Width"), read.number(&sheet, "PinX"), read.number(&sheet, "PinY"));
     let wanted = read.addr_number(&sheet, &handle_x) + delta.0;
-    // Census answer: the handle's `BOUND` holds 25 mm to 2540 mm while `User.Test` is FALSE, and `User.WidthMin` plus both margins to 2540 mm while it is TRUE. The two ends
+    // The handle's `BOUND` holds 25 mm to 2540 mm while `User.Test` is FALSE, and `User.WidthMin` plus both margins to 2540 mm while it is TRUE. The two ends
     // are paper lengths and follow the shape's drop factor; a `User.Test` that reads none or no number is FALSE.
     let scale = read.number(&sheet, "DropOnPageScale");
     let scale = if scale.is_finite() && scale > 0.0 { scale } else { 1.0 };

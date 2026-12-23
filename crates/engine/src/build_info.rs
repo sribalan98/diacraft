@@ -1,27 +1,25 @@
 //! What the build says of itself: the build line and the year of the commit it was made from.
 //!
-//! The engine does not find these out. **Each application takes them at build time, in a `build.rs` of its own** (`apps/diacraft/build_info.rs`: `git describe` and the workspace
-//! version, which make the build line, the commit's date, or the variables `DIACRAFT_BUILD_GIT` and `DIACRAFT_BUILD_YEAR` for a tree with no `.git`), and hands them over once at its start
-//! ([`set`]). So the engine, which is the layer under every application, is not recompiled when a commit changes (a commit would otherwise
-//! rebuild it and everything above it), and nothing here runs git or reads the clock.
-//!
-//! They are for people: the About panel and the start-up splash of the window (`diacraft-ui-egui`), which show the line under the version, and the answer of `app.version`, which the
-//! command line and the MCP server pass on. **The build line follows the version** (the plain `0.2.0` for a build of the tag `v0.2.0`, `0.2.0-dev+aab1664d` for a build made before that
-//! tag exists, where `git describe` would say `v0.1.0-1555-gaab1664d`: `apps/diacraft/build_info.rs`, `identify`). Until an application sets them, the line reads `unknown` and the year
-//! [`LAST_RESORT_YEAR`].
+//! The engine does not find these out. **Each application takes them at build time, in a `build.rs` of its own** (`apps/diacraft/build_info.rs`), and
+//! hands them over once at its start ([`set`]), so nothing here runs git or reads the clock and the engine is not rebuilt when a commit changes. They
+//! are for people: the window's About panel and start-up splash and the answer of `app.version`. Until an application sets them, the line reads
+//! `unknown` and the year [`LAST_RESORT_YEAR`]. `docs/architecture.md`, "The start-up splash and the build line", says how the line follows the
+//! version.
 
 use std::sync::OnceLock;
 
 use crate::text::shown;
 
 /// What the build line reads when no application has said: a tree built with no `.git` and no `DIACRAFT_BUILD_GIT`.
-pub const UNKNOWN_GIT: &str = "unknown";
+const UNKNOWN_GIT: &str = "unknown";
 
 /// The year of last resort, when there is no commit date, no `DIACRAFT_BUILD_YEAR` and no `SOURCE_DATE_EPOCH`: the year of the first public work.
 pub const LAST_RESORT_YEAR: &str = "2026";
 
 /// The most characters of either text. A line such as `v0.1.0-766-g106427ea-dirty` is 26 and `0.2.0-dev+aab1664d.dirty` is 24; the build script refuses anything longer than 48.
 const MAX_CHARS: usize = 64;
+
+static BUILD: OnceLock<BuildInfo> = OnceLock::new();
 
 /// The build line and the year of the build.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -51,8 +49,6 @@ impl Default for BuildInfo {
     }
 }
 
-static BUILD: OnceLock<BuildInfo> = OnceLock::new();
-
 /// Tells the engine what this build is. **The first call wins**: the build does not change while the process runs. → whether this call set it.
 pub fn set(info: BuildInfo) -> bool {
     BUILD.set(info).is_ok()
@@ -64,5 +60,5 @@ pub fn get() -> BuildInfo {
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../unit-tests/crates/engine/src/build_info/tests.rs"]
+mod tests;

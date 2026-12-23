@@ -15,6 +15,7 @@ const NAMES: [(&str, Compass); 10] = [
     ("c", Compass::Any),
     ("_", Compass::Any),
 ];
+
 /// A compass point of a node's box.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Compass {
@@ -52,7 +53,6 @@ impl Port {
     }
 }
 
-
 /// `name` when it is the name of a compass point.
 pub(crate) fn compass_name(name: &str) -> Option<&'static str> {
     NAMES.iter().find(|(known, _)| *known == name).map(|(known, _)| *known)
@@ -68,4 +68,5 @@ pub(crate) fn spot<'a>(first: &'a str, second: Option<&str>, own: &[&str]) -> Sp
 }
 
 #[cfg(test)]
+#[path = "../../../unit-tests/crates/dot/src/port/tests.rs"]
 mod tests;

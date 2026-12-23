@@ -1,15 +1,49 @@
+//! What the reader keeps of the package and of the document's own parts, as data in the model (`docs/diacraft-format.md` 3.15). A `.diacraft` file
+//! keeps no original, so **whatever the model does not hold here is lost the day a drawing opened from an `.odg` is saved as one**. It is held as the
+//! file had it when it was read, and follows the file where a model writer needs it (`package/data.rs`).
+//!
+//! The font faces are one `FaceName` for each distinct `style:font-face` of the two parts, `styles.xml` first, each declaration held exactly, at most
+//! `MAX_FACES` (one past it refuses the drawing). `meta.xml` gives the title, `DocProps`, a [`CustomProp`] for each `meta:user-defined` and the nodes
+//! kept whole ([`meta()`]); `settings.xml` is held whole ([`settings`]); the roots' attributes are held by the entry's name, the manifest's rows on
+//! their parts or by the name they give ([`keep_manifest_rows`]), and every entry the model reads as nothing else is a [`Part`] whose bytes are
+//! shared with the package ([`odf_role_of`], the rule of every crate). **Cost**: every value is charged to the read's items before it is made ([`charge`]); an entry's bytes go to
+//! the media budget by the package before it is inflated ([`Package::read_kept`]) and again here.
+mod faces;
+mod field;
+mod held;
+mod meta;
+
+use std::collections::HashSet;
 use std::mem::size_of;
 use std::sync::Arc;
 
 use diacraft_container::xml::{El, Node};
+use diacraft_doc::{CustomProp, Document, Format, MAX_PARTS, Part, RawAttrs, RawElement, RawNode, odf_role_of};
+use diacraft_sheetxml::passthrough::raw_element;
+
+use crate::error::OdgError;
+use crate::package::{MANIFEST_PATH, MIMETYPE_PATH, Manifest, Package};
+use crate::read::cost::{held, priced, slot};
+use crate::read::elements::shapes::element_cost;
+use crate::read::values::names::{Attrs, Names, Ns};
+use crate::read::{ITEM_BYTES, Reader, cost};
+pub(crate) use faces::{Faces, face};
+use field::Field;
+pub(crate) use held::Held;
+pub(crate) use meta::Meta;
 
 /// The counts in front of what an `Arc` holds.
 const ARC: usize = 16;
 
+/// Items a user-defined property costs beside the bytes of its strings: the [`CustomProp`] in the document's list of them, which grows by doubling, and the three
+/// allocations of its text, by the law of the memory tests a quarter above ([`crate::read::cost::priced`]). Counted on 2026-11-22, a property kept
+/// 216 bytes in 3 allocations, for which the law asks 315 (3 items were too few).
 const CUSTOM: usize = priced(slot(size_of::<CustomProp>()) + 3 * held(ARC));
 
 /// Items a package entry costs beside the bytes of its names: the [`Part`] behind its pointer, the list of relationships it points to (none, which is an allocation of its
 /// own), its place in the list of parts and the three allocations of its name, its media type and its bytes, by the law of the memory tests a quarter above
+/// ([`crate::read::cost::priced`]). Counted on 2026-11-22, an entry kept 253 bytes in 5 allocations, for which the law asks 405 (4 items and its
+/// bytes were too few).
 const PART: usize =
     priced(held(ARC + size_of::<Part>()) + held(ARC + size_of::<Vec<diacraft_doc::Rel>>()) + slot(size_of::<Arc<Part>>()) + 3 * held(ARC));
 
@@ -18,6 +52,7 @@ const ENTRY: usize = (size_of::<(Arc<str>, RawAttrs)>() + ARC + size_of::<usize>
 
 /// Charges the read `items` and `bytes` of the model's memory, in whole items, before what they pay for is made.
 fn charge(r: &mut Reader<'_>, items: usize, bytes: usize) -> Result<(), OdgError> {
+    r.take_items(items.saturating_add(cost::text(bytes).div_ceil(ITEM_BYTES)))
 }
 
 /// What attributes `(name, value)` cost: two items a pair, and the bytes of both strings.
@@ -31,11 +66,18 @@ fn raw_attrs(pairs: &[(String, String)]) -> RawAttrs {
     RawAttrs::from_pairs(pairs.iter().map(|(k, v)| (k.as_str(), v.as_str())))
 }
 
-// ---- the font faces --------------------------------------------------------------------------------------------------------------------
-
+// ---- meta.xml --------------------------------------------------------------------------------------------------------------------------
 
 /// Whether `node` is white space between elements, which is the file's layout and no content.
 fn is_layout(node: &Node) -> bool {
+    matches!(node, Node::Text(t) if diacraft_sheetxml::passthrough::is_blank(t))
+}
+
+/// Reads `meta.xml`'s tree into [`Meta`], or says it is not of the shape the fields can hold (`None`: the part is kept as bytes): past the cap of a
+/// small part, an `office:meta` of attributes of its own, or a root child that is not `office:meta`. The tree's root is `office:document-meta` (the
+/// caller has read its generator, which refuses any other root). A field is typed only while it is a plain text element with no attribute and the
+/// first of its name; every other node (the generator, the statistics, a second title, a comment) is kept whole, with the number of typed fields
+/// before it, so no byte of a field is lost. Each value is charged before it is made.
 pub(crate) fn meta(r: &mut Reader<'_>, tree: &El) -> Result<Option<Meta>, OdgError> {
     // The shape: one `office:meta` and nothing else but layout under the root, and nothing on `office:meta` itself that a field would lose.
     let mut names = Names::default();
@@ -82,6 +124,7 @@ fn meta_fields<'t>(r: &mut Reader<'_>, names: &mut Names<'t>, holder: &'t El) ->
             continue;
         }
         let Node::El(child) = node else {
+            meta_kept_node(r, &mut out, typed, node)?;
             continue;
         };
         r.saw_element();
@@ -89,13 +132,43 @@ fn meta_fields<'t>(r: &mut Reader<'_>, names: &mut Names<'t>, holder: &'t El) ->
         let (ns, local) = names.element(child);
         let attrs = names.attrs(child);
         r.saw_attrs(child.attrs.len());
+        let done = if let Some(field) = Field::of(ns, local) {
+            meta_typed(r, &mut out, &mut seen, field, child)?
+        } else if ns == Ns::Meta && local == "user-defined" && child.children.iter().all(|n| matches!(n, Node::Text(_) | Node::CData(_))) {
+            if meta_summary(r, child, &attrs, &mut out, &mut typed)? {
+                names.leave(mark);
+                continue;
+            }
+            meta_custom(r, child, &attrs, &mut out)?
+        } else {
+            false
+        };
         if done {
             typed = typed.saturating_add(1);
         } else {
             // Kept whole, tied to the number of typed fields before it.
+            meta_kept_element(r, &mut out, typed, child)?;
+        }
+        names.leave(mark);
+    }
+    Ok(out)
+}
+
+/// A typed field of `meta.xml`, when its slot is still free and it is plain text.
+fn meta_typed(r: &mut Reader<'_>, out: &mut Meta, seen: &mut [bool; Field::COUNT], field: Field, child: &El) -> Result<bool, OdgError> {
+    let Some(slot) = seen.get_mut(field.slot()) else { return Ok(false) };
+    if *slot {
+        return Ok(false);
+    }
+    let Some(text) = child.plain_text().filter(|t| !t.is_empty()) else { return Ok(false) };
     charge(r, ENTRY, text.len())?;
     *slot = true;
     out.set(field, &text);
+    Ok(true)
+}
+
+/// A summary property of DiaCraft's own among the user-defined ones.
+fn meta_summary(r: &mut Reader<'_>, child: &El, attrs: &Attrs<'_>, out: &mut Meta, typed: &mut u32) -> Result<bool, OdgError> {
     if let Some(slot) = attrs
         .iter()
         .find(|attr| attr.ns == Ns::Diacraft && attr.local == "summary-property")
@@ -116,8 +189,19 @@ fn meta_fields<'t>(r: &mut Reader<'_>, names: &mut Names<'t>, holder: &'t El) ->
         let text = child.text();
         charge(r, ENTRY, text.len())?;
         *slot = Some(Arc::from(text));
+        *typed = typed.saturating_add(1);
+        return Ok(true);
+    }
+    Ok(false)
+}
+
+/// A user-defined property kept as a custom property.
+fn meta_custom(r: &mut Reader<'_>, child: &El, attrs: &Attrs<'_>, out: &mut Meta) -> Result<bool, OdgError> {
     let name = attrs.iter().find(|a| a.ns == Ns::Meta && a.local == "name").map(|a| (a.name, a.value));
     let kind = attrs.iter().find(|a| a.ns == Ns::Meta && a.local == "value-type").map(|a| (a.name, a.value));
+    let Some((name_key, name)) = name else { return Ok(false) };
+    let rest: Vec<(String, String)> =
+        child.attrs.iter().filter(|(k, _)| k != name_key && kind.is_none_or(|(key, _)| k != key)).map(|(k, v)| (k.clone(), v.clone())).collect();
     let text = child.text();
     let (items, bytes) = pairs_cost(&rest);
     let words = name.len().saturating_add(kind.map_or(0, |(_, v)| v.len())).saturating_add(text.len()).saturating_add(bytes);
@@ -129,13 +213,24 @@ fn meta_fields<'t>(r: &mut Reader<'_>, names: &mut Names<'t>, holder: &'t El) ->
         value: Arc::from(text.as_str()),
         raw: raw_attrs(&rest),
     });
+    Ok(true)
+}
+
+/// A node that is no element, kept where it stood.
+fn meta_kept_node(r: &mut Reader<'_>, out: &mut Meta, typed: u32, node: &Node) -> Result<(), OdgError> {
     r.saw_element();
     charge(r, 2, node_bytes(node))?;
     out.kept.push(typed, raw_node_of(node));
+    Ok(())
+}
+
+/// An element of `meta.xml` that no field reads, kept whole.
+fn meta_kept_element(r: &mut Reader<'_>, out: &mut Meta, typed: u32, child: &El) -> Result<(), OdgError> {
     let held = element_cost(child);
     charge(r, held.saturating_add(1), 0)?;
     r.saw_elements(count_elements(child));
     out.kept.push(typed, RawNode::Element(raw_element(child)));
+    Ok(())
 }
 
 /// The bytes of a node that is no element, for its charge.
@@ -170,6 +265,8 @@ fn count_elements(el: &El) -> u64 {
 
 // ---- settings.xml and the roots --------------------------------------------------------------------------------------------------------
 
+/// Reads `settings.xml`'s tree whole, charged before it is made. A `settings.xml` past the cap of a small part is not read here: it is a package
+/// entry of bytes, as such a `meta.xml` is.
 pub(crate) fn settings(r: &mut Reader<'_>, tree: &El) -> Result<Arc<RawElement>, OdgError> {
     charge(r, element_cost(tree).saturating_add(1), 0)?;
     r.saw_elements(count_elements(tree));
@@ -195,32 +292,6 @@ pub(crate) fn flat_settings(r: &mut Reader<'_>, root: &El, holder: &El) -> Resul
 }
 
 // ---- the package ---------------------------------------------------------------------------------------------------------------------------
-
-/// What an entry of the package is for, by its name: a macro project, a signature, an embedded object, its replacement picture, the thumbnail or an embedded font,
-/// and anything else. A name ending in `/` is a folder of the same role as the files in it.
-pub(crate) fn role_of(name: &str) -> PartRole {
-    let object = name.strip_prefix("Object ").is_some_and(|rest| {
-        let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
-        digits > 0 && rest.get(digits..).is_some_and(|tail| tail.starts_with('/'))
-    });
-    if name.starts_with("Thumbnails/") && !name.ends_with('/') {
-        PartRole::Thumbnail
-    } else if name.starts_with("Basic/") || name.starts_with("Scripts/") {
-        PartRole::MacroProject
-    } else if name == "META-INF/macrosignatures.xml" {
-        PartRole::MacroSignature
-    } else if name == "META-INF/documentsignatures.xml" {
-        PartRole::Signature
-    } else if name.starts_with("ObjectReplacements/") {
-        PartRole::ObjectReplacement
-    } else if object {
-        PartRole::ObjectFile
-    } else if name.starts_with("Fonts/") {
-        PartRole::Font
-    } else {
-        PartRole::Other
-    }
-}
 
 /// What a package entry the model keeps as a part is not: the entries the model reads as something else.
 fn is_read_elsewhere(name: &str, meta_held: bool, settings_held: bool, pictures: &HashSet<&str>) -> bool {
@@ -267,9 +338,27 @@ pub(crate) fn apply(
 ) -> Result<(), OdgError> {
     doc.fonts = Arc::new(std::mem::take(&mut r.faces).into_table());
     let Some(package) = package else {
+        apply_flat(doc, &mut held);
         return Ok(());
     };
     // Which of `meta.xml` and `settings.xml` were read into fields: the others are package entries.
+    let (meta_held, settings_held) = apply_meta_fields(doc, &mut held);
+    let manifest = package.manifest();
+    apply_roots(r, doc, &mut held, package, manifest)?;
+    // What the containers of the parts hold that no field reads: their attributes after the roots', and their children.
+    apply_containers(r, doc);
+    // The entries, in the order of the directory, and the rows they take with them.
+    let (parts, consumed) = keep_entries(r, package, manifest, meta_held, settings_held, pictures)?;
+    // Every row no part took is held by the name it gives (a row with no name under the empty one).
+    keep_manifest_rows(r, doc, manifest, &consumed)?;
+    for part in parts {
+        doc.parts.push(part);
+    }
+    Ok(())
+}
+
+/// A flat drawing: its faces, `office:meta` and `office:settings`, and the attributes of its one root.
+fn apply_flat(doc: &mut Document, held: &mut Held) {
     // A flat drawing has no package: its faces, its `office:meta` and `office:settings`, held as a package's `meta.xml` and `settings.xml` are, and the attributes of its one
     // root, held as the roots of `content.xml` and `styles.xml` (the namespace declarations the markup it keeps needs), are all that it gives.
     put_meta(doc, held.meta.take());
@@ -278,8 +367,17 @@ pub(crate) fn apply(
         ext.odf.settings = Some(settings);
     }
     ext.odf.roots = std::mem::take(&mut held.roots);
+}
+
+/// Puts `meta.xml`'s fields in the model and says whether `meta.xml` and `settings.xml` were read into fields.
+fn apply_meta_fields(doc: &mut Document, held: &mut Held) -> (bool, bool) {
     let (meta_held, settings_held) = (held.meta.is_some(), held.settings.is_some());
     put_meta(doc, held.meta.take());
+    (meta_held, settings_held)
+}
+
+/// The roots: the manifest's own, beside those of the parts the read parsed.
+fn apply_roots(r: &mut Reader<'_>, doc: &mut Document, held: &mut Held, package: &Package, manifest: &Manifest) -> Result<(), OdgError> {
     held.root(r, MANIFEST_PATH, &manifest.root_attrs)?;
     let ext = doc.ext.make_mut();
     if let Some(text) = package.mimetype_text() {
@@ -290,6 +388,24 @@ pub(crate) fn apply(
         ext.odf.settings = Some(settings);
     }
     ext.odf.roots = std::mem::take(&mut held.roots);
+    Ok(())
+}
+
+/// What the containers of the parts hold that no field reads.
+fn apply_containers(r: &mut Reader<'_>, doc: &mut Document) {
+    let ext = doc.ext.make_mut();
+    std::mem::take(&mut r.unread).put(&mut ext.odf);
+}
+
+/// The entries, in the order of the directory, and the rows they take with them.
+fn keep_entries(
+    r: &mut Reader<'_>,
+    package: &Package,
+    manifest: &Manifest,
+    meta_held: bool,
+    settings_held: bool,
+    pictures: &HashSet<&str>,
+) -> Result<(Vec<Arc<Part>>, Vec<bool>), OdgError> {
     let mut consumed = vec![false; manifest.entries.len()];
     let mut parts: Vec<Arc<Part>> = Vec::new();
     for entry in package.entries() {
@@ -334,12 +450,19 @@ pub(crate) fn apply(
             format: Format::Odf,
             name: Arc::from(name),
             media_type: Arc::from(media_type),
-            role: role_of(name),
+            role: odf_role_of(name),
             manifest: raw_attrs(&other),
             rels: Arc::new(Vec::new()),
             bytes,
         }));
     }
+    Ok((parts, consumed))
+}
+
+/// Every row no part took is held by the name it gives (a row with no name under the empty one).
+fn keep_manifest_rows(r: &mut Reader<'_>, doc: &mut Document, manifest: &Manifest, consumed: &[bool]) -> Result<(), OdgError> {
+    let ext = doc.ext.make_mut();
+    for (row, taken) in manifest.entries.iter().zip(consumed) {
         if !*taken {
             let (items, bytes) = pairs_cost(&row.attrs);
             charge(r, ENTRY + items, row.full_path.len().saturating_add(bytes))?;
@@ -353,3 +476,9 @@ pub(crate) fn apply(
         r.saw_attrs(attrs.len());
         ext.odf.manifest_rows.push((Arc::from(""), raw_attrs(attrs)));
     }
+    Ok(())
+}
+
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/odg/src/read/kept/keep/tests.rs"]
+mod tests;

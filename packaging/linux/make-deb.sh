@@ -32,7 +32,7 @@
 # What it needs: the programs load these libraries by name when they start, which a tool that reads a program's link line (`dpkg-shlibdeps`) does not see. `Depends` names
 # the ones the program cannot start without (the C library, the keyboard library, a window system, a graphics API), and `Recommends` the rest. The list is below and is
 # checked against the programs: a library name found in them that no line here covers stops the script, so a new dependency of the program cannot leave the package
-# behind.
+# behind; and so does a `diacraft` whose bytes name no keyboard library or no window system, since the scan has then read nothing to check.
 #
 # The version field is the tag's: 0.2.0, and 0.2.0~rc1 for v0.2.0-rc1 (Debian sorts a ~ before the release). A label that is no tag (a rehearsal's dev-<commit>) gives the
 # workspace's version with the label after a ~, so that it sorts before the release it leads to.
@@ -114,6 +114,7 @@ for program in diacraft diacraft-cli; do
         esac
     done
 done
+check_window_libraries "$bin/diacraft"
 
 stage=$(mktemp -d "${TMPDIR:-/tmp}/diacraft-deb.XXXXXX")
 trap 'rm -rf "$stage"' EXIT

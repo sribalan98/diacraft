@@ -1,3 +1,39 @@
+//! A whole draw.io file, written (W-R1 to W-R13): the `mxfile` element and a `diagram` for each page, plain or compressed (W-R4), with its root, layers and cells (W-R6 to W-R11).
+//!
+//! The caller says what every cell is; this module says how it is written, with the cell, escaping, numbers and style strings of the selection writer ([`crate::write`]).
+//!
+//! **W-R12: it never writes a file its own reader refuses**. The pages and cells are counted before anything is written, each attribute is measured
+//! before it is written, and the bytes, elements and XML items are held as the text grows. A compressed page is measured as the reader measures it, and is
+//! written as stored blocks where DEFLATE would pass the reader's ratio. The reader's budgets of work and memory count what a read walks and makes, which
+//! only a read can tell, so every file is read back by the reader itself before it is given, and refused in the reader's words when the reader refuses it.
+//!
+//! **W-R13: the same file gives the same bytes**: no time, no random id, and no order that a hash map chooses.
+
+mod file_limits;
+mod file_write_error;
+mod layers;
+mod names;
+mod out;
+mod page;
+mod wrapper;
+
+pub use file_limits::FileLimits;
+pub use file_write_error::FileWriteError;
+pub use page::{BackgroundPage, Layer, Page};
+
+use names::Names;
+use out::Out;
+pub(crate) use out::deflate;
+use std::collections::HashSet;
+
+use crate::error::shown;
+use crate::read::decode::keep_char;
+use crate::read::embed::{self, Image};
+use crate::report::NAME_CHARS;
+use crate::write::{Cell, MAX_CELLS, WriteError};
+
+/// The start of the name of a page row that holds a layer's data: the reader makes such a row, and the save gives it back to the layer its label names.
+pub const LAYER_ROW_PREFIX: &str = "drawio_layer_";
 
 /// The wrapper's own attributes, which no property may take (W-R9).
 const WRAPPER_ATTRIBUTES: [&str; 7] = ["id", "label", "tooltip", "link", "linkTarget", "placeholders", "tags"];
@@ -5,6 +41,7 @@ const WRAPPER_ATTRIBUTES: [&str; 7] = ["id", "label", "tooltip", "link", "linkTa
 /// A whole draw.io file (W-R1 to W-R6).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct File {
+    /// `agent` (W-R2): `DiaCraft <version>`.
     pub agent: String,
     /// `modified` (W-R2): the drawing's modified time; left out when the drawing holds none.
     pub modified: Option<String>,
@@ -33,6 +70,8 @@ pub struct Wrapper {
     pub tooltip: Option<String>,
     pub link_new_window: bool,
     pub placeholders: bool,
+    /// The wrapper's `tags` attribute (W-R8), written when not empty.
+    pub tags: Option<String>,
     /// Name and value, in order; names are held again by W-R9.
     pub properties: Vec<(String, String)>,
 }
@@ -205,3 +244,5 @@ pub fn property_name(name: &str, taken: &[String]) -> String {
 }
 
 #[cfg(test)]
+#[path = "../../../../unit-tests/crates/mxfile/src/write/file/tests.rs"]
+mod tests;

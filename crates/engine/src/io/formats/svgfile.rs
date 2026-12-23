@@ -1,4 +1,4 @@
-//! File, Open of an SVG or an SVGZ (the owner's ruling of 2026-12-05): a new drawing, as `file.new` makes it with no template
+//! File, Open of an SVG or an SVGZ: a new drawing, as `file.new` makes it with no template
 //! (the system's measurement region chooses its units), holding the SVG as one picture where `insert.picture` with no params places it, named by the file's stem. It is an
 //! import, as a draw.io file's open is: the session keeps no file and no bytes, and the drawing opens clean with nothing to undo. The command line's `export` and `convert` read
 //! the same drawing.
@@ -74,23 +74,21 @@ pub(crate) fn drawing(bytes: Vec<u8>, path: &str) -> Result<std::result::Result<
 }
 
 /// An SVG or an SVGZ read with no session, for the command line's `export` and `convert` to a picture, which draw the drawing and keep nothing: `Ok(None)` when the bytes are none, else the new
-/// drawing `file.open` makes of them. `name` is the file's name.
+/// drawing `file.open` makes of them and, when its picture shows as a placeholder, why, in words. `name` is the file's name.
 ///
 /// # Errors
 /// In words, what refuses.
-pub fn read_unattended(bytes: &[u8], name: &str) -> std::result::Result<Option<Document>, String> {
+pub fn read_unattended(bytes: &[u8], name: &str) -> std::result::Result<Option<(Document, Option<String>)>, String> {
     if !is_ours(name, bytes) {
         return Ok(None);
     }
     match drawing(bytes.to_vec(), name) {
-        Ok(Ok(opened)) => Ok(Some(opened.doc)),
+        Ok(Ok(opened)) => Ok(Some((opened.doc, opened.note))),
         Ok(Err(refused)) => Err(refused.message),
         Err(failed) => Err(failed.to_string()),
     }
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-}
+#[path = "../../../../../unit-tests/crates/engine/src/io/formats/svgfile/tests.rs"]
+mod tests;

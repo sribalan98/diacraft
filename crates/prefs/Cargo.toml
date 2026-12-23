@@ -6,11 +6,16 @@ license.workspace = true
 rust-version.workspace = true
 description = "DiaCraft settings: the person's config.toml and the dictionary and AutoCorrect files beside it, on craft-settings, bounded and named"
 publish = false
+autotests = false
 
 [lints]
 workspace = true
 
-# Standalone (layer 0): no workspace crate at all, so that its hostile-input parts have a fuzz target and proofs of their own, below the engine (design 7.1).
+[features]
+# What the tests of the crates above use to drive a profile in memory: the host's controls and the report and list helpers. Never part of a program.
+test-support = []
+
+# Standalone (layer 0): no workspace crate at all, so that its hostile-input parts have a fuzz target and proofs of their own, below the engine.
 [dependencies]
 # Crash-safe replacement of a file: a temporary file beside the target, then a rename (the files beside `config.toml`).
 craft-atomic = { workspace = true }
@@ -28,7 +33,7 @@ web-time = { workspace = true }
 # The first editing language of a new profile is the system's.
 sys-locale = { workspace = true }
 
-# The machine's time zone, which a row of the list of recent drawings tells its time in (the owner's ruling of 2026-11-29: local time, stored times stay UTC). On the
+# The machine's time zone, which a row of the list of recent drawings tells its time in (local time, stored times stay UTC). On the
 # desktop only: `tz-system` asks the system which zone it is in, `tzdb-zoneinfo` reads the zone's rules from the system's zone files, and `tzdb-bundle-platform` gives Windows,
 # which has none, jiff's own copy of the time zone database (`jiff-tzdb`, on Windows only). The browser version keeps no list and builds none of it.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
@@ -37,5 +42,11 @@ jiff = { workspace = true, features = ["tz-system", "tzdb-zoneinfo", "tzdb-bundl
 dirs = { workspace = true }
 
 [dev-dependencies]
-# The random inputs of `tests/it/prefs_fuzz.rs`.
+# This crate's own tests drive the host and the list through `test-support`, so they turn it on, whichever package is tested.
+diacraft-prefs = { workspace = true, features = ["test-support"] }
+# The random inputs of `integration-tests/crates/prefs/it/prefs_fuzz.rs`.
 proptest = { workspace = true }
+
+[[test]]
+name = "it"
+path = "../../integration-tests/crates/prefs/it/main.rs"

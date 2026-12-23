@@ -1,6 +1,9 @@
-use super::builder::{Corner, Pb, corner_rect, fill, mid_sites, shade, simple, stroke_only, tip_handle};
+//! The preset outlines that take more than a few calls of the path builder: the cloud, the action buttons, the math signs, the ribbons, the scrolls
+//! and the rectangular callout.
+
+use super::Point;
+use super::builder::{Corner, Pb, corner_rect, fill, shade, simple, stroke_only, vis};
 use super::catalog::{FillMode, Geometry};
-use super::{Point, Rect};
 
 /// ECMA-376 cloud outline arcs (radii in 43200ths of the box, angles in 60000ths of a degree,
 /// as DrawingML `arcTo` takes them), from the start point (3900, 14370).
@@ -75,9 +78,7 @@ pub(super) fn wedge_rect(w: f64, h: f64, a0: f64, a1: f64, r: f64) -> Geometry {
         b.arc(r, r, 180.0, 90.0);
     }
     b.z();
-    let mut g = simple(b.take(), Rect::new(0.0, 0.0, w, h).inset(-r * 0.29289), w, h);
-    g.handles.push(tip_handle(w, h, tip));
-    g
+    simple(b.take())
 }
 
 pub(super) fn cloud(name: &str, w: f64, h: f64, a0: f64, a1: f64) -> Geometry {
@@ -103,8 +104,6 @@ pub(super) fn cloud(name: &str, w: f64, h: f64, a0: f64, a1: f64) -> Geometry {
         c.apply_affine(to_box);
         paths.push(stroke_only(c));
     }
-    let text_rect = Rect::new(w * 2977.0 / 21600.0, h * 3262.0 / 21600.0, w * 17087.0 / 21600.0, h * 17337.0 / 21600.0);
-    let mut handles = vec![];
     if name == "cloudCallout" {
         let tip = Point::new(w / 2.0 + w * a0 / 1e5, h / 2.0 + h * a1 / 1e5);
         let c = Point::new(w / 2.0, h / 2.0);
@@ -116,14 +115,14 @@ pub(super) fn cloud(name: &str, w: f64, h: f64, a0: f64, a1: f64) -> Geometry {
             }
         }
         paths.push(fill(bubbles.take()));
-        handles.push(tip_handle(w, h, tip));
     }
-    Geometry { paths, text_rect, handles, sites: mid_sites(w, h) }
+    Geometry { paths }
 }
 
 /// The equation shapes, by ECMA-376's formulas (checked against PowerPoint's outlines at several
 /// sizes and adjust values). Their bars span 73.49% of the width; the plus and multiply bars are
 /// `adj1` of the shorter side thick, the others' `adj1` of the height.
+#[expect(clippy::too_many_lines, reason = "drawing table: one arm per figure")]
 pub(super) fn math(name: &str, w: f64, h: f64, a0: f64, a1: f64, a2: f64) -> Geometry {
     let pin = |lo: f64, v: f64, hi: f64| v.max(lo).min(hi.max(lo));
     let ss = w.min(h);
@@ -131,7 +130,7 @@ pub(super) fn math(name: &str, w: f64, h: f64, a0: f64, a1: f64, a2: f64) -> Geo
     let dx1 = w * 73490.0 / 200000.0;
     let (x1, x2) = (hc - dx1, hc + dx1);
     let mut b = Pb::new();
-    let text = match name {
+    match name {
         "mathPlus" => {
             let a = pin(0.0, a0, 73490.0);
             let dy1 = h * 73490.0 / 200000.0;
@@ -139,12 +138,10 @@ pub(super) fn math(name: &str, w: f64, h: f64, a0: f64, a1: f64, a2: f64) -> Geo
             let (y1, y2, y3, y4) = (vc - dy1, vc - dx2, vc + dx2, vc + dy1);
             let (xa, xb) = (hc - dx2, hc + dx2);
             b.poly(&[(x1, y2), (xa, y2), (xa, y1), (xb, y1), (xb, y2), (x2, y2), (x2, y3), (xb, y3), (xb, y4), (xa, y4), (xa, y3), (x1, y3)]);
-            Rect::new(x1, y2, x2, y3)
         }
         "mathMinus" => {
             let dy1 = h * pin(0.0, a0, 100000.0) / 200000.0;
             b.poly(&[(x1, vc - dy1), (x2, vc - dy1), (x2, vc + dy1), (x1, vc + dy1)]);
-            Rect::new(x1, vc - dy1, x2, vc + dy1)
         }
         "mathEqual" => {
             let a = pin(0.0, a0, 36745.0);
@@ -154,7 +151,6 @@ pub(super) fn math(name: &str, w: f64, h: f64, a0: f64, a1: f64, a2: f64) -> Geo
             let (y1, y4) = (y2 - dy1, y3 + dy1);
             b.poly(&[(x1, y1), (x2, y1), (x2, y2), (x1, y2)]);
             b.poly(&[(x1, y3), (x2, y3), (x2, y4), (x1, y4)]);
-            Rect::new(x1, y1, x2, y4)
         }
         "mathNotEqual" => {
             let a = pin(0.0, a0, 50000.0);
@@ -197,7 +193,6 @@ pub(super) fn math(name: &str, w: f64, h: f64, a0: f64, a1: f64, a2: f64) -> Geo
                 (x5, y2),
                 (x1, y2),
             ]);
-            Rect::new(x1, y1, x2, y4)
         }
         "mathDivide" => {
             let a = pin(1000.0, a0, 36745.0);
@@ -213,7 +208,6 @@ pub(super) fn math(name: &str, w: f64, h: f64, a0: f64, a1: f64, a2: f64) -> Geo
             b.ellipse(hc, y1 + rad, rad, rad);
             b.ellipse(hc, h - y1 - rad, rad, rad);
             b.poly(&[(x1, y3), (x2, y3), (x2, y4), (x1, y4)]);
-            Rect::new(x1, y3, x2, y4)
         }
         _ => {
             // mathMultiply: an X whose arms run along the box's diagonals.
@@ -230,10 +224,9 @@ pub(super) fn math(name: &str, w: f64, h: f64, a0: f64, a1: f64, a2: f64) -> Geo
             let (xf, xl) = (xe - xfe, xa + xfe);
             let (yg, yh, yi) = (h - ya, h - yb, h - yc);
             b.poly(&[(xa, ya), (xb, yb), (hc, yc), (xd, yb), (xe, ya), (xf, vc), (xe, yg), (xd, yh), (hc, yi), (xb, yh), (xa, yg), (xl, vc)]);
-            Rect::new(xa, yb, xe, yh)
         }
     };
-    Geometry { paths: vec![fill(b.take())], text_rect: text, handles: vec![], sites: mid_sites(w, h) }
+    Geometry { paths: vec![fill(b.take())] }
 }
 
 pub(super) fn ribbon(up: bool, w: f64, h: f64, a0: f64, a1: f64) -> Geometry {
@@ -253,13 +246,7 @@ pub(super) fn ribbon(up: bool, w: f64, h: f64, a0: f64, a1: f64) -> Geometry {
         ends.poly(&[(w, fold), (x1 - ear * 0.5, fold), (x1 - ear * 0.5, bot), (w, bot), (w - ear, (fold + bot) / 2.0)]);
         shade_p.poly(&[(x0, bot - fold), (x0 + ear * 0.5, bot - fold), (x0 + ear * 0.5, bot)]);
         shade_p.poly(&[(x1, bot - fold), (x1 - ear * 0.5, bot - fold), (x1 - ear * 0.5, bot)]);
-        let text = Rect::new(x0, top, x1, bot - fold);
-        return Geometry {
-            paths: vec![fill(ends.take()), shade(shade_p.take(), FillMode::DarkenLess), fill(b.take())],
-            text_rect: text,
-            handles: vec![],
-            sites: mid_sites(w, h),
-        };
+        return Geometry { paths: vec![fill(ends.take()), shade(shade_p.take(), FillMode::DarkenLess), fill(b.take())] };
     }
     b.poly(&[(x0, top + fold), (x1, top + fold), (x1, bot), (x0, bot)]);
     let mut ends = Pb::new();
@@ -267,13 +254,7 @@ pub(super) fn ribbon(up: bool, w: f64, h: f64, a0: f64, a1: f64) -> Geometry {
     ends.poly(&[(w, top), (x1 - ear * 0.5, top), (x1 - ear * 0.5, bot - fold), (w, bot - fold), (w - ear, (bot - fold) / 2.0)]);
     shade_p.poly(&[(x0, top + fold), (x0 + ear * 0.5, top + fold), (x0 + ear * 0.5, top)]);
     shade_p.poly(&[(x1, top + fold), (x1 - ear * 0.5, top + fold), (x1 - ear * 0.5, top)]);
-    let text = Rect::new(x0, top + fold, x1, bot);
-    Geometry {
-        paths: vec![fill(ends.take()), shade(shade_p.take(), FillMode::DarkenLess), fill(b.take())],
-        text_rect: text,
-        handles: vec![],
-        sites: mid_sites(w, h),
-    }
+    Geometry { paths: vec![fill(ends.take()), shade(shade_p.take(), FillMode::DarkenLess), fill(b.take())] }
 }
 
 pub(super) fn scroll(vertical: bool, w: f64, h: f64, a0: f64) -> Geometry {
@@ -286,20 +267,13 @@ pub(super) fn scroll(vertical: bool, w: f64, h: f64, a0: f64) -> Geometry {
         b.ellipse(w / 2.0, r, w / 2.0 - r * 0.0, r);
         curl.ellipse(r, h - r, r, r);
         curl.ellipse(w - r * 2.0, r, r * 0.5, r * 0.5);
-        let text = Rect::new(r, r * 2.0, w - r, h - r);
-        return Geometry {
-            paths: vec![fill(b.take()), shade(curl.take(), FillMode::DarkenLess)],
-            text_rect: text,
-            handles: vec![],
-            sites: mid_sites(w, h),
-        };
+        return Geometry { paths: vec![fill(b.take()), shade(curl.take(), FillMode::DarkenLess)] };
     }
     b.poly(&[(r * 2.0, r), (w - r, r), (w - r, h - r), (r * 2.0, h - r)]);
     b.ellipse(r, h / 2.0, r, h / 2.0);
     curl.ellipse(w - r, r, r, r);
     curl.ellipse(r, h - r * 2.0, r * 0.5, r * 0.5);
-    let text = Rect::new(r * 2.0, r, w - r, h - r);
-    Geometry { paths: vec![fill(b.take()), shade(curl.take(), FillMode::DarkenLess)], text_rect: text, handles: vec![], sites: mid_sites(w, h) }
+    Geometry { paths: vec![fill(b.take()), shade(curl.take(), FillMode::DarkenLess)] }
 }
 
 pub(super) fn action_button(name: &str, w: f64, h: f64) -> Geometry {
@@ -366,15 +340,17 @@ pub(super) fn action_button(name: &str, w: f64, h: f64) -> Geometry {
         }
         _ => {}
     }
-    Geometry {
-        paths: vec![fill(body), shade(g.take(), FillMode::DarkenLess)],
-        text_rect: Rect::new(0.0, 0.0, w, h),
-        handles: vec![],
-        sites: mid_sites(w, h),
-    }
+    Geometry { paths: vec![fill(body), shade(g.take(), FillMode::DarkenLess)] }
+}
+
+pub(super) fn callout_wave_and_connector_shapes(name: &str, w: f64, h: f64, a: &dyn Fn(usize) -> f64) -> Option<Geometry> {
+    let ss = w.min(h);
+    let mut b = Pb::new();
+    let g = match name {
         "ribbon" | "ribbon2" => ribbon(name == "ribbon2", w, h, a(0), a(1)),
         "verticalScroll" | "horizontalScroll" => scroll(name == "verticalScroll", w, h, a(0)),
         "wave" | "doubleWave" => {
+            // ECMA-376 wave / doubleWave: the top and bottom edges are cubic waves (one or two periods) of amplitude adj1, shifted sideways by adj2.
             let a1 = a(0).clamp(0.0, if name == "wave" { 20000.0 } else { 12500.0 });
             let a2 = a(1).clamp(-10000.0, 10000.0);
             let y1 = h * a1 / 100000.0;
@@ -401,6 +377,7 @@ pub(super) fn action_button(name: &str, w: f64, h: f64) -> Geometry {
                 b.m(x2, y1).c(x3, y2, x4, y3, x5, y1).c(x6, y2, x7, y3, xr, y1).l(x10, y4);
                 b.c(x14, y6, x13, y5, x12, y4).c(x11, y6, x10b, y5, xl, y4).z();
             }
+            simple(b.take())
         }
         "wedgeRectCallout" | "wedgeRoundRectCallout" => {
             let r = if name == "wedgeRoundRectCallout" { ss * a(2).clamp(0.0, 50000.0) / 1e5 } else { 0.0 };
@@ -417,28 +394,34 @@ pub(super) fn action_button(name: &str, w: f64, h: f64) -> Geometry {
                 sw += 360.0;
             }
             b.m(p0.x, p0.y).arc(w / 2.0, h / 2.0, s, sw).l(tip.x, tip.y).z();
-            g.handles.push(Handle::new(0, Point::new(w / 2.0, h / 2.0), Vec2::new(w / 1e5, 0.0), a(0), -1e6, 1e6));
-            g.handles.push(Handle::new(1, Point::new(w / 2.0, h / 2.0), Vec2::new(0.0, h / 1e5), a(1), -1e6, 1e6));
-            g.handles.retain(|_| false);
-            g.handles.push(tip_handle(w, h, tip));
-            g
+            simple(b.take())
         }
         "borderCallout1" => {
             let r = Pb::new().poly(&[(0.0, 0.0), (w, 0.0), (w, h), (0.0, h)]).take();
             let p1 = (w * a(1) / 1e5, h * a(0) / 1e5);
             let p2 = (w * a(3) / 1e5, h * a(2) / 1e5);
             let l = Pb::new().m(p1.0, p1.1).l(p2.0, p2.1).take();
+            Geometry { paths: vec![fill(r), stroke_only(l)] }
         }
         "line" | "straightConnector1" => {
             let l = Pb::new().m(0.0, 0.0).l(w, h).take();
+            Geometry { paths: vec![stroke_only(l)] }
+        }
+        "bentConnector2" => {
+            let l = Pb::new().m(0.0, 0.0).l(w, 0.0).l(w, h).take();
+            Geometry { paths: vec![stroke_only(l)] }
         }
         "bentConnector3" | "bentConnector4" | "bentConnector5" => {
             let x = w * a(0) / 1e5;
             let l = Pb::new().m(0.0, 0.0).l(x, 0.0).l(x, h).l(w, h).take();
-            g.handles.push(Handle::new(0, Point::new(0.0, h / 2.0), Vec2::new(w / 1e5, 0.0), a(0), -1e6, 1e6));
-            g
+            Geometry { paths: vec![stroke_only(l)] }
         }
         "curvedConnector2" | "curvedConnector3" | "curvedConnector4" | "curvedConnector5" => {
             let x = w * if name == "curvedConnector2" { 100000.0 } else { a(0) } / 1e5;
             let l = Pb::new().m(0.0, 0.0).c(x / 2.0, 0.0, x, h / 4.0, x, h / 2.0).c(x, h * 0.75, (x + w) / 2.0, h, w, h).take();
+            Geometry { paths: vec![stroke_only(l)] }
+        }
+        _ => return None,
+    };
+    Some(g)
 }

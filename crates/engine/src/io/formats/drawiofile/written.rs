@@ -1,15 +1,15 @@
 //! What a write of a draw.io file or of an Excalidraw scene tells the person (M-OUT-WARN): the summary the write gives
 //! beside the bytes, the result's `written` field, and its sentences. The window, the command line and MCP say them by [`words`] only.
 
+mod scene;
+
+use scene::SCENE_CLASSES;
+
 use diacraft_sort::SharedSort as _;
 use serde_json::{Value, json};
 
 use super::words::{CASES_KEPT, MAX_NOTES, Note};
 use crate::shown;
-
-mod scene;
-
-pub use scene::SCENE_CLASSES;
 
 /// The longest the file's name is, in characters, in a sentence and read back from a result.
 const NAME_CHARS: usize = 64;
@@ -111,6 +111,11 @@ pub const CLASSES: &[(&str, &str, &str)] = &[
         "{n} one-dimensional groups with a glued end were saved as lines, without their members, because a line has no place for them.",
     ),
     (
+        "drawio_write_runs_joined",
+        "1 connector drawn as several lines was saved as one line, because a connector with a glued end has only one.",
+        "{n} connectors drawn as several lines were saved as one line each, because a connector with a glued end has only one.",
+    ),
+    (
         "drawio_write_behaviour_dropped",
         "1 shape lost its actions, control handles or double-click behaviour.",
         "{n} shapes lost their actions, control handles or double-click behaviour.",
@@ -130,8 +135,6 @@ pub struct Written {
     pub notes: Vec<Note>,
 }
 
-}
-
 impl Written {
     /// Counts one case of `class` (a word of one of the tables); keeps the first `CASES_KEPT` cases.
     pub fn note(&mut self, class: &'static str, case: impl FnOnce() -> String) {
@@ -139,7 +142,7 @@ impl Written {
     }
 
     /// [`Written::note`] of a case that is a name which others have too, such as a font's: each name is kept once.
-    pub fn note_name(&mut self, class: &'static str, name: &str) {
+    pub(crate) fn note_name(&mut self, class: &'static str, name: &str) {
         self.add(class, || name.to_owned(), true);
     }
 
@@ -202,6 +205,8 @@ fn classes() -> impl Iterator<Item = &'static (&'static str, &'static str, &'sta
 /// Where a class stands in the table's order; a class the table lacks stands after every class it has.
 fn rank(class: &str) -> usize {
     classes().position(|(c, _, _)| *c == class).unwrap_or(usize::MAX)
+}
+
 /// The sentences of M-OUT-WARN: the first always, then one for each note in the table's order, a class with no sentence still said in the generic sentence.
 pub fn words(written: &Written) -> Vec<String> {
     let name = if written.name.is_empty() { "The file".to_owned() } else { format!("\u{201c}{}\u{201d}", shown(&written.name, NAME_CHARS)) };
@@ -209,7 +214,7 @@ pub fn words(written: &Written) -> Vec<String> {
 }
 
 /// [`words`] of a copy, which no file was made of.
-pub fn copied_words(written: &Written) -> Vec<String> {
+pub(crate) fn copied_words(written: &Written) -> Vec<String> {
     sentences(written, "The copy", "copied")
 }
 

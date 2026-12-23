@@ -1,4 +1,4 @@
-//! 0.2.6: the window's part of a built-in master's own actions and of the dialog a person's drop asks for. The declarations are the
+//! The window's part of a built-in master's own actions and of the dialog a person's drop asks for. The declarations are the
 //! test's, given to the shipped Basic Flowchart's Decision; the shapes, the cards and the commands are the program's.
 
 use diacraft_engine::draw::actions::testing::declare;
@@ -6,9 +6,9 @@ use diacraft_engine::draw::actions::{Behaviour, Dialog, Literal, Local, RowBehav
 use egui::{Event, Key, Modifiers, PointerButton, Pos2};
 use serde_json::{Value, json};
 
-use crate::editing::{at, drag_tile_to, edit_window, key, shape_ids, type_text};
-use crate::saving::ctrl;
-use crate::support::{Rest, Window, click, elements_named, move_to, run_command};
+use crate::edit::text::editing::{at, drag_tile_to, edit_window, key, shape_ids, type_text};
+use crate::files::saving::ctrl;
+use crate::support::{Rest, Window, click, drag, elements_named, move_to, run_command};
 
 static ASKS: Dialog = Dialog::ShapeData(&["Owner", "Status"]);
 
@@ -349,4 +349,52 @@ fn an_item_at_the_bottom_is_below_the_usual_rows_and_the_others_above_them() {
     for (name, rect, _) in usual {
         assert!(bottom.min.y >= rect.max.y, "a percent item is below every usual row: {bottom:?} is above {name} {rect:?}");
     }
+}
+
+/// The names of a stencil's Quick Shapes, in order, as `stencil.quick` answers them.
+fn quick_names(w: &mut Window, stencil: &str) -> Vec<String> {
+    let answer = w.state_mut().execute("stencil.quick", &json!({ "stencil": stencil })).unwrap();
+    answer["stencils"][0]["masters"].as_array().unwrap().iter().map(|m| m["name"].as_str().unwrap().to_owned()).collect()
+}
+
+/// A tile let go on a Quick Shape takes that shape's place in the group, also while the words in the box hide the Quick Shapes before it.
+#[test]
+fn a_tile_let_go_on_a_quick_shape_takes_its_place_while_the_words_hide_the_ones_before_it() {
+    let mut w = edit_window([1280.0, 900.0]);
+    let before = quick_names(&mut w, "basic");
+    let place = before.iter().position(|n| n == "Triangle").expect("Triangle is a Quick Shape of Basic Shapes");
+    run_command(&mut w, "window.shapeFilter", json!({"query": "angle"}));
+    let from = rect_of(&w, "shapes.tile.Rounded Rectangle").center();
+    let onto = rect_of(&w, "shapes.tile.Triangle").center();
+    drag(&mut w, from, onto - from);
+    w.rest();
+    let after = quick_names(&mut w, "basic");
+    assert_eq!(after.len(), before.len() + 1, "the master is a Quick Shape now: {after:?}");
+    assert_eq!(after.iter().position(|n| n == "Rounded Rectangle"), Some(place), "it stands where Triangle stood: {after:?}");
+}
+
+/// The Shapes window shows a Quick Shape that a batch added, as it shows one that a command of its own added.
+#[test]
+fn a_quick_shape_added_in_a_batch_stands_above_the_divider_at_once() {
+    let mut w = edit_window([1280.0, 900.0]);
+    let add = json!({"command": "stencil.add_quick", "params": {"stencil": "basic", "master": "hexagon", "at": 0}});
+    run_command(&mut w, "command.batch", json!({ "commands": [add] }));
+    w.rest();
+    assert_eq!(quick_names(&mut w, "basic")[0], "Hexagon", "the drawing holds the choice");
+    let (hexagon, divider) = (rect_of(&w, "shapes.tile.Hexagon"), rect_of(&w, "shapes.quickDivider"));
+    assert!(hexagon.bottom() <= divider.top() + 1.0, "its tile is above the divider: {hexagon:?}, divider {divider:?}");
+}
+
+/// The Shapes window shows a master that a command added to a stencil open for editing.
+#[test]
+fn a_master_added_to_a_stencil_open_for_editing_has_its_tile_at_once() {
+    let mut w = edit_window([1280.0, 900.0]);
+    let made = w.state_mut().execute("stencil.new", &json!({})).unwrap();
+    let id = made["id"].as_str().unwrap().to_owned();
+    w.rest();
+    assert!(w.state_mut().show_stencil(&id), "the new stencil is listed");
+    w.rest();
+    run_command(&mut w, "master.new", json!({"stencil": id, "name": "Valve"}));
+    w.rest();
+    assert!(w.state().element("shapes.tile.Valve").is_some(), "the gallery shows the new master: {:?}", elements_named(&w, "shapes.tile."));
 }

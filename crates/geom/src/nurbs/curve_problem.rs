@@ -1,3 +1,5 @@
+//! Why a spline cannot be drawn (no usable constructor, a weight of 0 or less, knots that fall, or control points no more than the degree; and the hostile cases).
+
 /// Why a spline cannot be drawn (no usable constructor, a weight of 0 or less, knots that fall, or control points no more
 /// than the degree; and the hostile cases).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -44,4 +46,3 @@ impl CurveProblem {
         }
     }
 }
-

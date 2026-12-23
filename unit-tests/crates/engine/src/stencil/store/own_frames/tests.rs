@@ -4,7 +4,7 @@ use super::{Paper, drawing};
 use crate::stencil::{Units, find_master, master_shape};
 
 /// The masters [`drawing`] holds.
-const MASTERS: [&str; 34] = [
+const MASTERS: [&str; 33] = [
     "annotations.callout-curved",
     "annotations.callout-bent",
     "annotations.callout-straight",
@@ -27,7 +27,6 @@ const MASTERS: [&str; 34] = [
     "dimensioning-engineering.aligned-out-uneven",
     "drawing-tools.horizontal-measure",
     "drawing-tools.vertical-measure",
-    "tqm.result",
     "uml-sequence.self-message",
     "ee-telecom.marking-stage",
     "ee-telecom.switching-stage",

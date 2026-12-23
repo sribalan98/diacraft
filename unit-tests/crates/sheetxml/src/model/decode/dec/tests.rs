@@ -1,3 +1,10 @@
+use super::*;
+
+use super::super::tests::{HUGE, page_of_kinds, read_with};
+
+use crate::model::decode::fragment_scope;
+
+use crate::model::MemBlobs;
 
 #[test]
 fn a_unit_that_leaves_a_note_a_blob_charge_or_a_record_beside_it_is_no_unit_to_share() {
@@ -116,6 +123,8 @@ fn a_part_holds_the_most_shapes_the_model_does_and_no_more() {
 /// A long field is an element with an attribute and a text node: each costs what it is, and the budget refuses the part one item short.
 #[test]
 fn a_long_field_child_is_charged_as_an_element_with_its_attributes_and_its_text() {
+    let long = |text: &str| El { name: "d:s".to_owned(), attrs: vec![("n".to_owned(), "x".to_owned())], children: vec![Node::Text(text.to_owned())] };
+    let e = El { name: "d:shape".to_owned(), attrs: Vec::new(), children: vec![Node::El(long("ab")), Node::El(long("cd")), Node::El(long("ef"))] };
     let sc = scope_of(&e);
     let blobs = MemBlobs::new();
     // The element: 1. Each long child, its element and its attribute 2 and its one text node 1: 3.
@@ -178,4 +187,3 @@ fn more_different_units_under_one_key_than_a_key_holds_are_decoded_as_they_are_a
         );
     }
 }
-

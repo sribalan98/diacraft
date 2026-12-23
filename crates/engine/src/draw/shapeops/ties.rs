@@ -1,20 +1,20 @@
 //! The ties of containers and lists (SHAPEOPS-CONTAINERS): which shapes a shape is a member of, and the places a produced shape takes.
 //!
-//! A shape's ties are the `DEPENDSON` calls of its `Relationships` cell (`calc`'s `fn_cells.rs`): `DEPENDSON(1, Sheet.5!SheetRef(), ...)` is a container
+//! A shape's ties are the `DEPENDSON` calls of its `Relationships` cell (`crates/calc/src/functions/cells.rs`): `DEPENDSON(1, Sheet.5!SheetRef(), ...)` is a container
 //! that holds those shapes, 2 a list that does, 4 a container the shape is in, 5 a list it is in; 3 and 6 are callouts. Our rule (SHAPEOPS-CONTAINERS):
 //!
 //! * a shape that holds members, or has any `User.msvStructureType` of `Container` or `List`, takes no part in an operation;
 //! * a produced shape, when the command makes one, takes the places of the first shape: it holds the first shape's ties of kinds 4 and 5, and each container or
-//!   list that named the first shape names it instead. The other originals leave their places, and the ties that name them name nothing (a lost target is no
-//!   target), as a delete leaves them;
-//! * callouts are not carried, and what ties them to a shape that goes is lost the same way.
+//!   list that named the first shape names it instead. The other originals leave their places, and the delete takes the ties that name them out of the shapes that
+//!   stay;
+//! * callouts are not carried: a callout of a shape that goes is tied to nothing, the end of its leader where it stands.
 
 use std::collections::HashMap;
 
 use diacraft_doc::{Cell, CellAddr, Document, FormulaSlot, MAX_SHAPE_DEPTH, MAX_SHAPES_PER_PAGE, ShapeList, SheetRef, Value};
 use diacraft_formula::Expr;
 
-use crate::draw::remap::rewrite_refs;
+use crate::draw::remap::{sheet_refs, splice};
 use crate::draw::{Problem, Reader, shape_mut};
 
 /// The code of the ties that say a shape is in a container, and in a list.
@@ -22,6 +22,7 @@ const IN_CONTAINER: u32 = 4;
 const IN_LIST: u32 = 5;
 
 /// The `DEPENDSON` calls of the shape's `Relationships` cell, as the code and the call: the cell's own formula or its master's, walked and not evaluated.
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "the code is checked from 0 to 1e6 and cast toward zero")]
 fn calls(reader: &Reader<'_>, sheet: &SheetRef) -> Vec<(u32, Expr)> {
     let Some(found) = reader.resolver().resolve(sheet, &CellAddr::direct("Relationships")) else { return Vec::new() };
     let Some(FormulaSlot::Local(formula)) = found.formula.cell.map(|c| &c.formula) else { return Vec::new() };
@@ -75,28 +76,27 @@ pub(super) fn carried(reader: &Reader<'_>, sheet: &SheetRef) -> Option<Cell> {
 }
 
 /// The formula with `Sheet.<from>!` naming `Sheet.<to>!` inside the calls that hold members, kinds 1 and 2, and nowhere else: a callout's tie (kind 3 or 6) to a shape
-/// that goes is left to name nothing. `None` when nothing is named. The calls are found in the text: they do not nest, so each runs to the next.
+/// that goes is left to name nothing. `None` when nothing is named. The calls are found in the text: they do not nest, so each runs to the next. The references are read
+/// from the whole formula, as the parser reads it.
 fn rewrite_members(source: &str, map: &HashMap<u32, u32>) -> Option<String> {
     let lower = source.to_ascii_lowercase();
     let starts: Vec<usize> = lower.match_indices("dependson(").map(|(at, _)| at).collect();
-    let first = *starts.first()?;
-    let mut out = String::with_capacity(source.len());
-    out.push_str(source.get(..first)?);
-    let mut changed = false;
-    for (k, start) in starts.iter().enumerate() {
-        let end = starts.get(k + 1).copied().unwrap_or(source.len());
-        let segment = source.get(*start..end)?;
-        let digits: String = segment.get("dependson(".len()..).unwrap_or_default().trim_start().chars().take_while(char::is_ascii_digit).collect();
-        let holds_members = matches!(digits.parse::<u32>(), Ok(1 | 2));
-        match holds_members.then(|| rewrite_refs(segment, map)).flatten() {
-            Some(new) => {
-                out.push_str(&new);
-                changed = true;
-            }
-            None => out.push_str(segment),
-        }
-    }
-    changed.then_some(out)
+    // Whether each call holds members, from the code after its bracket.
+    let holds: Vec<bool> = starts
+        .iter()
+        .map(|start| {
+            let code = source.get(start + "dependson(".len()..).unwrap_or_default().trim_start();
+            matches!(code.chars().take_while(char::is_ascii_digit).collect::<String>().parse::<u32>(), Ok(1 | 2))
+        })
+        .collect();
+    // A reference is in the last call that begins before it, when one does.
+    let in_members = |at: usize| starts.partition_point(|start| *start < at).checked_sub(1).and_then(|k| holds.get(k)).copied().unwrap_or(false);
+    let edits: Vec<(usize, usize, String)> = sheet_refs(source)
+        .into_iter()
+        .filter(|(start, _, _)| in_members(*start))
+        .filter_map(|(start, end, id)| map.get(&id).map(|new| (start, end, new.to_string())))
+        .collect();
+    if edits.is_empty() { None } else { splice(source, edits) }
 }
 
 /// Puts the shape `to` where the shape `from` was in every container and list of the page: each `Relationships` formula that holds `Sheet.<from>!` as a member
@@ -146,8 +146,5 @@ pub(super) fn retarget(doc: &mut Document, page: u32, from: u32, to: u32) -> Res
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-        let source = "SUM(DEPENDSON(1,Sheet.1!SheetRef(),Sheet.2!SheetRef()),DEPENDSON(6,Sheet.1!SheetRef()),DEPENDSON(2,Sheet.3!SheetRef(),Sheet.1!SheetRef()))";
-}
+#[path = "../../../../../unit-tests/crates/engine/src/draw/shapeops/ties/tests.rs"]
+mod tests;

@@ -7,7 +7,7 @@
 use diacraft_testkit::package::{MasterSpec, VsdxBuilder, shape};
 use serde_json::{Value, json};
 
-use crate::stencil_open::{CT_STENCIL, Dir, box_cells, ids, open};
+use crate::stencil::store::stencil_open::{CT_STENCIL, Dir, box_cells, ids, open};
 use crate::{blank_session, check_session, run, snapshot};
 
 // ------------------------------------------------------------------------------------------------------------------------- the bundled stencils while they are closed
@@ -56,7 +56,9 @@ fn is_opened_file(group: &Value) -> bool {
     group["id"].as_str().is_some_and(|id| id.starts_with("file-"))
 }
 
-/// The masters found in the stencil files a test opened, in order: the built-in stencils hold masters of the same words (Air conditioner, House plant, Storage unit;  Calendar Shapes' Travel-air; House event and House of Quality; the LDAP and EPC Organizational units, and B05;  the engineering masters Air compressor, Chilling evaporator and Centrifugal pump).
+/// The masters found in the stencil files a test opened, in order: the built-in stencils hold masters of the same words (Air conditioner, House plant, Storage unit;
+/// Calendar Shapes' Travel-air; House event and House of Quality; the LDAP and EPC Organizational units;
+/// the engineering masters Air compressor, Chilling evaporator and Centrifugal pump).
 fn file_names(answer: &Value) -> Vec<String> {
     answer["results"]
         .as_array()
@@ -493,7 +495,7 @@ fn a_subject_word_counts_with_the_shapes_own_name_and_words() {
     assert_eq!(under(&any, "plumbing"), shapes_of("plumbing"));
 }
 
-/// Census: Arrow Shapes gives its shapes no subject words. `arrow` finds the shapes whose own name or words hold it, and not the line shapes
+/// Arrow Shapes gives its shapes no subject words. `arrow` finds the shapes whose own name or words hold it, and not the line shapes
 /// whose names do not: Straight Line, Dotted Line, Multi-Line and 2D Multi-Line stay unlisted, while Bent Arrow and Block Single Arrow are listed.
 #[test]
 fn arrow_shapes_gives_its_shapes_no_subject_words() {
@@ -698,7 +700,7 @@ fn an_open_file_comes_before_a_closed_bundled_stencil_and_the_bundled_one_before
     assert_eq!(order(&open), ["crops-flowers", file.as_str()], "{open}");
 }
 
-/// An id that no stencil has is refused as before, whatever the command, and nothing is read.
+/// An id that no stencil has is refused, whatever the command, and nothing is read.
 #[test]
 fn a_stencil_id_that_is_none_is_still_refused_and_nothing_is_read() {
     let mut s = blank_session();
@@ -810,7 +812,7 @@ fn a_drawing_is_not_written_with_the_subject_words() {
     }
 }
 
-/// The owner's ruling on the 500 places (2026-12-10): `cloud` is a subject word of the cloud stencils, whose shapes alone are more than a list holds. The shapes that have the word
+/// `cloud` is a subject word of the cloud stencils, whose shapes alone are more than a list holds. The shapes that have the word
 /// of their own are listed all the same, Network and Peripherals' Cloud among them, and the list still stops at 500.
 #[test]
 fn cloud_lists_the_network_cloud_and_stops_at_five_hundred() {

@@ -1,3 +1,6 @@
+//! The sheets a change to a cell is read through, by what a formula names them by: the sheets of one page (`Pages[..]`), the document's, the styles' or the masters'.
+
+use diacraft_doc::{Owner, SheetRef};
 
 /// The sheets a change to a cell is read through, by what a formula names them by: the sheets of one page (`Pages[..]`), the document's, the styles' or the masters'.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

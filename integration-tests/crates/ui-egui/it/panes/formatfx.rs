@@ -1,13 +1,13 @@
-//! In the window: the Format Shape pane's transparency, gradient, pattern, line and shadow controls, the Home tab's Fill, Line and Effects menus, the Quick
+//! The Format Shape pane's transparency, gradient, pattern, line and shadow controls, the Home tab's Fill, Line and Effects menus, the Quick
 //! Styles gallery, and the Format Painter carrying them. The pointer and the keyboard are given to egui as a person's would be, and what is checked is the document the
 //! commands changed (`shape.formatting`'s answer for the shape), and the elements the window drew.
 
 use egui::{Key, Modifiers};
 use serde_json::{Value, json};
 
-use crate::editing::{drag_tile_to, edit_window, key, shape_ids, type_text};
-use crate::saving::ctrl;
-use crate::support::{Rest, Window, click, drag, run_command};
+use crate::edit::text::editing::{drag_tile_to, edit_window, key, shape_ids, type_text};
+use crate::files::saving::ctrl;
+use crate::support::{Rest, Window, button, click, drag, move_to, run_command};
 
 const WIDE: [f32; 2] = [1280.0, 900.0];
 
@@ -125,6 +125,53 @@ fn a_typed_transparency_is_one_command_and_a_slider_dragged_is_one_undo_step_tha
     type_in(&mut w, "pane.format.fill.transparency", "120");
     assert!(w.state().pane_field_refusal("pane.format.fill.transparency").is_some_and(|m| m.contains("0 to 100")));
     assert_eq!(look(&mut w, id)["fill_transparency"], json!(40.0));
+}
+
+/// Presses the fill's transparency slider near its left end and moves along it by `shares` of its width, a frame each. → the point the pointer is at, still down.
+fn drag_the_transparency(w: &mut Window, shares: &[f32]) -> egui::Pos2 {
+    let slider = rect_of(w, "pane.format.fill.transparency.slider");
+    let from = slider.left_center() + egui::vec2(4.0, 0.0);
+    for _ in 0..3 {
+        move_to(w, from);
+    }
+    button(w, from, true);
+    let mut at = from;
+    for share in shares {
+        at = from + egui::vec2(slider.width() * share, 0.0);
+        move_to(w, at);
+    }
+    at
+}
+
+/// The last move of a drag and the release often come in one frame: the drag is one undo step all the same.
+#[test]
+fn a_slider_let_go_in_the_frame_of_its_last_move_is_one_undo_step() {
+    let (mut w, id) = window_with_a_shape();
+    let before = steps(&w);
+    let at = drag_the_transparency(&mut w, &[0.2, 0.4]);
+    let last = at + egui::vec2(24.0, 0.0);
+    w.input_mut().events.push(egui::Event::PointerMoved(last));
+    button(&mut w, last, false);
+    w.rest();
+    assert!(look(&mut w, id)["fill_transparency"].as_f64().unwrap() > 40.0, "the value is the one it was let go at");
+    assert_eq!(steps(&w), before + 1, "one step for the whole drag");
+}
+
+/// A slider dragged away and back to the value the shape has changed nothing: there is no step to undo, and none to redo.
+#[test]
+fn a_slider_dragged_back_to_where_it_was_leaves_no_step_to_undo_or_to_redo() {
+    let (mut w, id) = window_with_a_shape();
+    // The shape has a transparency of its own, so that the drag's last value writes nothing.
+    run_command(&mut w, "shape.format", json!({"ids": [id], "fill_transparency": 0}));
+    let (before, shown) = (steps(&w), look(&mut w, id)["fill_transparency"].clone());
+    let at = drag_the_transparency(&mut w, &[0.3, 0.6, 0.3, 0.0]);
+    let back = at - egui::vec2(20.0, 0.0);
+    move_to(&mut w, back);
+    button(&mut w, back, false);
+    w.rest();
+    assert_eq!(look(&mut w, id)["fill_transparency"], shown, "the value is the one it had");
+    assert_eq!(steps(&w), before, "no step to undo");
+    assert!(w.state().command_enabled("edit.redo").is_err(), "and none to redo: Redo would give the shape a value of the drag");
 }
 
 /// A transparency between the slider's whole steps (a half, from a file or a command) is left alone while the pane only shows it.
@@ -441,7 +488,7 @@ fn the_format_painter_carries_the_transparency_the_gradient_the_pattern_and_the_
     assert_eq!(w.state().ui_panics(), 0);
 }
 
-/// The five effects of are copied with the shadow (owner ruling Q-A1-FP (a), 2026-12-07): a source's glow and bevel are painted onto a plain shape.
+/// The five effects are copied with the shadow: a source's glow and bevel are painted onto a plain shape.
 #[test]
 fn the_format_painter_carries_the_glow_and_the_bevel() {
     let mut w = edit_window(WIDE);

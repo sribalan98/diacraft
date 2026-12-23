@@ -3,14 +3,14 @@ use std::io::Write;
 
 use diacraft_doc::Document;
 
-use crate::drawing::Drawing;
+use crate::support::drawing::Drawing;
+
 /// A face declaration, in both parts as programs write them.
 pub(crate) const FACE: &str = r#"<style:font-face style:name="Liberation Sans" svg:font-family="'Liberation Sans'" style:font-family-generic="swiss" style:font-pitch="variable"/>"#;
 
 /// The foreign namespaces whose markup is taken out before a part is held to the schema (a document must be valid once foreign markup is taken out): DiaCraft's, and
 /// the extension of a drawing program that the vectors write as such files hold it (`loext`).
 const FOREIGN_NS: [&str; 2] = ["urn:app.diacraft:extension", "urn:org:documentfoundation:names:experimental:office:xmlns:loext:1.0"];
-
 
 /// A real PNG of 2 by 2 pixels (red, green, blue, white), encoded here from the PNG standard (ISO/IEC 15948: signature, `IHDR`, one `IDAT` of zlib data, `IEND`), so that another
 /// program decodes it and shows it.
@@ -108,7 +108,7 @@ pub(crate) fn style_sheets() -> Drawing {
 
 /// Whether two models are one drawing (the package's bookkeeping left out), and where they differ when they are not.
 pub(crate) fn model_same(a: &Document, b: &Document) -> Result<(), Vec<String>> {
-    let (a, b) = (crate::drawing::without_package(a), crate::drawing::without_package(b));
+    let (a, b) = (crate::support::drawing::without_package(a), crate::support::drawing::without_package(b));
     let mut differ = Vec::new();
     if a.pages.len() != b.pages.len() {
         differ.push("page count".to_owned());
@@ -189,7 +189,7 @@ pub(crate) fn schema_errors(bytes: &[u8], what: &str) -> Option<Result<(), Strin
 }
 
 /// A drawing that holds no settings is written with a `settings.xml` whose root holds nothing: the ODF 1.4 schema takes it (an empty `office:settings` it refuses), the
-/// manifest lists it, counts it as none in the content check, and a second save gives the same bytes.
+/// manifest lists it, the content check counts it as none, and a second save gives the same bytes.
 #[test]
 fn a_drawing_with_no_settings_gets_a_settings_part_that_holds_nothing() {
     let source = Drawing::a4().page(&rect("", "2cm"));
@@ -236,7 +236,7 @@ fn drawing_differences(source: &[u8], written: &[u8]) -> Vec<String> {
 }
 
 /// The picture of a bitmap fill, written from the model: the definition in `office:styles`, its `Pictures/` entry with the bytes the file had and a manifest row of the
-/// picture's type, and no note (85 visits lost every picture, with no word). Each is held for a shape, two shapes sharing one, and a fill no shape names.
+/// picture's type, and no note. Each is held for a shape, two shapes sharing one, and a fill no shape names.
 #[test]
 fn a_bitmap_fill_is_written_with_its_picture_and_its_row() {
     for name in ["a shape with a bitmap fill", "two shapes sharing one bitmap", "a fill image no shape names"] {
@@ -284,10 +284,10 @@ fn a_style_sheet_with_a_bitmap_fill_says_it_natively() {
     assert_eq!(part(&written.bytes, "DiaCraft/document.xml"), None, "nothing to carry");
 }
 
-/// The style sheets a drawing program writes are written as the common styles they were (found the common styles of 703 of 719 visits written empty, their cells
-/// in DiaCraft's data alone, so another program drew every shape that named one without the fill, the line and the font it gave): the graphic properties, the paragraph and text properties of
-/// the cells, the values no cell reads, the children, the display name and the parent, and the model read back is the one written. **The `Style` cell of a bold style wrote every attribute of
-/// its group** (the font's style, variant and the complex script's weight and style as `normal`), where the file stated the weight alone; holds the spelling of the group, so
+/// The style sheets a drawing program writes are written as the common styles they were, never empty with their cells in DiaCraft's data alone, which another program would
+/// draw without the fill, the line and the font they give: the graphic properties, the paragraph and text properties of
+/// the cells, the values no cell reads, the children, the display name and the parent, and the model read back is the one written. **The `Style` cell of a bold style could write every attribute of
+/// its group** (the font's style, variant and the complex script's weight and style as `normal`), where the file states the weight alone; the rule holds the spelling of the group, so
 /// nothing is left that differs.
 #[test]
 fn style_sheets_are_written_as_the_common_styles_they_were() {
@@ -394,7 +394,7 @@ fn at(hay: &str, needle: &str) -> usize {
     hay.find(needle).unwrap_or_else(|| panic!("no {needle} in {hay}"))
 }
 
-/// The schema's four classes of in what the model writer writes, each on a vector the ODF 1.4 schema takes: a shape's glue points, title, description and
+/// The schema's four classes in what the model writer writes, each on a vector the ODF 1.4 schema takes: a shape's glue points, title, description and
 /// event listeners come before its text (`draw-custom-shape`, `draw-rect`); a handle says its place as ODF 1.4 asks (`draw:handle-position-x` and `-y`, the deprecated
 /// `draw:handle-position` kept); a page's forms come before its shapes (`draw-page`). With `ODF_SCHEMA_RNG` set every part written is held to the schema too.
 #[test]
@@ -484,7 +484,7 @@ fn groups_swapped(bytes: &[u8]) -> Vec<u8> {
             )
         })
         .collect();
-    crate::build::write(Some(crate::build::DRAWING), &files)
+    crate::support::build::write(Some(crate::support::build::DRAWING), &files)
 }
 
 /// The `UniqueID` (VSDX data an `.odg` carries for a group) of each group of the first page, in document order.
@@ -493,7 +493,7 @@ fn unique_ids(doc: &Document) -> Vec<Option<String>> {
     page.shapes.iter().filter(|s| !s.children.is_empty()).map(|s| s.raw.get("UniqueID").map(str::to_owned)).collect()
 }
 
-/// The concern 2: **the VSDX data of a group with no name is judged ambiguous, and left out with a note, when its stamp (its members' names) is the
+/// **The VSDX data of a group with no name is judged ambiguous, and left out with a note, when its stamp (its members' names) is the
 /// stamp of more than one group with no name of the page read.** Two such groups whose members have the same names, reordered by another program, gave each other's data with no word: now
 /// neither gets the other's, and the read says why. The control: groups whose members' names differ keep their own data through the same reorder (the item of the other group's place is
 /// stale, as it always was), and in place.
@@ -536,7 +536,7 @@ fn the_data_of_a_group_with_no_name_that_another_such_group_shares_a_stamp_with_
     );
 }
 
-/// The concern 3, as closed it: **a group with no name whose own markup gives it a style or glue points is written** with them, from the model alone
+/// **A group with no name whose own markup gives it a style or glue points is written** with them, from the model alone
 /// (the style as the file named it, the points as elements, both read again as the cells the group has), so that no entry of DiaCraft's document file is made for what the markup says. **A
 /// group with no name that holds data of DiaCraft's own** (here a cell the markup gives no group) **still cannot be written**: its entry would be found by its place, and the refusal is in
 /// words and names the group (its number among the groups with no name of its page, and the page), so that a person can name it, and nothing is written. The way out holds: the same drawing
@@ -611,7 +611,7 @@ fn class_vector(name: &str) -> Vec<u8> {
     class_vectors().into_iter().find(|(n, _)| *n == name).map(|(_, d)| d.bytes()).unwrap()
 }
 
-/// A picture on a style sheet is written with the style sheet as the parent of its own style (counted 279 visits refused for it): another program draws it with
+/// A picture on a style sheet is written with the style sheet as the parent of its own style: another program draws it with
 /// what the style sheet gives, and the drawing reads back as it was.
 #[test]
 fn a_picture_on_a_style_sheet_is_written_with_the_style_sheet_as_its_parent() {
@@ -626,8 +626,7 @@ fn a_picture_on_a_style_sheet_is_written_with_the_style_sheet_as_its_parent() {
     assert_eq!(drawing_differences(&source, &written.bytes), Vec::<String>::new());
 }
 
-/// What a paragraph's automatic style held that no cell reads is written with it (found the sizes of the Asian and complex scripts of 406 visits dropped with no
-/// word): the sizes of the other scripts, which no cell holds, stay in the paragraph style's text properties when the size the cells hold goes to the run.
+/// What a paragraph's automatic style held that no cell reads is written with it: the sizes of the other scripts, which no cell holds, stay in the paragraph style's text properties when the size the cells hold goes to the run.
 #[test]
 fn a_paragraph_style_keeps_what_no_cell_reads() {
     let written = visit(&class_vector("automatic styles of a program's names"));
@@ -649,7 +648,7 @@ fn text_box_on(styles: &str, body: &str) -> Drawing {
     d
 }
 
-/// The security scan's first finding on the remainder of a text style: **an attribute is written once on an element**, though the kept style holds two `text-properties`
+/// The remainder of a text style: **an attribute is written once on an element**, though the kept style holds two `text-properties`
 /// of one name, or the attribute under two prefixes of one namespace (each prefix is read through the declarations in force, never by its spelling): the part written is well formed and
 /// reads again.
 #[test]
@@ -687,7 +686,7 @@ fn save_steps(drawing: &Drawing) -> u64 {
     visit(&drawing.bytes()).work.cells_compared
 }
 
-/// The security scan's second finding: **the kept text styles are found by a map made once for the save, and charged**: each style written under its own name looked for its
+/// **The kept text styles are found by a map made once for the save, and charged**: each style written under its own name looked for its
 /// kept style by a walk of every kept style, uncharged (50,000 runs on 50,000 styles walked 2.5 billion). Counted: 50,000 such styles cost within a small constant of the same drawing whose
 /// styles keep nothing, and each style's walk is charged (more steps than the yardstick, by at least a step a style).
 #[test]
@@ -701,25 +700,19 @@ fn fifty_thousand_kept_text_styles_are_found_by_a_map_made_once() {
     assert!(case <= 2 * yardstick + 1024, "within a small constant of the yardstick: {case} against {yardstick}");
 }
 
-/// The time of the same (`#[ignore]`: run by hand with `--nocapture`): the case beside its yardstick.
+/// The counted work of the same (`#[ignore]`: run by hand with `--nocapture`): the case beside its yardstick.
 #[test]
-#[ignore = "timed: run by hand"]
+#[ignore = "counted work, run by hand"]
 fn fifty_thousand_kept_text_styles_timed() {
     const N: usize = 50_000;
-    let time = |d: &Drawing| {
-        let bytes = d.bytes();
-        let (doc, _) = diacraft_odg::read(&bytes, &diacraft_odg::Limits::default()).unwrap();
-        let start = std::time::Instant::now();
-        diacraft_odg::write_with(&doc, None, &diacraft_odg::WriteOptions { content_unchanged: true, ..diacraft_odg::WriteOptions::default() })
-            .unwrap();
-        start.elapsed().as_secs_f64()
-    };
-    let (case, yardstick) = (time(&runs_on_styles(N, true)), time(&runs_on_styles(N, false)));
-    println!("TIMED kept text styles: {case:.3} s against {yardstick:.3} s");
-    assert!(case < 3.0 * yardstick + 1.0, "{case} against {yardstick}");
+    let case = save_steps(&runs_on_styles(N, true));
+    let yardstick = save_steps(&runs_on_styles(N, false));
+    println!("COUNTED kept text styles: {case} steps against {yardstick}");
+    assert!(case >= yardstick + 3 * N as u64, "the map and each kept style's walk are charged: {case} against {yardstick}");
+    assert!(case <= 2 * yardstick + 1024, "within a small constant of the yardstick: {case} against {yardstick}");
 }
 
-/// Three difference classes of that a visit **writes differently and loses nothing by** (for a ruling): `meta.xml`'s fields come back each
+/// Three difference classes that a visit **writes differently and loses nothing by**: `meta.xml`'s fields come back each
 /// one, in the schema's order where the file had its own (`office:meta` is an interleave in the ODF 1.4 schema); a master page with no layer set comes back with the five layers the
 /// package is made with (the drawing's pages, shapes and cells are the same); a folder and an entry the manifest lists with an empty media type come back, every entry with its bytes.
 /// Each is pinned, so that a change of what is written differently shows.
@@ -747,7 +740,7 @@ fn the_classes_written_differently_lose_nothing() {
     }
     let diff = diacraft_odg::compare_content(&source, &written.bytes, &diacraft_odg::Limits::default()).unwrap();
     let meta_diffs: Vec<String> = diff.shown.iter().filter(|d| d.part == "meta.xml").map(|d| format!("{} {:?}", d.path, d.found)).collect();
-    // The order of the fields (and the generator) is no content so the part is the same: before it, the one difference was `/document-meta[0]/meta[0] Order`.
+    // The order of the fields (and the generator) is no content, so the part is the same: before it, the one difference was `/document-meta[0]/meta[0] Order`.
     assert!(meta_diffs.is_empty(), "the order of the fields is no content: {meta_diffs:?}");
     // No layer set: the package's five come back; the drawing is the same.
     let source = class_vector("a master page with no layer set");

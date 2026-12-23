@@ -11,15 +11,14 @@ use super::source::{Literal, literals};
 pub const RIBBON_FILES: &[&str] = &[
     "crates/ui-egui/src/ribbon/",
     "crates/ui-egui/src/ribbon.rs",
-    "crates/ui-egui/src/options_dialog/language.rs",
-    "crates/ui-egui/src/proof/editing_languages.rs",
-    "crates/ui-egui/src/proof/states.rs",
+    "crates/ui-egui/src/backstage/options_dialog/language.rs",
+    "crates/ui-egui/src/window/proof/editing_languages.rs",
+    "crates/ui-egui/src/window/proof/states.rs",
 ];
 
-/// Whether `path` is one of [`RIBBON_FILES`]: a name ending in `/` is a folder.
-pub fn is_ribbon_file(path: &str) -> bool {
-    RIBBON_FILES.iter().any(|f| if f.ends_with('/') { path.starts_with(f) } else { path == *f })
-}
+/// What the folders of [`RIBBON_FILES`] hold that is no part of the ribbon: the mini toolbar and the gallery previews.
+const NOT_RIBBON_FILES: &[&str] =
+    &["crates/ui-egui/src/ribbon/gallery_preview.rs", "crates/ui-egui/src/ribbon/mini_toolbar.rs", "crates/ui-egui/src/ribbon/mini_toolbar/"];
 
 /// What a row holds besides its key.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -32,6 +31,12 @@ pub struct Row {
 
 /// The rows by (context, English), in the order the list writes them.
 pub type Rows = BTreeMap<(String, String), Row>;
+
+/// Whether `path` is one of [`RIBBON_FILES`] and none of [`NOT_RIBBON_FILES`]: a name ending in `/` is a folder.
+pub fn is_ribbon_file(path: &str) -> bool {
+    let named = |list: &[&str]| list.iter().any(|f| if f.ends_with('/') { path.starts_with(f) } else { path == *f });
+    named(RIBBON_FILES) && !named(NOT_RIBBON_FILES)
+}
 
 /// The rows of the macros of `files` (path from the root, text). `Err` names a macro the list cannot take yet.
 pub fn rows(files: &[(String, String)]) -> Result<Rows, String> {

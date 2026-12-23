@@ -168,7 +168,10 @@ pub(crate) fn whole(number: f64) -> Option<i32> {
     (number >= f64::from(i32::MIN) && number <= f64::from(i32::MAX) && number.trunc() == number).then_some(number as i32)
 }
 
-#[cfg(kani)]
-mod kani_proofs;
 #[cfg(test)]
+#[path = "../../../unit-tests/crates/pptx/src/properties/tests.rs"]
 mod tests;
+
+#[cfg(kani)]
+#[path = "../../../kani-tests/crates/pptx/src/properties/kani_proofs.rs"]
+mod kani_proofs;

@@ -1,3 +1,7 @@
+//! What a format tells the check (the lists of section 4.3): each is a list of names, and an empty list turns the rule off.
+
+use super::{Keyed, Name, Placed, QKind};
+
 /// An attribute that says again what another attribute of its element says ([`Rules::twinned`]): `attr`, whose `with` is the twin.
 #[derive(Debug, Clone, Copy)]
 pub struct Twin {
@@ -23,6 +27,7 @@ pub struct Rules {
     /// to respell goes here: one that holds text must not, or `007` and `7` pass as the same.
     pub numbers: &'static [Name],
     /// Attributes the format types as an OpenDocument length or percentage, which may be respelled the way ODF's own reading does
+    /// (`same_length`: no `+`, no exponent, a unit of the length's list). An attribute in both this list and `numbers` is read as a length.
     pub lengths: &'static [Name],
     /// Attributes whose value holds prefixes (see [`Qualified`]): they are compared by the namespaces the prefixes name, so that a prefix
     /// that is declared again as another namespace, or no longer declared, is a difference, and a prefix renamed is not. Namespace
@@ -40,6 +45,8 @@ pub struct Rules {
     /// a name written twice where one copy holds something is kept as written, since a reader that takes the first copy reads the file differently from one
     /// that has only the full one. An element that is also [`Rules::keyed`] is never left out, and neither is one in a paragraph. A format lists an element
     /// here only on a source that says an empty one holds exactly what an absent one holds, wherever it stands; a source that says so of a child of one
+    /// parent is listed in [`Rules::absent_when_empty_under`]. The blank text around such a child is read while the child still stands, as spacing
+    /// between children: `<a> <e/> </a>` is `<a/>`, and is not `<a> </a>` (blank text with no child beside it is content).
     pub absent_when_empty: &'static [Name],
     /// Children that are the same as none when they hold nothing **under one parent only** ([`EmptyUnder`]): read as [`Rules::absent_when_empty`] reads its
     /// list, for a child named in an entry's `children` whose parent is the entry's `parent`. The same name under any other element is the element it is,
@@ -53,14 +60,23 @@ pub struct Rules {
     /// ([`EmptyPart::named`]), that is meant as XML, parses, has that entry's root and whose root holds nothing (as [`Rules::absent_when_empty`] reads it:
     /// no attribute, no child element, no instruction, no text but white space) is no difference. **A part of any other name is a part whatever its root
     /// holds**: a format keeps a part it does not know, so dropping one is a difference. A part of the kind that holds something, a part that does not parse,
+    /// and one larger than [`MAX_EMPTY_PART_BYTES`](crate::canon::MAX_EMPTY_PART_BYTES) are compared as before (a missing or an extra part). A format lists a kind here only on a source that
     /// says such a part, empty, says what no part says.
     pub parts_absent_when_empty: &'static [EmptyPart],
     /// Attributes that **count as nothing wherever they stand**, as a namespace declaration counts as nothing: left out of what an element is compared by, and no
     /// content of an element that [`Rules::absent_when_empty`] or an [`EmptyPart`] asks to hold nothing. A format lists an attribute here only on a ruling that says
+    /// its value is no fact about the document (ODF's `office:version`, a writer says the one version it writes). The name is read through the
     /// declarations in force where the attribute stands, its own element's among them.
     pub ignored_attributes: &'static [Name],
     /// Children that **count as nothing under one parent** ([`IgnoredUnder`]): under an element named `parent`, a child named in `children` is left out before anything else is
     /// read, and is no content of a parent that [`Rules::absent_when_empty`], [`Rules::absent_when_empty_under`] or an [`EmptyPart`] asks to hold nothing. A format lists a child
+    /// here only on a ruling that says its text is no fact about the document (ODF's `meta:generator`, a writer says its own name). The same name under any other
+    /// parent is the element it is.
+    ///
+    /// **Blank text beside such a child** (or beside one of a namespace of [`Rules::ignored_when_extra`]) is spacing, as it is beside an empty container: the child
+    /// stands in the tree as written, so `<a> <g/></a>` holds no text and is not `<a> </a>`. That is a false difference and never a false same: reading the child as
+    /// absent would make a source written with indents (`<m>` and a line break around its only child that counts as nothing) differ from the same document
+    /// written without them, which is the commoner case, and only a rule that looks at both documents at once could have both.
     pub ignored_children: &'static [IgnoredUnder],
     /// Namespaces whose attributes and elements **count as nothing when they are only in the second document**, the one the first became: a program's own markup that it adds when it
     /// writes a document (ODF's `diacraft:` extension). **The comparison is oriented by it**: what the first document holds of such a namespace must be in the second (an
@@ -81,6 +97,7 @@ pub struct Rules {
     pub placed: &'static [Placed],
     /// **What says which thing an element is**: the attributes whose values name an element among its siblings (a page's, a shape's or a style's name, an identifier). An
     /// element that has any of them is told from its siblings by its name and the values of those it has, in this list's order: **the second key of the alignment** of the children that are
+    /// not keyed ([`MAX_ALIGNED`](crate::canon::MAX_ALIGNED), `align.rs`), so that a page or a shape that changed, put in, taken out or written in another place is still matched with the page or the shape it is. A format
     /// lists an attribute only on a source that says it names a thing among its siblings. It is never what makes two children the same: every pair is compared in full. An empty list tries
     /// no such key.
     pub identified_by: &'static [Name],
@@ -126,6 +143,7 @@ pub struct IgnoredUnder {
 /// * **What is not.** A definition with no match on the other side keeps its name, so that a style whose property changed is one difference in that style, as before; a name two
 ///   definitions of one kind and family hold, a definition with no name or no unique one, a document with two containers, and a name that no definition has are compared as
 ///   written; and a name inside the container, or inside an element of [`FreeNames::scopes`] (an embedded document, whose names are its own), is compared as written.
+/// * **What it costs.** The container is weighed before anything is built for it (`MAX_NAMED_BYTES`; past it every name is compared as written, which reports more and never calls
 ///   different content the same), and then the content of each definition is written out once, in a form that is kept for the first document's alone, so that the work is linear in
 ///   the container and the memory is less than what it weighs.
 #[derive(Debug, Clone, Copy)]
@@ -140,6 +158,7 @@ pub struct FreeNames {
     pub references: &'static [Reference],
     /// The references **inside a definition** to another definition (an automatic style that names its parent, its next style or its list style), tried in the order given; `on` is the
     /// element of the definition they are read on (its own, or one below it). Resolved recursively as the shapes' are, to what the definition they name says: a chain
+    /// that is circular, or more than [`MAX_CHAIN`](crate::canon::MAX_CHAIN) definitions long, is compared as written, and so is every definition that reaches one.
     pub definition_references: &'static [Reference],
     /// Elements, below the root, whose names are their own: neither a definition nor a reference inside one is read.
     pub scopes: &'static [Name],
@@ -163,6 +182,7 @@ pub struct Reference {
     pub list: bool,
 }
 
+/// What a reference asks for: a definition of the kind `element`, with the family `family` (`""` for a kind with none, or [`SAME_FAMILY`](crate::canon::SAME_FAMILY) in [`FreeNames::definition_references`]: the
 /// family of the definition the reference is in).
 #[derive(Debug, Clone, Copy)]
 pub struct Takes {

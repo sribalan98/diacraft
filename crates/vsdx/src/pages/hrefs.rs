@@ -1,7 +1,7 @@
-//! The links of an `.odg` to a page by its name, when the writer renames the page (`page_names.rs`, `page_follow.rs`).
+//! The links of an `.odg` to a page by its name, when the writer renames the page (`pages/names.rs`, `pages/follow.rs`).
 //!
-//! **An `.odg` page link is markup the model keeps**, and a VSDX file carries it in DiaCraft's own part: a `text:a` round some text (a run of the text's ODF data) and a `draw:a` round a shape (a node of
-//! the page's kept markup), each with an `xlink:href` of the form `#<page>` ("links to a page by its name"). A page the writer renames is named by DiaCraft and not by the person, so the
+//! **An `.odg` page link is markup the model keeps**, and a VSDX file carries it in DiaCraft's own part: a `text:a` round some text (a run of the text's ODF data) and a `draw:a` round a shape (a
+//! value the shape holds; one round no shape is a node of the page's kept markup), each with an `xlink:href` of the form `#<page>` ("links to a page by its name"). A page the writer renames is named by DiaCraft and not by the person, so the
 //! link is written to name the new name, and the drawing read from the file (and an `.odg` made from it again) has a link that still finds its page. Only an `xlink:href` whose whole text is `#` and the name
 //! of a page that was renamed is changed (a link to a page that has no such name, to the web, to a file, and the text of any other attribute are left as they are), wherever the model keeps the markup of a page
 //! or of a shape: the page's and the shape's kept nodes, the kept nodes of a text, the elements of its runs and paragraphs, and the markers in its parts.
@@ -13,7 +13,8 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use diacraft_doc::{
-    Document, Kept, MAX_SHAPE_DEPTH, OdfParagraph, OdfRun, Passthrough, Placed, RawAttrs, RawElement, RawNode, Shape, ShapeList, Text, TextPart,
+    Document, HeldGroup, Kept, MAX_SHAPE_DEPTH, OdfParagraph, OdfRun, Passthrough, Placed, RawAttrs, RawElement, RawNode, Shape, ShapeList, Text,
+    TextPart,
 };
 
 /// The attribute that holds a link's target.
@@ -167,6 +168,13 @@ fn shape(s: &Shape, names: &Names, count: &mut usize) -> Option<Shape> {
     }
     if let Some(new) = s.ext.get().and_then(|data| kept(&data.odf.kept, names, count)) {
         own.get_or_insert_with(|| s.clone()).ext.make_mut().odf.kept = new;
+    }
+    for (at, link) in s.ext.get().into_iter().flat_map(|data| data.odf.held.iter().enumerate()).filter(|(_, held)| held.group == HeldGroup::Link) {
+        if let Some(new) = attrs(&link.attrs, names, count)
+            && let Some(slot) = own.get_or_insert_with(|| s.clone()).ext.make_mut().odf.held.get_mut(at)
+        {
+            slot.attrs = new;
+        }
     }
     if let Some(new) = s.text.as_ref().and_then(|t| text(t, names, count)) {
         own.get_or_insert_with(|| s.clone()).text = Some(Arc::new(new));

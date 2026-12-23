@@ -3,14 +3,15 @@
 //!
 //! * each shape of the file that a formula of a new shape names, or that a new connection names ([`wanted_of_new`]), and
 //! * each shape a formula or a `Connect` row of the model names whose number the save moves: a shape put, or taken away, before it on the page moves its place, and the reader numbers by place. The
-//!   file made is read, the shapes it numbers otherwise than the model does are found ([`misread`]), and the save is made again with them given their numbers (`write_stamped`).
+//!   file made is read, the shapes it numbers otherwise than the model does are found ([`misread`]), and the save is made again with them given their numbers (`write_stamped`), and
+//! * each shape that a read would number as one that something names and the page does not hold: the name would mean that shape, and a kept connection to a missing shape would be left out.
 
 use std::collections::{BTreeSet, HashSet};
 
 use diacraft_doc::{Document, Page, Shape, Sheet};
 
-use super::compare::PageDiff;
-use super::{MOST_READ_BACK, WriteError, WriteWork, formats_limits};
+use super::super::super::changes::compare::PageDiff;
+use super::super::super::{MOST_READ_BACK, WriteError, WriteWork, formats_limits};
 use crate::ext::native;
 use crate::index::ShapeIndex;
 use crate::limits::Limits;
@@ -25,8 +26,28 @@ pub(crate) struct Misread {
     pub wrong: Wanted,
     /// Whether the file made was read and the shapes were told apart: `false` for a file past what a read back reads, whose named shapes are all asked for.
     pub told: bool,
+}
+
+/// What a save asks about the numbers of one page.
+struct Asked {
+    /// The page's place in the model.
+    at: usize,
+    /// The shapes the page holds that something names.
+    ids: Vec<u32>,
+    /// The numbers that something names and no shape of the page has, which no shape of the file may take.
+    absent: HashSet<u32>,
+}
+
 /// The shapes a save is asked to give their `ID`s, by the page's place in the model and the shape's `ID` there.
 pub(crate) type Wanted = BTreeSet<(usize, u32)>;
+
+impl Asked {
+    /// Every shape that may need its number: the named ones, and each shape of a page with a number no shape may take.
+    fn all<'a>(&'a self, index: &'a ShapeIndex) -> impl Iterator<Item = (usize, u32)> + 'a {
+        let whole = index.page(self.at).filter(|_| !self.absent.is_empty());
+        self.ids.iter().chain(whole.into_iter().flat_map(|page| page.ordinal_map().keys())).map(|id| (self.at, *id))
+    }
+}
 
 /// The `ID`s that a formula of a new shape of `diff`'s page names: the shapes of the file it names are given their `ID`s, whatever else the save does. Every number a formula holds is taken, the shapes of
 /// the file and the new ones: the caller keeps the shapes of the file. **A connection a new connector makes names no shape by a number**: the file's own glue (`draw:start-shape`, `draw:end-shape`) does,
@@ -66,6 +87,10 @@ pub(crate) fn named_on_page(page: &Page, work: &mut WriteWork) -> Result<HashSet
     }
     work.charge_steps(page.connects.len())?;
     out.extend(page.connects.iter().map(|c| c.to_sheet));
+    // A flat drawing holds none of the connections that DiaCraft's data keeps.
+    if !work.flat {
+        out.extend(work.kept_glue.named(page.id));
+    }
     Ok(out)
 }
 
@@ -79,10 +104,9 @@ pub(crate) fn shapes_of(page: &Page) -> impl Iterator<Item = &Shape> {
     })
 }
 
-}
-
 /// The shapes that something names, on the pages this save moved the places of (`work.moved_pages`), and that the file made (`bytes`, whose index the writer worked out is `index`) reads under another
-/// number than the model's. `everything` asks for every named shape of those pages, read or not: the last pass of a save.
+/// number than the model's, and those it reads under a number that something names and the page does not hold. `everything` asks for every one of those pages that may be, read or not: the last pass
+/// of a save.
 pub(crate) fn misread(
     bytes: &[u8],
     doc: &Document,
@@ -91,24 +115,25 @@ pub(crate) fn misread(
     work: &mut WriteWork,
     everything: bool,
 ) -> Result<Misread, WriteError> {
-    // The shapes asked about, by page: those the page holds that something names.
-    let mut asked: Vec<(usize, Vec<u32>)> = Vec::new();
+    let mut asked: Vec<Asked> = Vec::new();
     let moved: Vec<usize> = work.moved_pages.iter().copied().collect();
     for at in moved {
         let Some(page) = doc.pages.get(at) else { continue };
         let names = named_on_page(page, work)?;
+        let mut absent = names.clone();
         let mut ids: Vec<u32> = Vec::new();
         for shape in shapes_of(page) {
             work.order_steps = work.order_steps.saturating_add(1);
+            absent.remove(&shape.id);
             if names.contains(&shape.id) && index.page(at).is_some_and(|p| p.ordinal(shape.id).is_some()) {
                 ids.push(shape.id);
             }
         }
-        if !ids.is_empty() {
-            asked.push((at, ids));
+        if !ids.is_empty() || !absent.is_empty() {
+            asked.push(Asked { at, ids, absent });
         }
     }
-    let all = |asked: &[(usize, Vec<u32>)]| asked.iter().flat_map(|(at, ids)| ids.iter().map(|id| (*at, *id))).collect::<Wanted>();
+    let all = |asked: &[Asked]| asked.iter().flat_map(|page| page.all(index)).collect::<Wanted>();
     if asked.is_empty() {
         return Ok(Misread { wrong: Wanted::new(), told: true });
     }
@@ -124,15 +149,20 @@ pub(crate) fn misread(
     let own = formats_limits(limits, share);
     let Ok((_, report)) = crate::read::read(bytes, &own) else { return Ok(Misread { wrong: all(&asked), told: false }) };
     let mut wrong = Wanted::new();
-    for (at, ids) in asked {
+    for Asked { at, ids, absent } in asked {
         let (Some(wrote), Some(read)) = (index.page(at), report.index.page(at)) else { continue };
-        work.charge_steps(read.ordinal_map().len().saturating_add(ids.len()))?;
+        work.charge_steps(read.ordinal_map().len().saturating_add(ids.len()).saturating_add(absent.len()))?;
         let read_ids: std::collections::HashMap<u32, u32> = read.ordinal_map().iter().map(|(id, ord)| (*ord, *id)).collect();
         for id in ids {
             let Some(ord) = wrote.ordinal(id) else { continue };
             if read_ids.get(&ord) != Some(&id) {
                 wrong.insert((at, id));
             }
+        }
+        let taken: HashSet<u32> = absent.iter().filter_map(|id| read.ordinal(*id)).collect();
+        if !taken.is_empty() {
+            work.charge_steps(wrote.ordinal_map().len())?;
+            wrong.extend(wrote.ordinal_map().iter().filter(|(_, ord)| taken.contains(ord)).map(|(id, _)| (at, *id)));
         }
     }
     Ok(Misread { wrong, told: true })

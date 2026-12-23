@@ -25,6 +25,7 @@ fn distance_to_a_polyline_is_to_its_nearest_segment() {
     assert!(!near_polyline(&line, false, (f64::INFINITY, 0.0), 1.0e9));
     assert!(near_polyline(&[(1.0, 1.0)], false, (1.0, 1.05), 0.1));
 }
+
 #[test]
 fn snapping_rounds_to_the_nearest_line_of_the_grid() {
     assert_eq!(snap(1.2, 0.5, 0.0), 1.0);
@@ -39,6 +40,8 @@ fn bounds_skip_hostile_points() {
     assert_eq!(bounds_of(&[(1.0, 2.0), (f64::NAN, 0.0), (3.0, -1.0)]), Some(((1.0, -1.0), (3.0, 2.0))));
     assert_eq!(bounds_of(&[]), None);
     assert_eq!(ordered((3.0, 1.0), (1.0, 4.0)), ((1.0, 1.0), (3.0, 4.0)));
+    assert!(crate::test_support::edit::box_inside(((1.0, 1.0), (2.0, 2.0)), ((0.0, 0.0), (3.0, 3.0))));
+    assert!(!crate::test_support::edit::box_inside(((1.0, 1.0), (4.0, 2.0)), ((0.0, 0.0), (3.0, 3.0))));
 }
 
 #[test]
@@ -54,6 +57,7 @@ fn an_arc_through_three_points_stays_on_its_circle_and_ends_where_it_should() {
     // An ellipse twice as wide as tall (x over y is 2): a half-ellipse from (0, 0) to (4, 0) through (2, 1).
     let wide = elliptical_arc((0.0, 0.0), (2.0, 1.0), (4.0, 0.0), 2.0);
     assert!(
+        wide.iter().all(|p| ((p.0 - 2.0) / 2.0).powi(2) + p.1.powi(2) - 1.0 < 1e-9 && (((p.0 - 2.0) / 2.0).powi(2) + p.1.powi(2) - 1.0).abs() < 1e-9),
         "{wide:?}"
     );
     // Three points on a line, and hostile numbers: the straight piece.
@@ -178,4 +182,15 @@ fn cutting_ears_stops_at_the_work_it_is_given_and_fans_what_is_left() {
     let mut plenty = 1_000;
     assert_eq!(triangulate_within(&SQUARE, &mut plenty), triangulate(&SQUARE));
     assert!(plenty > 0 && plenty < 1_000);
+}
+
+#[test]
+fn a_line_takes_a_point_a_gap_away_and_only_while_it_has_room() {
+    let mut line = Vec::new();
+    push_point(&mut line, (0.0, 0.0), 1.0, 3);
+    push_point(&mut line, (0.5, 0.0), 1.0, 3);
+    push_point(&mut line, (1.0, 0.0), 1.0, 3);
+    push_point(&mut line, (1.0, 0.0), 0.0, 3);
+    push_point(&mut line, (9.0, 0.0), 1.0, 3);
+    assert_eq!(line, [(0.0, 0.0), (1.0, 0.0), (1.0, 0.0)]);
 }

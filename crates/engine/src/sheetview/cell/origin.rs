@@ -1,3 +1,5 @@
+//! Where a cell is found: its own, its master's or a style's, or nowhere.
+
 /// Where a cell is found: its own, its master's or a style's, or nowhere.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Origin {

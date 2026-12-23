@@ -1,5 +1,4 @@
-//! The census's Hyperlink... and Add Comment rows of the shape and lane menus.
-//! The pointer is given to the window as a person's would be, and what is checked is the
+//! The Hyperlink... and Add Comment rows of the shape and lane menus. The pointer is given to the window as a person's would be, and what is checked is the
 //! dialog or the pane the row opens and the shape it works on.
 
 use diacraft_ui_egui::ribbon::spec::{CANVAS_MENU, CONNECTOR_MENU, EMPTY_CANVAS_MENU, Kind, LANE_MENU, PHASE_MENU};
@@ -8,19 +7,22 @@ use egui::{Event, Key, Modifiers, Pos2, Rect};
 use egui_kittest::kittest::{NodeT, Queryable};
 use serde_json::{Value, json};
 
-use crate::editing::{at, click_at, drag_tile_to, edit_window, frame_of, key, legacy_drop, shape_ids, type_text};
+use crate::edit::text::editing::{at, click_at, drag_tile_to, edit_window, frame_of, key, legacy_drop, shape_ids, type_text};
 use crate::support::{Rest, TempDir, Window, click, elements_named, move_to, press, run_command};
 
+// ---- the short menu of a click on no shape ----------------------------------------------------------------------------------------
+
+/// The rows on the menu of a click on no shape, in the order the spec gives.
 const CENSUS_EMPTY_PAGE_ROWS: [&str; 6] = ["CanvasCut", "CanvasCopy", "CanvasPaste", "CanvasPasteSpecial", "CanvasHyperlink", "CanvasAddComment"];
 
-/// **DiaCraft's own row.** The Grid submenu stands before the census rows on the menu of a click on no shape. The reference menu has no Grid
-/// entry; the owner ruled on 2026-12-12 that the submenu is an addition of ours and a deliberate difference from it.
+/// **DiaCraft's own row.** The Grid submenu stands before the reference's rows on the menu of a click on no shape. The reference menu has no Grid
+/// entry; the submenu is an addition of ours and a deliberate difference from it.
 const OUR_GRID_ROW: &str = "CanvasGridMenu";
 
 /// Copy Page as Excalidraw, after Copy: ours too, as the other copies for another editor are on a shape's menu.
 const OUR_COPY_ROW: &str = "CanvasCopyPageExcalidraw";
 
-/// The menu of a click on no shape is the census's six rows in the census's order, after the Grid submenu, which is ours and whose
+// ---- the shape menu's connector rows when the selection holds a connector ---------------------------------------------------------
 
 /// The connector menu's four routing rows, in its order: what a shape menu ends with when the selection holds a connector and another shape.
 const CONNECTOR_ROWS: [&str; 4] =
@@ -45,7 +47,7 @@ fn state(w: &Window) -> Value {
     w.state().window_state()
 }
 
-/// Every table holds the two rows after Container, running the commands that exist, and no other row moved (the Copy as draw.io Diagram
+/// Every table holds the two rows after Container, running the commands that exist, and no other row moved (Copy as draw.io Diagram
 /// follows Copy). A lane's two Insert rows stand after the clipboard rows in a group of their own, between two dividers; a phase's menu is the
 /// same without them, and both keep DiaCraft's own Swimlane submenu.
 #[test]
@@ -206,7 +208,7 @@ fn click_row(w: &mut Window, name: &str) {
     w.rest();
 }
 
-// ----: one Group submenu in the shape and lane menus ----------------------------------------------------------------
+// ---- one Group submenu in the shape and lane menus --------------------------------------------------------------------------------
 
 /// Both tables hold one Group menu in place of the Group and Ungroup rows, and its items are the Home tab's five.
 #[test]
@@ -247,9 +249,7 @@ fn the_group_submenu_of_the_shape_menu_groups_the_two_rectangles() {
     assert!(!ids.contains(&w.state().selection()[0]), "a new shape");
 }
 
-// ----: the short menu of a click on no shape ------------------------------------------------------------------------
-
-/// The rows the census read on the menu of a click on no shape, in the census's order.
+/// The menu of a click on no shape holds the six rows in their order, after the Grid submenu, which is ours and whose
 /// three items are the View tab's Show Grid and Snap to Grid and the Ruler & Grid dialog, and with our copy of the page after Copy.
 #[test]
 fn the_empty_page_menu_holds_the_census_rows_in_order_after_our_grid_submenu() {
@@ -270,7 +270,7 @@ fn the_empty_page_menu_holds_the_census_rows_in_order_after_our_grid_submenu() {
             ("CanvasGridSettings", "Grid Settings...", Some("window.rulerGrid")),
         ]
     );
-    // The captions follow: the census gives those of its own rows, and none of those that are ours.
+    // The captions follow: the reference's rows are confirmed, and none of ours are.
     assert!(EMPTY_CANVAS_MENU[1..].iter().all(|c| c.confirmed != (c.id == OUR_COPY_ROW)), "the census confirms the captions of its rows");
     grid.walk(&mut |c| assert!(!c.confirmed, "{}: `{}` is a caption of ours, which no source confirms", c.id, c.label));
 }
@@ -302,7 +302,7 @@ fn the_ticks_of_the_grid_submenu_are_the_drawings_own_and_a_press_is_no_undo_ste
     }
 }
 
-/// What a menu of a click on no shape shows, as the window draws it: the Grid row of ours first, then the census rows in order, with our copy of the page.
+/// What a menu of a click on no shape shows, as the window draws it: the Grid row of ours first, then the reference's rows in order, with our copy of the page.
 fn assert_census_rows_after_our_grid_row(w: &Window) {
     let names = open_names(w);
     let ids: Vec<&str> = names.iter().filter_map(|n| n.strip_prefix("menu.")).collect();
@@ -362,7 +362,7 @@ fn the_blank_canvas_grid_menu_uses_the_existing_view_snap_and_page_settings() {
 #[test]
 #[ignore = "writes pictures of the blank-canvas menu and its Grid submenu to GRID_MENU_SHOTS, for a person to look at"]
 fn a_look_at_the_blank_canvas_menu_and_its_grid_submenu() {
-    use crate::stencils::{Textures, paint, save_png};
+    use crate::stencils::stencils::{Textures, paint, save_png};
     let dir = std::path::PathBuf::from(std::env::var_os("GRID_MENU_SHOTS").expect("GRID_MENU_SHOTS names the folder to write to"));
     std::fs::create_dir_all(&dir).unwrap();
     for (size, tag) in [([1280.0, 900.0], "wide"), ([640.0, 480.0], "narrow")] {
@@ -414,7 +414,7 @@ fn a_right_click_on_no_shape_opens_the_short_empty_page_menu() {
     assert!(w.state().element("menu.CanvasGridMenu").is_none(), "Grid belongs to the blank drawing area's menu");
 }
 
-// ----: the ribbon's right-click menu --------------------------------------------------------------------------------
+// ---- the ribbon's right-click menu ------------------------------------------------------------------------------------------------
 
 /// A right click on the ribbon's tab row and body opens its menu: the two rows that run work and the two that need a Quick Access Toolbar
 /// that can change are greyed. Customize the Ribbon... opens the Options dialog on Customize Ribbon, and Collapse the Ribbon folds the ribbon
@@ -455,7 +455,6 @@ fn a_right_click_on_the_ribbon_opens_its_menu_and_its_two_live_rows_work() {
     assert!(w.state().element("tab.Home").is_some(), "the tab row stays");
 }
 
-// ----: the shape menu's connector rows when the selection holds a connector -----------------------------------------
 fn page_id(w: &Window) -> u32 {
     w.state().session().document().unwrap().pages.get(0).unwrap().id
 }
@@ -519,7 +518,7 @@ fn two_rectangles_with_no_connector_show_none_of_the_four_connector_rows() {
     }
 }
 
-// ----: Data before Format Shape ------------------------------------------------------------------------------------
+// ---- Data before Format Shape ----------------------------------------------------------------------------------------------------
 
 /// Two selected rectangles and a right click on one put Data immediately before Format Shape, and the lane's menu has the same tail.
 /// A selection that holds a connector and another shape still ends with the connector rows, after the shape menu's last row.

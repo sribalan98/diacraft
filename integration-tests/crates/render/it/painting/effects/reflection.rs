@@ -7,10 +7,10 @@ use diacraft_render::limits::MAX_SILHOUETTE_ELEMENTS;
 use diacraft_render::{Parallel, Renderer, SkipKind};
 use diacraft_testkit::build::ShapeBuilder;
 
-use crate::effects::{
+use crate::painting::effects::effects::{
     alpha_at, bare, bare_with, doc, glow, greys_of, in_points, near, of_many_pieces, one, previewed, pt, rows, same_pixels, shadow, soft,
 };
-use crate::pictures::{foreign, picture, png_of};
+use crate::painting::picture::pictures::{foreign, picture, png_of};
 use crate::support::*;
 
 /// A reflection with these numbers: `ReflectionSize`, `ReflectionTrans`, and the distance and the blur in points.

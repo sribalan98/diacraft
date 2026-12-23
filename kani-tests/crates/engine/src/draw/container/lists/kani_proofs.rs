@@ -1,3 +1,6 @@
+//! Kani harnesses of the band of a list of phases ([`band_of`]) and of a structure seen in a mirror (
+//! [`Screen::mirrored`], [`mirrored_side`]). The band's harnesses hold for any held number or none, at each of the eight scales in [`KS`], or for any
+//! `k` as each says; what is not proved is the last section of this file.
 
 use super::{EPS, PHASE_BAND_INCHES, Screen, band_of, mirrored_side};
 use crate::stencil::container::Side;
@@ -155,3 +158,9 @@ fn a_side_mirrored_twice_is_the_side_and_only_left_and_right_change_places() {
     };
     assert!(m == expected);
 }
+
+// --- Not proved here ---
+
+// **Not proved here:** that a held band within the limits is kept, that the band is within them, and that a held number that is not finite gives
+// exactly the usual band, for any finite `k` above 0. With `k` a free number, each ran past 600 seconds (the checker works through the products by
+// `k` as circuits); the scales are fixed numbers or powers of two instead.

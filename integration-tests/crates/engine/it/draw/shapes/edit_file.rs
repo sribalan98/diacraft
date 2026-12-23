@@ -1,6 +1,6 @@
 //! The editing commands on a drawing that came from a file: instances that inherit from a master, `Inh` cells with cached results, and a
-//! connector of the file's own, glued by the formulas a file holds. The package is built in code from the specifications' XML
-//! No file from another application is used.
+//! connector of the file's own, glued by the formulas a file holds. The package is built in code from the specifications' XML;
+//! no file from another application is used.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -101,7 +101,7 @@ fn moving_an_instance_of_a_file_moves_the_connector_the_file_glued_to_it_and_rou
     // The file's connector has a glued end that moved, so it is routed again: out of shape 10's right side at (3, 2), across
     // at the middle, and into shape 11's left side at (5.5, 3), in place of the file's two rows.
     assert_eq!(rows_of_connector(d), 4);
-    let points = crate::edit::route(d, 12);
+    let points = crate::draw::shapes::edit::route(d, 12);
     let want = [(3.0, 2.0), (4.25, 2.0), (4.25, 3.0), (5.5, 3.0)];
     assert!(points.len() == 4 && points.iter().zip(want).all(|(p, w)| (p.0 - w.0).abs() < 1e-9 && (p.1 - w.1).abs() < 1e-9), "{points:?}");
     assert_eq!(num(d, 12, "BeginX"), 3.0);

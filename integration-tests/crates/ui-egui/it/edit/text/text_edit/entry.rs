@@ -31,7 +31,7 @@ fn switching_editors_keeps_the_committed_label_until_the_page_picture_arrives() 
     press_f2(&mut w, CENTRED);
     type_text(&mut w, "Changed");
     let (x, y) = middle(&w, OFFSET);
-    let at = crate::editing::at(&w, x, y);
+    let at = crate::edit::text::editing::at(&w, x, y);
     open.store(false, Ordering::SeqCst);
     crate::support::click(&mut w, at);
     key_without_waiting(&mut w, Key::F2, Modifiers::NONE);
@@ -50,7 +50,7 @@ fn switching_editors_keeps_the_committed_label_until_the_page_picture_arrives() 
     assert_eq!(w.state().session().revision(), revision + 2, "each changed edit commits once");
     let pending = underlay_count(&w);
     let (x, y) = middle(&w, CENTRED);
-    let at = crate::editing::at(&w, x, y);
+    let at = crate::edit::text::editing::at(&w, x, y);
     crate::support::click(&mut w, at);
     key_without_waiting(&mut w, Key::F2, Modifiers::NONE);
     assert_eq!(w.state().edited_text(), Some("Changed"));

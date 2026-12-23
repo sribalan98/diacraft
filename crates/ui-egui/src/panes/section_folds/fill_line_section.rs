@@ -1,3 +1,5 @@
+//! A section of the Fill & Line tab, top to bottom.
+
 /// A section of the Fill & Line tab, top to bottom.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum FillLineSection {
@@ -22,3 +24,11 @@ impl FillLineSection {
     }
 
     /// Its place from the top.
+    pub(super) const fn place(self) -> usize {
+        self as usize
+    }
+}
+
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/ui-egui/src/panes/section_folds/fill_line_section/tests.rs"]
+mod tests;

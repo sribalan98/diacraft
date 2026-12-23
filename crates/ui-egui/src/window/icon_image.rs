@@ -8,6 +8,13 @@
 //! held to [`MAX_SIDE`] before any pixel is made, an icon holding several pictures is read at the largest one that is not over the cap, and
 //! what does not fit is `None`, never a panic and never a guess. Compressed bitmaps (run-length) are not read.
 
+mod dib;
+mod pixels;
+
+pub use pixels::Pixels;
+
+use dib::Dib;
+
 use std::io::Cursor;
 
 /// The longest side of an icon, in pixels, that is read. Real icons are 16 to 48; the format allows 256.
@@ -29,9 +36,9 @@ fn le16(bytes: &[u8], at: usize) -> Option<usize> {
     Some(usize::from(u16::from_le_bytes([*b.first()?, *b.get(1)?])))
 }
 
+/// A 32-bit length or offset.
 fn le32(bytes: &[u8], at: usize) -> Option<usize> {
-    let b = bytes.get(at..at.checked_add(4)?)?;
-    usize::try_from(u32::from_le_bytes([*b.first()?, *b.get(1)?, *b.get(2)?, *b.get(3)?])).ok()
+    usize::try_from(diacraft_render::le32(bytes, at)?).ok()
 }
 
 fn side_ok(width: usize, height: usize) -> bool {
@@ -83,7 +90,7 @@ fn ico(bytes: &[u8]) -> Option<Pixels> {
     }
     let (_, offset, size) = best?;
     let picture = bytes.get(offset..offset.checked_add(size)?)?;
-    if picture.starts_with(&[0x89, b'P', b'N', b'G']) { png(picture) } else { dib(picture, true) }
+    if picture.starts_with(&[0x89, b'P', b'N', b'G']) { png(picture) } else { dib(picture, true, None) }
 }
 
 /// A BMP file: its 14-byte header, then a bitmap.
@@ -91,11 +98,12 @@ fn bmp(bytes: &[u8]) -> Option<Pixels> {
     if !bytes.starts_with(b"BM") {
         return None;
     }
-    dib(bytes.get(14..)?, false)
+    let rows = le32(bytes, 10)?.checked_sub(14);
+    dib(bytes.get(14..)?, false, rows)
 }
 
 /// The header of a device-independent bitmap and the slices it points at. `in_icon`: the height counts the picture and the mask under it.
-fn dib_header(bytes: &[u8], in_icon: bool) -> Option<Dib<'_>> {
+fn dib_header(bytes: &[u8], in_icon: bool, file_rows: Option<usize>) -> Option<Dib<'_>> {
     let header = le32(bytes, 0)?;
     if header < 40 || bytes.len() < header {
         return None;
@@ -123,20 +131,26 @@ fn dib_header(bytes: &[u8], in_icon: bool) -> Option<Dib<'_>> {
     } else {
         used.min(1_usize << bits)
     };
-    let palette = bytes.get(header..header.checked_add(colours.checked_mul(4)?)?)?;
-    let rows_at = header + colours * 4;
+    let palette_len = colours.checked_mul(4)?;
+    let palette = bytes.get(header..header.checked_add(palette_len)?)?;
+    let masks = if compression == 3 && header == 40 { 12 } else { 0 };
+    let mut rows_at = header.checked_add(palette_len)?.checked_add(masks)?;
+    if let Some(file_rows) = file_rows {
+        rows_at = rows_at.max(file_rows);
+    }
     let stride = (width.checked_mul(bits)?.checked_add(31)? / 32) * 4;
-    let rows = bytes.get(rows_at..rows_at.checked_add(stride.checked_mul(height)?)?)?;
+    let rows_len = stride.checked_mul(height)?;
+    let rows = bytes.get(rows_at..rows_at.checked_add(rows_len)?)?;
     let mask_stride = width.div_ceil(32) * 4;
-    let mask_at = rows_at + stride * height;
-    let mask = in_icon.then(|| bytes.get(mask_at..mask_at + mask_stride * height)).flatten();
+    let mask_at = rows_at.checked_add(rows_len)?;
+    let mask = in_icon.then(|| bytes.get(mask_at..mask_at.checked_add(mask_stride.checked_mul(height)?)?)).flatten();
     Some(Dib { width, height, bits, top_down: raw_height < 0, palette, rows, stride, mask, mask_stride })
 }
 
 /// A device-independent bitmap: its header, a palette for 8 bits or fewer, then rows from the bottom. `in_icon`: the height counts the picture and
 /// a 1-bit mask under it (the mask's set bits are clear pixels), as an icon holds it.
-fn dib(bytes: &[u8], in_icon: bool) -> Option<Pixels> {
-    let d = dib_header(bytes, in_icon)?;
+fn dib(bytes: &[u8], in_icon: bool, file_rows: Option<usize>) -> Option<Pixels> {
+    let d = dib_header(bytes, in_icon, file_rows)?;
     let mut rgba = vec![0_u8; d.width * d.height * 4];
     let mut any_alpha = false;
     for y in 0..d.height {
@@ -164,3 +178,5 @@ fn dib(bytes: &[u8], in_icon: bool) -> Option<Pixels> {
 }
 
 #[cfg(test)]
+#[path = "../../../../unit-tests/crates/ui-egui/src/window/icon_image/tests.rs"]
+mod tests;

@@ -1,18 +1,33 @@
+//! The groups a drawing holds, for the stencils that were set.
+
+use diacraft_doc::Document;
+use serde_json::{Value, json};
+
+use super::{Entry, MAX_DATA_BYTES, MAX_QUICK_PER_STENCIL, Problem, valid_key};
 
 /// The child of DiaCraft's extension data that holds the choice, and its attribute.
+pub(crate) const CHILD: &str = "quick_shapes";
+const ATTR: &str = "v";
+
 /// The most stencils the data holds a group for.
 pub const MAX_QUICK_STENCILS: usize = 32;
+
 /// The groups a drawing holds, for the stencils that were set.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Held {
+    pub(super) entries: Vec<Entry>,
+}
+
 impl Held {
     /// What `doc` holds (nothing for no drawing). `Err` for data that is there and unreadable.
+    pub(crate) fn of(doc: Option<&Document>) -> Result<Held, Problem> {
         let Some(child) = doc.and_then(|d| d.diacraft_child(CHILD)) else { return Ok(Held::default()) };
         let Some(text) = child.attrs.get(ATTR) else { return Err(Problem::Unreadable) };
         Held::read(text)
     }
 
     /// What the data's text says.
+    pub(super) fn read(text: &str) -> Result<Held, Problem> {
         if text.len() > MAX_DATA_BYTES {
             return Err(Problem::Unreadable);
         }
@@ -49,6 +64,7 @@ impl Held {
     }
 
     /// The data's text: nothing for no entry.
+    pub(super) fn text(&self) -> Option<String> {
         if self.entries.is_empty() {
             return None;
         }
@@ -77,11 +93,13 @@ impl Held {
         if kept { Ok(true) } else { Err(Problem::NotKept) }
     }
 
+    pub(super) fn entry(&self, builtin: bool, stencil: &str) -> Option<&Entry> {
         self.entries.iter().find(|e| e.builtin == builtin && e.stencil == stencil)
     }
 
     /// The group for the stencil `key`, made if there is none and with the masters `current` (its default) in it, each once. A key the data cannot hold, the stencil's or one of
     /// `current`, is refused.
+    pub(super) fn entry_mut(&mut self, builtin: bool, key: &str, current: Vec<String>) -> Result<&mut Entry, Problem> {
         if !valid_key(key) {
             return Err(Problem::BadKey);
         }
@@ -108,3 +126,11 @@ impl Held {
     }
 }
 
+/// The attributes of the child as they are held, for what undo and redo carry across: see `crate::view`.
+pub(crate) fn held_attrs(doc: &Document) -> Option<diacraft_doc::RawAttrs> {
+    doc.diacraft_child(CHILD).map(|c| c.attrs.clone())
+}
+
+#[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/engine/src/stencil/catalogue/quick/held/tests.rs"]
+mod tests;

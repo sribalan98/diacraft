@@ -1,9 +1,7 @@
 //! A pass over the whole page that answers an edit outside the page: a style, a master's formula. `changes_between` cannot follow such
-//! an edit cell by cell, so the page is worked out whole. The pass used to give **every instance on the page** each cell it inherits from its master's
-//! formulas whose result is not the master's saved value, the edit's or not, and to leave the master's own cell as it was: an
-//! instance at its master's size then held a copy of the very cell the edit changed, and one of another size the cells its file left to the master.
-//! Now the pass is given the document the edit started from: it works out the master cells the page's instances use that the edit changed, and an
-//! instance is given a cell only where the edit changed what the cell works out to on it and the result is not its master's.
+//! an edit cell by cell, so the page is worked out whole. The pass is given the document the edit started from: it works out the master cells
+//! the page's instances use that the edit changed, and an instance is given a cell only where the edit changed what the cell works out to on it and
+//! the result is not its master's saved value.
 
 use diacraft_calc::{Budget, Changes, CommitReport, EvalOptions, Scope, changes_between, commit_changed, commit_in};
 use diacraft_doc::{CellAddr, CellEdit, Document, FormulaSlot, Lookup, Owner, RowKey, ShapeRef, SheetRef, WriteOrigin};

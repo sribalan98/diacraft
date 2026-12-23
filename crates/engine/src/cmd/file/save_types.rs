@@ -16,6 +16,5 @@ pub fn save_as_allows(source: Option<&OpenFile>, stencil: bool, extension: &str)
 }
 
 #[cfg(test)]
-mod tests {
-        // No `.fodg` (never offered).
-}
+#[path = "../../../../../unit-tests/crates/engine/src/cmd/file/save_types/tests.rs"]
+mod tests;

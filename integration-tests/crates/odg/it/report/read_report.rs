@@ -3,7 +3,13 @@
 
 use diacraft_odg::{Limits, read};
 
-use crate::drawing::{Drawing, close, num, odf_page, only, page, row_cell, row_type, rows, settings};
+use crate::support::drawing::{Drawing, close, num, odf_page, only, page, row_cell, row_type, rows, settings};
+
+const ONE_STYLE: &str = r##"draw:fill-color="#222222""##;
+const THREE_STYLE: &str = r##"draw:fill-color="#111111" svg:stroke-width="1pt" draw:shadow="visible""##;
+const STOPS: &str = r#"<style:tab-stops><style:tab-stop style:position="1cm"/><style:tab-stop style:position="2cm"/></style:tab-stops>"#;
+const ONE_PROPS: &[(&str, &str)] = &[("draw:fill-color", "#222222")];
+const THREE_PROPS: &[(&str, &str)] = &[("draw:fill-color", "#111111"), ("svg:stroke-width", "1pt"), ("draw:shadow", "visible")];
 
 fn rects_naming(styles: &[&str]) -> String {
     styles.iter().map(|s| format!(r#"<draw:rect draw:style-name="{s}" svg:width="1cm" svg:height="1cm"/>"#)).collect()
@@ -28,7 +34,7 @@ fn a_length_in_px_warns_once_per_document() {
         .page(r#"<draw:rect svg:x="96px" svg:y="0px" svg:width="96px" svg:height="1cm"/><draw:rect svg:width="2px" svg:height="1cm"/>"#)
         .read();
     assert_eq!(report.warned("length_in_px"), 1);
-    close(num(crate::drawing::cell(crate::drawing::shape(&doc, 0, 0), "Width")), 1.0);
+    close(num(crate::support::drawing::cell(crate::support::drawing::shape(&doc, 0, 0), "Width")), 1.0);
     let (_, report) = Drawing::a4().page(r#"<draw:rect svg:width="1cm" svg:height="1cm"/>"#).read();
     assert_eq!(report.warned("length_in_px"), 0);
 }
@@ -78,7 +84,7 @@ fn odg_reader_defaults_a_view_box_empty_in_either_direction_draws_the_frame() {
 
 #[test]
 fn odg_shapes_pages_settings_and_meta_edges() {
-    use crate::drawing::{NS, meta};
+    use crate::support::drawing::{NS, meta};
     let class = |d: &Drawing| read(&d.bytes(), &Limits::default()).err().map(|e| e.class());
     // A scale item alone, or one of 0, is unreadable: 1 to 1, with a warning.
     for items in [
@@ -138,11 +144,12 @@ fn odg_shapes_pages_settings_and_meta_edges() {
     // The layer set is read, so it is not also kept as an unknown page child.
     assert!(odf_page(p).kept.is_empty());
     assert_eq!(report.kept("page_child"), 0);
-    let at = |name: &str| crate::drawing::cell_at(&p.sheet, &diacraft_doc::CellAddr::in_row("Layer", None, diacraft_doc::RowKey::Ix(0), name));
-    assert_eq!(crate::drawing::text(at("Name")), "Mine");
-    assert_eq!(crate::drawing::text(at("Visible")), "1");
-    assert_eq!(crate::drawing::text(at("Print")), "0");
-    assert_eq!(crate::drawing::text(at("Lock")), "1");
+    let at =
+        |name: &str| crate::support::drawing::cell_at(&p.sheet, &diacraft_doc::CellAddr::in_row("Layer", None, diacraft_doc::RowKey::Ix(0), name));
+    assert_eq!(crate::support::drawing::text(at("Name")), "Mine");
+    assert_eq!(crate::support::drawing::text(at("Visible")), "1");
+    assert_eq!(crate::support::drawing::text(at("Print")), "0");
+    assert_eq!(crate::support::drawing::text(at("Lock")), "1");
     assert_eq!(odf_page(p).raw.get("draw:style-name"), Some("dp1"));
     assert_eq!(odf_page(p).raw.get("draw:name"), None);
     // Margins and a landscape orientation.
@@ -158,7 +165,7 @@ fn odg_shapes_pages_settings_and_meta_edges() {
 
 #[test]
 fn odg_shapes_the_first_scale_items_and_the_styles_part_s_font_faces() {
-    use crate::drawing::NS;
+    use crate::support::drawing::NS;
     // The first of two items wins; no items, no warning; items in a set of another vocabulary are not the scale.
     let mut d = Drawing::a4().page("");
     d.settings = Some(settings(concat!(
@@ -200,10 +207,10 @@ fn odg_shapes_the_first_scale_items_and_the_styles_part_s_font_faces() {
             }
         })
         .collect();
-    let (doc, _) = read(&crate::build::package(crate::build::DRAWING, files), &Limits::default()).unwrap();
+    let (doc, _) = read(&crate::support::build::package(crate::support::build::DRAWING, files), &Limits::default()).unwrap();
     let body = doc.styles.iter().find(|s| s.name_u.as_deref() == Some("Body")).unwrap();
-    let font = crate::drawing::cell_at(&body.sheet, &diacraft_doc::CellAddr::in_row("Character", None, diacraft_doc::RowKey::Ix(0), "Font"));
-    assert_eq!(crate::drawing::text(font), "Gentium");
+    let font = crate::support::drawing::cell_at(&body.sheet, &diacraft_doc::CellAddr::in_row("Character", None, diacraft_doc::RowKey::Ix(0), "Font"));
+    assert_eq!(crate::support::drawing::text(font), "Gentium");
 }
 
 #[test]
@@ -231,8 +238,8 @@ fn pages_masters_fonts_and_the_page_cap_at_its_edge() {
             }
         })
         .collect();
-    let (doc, _) = read(&crate::build::package(crate::build::DRAWING, files), &Limits::default()).unwrap();
-    assert_eq!(crate::drawing::text(row_cell(only(&doc), "Character", None, 0, "Font")), "Content Face");
+    let (doc, _) = read(&crate::support::build::package(crate::support::build::DRAWING, files), &Limits::default()).unwrap();
+    assert_eq!(crate::support::drawing::text(row_cell(only(&doc), "Character", None, 0, "Font")), "Content Face");
     // Exactly at the page cap reads; one more is refused.
     let pages = (0..5).fold(Drawing::a4(), |d, _| d.page(""));
     assert!(read(&pages.bytes(), &Limits { max_pages: 5, ..Limits::default() }).is_ok());
@@ -252,7 +259,7 @@ fn the_nearer_padding_wins_and_defaults_serve_their_own_kinds() {
         .auto(r#"<style:style style:name="gr1" style:family="graphic" style:parent-style-name="P"><style:graphic-properties fo:padding="0.2cm"/></style:style>"#)
         .page(r#"<draw:rect draw:style-name="gr1" svg:width="1cm" svg:height="1cm"/>"#)
         .read();
-    close(num(crate::drawing::cell(only(&doc), "LeftMargin")), 0.2 / 2.54);
+    close(num(crate::support::drawing::cell(only(&doc), "LeftMargin")), 0.2 / 2.54);
     // A default paragraph style's graphic properties are not the root's fill: the graphic default's are.
     let (doc, _) = Drawing::a4()
         .common(concat!(
@@ -262,7 +269,7 @@ fn the_nearer_padding_wins_and_defaults_serve_their_own_kinds() {
         .page("")
         .read();
     let root = doc.styles.iter().find(|s| s.id == 0).unwrap();
-    assert_eq!(crate::drawing::text(root.sheet.cell("FillForegnd")), "#123456");
+    assert_eq!(crate::support::drawing::text(root.sheet.cell("FillForegnd")), "#123456");
 }
 
 #[test]
@@ -282,34 +289,50 @@ fn a_shape_s_own_tab_stops_and_the_cells_it_is_charged() {
 
 #[test]
 fn a_style_is_charged_for_itself_and_what_it_states() {
-    let items = |styles: &str| Drawing::a4().auto(styles).page("").read().1.work.items;
     let none = items("");
-    let style = |name: &str, parent: &str, props: &str, tabs: &str| {
+    a_style_states_its_own_and_tab_stop_bytes(none);
+    a_parent_style_referenced_by_its_child_is_not_held_whole(none);
+    a_gradient_name_is_held_and_charged_as_a_template(none);
+    a_display_name_and_a_parent_name_are_held_too(none);
+    a_list_style_is_charged_for_its_levels_and_its_faces(none);
+    a_list_styles_name_and_bullets_are_summed(none);
+}
+
+fn items(styles: &str) -> u64 {
+    Drawing::a4().auto(styles).page("").read().1.work.items
+}
+
+fn style(name: &str, parent: &str, props: &str, tabs: &str) -> String {
     format!(
         r#"<style:style style:name="{name}" style:family="graphic"{parent}><style:graphic-properties {props}/><style:paragraph-properties>{tabs}</style:paragraph-properties></style:style>"#
     )
-    };
-    let three = r##"draw:fill-color="#111111" svg:stroke-width="1pt" draw:shadow="visible""##;
-    let one = r##"draw:fill-color="#222222""##;
-    let stops = r#"<style:tab-stops><style:tab-stop style:position="1cm"/><style:tab-stop style:position="2cm"/></style:tab-stops>"#;
-    let delta = |styles: String| items(&styles) - none;
-    // A style no shape names is kept as read: one item, one for each property and each tab stop it states, and one for each 64 bytes of
-    // its names and values (its name `gx`, 2 bytes; each colour 7, the width 3 and the shadow 7).
-    let bytes = |n: u64| n.div_ceil(64);
-    // **And, the style is kept as what no cell reads** (`odfdoc.rs`): none of these styles holds an attribute that a cell does not read (a fill's colour,
-    // a stroke's width, a shadow, a gradient's name: each is a cell), so none is kept and the figure is the style's own. A list style is kept whole (its record of 2 items, each element
-    // (3 items) and attribute (2), the bytes of every name and value at 64 to the item, and the bytes of its family and name).
-    let kept = |family: &str, name: &str, elements: &[(&str, &[(&str, &str)])]| -> u64 {
+}
+
+fn delta(styles: String, none: u64) -> u64 {
+    items(&styles) - none
+}
+
+/// A style no shape names is kept as read: one item, one for each property and each tab stop it states, and one for each 64 bytes of
+/// its names and values (its name `gx`, 2 bytes; each colour 7, the width 3 and the shadow 7).
+fn bytes(n: u64) -> u64 {
+    n.div_ceil(64)
+}
+
+/// **And the style is kept as what no cell reads** (`odfdoc.rs`): none of these styles holds an attribute that a cell does not read (a fill's colour,
+/// a stroke's width, a shadow, a gradient's name: each is a cell), so none is kept and the figure is the style's own. A list style is kept whole (its record of 2 items, each element
+/// (3 items) and attribute (2), the bytes of every name and value at 64 to the item, and the bytes of its family and name).
+fn kept(family: &str, name: &str, elements: &[(&str, &[(&str, &str)])]) -> u64 {
     let (mut items, mut raw) = (2u64, 0usize);
     for (element, attrs) in elements {
         items += 3 + 2 * attrs.len() as u64;
         raw += element.len() + attrs.iter().map(|(n, v)| n.len() + v.len()).sum::<usize>();
     }
     items + bytes(raw as u64) + bytes((family.len() + name.len()) as u64)
-    };
-    // **A style no shape names is held whole** (the style of the container `unused`): the figure is the one a kept element costs, from its family and name to the last attribute
-    // of its elements (the style, its graphic properties, its paragraph properties and the tab stops that stand in them).
-    let whole = |name: &str, extra: &[(&str, &str)], props: &[(&str, &str)], tabs: bool| -> u64 {
+}
+
+/// **A style no shape names is held whole** (the style of the container `unused`): the figure is the one a kept element costs, from its family and name to the last attribute
+/// of its elements (the style, its graphic properties, its paragraph properties and the tab stops that stand in them).
+fn whole(name: &str, extra: &[(&str, &str)], props: &[(&str, &str)], tabs: bool) -> u64 {
     let mut style_attrs: Vec<(&str, &str)> = vec![("style:name", name), ("style:family", "graphic")];
     style_attrs.extend(extra.iter().copied());
     let none: &[(&str, &str)] = &[];
@@ -328,72 +351,97 @@ fn a_style_is_charged_for_itself_and_what_it_states() {
         raw += element.len() + attrs.iter().map(|(n, v)| n.len() + v.len()).sum::<usize>();
     }
     items + (raw + raw.div_ceil(8)).div_ceil(64) as u64 + bytes(("unused:graphic".len() + name.len()) as u64)
-    };
-    // The values a shape's own style gives are made once, when the style is read, and charged then: a template and a pair for each attribute, and the tab stops' element.
-    let template = |pairs: &[(&str, &str)], element: u64| -> u64 {
+}
+
+/// The values a shape's own style gives are made once, when the style is read, and charged then: a template and a pair for each attribute, and the tab stops' element.
+fn template(pairs: &[(&str, &str)], element: u64) -> u64 {
     1 + 2 * pairs.len() as u64 + element + bytes(pairs.iter().map(|(n, v)| (n.len() + v.len()) as u64).sum())
-    };
-    let shadow = template(&[("draw:shadow", "visible")], 0);
-    // `style:tab-stops` and its two stops: 3 + 2 * (3 + 2) items, and the bytes of their names and values.
+}
+
+/// A list style: one item, one for each level, and its strings' bytes (its name and its levels' bullets, 1 byte each; then a face's
+/// name of 100). It is also kept whole.
+fn list(name: &str, levels: &[Vec<(&str, &str)>], extra: &[(&str, Vec<(&str, &str)>)]) -> u64 {
     let mut elements: Vec<(&str, Vec<(&str, &str)>)> = vec![("text:list-style", vec![("style:name", name)])];
     elements.extend(levels.iter().map(|a| ("text:list-level-style-bullet", a.clone())));
     elements.extend(extra.iter().cloned());
     let borrowed: Vec<(&str, &[(&str, &str)])> = elements.iter().map(|(e, a)| (*e, a.as_slice())).collect();
     kept("auto:list-style", name, &borrowed)
-    };
+}
+
+/// `style:tab-stops` and its two stops: 3 + 2 * (3 + 2) items, and the bytes of their names and values.
+fn a_style_states_its_own_and_tab_stop_bytes(none: u64) {
+    let shadow = template(&[("draw:shadow", "visible")], 0);
     let stops_element =
         3 + 2 * (3 + 2) + bytes(("style:tab-stops".len() + 2 * ("style:tab-stop".len() + "style:position".len() + "1cm".len())) as u64);
-    let one_p: &[(&str, &str)] = &[("draw:fill-color", "#222222")];
-    let three_p: &[(&str, &str)] = &[("draw:fill-color", "#111111"), ("svg:stroke-width", "1pt"), ("draw:shadow", "visible")];
-    assert_eq!(delta(style("gx", "", one, "")), 1 + 1 + bytes(2 + 7) + whole("gx", &[], one_p, false));
-    assert_eq!(delta(style("gx", "", three, "")), 1 + 3 + bytes(2 + 7 + 3 + 7) + whole("gx", &[], three_p, false) + shadow);
+    assert_eq!(delta(style("gx", "", ONE_STYLE, ""), none), 1 + 1 + bytes(2 + 7) + whole("gx", &[], ONE_PROPS, false));
+    assert_eq!(delta(style("gx", "", THREE_STYLE, ""), none), 1 + 3 + bytes(2 + 7 + 3 + 7) + whole("gx", &[], THREE_PROPS, false) + shadow);
     assert_eq!(
-        delta(style("gx", "", three, stops)),
-        1 + 3 + 2 + bytes(2 + 7 + 3 + 7) + whole("gx", &[], three_p, true) + shadow + template(&[], stops_element)
+        delta(style("gx", "", THREE_STYLE, STOPS), none),
+        1 + 3 + 2 + bytes(2 + 7 + 3 + 7) + whole("gx", &[], THREE_PROPS, true) + shadow + template(&[], stops_element)
     );
+}
+
+/// `gp` is the parent of `gx`, which the standard forbids for an automatic style and the reader follows: a reference found it, so it is no unused style and is not held whole.
+fn a_parent_style_referenced_by_its_child_is_not_held_whole(none: u64) {
+    let shadow = template(&[("draw:shadow", "visible")], 0);
     let parent_gp: &[(&str, &str)] = &[("style:parent-style-name", "gp")];
-    // `gp` is the parent of `gx`, which the standard forbids for an automatic style and the reader follows: a reference found it, so it is no unused style and is not held whole.
     assert_eq!(
-        delta(format!("{}{}", style("gp", "", three, ""), style("gx", r#" style:parent-style-name="gp""#, one, ""))),
-        (1 + 3 + bytes(2 + 17)) + (1 + 1 + bytes(2 + 2 + 7)) + shadow + whole("gx", parent_gp, one_p, false)
+        delta(format!("{}{}", style("gp", "", THREE_STYLE, ""), style("gx", r#" style:parent-style-name="gp""#, ONE_STYLE, "")), none),
+        (1 + 3 + bytes(2 + 17)) + (1 + 1 + bytes(2 + 2 + 7)) + shadow + whole("gx", parent_gp, ONE_PROPS, false)
     );
-    // The bytes are summed and then charged: the name's 2 and a value's 70 are two items.
+}
+
+/// The bytes are summed and then charged: the name's 2 and a value's 70 are two items.
+fn a_gradient_name_is_held_and_charged_as_a_template(none: u64) {
     let long = format!(r#"draw:fill-gradient-name="{}""#, "g".repeat(70));
     let gradient_name = "g".repeat(70);
     // A style that names a gradient holds the fill value (the name is held whatever `draw:fill` the style says), made once and charged as a template.
     let named = template(&[("draw:fill-gradient-name", &gradient_name)], 0);
     assert_eq!(
-        delta(style("gx", "", &long, "")),
+        delta(style("gx", "", &long, ""), none),
         1 + 1 + bytes(2 + 70) + whole("gx", &[], &[("draw:fill-gradient-name", &gradient_name)], false) + named
     );
-    // A display name and a parent's name are held too: 70 bytes each beside the name and the colour.
+}
+
+/// A display name and a parent's name are held too: 70 bytes each beside the name and the colour.
+fn a_display_name_and_a_parent_name_are_held_too(none: u64) {
     let display = format!(r#" style:display-name="{}""#, "d".repeat(70));
     let shown = "d".repeat(70);
-    assert_eq!(delta(style("gx", &display, one, "")), 1 + 1 + bytes(2 + 70 + 7) + whole("gx", &[("style:display-name", &shown)], one_p, false));
+    assert_eq!(
+        delta(style("gx", &display, ONE_STYLE, ""), none),
+        1 + 1 + bytes(2 + 70 + 7) + whole("gx", &[("style:display-name", &shown)], ONE_PROPS, false)
+    );
     let parent = format!(r#" style:parent-style-name="{}""#, "p".repeat(70));
     let named = "p".repeat(70);
-    assert_eq!(delta(style("gx", &parent, one, "")), 1 + 1 + bytes(2 + 70 + 7) + whole("gx", &[("style:parent-style-name", &named)], one_p, false));
-    // A list style: one item, one for each level, and its strings' bytes (its name and its levels' bullets, 1 byte each; then a face's
-    // name of 100). It is also kept whole.
-    let list = |name: &str, levels: &[Vec<(&str, &str)>], extra: &[(&str, Vec<(&str, &str)>)]| -> u64 {
+    assert_eq!(
+        delta(style("gx", &parent, ONE_STYLE, ""), none),
+        1 + 1 + bytes(2 + 70 + 7) + whole("gx", &[("style:parent-style-name", &named)], ONE_PROPS, false)
+    );
+}
+
+/// A list style: one item, one for each level, and its strings' bytes (its name and its levels' bullets, 1 byte each; then a face's name of 100). It is also kept whole.
+fn a_list_style_is_charged_for_its_levels_and_its_faces(none: u64) {
     let levels = r#"<text:list-style style:name="L"><text:list-level-style-bullet text:level="1" text:bullet-char="x"/><text:list-level-style-bullet text:level="2" text:bullet-char="y"/></text:list-style>"#;
     let two = [vec![("text:level", "1"), ("text:bullet-char", "x")], vec![("text:level", "2"), ("text:bullet-char", "y")]];
-    assert_eq!(delta(levels.to_owned()), 1 + 2 + bytes(3) + list("L", &two, &[]));
+    assert_eq!(delta(levels.to_owned(), none), 1 + 2 + bytes(3) + list("L", &two, &[]));
     let faced = format!(
         r#"<text:list-style style:name="L"><text:list-level-style-bullet text:level="1" text:bullet-char="x"><style:text-properties style:font-name="{}"/></text:list-level-style-bullet></text:list-style>"#,
         "f".repeat(100)
     );
     let face = "f".repeat(100);
     assert_eq!(
-        delta(faced),
+        delta(faced, none),
         1 + 1 + bytes(1 + 1 + 100) + list("L", &two[..1], &[("style:text-properties", vec![("style:font-name", face.as_str())])])
     );
-    // The name's bytes and the levels' are summed: 70 and 70.
+}
+
+/// The name's bytes and the levels' are summed: 70 and 70.
+fn a_list_styles_name_and_bullets_are_summed(none: u64) {
     let long = format!(
         r#"<text:list-style style:name="{}"><text:list-level-style-bullet text:level="1" text:bullet-char="{}"/></text:list-style>"#,
         "l".repeat(70),
         "x".repeat(70)
     );
     let (long_name, long_char) = ("l".repeat(70), "x".repeat(70));
-    assert_eq!(delta(long), 1 + 1 + bytes(140) + list(&long_name, &[vec![("text:level", "1"), ("text:bullet-char", long_char.as_str())]], &[]));
+    assert_eq!(delta(long, none), 1 + 1 + bytes(140) + list(&long_name, &[vec![("text:level", "1"), ("text:bullet-char", long_char.as_str())]], &[]));
 }

@@ -1,5 +1,4 @@
-//! Raised Bed and the Planting Key tile (design), through the commands a person and a program use.
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+//! Raised Bed and the Planting Key tile, through the commands a person and a program use.
 
 use diacraft_doc::{CellAddr, Owner, Resolver, RowKey, SectionKey, ShapeType, SheetRef, TextPart};
 use serde_json::{Value, json};
@@ -225,7 +224,7 @@ fn a_bed_is_a_part_that_connectors_do_not_join() {
 
 // ---- the card of the drop -----------------------------------------------------------------------------------------------------------------
 
-/// A person's drop asks for the length and the width (Q50 (a)). The window asks the engine this, and only for a drop a person made.
+/// A person's drop asks for the length and the width. The window asks the engine this, and only for a drop a person made.
 #[test]
 fn a_person_drop_of_a_bed_asks_for_length_and_width() {
     let mut s = garden("us");

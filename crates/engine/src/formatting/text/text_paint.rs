@@ -1,3 +1,9 @@
+//! The colour of text: a colour, a colour of the page's theme (which follows the theme), or the theme's own colour for text (Use Default).
+
+use super::super::Rgb;
+use super::super::shape_cells::{Paint, parse_paint};
+use crate::draw::Problem;
+use crate::theme::ThemePick;
 
 /// The colour of text: a colour, a colour of the page's theme (which follows the theme), or the theme's own colour for text (Use Default).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -18,3 +24,7 @@ impl TextPaint {
         }
     }
 
+    pub(super) fn is_themed(self) -> bool {
+        !matches!(self, TextPaint::Colour(_))
+    }
+}

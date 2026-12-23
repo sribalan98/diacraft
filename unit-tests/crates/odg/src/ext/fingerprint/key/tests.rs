@@ -1,3 +1,6 @@
+use super::super::*;
+use diacraft_doc::SectionKey;
+
 /// Every key's attribute names it back; a name that is no key of this build's is none.
 #[test]
 fn a_key_names_its_attribute_and_the_attribute_names_the_key() {
@@ -37,4 +40,3 @@ fn a_text_is_its_characters_and_the_shown_text_of_its_fields_and_no_marker() {
     assert_ne!(text_fp("Hi"), text_fp("Hi "));
     assert_eq!(text_fp(""), text_fp(""));
 }
-

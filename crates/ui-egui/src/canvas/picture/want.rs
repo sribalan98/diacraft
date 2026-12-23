@@ -1,3 +1,7 @@
+//! What the drawing area needs a picture of.
+
+use egui::Rect;
+
 /// The longest side of an image, in pixels, whatever the graphics back end takes: the image is also held to the back end's own limit
 /// ([`Want::max_side`]), which a WebGL context or an old adapter can set far below this.
 pub const MAX_SIDE_PX: f32 = 8192.0;
@@ -21,7 +25,7 @@ pub struct Want {
 impl Want {
     /// The longest side an image may have, in pixels: the back end's limit, and never more than [`MAX_SIDE_PX`]. A limit that is not a number
     /// above 2 plans no image at all.
+    pub(crate) fn side_limit(&self) -> f32 {
         if self.max_side.is_finite() { self.max_side.min(MAX_SIDE_PX) } else { MAX_SIDE_PX }
     }
 }
-

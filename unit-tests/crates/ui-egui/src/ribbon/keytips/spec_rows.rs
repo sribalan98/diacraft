@@ -166,9 +166,9 @@ pub(super) const PALETTES: &[(&str, &[&str])] =
 
 /// The reference's keys of a menu that DiaCraft has no row for, so that no key of its own takes them.
 pub(super) const RESERVED_MENUS: &[(&str, &[&str])] = &[("AddOnsMenu", &["B", "M", "R", "T"])];
+
 /// A group's caption, its own key, and its controls with their keys.
 pub(super) type Group = (&'static str, &'static str, &'static [(&'static str, &'static str)]);
 
 /// A menu, by the id of the control or row that opens it, with the keys of the rows that have one; every other row of it has none.
 pub(super) type Menu = (&'static str, &'static [(&'static str, &'static str)]);
-

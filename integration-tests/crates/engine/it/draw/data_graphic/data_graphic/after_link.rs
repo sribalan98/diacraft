@@ -4,7 +4,7 @@
 use diacraft_engine::Session;
 use serde_json::{Value as Json, json};
 
-use crate::native_common::Dir;
+use crate::support::native_common::Dir;
 use crate::{blank_session, check_session, run, snapshot};
 
 /// Whether the drawing gives a shape a data graphic when it is linked, as the window's check mark reads it.

@@ -1,10 +1,10 @@
 //! The cell a `SETF` names through `GETREF` is an address and nothing else ("`SETF`'s target is not read",:
 //! it goes through `GETREF` "to avoid a circular reference").
 //!
-//! The graph of what an edit reaches already left the target out. The order cells are worked out in did not: the target counted among the cells the
-//! formula reads, so working a `SETF` out worked its target's formula out first, with the whole chain behind it, for a value no one used. A person's formula in the
-//! target then cost its steps on every run of the call, could take the commit past its budget (which drops the write), counted its own cycle in the commit's report,
-//! and made the oracle leave the call out as a reader of the clock.
+//! The graph of what an edit reaches leaves the target out, and so does the order cells are worked out in. A target that counts among the cells the
+//! formula reads would be worked out first, with the whole chain behind it, for a value no one uses: a person's formula in the target would cost its
+//! steps on every run of the call, could take the commit past its budget (which drops the write), would count its own cycle in the commit's report,
+//! and would make the oracle leave the call out as a reader of the clock.
 //!
 //! The tests count the work (`cells_worked` and steps) of the commit of an edit, `changes_between` and `commit_changed`, which is the path of every editing command's
 //! recalculation. Each counted case has a twin whose target holds a constant: what the target holds must make no difference to the call.
@@ -26,6 +26,8 @@ const CHAIN: u32 = 200;
 struct Held {
     formula: String,
     saved: String,
+}
+
 fn user(name: &str) -> CellAddr {
     CellAddr::in_row("User", None, RowKey::name(name), "Value")
 }
@@ -44,7 +46,7 @@ fn with_formula(shape: ShapeBuilder, name: &str, formula: &str, saved: &str) -> 
     shape.row_formula("User", None, RowKey::name(name), "Value", formula, saved)
 }
 
-/// `C1` is `Height`, and each of `C2` to `C<CHAIN>` is the one before plus 1: a chain that costs [`CHAIN`] formulas to work out. `Height` is 1, so `C<n>` holds `n`.
+/// `` is `Height`, and each of `` to `C<CHAIN>` is the one before plus 1: a chain that costs [`CHAIN`] formulas to work out. `Height` is 1, so `C<n>` holds `n`.
 fn with_chain(mut shape: ShapeBuilder) -> ShapeBuilder {
     shape = shape.cell("Height", "1");
     shape = with_formula(shape, "C1", "Height", "1");
@@ -52,8 +54,6 @@ fn with_chain(mut shape: ShapeBuilder) -> ShapeBuilder {
         shape = with_formula(shape, &format!("C{k}"), &format!("User.C{}+1", k - 1), &k.to_string());
     }
     shape
-}
-
 }
 
 /// A target that holds a constant formula: one formula, as the chain's twin is, and nothing behind it.
@@ -134,7 +134,7 @@ fn a_full_pass_leaves(doc: &Document, addrs: &[CellAddr]) {
     }
 }
 
-// ---- the bug: the target is worked out for nothing ----------------------------------------------------------------------------------------------
+// ---- the target is not worked out ---------------------------------------------------------------------------------------------------------------
 
 /// `Go` writes twice the width into `User.T`. The width changes: `Go` is the one cell the edit reaches, and its write leaves one more to work out, the target with its new
 /// formula. What the target held before, a constant formula or one with a chain of 200 cells behind it, is not read by the call and costs it nothing.
@@ -160,9 +160,9 @@ fn a_target_is_not_worked_out_when_its_setf_is() {
     assert!(with_the_chain < with_a_constant + u64::from(CHAIN) / 2, "{with_the_chain} steps against {with_a_constant}");
 }
 
-/// The cost is not only time. The commit is given the steps the twin takes and 100 more. A chain of 200 cells costs more than that whatever a cell costs, so working the
-/// target out for nothing took the commit past its budget, and a commit that ran out drops the writes it has not made and leaves what it did not reach. The chain is on
-/// another shape, so that nothing but a read of the target works it out.
+/// The cost is not only time. The commit is given the steps the twin takes and 100 more. A chain of 200 cells costs more than that whatever a cell
+/// costs, so working the target out for nothing would take the commit past its budget, and a commit that runs out drops the writes it has not made
+/// and leaves what it did not reach. The chain is on another shape, so that nothing but a read of the target works it out.
 #[test]
 fn a_costly_target_does_not_take_the_setf_past_its_budget() {
     let drawing = |target: &str, saved: &str| {

@@ -1,15 +1,16 @@
 //! The computed style of an element: its presentation attributes, then what the style sheets and its `style` attribute declare, over what it
 //! inherits. A value the grammar does not allow is a refusal and not a default, so that no drawing changes its look without a word.
 
-use std::collections::HashMap;
+mod props;
+
 use std::rc::Rc;
 
 use diacraft_color::Rgba;
-use diacraft_container::xml::El;
 use svgtypes::{FontFamily, FontShorthand, Paint, PaintFallback, parse_font_families};
 
 use super::error::ReadError;
 use super::values::{DEFAULT_FONT_SIZE, Measure, colour, length, lengths, numbers, share};
+pub(super) use props::Props;
 
 /// The most dashes a `stroke-dasharray` may hold.
 const MAX_DASHES: usize = 64;
@@ -130,14 +131,8 @@ pub(super) struct Own {
     pub non_scaling: bool,
 }
 
-/// Where a property's value comes from: what is declared, else the presentation attribute.
-pub(super) struct Props<'a, 'd> {
-    fn get(&self, name: &str) -> Option<&str> {
-    fn declares(&self, name: &str) -> bool {
-    fn inherits(&self, name: &str) -> bool {
 /// A colour and its alpha.
 pub(super) type Tint = (Rgba, f64);
-
 
 impl Style {
     /// The style of the element `props` is of, given the one it inherits, and what it says of itself. Percentages of lengths are of `m`.
@@ -329,6 +324,8 @@ impl Style {
             Fallback::Colour(t) => Some(t),
         }
     }
+}
+
 impl Default for Style {
     fn default() -> Style {
         Style {
@@ -429,14 +426,34 @@ fn weight(text: &str, parent: u16) -> Result<u16, ReadError> {
     })
 }
 
+/// A CSS quoted family with its backslash escapes taken out.
+fn unescape(name: &str) -> String {
+    let mut out = String::with_capacity(name.len());
+    let mut chars = name.chars();
+    while let Some(c) = chars.next() {
+        if c == '\\' {
+            if let Some(next) = chars.next() {
+                out.push(next);
+            }
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
 /// The first family of a `font-family` list, with a generic family given the name of an open face of its kind.
 fn family(text: &str) -> Result<Option<Rc<str>>, ReadError> {
     if text.len() > MAX_FAMILY_BYTES {
         return Err(ReadError::TooLarge { what: "bytes of font names", limit: MAX_FAMILY_BYTES as u64 });
     }
+    let quoted = text.trim_start().starts_with('\'') || text.trim_start().starts_with('"');
     let families = parse_font_families(text).map_err(|_| malformed("an unreadable font family"))?;
     Ok(families.into_iter().next().map(|f| match f {
-        FontFamily::Named(name) => Rc::from(name.chars().filter(|c| !c.is_control()).take(255).collect::<String>().as_str()),
+        FontFamily::Named(name) => {
+            let name = if quoted { unescape(&name) } else { name };
+            Rc::from(name.chars().filter(|c| !c.is_control()).take(255).collect::<String>().as_str())
+        }
         FontFamily::Serif => Rc::from("Liberation Serif"),
         FontFamily::Monospace => Rc::from("Liberation Mono"),
         FontFamily::SansSerif | FontFamily::Cursive | FontFamily::Fantasy => Rc::from("Liberation Sans"),
@@ -458,5 +475,4 @@ fn dashes(text: &str, m: Measure) -> Result<Rc<[f64]>, ReadError> {
     }
     // A pattern that is all zeros draws a solid line.
     if list.iter().sum::<f64>() <= 0.0 { Ok(Rc::from([])) } else { Ok(Rc::from(list)) }
-}
 }

@@ -6,17 +6,20 @@
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use diacraft_desktop::control_server::{ControlError, Limits, MAX_CONNECTIONS, MAX_LINE, Server, start};
+use diacraft_desktop::control_server::{Clock, ControlError, Limits, MAX_CONNECTIONS, MAX_LINE, Server, start};
 use serde_json::{Value, json};
 
 /// How long a test waits for the server to answer or to close. It only ends a test whose server never does: a hang guard, generous for a machine
-/// at load 50, and no measure of cost. The lower bounds of the deadline tests (closed no sooner than the deadline) are exact at any load.
+/// at load 50, and no measure of cost.
 const WAIT: Duration = Duration::from_secs(30);
 
+struct Fixture {
+    addr: SocketAddr,
+    seen: Seen,
 }
 
 struct Client {
@@ -27,11 +30,6 @@ struct Client {
 /// What the fake window saw, in order: the method of each request it took, `withdrawn <method>` for one
 /// its caller had given up on.
 type Seen = Arc<Mutex<Vec<String>>>;
-
-struct Fixture {
-    addr: SocketAddr,
-    seen: Seen,
-}
 
 impl Fixture {
     fn seen(&self) -> Vec<String> {
@@ -93,7 +91,12 @@ impl Client {
 /// `echo` returns its params, `fail` an error, `big` a reply too large to sit in the socket buffers,
 /// `hold` takes the request and never answers, `sleepy` is slow to take it.
 fn start_with(limits: Limits) -> Fixture {
-    let server = Server::bind(0).unwrap().with_limits(limits);
+    start_timed(limits, Clock::default())
+}
+
+/// [`start_with`], with the server's deadlines read from `clock`.
+fn start_timed(limits: Limits, clock: Clock) -> Fixture {
+    let server = Server::bind(0).unwrap().with_limits(limits).with_clock(clock);
     let addr = SocketAddr::from(([127, 0, 0, 1], server.port()));
     let inbox = server.spawn(egui::Context::default()).unwrap();
     let seen: Seen = Arc::default();
@@ -127,6 +130,16 @@ fn start_with(limits: Limits) -> Fixture {
 
 fn start_default() -> Fixture {
     start_with(Limits::default())
+}
+
+/// A clock that moves on by `step` each time it is read. The server reads it once to start a budget and once more before it waits for bytes on that budget,
+/// so a step of the whole budget reads exactly the deadline's tick.
+fn stepping(step: Duration) -> Clock {
+    let begun = Instant::now();
+    let reads = AtomicU32::new(0);
+    Clock::new(move || begun + step * reads.fetch_add(1, Ordering::SeqCst))
+}
+
 /// The one error reply of a refusal: `ok` is false, the error says the connection is being closed, and
 /// the connection then really closes.
 fn expect_refused(client: &mut Client, mention: &str) -> String {
@@ -318,12 +331,9 @@ fn a_deeply_nested_value_gets_one_clear_error() {
     let in_params = format!("{{\"id\":1,\"method\":\"echo\",\"params\":{arrays}}}");
     let unclosed = "[".repeat(100_000);
     for (what, text) in [("arrays", arrays), ("objects", objects), ("inside params", in_params), ("never closed", unclosed)] {
-        let started = Instant::now();
         let mut c = fx.client();
         c.send(&format!("{text}\n{{\"id\":2,\"method\":\"echo\"}}\n"));
         let error = expect_refused(&mut c, "recursion limit");
-        // A hang guard and no measure of cost: the refusal is one short error (below), and a server that recursed or read on would not answer.
-        assert!(started.elapsed() < Duration::from_secs(30), "{what}: took {:?}", started.elapsed());
         assert!(error.len() < 300, "{what}: one short error, not an echo of the input: {} bytes", error.len());
     }
     assert_eq!(fx.seen(), Vec::<String>::new(), "nothing nested too deep reached the window");
@@ -466,12 +476,21 @@ fn the_default_budgets_are_the_documented_ones() {
 /// an error waiting where its reply should be.
 #[test]
 fn an_idle_connection_is_closed_without_a_word() {
-    let fx = start_with(limits(300, 30_000, 30_000, 30_000));
+    // The idle budget is an hour, which no run waits out: the clock is what ends it. The line and write budgets outlast every step below.
+    let hour = Duration::from_secs(3600);
+    let budgets = limits(3_600_000, 36_000_000, 36_000_000, 30_000);
+
+    // The first reading starts the budget, the second is an hour on: the deadline's own tick.
+    let fx = start_timed(budgets, stepping(hour));
+    fx.client().expect_closed();
+
+    // Ten minutes before the tick the connection is still served, for two requests: the deadline does not fire early.
+    let fx = start_timed(budgets, stepping(hour - Duration::from_secs(600)));
     let mut c = fx.client();
-    let started = Instant::now();
-    c.expect_closed();
-    assert!(started.elapsed() >= Duration::from_millis(250), "closed after {:?}, before its 300 ms", started.elapsed());
-    assert!(started.elapsed() < WAIT);
+    for id in 1..=2 {
+        let reply = c.request(&json!({"id": id, "method": "echo"}));
+        assert_eq!(reply["ok"], true, "{reply}");
+    }
 }
 
 #[test]
@@ -500,13 +519,10 @@ fn a_trickled_line_has_an_absolute_deadline() {
             std::thread::sleep(Duration::from_millis(40));
         }
     });
-    let started = Instant::now();
     let reply = c.reply();
     stop.store(true, std::sync::atomic::Ordering::SeqCst);
     trickle.join().unwrap();
     assert!(reply["error"].as_str().unwrap().contains("not completed in time"), "{reply}");
-    // The deadline is 400 ms from the first byte; a hang guard for a server that renewed it with each byte of the trickle, which would not end.
-    assert!(started.elapsed() < Duration::from_secs(30), "{:?}", started.elapsed());
 }
 
 /// A peer that sends a request and never reads the answer cannot keep the writer: the reply is cut off

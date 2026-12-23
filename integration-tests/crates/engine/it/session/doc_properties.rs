@@ -2,7 +2,7 @@ use diacraft_engine::Session;
 use serde_json::json;
 use std::sync::Arc;
 
-use crate::{native_common::Dir, run, snapshot};
+use crate::{run, snapshot, support::native_common::Dir};
 
 #[test]
 fn document_properties_edit_and_remove_in_single_undo_steps() {
@@ -97,11 +97,11 @@ fn custom_names(s: &mut Session) -> Vec<String> {
     run(s, "document.properties", json!({}))["custom"].as_array().unwrap().iter().map(|entry| entry["name"].as_str().unwrap().to_owned()).collect()
 }
 
-/// A second session's reading of the file on disk, so that the session that saved it keeps the model it had.
+/// Every custom property the file on disk lists, those programs write for themselves among them, as a second session reads it: the session that saved it keeps the model it had.
 fn custom_names_in(path: &str) -> Vec<String> {
     let mut reader = Session::isolated();
     run(&mut reader, "file.open", json!({"path":path}));
-    custom_names(&mut reader)
+    reader.document().unwrap().props.custom.iter().map(|prop| prop.name.to_string()).collect()
 }
 
 #[test]
@@ -142,7 +142,7 @@ fn a_property_added_after_the_first_save_joins_the_two_the_file_holds_under_a_nu
 #[test]
 fn taking_the_last_custom_property_away_is_written_to_a_file_that_listed_it() {
     let dir = Dir::new();
-    // A file whose list is a person's one property, and a file whose list is the two a first save writes.
+    // A file that lists a person's one property beside the two a first save writes, and a file that lists those two alone.
     for (name, own) in [("own.vsdx", true), ("made.vsdx", false)] {
         let path = dir.path(name);
         let mut s = Session::isolated();
@@ -154,12 +154,48 @@ fn taking_the_last_custom_property_away_is_written_to_a_file_that_listed_it() {
         let mut opened = Session::isolated();
         run(&mut opened, "file.open", json!({"path":path}));
         let listed = custom_names(&mut opened);
-        assert_eq!(listed.len(), if own { 1 } else { 2 }, "{name}");
-        let removals: Vec<_> = (0..listed.len()).map(|index| json!({"index":index,"remove":true})).collect();
-        run(&mut opened, "document.set_properties", json!({"custom":removals}));
+        assert_eq!(listed.len(), usize::from(own), "{name}");
+        if own {
+            run(&mut opened, "document.set_properties", json!({"custom":[{"index":0,"remove":true}]}));
+            run(&mut opened, "file.save", json!({}));
+            assert_eq!(custom_names_in(&path), ["BuildNumberEdited", "IsMetric"], "the person's property is gone, the programs' own stay");
+        }
+        // The two are the programs' own, which no command lists: they are taken out of the model.
+        opened
+            .edit("test: the list emptied", |doc| {
+                Arc::make_mut(&mut doc.props).custom.clear();
+                Ok(())
+            })
+            .unwrap();
         run(&mut opened, "file.save", json!({}));
         assert!(custom_names_in(&path).is_empty(), "{name}: a list taken down to nothing is written empty");
     }
+}
+
+/// The properties programs write for themselves stay in the drawing unlisted: a place in the answer is a place among the person's own, and their names are refused.
+#[test]
+fn a_property_a_program_keeps_is_not_listed_and_the_others_are_changed_by_their_listed_place() {
+    let dir = Dir::new();
+    let path = dir.path("two.vsdx");
+    let mut s = Session::isolated();
+    run(&mut s, "file.new", json!({}));
+    run(&mut s, "file.save_as", json!({"path":path}));
+    let mut opened = Session::isolated();
+    run(&mut opened, "file.open", json!({"path":path}));
+    let added = run(&mut opened, "document.set_properties", json!({"custom":[{"name":"Project","type":"text","value":"Road"}]}));
+    assert_eq!(
+        (&added["custom"][0]["name"], &added["custom"][0]["index"], &added["custom_total"]),
+        (&json!("Project"), &json!(0), &json!(1)),
+        "{added}"
+    );
+    for name in ["IsMetric", " buildnumberedited "] {
+        let params = json!({"custom":[{"name":name,"type":"text","value":"x"}]});
+        assert!(opened.execute("document.set_properties", &params).is_err(), "{name}");
+    }
+    run(&mut opened, "document.set_properties", json!({"custom":[{"index":0,"remove":true}]}));
+    assert_eq!(custom_names(&mut opened), Vec::<String>::new());
+    let held: Vec<&str> = opened.document().unwrap().props.custom.iter().map(|prop| &*prop.name).collect();
+    assert_eq!(held, ["BuildNumberEdited", "IsMetric"]);
 }
 
 /// A new drawing's own property, given after its first save, is the person's to take away or rename: a later save writes what the model lists after the build number and the

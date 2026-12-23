@@ -1,11 +1,13 @@
 //! The scene of one search: what the clearance is, which obstacles are none, where each end leaves from, the grid's lines, and the two questions the search asks of the
 //! buckets when it reaches an edge: whether it is blocked, and what the wires along it cost. The grid itself is never built.
 
-use crate::buckets::{Leg, Obstacle, Obstacles, Wires};
-use crate::geom::{DIRS, Dir, EPS, MAX_COORD, Point, Rect, clean};
-use crate::work::Work;
-use crate::{End, Overlap, Request, Separate, Settings};
+mod clean;
+mod sc;
 
+pub(crate) use clean::Clean;
+pub(crate) use sc::{Edge, Leave, Sc, Spent};
+
+use crate::geom::EPS;
 
 /// The lines of an axis: sorted, and those closer than [`EPS`] merged into one, whose place is the first pinned line of the group (an end's own) or else the first.
 pub(crate) fn merged(mut raw: Vec<(f64, bool)>) -> Vec<f64> {

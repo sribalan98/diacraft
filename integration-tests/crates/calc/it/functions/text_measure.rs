@@ -22,6 +22,7 @@ pub const TERM: f64 = 5e-5;
 
 /// The line of issue #39: 23 characters.
 const CARD_LINE: &str = "Front Panel Module Card";
+
 pub fn pt(v: f64) -> f64 {
     v / 72.0
 }
@@ -107,12 +108,12 @@ fn measure_the_final_line_feed_measures_as_a_space() {
     let Value::Number(q) = v else { panic!("{v:?}") };
     assert!(near(q.stored, 10.0 * (0.5 + 1.0 / 6.0 + 8.0 / 72.0 + TERM)), "{q:?}");
     assert_eq!(q.unit, diacraft_units::Unit::DrawingDefault);
-    // No final line feed: the end of the text measures as a space all the same (the census reading of typed text).
+    // No final line feed: the end of the text measures as a space all the same.
     let w = width(shape("abc", 12.0), "TEXTWIDTH(TheText)");
     assert!(near(w, 0.5 + 1.0 / 6.0 + 8.0 / 72.0 + TERM), "{w}");
 }
 
-/// As the census read it on typed text (2026-12-10): the end of a text that holds a character measures as one space whether a line feed
+/// The end of a text that holds a character measures as one space whether a line feed
 /// ends it or not, the space of the face and size of the run that holds the last character. In `Em` at 12 pt `abc` is 0.5 inch, and with the
 /// margins of 4 pt and the space of one em `TEXTWIDTH` is 0.777778 with or without the feed. A text that ends in a run of 24 pt ends in a space
 /// of 24 pt (1/3 inch). Empty text is the margins alone. Naive (the rule until then): no space without a final line feed, 0.611111.
@@ -136,7 +137,7 @@ fn measure_the_end_of_a_text_measures_as_a_space_with_or_without_a_line_feed() {
     assert!(near(width(field, "TEXTWIDTH(TheText)"), 3.0 / 6.0 + m + TERM), "two digits and the space");
 }
 
-/// The census's reading of `TEXTWIDTH(TheText)` on a rectangle in Calibri Bold 12 pt with margins of 4 pt, the texts typed (no line feed), 2026-12-10:
+/// Reference readings of `TEXTWIDTH(TheText)` on a rectangle in Calibri Bold 12 pt with margins of 4 pt, the texts typed (no line feed):
 /// `Customer` 0.8191, `Customers` 0.8856, `Customerservice` 1.3022 and `service` 0.6319 inch, and `service` 0.1111 less with the side margins 0. The
 /// face here has the advances of Carlito Bold, Calibri Bold's open twin, for the letters these use, in its 2,048 units to the em: the space is 463 of
 /// them, 0.0377 inch at 12 pt, and every number is the margins, the advances and that space. Without the space each is 0.0377 inch short.
@@ -351,15 +352,13 @@ fn a_reference_that_is_not_the_text_is_value() {
     assert!(matches!(run(shape("a", 12.0), "TEXTHEIGHT(TheText)", em()), Value::Number(_)));
 }
 
-/// TEXTWIDTH accepts a text literal, and the reference reads it as 0 in the drawing default unit (a census reading, 2026-12-10).
+/// For the exception: TEXTWIDTH accepts a text literal, and the reference reads it as 0 in the drawing default
+/// unit, with a maximum width or none.
 #[test]
 fn textwidth_of_a_text_literal_is_zero() {
-    match run(shape("a", 12.0), "TEXTWIDTH(\"Customer\")", em()) {
-        Value::Number(q) => {
-            assert_eq!(q.stored, 0.0);
-            assert_eq!(q.unit, diacraft_units::Unit::DrawingDefault);
-        }
-        other => panic!("{other:?}"),
+    for f in ["TEXTWIDTH(\"Customer\")", "TEXTWIDTH(\"Customer\",2)"] {
+        let v = run(shape("a", 12.0), f, em());
+        assert!(matches!(v, Value::Number(q) if q.stored == 0.0 && q.unit == diacraft_units::Unit::DrawingDefault), "{f}: {v:?}");
     }
 }
 
@@ -848,10 +847,10 @@ fn the_oracle_leaves_out_a_cell_measured_in_a_stand_in_and_says_so() {
     let twin = recalc_all_with(&build("Calibri"), &Budget::default(), live(faces(&["Carlito"])));
     assert_eq!(twin.skipped.text_stand_in, 0, "{twin:?}");
 }
-
-/// H1: a text that names a different `Tabs` row at every letter reads the section once, not once for each marker: the steps are linear in the
-/// markers and the rows, where they were their product (65,535 markers over a 320,000-row section were two billion merges).
+/// A text that names a different `Tabs` row at every letter reads the section once, not once for each marker: the steps are linear in the
+/// markers and the rows and not their product (a walk of a 320,000-row section for each of 65,535 markers would be twenty billion row visits).
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "the test's steps are small")]
 fn a_flood_of_tab_markers_over_a_big_tabs_section_is_read_in_one_look() {
     let flood = |n: u32| {
         let mut p = vec![TextPart::Cp(0), TextPart::Pp(0)];
@@ -910,10 +909,10 @@ fn long_text(chars: usize) -> String {
     let word = "abcdefg ";
     word.repeat(chars / word.len() + 1).chars().take(chars).collect()
 }
-
 /// A layout costs steps in proportion to the characters, and the text crate's own counters say its work is linear in them too (the cluster steps
 /// the line breaker takes, and the calls to the shaper).
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "the test's steps are small")]
 fn a_layout_costs_in_proportion_to_its_characters() {
     let cost = |chars: usize| -> (u64, u64) {
         diacraft_text::work::reset();
@@ -992,7 +991,7 @@ fn hostile_formats_give_a_number_or_an_error_and_never_a_panic() {
     }
 }
 
-/// `TextDirection` 1 (it): `TEXTWIDTH` and `TEXTHEIGHT` measure the text as it runs across, in the shape's own
+/// `TextDirection` 1 (as the samples found it): `TEXTWIDTH` and `TEXTHEIGHT` measure the text as it runs across, in the shape's own
 /// axes, whichever way it is drawn: the width is the widest line and the left and right margins, and the height the stack of lines and the top and bottom
 /// ones, as with `TextDirection` 0. The margins differ on each side, so a measure that turned them would show.
 #[test]
@@ -1024,10 +1023,10 @@ fn vertical_text_measures_as_text_across_in_the_shapes_own_axes() {
     assert!(near(h, 0.4 + 8.0 / 72.0 + TERM), "{h}");
 }
 
-/// The form of the two sample files of (a master's shape with `TextDirection` 1, no text and margins 0, whose text block's width is the measure of
-/// the text's height and whose height the measure of its width): the saved values were the width one line and the height 0, which the turned measure gave
-/// the other way round. Empty text measures the margins alone across and one line down, whichever way it is drawn; a text with
-/// characters measures as it does across.
+/// The form of the two sample files: a master's shape with `TextDirection` 1, no text and margins 0, whose text block's width is the measure of the
+/// text's height and whose height the measure of its width): the saved values are the width one line and the height 0, which a turned measure would
+/// give the other way round. Empty text measures the margins alone across and one line down, whichever way it is drawn; a
+/// text with characters measures as it does across.
 #[test]
 fn an_empty_vertical_text_block_sized_by_its_measures_is_one_line_wide_and_nothing_tall() {
     let block = |text: &str| {
@@ -1054,7 +1053,7 @@ fn an_empty_vertical_text_block_sized_by_its_measures_is_one_line_wide_and_nothi
     assert!(exactly(w, 0.2 + TERM), "abc: TxtWidth {w}");
 }
 
-// ----: what the formats copy ---------------------------------------------------------------------------------------------------
+// what the formats copy ---------------------------------------------------------------------------------------------------
 
 /// A text that names `rows` `Character` and `Paragraph` rows, each of which holds `len` bytes of text in its face names, its language, its bullet
 /// font and its bullet string.
@@ -1119,7 +1118,7 @@ fn the_formats_a_failed_measure_held_are_let_go() {
     assert_eq!(ctx.bytes_held(), 0, "and let go on the error: {:?}", ctx.stats);
 }
 
-// ----: faces found on demand ---------------------------------------------------------------------------------------------------
+// faces found on demand ---------------------------------------------------------------------------------------------------
 
 /// Faces a caller may not have yet (a scan of the machine's folders still going on a thread of its own) are asked for only by a measure: a
 /// formula that measures nothing never asks, so a commit that sets no text does not wait for the scan, and a measure asks, and gets the faces it
@@ -1145,7 +1144,6 @@ fn faces_given_on_demand_are_asked_for_only_when_a_text_is_measured() {
     assert!(near(q.stored, 0.5 + 1.0 / 6.0 + 8.0 / 72.0 + TERM), "the faces it was given measured: {q:?}");
     assert!(asked.load(Ordering::SeqCst) >= 1, "a measure asks for them");
 }
-
 
 /// Two bold faces that a width tells apart, each with every printable ASCII character at one advance: the default one, `Carlito`, and the one the
 /// root style names, `Arial`. At 12 pt [`CARD_LINE`] is 1.729 inch at 451 units and 1.970 inch at 514, the widths of the open faces of those names.

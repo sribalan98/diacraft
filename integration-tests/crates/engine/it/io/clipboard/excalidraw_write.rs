@@ -11,8 +11,8 @@ use diacraft_scenejson::{Limits, Read};
 use diacraft_testkit::build::{DocBuilder, PageBuilder, ShapeBuilder};
 use serde_json::{Value, json};
 
-use crate::drawio_save_shapes::{box_geometry, boxed, ellipse, flag, geometry_at, letter, lines, one_page, rect, sized};
-use crate::native_common::PINNED;
+use crate::io::formats::drawiofile::drawio_save_shapes::{box_geometry, boxed, ellipse, flag, geometry_at, letter, lines, one_page, rect, sized};
+use crate::support::native_common::PINNED;
 
 // ------------------------------------------------------------------------------------------------------------------------------------------------ the scene and the readers
 
@@ -399,6 +399,7 @@ fn faces_the_editor_has_not_are_counted_by_name() {
 
 /// The lines as they are laid out, the text with its own breaks, capitals as they are drawn and a fixed spacing.
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "the test's text lines are a small count, exact in f64")]
 fn a_text_is_written_as_it_is_laid_out() {
     let shape = font(rect_px(1, 0.0, 0.0, 120.0, 200.0), "Liberation Sans", 12.0).text("one two three four five\nsix");
     let shape = shape.row_cell("Paragraph", None, RowKey::Ix(0), "SpLine", "-1.5").row_cell("Paragraph", None, RowKey::Ix(0), "HorzAlign", "0");
@@ -433,6 +434,7 @@ fn a_text_in_a_face_put_in_the_place_of_its_own_keeps_its_lines() {
 }
 
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "the test's 64 elements are exact in f64")]
 fn elements_rise_in_the_order_of_the_page_and_a_page_is_written_the_same_twice() {
     let page = (0..64).fold(letter(), |page, n| page.shape(rect_px(n + 1, f64::from(n) * 10.0, 0.0, 8.0, 8.0)));
     let doc = one_page(page);
@@ -524,7 +526,7 @@ fn saved_pair(kept: &str) -> (String, String) {
     (id(0), id(1))
 }
 
-/// And the words of for what is always said.
+/// And the words for what is always said.
 #[test]
 fn the_pages_left_out_are_named() {
     let doc = DocBuilder::new().page(1, letter().name("One")).page(2, letter().name("Two")).page(3, letter().name("Three")).build();

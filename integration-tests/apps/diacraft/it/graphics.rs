@@ -2,11 +2,14 @@
 //! the choice past an adapter that fails it, the configuration macOS and Windows get, and the probe on this machine's own GPUs.
 
 use std::cell::RefCell;
+use std::sync::Arc;
+use std::sync::mpsc::Receiver;
 use std::time::Duration;
 
+use diacraft_desktop::fallback::{Rung, configure_rung};
 use diacraft_desktop::graphics::{
     Candidate, FAULT_ENV, Fault, GraphicsEnv, Memory, PROBE_COLOUR, PROBE_GIVE_UP, PROBE_TIMEOUT, PROBE_WIDTH, Pick, Ran, Rules, Setup, System,
-    adapter_order, choose, configure, default_power, fault_for, instance_flags, pick, probe, probe_verdict, run_within, selector, selector_with,
+    adapter_order, choose, default_power, fault_for, instance_flags, pick, probe, probe_verdict, run_within, selector_with,
 };
 #[cfg(unix)]
 use diacraft_desktop::marker;
@@ -172,7 +175,7 @@ fn macos_gets_the_selector_and_the_other_systems_but_windows_keep_eframes_choice
     let base_flags = create_new(&base()).instance_descriptor.flags;
     let base_power = create_new(&base()).power_preference;
 
-    let mac = configure(base(), System::MacOs, &GraphicsEnv::default());
+    let mac = configure_rung(base(), System::MacOs, &GraphicsEnv::default(), Rung::Usual, Arc::default());
     let set = create_new(&mac);
     assert!(set.native_adapter_selector.is_some());
     assert_eq!(set.power_preference, PowerPreference::LowPower);
@@ -180,13 +183,13 @@ fn macos_gets_the_selector_and_the_other_systems_but_windows_keep_eframes_choice
 
     let told =
         GraphicsEnv { power: Some(PowerPreference::HighPerformance), named: Some("AMD".to_owned()), indirect_set: true, ..GraphicsEnv::default() };
-    let mac = configure(base(), System::MacOs, &told);
+    let mac = configure_rung(base(), System::MacOs, &told, Rung::Usual, Arc::default());
     let set = create_new(&mac);
     assert!(set.native_adapter_selector.is_some());
     assert_eq!(set.power_preference, PowerPreference::HighPerformance, "WGPU_POWER_PREF wins");
     assert_eq!(set.instance_descriptor.flags, base_flags);
 
-    let other = configure(base(), System::Other, &told);
+    let other = configure_rung(base(), System::Other, &told, Rung::Usual, Arc::default());
     let set = create_new(&other);
     assert!(set.native_adapter_selector.is_none());
     assert_eq!(set.power_preference, base_power);
@@ -200,14 +203,14 @@ fn windows_checks_its_gpus_too_and_keeps_eframes_preference_and_flags() {
     let base = || eframe::NativeOptions::default().wgpu_options;
     let base_flags = create_new(&base()).instance_descriptor.flags;
 
-    let windows = configure(base(), System::Windows, &GraphicsEnv::default());
+    let windows = configure_rung(base(), System::Windows, &GraphicsEnv::default(), Rung::Usual, Arc::default());
     let set = create_new(&windows);
     assert!(set.native_adapter_selector.is_some(), "Windows probes its adapters");
     assert_eq!(set.power_preference, PowerPreference::HighPerformance);
     assert_eq!(set.instance_descriptor.flags, base_flags, "the check of indirect draws stays on: it was the Mac's Intel drivers that failed it");
 
     let told = GraphicsEnv { power: Some(PowerPreference::LowPower), named: None, indirect_set: false, ..GraphicsEnv::default() };
-    let windows = configure(base(), System::Windows, &told);
+    let windows = configure_rung(base(), System::Windows, &told, Rung::Usual, Arc::default());
     let set = create_new(&windows);
     assert!(set.native_adapter_selector.is_some());
     assert_eq!(set.power_preference, PowerPreference::LowPower, "WGPU_POWER_PREF wins");
@@ -363,8 +366,8 @@ fn the_fault_variable_names_an_adapter_by_a_part_of_its_name_and_what_to_do_to_i
 
 #[test]
 fn work_that_returns_in_time_gives_its_answer_and_work_that_panics_is_caught_on_its_thread() {
-    assert_eq!(run_within(Duration::from_secs(30), || 7), Ran::Done(7));
-    match run_within(Duration::from_secs(30), || -> u32 { panic!("a driver panicked") }) {
+    assert_eq!(run_within(Duration::from_secs(30), Receiver::recv_timeout, || 7), Ran::Done(7));
+    match run_within(Duration::from_secs(30), Receiver::recv_timeout, || -> u32 { panic!("a driver panicked") }) {
         Ran::Failed(why) => assert!(why.contains("a driver panicked"), "{why}"),
         other => panic!("{other:?}"),
     }
@@ -374,18 +377,26 @@ fn work_that_returns_in_time_gives_its_answer_and_work_that_panics_is_caught_on_
 fn work_that_blocks_is_given_up_on_at_the_time_limit_and_the_start_goes_on() {
     // The fake probe: a call that does not return until it is told to (a driver call that blocks).
     let (release, blocked) = std::sync::mpsc::channel::<()>();
-    let begun = std::time::Instant::now();
-    let ran = run_within(Duration::from_millis(200), move || {
+    // The clock is stepped to the limit's tick: the wait is told the limit and ends there with no answer come, without waiting for it.
+    let limit = Duration::from_millis(200);
+    let mut asked = None;
+    let ran = run_within(
+        limit,
+        |answer, for_at_most| {
+            asked = Some(for_at_most);
+            answer.recv_timeout(Duration::ZERO)
+        },
+        move || {
             let _ = blocked.recv();
             "late"
-    });
-    let waited = begun.elapsed();
+        },
+    );
+    assert_eq!(asked, Some(limit), "the wait is the limit, no shorter and no longer");
     assert_eq!(ran, Ran::TimedOut);
-    assert!(waited >= Duration::from_millis(200) && waited < Duration::from_secs(10), "waited {waited:?}");
     // Let the thread end, so that no test leaves it behind. Its answer goes nowhere.
     drop(release);
     // The next piece of work is not held up by the first.
-    assert_eq!(run_within(Duration::from_secs(30), || "next"), Ran::Done("next"));
+    assert_eq!(run_within(Duration::from_secs(30), Receiver::recv_timeout, || "next"), Ran::Done("next"));
 }
 
 fn real_adapters() -> Vec<wgpu::Adapter> {
@@ -497,7 +508,17 @@ fn the_window_draws_on_a_gpu_that_runs_commands() {
         return;
     }
     for power in [PowerPreference::LowPower, PowerPreference::HighPerformance, PowerPreference::None] {
-        let chosen = selector(power, None, window_device())(&adapters, None).unwrap();
+        let setup = Setup {
+            label: "usual",
+            power,
+            named: None,
+            rules: Rules::USUAL,
+            memory: Arc::default(),
+            device: window_device(),
+            fault: None,
+            give_up: PROBE_GIVE_UP,
+        };
+        let chosen = selector_with(setup)(&adapters, None).unwrap();
         let name = chosen.get_info().name;
         eprintln!("{power:?}: draws on {name}");
         if !passing.is_empty() {

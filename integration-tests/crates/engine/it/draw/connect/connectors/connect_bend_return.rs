@@ -2,11 +2,10 @@
 use diacraft_engine::{Session, draw};
 use serde_json::json;
 
-use crate::edit::doc;
-use crate::edit_foreign::Dir;
+use crate::draw::shapes::edit::doc;
+use crate::draw::shapes::edit_foreign::Dir;
 use crate::{blank_session, run};
 
-type Point = (f64, f64);
 const START: Point = (3.75, 6.1);
 const END: Point = (7.15, 4.3);
 const STATION: f64 = 3.897638;
@@ -19,6 +18,8 @@ enum Mode {
     Straight,
     FixedStraight,
 }
+
+type Point = (f64, f64);
 
 impl Mode {
     fn straight(self) -> bool {
@@ -123,7 +124,7 @@ fn replay(mode: Mode, placed: bool, turn: f64, reopen_aligned: bool) {
             Mode::FixedStraight => 2.0,
             Mode::Free | Mode::Straight => 0.0,
         };
-        assert_eq!(crate::connect_style::cell(doc(s), 3, "ConFixedCode").unwrap_or(0.0), code);
+        assert_eq!(crate::draw::connect::connectors::connect_style::cell(doc(s), 3, "ConFixedCode").unwrap_or(0.0), code);
         assert_eq!(route.hand_edited, mode == Mode::Hand);
         assert_eq!(route.style, if mode.straight() { draw::PathStyle::Straight } else { draw::PathStyle::RightAngle });
         assert_eq!(doc(s).page(1).unwrap().connects, links);

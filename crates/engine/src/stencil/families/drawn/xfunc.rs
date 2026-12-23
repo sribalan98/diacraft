@@ -1,17 +1,13 @@
-//! The Cross-Functional Flowchart stencil (extended by): the **Swimlane** and the **Separator**, each
-//! horizontal and vertical, which the Shapes window lists and the template opens beside the flowchart shapes, and the three hidden parts of a structure (**CFF Container**, **Swimlane List**,
-//! **Phase List**).
-//!
-//! **A drop of a Swimlane or a Separator is not a shape of the master's outline** (ours): a Swimlane dropped on a page with no lanes **makes a structure** (the frame, the list of
-//! lanes with the lane, the list of phases with one phase) and one dropped on a page that has lanes is **inserted** in its list, before or after the lane it is dropped on; a Separator splits the
-//! phase it is dropped across, and on a page with no lanes it is refused (`cmd/swimlane.rs`, `draw/container/swimlane.rs`). The outlines here are the pictures the window shows, and what a hidden
-//! part a program drops by its id is. Nothing is traced from another application's stencil.
-//!
-//! **The lanes, the separators and the lists hold `ObjType` 4** (item 2): neither placeable nor routable, so no route goes round them and a glue to one writes
-//! nothing on it; the frame holds 1. Every part refuses dynamic glue to itself (`GlueType` 8) and holds no turn (`LockRotate` 1).
+//! The Cross-Functional Flowchart stencil: the Swimlane and the Separator, each
+//! horizontal and vertical, which the Shapes window lists and the template opens beside the flowchart shapes, and the three hidden parts of a
+//! structure (CFF Container, Swimlane List, Phase List). A drop of a Swimlane or a Separator makes, extends or splits a structure (in
+//! `docs/commands/containers.md`; `cmd/containers/swimlane.rs`, `draw/container/swimlane.rs`): the outlines here are the pictures the window shows,
+//! and what a hidden part dropped by its id is. Nothing is traced from another application's stencil. The lanes, the separators and the lists hold
+//! `ObjType` 4 and the frame 1 (item 2); every part refuses dynamic glue (`GlueType` 8) and holds no turn (`LockRotate` 1).
 
-use super::meta::{Catalog, Points, Sizes, UserRow, UserValue, mm};
-use super::{CharRow, Co, Dress, Flag, MasterSpec, More, Outline, PathSpec, Point, Seg, TextBox, fh, fk, fw, pc};
+use crate::stencil::meta::{Catalog, Points, Sizes, UserRow, UserValue, mm};
+use crate::stencil::{CharRow, Co, Dress, Flag, MasterSpec, More, Outline, PathSpec, Point, Seg, TextBox, fh, fk, fw, pc};
+
 macro_rules! outline {
     ($name:ident: $($segs:expr),+) => {
         const $name: Outline = Outline::Paths {
@@ -27,8 +23,6 @@ macro_rules! sixteenths {
         [$(pc(fw($k as f64 / 16.0), fh(0.0), 0.0, -1.0)),+, $(pc(fw($k as f64 / 16.0), fh(1.0), 0.0, 1.0)),+]
     };
 }
-pub(super) static FRAME_POINTS: [Point; 30] = sixteenths!(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15);
-
 
 const Z: Co = fw(0.0);
 const W: Co = fw(1.0);
@@ -41,15 +35,15 @@ const STRIP: Co = fk(10.0 / 25.4);
 pub const ID: &str = "cross-functional";
 /// The ids of the masters: the Swimlane and the Separator (the horizontal ones keep the ids they had), their vertical forms, and the hidden parts of a structure.
 pub const SWIMLANE: &str = "xfunc.swimlane";
-pub const SWIMLANE_VERTICAL: &str = "xfunc.swimlane-vertical";
+pub(crate) const SWIMLANE_VERTICAL: &str = "xfunc.swimlane-vertical";
 pub const SEPARATOR: &str = "xfunc.separator";
-pub const SEPARATOR_VERTICAL: &str = "xfunc.separator-vertical";
-pub const FRAME_PART: &str = "xfunc.frame";
-pub const LANE_LIST_PART: &str = "xfunc.lane-list";
-pub const PHASE_LIST_PART: &str = "xfunc.phase-list";
+const SEPARATOR_VERTICAL: &str = "xfunc.separator-vertical";
+const FRAME_PART: &str = "xfunc.frame";
+const LANE_LIST_PART: &str = "xfunc.lane-list";
+const PHASE_LIST_PART: &str = "xfunc.phase-list";
 
-/// The names of the masters this task adds (`names::in_table`).
-pub(super) const NAMES: [(&str, &str); 5] = [
+/// The names of the vertical forms and of the hidden parts (`names::in_table`).
+pub(in crate::stencil) const NAMES: [(&str, &str); 5] = [
     (SWIMLANE_VERTICAL, "Swimlane (vertical)"),
     (SEPARATOR_VERTICAL, "Separator (vertical)"),
     (FRAME_PART, "CFF Container"),
@@ -62,14 +56,18 @@ const BOX: &[Seg] = &[Seg::Move(Z, Z), Seg::Line(W, Z), Seg::Line(W, H), Seg::Li
 // A lane's box and the line under its heading strip: at its left end, or across its top; the frame's has the title strip across its top as well.
 outline!(LANE_PICTURE: BOX, &[Seg::Move(STRIP, Z), Seg::Line(STRIP, H)]);
 outline!(COLUMN_PICTURE: BOX, &[Seg::Move(Z, H.plus(fk(-10.0 / 25.4))), Seg::Line(W, H.plus(fk(-10.0 / 25.4)))]);
+
 // A separator is a line down or across the lanes.
 outline!(UPRIGHT_LINE: &[Seg::Move(Z, Z), Seg::Line(Z, H)]);
 outline!(LEVEL_LINE: &[Seg::Move(Z, Z), Seg::Line(W, Z)]);
+
 // A list draws nothing: its box is where it stands.
 outline!(LIST_BOX: BOX);
 
+pub(in crate::stencil) static FRAME_POINTS: [Point; 30] = sixteenths!(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15);
 
 const PART_LOCKS: &[(&str, f64)] = &[("GlueType", 8.0), ("LockRotate", 1.0), ("LockGroup", 1.0), ("LockCalcWH", 1.0)];
+
 const FRAME_LOCKS: &[(&str, f64)] =
     &[("GlueType", 8.0), ("LockWidth", 1.0), ("LockHeight", 1.0), ("LockRotate", 1.0), ("LockGroup", 1.0), ("LockCalcWH", 1.0)];
 
@@ -84,19 +82,18 @@ static FRAME_MORE: More = More { dress: Some(&FRAME_DRESS), hidden: true, brings
 static LIST_MORE: More = More { dress: Some(&LIST_DRESS), hidden: true, brings: &[] };
 
 /// In the specification's order. The ordinals are the masters' identities: the Swimlane and the Separator keep theirs.
-pub(super) static MASTERS: [MasterSpec; 7] = [
-    master(SWIMLANE, super::names::master(SWIMLANE), 1, (197.3, 30.0), LANE_PICTURE, &LANE_MORE),
-    master(SWIMLANE_VERTICAL, super::names::in_table(&NAMES, SWIMLANE_VERTICAL), 3, (45.0, 274.3), COLUMN_PICTURE, &LANE_MORE),
-    master(SEPARATOR, super::names::master(SEPARATOR), 2, (0.0, 100.0), UPRIGHT_LINE, &SEPARATOR_MORE),
-    master(SEPARATOR_VERTICAL, super::names::in_table(&NAMES, SEPARATOR_VERTICAL), 4, (100.0, 0.0), LEVEL_LINE, &SEPARATOR_MORE),
+pub(in crate::stencil) static MASTERS: [MasterSpec; 7] = [
+    master(SWIMLANE, crate::stencil::names::master(SWIMLANE), 1, (197.3, 30.0), LANE_PICTURE, &LANE_MORE),
+    master(SWIMLANE_VERTICAL, crate::stencil::names::in_table(&NAMES, SWIMLANE_VERTICAL), 3, (45.0, 274.3), COLUMN_PICTURE, &LANE_MORE),
+    master(SEPARATOR, crate::stencil::names::master(SEPARATOR), 2, (0.0, 100.0), UPRIGHT_LINE, &SEPARATOR_MORE),
+    master(SEPARATOR_VERTICAL, crate::stencil::names::in_table(&NAMES, SEPARATOR_VERTICAL), 4, (100.0, 0.0), LEVEL_LINE, &SEPARATOR_MORE),
     MasterSpec {
         points: &FRAME_POINTS,
-        ..master(FRAME_PART, super::names::in_table(&NAMES, FRAME_PART), 5, (150.0, 100.0), COLUMN_PICTURE, &FRAME_MORE)
+        ..master(FRAME_PART, crate::stencil::names::in_table(&NAMES, FRAME_PART), 5, (150.0, 100.0), COLUMN_PICTURE, &FRAME_MORE)
     },
-    master(LANE_LIST_PART, super::names::in_table(&NAMES, LANE_LIST_PART), 6, (125.0, 100.0), LIST_BOX, &LIST_MORE),
-    master(PHASE_LIST_PART, super::names::in_table(&NAMES, PHASE_LIST_PART), 7, (100.0, 150.0), LIST_BOX, &LIST_MORE),
+    master(LANE_LIST_PART, crate::stencil::names::in_table(&NAMES, LANE_LIST_PART), 6, (125.0, 100.0), LIST_BOX, &LIST_MORE),
+    master(PHASE_LIST_PART, crate::stencil::names::in_table(&NAMES, PHASE_LIST_PART), 7, (100.0, 150.0), LIST_BOX, &LIST_MORE),
 ];
-
 
 /// A margin or a height of 7.5, 10 or 5 mm, which a drop beyond the range of eight of the page's scale takes times the ratio.
 const MARGIN: &str = "7.5 mm*IF(DropOnPageScale>0,DropOnPageScale,1)";
@@ -129,7 +126,7 @@ static FRAME_USER: [UserRow; 30] = [
     number("visRotateLabel", "0"),
     number("visHeadingText", "0"),
     number("visCFFStyle", "1"),
-    // Lock Container on, in both cells, as the reference's dropped frame holds it (census).
+    // Lock Container on, in both cells, as the reference's dropped frame holds it.
     number("msvSDContainerLocked", "TRUE"),
     number("DiaCraftContainerLock", "1"),
     number("CFFVertical", "0"),
@@ -203,6 +200,7 @@ static LANE: Catalog = entry(
         "what Insert Before and Insert After do to the lanes' order and size",
     ],
 );
+
 static COLUMN: Catalog = entry(
     45.0,
     274.3,
@@ -214,6 +212,7 @@ static COLUMN: Catalog = entry(
         "what Insert Before and Insert After do to the lanes' order and size",
     ],
 );
+
 static SEPARATOR_ENTRY: Catalog = entry(0.0, 100.0, &SEPARATOR_USER, 0, &["the US file's size and cells"]);
 static SEPARATOR_VERTICAL_ENTRY: Catalog = entry(100.0, 0.0, &SEPARATOR_VERTICAL_USER, 0, &["the US file's size and cells"]);
 static FRAME_ENTRY: Catalog = entry(150.0, 100.0, &FRAME_USER, 30, UNKNOWN);
@@ -221,7 +220,7 @@ static LANE_LIST_ENTRY: Catalog = entry(125.0, 100.0, &LANE_LIST_USER, 0, &["the
 static PHASE_LIST_ENTRY: Catalog = entry(100.0, 150.0, &PHASE_LIST_USER, 0, &["the US file's size and cells"]);
 
 /// What the catalogue holds of the masters, by identity, in the order of the identities.
-pub(super) const CATALOGS: [((u16, u16), &Catalog); 7] = [
+pub(in crate::stencil) const CATALOGS: [((u16, u16), &Catalog); 7] = [
     ((7, 1), &LANE),
     ((7, 2), &SEPARATOR_ENTRY),
     ((7, 3), &COLUMN),
@@ -231,7 +230,6 @@ pub(super) const CATALOGS: [((u16, u16), &Catalog); 7] = [
     ((7, 7), &PHASE_LIST_ENTRY),
 ];
 
-/// Whether a master is one whose drop is put in a structure (`cmd/shape.rs` gives it to `cmd/swimlane.rs`).
 /// 12 pt text (M6), the cells every part holds (M9), and the line's weight (M13).
 const fn dress(weight_pt: f64, obj_type: u8, locks: &'static [(&'static str, f64)]) -> Dress {
     Dress {
@@ -243,6 +241,7 @@ const fn dress(weight_pt: f64, obj_type: u8, locks: &'static [(&'static str, f64
         ..Dress::NONE
     }
 }
+
 const fn master(
     id: &'static str,
     name: &'static str,
@@ -261,6 +260,7 @@ const fn text(name: &'static str, value: &'static str) -> UserRow {
 const fn number(name: &'static str, value: &'static str) -> UserRow {
     UserRow { name, value: UserValue::Formula(value) }
 }
+
 /// The `User` rows of a lane (M12) as its master holds them; `side` is `HeadingSide`: 1 for a lane that lies across the page, 0 for one that stands.
 const fn lane_user(side: &'static str) -> [UserRow; 22] {
     [
@@ -317,6 +317,7 @@ const fn entry(width: f64, height: f64, user: &'static [UserRow], points: u16, u
     Catalog { sizes: Sizes::Observed { us: None, metric: Some(mm(width, height)) }, user, points: Points::Observed(points), unknown, ..Catalog::NONE }
 }
 
+/// Whether a master is one whose drop is put in a structure (`cmd/shape.rs` gives it to `cmd/containers/swimlane.rs`).
 pub fn is_part(master_id: &str) -> bool {
     matches!(master_id, SWIMLANE | SWIMLANE_VERTICAL | SEPARATOR | SEPARATOR_VERTICAL)
 }

@@ -1,3 +1,7 @@
+//! Kani proof that an entry put in the page index is charged in place of the one it replaces (`Charge::inserted`): the entries' sum and the total
+//! with the table are exact or stop at `u64::MAX`, for every new price and every old one within the sum. The table's own price is not proved.
+
+use super::super::kani_proofs::charge;
 
 #[kani::proof]
 fn page_index_insert_credits_replaced_entries_and_saturates() {
@@ -14,3 +18,4 @@ fn page_index_insert_credits_replaced_entries_and_saturates() {
     kani::cover!((old > new) & (state.entries < entries), "smaller replacement");
     kani::cover!((exact > cap) & (state.entries == u64::MAX), "entry counter saturates");
     kani::cover!((exact < cap) & (total == u64::MAX), "combined price saturates");
+}

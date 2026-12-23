@@ -1,3 +1,11 @@
+use std::sync::Arc;
+
+use diacraft_doc::{
+    CellName, ContentTypeRow, CustomProp, DefFamily, Definition, DocProps, Format, KeptStyle, Page, Part, PartRole, Rel, Row, Section, Text, Value,
+    VsdxHeld,
+};
+
+use super::*;
 
 /// A megabyte: what each test of the slots adds to a place and expects the figures to grow by, at the least.
 const BIG: u64 = 1 << 20;
@@ -148,6 +156,8 @@ fn styles_connections_and_masters_are_in_the_figures_and_a_master_nested_past_th
         d.pages.push(Arc::new(page.clone()));
         of(&d)
     };
+    page.connects =
+        diacraft_doc::Connects::from_vec(vec![diacraft_doc::Connect { from_cell: Some(Arc::from(mb.as_str())), ..diacraft_doc::Connect::default() }]);
     doc.pages.push(Arc::new(page));
     let f = of(&doc);
     assert_eq!((f.text_bytes - page_only.text_bytes, f.nodes - page_only.nodes), (big, 1), "a connection of a page");
@@ -174,6 +184,7 @@ fn styles_connections_and_masters_are_in_the_figures_and_a_master_nested_past_th
     let f = of(&doc);
     assert_eq!((f.shapes, f.cells, f.nodes, f.text_bytes, f.media_bytes, f.steps), (most, most, most, most, most, 0));
 }
+
 fn kept_with(t: &str) -> diacraft_doc::Kept {
     diacraft_doc::Kept {
         raw: RawAttrs::from_pairs([("k", t)]),
@@ -209,8 +220,8 @@ fn on_doc(f: &dyn Fn(&mut Document, &str)) -> u64 {
     of(&doc).text_bytes - of(&Document::empty()).text_bytes
 }
 
-/// The extension slots were no figure of the walk, and a model that held 100 MB of kept text in them passed the gate of a save and
-/// aborted it. **Every place a slot holds text is counted byte for byte**, whichever side of the slot holds it (the `.odg`'s, the VSDX elements', a newer build's), on
+/// A model that holds 100 MB of kept text in its extension slots must not pass the gate of a save, which would then abort. **Every place a slot holds
+/// text is counted byte for byte**, whichever side of the slot holds it (the `.odg`'s, the VSDX elements', a newer build's), on
 /// every object that has one, and so is every kept part of a shape's text; and the parts of the package, the custom properties and the VSDX held data.
 #[test]
 fn every_extension_slot_of_a_shape_and_its_sheet_is_counted_byte_for_byte() {
@@ -323,6 +334,18 @@ fn every_kept_part_of_a_text_and_its_slot_is_counted_byte_for_byte() {
 /// The document's own ODF data, its parts, its custom properties and the VSDX data it holds.
 #[test]
 fn every_slot_and_part_of_the_document_is_counted_byte_for_byte() {
+    let doc = sample_document();
+    document_slots_are_counted();
+    fill_image_media_bytes_of_a_document(doc);
+    style_and_custom_property_slots_are_counted();
+    part_slots_are_counted();
+    held_vsdx_slots_are_counted();
+    face_and_sheet_slots_are_counted();
+}
+
+/// The document's own ODF data, its definitions and its media.
+fn sample_document() -> Document {
+    let mb = "m".repeat(1 << 20);
     let mut doc = Document::empty();
     doc.ext.make_mut().odf.definitions.push(Definition {
         family: DefFamily::FillImage,
@@ -330,6 +353,11 @@ fn every_slot_and_part_of_the_document_is_counted_byte_for_byte() {
         element: element(""),
         bytes: Some(Arc::from(mb.as_bytes())),
     });
+    doc
+}
+
+/// The document, its pages, masters, styles, connections and faces, and its parts.
+fn document_slots_are_counted() {
     assert!(on_doc(&|d, t| d.ext.make_mut().odf.kept = kept_with(t)) >= BIG, "the document's ODF data");
     assert!(on_doc(&|d, t| d.ext.make_mut().odf.mimetype = Some(Arc::from(t))) >= BIG, "the mimetype");
     assert!(
@@ -358,6 +386,11 @@ fn every_slot_and_part_of_the_document_is_counted_byte_for_byte() {
         })) < 64,
         "a fill image's bytes are media, not text"
     );
+}
+
+fn fill_image_media_bytes_of_a_document(mut doc: Document) {
+    assert_eq!(of(&doc).media_bytes, BIG, "and are counted as media");
+    let mb = "m".repeat(1 << 20);
     let shared: Arc<[u8]> = Arc::from(mb.as_bytes());
     for name in ["a", "b"] {
         doc.ext.make_mut().odf.definitions.push(Definition {
@@ -368,6 +401,9 @@ fn every_slot_and_part_of_the_document_is_counted_byte_for_byte() {
         });
     }
     assert_eq!(of(&doc).media_bytes, 2 * BIG, "once for the bytes two definitions share");
+}
+
+fn style_and_custom_property_slots_are_counted() {
     assert!(
         on_doc(&|d, t| d.ext.make_mut().odf.styles.push(KeptStyle { family: Arc::from("f"), name: Arc::from("n"), element: element(t) })) >= BIG,
         "a style of another family"
@@ -385,6 +421,9 @@ fn every_slot_and_part_of_the_document_is_counted_byte_for_byte() {
         })) >= BIG,
         "a custom property"
     );
+}
+
+fn part_slots_are_counted() {
     assert!(
         on_doc(&|d, t| d.parts.push(Arc::new(Part {
             format: Format::Odf,
@@ -409,6 +448,9 @@ fn every_slot_and_part_of_the_document_is_counted_byte_for_byte() {
         }))) >= BIG,
         "a part's manifest row"
     );
+}
+
+fn held_vsdx_slots_are_counted() {
     assert!(
         on_doc(&|d, t| d.vsdx = Some(Arc::new(VsdxHeld {
             rels: vec![Rel { source: Arc::from("/"), id: Arc::from("rId1"), kind: Arc::from("k"), target: Arc::from(t), external: false }],
@@ -423,10 +465,14 @@ fn every_slot_and_part_of_the_document_is_counted_byte_for_byte() {
         }))) >= BIG,
         "a held content-type row"
     );
+    assert!(on_doc(&|d, t| d.vsdx = Some(Arc::new(VsdxHeld { windows: Some(element(t)), ..VsdxHeld::default() }))) >= BIG, "the held windows part");
     assert!(
         on_doc(&|d, t| d.vsdx = Some(Arc::new(VsdxHeld { props_rest: vec![(Arc::from("p"), kept_with(t))], ..VsdxHeld::default() }))) >= BIG,
         "the rest of a properties part"
     );
+}
+
+fn face_and_sheet_slots_are_counted() {
     assert!(
         on_doc(&|d, t| Arc::make_mut(&mut d.fonts).push(diacraft_doc::FaceName {
             name_u: Arc::from("F"),
@@ -533,4 +579,34 @@ fn rows_sections_attributes_and_kept_nodes_are_nodes_and_a_deep_chain_is_walked_
     let deep = grown(|s| s.passthrough.push(0, chain));
     assert_eq!(deep.nodes - base.nodes, 2_001);
     assert_eq!(deep.text_bytes - base.text_bytes, 2_000 + 1);
+}
+
+/// What the document sheet keeps of a file's markup, and the comments of the document, are bytes the model holds, and the figures count them.
+#[test]
+fn the_document_sheets_kept_markup_and_the_comments_are_counted() {
+    let sheet = on_doc(&|d, t| {
+        d.sheet = Arc::new({
+            let mut sheet = Sheet::default();
+            sheet.passthrough.push(0, node(t));
+            sheet
+        });
+    });
+    // A comment holds at most 64 KiB of text: sixteen of them.
+    let comments = on_doc(&|d, t| {
+        let text = |k: usize| Arc::from(&t[k << 16..(k + 1) << 16]);
+        let comment = |k: usize| diacraft_doc::Comment {
+            id: u32::try_from(k).unwrap(),
+            parent: None,
+            page: 0,
+            shape: None,
+            author: 0,
+            text: text(k),
+            date: Arc::from("2031-03-07T20:05:09Z"),
+            edit_date: None,
+            done: false,
+            raw: RawAttrs::new(),
+        };
+        d.comments = diacraft_doc::Comments::from_parts(None, RawAttrs::new(), Vec::new(), (0..16).map(comment).collect()).unwrap();
+    });
+    assert!(sheet >= BIG && comments >= BIG, "the figures grew by {sheet} for the markup and by {comments} for the comments, of {BIG} bytes each");
 }

@@ -11,7 +11,7 @@ use diacraft_ui_egui::DiacraftApp;
 use egui::Pos2;
 use serde_json::{Value, json};
 
-use crate::stencils::Textures;
+use crate::stencils::stencils::Textures;
 use crate::support::{Rest, TempDir, Window, button, fast_window_at_with, move_to};
 
 /// The shapes of the page, and the longest a frame of the window may take.
@@ -74,6 +74,8 @@ impl Big {
         let history = s.history().unwrap();
         json!({"revision": s.revision(), "undo": history.undo_len(), "redo": history.redo_len(), "dirty": s.is_dirty()})
     }
+}
+
 /// A graph of `SHAPES` boxes in rows of forty, a little out of line with each other, each joined to the next.
 fn graph() -> String {
     let mut text = String::from("digraph {\n  graph [bb=\"0,0,3280,1300\"];\n  node [shape=box, width=\"0.8\", height=\"0.4\", fixedsize=true];\n");
@@ -106,8 +108,6 @@ fn big_page() -> Big {
     w.state_mut().select(&ids);
     w.rest();
     Big { w, slowest: Duration::ZERO, frames: 0, ids, _dir: dir }
-}
-
 }
 
 #[test]

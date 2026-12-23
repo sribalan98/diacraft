@@ -11,7 +11,7 @@ const CAPTIONS: [&str; 5] = ["Caption 1", "Caption 2", "Caption 3", "Caption 4",
 
 /// Band `k` (0 at the bottom) of five of a triangle over the shares `left` to `right` of the box, with a gap between bands; upside down where `inverted`.
 fn band(k: usize, left: f64, right: f64, inverted: bool, gap: f64) -> Member {
-    #[allow(clippy::cast_precision_loss, reason = "five bands")]
+    #[expect(clippy::cast_precision_loss, reason = "five bands")]
     let (y0, y1) = (k as f64 / 5.0, (k as f64 + 1.0) / 5.0 - gap);
     let half = (right - left) / 2.0;
     let middle = left + half;
@@ -27,7 +27,7 @@ fn band(k: usize, left: f64, right: f64, inverted: bool, gap: f64) -> Member {
 
 /// A caption box beside band `k`.
 fn caption(k: usize, left: f64, right: f64) -> Member {
-    #[allow(clippy::cast_precision_loss, reason = "five bands")]
+    #[expect(clippy::cast_precision_loss, reason = "five bands")]
     let (y0, y1) = (k as f64 / 5.0 + 0.02, (k as f64 + 1.0) / 5.0 - 0.02);
     part(CAPTIONS[k], (left, tidy(y0), right, tidy(y1)), vec![rect(0.0, 0.0, 1.0, 1.0)])
 }
@@ -66,7 +66,7 @@ pub(super) fn draw(facts: &'static Facts, _extra: &'static Extra, fig: &mut Figu
             let right = if funnel { 0.74 } else { 1.0 };
             for (k, name) in BANDS.into_iter().enumerate() {
                 // A band with curved top and bottom edges: the ellipse of its top over it.
-                #[allow(clippy::cast_precision_loss, reason = "five bands")]
+                #[expect(clippy::cast_precision_loss, reason = "five bands")]
                 let (y0, y1) = (0.08 + k as f64 * 0.18, 0.08 + (k as f64 + 1.0) * 0.18);
                 let half = |y: f64| right / 2.0 * (0.15 + 0.85 * y);
                 let (b0, b1) = (half(y0), half(y1));

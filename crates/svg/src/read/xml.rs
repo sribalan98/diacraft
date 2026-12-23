@@ -11,13 +11,23 @@ use super::limits::Limits;
 const SVG_NS: &str = "http://www.w3.org/2000/svg";
 /// The XLink namespace, of the old `href`.
 const XLINK_NS: &str = "http://www.w3.org/1999/xlink";
+/// The most namespace declarations in force round one element: a look-up walks them.
+const MOST_DECLARATIONS: usize = 256;
+
+/// Each declaration's prefix, address and the one in force before it; the default namespace has an empty prefix. The declarations in force are
+/// the chain from `head`, so that those around another element can be put in force again.
+struct Declared<'t> {
+    prefix: &'t str,
+    uri: &'t str,
+    before: Option<usize>,
+    /// How many are in force with this one: the count of the one before it, plus one.
+    count: usize,
+}
 
 /// The namespaces declared around the element being read.
 #[derive(Default)]
 pub(super) struct Scope<'t> {
-    /// Each declaration as (prefix, address, the one in force before it); the default namespace has an empty prefix. The declarations in force are
-    /// the chain from `head`, so that those around another element can be put in force again.
-    declared: Vec<(&'t str, &'t str, Option<usize>)>,
+    declared: Vec<Declared<'t>>,
     head: Option<usize>,
 }
 
@@ -34,16 +44,22 @@ impl<'t> Scope<'t> {
     }
 
     /// Takes in what `el` declares, and gives the mark to leave to.
-    pub(super) fn declare(&mut self, el: &'t El) -> Mark {
+    pub(super) fn declare(&mut self, el: &'t El) -> Result<Mark, ReadError> {
         let mark = self.mark();
         for (name, value) in &el.attrs {
             let prefix = if name == "xmlns" { Some("") } else { name.strip_prefix("xmlns:") };
             if let Some(prefix) = prefix {
-                self.declared.push((prefix, value.as_str(), self.head));
-                self.head = Some(self.declared.len() - 1);
+                let count = self.head.and_then(|i| self.declared.get(i)).map_or(1, |entry| entry.count.saturating_add(1));
+                if count > MOST_DECLARATIONS {
+                    return Err(ReadError::TooLarge { what: "namespaces round one element", limit: MOST_DECLARATIONS as u64 });
+                }
+                let before = self.head;
+                let index = self.declared.len();
+                self.declared.push(Declared { prefix, uri: value.as_str(), before, count });
+                self.head = Some(index);
             }
         }
-        mark
+        Ok(mark)
     }
 
     /// Forgets the declarations made since `mark`.
@@ -71,11 +87,11 @@ impl<'t> Scope<'t> {
 
     fn resolve(&self, prefix: &str) -> Option<&'t str> {
         let mut at = self.head;
-        while let Some(&(p, uri, before)) = at.and_then(|i| self.declared.get(i)) {
-            if p == prefix {
-                return Some(uri);
+        while let Some(entry) = at.and_then(|i| self.declared.get(i)) {
+            if entry.prefix == prefix {
+                return Some(entry.uri);
             }
-            at = before;
+            at = entry.before;
         }
         None
     }
@@ -83,11 +99,11 @@ impl<'t> Scope<'t> {
     /// The default namespace declared round everything, the outermost, if there is one.
     fn outermost_default(&self) -> Option<&'t str> {
         let (mut at, mut found) = (self.head, None);
-        while let Some(&(prefix, uri, before)) = at.and_then(|i| self.declared.get(i)) {
-            if prefix.is_empty() {
-                found = Some(uri);
+        while let Some(entry) = at.and_then(|i| self.declared.get(i)) {
+            if entry.prefix.is_empty() {
+                found = Some(entry.uri);
             }
-            at = before;
+            at = entry.before;
         }
         found
     }
@@ -117,6 +133,8 @@ impl<'t> Scope<'t> {
             (local == "href" && xlink).then_some(value.as_str())
         })
     }
+}
+
 /// What one reading of `el` costs, in bytes: its attributes, its children, the text in it, and the text of a title or a description it
 /// holds (which are read for its name).
 pub(super) fn read_cost(el: &El) -> u64 {
@@ -141,7 +159,7 @@ pub(super) fn parse(bytes: &[u8], limits: &Limits) -> Result<El, ReadError> {
     let options = ParseOptions { allow_external_doctype: true, allow_us_ascii: true };
     let root = parse_with_options(bytes, &xml, options, &mut Work::default()).map_err(|e| ReadError::Xml { class: e.class() })?;
     let mut scope = Scope::default();
-    scope.declare(&root);
+    scope.declare(&root)?;
     if scope.svg_name(&root) == Some("svg") { Ok(root) } else { Err(ReadError::NotSvg) }
 }
 
@@ -152,6 +170,4 @@ fn looks_like_xml(bytes: &[u8]) -> bool {
     }
     let body = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(bytes);
     body.iter().find(|b| !b.is_ascii_whitespace()) == Some(&b'<')
-}
-
 }

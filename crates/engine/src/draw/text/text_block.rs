@@ -1,47 +1,23 @@
-//! The text block of a shape on its own: where it is, and moving, resizing and turning it (
-//! and "Rotate text").
+//! The text block of a shape on its own: where it is, and moving, resizing and turning it (`docs/commands/text.md` "Text boxes and the text block";
+//! "Text Block tool" and "Rotate text").
 //!
-//! A shape's text is laid out in a rectangle of its own, the **text block**, that sits in the shape's frame by seven cells (`TxtPinX`, `TxtPinY`,
-//! `TxtLocPinX`, `TxtLocPinY`, `TxtWidth`, `TxtHeight`, `TxtAngle`). The Text Block tool "moves, resizes and rotates the text area apart from the
-//! shape, which then keeps that offset"; these functions write those cells and nothing of the shape.
-//!
-//! * **The block's frame** is: a point of the block goes to the shape's by subtracting the local pin, negating x under `FlipX` and y under
-//!   `FlipY`, turning by `TxtAngle` and adding the pin. That is [`Pose::up`] with the block's cells and the shape's flips, so a point of the block is
-//!   carried to the page by that and then by the poses of the shape and its groups. The flips of the groups the shape is in are taken as well, as
-//!   the renderer takes them (no flip above a shape mirrors its text), two of one axis cancelling. A cell found nowhere has
-//!   the value (the block is the shape).
-//! * Our rule (the seven travel as a set). A shape that has none of the seven cells, on itself, its master or a style, is
-//!   given all seven before the first is changed, with the formulas a public page prints as the ones written on creation (`Width*1` and so on), so a
-//!   file that is saved holds the set a shape that shows text holds. A shape that has any keeps what it has.
-//! * Our rule. The block is moved by a distance on the page. The distance is carried into the shape's frame (down through the
-//!   groups the shape is in and then its own turn and flips), and `TxtPinX` and `TxtPinY` change by it, each written as a value of its own (a write
-//!   replaces a formula; a `BOUND` or `SETATREF` formula keeps itself). So the block "keeps that offset": a later move
-//!   of the shape carries it, and a later resize of the shape leaves a pin that is a value where it was. A cell a `GUARD` protects is an error.
-//!   The place of a connector's text along its route is recorded too (a connector DiaCraft made, and one a draw.io file placed), so that a new route
-//!   keeps it.
-//! * Our rule, after a change. The block is given a size along its own axes with the corner at (0, 0) of its own frame at a point
-//!   of the page. `TxtWidth` and `TxtHeight` are written; the local pin is worked out again for the new size (a pin at the middle stays at the
-//!   middle: `TxtWidth*0.5` is a formula still), and the pin is the corner carried by the block's turn and flips, so the corner lands there. The shape,
-//!   `TxtAngle` and the local pin's cells are not written.
-//! * Our rule (gives the angle). The block turns about its pin. `TxtAngle` sets the orientation. `by`
-//!   is a turn on the page, counterclockwise: `TxtAngle` changes by it, or by its negative when the picture of the shape on the page is a mirror
-//!   image (an odd number of flips among the shape and its groups: the net angle is `Angle` − `TxtAngle` under one flip), so the text turns
-//!   the way it was asked and never mirrors. `to` sets the cell, in the range the files hold (just over -pi to pi, as the rotate rule keeps
-//!   `Angle`). A formula in `TxtAngle` that keeps the text upright (`-Angle`) is replaced by the value, as any write replaces a formula.
-//! * **Connector labels.** The gesture recalculates changed cells and their dependents (`settle_kept`). Dragging the label on a native straight or
-//!   right-angle connector records its position along and beside the path. A handle turn tracks its directed heading as the connector reroutes.
-//!   An explicitly set local `TxtAngle` stays relative to the shape. See the native gesture vectors.
+//! The block sits in the shape's frame by seven cells (`TxtPinX`, `TxtPinY`, `TxtLocPinX`, `TxtLocPinY`, `TxtWidth`, `TxtHeight`, `TxtAngle`), and
+//! these functions write those and nothing of the shape. A point of the block goes to the shape's by [`Pose::up`] with the block's cells and the
+//! shape's flips, the groups' flips taken as the renderer takes them, and a cell found nowhere has its default. A
+//! move writes the pins as values, a `BOUND` or `SETATREF` formula kept, and records a connector label's place along its
+//! route; a resize is made as a shape's, and a turn keeps the angle in the range the files hold.
+//! A connector label's gesture recalculates the changed cells and what reads them (`settle_kept`).
 
 use diacraft_calc::Changes;
 use diacraft_doc::{CellAddr, CellEdit, Document, Owner, Resolver, ShapeRef, SheetRef, Value};
 
-use super::arrange::{MAX_TURN, SAME_PLACE, Turn, same_angle, tidy_angle, write_angle_cell};
-use super::read::{Pose, Reader};
-use super::route::P;
-use super::settle::settle_kept;
-use super::shapes::evaluate_number;
-use super::worked::Worked;
-use super::{Problem, checked, require_shape, write_cells, write_length};
+use crate::draw::arrange::{MAX_TURN, SAME_PLACE, Turn, same_angle, tidy_angle, write_angle_cell};
+use crate::draw::read::{Pose, Reader};
+use crate::draw::route::P;
+use crate::draw::settle::settle_kept;
+use crate::draw::shapes::evaluate_number;
+use crate::draw::worked::Worked;
+use crate::draw::{Problem, checked, require_shape, write_cells, write_length};
 use crate::stencil::text_transform_cells;
 
 /// The seven cells of the text block.
@@ -211,7 +187,7 @@ fn settle_cells(doc: &mut Document, page: u32, sheet: &SheetRef, addresses: Vec<
 
 /// Moves the text block of shape `id` by (`dx`, `dy`), a distance on the page in drawing units. → whether anything changed: a
 /// distance of nothing writes nothing.
-pub fn move_text_block(doc: &mut Document, page: u32, id: u32, dx: f64, dy: f64) -> Result<bool, Problem> {
+pub(crate) fn move_text_block(doc: &mut Document, page: u32, id: u32, dx: f64, dy: f64) -> Result<bool, Problem> {
     let (dx, dy) = (checked("dx", dx)?, checked("dy", dy)?);
     let at = require_shape(doc, page, id)?;
     let sheet = SheetRef::Shape(at.clone());
@@ -227,8 +203,8 @@ pub fn move_text_block(doc: &mut Document, page: u32, id: u32, dx: f64, dy: f64)
         return Ok(false);
     }
     let dragged = (block.pin.0 + shift.0, block.pin.1 + shift.1);
-    let anchor = super::label::position_after_drag(&reader, &at, &sheet, dragged);
-    let imported = super::label::anchor_after_drag(&reader, &at, &sheet, dragged);
+    let anchor = crate::draw::label::position_after_drag(&reader, &at, &sheet, dragged);
+    let imported = crate::draw::label::anchor_after_drag(&reader, &at, &sheet, dragged);
     let mut written = ensure_set(doc, &sheet)?;
     for (name, value) in planned {
         write_length(doc, &sheet, name, checked(name, value)?)?;
@@ -245,7 +221,7 @@ pub fn move_text_block(doc: &mut Document, page: u32, id: u32, dx: f64, dy: f64)
         write_cells(doc, writes)?;
     }
     if let Some(imported) = imported {
-        let writes = super::label::anchor_writes(&sheet, &imported)
+        let writes = crate::draw::label::anchor_writes(&sheet, &imported)
             .map(|(sheet, write)| {
                 written.push(write.addr.clone());
                 (sheet, write.addr, write.edit)
@@ -259,7 +235,7 @@ pub fn move_text_block(doc: &mut Document, page: u32, id: u32, dx: f64, dy: f64)
 
 /// Gives the text block of shape `id` the size `width` by `height` along its own axes, its corner at (0, 0) of its own frame at (`x`, `y`) on the
 /// page: all in drawing units. → whether anything changed: a block that has the size and the place already is left alone.
-pub fn resize_text_block(doc: &mut Document, page: u32, id: u32, x: f64, y: f64, width: f64, height: f64) -> Result<bool, Problem> {
+pub(crate) fn resize_text_block(doc: &mut Document, page: u32, id: u32, x: f64, y: f64, width: f64, height: f64) -> Result<bool, Problem> {
     let (x, y, width, height) = (checked("x", x)?, checked("y", y)?, checked("width", width)?, checked("height", height)?);
     if width <= 0.0 || height <= 0.0 {
         return Err(Problem::bad("`width` and `height` must be more than 0"));
@@ -301,7 +277,7 @@ pub fn resize_text_block(doc: &mut Document, page: u32, id: u32, x: f64, y: f64,
 
 /// Turns the text block of shape `id` about its pin: `Turn::By` a turn on the page, counterclockwise, and `Turn::To` an
 /// angle for `TxtAngle`, both in radians. → whether anything changed: an angle the cell has already writes nothing.
-pub fn rotate_text_block(doc: &mut Document, page: u32, id: u32, turn: Turn) -> Result<bool, Problem> {
+pub(crate) fn rotate_text_block(doc: &mut Document, page: u32, id: u32, turn: Turn) -> Result<bool, Problem> {
     let (Turn::To(value) | Turn::By(value)) = turn;
     if !value.is_finite() || value.abs() > MAX_TURN {
         return Err(Problem::bad("the angle must be a number of a few turns at most"));
@@ -318,7 +294,7 @@ pub fn rotate_text_block(doc: &mut Document, page: u32, id: u32, turn: Turn) -> 
     if same_angle(wanted, block.angle) {
         return Ok(false);
     }
-    let native_pose = super::label::native_text(&reader, &at, &sheet).then(|| reader.pose(&sheet));
+    let native_pose = crate::draw::label::native_text(&reader, &at, &sheet).then(|| reader.pose(&sheet));
     let mut written = ensure_set(doc, &sheet)?;
     write_angle_cell(doc, &sheet, "TxtAngle", wanted)?;
     // Respect redirected writes to BOUND or SETATREF: those formulas own the cell.
@@ -332,7 +308,7 @@ pub fn rotate_text_block(doc: &mut Document, page: u32, id: u32, turn: Turn) -> 
                 (CellAddr::direct("TxtAngle"), CellEdit::Formula { formula: formula.into(), value: Some(Value::from_text(&wanted.to_string())) })
             }
             Turn::To(_) => {
-                let addr = super::label::user_value(super::label::LOCAL_ANGLE);
+                let addr = crate::draw::label::user_value(crate::draw::label::LOCAL_ANGLE);
                 written.push(addr.clone());
                 (addr, CellEdit::Value(Value::from_text("1")))
             }

@@ -1,5 +1,5 @@
-//! Smaller fixes from the review of the M3 editor: L4, a member of a group is moved and resized in its group's frame by a distance and a
-//! point of the page, and L5, a move that moves nothing is no undo step, and `deleted` counts shapes and not names.
+//! A member of a group is moved and resized in its group's frame by a distance and a
+//! point of the page, a move that moves nothing is no undo step, and `deleted` counts shapes and not names.
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -9,7 +9,7 @@ use diacraft_engine::{EngineError, Session};
 use diacraft_testkit::package::{PageSpec, VsdxBuilder, shape_with};
 use serde_json::json;
 
-use crate::edit::{drop_shape, id_of};
+use crate::draw::shapes::edit::{drop_shape, id_of};
 use crate::{blank_session, check_session, run, snapshot};
 
 /// A scratch file under `TMPDIR`, removed on drop.

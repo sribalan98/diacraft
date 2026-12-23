@@ -1,0 +1,104 @@
+case	name	master	kind	x	y	style	library	n	points	source	target	label	w	h	cell	margin_want	key	spacing_want
+flowchart_masters	annotation_1	bpmn.text-annotation																
+flowchart_masters	annotation_2	bpmn.text-annotation																
+flowchart_masters	process	process																
+flowchart_masters	decision	decision																
+flowchart_masters	terminator	terminator																
+flowchart_masters	data	data																
+flowchart_masters	database	flowchart-misc.database																
+flowchart_masters	document	document																
+flowchart_masters	document2	document																
+flowchart_masters	multi-document	multiple_documents																
+flowchart_masters	predefined_process	predefined_process																
+flowchart_masters	manual_input	manual_input																
+flowchart_masters	manual_operation	manual_operation																
+flowchart_masters	preparation	preparation																
+flowchart_masters	on-page_reference	on_page_reference																
+flowchart_masters	off-page_reference	off_page_reference																
+flowchart_masters	display	display																
+flowchart_masters	delay	delay																
+flowchart_masters	internal_storage	internal_storage																
+flowchart_masters	stored_data	external_data																
+flowchart_masters	or	summing_junction																
+flowchart_masters	or_2	or																
+flowchart_masters	summing_function	or																
+flowchart_masters	summing_junction	summing_junction																
+flowchart_masters	collate	flowchart-misc.collate																
+flowchart_masters	sort	flowchart-misc.sort																
+flowchart_masters	merge_or_storage	flowchart-misc.merge																
+flowchart_masters	extract_or_measurement	flowchart-misc.extract																
+flowchart_masters	direct_data	database																
+basic_masters	rect	rectangle																
+basic_masters	isocube	cube																
+basic_masters	4_point_star_2	star_4																
+basic_masters	6_point_star	decorative.star-6																
+basic_masters	8_point_star	decorative.star-8																
+basic_masters	star	decorative.star-5																
+basic_masters	acute_triangle	triangle																
+basic_masters	orthogonal_triangle	right_triangle																
+basic_masters	pentagon	pentagon																
+basic_masters	octagon2	octagon																
+basic_masters	donut	donut																
+basic_masters	drop	drop																
+basic_masters	no_symbol	no_symbol																
+basic_masters	pointed_oval	pointed_oval																
+basic_masters	pyramid	pyramid																
+basic_masters	plaque	plaque																
+basic_masters	frame	frame																
+basic_masters	frame_corner	frame_corner																
+basic_masters	diag_stripe	diagonal_stripe																
+basic_masters	half_circle	semi_circle																
+basic_masters	cone	cone																
+basic_masters	cone2	cone																
+basic_masters	diag_snip_rect	snip_diagonal_corner_rectangle																
+basic_masters	diag_round_rect	round_diagonal_corner_rectangle																
+basic_masters	corner_round_rect	single_round_corner_rectangle																
+basic_masters	heart	decorative.heart																
+basic_masters	flash	decorative.lightning-bolt																
+basic_masters	smiley	decorative.smiling-face																
+basic_masters	moon	decorative.moon																
+basic_masters	sun	decorative.sun																
+basic_masters	wave2	decorative.wave																
+grouped	isocube	cube																
+grouped	pyramid	pyramid																
+grouped	half_circle	semi_circle																
+grouped	smiley	decorative.smiling-face																
+flat_outline			MoveTo	0	0													
+flat_outline			LineTo	Width	0													
+flat_outline			LineTo	Width	Height													
+flat_outline			LineTo	0	0													
+triangle_outline			MoveTo	0	0													
+triangle_outline			LineTo	Width	0													
+triangle_outline			LineTo	Width*0.5	Height													
+triangle_outline			LineTo	0	0													
+libraries							cisco19	7										
+libraries							office	3										
+libraries							mockup	1										
+libraries							signs	1										
+order_cases		arrows.up				shape=mxgraph.arrows2.arrow;dy=0.6;dx=40;notch=0;direction=north;												
+order_cases		arrows.right				shape=mxgraph.arrows2.arrow;dy=0.6;dx=40;notch=0;flipH=1;												
+order_cases		arrows.left				shape=mxgraph.arrows2.arrow;dy=0.6;dx=40;notch=0;direction=west;												
+order_cases						shape=mxgraph.arrows2.arrow;dy=0.6;dx=40;notch=15;direction=south;												
+order_cases		chevron				shape=mxgraph.arrows2.arrow;dy=0;dx=30;notch=30;												
+order_cases						shape=mxgraph.arrows2.arrow;dy=0;dx=10;notch=0;												
+order_cases						shape=mxgraph.arrows2.calloutArrow;												
+fixed_rows				0.25	0.0	exitX=0.5;exitY=1;			[[0.5,1]]									
+fixed_rows				0.125	0.75	exitX=0.25;exitY=0.25;exitPerimeter=0;			[[0.25,0.25]]									
+ways						exitX=0.5;exitY=1;exitDx=0;exitDy=0;				a	b							
+ways						entryX=0.5;entryY=1;entryDx=0;entryDy=0;				b	a							
+bpmn_cases	mxgraph.bpmn.event	bpmn.end-event				shape=mxgraph.bpmn.event;outline=end;symbol=terminate2;												
+bpmn_cases	mxgraph.bpmn.event	bpmn.intermediate-event				shape=mxgraph.bpmn.event;outline=catching;symbol=timer;												
+bpmn_cases	mxgraph.bpmn.gateway2	bpmn.gateway				shape=mxgraph.bpmn.gateway2;outline=none;symbol=none;gwType=exclusive;												
+call_rows	bpmn.task;											Pay						
+call_rows	bpmn.task2;											Ship						
+label_shapes						shape=mxgraph.bpmn.event;outline=catching;verticalAlign=top;						A label wider than its event	50.0	50.0				
+label_shapes						shape=mxgraph.c4.person2;						Customer	140.0	150.0				
+label_shapes						shape=mxgraph.flowchart.database;						Stored data	100.0	120.0				
+margin_cells															LeftMargin	0.12		
+margin_cells															RightMargin	0.08		
+margin_cells															TopMargin	0.05		
+margin_cells															BottomMargin	0.06		
+spacing_keys																	spacingLeft	12
+spacing_keys																	spacingRight	8
+spacing_keys																	spacingTop	5
+spacing_keys																	spacingBottom	6

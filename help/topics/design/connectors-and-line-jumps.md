@@ -16,13 +16,17 @@ Choose [Right-Angle](ctl:ConnectorRightAngle), [Straight Lines](ctl:ConnectorStr
 
 ## Route around shapes {#obstacles}
 
-When DiaCraft routes one of its right-angle or curved connectors directly on the page, outside a group, it goes around other shapes marked as obstacles, and keeps the connector's text clear of them. It routes a connector when you add it, restyle it, lay out the page or move a shape it is glued to. The ends stay where they are glued.
+DiaCraft routes its right-angle and curved connectors that lie directly on the page, outside a group. Such a connector goes around other shapes marked as obstacles, and keeps its text clear of them.
+
+DiaCraft routes a connector when you add it, restyle it, lay out the page or move a shape it is glued to. The ends stay where they are glued.
 
 A shape close to a glued end is gone around too. Where room is short, the connector runs nearer to the shape. A shape that covers an end of the connector is not gone around.
 
 A connector keeps half of the page's **Space between shapes** away from a shape it goes around, whatever **Connector to shape** is. **Connector to shape** sets the short straight piece where a connector leaves a shape. A new value changes no connector until something moves it.
 
-When you drop or move a shape that is marked as an obstacle onto a connector, the connector goes around it, unless the drop splits the connector. When the shape moves away or is deleted, the connector straightens again. A basic shape is not an obstacle until you mark it as one, or glue a connector to it. To have DiaCraft route a connector again, select it and choose [Reset Connector](ctl:ConnectorResetConnector). This replaces manually drawn bends too.
+When you drop or move a shape that is marked as an obstacle onto a connector, the connector goes around it, unless the drop splits the connector. When the shape moves away or is deleted, the connector straightens again. A basic shape is not an obstacle until you mark it as one, or glue a connector to it.
+
+To have DiaCraft route a connector again, select it and choose [Reset Connector](ctl:ConnectorResetConnector). This replaces manually drawn bends too.
 
 When you lay out the page as a flowchart, a right-angle or curved connector that passes a row of shapes runs beside the shape in its way. A straight connector stays one straight line.
 
@@ -41,10 +45,12 @@ The same setting is **Add line jumps to** on the Layout and Routing tab of Page 
 
 ## Glue an end to another connector {#on-connector}
 
-An end of a connector can be glued to another connector or to a line. Drag the end, or the end of the line the Connector tool is drawing, and let go on the other connector's line. A green mark shows the place before you let go. DiaCraft adds a connection point at the point of the line nearest to where you let go, and glues the end to it.
+An end of a connector can be glued to another connector or to a line. Drag the end, or the end of the line the Connector tool is drawing, and let go on the other connector's line. A green mark shows the place before you let go.
+
+DiaCraft adds a connection point at the point of the line nearest to where you let go, and glues the end to it.
 
 - If the other connector already has a connection point close by, the end is glued to that point and none is added.
-- The glued end follows the other connector. When that connector moves, is routed again, is stretched or has its ends reversed, the point keeps its share of the line's length, and the glued connector is routed again with it.
+- The glued end follows the other connector. That connector may move, be routed again, be stretched or have its ends reversed. The point keeps its share of the line's length, and the glued connector is routed again with it.
 - A connector is never glued to itself, or to a connector that is glued to it.
 - Nothing is glued when Glue, or Glue to Connection points, is off in the Snap & Glue settings.
 

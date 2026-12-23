@@ -1,12 +1,46 @@
+//! The sheets no page holds, in the listing: the document's sheet, each style's, each master's page sheet and its shapes.
+
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
+
+use diacraft_doc::{Document, Master, Sheet, SheetRef, Style};
+
+use crate::eval::Evaluator;
+use crate::propagate::affected::reaches_beyond_own_sheet;
+use crate::propagate::changes::{SectionFormulas, each_formula};
+use crate::recalc::walk_master;
+use crate::rules;
+
+use super::{Entry, MasterShapes, Named, Part, Unpaged, entry_of};
+
+/// The sheets no page holds, in the listing: the document's sheet, each style's, each master's page sheet and its shapes. See `docs/recalculation.md`, "The page links".
+#[derive(Debug, Default)]
+pub(super) struct LinkGlobal {
+    sheet: Option<Part<Sheet>>,
+    pub(super) styles: HashMap<u32, Part<Style>>,
+    pub(super) masters: HashMap<u32, Part<Master>>,
+    /// The master shapes that name something, for the instances that inherit from them, and which sheets no page holds a chain can change ([`Inherits`](super::inherits::Inherits)).
+    pub(super) master_shapes: MasterShapes,
     /// Whether the document's sheet holds a formula that reads beyond its own sheet.
     doc_reads: bool,
+    /// Whether some style held a formula the listing looks at ([`StyleReach`](super::style_reach::StyleReach)) when the styles were last put right.
     styled: bool,
     /// Moves when [`LinkGlobal::master_shapes`] changes, or a style changes while a style gives a sheet a formula the listing looks at, so that the listing of a page made under another is made again.
+    pub(super) epoch: u64,
+    /// What the entries are charged, as accounted.
+    pub(super) bytes: u64,
 }
 
 impl LinkGlobal {
     /// Brings the listing of the sheets no page holds to the state of `doc`, looking again only at what an edit replaced (by pointer). → whether anything is listed otherwise than it was;
     /// `None` when the budget ran out.
+    pub(super) fn sync(&mut self, ev: &mut Evaluator<'_, '_>, doc: &Document) -> Option<bool> {
+        let mut changed = self.sync_document(ev, doc)?;
+        let mut seen: HashSet<u32> = HashSet::new();
+        let (styles_changed, styles_replaced) = self.sync_styles(ev, doc, &mut seen)?;
+        changed |= styles_changed;
+        self.sync_style_reach(ev, styles_replaced);
+        changed |= self.sync_masters(ev, doc, &mut seen)?;
         self.bytes = self
             .sheet
             .iter()
@@ -17,6 +51,12 @@ impl LinkGlobal {
         Some(changed)
     }
 
+    /// The document's own sheet, listed when an edit replaced it.
+    fn sync_document(&mut self, ev: &mut Evaluator<'_, '_>, doc: &Document) -> Option<bool> {
+        if self.sheet.as_ref().is_some_and(|held| Arc::ptr_eq(&held.part, &doc.sheet)) {
+            return Some(false);
+        }
+        let none = MasterShapes::default();
         if let Some(old) = self.sheet.take() {
             ev.ctx.release_bytes(old.bytes);
         }
@@ -27,6 +67,14 @@ impl LinkGlobal {
         }
         self.doc_reads = holds_a_formula_that_reads_beyond(ev, &doc.sheet);
         self.sheet = Some(part);
+        Some(true)
+    }
+
+    /// Each style's sheet, keyed by its `ID`, dropping styles the document no longer holds. → whether the listing changed, and whether a style was put in or taken out.
+    fn sync_styles(&mut self, ev: &mut Evaluator<'_, '_>, doc: &Document, seen: &mut HashSet<u32>) -> Option<(bool, bool)> {
+        let mut changed = false;
+        let mut styles_replaced = false;
+        let none = MasterShapes::default();
         for style in doc.styles.iter() {
             // A style whose `ID` an earlier style has is not addressable.
             if !seen.insert(style.id) || self.styles.get(&style.id).is_some_and(|held| Arc::ptr_eq(&held.part, style)) {
@@ -54,6 +102,13 @@ impl LinkGlobal {
         });
         styles_replaced |= self.styles.len() != before;
         changed |= self.styles.len() != before;
+        Some((changed, styles_replaced))
+    }
+
+    /// **A formula a shape inherits from a style**: the listing of a page holds, for a shape, what the formulas it gets from a style name, which an edit of a style (or of what it is based on)
+    /// changes without the page's own sheets changing. A page's listing made under the styles as they were is made again, when a style gave a sheet a formula that is looked at before the edit
+    /// or does after it (a drawing whose styles hold none has nothing to put right).
+    fn sync_style_reach(&mut self, ev: &mut Evaluator<'_, '_>, styles_replaced: bool) {
         if styles_replaced {
             let now = !ev.style_reach().is_empty();
             if self.styled || now {
@@ -61,6 +116,10 @@ impl LinkGlobal {
             }
             self.styled = now;
         }
+    }
+
+    /// Each master's page sheet and its shapes, and the gates and shape names that go with them.
+    fn sync_masters(&mut self, ev: &mut Evaluator<'_, '_>, doc: &Document, seen: &mut HashSet<u32>) -> Option<bool> {
         // **Which sheets no page holds a chain of commits can change**: a page's listing made under other gates is made again.
         let gates = Unpaged { doc: self.doc_reads, styles: self.styled, masters: true };
         if self.master_shapes.gates != Some(gates) {
@@ -69,6 +128,7 @@ impl LinkGlobal {
         }
         seen.clear();
         let mut masters_changed = false;
+        let none = MasterShapes::default();
         for master in doc.masters.iter() {
             if !seen.insert(master.id) || self.masters.get(&master.id).is_some_and(|held| Arc::ptr_eq(&held.part, master)) {
                 continue;
@@ -112,6 +172,12 @@ impl LinkGlobal {
                 self.master_shapes.shapes = shapes;
                 self.epoch = self.epoch.saturating_add(1);
             }
+        }
+        Some(masters_changed)
+    }
+
+    /// The entries of the sheets no page holds, in the order of the document: its sheet, the styles, the masters.
+    pub(super) fn each_entry<'a>(&'a self, doc: &'a Document, mut f: impl FnMut(&'a Entry)) {
         if let Some(part) = &self.sheet {
             part.sheets.iter().for_each(&mut f);
         }
@@ -149,4 +215,3 @@ fn holds_a_formula_that_reads_beyond(ev: &mut Evaluator<'_, '_>, sheet: &Sheet) 
     let _ = ev.steps(text_bytes.div_ceil(rules::UNITS_PER_STEP));
     found
 }
-

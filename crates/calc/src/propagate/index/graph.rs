@@ -1,7 +1,15 @@
+//! The readers of one page: see `docs/recalculation.md`, "The reader index".
 
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 
+use diacraft_doc::SheetRef;
+
+use crate::propagate::affected::{Found, Key, KeyCell};
+
+use super::Entry;
+
+/// The readers of one page: see `docs/recalculation.md`, "The reader index".
 #[derive(Debug, Default)]
 pub(crate) struct Graph {
     /// The readers of a cell through a qualified reference, a frame function or a `Connect` row, by the cell they read.
@@ -19,6 +27,7 @@ pub(crate) struct Graph {
     pub(crate) bytes: u64,
     /// The `ID`s that `Connect` rows of the page name and that no shape of the page held when the graph was made: a shape added later with one of them may be that shape, and the
     /// entries of its row are then the walk's to make. As many as the page's rows at most.
+    pub(super) connects_unfound: HashSet<u32>,
 }
 
 /// What one sheet put in the graph: where, so that it can be taken out.
@@ -26,6 +35,13 @@ pub(crate) struct Graph {
 struct Contribution {
     keys: Vec<Key>,
     dynamic: bool,
+    pub(super) dangling: bool,
+    pub(super) bytes: u64,
+}
+
+impl Graph {
+    /// Puts what a sheet found in the graph.
+    pub(super) fn install(&mut self, sheet: &SheetRef, found: Found) {
         let Found { cross, dynamic, dangling, bytes } = found;
         if cross.is_empty() && dynamic.is_empty() && dangling.is_empty() {
             self.bytes = self.bytes.saturating_add(bytes);
@@ -51,6 +67,7 @@ struct Contribution {
 
     /// Puts the `Connect` rows' entries in the graph, after the sheets' (they are not any sheet's to take out: a change to them makes the graph again), with the `ID`s the rows named and
     /// the page did not hold.
+    pub(super) fn install_connects(&mut self, (found, unfound): (Found, HashSet<u32>)) {
         for (key, reader, ord) in found.cross {
             self.insert_cross(key, Entry::new(ord, reader));
         }
@@ -65,13 +82,15 @@ struct Contribution {
             std::collections::hash_map::Entry::Vacant(free) => {
                 let (sheet, place) = free.key();
                 self.targets.entry(sheet.clone()).or_default().insert(place.clone());
-                free.insert(Vec::new())
+                // Most cells are read by one formula: room for one, and for a list that grows the doubling that a `Vec` does.
+                free.insert(Vec::with_capacity(1))
             }
         };
         insert_sorted(list, entry);
     }
 
     /// Takes out what the sheet put in the graph. → what it was charged.
+    pub(super) fn remove(&mut self, sheet: &SheetRef) -> u64 {
         let Some(contribution) = self.contributions.remove(sheet) else { return 0 };
         for key in &contribution.keys {
             let Some(list) = self.cross.get_mut(key) else { continue };
@@ -97,6 +116,8 @@ struct Contribution {
         contribution.bytes
     }
 
+    /// The sheets that read a cell of `target` through another sheet's formula (not by a `Connect` row, which names no row): the keys on `target` are looked up, and no other.
+    pub(super) fn readers_into(&self, target: &SheetRef) -> Vec<SheetRef> {
         let mut out: Vec<SheetRef> = Vec::new();
         for place in self.targets.get(target).into_iter().flatten() {
             if let Some(entries) = self.cross.get(&(target.clone(), place.clone())) {
@@ -105,6 +126,8 @@ struct Contribution {
         }
         out
     }
+}
+
 /// Where a sheet is in a walk of the page: the page's own sheet first, then the shapes group before member (their paths, in order).
 fn rank(sheet: &SheetRef) -> (u8, &[u32]) {
     match sheet {
@@ -136,3 +159,8 @@ fn remove_sheet(list: &mut Vec<Entry>, sheet: &SheetRef) {
     let from = list.partition_point(|e| class(e) < probe);
     let to = list.partition_point(|e| class(e) <= probe);
     list.drain(from..to);
+}
+
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/calc/src/propagate/index/graph/probes.rs"]
+mod probes;

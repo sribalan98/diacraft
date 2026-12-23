@@ -3,7 +3,9 @@
 //! The lane says where there is room. The way through it leaves the first end and reaches the last as they face, and takes as few lines of the lane as stay clear of the shapes, so that
 //! places of the layout that are a hair apart make no bend.
 
-use std::collections::HashMap;
+mod lanes;
+
+pub(in crate::draw) use lanes::Lanes;
 
 use diacraft_layout::Lane;
 use diacraft_route::{Point, Rect};
@@ -17,12 +19,6 @@ const MAX_LINES: usize = 24;
 
 /// Two places nearer than this are one.
 const SAME: f64 = 1.0e-9;
-
-    pub(super) fn of(&self, id: u32) -> Option<&Lane> {
-    pub(super) fn bends(&self, id: u32) -> bool {
-        self.bend_straight && self.of(id).is_some()
-    }
-}
 
 /// One line of a lane: its place across the flow, and where it begins and ends along it.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -172,8 +168,10 @@ fn join(at: P, dir: Option<Dir>, lane: P, flow: Flow) -> Option<P> {
     }
 }
 
-#[cfg(kani)]
-mod kani_proofs;
-
 #[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/engine/src/draw/route/obstacle_detour/lane/tests.rs"]
 mod tests;
+
+#[cfg(kani)]
+#[path = "../../../../../../kani-tests/crates/engine/src/draw/route/obstacle_detour/lane/kani_proofs.rs"]
+mod kani_proofs;

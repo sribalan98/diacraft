@@ -1,7 +1,7 @@
 //! Original generated recipes; no exported corpus is committed.
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 #![forbid(unsafe_code)]
-#![allow(clippy::unwrap_used, clippy::panic)] // Fuzz invariants deliberately fail the harness.
+#![expect(clippy::unwrap_used, clippy::panic, reason = "fuzz invariants deliberately fail the harness")]
 use diacraft_scenejson::{Limits, ReadWork, read_counted};
 use serde_json::json;
 const SEED: &[u8] = br#"{"type":"excalidraw","version":2,"elements":[{"id":"a","type":"rectangle","x":0,"y":0,"width":96,"height":96}]}"#;

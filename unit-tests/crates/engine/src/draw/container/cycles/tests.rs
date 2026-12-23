@@ -6,6 +6,7 @@ use diacraft_testkit::fixtures::blank_document;
 use super::*;
 use crate::draw::container::page::{EditWork, Work};
 use crate::draw::page_mut;
+use crate::draw::ties::Mark;
 
 /// A small generator of numbers (xorshift), so that the drawings it makes are the same at each run.
 struct Rng(u64);
@@ -161,8 +162,12 @@ fn a_loop_of_ten_thousand_containers_loses_one_tie_in_one_walk_with_each_shapes_
     const N: u32 = 10_000;
     let mut doc = page_of(&ring(N));
     let _edit = EditWork::enter();
+    crate::tally::draw::reset();
+    let broken = untangle_page(&mut doc, 1, None).unwrap();
+    let reads = crate::tally::draw::ties_read();
     let spent = super::super::MAX_WORK - Work::new().left();
     assert_eq!(broken, [Broken { container: N, member: 1 }]);
+    assert!(reads <= 2 * N as usize + 2, "the ties of each shape read twice, by the page's read and to find the loop, whatever its length: {reads}");
     assert!(spent <= 24 * N as usize, "{spent} steps for {N} containers: a page read, a step a tie and one walk");
     assert_eq!(ties_of(&doc, N), format!("SUM(DEPENDSON(1),DEPENDSON(4,Sheet.{}!SheetRef()))", N - 1));
     assert_eq!(ties_of(&doc, 1), "SUM(DEPENDSON(1,Sheet.2!SheetRef()))");
@@ -188,6 +193,7 @@ fn only_the_shapes_named_are_looked_at() {
     let all: HashSet<u32> = [1, 2, 3].into_iter().collect();
     assert_eq!(untangle_page(&mut doc, 1, Some(&all)).unwrap(), [Broken { container: 3, member: 1 }]);
 }
+
 /// The (code, shape) pairs each shape's own cell names, by its place: `None` for a formula that is no list of ties, with its text.
 fn marks(doc: &Document) -> Vec<Result<HashSet<(u32, u32)>, String>> {
     doc.page(1)
@@ -256,6 +262,7 @@ fn drawings_of_random_ties_come_out_with_no_loop_having_lost_only_marks_and_a_tr
                         .map(|_| {
                             let code = [1, 1, 4, 4, 7, 10, 3][usize::try_from(rng.below(7)).unwrap()];
                             // A shape of the page, itself, or one the page does not have.
+                            let names: String = (0..rng.below(4)).map(|_| format!(",Sheet.{}!SheetRef()", 1 + rng.below(u64::from(n) + 2))).collect();
                             format!("DEPENDSON({code}{names})")
                         })
                         .collect();

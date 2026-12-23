@@ -150,6 +150,8 @@ fn no_file_page_holds_two_keys_that_collide() {
     const RESERVED_NEW: [&str; 3] = ["Y1", "Y2", "Y3"];
     const RESERVED_OPEN: [&str; 7] = ["A", "Y2", "K", "S1", "S2", "S3", "S4"];
     const RESERVED_PRINT: [&str; 9] = ["R", "A", "T", "O", "L", "Z", "V", "X", "Y1"];
+    let new: Vec<&str> =
+        NEW_SEARCH.iter().map(|(_, key, _)| *key).chain(NEW_TILES.iter().map(|(_, key)| *key)).chain(MORE_TILE_KEYS).chain(RESERVED_NEW).collect();
     assert_well_formed(&new, "the New page");
     let open: Vec<&str> = OPEN_KEYS.iter().map(|(_, key)| *key).chain(RECENT_KEYS).chain(RESERVED_OPEN).collect();
     assert_well_formed(&open, "the Open page");
@@ -244,6 +246,7 @@ fn each_control_carries_the_key_of_its_row() {
     assert_eq!(all_tabs().len(), spec_rows::TABS.len(), "a table for every tab");
     for (label, groups) in spec_rows::TABS {
         let tab = spec::tab_by_label(label).unwrap_or_else(|| panic!("the {label} tab"));
+        assert_eq!(tab.groups.iter().map(|g| g.label).collect::<Vec<_>>(), groups.iter().map(|(c, ..)| *c).collect::<Vec<_>>(), "{label}'s groups");
         for (group, (caption, key, rows)) in tab.groups.iter().zip(*groups) {
             assert_eq!(group.key, *key, "{label} {caption}: the key of the folded group");
             let mut got: Vec<String> = group_controls(group).iter().map(|c| format!("{} {}", c.id, c.key)).collect();
@@ -275,6 +278,8 @@ fn the_spot_checks_of_the_spec_hold() {
     assert_eq!(key("Cross-Functional Flowchart", "InsertSwimlane"), Some("Y1"));
     let workflow = spec::tab_by_label("Process").expect("Process").groups.iter().find(|g| g.label == "SharePoint Workflow");
     assert_eq!(workflow.map(|g| g.key), Some("ZW"));
+    let row =
+        |menu: &str, item: &str| all_menus().into_iter().find(|m| m.id == menu).and_then(|m| m.items.iter().find(|i| i.id == item)).map(|i| i.key);
     assert_eq!(row("PasteMenu", "PasteDuplicate"), Some("L"));
     assert_eq!(row("LineColorGallery", "LineWeightGallery"), Some("W"));
     assert_eq!(row("LineArrowsGallery", "DecorativeBeginMenu"), Some("DB"));

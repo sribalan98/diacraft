@@ -1,3 +1,6 @@
+//! The five rules.
+
+use super::Severity;
 
 /// The five rules.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

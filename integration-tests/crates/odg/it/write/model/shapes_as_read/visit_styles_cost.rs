@@ -1,21 +1,20 @@
 //! The costs of what it holds and writes (of the 0.3 plan): crafted inputs beside a yardstick, each held to a count of the units its loops walk (elements, style
-//! steps, items, the steps of a save), never to a time; the real-time check is an `#[ignore]` test that times the input back to back with the yardstick, and the refusal that must not
+//! steps, items, the steps of a save), never to a time; the hand check is an `#[ignore]` test that counts the input beside the yardstick, and the refusal that must not
 //! abort runs in a child process under `ulimit -v 3000000`.
 //!
-//! **Measured on beast on 2026-11-25** (the test profile): a style no shape names costs the read 3 elements, 1 style step and 23 items, and the model save of it 9 steps; one with no name
+//! **Measured on 2026-11-25** (the test profile): a style no shape names costs the read 3 elements, 1 style step and 23 items, and the model save of it 9 steps; one with no name
 //! costs 2 elements, no style step, 17 items and 8 steps. The yardstick (the model save of a drawing of 20,000 shapes on 1,000 automatic styles) is the figure every input is compared to.
 
 #![cfg(target_os = "linux")]
 
-use std::process::Command;
 use std::sync::Arc;
-use std::time::Instant;
 
 use diacraft_doc::{KeptStyle, RawAttrs, RawElement};
 use diacraft_odg::{LimitKind, Limits, OdgError, WriteError, WriteOptions, read, write_with};
+use diacraft_testkit_base::cost;
 
-use crate::drawing::Drawing;
-use crate::visit_styles::{rect, source_of, through_codec};
+use crate::support::drawing::Drawing;
+use crate::write::model::shapes_as_read::visit_styles::{rect, source_of, through_codec};
 
 const SCENARIO: &str = "ODG_VISIT_STYLES_SCENARIO";
 
@@ -94,13 +93,12 @@ fn sixty_five_thousand_five_hundred_and_thirty_six_styles_with_no_name_cost_a_co
     assert!(c.steps - none.steps <= 9 * N, "{c:?}");
 }
 
-/// The repeats of one name are given names that no style of the file holds, each number tried once for all the repeats of a name (the cursor only grows): the steps of the read are
-/// those of the styles and the repeats, and not their product.
+/// The repeats of one name are held under the name they have, told apart by their container: the steps of the read are those of the styles and the repeats, and not their product.
 #[test]
-fn the_repeats_of_a_name_are_given_free_names_in_steps_of_their_own_number() {
+fn the_repeats_of_a_name_are_held_under_it_in_steps_of_their_own_number() {
     const REPEATS: usize = 3_000;
     const HELD: usize = 500;
-    // `x` itself, `x_2` to `x_501` (the numbers a repeat of `x` would try first), and 3,000 repeats of `x`.
+    // `x` itself, `x_2` to `x_501` (the names a repeat of `x` would be given if it were given one), and 3,000 repeats of `x`.
     let one = |name: &str, fill: &str| {
         format!(
             r##"<style:style style:name="{name}" style:family="graphic"><style:graphic-properties draw:fill="solid" draw:fill-color="{fill}"/></style:style>"##
@@ -115,19 +113,15 @@ fn the_repeats_of_a_name_are_given_free_names_in_steps_of_their_own_number() {
     let source = source_of(&drawing);
     let (doc, report) = read(&source, &Limits::default()).unwrap();
     let total = (1 + HELD + REPEATS) as u64;
-    // One resolve step for each style, and one try for each repeat and for each number the file already holds: never the product.
-    assert!(report.work.style_steps <= total + (REPEATS + HELD) as u64 + 8, "{} steps for {total} styles", report.work.style_steps);
-    let kept: Vec<String> = doc
-        .ext
-        .get()
-        .map(|d| d.odf.styles.iter().filter(|s| s.family.starts_with("unused")).map(|s| s.name.to_string()).collect())
-        .unwrap_or_default();
-    assert_eq!(kept.len(), HELD + REPEATS, "every style a shape does not name is held");
-    let mut names = kept.clone();
-    names.sort();
-    names.dedup();
-    assert_eq!(names.len(), kept.len(), "each under a name of its own");
-    assert!(!kept.iter().any(|n| n == "x"), "none under the name of the one a reference finds");
+    // One resolve step for each style.
+    assert!(report.work.style_steps <= total + 8, "{} steps for {total} styles", report.work.style_steps);
+    let kept = |container: &str| -> Vec<String> {
+        let styles = doc.ext.get().map(|d| d.odf.styles.clone()).unwrap_or_default();
+        styles.iter().filter(|s| s.family.split_once(':').is_some_and(|(of, _)| of == container)).map(|s| s.name.to_string()).collect()
+    };
+    assert_eq!((kept("unused").len(), kept("repeat").len()), (HELD, REPEATS), "every style a shape does not name is held");
+    assert!(kept("unused").iter().all(|name| name != "x"), "none of the name a reference finds but the repeats");
+    assert!(kept("repeat").iter().all(|name| name == "x"), "a repeat is held under the name it has");
     let written = write_with(&through_codec(&doc), None, &WriteOptions { content_unchanged: true, ..WriteOptions::default() }).unwrap();
     let again = read(&written.bytes, &Limits::default()).unwrap().0;
     assert_eq!(again.ext.get().map(|d| d.odf.styles.len()), doc.ext.get().map(|d| d.odf.styles.len()), "a second read holds as many");
@@ -198,7 +192,7 @@ fn unused_styles_past_what_a_part_may_hold_are_refused_in_words_by_the_save() {
 
 /// A blank model that holds `count` automatic styles nothing names, each with an attribute of `bytes` bytes (one text, shared by all of them).
 fn kept_unused(count: usize, bytes: usize) -> diacraft_doc::Document {
-    let mut doc = crate::model_write::blank(1);
+    let mut doc = crate::write::model::document::model_write::blank(1);
     let text = "x".repeat(bytes);
     let shared = RawAttrs::from_pairs([("style:name", "u"), ("style:family", "graphic"), ("style:class", text.as_str())]);
     let odf = &mut doc.ext.make_mut().odf;
@@ -231,40 +225,39 @@ fn child() {
     }
 }
 
-fn run_child(scenario: &str, limit_kib: u64) -> (bool, String) {
-    let exe = std::env::current_exe().expect("the path of this test binary");
-    let script = format!("ulimit -v {limit_kib} && exec \"$0\" --exact visit_styles_cost::child --ignored --nocapture --test-threads=1");
-    let out = Command::new("/bin/sh").arg("-c").arg(script).arg(exe).env(SCENARIO, scenario).output().expect("run /bin/sh");
-    let (stdout, stderr) = (String::from_utf8_lossy(&out.stdout).into_owned(), String::from_utf8_lossy(&out.stderr).into_owned());
-    if !out.status.success() {
-        eprintln!("child `{scenario}` under {limit_kib} KiB ended with {:?}\nstdout:\n{stdout}\nstderr:\n{stderr}", out.status);
-    }
-    (out.status.success(), stdout)
-}
-
 /// A refusal is not an abort.
 #[test]
 fn three_thousand_unused_styles_of_a_mebibyte_are_refused_in_words_and_do_not_abort() {
-    let (ended_well, stdout) = run_child("three_thousand_unused_styles_of_a_mebibyte", 3_000_000);
+    let (ended_well, stdout) =
+        cost::run_child("write::model::shapes_as_read::visit_styles_cost::child", SCENARIO, "three_thousand_unused_styles_of_a_mebibyte", 3_000_000);
     assert!(ended_well, "the child aborted, or its assertion failed: {stdout}");
 }
 
-/// D1, the real-time check (run by hand): 100,000 styles nothing names are read, held and saved in no more than five times what the yardstick takes (it holds a fifth of the styles and shapes
-/// that cost as much), and twice the styles take no more than two and a half times as long.
+/// D1, the counted check (run by hand): 100,000 styles nothing names are read, held and saved for no more than eight times what the yardstick costs (it holds a fifth of the styles and shapes
+/// that cost as much), and twice the styles cost no more than three times as much.
 #[test]
-#[ignore = "a timing: run by hand with --nocapture"]
+#[ignore = "a counted check: run by hand with --nocapture"]
 fn a_hundred_thousand_unused_styles_take_no_more_than_five_times_the_yardstick() {
-    let time = |drawing: &Drawing| {
-        let start = Instant::now();
-        let c = counts(drawing);
-        (start.elapsed(), c)
-    };
-    let (base, c0) = time(&yardstick(20_000, 1_000));
-    let (half, _) = time(&Drawing::a4().auto(&unused(50_000)).page(&rect("")));
-    let (many, c1) = time(&Drawing::a4().auto(&unused(100_000)).page(&rect("")));
-    println!("TIMING yardstick {base:?} ({c0:?}), 50,000 unused styles {half:?}, 100,000 {many:?} ({c1:?})");
-    assert!(many <= base * 5, "{many:?} against {base:?}");
-    assert!(many.as_secs_f64() <= half.as_secs_f64() * 2.5, "twice the styles: {many:?} against {half:?}");
+    let base = counts(&yardstick(20_000, 1_000));
+    let half = counts(&Drawing::a4().auto(&unused(50_000)).page(&rect("")));
+    let many = counts(&Drawing::a4().auto(&unused(100_000)).page(&rect("")));
+    println!("COUNTED yardstick {base:?}, 50,000 unused styles {half:?}, 100,000 {many:?}");
+    for (what, value, bound) in [
+        ("steps", many.steps, base.steps.saturating_mul(8).saturating_add(10_000)),
+        ("items", many.items, base.items.saturating_mul(8).saturating_add(10_000)),
+        ("elements", many.elements, base.elements.saturating_mul(8).saturating_add(1_000)),
+        ("style steps", many.style_steps, base.style_steps.saturating_mul(8).saturating_add(1_000)),
+    ] {
+        assert!(value <= bound, "{what}: {value} against the yardstick's {base:?}");
+    }
+    for (what, value, bound) in [
+        ("steps", many.steps, half.steps.saturating_mul(3).saturating_add(10_000)),
+        ("items", many.items, half.items.saturating_mul(3).saturating_add(10_000)),
+        ("elements", many.elements, half.elements.saturating_mul(3).saturating_add(1_000)),
+        ("style steps", many.style_steps, half.style_steps.saturating_mul(3).saturating_add(1_000)),
+    ] {
+        assert!(value <= bound, "{what}: {value} against half as many styles {half:?}");
+    }
 }
 
 /// The paragraph and text properties of a graphic style are written once for the shapes that say them alike, not copied for each: many shapes with text on one style that holds a

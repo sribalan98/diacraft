@@ -6,9 +6,14 @@ license.workspace = true
 rust-version.workspace = true
 description = "DiaCraft renderer: a page of a document to premultiplied RGBA pixels (vello_cpu backend), with a budget per frame and a report of what was left out"
 publish = false
+autotests = false
 
 [lints]
 workspace = true
+
+[features]
+# The parallel walk's counts, the images decoded and the steps a cache spent, for the tests that read them. Never part of a program.
+test-support = []
 
 [package.metadata.kani.flags]
 unstable = ["stubbing"]
@@ -16,7 +21,8 @@ unstable = ["stubbing"]
 [dependencies]
 # The solid of a 3-D turn, built, culled and ordered back to front (`three_d.rs`).
 craft-effects = { workspace = true }
-# The inward offset of a shape's silhouette, which soft edges are made of (`effects.rs`).
+# The inward offset of a shape's silhouette, which soft edges are made of (`effects.rs`), on craft-geom's paths.
+craft-geom = { workspace = true }
 craft-pathops = { workspace = true }
 diacraft-calc = { workspace = true }
 diacraft-color = { workspace = true }
@@ -37,5 +43,13 @@ zune-core = { workspace = true }
 zune-jpeg = { workspace = true }
 
 [dev-dependencies]
+# This crate's own tests read through `test-support`, so they turn it on, whichever package is tested. The document model's counts of its work come with its own.
+diacraft-render = { workspace = true, features = ["test-support"] }
+diacraft-doc = { workspace = true, features = ["test-support"] }
 diacraft-fonts = { workspace = true, features = ["test-support"] }
 diacraft-testkit = { workspace = true }
+diacraft-testkit-base = { workspace = true }
+
+[[test]]
+name = "it"
+path = "../../integration-tests/crates/render/it/main.rs"

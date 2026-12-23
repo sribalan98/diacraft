@@ -1,6 +1,6 @@
-//! In the window: Review > Reports > Shape Reports opens DiaCraft's Reports dialog over its ten reports, on Inventory; Run opens the Run Report step,
-//! whose OK with Table on the page places the chosen report's table on the page on view as one undo step and selects it, and with CSV file writes the report as a CSV file
-//! A report that matches nothing says so in the step and changes nothing; Close and Escape change nothing. A drop of a report master's tile places the
+//! Shape Reports in the window: Review > Reports > Shape Reports opens DiaCraft's Reports dialog over its ten reports, on Inventory; Run opens the Run Report step,
+//! whose OK with Table on the page places the chosen report's table on the page on view as one undo step and selects it, and with CSV file writes the report as a CSV file;
+//! a report that matches nothing says so in the step and changes nothing; Close and Escape change nothing. A drop of a report master's tile places the
 //! table at the drop point, or says in the status bar that nothing matched.
 //! The shapes come from the tests' own fixture family (`stencil::synthetic::reports`), installed on the test's thread before the window is made.
 
@@ -12,10 +12,14 @@ use egui::{Key, Modifiers};
 use egui_kittest::kittest::Queryable;
 use serde_json::{Value, json};
 
-use crate::editing::{drag_tile_to, edit_window, edit_window_with, key, shape_ids};
-use crate::effects_pane::type_in;
-use crate::stencils::{Textures, paint, save_png};
+use crate::edit::text::editing::{drag_tile_to, edit_window, edit_window_with, key, shape_ids};
+use crate::panes::effects_pane::type_in;
+use crate::stencils::stencils::{Textures, paint, save_png};
 use crate::support::{Rest, TempDir, Window, fast_window_with, press, run_command};
+
+// --------------------------------------------------------------------------------------------------------------------------------- the Run Report step
+
+const BOM: &str = "\u{feff}";
 
 const ASSET_HEADER: &str =
     "Text,Name,Department,Asset number,Serial number,Manufacturer,Product number,Product description,Purchase date,Base elevation";
@@ -171,14 +175,11 @@ fn a_drop_of_a_report_master_tile_places_the_table_or_says_nothing_matched() {
     assert_eq!(after.len(), before.len() + 1, "the table alone: notice {:?}, journal {journal:?}", w.state().notice());
     assert_eq!(undo_steps(&w), steps + 1);
     let table = *after.last().unwrap();
-    let frame = crate::editing::frame_of(&w, table);
+    let frame = crate::edit::text::editing::frame_of(&w, table);
     let centre = (frame.0 + frame.2 / 2.0, frame.1 + frame.3 / 2.0);
     assert!((centre.0 - 6.0).abs() < 0.3 && (centre.1 - 4.0).abs() < 0.3, "at the drop point: {centre:?}");
 }
 
-// ------------------------------------------------------------------------------------------------------------------------------- the Run Report step
-
-const BOM: &str = "\u{feff}";
 fn run_state(w: &Window) -> Value {
     w.state().window_state()["shapeReportsRun"].clone()
 }
@@ -295,7 +296,7 @@ fn run_opens_the_step_on_table_on_the_page_and_cancel_and_escape_leave_it() {
     assert_eq!(w.state().session().revision(), revision, "the drawing was never touched");
 }
 
-/// Shape Reports, Asset report, Run, CSV file, a path, OK writes the file of and the window says "Exported a.csv: 3 rows."; this is the picture of it.
+/// Shape Reports, Asset report, Run, CSV file, a path, OK writes the file of the asset report and the window says "Exported a.csv: 3 rows."; this is the picture of it.
 #[test]
 fn rpt_v9_csv_file_writes_the_file_of_the_asset_report_and_says_so() {
     let textures = Textures::default();
@@ -445,6 +446,66 @@ fn browse_fills_the_box_with_the_file_the_save_dialog_chose() {
     assert_eq!(run_state(&w)["path"], before);
 }
 
+/// A file Browse chose whose name is not Unicode is refused in words: the box keeps what it held, and nothing is written under the nearest text.
+#[cfg(unix)]
+#[test]
+fn a_browsed_report_name_that_is_not_unicode_is_refused_and_nothing_is_written() {
+    use std::os::unix::ffi::OsStringExt;
+
+    let dir = TempDir::new("report-csv-not-text");
+    let chosen_file = dir.file("x").with_file_name(std::ffi::OsString::from_vec(b"bad\xff.csv".to_vec()));
+    let mut w = window_choosing(Some(chosen_file));
+    fixture_r(&mut w);
+    open_step(&mut w, "asset-report");
+    choose_csv(&mut w);
+    let before = run_state(&w)["path"].clone();
+    press(&mut w, "runreport.browse");
+    // The dialog runs on its own thread: the answer is taken on a later frame.
+    for _ in 0..400 {
+        w.step();
+        if !run_state(&w)["message"].is_null() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert_eq!(run_state(&w)["message"], "The name of the chosen file is not text DiaCraft can use.");
+    assert_eq!(run_state(&w)["path"], before);
+    press(&mut w, "runreport.ok");
+    w.rest();
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0, "nothing was written under another name");
+}
+
+/// The Save dialog asked about the name as typed; OK adds `.csv` to a name with no type, so it asks about the file of that name, as it does for a name typed in the box.
+#[test]
+fn a_name_browse_gives_without_a_type_is_asked_about_before_its_csv_file_is_replaced() {
+    let dir = TempDir::new("report-csv-browse-bare");
+    let bare = dir.file("report");
+    let target = dir.file("report.csv");
+    std::fs::write(&target, "old").unwrap();
+    let mut w = window_choosing(Some(bare.clone()));
+    fixture_r(&mut w);
+    open_step(&mut w, "asset-report");
+    choose_csv(&mut w);
+    press(&mut w, "runreport.browse");
+    // The dialog runs on its own thread: the answer is taken on a later frame.
+    for _ in 0..400 {
+        w.step();
+        if run_state(&w)["path"] == json!(bare.to_str().unwrap()) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert_eq!(run_state(&w)["path"], json!(bare.to_str().unwrap()));
+    press(&mut w, "runreport.ok");
+    w.rest();
+    assert_eq!(file_text(&target), "old", "the first OK replaces nothing");
+    assert!(run_state(&w)["message"].as_str().unwrap_or_default().contains("already there"), "{}", run_state(&w));
+    press(&mut w, "runreport.ok");
+    w.rest();
+    assert!(file_text(&target).starts_with(&format!("{BOM}Text,Name")), "the second OK replaces it");
+    assert!(chosen(&w).is_null());
+}
+
 /// The pictures of the step as a person sees it: the first stop with Table on the page, the CSV choices with Browse where the window has a Save dialog, and the words of a
 /// report that matches nothing.
 #[test]
@@ -481,7 +542,7 @@ fn the_step_is_drawn_with_table_csv_browse_and_its_message() {
     picture(&w, &textures, "run-report-nothing-matched.png");
 }
 
-/// With the step: its help button and F1 name the Reports dialog's tab `run` and open the topic's CSV section; on the list they name the dialog.
+/// In the step, its help button and F1 name the Reports dialog's tab `run` and open the topic's CSV section; on the list they name the dialog.
 #[test]
 fn help_in_the_step_opens_the_csv_section_and_on_the_list_the_topic() {
     let (_held, mut w) = window_with_fixtures();
@@ -507,7 +568,7 @@ fn help_in_the_step_opens_the_csv_section_and_on_the_list_the_topic() {
     assert_eq!(w.state().window_state()["help"]["context"], "dialog:reports/run");
 }
 
-/// Fixture I of part E on the window's page, made by the commands: three Rectangles and two Circles, a connector, a Triangle and a
+/// Fixture I (part E) on the window's page, made by the commands: three Rectangles and two Circles, a connector, a Triangle and a
 /// Square grouped, and a rectangle drawn with the Rectangle tool.
 fn fixture_i(w: &mut Window) {
     let page = page(w);

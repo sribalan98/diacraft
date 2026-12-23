@@ -1,3 +1,6 @@
+//! The writer a save used: one variant for each way a file is made (`file.check_compatibility`'s `writer`).
+
+/// The writer a save used: one variant for each way a file is made (`file.check_compatibility`'s `writer`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Writer {
     /// DiaCraft's own format, written from the model (`save_native`).
@@ -30,4 +33,3 @@ impl Writer {
         }
     }
 }
-

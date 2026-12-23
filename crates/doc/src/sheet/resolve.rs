@@ -1,34 +1,31 @@
 //! Resolution: where a cell's formula and value come from when the sheet does not hold them.
 //!
-//! Nothing is evaluated here, and nothing is copied. [`Resolver::resolve`] walks the steps R32 gives, for the class the
-//! catalogue gives the cell, and answers with the cell it found and where: the formula that is to run, the stored value that
-//! stands until it has, the sheet it runs on (always the inheritor) and how `Sheet.N` in it is to be read.
+//! Nothing is evaluated here, and nothing is copied. [`Resolver::resolve`] walks the steps R32 gives, for the class the catalogue gives the cell,
+//! and answers with the cell it found and where: the formula that is to run, the stored value that stands until it has, the sheet it runs on
+//! (always the inheritor) and how `Sheet.N` in it is to be read. Its doc gives the steps.
 //!
-//! The steps, for a shape, in order, stopping at the first cell that ends the search (an expression, `No Formula`, or a value and no
-//! `F`; `Inh` does not):
-//!
-//! 1. the shape's own sheet;
-//! 2. the master shape it inherits from: its master, for an instance of a master with one top-level shape, and the shape named by
-//!    `MasterShape` in the master of its nearest ancestor holding `Master`, for a member (one level: a master shape's own `Master`
-//!    is not followed);
-//! 3. the style: for a cell with a family, the style the sheet's own link of that family names, else the master shape's, and then
-//!    from style to style along that family's link (at most [`MAX_STYLE_STEPS`]); for a cell with no family that a style may hold,
-//!    the root style;
-//! 4. the default, by the kind of value, or the printed formula of the few cells that read one.
-//!
-//! A page sheet, a master's page sheet and the document sheet have no master, and walk their own sheet, then the root style. A style
-//! walks itself, then its own links. A row or section deleted (`Del`) at any step ends the walk with nothing: R28 says a deleted row
-//! stops its values being inherited, and a master shape's own row reads the same as its instance's.
-//!
-//! **What a read costs.** A [`Resolver`] builds what it needs the first time it needs it and keeps it: the map of masters, styles or pages
-//! by `ID`, where each shape of a master is (as a parent and a place for each shape, not a path for each: a path is up to 200 numbers),
-//! the same for the members of each instance, the one live shape of each master, the index of a large section's rows and of a sheet's
-//! many sections, and whether each style takes part for each family. So a read is a walk of at most [`MAX_STYLE_STEPS`] styles, and the
-//! work done once per document, master, instance, sheet or style shows in [`Resolver::stats`] and does not grow with the number of reads.
-//! (The first two rounds of found each of these done again for every read, or kept for every shape.)
-//!
-//! A write of a cell changes none of the maps by `ID` or of shapes, so [`Document::write_batch`] hands them from the resolver that judged
-//! one write to the one that judges the next ([`Carried`]); what depends on the cells is built again.
+//! **What a read costs.** A [`Resolver`] builds what it needs the first time it needs it and keeps it, so a read is a walk of at most
+//! [`MAX_STYLE_STEPS`] styles, and the work done once per document, master, instance, sheet or style shows in [`Resolver::stats`] and does not grow
+//! with the number of reads. A write of a cell changes none of the maps by `ID` or of shapes, so [`Document::write_batch`] hands them from the
+//! resolver that judged one write to the one that judges the next ([`Carried`]); what depends on the cells is built again.
+
+mod inherited;
+mod located;
+mod path_entry;
+mod resolved;
+mod shape_paths;
+mod style_chain;
+mod walk;
+mod warnings;
+
+pub use located::Located;
+pub use path_entry::PathEntry;
+pub use resolved::{INSTANCE_ANSWERED_CALLS, Resolved};
+pub use warnings::Warnings;
+
+use shape_paths::ShapePaths;
+use style_chain::StyleChain;
+use walk::Walk;
 
 use std::cell::{Cell as StdCell, OnceCell, RefCell};
 use std::collections::hash_map::Entry;
@@ -36,16 +33,15 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
 
-use crate::catalogue::{CellClass, Family, Keying, cell_info, keying, section_class};
-use crate::cell::{Cell, FormulaSlot};
-use crate::document::Document;
-use crate::name::{CellName, SectionName};
-use crate::part::{Master, Page, Style};
-use crate::shape::{MAX_SHAPE_DEPTH, Shape, ShapeList};
-use crate::shared::SharedVec;
+use crate::catalogue::{CellClass, Family, Keying, cell_info, keying, local_only, section_class};
+use crate::parts::document::Document;
+use crate::parts::part::{Master, Page, Style};
+use crate::parts::shape::{MAX_SHAPE_DEPTH, Shape, ShapeList};
+use crate::sheet::name::{CellName, SectionName};
+use crate::sheet::shared_vec::SharedVec;
+use crate::sheet::sheet_ref::{Owner, ShapeRef, SheetRef, Visit, chain_in, find_shape_in, shape_in, walk};
+use crate::sheet::value::ValueKind;
 use crate::sheet::{CellAddr, Lookup, Row, RowKey, Section, SectionKey, Sheet};
-use crate::sheet_ref::{Owner, ShapeRef, SheetRef, Visit, chain_in, find_shape_in, shape_in, walk};
-use crate::value::ValueKind;
 
 /// Most styles a walk along a style link visits. Real files reach the root in 5 steps at most.
 pub const MAX_STYLE_STEPS: usize = 64;
@@ -56,9 +52,6 @@ const STYLE_FLAG_SKIPS_STYLE: bool = true;
 
 /// Sections a sheet may hold before a lookup of a section by key uses an index instead of a scan. Real sheets hold about ten.
 const SECTION_SCAN_LIMIT: usize = 16;
-
-/// No parent: the entry is a top-level shape.
-const NO_PARENT: u32 = u32::MAX;
 
 /// Where a formula or a value was found.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -73,11 +66,6 @@ pub enum Source {
     Default,
 }
 
-    fn nowhere() -> Self {
-        Located { source: Source::Default, cell: None }
-    }
-}
-
 /// What a cell found nowhere is, and the formula a few cells read instead.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DefaultSpec {
@@ -85,12 +73,6 @@ pub struct DefaultSpec {
     /// The printed formula some cells read in place of the default: the six `Text Transform` cells that print one and the
     /// two picture size cells. `calc` evaluates it on the sheet asked.
     pub formula: Option<&'static str>,
-}
-
-    /// A style chain longer than [`MAX_STYLE_STEPS`].
-    fn add(&mut self, other: Warnings) {
-        self.0 |= other.0;
-    }
 }
 
 /// How a formula found on a master names the inheritor's own shapes.
@@ -113,9 +95,6 @@ pub struct MasterStep {
     pub master: u32,
 }
 
-/// **`SHAPETEXT` is not one of them** (the owner's ruling of 2026-12-09 on how an opened file reads a container): an
-    /// Set when the formula was found on the master: how `Sheet.N` in it is to be read ([`Resolver::rebind`]).
-    /// gives no value leaves an inherited cache as it was read, and a cell with no value to the reader's own rule ([`Resolver::root_standin`]).
 /// A row of a section after merging cell by cell.
 #[derive(Clone, Debug, PartialEq)]
 pub struct EffectiveRow<'a> {
@@ -153,7 +132,7 @@ pub enum Member {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ResolverStats {
     /// Maps of masters, styles or pages by `ID`.
-    pub id_maps: u64,
+    pub(crate) id_maps: u64,
     /// Maps of a master's shapes by `ID`.
     pub master_path_maps: u64,
     /// Maps of an instance's members by `MasterShape`.
@@ -194,39 +173,6 @@ struct StylePlan {
     check_flags: bool,
 }
 
-/// The state of one resolution: what has been found, and the warnings met.
-struct Walk<'a> {
-    default: DefaultSpec,
-    warnings: Warnings,
-    /// The first cell on the way that holds a `V`.
-    first_value: Option<Located<'a>>,
-    /// The cell that ended the search.
-    stopper: Option<Located<'a>>,
-    rebind: Option<Rebind>,
-    listed: bool,
-    /// Whether the walk has met a cell at all.
-    met_a_cell: bool,
-    fn visit(&mut self, source: Source, cell: &'a Cell) -> bool {
-    fn ended_by_a_deletion(self, on: &SheetRef) -> Option<Resolved<'a>> {
-        self.met_a_cell.then(|| self.finish(on.clone()))
-    }
-
-    fn finish(self, on: SheetRef) -> Resolved<'a> {
-/// Where one shape of a tree is: the entry of the shape it is in and its place in that shape's list.
-#[derive(Clone, Copy)]
-struct PathEntry {
-    parent: u32,
-    at: u32,
-}
-
-/// The first shape with each `ID` in a tree of shapes (in document order), kept as each shape's parent and place, and not as a path for
-/// each: a path is up to [`MAX_SHAPE_DEPTH`] numbers, and a million shapes 200 levels deep made the maps 858 MB. A path is built, from
-struct ShapePaths {
-    entries: Vec<PathEntry>,
-    by_id: HashMap<u32, u32>,
-    fn path(&self, id: u32) -> Option<Vec<u32>> {
-    /// The numbers held, for [`ResolverStats::path_slots`]: two for each entry and one for each `ID`.
-    fn slots(&self) -> u64 {
 /// What a [`Resolver`] has built that stays true while the cells of the document are written: the maps by `ID` of pages, masters and
 /// styles, the maps of a master's and an instance's shapes, and a master's one live shape. A write of a cell adds and removes none of
 /// those, so the resolver that judges the next write of a batch starts from them ([`Resolver::resume`]) and does not build them again. What
@@ -235,9 +181,9 @@ struct ShapePaths {
 /// A holder must give it back only to a resolver of a document whose pages, masters, styles and shapes are those it was built for.
 #[derive(Default)]
 pub(crate) struct Carried {
-    masters: OnceCell<HashMap<u32, usize>>,
-    styles: OnceCell<HashMap<u32, usize>>,
-    pages: OnceCell<HashMap<u32, usize>>,
+    masters: OnceCell<Rc<HashMap<u32, usize>>>,
+    styles: OnceCell<Rc<HashMap<u32, usize>>>,
+    pages: OnceCell<Rc<HashMap<u32, usize>>>,
     /// Per master `ID`, where each shape of the master is.
     master_shapes: RefCell<HashMap<u32, Rc<ShapePaths>>>,
     /// Per instance, where its first member that stands for each master shape is (below the instance).
@@ -263,8 +209,12 @@ struct FlagMemo {
     reach: Option<usize>,
 }
 
-/// Resolves cells of one document. It holds the lookups that make a read cheap on a large document, so a caller that reads many
-/// cells keeps one; [`resolve`] builds one for each call. It borrows the document, which cannot change while it exists. It is not `Sync`.
+/// Resolves cells of one document. It holds the lookups that make a read cheap on a large document, so a caller that reads many cells keeps one;
+/// [`resolve`] builds one for each call. It borrows the document, which cannot change while it exists. It is not `Sync`.
+///
+/// It builds each lookup the first time a read needs it: the map of masters, styles or pages by `ID`, where each shape of a master is (as a parent
+/// and a place for each shape, not a path for each: a path is up to 200 numbers), the same for the members of each instance, the one live shape of
+/// each master, the index of a large section's rows and of a sheet's many sections, and whether each style takes part for each family.
 pub struct Resolver<'a> {
     doc: &'a Document,
     carried: Carried,
@@ -274,10 +224,32 @@ pub struct Resolver<'a> {
     flags: RefCell<HashMap<(u32, Family), FlagMemo>>,
 }
 
+/// A map of the positions of a list by `ID`, shared between resolvers.
+type IdMap = Rc<HashMap<u32, usize>>;
+
+/// The maps by `ID` of a document part's styles and pages, as [`Resolver::style_page_maps`] gives them and [`Resolver::sharing`] takes them.
+type StylePageMaps = (IdMap, IdMap);
+
 impl<'a> Resolver<'a> {
     /// A resolver for `doc`. It builds nothing until a read needs it.
     pub fn new(doc: &'a Document) -> Resolver<'a> {
         Resolver::resume(doc, Carried::default())
+    }
+
+    /// The maps by `ID` of `doc`'s styles and pages, built now, for [`Resolver::sharing`]: a file listed a master at a time reads the
+    /// styles and pages of its document part once and not once for each master.
+    pub fn style_page_maps(doc: &Document) -> StylePageMaps {
+        let res = Resolver::new(doc);
+        let styles = Rc::clone(res.id_map_rc(&res.carried.styles, &doc.styles, |s| s.id));
+        let pages = Rc::clone(res.id_map_rc(&res.carried.pages, &doc.pages, |p| p.id));
+        (styles, pages)
+    }
+
+    /// A resolver for `doc` that reuses the maps by `ID` of styles and pages from [`Resolver::style_page_maps`] and builds its own of
+    /// masters and shapes: for a copy of that document part that holds other masters.
+    pub fn sharing(doc: &'a Document, maps: &StylePageMaps) -> Resolver<'a> {
+        let carried = Carried { styles: OnceCell::from(Rc::clone(&maps.0)), pages: OnceCell::from(Rc::clone(&maps.1)), ..Carried::default() };
+        Resolver::resume(doc, carried)
     }
 
     /// A resolver for `doc` that starts from what an earlier one built for a document with the same pages, masters, styles and shapes
@@ -314,17 +286,27 @@ impl<'a> Resolver<'a> {
     /// A map of a list by `ID`, built the first time it is asked: the first with an `ID` wins, as it does when a hostile file repeats one.
     fn id_map<'s, T>(
         &'s self,
-        cell: &'s OnceCell<HashMap<u32, usize>>,
+        cell: &'s OnceCell<Rc<HashMap<u32, usize>>>,
         items: &SharedVec<Arc<T>>,
         id: impl Fn(&T) -> u32,
     ) -> &'s HashMap<u32, usize> {
+        self.id_map_rc(cell, items, id).as_ref()
+    }
+
+    /// [`Resolver::id_map`], kept behind its shared pointer so that another resolver may share the map.
+    fn id_map_rc<'s, T>(
+        &'s self,
+        cell: &'s OnceCell<Rc<HashMap<u32, usize>>>,
+        items: &SharedVec<Arc<T>>,
+        id: impl Fn(&T) -> u32,
+    ) -> &'s Rc<HashMap<u32, usize>> {
         cell.get_or_init(|| {
             self.count(|s| s.id_maps += 1);
             let mut map = HashMap::with_capacity(items.len());
             for (at, item) in items.iter().enumerate() {
                 map.entry(id(item)).or_insert(at);
             }
-            map
+            Rc::new(map)
         })
     }
 
@@ -659,12 +641,12 @@ impl<'a> Resolver<'a> {
     // ---- the steps -----------------------------------------------------------------------------------------------------
 
     /// What is looked for after the sheet's own, for a cell of this class on this kind of sheet: the one place the order of
-    /// is written, for a cell and for a whole section.
+    /// inheritance is written, for a cell and for a whole section.
     fn plan(&self, sheet: &SheetRef, local: &'a Sheet, class: CellClass, warnings: &mut Warnings) -> Plan<'a> {
         match sheet {
             SheetRef::Shape(at) => {
-                // A class with no master step (`page-sheet`) takes none.
-                let master = (class != CellClass::PageSheet)
+                // A class with no master step (`page-sheet`, `local-only`) takes none.
+                let master = (!matches!(class, CellClass::PageSheet | CellClass::LocalOnly))
                     .then(|| match self.master_link(at) {
                         MasterLink::Found(step) => self.shape(&step.shape).map(|s| (step, &*s.sheet)),
                         MasterLink::Dangling(w) => {
@@ -725,9 +707,22 @@ impl<'a> Resolver<'a> {
 
     // ---- resolving -----------------------------------------------------------------------------------------------------
 
-    /// Where the cell at `addr` of the sheet `sheet` gets its formula and value. `None` when the
-    /// sheet does not exist, or when the section or row the address is in is deleted at any step (`Del`): nothing in it is
-    /// inherited either.
+    /// Where the cell at `addr` of the sheet `sheet` gets its formula and value. `None` when the sheet does not exist,
+    /// or when the section or row the address is in is deleted at any step (`Del`): nothing in it is inherited either, and a master shape's own
+    /// row reads the same as its instance's.
+    ///
+    /// The steps for a shape, in order, stopping at the first cell that ends the search (an expression, `No Formula`, or a value and no `F`; `Inh`
+    /// does not):
+    ///
+    /// 1. the shape's own sheet;
+    /// 2. the master shape it inherits from: its master, for an instance of a master with one top-level shape, and the shape named by `MasterShape`
+    ///    in the master of its nearest ancestor holding `Master`, for a member (one level: a master shape's own `Master` is not followed);
+    /// 3. the style: for a cell with a family, the style the sheet's own link of that family names, else the master shape's, and then from style to
+    ///    style along that family's link (at most [`MAX_STYLE_STEPS`]); for a cell with no family that a style may hold, the root style;
+    /// 4. the default, by the kind of value, or the printed formula of the few cells that read one.
+    ///
+    /// A page sheet, a master's page sheet and the document sheet have no master, and walk their own sheet, then the root style. A style walks
+    /// itself, then its own links.
     pub fn resolve(&self, sheet: &SheetRef, addr: &CellAddr) -> Option<Resolved<'a>> {
         self.resolve_from(sheet, addr, false)
     }
@@ -742,11 +737,6 @@ impl<'a> Resolver<'a> {
         Some(self.root_standin(sheet, addr, &found).unwrap_or(found))
     }
 
-    /// Whether the cell at `addr` would be found somewhere if the sheet held no cell of its own there: the master, a style.
-    pub fn inherits(&self, sheet: &SheetRef, addr: &CellAddr) -> bool {
-        self.resolve_from(sheet, addr, true).is_some_and(|r| r.formula.source != Source::Default)
-    }
-
     /// **The one rule for a cell that holds no value anywhere on the way** (`found` is what [`Resolver::resolve`] gave for `addr` on `sheet`): the cell that stands in for it, which is the
     /// root style's, **for a shape's cell that the root style holds a value for**. "No Style" is the style every object has, so a shape that finds nothing for a cell reads the root's
     /// (ASSUMED: no specification settles it for a shape with no link to a style of the cell's family, and give the default of the cell's kind; a
@@ -754,16 +744,17 @@ impl<'a> Resolver<'a> {
     ///
     /// **A cell with a formula and no saved value whose formula gives no value** (an error, a function the evaluator lacks, steps that ran out) reads as a cell
     /// that holds none, and so by this rule, in every reader: the renderer, the formatting controls and the readers of the edit commands and the pointer
-    /// (`Worked`), which would each otherwise pick a rule of their own. `None` for a cell that holds a value, for a sheet that is not a shape's and for a cell the root style holds
-    /// no value of: the reader's own default then stands.
+    /// (`Worked`), which would each otherwise pick a rule of their own. `None` for a cell that holds a value, for a sheet that is not a shape's, for a `local-only` cell and for a
+    /// cell the root style holds no value of: the reader's own default then stands.
     pub fn root_standin(&self, sheet: &SheetRef, addr: &CellAddr, found: &Resolved<'_>) -> Option<Resolved<'a>> {
-        if found.value.cell.is_some() || !matches!(sheet, SheetRef::Shape(_)) {
+        if found.value.cell.is_some() || !matches!(sheet, SheetRef::Shape(_)) || local_only(addr) {
             return None;
         }
         self.resolve(&SheetRef::Style(0), addr).filter(|root| root.value.cell.is_some())
     }
 
     fn resolve_from(&self, sheet: &SheetRef, addr: &CellAddr, skip_local: bool) -> Option<Resolved<'a>> {
+        crate::work::cell_looked_up(sheet, addr);
         let local = self.sheet(sheet)?;
         let info = cell_info(addr.section.as_ref().map(|k| k.name.as_str()), addr.cell.as_str());
         let mut walk = Walk {
@@ -785,9 +776,8 @@ impl<'a> Resolver<'a> {
             match self.lookup(master_sheet, addr) {
                 Lookup::Deleted => return walk.ended_by_a_deletion(sheet),
                 Lookup::Found(cell) => {
-                    let (instance, master) = (step.instance, step.master);
                     if walk.visit(Source::Master(step.shape), cell) {
-                        walk.rebind = Some(Rebind { instance, master });
+                        walk.rebind = Some(Rebind { instance: step.instance, master: step.master });
                         return Some(walk.finish(sheet.clone()));
                     }
                 }
@@ -971,7 +961,7 @@ impl<'a> Resolver<'a> {
     /// The type `T` the master gives one row of an instance: the type of the row of the master shape the sheet stands for, read as [`Resolver::row_type`] reads it there. `None`
     /// for a sheet that is no shape, a shape that inherits from no master (or from a master that is not there), a master with no such row, one that deletes it, and a row of no type. It looks
     /// at the master's row alone, not at the sheet's: it is what an instance's row of its own takes when it holds none.
-    pub fn inherited_row_type(&self, sheet: &SheetRef, section: &SectionKey, row: &RowKey) -> Option<Arc<str>> {
+    pub(crate) fn inherited_row_type(&self, sheet: &SheetRef, section: &SectionKey, row: &RowKey) -> Option<Arc<str>> {
         let SheetRef::Shape(at) = sheet else { return None };
         let step = self.master_step(at).ok()??;
         self.row_type(&SheetRef::Shape(step.shape), section, row)
@@ -1209,10 +1199,10 @@ fn map_shapes(top: &ShapeList, mut visit: impl FnMut(&Shape) -> (Visit, Option<u
             return Visit::Skip;
         }
         let me = match u32::try_from(paths.entries.len()) {
-            Ok(me) if me != NO_PARENT => me,
+            Ok(me) if me != PathEntry::NO_PARENT => me,
             _ => return Visit::Skip,
         };
-        paths.entries.push(PathEntry { parent: above.last().copied().unwrap_or(NO_PARENT), at: path.last().copied().unwrap_or(0) });
+        paths.entries.push(PathEntry { parent: above.last().copied().unwrap_or(PathEntry::NO_PARENT), at: path.last().copied().unwrap_or(0) });
         if let Some(id) = key {
             paths.by_id.entry(id).or_insert(me);
         }
@@ -1220,14 +1210,6 @@ fn map_shapes(top: &ShapeList, mut visit: impl FnMut(&Shape) -> (Visit, Option<u
         what
     });
     paths
-}
-struct StyleChain<'r, 'a> {
-    resolver: &'r Resolver<'a>,
-    next: Option<u32>,
-    seen: Vec<u32>,
-    family: Family,
-    check_flags: bool,
-    warnings: Warnings,
 }
 
 /// Every shape of a master part by `ID`, a deleted-member marker apart.

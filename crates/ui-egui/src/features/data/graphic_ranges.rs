@@ -1,15 +1,12 @@
-//! The four ranges a new Color by Value item of ranges starts with (`docs/editing-commands.md`).
+//! The four ranges a new Color by Value item of ranges starts with (`docs/commands/data.md`
 //!
-//! * The span runs from the smaller of 0 and the smallest number the field holds on the shapes to the larger of 0 and the largest, **each end rounded away from 0 to its
-//!   first significant digit** (63 gives 70, 250 gives 300, 1234 gives 2000, -33 gives -40; 0.9, 40 and -30 stay as they are). Four rows split it into four equal parts, the highest first.
-//!   A field whose values are all below 0 has the top 0 (-40, -12 and -5 give -40 to 0). The census read all of this. A field that holds no
-//!   number but 0, or no number at all, has the span 0 to 100 (DiaCraft's rule, not read).
-//! * The work is done in decimal digits and never in binary floating point, which would turn 0.07 into 0.08 (rounding up at its first digit), 0.3 into
-//!   0.30000000000000004 and three quarters of 0.3 into 0.22499999999999998. Each bound is the shortest decimal text of the exact quarter: 0.225, 0.45 and 0.675 for 0.9; 22.5, 5 and
-//!   -12.5 for -30 to 40.
-//! * Hostile input, AGENTS.md: a value that is no finite number is passed over (`diacraft_calc::parse_decimal` says which), and so is a text of more than
-//!   [`MOST_CHARS`] characters. An end is kept between 10^-15 and 10^15 in size, so the sums fit in 128 bits and no text is long: a larger number gives 10^15, and a smaller one, which is
-//!   not 0, gives 10^-15.
+//! * **Span**: it runs from the smaller of 0 and the field's smallest number on the shapes to the larger of 0 and its largest, each end
+//!   rounded away from 0 to its first significant digit (63 gives 70, 250 gives 300, 1234 gives 2000, -33 gives -40; 0.9, 40 and -30 stay), in four
+//!   equal parts, the highest first (-40, -12 and -5 give -40 to 0). A field that
+//!   holds no number but 0, or none, has the span 0 to 100 (DiaCraft's rule, not read).
+//! * **Exact quarters**: the work is in decimal digits, never in binary floating point, which would turn 0.07 into 0.08 (rounding up at its first digit),
+//!   0.3 into 0.30000000000000004 and three quarters of 0.3 into 0.22499999999999998. Each bound is the shortest decimal text of the exact quarter:
+//!   0.225, 0.45 and 0.675 for 0.9; 22.5, 5 and -12.5 for -30 to 40. **Hostile input**: [`MOST_CHARS`] and [`HIGHEST_PLACE`].
 
 use diacraft_calc::parse_decimal;
 
@@ -133,10 +130,5 @@ pub(crate) fn offered(values: &[String]) -> Vec<(String, String)> {
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-    use super::*;
-    const NONE: [&str; 4] = ["75 to 100", "50 to 75", "25 to 50", "0 to 25"];
-
-}
+#[path = "../../../../../unit-tests/crates/ui-egui/src/features/data/graphic_ranges/tests.rs"]
+mod tests;

@@ -1,4 +1,4 @@
-//! The engine opens draw.io files (`crates/engine/src/drawiofile/`, the design's section 5). Every file here is built in code by `diacraft_testkit::mxfile` (the forward steps and
+//! The engine opens draw.io files (`crates/engine/src/io/formats/drawiofile/`). Every file here is built in code by `diacraft_testkit::mxfile` (the forward steps and
 //! the pages around them), written to a scratch folder and opened through `file.open`, as the window, the command line and MCP open one.
 //!
 //! * **The open**: the sniff order, an import as a new drawing (no file, clean, named after the stem, nothing to undo, Save refused in today's words, Save As writing three formats), a refusal
@@ -21,7 +21,7 @@ use diacraft_mxfile::error::class;
 use diacraft_testkit::mxfile::{bare_model, compressed_page, mxfile, plain_page};
 use serde_json::{Value, json};
 
-use crate::native_common::Dir;
+use crate::support::native_common::Dir;
 use crate::{check_session, run, snapshot};
 
 // ------------------------------------------------------------------------------------------------------------------------------------------------ the files
@@ -30,12 +30,13 @@ use crate::{check_session, run, snapshot};
 const RIGHT_ANGLE: &str = "edgeStyle=orthogonalEdgeStyle;";
 
 /// The classes the mapping specification's M-WARN lists and the ones the open itself adds, whether or not a reader of today makes them.
-const MAPPING_CLASSES: [&str; 18] = [
+const MAPPING_CLASSES: [&str; 19] = [
     "drawio_library_shape_drawn",
     "drawio_shape_approximated",
     "drawio_style_keys_ignored",
     "drawio_page_colour_dropped",
     "drawio_stencil_style_dropped",
+    "drawio_stencil_overlap",
     "drawio_swimlane_fill_dropped",
     "drawio_effect_dropped",
     "drawio_picture_not_embedded",
@@ -209,7 +210,7 @@ fn pose_of(shape: &Shape) -> Pose {
 }
 
 /// The route of a connector on the page, in inches: the end of each row of its first `Geometry` section, carried through its frame.
-fn route_of(shape: &Shape) -> Vec<(f64, f64)> {
+pub(crate) fn route_of(shape: &Shape) -> Vec<(f64, f64)> {
     let pose = pose_of(shape);
     let section = shape.sheet.sections.iter().find(|s| s.name.as_str() == "Geometry").expect("a Geometry section");
     section
@@ -258,13 +259,6 @@ fn assert_the_evaluators_but_for(doc: &Document, kept: &[&str], what: &str) {
     unsupported.retain(|name| !kept.contains(&name.as_str()));
     assert!(unsupported.is_empty(), "{what}: functions the evaluator does not have: {unsupported:?}");
     assert!(differed.is_empty(), "{what}: a full evaluation changes {} cells: {differed:#?}", differed.len());
-}
-
-/// The classes the check says an import read back from an `.odg` differs in: `TextFormatting`, one for each connector that has a text (the margins and the vertical alignment of its text
-/// block, which the model writer writes for a shape and not for a connector, and a connector DiaCraft makes has none of them). **Its formulas** (the pins of labels tied to routes) **and a
-/// connector's No Fill are kept.** Nothing else may differ.
-fn assert_the_odg_differs_only_where_it_must(classes: &[String], texts: u64, what: &str) {
-    assert_eq!(classes, [format!("TextFormatting {texts}")], "{what}: the `.odg` reads back with what its writer cannot say, and nothing else");
 }
 
 /// The model a save wrote: the session's after it. A save across to a VSDX type gives the ends glued to the whole of a shape their `_WALKGLUE` formulas and triggers, so
@@ -321,12 +315,15 @@ fn error_of(result: Result<Value, EngineError>) -> (OpenProblem, String) {
 fn another_format_is_never_read_as_a_drawing_and_a_png_and_a_library_are_refused_in_words() {
     let dir = Dir::new();
     // An OpenDocument drawing, a VSDX package and a `.diacraft` file open as what they are: no `imported` field, and a variant of their own.
-    let odg = crate::odg_build::Drawing::new().page(&crate::odg_build::rect("A", (2.0, 3.0, 4.0, 2.0), "hello")).bytes();
+    let odg = crate::support::odg_build::Drawing::new().page(&crate::support::odg_build::rect("A", (2.0, 3.0, 4.0, 2.0), "hello")).bytes();
     let mut native = crate::blank_session();
     let made = dir.path("made.diacraft");
     run(&mut native, "file.save_as", json!({ "path": made }));
-    let files =
-        [("a.odg", odg, "odg"), ("a.vsdx", crate::native_common::vsdx_drawing(), "vsdx"), ("a.diacraft", dir.read("made.diacraft"), "diacraft")];
+    let files = [
+        ("a.odg", odg, "odg"),
+        ("a.vsdx", crate::support::native_common::vsdx_drawing(), "vsdx"),
+        ("a.diacraft", dir.read("made.diacraft"), "diacraft"),
+    ];
     for (name, bytes, variant) in files {
         let mut s = Session::isolated();
         let result = open_as(&mut s, &dir, name, &bytes);
@@ -695,11 +692,8 @@ fn an_import_with_text_and_data_saved_in_three_formats_reads_back_the_same() {
         assert_eq!(all_shapes(back).len(), all_shapes(&model).len(), "{file}: the shapes");
         let Outcome::Checked(found) = check::compare(&written, back, false) else { panic!("{file}: the comparison did not finish") };
         let classes: Vec<String> = found.classes.iter().map(|d| format!("{:?} {}", d.class, d.count)).collect();
-        match variant {
-            // The two connectors that have a text.
-            "odg" => assert_the_odg_differs_only_where_it_must(&classes, 2, file),
-            _ => assert!(classes.is_empty(), "{file}: the file reads back with what differs: {classes:?}"),
-        }
+        // An `.odg` too: it keeps the margins and the alignment that the connectors with a text hold.
+        assert!(classes.is_empty(), "{file}: the file reads back with what differs: {classes:?}");
         if let Some(said) = Outcome::from_json(&saved["checked"]) {
             assert_eq!(said, check::compare(&written, back, false), "{file}: the save says what the read-back finds");
         }
@@ -840,7 +834,7 @@ fn a_routed_connectors_label_stays_at_its_anchor_along_the_new_route() {
     let (x, y) = (4.45, (1100.0 - 320.0) / 100.0);
     assert!((place.0 - x).abs() < 1e-6 && (place.1 - y).abs() < 1e-6, "the label is at ({x}, {y}) inches, not on the middle of the leg: {place:?}");
     assert_the_evaluators(doc, "with the label placed");
-    // The label is no longer where the middle leg's rule would put it, and moves with the connector's route when a shape moves: the middle of the leg is at (3.5, 7.75).
+    // The label is not where the middle leg's rule would put it, and moves with the connector's route when a shape moves: the middle of the leg is at (3.5, 7.75).
     assert!((place.0 - 3.5).abs() > 0.5, "{place:?}");
 }
 
@@ -1070,9 +1064,9 @@ fn imported_connector_label_baselines_keep_their_page_orientation() {
                     assert_eq!(route_of(connector).len() > 2, route != "straight", "{route}");
                     original_angle = Some(angle);
                 }
-                // The renderer uses the same block-to-page transform when painting the label.
-                let label = renderer.shape_text(doc, 1, connector.id).expect("the connector text lays out");
-                assert!(label.chars.len() > 1, "the connector has label text");
+                // The renderer's own transform. The label is on the page's last shape: the connector, or the figure that a shaped child is.
+                let label = renderer.shape_text(doc, 1, all_shapes(doc).last().expect("the label's shape").id).expect("the label lays out");
+                assert!(label.chars.len() > 1, "{label_kind}: the label has text");
                 let [x, y, ..] = label.to_paper.as_coeffs();
                 let actual = y.atan2(x).to_degrees();
                 if (actual - expected_degrees).abs() > 1e-6 {
@@ -1111,10 +1105,10 @@ fn a_tied_label_follows_its_connector_when_a_shape_moves_and_stays_where_it_was_
     let moved = place(&s);
     assert!((moved.0 - first.0).abs() > 0.05 || (moved.1 - first.1).abs() > 0.05, "the label went with the route: {first:?} then {moved:?}");
     assert_the_evaluators(s.document().unwrap(), "after the move");
-    // The connector is deleted: the label stays where it was. **The desired deletion contract** (drawio-import design 1.6.2) is that a label's references to the connector freeze into their
-    // cached values (`remap::freeze_refs`), so the pin formulas no longer name it and no reference error is left. **The old gap** (gaps.md F221) is that `shape.delete` freezes no such
-    // reference yet: today both pins still name the connector and read `#REF!`, while their cached positions stay. This test holds the position, and holds a pin to one of those two states:
-    // the known error of the old gap, or the frozen, error-free cell of the contract. It does not require the gap, so a delete that freezes the references passes too; and it checks both pins.
+    // The connector is deleted: the label stays where it was. **The deletion contract** is that a label's references to the connector freeze into their
+    // cached values (`remap::freeze_refs`), so the pin formulas do not name it and no reference error is left. **The gap** in `gaps.md` is that `shape.delete` freezes no such
+    // reference yet: both pins still name the connector and read `#REF!`, while their cached positions stay. This test holds the position, and holds a pin to one of those two states:
+    // the known error of the gap, or the frozen, error-free cell of the contract. It does not require the gap, so a delete that freezes the references passes too; and it checks both pins.
     run(&mut s, "shape.delete", json!({"ids": [connector]}));
     let shape = shape_with(s.document().unwrap(), label_id);
     for cell in ["PinX", "PinY"] {
@@ -1170,11 +1164,8 @@ fn an_import_saved_in_three_formats_reads_back_the_same() {
         // The comparison: the drawing as the file reads back, class by class. A save through a model writer says what it finds (`checked`), and says the same.
         let Outcome::Checked(found) = check::compare(&written, back, false) else { panic!("{file}: the comparison did not finish") };
         let classes: Vec<String> = found.classes.iter().map(|d| format!("{:?} {}", d.class, d.count)).collect();
-        match variant {
-            // Its labels are text now: the two connectors that have one read back with their text block's margins and alignment gone.
-            "odg" => assert_the_odg_differs_only_where_it_must(&classes, 2, file),
-            _ => assert!(classes.is_empty(), "{file}: the file reads back with what differs: {classes:?}"),
-        }
+        // Its labels are text now, and an `.odg` keeps the margins and the alignment of their text block too.
+        assert!(classes.is_empty(), "{file}: the file reads back with what differs: {classes:?}");
         if let Some(said) = Outcome::from_json(&saved["checked"]) {
             assert_eq!(said, check::compare(&written, back, false), "{file}: the save says what the read-back finds");
         }
@@ -1194,10 +1185,10 @@ fn an_import_saved_in_three_formats_reads_back_the_same() {
 
 // ------------------------------------------------------------------------------------------------------------------------------------------------ the words
 
-/// The `drawio_` word of one complete `pub const` declaration, if it holds one.
+/// The `drawio_` word of one complete `pub const` declaration, if it holds one. A word that ends in `_` starts the names of rows and is no class.
 fn warning_word(declaration: &str) -> Option<String> {
     let at = declaration.find("\"drawio_")?;
-    Some(declaration[at + 1..].chars().take_while(|c| *c != '"').collect())
+    Some(declaration[at + 1..].chars().take_while(|c| *c != '"').collect()).filter(|word: &String| !word.ends_with('_'))
 }
 
 /// Appends every class of warning declared under `dir`: the `drawio_` words of the `pub const` declarations, but for the refusals of `error.rs`. A declaration is read whole, so a word
@@ -1248,7 +1239,7 @@ fn declared_classes() -> Vec<String> {
 #[test]
 fn a_warning_declared_across_two_lines_is_read_whole_and_a_refusal_is_not_a_warning() {
     let dir = Dir::new();
-    dir.write("flat.rs", b"impl A {\n    pub const ONE: &str = \"drawio_flat_one\";\n}\n");
+    dir.write("flat.rs", b"impl A {\n    pub const ONE: &str = \"drawio_flat_one\";\n    pub const ROWS: &str = \"drawio_row_\";\n}\n");
     dir.write("wrapped.rs", b"impl B {\n    pub const TWO: &str =\n        \"drawio_wrapped_two\";\n}\n");
     dir.write("error.rs", b"impl C {\n    pub const REFUSED: &str = \"drawio_refused\";\n}\n");
     let flat = dir.path("flat.rs");
@@ -1285,7 +1276,7 @@ fn every_class_the_reader_declares_and_every_class_of_m_warn_has_a_sentence_with
             assert!(!sentence.contains("no words for"), "{class} has a sentence of its own: {sentence}");
             let lower = sentence.to_lowercase();
             for format in ["draw.io", "drawio", "mxfile", "mxgraph", "diagrams.net", "xml"] {
-                // The one sentence the owner's ruling words with the name (Q-DL5 (a)): the shapes drawn from the libraries of the tool the file came from.
+                // The one sentence that may name the format: the shapes drawn from the libraries of the tool the file came from.
                 if class == "drawio_library_shape_drawn" && format == "draw.io" {
                     continue;
                 }
@@ -1446,8 +1437,8 @@ fn finish_steps(bytes: &[u8]) -> (u64, diacraft_engine::drawiofile::Finished) {
     let finished = diacraft_engine::drawiofile::finish(&mut doc, &read.report);
     (finished.steps, finished)
 }
-
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "the counted steps are far below 2^53")]
 fn the_work_of_the_finish_grows_with_the_pages_and_with_the_connectors_and_no_faster() {
     // Counted in the evaluator's steps, which each commit and each routing is charged: twice the input is twice the work, within a tenth, never the square.
     for (small, large, what) in [(50usize, 100usize, "pages"), (100, 200, "connectors on a page"), (200, 400, "connectors on a page")] {
@@ -1464,8 +1455,8 @@ fn the_work_of_the_finish_grows_with_the_pages_and_with_the_connectors_and_no_fa
         assert!(ratio > 1.7 && ratio < 2.3, "{what}: {steps_small} steps for {small} and {steps_large} for {large}");
     }
 }
-
 #[test]
+#[expect(clippy::cast_possible_truncation, reason = "the test's five pages and listed routes fit u32")]
 fn a_budget_spent_leaves_the_readers_values_on_the_pages_it_did_not_reach_and_says_so() {
     let pages = 5usize;
     let bytes = pages_of_routes(pages);
@@ -1603,7 +1594,8 @@ fn child() {
 #[cfg(target_os = "linux")]
 fn run_child(scenario: &str, limit_kib: u64) -> (bool, String) {
     let exe = std::env::current_exe().expect("the path of this test binary");
-    let script = format!("ulimit -v {limit_kib} && exec \"$0\" --exact drawio_open::child --ignored --nocapture --test-threads=1");
+    let script =
+        format!("ulimit -v {limit_kib} && exec \"$0\" --exact io::formats::drawiofile::drawio_open::child --ignored --nocapture --test-threads=1");
     let out = std::process::Command::new("/bin/sh")
         .arg("-c")
         .arg(script)
@@ -1637,9 +1629,9 @@ fn heavy_the_largest_hostile_files_open_or_are_refused_in_words_and_never_abort_
 }
 
 // ------------------------------------------------------------------------------------------------------------------------------------------------ timed, by hand
-
 /// A page that looks like what people draw: `count` shapes in rows of ten, each joined to the next in its row by a right-angle connector with a label of its own, every tenth joined to the shape
 /// below by one with a waypoint. About a megabyte of XML for 1,500 shapes.
+#[expect(clippy::cast_precision_loss, reason = "the test page's rows and columns are small counts, exact in f64")]
 fn real_looking(count: usize) -> Vec<u8> {
     let mut cells = String::new();
     for i in 0..count {
@@ -1669,8 +1661,8 @@ fn real_looking(count: usize) -> Vec<u8> {
     }
     file_of(&cells)
 }
-
 /// The time of `file.open` of `bytes`, in a new session each time, and the result of the last (the words of a refusal, when it was refused).
+#[expect(clippy::cast_precision_loss, reason = "the test's run count is small, exact in f64")]
 fn timed_open(bytes: &[u8], times: usize) -> (f64, Value) {
     let dir = Dir::new();
     let path = dir.write("t.drawio", bytes);
@@ -1731,7 +1723,7 @@ fn timed_the_opens_of_large_files() {
     }
 }
 
-// ------------------------------------------------------------------------------------------------------------------------------------------------ the release: what 0.2.4 asks of every drawing
+// ------------------------------------------------------------------------------------------------------------------------------------------------ the release: what a release asks of every drawing
 
 /// A vertex `id` at (`x`, `y`) in px, `w` by `h`.
 fn release_box(id: &str, style: &str, value: &str, (x, y, w, h): (f64, f64, f64, f64)) -> String {
@@ -1995,7 +1987,7 @@ fn two_pages_whose_names_differ_only_in_case_are_given_two_names() {
 /// The pictures of one drawing: `(the id of the cell, the data address, the type it is held under, the bytes)`, one of each type draw.io's styles hold.
 fn picture_set() -> Vec<(&'static str, String, &'static str, Vec<u8>)> {
     use diacraft_testkit::mxfile::base64;
-    let png = crate::external_paste::png_bytes(4, 2);
+    let png = crate::io::clipboard::external_paste::png_bytes(4, 2);
     let gif = b"GIF89a\x02\0\x01\0\0\0\0;".to_vec();
     let jpeg = vec![0xFF, 0xD8, 0xFF, 0xC0, 0x00, 0x0B, 0x08, 0x00, 0x01, 0x00, 0x02, 0x01, 0x01, 0x11, 0x00, 0xFF, 0xD9];
     let mut bmp = b"BM".to_vec();
@@ -2018,8 +2010,8 @@ fn picture_set() -> Vec<(&'static str, String, &'static str, Vec<u8>)> {
     .map(|(kind, media, bytes)| (kind, format!("data:image/{kind},{}", base64(&bytes)), media, bytes))
     .collect()
 }
-
 /// A drawing of three pages: a picture of each type, a label with an icon, a picture named by address, a page that puts another page behind it and a page with a colour.
+#[expect(clippy::cast_precision_loss, reason = "the test's six pictures are exact in f64")]
 fn pictures_file() -> Vec<u8> {
     use diacraft_testkit::mxfile::escape_attr;
     let mut cells = String::new();
@@ -2147,9 +2139,9 @@ fn a_vsdx_save_of_an_import_keeps_every_picture_and_says_which_it_could_not_draw
     assert_the_same_backgrounds(&back, &model, "art.vsdx");
     assert_the_evaluators_but_for(&back, &["_WALKGLUE", "_XFTRIGGER"], "art.vsdx");
 }
-
 /// An `.odg` holds each picture, SVG and WebP with a PNG after it.
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "the test's six pictures are exact in f64")]
 fn an_odg_save_of_an_import_keeps_every_picture() {
     use diacraft_testkit::mxfile::escape_attr;
     let cells: String = picture_set()
@@ -2226,8 +2218,7 @@ fn a_picture_that_cannot_be_read_and_a_background_that_is_lost_are_said_in_words
     assert!(said.iter().any(|w| w == "1 background picture of a page is not kept."), "{said:#?}");
 }
 
-/// A page count and a page number are the evaluator's after the open whatever the pages are: a page behind another is neither numbered nor counted, and each field
-/// shows what it holds.
+/// After the open each page field shows the evaluator's count or number: a page behind another is neither numbered nor counted.
 #[test]
 fn a_page_number_and_count_beside_a_background_page_are_the_evaluators() {
     let behind = "backgroundImage=\"{&quot;src&quot;:&quot;data:page/id,b&quot;}\"";

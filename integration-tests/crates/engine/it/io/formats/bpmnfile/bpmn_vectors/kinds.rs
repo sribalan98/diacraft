@@ -6,8 +6,11 @@ const DATA: &str = r#"<bpmn:ioSpecification><bpmn:dataInput id="in1" name="Reque
     <bpmn:dataObject id="do" isCollection="true"/>
     <bpmn:dataObjectReference id="dr" name="Order" dataObjectRef="do"><bpmn:dataState id="ds1" name="approved"/></bpmn:dataObjectReference>
     <bpmn:dataStoreReference id="sr" dataStoreRef="st"/>"#;
+
 const STORE: &str = r#"<bpmn:dataStore id="st" name="CRM"/>"#;
+
 /// `n` boxes in a row for the elements `of`, each 100 by 80.
+#[expect(clippy::cast_precision_loss, reason = "the element list is a small count, exact in f64")]
 fn boxes(of: &[&str]) -> String {
     of.iter().enumerate().map(|(at, of)| shape(of, [at as f64 * 150.0, 0.0, 100.0, 80.0])).collect()
 }
@@ -139,6 +142,7 @@ fn v40_an_event_whose_definition_is_not_there_has_no_mark() {
 }
 
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "the test's eight gateways are exact in f64")]
 fn v10_each_gateway_is_of_its_kind() {
     let body = r#"<bpmn:exclusiveGateway id="g1"/><bpmn:exclusiveGateway id="g2"/><bpmn:inclusiveGateway id="g3"/><bpmn:parallelGateway id="g4"/>
         <bpmn:complexGateway id="g5"/><bpmn:eventBasedGateway id="g6"/><bpmn:eventBasedGateway id="g7" instantiate="true"/>
@@ -158,7 +162,6 @@ fn v10_each_gateway_is_of_its_kind() {
         [strings(["Data", "0"]), strings(["Data", "1"]), strings(["Event", "0"])]
     );
 }
-
 
 #[test]
 fn v11_data_has_the_name_and_the_state_the_model_gives_it() {

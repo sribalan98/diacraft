@@ -1,5 +1,5 @@
 //! In the window: Convert to Group from the Home tab's Group menu, the Developer tab's and the right-click menu, a file dropped on the desktop window and
-//! `window.dropFiles`. The rows are; the engine's side is `engine/tests/it/svg_import.rs`.
+//! `window.dropFiles`. The rows are; the engine's side is `integration-tests/crates/engine/it/io/formats/svgfile/svg_import.rs`.
 
 use std::path::PathBuf;
 
@@ -8,7 +8,7 @@ use diacraft_ui_egui::{DiacraftApp, DocumentOpens, start_session};
 use egui::{Event, Modifiers, Pos2};
 use serde_json::{Value, json};
 
-use crate::editing::{at, edit_window, edit_window_with, shape_ids};
+use crate::edit::text::editing::{at, edit_window, edit_window_with, shape_ids};
 use crate::support::{Rest, TempDir, Window, call, click, controlled, move_to, run_command};
 
 fn write(dir: &TempDir, name: &str, bytes: &[u8]) -> PathBuf {
@@ -250,7 +250,7 @@ fn v30_drop_files_places_pictures_opens_drawings_and_refuses_past_eight() {
     call(&mut w, &tx, "engine.execute", json!({"command": "file.new", "params": {}})).unwrap();
     let dir = TempDir::new("svg-dropfiles");
     let svg = write(&dir, "a.svg", SVG_SHAPES);
-    let vsdx = write(&dir, "plans.vsdx", &crate::fixture::two_pages_vsdx());
+    let vsdx = write(&dir, "plans.vsdx", &crate::files::fixture::two_pages_vsdx());
     let answer: Value = call(&mut w, &tx, "engine.execute", json!({"command": "window.dropFiles", "params": {"paths": [svg, vsdx]}})).unwrap();
     assert_eq!(answer["placed"].as_array().unwrap().len(), 1, "{answer}");
     assert!(answer["placed"][0]["id"].is_u64() && answer["placed"][0]["page"].is_u64(), "{answer}");
@@ -305,7 +305,7 @@ fn a_drop_with_a_point_puts_the_middle_under_it() {
 #[test]
 #[ignore = "writes pictures to SVGIMPORT_DUMP, for a person to look at"]
 fn a_look_at_the_svg_picture_the_menu_and_the_group() {
-    use crate::stencils::{Textures, paint, save_png};
+    use crate::stencils::stencils::{Textures, paint, save_png};
     let out = PathBuf::from(std::env::var_os("SVGIMPORT_DUMP").expect("SVGIMPORT_DUMP names the folder to write to"));
     let dir = TempDir::new("svg-look");
     for theme in ["light", "dark"] {
@@ -421,7 +421,7 @@ fn v37_a_program_converts_a_stencil_shape_only_when_it_says_break_master() {
 #[test]
 #[ignore = "writes pictures to GROUPLIVE_DUMP, for a person to look at"]
 fn a_look_at_group_on_one_member_and_convert_to_group_of_a_rectangle() {
-    use crate::stencils::{Textures, paint, save_png};
+    use crate::stencils::stencils::{Textures, paint, save_png};
     let out = PathBuf::from(std::env::var_os("GROUPLIVE_DUMP").expect("GROUPLIVE_DUMP names the folder to write to"));
     for theme in ["light", "dark"] {
         let textures = Textures::default();

@@ -52,7 +52,7 @@ fn the_classes_of_inheritance_are_what_the_batches_say() {
         (None, "LineToLineX", PageSheet),
         (None, "XGridOrigin", PageSheet),
         (None, "YRulerDensity", PageSheet),
-        (None, "LayerMember", StyleAny),
+        (None, "LayerMember", LocalOnly),
         (Some("Actions"), "Action", ShapeOnly),
         (Some("Actions"), "Menu", ShapeOnly),
         (Some("Actions"), "Prompt", ShapeOnly),
@@ -242,7 +242,7 @@ fn every_listed_cell_name_is_one_the_catalogue_shares() {
 
 #[test]
 fn the_twenty_five_protection_locks_are_listed_as_style_any_plain_numbers() {
-    // Owner ruling 2026-11-30: a person can set the locks: the `Protection` section's cells of table,
+    // A person can set the locks: the `Protection` section's cells in the "At a glance" table,
     // each `PtgBool` and `style-any`, so that `sheet.set_cell` and `shape.protect` can make one on a shape that holds none. The rest of the batch (`Change Shape Behavior`,
     // `Events`, `LockNoSelect`) is not listed yet: the batch stays in `catalogue-pending.txt`.
     let locks = [

@@ -1,11 +1,13 @@
 //! What `.diacraft` costs the engine, counted and not timed: the passes that fingerprint the model, what a Save As does to what the session holds, the entries a save
 //! copies, and a ledger that a file makes hostile. A count does not move with the load on the machine.
 
+use std::time::Instant;
+
 use diacraft_container::zip::{Archive, ArchiveWriter, Method};
 use serde_json::json;
 
-use crate::edit::drop_shape;
-use crate::native_common::{Dir, made, opened, vsdx_drawing};
+use crate::draw::shapes::edit::drop_shape;
+use crate::support::native_common::{Dir, made, opened, vsdx_drawing};
 use crate::{blank_session, run};
 
 #[test]
@@ -14,7 +16,7 @@ fn the_stamp_costs_one_encoding_per_foreign_open_and_is_made_when_it_is_needed()
     let vsdx = dir.write("a.vsdx", &vsdx_drawing());
     let mut s = diacraft_engine::Session::isolated();
     assert_eq!(s.stamp_work().passes, 0);
-    // A foreign open makes no pass (it was a third of the open): the stamp is pending, and while the drawing is the very document the baseline holds, it is unchanged
+    // A foreign open makes no pass: the stamp is pending, and while the drawing is the very document the baseline holds, it is unchanged
     // without a pass, an edit and its undo included (the undo puts the same document back).
     run(&mut s, "file.open", json!({ "path": vsdx }));
     assert!(s.content_stamp_pending());
@@ -86,13 +88,13 @@ fn the_stamp_is_armed_for_a_named_vsdx_file_or_odg_and_for_nothing_else() {
     run(&mut builtin, "file.new", json!({ "template": "c4_diagram" }));
     assert!(!builtin.content_stamp_pending());
     // An `.odg` package is a foreign file, and its stamp is armed; the template that is opened as a new drawing is not.
-    let odg = crate::odg_build::Drawing::new().page("");
+    let odg = crate::support::odg_build::Drawing::new().page("");
     let mut package = diacraft_engine::Session::isolated();
     run(&mut package, "file.open", json!({ "path": dir.write("a.odg", &odg.bytes()) }));
     assert!(package.content_stamp_pending(), "an `.odg` read from a file arms the stamp");
     assert_eq!(package.stamp_work().passes, 0, "and makes no pass at the open");
     let mut otg = diacraft_engine::Session::isolated();
-    run(&mut otg, "file.open", json!({ "path": dir.write("t.otg", &odg.bytes_of_type(crate::odg_build::TEMPLATE)) }));
+    run(&mut otg, "file.open", json!({ "path": dir.write("t.otg", &odg.bytes_of_type(crate::support::odg_build::TEMPLATE)) }));
     assert!(!otg.content_stamp_pending(), "a template opened as a new drawing is a new drawing");
     let mut otg_itself = diacraft_engine::Session::isolated();
     run(&mut otg_itself, "file.open", json!({ "path": dir.path("t.otg"), "edit_template": true }));
@@ -112,9 +114,8 @@ fn the_stamp_is_armed_for_a_named_vsdx_file_or_odg_and_for_nothing_else() {
 
 #[test]
 fn a_vsdx_save_makes_no_pass_and_a_drawing_edited_before_it_still_reads_as_edited_when_it_is_asked_later() {
-    // (b), as the blocker of the re-review changed it: the stamp is made from the document the drawing was read as, which the pending stamp keeps; **a save of a VSDX
-    // file makes no pass** (on a VSDX-only path nothing consumes the stamp: the first save was 30-50% slower than before it). The baseline the save replaces is no longer the thing
-    // the stamp depends on, so a drawing that was edited and saved reads as edited all the same.
+    // (b): the stamp is made from the document the drawing was read as, which the pending stamp keeps; **a save of a VSDX
+    // file makes no pass** (on a VSDX-only path nothing consumes the stamp). The stamp depends on that document and not on the baseline the save replaces, so a drawing that was edited and saved reads as edited all the same.
     let dir = Dir::new();
     let mut s = diacraft_engine::Session::isolated();
     run(&mut s, "file.open", json!({ "path": dir.write("a.vsdx", &vsdx_drawing()) }));
@@ -241,6 +242,7 @@ fn a_page_of_more_than_five_thousand_shapes_is_saved_with_no_preview_and_one_of_
 }
 
 #[test]
+#[expect(clippy::cast_possible_truncation, reason = "the test file's entries are a small count")]
 fn a_save_that_changed_a_page_copies_every_other_entry_and_one_that_changed_nothing_copies_them_all() {
     let dir = Dir::new();
     let mut s = blank_session();
@@ -298,18 +300,15 @@ fn a_ledger_of_a_hundred_thousand_rows_seeds_only_the_pages_the_drawing_has() {
 
 /// **The yardstick** (the plan's D1): opening and saving a `.vsdx` of the same size. A `.diacraft` drawing of 20,000 shapes on a page of a size is opened, one shape moved and saved, beside the
 /// VSDX file it came from, each in a session of its own, one after the other seven times and each the best; the figures are printed, and the `.diacraft` pair must not be more than **two and a
-/// half times** the VSDX pair. **Measured on beast (2026-11-21, load 16 to 20): 1.8 to 2.1 times** (open 153 to 201 ms against 69 to 95, save 250 to 368 ms against 147 to 178), **and it was 1.4 to 1.6
-/// against a VSDX pair that paid the stamp's pass in its save** (the first save was 30 to 50% slower than before the stamp; the pass is 46 ms of the 20,000 shapes, and the save no longer pays it: the
-/// `.diacraft` times did not move, and the yardstick got shorter). Where the time goes is the codec's and not the
+/// half times** the VSDX pair. **Measured on a Linux machine with 32 threads (2026-11-21, load 16 to 20): 1.8 to 2.1 times** (open 153 to 201 ms against 69 to 95, save 250 to 368 ms against 147 to 178). The pass of the stamp is 46 ms of the
+/// 20,000 shapes, and the save pays none of it; the yardstick is the VSDX open and save alone. Where the time goes is the codec's and not the
 /// engine's: the open is `diacraft_native::read` (147 ms for the part, against 91 ms for the VSDX reader: the decode charges every element to the budget and shares what is equal), and the
-/// save is `save_parts`, which makes every part twice (to measure it, then to hand it over) and decodes it once to prove an open would take it, about 220 ms of the 20,000 shapes whether
-/// the entry is then copied or not (a save of a drawing that changed nothing costs about as much as a fresh one: 222 ms against 263). **The picture of the first page cost 83 ms of it**
-/// (the review's suspicion, measured): a page of more than 5,000 shapes has none now (`nativefile::save::PREVIEW_MOST_SHAPES`). The VSDX open is at its old time: the stamp pass is not made at
-/// the open. Run by hand, alone: `cargo nextest run -p diacraft-engine --test it --run-ignored only a_diacraft_open_and_save --no-capture`.
+/// save is `save_parts_owned`, which makes every part twice (to measure it, then to hand it over) and decodes it once to prove an open would take it, about 220 ms of the 20,000 shapes whether
+/// the entry is then copied or not (a save of a drawing that changed nothing costs about as much as a fresh one: 222 ms against 263). **A page of more than 5,000 shapes has no preview picture**
+/// (`nativefile::save::PREVIEW_MOST_SHAPES`), and the stamp pass is not made at the open. Run by hand, alone: `cargo nextest run -p diacraft-engine --test it --run-ignored only a_diacraft_open_and_save --no-capture`.
 #[test]
 #[ignore = "timed: run by hand, alone"]
 fn a_diacraft_open_and_save_cost_no_more_than_two_and_a_half_times_a_vsdx_open_and_save() {
-    use std::time::Instant;
     let shapes: String = (1..=20_000u32)
         .map(|k| {
             diacraft_testkit::package::shape(
@@ -331,12 +330,18 @@ fn a_diacraft_open_and_save_cost_no_more_than_two_and_a_half_times_a_vsdx_open_a
     run(&mut first, "file.open", json!({ "path": v }));
     run(&mut first, "file.save_as", json!({ "path": d }));
     drop(first);
-    // **The VSDX open is at the reader's time** (the stamp pass is not made at the open): `file.open` against `diacraft_vsdx::read` of the same bytes, one after the other. It was
-    // 1.37 times the reader's with the pass in it (287 ms against 209, the review's measure), and the command's own work (the file read, the model's count, the holds) is the rest.
+    vsdx_open_is_at_the_readers_time(&vsdx, &v);
+    first_vsdx_save_pays_for_no_stamp(&v);
+    run_the_two_rounds_one_after_the_other(&v, &d);
+}
+
+// **The VSDX open is at the reader's time** (the stamp pass is not made at the open): `file.open` against `diacraft_vsdx::read` of the same bytes, one after the other. The command's own work
+// (the file read, the model's count, the holds) is the rest.
+fn vsdx_open_is_at_the_readers_time(vsdx: &[u8], v: &str) {
     let reader_alone = (0..7)
         .map(|_| {
             let started = Instant::now();
-            let read = diacraft_vsdx::read(&vsdx, &diacraft_vsdx::Limits::default()).unwrap();
+            let read = diacraft_vsdx::read(vsdx, &diacraft_vsdx::Limits::default()).unwrap();
             let took = started.elapsed();
             drop(read);
             took
@@ -358,9 +363,11 @@ fn a_diacraft_open_and_save_cost_no_more_than_two_and_a_half_times_a_vsdx_open_a
         open_alone.as_secs_f64() / reader_alone.as_secs_f64()
     );
     assert!(open_alone <= reader_alone * 5 / 4, "the open is the reader's time and the command's own work: {open_alone:?} against {reader_alone:?}");
-    // **The first save of a VSDX file pays for no stamp** (the blocker of the re-review: with the pass moved to the save it was 30 to 50% slower than before the stamp, 488 to
-    // 528 ms against 375 to 421 at 20,000 shapes): a session opens the file, moves one shape and saves, the first save timed, seven times and the best; and **what one pass of the stamp costs**
+}
+
+// **The first save of a VSDX file pays for no stamp**: a session opens the file, moves one shape and saves, the first save timed, seven times and the best; and **what one pass of the stamp costs**
 // on the same model, which is what the save would have paid. The pass is a part of the cost, not of the save: the figures are printed, and the count asserts that no pass was made.
+fn first_vsdx_save_pays_for_no_stamp(v: &str) {
     let first_save = (0..7)
         .map(|_| {
             let mut s = diacraft_engine::Session::isolated();
@@ -391,8 +398,10 @@ fn a_diacraft_open_and_save_cost_no_more_than_two_and_a_half_times_a_vsdx_open_a
         first_save.0 + one_pass
     );
     assert_eq!(first_save.1, 0, "the first save of a VSDX file makes no pass");
+}
+
 // One round of a session: the open, the move of the first shape and the save, each timed (and a second save, in which nothing changed).
-    let round = |path: &str| {
+fn one_round(path: &str) -> (std::time::Duration, std::time::Duration, std::time::Duration, std::time::Duration) {
     let mut s = diacraft_engine::Session::isolated();
     let started = Instant::now();
     run(&mut s, "file.open", json!({ "path": path }));
@@ -407,11 +416,13 @@ fn a_diacraft_open_and_save_cost_no_more_than_two_and_a_half_times_a_vsdx_open_a
     let started = Instant::now();
     run(&mut s, "file.save", json!({}));
     (opened, moved, saved, started.elapsed())
-    };
+}
+
 // The two are run **one after the other, seven times**, and each keeps its best by the sum of the open, the move and the save: a load on the machine that comes and goes falls on both.
+fn run_the_two_rounds_one_after_the_other(v: &str, d: &str) {
     let (mut vsdx_best, mut native_best) = (None, None);
     for _ in 0..7 {
-        let (a, b) = (round(&v), round(&d));
+        let (a, b) = (one_round(v), one_round(d));
         if vsdx_best.is_none_or(|(o, m, s, _): (std::time::Duration, std::time::Duration, std::time::Duration, std::time::Duration)| {
             a.0 + a.1 + a.2 < o + m + s
         }) {
@@ -431,9 +442,9 @@ fn a_diacraft_open_and_save_cost_no_more_than_two_and_a_half_times_a_vsdx_open_a
     assert!(case <= yardstick * 5 / 2, "a .diacraft pair costs {case:?} against {yardstick:?} for a VSDX pair");
 }
 
-/// The gap GATE.e142.F1 found and did not test: what a `.diacraft` read may hold, counted, against the memory it is given. The read's pools are shared out of the memory
-/// the process leaves it (`READ_BUDGET` at the most, the smaller of the VSDX reader's figure and the package's own), and the document part's tree is held beside them: the budget was
-/// shared out whole, so that a read short of memory held 41 MB more than it was given. It is counted from the pools (`Limits::read_peak`), at the budget the engine gives a read and at
+/// What a `.diacraft` read may hold, counted, against the memory it is given. The read's pools are shared out of the memory
+/// the process leaves it (`READ_BUDGET` at the most, the smaller of the VSDX reader's figure and the package's own), and the document part's tree is held beside them: a read short of
+/// memory holds no more than it is given. It is counted from the pools (`Limits::read_peak`), at the budget the engine gives a read and at
 /// what is left of it beside a drawing that is open.
 #[test]
 fn a_diacraft_read_holds_no_more_than_the_budget_it_was_given_at_the_engines_budget_and_below_it() {

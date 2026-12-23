@@ -1,0 +1,65 @@
+case	stencil	title	current	count	namesake	own	master	what	hidden	denominator	ceiling
+stencils	space-plan-resources	Resources									
+stencils	walls-doors-windows	Walls, Doors and Windows									
+stencils	walls-shell-structure	Walls, Shell and Structure									
+stencils	building-core	Building Core									
+stencils	electrical-telecom	Electrical and Telecom									
+stencils	office-furniture	Office Furniture									
+stencils	office-accessories	Office Accessories									
+stencils	office-equipment	Office Equipment									
+stencils	cubicles	Cubicles									
+stencils	furniture	Furniture									
+stencils	appliances	Appliances									
+stencils	bath-kitchen	Bath and Kitchen Plan									
+stencils	cabinets	Cabinets									
+stencils	crime-scene-evidence	Evidence									
+stencils	crime-scene-indoor	Indoor									
+stencils	crime-scene-outdoor	Outdoor									
+classics			building-core	25	Straight staircase	Toilet stall					
+classics			office-furniture	35	Table	Swivel tilt chair					
+classics			office-accessories	11	Marker board	Paper tray					
+classics			office-equipment	24	Printer	Typewriter					
+classics			cubicles	18	Pedestal	L workstation					
+classics			furniture	25	Sofa	Adjustable bed					
+classics			appliances	24	Range	Tumble dryer					
+classics			bath-kitchen	22	Shower	Squat wc					
+classics			cabinets	27	Base 1	Utility cabinet 1					
+gaps							walls-doors-windows.door	shape data			
+gaps							walls-doors-windows.double-door	shape data			
+gaps							walls-doors-windows.opening	shape data			
+gaps							walls-doors-windows.window	shape data			
+gaps							walls-shell-structure.door	shape data			
+gaps							walls-shell-structure.double	shape data			
+gaps							walls-shell-structure.double-hung	shape data			
+gaps							walls-shell-structure.uneven	shape data			
+gaps							walls-shell-structure.casement	shape data			
+gaps							walls-shell-structure.garden-window	shape data			
+gaps							walls-shell-structure.glider-window	shape data			
+gaps							walls-shell-structure.opening	shape data			
+gaps							walls-shell-structure.window	shape data			
+gaps							walls-shell-structure.slab	shape data			
+gaps							crime-scene-indoor.door	shape data			
+gaps							crime-scene-indoor.double-door	shape data			
+gaps							crime-scene-indoor.window	shape data			
+gaps							electrical-telecom.wire-connecter	menu			
+asset_rows							ID		false		
+asset_rows							Name		false		
+asset_rows							Department		false		
+asset_rows							Belongs to		true		
+asset_rows							Modified		false		
+asset_rows							Asset number		false		
+asset_rows							Serial number		false		
+asset_rows							Product description		false		
+asset_rows							Purchase date		false		
+asset_rows							Product number		false		
+asset_rows							Base elevation		false		
+classes							Shape class		true		
+classes							Shape type		true		
+classes							Subshape type		true		
+scale										48.0	12.0
+scale										50.0	12.5
+reports	walls-shell-structure						walls-shell-structure.door-schedule				
+reports	walls-shell-structure						walls-shell-structure.window-schedule				
+reports	space-plan-resources						space-plan-resources.space-report				
+reports	space-plan-resources						space-plan-resources.asset-report				
+reports	space-plan-resources						space-plan-resources.move-report				

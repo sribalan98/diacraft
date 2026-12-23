@@ -9,6 +9,10 @@ use crate::{OriginalPackage, SaveNote, read, write_with};
 /// The bytes of the pictures the tests below hold: four megabytes of a bitmap that deflates far (every 256 bytes, 16 that do not and 240 zeros), so that the file that holds it is a fraction of it.
 const PICTURE: usize = 4 << 20;
 
+/// The section and the points of [`shape`]'s outlines less those of the rectangle, each two shares met once, and its end at a length of a frame that says no size, whose texts are not known.
+const FIRST: usize = LATER + 18;
+/// The same in every shape after it: the vertices' texts are kept.
+const LATER: usize = SECTION + 102 * 30 + 22 - STAND_IN;
 
 /// A shape's `ID` and its rows, each by its type with its cells and their values.
 type ShapeRows = (u32, Vec<(String, Vec<(String, String)>)>);
@@ -71,9 +75,15 @@ fn a_path_point_is_a_row_and_two_cells_by_the_readers_own_figures() {
 
 #[test]
 fn the_shapes_in_page_order_get_their_outlines_until_the_room_is_used_and_all_after_it_do_not() {
+    // 100 points and the move and end are 102 points a shape.
     let doc = drawing(&[(1..=10).map(|id| shape(id, "PolylineTo", 100)).collect(), (1..=10).map(|id| shape(id, "PolylineTo", 100)).collect()]);
     let shapes = polylines(&doc);
     assert_eq!(shapes.len(), 20);
+    assert!(shapes.iter().map(|s| s.2).eq([FIRST].into_iter().chain([LATER; 19])), "{shapes:?}");
+    let order: Vec<(usize, u32)> = shapes.iter().map(|s| (s.0, s.1)).collect();
+    assert_eq!(past(&shapes, FIRST + 9 * LATER), order[10..].iter().copied().collect(), "the ten after the room");
+    assert!(past(&shapes, FIRST + 19 * LATER).is_empty(), "exactly enough");
+    assert_eq!(past(&shapes, FIRST + 19 * LATER - 1).len(), 1);
     assert_eq!(past(&shapes, 0).len(), 20);
 }
 
@@ -90,14 +100,24 @@ fn a_member_of_a_group_is_counted_after_its_group_and_rows_of_other_kinds_are_no
     group.children.push(shape(3, "PolylineTo", 100));
     let mut shapes: Vec<Arc<Shape>> = vec![Arc::new(group)];
     shapes.extend((4..=1_000).map(|id| shape(id, "LineTo", 0)));
+    assert_eq!(polylines(&drawing(&[shapes])), [(0, 2, FIRST), (0, 3, LATER)]);
     assert!(polylines(&drawing(&[(1..=100).map(|id| shape(id, "LineTo", 0)).collect()])).is_empty());
 }
 
+/// A drawing surely fits while its points and three times its figures are within the read's items, less a sixteenth; the room is what a read of the rectangles left, and less by a sixty-fourth of the
+/// items where the outlines do not all fit it.
 #[test]
 fn a_small_drawing_surely_fits_and_the_room_is_what_the_rectangles_leave() {
     let doc = drawing(&[vec![shape(1, "PolylineTo", 100)]]);
     let shapes = polylines(&doc);
     assert!(surely_fits(&doc, &shapes, &limits(1_000_000)));
+    assert!(!surely_fits(&doc, &shapes, &limits(3_000)), "the items of the points alone are past it");
+    let four = [(0, 1, 13_500), (0, 2, 13_500), (0, 3, 13_500), (0, 4, 13_500)];
+    assert!(past_the_room(&four, &limits(64_000), 10_000).is_empty(), "all of them fit exactly");
+    assert_eq!(past_the_room(&four, &limits(64_000), 10_001), [(0, 4)].into_iter().collect());
+    assert_eq!(past_the_room(&four, &limits(64_000), 22_500), [(0, 4)].into_iter().collect(), "three fit beside a margin of 1,000");
+    assert_eq!(past_the_room(&four, &limits(64_000), 22_501), [(0, 3), (0, 4)].into_iter().collect());
+    assert_eq!(past_the_room(&four, &limits(64_000), u64::MAX).len(), 4);
 }
 
 #[test]
@@ -136,6 +156,7 @@ fn framed(id: u32, x: f64, points: usize) -> Arc<Shape> {
     made.sheet = Arc::new(sheet);
     Arc::new(made)
 }
+
 fn geometry_rows(doc: &Document) -> Vec<ShapeRows> {
     doc.pages
         .iter()
@@ -167,6 +188,7 @@ fn geometry_rows(doc: &Document) -> Vec<ShapeRows> {
 #[test]
 fn a_save_past_the_reads_items_writes_the_shapes_after_the_room_as_rectangles_and_says_how_many() {
     let doc = drawing(&[(1..=12).map(|id| framed(id, f64::from(id) * 0.5, 300)).collect()]);
+    // 3,600 points are at least 104,400 items, and a read of 60,000 items takes some 1,900.
     let options = WriteOptions { limits: limits(60_000), ..WriteOptions::default() };
     let written = write_with(&doc, None, &options).unwrap_or_else(|e| panic!("{e}"));
     let rectangles = written.notes.iter().filter(|n| matches!(n, SaveNote::OutlineApproximated { .. })).count();
@@ -216,6 +238,7 @@ fn a_save_whose_formulas_take_much_of_the_read_is_not_refused() {
 }
 
 /// **A drawing the cheap count passes and a read refuses** (formulas of long sums, which a read charges by every node of their parse, far past three times the figures) is measured after all, and
+/// saved with the outlines that fit. **A drawing of groups is too**: there the read that refuses is the one of the members' positions, at the reader's own cap of items.
 #[test]
 fn a_drawing_the_cheap_count_passes_and_a_read_refuses_is_measured_after_all() {
     let long = |made: Arc<Shape>, id: u32| {
@@ -232,6 +255,70 @@ fn a_drawing_the_cheap_count_passes_and_a_read_refuses_is_measured_after_all() {
         made.sheet = Arc::new(sheet);
         Arc::new(made)
     };
+    let mut group = (*grouped(12, 300)).clone();
+    group.children = diacraft_doc::SharedVec::from_vec(group.children.iter().map(|member| long(Arc::clone(member), member.id)).collect());
+    let shapes = (1..=12).map(|id| long(framed(id, f64::from(id) * 0.5, 300), id)).collect();
+    for (case, doc) in [("shapes", drawing(&[shapes])), ("the members of a group", drawing(&[vec![Arc::new(group)]]))] {
+        let options = WriteOptions { limits: limits(260_000), ..WriteOptions::default() };
+        assert!(surely_fits(&doc, &polylines(&doc), &options.limits), "{case}: the cheap count passes it");
+        let mut work = WriteWork::default();
+        let written = write_counted(&doc, None, &options, &mut work).unwrap_or_else(|e| panic!("{case}: {e}"));
+        assert_eq!((work.outline_trials, work.outline_reads), (1, 1), "{case}: the file of real outlines did not read, so the drawing was measured");
+        let (_, report) = read(&written.bytes, &options.limits).unwrap_or_else(|e| panic!("{case}: {e}"));
+        eprintln!("{case}: items {} notes {:?}", report.work.items, written.notes.len());
+    }
+}
+
+/// A shape of `framed` with `sections` outlines, each a filled polyline with no line of `points` points, the shares of each taken from `next`.
+fn outlined(id: u32, sections: u32, points: usize, next: &mut dyn FnMut() -> f64) -> Arc<Shape> {
+    let mut made = (*framed(id, 1.0, 0)).clone();
+    let sheet = Arc::make_mut(&mut made.sheet);
+    let one = sheet.sections.remove(0);
+    for ix in 0..sections {
+        let mut section = (*one).clone();
+        section.ix = Some(ix);
+        section.cells.insert(CellName::new("NoLine"), cell("1"));
+        let vertices: String = (0..2 * points).map(|_| format!(",{}", next())).collect();
+        Arc::make_mut(&mut section.rows[1]).cells.insert(CellName::new("A"), cell(&format!("POLYLINE(0,0{vertices})")));
+        sheet.sections.push(Arc::new(section));
+    }
+    Arc::new(made)
+}
+
+/// **What the count says of the outlines is what a read takes for them**, at least and closely, whatever their shares: the same few hundred in every outline, whose texts the read keeps, and far more
+/// than it keeps, as a plan of many kinds of plants has; and whether a shape has one long outline or many short ones, as the art of a plant has.
+#[test]
+fn the_items_counted_for_the_outlines_are_those_a_read_takes() {
+    let share = |n: u32| f64::from(n % 9_973 + 1) / 10_000.0;
+    let few = |at: &mut u32| {
+        *at += 1;
+        share(*at % 600)
+    };
+    // 7 is no divisor of 9,973, a prime: every share comes before one comes again.
+    let many = |at: &mut u32| {
+        *at += 7;
+        share(*at)
+    };
+    for (case, next, sections, points) in [
+        ("a few hundred texts", &few as &dyn Fn(&mut u32) -> f64, 1, 500),
+        ("ten thousand on each axis", &many, 1, 500),
+        ("eight short outlines a shape", &few, 8, 13),
+        ("eight short outlines a shape, and ten thousand texts", &many, 8, 13),
+    ] {
+        let mut at = 0;
+        let doc = drawing(&[(1..=60).map(|id| outlined(id, sections, points, &mut || next(&mut at))).collect()]);
+        let shapes = polylines(&doc);
+        let counted: u64 = shapes.iter().map(|s| s.2 as u64).sum();
+        let taken = |over: HashSet<(usize, u32)>| {
+            let mut work = WriteWork { outline_known: Some(Arc::new(over)), ..WriteWork::default() };
+            let bytes = write_counted(&doc, None, &WriteOptions::default(), &mut work).unwrap().bytes;
+            read(&bytes, &Limits::default()).unwrap().1.work.items
+        };
+        let (real, rectangles) = (taken(HashSet::new()), taken(past(&shapes, 0)));
+        eprintln!("{case}: a read takes {real}, {rectangles} without the outlines, and {counted} are counted");
+        assert!(real <= rectangles + counted, "{case}: a read takes {real}, {rectangles} without the outlines, and {counted} are counted");
+        assert!(rectangles + counted <= real + real / 20, "{case}: {counted} are counted for {real} less {rectangles}");
+    }
 }
 
 #[test]
@@ -240,6 +327,9 @@ fn the_count_note_is_told_in_the_singular_and_the_plural() {
     assert!(one.starts_with("1 outline is written as a rectangle "), "{one}");
     let many = SaveNote::OutlinesOverBudget { shapes: 154 }.to_string();
     assert!(many.starts_with("154 outlines are written as rectangles "), "{many}");
+    for said in [one, many] {
+        assert!(said.ends_with(": with every outline as a path, the file takes more memory than DiaCraft gives to a save or to an open"), "{said}");
+    }
     assert_eq!(SaveNote::OutlinesOverBudget { shapes: 1 }.class(), "outlines_over_budget");
 }
 
@@ -383,6 +473,18 @@ fn grouped(members: u32, points: usize) -> Arc<Shape> {
     Arc::new(group)
 }
 
+/// **A drawing whose group members' positions cannot be measured in the memory a save may hold keeps its outlines, and is saved without a record of the positions**, which one note says. With the memory
+/// for the read it has the records and says nothing.
+#[test]
+fn a_save_with_no_memory_to_measure_the_positions_keeps_the_outlines_and_leaves_the_positions_out() {
+    let doc = drawing(&[vec![grouped(12, 300)]]);
+    let save = |memory: u64| {
+        let options = WriteOptions { limits: Limits { max_write_memory: memory, ..Limits::default() }, ..WriteOptions::default() };
+        write_with(&doc, None, &options)
+    };
+    let records = |bytes: &[u8]| {
+        let package = crate::package::Package::read(bytes, &Limits::default()).unwrap();
+        String::from_utf8_lossy(package.part("content.xml").unwrap()).matches("member-positions=").count()
     };
     let least = |saves: &dyn Fn(u64) -> bool| {
         let (mut no, mut yes) = (0u64, Limits::default().max_write_memory);
@@ -392,6 +494,59 @@ fn grouped(members: u32, points: usize) -> Arc<Shape> {
         }
         yes
     };
+    let saves = least(&|m| save(m).is_ok());
+    let measures = least(&|m| save(m).is_ok_and(|written| !written.notes.contains(&SaveNote::MemberPlacesNotRecorded)));
+    assert!(saves < measures, "{saves} {measures}");
+    for memory in [saves, saves + (measures - saves) / 2, measures - 1] {
+        let written = save(memory).unwrap_or_else(|e| panic!("{memory}: {e}"));
+        assert_eq!(written.notes.first(), Some(&SaveNote::MemberPlacesNotRecorded), "{memory}: said first");
+        assert_eq!(records(&written.bytes), 0, "{memory}");
+        let (back, _) = read(&written.bytes, &Limits::default()).unwrap();
+        let members =
+            |doc: &Document| geometry_rows(&drawing(&[doc.pages.get(0).unwrap().shapes.get(0).unwrap().children.iter().cloned().collect()]));
+        assert_eq!(members(&back), members(&doc), "{memory}: every outline is there");
+    }
+    assert_eq!(records(&save(measures).unwrap().bytes), 12);
+}
+
+/// **A drawing whose outlines do not all fit a read keeps the ones that do where the memory does not hold the read of the positions**: only the positions are left out, and the file reads.
+#[test]
+fn a_measured_drawing_with_no_memory_for_the_positions_keeps_the_outlines_that_fit() {
+    let doc = drawing(&[(1..=4)
+        .map(|n| {
+            let mut group = (*grouped(12, 300)).clone();
+            group.id = n * 100;
+            group.children = diacraft_doc::SharedVec::from_vec(
+                group
+                    .children
+                    .iter()
+                    .map(|member| {
+                        let mut member = (**member).clone();
+                        member.id += n * 100;
+                        Arc::new(member)
+                    })
+                    .collect(),
+            );
+            Arc::new(group)
+        })
+        .collect()]);
+    let save = |memory: u64| {
+        let options = WriteOptions { limits: Limits { max_write_memory: memory, ..limits(300_000) }, ..WriteOptions::default() };
+        write_with(&doc, None, &options)
+    };
+    let rectangles = |written: &crate::Written| {
+        written.notes.iter().find_map(|note| if let SaveNote::OutlinesOverBudget { shapes } = note { Some(*shapes) } else { None })
+    };
+    let (mut no, mut yes) = (0u64, Limits::default().max_write_memory);
+    assert!(save(yes).is_ok_and(|written| rectangles(&written).is_some_and(|n| n < 48)), "with all the memory a save has some outlines fit");
+    while yes - no > 1 {
+        let mid = no + (yes - no) / 2;
+        if save(mid).is_ok_and(|written| rectangles(&written).is_some_and(|n| n < 48)) { yes = mid } else { no = mid }
+    }
+    let written = save(yes).unwrap();
+    assert!(written.notes.contains(&SaveNote::MemberPlacesNotRecorded), "{yes}: {:?}", rectangles(&written));
+    let (_, report) = read(&written.bytes, &limits(300_000)).unwrap_or_else(|e| panic!("{yes}: {e}"));
+    assert!(report.work.items > 250_000, "{yes}: the outlines fill what a read takes: {}", report.work.items);
 }
 
 /// **The read is held to one room for all it holds at once**: the model, the tree it parses and the parts it inflates. Where each of them fits the memory left alone and they do not together, the
@@ -531,8 +686,10 @@ fn stamped(bytes: &[u8]) -> bool {
 
 /// Run `save` with the read of the file it makes refused, as one pass: what it made and cost.
 fn one_pass(save: &dyn Fn(&WriteOptions, &mut WriteWork) -> Result<crate::Written, WriteError>) -> (crate::Written, WriteWork) {
+    crate::fault::arm_refuse_next_formats(true);
     let mut work = WriteWork::default();
     let written = save(&WriteOptions::default(), &mut work).unwrap_or_else(|e| panic!("one pass: {e}"));
+    assert!(!crate::fault::refuse_next_formats(), "the first pass was read for its formatting");
     (written, work)
 }
 
@@ -597,6 +754,9 @@ fn the_model_writers_second_pass_may_hold_less_by_what_the_first_file_takes() {
     assert_eq!(work.memory_cap, Limits::default().max_write_memory - 2 * held);
 }
 
+/// The step that stamps the positions of the members of the first shape, a group, of the drawing of `shapes` as the model writer writes it, with `room` bytes of memory left: whether it left the
+/// positions out, and what it cost.
+fn measure_members(shapes: Vec<Arc<Shape>>) -> impl Fn(u64) -> (Result<bool, WriteError>, WriteWork) {
     let bytes = write_with(&drawing(&[shapes]), None, &WriteOptions::default()).unwrap().bytes;
     let defaults = Limits::default();
     let (doc, report) = read(&bytes, &defaults).unwrap();
@@ -604,16 +764,58 @@ fn the_model_writers_second_pass_may_hold_less_by_what_the_first_file_takes() {
     move |room: u64| {
         let mut work = WriteWork { member_positions: true, memory_room: room, memory_cap: room, ..WriteWork::default() };
         work.member_group_edits.insert((0, group));
+        let result = crate::write::splice::shapes::member_places::stamp(&bytes, false, &doc, &report.index, &[], &defaults, &mut work);
+        (result.map(|stamped| stamped.left_out), work)
+    }
+}
+
+/// **The read of the member positions is not started where it would inflate a picture past the memory left**: the positions are left out.
+#[test]
+fn the_read_of_the_member_positions_is_not_started_for_a_picture_past_the_memory_left() {
+    let measure = measure_members(vec![grouped(2, 0), pictured(9)]);
+    // Four megabytes of room: the picture and the parts are past it.
+    let (result, work) = measure(PICTURE as u64);
+    assert!(matches!(result, Ok(true)), "left out: {result:?}");
     assert_eq!((work.member_reads, work.reread_inflated), (0, 0), "not started: the picture is not inflated");
     // With room for the picture the read is made.
     let (result, work) = measure(64 << 20);
+    assert!(matches!(result, Ok(false)), "{result:?}");
     assert_eq!(work.member_reads, 1);
     assert!(work.reread_inflated >= PICTURE as u64, "{}", work.reread_inflated);
 }
 
+/// **The model the read of the member positions makes may take what the read holds nothing else in**: half of the memory left where there is little of it, and not a third, with a third held for
+/// pictures the drawing does not have.
+#[test]
+fn the_read_of_the_member_positions_may_take_more_than_a_third_of_the_memory_left() {
+    let shapes = vec![grouped(40, 300)];
+    let bytes = write_with(&drawing(std::slice::from_ref(&shapes)), None, &WriteOptions::default()).unwrap().bytes;
+    let (_, report) = read(&bytes, &Limits::default()).unwrap();
+    let model = report.work.items * index::ITEM_BYTES;
+    assert!(report.index.read_cost().tree_nodes * index::TREE_NODE_BYTES < model, "the outlines are the most of the read");
+    let part = report.index.read_cost().inflated_bytes;
+    // What the stamping holds beside the read: the file twice, the largest part five times, and its tables.
+    let beside = 2 * bytes.len() as u64 + 5 * part + 41 * 4_096;
+    let (result, work) = measure_members(shapes)(beside + model / 2 * 5);
+    assert!(matches!(result, Ok(false)), "two and a half times the model: {result:?}");
+    assert_eq!(work.member_reads, 1);
+}
+
+/// **Whatever memory is left, the member positions are measured or left out**, and the save is never refused for them: a cap that the memory lowered is no fault of the file.
+#[test]
+fn a_read_of_the_member_positions_that_the_memory_does_not_hold_leaves_them_out() {
+    let measure = measure_members(vec![grouped(40, 30)]);
+    let (mut room, mut left_out) = (1_024u64, 0);
     loop {
         assert!(room < 1 << 28, "the read is never made");
         match measure(room).0 {
+            Ok(false) => break,
+            Ok(true) => left_out += 1,
+            Err(e) => panic!("with {room} bytes: {e:?}"),
+        }
+        room += room / 16;
+    }
+    assert!(left_out > 10, "{left_out}");
 }
 
 /// **The read of the first file for its formatting is charged to the bytes a save may scan, before it starts**.
@@ -629,6 +831,23 @@ fn the_read_for_the_formatting_is_charged_to_the_bytes_scanned() {
     let mut work = WriteWork { scan_bytes: defaults.max_write_bytes, ..WriteWork::default() };
     assert!(crate::write::model::formats_of(&bytes, &doc, &defaults, &mut work).is_none());
     assert_eq!(work.format_reads, 0);
+}
+
+/// **The model writer's second pass takes the formatting from the read its checks made**: the file is read once for each pass, and not once more between them. What the file is stamped with is what a read
+/// of its own gives.
+#[test]
+fn the_formatting_of_the_first_file_is_taken_from_the_read_of_its_checks() {
+    let model = words_and_a_picture();
+    let mut work = WriteWork::default();
+    let written = write_counted(&model, None, &WriteOptions::default(), &mut work).unwrap();
+    assert!(stamped(&written.bytes));
+    assert_eq!((work.format_reads, work.reread_inflated), (1, 0), "asked for, and read by the checks");
+    assert!(work.formats_read.is_none(), "taken");
+    let (first, one) = one_pass(&|options, work| write_counted(&model, None, options, work));
+    let read = crate::write::model::formats_of(&first.bytes, &model, &Limits::default(), &mut WriteWork::default()).unwrap();
+    assert_eq!(one.formats_read, Some(read), "the same formatting");
+    assert_eq!(one.read_back_bytes, first.bytes.len() as u64, "one read for all the checks of a pass");
+    assert_eq!(work.read_back_bytes, written.bytes.len() as u64, "and one for those of the second");
 }
 
 /// The same over a whole save, of each writer: one with no bytes left for the read of the file its first pass made keeps that file, with no read.

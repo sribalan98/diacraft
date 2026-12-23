@@ -35,6 +35,11 @@ pub fn run_steps(steps: &[Step<'_>]) -> (String, Result<(), String>) {
     (text, Ok(()))
 }
 
+/// The names of `steps`, one a line, which `ci --list` prints. It runs no step.
+pub fn names(steps: &[Step<'_>]) -> String {
+    steps.iter().map(|(name, _)| format!("{name}\n")).collect()
+}
+
 /// The `CI summary:` block: the steps that passed or were skipped, the step that failed with its
 /// error, and the steps after it that did not run.
 pub fn summary(done: &[(&str, Outcome)], failed: Option<(&str, &str)>, not_run: &[&str]) -> String {

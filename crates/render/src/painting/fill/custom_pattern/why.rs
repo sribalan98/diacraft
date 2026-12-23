@@ -1,3 +1,7 @@
+//! Why a pattern is not drawn: every reason but [`Why::Budget`] paints the plain fill or line, with the note.
+
+use crate::painting::line::custom_end::Refusal;
+
 /// Why a pattern is not drawn: every reason but [`Why::Budget`] paints the plain fill or line, with the note.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Why {
@@ -11,6 +15,8 @@ pub(crate) enum Why {
     Master(Refusal),
     /// The tile has no size, or a copy would be no number a target takes.
     Unusable,
+    /// The line has no length a copy could lie on.
+    NoLength,
     /// More copies than a shape or a frame draws.
     TooMany,
     /// The frame's work budget has no room: nothing is drawn.
@@ -27,9 +33,9 @@ impl Why {
             Why::Master(Refusal::PastCaps) => "the master is past the caps of a pattern",
             Why::Master(_) => "the master has nothing to draw",
             Why::Unusable => "the master's page has no size the drawing can use",
+            Why::NoLength => "the line has no length to lay the pattern along",
             Why::TooMany => "too many copies of the tile",
             Why::Budget => "the frame's work budget",
         }
     }
 }
-

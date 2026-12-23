@@ -1,9 +1,8 @@
-//! What the `.odg` model writer does with the drawings the engine makes, by class (`diacraft_odg::write_with(doc, None, ..)`), so that start
-//! from numbers. Each case is a new drawing with one construct in it, made by the engine's own commands and handed to the writer **as the model holds it** (the copy a splice save
+//! What the `.odg` model writer does with the drawings the engine makes, by class (`diacraft_odg::write_with(doc, None, ..)`). Each case is a new drawing with one construct in it, made by the engine's own commands and handed to the writer **as the model holds it** (the copy a splice save
 //! flattens is not the model writer's input). The outcome of a case is one of: `written`; `written, said: <class>` (the save wrote it and a note says what a new shape held that was
 //! not written); `refused: <words>`.
 //!
-//! The suite checks only that no case ends as a fault of the writer (a self-check, a mismatch or a panic): what is refused is the list and -3 close, and it is printed by
+//! The suite checks only that no case ends as a fault of the writer (a self-check, a mismatch or a panic): what is refused is the list of constructs the writer does not write yet, and it is printed by
 //! the ignored `measure` test (`cargo test -p diacraft-engine --test it -- --ignored --nocapture odg_model_measure::measure`).
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -17,7 +16,7 @@ use serde_json::json;
 use crate::run;
 
 /// One test for each shipped stencil, so that nextest runs the sweep in parallel and each test stays well under the 120-second limit. The guard below holds the list to the
-/// catalogue: a stencil added to the catalogue without a line here fails, and so does an id here that the catalogue no longer ships. A stencil's hidden masters are in its
+/// catalogue: a stencil added to the catalogue without a line here fails, and so does an id here that the catalogue does not ship. A stencil's hidden masters are in its
 /// `masters()`, so its test covers them as the one sweep did.
 macro_rules! sweep_per_stencil {
     ($($test:ident => $stencil:literal),* $(,)?) => {
@@ -332,6 +331,7 @@ fn rectangle(s: &mut Session, x: f64, y: f64) -> serde_json::Value {
 }
 
 /// The constructs, in the order of the table: every leaving of a stencil master is in [`cases`], not here.
+#[expect(clippy::too_many_lines, reason = "table of test cases: one row per construct")]
 fn construct_cases() -> Vec<Case> {
     vec![
         ("an empty drawing", Box::new(|_| {})),
@@ -439,7 +439,7 @@ fn is_swept(master: &MasterSpec) -> bool {
         && master.report().is_none()
         && master.built().is_none()
         && !master.is_pattern_only()
-        && !diacraft_engine::schedule::follows_another(master.id)
+        && !diacraft_engine::schedule::seams::follows_another(master.id)
 }
 
 /// The masters of `stencil` that the sweep drops alone, in catalogue order.
@@ -536,7 +536,7 @@ fn engine_outcome(case: &Case) -> (String, bool) {
 
 /// [`engine_outcome`] of a drawing already made.
 fn engine_save(mut s: Session) -> (String, bool) {
-    let dir = crate::native_common::Dir::new();
+    let dir = crate::support::native_common::Dir::new();
     match s.execute("file.save_as", &json!({ "path": dir.path("x.odg") })) {
         Err(e) => {
             // A fault of the writer, not a refusal of what it is asked to write: a panic, a comparison of the file on record, a check that the bytes read back, or a package that cannot be made.
@@ -551,7 +551,8 @@ fn engine_save(mut s: Session) -> (String, bool) {
         Ok(saved) => {
             let mut file = Session::isolated();
             run(&mut file, "file.open", json!({ "path": dir.path("x.odg") }));
-            let apart = crate::native_odg::pixels_apart(s.document().expect("a drawing"), file.document().expect("a drawing"));
+            let apart =
+                crate::io::formats::nativefile::native_odg::pixels_apart(s.document().expect("a drawing"), file.document().expect("a drawing"));
             let first: String = saved["warnings"][0].as_str().unwrap_or("").chars().take(60).collect();
             (
                 format!(
@@ -615,7 +616,7 @@ fn sweep(stencil: &str) {
 }
 
 /// Writes what the engine's Save As makes of each case into the folder `DIACRAFT_LO_DIR` names (`case_NN.odg`), for the black-box check of another program's reader: an `#[ignore]`d helper
-/// of the report's LibreOffice run, and no test.
+/// and no test.
 #[test]
 #[ignore = "writes files for a black-box check by hand: DIACRAFT_LO_DIR names the folder"]
 fn write_the_engines_drawings_for_the_black_box_check() {
@@ -649,7 +650,7 @@ fn measure_the_engine() {
     }
 }
 
-/// Prints the table: every case, and the count of each outcome, for the report of the task and for the start.
+/// Prints the table: every case, and the count of each outcome.
 #[test]
 #[ignore = "a measurement: run by hand with --nocapture"]
 fn measure() {

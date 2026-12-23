@@ -1,13 +1,13 @@
 //! The Business Process stencils (`/`) through real drops: a cause glued to the line it feeds follows that line; a house of
 //! quality grows and shrinks by whole cells, by a resize and by its menu; the drill-down stencil lists its node alone, its four other masters drop by id and the node
-//! drops as one empty node (as the owner's ruling of 2026-11-28 left it); linked, typed process shapes keep their kind, their glue and their data through a resize and the three
-//! formats. Each master's own M20 vectors are the engine's tests (`stencil/family_business_process/tests.rs`).
+//! drops as one empty node; linked, typed process shapes keep their kind, their glue and their data through a resize and the three
+//! formats. Each master's own M20 vectors are the engine's tests.
 
 use diacraft_doc::{CellAddr, Document, Owner, Resolver, RowKey, SheetRef};
 use diacraft_engine::Session;
 use serde_json::{Value as Json, json};
 
-use crate::odg_build::Dir;
+use crate::support::odg_build::Dir;
 use crate::{run, snapshot};
 
 const MM: f64 = 25.4;
@@ -96,8 +96,8 @@ fn a_cause_glued_to_the_spine_follows_a_move_of_the_spine_and_stays_where_it_was
     assert!(near(end_of(&s, category, "End").0, glued.0), "undo carried the arrowhead back with the spine");
 }
 
-/// A line that takes no line glue of is not refused any more. An end let go on it is glued by point glue to a row added at the point of its path
-/// nearest the end, as an end let go on any connector is, and the line's `User.GlueToLine` stays as it was.
+/// A line that takes no line glue takes point glue. An end let go on it is glued by point glue to a row added at the point of its path
+/// nearest the end, as an end let go on any connector is, and the line's `User.GlueToLine` stays unchanged.
 #[test]
 fn a_line_that_takes_no_line_glue_takes_a_point_glued_end_at_the_nearest_place_of_its_path() {
     let mut s = drawing(&["cause-effect", "tqm"]);
@@ -214,5 +214,84 @@ fn linked_typed_process_shapes_keep_their_kind_glue_and_size_through_a_resize_an
         let before = end_of(&back, link, "End");
         run(&mut back, "shape.move", json!({"ids": [function], "dx": 0.5, "dy": 0.0}));
         assert!(near(end_of(&back, link, "End").0, before.0 + 0.5), "{ext}: the glue lives");
+    }
+}
+
+/// `docs/commands/page.md`: a shape whose layers allow no glue is glued to by no new end; `connector.reconnect` refuses it for every other target. Catches the line glue,
+/// which is asked first, gluing a cause's arrowhead to a spine whose only layer has its Glue box clear.
+#[test]
+fn a_cause_is_not_glued_to_a_spine_whose_layers_allow_no_glue() {
+    let mut s = drawing(&["cause-effect"]);
+    let spine = drop_at(&mut s, "cause-effect", "cause-effect.effect", 4.0, 4.0);
+    let category = drop_at(&mut s, "cause-effect", "cause-effect.category-1", 3.0, 4.6);
+    run(&mut s, "layer.add", json!({"name": "No glue", "glue": false}));
+    run(&mut s, "layer.assign", json!({"ids": [spine], "layers": ["No glue"]}));
+    let before = snapshot(&s);
+    let r = s.execute("connector.reconnect", &json!({"id": category, "end": "end", "target": {"id": spine}}));
+    assert!(r.is_err(), "the spine's layer allows no glue: {r:?}");
+    assert_eq!(snapshot(&s).document, before.document, "nothing changed");
+}
+
+/// Holds an end on a line by formulas over the line's ends. Catches a line glue that closes a loop (a primary cause's arrowhead on the category, then the category's arrowhead on
+/// that primary cause), after which each end's formula reads the other: the refusal of a loop of connectors (a shape that hangs on the connector) is not asked.
+#[test]
+fn a_line_glue_that_would_make_two_lines_hold_each_other_is_refused() {
+    let mut s = drawing(&["cause-effect"]);
+    let category = drop_at(&mut s, "cause-effect", "cause-effect.category-1", 3.0, 4.6);
+    let primary = drop_at(&mut s, "cause-effect", "cause-effect.primary-cause-1", 3.0, 5.0);
+    run(&mut s, "connector.reconnect", json!({"id": primary, "end": "end", "target": {"id": category}}));
+    assert!(on_line(&s, category, end_of(&s, primary, "End")), "the primary cause's arrowhead is on the category");
+    let before = snapshot(&s);
+    let r = s.execute("connector.reconnect", &json!({"id": category, "end": "end", "target": {"id": primary}}));
+    assert!(r.is_err(), "the category's arrowhead on the primary cause that is held on the category: {r:?}");
+    assert_eq!(snapshot(&s).document, before.document, "nothing changed");
+}
+
+/// The words shape `id` shows: its own, or else its master's.
+fn words_of(s: &Session, id: u32) -> String {
+    let at = doc(s).find_shape(Owner::Page(1), id).unwrap_or_else(|| panic!("no shape {id}"));
+    let text = doc(s).shape(&at).unwrap().text.clone().or_else(|| {
+        let step = Resolver::new(doc(s)).master_step(&at).ok().flatten()?;
+        doc(s).shape(&step.shape)?.text.clone()
+    });
+    text.iter()
+        .flat_map(|text| text.parts.iter())
+        .filter_map(|part| match part {
+            diacraft_doc::TextPart::Chars(chars) => Some(chars.to_string()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The two result lines are connectors. Each drops with the ends, the words and the sizes its block gives (M5, M6), on the layer Connector (M14), and takes the three connector
+/// styles and Reset Connector (M11).
+#[test]
+fn the_result_lines_are_connectors_that_drop_as_their_blocks_give_and_take_every_style() {
+    for (master, words, (across, up), height) in [("tqm.result", "Yes", (0.0, -20.828), -20.828), ("tqm.no-result", "No", (28.499, 0.0), 5.001_26)] {
+        let mut s = drawing(&["tqm"]);
+        let id = drop_at(&mut s, "tqm", master, 4.0, 5.0);
+        let (begin, end) = (end_of(&s, id, "Begin"), end_of(&s, id, "End"));
+        assert!(near(end.0 - begin.0, across / MM) && near(end.1 - begin.1, up / MM), "{master}: {begin:?} to {end:?}");
+        let width = if across == 0.0 { 5.0 } else { across };
+        assert!(near(cell(&s, id, "Width"), width / MM) && near(cell(&s, id, "Height"), height / MM), "{master}: its size");
+        let block = ["TxtPinX", "TxtPinY", "TxtWidth", "TxtHeight"].map(|name| cell(&s, id, name));
+        let want = [width / MM / 2.0, height / MM / 2.0, 0.5556, 0.2445];
+        assert!(block.into_iter().zip(want).all(|(have, want)| near(have, want)), "{master}: its text block {block:?}, not {want:?}");
+        assert_eq!(words_of(&s, id), words, "{master}");
+        assert_eq!((cell(&s, id, "ObjType"), cell(&s, id, "ShapeRouteStyle")), (2.0, 1.0), "{master}: a routed, right-angled line");
+        let shape = doc(&s).shape(&doc(&s).find_shape(Owner::Page(1), id).unwrap()).unwrap().clone();
+        let layers = run(&mut s, "layer.list", json!({"page": 1}));
+        let named: Vec<&str> = diacraft_engine::draw::layers::shape_layers(&shape)
+            .into_iter()
+            .filter_map(|ix| layers["layers"].as_array().unwrap().iter().find(|l| l["id"] == ix)?["name"].as_str())
+            .collect();
+        assert_eq!(named, ["Connector"], "{master}");
+        for (style, cells) in [("straight", (2.0, 1.0)), ("curved", (1.0, 2.0)), ("right_angle", (1.0, 1.0))] {
+            let answer = run(&mut s, "connector.style", json!({"style": style, "ids": [id]}));
+            assert_eq!(answer["styled"], 1, "{master}: {style}");
+            assert_eq!((cell(&s, id, "ShapeRouteStyle"), cell(&s, id, "ConLineRouteExt")), cells, "{master}: {style}");
+        }
+        run(&mut s, "connector.reset", json!({"ids": [id]}));
+        assert_eq!((end_of(&s, id, "Begin"), end_of(&s, id, "End")), (begin, end), "{master}: a reset keeps its ends");
     }
 }

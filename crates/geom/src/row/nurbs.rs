@@ -1,3 +1,8 @@
+//! The `NURBS(knotLast, degree, xType, yType, x1, y1, knot1, weight1, ...)` constructor of a `NURBSTo` row.
+
+use crate::error::GeomError;
+
+use super::{MAX_CONSTRUCTOR_POINTS, call_arguments};
 
 /// One tuple of a `NURBS` constructor: a control point, its knot and its weight.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -50,3 +55,4 @@ impl Nurbs {
     pub fn from_text(text: &str) -> Result<Nurbs, GeomError> {
         Nurbs::from_args(&call_arguments(text, Self::NAME, 4 + 4 * MAX_CONSTRUCTOR_POINTS)?)
     }
+}

@@ -1,5 +1,5 @@
 //! Pieces of drawing the stencils share: a box, a line along a one-dimensional master, a dimension's lines and an arrowhead. Every place is a share of the box or a formula, so that a
-//! resize reshapes the figure (for the fixed lengths, which follow the drop factor).
+//! resize reshapes the figure (the fixed lengths follow the drop factor).
 
 use super::build::Figure;
 use crate::stencil::family_general::figure::{Facts, Path, f, h, mm, w};

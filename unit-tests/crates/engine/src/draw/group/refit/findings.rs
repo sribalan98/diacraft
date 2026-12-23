@@ -333,8 +333,10 @@ fn thousands_of_groups_each_just_under_the_cap_of_a_group_carry_the_rows_of_the_
     let before = groups_with_rows(groups, rows);
     let leaves: Vec<u32> = (0..groups).map(sibling_leaf).collect();
     let mut after = leaves_moved_out(&before, &leaves);
+    crate::tally::draw::reset();
     let report = refit_groups(&before, &mut after).unwrap();
     assert_eq!(report.written, 1);
+    assert_eq!(crate::tally::draw::own_points_written(), 2 * rows, "the writes of the edit are bounded by its allowance, not by the groups");
     assert_eq!(report.left.len() + report.unlisted, groups as usize - 1);
     assert_eq!((report.left.len(), report.unlisted), (MAX_LEFT_LISTED, groups as usize - 1 - MAX_LEFT_LISTED));
     assert!(
@@ -353,6 +355,7 @@ fn a_row_of_more_than_one_point_counts_for_each_of_its_points_in_the_allowance_o
     assert_eq!((report.written, report.left.len()), (1, 0));
     let (report, after) = after_a_member_moved_out(&group_with_rows_of(fits + 1, "Ellipse"));
     assert_eq!((report.written, report.left.len()), (0, 1));
+    assert_eq!(crate::tally::draw::own_points_written(), 0, "not a cell written");
     let (rows, weight) = (fits + 1, 3 * (fits + 1));
     assert!(
         report.left[0].why.contains(&format!("its {rows} rows")) && report.left[0].why.contains(&format!("weigh {weight}")),
@@ -373,6 +376,7 @@ fn after_a_member_moved_out(before: &Document) -> (Refit, Document) {
     let mut after = before.clone();
     let at = after.find_shape(Owner::Page(1), 20).unwrap();
     write_length(&mut after, &SheetRef::Shape(at.child(0)), "PinX", -1.0).unwrap();
+    crate::tally::draw::reset();
     let report = refit_groups(before, &mut after).unwrap();
     (report, after)
 }
@@ -381,6 +385,7 @@ fn after_a_member_moved_out(before: &Document) -> (Refit, Document) {
 fn a_group_of_the_most_rows_of_its_own_is_carried_and_one_row_more_is_left_before_a_row_is_read() {
     let (report, after) = after_a_member_moved_out(&group_with_rows(MAX_OWN_POINT_ROWS));
     assert_eq!((report.written, report.left.len()), (1, 0));
+    assert_eq!(crate::tally::draw::own_points_written(), 2 * MAX_OWN_POINT_ROWS, "an `X` and a `Y` of each row, one write each");
     let at = after.find_shape(Owner::Page(1), 20).unwrap();
     assert!(
         (number(&after, &at, &CellAddr::in_row("Geometry", Some(0), RowKey::Ix(7), "X")) - 3.0).abs() < 1e-9,
@@ -388,6 +393,7 @@ fn a_group_of_the_most_rows_of_its_own_is_carried_and_one_row_more_is_left_befor
     );
     let (report, _) = after_a_member_moved_out(&group_with_rows(MAX_OWN_POINT_ROWS + 1));
     assert_eq!(report.written, 0);
+    assert_eq!(crate::tally::draw::own_points_written(), 0, "not a row read, not a cell written");
     assert_eq!(report.left.len(), 1);
     assert_eq!((report.left[0].id, report.left[0].kind), (20, "group"));
     assert!(
@@ -406,6 +412,7 @@ fn the_handles_control_section_counts_its_rows_against_the_allowance_of_the_edit
     // edit, so a group of the most rows plus one handle is left before a row is read. Without it in the count, the handle is passed over and the group is written.
     let (report, _) = after_a_member_moved_out(&group_with_rows_and_controls(MAX_OWN_POINT_ROWS, 1));
     assert_eq!(report.written, 0);
+    assert_eq!(crate::tally::draw::own_points_written(), 0, "not a row read, not a cell written");
     assert_eq!(report.left.len(), 1);
     assert!(
         report.left[0].why.contains(&format!(
@@ -421,6 +428,7 @@ fn the_handles_control_section_counts_its_rows_against_the_allowance_of_the_edit
 fn a_group_with_a_hundred_thousand_rows_of_its_own_costs_a_count_of_its_rows_and_no_write() {
     let before = group_with_rows(100_000);
     let (report, after) = after_a_member_moved_out(&before);
+    assert_eq!((report.written, crate::tally::draw::own_points_written()), (0, 0));
     assert_eq!(report.left.len(), 1);
     assert!(report.left[0].why.contains("100000 rows"), "{}", report.left[0].why);
     // The edit stands, and the group's sheet is the very allocation it was: nothing was written to it.
@@ -489,12 +497,20 @@ fn five_thousand_connectors_glued_to_one_refitted_group_route_the_most_and_say_t
     let mut after = before.clone();
     let at = after.find_shape(Owner::Page(1), 20).unwrap();
     write_length(&mut after, &SheetRef::Shape(at.child(0)), "PinX", -1.0).unwrap();
+    crate::tally::draw::reset();
+    crate::tally::draw::reset();
+    crate::tally::draw::reset();
     let report = refit_groups(&before, &mut after).unwrap();
     assert_eq!(report.written, 1);
     // The most are routed again, and the others are said, each by its `ID`: a hundred listed and the rest counted.
+    assert_eq!(crate::tally::draw::connectors_routed(), MAX_REROUTED, "the work of the routing is bounded by the count, not by the connectors");
     // The connector the command made is glued to the group too: one more than the clones.
     let left = connectors as usize + 1 - MAX_REROUTED;
     assert_eq!((report.left.len(), report.unlisted), (MAX_LEFT_LISTED, left - MAX_LEFT_LISTED));
+    assert!(report.left.iter().all(|l| l.kind == "connector" && l.why.contains("not routed again") && l.id >= 50_000), "{:?}", report.left.first());
+    // One commit, and the steps it took are about 240 for each connector (measured: 1,190,469 for 5,001), far under the budget of 20 million.
+    assert_eq!(crate::tally::draw::refit_commits(), 1);
+    assert!(crate::tally::draw::refit_commit_steps() <= 300 * u64::from(connectors) + 100_000, "{} steps", crate::tally::draw::refit_commit_steps());
 }
 
 #[test]
@@ -507,10 +523,16 @@ fn a_budget_that_the_routing_does_not_have_left_keeps_the_refits_and_says_every_
         write_length(&mut after, &SheetRef::Shape(at.child(0)), "PinX", -1.0).unwrap();
         after
     };
+    crate::tally::draw::reset();
+    let mut whole = made();
+    assert_eq!(refit_within(&before, &mut whole, Budget::DEFAULT_STEPS).written, 1);
+    let commit = crate::tally::draw::refit_commit_steps();
     // The commit and one step beyond it: the evaluator has nothing left to place the ends with, and the routing is given up whole.
     let mut short = made();
+    let report = refit_within(&before, &mut short, commit + 1);
     assert_eq!(report.written, 1, "the group is refitted: its frame and what reads it are worked out");
     let connectors_said = report.left.iter().filter(|l| l.kind == "connector").count() + report.unlisted;
+    assert_eq!(connectors_said, connectors as usize + 1, "every connector the routing did not make is said: the clones and the one the command made");
     assert!(report.left.iter().all(|l| l.why.contains("the edit's budget did not cover it")), "{:?}", report.left.first());
     assert_ne!(short, before);
 }
@@ -521,8 +543,11 @@ fn refit_connectors_with_no_route(connectors: u32) -> (usize, usize, Refit) {
     let mut before = DocBuilder::new().page(1, page_with_a_group()).build();
     glue_clones(&mut before, 1, connectors, false, true);
     let mut after = leaf_moved_out_on(&before, &[1]);
+    crate::tally::draw::reset();
+    crate::tally::draw::reset();
     let report = refit_groups(&before, &mut after).unwrap();
     assert_eq!(report.written, 1);
+    (crate::tally::draw::connectors_attempted(), crate::tally::draw::connectors_routed(), report)
 }
 
 #[test]
@@ -542,6 +567,8 @@ fn connectors_whose_route_comes_back_as_none_are_attempts_all_the_same_and_the_m
 #[test]
 fn connectors_on_crossover_glued_to_a_refitted_group_are_tested_within_the_tries_and_the_others_are_said() {
     // 2,000 connectors of ours set to reroute on crossover, glued to the group, whose routes cross no box. The test of each for a crossing
+    // is a try as a routing is: the most are tested, and every other one keeps its route and is said.
+    // A route that is not made again follows its ends square, and the refit moves the ends: each one tried is followed and written, none is
     // made again by the style.
     let connectors = 2_000_u32;
     let mut before = DocBuilder::new().page(1, page_with_a_group()).build();
@@ -554,8 +581,11 @@ fn connectors_on_crossover_glued_to_a_refitted_group_are_tested_within_the_tries
         }
     }
     let mut after = leaf_moved_out_on(&before, &[1]);
+    crate::tally::draw::reset();
+    crate::tally::draw::reset();
     let report = refit_groups(&before, &mut after).unwrap();
     assert_eq!(report.written, 1);
+    let (attempted, routed) = (crate::tally::draw::connectors_attempted(), crate::tally::draw::connectors_routed());
     assert_eq!(attempted, MAX_REROUTED, "a test is a try: {:?}", report.left.first());
     assert_eq!(routed, MAX_REROUTED, "no route crosses a box, so each one tried has its route followed to its ends and none is made again");
     let left = connectors as usize + 1 - MAX_REROUTED;
@@ -580,8 +610,10 @@ fn the_routing_allowance_is_one_for_the_edit_whatever_the_number_of_pages() {
     glue_clones(&mut before, 1, 400, false, true);
     glue_clones(&mut before, 2, 400, false, true);
     let mut after = leaf_moved_out_on(&before, &[1, 2]);
+    crate::tally::draw::reset();
     let report = refit_groups(&before, &mut after).unwrap();
     assert_eq!(report.written, 2);
+    assert_eq!(crate::tally::draw::connectors_attempted(), MAX_REROUTED);
     assert_eq!(report.left.len() + report.unlisted, 2 * 401 - MAX_REROUTED);
 }
 
@@ -602,6 +634,7 @@ fn the_rows_of_other_sections_and_of_a_deleted_section_are_no_own_points_of_the_
     sheet.sections.push(Arc::new(gone));
     let (report, _) = after_a_member_moved_out(&doc);
     assert_eq!((report.written, report.left.len()), (1, 0), "{:?}", report.left.first());
+    assert_eq!(crate::tally::draw::own_points_written(), 6, "an `X` and a `Y` of each of the three rows of the live section");
 }
 
 #[test]
@@ -641,6 +674,7 @@ fn groups_all_left_by_a_commit_the_budget_does_not_cover_are_said_up_to_the_list
     let before = crowded(1, siblings, 0);
     let all: Vec<u32> = (0..siblings).map(sibling_leaf).collect();
     let mut after = leaves_moved_out(&before, &all);
+    let report = refit_within(&before, &mut after, 1);
     assert_eq!((report.written, report.left.len(), report.unlisted), (0, MAX_LEFT_LISTED, siblings as usize - MAX_LEFT_LISTED));
 }
 
@@ -671,6 +705,9 @@ fn a_move_inside_the_box_writes_no_group_commits_nothing_and_leaves_the_groups_s
     let mut after = before.clone();
     write_length(&mut after, &SheetRef::Shape(at.child(2)), "PinX", 2.5).unwrap();
     let edited = after.clone();
+    crate::tally::draw::reset();
+    let report = refit_groups(&before, &mut after).unwrap();
+    assert_eq!((report.written, report.left.len(), crate::tally::draw::refit_commits()), (0, 0, 0));
     let group_of = |doc: &Document| Arc::clone(doc.page(1).unwrap().shapes.get(0).unwrap());
     assert!(Arc::ptr_eq(&group_of(&edited), &group_of(&after)), "the refit did not touch the group");
     assert!(after == edited);
@@ -686,6 +723,7 @@ fn a_failure_of_a_groups_own_refit_is_said_and_not_swallowed() {
         write_length(&mut after, &SheetRef::Shape(at.child(0)), "PinX", -1.0).unwrap();
         after
     };
+    crate::fault::arm_refit_fail();
     let report = refit_groups(&before, &mut moved(&before)).unwrap();
     assert_eq!(report.written, 0);
     assert_eq!(report.left, [Left::group(1, 20, "its refit failed: a failure the test made".to_owned())]);

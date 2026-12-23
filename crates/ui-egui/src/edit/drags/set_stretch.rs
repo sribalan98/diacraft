@@ -3,9 +3,21 @@
 //! are scaled by the lengths the stretch gives its own axes (a kept axis by 1, a shape locked in proportion by the same factor on both), it keeps its angle, and a shape whose locks
 //! leave it alone stays where it is. A one-dimensional shape is carried by the stretch.
 
+mod go;
+
+pub(in crate::edit) use go::Go;
+
+use diacraft_engine::draw::set_factors;
+
+use crate::edit::geom::P;
+use crate::edit::scene::{Item, Kind};
 
 /// The stretch that takes the joint box (its lower left `lo`) to the box the handle makes (its lower left `nlo`): the factors along the page's axes.
 #[derive(Clone, Copy, Debug)]
+pub(in crate::edit) struct Stretch {
+    pub lo: P,
+    pub nlo: P,
+    pub s: (f64, f64),
 }
 
 impl Stretch {
@@ -28,4 +40,3 @@ impl Stretch {
         }
     }
 }
-

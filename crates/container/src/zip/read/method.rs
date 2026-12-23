@@ -1,3 +1,5 @@
+//! How an entry's bytes are kept: the two methods a package may use.
+
 /// How an entry's bytes are kept: the two methods a package may use.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Method {
@@ -25,4 +27,3 @@ impl Method {
         }
     }
 }
-

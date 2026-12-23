@@ -1,3 +1,6 @@
+use diacraft_engine::Session;
+use serde_json::json;
+
 use super::DiacraftApp;
 
 #[test]

@@ -7,9 +7,9 @@ use std::sync::Arc;
 use diacraft_doc::{Document, Value};
 use diacraft_odg::{OriginalPackage, WriteOptions, WriteWork, write_counted};
 
-use crate::drawing::{Drawing, cm};
-use crate::write_core::{custom, move_by, open, open_bytes, part, real, shape_mut};
-use crate::write_new::{a_line, connector, push_shape, rectangle};
+use crate::support::drawing::{Drawing, cm};
+use crate::write::plan::write_core::{custom, move_by, open, open_bytes, part, real, shape_mut};
+use crate::write::shapes::write_new::{a_line, connector, push_shape, rectangle};
 
 fn set_page_cell(doc: &mut Document, page: usize, cell: &str, value: f64) {
     let p = Arc::make_mut(doc.pages.get_mut(page).expect("no such page"));
@@ -79,7 +79,7 @@ fn a_shape_moved_and_its_page_made_taller_in_one_save_is_written_against_both() 
 /// element of a moved handle and of a new custom shape, and the attributes of the tags written on.
 #[test]
 fn the_check_of_the_bytes_made_reads_back_each_kind_of_edit_and_counts_what_it_read() {
-    let save = |o: &crate::write_core::Open| {
+    let save = |o: &crate::write::plan::write_core::Open| {
         let mut work = WriteWork::default();
         let saved = write_counted(&o.doc, Some(&OriginalPackage { bytes: &o.bytes, index: &o.index }), &WriteOptions::default(), &mut work);
         assert!(saved.is_ok_and(|w| w.edited));

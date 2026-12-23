@@ -11,10 +11,10 @@ use crate::ci::Outcome;
 
 const START: &str = "<!-- SUMMARY -->";
 const ROWS: &str = "\n## Rows";
-const CHECKLIST: &str = "docs/parity-checklist.md";
+pub const CHECKLIST: &str = "docs/parity-checklist.md";
+
 /// How many unreadable rows an error lists before it only counts the rest.
 const MOST_LISTED: usize = 20;
-
 
 /// (area, feature, priority 0–2, value 0 / 0.5 / 1) of a table row.
 pub type Row = (String, String, u8, f64);
@@ -240,7 +240,7 @@ pub fn run(root: &Path) -> Result<(), String> {
 }
 
 /// Fails when the file's summary differs from the recomputed one, when it holds a row that cannot be read, and when
-/// there is no file: the checklist has been committed so a missing one is a deletion, and a gate that passes on
+/// there is no file: the checklist has been committed, so a missing one is a deletion, and a gate that passes on
 /// nothing would pass on it. Never writes.
 pub fn check(root: &Path) -> Result<Outcome, String> {
     let path = root.join(CHECKLIST);

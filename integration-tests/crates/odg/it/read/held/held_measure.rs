@@ -3,7 +3,7 @@
 
 use diacraft_odg::{Limits, read};
 
-use crate::drawing::Drawing;
+use crate::support::drawing::Drawing;
 
 /// The items, and the bytes a save estimates it will hold (`ReadCost::save_bytes`, which the memory gate compares), of a drawing of `n` shapes made by `one(k)`, less those of
 /// the same drawing with none, over `n`.

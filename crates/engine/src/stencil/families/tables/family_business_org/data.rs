@@ -21,6 +21,7 @@ pub(crate) const THEMES: &str = "Simple;Ruled;Boxed;Card;Soft";
 /// The hidden Theme row of the team frame and the titles.
 pub(super) static THEME: [FieldDef; 1] =
     [FieldDef { row: "Theme", label: "Theme", kind: FieldKind::FixedList(THEMES), value: "Simple", prompt: "The frame's or the title's style" }];
+
 /// A row of a position's Shape Data: its row name, label, default and prompt (our words).
 pub(crate) struct Field {
     pub row: &'static str,
@@ -32,4 +33,3 @@ pub(crate) struct Field {
 const fn def(f: &Field) -> FieldDef {
     FieldDef { row: f.row, label: f.label, kind: FieldKind::String, value: f.value, prompt: f.prompt }
 }
-

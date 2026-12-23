@@ -1,18 +1,19 @@
-//! Connectors and glue: `draw:connector`'s ends, the glue formulas
-//! and `Connect` rows of an attached end, the route as `Geometry`, and a shape's own `draw:glue-point` elements as `Connection` rows.
+//! Connectors and glue: `draw:connector`'s ends, the glue formulas and
+//! `Connect` rows of an attached end, the route as `Geometry`, and a shape's own `draw:glue-point` elements as `Connection` rows.
 //!
-//! **What an end is.** An end names a shape by `draw:start-shape` or `draw:end-shape` (the shape's `xml:id`, else its `draw:id`) and may name
-//! one of that shape's glue points by number. An end that names a shape the page does not model is free, with a warning. A named glue point
-//! is point glue (`ToPart` 100 plus the row, `Connections` in the end cells' formulas, as `connector.add` writes it), and a named shape with
-//! no point is whole-shape glue (`ToPart` 3, plain values placed later). The glue id is turned into a row by the fixed map of
-//! R38: 0 to row 0, 1 to row 3, 2 to row 2, 3 to row 1, and any other id to the row of its own number; on a shape with exactly one flip whose standard points
-//! LibreOffice numbers on the frame it draws, 1 and 3 are rows 1 and 3 ([`glue_row_beside`]). A `draw:glue-point` given as lengths is placed
-//! in the page's axes, from the box the shape takes up ([`Place`]).
-//!
-//! **Cost.** An end is one lookup in the page's map of ids, whatever the number of connectors that name one shape or one point, and a
-//! connector glued to a connector is a connector glued to a shape: the glue is a name and a number, and nothing follows a chain of them. A
-//! `Connect` row is charged as an item before it is kept. The route is the path data's commands, charged to the page's budget, and a
-//! glue point's row is charged as a row.
+//! An end names a shape by `draw:start-shape` or `draw:end-shape` (the shape's `xml:id`, else its `draw:id`) and may name one of its glue points; an
+//! end that names a shape the page does not model is free, with a warning. A named glue point is point glue (`ToPart` 100 plus the row, `Connections`
+//! in the end cells' formulas, as `connector.add` writes it), and a named shape with no point is whole-shape glue (`ToPart` 3, plain values placed
+//! later). The fixed map turns a glue id into a row ([`glue_row`], [`glue_row_beside`]), and a `draw:glue-point` given as lengths is
+//! placed in the page's axes from the box the shape takes up ([`Place`]). **Cost**: an end is one lookup in the page's map of ids, and nothing
+//! follows a chain of connectors glued to connectors; a `Connect` row is charged as an item before it is kept, the route's commands to the page's
+//! budget, and a glue point's row as a row.
+mod extent;
+mod line;
+mod linear;
+mod place;
+mod placed;
+mod points;
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -20,20 +21,24 @@ use std::sync::Arc;
 use diacraft_doc::{Cell, CellName, Connect, RawAttrs, Row, Section};
 use diacraft_sort::SharedSort as _;
 
-use super::Reader;
-use super::cells::{self, Forms};
 use super::geometry::{self, Budget, ViewBox};
-use super::names::{Attrs, Names, Ns};
 use super::shapes::{Units, row};
-use super::units::{self};
 use crate::error::OdgError;
+use crate::read::values::cells::{self, Forms};
+use crate::read::values::names::{Attrs, Names, Ns};
+use crate::read::values::units::{self};
+use crate::read::{Reader, cost};
+pub(crate) use extent::Extent;
+pub(crate) use line::Line;
+pub(crate) use linear::Linear;
+pub(crate) use place::Place;
+pub(crate) use placed::Placed;
 
 /// The ids of glue points that name a row: below the rows a section holds. A larger id names no row.
 const MOST_ID: usize = diacraft_doc::MAX_ROWS_PER_SECTION;
 
 /// A coordinate of `svg:d`: hundredths of a millimetre.
 const HUNDREDTHS_PER_INCH: f64 = 2540.0;
-
 
 /// What an end is attached to: the shape's `ID` and, for point glue, the `Connection` row.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -84,43 +89,12 @@ pub(crate) enum Boxed {
     /// and the flips), each leaving the box outwards.
     Outline(Extent),
     /// The box of a `draw:line`'s two ends on the page: LibreOffice 26.8.3.1 places a line's `draw:glue-point` there, in the page's axes, whatever way the line runs, and so a way out is the
-    /// page's own direction (a black box, 2026-12-10). The line runs along the frame's `Width`; an upright box has no width and a level one no height.
+    /// page's own direction (a black box). The line runs along the frame's `Width`; an upright box has no width and a level one no height.
     Line,
-    /// Not measured: the shape's own frame, turning and flipping with it, as before (an arc, a caption).
+    /// Not measured: the shape's own frame, turning and flipping with it (an arc, a caption).
     Own,
 }
-    fn is_frame(&self) -> bool {
-    fn mid_x(&self) -> Linear {
-        self.left.plus(self.right).times(0.5)
-    }
 
-    fn mid_y(&self) -> Linear {
-        self.bottom.plus(self.top).times(0.5)
-    }
-}
-
-    fn sin_cos(&self) -> (f64, f64) {
-    fn extent(&self, (w, h): (f64, f64)) -> Extent {
-    fn local(&self, x: Linear, y: Linear) -> (Linear, Linear) {
-    fn local_direction(&self, (dx, dy): (f64, f64)) -> (f64, f64) {
-    w: f64,
-    h: f64,
-    c: f64,
-}
-
-impl Linear {
-    const ZERO: Linear = Linear { w: 0.0, h: 0.0, c: 0.0 };
-
-    fn plus(self, o: Linear) -> Linear {
-        Linear { w: self.w + o.w, h: self.h + o.h, c: self.c + o.c }
-    }
-
-    fn times(self, k: f64) -> Linear {
-        Linear { w: self.w * k, h: self.h * k, c: self.c * k }
-    }
-
-    fn at(self, (w, h): (f64, f64)) -> f64 {
-    fn cell(self, forms: &mut Forms, size: (f64, f64), unit: Option<&str>) -> Cell {
 /// Which side a `draw:align` names along one axis.
 enum Side {
     Start,
@@ -130,7 +104,7 @@ enum Side {
 
 /// The row of the `Connection` section a glue id is: the four standard points in the order of DiaCraft's basic
 /// shapes (top, left, bottom, right), which ODF numbers top, right, bottom, left; any other id is its own row.
-pub(crate) fn glue_row(id: u32) -> u32 {
+fn glue_row(id: u32) -> u32 {
     match id {
         0 => 0,
         1 => 3,
@@ -156,6 +130,7 @@ pub(crate) fn glue_formula(target: u32, row: u32) -> String {
     let n = u64::from(row) + 1;
     format!("PAR(PNT(Sheet.{target}!Connections.X{n},Sheet.{target}!Connections.Y{n}))")
 }
+
 /// The row a glue id names on a shape whose rows start at 0 with its first listed point (`diacraft:glue="own"`): id 4 + *r* is row *r*; a standard
 /// point (0 to 3) is no row. The writer names row *r* by id *r* + 4, the inverse.
 pub(crate) fn own_glue_row(id: u32) -> Option<u32> {
@@ -212,15 +187,9 @@ pub(crate) fn end_of(r: &mut Reader, attrs: &mut Attrs<'_>, which: Which, ids: &
     Some(Glue { target, row })
 }
 
-/// The route cells a connector's `draw:type` gives: `ShapeRouteStyle` and `ConLineRouteExt`. The attribute is taken.
+/// The route cells a connector's `draw:type` gives ([`cells::route_of_type`]). The attribute is taken.
 pub(crate) fn route_cells(attrs: &mut Attrs<'_>) -> [(&'static str, Cell); 2] {
-    let (style, ext) = match attrs.take(Ns::Draw, "type") {
-        None | Some("standard") => (1.0, 1.0),
-        Some("line" | "lines") => (2.0, 1.0),
-        Some("curve") => (1.0, 2.0),
-        // A type the standard does not define reads as the default.
-        Some(_) => (1.0, 1.0),
-    };
+    let (style, ext) = cells::route_of_type(attrs.take(Ns::Draw, "type"));
     [("ShapeRouteStyle", cells::plain(style)), ("ConLineRouteExt", cells::plain(ext))]
 }
 
@@ -256,8 +225,6 @@ pub(crate) fn route_marker() -> Section {
     user
 }
 
-    fn angle(&self) -> f64 {
-    fn to_frame(self, p: (f64, f64)) -> (f64, f64) {
 /// The `Geometry` section through the points of a connector's `svg:d`: `MoveTo` at the
 /// start, `LineTo` for each straight segment, a `NURBSTo` of degree 3 for each cubic one (a quadratic is raised to a cubic, an arc is its
 /// chord), as lengths in the connector's own frame, with the view box ignored. `None` when the connector has no readable path: the caller
@@ -303,13 +270,13 @@ pub(crate) fn route(r: &mut Reader, attrs: &mut Attrs<'_>, line: &Line, page_hei
                     (nurbs(r, ix, unit, frame(p.0, p.1), frame(c1.0, c1.1), frame(c2.0, c2.1)), p)
                 }
             };
-            r.take_items(super::cost::ROW)?;
+            r.take_items(cost::ROW)?;
             r.take_cells(made.cells.len())?;
             section.rows.push(made);
             pen = end;
         }
     }
-    r.take_items(super::cost::SECTION)?;
+    r.take_items(cost::SECTION)?;
     Ok(Some(section))
 }
 
@@ -345,9 +312,9 @@ fn nurbs(r: &mut Reader, ix: u32, unit: Option<&'static str>, end: (f64, f64), c
 /// shape follows that point when the shape moves, whatever kind of point it is, so a frame's `draw:glue-point` is a row, placed as a custom shape's is (`place`'s
 /// [`Boxed::Frame`]: LibreOffice 26.8.2.2 ends a connector named to one there, turned 0 and 30 degrees, text frames and picture frames alike, every end within 0.001 cm), and
 /// an end that names it is glued to it. **Whatever the order of the frame's children**: LibreOffice drops a frame's `draw:glue-point` that comes before the text box or the
-/// picture (the standard puts it after them) and glues a connector that names one to the frame as a whole, which measured and took for every frame, making such
-/// an element no row and such an end whole-shape glue, which nothing moved with the frame (a 0.25 inch move left 16 ends of three files 0.25 inch behind).
-pub(crate) fn glue_points<'t>(
+/// picture (the standard puts it after them) and glues a connector that names one to the frame as a whole; here the order is not looked at, and the
+/// point is a row. With no row, such an end would be whole-shape glue, which nothing moves with the frame (a move would leave it behind).
+pub(in crate::read) fn glue_points<'t>(
     r: &mut Reader,
     names: &mut Names<'t>,
     el: &'t diacraft_container::xml::El,
@@ -401,24 +368,13 @@ fn pos(text: Option<&str>) -> Option<Pos> {
 pub(crate) fn outline_extent(sections: &[super::geometry::Section], angle: f64, flip: (bool, bool), size: (f64, f64)) -> Option<Extent> {
     use super::geometry::Row as G;
     let place = Place { angle, flip, boxed: Boxed::Own };
-    // A point of the outline (shares) about the pin, on the page, as sums of the size.
-    let on_page = |p: (f64, f64)| {
-    };
     let mut best: Option<[(f64, Linear); 4]> = None;
-    let mut take = |p: (f64, f64)| {
-        let (x, y) = on_page(p);
-    };
-    // The page coordinates of a point (shares), at this size, for the turning points of a curve.
-    let values = |p: (f64, f64)| {
-        let (x, y) = on_page(p);
-        (x.at(size), y.at(size))
-    };
     for section in sections {
         let mut pen = (0.0, 0.0);
         for row in &section.rows {
             match *row {
                 G::RelMoveTo(x, y) | G::RelLineTo(x, y) => {
-                    take((x, y));
+                    points::take_point(place, flip, size, &mut best, (x, y));
                     pen = (x, y);
                 }
                 G::RelCubBezTo { x, y, a, b, c, d } => {
@@ -428,15 +384,15 @@ pub(crate) fn outline_extent(sections: &[super::geometry::Section], angle: f64, 
                         let k = [u * u * u, 3.0 * t * u * u, 3.0 * t * t * u, t * t * t];
                         (pts.iter().zip(k).map(|(p, k)| p.0 * k).sum::<f64>(), pts.iter().zip(k).map(|(p, k)| p.1 * k).sum::<f64>())
                     };
-                    let v = pts.map(values);
+                    let v = pts.map(|p| points::values(place, flip, size, p));
                     for axis in [0usize, 1] {
                         let q = v.map(|p| if axis == 0 { p.0 } else { p.1 });
                         let (d0, d1, d2) = (q[1] - q[0], q[2] - q[1], q[3] - q[2]);
                         for t in quadratic_roots(d0 - 2.0 * d1 + d2, 2.0 * (d1 - d0), d0) {
-                            take(cubic(t));
+                            points::take_point(place, flip, size, &mut best, cubic(t));
                         }
                     }
-                    take((x, y));
+                    points::take_point(place, flip, size, &mut best, (x, y));
                     pen = (x, y);
                 }
                 G::RelQuadBezTo { x, y, a, b } => {
@@ -446,18 +402,18 @@ pub(crate) fn outline_extent(sections: &[super::geometry::Section], angle: f64, 
                         let k = [u * u, 2.0 * t * u, t * t];
                         (pts.iter().zip(k).map(|(p, k)| p.0 * k).sum::<f64>(), pts.iter().zip(k).map(|(p, k)| p.1 * k).sum::<f64>())
                     };
-                    let v = pts.map(values);
+                    let v = pts.map(|p| points::values(place, flip, size, p));
                     for axis in [0usize, 1] {
                         let q = v.map(|p| if axis == 0 { p.0 } else { p.1 });
                         let den = q[0] - 2.0 * q[1] + q[2];
                         if den != 0.0 {
                             let t = (q[0] - q[1]) / den;
                             if t > 0.0 && t < 1.0 {
-                                take(quad(t));
+                                points::take_point(place, flip, size, &mut best, quad(t));
                             }
                         }
                     }
-                    take((x, y));
+                    points::take_point(place, flip, size, &mut best, (x, y));
                     pen = (x, y);
                 }
                 G::RelEllipticalArcTo { .. } => return None,
@@ -486,9 +442,9 @@ fn quadratic_roots(a: f64, b: f64, c: f64) -> Vec<f64> {
 }
 
 /// The four standard `Connection` rows of a shape whose glue points LibreOffice puts on the box of its outline (`Boxed::Outline`) when that box is not the square frame's
-/// In the order (top, left, bottom, right: ODF ids 0, 3, 2, 1), each at the middle of a side of the box on the page and leaving it outwards on the page,
+/// in the order (top, left, bottom, right: ODF ids 0, 3, 2, 1), each at the middle of a side of the box on the page and leaving it outwards on the page,
 /// taken back through the shape's turn and flips; `X` and `Y` sums of the shape's size. `None` for any other shape, whose rows are those of R15.
-pub(crate) fn outline_standard_rows(forms: &mut Forms, place: Place, size: (f64, f64), u: Units) -> Option<Section> {
+pub(in crate::read) fn outline_standard_rows(forms: &mut Forms, place: Place, size: (f64, f64), u: Units) -> Option<Section> {
     if !matches!(place.boxed, Boxed::Outline(_)) || place.is_own() {
         return None;
     }
@@ -594,18 +550,14 @@ fn glue_point_row(r: &mut Reader, attrs: &Attrs<'_>, id: u32, size: (f64, f64), 
             cells_out.push(("Y", r.forms.cell("Height*0.5", h * 0.5, u.height)));
         }
     }
-    // measured keeps it in its own frame, as before.
-    let direction = direction.map(|d| if place.boxed == Boxed::Own { d } else { place.local_direction(d) });
-    if let Some((dx, dy)) = direction {
+    if let Some((dx, dy)) = points::glue_direction(attrs, place) {
         cells_out.push(("DirX", cells::plain(dx)));
         cells_out.push(("DirY", cells::plain(dy)));
     }
-    r.take_items(super::cost::ROW)?;
+    r.take_items(cost::ROW)?;
     r.take_cells(cells_out.len())?;
     let mut made = row(id, None, cells_out);
-    r.take_items(super::cost::EXT_ROW.saturating_add(items))?;
-    r.take_bytes(bytes)?;
-    if let Some(row) = Arc::get_mut(&mut made) {
+    points::hold_glue_point(r, attrs, &mut made)?;
     Ok(made)
 }
 
@@ -625,8 +577,8 @@ pub(crate) fn markup_glue_rows(sheet: &diacraft_doc::Sheet) -> Vec<Arc<Row>> {
 
 /// **A `Connection` row DiaCraft's data carried keeps the element of the glue point it is**. A shape whose rows the writer could not say by the markup alone carries its
 /// whole `Connection` section in the shape's style (a custom shape whose geometry lists glue points of its own, beside a `draw:glue-point` child of its own, carries both: the model's rows 4 on
-/// are the geometry's, and the writer cannot tell by the markup that they are unchanged), and the section replaces the one the markup gave, so the rows read from it lost the element each
-/// `draw:glue-point` was held by. The element is still in the file, and the row is what the element gives: **a carried row with the `IX` of one of the `markup` rows and the cells whose stamp the
+/// are the geometry's, and the writer cannot tell by the markup that they are unchanged), and the section replaces the one the markup gave, so the rows read from it lose the element each
+/// `draw:glue-point` is held by. The element is still in the file, and the row is what the element gives: **a carried row with the `IX` of one of the `markup` rows and the cells whose stamp the
 /// markup row's element holds is that glue point**, and is given its element again, as it was held. A row whose cells changed since the markup gave it (a point moved in DiaCraft's session)
 /// has another stamp, and is left as it is. Each is charged before it is given, as the held element of a row the reader makes is.
 pub(crate) fn restore_held_glue(r: &mut Reader, sheet: &mut diacraft_doc::Sheet, markup: &[Arc<Row>]) -> Result<(), OdgError> {
@@ -651,7 +603,7 @@ pub(crate) fn restore_held_glue(r: &mut Reader, sheet: &mut diacraft_doc::Sheet,
     let section = Arc::make_mut(section);
     for (at, held) in wanted {
         let (items, bytes) = held.attrs.iter().fold((0usize, 0usize), |(i, b), (k, v)| (i.saturating_add(2), b.saturating_add(k.len() + v.len())));
-        r.take_items(super::cost::EXT_ROW.saturating_add(items))?;
+        r.take_items(cost::EXT_ROW.saturating_add(items))?;
         r.take_bytes(bytes)?;
         if let Some(row) = section.rows.get_mut(at) {
             Arc::make_mut(row).ext.make_mut().odf.held = Some(held);
@@ -680,9 +632,9 @@ fn aligned(word: &str) -> (Side, Side) {
 }
 
 #[cfg(test)]
-mod tests {
-    fn places() -> Vec<(Place, (f64, f64))> {
-}
+#[path = "../../../../../unit-tests/crates/odg/src/read/elements/connectors/tests.rs"]
+mod tests;
 
 #[cfg(kani)]
+#[path = "../../../../../kani-tests/crates/odg/src/read/elements/connectors/kani_proofs.rs"]
 mod kani_proofs;

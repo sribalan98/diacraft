@@ -14,9 +14,9 @@ use diacraft_testkit::package::{PageSpec, Pkg, VsdxBuilder};
 use diacraft_vsdx::{Kind, Variant, WriteOptions, write_with};
 use serde_json::{Value as Json, json};
 
-use crate::edit::{doc, drop_shape};
-use crate::native_common::{PINNED, PINNED_ISO};
-use crate::stencil_open::{Dir, refusal, with_stencil};
+use crate::draw::shapes::edit::{doc, drop_shape};
+use crate::stencil::store::stencil_open::{Dir, refusal, with_stencil};
+use crate::support::native_common::{PINNED, PINNED_ISO};
 use crate::{blank_session, check_session, run, snapshot};
 
 const CT_TEMPLATE: &str = "application/vnd.ms-visio.template.main+xml"; // brand-ok: a content type the format defines
@@ -53,7 +53,7 @@ fn template_bytes(doc: &Document) -> Vec<u8> {
 }
 
 /// A template that holds `list` as the `open` attribute of the `stencils` child of DiaCraft's part (no such child for `None`), as a file somebody sent
-/// could: the text is put there as it is, which `template::set_stencil_names` would not do (it writes built-in ids and nothing else).
+/// could: the text is put there as it is, which no save of this build would do (it writes ids, and nothing else).
 pub(crate) fn template_with_list(list: Option<&str>) -> Vec<u8> {
     let mut doc = Document::new_blank();
     if let Some(text) = list {
@@ -285,16 +285,24 @@ fn a_template_is_asked_for_by_its_name_in_any_case_too() {
 
 #[test]
 fn a_new_blank_drawing_enables_connector_splitting_and_keeps_it_after_a_save_and_reopen() {
-    // And the owner's ruling of 2026-11-29: a new blank drawing ticks Enable connector splitting, so its page writes `PageShapeSplit` 1.
+    // A new blank drawing ticks Enable connector splitting, so its page writes `PageShapeSplit` 1.
     let dir = Dir::new();
     for units in ["us", "metric"] {
         let mut s = Session::isolated();
         run(&mut s, "file.new", json!({ "units": units }));
-        assert_eq!(crate::connect_style::page_cell(doc(&s), "PageShapeSplit"), Some(1.0), "{units}: a new blank drawing writes 1");
+        assert_eq!(
+            crate::draw::connect::connectors::connect_style::page_cell(doc(&s), "PageShapeSplit"),
+            Some(1.0),
+            "{units}: a new blank drawing writes 1"
+        );
         let saved = dir.path(&format!("blank-{units}.diacraft"));
         run(&mut s, "file.save_as", json!({ "path": saved }));
         run(&mut s, "file.open", json!({ "path": saved }));
-        assert_eq!(crate::connect_style::page_cell(doc(&s), "PageShapeSplit"), Some(1.0), "{units}: the save and reopen keep it");
+        assert_eq!(
+            crate::draw::connect::connectors::connect_style::page_cell(doc(&s), "PageShapeSplit"),
+            Some(1.0),
+            "{units}: the save and reopen keep it"
+        );
         assert_eq!(check_session(&s), Ok(()));
     }
 }
@@ -400,7 +408,7 @@ fn a_blank_drawing_keeps_its_stencils_through_a_save_in_every_format() {
         run(&mut s, "file.save_as", json!({ "path": two }));
         assert_eq!(opened_by(&two), ["basic", "flowchart"], "{extension}");
 
-        // A drawing whose file holds no list and has no masters opens the seven defaults, as before.
+        // A drawing whose file holds no list and has no masters opens the seven defaults.
         let mut unlisted = blank_session();
         let none = dir.path(&format!("unlisted.{extension}"));
         run(&mut unlisted, "file.save_as", json!({ "path": none }));
@@ -438,7 +446,7 @@ fn a_new_shape_on_a_template_page_follows_the_page_theme_and_on_a_plain_page_fol
     let style = diacraft_engine::theme::theme_style_id(doc(&s)).unwrap();
     let id = drop_shape(&mut s, "process", 4.0, 5.0);
     // Through the master's shape.
-    assert_eq!(crate::theme_master_links::follows(doc(&s), 1, id), (Some(style), Some(style), Some(style)));
+    assert_eq!(crate::theme::style::theme_master_links::follows(doc(&s), 1, id), (Some(style), Some(style), Some(style)));
     let look = &run(&mut s, "shape.formatting", json!({"ids": [id]}))["shapes"][0];
     assert_ne!(look["fill"], "#ffffff", "the theme's fill and not the plain white: {look}");
 
@@ -613,7 +621,7 @@ fn a_template_opened_and_saved_as_another_with_its_stencils_as_they_opened_is_wr
 
 // ---- Save As a template keeps the stencils that are open --------------------------------------------------------------------------------
 
-// (A drawing is saved twice at most in each test below: a third save of a new drawing is gap F14, which is not this task's.)
+// A drawing is saved twice at most in each test below: longer chains of saves are `io/disk/resave_sweep.rs`'s.
 
 #[test]
 fn a_blank_drawing_saved_as_a_template_keeps_basic_shapes() {
@@ -642,7 +650,7 @@ fn a_template_saved_with_save_as_keeps_the_built_in_stencils_open_at_that_moment
     let vstx = dir.path("mine.vstx");
     run(&mut s, "file.save_as", json!({"path": vstx}));
     // The drawing takes the time of the save and nothing else.
-    let before = crate::native_common::with_time_of(before, doc(&s));
+    let before = crate::support::native_common::with_time_of(before, doc(&s));
     assert_eq!(doc(&s), &before, "the list is written into the copy that is saved and not into the drawing");
     assert_eq!(template::stencil_names(doc(&s)).map(|n| n.ids), Some(vec!["c4", "basic"]), "the drawing keeps the list it came with");
     assert_eq!(s.history().unwrap().undo_len(), steps, "no undo step");
@@ -830,7 +838,7 @@ fn a_template_opens_exactly_the_stencils_it_names_and_never_follows_a_name_to_a_
         } else {
             assert!(warnings.is_empty(), "{what}: {warnings:?}");
         }
-        // The words about the names are a warning like the others and are counted with them (N3 of the re-review).
+        // The words about the names are a warning like the others and are counted with them.
         assert_eq!(r["file"]["warning_count"].as_u64(), Some(warnings.len() as u64), "{what}: {r}");
         // `file.open` of the same file opens the same, with the same count.
         let mut t = Session::isolated();
@@ -880,7 +888,7 @@ fn a_template_that_cannot_be_started_leaves_the_drawing_and_the_stencils_as_they
     drop_shape(&mut s, "rectangle", 4.0, 5.0);
     let stencils_before = run(&mut s, "stencil.list", json!({}));
     let drawing = dir.write("drawing.vsdx", &VsdxBuilder::new().page(PageSpec::new(1, "First")).build());
-    let stencil = dir.write("shapes.vssx", &crate::stencil_open::stencil_bytes());
+    let stencil = dir.write("shapes.vssx", &crate::stencil::store::stencil_open::stencil_bytes());
     let garbage = dir.write("garbage.vstx", b"this is not a package");
     let missing = dir.path("missing.vstx");
     let cases = [
@@ -1113,7 +1121,7 @@ fn starting_from_a_template_costs_the_same_whatever_the_old_drawing_held() {
     eprintln!("building the template alone: {} commits, {} steps", building.0, building.1);
     let mut fresh = Session::isolated();
     let on_nothing = counted(&mut fresh);
-    let mut busy = crate::edit_cost::big_page();
+    let mut busy = crate::draw::shapes::edit_cost::big_page();
     let on_a_big_page = counted(&mut busy);
     assert_eq!(on_a_big_page, on_nothing, "the 800 shapes of the page it replaces are not touched");
     eprintln!("file.new from a template: {} commit, {} steps, {} resolvers built", on_nothing.0, on_nothing.1, on_nothing.2);
@@ -1144,7 +1152,7 @@ fn starting_from_a_template_costs_the_same_whatever_the_old_drawing_held() {
 }
 
 /// A template file that makes the reader warn more than the answer lists, under a name that is not a template's: the answer lists 20 warnings, **the extension's note first**
-/// and the reader's after it (it listed 21 when the note was put in after the cap), and `file.warning_count` is the whole (the review item 4).
+/// and the reader's after it, and `file.warning_count` is the whole.
 #[test]
 fn a_template_file_lists_twenty_warnings_with_the_extension_note_first_and_counts_them_all() {
     let dir = Dir::new();

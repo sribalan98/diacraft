@@ -1,9 +1,25 @@
+//! What the text's look is, by the style: row 0 of `Character` and of `Paragraph`.
+
+use std::sync::Arc;
+
+use super::CharKey;
+use crate::html::{self, Script};
+use crate::model::figures::fill::{transparency, with_alpha};
+use crate::style::{Colour, HAlign, Paints, Style};
 
 /// What the text's look is, by the style: row 0 of `Character` and of `Paragraph`.
+pub(super) struct Look {
+    pub(super) base: CharKey,
     /// The transparency of a colour a run gives: `textOpacity` and `opacity`, with no colour's own opacity.
     run_trans: f64,
+    pub(super) align: u8,
+    /// The `Flags` of a paragraph the style gives: 1 for right to left (`textDirection=rtl`, S-R40), else 0.
+    pub(super) flags: u8,
+}
+
 impl Look {
     /// The look the style gives: a style that names no family has the default one, a size is held to 1 to 500 px, a colour that is none is black.
+    pub(super) fn of(style: &Style, paints: &Paints) -> Look {
         let font = html::first_family(style.font_family()).unwrap_or_else(|| Arc::from("Arial"));
         let colour = paints.font.unwrap_or(Colour::BLACK);
         let own = transparency(style.text_opacity() * 100.0, style.opacity() * 100.0);
@@ -22,6 +38,7 @@ impl Look {
     }
 
     /// The format of a run: the cell's own with what the run says over it.
+    pub(super) fn run(&self, fmt: &html::RunFmt) -> CharKey {
         let base = &self.base;
         let flag = |bit: u8, v: Option<bool>| match v {
             Some(true) => bit,
@@ -51,4 +68,3 @@ fn halign(a: HAlign) -> u8 {
         HAlign::Right => 2,
     }
 }
-

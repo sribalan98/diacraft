@@ -17,10 +17,10 @@ use egui::{Key, Modifiers, Pos2};
 use egui_kittest::kittest::Queryable;
 use serde_json::{Value, json};
 
-use crate::editing::{drag_tile_to, edit_window, edit_window_with};
-use crate::keytips::{alt_tap, keys_shown, linux_window, typed};
-use crate::splash::PROJECT_URL;
+use crate::edit::text::editing::{drag_tile_to, edit_window, edit_window_with};
+use crate::ribbon::keytips::{alt_tap, keys_shown, linux_window, typed};
 use crate::support::{Rest, Window, call, click, controlled_with, elements_named, run_command, window};
+use crate::window::splash::splash::PROJECT_URL;
 
 const SIZE: [f32; 2] = [1280.0, 900.0];
 
@@ -352,7 +352,7 @@ fn an_older_build_says_nothing_and_leaves_the_newer_version_recorded() {
     assert!(recorded_after(&host, &mut w).contains(&recorded_line("999.0.0")));
 }
 
-/// Settings that exist and record no version are an update from an older DiaCraft (the owner's ruling): it says so once and then records its version.
+/// Settings that exist and record no version are an update from an older DiaCraft: it says so once and then records its version.
 #[test]
 fn settings_with_no_recorded_version_count_as_an_update_from_an_older_diacraft() {
     let host = Arc::new(MemoryHost::default());
@@ -411,7 +411,7 @@ fn the_notice_goes_with_the_next_thing_done() {
 fn the_key_f1_still_opens_the_home_while_the_notice_is_up() {
     let host = recorded_host(Some("0.0.1"));
     let mut w = started(&host, None);
-    crate::editing::key(&mut w, Key::F1, Modifiers::NONE);
+    crate::edit::text::editing::key(&mut w, Key::F1, Modifiers::NONE);
     assert_eq!(help(&w)["topic"], "home");
 }
 
@@ -420,7 +420,7 @@ fn the_key_f1_still_opens_the_home_while_the_notice_is_up() {
 #[test]
 #[ignore = "writes pictures of the Help tab to HELP_TAB_DUMP, for a person to look at"]
 fn a_look_at_the_help_tab() {
-    use crate::stencils::{Textures, paint, save_png};
+    use crate::stencils::stencils::{Textures, paint, save_png};
     let dir = std::path::PathBuf::from(std::env::var_os("HELP_TAB_DUMP").expect("HELP_TAB_DUMP names the folder to write to"));
     for (size, width) in [([760.0_f32, 620.0_f32], "narrow"), ([1280.0, 800.0], "wide")] {
         for theme in ["light", "dark"] {

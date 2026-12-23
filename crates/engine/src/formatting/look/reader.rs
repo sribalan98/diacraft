@@ -1,5 +1,15 @@
+//! Reads cells of one document as the renderer does.
+
+use super::super::Rgb;
+use super::UnsavedBudget;
 use diacraft_calc::{Budget, CellAddress, CellError, EvalCtx, EvalOptions, Evaluator, OperandMode, Value as Calc};
 use diacraft_color::Rgba;
+use diacraft_doc::{CellAddr, Document, Reading, Resolved, Resolver, RowKey, SheetRef, Value as Held};
+use diacraft_render::limits::MAX_THEME_STEPS_PER_FRAME;
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
+use std::sync::Arc;
+
 /// A bound on a length a file writes as `1.#INF`: past every page, short of overflowing arithmetic.
 const BIG: f64 = 1.0e15;
 
@@ -14,9 +24,13 @@ pub(crate) enum Val {
 
 /// Reads cells of one document as the renderer does.
 pub(crate) struct Reader<'a, 'c> {
+    pub(super) doc: &'a Document,
     pub res: Resolver<'a>,
     ev: RefCell<Evaluator<'a, 'c>>,
     themed: RefCell<HashMap<(SheetRef, CellAddr), Val>>,
+    /// The steps left for the answers that `calc` keeps by look, **beside those of the context the reader was made with**, which any other formula of a themed cell has: a look is a few cells to read,
+    /// and a formula is as long as a file writes it.
+    look_steps: Cell<u64>,
     /// The context the cells with a formula and no saved value are worked out in, with steps of its own.
     own: RefCell<EvalCtx>,
     /// The command's budget this reader took its steps from, and gives back what it did not spend to when it ends.
@@ -35,6 +49,7 @@ impl<'a, 'c> Reader<'a, 'c> {
             res: Resolver::new(doc),
             ev: RefCell::new(Evaluator::new(doc, ctx)),
             themed: RefCell::new(HashMap::new()),
+            look_steps: Cell::new(MAX_THEME_STEPS_PER_FRAME),
             own: RefCell::new(unsaved_ctx(diacraft_render::UNSAVED_STEPS)),
             lent: None,
         }
@@ -50,6 +65,7 @@ impl<'a, 'c> Reader<'a, 'c> {
 
     /// What the cell holds **as a saved value would say it**, for the planners that decide what to write: its saved value, found by inheritance, and for a cell that holds a
     /// formula and no value saved anywhere on the way the answer of the formula, worked out as the picture does (`None` when it gives none: an error, a cell the theme
+    /// leaves empty). A cell that holds the marker is its marker, as ever: `Themed` is a value the planners ask about.
     pub(crate) fn held(&self, at: &SheetRef, addr: &CellAddr) -> Option<Held> {
         let found = self.res.resolve(at, addr)?;
         if self.needs_working_out(at, addr, &found) { self.worked(at, addr, &found) } else { found.value.cell.and_then(|c| c.value.clone()) }
@@ -97,6 +113,7 @@ impl<'a, 'c> Reader<'a, 'c> {
     /// What the cell holds, found by inheritance.
     pub(crate) fn val(&self, at: &SheetRef, addr: &CellAddr) -> Val {
         let Some(found) = self.res.resolve(at, addr) else { return Val::Missing };
+        // A formula with no value saved anywhere on the way is worked out, as the renderer does (`crates/render/src/cells/read.rs`): the controls show what
         // the picture draws.
         if self.needs_working_out(at, addr, &found) {
             return self.unsaved(at, addr, &found);
@@ -167,25 +184,46 @@ impl<'a, 'c> Reader<'a, 'c> {
         }
     }
 
-    /// The theme's answer for a cell whose value is the marker, kept per cell; the root style's cell when the theme cannot answer.
+    /// The theme's answer for a cell whose value is the marker; the root style's cell when the theme cannot answer. `calc` keeps the answer for every sheet the theme reads alike
+    /// (`Evaluator::theme_answer`), and the answer of any other formula is kept here per cell.
     fn themed(&self, at: &SheetRef, addr: &CellAddr) -> Val {
+        let asked = CellAddress::new(at.clone(), addr.clone());
+        if let Some(answer) = self.by_look(&asked) {
+            return self.answered(answer, addr);
+        }
         let key = (at.clone(), addr.clone());
         let known = self.themed.borrow().get(&key).cloned();
         if let Some(known) = known {
             return known;
         }
-        let asked = CellAddress::new(at.clone(), addr.clone());
         let answer = self.ev.borrow_mut().evaluate(&asked);
-        let val = match answer {
+        let val = self.answered(answer, addr);
+        self.themed.borrow_mut().insert(key, val.clone());
+        val
+    }
+
+    /// The theme's answer that `calc` keeps for the look of the sheet. What it took is given back to the context out of the steps for such answers, as long as there are any.
+    fn by_look(&self, asked: &CellAddress) -> Option<Calc> {
+        let mut ev = self.ev.borrow_mut();
+        let before = ev.steps_left();
+        let answer = ev.theme_answer(asked)?;
+        let left = self.look_steps.get();
+        let took = before.saturating_sub(ev.steps_left()).min(left);
+        ev.grant_steps(took);
+        self.look_steps.set(left.saturating_sub(took));
+        Some(answer)
+    }
+
+    /// What the theme's `answer` for the cell `addr` reads as.
+    fn answered(&self, answer: Calc, addr: &CellAddr) -> Val {
+        match answer {
             Calc::Number(q) if q.stored.is_finite() => Val::Num(q.stored),
             Calc::Bool(b) => Val::Num(if b { 1.0 } else { 0.0 }),
             Calc::Color(c) => Val::Colour(Rgb(c.r, c.g, c.b)),
             Calc::Text(t) => Val::Text(t),
             Calc::Error(CellError::Na) => Val::Missing,
             _ => self.root_fallback(addr),
-        };
-        self.themed.borrow_mut().insert(key, val.clone());
-        val
+        }
     }
 
     /// What a marker reads as when the theme cannot answer: the root style's cell of the same name, the text colour of any run reading the root's
@@ -215,7 +253,22 @@ impl<'a, 'c> Reader<'a, 'c> {
         }
     }
 
+    /// The characters of a text cell, whatever kind of value they read as: a custom bullet of digits, `true` or `#ff0000` is a number, a truth value or a
+    /// colour to [`Reader::val`], and these characters to its reader. Empty for a cell that holds nothing.
+    pub(crate) fn text_of(&self, at: &SheetRef, addr: &CellAddr) -> String {
+        match self.val(at, addr) {
+            Val::Text(text) => text.to_string(),
+            Val::Missing => String::new(),
+            Val::Num(_) | Val::Colour(_) => {
+                let Some(found) = self.res.resolve(at, addr) else { return String::new() };
+                let found = self.res.root_standin(at, addr, &found).unwrap_or(found);
+                found.value.cell.and_then(|cell| cell.value.as_ref()).map_or_else(String::new, |value| value.text().to_owned())
+            }
+        }
+    }
+
     /// A colour cell: `#rrggbb`, or an index of the fixed palette or the document's table; an index that names nothing is colour 0.
+    #[expect(clippy::cast_possible_truncation, reason = "a palette index is checked from 0 to 1e9 before rounding")]
     pub(crate) fn colour(&self, at: &SheetRef, addr: &CellAddr) -> Option<Rgb> {
         match self.val(at, addr) {
             Val::Colour(c) => Some(c),
@@ -245,3 +298,10 @@ fn unsaved_ctx(steps: u64) -> EvalCtx {
     EvalCtx::new(EvalOptions { operands: OperandMode::Live, ..EvalOptions::default() }, Budget::with_steps(steps))
 }
 
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/formatting/look/reader/probes.rs"]
+mod probes;
+
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/formatting/look/reader/tests.rs"]
+mod tests;

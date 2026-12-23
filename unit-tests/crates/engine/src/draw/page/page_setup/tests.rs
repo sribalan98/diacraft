@@ -3,6 +3,7 @@ use super::*;
 fn page_with(cells: &[(&str, &str)]) -> Document {
     let mut doc = Document::new_blank();
     for (name, value) in cells {
+        doc.write_cell(&SheetRef::Page(1), &CellAddr::direct(name), CellEdit::Value(Value::from_text(value)), diacraft_doc::WriteOrigin::Automation)
             .unwrap();
     }
     doc
@@ -50,6 +51,9 @@ fn a_page_of_a4_in_millimetres_on_a4_paper_is_one_sheet() {
 
 #[test]
 fn sheets_are_counted_whole() {
+    // A new drawing's page holds quarter inch margins, on Letter held sideways: one sheet to 11 inches and a rounding past it, then one more each 10.5.
+    let across = |w: &str| read_setup(&page_with(&[("PageWidth", w), ("PageHeight", "0.5")]), 1).unwrap().sheets;
+    assert_eq!(["11", "11.0005", "11.01", "33", "0.5"].map(across), [(1, 1), (1, 1), (2, 1), (4, 1), (1, 1)]);
 }
 
 #[test]

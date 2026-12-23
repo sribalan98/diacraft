@@ -1,19 +1,17 @@
-//! The held graphic values of a new shape, written into its automatic style while their stamps still match the cells (the native-format design's §3.3 and §3.4).
+//! The held graphic values of a new shape, written into its automatic style while their stamps still match the cells.
 //!
-//! A shape the `.odg` reader made keeps, beside the stand-in cells, what the file said that the cells can only approximate: a hatch, a gradient or a picture for its fill (and the
-//! name of its opacity gradient), a dash or a join its line has, the markers and widths of its line ends that DiaCraft did not write, its shadow, and the alignment, padding and writing
-//! mode of its text area. Each value is held **as the file wrote it, with the stamp of the cells it stands beside** (`read/held.rs`). **A value whose stamp still matches the shape's
-//! cells is written as held** (its attributes go on the new automatic graphic style, over what the cells would write for the same attribute: the cells' own `draw:fill` of a
-//! stand-in pattern, the marker DiaCraft draws for a stand-in end); **one whose cells changed is not**, and the style is written from the cells alone, as for a new shape. An edit
-//! does not drop the value, so an undo that puts the cells back makes it good again (§3.3).
-//!
-//! The attributes written are the ones the reader holds for a value; a name this module has no place for (a `loext:` attribute, a prefix other than the ones ODF's own namespaces
-//! are given) is left out, and the model keeps it.
+//! A shape the `.odg` reader made keeps, beside the stand-in cells, what the file said that the cells can only approximate (a fill's hatch, gradient
+//! or picture and its opacity gradient's name, a line's dash and join, the markers and widths of its ends that DiaCraft did not write, its shadow,
+//! and its text area's alignment, padding and writing mode), each as the file wrote it, with the stamp of the cells it stands beside
+//! (`read/kept/held.rs`). **A value whose stamp still matches is written as held**, over what the cells would write for the same attribute; one whose
+//! cells changed is not, and the style is written from the cells alone. An edit does not drop the value, so an undo that puts the cells back makes it
+//! good again (§3.3). An attribute this module has no place for (a `loext:` one, or a prefix other than the ones ODF's own namespaces are given) is
+//! left out, and the model keeps it.
 
 use diacraft_doc::{Held, HeldGroup, Shape};
 
 use super::stylemap::{GRAPHIC, Op, Val};
-use crate::read::names::Ns;
+use crate::read::values::names::Ns;
 use crate::read::{HeldEnd as End, HeldValue as Value};
 
 /// The namespace and the local name an attribute of a held value is written under, by the name the file wrote it with: only the attributes the reader holds.
@@ -52,7 +50,7 @@ fn attribute(name: &str) -> Option<(Ns, &'static str)> {
     })
 }
 
-/// Which value a held entry is, from its group and the attributes it holds (`read/held.rs` makes each value of one group from its own attributes): `None` for a value that is no
+/// Which value a held entry is, from its group and the attributes it holds (`read/kept/held.rs` makes each value of one group from its own attributes): `None` for a value that is no
 /// graphic property of a style (the frame, the geometry, the layer and a glue point: they are the element's or the row's), and for the tab stops (an element of their own).
 fn value_of(held: &Held) -> Option<Value> {
     let has = |name: &str| held.attrs.get(name).is_some();
@@ -102,14 +100,13 @@ fn value_of(held: &Held) -> Option<Value> {
                 None
             }
         }
-        HeldGroup::Frame | HeldGroup::Glue | HeldGroup::Geometry => None,
+        HeldGroup::Frame | HeldGroup::Glue | HeldGroup::Geometry | HeldGroup::Link => None,
     }
 }
 
-/// The attributes a held value **says whole while its stamp holds**, so that the cells' stand-ins for any of them are not written beside it (found 207 trips that lost a
-/// line-end property and 272 a gradient reference): **a fill** says its kind and the names of its gradient, hatch and picture as the style wrote them, and what it leaves unsaid the style's parent says
-/// (a `draw:fill="solid"` written from the cells beside a name alone took the parent's gradient away); **a line end of another program's marker** says its marker, width and centre, and a width it
-/// leaves unsaid is the parent's (a width worked out from the cells was added beside a marker named alone). The other values say only their own attributes.
+/// The attributes a held value **says whole while its stamp holds**, so that the cells' stand-ins for any of them are not written beside it: **a fill** says its kind and the names of its gradient, hatch and picture as the style wrote them, and what it leaves unsaid the style's parent says
+/// (a `draw:fill="solid"` written from the cells beside a name alone would take the parent's gradient away); **a line end of another program's marker** says its marker, width and centre, and a width it
+/// leaves unsaid is the parent's (a width worked out from the cells would be added beside a marker named alone). The other values say only their own attributes.
 fn says_whole(value: Value) -> &'static [(Ns, &'static str)] {
     const FILL: [(Ns, &str); 4] =
         [(Ns::Draw, "fill"), (Ns::Draw, "fill-gradient-name"), (Ns::Draw, "fill-hatch-name"), (Ns::Draw, "fill-image-name")];
@@ -166,8 +163,8 @@ pub(crate) fn graphic_ops_of(sheet: &diacraft_doc::Sheet, values: &[Held], ops: 
             }
         }
     }
-    // **A line held as `draw:stroke="dash"` whose style named no dash of its own takes its dash from the style's parent, and the dash is the file's to name** (the owner's ruling
-    // "Keep the file's form"): the pattern the cells say beside it is a stand-in (2 for a dash whose lengths are none of the table's, or the table's row for lengths another make wrote) and
+    // **A line held as `draw:stroke="dash"` whose style named no dash of its own takes its dash from the style's parent, and the dash is the file's to name**.
+    // The pattern the cells say beside it is a stand-in (2 for a dash whose lengths are none of the table's, or the table's row for lengths another make wrote) and
     // names a dash of DiaCraft's own in the style's place, over the parent's or over none. The style says `dash` and no name, as it was read. (A style that named a dash of DiaCraft's own
     // holds no such value: the reader regenerates that one from the cells, `read::held::from_style`. A pattern the person set after the read makes the stamp stale, and its dash is written.)
     if stroke_held && !dash_held {
@@ -202,7 +199,7 @@ pub(crate) fn shadow_held(shape: &Shape, sheet: &diacraft_doc::Sheet) -> bool {
 }
 
 /// The `draw:enhanced-geometry` element a custom shape kept, **when it is still the shape's outline**: the value of the geometry group that holds nothing but a stamp
-/// ([`HeldValue::EnhancedGeometry`], whose element stays in the shape's kept markup), with the stamp of the `Geometry` sections and the equations' rows the reader set it with
+/// (`HeldValue::EnhancedGeometry`, whose element stays in the shape's kept markup), with the stamp of the `Geometry` sections and the equations' rows the reader set it with
 /// still the cells' now. `None` for a shape that holds none, and for one whose outline was edited (a save then writes the outline again from the rows, as for a new shape). **The
 /// element is the first kept one that `is_geometry` says is in ODF's drawing namespace** (the caller knows the namespaces where the shape is written), never one
 /// that has the local name alone.

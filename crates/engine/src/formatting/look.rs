@@ -1,36 +1,62 @@
-//! What a shape's formatting cells resolve to, for the window's controls (`shape.formatting`), and the reading the format commands use to
-//! decide what to write.
+//! What a shape's formatting cells resolve to, for the window's controls (`shape.formatting`), and the reading the format commands use to decide what
+//! to write.
 //!
-//! **Read as the renderer reads** (`crates/render/src/read.rs`): the value saved, found by inheritance; a shape with no
-//! style link finds nothing for a cell and reads the root style's (the renderer's assumption, no specification settles it); a value that is the
-//! theme marker is asked of `calc` by running the cell's own formula on the sheet that asked, and a theme that cannot answer leaves the root
-//! style's cell; a cell with a formula and no value saved anywhere on the way is worked out
-//! the same way. So the controls show what the picture draws. The face of a
-//! run is read by the renderer's own function (`diacraft_render::FaceReader`), not by a copy of its rules here (`face.rs`).
-//!
-//! **Units**: a weight and a size are points on paper (the cells hold inches on paper); `rounding` is in the page's drawing
-//! units, as the cell holds it, and the command turns it into paper inches.
+//! **Read as the renderer reads** (`crates/render/src/cells/read.rs`): the value saved, found by inheritance; a shape
+//! with no style link reads the root style's cell (the renderer's assumption); a theme marker, or a formula with no value saved anywhere on the way,
+//! is worked out by `calc` running the cell's own formula on the sheet that asked, and a theme that cannot answer leaves the root style's cell.
+//! So the controls show what the picture draws, and a run's face is read by
+//! the renderer's own function (`face.rs`). `docs/commands/format.md`, "What `shape.formatting` reads", states the answers. A
+//! weight and a size are points on paper (the cells hold inches on paper); `rounding` is in the page's drawing units, as the
+//! cell holds it, and the command turns it into paper inches.
 
-use std::cell::RefCell;
-use std::collections::HashMap;
+mod align;
+mod case;
+mod direction;
+mod indent;
+mod reader;
+mod run_props;
+mod unsaved_budget;
+mod v_align;
+
+pub use direction::Direction;
+
+pub use indent::Indent;
+
+pub use case::Case;
+pub use v_align::VAlign;
+
+pub use align::Align;
+
+pub(crate) use case::SMALL_CAPS_BIT;
+pub(crate) use reader::{Reader, Val};
+
+pub(crate) use unsaved_budget::UnsavedBudget;
+
+use run_props::RunProps;
+
+use std::collections::HashSet;
 use std::sync::Arc;
 
-use diacraft_doc::{CellAddr, Document, Reading, Resolved, Resolver, RowKey, ShapeRef, SheetRef, Text, TextPart, Value as Held};
+use diacraft_calc::{Budget, EvalCtx, EvalOptions, OperandMode};
+
+use diacraft_doc::{CellAddr, Document, Resolver, RowKey, ShapeRef, SheetRef, Text, TextPart};
 use diacraft_fonts::FontDb;
+use diacraft_render::limits::MAX_THEME_STEPS_PER_SHAPE;
 use diacraft_render::with_face_reader;
 
 use super::effects::{GradientLook, ShadowLook, fx_look};
 use super::face::{Faces, query_fonts};
 use super::fx_read::{EffectLooks, effect_looks};
-use super::runs::{Kind, last_row, paragraph_bounds, rows_in_range, rows_when_empty};
+use super::runs::{Kind, paragraph_rows, rows_in_range, rows_when_empty};
 use super::sketch::{SketchHeld, SketchLook};
 use super::text::{check_range, single, total_chars};
 use super::theme_link::{ThemeLink, ThemedEffect, link_of};
 use super::{Rgb, holds_words, leaf_below};
 use crate::draw::{Problem, shown_parts};
 
-/// The steps `calc` may spend on the themed cells of one reading: a `THEMEVAL()` is a handful, and the answers are kept.
-const THEME_STEPS: u64 = 4_000_000;
+/// The steps `calc` may spend on the formulas of the themed cells of one reading, which may be of every shape of a drawing (an `.odg` save) and has no clock: as many as a frame has for one shape. The
+/// theme's own answers, which most themed cells are, have more beside them ([`Reader`]).
+const THEME_STEPS: u64 = MAX_THEME_STEPS_PER_SHAPE;
 
 /// The default text size of a run no cell sets: 12 points.
 const DEFAULT_SIZE_INCHES: f64 = 1.0 / 6.0;
@@ -185,19 +211,11 @@ impl Mixed {
     }
 }
 
-    fn compare(&self, other: &RunProps, mixed: &mut Mixed) {
 /// The state `calc`'s evaluator borrows for a reading: cached operands, which is all a themed cell's formula needs (it names no cell).
 pub(crate) fn eval_ctx() -> EvalCtx {
     EvalCtx::new(EvalOptions { operands: OperandMode::Cached, ..EvalOptions::default() }, Budget::with_steps(THEME_STEPS))
 }
 
-pub(crate) struct UnsavedBudget(std::cell::Cell<u64>);
-    doc: &'a Document,
-    /// leaves empty). A cell that holds the marker is its marker, as ever: `Themed` is a value the planners ask about..
-    /// The answers kept now.
-    #[cfg(test)]
-
-        // A formula with no value saved anywhere on the way is worked out, as the renderer does (`crates/render/src/read.rs`): the controls show what
 /// A cell of a row of a section.
 pub(crate) fn row_addr(section: &str, ix: u32, name: &str) -> CellAddr {
     CellAddr::in_row(section, None, RowKey::Ix(ix), name)
@@ -221,8 +239,8 @@ pub(crate) fn first_rows(text: Option<&Text>) -> (u32, u32) {
     (first(|p| if let TextPart::Cp(ix) = p { Some(*ix) } else { None }), first(|p| if let TextPart::Pp(ix) = p { Some(*ix) } else { None }))
 }
 
-/// The resolved formatting of the shapes `ids` of a page, in the order named: for a group, its first member with no members of its own
-/// And for the five effects beside the shadow the group itself. Shapes that are not on the page are refused. The font, size, style, colour
+/// The resolved formatting of the shapes `ids` of a page, in the order named: for a group, its first member with no members of its own,
+/// and for the five effects beside the shadow the group itself. Shapes that are not on the page are refused. The font, size, style, colour
 /// and alignment are the first run's and paragraph's.
 pub fn look_of(doc: &Document, page: u32, ids: &[u32]) -> Result<Vec<ShapeLook>, Problem> {
     look_of_in(doc, page, ids, &query_fonts())
@@ -255,22 +273,10 @@ pub fn look_of_in(doc: &Document, page: u32, ids: &[u32], fonts: &FontDb) -> Res
     })
 }
 
-/// What one `Character` row says that the window's Font group shows.
-pub(super) struct RunProps {
-    pub(super) font: Option<String>,
-    /// Points.
-    pub(super) size: f64,
-    /// The `Style` bit set: 1 bold, 2 italic, 4 underline.
-    pub(super) style: u32,
-    strike: bool,
-    pub(super) color: Rgb,
-    case: Case,
-}
-
 /// The cells of the `Character` row `run` of a shape, as the renderer reads them. The face is the one the renderer sets the run in.
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "the style bits are clamped to 0 to 255")]
 pub(super) fn run_props(r: &Reader<'_, '_>, faces: &Faces<'_>, at: &ShapeRef, run: u32) -> RunProps {
-    #[cfg(test)]
-    super::counts::row_read(Kind::Run);
+    crate::tally::core::row_read(Kind::Run);
     let sheet = &SheetRef::Shape(at.clone());
     let in_run = |name: &str| row_addr("Character", run, name);
     RunProps {
@@ -284,9 +290,9 @@ pub(super) fn run_props(r: &Reader<'_, '_>, faces: &Faces<'_>, at: &ShapeRef, ru
 }
 
 /// The cells of the `Paragraph` row `para` of a shape (a missing `HorzAlign` is centred).
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "the bullet number is clamped to 0 to 255")]
 pub(super) fn paragraph_props(r: &Reader<'_, '_>, sheet: &SheetRef, para: u32) -> ParaProps {
-    #[cfg(test)]
-    super::counts::row_read(Kind::Paragraph);
+    crate::tally::core::row_read(Kind::Paragraph);
     let cell = |name: &str, default: f64| r.num(sheet, &row_addr("Paragraph", para, name), default);
     ParaProps {
         align: Align::from_cell(cell("HorzAlign", 1.0)),
@@ -297,6 +303,7 @@ pub(super) fn paragraph_props(r: &Reader<'_, '_>, sheet: &SheetRef, para: u32) -
 }
 
 /// The look of the shape `id`: its cells are read at `at` (a group's first member), its effects beside the shadow at `own`, the shape itself.
+#[expect(clippy::cast_possible_truncation, reason = "a text direction cell is rounded to a whole number")]
 fn look_at(r: &Reader<'_, '_>, id: u32, (own, at): (&ShapeRef, &ShapeRef), page: u32, words: &Words<'_>) -> ShapeLook {
     let sheet = SheetRef::Shape(at.clone());
     let direct = CellAddr::direct;
@@ -359,7 +366,7 @@ fn effect_links(r: &Reader<'_, '_>, own: &SheetRef, leaf: &SheetRef) -> Vec<(The
 
 /// The rows of `Character` and of `Paragraph` the characters `start..end` of a text are in: the runs the range touches, with a
 /// point read as the one character it stands after (the first character, at the start of the text), which is the run typing there joins;
-/// the paragraphs `text.format` takes for `align` (`paragraph_bounds`), the last `pp` when a point stands after the final line break. A text with no
+/// the paragraphs `text.format` takes for `align`, each in the row in force at its end ([`paragraph_rows`]). A text with no
 /// characters has the rows its first characters would join.
 pub(super) fn rows_of_range(own: &[TextPart], start: usize, end: usize, total: usize) -> (Vec<u32>, Vec<u32>) {
     if total == 0 {
@@ -373,10 +380,8 @@ pub(super) fn rows_of_range(own: &[TextPart], start: usize, end: usize, total: u
         (home, home.saturating_add(1))
     };
     let runs = rows_in_range(own, Kind::Run, from, to);
-    let paragraphs = match paragraph_bounds(own, start, end) {
-        Some((first, last)) => rows_in_range(own, Kind::Paragraph, first, last),
-        None => vec![last_row(own, Kind::Paragraph)],
-    };
+    let mut seen = HashSet::new();
+    let paragraphs = paragraph_rows(own, start, end, usize::MAX).into_iter().filter(|row| seen.insert(*row)).collect();
     (runs, paragraphs)
 }
 
@@ -429,6 +434,7 @@ pub fn look_of_range_in(doc: &Document, page: u32, ids: &[u32], start: usize, en
 }
 
 /// A cell's number as a whole number: 0 for one that is negative or not a number.
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "the number is checked from 0 to u32::MAX before rounding")]
 fn whole(n: f64) -> u32 {
     if n.is_finite() && (0.0..=f64::from(u32::MAX)).contains(&n) { n.round() as u32 } else { 0 }
 }

@@ -9,9 +9,10 @@ use diacraft_doc::{Cell, CellName, Document, OdfRun, RawNode, Row, Section, Shap
 use diacraft_odg::package::Package;
 use diacraft_odg::{Limits, SaveNote, WriteOptions, compare_content, read, write_with};
 
-use crate::build::{DRAWING, package};
-use crate::drawing::Drawing;
-use crate::model_write::blank;
+use crate::support::build::{DRAWING, package};
+use crate::support::drawing::Drawing;
+use crate::write::model::document::model_write::blank;
+
 /// The styles the vectors use: a centred paragraph, a bold run, a bullet list, a numbered list, and an alignment spelled `start`.
 pub(crate) const STYLES: &str = concat!(
     r##"<style:style style:name="P1" style:family="paragraph"><style:paragraph-properties fo:text-align="center"/></style:style>"##,
@@ -37,7 +38,6 @@ struct Seen {
     paragraph: Vec<String>,
     runs: Vec<(usize, usize, Vec<String>)>,
 }
-
 
 // ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ helpers
 
@@ -678,7 +678,7 @@ fn held_view(shape: &Shape) -> Vec<String> {
         .collect()
 }
 
-/// **An `.odg` visit through DiaCraft has the same content** for the text rows of the design's §3.4 (hand-built vectors): a drawing read, written from the model alone and read again holds the same paragraphs,
+/// **An `.odg` visit through DiaCraft has the same content** for the text rows (hand-built vectors): a drawing read, written from the model alone and read again holds the same paragraphs,
 /// the same cells in each paragraph's and run's row, the same fields, the same style names, lists, headings and elements, and **DiaCraft's data carries none of the text**.
 #[test]
 fn an_odg_visit_through_diacraft_has_the_same_content() {
@@ -904,7 +904,7 @@ fn a_list_nested_deeper_than_the_files_diacraft_reads_allow_is_refused_in_words(
 
 // ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ the measurement
 
-/// The text of every kind this task writes, as models, for the report: for each, whether the model writer refuses it, and whether DiaCraft's data carries any of its text. Run by hand.
+/// The text of every kind the writer writes, as models: for each, whether the model writer refuses it, and whether DiaCraft's data carries any of its text. Run by hand.
 #[test]
 #[ignore = "a measurement: run by hand with --nocapture"]
 fn measure_text() {

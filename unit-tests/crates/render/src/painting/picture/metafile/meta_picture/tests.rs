@@ -1,3 +1,10 @@
+use super::super::tests::picture_of;
+use super::*;
+
+impl MetaPicture {
+    fn waiting(&self) -> usize {
+        self.pending.len()
+    }
 }
 
 #[test]

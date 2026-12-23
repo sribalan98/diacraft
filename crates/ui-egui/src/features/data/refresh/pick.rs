@@ -1,3 +1,15 @@
+//! The browser's chooser, open for one data set.
+
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::mpsc::Receiver;
+
+use crate::host::file_host::FileHost;
+
+pub(super) struct Pick {
+    pub(super) set: u32,
+    pub(super) rx: Receiver<Option<PathBuf>>,
+    pub(super) host: Arc<dyn FileHost>,
 }
 
 impl Drop for Pick {
@@ -9,3 +21,6 @@ impl Drop for Pick {
     }
 }
 
+#[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/ui-egui/src/features/data/refresh/pick/tests.rs"]
+mod tests;

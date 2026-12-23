@@ -1,3 +1,8 @@
+//! An attribute's value: text, or a number read under [`Rules::numbers`] (its bits and its unit).
+
+use std::cmp::Ordering;
+
+use super::Hash;
 
 /// An attribute's value: text, or a number read under [`Rules::numbers`] (its bits and its unit).
 ///
@@ -23,6 +28,8 @@ impl Val<'_> {
     }
 }
 
+impl Val<'_> {
+    pub(super) fn len(&self) -> usize {
         match self {
             Val::Text(s) => s.len(),
             Val::Num(_, unit) => 8 + unit.len(),
@@ -70,4 +77,3 @@ impl Ord for Val<'_> {
         self.rank().cmp(&other.rank()).then_with(|| bits(self).cmp(&bits(other)))
     }
 }
-

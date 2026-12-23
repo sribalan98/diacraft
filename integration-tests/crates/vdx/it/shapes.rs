@@ -8,6 +8,8 @@ const BOX: &str = "<Masters><Master ID='2' NameU='Box' Name='Box' Prompt='p' Ico
 
 const GROUP: &str = "<Masters><Master ID='0' NameU='G'><Shapes><Shape ID='5' Type='Group'><Shapes><Shape ID='6' Type='Shape'/><Shape ID='7' Type='Shape'/></Shapes></Shape></Shapes></Master></Masters>";
 
+const LINE: &str = "<Shape ID='1' Type='Shape' NameU='Box'/><Shape ID='3' Type='Shape' NameU='Wire'><XForm1D><BeginX>1</BeginX><BeginY>1</BeginY><EndX>2</EndX><EndY>1</EndY></XForm1D></Shape>";
+
 /// A type the format does not have is read by what the shape holds.
 #[test]
 fn a_shape_s_type_is_its_word_or_what_it_holds() {
@@ -83,8 +85,6 @@ fn the_texts_about_a_shape_are_told_when_they_are_not_empty() {
     let opened = shapes("<Shape ID='1' Type='Shape'><Data1>x</Data1><Data2/><Data3></Data3></Shape>");
     opened.counted(&[("vdx_element_unknown", 1, &["Data1"])]);
 }
-
-const LINE: &str = "<Shape ID='1' Type='Shape' NameU='Box'/><Shape ID='3' Type='Shape' NameU='Wire'><XForm1D><BeginX>1</BeginX><BeginY>1</BeginY><EndX>2</EndX><EndY>1</EndY></XForm1D></Shape>";
 
 fn connected(line: &str, connects: &str) -> crate::support::Opened {
     open(&document(&format!("<Pages><Page ID='0'><Connects>{connects}</Connects><Shapes>{line}</Shapes></Page></Pages>")))

@@ -1,6 +1,8 @@
+//! The tabs of the dialog.
 
 /// The tabs of the dialog.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum TextTab {
     Font,
     Character,
     Paragraph,

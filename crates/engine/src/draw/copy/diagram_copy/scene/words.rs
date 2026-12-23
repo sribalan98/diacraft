@@ -132,6 +132,7 @@ impl<'d> Mapper<'_, 'd> {
             && tall <= place.height + NEAR
     }
 
+    #[expect(clippy::cast_possible_truncation, reason = "the vertical alignment cell is a whole number cell, cast toward zero")]
     fn vertical_align(&self, node: &Node) -> i64 {
         let sheet = node.sheet();
         let addr = CellAddr::direct("VerticalAlign");

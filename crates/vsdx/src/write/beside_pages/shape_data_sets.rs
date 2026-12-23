@@ -1,39 +1,37 @@
-//! The shape data sets in a save (`crate::shape_data_sets` reads
-//! the part and says what it is).
+//! The shape data sets in a save: the part
+//! `crate::shape_data_sets` reads.
 //!
-//! **A save into a file** compares the model's sets with the baseline's. Equal, the part is the original's, byte for byte. Different:
-//!
-//! * the file has the part: the element of the sets in it is replaced where it is, each set and the change log that the edit did not touch as the file had them, and what else the part holds stays;
-//! * the file has none: the part is made, with its `Solution` row (and the solutions index when the file has none), its relationship and its content type, in the form R27 gives DiaCraft's own;
-//! * the model holds no sets at all (an undo took the first set back): the element is taken out, and a part left holding nothing goes with its row;
-//! * the part is one the reader did not read (not XML, another shape, past a cap): **it is never written over**; the sets are not saved, and the save says so.
-//!
-//! A drawing whose last set was deleted keeps the element with an empty list of sets.
-//!
-//! **The model writer** (`held.rs`, `model.rs`) writes the part from the model when the reader rebuilt it, and a part held as bytes from those bytes, with the element replaced when the drawing's
-//! sets differ. The same rules hold.
+//! A save into a file writes the part only when the model's sets differ from the baseline's. A file that has the part gets the element of the sets
+//! replaced where it is, each set and the change log the edit did not touch as the file had them, and the rest of the part as it was; a file that has
+//! none gets the part, its `Solution` row (and the solutions index), its relationship and its content type, in the form R27 gives DiaCraft's own. A
+//! model with no sets at all (an undo took the first set back) takes the element out, and a part left holding nothing goes with its row; a drawing
+//! whose last set was deleted keeps the element with an empty list. A part the reader did not read (not XML, another shape, past a cap) is
+//! never written over: the sets are not saved, with a warning. The model writer (`from_model/`) writes the part from the model when the reader rebuilt
+//! it, and from the bytes it holds otherwise, with the element replaced when the sets differ.
 
 use diacraft_doc::{Document, Part, ShapeDataSets};
 use diacraft_opc::name::{fold, resolve};
-use diacraft_opc::xml::Node;
+use diacraft_opc::xml::{El, Node};
 use std::sync::Arc;
 
-use super::build::{self, PartRoom};
 use super::diacraft::{Held, holds_nothing};
-use super::held::{Body, Book, CT_SOLUTION, Entry};
-use super::parts::Tree;
-use super::{Plan, R, WriteError};
 use crate::limits::Limits;
 use crate::ns::{Scope, ScopeExt};
-use crate::shape_data_sets::{SOLUTION_NAME, changed_element, element_at, part_root, sets_of};
+use crate::parts::shape_data_sets::{SOLUTION_NAME, changed_element, element_at, part_root, sets_of};
+use crate::write::from_model::held::{self, Body, Book, Entry};
+use crate::write::trees::build::{self, PartRoom};
+use crate::write::trees::parts::{CT_SOLUTION, Tree};
+use crate::write::{Plan, R, WriteError};
 
 /// Why the sets of a file whose own were not read are not written over.
 const UNREAD: &str = "the file's shape data sets were not read, and are left as they are";
 
+/// The refusal of a shape data sets part past the cap of a part.
+const TOO_LARGE: &str = "the shape data sets would make a part larger than DiaCraft reads";
 
 impl Plan<'_> {
     /// The model's shape data sets against the baseline's: see the module documentation.
-    pub(super) fn shape_data_sets(&mut self) -> R<()> {
+    pub(in crate::write) fn shape_data_sets(&mut self) -> R<()> {
         let (base, doc) = (self.base, self.doc);
         if base.shape_data_sets == doc.shape_data_sets {
             return Ok(());
@@ -82,7 +80,11 @@ impl Plan<'_> {
             return Ok(());
         }
         let out = if wanted {
-            changed_part(part, tree, at, &held, &doc.shape_data_sets)?
+            let (out, left) = changed_part(part, tree, at, &held, &doc.shape_data_sets)?;
+            if left > 0 {
+                self.warnings.push(undeclared_words(left));
+            }
+            out
         } else {
             if at < tree.root.children.len() {
                 tree.root.children.remove(at);
@@ -102,7 +104,9 @@ impl Plan<'_> {
     /// Makes the part: the solutions index if the file has none, the row for the sets in it, and the part with its relationship and its type.
     fn add_shape_data_sets(&mut self, index: Option<String>) -> R<()> {
         // The part first, so that one too large is refused before the index is touched.
-        let bytes = within_the_cap(Tree::bare(part_root(&self.doc.shape_data_sets.to_element())).bytes("the shape data sets part")?)?;
+        let mut tree = Tree::bare(part_root(&self.doc.shape_data_sets.to_element()));
+        let left = settle_prefixes(&mut tree.root, 0);
+        let bytes = build::within(tree.bytes("the shape data sets part")?, Limits::default().max_solution_part_bytes, TOO_LARGE)?;
         let Some(part) = self.solution_part_name(index.as_deref()) else {
             self.sets_not_saved("the file has no free name for the part");
             return Ok(());
@@ -111,6 +115,9 @@ impl Plan<'_> {
         self.add_solution_row(&index, rel_id, SOLUTION_NAME)?;
         self.edited = true;
         self.set_part(&part, bytes, Some(CT_SOLUTION));
+        if left > 0 {
+            self.warnings.push(undeclared_words(left));
+        }
         Ok(())
     }
 }
@@ -122,19 +129,23 @@ impl<'a> Book<'a> {
     }
 
     /// The part of the shape data sets, made from the model.
-    pub(super) fn shape_data_sets_tree(&self) -> R<Tree> {
+    pub(in crate::write) fn shape_data_sets_tree(&mut self) -> R<Tree> {
         let element = self.doc.shape_data_sets.to_element();
         let _room = PartRoom::enter(0, 0);
         build::take_raw(&element)?;
-        let tree = Tree::bare(part_root(&element));
-        within_the_cap(tree.bytes("the shape data sets part")?)?;
+        let mut tree = Tree::bare(part_root(&element));
+        let left = settle_prefixes(&mut tree.root, 0);
+        build::within(tree.bytes("the shape data sets part")?, Limits::default().max_solution_part_bytes, TOO_LARGE)?;
+        if left > 0 {
+            self.warn(undeclared_words(left));
+        }
         Ok(tree)
     }
 
     /// **The shape data sets when the file's solutions index is a held part** (another program's solutions share it, or the sets part holds more than the sets): the part the index's row for
     /// them leads to is written from the model when the reader rebuilt it, or patched when the file has it as a held part and the drawing's sets differ from what it says; a file with no
     /// row for them is given one. A drawing with no sets leaves what the file has. Another program's solutions are never read or changed.
-    pub(super) fn held_shape_data_sets(&mut self, index: &str) -> R<()> {
+    pub(in crate::write) fn held_shape_data_sets(&mut self, index: &str) -> R<()> {
         if self.doc.shape_data_sets.is_empty() {
             return Ok(());
         }
@@ -172,7 +183,7 @@ impl<'a> Book<'a> {
                     .find(|r| r.id.eq_ignore_ascii_case(&id) && !r.external)
                     .and_then(|r| resolve(index, &r.target))
                     .map(|n| self.as_held(n));
-                match leads.filter(|name| super::held::plausible(name)) {
+                match leads.filter(|name| held::plausible(name)) {
                     Some(name) => self.set_shape_data_sets_part(&name),
                     None => {
                         self.shape_data_sets_not_saved("the file's solution for them leads to no part");
@@ -213,12 +224,16 @@ impl<'a> Book<'a> {
             // As the drawing has them: the part is written from its own bytes.
             Ok((_, _, sets)) if sets == *self.doc.shape_data_sets => {}
             Ok((tree, at, sets)) => {
-                let out = changed_part(name, tree, at, &sets, &self.doc.shape_data_sets)?;
+                let (out, left) = changed_part(name, tree, at, &sets, &self.doc.shape_data_sets)?;
+                if left > 0 {
+                    self.warn(undeclared_words(left));
+                }
                 self.patched.insert(fold(name), out);
             }
         }
         Ok(())
     }
+}
 
 /// A sets part as a writer meets it: its tree, where its element is among the root's children, and the sets it holds. `Err` says why a writer leaves the part as it is.
 fn open_part(name: &str, bytes: &[u8]) -> Result<(Tree, usize, ShapeDataSets), &'static str> {
@@ -227,34 +242,63 @@ fn open_part(name: &str, bytes: &[u8]) -> Result<(Tree, usize, ShapeDataSets), &
     }
     let Ok(tree) = Tree::parse(name, bytes) else { return Err("the file's part for them is not XML") };
     let found = element_at(&tree.root).and_then(|at| match tree.root.children.get(at) {
-        Some(Node::El(element)) => sets_of(element).ok().map(|sets| (at, sets)),
+        Some(Node::El(element)) => sets_of(&tree.root, element).ok().map(|sets| (at, sets)),
         _ => None,
     });
     let Some((at, sets)) = found else { return Err("the file's part for them is not one DiaCraft reads, and is left as it is") };
     Ok((tree, at, sets))
 }
 
-/// The bytes of the part `name` whose element at `at`, which reads as `held`, gives way to one that says `new`. With no XML declaration, as a solution part is written.
-fn changed_part(name: &str, mut tree: Tree, at: usize, held: &ShapeDataSets, new: &ShapeDataSets) -> R<Vec<u8>> {
+/// The bytes of the part `name` whose element at `at`, which reads as `held`, gives way to one that says `new`, and how many of its names [`settle_prefixes`] changed. With no XML declaration,
+/// as a solution part is written.
+fn changed_part(name: &str, mut tree: Tree, at: usize, held: &ShapeDataSets, new: &ShapeDataSets) -> R<(Vec<u8>, usize)> {
     if let Some(Node::El(old)) = tree.root.children.get(at) {
         let made = changed_element(old, held, new);
         if let Some(slot) = tree.root.children.get_mut(at) {
             *slot = Node::El(made);
         }
     }
+    let left = settle_prefixes(&mut tree.root, at);
     tree.drop_declaration();
-    within_the_cap(tree.bytes(name)?)
+    Ok((build::within(tree.bytes(name)?, Limits::default().max_solution_part_bytes, TOO_LARGE)?, left))
 }
+
+/// Settles the prefixes of the element of the sets, the child `at` of `root`, before its part is written: a reader of namespaces refuses a part that uses a prefix nothing declares, and a drawing
+/// from a file of another writer may use one. Such an element takes its local name (the part is read by local names, so it says the same), and such an attribute is left out. → how many names
+/// were so changed.
+fn settle_prefixes(root: &mut El, at: usize) -> usize {
+    let above = Scope::empty().enter(root);
+    let Some(Node::El(element)) = root.children.get_mut(at) else { return 0 };
+    let mut walk = vec![(element, above)];
+    let mut changed = 0usize;
+    while let Some((el, above)) = walk.pop() {
+        let scope = above.enter(el);
+        let nowhere = |name: &str| name.split_once(':').is_some_and(|(prefix, _)| !matches!(prefix, "xml" | "xmlns") && !scope.binds(prefix));
+        if nowhere(&el.name)
+            && let Some((_, local)) = el.name.rsplit_once(':')
+        {
+            el.name = local.to_owned();
+            changed = changed.saturating_add(1);
+        }
+        let had = el.attrs.len();
+        el.attrs.retain(|(name, _)| !nowhere(name));
+        changed = changed.saturating_add(had.saturating_sub(el.attrs.len()));
+        walk.extend(el.children.iter_mut().filter_map(|node| match node {
+            Node::El(child) => Some((child, scope.clone())),
+            _ => None,
+        }));
+    }
+    changed
+}
+
+/// What a save says of the `left` names of the shape data sets that [`settle_prefixes`] changed.
+fn undeclared_words(left: usize) -> String {
+    format!(
+        "names in the shape data sets have a prefix that nothing declares ({left} of them): the part a save writes has such an element without the prefix, and leaves such an attribute out"
+    )
+}
+
 /// Whether the drawing came from a package whose shape data sets the reader did not take.
 fn sets_unread(doc: &Document) -> bool {
     doc.vsdx.as_deref().is_some_and(|held| held.shape_data_sets_unread)
-}
-
-/// The bytes of a sets part, when a read takes a part of their size.
-fn within_the_cap(bytes: Vec<u8>) -> R<Vec<u8>> {
-    if bytes.len() as u64 > Limits::default().max_solution_part_bytes {
-        return Err(WriteError::Limit("the shape data sets would make a part larger than DiaCraft reads"));
-    }
-    Ok(bytes)
-}
 }

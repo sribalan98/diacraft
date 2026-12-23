@@ -1,15 +1,17 @@
-//! The lines, curves and places worked out for one place that is asked about, beside the targets a page holds for every query.
+//! The lines, curves and places worked out for one place that is asked about, beside the targets a page holds for every query
+//! (`docs/commands/page.md`, "Extension lines").
 //!
-//! **Where a new kind of candidate goes.** A target that is on the page wherever the pointer is (a guide, a margin, a side of a shape) is given to the library with the others, in
-//! `adapter.rs`: `build` adds its line or place, `Rules::table` says when it is on and how far it pulls, and `target_of` gives it its word. A candidate that comes of where the
-//! pointer is or has been is added **here**: a variant of [`Kind`] with its [`Target`] (whose place among the others is `rank_of`'s) and its strength, and a source that gives
-//! [`Offer`]s, called from [`Call::offer`](super::adapter::Call). What an offer is pulled against, where two of them cross, what is drawn and how it is told are this module's, whatever the
-//! kind is. The library takes no line in a direction of its own for one query alone and no curve at all, which is why these are solved beside it.
-//!
-//! **How an offer competes**. An offered place takes both axes, as every place does, and wins over what the library found when that is no place, one of a weaker kind,
-//! or one of as strong a kind that is farther. The lines and curves offered are weighed with the lines the library pulled the place to, the stronger kind first and then the
-//! nearer; the place comes to where the first two that cross within reach meet, or to the nearest place of the first alone. The grid and the ruler pull a place along a level or
-//! upright line, as they do along an alignment, and have no part in a slanted line or a curve.
+//! **Where a new kind of candidate goes.** A target that is on the page wherever the pointer is (a guide, a margin, a side of a shape) goes to the
+//! library with the others, in `adapter.rs`: `build` adds its line or place, `Rules::table` says when it is on and how far it pulls, and `target_of`
+//! gives it its word. One that comes of where the pointer is or has been goes **here**: a variant of [`Kind`] with its [`Target`] (ranked by
+//! `rank_of`) and its strength, and a source of [`Offer`]s called from `Call::offer` (`adapter/call.rs`). What an offer is pulled against, where two
+//! cross, what is drawn and how it is told are this module's, whatever the kind: the library takes no line in a direction of its own for one query
+//! alone, and no curve. **How an offer competes**: an offered place takes both axes, as every place does (`place`), and the lines and
+//! curves are weighed with the lines the library pulled the place to (`follow`, `land`).
+
+mod kind;
+
+pub(super) use kind::Kind;
 
 use std::f64::consts::{FRAC_PI_2, TAU};
 
@@ -21,9 +23,6 @@ use super::extend::round::Round;
 use super::extend::segment::control_box;
 use super::{Anchor, Axis, Hit, P, SnapMark, Snapped, Strength, Target};
 
-pub(super) enum Kind {
-    fn target(self) -> Target {
-    fn pull(self, strength: &Strength) -> u16 {
 /// How far off a line a place may be and lie on it, in paper inches, for the arithmetic.
 const ON: f64 = 1.0e-7;
 
@@ -92,7 +91,6 @@ enum Of {
     Found(Hit),
 }
 
-
 impl Form {
     /// Where the form comes nearest to `p`; `None` behind the start of a line that runs one way.
     pub fn nearest(&self, p: Point) -> Option<Point> {
@@ -138,6 +136,7 @@ impl Form {
 
     /// What is drawn of the form out to `to`, a place on it, at `zoom` screen pixels to an inch: at least a stub long (both ways from its start for one that runs both ways and is
     /// not followed yet).
+    #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "the piece count is clamped to 1 to MOST_PIECES")]
     fn drawn(&self, to: Point, zoom: f64) -> Vec<P> {
         let pair = |p: Point| (p.x, p.y);
         let stub = STUB / zoom;
@@ -262,7 +261,8 @@ fn is_step(hit: &Hit) -> bool {
     matches!(hit.target, Target::Grid | Target::Ruler)
 }
 
-/// Puts the place on the strongest of the lines and curves offered and the lines the library pulled it to, and where two of them cross.
+/// Puts the place on the strongest of the lines and curves offered and the lines the library pulled it to, and where two of them cross. The grid and
+/// the ruler pull a place along a level or upright line, as they do along an alignment, and have no part in a slanted line or a curve.
 fn follow(asked: &Asked<'_>, found: &mut Snapped) {
     if found.hits.iter().any(Hit::is_place) {
         return;
@@ -406,4 +406,5 @@ fn names(h: &Hit, offer: &Offer, at: Point) -> bool {
 }
 
 #[cfg(test)]
+#[path = "../../../../unit-tests/crates/engine/src/snap/offers/tests.rs"]
 mod tests;

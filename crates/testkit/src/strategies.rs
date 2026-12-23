@@ -1,5 +1,9 @@
 //! Generators of hostile input.
 
+pub mod model;
+
+mod group;
+
 use serde_json::{Value, json};
 
 /// Hostile JSON values: the wrong type for most parameters, numbers at and past the edges of every

@@ -1,5 +1,5 @@
 //! What the commands cost on a large page: counted, not timed (`diacraft_calc::work`: the commits a command makes and the steps they take, which
-//! do not move with the load on the machine), and the refusals that bound them. The page is 4,100 rectangles of one master, made in one edit, on a page that has
+//! do not move with the load on the machine), and the refusals that bound them. The page is 5,004 rectangles of one master, made in one edit, on a page that has
 //! a theme.
 //!
 //! **What the fixture lacks** (so the numbers are not claimed for it): every shape holds only its pin, follows the `Theme` style for all three families, and has
@@ -12,9 +12,9 @@ use serde_json::json;
 
 use crate::{bad_params_msg, blank_session, check_session, run, snapshot};
 
-const SHAPES: u32 = 4_100;
+const SHAPES: u32 = 5_004;
 
-/// A page with Tidepool and `SHAPES` rectangles on it, the first `4,096` of them in the order made.
+/// A page with Tidepool and `SHAPES` rectangles on it, the first `5,000` of them in the order made.
 fn big_page() -> (Session, Vec<u32>) {
     let mut s = blank_session();
     run(&mut s, "theme.apply", json!({"theme": "tidepool", "page": 1}));
@@ -44,37 +44,37 @@ fn recalculation_of(s: &mut Session, command: &str, params: &serde_json::Value) 
 #[test]
 fn a_quick_style_on_a_page_of_thousands_is_one_commit_of_the_cells_it_wrote() {
     let (mut s, ids) = big_page();
-    let few = &ids[..4_096];
+    let few = &ids[..5_000];
     let (commits, steps) = recalculation_of(&mut s, "shape.quick_style", &json!({"ids": few, "row": 2, "column": 3}));
     assert!(commits <= 1, "one commit: {commits}");
-    // Six Quick Style cells for each of the 4,096 shapes, and a shape that follows the style reads the theme's call and holds no other: no recalculation of the page.
-    assert!(steps < 4_096 * 6 * 40, "{steps} steps for {} cells", 4_096 * 6);
+    // Six Quick Style cells for each of the 5,000 shapes, and a shape that follows the style reads the theme's call and holds no other: no recalculation of the page.
+    assert!(steps < 5_000 * 6 * 40, "{steps} steps for {} cells", 5_000 * 6);
     assert_eq!(check_session(&s), Ok(()));
 }
 
 #[test]
 fn a_quick_style_on_more_shapes_than_the_cap_is_refused_in_words_and_changes_nothing() {
     let (mut s, ids) = big_page();
-    // `ids` holds at most 4,096 names, so the cap is reached through groups: two groups of 2,050 shapes are 4,100 shapes to put the style on.
-    let first = crate::edit::id_of(&run(&mut s, "shape.group", json!({"ids": &ids[..2_050]})));
-    let second = crate::edit::id_of(&run(&mut s, "shape.group", json!({"ids": &ids[2_050..4_100]})));
+    // `ids` holds at most 5,000 names, so the cap is reached through groups: two groups of 2,502 shapes are 5,004 shapes to put the style on.
+    let first = crate::draw::shapes::edit::id_of(&run(&mut s, "shape.group", json!({"ids": &ids[..2_502]})));
+    let second = crate::draw::shapes::edit::id_of(&run(&mut s, "shape.group", json!({"ids": &ids[2_502..5_004]})));
     let before = snapshot(&s);
     let e = s.execute("shape.quick_style", &json!({"ids": [first, second], "row": 1, "column": 1})).unwrap_err();
     let msg = match &e {
         EngineError::Failed { msg, .. } => msg.clone(),
         other => bad_params_msg(other).to_owned(),
     };
-    assert!(msg.contains("at most 4096") && msg.contains("4100"), "{msg}");
+    assert!(msg.contains("at most 5000") && msg.contains("5004"), "{msg}");
     assert_eq!(snapshot(&s), before);
     // One group of them alone is within the cap.
     let r = run(&mut s, "shape.quick_style", json!({"ids": [first], "row": 1, "column": 1}));
-    assert_eq!(r["formatted"], 2_050);
+    assert_eq!(r["formatted"], 2_502);
 }
 
 #[test]
 fn a_gradient_and_a_shadow_on_thousands_of_shapes_are_one_pass_and_one_commit_each() {
     let (mut s, ids) = big_page();
-    let all = &ids[..4_096];
+    let all = &ids[..5_000];
     let (commits, steps) = recalculation_of(
         &mut s,
         "shape.gradient",

@@ -1,6 +1,6 @@
 //! `DOCLASTSAVE()` gives the last save time of a drawing, or its creation time when it was never saved,
 //! and **every save of a changed drawing records its time** as the drawing's modified time, in the file and in the drawing
-//! that is open, for every format (the owner's ruling of 2026-12-08); a Save with no change keeps the bytes. The text a function reads is worked
+//! that is open, for every format; a Save with no change keeps the bytes. The text a function reads is worked
 //! out on a drop and after an edit, and an opened file's instance is read through the reader hook. Every input is built in code and
 //! the clock is the test's.
 
@@ -9,9 +9,9 @@ use diacraft_opc::{Limits, Package};
 use diacraft_testkit::package::{MasterSpec, PageSpec, VsdxBuilder, shape, shape_with};
 use serde_json::{Value, json};
 
-use crate::odg_build::{Dir as OdgDir, Drawing, id_of, open_bytes_in, package, part_of, rect};
 use crate::run;
-use crate::stencil_open::{CT_STENCIL, Dir, LOOK, box_cells, ids};
+use crate::stencil::store::stencil_open::{CT_STENCIL, Dir, LOOK, box_cells, ids};
+use crate::support::odg_build::{Dir as OdgDir, Drawing, id_of, open_bytes_in, package, part_of, rect};
 
 /// 2030-04-05 12:00 UTC.
 const NOW: i64 = 1_901_620_800;
@@ -70,7 +70,7 @@ fn move_shape(s: &mut Session, id: u64) {
     run(s, "shape.move", json!({"ids": [id], "dx": 1.0, "dy": 0.0}));
 }
 
-/// `DOCLASTSAVE()` worked out now in the open drawing, as the hour and minute of its day: 1230 is 12:30.
+/// `DOCLASTSAVE()` worked out in the open drawing, as the hour and minute of its day: 1230 is 12:30.
 fn saved_at(s: &mut Session) -> Option<f64> {
     run(s, "sheet.evaluate", json!({"page": 1, "formula": "HOUR(DOCLASTSAVE())*100+MINUTE(DOCLASTSAVE())"}))["value"].as_f64()
 }
@@ -548,7 +548,7 @@ fn named_file() -> Vec<u8> {
 
 #[test]
 fn shapetext_v5_an_opened_file_keeps_the_value_the_file_holds() {
-    // By the owner's ruling of 2026-12-09: `SHAPETEXT` is no call that answers for an instance in an opened file. A cell that calls it and holds no value of its own reads its master's
+    // `SHAPETEXT` is no call that answers for an instance in an opened file. A cell that calls it and holds no value of its own reads its master's
     // cache, whatever the text of the instance is.
     let dir = Dir::new();
     let path = dir.write("named.vsdx", &named_file());

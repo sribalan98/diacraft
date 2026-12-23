@@ -1,27 +1,22 @@
-//! The `UniqueID` of a master DiaCraft makes (`docs/editing-commands.md`).
+//! The `UniqueID` of a master DiaCraft makes (`docs/commands/shapes.md`, "Masters in the drawing").
 //!
-//! **Why it is not the `BaseID`'s text.** The VSDX application keeps only the first three groups of a master's `UniqueID` (it puts a value of its own in the last two when it loads the
-//! file) and keeps `BaseID` as written (a tester's observation, 2026-11-28). A `UniqueID` that differs from another only in its last two groups is then the same master
-//! there: every master of one built-in stencil, and the masters at one place in two DiaCraft drawings, read as one, so a drop from a stencil file of DiaCraft's gave the first master
-//! dropped and a paste between two DiaCraft drawings gave the destination's master. A `UniqueID` told apart by its first group fixed it, a `BaseID` told apart did not.
-//!
-//! **The rule.** A built-in master's `BaseID` is its fixed identity, `{D1AC<series>-0000-4000-8000-<ordinal>}` ([`MasterSpec::guid`]): it names the master across drawings, and a drawing
-//! that holds it is found again by it (`find_same_master`), never by the form of its `UniqueID`. Its `UniqueID` is a GUID of the version 4 form whose bits are a hash
-//! of the master's identity (series and ordinal) and of what the master holds (the stamp of its part as the sheet codec writes it with its cells by name, with no `UniqueID` and the `ID` 1): **the same built-in
-//! master has the same `UniqueID` in every drawing and file, a master that another build made another way has another, and the first three groups differ from every other master's**
-//! (60 bits of a mixed 64-bit hash for each master of a catalogue of a few hundred; a test holds every master DiaCraft can make to it).
+//! A built-in master's `BaseID` is its fixed identity, `{D1AC<series>-0000-4000-8000-<ordinal>}` ([`MasterSpec::guid`]): it names the master across
+//! drawings, and a drawing that holds it is found again by it (`find_same_master`), never by its `UniqueID`. The VSDX application keeps only
+//! the first three groups of a `UniqueID` (it writes its own last two when it loads the file) and keeps `BaseID` as written (a tester's observation),
+//! so masters alike in their first three groups are one master there. A `UniqueID` is therefore a version 4 GUID hashed from the master's identity
+//! and what it holds (`unique_id_for`): the same in every drawing and file, and apart from every other master's in its first three groups.
 
 use diacraft_doc::{Digest, Master};
 use diacraft_sheetxml::model::{MemBlobs, encode_master_by_name, stamp_of_bytes};
 
-use super::MasterSpec;
+use crate::stencil::MasterSpec;
 
 impl MasterSpec {
-    /// The `UniqueID` a drawing of US units gives this master (see the module documentation): the same text in every drawing. A master with a US and a metric size has another in a metric
+    /// The `UniqueID` a drawing of US units gives this master, a hash of its identity and of what it holds: the same text in every drawing. A master with a US and a metric size has another in a metric
     /// drawing, for it holds another size.
     #[cfg(feature = "stencil-tables")]
     pub fn unique_id(&self) -> String {
-        super::build_master_in(self, 1, super::Units::Us).unique_id.as_deref().map(str::to_owned).unwrap_or_default()
+        crate::stencil::build_master_in(self, 1, crate::stencil::Units::Us).unique_id.as_deref().map(str::to_owned).unwrap_or_default()
     }
 }
 
@@ -46,13 +41,16 @@ fn content_stamp(master: &Master) -> Option<u64> {
     Some(stamp_of_bytes(&bytes).0)
 }
 
-/// The `UniqueID` of `master`, which is what `spec` builds (see the module documentation).
+/// The `UniqueID` of `master`, which is what `spec` builds: [`unique_id_for`] of the identity `spec` writes.
 pub(crate) fn unique_id_of(spec: &MasterSpec, master: &Master) -> String {
     let (series, at) = spec.written_identity();
     unique_id_for(series, at, master)
 }
 
-/// The `UniqueID` of `master`, which has the identity `series` and `at` (a master DiaCraft makes without a [`MasterSpec`], as a line-end design's is): the rule is the module's.
+/// The `UniqueID` of `master`, which has the identity `series` and `at` (a master DiaCraft makes without a [`MasterSpec`], as a line-end design's
+/// is): a version 4 GUID ([`guid_text`]) of two mixed hashes of the identity and of the stamp of what the master holds ([`content_stamp`]). So the
+/// same master has the same `UniqueID` in every drawing and file, a master another build made another way has another, and the first three groups, 60
+/// bits of a mixed 64-bit hash, differ from every other master's: a test holds every master DiaCraft can make to it.
 pub(crate) fn unique_id_for(series: u16, at: u16, master: &Master) -> String {
     let content = content_stamp(master).unwrap_or(0);
     let hashed = |domain: &str| Digest::new(domain).bytes(&series.to_le_bytes()).bytes(&at.to_le_bytes()).bytes(&content.to_le_bytes()).finish().0;
@@ -88,8 +86,10 @@ fn guid_groups(hi: u64, lo: u64) -> [u64; 5] {
     [hi >> 32, (hi >> 16) & 0xFFFF, 0x4000 | ((hi & 0xFFFF) >> 4), 0x8000 | ((lo >> 48) & 0x3FFF), lo & 0xFFFF_FFFF_FFFF]
 }
 
-#[cfg(kani)]
-mod kani_proofs;
-
 #[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/stencil/model/unique/tests.rs"]
 mod tests;
+
+#[cfg(kani)]
+#[path = "../../../../../kani-tests/crates/engine/src/stencil/model/unique/kani_proofs.rs"]
+mod kani_proofs;

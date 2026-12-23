@@ -7,9 +7,9 @@ use std::collections::HashSet;
 
 use diacraft_opc::name::{fold, is_rels_part, resolve};
 
-use super::super::held::Book;
-use super::super::{Plan, R, WriteError};
-use crate::data_parts::{connections_type, recordset_type, recordsets_type};
+use crate::parts::data_parts::{connections_type, recordset_type, recordsets_type};
+use crate::write::from_model::held::Book;
+use crate::write::{Plan, R, WriteError};
 
 /// What a save that makes another file says of the list it leaves out.
 const LEFT_OUT: &str = "the data of the file that DiaCraft could not read is not in the new file, which holds the drawing's own data sets: the file it was read from keeps it";
@@ -140,9 +140,9 @@ impl Book<'_> {
         }
         out
     }
+}
+
 /// The two relationship types of a document's data: its list of data sets and its connections.
 fn types() -> [String; 2] {
     [recordsets_type(), connections_type()]
-}
-
 }

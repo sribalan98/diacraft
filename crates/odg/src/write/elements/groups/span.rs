@@ -1,3 +1,8 @@
+//! What the members of a group take up, in the frame their cells are in (the group's own).
+
+use crate::read::Affine;
+use crate::write::elements::groups::Box4;
+
 /// What the members of a group take up, in the frame their cells are in (the group's own).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Span {
@@ -36,3 +41,6 @@ impl Span {
     }
 }
 
+#[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/odg/src/write/elements/groups/span/tests.rs"]
+mod tests;

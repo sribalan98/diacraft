@@ -1,17 +1,13 @@
-//! One bounded scan of a page for a report. The walk ([`walk_page`]) is shared by the run and by the export to a file
-//! (`export.rs`); they differ in what they keep of a match. The nine reports keep a row for each shape of their class, the four
-//! process lists in the order of their Displayed Text ([`matches_by_text`]); Inventory counts the shapes that come from a
-//! master, and DiaCraft's own connectors, by the name of the master and keeps a row for each name (`inventory.rs`).
+//! One bounded scan of a page for a report (`docs/commands/file.md`, "Shape reports"). The walk ([`walk_page`]) is shared by the
+//! run and by the export to a file (`export.rs`), which differ in what they keep of a match: the nine reports a row for each shape
+//! of their class, the four process lists in the order of their Displayed Text ([`matches_by_text`]), and Inventory a row for
+//! each name of a master (`inventory.rs`).
 //!
-//! The walk is the one the page's other readers make (`draw/scan.rs`): depth first in document order, a group before its members, no deeper than
-//! the model allows. It reads **at most [`MAX_REPORT_SHAPES`] shapes** (top-level shapes and members together) and keeps **at most
-//! [`MAX_REPORT_ROWS`] rows** (a process list the first ones by Displayed Text); past either it stops, reports what it has and says so in its notes,
-//! and never walks on. A shape that is a report's own table (`User.DiaCraftReport`) is passed over with its members, so a second run does not report
-//! the first one's table.
-//!
-//! **What a cell holds is plain text** ([`plain`]): the value is data and never markup or a field. A control character, a line or paragraph
-//! separator, the object replacement character and the two non-characters become a blank, and the text is cut at [`MAX_CELL_CHARS`]
-//! characters with an ellipsis.
+//! The walk is the one the page's other readers make (`draw/place/scan.rs`): depth first in document order, a group before its members, no deeper than the
+//! model allows. It reads **at most [`MAX_REPORT_SHAPES`] shapes** (top-level shapes and members together) and keeps **at most [`MAX_REPORT_ROWS`]
+//! rows** (a process list the first ones by Displayed Text); past either it stops, reports what it has, says so in its notes, and never walks on. A
+//! shape that is a report's own table (`User.DiaCraftReport`) is passed over with its members, so a second run does not report the first one's table.
+//! **A cell is plain text** ([`plain`]), cut at [`MAX_CELL_CHARS`] characters with an ellipsis.
 
 use std::sync::Arc;
 
@@ -41,7 +37,7 @@ const TAG_ROW: &str = "PEComponentTag";
 pub struct Scanned {
     /// How many shapes matched, the ones past the row cap counted too.
     pub matched: usize,
-    /// The columns the run shows, in order: the report's ([`columns_of`]).
+    /// The columns the run shows, in order: the report's (`columns_of`).
     pub columns: Vec<Column>,
     /// One row for each match kept, a cell for each column of `columns`, in order (named so that no list of the model is taken for it).
     pub kept: Vec<Vec<String>>,
@@ -120,7 +116,7 @@ pub fn plain(text: &str) -> String {
 }
 
 /// `text` as plain text for a cell of a file: as [`plain`], and **not cut** (the file's writer cuts a field at the length a spreadsheet's cell holds, and counts it).
-pub fn plain_whole(text: &str) -> String {
+pub(crate) fn plain_whole(text: &str) -> String {
     let cleaned: String = text
         .chars()
         .map(|c| if c.is_control() || matches!(c, '\u{2028}' | '\u{2029}' | '\u{fffc}' | '\u{fffe}' | '\u{ffff}') { ' ' } else { c })
@@ -390,10 +386,10 @@ fn by_master(reader: &Reader<'_>, page: u32, top: &ShapeList, report: &Report, r
 }
 
 /// The words a run that matches nothing answers, when the scan read `read` shapes.
-pub fn nothing_matched(report: &Report, read: usize) -> String {
+pub(crate) fn nothing_matched(report: &Report, read: usize) -> String {
     inventory::with_what_it_counts(report, read, format!("No shape on the page matches the report \"{}\", so nothing was placed.", report.name))
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../../unit-tests/crates/engine/src/solutions/report/scan/tests.rs"]
+mod tests;

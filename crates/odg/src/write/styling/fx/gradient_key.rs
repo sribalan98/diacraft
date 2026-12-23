@@ -1,5 +1,15 @@
+//! A gradient of DiaCraft's own: the layout as `FillGradientDir` says it (0 linear, 1 to 7 radial, 8 to 12 rectangular), the angle as `draw:angle` says it (in tenths of a degree, 0 to 3599: counterclockwise from a start at the top, and 0 for a layout that has none), and its stops, from the one at position 0 on, in position order.
+
+use crate::write::styling::fx::LOEXT_URI;
+use crate::write::styling::fx::MOST_STOPS;
+use crate::write::styling::fx::SEP;
+use crate::write::styling::fx::Stop;
+use crate::write::styling::fx::hex6;
+use diacraft_sort::SharedSort as _;
+
 /// The prefix of DiaCraft's own gradient names.
 pub(crate) const GRADIENT_PREFIX: &str = diacraft_doc::OWN_GRADIENT_PREFIX;
+
 /// A gradient of DiaCraft's own: the layout as `FillGradientDir` says it (0 linear, 1 to 7 radial, 8 to 12 rectangular), the angle as `draw:angle` says it (in tenths of a degree, 0 to
 /// 3599: counterclockwise from a start at the top, and 0 for a layout that has none), and its stops, from the one at position 0 on, in position order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -82,6 +92,7 @@ impl GradientKey {
     }
 
     /// Whether the key is a gradient this module writes: a layout ODF has a form for, an angle in range (and none for a layout that has no angle), places that rise from 0 to 1000.
+    pub(super) fn valid(&self) -> bool {
         let n = usize::from(self.n);
         self.layout().is_some()
             && (2..=MOST_STOPS).contains(&n)
@@ -94,6 +105,7 @@ impl GradientKey {
 
     /// The colour DiaCraft's ramp has at the place `at` (thousandths of the way along): the stops' colours blended straight, the first before the first stop and the last after
     /// the last.
+    #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "a blended channel is rounded and clamped to 0 to 255")]
     fn colour_at(&self, at: f64) -> u32 {
         let used = self.used();
         let (Some(first), Some(last)) = (used.first(), used.last()) else { return 0 };
@@ -117,6 +129,11 @@ impl GradientKey {
 
     /// The stops as the file's gradient has them, by the place along the file's own ramp (thousandths, rising): for a layout with no centre the stops themselves; for one with a centre
     /// each stop at [`GradientKey::lo_scale`] times its place, those past the end left out and the colour DiaCraft has where the file's ramp ends put there.
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "the scaled stop place is filtered at most 1000 and clamped to 0 to 1000"
+    )]
     fn ramp(&self) -> Vec<(u32, u32)> {
         let used = self.used();
         let k = self.layout().and_then(|(_, centre)| centre).map_or(1.0, |_| self.lo_scale());
@@ -178,6 +195,8 @@ impl GradientKey {
     }
 }
 
+/// [`GradientKey::lo_scale`] of the layout `dir` (`FillGradientDir`): 2 from a corner, the root of 5/4 over the root of 1/2 from the middle of an edge, and 1 from the centre and for the layouts
+/// with no centre. The reader divides a file's places by the same number (`read/styling/gradient.rs`), so that a gradient it reads is the one this module would write.
 pub(crate) fn lo_scale_of(dir: u8) -> f64 {
     match dir {
         1 | 2 | 6 | 7 | 8 | 9 | 11 | 12 => 2.0,
@@ -205,3 +224,6 @@ fn tenths_text(n: u32) -> String {
     if frac == 0 { int.to_string() } else { format!("{int}.{frac}") }
 }
 
+#[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/odg/src/write/styling/fx/gradient_key/tests.rs"]
+mod tests;

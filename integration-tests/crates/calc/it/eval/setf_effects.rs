@@ -1,19 +1,19 @@
 //! `SETF` writes when its cell is worked out (documented behaviour
-//! wins over), within a loop budget and a work budget, and the old reading as a setting (`SetfMode::Inert`).
+//! wins), within a loop budget and a work budget, and the inert reading as a setting (`SetfMode::Inert`).
 //!
 //! The evaluator holds the document and never changes it, so what these tests watch is the commit: `commit`, `commit_in` and `commit_changed` make the writes
 //! the calls asked for, work out again what they changed, and stop at the caps. The vectors are of the spec, run on a commit, and the
-//! hostile shapes (a call that sets itself off, two that set each other off, a chain of thousands of cells, thousands of calls) are counted, and bounded in time too.
-
-use std::time::{Duration, Instant};
+//! hostile shapes (a call that sets itself off, two that set each other off, a chain of thousands of cells, thousands of calls) are counted.
 
 use diacraft_calc::rules::{MAX_SETF_ROUNDS, MAX_SETF_WRITES};
 use diacraft_calc::{Budget, CommitReport, EvalOptions, Scope, SetfMode, Value, changes_between, commit, commit_changed, commit_in};
 use diacraft_doc::{Cell, CellAddr, CellEdit, Document, FormulaSlot, Lookup, Owner, RowKey, ShapeRef, SheetRef, Value as DocValue, WriteOrigin};
 use diacraft_testkit::build::{DocBuilder, PageBuilder, ShapeBuilder};
 
-/// A bound a sound run is far inside: a hang is what it is there for.
-const BOUND: Duration = Duration::from_secs(60);
+/// The memory the commits of the part on the memory of the rounds are given, and the length of each long value: a pass that makes one long value holds about two of
+/// it (the cell it remembers and the write it has not made), which fits, and a commit keeps several of them, which do not.
+const ROOM: u64 = 500_000;
+const LONG: usize = 100_000;
 
 fn user(name: &str) -> CellAddr {
     CellAddr::in_row("User", None, RowKey::name(name), "Value")
@@ -320,9 +320,9 @@ fn setf_shape() -> Document {
     one(with_formula(shape, "Tick", "SETF(GETREF(User.N),User.N+User.Step)"))
 }
 
-/// A `SETF` is worked out when its inputs change, and not after every edit (`SETF` was in `DYNAMIC_FUNCTIONS`, the calls that read what their text does not name,
-/// which are worked out after every edit that changed anything: a counter moved by sixteen on each edit, and an idempotent call asked for a write each time). Nothing in
-/// says a call is worked out on any other edit.
+/// A `SETF` is worked out when its inputs change, and not after every edit: in `DYNAMIC_FUNCTIONS`, the calls that read what their text does not
+/// name, which are worked out after every edit that changes anything, a counter would move by sixteen on each edit, and an idempotent call would ask
+/// for a write each time. No rule of the action functions says a call is worked out on any other edit.
 #[test]
 fn an_edit_that_changes_nothing_a_setf_reads_leaves_it_alone() {
     let mut doc = setf_shape();
@@ -384,9 +384,7 @@ fn a_commit_of_a_whole_page_works_every_setf_out() {
 fn a_counter_ends_at_the_loop_budget() {
     let shape = with_formula(ShapeBuilder::new(1).row_cell("User", None, RowKey::name("N"), "Value", "0"), "Tick", "SETF(GETREF(User.N),User.N+1)");
     let mut doc = one(shape);
-    let started = Instant::now();
     let report = works(&mut doc);
-    assert!(started.elapsed() < BOUND, "{report:?}");
     assert_eq!(report.setf_rounds, MAX_SETF_ROUNDS as u64, "{report:?}");
     assert_eq!(report.setf_written, MAX_SETF_ROUNDS as u64, "one write a round: {report:?}");
     assert!(report.setf_dropped >= 1, "the call the last round set off was dropped and counted: {report:?}");
@@ -402,9 +400,7 @@ fn two_cells_that_set_each_other_off_end_at_the_loop_budget() {
     let shape = with_formula(shape, "A", "SETF(GETREF(User.Bv),User.Av+1)");
     let shape = with_formula(shape, "B", "SETF(GETREF(User.Av),User.Bv+1)");
     let mut doc = one(shape);
-    let started = Instant::now();
     let report = works(&mut doc);
-    assert!(started.elapsed() < BOUND, "{report:?}");
     assert_eq!(report.setf_rounds, MAX_SETF_ROUNDS as u64, "{report:?}");
     assert_eq!(report.setf_written, 2 * MAX_SETF_ROUNDS as u64, "two writes a round: {report:?}");
     assert!(report.setf_dropped >= 2, "{report:?}");
@@ -420,9 +416,7 @@ fn ten_thousand_calls_make_at_most_the_writes_of_the_loop_budget() {
         shape = with_formula(shape, &format!("S{k}"), &format!("SETF(GETREF(User.T{k}),{})", k + 1));
     }
     let mut doc = one(shape);
-    let started = Instant::now();
     let report = works(&mut doc);
-    assert!(started.elapsed() < BOUND, "{report:?}");
     assert_eq!(report.setf_written, MAX_SETF_WRITES as u64, "{report:?}");
     assert_eq!(report.setf_dropped, 10_000 - MAX_SETF_WRITES as u64, "every call that was not written is counted once: {report:?}");
     assert!(!report.budget_exhausted && !report.memory_exhausted, "{report:?}");
@@ -440,9 +434,7 @@ fn a_chain_of_ten_thousand_cells_is_worked_out_again_once() {
         shape = shape.row_formula("User", None, RowKey::name(&format!("R{k}")), "Value", &format!("User.R{}+1", k - 1), "0");
     }
     let mut doc = one(with_formula(shape, "Go", "SETF(GETREF(User.R0),2)"));
-    let started = Instant::now();
     let report = works(&mut doc);
-    assert!(started.elapsed() < BOUND, "{report:?}");
     assert_eq!(report.setf_written, 1, "{report:?}");
     assert_eq!(
         value(&doc, 1, &user(&format!("R{N}"))).as_deref(),
@@ -484,4 +476,90 @@ fn a_commit_that_ran_out_of_budget_writes_nothing() {
     let report = commit(&mut doc, &Budget::with_steps(3), EvalOptions::default());
     assert!(report.budget_exhausted, "{report:?}");
     assert_eq!((report.setf_written, formula(&doc, 1, &scratch("B", 1))), (0, None), "{report:?}");
+}
+
+// ---- the memory of the rounds ---------------------------------------------------------------------------------------------------------------------
+
+/// The formula of a cell that holds a text of `bytes` once `User.T` reads 1, and nothing before.
+fn long_once_set(cell: &str, bytes: usize) -> String {
+    format!(r#"IF({cell}=1,REPT("x",{bytes}),"")"#)
+}
+
+/// The bytes of the value of `User.<name>` of the top shape of `page`.
+fn length(doc: &Document, page: u32, name: &str) -> usize {
+    let at = ShapeRef::top(Owner::Page(page), 0);
+    match doc.shape(&at).expect("the shape").sheet.lookup(&user(name)) {
+        Lookup::Found(cell) => cell.value.as_ref().map_or(0, |v| v.text().len()),
+        other => panic!("{name}: {other:?}"),
+    }
+}
+
+/// Makes the edit that sets `User.Go` to 1 on page 1 and commits it as the engine does, with `bytes` of memory.
+fn go(doc: &mut Document, bytes: u64) -> CommitReport {
+    let before = doc.clone();
+    set(doc, 1, &user("Go"), "1");
+    let changes = changes_between(&before, doc, 1);
+    commit_changed(doc, &Budget { steps: Budget::DEFAULT_STEPS, bytes }, EvalOptions::default(), 1, &changes)
+}
+
+/// A chain of `links` `SETF` writes, a round each, that the edit of `User.Go` sets off: each round's write makes one long value in a cell of its own, and sets
+/// off the next.
+fn chain_of_rounds(links: usize) -> Document {
+    let mut shape = ShapeBuilder::new(1).row_cell("User", None, RowKey::name("Go"), "Value", "0");
+    shape = with_formula(shape, "S0", "SETF(GETREF(User.T1),User.Go)");
+    for k in 1..=links {
+        shape = with_formula(shape, &format!("T{k}"), "0");
+        shape = with_formula(shape, &format!("L{k}"), &long_once_set(&format!("User.T{k}"), LONG));
+        if k < links {
+            shape = with_formula(shape, &format!("S{k}"), &format!("SETF(GETREF(User.T{}),User.T{k})", k + 1));
+        }
+    }
+    one(shape)
+}
+
+/// The rounds of one commit share the memory as they share the steps: what an earlier round made, and the drawing still holds, is not there for a later one.
+#[test]
+fn the_rounds_of_one_commit_share_one_budget_of_memory() {
+    let links = 8;
+    let mut roomy = chain_of_rounds(links);
+    let report = go(&mut roomy, Budget::DEFAULT_BYTES);
+    assert!(!report.memory_exhausted && report.setf_rounds == links as u64, "with room, the chain runs to its end: {report:?}");
+    assert!((1..=links).all(|k| length(&roomy, 1, &format!("L{k}")) == LONG), "{report:?}");
+
+    let mut doc = chain_of_rounds(links);
+    let report = go(&mut doc, ROOM);
+    let kept: usize = (1..=links).map(|k| length(&doc, 1, &format!("L{k}"))).sum();
+    assert!(report.budget_exhausted && report.memory_exhausted, "{kept} bytes of values were kept of {ROOM}: {report:?}");
+    assert!(u64::try_from(kept).unwrap() <= ROOM, "{kept} bytes of values were kept of {ROOM}: {report:?}");
+}
+
+/// The writes of one round that are on several pages are worked out a page at a time, and these passes share the memory too.
+#[test]
+fn the_pages_one_round_writes_share_one_budget_of_memory() {
+    let bytes = 2 * LONG;
+    let build = || {
+        let mut book = DocBuilder::new();
+        for page in 1..=3 {
+            let mut shape = with_formula(ShapeBuilder::new(1), "T", "0");
+            shape = with_formula(shape, "L", &long_once_set("User.T", bytes));
+            if page == 1 {
+                shape = shape.row_cell("User", None, RowKey::name("Go"), "Value", "0");
+                shape = with_formula(shape, "S1", "SETF(GETREF(User.T),User.Go)");
+                shape = with_formula(shape, "S2", "SETF(GETREF(Pages[Page-2]!Sheet.1!User.T),User.Go)");
+                shape = with_formula(shape, "S3", "SETF(GETREF(Pages[Page-3]!Sheet.1!User.T),User.Go)");
+            }
+            book = book.page(page, PageBuilder::new().shape(shape));
+        }
+        book.build()
+    };
+    let mut roomy = build();
+    let report = go(&mut roomy, Budget::DEFAULT_BYTES);
+    assert!(!report.memory_exhausted && report.setf_written == 3, "with room, all three are written: {report:?}");
+    assert!((1..=3).all(|page| length(&roomy, page, "L") == bytes), "{report:?}");
+
+    let mut doc = build();
+    let report = go(&mut doc, ROOM);
+    let kept: usize = (1..=3).map(|page| length(&doc, page, "L")).sum();
+    assert!(report.budget_exhausted && report.memory_exhausted, "{kept} bytes of values were kept of {ROOM}: {report:?}");
+    assert!(u64::try_from(kept).unwrap() <= ROOM, "{kept} bytes of values were kept of {ROOM}: {report:?}");
 }

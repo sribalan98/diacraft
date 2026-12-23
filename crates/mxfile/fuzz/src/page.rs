@@ -1,19 +1,10 @@
-//! The law of the fuzz target `mxfile_page`: bytes become a recipe of cells, with styles, geometry, parents, layers and flags the fuzzer chooses, written as a plain page
-//! or as a compressed one by the editor's own steps, and the reader that makes the model of it is held to its contract, so that the fuzzer reaches the mapping and not only the
-//! file.
+//! The law of the fuzz target `mxfile_page`: bytes become a recipe of cells, written as a plain page or as a compressed one by the editor's own steps, and the reader that makes the model of it is held to its contract, so that the fuzzer reaches the mapping and not only the file.
 //!
-//! **The input.** The first byte picks what the rest is: 0, the bytes as what stands inside the `root` of a plain page; 1, a recipe (six bytes make a cell: a style out of a pool of
-//! pieces that includes every shape of the table and the bad numbers, its parent out of the cells before and after it and the layers, a box out of a pool of numbers that includes the
-//! hostile ones, and flags: a connector, a cell that is neither vertex nor edge, a relative geometry, hidden, collapsed with an alternate box, a label; a connector, one cell in seven, names a source and a target among the cells, a cell that is none or itself, and may have a waypoint); 2, the same recipe in a
-//! compressed page; 3, the recipe in a page whose settings (its size, its scale, its colour and its shadow) the bytes choose; 4, an inline stencil, encoded as the
-//! editor encodes it and drawn by four cells (turned, in a mirrored group, with points of its own, and at the end of a connector): the second byte even, the rest as the stencil's XML as
-//! it is; odd, a recipe of figures, paints and rows out of pools of elements and numbers that include the bad ones.
-//!
-//! **The properties.** The reader never panics and never hangs; the work it counts never passes the budget whether it reads or refuses; what it gives is the same the second time and the
-//! same compressed as plain when both fit their limits. Only a resource refusal is allowed for either encoding of a generated pair. A refusal is one of the classes a page can be
-//! refused with; the drawing it gives holds the model's caps; every shape's `ID` is its own on its page and
-//! every number a cell holds is a number the model can hold; the sizes of the page are finite and above 0; no text a cell holds has a character that XML cannot; the model's bytes are
-//! within the budget and its work counted; and the groups nest within the model's depth.
+//! **The properties.** The reader never panics and never hangs; the work it counts never passes the budget, whether it reads or refuses; it gives the same
+//! twice, and the same compressed as plain when both fit their limits, where only a resource refusal is allowed for either encoding of a pair. A refusal is one
+//! of the classes a page can be refused with; the drawing holds the model's caps; every shape's `ID` is its own on its page and every number a cell holds is one
+//! the model can hold; the page's sizes are finite and above 0; no text holds a character XML cannot; the model's bytes are within the budget and its work
+//! counted; and the groups nest within the model's depth.
 
 use diacraft_doc::{Document, Shape, Value};
 use diacraft_mxfile::{Limits, ReadWork, read_counted};
@@ -53,7 +44,7 @@ const STYLES: [&str; 36] = [
     "edgeStyle=elbowEdgeStyle;elbow=vertical;curved=1;endArrow=diamond;endFill=1;startArrow=ERmany;",
     "edgeStyle=loopEdgeStyle;rounded=0;arcSize=1e9;jumpStyle=arc;",
     "exitX=0.5;exitY=0;exitPerimeter=0;exitDx=1e9;entryX=nan;entryY=-1;entryDx=-5;",
-    "portConstraint=eastwest;sourcePortConstraint=north;targetPortConstraint=northsoutheastwest;",
+    "portConstraint=eastwest;sourcePortConstraint=north;targetPortConstraint=northsoutheastwest;portConstraintRotation=1;routingCenterX=-0.5;routingCenterY=0.5;",
     "points=[[0,0],[1,1,0,5,5],[nan,2]];connectable=1;edgeStyle=entityRelationEdgeStyle;",
     "points=[];endArrow=banana;endSize=1e9;strokeWidth=-5;startArrow=cross;",
     "curved=1;strokeColor=none;dashed=1;labelBackgroundColor=default;defaultLabelBackgroundColor=page;inheritText=1;",
@@ -98,7 +89,10 @@ fn parent_of(pick: u8, i: usize, count: usize) -> String {
     }
 }
 
-/// The cells a recipe of `bytes` makes: six bytes a cell, at most 200 of them.
+/// The cells a recipe of `bytes` makes: six bytes a cell, at most 200 of them. A cell's bytes choose a style out of a pool that includes every shape of the
+/// table and the bad numbers, its parent out of the cells before and after it and the layers, a box out of a pool of numbers that includes the hostile ones,
+/// and flags: a connector, a cell that is neither vertex nor edge, a relative geometry, hidden, collapsed with an alternate box, a label. A connector, one
+/// cell in seven, names a source and a target among the cells (or a cell that is none, or itself), and may have a waypoint.
 fn recipe(bytes: &[u8]) -> String {
     let mut out = String::from("<mxCell id=\"L2\" value=\"Notes\" parent=\"0\"/>");
     let count = bytes.len() / 6;
@@ -440,6 +434,7 @@ fn whole(bytes: &[u8], limits: &Limits) {
 }
 
 /// The page the recipe of `bytes` makes (the plain page of mode 1, whose first byte is the mode's own and not a cell's): for the tests that check the recipe reaches the mapping.
+#[cfg(test)]
 pub fn recipe_page(bytes: &[u8]) -> String {
     page_of(&recipe(bytes), 0)
 }
@@ -572,7 +567,11 @@ pub fn stencil_page(xml: &str, s: u8) -> String {
     page_of(&cells, 0)
 }
 
-/// The contract of the reader of the model on `data`; panics when it breaks it.
+/// The contract of the reader of the model on `data`; panics when it breaks it. The first byte picks what the rest is: 0, the bytes as what stands inside the
+/// `root` of a plain page; 1, a recipe ([`recipe`]); 2, the same recipe in a compressed page; 3, the recipe in a page whose settings (its size, its scale, its
+/// colour and its shadow) the bytes choose; 4, an inline stencil, encoded as the editor encodes it and drawn by four cells (turned, in a mirrored group, with
+/// points of its own, and at the end of a connector): with the second byte even, the rest as the stencil's XML as it is; odd, a recipe of figures, paints and
+/// rows out of pools of elements and numbers that include the bad ones ([`stencil_recipe`]).
 pub fn check(data: &[u8]) {
     let (mode, body) = data.split_first().map_or((0, &[][..]), |(m, b)| (*m, b));
     let (s, rest) = body.split_first().map_or((0, &[][..]), |(s, r)| (*s, r));
@@ -598,5 +597,5 @@ pub fn check(data: &[u8]) {
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "page/tests.rs"]
+mod tests;

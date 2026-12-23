@@ -214,8 +214,8 @@ fn non_finite_numbers_pass_through() {
     assert!(Quantity::from_value(f64::INFINITY, Unit::Foot).stored.is_infinite());
 }
 
-/// A conversion does not overflow when the true value fits. `to_internal` and `from_internal` used to multiply by the numerator
-/// before they divided by the denominator, so a number a factor below `f64::MAX` came out as infinity in the middle of the sum. The
+/// A conversion does not overflow when the true value fits. A product by the numerator before the division by
+/// the denominator would make a number a factor below `f64::MAX` an infinity in the middle of the sum. The
 /// expected values are the exact products, worked out outside (the rational product, rounded once).
 #[test]
 fn a_conversion_whose_true_value_fits_does_not_overflow() {

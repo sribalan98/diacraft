@@ -1,48 +1,39 @@
 //! The sketch generator: a pure function from a path in a shape's own
 //! frame to a wobbled path and the number of points it moved.
 //!
-//! The wobble is made **in the shape's frame**, before zoom, page transform or any output's units, and from the cells, the seed and the
-//! path alone, so the window at any zoom, every export and every thread count draw the same curves. No clock, thread or
-//! machine takes part. Nothing here reads a cell or draws: the frame clamps the cells ([`Cells::clamped`]), picks the seed
-//! ([`seed_for`]) and hands over the two paths (`Frame::sketch_of` in `effects.rs`).
-//!
-//! **What is sketched.** Each element of the path is a segment: a line, a curve, and the line that closes a subpath when it
-//! has one to draw. Segments are numbered from 0 in path order. A segment gets `n` points (`SketchAmount`) at even steps along its length;
-//! each moves along the segment's left normal by a random share of the change times the step; the segment is then drawn as a uniform
-//! Catmull-Rom curve through its start, the moved points and its end. The ends never move and leave the way the true segment does, so a
-//! corner keeps its place and its angle.
-//!
-//! **Left as it is,** and given no points: a segment shorter than [`MIN_SEGMENT_IN`] on paper, one of no length or of a length that is
-//! not a finite number, and every segment of a path whose amount or change is 0.
-//!
-//! **Caps.** A shape moves at most [`MAX_POINTS`] points, stroke path and fill outline together: a path that needs more than
-//! what is left is refused ([`TooManyPoints`]) before any point is made, and counting stops at the first segment over.
+//! The wobble is made in the shape's frame, before zoom, page transform or any output's units, and from the cells, the seed and the path
+//! alone, so the window at any zoom, every export and every thread count draw the same curves. No clock, thread or machine takes
+//! part. Nothing here reads a cell or draws: the frame clamps the cells ([`Cells::clamped`]), picks the seed ([`seed_for`]) and hands over
+//! the two paths (`Frame::sketch_of` in `effects.rs`). Gives the points and the curve through them, and the segments left
+//! as they are; a segment under [`MIN_SEGMENT_IN`] on paper, and every segment of a path whose amount or change is 0, get no points. A shape
+//! moves at most [`MAX_POINTS`], stroke and fill outline together: a path that needs more than is left is refused ([`TooManyPoints`]) before
+//! any point is made.
+
+mod cells;
+mod channel;
+mod measured;
+
+pub(crate) use cells::Cells;
+pub(crate) use channel::Channel;
+use measured::Measured;
 
 use diacraft_doc::splitmix64;
-use kurbo::{BezPath, CubicBez, ParamCurve, ParamCurveArclen, ParamCurveDeriv, PathEl, Point, Vec2};
+use kurbo::{BezPath, CubicBez, ParamCurveArclen, PathEl, Point, Vec2};
 
 /// Most points a sketch moves in one shape.
 pub(crate) const MAX_POINTS: usize = 2_000;
 /// A segment shorter than this on paper, in inches, gets no points.
 pub(crate) const MIN_SEGMENT_IN: f64 = 0.05;
+
 /// How precisely a curve is measured, as a share of its control polygon's length. Relative, so that a drawing of huge or tiny
 /// coordinates is measured in the same number of steps as any other.
 const ARC_ACCURACY: f64 = 1.0e-9;
-
-    /// `SketchSeed`: its whole part, modulo 65,536. [`seed_for`] says what the generator takes.
-    fn number(self) -> u64 {
-        match self {
-            Channel::Stroke => 0,
-            Channel::Fill => 1,
-        }
-    }
-}
 
 /// What wobbles one shape.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Sketcher {
     pub cells: Cells,
-    /// E of ([`seed_for`]).
+    /// The seed, which the method calls E ([`seed_for`]).
     pub seed: u32,
     /// Paper inches in one unit of the shape's frame (the page's scale): only the shortest segments are judged by it.
     pub paper_per_unit: f64,
@@ -68,8 +59,6 @@ struct Segment {
     closing: bool,
 }
 
-/// A segment measured and found long enough to sketch.
-enum Measured {
 impl Sketcher {
     fn change(&self, channel: Channel) -> f64 {
         match channel {
@@ -113,7 +102,8 @@ impl Sketcher {
     ///
     /// # Errors
     ///
-    /// [`TooManyPoints`] when that is more than `allowed`: what the shape has left of [`MAX_POINTS`].
+    /// [`TooManyPoints`] when that is more than `allowed`: what the shape has left of [`MAX_POINTS`]. Counting stops at the first segment
+    /// over.
     pub(crate) fn count_points(&self, path: &BezPath, channel: Channel, allowed: usize) -> Result<usize, TooManyPoints> {
         if !self.moves(channel) {
             return Ok(0);
@@ -193,8 +183,6 @@ impl Sketcher {
     }
 }
 
-    fn at(&self, along: f64) -> (Point, Vec2) {
-    fn end_tangents(&self) -> (Vec2, Vec2) {
 /// The seed E the generator takes (Seed): `SketchSeed` mixed with the shape's ID, whoever holds the cell (the shape itself, its
 /// master, a style or the default). So equal shapes that take one seed from a style or hold the same one themselves, and a copy and its
 /// source, which keeps the seed and takes a new ID, each wobble their own way. No cell is written: only the drawing reads the mix.
@@ -241,9 +229,10 @@ fn walk(path: &BezPath) -> impl Iterator<Item = (PathEl, Option<Segment>)> + '_ 
     })
 }
 
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/render/src/painting/effects/sketch/tests.rs"]
+mod tests;
 
 #[cfg(kani)]
+#[path = "../../../../../kani-tests/crates/render/src/painting/effects/sketch/kani_proofs.rs"]
 mod kani_proofs;
-
-#[cfg(test)]
-mod tests;

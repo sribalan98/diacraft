@@ -1,0 +1,5 @@
+# The Markdown pages the docs style check only warns about. Every other page fails `cargo xtask docs` on a finding.
+#
+# One row on each line: a page's path from the root, or a folder ending in `/`, then a tab and the reason. A folder row covers
+# every page below it but a README.md. A row with no finding left is an error, so the list only shrinks.
+docs/stencils.md	Generated page: its words come from the stencil generator.

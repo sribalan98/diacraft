@@ -2,6 +2,11 @@ use serde_json::{Value, json};
 
 use super::*;
 use crate::Session;
+
+fn run(s: &mut Session, command: &str, params: Value) -> Value {
+    s.execute(command, &params).unwrap_or_else(|e| panic!("{command} {params}: {e}"))
+}
+
 /// A metric page, at `drawing` millimetres to a paper millimetre.
 fn page(drawing: f64) -> (Session, u32) {
     let mut s = Session::new();

@@ -1,3 +1,15 @@
+//! A connection to a running DiaCraft app's control channel (`docs/control-protocol.md`).
+
+use std::io::BufReader;
+use std::net::{TcpStream, ToSocketAddrs};
+
+use diacraft_engine::shown;
+use serde_json::{Value, json};
+
+use super::conn::Conn;
+use super::deadline::Deadline;
+use super::{ClientConfig, Clock, ConnectError, MOST_NAME};
+
 /// The longest request line the app reads (4 MiB, `docs/control-protocol.md`). A longer one is refused by the app,
 /// which then closes the connection, so it is not sent.
 const MAX_REQUEST_BYTES: usize = 4 * 1024 * 1024;
@@ -14,9 +26,12 @@ const MOST_ADDRESSES: usize = 8;
 /// still open and, if not, opens another and checks again who answers. Calls are one at a time: a request is sent,
 /// and its answer read, before the next.
 pub struct ControlClient {
+    pub(super) addr: String,
     config: ClientConfig,
     conn: Option<Conn>,
     next_id: u64,
+    /// The time its deadlines are read from: `Instant::now` in every program.
+    clock: Clock,
 }
 
 impl ControlClient {
@@ -27,6 +42,14 @@ impl ControlClient {
 
     /// Connects to `addr` with these limits. Fails with [`ConnectError::NotDiacraft`] when another program answers.
     pub fn connect_with(addr: &str, config: ClientConfig) -> Result<ControlClient, ConnectError> {
+        ControlClient::connect_clocked(addr, config, Clock::default())
+    }
+
+    /// [`ControlClient::connect_with`], with the time of the deadlines read from `clock`: the real time in every program.
+    pub(crate) fn connect_clocked(addr: &str, config: ClientConfig, clock: Clock) -> Result<ControlClient, ConnectError> {
+        let conn = open(addr, &config, &clock)?;
+        // Request 1 was the question who answers.
+        Ok(ControlClient { addr: addr.to_owned(), config, conn: Some(conn), next_id: 2, clock })
     }
 
     /// The address it was given.
@@ -103,6 +126,7 @@ impl ControlClient {
             return Ok(());
         }
         self.conn = None;
+        self.conn = Some(open(&self.addr, &self.config, &self.clock)?);
         // Said out loud, because a quiet reconnect would hide a restart: the app that answers may be a new one with another
         // document, where the page a command names by its id is not the page the earlier commands meant.
         log::warn!(
@@ -124,6 +148,7 @@ fn error_text(reply: &Value) -> String {
 }
 
 /// Opens a connection to `addr` and checks that DiaCraft is on the other end.
+fn open(addr: &str, config: &ClientConfig, clock: &Clock) -> Result<Conn, ConnectError> {
     let refused = |why: String| ConnectError::Refused(format!("{why} (at {})", shown(addr, MOST_NAME)));
     let candidates = addr.to_socket_addrs().map_err(|e| refused(format!("the address does not resolve: {e}")))?;
     let mut last = "the address names no host".to_owned();
@@ -141,6 +166,7 @@ fn error_text(reply: &Value) -> String {
     // A request is one small line: send it at once. A stream that cannot be tuned still works.
     let _ = stream.set_nodelay(true);
     let writer = stream.try_clone().map_err(|e| refused(e.to_string()))?;
+    let mut conn = Conn { reader: BufReader::new(Deadline { stream, until: clock.now(), clock: clock.clone() }), writer };
     let question = format!("{}\n", json!({"id": 1, "method": "ui.inspect", "params": {}}));
     let reply =
         conn.roundtrip(question.as_bytes(), config.probe, config.max_reply).map_err(|e| refused(format!("it did not answer who it is: {e}")))?;
@@ -159,6 +185,7 @@ fn error_text(reply: &Value) -> String {
         _ => Err(ConnectError::NotDiacraft { app: "unknown".to_owned() }),
     }
 }
+
 /// The request line for `method`, without its newline: `{"id", "method", "params"}`. The params are written from the
 /// reference, not copied into a new value first: they may be megabytes.
 fn encode_request(id: u64, method: &str, params: &Value) -> serde_json::Result<Vec<u8>> {

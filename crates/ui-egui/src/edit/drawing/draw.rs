@@ -1,40 +1,24 @@
 //! The drawing tools in the window: Rectangle, Ellipse, Line, Freeform, Arc and Pencil (Home, Tools, Drawing Tools).
 //!
-//! **A tool is a mode**: chosen from the menu or by its key (Ctrl+8 Rectangle, Ctrl+9 Ellipse, Ctrl+6 Line, Ctrl+5 Freeform, Ctrl+7 Arc, Ctrl+4 Pencil), it stays on until the Pointer Tool
-//! or Escape. **One press and release is one command**, `shape.draw` (`docs/editing-commands.md`, "The drawing tools"): the pointer's points go to the engine, which makes the shape or
-//! carries a path on, as one undo step, and the new shape is selected. Nothing is sent while the button is down; Escape in the middle drops the stroke.
-//!
-//! **The preview is the engine's.** While the button is down the window asks `diacraft_engine::draw::pen::outline` what the release would make, from the same points and settings it
-//! will send, so the outline painted is the shape drawn (a stroke too long to fit at every frame is shown as the stroke itself, and fitted on release). **What a drag reads:**
-//!
-//! * Rectangle, Ellipse, Line and Arc read the press and the pointer: the start is on the grid, the guides and the extension lines of the shapes the pointer came near (`extend.rs`)
-//!   as the engine's snap says (`land_tool`), and so is the end unless Shift is held (Shift makes a square, a circle or a segment at a step of 45 degrees, which the grid would undo).
-//! * Pencil and Freeform read the whole stroke: every place the pointer went through in the frame, at least two screen points from the one before it, at most
-//!   [`MOST_POINTS`] of them. The tolerance of the fit is [`TOLERANCE_POINTS`] screen points, and the Freeform's smoothing is the window's setting (`window.freeformSmoothing`).
-//!
-//! **The ends of a line are glued as it is drawn**: with every tool but the Rectangle and the Ellipse, a press or a release on a
-//! connection point puts that end on the point, lights it, and names it to `shape.draw` as `begin` or `end`. An end comes to a point as a connector's does (`land_end`: not with Glue off),
-//! and only to a point: away from every point the drag is as without this. **With Alt held every pull is off, and an end is glued only where it is on a point** (within the reach that hits a
-//! line, `point_under`): near a point and not on it, the end stays where the pointer put it. An end that Shift holds is not glued, nor is an end of a stroke that goes on from a
-//! path, closes or has two or more segments.
-//!
-//! **A path goes on** ("drawing the next segment from that vertex joins them"): with Line, Arc, Freeform or Pencil on and **one shape selected whose open path the engine can
-//! carry on** (`pen::continuable`), a press within reach of its end vertex goes on from it, and a stroke let go within reach of its first vertex closes it and it takes the fill. **The
-//! Pencil goes on from the first vertex of a drawn line too**: the new segment comes before the line and a stroke let go over the line's end closes it; a path of two or
-//! more segments keeps its first vertex to edit (`points.rs`). A new shape is selected when it is drawn, so the next stroke from its end joins it. The two ends of such a path are marked
-//! while one of these tools is on.
+//! The rules are `docs/commands/draw.md`, "The drawing tools in the window": a tool is a mode that stays on until the Pointer Tool or
+//! Escape, and **one press and release is one `shape.draw`**, one undo step, with nothing sent while the button is down. **The preview is
+//! the engine's** (`diacraft_engine::draw::pen::outline`, from the points and settings the release will send). Rectangle, Ellipse, Line and
+//! Arc snap the press, and the end unless Shift is held (`land_tool`); Pencil and Freeform read the whole stroke, at most [`MOST_POINTS`].
+//! **The ends of a line are glued as it is drawn** (`land_end`, and under Alt only on a point, `point_under`), and **a
+//! path goes on** from the end vertex of the one shape selected that the engine can carry on (`pen::continuable`), or with the Pencil
+//! from the first vertex of a drawn line; a path of two or more segments keeps its first vertex to edit (`points.rs`).
 
 use diacraft_engine::draw::pen::{self, Settings, Tool as PenTool, Vertices};
 use egui::epaint::PathShape;
 use egui::{Painter, Pos2, Shape, Stroke};
 use serde_json::{Value, json};
 
-use super::geom::{self, P};
-use super::gesture::{Gesture, Landing, Mode, Target};
-use super::snapping::Mark;
-use super::{Cx, HANDLE_REACH, Tool, inch};
 use crate::app::DiacraftApp;
-use crate::theme::Tokens;
+use crate::edit::drags::gesture::{Gesture, Landing, Mode, Target};
+use crate::edit::drags::snapping::Mark;
+use crate::edit::geom::{self, P};
+use crate::edit::{Cx, HANDLE_REACH, Tool, inch};
+use crate::window::theme::Tokens;
 
 /// The least a point of a stroke is from the one before it, in screen points.
 const POINT_GAP: f32 = 2.0;
@@ -53,14 +37,14 @@ const VERTEX_RADIUS: f32 = 4.0;
 
 /// The vertex of a path a stroke goes on from.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) enum Go {
+pub(in crate::edit) enum Go {
     End,
     Start,
 }
 
 /// What a press that goes on from a path carries on.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) struct Onto {
+pub(in crate::edit) struct Onto {
     /// The shape whose path goes on.
     pub id: u32,
     /// Where its path ends and began, in paper inches.
@@ -94,7 +78,6 @@ impl Onto {
 }
 
 impl DiacraftApp {
-
     /// The tool the own part of the Drawing Tools split button shows and runs, Home's and Developer's alike (ribbon map R255): the drawing tool used
     /// last in this window, however it was chosen (the menu, its key, the own part, a program), and Rectangle before any. It is the window's, not the drawing's: no cell
     /// holds it and choosing a tool takes no undo step.
@@ -109,7 +92,7 @@ impl DiacraftApp {
 
     /// The one selected shape a stroke with `tool` goes on from when it is pressed at `p`: its path is open and the press is on its end vertex, or, with the Pencil, on the first vertex of
     /// a drawn line.
-    pub(super) fn onto_at(&self, cx: &Cx, p: P, tool: PenTool) -> Option<Onto> {
+    pub(in crate::edit) fn onto_at(&self, cx: &Cx, p: P, tool: PenTool) -> Option<Onto> {
         if !tool.goes_on() || self.ui.edit.selection_page != Some(cx.page) {
             return None;
         }
@@ -125,26 +108,26 @@ impl DiacraftApp {
     }
 
     /// The press of a drawing tool: the stroke begins here, or on the vertex of the path it goes on from.
-    pub(super) fn press_with_draw(&self, cx: &Cx, p: P, tool: PenTool) -> Mode {
+    pub(in crate::edit) fn press_with_draw(&self, cx: &Cx, p: P, tool: PenTool) -> Mode {
         let onto = self.onto_at(cx, p, tool);
         let first = onto.map_or(p, |o| o.begin_and_close().0);
         Mode::Draw { tool, stroke: vec![first], onto }
     }
 
     /// The pointer moved with a drawing tool down: the places it went through since the last frame, and where it is now, join the stroke.
-    pub(super) fn draw_follow(&mut self, cx: &Cx, now: P) {
+    pub(in crate::edit) fn draw_follow(&mut self, cx: &Cx, now: P) {
         let trail = std::mem::take(&mut self.ui.edit.trail);
         let gap = cx.reach(POINT_GAP);
         let Some(Mode::Draw { tool, stroke, .. }) = self.ui.edit.gesture.as_mut().map(|g| &mut g.mode) else { return };
         if reads_the_stroke(*tool) {
             for at in trail {
-                push_point(stroke, cx.page_at(at), gap);
+                geom::push_point(stroke, cx.page_at(at), gap, MOST_POINTS);
             }
             // The pointer ends the stroke where it is: a place a hair from the last is the last place moved.
             let held = stroke.len() > 1 && stroke.last().is_some_and(|last| geom::distance(*last, now) < gap);
             match stroke.last_mut() {
                 Some(last) if held => *last = now,
-                _ => push_point(stroke, now, 0.0),
+                _ => geom::push_point(stroke, now, 0.0, MOST_POINTS),
             }
         } else {
             stroke.truncate(1);
@@ -155,7 +138,7 @@ impl DiacraftApp {
     /// Where the drag `g` with a drawing tool lands. The Rectangle, Ellipse, Line and Arc tools read two places: the start where the engine's snap puts one (the vertex a path goes
     /// on from is not moved), and the end too unless Shift holds it to a square, a circle or a step of 45 degrees, which the grid would undo. For every tool that draws a line, an
     /// end that comes to a connection point goes onto it instead, and is kept as the glue the release may ask for.
-    pub(super) fn land_draw(&mut self, cx: &Cx, g: &Gesture, (tool, stroke, onto): (PenTool, &[P], Option<Onto>), out: &mut Landing) {
+    pub(in crate::edit) fn land_draw(&mut self, cx: &Cx, g: &Gesture, (tool, stroke, onto): (PenTool, &[P], Option<Onto>), out: &mut Landing) {
         let start = stroke.first().copied().unwrap_or(g.origin);
         let mut marks = Vec::new();
         if glues(tool) && onto.is_none() {
@@ -177,7 +160,7 @@ impl DiacraftApp {
                 None if g.shift || g.alt => g.now,
                 None => self.land_tool(cx, g.now, false, &mut marks),
             };
-            out.on_tangent = glues(tool) && super::extend::on_tangent(marks.get(of_start..).unwrap_or_default());
+            out.on_tangent = glues(tool) && crate::edit::drags::extend::on_tangent(marks.get(of_start..).unwrap_or_default());
             out.corners = Some((first, second));
         } else if !g.shift && onto.is_none() {
             // The ends of a stroke go to an extension line when they come to no connection point.
@@ -245,7 +228,7 @@ impl DiacraftApp {
     }
 
     /// The button came up on a drawing tool's press: one `shape.draw`, and the shape it drew is selected. A press and release that did not move draws nothing.
-    pub(super) fn finish_draw(&mut self, cx: &Cx, gesture: &Gesture) {
+    pub(in crate::edit) fn finish_draw(&mut self, cx: &Cx, gesture: &Gesture) {
         let Mode::Draw { tool, onto, .. } = &gesture.mode else { return };
         let Some(plan) = self.plan_of(cx, gesture, true) else { return };
         let points: Vec<Value> = plan.points.iter().map(|p| json!([inch(p.0), inch(p.1)])).collect();
@@ -294,7 +277,7 @@ impl DiacraftApp {
     }
 
     /// Paints what the drag with a drawing tool would make: the outline the engine says (filled lightly when it closes), the snap's marks, and the vertex it is carried on from.
-    pub(super) fn paint_draw(&self, painter: &Painter, t: &Tokens, cx: &Cx, gesture: &Gesture) {
+    pub(in crate::edit) fn paint_draw(&self, painter: &Painter, t: &Tokens, cx: &Cx, gesture: &Gesture) {
         if !gesture.active {
             return;
         }
@@ -316,9 +299,9 @@ impl DiacraftApp {
             let colour = if gesture.landing.on_tangent { t.compare_removed } else { t.edit_line };
             painter.add(Shape::line(line, Stroke::new(1.75, colour)));
         }
-        super::paint::paint_marks(painter, t, cx, &gesture.landing.marks);
+        crate::edit::overlay::paint::paint_marks(painter, t, cx, &gesture.landing.marks);
         for at in plan.glue.into_iter().filter_map(point_of) {
-            super::paint::paint_lit_point(painter, t, cx.screen_at(at));
+            crate::edit::overlay::paint::paint_lit_point(painter, t, cx.screen_at(at));
         }
         if let Some(onto) = onto {
             self.paint_vertices(painter, t, cx, onto.marked(), plan.close);
@@ -326,7 +309,7 @@ impl DiacraftApp {
     }
 
     /// The two ends of an open path: a filled mark at the end the next stroke goes on from, and a ring at the start, lit while a stroke would close the path.
-    pub(super) fn paint_vertices(&self, painter: &Painter, t: &Tokens, cx: &Cx, v: Vertices, closing: bool) {
+    pub(in crate::edit) fn paint_vertices(&self, painter: &Painter, t: &Tokens, cx: &Cx, v: Vertices, closing: bool) {
         let (end, start) = (cx.screen_at(v.end), cx.screen_at(v.start));
         painter.circle(end, VERTEX_RADIUS, t.edit_line, Stroke::new(1.5, t.handle_fill));
         let (fill, ring) = if closing { (t.glue_halo, t.glue_on) } else { (t.handle_fill, t.edit_line) };
@@ -335,7 +318,7 @@ impl DiacraftApp {
 
     /// The vertices of the one selected shape while a tool that goes on from a path is on and no stroke is down: they say where a press goes on, as the reference app's "each segment's
     /// end shows a vertex".
-    pub(super) fn paint_selected_vertices(&self, painter: &Painter, t: &Tokens, cx: &Cx) {
+    pub(in crate::edit) fn paint_selected_vertices(&self, painter: &Painter, t: &Tokens, cx: &Cx) {
         let Tool::Draw(tool) = self.ui.edit.tool else { return };
         if !tool.goes_on() || self.ui.edit.gesture.is_some() || self.ui.edit.selection_page != Some(cx.page) {
             return;
@@ -357,6 +340,9 @@ impl DiacraftApp {
             self.keep_preview(page, &ids);
         }
         Ok(())
+    }
+}
+
 /// The tool a window command names (`tool.rectangle` and the others), if it names one.
 pub(crate) fn tool_of_command(id: &str) -> Option<PenTool> {
     PenTool::from_name(id.strip_prefix("tool.")?)
@@ -377,15 +363,5 @@ fn point_of(end: Option<Target>) -> Option<P> {
     match end {
         Some(Target::Point { at, .. }) => Some(at),
         _ => None,
-    }
-}
-
-/// Adds `p` to the stroke when it is at least `gap` from the last point (the pointer is not at the last place twice).
-fn push_point(stroke: &mut Vec<P>, p: P, gap: f64) {
-    if stroke.len() < MOST_POINTS && stroke.last().is_none_or(|last| geom::distance(*last, p) >= gap) {
-        stroke.push(p);
-    }
-}
-
     }
 }

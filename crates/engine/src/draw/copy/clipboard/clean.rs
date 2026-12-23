@@ -5,7 +5,8 @@
 use std::sync::Arc;
 
 use diacraft_doc::{
-    Cell, CellExtra, Ext, ForeignData, MAX_SHAPE_DEPTH, Master, Passthrough, RawAttrs, RawNode, Shape, ShapeList, Sheet, Text, TextPart,
+    Cell, CellExtra, Ext, ForeignData, Held, HeldGroup, MAX_SHAPE_DEPTH, Master, OdfShape, Passthrough, RawAttrs, RawNode, Shape, ShapeList, Sheet,
+    Text, TextPart,
 };
 
 use crate::draw::pictures::foreign_type_of;
@@ -36,6 +37,18 @@ fn ext<T: Default + Clone + PartialEq>(slot: &mut Ext<T>) {
     }
     strip(&mut data.native.raw, &mut data.native.kept);
     slot.tidy();
+}
+
+/// The hyperlinks a shape of an `.odg` stands in, as another drawing can hold them: an address names nothing of the package. Their ids go, each the name of one element of the file, and so does
+/// the markup that stood in them beside the shape, which may name the file's styles.
+fn hyperlinks(slot: &Ext<OdfShape>) -> Vec<Held> {
+    let held = slot.get().into_iter().flat_map(|data| data.odf.held.iter());
+    let mut links: Vec<Held> = held.filter(|held| held.group == HeldGroup::Link).cloned().collect();
+    for link in &mut links {
+        link.attrs = diacraft_doc::without_element_ids(&link.attrs);
+        link.kept = Passthrough::new();
+    }
+    links
 }
 
 /// Takes the relationship attributes out of the attributes and the kept nodes of one element.
@@ -171,7 +184,12 @@ fn shape(held: &Shape, depth: usize, attrs: &[&str]) -> Result<Arc<Shape>, Probl
     out.sheet = sheet(&held.sheet)?;
     out.raw = without(&held.raw, attrs);
     strip(&mut out.raw, &mut out.passthrough);
+    out.set_rel_source(None);
+    let links = hyperlinks(&held.ext);
     ext(&mut out.ext);
+    if !links.is_empty() {
+        out.ext.make_mut().odf.held = links;
+    }
     out.text = held.text.as_ref().map(text);
     out.foreign = held.foreign.as_ref().map(|f| foreign(f, held.id)).transpose()?;
     if !held.children.is_empty() {

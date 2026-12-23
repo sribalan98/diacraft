@@ -7,9 +7,9 @@
 use diacraft_doc::TextPart;
 use diacraft_odg::{OriginalPackage, WriteOptions, WriteWork, write_counted};
 
-use crate::drawing::Drawing;
-use crate::write_core::{Open, open, open_bytes};
-use crate::write_runs::{chars, chars_of, set_parts, set_row, the_shape};
+use crate::support::drawing::Drawing;
+use crate::write::plan::write_core::{Open, open, open_bytes};
+use crate::write::text::write_runs::{chars, chars_of, set_parts, set_row, the_shape};
 
 const STYLES: &str = r#"<style:style style:name="T1" style:family="text"><style:text-properties fo:font-weight="bold"/></style:style>"#;
 
@@ -177,17 +177,16 @@ fn a_text_with_no_element_counts_no_element_work() {
     );
 }
 
-/// Crafted shapes timed beside a yardstick (run by hand: `cargo test -p diacraft-odg --release --test it -- --ignored --nocapture timed_zero_width`; nothing here
-/// asserts a time, which the loaded machines the suite runs on would fail): the same text edit of a paragraph of `n` words, with no element (the yardstick),
-/// with `n` marks between the words, with `n` marks at one offset, with `n` fields, and with `n` paragraphs that each hold a mark and are all taken out.
+/// Crafted shapes counted beside a yardstick (run by hand: `cargo test -p diacraft-odg --release --test it -- --ignored --nocapture timed_zero_width`):
+/// the same text edit of a paragraph of `n` words, with no element (the yardstick), with `n` marks between the words, with `n` marks at one offset, with
+/// `n` fields, and with `n` paragraphs that each hold a mark and are all taken out.
 #[test]
-#[ignore = "timed by hand, beside a yardstick"]
+#[ignore = "counted by hand, beside a yardstick"]
 fn timed_zero_width_shapes_beside_a_yardstick() {
-    use std::time::Instant;
-    let time = |name: &str, n: usize, o: Open| {
-        let start = Instant::now();
+    let counted_work = |name: &str, n: usize, o: Open| {
         let (work, _) = counted(&o);
-        println!("TIMED {name} n={n}: {:?} (zero steps {}, tokenized {})", start.elapsed(), work.zero_steps, work.tokenized_bytes);
+        println!("COUNTED {name} n={n}: zero steps {}, tokenized {}", work.zero_steps, work.tokenized_bytes);
+        work
     };
     for n in [20_000usize, 80_000, 320_000] {
         let words: String = "w".repeat(n);
@@ -197,13 +196,21 @@ fn timed_zero_width_shapes_beside_a_yardstick() {
             set_parts(&mut o, vec![chars(&text), TextPart::Cp(1), chars("end")]);
             o
         };
-        time("yardstick: n words, no element", n, edit_tail(words.clone(), words.clone()));
-        time("n marks between words", n, edit_tail((0..n).map(|k| format!("w<text:bookmark text:name=\"B{k:05}\"/>")).collect(), words.clone()));
-        time("n marks at one offset", n, edit_tail((0..n).map(|k| format!("<text:bookmark text:name=\"B{k:05}\"/>")).collect(), String::new()));
-        time("n fields", n, edit_tail("x<text:title>t</text:title>".repeat(n), "xt".repeat(n)));
+        counted_work("yardstick: n words, no element", n, edit_tail(words.clone(), words.clone()));
+        counted_work(
+            "n marks between words",
+            n,
+            edit_tail((0..n).map(|k| format!("w<text:bookmark text:name=\"B{k:05}\"/>")).collect(), words.clone()),
+        );
+        counted_work(
+            "n marks at one offset",
+            n,
+            edit_tail((0..n).map(|k| format!("<text:bookmark text:name=\"B{k:05}\"/>")).collect(), String::new()),
+        );
+        counted_work("n fields", n, edit_tail("x<text:title>t</text:title>".repeat(n), "xt".repeat(n)));
         let removed: String = (0..=n).map(|k| format!("<text:p>w<text:bookmark text:name=\"B{k:05}\"/></text:p>")).collect();
         let mut o = open(&drawing(&removed));
         set_parts(&mut o, vec![chars("w")]);
-        time("n paragraphs taken out, a mark each", n, o);
+        counted_work("n paragraphs taken out, a mark each", n, o);
     }
 }

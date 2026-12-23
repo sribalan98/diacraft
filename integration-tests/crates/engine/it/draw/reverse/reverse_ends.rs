@@ -1,4 +1,4 @@
-//! Reverse Ends, `connector.reverse_ends` (`draw/reverse.rs`, `docs/editing-commands.md`).
+//! Reverse Ends, `connector.reverse_ends` (`draw/connect/reverse.rs`, `docs/commands/connectors.md`).
 //!
 //! The command swaps the begin and the end of the connectors and lines it is given. What these tests hold it to: the ends, their formulas and their `Connect` rows swap, so each
 //! end stays glued to the shape and the point it was; the route is the same line walked the other way, whatever its kind (a fixed route, a hand-edited leg, a straight line, a
@@ -12,18 +12,18 @@ use diacraft_testkit::mxfile::{mxfile, plain_page};
 use diacraft_testkit::package::{PageSpec, VsdxBuilder, shape};
 use serde_json::json;
 
-use crate::connect_style::{cell, distance_to, drawn, z_pair};
-use crate::edit::{doc, drop_shape, geometry, id_of, num, route};
-use crate::edit_foreign::opened;
-use crate::odg_build::Dir;
+use crate::draw::connect::connectors::connect_style::{cell, distance_to, drawn, z_pair};
+use crate::draw::shapes::edit::{doc, drop_shape, geometry, id_of, num, route};
+use crate::draw::shapes::edit_foreign::opened;
+use crate::support::odg_build::Dir;
 use crate::{blank_session, check_session, run, snapshot};
+
+const ID: &str = "connector.reverse_ends";
 
 type P = (f64, f64);
 
 /// Where the begin and the end of a connector are glued: the shape and the connection point (3 for the whole shape).
 type Glue = (Option<(u32, u32)>, Option<(u32, u32)>);
-
-const ID: &str = "connector.reverse_ends";
 
 fn near(a: f64, b: f64) -> bool {
     (a - b).abs() < 1.0e-6
@@ -353,7 +353,7 @@ fn a_connector_on_a_locked_layer_is_refused_naming_the_layer() {
 fn the_parameters_are_checked_and_a_refusal_changes_nothing() {
     let (mut s, _, _, c) = z_pair();
     let was = quiet(&s);
-    let ids: Vec<u32> = (0..4097).collect();
+    let ids: Vec<u32> = (0..5001).collect();
     for (what, params) in [
         ("neither id nor ids", json!({})),
         ("both", json!({"id": c, "ids": [c]})),
@@ -395,7 +395,7 @@ fn a_connector_glued_at_both_ends_to_one_shape_reverses_and_comes_back() {
     assert_eq!(check_session(&s), Ok(()));
 }
 
-/// A drawing of a box (10) with one connection point and a connector (11) of no length, glued at both ends to that point: the command no longer makes one, and a file can hold one.
+/// A drawing of a box (10) with one connection point and a connector (11) of no length, both ends glued to it: only a file can hold one.
 fn no_length() -> Vec<u8> {
     let rectangle = shape(
         10,
@@ -432,7 +432,7 @@ fn a_connector_of_no_length_that_a_file_holds_at_one_point_reverses_and_stays_pu
 
 #[test]
 fn the_connectors_of_a_file_keep_their_glue_swapped_with_their_ends_whichever_way_they_are_glued() {
-    let dir = crate::edit_foreign::Dir::new();
+    let dir = crate::draw::shapes::edit_foreign::Dir::new();
     let mut s = opened(&dir);
     let glue_before: Vec<(u32, Glue)> = [20, 21, 22, 23].iter().map(|c| (*c, glue_of(doc(&s), *c))).collect();
     // 20: to points of 10 and 11; 21: to the whole of 12 and 13 (`_WALKGLUE`); 22: fixed, to points of 10 and 12; 23: a point of 11 and the whole of 13.
@@ -560,11 +560,11 @@ fn a_drawing_read_from_a_file_is_reversed_and_saved_in_place_in_its_own_format()
     }
 }
 
-// ---- VSDX connector fidelity (N6 and N7) --------------------------------------------------------------------------------------------
+// ---- VSDX connector fidelity --------------------------------------------------------------------------------------------
 
 #[test]
 fn vsdx_preserves_the_directed_reversed_label_and_the_upright_forward_control() {
-    use crate::connect_walkglue::{page_xml, written};
+    use crate::draw::connect::connectors::connect_walkglue::{page_xml, written};
 
     let mut s = blank_session();
     let lower_right = drop_shape(&mut s, "rectangle", 7.0, 2.0);
@@ -602,7 +602,7 @@ fn vsdx_preserves_the_directed_reversed_label_and_the_upright_forward_control() 
 
 #[test]
 fn vsdx_writes_four_directed_live_connectors_and_the_moved_target_carries_its_arrow() {
-    use crate::connect_walkglue::{connect_row, page_xml};
+    use crate::draw::connect::connectors::connect_walkglue::{connect_row, page_xml};
 
     let mut s = blank_session();
     let wires: Vec<_> = (1..=4)
@@ -747,7 +747,7 @@ fn route_on(d: &Document, id: u32) -> Vec<P> {
 }
 
 #[test]
-fn four_thousand_ninety_six_connectors_by_the_command_are_one_undo_step() {
+fn five_thousand_connectors_by_the_command_are_one_undo_step() {
     let d = many(5_000);
     let mut s = Session::isolated();
     let dir = Dir::new();
@@ -756,10 +756,10 @@ fn four_thousand_ninety_six_connectors_by_the_command_are_one_undo_step() {
     std::fs::write(&path, VsdxBuilder::new().page(PageSpec::new(1, "Page-1").shapes(&shapes)).build()).unwrap();
     run(&mut s, "file.open", json!({ "path": path }));
     drop(d);
-    let ids: Vec<u32> = (0..4_096).map(|n| 100 + n).collect();
+    let ids: Vec<u32> = (0..5_000).map(|n| 100 + n).collect();
     let was = quiet(&s);
     let r = run(&mut s, ID, json!({"ids": ids}));
-    assert_eq!(r["reversed"], json!(4_096));
+    assert_eq!(r["reversed"], json!(5_000));
     assert_eq!(quiet(&s).undo_steps, was.undo_steps + 1);
     run(&mut s, "edit.undo", json!({}));
     assert_eq!(quiet(&s).document, was.document);
@@ -951,8 +951,8 @@ fn a_dragged_label_stays_at_its_place_on_the_route_after_reverse_ends_and_a_rero
     assert!(near_p(place, place_as_was), "the label is where it is without the reversal: {place:?} against {place_as_was:?}");
 }
 
-/// Census answer: a shape of its own whose pin reads a station on the connector's path keeps its formulas through Reverse Ends and goes
-/// to the mirrored place, the offset on the other side. The three cases are the census's, with DiaCraft's own route in the right-angle one (out of A to the right, up and on to B);
+/// A shape of its own whose pin reads a station on the connector's path keeps its formulas through Reverse Ends and goes
+/// to the mirrored place, the offset on the other side. The three cases are these, with DiaCraft's own route in the right-angle one (out of A to the right, up and on to B);
 /// the station is a quarter of the way, never the middle, so that a symmetric case cannot hide a missing mirror.
 #[test]
 fn a_shape_tied_to_the_path_goes_to_the_mirrored_place_and_an_undo_brings_it_back() {
@@ -965,7 +965,7 @@ fn a_shape_tied_to_the_path_goes_to_the_mirrored_place_and_an_undo_brings_it_bac
     ] {
         let mut s = Session::isolated();
         run(&mut s, "file.new", json!({"units": "metric"}));
-        // A stays where the census puts it, its left edge 5 mm off the page: the page is not left to grow and carry the shapes with it.
+        // A stays where it was put, its left edge 5 mm off the page: the page is not left to grow and carry the shapes with it.
         run(&mut s, "page.auto_size", json!({"on": false}));
         // A 40 x 20 mm rectangle centred at (15, 105) and another at `b_centre`.
         let a = drop_shape(&mut s, "rectangle", at(15.0), at(105.0));
@@ -1021,7 +1021,7 @@ fn a_shape_tied_to_the_path_goes_to_the_mirrored_place_and_an_undo_brings_it_bac
     }
 }
 
-/// Through Reverse Ends: a draw.io connector's second label cell is a shape of its own, tied to the route by `POINTALONGPATH(..., t, d)`; after the open and Reverse
+/// A draw.io connector's second label cell is a shape of its own, tied to the route by `POINTALONGPATH(..., t, d)`; after the open and Reverse
 /// Ends it is at the mirrored place, the offset on the other side. The file is built in code as `drawio_open.rs` builds its own.
 #[test]
 fn a_second_label_cell_of_an_opened_drawio_connector_goes_to_the_mirrored_place() {

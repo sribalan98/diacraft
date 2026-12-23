@@ -4,7 +4,7 @@
 //! or 1,000 units wide, a face with no bold, a face that lacks a Han character), and the few tests that use the bundled faces
 //! assert nothing a machine's fonts could change. Lengths are paper inches; `pt` turns points into them.
 
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "the helper functions of an integration test are not cfg(test) code")]
 #![forbid(unsafe_code)]
 
 mod bidi;

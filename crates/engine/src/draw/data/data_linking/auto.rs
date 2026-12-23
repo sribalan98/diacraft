@@ -1,5 +1,9 @@
 //! Linking by matching values, as one edit of the drawing: Link Data (`data.autolink`) and the link of Quick Import (`data.import` with `quick_link`).
 
+mod quick;
+
+pub(crate) use quick::Quick;
+
 use std::collections::HashSet;
 use std::sync::Arc;
 
@@ -7,8 +11,8 @@ use diacraft_doc::Document;
 use diacraft_doc::data_sets::{Column, LinkRule, LinkTarget};
 
 use super::{
-    Decorated, Linked, Matched, Problem, compared, data_set, data_set_mut, graphics_after_link, kind_of, link, matching, page_candidates,
-    require_shape_indexed, shape_side, value_of,
+    Decorated, Linked, Matched, Problem, compared, data_set, data_set_mut, graphics_after_link, guarded_note, kind_of, link, matching,
+    page_candidates, require_shape_indexed, shape_side, value_of,
 };
 
 /// What a link by matching values did.
@@ -46,12 +50,10 @@ pub(crate) fn autolink(
     if new_rules {
         data_set_mut(doc, set_id)?.set_link_rules(rules.to_vec()).map_err(|e| Problem::bad(e.to_string()))?;
     }
-    let linked = link(doc, page, set_id, &matched.pairs)?;
-    let decorated = graphics_after_link(doc, page, set_id, &linked, above, Linked::ByHand)?;
+    let (linked, left) = link(doc, page, set_id, &matched.pairs)?;
+    let mut decorated = graphics_after_link(doc, page, set_id, &linked, above, Linked::ByHand)?;
+    decorated.notes.extend(guarded_note(left));
     Ok(Auto { matched, linked, decorated, new_rules })
-}
-    pub fn linked_any(&self) -> bool {
-    pub fn highest(&self) -> Option<u32> {
 }
 
 /// The first column of the data set, from the left, in which at least one value is the text of a shape that Link Data looks at (a project rule until the reference's own is

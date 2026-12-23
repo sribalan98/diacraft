@@ -2,7 +2,7 @@
 //! empty, untitled, unsaved drawing with no File view over it, which asks nothing and leaves nothing behind while nobody has changed it.
 //!
 //! The start's drawing is [`diacraft_ui_egui::start_session`], which the desktop app and the browser app both start on., the requests macOS hands over, are in
-//! `open/desktop_open_requests.rs`; the browser's are in `apps/diacraft-web/tests/it`.
+//! `open/desktop_open_requests.rs`; the browser's are in `integration-tests/apps/diacraft-web/it`.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -17,8 +17,8 @@ use egui::{Key, ViewportCommand, ViewportEvent, ViewportId};
 use egui_kittest::kittest::Queryable;
 use serde_json::{Value, json};
 
-use crate::editing::key;
-use crate::saving::ctrl;
+use crate::edit::text::editing::key;
+use crate::files::saving::ctrl;
 use crate::support::{Rest, TempDir, Window, commands, press, run_command, window};
 
 const WIDE: [f32; 2] = [1280.0, 900.0];

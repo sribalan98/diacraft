@@ -1,52 +1,15 @@
-//! The document's own ODF data, held as the reader goes: the named definitions of `office:styles`, the layer set, the style elements no style sheet is
-//! made of (kept whole, by family and name) and the units (the native-format design's §3.4). It ends in `Document.ext.odf`.
-//!
-//! # What is held where
-//!
-//! * **Definitions** (`OdfDoc.definitions`): each `draw:marker`, `draw:gradient`, `draw:opacity`, `draw:hatch`, `draw:stroke-dash` and `draw:fill-image` of `office:styles`
-//!   that has a `draw:name`, as the element was written, in file order. At most [`MAX_DEFINITIONS`] of each family: **a file with more is refused** (`TooComplex`), since a
-//!   model holds no more and a cut would lose what the `.diacraft` copy must keep. A fill image's bytes are the picture its `xlink:href` names (a part of the package) or
-//!   its inline `office:binary-data`, read once for every definition that names the same part, **charged to the media budget before they are copied**, and `None` when the
-//!   picture is not in the package or does not fit (a warning).
-//! * **The layer set** (`OdfDoc.layers`): each `draw:layer` of the document's `draw:layer-set` (`office:master-styles`), whole and in order, the producers' five included.
-//! * **The other style families** (`OdfDoc.styles`): every style element that is no style sheet, whole: the common styles of the text family and every default style, the list
-//!   styles and data styles, the page layouts, and the automatic styles of the drawing-page and other families (a page's, a presentation's). **An automatic style of the graphic,
-//!   paragraph and text families** (a shape's style, a paragraph's, a run's) **is kept as what no cell reads** ([`super::styles`], `remainder_style`): its own attributes, and for each of
-//!   its properties elements the attributes and children no cell reads, as an element of the same name; the attributes a cell reads are in the cells, and a value the style gives a
-//!   shape, a paragraph or a run is held with it, so a style that holds only what cells read is **kept as nothing** (a style of its own for each shape would be charged twice, by the
-//!   cells and by the element). **A graphic style is the exception for its paragraph and text properties**: it keeps the attributes the cells read there too, since a
-//!   text with no run or paragraph style, and a shape with no text, take them from the style the shape names, which the writer writes again from the cells. The common graphic and paragraph styles
-//!   are style sheets of the model: what they hold that no cell reads is in their own slot (`Style.ext.odf`), and they are not kept here.
-//!   **An automatic style of those families that nothing names** (it has no name, no shape, paragraph or run found it, or it is the second of a name its container holds)
-//!   is kept **whole**, in the container `unused` (`content.xml`'s) or `unused-styles` (`styles.xml`'s), in the place its remainder had when there is one; the second of a name is held under
-//!   a name no style of the part holds (`StyleSet::hold_unused`, which runs once each part's pages are read).
-//!   **The family text** of a [`KeptStyle`] is `<container>:<kind>`: the container is `common` (`office:styles`), `master` (a master page of `office:master-styles` that holds no
-//!   shape, kept whole, `pages.rs`) or `auto` (an `office:automatic-styles` of either part: the same word for `styles.xml`'s and `content.xml`'s, so that a flat
-//!   drawing, which has one container of them, reads as the package that holds the same elements; `styles.xml`'s are held first), and the kind is the
-//!   `style:family` of a `style:style` or
-//!   `style:default-style` (`graphic`, `paragraph`, `text`, `drawing-page`, `presentation`, ...) or the local name of any other element (`list-style`, `page-layout`,
-//!   `number-style`, ...). A default style has the name `""` (the element's own name, `style:default-style`, says what it is). Two styles of one container, family and name are
-//!   both held, in file order (LibreOffice gives the automatic styles of `styles.xml` names of their own, `M...`, so a package that holds one name in both parts is rare).
-//!
-//! # Units
-//!
-//! The cell's own unit is used where the cell takes the value (every length a cell takes holds the unit it was written in, `cm`, `mm`, `in`, `pt` and `pc` as `CM`, `MM`,
-//! `IN`, `PT` and `P`), and **`units` holds the unit of a length that no cell spells: a `px` length** (a cell has no unit for it) **and a length written in another
-//! unit than the cell that takes its value** (a shape's `svg:y` takes `PinY`, whose unit is `svg:x`'s). Its keys are the attributes' names as written, its values the
-//! unit as written (`px`, `cm`, ...). A length that is only held as text (a held value's attribute, a kept attribute) keeps its unit in the text.
-//!
-//! # Cost
-//!
-//! Each element is charged before it is copied (`shapes::element_cost`, which counts its items and its bytes), and a definition or a kept style is one item more for its
-//! own record. Nothing is walked for each shape.
+//! The document's ODF data as the reader gathers it.
 
+use crate::error::OdgError;
+use crate::package::Package;
+use crate::read::elements::shapes::{element_cost, raw_element_in};
+use crate::read::kept::odfdoc::Container;
+use crate::read::styling::styles::File;
+use crate::read::values::names::{Names, Ns};
+use crate::read::{Reader, elements, values};
 use diacraft_container::xml::El;
 use diacraft_doc::{DefFamily, Definition, KeptStyle, MAX_DEFINITIONS, RawAttrs, RawElement, RawNode};
-
-use super::Reader;
-use super::names::{Names, Ns};
-use super::shapes::{element_cost, raw_element, raw_element_in};
-use super::styles::File;
+use diacraft_sheetxml::passthrough::raw_element;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
@@ -54,7 +17,6 @@ use std::sync::Arc;
 /// it points at.
 const RECORD_ITEMS: usize = 2;
 
-    fn word(self) -> &'static str {
 /// The families of definitions, in the order of their counters.
 const FAMILIES: [(&str, DefFamily, &str); 6] = [
     ("marker", DefFamily::Marker, "marker definitions"),
@@ -65,8 +27,7 @@ const FAMILIES: [(&str, DefFamily, &str); 6] = [
     ("fill-image", DefFamily::FillImage, "fill image definitions"),
 ];
 
-/// **Puts back what the writer carried in attributes of DiaCraft's own on the properties of a style kept whole** (`write::model::forms`): the style is held as a file of an
-/// earlier version of ODF had it, so that a read of the file a save made gives the model the read of the file that was saved gave.
+/// The document's ODF data as the reader gathers it (`odfdoc.rs` says what is held where).
 #[derive(Default)]
 pub(crate) struct DocData {
     /// The named definitions, in file order.
@@ -79,6 +40,21 @@ pub(crate) struct DocData {
     pub layers: Vec<Arc<RawElement>>,
     /// The automatic styles of `content.xml` that name a drawing page's style, by name: shared with [`DocData::styles`], so that a page holds the same element it names.
     drawing_pages: HashMap<String, Arc<RawElement>>,
+    /// The XLink `href` of each definition, in step with [`DocData::definitions`]: found by its namespace while the names in scope are at hand.
+    hrefs: Vec<Option<Arc<str>>>,
+}
+
+/// The pieces of one kept style, named where they come from.
+#[derive(Clone, Copy)]
+pub(crate) struct StylePieces<'a, 't> {
+    pub(crate) names: &'a Names<'t>,
+    pub(crate) file: File,
+    pub(crate) kind: &'a str,
+    pub(crate) name: &'a str,
+    pub(crate) el: &'t El,
+    pub(crate) replace: Option<usize>,
+    /// Another style of the family has the name before it.
+    pub(crate) repeat: bool,
 }
 
 impl DocData {
@@ -113,38 +89,50 @@ impl DocData {
         at
     }
 
-    /// Holds `el`, an automatic style of the graphic, paragraph or text family (`kind`) that nothing names, **whole**, as a style of the container `unused` of its part (`file`), under `name` (the
-    /// name it has, or the one it is given when its container holds that name twice). `replace` is the place of the remainder the style was given when it was read, which the whole style
-    /// takes over (the style is then held once). Charged before it is copied.
-    #[allow(clippy::too_many_arguments)] // the pieces of one kept style, named where they come from
-    pub(crate) fn keep_unused<'t>(
-        &mut self,
-        r: &mut Reader,
-        names: &Names<'t>,
-        file: File,
-        kind: &str,
-        name: &str,
-        el: &'t El,
-        replace: Option<usize>,
-    ) -> Result<(), OdgError> {
-        let container = if file == File::Styles { Container::UnusedStyles } else { Container::Unused };
+    /// Holds `el`, an automatic style of the graphic, paragraph or text family (`kind`) that nothing names or that kept markup does, **whole**, as a style of the container `unused` of its part
+    /// (`file`), or of the container `repeat` when it is a repeat, under the name it has. `replace` is the place of the remainder the style was given when it was read, which the whole style takes
+    /// over (the style is then held once). Charged before it is copied.
+    pub(crate) fn keep_unused<'t>(&mut self, r: &mut Reader, pieces: StylePieces<'_, 't>) -> Result<(), OdgError> {
+        let StylePieces { names, file, kind, name, el, replace, repeat } = pieces;
+        let container = match (file == File::Styles, repeat) {
+            (false, false) => Container::Unused,
+            (true, false) => Container::UnusedStyles,
+            (false, true) => Container::Repeat,
+            (true, true) => Container::RepeatStyles,
+        };
         let family = format!("{}:{kind}", container.word());
         r.take_items(RECORD_ITEMS.saturating_add(element_cost(el)))?;
         r.take_bytes(family.len().saturating_add(name.len()))?;
         let mut element = raw_element_in(r, names, el)?;
         restore_forms(r, names, &mut element);
-        // The name the style is held under is written as its `style:name`, whatever the file spelled (the second of a name is given one of its own).
-        let attrs = names.attrs(el);
-        if let Some(own) = attrs.iter().find(|a| a.ns == Ns::Style && a.local == "name")
-            && own.value != name
-        {
-            element.attrs = RawAttrs::from_pairs(element.attrs.iter().map(|(k, v)| (k, if k == own.name { name } else { v })));
-        }
         let kept = KeptStyle { family: Arc::from(family), name: Arc::from(name), element: Arc::new(element) };
         match replace.and_then(|at| self.styles.get_mut(at)) {
             Some(slot) => *slot = kept,
             None => self.styles.push(kept),
         }
+        Ok(())
+    }
+
+    /// Puts the kept automatic styles that `styles.xml` holds in its container. `named` tells of the kind and the name of each style held as `content.xml`'s, in order: `None` for one that stays, and
+    /// for one of `styles.xml` whether `content.xml` holds it too, which then has it beside. The element is shared, and a style held twice is charged for its record.
+    pub(super) fn move_to_styles(&mut self, r: &mut Reader, named: impl Fn(&str, &str) -> Option<bool>) -> Result<(), OdgError> {
+        let mut both: Vec<KeptStyle> = Vec::new();
+        for kept in &mut self.styles {
+            let Some((container, kind)) = kept.family.split_once(':') else { continue };
+            if container != Container::Auto.word() {
+                continue;
+            }
+            let Some(in_both) = named(kind, &kept.name) else { continue };
+            let family: Arc<str> = Arc::from(format!("{}:{kind}", Container::AutoStyles.word()));
+            r.take_bytes(family.len())?;
+            if in_both {
+                r.take_items(RECORD_ITEMS)?;
+                both.push(KeptStyle { family, name: Arc::clone(&kept.name), element: Arc::clone(&kept.element) });
+            } else {
+                kept.family = family;
+            }
+        }
+        self.styles.append(&mut both);
         Ok(())
     }
 
@@ -170,7 +158,9 @@ impl DocData {
         *count += 1;
         r.take_items(RECORD_ITEMS.saturating_add(element_cost(el)))?;
         r.take_bytes(name.len())?;
-        self.definitions.push(Definition { family: *family, name: Arc::from(name), element: Arc::new(raw_element(el)), bytes: None });
+        let element = Arc::new(raw_element(el));
+        self.hrefs.push(attrs.peek(Ns::Xlink, "href").and_then(|href| held_value(&element.attrs, href)));
+        self.definitions.push(Definition { family: *family, name: Arc::from(name), element, bytes: None });
         Ok(true)
     }
 
@@ -187,24 +177,28 @@ impl DocData {
         Ok(())
     }
 
-    /// Reads the bytes of each fill image's picture (see the module documentation). `package` is the package the drawing was read from, `None` for a flat drawing, whose
-    /// pictures are inline.
+    /// Reads the bytes of each fill image's picture: the part of the package its XLink `href` names, or its inline `office:binary-data`, read once
+    /// for every definition that names the same part and **charged to the media budget before it is copied**; `None` when the picture is not in the
+    /// package or does not fit (a warning). `package` is the package the drawing was read from, `None` for a flat drawing, whose pictures are inline.
     pub(crate) fn load_fill_images(&mut self, r: &mut Reader, package: Option<&Package>) -> Result<HashSet<String>, OdgError> {
         // Each part's bytes once: two definitions that name one picture share one copy, charged once.
         let mut loaded: HashMap<String, Option<Arc<[u8]>>> = HashMap::new();
-        for definition in &mut self.definitions {
+        for (definition, href) in self.definitions.iter_mut().zip(&self.hrefs) {
             if definition.family != DefFamily::FillImage {
                 continue;
             }
-            let bytes = fill_image_bytes(r, package, &definition.element, &mut loaded)?;
+            let bytes = fill_image_bytes(r, package, &definition.element, href.as_deref(), &mut loaded)?;
             definition.bytes = bytes;
         }
-        // The package entries whose bytes a definition holds: they are pictures of the model, and no part of `Document.parts` beside (the `keep::apply` leaves out
+        // The package entries whose bytes a definition holds: they are pictures of the model, and no part of `Document.parts` beside (`keep::apply` leaves out
         // the entries it is given).
         Ok(loaded.into_iter().filter_map(|(name, bytes)| bytes.map(|_| name)).collect())
     }
 }
 
+/// **Puts back what the writer carried in attributes of DiaCraft's own on the properties of a style kept whole** (`write::model::forms`): the style
+/// is held as the file of an earlier version of ODF had it, so that a read of the file a save made gives the model the read of the file that was
+/// saved gave.
 ///
 /// * `diacraft:older-enable-numbering` on `style:paragraph-properties` is `text:enable-numbering` again, **in the place it stood**, where the prefix of that name means the standard's text
 ///   namespace where the element is and the element holds no attribute of that name;
@@ -224,13 +218,13 @@ fn restore_forms<'t>(r: &mut Reader, names: &Names<'t>, style: &mut RawElement) 
         }
         r.saw_attrs(props.attrs.len());
         // The element's own declarations, and the names it holds, by maps: every look below is one step, whatever the number of attributes.
-        let own: HashMap<&str, &str> = props.attrs.iter().filter_map(|(k, v)| Some((crate::write::kept::declared_by(k)?, v))).collect();
+        let own: HashMap<&str, &str> = props.attrs.iter().filter_map(|(k, v)| Some((crate::write::markup::kept::declared_by(k)?, v))).collect();
         let uri = |prefix: &str| own.get(prefix).copied().or_else(|| names.uri_of_prefix(prefix));
         // The local name of an attribute of DiaCraft's own that is a carrier.
         let carrier_local = |name: &str| -> Option<String> {
             let (prefix, local) = name.split_once(':')?;
             let is_carrier =
-                super::names::ns_of_uri(uri(prefix)?) == Ns::Diacraft && (odf14::is_value_carrier(local) || odf14::is_move_carrier(local));
+                values::names::ns_of_uri(uri(prefix)?) == Ns::Diacraft && (odf14::is_value_carrier(local) || odf14::is_move_carrier(local));
             is_carrier.then(|| local.to_owned())
         };
         // The carriers, by their local name (the first of each).
@@ -282,12 +276,17 @@ fn restore_forms<'t>(r: &mut Reader, names: &Names<'t>, style: &mut RawElement) 
     }
 }
 
-/// The document's ODF data as the reader gathers it. See the module documentation.
-/// The bytes of one fill image: its inline `office:binary-data`, or the package part its `xlink:href` names (the package's own bytes, shared and not copied).
+/// The text `value` as `attrs` hold it, shared, so that no second copy of it is made.
+fn held_value(attrs: &RawAttrs, value: &str) -> Option<Arc<str>> {
+    attrs.shared_list()?.iter().find(|(_, held)| **held == *value).map(|(_, held)| Arc::clone(held))
+}
+
+/// The bytes of one fill image: its inline `office:binary-data`, or the package part its `href` names (the package's own bytes, shared and not copied).
 fn fill_image_bytes(
     r: &mut Reader,
     package: Option<&Package>,
     element: &RawElement,
+    href: Option<&str>,
     loaded: &mut HashMap<String, Option<Arc<[u8]>>>,
 ) -> Result<Option<Arc<[u8]>>, OdgError> {
     // Inline data wins over an href beside it, as for a picture.
@@ -303,7 +302,7 @@ fn fill_image_bytes(
                     _ => None,
                 })
                 .collect();
-            let bytes = super::shapes::inline_bytes(r, &pieces);
+            let bytes = elements::shapes::inline_bytes(r, &pieces);
             if bytes.is_none() {
                 r.warn("fill_image_unreadable", || {
                     "a fill image's inline data is not base64 or does not fit the picture budget; its bytes are not held".to_owned()
@@ -312,9 +311,9 @@ fn fill_image_bytes(
             return Ok(bytes);
         }
     }
-    let Some(href) = element.attrs.get("xlink:href") else { return Ok(None) };
+    let Some(href) = href else { return Ok(None) };
     let Some(package) = package else { return Ok(None) };
-    let Some(part) = super::shapes::resolve_href(package, href) else {
+    let Some(part) = elements::shapes::resolve_href(package, href) else {
         r.warn("fill_image_unreadable", || "a fill image names a picture the package does not hold; its bytes are not held".to_owned());
         return Ok(None);
     };
@@ -340,6 +339,4 @@ fn take_media(r: &mut Reader, n: usize) -> bool {
             false
         }
     }
-}
-    r.take_items(super::cost::EXT_DOC)?;
 }

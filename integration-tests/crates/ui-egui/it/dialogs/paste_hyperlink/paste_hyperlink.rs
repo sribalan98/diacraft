@@ -13,7 +13,7 @@ use diacraft_ui_egui::render_worker::bundled_drawer;
 use egui::{Event, Key, Modifiers};
 use serde_json::{Value, json};
 
-use crate::clipboard_shapes::{Host, Shared, key_event, released, select, send, settle, shapes, window};
+use crate::edit::clipboard::clipboard_shapes::{Host, Shared, key_event, released, select, send, settle, shapes, window};
 use crate::support::{Rest, Window, call, click, controlled_with, fast_window, run_command};
 
 const TEXT: &str = "text/plain;charset=utf-8";
@@ -160,7 +160,7 @@ fn an_empty_clipboard_leaves_the_item_quiet() {
     assert!(enabled(&w, "menu.PasteSpecialDialog"), "Paste Special is as it was");
     send(&mut w, key_event(Key::Escape, Modifiers::NONE, false));
     settle(&mut w);
-    desk.lock().unwrap().other_program_puts(&[("image/png", &crate::clipboard_external::png(8, 8))]);
+    desk.lock().unwrap().other_program_puts(&[("image/png", &crate::host::clipboard_external::png(8, 8))]);
     open_paste_menu(&mut w);
     assert!(!enabled(&w, "menu.PasteAsHyperlink"), "a picture alone gives no link");
     assert!(desk.lock().unwrap().formats_read.is_empty(), "the menu reads no format, it lists them");
@@ -320,7 +320,7 @@ fn the_item_is_quiet_where_it_cannot_read_and_a_call_goes_where_it_says() {
 #[test]
 #[ignore = "writes pictures of Paste as Hyperlink to PASTE_HYPERLINK_DUMP, for a person to look at"]
 fn a_look_at_paste_as_hyperlink() {
-    use crate::stencils::{Textures, paint, save_png};
+    use crate::stencils::stencils::{Textures, paint, save_png};
     let dir = std::path::PathBuf::from(std::env::var_os("PASTE_HYPERLINK_DUMP").expect("PASTE_HYPERLINK_DUMP names the folder to write to"));
     for (size, width) in [([640.0_f32, 480.0_f32], "narrow"), ([1280.0, 860.0], "wide")] {
         for (ppp, scale) in [(1.0_f32, "100"), (1.25, "125")] {

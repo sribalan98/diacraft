@@ -5,12 +5,16 @@
 use std::sync::Arc;
 
 use diacraft_doc::{Document, ForeignData, Media, RawAttrs, Shape, ShapeType};
-use diacraft_engine::{EngineError, Session};
+use diacraft_engine::{EngineError, Session, draw::shapedata::type_number};
 use diacraft_render::{Rendered, Renderer, View};
 use serde_json::{Value, json};
 
-use crate::odg_build::Dir;
+use crate::support::odg_build::Dir;
 use crate::{blank_session, check_session, page_names, run, snapshot};
+
+// ---------------------------------------------------------------------------------------------------------------------- the pixels
+
+const PX: f64 = 100.0;
 
 const RED: [u8; 3] = [255, 0, 0];
 const BLUE: [u8; 3] = [0, 0, 255];
@@ -225,7 +229,7 @@ fn a_picture_from_another_format_is_copied_as_the_source_holds_it() {
 
 #[test]
 fn a_picture_or_an_object_that_names_a_row_of_its_page_is_copied_with_the_page_in_one_undo_step() {
-    // Refused these, as a save lost them; the writers now give the copy's part the rows its shapes name.
+    // The writers give the copy's part the rows its shapes name.
     for (what, shape) in [
         ("a picture of a file", picture_shape(41, Some("rId2"), true, "Bitmap")),
         ("an embedded object", picture_shape(41, Some("rId2"), true, "Object")),
@@ -343,7 +347,7 @@ fn label(s: &Session) -> Option<String> {
     s.history().unwrap().next_undo_label().map(str::to_owned)
 }
 
-/// The plus and Shift+F11: from Page-1 a foreground Page-5 with background Page-3, the tabs Page-1, Page-2, Page-5, Page-3, Page-4, one undo step "New Page".
+/// V36, the plus and Shift+F11: from Page-1 a foreground Page-5 with background Page-3, the tabs Page-1, Page-2, Page-5, Page-3, Page-4, one undo step "New Page".
 #[test]
 fn the_plus_and_shift_f11_add_page_5_after_the_last_foreground_page_in_a_step_called_new_page() {
     let mut s = with_two_backgrounds();
@@ -593,10 +597,6 @@ fn a_background_page_that_a_page_names_is_taken_away_and_the_page_names_none() {
     assert_eq!(doc(&s).page(1).unwrap().back_page, Some(back), "undo puts the assignment back with the page");
 }
 
-// ---------------------------------------------------------------------------------------------------------------------- the pixels
-
-const PX: f64 = 100.0;
-
 fn paint(s: &Session, page: u32) -> (Rendered, f64) {
     let d = doc(s);
     let view = View::fit_page(d, page, PX).unwrap();
@@ -608,8 +608,8 @@ fn paint(s: &Session, page: u32) -> (Rendered, f64) {
 fn at(r: &(Rendered, f64), x: f64, y: f64) -> [u8; 3] {
     let (r, h) = (&r.0, r.1);
     let (w, rows) = (r.width as usize, r.height as usize);
-    let col = ((x * PX) as usize).min(w - 1);
-    let row = (((h - y) * PX) as usize).min(rows - 1);
+    let col = usize::try_from(type_number((x * PX).trunc()).unwrap()).unwrap().min(w - 1);
+    let row = usize::try_from(type_number(((h - y) * PX).trunc()).unwrap()).unwrap().min(rows - 1);
     let i = (row * w + col) * 4;
     [r.rgba_premul[i], r.rgba_premul[i + 1], r.rgba_premul[i + 2]]
 }
@@ -871,7 +871,7 @@ fn a_copied_page_with_a_picture_and_an_object_keeps_them_through_a_diacraft_file
 /// A drawing made in the window with a background page is saved as an `.odg` from the model: the background page is a master page, read back as a background page the first page names.
 #[test]
 fn a_drawing_made_in_the_window_with_a_background_page_is_saved_as_an_odg() {
-    use crate::odg_build::read_back;
+    use crate::support::odg_build::read_back;
     let dir = Dir::new();
     let mut s = with_background(true);
     run(&mut s, "file.save_as", json!({"path": dir.path("b.odg")}));
@@ -882,8 +882,8 @@ fn a_drawing_made_in_the_window_with_a_background_page_is_saved_as_an_odg() {
     check_session(&s).unwrap();
 }
 
-fn odg_of_two_pages() -> crate::odg_build::Drawing {
-    use crate::odg_build::{Drawing, rect};
+fn odg_of_two_pages() -> crate::support::odg_build::Drawing {
+    use crate::support::odg_build::{Drawing, rect};
     Drawing::new().page(&[rect("A", (2.0, 3.0, 4.0, 2.0), ""), rect("B", (12.0, 3.0, 4.0, 2.0), "")].concat()).page(&rect(
         "C",
         (2.0, 8.0, 4.0, 2.0),
@@ -894,7 +894,7 @@ fn odg_of_two_pages() -> crate::odg_build::Drawing {
 /// A page copied in a drawing opened from an `.odg` is a page the file gets: the copy has the shapes of its source.
 #[test]
 fn a_page_copied_in_a_drawing_opened_from_an_odg_is_saved_into_the_file() {
-    use crate::odg_build::{open_drawing, read_back};
+    use crate::support::odg_build::{open_drawing, read_back};
     let dir = Dir::new();
     let mut s = open_drawing(&dir, &odg_of_two_pages());
     let first = doc(&s).pages.get(0).unwrap().id;
@@ -912,7 +912,7 @@ fn a_page_copied_in_a_drawing_opened_from_an_odg_is_saved_into_the_file() {
 /// A background page added to a drawing opened from an `.odg`, and one taken away again, are saved into the file.
 #[test]
 fn a_background_page_added_to_a_drawing_opened_from_an_odg_is_saved_into_the_file() {
-    use crate::odg_build::{open_drawing, read_back};
+    use crate::support::odg_build::{open_drawing, read_back};
     let dir = Dir::new();
     let mut s = open_drawing(&dir, &odg_of_two_pages());
     let first = doc(&s).pages.get(0).unwrap().id;
@@ -1004,7 +1004,7 @@ fn a_page_whose_shape_of_type_shape_keeps_a_picture_is_copied_and_both_pages_nam
     says_nothing_of_rows(&saved, "saved into the file");
     assert_kept_rows(&path, &[source, copy], "saved into the file");
     let first = std::fs::read(&path).unwrap();
-    // The model writer: the file saved as `.diacraft`, opened in a session of its own and saved as a VSDX file. The content check (the design's 4.3) of the two VSDX files says same.
+    // The model writer: the file saved as `.diacraft`, opened in a session of its own and saved as a VSDX file. The content check of the two VSDX files says same.
     let native = dir.path("kept.diacraft");
     let mut n = Session::isolated();
     run(&mut n, "file.open", json!({"path": path}));
@@ -1016,7 +1016,7 @@ fn a_page_whose_shape_of_type_shape_keeps_a_picture_is_copied_and_both_pages_nam
     says_nothing_of_rows(&written, "the model writer");
     assert_kept_rows(&out, &[source, copy], "through a .diacraft file and the model writer");
     // The content of the file the model writer made is the file's, but for the time of the Save As.
-    crate::native_common::same_but_for_the_save_time(&first, &std::fs::read(&out).unwrap());
+    crate::support::native_common::same_but_for_the_save_time(&first, &std::fs::read(&out).unwrap());
     // Each file is edited in its session (the copy's box moved) and saved into again: the copy's part is patched, and its rows stay.
     for (session, file, what) in [(&mut s, &path, "the first file, edited"), (&mut m, &out, "the model writer's file, edited")] {
         run(session, "shape.move", json!({"page": copy, "ids": [6], "dx": 0.5, "dy": 0.0}));

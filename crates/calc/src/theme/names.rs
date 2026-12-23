@@ -39,8 +39,8 @@ const NAMES: &[(&str, P)] = &[
     ("ConnectorBeginSize", P::LineBeginSize),
     ("LineEnd", P::LineEnd),
     ("ConnectorEnd", P::LineEnd),
-    // `ConnectorEnd2` is MS-VSDX's name with no meaning given. With no theme every sample reads it as 4 (`fn_color.rs`); under a theme our rule
-    // reads it as `ConnectorEnd`.
+    // `ConnectorEnd2` is MS-VSDX's name with no meaning given. With no theme every sample reads it as 4 (`functions/color.rs`); under a theme our
+    // rule reads it as `ConnectorEnd`.
     ("ConnectorEnd2", P::LineEnd),
     ("LineEndSize", P::LineEndSize),
     ("ConnectorEndSize", P::LineEndSize),
@@ -95,7 +95,6 @@ const NAMES: &[(&str, P)] = &[
     ("SketchLineWeight", P::Effect(Effect::SketchLineWeight)),
 ];
 
-/// The property a name is, or `None` for a name that is not in the table (`#VALUE!`).
 /// The cells that hold each property: directly under the sheet, or in a row of a section.
 const CELLS: &[(Option<&str>, &str, P)] = &[
     (None, "FillForegnd", P::FillColour),
@@ -158,6 +157,7 @@ const CELLS: &[(Option<&str>, &str, P)] = &[
     (Some("Character"), "AsianFont", P::Other),
     (Some("Character"), "ComplexScriptFont", P::Other),
 ];
+
 /// What a stop cell of a theme gradient is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum StopWhat {
@@ -246,6 +246,9 @@ pub(crate) enum P {
     Other,
 }
 
+/// The property a name is, or `None` for a name that is not in the table (`#VALUE!`).
+// Names variants 1 to 7 and stops 1 to 10.
+#[expect(clippy::cast_possible_truncation, reason = "variants are 1 to 7 and stops 1 to 10")]
 pub(crate) fn canonical(name: &str) -> Option<P> {
     if let Some((_, p)) = NAMES.iter().find(|(n, _)| n.eq_ignore_ascii_case(name)) {
         return Some(*p);
@@ -276,7 +279,6 @@ fn number_in(name: &str, prefix: &str, suffix: &str) -> Option<u32> {
     }
     digits.parse().ok()
 }
-
 
 /// What a cell reads when its call names no property: by the cell it sits in. `None` for a cell the table does not cover.
 pub(crate) fn host_property(addr: &CellAddr) -> Option<P> {

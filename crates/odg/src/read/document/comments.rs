@@ -1,26 +1,12 @@
-//! The comments of a drawing (ODF 1.4 Part 3 `office:annotation`): a page's `office:annotation` elements, read into
-//! [`diacraft_doc::Document::comments`] and taken out of the page's kept markup, so that the model is the one place they are held.
+//! The comments of a drawing: a page's `office:annotation` elements, read into [`diacraft_doc::Document::comments`] and taken out of the page's kept
+//! markup, so that the model is the one place they are held.
 //!
-//! **Where an annotation is read.** ODF 1.4 puts `office:annotation` at the end of a `draw:page` (the schema's `draw-page`), and LibreOffice writes and reads the same
-//! element for a page's comments, under its own `officeooo` prefix of `http://openoffice.org/2009/office` when it saves (it reads both). A drawing's annotation has no shape it
-//! belongs to in ODF: **a comment of DiaCraft's on a shape names the shape by `diacraft:shape`**, and the page by the page it stands in. An annotation anywhere else (inside a
-//! shape, inside a paragraph) is not read and stays in the markup it is in, as it did before this task.
-//!
-//! **What is read** is what a comment of the model holds, as ODF has it: `dc:creator` the author's name, `meta:creator-initials` the initials, `dc:date` the date, the `text:p`
-//! children the text (a line for each paragraph; the white space of a shape's paragraph, `read/text.rs`: runs collapse, `text:s` is spaces, `text:tab` a tab, `text:line-break` a line), `svg:x`, `svg:y`, `svg:width`,
-//! `svg:height`, `office:display` and `office:name` as attributes the model keeps beside the fields (under those names, whatever the prefixes were), and DiaCraft's own attributes
-//! (`diacraft:version` 1, `id`, `shape`, `parent`, `done`, `edited`: the comment's number, its shape, the comment it answers, the Done mark and the date of its last edit). Authors are
-//! made from the names and initials, the same pair one author, numbered from 1 in the order they are met. A comment with no `diacraft:id` is numbered after the highest the page
-//! of the file gives, in order.
-//!
-//! **What is not read, and stays where it is.** An annotation is read only when the model holds it exactly: any attribute, child or node beyond the list above (a style, a
-//! `text:span`, a list, a second creator, `meta:date-string`, an XML comment), a text of more than [`diacraft_doc::MAX_COMMENT_TEXT_BYTES`] bytes, and every annotation past the
-//! caps of the model (100,000 comments, 10,000 authors, 32 MiB of text between them). Each is kept whole in the page's markup (the page's `passthrough`), counted as `annotation_kept`
-//! and said once. **The writers put it back where it was**, and a save that rewrites a page's comments leaves it alone (the index says which of the page's annotation elements the
-//! read took, [`crate::PageShapes`]).
-//!
-//! **Cost.** Every comment and author is charged to the read's items before it is made, by the sizes of its own type and the bytes of its strings; the work is one walk of the
-//! annotation's own nodes, bounded by the parser's caps, and nothing here searches a list: authors and numbers are found in maps.
+//! R26 says which annotation is read and which stays whole in the page's markup, counted as `annotation_kept`; the index records which of a page's
+//! annotation elements the read took ([`crate::PageShapes`]), so that a save that rewrites a page's comments leaves the rest alone. Authors are made
+//! from the names and initials, the same pair one author, numbered from 1 in the order they are met; a comment with no `diacraft:id` is numbered
+//! after the highest the page of the file gives, in order. **Cost**: every comment and author is charged to the read's items before it is made, by
+//! the sizes of its own type and the bytes of its strings; the work is one walk of the annotation's own nodes, and authors and numbers are found in
+//! maps.
 
 use std::collections::{HashMap, HashSet};
 use std::mem::size_of;
@@ -34,10 +20,10 @@ use diacraft_sheetxml::passthrough::canonical_u32;
 use diacraft_sheetxml::price::raw_attr_bytes;
 use diacraft_sort::SharedSort as _;
 
-use super::Reader;
-use super::cost::{held, priced, slot};
-use super::names::{Names, Ns};
 use crate::error::{LimitKind, OdgError};
+use crate::read::cost::{held, priced, slot};
+use crate::read::values::names::{Names, Ns};
+use crate::read::{ITEM_BYTES, Reader, cost};
 
 /// The attributes of an annotation the model keeps beside its fields, by the name they are kept under, and the namespace and local name each is read as.
 pub(crate) const KEPT_ATTRS: [(&str, Ns, &str); 6] = [
@@ -63,6 +49,7 @@ const AUTHOR: usize = priced(
 
 /// The largest number of a comment this reader takes from a file: no number a file gives can make the next free one overflow.
 const MOST_ID: u32 = 1 << 31;
+
 /// One annotation, read: the fields of a comment before it has a number, a page or an author.
 #[derive(Debug)]
 pub(crate) struct Annotation {
@@ -106,6 +93,9 @@ pub(crate) struct Sink {
     left: usize,
 }
 
+type AuthorIds<'a> = HashMap<(&'a str, &'a str), u32>;
+type CommentsById = HashMap<u32, (u32, Option<u32>)>;
+
 impl Sink {
     pub(crate) fn measuring(left: usize) -> Sink {
         Sink { text: None, len: 0, left }
@@ -145,12 +135,17 @@ pub(crate) fn is_annotation(ns: Ns, local: &str) -> bool {
     matches!(ns, Ns::Office | Ns::Officeooo) && local == "annotation"
 }
 
+/// Whether `name` is one of the attributes an annotation keeps beside the comment's fields, which only an `.odg` can say.
+pub fn is_annotation_attribute(name: &str) -> bool {
+    KEPT_ATTRS.iter().any(|(kept, _, _)| *kept == name)
+}
+
 /// Reads the annotation `el`, a child of a page, for the model, or leaves it for the page's markup: `Ok(true)` when the model took it (the caller keeps no copy), `Ok(false)` when
 /// it stays where it is. The annotation's place among the page's annotations is counted either way.
 ///
 /// **What the file's bytes make is bounded before it is made.** Once the document holds the most comments or the most text it may, the annotations after are kept without being
 /// parsed; a parse is given the text the document has room for and measures what a `text:s` stands for before it makes a byte of it, and what it makes is charged to the read
-/// whether or not the annotation is kept (the security scan's finding: a few bytes of `text:s` stood for 64 KiB each).
+/// whether or not the annotation is kept (a few bytes of `text:s` can stand for 64 KiB each).
 pub(crate) fn take<'t>(r: &mut Reader, names: &mut Names<'t>, el: &'t El, page: &mut PageAnnotations) -> Result<bool, OdgError> {
     let place = page.seen;
     page.seen = page.seen.saturating_add(1);
@@ -189,8 +184,11 @@ pub(crate) fn take<'t>(r: &mut Reader, names: &mut Names<'t>, el: &'t El, page: 
     }
     let mut items = COMMENT;
     if new_author {
+        let author = pair.0.len().saturating_add(pair.1.len());
         items = items.saturating_add(AUTHOR);
-        bytes = bytes.saturating_add(pair.0.len()).saturating_add(pair.1.len());
+        bytes = bytes.saturating_add(author);
+        // The author is the document's, whatever becomes of the comment.
+        r.holds_for_later(AUTHOR.saturating_add(cost::text(author).div_ceil(ITEM_BYTES)));
     }
     r.take_items(items)?;
     r.take_bytes(bytes)?;
@@ -225,19 +223,28 @@ fn parse_inner<'t>(r: &mut Reader, names: &mut Names<'t>, el: &'t El, room: usiz
         done: false,
         edited: None,
     };
+    let Some(seen_version) = parse_attributes(names, el, &mut read) else { return Ok(None) };
+    order_attributes(&mut read, seen_version);
+    let Some((paragraphs, sink)) = parse_children(r, names, el, room, &mut read) else { return Ok(None) };
+    let Some(text) = parse_text(r, names, &paragraphs, &sink)? else { return Ok(None) };
+    read.text = text;
+    Ok(Some(read))
+}
+
+fn parse_attributes<'t>(names: &Names<'t>, el: &'t El, read: &mut Annotation) -> Option<bool> {
     // The attributes: each is one of the list, or the annotation stays where it is.
     let attrs = names.attrs(el);
     let mut seen_version = false;
     for a in attrs.iter() {
         if let Some(&(kept, _, _)) = KEPT_ATTRS.iter().find(|(_, ns, local)| *ns == a.ns && *local == a.local) {
             if read.kept.iter().any(|(k, _)| *k == kept) {
-                return Ok(None);
+                return None;
             }
             read.kept.push((kept, a.value.to_owned()));
             continue;
         }
         if a.ns != Ns::Diacraft {
-            return Ok(None);
+            return None;
         }
         match a.local {
             "version" if a.value == crate::ext::names::VERSION => seen_version = true,
@@ -246,15 +253,22 @@ fn parse_inner<'t>(r: &mut Reader, names: &mut Names<'t>, el: &'t El, room: usiz
             "parent" => read.parent = canonical_u32(a.value).filter(|n| *n <= MOST_ID),
             "done" => read.done = a.value == "1",
             "edited" => read.edited = Some(a.value.to_owned()),
-            _ => return Ok(None),
+            _ => return None,
         }
     }
+    Some(seen_version)
+}
+
+fn order_attributes(read: &mut Annotation, seen_version: bool) {
     // The order of the model's own list, whatever the file's.
     read.kept.shared_sort_by_key(|(name, _)| KEPT_ATTRS.iter().position(|(k, _, _)| k == name).unwrap_or(usize::MAX));
     if !seen_version {
         // DiaCraft's attributes come with their version; without it they are another program's and are not read.
         (read.id, read.shape, read.parent, read.done, read.edited) = (None, None, None, false, None);
     }
+}
+
+fn parse_children<'t>(r: &mut Reader, names: &mut Names<'t>, el: &'t El, room: usize, read: &mut Annotation) -> Option<(Vec<&'t El>, Sink)> {
     // The children: the creator, the date and the initials once each, and the paragraphs. **Each is looked at and measured first**, and the text of the paragraphs is made
     // only when every child is one the model holds and the text is within the room: a rich annotation costs what its bytes do, whatever its `text:s` stand for.
     let (mut creator, mut date, mut initials) = (false, false, false);
@@ -264,10 +278,10 @@ fn parse_inner<'t>(r: &mut Reader, names: &mut Names<'t>, el: &'t El, room: usiz
         match node {
             Node::Text(t) | Node::CData(t) => {
                 if !t.chars().all(|c| matches!(c, ' ' | '\t' | '\n' | '\r')) {
-                    return Ok(None);
+                    return None;
                 }
             }
-            Node::Comment(_) | Node::Pi { .. } => return Ok(None),
+            Node::Comment(_) | Node::Pi { .. } => return None,
             Node::El(child) => {
                 r.saw_element();
                 let mark = names.enter(child);
@@ -291,12 +305,14 @@ fn parse_inner<'t>(r: &mut Reader, names: &mut Names<'t>, el: &'t El, room: usiz
                     _ => None,
                 };
                 names.leave(mark);
-                if out.is_none() {
-                    return Ok(None);
-                }
+                out?;
             }
         }
     }
+    Some((paragraphs, sink))
+}
+
+fn parse_text<'t>(r: &mut Reader, names: &mut Names<'t>, paragraphs: &[&'t El], sink: &Sink) -> Result<Option<String>, OdgError> {
     // The text is what the file's bytes make, and is charged before it is made, whether or not the annotation is kept after.
     r.take_model_bytes(sink.len)?;
     let mut made = Sink { text: Some(String::with_capacity(sink.len)), len: 0, left: sink.len };
@@ -308,10 +324,8 @@ fn parse_inner<'t>(r: &mut Reader, names: &mut Names<'t>, el: &'t El, room: usiz
             return Ok(None);
         }
     }
-    read.text = made.text.unwrap_or_default();
-    Ok(Some(read))
+    Ok(Some(made.text.unwrap_or_default()))
 }
-
 
 /// The text of a field element (`dc:creator`, `dc:date`, `meta:creator-initials`): no attribute but a declaration, no child element, and the text with its ends trimmed.
 fn plain_field<'t>(names: &Names<'t>, el: &'t El) -> Option<String> {
@@ -396,32 +410,55 @@ fn paragraph<'t>(r: &mut Reader, names: &mut Names<'t>, p: &'t El, sink: &mut Si
     Some(())
 }
 
-/// Makes the document's comments of the annotations the pages gave, now that the pages have the numbers the document gives them. Nothing the caps allow is refused here: the
+/// Makes the document's comments of the annotations the pages gave, once every page has the numbers the document gives them. Nothing the caps allow is refused here: the
 /// reader took only what the model holds.
 pub(crate) fn finish(r: &mut Reader, doc: &mut Document) -> Result<(), OdgError> {
     let gathered = std::mem::take(&mut r.gather.pages);
     if gathered.is_empty() {
         return Ok(());
     }
-    let refused = || OdgError::Limit { kind: LimitKind::Items, max: MAX_COMMENTS as u64 };
+    let (author_ids, authors) = authors(doc, &gathered)?;
+    let highest = numbers(&gathered);
+    let (mut comments, by_id) = build_comments(doc, &gathered, &author_ids, highest)?;
+    replies(&mut comments, &by_id);
     doc.comments = Comments::from_parts(None, RawAttrs::new(), authors, comments).map_err(|_| refused())?;
     Ok(())
+}
+
+fn refused() -> OdgError {
+    OdgError::Limit { kind: LimitKind::Items, max: MAX_COMMENTS as u64 }
+}
+
+fn authors<'a>(doc: &Document, gathered: &'a [(usize, Vec<Annotation>)]) -> Result<(AuthorIds<'a>, Vec<CommentAuthor>), OdgError> {
     // The authors, numbered from 1 in the order they are first met.
-    let mut author_ids: HashMap<(&str, &str), u32> = HashMap::new();
+    let mut author_ids: AuthorIds<'a> = HashMap::new();
     let mut authors: Vec<CommentAuthor> = Vec::new();
+    for (page_at, list) in gathered {
+        if doc.pages.get(*page_at).is_none() {
+            continue;
+        }
+        for a in list {
+            let key = (a.creator.as_str(), a.initials.as_str());
+            if let std::collections::hash_map::Entry::Vacant(slot) = author_ids.entry(key) {
+                let n = u32::try_from(authors.len()).map_err(|_| refused())?.checked_add(1).ok_or_else(refused)?;
+                slot.insert(n);
                 authors.push(CommentAuthor {
                     id: n,
                     name: Arc::from(a.creator.as_str()),
                     initials: Arc::from(a.initials.as_str()),
                     raw: RawAttrs::new(),
                 });
-                    n
-                }
-            };
+            }
+        }
+    }
+    Ok((author_ids, authors))
+}
+
+fn numbers(gathered: &[(usize, Vec<Annotation>)]) -> u32 {
     // The numbers the file gives, taken by the first comment that names each; the others are numbered after the highest.
     let mut taken: HashSet<u32> = HashSet::new();
     let mut highest = 0_u32;
-    for (_, list) in &gathered {
+    for (_, list) in gathered {
         for a in list {
             if let Some(id) = a.id
                 && taken.insert(id)
@@ -430,12 +467,21 @@ pub(crate) fn finish(r: &mut Reader, doc: &mut Document) -> Result<(), OdgError>
             }
         }
     }
+    highest
+}
+
+fn build_comments<'a>(
+    doc: &Document,
+    gathered: &'a [(usize, Vec<Annotation>)],
+    author_ids: &AuthorIds<'a>,
+    highest: u32,
+) -> Result<(Vec<Comment>, CommentsById), OdgError> {
     let mut next = highest;
     let mut used: HashSet<u32> = HashSet::new();
     let mut comments: Vec<Comment> = Vec::new();
     // Where each comment is, by its number, for the replies: the page, the shape, and the place in `comments`.
-    let mut by_id: HashMap<u32, (u32, Option<u32>)> = HashMap::new();
-    for (page_at, list) in &gathered {
+    let mut by_id: CommentsById = HashMap::new();
+    for (page_at, list) in gathered {
         let Some(page) = doc.pages.get(*page_at).map(|p| p.id) else { continue };
         for a in list {
             let id = match a.id.filter(|id| !used.contains(id)) {
@@ -447,11 +493,7 @@ pub(crate) fn finish(r: &mut Reader, doc: &mut Document) -> Result<(), OdgError>
             };
             used.insert(id);
             let key = (a.creator.as_str(), a.initials.as_str());
-            let author = match author_ids.get(&key) {
-                Some(n) => *n,
-                None => {
-                    let n = u32::try_from(authors.len()).map_err(|_| refused())?.checked_add(1).ok_or_else(refused)?;
-                    author_ids.insert(key, n);
+            let author = *author_ids.get(&key).ok_or_else(refused)?;
             let mut raw = RawAttrs::new();
             for (name, value) in &a.kept {
                 raw.push(name, value);
@@ -471,8 +513,12 @@ pub(crate) fn finish(r: &mut Reader, doc: &mut Document) -> Result<(), OdgError>
             });
         }
     }
+    Ok((comments, by_id))
+}
+
+fn replies(comments: &mut [Comment], by_id: &CommentsById) {
     // A reply sits where its comment sits: a parent on another page or another shape, or none, leaves the comment a thread's first.
-    for c in &mut comments {
+    for c in comments {
         if let Some(parent) = c.parent
             && by_id.get(&parent) != Some(&(c.page, c.shape))
         {

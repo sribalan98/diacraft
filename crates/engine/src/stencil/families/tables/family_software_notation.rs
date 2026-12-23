@@ -1,38 +1,24 @@
-//! The family of the UML, database and notation stencils (`/`): 170 masters in 17 stencils. Nine of the stencils are of the first batches and keep their ids,
-//! series, ordinals and GUIDs (UML Class, UML Sequence, UML Use Case, UML Activity, UML State Machine, UML Component, Crow's Foot, Chen's and Gane-Sarson); eight are new (series 580 to 587: UML
-//! Deployment, UML Communication, UML Database Notation, IDEF1X, Entity Relationship, Object Relational, Data Flow Diagram Shapes, Yourdon and Coad). Every figure is DiaCraft's own geometry,
-//! written in code from the words of its spec (`draw.rs`); the observed facts are in `facts.rs`, what each master wears in `dresses.rs`, the descriptors of the new masters in `masters.rs`,
-//! and what the catalogue knows of each master in `tables.rs` (all four generated from the specs, `work/gen.txt` of the task's run folder).
+//! The family of the UML, database and notation stencils (`/`): 170 masters in 17 stencils. UML Class, UML Sequence, UML Use
+//! Case, UML Activity, UML State Machine, UML Component, Crow's Foot, Chen's and Gane-Sarson keep their ids, series, ordinals and GUIDs; UML
+//! Deployment, UML Communication, UML Database Notation, IDEF1X, Entity Relationship, Object Relational, Data Flow Diagram Shapes, Yourdon and Coad
+//! are series 580 to 587.
 //!
-//! * Our rule: DiaCraft takes the reference's names. A master of the first batches keeps its id, and the spec's id for it, the name it had and, where they differ,
-//!   the reference's name find it too (`ALIASES`): Subject is Subsystem, Lifeline is Object lifeline, Reply Message is Return Message, Package is Package (expanded), Generalization is
-//!   Inheritance, Realization is Interface Realization, Key Attribute is Primary Key attribute, Multivalued Attribute is Multi-valued Attribute, Link is Relationship Connector. A name another
-//!   stencil shows (Package, Generalization, Lifeline, Link) finds the old master only in its own stencil.
-//! * Our rule: Crow's Foot's Entity with Keys is folded into Entity: its old id and name drop an Entity, and its master stays, hidden, for the drawings that hold it.
-//! * Our rule: UML Component and Deployment is two stencils, UML Component (`uml-component`, its id and series kept) and UML Deployment (`uml-deployment`, new).
-//! * The masters the reference gives no connection points have none, and a connector glues to their outline; a drawing that holds the
-//!   points an older DiaCraft master gave keeps them, since an instance keeps its master's cells as the drawing saved them.
+//! Every figure is DiaCraft's own geometry, written in code from its spec's words (`draw.rs`); the observed facts are in `facts.rs`, what each master
+//! wears in `dresses.rs`, the new masters' descriptors in `masters.rs` and what the catalogue knows of each master in `tables.rs`, all four written
+//! from the specs. The rules are ([`ALIASES`]).
+
+pub(in crate::stencil) mod draw;
+pub(in crate::stencil) mod dresses;
+pub(in crate::stencil) mod facts;
+pub(in crate::stencil) mod look;
+pub(in crate::stencil) mod masters;
+pub(in crate::stencil) mod tables;
 
 use diacraft_doc::Shape;
 
-use super::family::{Alias, Family};
-use super::meta::Units;
-use super::{MasterSpec, StencilSpec, tree};
-
-pub(super) mod draw;
-pub(super) mod dresses;
-pub(super) mod facts;
-#[cfg(test)]
-mod fragnode_tests;
-#[cfg(test)]
-mod keywords_tests;
-pub(super) mod look;
-pub(super) mod masters;
-pub(super) mod tables;
-#[cfg(test)]
-mod tests;
-#[cfg(test)]
-mod words_tests;
+use crate::stencil::family::{Alias, Family};
+use crate::stencil::meta::Units;
+use crate::stencil::{MasterSpec, StencilSpec, tree};
 
 /// The new stencils' display names.
 const STENCIL_NAMES: [(&str, &str); 8] = [
@@ -45,10 +31,6 @@ const STENCIL_NAMES: [(&str, &str); 8] = [
     ("data-flow", "Data Flow Diagram Shapes"),
     ("yourdon-coad", "Yourdon and Coad Notation"),
 ];
-
-const fn name_of(id: &str) -> &'static str {
-    super::names::in_table(&STENCIL_NAMES, id)
-}
 
 /// The masters of the new stencils, in their order.
 static UML_DEPLOYMENT: [MasterSpec; 21] = [
@@ -216,6 +198,7 @@ static ALIASES: [Alias; 23] = [
     Alias::name("Deployment", "uml-deployment.deploy"),
 ];
 
+pub(in crate::stencil) static FAMILY: Family = Family {
     stencils: &STENCILS,
     stencil_names: &STENCIL_NAMES,
     master_names: &tables::MASTER_NAMES,
@@ -236,9 +219,28 @@ static ALIASES: [Alias; 23] = [
     finish: Some(finish),
     ..Family::EMPTY
 };
+
+const fn name_of(id: &str) -> &'static str {
+    crate::stencil::names::in_table(&STENCIL_NAMES, id)
+}
+
 /// Draws a master of the family over its descriptor's placeholder.
 fn finish(spec: &MasterSpec, units: Units, shape: &mut Shape) {
     draw::finish(spec, units, shape);
 }
 
-pub(super) static FAMILY: Family = Family {
+#[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/engine/src/stencil/families/tables/family_software_notation/fragnode_tests.rs"]
+mod fragnode_tests;
+
+#[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/engine/src/stencil/families/tables/family_software_notation/keywords_tests.rs"]
+mod keywords_tests;
+
+#[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/engine/src/stencil/families/tables/family_software_notation/tests.rs"]
+mod tests;
+
+#[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/engine/src/stencil/families/tables/family_software_notation/words_tests.rs"]
+mod words_tests;

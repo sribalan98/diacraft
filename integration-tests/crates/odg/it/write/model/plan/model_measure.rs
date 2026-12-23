@@ -1,15 +1,15 @@
-//! What the `.odg` model writer does with the drawings an `.odg` reader makes, by class, so that start from numbers (the plan: "the refusal counts by
+//! What the `.odg` model writer does with the drawings an `.odg` reader makes, by class, so that the later classes start from numbers (the plan: "the refusal counts by
 //! class are measured before and after"). Each case is a drawing written by hand from the ODF standard with one construct in it, read by the real reader, and **written from the model alone**
 //! (`write_with(doc, None, ..)`). The outcome is `written`, `written, said: <classes>` (the writer wrote the drawing and a note says what it did not write), or `refused: <words>`.
 //!
-//! **Before this task, every one of them was refused** (`write_no_original`: "a drawing that was never saved cannot be written as an .odg yet"). The table below is what is left to close; it is
-//! pinned by kind (a case that is refused today and is written tomorrow fails this test, which is then updated: the ratchet), and printed by the ignored `measure`
+//! The table below is what is left to close; it is pinned by kind (a case that is refused today and is written tomorrow fails this test, which is
+//! then updated: the ratchet), and printed by the ignored `measure`
 //! (`cargo test -p diacraft-odg --test it -- --ignored --nocapture model_measure::measure`).
 
 use diacraft_odg::{Limits, WriteOptions, read, write_with};
 
-use crate::build::package;
-use crate::drawing::Drawing;
+use crate::support::build::package;
+use crate::support::drawing::Drawing;
 
 const PNG: [u8; 12] = [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3, 4];
 
@@ -22,8 +22,8 @@ fn rect(style: &str, extra: &str) -> String {
 
 /// The cases: a name, and the drawing.
 pub(crate) fn cases() -> Vec<(&'static str, Drawing)> {
-    let base = || Drawing::a4().auto(GR1);
-    let two_pages = Drawing::a4().auto(GR1).page(&rect("gr1", "")).page(&rect("gr1", ""));
+    let (base, two_pages, other_master) = base_drawings();
+    let (bare, image, object, mut scripts) = drawings_without_automatic_styles(&base);
     vec![
         ("a rectangle on a graphic style", base().page(&rect("gr1", ""))),
         ("a rectangle with no style of its own", Drawing::a4().page(&rect("", ""))),
@@ -37,7 +37,7 @@ pub(crate) fn cases() -> Vec<(&'static str, Drawing)> {
             "a path",
             base().page(r#"<draw:path draw:style-name="gr1" svg:x="1cm" svg:y="1cm" svg:width="4cm" svg:height="3cm" svg:viewBox="0 0 4000 3000" svg:d="M0 0L4000 0L2000 3000Z"/>"#),
         ),
-        ("a custom shape", bare().page(&crate::build::shape("s1", "2cm"))),
+        ("a custom shape", bare().page(&crate::support::build::shape("s1", "2cm"))),
         (
             "a text box",
             bare().page(r#"<draw:frame svg:x="1cm" svg:y="1cm" svg:width="5cm" svg:height="2cm"><draw:text-box><text:p>Hello</text:p></draw:text-box></draw:frame>"#),
@@ -102,15 +102,27 @@ pub(crate) fn cases() -> Vec<(&'static str, Drawing)> {
     ]
 }
 
+fn base_drawings() -> (fn() -> Drawing, Drawing, Drawing) {
+    let base: fn() -> Drawing = || Drawing::a4().auto(GR1);
+    let two_pages = Drawing::a4().auto(GR1).page(&rect("gr1", "")).page(&rect("gr1", ""));
+    let other_master = master_page_named_by_its_page();
+    (base, two_pages, other_master)
+}
+
+/// The model holds a master page by the pages that name it (a master page no page names is in no model), so the vector holds the one its page names and not an unused `Default` as well.
+fn master_page_named_by_its_page() -> Drawing {
     let mut other_master = Drawing::a4().auto(GR1).page(&rect("gr1", ""));
     other_master.pages = other_master.pages.replace("draw:master-page-name=\"Default\"", "draw:master-page-name=\"Other\"");
-    // The model holds a master page by the pages that name it (a master page no page names is in no model), so the vector holds the one its page names and not an unused `Default` as well.
     other_master.masters = other_master.masters.replace(
         r#"<style:master-page style:name="Default" style:page-layout-name="PM1"/>"#,
         r#"<style:master-page style:name="Other" style:page-layout-name="PM1"/>"#,
     );
-    // A vector that names no automatic style has none: a style no shape names is in no model, so a file that holds one is not the same content once visited.
-    let bare = Drawing::a4;
+    other_master
+}
+
+/// A vector that names no automatic style has none: a style no shape names is in no model, so a file that holds one is not the same content once visited.
+fn drawings_without_automatic_styles(base: &impl Fn() -> Drawing) -> (fn() -> Drawing, Drawing, Drawing, Drawing) {
+    let bare: fn() -> Drawing = Drawing::a4;
     let mut image =
         bare().page(r#"<draw:frame svg:x="1cm" svg:y="1cm" svg:width="3cm" svg:height="3cm"><draw:image xlink:href="Pictures/a.png"/></draw:frame>"#);
     image.files.push(("Pictures/a.png".to_owned(), PNG.to_vec()));
@@ -119,10 +131,13 @@ pub(crate) fn cases() -> Vec<(&'static str, Drawing)> {
     );
     object.files.push(("Object 1/content.xml".to_owned(), b"<office:document-content/>".to_vec()));
     object.files.push(("ObjectReplacements/Object 1".to_owned(), PNG.to_vec()));
-    let mut scripts = base().page(&rect("gr1", ""));
+    let scripts = base().page(&rect("gr1", ""));
+    (bare, image, object, scripts)
+}
+
 /// What the writer does with the drawing of a case: the outcome, in words that group alike.
 fn outcome(drawing: &Drawing) -> String {
-    let bytes = package(crate::build::DRAWING, drawing.files());
+    let bytes = package(crate::support::build::DRAWING, drawing.files());
     let (doc, _) = read(&bytes, &Limits::default()).unwrap_or_else(|e| panic!("the case does not read: {} ({e})", e.class()));
     match write_with(&doc, None, &WriteOptions::default()) {
         Ok(written) => {

@@ -10,9 +10,10 @@ use egui::epaint::ColorMode;
 use egui::{Color32, Modifiers, Pos2, Rect, Shape, pos2};
 use serde_json::json;
 
-use crate::editing::{at, edit_window, frame_of, shape_ids, three_shapes};
-use crate::fixture::{placed, rectangle};
-use crate::operations::developer_window;
+use crate::edit::draw::lock_ghost::{execute, protect, select, window};
+use crate::edit::text::editing::{at, edit_window, frame_of, shape_ids, three_shapes};
+use crate::features::operations::operations::developer_window;
+use crate::files::fixture::{placed, rectangle};
 use crate::support::{Rest, TempDir, Window, button, click, move_to, run_command};
 
 /// The three shapes: the rectangle (3, 6), the diamond (7, 6) and the ellipse (5, 3), with the net that takes the rectangle and the diamond but not the ellipse.
@@ -107,7 +108,7 @@ pub(crate) fn three() -> (Window, Vec<u32>) {
     let mut w = edit_window([1280.0, 900.0]);
     let ids = three_shapes(&mut w);
     // Nothing selected: a click on the bare page clears the ellipse the drop selected.
-    crate::editing::click_at(&mut w, 8.0, 1.5);
+    crate::edit::text::editing::click_at(&mut w, 8.0, 1.5);
     assert!(w.state().selection().is_empty());
     (w, ids)
 }
@@ -270,13 +271,13 @@ fn the_thick_frame_follows_the_primary() {
     button(&mut w, b, false);
     w.rest();
     // Ctrl-click the ellipse: it joins, with a plain frame.
-    crate::editing::click_with(&mut w, (5.0, 3.0), Modifiers::CTRL);
+    crate::edit::text::editing::click_with(&mut w, (5.0, 3.0), Modifiers::CTRL);
     assert_eq!(w.state().selection(), ids.as_slice());
     let thick = outlines(&w, t.select_frame, select::FRAME_PRIMARY);
     assert_eq!((thick.len(), outlines(&w, t.select_frame, select::FRAME).len()), (1, 2));
     assert!(near(thick[0], on_screen(&w, ids[0])));
     // Ctrl-click the primary: it goes and the thick frame passes to the next.
-    crate::editing::click_with(&mut w, (3.0, 6.0), Modifiers::CTRL);
+    crate::edit::text::editing::click_with(&mut w, (3.0, 6.0), Modifiers::CTRL);
     assert_eq!(w.state().selection(), &ids[1..]);
     let thick = outlines(&w, t.select_frame, select::FRAME_PRIMARY);
     assert_eq!(thick.len(), 1);
@@ -370,7 +371,7 @@ fn the_rotation_handle_has_the_documented_proportions() {
 fn a_single_selection_has_the_box_and_the_handles_and_no_frame() {
     let t = Tokens::light();
     let (mut w, ids) = three();
-    crate::editing::click_at(&mut w, 3.0, 6.0);
+    crate::edit::text::editing::click_at(&mut w, 3.0, 6.0);
     assert_eq!(w.state().selection(), &ids[..1]);
     assert!(outlines(&w, t.select_frame, select::FRAME).is_empty() && outlines(&w, t.select_frame, select::FRAME_PRIMARY).is_empty(), "no frame");
     let boxes = outlines(&w, t.select_box, select::BOX_LINE);
@@ -383,7 +384,7 @@ fn a_single_selection_has_the_box_and_the_handles_and_no_frame() {
     );
 }
 
-/// The sizes are screen points: the frames, the box line, the handles and the margin keep their size at any zoom (the preference of the brief).
+/// The sizes are screen points: the frames, the box line, the handles and the margin keep their size at any zoom.
 #[test]
 fn the_marks_keep_their_size_whatever_the_zoom() {
     let t = Tokens::light();
@@ -527,7 +528,7 @@ fn a_click_on_a_handle_of_the_combined_box_keeps_the_selection() {
     assert_eq!(w.state().session().revision(), revision, "and nothing is sent");
     assert_eq!(outlines(&w, t.select_frame, select::FRAME_PRIMARY).len(), 1);
     // A click on bare page well away from the box clears it.
-    crate::editing::click_at(&mut w, 8.0, 1.5);
+    crate::edit::text::editing::click_at(&mut w, 8.0, 1.5);
     assert!(w.state().selection().is_empty());
     let _ = pos2(0.0, 0.0);
 }
@@ -539,7 +540,7 @@ fn escape_drops_the_net_and_selects_nothing() {
     let (mut w, _) = three();
     let (_, b) = hold_net(&mut w, AROUND_TWO.0, AROUND_TWO.1);
     assert!(net(&w, &t).is_some());
-    crate::editing::key(&mut w, egui::Key::Escape, Modifiers::NONE);
+    crate::edit::text::editing::key(&mut w, egui::Key::Escape, Modifiers::NONE);
     assert!(net(&w, &t).is_none(), "the veil is gone");
     button(&mut w, b, false);
     w.rest();
@@ -604,13 +605,13 @@ fn angle_degrees(w: &Window, id: u32) -> f64 {
     diacraft_engine::draw::shape_frame(doc, doc.pages.get(0).unwrap().id, id).unwrap().angle.to_degrees()
 }
 
-/// V16 (census): a rectangle with `LockRotate` 1 shows no rotation handle (the eight sizing handles stay); the pointer at the handle's place is the plain
+/// A rectangle with `LockRotate` 1 shows no rotation handle (the eight sizing handles stay); the pointer at the handle's place is the plain
 /// arrow; a press there over empty paper starts a net that clears the selection, and no command is sent. With the lock off the handle is back and turns the shape.
 #[test]
 fn a_shape_locked_against_turning_has_no_rotation_handle_and_a_press_there_is_empty_paper() {
     let t = Tokens::light();
     let (mut w, ids) = three();
-    crate::editing::click_at(&mut w, 3.0, 6.0);
+    crate::edit::text::editing::click_at(&mut w, 3.0, 6.0);
     assert_eq!(w.state().selection(), &ids[..1]);
     assert_eq!(rotation_marks(&w), (1, 1), "the handle of an unlocked rectangle");
     lock_rotate(&mut w, ids[0], 1);
@@ -629,7 +630,7 @@ fn a_shape_locked_against_turning_has_no_rotation_handle_and_a_press_there_is_em
     assert!(angle_degrees(&w, ids[0]).abs() < 1e-9);
     // The lock off: the handle is there, the pointer is the grab hand, and a drag turns the rectangle.
     lock_rotate(&mut w, ids[0], 0);
-    crate::editing::click_at(&mut w, 3.0, 6.0);
+    crate::edit::text::editing::click_at(&mut w, 3.0, 6.0);
     assert_eq!(rotation_marks(&w), (1, 1), "the handle is back");
     let spot = handle_above(&w, ids[0]);
     assert_eq!(cursor_at(&mut w, spot), egui::CursorIcon::Grab);
@@ -640,6 +641,26 @@ fn a_shape_locked_against_turning_has_no_rotation_handle_and_a_press_there_is_em
     assert_eq!(w.state().session().revision(), revision + 1, "one command");
     assert!(angle_degrees(&w, ids[0]).abs() > 1.0, "the shape turned: {}", angle_degrees(&w, ids[0]));
     assert_eq!(w.state().ui_panics(), 0);
+}
+
+/// A line that `LockWidth`, `LockBegin` or `LockEnd` holds does not turn, so the box round such lines has no rotation handle; a free line in it brings it back.
+#[test]
+fn the_box_round_lines_locked_in_width_or_at_an_end_has_no_rotation_handle() {
+    for lock in ["width", "begin", "end"] {
+        let mut w = window();
+        // Two lines that cross no other and are not parallel.
+        let ids = [[[2.0, 5.0], [3.5, 6.0]], [[5.0, 6.0], [6.5, 5.0]]].map(|points| {
+            let drawn = execute(&mut w, "shape.draw", json!({"page": 1, "tool": "line", "points": points}));
+            u32::try_from(drawn["id"].as_u64().unwrap()).unwrap()
+        });
+        protect(&mut w, ids[0], &[lock]);
+        select(&mut w, &ids);
+        assert_eq!(rotation_marks(&w), (1, 1), "{lock}: one line of the two can turn");
+        protect(&mut w, ids[1], &[lock]);
+        select(&mut w, &ids);
+        assert_eq!(rotation_marks(&w), (0, 0), "{lock}: neither line can turn");
+        assert_eq!(w.state().ui_panics(), 0);
+    }
 }
 
 /// Where the handle of a locked shape would be, a press with another shape under it selects that shape.
@@ -750,7 +771,7 @@ fn a_shape_with_no_obj_handles_is_not_sized_by_a_drag_of_its_corner() {
     let dir = TempDir::new("select-no-handles");
     let mut w = two_with(&dir, &cell("NoObjHandles", "1"));
     run_command(&mut w, "edit.select", json!({"ids": [1]}));
-    crate::editing::drag_with(&mut w, (5.0, 5.0), (5.5, 5.5), Modifiers::NONE);
+    crate::edit::text::editing::drag_with(&mut w, (5.0, 5.0), (5.5, 5.5), Modifiers::NONE);
     let (_, _, width, height) = frame_of(&w, 1);
     assert_eq!((width, height), (2.0, 2.0));
 }

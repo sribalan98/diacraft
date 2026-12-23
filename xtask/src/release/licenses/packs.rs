@@ -80,28 +80,27 @@ pub fn problems(packs: &[Pack]) -> Vec<String> {
         let excepted = EXCEPTIONS.iter().any(|(locale, licence)| *locale == pack.locale && *licence == pack.licence);
         if !permitted && !excepted {
             found.push(format!(
-                "{TABLE}: the pack {} is under {}, which is neither a permitted licence nor its named exception (xtask/src/licenses/packs.rs)",
+                "{TABLE}: the pack {} is under {}, which is neither a permitted licence nor its named exception (xtask/src/release/licenses/packs.rs)",
                 pack.locale, pack.licence
             ));
         }
     }
     for (locale, licence) in EXCEPTIONS {
         if !packs.iter().any(|p| p.locale == *locale && p.licence == *licence) {
-            found.push(format!("xtask/src/licenses/packs.rs: the exception for {locale} ({licence}) has no row in {TABLE}"));
+            found.push(format!("xtask/src/release/licenses/packs.rs: the exception for {locale} ({licence}) has no row in {TABLE}"));
         }
     }
     found
 }
 
-/// The notices of a desktop build: `text` with the packs' section before its end.
+/// The notices of a desktop build: `text` with the packs' section, numbered `number`, before its end.
 ///
 /// # Errors
 ///
 /// `text` does not end as the notices do.
-pub fn with_packs(text: &str, packs: &[Pack]) -> Result<String, String> {
+pub fn with_packs(text: &str, number: u32, packs: &[Pack]) -> Result<String, String> {
     let end = super::render::end();
     let body =
         text.strip_suffix(end.as_str()).ok_or_else(|| "the notices do not end as they should: the language packs cannot be listed".to_owned())?;
-    let number = if body.contains("\n6. ") { 7 } else { 6 };
     Ok(format!("{body}{}{end}", super::render::packs_section(number, packs)))
 }

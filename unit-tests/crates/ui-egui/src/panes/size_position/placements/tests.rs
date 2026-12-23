@@ -1,3 +1,6 @@
+use serde_json::json;
+
+use super::super::pin_place;
 use super::*;
 
 #[test]
@@ -33,4 +36,3 @@ fn a_custom_pin_is_at_none_of_the_nine_places() {
     place.pin_at = Some("bottom-right".to_owned());
     assert_eq!(pin_place(&place), Some(8));
 }
-

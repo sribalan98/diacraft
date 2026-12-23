@@ -62,11 +62,13 @@ pub const MAX_PICTURE_PIXELS: u64 = 16_000_000;
 /// The longest side of the area, in inches (as a PDF picture of a copy).
 pub const MAX_INCHES: u32 = 200;
 
-/// The most bands of a gradient between two of its stops, and in one gradient in all.
+/// The most bands of a gradient between two of its stops.
 pub const MAX_BANDS_BETWEEN: u32 = 64;
+/// The bands all the intervals of a gradient ask for are scaled to this many; each interval keeps at least one, so a gradient of many stops may
+/// have more: up to one more for each interval.
 pub const MAX_BANDS: u32 = 256;
 
-/// The most pieces one see-through fill is cut into (as amends it): one over each opaque thing under it that it
+/// The most pieces one see-through fill is cut into (as amended): one over each opaque thing under it that it
 /// covers, and one over the paper. A fill that would be cut into more is its stopgap, its colour over white.
 pub const MAX_PIECES: usize = 64;
 

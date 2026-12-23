@@ -1,4 +1,4 @@
-//! Offset: `shape.offset` through `Session::execute` as the control channel calls it. Each test is named for the vector or the rule of
+//! Offset: `shape.offset` through `Session::execute` as the control channel calls it. Each test is named for the vector or the rule
 //! it holds to (UNITS). Numbers are inches on a page of the default scale, where they are the cells' own.
 //!
 //! **How a result is read.** As in `shapeops.rs`: not through the engine's own reader of rows, but as the renderer builds each section's path from the rows, carried
@@ -11,7 +11,7 @@ use diacraft_engine::Session;
 use kurbo::{BezPath, ParamCurve, ParamCurveNearest, PathEl, Point};
 use serde_json::{Value as Json, json};
 
-use crate::shapeops::{
+use crate::draw::shapeops::shapeops::{
     Build, assert_near, assert_points, assert_unchanged, at, built, doc, error_of, flag_of, ids, line, local, near, num, page_points, pose_map, put,
     rect, row_types, section_count, session_with, top,
 };

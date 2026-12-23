@@ -1,6 +1,8 @@
 //! The look of a node.
 
-use std::f64::consts::SQRT_2;
+mod outline;
+
+pub use outline::Outline;
 
 use diacraft_color::Rgba;
 
@@ -14,7 +16,6 @@ use crate::notes::{Notes, class};
 use crate::style;
 use crate::value::{Point, boolean, point};
 
-    fn times_what_it_holds(self) -> f64 {
 /// Least width and height, in inches, and what they are when the file does not say.
 const LEAST: (f64, f64) = (0.01, 0.02);
 const USUAL: (f64, f64) = (0.75, 0.5);
@@ -132,6 +133,7 @@ impl NodeLook {
     pub fn ports(&self) -> &[&'static str] {
         &self.label.ports
     }
+}
 
 /// The outline of the shape called `name`. One DiaCraft draws a stand-in for is counted.
 fn kind(name: &str, notes: &mut Notes) -> Kind {
@@ -174,8 +176,6 @@ fn size((width, height): (Option<f64>, Option<f64>), regular: bool, usual: (f64,
         (None, None) => usual.0.min(usual.1),
     };
     (side, side)
-}
-
 }
 
 /// Whether the corners of `outline` are rounded when the file asks for it. Only a box's are: a rounding cuts the two sharp points of a diamond far back from where its connectors

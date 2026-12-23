@@ -1,3 +1,6 @@
+use super::*;
+
+use crate::draw::Pose;
 
 #[test]
 fn requested_layer_lists_share_the_byte_budget_in_shape_operations() {
@@ -27,6 +30,7 @@ fn a_turned_and_flipped_pose_carries_a_point_as_the_poses_own_steps_do() {
     for (fx, fy) in [(false, false), (true, false), (false, true), (true, true)] {
         for angle in [0.0, 0.5, std::f64::consts::FRAC_PI_2, -2.0] {
             let pose = Pose { pin: (5.0, 3.0), loc: (1.0, 0.5), angle, flip_x: fx, flip_y: fy };
+            let map = pose.to_affine();
             for p in [(0.0, 0.0), (2.0, 1.0), (-3.5, 7.25)] {
                 let by_map = map * Point::new(p.0, p.1);
                 let by_pose = pose.up(p);

@@ -1,11 +1,22 @@
+//! Where a drag puts each shape it moves: the rule of [`hold_named`](crate::draw::protect::move_lock::hold_named), read once for a drag and then asked at each distance of the pointer, so that the window's ghost is where the release puts the shape.
+
+use crate::draw::route::P;
+use crate::snap::Axis;
+use crate::snap::SnapMark;
+use diacraft_sort::SharedSort as _;
+use std::collections::HashMap;
 
 /// The most shapes [`DragHolds::locked`] lists.
 pub const MAX_LISTED: usize = 512;
 
+/// Where a drag puts each shape it moves: the rule of `hold_named`, read once for a drag and then asked at each distance of the pointer, so
 /// that the window's ghost is where the release puts the shape. A shape with no lock goes where the pointer does.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct DragHolds {
     /// For each shape a lock holds: where a distance of one along x, and of one along y, on the page takes it (the rule is linear).
+    pub(super) held: HashMap<u32, [P; 2]>,
+    /// Whether every shape the drag moves is held all along x (and y): no ghost moves on that axis.
+    pub(super) all: (bool, bool),
 }
 
 impl DragHolds {

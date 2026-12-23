@@ -8,7 +8,7 @@ use diacraft_engine::Session;
 use diacraft_testkit::package::{MasterSpec, PageSpec, VsdxBuilder, shape};
 use serde_json::json;
 
-use crate::stencil_open::{CT_STENCIL, Dir, LOOK, box_cells, ids, open};
+use crate::stencil::store::stencil_open::{CT_STENCIL, Dir, LOOK, box_cells, ids, open};
 use crate::{blank_session, check_session, run};
 
 /// A line weight of 1.5 point in inches: what the theme Cinderglow answers.

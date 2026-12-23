@@ -4,10 +4,10 @@
 
 use diacraft_engine::Session;
 use diacraft_engine::formatting::{Rgb, look_of};
-use diacraft_render::{Rendered, Renderer, View};
+use diacraft_render::{Rendered, View};
 use serde_json::json;
 
-use crate::odg_build::Dir;
+use crate::support::odg_build::Dir;
 use crate::{blank_session, run};
 
 const PPI: f64 = 100.0;
@@ -15,14 +15,19 @@ const PPI: f64 = 100.0;
 pub fn render(s: &Session) -> Rendered {
     let doc = s.document().expect("a document");
     let view = View::fit_page(doc, 1, PPI).expect("the page has a size");
-    Renderer::new().render(doc, 1, &view)
+    crate::support::untimed::renderer().render(doc, 1, &view)
 }
 
 /// The pixel at a place on the page, in inches from its left and bottom edges (the page is as tall as the picture: a template's page may be portrait).
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "pixel coordinates are clamped to the frame's width and height just after"
+)]
 pub fn px(r: &Rendered, x: f64, y: f64) -> [u8; 3] {
     let (width, height) = (r.width as usize, r.height as usize);
     let col = ((x * PPI) as usize).min(width - 1);
-    let row = (((height as f64 / PPI - y) * PPI) as usize).min(height - 1);
+    let row = (((f64::from(r.height) / PPI - y) * PPI) as usize).min(height - 1);
     let at = (row * width + col) * 4;
     [r.rgba_premul[at], r.rgba_premul[at + 1], r.rgba_premul[at + 2]]
 }
@@ -137,7 +142,7 @@ fn classes_of(s: &mut Session, dir: &Dir, name: &str) -> Vec<(String, u64)> {
 fn an_odg_save_of_a_connector_with_a_fill_of_its_own_loses_nothing() {
     // The save is read back and compared with the drawing, class by class. A fill that did not come back would be a class of its own (`style-content`: it was one before the fill of a
     // 1-D shape was written). The colours `shape.format` sets are written as a formula, `RGB(r,g,b)`, which ODF holds as a colour: the formula of the line's and of the fill's came back as a value
-    // only, and the check named them (`formulas`: two for a fill and a line, one for a line) until a later change, which has a drawing's own formulas ride in DiaCraft's data beside the colour.
+    // only, and the check named them (`formulas`: two for a fill and a line, one for a line); a drawing's own formulas ride in DiaCraft's data beside the colour.
     let dir = Dir::new();
     for fill in ["#FF0000", "none"] {
         let mut s = connected(fill);

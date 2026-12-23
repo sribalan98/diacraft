@@ -1,4 +1,4 @@
-//! The history of places and the movement between rows (design sections 4.2 and 5.4).
+//! The history of places and the movement between rows.
 
 use diacraft_help::MAX_HISTORY;
 use diacraft_help::nav::{History, next_row};

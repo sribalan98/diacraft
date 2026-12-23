@@ -1,19 +1,19 @@
-//! The rule of that is the container's (class F7): a child that names its own place by an attribute, and says nothing in one place,
+//! The container's rule (class F7): a child that names its own place by an attribute, and says nothing in one place,
 //! is read as the count of the children of its name before it (`Rules::placed`). Each spelling the rule lets pass has a planted difference it still catches. The lists
-//! are this file's own: the VSDX lists are tested in `crates/vsdx/tests/it/canon_implied_rows.rs`.
+//! are this file's own: the VSDX lists are tested in `integration-tests/crates/vsdx/it/canon/canon_implied_rows.rs`.
 
 use diacraft_container::canon::{ContentDiff, Entry, Found, Name, Placed, Rules, compare_entries};
 use diacraft_container::{Work, XmlLimits};
-
-const fn n(local: &'static str) -> Name {
-    Name { ns: "", local }
-}
 
 /// Under `s` (no namespace), a child `r` is placed by `i`, or named by `n`. The kind of a section is its `k`: `a` is placed always, `b` never.
 const RULES: Rules = Rules {
     placed: &[Placed { parent: n("s"), kind: n("k"), child: n("r"), place: n("i"), named_by: n("n"), always: &["a"], never: &["b"] }],
     ..Rules::NONE
 };
+
+const fn n(local: &'static str) -> Name {
+    Name { ns: "", local }
+}
 
 /// Both directions: the count is symmetric.
 fn diff_with(rules: &Rules, a: &str, b: &str) -> ContentDiff {

@@ -21,6 +21,7 @@ pub const LABEL_TEXT: &str = r#"<Text><cp IX="0"/>ab<cp IX="1"/>cd<fld IX="0">3<
 
 /// The same, with `cd` changed to `ce`: what one changed letter must save as (the markers and the field where they were).
 pub const LABEL_TEXT_AFTER: &str = r#"<Text><cp IX="0"/>ab<cp IX="1"/>ce<fld IX="0">3</fld></Text>"#;
+
 /// The page sheet of a page `w` by `h` inches at scale one to one.
 fn page_sheet(w: f64, h: f64) -> String {
     [cell("PageWidth", &w.to_string()), cell("PageHeight", &h.to_string()), cell("PageScale", "1"), cell("DrawingScale", "1")].concat()
@@ -144,7 +145,15 @@ fn overview() -> String {
         ]
         .concat(),
     );
-    // A connector from the box to the diamond, with an arrowhead at its end, and one on to the ellipse.
+    let connectors = connectors();
+    let gradient = gradient();
+    let group = group_of_box_and_ellipse();
+    let instance = master_instance();
+    format!("{start}{decision}{finish}{connectors}{gradient}{group}{instance}")
+}
+
+/// A connector from the box to the diamond, with an arrowhead at its end, and one on to the ellipse.
+fn connectors() -> String {
     let first = shape(
         4,
         &[
@@ -177,8 +186,12 @@ fn overview() -> String {
         ]
         .concat(),
     );
-    // A rectangle with a red to blue gradient.
-    let gradient = shape(
+    format!("{first}{second}")
+}
+
+/// A rectangle with a red to blue gradient.
+fn gradient() -> String {
+    shape(
         6,
         &[
             placed(0.8, 3.4, 3.0, 2.0),
@@ -191,9 +204,12 @@ fn overview() -> String {
                 .to_owned(),
         ]
         .concat(),
-    );
-    // A group of a box and a smaller ellipse, with a label of its own.
-    let group = shape_with(
+    )
+}
+
+/// A group of a box and a smaller ellipse, with a label of its own.
+fn group_of_box_and_ellipse() -> String {
+    shape_with(
         7,
         r#" Type="Group""#,
         &format!(
@@ -203,12 +219,13 @@ fn overview() -> String {
             shape(8, &[placed(0.0, 0.0, 2.4, 2.0), cell("FillForegnd", "#E4DFEC"), rectangle(2.4, 2.0)].concat()),
             shape(9, &[placed(0.5, 0.4, 1.4, 1.0), cell("FillForegnd", "#B2A1C7"), ellipse(1.4, 1.0)].concat()),
         ),
-    );
-    // An instance of the master "Rounded box", larger than the master: it keeps the master's rounding, line and label, and its own
-    // geometry follows its own size, as the rows of an instance that was resized are written.
-    let instance =
-        shape_with(10, r#" Master="1""#, &[placed(7.6, 3.4, 2.6, 1.6), cell("FillForegnd", "#F8CBAD"), following_rectangle(2.6, 1.6)].concat());
-    format!("{start}{decision}{finish}{first}{second}{gradient}{group}{instance}")
+    )
+}
+
+/// An instance of the master "Rounded box", larger than the master: it keeps the master's rounding, line and label, and its own
+/// geometry follows its own size, as the rows of an instance that was resized are written.
+fn master_instance() -> String {
+    shape_with(10, r#" Master="1""#, &[placed(7.6, 3.4, 2.6, 1.6), cell("FillForegnd", "#F8CBAD"), following_rectangle(2.6, 1.6)].concat())
 }
 
 /// A rectangle `w` by `h` whose rows follow the shape's width and height (`Width*1`), the cached values being those of this size.
@@ -393,6 +410,19 @@ pub fn groups_vsdx() -> Vec<u8> {
     page_with(&[only, first, members, turned].concat())
 }
 
+/// A drawing of one page with `boxes` small boxes (`ID`s 1 up), then a group (`ID` `boxes` + 1) of `members` more (`ID`s after it): a selection can name the
+/// members with the boxes, and so more shapes than the top level of the page holds.
+pub fn boxes_and_a_group_vsdx(boxes: u32, members: u32) -> Vec<u8> {
+    let small = |id: u32, i: u32| {
+        let (x, y) = (0.2 + f64::from(i % 100) * 0.1, 0.2 + f64::from(i / 100 % 80) * 0.1);
+        shape(id, &[placed(x, y, 0.08, 0.08), rectangle(0.08, 0.08)].concat())
+    };
+    let held: String = (0..members).map(|i| small(boxes + 2 + i, i)).collect();
+    let mut shapes: String = (0..boxes).map(|i| small(i + 1, i)).collect();
+    shapes.push_str(&group(boxes + 1, &placed(5.5, 4.25, 11.0, 8.5), "", &held));
+    page_with(&shapes)
+}
+
 /// A drawing of one page with `n` small boxes: large enough that reading it takes a moment.
 pub fn crowded_vsdx(n: u32) -> Vec<u8> {
     crowded(n, None)
@@ -541,7 +571,6 @@ pub fn themed_vsdx() -> Vec<u8> {
     .concat();
     VsdxBuilder::new().styles(ROOT_STYLE).page(PageSpec::new(1, "Themed").sheet(&page_sheet(11.0, 8.5)).shapes(&shape(1, &inner))).build()
 }
-
 
 /// A drawing of two pages, "Labels" (ID 1) and "Second" (ID 2), both 11 by 8.5 inches. On the first, shape 1 is a box 2 by 1 inches centred at
 /// (3, 6) whose text is [`LABEL_TEXT`]: runs with formatting of their own and a field.

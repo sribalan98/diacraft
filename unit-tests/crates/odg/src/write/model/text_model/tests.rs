@@ -1,7 +1,7 @@
 use super::*;
 
 fn cover(from: usize, to: usize, held: bool) -> Cover {
-    Cover { from, to, tags: Tags { open: format!("<a{from}>"), close: format!("</a{from}>") }, raw: false, held }
+    Cover { from, to, tags: Tags { open: format!("<a{from}>"), close: format!("</a{from}>") }, raw: false, held, inside: Default::default() }
 }
 
 fn places(covers: &[Cover]) -> Vec<(usize, usize)> {
@@ -122,6 +122,7 @@ fn a_picture_with_a_clock_and_no_date_is_a_time() {
 fn a_date_row_is_a_field_of_what_it_states_and_not_of_what_it_shows() {
     let row = |formula: &str, value: &str, unit: &str| {
         let mut row = Row { ix: Some(0), ..Row::default() };
+        row.cells.insert(diacraft_doc::CellName::new("Value"), diacraft_doc::Cell::read(Some(formula), Some(value), Some(unit), None, &mut 1_000));
         row
     };
     let dated = row("NOW()", "2026-03-04T00:00:00", "DATE");
@@ -161,6 +162,7 @@ fn a_held_element_states_the_rows_date() {
         ("time", "dt:time-value", "10:11:12", "1899-12-30T15:28:00", "15:28:00"),
     ] {
         let foreign = format!("ext:{field}-value");
+        let other = held(&format!("text:{field}"), &[(&foreign, "metadata"), (name, old), ("xmlns:dt", TEXT_URI), ("style:data-style-name", "N1")]);
         let made = stating(&other, date, "text", &scopes);
         assert_eq!(
             made.attrs.iter().collect::<Vec<_>>(),

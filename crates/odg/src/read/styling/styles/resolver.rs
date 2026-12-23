@@ -1,3 +1,18 @@
+//! The parent of each style, its resolution and its link target, each worked out once (`Resolver::prepare`).
+
+use super::super::typed::{Size, Typed};
+use crate::error::OdgError;
+use crate::read::Reader;
+use crate::read::styling::styles::Found;
+use crate::read::styling::styles::Key;
+use crate::read::styling::styles::Kind;
+use crate::read::styling::styles::MAX_CHAIN;
+use crate::read::styling::styles::P;
+use crate::read::styling::styles::Resolved;
+use crate::read::styling::styles::StyleSet;
+use diacraft_sort::SharedSort as _;
+use std::collections::{HashMap, HashSet};
+
 /// The parent of each style, its resolution and its link target, each worked out once (`Resolver::prepare`).
 #[derive(Default)]
 pub(crate) struct Resolver {
@@ -32,6 +47,7 @@ impl Resolver {
     }
 
     /// What the chain of the style at `at` gives each property. Each style's is built once, from its own properties and its parent's, so a
+    /// long chain costs its length once and not once for each style in it; a value further than [`MAX_CHAIN`] - 1 steps away is dropped.
     /// A cycle ends at the style where the walk would come round again, with a warning.
     pub(crate) fn resolved(&mut self, r: &mut Reader, set: &StyleSet, at: usize) -> Result<std::rc::Rc<Resolved>, OdgError> {
         if let Some(Some(done)) = self.resolved.get(at) {
@@ -65,6 +81,7 @@ impl Resolver {
         for &style in todo.iter().rev() {
             let resolution = build(set, style, made.as_deref());
             r.take_items(resolution.len())?;
+            r.holds_for_later(resolution.len());
             let rc = std::rc::Rc::new(resolution);
             if let Some(slot) = self.resolved.get_mut(style) {
                 *slot = Some(std::rc::Rc::clone(&rc));
@@ -178,3 +195,4 @@ fn build(set: &StyleSet, style: usize, base: Option<&Resolved>) -> Resolved {
         }
     }
     Resolved { entries, tabs }
+}

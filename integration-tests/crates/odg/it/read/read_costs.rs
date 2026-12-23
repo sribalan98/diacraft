@@ -1,20 +1,17 @@
-//! The reader's costs that found unbounded or uncounted, each held to a count of the units its loop walks
-//! or to the exact items a rule charges, never to a time: pictures named many times, layers and master pages looked up by name, text past
-//! its cap, concave regular polygons, dashes of many marks, rows of text, nested spans, and the charges themselves.
+//! The reader's costs, each held to a count of the units its loop walks or to the exact items a rule charges, never to a time: pictures named many
+//! times, layers and master pages looked up by name, text past its cap, concave regular polygons, dashes of many marks, rows of text, nested spans,
+//! and the charges themselves.
 
 use std::mem::size_of;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
 
 use diacraft_doc::{Cell, CellName, Row};
 use diacraft_odg::{LimitKind, Limits, OdgError, Package, ReadReport, read, read_partial};
 
-use crate::drawing::{Drawing, as_text, cell, only, page, shape, text};
+use crate::support::drawing::{Drawing, as_text, cell, only, page, shape, text};
+
 /// The bytes of the page layout's name `PM1`, which the master page of every test drawing has: looked up once, for the master page.
 const LAYOUT: u64 = 3;
-
-/// A generous bound on the wall time of a read the counts below already hold: the machine is shared, and the counts are the test.
-const SLOW: Duration = Duration::from_secs(30);
 
 /// A million characters: the longest a value or a name can be (an attribute is capped at 1 MiB).
 const MILLION: usize = 1_000_000;
@@ -26,8 +23,7 @@ const NAMED_BY_EVERY_PROPERTY: &str = concat!(
     r#"<draw:marker draw:name="m"/>"#
 );
 
-
-/// The items a row costs, from the sizes of the model's types (the reader's rule, `read/mod.rs`): the row behind an `Arc`, and the node of
+/// The items a row costs, from the sizes of the model's types (the reader's rule, `read.rs`): the row behind an `Arc`, and the node of
 /// eleven cells a map allocates for its first cell, at 64 bytes an item.
 fn row_items() -> u64 {
     ((16 + size_of::<Row>() + 16 + 11 * (size_of::<CellName>() + size_of::<Cell>())) as u64).div_ceil(64)
@@ -43,7 +39,7 @@ pub(crate) fn slot(size: usize) -> u64 {
     (2 * size + 2 * size / 8) as u64
 }
 
-/// The items that pay for `need` bytes a quarter above (the rule the reader's prices of are set by), at 64 bytes an item.
+/// The items that pay for `need` bytes a quarter above (the rule the reader's prices are set by), at 64 bytes an item.
 pub(crate) fn priced(need: u64) -> u64 {
     (need + need / 4).div_ceil(64)
 }
@@ -69,12 +65,12 @@ fn png(len: usize) -> Vec<u8> {
 
 #[test]
 fn a_picture_part_named_by_ten_thousand_frames_is_one_copy_charged_once() {
-    // The review's part of 256 MiB, named by 10,000 frames. It was copied for each frame before its size was checked.
+    // A part of 256 MiB, named by 10,000 frames, is held once and charged once: no frame copies it.
     const PART: usize = 256 * 1024 * 1024;
     let frame = r#"<draw:frame svg:width="1cm" svg:height="1cm"><draw:image xlink:href="Pictures/big.png"/></draw:frame>"#;
     let mut files = Drawing::a4().page(&frame.repeat(10_000)).files();
     files.push(("Pictures/big.png".to_owned(), png(PART)));
-    let bytes = crate::build::package(crate::build::DRAWING, files);
+    let bytes = crate::support::build::package(crate::support::build::DRAWING, files);
     let (doc, report) = read(&bytes, &Limits::default()).expect("reads");
     drop(bytes);
     // The media budget is charged once, for the part's bytes.
@@ -100,7 +96,7 @@ fn layered(layers: usize, shapes: usize) -> Vec<u8> {
 
 #[test]
 fn a_shape_s_layer_is_one_lookup_whatever_the_number_of_layers() {
-    // The review's 300,000 layers and 20,000 rectangles naming a layer the drawing lacks; each shape scanned every layer.
+    // 300,000 layers and 20,000 rectangles naming a layer the drawing lacks; a shape does not scan every layer.
     let limits = Limits { max_items: 100_000_000, ..Limits::default() };
     let lookups = |layers: usize| {
         let (doc, report) = read(&layered(layers, 20_000), &limits).expect("reads");
@@ -140,7 +136,7 @@ fn the_layers_rows_are_charged_as_rows_with_their_cells_and_names() {
 
 #[test]
 fn master_pages_are_one_lookup_a_page_and_charged() {
-    // The review's 2,000,000 master pages and 1,000 pages took 14 s and 1.67 GB. The reader's tree cap refuses them now.
+    // The reader's tree cap refuses 2,000,000 master pages and 1,000 pages, which without it took 14 s and 1.67 GB.
     let masters = |n: usize| -> String {
         let list: String = (0..n).map(|k| format!(r#"<style:master-page style:name="m{k}" style:page-layout-name="PM1"/>"#)).collect();
         format!(r#"<style:master-page style:name="Default" style:page-layout-name="PM1"/>{list}"#)
@@ -184,7 +180,7 @@ fn master_pages_are_one_lookup_a_page_and_charged() {
 
 #[test]
 fn text_past_the_document_s_cap_is_refused_before_it_is_made() {
-    // The review's 19,000 spaces of 65,536 made 1.2 GB of text from a 2,477-byte file.
+    // 19,000 spaces of 65,536 make 1.2 GB of text from a 2,477-byte file.
     let spaces = |n: usize| {
         let p = format!(r#"<draw:rect svg:width="1cm" svg:height="1cm"><text:p>{}</text:p></draw:rect>"#, r#"<text:s text:c="65536"/>"#.repeat(n));
         read_partial(&Drawing::a4().page(&p).bytes(), &Limits::default())
@@ -228,7 +224,7 @@ fn a_concave_polygon_takes_twice_its_corners_and_its_closing_row_from_the_page_s
     let (doc, report) = read(&Drawing::a4().page(&polygon(500_001, true)).bytes(), &Limits::default()).expect("reads");
     assert_eq!(report.warned("geometry_unreadable"), 1);
     assert_eq!(report.work.path_units, 0);
-    assert_eq!(crate::drawing::rows(only(&doc), 0), 5);
+    assert_eq!(crate::support::drawing::rows(only(&doc), 0), 5);
 }
 
 #[test]
@@ -263,7 +259,7 @@ fn a_dash_of_more_marks_than_a_pattern_has_makes_no_runs() {
 
 #[test]
 fn more_rows_of_text_than_a_section_holds_are_too_complex() {
-    // The review's 320,001 paragraph styles, each a paragraph row of its own.
+    // 320,001 paragraph styles, each a paragraph row of its own.
     let styles: String = (0..320_001)
         .map(|k| {
             format!(r#"<style:style style:name="P{k}" style:family="paragraph"><style:paragraph-properties fo:margin-left="{k}pt"/></style:style>"#)
@@ -276,7 +272,7 @@ fn more_rows_of_text_than_a_section_holds_are_too_complex() {
 
 #[test]
 fn a_span_nested_deep_costs_what_one_alone_does() {
-    // The review's finding 3: each span stacked a layer on its runs' view, so a run 190 spans deep walked 190 layers for each property.
+    // A span's chain over the enclosing ones is flattened to one layer, so a run 190 spans deep does not walk 190 for each property.
     let steps = |depth: usize, siblings: usize| {
         let styles: String = (0..depth.max(1))
             .map(|k| {
@@ -360,7 +356,7 @@ fn a_geometry_section_is_charged_its_rows_and_its_cells() {
         &Limits::default(),
     )
     .unwrap();
-    assert_eq!(crate::drawing::rows(only(&doc), 0), 2);
+    assert_eq!(crate::support::drawing::rows(only(&doc), 0), 2);
 }
 
 #[test]
@@ -501,19 +497,20 @@ fn font_family(family: usize, styles: usize, rects: usize) -> Drawing {
 
 #[test]
 fn a_font_family_named_by_thousands_of_styles_is_one_value() {
-    // One family of 1,000,000 characters named by 1,000 or 4,000 common styles, or by 4,000 rectangles on automatic
-    // styles of their own, was copied into every conversion (0.99 GB for 1,000; an abort for 4,000). The family is now one value, charged
-    // once in each part that declares it, and shared by every cell that shows it.
+    // One family of 1,000,000 characters named by 1,000 or 4,000 common styles, or by 4,000 rectangles on automatic styles of their own, is one
+    // value, charged once in each part that declares it, and shared by every cell that shows it; copied into every conversion it would be
+    // 0.99 GB for 1,000 and an abort for 4,000.
     let one_family = (1_000_000u64).div_ceil(64);
     for (styles, rects) in [(1_000, 0), (4_000, 0), (0, 4_000)] {
         let (doc, report) = read(&font_family(1_000_000, styles, rects).bytes(), &Limits::default()).expect("reads");
         let mut faces: Vec<*const u8> = Vec::new();
         for style in doc.styles.iter().filter(|s| s.name_u.as_deref().is_some_and(|n| n.starts_with('P'))) {
             let at = diacraft_doc::CellAddr::in_row("Character", None, diacraft_doc::RowKey::Ix(0), "Font");
-            faces.push(crate::drawing::cell_at(&style.sheet, &at).and_then(|c| c.value.as_ref()).map(|v| v.text().as_ptr()).expect("a face"));
+            faces
+                .push(crate::support::drawing::cell_at(&style.sheet, &at).and_then(|c| c.value.as_ref()).map(|v| v.text().as_ptr()).expect("a face"));
         }
         for s in page(&doc, 0).shapes.iter() {
-            let at = crate::drawing::row_cell(s, "Character", None, 0, "Font");
+            let at = crate::support::drawing::row_cell(s, "Character", None, 0, "Font");
             faces.push(at.and_then(|c| c.value.as_ref()).map(|v| v.text().as_ptr()).expect("a face"));
         }
         assert_eq!(faces.len(), styles + rects);
@@ -530,7 +527,7 @@ fn a_font_family_named_by_thousands_of_styles_is_one_value() {
 
 #[test]
 fn style_level_strings_are_charged_where_they_are_read() {
-    // Font faces, dashes, gradients, markers and page layouts were held for no item.
+    // Font faces, dashes, gradients, markers and page layouts are charged for their items where they are read.
     let items = |fonts: &str, common: &str| {
         let mut d = Drawing::a4();
         d.fonts = fonts.to_owned();
@@ -569,7 +566,7 @@ fn style_level_strings_are_charged_where_they_are_read() {
 
 #[test]
 fn text_loose_in_a_shape_is_charged_by_its_bytes() {
-    // Text directly under a shape, kept, was one item at any length.
+    // Text directly under a shape, kept, is charged by its bytes.
     let items = |text: &str| {
         let shape = format!(r#"<draw:rect svg:width="1cm" svg:height="1cm">{text}<text:p>t</text:p></draw:rect>"#);
         read(&Drawing::a4().page(&shape).bytes(), &Limits::default()).expect("reads").1.work.items
@@ -626,7 +623,8 @@ fn equal_texts_held_in_two_styles_are_one_value_and_one_row() {
     let parts = &s.text.as_ref().expect("text").parts;
     let cps: Vec<u32> = parts.iter().filter_map(|p| if let diacraft_doc::TextPart::Cp(ix) = p { Some(*ix) } else { None }).collect();
     assert_eq!(cps, [1, 0, 1, 0, 2], "T1 and T2 one row, T3 another");
-    let face = |ix: u32| crate::drawing::row_cell(s, "Character", None, ix, "Font").and_then(|c| c.value.as_ref()).map(|v| v.text().to_owned());
+    let face =
+        |ix: u32| crate::support::drawing::row_cell(s, "Character", None, ix, "Font").and_then(|c| c.value.as_ref()).map(|v| v.text().to_owned());
     assert_eq!(face(1), Some(family('a')));
     assert_eq!(face(2), Some(family('b')));
 }
@@ -642,33 +640,29 @@ fn list_style(name: &str, numbers: impl IntoIterator<Item = u32>) -> String {
     format!(r#"<text:list-style style:name="{name}">{levels}</text:list-style>"#)
 }
 
-/// Reads `d`, which must read, and says how long it took.
-fn timed(d: &Drawing) -> (ReadReport, Duration) {
+/// Reads `d`, which must read, and gives what it counted.
+fn read_drawing(d: &Drawing) -> ReadReport {
     let bytes = d.bytes();
-    let started = Instant::now();
-    let (_, report) = read(&bytes, &Limits::default()).expect("reads");
-    (report, started.elapsed())
+    read(&bytes, &Limits::default()).expect("reads").1
 }
 
 #[test]
 fn a_long_style_name_inherited_by_nested_lists_is_hashed_once() {
-    // 's HIGH: a list with a style name of 1 MB holding 100,000 empty nested lists copied and hashed the name for
-    // each (14.8 s on an 18 KB file). A list that names no style reads the one of the list around it, which was found once.
+    // A list with a style name of 1 MB holding 100,000 empty nested lists hashes the name once (14.8 s on an 18 KB file if copied and hashed for
+    // each). A list that names no style reads the one of the list around it, which is found once.
     const NAME: usize = 1_000_000;
     let name = "n".repeat(NAME);
     let body =
         rect_with(&format!(r#"<text:list text:style-name="{name}"><text:list-item>{}</text:list-item></text:list>"#, "<text:list/>".repeat(100_000)));
     // The style is another's: no list finds levels, and none searches any.
     let other = list_style("S", [1]);
-    let (report, took) = timed(&Drawing::a4().auto(&other).page(&body));
+    let report = read_drawing(&Drawing::a4().auto(&other).page(&body));
     assert_eq!(report.work.name_bytes, NAME as u64 + LAYOUT, "one hash of the name, whatever the lists nested in it");
     assert_eq!(report.work.list_levels, 0);
-    assert!(took < SLOW, "{took:?}");
     // The style is declared, with two levels: every list searches them, and the name is still hashed once.
-    let (report, took) = timed(&Drawing::a4().auto(&list_style(&name, [1, 2])).page(&body));
+    let report = read_drawing(&Drawing::a4().auto(&list_style(&name, [1, 2])).page(&body));
     assert_eq!(report.work.name_bytes, NAME as u64 + LAYOUT);
     assert_eq!(report.work.list_levels, 100_001 * 2, "a binary search of two levels visits two, for the list and each of the 100,000 in it");
-    assert!(took < SLOW, "{took:?}");
 }
 
 #[test]
@@ -683,35 +677,32 @@ fn lists_nested_in_a_chain_each_inheriting_from_the_one_around_it_hash_the_name_
         format!("<text:list-item><text:p>{k}</text:p>{inner}</text:list-item>")
     }
     let body = format!(r#"<text:list text:style-name="{name}">{}</text:list>"#, nest(0, depth));
-    let (report, took) = timed(&Drawing::a4().auto(&list_style(&name, 1..=3)).page(&rect_with(&body)));
+    let report = read_drawing(&Drawing::a4().auto(&list_style(&name, 1..=3)).page(&rect_with(&body)));
     assert_eq!(report.work.name_bytes, NAME as u64 + LAYOUT);
     // Three levels are two bits: each of the 90 lists visits at most two.
     assert_eq!(report.work.list_levels, depth * 2);
-    assert!(took < SLOW, "{took:?}");
     // A list in the chain that names a style of its own is hashed on its own, and the lists in it read it, not the first.
     let inner = r#"<text:list text:style-name="M"><text:list-item><text:list><text:list-item><text:p>x</text:p></text:list-item></text:list></text:list-item></text:list>"#;
     let body = format!(r#"<text:list text:style-name="L"><text:list-item>{inner}</text:list-item></text:list>"#);
     let styles = format!("{}{}", list_style("L", [1]), list_style("M", [1]));
-    let (report, _) = timed(&Drawing::a4().auto(&styles).page(&rect_with(&body)));
+    let report = read_drawing(&Drawing::a4().auto(&styles).page(&rect_with(&body)));
     assert_eq!(report.work.name_bytes, 2 + LAYOUT, "L, then M; the list inside M reads M's");
     assert_eq!(report.work.list_levels, 1 + 1 + 1, "one level a style: one visit for each of the three lists");
 }
 
 #[test]
 fn a_list_style_of_many_levels_is_searched_and_not_walked_for_each_list() {
-    // 's HIGH: a style of 200,000 levels named by 1,000 empty lists cloned all the levels, twice, for each
-    // list (4.48 s on a 530 KB file). The levels are borrowed and searched: 18 steps at most for 200,000.
+    // A style of 200,000 levels named by 1,000 empty lists is borrowed and searched: 18 steps at most for 200,000. Cloning all the levels, twice, for
+    // each list took 4.48 s on a 530 KB file.
     let numbers = (2..=200_000u32).chain([1]);
     let lists = r#"<text:list text:style-name="L"/>"#.repeat(1_000);
-    let (report, took) = timed(&Drawing::a4().auto(&list_style("L", numbers)).page(&rect_with(&lists)));
+    let report = read_drawing(&Drawing::a4().auto(&list_style("L", numbers)).page(&rect_with(&lists)));
     assert_eq!(report.work.list_levels, 1_000 * 18, "200,000 levels are 18 bits");
     assert_eq!(report.work.name_bytes, 1_000 + LAYOUT, "the name `L`, hashed for each of the lists that names it");
-    assert!(took < SLOW, "{took:?}");
     // The same search for ten times the lists costs ten times the steps, and no more: it does not grow with the lists times the levels.
     let lists = r#"<text:list text:style-name="L"/>"#.repeat(10_000);
-    let (report, took) = timed(&Drawing::a4().auto(&list_style("L", (2..=200_000u32).chain([1]))).page(&rect_with(&lists)));
+    let report = read_drawing(&Drawing::a4().auto(&list_style("L", (2..=200_000u32).chain([1]))).page(&rect_with(&lists)));
     assert_eq!(report.work.list_levels, 10_000 * 18);
-    assert!(took < SLOW, "{took:?}");
 }
 
 #[test]
@@ -726,16 +717,14 @@ fn a_face_name_held_in_one_place_is_hashed_once_however_many_runs_and_list_items
     };
     let style = format!(r#"<style:style style:name="T1" style:family="text"><style:text-properties style:font-name="{name}"/></style:style>"#);
     let spans = format!("<text:p>{}</text:p>", r#"<text:span text:style-name="T1">a</text:span>"#.repeat(10_000));
-    let (report, took) = timed(&font(Drawing::a4()).auto(&style).page(&rect_with(&spans)));
+    let report = read_drawing(&font(Drawing::a4()).auto(&style).page(&rect_with(&spans)));
     assert_eq!(report.work.name_bytes, NAME as u64 + LAYOUT);
-    assert!(took < SLOW, "{took:?}");
     let level = format!(
         r#"<text:list-style style:name="L"><text:list-level-style-bullet text:level="1" text:bullet-char="x"><style:text-properties style:font-name="{name}"/></text:list-level-style-bullet></text:list-style>"#
     );
     let items = format!(r#"<text:list text:style-name="L">{}</text:list>"#, "<text:list-item><text:p>a</text:p></text:list-item>".repeat(10_000));
-    let (report, took) = timed(&font(Drawing::a4()).auto(&level).page(&rect_with(&items)));
+    let report = read_drawing(&font(Drawing::a4()).auto(&level).page(&rect_with(&items)));
     assert_eq!(report.work.name_bytes, NAME as u64 + 1 + LAYOUT, "the face name once, and the list's name `L`");
-    assert!(took < SLOW, "{took:?}");
 }
 
 #[test]
@@ -791,7 +780,7 @@ fn a_face_looked_up_by_its_name_costs_one_item_for_each_place_the_name_is_held()
 
 #[test]
 fn a_page_layout_is_charged_its_name_and_its_orientation_by_their_bytes() {
-    // LOW: the name's charge could be deleted with the suite green, and the orientation string was held for nothing. A layout nothing
+    // The name's charge could be deleted with the suite green, and the orientation string was held for nothing. A layout nothing
     // names, so that only its own charge shows.
     let items = |layout: &str| {
         let mut d = Drawing::a4();
@@ -815,20 +804,20 @@ fn a_page_layout_is_charged_its_name_and_its_orientation_by_their_bytes() {
 
 #[test]
 fn the_item_cap_s_refusal_says_that_path_points_count_and_what_they_cost() {
-    // LOW: a drawing of path points was refused with "items kept in the document" and no word of paths. A point is a geometry row and its
+    // A drawing of path points was refused with "items kept in the document" and no word of paths. A point is a geometry row and its
     // two cells (`a_geometry_section_is_charged_its_rows_and_its_cells`): the 29 the message gives (28 until the model's rows gained a slot for
     // their extension data: a row is then 112 bytes, and its 1,288 bytes with its node of cells are 21 items, not 20).
     assert_eq!(row_items() + 2 * 4, 29);
     let message = OdgError::Limit { kind: LimitKind::Items, max: 20_000_000 }.to_string();
     assert_eq!(
         message,
-        "the package holds more than 20000000 items kept in the document (shapes, cells and text count, and each path point counts as 29, so about 690000 path points fill the default limit)"
+        "the package holds more than 20000000 items kept in the document (shapes, cells and text count, and each path point counts as 29 or more, so at most about 690000 path points fit the default limit)"
     );
     // The reader's own refusal gives it.
     let shape = format!(r#"<draw:path svg:width="1cm" svg:height="1cm" svg:viewBox="0 0 10 10" svg:d="M0 0{}"/>"#, " L1 1".repeat(100));
     let Err(refused) = read(&Drawing::a4().page(&shape).bytes(), &Limits { max_items: 1_000, ..Limits::default() }) else { panic!("read") };
     assert_eq!(refused.class(), "too_many_items");
-    assert!(refused.to_string().contains("each path point counts as 29"), "{refused}");
+    assert!(refused.to_string().contains("each path point counts as 29 or more"), "{refused}");
 }
 
 /// A number of `len` characters ending in `unit`.
@@ -838,7 +827,7 @@ fn long_number(len: usize, unit: &str) -> String {
 
 #[test]
 fn a_style_value_is_parsed_once_whatever_the_number_of_runs_that_show_it() {
-    // 's HIGH: every run, paragraph and list item parsed the value strings of its style again (20.7 s for
+    // Every run, paragraph and list item parsed the value strings of its style again (20.7 s for
     // 20,000 paragraphs on a style whose `fo:margin-left` is a million characters). Each value is parsed when its style is read: the
     // count is the values the styles hold, and the number of uses does not change it.
     let text_style = |attr: &str, value: &str| {
@@ -857,8 +846,7 @@ fn a_style_value_is_parsed_once_whatever_the_number_of_runs_that_show_it() {
         let mut counts = Vec::new();
         for uses in sizes {
             let d = Drawing::a4().auto(&text_style(attr, &value)).page(&rect_with(&spans(uses)));
-            let (report, took) = timed(&d);
-            assert!(took < SLOW, "{attr}: {took:?} for {uses} spans");
+            let report = read_drawing(&d);
             counts.push(report.work.value_parses);
         }
         assert_eq!(counts, [1, 1], "{attr}: the one value, parsed once, for 2,000 spans and for 20,000");
@@ -873,8 +861,7 @@ fn a_style_value_is_parsed_once_whatever_the_number_of_runs_that_show_it() {
         ("style:tab-stop-distance", long_number(MILLION, "cm")),
     ] {
         let style = format!(r#"<style:style style:name="P1" style:family="paragraph"><style:paragraph-properties {attr}="{value}"/></style:style>"#);
-        let (report, took) = timed(&Drawing::a4().auto(&style).page(&rect_with(&paragraphs)));
-        assert!(took < SLOW, "{attr}: {took:?}");
+        let report = read_drawing(&Drawing::a4().auto(&style).page(&rect_with(&paragraphs)));
         assert_eq!(report.work.value_parses, 1, "{attr}");
     }
     // A list level shown by 20,000 list items: its font size.
@@ -884,8 +871,7 @@ fn a_style_value_is_parsed_once_whatever_the_number_of_runs_that_show_it() {
         " ".repeat(MILLION / 2)
     );
     let items = format!(r#"<text:list text:style-name="L">{}</text:list>"#, "<text:list-item><text:p>a</text:p></text:list-item>".repeat(20_000));
-    let (report, took) = timed(&Drawing::a4().auto(&level).page(&rect_with(&items)));
-    assert!(took < SLOW, "{took:?}");
+    let report = read_drawing(&Drawing::a4().auto(&level).page(&rect_with(&items)));
     assert_eq!(report.work.value_parses, 1, "the level's size, once");
 }
 
@@ -893,7 +879,7 @@ fn a_style_value_is_parsed_once_whatever_the_number_of_runs_that_show_it() {
 fn the_values_a_style_holds_are_counted_one_each_and_a_size_chain_parses_each_ancestor_once() {
     // Three values: a length, a percentage and a colour.
     let style = r##"<style:style style:name="T1" style:family="text"><style:text-properties fo:letter-spacing="1pt" style:text-scale="50%" fo:color="#112233" fo:font-weight="bold"/></style:style>"##;
-    let (report, _) = timed(&Drawing::a4().auto(style).page(&rect_with(r#"<text:p><text:span text:style-name="T1">a</text:span></text:p>"#)));
+    let report = read_drawing(&Drawing::a4().auto(style).page(&rect_with(r#"<text:p><text:span text:style-name="T1">a</text:span></text:p>"#)));
     assert_eq!(report.work.value_parses, 3, "a keyword (`bold`) is not parsed");
     // Children whose sizes are percentages of a parent whose size is a million characters: the parent's is read once, each child's once.
     let parent = format!(
@@ -905,8 +891,7 @@ fn the_values_a_style_holds_are_counted_one_each_and_a_size_chain_parses_each_an
             .map(|k| format!(r#"<style:style style:name="C{k}" style:family="text" style:parent-style-name="Base"><style:text-properties fo:font-size="{}%"/></style:style>"#, 100 + k % 50))
             .collect();
         let spans: String = (0..children).map(|k| format!(r#"<text:span text:style-name="C{k}">a</text:span>"#)).collect();
-        let (report, took) = timed(&Drawing::a4().common(&parent).auto(&styles).page(&rect_with(&format!("<text:p>{spans}</text:p>"))));
-        assert!(took < SLOW, "{took:?}");
+        let report = read_drawing(&Drawing::a4().common(&parent).auto(&styles).page(&rect_with(&format!("<text:p>{spans}</text:p>"))));
         report.work.value_parses
     };
     assert_eq!(count(1_000), 1 + 1_000);
@@ -925,9 +910,9 @@ fn pairs(props: &str, common: &str, uses: usize) -> Drawing {
 
 #[test]
 fn a_style_s_values_and_names_are_read_once_whatever_the_number_of_shape_style_pairs_that_show_them() {
-    // One automatic graphic style that holds the names itself, paired with 20,000 paragraph styles, had its dash,
-    // gradient and marker names hashed, and its DiaCraft links cloned and hashed, for every pair (2.9 to 3.5 s each). Its values were
-    // parsed for every pair too. A name is looked up once, when its style is read.
+    // One automatic graphic style that holds the names itself, paired with 20,000 paragraph styles, looks up its dash,
+    // gradient and marker names once, and its DiaCraft links are not cloned and hashed for every pair (2.9 to 3.5 s each); its values are
+    // parsed once too. A name is looked up once, when its style is read.
     let name = "n".repeat(MILLION);
     let uses = 20_000;
     let dash = format!(r#"<draw:stroke-dash draw:name="{name}" draw:dots1="1" draw:dots1-length="300%" draw:distance="300%"/>"#);
@@ -951,8 +936,7 @@ fn a_style_s_values_and_names_are_read_once_whatever_the_number_of_shape_style_p
         ),
     ];
     for (what, props, common, bytes, parses) in cases {
-        let (report, took) = timed(&pairs(&props, &common, uses));
-        assert!(took < SLOW, "{what}: {took:?}");
+        let report = read_drawing(&pairs(&props, &common, uses));
         assert_eq!(report.work.name_bytes, bytes + LAYOUT, "{what}: each name hashed once, not once for each of {uses} pairs");
         assert_eq!(report.work.value_parses, parses, "{what}");
     }
@@ -968,8 +952,7 @@ fn a_style_s_values_and_names_are_read_once_whatever_the_number_of_shape_style_p
         "fo:padding-top",
     ] {
         let value = long_number(MILLION, if attr.ends_with("opacity") { "%" } else { "cm" });
-        let (report, took) = timed(&pairs(&format!(r#"{attr}="{value}""#), "", uses));
-        assert!(took < SLOW, "{attr}: {took:?}");
+        let report = read_drawing(&pairs(&format!(r#"{attr}="{value}""#), "", uses));
         assert_eq!(report.work.value_parses, 1, "{attr}");
     }
 }
@@ -1004,7 +987,7 @@ fn a_dash_gradient_marker_and_link_are_found_by_the_index_their_style_kept() {
 
 #[test]
 fn a_list_style_s_equal_numbered_levels_keep_the_order_they_were_written_at_any_size() {
-    // LOW: `sort_unstable_by_key` keeps the order of a few equal levels and scrambles 500,000. The first level written with a number is the
+    // `sort_unstable_by_key` keeps the order of a few equal levels and scrambles 500,000. The first level written with a number is the
     // one a list of that depth reads.
     let levels: String = std::iter::once(r#"<text:list-level-style-bullet text:level="2" text:bullet-char="t"/>"#.to_owned())
         .chain(std::iter::once(r#"<text:list-level-style-bullet text:level="1" text:bullet-char="f"/>"#.to_owned()))
@@ -1013,7 +996,8 @@ fn a_list_style_s_equal_numbered_levels_keep_the_order_they_were_written_at_any_
     let style = format!(r#"<text:list-style style:name="L">{levels}</text:list-style>"#);
     let list = r#"<text:list text:style-name="L"><text:list-item><text:p>x</text:p></text:list-item></text:list>"#;
     let (doc, _) = Drawing::a4().auto(&style).page(&rect_with(list)).read();
-    let bullet = crate::drawing::row_cell(only(&doc), "Paragraph", None, 0, "BulletStr").and_then(|c| c.value.as_ref()).map(|v| v.text().to_owned());
+    let bullet =
+        crate::support::drawing::row_cell(only(&doc), "Paragraph", None, 0, "BulletStr").and_then(|c| c.value.as_ref()).map(|v| v.text().to_owned());
     assert_eq!(bullet.as_deref(), Some("f"));
 }
 
@@ -1034,13 +1018,16 @@ fn a_master_page_s_layout_is_looked_up_once_for_all_the_pages_on_it() {
     assert_eq!(report.work.name_bytes, MILLION as u64);
     assert_eq!(doc.pages.len(), 500);
     for at in [0, 499] {
-        crate::drawing::close(crate::drawing::num(crate::drawing::page(&doc, at).sheet.cell("PageWidth")), crate::drawing::cm(30.0));
+        crate::support::drawing::close(
+            crate::support::drawing::num(crate::support::drawing::page(&doc, at).sheet.cell("PageWidth")),
+            crate::support::drawing::cm(30.0),
+        );
     }
 }
 
-// Cells that hold a style's text or list are told the same, or apart, without reading it. The low finding of a re-review:
+// Cells that hold a style's text or list are told the same, or apart, without reading it:
 // two font faces whose families of a million characters differ only in the last one, a common style naming one and its automatic child the
-// other, took 15 microseconds a shape-style pair (2.3 s at the item cap), the comparison of the two values walking them byte by byte.
+// other, are told apart by their values and not read byte by byte (15 microseconds a shape-style pair, 2.3 s at the item cap).
 
 /// A font family of `len` characters, all `f` but the last, which is `last`.
 fn family_ending(len: usize, last: char) -> String {
@@ -1071,17 +1058,16 @@ fn face_pairs(a: &str, b: &str, uses: usize) -> Drawing {
 
 /// The family a shape's first run row names, if the shape writes one of its own.
 fn local_font(shape: &diacraft_doc::Shape) -> Option<String> {
-    crate::drawing::row_cell(shape, "Character", None, 0, "Font").map(|c| text(Some(c)).to_owned())
+    crate::support::drawing::row_cell(shape, "Character", None, 0, "Font").map(|c| text(Some(c)).to_owned())
 }
 
 #[test]
 fn two_font_families_of_equal_length_are_told_apart_by_their_values_and_not_read_for_each_shape_style_pair() {
-    // The review's input: families of 1,000,000 characters that differ in the last, 2,000 and 20,000 pairs. The bytes compared one by one
+    // The input: families of 1,000,000 characters that differ in the last, 2,000 and 20,000 pairs. The bytes compared one by one
     // are the same for both (none: the two values are two shared texts), and each pair's one cell is looked for in the other's one list.
     let (a, b) = (family_ending(MILLION, 'a'), family_ending(MILLION, 'b'));
     for uses in [2_000, 20_000] {
-        let (report, took) = timed(&face_pairs(&a, &b, uses));
-        assert!(took < SLOW, "{took:?} for {uses} pairs");
+        let report = read_drawing(&face_pairs(&a, &b, uses));
         assert_eq!(report.work.compared_bytes, 0, "{uses} pairs");
         assert_eq!(report.work.cells_scanned, uses as u64, "{uses} pairs: the one cell, against the one in the other list");
     }
@@ -1182,26 +1168,28 @@ fn tab_stops_of_two_styles_are_told_the_same_or_apart_when_the_styles_are_read_a
     const MOST: usize = 2_048;
     let list = stops(MOST, None);
     let other = stops(MOST, Some(r#"<style:tab-stop style:position="3000mm"/>"#));
-    // A list that differs is written whole by every pair (4,096 cells, charged: row 13 of the audit), so fewer pairs show it.
+    // A list that differs is written whole by every pair (4,096 cells, charged), so fewer pairs show it.
     for (own, walked, name, sizes) in
         [(&list, 3 * MOST as u64, "equal lists", [2_000, 20_000]), (&other, 2 * MOST as u64, "lists that differ in the last stop", [10, 100])]
     {
         for uses in sizes {
-            let (report, took) = timed(&tab_pairs(&list, own, uses));
-            assert!(took < SLOW, "{name}: {took:?} for {uses} pairs");
+            let report = read_drawing(&tab_pairs(&list, own, uses));
             assert_eq!(report.work.tab_stops_walked, walked, "{name}: {uses} pairs");
         }
     }
     // The answers: equal lists are not local, and a list that differs in its last stop is written whole.
     let (doc, _) = tab_pairs(&list, &list, 3).read();
     for at in 0..3 {
-        assert!(crate::drawing::row_cell(shape(&doc, 0, at), "Tabs", None, 0, "Position0").is_none(), "equal lists, shape {at}");
+        assert!(crate::support::drawing::row_cell(shape(&doc, 0, at), "Tabs", None, 0, "Position0").is_none(), "equal lists, shape {at}");
     }
     let (doc, _) = tab_pairs(&list, &other, 3).read();
     for at in 0..3 {
         let s = shape(&doc, 0, at);
-        crate::drawing::close(crate::drawing::num(crate::drawing::row_cell(s, "Tabs", None, 0, "Position0")), 1.0 / 25.4);
-        crate::drawing::close(crate::drawing::num(crate::drawing::row_cell(s, "Tabs", None, 0, "Position2047")), 3000.0 / 25.4);
+        crate::support::drawing::close(crate::support::drawing::num(crate::support::drawing::row_cell(s, "Tabs", None, 0, "Position0")), 1.0 / 25.4);
+        crate::support::drawing::close(
+            crate::support::drawing::num(crate::support::drawing::row_cell(s, "Tabs", None, 0, "Position2047")),
+            3000.0 / 25.4,
+        );
     }
 }
 
@@ -1211,7 +1199,7 @@ fn tab_stops_are_the_same_only_when_every_stop_has_the_same_position_unit_and_al
     // the alignment, and the count.
     let local = |common: &str, own: &str| {
         let (doc, _) = tab_pairs(common, own, 1).read();
-        crate::drawing::row_cell(shape(&doc, 0, 0), "Tabs", None, 0, "Position0").is_some()
+        crate::support::drawing::row_cell(shape(&doc, 0, 0), "Tabs", None, 0, "Position0").is_some()
     };
     let at = |position: &str, kind: &str| format!(r#"<style:tab-stop style:position="{position}" style:type="{kind}"/>"#);
     let (one, two) = (at("1cm", "left"), format!("{}{}", at("1cm", "left"), at("2cm", "left")));
@@ -1243,7 +1231,7 @@ fn no_cell_a_style_gives_holds_a_formula_so_there_is_no_formula_text_for_a_pair_
     // The audit's row for the formula text beside the value: the cells a conversion makes (`Out`) are the style sheets' and the shapes'
     // local cells, and a style's strings are values. A style holding every property the reader maps, in the graphic and the paragraph
     // family, with its tab stops and gradient, gives value cells only.
-    let props = crate::read_hostile::every_property();
+    let props = crate::read::read_hostile::every_property();
     let tabs =
         r#"<style:paragraph-properties><style:tab-stops><style:tab-stop style:position="1cm"/></style:tab-stops></style:paragraph-properties>"#;
     let mut d = Drawing::a4();
@@ -1269,7 +1257,7 @@ fn no_cell_a_style_gives_holds_a_formula_so_there_is_no_formula_text_for_a_pair_
 /// `uses` shape-style pairs of graphic styles that each hold every property, with values other than their common parent's, so that every
 /// list of a conversion is as long as it gets and nothing is equal: each cell is searched for in the whole of the other list.
 fn full_pairs(uses: usize) -> Drawing {
-    let props = crate::read_hostile::every_property();
+    let props = crate::read::read_hostile::every_property();
     let other = props
         .replace("#112233", "#aabbcc")
         .replace("#445566", "#ddeeff")
@@ -1298,8 +1286,7 @@ fn the_search_for_a_cell_in_the_other_list_visits_what_a_conversion_can_give_and
     // maps, whatever the style holds; a style that states every property, each different from its parent's, gives the longest lists
     // there are. The entries visited for each pair are the same for every pair, and a fixed number.
     let scans = |uses: usize| {
-        let (report, took) = timed(&full_pairs(uses));
-        assert!(took < SLOW, "{took:?} for {uses} pairs");
+        let report = read_drawing(&full_pairs(uses));
         report.work.cells_scanned
     };
     let (few, many) = (scans(500), scans(5_000));

@@ -22,16 +22,25 @@ pub(super) fn fit(name: &str, suffix: &str, room: f32, width: impl Fn(&str) -> f
     if width(&whole) <= room {
         return whole;
     }
-    let mut kept: Vec<char> = name.chars().collect();
-    while !kept.is_empty() {
-        kept.pop();
-        let cut = format!("{}\u{2026}{suffix}", kept.iter().collect::<String>().trim_end());
+    let kept: Vec<char> = name.chars().collect();
+    let mut best = None;
+    let (mut low, mut high) = (0_usize, kept.len());
+    while low < high {
+        let middle = low + (high - low) / 2;
+        let cut = format!("{}\u{2026}{suffix}", kept.iter().take(middle).collect::<String>().trim_end());
         if width(&cut) <= room {
-            return cut;
+            best = Some(middle);
+            low = middle + 1;
+        } else {
+            high = middle;
         }
     }
-    format!("\u{2026}{suffix}")
+    match best {
+        Some(middle) => format!("{}\u{2026}{suffix}", kept.iter().take(middle).collect::<String>().trim_end()),
+        None => format!("\u{2026}{suffix}"),
+    }
 }
 
 #[cfg(test)]
+#[path = "../../../../../unit-tests/crates/ui-egui/src/window/drawing_views/names/tests.rs"]
 mod tests;

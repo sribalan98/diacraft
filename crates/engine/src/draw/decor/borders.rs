@@ -1,7 +1,7 @@
 //! The 24 border and title designs of collection A, in the order of the two boards (twelve a board, read across and then down). Each is DiaCraft's own design, drawn here as shapes: a frame
 //! 18 logical units (6 % of the shorter side) in from the page, plates and ornaments placed as shares of the frame's width and in logical units, and one box for the title words. A perimeter
 //! is 2 units wide and an inner rule 1 unit, unless the design's recipe says otherwise. **Nothing is traced from a picture.**
-//! `docs/design/decorative-sets/0.2.6/page-decoration-implementation.md` names, for each design, the board and the place it was drawn from.
+//! `docs/design/decorative-sets/0.2.6/implementation.md` names, for each design, the board and the place it was drawn from.
 
 use super::kit::{
     across, boxed, capsule, down, edged, high, outlined, p, polygon, polyline, rectangle, rounded, solid, stroke, strokes, units, wide,
@@ -57,6 +57,7 @@ const BAY: (f64, f64) = (0.334, 0.669);
 
 /// The two ends of the gap in the bottom of Paper Anchorage's frame, as shares of its width.
 const ANCHORAGE: (f64, f64) = (0.235, 0.771);
+
 /// The place at the share `f` of the frame's width.
 const fn along(f: f64) -> Len {
     Len::new(f, 0.0, MARGIN * (1.0 - 2.0 * f))
@@ -471,7 +472,6 @@ fn salt_cartouche() -> Vec<Piece> {
 fn salt_cartouche_title() -> TitleBox {
     title(salt_capsule(), Black, CENTRE)
 }
-
 
 fn paper_anchorage() -> Vec<Piece> {
     let open = polyline(&[p(ANCHORAGE.0, 1.0), p(0.0, 1.0), p(0.0, 0.0), p(1.0, 0.0), p(1.0, 1.0), p(ANCHORAGE.1, 1.0)]);

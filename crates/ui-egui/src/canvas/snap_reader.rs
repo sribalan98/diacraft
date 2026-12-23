@@ -1,8 +1,19 @@
 //! Reading a page for a drag's snap off the window's thread.
 //!
+//! The first snap of a gesture makes what its later moves ask: the index of the page's shapes (a frame and a box round the paths of each,
+//! up to `MAX_INDEXED`) and the sorted set of targets the library is given (every line of every shape). On a page of thousands of shapes
+//! that costs tens of milliseconds and more, so the window asks this reader for it when a drag begins, on a thread of its own, and the
+//! first frames of the drag go as the pointer made them, unsnapped, until the answer is there. One thread works through the requests in
+//! order and keeps only the newest gesture's of those that wait (both kinds of query a gesture asks for are made), so two requests for
+//! one page never build its targets at once. Where a thread cannot be had (the web) or a test wants the order of events fixed,
+//! [`SnapReader::submit`] does the work on the calling thread, and there such a page freezes the window for that time. The work is
+//! [`warm`]: one query thrown away, keyed as the drag's own queries key theirs on the shared [`SnapPage`], so that they find it made.
+
+mod warm;
 
 /// What a drag will ask of its page: which kind of query it makes (the engine's: `diacraft_engine::snap::Kind`).
 pub use diacraft_engine::snap::Kind;
+pub use warm::Warm;
 
 use std::collections::VecDeque;
 use std::sync::Arc;
@@ -55,6 +66,9 @@ pub struct SnapReader {
     /// Requests made, for tests that count them.
     asked: usize,
 }
+
+/// The drawing, the revision and the page a reading is of.
+pub(crate) type PageKey = (u64, u64, u32);
 
 /// What is done on the thread: a hook a test gives, to hold the work back and to count it, and the work itself.
 pub type Hook = Arc<dyn Fn() + Send + Sync>;
@@ -195,3 +209,9 @@ fn make(job: &Job, hook: Option<&Hook>) -> Done {
 }
 
 #[cfg(test)]
+#[path = "../../../../unit-tests/crates/ui-egui/src/canvas/snap_reader/tests.rs"]
+mod tests;
+
+#[cfg(any(test, feature = "test-support"))]
+#[path = "../../../../unit-tests/crates/ui-egui/src/canvas/snap_reader/seams.rs"]
+mod seams;

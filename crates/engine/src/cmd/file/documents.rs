@@ -2,7 +2,7 @@
 
 use serde_json::{Value, json};
 
-use super::{CommandSpec, always, has_document, required_text};
+use crate::cmd::{CommandSpec, always, has_document, required_text};
 use crate::error::{EngineError, bad, shown};
 use crate::session::{DocEntry, DocId, DocKind, PAGES_WORDS, SAVE_WORDS};
 use crate::{Result, Session, find_command};
@@ -30,7 +30,7 @@ const STENCIL_SAVE_WORDS: &str =
 /// What the commands that change the drawing's pages say of a stencil.
 const STENCIL_PAGES_WORDS: &str = "A stencil has no page to show: its masters are the stencil, and the master commands change them. Add, copy, move and delete pages in the drawing.";
 
-pub(super) fn specs() -> Vec<CommandSpec> {
+pub(in crate::cmd) fn specs() -> Vec<CommandSpec> {
     vec![
         cmd!(query "document.list", "Documents", [], None, "none", always, list),
         cmd!(
@@ -48,9 +48,9 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "Run in Document",
             [],
             None,
-            "document: text, the id of the document to run the command in: drawing, stencil:ID for a stencil open for editing, or master:N for a master window (see document.list); \
-             command: text, the id of the command to run, which may not open, close, save or switch documents (document.activate, document.run, file.new, file.open, master.edit, master.close and the stencil commands that open, close or save a stencil, which name the stencil in their own params); \
-             params: object, optional, the command's own params. The step the command makes is recorded in that document's undo history, and the active document is the one it was before",
+            "document: text, the id of the document to run the command in. It is drawing, stencil:ID for a stencil open for editing, or master:N for a master window (see document.list); command: text, the id of the command to \
+             run, which may not open, close, save or switch documents. Those are document.activate, document.run, file.new, file.open, master.edit, master.close and the stencil commands that open, close or save a stencil, which \
+             name the stencil in their own params; params: object, optional, the command's own params. The step the command makes is recorded in that document's undo history, and the active document is the one it was before",
             has_document,
             run_in
         ),
@@ -58,7 +58,7 @@ pub(super) fn specs() -> Vec<CommandSpec> {
 }
 
 /// `enabled` of the commands that add, copy, move or delete the drawing's pages: a master window has exactly one page.
-pub(super) fn can_edit_pages(s: &Session) -> std::result::Result<(), String> {
+pub(in crate::cmd) fn can_edit_pages(s: &Session) -> std::result::Result<(), String> {
     has_document(s)?;
     match s.active_kind() {
         DocKind::Drawing => Ok(()),
@@ -68,7 +68,7 @@ pub(super) fn can_edit_pages(s: &Session) -> std::result::Result<(), String> {
 }
 
 /// `enabled` of the commands that save the drawing: a master window is saved with its drawing, and a stencil has commands of its own.
-pub(super) fn can_save_drawing(s: &Session) -> std::result::Result<(), String> {
+pub(in crate::cmd) fn can_save_drawing(s: &Session) -> std::result::Result<(), String> {
     has_document(s)?;
     match s.active_kind() {
         DocKind::Drawing => Ok(()),
@@ -78,7 +78,7 @@ pub(super) fn can_save_drawing(s: &Session) -> std::result::Result<(), String> {
 }
 
 /// `enabled` of the commands that replace the drawing (`file.new`, `file.open`): not while a master window of it is open.
-pub(super) fn can_replace_drawing(s: &Session) -> std::result::Result<(), String> {
+pub(in crate::cmd) fn can_replace_drawing(s: &Session) -> std::result::Result<(), String> {
     s.replace_refusal().map_or(Ok(()), |words| Err(words.to_owned()))
 }
 
@@ -142,4 +142,5 @@ fn run_in(s: &mut Session, p: &Value) -> Result<Value> {
 }
 
 #[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/cmd/file/documents/tests.rs"]
 mod tests;

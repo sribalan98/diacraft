@@ -2,10 +2,10 @@
 //! The behaviours' own tests (dimensions, title blocks, patterns, icon sets) are in `tests/`. Every test drives the public commands.
 
 mod behaviour;
-mod dims;
 mod vectors;
 
 use std::collections::BTreeMap;
+use std::sync::LazyLock;
 
 use diacraft_doc::{CellAddr, Owner, Resolver, SheetRef};
 use serde_json::{Value, json};
@@ -14,64 +14,27 @@ use vectors::VECTORS;
 use crate::Session;
 use crate::stencil::flowchart::b01_tests::every_item;
 
+const TABLE: &str = include_str!("tests.tsv");
+
 const MM_PER_INCH: f64 = 25.4;
 /// The masters that take the page's size (S-R8).
 pub(super) const PAGE_SIZED: [&str; 3] = ["title-blocks.zones-4", "title-blocks.zones-8", "title-blocks.frame"];
 /// Where a test drops a shape: its centre, in page inches.
 pub(super) const AT: (f64, f64) = (4.0, 5.0);
+
 /// The ten stencils of the specs in the order the family lists them, their titles and how many masters each shows.
-const STENCILS: [(&str, &str, usize); 10] = [
-    ("annotations", "Annotations", 39),
-    ("banners", "Banners", 26),
-    ("line-patterns", "Custom Line Patterns", 25),
-    ("fill-patterns-scaled", "Custom Patterns - Scaled", 10),
-    ("fill-patterns-unscaled", "Custom Patterns - Unscaled", 46),
-    ("dimensioning-engineering", "Dimensioning - Engineering", 26),
-    ("drawing-tools", "Drawing Tool Shapes", 31),
-    ("icon-sets", "Icon Sets", 14),
-    ("symbols", "Symbols", 34),
-    ("title-blocks", "Title Blocks", 29),
-];
+static STENCILS: LazyLock<Vec<(&'static str, &'static str, usize)>> = LazyLock::new(|| {
+    rows("stencils", 10).iter().map(|row| (leak(row.get("stencil")), leak(row.get("title")), usize::try_from(row.i64("count")).unwrap())).collect()
+});
 
 /// The 26 names Dimensioning - Architectural lists, in its file's order (the names and the order of the engineering file).
-pub(super) const ARCHITECTURAL: [(&str, &str); 26] = [
-    ("dimensioning-architectural.horizontal-baseline", "Horizontal baseline"),
-    ("dimensioning-engineering.vertical-baseline", "Vertical baseline"),
-    ("dimensioning-engineering.horizontal-outside", "Horizontal outside"),
-    ("dimensioning-engineering.horizontal", "Horizontal"),
-    ("dimensioning-engineering.vertical-outside", "Vertical outside"),
-    ("dimensioning-engineering.vertical", "Vertical"),
-    ("dimensioning-engineering.aligned-out-even", "Aligned out even"),
-    ("dimensioning-engineering.aligned-out-uneven", "Aligned out uneven"),
-    ("dimensioning-engineering.aligned-even", "Aligned even"),
-    ("dimensioning-engineering.aligned-uneven", "Aligned uneven"),
-    ("dimensioning-engineering.arc-radius", "Arc radius"),
-    ("dimensioning-engineering.radius-outside", "Radius outside"),
-    ("dimensioning-engineering.radius", "Radius"),
-    ("dimensioning-engineering.diameter", "Diameter"),
-    ("dimensioning-engineering.diameter-outside", "Diameter outside"),
-    ("dimensioning-engineering.angle-center", "Angle center"),
-    ("dimensioning-engineering.angle-uneven", "Angle uneven"),
-    ("dimensioning-engineering.angle-even", "Angle even"),
-    ("dimensioning-engineering.angle-outside", "Angle outside"),
-    ("dimensioning-engineering.ordinate-horizontal", "Ordinate horizontal"),
-    ("dimensioning-engineering.ordinate-multi-horizontal", "Ordinate multi-horz."),
-    ("dimensioning-engineering.ordinate-vertical", "Ordinate vertical"),
-    ("dimensioning-engineering.ordinate-multi-vertical", "Ordinate multi-vert."),
-    ("dimensioning-architectural.room-measure", "Room measure"),
-    ("dimensioning-engineering.centerline", "Centerline"),
-    ("dimensioning-engineering.special-characters", "Special characters"),
-];
+pub(super) static ARCHITECTURAL: LazyLock<Vec<(&'static str, &'static str)>> =
+    LazyLock::new(|| rows("architectural", 26).iter().map(|row| (leak(row.get("master")), leak(row.get("name")))).collect());
 
 /// A master's vector that DiaCraft does not meet, with the reason (each is a named difference, not a slip).
-const DIFFERENCES: [(&str, &str); 5] = [
-    // The reference's item with no label: DiaCraft's menu lists no item without words.
-    ("banners.up-ribbon", "menu"),
-    ("drawing-tools.circle-diameter", "menu"),
-    ("drawing-tools.circle-radius", "menu"),
-    ("drawing-tools.arc-numeric", "menu"),
-    ("drawing-tools.sector-numeric", "menu"),
-];
+static DIFFERENCES: LazyLock<Vec<(&'static str, &'static str)>> =
+    LazyLock::new(|| rows("differences", 5).iter().map(|row| (leak(row.get("master")), leak(row.get("what")))).collect());
+
 /// One master's vectors, from its M20 line and its stencil's order table.
 pub(super) struct Vector {
     pub stencil: &'static str,
@@ -93,6 +56,15 @@ pub(super) struct Vector {
     pub layer: Option<&'static str>,
 }
 
+fn rows(case: &str, count: usize) -> Vec<diacraft_testkit_base::tsv::Row> {
+    let rows: Vec<_> = diacraft_testkit_base::tsv::rows(TABLE).into_iter().filter(|row| row.get("case") == case).collect();
+    assert_eq!(rows.len(), count, "{case}");
+    rows
+}
+
+fn leak(text: &str) -> &'static str {
+    Box::leak(text.to_owned().into_boxed_str())
+}
 
 pub(super) fn run(s: &mut Session, id: &str, params: Value) -> Value {
     s.execute(id, &params).unwrap_or_else(|e| panic!("{id} {params}: {e}"))
@@ -201,6 +173,7 @@ fn differences(v: &Vector) -> Vec<String> {
 
 #[test]
 fn every_master_drops_as_its_vectors_say_on_a_metric_page() {
+    assert_eq!(DIFFERENCES.len(), 5);
     let wrong: Vec<String> = VECTORS.iter().flat_map(differences).collect();
     assert!(wrong.is_empty(), "{} differences:\n{}", wrong.len(), wrong.join("\n"));
 }
@@ -215,13 +188,14 @@ pub(super) fn listing(s: &mut Session, stencil: &str) -> Vec<(String, String)> {
 
 #[test]
 fn sv1_each_stencil_lists_its_specs_masters_in_order_under_drawing_aids() {
+    assert_eq!(STENCILS.len(), 10);
     let mut want: BTreeMap<&str, Vec<(String, String)>> = BTreeMap::new();
     for v in VECTORS.iter().filter(|v| !v.hidden) {
         want.entry(v.stencil).or_default().push((v.id.to_owned(), v.name.to_owned()));
     }
     let mut s = drawing("metric");
     let mut wrong = Vec::new();
-    for (stencil, title, count) in STENCILS {
+    for (stencil, title, count) in STENCILS.iter().copied() {
         let listed = listing(&mut s, stencil);
         if listed.len() != count || Some(&listed) != want.get(stencil) {
             wrong.push(format!("{stencil}: {listed:?}"));
@@ -238,6 +212,7 @@ fn sv1_each_stencil_lists_its_specs_masters_in_order_under_drawing_aids() {
 
 #[test]
 fn sv1_dimensioning_architectural_lists_its_26_names_in_its_files_order() {
+    assert_eq!(ARCHITECTURAL.len(), 26);
     let mut s = drawing("us");
     let listed = listing(&mut s, "dimensioning-architectural");
     let want: Vec<(String, String)> = ARCHITECTURAL.iter().map(|(id, name)| ((*id).to_owned(), (*name).to_owned())).collect();
@@ -246,7 +221,7 @@ fn sv1_dimensioning_architectural_lists_its_26_names_in_its_files_order() {
     assert_eq!(spec.name, "Dimensioning - Architectural");
     assert_eq!(spec.category(), "Drawing Aids");
     // Each name maps to the master it lists, as a drawing of the reference's US file opens.
-    for (id, name) in ARCHITECTURAL {
+    for (id, name) in ARCHITECTURAL.iter().copied() {
         assert_eq!(crate::stencil::find_master_in(spec, name).map(|m| m.id), Some(id), "{name}");
     }
     // Its own two are definitions of its own: another identity than the engineering masters of the same name.
@@ -327,7 +302,7 @@ fn the_page_unit_formula_reads_the_drawing_unit_of_the_page() {
             let got = run(&mut s, "sheet.evaluate", json!({"id": id, "page": 1, "formula": formula}));
             shown.push(format!("{formula} => {} {} {}", got["shown"], got["unit"], got["error"]));
         }
-        eprintln!("PROBE {units} {scale:?} shows {:?}\n{}", dims::shown(&s, id), shown.join("\n"));
+        eprintln!("PROBE {units} {scale:?} shows {:?}\n{}", super::dims::tests::shown(&s, id), shown.join("\n"));
         let shown = shown.join(" | ");
         assert_eq!(got, Some(want), "{units} {scale:?}: {shown}");
     }

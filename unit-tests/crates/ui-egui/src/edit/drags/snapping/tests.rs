@@ -121,6 +121,7 @@ fn counting_builds_counts_the_index_and_the_targets_a_query_made() {
     assert_eq!((crate::work::work().index_built_here, crate::work::work().targets_built_here), (0, 0), "a page made ready builds nothing");
 }
 
+/// What a page is ready for after each answer: the kinds of one landing stay together, an answer that comes twice is one
 /// entry, and the answer for other shapes takes the others away (the engine holds the one set it built last).
 #[test]
 fn a_page_is_ready_for_the_kinds_of_the_shapes_of_the_last_answer_each_once() {
@@ -149,4 +150,28 @@ fn a_page_is_ready_for_the_kinds_of_the_shapes_of_the_last_answer_each_once() {
 fn lengths_are_sent_to_a_millionth() {
     assert_eq!(sent(1.0 / 3.0), 0.333333);
     assert_eq!(sent(2.0000004), 2.0);
+}
+
+/// A batch turns Snap off and renames the page there and back: the page is as it was, and Snap stays off. What a drag snaps by is the drawing's options, not the ones read before the batch.
+#[test]
+fn the_snap_options_of_a_batch_whose_edits_cancel_out_are_the_ones_a_drag_reads() {
+    use serde_json::json;
+    let mut session = diacraft_engine::Session::new();
+    session.execute("file.new", &json!({})).unwrap();
+    let page = session.document().unwrap().pages.get(0).unwrap().id;
+    session.execute("page.rename", &json!({"id": page, "name": "Flow"})).unwrap();
+    session.execute("snap.set", &json!({"snap": true})).unwrap();
+    let mut w = egui_kittest::Harness::builder().with_size([1280.0, 900.0]).build_eframe(|_| {
+        DiacraftApp::new(session, None).with_inline_pictures(crate::render_worker::bundled_drawer()).with_clock(crate::clock::Clock::manual())
+    });
+    w.run();
+    assert!(w.state().snap_settings_now().unwrap().snap);
+    let steps = json!({"commands": [
+        {"command": "snap.set", "params": {"snap": false}},
+        {"command": "page.rename", "params": {"id": page, "name": "Other"}},
+        {"command": "page.rename", "params": {"id": page, "name": "Flow"}},
+    ]});
+    w.state_mut().execute("command.batch", &steps).unwrap();
+    assert!(!SnapSettings::of(w.state().session().document().unwrap()).snap, "the batch left Snap off in the drawing");
+    assert!(!w.state().snap_settings_now().unwrap().snap, "a drag reads the options the drawing holds");
 }

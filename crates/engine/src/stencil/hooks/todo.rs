@@ -2,7 +2,7 @@
 //! boxes of a list and of every task it holds, and the list's handle sets its width. The masters' figures are the family's
 //! (`family_infographics/todo.rs`), which reads the heading's height here.
 
-use diacraft_doc::{CellAddr, Document, Owner, Resolver, RowKey, SheetRef};
+use diacraft_doc::{CellAddr, Document, Owner, RowKey};
 use serde_json::{Value as Json, json};
 
 use crate::draw::actions::Handler;
@@ -32,14 +32,12 @@ pub(in crate::stencil) const HEADING: f64 = 0.2;
 pub(in crate::stencil) const MARGIN: f64 = 0.02;
 
 /// Whether a drop of the built-in master `id` makes more shapes than its own (a test that counts the shapes of one drop passes them over).
+#[cfg_attr(
+    not(any(test, feature = "test-support")),
+    expect(dead_code, reason = "a test that counts a drop's shapes reads it through the hook registry and `test-support`")
+)]
 pub(super) fn fills_on_drop(id: &str) -> bool {
     LISTS.iter().any(|(list, ..)| *list == id)
-}
-
-/// A number a cell of the shape `id` works out to.
-fn number(doc: &Document, page: u32, id: u32, addr: &CellAddr) -> Option<f64> {
-    let at = doc.find_shape(Owner::Page(page), id)?;
-    Resolver::new(doc).resolve(&SheetRef::Shape(at), addr)?.value.cell?.value.as_ref()?.number()
 }
 
 /// The drag law of a list's handle: the list's width where the handle is let go, at least a fifth of an inch.
@@ -47,7 +45,7 @@ pub(super) fn drag(master: &str, doc: &Document, page: u32, id: u32, row: &str, 
     if !master.starts_with("todo-list.") || !master.contains("task-list") || !matches!(row, "Resize" | "0" | "Row_1") {
         return None;
     }
-    let width = number(doc, page, id, &CellAddr::direct("Width"))?;
+    let width = super::shape_number(doc, page, id, &CellAddr::direct("Width"))?;
     let new = (width + delta.0).max(0.2);
     Some(json!({"writes": [{"page": page, "id": id, "cell": "Width", "formula": format!("{} in", number_text(new))}]}))
 }
@@ -70,12 +68,12 @@ fn members(doc: &Document, page: u32, id: u32) -> Vec<u32> {
 
 /// Whether the shape `id` has a `User.BulletType` row a write may change.
 fn has_bullets(doc: &Document, page: u32, id: u32) -> bool {
-    number(doc, page, id, &CellAddr::in_row("User", None, RowKey::name("BulletType"), "Value")).is_some()
+    super::shape_number(doc, page, id, &CellAddr::in_row("User", None, RowKey::name("BulletType"), "Value")).is_some()
 }
 
 /// Change Bullet Style: the list's `User.BulletType` and every task's it holds, turned between square (0) and round (1), in one step.
 fn change_bullets(doc: &mut Document, page: u32, id: u32) -> Result<(), Problem> {
-    let now = number(doc, page, id, &CellAddr::in_row("User", None, RowKey::name("BulletType"), "Value"))
+    let now = super::shape_number(doc, page, id, &CellAddr::in_row("User", None, RowKey::name("BulletType"), "Value"))
         .ok_or_else(|| Problem::bad(format!("shape {id} is not a task list: it has no bullet style")))?;
     let next = if now == 1.0 { 0.0 } else { 1.0 };
     let mut writes = vec![bullet_write(page, id, next)];
@@ -94,7 +92,7 @@ pub(super) fn on_drop(doc: &mut Document, page: u32, id: u32, master: &str, abov
     let frame = shape_frame(doc, page, id).ok_or_else(|| Problem::failed(format!("page {page} has no shape {id}")))?;
     let scale = if own > 0.0 { frame.height / own } else { 1.0 };
     let (left, top) = (frame.pin_x - frame.width / 2.0, frame.pin_y + frame.height / 2.0);
-    let bullets = number(doc, page, id, &CellAddr::in_row("User", None, RowKey::name("BulletType"), "Value")).unwrap_or(0.0);
+    let bullets = super::shape_number(doc, page, id, &CellAddr::in_row("User", None, RowKey::name("BulletType"), "Value")).unwrap_or(0.0);
     let mut made = Vec::with_capacity(DONE + PENDING);
     let mut next = above.max(id);
     let mut offset = (HEADING) * scale;

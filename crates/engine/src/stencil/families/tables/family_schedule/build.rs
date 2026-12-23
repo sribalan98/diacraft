@@ -1,13 +1,13 @@
-//! The finisher of the Schedule stencils: what a master's shape holds besides what the generic build gives it (after a change finisher).
+//! The finisher of the Schedule stencils: what a master's shape holds besides what the generic build gives it (modelled on the Business visual finisher).
 //!
-//! * Our rule: a master is drawn on the General batch's pen (`family_general::figure`): its own geometry, its connection points and control handles as its spec records them
+//! * **Drawing** (ours): a master is drawn on the General batch's pen (`family_general::figure`): its own geometry, its connection points and control handles as its spec records them
 //!   (M7, M8), its locks (M9) and its members. The figure is the stencil's drawing, written from the spec's words (M18).
-//! * M6: the words of a group stand on its last member, which typing goes to (`IsTextEditTarget` 0 on the group): a member the drawing names, or else one of
+//! * **Words** (M6): the words of a group stand on its last member, which typing goes to (`IsTextEditTarget` 0 on the group): a member the drawing names, or else one of
 //!   our own over the whole box that paints nothing. The shape or member that holds the words takes the text size and the alignment M6 records. A placeholder sentence of the reference is
 //!   never copied (each spec's E1): such a master shows no words.
-//! * M13: the line weight, the line pattern and the fill pattern the tester read are the master's own cells; the colours are the theme's and DiaCraft's palette.
-//! * M10: a Shape Data row the spec marks hidden holds `Invisible` 1.
-//! * M11: a row the spec shows in a submenu holds `FlyoutChild` 1, and one with a separator above it `BeginGroup` 1.
+//! * **Look** (M13): the line weight, the line pattern and the fill pattern the tester read are the master's own cells; the colours are the theme's and DiaCraft's palette.
+//! * **Hidden rows** (M10): a Shape Data row the spec marks hidden holds `Invisible` 1.
+//! * **Menu rows** (M11): a row the spec shows in a submenu holds `FlyoutChild` 1, and one with a separator above it `BeginGroup` 1.
 
 use std::sync::Arc;
 
@@ -138,8 +138,11 @@ pub(super) fn finish(spec: &MasterSpec, facts: &'static Facts, extra: &'static E
     if routed && let Some(words) = words_of(extra.words) {
         shape.text = Some(Arc::new(Text { parts: vec![TextPart::Chars(Arc::from(words))], ..Text::default() }));
     }
-    if matches!(extra.obj, 1 | 2 | 4) && !routed {
+    if matches!(extra.obj, 1 | 2 | 4 | 12) && !routed {
         put(shape, &CellAddr::direct("ObjType"), number(f64::from(extra.obj)));
+    }
+    if extra.glue != 0 {
+        put(shape, &CellAddr::direct("GlueType"), number(f64::from(extra.glue)));
     }
     hide_data(extra, shape);
     menu_flags(extra, shape);
@@ -163,7 +166,9 @@ fn style(extra: &Extra, routed: bool, own_arrows: bool, own: Option<(f64, u8)>, 
     let pattern = if one_d && !routed { 0 } else { fill.unwrap_or(style.fill_pattern) };
     put(shape, &CellAddr::direct("FillPattern"), number(f64::from(pattern)));
     if style.rounding_mm > 0.0 {
-        put(shape, &CellAddr::direct("Rounding"), Cell::constant(Value::from_text(&number_text(style.rounding_mm / 25.4))).with_unit("MM"));
+        // The radius of a corner follows the drop factor.
+        let radius = format!("{}*IF(DropOnPageScale>0,DropOnPageScale,1)", number_text(style.rounding_mm / 25.4));
+        put(shape, &CellAddr::direct("Rounding"), Cell::with_formula(&radius, None).with_unit("MM"));
     }
 }
 
@@ -175,6 +180,11 @@ fn text_format(extra: &Extra, colour: Option<&str>, shape: &mut Shape) {
     }
     put(shape, &CellAddr::in_row("Paragraph", None, RowKey::Ix(0), "HorzAlign"), number(f64::from(extra.align.0)));
     put(shape, &CellAddr::direct("VerticalAlign"), number(f64::from(extra.align.1)));
+    if let Some(margins) = extra.margins {
+        for (cell, pt) in ["LeftMargin", "RightMargin", "TopMargin", "BottomMargin"].into_iter().zip(margins) {
+            put(shape, &CellAddr::direct(cell), points(pt));
+        }
+    }
 }
 
 /// `Invisible` 1 on the Shape Data rows the spec marks hidden.

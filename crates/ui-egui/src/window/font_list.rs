@@ -3,7 +3,7 @@
 //! Scanning the machine's font folders reads thousands of files on a crowded machine, so it never runs on the window's thread (gap U8 tells
 //! the same story for the page's pictures): the first time the box is opened the scan starts, the box says "Loading fonts" until the list
 //! arrives, and the window asks for a frame when it does. On the web there are no folders to read, so the list is the bundled faces and is
-//! made on the spot. Tests give the scan a list of their own ([`FontList::with_scan`]).
+//! made on the spot. Tests give the scan a list of their own (`FontList::with_scan`).
 
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
@@ -12,7 +12,7 @@ use std::sync::mpsc::{Receiver, TryRecvError, channel};
 const MAX_FAMILIES: usize = 10_000;
 
 /// The families of the machine, once they are known.
-pub struct FontList {
+pub(crate) struct FontList {
     scan: Scan,
     families: Option<Arc<Vec<String>>>,
     waiting: Option<Receiver<Vec<String>>>,
@@ -22,10 +22,9 @@ pub struct FontList {
 /// What finds the families: runs on the scan's thread.
 pub type Scan = Arc<dyn Fn() -> Vec<String> + Send + Sync>;
 
-
 impl FontList {
     /// A list that is found by `scan`.
-    pub fn with_scan(scan: Scan) -> FontList {
+    pub(crate) fn with_scan(scan: Scan) -> FontList {
         FontList { scan, ..FontList::default() }
     }
 
@@ -81,12 +80,14 @@ impl FontList {
     pub fn families(&self) -> Option<Arc<Vec<String>>> {
         self.families.clone()
     }
+}
 
 impl Default for FontList {
     fn default() -> Self {
         FontList { scan: system_scan(), families: None, waiting: None, started: false }
     }
 }
+
 /// The scan that reads the machine's fonts and the bundled ones.
 fn system_scan() -> Scan {
     Arc::new(|| {
@@ -100,10 +101,8 @@ fn system_scan() -> Scan {
 
 /// The scan that lists the families of the faces the application found once and shares (`DiacraftApp::with_fonts`): no folder is read again.
 /// It runs on the Font box's own thread, which waits there for the faces if they are still being read.
-pub fn shared_scan(fonts: diacraft_engine::measure::SharedFonts) -> Scan {
+pub(crate) fn shared_scan(fonts: diacraft_engine::measure::SharedFonts) -> Scan {
     Arc::new(move || fonts.get().families())
-}
-
 }
 
 /// The list as the box shows it: sorted without regard to case, each name once, no blank names and no more than [`MAX_FAMILIES`].
@@ -119,5 +118,9 @@ fn tidy(mut found: Vec<String>) -> Vec<String> {
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../unit-tests/crates/ui-egui/src/window/font_list/tests.rs"]
+mod tests;
+
+#[cfg(any(test, feature = "test-support"))]
+#[path = "../../../../unit-tests/crates/ui-egui/src/window/font_list/seams.rs"]
+mod seams;

@@ -1,14 +1,11 @@
 //! What a pass over the whole page gives the instances on it, on every save path.
 //!
-//! **The cause.** An edit that changes something outside the page's own shapes (a style, the theme, a master's formulas) is one `calc` cannot follow
-//! cell by cell: the page is worked out whole. That pass used to give **every instance on the page** each cell it inherits from its master's formulas
-//! that came out other than the master's saved value, whether or not the edit had anything to do with it: the cell a master's
-//! formula gives another value on an instance of another size (`LocPinX`, a row of `Geometry`), a theme colour this evaluator works out otherwise than
-//! the file, and the very cell the edit changed, which every instance then held a copy of because **the master itself was not worked out**: its saved
-//! value was the one from before the edit. The pass is now told the document the edit started from (`Changes::since`), works out the cells of the masters
+//! **The rule.** An edit that changes something outside the page's own shapes (a style, the theme, a master's formulas) is one `calc` cannot follow
+//! cell by cell: the page is worked out whole. The pass is told the document the edit started from (`Changes::since`), works out the cells of the masters
 //! the page's instances use that the edit changed, and gives an instance a cell only where the edit changed what the cell works out to there and the
-//! result is not the master's (`calc/src/commit.rs`). These tests hold each save path to it: the VSDX file saved straight after the edit (the splice
-//! writer), the `.diacraft` file, and the VSDX file the model writer makes from it.
+//! result is not the master's (`calc/src/propagate/commit.rs`), never a cell that inherits other than the master's saved value
+//! when the edit did not reach it. These tests hold each save path to it: the VSDX file saved straight after the edit (the splice writer), the
+//! `.diacraft` file, and the VSDX file the model writer makes from it.
 
 use std::sync::Arc;
 
@@ -18,8 +15,8 @@ use diacraft_testkit::package::{MasterSpec, PageSpec, VsdxBuilder};
 use diacraft_testkit::theme::ThemeXml;
 use serde_json::json;
 
-use crate::native_common::{Dir, opened};
 use crate::run;
+use crate::support::native_common::{Dir, opened};
 
 /// A point in inches.
 const POINT: f64 = 1.0 / 72.0;
@@ -59,6 +56,8 @@ impl Saved {
     fn each(&self) -> [(&'static str, &Document); 4] {
         [("the session", &self.session), ("the splice save", &self.splice), ("the .diacraft file", &self.diacraft), ("the model save", &self.model)]
     }
+}
+
 fn drawing() -> Vec<u8> {
     VsdxBuilder::new()
         .more_styles(STYLE)
@@ -129,8 +128,6 @@ fn saved_after(source: &[u8], make: impl FnOnce(&mut Session)) -> Saved {
     let diacraft = t.document().unwrap().clone();
     run(&mut t, "file.save_as", json!({ "path": dir.path("model.vsdx") }));
     Saved { session, splice: read(&dir.read("splice.vsdx")), diacraft, model: read(&dir.read("model.vsdx")) }
-}
-
 }
 
 /// What the source's instances hold themselves, read from the source file.

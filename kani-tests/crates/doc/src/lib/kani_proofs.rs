@@ -1,26 +1,16 @@
-//! Kani proof harnesses for the model's window settings (`window_flags.rs`): the flags over others and an empty set of flags, the `ID` a window made is given
-//! (`next_free`, the number `next_id` writes), the place a flag put in a window goes among its children (`place_among`, `set_flag`'s), and a flag's value from its text
-//! (`value_of`); and, the comments: a character a comment may not hold (`comments::bad_char`), the count of their text against its cap
-//! (`text_total`, taken out of `add` and `edit`) and the walk that makes a reply's thread one level deep (`thread_root`, taken out of `straighten`); and,
-//! the theme marker of a cell's value (`Value::reading`, `is_themed`, `number`, `with_number`). Run with `cargo xtask kani` (`docs/development.md`, Proofs).
-//! Beside their code: the size a print header's font height says (`print_header_footer/kani_proofs.rs`, `points_of_height`); the reading of the height's text,
-//! the standard library's, is not proved.
-//! Also beside their code: the number a reference gives a row and the number a new row is named by (`catalogue/display/kani_proofs.rs`: `row_number_to_ix`, `ix_to_row_number`,
-//! `next_row_number`); and the list of shared chunks behind the pages, masters, styles and members (`shared/kani_proofs.rs`: `SharedVec`'s `from_vec`, `get`, `get_mut`, `push`
-//! and `set` up to a full chunk and one more; `insert` and `remove` in two halves, over `rebuild_from`, on short lists).
+//! Kani proof harnesses for the model's window settings (`window_flags.rs`: flags over others, `next_free`, `place_among`, `value_of`), the comments
+//! (`comments::bad_char`, `text_total`, `thread_root`) and the theme marker of a cell's value (`Value::reading`, `is_themed`, `number`,
+//! `with_number`). Run with `cargo xtask kani` (`docs/proofs.md`). Harnesses of private code sit beside it: `print_header_footer`
+//! (`points_of_height`), `catalogue/display` (the numbers of rows) and `shared` (`SharedVec`).
 //!
-//! **Not proved:** the engine's reading of a themed cell (`draw::worked::Worked::number_of`: it reads a document, a resolver and the evaluator's hash maps,
-//! the futex trap and the drop trap); the harness here proves what that reading starts from, that the marker is no number. The standard library's reading of a number
-//! (`value::finite_number`) is taken as any answer: on six letters of unknown case it ran past 300 s.
-//!
-//! **Not proved:** `comments::clean` (`trim`, a search for a character and `replace`, which copies a text of a length the solver does not know); `drop_where`
-//! (a list of shared chunks of comments, each a struct of texts); `straighten` itself (it keeps a hash map: the futex trap). The unit tests of `comments.rs` hold them.
-//!
-//! **Not proved here:** `prefix_of` and `local` (a text searched for a character from its end, `rsplit_once`: the memchr trap of `docs/development.md`, Proofs), and the walks of a
-//! windows part (`WindowFlags::of`, `written`, `set_flag` itself): they take a tree of `RawNode`s, whose drop calls itself (the drop trap). The unit tests of `window_flags.rs` hold them.
+//! **Not proved here:** the engine's reading of a themed cell (`draw::worked::Worked::number_of`: a document and hash maps); the standard library's
+//! reading of a number (`value::finite_number`, taken as any answer: past 300 s on six letters) and of a print height's text; `comments::clean`,
+//! `drop_where` and `straighten` itself (a text copied, chunks of texts, a hash map); `prefix_of` and `local` (the memchr trap); `WindowFlags::of`,
+//! `written` and `set_flag` itself (a tree of `RawNode`s: the drop trap). The unit tests hold them.
 
 use crate::WindowFlags;
-use crate::window_flags::{next_free, place_among, value_of};
+use crate::parts::window_flags::{next_free, place_among, value_of};
+
 macro_rules! value_law {
     ($($name:ident: $n:literal),* $(,)?) => {
         $(
@@ -51,7 +41,7 @@ macro_rules! an_evaluation_leaves_the_marker {
     ($($name:ident: $text:literal),* $(,)?) => {
         $(
             #[kani::proof]
-            #[kani::stub(crate::value::finite_number, any_finite_number)]
+            #[kani::stub(crate::sheet::value::finite_number, any_finite_number)]
             #[kani::stub(std::fmt::format, no_text)]
             #[kani::unwind(8)]
             fn $name() {
@@ -71,9 +61,10 @@ an_evaluation_leaves_the_marker! {
     an_evaluation_leaves_the_theme_marker_as_a_file_writes_it: "Themed",
     an_evaluation_leaves_the_theme_marker_in_small_letters: "themed",
     an_evaluation_leaves_the_theme_marker_in_capitals: "THEMED",
+}
+
 /// The characters a flag's text is drawn from: the letters of `true` and `false`, the two digits, a digit that is neither, two blanks and a letter that is in no word.
 const VALUE_KINDS: &[u8; 14] = b"10truefals \t9x";
-
 
 /// Five flags of any values.
 fn any_flags() -> WindowFlags {
@@ -187,7 +178,7 @@ fn a_comment_may_hold_every_character_but_the_controls_other_than_line_breaks_an
     let n = u32::from(c);
     let control = n <= 0x1F || (0x7F..=0x9F).contains(&n);
     let want = (control && !(n == 0x09 || n == 0x0A || n == 0x0D)) || n == 0xFFFE || n == 0xFFFF;
-    assert!(crate::comments::bad_char(c) == want);
+    assert!(crate::data::comments::bad_char(c) == want);
     kani::cover!(want & (n == 0x85), "a control of the second range");
     kani::cover!(!want & (n == 0x0D), "a carriage return");
 }
@@ -196,7 +187,7 @@ fn a_comment_may_hold_every_character_but_the_controls_other_than_line_breaks_an
 /// it is within the cap, and so never past it; from a total within the cap, the exact sum of what is held less the old text and the new one; and an addition is the old text 0.
 #[kani::proof]
 fn the_text_of_the_comments_is_counted_exactly_and_never_passes_its_cap() {
-    use crate::comments::{MAX_COMMENTS_TEXT_BYTES, text_total};
+    use crate::data::comments::{MAX_COMMENTS_TEXT_BYTES, text_total};
     let (held, old, new): (u64, u64, u64) = (kani::any(), kani::any(), kani::any());
     let cap = MAX_COMMENTS_TEXT_BYTES as u64;
     let got = text_total(held, old, new);
@@ -224,7 +215,7 @@ fn place_of(id: u32) -> Option<usize> {
 #[kani::proof]
 #[kani::unwind(66)]
 fn a_replys_thread_is_the_comment_at_the_end_of_its_chain_of_parents_and_none_where_the_chain_runs_round() {
-    use crate::comments::thread_root;
+    use crate::data::comments::thread_root;
     let parents: [Option<u32>; 3] = kani::any();
     kani::assume(parents.iter().all(|p| p.is_none_or(|p| p <= 4)));
     let at: usize = kani::any();
@@ -278,6 +269,7 @@ fn spelling(upper: [bool; 6], changed: usize) -> String {
 
 /// In place of `value::finite_number`, the standard library's reading of a text as a number: **any** finite number or none, which is every answer it can give. Its reading of
 /// six letters of unknown case ran past 300 s; `parse_number`'s own test of the characters, which decides here, is proved as it is.
+#[expect(dead_code, reason = "the stub's stand-in for `value::finite_number`: only `kani::stub` names it")]
 fn any_finite_number(_: &str) -> Option<f64> {
     let n: f64 = kani::any();
     (kani::any::<bool>() & n.is_finite()).then_some(n)
@@ -288,7 +280,7 @@ fn any_finite_number(_: &str) -> Option<f64> {
 /// reading of a number would answer. So no reader can take a number out of the marker: the readers that drew a themed `FillPattern` as 0 took 0 as their own
 /// default for "no number", and ask the theme now (`Worked::number_of`, which reads a document and the evaluator, is out of reach here). (72 to 83 s, 4 harnesses at once.)
 #[kani::proof]
-#[kani::stub(crate::value::finite_number, any_finite_number)]
+#[kani::stub(crate::sheet::value::finite_number, any_finite_number)]
 #[kani::unwind(8)]
 fn the_theme_marker_in_any_case_reads_as_the_theme_and_never_as_a_number() {
     use crate::{Reading, Value};
@@ -309,8 +301,7 @@ fn the_theme_marker_in_any_case_reads_as_the_theme_and_never_as_a_number() {
 
 /// In place of `std::fmt::format`, which `Value::from_number` writes a number with: an empty text. A value made by it differs from every spelling of the marker as the real
 /// text of a number does, so a `with_number` that wrongly wrote a number would still fail the harnesses below.
+#[expect(dead_code, reason = "the stub's stand-in for `std::fmt::format`: only `kani::stub` names it")]
 fn no_text(_: std::fmt::Arguments<'_>) -> String {
     String::new()
-}
-
 }

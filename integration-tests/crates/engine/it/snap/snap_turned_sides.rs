@@ -1,11 +1,11 @@
 //! Row 3 of the design's change table: a turned shape lines up its own sides with the like sides of shapes turned the same way and with slanted guides, and a turned
 //! or flipped shape's resize maps its handles to its sides through its corners (spec). The settings are the spec's "Settings for vectors".
-
+#![deny(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::cast_precision_loss)]
 use super::snap_library_settings::{at, box_in, close, corners, guide_at, marks_of, middle, near2, page_of_shapes, rect, session_of, turned};
 use super::snap_review_fixes::vector_settings;
 use crate::run;
-use diacraft_engine::Session;
 use diacraft_doc::{RowKey, ShapeType};
+use diacraft_engine::Session;
 use diacraft_engine::draw::{shape_corners, shape_frame};
 use diacraft_engine::snap::guides::add_guide;
 use diacraft_engine::snap::{Axis, Extras, OwnFrame, Query, Rect, SnapPage, Subject, Use, bounds_of, frame_of_shapes, snap_ext};
@@ -27,7 +27,8 @@ type Made = ((f64, f64), f64, f64, f64);
 
 /// A shape's own frame on the page: its middle, the unit vectors of its own axes, its width and its height.
 type OnPage = ((f64, f64), (f64, f64), (f64, f64), f64, f64);
-
+impl Rng {
+    #[expect(clippy::cast_precision_loss, reason = "a right-shifted generator word and 2^53 are exact in f64")]
     fn next(&mut self) -> f64 {
         self.0 = self.0.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
         ((self.0 >> 11) as f64) / ((1u64 << 53) as f64)
@@ -35,11 +36,12 @@ type OnPage = ((f64, f64), (f64, f64), (f64, f64), f64, f64);
     fn between(&mut self, a: f64, b: f64) -> f64 {
         a + (b - a) * self.next()
     }
+    #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "a generator fraction scaled to a small count fits usize")]
+    #[expect(clippy::cast_precision_loss, reason = "the count is small, exact in f64")]
     fn below(&mut self, n: usize) -> usize {
         ((self.next() * n as f64) as usize).min(n.saturating_sub(1))
     }
 }
-
 
 #[test]
 fn a_turned_shape_lines_up_its_own_sides_with_another_turned_the_same_way() {
@@ -462,7 +464,7 @@ fn shape_bounds(doc: &diacraft_doc::Document, id: u32) -> (f64, f64, f64, f64) {
 fn a_turned_resize_that_moves_both_sides_of_an_axis_snaps_each_to_its_own_line() {
     // The shape turned 30 degrees (2 by 1, pin (3, 3)) with its low own x side moved 0.2 and its high one 0.6 along its own x axis, and two upright guides: one 0.03 inch from where
     // the middle of the low side comes to, the other 0.03 inch from where the high side's lower corner comes to. Every side that moves snaps (the library solves the frame whole),
-    // so both guides are hit, the low side and the high, where the old rule for a box square to the page keeps one of the two.
+    // so both guides are hit, the low side and the high, where a box square to the page keeps one of the two.
     let a = (3.0, 3.0);
     let (u, v) = ((30.0_f64.to_radians().cos(), 30.0_f64.to_radians().sin()), (-0.5, 30.0_f64.to_radians().cos()));
     let c0 = at(a, 30.0, -1.0, -0.5);
@@ -540,7 +542,7 @@ fn a_turned_resize_that_moves_one_side_leaves_the_other_where_it_is_and_snaps_on
 #[test]
 fn a_member_of_a_turned_group_is_not_snapped_in_its_own_axes_and_a_turned_or_flipped_shape_is() {
     // `snaps_in_its_own_axes` is the question `shape.resize` and the window's preview ask: a shape that is turned or flipped and in no group that is. The member of a turned group
-    // is refused by the resize in any case, so its snap is the old one's (a box square to the page).
+    // is refused by the resize in any case, so its snap uses a box square to the page.
     use diacraft_engine::snap::snaps_in_its_own_axes;
     let s = session_of(page_of_shapes(vec![
         turned(1, (3.0, 3.0), 2.0, 1.0, 30.0),
@@ -1191,7 +1193,6 @@ fn a_slanted_guide_far_from_the_origin_is_met_by_a_turned_shape_as_at_the_origin
         assert!(hits.iter().any(|h| h.target == diacraft_engine::snap::Target::Guide), "{off:e}: {hits:?}");
     }
 }
-
 /// The angles shapes are turned by: a few shared ones, so that own lines meet, and the rest random.
 fn some_angle(r: &mut Rng) -> f64 {
     match r.below(5) {
@@ -1202,8 +1203,8 @@ fn some_angle(r: &mut Rng) -> f64 {
         _ => r.between(1.0, 89.0),
     }
 }
-
 /// A page of random turned rectangles (ids from 1), and the pin, size and angle of each.
+#[expect(clippy::cast_possible_truncation, reason = "a random page holds a small number of shapes")]
 fn random_turned_page(r: &mut Rng, n: usize) -> (Vec<ShapeBuilder>, Vec<Made>) {
     let mut shapes = Vec::new();
     let mut made = Vec::new();
@@ -1291,8 +1292,8 @@ fn the_line_drawn_is_where_a_turned_shape_lands_whichever_way_it_is_moved() {
     }
     assert!(own_hits > 60 && checked > own_hits, "the property is not vacuous: {own_hits} own lines of {checked}");
 }
-
 #[test]
+#[expect(clippy::cast_possible_truncation, reason = "a random page holds a small number of shapes")]
 fn a_turned_move_has_the_mirror_image_of_its_mirror_image() {
     // A page mirrored about x = 10 (a shape turned t at (x, y) becomes one turned -t at (20 - x, y); a rectangle is its own mirror image) and the same drag mirrored: the shape lands
     // at the mirror image of where it lands, and snaps to the mirror image's lines. 300 seeded pages.

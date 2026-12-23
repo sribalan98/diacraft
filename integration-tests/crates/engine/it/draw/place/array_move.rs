@@ -7,8 +7,8 @@ use diacraft_doc::{CellAddr, CellEdit, Owner, SheetRef, Value as Cell, WriteOrig
 use diacraft_engine::{EngineError, Session};
 use serde_json::{Value, json};
 
-use crate::connect_style::page_cell;
-use crate::edit::{doc, drop_shape, id_of, num};
+use crate::draw::connect::connectors::connect_style::page_cell;
+use crate::draw::shapes::edit::{doc, drop_shape, id_of, num};
 use crate::{blank_session, check_session, run, snapshot};
 
 const TOL: f64 = 1.0e-5;

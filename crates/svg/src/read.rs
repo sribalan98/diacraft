@@ -1,18 +1,13 @@
 //! Reading an SVG into editable ShapeSheet shapes, for pasting.
 //!
-//! [`read`] takes the bytes of an SVG document and gives a [`Selection`]: a document of one page whose shapes are the drawing's, each one
-//! editable. Rectangles, circles, ellipses, lines, polylines, polygons and paths become shapes with their geometry; groups become groups;
-//! text becomes text shapes; fills, lines, opacity and linear gradients become the shape's cells; transforms are baked into the geometry,
-//! with the turn kept as the shape's angle. Physical size is kept: 96 CSS pixels are an inch.
+//! [`read`] takes the bytes of an SVG document and gives a [`Selection`]: a document of one page whose shapes are the drawing's, each one editable. Rectangles,
+//! circles, ellipses, lines, polylines, polygons, paths, groups and text become shapes, groups and text shapes; fills, lines, opacity and linear gradients become
+//! their cells; transforms are baked into the geometry, with the turn kept as the shape's angle; 96 CSS pixels are an inch.
 //!
-//! **All or nothing.** What shows in the SVG and cannot be made into shapes (a picture, a filter, a mask, a clip that cuts, ...) refuses
-//! the whole read, naming each kind ([`Feature`]), so that a paste never holds part of a drawing. What is drawn differently is named in
-//! [`Selection::notes`].
-//!
-//! **Hostile input.** Pasted data is hostile. Nothing is fetched, run or loaded: no file, no address, no script, no font. The XML is read by
-//! the container's bounded reader (no declarations, no entities of the file's own); elements, shapes, path segments, text, style sheets and
-//! selector work are bounded by [`Limits`], whose ceilings no caller can raise; every coordinate is held to what a drawing may hold; and the
-//! walk is bounded in depth. Nothing panics.
+//! **All or nothing.** What shows in the SVG and cannot be made into shapes (a picture, a filter, a mask, a clip that cuts) refuses the whole read, naming each
+//! kind ([`Feature`]), so that a paste never holds part of a drawing; what is drawn differently is named in [`Selection::notes`].
+//! **Hostile input.** Pasted data is hostile: nothing is fetched, run or loaded; the XML is the container's bounded reader; the work is bounded by [`Limits`],
+//! whose ceilings no caller can raise; every coordinate is held to what a drawing may hold; the walk is bounded in depth; nothing panics.
 
 pub(crate) mod build;
 mod css;
@@ -32,11 +27,10 @@ mod xml;
 pub use error::{Feature, Note, NoteKind, ReadError};
 pub use limits::{Limits, Work};
 
-use geometry::Frame;
 use diacraft_doc::Document;
 use diacraft_sort::SharedSort as _;
+use geometry::Frame;
 use kurbo::Affine;
-
 use style::Style;
 use values::{DEFAULT_FONT_SIZE, Measure, length};
 use viewport::Viewport;
@@ -82,6 +76,8 @@ impl Stretch {
     fn usable(self) -> bool {
         [self.x, self.y, self.lengths, self.fine].iter().all(|n| n.is_finite() && *n > 0.0)
     }
+}
+
 /// The size the root says it has, in pixels, side by side: `None` for a side it leaves out or gives as a share of what holds it.
 fn stated(root: &diacraft_container::xml::El) -> Result<[Option<f64>; 2], ReadError> {
     let side = |name: &str| match root.attr(name).map(str::trim) {
@@ -119,8 +115,6 @@ fn root_viewport(root: &diacraft_container::xml::El) -> Result<([Option<f64>; 2]
     let area = Viewport { x: 0.0, y: 0.0, width: size[0].unwrap_or(ASSUMED.0), height: size[1].unwrap_or(ASSUMED.1) };
     let mapped = viewport::map(root, area)?;
     Ok((size, mapped))
-}
-
 }
 
 /// The size on paper, in inches, that the root of the SVG in `bytes` states: its `width` and `height`, one of them with the proportions of its `viewBox`, or the
@@ -164,7 +158,7 @@ fn read_laid(bytes: &[u8], limits: &Limits, stretch: Stretch) -> Result<Selectio
     let mut walker = Walker::new(limits, &root)?;
     walker.stretch = stretch;
     let (size, mapped) = root_viewport(&root)?;
-    walker.scope.declare(&root);
+    walker.scope.declare(&root)?;
     walker.path.push(&root);
     let base = Context {
         style: Style::default(),

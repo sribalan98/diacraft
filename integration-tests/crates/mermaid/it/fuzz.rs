@@ -1,25 +1,14 @@
 //! The fuzz target's law (`crates/mermaid/fuzz/src/lib.rs`), run on crafted texts and on texts made from a seed.
 
-#[path = "../../fuzz/src/lib.rs"]
+#[path = "../../../../crates/mermaid/fuzz/src/lib.rs"]
 mod law;
 
-/// Bytes that follow from `seed` alone.
-fn bytes(seed: u64, count: usize) -> Vec<u8> {
-    let mut state = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1;
-    (0..count)
-        .map(|_| {
-            state ^= state << 13;
-            state ^= state >> 7;
-            state ^= state << 17;
-            (state >> 32) as u8
-        })
-        .collect()
-}
+use diacraft_testkit_base::rng::xorshift_bytes;
 
 #[test]
 fn the_law_holds_for_texts_made_from_seeds() {
     for seed in 0..6_000_u64 {
-        let mut data = bytes(seed, 3 + usize::try_from(seed % 60).unwrap());
+        let mut data = xorshift_bytes(seed, 3 + usize::try_from(seed % 60).unwrap());
         // Most of the inputs are the words of the syntax.
         if seed % 4 != 0 {
             let words = u8::try_from(law::recipe::WORDS.len()).unwrap();

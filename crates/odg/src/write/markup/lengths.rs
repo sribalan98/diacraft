@@ -1,3 +1,14 @@
+//! Lengths as the writer writes them: the shortest decimal that reads back to the cell's value, in the attribute's own unit, never with an exponent
+//! (the design's "Lengths").
+//!
+//! The writer asks the reader's own function (`read::units::length`) whether a candidate reads back, and does not repeat its arithmetic. A candidate
+//! is the value in the unit rounded to 1, 2, 3, ... significant digits, and the first that reads back wins, so **a value that came from a file is
+//! reached exactly** (`2.5cm` is 2.5 divided by 2.54, and 2.5 gives that number back). A value a calculation made can differ from any short decimal's
+//! reading by the last bit or two: up to 11 digits a candidate within [`TOLERANCE`] of the value is taken as the value (a millionth of a millimetre
+//! at the size of a page, below what any producer writes), beyond them only an exact reading is, and a value no decimal reads back to the bit is
+//! written with the 17 digits that always give a double back.
+
+use crate::read::values::units::{LenUnit, length};
 
 /// How far a candidate's reading may be from the value, in inches, at most 11 digits in: 1E-12 of an inch and a millionth of that for
 /// each inch of the value's size, a small part of a nanometre at the size of a page.
@@ -14,6 +25,13 @@ const LARGEST: f64 = 1e15;
 /// calculation made as the file's own and tells a move of a hundredth of a millimetre from none.
 pub(crate) fn same(a: f64, b: f64) -> bool {
     (a - b).abs() <= TOLERANCE * (1.0 + a.abs().max(b.abs()))
+}
+
+/// Whether the length `found` is the length `wanted` mirrored across a frame `extent` inches across: how a save writes a callout's own point for a flip given since the drawing was read
+/// (the bullet on flips, item 6).
+pub fn is_mirrored_length(wanted: &str, found: &str, extent: f64) -> bool {
+    let inches = |text: &str| length(text).map(|length| length.inches);
+    matches!((inches(wanted), inches(found)), (Some(wanted), Some(found)) if (extent - wanted - found).abs() <= 1e-3)
 }
 
 /// `inches` as the text of a length in `unit`, with the unit after it, or `None` for a value that is not finite or is past [`LARGEST`] in
@@ -116,3 +134,5 @@ fn round_to(value: f64, digits: usize) -> Option<String> {
 }
 
 #[cfg(test)]
+#[path = "../../../../../unit-tests/crates/odg/src/write/markup/lengths/tests.rs"]
+mod tests;

@@ -39,12 +39,14 @@ fn a_reference_to_a_name_that_65536_rows_share_looks_at_one_row_or_two_in_any_le
     let rows: Vec<RowEntry> = (0..65_536).map(|i| named(i, "Tally", Fate::Kept(i))).collect();
     let map = RowMap::new(rows).unwrap();
     let spellings = ["TALLY", "tally", "tAlLy", "Tally", "TaLLY", "nothing", "Tall"];
+    crate::tally::draw::reset();
     for _ in 0..200 {
         for spelling in spellings {
             let found = map.entry_named(spelling).map(|e| e.index);
             assert_eq!(found, if spelling.eq_ignore_ascii_case("tally") { Some(0) } else { None }, "{spelling}");
         }
     }
+    let looks = crate::tally::draw::named_looks();
     assert!(looks <= 2 * 200 * spellings.len(), "{looks} rows looked at for {} references", 200 * spellings.len());
 }
 
@@ -89,6 +91,7 @@ fn an_end_that_chose_a_row_takes_it_only_for_a_row_that_goes() {
 
 #[test]
 fn the_marker_keeps_a_moved_rows_term_and_never_maps_a_removed_one() {
+    let map = RowMap::new(vec![RowEntry { index: 4, name: None, fate: Fate::removed_to(0) }, RowEntry { index: 5, name: None, fate: Fate::Kept(4) }])
         .unwrap();
     assert_eq!(map.marker_row(&RowName::Number(5)), None);
     assert_eq!(map.marker_row(&RowName::Number(6)), Some(RowName::Number(5)));

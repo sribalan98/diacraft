@@ -1,0 +1,29 @@
+case	master	code	stencil	word	flags	key	cell
+codes	fill-patterns-scaled.brick-running-bond	Ar-brstd					
+codes	fill-patterns-scaled.brick-english-bond	Ar-Brelm					
+codes	fill-patterns-scaled.herringbone-brick	Ar-hbone					
+codes	fill-patterns-scaled.brick-and-stone	Brstone					
+codes	fill-patterns-scaled.block-8x16-stretcher-bond	Ar-B816					
+codes	fill-patterns-scaled.block-8x16-with-joints	Ar-B816C					
+codes	fill-patterns-scaled.block-8x8	Ar-B88					
+codes	fill-patterns-scaled.roof-shakes	Ar-rshke					
+codes	fill-patterns-unscaled.diagonal-lines	ANSI31					
+codes	fill-patterns-unscaled.diagonal-double-lines	ANSI32					
+codes	fill-patterns-unscaled.diagonal-cross-hatch	ANSI37					
+codes	fill-patterns-unscaled.dashed-lines-iso-02	ACAD_ISO02W100					
+codes	fill-patterns-unscaled.dashed-lines-iso-03	ACAD_ISO03W100					
+codes	fill-patterns-unscaled.tessellated-triangles	Escher					
+codes	fill-patterns-unscaled.hexagons	Hex					
+codes	fill-patterns-unscaled.honeycomb	Honey					
+codes	fill-patterns-unscaled.houndstooth	Hound					
+codes	fill-patterns-unscaled.parquet	Ar-parq1					
+codes	fill-patterns-unscaled.concrete	Ar-Conc					
+codes	fill-patterns-unscaled.sand-and-concrete	Sacncr					
+codes	fill-patterns-unscaled.insulation	Insul					
+codes	fill-patterns-unscaled.roof-tiles	Ar-Rroof					
+codes	fill-patterns-unscaled.mudstone	Mudst					
+flags			line-patterns	line	1		
+flags			fill-patterns-scaled	fill	16388		
+flags			fill-patterns-unscaled	fill	4		
+fill	fill-patterns-unscaled.diagonal-cross-hatch					fill_pattern_master	FillPattern
+fill	line-patterns.center					line_pattern_master	LinePattern

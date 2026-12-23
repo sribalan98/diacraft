@@ -10,8 +10,8 @@ use diacraft_geom::kurbo::{BezPath, ParamCurve, PathEl, Point, Shape as _};
 use diacraft_testkit::mxfile::encode;
 use serde_json::json;
 
-use crate::native_common::Dir;
 use crate::run;
+use crate::support::native_common::Dir;
 
 /// The inches the two paths may be apart: the rounding of the files' numbers. Sixteen lines in place of the cubic are some 0.006 away.
 const NEAR: f64 = 0.002;

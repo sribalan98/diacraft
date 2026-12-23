@@ -1,3 +1,5 @@
+//! Things that went wrong with a link on the way, which a caller reports once.
+
 /// Things that went wrong with a link on the way, which a caller reports once.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Warnings(u8);
@@ -11,6 +13,7 @@ impl Warnings {
     pub const DANGLING_STYLE: Warnings = Warnings(4);
     /// A style chain that comes back to a style it has been through.
     pub const STYLE_CYCLE: Warnings = Warnings(8);
+    /// A style chain longer than [`MAX_STYLE_STEPS`](crate::sheet::resolve::MAX_STYLE_STEPS).
     pub const STYLE_CHAIN_TOO_LONG: Warnings = Warnings(16);
 
     /// Whether all of `other` is in this.
@@ -23,3 +26,7 @@ impl Warnings {
         self.0 == 0
     }
 
+    pub(super) fn add(&mut self, other: Warnings) {
+        self.0 |= other.0;
+    }
+}

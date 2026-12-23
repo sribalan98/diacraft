@@ -9,12 +9,14 @@ use std::sync::Arc;
 
 use crate::bytes::Bytes;
 use crate::canvas::Canvas;
+use crate::charset::Charset;
 use crate::clip::{ClipError, Mode};
 use crate::dib::{self, Blend, Refusal};
 use crate::gdi::{Brush, FontObj, Gdi, Obj, Pen, PenStyle, Surface, TextOut, colorref};
 use crate::geom::P;
-use crate::limits::{Budget, MAX_TEXT_CHARS};
+use crate::limits::Budget;
 use crate::model::{BitmapItem, Cap, Detail, Drawn, Image, Join, Kind, Picture};
+use crate::raster;
 use crate::{Error, Frame};
 
 const PLACEABLE_KEY: [u8; 4] = [0xD7, 0xCD, 0xC6, 0x9A];
@@ -55,7 +57,7 @@ fn header(b: Bytes) -> Result<(usize, Option<Placeable>), Error> {
 }
 
 /// Reads a WMF to a picture.
-pub(crate) fn read(b: Bytes, budget: &mut Budget, _depth: u32) -> Result<Picture, Error> {
+pub(crate) fn read(b: Bytes, budget: &mut Budget) -> Result<(Picture, P), Error> {
     let (first, placeable) = header(b)?;
     // The frame: the placeable box, else the window the records set, else what is drawn.
     // The scan for the window walks as far as the records go, and is charged as the walk is.
@@ -79,10 +81,12 @@ pub(crate) fn read(b: Bytes, budget: &mut Budget, _depth: u32) -> Result<Picture
         cv.note(Detail::CutShort, || "a WMF record whose size is wrong".to_owned());
     }
     let (items, clips, report) = cv.finish();
-    Ok(crate::assemble(Kind::Wmf, Frame { width: frame[0], height: frame[1], known }, items, clips, report))
+    // A WMF's items are measured from its window or placeable box: that corner stays at (0, 0).
+    Ok(crate::assemble(Kind::Wmf, Frame { width: frame[0], height: frame[1], known }, [0.0, 0.0], items, clips, report))
 }
 
-/// The window the records set, the first of each (they store y before x), if both are set.
+/// The window the records set, the first of each (they store y before x), if the extent is set. The origin is (0, 0) until a record
+/// moves it.
 fn scan_window(b: Bytes, first: usize) -> Option<(P, P)> {
     let (mut org, mut ext) = (None, None);
     let mut pos = first;
@@ -103,11 +107,8 @@ fn scan_window(b: Bytes, first: usize) -> Option<(P, P)> {
         }
         pos += len;
     }
-    match (org, ext) {
-        (Some(o), Some(e)) if e[0] != 0.0 && e[1] != 0.0 => Some((o, e)),
-        // A window with an origin only has the origin as its corner: the frame is what is drawn.
-        _ => None,
-    }
+    // A window with an origin only has no size: the frame is what is drawn.
+    ext.filter(|e| e[0] != 0.0 && e[1] != 0.0).map(|e| (org.unwrap_or([0.0, 0.0]), e))
 }
 
 /// The walk: records of a size in words, a function and parameters. Returns whether it was cut short.
@@ -142,6 +143,11 @@ fn rect(r: Bytes, at: usize) -> Option<[f64; 4]> {
     Some([f64::from(r.i16(at + 6)?), f64::from(r.i16(at + 4)?), f64::from(r.i16(at + 2)?), f64::from(r.i16(at)?)])
 }
 
+/// A rectangle stored left, top, right, bottom in file order.
+fn ltrb(r: Bytes, at: usize) -> Option<[f64; 4]> {
+    Some([f64::from(r.i16(at)?), f64::from(r.i16(at + 2)?), f64::from(r.i16(at + 4)?), f64::from(r.i16(at + 6)?)])
+}
+
 fn record(g: &mut Gdi, cv: &mut Canvas, func: u16, r: Bytes) {
     if state(g, cv, func, r) || objects(g, func, r) || shapes(g, cv, func, r) || other(g, cv, func, r) {
         return;
@@ -172,11 +178,7 @@ fn state(g: &mut Gdi, cv: &mut Canvas, func: u16, r: Bytes) -> bool {
                 g.dc.poly_fill = m
             }
         }
-        0x0104 => {
-            if let Some(m) = word(6) {
-                g.dc.rop2 = m
-            }
-        }
+        0x0104 => {} // the drawing mode (`META_SETROP2`): nothing drawn takes it
         0x012E => {
             if let Some(a) = word(6) {
                 g.dc.text_align = a
@@ -223,7 +225,7 @@ fn objects(g: &mut Gdi, func: u16, r: Bytes) -> bool {
         0x02FC => brush(g, r),
         0x02FB => font(g, r),
         // A pattern brush is not drawn (the fill that uses it is reported); a region and a palette are taken as objects that are not drawn with.
-        0x0142 => g.create_next(Obj::Brush(Rc::new(Brush::Unsupported))),
+        0x0142 | 0x01F9 => g.create_next(Obj::Brush(Rc::new(Brush::Unsupported))),
         0x06FF | 0x00F7 => g.create_next(Obj::Other),
         _ => return false,
     }
@@ -265,11 +267,13 @@ fn brush(g: &mut Gdi, r: Bytes) {
     g.create_next(Obj::Brush(Rc::new(brush)));
 }
 
-/// `META_CREATEFONTINDIRECT`: a `LogFont` of 16-bit sizes and a face name in single bytes.
+/// `META_CREATEFONTINDIRECT`: a `LogFont` of 16-bit sizes and a face name in the code page of its character set.
 fn font(g: &mut Gdi, r: Bytes) {
     let (Some(height), Some(escapement), Some(weight)) = (r.i16(6), r.i16(10), r.i16(14)) else { return };
     let byte = |at: usize| r.u8(at).unwrap_or(0);
-    let name: String = r.0.get(24..).unwrap_or(&[]).iter().take(32).take_while(|c| **c != 0).map(|c| char::from(*c)).collect();
+    let face = r.0.get(24..).unwrap_or(&[]);
+    let len = face.iter().take(32).take_while(|c| **c != 0).count();
+    let name: String = Charset::of(byte(19)).decode(face.get(..len).unwrap_or(&[])).into_iter().map(|(c, _)| c).collect();
     let font = FontObj {
         family: Arc::from(name.trim()),
         height: f64::from(height),
@@ -294,7 +298,7 @@ fn shapes(g: &mut Gdi, cv: &mut Canvas, func: u16, r: Bytes) -> bool {
     match func {
         0x0214 => {
             if let Some(p) = yx(r, 6) {
-                g.move_to(p)
+                g.move_to(cv, p)
             }
         }
         0x0213 => {
@@ -365,20 +369,33 @@ fn ext_text_out(g: &mut Gdi, cv: &mut Canvas, r: Bytes) {
     let (Some(reference), Some(n), Some(options)) = (yx(r, 6), r.i16(10).and_then(|n| usize::try_from(n).ok()), r.u16(12).map(u32::from)) else {
         return;
     };
-    if n == 0 || n > MAX_TEXT_CHARS {
+    if !cv.budget.text_chars(n) {
         return;
     }
     let has_rect = options & 0x6 != 0;
     let rect_at = 14usize;
-    let rect = if has_rect { crate::wmf::rect(r, rect_at) } else { None };
+    let rect = if has_rect { ltrb(r, rect_at) } else { None };
     let text_at = if has_rect { rect_at + 8 } else { rect_at };
     let Some(bytes) = r.slice(text_at, n) else { return };
-    // The string is in single bytes (a code page; Latin-1 here), padded to a word.
-    let chars: Vec<char> = bytes.iter().map(|c| char::from(*c)).collect();
-    let advances: Option<Vec<f64>> = {
+    // The string is bytes in the code page of the font's character set, padded to a word; the advances are one for each byte.
+    let per_byte: Option<Vec<f64>> = {
         let at = text_at + n + n % 2;
         (0..n).map(|i| r.i16(at + i * 2).map(f64::from)).collect()
     };
+    let set = Charset::of(g.dc.font.charset);
+    if let Charset::Unread(what) = set {
+        cv.note(Detail::RecordSkipped, || format!("WMF text in {what}"));
+        if let Some(a) = per_byte {
+            g.advance_position(a.iter().sum());
+        }
+        return;
+    }
+    let (chars, lengths): (Vec<char>, Vec<usize>) = set.decode(bytes).into_iter().unzip();
+    // A character takes the advances of its bytes.
+    let advances: Option<Vec<f64>> = per_byte.map(|a| {
+        let mut each = a.into_iter();
+        lengths.iter().map(|&len| each.by_ref().take(len).sum()).collect()
+    });
     // The record's options use ETO_OPAQUE 0x2 and ETO_CLIPPED 0x4 as EMF's do.
     let text = TextOut { reference, chars: &chars, advances: advances.as_deref(), advanced: false, rect, options };
     let width = g.text(cv, text);
@@ -387,10 +404,18 @@ fn ext_text_out(g: &mut Gdi, cv: &mut Canvas, r: Bytes) {
     }
 }
 
-/// `META_DIBBITBLT` and `META_DIBSTRETCHBLT`: a raster operation, the source and destination rectangles in 16 bits, then a packed bitmap
-/// A `DIBBITBLT` with no bitmap fills nothing here.
+/// `META_DIBBITBLT` and `META_DIBSTRETCHBLT`: a raster operation, the source and destination rectangles in 16 bits, then a packed bitmap.
+/// The form with no bitmap fills its destination by the raster operation.
 fn dib_blit(g: &mut Gdi, cv: &mut Canvas, r: Bytes, stretch: bool) {
     let Some(rop) = r.u32(6) else { return };
+    // The form with no bitmap is told by its size, the function's high byte plus 3 words (MS-WMF 2.3.1): it ends with the
+    // destination's height, width, y and x.
+    if r.len() == if stretch { 28 } else { 24 } {
+        if let Some([x, y, width, height]) = rect(r, r.len() - 8) {
+            raster::fill_by_rop(g, cv, [x, y, x + width, y + height], rop);
+        }
+        return;
+    }
     let get = |i: usize| r.i16(10 + i * 2).map(f64::from);
     let (dst, src, dib_at) = if stretch {
         let (Some(sh), Some(sw), Some(sy), Some(sx), Some(dh), Some(dw), Some(dy), Some(dx)) =
@@ -403,7 +428,10 @@ fn dib_blit(g: &mut Gdi, cv: &mut Canvas, r: Bytes, stretch: bool) {
         let (Some(sy), Some(sx), Some(h), Some(w), Some(dy), Some(dx)) = (get(0), get(1), get(2), get(3), get(4), get(5)) else { return };
         ([dx, dy, w, h], [sx, sy, w, h], 22)
     };
-    let Some(packed) = r.0.get(dib_at..).filter(|d| d.len() > 40) else { return };
+    let Some(packed) = r.0.get(dib_at..).filter(|d| d.len() > 40) else {
+        cv.note(Detail::BitmapUndecodable, || "a WMF bitmap that is cut short".to_owned());
+        return;
+    };
     let Some(info_len) = dib::packed_info_len(packed) else {
         cv.note(Detail::BitmapUndecodable, || "a WMF bitmap whose header does not read".to_owned());
         return;
@@ -427,13 +455,8 @@ fn dib_blit(g: &mut Gdi, cv: &mut Canvas, r: Bytes, stretch: bool) {
     let (iw, ih) = (f64::from(img.width), f64::from(img.height));
     let whole = !(src[2] > 0.0 && src[3] > 0.0);
     let (sx, sw) = if whole { (0.0, iw) } else { (src[0], src[2]) };
-    let sy = if whole {
-        0.0
-    } else if img.bottom_up {
-        ih - src[1] - src[3]
-    } else {
-        src[1]
-    };
+    // Both records are device-source ones: YSrc counts rows from the picture's top whatever the DIB's row order.
+    let sy = if whole { 0.0 } else { src[1] };
     let sh = if whole { ih } else { src[3] };
     let xf = g.to_frame();
     let quad = [xf.apply([dst[0], dst[1]]), xf.apply([dst[0] + dst[2], dst[1]]), xf.apply([dst[0], dst[1] + dst[3]])];
@@ -446,4 +469,5 @@ fn dib_blit(g: &mut Gdi, cv: &mut Canvas, r: Bytes, stretch: bool) {
 }
 
 #[cfg(kani)]
+#[path = "../../../kani-tests/crates/metafile/src/wmf/kani_k4.rs"]
 mod kani_k4;

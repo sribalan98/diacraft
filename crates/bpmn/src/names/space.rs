@@ -1,3 +1,6 @@
+//! The namespace an element is in.
+
+pub(super) const MODEL: &str = "http://www.omg.org/spec/BPMN/20100524/MODEL";
 const DIAGRAM: &str = "http://www.omg.org/spec/BPMN/20100524/DI";
 const BOUNDS: &str = "http://www.omg.org/spec/DD/20100524/DC";
 const POINTS: &str = "http://www.omg.org/spec/DD/20100524/DI";
@@ -14,6 +17,7 @@ pub(crate) enum Space {
 }
 
 impl Space {
+    pub(super) fn of(uri: &str) -> Space {
         match uri {
             MODEL => Space::Model,
             DIAGRAM => Space::Diagram,
@@ -23,3 +27,7 @@ impl Space {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "../../../../unit-tests/crates/bpmn/src/names/space/tests.rs"]
+mod tests;

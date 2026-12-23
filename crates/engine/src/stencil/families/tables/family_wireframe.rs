@@ -8,29 +8,29 @@
 //!   seen, keeps every master above it.
 //! * (each spec's R4): the desktop stencils keep the reference's order (the window's build order); the Wireframe stencils list their masters by name.
 
+pub(in crate::stencil) mod kit;
+pub(in crate::stencil) mod look;
+pub(in crate::stencil) mod tables;
+
+pub(in crate::stencil) mod containers;
+pub(in crate::stencil) mod controls;
+pub(in crate::stencil) mod dates;
+pub(in crate::stencil) mod desktop;
+pub(in crate::stencil) mod media;
+pub(in crate::stencil) mod navigation;
+pub(in crate::stencil) mod text;
+
 use diacraft_doc::Shape;
 
-use super::family::Family;
-use super::meta::Units;
-use super::{MasterSpec, StencilSpec, names, tree};
+use crate::stencil::family::Family;
+use crate::stencil::meta::Units;
+use crate::stencil::{MasterSpec, StencilSpec, names, tree};
 use look::{Draw, Wf};
-
-pub(super) mod kit;
-pub(super) mod look;
-pub(super) mod tables;
-
-pub(super) mod containers;
-pub(super) mod controls;
-pub(super) mod dates;
-pub(super) mod desktop;
-pub(super) mod media;
-pub(super) mod navigation;
-pub(super) mod text;
 
 macro_rules! stencil_modules {
     ($($name:ident),* $(,)?) => {
         $(
-            pub(super) mod $name {
+            pub(in crate::stencil) mod $name {
                 pub(in crate::stencil) mod facts;
                 pub(in crate::stencil) mod masters;
             }
@@ -53,9 +53,6 @@ stencil_modules!(
     mobile_navigation,
     mobile_text,
 );
-
-#[cfg(test)]
-mod tests;
 
 const SOFTWARE: &tree::Folder = &tree::SOFTWARE_SOFTWARE;
 const WIREFRAME: &tree::Folder = &tree::WIREFRAME;
@@ -93,6 +90,7 @@ static FIGURES: [(&[Wf], Draw); 13] = [
     (&mobile_text::facts::FACTS, text::draw),
 ];
 
+pub(in crate::stencil) static FAMILY: Family = Family {
     stencils: &STENCILS,
     stencil_names: &tables::STENCIL_NAMES,
     master_names: &tables::MASTER_NAMES,
@@ -116,6 +114,7 @@ static FIGURES: [(&[Wf], Draw); 13] = [
     finish: Some(finish),
     ..Family::EMPTY
 };
+
 /// A stencil of the family: its id, folder, masters and Quick Shapes.
 const fn stencil(id: &'static str, folder: &'static tree::Folder, masters: &'static [MasterSpec], quick: &'static [&'static str]) -> StencilSpec {
     StencilSpec::closed(id, names::in_table(&tables::STENCIL_NAMES, id), folder, masters).quick(quick)
@@ -126,12 +125,6 @@ fn figure_of(id: &str) -> Option<(&'static Wf, Draw)> {
     FIGURES.iter().find_map(|(facts, draw)| facts.iter().find(|s| s.facts.id == id).map(|s| (s, *draw)))
 }
 
-/// Every master of the family, with its facts, in DiaCraft's order.
-#[cfg(test)]
-pub(super) fn all() -> impl Iterator<Item = &'static Wf> {
-    FIGURES.iter().flat_map(|(facts, _)| facts.iter())
-}
-
 /// Draws the figure of a master the family owns over its descriptor's placeholder.
 fn finish(spec: &MasterSpec, units: Units, shape: &mut Shape) {
     if let Some((wf, draw)) = figure_of(spec.id) {
@@ -139,4 +132,6 @@ fn finish(spec: &MasterSpec, units: Units, shape: &mut Shape) {
     }
 }
 
-pub(super) static FAMILY: Family = Family {
+#[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/engine/src/stencil/families/tables/family_wireframe/tests.rs"]
+mod tests;

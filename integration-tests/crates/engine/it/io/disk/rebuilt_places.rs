@@ -1,24 +1,21 @@
-//! **A list that a command makes again keeps each unknown node after the child it followed**: the route a connector is given, the path a tool carries on, the sheet of
-//! a shape that is changed to another master.
-//!
-//! An unknown node (a foreign element, a comment) is kept as the count of typed children that stood before it (`Placed::after`), and a model writer puts it back after that many
-//! (`sheet_places.rs` and `sheet_places_writers.rs` have the rest of the writers). A command that puts the rows of a `Geometry` section in place of its own, or builds the sheet
-//! of a shape again, has to move the count with the children, or the node stands one place off in the file a model writer makes (a `.diacraft` file saved as a VSDX file). **A node goes
-//! on following the child it followed** (a row told by its `IX`, a cell by its name, a section by its name and `IX`), **a node whose child is gone goes with the child before it, a child
-//! that is new goes ahead of the nodes that stood after the child before it, and a node before the first child stays before it.**
-//!
-//! An outline lists the children of the first `Geometry` section of a shape in order, or those of the whole shape for an `ID` written with a `*` ahead of it: a cell as `c:Name`, a row as
-//! `r<IX>`, a section as `Name<IX>[its children]`, an unknown element as `?Name` and a comment as `#text`. The last cases are **a Save As an `.odg`** (`odgfile/flatten.rs`): the copy of a
-//! shape the file is given holds the frame and the style as constants, the geometry its master gives and the sections in another order, and the VSDX file that comes back from the `.odg`
-//! holds each node after the same cell, row or section. The costs are counted, not timed: the keys and the nodes are read once each, and nothing is read for a list that holds no node.
+//! **A list that a command makes again keeps each unknown node after the child it followed**: the route a connector is given, the path a tool carries
+//! on, the sheet of a shape changed to another master (`sheet_places.rs` and `sheet_places_writers.rs` have the rest of the writers). **A node goes
+//! on following the child it followed** (a row told by its `IX`, a cell by its name, a section by its name and `IX`), **a node whose child is gone
+//! goes with the child before it, a child that is new goes ahead of the nodes that stood after the child before it, and a node before the first child
+//! stays before it.** An outline lists the children of the first `Geometry` section of a shape in order, or those of the whole shape for an `ID`
+//! written with a `*` ahead of it: a cell as `c:Name`, a row as `r<IX>`, a section as `Name<IX>[its children]`, an unknown element as `?Name` and a
+//! comment as `#text`. The last cases are **a Save As an `.odg`** (`odgfile/flatten.rs`): the copy of a shape the file is given holds the frame and
+//! the style as constants, the geometry its master gives and the sections in another order, and the VSDX file that comes back holds each node after
+//! the same cell, row or section. The costs are counted, not timed: the keys and the nodes are read once each, and nothing is read for a list that
+//! holds no node.
 
 use diacraft_container::xml::{El, Node};
 use diacraft_engine::Session;
 use diacraft_testkit::package::{MasterSpec, PageSpec, VsdxBuilder, shape, shape_with};
 use serde_json::{Value, json};
 
-use crate::odg_build::Dir;
-use crate::sheet_files_world::parts_of;
+use crate::support::odg_build::Dir;
+use crate::support::sheet_files_world::parts_of;
 
 const X: &str = r#"xmlns:x="urn:test:unknown""#;
 
@@ -50,6 +47,8 @@ struct Trip {
     /// The `ID` the shape has in the file that comes back (an `.odg` numbers a group again).
     shape: &'static str,
     expect: Vec<String>,
+}
+
 // ------------------------------------------------------------------------------------------------------------------------------ drawings
 
 /// A master of a 2 by 1 box with a connection point on its right (row 0) and on its left (row 1), as a file writes it.
@@ -354,7 +353,7 @@ fn cases() -> Vec<Case> {
         &["?P0", "c:NoFill", "?P1", "r1", "#after one", "r2", "?P2", "r3", "r4", "?P3"],
     );
     // ---- the sheet of a shape changed to another master: made again from the old shape's own cells and sections and the new master's.
-    // The instance is at its master's size, so the changed shape takes the new master's size (census answer (a)) as cells of its own, and inherits
+    // The instance is at its master's size, so the changed shape takes the new master's size as cells of its own, and inherits
     // the rest of its frame, its outline and its points from the new master as they are: a model writer writes none of those.
     case(
         "shape.change of an instance at its master's size: the new master's size is written after the cells it held, each node stays after the cell it followed",
@@ -565,8 +564,6 @@ fn an_undo_puts_each_node_back_where_it_stood() {
     report(failures, cases.len());
 }
 
-}
-
 fn trips() -> Vec<Trip> {
     let mut list = Vec::new();
     let mut trip = |name: &'static str, package: fn() -> Vec<u8>, shape: &'static str, expect: &[&str]| {
@@ -624,9 +621,9 @@ fn trips() -> Vec<Trip> {
         &["?Lead", "c:PinX", "?AfterPinX", "c:PinY", "c:FillPattern", "c:LinePattern", "?AfterPinY"],
     );
     trip(
-        "a group: its frame stays what it was and the nodes stay where they stood among its cells, its sections and its members",
+        "a group: its frame and its number stay what they were and the nodes stay where they stood among its cells, its sections and its members",
         group_package,
-        "*1",
+        "*6",
         &[
             "?Lead",
             "c:PinX",

@@ -1,3 +1,5 @@
+//! How the outline of an item is drawn over the page.
+
 /// How the outline of an item is drawn over the page.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MarkStyle {
@@ -19,4 +21,3 @@ impl MarkStyle {
         }
     }
 }
-

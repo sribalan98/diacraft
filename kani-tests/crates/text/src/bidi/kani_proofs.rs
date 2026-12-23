@@ -25,6 +25,7 @@ line_law!(a_left_to_right_line_of_four_clusters_shows_each_once, 4, 0, 5);
 line_law!(a_right_to_left_line_of_two_clusters_shows_each_once, 2, 1, 5);
 line_law!(a_right_to_left_line_of_three_clusters_shows_each_once, 3, 1, 5);
 line_law!(a_right_to_left_line_of_four_clusters_shows_each_once, 4, 1, 5);
+
 /// The laws of a line of `N` clusters of levels `LOWEST` to `LOWEST + 3`: the order names every cluster once; levels that are all even give the
 /// logical order; and levels that are all 1 give its reverse.
 fn check<const N: usize, const LOWEST: u8>() {
@@ -62,4 +63,3 @@ fn a_line_of_one_cluster_or_none_is_in_its_own_order() {
     kani::cover!(level == 1, "a right-to-left cluster");
     kani::cover!(level == 255, "a level past the highest the algorithm has");
 }
-

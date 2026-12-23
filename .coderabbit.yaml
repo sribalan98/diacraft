@@ -4,7 +4,7 @@
 # checks every finding, and a real one is fixed in the source tree and published again, not on the public branch (AGENTS.md,
 # "CI workflows").
 #
-# No review runs on pull requests (auto_review is off, owner 2026-12-13); maintainers review changes with the CodeRabbit CLI.
+# No review runs on pull requests (auto_review is off); maintainers review changes with the CodeRabbit CLI.
 
 language: en-US
 tone_instructions: Plain and short. Name the file and the line, say what breaks and why. No praise and no filler.
@@ -32,7 +32,7 @@ reviews:
     issue_assessment:
       mode: "off"
 
-  # Owner, 2026-12-13: no automatic reviews on pull requests; maintainers review with the CodeRabbit CLI.
+  # No automatic reviews on pull requests; maintainers review with the CodeRabbit CLI.
   auto_review:
     enabled: false
     drafts: false
@@ -50,7 +50,7 @@ reviews:
     # Licence texts, kept as their authors wrote them.
     - "!LICENSE-*"
     - "!docs/licenses/**"
-    - "!xtask/src/licenses/texts/**"
+    - "!xtask/src/release/licenses/texts/**"
     # Test data: the seeds proptest keeps for a failure, and a table of pinned numbers.
     - "!**/proptest-regressions/**"
     - "!crates/odg/src/write/marker_art/pinned.txt"

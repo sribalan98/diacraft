@@ -1,24 +1,23 @@
 //! What the model holds of the two formats beyond its own fields (the types): the `ext` slot of each object, the parts, relationships and
 //! content-type rows of a package, the custom properties, and each ODF type with its held values, as the elements of `vocab.rs` and back.
 //!
-//! **The slot** ([`Ext`]) is one `ext` child of its object. It holds an `odf` element (the object's ODF data, which the owner's type says how to write)
-//! and a `vsdx` element (the VSDX elements the object had no slot for, a `rest` for each, by its key), and nothing when the slot holds only defaults.
-//! **What a newer build wrote** (`ext.native`) is not in the `ext` element: it is the object's own unknown attributes and child elements, back where they
-//! were, written as the XML they were read as (the names with the declarations they use), so that a newer build reads them as its own. A slot's
-//! `native` content that no known child follows is written after them; one that follows `n` known children is written after `n` of them.
-//!
-//! **A record with no slot** (a colour entry, a part, a relationship, a content-type row, a custom property, a definition, a held value) keeps its unknown
-//! content in the native slot of its owner (the document, or the shape or row that holds the value), as a kept element named `kind[key]` (NP7). The
-//! record takes it back when it is written; one whose record is gone is dropped.
+//! **The slot** ([`Ext`]) is one `ext` child of its object: an `odf` element (the object's ODF data, which the owner's type says how to write) and
+//! a `vsdx` element (a `rest` for each VSDX element the object had no slot for, by its key), and nothing when the slot holds only defaults.
+//! **What a newer build wrote** (`ext.native`) is not in the `ext` element: it goes back on the object as the XML it was read as, with the
+//! declarations its names use, each node after as many known children as it followed, so that a newer build reads it as its own. **A record
+//! with no slot** (a colour entry, a part, a relationship, a content-type row, a custom property, a definition, a held value) keeps it in its
+//! owner's native slot as a kept element named `kind[key]`; the record takes it back when it is written, and one whose record is gone is dropped.
+
+mod held;
 
 use std::collections::HashMap;
 use std::sync::Arc;
 
 use diacraft_container::xml::{El, Node};
 use diacraft_doc::{
-    ContentTypeRow, CustomProp, DefFamily, Definition, Ext, ExtData, Format, Held, HeldGroup, HeldStyleValue, Kept, KeptStyle, MAX_DEFINITIONS,
-    MAX_LIST_LEVELS, OdfDoc, OdfListLevel, OdfPage, OdfParagraph, OdfRow, OdfRun, OdfShape, OdfStyle, OdfText, OdfTextStyle, Part, PartRole,
-    Passthrough, RawAttrs, RawElement, RawNode, Rel, TextGroup, VsdxHeld, VsdxRest,
+    ContentTypeRow, CustomProp, DefFamily, Definition, Ext, ExtData, Format, Held, HeldStyleValue, Kept, KeptStyle, MAX_DEFINITIONS, MAX_LIST_LEVELS,
+    OdfDoc, OdfListLevel, OdfPage, OdfParagraph, OdfRow, OdfRun, OdfShape, OdfStyle, OdfText, OdfTextStyle, Part, PartRole, Passthrough, REL_SOURCE,
+    RawAttrs, RawElement, RawNode, Rel, TextGroup, VsdxHeld, VsdxRest,
 };
 use diacraft_sort::SharedSort as _;
 
@@ -29,11 +28,11 @@ use super::kept::Rest;
 use super::stamp::Stamp;
 use super::vocab::{at, el};
 use super::{CodecError, PREFIX};
-use crate::ns::Scope;
-
-/// The name a record's unknown content is kept under in its owner's native slot: `kind[key]` (NP7). An XML name has no `[`, so the name tells such an entry
+use crate::sheet::ns::Scope;
+use held::group_word;
 
 const FORMATS: [(&str, Format); 3] = [("vsdx", Format::Vsdx), ("odf", Format::Odf), ("native", Format::Native)];
+
 const ROLES: [(&str, PartRole); 11] = [
     ("thumbnail", PartRole::Thumbnail),
     ("macro-project", PartRole::MacroProject),
@@ -47,16 +46,7 @@ const ROLES: [(&str, PartRole); 11] = [
     ("font", PartRole::Font),
     ("other", PartRole::Other),
 ];
-const GROUPS: [(&str, HeldGroup); 8] = [
-    ("fill", HeldGroup::Fill),
-    ("line", HeldGroup::Line),
-    ("line-ends", HeldGroup::LineEnds),
-    ("shadow", HeldGroup::Shadow),
-    ("text", HeldGroup::Text),
-    ("frame", HeldGroup::Frame),
-    ("glue", HeldGroup::Glue),
-    ("geometry", HeldGroup::Geometry),
-];
+
 const FAMILIES: [(&str, DefFamily); 6] = [
     ("marker", DefFamily::Marker),
     ("gradient", DefFamily::Gradient),
@@ -66,6 +56,9 @@ const FAMILIES: [(&str, DefFamily); 6] = [
     ("fill-image", DefFamily::FillImage),
 ];
 
+/// How many values of each group a list has held so far, for the ordinal that keys the next one's unknown content (`docs/diacraft-format.md` 5.3).
+///
+/// A record is keyed by what it is, never by its position, when it has an identity of its own: a shape by its ID, a row by its name or `IX`, a part by its
 /// name. Several held values of one group have none, and the model allows them (an `OdfShape` holds a list), so the key of a value is its group and its
 /// **ordinal within its owner's list of that group**: `held[fill.0]` and `held[fill.1]` are two values, and each keeps what a newer build wrote on it. The same
 /// holds for the other lists with no identity: the paragraphs of a text, the runs of a paragraph (keyed by their ordinals) and the held values of a style.
@@ -75,9 +68,6 @@ pub(super) struct Ordinals(HashMap<&'static str, usize>);
 /// The unknown content of records, by key, for the records of one owner to take back as they are written.
 pub(super) type Keyed<'k> = HashMap<&'k str, &'k RawElement>;
 
-/// How many values of each group a list has held so far, for the ordinal that keys the next one's unknown content (Call 24).
-///
-/// NP7 keys a record by what it is ("never its position") when it has an identity of its own: a shape by its ID, a row by its name or `IX`, a part by its
 impl Ordinals {
     /// The ordinal of the next value of `group`, which is then counted.
     pub(super) fn next(&mut self, group: &'static str) -> usize {
@@ -86,7 +76,6 @@ impl Ordinals {
         *count = count.saturating_add(1);
         ordinal
     }
-}
 }
 
 // ---------------------------------------------------------------------------------------------------------------------- encoding
@@ -119,7 +108,7 @@ impl Encoder<'_> {
     }
 
     /// The `ext` child of an object whose slot holds something: the ODF data (written by `odf` into the `odf` element it is given), and the VSDX elements
-    /// the object had no slot for. What a newer build wrote is not here: [`Encoder::native_end`] writes it, last.
+    /// the object had no slot for, but for the part a shape's ids belong to, an attribute of the shape. What a newer build wrote is not here: [`Encoder::native_end`] writes it, last.
     pub(super) fn ext_slot<T>(
         &mut self,
         e: &mut El,
@@ -164,9 +153,9 @@ impl Encoder<'_> {
             odf(self, odf_data, &mut o)?;
             self.add(&mut x, o)?;
         }
-        if !vsdx.0.is_empty() {
+        if vsdx.0.iter().any(|(key, _)| **key != *REL_SOURCE) {
             let mut v = self.elem(el::VSDX);
-            for (key, k) in &vsdx.0 {
+            for (key, k) in vsdx.0.iter().filter(|(key, _)| **key != *REL_SOURCE) {
                 let mut r = self.elem(el::REST);
                 self.put_req(&mut r, at::KEY, key)?;
                 self.kept_into(&mut r, k)?;
@@ -270,7 +259,8 @@ impl Encoder<'_> {
 
     /// What a newer build wrote on this object and this build does not know, back where it was: the attributes after the ones the codec wrote, and each node
     /// after as many of the object's known child elements as it followed. Called last, when every known child is in place. A keyed entry (the unknown content of
-    /// a record, NP7) is not written here: the record takes it.
+    /// a record) is not written here: the record takes it. A known child that is not written again (a theme whose bytes are lost, a second `sheet`, a default
+    /// `props`) closes up the place, so the first write moves such a node and a second write gives the bytes of the first.
     pub(super) fn native_end(&mut self, e: &mut El, native: Option<&Kept>) -> Result<(), CodecError> {
         self.native_attrs_end(e, native)?;
         self.native_nodes_end(e, native)
@@ -452,20 +442,6 @@ impl Encoder<'_> {
 
     // ------------------------------------------------------------------------------------------------------------ ODF
 
-    pub(super) fn held(&mut self, h: &Held, keyed: &mut Keyed<'_>, ordinal: usize) -> Result<El, CodecError> {
-        let Held { group, stamp, attrs, kept } = h;
-        let mut e = self.elem(el::HELD);
-        e.attrs.push((at::GROUP.to_owned(), word_of(&GROUPS, *group).to_owned()));
-        // The frame's value and a circle's centre form have no stamp: absent, as it is in the model.
-        if let Some(stamp) = stamp {
-            e.attrs.push((at::STAMP.to_owned(), stamp.text()));
-        }
-        self.raw_attrs(&mut e, attrs)?;
-        self.kept(&mut e, kept)?;
-        self.take_keyed(&mut e, keyed, "held", &format!("{}.{ordinal}", word_of(&GROUPS, *group)))?;
-        Ok(e)
-    }
-
     fn definition(&mut self, d: &Definition, keyed: &mut Keyed<'_>) -> Result<El, CodecError> {
         let Definition { family, name, element, bytes } = d;
         let mut e = self.elem(el::DEFINITION);
@@ -555,8 +531,7 @@ impl Encoder<'_> {
         self.bag(o, el::UNITS, units)?;
         let mut ordinals = Ordinals::default();
         for h in held {
-            let ordinal = ordinals.next(word_of(&GROUPS, h.group));
-            let e = self.held(h, keyed, ordinal)?;
+            let e = self.held(h, keyed, ordinals.next(group_word(h.group)))?;
             self.add(o, e)?;
         }
         // The values of the style's text properties are keyed by `style` and their group and ordinal (a paragraph's or a run's by its own ordinals).
@@ -569,13 +544,13 @@ impl Encoder<'_> {
     }
 
     pub(super) fn odf_shape(&mut self, s: &OdfShape, o: &mut El, keyed: &mut Keyed<'_>) -> Result<(), CodecError> {
-        let OdfShape { kept, style_name, held, units } = s;
+        let OdfShape { kept, style_name, held, units, in_styles } = s;
         self.put_opt(o, at::STYLE_NAME, style_name.as_ref())?;
+        Self::put_flag(o, at::IN_STYLES, *in_styles);
         self.kept_into(o, kept)?;
         let mut ordinals = Ordinals::default();
         for h in held {
-            let ordinal = ordinals.next(word_of(&GROUPS, h.group));
-            let e = self.held(h, keyed, ordinal)?;
+            let e = self.held(h, keyed, ordinals.next(group_word(h.group)))?;
             self.add(o, e)?;
         }
         self.bag(o, el::UNITS, units)
@@ -594,7 +569,7 @@ impl Encoder<'_> {
     }
 
     /// A text's ODF data: what its markup kept, and its paragraphs by ordinal. The unknown content of a record with no slot is kept under its kind and a
-    /// key made of the ordinals (`paragraph[p]`, `run[p.r]`, `text-style[p]` or `text-style[p.r]`, `held-style[p.group.n]` or `held-style[p.r.group.n]`, where `n` is the ordinal of the value among those of its group in its style: Call 24, see [`Ordinals`]).
+    /// key made of the ordinals (`paragraph[p]`, `run[p.r]`, `text-style[p]` or `text-style[p.r]`, `held-style[p.group.n]` or `held-style[p.r.group.n]`, where `n` is the ordinal of the value among those of its group in its style; see [`Ordinals`]).
     pub(super) fn odf_text(&mut self, t: &OdfText, o: &mut El, keyed: &mut Keyed<'_>) -> Result<(), CodecError> {
         let OdfText { kept, paragraphs } = t;
         self.kept_into(o, kept)?;
@@ -780,7 +755,7 @@ impl Dec<'_> {
                 }
                 el::VSDX => {
                     vsdx_seen = true;
-                    slot.make_mut().vsdx = VsdxRest(d.rest_entries(child, csc)?);
+                    slot.make_mut().vsdx = VsdxRest(d.rest_entries(child, csc)?.into_iter().filter(|(key, _)| **key != *REL_SOURCE).collect());
                 }
                 _ => return Ok(false),
             }
@@ -967,26 +942,6 @@ impl Dec<'_> {
 
     // ------------------------------------------------------------------------------------------------------------ ODF
 
-    pub(super) fn held(&mut self, e: &El, sc: &Scope<Ours>, ordinals: &mut Ordinals) -> Result<Held, CodecError> {
-        let (mut group, mut stamp) = (None, None);
-        self.fields(e, sc, |d, n, v| {
-            match n {
-                at::GROUP => group = Some(value_of(&GROUPS, &v).ok_or_else(|| d.bad("a held value of a group the vocabulary does not list"))?),
-                at::STAMP => stamp = Some(Stamp::parse(&v).ok_or_else(|| d.bad("a stamp that is not 16 lowercase hex digits"))?),
-                _ => return Ok(false),
-            }
-            Ok(true)
-        })?;
-        let attrs_unknown = self.native_attrs(sc)?;
-        let Some(group) = group else { return Err(self.bad("a held value with no group")) };
-        let mut rest = Rest::default();
-        let mut nodes = Passthrough::new();
-        self.children(e, sc, Some(&mut nodes), |d, child, _, csc| d.rest_child(&mut rest, child, csc))?;
-        let ordinal = ordinals.next(word_of(&GROUPS, group));
-        self.finish_record(attrs_unknown, nodes, "held", &format!("{}.{ordinal}", word_of(&GROUPS, group)));
-        Ok(Held { group, stamp, attrs: rest.raw, kept: rest.kept })
-    }
-
     fn definition(&mut self, e: &El, sc: &Scope<Ours>) -> Result<Definition, CodecError> {
         let (mut family, mut name, mut blob) = (None, String::new(), None);
         self.fields(e, sc, |d, n, v| {
@@ -1170,7 +1125,7 @@ impl Dec<'_> {
             match local {
                 el::UNMAPPED => unmapped = d.bag_of(child, csc)?,
                 el::UNITS => units = d.bag_of(child, csc)?,
-                el::HELD => held.push(d.held(child, csc, &mut ordinals)?),
+                el::HELD | el::LINK => held.push(d.held((child, local), csc, &mut ordinals)?),
                 el::HELD_STYLE => text_held.push(d.held_style("style", child, csc, &mut text_ordinals)?),
                 _ => return d.rest_child(&mut rest, child, csc),
             }
@@ -1181,26 +1136,27 @@ impl Dec<'_> {
     }
 
     pub(super) fn odf_shape(&mut self, o: &El, sc: &Scope<Ours>, out: &mut OdfShape) -> Result<(), CodecError> {
-        let mut style_name = None;
-        self.fields(o, sc, |_, n, v| {
-            if n == at::STYLE_NAME {
-                style_name = Some(Self::arc(&v));
-                return Ok(true);
+        let (mut style_name, mut in_styles) = (None, false);
+        self.fields(o, sc, |d, n, v| {
+            match n {
+                at::STYLE_NAME => style_name = Some(Self::arc(&v)),
+                at::IN_STYLES => in_styles = d.flag(&v)?,
+                _ => return Ok(false),
             }
-            Ok(false)
+            Ok(true)
         })?;
         let mut rest = Rest::default();
         let (mut held, mut units) = (Vec::new(), RawAttrs::new());
         let mut ordinals = Ordinals::default();
         self.children(o, sc, None, |d, child, local, csc| {
             match local {
-                el::HELD => held.push(d.held(child, csc, &mut ordinals)?),
+                el::HELD | el::LINK => held.push(d.held((child, local), csc, &mut ordinals)?),
                 el::UNITS => units = d.bag_of(child, csc)?,
                 _ => return d.rest_child(&mut rest, child, csc),
             }
             Ok(true)
         })?;
-        *out = OdfShape { kept: Kept { raw: rest.raw, kept: rest.kept }, style_name, held, units };
+        *out = OdfShape { kept: Kept { raw: rest.raw, kept: rest.kept }, style_name, held, units, in_styles };
         Ok(())
     }
 
@@ -1217,7 +1173,7 @@ impl Dec<'_> {
         let mut held = None;
         let mut ordinals = Ordinals::default();
         self.children(o, sc, None, |d, child, local, csc| {
-            if local == el::HELD {
+            if matches!(local, el::HELD | el::LINK) {
                 if held.is_some() {
                     // A row holds one value. A second is what a newer build wrote: kept as the markup it is, after the nodes kept before it, so that neither
                     // it nor the first (whose unknown content is under its own key) loses anything.
@@ -1225,7 +1181,7 @@ impl Dec<'_> {
                     d.push_kept(&mut rest.kept, 0, RawNode::Element(raw))?;
                     return Ok(true);
                 }
-                held = Some(d.held(child, csc, &mut ordinals)?);
+                held = Some(d.held((child, local), csc, &mut ordinals)?);
                 return Ok(true);
             }
             d.rest_child(&mut rest, child, csc)
@@ -1421,6 +1377,7 @@ impl Dec<'_> {
     }
 }
 
+/// The name a record's unknown content is kept under in its owner's native slot: `kind[key]`. An XML name has no `[`, so the name tells such an entry
 /// from an unknown element of the owner's own.
 pub(super) fn keyed_name(kind: &str, key: &str) -> String {
     format!("{kind}[{key}]")
@@ -1448,6 +1405,8 @@ fn word_of<T: Copy + PartialEq>(table: &[(&'static str, T)], value: T) -> &'stat
 
 fn value_of<T: Copy>(table: &[(&'static str, T)], word: &str) -> Option<T> {
     table.iter().find(|(w, _)| *w == word).map(|(_, v)| *v)
-#[cfg(test)]
-mod tests {
 }
+
+#[cfg(test)]
+#[path = "../../../../unit-tests/crates/sheetxml/src/model/ext/tests.rs"]
+mod tests;

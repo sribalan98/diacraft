@@ -14,7 +14,9 @@ Some stencils hold patterns instead of shapes. A fill pattern is a tile that fil
 3. Open the Format Shape pane and choose **Pattern fill**.
 4. Under the numbered patterns, choose a tile from the open stencil. Each tile shows the pattern's own drawing.
 
-The pattern's tile is drawn with its own colours, and the shape's fill transparency fades it. What lies between the parts of the tile is not painted, so the page or the shapes behind show through. A tile is copied into the drawing the first time you use it, and every shape that uses it shares that copy. The pattern is one undo step.
+The pattern's tile is drawn with its own colours, and the shape's fill transparency fades it. What lies between the parts of the tile is not painted, so the page or the shapes behind show through.
+
+A tile is copied into the drawing the first time you use it, and every shape that uses it shares that copy. The pattern is one undo step.
 
 ## How a fill pattern covers the shape {#cover}
 
@@ -32,7 +34,9 @@ A pattern that **scales with the drawing** is measured in the drawing's own unit
 2. In the Format Shape pane, open **Dash type**.
 3. Choose a line pattern from the end of the list.
 
-Copies of the pattern run along the line from its start, each turned to the way the line runs, so they follow curves and corners. On a tiled pattern the last copy is cut where the line ends. A stretched pattern fits a whole number of copies to the line. The pattern takes the line's colour, transparency and weight. Choosing a numbered dash or a solid colour afterwards puts the plain line back.
+Copies of the pattern run along the line from its start, each turned to the way the line runs, so they follow curves and corners. On a tiled pattern the last copy is cut where the line ends. A stretched pattern fits a whole number of copies to the line.
+
+The pattern takes the line's colour, transparency and weight, so a colour you choose afterwards colours the pattern. To put a plain line back, choose **Solid** in **Dash type**.
 
 ## When a pattern is drawn plain {#plain}
 
@@ -40,7 +44,7 @@ DiaCraft draws a fill in its foreground colour, or a line solid, and says so in 
 
 - the drawing names a pattern that is not in it;
 - the pattern is too complex, or its tile so small that it would need more than 10,000 copies in the part of the shape you see;
-- a line pattern is of the annotated kind, which DiaCraft does not draw yet.
+- a line pattern is of the annotated kind, which DiaCraft does not draw.
 
 Zooming in on a very large shape can show the tiles that the whole page draws plain.
 
@@ -50,4 +54,4 @@ Zooming in on a very large shape can show the tiles that the whole page draws pl
 - DiaCraft's own format and VSDX files keep the patterns, and the drawing shows them again when it is opened.
 - In an OpenDocument drawing (`.odg`) a fill pattern is written as a picture of the tile that other programs show, and DiaCraft reads its own pattern back. A line pattern is written there as a solid line, and the save says so; DiaCraft keeps the pattern in its own data and shows it again.
 
-To stop using a pattern, choose another fill or line. The pattern's tile stays in the drawing until no shape uses it and you delete it.
+To stop using a fill pattern, choose **Solid fill** or another pattern. A fill colour alone leaves the pattern in place. To stop using a line pattern, choose another row of **Dash type**. The pattern's tile stays in the drawing until no shape uses it and you delete it.

@@ -1,9 +1,8 @@
 //! A name before `!` that holds spaces or the other characters lists, read when the text does not parse without them.
 //!
-//! A text is read twice at most. The first reading is the one every formula has always had, so a text that parses is never read another way. Only a text that does not parse
+//! A text is read twice at most. The first reading is the plain grammar's, so a text that parses is never read another way. Only a text that does not parse
 //! is read again, with this addition: the longest run of the characters R69 lists that has a `!` right after it (blanks before the `!` count as part of the run and are dropped
-//! from the name) is one name, split at its points into the segments of a path. So `Big disc.8!Width` is the name "Big disc.8" and the cell `Width`, and `a@b!Width` the
-//! name "a@b".
+//! from the name) is one name, split at its points into the segments of a path. So `Big disc.8!Width` is the name "Big disc.8" and the cell `Width`, and `a@b!Width` the name "a@b".
 //!
 //! **One pass.** A run is scanned once: a later name that begins inside a run already scanned has the same end and the same answer, so the scan is kept and not made again, and
 //! the bytes looked at stay about the length of the text however many words it holds (`Parser::looked`). The scan also finds where the name ends (without the blanks before the `!`)
@@ -133,6 +132,8 @@ impl Parser<'_> {
     pub(super) fn bare_operand(&mut self) -> Res<Node> {
         if self.bare_run().is_some() { self.reference() } else { self.fail(ParseErrorKind::ExpectedOperand) }
     }
+}
+
 /// Whether `c` may begin a bare name: a letter, a character outside ASCII that is no blank, and `?`, `~`, `@`, `#` and `_`.
 pub(super) fn begins_bare(c: char) -> bool {
     c.is_ascii_alphabetic() || matches!(c, '?' | '~' | '@' | '#' | '_') || (!c.is_ascii() && !c.is_whitespace())
@@ -153,6 +154,4 @@ pub(super) fn spells_error(text: &str) -> bool {
             Some(_) => !text.get(spelling.len()..).and_then(|rest| rest.chars().next()).is_some_and(|c| c.is_alphanumeric() || c == '_'),
         }
     })
-}
-
 }

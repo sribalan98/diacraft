@@ -1,4 +1,4 @@
-//! What the website, the help, the README and the web app's page of the docs say about the data of the browser version, held to what the code does: nothing says that the program keeps or sends nothing, the three pages
+//! What the website, the help, the README and the docs of the site and the web app say about the data of the browser version, held to what the code does: nothing says that the program keeps or sends nothing, the three pages
 //! about the browser version begin with where the data is, the window writes its settings text and no other thing, and the program has one way to the network, which ends in its own folder.
 //!
 //! The pages are read for facts and not for sentences, so that anybody can improve a sentence.
@@ -49,9 +49,9 @@ const WRITES_OF_OTHER_FILES: &[&str] = &[".add_word(", ".save_change(", ".write_
 /// The places that write a file of the settings, and no other: the spelling check's word lists, which the privacy page names.
 const KNOWN_WRITES_OF_OTHER_FILES: &[&str] = &[
     // `dictionary.add_word` asks the session, which records the change.
-    "crates/engine/src/cmd/dictionary.rs: .add_word(",
+    "crates/engine/src/cmd/text/dictionary.rs: .add_word(",
     // The window saves what the commands changed.
-    "crates/ui-egui/src/prefs_host.rs: .save_change(",
+    "crates/ui-egui/src/host/prefs_host.rs: .save_change(",
 ];
 
 /// How a file of the window reaches the settings to change them.
@@ -59,32 +59,32 @@ const WAYS_TO_CHANGE_SETTINGS: &[&str] = &["prefs_mut(", ".prefs.as_mut()"];
 
 /// The files of `crates/ui-egui/src` that reach the settings to change them, in name order: where the way is made, and each place that changes a kept setting.
 const FILES_THAT_CHANGE_SETTINGS: &[&str] = &[
+    // File, Options, Advanced: the number of recent drawings.
+    "backstage/recent_menu.rs",
     // File, Options, Advanced: the minimum distance between doubled connection points.
-    "edit/conn_edges.rs",
-    // The External Data window's header menu: where it docks.
-    "external_data/mod.rs",
+    "edit/connectors/conn_edges.rs",
+    // File, Options, Save on the desktop: how many minutes pass between the recovery copies. The browser version has no such page and writes no copies.
+    "files/recovery.rs",
     // The title bar's Search box: the ids of the last five commands run from it, newest first. The words typed are not kept.
     "help/search.rs",
     // File, Options, General and Advanced: the ScreenTip style, Show other ScreenTips and Show shortcut keys in ScreenTips.
     "help/tips.rs",
     // The version last started, so that the status bar says once that DiaCraft was updated. The browser version records it only where settings are stored already.
     "help/update.rs",
-    // File, Options, Language: the display language and how print dates are written.
-    "i18n.rs",
-    // File, Options, Advanced: Show New screen on launch.
-    "launch.rs",
     // Where the way is made.
-    "prefs_host.rs",
-    // File, Options, Advanced: the number of recent drawings.
-    "recent_menu.rs",
-    // File, Options, Save on the desktop: how many minutes pass between the recovery copies. The browser version has no such page and writes no copies.
-    "recovery.rs",
+    "host/prefs_host.rs",
+    // The External Data window's header menu: where it docks.
+    "panes/external_data.rs",
     // File, Options, Advanced on a Mac desktop: the key that shows KeyTips. The browser version cannot change it.
     "ribbon/keytips.rs",
     // File, Options, Advanced: the Shapes window's tips.
-    "shapes_window.rs",
+    "stencils/shapes_window.rs",
+    // File, Options, Language: the display language and how print dates are written.
+    "window/i18n.rs",
+    // File, Options, Advanced: Show New screen on launch.
+    "window/launch.rs",
     // The status bar's menu.
-    "status_menu.rs",
+    "window/status_menu.rs",
 ];
 
 /// Names of other ways out of the page, and of other places to keep things, that the web app's sources must not hold.
@@ -123,13 +123,15 @@ fn name_from(top: &Path, path: &Path) -> String {
     path.strip_prefix(top).unwrap().to_string_lossy().replace('\\', "/")
 }
 
-/// The pages, the help topics, the README and the web app's page of the docs, each as its name and its text.
+/// The pages, the help topics, the README and the docs of the site and the web app, each as its name and its text.
 fn public_texts() -> Vec<(String, String)> {
     let mut files = files_under(&root().join("site"), "html");
     files.extend(files_under(&root().join("help/topics"), "md"));
     files.push(root().join("README.md"));
     let mut texts: Vec<(String, String)> = files.iter().map(|path| (name_from(&root(), path), text_of(path))).collect();
-    texts.push(("docs/website.md".to_owned(), text_of(&root().join("docs/website.md"))));
+    for doc in ["docs/website.md", "docs/web-app.md"] {
+        texts.push((doc.to_owned(), text_of(&root().join(doc))));
+    }
     texts
 }
 
@@ -220,7 +222,7 @@ fn no_code_writes_another_file_of_the_settings() {
     found.sort();
     assert_eq!(
         found, KNOWN_WRITES_OF_OTHER_FILES,
-        "the program writes word lists or other files of the settings in another place: say so in site/privacy.html (browser-storage), site/browser.html, site/features.html and docs/website.md, and then change this list"
+        "the program writes word lists or other files of the settings in another place: say so in site/privacy.html (browser-storage), site/browser.html, site/features.html and docs/web-app.md, and then change this list"
     );
 }
 
@@ -314,19 +316,23 @@ fn the_program_has_one_way_to_the_network_and_it_is_its_own_folder() {
     let web = sources("apps/diacraft-web/src");
     let requests: Vec<(&str, usize)> =
         web.iter().map(|(file, text)| (file.as_str(), text.matches("fetch_with_str").count())).filter(|(_, count)| *count > 0).collect();
-    // Two requests: the files the module does not carry, and the stencil files a person opens, both of the page's own folder.
-    assert_eq!(requests, [("web_assets.rs", 1), ("web_stencils.rs", 1)], "the program has two requests");
-    let stencils = &web.iter().find(|(file, _)| file == "web_stencils.rs").unwrap().1;
-    assert!(stencils.contains("fetch_with_str(&format!(\"./{address}\"))"), "the stencil request is not for a file of the page's own folder");
+    // One request helper: the files the module does not carry, and the stencil files a person opens, both of the page's own folder.
+    assert_eq!(requests, [("web.rs", 1)], "the program has one request helper");
+    let stencils = &web.iter().find(|(file, _)| file == "stencils/web.rs").unwrap().1;
+    assert!(
+        stencils.contains("crate::web::fetch(&format!(\"./{address}\"), expected)"),
+        "the stencil request is not for a file of the page's own folder"
+    );
     let named = &web.iter().find(|(file, _)| file == "stencils.rs").unwrap().1;
     assert!(
         named.contains("pub const STENCIL_DIR: &str = \"stencils/\";") && named.contains("format!(\"{STENCIL_DIR}{}\", want.name)"),
         "the stencil address is not `stencils/<name>` of the page's own folder"
     );
-    let assets = &web.iter().find(|(file, _)| file == "web_assets.rs").unwrap().1;
-    let (before, _) = assets.split_once("fetch_with_str(&url)").expect("the request asks for `url`");
-    let (_, address) = before.rsplit_once("let url = ").expect("`url` is made before it is asked for");
-    assert!(address.starts_with("format!(\"./"), "the request is not for a file of the page's own folder");
+    let assets = &web.iter().find(|(file, _)| file == "assets/web.rs").unwrap().1;
+    assert!(
+        assets.contains("crate::web::fetch(&format!(\"./{}\", entry.file), entry.bytes)"),
+        "the asset request is not for a file of the page's own folder"
+    );
     for (file, text) in &web {
         for name in OTHER_WAYS_OUT {
             assert!(!text.contains(name), "apps/diacraft-web/src/{file} holds {name}: say on the pages what it does, and then change this list");

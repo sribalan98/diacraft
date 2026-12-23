@@ -1,9 +1,19 @@
+//! The list of pages: delete a page and put pages in another order, copy a page, and the background pages ("Pages and page
+//! tabs"). Background pages have no order among themselves and come before every foreground page in a file, so
+//! the order a person sees and moves is that of the foreground pages, and a move leaves every background page where it is in the list.
+//!
+//! The rules are in `docs/commands/page.md`, "Adding, deleting, moving and copying pages" and "Background pages": a delete, which keeps one
+//! foreground page; a move, whose renumbering leaves `NameU` as `page.rename` does (the inventory's V4); a copy
+//! and its name; and the background pages (a page names only a background page,
+//! never itself or one that names it back). A change of a page's `Background` or `BackPage` takes the attributes of its row that held them
+//! out of `raw`, as a writer lets a kept spelling win.
 
 use std::collections::HashSet;
 use std::sync::Arc;
 
 use diacraft_doc::{DocError, Document, Kept, MAX_PAGES, Page, RawAttrs, check_given_page_name, check_page_name, page_name_key};
 
+use crate::draw::Problem;
 
 /// What a move of a page did.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -52,6 +62,7 @@ fn without(attrs: &RawAttrs, name: &str) -> RawAttrs {
     RawAttrs::from_pairs(attrs.iter().filter(|(key, _)| *key != name))
 }
 
+/// Takes `id` off every page that names it as its background. → how many were let go of.
 fn let_go_of(doc: &mut Document, id: u32) -> usize {
     let mut count = 0;
     for slot in 0..doc.pages.len() {
@@ -68,6 +79,7 @@ fn let_go_of(doc: &mut Document, id: u32) -> usize {
 }
 
 /// Takes page `id` out of the document.
+pub(crate) fn delete_page(doc: &mut Document, id: u32) -> Result<Deleted, Problem> {
     let at = doc.pages.iter().position(|p| p.id == id).ok_or_else(|| Problem::bad(format!("there is no page {id}")))?;
     let page = doc.pages.get(at).ok_or_else(|| Problem::failed("the page went away"))?;
     let (name, background) = (page.name.to_string(), page.background);
@@ -112,6 +124,7 @@ fn copy_name(doc: &Document, source: &Page, id: u32) -> Option<String> {
     if source.background { background_copy_name(doc) } else { Some(doc.default_page_name(id)) }
 }
 
+/// The name a copy of a background page is given: `Background-N`, N the number of background pages plus one, or the next
 /// number no page is called by.
 fn background_copy_name(doc: &Document) -> Option<String> {
     let taken = taken_names(doc);
@@ -143,7 +156,7 @@ pub fn duplicate_page(doc: &mut Document, from: u32) -> Result<Duplicated, Probl
     let name = copy_name(doc, source, id).ok_or_else(|| Problem::failed("no name was left for the copy"))?;
     check_given_page_name(&name).map_err(from_doc)?;
     let mut copy = copied_page(source, id, &name);
-    let background = source.back_page.and_then(|back| doc.page(back)).filter(|back| !source.background && size_tracks_page(back, source));
+    let background = source.back_page.and_then(|back| doc.page(back)).filter(|back| !source.background && size_tracks_page(doc, back, source));
     let background = if let Some(back) = background {
         if doc.pages.len().saturating_add(2) > MAX_PAGES {
             return Err(from_doc(DocError::TooManyPages));
@@ -207,7 +220,7 @@ fn copied_page(source: &Page, id: u32, name: &str) -> Page {
 
 /// A background explicitly sized by its foreground belongs to that page instance.
 /// Ordinary shared backgrounds retain their existing duplication behavior.
-fn size_tracks_page(back: &Page, source: &Page) -> bool {
+fn size_tracks_page(doc: &Document, back: &Page, source: &Page) -> bool {
     use diacraft_doc::FormulaSlot;
     use diacraft_formula::{Expr, Index, Qualifier};
     ["PageWidth", "PageHeight"].iter().all(|key| {
@@ -230,7 +243,7 @@ fn size_tracks_page(back: &Page, source: &Page) -> bool {
             return false;
         };
         let tracks = match &page.index {
-            Some(Index::Name(name)) => name == &source.name || source.name_u.as_ref() == Some(name),
+            Some(Index::Name(name)) => doc.page_a_formula_names(name).is_some_and(|p| p.id == source.id),
             Some(Index::Number(n)) => source.name_u.as_deref() == Some(n.to_string().as_str()),
             None => false,
         };
@@ -239,6 +252,7 @@ fn size_tracks_page(back: &Page, source: &Page) -> bool {
 }
 
 /// The name a background page added without one is given: `VBackground-N` for the first number from 1 that no page has taken.
+pub(in crate::draw) fn background_name(doc: &Document) -> Option<String> {
     let taken = taken_names(doc);
     (1..=MAX_PAGES as u64 + 1).map(|n| format!("VBackground-{n}")).find(|name| !taken.contains(&page_name_key(name)))
 }
@@ -250,6 +264,7 @@ fn background_place(doc: &Document) -> usize {
 
 /// Puts page `id`, the last of the list, right after page `after`, a page that is not a background, and the foreground pages are numbered in the order of the list
 /// (`Document::numbered_pages`), so the page takes the place after it in the tabs too. A page already there stays.
+pub(crate) fn put_page_after(doc: &mut Document, id: u32, after: u32) -> Result<(), Problem> {
     let target = doc.pages.iter().position(|p| p.id == after).ok_or_else(|| Problem::bad(format!("there is no page {after}")))?;
     if doc.pages.get(target).is_some_and(|p| p.background) {
         return Err(Problem::bad(format!("page {after} is a background page, and a new page is put after a page that is not one")));
@@ -268,6 +283,7 @@ fn background_place(doc: &Document) -> usize {
 }
 
 /// Adds a background page, named `name` or as [`background_name`] has it, before the first page that is not a background. → its `ID`.
+pub(crate) fn add_background_page(doc: &mut Document, name: Option<&str>) -> Result<u32, Problem> {
     let name = match name {
         Some(name) => name.to_owned(),
         None => background_name(doc).ok_or_else(|| Problem::failed("no name was left for the page"))?,
@@ -306,6 +322,7 @@ pub fn set_page_type(doc: &mut Document, id: u32, background: bool) -> Result<Re
 }
 
 /// Gives page `id` the background page `back` (`None`: no background). → whether the page's background changed.
+pub(crate) fn set_background(doc: &mut Document, id: u32, back: Option<u32>) -> Result<bool, Problem> {
     let at = doc.pages.iter().position(|p| p.id == id).ok_or_else(|| Problem::bad(format!("there is no page {id}")))?;
     if let Some(back) = back {
         let named = doc.page(back).ok_or_else(|| Problem::bad(format!("there is no page {back}")))?;
@@ -335,6 +352,7 @@ pub fn set_page_type(doc: &mut Document, id: u32, background: bool) -> Result<Re
 
 /// Moves page `id` to the place `to` among the foreground pages. → what changed; a move to the place it has, with nothing to
 /// rename, changes nothing.
+pub(crate) fn move_page(doc: &mut Document, id: u32, to: usize, renumber: bool) -> Result<Moved, Problem> {
     let slots: Vec<usize> = doc.pages.iter().enumerate().filter(|(_, p)| !p.background).map(|(i, _)| i).collect();
     let Some(from) = slots.iter().position(|slot| doc.pages.get(*slot).is_some_and(|p| p.id == id)) else {
         return if doc.pages.iter().any(|p| p.id == id) {
@@ -383,3 +401,5 @@ pub fn set_page_type(doc: &mut Document, id: u32, background: bool) -> Result<Re
 }
 
 #[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/draw/page/pages/tests.rs"]
+mod tests;

@@ -38,11 +38,12 @@ struct Glued {
     begin: bool,
     /// What it is glued to, `None` for what no element is made of.
     to: Option<(Key, bool)>,
+}
+
 impl Common {
     fn next(&mut self) -> Of {
         Of { kept: std::mem::take(&mut self.kept), ..self.of.clone() }
     }
-}
 }
 
 impl<'d> Mapper<'_, 'd> {
@@ -51,7 +52,7 @@ impl<'d> Mapper<'_, 'd> {
         if item.key.is_some_and(|key| self.with_their_owner.contains(&key)) {
             return Ok(());
         }
-        let form = self.form(item.sheet, &item.node, item.shape.foreign.is_some());
+        let form = self.form(item.sheet, &item.node, self.shows_foreign(&item.node, item.shape));
         let mut common = self.common(item);
         let own = self.text(item);
         let label = item.key.and_then(|key| self.labels.get(&key)).copied();
@@ -249,7 +250,7 @@ impl<'d> Mapper<'_, 'd> {
         let node = &item.node;
         let place = self.place(item.sheet, node);
         self.effects(item, false);
-        if let Some((file, media)) = self.picture_of(item.shape)? {
+        if let Some((file, media)) = self.picture_of(&item.node, item.shape)? {
             let crop = match self.part_of(node, media) {
                 picture::Part::Whole => None,
                 picture::Part::Cropped(crop) => Some(crop),

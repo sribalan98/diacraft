@@ -9,11 +9,14 @@ use diacraft_doc::{
 };
 use diacraft_sheetxml::model::{BlobId, BlobSource, Budget, decode, part_lists};
 
-use super::model_util::*;
-const PI_EMPTY_TARGET: &str = r####"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<diacraft:master xmlns:diacraft="urn:app.diacraft:extension" namu-b64="77+/Le+/vvCfmIAnCSY=" unique-id="6-9-l 8N  j" pattern-flags="5" rel-id="_Zdc2E9y_" icon="-" part-name-b64="CT4NAX/ChQ0=" xmlns:q9="urn:test:q9" q9:x="_.F" q9:y="j_-_"><q2:kaxpbl xmlns:q2="urn:test:q2" q2:q0="a &amp; b &lt; c > d &quot;e&quot;"/><diacraft:connect from-sheet="2" from-cell="_fs_." to-sheet="2" to-cell="" to-part="7"><diacraft:attr name=" " value="u.S  __"/><diacraft:attr name="--" value="a&#9;b&#10;c&#13;d"/></diacraft:connect><diacraft:connect from-sheet="2" from-cell=".m_ _D 203" from-part="4" to-sheet="4" to-cell="ue" to-part="3" future-0="43.1I" xmlns:q9="urn:test:q9" q9:x="a &amp; b &lt; c > d &quot;e&quot;" q9:y="AK5t-"><q1:uxiixz xmlns:q1="urn:test:q1">  pa<??>	dded
-&#13;	 a &amp; b &lt; c &gt; d "e"</q1:uxiixz><diacraft:attr name="J4EC." value-b64="XS0JXe+/vyc+"/><diacraft:attr name="  leading and trailing  " value-b65="w6k+77+/Jw=}}}}}="/><diacraft:attr name="R" value-b64="woUBPF1dHyA="/><diacraft:ext><diacraft:odf><diacraft:attr name="R 5 " value="]]>"/></diacraft:odf><diacraft:vsdx><diacraft:rest key="a&#9;b&#10;c&#13;d"/><diacraft:rest key=".7vxrfRNX "><diacraft:attr name="--" value="  leading and trailing  "/><diacraft:attr name-b64="AR/vv77vv78=" value="K-Xb"/><diacraft:attr name="  leading and trailing  " value="a&#9;b&#10;c&#13;d"/><diacraft:kept after="1"><diacraft:el><diacraft:attr name="]]>" value="--"/><diacraft:attr name="JYZ73 a- " value="  leading and trailing  "/></diacraft:el></diacraft:kept><diacraft:kept after="2"><diacraft:el><diacraft:comment b64="1">77+/77++Jw==</diacraft:comment></diacraft:el></diacraft:kept></diacraft:rest></diacraft:vsdx></diacraft:ext></diacraft:connect><diacraft:connect from-sheet="4294967295" from-cell="]]>" to-cell="_s8RM." to-part="7"><diacraft:attr name="S_" value="  leading and trailing  "/></diacraft:connect><diacraft:attr name="3-5 tI2_gDem" value="__iP_ .IF4"/><diacraft:ext><diacraft:odf><diacraft:attr name="  leading and trailing  " value-b64="AR/vv77vv78="/></diacraft:odf></diacraft:ext></diacraft:master>"####;
+use crate::model::model_util::*;
 
+/// `crash-pi-empty-target.bin` (kind 2, a master part), as the fuzz target decodes it: an unknown element of a `connect` holds the instruction
+/// an instruction whose target is empty (written `<?made-?>` here, and made empty in the tree), which no writer can write and the reader refuses in a
+/// file. The instruction is dropped at the decode (and counted), and what the decode gives writes and comes back.
+const PI_EMPTY_TARGET: &str = r####"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<diacraft:master xmlns:diacraft="urn:app.diacraft:extension" namu-b64="77+/Le+/vvCfmIAnCSY=" unique-id="6-9-l 8N  j" pattern-flags="5" rel-id="_Zdc2E9y_" icon="-" part-name-b64="CT4NAX/ChQ0=" xmlns:q9="urn:test:q9" q9:x="_.F" q9:y="j_-_"><q2:kaxpbl xmlns:q2="urn:test:q2" q2:q0="a &amp; b &lt; c > d &quot;e&quot;"/><diacraft:connect from-sheet="2" from-cell="_fs_." to-sheet="2" to-cell="" to-part="7"><diacraft:attr name=" " value="u.S  __"/><diacraft:attr name="--" value="a&#9;b&#10;c&#13;d"/></diacraft:connect><diacraft:connect from-sheet="2" from-cell=".m_ _D 203" from-part="4" to-sheet="4" to-cell="ue" to-part="3" future-0="43.1I" xmlns:q9="urn:test:q9" q9:x="a &amp; b &lt; c > d &quot;e&quot;" q9:y="AK5t-"><q1:uxiixz xmlns:q1="urn:test:q1">  pa<?made-?>	dded
+&#13;	 a &amp; b &lt; c &gt; d "e"</q1:uxiixz><diacraft:attr name="J4EC." value-b64="XS0JXe+/vyc+"/><diacraft:attr name="  leading and trailing  " value-b65="w6k+77+/Jw=}}}}}="/><diacraft:attr name="R" value-b64="woUBPF1dHyA="/><diacraft:ext><diacraft:odf><diacraft:attr name="R 5 " value="]]>"/></diacraft:odf><diacraft:vsdx><diacraft:rest key="a&#9;b&#10;c&#13;d"/><diacraft:rest key=".7vxrfRNX "><diacraft:attr name="--" value="  leading and trailing  "/><diacraft:attr name-b64="AR/vv77vv78=" value="K-Xb"/><diacraft:attr name="  leading and trailing  " value="a&#9;b&#10;c&#13;d"/><diacraft:kept after="1"><diacraft:el><diacraft:attr name="]]>" value="--"/><diacraft:attr name="JYZ73 a- " value="  leading and trailing  "/></diacraft:el></diacraft:kept><diacraft:kept after="2"><diacraft:el><diacraft:comment b64="1">77+/77++Jw==</diacraft:comment></diacraft:el></diacraft:kept></diacraft:rest></diacraft:vsdx></diacraft:ext></diacraft:connect><diacraft:connect from-sheet="4294967295" from-cell="]]>" to-cell="_s8RM." to-part="7"><diacraft:attr name="S_" value="  leading and trailing  "/></diacraft:connect><diacraft:attr name="3-5 tI2_gDem" value="__iP_ .IF4"/><diacraft:ext><diacraft:odf><diacraft:attr name="  leading and trailing  " value-b64="AR/vv77vv78="/></diacraft:odf></diacraft:ext></diacraft:master>"####;
 
 /// Gives blobs 0 to 3, small, and loses the rest (as the fuzz target does).
 struct Blobs;
@@ -165,6 +168,7 @@ fn held_values_of_two_groups_with_unknown_content_each_come_back_in_order() {
         style_name: None,
         held: vec![held(HeldGroup::Shadow), held(HeldGroup::Glue), held(HeldGroup::Shadow)],
         units: RawAttrs::new(),
+        in_styles: true,
     };
     // Each value is keyed by its group and its ordinal among the values of that group (Call 24): the second shadow has an entry of its own.
     data.native.kept = Passthrough::from_nodes(vec![
@@ -177,7 +181,7 @@ fn held_values_of_two_groups_with_unknown_content_each_come_back_in_order() {
     let mut doc = Document::empty();
     doc.pages.push(Arc::new(page));
     let back = round_trip(&doc);
-    assert!(back == doc, "{}", super::model_diff::first_difference(&back, &doc).unwrap_or_default());
+    assert!(back == doc, "{}", crate::model::model_diff::first_difference(&back, &doc).unwrap_or_default());
 }
 
 #[test]
@@ -195,7 +199,7 @@ fn a_style_that_holds_nothing_but_an_unknown_element_in_its_native_slot_comes_ba
     let mut doc = Document::empty();
     doc.styles = vec![Arc::new(style)].into_iter().collect();
     let back = round_trip(&doc);
-    assert!(back == doc, "{}", super::model_diff::first_difference(&back, &doc).unwrap_or_default());
+    assert!(back == doc, "{}", crate::model::model_diff::first_difference(&back, &doc).unwrap_or_default());
 }
 
 /// A childless element, as the model holds the element of a paragraph, a list or a run.
@@ -227,7 +231,7 @@ fn the_held_values_of_a_style_and_what_a_newer_build_wrote_on_them_come_back() {
     let mut doc = Document::empty();
     doc.styles = vec![Arc::new(style)].into_iter().collect();
     let back = round_trip(&doc);
-    assert!(back == doc, "{}", super::model_diff::first_difference(&back, &doc).unwrap_or_default());
+    assert!(back == doc, "{}", crate::model::model_diff::first_difference(&back, &doc).unwrap_or_default());
 }
 
 /// The element of a paragraph and of a run, and the lists round a paragraph (a level that holds a list, an item, both or neither), come back in order.
@@ -257,7 +261,7 @@ fn the_element_of_a_paragraph_a_run_and_the_levels_round_it_come_back() {
     let mut doc = Document::empty();
     doc.pages.push(Arc::new(page));
     let back = round_trip(&doc);
-    assert!(back == doc, "{}", super::model_diff::first_difference(&back, &doc).unwrap_or_default());
+    assert!(back == doc, "{}", crate::model::model_diff::first_difference(&back, &doc).unwrap_or_default());
 }
 
 /// A paragraph in more lists than the model allows is refused, by what it is: a limit, in words that name it. One at the cap is read.
@@ -281,14 +285,11 @@ fn a_paragraph_in_more_levels_of_lists_than_the_cap_is_refused() {
     assert!(words.contains("levels of lists") && words.contains(&MAX_LIST_LEVELS.to_string()), "{words}");
 }
 
-/// `crash-pi-empty-target.bin` of the narrow re-review (kind 2, a master part), as the fuzz target decodes it: an unknown element of a `connect`
-/// holds the instruction `<??>`, which the reader takes and no writer can write. The drawing opened and its save was refused by the writer, in words no person
-/// could act on. The instruction is dropped at the decode (and counted), and what the decode gives writes and comes back.
 #[test]
 fn the_master_part_with_an_instruction_that_has_no_target_decodes_writes_and_comes_back() {
-    let el =
-        parse_with(PI_EMPTY_TARGET.as_bytes(), &diacraft_container::xml::XmlLimits { max_depth: 512, max_nodes: 300_000, max_attr_bytes: 1 << 20 })
-            .unwrap();
+    let written = PI_EMPTY_TARGET.replace("<?made-?>", "<??>");
+    assert!(parse_with(written.as_bytes(), &native_limits()).is_err(), "the reader refuses the file");
+    let el = parse_made(PI_EMPTY_TARGET);
     let mut notes = Vec::new();
     let master = diacraft_sheetxml::model::decode_master(&el, &Blobs, &mut Budget::new(4_000_000, 256 << 20, 64 << 20), &mut notes).unwrap();
     assert!(
@@ -297,7 +298,7 @@ fn the_master_part_with_an_instruction_that_has_no_target_decodes_writes_and_com
     );
     let mut doc = Document::empty();
     doc.masters.push(Arc::new(master));
-    // The writer takes every part (the first version of this test is the crash: a node no writer writes).
+    // The writer takes every part: a node that no writer writes, were the decode to keep one, would fail here.
     let (back, _) = unpack(&pack(&doc)).expect("what the decode gave is written and read again");
     let (again, _) = unpack(&pack(&back)).expect("and once more");
     assert!(again == back, "from there on it comes back as it is");

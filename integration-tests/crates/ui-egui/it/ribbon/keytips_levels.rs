@@ -7,13 +7,13 @@ use diacraft_ui_egui::{FilePicker, SavePicker};
 use egui::{Key, Modifiers, Rect};
 use serde_json::{Value, json};
 
-use crate::editing::{key, shape_ids, three_shapes};
-use crate::keytips::{
+use crate::edit::text::editing::{key, shape_ids, three_shapes};
+use crate::files::open::step_until;
+use crate::files::saving::ctrl;
+use crate::ribbon::keytips::{
     FILE_VIEW, HOME, WIDE, alt_tap, assert_apart_and_inside, assert_first_level, assert_none, bold, boxes, element_rect, greyed, keys_shown,
     linux_window, linux_window_with, selection, sorted, typed, with_shapes,
 };
-use crate::open::step_until;
-use crate::saving::ctrl;
 use crate::support::{Rest, TempDir, Window, click, elements_named, run_command};
 
 /// Narrow enough that the Home tab's Font group is folded into one button.
@@ -715,11 +715,11 @@ fn the_new_page_shows_its_keys_on_the_featured_tiles() {
     assert_eq!(w.state().ui_panics(), 0);
 }
 
-/// The owner's ruling of 2026-12-12: the New page's search box and its magnifier are the twins of the reference's "Search for online templates" S and "Start searching" G. S
+/// The New page's search box and its magnifier are the twins of the reference's "Search for online templates" S and "Start searching" G. S
 /// puts the keyboard in the box; G does what a click on the magnifier does.
 #[test]
 fn the_new_pages_s_and_g_reach_the_search_box_and_its_magnifier() {
-    use crate::editing::type_text;
+    use crate::edit::text::editing::type_text;
 
     let mut w = linux_window(WIDE);
     open_keys(&mut w, "FN");
@@ -865,7 +865,7 @@ fn a_click_in_the_overlay_works_and_a_click_on_the_page_folds_it_away() {
 #[test]
 #[ignore = "writes pictures of the KeyTips in menus and on the File view's pages to KEYTIPS_DUMP, for a person to look at"]
 fn a_look_at_menus_and_pages() {
-    use crate::stencils::{Textures, paint, save_png};
+    use crate::stencils::stencils::{Textures, paint, save_png};
     let dir = std::path::PathBuf::from(std::env::var_os("KEYTIPS_DUMP").expect("KEYTIPS_DUMP names the folder to write to"));
     for (theme, width, height) in [("light", 1920.0, 1200.0), ("dark", 1100.0, 800.0)] {
         let textures = Textures::default();

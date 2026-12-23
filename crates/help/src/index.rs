@@ -6,10 +6,13 @@
 //! query word, then by its place in the help home. At most [`MAX_TOPIC_RESULTS`] come back. Building is linear in the words, which are capped at [`MAX_INDEX_WORDS`] for
 //! the whole index (the rest are left out, and [`TopicIndex::truncated`] says so); a search is linear in the distinct words of the topics times the words of the query.
 
+mod counter;
+
+use counter::Counter;
 use std::collections::HashMap;
 
 use crate::block::plain;
-use crate::fold::{Casing, fold, query_words, starts_word, words};
+use crate::fold::{Casing, query_words, starts_word};
 use crate::md::{Block, Topic};
 use crate::{MAX_INDEX_WORDS, MAX_TOPIC_RESULTS};
 
@@ -65,16 +68,12 @@ struct Entry {
 pub struct TopicIndex {
     entries: Vec<Entry>,
     casing: Option<Casing>,
-    words: usize,
+    #[cfg_attr(not(any(test, feature = "test-support")), expect(dead_code, reason = "read by the test-support word count helper"))]
+    pub(crate) words: usize,
     /// Whether words past the cap were left out.
     pub truncated: bool,
 }
 
-/// Counts words as they are added, until the budget of the whole index is spent.
-struct Counter {
-    budget: usize,
-    truncated: bool,
-    fn add(&mut self, into: &mut HashMap<String, u32>, text: &str, casing: Casing) -> bool {
 impl TopicIndex {
     /// Builds an index of `topics`, folding by `casing`.
     pub fn build(topics: &[IndexTopic<'_>], casing: Casing) -> TopicIndex {
@@ -88,7 +87,6 @@ impl TopicIndex {
         }
         TopicIndex { entries, casing: Some(casing), words: MAX_INDEX_WORDS - counter.budget, truncated: counter.truncated }
     }
-
 
     /// The topics that match `query`, best first, at most the cap.
     pub fn search(&self, query: &str) -> Vec<TopicHit> {
@@ -115,7 +113,11 @@ fn index_topic(t: &IndexTopic<'_>, casing: Casing, counter: &mut Counter, maps: 
     if let Some(english) = t.english {
         go = go && counter.add(title, &english.header.title, casing) && english.header.keywords.iter().all(|k| counter.add(keywords, k, casing));
     }
-    go = go && head.keywords.iter().all(|k| counter.add(keywords, k, casing)) && counter.add(summary, &head.summary, casing);
+    // The id of a merged topic is a word a person may still search for.
+    go = go
+        && head.keywords.iter().all(|k| counter.add(keywords, k, casing))
+        && head.aliases.iter().all(|a| counter.add(keywords, &a.id, casing))
+        && counter.add(summary, &head.summary, casing);
     for block in &t.topic.doc.blocks {
         if !go {
             return;

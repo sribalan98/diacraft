@@ -15,6 +15,7 @@ fn a_partial_plan_is_never_returned_by_an_optional_splice() {
 
     let mut splice = Splicer::new(b"abc");
     splice.remove(0, 1);
+    crate::fault::arm_refuse_next_edit(true);
     splice.remove(1, 2);
     assert!(matches!(splice.apply_if_changed(&mut work, &limits), Err(WriteError::Limit { what: "memory for the edits to a part", max: 1 })));
     assert_eq!(work.bytes_copied, 0);
@@ -151,6 +152,7 @@ fn the_edits_to_a_part_are_held_to_the_cap_at_exactly_the_cap() {
     assert!(matches!(with(2).0, Err(WriteError::Limit { max: 2, .. })));
     assert_eq!(with(2).1, 3, "the edits are counted whether the part is made or not");
 }
+
 #[test]
 fn values_are_escaped_for_their_quote() {
     assert_eq!(escape_value("a&b<c\"d'e\nf", b'"'), "a&amp;b&lt;c&quot;d'e&#10;f");

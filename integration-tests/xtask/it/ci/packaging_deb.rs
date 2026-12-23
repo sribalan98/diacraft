@@ -7,7 +7,8 @@ use std::path::Path;
 use std::process::{Command, Output};
 
 use crate::TempDir;
-use crate::packaging::{elf, names, program, programs, say, stand_in_cli, stencil_files, write_script};
+use crate::ci::packaging::{elf, names, program, programs, say, stand_in_cli, stencil_files, window_elf, write_script};
+
 /// What `diacraft-cli man --list` prints for the stand-in command line.
 const PAGES: &str = "diacraft-cli\\ndiacraft-cli-convert\\ndiacraft\\n";
 
@@ -170,7 +171,7 @@ fn a_deb_is_named_for_the_version_and_the_cpu_with_no_dpkg_on_the_machine() {
     };
     for (name, said) in [("0.2.1", "0.2.1"), ("v0.2.1", "0.2.1"), ("v0.3.0-rc.1", "0.3.0-rc.1"), ("dev-1a2b3c4", "dev-1a2b3c4")] {
         let dir = TempDir::new("make-deb-name");
-        programs(&dir, &elf(other), &elf(other), "");
+        programs(&dir, &window_elf(other), &window_elf(other), "");
         let out = make_deb_listing(&dir, name, &[]);
         assert!(out.status.success(), "{name}: {}", say(&out));
         let file = format!("diacraft-{said}-linux-{in_names}.deb");
@@ -205,9 +206,9 @@ fn a_command_line_that_runs_has_its_completions_and_pages_in_the_package_and_one
         assert!(files.lines().any(|f| f == path), "{path} is not in the package: {files}");
     }
     assert!(!say(&out).contains("without shell completions"), "{}", say(&out));
-    // The programs of this machine's CPU as the other tests write them, with no stand-in: a file with no right to run (what the runner of the gate found), and one that runs and prints
+    // The programs of this machine's CPU as the other tests write them, with no stand-in: a file with no right to run, and one that runs and prints
     // nothing (a copy of `true`, once it may run). Neither writes completions, so the package is not made.
-    if program(own) == elf(own) {
+    if program(own) == window_elf(own) {
         return;
     }
     for (mode, said) in [(0o644, "diacraft-cli could not write the bash completions of diacraft-cli"), (0o755, "the package is missing")] {
@@ -247,7 +248,7 @@ fn a_deb_puts_the_programs_the_entry_the_icon_and_the_licences_where_the_system_
     let listing = Command::new("dpkg-deb").arg("--contents").arg(&deb).output().unwrap();
     let listing = String::from_utf8(listing.stdout).unwrap();
     let paths: Vec<&str> = listing.lines().filter_map(|l| l.split_whitespace().last()).collect();
-    crate::packaging::assert_document_files(&paths, "./usr/share");
+    crate::ci::packaging::assert_document_files(&paths, "./usr/share");
     for path in [
         "./usr/bin/diacraft",
         "./usr/bin/diacraft-cli",
@@ -289,9 +290,9 @@ fn a_deb_is_refused_for_programs_that_name_a_library_it_does_not_cover() {
         return;
     }
     let dir = TempDir::new("make-deb-library");
-    let mut program = elf(0x3e);
+    let mut program = window_elf(0x3e);
     program.extend(b"libnotknown.so.9\0");
-    programs(&dir, &program, &elf(0x3e), "");
+    programs(&dir, &program, &window_elf(0x3e), "");
     let out = make_deb(&dir, "0.2.0");
     assert!(!out.status.success(), "{}", say(&out));
     assert!(say(&out).contains("diacraft names the library libnotknown.so.9, which this script does not know"), "{}", say(&out));
@@ -317,18 +318,17 @@ fn a_program_of_this_cpu_is_stripped_one_strip_refuses_stops_the_script_and_one_
     assert!(out.status.success(), "{}", say(&out));
     // The other CPU's, as the first bytes of a program: made, as it is.
     let dir = TempDir::new("make-deb-other");
-    programs(&dir, &elf(other), &elf(other), "");
+    programs(&dir, &window_elf(other), &window_elf(other), "");
     let out = make_deb(&dir, "0.2.0");
     assert!(out.status.success(), "{}", say(&out));
     // This CPU's, and no program: strip refuses it, and the script says whose.
     let dir = TempDir::new("make-deb-refused");
-    programs(&dir, &elf(own), &elf(own), "");
+    programs(&dir, &window_elf(own), &window_elf(own), "");
     let out = make_deb(&dir, "0.2.0");
     assert!(!out.status.success(), "{}", say(&out));
     assert!(say(&out).contains("strip could not read diacraft"), "{}", say(&out));
     assert!(!dir.path().join("out").join("diacraft-0.2.0-linux-x86_64.deb").exists());
 }
-
 
 #[test]
 fn every_library_the_programs_load_by_name_is_known_with_its_package_and_libxcb_is_a_dependency() {
@@ -343,7 +343,7 @@ fn every_library_the_programs_load_by_name_is_known_with_its_package_and_libxcb_
     let arch = if other == 0xb7 { "aarch64" } else { "x86_64" };
     for (library, package) in LIBRARIES.into_iter().chain([("libdbus-1.so.3", "libdbus-1-3")]) {
         let dir = TempDir::new("make-deb-libraries");
-        let mut named = elf(other);
+        let mut named = window_elf(other);
         named.extend(format!("{library}\0").bytes());
         programs(&dir, &named, &named, "");
         let out = make_deb(&dir, "0.2.0");
@@ -357,7 +357,7 @@ fn every_library_the_programs_load_by_name_is_known_with_its_package_and_libxcb_
     // `libx11-6` depends on it anyway).
     let depends = {
         let dir = TempDir::new("make-deb-xcb");
-        programs(&dir, &elf(other), &elf(other), "");
+        programs(&dir, &window_elf(other), &window_elf(other), "");
         let out = make_deb(&dir, "0.2.0");
         assert!(out.status.success(), "{}", say(&out));
         field(&dir.path().join("out").join(format!("diacraft-0.2.0-linux-{arch}.deb")), "Depends")
@@ -374,7 +374,7 @@ fn a_deb_holds_the_stencil_files_beside_the_programs_share_folder_and_refuses_fi
         _ => 0x3e,
     };
     let dir = TempDir::new("make-deb-stencils");
-    programs(&dir, &elf(other), &elf(other), "");
+    programs(&dir, &window_elf(other), &window_elf(other), "");
     let out = make_deb_listing(&dir, "0.2.0", &[]);
     assert!(out.status.success(), "{}", say(&out));
     let listing =
@@ -386,7 +386,7 @@ fn a_deb_holds_the_stencil_files_beside_the_programs_share_folder_and_refuses_fi
     // A file of the build changed, a file gone, and no folder: each stops the script, with the command that writes them, and writes no package.
     for (case, said) in [("changed", "another size or SHA-256 than the index says"), ("gone", "1 missing:"), ("none", "has no stencil files")] {
         let dir = TempDir::new("make-deb-stencils-refused");
-        programs(&dir, &elf(other), &elf(other), "");
+        programs(&dir, &window_elf(other), &window_elf(other), "");
         let folder = dir.path().join("bin/stencils");
         match case {
             "changed" => std::fs::write(folder.join(&stencil_files()[0].0), b"changed").unwrap(),
@@ -397,4 +397,34 @@ fn a_deb_holds_the_stencil_files_beside_the_programs_share_folder_and_refuses_fi
         assert!(!out.status.success() && say(&out).contains(said) && say(&out).contains("cargo xtask stencils"), "{case}: {}", say(&out));
         assert!(!dir.path().join("out").exists() || names(&dir.path().join("out")).is_empty(), "{case}: no package is written");
     }
+}
+
+/// A scan of the program that finds none of the libraries every build names has read nothing of use: the list of what the package depends on would be checked against
+/// no name, so the script stops.
+#[test]
+fn a_deb_is_refused_when_the_scan_of_the_window_program_finds_no_library_every_build_names() {
+    let other = match std::env::consts::ARCH {
+        "x86_64" => 0xb7,
+        _ => 0x3e,
+    };
+    for (held, said) in [
+        ("", "diacraft names no libxkbcommon"),
+        ("libc.so.6\0libwayland-client.so.0\0libX11.so.6\0", "diacraft names no libxkbcommon"),
+        ("libxkbcommon.so.0\0libxkbcommon-x11.so.0\0libvulkan.so.1\0", "diacraft names neither libwayland-client nor libX11"),
+    ] {
+        let dir = TempDir::new("make-deb-no-library");
+        let mut program = elf(other);
+        program.extend(held.bytes());
+        programs(&dir, &program, &window_elf(other), "");
+        let out = make_deb_listing(&dir, "0.2.0", &[]);
+        assert!(!out.status.success() && say(&out).contains(said), "{held:?}: {}", say(&out));
+        assert!(!dir.path().join("out").exists() || names(&dir.path().join("out")).is_empty(), "{held:?}: no package is written");
+    }
+    // A build for X11 alone is one too, and the command line opens no window: it need name neither.
+    let dir = TempDir::new("make-deb-x11-only");
+    let mut program = elf(other);
+    program.extend(b"libxkbcommon.so.0\0libX11.so.6\0");
+    programs(&dir, &program, &elf(other), "");
+    let out = make_deb_listing(&dir, "0.2.0", &[]);
+    assert!(out.status.success(), "{}", say(&out));
 }

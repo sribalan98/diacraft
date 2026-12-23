@@ -1,3 +1,9 @@
+//! A group: its controls in order, its label under them, and whether it has a launcher at its lower right.
+
+use super::{Ctl, Slot};
+use crate::window::i18n::{RIBBON_GROUP, ribbon_label_in};
+use crate::window::icons::Icon;
+
 #[derive(Clone, Copy, Debug)]
 pub struct Group {
     pub id: &'static str,
@@ -15,6 +21,16 @@ pub struct Group {
 
 impl Group {
     /// The KeyTip of the group when it is folded.
+    pub(super) const fn k(mut self, key: &'static str) -> Group {
+        self.key = key;
+        self
+    }
+
+    pub(super) const fn launch(mut self, c: Ctl) -> Group {
+        self.launcher = Some(c);
+        self
+    }
+
     /// The group's name in the window's language: the row for a group's name where a catalog has one, else the ribbon's row.
     pub(crate) fn caption(&self) -> &'static str {
         ribbon_label_in(RIBBON_GROUP, self.label)
@@ -47,4 +63,3 @@ impl Group {
         out
     }
 }
-

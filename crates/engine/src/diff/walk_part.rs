@@ -1,3 +1,13 @@
+//! The walk of two drawings: the older and the newer.
+
+use std::cell::RefCell;
+use std::collections::{BTreeMap, HashSet};
+
+use diacraft_doc::Document;
+
+use super::{Item, Kind, MOST_ITEMS, Request, Side};
+use crate::check::meter::{Meter, Stop};
+
 /// What a walk has found so far.
 #[derive(Default)]
 pub(crate) struct Out {
@@ -77,4 +87,3 @@ impl<'d> Walk<'d> {
         }
     }
 }
-

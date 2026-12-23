@@ -137,8 +137,10 @@ pub(crate) fn find_closing(text: &str, stroke: Stroke) -> Option<(usize, Closing
     None
 }
 
-#[cfg(kani)]
-mod kani_proofs;
-
 #[cfg(test)]
+#[path = "../../../unit-tests/crates/mermaid/src/arrow/tests.rs"]
 mod tests;
+
+#[cfg(kani)]
+#[path = "../../../kani-tests/crates/mermaid/src/arrow/kani_proofs.rs"]
+mod kani_proofs;

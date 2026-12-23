@@ -1,5 +1,11 @@
 //! What an engine call can fail with.
 
+mod not_made;
+mod without_past_steps;
+
+use diacraft_render::export::ExportError;
+pub(crate) use not_made::NotMade;
+
 /// The most characters of a client's text an error message holds (see [`crate::shown`]).
 const SHOWN_MOST: usize = 64;
 
@@ -23,13 +29,17 @@ pub enum EngineError {
     /// The parameters were fine but the command could not do what they ask.
     #[error("`{cmd}` failed: {msg}")]
     Failed { cmd: String, msg: String },
+    /// A [`EngineError::Failed`] of a recalculation past its steps of the evaluator, in the same words. A caller answers it as it answers `Failed`; a preview says the page is too large to
+    /// preview.
+    #[error("`{cmd}` failed: {msg}")]
+    PastSteps { cmd: String, msg: String },
     /// `file.open` could not open the file; `problem` says what kind of trouble it was, for a frontend to choose its words from, and `msg` has
     /// words for a person (and no text from the file, and not the path).
     #[error("`{cmd}` failed: {msg}")]
     CannotOpen { cmd: String, problem: OpenProblem, msg: String },
     /// A save would replace a file that has changed on the disk since the drawing was opened or last saved (something else wrote it), and `force`
     /// was not given. Nothing was written. A frontend asks the person, and runs the command again with `force: true` if the answer is to replace
-    /// it; a program gets this as an error (of the M3 review). `msg` has words for a person, and not the path.
+    /// it; a program gets this as an error. `msg` has words for a person, and not the path.
     #[error("`{cmd}` failed: {msg}")]
     ChangedOnDisk { cmd: String, msg: String },
     /// A save would put a file that holds a macro project into a type that cannot hold one (`.vsdx`, `.vssx` or `.vstx`), and `drop_macros` was not
@@ -78,6 +88,7 @@ pub enum OpenProblem {
 
 /// The result of every engine call.
 pub type Result<T> = std::result::Result<T, EngineError>;
+
 impl OpenProblem {
     /// A fixed word for the problem, as it is written in a reply: `not_found`, `denied`, `not_a_file`, `file_too_large`, `out_of_memory`,
     /// `unreadable`, `not_a_package`, `too_big`, `damaged`, `not_granted`.
@@ -105,6 +116,10 @@ pub(crate) fn failed(cmd: &str, msg: impl Into<String>) -> EngineError {
     EngineError::Failed { cmd: cmd.to_owned(), msg: msg.into() }
 }
 
+pub(crate) fn past_steps(cmd: &str, msg: impl Into<String>) -> EngineError {
+    EngineError::PastSteps { cmd: cmd.to_owned(), msg: msg.into() }
+}
+
 pub(crate) fn stencil_unavailable(cmd: &str, stencil: &str, msg: impl Into<String>) -> EngineError {
     EngineError::StencilUnavailable { cmd: cmd.to_owned(), stencil: stencil.to_owned(), msg: msg.into() }
 }
@@ -129,11 +144,24 @@ pub(crate) fn internal(cmd: &str, msg: impl Into<String>) -> EngineError {
     EngineError::Internal { cmd: cmd.to_owned(), msg: msg.into() }
 }
 
+/// What a bug in drawing reads as, without the request to report it, which an [`EngineError::Internal`] ends with.
+pub(crate) fn bug_in_drawing(why: &str) -> String {
+    format!("drawing the page failed: {why}")
+}
+
+/// The error of `cmd` for an export that failed as `error` says: a bug in drawing is an [`EngineError::Internal`], which a sweep of hostile files counts
+/// as a bug, and anything else a refusal in `words`.
+pub(crate) fn export_failed(cmd: &str, error: &ExportError, words: impl FnOnce() -> String) -> EngineError {
+    match error {
+        ExportError::Bug(why) => internal(cmd, bug_in_drawing(why)),
+        _ => failed(cmd, words()),
+    }
+}
+
 /// `text` for an error message: [`crate::shown`] at 64 characters.
 pub(crate) fn shown(text: &str) -> String {
     crate::text::shown(text, SHOWN_MOST)
 }
-
 
 /// A panic's message for an error: [`crate::shown`] at 400 characters. The message can hold what a client sent (a command id,
 /// a name, a path in a failed `unwrap` of a bug), so it reaches a reply, a status bar or a listing escaped like any other
@@ -141,3 +169,7 @@ pub(crate) fn shown(text: &str) -> String {
 pub(crate) fn shown_panic(msg: &str) -> String {
     crate::text::shown(msg, PANIC_MOST)
 }
+
+#[cfg(test)]
+#[path = "../../../unit-tests/crates/engine/src/error/tests.rs"]
+mod tests;

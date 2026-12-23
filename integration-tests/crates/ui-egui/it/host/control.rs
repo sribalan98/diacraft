@@ -4,6 +4,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use diacraft_engine::Session;
 use diacraft_ui_egui::control::{MAX_REQUESTS_PER_FRAME, METHODS, QUIT_DELAY};
 use diacraft_ui_egui::{ControlRequest, Stage};
 use egui::{Color32, ColorImage, ViewportCommand};
@@ -31,6 +32,24 @@ fn execute_runs_a_command_and_bumps_revision() {
     // `params` may be left out, as the protocol says.
     call(&mut window, &tx, "engine.execute", json!({"command": "edit.undo"})).unwrap();
     assert_eq!(window.state().session().document().unwrap().pages.len(), 1);
+}
+
+/// `file.new` with a template that is a file and `wizard: null` is read on a thread, as it is with no `wizard` at all: the reply is not sent in the frame that takes the request.
+#[test]
+fn a_new_drawing_from_a_template_file_with_a_null_wizard_is_read_on_a_thread() {
+    let dir = TempDir::new("new-template");
+    let template = dir.file("template.diacraft-template");
+    let mut saved = Session::new();
+    saved.execute("file.new", &json!({})).unwrap();
+    saved.execute("file.save_as", &json!({"path": template.to_str().unwrap()})).unwrap();
+    let (mut window, tx) = controlled();
+    let answer = send(&tx, "engine.execute", json!({"command": "file.new", "params": {"template": template.to_str().unwrap(), "wizard": null}}));
+    window.step();
+    assert!(answer.try_recv().is_err(), "the template file is not read on the frame's thread");
+    window.rest();
+    let made = answer.try_recv().expect("the template file's request is answered").unwrap();
+    assert_eq!(made["pages"].as_array().map(Vec::len), Some(1));
+    assert!(window.state().session().document().is_some());
 }
 
 #[test]
@@ -562,7 +581,7 @@ fn a_path_that_exists_and_is_not_a_regular_file_is_refused_before_the_capture() 
     let (mut window, tx) = controlled();
     std::fs::create_dir(dir.file("folder.png")).unwrap();
     // A pipe and a link are added on Unix only.
-    #[cfg_attr(not(unix), allow(unused_mut))]
+    #[cfg_attr(not(unix), expect(unused_mut, reason = "the variable is changed only on unix"))]
     let mut paths = vec![dir.file("folder.png")];
     #[cfg(unix)]
     {

@@ -9,7 +9,8 @@ use diacraft_render::export::TextMode;
 use serde_json::{Value, json};
 
 use super::{export_renderer, optional_text, optional_whole, skipped_json};
-use crate::error::{bad, failed};
+use crate::cmd::params::optional_bool;
+use crate::error::{bad, failed, internal};
 use crate::file::write_target;
 use crate::webpage::{self, Failure, Pick, Request};
 use crate::{Result, Session};
@@ -67,15 +68,6 @@ pub(super) fn pages_asked(p: &Value, cmd: &str, most: usize) -> Result<Asked> {
     Ok(pages)
 }
 
-/// The `true` or `false` `p` gives for `key`, or `default` when it is left out.
-fn flag_or(p: &Value, key: &str, cmd: &str, default: bool) -> Result<bool> {
-    match p.get(key) {
-        None | Some(Value::Null) => Ok(default),
-        Some(Value::Bool(b)) => Ok(*b),
-        Some(_) => Err(bad(cmd, format!("`{key}` must be true or false"))),
-    }
-}
-
 /// Writes the web page. The caller has judged `target` (a link is refused unless it leads to the open drawing, and the drawing's own file is never written) and read `text`. → `{out, format,
 /// bytes, pages: [{id, name}], links: {written, refused}, data_rows, data_rows_left_out, skipped}`.
 pub(super) fn export(s: &Session, cmd: &str, p: &Value, path: &Path, target: &Path, text: TextMode) -> Result<Value> {
@@ -88,18 +80,19 @@ pub(super) fn export(s: &Session, cmd: &str, p: &Value, path: &Path, target: &Pa
         }
     }
     let asked = pages_asked(p, cmd, webpage::MAX_PAGE_LIST)?;
-    let details = flag_or(p, "details", cmd, true)?;
+    let details = optional_bool(p, "details", cmd)?.unwrap_or(true);
     let title = optional_text(p, "title", cmd)?.map(str::trim).filter(|t| !t.is_empty());
     if title.is_some_and(|t| t.chars().count() > MAX_TITLE_CHARS) {
         return Err(bad(cmd, format!("`title` is longer than {MAX_TITLE_CHARS} characters")));
     }
-    let doc = s.document().ok_or_else(|| failed(cmd, "no document open"))?;
+    let doc = s.document_or(cmd)?;
     let pick = asked.pick();
     let chosen = webpage::pick_pages(doc, pick).map_err(|e| refusal(cmd, e))?;
     let first = chosen.first().map(|(_, name)| name.as_str()).unwrap_or_default();
     let title = title.map_or_else(|| webpage::default_title(s.path(), doc, first), str::to_owned);
     let mut renderer = export_renderer();
-    let made = webpage::make(doc, &mut renderer, &Request { pick, title: &title, details, text }).map_err(|e| refusal(cmd, e))?;
+    let made = webpage::make(doc, &mut renderer, &Request { pick, title: &title, details, text, max_time: webpage::MAX_EXPORT_TIME })
+        .map_err(|e| refusal(cmd, e))?;
     write_target(target, &made.bytes).map_err(|e| failed(cmd, format!("the web page could not be saved: {e}")))?;
     let pages: Vec<Value> = made.pages.iter().map(|(id, name)| json!({ "id": id, "name": name })).collect();
     Ok(json!({
@@ -119,5 +112,6 @@ pub(super) fn refusal(cmd: &str, failure: Failure) -> crate::EngineError {
     match failure {
         Failure::Bad(msg) => bad(cmd, msg),
         Failure::Failed(msg) => failed(cmd, msg),
+        Failure::Bug(msg) => internal(cmd, msg),
     }
 }

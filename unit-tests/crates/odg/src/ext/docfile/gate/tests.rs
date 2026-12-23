@@ -1,3 +1,19 @@
+use super::super::*;
+use crate::ShapeIndex;
+use crate::ext::docfile::gate::style_entries;
+use crate::ext::docfile::tests::constant;
+use crate::ext::docfile::tests::document;
+use crate::ext::docfile::tests::groups_of;
+use crate::ext::docfile::tests::native_page;
+use crate::ext::docfile::tests::page_of_groups;
+use crate::ext::docfile::tests::planned;
+use crate::ext::docfile::tests::refused_for;
+use crate::ext::docfile::tests::sheet_with;
+use crate::ext::docfile::tests::with_master;
+use crate::write::Structure;
+use diacraft_doc::SharedVec;
+use diacraft_doc::cells_of;
+use diacraft_doc::{CellName, Page};
 
 /// The markup after a save has the style sheets the model added last, each as an empty common style gives it (its links, the name R11 writes, and
 /// no cell: the sheet is the document file's), after the file's own, which stay as they were.
@@ -20,7 +36,7 @@ fn the_native_markup_after_a_save_has_the_style_sheets_added_last_as_empty_commo
     let native = Native {
         sheet: Arc::default(),
         pages: Vec::new(),
-        styles: vec![NativeStyle { name_u: Some(Arc::from("No Style")), sheet: Arc::default() }],
+        styles: vec![NativeStyle { name: Some(Arc::from("No Style")), name_u: Some(Arc::from("No Style")), sheet: Arc::default() }],
         ..Native::default()
     };
     let mut doc = Document::empty();
@@ -44,6 +60,7 @@ fn the_native_markup_after_a_save_has_the_style_sheets_added_last_as_empty_commo
     let names: Vec<(Option<&str>, Option<&str>)> =
         entries.iter().filter(|e| e.attr("root").is_none()).map(|e| (e.attr("name"), e.attr("name-u"))).collect();
     assert_eq!(names, [(Some("My_20_Theme"), Some("My Theme")), (Some("Next"), None)]);
+    assert_eq!(entries.iter().filter(|e| e.attr("root").is_some()).count(), 1, "the root's sheet differs from the package's here, and is carried");
 }
 
 /// A page is an entry of the file when what the model holds differs from the markup's by a cell it has, by a cell it lacks, by its id or by its universal name,
@@ -212,6 +229,7 @@ fn an_entry_with_no_key_is_written_only_when_the_file_holds_it_already() {
     };
     assert!(tree_of(Some(&held), &unnamed).unwrap().is_some(), "the entry the file holds is kept");
     let changed = doc_of(page_of_groups(&[None], Some("2")));
+    assert!(matches!(tree_of(Some(&held), &changed), Err(WriteError::Group { why: WORDS_UNKEYED_ENTRY, .. })), "an entry that changed is a new one");
     // No data and nothing to keep: no entry, and nothing is refused.
     let none = tree_of(None, &doc_of(page_of_groups(&[None], None))).unwrap();
     assert!(none.is_none_or(|t| t.elements().all(|e| !e.name.ends_with(":group"))), "no entry for a group that holds nothing");
@@ -221,6 +239,7 @@ fn an_entry_with_no_key_is_written_only_when_the_file_holds_it_already() {
     assert_eq!(entries, [Some("s.Connection._")]);
 }
 
+/// The item of a group's VSDX data is paired with the group's `ID`, as the group's entry is, and comes
 /// before it; **an item is never among the entries whose data the markup gives** ([`from_markup`]), so [`tree`] writes it where it leaves the group's entry out. A group with
 /// no name, unchanged since the read, that holds data the markup gives (the drawing as read is the drawing) and carries VSDX data of its own.
 #[test]
@@ -241,7 +260,7 @@ fn the_item_of_an_unnamed_group_is_paired_with_its_id_and_never_left_out_as_the_
     let (st, index) = (Structure::identity(doc.pages.len()), numbered_as_read(&doc));
     let elements = Elements { st: &st, held: &index, fresh: &index };
     let markup = from_markup(&doc, &doc, &elements, None, &mut Steps::new(u64::MAX), &mut Gate::none()).unwrap();
-    let names: Vec<&str> = markup.iter().map(|e| e.name.rsplit(':').next().unwrap_or_default()).collect();
+    let names: Vec<&str> = markup.iter().map(|(e, _)| e.name.rsplit(':').next().unwrap_or_default()).collect();
     assert_eq!(names, ["group"], "only the group's entry is the markup's: {markup:?}");
     // The file: the item, and no entry for the group; nothing refused.
     let native = Native { sheet: Arc::default(), pages: vec![native_page(1, Arc::default())], styles: Vec::new(), ..Native::default() }.after(
@@ -256,7 +275,8 @@ fn the_item_of_an_unnamed_group_is_paired_with_its_id_and_never_left_out_as_the_
     assert_eq!((items[0].attr("name"), items[0].attr("nth")), (Some(""), Some("1")), "keyed by its place among the groups with no name");
     assert!(written.elements().all(|e| !e.name.ends_with(":group")), "the group's entry is left out: {written:?}");
     // The item is no `group` entry whatever the markup holds: a markup list that has the item itself leaves it in the file.
-    let with_item: Vec<El> = made.into_iter().map(|(_, e)| e).collect();
+    let with_item: Vec<(El, bool)> = made.into_iter().map(|(_, e)| (e, false)).collect();
+    let written = tree(None, &doc, &native, (&with_item, &[]), &mut Steps::new(u64::MAX), &mut Gate::none()).unwrap().expect("a file for the item");
     assert_eq!(written.elements().filter(|e| e.attr("of") == Some("group")).count(), 1, "the item is written");
 }
 
@@ -304,6 +324,7 @@ fn a_group_is_the_files_by_the_element_it_is_in_and_not_by_its_id() {
     assert!(made.is_empty(), "a page the file lacks holds no group of the file");
 }
 
+/// The survivors of the mutation run: the check of the entries with no key costs a step and one more for each entry the file holds already, for each
 /// such entry the save would write, charged before it is looked at, and the check stops at the room.
 #[test]
 fn the_check_of_the_entries_with_no_key_costs_a_step_for_each_with_the_entries_the_file_holds() {
@@ -336,4 +357,3 @@ fn the_check_of_the_entries_with_no_key_costs_a_step_for_each_with_the_entries_t
     let mut exact = Steps::new(base.used() + 6);
     assert!(tree(Some(&held), &doc, &native, (&[], &[]), &mut exact, &mut Gate::none()).unwrap().is_some(), "exactly the room is enough");
 }
-

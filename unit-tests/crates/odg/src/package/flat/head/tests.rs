@@ -1,3 +1,5 @@
+use super::super::*;
+use crate::package::flat::tests::*;
 
 #[test]
 fn the_prefix_an_attribute_is_written_under_is_the_least_one_bound_to_the_office_namespace() {

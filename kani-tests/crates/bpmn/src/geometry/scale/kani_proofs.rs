@@ -1,3 +1,8 @@
+//! A place of a diagram on the page stays finite and inside the margin.
+
+use super::{MARGIN, across};
+use crate::limits::MAX_COORDINATE;
+
 /// A place no farther out than the reader takes, and no less than the least of its diagram, is a finite place on the page, no nearer its edge than the margin.
 #[kani::proof]
 fn a_place_is_finite_and_inside_the_margin() {
@@ -9,4 +14,3 @@ fn a_place_is_finite_and_inside_the_margin() {
     kani::cover!(place > MARGIN, "away from the edge");
     kani::cover!(x == least, "at the edge");
 }
-

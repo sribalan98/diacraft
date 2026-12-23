@@ -1,33 +1,42 @@
 //! Link Data in the window: the **Automatic Link** wizard (Data, Advanced Data Linking, Link Data),
-//! the question before a link takes another's place and **Unlink from Row** on a shape's menu. Each ends in
-//! one engine command (`data.autolink`, `data.link`, `data.unlink`), which matches, writes the fields and names the undo step: the window only asks.
+//! the question before a link takes another's place and **Unlink from Row** on a
+//! shape's menu.
 //!
-//! **The wizard** has two pages. The first asks which shapes to look at: **All shapes on this page**, or **Selected shapes** while some are selected, which is then how it starts.
-//! The second is the one the specification pictures, "Automatically link row to shape if:", with a **Data Column**, **equals** and a **Shape Field** for each pair, **and** to add a
-//! pair (eight at most), **Delete** to take one away, and **Replace existing links**, which starts as the data set's rule says. It starts with the pairs the set kept from its
-//! last run, else its first column against the shape's text. Which pages there are and in what order is ours until census ask 5 reads the reference's ([`PAGES`]).
-//!
-//! **The question** (`window.linkRow`) is asked where the data set's rule is Prompt on existing link and a shape named holds another row of the set: **Replace** links it,
-//! **Cancel** changes nothing. Under Never the engine refuses in words and under Always it replaces, so neither asks. Its words are ours until census ask 4 reads the reference's
-//! ([`question_words`]).
+//! Each ends in one engine command (`data.autolink`, `data.link`, `data.unlink`), which matches, writes the fields and names the undo step:
+//! the window only asks. `docs/commands/data.md`, "Link Data and refresh in the window", gives the wizard's two pages (to 3) and the
+//! question, which is asked where the data set's rule is Prompt on existing link and a shape named holds another row of the set:
+//! under Never the engine refuses in words and under Always it replaces. Which pages there are and in what order is ours ([`PAGES`]), and the question's words are ours
+//! too ([`question_words`]): what the reference shows there is not read.
+
+mod link_data_state;
+mod pair;
+mod step;
+mod target;
+
+pub(crate) use link_data_state::LinkDataState;
+
+use pair::Pair;
+use step::Step;
+use target::Target;
 
 use std::collections::HashSet;
 
 use diacraft_engine::doc::Document;
 use diacraft_engine::doc::data_sets::{DataSet, LinkReplace, LinkTarget, MAX_LINK_RULES, MAX_SHAPES_PER_DATA_COMMAND};
 use diacraft_engine::draw::shapedata;
-use diacraft_engine::{EngineError, Result, shown};
+use diacraft_engine::{Result, shown};
 use egui::{Align, Context, Id, Key, Layout, Modifiers, Rect, RichText, Ui, vec2};
 use serde_json::{Map, Value, json};
 
 use crate::app::DiacraftApp;
-use crate::ask::Card;
-use crate::insert_links::heading;
-use crate::shape_data::words;
-use crate::theme::{self, Tokens, size};
+use crate::commands::{bad, flag, optional_whole};
+use crate::dialogs::ask::Card;
+use crate::dialogs::shape_data::words;
+use crate::insert::links::heading;
+use crate::window::theme::{self, Tokens, size};
 
-/// The pages of the wizard, in order. The specification gives the page of the pairs and the buttons Back and Next; which pages there are and in what order waits for census
-/// ask 5, so a reading changes this list.
+/// The pages of the wizard, in order. The specification gives the page of the pairs and the buttons Back and Next; which pages there are and in what order is not yet read from
+/// the reference, so a reading changes this list.
 const PAGES: [Step; 2] = [Step::Shapes, Step::Pairs];
 
 /// The most Shape Data fields the Shape Field list offers.
@@ -43,24 +52,6 @@ const ROW_H: f32 = 24.0;
 const EQUALS_W: f32 = 44.0;
 const DELETE_W: f32 = 60.0;
 
-enum Step {
-    fn name(self) -> &'static str {
-        match self {
-            Step::Shapes => "shapes",
-            Step::Pairs => "pairs",
-        }
-    }
-}
-enum Target {
-    fn caption(&self) -> String {
-struct Pair {
-    column: String,
-    target: Target,
-}
-
-impl Pair {
-    /// The pair as `data.autolink` takes it.
-    fn json(&self) -> Value {
 /// The wizard while it is open.
 #[derive(Clone, Debug)]
 struct Wizard {
@@ -71,7 +62,8 @@ struct Wizard {
     page: u32,
     /// The index in [`PAGES`] of the page in view.
     at: usize,
-    /// Whether only the shapes selected are looked at, and those that were selected when it opened.
+    /// Whether only the shapes selected are looked at (Selected shapes, offered while some are selected and then where the wizard starts), and
+    /// those that were selected when it opened.
     selection_only: bool,
     selected: Vec<u32>,
     /// The columns the Data Column list offers: each one's identity and heading.
@@ -96,9 +88,6 @@ struct Question {
     taken: usize,
 }
 
-pub struct LinkDataState {
-    wizard: Option<Wizard>,
-    question: Option<Question>,
 /// What a press in the wizard asks for.
 #[derive(Clone, Copy)]
 enum Press {
@@ -110,21 +99,6 @@ enum Press {
 
 /// The names and places of what the wizard drew, for [`DiacraftApp::note`].
 type Drawn = Vec<(String, Rect, bool)>;
-
-fn bad(cmd: &str, msg: impl Into<String>) -> EngineError {
-    EngineError::BadParams { cmd: cmd.to_owned(), msg: msg.into() }
-}
-
-/// A whole number of `p` that may be left out.
-fn whole(p: &Map<String, Value>, key: &str, cmd: &str) -> Result<Option<u32>> {
-/// A true or false of `p` that may be left out.
-fn truth(p: &Map<String, Value>, key: &str, cmd: &str) -> Result<Option<bool>> {
-    match p.get(key) {
-        None | Some(Value::Null) => Ok(None),
-        Some(Value::Bool(b)) => Ok(Some(*b)),
-        Some(_) => Err(bad(cmd, format!("`{key}` must be true or false"))),
-    }
-}
 
 impl Wizard {
     fn step(&self) -> Step {
@@ -183,11 +157,11 @@ impl DiacraftApp {
     /// `window.linkData {set?, close?}`.
     pub(crate) fn link_data_command(&mut self, p: &Map<String, Value>) -> Result<()> {
         const ID: &str = "window.linkData";
-        if truth(p, "close", ID)?.unwrap_or(false) {
+        if flag(ID, p, "close")?.unwrap_or(false) {
             self.ui.link_data.wizard = None;
             return Ok(());
         }
-        let set = whole(p, "set", ID)?;
+        let set = optional_whole(ID, p, "set")?;
         self.open_link_data(set)
     }
 
@@ -252,15 +226,15 @@ impl DiacraftApp {
     /// link and a shape holds another of its rows.
     pub(crate) fn link_row_command(&mut self, p: &Map<String, Value>) -> Result<Value> {
         const ID: &str = "window.linkRow";
-        if truth(p, "close", ID)?.unwrap_or(false) {
+        if flag(ID, p, "close")?.unwrap_or(false) {
             self.ui.link_data.question = None;
             return Ok(json!({}));
         }
-        let set = whole(p, "set", ID)?.ok_or_else(|| bad(ID, "missing `set`"))?;
-        let row = whole(p, "row", ID)?.ok_or_else(|| bad(ID, "missing `row`"))?;
-        let replace = truth(p, "replace", ID)?;
+        let set = optional_whole(ID, p, "set")?.ok_or_else(|| bad(ID, "missing `set`"))?;
+        let row = optional_whole(ID, p, "row")?.ok_or_else(|| bad(ID, "missing `row`"))?;
+        let replace = flag(ID, p, "replace")?;
         let named = shape_list(p, ID)?;
-        let page = whole(p, "page", ID)?;
+        let page = optional_whole(ID, p, "page")?;
         let shapes = named.unwrap_or_else(|| self.selection().to_vec());
         if shapes.is_empty() {
             return Err(bad(ID, "no shapes are selected"));
@@ -351,7 +325,7 @@ impl DiacraftApp {
             ui.add_space(10.0);
             press = wizard_buttons(ui, &w, &mut seen).or(press);
         });
-        crate::ask::keep_centred(ctx, modal.response.rect);
+        crate::dialogs::ask::keep_centred(ctx, modal.response.rect);
         for (name, rect, enabled) in seen {
             self.note(name, rect, enabled);
         }
@@ -393,7 +367,7 @@ impl DiacraftApp {
             id: "card_replace_link",
             heading: &asked,
             detail,
-            // Yes and then No, as the census read them (2026-12-13); the question's words are ours.
+            // Yes and then No, as the reference shows them; the question's words are ours.
             buttons: &[("Yes", "link_replace.replace", true), ("No", "link_replace.cancel", true)],
             cancel: 1,
         };
@@ -424,7 +398,7 @@ fn shape_list(p: &Map<String, Value>, cmd: &str) -> Result<Option<Vec<u32>>> {
 
 /// The data set Link Data works on when none is named: the one whose tab the External Data window has in front, else, when no data set has a tab, the first.
 fn front_set(doc: &Document) -> Option<u32> {
-    crate::external_data::tabs_of(doc).1.or_else(|| doc.data_sets.tab_order().first().copied())
+    crate::panes::external_data::tabs_of(doc).1.or_else(|| doc.data_sets.tab_order().first().copied())
 }
 
 /// The columns the Data Column list offers: those shown, as the window orders them, or all of a data set that shows none.
@@ -497,7 +471,7 @@ fn linked_words(answer: &Value, set: &str) -> String {
 }
 
 /// The words of the question, a heading and the line under it: the data set's name, how many shapes are to be linked and how many of them hold another row of the set. Ours
-/// until census ask 4 reads the reference's, so a reading changes this function.
+/// provisionally: what the reference shows there is not read, so a reading changes this function.
 fn question_words(set: &str, shapes: usize, taken: usize) -> (String, &'static str) {
     match (shapes, taken) {
         (1, _) => (format!("This shape is already linked to a row of {set}."), "Replace the link?"),
@@ -516,7 +490,7 @@ fn enter_press(ctx: &Context, w: &Wizard, list_open: bool) -> Option<Press> {
 fn wizard_buttons(ui: &mut Ui, w: &Wizard, seen: &mut Drawn) -> Option<Press> {
     let mut press = None;
     ui.horizontal(|ui| {
-        crate::widgets::dialog_help(ui, "link_data", None);
+        crate::window::widgets::dialog_help(ui, "link_data", None);
         let (first, last) = (w.at == 0, w.is_last());
         for (label, name, enabled, action) in [
             ("Cancel", "linkdata.cancel", true, Press::Cancel),
@@ -546,7 +520,7 @@ fn shapes_page(ui: &mut Ui, t: &Tokens, w: &mut Wizard, seen: &mut Drawn) {
     }
     let some = !w.selected.is_empty();
     let label = if some { format!("Selected shapes ({})", w.selected.len()) } else { "Selected shapes".to_owned() };
-    let words = RichText::new(label).font(theme::font(size::LABEL)).color(crate::widgets::label_colour(t, some));
+    let words = RichText::new(label).font(theme::font(size::LABEL)).color(crate::window::widgets::label_colour(t, some));
     let only = ui.add_enabled(some, egui::RadioButton::new(w.selection_only, words));
     seen.push(("linkdata.scope.selected".to_owned(), only.rect, some));
     if only.clicked() {

@@ -53,7 +53,7 @@ pub fn stencil_text(id: &str, file: Option<&FileFacts>, parts: &[files::Part]) -
     let mut record = record(id)?;
     record.file = file.map(|f| File { name: f.name.clone(), bytes: f.bytes, sha256: f.sha256.clone() });
     record.parts = parts_of(parts)?;
-    format::write(&record)
+    format::line::write(&record)
 }
 
 /// The records of the stencil `id` that the tables give: all but its file and parts.

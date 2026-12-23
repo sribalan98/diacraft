@@ -1,5 +1,4 @@
-//! The survivors of the review's `cargo mutants` run that an input kills (the review's risk 5 and 6): each test is the input, and says which line of the
-//! adapter it watches.
+//! The survivors of a `cargo mutants` run that an input kills: each test is the input, and says which line of the adapter it watches.
 
 use diacraft_doc::{Document, RowKey};
 use diacraft_engine::snap::{Axis, Rect, SnapMark, Target};

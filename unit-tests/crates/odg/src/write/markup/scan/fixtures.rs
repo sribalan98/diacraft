@@ -1,3 +1,9 @@
+//! Fixtures for the scan's tests: a scope with the prefixes and least prefixes a test gives it.
+
+use super::Scopes;
+use super::scopes::Snapshot;
+use crate::read::values::names::Ns;
+
 impl Scopes {
     /// A scope for a tag that uses these prefixes (each with the namespace it stands for) and sees these least prefixes bound to ODF's drawing
     /// and svg namespaces; and its number.
@@ -11,4 +17,3 @@ impl Scopes {
         (scopes, 0)
     }
 }
-

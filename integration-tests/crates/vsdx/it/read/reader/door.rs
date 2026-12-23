@@ -1,17 +1,12 @@
 //! The door sweep of the `.vsdx` reader: deterministic hostile files in every `cargo test` run, each on a thread of its own with a wall-clock budget.
-//!
-//! Three seeds built in code (a small drawing, one with a little of everything the reader reads, one whose styles and masters inherit) are changed by every class of the testkit's
-//! catalogue (`diacraft_testkit::door::mutate`): bytes flipped, overwritten, cut and spliced; entries written twice, taken out, moved, renamed and swapped for a bomb; a package
-//! whose headers lie about sizes, offsets, checksums, names, methods and the central directory; and XML with a nest of groups, a flood of attributes, copies, entity references,
-//! numbers past every range, text that is no number, formulas that read each other, loops of styles and masters, and a chain of shapes. A mutant that the reader lets in goes on
-//! through the engine: a page is drawn, a shape is moved, and the drawing is saved (as the file it came from, as `.diacraft` and as `.odg`) and each file is opened again. The
-//! sweep fails on a panic, on a bug the engine's guard caught, on a frame that met a bug, on a refusal with no words, on a file the engine wrote and will not read, and on a case
-//! that does not end in its budget; and it fails if too few mutants get past the reader (a sweep that only exercises the parser).
-//!
-//! Before the engine meets a mutant, the reader reads it on its own and its own meters are held to its own limits (`held_to_its_limits`): a read that is let in has stayed within the
-//! items, cells, shapes, formula nodes, bytes of XML, depth and memory it is given, in the units it charges, as the crate's cost tests hold it.
-//!
-//! `DIACRAFT_DOOR_CASES=5000` looks further; `DIACRAFT_DOOR_CASE=17 DIACRAFT_DOOR_DUMP=1` replays one case and keeps its file. `docs/development.md`, "Hostile-file sweeps".
+//! Three seeds built in code (a small drawing, one with a little of everything the reader reads, one whose styles and masters inherit) are changed by
+//! every class of the testkit's catalogue (`diacraft_testkit::door::mutate`: bytes, entries, package headers and XML). A mutant the reader lets in is
+//! first read on its own and held to its own limits (`held_to_its_limits`: the items, cells, shapes, formula nodes, bytes of XML, depth and memory it
+//! is given, in the units it charges), then goes through the engine: a page is drawn, a shape moved, and the drawing saved (as the file it came from,
+//! as `.diacraft` and as `.odg`) and each file opened again. The sweep fails on a panic, a bug the engine's guard caught, a frame that met a bug, a
+//! refusal with no words, a file the engine wrote and will not read, a case that does not end in its budget, and too few mutants past the reader (a
+//! sweep that only exercises the parser). `DIACRAFT_DOOR_CASES=5000` looks further; `DIACRAFT_DOOR_CASE=17 DIACRAFT_DOOR_DUMP=1` replays one case and
+//! keeps its file. `docs/testing.md`, "Hostile-file sweeps".
 
 use std::sync::Arc;
 
@@ -57,7 +52,7 @@ fn mutants_of_the_vsdx_seeds_end_as_a_read_or_a_refusal_in_words_and_the_ones_th
 
 // ---------------------------------------------------------------------------------------------------------------- found by the sweeps
 
-/// **A finding of the sweeps, fixed.** A package whose `docProps/app.xml` is a megabyte of one repeated pattern (it is not well formed, and the reader keeps
+/// **A finding of the sweeps.** A package whose `docProps/app.xml` is a megabyte of one repeated pattern (it is not well formed, and the reader keeps
 /// such a part as the bytes it is) opened, and then **no save of it worked**: `file.save` was refused in words ("the file just made does not read back, so it was not kept: part
 /// `docProps/app.xml` inflates more than 1000 times its size") and so was `file.save_as` a `.diacraft` (the same of `blobs/0.xml`). The writer deflated the part harder than the file
 /// it came from was (the test's archive writer deflates fast), and the container's own check of what was written refuses a ratio past 1,000. The same of `docProps/core.xml`, and of

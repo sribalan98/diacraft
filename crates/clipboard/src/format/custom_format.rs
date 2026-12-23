@@ -1,6 +1,12 @@
+//! A format of a program's own: the name it has on Windows (a registered clipboard format), on macOS (a pasteboard type) and as a MIME type (X11, Wayland and the browser's custom formats).
+
+use thiserror::Error;
+
+use super::{FILE_LIST_MAC_NAME, FILE_LIST_MIME_NAME, PNG_MAC_NAME, PNG_MIME_NAME, PNG_WINDOWS_NAME, TEXT_MAC_NAME, TEXT_MIME_NAMES};
 
 /// The most bytes a name of a format of a program's own may have, on every system.
 pub const MAX_NAME_BYTES: usize = 127;
+
 /// Names the protocols use for their own ends: a format of a program's own may not take one.
 const PROTOCOL_NAMES: [&str; 9] = ["TARGETS", "TIMESTAMP", "MULTIPLE", "SAVE_TARGETS", "INCR", "DELETE", "CLIPBOARD", "PRIMARY", "ATOM_PAIR"];
 
@@ -8,6 +14,9 @@ const PROTOCOL_NAMES: [&str; 9] = ["TARGETS", "TIMESTAMP", "MULTIPLE", "SAVE_TAR
 /// and the browser's custom formats). The names are checked when it is made.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct CustomFormat {
+    pub(super) windows: String,
+    pub(super) mac: String,
+    pub(super) mime: String,
 }
 
 /// Why a name of a format of a program's own is refused.
@@ -66,6 +75,8 @@ impl CustomFormat {
     pub fn mime(&self) -> &str {
         &self.mime
     }
+}
+
 /// Checks the length and each character of a name against `allowed`.
 fn check(name: &str, allowed: impl Fn(char) -> bool) -> Result<(), NameError> {
     if name.is_empty() {
@@ -79,4 +90,3 @@ fn check(name: &str, allowed: impl Fn(char) -> bool) -> Result<(), NameError> {
         None => Ok(()),
     }
 }
-

@@ -4,7 +4,7 @@
 use diacraft_engine::Session;
 use serde_json::{Value, json};
 
-use crate::edit::{doc, drop_shape, id_of};
+use crate::draw::shapes::edit::{doc, drop_shape, id_of};
 use crate::{blank_session, check_session, run, snapshot};
 
 /// The marks of a session's history and drawing: undo steps, redo steps, revision, whether the drawing is unsaved, and the label of the step undo takes back.
@@ -102,6 +102,22 @@ fn a_batch_that_leaves_the_drawing_as_it_was_is_no_step_no_revision_and_not_unsa
     // Undo takes the batch back whole.
     run(&mut s, "edit.undo", json!({}));
     assert_eq!(doc(&s).pages.len(), 1);
+}
+
+/// A Snap & Glue option decides which targets a drag reads, and a frontend keeps what it read of them for the revision (`Session::revision`): the option a batch turns stays turned when the
+/// edits of the batch leave the drawing as it was, so the revision moves, and no step is recorded.
+#[test]
+fn a_snap_option_turned_in_a_batch_whose_edits_net_nothing_moves_the_revision_and_is_no_step() {
+    let mut s = blank_session();
+    let a = drop_shape(&mut s, "rectangle", 3.0, 4.0);
+    run(&mut s, "snap.set", json!({"grid": true}));
+    let held = marks(&s);
+    let shift = |dx: f64| json!({"command": "shape.move", "params": {"ids": [a], "dx": dx, "dy": 0.0}});
+    let option = json!({"command": "snap.set", "params": {"grid": false}});
+    run(&mut s, "command.batch", json!({"commands": [shift(1.0), option, shift(-1.0)]}));
+    assert!(!diacraft_engine::snap::SnapSettings::of(doc(&s)).grid, "the option stays as the batch left it");
+    assert_eq!(marks(&s).0, held.0, "the edits net nothing: no step");
+    assert!(marks(&s).2 > held.2, "what a frontend read for the revision {} is of the option as it was", held.2);
 }
 
 #[test]

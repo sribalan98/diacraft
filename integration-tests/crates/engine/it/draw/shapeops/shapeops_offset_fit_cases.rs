@@ -1,18 +1,18 @@
-//! Offset and Fit Curve, the rules beyond the vectors: needs and refusals, a master instance, a group, glue, containers
-//! Undo and redo, the file, the pixels and the engine's own calls.
+//! Offset and Fit Curve, the rules beyond the vectors: needs and refusals, a master instance, a group, glue, containers,
+//! undo and redo, the file, the pixels and the engine's own calls.
 
 use std::sync::Arc;
 
 use diacraft_doc::{Cell, CellAddr, CellName, Document, RowKey, Shape, ShapeType, Value};
 use diacraft_engine::Session;
 use diacraft_engine::draw::{Op, check_shape_ops};
-use diacraft_render::{Rendered, Renderer, View};
+use diacraft_render::{Rendered, View};
 use serde_json::{Value as Json, json};
 
-use crate::shapeops::{
+use crate::draw::shapeops::shapeops::{
     Build, assert_near, assert_unchanged, at, built, doc, error_of, flag_of, ids, line, num, put, rect, section_count, session_with, top,
 };
-use crate::shapeops_cases::{Dir, cells_of, edit_shape, has_id, id_of, instance};
+use crate::draw::shapeops::shapeops_cases::{Dir, cells_of, edit_shape, has_id, id_of, instance};
 use crate::{blank_session, run, snapshot};
 
 // ---- the pixels -----------------------------------------------------------------------------------------------------------------
@@ -277,6 +277,7 @@ fn tie(code: u32, targets: &[u32]) -> String {
 fn relationships(d: &Document, id: u32) -> Option<String> {
     d.shape(&at(d, id)).unwrap().sheet.cell("Relationships").and_then(|c| c.formula.text().map(|t| t.replace(' ', "")))
 }
+
 #[test]
 fn r14_offset_and_fit_curve_leave_the_places_of_a_shape_in_containers_and_lists() {
     let make = || {
@@ -413,9 +414,14 @@ fn the_produced_and_changed_shapes_save_to_vsdx_and_reopen_with_the_cells_equal(
 
 fn render(s: &Session) -> Rendered {
     let d = doc(s);
-    Renderer::new().render(d, 1, &View::fit_page(d, 1, PX_PER_INCH).unwrap())
+    crate::support::untimed::renderer().render(d, 1, &View::fit_page(d, 1, PX_PER_INCH).unwrap())
 }
 
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "pixel coordinates are clamped to the frame's width and height just after"
+)]
 fn px(r: &Rendered, x: f64, y: f64) -> [u8; 4] {
     let (width, height) = (r.width as usize, r.height as usize);
     let col = ((x * PX_PER_INCH) as usize).min(width - 1);

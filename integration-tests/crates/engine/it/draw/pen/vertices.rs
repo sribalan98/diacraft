@@ -6,9 +6,9 @@ use diacraft_doc::Document;
 use diacraft_engine::Session;
 use serde_json::{Value as Json, json};
 
-use crate::draw_tools::{flag, kinds, local, near, near_p, num_of, num0, on_page, rows, shape_of};
-use crate::edit::{doc, drop_shape, id_of};
-use crate::shapeops::{Build, session_with};
+use crate::draw::pen::draw_tools::{flag, kinds, local, near, near_p, num_of, num0, on_page, rows, shape_of};
+use crate::draw::shapeops::shapeops::{Build, session_with};
+use crate::draw::shapes::edit::{doc, drop_shape, id_of};
 use crate::{blank_session, check_session, run, snapshot};
 
 // ----: Edit Points on a drawn line -----------------------------------------------------------------------------------
@@ -688,7 +688,7 @@ fn a_shape_with_several_sections_lists_and_edits_each_and_the_others_stay() {
 
 #[test]
 fn a_moved_vertex_is_saved_and_opened_again_in_diacraft_vsdx_and_odg_with_its_rows_and_what_it_draws() {
-    use crate::native_common::{Dir, opened};
+    use crate::support::native_common::{Dir, opened};
     let dir = Dir::new();
     for ext in ["diacraft", "vsdx", "odg"] {
         let mut s = blank_session();
@@ -752,4 +752,51 @@ fn the_edit_commands_take_a_page_and_the_listing_is_a_query() {
     let steps = s.history().unwrap().undo_len();
     run(&mut s, "shape.vertices", json!({"id": id, "page": 1}));
     assert_eq!(s.history().unwrap().undo_len(), steps);
+}
+
+// ---- what names a row, and the ends a lock holds --------------------------------------------------------------------------------------
+
+/// `sheet.add_row` writes the formulas that name a renumbered row again, so a vertex added with the Pencil does: the connection point tied to a corner stays on it.
+#[test]
+fn a_connection_point_tied_to_a_corner_stays_on_it_when_a_vertex_is_added_before_it() {
+    let mut s = blank_session();
+    let [shape, other] = [[[1, 1], [3, 3]], [[6, 6], [7, 7]]]
+        .map(|points| id_of(&run(&mut s, "shape.draw", json!({"page": 1, "tool": "rectangle", "points": points}))));
+    for (cell, formula) in [("Connections.X1", "Geometry1.X3*Width"), ("Connections.Y1", "Geometry1.Y3*Height")] {
+        run(&mut s, "sheet.set_cell", json!({"id": shape, "cell": cell, "formula": formula}));
+    }
+    let line = id_of(&run(&mut s, "connector.add", json!({"page": 1, "from": {"id": shape, "point": 0}, "to": {"id": other}})));
+    let begin = |s: &Session| (num_of(doc(s), line, "BeginX"), num_of(doc(s), line, "BeginY"));
+    assert!(near_p(begin(&s), (3.0, 3.0)), "glued to the upper right corner: {:?}", begin(&s));
+    run(&mut s, "shape.vertex_add", json!({"id": shape, "x": 2, "y": 1}));
+    assert!(near_p(begin(&s), (3.0, 3.0)), "the corner did not move, and the glued end is at {:?}", begin(&s));
+}
+
+/// "An end whose `LockBegin` or `LockEnd` is set is not moved by a person's command, and neither end of a line whose `LockWidth` is set".
+#[test]
+fn a_locked_end_of_a_drawn_line_is_not_moved_by_its_vertex() {
+    for (lock, row) in [("LockBegin", 1), ("LockEnd", 2), ("LockWidth", 1), ("LockWidth", 2)] {
+        let mut s = blank_session();
+        let line = id_of(&run(&mut s, "shape.draw", json!({"page": 1, "tool": "line", "points": [[1, 1], [3, 1]]})));
+        run(&mut s, "sheet.set_cell", json!({"id": line, "cell": lock, "formula": "1"}));
+        let before = snapshot(&s);
+        let answer = s.execute("shape.vertex_move", &json!({"id": line, "section": 0, "row": row, "x": 4, "y": 2}));
+        assert!(answer.is_err(), "{lock}: the vertex of row {row} moved a locked end: {answer:?}");
+        assert_eq!(snapshot(&s), before, "{lock}: a refusal changes nothing");
+    }
+}
+
+/// "A cell that holds a `GUARD` is not overwritten: the edit is refused", and nothing changes. A second segment makes a drawn line a two-dimensional shape, which writes its size, angle and pin
+/// and takes its ends away.
+#[test]
+fn a_guarded_end_or_size_of_a_drawn_line_keeps_its_formula_when_a_vertex_is_added() {
+    for (cell, formula) in [("BeginX", "GUARD(1 in)"), ("EndX", "GUARD(3 in)"), ("Width", "GUARD(2 in)"), ("Angle", "GUARD(0 deg)")] {
+        let mut s = blank_session();
+        let line = id_of(&run(&mut s, "shape.draw", json!({"page": 1, "tool": "line", "points": [[1, 1], [3, 1]]})));
+        run(&mut s, "sheet.set_cell", json!({"id": line, "cell": cell, "formula": formula}));
+        let before = snapshot(&s);
+        let answer = s.execute("shape.vertex_add", &json!({"id": line, "x": 2, "y": 1}));
+        assert!(answer.is_err(), "{cell}: a vertex was added over {formula}: {answer:?}");
+        assert_eq!(snapshot(&s), before, "{cell}: a refusal changes nothing");
+    }
 }

@@ -5,11 +5,14 @@ use super::*;
 /// The words no row holds but Basic Shapes' `shapes`: they name no subject, or only mark one of DiaCraft's titles.
 const NEVER: [&str; 6] = ["shapes", "shape", "stencil", "diagram", "classic", "3d"];
 
+/// The stencils with no subject words: every one of their shapes is found by its own name and search words alone.
 const WITHOUT_WORDS: [&str; 1] = ["arrows"];
 
 /// Every stencil DiaCraft ships, made in code or bundled as a file, has one line, and no line is another's. A stencil added without words fails here.
+/// Arrow Shapes alone has no line: its shapes carry no subject words.
 #[test]
 fn every_stencil_diacraft_ships_has_one_line_and_no_line_is_another_stencils() {
+    let shipped: Vec<&str> = crate::stencil::fixtures::registered()
         .iter()
         .map(|s| s.id)
         .chain(crate::stencil::bundled_rows::rows().iter().map(|row| row.id))
@@ -54,6 +57,7 @@ fn a_line_holds_one_to_ten_words_of_its_subject_in_lower_case() {
     assert!(count > 0, "the table has lines");
 }
 
+/// Basic Shapes holds `shapes`, which no other row may hold; the Electrical Engineering rows whose shapes were found without `electrical` do not hold it, and the rows
 /// found with it keep it.
 #[test]
 fn basic_holds_shapes_and_the_electrical_rows_hold_what_was_read() {

@@ -308,9 +308,7 @@ mod guard_of_an_edit {
         Cell, CellName, Document, ForeignData, Format, MAX_CELLS_PER_CONTAINER, MAX_NAME_BYTES, MAX_ROWS_PER_SECTION, MAX_SECTIONS_PER_SHEET,
         MAX_STYLES, Media, Page, Part, PartRole, RawAttrs, Row, Section, Shape, ShapeList, ShapeType, Sheet, Style, Text, TextPart, Value,
     };
-    use diacraft_sheetxml::model::{
-        OPEN_POOL_BYTES, SaveCaps, allocations_walked, held_bytes_of, save_check, save_check_within, save_figures, whole_walks,
-    };
+    use diacraft_sheetxml::model::{OPEN_POOL_BYTES, SaveCaps, allocations_walked, held_bytes_of, save_check_within, save_figures, whole_walks};
     use serde_json::json;
 
     use super::super::Session;
@@ -318,6 +316,7 @@ mod guard_of_an_edit {
     use super::spec;
     use crate::error::{EngineError, Result};
     use crate::history::History;
+    use crate::test_support::save_check;
 
     /// A drawing of `n` shapes that each have a sheet of their own, of ten sections, **and nothing in a shape equal to another's** (a reader that shares what is equal would make one
     /// of equal ones, and these stand for a drawing a reader that shares nothing makes: the model of the file a save wrote is then as large as the drawing).
@@ -846,8 +845,8 @@ mod guard_of_an_edit {
 
     #[test]
     fn the_model_a_save_keeps_is_in_the_figure_of_the_session_and_not_in_the_ledger_of_the_process() {
-        // After a save the count has the saved model beside the drawing (a second model, which the process's ledger holds in the file the save wrote), and what the session
-        // publishes is what the drawing and its steps have grown by: a read beside it is refused only where it was refused before the count.
+        // After a save the count has what the saved model does not share with the drawing (the process's ledger holds that in the file the save wrote), and what the session
+        // publishes is what the drawing and its steps have grown by: a read beside it is refused only where it would be refused without the count.
         let mut s = opened(unshared(300));
         write(&mut s, 0, "bbbb").unwrap();
         let dir = std::env::temp_dir().join(format!("diacraft-held-p200-{}", std::process::id()));
@@ -857,7 +856,7 @@ mod guard_of_an_edit {
         let _ = std::fs::remove_dir_all(&dir);
         let state = s.state.as_ref().unwrap();
         let (extra, opened) = (state.baseline_extra, state.opened);
-        assert!(extra > before / 2, "the saved model is a second model beside the drawing: {extra} against {before}");
+        assert!(extra < before / 50, "the saved model is the drawing's own, and the drawing is held once: {extra} beside {before}");
         assert_eq!(
             s.hold.bytes(),
             s.published_held().saturating_sub(opened).saturating_sub(extra),
@@ -977,10 +976,10 @@ mod guard_of_an_edit {
         write(&mut s, 0, "bbbb").unwrap();
         s.execute("file.save_as", &json!({ "path": dir.join("a.vsdx").to_string_lossy() })).expect("a drawing of 1,500 shapes is saved");
         let _ = std::fs::remove_dir_all(&dir);
-        // The model the file reads as is held beside the drawing, and shares nothing with it: the drawing and it are past the figure, and the drawing alone is not.
-        // A figure that the drawing and its steps are within and that the saved model beside them passes: the drawing is not refused a shape because it was saved.
-        let held = s.model_held().unwrap();
-        s.model_most = held * 3 / 4;
+        // The model the file reads as is held beside the drawing, which it shares what is equal with: a figure with room for a shape beside the drawing and its steps has room for it
+        // after the save, whatever the saved model holds of its own.
+        let extra = s.state.as_ref().unwrap().baseline_extra;
+        s.model_most = s.model_held().unwrap() - extra + 40_000;
         duplicate_one(&mut s, 3, 93_000)
             .expect("a shape more: the figure is what the drawing and its steps may hold, and the saved model is held beside it");
         // The figure is what the drawing and its steps may hold: a figure of nothing leaves the drawing and its steps past it.
@@ -1088,7 +1087,7 @@ mod guard_of_an_edit {
 
     #[test]
     fn the_document_a_pending_stamp_keeps_is_counted_by_the_session_once_nothing_else_holds_it() {
-        // (The blocker of the re-review: a kept document is memory, and was held by no count.)
+        // (A kept document is memory, and is held by a count.)
         let kept = read_edited_and_saved(200, false);
         assert!(kept.content_stamp_pending());
         let freed = read_edited_and_saved(200, true);
@@ -1258,9 +1257,10 @@ mod guard_of_an_edit {
         })
     }
 
-    /// The figures of the guard made small: judged from the first edit, and an open's pool of `pool` bytes that a check may spend.
+    /// The figures of the guard made small: judged from the first edit, and an open's pool of `pool` bytes that a check may spend. No chunk of an open is left over: these tests say when
+    /// the check is made, in pools smaller than a chunk.
     fn small(step: u64, pool: u64) -> Room {
-        Room { threshold: 1, step, margin: OPEN_POOL_BYTES - pool, ..Room::default() }
+        Room { threshold: 1, step, margin: OPEN_POOL_BYTES - pool, chunks: 0, ..Room::default() }
     }
 
     #[test]
@@ -1309,7 +1309,7 @@ mod guard_of_an_edit {
     #[test]
     fn the_saves_check_is_made_once_past_the_figure_and_again_only_when_the_edits_have_added_a_step() {
         let mut s = opened(unshared(200));
-        s.save_room = small(256 << 10, 64 << 20);
+        s.save_room = small(256 << 10, least_pool(&unshared(200)) + (1 << 20) - 4096); // no more than a step of room beyond the drawing
         assert_eq!(s.save_checks, 0, "an open makes none");
         write(&mut s, 0, "b").unwrap();
         assert_eq!(s.save_checks, 1, "the first edit past the figure");
@@ -1330,7 +1330,7 @@ mod guard_of_an_edit {
     }
 
     #[test]
-    fn an_edit_after_an_undo_is_judged_again_and_one_after_a_setting_is_not() {
+    fn an_edit_after_an_undo_stands_on_the_check_of_the_drawing_gone_back_to_and_so_does_one_after_a_setting() {
         let mut s = opened(unshared(100));
         s.save_room = small(1 << 20, 64 << 20);
         write(&mut s, 0, "b").unwrap();
@@ -1338,10 +1338,10 @@ mod guard_of_an_edit {
         assert_eq!(s.save_checks, 1);
         s.execute("edit.undo", &json!({})).unwrap();
         write(&mut s, 2, "d").unwrap();
-        assert_eq!(s.save_checks, 2, "the drawing is another than the one judged");
+        assert_eq!(s.save_checks, 1, "the drawing gone back to is one that was judged");
         s.execute("window.settings.set", &json!({"grid": false})).unwrap();
         write(&mut s, 3, "e").unwrap();
-        assert_eq!(s.save_checks, 2, "a view setting adds nothing to what was judged");
+        assert_eq!(s.save_checks, 1, "a view setting adds nothing to what was judged");
     }
 
     #[test]
@@ -1378,12 +1378,10 @@ mod guard_of_an_edit {
         assert_eq!(s.save_checks, 0);
         s.save_room = Room::default();
         s.execute("file.save_as", &json!({"path": "/web/judged.diacraft"})).unwrap();
-        s.save_room = small(1, 64 << 20);
-        s.execute("shape.drop", &json!({"master": "rectangle", "page": 1, "x": 4.0, "y": 2.0})).unwrap();
-        assert_eq!(s.save_checks, 1, "a `.diacraft` drawing is judged");
         s.save_room = small(1, 1);
         let refused = s.execute("shape.drop", &json!({"master": "rectangle", "page": 1, "x": 6.0, "y": 2.0})).unwrap_err().to_string();
         assert!(refused.contains("too large to save as a DiaCraft file"), "{refused}");
+        assert_eq!(s.save_checks, 1, "a `.diacraft` drawing is judged");
         crate::memfs::use_on_this_thread(false);
     }
 
@@ -1722,7 +1720,7 @@ mod guard_of_an_edit {
         };
         let mut made = s.document().expect("a document").clone();
         edit(&mut made);
-        // The figure counts the nodes of each tree (the count of memory does and says as much): half of it is a threshold the check is made at.
+        // The figure counts the nodes of each tree (the count of memory does, and says as much): half of it is a threshold the check is made at.
         let figure = save_figures(&made).charge;
         assert!(figure >= 40 * 400 * diacraft_sheetxml::model::FORMULA_NODE_BYTES, "a formula is charged its parsed tree: {figure}");
         s.save_room = Room { threshold: figure / 2, step: 1 << 20, margin: 0, ..Room::default() };
@@ -1991,7 +1989,7 @@ mod guard_of_an_edit {
         let run = |s: &mut Session, id: &str, params: serde_json::Value| s.execute(id, &params).unwrap_or_else(|e| panic!("{id}: {e}"));
         let mut ids = Vec::new();
         for (i, master) in ["rectangle", "ellipse", "network.ring-network", "rectangle"].iter().enumerate() {
-            let made = run(&mut s, "shape.drop", json!({"master": master, "page": 1, "x": 1.0 + i as f64, "y": 2.0}));
+            let made = run(&mut s, "shape.drop", json!({"master": master, "page": 1, "x": 1.0 + f64::from(u32::try_from(i).unwrap()), "y": 2.0}));
             ids.push(made["id"].as_u64().expect("an id"));
             kept_covers_whole(&s, master);
         }
@@ -2013,9 +2011,191 @@ mod guard_of_an_edit {
         run(&mut s, "shape.delete", json!({"page": 1, "ids": [ids[0]]}));
         kept_covers_whole(&s, "a delete");
     }
+
+    // ---------- a command that fails at the limit of steps ----------
+
+    /// The documents of the undo steps, the oldest first.
+    fn undo_steps_of(s: &Session) -> Vec<Arc<Document>> {
+        s.history().unwrap().undo_documents().cloned().collect()
+    }
+
+    /// Whether the undo steps of `s` are the very documents `steps` are, the oldest first.
+    fn has_the_steps(s: &Session, steps: &[Arc<Document>]) -> bool {
+        let now = undo_steps_of(s);
+        now.len() == steps.len() && now.iter().zip(steps).all(|(a, b)| Arc::ptr_eq(a, b))
+    }
+
+    /// A drawing whose history holds as many steps as its limit, the smallest one, each step a write of its own.
+    fn at_the_limit_of_steps() -> Session {
+        let mut s = opened(unshared(10));
+        s.set_history_limits(History::MIN_STEPS, u64::MAX);
+        for k in 0..=History::MIN_STEPS {
+            write(&mut s, 1, &format!("step {k}")).unwrap();
+        }
+        assert_eq!(s.history().unwrap().undo_len(), History::MIN_STEPS);
+        s
+    }
+
+    fn one_write_then_fails(s: &mut Session, _: &serde_json::Value) -> Result<serde_json::Value> {
+        write(s, 5, "cccc")?;
+        Err(crate::error::failed("test", "goes wrong after its edit"))
+    }
+
+    fn two_writes_then_fail(s: &mut Session, _: &serde_json::Value) -> Result<serde_json::Value> {
+        write(s, 5, "cccc")?;
+        write(s, 6, "dddd")?;
+        Err(crate::error::failed("test", "goes wrong after its edits"))
+    }
+
+    fn one_write_then_panics(s: &mut Session, _: &serde_json::Value) -> Result<serde_json::Value> {
+        write(s, 5, "cccc")?;
+        panic!("goes wrong after its edit")
+    }
+
+    fn a_group_then_fails(s: &mut Session, _: &serde_json::Value) -> Result<serde_json::Value> {
+        s.grouped("Group", |s| write(s, 5, "cccc"))?;
+        Err(crate::error::failed("test", "goes wrong after its group"))
+    }
+
+    #[test]
+    fn a_command_that_fails_after_an_edit_at_the_limit_of_steps_leaves_every_step_and_the_count() {
+        let commands: [(&'static str, crate::Run); 4] = [
+            ("test.one_write_then_fails", one_write_then_fails),
+            ("test.two_writes_then_fail", two_writes_then_fail),
+            ("test.one_write_then_panics", one_write_then_panics),
+            ("test.a_group_then_fails", a_group_then_fails),
+        ];
+        for (id, run) in commands {
+            let mut s = at_the_limit_of_steps();
+            let steps = undo_steps_of(&s);
+            let (document, revision, held) = (s.document().cloned(), s.revision(), s.model_held());
+            s.run_spec(&spec(id, run), &json!({})).expect_err(id);
+            assert_eq!((s.document().cloned(), s.revision()), (document, revision), "{id}");
+            assert!(has_the_steps(&s, &steps), "{id}: {} steps of {}", s.history().unwrap().undo_len(), steps.len());
+            assert_eq!((s.model_held(), s.model_held_drifted()), (held, Some(false)), "{id}: the count of the drawing as it was, in no doubt");
+            held_as_whole(&s, id);
+            // Undo goes back through every step, to the drawing the oldest one holds.
+            for _ in 0..History::MIN_STEPS {
+                s.execute("edit.undo", &json!({})).unwrap();
+            }
+            assert_eq!(s.document(), steps.first().map(|d| &**d), "{id}");
+            s.execute("edit.undo", &json!({})).expect_err("no step is left");
+        }
+    }
+
+    #[test]
+    fn a_command_that_succeeds_at_the_limit_of_steps_lets_the_oldest_step_go() {
+        let mut s = at_the_limit_of_steps();
+        let steps = undo_steps_of(&s);
+        s.run_spec(&spec("test.one_write", one_write), &json!({})).unwrap();
+        assert_eq!(s.history().unwrap().undo_len(), History::MIN_STEPS);
+        assert!(Arc::ptr_eq(&undo_steps_of(&s)[0], &steps[1]), "the oldest step is gone and the next is the oldest");
+        assert_eq!(s.model_held_drifted(), Some(false), "the count took what the step freed");
+        held_as_whole(&s, "after a command at the limit");
+    }
+
+    /// A write of 100,000 characters, then an error.
+    fn a_long_write_then_fails(s: &mut Session, _: &serde_json::Value) -> Result<serde_json::Value> {
+        write(s, 0, &"z".repeat(100_000))?;
+        Err(crate::error::failed("test", "goes wrong after its edit"))
+    }
+
+    #[test]
+    fn a_command_that_fails_after_steps_made_room_for_the_model_keeps_the_step_that_only_the_limit_forced() {
+        let mut s = opened(unshared(10));
+        s.set_history_limits(History::MIN_STEPS, u64::MAX);
+        // Each write holds a string of 100,000 characters of its own, which the step before it holds until that step is let go of.
+        for k in 0..=History::MIN_STEPS {
+            write(&mut s, 0, &format!("{}{k}", "a".repeat(100_000))).unwrap();
+        }
+        let steps = undo_steps_of(&s);
+        // The edit forces the oldest step out by the limit, which frees as much as it adds, and then the two next oldest make room for it: the figure is one and a half strings under what is
+        // held.
+        s.model_most = s.model_held().unwrap() - 150_000;
+        s.run_spec(&spec("test.a_long_write_then_fails", a_long_write_then_fails), &json!({})).expect_err("the command goes wrong");
+        // The two that made room for the model are gone with the failed command, as ever; the one that only the limit forced is kept.
+        assert!(has_the_steps(&s, &steps[2..]), "{} steps of {}", s.history().unwrap().undo_len(), steps.len());
+        held_as_whole(&s, "after the command");
+    }
+
+    // ---------- a command that fails at the limit of bytes of the history ----------
+
+    /// A drawing whose history holds four steps, each a write of shape 1, under a limit of bytes that is what they hold: with one more step it holds more than that.
+    fn at_the_limit_of_bytes() -> Session {
+        let mut s = opened(unshared(10));
+        for k in 0..4 {
+            write(&mut s, 1, &format!("step {k}")).unwrap();
+        }
+        let bytes = s.history().unwrap().undo_bytes();
+        s.set_history_limits(History::DEFAULT_LIMIT, bytes);
+        assert_eq!(s.history().unwrap().undo_len(), 4);
+        s
+    }
+
+    #[test]
+    fn a_command_that_fails_after_the_limit_of_bytes_let_a_step_go_leaves_every_step_and_the_count() {
+        let commands: [(&'static str, crate::Run); 4] = [
+            ("test.one_write_then_fails", one_write_then_fails),
+            ("test.two_writes_then_fail", two_writes_then_fail),
+            ("test.one_write_then_panics", one_write_then_panics),
+            ("test.a_group_then_fails", a_group_then_fails),
+        ];
+        for (id, run) in commands {
+            let mut s = at_the_limit_of_bytes();
+            let steps = undo_steps_of(&s);
+            let bytes = s.history().unwrap().undo_bytes();
+            let (document, revision, held) = (s.document().cloned(), s.revision(), s.model_held());
+            s.run_spec(&spec(id, run), &json!({})).expect_err(id);
+            assert_eq!((s.document().cloned(), s.revision()), (document, revision), "{id}");
+            assert!(has_the_steps(&s, &steps), "{id}: {} steps of {}", s.history().unwrap().undo_len(), steps.len());
+            assert_eq!((s.history().unwrap().undo_bytes(), s.history().unwrap().undo_was_cut()), (bytes, false), "{id}");
+            assert_eq!((s.model_held(), s.model_held_drifted()), (held, Some(false)), "{id}: the count of the drawing as it was, in no doubt");
+            held_as_whole(&s, id);
+            // Undo goes back through every step, to the drawing the oldest one holds.
+            for _ in 0..steps.len() {
+                s.execute("edit.undo", &json!({})).unwrap();
+            }
+            assert_eq!(s.document(), steps.first().map(|d| &**d), "{id}");
+            s.execute("edit.undo", &json!({})).expect_err("no step is left");
+        }
+    }
+
+    #[test]
+    fn a_command_that_succeeds_at_the_limit_of_bytes_lets_the_oldest_step_go() {
+        let mut s = at_the_limit_of_bytes();
+        let steps = undo_steps_of(&s);
+        s.run_spec(&spec("test.one_write", one_write), &json!({})).unwrap();
+        assert!(!undo_steps_of(&s).iter().any(|d| Arc::ptr_eq(d, &steps[0])), "the oldest step is gone");
+        assert!(s.history().unwrap().undo_was_cut());
+        assert_eq!(s.model_held_drifted(), Some(false), "the count took what the step freed");
+        held_as_whole(&s, "after a command at the limit of bytes");
+    }
+
+    /// A short write of shape 0, then an error.
+    fn a_short_write_of_shape_0_then_fails(s: &mut Session, _: &serde_json::Value) -> Result<serde_json::Value> {
+        write(s, 0, "q")?;
+        Err(crate::error::failed("test", "goes wrong after its edit"))
+    }
+
+    #[test]
+    fn a_command_that_fails_after_both_limits_let_steps_go_for_one_edit_leaves_every_step_and_the_count() {
+        let mut s = at_the_limit_of_steps();
+        // The step of the next write of shape 0 holds this string, which is more than the steps kept hold together: the limit of steps forces the oldest out, and the limit of bytes
+        // then lets go of every other step before the new one.
+        write(&mut s, 0, &"z".repeat(100_000)).unwrap();
+        let bytes = s.history().unwrap().undo_bytes();
+        s.set_history_limits(History::MIN_STEPS, bytes);
+        let steps = undo_steps_of(&s);
+        let held = s.model_held();
+        s.run_spec(&spec("test.a_short_write_of_shape_0_then_fails", a_short_write_of_shape_0_then_fails), &json!({}))
+            .expect_err("the command goes wrong");
+        assert!(has_the_steps(&s, &steps), "{} steps of {}", s.history().unwrap().undo_len(), steps.len());
+        assert_eq!((s.model_held(), s.model_held_drifted()), (held, Some(false)), "the count of the drawing as it was, in no doubt");
+        held_as_whole(&s, "after the command");
+    }
 }
 
-/// (b), as the blocker of the re-review changed it: **a save does not make the stamp, and the stamp does not depend on the baseline the save replaces**. The stamp pending
+/// **A save does not make the stamp, and the stamp does not depend on the baseline the save replaces**. The stamp pending
 /// keeps the document the drawing was read as; the baseline is replaced by the model the save read its file back as, and the stamp made after that is still the stamp of the content as it
 /// was read, and a drawing that was edited reads as edited. This calls `mark_saved` itself, as the save of a VSDX file does after it has written.
 #[test]
@@ -2047,6 +2227,42 @@ fn mark_saved_makes_no_pass_and_the_pending_stamp_is_still_that_of_the_document_
     assert_eq!(s.stamp_work().passes, 1);
     assert_eq!(s.content_unchanged(), Some(false));
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+// ---------- the reading of the drawing's languages ----------
+
+#[test]
+fn the_reading_of_the_languages_is_read_again_for_another_document_in_the_place_of_the_one_read() {
+    let mut s = session();
+    // A document that nothing but the session holds, so that writing it in place puts another drawing where the one read was, as an allocator that gives a freed place out again does.
+    let state = s.state.as_mut().unwrap();
+    state.doc = Arc::new(Document::clone(&state.doc));
+    assert_eq!((Arc::strong_count(&state.doc), Arc::weak_count(&state.doc)), (1, 0));
+    let first = s.held_languages().unwrap();
+    assert!(first.tags.iter().all(|tag| tag.as_str() != "fr-FR"), "{:?}", first.tags);
+    let doc = Arc::make_mut(&mut s.state.as_mut().unwrap().doc);
+    Arc::make_mut(&mut doc.props).language = Some("fr-FR".into());
+    let second = s.held_languages().unwrap();
+    assert!(second.tags.iter().any(|tag| tag.as_str() == "fr-FR"), "{:?}", second.tags);
+}
+
+#[test]
+fn a_command_that_fails_leaves_no_reading_of_the_languages_of_what_it_edited() {
+    let mut s = session();
+    let drawing_languages = |s: &mut Session| s.execute("language.list", &json!({"in_document": true})).unwrap()["languages"].clone();
+    let before = drawing_languages(&mut s);
+    // The batch reads the languages of the drawing its first step edited, and then fails.
+    let batch = json!({"commands": [
+        {"command": "document.language", "params": {"language": "fr-FR"}},
+        {"command": "language.list", "params": {}},
+        {"command": "page.rename", "params": {"id": 999, "name": "Nowhere"}},
+    ]});
+    for n in 0..20 {
+        s.execute("command.batch", &batch).expect_err("the last step goes wrong");
+        s.execute("page.add", &json!({"name": format!("After {n}")})).unwrap();
+        assert_eq!(drawing_languages(&mut s), before, "after failure {n}");
+        s.execute("edit.undo", &json!({})).unwrap();
+    }
 }
 
 // ---------- a window setting turned is a change of the drawing and no undo step ----------

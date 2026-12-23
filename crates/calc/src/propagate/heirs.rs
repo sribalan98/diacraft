@@ -1,12 +1,13 @@
-//! The sheets that take a cell from a style or from a master's shape (the last of gap F40).
+//! The sheets that take a cell from a style or from a master's shape.
 //!
-//! **The gap.** A sheet that holds no cell of its own, or holds it as `Inh`, reads what its master shape or its style chain gives it. A formula of the sheet reads that cell by its plain
-//! name (`LineWeight*3`), and one of another sheet by the sheet's (`Sheet.10!LineWeight`): a change to the style's or the master's cell is a change to that cell of every sheet that takes
-//! it. No graph holds this, since the sheet holds no formula of the cell, so a commit that changed a style's cell (a chain from a page, a write) left the readers as they were.
+//! **The gap.** A sheet that holds no cell of its own, or holds it as `Inh`, reads what its master shape or its style chain gives it. A formula of
+//! the sheet reads that cell by its plain name (`LineWeight*3`), and one of another sheet by the sheet's (`Sheet.10!LineWeight`): a change to the
+//! style's or the master's cell is a change to that cell of every sheet that takes it. No graph holds this, since the sheet holds no formula of the
+//! cell, so without more a commit that changes a style's cell (a chain from a page, a write) would leave the readers as they are.
 //!
 //! **What is done.** [`Heirs`] walks the sheets **once for a commit**, the first time a cell of a style or of a master's shape changes in it, a step for each sheet: which sheets each style's
 //! chain can reach, and which page shapes stand for each master shape. Whether a sheet takes a changed cell is asked of the resolver ([`takes`]), a step for each sheet asked, so a drawing
-//! pays for the sheets that can take the cell and no others. A sheet that takes it is read as the sheet whose cell changed ([`crate::affected`]), so the cells that read it are worked out on
+//! pays for the sheets that can take the cell and no others. A sheet that takes it is read as the sheet whose cell changed ([`crate::propagate::affected`]), so the cells that read it are worked out on
 //! their own sheet and on every page that names it, and a cell the sheet holds as `Inh` is worked out itself.
 
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -14,10 +15,10 @@ use std::rc::Rc;
 
 use diacraft_doc::{CellAddr, Document, FormulaSlot, Links, Lookup, Owner, ShapeRef, Sheet, SheetRef, Source, cell_info};
 
-use crate::affected::page_of;
 use crate::eval::{Budget, EvalCtx, EvalOptions, Evaluator};
-use crate::index::ReaderIndex;
-use crate::pages::Target;
+use crate::propagate::affected::page_of;
+use crate::propagate::index::ReaderIndex;
+use crate::propagate::pages::Target;
 use crate::recalc::{walk_master, walk_page};
 use crate::rules::KEY_BYTES;
 
@@ -290,5 +291,5 @@ fn taken_off_pages(ev: &mut Evaluator<'_, '_>, cells: &[(SheetRef, CellAddr)]) -
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../unit-tests/crates/calc/src/propagate/heirs/tests.rs"]
+mod tests;

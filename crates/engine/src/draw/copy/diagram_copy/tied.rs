@@ -4,21 +4,24 @@
 //! offset. A shape that still holds that pin and stands beside a connector that is written as an edge is written as a child of the edge, so that it follows the connector in the program
 //! that opens the file. A shape a person moved holds a value there and is an ordinary shape again; so is one the page past its tied labels placed by value (`drawio_label_not_tied`).
 //!
-//! **A label with a fill or a line of its own keeps them as an approximate box** (the owner's ruling of 2026-12-10): its fill is the cell's `labelBackgroundColor` and its line the
+//! **A label with a fill or a line of its own keeps them as an approximate box**: its fill is the cell's `labelBackgroundColor` and its line the
 //! cell's `labelBorderColor`, which the reader reads back as the box. What of them a label has no place for (a pattern, a weight, a transparency, a shadow) is counted.
+//!
+//! **A figure on a connector goes back to one**: a shape that the reader kept as one (`User.drawio_edge_figure`) and that is still tied is written as the vertex it is, made a child of the
+//! edge ([`on_connector`]), with or without a text.
 //!
 //! **Work.** A shape's two pin formulas are read once; its connector's box is found once for all its labels (`Mapper::boxes`).
 
 use std::collections::BTreeMap;
 
-use diacraft_doc::{CellAddr, FormulaSlot, Shape, ShapeRef, ShapeType, SheetRef, TextPart};
+use diacraft_doc::{CellAddr, FormulaSlot, Shape, ShapeRef, ShapeType, SheetRef};
 use diacraft_formula::{BinaryOp, CellRef, Expr, Qualifier, Segment, UnaryOp};
 use diacraft_mxfile::write::{Cell, Shape as Kind, number};
 use diacraft_mxfile::write_file::FileCell;
 
-use super::shape::{Drawn, Mapper, Node, Place, paint};
+use super::shape::{Drawn, Mapper, Node, Place, paint, user_text};
 use super::{PX, edge, text};
-use crate::draw::shown_parts_with;
+use crate::draw::{shown_parts_with, shows_something};
 
 /// The longest formula of a pin that is read.
 const MAX_FORMULA: usize = 2_048;
@@ -42,6 +45,22 @@ pub(super) struct Tied {
     /// Whether the box has a width, which wraps its text.
     wraps: bool,
     paint: Paint,
+}
+
+/// Where the cell of a figure on a connector goes.
+pub(super) struct OnConnector {
+    /// The cell id of its connector.
+    parent: String,
+    /// The `x` and `y` of its relative geometry.
+    at: (f64, f64),
+    /// What the formula of its pin adds to the place on the route, px with y down.
+    added: (f64, f64),
+}
+
+/// A shape whose pin a connector's route holds, and where that is on it.
+struct OnEdge {
+    place: OnConnector,
+    connector: ShapeRef,
 }
 
 /// The colours of the fill and the line a label draws, `#RRGGBB`, and whether the box loses something of them.
@@ -77,7 +96,7 @@ pub(super) struct Cells {
 impl Cells {
     /// A shape's cell, and the label cell that follows it for a connector whose text is turned.
     pub(super) fn push(&mut self, cell: FileCell, text_cell: Option<FileCell>) {
-        if matches!(cell.cell.shape, Kind::Label { .. }) {
+        if matches!(cell.cell.shape, Kind::Label { .. } | Kind::Figure { .. }) {
             self.tied.entry(cell.cell.parent.clone()).or_default().push(cell);
             return;
         }
@@ -106,6 +125,12 @@ impl Cells {
         out.extend(self.tied.into_values().flatten());
         out
     }
+}
+
+impl<'d> Mapper<'_, 'd> {
+    /// The label cell of a tied label.
+    pub(super) fn tied_label(&self, place: Place<'_, 'd>, label: text::Label, tied: Tied) -> Drawn {
+        let Place { node, id, sheet, .. } = place;
         let mut style: Vec<(&'static str, String)> = vec![("edgeLabel", String::new())];
         style.extend(label.style);
         // The fill is behind the words; a background of the words' own stands only where there is no fill.
@@ -123,17 +148,26 @@ impl Cells {
             style.push(("rotation", number(rotation)));
         }
         self.locks(&sheet, &mut style);
-        let visible = !self.is_hidden(&sheet);
+        let visible = !self.is_hidden(&sheet) || self.has_hidden_ancestor(node);
         (Cell { id, parent: tied.parent, label: label.value, style, link: None, shape: tied.shape }, None, visible)
     }
 }
 
-/// The label cell of the shape of `node`, when it is a tied label. `wrapped` says whether its cell has a wrapper: a reader drops a label cell that has neither text nor wrapper.
-pub(super) fn of(mapper: &mut Mapper<'_, '_>, node: &Node, shape: &Shape, wrapped: bool) -> Option<Tied> {
+/// What the shape of `node` is beside a connector, when it is still tied to its route: a label cell of the edge, or a figure on it. Neither when it is not `eligible`, being no shape.
+/// `wrapped` says whether its cell has a wrapper: a reader drops a label cell that has neither text nor wrapper.
+pub(super) fn of(mapper: &mut Mapper<'_, '_>, node: &Node, shape: &Shape, wrapped: bool, eligible: bool) -> (Option<Tied>, Option<OnConnector>) {
+    let Some(held) = eligible.then(|| on_edge(mapper, node, shape)).flatten() else { return (None, None) };
+    if user_text(mapper.reader, &node.sheet(), "drawio_edge_figure").is_some() {
+        return (None, Some(held.place));
+    }
+    (label_of(mapper, node, shape, wrapped, held), None)
+}
+
+/// The connector that the pin of the shape of `node` holds it beside, when the shape can be a child of that connector's edge.
+fn on_edge(mapper: &mut Mapper<'_, '_>, node: &Node, shape: &Shape) -> Option<OnEdge> {
     let reader = mapper.reader;
     let sheet = node.sheet();
-    if !node.left_out.is_empty() || shape.kind != ShapeType::Shape || !shape.children.is_empty() || shape.foreign.is_some() || reader.is_one_d(&sheet)
-    {
+    if !node.left_out.is_empty() || !shape.children.is_empty() || reader.is_one_d(&sheet) {
         return None;
     }
     let x = pin(&shape.sheet.cells.get("PinX")?.formula, "PNTX")?;
@@ -146,41 +180,57 @@ pub(super) fn of(mapper: &mut Mapper<'_, '_>, node: &Node, shape: &Shape, wrappe
     if connector.owner != node.base.owner || outer(&connector) != outer(&node.base) || connector == node.base {
         return None;
     }
-    if (!wrapped && !has_text(mapper, node))
-        || mapper.glued_to.contains(&shape.id)
-        || layers_of(mapper, &sheet) != layers_of(mapper, &SheetRef::Shape(connector.clone()))
-    {
+    if mapper.glued_to.contains(&shape.id) || layers_of(mapper, &sheet) != layers_of(mapper, &SheetRef::Shape(connector.clone())) {
         return None;
     }
     let parent = mapper.ids.get(&x.connector)?.clone();
     if !mapper.is_edge(x.connector) {
         return None;
     }
+    // The distance is to the left of the way in the connector's own frame: a mirrored connector has that side on its right on the page.
+    let left = if reader.is_mirrored(&connector) { -x.left } else { x.left };
+    let added = reader.parent_vector_to_page(node.at(), (x.added, y.added));
+    let place = OnConnector { parent, at: (2.0 * x.share - 1.0, left * PX), added: (added.0 * PX, -added.1 * PX) };
+    Some(OnEdge { place, connector })
+}
+
+/// The label cell of the shape of `node`, which is beside the connector of `held`, when it is a tied label.
+fn label_of(mapper: &mut Mapper<'_, '_>, node: &Node, shape: &Shape, wrapped: bool, held: OnEdge) -> Option<Tied> {
+    let reader = mapper.reader;
+    let sheet = node.sheet();
+    if shape.kind != ShapeType::Shape || shape.foreign.is_some() || !wrapped && !has_text(mapper, node) {
+        return None;
+    }
     let paint = paint_of(mapper, &sheet)?;
     if paint.approximated {
         mapper.count("drawio_write_effect_dropped", shape);
     }
-    // The distance is to the left of the way in the connector's own frame: a mirrored connector has that side on its right on the page.
-    let left = if reader.is_mirrored(&connector) { -x.left } else { x.left };
-    let added = reader.parent_vector_to_page(node.at(), (x.added, y.added));
     let of_its_text = SIZE_OF_TEXT.iter().all(|&(name, formula)| shape.sheet.cells.get(name).and_then(|cell| cell.formula.text()) == Some(formula));
     let (width, height) = if of_its_text { (0.0, 0.0) } else { (mapper.n(&sheet, "Width").abs(), mapper.n(&sheet, "Height").abs()) };
     let turn = edge::clockwise(node.turn(reader).to_degrees());
     // A label with no `rotation` takes the turn of the group its connector is in, so a level one in a turned group says 0.
-    let group_turned = outer(&node.base).is_some_and(|at| edge::clockwise(Node::of(at).turn(reader).to_degrees()) != 0.0);
+    let group_turned = outer(&held.connector).is_some_and(|at| edge::clockwise(Node::of(at).turn(reader).to_degrees()) != 0.0);
+    let OnConnector { parent, at: (x, y), added } = held.place;
     Some(Tied {
         parent,
-        shape: Kind::Label { x: 2.0 * x.share - 1.0, y: left * PX, offset: (added.0 * PX, -added.1 * PX), size: (width * PX, height * PX) },
+        shape: Kind::Label { x, y, offset: added, size: (width * PX, height * PX) },
         rotation: (turn != 0.0 || group_turned).then_some(turn),
         wraps: width > 0.0,
         paint,
     })
 }
 
-impl<'d> Mapper<'_, 'd> {
-    /// The label cell of a tied label.
-    pub(super) fn tied_label(&mut self, place: Place<'_, 'd>, label: text::Label, tied: Tied) -> Drawn {
-        let Place { id, sheet, .. } = place;
+/// The cell `held` of a shape, made a figure on its connector when `figure` says so: the vertex written for it, as a child of the edge, with no border round its label.
+pub(super) fn on_connector(figure: Option<OnConnector>, mut held: FileCell) -> FileCell {
+    let Some(figure) = figure else { return held };
+    let Kind::Vertex { width, height, .. } = held.cell.shape else { return held };
+    held.cell.style.retain(|(key, _)| *key != "labelBorderColor");
+    held.cell.parent = figure.parent;
+    let offset = (figure.added.0 - width / 2.0, figure.added.1 - height / 2.0);
+    held.cell.shape = Kind::Figure { x: figure.at.0, y: figure.at.1, offset, size: (width, height) };
+    held
+}
+
 /// The shape that holds `at`, `None` for a shape of the page itself.
 fn outer(at: &ShapeRef) -> Option<ShapeRef> {
     let (_, outer) = at.path.split_last()?;
@@ -245,11 +295,12 @@ fn path_owner(path: &CellRef) -> Option<u32> {
 
 /// Whether the shape shows any text: a character, or a field.
 fn has_text(mapper: &Mapper<'_, '_>, node: &Node) -> bool {
-    shown_parts_with(mapper.reader.resolver(), node.at()).iter().any(|part| match part {
-        TextPart::Chars(chars) => !chars.is_empty(),
-        TextPart::Fld { .. } => true,
-        _ => false,
-    })
+    shows_something(&shown_parts_with(mapper.reader.resolver(), node.at()))
+}
+
+/// Whether the shape draws a fill or a line. One with more `Geometry` sections than are looked at is taken to.
+pub(super) fn draws_a_figure(mapper: &Mapper<'_, '_>, sheet: &SheetRef) -> bool {
+    paint_of(mapper, sheet).is_none_or(|paint| paint.fill.is_some() || paint.line.is_some())
 }
 
 /// The fill and the line the shape draws. `None` for a shape with more `Geometry` sections than are looked at, which stays a shape.
@@ -281,6 +332,4 @@ fn paint_of(mapper: &Mapper<'_, '_>, sheet: &SheetRef) -> Option<Paint> {
 fn layers_of(mapper: &Mapper<'_, '_>, sheet: &SheetRef) -> String {
     let found = mapper.reader.resolver().resolve(sheet, &CellAddr::direct("LayerMember"));
     found.and_then(|found| found.value.cell).and_then(|cell| cell.value.as_ref()).map(|value| value.text().to_owned()).unwrap_or_default()
-}
-
 }

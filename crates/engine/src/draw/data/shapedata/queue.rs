@@ -1,3 +1,20 @@
+//! What a call writes: the cell writes, the units to put on the `Value` cells after, and how many values are written.
+
+use diacraft_calc::SetatrefTarget;
+use diacraft_doc::{Cell, CellEdit, CellWrite, SheetRef, Value, WriteOrigin};
+
+use super::{Field, Final, Kind, Stored, Write, cell_write};
+
+#[derive(Default)]
+pub(super) struct Queue {
+    pub(super) writes: Vec<Write>,
+    pub(super) unit_patches: Vec<(String, Option<String>)>,
+    pub(super) values: usize,
+}
+
+impl Queue {
+    /// The cells of a new row.
+    pub(super) fn made(&mut self, sheet: &SheetRef, f: &Final) {
         let (field, row) = (&f.field, f.field.row.as_str());
         let text_cell = |s: &str| Cell::constant(Value::from_text(s));
         let value = f.value.clone().unwrap_or_else(|| Stored::clear(field.kind));
@@ -25,7 +42,8 @@
     }
 
     /// The cells of a row the shape has that differ from what it reads now. `linked` says the row is a field linking filled (`DataLinked` 1): a value typed into it takes it out of the
-    /// link, so a refresh that does not overwrite keeps what was typed.
+    /// link, so a refresh that does not overwrite keeps what was typed. `end` is where the value goes when the row's formula is a `SETATREF` call.
+    pub(super) fn changed(&mut self, sheet: &SheetRef, f: &Final, now: &Field, linked: bool, end: SetatrefTarget) {
         let (field, row) = (&f.field, f.field.row.as_str());
         let mut put = |cell: &str, text: &str| {
             self.writes.push(cell_write(sheet, row, cell, CellEdit::Value(Value::from_text(text)), WriteOrigin::Drawing));
@@ -66,14 +84,17 @@
         let Some(value) = &f.value else { return };
         // A row whose formula is `SETATREF` of a cell of its own sheet keeps it, and the value entered goes to that cell: a duct's width
         // row that reads the duct's height sizes the duct. Only a value entered goes: a change of type that reads the value again writes nothing there.
-        if let Some(target) = now.formula.as_deref().and_then(setatref_target) {
-            if f.given && (value.v != now.value || value.u != now.unit) {
+        if end != SetatrefTarget::Not {
+            // A call that names no cell keeps its formula, and the value goes nowhere.
+            if f.given
+                && (value.v != now.value || value.u != now.unit)
+                && let SetatrefTarget::Cell(other, addr) = end
+            {
                 let mut cell = Cell::constant(Value::from_text(&value.v));
                 if let Some(u) = &value.u {
                     cell = cell.with_unit(u);
                 }
-                self.writes
-                    .push((sheet.clone(), CellWrite { addr: CellAddr::direct(target), edit: CellEdit::Cell(cell), origin: WriteOrigin::Drawing }));
+                self.writes.push((other, CellWrite { addr, edit: CellEdit::Cell(cell), origin: WriteOrigin::Drawing }));
                 self.values += 1;
                 if linked {
                     self.unlink_field(sheet, row);
@@ -100,3 +121,7 @@
     }
 }
 
+/// What a cell that says yes or no holds.
+pub(crate) fn flag_text(on: bool) -> &'static str {
+    if on { "1" } else { "0" }
+}

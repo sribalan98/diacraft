@@ -1,11 +1,13 @@
 //! The 24 miniature landscapes of the theme colour sets, one for each set, drawn from flat shapes in the set's own inks.
 //!
-//! **Original artwork** (`docs/design/decorative-sets/0.2.6/palette-implementation.md`): each is DiaCraft's own AI-assisted concept of the release's two palette boards, rebuilt
+//! **Original artwork**: each is DiaCraft's own AI-assisted concept of the release's two palette boards, rebuilt
 //! here in Rust as polygons and ellipses. No picture of a board is embedded, loaded or traced at run time, and nothing of another application's was looked at.
 //!
 //! **The design box** is [`ART_WIDTH`] by [`ART_HEIGHT`] units, the shape of a board's picture (354 by 114 of its pixels, three units to a pixel). A landscape is a list of
 //! [`Piece`]s painted back to front over the set's light background, its sky. A piece names an accent of the set, 1 to 6, and never a colour, so a set's landscape is drawn in
 //! the set's own colours and in no other. A polygon is simple (its edges do not cross) and need not be convex; the painter cuts it into triangles.
+
+use Piece::{Area, Disc, Ring};
 
 /// The width and the height of the design box.
 pub(super) const ART_WIDTH: f32 = 1062.0;
@@ -390,19 +392,11 @@ pub(super) enum Piece {
     Ring(u8, (i16, i16), (i16, i16), i16),
 }
 
-use Piece::{Area, Disc, Ring};
-
 /// The landscape of the set with this id, or `None` for an id the table does not hold.
 pub(super) fn motif(id: &str) -> Option<&'static [Piece]> {
     MOTIFS.iter().find(|(held, _)| *held == id).map(|(_, pieces)| *pieces)
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::panic)]
-
-                            assert!(
-                                (0.0..=f64::from(ART_WIDTH)).contains(x) && (0.0..=f64::from(ART_HEIGHT)).contains(y),
-                                "{id} piece {n}: ({x}, {y})"
-                            );
-}
+#[path = "../../../../unit-tests/crates/ui-egui/src/ribbon/color_set_art/tests.rs"]
+mod tests;

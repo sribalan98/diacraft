@@ -49,6 +49,7 @@ fn the_parts_of_the_other_format_that_went_natively_are_taken_out_and_nothing_el
 #[test]
 fn a_drawing_that_holds_none_of_them_is_not_copied() {
     let doc = holding(vec![part(Format::Odf, "Object 2", b"b"), part(Format::Vsdx, "Object 1", b"v")]);
+    assert!(matches!(without_parts(Cow::Borrowed(&doc), &named(&["Object 1"])), Cow::Borrowed(_)), "the only part of that name is the file's own");
     assert!(matches!(without_parts(Cow::Borrowed(&doc), &[]), Cow::Borrowed(_)), "no names, no walk");
     let empty = Document::empty();
     assert!(matches!(without_parts(Cow::Borrowed(&empty), &named(&["Object 1"])), Cow::Borrowed(_)));

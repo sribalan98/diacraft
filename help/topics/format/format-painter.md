@@ -26,8 +26,12 @@ To put Format Painter down before you click a shape, press [Esc](key:Escape): th
 
 - **The fill:** its colour, pattern and the pattern's ground, gradient and transparency.
 - **The line:** its colour, weight, dashes, line ends, rounded corners, caps and transparency.
-- **The effects:** shadow, reflection, glow, soft edges, bevel and 3-D rotation. When the shape you copy from has no shadow, or none of another effect, the shape you paint loses that effect too. An effect that comes from the theme, for example from a Quick Style, is painted as a link to the theme: the shape you paint follows the theme as the first shape does, and when you pick another theme both change. A setting that you made yourself on the shape you paint, over an effect the theme gives, is given up for the theme's. A setting that you made yourself is copied as it is, and stays when the theme changes. The bottom bevel, the depth and the 3-D rotation have no theme setting, so they are always copied as they are.
-- **The hand-drawn look,** when the shape you copy from draws one. The shape you paint is then drawn by hand too, and stays so when the hand-drawn switch of the drawing or the theme changes. Each shape keeps its own wobble, so the lines of the two shapes are not wobbled in exactly the same way. How much the lines wobble follows the first shape: a setting that comes from the theme or from the drawing keeps following it.
+- **The effects:** shadow, reflection, glow, soft edges, bevel and 3-D rotation. When the shape you copy from has no shadow, or none of another effect, the shape you paint loses that effect too.
+- An effect that comes from the theme, for example from a Quick Style, is painted as a link to the theme. The shape you paint follows the theme as the first shape does, and when you pick another theme both change.
+- A setting that you made yourself on the shape you paint, over an effect the theme gives, is given up for the theme's.
+- A setting that you made yourself is copied as it is, and stays when the theme changes. The bottom bevel, the depth and the 3-D rotation have no theme setting, so they are always copied as they are.
+- **The hand-drawn look,** when the shape you copy from draws one. The shape you paint is then drawn by hand too, and stays so when the hand-drawn switch of the drawing or the theme changes. Each shape keeps its own wobble, so the lines of the two shapes are not wobbled in exactly the same way.
+- How much the lines wobble follows the first shape: a setting that comes from the theme or from the drawing keeps following it.
 - **The text format:** the font, size, bold, italic, underline, strikethrough and colour, and the alignment across and up and down.
 
 ## Undo and groups {#undo}

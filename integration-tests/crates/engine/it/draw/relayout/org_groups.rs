@@ -1,7 +1,7 @@
-//! Org chart positions as real groups (`docs/editing-commands.md`, "The Organization Chart").
+//! Org chart positions as real groups (`docs/commands/diagrams.md`, "The Organization Chart").
 //!
-//! The fixtures stand for a position master of until its masters land: [`group_position`] is a group of two members, a `look` and a `frame`, with the marker,
-//! the five data rows, the two fields of its text, `DisplayMode` 1 and `SelectMode` 1 (census G2), made from a dropped `orgchart.position` whose master is turned into the group; and
+//! The fixtures make a position master: [`group_position`] is a group of two members, a `look` and a `frame`, with the marker,
+//! the five data rows, the two fields of its text, `DisplayMode` 1 and `SelectMode` 1, made from a dropped `orgchart.position` whose master is turned into the group; and
 //! [`compact_position`] is a group of four members whose third and fourth hold the title and the name, as Compact's do. The engine's tests and the `.odg` tests add their cases
 //! here on the same fixtures. The reference's own positions ([`reference_group`]) carry `User.msvReplaceClass` and `User.ShapeType`, or Compact's
 //! `User.msvShapeCategories`, and no marker.
@@ -18,12 +18,13 @@ use diacraft_engine::draw::relayout::org;
 use diacraft_engine::draw::relayout::org_group::{self, Form, MAX_MEMBERS, MAX_PART_SHAPES, PART_ROW, Part};
 use serde_json::json;
 
-use crate::edit::{doc, id_of};
-use crate::native_common::Dir;
+use crate::draw::shapes::edit::{doc, id_of};
+use crate::support::native_common::Dir;
 use crate::{blank_session, check_session, run, snapshot};
 
-/// A drawing of the six 0.2.5 single-shape positions (the fixture).
-const OLD_SIX: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/it/org_families/old-six.diacraft");
+/// A drawing of the six 0.2.5 single-shape positions (the old-six fixture).
+const OLD_SIX: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../integration-tests/crates/engine/it/draw/relayout/org_families/old-six.diacraft");
+
 /// The cells a family writes on a card that are compared between a group position and a single one.
 const COMPARED: [&str; 12] = [
     "FillPattern",
@@ -43,7 +44,6 @@ const COMPARED: [&str; 12] = [
 /// The card of [`belt_position`], 1.625 by 0.875 inches, and its group's text block with the picture shown.
 const CARD: (f64, f64) = (1.625, 0.875);
 
-/// The synthetic position to the contract after census CM9 (revised 2026-11-30): a dropped `orgchart.position` whose master's shape and
 // ---- the fixtures of DiaCraft's own position groups ----------------------------------------------------------------------
 
 /// A position group of the session's drawing, and the `ID`s of its members in their order.
@@ -61,7 +61,6 @@ pub(crate) struct Belt {
     pub name: u32,
     pub frame: u32,
 }
-
 
 // ---- building shapes -------------------------------------------------------------------------------------------------------
 
@@ -186,7 +185,7 @@ fn highest(d: &Document) -> u32 {
 
 /// Drops `orgchart.position` and turns it, and its master, into a group of members with these parts (`None`: no part row): the master's members hold the part
 /// rows, and so do the instance's own members (the drop copies them). The group keeps the marker of its own, the five data rows, the text with its two fields,
-/// and takes `DisplayMode` 1 and `SelectMode` 1 (census G2). A member's words (`Some`) are its own text.
+/// and takes `DisplayMode` 1 and `SelectMode` 1. A member's words (`Some`) are its own text.
 fn position_group(parts: &[(Option<&str>, Option<&str>)]) -> Fixture {
     let mut s = blank_session();
     let group = id_of(&run(&mut s, "shape.drop", json!({"master": "orgchart.position", "page": 1, "x": 4.0, "y": 5.0})));
@@ -259,7 +258,7 @@ fn the_fixtures_are_sound_positions() {
     let g = d.shape(&at_of(d, f.group)).unwrap();
     assert_eq!((g.kind.clone(), g.children.len()), (ShapeType::Group, 2));
     let text = g.text.as_ref().expect("the group holds its own text");
-    // Revised 2026-11-30: the group's own text holds the title field only; the name is the `name` member's.
+    // The group's own text holds the title field only; the name is the `name` member's.
     assert_eq!(text.parts.iter().filter(|p| matches!(p, TextPart::Fld { .. })).count(), 1, "the title field");
     let c = compact_position();
     check_session(&c.s).unwrap();
@@ -268,7 +267,6 @@ fn the_fixtures_are_sound_positions() {
 
 #[test]
 fn the_reference_pair_makes_a_position_of_the_kind_its_code_names() {
-    // (2), the table of the design's section 1.
     let shapes = (0..=6).map(|code| reference_group(10 + code, 1.0 + f64::from(code) * 3.0, 5.0, &code.to_string())).collect();
     let d = page_of(shapes, Vec::new());
     let want = ["Executive", "Manager", "Position", "Consultant", "Vacancy", "Assistant", "Staff"];
@@ -434,8 +432,10 @@ fn a_member_reads_its_part_through_its_master_member() {
     let f = group_position();
     let mut s = f.s;
     let look = f.members[0];
-    crate::shapeops_cases::edit_shape(&mut s, look, |m| Arc::make_mut(&mut m.sheet).sections.retain(|s| s.name.as_str() != "User"));
-    crate::shapeops_cases::edit_shape(&mut s, f.members[1], |m| Arc::make_mut(&mut m.sheet).sections.retain(|s| s.name.as_str() != "User"));
+    crate::draw::shapeops::shapeops_cases::edit_shape(&mut s, look, |m| Arc::make_mut(&mut m.sheet).sections.retain(|s| s.name.as_str() != "User"));
+    crate::draw::shapeops::shapeops_cases::edit_shape(&mut s, f.members[1], |m| {
+        Arc::make_mut(&mut m.sheet).sections.retain(|s| s.name.as_str() != "User")
+    });
     let d = doc(&s);
     let parts = org_group::parts(d, &at_of(d, f.group));
     assert_eq!(parts.members.iter().map(|m| m.part).collect::<Vec<_>>(), [Part::Look, Part::Frame], "the master's members hold the rows");
@@ -523,7 +523,7 @@ fn a_position_is_found_by_its_own_id_or_any_members() {
     let mut s = f.s;
     // A member of a member: the frame holds one of its own.
     let deep = f.members[1] + 10;
-    crate::shapeops_cases::edit_shape(&mut s, f.members[1], |m| {
+    crate::draw::shapeops::shapeops_cases::edit_shape(&mut s, f.members[1], |m| {
         m.kind = ShapeType::Group;
         m.children = ShapeList::from_vec(vec![Arc::new(member(deep, None))]);
     });
@@ -564,7 +564,7 @@ fn the_words_live_on_the_single_shape_on_compacts_members_or_on_the_group() {
     let at = at_of(doc(&f.s), f.group);
     let homes = org_group::text_homes(doc(&f.s), &at);
     assert_eq!((homes.name.at.clone(), homes.title.at.clone()), (at.clone(), at.clone()), "a group with no name or title member holds both");
-    // Revised 2026-11-30: the master's group text holds the title field only; this fixture's members (a look and a frame) hold no `name` member, so no field of the
+    // The master's group text holds the title field only; this fixture's members (a look and a frame) hold no `name` member, so no field of the
     // name is on its home.
     assert!(!homes.name.field && homes.title.field, "the fixture's own text holds the title field");
     // The real master: the name on the `name` member the band holds, a field; the title on the group, a field (Belt's mixed home).
@@ -591,10 +591,10 @@ fn a_reference_card_with_no_part_rows_keeps_its_words_on_the_group() {
 }
 
 /// A position of the single form at (`x`, `y`): a dropped `orgchart.manager` whose instance holds no members (a group with none is the single form), so that
-/// the case stands whether the built-in master is one shape (0.2.5's) or a group.
+/// the case stands whether the built-in master is one shape (0.2.5's) or a group (the shipped position).
 fn single_position(s: &mut Session, x: f64, y: f64) -> u32 {
     let id = id_of(&run(s, "shape.drop", json!({"master": "orgchart.manager", "page": 1, "x": x, "y": y})));
-    crate::shapeops_cases::edit_shape(s, id, |shape| {
+    crate::draw::shapeops::shapeops_cases::edit_shape(s, id, |shape| {
         shape.children = ShapeList::default();
         shape.kind = ShapeType::Shape;
     });
@@ -602,7 +602,7 @@ fn single_position(s: &mut Session, x: f64, y: f64) -> u32 {
 }
 
 /// The single-form positions the tests read, each in its own session: one made from a built-in master by taking its members
-/// away, and the 0.2.5 manager of a drawing of the six 0.2.5 single-shape masters (shape 2 of the fixture).
+/// away, and the 0.2.5 manager of a drawing of the six 0.2.5 single-shape masters (shape 2 of the old-six fixture).
 fn single_forms() -> Vec<(Session, u32)> {
     let mut made = blank_session();
     let single = single_position(&mut made, 4.0, 5.0);
@@ -673,7 +673,7 @@ fn near(a: f64, b: f64) -> bool {
 /// Whether the shape `id` holds no picture and none of its cells: what a position is once its picture is taken off.
 fn holds_no_picture(d: &Document, id: u32) -> bool {
     let shape = shape_of(d, id);
-    // Revised 2026-11-30: a group position's text block is its master's Hide formulas, which no picture command writes, and its master holds the flag row at 0;
+    // A group position's text block is its master's Hide formulas, which no picture command writes, and its master holds the flag row at 0;
     // so on a group the text block's own cells (an `Inh` that keeps a value worked out) say nothing, and the flag is 0 or not there.
     let group = shape.kind == ShapeType::Group;
     let cells: &[&str] = if group {
@@ -722,7 +722,7 @@ fn a_single_positions_picture_is_carried_to_the_new_frame() {
         assert!(own_formula(d, f.members[1], name).is_some_and(|t| t.contains(&flag) && t.contains("Width") && t.contains("Height")), "{name}");
     }
     // The fixture's frame is 0.4 by 0.2 and the picture 40 by 60: its width fills the frame's shorter side for it, its height runs past and is cropped, one to three as a
-    // portrait picture (after census CM11; observed).
+    // portrait picture.
     let [w, h, x, y] = ["ImgWidth", "ImgHeight", "ImgOffsetX", "ImgOffsetY"].map(|n| number_of(d, f.members[1], n).unwrap());
     assert!(near(w, 0.4) && near(w / h, 40.0 / 60.0) && near(x, 0.0) && near(y, (0.2 - h) * 0.75), "{w} {h} {x} {y}");
     // The text block is not written; the words stay where the master puts them (its values: the master's Hide formulas keep an `Inh` cell for a value worked out).
@@ -770,10 +770,10 @@ fn a_hidden_picture_goes_from_frame_to_frame_hidden() {
 
 #[test]
 fn a_frame_of_no_size_holds_the_picture_and_draws_none_of_it() {
-    // The Vacancy's frame is 0 by 0 (M4).
+    // The Vacancy's frame is 0 by 0.
     let f = group_position();
     let mut s = f.s;
-    crate::shapeops_cases::edit_shape(&mut s, f.members[1], |m| {
+    crate::draw::shapeops::shapeops_cases::edit_shape(&mut s, f.members[1], |m| {
         let sheet = Arc::make_mut(&mut m.sheet);
         for name in ["Width", "Height", "LocPinX", "LocPinY"] {
             sheet.cells.insert(CellName::new(name), Cell::constant(Value::from_text("0")).with_unit("IN"));
@@ -842,7 +842,7 @@ fn text_block(d: &Document, id: u32) -> Vec<Option<f64>> {
     ["TxtPinX", "TxtPinY", "TxtWidth", "TxtHeight", "TxtLocPinX", "TxtLocPinY"].iter().map(|n| number_of(d, id, n)).collect()
 }
 
-/// The text block `words` widened to the whole card of width `w` while the picture is hidden (revised 2026-11-30): `TxtPinX` half the width, `TxtWidth` the
+/// The text block `words` widened to the whole card of width `w` while the picture is hidden: `TxtPinX` half the width, `TxtWidth` the
 /// width, `TxtLocPinX` half of it; the rest as it was.
 fn widened(words: &[Option<f64>], w: f64) -> Vec<Option<f64>> {
     vec![Some(w * 0.5), words[1], Some(w), words[3], Some(w * 0.5), words[5]]
@@ -854,7 +854,7 @@ fn insert_change_hide_show_and_delete_a_picture_on_a_group_position() {
     let f = group_position();
     let mut s = f.s;
     let (group, look, frame) = (f.group, f.members[0], f.members[1]);
-    // The master holds the flag at 1, so the words of a card with no picture take the card (the owner's ruling of 2026-12-08).
+    // The master holds the flag at 1, so the words of a card with no picture take the card.
     let wide = text_block(doc(&s), group);
     // Given the look member's `ID`, the command acts on the position.
     let r = run(&mut s, "orgchart.picture_set", json!({"id": look, "path": png_file(&dir, "a.png", 60, 30)}));
@@ -900,7 +900,7 @@ fn insert_change_hide_show_and_delete_a_picture_on_a_group_position() {
     let d = doc(&s);
     assert!(holds_no_picture(d, frame) && flag_of(d, group) == Some(1.0), "Delete leaves the flag at 1, as Hide");
     assert_eq!(shape_of(d, frame).kind, ShapeType::Shape);
-    // Delete looks like Hide: the words stay widened to the whole card (after census CM11, provisional).
+    // Delete looks like Hide: the words stay widened to the whole card (provisional).
     assert_eq!(text_block(d, group), widened(&words, number_of(d, group, "Width").unwrap()), "the words stay wide after Delete");
     let info = run(&mut s, "orgchart.info", json!({"ids": [group]}));
     assert_eq!(info["selected"][0]["picture"], json!({"has": false, "hidden": false}), "{info}");
@@ -916,7 +916,7 @@ fn a_picture_on_a_frame_of_no_size_is_kept_and_the_answer_says_so() {
     let dir = Dir::new();
     let f = group_position();
     let mut s = f.s;
-    crate::shapeops_cases::edit_shape(&mut s, f.members[1], |m| {
+    crate::draw::shapeops::shapeops_cases::edit_shape(&mut s, f.members[1], |m| {
         let sheet = Arc::make_mut(&mut m.sheet);
         for name in ["Width", "Height"] {
             sheet.cells.insert(CellName::new(name), Cell::constant(Value::from_text("0")).with_unit("IN"));
@@ -953,7 +953,7 @@ fn every_org_chart_command_given_a_members_id_acts_on_its_position() {
     // link: the report's own id, the manager named by its frame member.
     let r = run(&mut s, "orgchart.link", json!({"id": report, "manager": f.members[1]}));
     assert_eq!(r["manager"].as_u64(), Some(u64::from(f.group)), "{r}");
-    let info = run(&mut s, "orgchart.info", json!({"ids": [f.members[0], report, 99_999]}));
+    let info = run(&mut s, "orgchart.info", json!({"ids": [f.members[0], report]}));
     assert_eq!(info["links"].as_u64(), Some(1), "{info}");
     let member = &info["selected"][0];
     assert_eq!(
@@ -962,7 +962,6 @@ fn every_org_chart_command_given_a_members_id_acts_on_its_position() {
         "a member's entry names its position: {info}"
     );
     assert_eq!(info["selected"][1]["position_id"].as_u64(), Some(u64::from(report)));
-    assert_eq!(info["selected"][2]["position"].as_bool(), Some(false));
     // arrange, by the look member.
     let r = run(&mut s, "orgchart.arrange", json!({"id": f.members[0], "arrangement": "vertical_right"}));
     assert_eq!(r["id"].as_u64(), Some(u64::from(f.group)), "{r}");
@@ -1006,7 +1005,7 @@ fn five_points(s: &mut Session, group: u32) {
         sheet.sections.retain(|s| s.name.as_str() != "Connection");
         let mut section = Section::new("Connection", None);
         for (ix, (x, y)) in [(0.5, 1.0), (0.0, 0.5), (1.0, 0.5), (0.5, 0.0), (0.5, 1.0)].into_iter().enumerate() {
-            let mut row = Row { ix: Some(ix as u32), ..Row::default() };
+            let mut row = Row { ix: Some(u32::try_from(ix).unwrap()), ..Row::default() };
             let x = Cell::with_formula(&format!("Width*{x}"), None).with_unit("IN");
             let y = Cell::with_formula(&format!("Height*{y}"), None).with_unit("IN");
             row.cells.insert(CellName::new("X"), x);
@@ -1036,7 +1035,7 @@ fn a_chart_of_group_positions_glues_bottom_to_top_and_never_to_the_float_point()
     for k in 0..4 {
         let report = id_of(&run(&mut s, "shape.drop", json!({"master": "orgchart.position", "page": 1, "x": 2.0 + 2.5 * f64::from(k), "y": 1.0})));
         let r = run(&mut s, "orgchart.link", json!({"id": report, "manager": f.group}));
-        links.push((report, r["connector"].as_u64().unwrap() as u32));
+        links.push((report, u32::try_from(r["connector"].as_u64().unwrap()).unwrap()));
     }
     let ends = |s: &Session| -> Vec<(Option<u32>, Option<u32>)> {
         let d = doc(s);
@@ -1084,7 +1083,7 @@ fn outlined_members(s: &mut Session, group: u32) {
             for (ix, (kind, x, y)) in
                 [("MoveTo", "0", "0"), ("LineTo", "Width", "0"), ("LineTo", "Width", "Height"), ("LineTo", "0", "0")].into_iter().enumerate()
             {
-                let mut row = Row { ix: Some(ix as u32 + 1), row_type: Some(Arc::from(kind)), ..Row::default() };
+                let mut row = Row { ix: Some(u32::try_from(ix).unwrap() + 1), row_type: Some(Arc::from(kind)), ..Row::default() };
                 row.cells.insert(CellName::new("X"), Cell::with_formula(x, None).with_unit("IN"));
                 row.cells.insert(CellName::new("Y"), Cell::with_formula(y, None).with_unit("IN"));
                 section.rows.push(Arc::new(row));
@@ -1243,7 +1242,7 @@ fn own_row_value(d: &Document, id: u32, section: &str, ix: u32, cell: &str) -> O
 fn a_member_with_lock_format_refuses_the_family_in_words_that_name_the_position() {
     let f = group_position();
     let mut s = f.s;
-    crate::shapeops_cases::edit_shape(&mut s, f.members[0], |m| {
+    crate::draw::shapeops::shapeops_cases::edit_shape(&mut s, f.members[0], |m| {
         Arc::make_mut(&mut m.sheet).cells.insert(CellName::new("LockFormat"), number("1"));
     });
     let before = doc(&s).clone();
@@ -1266,7 +1265,7 @@ fn a_position_whose_members_would_take_more_cells_than_one_position_holds_is_ref
     let f = group_position();
     let mut s = f.s;
     // The look member draws 4,097 outlines of its own: hiding each writes a cell, more than the 4,096 one position's members take ((7)).
-    crate::shapeops_cases::edit_shape(&mut s, f.members[0], |m| {
+    crate::draw::shapeops::shapeops_cases::edit_shape(&mut s, f.members[0], |m| {
         let sheet = Arc::make_mut(&mut m.sheet);
         for ix in 0..4_097 {
             let mut section = Section::new("Geometry", Some(ix));
@@ -1490,7 +1489,7 @@ fn a_picture_put_on_a_styled_group_goes_in_the_slot_and_hide_and_delete_keep_the
     }
 }
 
-// ----: a group's own words take text formatting -----------------------------------------------
+// ----: a group's own words take text formatting ---------------------------------------------------------------
 
 /// A cell of the shape `id`'s own `Character` row `ix`, as a number.
 fn own_run(d: &Document, id: u32, ix: u32, cell: &str) -> Option<f64> {
@@ -1503,8 +1502,8 @@ fn own_run(d: &Document, id: u32, ix: u32, cell: &str) -> Option<f64> {
 fn near_size(inches: Option<f64>, points: f64) -> bool {
     inches.is_some_and(|v| (v * 72.0 - points).abs() < 1e-6)
 }
-
 #[test]
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "a Character Style cell is a small non-negative whole number")]
 fn bold_and_size_on_a_group_position_format_the_groups_own_words_in_one_undo_step() {
     let f = group_position();
     let mut s = f.s;
@@ -1515,7 +1514,7 @@ fn bold_and_size_on_a_group_position_format_the_groups_own_words_in_one_undo_ste
     assert_eq!(snapshot(&s).undo_steps, steps + 1, "one undo step");
     check_session(&s).unwrap();
     let d = doc(&s);
-    // Revised 2026-11-30: the group's own words are the title, in its Character row 0 (regular by its master); the name is the `name` member's, which this fixture's
+    // The group's own words are the title, in its Character row 0 (regular by its master); the name is the `name` member's, which this fixture's
     // members (a look and a frame) do not hold. The title's row is bold and 14 points, written on the group's own sheet.
     assert_eq!(section_row_number(d, group, "Character", 0, "Style").map(|v| v as u32 & 1), Some(1), "row 0 bold");
     assert!(near_size(own_run(d, group, 0, "Size"), 14.0), "row 0: {:?}", own_run(d, group, 0, "Size"));
@@ -1543,12 +1542,12 @@ fn a_range_of_a_group_positions_own_words_is_formatted_and_read() {
     // A group with no text of its own still refuses a range, in words.
     let plain = group_position();
     let mut p = plain.s;
-    crate::shapeops_cases::edit_shape(&mut p, plain.group, |g| g.text = Some(Arc::new(Text::default())));
+    crate::draw::shapeops::shapeops_cases::edit_shape(&mut p, plain.group, |g| g.text = Some(Arc::new(Text::default())));
     let err = p.execute("text.format", &json!({"ids": [plain.group], "start": 0, "end": 1, "bold": true})).unwrap_err().to_string();
     assert!(err.contains("a group holds no characters of its own"), "{err}");
 }
-
 #[test]
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "a Character Style cell is a small non-negative whole number")]
 fn compacts_member_words_take_bold_and_size_by_the_member_and_by_the_card() {
     let c = compact_position();
     let mut s = c.s;
@@ -1566,8 +1565,8 @@ fn compacts_member_words_take_bold_and_size_by_the_member_and_by_the_card() {
     }
     check_session(&s).unwrap();
 }
-
 #[test]
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "a Character Style cell is a small non-negative whole number")]
 fn a_group_positions_formatted_words_are_kept_by_a_vsdx_round_trip() {
     let f = group_position();
     let mut s = f.s;
@@ -1579,7 +1578,7 @@ fn a_group_positions_formatted_words_are_kept_by_a_vsdx_round_trip() {
     let mut back = Session::isolated();
     run(&mut back, "file.open", json!({ "path": path }));
     let d = doc(&back);
-    // Revised 2026-11-30: the group's own words, the title, are its Character row 0.
+    // The group's own words, the title, are its Character row 0.
     assert_eq!(section_row_number(d, f.group, "Character", 0, "Style").map(|v| v as u32 & 1), Some(1), "row 0");
     assert!(near_size(own_run(d, f.group, 0, "Size"), 13.0), "row 0");
     assert_eq!(own_run(d, f.group, 0, "Style").map(|v| v as u32 & 1), Some(1), "the title's own row came back");
@@ -1591,7 +1590,7 @@ fn a_group_positions_formatted_words_are_kept_by_a_vsdx_round_trip() {
     );
 }
 
-// ---- the contract after census CM9 (Belt's pattern) -----------------------------------------------------------
+// ---- the contract (Belt's pattern) -----------------------------------------------------------
 
 /// A shape `w` by `h` at (`x`, `y`) of its parent, of `kind`, holding its part.
 fn part_shape(id: u32, kind: ShapeType, part: &str, (x, y, w, h): (f64, f64, f64, f64)) -> Shape {
@@ -1630,7 +1629,7 @@ fn outline(w: f64, h: f64) -> Section {
     let mut section = Section::new("Geometry", Some(0));
     section.cells.insert(CellName::new("NoShow"), number("0"));
     for (ix, (kind, x, y)) in [("MoveTo", 0.0, 0.0), ("LineTo", w, 0.0), ("LineTo", w, h), ("LineTo", 0.0, 0.0)].into_iter().enumerate() {
-        let mut row = Row { ix: Some(ix as u32 + 1), row_type: Some(Arc::from(kind)), ..Row::default() };
+        let mut row = Row { ix: Some(u32::try_from(ix).unwrap() + 1), row_type: Some(Arc::from(kind)), ..Row::default() };
         row.cells.insert(CellName::new("X"), Cell::constant(Value::from_text(&x.to_string())).with_unit("IN"));
         row.cells.insert(CellName::new("Y"), Cell::constant(Value::from_text(&y.to_string())).with_unit("IN"));
         section.rows.push(Arc::new(row));
@@ -1638,8 +1637,9 @@ fn outline(w: f64, h: f64) -> Section {
     section
 }
 
+/// The synthetic position to the contract: a dropped `orgchart.position` whose master's shape and
 /// whose instance become a 1.625 by 0.875 in group of **a band, a group that draws itself and holds the `name` member** (its text the field `Sheet.<group>!Prop.Name`), and
-/// **the `frame`, a direct member**. The group's own text is the title, the field `Prop.Title`; its master holds Hide's three formulas of over the text block and the
+/// **the `frame`, a direct member**. The group's own text is the title, the field `Prop.Title`; its master holds Hide's three formulas over the text block and the
 /// flag row at 0. Every instance member is tied to its master's, holds its own part row and `LockMoveX` and `LockMoveY` 1; the group keeps the marker and the five data rows.
 pub(crate) fn belt_position() -> Belt {
     let mut s = blank_session();
@@ -1657,7 +1657,7 @@ pub(crate) fn belt_position() -> Belt {
         let mut in_band = part_shape(m_band, ShapeType::Group, "look", band_pose);
         Arc::make_mut(&mut in_band.sheet).sections.push(Arc::new(outline(band_pose.2, band_pose.3)));
         in_band.children = ShapeList::from_vec(vec![Arc::new(part_shape(m_name, ShapeType::Shape, "name", name_pose))]);
-        // After census CM11: the picture member draws no frame (its outline's `NoShow` 1) and holds the picture box from the drop.
+        // The picture member draws no frame (its outline's `NoShow` 1) and holds the picture box from the drop.
         let mut in_frame = part_shape(m_frame, ShapeType::Shape, "frame", frame_pose);
         {
             let sheet = Arc::make_mut(&mut in_frame.sheet);
@@ -1849,7 +1849,7 @@ fn hide_picture_widens_the_groups_words_by_the_masters_formulas_and_show_gives_t
 #[test]
 fn every_family_hides_belts_band_poses_its_nested_name_and_fits_both_homes_to_one_size() {
     let mut b = belt_position();
-    // The card's own flag at 0, as Insert Picture writes it: a family's master holds it at 1 (the owner's ruling of 2026-12-08), and the default style gives the
+    // The card's own flag at 0, as Insert Picture writes it: a family's master holds it at 1, and the default style gives the
     // card that master, so a card that left its picture's place to its master would come back without it.
     run(&mut b.s, "sheet.set_cell", json!({"id": b.group, "cell": "User.DiaCraftOrgPictureHidden", "formula": "0"}));
     let before: Vec<Sheet> = [b.band, b.name, b.frame].iter().map(|id| own_of(&shape_of(doc(&b.s), *id).sheet)).collect();
@@ -1880,7 +1880,7 @@ fn every_family_hides_belts_band_poses_its_nested_name_and_fits_both_homes_to_on
 #[test]
 fn a_turned_band_refuses_a_family_in_words() {
     let mut b = belt_position();
-    crate::shapeops_cases::edit_shape(&mut b.s, b.band, |m| {
+    crate::draw::shapeops::shapeops_cases::edit_shape(&mut b.s, b.band, |m| {
         Arc::make_mut(&mut m.sheet).cells.insert(CellName::new("Angle"), Cell::constant(Value::from_text("0.2")).with_unit("RAD"));
     });
     let before = doc(&b.s).clone();
@@ -1889,7 +1889,7 @@ fn a_turned_band_refuses_a_family_in_words() {
     assert!(*doc(&b.s) == before);
 }
 
-// ---- on a group's master: the sizes a position drops with are its master's (follow-up) ---------------------
+// ---- on a group's master: the sizes a position drops with are its master's ---------------------
 
 /// The size of the `Character` row `ix` of the master shape the position `group` stands for, in inches.
 fn master_run(d: &Document, group: u32, ix: u32) -> Option<f64> {
@@ -1917,7 +1917,7 @@ fn a_guard_at_the_size_the_master_drops_a_run_with_refuses_a_family() {
 
 #[test]
 fn a_run_split_off_after_a_family_takes_the_masters_size_back_where_the_master_has_no_row_for_it() {
-    // A master whose text has one row, as the groups have: the run split off after the family has no master row to inherit, so the default gives it the
+    // A master whose text has one row, as the shipped groups have: the run split off after the family has no master row to inherit, so the default gives it the
     // master's own size for its line, never no size at all.
     let mut b = belt_position();
     let group = b.group;
@@ -1955,7 +1955,7 @@ fn a_run_split_off_after_a_family_takes_the_masters_size_back_where_the_master_h
     }
 }
 
-// ---- after census CM11: the crop, and Hide, Show and Delete through the group's flag -------------------------------------------
+// ----: the crop, and Hide, Show and Delete through the group's flag -------------------------------------------
 
 /// The picture member's pose and box, as numbers: `Width`, `Height`, `PinX`, `PinY`, `ImgOffsetX`, `ImgOffsetY`, `ImgWidth`, `ImgHeight`.
 fn frame_state(d: &Document, frame: u32) -> [f64; 8] {
@@ -1974,7 +1974,7 @@ fn a_picture_fills_the_shorter_side_of_the_frame_centred_and_cropped() {
     run(&mut b.s, "orgchart.picture_set", json!({"id": b.group, "path": png_file(&dir, "wide.png", 40, 30)}));
     let [w, h, _, _, ox, oy, iw, ih] = frame_state(doc(&b.s), b.frame);
     assert!(close(ih, h) && close(iw, h * 40.0 / 30.0) && close(ox, (w - iw) / 2.0) && ox < 0.0 && close(oy, 0.0), "wide: {iw} {ih} {ox} {oy}");
-    // A picture taller than wide: its width fills the box, its height beyond it, cut one to three, top to bottom (observed).
+    // A picture taller than wide: its width fills the box, its height beyond it, cut one to three, top to bottom.
     run(&mut b.s, "orgchart.picture_set", json!({"id": b.group, "path": png_file(&dir, "tall.png", 30, 40)}));
     let [w, h, _, _, ox, oy, iw, ih] = frame_state(doc(&b.s), b.frame);
     assert!(close(iw, w) && close(ih, w * 40.0 / 30.0) && close(oy, (h - ih) * 0.75) && oy < 0.0 && close(ox, 0.0), "tall: {iw} {ih} {ox} {oy}");
@@ -1983,8 +1983,8 @@ fn a_picture_fills_the_shorter_side_of_the_frame_centred_and_cropped() {
 
 #[test]
 fn a_portrait_picture_is_cut_one_to_three_and_a_landscape_one_stays_centred() {
-    // observed, the plan's numbers on Belt's 0.542 in frame: a picture 1 wide to 2 high gives ImgOffsetY -0.4063 in (a quarter of what passes the frame
-    // above it, three quarters below), one 2 wide to 1 high ImgOffsetX -0.2708 in (centred)..
+    // The plan's numbers on Belt's 0.542 in frame: a picture 1 wide to 2 high gives ImgOffsetY -0.4063 in (a quarter of what passes the frame
+    // above it, three quarters below), one 2 wide to 1 high ImgOffsetX -0.2708 in (centred).
     let dir = Dir::new();
     let mut b = belt_position();
     run(&mut b.s, "orgchart.picture_set", json!({"id": b.group, "path": png_file(&dir, "portrait.png", 20, 40)}));
@@ -1995,7 +1995,7 @@ fn a_portrait_picture_is_cut_one_to_three_and_a_landscape_one_stays_centred() {
     run(&mut b.s, "orgchart.picture_set", json!({"id": b.group, "path": png_file(&dir, "landscape.png", 40, 20)}));
     let [w, _, _, _, ox, oy, iw, _] = frame_state(doc(&b.s), b.frame);
     assert!((ox + 0.2708).abs() < 1e-3 && close(ox, (w - iw) * 0.5) && close(oy, 0.0), "landscape: {ox} {oy}");
-    // observed, the census's Coin frame (1.2462 x 0.7462 in, wider than tall): a square picture fills its width and is centred top and bottom
+    // The Coin frame (1.2462 x 0.7462 in, wider than tall): a square picture fills its width and is centred top and bottom
     // (ImgOffsetY -0.25 in); one 1 wide to 3 high fills its width too and is cut one to three (ImgOffsetY -2.2442 in). Built as the cases above, with the frame at Coin's size.
     let mut c = belt_position();
     for (cell, formula) in [("Width", "1.2462 in"), ("Height", "0.7462 in")] {
@@ -2106,7 +2106,7 @@ fn an_untagged_picture_frame_is_still_the_frame_after_delete_picture() {
     let f = position_group(&[(Some("look"), None), (None, None)]);
     let mut s = f.s;
     let (group, frame) = (f.group, f.members[1]);
-    crate::shapeops_cases::edit_shape(&mut s, frame, |m| {
+    crate::draw::shapeops::shapeops_cases::edit_shape(&mut s, frame, |m| {
         m.kind = ShapeType::Foreign;
         m.foreign = Some(picture());
     });

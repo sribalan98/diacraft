@@ -1,3 +1,14 @@
+//! An end that LibreOffice glued to another connector.
+//!
+//! A `draw:connector` whose `draw:start-shape` or `draw:end-shape` names another `draw:connector` is glued to it by LibreOffice, which puts the end
+//! at the connector's own end or middle whatever the file says. The reference application never glues to the whole of a connector but to a
+//! connection point it adds, so the reader does the same: the end is **point glue to a row at the place the file draws the end** (the form: plain
+//! values in the target's frame, `DirX`, `DirY`, `Type` and `AutoGen` 0), in place of the whole-shape glue for a one-dimensional target.
+//! [`resolve`] finds both of a pair in pass 1, takes a standard point at the end's place, else adds a row (at most [`MOST_ROWS`] to a connector), and
+//! leaves the ends round a ring of connectors free. A connector with a `draw:transform` or `draw:glue-point` elements of its own is no target, and
+//! the ends of a connector with a transform are not converted: they are glued to the whole of the shape.
+
+use std::collections::{HashMap, HashSet};
 
 /// How near a place may be to a point and be at it: a millionth of an inch.
 const SAME: f64 = 1.0e-6;
@@ -64,6 +75,7 @@ struct Entered {
 
 /// A place in inches as the file gives it (y down).
 pub(crate) type At = (f64, f64);
+
 fn same(a: At, b: At) -> bool {
     (a.0 - b.0).abs() <= SAME && (a.1 - b.1).abs() <= SAME
 }
@@ -83,12 +95,24 @@ fn standard_row(seen: &Seen<'_>, at: At) -> Option<u32> {
     }
 }
 
+/// The glue of every end of `seen` that names a plain connector. `by_name` finds an element by the name an end gives, and `id_of` the model `ID` of
+/// an element that the page models.
+///
+/// The end keeps the place its `svg:x1` or `svg:x2` and `svg:y1` or `svg:y2` give, on the connector or off it. A connector read from a file has the
+/// four standard points of its frame (rows 0 to 3, which for its line are its begin (row 1), its middle (rows 0 and 2) and its end (row 3)): an
+/// end within [`SAME`] inch of one takes the first, and an end at the place of a row an earlier end added takes that row. Any other place adds a row,
+/// numbered from 4 in the order of the file, and no connector is given more than [`MOST_ROWS`]: an end past that is glued to the whole of the
+/// connector. Both of a pair are found here, in pass 1, so that the connector read first holds the row's number and the target, read before or after,
+/// holds the row. Ends that name each other round a ring of connectors would make cells that read each other: they are left free at the file's place,
+/// with a warning; the rings are the strongly connected parts of the connectors that name each other, found in one search that looks at each
+/// connector and each end once.
+#[expect(clippy::cast_possible_truncation, reason = "a finite coordinate's rounded value saturates at i64's range")]
 pub(crate) fn resolve<'t>(seen: &[Seen<'t>], by_name: &HashMap<&'t str, usize>, id_of: impl Fn(usize) -> Option<u32>) -> Onto {
     let mut out = Onto::default();
     if seen.is_empty() {
         return out;
     }
-    // Where each added row is, by the connector and the place to a millionth of an inch: one look finds an end's row, whatever the number of ends (a list searched for each end was quadratic).
+    // Where each added row is, by the connector and the place to a millionth of an inch: one look finds an end's row, whatever the number of ends (a list searched for each end would be quadratic).
     let mut placed: HashMap<(usize, i64, i64), usize> = HashMap::new();
     let plain: HashMap<usize, &Seen<'t>> = seen.iter().map(|s| (s.key, s)).collect();
     // Which connector each connector's ends hang on: the edges of the graph a loop is looked for in.
@@ -221,3 +245,5 @@ fn close(node: usize, edges: &HashMap<usize, Vec<usize>>, entered: &mut HashMap<
 }
 
 #[cfg(test)]
+#[path = "../../../../../unit-tests/crates/odg/src/read/elements/onto/tests.rs"]
+mod tests;

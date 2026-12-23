@@ -10,8 +10,8 @@ use std::sync::Arc;
 
 use diacraft_doc::{Cell, CellAddr, CellEdit, Document, Shape, SheetRef, Value};
 
-use super::build::{Graphic, Part, Stand, UNITS_PER_INCH, group, member, put, user_formula};
-use super::icon_set::row_cell;
+use crate::draw::data_graphic::build::{Graphic, Part, Stand, UNITS_PER_INCH, group, member, put, user_formula};
+use crate::draw::data_graphic::icon_set::row_cell;
 use crate::draw::decor::Ink;
 use crate::draw::{Problem, page_mut, units_per_inch, write_cells};
 use crate::stencil::number_text;
@@ -23,8 +23,7 @@ const MARGIN: f64 = 6.0;
 /// The `User` row of the group that holds the number of the icon shown, which its Display Icon row names.
 const SHOWN_ROW: &str = "Icon";
 /// The Shape Data row of a set that says which icon shows, as on the stencil's sets.
-pub(super) const DISPLAY_ROW: &str = "DisplayIcon";
-
+pub(in crate::draw::data_graphic) const DISPLAY_ROW: &str = "DisplayIcon";
 
 const GREEN: Colour = ("RGB(0,153,68)", "#009944");
 const YELLOW: Colour = ("RGB(240,196,0)", "#f0c400");
@@ -36,6 +35,7 @@ const DOWN: Figure = Figure::Outline(&[(0.05, 0.1), (0.95, 0.1), (0.5, 0.95)]);
 const SQUARE: Figure = Figure::Outline(&[(0.1, 0.1), (0.9, 0.1), (0.9, 0.9), (0.1, 0.9)]);
 const RECTANGLE: Figure = Figure::Outline(&[(0.02, 0.22), (0.98, 0.22), (0.98, 0.78), (0.02, 0.78)]);
 const DIAMOND: Figure = Figure::Outline(&[(0.5, 0.02), (0.98, 0.5), (0.5, 0.98), (0.02, 0.5)]);
+
 const STAR: Figure = Figure::Outline(&[
     (0.5, 0.05),
     (0.6176, 0.3682),
@@ -48,7 +48,9 @@ const STAR: Figure = Figure::Outline(&[
     (0.0435, 0.3817),
     (0.3824, 0.3682),
 ]);
+
 const TICK: Figure = Figure::Outline(&[(0.05, 0.55), (0.22, 0.38), (0.4, 0.56), (0.8, 0.12), (0.97, 0.29), (0.4, 0.9)]);
+
 const CROSS: Figure = Figure::Outline(&[
     (0.2, 0.05),
     (0.5, 0.35),
@@ -64,8 +66,6 @@ const CROSS: Figure = Figure::Outline(&[
     (0.05, 0.2),
 ]);
 
-/// A set drawn here: its name and its icons, the first shown by rule 1.
-pub(super) struct OwnSet {
 static SETS: [OwnSet; 4] = [
     OwnSet { style: "Icon set 1", icons: &[(RED, Figure::Circle), (GREEN, UP), (YELLOW, RECTANGLE)] },
     OwnSet { style: "Icon set 2", icons: &[(BLUE, UP), (RED, DOWN)] },
@@ -73,14 +73,14 @@ static SETS: [OwnSet; 4] = [
     OwnSet { style: "Icon set 4", icons: &[(RED, CROSS), (GREEN, TICK)] },
 ];
 
-/// The set drawn here that is called `style`.
-pub(super) fn find(style: &str) -> Option<&'static OwnSet> {
 /// What an icon draws: a circle, or a closed outline through points given as shares of the box from its left and top.
 enum Figure {
     Circle,
     Outline(&'static [(f64, f64)]),
 }
 
+/// A set drawn here: its name and its icons, the first shown by rule 1.
+pub(in crate::draw::data_graphic) struct OwnSet {
     pub style: &'static str,
     icons: &'static [(Colour, Figure)],
 }
@@ -122,14 +122,17 @@ fn icon_cell(number: usize) -> Cell {
     Cell::constant(Value::from_text(&number.to_string())).with_unit("STR")
 }
 
+/// The set drawn here that is called `style`.
+pub(in crate::draw::data_graphic) fn find(style: &str) -> Option<&'static OwnSet> {
     SETS.iter().find(|set| set.style == style)
 }
 
 /// The width and height of an icon in the drawing units of a page, `k` of them to a paper inch.
-pub(super) fn size(k: f64) -> (f64, f64) {
+pub(in crate::draw::data_graphic) fn size(k: f64) -> (f64, f64) {
     let side = SIDE / UNITS_PER_INCH * k;
     (side, side)
 }
+
 /// A page that holds icon `number` of the set `style` alone, in its middle: what a picture of the icon is made from. `None` for a set of the stencil, which the stencil draws, and for no
 /// set.
 pub fn own_icon_page(style: &str, number: usize) -> Option<Document> {
@@ -153,7 +156,5 @@ pub fn own_icon_page(style: &str, number: usize) -> Option<Document> {
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-}
+#[path = "../../../../../../unit-tests/crates/engine/src/draw/data_graphic/styles/own_sets/tests.rs"]
+mod tests;

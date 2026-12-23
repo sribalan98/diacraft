@@ -11,9 +11,9 @@ use diacraft_ui_egui::DiacraftApp;
 use diacraft_ui_egui::render_worker::bundled_drawer;
 use diacraft_ui_egui::work;
 
-use crate::editing::{edit_window, edit_window_on, key, type_text};
-use crate::fixture;
-use crate::stencils::{Textures, paint, save_png};
+use crate::edit::text::editing::{edit_window, edit_window_on, key, type_text};
+use crate::files::fixture;
+use crate::stencils::stencils::{Textures, paint, save_png};
 use crate::support::{Rest, TempDir, Window, click, elements_named, fast_window, fast_window_with, run_command};
 
 fn open(w: &mut Window) {
@@ -170,7 +170,7 @@ fn f2_on_the_page_edits_text_and_not_the_tree() {
     let mut w = ten_and_one();
     open_to_shapes(&mut w);
     pick(&mut w, "explorer.shape.1.1");
-    let at = crate::editing::at(&w, 9.0, 6.0);
+    let at = crate::edit::text::editing::at(&w, 9.0, 6.0);
     click(&mut w, at);
     w.rest();
     key(&mut w, Key::F2, Modifiers::NONE);
@@ -205,6 +205,17 @@ fn a_folder_and_a_built_in_style_keep_their_names_and_a_layer_is_renamed_on_its_
     let layer = |w: &mut Window, page: u32| w.state_mut().execute("layer.list", &json!({"page": page})).unwrap()["layers"][0]["name"].clone();
     assert_eq!(layer(&mut w, 1), "Kept");
     assert_eq!(layer(&mut w, 2), "Held");
+}
+
+/// `window.explorerRename` of a page, a shape or a layer the drawing does not have is refused, as of a style or a master.
+#[test]
+fn renaming_a_row_of_something_the_drawing_does_not_have_is_refused() {
+    let mut w = ten_and_one();
+    open(&mut w);
+    for (of, id) in [("master", 999), ("style", 999), ("page", 999), ("shape", 999), ("layer", 999)] {
+        let answer = w.state_mut().execute("window.explorerRename", &json!({"of": of, "id": id}));
+        assert!(answer.is_err_and(|e| e.to_string().contains("999")), "{of} 999 is not there");
+    }
 }
 
 /// F2 renames a page and a master too, and a refused name is told and changes nothing.

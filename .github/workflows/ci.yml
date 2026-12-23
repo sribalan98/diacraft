@@ -21,8 +21,8 @@ concurrency:
 jobs:
   gate:
     runs-on: ubuntu-26.04
-    # The build takes about 36 minutes, and the whole suite runs with no fail-fast.
-    timeout-minutes: 150
+    # The whole job took 130 minutes for 0.2.8 with a warm cache, and the suite runs with no fail-fast.
+    timeout-minutes: 210
     # What the shared gate sets. The CARGO_* and RUST* variables are part of the dependency cache's
     # key, so they are set here, before the cache step.
     env:
@@ -55,7 +55,7 @@ jobs:
           PACKAGES: >-
             pkg-config libxkbcommon-dev libwayland-dev libx11-dev libxcb1-dev libxcursor-dev
             libxrandr-dev libxi-dev libfontconfig1-dev libfreetype-dev mesa-vulkan-drivers
-            libgl1-mesa-dev
+            libgl1-mesa-dev poppler-utils fish
         run: |
           set -euo pipefail
           set -f
@@ -152,9 +152,6 @@ jobs:
       RUST_BACKTRACE: 1
       # The same release as the gate's, and the release workflow's: move all three together.
       RUST_VERSION: 1.100.1
-      # The print library's build script (winprint) builds a TLS stack for the host, and that includes aws-lc-sys, whose assembly on Windows needs NASM. The runner
-      # image has NASM; if it ever does not, this makes the crate use the objects it ships already assembled.
-      AWS_LC_SYS_PREBUILT_NASM: "1"
       # The release's installer is made with WiX: the same version and checksum as release.yml's (a test holds them equal).
       WIX_VERSION: 5.0.2
       WIX_SHA256: f30ef0c74e2a986126539c5780be93ac24e8136eaf723b1937b26272703ae173

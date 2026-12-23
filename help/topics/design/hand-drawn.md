@@ -7,7 +7,7 @@ site: no
 ---
 DiaCraft can draw lines and fills as if by hand. The switch acts on the whole drawing: every page, and the shapes you add later. The look is DiaCraft's own.
 
-A button for it is not available yet. Run the command from a program that drives DiaCraft: the command line, the control channel or the MCP server. For the sketch of single shapes, see [Shape effects](topic:shape-effects#sketch).
+The ribbon has no button for it. Run the command from a program that drives DiaCraft: the command line, the control channel or the MCP server. For the sketch of single shapes, see [Shape effects](topic:shape-effects#sketch).
 
 ## With a command
 
@@ -21,4 +21,6 @@ With `true` it can also take these values:
 
 ## What keeps its own setting
 
-The command changes the styles of the drawing, not its shapes. A shape whose sketch is set on the shape itself, or on its master, keeps it, and the status bar says how many shapes do. The shapes of a page background stay plain.
+The command changes the styles of the drawing, not its shapes. A shape whose sketch is set on the shape itself, or on its master, keeps it, and the status bar says how many shapes do.
+
+The shapes of a page background are drawn by hand too. The sheet that fills the page stays straight, so it still covers the page to its edges, and [Sketch Paper](topic:page-backgrounds-and-borders) keeps its own look. In a drawing of an earlier version, apply the design again to have its background drawn by hand too.

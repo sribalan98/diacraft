@@ -1,16 +1,21 @@
-//! What the check of a save that put paragraphs in, took them out or made lists costs: the package made is read again through the reader, once,
-//! to count the paragraphs of the shapes whose paragraphs changed, and not when only the characters of a paragraph changed; and a text that holds many lists, or
-//! many items put in one list, costs in proportion to them, at n and 4n.
+//! What it costs to check a save that put paragraphs in, took them out or made lists. The package made is read again through the reader, once, to count
+//! the paragraphs of the shapes whose paragraphs changed, and not when only the characters of a paragraph changed. A text that holds many lists, or many
+//! items put in one list, costs in proportion to them, at n and 4n.
 
 use diacraft_doc::TextPart;
 use diacraft_odg::{OriginalPackage, WriteOptions, WriteWork, write_counted};
 
-use crate::drawing::Drawing;
-use crate::write_core::{Open, open};
-use crate::write_lists::bullet_row;
-use crate::write_runs::{chars, set_parts, set_row, shape};
+use crate::support::drawing::Drawing;
+use crate::write::plan::write_core::{Open, open};
+use crate::write::text::write_lists::bullet_row;
+use crate::write::text::write_runs::{chars, set_parts, set_row, shape};
 
 const STYLES: &str = r#"<style:style style:name="P1" style:family="paragraph"/><text:list-style style:name="N1"><text:list-level-style-number text:level="1" style:num-format="1"/></text:list-style>"#;
+
+struct WorkOf {
+    work: WriteWork,
+    size: usize,
+}
 
 fn drawing_of(inner: &str) -> Drawing {
     Drawing::a4().auto(STYLES).page(&shape("x", "1cm", inner))
@@ -64,11 +69,6 @@ fn many_bulleted(n: usize, rows: bool) -> WorkOf {
     WorkOf { work, size }
 }
 
-struct WorkOf {
-    work: WriteWork,
-    size: usize,
-}
-
 fn linear(what: &str, small: u64, large: u64) {
     assert!(small > 0, "{what}: nothing counted");
     assert!(large <= small * 9 / 2 + 2_000, "{what}: {small} then {large} for 4 times the work");
@@ -99,8 +99,7 @@ fn n_and_4n_bulleted_paragraphs_are_written_in_linear_work() {
     }
 }
 
-/// The characters of a paragraph put in are copied once more into the element made, and charged: four times the characters cost four times the bytes copied
-/// (the review).
+/// The characters of a paragraph put in are copied once more into the element made, and charged: four times the characters cost four times the bytes copied.
 #[test]
 fn the_characters_of_an_inserted_paragraph_are_charged_as_copied() {
     let copied = |length: usize| {
@@ -113,27 +112,27 @@ fn the_characters_of_an_inserted_paragraph_are_charged_as_copied() {
     assert!(large - small >= 3 * 30_000, "{small} then {large} bytes copied for 10,000 then 40,000 characters");
 }
 
-/// Each marker the save writes is four attributes, charged: a file that holds the markers of the ends it names has four attributes fewer for each (the review of
+/// Each marker the save writes is four attributes, charged: a file that holds the markers of the ends it names has four attributes fewer for each.
 #[test]
 fn each_marker_written_is_four_attributes_charged() {
     use diacraft_doc::{Cell, CellName, Value};
     let connector_with = |o: &mut Open, numbers: &[f64]| {
         let id = o.index.next_id(0).unwrap();
-        let mut c = crate::write_new::connector(id, (1.0, 10.0, 8.0, 12.0));
+        let mut c = crate::write::shapes::write_new::connector(id, (1.0, 10.0, 8.0, 12.0));
         for (k, n) in numbers.iter().enumerate() {
             let (arrow, size) = if k == 0 { ("EndArrow", "EndArrowSize") } else { ("BeginArrow", "BeginArrowSize") };
             for (cell, v) in [(arrow, *n), (size, 2.0)] {
                 std::sync::Arc::make_mut(&mut c.sheet).cells.insert(CellName::new(cell), Cell::constant(Value::from_number(v).unwrap()));
             }
         }
-        crate::write_new::push_shape(&mut o.doc, c);
+        crate::write::shapes::write_new::push_shape(&mut o.doc, c);
     };
     let marker = |n: u32, d: &str| {
         format!(r#"<draw:marker draw:name="DiaCraft_20_end_20_{n}" draw:display-name="DiaCraft end {n}" svg:viewBox="0 0 10 10" svg:d="{d}"/>"#)
     };
     let attributes = |held: bool| {
         let held_markers = if held { format!("{}{}", marker(4, "M 0 0"), marker(10, "M 0 0")) } else { String::new() };
-        let mut o = open(&Drawing::a4().common(&held_markers).page(&crate::write_core::custom("s1", "1cm")));
+        let mut o = open(&Drawing::a4().common(&held_markers).page(&crate::write::plan::write_core::custom("s1", "1cm")));
         connector_with(&mut o, &[4.0, 10.0]);
         counted(&o).0.attributes_written
     };
@@ -142,14 +141,13 @@ fn each_marker_written_is_four_attributes_charged() {
 
 /// A new face whose family is not the file's but whose name is: the file holds `n` faces named `F`, `F 2` to `F n` (of other families), and a run asks for the
 /// family `F`: the face is named `F` and the next number, found by one look in an index of the names for each number tried, each a step. The steps follow `n`, at
-/// least one for each name that is taken and at most a few times that (a look through the faces for each number tried was quadratic and charged nothing: the
-/// review's security finding).
+/// least one for each name that is taken and at most a few times that (a look through the faces for each number tried would be quadratic and charged nothing).
 fn faces_named_alike(n: usize) -> (WriteWork, usize) {
     let o = taken_names(n);
     let mut work = WriteWork::default();
     let saved = write_counted(&o.doc, Some(&OriginalPackage { bytes: &o.bytes, index: &o.index }), &WriteOptions::default(), &mut work)
         .unwrap_or_else(|e| panic!("{e}"));
-    let after = crate::write_core::part(&saved.bytes, "content.xml");
+    let after = crate::write::plan::write_core::part(&saved.bytes, "content.xml");
     assert!(after.contains(&format!("style:name=\"F {}\" svg:font-family=\"'F'\"", n + 1)), "the face is named after the last number the file has");
     (work, n)
 }
@@ -164,9 +162,9 @@ fn taken_names(n: usize) -> Open {
     }
     d.fonts = fonts;
     let mut o = open(&d);
-    let id = crate::write_runs::id_of(&o.doc);
+    let id = crate::write::text::write_runs::id_of(&o.doc);
     {
-        let sheet = std::sync::Arc::make_mut(&mut crate::write_core::shape_mut(&mut o.doc, 0, id).sheet);
+        let sheet = std::sync::Arc::make_mut(&mut crate::write::plan::write_core::shape_mut(&mut o.doc, 0, id).sheet);
         let mut section = Section::new("Character", None);
         let mut row = Row { ix: Some(1), ..Row::default() };
         row.cells.insert(CellName::new("Font"), Cell::constant(Value::from_text("F")));
@@ -230,15 +228,14 @@ fn a_new_list_style_beside_many_held_names_is_found_in_linear_time() {
         let mut o = open(&drawing_of(&format!("<text:p>zero{marks}</text:p>")));
         set_row(&mut o, "Paragraph", 1, &[("Bullet", 1.0)]);
         set_parts(&mut o, vec![chars("zero\n"), TextPart::Pp(1), chars("item")]);
-        let started = std::time::Instant::now();
-        let (work, _) = counted(&o);
-        (started.elapsed(), work)
+        counted(&o).0
     };
-    let ((small_time, small), (large_time, large)) = (run(20_000), run(80_000));
+    let (small, large) = (run(20_000), run(80_000));
     assert!(large.steps_used() + large.order_steps <= (small.steps_used() + small.order_steps) * 9 / 2 + 2_000);
-    assert!(
-        large_time < std::time::Duration::from_secs(10) && large_time < small_time * 40 + std::time::Duration::from_millis(500),
-        "{small_time:?} then {large_time:?}"
+    eprintln!(
+        "a new list style beside 20,000 and 80,000 held names: {} then {} steps",
+        small.steps_used() + small.order_steps,
+        large.steps_used() + large.order_steps
     );
 }
 

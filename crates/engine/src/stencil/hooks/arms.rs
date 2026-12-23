@@ -12,14 +12,6 @@ const ARMS: [(&str, usize); 5] = [
     ("network-locations-3d.cloud", 8),
 ];
 
-/// The arm table of the hooks, for the tests that compare it with the family's facts.
-#[cfg(test)]
-pub(super) fn table() -> &'static [(&'static str, usize)] {
-#[cfg(test)]
-pub(super) fn table_bytes() -> usize {
-    size_of_val(&ARMS) + ARMS.iter().map(|(id, _)| id.len()).sum::<usize>()
-}
-
 /// The number of the arm the row `row` (`Row_1` and on) is, if it is one of the master's arms.
 fn arm_of(master: &str, row: &str) -> Option<usize> {
     let count = ARMS.iter().find(|(id, _)| *id == master)?.1;
@@ -86,6 +78,5 @@ pub(super) fn arm_writes(master: &str, doc: &diacraft_doc::Document, page: u32, 
 }
 
 #[cfg(test)]
-mod tests {
-    use super::inside;
-}
+#[path = "../../../../../unit-tests/crates/engine/src/stencil/hooks/arms/tests.rs"]
+pub(super) mod tests;

@@ -1,3 +1,12 @@
+//! The catalogue's data held against: the keys, the identities, the units of a page and what a master of each size holds.
+
+use std::collections::HashSet;
+
+use super::catalog_of;
+use crate::stencil::flowchart::FLOW_ACTIONS;
+use crate::stencil::{self, MasterSpec, find_master};
+
+pub(super) fn decision() -> &'static MasterSpec {
     find_master("decision").unwrap()
 }
 
@@ -6,6 +15,11 @@ fn process_and_decision_alone_have_two_sizes_and_the_extras_hold_no_data() {
     // The sizes of Process and Decision are observed in both unit files; every other master's US size is not known.
     // The General batch's variants are its own (the next test), and so are the Business visual stencils' (its SV2 test)
     // and the Network batch's (its family's tests).
+    let general: std::collections::BTreeSet<&str> = stencil::family_general::fixtures::own_ids()
+        .chain(stencil::family_business_visual::fixtures::own_ids())
+        .chain(stencil::family_network::fixtures::own_ids())
+        // The legend's parts have their two sizes (held by its family's tests).
+        .chain(stencil::family_galleries::fixtures::own_ids())
         .collect();
     // The five Process Improvement masters take the US size of their order table (held by its own tests), and the Building Plan masters with a
     // US size of a sample or the scale table hold it (held by its own tests), and so do the site and map masters the scale table measures
@@ -16,12 +30,17 @@ fn process_and_decision_alone_have_two_sizes_and_the_extras_hold_no_data() {
             m.has_unit_sizes()
                 && !general.contains(m.id)
                 && !m.id.starts_with("process-improvement.")
+                && !stencil::family_maps_building::fixtures::owns(m.id)
+                && !stencil::family_maps_site::fixtures::owns(m.id)
+                && !stencil::family_maps_services::fixtures::owns(m.id)
                 && !m.id.starts_with("orgchart")
         })
         // The engineering masters whose US size the part and assembly pages or the sample census record (held by its own tests).
+        .filter(|m| !stencil::family_engineering_process::fixtures::has_us_size(m.id))
         // The electrical masters take the US size their census copies give (held by its own tests).
         .filter(|m| !m.id.starts_with("ee-"))
         // The Drawing Aids masters with a census US size and the engineering Room measure of the US templates (held by its own tests).
+        .filter(|m| !stencil::family_drawing_aids::fixtures::owns(m.id))
         // The Raised Bed has a starting size of each unit system (held by its family's tests).
         .filter(|m| !m.id.starts_with("garden-planning."))
         // UML Class's Class takes the US size read on a US page (held by the drop size table).
@@ -39,6 +58,8 @@ fn the_decision_has_its_variants_and_a_master_without_a_second_reading_is_given_
     assert!(decision().has_unit_sizes());
     // The General batch's variants are exactly its masters whose specs record a US size; a metric reading alone makes none: the Pentagon.
     let variants: std::collections::BTreeSet<&str> =
+        stencil::family_general::fixtures::own_ids().filter(|id| find_master(id).unwrap().has_unit_sizes()).collect();
+    assert_eq!(variants, stencil::family_general::fixtures::us_evidence(), "no master is given invented data");
     assert!(!find_master("pentagon").unwrap().has_unit_sizes());
     // (Process carries its specification's Shape Data; the extras that hold none are checked above.)
 }
@@ -73,6 +94,8 @@ fn what_nobody_knows_is_said_and_not_made_up() {
     assert_eq!(catalog.layers, ["Flowchart"]);
 }
 
+/// Before 1.0.0 no version of DiaCraft owes another compatibility: a drawing's master under an identity that only an older version wrote is no master
+/// of DiaCraft's.
 #[test]
 fn a_master_under_an_identity_only_an_older_build_wrote_is_foreign() {
     for (old, what) in [
@@ -88,4 +111,3 @@ fn a_master_under_an_identity_only_an_older_build_wrote_is_foreign() {
         assert!(stencil::builtin_of_master(&master).is_none(), "{what}");
     }
 }
-

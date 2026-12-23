@@ -6,6 +6,7 @@ license.workspace = true
 rust-version.workspace = true
 description = "DiaCraft PDF export: a page of a document written as a vector PDF (craft-pdf, Krilla), with text as text in embedded font subsets where the face allows"
 publish = false
+autotests = false
 
 [lints]
 workspace = true
@@ -25,6 +26,11 @@ web-time = { workspace = true }
 [dev-dependencies]
 diacraft-fonts = { workspace = true, features = ["test-support"] }
 diacraft-testkit = { workspace = true }
+diacraft-testkit-base = { workspace = true }
 png = { workspace = true }
 # Reads the PDF back in the tests, with the shared reader and interpreter (patched in the root manifest): it knows nothing of the writer.
 craft-pdf = { workspace = true, features = ["write", "interpret"] }
+
+[[test]]
+name = "it"
+path = "../../integration-tests/crates/pdf/it/main.rs"

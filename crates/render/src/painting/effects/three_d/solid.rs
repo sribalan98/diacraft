@@ -1,3 +1,13 @@
+//! A solid made ready to draw.
+
+use diacraft_color::Rgba;
+use kurbo::{Affine, BezPath};
+
+use crate::painting::effects::Silhouette;
+use crate::painting::effects::bevel::Shading;
+
+use super::{Face, Homography, Role};
+
 /// A solid made ready to draw.
 pub(crate) struct Solid {
     /// Back to front.
@@ -22,6 +32,7 @@ pub(crate) struct Solid {
     /// The colour and size of the band round the outline, and its path (the solid's outline made one): drawn behind the faces.
     pub contour: Option<(Rgba, f64, BezPath)>,
     /// The colour and size asked for, until the outline is made one.
+    pub(super) contour_look: Option<(Rgba, f64)>,
 }
 
 impl Solid {
@@ -30,4 +41,3 @@ impl Solid {
         self.faces.iter().any(|f| matches!(f.role, Role::Cap(_))) && self.front.determinant().abs() > 1.0e-6
     }
 }
-

@@ -172,13 +172,8 @@ impl<'a, 'r> Shaping<'a, 'r> {
     }
 
     /// The entry for a face by name, in the regular weight and slant: for a bullet's mark.
-    pub fn entry_for(&mut self, name: &'r str) -> usize {
+    pub(crate) fn entry_for(&mut self, name: &'r str) -> usize {
         self.entry(name, false, false)
-    }
-
-    /// The entry for a face found some other way.
-    pub fn entry_for_face(&mut self, face: Face) -> usize {
-        self.covering_entry(face, false, false)
     }
 
     /// Does the entry's face draw every character of `chars`, spaces, controls and joiners aside ([`Face::draws`])? A face that has a
@@ -220,7 +215,7 @@ impl<'a, 'r> Shaping<'a, 'r> {
 
     /// A face found by searching the whole database for one that has all of a cluster's glyphs. What was found, or that nothing was, is
     /// remembered for the layout, so a letter repeated costs one search and uses up one of the layout's searches, not one a time.
-    fn covering_face(&mut self, chars: &[char], bold: bool, italic: bool) -> Option<usize> {
+    pub(crate) fn covering_face(&mut self, chars: &[char], bold: bool, italic: bool) -> Option<usize> {
         let key = (chars.iter().copied().filter(|c| !is_ignorable(*c)).collect::<Vec<char>>(), bold, italic);
         if let Some(found) = self.cover_memo.get(&key) {
             return *found;
@@ -384,6 +379,7 @@ fn shapeable(c: &Cluster) -> bool {
 }
 
 /// Shape the stretch of clusters `range` in one face, or measure it from the cmap if the budget of shaper calls is spent.
+#[expect(clippy::cast_possible_truncation, reason = "a glyph's advance in font units saturates at i32's range")]
 fn shape_item(sh: &mut Shaping<'_, '_>, shaped: &mut Shaped, cells: &[Cell], range: Range<usize>, script: Option<ScriptTag>, lang: &str) {
     let Some(first) = shaped.clusters.get(range.start) else { return };
     let (face_idx, level) = (first.face, first.level);

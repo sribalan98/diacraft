@@ -9,12 +9,12 @@ use std::time::{Duration, Instant};
 use diacraft_mcp::{Backend, ConnectError, DEFAULT_ADDR};
 use serde_json::{Value, json};
 
-use crate::args::{self, Action, Mode};
-use crate::{mcp_on, open_backend};
+use crate::args::{self, Action, ConvertArgs, ConvertTo, ExportArgs, Format, Mode};
+use crate::{mcp_on::mcp_on, open_backend};
+
 /// One `command_run file.new` as a client sends it.
 const FILE_NEW: &[u8] =
     b"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"command_run\",\"arguments\":{\"id\":\"file.new\"}}}\n";
-
 
 /// A fake app on a free port that says it is `app` and records the methods it is asked, in order.
 fn fake_app(app: &'static str) -> (String, Arc<Mutex<Vec<String>>>) {
@@ -437,7 +437,7 @@ fn mcp_reads_the_faces_only_for_a_session_of_its_own() {
     crate::measure::set_measure_fonts(None);
 }
 
-/// `roundtrip --via diacraft` and `--edit KIND`: the one format a file can visit, the five salted edits of plan ruling NP13, and the mistakes that are refused.
+/// `roundtrip --via diacraft` and `--edit KIND`: the one format a file can visit, the five salted edits, and the mistakes that are refused.
 #[test]
 fn roundtrip_takes_via_and_the_salted_edits_and_nothing_else() {
     use args::{EditKind, RoundtripArgs, Via};
@@ -556,7 +556,7 @@ fn compare_takes_results_only_with_changes_and_a_csv_name() {
     }
 }
 
-/// The help of `convert` lists every type it writes, the six VSDX types under their product's name (owner, 2026-11-23: the file-type labels and the help
+/// The help of `convert` lists every type it writes, the six VSDX types under their product's name (the file-type labels and the help
 /// where it names the types), and says each type once.
 #[test]
 fn the_convert_help_names_every_type_it_writes_and_the_vsdx_types_by_their_product() {
@@ -584,80 +584,60 @@ fn the_convert_help_names_every_type_it_writes_and_the_vsdx_types_by_their_produ
 /// `convert` takes a drawing and an output whose extension says what to write: a drawing type (any case) or a picture type, and the options of a picture only for a picture.
 #[test]
 fn convert_takes_a_drawing_and_an_output_whose_extension_says_the_type_and_the_options_that_suit_it() {
-    use args::{ConvertArgs, ConvertTo, ExportArgs, Format};
-    let drawing = |out: &str, extension: &'static str| {
-        Action::Convert(ConvertArgs {
-            file: "d.vsdx".to_owned(),
-            out: out.to_owned(),
-            to: ConvertTo::Drawing(extension),
-            drop_macros: false,
-            drop_objects: false,
-            compressed: false,
-        })
-    };
+    convert_drawing_types();
+    convert_picture_formats_and_options();
+    convert_save_across_options();
+    convert_refused_lines();
+    convert_compressed();
+    convert_drawing_type_fonts();
+}
+
+fn convert_action(file: &str, out: &str, to: ConvertTo, drop_macros: bool, drop_objects: bool, compressed: bool) -> Action {
+    Action::Convert(ConvertArgs { file: file.to_owned(), out: out.to_owned(), to, drop_macros, drop_objects, compressed })
+}
+
+fn export_args(out: &str, format: Format) -> ExportArgs {
+    ExportArgs { file: "d.vsdx".to_owned(), page: None, out: out.to_owned(), format, dpi: None, outlines: false, transparent: false }
+}
+
+fn convert_drawing_types() {
+    let drawing = |out: &str, extension: &'static str| convert_action("d.vsdx", out, ConvertTo::Drawing(extension), false, false, false);
     assert_eq!(parse(&["convert", "d.vsdx", "--out", "a.diacraft"]), Ok(drawing("a.diacraft", "diacraft")));
     assert_eq!(parse(&["convert", "--out=B.VSDM", "d.vsdx"]), Ok(drawing("B.VSDM", "vsdm")));
     for extension in crate::convert::drawing_types() {
         let out = format!("x.{}", extension.to_ascii_uppercase());
         assert_eq!(parse(&["convert", "d.vsdx", "--out", &out]), Ok(drawing(&out, extension)), "{extension}");
     }
-    let picture = |out: &str, format: Format| ExportArgs {
-        file: "d.vsdx".to_owned(),
-        page: None,
-        out: out.to_owned(),
-        format,
-        dpi: None,
-        outlines: false,
-        transparent: false,
-    };
-    assert_eq!(
-        parse(&["convert", "d.vsdx", "--out", "p.svg"]),
-        Ok(Action::Convert(ConvertArgs {
-            file: "d.vsdx".to_owned(),
-            out: "p.svg".to_owned(),
-            to: ConvertTo::Picture(picture("p.svg", Format::Svg)),
-            drop_macros: false,
-            drop_objects: false,
-            compressed: false,
-        }))
-    );
+}
+
+fn convert_picture_formats_and_options() {
+    let plain = |out: &str, to: ConvertTo| convert_action("d.vsdx", out, to, false, false, false);
+    assert_eq!(parse(&["convert", "d.vsdx", "--out", "p.svg"]), Ok(plain("p.svg", ConvertTo::Picture(export_args("p.svg", Format::Svg)))));
     assert_eq!(
         parse(&["convert", "d.vsdx", "--out", "p.PNG", "--page", "3", "--dpi", "150.5", "--transparent"]),
-        Ok(Action::Convert(ConvertArgs {
-            file: "d.vsdx".to_owned(),
-            out: "p.PNG".to_owned(),
-            to: ConvertTo::Picture(ExportArgs { page: Some(3), dpi: Some(150.5), transparent: true, ..picture("p.PNG", Format::Png) }),
-            drop_macros: false,
-            drop_objects: false,
-            compressed: false,
-        }))
+        Ok(plain(
+            "p.PNG",
+            ConvertTo::Picture(ExportArgs { page: Some(3), dpi: Some(150.5), transparent: true, ..export_args("p.PNG", Format::Png) })
+        ))
     );
     let fonts = parse_fonts(&["convert", "d.vsdx", "--out", "p.pdf", "--text", "outlines", "--bundled-fonts"]).unwrap();
     assert_eq!(fonts.fonts, args::FontChoice::Bundled);
     assert!(matches!(fonts.action, Action::Convert(ConvertArgs { to: ConvertTo::Picture(ExportArgs { outlines: true, .. }), .. })));
+}
+
+fn convert_save_across_options() {
     // The options of a save across: for a drawing type only, each once.
     assert_eq!(
         parse(&["convert", "d.vsdx", "--out", "a.odg", "--drop-macros", "--drop-objects"]),
-        Ok(Action::Convert(ConvertArgs {
-            file: "d.vsdx".to_owned(),
-            out: "a.odg".to_owned(),
-            to: ConvertTo::Drawing("odg"),
-            drop_macros: true,
-            drop_objects: true,
-            compressed: false,
-        }))
+        Ok(convert_action("d.vsdx", "a.odg", ConvertTo::Drawing("odg"), true, true, false))
     );
     assert_eq!(
         parse(&["convert", "d.odg", "--drop-objects", "--out", "a.vsdm"]),
-        Ok(Action::Convert(ConvertArgs {
-            file: "d.odg".to_owned(),
-            out: "a.vsdm".to_owned(),
-            to: ConvertTo::Drawing("vsdm"),
-            drop_macros: false,
-            drop_objects: true,
-            compressed: false,
-        }))
+        Ok(convert_action("d.odg", "a.vsdm", ConvertTo::Drawing("vsdm"), false, true, false))
     );
+}
+
+fn convert_refused_lines() {
     for bad in [
         &["convert", "d.vsdx", "--out", "a.odg", "--drop-macros", "--drop-macros"][..],
         &["convert", "d.vsdx", "--out", "a.odg", "--drop-objects", "--drop-objects"],
@@ -694,6 +674,9 @@ fn convert_takes_a_drawing_and_an_output_whose_extension_says_the_type_and_the_o
     ] {
         assert!(parse(bad).is_err(), "{bad:?} should be refused");
     }
+}
+
+fn convert_compressed() {
     // `--compressed` is a draw.io file's: `.drawio` and `.dio`, in any case, once, and a mistake for any other type.
     for (out, extension) in [("a.drawio", "drawio"), ("A.DIO", "dio")] {
         let Ok(Action::Convert(asked)) = parse(&["convert", "d.vsdx", "--out", out, "--compressed"]) else { panic!("{out}") };
@@ -709,6 +692,9 @@ fn convert_takes_a_drawing_and_an_output_whose_extension_says_the_type_and_the_o
     ] {
         assert!(parse(bad).is_err(), "{bad:?} should be refused");
     }
+}
+
+fn convert_drawing_type_fonts() {
     // A drawing type reads no faces: the machine's are the default, and the option is refused above.
     assert_eq!(parse_fonts(&["convert", "d.vsdx", "--out", "a.vsdx"]).unwrap().fonts, args::FontChoice::System);
 }
@@ -817,6 +803,20 @@ fn the_default_mode_with_roots_does_not_go_on_in_an_app_it_cannot_keep() {
     assert!(replies.contains("automation path rejected"), "{replies}");
     assert!(!outside.exists(), "nothing was written outside the roots");
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The server is all automation: with no roots at all, a network or device path is refused in a session of this process, in words.
+#[test]
+fn the_mcp_server_refuses_a_network_path_with_no_roots() {
+    let open = format!(
+        "{}\n",
+        json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "command_run", "arguments": {"id": "file.open", "params": {"path": "//192.0.2.1/share/a.diacraft"}}}})
+    );
+    let mut output = Vec::new();
+    let ended = mcp_on(Mode::Headless, &nothing_listens(), args::FontChoice::Bundled, open.as_bytes(), &mut output);
+    assert!(ended.is_ok());
+    let replies = String::from_utf8(output).expect("UTF-8");
+    assert!(replies.contains("a network share or a device path"), "{replies}");
 }
 
 /// `completions` takes one shell, in lower case, and the program the script is for; `man` a page, or the list of them.
@@ -1086,7 +1086,7 @@ mod hostile_lines {
     }
 
     proptest! {
-        #![proptest_config(ProptestConfig::with_cases(3000))]
+        #![proptest_config(ProptestConfig { cases: 3000, failure_persistence: Some(Box::new(proptest::test_runner::FileFailurePersistence::WithSource("proptest-regressions"))), ..ProptestConfig::default() })]
 
         #[test]
         fn no_line_of_words_is_an_internal_error_and_each_is_read_the_same_twice(line in prop::collection::vec(word(), 0..12)) {

@@ -9,8 +9,6 @@ use super::loop_sides;
 use crate::draw::{Beside, EndGlue, ImportedEnd};
 use crate::stencil::{length, length_formula, plain, row, share};
 
-type P = (f64, f64);
-
 /// The four connection points every node has, as shares of its box with the way out of it: the middles of the top, the left, the bottom and the right side. Their rows are 0 to 3.
 pub(crate) const SIDES: [(P, P); 4] = [((0.5, 1.0), (0.0, 1.0)), ((0.0, 0.5), (-1.0, 0.0)), ((0.5, 0.0), (0.0, -1.0)), ((1.0, 0.5), (1.0, 0.0))];
 
@@ -21,11 +19,14 @@ pub(crate) struct Place {
     pub(crate) size: P,
 }
 
+type P = (f64, f64);
+
 /// What an end is glued to: the shape, and the connection point of it.
 pub(crate) type Spot = (u32, Option<u32>);
 
 /// The connectors between the same two ends, by those ends.
 pub(crate) type Bundles = std::collections::BTreeMap<[Spot; 2], Vec<Beside>>;
+
 impl Place {
     /// The point of the page at `share` of the box.
     pub(crate) fn at(&self, share: P) -> P {
@@ -51,6 +52,12 @@ pub(crate) fn facing(begin: &Place, end: &Place, is_loop: bool) -> (P, P) {
 }
 
 /// The centres of boxes of `sizes` in a grid that is read as a page is, with the space `gaps` between them: where a graph stands before it is laid out.
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_precision_loss,
+    reason = "a graph holds at most MAX_NODES nodes, exact in f64, and its grid's column count is clamped to at least one and fits usize"
+)]
 pub(crate) fn grid(sizes: &[P], gaps: P) -> Vec<P> {
     let largest = sizes.iter().fold((0.0_f64, 0.0_f64), |most, size| (most.0.max(size.0), most.1.max(size.1)));
     let pitch = (largest.0 + gaps.0, largest.1 + gaps.1);
@@ -129,4 +136,3 @@ pub(crate) fn between(ends: [ImportedEnd; 2]) -> [Spot; 2] {
     spots.sort_unstable();
     spots
 }
-

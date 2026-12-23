@@ -6,16 +6,25 @@
 //!
 //! A record type outside is not guessed at: a record the crate has no reading for would draw wrongly, and R5 exists for it.
 
+mod cursor;
+mod gradient;
+mod state;
+mod stroke;
+
+use cursor::Cursor;
+use state::State;
+use stroke::stroke_of;
+
 use std::rc::Rc;
 use std::sync::Arc;
 
 use crate::bytes::{Bytes, decode_utf16};
 use crate::canvas::Canvas;
 use crate::clip::{self, Clip, ClipError, Mode};
-use crate::dib;
 use crate::geom::{self, Op, P};
 use crate::limits::{
-    MAX_BITMAP_PIXELS, MAX_BITMAP_SIDE, MAX_CLIP_POINTS, MAX_NESTING, MAX_PLUS_OBJECT_BYTES, MAX_PLUS_OBJECTS, MAX_REGION_DEPTH, MAX_SAVE_DEPTH,
+    Budget, MAX_BITMAP_PIXELS, MAX_BITMAP_SIDE, MAX_CLIP_POINTS, MAX_NESTING, MAX_PLUS_OBJECT_BYTES, MAX_PLUS_OBJECTS, MAX_REGION_DEPTH,
+    MAX_SAVE_DEPTH,
 };
 use crate::model::{
     BitmapItem, Cap, Detail, Drawn, Fill, Font, HAlign, Image, Join, LinearPaint, Paint, PathItem, Placement, RadialPaint, Stroke, TextItem, VAlign,
@@ -23,23 +32,11 @@ use crate::model::{
 use crate::nest;
 use crate::xf::Xf;
 
-const IDENTITY_STATE: fn() -> State = || State { world: Xf::IDENTITY, unit: 2, scale: 1.0, clip: clip::unbounded() };
-
 /// What playing the EMF+ records came to.
 pub(crate) enum PlusOutcome {
     Fine,
     /// A record or an object could not be played; the words say which.
     Unplayable(String),
-}
-
-/// A graphics state: what Save and Restore keep.
-#[derive(Clone)]
-struct State {
-    world: Xf,
-    /// The page unit (`UnitType`) and the page scale.
-    unit: u8,
-    scale: f64,
-    clip: Clip,
 }
 
 /// A brush.
@@ -50,12 +47,15 @@ enum Brush {
         rect: [f64; 4],
         stops: Arc<[(f64, [u8; 4])]>,
         transform: Xf,
+        /// Part of what the brush asks for is not drawn.
+        left_out: bool,
     },
     Path {
         center: P,
         radii: P,
         stops: Arc<[(f64, [u8; 4])]>,
         transform: Xf,
+        left_out: bool,
     },
     /// A brush of a kind this crate does not play (hatch, texture).
     Other,
@@ -63,10 +63,13 @@ enum Brush {
 
 #[derive(Clone)]
 struct Pen {
-    /// In world units.
     width: f64,
+    /// The unit of the width (`UnitType`).
+    unit: u32,
     brush: Brush,
     cap: Cap,
+    /// A round dash cap (`DashedLineCapType` 2, or 3, a triangle, read as round); flat otherwise, whatever the line's ends are.
+    round_dashes: bool,
     join: Join,
     miter: f64,
     /// Dashes in widths of the pen: on, off, on...
@@ -105,6 +108,8 @@ enum Object {
 
 struct FontObject {
     em: f64,
+    /// The unit of the em (`UnitType`).
+    unit: u32,
     style: u32,
     family: Arc<str>,
 }
@@ -128,6 +133,12 @@ pub(crate) struct Plus {
     objects: Vec<Option<Object>>,
     partial: Option<Partial>,
     failed: Option<String>,
+    /// The picture has said that a gradient is drawn without a part of it.
+    told: bool,
+}
+
+trait RectF {
+    fn rect_f(&self, at: usize) -> Option<[f64; 4]>;
 }
 
 /// Where the reading of a region has got to, and what the tree it makes costs to evaluate.
@@ -159,12 +170,11 @@ struct RawLayout {
 /// Colour stops: an offset and a colour each.
 type Stops = Arc<[(f64, [u8; 4])]>;
 
-
 impl Plus {
     pub fn new(depth: u32, dual: bool, origin: P) -> Plus {
         let mut objects = Vec::new();
         objects.resize_with(MAX_PLUS_OBJECTS, || None);
-        Plus { depth, dual, origin, dpi: [96.0, 96.0], state: IDENTITY_STATE(), saved: Vec::new(), objects, partial: None, failed: None }
+        Plus { depth, dual, origin, dpi: [96.0, 96.0], state: State::start(), saved: Vec::new(), objects, partial: None, failed: None, told: false }
     }
 
     pub fn outcome(&self) -> PlusOutcome {
@@ -232,21 +242,9 @@ impl Plus {
 
     // ---- transforms ----
 
-    /// A page unit as device pixels: pixels are the unit of the records, and the others use the header's logical resolution.
-    fn unit_pixels(&self, unit: u8) -> P {
-        match unit {
-            3 => [self.dpi[0] / 72.0, self.dpi[1] / 72.0],
-            4 => self.dpi,
-            5 => [self.dpi[0] / 300.0, self.dpi[1] / 300.0],
-            6 => [self.dpi[0] / 25.4, self.dpi[1] / 25.4],
-            _ => [1.0, 1.0],
-        }
-    }
-
     /// World coordinates to frame coordinates: the world transform, the page transform, and the move to the frame's corner.
     fn to_frame(&self) -> Xf {
-        let k = self.unit_pixels(self.state.unit);
-        self.state.world.then(Xf::scale(k[0] * self.state.scale, k[1] * self.state.scale)).then(Xf::translate(-self.origin[0], -self.origin[1]))
+        self.state.to_device(self.dpi).then(Xf::translate(-self.origin[0], -self.origin[1]))
     }
 
     fn state_record(&mut self, typ: u16, flags: u16, d: Bytes, cv: &mut Canvas) {
@@ -256,6 +254,10 @@ impl Plus {
                     cv.budget.note_cap("saved states");
                 } else if let Some(i) = d.u32(0) {
                     self.saved.push((i, self.state.clone()));
+                    // A container without parameters keeps the state's transform and clip as its base.
+                    if typ == 0x4028 {
+                        self.state = self.state.contained(self.dpi);
+                    }
                 }
             }
             0x4026 | 0x4029 => {
@@ -280,11 +282,11 @@ impl Plus {
             0x402C..=0x402F => self.multiply(typ, flags, d),
             0x4030 => {
                 if let Some(s) = d.f32(0).map(f64::from).filter(|s| *s > 0.0) {
-                    self.state.unit = (flags & 0xFF) as u8;
+                    self.state.unit = u32::from(flags & 0xFF);
                     self.state.scale = s;
                 }
             }
-            // The two records of other numbers in the range are not state records.
+            // BeginContainer (0x4027), which no top-level part holds, makes the EMF+ half unplayable.
             _ => self.fail(|| format!("EMF+ record type {typ:#06x}")),
         }
     }
@@ -342,7 +344,7 @@ impl Plus {
                     if !cv.budget.work(cost) {
                         return;
                     }
-                    eval_region(&node, &xf, 0)
+                    eval_region(&node, &xf, 0, cv.budget)
                 }
                 Some(Some(Object::Bad(why))) => {
                     let why = *why;
@@ -362,13 +364,17 @@ impl Plus {
         };
         // The parts that are copied are charged as work, the points the result keeps as points: a clip changed again and again is
         // not free.
-        if !cv.budget.work(self.state.clip.points().saturating_add(new.points()).saturating_add(1)) {
+        let copied = self.state.clip.points().saturating_add(self.state.base_clip.points());
+        if !cv.budget.work(copied.saturating_add(new.points()).saturating_add(1)) {
             return;
         }
-        match clip::capped(cv, clip::combine(&self.state.clip, &new, mode)) {
+        let answer = clip::combine(cv.budget, &self.state.clip, &new, mode);
+        match clip::capped(cv, answer) {
             Ok(c) => {
-                if cv.budget.points(c.points()) {
-                    self.state.clip = c;
+                if let Ok((effective, made)) = clip::capped(cv, self.state.cut_with(&c))
+                    && cv.budget.points(c.points().saturating_add(made))
+                {
+                    (self.state.clip, self.state.effective) = (c, effective);
                 }
             }
             Err(ClipError::Cannot) => self.fail(|| "a clip combination this crate cannot make".to_owned()),
@@ -454,7 +460,7 @@ impl Plus {
         // No path, in any object, may have more points than are left to keep: it is refused before a vector is made of it.
         let limit = cv.budget.points_left();
         let obj = match kind {
-            1 => parse_brush(b, 0, limit).map(|(br, _)| Object::Brush(Rc::new(br))).unwrap_or(Object::Bad("a brush that does not parse")),
+            1 => parse_brush(b, 0, limit).map(|br| Object::Brush(Rc::new(br))).unwrap_or(Object::Bad("a brush that does not parse")),
             2 => parse_pen(b, limit).map(|p| Object::Pen(Rc::new(p))).unwrap_or(Object::Bad("a pen that does not parse")),
             3 => match parse_path(b, limit) {
                 // A path object is held until another takes its place: its points are charged.
@@ -497,29 +503,38 @@ impl Plus {
 
     /// The brush a fill record names: its own colour when the record's bit `0x8000` is set, else an object. `None` is a brush that
     /// cannot be played.
-    fn brush(&mut self, flags: u16, word: u32) -> Option<Rc<Brush>> {
+    fn brush(&mut self, flags: u16, word: u32, cv: &mut Canvas) -> Option<Rc<Brush>> {
         if flags & 0x8000 != 0 {
             return Some(Rc::new(Brush::Solid(argb(word))));
         }
-        match self.objects.get((word & 0xFF) as usize) {
-            Some(Some(Object::Brush(b))) => Some(Rc::clone(b)),
-            _ => None,
+        let Some(Some(Object::Brush(brush))) = self.objects.get((word & 0xFF) as usize) else { return None };
+        let brush = Rc::clone(brush);
+        self.tell(&brush, cv);
+        Some(brush)
+    }
+
+    /// Says, once for a picture, that a gradient is drawn without a part of what its brush asks for.
+    fn tell(&mut self, brush: &Brush, cv: &mut Canvas) {
+        if let Brush::Linear { left_out: true, .. } | Brush::Path { left_out: true, .. } = brush
+            && !std::mem::replace(&mut self.told, true)
+        {
+            cv.note(Detail::RecordSkipped, || "the focus scales or the vertical blend factors of a gradient".to_owned());
         }
     }
 
     fn paint(brush: &Brush, xf: &Xf) -> Option<Paint> {
         match brush {
             Brush::Solid(c) => Some(Paint::Solid(*c)),
-            Brush::Linear { rect, stops, transform } => {
+            Brush::Linear { rect, stops, transform, .. } => {
                 // The gradient runs across the rectangle's width in brush space.
                 let to = transform.then(*xf);
                 let line = LinearPaint { start: [rect[0], rect[1]], end: [rect[0] + rect[2], rect[1]], stops: stops.clone() };
                 if rect[2] <= 0.0 {
                     return stops.first().map(|s| Paint::Solid(s.1));
                 }
-                Some(Paint::Linear(Arc::new(linear_through(&to, &line))))
+                Some(nest::paint(&to, &Paint::Linear(Arc::new(line))))
             }
-            Brush::Path { center, radii, stops, transform } => {
+            Brush::Path { center, radii, stops, transform, .. } => {
                 let to = transform.then(*xf);
                 let c = to.apply(*center);
                 let right = to.apply_vector([radii[0], 0.0]);
@@ -531,7 +546,7 @@ impl Plus {
     }
 
     fn fill_rects(&mut self, flags: u16, d: Bytes, cv: &mut Canvas) -> Option<()> {
-        let brush = self.brush(flags, d.u32(0)?)?;
+        let brush = self.brush(flags, d.u32(0)?, cv)?;
         let n = d.count(4)?;
         let small = flags & 0x4000 != 0;
         let each = if small { 8 } else { 16 };
@@ -561,7 +576,7 @@ impl Plus {
     }
 
     fn fill_path(&mut self, flags: u16, d: Bytes, cv: &mut Canvas) -> Option<()> {
-        let brush = self.brush(flags, d.u32(0)?)?;
+        let brush = self.brush(flags, d.u32(0)?, cv)?;
         let ops = self.path_object(usize::from(flags & 0xFF))?;
         let xf = self.to_frame();
         let paint = Self::paint(&brush, &xf)?;
@@ -579,8 +594,9 @@ impl Plus {
             _ => return None,
         };
         let ops = self.path_object(usize::from(flags & 0xFF))?;
+        self.tell(&pen.brush, cv);
         let xf = self.to_frame();
-        let stroke = stroke_of(&pen, &xf)?;
+        let stroke = stroke_of(&pen, &xf, self.state.world_units(self.dpi, pen.unit))?;
         if !cv.budget.work(ops.len() as u64 + 1) || !cv.budget.has_points(ops.len() as u64) {
             return Some(());
         }
@@ -588,19 +604,19 @@ impl Plus {
         Some(())
     }
 
-    fn emit(&mut self, cv: &mut Canvas, ops: Vec<Op>, fill: Option<Fill>, stroke: Option<Stroke>) {
+    fn emit(&self, cv: &mut Canvas, ops: Vec<Op>, fill: Option<Fill>, stroke: Option<Stroke>) {
         let points = geom::point_count(&ops);
         let Some(path) = clip::path_of(&ops) else { return };
-        cv.emit(&self.state.clip, Drawn::Path(Box::new(PathItem { path, fill, stroke })), points);
+        cv.emit(&self.state.effective, Drawn::Path(Box::new(PathItem { path, fill, stroke })), points);
     }
 
     /// `DrawDriverString`: glyph codes with a position each, in a font and a colour.
     fn driver_string(&mut self, flags: u16, d: Bytes, cv: &mut Canvas) -> Option<()> {
-        let brush = self.brush(flags, d.u32(0)?)?;
+        let brush = self.brush(flags, d.u32(0)?, cv)?;
         let options = d.u32(4)?;
         let has_matrix = d.u32(8)? != 0;
         let n = d.count(12)?;
-        if n == 0 || n > crate::limits::MAX_TEXT_CHARS {
+        if !cv.budget.text_chars(n) {
             return Some(());
         }
         let font = match self.objects.get(usize::from(flags & 0xFF)) {
@@ -647,24 +663,21 @@ impl Plus {
                 symbol: false,
             },
             color,
-            size: font.em,
+            size: font.em * self.state.world_units(self.dpi, font.unit),
             cell: false,
             basis: [right[0], right[1], up[0], up[1]],
             placement,
             v_align: VAlign::Baseline,
             background: None,
         };
-        cv.emit(&self.state.clip, Drawn::Text(Box::new(item)), chars.len() as u64);
+        cv.emit(&self.state.effective, Drawn::Text(Box::new(item)), chars.len() as u64);
         Some(())
     }
 
     /// `DrawImagePoints`: an image or a metafile drawn from a source rectangle into the parallelogram of three points.
     fn draw_image(&mut self, flags: u16, d: Bytes, cv: &mut Canvas) -> Option<()> {
-        let image = match self.objects.get(usize::from(flags & 0xFF)) {
-            Some(Some(Object::Image(m))) => Rc::clone(m),
-            Some(Some(Object::Bad(_))) => return None,
-            _ => return None,
-        };
+        let Some(Some(Object::Image(image))) = self.objects.get(usize::from(flags & 0xFF)) else { return None };
+        let image = Rc::clone(image);
         let src = d.rect_f(8)?;
         let n = d.count(24)?;
         if n != 3 {
@@ -678,11 +691,10 @@ impl Plus {
         };
         let xf = self.to_frame();
         let quad = [xf.apply(*pts.first()?), xf.apply(*pts.get(1)?), xf.apply(*pts.get(2)?)];
-        let src = [src[0], src[1], src[2], src[3]];
         match &*image {
             Meta::Bitmap(img) => {
                 let item = BitmapItem { image: img.clone(), src: Some(src), quad };
-                cv.emit(&self.state.clip, Drawn::Bitmap(Box::new(item)), 0);
+                cv.emit(&self.state.effective, Drawn::Bitmap(Box::new(item)), 0);
                 Some(())
             }
             Meta::Metafile(bytes) => self.nested(bytes, src, quad, cv),
@@ -691,7 +703,7 @@ impl Plus {
 
     /// A metafile inside the picture: its pixels map one to one into the source rectangle, which lands on the parallelogram. The
     /// metafile shares this picture's budget and counts one deeper.
-    fn nested(&mut self, bytes: &Arc<Vec<u8>>, src: [f64; 4], quad: [P; 3], cv: &mut Canvas) -> Option<()> {
+    fn nested(&self, bytes: &Arc<Vec<u8>>, src: [f64; 4], quad: [P; 3], cv: &mut Canvas) -> Option<()> {
         if self.depth + 1 > MAX_NESTING {
             cv.budget.note_cap("nested metafiles");
             return Some(());
@@ -705,18 +717,20 @@ impl Plus {
         if !cv.budget.work(bytes.len() as u64 / 4 + 1) {
             return Some(());
         }
-        let Ok(inner) = crate::parse_with(bytes, cv.budget, self.depth + 1) else { return None };
+        let Ok((inner, [left, top])) = crate::parse_with(bytes, cv.budget, self.depth + 1) else { return None };
         let [p0, p1, p2] = quad;
         let (a, b) = ((p1[0] - p0[0]) / src[2], (p1[1] - p0[1]) / src[2]);
         let (c, dd) = ((p2[0] - p0[0]) / src[3], (p2[1] - p0[1]) / src[3]);
-        let xf = Xf { a, b, c, d: dd, e: p0[0] - (src[0] * a + src[1] * c), f: p0[1] - (src[0] * b + src[1] * dd) };
+        // The source rectangle counts the nested frame's corner in, and the items count from it.
+        let (x, y) = (src[0] - left, src[1] - top);
+        let xf = Xf { a, b, c, d: dd, e: p0[0] - (x * a + y * c), f: p0[1] - (x * b + y * dd) };
         if !xf.is_usable() {
             return Some(());
         }
         // The draw covers the parallelogram and nothing else.
         let p3 = [p1[0] + p2[0] - p0[0], p1[1] + p2[1] - p0[1]];
         let cover = clip::part_of(&[Op::M(p0), Op::L(p1), Op::L(p3), Op::L(p2), Op::Z], false).map(clip::single);
-        if !nest::merge(cv, inner, &xf, &self.state.clip, cover.as_ref()) {
+        if !nest::merge(cv, inner, &xf, &self.state.effective, cover.as_ref()) {
             cv.budget.note_cap("items");
         }
         Some(())
@@ -735,14 +749,6 @@ fn argb(v: u32) -> [u8; 4] {
     [((v >> 16) & 0xFF) as u8, ((v >> 8) & 0xFF) as u8, (v & 0xFF) as u8, (v >> 24) as u8]
 }
 
-fn lerp(a: [u8; 4], b: [u8; 4], t: f64) -> [u8; 4] {
-    let mut c = [0u8; 4];
-    for (i, v) in c.iter_mut().enumerate() {
-        let (x, y) = (f64::from(a.get(i).copied().unwrap_or(0)), f64::from(b.get(i).copied().unwrap_or(0)));
-        *v = (x + (y - x) * t.clamp(0.0, 1.0)).round().clamp(0.0, 255.0) as u8;
-    }
-    c
-}
 fn f32_at(c: &[u8], at: usize) -> f32 {
     c.get(at..at + 4).and_then(|s| <[u8; 4]>::try_from(s).ok()).map_or(0.0, f32::from_le_bytes)
 }
@@ -764,181 +770,16 @@ fn rect_ltrb(r: [f64; 4]) -> [f64; 4] {
     [r[0], r[1], r[0] + r[2], r[1] + r[3]]
 }
 
-trait RectF {
-    fn rect_f(&self, at: usize) -> Option<[f64; 4]>;
-}
-
-/// A linear gradient given in some space, taken through `xf` (see `nest::linear`).
-fn linear_through(xf: &Xf, l: &LinearPaint) -> LinearPaint {
-    match nest_paint(xf, &Paint::Linear(Arc::new(l.clone()))) {
-        Paint::Linear(out) => (*out).clone(),
-        _ => l.clone(),
-    }
-}
-
-fn nest_paint(xf: &Xf, p: &Paint) -> Paint {
-    let item = crate::model::Item {
-        clip: 0,
-        drawn: Drawn::Path(Box::new(PathItem {
-            path: crate::model::Path::default(),
-            fill: Some(Fill { paint: p.clone(), even_odd: false }),
-            stroke: None,
-        })),
-    };
-    match nest::item(xf, &item).drawn {
-        Drawn::Path(path) => path.fill.map_or_else(|| p.clone(), |f| f.paint),
-        _ => p.clone(),
-    }
-}
-
-/// The stroke of a pen, through `xf`: the width is in world units, a width of 0 is one pixel, and dashes are in widths of the pen.
-fn stroke_of(pen: &Pen, xf: &Xf) -> Option<Stroke> {
-    let paint = Plus::paint(&pen.brush, xf)?;
-    let width = if pen.width <= 0.0 { 1.0 } else { pen.width * xf.mean_scale() };
-    if !width.is_finite() {
-        return None;
-    }
-    let unit = width.max(1.0);
-    let dashes: Vec<f64> = pen.dashes.iter().map(|d| d * unit).collect();
-    let dashes = if dashes.iter().all(|d| d.is_finite() && *d > 0.0) { dashes } else { Vec::new() };
-    Some(Stroke { paint, width, cap: pen.cap, join: pen.join, miter_limit: pen.miter.max(1.0), dashes, dash_offset: pen.dash_offset * unit })
-}
-
-fn colors_stops(start: [u8; 4], end: [u8; 4], b: Bytes, flags: u32, at: usize) -> Option<(Stops, usize)> {
-    let mut at = at;
-    let stops: Vec<(f64, [u8; 4])> = if flags & 0x4 != 0 {
-        // Preset colours: a count, positions, then colours.
-        let n = b.count(at)?;
-        if n == 0 || n > 4096 || at.checked_add(4)?.checked_add(n.checked_mul(8)?)? > b.len() {
-            return None;
-        }
-        let pos: Vec<f64> = (0..n).map(|i| b.f64_f32(at + 4 + i * 4)).collect::<Option<_>>()?;
-        let cols: Vec<[u8; 4]> = (0..n).map(|i| b.u32(at + 4 + n * 4 + i * 4).map(argb)).collect::<Option<_>>()?;
-        at += 4 + n * 8;
-        pos.into_iter().zip(cols).collect()
-    } else if flags & 0x8 != 0 {
-        // Blend factors: a count, positions, then a factor for each between the two colours.
-        let n = b.count(at)?;
-        if n == 0 || n > 4096 || at.checked_add(4)?.checked_add(n.checked_mul(8)?)? > b.len() {
-            return None;
-        }
-        let pos: Vec<f64> = (0..n).map(|i| b.f64_f32(at + 4 + i * 4)).collect::<Option<_>>()?;
-        let fac: Vec<f64> = (0..n).map(|i| b.f64_f32(at + 4 + n * 4 + i * 4)).collect::<Option<_>>()?;
-        at += 4 + n * 8;
-        pos.into_iter().zip(fac).map(|(p, f)| (p, lerp(start, end, f))).collect()
-    } else {
-        vec![(0.0, start), (1.0, end)]
-    };
-    Some((Arc::from(stops), at))
-}
-
-/// A brush object and the offset after it. `at` is where it starts in `b`.
-fn parse_brush(b: Bytes, at: usize, limit: u64) -> Option<(Brush, usize)> {
+/// A brush object. `at` is where it starts in `b`.
+fn parse_brush(b: Bytes, at: usize, limit: u64) -> Option<Brush> {
     let kind = b.u32(at + 4)?;
     let d = at + 8;
     match kind {
-        0 => Some((Brush::Solid(argb(b.u32(d)?)), d + 4)),
-        1 => Some((Brush::Other, d + 12)),
-        2 => Some((Brush::Other, b.len())),
-        3 => parse_path_gradient(b, d, limit),
-        4 => parse_linear_gradient(b, d),
+        0 => Some(Brush::Solid(argb(b.u32(d)?))),
+        1 | 2 => Some(Brush::Other),
+        3 => gradient::path(b, d, limit),
+        4 => gradient::linear(b, d),
         _ => None,
-    }
-}
-
-fn parse_linear_gradient(b: Bytes, d: usize) -> Option<(Brush, usize)> {
-    let flags = b.u32(d)?;
-    let rect = [b.f64_f32(d + 8)?, b.f64_f32(d + 12)?, b.f64_f32(d + 16)?, b.f64_f32(d + 20)?];
-    let (start, end) = (argb(b.u32(d + 24)?), argb(b.u32(d + 28)?));
-    let mut at = d + 40;
-    let transform = if flags & 0x2 != 0 {
-        let t = Xf::from_array(b.xform(at)?);
-        at += 24;
-        t
-    } else {
-        Xf::IDENTITY
-    };
-    let (stops, at) = colors_stops(start, end, b, flags, at)?;
-    Some((Brush::Linear { rect, stops, transform: if transform.is_usable() { transform } else { Xf::IDENTITY } }, at))
-}
-
-/// A path gradient is played as a radial one: the centre colour at the middle of the boundary's box and the first surrounding colour at
-/// the box's edges (project rule: R23 counts path gradients in 2,648 parts, and a radial fill is the nearest a target draws).
-///
-/// The centre is the middle of the box whatever point the centre field holds: a file can hold a corner of the boundary,
-/// and the picture must still be light in the middle of its shape. The box is that of the boundary's stored points, a Bézier's control
-/// points included, as for the radii. The field is used only when the boundary has no finite point, and so no middle.
-fn parse_path_gradient(b: Bytes, d: usize, limit: u64) -> Option<(Brush, usize)> {
-    let flags = b.u32(d)?;
-    let center_color = argb(b.u32(d + 8)?);
-    let stored = [b.f64_f32(d + 12)?, b.f64_f32(d + 16)?];
-    let n = b.count(d + 20)?;
-    if n == 0 || n > 4096 || d.checked_add(24)?.checked_add(n.checked_mul(4)?)? > b.len() {
-        return None;
-    }
-    let surround = argb(b.u32(d + 24)?);
-    let mut at = d + 24 + n * 4;
-    // The boundary: a path (flag 0x1) or a list of points.
-    let (mut lo, mut hi) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
-    let mut grow = |p: P| {
-        for k in 0..2 {
-            lo[k] = lo[k].min(p[k]);
-            hi[k] = hi[k].max(p[k]);
-        }
-    };
-    if flags & 0x1 != 0 {
-        let size = b.count(at)?;
-        let ops = parse_path(b.sub(at + 4, size)?, limit)?;
-        for op in &ops {
-            match *op {
-                Op::M(p) | Op::L(p) => grow(p),
-                Op::C(a, c, e) => {
-                    grow(a);
-                    grow(c);
-                    grow(e);
-                }
-                Op::Z => {}
-            }
-        }
-        at = at.checked_add(4)?.checked_add(size)?;
-    } else {
-        let count = b.count(at)?;
-        let raw = b.slice(at + 4, count.checked_mul(8)?)?;
-        for c in raw.as_chunks::<8>().0 {
-            grow([f64::from(f32_at(c, 0)), f64::from(f32_at(c, 4))]);
-        }
-        at += 4 + count * 8;
-    }
-    let transform = if flags & 0x2 != 0 {
-        let t = Xf::from_array(b.xform(at)?);
-        at += 24;
-        t
-    } else {
-        Xf::IDENTITY
-    };
-    let radii = [((hi[0] - lo[0]) / 2.0).max(1e-3), ((hi[1] - lo[1]) / 2.0).max(1e-3)];
-    let radii = if radii.iter().all(|r| r.is_finite()) { radii } else { [1.0, 1.0] };
-    let middle = [(lo[0] + hi[0]) / 2.0, (lo[1] + hi[1]) / 2.0];
-    let center = if middle.iter().all(|v| v.is_finite()) { middle } else { stored };
-    // The boundary's colour is the end of the ramp and the centre's the start.
-    Some((
-        Brush::Path {
-            center,
-            radii,
-            stops: Arc::from(vec![(0.0, center_color), (1.0, surround)]),
-            transform: if transform.is_usable() { transform } else { Xf::IDENTITY },
-        },
-        at,
-    ))
-}
-
-/// A cursor over the optional data of an object: each piece is taken only when it is all there.
-struct Cursor {
-    at: usize,
-    len: usize,
-    fn take(&mut self, n: usize) -> Option<usize> {
-    fn take_if(&mut self, flags: u32, bit: u32, n: usize) -> Option<Option<usize>> {
-        if flags & bit == 0 { Some(None) } else { self.take(n).map(Some) }
     }
 }
 
@@ -947,7 +788,7 @@ fn parse_pen(b: Bytes, limit: u64) -> Option<Pen> {
         return None;
     }
     let flags = b.u32(8)?;
-    let width = b.f64_f32(16)?;
+    let (unit, width) = (b.u32(12)?, b.f64_f32(16)?);
     let mut cur = Cursor { at: 20, len: b.len() };
     cur.take_if(flags, 0x1, 24)?;
     let start_cap = cur.take_if(flags, 0x2, 4)?.and_then(|o| b.i32(o));
@@ -955,7 +796,7 @@ fn parse_pen(b: Bytes, limit: u64) -> Option<Pen> {
     let join = cur.take_if(flags, 0x8, 4)?.and_then(|o| b.i32(o));
     let miter = cur.take_if(flags, 0x10, 4)?.and_then(|o| b.f64_f32(o));
     let style = cur.take_if(flags, 0x20, 4)?.and_then(|o| b.i32(o));
-    cur.take_if(flags, 0x40, 4)?;
+    let dash_cap = cur.take_if(flags, 0x40, 4)?.and_then(|o| b.i32(o));
     let offset = cur.take_if(flags, 0x80, 4)?.and_then(|o| b.f64_f32(o));
     let mut custom: Vec<f64> = Vec::new();
     if flags & 0x100 != 0 {
@@ -977,7 +818,7 @@ fn parse_pen(b: Bytes, limit: u64) -> Option<Pen> {
             cur.take(n)?;
         }
     }
-    let (brush, _) = parse_brush(b, cur.at, limit)?;
+    let brush = parse_brush(b, cur.at, limit)?;
     // The dash data is read whenever the pen carries it, whatever its `LineStyle`: the reference app's dashed pen has no style.
     let dashes = if flags & 0x100 != 0 {
         custom
@@ -1000,7 +841,8 @@ fn parse_pen(b: Bytes, limit: u64) -> Option<Pen> {
         Some(2) => Join::Round,
         _ => Join::Miter,
     };
-    Some(Pen { width, brush, cap, join, miter: miter.unwrap_or(10.0), dashes, dash_offset: offset.unwrap_or(0.0) })
+    let round_dashes = matches!(dash_cap, Some(2 | 3));
+    Some(Pen { width, unit, brush, cap, round_dashes, join, miter: miter.unwrap_or(10.0), dashes, dash_offset: offset.unwrap_or(0.0) })
 }
 
 /// A path object: float points, or 16-bit points when flag `0x4000` is set; a type for each point; fits the object's bytes under
@@ -1106,7 +948,7 @@ fn read_node(b: Bytes, w: &mut RegionWalk, depth: usize) -> Option<Node> {
 }
 
 /// A region as a clip in frame coordinates, by the nodes' combinations. The caller has charged `Object::Region`'s cost.
-fn eval_region(node: &Node, xf: &Xf, depth: usize) -> Result<Clip, ClipError> {
+fn eval_region(node: &Node, xf: &Xf, depth: usize, budget: &mut Budget) -> Result<Clip, ClipError> {
     if depth > MAX_REGION_DEPTH {
         return Err(ClipError::Cannot);
     }
@@ -1121,22 +963,22 @@ fn eval_region(node: &Node, xf: &Xf, depth: usize) -> Result<Clip, ClipError> {
         Node::Empty => Ok(clip::nothing()),
         Node::Infinite => Ok(clip::unbounded()),
         Node::Combine(mode, l, r) => {
-            let (l, r) = (eval_region(l, xf, depth + 1)?, eval_region(r, xf, depth + 1)?);
-            clip::combine(&l, &r, *mode)
+            let (l, r) = (eval_region(l, xf, depth + 1, budget)?, eval_region(r, xf, depth + 1, budget)?);
+            clip::combine(budget, &l, &r, *mode)
         }
     }
 }
 
 fn parse_font(b: Bytes) -> Option<FontObject> {
     let em = b.f64_f32(4)?;
-    let style = b.u32(12)?;
+    let (unit, style) = (b.u32(8)?, b.u32(12)?);
     let n = b.count(20)?;
     if n > 256 {
         return None;
     }
     let units = b.units(24, n)?;
     let family: Arc<str> = Arc::from(decode_utf16(&units).into_iter().take_while(|c| *c != '\0').collect::<String>());
-    (em > 0.0).then_some(FontObject { em, style, family })
+    (em > 0.0).then_some(FontObject { em, unit, style, family })
 }
 
 /// An image object: a bitmap, raw or compressed, or a whole metafile.
@@ -1230,11 +1072,13 @@ fn raw_bitmap(w: i32, h: i32, stride: i32, format: u32, data: &[u8], cv: &mut Ca
             o.copy_from_slice(&[unmul(r), unmul(g), unmul(b), alpha]);
         }
     }
-    let _ = dib::SRCCOPY;
     Ok(Meta::Bitmap(Image::Rgba { width: w, height: h, data: Arc::new(rgba) }))
 }
 
 #[cfg(kani)]
+#[path = "../../../kani-tests/crates/metafile/src/plus/kani_k3.rs"]
 mod kani_k3;
+
 #[cfg(kani)]
+#[path = "../../../kani-tests/crates/metafile/src/plus/kani_k5.rs"]
 mod kani_k5;

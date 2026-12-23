@@ -7,8 +7,8 @@ use egui::{Align2, Rect, Sense, Stroke, Ui, pos2, vec2};
 
 use super::controls::{self, Cx};
 use crate::app::DiacraftApp;
-use crate::theme::{self, size};
-use crate::widgets::{self, label_colour, paint_button_bg};
+use crate::window::theme::{self, size};
+use crate::window::widgets::{self, label_colour, paint_button_bg};
 
 /// The least width of the menu, in points: room for a drawing's name, a colon and a number.
 pub(crate) const WIDTH: f32 = 240.0;
@@ -45,8 +45,5 @@ pub(crate) fn rows(app: &mut DiacraftApp, ui: &mut Ui, cx: Cx) {
 
 /// The check mark at the left of a row.
 fn tick(ui: &Ui, cx: &Cx, rect: Rect) {
-    let b = Rect::from_center_size(pos2(rect.left() + 14.0, rect.center().y), vec2(10.0, 10.0));
-    let (a, m, z) = (b.left_top() + vec2(0.5, 5.0), b.left_top() + vec2(3.5, 8.0), b.left_top() + vec2(9.5, 1.5));
-    ui.painter().line_segment([a, m], Stroke::new(1.6, cx.t.text));
-    ui.painter().line_segment([m, z], Stroke::new(1.6, cx.t.text));
+    widgets::paint_tick(ui.painter(), pos2(rect.left() + 14.0, rect.center().y), 1.0, Stroke::new(1.6, cx.t.text));
 }

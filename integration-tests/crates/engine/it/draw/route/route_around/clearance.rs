@@ -5,13 +5,13 @@ use diacraft_engine::Session;
 use serde_json::{Value, json};
 
 use super::{box_of, enters};
-use crate::edit::{doc, drop_shape, id_of, route};
+use crate::draw::shapes::edit::{doc, drop_shape, id_of, route};
 use crate::{blank_session, check_session, run};
-
-type P = (f64, f64);
 
 /// The lower edge of the wide C of the narrow rooms: 1.5 by 1 in with its middle at (4.1268, 6.8768), which stands 0.1268 in from the right side of A.
 const NARROW_BOTTOM: f64 = 6.3768;
+
+type P = (f64, f64);
 
 /// A and B, 2 by 1 in at (2.25, 6.5) and (6.25, 6.5), on a new drawing's page (`AvenueSize` 0.375 in, `LineToNode` 0.125 in) with `between` and `node` written to it when given, and
 /// the page's splitting off.

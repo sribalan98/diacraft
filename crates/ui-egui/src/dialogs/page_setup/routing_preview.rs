@@ -1,27 +1,25 @@
-//! The picture on the Layout and Routing tab (the preview): two boxes with a third between them, joined by a connector
-//! that **the router routes** (`diacraft-route`, the same crate the engine routes with) with the style, the direction, the appearance and the clearance chosen in the draft (Connector to shape, or half of Space between shapes where that is more), and a
-//! second line that crosses it once, where the jump of the draft's style is drawn. No source says what the preview draws, so this is our design call.
+//! The picture on the Layout and Routing tab: two boxes with a third between them, joined by a connector that the
+//! router routes (`diacraft-route`, as the engine does) with the draft's style, direction, appearance and clearance, and a second line that
+//! crosses it once with the jump of the draft's style. No source says what the preview draws, so this is our design call.
 //!
-//! **The scene** is made in the frame of a flow that runs to the right, in paper inches (the boxes are one inch wide, and the clearance and the spacing are the draft's own lengths on
-//! paper), and turned to the flow the style has (top to bottom, right to left...) when it is put on the page. The first box and the last stand a little off each other's line, so
-//! that a straight connector is seen to slant and the third box is in the way of it; the connector leaves the first box to the right, arrives at the last from the left, and goes
-//! round the third (a right angle, network or directional style goes round; a straight connector and a centre-to-centre one are one leg through anything).
-//! **A curved connector** is drawn as the page draws it, the cubic of along the right-angle route (the engine's `curved_line`), and carries no jump.
-//!
-//! **The jump** is the one `connector.line_jumps` would make (`jumps.rs`): which of the two lines carries it follows Add line jumps to (1 the flatter, 2 the steeper, 3 and 4 the
-//! line that is later in the drawing order, which is the second line, 5 the one that is earlier), its chord is the spacing between connectors times the size of its direction (the
-//! horizontal size on a level line, the vertical on an upright one), and its look is the style's: an arc, a gap, a square or a many-sided arc. **It is drawn four times its size**
-//! ([`SHOWN_LARGER`]) so that the look of one can be told from another at the size of the picture: its real chord is 1/12 inch at the root's values.
-//!
-//! The scene is computed again only when something it shows changes ([`Preview::scene`]), and counted (`computed`, in the window's state) so that a test can tell.
+//! The scene is made in paper inches for a flow to the right and turned to the flow the style has. It goes round the third box; a
+//! curved connector is a cubic with no jump; the jump is the one `connector.line_jumps` would make,
+//! drawn [`SHOWN_LARGER`] times its size. The scene is made again only when something it shows changes ([`Preview::scene`]), and counted
+//! (`computed`, in the window's state) so that a test can tell. `docs/commands/connectors.md`, "The Layout and Routing tab", gives the rules.
+
+mod look;
+
+pub(super) use look::Look;
 
 use diacraft_engine::draw::{Flow, RouteStyle, curved_line};
 use diacraft_route::{Dir, DirSet, End, Obstacle, Obstacles, Outcome, Point, Rect, Request, Settings, Wires, Work, route};
 use egui::{CornerRadius, Painter, Pos2, Stroke, StrokeKind, pos2};
 use serde_json::{Value, json};
 
-use crate::theme::Tokens;
+use crate::window::theme::Tokens;
 
+/// The boxes in the frame of a flow to the right: the first, the third (in the way) and the last, as `[x0, y0, x1, y1]`. The first and the last stand a
+/// little off each other's line, so that a straight connector is seen to slant and the third box is in its way.
 const BOXES: [[f64; 4]; 3] = [[0.0, -0.7, 1.0, 0.1], [2.0, -0.9, 3.0, 0.5], [4.8, -0.1, 5.8, 0.7]];
 /// Where the connector leaves the first box and arrives at the last.
 const BEGIN: P = (1.0, -0.3);
@@ -32,7 +30,8 @@ const WIRE_AT: f64 = 3.3;
 const WIRE_REACH: f64 = 0.7;
 /// The most the picture's window shows at least, in the frame of the flow: `[u0, v0, u1, v1]`, so that it does not grow and shrink as the clearance is typed.
 const WINDOW: [f64; 4] = [-0.15, -1.1, 5.95, 1.0];
-/// How much larger than it is a jump is drawn.
+/// How much larger than it is a jump is drawn, so that one look can be told from another at the size of the picture: its real chord is 1/12 inch at the
+/// root's values.
 pub(super) const SHOWN_LARGER: f64 = 4.0;
 /// The longest chord a jump is drawn with, in inches.
 const LONGEST_CHORD: f64 = 1.0;
@@ -42,17 +41,14 @@ const LONGEST_GAP: f64 = 1.0;
 const WORK: u64 = 200_000;
 const LEAN: f64 = 0.5;
 
-pub(super) enum Look {
-    pub(super) fn of_code(code: u32) -> Look {
-    pub(super) fn word(self) -> &'static str {
 /// What the picture shows: the draft's choices and lengths, all in paper inches.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Inputs {
     pub style: RouteStyle,
     pub curved: bool,
-    /// The clearance from a box (Connector to shape) beside upright legs and beside level legs.
+    /// Connector to shape beside upright legs and beside level legs: the least length of an end leg.
     pub clearance: (f64, f64),
-    /// The space between shapes, along x and along y: half of it is the distance the route keeps from a box where Connector to shape is less.
+    /// The space between shapes, along x and along y: half of it is the distance the route keeps from a box.
     pub between: (f64, f64),
     /// The spacing between connectors (Connector to connector), along x and along y.
     pub spacing: (f64, f64),
@@ -110,7 +106,6 @@ pub(super) struct Preview {
 /// A point of the scene: paper inches, x to the right and y up.
 pub(super) type P = (f64, f64);
 
-/// The boxes in the frame of a flow to the right: the first, the third (in the way) and the last, as `[x0, y0, x1, y1]`.
 impl Preview {
     /// The scene for `inputs`, made again only when they are not the ones the last was made for.
     pub(super) fn scene(&mut self, inputs: Inputs) -> &Scene {
@@ -194,10 +189,9 @@ fn routed(i: &Inputs) -> (Vec<P>, &'static str) {
     let begin = End { at: Point::new(BEGIN.0, BEGIN.1), ways: DirSet::only(Dir::Right), stands_on: Some(1) };
     let end = End { at: Point::new(END.0, END.1), ways: DirSet::only(Dir::Left), stands_on: Some(3) };
     let request = Request { begin, end, exempt: Vec::new(), glued: [Some(1), Some(3)] };
-    let node = (length(i.clearance.0), length(i.clearance.1));
     let settings = Settings {
-        clearance: ((length(i.between.0) / 2.0).max(node.0), (length(i.between.1) / 2.0).max(node.1)),
-        stub: node,
+        clearance: (length(i.between.0) / 2.0, length(i.between.1) / 2.0),
+        stub: (length(i.clearance.0), length(i.clearance.1)),
         spacing: (length(i.spacing.0), length(i.spacing.1)),
         lean: leans(i.style).then_some((Dir::Right, LEAN)),
         ..Settings::default()
@@ -297,7 +291,8 @@ fn jump_on(i: &Inputs, carrier: Carrier, (a, b): (P, P), at: P) -> Option<Jump> 
     })
 }
 
-/// Which line carries the jump the page's `LineJumpCode` asks for, of the route's leg and the second line, or none.
+/// Which line carries the jump the page's `LineJumpCode` asks for, of the route's leg and the second line, or none, as `connector.line_jumps` would
+/// choose: 1 the flatter, 2 the steeper, 3 and 4 the line later in the drawing order, which is the second line, and 5 the earlier.
 fn carrier_of(code: u32, route: (P, P), wire: (P, P)) -> Option<Carrier> {
     let (leg, other) = (steepness(route.0, route.1), steepness(wire.0, wire.1));
     match code {
@@ -454,5 +449,5 @@ pub(super) fn paint(painter: &Painter, rect: egui::Rect, t: &Tokens, scene: &Sce
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../../unit-tests/crates/ui-egui/src/dialogs/page_setup/routing_preview/tests.rs"]
+mod tests;

@@ -1,0 +1,153 @@
+case	master	stamp	why	series	ordinal	stencil	name	category
+pinned	rectangle	61b003904aab6621						
+pinned	square	8d0c6ed881317e8b						
+pinned	ellipse	c5f303297fac9e7e						
+pinned	circle	48ef4698ac5644ef						
+pinned	triangle	b256d15956dbc21a						
+pinned	right_triangle	8e4f6b3dff271049						
+pinned	diamond	e589a6c374122c69						
+pinned	pentagon	057d883021ff6c0a						
+pinned	hexagon	d4f1007945f0b840						
+pinned	octagon	d346f3eba8304967						
+pinned	parallelogram	88beb2323aa68548						
+pinned	trapezoid	5bb1bfa87efb2a08						
+pinned	process	39b5695c422ec4f9						
+pinned	decision	ebd7e9ce18c6fb61						
+pinned	terminator	09ca0b07d1cd904e						
+pinned	data	6a1358b83f7c14ff						
+pinned	document	a94689a5d1e2b841						
+pinned	multiple_documents	e782465cfd876c60						
+pinned	predefined_process	b29c6f079b506257						
+pinned	manual_input	f07aa7d28c2a9047						
+pinned	manual_operation	c6801eb64f91391b						
+pinned	preparation	efb51a57232183ff						
+pinned	on_page_reference	d22a002dfe56eed5						
+pinned	off_page_reference	c682cea8d28840a0						
+pinned	database	073c6033cb515f5a						
+pinned	internal_storage	43c1f3228340c8ab						
+pinned	delay	f8c5343eceb3aff5						
+pinned	display	9a0a9998c91540e0						
+pinned	summing_junction	25d6681767250a73						
+pinned	or	bc8ac86379ecad68						
+pinned	decorative.star-5	2d03e0be9dd15b05						
+pinned	decorative.star-6	9df45c4507b0c40e						
+pinned	decorative.star-8	cdf932409cfde449						
+pinned	decorative.burst	9a573b7d6d71d2bd						
+pinned	decorative.heart	4a5c7bdf4eba4daf						
+pinned	decorative.lightning-bolt	78aacd7f4b80ec0d						
+pinned	decorative.cross	3e2940429125d87f						
+pinned	decorative.ribbon	d0af838d49db9cf9						
+pinned	arrows.right	49e43095f94764a6						
+pinned	arrows.left	5befe6561999da74						
+pinned	arrows.up	a0e08361b9c2a594						
+pinned	arrows.down	6c0280a890676bb4						
+pinned	arrows.left-right	b717401985572db4						
+pinned	arrows.up-down	f83ece4b58766cf2						
+pinned	arrows.four-way	42c6c7aec3c37f99						
+pinned	arrows.bent	8d3710fa7a6d84c0						
+pinned	gane-sarson.interface	1079b2aa7e7cb72f						
+pinned	gane-sarson.process	0b6268209faa4d03						
+pinned	gane-sarson.data-store	0b9d26938f6dffc7						
+pinned	gane-sarson.data-flow	9893dd9dadb1ed9c						
+pinned	xfunc.swimlane	27873e0b7b6c14dc						
+pinned	xfunc.separator	d839527f2d3aa92b						
+pinned	orgchart.executive	2d2187621cd2c379						
+pinned	orgchart.manager	70d11feeb3deff0e						
+pinned	orgchart.position	059a27c45e3b7c9f						
+pinned	orgchart.assistant	8d02b8eb1c667b87						
+pinned	orgchart.consultant	45b4e5fe511be9a0						
+pinned	orgchart.vacancy	5e4d96883fb7d807						
+changed	rectangle	a9ee0f44d0d28c71	a centre point (five); a metric size of 40 by 30 mm					
+changed	square	800227cfdb139af6	four points in the spec's order and LockAspect; 1.5 in on a US page, 40 mm					
+changed	ellipse	64b7288e495a54cf	five points, one at the centre; 2.25 by 1.5 in and 60 by 40 mm					
+changed	circle	7a512e5e36588d03	nine points and LockAspect; 1.5 in and 40 mm					
+changed	triangle	f303b67889c0d0b5	its points, an apex handle and LockCalcWH; 1.5 by 1.3 in and 40 mm					
+changed	right_triangle	deeefeb9c808a09b	its points and an apex handle; 1.5 by 1 in and 40 by 30 mm					
+changed	diamond	31a8de1ff58afff0	its points in the spec's order; 40 by 30 mm					
+changed	pentagon	4d7cfc014304553f	six points and LockCalcWH, its sides leaving the box; 40 mm (no US size known); under its own identity					
+changed	hexagon	7093d8a949e845aa	seven points and LockCalcWH; 1.5 in and 40 mm					
+changed	octagon	9104de40db85f2cf	nine points; 1.5 in and 40 mm					
+changed	parallelogram	52ec65b5450d1d08	its points and a slant handle; 1.5 by 1 in and 40 by 30 mm					
+changed	trapezoid	abb20364dad3834b	its points and an inset handle; 1.5 by 1 in and 40 by 30 mm					
+changed	decorative.star-5	a197213cee10dbca	ten points and an inner-corner handle; 1.25 in and 30 mm					
+changed	decorative.star-6	878ff8d16a4a4753	twelve points and an inner-corner handle; 30 mm; under its own identity					
+changed	decorative.heart	b6bbf66c2ae4540f	eight points; 30 mm; under its own identity					
+changed	decorative.lightning-bolt	83d1440b1c359cc8	eleven points; 1 by 1.25 in and 30 mm					
+changed	decorative.cross	e534fcbb4e25aa84	five points, two bar handles, LockVtxEdit and a menu row; 40 mm; under its own identity					
+changed	decorative.ribbon	d9bc7f0f858bdf44	the Up Ribbon: two handles and its points, 75 by 30 mm, under its own identity (ordinal 23)					
+changed	orgchart.executive	b99425752135435d	a group of a band holding the unlocked name and a picture member, the title on the group; five points, five data rows, eighteen menu rows					
+changed	orgchart.manager	799a553029f6e071	a group of a band holding the unlocked name and a picture member, the title on the group; five points, five data rows, eighteen menu rows					
+changed	orgchart.position	2d9aa83051e3ffa6	a group of a band holding the unlocked name and a picture member, the title on the group; five points, five data rows, eighteen menu rows					
+changed	orgchart.assistant	1a6860c91cc81d39	a group of a band holding the unlocked name and a picture member, the title on the group; five points, five data rows, eighteen menu rows					
+changed	orgchart.consultant	5161ed5b4c6dfd50	a group of a band holding the unlocked name and a picture member, the title on the group; five points, five data rows, eighteen menu rows					
+changed	orgchart.vacancy	dfc9378dcf9d8966	a group of a band holding the unlocked name and a frame of no size, the title on the group; five points, five data rows, eighteen menu rows					
+moved	decorative.star-5			4	1	basic		
+moved	decorative.star-6			4	24	basic		
+moved	decorative.cross			4	26	basic		
+rebuilt	process	db63fa7fffae659d						
+rebuilt	decision	219f204b6d939234						
+rebuilt	terminator	ed582d589edd9bf1						
+rebuilt	data	8b6e4fff79b76fa4						
+rebuilt	document	de17ec079a90ce5a						
+rebuilt	predefined_process	b195d5d50407f634						
+rebuilt	on_page_reference	86ba6b237803ef60						
+rebuilt	off_page_reference	30ee742f79066f92						
+rebuilt	database	09d4c27833fbfab9						
+rebuilt	arrows.bent	0d4658e80be41cf0						
+rebuilt	xfunc.swimlane	cbeef55cbfc6b2f7						
+rebuilt	xfunc.separator	674f428090cc4005						
+resized	gane-sarson.data-flow	0f0e64b2e50788cc						
+renewed	rectangle	d6b8bf1032c1742d						
+renewed	square	c13e51f490528160						
+renewed	ellipse	ec625feffa842dd1						
+renewed	circle	b99929a941355401						
+renewed	triangle	0a5a5a1526e3c92b						
+renewed	right_triangle	a4bceb0236df3d37						
+renewed	diamond	ae775f30745cf860						
+renewed	hexagon	7ff9aa27fc8e9c7e						
+renewed	octagon	8a51b7287fc49e81						
+renewed	parallelogram	28f0891b10e549fe						
+renewed	trapezoid	3de2f3c09e0f6b57						
+renewed	decorative.star-5	4c0c15c2885c5498						
+series				1		basic		
+series				2		flowchart		
+series				4		decorative		
+series				5		arrows		
+series				6		gane-sarson		
+series				7		cross-functional		
+series				8		orgchart		
+series				9		uml-class		
+series				10		uml-usecase		
+series				11		uml-sequence		
+series				12		uml-activity		
+series				13		uml-state		
+series				14		uml-component		
+series				15		bpmn		
+series				16		c4		
+series				17		network		
+series				18		computers		
+series				19		cloud		
+series				20		crows-foot		
+series				21		chen		
+series				40		embellishments		
+catalogue						basic	Basic Shapes	General
+catalogue						flowchart	Basic Flowchart	Flowchart
+catalogue						decorative	Decorative Shapes	General
+catalogue						arrows	Arrow Shapes	Flowchart
+catalogue						gane-sarson	Gane-Sarson	Software and Database
+catalogue						cross-functional	Cross-Functional Flowchart Shapes	Flowchart
+catalogue						orgchart	Outline - Organization Chart Shapes	Business
+catalogue						uml-class	UML Class	Software and Database
+catalogue						uml-usecase	UML Use Case	Software and Database
+catalogue						uml-sequence	UML Sequence	Software and Database
+catalogue						uml-activity	UML Activity	Software and Database
+catalogue						uml-state	UML State Machine	Software and Database
+catalogue						uml-component	UML Component	Software and Database
+catalogue						bpmn	BPMN Shapes	Flowchart
+catalogue						c4	C4 Model	Software and Database
+catalogue						network	Network and Peripherals	Network
+catalogue						computers	Computers and Monitors	Network
+catalogue						cloud	Cloud General	Network
+catalogue						crows-foot	Crow's Foot Database Notation	Software and Database
+catalogue						chen	Chen's Database Notation	Software and Database
+catalogue						embellishments	Embellishments	General

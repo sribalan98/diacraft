@@ -33,13 +33,20 @@ fn wanted_all(n: u32) -> HashMap<u32, Vec<usize>> {
     (1..=n).map(|i| (i, vec![i as usize])).collect()
 }
 
+/// The walk as the fixups make it: each wanted `ID` of the first page is taken once, and the walk ends when all are found.
+fn found_of(doc: &Document, wanted: &HashMap<u32, Vec<usize>>, reading: &mut Reading<'_>) -> Vec<(u32, Vec<usize>)> {
+    let mut left: HashSet<u32> = wanted.keys().copied().collect();
+    let most = left.len();
+    paths(doc.pages.iter().next().unwrap(), reading, most, |shape| left.remove(&shape.id)).unwrap()
+}
+
 #[test]
 fn every_wanted_shape_is_found_once_with_the_places_that_lead_to_it_and_the_walk_visits_each_shape_once() {
     let (doc, limits) = (drawing(95), Limits::default());
     let mut reading = Reading::new(&limits);
-    let found = paths(&doc, 0, &wanted_all(95), &mut reading).unwrap();
+    let found = found_of(&doc, &wanted_all(95), &mut reading);
     assert_eq!(found.len(), 95);
-    let by: HashMap<u32, Vec<u32>> = found.into_iter().collect();
+    let by: HashMap<u32, Vec<usize>> = found.into_iter().collect();
     assert_eq!(by[&1], [0], "the first group");
     assert_eq!(by[&2], [0, 0], "its first member");
     assert_eq!(by[&10], [0, 8]);
@@ -49,7 +56,7 @@ fn every_wanted_shape_is_found_once_with_the_places_that_lead_to_it_and_the_walk
     // Only some are wanted, and one the page does not have: the walk goes to the end looking for it.
     let some: HashMap<u32, Vec<usize>> = [(3, vec![0]), (12, vec![1]), (999, vec![2])].into_iter().collect();
     let mut reading = Reading::new(&limits);
-    let found = paths(&doc, 0, &some, &mut reading).unwrap();
+    let found = found_of(&doc, &some, &mut reading);
     assert_eq!(found.len(), 2, "a shape the page does not have is not found");
     assert_eq!(reading.report.work.model_cells, 95);
 }
@@ -61,7 +68,7 @@ fn timed_a_hundred_thousand_wanted_shapes_are_found_in_one_walk() {
     let mut reading = Reading::new(&limits);
     let wanted = wanted_all(100_000);
     let (start, cpu) = (Instant::now(), cpu_ms());
-    let found = paths(&doc, 0, &wanted, &mut reading).unwrap();
+    let found = found_of(&doc, &wanted, &mut reading);
     eprintln!(
         "paths of 100,000 wanted shapes: {} ms, {:?} ms cpu, {} found",
         start.elapsed().as_millis(),
@@ -82,6 +89,7 @@ fn the_fields_that_read_the_page_count_are_given_it_in_text_and_value_and_no_oth
     let sheet = Arc::make_mut(&mut shape.sheet);
     let mut section = diacraft_doc::Section::new("Field", None);
     for ix in 0..6u32 {
+        section.rows.push(diacraft_doc::Row::indexed(ix, None, vec![("Value", diacraft_doc::Cell::number(1.0))]));
     }
     sheet.sections.push(Arc::new(section));
     let (limits, ixs) = (Limits::default(), HashSet::from([1u32, 4]));
@@ -113,3 +121,5 @@ fn timed_a_thousand_fields_in_each_of_a_thousand_shapes_are_given_the_count_in_o
         shape.text = Some(Arc::new(diacraft_doc::Text { parts, ..diacraft_doc::Text::default() }));
         set_count(&mut shape, &ixs, 9, &mut reading).unwrap();
     }
+    eprintln!("set_count of 1,000 fields in 1,000 shapes: {} ms, {:?} ms cpu", start.elapsed().as_millis(), cpu.zip(cpu_ms()).map(|(a, b)| b - a));
+}

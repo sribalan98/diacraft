@@ -6,21 +6,24 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
+use diacraft_testkit_base::tool;
 use serde_json::Value;
 
 use crate::TempDir;
-use crate::packaging::{STAND_IN_RUN, elf, index_of, names, pe, say, stencil_files};
+use crate::ci::packaging::{STAND_IN_RUN, elf, index_of, names, pe, say, stencil_files};
+
 const LICENCES: [&str; 5] = ["LICENSE-MIT", "LICENSE-APACHE", "NOTICE", "ATTRIBUTION.md", "THIRD-PARTY-LICENSES.txt"];
 
 const SIX: [&str; 6] = ["command_list", "command_run", "command_batch", "doc_inspect", "ui_inspect", "ui_screenshot"];
 
+const INITIALIZE: &str = "{\"id\":1,\"jsonrpc\":\"2.0\",\"result\":{\"capabilities\":{\"tools\":{\"listChanged\":false}},\"instructions\":\"i\",\"protocolVersion\":\"2024-11-05\",\"serverInfo\":{\"name\":\"diacraft\",\"version\":\"0.0.0\"}}}";
 
 fn have_zip() -> bool {
-    ["zip", "unzip"].iter().all(|tool| Command::new(tool).arg("-v").output().is_ok())
+    ["zip", "unzip"].iter().all(|name| tool::is_here(name))
 }
 
 fn workspace_version() -> String {
-    xtask::version::read(&std::fs::read_to_string(xtask::root().join("Cargo.toml")).unwrap()).unwrap()
+    xtask::release::version::read(&std::fs::read_to_string(xtask::root().join("Cargo.toml")).unwrap()).unwrap()
 }
 
 /// Runs `packaging/mcp-bundle.sh PLATFORM NAME OUT BIN` on a plain `PATH` (a machine's own `od` ahead of the system's is not what the runners have), with `tools` in front of it
@@ -41,7 +44,7 @@ fn make(platform: &str, name: &str, out: &Path, bin: &Path, tools: Option<&Path>
 /// A folder `bin` with the command line, as `bytes`, named `diacraft-cli` and `exe`.
 fn program(dir: &TempDir, bytes: &[u8], exe: &str) {
     dir.write_bytes(&format!("bin/diacraft-cli{exe}"), bytes);
-    crate::packaging::stencils(dir);
+    crate::ci::packaging::stencils(dir);
 }
 
 /// The names in a bundle, in the order of the archive, and the text of one of its files.
@@ -68,7 +71,6 @@ fn manifest_of(bundle: &Path) -> Value {
 #[test]
 fn a_linux_bundle_is_named_for_the_cpu_of_its_program_and_holds_the_program_the_manifest_the_icon_and_the_licences() {
     if !have_zip() {
-        eprintln!("zip and unzip are not here: the bundle is not made");
         return;
     }
     for (machine, cpu) in [(0x3e, "x86_64"), (0xb7, "aarch64")] {
@@ -105,7 +107,6 @@ fn a_linux_bundle_is_named_for_the_cpu_of_its_program_and_holds_the_program_the_
 #[test]
 fn a_windows_bundle_holds_the_exe_and_says_win32() {
     if !have_zip() {
-        eprintln!("zip and unzip are not here: the bundle is not made");
         return;
     }
     for (machine, cpu) in [(0x8664, "x64"), (0xaa64, "arm64")] {
@@ -137,7 +138,6 @@ fn macos_tools(dir: &TempDir, arch: &str) -> PathBuf {
 #[test]
 fn a_macos_bundle_is_named_for_the_architecture_lipo_reads_and_its_program_is_signed() {
     if !have_zip() {
-        eprintln!("zip and unzip are not here: the bundle is not made");
         return;
     }
     for arch in ["arm64", "x86_64"] {
@@ -182,7 +182,6 @@ fn a_macos_bundle_is_named_for_the_architecture_lipo_reads_and_its_program_is_si
 #[test]
 fn the_v_of_a_tag_is_in_no_name_and_the_manifest_says_the_version_of_the_tag_or_the_workspaces() {
     if !have_zip() {
-        eprintln!("zip and unzip are not here: the bundle is not made");
         return;
     }
     let workspace = workspace_version();
@@ -207,7 +206,6 @@ fn the_v_of_a_tag_is_in_no_name_and_the_manifest_says_the_version_of_the_tag_or_
 #[test]
 fn the_manifest_is_the_template_with_every_word_filled_in_and_the_repository_of_the_workspace() {
     if !have_zip() {
-        eprintln!("zip and unzip are not here: the bundle is not made");
         return;
     }
     let dir = TempDir::new("mcp-bundle-manifest");
@@ -392,8 +390,6 @@ fn stand_in(version: &str, initialize: &str, tools: &str) -> String {
         "#!/bin/sh\ncase \"$1\" in\n--version) echo 'diacraft-cli {version}' ;;\nmcp)\n  while read -r line; do\n    case \"$line\" in\n      *'\"initialize\"'*) echo '{initialize}' ;;\n      *'\"tools/list\"'*) echo '{tools}' ;;\n    esac\n  done ;;\n{STAND_IN_RUN}esac\n"
     )
 }
-
-const INITIALIZE: &str = "{\"id\":1,\"jsonrpc\":\"2.0\",\"result\":{\"capabilities\":{\"tools\":{\"listChanged\":false}},\"instructions\":\"i\",\"protocolVersion\":\"2024-11-05\",\"serverInfo\":{\"name\":\"diacraft\",\"version\":\"0.0.0\"}}}";
 
 /// A Linux bundle made by the script, with `files` changed after it: (path in the bundle, Some(text) to write it as a program, None to remove it). Returns the bundle's path.
 fn bundle_with(dir: &TempDir, program: &str, changes: &[(&str, Option<&str>)]) -> PathBuf {

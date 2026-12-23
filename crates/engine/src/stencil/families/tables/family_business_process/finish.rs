@@ -5,8 +5,8 @@
 //! * M8: each handle the spec counts, in its row, at its place, with its two behaviour codes. Its place is a share of the box for codes 0, 1, 5 and 6 and a length
 //!   from the edge the code names otherwise (times the drop factor). What a drag does was not seen: a handle moves only the rule, the bars or the words the master's
 //!   look says it moves (M18), and nothing else.
-//! * M10: a row the spec marks hidden holds `Invisible` 1.
-//! * M5: a line whose drop is no line to the right holds its ends as the spec measured them.
+//! * **Hidden rows** (M10): a row the spec marks hidden holds `Invisible` 1.
+//! * **Line ends** (M5): a line whose drop is no line to the right holds its ends as the spec measured them.
 
 use std::sync::Arc;
 
@@ -14,6 +14,7 @@ use diacraft_doc::{Cell, Row, Section, Shape, Value};
 
 use super::spec::{Block, Draw, Extra, Handle};
 use super::{house, pictures};
+use crate::stencil::link_frame::{self, Frame};
 use crate::stencil::{MasterSpec, Units, flagged_section, number_text, put, row};
 
 /// The factor of the drop scale on the shape itself.
@@ -64,6 +65,7 @@ pub(super) fn finish(spec: &MasterSpec, extra: &Extra, units: Units, shape: &mut
         Arc::make_mut(&mut shape.sheet).insert_section(usize::MAX, Arc::new(section));
     }
     block_cells(extra, size, shape);
+    middle_words(spec, shape);
     rules(extra, shape);
     hide_data(extra.hidden_data, shape);
     own_ends(extra, shape);
@@ -123,6 +125,17 @@ fn block_cells(extra: &Extra, (w, h): (f64, f64), shape: &mut Shape) {
         ("TxtLocPinY", format!("TxtHeight*{}", digits(loc.1))),
     ] {
         put(cells, name, length_of(&text));
+    }
+}
+
+/// A routed line whose frame is a level run or a rise of its ends (`link_frame.rs`) holds its words at its middle (M6), whichever way the ends lie. The block's own local
+/// pin is its middle too: the route finds it there and writes no number over the formula, which would keep the height of a drop at 1:1 on a page with a drawing scale.
+fn middle_words(spec: &MasterSpec, shape: &mut Shape) {
+    if matches!(link_frame::of(spec.id).map(|link| link.frame), Some(Frame::Level(_) | Frame::Rise(_))) {
+        let cells = &mut Arc::make_mut(&mut shape.sheet).cells;
+        put(cells, "TxtPinX", length_of("Width*0.5"));
+        put(cells, "TxtPinY", length_of("Height*0.5"));
+        put(cells, "TxtLocPinY", length_of("TxtHeight*0.5"));
     }
 }
 

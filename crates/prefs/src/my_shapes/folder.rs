@@ -2,12 +2,11 @@
 
 use std::path::{Path, PathBuf};
 
-use craft_settings::paths::{self, Portable, Rule};
-use craft_settings::{Location, Probe, Settings};
+use craft_settings::paths::Rule;
+use craft_settings::{Location, Probe};
 
 use super::name::FOLDER_NAME;
-use crate::disk::NO_PREFS;
-use crate::sections::EnginePrefs;
+use crate::disk::settings_place;
 
 /// Why the folder is where it is, or why there is none.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -52,11 +51,7 @@ fn absolute(path: Option<&Path>) -> Option<PathBuf> {
 /// Where the folder of My Shapes is, for settings opened at `location` with `probe` and `documents` the platform's Documents folder. It reads only what `probe` gives, and
 /// the program passes `dirs::document_dir()` for `documents`, so that a test names a folder of its own.
 pub fn my_shapes_dir(location: &Location, probe: &Probe, documents: Option<&Path>) -> MyShapesPlace {
-    if (probe.env)(NO_PREFS).is_some() {
-        return MyShapesPlace { dir: None, rule: MyShapesRule::NoPrefs };
-    }
-    let portable = Portable { markers: <EnginePrefs as Settings>::PORTABLE_MARKERS, dir: <EnginePrefs as Settings>::PORTABLE_DIR };
-    let resolved = paths::resolve(<EnginePrefs as Settings>::APP_ID, &portable, location, probe);
+    let Some(resolved) = settings_place(location, probe) else { return MyShapesPlace { dir: None, rule: MyShapesRule::NoPrefs } };
     match resolved.rule {
         Rule::Memory | Rule::Isolated(_) => MyShapesPlace { dir: None, rule: MyShapesRule::Isolated },
         Rule::Override | Rule::EnvVar(_) | Rule::Portable => {

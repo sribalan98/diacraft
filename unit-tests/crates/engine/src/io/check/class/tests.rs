@@ -12,7 +12,7 @@ fn every_class_has_a_bit_an_id_that_is_its_own_and_words() {
         assert!(class.id().bytes().all(|b| b.is_ascii_lowercase() || b == b'-'), "{}", class.id());
         assert!(!class.label().is_empty() && class.words(2).starts_with("2 "));
     }
-    assert_eq!(ALL.len(), 25);
+    assert_eq!(ALL.len(), 26);
     assert_eq!(Class::of_id("no such class"), None);
 }
 

@@ -1,3 +1,4 @@
+//! Why the server did not start.
 
 /// Why the server did not start.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
@@ -26,4 +27,3 @@ impl ControlError {
         }
     }
 }
-

@@ -1,17 +1,13 @@
-//! **The stencil hooks** (of the stencils-on-demand design): what the shapes of a drawing ask of their master that must keep working with no family
-//! table in the program. Every caller outside this module reaches such a thing through this registry, which is keyed by master id:
+//! The stencil hooks: what the shapes of a drawing ask of their master that must keep working with no family table in the program, in one registry
+//! keyed by master id (`docs/architecture.md`, "The stencil hooks").
 //!
-//! * the effects of the rows of a master's menu and the dialog of its drop: [`declaration`], the handlers in the modules below;
-//! * the cells a drop from a stencil that lists another's master writes: [`member_change`];
-//! * the drag laws of control handles: [`control_drag_writes`];
-//! * the drops a rule makes in place of a shape of the master (the swimlanes, BPMN's Pool and Lane) and what a drop writes besides the master: [`report_of`],
-//!   [`built_of`], [`lays_lanes`], [`part_kind`], [`connection_offsets`], [`dropped_text`] and an org chart position's [`dressing`];
-//! * what runs after a drop: the items a list fills itself with, a duct that joins, a valve that splits a pipeline, the fields of a title block or a dimension.
-//!
-//! **What a hook reads**: the shape, the shape's own master in the drawing and the stencil index; never a family table and never a stencil file. The little data a hook needs beyond the
-//! index stands beside it in this module, and `tests` compares each such table with the family's own for every master and prints its size.
-//!
-//! **A catalogue with no index** (a synthetic one of a test, and the generator that writes the index) answers from its tables, as every lookup of it does.
+//! Every caller outside this module reaches through it: the effects of a master's menu rows and the dialog of its drop (
+//! [`declaration`]), the cells a drop from a stencil that lists another's master writes ([`member_change`]), the drag laws of control
+//! handles ([`control_drag_writes`]), the drops a rule makes in place of a shape (the swimlanes, BPMN's Pool
+//! and Lane), what a drop writes besides the master, and what runs after a drop. A hook reads the shape, the shape's own master in the drawing and
+//! the stencil index, never a family table or a stencil file; the little data it needs beyond the index stands beside it, and `tests` holds each such
+//! table to the family's own for every master. A catalogue with no index (a test's synthetic one, and the generator of the index) answers from its
+//! tables.
 
 mod arms;
 pub(in crate::stencil) mod blocks;
@@ -37,13 +33,10 @@ pub(in crate::stencil) mod topics;
 mod uml_lists;
 mod wireframe_lists;
 
-#[cfg(test)]
-mod tests;
-
 use std::collections::HashMap;
 use std::sync::{Arc, LazyLock};
 
-use diacraft_doc::{Document, Text, TextPart};
+use diacraft_doc::{CellAddr, Document, Owner, Resolver, SheetRef, Text, TextPart};
 
 use super::family::BuiltGroup;
 use super::{MasterSpec, PartKind, ShapeChange, catalogue, dress, index};
@@ -74,6 +67,8 @@ fn record(id: &str) -> Option<&'static index::Master> {
     BY_ID.get(id).copied()
 }
 
+/// The number the cell `addr` of shape `id` of `page` holds or inherits.
+pub(super) fn shape_number(doc: &Document, page: u32, id: u32, addr: &CellAddr) -> Option<f64> {
     let at = doc.find_shape(Owner::Page(page), id)?;
     Resolver::new(doc).resolve(&SheetRef::Shape(at), addr)?.value.cell?.value.as_ref()?.number()
 }
@@ -98,6 +93,10 @@ pub(crate) fn dropped_text(spec: &MasterSpec) -> Option<Text> {
 }
 
 /// Whether a drop of the built-in master `id` makes more shapes than its own: a wireframe bar or list, a task list, a UML classifier, a Crow's Foot entity, an alternative fragment.
+#[cfg_attr(
+    not(any(test, feature = "test-support")),
+    expect(dead_code, reason = "a test that counts a drop's shapes reads it through `test-support`")
+)]
 pub(crate) fn fills_on_drop(id: &str) -> bool {
     wireframe_lists::fills_on_drop(id) || todo::fills_on_drop(id) || uml_lists::fills_on_drop(id)
 }
@@ -213,3 +212,7 @@ pub(crate) fn show_fields(doc: &mut Document, page: u32, id: u32, spec: &MasterS
 pub(crate) fn refresh_fields(doc: &mut Document, page: u32) {
     fields::refresh_page(doc, page);
 }
+
+#[cfg(test)]
+#[path = "../../../../unit-tests/crates/engine/src/stencil/hooks/tests.rs"]
+mod tests;

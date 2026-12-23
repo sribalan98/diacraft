@@ -1,17 +1,16 @@
 //! What a refresh of linked data writes to a drawing (part E): the new rows of a data set, the shapes in conflict,
 //! the fields of the linked shapes and Autolink After Refresh; and what resolving a conflict does. What the rows of a file are to the rows a set holds is
-//! [`crate::data_refresh`], and writing the fields [`super::data_linking`].
+//! [`crate::data_refresh`], and writing the fields [`crate::draw::data_linking`].
 
 use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
 
 use diacraft_doc::Document;
-use diacraft_doc::data_sets::{Conflict, ConflictKind, DataSet, DataSetError};
+use diacraft_doc::data_sets::{Conflict, ConflictKind, DataSet, DataSetError, Link};
 
-use super::Problem;
-use super::data_linking::{self, Decorated, Linked};
 use crate::data_refresh::Matched;
-
+use crate::draw::Problem;
+use crate::draw::data_linking::{self, Decorated, Linked};
 
 /// What a refresh did to one data set.
 #[derive(Debug, Default)]
@@ -21,6 +20,8 @@ pub(crate) struct Refreshed {
     pub removed: usize,
     /// How many linked shapes took a value.
     pub updated: usize,
+    /// How many values were left for a `GUARD`.
+    pub left: usize,
     /// How many shapes are in conflict now.
     pub conflicts: usize,
 }
@@ -39,6 +40,7 @@ fn data_set(doc: &Document, set: u32) -> Result<Arc<DataSet>, Problem> {
 fn data_set_mut(doc: &mut Document, set: u32) -> Result<&mut DataSet, Problem> {
     Arc::make_mut(&mut doc.data_sets).get_mut(set).ok_or_else(|| Problem::bad(DataSetError::NoSuchSet(set).to_string()))
 }
+
 /// Puts the rows `matched` in data set `set_id`, which was read at `time`, and brings the linked shapes to them.
 ///
 /// A shape whose row is gone loses its link and is listed as a conflict, as one a refresh before left so is until it is resolved. A shape whose row has the key of another keeps its link
@@ -71,6 +73,7 @@ pub(crate) fn apply(doc: &mut Document, set_id: u32, matched: Matched, time: Opt
     for (page, pairs) in to_write {
         let written = data_linking::refresh_fields(doc, page, set_id, &pairs)?;
         done.updated = done.updated.saturating_add(written.updated);
+        done.left = done.left.saturating_add(written.left);
     }
     Ok(done)
 }
@@ -78,18 +81,16 @@ pub(crate) fn apply(doc: &mut Document, set_id: u32, matched: Matched, time: Opt
 /// Links a shape listed for a row that is there again back to it, which ends its conflict. Only a set keyed by row order can give an id again: its n-th row is row n. A saved file
 /// says nothing of why a shape is in conflict but its row, so a conflict of a row that is there would be read back as the other kind.
 fn link_returned_rows(data: &mut DataSet, conflicts: &BTreeMap<(u32, u32), Conflict>) {
-    for conflict in conflicts.values() {
-        if data.row_of_shape(conflict.page, conflict.shape).is_none() && data.row(conflict.row).is_some() {
-            // A row that links all the shapes it may takes no more: the shape stays in conflict.
-            let _ = data.link(conflict.row, conflict.page, conflict.shape);
-        }
-    }
+    let free = conflicts.values().filter(|c| data.row_of_shape(c.page, c.shape).is_none());
+    let links: Vec<Link> = free.map(|c| Link { row: c.row, page: c.page, shape: c.shape }).collect();
+    // A row that is not there again and a row that links all the shapes it may take no link: the shape stays in conflict.
+    let _ = data.link_all(&links);
 }
 
 /// Links the rows `rows`, which a refresh added to data set `set_id`, to the shapes of page `page` that match them by the pairs of the set's last Link Data run, and that have no row
 /// of the set and no conflict. A set with no such pairs links nothing. New `ID`s of data graphics are above `above`.
 ///
-/// **Provisional (census ask 5):** what the reference links on a later refresh is not read.
+/// **Provisional:** what the reference links on a later refresh is not read.
 pub(crate) fn autolink(doc: &mut Document, set_id: u32, page: u32, rows: &[u32], above: u32) -> Result<Autolinked, Problem> {
     let set = data_set(doc, set_id)?;
     if rows.is_empty() || set.link_rules().is_empty() {
@@ -100,8 +101,9 @@ pub(crate) fn autolink(doc: &mut Document, set_id: u32, page: u32, rows: &[u32],
     let conflicted: HashSet<u32> = set.conflicts().iter().filter(|c| c.page == page).map(|c| c.shape).collect();
     let pairs: Vec<(u32, u32)> =
         found.pairs.into_iter().filter(|&(shape, _)| !conflicted.contains(&shape) && set.row_of_shape(page, shape).is_none()).collect();
-    let linked = data_linking::link(doc, page, set_id, &pairs)?;
-    let decorated = data_linking::graphics_after_link(doc, page, set_id, &linked, above, Linked::ByHand)?;
+    let (linked, left) = data_linking::link(doc, page, set_id, &pairs)?;
+    let mut decorated = data_linking::graphics_after_link(doc, page, set_id, &linked, above, Linked::ByHand)?;
+    decorated.notes.extend(data_linking::guarded_note(left));
     Ok(Autolinked { linked, decorated })
 }
 

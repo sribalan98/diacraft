@@ -1,3 +1,5 @@
+//! Which axis.
+
 /// Which axis.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Axis {
@@ -14,4 +16,3 @@ impl Axis {
         }
     }
 }
-

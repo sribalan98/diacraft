@@ -27,6 +27,7 @@ fn the_size_of_a_label_follows_its_frame_and_is_none_where_it_could_not_be_read(
     assert!(label_size(LETTER_EMS * LABEL_MIN_SIZE, 0.0, 1).is_some(), "exactly four points is read");
     // No letters, no frame, no number.
     assert_eq!(label_size(10.0, 10.0, 0), None);
+    for (w, h) in [(-1.0, 1.0), (1.0, -1.0), (f64::NAN, 1.0), (1.0, f64::NAN), (f64::INFINITY, 1.0), (1.0, f64::INFINITY), (f64::NEG_INFINITY, 0.0)] {
         assert_eq!(label_size(w, h, 5), None, "{w} by {h}");
     }
     assert_eq!(label_size(0.0, 0.0, 5), None, "a frame of no size has no room for letters");

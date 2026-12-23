@@ -1,3 +1,7 @@
+//! What opening a profile found, for the person: every sentence of `notes` is something to say once, in the window's status bar or on the command line's standard error.
+
+use std::path::PathBuf;
+
 /// What opening a profile found, for the person: every sentence of `notes` is something to say once, in the window's status bar or on the command line's standard error.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Report {
@@ -19,4 +23,3 @@ impl Report {
         (!self.notes.is_empty()).then(|| self.notes.join("; "))
     }
 }
-

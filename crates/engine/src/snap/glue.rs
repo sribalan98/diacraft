@@ -1,3 +1,5 @@
+//! What a connector's end landed on.
+
 /// What a connector's end landed on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Glue {
@@ -15,4 +17,3 @@ impl Glue {
         }
     }
 }
-

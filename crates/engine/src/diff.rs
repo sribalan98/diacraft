@@ -1,3 +1,36 @@
+//! Compare Drawings: the changes between **this** drawing and **another** one, as a list of
+//! items a person or a program reads.
+//!
+//! **It changes nothing**: no undo step, no unsaved mark, and no file but the results file a caller asks for ([`crate::cmd`], `drawing.compare`).
+//! `docs/commands/review.md`, "Compare Drawings", states the rules: what is paired, and nothing by guess; what counts
+//! as a change, judged by value, a group's members in its own coordinates; and the walk charged against
+//! `check::compare::budget`, with at most [`MOST_ITEMS`] items listed. Which drawing is older decides the words: `was`
+//! is always the older drawing's value and `now` the newer one's, and a shape only in the newer drawing is added.
+
+mod answer;
+mod drawing;
+mod item;
+mod kind;
+mod mark_style;
+mod org;
+mod request;
+mod sheets;
+mod show;
+mod walk;
+mod walk_part;
+
+pub use answer::Answer;
+pub use item::{Item, Mark, OtherAt, PageRef, ShapeFacts};
+pub use kind::{ALL, GROUPS, Group, Kind, group_of};
+pub use mark_style::MarkStyle;
+pub use request::Request;
+
+use std::cell::OnceCell;
+
+use diacraft_doc::{Document, Resolver};
+pub(crate) use walk_part::Walk;
+
+use crate::check::cells::{ColourTable, FaceTable};
 
 /// The most items an answer lists.
 pub const MOST_ITEMS: usize = 10_000;
@@ -97,3 +130,5 @@ pub(crate) fn compare_within(this: &Document, other: &Document, names: (&str, &s
 }
 
 #[cfg(test)]
+#[path = "../../../unit-tests/crates/engine/src/diff/tests.rs"]
+mod tests;

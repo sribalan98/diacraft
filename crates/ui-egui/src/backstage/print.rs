@@ -1,63 +1,68 @@
 //! Printing from the window: the Print view of the File view, its settings, and the job that sends a drawing to a printer or to a PDF.
 //!
-//! **What the window does and what it asks.** The window plans what a print puts on paper (`diacraft_engine::print`, from the page's own cells), shows
-//! it in the preview (`print_preview.rs`, `print_view.rs`), and when the person presses Print it **makes the PDF a printer is given** (`print::pdf`:
-//! a page for each sheet, at the paper's size) and hands it to a [`PrintService`]. The service is the desktop app's: it is the one that knows the
-//! system's spooler (`apps/diacraft/src/printing.rs`, over `craft-print`), as the Open dialog is the app's. A window with no service has no
-//! printer, and its Print view offers the PDF alone, as the web does.
-//!
-//! **Off the window's thread.** Everything slow is done on a thread of its own and never waits on a frame: listing the printers (the spooler may be
-//! slow to answer), choosing the file of a PDF, drawing the pages and sending the job. The window asks for a frame when each answers. A job in
-//! progress can be cancelled until it reaches the spooler ([`PrintCancel`]).
-//!
-//! **Destinations.** A printer of the service's list, or **Save as PDF**, which writes what a printer would be given to a file, through the engine's
-//! `file.print` (so its path has an export's rules: the drawing's own file is never written, a link is refused). A drawing whose sheets take
-//! different papers is sent as one job to the printer for each run of sheets that share a paper, in order (a printer takes one paper to a job).
-//!
-//! **Settings** are the window's, not the drawing's (a setting of the print is not saved with it): the printer, copies, whether copies are collated,
-//! two-sided printing, colour or black and white, and what to print. Paper, orientation, margins and scale are the **page's own** (`PaperKind`,
-//! `PrintPageOrientation` and the rest, `diacraft_render::print`), changed by Page Setup and not here.
-//!
-//! **What to print** is the census's **Print What**: Print All Pages, Print Current Page,
-//! Current View (the part of the page on view that the drawing area shows), Print Selection (the shapes selected on the page on view, quiet with
-//! nothing selected) and Custom Print (the pages from Pages to to, two spinners at 1 that choose Custom Print when either changes). The window
-//! turns the choice into the engine's `print::Pages` with its page, its view and its selection ([`DiacraftApp::print_pages`]); the engine plans it.
-//!
-//! **Black and white** is the preview's, the PDF's and the spooler's alike: the preview draws the sheet in greys as soon as it is chosen,
-//! the PDF given to a printer or saved as a file has every colour as its grey (`PrintColor::Grayscale`, BT.601's weights), and the
-//! job also asks the spooler for monochrome. It is chosen for Save as PDF as for a printer.
-//!
-//! The commands are `window.backstage` with page `Print` (the view), `print.set` (the settings and the sheet on view) and `print.start` (Print),
-//! and the engine's `file.print_preview` and `file.print`.
+//! The engine plans the print (`docs/commands/file.md`, Printing); the window shows it in the preview
+//! (`print_preview.rs`, `print_view.rs`) and, on Print, makes the PDF a printer is given and hands it to the desktop app's
+//! [`PrintService`]. A window with no service offers Save as PDF alone, as the web does. Everything slow (listing the printers, the
+//! PDF's file dialog, drawing the pages, sending the job) runs on a thread of its own, and a frame never waits for it.
+//! The settings are the window's and are not saved with the drawing: paper, orientation, margins and scale are the page's own cells,
+//! which Page Setup changes. The window commands are `window.backstage` (page `Print`), `print.set` and `print.start`
+//! (`docs/commands/window.md`); the view's rows follow.
 
+mod duplex;
 mod header_footer;
+mod job_end;
+mod page_range;
+mod print_cancel;
+mod print_choices;
+mod print_fonts;
+pub(crate) mod print_preview;
+mod print_refusal;
+pub(crate) mod print_view;
+mod printer_info;
+mod printer_paper;
+mod set;
 
+pub use duplex::Duplex;
+pub use print_cancel::PrintCancel;
+pub use printer_info::PrinterInfo;
+
+pub(crate) use page_range::PageRange;
+pub(crate) use print_choices::PrintChoices;
+use set::{answer_print_set, apply_custom_print, apply_print_set, parse_print_choices, parse_sheet_and_zoom};
+
+use job_end::{Sent, Stopped, Why, sent_from_command, sent_text, stopped_text};
+pub(crate) use print_fonts::PrintFonts;
+use print_refusal::print_refusal;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
-use std::sync::{Arc, Mutex};
 
 use diacraft_engine::doc::Document;
-use diacraft_engine::print::{
-    JobPlan, Pages, PrintColor, PrintError, PrintOptions, PrintOrigin, TextMode, failure_words, print_snapshot, printable_pages,
-};
+use diacraft_engine::print::{JobPlan, Pages, PrintColor, PrintOptions, PrintOrigin, TextMode, failure_words, print_snapshot, printable_pages};
 use diacraft_engine::{EngineError, guard, shown};
 use egui::Context;
 use serde_json::{Map, Value, json};
 
 use crate::app::DiacraftApp;
-use crate::data_file::chooser_closed;
-use crate::export::ExportPicker;
-use crate::print_preview::Preview;
+use crate::backstage::print::print_preview::Preview;
+use crate::commands::bad;
+use crate::features::data::file::chooser_closed;
+use crate::files::chooser::{self, Answer, Chooser};
+use crate::files::export::ExportPicker;
+use crate::files::file_dialog::FileDialog;
 
 /// The most copies of a print.
-pub const MAX_COPIES: u32 = 999;
+pub(crate) const MAX_COPIES: u32 = 999;
 
 /// What the person picks to print to when the service lists no printer, or to save what a printer would be given.
-pub const PDF_WORD: &str = "pdf";
-    fn from_word(word: &str) -> Option<Duplex> {
-/// A job for the spooler: the PDF goes with it.
-#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) const PDF_WORD: &str = "pdf";
+
+/// The least and most zoom of the preview, in percent. 100 is a sheet at its real size (96 points to an inch).
+pub(crate) const MIN_ZOOM: f64 = 25.0;
+pub(crate) const MAX_ZOOM: f64 = 400.0;
+
+/// A job for the spooler: the PDF goes with it. `paper`: its sheets' paper in inches, shorter side first, for the spooler (`None`: the printer's).
+#[derive(Clone, Debug, PartialEq)]
 pub struct PrintJob {
     /// `None`: the system's default printer.
     pub printer: Option<String>,
@@ -67,7 +72,7 @@ pub struct PrintJob {
     pub collate: bool,
     pub duplex: Duplex,
     pub grayscale: bool,
-}
+    pub paper: Option<(f64, f64)>,
 }
 
 /// The system's printing, as the desktop app supplies it. Both calls block, and the window calls them on a thread of its own.
@@ -87,10 +92,6 @@ pub enum Destination {
     Pdf,
 }
 
-pub enum PageRange {
-    /// Custom Print: the pages from [`PrintChoices::from`] to [`PrintChoices::to`].
-    fn from_word(word: &str) -> Option<PageRange> {
-pub struct PrintChoices {
 /// The printers: not asked for yet, being listed, or listed.
 enum Printers {
     Unknown,
@@ -111,23 +112,16 @@ struct Planned {
 struct Running {
     /// What it prints to, for the words that tell its end.
     to: String,
+    /// The drawing's name as the job began, for the same words: another drawing may be in the window when the end comes.
+    drawing: String,
     /// The PDF it writes, when it writes one: a host (the browser) hands it over when the job ends.
     pdf: Option<PathBuf>,
-    rx: Receiver<Result<Sent, String>>,
+    rx: Receiver<Result<Sent, Stopped>>,
     cancel: Arc<PrintCancel>,
 }
 
-/// What a job did.
-struct Sent {
-    sheets: usize,
-    jobs: usize,
-    receipts: Vec<String>,
-    /// How many kinds of thing the pages left out or drew approximately.
-    approximated: usize,
-}
-
 /// What the window keeps of printing.
-pub struct PrintState {
+pub(crate) struct PrintState {
     pub(crate) service: Option<Arc<dyn PrintService>>,
     pub(crate) pdf_picker: Option<ExportPicker>,
     pub(crate) choices: PrintChoices,
@@ -147,7 +141,7 @@ pub struct PrintState {
     pub(crate) pan: egui::Vec2,
     pub(crate) preview: Preview,
     /// The Save dialog of a PDF, on its thread.
-    pdf_pick: Option<Receiver<Option<PathBuf>>>,
+    pdf_pick: Option<Chooser>,
     running: Option<Running>,
     /// `print.start` asked for a print: the next frame begins it (the window command has no context to start a thread with). The file a program names is written in that
     /// later frame, so the automation roots in force when it asked go with it (`file_access::ScopeHandle`).
@@ -203,10 +197,6 @@ impl PrintState {
     }
 }
 
-fn bad(cmd: &str, msg: impl Into<String>) -> EngineError {
-    EngineError::BadParams { cmd: cmd.to_owned(), msg: msg.into() }
-}
-
 impl DiacraftApp {
     /// Gives the window the system's printing. Without it the Print view offers the PDF alone.
     pub fn with_print_service(mut self, service: Arc<dyn PrintService>) -> DiacraftApp {
@@ -218,11 +208,6 @@ impl DiacraftApp {
     pub fn with_print_pdf_picker(mut self, picker: ExportPicker) -> DiacraftApp {
         self.ui.print.pdf_picker = Some(picker);
         self
-    }
-
-    /// What the person has chosen.
-    pub fn print_choices(&self) -> &PrintChoices {
-        &self.ui.print.choices
     }
 
     /// Whether anything of printing is still under way on another thread, or asked for and not begun: the printers being listed, the dialog of a PDF, a
@@ -238,16 +223,15 @@ impl DiacraftApp {
     }
 
     /// Whether the Save dialog of a PDF is on the screen.
-    pub fn print_dialog_open(&self) -> bool {
+    pub(crate) fn print_dialog_open(&self) -> bool {
         self.ui.print.pdf_pick.is_some()
     }
 
-    /// Whether a print can begin now, by a program that names the file of a PDF itself: a drawing, a plan, nothing under way, and a service for a
-    /// printer.
+    /// Whether a print can begin now, by a program that names a PDF's file itself: a drawing, a plan, nothing under way, a service for a printer.
     fn print_ready(&mut self) -> bool {
         if self.ui.print.running.is_some()
             || self.print_dialog_open()
-            || self.name_card_for(crate::file_host::Purpose::PrintPdf)
+            || self.name_card_for(crate::host::file_host::Purpose::PrintPdf)
             || self.session().document().is_none()
         {
             return false;
@@ -263,7 +247,7 @@ impl DiacraftApp {
     }
 
     /// Whether Print can be pressed now: a print can begin, and a PDF has a dialog to name its file with.
-    pub fn can_print(&mut self) -> bool {
+    pub(crate) fn can_print(&mut self) -> bool {
         // A PDF is named with a file dialog, and one file dialog is open at a time (`file_dialog.rs`); a printer needs none.
         self.print_ready()
             && (self.ui.print.choices.destination != Some(Destination::Pdf)
@@ -271,7 +255,7 @@ impl DiacraftApp {
     }
 
     /// Whether the File view can show the Print page: a drawing is open.
-    pub fn can_open_print(&self) -> bool {
+    pub(crate) fn can_open_print(&self) -> bool {
         self.session().document().is_some()
     }
 
@@ -401,7 +385,8 @@ impl DiacraftApp {
         self.ui.print.choices.destination = Some(chosen.unwrap_or(Destination::Pdf));
     }
 
-    /// Takes the answers of the threads: the printers, the dialog of a PDF, the job. Runs before every frame.
+    /// Takes the answers of the threads: the printers, the dialog of a PDF, the job. Runs before every frame; each thread asks for a
+    /// frame when it answers.
     pub(crate) fn advance_print(&mut self, ctx: &Context) {
         if let Printers::Loading(rx) = &self.ui.print.printers {
             match rx.try_recv() {
@@ -423,19 +408,10 @@ impl DiacraftApp {
                 Err(TryRecvError::Empty) => ctx.request_repaint_after(std::time::Duration::from_millis(100)),
             }
         }
-        if let Some(rx) = &self.ui.print.pdf_pick {
-            match rx.try_recv() {
-                Ok(Some(path)) => {
-                    self.ui.print.pdf_pick = None;
-                    self.print_pdf_to(ctx, path);
-                }
-                Ok(None) => self.ui.print.pdf_pick = None,
-                Err(TryRecvError::Disconnected) => {
-                    self.ui.print.pdf_pick = None;
-                    self.set_notice(chooser_closed());
-                }
-                Err(TryRecvError::Empty) => ctx.request_repaint_after(std::time::Duration::from_millis(250)),
-            }
+        match chooser::answered(&mut self.ui.print.pdf_pick, ctx) {
+            Some(Answer::Chosen(path)) => self.print_pdf_to(ctx, path),
+            Some(Answer::Failed) => self.set_notice(chooser_closed()),
+            Some(Answer::Nothing) | None => {}
         }
         if let Some((path, scope)) = self.ui.print.want.take() {
             scope.run(|| self.begin_print(ctx, path));
@@ -451,11 +427,12 @@ impl DiacraftApp {
                 ctx.request_repaint_after(std::time::Duration::from_millis(250));
                 return;
             }
-            Err(TryRecvError::Disconnected) => Err("the print stopped without an answer".to_owned()),
+            Err(TryRecvError::Disconnected) => {
+                Err(Stopped { why: Why::Failed("the print stopped without an answer".to_owned()), sent: Sent::default() })
+            }
         };
-        let (to, pdf) = (running.to.clone(), running.pdf.clone());
+        let (to, pdf, name) = (running.to.clone(), running.pdf.clone(), running.drawing.clone());
         self.ui.print.running = None;
-        let name = self.display_name();
         match outcome {
             Ok(sent) => {
                 let text = sent_text(&name, &to, &sent);
@@ -467,11 +444,11 @@ impl DiacraftApp {
                     self.hand_over(ctx, &pdf, &text, "");
                 }
             }
-            Err(why) => {
+            Err(stopped) => {
                 if let Some(pdf) = pdf {
                     self.release_file(&pdf);
                 }
-                let text = format!("{name} was not printed to {to}. {}", sentence(&shown(&why, 300)));
+                let text = stopped_text(&name, &to, &stopped);
                 self.ui.print.outcome = Some(text.clone());
                 self.opening.banner = Some(text);
             }
@@ -506,23 +483,14 @@ impl DiacraftApp {
             format!("{}.pdf", Path::new(&self.display_name()).file_stem().map_or_else(|| "Drawing".into(), |s| s.to_string_lossy().into_owned()));
         // With a host (the browser) the page names the file, or the window's own card does (`file_host.rs`).
         if self.has_file_host() {
-            let request = crate::save_kinds::SaveRequest { name: suggestion, kinds: DiacraftApp::pdf_kinds(), directory: None };
-            self.ui.print.pdf_pick = self.ask_for_name(ctx, crate::file_host::Purpose::PrintPdf, request);
+            let request = crate::files::save_kinds::SaveRequest { name: suggestion, kinds: DiacraftApp::pdf_kinds(), directory: None };
+            self.ui.print.pdf_pick = self.ask_for_name(ctx, crate::host::file_host::Purpose::PrintPdf, request);
             return;
         }
         let Some(picker) = self.ui.print.pdf_picker.clone() else { return };
-        let (tx, rx) = channel();
-        let wake = ctx.clone();
-        let spawned = std::thread::Builder::new().name("diacraft-print-dialog".into()).spawn(move || {
-            // A chooser that failed answers nothing, so that the window says it closed: an answer of no file would look like Cancel.
-            if let Ok(chosen) = guard::catch_panic(|| picker(suggestion)) {
-                let _ = tx.send(chosen);
-            }
-            wake.request_repaint();
-        });
-        match spawned {
-            Ok(_) => self.ui.print.pdf_pick = Some(rx),
-            Err(e) => self.set_notice(&format!("The file dialog could not be started: {e}")),
+        match self.start_chooser(ctx, FileDialog::Print, "diacraft-print-dialog", move || picker(suggestion)) {
+            Ok(chooser) => self.ui.print.pdf_pick = Some(chooser),
+            Err(words) => self.set_notice(&words),
         }
     }
 
@@ -544,14 +512,14 @@ impl DiacraftApp {
                 return;
             }
         };
-        if crate::export::is_own_file(Path::new(&text), self.session().path()) {
+        if crate::files::export::is_own_file(Path::new(&text), self.session().drawing_path()) {
             let name = shown(&Path::new(&text).file_name().map_or_else(|| "that file".to_owned(), |n| n.to_string_lossy().into_owned()), 64);
             self.opening.banner =
                 Some(format!("{name} was not printed: that is the drawing's own file, which a print never writes. Choose another name."));
             return;
         }
-        if typed && crate::ask::is_there(&text) {
-            self.saving.replacing = Some(crate::ask::Replacing::Print(PathBuf::from(text)));
+        if typed && matches!(crate::dialogs::ask::is_there(&text), Ok(true)) {
+            self.saving.replacing = Some(crate::dialogs::ask::Replacing::Print(PathBuf::from(text)));
             self.saving.replacing_scope = diacraft_engine::file_access::ScopeHandle::capture();
             ctx.request_repaint();
             return;
@@ -560,11 +528,12 @@ impl DiacraftApp {
     }
 
     /// Writes what a printer would be given to `text`, a PDF, with the engine's `file.print` operation, on a thread that holds a
-    /// copy of the drawing (as an export does), so that the window is never held.
+    /// copy of the drawing (as an export does), so that the window is never held. The path has an export's rules: the drawing's own
+    /// file is never written, and a link is refused.
     pub(crate) fn print_pdf_text(&mut self, ctx: &Context, text: &str) {
         self.commit_pending_text();
         let name = shown(&Path::new(text).file_name().map_or_else(|| "the PDF".to_owned(), |n| n.to_string_lossy().into_owned()), 64);
-        if crate::export::is_own_file(Path::new(text), self.session().path()) {
+        if crate::files::export::is_own_file(Path::new(text), self.session().drawing_path()) {
             self.opening.banner =
                 Some(format!("{name} was not printed: that is the drawing's own file, which a print never writes. Choose another name."));
             return;
@@ -580,9 +549,9 @@ impl DiacraftApp {
         let spawned = self.run_in_background("diacraft-print-pdf", move || {
             let outcome = guard::catch_panic(|| print_snapshot(&document, &origin, &params))
                 .unwrap_or_else(|msg| Err(EngineError::Internal { cmd: "file.print".to_owned(), msg }));
-            let outcome = outcome.map_err(|e| match e {
-            });
-            let _ = tx.send(outcome.map(|done| sent_from_command(&done)));
+            let outcome = outcome.map_err(print_refusal);
+            let failed = |why| Stopped { why: Why::Failed(why), sent: Sent::default() };
+            let _ = tx.send(outcome.map(|done| sent_from_command(&done)).map_err(failed));
             wake.request_repaint();
         });
         if spawned.is_err() {
@@ -591,7 +560,8 @@ impl DiacraftApp {
         }
         self.ui.print.outcome = None;
         self.set_work_notice(&format!("Saving {name}..."));
-        self.ui.print.running = Some(Running { to: name, pdf: Some(PathBuf::from(text)), rx, cancel: Arc::new(PrintCancel::new()) });
+        let (drawing, cancel) = (self.display_name(), Arc::new(PrintCancel::new()));
+        self.ui.print.running = Some(Running { to: name, drawing, pdf: Some(PathBuf::from(text)), rx, cancel });
         ctx.request_repaint();
     }
 
@@ -609,17 +579,22 @@ impl DiacraftApp {
             collate: c.collate,
             duplex: c.duplex,
             grayscale: c.grayscale,
+            paper: None,
         };
         let fonts = self.ui.print.fonts.clone();
         let cancel = Arc::new(PrintCancel::new());
         let (tx, rx) = channel();
         let (wake, held) = (ctx.clone(), Arc::clone(&cancel));
         let spawned = std::thread::Builder::new().name("diacraft-print".into()).spawn(move || {
-            let outcome =
-                guard::catch_panic(|| send_to_printer(service.as_ref(), &document, pages, &origin, &job, fonts, &held)).unwrap_or_else(|msg| {
-                    Err(format!("DiaCraft met an internal problem while printing ({}). Please report this bug.", shown(&msg, 120)))
+            let mut sent = Sent::default();
+            let outcome = guard::catch_panic(|| send_to_printer(service.as_ref(), &document, pages, &origin, &job, fonts, &held, &mut sent))
+                .unwrap_or_else(|msg| {
+                    Err(Why::Failed(format!("DiaCraft met an internal problem while printing ({}). Please report this bug.", shown(&msg, 120))))
                 });
-            let _ = tx.send(outcome);
+            let _ = tx.send(match outcome {
+                Ok(()) => Ok(sent),
+                Err(why) => Err(Stopped { why, sent }),
+            });
             wake.request_repaint();
         });
         if spawned.is_err() {
@@ -630,12 +605,13 @@ impl DiacraftApp {
             self.ui.print.printer_list().and_then(|l| l.iter().find(|p| p.name == printer)).map_or_else(|| printer.clone(), |p| p.shown().to_owned());
         self.ui.print.outcome = None;
         self.set_work_notice(&format!("Sending {} to {}...", self.display_name(), shown(&label, 64)));
-        self.ui.print.running = Some(Running { to: shown(&label, 64), pdf: None, rx, cancel });
+        let drawing = self.display_name();
+        self.ui.print.running = Some(Running { to: shown(&label, 64), drawing, pdf: None, rx, cancel });
         ctx.request_repaint();
     }
 
     /// Stops the job under way, if it has not reached the spooler.
-    pub fn cancel_print(&mut self) {
+    pub(crate) fn cancel_print(&mut self) {
         if let Some(running) = &self.ui.print.running {
             running.cancel.cancel();
         }
@@ -643,39 +619,11 @@ impl DiacraftApp {
 
     /// `print.set`: the choices and the sheet on view.
     pub(crate) fn print_set(&mut self, p: &Map<String, Value>) -> Result<(), EngineError> {
-        const ID: &str = "print.set";
-        let text = |key: &str| match p.get(key) {
-        };
-        let mut next = self.ui.print.choices.clone();
-        if let Some(printer) = text("printer")? {
-                let list = self.ui.print.printer_list().ok_or_else(|| {
-        if let Some(word) = text("two_sided")? {
-        if let Some(word) = text("color")? {
-        // Custom Print's Pages and to: a change to either chooses Custom Print, unless `pages` says otherwise; both are judged against the
-        // pages the drawing prints, and a range past them or running backwards is refused in the engine's words.
-            Some(v) => {
-                v.as_u64().and_then(|n| u32::try_from(n).ok()).map(Some).ok_or_else(|| bad(ID, format!("`{key}` must be a whole number from 1")))
-            }
-            let count = self.printable_page_count();
-        if let Some(word) = text("pages")? {
-            next.range = PageRange::from_word(word).ok_or_else(|| bad(ID, "`pages` must be all, current, view, selection or custom"))?;
-            if next.range == PageRange::Selection && self.selection_here().is_none() {
-        // Nothing is changed until every part is judged.
-        if (next.range, next.from, next.to) != (self.ui.print.choices.range, self.ui.print.choices.from, self.ui.print.choices.to) {
-            self.ui.print.sheet = 0;
-            self.ui.print.pan = egui::Vec2::ZERO;
-        }
-        self.ui.print.choices = next;
-        if let Some(sheet) = sheet {
-            let count = self.print_plan().map(|plan| plan.sheet_count()).unwrap_or(0);
-            self.ui.print.sheet = sheet.min(count.saturating_sub(1));
-            self.ui.print.pan = egui::Vec2::ZERO;
-        }
-        if let Some(zoom) = zoom {
-            self.ui.print.zoom = zoom;
-            self.ui.print.pan = egui::Vec2::ZERO;
-        }
-        let _ = self.print_plan();
+        let mut next = parse_print_choices(self, p)?;
+        apply_custom_print(self, p, &mut next)?;
+        let (sheet, zoom) = parse_sheet_and_zoom(p)?;
+        apply_print_set(self, next, sheet, zoom);
+        answer_print_set(self);
         Ok(())
     }
 
@@ -784,12 +732,6 @@ impl Default for PrintState {
         }
     }
 }
-    /// The bundled faces alone, the same on every machine: a test.
-    Bundled,
-            PrintFonts::Bundled => Renderer::with_fonts(FontDb::bundled()),
-        }
-    }
-}
 
 /// Custom Print's Pages and to after a press of a spinner's button (`up` or down), among `count` pages: each stays from 1 to `count` (a press
 /// past an end changes nothing), Pages raised past to takes to with it, and to lowered under Pages takes Pages with it, so the range never runs
@@ -817,10 +759,6 @@ pub(crate) fn spin((from, to): (u32, u32), count: u32, which: Spinner, up: bool)
     }
 }
 
-/// The least and most zoom of the preview, in percent. 100 is a sheet at its real size (96 points to an inch).
-pub const MIN_ZOOM: f64 = 25.0;
-pub const MAX_ZOOM: f64 = 400.0;
-
 /// A sentence: the first letter up, a full stop at the end.
 pub(crate) fn sentence(msg: &str) -> String {
     let mut chars = msg.trim().chars();
@@ -828,43 +766,9 @@ pub(crate) fn sentence(msg: &str) -> String {
     if text.ends_with('.') { text } else { format!("{text}.") }
 }
 
-fn plural(n: usize, one: &str, many: &str) -> String {
-    if n == 1 { format!("1 {one}") } else { format!("{n} {many}") }
-}
-
-/// "Sent plan.vsdx to Office: 6 sheets." and, when pages left something out, how many kinds.
-fn sent_text(name: &str, to: &str, sent: &Sent) -> String {
-    let jobs = if sent.jobs > 1 { format!(" in {}", plural(sent.jobs, "job", "jobs")) } else { String::new() };
-    let verb = if to.to_ascii_lowercase().ends_with(".pdf") { "Saved" } else { "Sent" };
-    let what = if verb == "Saved" { format!("Saved the print of {name} as {to}") } else { format!("Sent {name} to {to}") };
-    let mut text = format!("{what}: {}{jobs}.", plural(sent.sheets, "sheet", "sheets"));
-    let receipts: Vec<&str> = sent.receipts.iter().map(String::as_str).filter(|r| !r.trim().is_empty()).collect();
-    if !receipts.is_empty() {
-        text.push_str(&format!(" ({})", shown(&receipts.join("; "), 160)));
-    }
-    match sent.approximated {
-        0 => {}
-        1 => text.push_str(" One kind of thing on the pages was left out or drawn approximately."),
-        n => text.push_str(&format!(" {n} kinds of things on the pages were left out or drawn approximately.")),
-    }
-    text
-}
-
-/// What `file.print` answered, as what a job did.
-fn sent_from_command(done: &Value) -> Sent {
-    let kinds = done
-        .get("skipped")
-        .and_then(Value::as_array)
-        .map_or(0, |list| list.iter().filter(|s| s.get("kind").and_then(Value::as_str).is_some_and(|k| k != "Guide")).count());
-    Sent {
-        sheets: done.get("sheet_count").and_then(Value::as_u64).and_then(|n| usize::try_from(n).ok()).unwrap_or(0),
-        jobs: 1,
-        receipts: Vec::new(),
-        approximated: kinds,
-    }
-}
-
-/// The work of a job to a printer, on its thread: plan, then for each run of sheets that share a paper make the PDF and hand it to the service.
+/// The work of a job to a printer, on its thread: plan, then for each run of sheets that share a paper make the PDF and hand it to the service. `sent` says what has gone to the
+/// printer, however the job ends.
+#[expect(clippy::too_many_arguments, reason = "what the thread holds of the window, and what it tells of the job")]
 fn send_to_printer(
     service: &dyn PrintService,
     document: &Document,
@@ -873,39 +777,42 @@ fn send_to_printer(
     job: &PrintJob,
     fonts: PrintFonts,
     cancel: &PrintCancel,
-) -> Result<Sent, String> {
-    let plan = diacraft_engine::print::plan_with_origin(document, pages, origin).map_err(|e| e.to_string())?;
+    sent: &mut Sent,
+) -> Result<(), Why> {
+    let plan = printer_paper::plan(document, pages, origin).map_err(|e| Why::Failed(e.to_string()))?;
     let mut renderer = fonts.renderer();
     let color = if job.grayscale { PrintColor::Grayscale } else { PrintColor::Color };
     let options = PrintOptions { text: TextMode::AsText, title: Some(job.title.clone()), color, ..PrintOptions::default() };
     let runs = plan.runs();
-    let mut sent = Sent { sheets: 0, jobs: runs.len(), receipts: Vec::new(), approximated: 0 };
+    sent.jobs = runs.len();
     let mut kinds: Vec<diacraft_render::SkipKind> = Vec::new();
     for run in &runs {
         if cancel.is_cancelled() {
-            return Err("the print was cancelled before anything was sent to the printer".to_owned());
+            return Err(Why::Cancelled);
         }
-        let printed =
-            diacraft_engine::print::pdf(&mut renderer, document, &plan, run.first..run.first + run.count, &options).map_err(|e| failure_words(&e))?;
+        let printed = diacraft_engine::print::pdf(&mut renderer, document, &plan, run.first..run.first + run.count, &options)
+            .map_err(|e| Why::Failed(failure_words(&e)))?;
         for s in &printed.skipped {
             if s.kind != diacraft_render::SkipKind::Guide && !kinds.contains(&s.kind) {
                 kinds.push(s.kind);
             }
         }
-        let receipt = service.submit(&printed.bytes, job, cancel)?;
+        let receipt = service.submit(&printed.bytes, &PrintJob { paper: Some(run.paper), ..job.clone() }, cancel).map_err(Why::Failed)?;
         sent.receipts.push(receipt);
         sent.sheets += run.count;
     }
     sent.approximated = kinds.len();
-    Ok(sent)
+    Ok(())
 }
 
 #[cfg(test)]
+#[path = "../../../../unit-tests/crates/ui-egui/src/backstage/print/clock_tests.rs"]
 mod clock_tests;
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../unit-tests/crates/ui-egui/src/backstage/print/tests.rs"]
+mod tests;
 
 #[cfg(kani)]
+#[path = "../../../../kani-tests/crates/ui-egui/src/backstage/print/kani_k23.rs"]
 mod kani_k23;

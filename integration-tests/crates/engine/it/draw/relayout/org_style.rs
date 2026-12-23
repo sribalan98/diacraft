@@ -10,14 +10,14 @@ use diacraft_engine::Session;
 use diacraft_engine::draw::relayout::{org, org_style};
 use diacraft_engine::draw::{shape_corners, text_view};
 use diacraft_fonts::FontDb;
-use diacraft_render::{Renderer, TextFit, View, page_paper_size, with_text_measurer};
+use diacraft_render::{TextFit, View, page_paper_size, with_text_measurer};
 use serde_json::{Value, json};
 
-use crate::edit::{doc, id_of};
-use crate::native_common::{Dir, PINNED};
+use crate::draw::shapes::edit::{doc, id_of};
+use crate::support::native_common::{Dir, PINNED};
 use crate::{blank_session, check_session, run, snapshot};
 
-const MANIFEST: &str = include_str!("../../../../docs/design/decorative-sets/0.2.6/MANIFEST.md");
+const MANIFEST: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/design/decorative-sets/0.2.6/MANIFEST.md"));
 
 /// The ids of the twelve families in board order, with their names.
 const FAMILIES: [(&str, &str); 12] = [
@@ -136,7 +136,7 @@ fn sheet_of(d: &Document, page: u32, id: u32) -> SheetRef {
     SheetRef::Shape(d.find_shape(Owner::Page(page), id).unwrap_or_else(|| panic!("no shape {id}")))
 }
 
-/// The home of the name of the position `id` (revised 2026-11-30): the `name` member its band holds, or the position itself where it has none (a single shape, the
+/// The home of the name of the position `id`: the `name` member its band holds, or the position itself where it has none (a single shape, the
 /// Staff). The title is the group's own words.
 fn name_home(d: &Document, id: u32) -> u32 {
     let at = d.find_shape(Owner::Page(1), id).unwrap_or_else(|| panic!("no shape {id}"));
@@ -808,7 +808,7 @@ fn two_families_one_after_another_keep_the_people_the_links_the_places_and_the_p
     let (ox, oy, iw, ih) = picture_box(d, m0);
     assert!(iw > 0.0 && ih > 0.0);
     assert_near("proportions", iw / ih, 2.0 / 3.0);
-    // A group's picture fills its frame's shorter side and is cropped to the frame (after census CM11): what shows is the box within the frame, a
+    // A group's picture fills its frame's shorter side and is cropped to the frame: what shows is the box within the frame, a
     // portrait picture cut one to three, so the frame is what sits on the slot.
     let at = holder(d, m0);
     let (cx, cy) = if at == m0 {
@@ -1159,7 +1159,7 @@ fn an_odg_of_a_styled_chart_keeps_the_family_the_people_and_the_links_and_says_w
         let mut opened_plain = opened(&plain);
         let bytes = dir.read("plain.odg");
         apply(&mut opened_plain, style);
-        // An `.odg` saved into itself takes every family (an outline with its sets, a run's colour of a formula); a family it could not write would be refused in words with the file left as it was.
+        // An `.odg` saved into itself takes every family: an outline with its sets, a run's colour of a formula; a family it could not write would be refused in words with the file left as it was.
         match opened_plain.execute("file.save", &json!({})) {
             Ok(_) => {
                 assert!(SAVED_INTO_AN_ODG.contains(&style), "{style} is saved into the file now: add it to the list and to the docs");
@@ -1310,7 +1310,7 @@ fn many(s: &mut Session, n: usize) {
     let spec = diacraft_engine::stencil::find_master("orgchart.position").unwrap();
     s.edit("Many positions", |d| {
         for i in 0..n {
-            let (x, y) = (1.0 + 2.5 * (i % 50) as f64, 1.0 + 1.5 * (i / 50) as f64);
+            let (x, y) = (1.0 + 2.5 * f64::from(u32::try_from(i % 50).unwrap()), 1.0 + 1.5 * f64::from(u32::try_from(i / 50).unwrap()));
             diacraft_engine::draw::drop_shape(d, 1, spec, x, y).unwrap();
         }
         Ok(())
@@ -1341,7 +1341,6 @@ fn the_time_of_a_style_on_five_thousand_positions() {
     apply(&mut s, "default");
     eprintln!("5000 positions: salt-pillar {styled:?}, default {:?}", start.elapsed() - styled);
 }
-
 #[test]
 fn more_positions_than_a_change_takes_are_refused_in_words_with_nothing_changed() {
     let mut s = blank_session();
@@ -1400,6 +1399,7 @@ fn assert_fitted(what: &str, size: f64) {
 
 /// The places, in inches of the page, of the pixels that the words of the positions paint at 100 % (96 to the inch): those that differ between the page and the same page with the words of
 /// every position hidden.
+#[expect(clippy::cast_precision_loss, reason = "a page at 96 pixels to the inch holds fewer than a million pixels, exact in f64")]
 fn word_ink(s: &Session, ids: &[u32]) -> Vec<(f64, f64)> {
     let shown = doc(s).clone();
     let mut hidden = shown.clone();
@@ -1410,7 +1410,7 @@ fn word_ink(s: &Session, ids: &[u32]) -> Vec<(f64, f64)> {
             hidden.write_cell(&sheet, &CellAddr::direct("HideText"), CellEdit::Value(CellValue::from_text("1")), WriteOrigin::Drawing).unwrap();
         }
     }
-    let render = |d: &Document| Renderer::new().render(d, 1, &View::fit_page(d, 1, 96.0).unwrap());
+    let render = |d: &Document| crate::support::untimed::renderer().render(d, 1, &View::fit_page(d, 1, 96.0).unwrap());
     let (with, without) = (render(&shown), render(&hidden));
     let height = page_paper_size(&shown, 1).unwrap().1;
     let width = with.width as usize;

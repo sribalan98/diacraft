@@ -1,3 +1,7 @@
+//! How the places turn.
+
+use crate::draw::route::P;
+
 /// How the places turn.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Way {
@@ -18,6 +22,7 @@ impl Way {
     }
 
     /// Where the vector `v` points after the gesture (y goes up the page).
+    pub(super) fn turned(self, (x, y): P) -> P {
         match self {
             Way::Right => (y, -x),
             Way::Left => (-y, x),
@@ -27,3 +32,6 @@ impl Way {
     }
 }
 
+#[cfg(kani)]
+#[path = "../../../../../../kani-tests/crates/engine/src/draw/relayout/turn/way/kani_proofs.rs"]
+mod kani_proofs;

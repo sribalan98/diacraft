@@ -1,8 +1,12 @@
+//! One thing the subject snapped to.
+
+use super::{Anchor, Axis, Extension, P, Target};
+
 /// One thing the subject snapped to.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Hit {
     pub target: Target,
-    /// The axis the subject was pulled along: `None` for a hit on a place, which pulled both, and for a hit on a line that is not along an axis (see `turn`).
+    /// The axis the subject was pulled along: `None` for a hit on a place, which pulled both, and for a hit on a line that is not along an axis (see `normal`).
     pub axis: Option<Axis>,
     /// The line a hit is on when it is not along a page axis, a side of a turned shape or a slanted guide: the angle of its normal `n`, in radians within `[0, π)`.
     /// Then `axis` and `at` are `None` and `line` is the line's offset along that normal (`n · p` for the points `p` of the line, `n = (cos normal, sin normal)`). A side of a
@@ -32,4 +36,3 @@ impl Hit {
         self.axis.is_none() && self.normal.is_none()
     }
 }
-

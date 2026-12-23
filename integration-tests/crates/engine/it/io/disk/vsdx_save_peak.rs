@@ -1,18 +1,9 @@
-//! The re-review's item 5: **the peak of the save of a `.vsdx` that the reader made.** The writer makes the file and then **reads it back** to check it, which holds
-//! a second copy of the drawing beside the first: at 70,000 shapes over three pages that is 2.7 GiB, and at 76,000 it is more than the 3,000,000 KiB a process has. The save refuses a drawing
-//! whose peak would pass it, in words, before it makes anything; a drawing of what fits is saved. Each case runs in a child under `ulimit -v 3000000`.
-//!
-//! **Priced a node of a map of cells at the law of the memory tests** (the bytes asked for, an eighth of them for mimalloc's size classes and 24: 1,344 bytes
-//! where glibc's chunk was 1,168), and a shape of these holds nine such nodes, so the save's estimate of the drawing and its copy is about a tenth higher: the most it saves is 69,000
-//! shapes over three pages (2,650 MiB of address space at the peak), and 70,000 are refused (an estimate of 2,891 MiB against the 2,883 a save may hold), where 76,000 were saved before.
-//!
-//! **Counted the tree of each formula in that estimate** (128 bytes a node, as an open is charged): a shape of these holds twelve formulas, and the count of 69,000 of them rose
-//! by about 200 MiB, to 1,283. The estimate is the sum of the drawing and its copy and 350 MiB, fitted to the peaks measured again (20,000 shapes: 981 MiB; 40,000: 1,641; 50,000: 2,005; 58,000:
-//! 2,389), so the most it saves is 68,000 shapes (2,877 MiB against the 2,883) and 69,000 are refused: the trees were in the factor of 8/7 that went.
-//!
-//! **The reader charges a shape of this kind at least what the engine's count gives it** (a cell of the first leaf, a node of cells at the law's figure, which is about 4 percent
-//! more than it charged), so that a drawing of 80,000 of them, which the reader admitted and the save refused, is refused where it is opened, in words (`too_much_memory`), and a drawing of 69,000
-//! is the one the reader reads and the save refuses.
+//! **The peak of the save of a `.vsdx` that the reader made.** The writer makes the file and then **reads it back** to check it, a page at a time, and the check holds the drawing's own
+//! shapes wherever the file says the same: beside the drawing it holds the file, its parts and the page being read. So a drawing that the reader admits is saved, and one whose largest
+//! page is most of a large model is refused, in words, before anything is made ([`no_room`]). Each case runs in a child under `ulimit -v 3000000`.
+mod no_room;
+mod saved_again;
+
 #[cfg(target_os = "linux")]
 use std::process::Command;
 use std::time::Instant;
@@ -20,16 +11,23 @@ use std::time::Instant;
 use diacraft_engine::Session;
 use diacraft_testkit::package::{PageSpec, VsdxBuilder};
 
-use crate::odg_build::Dir;
+use crate::support::odg_build::Dir;
 
 const SCENARIO: &str = "ENGINE_VSDX_SAVE_PEAK_SHAPES";
 
-/// The most shapes over three pages a save admits (the save's estimate of the drawing and its copy against the address space, in the figures of the engine's count).
-const SAVED_AT_MOST: usize = 68_000;
+/// How the shapes are paged: over three pages, unless this says otherwise.
+const PAGES: &str = "ENGINE_VSDX_SAVE_PEAK_PAGES";
 
-/// The shapes over three pages the reader admits at the least: a drawing of this many is read, and the save is what refuses it (the reader admitted 80,000 of them, and charges
-/// a shape of this kind at least what the engine's count gives it now, about 4 percent more, which refuses 80,000).
+/// The extension of the file that is saved: `vsdx`, unless this says otherwise. A save as another type is measured and may be refused.
+const SAVED_AS: &str = "ENGINE_VSDX_SAVE_PEAK_AS";
+
+/// The size of each page, without which no `.odg` is written.
+const PAGE: &str = r#"<Cell N="PageWidth" V="8.5"/><Cell N="PageHeight" V="11"/>"#;
+
+/// The shapes over three pages the reader admits at the least (it charges a shape of this kind at least what the engine's count gives it, about 4 percent more, and refuses 80,000).
 const READ_AT_LEAST: usize = 69_000;
+
+const BESIDE: &str = "ENGINE_VSDX_BESIDE";
 
 /// A line of `/proc/self/status`, in kibibytes.
 fn status_kib(key: &str) -> u64 {
@@ -61,25 +59,18 @@ fn shape(i: usize) -> String {
     )
 }
 
+/// Opens a drawing of so many shapes, edits it, saves it as another file and opens that.
 #[test]
 #[ignore = "run by the tests below under `ulimit -v`; alone it needs the number of shapes in the environment"]
 fn vsdx_save_peak_child() {
     let n: usize = std::env::var(SCENARIO).ok().and_then(|v| v.parse().ok()).expect("the number of shapes");
-    let (pages, per) = (3usize, n.div_ceil(3));
-    let mut builder = VsdxBuilder::new();
-    for p in 0..pages {
-        let body: String = (p * per..((p + 1) * per).min(n)).map(shape).collect();
-        builder = builder.page(PageSpec::new(u32::try_from(p + 1).unwrap(), &format!("Page {}", p + 1)).shapes(&body));
-    }
-    let bytes = builder.build();
-    drop(builder);
+    let pages: usize = std::env::var(PAGES).ok().and_then(|v| v.parse().ok()).unwrap_or(3);
+    let saved_as = std::env::var(SAVED_AS).unwrap_or_else(|_| "vsdx".to_owned());
     let dir = Dir::new();
-    let path = dir.write("a.vsdx", &bytes);
-    drop(bytes);
+    let path = vsdx_file_of(&dir, "a.vsdx", n, pages);
     let mut s = Session::new();
     let opened = s.execute("file.open", &serde_json::json!({ "path": path }));
-    // A drawing past what the reader admits is refused where it is opened, in words, and a drawing past what the save admits where it is saved: either is a refusal and no abort.
-    // What the save admits is read, and so is what the reader admits at the least.
+    // A drawing past what the reader admits is refused where it is opened, in words: a refusal and no abort.
     if n > READ_AT_LEAST
         && let Err(refusal) = &opened
     {
@@ -91,28 +82,44 @@ fn vsdx_save_peak_child() {
     }
     opened.expect("the reader admits the package");
     let held = s.model_held().unwrap_or(0) >> 20;
+    let of_open = status_kib("VmPeak") >> 10;
     let ids: Vec<u32> = s.document().unwrap().pages.get(0).unwrap().shapes.iter().take(1).map(|x| x.id).collect();
     s.execute("shape.move", &serde_json::json!({ "ids": ids, "dx": 0.5, "dy": 0.0 })).expect("an edit");
     let started = Instant::now();
-    let out = s.execute("file.save_as", &serde_json::json!({ "path": dir.path("out.vsdx") }));
+    let out = s.execute("file.save_as", &serde_json::json!({ "path": dir.path(&format!("out.{saved_as}")) }));
     let words = out.as_ref().map(|_| "saved".to_owned()).map_err(ToString::to_string);
-    println!("PEAK {n} shapes over {pages} pages: held {held} MiB, {words:?} in {:?}, VmPeak {} MiB", started.elapsed(), status_kib("VmPeak") >> 10);
-    match n {
-        // What fits is saved.
-        0..=SAVED_AT_MOST => assert!(out.is_ok(), "a drawing of {n} shapes fits: {words:?}"),
-        // What does not is refused in words and is not made.
-        _ => {
-            let message = out.expect_err("a drawing whose save reads the file back past the address space").to_string();
-            assert!(message.contains("could not be saved") && message.contains("second copy"), "{message}");
-        }
+    println!(
+        "PEAK {n} shapes over {pages} pages as .{saved_as}: held {held} MiB, {words:?} in {:?}, VmPeak {} MiB ({of_open} after the open)",
+        started.elapsed(),
+        status_kib("VmPeak") >> 10
+    );
+    if saved_as != "vsdx" {
+        println!("peak: no abort");
+        return;
     }
+    out.expect("a drawing the reader admits is saved");
+    // The file holds the drawing: it opens, with every shape, once the first is let go of.
+    let places = first_places(&s);
+    drop(s);
+    let mut again = Session::new();
+    again.execute("file.open", &serde_json::json!({ "path": dir.path("out.vsdx") })).expect("the file opens");
+    assert_eq!(again.document().unwrap().pages.iter().map(|page| page.shapes.len()).sum::<usize>(), n);
+    assert_eq!(first_places(&again), places);
     println!("peak: no abort");
+}
+
+/// The first shape of each page, by its id and the value of its `PinX`.
+fn first_places(s: &Session) -> Vec<(u32, Option<String>)> {
+    let first = |page: &diacraft_doc::Page| {
+        page.shapes.iter().next().map(|shape| (shape.id, shape.sheet.cell("PinX").and_then(|c| c.value.as_ref()).map(|v| v.text().to_owned())))
+    };
+    s.document().unwrap().pages.iter().filter_map(|page| first(page)).collect()
 }
 
 #[cfg(target_os = "linux")]
 fn run(shapes: usize) -> String {
     let exe = std::env::current_exe().unwrap();
-    let script = "ulimit -v 3000000 && exec \"$0\" --exact vsdx_save_peak::vsdx_save_peak_child --ignored --nocapture --test-threads=1";
+    let script = "ulimit -v 3000000 && exec \"$0\" --exact io::disk::vsdx_save_peak::vsdx_save_peak_child --ignored --nocapture --test-threads=1";
     let out = Command::new("/bin/sh").arg("-c").arg(script).arg(exe).env(SCENARIO, shapes.to_string()).output().unwrap();
     let text = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
     assert!(out.status.success() && text.contains("peak: no abort"), "{shapes}: {text}");
@@ -128,9 +135,9 @@ fn a_vsdx_of_sixty_seven_thousand_shapes_is_saved_as_a_vsdx_under_the_address_li
 
 #[test]
 #[cfg(target_os = "linux")]
-fn a_vsdx_of_sixty_nine_thousand_shapes_is_read_and_refused_in_words_at_the_save() {
+fn a_vsdx_of_sixty_nine_thousand_shapes_is_saved_under_the_address_limit_and_reopens_with_all_its_shapes() {
     let text = run(READ_AT_LEAST);
-    assert!(text.contains("second copy"), "the save is what refuses it: {text}");
+    assert!(text.contains("Ok(\"saved\")"), "{text}");
 }
 
 #[test]
@@ -139,19 +146,56 @@ fn a_vsdx_of_eighty_thousand_shapes_is_refused_in_words_at_the_save_and_does_not
     run(80_000);
 }
 
-const BESIDE: &str = "ENGINE_VSDX_BESIDE";
-
 /// The `.vsdx` of `n` shapes over three pages, written to `dir` as `name`.
 fn vsdx_file(dir: &Dir, name: &str, n: usize) -> String {
-    let (pages, per) = (3usize, n.div_ceil(3));
+    vsdx_file_of(dir, name, n, 3)
+}
+
+/// The `.vsdx` of `n` shapes over so many pages, written to `dir` as `name`.
+fn vsdx_file_of(dir: &Dir, name: &str, n: usize, pages: usize) -> String {
+    let per = n.div_ceil(pages);
     let mut builder = VsdxBuilder::new();
     for p in 0..pages {
         let body: String = (p * per..((p + 1) * per).min(n)).map(shape).collect();
-        builder = builder.page(PageSpec::new(u32::try_from(p + 1).unwrap(), &format!("Page {}", p + 1)).shapes(&body));
+        builder = builder.page(PageSpec::new(u32::try_from(p + 1).unwrap(), &format!("Page {}", p + 1)).sheet(PAGE).shapes(&body));
     }
     let bytes = builder.build();
     drop(builder);
     dir.write(name, &bytes)
+}
+
+/// **A drawing that a save had room for is saved again**: it is edited by one move after the save, which makes it no larger, so whatever the session keeps of the file it wrote does not
+/// take the room the next save needs. A refusal here leaves the person with work that no save takes.
+#[test]
+#[ignore = "run by the test below under `ulimit -v`; alone it needs the number of shapes in the environment"]
+fn vsdx_saved_twice_child() {
+    let n: usize = std::env::var(SCENARIO).ok().and_then(|v| v.parse().ok()).expect("the number of shapes");
+    let dir = Dir::new();
+    let path = vsdx_file(&dir, "a.vsdx", n);
+    let mut s = Session::new();
+    s.execute("file.open", &serde_json::json!({ "path": path })).expect("the reader admits the package");
+    let ids: Vec<u32> = s.document().unwrap().pages.get(0).unwrap().shapes.iter().take(1).map(|x| x.id).collect();
+    let mut said = Vec::new();
+    for _ in 0..2 {
+        s.execute("shape.move", &serde_json::json!({ "ids": ids, "dx": 0.5, "dy": 0.0 })).expect("an edit");
+        let held = s.model_held().unwrap_or(0) >> 20;
+        let out = s.execute("file.save", &serde_json::json!({}));
+        said.push((held, out.map(|_| "saved".to_owned()).unwrap_or_else(|e| e.to_string())));
+    }
+    println!("TWICE {n} shapes: MiB held before each save and what it said: {said:?}, VmPeak {} MiB", status_kib("VmPeak") >> 10);
+    println!("twice: no abort");
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+fn a_vsdx_of_fifty_thousand_shapes_that_was_saved_is_saved_again_after_the_next_edit() {
+    let exe = std::env::current_exe().unwrap();
+    let script = "ulimit -v 3000000 && exec \"$0\" --exact io::disk::vsdx_save_peak::vsdx_saved_twice_child --ignored --nocapture --test-threads=1";
+    let out = Command::new("/bin/sh").arg("-c").arg(script).arg(exe).env(SCENARIO, "50000").output().unwrap();
+    let text = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+    assert!(out.status.success() && text.contains("twice: no abort"), "{text}");
+    let line = text.lines().find(|l| l.contains("TWICE")).unwrap_or_default();
+    assert_eq!(line.matches("\"saved\"").count(), 2, "both saves write the drawing: {line}");
 }
 
 /// **A drawing that was saved does not take the room of a read beside it**: a session saves a drawing of `a` shapes (the model the save kept is held beside the drawing, in
@@ -185,7 +229,7 @@ fn vsdx_beside_child() {
 #[cfg(target_os = "linux")]
 fn run_beside(a: usize, c: usize) -> String {
     let exe = std::env::current_exe().unwrap();
-    let script = "ulimit -v 3000000 && exec \"$0\" --exact vsdx_save_peak::vsdx_beside_child --ignored --nocapture --test-threads=1";
+    let script = "ulimit -v 3000000 && exec \"$0\" --exact io::disk::vsdx_save_peak::vsdx_beside_child --ignored --nocapture --test-threads=1";
     let out = Command::new("/bin/sh").arg("-c").arg(script).arg(exe).env(BESIDE, format!("{a}:{c}")).output().unwrap();
     let text = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
     assert!(out.status.success() && text.contains("beside: no abort"), "{a}:{c}: {text}");
@@ -202,6 +246,6 @@ fn a_vsdx_of_forty_thousand_shapes_opens_beside_a_session_that_saved_a_drawing_o
 #[test]
 #[cfg(target_os = "linux")]
 fn a_vsdx_of_twenty_thousand_shapes_opens_beside_a_session_that_saved_a_drawing_of_sixty_seven_thousand() {
-    // 70,000 before a change, and 68,000 before a change, whose save the estimate now refuses (see the module's documentation).
+    // With the formula trees counted and the reader's charge, a save of 68,000 is refused and 67,000 fits (see the module's documentation).
     run_beside(67_000, 20_000);
 }

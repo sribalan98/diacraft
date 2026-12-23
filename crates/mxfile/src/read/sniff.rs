@@ -1,25 +1,23 @@
-//! How the reader recognises a file (the design's §1.9): by its first bytes and never by its name, looking at no more than
-//! [`MAX_PROLOG_BYTES`] before the name of the root element, and claiming only what the reader can go on to read.
+//! How the reader recognises a file: by its first bytes and never by its name, looking at no more than [`MAX_PROLOG_BYTES`] before the root's name, and claiming only what the reader can go on to read.
 //!
-//! In order: the PNG signature is an image that may hold a drawing (R2 step 1, [`Kind::Png`]). Otherwise the bytes are text (UTF-8 with or without a byte order mark,
-//! UTF-16 with its mark, or without one when it begins `<?` as XML 1.0 appendix F says), and what the sniff reads of it is the **prolog**: white space, an XML declaration or
-//! another instruction, comments, and a DOCTYPE, whose name is the root's by the rule of XML. The name of the root decides: `mxfile` is a file ([`Kind::Document`]),
-//! `mxGraphModel` and `diagram` are a page with no wrapper ([`Kind::Page`]), `svg` is an image that may hold a drawing ([`Kind::Svg`]) and `mxlibrary` is a library
-//! of shapes ([`Kind::Library`], which the read refuses in words). Any other root, a ZIP (a VSDX, an `.odg` or a `.diacraft` file: none begins with a root) and a file whose
-//! root comes after the window are not claimed (`None`), so a file is never read as a drawing because it was not one, and the engine goes on to the next reader.
+//! The PNG signature is an image that may hold a drawing ([`Kind::Png`]). Otherwise the bytes are text (UTF-8 with or without a byte order mark, UTF-16 with
+//! its mark, or without one when it begins `<?`, as XML 1.0 appendix F says), and the sniff reads its prolog to the name of the root, which a DOCTYPE gives by
+//! the rule of XML. `mxfile` is a file ([`Kind::Document`]), `mxGraphModel` and `diagram` a page with no wrapper ([`Kind::Page`]), `svg` an image that may
+//! hold a drawing ([`Kind::Svg`]) and `mxlibrary` a library of shapes ([`Kind::Library`], refused in words). Any other root, a ZIP, and a root past the
+//! window are not claimed (`None`), so that a file is never read as a drawing it is not, and the engine goes on to the next reader.
 //!
-//! The scan allocates nothing in proportion to the file, looks at each byte once, and says how many bytes it looked at ([`sniff_counted`]), so that a test holds it to the
-//! window.
+//! The scan allocates nothing in proportion to the file, looks at each byte once, and says how many it looked at ([`sniff_counted`]), so a test holds it to the window.
 
 use std::borrow::Cow;
 
 use crate::limits::MAX_PROLOG_BYTES;
 
 /// The eight bytes every PNG image begins with.
-const PNG_SIGNATURE: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
+pub(crate) const PNG_SIGNATURE: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
 
 /// The longest name a root may have for this scan to name it: the longest of the five is twelve.
 const NAME_MAX: usize = 16;
+
 /// What a file that the sniff claims may be.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
@@ -84,12 +82,12 @@ pub(crate) fn head_text(window: &[u8]) -> Option<(Cow<'_, [u8]>, usize)> {
     Some((Cow::Borrowed(window), 0))
 }
 
-fn is_space(c: u8) -> bool {
+pub(crate) fn is_space(c: u8) -> bool {
     matches!(c, b' ' | b'\t' | b'\r' | b'\n')
 }
 
 /// The place of `needle` in `hay` at or after `from`.
-fn find(hay: &[u8], needle: &[u8], from: usize) -> Option<usize> {
+pub(crate) fn find(hay: &[u8], needle: &[u8], from: usize) -> Option<usize> {
     let tail = hay.get(from..)?;
     tail.windows(needle.len()).position(|w| w == needle).map(|p| p + from)
 }
@@ -104,7 +102,6 @@ fn kind_of(name: &[u8]) -> Option<Kind> {
         _ => None,
     }
 }
-
 
 /// The prolog of `b` (UTF-8 text), and the name of the root that ends it: the kind it stands for, and how many bytes were examined.
 fn scan(b: &[u8]) -> (Option<Kind>, usize) {

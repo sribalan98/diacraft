@@ -1,3 +1,4 @@
+use super::*;
 
 /// Every family the gallery lists names the stencil that holds its masters, which the window opens when it is chosen; a word that is no family names none.
 #[test]
@@ -109,4 +110,19 @@ fn a_title_the_data_cannot_take_is_kept_on_the_new_title_member_of_a_compact_car
     change_type(&mut doc, page, &[id], Kind::Manager, 1_000).expect("the change of kind");
     let line = title_shape(&doc, page, id);
     assert_eq!(shown_words(&doc, page, line), "Chief Officer");
+}
+
+#[test]
+fn a_width_that_reads_the_family_of_the_chart_follows_a_change_of_family() {
+    // What a command works out again is what it changed and what reads it.
+    let mut s = crate::Session::new();
+    s.execute("file.new", &serde_json::json!({"units": "us"})).unwrap();
+    s.execute("shape.draw", &serde_json::json!({"page": 1, "tool": "rectangle", "points": [[1.0, 1.0], [2.0, 2.0]]})).unwrap();
+    let formula = "IFERROR(LEN(ThePage!User.DiaCraftOrgFamily), 0) + 1";
+    s.execute("sheet.set_cell", &serde_json::json!({"page": 1, "id": 1, "cell": "Width", "formula": formula})).unwrap();
+    let width =
+        |s: &mut crate::Session| s.execute("sheet.cell", &serde_json::json!({"page": 1, "id": 1, "cell": "Width"})).unwrap()["value"].as_f64();
+    assert_eq!(width(&mut s), Some(1.0));
+    s.execute("orgchart.change_family", &serde_json::json!({"page": 1, "family": "round"})).unwrap();
+    assert_eq!(width(&mut s), Some(6.0), "the width reads the page row the command wrote");
 }

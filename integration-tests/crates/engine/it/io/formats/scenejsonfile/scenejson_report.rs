@@ -44,6 +44,7 @@ fn every_scene_class_has_words_for_one_and_for_more() {
         "image_unavailable",
         "image_mime_mismatch",
         "image_crop_approximated",
+        "image_corners_approximated",
         "freehand_approximated",
         "pressure_approximated",
         "label_approximated",

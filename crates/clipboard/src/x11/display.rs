@@ -1,10 +1,11 @@
 //! The X server's side of [`super::port::XPort`], over x11rb's pure-Rust connection.
 
-use std::io::{ErrorKind, IoSlice, Read, Write};
-use std::os::fd::{AsFd, BorrowedFd};
+mod bounded;
+
+use bounded::Bounded;
+use std::io::{ErrorKind, Read, Write};
 use std::os::unix::net::UnixStream;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::Arc;
 use std::time::Instant;
 
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
@@ -17,8 +18,7 @@ use x11rb::protocol::xproto::{
 };
 use x11rb::reexports::x11rb_protocol::parse_display::parse_display;
 use x11rb::reexports::x11rb_protocol::xauth::get_auth;
-use x11rb::rust_connection::{DefaultStream, PollMode, RustConnection, Stream};
-use x11rb::utils::RawFdContainer;
+use x11rb::rust_connection::{DefaultStream, RustConnection};
 use x11rb::wrapper::ConnectionExt as _;
 
 use super::X11Clipboard;
@@ -26,18 +26,11 @@ use super::port::{Atom, Event, Property, Request, Time, Window, XPort};
 use crate::service::OPEN_BUDGET;
 use crate::{ClipboardError, Waker};
 
-#[cfg(test)]
-mod tests;
-
 /// The most bytes put in a property at once, whatever the server takes: a piece larger than this holds the other requests up.
 const MAX_PIECE: usize = 256 * 1024;
 /// The bytes of a `ChangeProperty` request besides its data, rounded up.
 const REQUEST_HEAD: usize = 64;
 
-struct Bounded {
-    fn new(socket: DefaultStream, limit: Instant) -> Bounded {
-    fn set_limit(&self, limit: Instant) {
-    fn is_broken(&self) -> bool {
 /// A connection to the X server, with a window of our own. Every wait for the server ends by the limit the clipboard sets ([`XPort::limit`]).
 pub struct Display {
     connection: RustConnection<Bounded>,
@@ -228,6 +221,7 @@ impl XPort for Display {
         }))
     }
 }
+
 /// A client of the clipboard of the display named by `DISPLAY`.
 pub fn open() -> Result<X11Clipboard<Display>, ClipboardError> {
     X11Clipboard::new(Display::connect()?)
@@ -293,3 +287,6 @@ fn translate(event: ServerEvent) -> Option<Event> {
     })
 }
 
+#[cfg(test)]
+#[path = "../../../../unit-tests/crates/clipboard/src/x11/display/tests.rs"]
+mod tests;

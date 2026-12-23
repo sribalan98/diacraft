@@ -1,18 +1,23 @@
-//! The window's one tip widget and the tip settings (design §6.1, §6.2 and §6.6).
+//! The window's one tip widget and the tip settings.
 //!
-//! **Two kinds of tip.** A **supertip** ([`supertip`]) is on a ribbon control, a menu row, a toolbar button or an entry of the File view's rail: the name with its key in
-//! bold, the description of the tips table, why the control is off, and **Learn more** where the control's place has a topic. A **plain tip** ([`ScreenTips`]) is the
-//! words of any other widget. Both go through [`turn`], so they behave alike: up after the pointer has rested [`REST`] seconds (at once when the keyboard
-//! reaches a ribbon control), one at a time, gone when the pointer leaves, on a press, on Escape and after [`LASTS`] seconds, and never taking the keyboard. A tip with
-//! the link stays while the pointer moves into it. Every tip's words are also the control's accessible description, with tips off too.
-//!
-//! **Three settings govern three groups**: the ScreenTip style the ribbon, the Quick Access Toolbar, menus and the File view
-//! ([`ScreenTips::menu_tip`] and [`supertip`]); Show Shapes window ScreenTips the masters ([`ScreenTips::shapes_tip`]); Show other ScreenTips everything else
-//! ([`ScreenTips::screen_tip`]). Show shortcut keys in ScreenTips takes the key out of a supertip's title. The window writes what they say into egui's memory once a
-//! frame ([`DiacraftApp::apply_tip_rules`]), where a plain widget can read them.
-//!
-//! The title line, the check that a title does not say its key twice and the way a keyboard focus is followed are adapted from WordCraft's
+//! A supertip ([`supertip`]) is on a ribbon control, a menu row, a toolbar button or an entry of the File view's rail: the name with its
+//! key, the description of the tips table, why the control is off, and Learn more where its place has a topic. A plain tip
+//! ([`ScreenTips`]) is the words of any other widget. Both go through [`turn`], so they behave alike (up after [`REST`]
+//! seconds, one at a time, gone after [`LASTS`] and on a press, never taking the keyboard), and every tip's words are also the control's
+//! accessible description, with tips off too. Three settings govern three groups of tips; the window
+//! writes what they say into egui's memory once a frame ([`DiacraftApp::apply_tip_rules`]), where a plain widget reads them. The title
+//! line, the check that a title does not say its key twice and the way a keyboard focus is followed are adapted from WordCraft's
 //! `widgets/tooltip.rs` (`docs/provenance.md`).
+
+mod pointer;
+mod rules;
+mod screen_tip_style;
+mod supertip;
+
+pub(crate) use screen_tip_style::ScreenTipStyle;
+
+use rules::Rules;
+pub(crate) use supertip::Supertip;
 
 use std::time::Duration;
 
@@ -20,9 +25,9 @@ use diacraft_help::tables::{MapTarget, Place};
 use egui::{Context, Id, Key, Order, PopupAnchor, Rect, RectAlign, Response, RichText, Role, Sense, Stroke, Ui, WidgetInfo, WidgetText, pos2, vec2};
 
 use crate::app::DiacraftApp;
-use crate::icons::{self, Base, Icon};
-use crate::theme::{self, Tokens, size};
-use crate::widgets::text_width;
+use crate::window::icons::{self, Base, Icon};
+use crate::window::theme::{self, Tokens, size};
+use crate::window::widgets::text_width;
 
 /// How long the pointer rests on a control before its tip shows, in seconds.
 const REST: f64 = 0.6;
@@ -53,7 +58,6 @@ pub(crate) enum Spot {
     Pointer,
 }
 
-    fn spoken(&self) -> String {
 /// The one tip that is up, or waited for.
 #[derive(Clone, Copy, Default)]
 struct Board {
@@ -109,6 +113,7 @@ struct Turn {
     link: bool,
 }
 
+/// The window's tips on a widget, in place of egui's `on_hover_text` (one tip widget).
 pub(crate) trait ScreenTips: Sized {
     /// A tip of the status bar, a pane, a dialog, a page tab, the drawing: Show other ScreenTips.
     fn screen_tip(self, text: impl Into<WidgetText>) -> Self;
@@ -129,16 +134,9 @@ pub(crate) trait ScreenTips: Sized {
 /// A topic and a heading of it, which Learn more opens.
 pub(crate) type Link = (String, Option<String>);
 
-pub enum ScreenTipStyle {
-struct Rules {
-    style: ScreenTipStyle,
-    other: bool,
-    shapes: bool,
-    /// A dialog is open: it has the window, and no tip of what lies under it shows.
-    modal: bool,
 impl DiacraftApp {
     /// The ScreenTip style (File, Options, General; `window.screentipStyle`).
-    pub fn screentip_style(&self) -> ScreenTipStyle {
+    pub(crate) fn screentip_style(&self) -> ScreenTipStyle {
         self.prefs()
             .map_or(self.ui.screentip_style, |profile| ScreenTipStyle::from_word(&profile.get().interface.screentip_style).unwrap_or_default())
     }
@@ -182,7 +180,7 @@ impl DiacraftApp {
 
     /// Once a frame, before anything is drawn: what the tips read, and egui's own tooltips (those of egui's widgets) waiting as long as the window's do, or never while
     /// Show other ScreenTips is off.
-    pub(crate) fn apply_tip_rules(&mut self, ctx: &Context) {
+    pub(crate) fn apply_tip_rules(&self, ctx: &Context) {
         let rules = Rules { style: self.screentip_style(), other: self.other_tips(), shapes: self.shapes_tips(), modal: self.is_modal_open() };
         ctx.data_mut(|d| d.insert_temp(rules_id(), rules));
         let wait = if rules.other { REST as f32 } else { NEVER };
@@ -202,10 +200,10 @@ impl DiacraftApp {
             return (None, None);
         }
         let web = self.in_browser();
-        let Some(spec) = crate::shortcuts::key_for(ctx.os(), web, command, args) else { return (None, None) };
-        let Some(shortcut) = crate::shortcuts::parse(spec) else { return (None, None) };
+        let Some(spec) = crate::commands::shortcuts::key_for(ctx.os(), web, command, args) else { return (None, None) };
+        let Some(shortcut) = crate::commands::shortcuts::parse(spec) else { return (None, None) };
         let key = ctx.format_shortcut(&shortcut);
-        if web && crate::shortcuts::kept_by_browser(ctx.os(), &shortcut) && !self.browser_keys_reach_window() {
+        if web && crate::commands::shortcuts::kept_by_browser(ctx.os(), &shortcut) && !self.browser_keys_reach_window() {
             return (None, Some(format!("{key} belongs to the browser in a tab; open DiaCraft in its own window, or in full screen, to use it.")));
         }
         (Some(key), None)
@@ -380,7 +378,7 @@ fn turn(resp: &Response, spot: Spot, t: Turn, add: impl FnOnce(&mut Ui) -> bool)
         board.shown = None;
     }
     follow_focus(&ctx, &mut board, resp, key, focused, &i, pass);
-    follow_pointer(&ctx, &mut board, resp, key, over, focused, blocked, &i, pass);
+    pointer::follow_pointer(&ctx, &mut board, pointer::Control { resp, key, over, focused, blocked }, &i, pass);
     let mut said = false;
     if let Some(mut shown) = board.shown.filter(|s| s.id == key) {
         shown.seen = pass;
@@ -425,9 +423,6 @@ fn follow_focus(ctx: &Context, board: &mut Board, resp: &Response, key: Id, focu
     }
 }
 
-/// The pointer resting on a control brings its tip up after [`REST`] seconds; leaving lets a shut tip come back.
-#[allow(clippy::too_many_arguments)]
-fn follow_pointer(ctx: &Context, board: &mut Board, resp: &Response, key: Id, over: bool, focused: bool, blocked: bool, i: &Input, pass: u64) {
 /// Draws the tip where `spot` says, and keeps where it was drawn.
 fn draw(resp: &Response, spot: Spot, shown: &mut Shown, add: impl FnOnce(&mut Ui) -> bool) -> bool {
     let (anchor, align) = match spot {
@@ -538,7 +533,6 @@ fn plain(resp: &Response, governed: Governed, keyed_by_words: bool, text: &Widge
     });
 }
 
-/// The window's tips on a widget, in place of egui's `on_hover_text` (design §6.1: one tip widget).
 /// A title's key in brackets, unless the name already says one.
 pub(crate) fn titled(name: &str, key: Option<&str>) -> String {
     match key {
@@ -585,5 +579,5 @@ pub(crate) fn topic_of(places: &[Place]) -> Option<Link> {
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../unit-tests/crates/ui-egui/src/help/tips/tests.rs"]
+mod tests;

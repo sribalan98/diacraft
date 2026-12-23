@@ -1,9 +1,11 @@
 //! Tests of the check after a deploy (`live.rs`): what it finds to fetch, what it says of each response, how it reads what `curl` prints, and, once, `curl` itself against a
 //! small server of the test's own.
 
-use super::live::{self, Curl, Fetch, Level, Report, Response};
+use super::super::live::{self, Curl, Fetch, Level, Report, Response};
+use super::curl::{parse_base, parse_response};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
+
 const REVALIDATE: &str = "public, max-age=0, must-revalidate";
 const KEEP: &str = "public, max-age=31536000, immutable";
 
@@ -11,6 +13,7 @@ const KEEP: &str = "public, max-age=31536000, immutable";
 
 const PROOF_PATH: &str = "/.well-known/mcp-registry-auth";
 
+const STENCIL_BYTES: &[u8] = b"PK the stencil file of arrows";
 
 // ------------------------------------------------------------------------------------------------------------------------------ a site that is
 
@@ -514,7 +517,7 @@ fn a_reference_becomes_a_path_of_the_site_or_nothing() {
 #[test]
 fn what_curl_prints_is_a_head_a_body_and_the_size_it_counted() {
     let raw = b"HTTP/2 200 \r\ncache-control: public, max-age=0, must-revalidate\r\nContent-Encoding: br\r\nETag: W/\"abc\"\r\nx-twice: 1\r\nx-twice: 2\r\n\r\n\x00\x01body\r\n\r\nbytes\n@@size=1234\n";
-    let response = live::parse_response(raw).unwrap();
+    let response = parse_response(raw).unwrap();
     assert_eq!(response.status, 200);
     assert_eq!(response.header("cache-control"), Some("public, max-age=0, must-revalidate"));
     assert_eq!(response.header("content-encoding"), Some("br"));
@@ -525,7 +528,7 @@ fn what_curl_prints_is_a_head_a_body_and_the_size_it_counted() {
     assert_eq!(response.body, b"\x00\x01body\r\n\r\nbytes");
     // Informational heads before the answer, LF-only line ends, a 304 with no body.
     let raw = b"HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 304 Not Modified\nETag: \"x\"\n\n\n@@size=0\n";
-    let response = live::parse_response(raw).unwrap();
+    let response = parse_response(raw).unwrap();
     assert_eq!((response.status, response.header("etag"), response.size, response.body.len()), (304, Some("\"x\""), 0, 0));
 }
 
@@ -544,21 +547,21 @@ fn output_that_is_not_a_response_is_an_error_and_not_a_panic() {
         b"HTTP/2 200 \r\nunfinished",
         b"HTTP/2 100 \r\n\r\n\n@@size=1\n",
     ] {
-        assert!(live::parse_response(raw).is_err(), "{:?}", String::from_utf8_lossy(raw));
+        assert!(parse_response(raw).is_err(), "{:?}", String::from_utf8_lossy(raw));
     }
     // Every prefix of a good one is an answer or an error.
     let good = b"HTTP/2 200 \r\netag: \"a\"\r\n\r\nbody\n@@size=4\n";
     for cut in 0..good.len() {
-        let _ = live::parse_response(good.get(..cut).unwrap());
+        let _ = parse_response(good.get(..cut).unwrap());
     }
 }
 
 #[test]
 fn the_address_is_a_site_with_a_scheme_and_a_host_and_nothing_that_could_be_an_argument() {
-    assert_eq!(live::parse_base("https://example.invalid").unwrap(), "https://example.invalid");
-    assert_eq!(live::parse_base("https://example.invalid/").unwrap(), "https://example.invalid");
-    assert_eq!(live::parse_base("http://127.0.0.1:8099").unwrap(), "http://127.0.0.1:8099");
-    assert_eq!(live::parse_base("https://diacraft.pages.dev").unwrap(), "https://diacraft.pages.dev");
+    assert_eq!(parse_base("https://example.invalid").unwrap(), "https://example.invalid");
+    assert_eq!(parse_base("https://example.invalid/").unwrap(), "https://example.invalid");
+    assert_eq!(parse_base("http://127.0.0.1:8099").unwrap(), "http://127.0.0.1:8099");
+    assert_eq!(parse_base("https://diacraft.pages.dev").unwrap(), "https://diacraft.pages.dev");
     for bad in [
         "",
         "example.invalid",
@@ -575,9 +578,9 @@ fn the_address_is_a_site_with_a_scheme_and_a_host_and_nothing_that_could_be_an_a
         "--url=https://example.invalid",
         "-o/etc/passwd",
     ] {
-        assert!(live::parse_base(bad).is_err(), "{bad:?}");
+        assert!(parse_base(bad).is_err(), "{bad:?}");
     }
-    assert!(live::parse_base(&format!("https://{}", "a".repeat(300))).is_err());
+    assert!(parse_base(&format!("https://{}", "a".repeat(300))).is_err());
 }
 
 #[test]
@@ -642,8 +645,7 @@ fn serve(count: usize) -> (u16, std::thread::JoinHandle<Vec<String>>) {
 
 #[test]
 fn curl_makes_the_requests_the_check_wants_and_its_output_is_read() {
-    if std::process::Command::new("curl").arg("--version").output().is_err() {
-        eprintln!("curl is not installed: the one test that runs it is skipped");
+    if !diacraft_testkit_base::tool::is_here("curl") {
         return;
     }
     let (port, server) = serve(3);
@@ -674,7 +676,7 @@ fn curl_makes_the_requests_the_check_wants_and_its_output_is_read() {
 
 #[test]
 fn curl_that_cannot_connect_is_an_error_with_what_it_said() {
-    if std::process::Command::new("curl").arg("--version").output().is_err() {
+    if !diacraft_testkit_base::tool::is_here("curl") {
         return;
     }
     // A port nobody listens on: bind and drop.
@@ -687,7 +689,7 @@ fn curl_that_cannot_connect_is_an_error_with_what_it_said() {
 /// The command, with curl, for each of the two sites: each is checked on its own, from its start page, and the run fails if either has a fault.
 #[test]
 fn the_command_checks_each_site_it_is_given_with_curl() {
-    if std::process::Command::new("curl").arg("--version").output().is_err() {
+    if !diacraft_testkit_base::tool::is_here("curl") {
         return;
     }
     // A site asks its server for `/` (with its body), `/` and `/` with its ETag, and `/a.png`, which the server has not: four connections, and a failure of that picture.
@@ -913,7 +915,7 @@ fn serve_a_308(location: &'static str) -> (u16, std::sync::Arc<std::sync::atomic
 
 #[test]
 fn the_command_follows_the_308_pages_sends_a_page_with_its_extension_through_curl() {
-    if std::process::Command::new("curl").arg("--version").output().is_err() {
+    if !diacraft_testkit_base::tool::is_here("curl") {
         return;
     }
     // The path, and the address of the site itself: both are the site's own, and the page is found and checked at the address it is sent to.
@@ -989,9 +991,9 @@ fn a_site_that_is_not_the_app_is_not_asked_for_the_proof() {
 // ------------------------------------------------------------------------------------------------------------------- one stencil file of the app's site
 
 /// A file of the stencil index of `bytes`, as the generator names it.
-fn stencil_of(id: &str, bytes: &[u8]) -> xtask::stencils::IndexFile {
+fn stencil_of(id: &str, bytes: &[u8]) -> xtask::generators::stencils::IndexFile {
     let sha256 = xtask::sha256(bytes);
-    xtask::stencils::IndexFile {
+    xtask::generators::stencils::IndexFile {
         stencil: id.to_owned(),
         title: "Arrow Shapes".to_owned(),
         name: format!("{id}.{}.diacraft-stencil", &sha256[..16]),
@@ -1000,10 +1002,8 @@ fn stencil_of(id: &str, bytes: &[u8]) -> xtask::stencils::IndexFile {
     }
 }
 
-const STENCIL_BYTES: &[u8] = b"PK the stencil file of arrows";
-
 /// The app's site with its proof and, when `served` says so, the stencil file at `/stencils/<name>` with `cache` and those bytes.
-fn stencil_site(served: Option<(&str, &[u8])>) -> (Fake, xtask::stencils::IndexFile) {
+fn stencil_site(served: Option<(&str, &[u8])>) -> (Fake, xtask::generators::stencils::IndexFile) {
     let record = "v=MCPv1; k=ed25519; p=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\n";
     let mut site = proof_site(Some(("text/plain; charset=utf-8", record)));
     let file = stencil_of("arrows", STENCIL_BYTES);
@@ -1161,7 +1161,7 @@ fn serve_an_app(name: String, stencil: Vec<u8>) -> (u16, std::sync::Arc<std::syn
 
 #[test]
 fn curl_fetches_the_stencil_file_of_a_local_server_and_holds_it_to_the_index() {
-    if std::process::Command::new("curl").arg("--version").output().is_err() {
+    if !diacraft_testkit_base::tool::is_here("curl") {
         return;
     }
     let file = stencil_of("arrows", STENCIL_BYTES);

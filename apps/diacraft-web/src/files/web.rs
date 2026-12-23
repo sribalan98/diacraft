@@ -14,14 +14,15 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 
 use diacraft_engine::import::probe_length;
 use diacraft_engine::memfs::{self, Keep};
-use diacraft_ui_egui::{Delivered, DroppedFile, FileHost, Want, place};
+use diacraft_ui_egui::{Delivered, DroppedFile, FileHost, MAX_DROP_FILES, Want, place};
 use js_sys::{Array, Function, Object, Promise, Reflect, Uint8Array};
 use wasm_bindgen::closure::Closure;
 use wasm_bindgen::{JsCast as _, JsValue};
 use wasm_bindgen_futures::JsFuture;
 use web_sys::{Blob, BlobPropertyBag, DragEvent, File, HtmlAnchorElement, HtmlInputElement, Url, Window};
 
-use crate::files::{self, MAX_DROPPED, MAX_HANDLES, Turns};
+use crate::files::{self, MAX_HANDLES, Turns};
+use crate::web::{describe, wake};
 
 /// How long after the window gets the keyboard back a file input that has said nothing is taken to have been cancelled: a browser that sends no `cancel` event says nothing when the chooser is closed.
 const CANCEL_GRACE_MS: i32 = 1500;
@@ -34,6 +35,8 @@ const DOWNLOAD_ADDRESS_MS: i32 = 60_000;
 
 thread_local! {
     static STATE: RefCell<State> = RefCell::new(State::default());
+}
+
 /// What the page keeps between one frame and the next.
 #[derive(Default)]
 struct State {
@@ -86,7 +89,7 @@ impl FileHost for WebFiles {
             {
                 memfs::remove(&path);
             }
-            wake();
+            wake(with(|s| s.ctx.clone()).flatten());
         });
         rx
     }
@@ -180,20 +183,6 @@ fn refuse(words: String) {
             s.refusals.push(words);
         }
     });
-}
-
-fn wake() {
-    if let Some(Some(ctx)) = with(|s| s.ctx.clone()) {
-        ctx.request_repaint();
-    }
-}
-
-/// The browser's words for what went wrong.
-pub(crate) fn describe(value: &JsValue) -> String {
-    if let Some(error) = value.dyn_ref::<js_sys::Error>() {
-        return String::from(error.message());
-    }
-    value.as_string().unwrap_or_else(|| "the browser gave no reason".to_owned())
 }
 
 /// Whether `value` is a DOM exception called `name`: the browser's `AbortError` is what a person closing its chooser makes.
@@ -445,15 +434,16 @@ async fn choose_and_take(want: Want) -> Result<Option<PathBuf>, String> {
 /// Starts the reading of the files of a drop, one after another, and puts each in the list the window takes from, with where the drop was let go (CSS pixels from the page's top left).
 fn take_dropped(list: web_sys::FileList, at: (f32, f32)) {
     let mut dropped: Vec<File> = Vec::new();
-    for n in 0..list.length().min(MAX_DROPPED as u32) {
+    let most = u32::try_from(MAX_DROP_FILES).unwrap_or(u32::MAX);
+    for n in 0..list.length().min(most) {
         if let Some(file) = list.get(n) {
             dropped.push(file);
         }
     }
-    let more = list.length().saturating_sub(MAX_DROPPED as u32);
+    let more = list.length().saturating_sub(most);
     wasm_bindgen_futures::spawn_local(async move {
         if more > 0 {
-            refuse(format!("More than {MAX_DROPPED} files were dropped: the first {MAX_DROPPED} were looked at and {more} were not."));
+            refuse(format!("More than {MAX_DROP_FILES} files were dropped: the first {MAX_DROP_FILES} were looked at and {more} were not."));
         }
         for file in dropped {
             match take_file(file, Keep::Once).await {
@@ -462,7 +452,7 @@ fn take_dropped(list: web_sys::FileList, at: (f32, f32)) {
                 }
                 Err(words) => refuse(words),
             }
-            wake();
+            wake(with(|s| s.ctx.clone()).flatten());
         }
     });
 }
@@ -566,9 +556,7 @@ fn download(name: &str, bytes: &[u8]) -> Result<(), String> {
 fn send<T>(tx: &Sender<T>, value: T) {
     // The window may have been closed; there is nobody to answer.
     let _ = tx.send(value);
-    wake();
-}
-
+    wake(with(|s| s.ctx.clone()).flatten());
 }
 
 /// The File System Access API's dialog for a file to save: the name to start with, and the kinds offered, the first selected. The answer is a path in the engine's memory with the name the person chose,

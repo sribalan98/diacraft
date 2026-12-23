@@ -1,3 +1,9 @@
+use super::*;
+
+/// A vector, for the tests of a direction: the unit vector at `angle`.
+fn unit(angle: f64) -> kurbo::Vec2 {
+    kurbo::Vec2::new(angle.cos(), angle.sin())
+}
 
 fn turned(angle: f64) -> Affine {
     Affine::translate((3.0, 1.0)) * Affine::rotate(angle)

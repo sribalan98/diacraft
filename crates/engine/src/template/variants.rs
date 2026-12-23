@@ -1,10 +1,10 @@
 //! The kinds of cross-functional flowchart File > New offers: the template's own drawing, and three variants that lay their lanes out in a
-//! given way and hold a sample flowchart on them. The sizes of the lanes and the frame are those the research census read on 2026-12-11; the samples' words and places are ours.
+//! given way and hold a sample flowchart on them. The sizes of the lanes and the frame are the ones measured on 2026-12-11; the samples' words and places are ours.
 //!
 //! A variant is drawn by the commands a person's work runs (`swimlane.create`, `shape.drop`, `connector.add` and the rest), in a session of its own that holds the template's empty
 //! page (`cmd/file.rs`), so what it makes is what those commands make.
 //!
-//! Our rule where the census is silent. The census read the Horizontal drawing in metric units and the Shared Process and Vertical drawings in US units. Horizontal in
+//! Our rule where the reference is silent. The Horizontal drawing is in metric units and the Shared Process and Vertical drawings in US units. Horizontal in
 //! US units takes the Shared Process sizes, Shared Process in metric units the Horizontal ones, and Vertical in metric units has four lanes 40 mm wide on a page with 10 mm margins.
 
 use serde_json::{Value, json};
@@ -15,16 +15,13 @@ use crate::stencil::Units;
 use crate::stencil::swimlane::XF_BAND_MM;
 
 /// The cross-functional flowchart's, in the order File > New shows them. **The first is the template's own drawing**, the one `file.new` makes with no `variant`.
-pub const CROSS_FUNCTIONAL_VARIANTS: [TemplateVariant; 4] = [
+const CROSS_FUNCTIONAL_VARIANTS: [TemplateVariant; 4] = [
     TemplateVariant { id: "cross_functional", name: "Cross-Functional Flowchart" },
     TemplateVariant { id: "horizontal", name: "Horizontal Cross-Functional Flowchart" },
     TemplateVariant { id: "shared_process", name: "Shared Process Cross-Functional Flowchart" },
     TemplateVariant { id: "vertical", name: "Vertical Cross-Functional Flowchart" },
 ];
 
-/// The variants of the built-in template `id`: none for a template that has none.
-pub fn variants_of(id: &str) -> &'static [TemplateVariant] {
-    if id == "cross_functional_flowchart" { &CROSS_FUNCTIONAL_VARIANTS } else { &[] }
 /// Horizontal lanes in US units (read: Shared Process, three lanes 10.5 by 1.25 inches in a frame 10.5 by 4.5 centred at 5.5, 6).
 const HORIZONTAL_US: Size = Size { left: 0.25, top: 8.25, heading: 0.5, band: 0.25, length: 10.5, thickness: 1.25 };
 /// Horizontal lanes in metric units (read: Horizontal, three lanes 277 by 30 mm in a frame 277 by 105 centred at 148.5, 147.5, its heading 10 mm).
@@ -120,11 +117,9 @@ const VERTICAL: Sample = Sample {
 
 /// A variant of a template: what `template.list` says of it and what `file.new {variant}` takes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct TemplateVariant {
+pub(crate) struct TemplateVariant {
     pub id: &'static str,
     pub name: &'static str,
-}
-
 }
 
 /// Where a variant's structure lies, in paper inches: the frame's left edge from the page's left edge and its top edge from the page's bottom edge, the height of its heading, the
@@ -137,10 +132,6 @@ struct Size {
     band: f64,
     length: f64,
     thickness: f64,
-}
-
-const fn mm(n: f64) -> f64 {
-    n / 25.4
 }
 
 /// A shape of a sample: a master of Basic Flowchart Shapes, its words, its lane (from the first), its place along the lanes (from 0), and whether it lies across its lane and the
@@ -177,6 +168,15 @@ struct Sample {
 
 /// A connector of a sample: the shape it leaves and the side, the shape it reaches and the side, and its words. The two numbers are places in `steps`.
 type Link = (usize, At, usize, At, &'static str);
+
+/// The variants of the built-in template `id`: none for a template that has none.
+pub(crate) fn variants_of(id: &str) -> &'static [TemplateVariant] {
+    if id == "cross_functional_flowchart" { &CROSS_FUNCTIONAL_VARIANTS } else { &[] }
+}
+
+const fn mm(n: f64) -> f64 {
+    n / 25.4
+}
 
 const fn step(master: &'static str, text: &'static str, lane: u32, at: u32) -> Step {
     Step { master, text, lane, at, shared: false }
@@ -238,7 +238,7 @@ pub(crate) fn draw(cmd: &str, drawing: &mut Session, variant: &str, units: Units
         &json!({
             "page": page, "orientation": if sample.horizontal { "horizontal" } else { "vertical" }, "labels": sample.lanes, "phases": 1, "phase_label": sample.phase,
             "x": x, "y": y, "length": size.length, "thickness": size.thickness, "phase_band": size.band,
-            // The frame is as wide as the census read it: Style No Fill 2 is No Fill 1 without the edge band, which would lie outside the lanes.
+            // The frame is as wide as measured: Style No Fill 2 is No Fill 1 without the edge band, which would lie outside the lanes.
             "style": "no-fill-2",
         }),
     )?;

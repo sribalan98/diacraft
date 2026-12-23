@@ -1,30 +1,25 @@
-//! `cargo xtask web-dpr [DIR]`: the web app in a headless Chrome at device scale factors of 1, 1.5, 2 and 3, and a phone-sized page at 3, checking that the canvas has the pixels its page needs.
+//! `cargo xtask web-dpr [DIR]`: the built web app in a headless Chrome at several device scale factors, to check that the canvas has the pixels its
+//! page needs.
 //!
-//! **Why this check exists.** eframe sizes the canvas from the `devicePixelContentBoxSize` its `ResizeObserver` gives, and a browser that reports that in CSS pixels where the ratio is more than 1
-//! lays the window out for 1 / ratio of the page's width (`apps/diacraft-web/src/canvas_size.rs` has the whole story, and the guard that is its fix). A real Chrome with a real scale factor reports it right,
-//! so only a browser told to *emulate* a ratio (`Emulation.setDeviceMetricsOverride`: DevTools' device mode, Lighthouse's mobile runs, the test tools' `deviceScaleFactor`) shows it, and only the DevTools protocol can ask for that. No
-//! unit test can say that the page the browser really builds is the right size, so this runs the built app.
-//!
-//! **What it does.** It serves the app's folder (`dist/app`, from `cargo xtask site --web`, or DIR) on a loopback port with a small file server of its own (a plain one: the folder's `_headers` is not applied),
-//! starts a headless Chrome or Chromium with a profile of its own (the program `CHROME` names, else the first of `google-chrome`, `chromium` and the like on the PATH; `CHROME_ARGS` adds
-//! arguments, such as `--no-sandbox` for a container that runs as root), and drives it over the DevTools protocol ([`super::cdp`]). For each [`SCENARIOS`] entry it makes a page, emulates the size and the
-//! ratio of each of its steps (a later step is a resize of the page that is running), loads the app, waits until it has drawn, and reads the canvas: its size in CSS pixels, its size in pixels and the
-//! ratio. It **fails** when the canvas's pixels are not its CSS size times the ratio, within the browser's own rounding ([`TOLERANCE`]), which is what makes the window's size in points the page's. A
-//! scenario's result is the last of a few seconds of looking: a canvas that is put right a frame late passes, one that stays wrong does not.
-//!
-//! It needs Chrome or Chromium, which `ci` does not assume, so it is not a step of `ci`: run it after a change to the web shell or the canvas's size, and before a release.
+//! eframe sizes the canvas from the browser's device-pixel box, and a browser told to emulate a ratio reports that box in CSS pixels. Only the
+//! DevTools protocol ([`super::cdp`]) can ask for that, and no unit test can say what page the browser really builds, so this runs the built app.
+//! docs/web-app.md, "The canvas and the device pixel ratio", has the whole story, the guard that is its fix, and when to run the check.
+
+mod browser;
+mod profile;
 
 use std::fs;
 use std::io::{Read, Write};
 use std::net::{Ipv4Addr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
-use super::cdp::{Cdp, parse_active_port};
+use super::cdp::Cdp;
+use browser::Browser;
 
 pub(super) const USAGE: &str = "usage: cargo xtask web-dpr [DIR]   (DIR: the web app's folder, `dist/app` when none; needs Chrome or Chromium: the program on the PATH, or CHROME; extra arguments in CHROME_ARGS)";
 
@@ -264,19 +259,6 @@ pub(super) fn find_browser(named: Option<&str>) -> Result<String, String> {
         .ok_or_else(|| format!("no Chrome or Chromium was found (tried {}): install one, or name it in CHROME", BROWSER_CANDIDATES.join(", ")))
 }
 
-pub(super) fn browser_args(profile: &Path, extra: &str) -> Vec<String> {
-pub(super) fn random_name() -> String {
-pub(super) fn create_private_dir(path: &Path) -> std::io::Result<()> {
-pub(super) struct Profile(PathBuf);
-
-impl Profile {
-    pub(super) fn path(&self) -> &Path {
-    pub(super) fn create_with(base: &Path, mut next: impl FnMut() -> String) -> Result<Profile, String> {
-pub(super) fn remove_folder(path: &Path, tries: usize, pause: Duration, mut remove: impl FnMut(&Path) -> std::io::Result<()>) -> std::io::Result<()> {
-/// A browser this program started, and its profile folder. It is stopped, and the profile removed, when this is dropped.
-pub(super) struct Browser {
-    pub(super) fn start(program: &str, extra: &str) -> Result<(Browser, u16, String), String> {
-    pub(super) fn start_in(base: &Path, program: &str, extra: &str) -> Result<(Browser, u16, String), String> {
 // ------------------------------------------------------------------------------------------------------------------------------------ the run
 
 /// Runs `script` in the page of `session`, and the string it gives.
@@ -394,3 +376,7 @@ pub(super) fn run(root: &Path, args: &[&str]) -> Result<(), String> {
         Err(format!("{} of {} scenarios failed:\n  {}", failures.len(), SCENARIOS.len(), failures.join("\n  ")))
     }
 }
+
+#[cfg(test)]
+#[path = "../../../unit-tests/xtask/src/site/dpr/tests.rs"]
+mod tests;

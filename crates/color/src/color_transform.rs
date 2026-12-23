@@ -1,3 +1,7 @@
+//! One colour transform, in file units (percentages ×1000, angles ×60000), applied in order.
+
+use serde::{Deserialize, Serialize};
+
 /// One colour transform, in file units (percentages ×1000, angles ×60000), applied in order.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", tag = "op", content = "val")]
@@ -86,4 +90,3 @@ impl ColorTransform {
         })
     }
 }
-

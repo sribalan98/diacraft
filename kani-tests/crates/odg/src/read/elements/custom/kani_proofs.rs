@@ -11,7 +11,7 @@ macro_rules! a_view_box_stops_the_reader_exactly_when_it_has_no_width_or_height 
     ($($name:ident: $path:expr, $text:literal),* $(,)?) => {
         $(
             #[kani::proof]
-            #[kani::stub(crate::read::units::number_any, number_said)]
+            #[kani::stub(crate::read::values::units::number_any, number_said)]
             #[kani::unwind(12)]
             fn $name() {
                 let [_, _, width, height] = any_numbers();
@@ -37,7 +37,7 @@ macro_rules! a_view_box_that_does_not_read_never_stops_the_reader {
     ($($name:ident: $text:literal),* $(,)?) => {
         $(
             #[kani::proof]
-            #[kani::stub(crate::read::units::number_any, number_said)]
+            #[kani::stub(crate::read::values::units::number_any, number_said)]
             #[kani::unwind(12)]
             fn $name() {
                 let [left, top, width, height] = any_numbers();
@@ -56,6 +56,8 @@ a_view_box_that_does_not_read_never_stops_the_reader! {
     a_view_box_whose_top_is_no_number_never_stops_the_reader: "0 9 2 3",
     a_view_box_whose_width_is_no_number_never_stops_the_reader: "0 1 9 3",
     a_view_box_whose_height_is_no_number_never_stops_the_reader: "0 1 2 9",
+}
+
 /// The numbers the view box under proof says, as bits: [`any_numbers`] writes them and [`number_said`] reads them.
 static SAID: [AtomicU64; 4] = [AtomicU64::new(0), AtomicU64::new(0), AtomicU64::new(0), AtomicU64::new(0)];
 
@@ -96,6 +98,7 @@ fn any_numbers() -> [f64; 4] {
 
 /// In place of `units::number_any`, which gives a finite number or none: the number in the slot the text's digit names, and none for a digit past the last slot, so that a concrete text says any
 /// numbers.
+#[expect(dead_code, reason = "the stub's stand-in for `units::number_any`: only `kani::stub` names it")]
 fn number_said(text: &str) -> Option<f64> {
     let slot = text.as_bytes().first().and_then(|b| b.checked_sub(b'0')).and_then(|n| SAID.get(usize::from(n)))?;
     Some(f64::from_bits(slot.load(Ordering::Relaxed)))
@@ -103,12 +106,10 @@ fn number_said(text: &str) -> Option<f64> {
 
 /// [`reads_no_glue_points`] of a fontwork, for **every** four finite numbers as its view box: the reader stops, whatever the box is.
 #[kani::proof]
-#[kani::stub(crate::read::units::number_any, number_said)]
+#[kani::stub(crate::read::values::units::number_any, number_said)]
 #[kani::unwind(12)]
 fn a_fontwork_stops_the_reader_whatever_its_view_box_is() {
     let [_, _, width, height] = any_numbers();
     assert!(reads_no_glue_points(Some("true"), Some("0 1 2 3")));
     kani::cover!((width > 0.0) & (height > 0.0), "a whole view box");
-}
-
 }

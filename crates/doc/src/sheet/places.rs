@@ -1,66 +1,35 @@
 //! Where the unknown nodes of a sheet stand: the places that **every writer** of a cell, a row or a section keeps right.
 //!
-//! The model keeps a node it has no field for (a foreign element, a comment, an instruction) as **the count of typed children that stood before it**
-//! ([`Placed::after`](crate::Placed)), and a writer that makes the file from the model puts the node back after that many (the `.diacraft` writer keeps the count as it is; the
-//! model writer of a VSDX file, a Save As across the formats, weaves the node among the children it writes). A change that puts a row before the node, or takes one out, has to move the
-//! count with it, or the node stands one place off in the file a model writer makes: a comment that stood after row 2 stands after row 1, or row 3.
-//!
-//! **What counts what.** The nodes of a *row* count its cells; those of a *section* count its cells and then its rows; those of a *sheet* count its cells and then its sections; and the
-//! nodes of the shape or the style that holds the sheet's cells and sections among its own children ([`Shape::passthrough`](crate::Shape), [`Style::passthrough`](crate::Style); the
-//! `Text` and the members of a shape come after the sections) count the same children, so **a section that goes in or out moves the places of two lists**, the sheet's and the
-//! shape's or the style's ([`Counted`]). A page's, a master's and the document's sheet is an element of its own, and its nodes are the sheet's.
-//!
-//! **The cells count in the order they are written** ([`Cells::written`]: the order they were read in, and a new cell where puts it), not in the order of their names.
-//!
-//! **The rule is the one a save into the file keeps** (`diacraft_sheetxml::patch`, which keeps every node attached to the item before it): a node goes on following the child it
-//! followed, ahead of whatever is put in right after that child, and when the child it followed goes it follows the one before. So **a new row goes ahead of a node that stood
-//! after the row before it**, at the end of a section too, and behind a node that stood before the first row; a new section goes ahead of the nodes that stood right after the cells; a
-//! new cell goes ahead of the nodes that stood after the cell before it. The two kinds of save then write the node in the same place
-//! ([`Passthrough::children_inserted`] and [`Passthrough::children_removed`] do the arithmetic).
-//!
-//! **Who keeps them.** The writers of this crate that make a section, a row or a cell ([`Sheet::section_mut`], [`Sheet::row_mut`], [`Sheet::set_cell`], [`Sheet::remove_cell`], and
-//! [`Row::put_cell`], [`Section::put_cell`], [`Section::insert_row`], [`Section::remove_rows`], [`Section::retain_rows`], [`Sheet::insert_section`], [`Sheet::remove_sections`]) move the sheet's, the section's and the row's own
-//! nodes themselves, so **no writer that goes through them can forget**. The nodes of the shape or the style that holds the sheet are not the sheet's: [`Counted`] (got from
-//! [`Document::counted_mut`], [`Shape::counted_sheet`] and [`Style::counted_sheet`]) has the same writers and moves those too, and a writer that holds a shape or a style uses it.
-//!
-//! **Lists of shapes.** The unknown nodes of the `Shapes` element of a page, a master or a group are kept in the slot of their owner (the `Shapes` entry of `ext`), counted by the
-//! shapes before them, and move by the same rule: [`Page::push_shape`], [`Page::insert_shape`] and [`Page::remove_shape`] (and the same for a master and for the members of a group:
-//! [`Shape::push_member`] and its kin) move them with the shapes they followed at the cost of the nodes held, and [`Page::edit_shapes`] does it for any change of the list (a new drawing
-//! order, a group, an ungroup) by telling the shapes apart by their `ID` ([`Passthrough::children_followed`]).
-//!
-//! **Costs, as counts.** Nothing is done for a list with no node, which is nearly every list: the lists are asked first. A change is one pass over the nodes of the list it reaches (a
-//! place is found by a search over the places that were put in, not by a pass for each), counted by [`crate::work::places_read`]; a list of shapes that is rebuilt reads its keys once
-//! each besides ([`crate::work::follow_keys`]).
-//!
-//! **Lists made again.** A command that puts a set of rows in place of a section's own (a connector's route, a path a tool carries on) uses [`Section::replace_rows`]: the
-//! rows are told by their key (`IX` or `N`), and each node goes on following the row of the key it followed. A sheet, a section or a row that is **built again from another** (the sheet of a
-//! shape changed to another master, the copy a Save As an `.odg` is given) takes the nodes of the old one with [`Sheet::take_places_of`] (and [`Sheet::take_places_of_where`] when some of the
-//! old sections are replaced by the new master's), [`Section::take_places_of`] and [`owner_places_after`], which tell the cells by their names and the sections by their name and `IX`
-//! ([`Passthrough::children_followed_by`] does the arithmetic, counting its keys once each).
-//!
-//! **What the model cannot see.** A cell put in a list of cells by `cells.insert`, and a row, a section or a shape put in or taken out by the methods of the list itself (`rows.push`,
-//! `sections.retain`, `shapes.remove`), leave the count as it was: a writer that holds an element with nodes goes through the writers above. The engine's `places_guard` test holds
-//! every place where one does not, in the engine and in the crates below it, to a list with the reason for each.
+//! The model keeps a node it has no field for as **the count of typed children that stood before it** ([`Placed::after`](crate::Placed)), and a
+//! writer that makes the file from the model puts the node back after that many. The rule is the one a save into the file keeps
+//! (`diacraft_sheetxml::patch`): a node goes on following the child it followed, ahead of whatever is put in right after that child, and follows the
+//! one before when that child goes. Each writer of this crate that makes or takes out a section, a row, a cell or a shape moves the nodes, and
+//! [`Counted`] moves the owner's too, so **no writer that goes through them can forget**. **What the model cannot see**: a child put in or taken out
+//! by the list's own methods (`cells.insert`, `rows.push`, `sections.retain`, `shapes.remove`) leaves the count as it was; the engine's
+//! `places_guard` test holds every place that does so, in the engine and the crates below it, to a list with the reason for each.
 
 use std::sync::Arc;
 
 use crate::DocError;
-use crate::cell::Cell;
-use crate::document::Document;
-use crate::name::CellName;
-use crate::order::{CellPlace, Cells};
-use crate::package::Ext;
-use crate::part::{Master, Page, Style};
-use crate::raw::Passthrough;
-use crate::shape::{Shape, ShapeList};
+use crate::parts::document::Document;
+use crate::parts::package::Ext;
+use crate::parts::part::{Master, Page, Style};
+use crate::parts::shape::{Shape, ShapeList};
+use crate::sheet::cell::Cell;
+use crate::sheet::name::CellName;
+use crate::sheet::order::{CellPlace, Cells};
+use crate::sheet::raw::Passthrough;
+use crate::sheet::sheet_ref::{Owner, SheetRef};
 use crate::sheet::{CellAddr, Row, RowKey, Rows, Section, SectionKey, Sheet};
-use crate::sheet_ref::{Owner, SheetRef};
 
 macro_rules! shape_list_writers {
-    ($owner:ident, $list:ident, $edit:ident, $push:ident, $insert:ident, $remove:ident) => {
+    ($owner:ident, $list:ident, $edit:ident, $push:ident, $insert:ident, $remove:ident, $remove_many:ident) => {
         impl $owner {
-            /// Changes the list of shapes through `change` (any change: shapes put in, taken out, moved, a list put in place of the list), and moves the unknown nodes among the shapes with
-            /// the shapes they followed (see the module documentation). The shapes are told apart by their `ID` and the list is read before and after, once each, **only when a node is held**.
+            /// Changes the list of shapes through `change` (any change: shapes put in, taken out, moved, a list put in place of the list), and moves
+            /// the unknown nodes among the shapes with the shapes they followed. The nodes of the `Shapes` element are kept in the owner's slot (the
+            /// `Shapes` entry of `ext`), counted by the shapes before them, and move by the rule of a sheet's nodes. The shapes are told apart by
+            /// their `ID` ([`Passthrough::children_followed`](crate::Passthrough::children_followed)), and the list is read before and after, once
+            /// each, **only when a node is held** (`work::follow_keys` counts the keys read).
             pub fn $edit<R>(&mut self, change: impl FnOnce(&mut ShapeList) -> R) -> R {
                 change_shapes(&mut self.$list, kept_shapes(&mut self.ext), change)
             }
@@ -94,15 +63,58 @@ macro_rules! shape_list_writers {
                 }
                 Some(gone)
             }
+
+            /// Takes out the shapes at `places` in one pass: the nodes that stood after them go with the shape before each.
+            pub fn $remove_many(&mut self, places: &[usize]) {
+                let old_len = self.$list.len();
+                let mut gone: Vec<usize> = places.iter().copied().filter(|place| *place < old_len).collect();
+                gone.sort_unstable();
+                gone.dedup();
+                if gone.is_empty() {
+                    return;
+                }
+                let mut at = 0_usize;
+                let kept: Vec<Arc<Shape>> = self
+                    .$list
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(place, shape)| {
+                        if gone.get(at) == Some(&place) {
+                            at = at.saturating_add(1);
+                            None
+                        } else {
+                            Some(Arc::clone(shape))
+                        }
+                    })
+                    .collect();
+                self.$list = ShapeList::from_vec(kept);
+                if let Some(nodes) = kept_shapes(&mut self.ext) {
+                    nodes.children_removed(0, old_len, &gone);
+                }
+            }
         }
     };
 }
 
-shape_list_writers!(Page, shapes, edit_shapes, push_shape, insert_shape, remove_shape);
-shape_list_writers!(Master, shapes, edit_shapes, push_shape, insert_shape, remove_shape);
-shape_list_writers!(Shape, children, edit_members, push_member, insert_member, remove_member);
+shape_list_writers!(Page, shapes, edit_shapes, push_shape, insert_shape, remove_shape, remove_shapes);
+shape_list_writers!(Master, shapes, edit_shapes, push_shape, insert_shape, remove_shape, remove_shapes);
+shape_list_writers!(Shape, children, edit_members, push_member, insert_member, remove_member, remove_members);
 
 /// A sheet to change, with the unknown nodes that count its cells and sections along with it.
+///
+/// **What counts what.** The nodes of a row count its cells; those of a section count its cells and then its rows; those of a sheet count its cells
+/// and then its sections. The nodes of the shape or the style that holds the sheet's cells and sections among its own children
+/// ([`Shape::passthrough`](crate::Shape), [`Style::passthrough`](crate::Style); the `Text` and the members of a shape come after the sections) count
+/// the same children, so **a section that goes in or out moves the places of two lists**, the sheet's and the owner's. A page's, a master's and the
+/// document's sheet is an element of its own, and its nodes are the sheet's. The cells count in the order they are written
+/// ([`Cells::written`](crate::Cells::written): the order they were read in, and a new cell where puts it), not in the order of
+/// their names. A writer that holds a shape or a style goes through this, got from [`Document::counted_mut`](crate::Document::counted_mut),
+/// [`Shape::counted_sheet`](crate::Shape::counted_sheet) or [`Style::counted_sheet`](crate::Style::counted_sheet).
+///
+/// **Costs, as counts.** Nothing is done for a list with no node, which is nearly every list: the lists are asked first. A change is one pass over
+/// the nodes of the list it reaches, a place being found by a search over the places that were put in and not by a pass for each (`work::places_read`
+/// counts it); [`Passthrough::children_inserted`](crate::Passthrough::children_inserted) and
+/// [`Passthrough::children_removed`](crate::Passthrough::children_removed) do the arithmetic.
 pub struct Counted<'a> {
     pub sheet: &'a mut Sheet,
     /// The unknown nodes of the shape or the style that holds the sheet's cells and sections among its own children: they count those children too. None for a page's, a master's and
@@ -190,6 +202,17 @@ impl Counted<'_> {
         self.insert_section(usize::MAX, section)
     }
 
+    /// Puts a `Geometry` section with `IX` `ix` before the first `Geometry` section of a higher `IX` (or at the end where there is none), and moves the nodes. → where it went.
+    pub fn insert_geometry_section(&mut self, ix: u32, section: Arc<Section>) -> usize {
+        let at = self
+            .sheet
+            .sections
+            .iter()
+            .position(|s| s.name.as_str() == "Geometry" && s.ix.is_some_and(|other| other > ix))
+            .unwrap_or(self.sheet.sections.len());
+        self.insert_section(at, section)
+    }
+
     /// Takes out every section `is_it` says, and moves the nodes that stood among the sheet's children with them.
     pub fn remove_sections(&mut self, is_it: impl Fn(&Section) -> bool) {
         let (offset, old_len) = (self.sheet.cells.len(), self.sheet.sections.len());
@@ -275,6 +298,12 @@ impl Row {
     }
 }
 
+impl Sheet {
+    /// This sheet was made again from `old` (the sheet of a shape changed to another master, the copy a Save As an `.odg` is given), with other cells
+    /// and other sections: it **takes the unknown nodes of `old` and moves them** so that each stays after the cell or the section it followed (the
+    /// rule of [`Section::insert_row`] and the rest: a new child goes ahead of the nodes that stood after the child before it, and a node whose child
+    /// is gone goes with the one before). The nodes of the shape or the style that holds the sheet are [`owner_places_after`]. A sheet that held no
+    /// node costs nothing.
     pub fn take_places_of(&mut self, old: &Sheet) {
         self.take_places_of_where(old, |_| true);
     }
@@ -333,7 +362,7 @@ pub fn cells_changed(nodes: &mut Passthrough, before: &[CellName], now: &Cells, 
 }
 
 /// The nodes `nodes`, which count the cells of a sheet and then what follows them (the sheet's own, or those of the shape or style that holds it), **as a sheet of the same cells with no
-/// order of its own writes them** ([`Cells::names_as_new`]): each stays after the cell it followed. What a format that carries the nodes and not the order of the cells holds, an `.odg`
+/// order of its own writes them** (`Cells::names_as_new`): each stays after the cell it followed. What a format that carries the nodes and not the order of the cells holds, an `.odg`.
 /// The nodes are as they were when the cells were never read in an order of their own.
 #[must_use]
 pub fn places_as_new(nodes: &Passthrough, cells: &Cells) -> Passthrough {
@@ -391,10 +420,6 @@ pub fn owner_places_after_where(nodes: &Passthrough, old: &Sheet, new: &Sheet, s
     out
 }
 
-impl Sheet {
-    /// This sheet was made again from `old`, with other cells and other sections: it **takes the unknown nodes of `old` and moves them** so that each stays after the cell or the section it
-    /// followed (the rule of [`Section::insert_row`] and the rest: a new child goes ahead of the nodes that stood after the child before it, and a node whose child is gone goes with the one
-    /// before). The nodes of the shape or the style that holds the sheet are [`owner_places_after`]. A sheet that held no node costs nothing.
 // ------------------------------------------------------------------------------------------------------------------------ lists of shapes
 
 /// The nodes of the `Shapes` element a page, a master or a group keeps in its slot, when it holds any.

@@ -1,0 +1,6 @@
+{"command":"window.stencil","params":{"stencil":"flowchart"}}
+{"command":"window.tab","params":{"tab":"Home"}}
+{"command":"view.fitPage"}
+{"command":"view.zoom","params":{"percent":88}}
+{"each_theme":true}
+{"command":"edit.select","params":{"ids":[10]}}

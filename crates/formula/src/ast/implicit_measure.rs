@@ -1,3 +1,4 @@
+//! The five measures an implicit unit names: `A` angle, `D` drawing, `E` duration, `P` page, `T` type.
 
 /// The five measures an implicit unit names: `A` angle, `D` drawing, `E` duration, `P` page, `T` type.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -38,4 +39,3 @@ impl ImplicitMeasure {
         }
     }
 }
-

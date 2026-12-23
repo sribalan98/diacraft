@@ -1,3 +1,8 @@
+//! A parsed formula expression.
+
+use std::sync::Arc;
+
+use super::{BinaryOp, Call, Number, Qualifier, Segment, UnaryOp};
 
 /// A parsed formula expression.
 #[derive(Clone, Debug, PartialEq)]
@@ -19,12 +24,15 @@ pub enum Expr {
     },
     /// A number followed by a currency code, `12.5USD` or `12.5 USD` (a blank may stand between, and the
     /// tree does not keep one). The parser reads only the 192 codes, in capitals ([`crate::CURRENCIES`]), so a parsed
+    /// tree holds one of them; a tree built by hand may hold any text, and then its print does not parse back. `12.5ZZZ` and `12.5eur` are a number
+    /// and then a name, which no operator joins. A currency prints with no blank (`12.5EUR`), which reads back as the same tree.
     Currency {
         /// The number, as written.
         value: f64,
         /// The three capital letters of the code.
         code: Arc<str>,
     },
+    /// A GUID in braces with no quotes: `{`, eight, four, four, four and twelve hexadecimal digits with hyphens between, `}`.
     /// It is read only as the one argument of `USE`, and it reads as the string it
     /// spells, so this holds that string with its braces, as written. There is no error literal: R55 says an error value
     /// only arises from evaluation, and `REF()` and `NA()` are the calls that make one.
@@ -127,7 +135,7 @@ fn qualified_by(qualifiers: &[Qualifier], names: &[&str]) -> bool {
 }
 
 /// The argument expressions of the calls among some qualifiers, put on `stack`.
-fn push_qualifier_args<'a>(qualifiers: &'a [Qualifier], stack: &mut Vec<&'a Expr>) {
+pub fn push_qualifier_args<'a>(qualifiers: &'a [Qualifier], stack: &mut Vec<&'a Expr>) {
     for q in qualifiers {
         if let Qualifier::Call { args, .. } = q {
             stack.extend(args.iter().flatten());
@@ -157,4 +165,3 @@ fn slot_nodes<'a>(args: &'a [Option<Expr>], stack: &mut Vec<&'a Expr>) -> usize 
     }
     empty
 }
-

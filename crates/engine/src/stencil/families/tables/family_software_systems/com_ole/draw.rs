@@ -1,4 +1,4 @@
-//! **Our own geometry of the 16 COM and OLE masters**, written from the words about each look in (M18) and the handles
+//! **Our own geometry of the 16 COM and OLE masters**, written from the words about each look (M18) and the handles
 //! and points it records (`facts.rs`).
 //!
 //! * Our rule: the COM object is a box and eleven interface lollipops, each a member that its "Reposition Interface" handle places: the stem runs from the nearest
@@ -9,7 +9,7 @@
 use diacraft_doc::Cell;
 
 use super::super::kit::{group, line_e, page, poly, rect};
-use crate::stencil::family_general::figure::{Member, Path, Pen, UserValue, Z, f, h, mm_member, w};
+use crate::stencil::family_general::figure::{Member, Path, Pen, UserValue, Z, f, h, inked, mm_member, w};
 use crate::stencil::family_software_systems::look::Sys;
 
 /// Draws the COM and OLE master of `sys`.
@@ -106,8 +106,12 @@ fn band(p: &mut Pen) {
 /// The object model: a collection's box, its name band above the division its handle sets, and the object inside.
 fn object_model(p: &mut Pen) {
     let y = p.hy(0);
-    p.path(rect(0.0, 0.0, 1.0, 1.0));
-    p.path(line_e(vec![(Z, f(y.clone())), (w(1.0), f(y.clone()))]));
+    // The line under the name is off with the shape's own (M13: LinePattern 0), so it is the member
+    // "Divider", a band in the line's colour, and the box above and below leaves its place to it: a shape has one fill, which would paint over a member.
+    let thick = "MIN(Width,Height)*0.025";
+    let (above, below) = (f(format!("{y}+{thick}*0.5")), f(format!("{y}-{thick}*0.5")));
+    p.path(Path::polygon(vec![(Z, above.clone()), (w(1.0), above), (w(1.0), h(1.0)), (Z, h(1.0))]));
+    p.path(Path::polygon(vec![(Z, Z), (w(1.0), Z), (w(1.0), below.clone()), (Z, below)]));
     for (name, formula) in [
         ("TxtPinX", "Width*0.5".to_owned()),
         ("TxtPinY", format!("({y}+Height)*0.5")),
@@ -122,6 +126,9 @@ fn object_model(p: &mut Pen) {
     let frame = [group("Width*0.5"), format!("{gy}*0.5"), group("Width*0.7"), format!("MAX({gy}-{}*0.2,0)", group("Height"))];
     let object = Member { frame: Some(frame), text: Some("Object"), ..Member::new("Object", vec![rect(0.0, 0.0, 1.0, 1.0)]) };
     p.member(object.text_size(8.0));
+    let height = format!("MIN({},{})*0.025", group("Width"), group("Height"));
+    let frame = [group("Width*0.5"), gy, group("Width"), height];
+    p.member(Member { frame: Some(frame), ..inked("Divider", vec![rect(0.0, 0.0, 1.0, 1.0).unlined()]) });
 }
 
 /// The data store: a cylinder whose top is as deep as its handle sets.

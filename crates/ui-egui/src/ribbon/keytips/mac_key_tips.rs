@@ -1,3 +1,5 @@
+//! What shows KeyTips on a Mac desktop: nothing until the person chooses a key in File, Options, Advanced (`window.macKeyTips`).
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum MacKeyTips {
     #[default]
@@ -25,4 +27,3 @@ impl MacKeyTips {
         }
     }
 }
-

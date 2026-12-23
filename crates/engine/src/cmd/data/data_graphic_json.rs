@@ -80,7 +80,7 @@ fn text_member<'a>(map: &'a Map<String, Value>, key: &str, cmd: &str) -> Result<
     }
 }
 
-/// The horizontal value `v` gives: a word of or its number, 0 to 6.
+/// The horizontal value `v` gives: a horizontal place's word or its number, 0 to 6.
 fn horizontal(v: &Value, cmd: &str) -> Result<Horizontal> {
     let found = match v {
         Value::String(word) => Horizontal::parse(word),
@@ -92,7 +92,7 @@ fn horizontal(v: &Value, cmd: &str) -> Result<Horizontal> {
     })
 }
 
-/// The vertical value `v` gives: a word of or its number, 0 to 6.
+/// The vertical value `v` gives: a vertical place's word or its number, 0 to 6.
 fn vertical(v: &Value, cmd: &str) -> Result<Vertical> {
     let found = match v {
         Value::String(word) => Vertical::parse(word),
@@ -105,7 +105,7 @@ fn vertical(v: &Value, cmd: &str) -> Result<Vertical> {
 }
 
 /// A definition's default position as `default_position` gives it, a part left out staying as it is in `base`.
-pub(super) fn default_position(value: &Value, base: Position, cmd: &str) -> Result<Position> {
+pub(in crate::cmd) fn default_position(value: &Value, base: Position, cmd: &str) -> Result<Position> {
     let map = object(value, "`default_position`", &["horizontal", "vertical"], cmd)?;
     Ok(Position {
         horizontal: member(map, "horizontal").map(|v| horizontal(v, cmd)).transpose()?.unwrap_or(base.horizontal),
@@ -307,7 +307,7 @@ fn assignment(value: &Value, method: ColoringMethod, cmd: &str) -> Result<Assign
 }
 
 /// An item, in a definition whose default position is `default`.
-pub(super) fn item(value: &Value, default: Position, cmd: &str) -> Result<Item> {
+pub(in crate::cmd) fn item(value: &Value, default: Position, cmd: &str) -> Result<Item> {
     let map = object(value, "an item", &ITEM_KEYS, cmd)?;
     let word = text_member(map, "type", cmd)?.ok_or_else(|| bad(cmd, "an item has a `type`"))?;
     let kind = ItemType::parse(word).ok_or_else(|| {
@@ -380,7 +380,7 @@ pub(super) fn item(value: &Value, default: Position, cmd: &str) -> Result<Item> 
 }
 
 /// The items `items` gives: an array of at most 32.
-pub(super) fn items(value: &Value, default: Position, cmd: &str) -> Result<Vec<Item>> {
+pub(in crate::cmd) fn items(value: &Value, default: Position, cmd: &str) -> Result<Vec<Item>> {
     let Value::Array(list) = value else { return Err(bad(cmd, "`items` must be an array of items")) };
     if list.len() > MAX_ITEMS {
         return Err(bad(cmd, format!("a data graphic holds at most {MAX_ITEMS} items")));
@@ -423,7 +423,7 @@ fn assignment_json(assignment: &Assignment) -> Value {
 }
 
 /// An item as [`item`] reads it.
-pub(super) fn item_json(item: &Item) -> Value {
+pub(in crate::cmd) fn item_json(item: &Item) -> Value {
     let mut out = json!({
         "type": item.kind.word(),
         "field": item.field,
@@ -447,7 +447,7 @@ pub(super) fn item_json(item: &Item) -> Value {
 }
 
 /// A definition: `{name, hidden, show_border, hides_text, default_position, items}`.
-pub(super) fn definition_json(definition: &Definition) -> Value {
+pub(in crate::cmd) fn definition_json(definition: &Definition) -> Value {
     json!({
         "name": definition.name,
         "hidden": definition.hidden,

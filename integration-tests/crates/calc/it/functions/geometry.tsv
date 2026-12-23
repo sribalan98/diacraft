@@ -1,0 +1,68 @@
+case	formula	result	number	unit	dim	text	setup	x	y
+errors_come_back_and_units_are_internal	PNT(7/0,1)	err				#DIV/0!			
+errors_come_back_and_units_are_internal	PNTX(PNT(7/0,1))	err				#DIV/0!			
+errors_come_back_and_units_are_internal	PNTX(PNT(2.54 cm,3))	u	1.0	CM					
+errors_come_back_and_units_are_internal	PNTY(PNT(2.54 cm,3))	any	3.0						
+errors_come_back_and_units_are_internal	PNTX(PNT(7,12))	u	7.0	DL					
+errors_come_back_and_units_are_internal	PNTX(3 in)	u	3.0	IN					
+errors_come_back_and_units_are_internal	PNTY(PNT(7,12))	u	12.0	DL					
+errors_come_back_and_units_are_internal	PNT(1)	err				#VALUE!			
+errors_come_back_and_units_are_internal	PAR()	err				#VALUE!			
+errors_come_back_and_units_are_internal	GRAVITY(1,2,3,4)	err				#VALUE!			
+par_carries_a_point_to_the_parent_by_the_pose	PAR(PNT(2,1))	point					base_shape	4.5	4.0
+par_carries_a_point_to_the_parent_by_the_pose	PAR(PNT(2,1))	point					flipped_x_1	4.5	2.0
+par_carries_a_point_to_the_parent_by_the_pose	PAR(PNT(2,1))	point					flipped_y_1	5.5	4.0
+par_carries_a_point_to_the_parent_by_the_pose	PAR(PNT(2,1))	point					flipped_both_1	5.5	2.0
+par_carries_a_point_to_the_parent_by_the_pose	PAR(PNT(PinX,PinY))	point					base_shape	2.5	7.0
+par_carries_a_point_to_the_parent_by_the_pose	PAR(PNT(2,1))	point					base_shape	4.5	4.0
+loc_carries_a_point_into_the_sheets_own_frame	LOC(PNT(2,1))	point					base_shape	2.0	1.0
+loc_carries_a_point_into_the_sheets_own_frame	LOCTOLOC(PNT(LocPinX,LocPinY),Width,ThePage!PageWidth)	point					base_shape	5.0	3.0
+loc_carries_a_point_into_the_sheets_own_frame	LOCTOLOC(PNT(5,3),ThePage!PageWidth,Width)	point					base_shape	1.0	0.5
+loc_carries_a_point_into_the_sheets_own_frame	LOCTOPAR(PNT(1,0.5),Width,ThePage!PageWidth)	point					base_shape	5.0	3.0
+a_missing_coordinate_is_ref_and_a_missing_shape_too	LOC(PNT(REF(),2))	err				#REF!			
+a_missing_coordinate_is_ref_and_a_missing_shape_too	LOCTOLOC(PNT(1,2),REF(),Width)	err				#REF!			
+a_missing_coordinate_is_ref_and_a_missing_shape_too	LOCTOLOC(PNT(1,2),Sheet.99!Width,Width)	err				#REF!			
+angle_setup_rows	ANGLETOLOC(30 deg,Width,Width)	angle	0.5235987755982988				base_shape		
+angle_setup_rows	ANGLETOLOC(30 deg,ThePage!PageWidth,Width)	angle	-1.0471975511965976				base_shape		
+angle_setup_rows	ANGLETOLOC(30 deg,Width,ThePage!PageWidth)	angle	-2.0943951023931953				flipped_x_1		
+angle_setup_rows	ANGLETOPAR(30 deg,Width,Width)	angle	2.0943951023931953				base_shape		
+angle_setup_rows	ANGLETOPAR(30 deg,Width,ThePage!PageWidth)	angle	2.0943951023931953				base_shape		
+angle_setup_rows	ANGLETOPAR(180 deg,Width,Width)	angle	-1.5707963267948966				base_shape		
+gravity	GRAVITY(100 deg,110 deg,290 deg)	u	0.0	DA					
+gravity	GRAVITY(100 deg,290 deg,110 deg)	u	0.0	DA					
+gravity	GRAVITY(200 deg,-90 deg,90 deg)	u	3.141592653589793	DA					
+gravity	GRAVITY(270 deg)	u	3.141592653589793	DA					
+gravity	GRAVITY(-90 deg)	u	3.141592653589793	DA					
+gravity	GRAVITY(4.712388983 rad)	u	3.141592653589793	DA					
+gravity	GRAVITY(90 deg)	u	0.0	DA					
+gravity	GRAVITY(450 deg)	u	0.0	DA					
+gravity	GRAVITY(7/0)	err				#DIV/0!			
+gravity_takes_a_limit_a_hair_below_zero_as_zero	GRAVITY(90 deg, 0 deg, 180 deg)	u	3.141592653589793	DA					
+gravity_takes_a_limit_a_hair_below_zero_as_zero	GRAVITY(90 deg, -1E-15 deg, 180 deg)	u	3.141592653589793	DA					
+gravity_takes_a_limit_a_hair_below_zero_as_zero	GRAVITY(90 deg, -1E-15 deg, 180 deg)	u	3.141592653589793	DA					
+gravity_takes_a_limit_a_hair_below_zero_as_zero	GRAVITY(90 deg, 180 deg, -1E-15 deg)	u	3.141592653589793	DA					
+gravity_takes_a_limit_a_hair_below_zero_as_zero	GRAVITY(90 deg, -1E-20 rad, 180 deg)	u	3.141592653589793	DA					
+gravity_takes_a_limit_a_hair_below_zero_as_zero	GRAVITY(-1E-20 rad, 270 deg, 90 deg)	u	0.0	DA					
+gravity_takes_a_limit_a_hair_below_zero_as_zero	GRAVITY(90 deg, 360 deg, 180 deg)	u	3.141592653589793	DA					
+gravity_takes_a_limit_a_hair_below_zero_as_zero	GRAVITY(90 deg, -1E300 rad, 180 deg)	u	3.141592653589793	DA					
+gravity_takes_a_limit_a_hair_below_zero_as_zero	GRAVITY(1E300 rad, 180 deg, 350 deg)	u	3.141592653589793	DA					
+intersections	INTERSECTX(0,0,30 deg,4,0,90 deg)	n	4.0						
+intersections	INTERSECTX(1 cm,0 cm,0 deg,5 cm,0 cm,90 deg)	u	1.968503937007874	CM					
+intersections	INTERSECTX(0,0,30 deg,1,0,30 deg)	err				#DIV/0!			
+intersections	INTERSECTY(0,0,45 deg,4,0,135 deg)	n	2.0						
+intersections	INTERSECTY(0,0,30 deg,4,0,90 deg)	n	2.309401076758503						
+intersections	INTERSECTY(0,0,0 deg,0,1,180 deg)	err				#DIV/0!			
+rectangle_sectors	RECTSECT(1 in,2 in,1 in,-7 in,0)	n	4.0						
+rectangle_sectors	RECTSECT(4,2,1.9,0.9,0)	n	1.0						
+rectangle_sectors	RECTSECT(4,2,-1.9,0.9,0)	n	3.0						
+rectangle_sectors	RECTSECT(4,2,0.5,0.9,0)	n	2.0						
+rectangle_sectors	RECTSECT(4,2,1.5,1,0)	n	2.0						
+rectangle_sectors	RECTSECT(4,2,2,1,0)	n	1.0						
+rectangle_sectors	RECTSECT(4,2,2,1,1)	n	2.0						
+rectangle_sectors	RECTSECT(4,2,-2,-1,0)	n	3.0						
+rectangle_sectors	RECTSECT(4,2,-2,-1,1)	n	4.0						
+rectangle_sectors	RECTSECT(4,2,0,0,1)	n	0.0						
+rectangle_sectors	RECTSECT(4,2,2,1.0000000000000002,0)	n	1.0						
+constructors_gather_their_arguments	NURBS(2,3,0,0,0.25,0.5)	err				#VALUE!			
+constructors_gather_their_arguments	POLYLINE(0,0,1)	err				#VALUE!			
+constructors_gather_their_arguments	NURBS(2,3,0)	err				#VALUE!			

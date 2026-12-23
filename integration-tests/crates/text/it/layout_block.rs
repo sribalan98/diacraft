@@ -1,7 +1,6 @@
 //! Stacking lines in the block, the margin vectors, vertical alignment and the
 //! background. Is not here: it turns drawing inches into paper inches before `lay_out` is called, which is the caller's
-//! (Task 8's) work, as are V15 (vertical text, laid out across with a note) and V16 (the order things are drawn in); see
-//! `crates/text/VECTORS.md`. Blocks are 2 inches by 1 inch with margins of 4 pt, size 12 pt and `SpLine` -1.2, so a line box is 0.2
+//! work, as are V15 (vertical text, laid out across with a note) and V16 (the order things are drawn in). Blocks are 2 inches by 1 inch with margins of 4 pt, size 12 pt and `SpLine` -1.2, so a line box is 0.2
 //! inch, unless a vector says otherwise. `y` is height from the block's bottom.
 
 use diacraft_text::{BlockFormat, ParaFormat, Rgba, lay_out};
@@ -181,6 +180,15 @@ fn margin_vectors_bottom_top_left_right() {
     let b = BlockFormat { left_margin: 0.1, right_margin: 0.3, top_margin: b.top_margin, bottom_margin: b.bottom_margin, ..b };
     let laid = lay_text(&em_db(), "aaaaaaaaaa", &c, &right, &b, Some(2.0));
     close(laid.lines[0].x, 0.7);
+}
+
+#[test]
+fn a_negative_margin_widens_the_text_area_past_the_block() {
+    // The arithmetic as written, so the area of a block 2 wide runs from -0.25 to 2.25.
+    let b = BlockFormat { left_margin: -0.25, right_margin: -0.25, ..block4(1.0) };
+    close(one_line(&b, &left(), "ab").lines[0].x, -0.25);
+    // 14 letters of a sixth of an inch are 2.33 wide: more than the block, less than the area.
+    assert_eq!(one_line(&b, &left(), "aaaaaa aaaaaaa").lines.len(), 1, "the lines of a text that the area has room for");
 }
 
 #[test]

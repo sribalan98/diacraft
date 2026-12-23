@@ -6,11 +6,11 @@ use std::sync::Arc;
 use diacraft_doc::{Cell, CellName, Row, Section, Shape, Value};
 use diacraft_odg::{Limits, OriginalPackage, SaveNote, WriteOptions, WriteWork, read, write_counted};
 
-use crate::docfile::rebuild;
-use crate::drawing::Drawing;
-use crate::tier2_write::same_cells;
-use crate::write_core::{custom, move_by, open, open_bytes, part, real};
-use crate::write_new::{push_shape, rectangle};
+use crate::ext::docfile::rebuild;
+use crate::support::drawing::Drawing;
+use crate::write::plan::write_core::{custom, move_by, open, open_bytes, part, real};
+use crate::write::shapes::write_new::{push_shape, rectangle};
+use crate::write::styles::tier2_write::same_cells;
 
 fn cell(formula: Option<&str>, value: &str) -> Cell {
     Cell::read(formula, Some(value), None, None, &mut 1_000)

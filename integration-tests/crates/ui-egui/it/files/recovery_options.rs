@@ -11,8 +11,8 @@ use egui::{Key, Modifiers};
 use egui_kittest::kittest::{NodeT, Queryable};
 use serde_json::json;
 
-use crate::connector_fill::hit;
-use crate::editing::{key, type_text};
+use crate::edit::text::editing::{key, type_text};
+use crate::features::format::connector_fill::hit;
 use crate::support::{Rest, Window, press, run_command, window};
 
 /// The caption of the check box.

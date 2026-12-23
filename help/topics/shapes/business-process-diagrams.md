@@ -24,7 +24,7 @@ Twelve stencils in **More Shapes**, **Business**, **Business Process** hold the 
 
 ## Glue a cause to the line it feeds {#causes}
 
-In a cause and effect diagram, each cause points at the line it feeds: a category at the effect's spine, a primary cause at a category, a secondary cause at a primary cause.
+In a cause and effect diagram, each cause points at the line it feeds. A category points at the effect's spine, a primary cause at a category, and a secondary cause at a primary cause.
 
 1. Drop **Effect** where the problem goes, and type the problem on it.
 2. Drop a **Category** above or below the spine, with its arrowhead on the spine.
@@ -51,8 +51,8 @@ Many of these shapes have items of their own on the right-click menu:
 - Value stream arrows have **Change Arrowhead...**, which opens the line ends.
 - **Properties** opens the shape's data.
 
-An item that DiaCraft does not carry out yet is shown greyed.
+An item that DiaCraft does not carry out is shown greyed.
 
 ## Drill-down diagrams {#drill-down}
 
-The Drill-down Diagram Shapes list one shape, **Pivot Node**. A node dropped on a page is one empty node. The other parts of a drill-down diagram (the breakdown, the title, the information block and the connector) are made by the diagram itself, and a program can drop them by their ids.
+The Drill-down Diagram Shapes list one shape, **Pivot Node**. A node dropped on a page is one empty node. The diagram itself makes its other parts: the breakdown, the title, the information block and the connector. A program can drop them by their ids.

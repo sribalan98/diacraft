@@ -1,4 +1,8 @@
 //! Where a scene's elements stand: numbers as they are written, a text in its container, and an arrow's end in the box it is held to.
+mod box_kind;
+
+pub use box_kind::BoxKind;
+
 use std::f64::consts::{FRAC_1_SQRT_2, TAU};
 
 use super::{Align, VerticalAlign};
@@ -8,7 +12,6 @@ use crate::setting::Setting;
 /// What the source editor keeps free round a text in its container, px.
 const PADDING: f64 = 5.;
 
-    pub(super) fn name(self) -> &'static str {
 /// A box on the page, px: its top left corner and its size before its turn, and the turn about its middle, radians clockwise as a person sees it.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct Place {
@@ -18,6 +21,7 @@ pub struct Place {
     pub height: f64,
     pub angle: f64,
 }
+
 /// A path as an element holds it: its first point, its points less that one, and the spread of them.
 pub(super) struct Path {
     pub x: f64,
@@ -26,6 +30,7 @@ pub(super) struct Path {
     pub height: f64,
     pub points: Vec<[f64; 2]>,
 }
+
 impl Place {
     /// The place as it is written: to a millionth of a pixel, the turn from 0 to less than a whole one.
     pub(super) fn written(self) -> Place {
@@ -64,6 +69,7 @@ pub(super) fn path(points: &[[f64; 2]]) -> Option<Path> {
     let [width, height] = spread(&points);
     Some(Path { x: px(x), y: px(y), width: px(width), height: px(height), points })
 }
+
 /// How far `points` reach across and down.
 pub(super) fn spread(points: &[[f64; 2]]) -> [f64; 2] {
     let mut low = [f64::INFINITY; 2];
@@ -83,6 +89,7 @@ pub fn is_too_long(points: &[[f64; 2]]) -> bool {
     const MOST: f64 = 75_000.;
     spread(points).into_iter().any(|side| side > MOST)
 }
+
 /// Whether the points lie so near each other that the source editor would take an arrow through them out when it opens the file.
 pub fn is_a_dot(points: &[[f64; 2]]) -> bool {
     const LEAST: f64 = 0.1;
@@ -124,10 +131,12 @@ pub(super) fn fixed_point(held: &Element, [x, y]: [f64; 2]) -> [f64; 2] {
     let (across, down) = (dx * cos + dy * sin, dy * cos - dx * sin);
     [share(across, held.width), share(down, held.height)]
 }
+
 /// How far along a side of the length `side` a place is that lies `from_middle` from its middle.
 fn share(from_middle: f64, side: f64) -> f64 {
     normal(if side > 0. { from_middle / side + 0.5 } else { 0.5 })
 }
+
 /// A share as the source editor holds it: within -10 to 10, to a millionth, and never the middle itself, which it reads as a little past it.
 pub(super) fn normal(share: f64) -> f64 {
     const MIDDLE: f64 = 0.5;
@@ -147,4 +156,5 @@ pub(super) fn gap(held: &Element) -> f64 {
 }
 
 #[cfg(kani)]
+#[path = "../../../../kani-tests/crates/scenejson/src/write/place/kani_proofs.rs"]
 mod kani_proofs;

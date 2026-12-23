@@ -7,8 +7,8 @@ use egui::{Key, Modifiers};
 use egui_kittest::kittest::Queryable;
 use serde_json::{Value, json};
 
-use crate::editing::{click_at, edit_window, key, shape_ids, type_text};
-use crate::saving::ctrl;
+use crate::edit::text::editing::{click_at, edit_window, key, shape_ids, type_text};
+use crate::files::saving::ctrl;
 use crate::support::{Rest, Window, call, click, controlled, move_to, press, run_command};
 
 /// The name of the step Undo would take back.
@@ -206,7 +206,7 @@ fn the_text_dialog_s_ok_after_a_change_of_the_font_or_paragraph_tab_alone_keeps_
     assert_eq!(ok(&mut w).as_deref(), Some("Character Properties"), "Font and Tabs");
 }
 
-// ----, census: Capitalize Each Word and Paste Format ------------------------------------------------------------
+// ----: Capitalize Each Word and Paste Format ------------------------------------------------------------
 
 /// The text the shape holds and the value of `cell` in its first `Character` row.
 fn text_and_cell(w: &Window, id: u32, cell: &str) -> (Option<String>, Option<f64>) {
@@ -230,7 +230,7 @@ fn text_and_cell(w: &Window, id: u32, cell: &str) -> (Option<String>, Option<f64
     (text, value)
 }
 
-/// Census: Change Case's Capitalize Each Word is one step named **Capitalize Each Word**, and the letters typed are kept.
+/// Change Case's Capitalize Each Word is one step named **Capitalize Each Word**, and the letters typed are kept.
 #[test]
 fn capitalize_each_word_from_the_change_case_menu_names_its_undo_step() {
     let mut w = edit_window([1280.0, 900.0]);
@@ -249,7 +249,7 @@ fn capitalize_each_word_from_the_change_case_menu_names_its_undo_step() {
     assert_eq!(case, Some(2.0), "`Char.Case` is 2");
 }
 
-/// Census: a Format Painter paint is one step named **Paste Format**.
+/// A Format Painter paint is one step named **Paste Format**.
 #[test]
 fn the_format_painter_paints_as_one_step_named_paste_format() {
     let mut w = edit_window([1280.0, 900.0]);
@@ -288,7 +288,7 @@ fn the_control_channel_s_edits_and_undo_answer_carry_the_same_names() {
 #[test]
 #[ignore = "writes pictures of the toolbar's tips to UNDO_LABELS_DUMP, for a person to look at"]
 fn a_look_at_the_undo_and_redo_tips() {
-    use crate::stencils::{Textures, paint, save_png};
+    use crate::stencils::stencils::{Textures, paint, save_png};
     let dir = std::path::PathBuf::from(std::env::var_os("UNDO_LABELS_DUMP").expect("UNDO_LABELS_DUMP names the folder to write to"));
     for theme in ["light", "dark"] {
         let textures = Textures::default();

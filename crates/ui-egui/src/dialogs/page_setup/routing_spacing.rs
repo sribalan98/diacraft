@@ -13,7 +13,7 @@ use egui::{Context, Id, Key, Modifiers, RichText, Ui};
 use super::routing::{GROUP_KEYS, GROUP_NAMES, GROUPS, Routing, Seen, Shown, length_words};
 use super::{field, heading, label};
 use crate::app::DiacraftApp;
-use crate::theme::{self, Tokens, size};
+use crate::window::theme::{self, Tokens, size};
 
 /// The dialog while it is open.
 pub(super) struct Spacing {
@@ -91,14 +91,14 @@ impl DiacraftApp {
             ui.set_width(width);
             (defaults, pressed) = content(ui, &t, &mut state, shown, max_height, &mut seen);
         });
-        crate::ask::keep_centred(ctx, modal.response.rect);
+        crate::dialogs::ask::keep_centred(ctx, modal.response.rect);
         for (name, rect, enabled) in seen {
             self.note(name, rect, enabled);
         }
         if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
             pressed.cancel = true;
         }
-        if !typing && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Enter)) {
+        if !typing && crate::window::widgets::take_default_enter(ctx) {
             pressed.ok = true;
         }
         if defaults {
@@ -120,6 +120,8 @@ impl DiacraftApp {
         }
         routing.dialog = Some(state);
     }
+}
+
 /// The groups and the buttons of the dialog.
 fn content(ui: &mut Ui, t: &Tokens, state: &mut Spacing, shown: Shown, max_height: f32, seen: &mut Seen) -> (bool, Pressed) {
     ui.label(RichText::new("Layout and Routing Spacing").font(theme::font(size::TAB + 1.0)).color(t.text));
@@ -148,7 +150,7 @@ fn content(ui: &mut Ui, t: &Tokens, state: &mut Spacing, shown: Shown, max_heigh
     let mut pressed = Pressed::default();
     let mut defaults = false;
     ui.horizontal_wrapped(|ui| {
-        crate::widgets::dialog_help(ui, "routing_spacing", None);
+        crate::window::widgets::dialog_help(ui, "routing_spacing", None);
         for (words, key) in [("Defaults", "routingspacing.defaults"), ("OK", "routingspacing.ok"), ("Cancel", "routingspacing.cancel")] {
             let button = ui.add(egui::Button::new(RichText::new(words).font(theme::font(size::LABEL))).min_size(egui::vec2(84.0, 26.0)));
             seen.push((key.to_owned(), button.rect, true));
@@ -162,6 +164,4 @@ fn content(ui: &mut Ui, t: &Tokens, state: &mut Spacing, shown: Shown, max_heigh
         }
     });
     (defaults, pressed)
-}
-
 }

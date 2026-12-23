@@ -96,3 +96,42 @@ fn a_clashing_copy_is_numbered_at_once_among_as_many_masters_as_a_drawing_holds(
     let wanted = format!("Star.{}", count - 1);
     assert_eq!((last.name.as_deref(), last.name_u.as_deref()), (Some(wanted.as_str()), Some(wanted.as_str())));
 }
+
+/// A drawing of `masters` masters whose shapes all follow the last of a chain of `styles` styles, each style based on the one before it.
+fn chained(styles: u32, masters: u32) -> Document {
+    let mut doc = crate::snap::blank_drawing();
+    let first = doc.styles.iter().map(|style| style.id).max().unwrap_or(0) + 1;
+    for k in 0..styles {
+        let based_on = Some(if k == 0 { 0 } else { first + k - 1 });
+        let links = diacraft_doc::Links { line: based_on, fill: based_on, text: based_on };
+        let sheet = std::sync::Arc::new(diacraft_doc::Sheet { links, ..diacraft_doc::Sheet::default() });
+        let name: std::sync::Arc<str> = format!("Style {k}").into();
+        doc.add_style(diacraft_doc::Style { id: first + k, name: Some(name), sheet, ..diacraft_doc::Style::default() }).unwrap();
+    }
+    let last = Some(first + styles - 1);
+    for id in 1..=masters {
+        let mut shape = diacraft_doc::Shape::new(5);
+        std::sync::Arc::make_mut(&mut shape.sheet).links = diacraft_doc::Links { line: last, fill: last, text: last };
+        let shapes = diacraft_doc::ShapeList::from_vec(vec![std::sync::Arc::new(shape)]);
+        let name: std::sync::Arc<str> = format!("Master {id}").into();
+        doc.add_master(diacraft_doc::Master { id, name: Some(name), shapes, ..Default::default() }).unwrap();
+    }
+    doc
+}
+
+/// The masters `master.copy_to` copies in one call share what was read of their styles. Catches a call that works out the whole chain of styles again for each master.
+#[test]
+fn masters_copied_in_one_call_read_a_chain_of_styles_they_share_once() {
+    use serde_json::json;
+    const STYLES: u32 = 60;
+    const MASTERS: u32 = 40;
+    let mut s = crate::Session::with_test_document(chained(STYLES, MASTERS)).unwrap();
+    let stencil = s.execute("stencil.new", &json!({"units": "us"})).unwrap()["id"].clone();
+    crate::tally::stencil::reset();
+    let keys: Vec<u32> = (1..=MASTERS).collect();
+    let answer = s.execute("master.copy_to", &json!({"from": "document", "stencil": stencil, "masters": keys})).unwrap();
+    assert_eq!(answer["added"].as_array().map(Vec::len), Some(usize::try_from(MASTERS).unwrap()), "{answer}");
+    let prints = crate::tally::stencil::sheets_fingerprinted();
+    let linear = 4 * usize::try_from(STYLES + MASTERS).unwrap();
+    assert!(prints <= linear, "{MASTERS} masters on one chain of {STYLES} styles cost {prints} fingerprints of styles, more than {linear}");
+}

@@ -1,8 +1,34 @@
+use super::*;
+
+/// A look at a group that runs out of budget before it has looked at every member refuses in words, not passing: a locked member past the budget is not missed.
+#[test]
+fn a_delete_look_that_runs_out_of_budget_refuses_in_words() {
+    use diacraft_testkit::build::{DocBuilder, PageBuilder, ShapeBuilder};
     let doc = DocBuilder::new()
         .page(
             1,
             PageBuilder::new().shape(
                 ShapeBuilder::new(1)
+                    .group()
+                    .child(ShapeBuilder::new(2).cell("LockDelete", "1"))
+                    .child(ShapeBuilder::new(3))
+                    .child(ShapeBuilder::new(4)),
+            ),
+        )
+        .build();
+    let too_many = "too many shapes to check for shapes locked against deletion";
+    let refused = refuse_deleting_locked_within(&doc, 1, &[1], 1).expect_err("a look past its budget refused");
+    assert_eq!(refused.message, too_many);
+    let refused = refuse_deleting_locked_within(&doc, 1, &[1], 10).expect_err("the locked member is named");
+    assert!(refused.message.contains("is locked against deletion, so it was not deleted"), "{}", refused.message);
+    assert!(refused.message.contains("Sheet.2"), "{}", refused.message);
+    let mut budget = 1;
+    let reader = Reader::new(&doc);
+    let at = ShapeRef { owner: diacraft_doc::Owner::Page(1), path: vec![0] };
+    let refused = locked_member(&doc, &reader, &at, &mut budget).expect_err("a member look past its budget refused");
+    assert_eq!(refused.message, too_many);
+}
+
 /// The words name the shape and why; several are named five at most and the rest counted.
 #[test]
 fn the_words_name_each_shape_and_why_it_was_passed_over() {

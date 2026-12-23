@@ -5,8 +5,8 @@ use diacraft_doc::{CellAddr, CellEdit, Document, Owner, SheetRef, Value as CellV
 use diacraft_engine::{EngineError, Session};
 use serde_json::{Value as Json, json};
 
-use crate::edit::{doc, id_of};
-use crate::protect::box_at;
+use crate::draw::protect::protect::box_at;
+use crate::draw::shapes::edit::{doc, id_of};
 use crate::{bad_params_msg, blank_session, run, snapshot};
 
 fn shape_of(d: &Document, id: u32) -> &diacraft_doc::Shape {
@@ -132,6 +132,7 @@ fn a_connector_fits_its_own_boxes() {
 
 /// Each box writes its own cell, the values the specification gives, and reads back as it was set.
 #[test]
+#[expect(clippy::cast_possible_truncation, reason = "the test's cell values are small whole numbers")]
 fn each_box_writes_its_cell_and_reads_back() {
     let cases: [(&str, Json, &str, f64); 18] = [
         ("show_handles", json!(false), "NoObjHandles", 1.0),

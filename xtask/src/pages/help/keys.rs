@@ -1,5 +1,5 @@
 //! The labels and keys of the window's controls and of the registered commands, for the site's help pages: a `ctl:` or `cmd:` link reads there as the control's or the
-//! command's label and the keys of both platforms (design section 2.3). They are read from the source as text, as the check's `Known::scan` reads the names, so that this
+//! command's label and the keys of both platforms. They are read from the source as text, as the check's `Known::scan` reads the names, so that this
 //! tool needs none of the window's or the engine's code.
 //!
 //! Where a key comes from, in the order the window gives it: the registry's own key (`cmd!` and `UiCommand`), else a second key of the window's table (`ALSO`); a command
@@ -12,14 +12,14 @@ use std::path::Path;
 use diacraft_help::chord::{Chord, Platform};
 use serde_json::Value;
 
-/// The ribbon's declarations.
-const RIBBON: &str = "crates/ui-egui/src/ribbon/spec.rs";
+use super::engine_commands;
+
+/// The ribbon's declarations: its tables and the controls in their own module.
+const RIBBON: [&str; 2] = ["crates/ui-egui/src/ribbon/spec.rs", "crates/ui-egui/src/ribbon/spec/ctl.rs"];
 /// The window's commands.
 const WINDOW_COMMANDS: &str = "crates/ui-egui/src/commands.rs";
 /// The window's key tables.
-const SHORTCUTS: &str = "crates/ui-egui/src/shortcuts.rs";
-/// The folder of the engine's commands.
-const ENGINE_COMMANDS: &str = "crates/engine/src/cmd";
+const SHORTCUTS: &str = "crates/ui-egui/src/commands/shortcuts.rs";
 /// The most bytes of one source file that is read.
 const MAX_SOURCE_BYTES: u64 = 4 * 1024 * 1024;
 /// The fewest of each the scan of the real source accepts: fewer means a declaration changed its shape and the scan sees nothing, which would print every link bare.
@@ -69,6 +69,8 @@ struct Control {
 #[derive(Debug, Default)]
 pub struct Keys {
     commands: BTreeMap<String, Command>,
+    /// How many commands the engine's tables gave.
+    engine_count: usize,
     controls: BTreeMap<String, Control>,
     /// (command, value, key) of the window's table.
     values: Vec<(String, Value, String)>,
@@ -81,21 +83,20 @@ pub struct Keys {
 impl Keys {
     /// Reads the repository at `root`.
     pub fn scan(root: &Path) -> Result<Keys, String> {
-        let engine = root.join(ENGINE_COMMANDS);
-        let mut files: Vec<_> = std::fs::read_dir(&engine)
-            .map_err(|e| format!("help: cannot list {ENGINE_COMMANDS}: {e}"))?
-            .filter_map(Result::ok)
-            .map(|e| e.path())
-            .filter(|p| p.extension().is_some_and(|x| x == "rs"))
-            .collect();
-        files.sort();
+        let mut ribbon = String::new();
+        for rel in RIBBON {
+            ribbon.push_str(&read(&root.join(rel))?);
+            ribbon.push('\n');
+        }
         let sources = Sources {
-            ribbon: read(&root.join(RIBBON))?,
+            ribbon,
             window_commands: read(&root.join(WINDOW_COMMANDS))?,
             shortcuts: read(&root.join(SHORTCUTS))?,
-            engine: files.iter().map(|p| read(p)).collect::<Result<_, _>>()?,
+            engine: engine_commands::sources(root)?,
         };
         let keys = Keys::from_sources(&sources);
+        // First, so that an engine scan that reads nothing is named: the window's commands alone pass the floor of all commands.
+        engine_commands::require_floor(keys.engine_count)?;
         let keyed = keys.commands.values().filter(|c| c.key.is_some()).count();
         for (what, count, floor) in [
             ("controls", keys.controls.len(), FLOOR_CONTROLS),
@@ -105,7 +106,7 @@ impl Keys {
         ] {
             if count < floor {
                 return Err(format!(
-                    "help: the scan of the source found only {count} {what} (at least {floor} are expected): a declaration changed its shape, so update the scan in xtask/src/help/keys.rs"
+                    "help: the scan of the source found only {count} {what} (at least {floor} are expected): a declaration changed its shape, so update the scan in xtask/src/pages/help/keys.rs"
                 ));
             }
         }
@@ -118,6 +119,7 @@ impl Keys {
         for text in &sources.engine {
             keys.engine_commands(text);
         }
+        keys.engine_count = keys.commands.len();
         keys.window_commands(&sources.window_commands);
         keys.key_tables(&sources.shortcuts);
         keys.ribbon(&sources.ribbon);
@@ -165,7 +167,10 @@ impl Keys {
             let Some(parts) = arguments(text, open) else { continue };
             let Some(first) = parts.first() else { continue };
             let id = code(first);
-            let id = id.strip_prefix("query ").unwrap_or(id);
+            let id = match id.strip_prefix("query") {
+                Some(rest) if rest.as_bytes().first().is_some_and(u8::is_ascii_whitespace) => rest.trim_start(),
+                _ => id,
+            };
             let Some(id) = literal(id) else { continue };
             let label = parts.get(1).and_then(|p| literal(p));
             let key = parts.get(3).and_then(|p| some(p));
@@ -278,7 +283,7 @@ fn is_ident(b: u8) -> bool {
 }
 
 /// The index just past the comment, string or character literal that starts at `i`, or `None` when none starts there.
-fn skip_atom(b: &[u8], i: usize) -> Option<usize> {
+pub(crate) fn skip_atom(b: &[u8], i: usize) -> Option<usize> {
     let at = |n: usize| b.get(n).copied();
     match at(i)? {
         b'/' if at(i + 1) == Some(b'/') => Some(b.get(i..).and_then(|r| r.iter().position(|&c| c == b'\n')).map_or(b.len(), |n| i + n)),
@@ -317,7 +322,7 @@ fn skip_atom(b: &[u8], i: usize) -> Option<usize> {
 }
 
 /// The index of the bracket that closes the one at `open`.
-fn closing(text: &str, open: usize) -> Option<usize> {
+pub(crate) fn closing(text: &str, open: usize) -> Option<usize> {
     let b = text.as_bytes();
     let mut depth = 0usize;
     let mut i = open;
@@ -342,7 +347,7 @@ fn closing(text: &str, open: usize) -> Option<usize> {
 }
 
 /// The parts of `text` between its commas at the top level.
-fn split(text: &str) -> Vec<&str> {
+pub(crate) fn split(text: &str) -> Vec<&str> {
     let b = text.as_bytes();
     let (mut parts, mut depth, mut start, mut i) = (Vec::new(), 0usize, 0usize, 0usize);
     while i < b.len() {
@@ -369,7 +374,7 @@ fn split(text: &str) -> Vec<&str> {
 }
 
 /// `part` without the white space and comments before it and the white space after it.
-fn code(part: &str) -> &str {
+pub(crate) fn code(part: &str) -> &str {
     let mut rest = part.trim_start();
     while rest.starts_with("//") || rest.starts_with("/*") {
         let Some(next) = skip_atom(rest.as_bytes(), 0) else { break };
@@ -379,7 +384,7 @@ fn code(part: &str) -> &str {
 }
 
 /// The parts of the call whose `(` is at `open`.
-fn arguments(text: &str, open: usize) -> Option<Vec<&str>> {
+pub(crate) fn arguments(text: &str, open: usize) -> Option<Vec<&str>> {
     let close = closing(text, open)?;
     Some(split(text.get(open + 1..close)?))
 }
@@ -390,7 +395,7 @@ fn marked(part: &str) -> &str {
 }
 
 /// The value of a string literal that is the whole of `part`.
-fn literal(part: &str) -> Option<String> {
+pub(crate) fn literal(part: &str) -> Option<String> {
     let part = code(part);
     if let Some(rest) = part.strip_prefix('r') {
         let hashes = rest.bytes().take_while(|&c| c == b'#').count();
@@ -405,16 +410,37 @@ fn literal(part: &str) -> Option<String> {
     while let Some(c) = chars.next() {
         match c {
             '"' => return None,
-            '\\' => match chars.next()? {
-        c @ ('"' | '\\' | '\'') => out.push(c),
-        'n' => out.push('\n'),
-        't' => out.push('\t'),
-        _ => return None,
-            },
+            '\\' => escape(&mut chars, &mut out)?,
             c => out.push(c),
         }
     }
     Some(out)
+}
+
+/// Adds to `out` what the escape after a backslash of a string literal means, and moves `chars` past it.
+fn escape(chars: &mut std::str::Chars<'_>, out: &mut String) -> Option<()> {
+    match chars.next()? {
+        c @ ('"' | '\\' | '\'') => out.push(c),
+        'n' => out.push('\n'),
+        't' => out.push('\t'),
+        'r' => out.push('\r'),
+        '0' => out.push('\0'),
+        'x' => {
+            let hex: String = chars.by_ref().take(2).collect();
+            let byte = u8::from_str_radix(&hex, 16).ok().filter(|b| hex.len() == 2 && b.is_ascii())?;
+            out.push(char::from(byte));
+        }
+        'u' => {
+            let rest = chars.as_str().strip_prefix('{')?;
+            let (hex, after) = rest.split_once('}')?;
+            out.push(u32::from_str_radix(&hex.replace('_', ""), 16).ok().and_then(char::from_u32)?);
+            *chars = after.chars();
+        }
+        // A backslash at the end of a line takes the line end and the white space that follows it.
+        '\n' | '\r' => *chars = chars.as_str().trim_start_matches([' ', '\t', '\n', '\r']).chars(),
+        _ => return None,
+    }
+    Some(())
 }
 
 /// The literal inside `Some("…")`.
@@ -423,7 +449,7 @@ fn some(part: &str) -> Option<String> {
 }
 
 /// Where `what` stands in `text` outside comments and literals, not inside a longer name.
-fn places(text: &str, what: &str) -> Vec<usize> {
+pub(crate) fn places(text: &str, what: &str) -> Vec<usize> {
     let b = text.as_bytes();
     let (mut found, mut i) = (Vec::new(), 0usize);
     while i < b.len() {
@@ -441,7 +467,7 @@ fn places(text: &str, what: &str) -> Vec<usize> {
 }
 
 /// The `(` of each call of `name`.
-fn calls(text: &str, name: &str) -> Vec<usize> {
+pub(crate) fn calls(text: &str, name: &str) -> Vec<usize> {
     places(text, &format!("{name}(")).into_iter().map(|at| at + name.len()).collect()
 }
 
@@ -472,7 +498,7 @@ fn method_call(text: &str, at: usize) -> Option<(&str, Vec<&str>, usize)> {
 }
 
 /// The inside of the array of the constant `name`: `const NAME: … = &[ … ]`.
-fn array<'a>(text: &'a str, name: &str) -> Option<&'a str> {
+pub(crate) fn array<'a>(text: &'a str, name: &str) -> Option<&'a str> {
     let at = *places(text, &format!("const {name}:")).first()?;
     let equals = at + text.get(at..)?.find('=')?;
     let open = equals + text.get(equals..)?.find('[')?;
@@ -492,3 +518,7 @@ fn tuples<const N: usize>(text: &str, name: &str) -> Vec<[String; N]> {
         })
         .collect()
 }
+
+#[cfg(test)]
+#[path = "../../../../unit-tests/xtask/src/pages/help/keys/tests.rs"]
+mod tests;

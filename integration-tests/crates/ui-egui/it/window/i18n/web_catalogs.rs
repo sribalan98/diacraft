@@ -1,4 +1,4 @@
-//! The interface catalog of a window whose program carries none (the web build; design 12): fetched when the window shows a
+//! The interface catalog of a window whose program carries none (the web build): fetched when the window shows a
 //! language, English shown until it has come, and a catalog that cannot be had said once.
 //!
 //! The catalogs of a test are those of a build with none for German ([`Catalogs::from_owned`] with an empty text), installed for the whole process (nextest runs each

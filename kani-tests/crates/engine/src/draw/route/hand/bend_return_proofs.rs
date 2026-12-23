@@ -1,3 +1,6 @@
+//! Kani proofs that a bend whose middle leg collapsed gets its corners back at the same station ([`collapsed_fraction`], [`restore_bend`]). They
+//! cover one route a unit long, level and upright, with the middle leg at any station from 0.01 to 0.99.
+
 use super::{collapsed_fraction, restore_bend};
 
 fn check_unit_bend(horizontal: bool) {

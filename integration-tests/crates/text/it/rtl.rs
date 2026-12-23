@@ -131,7 +131,7 @@ fn e11_flags_other_than_0_and_1_are_drawn_left_to_right() {
 #[test]
 fn the_blocks_margins_stay_on_their_own_sides() {
     // The margins are the block's, not the paragraph's: the right margin keeps the start side of a right-to-left paragraph in from the right edge and the left margin
-    // keeps its stop side in from the left (design 10.1: from the left margin plus `IndRight` to the width less the right margin and `IndLeft`). Alignment 0 ends
+    // keeps its stop side in from the left (from the left margin plus `IndRight` to the width less the right margin and `IndLeft`). Alignment 0 ends
     // at 3 - 0.2, alignment 2 starts at 0.1, and the left-to-right paragraph has the same margins at the same edges.
     let block = BlockFormat { left_margin: 0.1, right_margin: 0.2, ..top_block() };
     spans(&lay(&em_db(), "aaaaa", &rtl(0), &block, Some(3.0)).lines[0], 2.8 - 0.5, 2.8);

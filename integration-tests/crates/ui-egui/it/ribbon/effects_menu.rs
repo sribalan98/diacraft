@@ -5,8 +5,8 @@
 use egui::{Key, Rect};
 use serde_json::{Value, json};
 
-use crate::editing::{drag_tile_to, edit_window, key, shape_ids};
-use crate::keytips::{alt_tap, keys_shown, typed};
+use crate::edit::text::editing::{drag_tile_to, edit_window, key, shape_ids};
+use crate::ribbon::keytips::{alt_tap, keys_shown, typed};
 use crate::support::{Rest, Window, click, elements_named, run_command};
 
 const WIDE: [f32; 2] = [1280.0, 900.0];
@@ -267,7 +267,7 @@ fn each_no_item_calls_its_command_with_none() {
     assert_eq!(w.state().ui_panics(), 0);
 }
 
-/// The owner's ruling on locks, through the window: a shape locked against formatting keeps its glow and the status bar says so, the other loses it.
+/// A shape locked against formatting keeps its glow and the status bar says so, the other loses it.
 #[test]
 fn a_locked_shape_keeps_its_effect_and_the_window_says_so() {
     let (mut w, first) = window_with_a_shape();
@@ -447,7 +447,7 @@ fn the_keyboard_reaches_the_items_of_a_sub_menu_whose_options_row_has_a_key() {
 #[test]
 #[ignore = "writes pictures of the Effects menu and pane to EFFECTS_DUMP, for a person to look at"]
 fn a_look_at_the_effects_menu_and_pane() {
-    use crate::stencils::{Textures, paint, save_png};
+    use crate::stencils::stencils::{Textures, paint, save_png};
     let dir = std::path::PathBuf::from(std::env::var_os("EFFECTS_DUMP").expect("EFFECTS_DUMP names the folder to write to"));
     for (ppp, scale) in [(1.0_f32, "100"), (1.5, "150")] {
         for (theme, width, height) in [("light", 1280.0_f32, 800.0_f32), ("dark", 1280.0, 800.0), ("light", 760.0, 520.0)] {

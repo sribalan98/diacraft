@@ -1,3 +1,5 @@
+//! Why an item cannot be chosen.
+
 /// Why an item cannot be chosen. The words name the kind of call and no text of the file.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Reason {

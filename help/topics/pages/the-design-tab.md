@@ -5,7 +5,7 @@ summary: What the Design tab holds: the page's size and orientation, themes and 
 keywords: design tab, design, page setup, orientation, size, themes, variants, backgrounds, borders, titles, layout, re-layout, connectors, look of the page
 description: The Design tab sets up the page on view: its size and orientation, its theme and variant, its background and border, and the layout of its diagram.
 ---
-The Design tab works on the page you are looking at: how big it is and how it is held, how its shapes look, what is behind them, and how they are laid out. Each page keeps its own settings, so another page can look different. Its groups, from the left:
+The Design tab works on the page you are looking at. It sets how big the page is and how it is held, how its shapes look, what is behind them, and how they are laid out. Each page keeps its own settings, so another page can look different. Its groups, from the left:
 
 ## Page Setup {#page-setup}
 

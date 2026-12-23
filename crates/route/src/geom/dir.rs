@@ -1,3 +1,4 @@
+//! A way along an axis.
 
 /// The four ways, in the order of [`Dir::index`].
 pub const DIRS: [Dir; 4] = [Dir::Right, Dir::Up, Dir::Left, Dir::Down];
@@ -10,6 +11,7 @@ pub enum Dir {
     Left,
     Down,
 }
+
 impl Dir {
     pub const fn index(self) -> usize {
         match self {
@@ -49,3 +51,6 @@ impl Dir {
     }
 }
 
+#[cfg(kani)]
+#[path = "../../../../kani-tests/crates/route/src/geom/dir/kani_k9.rs"]
+mod kani_k9;

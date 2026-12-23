@@ -1,5 +1,5 @@
 //! A sheet edit made on a model the way the row commands make it, and the two saves into the file that follow it: the property `vsdx_roundtrip` holds on every package that reads, and
-//! the test of `crates/vsdx` that mirrors it (`tests/it/fuzz.rs`, which includes this file).
+//! the test of `crates/vsdx` that mirrors it (`integration-tests/crates/vsdx/it/read/reader/fuzz.rs`, which includes this file).
 //!
 //! The edit is one of four on the first section that has a row, picked by the first bytes of the input: a row **inserted** with the rows after it numbered again, a row **deleted** with the
 //! rows after it numbered again, the section **taken out**, a cell of its first row **written**. It is made to a model that a reader made, which a hostile file makes of any shape (rows with no

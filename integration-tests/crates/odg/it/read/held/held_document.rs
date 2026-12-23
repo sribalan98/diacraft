@@ -6,8 +6,7 @@ use std::sync::Arc;
 
 use diacraft_doc::{DefFamily, Document, OdfDoc, Page, stamp_cells};
 
-use crate::drawing::Drawing;
-
+use crate::support::drawing::Drawing;
 
 /// A one-pixel PNG's signature and a few bytes: no decoder reads it, the reader holds the bytes.
 const PNG: &[u8] = b"\x89PNG\r\n\x1a\n-fill-image-bytes-";
@@ -31,6 +30,7 @@ fn odf_doc(doc: &Document) -> OdfDoc {
 fn page0(doc: &Document) -> &Page {
     doc.pages.get(0).expect("a page")
 }
+
 fn with_definitions() -> Drawing {
     let mut d = Drawing::a4().common(DEFINITIONS);
     d.files.push(("Pictures/a.png".to_owned(), PNG.to_vec()));
@@ -66,7 +66,7 @@ fn named_definitions_are_held_exactly_in_file_order() {
     assert_eq!(odf.definitions[5].bytes.as_deref(), Some(PNG), "the picture the href names");
 }
 
-/// A fill image's picture is the definition's bytes and **no part of the model besides** (keeps every package entry no field reads as a part, and leaves out the
+/// A fill image's picture is the definition's bytes and **no part of the model besides** (the reader keeps every package entry no field reads as a part, and leaves out the
 /// pictures the model holds): the entry that a definition takes is not in `Document.parts`, and an entry nothing names is.
 #[test]
 fn a_fill_image_entry_is_the_definition_s_bytes_and_not_also_a_part() {
@@ -78,6 +78,19 @@ fn a_fill_image_entry_is_the_definition_s_bytes_and_not_also_a_part() {
     let parts: Vec<&str> = doc.parts.iter().map(|p| &*p.name).collect();
     assert!(!parts.contains(&"Pictures/a.png"), "the picture a definition holds is held once: {parts:?}");
     assert!(parts.contains(&"Pictures/unnamed.png"), "an entry nothing names is a part: {parts:?}");
+}
+
+/// A fill image's href is read by its namespace: a file that binds another prefix to XLink gives the definition the same picture.
+#[test]
+fn a_fill_image_href_under_another_prefix_of_xlink_names_its_picture() {
+    let mut d = Drawing::a4().common(
+        r##"<draw:fill-image xmlns:xl="http://www.w3.org/1999/xlink" draw:name="Img" xl:href="Pictures/a.png" xl:type="simple" xl:show="embed" xl:actuate="onLoad"/>"##,
+    );
+    d.files.push(("Pictures/a.png".to_owned(), PNG.to_vec()));
+    let (doc, _) = d.read();
+    let odf = odf_doc(&doc);
+    assert_eq!(odf.definitions[0].bytes.as_deref(), Some(PNG), "the picture the href names");
+    assert!(!doc.parts.iter().any(|p| &*p.name == "Pictures/a.png"), "the picture a definition holds is held once");
 }
 
 /// A definition with no `draw:name` is no definition: it is kept whole as a style element.

@@ -9,7 +9,7 @@ use diacraft_render::SkipKind;
 use diacraft_testkit::build::ShapeBuilder;
 use kurbo::Rect;
 
-use crate::effects::{alpha_at, doc, in_points, near, of_many_pieces, one, pt, rows, same_pixels};
+use crate::painting::effects::effects::{alpha_at, doc, in_points, near, of_many_pieces, one, pt, rows, same_pixels};
 use crate::support::*;
 
 /// The slack of a box read off pixels at 200 to the inch: a pixel.
@@ -93,7 +93,7 @@ pub(crate) fn clear(pic: &Pic, x: f64, y: f64) -> bool {
 pub(crate) fn drawn(sb: ShapeBuilder) -> Pic {
     let mut p = page(4.0, 4.0);
     p = p.shape(sb);
-    crate::effects::bare(&base().page(1, p).build(), 200.0)
+    crate::painting::effects::effects::bare(&base().page(1, p).build(), 200.0)
 }
 
 #[test]
@@ -384,13 +384,13 @@ fn hostile_3d_cells_do_not_stop_the_frame() {
                 .cell("KeepTextFlat", value)
                 .text("A")
                 .cell("PinX", value);
-            let pic = crate::effects::bare(&doc(vec![sb]), 100.0);
+            let pic = crate::painting::effects::effects::bare(&doc(vec![sb]), 100.0);
             assert!(!pic.r.rgba_premul.is_empty(), "{value} {kind}");
         }
     }
     // The largest turn and depth there are.
     let sb = turned(mid_square(), "4", 45.0, 45.0, 45.0).cell("BevelDepthSize", "1e9").cell("BevelDepthColor", "#00FF00");
-    assert!(!crate::effects::bare(&doc(vec![sb]), 100.0).r.rgba_premul.is_empty());
+    assert!(!crate::painting::effects::effects::bare(&doc(vec![sb]), 100.0).r.rgba_premul.is_empty());
 }
 
 #[test]
@@ -448,6 +448,17 @@ fn the_front_face_of_a_turned_solid_is_lit_with_no_bevel() {
     };
     near(white(30.0), 158.6, 2.0, "turned from the light");
     near(white(-30.0), 254.2, 2.0, "turned toward it");
+}
+
+#[test]
+fn a_wholly_clear_picture_on_a_turned_face_shows_the_face_lit_once() {
+    // The light that lies over a picture is as clear as the picture, so what shows through it is not lit a second time.
+    use crate::painting::picture::pictures::{foreign, png_of};
+    let white = |sb: ShapeBuilder| turned(deep(sb, 20.0).cell("FillForegnd", "#FFFFFF"), "1", 30.0, 0.0, 0.0);
+    let black = png_of(4, 4, |_, _| [0, 0, 0, 255]);
+    let bare = one(white(mid_square()));
+    let clear = one(white(mid_square().foreign(foreign("Bitmap", "image/png", black)).cell("Transparency", "1")));
+    near(f64::from(clear.at(1.0, 1.0)[0]), f64::from(bare.at(1.0, 1.0)[0]), 1.0, "the face beneath");
 }
 
 #[test]

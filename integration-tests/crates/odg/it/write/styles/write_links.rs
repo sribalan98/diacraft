@@ -1,4 +1,4 @@
-//! Item 1: the links of a shape to a style sheet: a shape whose three links name one style
+//! The links of a shape to a style sheet: a shape whose three links name one style
 //! sheet has that style as the parent of its automatic style (`style:parent-style-name`), the root's ID taking the parent out. A change of the links from one style sheet to
 //! another is written as that; any other change of the links is refused in words (it was refused whole: "a change of a shape's style links").
 
@@ -7,9 +7,9 @@ use std::sync::Arc;
 use diacraft_doc::Links;
 use diacraft_odg::{Limits, WriteError, read};
 
-use crate::drawing::Drawing;
-use crate::write_core::{Open, open, open_bytes, part, real};
-use crate::write_styles_new::style_sheet;
+use crate::support::drawing::Drawing;
+use crate::write::plan::write_core::{Open, open, open_bytes, part, real};
+use crate::write::styles::write_styles_new::style_sheet;
 
 const GR1: &str =
     r##"<style:style style:name="gr1" style:family="graphic"><style:graphic-properties draw:fill="solid" draw:fill-color="#336699"/></style:style>"##;

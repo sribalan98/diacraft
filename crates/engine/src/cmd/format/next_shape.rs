@@ -1,60 +1,56 @@
-//! The formatting the next shapes drawn take (owner ruling Q31, 2026-11-29): `document.next_format` sets it and `document.next_formatting`
+//! The formatting the next shapes drawn take: `document.next_format` sets it and `document.next_formatting`
 //! shows it. The rules (to 3) are in `formatting/next.rs`.
 //!
-//! **Our rule, after the census's Undo Bold, Undo Fill Color and Undo Font Size: each press is one undo step named after the control**: the step takes the name of the one control
+//! **Our rule, following Undo Bold, Undo Fill Color and Undo Font Size: each press is one undo step named after the control**: the step takes the name of the one control
 //! the keys given belong to (`bold` Bold, `fill` Fill Color, `size` Font Size, `align` with `left` Align Left, and the rest in [`label_of`]), `label` names it outright (a window's Increase Font
 //! Size), and keys of several controls make a step named Format.
 
 use serde_json::{Value, json};
 
-use super::format::{look_json, shape_format_of, text_format_of};
-use super::params::{optional_whole, units_per_inch};
-use super::{CommandSpec, has_document, optional_text};
 use crate::Session;
+use crate::cmd::format::{look_json, shape_format_of, text_format_of};
+use crate::cmd::params::{optional_whole, units_per_inch};
+use crate::cmd::{CommandSpec, has_document, optional_text};
 use crate::error::{Result, bad, failed};
 use crate::formatting::{ShapeFormat, format_next_shape, next_cells, next_shape_look};
 
-pub(super) fn specs() -> Vec<CommandSpec> {
+pub(in crate::cmd) fn specs() -> Vec<CommandSpec> {
     vec![
         cmd!(
             "document.next_format",
             "Format the Next Shape",
             ["Home", "Font"],
             None,
-            "page: whole number, optional, the page whose theme a theme colour is picked from and whose scale a rounding is in (default: the first page that is not a background); \
-                 label: text, optional, the name of the undo step (default: the name of the control the keys belong to, as Bold, Fill Color or Font Size, and Format for keys of several); \
-                 font: text, optional, the name of the face; \
-                 size: number, optional, the size in points, more than 0 and at most 1000; \
-                 bold: boolean, optional; \
-                 italic: boolean, optional; \
-                 underline: boolean, optional; \
-                 strike: boolean, optional; \
-                 color: text, optional, the colour of the text as #RRGGBB, a colour of the page's theme as theme:accent2 (with a shade as theme:accent2:40), or default; \
-                 align: text, optional, left, center, right, justify or distributed; \
-                 valign: text, optional, top, middle or bottom; \
-                 bullet: whole number, optional, 0 for no bullet and 1 to 7 for the marks of the table; \
-                 indent: text, optional, increase or decrease, a quarter inch to the next multiple from the next shape's indent; \
-                 case: text, optional, normal, all_caps, initial_caps or small_caps; \
-                 direction: text, optional, ltr or rtl; \
-                 vertical: boolean, optional, true to run the text down the block and false across; \
-                 fill: text, optional, the fill as a colour #RRGGBB, none, a colour of the page's theme as theme:accent2, or default; \
-                 line: text, optional, the line as a colour #RRGGBB, none, a theme colour as for fill, or default; \
-                 weight: number, optional, the thickness of the line in points on the paper, more than 0 and at most 1000; \
-                 pattern: whole number, optional, the line pattern from 0 (no line) to 23; \
-                 begin_arrow: whole number, optional, the line end at the start of the line from 0 (none) to 45; \
-                 end_arrow: whole number, optional, the line end at the end of the line from 0 (none) to 45; \
-                 begin_arrow_size: whole number, optional, from 0 (very small) to 6 (colossal), 2 being medium; \
-                 end_arrow_size: whole number, optional, from 0 (very small) to 6 (colossal), 2 being medium; \
-                 begin_marker: text, optional, one of DiaCraft's line ends by its id (see shape.line_styles), not with begin_arrow; \
-                 end_marker: text, optional, one of DiaCraft's line ends by its id, not with end_arrow; \
-                 dash_style: text, optional, one of DiaCraft's dash styles by its id, not with pattern; \
+            "page: whole number, optional, the page whose theme a theme colour is picked from and whose scale a \
+                 rounding is in (default: the first page that is not a background); label: text, optional. The name \
+                 of the undo step (default: the name of the control the keys belong to, as Bold, Fill Color or Font \
+                 Size, and Format for keys of several); font: text, optional. The name of the face; size: number, \
+                 optional, the size in points, more than 0 and at most 1000; bold: boolean, optional; italic: \
+                 boolean, optional; underline: boolean, optional; strike: boolean, optional; color: text, optional. \
+                 The colour of the text as #RRGGBB, a colour of the page's theme as theme:accent2, or default. A \
+                 theme colour may have a shade as theme:accent2:40; align: text, optional, left, center, right, \
+                 justify or distributed; valign: text, optional, top, middle or bottom; bullet: whole number, \
+                 optional. It is 0 for no bullet and 1 to 7 for the marks of the table; indent: text, optional, \
+                 increase or decrease. The indent moves a quarter inch to the next multiple from the next shape's \
+                 indent; case: text, optional, normal, all_caps, initial_caps or small_caps; direction: text, \
+                 optional, ltr or rtl; vertical: boolean, optional. With true the text runs down the block, and with \
+                 false across; fill: text, optional. The fill as a colour #RRGGBB, none, a colour of the page's theme \
+                 as theme:accent2, or default; line: text, optional, the line as a colour #RRGGBB, none, a theme \
+                 colour as for fill, or default; weight: number, optional. The thickness of the line in points on the \
+                 paper, more than 0 and at most 1000; pattern: whole number, optional, the line pattern from 0 (no \
+                 line) to 23; begin_arrow: whole number, optional. The line end at the start of the line from 0 \
+                 (none) to 45; end_arrow: whole number, optional, the line end at the end of the line from 0 (none) \
+                 to 45; begin_arrow_size: whole number, optional. It goes from 0 (very small) to 6 (colossal), 2 \
+                 being medium; end_arrow_size: whole number, optional, from 0 (very small) to 6 (colossal), 2 being \
+                 medium; begin_marker: text, optional. One of DiaCraft's line ends by its id (see shape.line_styles), \
+                 not with begin_arrow; end_marker: text, optional, one of DiaCraft's line ends by its id, not with \
+                 end_arrow; dash_style: text, optional. One of DiaCraft's dash styles by its id, not with pattern; \
                  rounding: number, optional, the radius that rounds the corners in inches, from 0 to 100; \
-                 fill_transparency: number, optional, from 0 (opaque) to 100 (clear) percent; \
-                 line_transparency: number, optional, from 0 to 100 percent; \
-                 fill_pattern: whole number, optional, the fill pattern from 1 (solid) to 24; \
-                 fill_background: text, optional, the colour between the marks of a pattern as #RRGGBB; \
-                 line_cap: text, optional, round, flat or square; \
-                 compound: text, optional, single, double, thick_thin, thin_thick or triple",
+                 fill_transparency: number, optional. It goes from 0 (opaque) to 100 (clear) percent; \
+                 line_transparency: number, optional, from 0 to 100 percent; fill_pattern: whole number, optional. \
+                 The fill pattern from 1 (solid) to 24; fill_background: text, optional. The colour between the marks \
+                 of a pattern as #RRGGBB; line_cap: text, optional, round, flat or square; compound: text, optional, \
+                 single, double, thick_thin, thin_thick or triple",
             has_document,
             next_format
         ),
@@ -140,7 +136,7 @@ fn label_of(p: &Value) -> &'static str {
 
 /// The page `p` names, or the first page that is not a background.
 fn page_of(s: &Session, p: &Value, cmd: &str) -> Result<u32> {
-    let doc = s.document().ok_or_else(|| failed(cmd, "no document open"))?;
+    let doc = s.document_or(cmd)?;
     match optional_whole(p, "page", cmd)? {
         Some(page) if doc.page(page).is_some() => Ok(page),
         Some(page) => Err(bad(cmd, format!("there is no page {page}"))),
@@ -186,7 +182,7 @@ fn next_format(s: &mut Session, p: &Value) -> Result<Value> {
 fn next_formatting(s: &mut Session, p: &Value) -> Result<Value> {
     const ID: &str = "document.next_formatting";
     let page = page_of(s, p, ID)?;
-    let doc = s.document().ok_or_else(|| failed(ID, "no document open"))?;
+    let doc = s.document_or(ID)?;
     let look = next_shape_look(doc, page, s.apply_theme_to_new_shapes()).map_err(|problem| problem.into_engine(ID))?;
     let mut formatting = look_json(&look, units_per_inch(doc, page));
     if let Value::Object(map) = &mut formatting {
@@ -196,5 +192,5 @@ fn next_formatting(s: &mut Session, p: &Value) -> Result<Value> {
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../../unit-tests/crates/engine/src/cmd/format/next_shape/tests.rs"]
+mod tests;

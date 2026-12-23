@@ -217,7 +217,7 @@ fn plain_drawing() -> Vec<u8> {
     w.finish().unwrap()
 }
 
-/// The review: `export` opens an `.odg` the way `file.open` does, so that a theme the document file carries is read and a shape that
+/// `export` opens an `.odg` the way `file.open` does, so that a theme the document file carries is read and a shape that
 /// follows it is drawn in the colour the window draws it in (the export read the file with no theme parsed, and a themed colour is a call that answers nothing without one).
 #[test]
 fn export_draws_a_themed_odg_in_the_colour_the_window_draws_it() {

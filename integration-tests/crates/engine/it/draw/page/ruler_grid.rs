@@ -39,7 +39,7 @@ fn refused(s: &mut Session, params: Value) -> String {
 }
 
 /// A page that holds none of the cells reads the root's: both grids Fine (8), no spacing, origins 0, both rulers Fine (32), zeros 0;
-/// the unit of a new page's `DrawingScale`, fractional inches (owner ruling 2026-11-30).
+/// the unit of a new page's `DrawingScale`, fractional inches.
 #[test]
 fn a_new_page_reads_fine_grids_and_rulers_and_zeros() {
     let mut s = blank_session();
@@ -59,7 +59,7 @@ fn a_new_page_reads_fine_grids_and_rulers_and_zeros() {
     }
 }
 
-/// The brief's vector: the horizontal grid made Fixed with a spacing of 0.5 in writes `XGridDensity` 0 and `XGridSpacing` 0.5 as one undo step, and leaves
+/// The horizontal grid made Fixed with a spacing of 0.5 in writes `XGridDensity` 0 and `XGridSpacing` 0.5 as one undo step, and leaves
 /// the vertical grid's cells as they were; undo takes both back.
 #[test]
 fn a_fixed_horizontal_grid_of_half_an_inch_is_two_cells_in_one_undo_step() {

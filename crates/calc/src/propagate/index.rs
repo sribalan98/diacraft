@@ -1,18 +1,48 @@
 //! The readers of the cells of a page, kept from one edit to the next.
 //!
+//! To say which cells an edit reaches, [`crate::propagate::affected`] needs the cells that read a cell through another sheet, the cells that read what their
+//! text does not name, and the cells whose reference finds no sheet. Asking every formula of the page for them on each edit is most of the edit's work on a
+//! large page, and the answer for a formula does not change when another shape is edited. So the graph is kept: a [`ReaderIndex`] is made once for a page,
+//! and [`ReaderIndex::sync`] puts right only what an edit replaced, found by pointer. A commit is charged the whole graph first
+//! ([`ReaderIndex::held_bytes`]), and a graph past [`MAX_KEPT_BYTES`] is not kept.
+//!
+//! `docs/recalculation.md`, "The reader index", gives what is kept, how it is brought up to date and what it costs.
 
-/// The most a graph that is kept may be charged, as accounted: past it the graph is made again by each edit, as it was before it was kept. A figure
-/// to bound what a session holds of it, about 125,000 entries (each is held for far less than the 512 bytes it is charged).
-pub const MAX_KEPT_BYTES: u64 = 64 << 20;
+pub(crate) mod built;
+mod entry;
+mod graph;
+
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use diacraft_doc::Document;
+
+use crate::eval::Evaluator;
+use crate::propagate::changes::KnownShapes;
+use crate::propagate::pages::PageLinks;
+
+use built::Built;
+pub(crate) use built::{Replaced, replaced_in, same_formulas};
+pub(crate) use entry::Entry;
+pub(crate) use graph::Graph;
+
+/// The most that the graphs that are kept may be charged, all together: past it they are let go of (the pages other than the commit's first) and each edit makes its page's graph again,
+/// which asks every formula of the page. About 800,000 readings of 320 bytes, the graph of a page of some 80,000 wired shapes (`docs/recalculation.md`, "The reader index").
+pub const MAX_KEPT_BYTES: u64 = 256 << 20;
 
 /// What a page's graph is ordered by: the phase in the high half and the place in the low. The formulas of the sheets are phase 0, in the order
 /// of the walk of the page; the `Connect` rows are phase 1, after every sheet.
 const PHASE_SHIFT: u32 = 32;
 
+/// The most pages whose graphs are kept at once beside the one an edit is on: the pages a change reached through a `Pages[..]` reference, which a later edit reaches again.
+const MAX_KEPT_PAGES: usize = 256;
+
+/// The readers of the cells of the pages an edit reaches, kept from one edit to the next: see `docs/recalculation.md`, "The reader index". A new one holds nothing and the first commit
 /// that is given it makes the graph.
 ///
 /// **One page's graph is the rule and others are the exception**: the page an edit is on has its graph made and kept, as it always had; a page that a change
 /// reaches through a formula that names it (`pages.rs`) has its own made when the change first reaches a cell of it, and kept in step with the edits since the same way. They are let go of
+/// together past `MAX_KEPT_PAGES` or [`MAX_KEPT_BYTES`], the page of the edit last, so a document with no formula that names a page keeps what it always did.
 #[derive(Debug, Default)]
 pub struct ReaderIndex {
     built: HashMap<u32, Built>,
@@ -87,6 +117,11 @@ impl ReaderIndex {
             } else {
                 // Given up: what the commit was charged for the graph is given back, and the graph that is made again is charged afresh.
                 ev.ctx.release_bytes(old.graph.bytes);
+                crate::tally::given_up();
+            }
+        }
+        if built.is_none() && !ev.ctx.stats.budget_exhausted {
+            crate::tally::graph_made();
             built = Built::make(ev, doc, &page);
         }
         match built {
@@ -115,8 +150,8 @@ impl ReaderIndex {
         }
     }
 }
+
 /// The place of the `ordinal`-th formula of a sheet in a walk of the page.
 pub(crate) fn walk_ord(ordinal: u32) -> u64 {
     u64::from(ordinal)
 }
-

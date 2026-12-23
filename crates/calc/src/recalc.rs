@@ -1,57 +1,23 @@
 //! The oracle: every formula cell worked out and scored against the value the reference app saved (`V`) and the error it saved (`E`).
 //!
-//! A viewer draws saved values; this shows how far they can be trusted. [`recalc_all`] works out each formula cell of a document, the
-//! cells of its page sheets, master sheets, style sheets and every shape (nested ones too), and compares the result with the cell's
-//! saved `V` and `E` (`E` as well as `V`, since some functions change no value). It counts what agreed, lists what
-//! differed, and counts the names of functions it does not have. The report holds names, counts and values, never a formula's text
-//! (the file hash, category, score, cell and function names, error class and expected and actual values), and the per-file and
-//! per-source scores of a run over many files are sums of reports.
+//! A viewer draws saved values; this shows how far they can be trusted. [`recalc_all`] works out each formula cell of a document (page sheets, master sheets,
+//! style sheets and every shape, nested ones too) and compares the result with the cell's saved `V` and `E`. **It is the one comparer**: `diacraft-cli oracle`
+//! joins the reader to it and decides nothing, [`crate::compare`] is the comparison, and [`Skipped`] is the whole list of what is left out. Every cell of the
+//! document is in exactly one place of the [`RecalcReport`], and the report holds names, counts and values, never a formula's text.
 //!
-//! **This is the one comparer**. The harness that reads a file and prints a report (`diacraft-cli oracle`) joins the reader to
-//! this and decides nothing about what agrees or what is left out; `compare.rs` is the comparison, and the reasons below are the whole list.
-//!
-//! **Every cell of the document is in exactly one place of the report.** A formula cell (`cells`) is agreed, differed (listed, or counted in
-//! `differed_unlisted`), one of the `skipped` reasons, `unsupported` (by function name), or `unreached` (the budget ran out first). A cell
-//! with no formula to work out is in `not_formulas` (a constant, `No Formula`, or a cell of a deleted section or row), so that
-//! `cells_in_document` is the number of cells a walk of the document meets, and a test checks it against such a walk. A cell is *scored*,
-//! agreed or differed, only if it is a formula that was worked out and a saved value or error stands to compare: an `Inh` cell whose chain
-//! holds no formula is compared with nothing (it was once compared with itself), and a result that is unknown is never counted as agreed.
-//!
-//! **What is left out, and counted.** Action cells, a formula that does not parse (its saved value stands), a cell that
-//! reads the clock or the machine, directly or through cells and text it reads (`NOW`, `RAND`, `DOCCREATION`, `DOCLASTSAVE`, `DOCLASTEDIT`, `DOCLASTPRINT`, `FILENAME`, `DIRECTORY`),
-//! a cell with a saved
-//! `Themed` or a `V` past the year 9999 **and no saved error** (with one, the error is compared), a colour under a theme the file
-//! no longer selects **when the saved value is the reading under the file's first theme part and not the sheet's own** (the theme rule as a later spec narrowed it:
-//! the cell is worked out twice; a `THEMEPROP` on a sheet that reads no theme is scored, which is 2 for
-//! `Embellishment` there), a font
-//! cell whose evaluation gives a number other than 0 (the saving machine's number), a shadow property a theme answers on
-//! the branch where its effect entry holds no outer shadow, a cell that saves a value and no `E` whose own formula can only fail
-//! and does, by a reached `REF()` or a cell its section can never hold (a `#REF!` from a row, shape, page or
-//! master the file lacks stays scored), a cell
-//! that reads an operand saved as `Themed` or as a date past 9999 (the operand is no value to work from), a cell that met the native depth
-//! limit, a cell with nothing saved to compare, a
-//! cell of a page, master or style whose `ID` an earlier one of the same kind already has (the document model addresses a sheet by its
-//! `ID`, so the later one cannot be told from the first), and a cell whose function is not here. A skip loses a comparison and no more.
-//! **The clock:** `recalc_all` has none, and a cell that reads one is skipped as a clock reader by name; the functions that read it need a
-//! clock only to give a value, and a skipped cell is never compared with one.
-//!
-//! **The comparison** is in [`crate::compare`]: `E` first, then numbers within a relative 1E-9, infinity only with itself, a date within a
-//! second, text exactly, a colour by its channels (one step apart where `MSOTINT` made it), a Boolean as the number it is, and
-//! `ATAN2` with the two allowances. The report counts the agreed cells that agree only through an allowance
-//! (`agreed_by_allowance`), so the score can be read with and without them. Beside the clock skip it says how many `DOC*()` cells fit the
-//! quarter-hour check.
-//!
-//! **The real-file salt** ([`recalc_all_salted`], `salt.rs`): a seeded sample of the cells that agreed is given a wrong saved value, worked out
-//! again and compared by the same comparer after the walk, on the budget it left, with the counters put back. `RecalcReport::real_salt` says how
-//! many were caught; a calculator that hands back the saved values agrees with every real cell, and the one synthetic control cannot show it.
-//!
-//! **Who calculates is a parameter** ([`Calculator`], [`recalc_all_using`]): [`Native`] is the evaluator, and a harness or a test may stand
-//! another in. That is how the harness shows its control catches a calculator that hands back the saved values (an echo): see
-//! `diacraft-cli oracle`.
-//!
-//! **What it costs.** Each formula is walked once, by the address of its `Formula` ([`crate::facts`]); each clock walk is charged a step a
-//! node and holds memory as accounted; a printed value is cut at [`MAX_PRINTED_VALUE`] and at most [`MAX_DIFFERENCES`] differences are
-//! listed. Past the budget's steps or memory the run counts what is left as `unreached` and ends as `budget_exhausted`.
+//! Who calculates is a parameter ([`Calculator`], [`recalc_all_using`]), so that the harness can show its control catches an echo; [`recalc_all_salted`] adds
+//! the real-file salt (`salt.rs`). `recalc_all` has no clock: a cell that reads one is skipped by name. Each formula is walked once, by the address of its
+//! `Formula` ([`crate::facts`]); past the budget's steps or memory the run counts what is left as `unreached` and ends as `budget_exhausted`.
+
+mod native;
+mod not_formulas;
+mod sheet_place;
+mod skipped;
+
+pub use native::Native;
+pub use not_formulas::NotFormulas;
+pub use sheet_place::SheetPlace;
+pub use skipped::Skipped;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ops::ControlFlow;
@@ -63,8 +29,10 @@ use diacraft_doc::{
 };
 use diacraft_formula::Expr;
 
-use crate::cells::{CellEval, CellKey, CellKind, FAR_YEAR, THEMED_MARKER, is_action_cell};
 use crate::compare::{Comparison, Judged, agrees_strictly, judge};
+use crate::eval::reading::cells::{CellEval, CellKey, CellKind, FAR_YEAR, THEMED_MARKER, is_action_cell};
+use crate::eval::values::store::{encode, iso_to_serial};
+use crate::eval::values::value::{CellError, Value};
 use crate::eval::{Budget, CellAddress, Env, EvalCtx, EvalOptions, EvalStats, Evaluator, OperandMode};
 use crate::facts::TextRead;
 use crate::rules::{
@@ -72,15 +40,13 @@ use crate::rules::{
     TEXT_MEASURE_COMPARE_TOLERANCE,
 };
 use crate::salt::{MAX_MISSES_KEPT, RealSalt, SaltMiss, SaltPolicy, SaltRun};
-use crate::store::{encode, iso_to_serial};
-use crate::value::{CellError, Value};
 
 /// How many distinct names of unsupported functions a report keeps; further names are counted under [`OTHER_UNSUPPORTED`].
 const MAX_UNSUPPORTED_NAMES: usize = 10_000;
 /// The most function names a difference lists (a formula can name thousands; the first of them tell what the cell is).
 const MAX_DIFFERENCE_FUNCTIONS: usize = 64;
 /// The name the unsupported functions past [`MAX_UNSUPPORTED_NAMES`] are counted under.
-pub const OTHER_UNSUPPORTED: &str = "(other)";
+pub(crate) const OTHER_UNSUPPORTED: &str = "(other)";
 
 /// How one cell differed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -127,7 +93,7 @@ pub struct Difference {
     /// The functions the cell's formula calls, in capitals, each once, in order.
     pub functions: Vec<String>,
     pub kind: DifferenceKind,
-    /// What the file saved: `V`, then `U` when it has one, as a typed value prints, cut at [`MAX_PRINTED_VALUE`] characters; `None` when
+    /// What the file saved: `V`, then `U` when it has one, as a typed value prints, cut at `MAX_PRINTED_VALUE` characters; `None` when
     /// there is no `V`.
     pub saved: Option<String>,
     /// What kind of value `saved` is (`None` for `Themed`, a date past the year 9999 and no value).
@@ -149,11 +115,6 @@ pub struct FunctionScore {
     pub differed: u64,
 }
 
-    /// An `Inh` cell whose chain holds no formula (or only the default one a page prints), so there is nothing to work out: it was once
-    /// scored by comparing its saved value with itself.
-    /// part and not the sheet's own reading** (as narrowed it). The cells under the rule's condition that
-    /// A cell that reads an operand saved as `Themed`: the operand is no value, so the cell cannot be worked out. It was counted as
-    /// `unsupported_unlisted` by the harness, though it names no function (97,954 of that word's 97,961 cells in the first recalculation score).
 /// The check beside the skip of `DOC*()` cells: `V` less the core property is a whole number of quarter
 /// hours within 14 hours, and what is left over is at most 2 seconds, or for `DOCLASTEDIT` at most 180 seconds with `V` at or before the
 /// property.
@@ -195,7 +156,7 @@ pub struct RecalcReport {
     /// `agreed_by_allowance` too.
     pub agreed_by_curve: u64,
     /// The cells counted in `skipped.stale_theme_colour`, tallied by the functions their formulas call (each name once a cell, in capitals, the names past
-    /// [`MAX_UNSUPPORTED_NAMES`] under [`OTHER_UNSUPPORTED`]): so that a jump in that count can be traced to a kind of formula. The rule can leave out a
+    /// `MAX_UNSUPPORTED_NAMES` under `OTHER_UNSUPPORTED`): so that a jump in that count can be traced to a kind of formula. The rule can leave out a
     /// cell whose colour the first theme part gives and the sheet's no-theme reading gives alike, and the tally shows where.
     pub stale_theme_colour_by_function: BTreeMap<String, u64>,
     /// Whether the steps or the memory ran out.
@@ -252,6 +213,21 @@ enum ThemeReading {
     DoesNot,
     /// The budget ran out in the second reading, so it says nothing either way.
     Cut,
+}
+
+/// A cell that is left out of the score, or stopped by the budget.
+enum Leave {
+    /// Left out, with its reason counted in the report.
+    Skipped,
+    /// The budget ran out, counted unreached.
+    Unreached,
+}
+
+/// The address and inheritance of the cell being scored, with how its result is compared.
+struct Scored {
+    at: CellAddress,
+    inherited: bool,
+    compare_with: Comparison,
 }
 
 impl RecalcReport {
@@ -363,8 +339,6 @@ pub fn class_of(v: &Value) -> Option<ValueClass> {
         Value::Text(t) => ValueClass::Text { chars: t.chars().count() },
         Value::Sheet(_) | Value::Set(_) | Value::Error(_) | Value::Unsupported(_) => return None,
     })
-}
-
 }
 
 /// Works out every formula cell of `doc` and scores it against the file: [`recalc_all_with`] reading each operand as the file saved it,
@@ -655,37 +629,67 @@ fn score_cell(
         report.budget_exhausted = true;
         return;
     }
+    if kind_leave(report, &outcome).is_some() {
+        return;
+    }
+    if leave_outs(ev, walker, report, &at, &outcome).is_some() {
+        return;
+    }
+    if saved_value_leave(report, &outcome).is_some() {
+        return;
+    }
+    let facts = match facts_leave(ev, report, &at, &outcome) {
+        Ok(facts) => facts,
+        Err(_) => return,
+    };
+    let functions: &[String] = facts.as_ref().map_or(&[], |f| f.functions.as_slice());
+    let compare_with = comparison_for(functions);
+    let judged = match judge_cell(ev, calc, report, &at, &outcome, functions, compare_with) {
+        Ok(judged) => judged,
+        Err(_) => return,
+    };
+    let verdict = judged.difference;
+    let scored = Scored { at, inherited, compare_with };
+    let _ = record_verdict(ev, walker, report, scored, &outcome, functions, verdict);
+}
+
+/// The kinds with nothing to compare.
+fn kind_leave(report: &mut RecalcReport, outcome: &CellEval) -> Option<Leave> {
     match outcome.kind {
         CellKind::Action => {
             report.skipped.actions += 1;
-            return;
+            Some(Leave::Skipped)
         }
         CellKind::ParseFailed => {
             report.skipped.parse_failed += 1;
-            return;
+            Some(Leave::Skipped)
         }
         // The chain holds no formula to work out (an `Inh` cell whose master holds a constant, or nothing), or only the default formula
         // a page prints for a cell nothing holds: there is nothing to compare the saved value with.
         CellKind::Constant | CellKind::NoFormula | CellKind::Missing => {
             report.skipped.inherited_no_formula += 1;
-            return;
+            Some(Leave::Skipped)
         }
         CellKind::Formula if outcome.default_formula => {
             report.skipped.inherited_no_formula += 1;
-            return;
+            Some(Leave::Skipped)
         }
-        CellKind::Formula => {}
+        CellKind::Formula => None,
     }
+}
+
+/// The leave-outs after the calculation: clock readers and document dates, depth hits, and unsupported or marker names.
+fn leave_outs(ev: &mut Evaluator<'_, '_>, walker: &mut Walker, report: &mut RecalcReport, at: &CellAddress, outcome: &CellEval) -> Option<Leave> {
     // The clock comes before the unsupported functions: a cell that reads the clock is skipped as that, whether or not a clock was given
     // and so whether or not the function that reads it gave a value (`TEXTHEIGHT` of a text with `NOW` in it is skipped).
-    let clock_reader = outcome.tainted || reads_clock_by_links(ev, walker, &at);
+    let clock_reader = outcome.tainted || reads_clock_by_links(ev, walker, at);
     if ev.ctx.stats.budget_exhausted {
         report.unreached += 1;
         report.budget_exhausted = true;
-        return;
+        return Some(Leave::Unreached);
     }
     if clock_reader {
-        if let Some(fit) = check_document_date(ev, &at, &outcome) {
+        if let Some(fit) = check_document_date(ev, at, outcome) {
             if fit {
                 report.document_date_checks.fit += 1;
             } else {
@@ -693,51 +697,51 @@ fn score_cell(
             }
         }
         report.skipped.clock_readers += 1;
-        return;
+        return Some(Leave::Skipped);
     }
     if outcome.depth_limit_hits > 0 {
         report.skipped.depth_limit += 1;
-        return;
+        return Some(Leave::Skipped);
     }
     let unsupported = match (&outcome.unsupported, &outcome.raw) {
         (Some(name), _) => Some(name.to_string()),
         (None, Value::Unsupported(name)) => Some(name.to_string()),
         _ => None,
     };
-    if let Some(name) = unsupported {
+    let name = unsupported?;
     // An operand saved as a marker that is no value (`Themed`, a date past 9999) is not a function this evaluator lacks: the cell is left
     // out under a reason of its own, and `unsupported` keeps only the names of functions.
     if name == THEMED_MARKER {
         report.skipped.themed_operand += 1;
-            return;
+        return Some(Leave::Skipped);
     }
     if name == FAR_YEAR {
         report.skipped.far_year_operand += 1;
-            return;
-        }
-        let key = if report.unsupported.contains_key(&name) || report.unsupported.len() < MAX_UNSUPPORTED_NAMES {
-            name
-        } else {
-            OTHER_UNSUPPORTED.to_owned()
-        };
-    *report.unsupported.entry(key).or_default() += 1;
-        return;
+        return Some(Leave::Skipped);
     }
+    let key =
+        if report.unsupported.contains_key(&name) || report.unsupported.len() < MAX_UNSUPPORTED_NAMES { name } else { OTHER_UNSUPPORTED.to_owned() };
+    *report.unsupported.entry(key).or_default() += 1;
+    Some(Leave::Skipped)
+}
+
+/// The saved value to compare, and whether a failing formula that can only fail is left out.
+fn saved_value_leave(report: &mut RecalcReport, outcome: &CellEval) -> Option<Leave> {
     // What the file saved that stands to be compared: a typed `V`, or an `E`. A `Themed` `V` or a date past the year 9999 is no value to
     // compare, and with no error saved either the cell is left out; with one, the error is compared (the value is not).
     let error_saved = outcome.saved_error.is_some();
     match &outcome.saved {
         Some(Value::Unsupported(marker)) if &**marker == FAR_YEAR && !error_saved => {
             report.skipped.far_year += 1;
-            return;
+            return Some(Leave::Skipped);
         }
         Some(Value::Unsupported(marker)) if &**marker != FAR_YEAR && !error_saved => {
             report.skipped.themed += 1;
-            return;
+            return Some(Leave::Skipped);
         }
         None if !error_saved => {
             report.skipped.nothing_saved += 1;
-            return;
+            return Some(Leave::Skipped);
         }
         _ => {}
     }
@@ -746,41 +750,63 @@ fn score_cell(
     // not this and stays scored, as a lookup that is wrong would look the same.
     if !error_saved && outcome.must_fail && matches!(outcome.raw, Value::Error(CellError::Ref)) {
         report.skipped.formula_must_fail += 1;
-        return;
+        return Some(Leave::Skipped);
     }
-    let facts = facts_of_cell(ev, &at);
+    None
+}
+
+/// The functions the formula names, charged a step each, with the machine-font and stand-in face leave-outs.
+fn facts_leave(
+    ev: &mut Evaluator<'_, '_>,
+    report: &mut RecalcReport,
+    at: &CellAddress,
+    outcome: &CellEval,
+) -> Result<Option<Arc<crate::facts::Facts>>, Leave> {
+    let facts = facts_of_cell(ev, at);
     let functions: &[String] = facts.as_ref().map_or(&[], |f| f.functions.as_slice());
     // A step for each function the formula names, before they are counted: a formula of 5,000 names is 5,000 steps a cell.
     if !ev.steps(functions.len()) {
         report.unreached += 1;
         report.budget_exhausted = true;
-        return;
+        return Err(Leave::Unreached);
     }
     // A font cell that gives a number other than 0 has the number of the machine that saved the file, which nothing in the file records
     // (a project rule, as the clock readers are left out).
-    if is_machine_font_number(&addr, &outcome) {
+    if is_machine_font_number(&at.addr, outcome) {
         report.skipped.machine_font_number += 1;
-        return;
+        return Err(Leave::Skipped);
     }
     // A text measured in a stand-in face has the stand-in's widths, which the file's do not follow.
     if outcome.stand_in {
         report.skipped.text_stand_in += 1;
-        return;
+        return Err(Leave::Skipped);
     }
-    let compare_with = comparison_for(functions);
-    // A colour under a scheme the file no longer selects (narrowed: a project rule). The cell has been worked out as its sheet reads it,
+    Ok(facts)
+}
+
+/// The judgement: stale colour, no-shadow, strict agreement and the curve count.
+fn judge_cell(
+    ev: &mut Evaluator<'_, '_>,
+    calc: &mut dyn Calculator,
+    report: &mut RecalcReport,
+    at: &CellAddress,
+    outcome: &CellEval,
+    functions: &[String],
+    compare_with: Comparison,
+) -> Result<Judged, Leave> {
+    // A colour under a scheme the file no longer selects (narrowed by a project rule). The cell has been worked out as its sheet reads it,
     // with no theme. It is left out only when that reading does not give the saved value and a second one does, with the file's first theme part selected:
     // the saved value is then the stale kind. Everything else under the condition is scored, as a pass or a difference, by the first reading.
-    let first_judged = match stale_colour(ev, calc, &at, functions, &outcome, compare_with) {
+    let first_judged = match stale_colour(ev, calc, at, functions, outcome, compare_with) {
         Stale::LeftOut => {
             report.skipped.stale_theme_colour += 1;
             tally_stale(report, functions);
-            return;
+            return Err(Leave::Skipped);
         }
         Stale::Cut => {
             report.unreached += 1;
             report.budget_exhausted = true;
-            return;
+            return Err(Leave::Unreached);
         }
         Stale::Scored(first) => first,
     };
@@ -788,23 +814,36 @@ fn score_cell(
     // render rule stays `#000000` (a project rule). The entry decides, and not the value saved.
     if outcome.no_shadow {
         report.skipped.theme_no_shadow += 1;
-        return;
+        return Err(Leave::Skipped);
     }
-    let judged = first_judged.unwrap_or_else(|| judge(ev, &at, &outcome, compare_with));
+    let judged = first_judged.unwrap_or_else(|| judge(ev, at, outcome, compare_with));
     let verdict = judged.difference;
-    if verdict.is_none() && !agrees_strictly(ev.doc, &outcome) {
+    if verdict.is_none() && !agrees_strictly(ev.doc, outcome) {
         report.agreed_by_allowance += 1;
     }
     if verdict.is_none() && judged.by_curve {
         report.agreed_by_curve += 1;
     }
+    Ok(judged)
+}
+
+/// The difference recorded and the per-function tallies.
+fn record_verdict(
+    ev: &mut Evaluator<'_, '_>,
+    walker: &mut Walker,
+    report: &mut RecalcReport,
+    scored: Scored,
+    outcome: &CellEval,
+    functions: &[String],
+    verdict: Option<DifferenceKind>,
+) -> Option<Leave> {
     // Listing a difference prints both values, a pass over each text: charged by its length (a title shared by many cells is no free copy).
     if verdict.is_some() && report.differed.len() < MAX_DIFFERENCES {
         let printed = printed_len(&outcome.raw) + outcome.saved.as_ref().map_or(0, printed_len);
         if !ev.work(printed) {
             report.unreached += 1;
             report.budget_exhausted = true;
-            return;
+            return Some(Leave::Unreached);
         }
     }
     for f in functions {
@@ -822,17 +861,17 @@ fn score_cell(
             }
         }
     }
-    tally_cell(report, &addr, verdict.is_none());
+    tally_cell(report, &scored.at.addr, verdict.is_none());
     if verdict.is_none()
         && let Some(run) = walker.salt.as_mut()
     {
-        run.offer(sheet, &addr, &outcome, compare_with.tolerance, compare_with.colour_step);
+        run.offer(&scored.at.sheet, &scored.at.addr, outcome, scored.compare_with.tolerance, scored.compare_with.colour_step);
     }
     match verdict {
         None => report.agreed += 1,
         Some(_) if report.differed.len() >= MAX_DIFFERENCES => report.differed_unlisted += 1,
         Some(kind) => {
-            let place = place_of(ev, sheet);
+            let place = place_of(ev, &scored.at.sheet);
             // The value the evaluation gave. When the formula failed or the function is missing, the saved one stands.
             let shown = match &outcome.raw {
                 Value::Error(_) | Value::Unsupported(_) => outcome.saved.as_ref(),
@@ -840,10 +879,10 @@ fn score_cell(
             };
             report.differed.push(Difference {
                 sheet: place.label(),
-                cell: cell_label(&addr),
+                cell: cell_label(&scored.at.addr),
                 place,
-                address: addr,
-                inherited,
+                address: scored.at.addr,
+                inherited: scored.inherited,
                 functions: functions.iter().take(MAX_DIFFERENCE_FUNCTIONS).cloned().collect(),
                 kind,
                 saved: outcome.saved.as_ref().map(print_value),
@@ -855,6 +894,7 @@ fn score_cell(
             });
         }
     }
+    None
 }
 
 /// Works out again, after the walk, the cells the salt chose, each with a wrong saved value put in, and compares them as the walk did. The
@@ -999,7 +1039,7 @@ fn comparison_for(functions: &[String]) -> Comparison {
     how
 }
 
-/// The nine functions that walk a path or measure a box (`fn_path.rs`), which the oracle compares to 2E-5.
+/// The nine functions that walk a path or measure a box (`functions/path.rs`), which the oracle compares to 2E-5.
 fn is_path_function(name: &str) -> bool {
     matches!(
         name,
@@ -1198,8 +1238,8 @@ fn taint_of(ev: &mut Evaluator<'_, '_>, walker: &mut Walker, start: Node) -> boo
 }
 
 /// Whether a cell is a font cell (`Font`, `AsianFont`, `ComplexScriptFont`: the cells of the catalogue's `vFont` kind) and its evaluation gave a
-/// number other than 0. A face is named by a number the application that saved the file gave it, and it changes from system to system
-/// So the number cannot be compared with the face name the file saved.
+/// number other than 0. A face is named by a number the application that saved the file gave it, and it changes from system to system,
+/// so the number cannot be compared with the face name the file saved.
 fn is_machine_font_number(addr: &CellAddr, outcome: &CellEval) -> bool {
     // The number first: most cells give none, and the catalogue is searched only for those that do.
     matches!(&outcome.raw, Value::Number(q) if q.stored != 0.0)
@@ -1311,11 +1351,5 @@ fn check_document_date(ev: &mut Evaluator<'_, '_>, at: &CellAddress, outcome: &C
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-    /// The real-file salt excuses a salted `C` or `D` that agrees through the curve only for two circles, or an angle a half turn off with
-    /// the same ratio, and the test of that is fixed, not the comparison's tolerance. So a curve rule made too loose (here, the planned tolerance raised to
-    /// 0.45, which is far from raw agreement for both salted values, and agrees the wrong angle and the wrong ratio as ellipses) shows as a salt miss in both
-        use crate::fn_ellipse::{ecc, theta};
-}
+#[path = "../../../unit-tests/crates/calc/src/recalc/tests.rs"]
+mod tests;

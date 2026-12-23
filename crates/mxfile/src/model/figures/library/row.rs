@@ -1,3 +1,10 @@
+//! A row of the table.
+
+use std::collections::HashMap;
+
+use super::Test;
+use super::{TURNS, Table, clauses, default_of, is_kept_value, keys_kept_of, table, value_in};
+
 /// The condition of a row that has none: the shape is not turned inside its box (item 3).
 const UNTURNED: &str = "direction=east";
 
@@ -33,6 +40,7 @@ impl Row {
     }
 
     /// The condition the row is chosen by: its own, or that the shape is not turned.
+    pub(super) fn condition(&self) -> &'static str {
         self.when.unwrap_or(UNTURNED)
     }
 
@@ -56,6 +64,9 @@ impl Row {
             .collect()
     }
 
+    /// What a shape drawn by this row keeps of its style for the save, in [`VALUES_ROW`](crate::model::figures::library::VALUES_ROW): `key=value` for each key of the condition that several words meet, with the word `value`
+    /// gives it. `None` for a row that can say all it writes, and for a library that keeps no values ([`box_values`](crate::model::figures::library::box_values)' two).
+    pub(crate) fn kept_values<'s>(&self, value: impl Fn(&str) -> Option<&'s str>) -> Option<String> {
         let keys = keys_kept_of(self.key);
         let kept: Vec<String> = clauses(self.condition())
             .unwrap_or_default()
@@ -66,6 +77,7 @@ impl Row {
         (!kept.is_empty()).then(|| kept.join(";"))
     }
 
+    /// [`Row::written`], with the file's own word, which `kept` holds (`Row::kept_values`), for each key it still meets the row with. A drawing's file holds the text, so it is checked.
     pub fn written_from(&self, kept: Option<&str>) -> Vec<(&'static str, String)> {
         let asked = clauses(self.condition()).unwrap_or_default();
         self.written()
@@ -81,6 +93,7 @@ impl Row {
     }
 }
 
+/// The keys and values of `kept`, the text of a [`VALUES_ROW`](crate::model::figures::library::VALUES_ROW), that may be written into the style of a shape named `shape`. A drawing's file holds the text, so each is checked
 /// again, and nothing but the library's keys with such values comes out of it.
 pub fn values_of<'k>(shape: &str, kept: &'k str) -> impl Iterator<Item = (&'static str, &'k str)> + use<'k> {
     keys_kept_of(shape).iter().filter_map(move |key| {
@@ -94,6 +107,7 @@ fn written_ending(end: &'static str) -> &'static str {
     if end == "Gw" { "exclusiveGw" } else { end }
 }
 
+pub(super) fn parse(text: &'static str) -> Table {
     let mut rows: Vec<Row> = Vec::new();
     let mut by_key: HashMap<&'static str, Vec<usize>> = HashMap::new();
     // The first line is the header.
@@ -124,3 +138,6 @@ pub fn rows() -> &'static [Row] {
     &table().rows
 }
 
+#[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/mxfile/src/model/figures/library/row/tests.rs"]
+mod tests;

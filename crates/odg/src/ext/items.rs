@@ -1,41 +1,25 @@
-//! The VSDX data in DiaCraft's document file, and the bytes beside it in the `DiaCraft/` entries (the native format's design, 5.1, 5.3, 5.4 and 5.6;  `docs/diacraft-format.md` 7.3).
+//! A VSDX file's data in DiaCraft's document file, and the bytes beside it in the `DiaCraft/` entries ( `docs/diacraft-format.md` 7.3 lists the items, their keys and stamps).
 //!
-//! A drawing that holds the data of a VSDX file (what the VSDX reader keeps in the `vsdx` side of the slots, the attributes and elements no field has, the parts of the package, the
-//! package's relationships and the properties no ODF field has) and is saved as an `.odg` **carries that data inside the file**, so that it comes back when the file is read again. Three places:
+//! A drawing that holds a VSDX file's data carries what ODF cannot say of it in the `.odg`: on a shape's own automatic style (`payload.rs`), as
+//! `vsdx` items of the document file, each a codec fragment (a shell, `shell.rs`) with its key and stamp ([`build`]), and as `DiaCraft/blob<n>.<ext>`
+//! entries, one for each distinct byte string the parts hold, under a folder row whose media type is not empty ([`FOLDER_MEDIA_TYPE`]).
 //!
-//! * **a shape's own automatic style** (tier 2: `payload.rs`, the `vsdx` and `foreign` items): the shapes that have one;
-//! * **DiaCraft's document file**, as `vsdx` elements that are children of its root, each an **item**: one of `document`, `parts`, `validation`, `shape-data-sets`, `data-recordsets`, `page`, `style` and `group` (the group of a page has no style of its own).
-//!   An item has the fragment of the model that holds its data, as one element of the whole-model codec (a shell, `shell.rs`), its **key** and, where the file says something the item sits beside,
-//!   its **stamp** (`fp`);
-//! * **the `DiaCraft/` entries**: each distinct byte string the parts hold is one entry, `DiaCraft/blob<n>.<ext>`, with a manifest row, and the manifest lists the folder `DiaCraft/` with a media type
-//!   that is not empty (`FOLDER_MEDIA_TYPE`), which is what keeps every entry through a save by another program.
-//!
-//! | `of` | key | stamp | fragment |
-//! |---|---|---|---|
-//! | `document` | none | the title and the descriptive properties | the document's shell |
-//! | `parts` | none | none (it sits beside nothing the file says) | a document holding the parts and the custom properties of the other formats, and the list of their bytes |
-//! | `validation` | none | none (it sits beside nothing the file says) | a document holding the rule sets and the issues of a VSDX file |
-//! | `shape-data-sets` | none | none (it sits beside nothing the file says) | a document holding the drawing's shape data sets |
-//! | `page` | `name`, `nth` | none | the page's shell |
-//! | `style` | `name`, else `id` | none | the style's shell |
-//! | `group` | `page`, `page-nth`, `name`, `nth` | the names of the group's members | the group's shell |
-//!
-//! **The judge.** A read keeps an item only while it is good: **an item whose object is not in the file is dropped silently**; an item whose stamp does not match what the file says now is dropped,
-//! so that the other program's edit wins; an item for an object that two items name names nothing and is dropped with a note; an item that names an entry the package does not have, two records that name one
-//! entry, and a part whose name no package of its format could hold are dropped **with a note**. An entry is **read only when its item is good**, its bytes charged first, and is never parsed, run or opened.
-//!
-//! **Caps** (ruled none lower than the design's): an entry at most 256 MiB, all of them at most 512 MiB in a file, [`MAX_CARRIED_ENTRIES`] entries (the manifest is read up to 4 MiB, and a row
-//! of a carried entry is about 120 bytes). A save that would pass one is refused in words that name the part; nothing is cut.
+//! **The judge.** A read keeps an item only while it is good: one whose object is gone is dropped silently, and one whose stamp does not match is
+//! dropped, so that the other program's edit wins. An entry is read only when its item is good, its bytes charged first, and is never parsed, run or
+//! opened. The caps are [`MAX_ENTRY_BYTES`], [`MAX_CARRIED_BYTES`] and [`MAX_CARRIED_ENTRIES`].
 
-use std::collections::{HashMap, HashSet};
+mod blob;
+mod blobs;
+mod build_items;
+mod no_sink;
+
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 
 use diacraft_container::xml::{El, Node};
-use diacraft_doc::{Document, Format, Part, PartRole};
-use diacraft_sheetxml::model::{
-    BlobId, BlobSource, CodecError, MemBlobs, decode_page, decode_shape, decode_style, encode, encode_page, encode_shape, encode_style, part_lists,
-    stamp_of_bytes,
-};
+use diacraft_doc::{Document, Format, Part, PartRole, is_macro_part};
+use diacraft_sheetxml::model::unique::{Alone, by_key};
+use diacraft_sheetxml::model::{BlobSource, CodecError, MemBlobs, decode_page, decode_shape, decode_style, encode_shape, part_lists, stamp_of_bytes};
 
 use super::body::{self, NoBlobs};
 use super::fingerprint::{Digest, Fp};
@@ -44,11 +28,14 @@ use crate::error::OdgError;
 use crate::package::Package;
 use crate::read::Reader;
 use crate::write::WriteError;
+pub(crate) use blob::Blob;
+use blobs::Blobs;
+use no_sink::NoSink;
 
 /// The folder of DiaCraft's entries, with its slash.
 pub(crate) const FOLDER: &str = "DiaCraft/";
 
-/// The media type the manifest's row of the folder `DiaCraft/` has: **it must not be empty**, or a program that edits the drawing drops every entry of the folder when it saves it
+/// The media type the manifest's row of the folder `DiaCraft/` has: **it must not be empty**, or a program that edits the drawing drops every entry of the folder when it saves it.
 /// It is DiaCraft's own, never an OpenDocument media type.
 pub(crate) const FOLDER_MEDIA_TYPE: &str = "application/vnd.diacraft.parts";
 
@@ -73,6 +60,7 @@ pub(crate) const ITEM: &str = "vsdx";
 /// The most bytes a part's name (of either format) may have: the container's.
 const MAX_NAME_BYTES: usize = diacraft_container::limits::MAX_PART_NAME_BYTES;
 
+// ------------------------------------------------------------------------------------------------------------------ writing
 
 /// What a model carries in the file: the elements of the document file, the entries, and what was left out.
 #[derive(Clone, Debug, Default)]
@@ -83,7 +71,7 @@ pub(crate) struct Built {
     pub blobs: Vec<Blob>,
     /// What was left out at the caller's choice (`drop_macros`): the names of the parts of a macro project.
     pub macros_dropped: Vec<String>,
-    /// The classes of data the file carries, for the note (the design's 5.6).
+    /// The classes of data the file carries, for the note.
     pub classes: Vec<&'static str>,
     /// A macro project rides, embedded objects ride.
     pub macros: bool,
@@ -142,21 +130,7 @@ pub(crate) fn native_part_name_ok(name: &str) -> bool {
         || bare.split('/').any(|segment| segment.is_empty() || segment == "." || segment == ".."))
 }
 
-/// Whether a part of the other formats is a macro project, or a part of one: by its role or by its name (**a part is judged by both, and either says it is**): the VBA project of a VSDX package and its
-/// signature and data parts. Compared ASCII case-insensitively.
-pub(crate) fn is_macro_part(part: &Part) -> bool {
-    if matches!(part.role, PartRole::MacroProject | PartRole::MacroSignature | PartRole::MacroData) {
-        return true;
-    }
-    let folded = part.name.to_ascii_lowercase();
-    folded.ends_with("vbaproject.bin")
-        || folded.ends_with("vbadata.xml")
-        || folded.ends_with("vbaprojectsignature.bin")
-        || folded.starts_with("basic/")
-        || folded.starts_with("scripts/")
-}
-
-/// Whether the part is one that rides: any part of a VSDX package but its thumbnail (the `.odg` has a thumbnail of its own, made again from the drawing, design 4.4), and every part of a newer `.diacraft`. The
+/// Whether the part is one that rides: any part of a VSDX package but its thumbnail (the `.odg` has a thumbnail of its own, made again from the drawing), and every part of a newer `.diacraft`. The
 /// parts of the `.odg` format are the `.odg` writer's own.
 fn rides(part: &Part) -> bool {
     match part.format {
@@ -195,11 +169,10 @@ pub(crate) fn group_fp<'a>(members: impl Iterator<Item = Option<&'a str>>) -> Fp
             None => d.text("none"),
         };
     }
-    d.field(&count.to_le_bytes());
+    d.bytes(&count.to_le_bytes());
     d.finish()
 }
 
-// ------------------------------------------------------------------------------------------------------------------ writing
 /// Why a model's data cannot be carried: the codec's refusal, in the writer's words.
 fn refused(e: CodecError) -> WriteError {
     match e {
@@ -273,18 +246,14 @@ pub(crate) fn build(doc: &Document, drop_macros: bool) -> Result<Built, WriteErr
             max: MAX_CARRIED_ENTRIES as u64,
         });
     }
-    // The document's own data.
     let mut sink = MemBlobs::new();
-    // The parts and the custom properties of the other formats: one item, with no stamp.
-        shell.parts = diacraft_doc::SharedVec::from_vec(parts.clone());
-        shell.props = Arc::new(diacraft_doc::DocProps { custom, ..diacraft_doc::DocProps::default() });
-        let mut encoded = encode(&shell, &mut sink).map_err(refused)?;
-    // The validation: an item of its own, with no stamp, as the parts are.
-    // The shape data sets (OpenDocument has no place for them): an item of its own, with no stamp. They are data of the drawing, and the
-    // note names them so.
-    // The data sets, which an `.odg` has no place for: an item of their own, with no stamp, as the validation is.
-    // The pages, by name and number among the pages of the name.
-    // The style sheets, by the name the file holds them by, else by their number.
+    build_items::document_data(doc, &mut b)?;
+    build_items::parts_data(doc, &parts, &mut sink, &mut b)?;
+    build_items::validation_data(doc, &mut b)?;
+    build_items::shape_data_sets_data(doc, &mut b)?;
+    build_items::data_sets_data(doc, &mut b)?;
+    build_items::pages_data(doc, &mut b)?;
+    build_items::styles_data(doc, &mut b)?;
     Ok(b)
 }
 
@@ -293,14 +262,13 @@ pub(crate) fn build(doc: &Document, drop_macros: bool) -> Result<Built, WriteErr
 /// them out ([`build`]), so a drawing that holds one, saved into a file a save made without it, holds what the file holds.
 pub(crate) fn same(doc: &Document, base: &Document, drop_macros: bool) -> bool {
     let parts = |d: &Document| -> Vec<Arc<Part>> { d.parts.iter().filter(|p| rides(p) && !(drop_macros && is_macro_part(p))).cloned().collect() };
-    let custom = |d: &Document| -> Vec<diacraft_doc::CustomProp> { d.props.custom.iter().filter(|c| c.format != Format::Odf).cloned().collect() };
     let pages = |d: &Document| -> Vec<(Arc<str>, Option<diacraft_doc::Page>)> {
         d.pages.iter().map(|p| (Arc::clone(&p.name), shell::page_shell(p))).collect()
     };
     let styles = |d: &Document| -> Vec<Option<diacraft_doc::Style>> { d.styles.iter().map(|s| shell::style_shell(s)).collect() };
     shell::document_shell(doc) == shell::document_shell(base)
         && parts(doc) == parts(base)
-        && custom(doc) == custom(base)
+        && build_items::carried_properties(doc) == build_items::carried_properties(base)
         && doc.validation == base.validation
         && doc.shape_data_sets == base.shape_data_sets
         && doc.data_sets == base.data_sets
@@ -308,8 +276,6 @@ pub(crate) fn same(doc: &Document, base: &Document, drop_macros: bool) -> bool {
         && styles(doc) == styles(base)
 }
 
-/// A sink for a fragment that holds no bytes: a shell never holds a picture or a part.
-struct NoSink;
 /// The element of a group's item: its shell and its stamp, under the key the group's entry has (`page`, `page-nth`, `name`, and `nth` for a group whose name is not its alone).
 pub(crate) fn group_item(
     keys: Vec<(String, String)>,
@@ -324,8 +290,6 @@ pub(crate) fn group_item(
 
 // ------------------------------------------------------------------------------------------------------------------ reading
 
-/// The source of the bytes a decode asks for, by the number of the blob.
-struct Blobs(HashMap<u32, Arc<[u8]>>);
 /// The `vsdx` children of the root of the document file, and the key an item names its object by.
 pub(crate) fn elements_of<'e>(root: &'e El, sc: &body::Sc) -> Vec<&'e El> {
     root.elements().filter(|e| sc.enter(e).is(e, ITEM)).collect()
@@ -466,10 +430,19 @@ fn parts_item(r: &mut Reader<'_>, doc: &mut Document, item: &El, package: Option
         damaged(r, "the parts");
         return Ok(());
     };
+    let Some(blobs) = part_blobs(r, fragment, package, keep)? else { return Ok(()) };
+    let Some(shell) = decode_document(r, fragment, &blobs, "the parts")? else { return Ok(()) };
+    put_parts(r, doc, &shell, keep)?;
+    replace_custom_properties(r, doc, &shell, keep)?;
+    r.report.carry.kept = r.report.carry.kept.saturating_add(1);
+    Ok(())
+}
+
+fn part_blobs(r: &mut Reader<'_>, fragment: &El, package: Option<&Package>, keep: bool) -> Result<Option<Blobs>, OdgError> {
     // The records of the bytes: each names an entry of the package under `DiaCraft/` by its path, with its size and the stamp of its bytes.
     let Ok(lists) = part_lists(fragment) else {
         damaged(r, "the parts");
-        return Ok(());
+        return Ok(None);
     };
     let mut blobs: HashMap<u32, Arc<[u8]>> = HashMap::new();
     let mut named: HashSet<String> = HashSet::new();
@@ -515,26 +488,27 @@ fn parts_item(r: &mut Reader<'_>, doc: &mut Document, item: &El, package: Option
             r.warn("diacraft_item_entry", || format!("{n} records of DiaCraft's document file {what}, and are left out"));
         }
     }
-    let Some(shell) = decode_document(r, fragment, &Blobs(blobs), "the parts")? else { return Ok(()) };
-    put_parts(r, doc, &shell, keep)?;
+    Ok(Some(Blobs(blobs)))
+}
+
+fn replace_custom_properties(r: &mut Reader<'_>, doc: &mut Document, shell: &Document, keep: bool) -> Result<(), OdgError> {
     // A user-defined property of the other formats is written as an ODF one, by its name and value, where the file says properties (`meta.xml`): **the exact property replaces that one** while the file still
     // says the same name and value; one another program changed or took out is stale or gone, and the file's own is read.
     let carried: Vec<_> = shell.props.custom.iter().filter(|c| c.format != Format::Odf).cloned().collect();
     if !carried.is_empty() {
         r.take_items(doc.props.custom.len().saturating_add(carried.len()))?;
         let mut custom = doc.props.custom.clone();
-        let mut taken: HashSet<usize> = HashSet::new();
-        let mut index: HashMap<(Arc<str>, Arc<str>), Vec<usize>> = HashMap::new();
+        // The places of each name and value in the file's order, taken from the front: one look for each property that is put back.
+        let mut index: HashMap<(Arc<str>, Arc<str>), VecDeque<usize>> = HashMap::new();
         for (at, c) in custom.iter().enumerate() {
             if c.format == Format::Odf {
-                index.entry((Arc::clone(&c.name), Arc::clone(&c.value))).or_default().push(at);
+                index.entry((Arc::clone(&c.name), Arc::clone(&c.value))).or_default().push_back(at);
             }
         }
         for c in carried {
-            let at = index.get(&(Arc::clone(&c.name), Arc::clone(&c.value))).and_then(|places| places.iter().copied().find(|a| !taken.contains(a)));
-            match at {
+            match index.get_mut(&(Arc::clone(&c.name), Arc::clone(&c.value))).and_then(VecDeque::pop_front) {
                 Some(at) => {
-                    taken.insert(at);
+                    r.report.work.places_looked_at = r.report.work.places_looked_at.saturating_add(1);
                     if let Some(slot) = custom.get_mut(at) {
                         *slot = c;
                     }
@@ -546,7 +520,6 @@ fn parts_item(r: &mut Reader<'_>, doc: &mut Document, item: &El, package: Option
             Arc::make_mut(&mut doc.props).custom = custom;
         }
     }
-    r.report.carry.kept = r.report.carry.kept.saturating_add(1);
     Ok(())
 }
 
@@ -593,25 +566,14 @@ fn put_parts(r: &mut Reader<'_>, doc: &mut Document, shell: &Document, keep: boo
 
 /// The items of one kind whose key is theirs alone, by `key`: two items for one object name nothing and are all left out, with a note.
 fn unique<'e>(r: &mut Reader<'_>, list: Vec<&'e El>, what: &str, key: impl Fn(&El) -> Option<String>) -> Vec<(&'e El, String)> {
-    let keys: Vec<Option<String>> = list.iter().map(|e| key(e)).collect();
-        *count.entry(k.as_str()).or_insert(0) += 1;
-    }
-    let (mut damaged_n, mut twice) = (0u64, 0u64);
-    let mut out = Vec::with_capacity(list.len());
-    for (e, k) in list.iter().zip(&keys) {
-        match k.as_deref() {
-            None => damaged_n += 1,
-            Some(k) if count.get(k).copied().unwrap_or(0) == 1 => out.push((*e, k.to_owned())),
-            Some(_) => twice += 1,
-        }
-    }
-    if damaged_n > 0 || twice > 0 {
-        r.report.carry.left_out = r.report.carry.left_out.saturating_add(damaged_n).saturating_add(twice);
+    let Alone { kept, damaged, twice } = by_key(&list, key);
+    if damaged > 0 || twice > 0 {
+        r.report.carry.left_out = r.report.carry.left_out.saturating_add(damaged).saturating_add(twice);
         r.warn("diacraft_item_ambiguous", || {
             format!("DiaCraft's document file has items for {what} that have no key, or name an object that another item names: they are left out")
         });
     }
-    out
+    kept
 }
 
 fn pages_items(r: &mut Reader<'_>, doc: &mut Document, list: &[&El]) -> Result<(), OdgError> {
@@ -716,10 +678,4 @@ pub(crate) fn read_group_item(r: &mut Reader<'_>, item: &El) -> Result<Option<Gr
         return Ok(None);
     };
     Ok(Some(GroupItem { fp, shell }))
-}
-
-/// Whether `OdgError` is a cap the read may not go past: for the callers that keep the reading of items going on a damaged one.
-#[allow(dead_code)]
-pub(crate) fn is_cap(e: &OdgError) -> bool {
-    matches!(e, OdgError::Limit { .. } | OdgError::TooComplex { .. })
 }

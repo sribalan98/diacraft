@@ -1,3 +1,19 @@
+//! What the index finds a master by.
+
+use std::collections::HashMap;
+
+use crate::stencil::family::Family;
+use crate::stencil::{MasterSpec, StencilSpec, line_ends};
+
+use super::index::Indexed;
+use super::{aliases, simple, work};
+
+/// What the index finds a master by.
+pub(super) struct Index {
+    /// The exact id of every shipped master and of every hidden line end, the first of an id.
+    pub(super) ids: HashMap<&'static str, &'static MasterSpec>,
+    /// The id and the name of every shipped master in the compared form, the shown masters' first, then the aliases', then the hidden masters': the first of each.
+    pub(super) keys: HashMap<Box<str>, &'static MasterSpec>,
 }
 
 impl Index {
@@ -45,13 +61,20 @@ impl Index {
     }
 
     /// The index of `stencils` as their tables give them.
+    pub(super) fn of_tables(stencils: &'static [StencilSpec], families: &'static [&'static Family], cap: usize) -> Option<Index> {
         let count = stencils.iter().map(|s| s.masters().len()).fold(0, usize::saturating_add);
         let masters = stencils.iter().flat_map(|s| s.masters()).map(|m| (m.id, m.name, m.is_hidden(), m));
         Index::new(count, cap, masters, aliases(families).filter(|a| a.stencil.is_none()).map(|a| (a.key, a.master)))
     }
 
     /// The index of the records of the stencil index.
+    pub(super) fn of_records(indexed: &Indexed, cap: usize) -> Option<Index> {
         let masters = indexed.rows.iter().map(|(_, record, spec)| (spec.id, record.name.as_str(), record.hidden, *spec));
         let everywhere = indexed.aliases.iter().filter(|named| named.alias.scope.is_none()).map(|named| (named.alias.key.as_str(), named.master.id));
         Index::new(indexed.rows.len(), cap, masters, everywhere)
     }
+}
+
+#[cfg(any(test, feature = "test-support"))]
+#[path = "../../../../../unit-tests/crates/engine/src/stencil/catalogue/index_part/seams.rs"]
+mod seams;

@@ -6,21 +6,25 @@
 //! document is only borrowed). Its budget is the one it is made with, and [`Evaluation::exhausted`] says when it has run out: the caller counts the target it stopped on as failed and goes no
 //! further with the rule.
 
+mod evaluation;
+mod met_name;
+mod met_names;
+
+pub use evaluation::Evaluation;
+
+use std::cell::Cell;
 use std::sync::Arc;
 
-use diacraft_doc::{Document, SheetRef};
-use diacraft_formula::{Expr, Formula, ParseError, Qualifier};
+use diacraft_formula::{Expr, Formula, Qualifier};
 
-use crate::eval::{Budget, Env, EvalCtx, EvalOptions, Evaluator, OperandMode, SetfMode};
-use crate::registry::lookup;
-use crate::value::{CellError, Value};
-
+use self::met_names::MetNames;
+use crate::eval::calls::registry::lookup;
 
 /// The functions that act (the reference's page lists them as ones a rule may call and should not): a validation evaluation does nothing for each, and the call is TRUE. `SETF` and
 /// `SETATREF` are not here: the evaluator has them, and a validation evaluation never writes what they ask (`SetfMode::Inert`).
 const ACTION_FUNCTIONS: [&str; 8] = ["CALLTHIS", "DOCMD", "GOTOPAGE", "HYPERLINK", "OPENFILE", "PLAYSOUND", "RUNADDON", "RUNADDONWARGS"];
 
-/// Whether `name` is a function that acts, which a validation evaluation does nothing for (see [`ACTION_FUNCTIONS`]).
+/// An expression, parsed. A text that does not parse is an expression too: it keeps its parse error, and working it out gives an error value, as a text that cannot be worked
 /// out does.
 #[derive(Clone, Debug)]
 pub struct Expression {
@@ -34,29 +38,24 @@ impl Expression {
         Expression { formula: Arc::new(diacraft_formula::parse(text)) }
     }
 
-    /// Why the text does not parse, if it does not.
-    #[must_use]
-    pub fn syntax_error(&self) -> Option<ParseError> {
-        self.formula.ast.as_ref().err().copied()
-    }
-
     /// The name of every function the expression calls, as written, in the order met, each name once (without regard to letter case). A text that does not parse calls none.
     #[must_use]
     pub fn function_names(&self) -> Vec<Arc<str>> {
+        self.names_met(&Cell::new(0))
+    }
+
+    /// [`Self::function_names`], counting in `compared` how many times one name is held against another.
+    fn names_met(&self, compared: &Cell<usize>) -> Vec<Arc<str>> {
         let Ok(root) = &self.formula.ast else { return Vec::new() };
-        let mut out: Vec<Arc<str>> = Vec::new();
+        let mut names = MetNames::new(compared);
         let mut stack: Vec<&Expr> = vec![root];
         while let Some(e) = stack.pop() {
             match e {
                 Expr::Call(c) => {
-                    if !out.iter().any(|n| n.eq_ignore_ascii_case(&c.name)) {
-                        out.push(Arc::clone(&c.name));
-                    }
+                    names.add(&c.name);
                     for q in &c.qualifiers {
                         if let Qualifier::Call { name, args } = q {
-                            if !out.iter().any(|n| n.eq_ignore_ascii_case(name)) {
-                                out.push(Arc::clone(name));
-                            }
+                            names.add(name);
                             stack.extend(args.iter().rev().flatten());
                         }
                     }
@@ -70,7 +69,7 @@ impl Expression {
                 _ => {}
             }
         }
-        out
+        names.into_names()
     }
 }
 
@@ -79,10 +78,13 @@ impl Expression {
 pub fn knows_function(name: &str) -> bool {
     lookup(name).is_some()
 }
+
+/// Whether `name` is a function that acts, which a validation evaluation does nothing for (see `ACTION_FUNCTIONS`).
 #[must_use]
 pub fn is_action_function(name: &str) -> bool {
     ACTION_FUNCTIONS.iter().any(|f| f.eq_ignore_ascii_case(name))
 }
 
-/// An expression, parsed. A text that does not parse is an expression too: it gives [`Expression::syntax_error`], and working it out gives an error value, as a text that cannot be worked
-}
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/calc/src/eval/dry_runs/expressions/tests.rs"]
+mod tests;

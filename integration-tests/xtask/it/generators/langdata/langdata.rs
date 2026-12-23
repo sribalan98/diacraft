@@ -5,7 +5,7 @@
 //! (`LANGDATA_CLDR` and `LANGDATA_ICU` name the folders: docs/development.md).
 
 use sha2::{Digest, Sha256};
-use xtask::langdata::{self, PINS, Pins, check_i18n_source, generate};
+use xtask::generators::langdata::{self, PINS, Pins, check_i18n_source, generate};
 
 use crate::TempDir;
 
@@ -155,23 +155,8 @@ const QUOTES_TRADITIONAL: [&str; 4] = ["\u{300c}", "\u{300d}", "\u{300e}", "\u{3
 const QUOTES_PORTUGAL: [&str; 4] = ["\u{ab}", "\u{bb}", "\u{201c}", "\u{201d}"];
 const QUOTES_SWISS_FRENCH: [&str; 4] = ["\u{ab}", "\u{bb}", "\u{2039}", "\u{203a}"];
 
-/// The locales of the miniature CLDR whose `delimiters.json` is written, with the marks each resolves to (the JSON of a release holds resolved data).
-const LOCALES: [(&str, [&str; 4]); 14] = [
-    ("und", QUOTES_ENGLISH),
-    ("en", QUOTES_ENGLISH),
-    ("en-GB", QUOTES_ENGLISH),
-    ("de", QUOTES_GERMAN),
-    ("de-CH", QUOTES_GERMAN),
-    ("fr-CH", QUOTES_SWISS_FRENCH),
-    ("zh", QUOTES_ENGLISH),
-    ("zh-Hans", QUOTES_ENGLISH),
-    ("zh-Hant", QUOTES_TRADITIONAL),
-    ("zh-Hant-HK", QUOTES_TRADITIONAL),
-    ("pt", QUOTES_ENGLISH),
-    ("pt-PT", QUOTES_PORTUGAL),
-    ("pt-AO", QUOTES_PORTUGAL),
-    ("en-US-POSIX", QUOTES_ENGLISH),
-];
+const LOCALES_TABLE: &str = include_str!("locales.tsv");
+const NAMES_TABLE: &str = include_str!("names.tsv");
 
 const LIKELY: &str = r#"{"supplemental": {"version": {"_unicodeVersion": "16.0.0", "_cldrVersion": "49"}, "likelySubtags": {
     "und": "en-Latn-US", "en": "en-Latn-US", "de": "de-Latn-DE", "zh": "zh-Hans-CN", "zh-TW": "zh-Hant-TW", "zh-HK": "zh-Hant-HK", "zh-SG": "zh-Hans-SG",
@@ -215,6 +200,16 @@ impl Fixture {
     }
 }
 
+fn quotes(name: &str) -> [&'static str; 4] {
+    match name {
+        "english" => QUOTES_ENGLISH,
+        "german" => QUOTES_GERMAN,
+        "traditional" => QUOTES_TRADITIONAL,
+        "portugal" => QUOTES_PORTUGAL,
+        "swiss-french" => QUOTES_SWISS_FRENCH,
+        other => panic!("unknown quotes {other:?}"),
+    }
+}
 
 fn delimiters(locale: &str, marks: [&str; 4]) -> String {
     format!(
@@ -227,65 +222,33 @@ fn names(kind: &str, entries: &[(&str, &str)]) -> String {
     let body: Vec<String> = entries.iter().map(|(k, v)| format!("\"{k}\": \"{v}\"")).collect();
     format!(r#"{{"main": {{"en": {{"localeDisplayNames": {{"{kind}": {{{}}}}}}}}}}}"#, body.join(", "))
 }
+
+fn names_of(rows: &[diacraft_testkit_base::tsv::Row], case: &str, count: usize) -> String {
+    let chosen: Vec<_> = rows.iter().filter(|row| row.get("case") == case).collect();
+    assert_eq!(chosen.len(), count, "{case}");
+    let entries: Vec<(&str, &str)> = chosen.iter().map(|row| (row.get("code"), row.get("name"))).collect();
+    names(case, &entries)
+}
+
 fn write_cldr(dir: &TempDir, version: &str, license: &str) {
     dir.write("cldr-core/package.json", &format!(r#"{{"name": "cldr-core", "version": "{version}", "license": "{license}", "cldrVersion": "49"}}"#));
     dir.write("LICENSE", "UNICODE LICENSE V3\n");
     dir.write("cldr-core/supplemental/likelySubtags.json", LIKELY);
     dir.write("cldr-core/supplemental/weekData.json", WEEK_DATA);
-    let languages = [
-        ("de", "German"),
-        ("en", "English"),
-        ("en-GB", "British English"),
-        ("en-GB-alt-short", "UK English"),
-        ("ar-001", "Modern Standard Arabic"),
-        ("ga", "Irish"),
-        ("gd", "Scottish Gaelic"),
-        ("he", "Hebrew"),
-        ("ca", "Catalan"),
-        ("af", "Afrikaans"),
-        ("es", "Spanish"),
-        ("no", "Norwegian"),
-        ("nb", "Norwegian Bokm\u{e5}l"),
-        ("nn", "Norwegian Nynorsk"),
-        ("quc", "K\u{2019}iche\u{2019}"),
-        ("pa", "Punjabi"),
-        ("pt", "Portuguese"),
-        ("zh", "Chinese"),
-        ("ar", "Arabic"),
-        ("ja", "Japanese"),
-        ("fr", "French"),
-    ];
-    let scripts =
-        [("Latn", "Latin"), ("Hans", "Simplified"), ("Hant", "Traditional"), ("Hans-alt-stand-alone", "Simplified Han"), ("Arab", "Arabic")];
-    let territories = [
-        ("AS", "American Samoa"),
-        ("AT", "Austria"),
-        ("CN", "China"),
-        ("CO", "Colombia"),
-        ("DE", "Germany"),
-        ("ES", "Spain"),
-        ("GB", "United Kingdom"),
-        ("GB-alt-short", "UK"),
-        ("GT", "Guatemala"),
-        ("HK", "Hong Kong SAR China"),
-        ("IE", "Ireland"),
-        ("IL", "Israel"),
-        ("NO", "Norway"),
-        ("TW", "Taiwan"),
-        ("US", "United States"),
-        ("ZA", "South Africa"),
-        ("029", "Caribbean"),
-    ];
-    dir.write("cldr-localenames-full/main/en/languages.json", &names("languages", &languages));
-    dir.write("cldr-localenames-full/main/en/scripts.json", &names("scripts", &scripts));
-    dir.write("cldr-localenames-full/main/en/territories.json", &names("territories", &territories));
+    let name_rows = diacraft_testkit_base::tsv::rows(NAMES_TABLE);
+    dir.write("cldr-localenames-full/main/en/languages.json", &names_of(&name_rows, "languages", 21));
+    dir.write("cldr-localenames-full/main/en/scripts.json", &names_of(&name_rows, "scripts", 5));
+    dir.write("cldr-localenames-full/main/en/territories.json", &names_of(&name_rows, "territories", 17));
     dir.write("cldr-localenames-full/main/en/variants.json", &names("variants", &[("VALENCIA", "Valencian"), ("POSIX", "Computer")]));
     dir.write(
         "cldr-localenames-full/main/en/localeDisplayNames.json",
         r#"{"main": {"en": {"localeDisplayNames": {"localeDisplayPattern": {"localePattern": "{0} ({1})", "localeSeparator": "{0}, {1}", "localeKeyTypePattern": "{0}: {1}"}}}}}"#,
     );
-    for (locale, marks) in LOCALES {
-        dir.write(&format!("cldr-misc-full/main/{locale}/delimiters.json"), &delimiters(locale, marks));
+    let locale_rows = diacraft_testkit_base::tsv::rows(LOCALES_TABLE);
+    assert_eq!(locale_rows.len(), 14);
+    for row in &locale_rows {
+        let locale = row.get("locale");
+        dir.write(&format!("cldr-misc-full/main/{locale}/delimiters.json"), &delimiters(locale, quotes(row.get("quotes"))));
     }
 }
 
@@ -588,8 +551,11 @@ fn two_runs_give_the_same_bytes_whatever_order_the_files_were_made_in() {
     // A different locale directory made first, in a folder of its own, gives the same marks.
     let reordered = TempDir::new("langdata-cldr-reordered");
     write_cldr(&reordered, "49.0.0", "Unicode-3.0");
-    for (locale, marks) in LOCALES.iter().rev() {
-        reordered.write(&format!("cldr-misc-full/main/{locale}/delimiters.json"), &delimiters(locale, *marks));
+    let locale_rows = diacraft_testkit_base::tsv::rows(LOCALES_TABLE);
+    assert_eq!(locale_rows.len(), 14);
+    for row in locale_rows.iter().rev() {
+        let locale = row.get("locale");
+        reordered.write(&format!("cldr-misc-full/main/{locale}/delimiters.json"), &delimiters(locale, quotes(row.get("quotes"))));
     }
     let third = generate(reordered.path(), first.icu.path(), &first.pins()).unwrap();
     assert_eq!(third.quotes, a.quotes);

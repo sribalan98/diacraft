@@ -13,8 +13,8 @@ use diacraft_engine::snap::{
 use diacraft_testkit::build::{DocBuilder, PageBuilder};
 use serde_json::json;
 
-use crate::shapeops::{Build, put};
-use crate::snap_container::{page_of, rect};
+use crate::draw::shapeops::shapeops::{Build, put};
+use crate::snap::snap_container::{page_of, rect};
 use crate::{blank_session, check_session, run};
 
 /// A shape `size` with its pin at `pin` and one connection row for each of `points` (in the shape's frame, numbered from 0).
@@ -326,4 +326,29 @@ fn the_pull_of_a_point_asks_no_query_of_the_library_and_has_no_pair_to_weigh_whe
     assert!(out.guide_pairs > 0 && out.guide_pairs <= MAX_LIBRARY_QUERIES * MAX_GUIDES * MAX_OWN_POINTS, "{out:?}");
     let out = moved(&strengths(10, 10, 13, true, false), &doc, &[(3.97, 3.5)]);
     assert_eq!(out.queries, 1, "a place is the answer and nothing outranks it: {out:?}");
+}
+
+#[test]
+fn a_distribution_down_the_page_with_guides_keeps_the_hold_of_a_connection_point_on_an_upright_guide() {
+    // The shape 100 is held to the upright guide by its connection point, 0.5 inch from its left side. A distribution down the page with guides makes its hold across the page again
+    // with the new ones: by the same point, so that the shape stays where it is and still follows the upright guide.
+    let mut s = guides_only();
+    let g = guide(&mut s, "vertical", 4.0);
+    put(
+        &mut s,
+        vec![
+            with_points(100, (2.0, 1.0), (6.0, 1.0), &[(0.5, 1.0)]),
+            with_points(101, (2.0, 1.0), (9.0, 3.0), &[(0.5, 1.0)]),
+            with_points(102, (2.0, 1.0), (9.0, 7.0), &[(0.5, 1.0)]),
+        ],
+    );
+    run(&mut s, "shape.move", json!({"ids": [100], "dx": -1.53, "dy": 0.0, "snap": true}));
+    assert!(formula(&s, 100, "AlignLeft").is_some_and(|f| f.ends_with("-Connections.X1")), "{:?}", formula(&s, 100, "AlignLeft"));
+    let done = run(&mut s, "shape.distribute", json!({"ids": [100, 101, 102], "how": "middle", "guides": true}));
+    assert_eq!(done["loose"], json!([]), "{done}");
+    assert!(near(value(&s, 100, "PinX"), 4.5), "the shape stays where it is across the page: {}", value(&s, 100, "PinX"));
+    assert!(formula(&s, 100, "AlignLeft").is_some_and(|f| f.ends_with("-Connections.X1")), "{:?}", formula(&s, 100, "AlignLeft"));
+    run(&mut s, "guide.move", json!({"id": g, "at": 5.0}));
+    assert!(near(value(&s, 100, "PinX"), 5.5), "and follows the upright guide by its point: {}", value(&s, 100, "PinX"));
+    assert_eq!(check_session(&s), Ok(()));
 }

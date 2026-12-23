@@ -1,3 +1,9 @@
+//! How far each kind of target pulls, in **screen pixels** (the engine takes a pull in pixels at the zoom of the window, `craft_snap::Reach::Screen`).
+
+use super::{STRENGTH_MAX, STRENGTHS};
+
+/// How far each kind of target pulls, in **screen pixels** (the engine takes a pull in pixels at the zoom of the window, `craft_snap::Reach::Screen`). A part of
+/// [`SnapSettings`](crate::snap::SnapSettings), so of the document. 0 is a pull of nothing: a target pulls only a shape that already lies on it.
 ///
 /// The alignment of other shapes (their edges and middles), the page margins, equal spacings and equal sizes, which the dynamic grid draws, are the **Extensions**
 /// slider's ("adjust the Extensions snap strength" for the dynamic grid); the grid and the ruler have their own, and pull no longer from any distance.
@@ -61,3 +67,6 @@ impl Default for Strength {
     }
 }
 
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/snap/settings/strength/tests.rs"]
+mod tests;

@@ -1,29 +1,12 @@
-//! The label of a connector.
+//! The label of a connector (`docs/commands/connectors.md` "The label").
 //!
-//! Our rule, a project rule; give the cells it writes. A connector's label
-//!
-//! * starts upright. A native Text Block handle turn keeps its heading on reroute. An explicit local angle turns with the shape's frame;
-//! * starts halfway along the native route. Dragging its pin records the fraction along the route and signed distance left of the supporting leg.
-//!   `TxtPinX/Y` hold that position in the connector frame. A file's unanchored label uses the middle leg (the longer central leg for an even count);
-//! * has a **text background that hides the line under it**: `TextBkgnd` white (`#FFFFFF`) where the connector has none, painted as a rectangle
-//!   hugging the text. White is the page colour of a new drawing; a background of another colour that the file chose is left.
-//!
-//! An explicit imported anchor replaces the middle-leg position with its share of the new route, signed distance and page offsets. A draw.io file's label has one
-//! always, half along the route where the file says nothing else, so that it stays where the file put it; a drag of its text writes the anchor again, at the place it was dragged to.
-//! A file connector with a text-angle formula or a nonzero local angle keeps that setting when its route changes, and so does a connector that holds an imported
-//! anchor: a label a draw.io file laid along its line keeps its `ANGLEALONGPATH` formula, which follows the route by itself, and a turn a person gave it
-//! afterwards is kept.
-//!
-//! **A pin that a formula drives keeps the formula**.
-//! The number for `TxtPinX` or `TxtPinY` goes to the cell a `SETATREF` names, or to the control cell a plain reference reads (a connector master drives the pin from
-//! its `TextPosition` control), so that the yellow handle goes with the text. Only a pin with no formula, or with the formula it is created with (`Width*0.5`,
-//! `Height*0.5`), is written over. Any other formula, the file's or a person's, is kept and places the text.
-//! **A cell that drives a pin is the handle a person drags**, so places it only when the route takes another shape in the connector's frame,
-//! and never when the edit itself wrote it. A handle off the automatic places keeps its share of the route's length and its offset to the left of the way, as a label
-//! dragged on a connector DiaCraft made does; one on an automatic place goes to the new one.
-//! Is written for a connector DiaCraft made, whenever it is routed, and for a connector of a file only when it is routed again and has text
-//! The text cells of a connector of a file that is not routed are not touched. A cell that already holds the value is not
-//! written, and a cell a `GUARD` protects is left as it is.
+//! A connector's label starts upright, halfway along its route, on a white text background (`TextBkgnd`) that hides the line under it. A dragged pin
+//! is kept as a share of the route and a signed distance left of its leg, in the connector's frame; an imported anchor
+//! takes its share of the new route, and a text angle the file or a person gave is kept. A
+//! pin a formula drives keeps the formula: the number goes to the cell a `SETATREF` names or the control cell it reads, and is placed only when the
+//! route changes shape. It is written for a connector DiaCraft made
+//! whenever it is routed, and for a file's only when it is routed again and has text; a cell that holds the value already, or is
+//! guarded, is not written.
 
 use std::sync::Arc;
 
@@ -34,11 +17,11 @@ use diacraft_doc::{
 use diacraft_formula::{Expr, Formula};
 pub(crate) use diacraft_mxfile::Anchor as Anchored;
 
-use super::Problem;
-use super::connectors::Routed;
-use super::read::Reader;
-use super::reroute::SAME_ROUTE;
-use super::route::P;
+use crate::draw::Problem;
+use crate::draw::connectors::Routed;
+use crate::draw::read::Reader;
+use crate::draw::reroute::SAME_ROUTE;
+use crate::draw::route::P;
 use crate::stencil::number_text;
 
 /// The colour of a label's background.
@@ -56,15 +39,16 @@ const MAX_PASSES: usize = 10;
 /// The formula of a label laid along its line, up to its share of the path.
 const ALONG_PATH: &str = "IF(FlipX=FlipY,0 deg,180 deg)+ANGLEALONGPATH(Geometry1.Path,";
 
+/// The two cells of the text block's pin, across and up, each with the formula it is created with.
+pub(in crate::draw) const PINS: [(&str, &str); 2] = [("TxtPinX", "Width*0.5"), ("TxtPinY", "Height*0.5")];
 
 /// The most steps of the evaluator one label's size takes.
 const SIZE_STEPS: u64 = 100_000;
 
 const FRACTION: &str = "DiaCraftTextFraction";
 const LEFT: &str = "DiaCraftTextLeft";
-pub(super) const LOCAL_ANGLE: &str = "DiaCraftTextLocalAngle";
+pub(in crate::draw) const LOCAL_ANGLE: &str = "DiaCraftTextLocalAngle";
 
-pub(super) fn user_value(name: &str) -> CellAddr {
 /// How many of draw.io's pixels make an inch: a label's distance along a route is a whole number of them (the mapping spec).
 const PX_PER_INCH: f64 = 100.0;
 
@@ -102,6 +86,7 @@ impl Own {
         }
     }
 }
+
 /// The middle leg of a route and the middle of it, or the point itself for a route of no length.
 pub(crate) fn middle_of(points: &[P]) -> Option<P> {
     let legs: Vec<(P, P)> = points.windows(2).filter_map(|w| Some((*w.first()?, *w.get(1)?))).collect();
@@ -119,7 +104,7 @@ pub(crate) fn middle_of(points: &[P]) -> Option<P> {
 }
 
 /// An angle brought to the range from just over -pi to pi.
-fn wrapped(a: f64) -> f64 {
+pub(in crate::draw) fn wrapped(a: f64) -> f64 {
     let turn = std::f64::consts::TAU;
     let r = a.rem_euclid(turn);
     if r > std::f64::consts::PI { r - turn } else { r }
@@ -149,7 +134,7 @@ fn along_path(formula: &str) -> Option<(f64, f64)> {
 
 /// The formula of a laid-along label after the connector's ends are swapped: the label is at the share `1 - f` of the path, which runs the other
 /// way there, so it takes the other half turn to look as it did. `None` for any other formula.
-pub(super) fn reversed_along_path(formula: &str) -> Option<String> {
+pub(in crate::draw) fn reversed_along_path(formula: &str) -> Option<String> {
     let (share, half) = along_path(formula)?;
     let share = ((1.0 - share) * 1e9).round() / 1e9;
     let half = (half + 180.0).rem_euclid(360.0);
@@ -333,8 +318,8 @@ fn rewritten(old: &Reader<'_>, reader: &Reader<'_>, sheet: &SheetRef, addr: &Cel
 /// the one it was.
 fn same_course(old: &Reader<'_>, sheet: &SheetRef, routed: &Routed) -> bool {
     let pose = old.pose(sheet);
-    let Ok(Some(was)) = super::hand::base_route_within(old, sheet, &pose, super::hand::MAX_ROWS) else { return pose == routed.pose };
-    let now = super::route::tidy_all(routed.points.clone());
+    let Ok(Some(was)) = crate::draw::hand::base_route_within(old, sheet, &pose, crate::draw::hand::MAX_ROWS) else { return pose == routed.pose };
+    let now = crate::draw::route::tidy_all(routed.points.clone());
     was.len() == now.len()
         && was.iter().zip(&now).all(|(a, b)| {
             let (a, b) = (pose.down(*a), routed.pose.down(*b));
@@ -342,15 +327,12 @@ fn same_course(old: &Reader<'_>, sheet: &SheetRef, routed: &Routed) -> bool {
         })
 }
 
-/// The two cells of the text block's pin, across and up, each with the formula it is created with.
-pub(super) const PINS: [(&str, &str); 2] = [("TxtPinX", "Width*0.5"), ("TxtPinY", "Height*0.5")];
-
 /// The cell that takes the number for the pin `name` (`TxtPinX` or `TxtPinY`) of `sheet`, or `None` when the pin's formula is left to place the text.
 ///
 /// The pin itself when it has no formula or the formula it is created with, `creation`. The cell a `SETATREF` names, followed through, and the control cell a plain
 /// reference reads: either is written as a drag of the handle writes it. `None` for any other formula of the pin, and for a cell reached that holds `BOUND`, which is
 /// kept whole.
-pub(super) fn pin_cell(reader: &Reader<'_>, sheet: &SheetRef, name: &str, creation: &str) -> Option<CellAddr> {
+pub(in crate::draw) fn pin_cell(reader: &Reader<'_>, sheet: &SheetRef, name: &str, creation: &str) -> Option<CellAddr> {
     let pin = CellAddr::direct(name);
     let mut addr = pin.clone();
     for _ in 0..=MAX_PASSES {
@@ -406,11 +388,12 @@ pub(crate) fn own(reader: &Reader<'_>, at: &ShapeRef) -> Option<Own> {
         Along::MiddleLeg
     };
     let mut steps = SIZE_STEPS;
-    let width = super::label_line::measure(reader.doc(), &sheet, "TEXTWIDTH(TheText)", &mut steps)?;
-    let height = super::label_line::measure(reader.doc(), &sheet, "TEXTHEIGHT(TheText,TEXTWIDTH(TheText))", &mut steps)?;
+    let width = crate::draw::label_line::measure(reader.doc(), &sheet, "TEXTWIDTH(TheText)", &mut steps)?;
+    let height = crate::draw::label_line::measure(reader.doc(), &sheet, "TEXTHEIGHT(TheText,TEXTWIDTH(TheText))", &mut steps)?;
     (width > 0.0 && height > 0.0).then_some(Own { along, size: (width, height) })
 }
 
+pub(in crate::draw) fn user_value(name: &str) -> CellAddr {
     CellAddr::in_row("User", None, RowKey::name(name), "Value")
 }
 
@@ -419,7 +402,7 @@ fn user_write(name: &str, n: f64) -> CellWrite {
 }
 
 /// The writes of an imported anchor's four rows, the default one too, for a label laid along its line.
-pub(super) fn anchor_writes(sheet: &SheetRef, anchor: &Anchored) -> impl Iterator<Item = (SheetRef, CellWrite)> {
+pub(in crate::draw) fn anchor_writes(sheet: &SheetRef, anchor: &Anchored) -> impl Iterator<Item = (SheetRef, CellWrite)> {
     let values = [anchor.t, anchor.d, anchor.offset.0, anchor.offset.1];
     Anchored::ROWS.into_iter().zip(values).map(move |(row, value)| (sheet.clone(), user_write(row, value)))
 }
@@ -429,7 +412,7 @@ pub(super) fn anchor_writes(sheet: &SheetRef, anchor: &Anchored) -> impl Iterato
 fn legacy_position(old: &Reader<'_>, sheet: &SheetRef) -> Option<(f64, f64)> {
     let pose = old.pose(sheet);
     let pin = pose.up((old.number(sheet, "TxtPinX"), old.number(sheet, "TxtPinY")));
-    let Ok(Some(route)) = super::hand::base_route_within(old, sheet, &pose, super::hand::MAX_ROWS) else { return None };
+    let Ok(Some(route)) = crate::draw::hand::base_route_within(old, sheet, &pose, crate::draw::hand::MAX_ROWS) else { return None };
     if [middle_of(&route), native_point(&route, 0.5, 0.0)].into_iter().flatten().any(|p| (p.0 - pin.0).hypot(p.1 - pin.1) < 1e-7) {
         return None;
     }
@@ -445,7 +428,7 @@ fn user_number(sheet: &Sheet, name: &str) -> Option<f64> {
 /// and an imported one's anchor are a fraction of the route's length from the begin and an offset to the
 /// left of the way, so the fraction `f` becomes `1 - f` and the offset changes its sign, and the next reroute puts the label where it was along the route. The anchor's move
 /// on the page is no part of the way and stays. None for a shape with no saved place, and none a cell holds already.
-pub(super) fn turned_over(sheet: &SheetRef, shape: &Sheet) -> Vec<(SheetRef, CellWrite)> {
+pub(in crate::draw) fn turned_over(sheet: &SheetRef, shape: &Sheet) -> Vec<(SheetRef, CellWrite)> {
     let [anchor_fraction, anchor_left, ..] = Anchored::ROWS;
     let dragged = saved_position(shape).map(|(fraction, left)| ([FRACTION, LEFT], fraction, left));
     let imported = Anchored::from_sheet(shape).map(|anchor| ([anchor_fraction, anchor_left], anchor.t, anchor.d));
@@ -474,7 +457,7 @@ fn native_position_on_reroute(saved: Option<P>, has_text: bool, legacy: impl FnO
 }
 
 /// Whether the shape is in a frame DiaCraft gives a routed connector of its own: the Connector tool's chord in its own cells, or a frame that does not turn (the run of the ends, their rise,
-/// or level), which an instance of a routed stencil master of that frame reads from its master (`stencil/link_frame.rs`).
+/// or level), which an instance of a routed stencil master of that frame reads from its master (`stencil/store/link_frame.rs`).
 fn own_frame(doc: &Document, shape: &Shape) -> bool {
     let angle = shape.sheet.cell("Angle").filter(|cell| cell.unit.is_none());
     let chord = angle.is_some_and(|cell| cell.formula.text() == Some("ATAN2(EndY-BeginY,EndX-BeginX)"));
@@ -493,13 +476,13 @@ fn own_frame(doc: &Document, shape: &Shape) -> bool {
 /// The connector.add chord frame, with or without recorded label inputs, or the run, level or rise frame of a routed stencil master.
 /// The draw.io chord has a degree unit and ODF connectors carry their source description.
 /// The route marker alone also occurs on both kinds of imported connector.
-pub(super) fn native_text(reader: &Reader<'_>, at: &ShapeRef, sheet: &SheetRef) -> bool {
+pub(in crate::draw) fn native_text(reader: &Reader<'_>, at: &ShapeRef, sheet: &SheetRef) -> bool {
     let Owner::Page(page) = at.owner else { return false };
     let Some(shape) = reader.doc().shape(at) else { return false };
     reader.is_routed(sheet)
         && own_frame(reader.doc(), shape)
         && !shape.ext.get().is_some_and(|ext| ext.odf != OdfShape::default())
-        && super::style::path_style(reader, page, sheet) != super::style::PathStyle::Curved
+        && crate::draw::style::path_style(reader, page, sheet) != crate::draw::style::PathStyle::Curved
 }
 
 /// Project the pin onto the nearest leg of the existing route in parent coordinates. Keep the
@@ -535,13 +518,13 @@ fn project_pin(points: &[P], pin: P) -> Option<(f64, f64)> {
 /// The imported anchor of a connector of a draw.io file after its text was dragged to `pin`, a point of the connector's own frame, so that the next route keeps the text where it
 /// was put: the share of the route nearest the pin, the distance to its left, and what is left over, past an end of the route say, as an offset on the page.
 /// `None` for a connector with no imported anchor, for a native one (whose own rows [`position_after_drag`] gives) and for a route that is not read as lines.
-pub(super) fn anchor_after_drag(reader: &Reader<'_>, at: &ShapeRef, sheet: &SheetRef, pin: P) -> Option<Anchored> {
+pub(in crate::draw) fn anchor_after_drag(reader: &Reader<'_>, at: &ShapeRef, sheet: &SheetRef, pin: P) -> Option<Anchored> {
     let shape = reader.doc().shape(at)?;
     if Anchored::from_sheet(&shape.sheet).is_none() || native_text(reader, at, sheet) {
         return None;
     }
     let pose = reader.pose(sheet);
-    let Ok(Some(route)) = super::hand::base_route_within(reader, sheet, &pose, super::hand::MAX_ROWS) else { return None };
+    let Ok(Some(route)) = crate::draw::hand::base_route_within(reader, sheet, &pose, crate::draw::hand::MAX_ROWS) else { return None };
     let target = pose.up(pin);
     let (t, left) = project_pin(&route, target)?;
     // `anchored_point` measures the share in whole px, so what the rounding moves is in the offset too.
@@ -553,12 +536,12 @@ pub(super) fn anchor_after_drag(reader: &Reader<'_>, at: &ShapeRef, sheet: &Shee
     Some(Anchored { t, d: tidy(d), offset: (tidy(over.0), tidy(over.1)) }).filter(|anchor| anchor.offset.0.is_finite() && anchor.offset.1.is_finite())
 }
 
-pub(super) fn position_after_drag(reader: &Reader<'_>, at: &ShapeRef, sheet: &SheetRef, pin: P) -> Option<[(CellAddr, f64); 2]> {
+pub(in crate::draw) fn position_after_drag(reader: &Reader<'_>, at: &ShapeRef, sheet: &SheetRef, pin: P) -> Option<[(CellAddr, f64); 2]> {
     if !native_text(reader, at, sheet) {
         return None;
     }
     let pose = reader.pose(sheet);
-    let Ok(Some(route)) = super::hand::base_route_within(reader, sheet, &pose, super::hand::MAX_ROWS) else { return None };
+    let Ok(Some(route)) = crate::draw::hand::base_route_within(reader, sheet, &pose, crate::draw::hand::MAX_ROWS) else { return None };
     let (t, d) = project_pin(&route, pose.up(pin))?;
     Some([(user_value(FRACTION), t), (user_value(LEFT), d)])
 }
@@ -643,16 +626,18 @@ pub(crate) fn write(doc: &mut Document, writes: Vec<(SheetRef, CellWrite)>) -> R
     Ok(())
 }
 
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/draw/text/label/tests.rs"]
+mod tests;
+
 #[cfg(kani)]
-#[cfg(kani)]
+#[path = "../../../../../kani-tests/crates/engine/src/draw/text/label/native_label_proofs.rs"]
 mod native_label_proofs;
 
 #[cfg(kani)]
-mod angle_edit_proofs {
-}
+#[path = "../../../../../kani-tests/crates/engine/src/draw/text/label/angle_edit_proofs.rs"]
+mod angle_edit_proofs;
 
-#[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-}
+#[cfg(kani)]
+#[path = "../../../../../kani-tests/crates/engine/src/draw/text/label/kani_proofs.rs"]
+mod kani_proofs;

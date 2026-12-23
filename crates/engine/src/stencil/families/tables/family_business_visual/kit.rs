@@ -5,6 +5,8 @@ use crate::stencil::MASTER_SHAPE_ID;
 use crate::stencil::family_general::figure::{E, Member, Path, f, h, w};
 use crate::stencil::maths::SameMaths;
 
+pub(in crate::stencil) use diacraft_doc::round6 as tidy;
+
 /// The group's sheet, as a member's formulas name it.
 pub(in crate::stencil) const GROUP: &str = "Sheet.5";
 
@@ -12,6 +14,7 @@ const _: () = assert!(MASTER_SHAPE_ID == 5, "a member names its group as Sheet.5
 
 /// The most `Geometry` sections the window reads of one shape (its scene's outline): a member draws at most this many paths, so that the window's outline of it is what the page draws.
 pub(in crate::stencil) const PATHS_PER_MEMBER: usize = 8;
+
 /// A rectangle over the shares `(x0, y0)` to `(x1, y1)` of the box.
 pub(in crate::stencil) fn rect(x0: f64, y0: f64, x1: f64, y1: f64) -> Path {
     Path::shares(&[(x0, y0), (x1, y0), (x1, y1), (x0, y1)])
@@ -65,23 +68,17 @@ pub(in crate::stencil) fn rounded(x0: f64, y0: f64, x1: f64, y1: f64, r: f64) ->
 pub(in crate::stencil) fn star_points(n: usize, start: f64, r: f64) -> Vec<(f64, f64)> {
     (0..n)
         .map(|k| {
-            #[allow(clippy::cast_precision_loss, reason = "a corner count of a figure, a few dozen at most")]
+            #[expect(clippy::cast_precision_loss, reason = "a corner count of a figure, a few dozen at most")]
             let a = (start + 360.0 * k as f64 / n as f64).to_radians();
             (tidy(0.5 + 0.5 * r * a.same_cos()), tidy(0.5 + 0.5 * r * a.same_sin()))
         })
         .collect()
 }
 
-/// A share to a millionth, so that the number a formula writes is the number its value is worked out with.
-pub(in crate::stencil) fn tidy(v: f64) -> f64 {
-    let rounded = (v * 1.0e6).round() / 1.0e6;
-    if rounded == 0.0 || !rounded.is_finite() { 0.0 } else { rounded }
-}
-
 /// A star of `n` points: corners on the whole half box and on `inner` of it between them.
 pub(in crate::stencil) fn star(n: usize, inner: f64) -> Path {
     let outer = star_points(n, 90.0, 1.0);
-    #[allow(clippy::cast_precision_loss, reason = "a corner count of a figure")]
+    #[expect(clippy::cast_precision_loss, reason = "a corner count of a figure")]
     let between = star_points(n, 90.0 + 180.0 / n as f64, inner);
     let points: Vec<(f64, f64)> = outer.into_iter().zip(between).flat_map(|(a, b)| [a, b]).collect();
     poly(&points)
@@ -154,11 +151,11 @@ pub(in crate::stencil) fn on_ring(r: f64, degrees: f64) -> (E, E) {
 fn arc_steps(from: f64, to: f64) -> Vec<(f64, f64)> {
     let sweep = to - from;
     let n = (sweep.abs() / 120.0).ceil().max(1.0);
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "a few steps of a sweep of at most a turn")]
+    #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "a few steps of a sweep of at most a turn")]
     let count = n as usize;
     (1..=count)
         .map(|k| {
-            #[allow(clippy::cast_precision_loss, reason = "a few steps")]
+            #[expect(clippy::cast_precision_loss, reason = "a few steps")]
             let (end, middle) = (from + sweep * k as f64 / n, from + sweep * (k as f64 - 0.5) / n);
             (end, middle)
         })
@@ -244,14 +241,14 @@ pub(in crate::stencil) fn block(name_front: &'static str, depth: f64, colour: &s
 /// Cells of a grid: the box `(x0, y0)` to `(x1, y1)` of the cell in row `row` and column `col` of a grid of `rows` by `cols` over the box `frame`, with a `gap` share between cells.
 pub(in crate::stencil) fn cell_of(frame: (f64, f64, f64, f64), rows: usize, cols: usize, row: usize, col: usize, gap: f64) -> (f64, f64, f64, f64) {
     let (x0, y0, x1, y1) = frame;
-    #[allow(clippy::cast_precision_loss, reason = "a grid of a few cells")]
+    #[expect(clippy::cast_precision_loss, reason = "a grid of a few cells")]
     let (cw, ch) = ((x1 - x0) / cols as f64, (y1 - y0) / rows as f64);
-    #[allow(clippy::cast_precision_loss, reason = "a grid of a few cells")]
+    #[expect(clippy::cast_precision_loss, reason = "a grid of a few cells")]
     let (cx, cy) = (x0 + col as f64 * cw, y1 - (row as f64 + 1.0) * ch);
     (tidy(cx + gap / 2.0), tidy(cy + gap / 2.0), tidy(cx + cw - gap / 2.0), tidy(cy + ch - gap / 2.0))
 }
 
-/// A member whose words a handle of its own moves (`Controls.Row_1` of the member, which its text pin reads): the label drag the specs measure on a selected member
+/// A member whose words a handle of its own moves (`Controls.Row_1` of the member, which its text pin reads): the label drag the specs measure on a selected member.
 /// The handle starts at the middle of the member.
 pub(in crate::stencil) fn label_handle(mut member: Member) -> Member {
     member.text_handle = Some(("Width*0.5", "Height*0.5".to_owned()));
@@ -267,7 +264,6 @@ pub(in crate::stencil) fn fixed(inches: f64) -> String {
 pub(in crate::stencil) fn fixed_in_member(inches: f64) -> String {
     crate::stencil::family_general::figure::mm_member(inches * 25.4)
 }
-
 
 /// Members over the frame `frame` that draw `paths` between them, [`PATHS_PER_MEMBER`] at most each, named in turn from `names` (the last name is reused past the list).
 pub(in crate::stencil) fn in_chunks(names: &[&'static str], frame: &[String; 4], paths: Vec<Path>) -> Vec<Member> {

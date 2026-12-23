@@ -7,8 +7,8 @@ use diacraft_testkit::package::{MasterSpec, VsdxBuilder, shape};
 use diacraft_vsdx::{WriteOptions, write_with};
 use serde_json::{Value, json};
 
-use crate::native_common::{Dir, PINNED};
-use crate::stencil_open::{CT_STENCIL, Dir as StencilDir, box_cells, ids, line_master, open};
+use crate::stencil::store::stencil_open::{CT_STENCIL, Dir as StencilDir, box_cells, ids, line_master, open};
+use crate::support::native_common::{Dir, PINNED};
 use crate::{blank_session, check_session, run, snapshot};
 
 /// Basic Shapes' default Quick Shapes: the eight the reference shows above its divider, in its order.
@@ -201,7 +201,7 @@ fn a_stencil_file_has_its_own_group_by_the_masters_ids() {
     run(&mut s, "stencil.close", json!({ "id": id }));
     let e = s.execute("stencil.quick", &json!({ "stencil": id })).unwrap_err().to_string();
     assert!(e.contains("no stencil `file-1`"), "{e}");
-    // The same file opened again (it is `file-2` now) has the group the drawing set, since the choice names the file.
+    // The same file opened again (it is `file-2`) has the group the drawing set, since the choice names the file.
     let again = flowchart_file(&mut s, &dir);
     assert_eq!(again, "file-2");
     assert_eq!(names(&group(&mut s, &again)), ["Link", "Alpha", "Echo", "Bravo", "Charlie", "Delta", "Foxtrot"]);
@@ -372,7 +372,7 @@ fn the_choice_survives_a_save_and_a_reopen_in_each_format() {
 
 /// A stencil file's name is the key of its group, and the data's reader takes a key of at most 128 bytes. A name of 128 bytes and one of 129 (three-byte
 /// characters, which the 64 characters of a stencil's name can make up to 259 bytes of) keep their groups through a save and a reopen in each format, and so does every other
-/// group the Quick Shapes stencil shows: where the data was written so that it read as nothing, the reopened drawing showed the stencils' own groups.
+/// group the Quick Shapes stencil shows: where the data is written so that it reads as nothing, the reopened drawing shows the stencils' own groups.
 #[test]
 fn a_save_and_a_reopen_keep_every_group_the_window_shows_whatever_the_stencils_are_called() {
     let stencils = StencilDir::new();
@@ -530,7 +530,7 @@ fn the_strip_offers_no_swimlane_no_separator_and_nothing_of_arrow_shapes_and_tak
 #[test]
 fn autoconnect_refuses_a_swimlane_or_a_separator_in_words_and_changes_nothing() {
     let mut s = blank_session();
-    let from = crate::edit::drop_shape(&mut s, "rectangle", 3.0, 3.0);
+    let from = crate::draw::shapes::edit::drop_shape(&mut s, "rectangle", 3.0, 3.0);
     for master in ["xfunc.swimlane", "Separator"] {
         let before = snapshot(&s);
         let e = s.execute("connector.autoconnect", &json!({ "from": from, "direction": "right", "master": master })).unwrap_err().to_string();
@@ -566,7 +566,7 @@ fn a_stencil_files_master_typed_container_or_list_is_a_part_the_strip_passes_ove
     let v = run(&mut s, "stencil.quick", json!({ "stencil": stencil }));
     assert!(names(&v["stencils"][0]).is_empty(), "a file with no group set has none: {v}");
     assert_eq!(offer(&v), ["Step", "Box"], "the strip passes over the parts: {v}");
-    let from = crate::edit::drop_shape(&mut s, "rectangle", 3.0, 3.0);
+    let from = crate::draw::shapes::edit::drop_shape(&mut s, "rectangle", 3.0, 3.0);
     let before = snapshot(&s);
     let e =
         s.execute("connector.autoconnect", &json!({ "from": from, "direction": "down", "master": "1", "stencil": stencil })).unwrap_err().to_string();

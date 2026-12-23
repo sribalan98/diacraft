@@ -1,3 +1,29 @@
+//! Reading a section's attributes, numbering Geometry sections, and reading a section's children.
+
+use std::collections::HashSet;
+use std::sync::Arc;
+
+use diacraft_container::xml::{El, Node};
+use diacraft_doc::{MAX_ROWS_PER_SECTION, RowKey, Section, keying};
+
+use super::{Cx, SheetReader, SheetTally};
+use crate::limits::{LimitError, LimitKind};
+use crate::model::cost::push_bytes;
+use crate::sheet::diag::Diagnostics;
+use crate::sheet::ns::{Scope, Vocabulary};
+use crate::sheet::passthrough::{canonical_u32, read_flag, read_u32};
+use crate::sheet::price::{self, POINTER_BYTES, SECTION_BYTES};
+
+impl SheetReader {
+    /// Charges and reads the attributes of a section into `section`.
+    pub(super) fn section_attrs_into(
+        &mut self,
+        el: &El,
+        name: &str,
+        section: &mut Section,
+        is_geometry: bool,
+        sections_before: usize,
+    ) -> Result<(), LimitError> {
         // The section, its place in its sheet's list, its name where the catalogue does not list it, the name noted in the sheet's tally, and what it keeps of
         // its attributes (`N` is the name, a `Geometry` `IX` and a `Del` that read as they are written are typed).
         let mut bytes = SECTION_BYTES.saturating_add(push_bytes(sections_before, POINTER_BYTES));
@@ -41,6 +67,19 @@
                 _ => section.raw.push(k, v),
             }
         }
+        Ok(())
+    }
+
+    /// Reads the cells, rows and other children of a section into it, giving its cells their read order, and notes the largest figures.
+    pub(super) fn read_section_children<V: Vocabulary, D: Diagnostics>(
+        &mut self,
+        cx: &mut Cx<'_, D>,
+        section: &mut Section,
+        el: &El,
+        sc: &Scope<V>,
+        name: &str,
+    ) -> Result<(), LimitError> {
+        let part = cx.part;
         let keying = keying(name);
         let mut seen: HashSet<RowKey> = HashSet::new();
         let mut order = std::mem::take(&mut self.section_order);
@@ -88,6 +127,13 @@
         self.current_section = "";
         self.max_rows_in_a_section = self.max_rows_in_a_section.max(section.rows.len());
         self.max_cells_in_one_place = self.max_cells_in_one_place.max(section.cells.len());
+        Ok(())
+    }
+}
+
+/// Numbers a `Geometry` section, warning when its number does not rise above the earlier ones; warns of another section named twice.
+pub(super) fn number_geometry<D: Diagnostics>(cx: &mut Cx<'_, D>, section: &mut Section, is_geometry: bool, tally: &SheetTally) {
+    let part = cx.part;
     if is_geometry {
         let previous = tally.last_geometry_ix;
         let ix = match section.ix {
@@ -99,3 +145,7 @@
             cx.notes.warn("geometry_ix_not_rising", || format!("the Geometry sections in {} do not number upward", part.escape_debug()));
         }
     } else if tally.names.contains(section.name.as_str()) {
+        cx.notes
+            .warn("duplicate_section", || format!("a section is named twice in one sheet in {}; the first is the one found", part.escape_debug()));
+    }
+}

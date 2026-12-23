@@ -1,22 +1,20 @@
-//! (corrected 2026-11-20; the bullet on a page height change and the connectors no edit touched, the `svg:x1` and
-//! `svg:d` rows): across a change of the page's height the splice writer keeps the path of a connector no edit touched, **shifted**.
-//!
-//! A height edit keeps `PinY`, so every shape and every connector end moves down the page by `dh` in the file's top-left frame. A connector no edit touched keeps its own path
-//! through it: its `svg:d` is shifted by `dh` (in the relative form DiaCraft and LibreOffice write the first absolute `M` moves and the relative steps do not; in a path of
-//! absolute points every point moves), its `svg:viewBox` is as it was, its `draw:line-skew` is kept, and its ends move as R8 says. Written anew from its cells, as
-//! the writer did before, it lost the skew, and a program that works out a connector's legs from its type and skew drew them elsewhere. A connector whose route has a hop, kept
-//! through a height change, keeps its path shifted too, with the word it was kept with while the hop is in the model. A width change moves nothing.
-//!
-//! The vectors' K2 (a connector glued by both ends whose file holds `draw:line-skew="0.5cm"`, `svg:viewBox="0 0 7001 6001"` and `svg:d="M 4000 10000 v 2000 h 5000 v -6000
-//! h 2000 v 1000"`, begin (4, 10) cm and end (11, 7)) is built by hand, with the model's rows set by hand where a vector says so. Every case compares the bytes of the saved
-//! file with the file's own, so a writer that echoes the file, or writes every connector anew, fails each of them.
+//! Across a change of the page's height the splice writer keeps the path of a connector no edit touched, **shifted** (the bullet
+//! on a page height change and the connectors no edit touched, the `svg:x1` and `svg:d` rows). A height edit keeps
+//! `PinY`, so every shape and every connector end moves down the page by `dh` in the file's top-left frame. A connector no edit touched keeps its own
+//! path through it: its `svg:d` is shifted by `dh` (in the relative form DiaCraft and LibreOffice write the first absolute `M` moves and the relative
+//! steps do not; in a path of absolute points every point moves), its `svg:viewBox` is as it was, its `draw:line-skew` is kept, and its ends move as
+//! R8 says. A connector whose route has a hop, kept through a height change, keeps its path shifted too, with the word it was kept with while
+//! the hop is in the model. A width change moves nothing. The vectors' K2 (a connector glued by both ends whose file holds `draw:line-skew="0.5cm"`,
+//! `svg:viewBox="0 0 7001 6001"` and `svg:d="M 4000 10000 v 2000 h 5000 v -6000 h 2000 v 1000"`, begin (4, 10) cm and end (11, 7)) is built by hand.
+//! Every case compares the bytes of the saved file with the file's own, so a writer that echoes the file, or writes every connector anew, fails each
+//! of them.
 
 use diacraft_doc::Document;
 use diacraft_odg::SaveNote;
 
-use crate::drawing::Drawing;
-use crate::write_core::{Open, num_of, open, part, set_num, shape_mut};
-use crate::write_untouched_routes::{
+use crate::support::drawing::Drawing;
+use crate::write::plan::write_core::{Open, num_of, open, part, set_num, shape_mut};
+use crate::write::splice::write_untouched_routes::{
     K2, K2_FILE, PAGE_HEIGHT, corners_of, custom, open_of, page_taller, page_wider, same_corners, save, save_again, set_route, set_route_on, tag_of,
     w1_drawing,
 };
@@ -95,7 +93,8 @@ fn path_of(tag: &str) -> &str {
 /// As the rule now has them (for R22, a page that grows or shrinks): K2 no edit touched, the page's `PageHeight` set `by` cm greater. Expect
 /// `svg:d` shifted by `by` cm (**the first absolute `M` moves and the relative steps do not**), `svg:viewBox` and `draw:line-skew` as the file has them, the ends 2 cm lower
 /// (`svg:y1` and `svg:y2`, the x values as they were), no word, and nothing else of the element changed. The model's corners are the file's own, so the file reads back
-/// with them and a save of the same model after it is no edit. Before a change the connector was written anew from its cells: `svg:d` at the same corners and no skew.
+/// with them and a save of the same model after it is no edit. Written anew from its cells, the connector would have `svg:d` at the same corners and
+/// no skew.
 #[test]
 fn a_page_that_grows_or_shrinks_leaves_the_connector_no_edit_touched_its_path_shifted_with_its_view_box_and_skew() {
     for (by, y1, y2, start) in [(2.0, 12.0, 9.0, "M 4000 12000"), (-3.0, 7.0, 4.0, "M 4000 7000"), (0.5, 10.5, 7.5, "M 4000 10500")] {
@@ -174,10 +173,10 @@ fn a_curved_connector_has_its_path_shifted_by_the_commands_that_are_absolute() {
     }
 }
 
-/// The owner's ruling of 2026-11-20: **a route kept through a change of the page's height is not named again**. A connector whose `svg:d` has two subpaths reads as a
+/// **A route kept through a change of the page's height is not named again**. A connector whose `svg:d` has two subpaths reads as a
 /// route with a second `MoveTo`, the form a hop has, but it is no hop and the connector no edit touched: at +2 cm, then +3, then back at the file's own height, its path
 /// is shifted by each change (and is the file's own bytes at 0), its view box and skew are as they were, the file reads back with the route the model has, and the save says
-/// nothing at any of them. Before the ruling the save said the route could not be written at every one of them.
+/// nothing at any of them.
 #[test]
 fn a_path_of_two_subpaths_is_shifted_at_each_height_change_and_never_named() {
     let d = "M 2000 2000 L 4000 2000 M 4000 3000 L 6000 4000";
@@ -228,7 +227,7 @@ fn a_connector_with_no_path_has_its_ends_moved_and_no_path_made() {
     assert!(!again.edited && again.notes.is_empty(), "{:?}", again.notes);
 }
 
-/// V63 as the rule now has it (a route with a hop that is kept through a height change keeps its path shifted by `dh` as well): K2 holds a hop and the page is 2 cm
+/// V63 as the rule has it (a route with a hop that is kept through a height change keeps its path shifted by `dh` as well): K2 holds a hop and the page is 2 cm
 /// taller in one save. Expect save 1 to keep K2's `svg:d` **shifted** 2 cm, `svg:viewBox` and `draw:line-skew` as the file has them, to write the ends 2 cm lower, and to say
 /// `RouteNotWritten` once. The hop then goes with no other change: expect save 2 to write nothing of K2 (the model's corners are the file's) and to say nothing. With the
 /// page 3 cm shorter, the path starts `M 4000 7000`.
@@ -309,9 +308,9 @@ fn a_chain_of_height_changes_and_saves_shifts_the_path_by_each_and_back() {
     );
 }
 
-/// The same chain with a hop in the model, which the `.odg` has no place for. **The hop is said once, in the save that keeps the file's path for it, and not again** (plan
-/// the clause that said it at every save that changes the height): the saves after it that change the height only shift the file's path by
-/// what the page grew, with the skew and view box as they were, and say nothing, and the file reads back with the route the file holds, which is the route the model has
+/// The same chain with a hop in the model, which the `.odg` has no place for. **The hop is said once, in the save that keeps the file's path for it,
+/// and not again**: the saves after it that change the height only shift the file's path by what the page grew, with the skew and view box as they
+/// were, and say nothing, and the file reads back with the route the file holds, which is the route the model has
 /// with the hop left out. A save that changes nothing says nothing, and the hop going writes nothing (the corners are the file's). Then, at the file's own height, the
 /// path is the file's bytes again; the hop coming back is said once and the path is kept.
 #[test]
@@ -445,7 +444,7 @@ fn a_hop_kept_with_the_ends_moved_and_the_page_changed_is_the_files_path_shifted
             let x = num_of(k2, "BeginX");
             set_num(k2, "BeginX", x - 2.0 / 2.54);
         }
-        set_route(shape_mut(&mut doc, 0, K2), &crate::write_untouched_routes::route_at(7.0, hop));
+        set_route(shape_mut(&mut doc, 0, K2), &crate::write::splice::write_untouched_routes::route_at(7.0, hop));
         doc
     };
     let first = save(&moved(true), &o);
@@ -484,8 +483,8 @@ fn route_rows(doc: &Document, id: u32) -> usize {
     shape.sheet.sections.iter().find(|s| s.name.as_str() == "Geometry" && s.ix == Some(0)).map_or(0, |s| s.rows.len())
 }
 
-/// (a) (the owner's ruling on the review, 2026-11-20): a path **the reader reads** that begins with no move starts at the origin, so it is placed by a
-/// `M 0 <by>` put in front of it, and every absolute `y` moves with it: the path moves exactly, and no later save is silently `dh` off. It is not said. The file reads back
+/// (a): a path **the reader reads** that begins with no move starts at the origin, so it is placed by a `M 0 <by>` put in front of it, and every
+/// absolute `y` moves with it: the path moves exactly, and no later save is silently `dh` off. It is not said. The file reads back
 /// with the route the model has, and a chain of height changes keeps it right. A path the reader cannot read is the test above's.
 #[test]
 fn a_path_the_reader_reads_that_begins_with_no_move_is_shifted_by_a_move_put_in_front_of_it() {
@@ -523,7 +522,7 @@ fn a_path_the_reader_reads_that_begins_with_no_move_is_shifted_by_a_move_put_in_
     }
 }
 
-/// (b) (the ruling): a number of more than four places keeps its places through a shift. `M 0 0 l 1 0.00003 A 5 5 0 1 1 1 0.00003` has an arc from a point to itself, which
+/// (b): a number of more than four places keeps its places through a shift. `M 0 0 l 1 0.00003 A 5 5 0 1 1 1 0.00003` has an arc from a point to itself, which
 /// the reader leaves out; a shift that wrote the arc's end to four places, `100`, against a pen at `100.00003` would make it an arc between two points a hair apart, drawn as
 /// a near-full circle of radius 5. The path is `M 0 2000 l 1 0.00003 A 5 5 0 1 1 1 2000.00003`, and the file reads back with as many rows as the model has.
 #[test]
@@ -617,11 +616,10 @@ fn only_the_ends_and_the_path_of_the_connector_change_beside_the_shapes_the_heig
     assert_eq!(strip(&before), strip(&after), "nothing but U, E and K2 changed in the content");
 }
 
-// ---- the cases the mutation run and the hand mutants asked for --------------------------------------------------------------------------------------
+// ---- curves, paths that cannot be read, shifts and their cost -------------------------------------------------------------------------------------
 
 /// A curved connector whose ends moved in the save that changed the height: its rows are in its own frame, so they are the baseline's, and a comparison of its rows says
 /// nothing moved; but the connector itself did (its begin and end 1 cm right), so it is routed anew, the path written from the cells in the page of now and the skew gone.
-/// (A hand mutant that took the move out of the rule kept the file's path and its skew, 1 cm off its ends.)
 #[test]
 fn a_curved_connector_whose_ends_moved_in_the_save_that_changed_the_height_is_written_anew() {
     let o = open(&Drawing::a4().page(
@@ -647,7 +645,7 @@ fn a_curved_connector_whose_ends_moved_in_the_save_that_changed_the_height_is_wr
 }
 
 /// A curved connector whose route changed (its control points are others), the ends and the page as they were: the rows are not the baseline's, and a curve has no corners to
-/// compare by, so the model's route is the one to write, with the skew gone. (A hand mutant that kept the file's path whenever a curve had no corners kept it here.)
+/// compare by, so the model's route is the one to write, with the skew gone.
 #[test]
 fn a_curved_connector_whose_route_changed_is_written_anew_with_the_page_as_it_was() {
     let o = open(&Drawing::a4().page(
@@ -675,13 +673,13 @@ fn a_curved_connector_whose_route_changed_is_written_anew_with_the_page_as_it_wa
 }
 
 /// A path the writer cannot read is said only in a save that shifts it: an edit of the connector's own line weight, with the page's height as it was, leaves its path as it
-/// is and says nothing of it. (A hand mutant that took the height out of the condition tried to shift the path of every connector a save changed, and said so of this one.)
+/// is and says nothing of it.
 #[test]
 fn a_path_the_writer_cannot_read_is_said_of_in_no_save_that_changes_no_height() {
     let o = open(&vector_drawing("M 4000 10000 v 2000 h"));
     let before = tag_of(&part(&o.bytes, "content.xml"), "K2").to_owned();
     let mut doc = o.doc.clone();
-    crate::write_core::set_num_new(shape_mut(&mut doc, 0, KV), "LineWeight", 0.05);
+    crate::write::plan::write_core::set_num_new(shape_mut(&mut doc, 0, KV), "LineWeight", 0.05);
     let saved = save(&doc, &o);
     assert!(saved.edited && saved.notes.is_empty(), "nothing is said of K2: {:?}", saved.notes);
     assert_eq!(path_of(tag_of(&part(&saved.bytes, "content.xml"), "K2")), path_of(&before), "K2's path is the file's, as it was");
@@ -700,7 +698,6 @@ fn a_hop_on_a_connector_whose_path_cannot_be_read_is_said_once() {
 }
 
 /// A shape that is no connector keeps its `svg:d` through a change of the page's height: a `draw:path`'s is in its own view box, and only its frame moves with the page.
-/// (A hand mutant that shifted whatever has a `svg:d` moved the path inside its frame as well.)
 #[test]
 fn a_path_shape_that_is_no_connector_keeps_its_svg_d_and_view_box_through_a_height_change() {
     let o = open(&Drawing::a4().page(
@@ -762,8 +759,8 @@ fn least_memory(o: &Open, doc: &Document) -> (u64, String) {
     (high, with(high - 1).map(|_| String::new()).unwrap_or_else(|e| e.to_string()))
 }
 
-/// The text a save makes of the paths it shifts is charged to the memory a save may hold, in the words of the charge, **as the splicer keeps it: escaped** (
-/// the charge was the length of the text made, and `escape_value` writes a line feed as `&#10;`, five bytes). The path's separators are line feeds, so the text kept is
+/// The text a save makes of the paths it shifts is charged to the memory a save may hold, in the words of the charge, **as the splicer keeps it: escaped** (the
+/// charge was the length of the text made, and `escape_value` writes a line feed as `&#10;`, five bytes). The path's separators are line feeds, so the text kept is
 /// far more than the text made: the least limit that lets the save through is more than the least for the same save with a shift too small to change the path, by exactly the
 /// bytes of the new `svg:d` as they stand in the file; and the room the save leaves is less by the same.
 #[test]
@@ -860,10 +857,10 @@ fn the_cost_of_a_page_that_grows_is_linear_in_its_connectors_and_their_paths() {
     assert_eq!((small[2], big[2]), (3 * 200 + 1, 3 * 800 + 1), "the ends and the path of each connector, and the page's height");
 }
 
-/// The files for the black-box LibreOffice check of the rulings (a) and (b), written by hand: `ODG_PAGEKEEP_F1_DIR=<dir> cargo test -p diacraft-odg --test it
-/// -- --ignored lo_pagekeep_write`. For each case (K2 with a path that begins with no move, `L` and `l`; K2 with an arc from a point to itself) the file as it is, after
-/// +2 cm and -3 cm by the writer, and the file as the writer made it before the rulings (the path as it was, the ends moved, which is what a writer that left the path alone
-/// writes; the arc's end cut to four places). LibreOffice converts each; the legs of K2 it writes are compared by `lo-legs.py`.
+/// The files for the black-box LibreOffice check of cases (a) and (b), written by hand: `ODG_PAGEKEEP_F1_DIR=<dir> cargo test -p diacraft-odg --test
+/// it -- --ignored lo_pagekeep_write`. For each case (K2 with a path that begins with no move, `L` and `l`; K2 with an arc from a point to itself)
+/// the file as it is, after +2 cm and -3 cm by the writer, and the file a writer that left the path alone makes (the path as it was, the ends moved;
+/// the arc's end cut to four places). LibreOffice converts each, and the legs of K2 that it writes are compared by hand.
 #[test]
 #[ignore = "writes files for the LibreOffice check by hand"]
 fn lo_pagekeep_write() {

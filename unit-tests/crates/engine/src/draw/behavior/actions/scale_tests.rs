@@ -1,6 +1,5 @@
 //! Set to Default Size on a page scaled 1:20 and on an ordinary page. A default written as a number is a size on paper and takes the shape's `DropOnPageScale` once; a default a
 //! formula already scales takes it no second time.
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use serde_json::json;
 

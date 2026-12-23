@@ -1,11 +1,16 @@
+//! The outlines of the shapes that legs end on, each read once for a call, all within one page's budget of outline reading ([`Budget::page`]).
 
 use std::collections::BTreeMap;
 
 use diacraft_doc::{CellAddr, MAX_SHAPE_DEPTH, ShapeRef, ShapeType, SheetRef};
+use kurbo::BezPath;
+
+use super::{Edge, MAX_PIECES};
 use crate::draw::Reader;
 use crate::draw::obstacle::flags_of;
 use crate::snap::geometry::MAX_BOX_MEMBERS;
 use crate::snap::{Budget, Purpose, outline_for};
+
 /// `ShapeFixedCode` flag 128: glue to the shape goes to its alignment box, not its outline.
 const GLUE_TO_BOX: u8 = 128;
 
@@ -99,4 +104,3 @@ impl Default for Outlines {
 fn paints_nothing(reader: &Reader<'_>, sheet: &SheetRef) -> bool {
     ["LinePattern", "FillPattern"].iter().all(|name| reader.is_set(sheet, &CellAddr::direct(name)) && reader.number(sheet, name) == 0.0)
 }
-

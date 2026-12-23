@@ -1,18 +1,17 @@
 //! A builder for documents: pages, masters, styles and shapes with the cells a test names, and nothing else.
 //!
-//! It is for the tests of every crate that reads the model (`doc`, `calc`, `vsdx`, `render`): a test says what the sheet
-//! holds in a line each, and builds the document the spec's vector describes. It builds with the model's own types and
-//! writes through the model's own `set_cell`, so what it makes is what a reader of a file would make.
-//!
-//! ```ignore
-//! let doc = DocBuilder::new()
-//!     .master(1, MasterBuilder::new().shape(ShapeBuilder::new(5).cell("Width", "2").formula("LocPinX", "Width*0.5", "1")))
-//!     .page(1, PageBuilder::new().shape(ShapeBuilder::new(10).master(1).cell("Width", "6")))
-//!     .build();
-//! ```
+//! It is for the tests of every crate that reads the model: a test says what the sheet holds in a line each, and builds the document the spec's
+//! vector describes ([`DocBuilder`]). It builds with the model's own types and writes through the model's own `set_cell`, so what it makes is what a
+//! reader of a file would make.
+
 // A fixture that cannot be built must fail its test, like an assertion; the shipped-code ban on panicking
 // (AGENTS.md, Never crash) is for code that runs for users.
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test support: a broken fixture must fail the test that builds it")]
+
+pub mod book_glue;
+pub mod package;
+pub mod picture;
+pub mod theme;
 
 use std::sync::Arc;
 
@@ -146,6 +145,13 @@ pub struct StyleBuilder {
 
 /// A document, built from nothing: the pages, masters and styles a test adds, and the root style 0 with the three
 /// `Enable...Props` flags at 1, which every real file holds.
+///
+/// ```ignore
+/// let doc = DocBuilder::new()
+///     .master(1, MasterBuilder::new().shape(ShapeBuilder::new(5).cell("Width", "2").formula("LocPinX", "Width*0.5", "1")))
+///     .page(1, PageBuilder::new().shape(ShapeBuilder::new(10).master(1).cell("Width", "6")))
+///     .build();
+/// ```
 #[derive(Debug)]
 pub struct DocBuilder {
     root: StyleBuilder,
@@ -401,11 +407,11 @@ impl DocBuilder {
         doc.pages = self.pages.into_iter().collect();
         doc.sheet = Arc::new(self.doc_sheet);
         doc
-impl Default for DocBuilder {
-    fn default() -> Self {
-        DocBuilder::new()
     }
 }
 
+impl Default for DocBuilder {
+    fn default() -> Self {
+        DocBuilder::new()
     }
 }

@@ -1,3 +1,7 @@
+//! Why a list is not the whole.
+
+use super::{MAX_FINDINGS, MAX_SHAPES_WALKED};
+
 /// Why a list is not the whole.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Cut {
@@ -15,4 +19,3 @@ impl Cut {
         }
     }
 }
-

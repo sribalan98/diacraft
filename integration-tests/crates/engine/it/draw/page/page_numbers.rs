@@ -1,5 +1,5 @@
 //! Public issue #19: **a page's number counts the foreground pages first, in the order the file lists them, then the background pages, in theirs**, as the ruling "Tab
-//! order" of has it ("Foreground pages in file order, then background pages"). A file lists its background pages first, so the
+//! order" has it ("Foreground pages in file order, then background pages"). A file lists its background pages first, so the
 //! pages index's order is not the order a person counts them in: `document.inspect` listed the background page first, and `export --page 1` drew it. Every route that numbers the pages
 //! or walks them in a person's order now asks one function of the model (`Document::numbered_pages`), and **none of them moves a page**: the model and a save keep the file's order.
 //!
@@ -9,11 +9,12 @@ use diacraft_engine::Session;
 use diacraft_testkit::package::{PageSpec, VsdxBuilder, cell, shape};
 use serde_json::{Value, json};
 
-use crate::native_common::Dir;
+use crate::support::native_common::Dir;
 use crate::{blank_session, check_session, page_names, run};
 
 /// The order of the pages index: what the model and a save keep.
 const IN_THE_FILE: [&str; 3] = ["Frame", "Main", "Second"];
+
 /// The pages index lists the background page `Frame` first, then `Main` and `Second`, which both show it. Each page holds one shape whose text is `needle`.
 fn background_then_two() -> Vec<u8> {
     let marked = |id: u32, x: &str| shape(id, &format!("{}<Text>needle</Text>", cell("PinX", x)));
@@ -23,7 +24,6 @@ fn background_then_two() -> Vec<u8> {
         .page(PageSpec::new(3, "Second").attrs(r#" BackPage="1""#).shapes(&marked(13, "3")))
         .build()
 }
-
 
 /// `(name, background)` of each page an answer lists, in its order.
 fn listed(answer: &Value) -> Vec<(String, bool)> {

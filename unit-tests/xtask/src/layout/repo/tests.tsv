@@ -1,0 +1,6 @@
+path	folder
+crates/a/src/x/y.rs	crates/a
+apps/b/build.rs	apps/b
+xtask/src/lib.rs	xtask
+unit-tests/crates/a/src/x/tests.rs	crates/a
+integration-tests/xtask/it/main.rs	xtask

@@ -14,7 +14,7 @@ use diacraft_engine::draw::{shown_parts_with, shown_text_view, text_view};
 use diacraft_testkit::build::{DocBuilder, MasterBuilder, PageBuilder, ShapeBuilder};
 use serde_json::{Value as Json, json};
 
-use crate::stencil_open::Dir;
+use crate::stencil::store::stencil_open::Dir;
 use crate::{blank_session, check_session, run};
 
 const TAG: u32 = 1;
@@ -537,8 +537,8 @@ fn v7_a_background_page_number_shows_the_instances_row_and_never_the_masters_num
     let upper = field_row(placed(ShapeBuilder::new(6), ("1", "0.75"), ("2", "0.5")), 0, "PAGENUMBER()", "37", None, "0", "2")
         .text_parts(vec![TextPart::Fld { ix: 0, text: Arc::from("37") }]);
     let mut s = session_with(vec![(TAG, tag_group(upper))], vec![]);
-    let background = run(&mut s, "page.add", json!({"name": "Back", "background": true}))["id"].as_u64().unwrap() as u32;
-    let second = run(&mut s, "page.add", json!({"name": "Second"}))["id"].as_u64().unwrap() as u32;
+    let background = u32::try_from(run(&mut s, "page.add", json!({"name": "Back", "background": true}))["id"].as_u64().unwrap()).unwrap();
+    let second = u32::try_from(run(&mut s, "page.add", json!({"name": "Second"}))["id"].as_u64().unwrap()).unwrap();
     for page in [1, second] {
         run(&mut s, "page.background", json!({"page": page, "background": background}));
     }

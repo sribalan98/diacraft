@@ -16,10 +16,10 @@ use diacraft_native::{State, WriteOptions};
 use diacraft_testkit::package::{PageSpec, VsdxBuilder, shape};
 use serde_json::json;
 
-use crate::native_common::{Dir, pinned};
-use crate::odg_build::{Drawing, rect};
+use crate::io::check::save_check_splice::names_nothing;
 use crate::run;
-use crate::save_check_splice::names_nothing;
+use crate::support::native_common::{Dir, pinned};
+use crate::support::odg_build::{Drawing, rect};
 
 /// The cells under the root of the VSDX file `bytes`, and row 0 of its `Paragraph` section when it has one.
 fn root_of(bytes: &[u8]) -> (BTreeMap<String, String>, Option<BTreeMap<String, String>>) {
@@ -156,7 +156,7 @@ fn an_odg_drawing_saved_as_vsdx_has_the_root_a_new_drawing_has() {
     run(&mut s, "file.save_as", json!({ "path": dir.path("b.vsdx") }));
     let (direct, paragraph) = root_of(&dir.read("b.vsdx"));
     let paragraph = paragraph.expect("the root of a drawing read from an .odg holds a Paragraph row 0");
-    // A file whose default styles say no alignment reads a root that aligns left, as the program that wrote it draws such a paragraph (before, the root centred);
+    // A file whose default styles say no alignment reads a root that aligns left, as the program that wrote it draws such a paragraph;
     // the rest of the row is a new drawing's.
     assert_eq!(paragraph.get("HorzAlign").map(String::as_str), Some("0"), "{paragraph:?}");
     assert_eq!(paragraph.len(), 12, "the reader makes the root from a new drawing's: the whole row");

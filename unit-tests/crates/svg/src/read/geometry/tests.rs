@@ -1,5 +1,5 @@
 use diacraft_container::xml::parse;
-use kurbo::PathSeg;
+use kurbo::{PathEl, PathSeg, Shape as _};
 
 use super::*;
 
@@ -113,4 +113,3 @@ fn an_arc_has_the_bounds_of_the_ellipse_it_is_a_piece_of() {
     let path = shape("<path d=\"M0 0 A0 50 0 0 1 100 0\"/>").unwrap().unwrap().path;
     assert_eq!(path.elements().len(), 2);
 }
-

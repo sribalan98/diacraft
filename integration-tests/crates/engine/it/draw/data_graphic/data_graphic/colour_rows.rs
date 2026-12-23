@@ -9,7 +9,8 @@ use diacraft_engine::draw::data_graphic::definition::{self, ColoringMethod, Item
 use serde_json::{Value as Json, json};
 
 use super::{doc, shape, user_of, value};
-use crate::edit::drop_shape;
+use crate::draw::shapes::edit::drop_shape;
+use crate::support::native_common::Dir;
 use crate::{blank_session, check_session, run};
 
 const OFF_FILL: &str = "Theme(RGB(191, 64, 64))";
@@ -89,7 +90,7 @@ fn put_row(sheet: &mut Sheet, row: &str, value: Cell) {
     sheet.set_cell(&CellAddr::in_row("User", None, RowKey::name(row), "Value"), value).unwrap();
 }
 
-/// The text of for item 2 on `{Status}`: the rows Off and On with the two colours read, the text colour u.
+/// The text a definition holds for item 2 on `{Status}`: the rows Off and On with the two colours read, the text colour u.
 fn colour_text() -> String {
     format!("2'{{Status}}'AD0('Off','{OFF_FILL}',u)('On','{ON_FILL}',u)R0")
 }
@@ -376,7 +377,7 @@ fn unique_values_on_a_number_field_and_on_a_text_field_are_both_the_reference_ro
     check_session(&s).unwrap();
 }
 
-/// The text of for item 1 on `{Progress}`: the four ranges as offered (fill and text u), then the three unique-value rows of 21, 42 and 63.
+/// The text a definition holds for item 1 on `{Progress}`: the four ranges as offered (fill and text u), then the three unique-value rows of 21, 42 and 63.
 fn progress_text() -> String {
     let [one, two, three] = BASES;
     format!(
@@ -384,7 +385,7 @@ fn progress_text() -> String {
     )
 }
 
-/// The text of for item 2 on `{Status}` with picked colours.
+/// The text a definition holds for item 2 on `{Status}` with picked colours.
 fn picked_text() -> String {
     "2'{Status}'AD0('Off','RGB(10,20,30)','RGB(0,112,192)')('On','RGB(0,176,80)',u)R0".to_owned()
 }
@@ -404,7 +405,7 @@ fn first_item(s: &mut Session) -> Json {
 }
 
 fn saved_and_opened(s: &mut Session, file: &str) -> Session {
-    let dir = crate::native_common::Dir::new();
+    let dir = crate::support::native_common::Dir::new();
     let path = dir.path(file);
     run(s, "file.save_as", json!({"path": path}));
     let mut opened = blank_session();
@@ -680,6 +681,7 @@ fn the_same_item_with_ranges_chosen_writes_the_character_0_r0_then_d0() {
 // ----: the host's rows -----------------------------------------------------------------------
 
 /// `base` (`#rrggbb`) mixed with white by `white`, as `BLEND` of the calculation does it.
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "a channel between 0 and 255 stays between 0 and 255 and is rounded")]
 fn mixed_with_white(base: &str, white: f64) -> String {
     let at = |i: usize| u8::from_str_radix(&base[i..i + 2], 16).unwrap();
     let mix = |c: u8| (f64::from(c) * (1.0 - white) + 255.0 * white).round() as u8;
@@ -811,4 +813,62 @@ fn an_item_that_sets_no_text_colour_writes_no_character_cell() {
     run(&mut s, "theme.apply", json!({"theme": "tidepool"}));
     assert_eq!(user_of(&shape(&s, names), "visDGCBVFill").as_deref(), Some("#7efd00"), "the same under every theme");
     check_session(&s).unwrap();
+}
+
+/// A Color by Value item holds 256 values and colours at most.
+#[test]
+fn an_item_of_as_many_colours_as_one_holds_gives_a_shape_the_colour_of_its_value() {
+    let mut s = blank_session();
+    let host = drop_shape(&mut s, "rectangle", 3.0, 3.0);
+    run(&mut s, "shapedata.define", json!({"id": host, "fields": [{"label": "Status", "name": "Status", "type": "string", "value": "v2"}]}));
+    let rows: Vec<Json> = (1..=256).map(|n| json!({"value": format!("v{n}"), "fill": format!("#{:06x}", n * 997)})).collect();
+    run(&mut s, "data_graphic.define", json!({"name": "Many", "items": [{"type": "color_by_value", "field": "{Status}", "assignments": rows}]}));
+    run(&mut s, "data_graphic.apply", json!({"graphic": "Many", "ids": [host]}));
+    let fill = value(&s, 1, host, &CellAddr::direct("FillForegnd")).map(|v| v.text().to_ascii_lowercase());
+    assert_eq!(fill.as_deref(), Some("#0007ca"), "the colour of v2");
+}
+
+/// The items of a data graphic add their rows up: three items of 256 give 768, which stand in more formulas than one.
+#[test]
+fn a_shape_of_hundreds_of_rows_in_several_items_keeps_the_colour_of_its_value_through_every_format() {
+    let mut s = blank_session();
+    let host = drop_shape(&mut s, "rectangle", 3.0, 3.0);
+    let fields: Vec<Json> =
+        ["One", "Two", "Three"].iter().map(|name| json!({"label": name, "name": name, "type": "string", "value": "none"})).collect();
+    run(&mut s, "shapedata.define", json!({"id": host, "fields": fields}));
+    let items: Vec<Json> = ["One", "Two", "Three"]
+        .iter()
+        .zip(1..)
+        .map(|(name, item): (&&str, u32)| {
+            let rows: Vec<Json> = (1..=256_u32)
+                .map(|n| json!({"value": format!("v{n}"), "fill": format!("#{:02x}{:02x}11", item * 40, n % 256), "text_color": format!("#11{:02x}{:02x}", item * 40, n % 256)}))
+                .collect();
+            json!({"type": "color_by_value", "field": format!("{{{name}}}"), "assignments": rows})
+        })
+        .collect();
+    run(&mut s, "data_graphic.define", json!({"name": "Lots", "items": items}));
+    run(&mut s, "data_graphic.apply", json!({"graphic": "Lots", "ids": [host]}));
+    run(&mut s, "shapedata.set", json!({"id": host, "row": "Three", "value": "v200"}));
+    assert_eq!(colours(&s, host), ("#78c811".to_owned(), "#1178c8".to_owned()), "row 200 of the third item");
+
+    let dir = Dir::new();
+    for name in ["rows.diacraft", "rows.vsdx", "rows.odg"] {
+        run(&mut s, "file.save_as", json!({"path": dir.path(name)}));
+        let mut again = blank_session();
+        run(&mut again, "file.open", json!({"path": dir.path(name)}));
+        assert_eq!(colours(&again, host), ("#78c811".to_owned(), "#1178c8".to_owned()), "{name}");
+        run(&mut again, "shapedata.set", json!({"id": host, "row": "One", "value": "v2"}));
+        assert_eq!(colours(&again, host), ("#280211".to_owned(), "#112802".to_owned()), "{name}: the first item's row 2 wins");
+        check_session(&again).unwrap();
+    }
+
+    run(&mut s, "data_graphic.remove", json!({"ids": [host]}));
+    let rows = user_rows(&shape(&s, host).sheet);
+    assert!(rows.iter().all(|n| !n.starts_with("DiaCraftDgMore") && n != "visDGCBVFill"), "{rows:?}");
+}
+
+/// The fill and the first text colour of the shape `id`, in small letters.
+fn colours(s: &Session, id: u32) -> (String, String) {
+    let text = |addr: CellAddr| value(s, 1, id, &addr).map_or_else(String::new, |v| v.text().to_ascii_lowercase());
+    (text(CellAddr::direct("FillForegnd")), text(CellAddr::in_row("Character", None, RowKey::Ix(0), "Color")))
 }

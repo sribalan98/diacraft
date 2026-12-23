@@ -7,7 +7,7 @@ use std::path::Path;
 use std::process::{Command, Output};
 
 use crate::TempDir;
-use crate::packaging::{elf, names, programs, say, stencil_files};
+use crate::ci::packaging::{elf, names, programs, say, stencil_files};
 
 /// A stand-in for `appimagetool`: it writes its environment's ARCH and VERSION and its arguments to `record`, lists the AppDir it was given, and writes the file it was
 /// asked for.
@@ -99,7 +99,7 @@ fn the_appdir_holds_both_programs_the_entry_the_icon_the_licences_and_an_apprun_
     let out = run(&dir, "0.2.0", Some(&tool), Some(&runtime));
     assert!(out.status.success(), "{}", say(&out));
     let record = std::fs::read_to_string(dir.path().join("tools/record")).unwrap();
-    crate::packaging::assert_document_files(&record.lines().collect::<Vec<_>>(), "./usr/share");
+    crate::ci::packaging::assert_document_files(&record.lines().collect::<Vec<_>>(), "./usr/share");
     for path in [
         "./AppRun",
         "./app.diacraft.desktop",

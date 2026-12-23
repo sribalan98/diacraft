@@ -7,8 +7,9 @@ use diacraft_odg::package::{MANIFEST_PATH, Package};
 use diacraft_odg::{Limits, Manifest, copy_account, copy_unchanged, diff_packages, sniff};
 use proptest::prelude::*;
 
-use crate::build::{DRAWING, content, drawing, files, page, shape, with_manifest, write};
-use crate::zipbuild::{Item, Opts, build_with};
+use crate::support::build::{DRAWING, content, drawing, files, page, shape, with_manifest, write};
+use crate::support::zipbuild::{Item, Opts, build_with};
+use crate::support::{item_deflated, item_stored};
 
 const CLASSES: &[&str] = &[
     "not_zip",
@@ -98,13 +99,19 @@ fn check(bytes: &[u8]) {
 /// `styles.xml` that no flag announces, 6 between the directory and the end record, an archive comment of 9 and 5 bytes after the end record.
 fn dropping_sample() -> Vec<u8> {
     let entries = with_manifest(DRAWING, files(&page("p1", &(shape("a", "1cm") + &shape("b", "2cm")))));
-    let mut items = vec![Item::stored("mimetype", DRAWING.as_bytes())];
+    let mut items = vec![item_stored("mimetype", DRAWING.as_bytes())];
     for (name, data) in &entries {
-        let item = Item::deflated(name, data);
+        let item = item_deflated(name, data);
         items.push(if name == "styles.xml" { Item { after_data: vec![0xAB; 16], ..item } } else { item });
     }
-    let opts = Opts { prefix: b"lead".to_vec(), before_end: b"before".to_vec(), comment: b"a comment".to_vec(), after_end: b"after".to_vec() };
-    build_with(&items, false, &opts)
+    let opts = Opts {
+        prefix: b"lead".to_vec(),
+        before_end: b"before".to_vec(),
+        comment: b"a comment".to_vec(),
+        after_end: b"after".to_vec(),
+        ..Opts::default()
+    };
+    build_with(&items, &opts)
 }
 
 #[test]

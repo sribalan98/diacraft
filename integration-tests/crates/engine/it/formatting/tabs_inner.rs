@@ -1,5 +1,5 @@
 //! The Text dialog's Tabs tab on **one selected shape that holds several**: a group, and a text with several `Tabs` rows ("Stops inside one selected shape: a group,
-//! and a text with two `Tabs` rows", census answer).
+//! and a text with two `Tabs` rows").
 //!
 //! * **A group** shows its own stops (`text.settings`), and a whole list (`tabs`) goes to the group itself and to every shape inside it, at every depth, wordless ones included: each holds one `Tabs` row
 //!   with the list alone, in one undo step. A stop added to a group (`tabs_add`) makes the group's own list plus the stop the whole list.
@@ -10,8 +10,8 @@ use diacraft_engine::Session;
 use diacraft_testkit::build::{DocBuilder, MasterBuilder, PageBuilder, ShapeBuilder};
 use serde_json::{Value, json};
 
-use crate::edit::{doc, drop_shape, id_of};
-use crate::odg_build::Dir;
+use crate::draw::shapes::edit::{doc, drop_shape, id_of};
+use crate::support::odg_build::Dir;
 use crate::{blank_session, check_session, run};
 
 // ---- helpers --------------------------------------------------------------------------------------------------------------------------------------
@@ -195,7 +195,7 @@ fn an_empty_list_on_a_group_takes_every_row_out_and_the_same_list_again_is_no_ch
     assert_eq!(undo_steps(&s), steps);
 }
 
-/// Our reading (Q6 (a), (b)): a group inside the group and a member with no text take the list too, at every depth.
+/// Our reading: a group inside the group and a member with no text take the list too, at every depth.
 #[test]
 fn a_nested_group_and_a_wordless_member_take_the_list_too() {
     let inner = ShapeBuilder::new(2)
@@ -268,7 +268,8 @@ fn a_size_given_with_a_list_still_goes_to_the_leaves_alone() {
 
 // ---- a group: a stop added ------------------------------------------------------------------------------------------------------------------------
 
-/// Our reading (Q6 (c)): a stop added to a group makes the group's own list plus the stop the whole list, which goes to the group and everything inside it. The group here holds no stop, so the list is 3 in.
+/// Our reading: a stop added to a group makes the group's own list plus the stop the whole list, which goes to the group and everything inside it.
+/// The group here holds no stop, so the list is 3 in.
 #[test]
 fn a_stop_added_to_a_group_makes_its_own_list_plus_the_stop_the_whole_list_of_every_member() {
     let (mut s, group, first, second) = grouped_pair();

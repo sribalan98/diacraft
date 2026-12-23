@@ -1,7 +1,7 @@
 //! A `Property.Value` that gives an empty `Prompt` of a `User` row to `MAX`.
 //!
-//! The sample file's two cells were `#VALUE!` where the cached value is 2, once read an empty text cell of its batch as the empty
-//! string (an empty cell given to `MAX` raises no error). The package here is built in code from the structure
+//! The sample file's two cells work out to 2, the value saved in the file, though the empty text cell reads as the empty string
+//! (an empty cell given to `MAX` raises no error). The package here is built in code from the structure
 //! the case has, with names and values of its own: one shape whose `User` section has the row `Zed` (a `Value` of 0 and an empty `Prompt`) and
 //! whose `Property` section has four rows of `Type` 2, three of them as the case has them and the fourth reading the pin so that a move works it out.
 
@@ -11,8 +11,8 @@ use diacraft_engine::Session;
 use diacraft_testkit::package::{PageSpec, VsdxBuilder, shape};
 use serde_json::json;
 
-use crate::odg_build::Dir;
 use crate::run;
+use crate::support::odg_build::Dir;
 
 /// The shape's cells: a pin, a size and the two sections.
 fn shape_xml() -> String {

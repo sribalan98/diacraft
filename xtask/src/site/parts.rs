@@ -1,17 +1,9 @@
-//! The web app's module in parts, and the files the app fetches: what `cargo xtask site --web` makes of Trunk's build, and what its check holds the result to.
+//! The web app's module in parts, and the files the app fetches: what `cargo xtask site --web` makes of Trunk's build ([`finish`]), and what holds
+//! the result ([`check`]).
 //!
-//! **Why parts.** Cloudflare Pages refuses a file over 25 MiB, and a visitor waits for the whole module before the first frame. The module is cut into parts of at most
-//! [`PART_LIMIT`] (8 MiB), each named by the hash of its bytes (`parts/diacraft-web-1-0123456789abcdef.wasm`: the `.wasm` ending is what makes a CDN compress it), and served
-//! with a cache header that says it never changes. The loader (`apps/diacraft-web/loader.js`, which becomes `start.js`) fetches the parts in parallel, joins them in order into
-//! one stream, and hands that to the program's start, so that the browser compiles while the bytes still arrive.
-//!
-//! **What else is made.** The data the module does not carry (the splash picture, the cover, the licence list: `diacraft_ui_egui::Asset`) is copied into `assets/` under a name
-//! with its hash. `manifest.json` names every part and asset with its size and SHA-256, and the start script of the program (the glue Trunk made). The page preloads the manifest
-//! and the parts, so that they start to come before the loader has run.
-//!
-//! **What the check holds** ([`check`]): the manifest is the version this loader reads; each part is a file of `parts/` of the size the manifest says, at most [`PART_LIMIT`], named
-//! by its hash, and its bytes have that hash; the parts joined are the module the manifest's hash names, and the module is a WebAssembly module with no shared memory, at most
-//! [`MODULE_BUDGET`]; each asset is there by its name and hash and within its limit; nothing else is in `parts/` or `assets/`; and the page preloads exactly the manifest and the parts.
+//! Cloudflare Pages refuses a file over 25 MiB, and a visitor waits for the whole module before the first frame. So the module is cut into parts that
+//! the loader fetches in parallel, and the data it need not carry is in files of its own. docs/web-app.md, "Loading in parts" and "Data outside the
+//! module", says what is made and what the loader does with it.
 
 use std::fs;
 use std::path::Path;
@@ -26,10 +18,10 @@ pub(super) const PART_LIMIT: u64 = 8 * 1024 * 1024;
 pub(super) const MAX_PARTS: usize = 16;
 pub(super) const MAX_MODULE: u64 = 64 * 1024 * 1024;
 
-/// The most the module may be in all: room over what it is (docs/website.md, "The web app"), so that growth is seen when it happens. The limit of a file (25 MiB) is not what it
-/// is held to, since the module is in parts: the cost is the time a visitor waits. **31 MiB** (32,505,856 bytes), the next whole MiB above the module of the 0.2.8 release
-/// candidate (32,090,284 bytes, 30.60 MiB, measured 2026-12-17). At each release candidate it is set to the next whole MiB above the candidate's module.
-pub(super) const MODULE_BUDGET: u64 = 31 * 1024 * 1024;
+/// The most the module may be in all: room over what it is (docs/web-app.md, "Size and budget"), so that growth is seen when it happens. The limit of a file (25 MiB) is not what it
+/// is held to, since the module is in parts: the cost is the time a visitor waits. **32 MiB** (33,554,432 bytes), the next whole MiB above the module of the 0.3.0 release
+/// candidate (32,764,502 bytes, 31.25 MiB, measured 2026-12-23). At each release candidate it is set to the next whole MiB above the candidate's module.
+pub(super) const MODULE_BUDGET: u64 = 32 * 1024 * 1024;
 
 /// The most bytes of manifest anything reads.
 pub(super) const MAX_MANIFEST: u64 = 64 * 1024;
@@ -91,6 +83,8 @@ pub(super) struct Module {
     pub(super) parts: Vec<u64>,
 }
 
+type JoinedParts = (Vec<u8>, Vec<u64>, Vec<String>);
+
 impl Row {
     pub(super) fn is_dictionary(&self) -> bool {
         self.key.starts_with(DICTIONARY_PREFIX)
@@ -113,7 +107,7 @@ pub(super) fn rows() -> Vec<Row> {
 /// The topics of the help tree of `root` packed into one file the way the program reads it back (`diacraft_help::catalog::pack`), in the order of their ids.
 /// A topic that cannot be read, and a tree with none, is an error: the Help pane of the web app would have nothing.
 fn help_pack(root: &Path, limit: u64) -> Result<Vec<u8>, String> {
-    let tree = xtask::help::check::read_tree(root)?;
+    let tree = xtask::pages::help::check::read_tree(root)?;
     if let Some(why) = tree.unreadable.first() {
         return Err(why.clone());
     }
@@ -199,6 +193,8 @@ fn only_file(app: &Path, extension: &str, skip: &str) -> Result<String, String> 
 /// Makes the app of `app` (a copy of Trunk's build, its start script already moved into `start.js`) loadable in parts: cuts the module, copies the assets, writes the manifest and the
 /// loader, and returns the page with its preloads for the manifest and the parts in place of Trunk's one preload of the module. `root` is the repository, where the assets and the loader are,
 /// and `language_data` the checkout the dictionaries come from, when there is one.
+///
+/// The manifest names every part and asset with its size and SHA-256, and the glue Trunk made, which is the start script of the program.
 pub(super) fn finish(root: &Path, app: &Path, html: &str, language_data: Option<&Path>) -> Result<String, String> {
     let module_file = only_file(app, "wasm", "")?;
     let glue = only_file(app, "js", "start.js")?;
@@ -312,10 +308,18 @@ fn is_digest(text: &str) -> bool {
     text.len() == 64 && text.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
-/// Checks the parts, the assets and the manifest of `app` against each other and against the limits, as the module doc says. `files` are the files of `app` with their sizes, `page` is its
-/// start page. Returns what the module is.
+/// Checks the parts, the assets and the manifest of `app` against each other and against the limits. `files` are the files of `app` with their sizes,
+/// `page` is its start page. Returns what the module is.
+///
+/// - The manifest is the version this loader reads.
+/// - Each part is a file of `parts/` of the size the manifest says, at most [`PART_LIMIT`], named by its hash, and its bytes have that hash.
+/// - The parts joined are the module the manifest's hash names: a WebAssembly module with no shared memory, at most [`MODULE_BUDGET`].
+/// - Each asset is there by its name and hash and within its limit, and nothing else is in `parts/` or `assets/`.
+/// - The page preloads the manifest and the parts, and nothing else.
 pub(super) fn check(app: &Path, files: &[(String, u64)], page: &str) -> Result<Module, String> {
     let size_of = |name: &str| files.iter().find(|(n, _)| n == name).map(|(_, bytes)| *bytes);
+    let (manifest, module_bytes, module_digest, listed) = read_manifest(app, &size_of)?;
+    let (joined, sizes, names) = join_parts(app, &listed, module_bytes, &module_digest, &size_of)?;
     if joined.len() as u64 != module_bytes {
         return Err(format!("{MANIFEST}: the parts add up to {} bytes, and the module is {module_bytes}", joined.len()));
     }
@@ -335,9 +339,12 @@ pub(super) fn check(app: &Path, files: &[(String, u64)], page: &str) -> Result<M
     }
     check_preloads(page, &names)?;
     Ok(Module { bytes: module_bytes, parts: sizes })
+}
+
+fn read_manifest(app: &Path, size_of: &dyn Fn(&str) -> Option<u64>) -> Result<(Value, u64, String, Vec<Value>), String> {
     let text = String::from_utf8(read_bounded(&app.join(MANIFEST), MAX_MANIFEST).map_err(|e| format!("{MANIFEST}: {e}"))?)
         .map_err(|_| format!("{MANIFEST}: not UTF-8"))?;
-    super::brands(&text, &[], xtask::brands::DENY).map_err(|e| format!("{MANIFEST}: {e}"))?;
+    super::brands(&text, &[], xtask::release::brands::DENY).map_err(|e| format!("{MANIFEST}: {e}"))?;
     let manifest: Value = serde_json::from_str(&text).map_err(|e| format!("{MANIFEST}: not JSON ({e})"))?;
     if manifest.get("version").and_then(Value::as_u64) != Some(1) {
         return Err(format!("{MANIFEST}: not the version (1) the loader reads"));
@@ -355,9 +362,21 @@ pub(super) fn check(app: &Path, files: &[(String, u64)], page: &str) -> Result<M
     }
     if module_bytes > MODULE_BUDGET {
         return Err(format!(
-            "{MANIFEST}: the module is {module_bytes} bytes, over the budget of {MODULE_BUDGET} (docs/website.md, \"The web app\", says what to do)"
+            "{MANIFEST}: the module is {module_bytes} bytes, over the budget of {MODULE_BUDGET} (docs/web-app.md, \"Size and budget\", says what to do)"
         ));
     }
+    let listed = listed.clone();
+    let module_digest = module_digest.to_owned();
+    Ok((manifest, module_bytes, module_digest, listed))
+}
+
+fn join_parts(
+    app: &Path,
+    listed: &[Value],
+    module_bytes: u64,
+    module_digest: &str,
+    size_of: &dyn Fn(&str) -> Option<u64>,
+) -> Result<JoinedParts, String> {
     let mut joined: Vec<u8> = Vec::new();
     joined
         .try_reserve_exact(usize::try_from(module_bytes).map_err(|_| "the module's size does not fit this machine")?)
@@ -397,6 +416,7 @@ pub(super) fn check(app: &Path, files: &[(String, u64)], page: &str) -> Result<M
         sizes.push(bytes);
         names.push(file.to_owned());
     }
+    Ok((joined, sizes, names))
 }
 
 /// Holds each asset of the manifest to its name, size and hash and to the program's limit, and adds its file to `named`. The dictionaries are all there or none is.
@@ -444,21 +464,15 @@ fn check_assets(
 }
 
 /// The licence list is public text and is held to the names the rest of the site is, **except the lines the repository's own check keeps as the licences have them**
-/// (`xtask::brands::NAME_EXCEPTIONS`: the copyright line of a licence is not ours to change).
+/// (`xtask::release::brands::NAME_EXCEPTIONS`: the copyright line of a licence is not ours to change).
 fn licence_names(text: &str) -> Result<(), String> {
     for line in text.lines() {
-        if xtask::brands::NAME_EXCEPTIONS.iter().any(|(file, kept)| *file == "THIRD-PARTY-LICENSES-WEB.txt" && line.contains(kept)) {
+        if xtask::release::brands::NAME_EXCEPTIONS.iter().any(|(file, kept)| *file == "THIRD-PARTY-LICENSES-WEB.txt" && line.contains(kept)) {
             continue;
         }
-        super::brands(line, &[], xtask::brands::DENY)?;
+        super::brands(line, &[], xtask::release::brands::DENY)?;
     }
     Ok(())
-}
-
-/// [`check_preloads`], for the tests of the sibling module.
-#[cfg(test)]
-pub(super) fn check_preloads_for_test(page: &str, parts: &[String]) -> Result<(), String> {
-    check_preloads(page, parts)
 }
 
 /// The page preloads the manifest and every part, and nothing that is not one of them as a fetch.
@@ -492,3 +506,7 @@ fn check_preloads(page: &str, parts: &[String]) -> Result<(), String> {
     }
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "../../../unit-tests/xtask/src/site/parts/tests.rs"]
+mod tests;

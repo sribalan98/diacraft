@@ -1,4 +1,4 @@
-//! In the window: what a resize drag shows is what the release does with the size locks.
+//! What a resize drag shows is what the release does with the size locks.
 //! One shape's handles keep a locked axis where it is and size a shape locked in proportion by one factor; the handles of the box
 //! round several shapes show each shape as `shape.resize` with `ids` leaves it. The pointer is given to egui as a person's would be; what is checked is the preview (the drag's
 //! `sized`, the outlines the last frame painted) against the drawing the release leaves.
@@ -6,9 +6,11 @@
 use egui::{Pos2, Rect};
 use serde_json::json;
 
-use crate::editing::{at, frame_of};
-use crate::lock_ghost::{assert_ghost, drop_at, execute, ghosts, press_and_move, protect, release, resize_to, screen_box, select, window};
-use crate::selection_look::handles;
+use crate::edit::draw::lock_ghost::{
+    assert_ghost, drop_at, execute, ghosts, press_and_move, protect, release, resize_to, screen_box, select, window,
+};
+use crate::edit::select_look::selection_look::handles;
+use crate::edit::text::editing::{at, frame_of};
 use crate::support::{Window, move_to};
 
 const TOL: f64 = 1.0e-6;
@@ -124,6 +126,23 @@ fn the_status_bar_gives_the_size_the_release_keeps() {
     assert!((frame_of(&w, id).3 - 1.0).abs() < TOL);
 }
 
+/// Locks that keep the size whole bar every handle, so they reach a release only when they are set while the button is down. The release then sends the box the handle
+/// made, not the box the locks keep, and the status bar says why the shape stays.
+#[test]
+fn a_shape_locked_whole_during_a_corner_drag_says_why_on_release() {
+    let (mut w, id) = locked_box(&[]);
+    let before = frame_of(&w, id);
+    let (a, b, c) = (at(&w, 5.0, 5.5), at(&w, 6.0, 6.2), at(&w, 6.1, 6.2));
+    press_and_move(&mut w, a, b);
+    // Not `protect`: that rests the window, which goes on repainting while the button is down.
+    w.state_mut().execute("shape.protect", &json!({"ids": [id], "locks": {"width": true, "height": true}})).unwrap();
+    move_to(&mut w, c);
+    release(&mut w, c);
+    assert!(near(frame_of(&w, id), before), "{:?}", frame_of(&w, id));
+    let words = w.state().notice().unwrap_or_default();
+    assert!(words.contains("is locked against sizing"), "{words}");
+}
+
 // ---- the handles of the box round several shapes -------------------------------------------------------------------------------------------------------------
 
 /// Four rectangles 1.5 by 1 inches in a row at y 5: free, locked in height, locked in proportion, and locked in width and height (left alone by a stretch).
@@ -206,6 +225,26 @@ fn the_handles_of_a_box_of_shapes_all_left_alone_take_no_press() {
     assert_eq!(execute(&mut w, "shape.protection", json!({"ids": [ids[0]]}))["shapes"][0]["id"], ids[0]);
 }
 
+/// A resize of a set passes over a line with a locked end, so the handles of a box of such lines take no press.
+#[test]
+fn the_handles_of_a_box_of_lines_with_locked_ends_take_no_press() {
+    let mut w = window();
+    let ids = [3.0, 6.0].map(|x| {
+        let drawn = execute(&mut w, "shape.draw", json!({"page": 1, "tool": "line", "points": [[x, 5.0], [x + 1.5, 6.0]]}));
+        let id = u32::try_from(drawn["id"].as_u64().unwrap()).unwrap();
+        protect(&mut w, id, &["begin"]);
+        id
+    });
+    select(&mut w, &ids);
+    // The upper left corner: no line passes there.
+    let from = handles(&w).into_iter().map(|(c, _)| c).min_by(|a, b| (a.x + a.y).total_cmp(&(b.x + b.y))).expect("a handle");
+    let steps = w.state().session().history().map_or(0, |h| h.undo_len());
+    press_and_move(&mut w, from, from + egui::vec2(-60.0, -40.0));
+    assert!(w.state().drag_preview().is_none_or(|d| d.sized.is_none()), "no resize preview");
+    release(&mut w, from + egui::vec2(-60.0, -40.0));
+    assert_eq!(w.state().session().history().map_or(0, |h| h.undo_len()), steps, "nothing was sent");
+}
+
 // ---- DragPreview.locked ---------------------------------------------------------------------------------------------------------------------------------------
 
 /// `drag.locked` of the preview names each shape a move lock holds and the distance it goes, where `delta` stays the distance the release sends.
@@ -242,7 +281,7 @@ fn a_look_at_the_resize_previews() {
     use diacraft_ui_egui::DiacraftApp;
     use diacraft_ui_egui::render_worker::bundled_drawer;
 
-    use crate::stencils::{Textures, paint, save_png};
+    use crate::stencils::stencils::{Textures, paint, save_png};
     use crate::support::{Rest, fast_window_with};
     let dir = std::path::PathBuf::from(std::env::var_os("LOCK_RESIZE_DUMP").expect("LOCK_RESIZE_DUMP names the folder to write to"));
     let look = || {

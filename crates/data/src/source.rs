@@ -1,6 +1,10 @@
+//! A data source opened from bytes: a delimited text or a workbook, and the tables a person may choose in it.
+
+use crate::{Cell, Encoding, Error, Table, columns, delimited, encoding, range, workbook};
 
 /// Encoded bytes. A caller reading from a file must also enforce this limit before allocation.
 pub const MAX_INPUT_BYTES: usize = 16 << 20;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Format {
     /// Text apart at commas.
@@ -20,6 +24,7 @@ pub struct TextOptions {
     /// The file's name ends in `.tsv`: its delimiter is the tab unless another is chosen.
     pub tab_separated: bool,
 }
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SourceKind {
     Text,

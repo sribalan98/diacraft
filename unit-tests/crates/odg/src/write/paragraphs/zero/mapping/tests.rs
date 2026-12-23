@@ -1,3 +1,4 @@
+use super::*;
 
 /// `alpha beta gamma` (16) to `alpha gamma` (11); p is 6 and s is 5; an offset in the removed `beta ` goes to p.
 #[test]
@@ -73,4 +74,3 @@ fn a_field_is_kept_when_its_characters_lie_wholly_in_the_prefix_or_the_suffix() 
     assert_eq!(m.map(3), 3);
     assert_eq!(m.kept(3, 3), Some(7));
 }
-

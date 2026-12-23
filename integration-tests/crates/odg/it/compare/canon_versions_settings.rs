@@ -1,8 +1,8 @@
-//! In the `.odg` content check: **`office:version` attributes count as nothing, and an empty `settings.xml` or `meta.xml` counts
+//! The `.odg` content check: **`office:version` attributes count as nothing, and an empty `settings.xml` or `meta.xml` counts
 //! as absent.** Every vector is a package (or a flat document) written here by hand from the ODF standard, with a control beside each rule that it still catches a difference.
 use diacraft_odg::{Limits, compare_content};
 
-use crate::build::{DRAWING, NS, content, package, page, shape};
+use crate::support::build::{DRAWING, NS, content, package, page, shape};
 
 const OFFICE: &str = r#"xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0""#;
 
@@ -106,7 +106,7 @@ fn only_the_office_namespace_s_version_counts_as_nothing() {
     let with_manifest = |text: String| {
         let mut files = files.clone();
         files.push(("META-INF/manifest.xml".to_owned(), text.into_bytes()));
-        crate::build::write(Some(DRAWING), &files)
+        crate::support::build::write(Some(DRAWING), &files)
     };
     let older = with_manifest(text.replace("manifest:version=\"1.3\"", "manifest:version=\"1.2\""));
     assert!(same(&a, &older), "{:?}", compare_content(&a, &older, &Limits::default()).unwrap().shown);
@@ -152,7 +152,7 @@ fn an_empty_meta_part_counts_as_absent_and_a_title_does_not() {
     let diff = compare_content(&none, &titled, &Limits::default()).unwrap();
     assert!(!diff.same(), "a title is content");
     assert!(diff.shown.iter().any(|d| d.part == "meta.xml"), "{:?}", diff.shown);
-    // A generator counts as nothing so a part that names one and nothing else is an empty part too (`canon_free_names.rs` holds the rule).
+    // A generator counts as nothing, so a part that names one and nothing else is an empty part too (`canon_free_names.rs` holds the rule).
     assert!(same(&none, &drawing("1.4", Some(GENERATOR), None)));
     assert!(
         !same(&none, &drawing("1.4", Some(&GENERATOR.replace("</office:meta>", "<dc:title>T</dc:title></office:meta>")), None)),

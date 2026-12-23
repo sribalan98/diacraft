@@ -1,39 +1,39 @@
 //! `diacraft-cli roundtrip --via diacraft` and `diacraft-cli compare --content`.
 //!
-//! **The visit.** A drawing, stencil or template of either foreign format makes the trip the design's section 5 is about, in the engine and not beside it:
+//! The visit sends a drawing, stencil or template of either foreign format through `.diacraft` and back in the engine: open it, make the
+//! salted edit of [`EditKind`], save it as the `.diacraft` type of its kind in a scratch folder, open that in a new session so that nothing
+//! the first one kept reaches the second, save it back in the input's format, and compare the content of input and output
+//! (`compare_content` of `diacraft_vsdx` or `diacraft_odg`). `docs/cli.md`, "Through `.diacraft`", gives the steps and the line.
 //!
-//! 1. `file.open` the input in a session (a template as the file itself, as `roundtrip` always opens one);
-//! 2. with `--edit` (or `--move`), the salted edit of plan ruling NP13, by the command the table of [`EditKind`] names, on the first shape of the first page that has one;
-//! 3. `file.save_as` a `.diacraft` (`.diacraft-stencil` for a stencil, `.diacraft-template` for a template) in a scratch folder of this run, which is removed when it ends;
-//! 4. `file.open` that file in a **new** session, so that nothing the first session kept (its bytes, its history, its content stamp) reaches the second;
-//! 5. `file.save_as` the output in the format the input came in, and the content check (`diacraft_vsdx::compare_content` or `diacraft_odg::compare_content`) of the input and the output.
-//!
-//! **The line is an instrument** (a harness reads it over many files), so it is one shape every time: `via`, `format`, `input {sha256, bytes}`, `opened`, `variant`, `edit`,
-//! `diacraft {bytes}`, `output {sha256, bytes}`, `content {compared, same, count, differences}`, `model {same}` and, when a leg of the trip was refused, `refusal {leg, error, problem, words}`.
-//! **A line that did not finish never says same.** `content.same` and `model.same` are `null` and `content.compared` is `false` until the comparison was made, so a leg the engine refuses
-//! (today a `.diacraft` drawing saved as a VSDX type or as an `.odg`, and an `.odg` saved as `.diacraft`, which the engine refuses in words until the writers are there) is a report with the
-//! leg and the engine's words, and a harness that counts `same` true counts it as a failure, and one that counts `same` false does not count it as a difference.
-//!
-//! **What may cross to a person who must not see the file** is what the plain round trip lets cross: the hash, sizes, counts, a part's name when it is package structure (`part_label`), the
-//! content check's paths (element names and positions, never a value) and its kinds. The engine's words are told for a refusal: they are the words `file.open` and `file.save_as` give a
-//! person, which carry no text from the file and no path (`EngineError`); a bug (`internal`) has no words here.
-//!
-//! **`compare --content`** runs the same check on two files of one format. It does not open them as drawings: the check reads packages.
+//! The line is an instrument with one shape every time, and never says `same` for a trip that did not finish: a refused leg leaves `same`
+//! null, so it counts as neither a match nor a difference. It carries what the plain round trip lets cross, and the engine's words of a
+//! refusal, which hold no text from the file and no path; a bug (`internal`) has no words. `compare --content` reads packages, not drawings.
 
-use std::path::{Path, PathBuf};
+mod edit;
+mod format;
+mod scratch;
+
+pub use format::compare_content;
+pub(super) use format::{Format, part_word};
+
+use std::path::Path;
 
 use diacraft_container::canon::ContentDiff;
 use diacraft_doc::Document;
 use diacraft_engine::file::{package_file_cap, read_file};
 use diacraft_engine::memory::{self, Hold};
-use diacraft_engine::{EngineError, Session, shown};
-use diacraft_opc::CONTENT_TYPES_ITEM;
-use diacraft_vsdx::{Limits, Variant, part_label};
+use diacraft_engine::{EngineError, Session};
+use diacraft_vsdx::{Limits, Variant};
 use serde_json::{Value, json};
 
-use super::{Written, compare_models, engine_error, first_shape, line, odg, save_time};
-use crate::args::{CompareArgs, EditKind, RoundtripArgs};
-use crate::oracle::sha256_hex;
+use edit::Edit;
+use format::check;
+use scratch::Scratch;
+
+use super::{Written, compare_models, engine_error, first_shape, line, odg, save_time, sha256_hex};
+use crate::args::{EditKind, RoundtripArgs};
+use crate::convert::engine_words;
+use crate::export::describe;
 use crate::{Failure, write_line};
 
 /// The line weight `--edit cell` writes, in points: a number no file has by chance.
@@ -44,18 +44,6 @@ const SALT_SHIFT: f64 = 0.125;
 const SALT_TEXT: &str = "salt";
 /// The master `--edit add` drops.
 const SALT_MASTER: &str = "rectangle";
-/// The most characters of the engine's words a line repeats.
-const MOST_WORDS: usize = 400;
-
-pub(super) enum Format {
-    fn word(self) -> &'static str {
-        match self {
-            Format::Vsdx => "vsdx",
-            Format::Odg => "odg",
-        }
-    }
-}
-
 /// What a file is, as the engine would sniff it (`file.open`: DiaCraft's own first, then an OpenDocument drawing, then a VSDX package): `None` for a `.diacraft` file.
 fn format_of(path: &Path, bytes: &[u8]) -> Option<Format> {
     if diacraft_engine::nativefile::sniff(bytes).is_some() {
@@ -97,8 +85,6 @@ fn wrong_type_words(format: Format, template: bool) -> &'static str {
 
 // ------------------------------------------------------------------------------------------------------------------------ the content line
 
-/// A part's name for a line that a person who must not see the file reads: the format's package structure by its name, and any other part by its role.
-pub(super) fn part_word(format: Format, name: &str) -> String {
 /// What the content check found, for the line: whether the two are the same, how many differences there are (exactly), and the first of them (200 at the most, the check's own cap) by part,
 /// path and kind.
 fn content_json(format: Format, diff: &ContentDiff) -> Value {
@@ -112,11 +98,8 @@ fn not_compared(class: Option<&'static str>) -> Value {
     json!({ "compared": false, "same": null, "count": null, "differences": [], "class": class })
 }
 
-/// The content check on two files of `format`, as the format's crate makes it: the diff, or the class of the refusal.
-fn check(format: Format, a: &[u8], b: &[u8]) -> Result<ContentDiff, &'static str> {
-/// difference it leaves out, and says so in `expected`, by name, as the line of a trip does ([`save_time`], the owner's ruling Q-SMOKESAVETIME (a)); every other difference counts.
-/// The content line of a trip: the check of the file that was read and the one the trip's last Save As wrote, `written`. The time of that save is told as `expected`, by name,
-/// and is not counted ([`save_time`]).
+/// The content line of two files, `read` the source and `written` the file a Save As wrote of it, as `compare --content` tells it: the check made, or not made and why. The time of that
+/// save is the one difference it leaves out, and says so in `expected`, by name, as the line of a trip does ([`save_time`](crate::roundtrip::save_time)); every other difference counts.
 fn content_of_a_trip(format: Format, read: &[u8], written: &[u8]) -> Value {
     match check(format, read, written) {
         Ok(diff) => {
@@ -136,32 +119,8 @@ fn no_trip_content(class: Option<&'static str>) -> Value {
     content
 }
 
-// ------------------------------------------------------------------------------------------------------------------------ compare --content
-
-    let report = json!({
-        "format": format.word(),
-        "first": { "sha256": sha256_hex(&first), "bytes": first.len() },
-        "second": { "sha256": sha256_hex(&second), "bytes": second.len() },
 // ------------------------------------------------------------------------------------------------------------------------ the visit
 
-struct Scratch(PathBuf);
-
-impl Scratch {
-    fn new() -> Result<Scratch, Failure> {
-    fn file(&self, name: &str) -> Result<String, Failure> {
-/// What the system said, as words: its kind, and not its text, which carries the path.
-fn io_words(error: &std::io::Error) -> &'static str {
-    match error.kind() {
-        std::io::ErrorKind::NotFound => "a folder in the path is not there",
-        std::io::ErrorKind::PermissionDenied => "permission was refused",
-        std::io::ErrorKind::StorageFull => "the disk is full",
-        _ => "the system refused",
-    }
-}
-
-enum Edit {
-    fn of(args: &RoundtripArgs) -> Option<Edit> {
-    fn word(self) -> &'static str {
 /// The refusal of a leg, for the line: where in the trip it was, the engine's kind of error and of trouble (fixed words), and the engine's words.
 fn refusal(leg: &'static str, e: &EngineError) -> Value {
     let (error, problem) = engine_error(e);
@@ -171,15 +130,8 @@ fn refusal(leg: &'static str, e: &EngineError) -> Value {
 /// The words of an error as a person is given them. A bug's text is not told: it may be anything the engine broke on.
 fn words(e: &EngineError) -> Option<String> {
     match e {
-        EngineError::BadParams { msg, .. }
-        | EngineError::Failed { msg, .. }
-        | EngineError::CannotOpen { msg, .. }
-        | EngineError::ChangedOnDisk { msg, .. }
-        | EngineError::MacrosNotAllowed { msg, .. }
-        | EngineError::StencilUnavailable { msg, .. }
-        | EngineError::NotLoaded { msg, .. } => Some(shown(msg, MOST_WORDS)),
-        EngineError::Disabled { reason, .. } => Some(shown(reason, MOST_WORDS)),
         EngineError::UnknownCommand(_) | EngineError::Internal { .. } => None,
+        _ => Some(engine_words(e)),
     }
 }
 
@@ -193,7 +145,7 @@ fn target(doc: &Document, edit: Edit) -> Option<(u32, Option<u32>)> {
 }
 
 /// Half of a page's extent, in inches: the centre of that side. A figure that is missing, not finite or not above 0 is no extent, and the centre is then the corner (0).
-pub(crate) fn half_of(extent: Option<f64>) -> f64 {
+fn half_of(extent: Option<f64>) -> f64 {
     extent.filter(|v| v.is_finite() && *v > 0.0).map_or(0.0, |v| v / 2.0)
 }
 
@@ -252,14 +204,21 @@ pub fn run(args: &RoundtripArgs, bytes: &[u8]) -> Result<(), Failure> {
             "the file is a .diacraft file already: --via diacraft sends a VSDX package or an OpenDocument drawing through it".to_owned(),
         ));
     };
+    // A file the engine only imports is no VSDX package, and the trip could not save it back as it came.
+    if format == Format::Vsdx && diacraft_engine::import::is_import(&args.file, bytes) {
+        return Err(Failure::Message(
+            "this file is of another format: --via diacraft sends only a VSDX package or an OpenDocument drawing through .diacraft".to_owned(),
+        ));
+    }
     let template = is_template(format, bytes);
     if !names_a_type_of(format, template, &args.out) {
         return Err(Failure::Message(wrong_type_words(format, template).to_owned()));
     }
+    let input_sha256 = sha256_hex(bytes);
     let mut report = json!({
         "via": "diacraft",
         "format": format.word(),
-        "input": { "sha256": sha256_hex(bytes), "bytes": bytes.len() },
+        "input": { "sha256": input_sha256, "bytes": bytes.len() },
         "opened": false,
         "variant": null,
         "edit": null,
@@ -306,7 +265,7 @@ fn visit(args: &RoundtripArgs, bytes: &[u8], format: Format, scratch: &Scratch, 
         return Ok(());
     }
     let diacraft_bytes =
-        std::fs::metadata(&native).map(|m| m.len()).map_err(|e| Failure::Message(format!("cannot look at what was saved: {}", io_words(&e))))?;
+        std::fs::metadata(&native).map(|m| m.len()).map_err(|e| Failure::Message(format!("cannot look at what was saved: {}", describe(&e))))?;
     report["diacraft"] = json!({ "bytes": diacraft_bytes });
     // What the first session holds of the drawing, as it was saved: the model the output is compared with. The session lets go of its own when it ends, and this is held in its place.
     let before: Option<Document> = first.document().cloned();
@@ -325,7 +284,8 @@ fn visit(args: &RoundtripArgs, bytes: &[u8], format: Format, scratch: &Scratch, 
     drop(second);
     let cap = package_file_cap(&Limits::default());
     let after = read_file(Path::new(&args.out), cap).map_err(|e| Failure::Message(format!("cannot read what was saved: {e}")))?;
-    report["output"] = json!({ "sha256": sha256_hex(&after), "bytes": after.len() });
+    let output_sha256 = sha256_hex(&after);
+    report["output"] = json!({ "sha256": output_sha256, "bytes": after.len() });
     report["content"] = content_of_a_trip(format, bytes, &after);
     if let Some(before) = &before {
         let variant = Path::new(&args.out).extension().and_then(|ext| ext.to_str()).and_then(Variant::from_extension);
@@ -356,17 +316,9 @@ fn model_of(format: Format, before: &Document, after: &[u8], written: Written) -
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#[path = "../../../../unit-tests/apps/diacraft-cli/src/roundtrip/native/tests.rs"]
+mod tests;
 
-    use diacraft_container::canon::{Difference, Found, MAX_SHOWN};
-    use diacraft_engine::OpenProblem;
-
-        let open =
-            refusal("open", &EngineError::CannotOpen { cmd: "file.open".to_owned(), problem: OpenProblem::Damaged, msg: "damaged".to_owned() });
-    #[test]
-        assert_eq!(
-            told["differences"][1],
-            json!({ "part": "/visio/pages/page1.xml", "path": "/PageContents[0]/Shapes[0]/Shape[1]", "found": "value" })
-        );
-}
+#[cfg(kani)]
+#[path = "../../../../kani-tests/apps/diacraft-cli/src/roundtrip/native/kani_proofs.rs"]
+mod kani_proofs;

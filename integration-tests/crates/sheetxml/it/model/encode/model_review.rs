@@ -1,5 +1,5 @@
-//! One or more tests for each finding of the full review (`task-NATIVE.CODEC-1-review.md`), each written to fail on the codec as it was
-//! merged (7847e5a) and to pass on the fix. They are named by what the codec must do, with the finding in the comment.
+//! One or more tests for each finding, each written to fail on codec code that lacks its fix and to pass on the fix. They are named by what the codec
+//! must do, with the case in the comment.
 use std::sync::Arc;
 
 use diacraft_container::limits::MAX_XML_ATTR_BYTES;
@@ -7,11 +7,12 @@ use diacraft_container::xml::{El, parse_with, to_bytes};
 use diacraft_doc::{Page, RawAttrs, Shape, ShapeList};
 use diacraft_sheetxml::model::{Budget, CodecError, MemBlobs, URN, decode_page, decode_shape, encode_page, encode_shape};
 
-use super::model_util::*;
+use crate::model::model_util::*;
 
 const HUGE: u64 = 1 << 40;
 const P: &str = "diacraft";
 
+// ---------------------------------------------------------------------------------------------------------------------- the prefix lookup
 
 #[derive(Clone, Copy, Default)]
 struct OursOnly;
@@ -49,7 +50,7 @@ fn written(page: &Page) -> Result<Vec<u8>, CodecError> {
     Ok(to_bytes(&el, &[], &[], true).expect("the tree the codec made can be written"))
 }
 
-// ----------------------------------------------------------------------------------------------------------------------: our own prefix
+// ---------------------------------------------------------------------------------------------------------------------- our own prefix
 
 #[test]
 fn a_part_root_with_an_unknown_attribute_in_our_own_prefix_decodes_and_writes_again() {
@@ -99,7 +100,7 @@ fn the_codecs_prefix_bound_to_another_namespace_on_an_attribute_is_refused_in_wo
     assert!(written(&page).is_ok());
 }
 
-// ----------------------------------------------------------------------------------------------------------------------: what grows when written
+// ---------------------------------------------------------------------------------------------------------------------- what grows when written
 
 /// What an attribute value is as written by the container's writer: `&` five bytes, `<` four, `"` six, line feed and carriage return five, tab four.
 fn as_written(value: &str) -> usize {
@@ -201,7 +202,7 @@ fn a_decode_that_succeeds_writes_and_the_part_written_decodes_again() {
     assert!(again == page);
 }
 
-// ---------------------------------------------------------------------------------------------------------------------- (Call 24): ordinal keys
+// ---------------------------------------------------------------------------------------------------------------------- ordinal keys
 
 /// The page the codec writes of the decode of `xml`, as text, with the notes of the decode.
 fn through(xml: &str) -> (String, Vec<diacraft_sheetxml::model::DecodeNote>, Page) {
@@ -276,7 +277,7 @@ fn the_generator_makes_two_values_of_one_group_that_each_keep_unknown_content() 
     assert!(held > 0 && style > 0, "documents with a second value of a group that keeps unknown content: held {held}, held-style {style}");
 }
 
-// ---------------------------------------------------------------------------------------------------------------------- to 10
+// ---------------------------------------------------------------------------------------------------------------------- the codec's record lists, wrappers, text and caps
 
 fn document_of(inner: &str) -> El {
     parse(&dx(&format!("<QD:document xmlns:QD=\"{URN}\">{inner}</QD:document>")))
@@ -291,7 +292,7 @@ fn notes_of(document: &El, pages: &[&El]) -> Vec<diacraft_sheetxml::model::Decod
 #[test]
 fn unknown_attributes_and_children_on_a_blob_a_page_ref_and_a_master_ref_are_counted() {
     // The codec's own list records take the names the vocabulary gives them, and what else is on one is a newer build's, which a record with no slot
-    // counts and cannot keep (the module doc says so).
+    // counts and cannot keep (`docs/diacraft-format.md` 5.3).
     use diacraft_sheetxml::model::DecodeNote;
     let page = parse(&dx(&format!("<QD:page xmlns:QD=\"{URN}\"/>")));
     let known = "<QD:page-ref id=\"0\" part=\"pages/page0.xml\"/>";
@@ -354,7 +355,7 @@ fn a_second_of_a_wrapper_or_an_extra_is_counted_and_the_first_is_the_one_read() 
     let (page, notes) = page_notes(&xml);
     assert_eq!(notes, [DecodeNote::Unknown { count: 1 }]);
     assert_eq!(&*page.ext.get().unwrap().odf.drawing_page_style.as_ref().unwrap().name, "one");
-    // A cell's extra (the reviewer's case).
+    // A cell's extra.
     let (page, notes) = page_notes("<QD:sheet><QD:Cell N=\"A\"><QD:extra text=\"first\"/><QD:extra text=\"second\"/></QD:Cell></QD:sheet>");
     assert_eq!(notes, [DecodeNote::Unknown { count: 1 }], "a second extra");
     let cell = page.sheet.cells.values().next().unwrap();
@@ -413,7 +414,6 @@ fn the_cap_on_the_definitions_of_one_family_is_met_where_they_are_read() {
     assert!(items_past < items_at_the_cap + 50, "{items_past} items for the refusal, {items_at_the_cap} for the cap's worth");
 }
 
-// ----------------------------------------------------------------------------------------------------------------------: the prefix lookup
 fn named(name: &str) -> El {
     El { name: name.to_owned(), attrs: Vec::new(), children: Vec::new() }
 }
@@ -516,8 +516,8 @@ fn prefix_chain(depth: usize, n: usize, distinct: bool) -> String {
 #[test]
 #[ignore = "timed beside a yardstick; run with --ignored"]
 fn timed_distinct_prefixes_under_a_chain_of_declaring_elements_cost_what_one_prefix_does() {
-    // The reviewer's inputs: 200,000 names under a chain of one and of 200, and 800,000 under 200. The ratio was 17 to 25 before the fix; it is the noise of a
-    // second run now.
+    // The inputs: 200,000 names under a chain of one and of 200, and 800,000 under 200. A lookup of a prefix that walked the open elements would take
+    // 17 to 25 times as long for the distinct prefixes; the ratio allowed is the noise of a second run.
     use std::time::Instant;
     for (depth, n) in [(1usize, 200_000usize), (200, 200_000), (200, 800_000)] {
         let same = parse(&prefix_chain(depth, n, false));
@@ -881,7 +881,7 @@ fn a_namespace_of_exactly_the_most_bytes_as_written_is_copied_and_one_byte_more_
     }
 }
 
-// ----------------------------------------------------------------------------------------------------------------------, finding 8
+// ----------------------------------------------------------------------------------------------------------------------
 
 #[test]
 fn a_second_held_element_in_a_row_is_kept_and_is_not_the_one_that_replaces_the_first() {

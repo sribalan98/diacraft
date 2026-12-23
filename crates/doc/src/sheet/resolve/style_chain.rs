@@ -1,7 +1,19 @@
+//! A style chain, one style at a time: from `next` along the links of a family, never more than [`MAX_STYLE_STEPS`], ending at a link that is none, a style that does not exist and a style it has been through (each of the last two a warning).
+
+use super::{MAX_STYLE_STEPS, Resolver, Warnings};
+use crate::catalogue::Family;
+use crate::parts::part::Style;
 
 /// A style chain, one style at a time: from `next` along the links of a family, never more than [`MAX_STYLE_STEPS`], ending at a link
 /// that is none, a style that does not exist and a style it has been through (each of the last two a warning). With `check_flags`
 /// a style that does not take part for the family is passed over and the chain goes on.
+pub(super) struct StyleChain<'r, 'a> {
+    pub(super) resolver: &'r Resolver<'a>,
+    pub(super) next: Option<u32>,
+    pub(super) seen: Vec<u32>,
+    pub(super) family: Family,
+    pub(super) check_flags: bool,
+    pub(super) warnings: Warnings,
 }
 
 impl<'a> Iterator for StyleChain<'_, 'a> {
@@ -33,4 +45,3 @@ impl<'a> Iterator for StyleChain<'_, 'a> {
         }
     }
 }
-

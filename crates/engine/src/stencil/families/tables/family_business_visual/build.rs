@@ -126,7 +126,7 @@ pub(super) fn finish(spec: &MasterSpec, facts: &'static Facts, extra: &'static E
     if routed && let Some(words) = words_of(extra.words) {
         shape.text = Some(Arc::new(Text { parts: vec![TextPart::Chars(Arc::from(words))], ..Text::default() }));
     }
-    if matches!(extra.obj, 1 | 2) && !routed {
+    if matches!(extra.obj, 1 | 2 | 4) && !routed {
         put(shape, &CellAddr::direct("ObjType"), number(f64::from(extra.obj)));
     }
     hide_data(extra, shape);
@@ -174,6 +174,12 @@ fn text_format(extra: &Extra, colour: Option<&str>, shape: &mut Shape) {
     }
     put(shape, &CellAddr::in_row("Paragraph", None, RowKey::Ix(0), "HorzAlign"), number(f64::from(extra.align.0)));
     put(shape, &CellAddr::direct("VerticalAlign"), number(f64::from(extra.align.1)));
+    // A figure that set its own margins keeps them.
+    if let Some(margins) = extra.margins.filter(|_| shape.sheet.cell("LeftMargin").is_none()) {
+        for (cell, pt) in ["LeftMargin", "RightMargin", "TopMargin", "BottomMargin"].into_iter().zip(margins) {
+            put(shape, &CellAddr::direct(cell), points(pt));
+        }
+    }
 }
 
 /// `Invisible` 1 on the Shape Data rows the spec marks hidden.

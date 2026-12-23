@@ -1,4 +1,5 @@
 use super::*;
+use crate::HeldMemory;
 use crate::error::OpenProblem;
 
 fn drawn(text: &str) -> (Document, Imported) {
@@ -38,6 +39,7 @@ fn a_file_with_another_name_is_left_to_the_next_reader() {
 /// What is charged for a drawing before it is made is at least what the model is counted to hold: the nodes, their values and labels, the frames and their ties, the edges and their paths, and the
 /// connection points.
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "the test drawing's charged and held byte counts are small, exact in f64")]
 fn the_charge_is_at_least_what_the_drawing_holds() {
     let looks = r#"<key id="ng" for="node" yfiles.type="nodegraphics"/><key id="eg" for="edge" yfiles.type="edgegraphics"/>"#;
     let node = |at: usize, more: &str| {

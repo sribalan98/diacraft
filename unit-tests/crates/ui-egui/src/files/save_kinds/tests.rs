@@ -8,11 +8,16 @@ fn extensions(kinds: &[SaveKind]) -> Vec<&'static str> {
 #[test]
 fn the_own_type_comes_first_and_the_rest_follow_in_the_designs_order() {
     let all = |_: &str| true;
+    drawings_offer_their_own_type_first(&all);
+    templates_offer_their_own_type_first(&all);
+    a_drawio_drawing_offers_drawio_first(&all);
+    a_diagram_in_a_picture_comes_first(&all);
     assert_eq!(extensions(&save_kinds("vssx", true, all)), ["vssx", "diacraft-stencil", "vssm"]);
     assert_eq!(extensions(&save_kinds("diacraft-stencil", true, all)), ["diacraft-stencil", "vssx", "vssm"]);
     assert_eq!(extensions(&save_kinds("vssm", true, all)), ["vssm", "diacraft-stencil", "vssx"]);
 }
 
+fn drawings_offer_their_own_type_first(all: &impl Fn(&str) -> bool) {
     assert_eq!(
         extensions(&save_kinds("vsdx", false, all)),
         [
@@ -70,6 +75,9 @@ fn the_own_type_comes_first_and_the_rest_follow_in_the_designs_order() {
             "vstm"
         ]
     );
+}
+
+fn templates_offer_their_own_type_first(all: &impl Fn(&str) -> bool) {
     assert_eq!(
         extensions(&save_kinds("otg", false, all)),
         [
@@ -128,6 +136,10 @@ fn the_own_type_comes_first_and_the_rest_follow_in_the_designs_order() {
         ],
         "an own type of the list comes first and is not listed twice"
     );
+}
+
+/// The own type of a drawing made of a draw.io diagram comes first, and is not listed twice.
+fn a_drawio_drawing_offers_drawio_first(all: &impl Fn(&str) -> bool) {
     assert_eq!(
         extensions(&save_kinds("drawio", false, all)),
         [
@@ -147,6 +159,10 @@ fn the_own_type_comes_first_and_the_rest_follow_in_the_designs_order() {
             "vstm"
         ]
     );
+}
+
+/// A diagram inside a picture comes first, and the diagram type second.
+fn a_diagram_in_a_picture_comes_first(all: &impl Fn(&str) -> bool) {
     assert_eq!(
         extensions(&save_kinds("drawio.png", false, all)),
         [
@@ -166,6 +182,8 @@ fn the_own_type_comes_first_and_the_rest_follow_in_the_designs_order() {
             "vstm"
         ]
     );
+}
+
 /// The Save as type list of a drawing has the six types of the current format, each under the label [`KINDS`] gives it, which ends in the
 /// extension in brackets with no star, and no older type.
 #[test]
@@ -184,6 +202,7 @@ fn a_kind_the_engine_does_not_allow_is_left_out() {
     let no_odg = |e: &str| e != "odg";
     assert_eq!(
         extensions(&save_kinds("diacraft", false, no_odg)),
+        ["diacraft", "diacraft-template", "otg", "drawio", "drawio.svg", "drawio.png", "excalidraw", "vsdx", "vsdm", "vssx", "vssm", "vstx", "vstm"]
     );
     let no_drawio = |e: &str| e != "drawio";
     assert_eq!(
@@ -248,6 +267,7 @@ fn each_macro_free_type_has_a_macro_enabled_twin() {
     }
 }
 
+/// The six VSDX types are named by their file-type labels, and DiaCraft's own types and the OpenDocument ones keep their names.
 #[test]
 fn the_vsdx_types_are_named_by_their_file_type_labels() {
     let label = |extension: &str| kind_of(extension).map(|k| k.label);

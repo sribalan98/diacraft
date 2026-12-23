@@ -1,77 +1,55 @@
 //! Built-in group masters: a master whose top-level shape is a `Group` with no geometry of its own, and whose members are shapes 6 and up.
 //!
-//! **Why a group.** A shape has one fill, one line pattern and one text, and every section shares them. A figure that needs two looks or two texts (a class's
-//! three compartments, a lifeline's solid head over its dashed stem, a dark marker inside a light body) is members, each with its own. The group holds the connection points, the Shape Data, the
-//! locks and the group properties, and its text is its members'.
-//!
-//! **Members follow the group by formulas**. A member's frame cells are formulas of the group (`Sheet.5!Width`) and of the members above it (`Sheet.6!Height`), each wrapped
-//! in `GUARD`, so that a click or a drag moves only the group: a guarded write is refused in words. On an instance a formula that names a master shape reads the instance
-//! (`Resolver::rebind`), and one that names a member reads the instance's copy of it, so two instances on a page never read each other.
-//!
-//! **A length a member's formulas hold as a constant follows the page's drop scale** (owner 2026-11-27): a member's frame, its outline and its connection points write each fixed
-//! length times the group's factor, `<length>*IF(Sheet.5!DropOnPageScale>0,Sheet.5!DropOnPageScale,1)` ([`drop_factor`] with [`Factor::Group`]), since a drop beyond the range of eight of the
-//! page's drawing scale writes the factor on the group alone and no member holds one. A table writes it with `scaled!` (a macro of the stencil's root, so that a table of
-//! `&'static str` can hold the text); the outline and the points get it from `Co`. A figure dropped beyond the range is then the same on paper as at 1:1, and a drawing whose root style holds no
-//! factor reads 1 and keeps the lengths it had.
-//!
-//! **Compartments** ([`MemberFrame::Compartment`], `kit::compartments`). A compartment is as wide as the group, as tall as its text needs (`MAX(<least>*<factor>,TEXTHEIGHT(TheText,Width))`, where the
-//! factor is the group's `DropOnPageScale` or 1 ([`drop_factor`]: the least height follows the page's drop scale, as a drop beyond the range of eight of it writes the factor)) and stands under
-//! the compartments of lower rank: **its rank says where it stands (0 is the top) and the order of the members does not**, so that the member last in the table, the one typing goes to
-//! Can be the name at the top. The group is as tall as its compartments together (its `Height` is `GUARD` of their sum), holds `LockHeight` 1 (a resize changes its width only
-//! and typing a line makes it taller) and `IsTextEditTarget` 0 (typing goes to the members). **It grows and shrinks about its middle**: its pin stays at the middle of its box, as every group's must
-//! for an `.odg` save to keep its frame (`odg` `groups.rs` `frame_is_box`: a `draw:g` has no frame of its own, and a pin set away from the middle is a note the per-stencil check refuses). A table's
-//! dress says otherwise where it needs to (the dress is applied after these). A compartment's text is plain: a text that holds fields is not measured (`calc` `fn_measure.rs`), so the height would
-//! stand where it was. **A compartment holds a `Rounding` of 0 of its own**: the compartments stand against one another, and a theme with rounded corners
-//! would round each by itself (a notch in every join), where a cell of the shape outranks the `Theme` style's.
-//!
-//! **The build.** [`group_cells`] writes the group's own cells before its dress, and [`build_members`] makes the member shapes, each from the same parts a master's top-level shape is made of (an
-//! outline, connection points, a dress). A master holds at most [`MAX_MEMBERS`] members (design §4.9) and the build never goes past it. Formulas have no cached value in the table: the master is
-//! worked out alone when it is built (`settle_values`), so a cached value is what its formula gives.
-
-#![allow(dead_code, reason = "the vocabulary of the group masters' build: a family uses a variant when it lands")]
+//! A shape has one fill, one line pattern and one text, which every section shares, so a figure that needs two looks
+//! or two texts (a class's three compartments, a lifeline's solid head over its dashed stem) is members, each with its own; the group holds the
+//! connection points, the Shape Data, the locks and the group properties, and its text is its members'. Members follow the group by `GUARD`ed
+//! formulas, so a click or a drag moves only the group, and a constant length they hold follows the page's drop
+//! scale by the group's factor ([`drop_factor`]). Compartments ([`MemberFrame::Compartment`], `kit::compartments`) stack by rank
+//! (`docs/commands/stencils.md`). [`group_cells`] writes the group's own cells before its dress and [`build_members`] makes
+//! the members, at most [`MAX_MEMBERS`]; a formula has no cached value in the table, since the master is worked out alone when it is built
+//! (`settle_values`).
 
 use std::sync::Arc;
 
 use diacraft_doc::{Cell, Links, Shape, ShapeType, Sheet};
 
-use super::dress::{self, Dress};
-use super::{
+use crate::stencil::dress::{self, Dress};
+use crate::stencil::{
     MASTER_SHAPE_ID, MAX_ROWS, MAX_SECTIONS, MasterSpec, Outline, Point, TextBox, connection_section, length, length_formula, number_text,
     outline_sections, plain, put,
 };
 
-/// The most members a group master holds (design §4.9).
-pub(super) const MAX_MEMBERS: usize = 32;
+/// The most members a group master holds.
+pub(in crate::stencil) const MAX_MEMBERS: usize = 32;
 
 /// The factor as the text of a formula: `IF(DropOnPageScale>0,DropOnPageScale,1)`, or `IF(Sheet.5!DropOnPageScale>0,Sheet.5!DropOnPageScale,1)` for a member.
 const SHAPE_FACTOR: &str = "IF(DropOnPageScale>0,DropOnPageScale,1)";
 const GROUP_FACTOR: &str = "IF(Sheet.5!DropOnPageScale>0,Sheet.5!DropOnPageScale,1)";
 
-/// The factor by which a length the master holds as a constant follows the page's drop scale (owner 2026-11-26, owner 2026-11-27):
-/// the `DropOnPageScale` that a drop beyond the range of eight writes on the instance's top-level shape, and 1 where the shape reads none. A cell found nowhere reads 0
-/// As it does in a drawing whose root style has no such cell, and a factor of 0 would take the length away, so the formula falls back to 1 there and such a drawing
-/// keeps the lengths it had. **A length written in a formula is written `<length>*<factor>`**: `0.4*IF(DropOnPageScale>0,DropOnPageScale,1)`. A shape of one piece reads its own cell
-/// ([`Factor::Shape`]), and a member of a group the group's ([`Factor::Group`], `Sheet.5!`: no member holds a factor of its own). Only a length is scaled: a share of the
-/// width or the height already follows the size, and a ratio, an angle or a count is no length.
-pub(super) fn drop_factor(of: Factor) -> &'static str {
-
 /// The frame of one member: where it stands and how big it is, as cells of the group.
 #[derive(Clone, Copy, Debug)]
-pub(super) enum MemberFrame {
+pub(in crate::stencil) enum MemberFrame {
     /// Four formula texts written in the table: of the group (`Sheet.5!Width*0.5`) and of the members above it (`Sheet.6!Height`). Each is `GUARD`ed when built, so that only the group moves.
     Formulas { pin_x: &'static str, pin_y: &'static str, width: &'static str, height: &'static str },
-    /// A compartment: as wide as the group, stacked from its top under the compartments of lower `rank` (0 is the top; equal ranks stand in the order of the members), and as tall as its text needs,
-    /// and at least `min_in` inches on the master's paper (times the group's `DropOnPageScale`, 1 where it holds none: [`drop_factor`]).
+    /// A compartment: as wide as the group, stacked from its top under the compartments of lower `rank` (0 is the top; equal ranks stand in the order
+    /// of the members), and as tall as its text needs, and at least `min_in` inches on the master's paper (times the group's `DropOnPageScale`, 1
+    /// where it holds none: [`drop_factor`]). Its rank says where it stands and the order of the members does not, so the member last in the table,
+    /// the one typing goes to, can be the name at the top. Its text is plain: a text that holds fields is not measured (
+    /// `crates/calc/src/functions/measure.rs`), so the height would stand where it was.
     Compartment { rank: u8, min_in: f64 },
 }
 
 /// One member of a group master.
-pub(super) struct MemberSpec {
+pub(in crate::stencil) struct MemberSpec {
     /// The member's name in the master (`Name`, `Attributes`, `Stem`).
-    pub(super) name: &'static str,
-    pub(super) frame: MemberFrame,
+    pub(in crate::stencil) name: &'static str,
+    pub(in crate::stencil) frame: MemberFrame,
     /// A polygon, an ellipse, paths or code: a member is neither a group nor a connector (one that is draws nothing).
-    pub(super) dress: Option<&'static Dress>,
+    pub(in crate::stencil) outline: Outline,
+    pub(in crate::stencil) points: &'static [Point],
+    pub(in crate::stencil) dress: Option<&'static Dress>,
+}
+
 /// Whose `DropOnPageScale` a formula of a master's shape reads as its factor.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Factor {
@@ -82,13 +60,15 @@ pub(crate) enum Factor {
     /// which an instance's formula that names it reads on the instance (`Sheet.5!`).
     Group,
 }
+
+impl Outline {
+    /// Where the text goes.
+    pub(in crate::stencil) fn text_box(&self) -> TextBox {
         match self {
             Outline::Paths { text, .. } | Outline::Code { text, .. } | Outline::Group { text, .. } => *text,
             Outline::Polygon(_) | Outline::Ellipse | Outline::Connector(_) | Outline::Fixed1D { .. } | Outline::Record(_) => TextBox::FULL,
         }
     }
-}
-
 }
 
 /// The `ID` of the member at `place` in the master: 6 and up (`MASTER_SHAPE_ID` is the group's).
@@ -115,11 +95,6 @@ fn stack(members: &[MemberSpec]) -> Vec<usize> {
     found.into_iter().map(|(_, place)| place).collect()
 }
 
-/// Whether the master is made of compartments: its height is theirs.
-pub(super) fn has_compartments(members: &[MemberSpec]) -> bool {
-    taken(members).iter().any(|m| matches!(m.frame, MemberFrame::Compartment { .. }))
-}
-
 /// A formula text as a guarded one: `GUARD(<text>)`, and not twice.
 fn guarded(text: &str) -> String {
     if text.trim_start().starts_with("GUARD(") { text.to_owned() } else { format!("GUARD({text})") }
@@ -135,6 +110,15 @@ fn least(min_in: f64) -> f64 {
     if min_in.is_finite() { min_in.clamp(0.0, 10.0) } else { 0.0 }
 }
 
+/// The factor by which a length the master holds as a constant follows the page's drop scale: the
+/// `DropOnPageScale` that a drop beyond the range of eight writes on the instance's top-level shape, and 1 where the shape reads none. A cell found
+/// nowhere reads 0, as it does in a drawing whose root style has no such cell, and a factor of 0 would take the length away,
+/// so the formula falls back to 1 there and such a drawing keeps the lengths it had. **A length written in a formula is written
+/// `<length>*<factor>`**: `0.4*IF(DropOnPageScale>0,DropOnPageScale,1)`. A shape of one piece reads its own cell ([`Factor::Shape`]), and a member of
+/// a group the group's ([`Factor::Group`], `Sheet.5!`: no member holds a factor of its own). Only a length is scaled: a share of
+/// the width or the height already follows the size, and a ratio, an angle or a count is no length. A table writes the factor with `scaled!` (a macro
+/// of the stencil's root, so that a table of `&'static str` can hold the text); a member's outline and points get it from `Co`.
+pub(in crate::stencil) fn drop_factor(of: Factor) -> &'static str {
     match of {
         Factor::Shape => SHAPE_FACTOR,
         Factor::Group => GROUP_FACTOR,
@@ -160,9 +144,12 @@ fn frame_texts(frame: &MemberFrame, above: &[usize]) -> [String; 4] {
     }
 }
 
-/// What a master of this outline adds to its top-level shape's own cells, **before its dress** (so that a dress says otherwise): for a group of compartments, a height that is the sum of theirs,
-/// `LockHeight` and `IsTextEditTarget` 0. Its pin stays at the middle of its box.
-pub(super) fn group_cells(members: &[MemberSpec], sheet: &mut Sheet) {
+/// What a master of this outline adds to its top-level shape's own cells, **before its dress** (so that a dress says otherwise): for a group of
+/// compartments, a height that is the sum of theirs, `LockHeight` (a resize changes its width only, and typing a line makes it taller) and
+/// `IsTextEditTarget` 0 (typing goes to the members). Its pin stays at the middle of its box, so it grows and shrinks about its middle, as every
+/// group's must for an `.odg` save to keep its frame (the odg writer's `frame_is_box`: a `draw:g` has no frame of its own, and a pin set away from
+/// the middle is a note the per-stencil check refuses).
+pub(in crate::stencil) fn group_cells(members: &[MemberSpec], sheet: &mut Sheet) {
     let places = stack(members);
     if places.is_empty() {
         return;
@@ -175,7 +162,7 @@ pub(super) fn group_cells(members: &[MemberSpec], sheet: &mut Sheet) {
 }
 
 /// The member shapes of a group master `spec`, in order (6 and up), within the master's caps.
-pub(super) fn build_members(spec: &MasterSpec, members: &[MemberSpec]) -> Vec<Arc<Shape>> {
+pub(in crate::stencil) fn build_members(spec: &MasterSpec, members: &[MemberSpec]) -> Vec<Arc<Shape>> {
     let (mut rows_left, mut sections_left) = (MAX_ROWS, MAX_SECTIONS);
     let places = stack(members);
     let mut out = Vec::with_capacity(members.len().min(MAX_MEMBERS));
@@ -187,7 +174,10 @@ pub(super) fn build_members(spec: &MasterSpec, members: &[MemberSpec]) -> Vec<Ar
     out
 }
 
-/// One member: its frame (guarded formulas), its pose, its text block, its outline, its connection points and its dress, linked to the root style like every master's shape.
+/// One member: its frame (guarded formulas), its pose, its text block, its outline, its connection points and its dress, linked to the root style
+/// like every master's shape. A compartment holds a `Rounding` of 0 of its own. On an instance a formula that names a
+/// master shape reads the instance (`Resolver::rebind`), and one that names a member reads the instance's copy of it, so two instances on a page
+/// never read each other.
 fn member_shape(
     spec: &MasterSpec,
     place: usize,
@@ -252,11 +242,8 @@ fn member_shape(
     }
 }
 
-impl Outline {
-    /// Where the text goes.
-    pub(super) fn text_box(&self) -> TextBox {
 /// How many `Geometry` sections and rows the members' outlines make, and how many connection points they have: what counts against the master's caps.
-pub(super) fn size_of_members(members: &[MemberSpec], outline_size: impl Fn(&Outline) -> (usize, usize)) -> (usize, usize, usize) {
+pub(in crate::stencil) fn size_of_members(members: &[MemberSpec], outline_size: impl Fn(&Outline) -> (usize, usize)) -> (usize, usize, usize) {
     let mut total = (0_usize, 0_usize, 0_usize);
     for member in members {
         let (sections, rows) = outline_size(&member.outline);

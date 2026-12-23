@@ -1,4 +1,4 @@
-//! DiaCraft's document-level file (design decisions 6 and 7; the proposal).
+//! DiaCraft's document-level file.
 //!
 //! The file is one part of the package, `DiaCraft/document.xml`, listed in the manifest. Every case saves a model with document-level data, reads the bytes
 //! back and compares what came back with what went in.
@@ -12,13 +12,13 @@ use diacraft_doc::{
 use diacraft_odg::package::Package;
 use diacraft_odg::{Limits, read};
 
-use crate::drawing::Drawing;
-use crate::write_core::{open, open_bytes, part, real};
+use crate::support::drawing::Drawing;
+use crate::write::plan::write_core::{open, open_bytes, part, real};
 
 const PATH: &str = "DiaCraft/document.xml";
 
-pub fn base() -> crate::write_core::Open {
-    open(&Drawing::a4().page(&crate::write_core::custom("s1", "1cm")))
+pub fn base() -> crate::write::plan::write_core::Open {
+    open(&Drawing::a4().page(&crate::write::plan::write_core::custom("s1", "1cm")))
 }
 
 pub fn cell(formula: Option<&str>, value: &str) -> Cell {
@@ -223,7 +223,7 @@ pub fn rebuild(bytes: &[u8], part: impl Fn(&str, &[u8]) -> Option<Vec<u8>>, mani
     }
     let manifest_text = String::from_utf8(p.part("META-INF/manifest.xml").unwrap().to_vec()).unwrap();
     let mut w = diacraft_container::zip::ArchiveWriter::new();
-    w.add("mimetype", crate::build::DRAWING.as_bytes(), diacraft_container::zip::Method::Stored).unwrap();
+    w.add("mimetype", crate::support::build::DRAWING.as_bytes(), diacraft_container::zip::Method::Stored).unwrap();
     for (name, b) in &files {
         w.add(name, b, diacraft_container::zip::Method::Deflated).unwrap();
     }
@@ -270,7 +270,7 @@ fn a_model_that_holds_nothing_the_file_carried_takes_the_file_and_its_row_out() 
 /// holds is written with no `nth` at all.
 #[test]
 fn pages_of_one_name_are_told_apart_by_their_number_among_them() {
-    let shapes = crate::write_core::custom("s1", "1cm");
+    let shapes = crate::write::plan::write_core::custom("s1", "1cm");
     let mut drawing = Drawing::a4();
     drawing.pages = format!(
         r#"<draw:page draw:name="dup" draw:master-page-name="Default">{shapes}</draw:page><draw:page draw:name="dup" draw:master-page-name="Default">{shapes}</draw:page><draw:page draw:name="solo" draw:master-page-name="Default">{shapes}</draw:page>"#

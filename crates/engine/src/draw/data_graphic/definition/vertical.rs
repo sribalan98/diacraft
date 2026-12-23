@@ -1,3 +1,5 @@
+//! Where an item stands up and down a shape: the value of each is its number, from below the shape to above it.
+
 /// Where an item stands up and down a shape: the value of each is its number, from below the shape to above it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Vertical {

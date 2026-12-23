@@ -1,5 +1,5 @@
 //! An independent reader: poppler's `pdftotext`, `pdftoppm` and `pdffonts`, where the machine has them. A machine without them skips these
-//! tests and says so; the in-process reader (`readback`) covers the same ground everywhere. Nothing here is a reference picture from the reference app: the pages are
+//! tests and says so, and CI fails on it; the in-process reader (`readback`) covers the same ground everywhere. Nothing here is a reference picture from the reference app: the pages are
 //! built in code, and the questions are whether another reader shows the text, the colours and the fonts the file was written with.
 
 use std::path::PathBuf;
@@ -9,6 +9,7 @@ use diacraft_doc::RowKey;
 use diacraft_pdf::{PdfOptions, export_page};
 use diacraft_render::Renderer;
 use diacraft_testkit::build::ShapeBuilder;
+use diacraft_testkit_base::tool;
 
 use crate::pdf::{foreign, picture};
 use crate::support::*;
@@ -29,10 +30,6 @@ impl Drop for Scratch {
         // A scratch folder that cannot be removed is left for the system's own clean-up of its temporary folder.
         let _ = std::fs::remove_dir_all(&self.0);
     }
-fn have(tool: &str) -> bool {
-    Command::new(tool).arg("-v").output().is_ok()
-}
-
 }
 
 fn label(id: u32, y: f64, text: &str) -> ShapeBuilder {
@@ -57,8 +54,7 @@ fn stops(mut sb: ShapeBuilder, list: &[(&str, f64)]) -> ShapeBuilder {
 
 #[test]
 fn another_reader_finds_the_text_and_the_embedded_fonts() {
-    if !(have("pdftotext") && have("pdffonts")) {
-        eprintln!("SKIPPED: pdftotext and pdffonts (poppler) are not on this machine");
+    if !(tool::is_here("pdftotext") && tool::is_here("pdffonts")) {
         return;
     }
     let dir = Scratch::new("text");
@@ -80,8 +76,7 @@ fn another_reader_finds_the_text_and_the_embedded_fonts() {
 
 #[test]
 fn another_reader_draws_the_colours_the_gradients_and_the_page_where_the_file_says() {
-    if !have("pdftoppm") {
-        eprintln!("SKIPPED: pdftoppm (poppler) is not on this machine");
+    if !tool::is_here("pdftoppm") {
         return;
     }
     let dir = Scratch::new("raster");
@@ -125,8 +120,7 @@ fn another_reader_draws_the_colours_the_gradients_and_the_page_where_the_file_sa
 #[test]
 fn another_reader_draws_a_print_in_black_and_white_with_no_colour_in_it() {
     use diacraft_render::print::{PrintColor, plan_job};
-    if !have("pdftoppm") {
-        eprintln!("SKIPPED: pdftoppm (poppler) is not on this machine");
+    if !tool::is_here("pdftoppm") {
         return;
     }
     let dir = Scratch::new("grey");
@@ -235,8 +229,7 @@ fn path_gradient_emf() -> Vec<u8> {
 /// [1, 3] x [1, 3], so the gradient's rectangle is the square of paper [1.5, 2.5], its centre at paper (2, 2).
 #[test]
 fn another_reader_draws_a_path_gradient_of_a_metafile_light_in_the_middle_of_its_rectangle() {
-    if !have("pdftoppm") {
-        eprintln!("SKIPPED: pdftoppm (poppler) is not on this machine");
+    if !tool::is_here("pdftoppm") {
         return;
     }
     let dir = Scratch::new("pathgrad");

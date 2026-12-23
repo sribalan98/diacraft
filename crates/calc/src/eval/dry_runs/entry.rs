@@ -1,39 +1,23 @@
-//! A formula tried on a sheet before it is written: the dry run of the ShapeSheet window's formula bar and of `sheet.evaluate` (the design
-//! of the ShapeSheet window, 7.3).
+//! A formula tried on a sheet before it is written: the dry run of the ShapeSheet window's formula bar and of `sheet.evaluate`.
 //!
-//! [`evaluate_text`] parses a text and works it out **as the formula of a cell would be worked out on a sheet**, and writes nothing: the document is
-//! borrowed, never changed, and the work is held in an [`EvalCtx`] made for the call. What it gives is the value, fitted to the cell as a commit would
-//! fit it (a bare number takes the unit the cell last held, else its default), or the parse error with its kind and its byte
-//! offset **in the text as given**, so that a window can mark the fault where it was typed.
+//! [`evaluate_text`] parses a text and works it out **as the formula of a cell would be worked out on a sheet**, and writes nothing: the document is borrowed,
+//! never changed, and the work is held in an [`EvalCtx`] made for the call. It gives the value, fitted to the cell as a commit would fit it
+//! (a bare number takes the unit the cell last held, else its default), or the parse error with its kind and its byte offset **in the
+//! text as given**, so that a window can mark the fault where it was typed. `docs/commands/sheet.md`, "Evaluating a text", gives what a caller sees.
 //!
-//! **What it matches of a commit and what it does not.**
-//!
-//! * It reads every other cell as a recalculation would (`OperandMode::Live` by default): the cells the text names are worked out first, with an
-//!   explicit stack and not by recursion, so a text that reads the end of a chain of thousands of cells has a value (`Evaluator::prewarm`). The cell a
-//!   `SETF` names through `GETREF` is not one of them: the call takes no value of it.
-//! * **A text that names the cell it is for is a loop**, as its commit would make it (`rules::LOOP_ERROR`): the cell is held as being worked out while
-//!   the text runs, so the text never reads the formula the cell is about to lose. A cycle that goes through other cells is worked out by calc's own
-//!   rules (a failing cell reads at its last good value), which may not be the order a commit works the cells out in.
-//! * **An action cell is never worked out** (`Action` and its kin): the text is parsed, and its errors are given, but no `SETF` runs and
-//!   no value is made ([`EvalResult::ActionCell`]).
-//! * **A `SETF` is worked out as a commit would, and writes nothing**: its value is 0, or the error a commit would give (a first argument that is neither
-//!   `GETREF(cell)` nor a string that names a cell, a cell found nowhere), and the write it asks for is dropped with the run (`setf.rs`).
-//! * A bare number is **fitted as calc fits a formula's result** (the stored number is kept and only the unit changes). The rule a command uses for
-//!   a literal typed in a cell (which reads the number in the unit the cell shows) is the command's, and the two agree in inches.
-//!
-//! **Hostile text.** The parse is charged before it is made, a step for each [`UNITS_PER_STEP`] bytes of the text, as the parse of a string read as a
-//! formula is (`convert.rs`); a text past the parser's own limit is refused with no copy; and the run is held to the [`Budget`] given, so that `steps`
-//! never passes it and `budget_exhausted` says when it was reached.
+//! **Hostile text.** The parse is charged before it is made, a step for each [`UNITS_PER_STEP`] bytes of the text, as the parse of a string read as a formula
+//! is (`convert.rs`); a text past the parser's own limit is refused with no copy; and the run is held to the [`Budget`] given, so that `steps` never passes it
+//! and `budget_exhausted` says when it was reached.
 
 use std::sync::Arc;
 
 use diacraft_doc::{CellAddr, Document, SheetRef};
 use diacraft_formula::{Formula, MAX_SOURCE_BYTES, ParseError, ParseErrorKind};
 
-use crate::cells::{clipping_path_result, is_action_cell};
+use crate::eval::reading::cells::{clipping_path_result, is_action_cell};
+use crate::eval::values::value::Value;
 use crate::eval::{Budget, CellAddress, Env, EvalCtx, EvalOptions, Evaluator, OperandMode};
 use crate::rules::{LOOP_ERROR, UNITS_PER_STEP};
-use crate::value::Value;
 
 /// What a text came to.
 #[derive(Clone, Debug, PartialEq)]
@@ -60,9 +44,6 @@ pub struct Evaluated {
     pub budget_exhausted: bool,
 }
 
-/// Tries `text` as the formula of the cell `at` of `sheet` (or, with no cell, on the sheet itself), as a recalculation would work it out, with the
-/// default options (operands worked out live, no clock, the bundled faces). See the module's account of what it matches of a commit. Nothing is
-/// written. A sheet that is not in the document reads every reference as `#REF!`.
 impl Evaluator<'_, '_> {
     /// In the `Live` mode, works the cells `formula` names out first, deepest first and without recursion, as a cell's own formula's would be. The results are in the memo, where the
     /// evaluation of the formula finds them.
@@ -82,6 +63,18 @@ impl Evaluator<'_, '_> {
     }
 }
 
+/// Tries `text` as the formula of the cell `at` of `sheet` (or, with no cell, on the sheet itself), as a recalculation would work it out, with the
+/// default options (operands worked out live, no clock, the bundled faces). Nothing is written. A sheet that is not in the document reads every
+/// reference as `#REF!`. What it matches of a commit:
+///
+/// * the cells the text names are worked out first, with an explicit stack and not by recursion, so a text that reads the end of a chain of thousands of
+///   cells has a value (`Evaluator::prewarm`); the cell a `SETF` names through `GETREF` is not one of them;
+/// * **a text that names the cell it is for is a loop**, as its commit would make it (`rules::LOOP_ERROR`): the cell is held as being worked out while the
+///   text runs. A cycle through other cells is worked out by calc's own rules, which may not be the order a commit works the cells out in;
+/// * **an action cell is never worked out**: the text is parsed and its errors are given, but no `SETF` runs and no value is made ([`EvalResult::ActionCell`]);
+/// * **a `SETF` is worked out as a commit would, and writes nothing**: its value is 0, or the error a commit would give, and its write is dropped (`setf.rs`);
+/// * a bare number is **fitted as calc fits a formula's result**: the stored number is kept and only the unit changes. The rule a command uses for a
+///   literal typed in a cell (which reads the number in the unit the cell shows) is the command's, and the two agree in inches.
 pub fn evaluate_text(doc: &Document, sheet: &SheetRef, at: Option<&CellAddr>, text: &str, budget: &Budget) -> Evaluated {
     evaluate_text_with(doc, sheet, at, text, &EvalOptions::default(), budget)
 }
@@ -120,7 +113,7 @@ fn run(doc: &Document, ctx: &mut EvalCtx, sheet: &SheetRef, at: Option<&CellAddr
         ev.ctx.in_progress.insert((sheet.clone(), at.clone()));
     }
     ev.work_named(&formula, &env);
-    let raw = match at.and_then(|a| crate::fn_color::custom_scheme_value(a, expr)) {
+    let raw = match at.and_then(|a| crate::functions::color::custom_scheme_value(a, expr)) {
         Some(custom) => custom,
         None => ev.eval(expr, &env),
     };

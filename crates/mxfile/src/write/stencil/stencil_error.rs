@@ -1,3 +1,5 @@
+//! Why a stencil cannot be written.
+
 /// Why a stencil cannot be written.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum StencilError {
@@ -17,4 +19,3 @@ impl std::fmt::Display for StencilError {
 }
 
 impl std::error::Error for StencilError {}
-

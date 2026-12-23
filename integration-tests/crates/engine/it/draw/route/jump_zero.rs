@@ -9,8 +9,8 @@ use diacraft_doc::Document;
 use diacraft_engine::Session;
 use serde_json::{Value, json};
 
-use crate::edit::{doc, drop_shape, id_of};
-use crate::odg_build::Dir;
+use crate::draw::shapes::edit::{doc, drop_shape, id_of};
+use crate::support::odg_build::Dir;
 use crate::{blank_session, check_session, run, snapshot};
 
 /// The two connectors, the shapes the first is glued to, and the small shapes that read cells of the routes: with `readers`, the pin of each is the cell of a route
@@ -97,7 +97,7 @@ fn commits_of(s: &mut Session, command: &str, params: Value) -> u64 {
 #[test]
 fn the_page_holds_a_hop_where_the_connectors_cross_and_no_negative_zero_to_start_with() {
     let p = page(true);
-    let rows = |id: u32| crate::edit::geometry(doc(&p.s), id);
+    let rows = |id: u32| crate::draw::shapes::edit::geometry(doc(&p.s), id);
     assert_eq!(rows(p.c).len(), 4, "the connector goes round in three legs");
     assert!(rows(p.line).iter().any(|row| row.0 == "ArcTo"), "the line carries the hop over the connector: {:?}", rows(p.line));
     assert_eq!(minus_zeros(doc(&p.s)), Vec::<String>::new());

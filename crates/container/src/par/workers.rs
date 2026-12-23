@@ -1,3 +1,4 @@
+//! The workers of a lane, as counts that each step changes in one hold of the lock (the harness of `kani_proofs.rs` runs every order of the steps on them): **workers started, and workers that hold no task** (started and not yet looking for one, waiting for one, or with a result made and not yet looking again).
 
 /// The workers of a lane, as counts that each step changes in one hold of the lock (the harness of `kani_proofs.rs` runs every order of the steps on them): **workers
 /// started, and workers that hold no task** (started and not yet looking for one, waiting for one, or with a result made and not yet looking again). A worker is busy only from when
@@ -35,4 +36,3 @@ impl Workers {
         self.free = self.free.saturating_sub(1);
     }
 }
-

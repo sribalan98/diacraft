@@ -3,12 +3,12 @@
 use diacraft_doc::{CellAddr, Owner, RowKey, TextPart};
 use serde_json::json;
 
-use super::{AT, cell, drawing, drop_at, run};
+use super::super::tests::{AT, cell, drawing, drop_at, run};
 use crate::Session;
 use crate::stencil::meta::Units;
 
 /// What shape `id` of page 1 shows: its own words and the text of its fields, in order.
-pub(super) fn shown(s: &Session, id: u32) -> String {
+pub(crate) fn shown(s: &Session, id: u32) -> String {
     let doc = s.document().unwrap();
     let at = doc.find_shape(Owner::Page(1), id).unwrap();
     let shape = doc.shape(&at).unwrap();

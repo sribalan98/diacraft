@@ -5,7 +5,7 @@
 //!   to the whole number of cells nearest that width (`SETF`, at least 1 and at most [`MAX_CELLS`]) and gives `Width` its formula back, so the width is again a whole number of cells. Rows are
 //!   the same with `numRows`, `hRow`, `Height` and `RowFit`. Add Row, Subtract Row, Add Column and Subtract Column step the count (the `Step`), and the size follows. A cell's size is
 //!   the part's `wCol` and `hRow`, which no resize writes. One edit is one undo step.
-//! * Our rule, M18: the cells, the label blocks and the roof are one member of rules drawn from those counts: a rule past the count lies on the edge, so the part shows exactly its
+//! * **One member** (ours, M18): the cells, the label blocks and the roof are one member of rules drawn from those counts: a rule past the count lies on the edge, so the part shows exactly its
 //!   cells. The row labels stand left of the matrix, as wide as its handle `wRowLabels` says, and the column labels above it, as high as `hColLabels` says, as the spec places those handles.
 
 use std::sync::Arc;
@@ -43,6 +43,7 @@ pub(in crate::stencil) enum Part {
 
 /// One stroke from `a` to `b`, each a pair of formulas.
 type Stroke = [(String, String); 2];
+
 impl Part {
     fn has_rows(self) -> bool {
         matches!(self, Part::Complete | Part::Matrix | Part::RowsAndColumns | Part::RowBlock | Part::ColumnBlock | Part::RowLabels)
@@ -103,7 +104,6 @@ fn put_user(sheet: &mut Sheet, rows: Vec<(&'static str, String)>) {
         }
     }
 }
-
 
 /// The rules of the part, in the member's frame (the group's box).
 fn strokes(part: Part) -> Vec<Stroke> {

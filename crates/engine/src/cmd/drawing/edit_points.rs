@@ -1,18 +1,18 @@
 //! Edit Points: the Pencil tool's editing of the vertices of a drawn shape. `shape.vertices` lists the sections,
 //! rows, vertices and control points of a shape, and `shape.vertex_move`, `shape.vertex_add`, `shape.vertex_delete`, `shape.segment_bend` and `shape.arc_eccentricity` change
-//! them, each as one undo step. The rules are named in `draw/pen/vertices` and `docs/editing-commands.md`.
+//! them, each as one undo step. The rules are named in `draw/pen/vertices` and `docs/commands/draw.md`.
 //!
 //! Lengths are paper inches from the page's left and bottom edges, as the other editing commands have them; the cells hold the page's drawing units, and the command turns them at
 //! its edge. A row is named by the `IX` of its section (0 for the first) and its own `IX`, as the ShapeSheet names `Geometry1.X3`.
 
 use serde_json::{Value, json};
 
-use super::params::{optional_number, optional_whole, page_for, required_number, units_per_inch};
-use super::{CommandSpec, has_document, required_u32};
 use crate::Session;
+use crate::cmd::params::{optional_number, optional_whole, page_for, required_number, units_per_inch};
+use crate::cmd::{CommandSpec, has_document, required_u32};
 use crate::draw::pen::vertices::{self, Done, Listing};
 use crate::draw::{self, Problem};
-use crate::error::{Result, bad, failed};
+use crate::error::{Result, bad};
 use crate::undo_label;
 
 /// How far from an outline a place may be to be on it, and how far from a chord a control point may be to make the segment straight, in paper inches.
@@ -21,7 +21,8 @@ const DEFAULT_REACH: f64 = 0.05;
 /// The farthest reach a call may give, in paper inches.
 const MOST_REACH: f64 = 10.0;
 
-pub(super) fn specs() -> Vec<CommandSpec> {
+#[expect(clippy::too_many_lines, reason = "command table")]
+pub(in crate::cmd) fn specs() -> Vec<CommandSpec> {
     vec![
         cmd!(
             query "shape.vertices",
@@ -40,10 +41,10 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             None,
             "id: whole number, the shape; \
              section: whole number, the IX of its Geometry section (0 for the first); \
-             row: whole number, the IX of the row whose vertex moves; \
+             row: whole number. It is the IX of the row whose vertex moves; \
              x: number, inches from the page's left edge, where the vertex goes; \
              y: number, inches from the page's bottom edge; \
-             page: whole number, optional, the id of the page (default: the first page with the shape)",
+             page: whole number, optional. The id of the page (default: the first page with the shape)",
             has_document,
             move_command
         ),
@@ -55,9 +56,9 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "id: whole number, the shape; \
              x: number, inches from the page's left edge, the place on the outline where the vertex is added; \
              y: number, inches from the page's bottom edge; \
-             section: whole number, optional, the IX of the Geometry section (default: the section whose outline is nearest the place, the last on a tie); \
-             reach: number, optional, more than 0 and at most 10 inches (default 0.05), how far from the outline the place may be; \
-             page: whole number, optional, the id of the page (default: the first page with the shape)",
+             section: whole number, optional. The IX of the Geometry section (default: the section whose outline is nearest the place, the last on a tie); \
+             reach: number, optional, more than 0 and at most 10 inches (default 0.05). It is how far from the outline the place may be; \
+             page: whole number, optional. The id of the page (default: the first page with the shape)",
             has_document,
             add_command
         ),
@@ -68,8 +69,8 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             None,
             "id: whole number, the shape; \
              section: whole number, the IX of its Geometry section (0 for the first); \
-             row: whole number, the IX of the row whose vertex goes: the next segment then draws from the vertex before it; \
-             page: whole number, optional, the id of the page (default: the first page with the shape)",
+             row: whole number, the IX of the row whose vertex goes. The next segment then draws from the vertex before it; \
+             page: whole number, optional. The id of the page (default: the first page with the shape)",
             has_document,
             delete_command
         ),
@@ -80,10 +81,10 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             None,
             "id: whole number, the shape; \
              section: whole number, the IX of its Geometry section (0 for the first); \
-             row: whole number, the IX of the row that ends the segment, a LineTo, ArcTo or EllipticalArcTo row; \
-             x: number, inches from the page's left edge, the place the segment passes through (its control point); \
+             row: whole number. It is the IX of the row that ends the segment, a LineTo, ArcTo or EllipticalArcTo row; \
+             x: number, inches from the page's left edge. It is the place the segment passes through (its control point); \
              y: number, inches from the page's bottom edge; \
-             reach: number, optional, more than 0 and at most 10 inches (default 0.05), a place this near the chord makes the segment a LineTo; \
+             reach: number, optional, more than 0 and at most 10 inches (default 0.05). A place this near the chord makes the segment a LineTo; \
              page: whole number, optional, the id of the page (default: the first page with the shape)",
             has_document,
             bend_command
@@ -96,9 +97,9 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "id: whole number, the shape; \
              section: whole number, the IX of its Geometry section (0 for the first); \
              row: whole number, the IX of an EllipticalArcTo row; \
-             angle: number, degrees, the direction of the major axis (the row's C); \
+             angle: number, degrees. The direction of the major axis (the row's C); \
              ratio: number, more than 0 and at most 1000, the major axis over the minor (the row's D, 1 for a circle); \
-             page: whole number, optional, the id of the page (default: the first page with the shape)",
+             page: whole number, optional. The id of the page (default: the first page with the shape)",
             has_document,
             eccentricity_command
         ),
@@ -108,7 +109,7 @@ pub(super) fn specs() -> Vec<CommandSpec> {
 /// The page the call means and its drawing units to a paper inch.
 fn page_and_scale(s: &Session, p: &Value, id: u32, cmd: &str) -> Result<(u32, f64)> {
     let named = optional_whole(p, "page", cmd)?;
-    let doc = s.document().ok_or_else(|| failed(cmd, "no document open"))?;
+    let doc = s.document_or(cmd)?;
     let page = page_for(doc, named, &[id], cmd)?;
     Ok((page, units_per_inch(doc, page)))
 }
@@ -200,7 +201,7 @@ fn vertices_command(s: &mut Session, p: &Value) -> Result<Value> {
     const ID: &str = "shape.vertices";
     let id = required_u32(p, "id", ID)?;
     let (page, _) = page_and_scale(s, p, id, ID)?;
-    let doc = s.document().ok_or_else(|| failed(ID, "no document open"))?;
+    let doc = s.document_or(ID)?;
     let listing = vertices::list(doc, page, id).map_err(|problem| problem.into_engine(ID))?;
     Ok(listing_json(&listing))
 }

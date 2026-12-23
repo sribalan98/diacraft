@@ -6,8 +6,8 @@ use std::sync::Arc;
 use diacraft_doc::{Cell, CellName, Connect, Connects, Document, Row, Section, Shape, Value};
 use diacraft_odg::{Limits, read};
 
-use crate::drawing::Drawing;
-use crate::write_core::{Open, open_bytes, part, real};
+use crate::support::drawing::Drawing;
+use crate::write::plan::write_core::{Open, open_bytes, part, real};
 
 /// The attribute DiaCraft's data carries glue in.
 const GLUE: &str = "diacraft:connects";
@@ -106,7 +106,7 @@ fn a_segment_of_lines_is_a_polyline_and_one_with_a_curve_is_a_path_and_each_read
 #[test]
 fn a_segment_added_to_a_flat_drawing_is_a_polyline_in_the_flat_file() {
     let rect = r#"<draw:custom-shape draw:name="a" svg:x="1cm" svg:y="1cm" svg:width="2cm" svg:height="2cm"><draw:enhanced-geometry svg:viewBox="0 0 21600 21600" draw:type="rectangle"/></draw:custom-shape>"#;
-    let mut open = open_bytes(crate::flat::Flat::of(&Drawing::a4().page(rect)).bytes());
+    let mut open = open_bytes(crate::package::flat::Flat::of(&Drawing::a4().page(rect)).bytes());
     add(&mut open, segment(7, (1.0, 2.0), (3.0, 2.5), false));
     let saved = real(&open.doc, &open.bytes, &open.index).expect("the save");
     let text = String::from_utf8(saved.bytes.clone()).expect("a flat file is text");
@@ -225,7 +225,7 @@ fn a_segment_glued_at_no_end_stays_a_polyline() {
 }
 
 /// What the writer does not say as a polyline is written as it was: a section that fills and is open, one that is not shown, two sections, an arc row that holds no bow, and every point on a
-/// level are a line (writes an arc, and an area that is closed, as the path it draws).
+/// level are a line (the writer writes an arc, and an area that is closed, as the path it draws).
 #[test]
 fn a_geometry_the_writer_cannot_say_as_a_polyline_is_a_line_as_it_was() {
     type Change = Box<dyn Fn(&mut Shape)>;
@@ -305,7 +305,7 @@ fn a_line_whose_carried_glue_is_hostile_is_read_as_what_it_can_be() {
     let content = format!("{} {GLUE}=\"{own}\"{}", &content[..at], &content[at..]);
     let read_with = |glue: &str| {
         let hostile = content.replace(&format!("{GLUE}=\"{own}\""), &format!("{GLUE}=\"{glue}\""));
-        let package = crate::build::package(crate::build::DRAWING, rebuilt_files(&saved.bytes, &hostile));
+        let package = crate::support::build::package(crate::support::build::DRAWING, rebuilt_files(&saved.bytes, &hostile));
         read(&package, &Limits::default()).expect("the file reads")
     };
     // A token with the place of its end is read: the line is glued to the copy at its begin.

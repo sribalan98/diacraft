@@ -1,34 +1,27 @@
-//! Selecting shapes by what they are and by where they lie: the engine's side of Home, Editing, Select (Select by Type, Area Select and Lasso Select).
+//! Selecting shapes by what they are and by where they lie: Select by Type, Area Select and Lasso Select
+//! (`docs/commands/shapes.md`
+//!). Selection itself is the window's: the engine answers **which shapes a selection would hold**: the `ID`s of the
+//! page's top-level shapes, in the page's order (back to front), that a type, a role and a layer name ([`by_type`], [`TypeQuery`]) or a region of the
+//! page in paper inches ([`by_region`]) take. A shape on a locked layer is never taken. Nothing here changes the document.
 //!
-//! **Selection itself is the window's** (`docs/editing-commands.md`: "selection stays in the window"). What the engine answers is **which shapes a selection would hold**: the
-//! `ID`s of the page's top-level shapes, in the page's order (back to front), that a type, a role and a layer name ([`by_type`]) or a region of the page ([`by_region`]) take. Nothing
-//! here changes the document.
-//!
-//! **By type** ([`TypeQuery`]): a shape's *type* is what the file says it is (`Type` and, for a picture or an object, the `ForeignType` of its `ForeignData`: Shapes, Groups, Guides, OLE
-//! objects, Metafiles, Bitmaps and Ink objects, the dialog's list), its *role* is what it does (a connector, a container), and its *layers* are the ones its `LayerMember` names. The
-//! entries of one list are alternatives and the lists are put together by *and*, an empty list asking nothing. **A shape on a locked layer is never taken** (
-//! Lock "stops shapes on the layer from being selected"), and the answer counts how many it left out for that.
-//!
-//! **By region** ([`by_region`]): a polygon of the page in paper inches (a net is its four corners, a lasso the points the pointer went through; the last point joins the first). By
-//! default a shape is taken only when it lies **wholly** inside it; with `partial` (the Advanced option "Select shapes partially within area") a shape the polygon touches, crosses or
-//! lies inside of is taken too. A shape's place is **its box** carried through its turn (the four corners) together with **the paths it draws** (a section with `NoShow` 1 is not drawn), as
-//! the pointer's own hit test reads them; a one-dimensional shape (a connector) is its path alone, and a straight line from its begin to its end when it draws none, for the box of one
-//! is that line and a bend of its route is outside it. A box that does not touch the polygon's own box is out of reach, and a shape is first tried by its box before its paths are read.
-//!
-//! **The work is bounded before it is done.** A page is read to [`MAX_SELECT_TYPE_SHAPES`] shapes (by type) or [`MAX_SELECT_REGION_SHAPES`] (by region), and the answer says how many it left
-//! unread. A polygon has at most [`MAX_SELECT_POINTS`] points. The paths of the shapes come from the snap's reader of outlines under **one page budget** (`snap::Budget::page`): a shape whose paths
-//! it cannot pay for is taken by its box and the answer counts it (`coarse`). A shape's paths are cut into at most [`MAX_SHAPE_POINTS`] straight pieces, and **every test of a point or a
-//! segment against the polygon's edges is counted** and charged before it is made: a polygon and a page that need more than [`MAX_SELECT_WORK`] of them are refused in words.
+//! **Bounded before the work.** A page is read to [`MAX_SELECT_TYPE_SHAPES`] or [`MAX_SELECT_REGION_SHAPES`] shapes and a polygon has at most
+//! [`MAX_SELECT_POINTS`] points. The paths come from the snap's reader of outlines under one page budget (`snap::Budget::page`: a shape it cannot pay
+//! for is taken by its box, `coarse`), cut into at most [`MAX_SHAPE_POINTS`] pieces, and every test of a segment against the polygon is charged
+//! first: more than [`MAX_SELECT_WORK`] is refused in words.
+
+mod region;
+mod role;
+
+pub use role::Role;
 
 use std::collections::{HashMap, HashSet};
 
 use diacraft_doc::{CellAddr, Document, Owner, RowKey, ShapeRef, ShapeType, SheetRef};
-use diacraft_sort::SharedSort as _;
-use kurbo::{BezPath, PathEl, Shape as _};
+use kurbo::{BezPath, PathEl};
 
-use super::layers::{Layer, MemberBudget, read_layers, shape_layers_worked, standing_of};
-use super::{Problem, Reader, require_page, units_per_inch};
-use crate::snap::{Budget, P, Purpose, Rect, outline_for};
+use crate::draw::layers::{Layer, MemberBudget, read_layers, shape_layers_worked, standing_of};
+use crate::draw::{Problem, Reader, require_page};
+use crate::snap::{P, Rect};
 
 /// The most top-level shapes a selection by type reads: past them the page is left alone and the answer says how many.
 pub const MAX_SELECT_TYPE_SHAPES: usize = 50_000;
@@ -63,14 +56,14 @@ pub enum Kind {
 
 /// A layer a query names: by its `IX` in the page's `Layer` section or by its name.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum LayerPick {
+pub(crate) enum LayerPick {
     Ix(u32),
     Name(String),
 }
 
 /// A selection by type: any of the `kinds`, any of the `roles`, on any of the `layers`; an empty list asks nothing.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct TypeQuery {
+pub(crate) struct TypeQuery {
     pub kinds: Vec<Kind>,
     pub roles: Vec<Role>,
     pub layers: Vec<LayerPick>,
@@ -78,7 +71,7 @@ pub struct TypeQuery {
 
 /// The shapes a selection would hold, and what it cost.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Picked {
+pub(crate) struct Picked {
     pub page: u32,
     /// The `ID`s, in the page's order.
     pub ids: Vec<u32>,
@@ -96,13 +89,13 @@ pub struct Picked {
     /// By region: the straight pieces the flattening of curves made, and by type or region, the bytes of `LayerMember` text that were read.
     pub steps: usize,
     pub read: usize,
-    /// How many shapes had a `LayerMember` too long to read ([`super::layers::MAX_MEMBER_BYTES`]), which is read as empty.
+    /// How many shapes had a `LayerMember` too long to read ([`crate::draw::layers::MAX_MEMBER_BYTES`]), which is read as empty.
     pub overlong: usize,
 }
 
 /// A layer of the page.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct LayerInfo {
+pub(crate) struct LayerInfo {
     pub ix: u32,
     pub name: String,
     pub locked: bool,
@@ -112,7 +105,7 @@ pub struct LayerInfo {
 
 /// What the Select by Type dialog offers for a page, and how many shapes each choice holds.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Choices {
+pub(crate) struct Choices {
     pub page: u32,
     pub kinds: Vec<(Kind, usize)>,
     pub roles: Vec<(Role, usize)>,
@@ -166,7 +159,7 @@ impl Kind {
     }
 
     /// The type a word names, whatever its case.
-    pub fn from_word(word: &str) -> Option<Kind> {
+    pub(crate) fn from_word(word: &str) -> Option<Kind> {
         Kind::ALL.into_iter().find(|k| k.word().eq_ignore_ascii_case(word.trim()))
     }
 }
@@ -210,7 +203,7 @@ fn roles_of(reader: &Reader<'_>, sheet: &SheetRef) -> (bool, bool) {
 }
 
 /// The text of a cell, found by inheritance: a cell that holds a formula and no saved value is what the formula works out to, as the picture reads it.
-fn text_of(reader: &Reader<'_>, sheet: &SheetRef, addr: &CellAddr) -> Option<String> {
+pub(in crate::draw) fn text_of(reader: &Reader<'_>, sheet: &SheetRef, addr: &CellAddr) -> Option<String> {
     let found = reader.resolver().resolve(sheet, addr)?;
     reader.worked().text_of(sheet, addr, &found)
 }
@@ -246,7 +239,7 @@ fn top_ref(page: u32, index: usize) -> Option<ShapeRef> {
 // ---------------------------------------------------------------------------------------------------------------------- by type
 
 /// The shapes of `page` a query takes.
-pub fn by_type(doc: &Document, page: u32, query: &TypeQuery) -> Result<Picked, Problem> {
+pub(crate) fn by_type(doc: &Document, page: u32, query: &TypeQuery) -> Result<Picked, Problem> {
     require_page(doc, page)?;
     let part = doc.page(page).ok_or_else(|| Problem::bad(format!("there is no page {page}")))?;
     let reader = Reader::new(doc);
@@ -258,7 +251,7 @@ pub fn by_type(doc: &Document, page: u32, query: &TypeQuery) -> Result<Picked, P
     let mut out = Picked { page, unread: part.shapes.len().saturating_sub(MAX_SELECT_TYPE_SHAPES), ..Picked::default() };
     let mut tally = MemberBudget::default();
     // A shape whose `LockSelect` is on is not taken while the drawing protects shapes: the engine's one answer, which the window's pointer reads too.
-    let protected = super::protect::unselectable(doc, page)?;
+    let protected = crate::draw::protect::unselectable(doc, page)?;
     for (index, shape) in part.shapes.iter().enumerate().take(MAX_SELECT_TYPE_SHAPES) {
         out.looked_at += 1;
         if shape.del {
@@ -299,7 +292,7 @@ pub fn by_type(doc: &Document, page: u32, query: &TypeQuery) -> Result<Picked, P
 }
 
 /// What the dialog offers for `page`: the types, the roles and the layers, each with how many shapes of the page it holds (a shape on a locked layer counted as any other).
-pub fn choices(doc: &Document, page: u32) -> Result<Choices, Problem> {
+pub(crate) fn choices(doc: &Document, page: u32) -> Result<Choices, Problem> {
     require_page(doc, page)?;
     let part = doc.page(page).ok_or_else(|| Problem::bad(format!("there is no page {page}")))?;
     let reader = Reader::new(doc);
@@ -449,6 +442,7 @@ fn meet(a: P, b: P, c: P, d: P) -> bool {
 /// out from the curve's control points, before it is cut**: Wang's bound for a Bezier curve, `n <= sqrt(d (d - 1) / 8 * m / tolerance)` for a curve of degree `d` whose greatest second
 /// difference of control points is `m`, with its constant taken as 1 (it is 1/4 for a quadratic and 3/4 for a cubic), so the number is above what the cutting makes. A curve with
 /// control points a million inches away at a fine tolerance is refused here, not cut into millions of pieces first.
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::cast_precision_loss, reason = "room is at most MAX_SHAPE_POINTS, n whole")]
 fn pieces_needed(points: &[kurbo::Point], tolerance: f64, room: usize) -> Option<usize> {
     let second = |a: kurbo::Point, b: kurbo::Point, c: kurbo::Point| ((a.x - 2.0 * b.x + c.x).hypot(a.y - 2.0 * b.y + c.y)).abs();
     let m = match points {
@@ -584,60 +578,9 @@ fn partly(poly: &[P], pbox: &Rect, pieces: &[Piece], work: &mut usize) -> Result
 }
 
 /// The shapes of `page` the polygon `polygon` takes, in paper inches: those wholly inside it, and with `partial` those it touches or crosses as well.
-pub fn by_region(doc: &Document, page: u32, polygon: &[P], partial: bool) -> Result<Picked, Problem> {
+pub(crate) fn by_region(doc: &Document, page: u32, polygon: &[P], partial: bool) -> Result<Picked, Problem> {
     require_page(doc, page)?;
+    let region = region::polygon_of(polygon, partial)?;
     let part = doc.page(page).ok_or_else(|| Problem::bad(format!("there is no page {page}")))?;
-    let mut budget = Budget::page();
-    let mut tally = MemberBudget::default();
-    let mut out = Picked { page, unread: part.shapes.len().saturating_sub(MAX_SELECT_REGION_SHAPES), ..Picked::default() };
-    // A shape whose `LockSelect` is on is not taken while the drawing protects shapes.
-    let protected = super::protect::unselectable(doc, page)?;
-    for (index, shape) in part.shapes.iter().enumerate().take(MAX_SELECT_REGION_SHAPES) {
-        out.looked_at += 1;
-        if shape.del || shape.kind == ShapeType::Guide {
-            continue;
-        }
-        let Some(at) = top_ref(page, index) else { continue };
-        let corners = reader.corners(&at).map(|p| (p.0 / k, p.1 / k));
-        let Some(cbox) = Rect::round(&corners) else { continue };
-        if !partial && !box_inside(&cbox, &pbox) {
-            continue;
-        }
-        let one_d = reader.is_one_d(&sheet);
-        if partial && !one_d && !cbox.meets(&pbox) {
-            continue;
-        }
-        if needs_lists {
-            let standing = standing_of(&shape_layers_worked(reader.worked(), || sheet.clone(), shape, &mut tally)?, &table);
-            if standing.locked {
-                out.locked += 1;
-                continue;
-            }
-            if standing.hidden {
-                continue;
-            }
-        }
-        if protected.contains(&shape.id) {
-            out.protected += 1;
-            continue;
-        }
-        let built = outline_for(&reader, &at, k, &mut budget, Purpose::Box);
-        let taken = match (rect, partial) {
-                let mut all = cbox;
-                let tolerance = (cbox.width().hypot(cbox.height()) / 1000.0).clamp(0.002, 50.0);
-                let drawn = flatten(&built.paths, tolerance, MAX_SHAPE_POINTS, &mut out.steps).unwrap_or_else(|| {
-                    coarse = true;
-                    Vec::new()
-                });
-                let pieces = pieces_of(&corners, one_d, drawn);
-                if partial { partly(&poly, &pbox, &pieces, &mut out.work)? } else { wholly(&poly, &pieces, &mut out.work)? }
-            }
-        };
-        out.coarse += usize::from(coarse);
-        if taken {
-            out.ids.push(shape.id);
-        }
-    }
-    (out.read, out.overlong) = (tally.read, tally.overlong);
-    Ok(out)
+    region::scan(doc, page, &part.shapes, &region)
 }

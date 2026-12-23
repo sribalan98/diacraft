@@ -1,20 +1,9 @@
 //! Kani proofs of the fuzz `CEILING`, `FLOOR`, `TRUNC` and `ROUND` give a number: [`snapped`], the snap [`quotient`] makes after its division and
 //! `round_to` after its scaling, over the classes of the number `r`.
 //!
-//! **What the snap does.** It gives `r`, or the whole number nearest it when `r` is within its reach, 4 x 2^-52 x that number (x 1 when the number
-//! is 0). It does not truncate toward zero. `to_multiple` and `round_to` take the ceiling, the floor, the whole part or
-//! the nearest whole number of what it gives.
-//!
-//! **The laws, class by class.**
-//!
-//! * Every number comes out as itself or as its nearest whole number, never as another. So `ROUND` gives the same with the snap or without it.
-//! * NaN stays NaN; an infinity, and every number of 2^52 or more (all whole), stays as it is; every whole number stays as it is.
-//! * Below a half, a number counts as 0, of its own sign, exactly when it is within 4 x 2^-52 of 0.
-//! * From a half to 2^49, a number counts as its nearest whole number **exactly** when it is no more steps from it than the reach holds, a step
-//!   being one place between neighbouring doubles ([`reach_in_steps`]): 4 to 7 away from 0, by the two highest bits of the whole number's
-//!   fraction, as many toward 0, and 8 toward 0 from a power of two, below which the steps are half as wide. Past the reach it stays as it is, so
-//!   `CEILING(549755813888.4, 1)` goes to the whole number above.
-//! * From 2^49 to 2^52 every number counts as its nearest whole number: the reach of 2^49 is a half.
+//! **What the snap does.** It gives `r`, or the whole number nearest it when `r` is within its reach, 4 x 2^-52 x that number (x 1 when the number is
+//! 0). It does not truncate toward zero. `to_multiple` and `round_to` take the ceiling, the floor, the whole part or the
+//! nearest whole number of what it gives. Past the reach a number stays as it is, so `CEILING(549755813888.4, 1)` goes to the whole number above.
 //!
 //! The harnesses do no float arithmetic of their own. The steps are a difference of bits, as whole numbers, and a law that names the nearest whole
 //! number calls `round`, the code's own primitive, on the same number.

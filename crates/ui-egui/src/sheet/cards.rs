@@ -1,18 +1,14 @@
-//! The cards of the ShapeSheet window: **Show Sections**, **Insert Section** and **Edit Formula**.
+//! The cards of the ShapeSheet window: Show Sections, Insert Section
+//! and Edit Formula.
 //!
-//! **Show Sections** is a list of check boxes, one for each section the sheet shows, which hides any of them. Its state is the tab's own and is not saved: all the boxes are ticked at first.
-//! A press on a box sends `window.sheetSections` with the names of the sections that are then ticked, so that the window command is the one way the state changes (a person, a program and a
-//! test reach the same code). The card stays open while the boxes are ticked and unticked, and closes with a press outside it.
-//!
-//! **Insert Section** is a card of check boxes, one for each section a sheet can take (the sections of rows, Text Transform and Layer Membership, and Geometry in its three kinds,
-//! Ellipse and Infinite Line too), in the window's order, in two columns where the card is wide enough. **The boxes the sheet cannot take are greyed** and say why in their tooltip: the
-//! sheet has the section already (a section other than Geometry is there once), or it belongs to another kind of sheet. What is on offer is what `sheet.sections` says (`can_add`); OK adds
-//! the ticked ones with **one `command.batch` of `sheet.add_section`**, which is one undo step, and a refusal of the engine is said in the card, which stays. Escape is Cancel and Enter is OK.
-//!
-//! **Edit Formula** is a card with a text area of several lines (the formula bar shows one), OK and Cancel, for a long formula or one with line breaks. **It is another place the
-//! one edit of the cell is held in**, as the bar is: the edit is the tab's, flagged `in_card`, so that the commit is the commit of Enter (one `sheet.set_cell` with `force`, the fault marked and
-//! the engine's words in the card when it is refused) and the live value is the bar's. Enter adds a line, **Ctrl+Enter is OK**, Escape is Cancel. Opened over an edit that was open, Cancel gives
-//! the cell's editor the text it had.
+//! Show Sections is a list of check boxes, one for each section the sheet shows, all ticked at first; it is the tab's own state and is
+//! not saved. Each press sends `window.sheetSections` with the sections then ticked, so that a person, a program and a test reach the
+//! same code; the card stays open while boxes are ticked and closes with a press outside it. Insert Section and Edit Formula are the
+//! cards of `window.sheetInsertSection` and `window.sheetEditFormula` in `docs/commands/sheet.md`: what they offer, grey and send, and
+//! their keys. Edit Formula is another place the one edit of the cell is held in, as the bar is: the edit is the tab's, flagged
+//! `in_card`, and Cancel over an edit that was open gives the cell's editor back the text it had.
+
+mod formula;
 
 use std::sync::Arc;
 
@@ -22,20 +18,20 @@ use diacraft_engine::{Result, shown};
 use diacraft_i18n::tc;
 use egui::text::LayoutJob;
 use egui::{
-    Align2, Color32, Context, CornerRadius, FontId, Galley, Id, Key, Modifiers, Rect, RichText, Role, Sense, Stroke, StrokeKind, TextBuffer,
-    TextEdit, TextFormat, Ui, WidgetInfo, pos2, vec2,
+    Align2, Color32, Context, FontId, Galley, Id, Key, Modifiers, Rect, RichText, Role, Sense, Stroke, TextFormat, Ui, WidgetInfo, pos2, vec2,
 };
 use serde_json::{Map, Value, json};
 
-use super::edit::{Begin, MAX_EDIT_CHARS, Then, edit_id, refusal_words};
+use super::edit::{Begin, Then, refusal_words};
 use super::rows::Op;
 use super::view::Sel;
 use super::{bad, flag, place_params};
 use crate::app::DiacraftApp;
 use crate::help::ScreenTips as _;
 use crate::ribbon::controls::submenu_height;
-use crate::theme::{self, Tokens, size};
-use crate::widgets::{self, paint_button_bg};
+use crate::window::theme::{self, Tokens, size};
+use crate::window::widgets::{self, paint_button_bg};
+use crate::window::widgets::{BoxMark, paint_check_box};
 
 /// The room a row has for its box, in points, and the height of a row.
 const ROW_H: f32 = 24.0;
@@ -107,10 +103,6 @@ impl DiacraftApp {
         let Some(view) = tab.view.as_ref() else { return Vec::new() };
         view.base().sections.iter().map(|s| (s.name.clone(), s.label.clone(), !tab.hidden.contains(&s.name))).collect()
     }
-}
-
-/// The body of the Show Sections menu: a box for each section, in the sheet's order.
-pub fn sections_menu(app: &mut DiacraftApp, ui: &mut Ui, t: &Tokens) {
 }
 
 impl DiacraftApp {
@@ -298,7 +290,7 @@ impl DiacraftApp {
             }
             ui.add_space(8.0);
             ui.horizontal(|ui| {
-                crate::widgets::dialog_help(ui, "sheet_insert_section", None);
+                crate::window::widgets::dialog_help(ui, "sheet_insert_section", None);
                 let button = ui.add_enabled(any, egui::Button::new(RichText::new("OK").font(theme::font(size::LABEL))).min_size(vec2(84.0, 26.0)));
                 seen.push(("sheet.card.insert.ok".to_owned(), button.rect, any));
                 ok |= button.clicked();
@@ -307,7 +299,7 @@ impl DiacraftApp {
                 cancel |= button.clicked();
             });
         });
-        crate::ask::keep_centred(ctx, modal.response.rect);
+        crate::dialogs::ask::keep_centred(ctx, modal.response.rect);
         for (name, rect, enabled) in seen {
             self.note(name, rect, enabled);
         }
@@ -400,29 +392,19 @@ impl DiacraftApp {
         let screen = ctx.content_rect();
         let width = (screen.width() - 60.0).clamp(280.0, 620.0);
         let text_h = (screen.height() - 240.0).clamp(80.0, 320.0);
-        let rows = ((text_h / 16.0) as usize).clamp(3, 10);
-        // Ctrl+Enter is OK and Escape is Cancel, taken before the text box can see them: Enter in the box is a line.
+        let (mut ok, mut cancel) = formula::formula_card_keys(ctx);
         let mut seen: Vec<(String, Rect, bool)> = Vec::new();
-        let font = super::cell::font();
         let modal = egui::Modal::new(Id::unique("sheet_formula_card")).backdrop_color(t.scrim).frame(Self::card_frame(&t)).show(ctx, |ui| {
             ui.set_width(width);
             let title = format!("Edit Formula - {}", shown(&edit.reference, 60));
             ui.label(RichText::new(title).font(theme::font(size::TAB + 1.0)).color(t.text));
             ui.add_space(6.0);
-            let mut layouter =
-                move |ui: &Ui, buf: &dyn TextBuffer, wrap: f32| fault_layout(ui, buf.as_str(), wrap, (&layout_font, ink, error), fault);
+            formula::formula_text(ui, &t, ctx, &mut edit, width, text_h, &mut seen);
             ui.add_space(4.0);
-            // What is wrong with a refused text is said once: the value the text works out to waits until the text is right.
-            } else if let Some((words, live)) = super::bar::live_text(&edit) {
-                let label = ui.add(egui::Label::new(RichText::new(words).font(theme::font(size::LABEL)).color(live.colour(&t))).truncate());
-            ui.add_space(8.0);
-            ui.horizontal(|ui| {
-                crate::widgets::dialog_help(ui, "sheet_formula_card", None);
-                ok |= button.clicked();
-                cancel |= button.clicked();
-            });
+            formula::formula_problem(ui, &t, &edit, &mut seen);
+            formula::formula_buttons(ui, &mut seen, &mut ok, &mut cancel);
         });
-        crate::ask::keep_centred(ctx, modal.response.rect);
+        crate::dialogs::ask::keep_centred(ctx, modal.response.rect);
         for (name, rect, enabled) in seen {
             self.note(name, rect, enabled);
         }
@@ -437,6 +419,8 @@ impl DiacraftApp {
     }
 }
 
+/// The body of the Show Sections menu: a box for each section, in the sheet's order.
+pub(crate) fn sections_menu(app: &mut DiacraftApp, ui: &mut Ui, t: &Tokens) {
     let rows = app.sheet_sections_rows();
     ui.set_min_width(220.0);
     if rows.is_empty() {
@@ -476,12 +460,8 @@ pub(super) fn paint_box(ui: &Ui, t: &Tokens, row: Rect, ticked: bool, enabled: b
         (_, true) => (t.input_fill, t.input_border),
         (_, false) => (t.control_idle_fill, t.separator),
     };
-    painter.rect(b, CornerRadius::same(2), fill, Stroke::new(1.0, edge), StrokeKind::Inside);
-    if ticked && enabled {
-        let (a, m, z) = (b.left_top() + vec2(2.5, 6.5), b.left_top() + vec2(5.5, 9.5), b.left_top() + vec2(10.5, 3.5));
-        painter.line_segment([a, m], Stroke::new(1.6, t.accent_text));
-        painter.line_segment([m, z], Stroke::new(1.6, t.accent_text));
-    }
+    let mark = if ticked && enabled { BoxMark::Tick(t.accent_text) } else { BoxMark::Clear };
+    paint_check_box(painter, b, fill, edge, mark);
 }
 
 /// What `sheet.sections` offers: `(label, section, variant)` for each entry of its `can_add`.
@@ -513,6 +493,8 @@ pub(crate) fn items_of(kind: SheetKind, offers: &[(String, String, Option<String
         }
     }
     items
+}
+
 /// A box of the Insert Section card: its tick, its label, greyed with the reason in its tooltip when the sheet cannot take the section. Only a box on view is recorded as drawn.
 fn item_row(ui: &mut Ui, t: &Tokens, item: &mut Item, width: f32, seen: &mut Vec<(String, Rect, bool)>) {
     let on = item.offer == Offer::Offered;
@@ -561,10 +543,5 @@ fn fault_layout(ui: &Ui, text: &str, wrap: f32, look: (&FontId, Color32, Color32
 }
 
 #[cfg(test)]
-mod tests {
-        assert_eq!(
-            state("Ellipse"),
-            Some((Offer::Offered, "Geometry".to_owned(), Some("Ellipse".to_owned()))),
-            "a Geometry kind carries its variant"
-        );
-}
+#[path = "../../../../unit-tests/crates/ui-egui/src/sheet/cards/tests.rs"]
+mod tests;

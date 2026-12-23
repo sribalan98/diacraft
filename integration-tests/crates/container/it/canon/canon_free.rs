@@ -1,6 +1,6 @@
-//! Two rules: children that count as nothing under one parent (`Rules::ignored_children`) and names that are free (`Rules::free_names`): the definitions a
+//! Two rules of the content check: children that count as nothing under one parent (`Rules::ignored_children`) and names that are free (`Rules::free_names`): the definitions a
 //! document gives its own things and the references to them are compared by what the definition says, and not by the name the document chose. Each rule that lets two documents pass
-//! is paired with the planted differences it must not hide. The lists are this file's own: the ODF lists are tested in `crates/odg/tests/it/canon_free_names.rs`.
+//! is paired with the planted differences it must not hide. The lists are this file's own: the ODF lists are tested in `integration-tests/crates/odg/it/compare/canon_free_names.rs`.
 
 use diacraft_container::canon::{
     ContentDiff, Definition, EmptyPart, Entry, Found, FreeNames, IgnoredUnder, KeyFold, Keyed, Name, Reference, Rules, Takes, Unordered,
@@ -9,9 +9,6 @@ use diacraft_container::canon::{
 use diacraft_container::{Work, XmlLimits};
 
 const S: &str = "urn:s";
-const fn n(local: &'static str) -> Name {
-    Name { ns: S, local }
-}
 
 /// `s:autos` holds `s:def` (told by `s:fam`) and `s:list` (no family), each named by `s:name`. `s:ref` names a definition: of an `s:item` an `s:def` of family `a`, of an `s:other` one of
 /// family `b`, of an `s:set` a `s:list`. `s:embedded` is a scope of its own. `s:meta` holds nothing but fields that count: `s:gen` counts as nothing, and `s:meta` and `s:box` are
@@ -38,6 +35,10 @@ const RULES: Rules = Rules {
     parts_absent_when_empty: &[EmptyPart { named: meta_named, root: n("part"), children: &[n("meta")] }],
     ..Rules::NONE
 };
+
+const fn n(local: &'static str) -> Name {
+    Name { ns: S, local }
+}
 
 fn meta_named(name: &str) -> bool {
     name == "/meta.xml"

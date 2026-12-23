@@ -1,21 +1,23 @@
 //! The edits of the document the drawing tools make: a new shape with the path a tool drew (`shape.draw`), a path carried on from the end or the first vertex of a shape drawn before
-//! (`continue`), and a path closed (`shape.close`). Every length here is in the page's **drawing units**; the commands (`cmd/draw_tools.rs`) turn paper inches into them at their edge.
+//! (`continue`), and a path closed (`shape.close`). Every length here is in the page's **drawing units**; the commands (`cmd/drawing/draw_tools.rs`) turn paper inches into them at their edge.
 //!
-//! **A path is carried on by the shape's own frame.** The rows of the shape are read as the geometry crate reads them, carried exactly (a row keeps its kind, `shape_ops::carry`), the
+//! **A path is carried on by the shape's own frame.** The rows of the shape are read as the edits of its points read them (`vertices::read`), carried exactly (a row keeps its kind), the
 //! new rows are put into the shape's own frame (the page's points through the pose, an arc's bow turned the other way in a mirrored frame), and the whole is written again as the
 //! shares of its new box, as `shape.subtract` writes a shape's geometry. The pin is then moved so that nothing already drawn moves on the page. A shape that is not carried on is not
 //! touched, and a refusal leaves the document as it was (the caller edits a copy).
 
 use std::sync::Arc;
 
-use diacraft_doc::{Cell, CellName, Document, MAX_SHAPES_PER_PAGE, Row, Rows, SheetRef, Value};
-use kurbo::{Affine, Point};
+use diacraft_doc::{Cell, CellAddr, CellName, Document, MAX_SHAPES_PER_PAGE, Row, Rows, ShapeRef, SheetRef, Value};
+use kurbo::Point;
 
 use super::bounds::bounds;
 use super::oned::{self, OneD};
+use super::renumber::{follow_rows, settle_followed};
 use super::reverse;
+use super::vertices::{WRITTEN, binding_in, held_frame, held_refusal, read_drawn_on};
 use super::{Drawn, P, Tool};
-use crate::draw::shapeops::{CRow, Frame, carry, closing_row_of, drawn_row_of, flagged, rel_row_of};
+use crate::draw::shapeops::{CRow, Frame, closing_row_of, drawn_row_of, rel_row_of};
 use crate::draw::{Pose, Problem, Reader, checked, page_mut, page_stats, require_page, require_shape, settle, shape_mut, write_length};
 use crate::stencil::{self, DrawnFrame, drawn_line_shape, drawn_shape};
 
@@ -58,9 +60,15 @@ pub(crate) enum Side {
 /// What a path the edit reads from a shape is.
 struct Existing {
     rows: Vec<CRow>,
+    /// The `IX` of each row, as the section has it.
+    numbers: Vec<u32>,
     /// The `IX` of its `Geometry` section.
     ix: Option<u32>,
     pose: Pose,
+    /// `Width` and `Height`.
+    size: (f64, f64),
+    /// `LockCalcWH`: the box is kept.
+    keep_frame: bool,
 }
 
 /// The ends of the open path of a shape, in paper inches on the page.
@@ -70,6 +78,8 @@ pub struct Vertices {
     pub end: P,
     /// The first vertex: a stroke let go over it closes the path.
     pub start: P,
+}
+
 impl Ends {
     /// The vertex a stroke that goes on from `side` begins on, and the other one, which a stroke that closes the path ends on.
     pub(crate) fn from(self, side: Side) -> (P, P) {
@@ -130,7 +140,7 @@ pub(crate) fn one_d_of(drawn: &Drawn) -> Option<OneD> {
     OneD::of(&drawn.rows, &Pose { pin: (0.0, 0.0), loc: (0.0, 0.0), angle: 0.0, flip_x: false, flip_y: false })
 }
 
-/// Adds the shape `drawn` to a page, drawn by `tool`: a shape with no master (`stencil/drawn.rs`), a 1-D shape for one open segment (
+/// Adds the shape `drawn` to a page, drawn by `tool`: a shape with no master (`stencil/model/drawn.rs`), a 1-D shape for one open segment (
 /// [`super::oned`]), else one whose path is the rows, as the shares of the box round them. Its `ID` is above `above` as well as above every `ID` on the page (the
 /// session's high-water mark, as a dropped shape's is). A coordinate past the page's reach and a full page are refused.
 pub(crate) fn add_drawn_shape_above(doc: &mut Document, page: u32, tool: Tool, drawn: &Drawn, above: u32) -> Result<Made, Problem> {
@@ -146,7 +156,7 @@ pub(crate) fn add_drawn_shape_above(doc: &mut Document, page: u32, tool: Tool, d
     let id = highest.max(above).checked_add(1).ok_or_else(|| Problem::failed("no shape ids are left on the page"))?;
     let (shape, width, height) = match one_d_of(drawn) {
         Some(line) => {
-            let mut path = flagged(0, true);
+            let mut path = stencil::flagged_section(0, false);
             for n in 0..line.rows.len() {
                 let ix = u32::try_from(n + 1).unwrap_or(u32::MAX);
                 path.append_row(line.row(n, ix, false).ok_or_else(|| Problem::failed("the path could not be drawn"))?);
@@ -155,7 +165,7 @@ pub(crate) fn add_drawn_shape_above(doc: &mut Document, page: u32, tool: Tool, d
         }
         None => {
             let frame = Frame::of(r);
-            let mut path = flagged(0, !drawn.closed);
+            let mut path = stencil::flagged_section(0, drawn.closed);
             // The Rectangle's rows are relative rows of plain numbers, and the Ellipse's one row is whole: no stroke comes back to its first vertex.
             let rows = if tool == Tool::Rectangle {
                 relative_rows(&drawn.rows, &frame)
@@ -227,7 +237,7 @@ pub(super) fn end_of(row: &CRow) -> Option<Point> {
 }
 
 /// Reads the one path of the shape `id` on a page, in its own frame: the shape must be on the page itself (not in a group), have no master, one `Geometry` section of a single run that
-/// is open and ends at a vertex.
+/// is open and ends at a vertex. It takes the edit as the edits of points do ([`read_drawn_on`]), and every row and its frame may be written, since each is ([`may_reshape`]).
 fn read_existing(doc: &Document, page: u32, id: u32) -> Result<Existing, Problem> {
     let at = require_shape(doc, page, id)?;
     if at.path.len() != 1 {
@@ -257,20 +267,44 @@ fn read_existing(doc: &Document, page: u32, id: u32) -> Result<Existing, Problem
             "the path of shape {id} has {held} rows, and a path of more than {MAX_CONTINUED_ROWS} is not carried on"
         )));
     }
-    let Some(Ok(effective)) = res.effective_rows_within(&sheet, key, held) else {
-        return Err(Problem::failed(format!("the path of shape {id} could not be read")));
-    };
-    let (geom, _) = reader.worked().geom_rows(&sheet, key, &effective);
-    let size = (reader.number(&sheet, "Width"), reader.number(&sheet, "Height"));
-    let rows = carry(&geom, size, Affine::IDENTITY);
-    if rows.iter().any(|r| matches!(r, CRow::Ellipse { .. })) {
+    let model = read_drawn_on(doc, page, id)?;
+    model.require(0)?;
+    let rows = model.sections.first().map(|sec| sec.rows.as_slice()).unwrap_or_default();
+    if rows.iter().any(|vr| matches!(vr.row, CRow::Ellipse { .. })) {
         return Err(Problem::failed(format!("shape {id}: an ellipse has no end vertex to go on from")));
     }
-    let moves = rows.iter().filter(|r| matches!(r, CRow::Move(_))).count();
-    if !matches!(rows.first(), Some(CRow::Move(_))) || moves != 1 {
+    let moves = rows.iter().filter(|vr| matches!(vr.row, CRow::Move(_))).count();
+    if !matches!(rows.first().map(|vr| &vr.row), Some(CRow::Move(_))) || moves != 1 {
         return Err(Problem::failed(format!("the path of shape {id} is not one run that begins with a move: it cannot be carried on")));
     }
-    Ok(Existing { rows, ix: key.ix, pose: reader.pose(&sheet) })
+    for vr in rows {
+        model.require_free(0, vr, &WRITTEN)?;
+    }
+    may_reshape(doc, page, &at, model.keep_frame)?;
+    let (rows, numbers) = rows.iter().map(|vr| (vr.row.clone(), vr.ix)).unzip();
+    Ok(Existing { rows, numbers, ix: key.ix, pose: model.pose, size: model.size, keep_frame: model.keep_frame })
+}
+
+/// Refuses a shape whose frame may not be written as its path grows: a drawn line that may not be made two-dimensional ([`oned::may_become_two_d`]), else a box a `GUARD` holds,
+/// unless the box is kept (`keeps_frame`) and none of its cells is written.
+fn may_reshape(doc: &Document, page: u32, at: &ShapeRef, keeps_frame: bool) -> Result<(), Problem> {
+    if oned::is_drawn_line_at(&Reader::new(doc), at) {
+        oned::may_become_two_d(doc, page, at)
+    } else if keeps_frame {
+        Ok(())
+    } else {
+        oned::require_unguarded(doc, at, ["Width", "Height", "PinX", "PinY"])
+    }
+}
+
+/// Refuses a close that would write `NoFill` over a `GUARD` or a formula of another cell in the section `ix`.
+fn require_fill_free(doc: &Document, sheet: &SheetRef, ix: Option<u32>) -> Result<(), Problem> {
+    let reader = Reader::new(doc);
+    let found = reader.resolver().resolve(sheet, &CellAddr::in_section("Geometry", ix, "NoFill"));
+    match found.as_ref().and_then(binding_in) {
+        Some(how) => Err(held_refusal(&format!("Geometry{}.NoFill", ix.unwrap_or(0).saturating_add(1)), how)),
+        None => Ok(()),
+    }
 }
 
 /// Where the path begins and ends, in its own frame: an error in words when it has no end vertex to go on from (it is closed, or ends in no vertex).
@@ -282,8 +316,6 @@ fn ends_of(rows: &[CRow]) -> Result<(Point, Point), &'static str> {
         return Err("the path is closed: it has no end vertex to go on from");
     }
     Ok((start, end))
-}
-
 }
 
 /// The ends of the path of shape `id` if a path can be carried on from it (`shape.draw` with `continue`): the shape is on the page, has no master, and has one open path that ends in a vertex.
@@ -331,6 +363,13 @@ pub(crate) fn continue_shape(
         .map(|row| moved(row, &into_frame, &flip))
         .collect::<Option<Vec<_>>>()
         .ok_or_else(|| Problem::failed("a tool made a row it cannot carry on with"))?;
+    // A row of the path takes the number of its place in the new one: the stroke put before the path comes first.
+    let before_path = match side {
+        Side::Start => stroke.len(),
+        Side::End => 0,
+    };
+    let renumbered: Vec<(u32, u32)> =
+        existing.numbers.iter().enumerate().filter_map(|(at, old)| Some((*old, u32::try_from(before_path + at + 1).ok()?))).collect();
     let rows = joined(existing.rows, stroke, side, start)?;
     if rows.len() > MAX_CONTINUED_ROWS {
         return Err(Problem::failed(format!("the path would have more than {MAX_CONTINUED_ROWS} rows")));
@@ -342,12 +381,18 @@ pub(crate) fn continue_shape(
     for value in [rect.x0, rect.y0, rect.x1, rect.y1] {
         checked("coordinate", value)?;
     }
-    let frame = Frame::of(rect);
+    // With its size held (`LockCalcWH`) the shape keeps its box, and the rows are written as the shares of it, as an edit of its points writes them.
+    let frame = if existing.keep_frame { held_frame(id, existing.size, rect)? } else { Frame::of(rect) };
     let written = path_rows(&rows, &frame, existing.ix.unwrap_or(0), closed);
     let at_shape = require_shape(doc, page, id)?;
     let sheet = SheetRef::Shape(at_shape.clone());
+    if closed {
+        require_fill_free(doc, &sheet, existing.ix)?;
+    }
     let before = doc.clone();
-    if oned::is_drawn_line_at(&Reader::new(doc), &at_shape) {
+    let followed = follow_rows(doc, &at_shape, existing.ix, &renumbered)?;
+    let converting = oned::is_drawn_line_at(&Reader::new(doc), &at_shape);
+    if converting {
         oned::make_two_d(doc, page, &at_shape)?;
     }
     {
@@ -365,9 +410,15 @@ pub(crate) fn continue_shape(
         }
         *held = Arc::new(section);
     }
-    write_length(doc, &sheet, "Width", frame.width)?;
-    write_length(doc, &sheet, "Height", frame.height)?;
-    settle(doc, &before, page, &[id], &[])?;
+    if !existing.keep_frame {
+        write_length(doc, &sheet, "Width", frame.width)?;
+        write_length(doc, &sheet, "Height", frame.height)?;
+    }
+    settle_followed(doc, &before, page, id, &followed)?;
+    // A box that is held and was one already does not move, and neither does its pin.
+    if existing.keep_frame && !converting {
+        return Ok(Made { id, width: frame.width, height: frame.height, rows: rows.len(), closed });
+    }
     // The local pin follows the new size by its formula; the pin moves by what the box's corner and the local pin moved, so that nothing moves on the page.
     let loc_after = {
         let reader = Reader::new(doc);

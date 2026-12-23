@@ -1,7 +1,8 @@
 //! The C4 Model stencil: the twelve masters, their text of Shape Data fields (`[Container: Rust]`), the accents that follow the theme and the grey of an external element, the relationship's
 //! label, the title and the key that no connector joins, and the boundary and deployment node that hold what is dropped inside them. C4 is an extra of DiaCraft's with no parity row: its tests
-//! are these, the catalogue's invariants (`stencil/catalogue_tests.rs`) and the five per-stencil checks (`tests/it/stencils2_c4.rs`), which run on every master beside them.
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+//! are these, the catalogue's invariants and the five per-stencil checks (`integration-tests/crates/engine/it/stencil/families/stencils2_c4.rs`), which run on every master beside them.
+
+use std::sync::LazyLock;
 
 use diacraft_doc::{CellAddr, Document, Owner, Resolver, RowKey, SheetRef};
 use serde_json::{Value, json};
@@ -10,27 +11,37 @@ use super::MASTERS;
 use crate::stencil::{MasterSpec, builtin_stencil, catalogue_tests};
 use crate::{Session, draw};
 
+const TABLE_TSV: &str = include_str!("tests.tsv");
+
+static TABLE: LazyLock<Vec<MasterRow>> = LazyLock::new(|| {
+    table_rows("masters", 12)
+        .iter()
+        .map(|row| (leak(row.get("master")), leak(row.get("name")), row.f64("width"), row.f64("height"), usize::try_from(row.i64("points")).unwrap()))
+        .collect()
+});
 
 /// The elements that carry an accent and can be external.
 const ACCENTS: [&str; 6] = ["c4.person", "c4.software-system", "c4.container", "c4.component", "c4.database-container", "c4.queue-container"];
+
+// ---- the figures -----------------------------------------------------------------------------------------------------------------------
+
+const PPI: f64 = 200.0;
+
 // ---- what the design lists, in the order the Shapes window shows (the first four are the Quick Shapes) ---------------------------------------------
 
 /// The twelve masters: id, name, width, height (inches) and connection points. The design's table lists the database and the queue before the component, but the strip offers the first four
 /// masters that are no connectors, and the design says those are the Person, the Software System, the Container and the Component: the component comes fourth.
-const TABLE: [(&str, &str, f64, f64, usize); 12] = [
-    ("c4.person", "Person", 1.4, 1.5, 4),
-    ("c4.software-system", "Software System", 2.0, 1.3, 12),
-    ("c4.container", "Container", 2.0, 1.3, 12),
-    ("c4.component", "Component", 2.0, 1.2, 12),
-    ("c4.database-container", "Database Container", 1.8, 1.4, 4),
-    ("c4.queue-container", "Queue Container", 2.2, 0.9, 4),
-    ("c4.boundary", "Boundary", 4.0, 3.0, 12),
-    ("c4.deployment-node", "Deployment Node", 4.0, 3.0, 12),
-    ("c4.infrastructure-node", "Infrastructure Node", 1.8, 1.0, 12),
-    ("c4.title", "Diagram Title", 4.0, 0.6, 0),
-    ("c4.key", "Key", 2.2, 2.4, 0),
-    ("c4.relationship", "Relationship", 1.5, 0.0, 0),
-];
+type MasterRow = (&'static str, &'static str, f64, f64, usize);
+
+fn table_rows(case: &str, count: usize) -> Vec<diacraft_testkit_base::tsv::Row> {
+    let rows: Vec<_> = diacraft_testkit_base::tsv::rows(TABLE_TSV).into_iter().filter(|row| row.get("case") == case).collect();
+    assert_eq!(rows.len(), count, "{case}");
+    rows
+}
+
+fn leak(text: &str) -> &'static str {
+    Box::leak(text.to_owned().into_boxed_str())
+}
 
 fn master(id: &str) -> &'static MasterSpec {
     MASTERS.iter().find(|m| m.id == id).unwrap_or_else(|| panic!("no master {id}"))
@@ -105,10 +116,11 @@ fn themes(s: &mut Session) -> Vec<String> {
 
 #[test]
 fn the_stencil_ships_with_the_twelve_masters_of_the_design_closed_by_default() {
+    assert_eq!(TABLE.len(), 12);
     let stencil = builtin_stencil("c4").expect("c4 is shipped");
     assert_eq!((stencil.name, stencil.category(), stencil.default_open, stencil.masters().len()), ("C4 Model", "Software and Database", false, 12));
     assert_eq!(MASTERS.len(), 12);
-    for (at, (m, (id, name, w, h, points))) in MASTERS.iter().zip(TABLE).enumerate() {
+    for (at, (m, (id, name, w, h, points))) in MASTERS.iter().zip(TABLE.iter().copied()).enumerate() {
         assert_eq!((m.id, m.name, m.width, m.height), (id, name, w, h), "master {at}");
         assert_eq!(m.point_count(), points, "{id}: connection points");
         assert_eq!(m.identity, (16, u16::try_from(at + 1).unwrap()), "{id}: series 16, in the window's order");
@@ -169,6 +181,7 @@ fn the_lists_hold_the_designs_items_and_external_is_a_truth_value_that_starts_fa
 // ---- the text: name, the type line with its technology, and the description ------------------------------------------------------
 
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "the test's four kinds are at small whole positions, exact in f64")]
 fn a_container_with_technology_rust_shows_container_rust_and_with_none_shows_container() {
     let mut s = session();
     let container = put(&mut s, "c4.container", (5.0, 5.0));
@@ -185,13 +198,8 @@ fn a_container_with_technology_rust_shows_container_rust_and_with_none_shows_con
     set(&mut s, container, "Technology", " ");
     assert_eq!(fields(&s, container)[1], "[Container:  ]");
     // The other kinds put theirs in the same place.
-    let kinds = [
-        ("c4.component", "[Component]", "[Component: Axum]"),
-        ("c4.database-container", "[Container]", "[Container: PostgreSQL]"),
-        ("c4.queue-container", "[Container]", "[Container: Kafka]"),
-        ("c4.infrastructure-node", "[Infrastructure Node]", "[Infrastructure Node: nginx]"),
-    ];
-    for (n, (id, bare, with)) in kinds.into_iter().enumerate() {
+    for (n, row) in table_rows("kinds", 4).into_iter().enumerate() {
+        let (id, bare, with) = (row.get("master"), row.get("bare"), row.get("full"));
         let shape = put(&mut s, id, (1.5 + 2.0 * n as f64, 8.0));
         assert_eq!(fields(&s, shape)[1], bare, "{id}");
         set(&mut s, shape, "Technology", with.split(": ").nth(1).unwrap().trim_end_matches(']'));
@@ -285,6 +293,7 @@ fn the_relationship_shows_its_description_over_its_technology() {
 // ---- colours: the accents follow the theme, external is grey ------------------------------------------------------------------------
 
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "the test's four kinds are at small whole positions, exact in f64")]
 fn the_kinds_accents_follow_the_theme_and_have_our_defaults_with_none() {
     let mut s = session();
     let shapes: Vec<(&str, u32)> = ["c4.person", "c4.software-system", "c4.container", "c4.component"]
@@ -293,7 +302,7 @@ fn the_kinds_accents_follow_the_theme_and_have_our_defaults_with_none() {
         .map(|(k, id)| (*id, put(&mut s, id, (1.5 + 2.0 * k as f64, 5.0))))
         .collect();
     let fills = |s: &Session| -> Vec<String> { shapes.iter().map(|(_, id)| fill(s, *id)).collect() };
-    // With no theme: the Container is the base blue, the System a shade darker, the Person darker still, and the Component a tint of the blue (design §4.7).
+    // With no theme: the Container is the base blue, the System a shade darker, the Person darker still, and the Component a tint of the blue.
     let defaults = fills(&s);
     assert_eq!(defaults[2], "#3a7fc0", "the Container is the base blue: {defaults:?}");
     let (person, system, container, component) = (lightness(&defaults[0]), lightness(&defaults[1]), lightness(&defaults[2]), lightness(&defaults[3]));
@@ -317,6 +326,7 @@ fn the_kinds_accents_follow_the_theme_and_have_our_defaults_with_none() {
 }
 
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "the test's accents and themes are small counts, exact in f64")]
 fn an_element_dropped_into_a_themed_drawing_has_the_colour_the_theme_gives_it_at_once() {
     // A drawing that has its theme before the shape is dropped: the shape's accent is the theme's, as it is when the theme is applied after the drop.
     let mut s = session();
@@ -361,6 +371,7 @@ fn an_element_dropped_into_a_themed_drawing_has_the_colour_the_theme_gives_it_at
 }
 
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "the test's accents are small counts, exact in f64")]
 fn external_true_makes_the_fill_grey_under_no_theme_and_every_theme() {
     let mut s = session();
     let shapes: Vec<u32> = ACCENTS.iter().enumerate().map(|(k, id)| put(&mut s, id, (1.0 + 1.5 * k as f64, 5.0))).collect();
@@ -409,11 +420,8 @@ fn the_text_is_light_on_the_dark_kinds_and_dark_on_the_component_unless_it_is_ex
     assert_eq!(colour(&s, component), "#ffffff", "light text once it is grey");
 }
 
-// ---- the figures -----------------------------------------------------------------------------------------------------------------------
-
-const PPI: f64 = 200.0;
-
 /// Whether the page `doc` drawn at 200 pixels to the inch has ink at (x, y) inches from its lower left corner.
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "the ink point lies inside the frame, positive and small")]
 fn ink_at(doc: &Document, page: u32, (x, y): (f64, f64)) -> bool {
     let view = diacraft_render::View::fit_page(doc, page, PPI).unwrap();
     let mut renderer = diacraft_render::Renderer::new();
@@ -472,6 +480,7 @@ fn the_title_is_text_only_with_no_line_and_no_fill() {
 }
 
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "the test's four samples are at small whole positions, exact in f64")]
 fn the_key_is_a_group_of_a_title_and_five_samples_in_the_masters_colours() {
     let mut s = session();
     let key = put(&mut s, "c4.key", (5.0, 5.0));
@@ -631,6 +640,7 @@ fn a_container_command_leaves_a_boundarys_and_a_nodes_outline_alone_and_a_style_
 // ---- what a person does with them ---------------------------------------------------------------------------------------------------
 
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "the test's twelve masters are at small whole positions, exact in f64")]
 fn every_two_dimensional_master_is_a_shape_people_join_and_the_line_is_not() {
     assert_eq!(MASTERS.len(), 12, "the stencil holds its twelve masters, so that the loop below is not a loop over nothing");
     let mut s = session();
@@ -693,22 +703,8 @@ fn every_master_has_search_words_and_the_words_people_use_find_their_masters() {
         assert!(!super::keywords(m.id).is_empty(), "{} has no search words", m.id);
     }
     let mut s = session();
-    for (word, id) in [
-        ("actor", "c4.person"),
-        ("user", "c4.person"),
-        ("system", "c4.software-system"),
-        ("service", "c4.container"),
-        ("module", "c4.component"),
-        ("database", "c4.database-container"),
-        ("queue", "c4.queue-container"),
-        ("broker", "c4.queue-container"),
-        ("scope", "c4.boundary"),
-        ("server", "c4.deployment-node"),
-        ("load balancer", "c4.infrastructure-node"),
-        ("heading", "c4.title"),
-        ("legend", "c4.key"),
-        ("dependency", "c4.relationship"),
-    ] {
+    for row in table_rows("search", 14) {
+        let (word, id) = (row.get("word"), row.get("master"));
         let hits = found(&mut s, word);
         assert!(hits.iter().any(|h| h == id), "`{word}` does not find {id}: {hits:?}");
     }

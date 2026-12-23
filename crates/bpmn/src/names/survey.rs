@@ -1,5 +1,15 @@
+//! The walk of a whole tree before anything of it is read: every prefix has to stand for something, and the foreign namespaces that are used are collected.
+
+use std::collections::BTreeSet;
+
+use diacraft_container::xml::El;
+
+use super::{Names, Space, declared};
 use crate::error::{Error, ErrorKind};
 use crate::limits::{MAX_DECLARATIONS, MAX_DECLARATIONS_EACH};
+
+/// The namespace of `xsi:type` and `xsi:schemaLocation`, which every schema's file may use.
+pub(super) const INSTANCE: &str = "http://www.w3.org/2001/XMLSchema-instance";
 
 /// The walk of a whole tree before anything of it is read: every prefix has to stand for something, and the foreign namespaces that are used are collected.
 #[derive(Default)]
@@ -57,3 +67,4 @@ impl<'a> Survey<'a> {
             self.foreign.push(uri);
         }
     }
+}

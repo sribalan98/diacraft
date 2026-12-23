@@ -1,14 +1,10 @@
-//! What a gallery tile gives a field: an item of one type and style, and the colour rows a Color by Value item starts
-//! with. [`data_fields::give`](super::data_fields::give) puts it on shapes; `data_graphic.field` with `type` or `style` is its command.
+//! What a gallery tile gives a field: an item of one type and style ([`Look`]), and the colour rows a Color by Value item starts with.
+//! [`data_fields::give`](super::data_fields::give) puts it on shapes; `data_graphic.field` with
+//! `type` or `style` is its command.
 //!
-//! * F1739; ours where the reference is unread. A tile gives the field an item of its type and style on the shapes meant. A shape whose data graphic has an item of
-//!   that type on the field gets the style in its place: the item keeps its number and its position, and its details and rules start as the style's. A shape that has none gets a new item,
-//!   and an item of another type on the field stays. A shape that has the item already, with that style, is left as it is, so an item the person changed is not reset by the same tile.
-//! * Our rule. A Color by Value item a tile gives starts with colours: for the method of ranges four ranges, 75 to 100, 50 to 75, 25 to 50 and 0 to 25, each with
-//!   no fill, and for the method of unique values one row for each value the shapes meant hold in the field, the first [`MAX_VALUE_ROWS`] of them in ascending order and the letter case not told
-//!   apart, each with the next of the colours the generator offers ([`offered_fill`]) as the THEME of an RGB colour. The tile names the method (the census's two tiles); without one, a field of
-//!   numbers has ranges and any other field unique values. A shape that has a Color by Value item of the field with that method is left as it is; with the other method the item starts again
-//!   with the colours of the method.
+//! The rules are in `docs/commands/data.md`, "Data Graphic Fields and the gallery" (the starting rows are Edit Item's).
+//! A shape whose item of the field has the tile's style already, and for Color by Value the tile's method, is left as it is, so
+//! the same tile does not reset an item the person changed.
 
 use super::colour::offered_fill;
 use super::definition::{Assignment, ColoringMethod, Item, ItemType, Matches, default_details};
@@ -110,7 +106,5 @@ pub fn distinct(values: impl Iterator<Item = String>) -> Vec<String> {
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-}
+#[path = "../../../../../unit-tests/crates/engine/src/draw/data_graphic/look/tests.rs"]
+mod tests;

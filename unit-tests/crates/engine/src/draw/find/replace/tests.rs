@@ -1,3 +1,5 @@
+use super::*;
+use crate::visits::MARKUP_VISITS;
 use diacraft_doc::{RawAttrs, RawElement};
 use diacraft_testkit::build::{DocBuilder, MasterBuilder, PageBuilder, ShapeBuilder};
 
@@ -84,6 +86,13 @@ fn shown(parts: &[TextPart]) -> String {
     parts
         .iter()
         .map(|p| match p {
+            TextPart::Chars(s) => s.to_string(),
+            TextPart::Fld { text, .. } => text.to_string(),
+            _ => String::new(),
+        })
+        .collect()
+}
+
 fn words(parts: &[TextPart]) -> Vec<String> {
     parts
         .iter()
@@ -125,6 +134,7 @@ fn the_parts_of_a_text_are_rewritten_keeping_their_markers_and_fields() {
 
 /// The parts of a text and a list of matches, made from a number: the characters shown by the parts are what `rebuilt` gives for the same matches.
 #[test]
+#[expect(clippy::cast_possible_truncation, reason = "the seeded generator returns remainders below 6, below usize")]
 fn rewriting_parts_agrees_with_rebuilding_the_shown_text_for_many_shapes_of_text() {
     let mut seed = 0x2545_f491_4f6c_dd1d_u64;
     let mut next = move |n: u64| {
@@ -186,4 +196,40 @@ fn a_match_is_left_when_it_touches_a_field_and_the_walk_over_the_fields_is_in_or
     let left: Vec<bool> =
         [(0, 4), (4, 6), (7, 12), (12, 14), (14, 20), (20, 22)].iter().map(|&(s, e)| touches_field(&fields, &mut fi, s, e)).collect();
     assert_eq!(left, [false, true, false, true, false, false]);
+}
+
+/// One Replace All over the names of shapes at three levels: the top of page 1, the members of a group on it, and the top of page 2. At each
+/// level the first shape the call gives a name keeps it and a later one it would give the same name is left as not allowed, while the same name
+/// at another level, or on another page, is given. The names a plan has given are looked up by their level, whatever order the levels hold.
+#[test]
+fn a_replace_all_gives_each_name_once_at_each_level_of_each_page() {
+    let named = |id: u32, name: &str| ShapeBuilder::new(id).named(name, name);
+    let group = named(3, "Box").group().child(named(4, "Gate1")).child(named(5, "Ga1te"));
+    let mut doc = DocBuilder::new()
+        .page(1, PageBuilder::new().shape(named(1, "Gate1")).shape(named(2, "1Gate")).shape(group))
+        .page(2, PageBuilder::new().shape(named(1, "1Gate")))
+        .build();
+    let pattern = Pattern::parse("1", true, false).unwrap();
+    let names = Within { name: true, text: false, data: false, user: false };
+    let done = replace(&mut doc, &Scope::All, &pattern, "", names, None).unwrap();
+    assert_eq!((done.replaced, done.shapes, done.skipped_total), (3, 3, 2), "{done:?}");
+    assert_eq!(done.pages, [1, 2]);
+    let left: Vec<(u32, u32, Why)> = done.skipped.iter().map(|s| (s.spot.page, s.spot.id, s.why)).collect();
+    assert_eq!(left, [(1, 2, Why::NotAllowed), (1, 5, Why::NotAllowed)]);
+    let name_of = |page: u32, id: u32| {
+        let at = doc.find_shape(Owner::Page(page), id).unwrap();
+        doc.shape(&at).unwrap().name.as_deref().map(str::to_owned)
+    };
+    let expected = [(1, 1, "Gate"), (1, 2, "1Gate"), (1, 3, "Box"), (1, 4, "Gate"), (1, 5, "Ga1te"), (2, 1, "Gate")];
+    for (page, id, name) in expected {
+        assert_eq!(name_of(page, id).as_deref(), Some(name), "shape {id} of page {page}");
+    }
+}
+
+#[test]
+fn a_planned_place_and_a_planned_match_hold_no_more_than_the_plan_charges_for_them() {
+    let place = std::mem::size_of::<PlacePlan>();
+    assert!(place as u64 <= PLACE_BYTES, "a planned place is {place} bytes and {PLACE_BYTES} are charged");
+    let entry = std::mem::size_of::<(usize, usize)>();
+    assert!(entry as u64 <= MATCH_BYTES, "a planned match is {entry} bytes and {MATCH_BYTES} are charged");
 }

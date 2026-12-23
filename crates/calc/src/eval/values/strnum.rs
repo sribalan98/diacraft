@@ -1,6 +1,6 @@
 //! A number in text, and a number written as text: what `vDouble` and `vString` do with a string.
 //!
-//! **Culture.** `vDouble` names .NET's `Convert.ToDouble`, whose plain string form reads digits by the current culture
+//! **Culture.** `vDouble` names .NET's `Convert.ToDouble`, whose plain string form reads digits by the current culture.
 //! **Project rule:** the invariant culture, so a document reads the same on every machine: a sign,
 //! digits, one point, an exponent, and blanks round them; no digit group separator. To flip, change `parse_decimal` and nothing else.
 
@@ -81,11 +81,10 @@ pub fn read_quantity(text: &str) -> Option<Quantity> {
 fn read_simple(t: &str) -> Option<Quantity> {
     let (value, rest) = split_number(t)?;
     let rest = rest.trim_start();
-    let unit_text = rest;
-    if unit_text.is_empty() {
+    if rest.is_empty() {
         return Some(Quantity::new(value, Unit::Unitless));
     }
-    read_unit_text(value, unit_text)
+    read_unit_text(value, rest)
 }
 
 /// `value` in the unit the text names: `in`, `%`, `sq. ft.`, `in.^2`, `FT^3`.
@@ -130,8 +129,7 @@ pub fn multidimensional(value: f64, unit: Unit, power: i8) -> Option<Quantity> {
     if matches!(unit, Unit::FeetInches | Unit::DegreesMinutesSeconds | Unit::CiceroDidot | Unit::PicaPoints) {
         return None;
     }
-    let stored = value * unit.base_per_unit().powi(i32::from(power));
-    Some(Quantity::with_dim(stored, unit, power))
+    Some(Quantity::from_shown(value, unit, power))
 }
 
 /// A leading number (with a sign), a fraction after it, or a mixed number: `3`, `-2.5e3`, `1/8`, `5 1/2`. Returns the value and the text
@@ -234,8 +232,10 @@ fn read_as_literal(t: &str) -> Option<Quantity> {
     Some(if negative { Quantity::with_dim(-q.stored, q.unit, q.dim()) } else { q })
 }
 
-/// A number as a string holds it (`vString`): the value to 15 significant digits with no trailing zeros, in plain digits when
-/// the number is not very large or very small. **Project rule (`unknown`):** samples hold whole numbers only.
+/// A number as a string holds it (`vString`): the value to 16 significant digits with no trailing zeros, plainly from 1E-4 up to below
+/// 1E15 and with an exponent outside that range. **Project rule (`unknown`):**
+/// samples hold whole numbers only.
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "the magnitude gives a decimal count of 0 to 30")]
 pub fn format_number(x: f64) -> String {
     if x == 0.0 {
         return "0".to_owned();
@@ -244,13 +244,13 @@ pub fn format_number(x: f64) -> String {
         return if x > 0.0 { "1.#INF".to_owned() } else { "-1.#INF".to_owned() };
     }
     let magnitude = x.abs();
-    if !(1e-5..1e15).contains(&magnitude) {
-        let s = format!("{x:.14e}");
+    if !(1e-4..1e15).contains(&magnitude) {
+        let s = format!("{x:.15e}");
         return trim_exponent_form(&s);
     }
-    // 15 significant digits: format with enough decimals, then trim.
+    // 16 significant digits: format with enough decimals, then trim.
     let exp10 = crate::maths::log10(magnitude).floor() as i32;
-    let decimals = (14 - exp10).clamp(0, 30) as usize;
+    let decimals = (15 - exp10).clamp(0, 30) as usize;
     let mut s = format!("{x:.decimals$}");
     if s.contains('.') {
         while s.ends_with('0') {
@@ -277,3 +277,7 @@ fn trim_exponent_form(s: &str) -> String {
     }
     format!("{m}E{exp}")
 }
+
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/calc/src/eval/values/strnum/tests.rs"]
+mod tests;

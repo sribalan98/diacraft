@@ -20,6 +20,7 @@ pub(crate) const H: f64 = 0.05;
 
 /// A line of the gallery: from, to, weight in points, whether the diamond is at its begin and at its end, and the size class.
 type GalleryLine = ((f64, f64), (f64, f64), f64, bool, bool, i64);
+
 /// A horizontal line 3 inches long from (0.5, `y`) to (3.5, `y`), weight `weight`, a flat cap, with `number` at the end at size class `size`.
 fn ended(id: u32, y: f64, weight: f64, number: i64, size: i64) -> ShapeBuilder {
     geometry_of(shape_at(id, 0.5, y, 3.0, 0.0), vec![("MoveTo", vec![("X", 0.0), ("Y", 0.0)]), ("LineTo", vec![("X", 3.0), ("Y", 0.0)])])
@@ -290,9 +291,9 @@ fn line_ending_in_number(id: u32, y: f64, weight: f64, number: i64, size: i64) -
     ended(id, y, weight, number, size).cell("LineWeight", &weight.to_string())
 }
 
-/// What a frame of `doc` was charged, in the units of the work budget.
+/// What a frame of `doc` was charged, in the units of the work budget. It has no limit of time: a frame cut short on a busy machine is charged less.
 fn work_of(doc: &Document) -> u64 {
-    let mut renderer = Renderer::new();
+    let mut renderer = untimed();
     draw_with(&mut renderer, doc);
     renderer.work_done()
 }
@@ -669,7 +670,6 @@ fn a_custom_end_whose_master_has_no_size_or_whose_weight_is_huge_or_no_number_is
     assert!(works.iter().all(|w| *w < 1_000), "{works:?}");
 }
 
-
 /// The diamond on lines of several weights and size classes, at the end and at both ends, and a fan of lines at other angles: the page to look at (`DIACRAFT_CUSTOM_ENDS_GALLERY=/absolute/path.png`
 /// writes it as a picture).
 fn custom_ends_gallery() -> Document {
@@ -791,4 +791,71 @@ fn a_page_of_two_thousand_lines_on_the_largest_master_is_drawn_in_seconds() {
     let elapsed = started.elapsed();
     eprintln!("2,000 lines on a master of 256 rows: {elapsed:?}");
     assert!(pic.ink_pixels() > 0 && elapsed < std::time::Duration::from_secs(10), "{elapsed:?}");
+}
+
+#[test]
+fn the_work_of_a_custom_end_counts_every_piece_of_the_line_it_is_drawn_on() {
+    // A line may be many separate pieces, and each gets the master at its end: 200 pieces are 200 copies of a master of 256 rows, 51,200 rows, where one piece is 256.
+    let pieces = |n: u32| {
+        let rows = (0..n)
+            .flat_map(|i| {
+                let y = f64::from(i) * 0.01;
+                [("MoveTo", vec![("X", 0.0), ("Y", y)]), ("LineTo", vec![("X", 3.0), ("Y", y)])]
+            })
+            .collect();
+        let line = geometry_of(shape_at(1, 0.5, 1.0, 3.0, 2.0), rows)
+            .cell("FillPattern", "0")
+            .cell("LineWeight", "0.05")
+            .cell("LinePattern", "1")
+            .cell("LineCap", "1")
+            .cell("LineColor", "#000000")
+            .formula("EndArrow", "USE(\"Tick\")", "254")
+            .cell("EndArrowSize", "2");
+        with_ends(vec![line], vec![("Tick", 2, sectioned(1, u32::try_from(MAX_END_ROWS).unwrap()))])
+    };
+    let marks_of = 200 * MAX_END_ROWS as u64 * WORK_PER_END_ROW;
+    let work = work_of(&pieces(200));
+    assert!(work >= marks_of, "200 marks of {MAX_END_ROWS} rows are {marks_of} units of work at least, and the frame counted {work}");
+}
+
+/// A line of `n` separate pieces, one above the other, with the end number 4 or, for 254, the master `Tick`.
+fn line_in_pieces(id: u32, n: u32, end: u32) -> ShapeBuilder {
+    let rows = (0..n)
+        .flat_map(|i| {
+            let y = 2.0 * f64::from(i) / f64::from(n);
+            [("MoveTo", vec![("X", 0.0), ("Y", y)]), ("LineTo", vec![("X", 3.0), ("Y", y)])]
+        })
+        .collect();
+    let line = geometry_of(shape_at(id, 0.5, 1.0, 3.0, 2.0), rows)
+        .cell("FillPattern", "0")
+        .cell("LineWeight", "0.05")
+        .cell("LinePattern", "1")
+        .cell("LineCap", "1")
+        .cell("LineColor", "#000000")
+        .cell("EndArrowSize", "2");
+    if end == 254 { line.formula("EndArrow", "USE(\"Tick\")", "254") } else { line.cell("EndArrow", &end.to_string()) }
+}
+
+#[test]
+fn a_line_of_more_pieces_than_copies_of_its_end_are_drawn_on_has_number_4_at_each_and_says_so_once() {
+    let largest = || sectioned(1, u32::try_from(MAX_END_ROWS).unwrap());
+    let five_rows = diamond_shape;
+    // The rows of the copies: a master of 256 rows (and its one section) is drawn on 972 pieces, 250,000 rows. And the copies themselves: a small one on 10,000.
+    let cases: [(u32, u32, &dyn Fn() -> ShapeBuilder); 2] = [(900, 1_000, &largest), (10_000, 10_001, &five_rows)];
+    for (within, past, master) in cases {
+        let drawn = |n: u32| draw(&with_ends(vec![line_in_pieces(1, n, 254)], vec![("Tick", 2, master())]));
+        assert_eq!(drawn(within).r.count(SkipKind::CustomLineEnd), 0, "{within} pieces have the master at each");
+        let cut = drawn(past);
+        assert_eq!(cut.r.count(SkipKind::CustomLineEnd), 1, "{past} pieces: {:?}", cut.r.skipped);
+        let four = draw(&with_ends(vec![line_in_pieces(1, past, 4)], vec![]));
+        assert!(cut.r.rgba_premul == four.r.rgba_premul, "{past} pieces are drawn with number 4");
+    }
+}
+
+#[test]
+fn the_copies_of_the_line_ends_of_a_page_are_counted_together() {
+    // 900 copies of 257 rows are 231,300, and a frame draws 1,000,000: the fifth line and the sixth have number 4.
+    let lines = (1..=6).map(|id| line_in_pieces(id, 900, 254)).collect();
+    let pic = draw(&with_ends(lines, vec![("Tick", 2, sectioned(1, u32::try_from(MAX_END_ROWS).unwrap()))]));
+    assert_eq!(pic.r.count(SkipKind::CustomLineEnd), 2, "{:?}", pic.r.skipped);
 }

@@ -1,43 +1,32 @@
 //! Theme commands: the Design tab's Themes and Variants galleries, the theme colour sets of the Colors menu, the Effects and Connectors menus
-//! The Embellishment menu and Apply Theme to New Shapes and the custom colour sets of a drawing. The rules are in `theme/apply.rs`,
-//! `theme/custom.rs` and `docs/editing-commands.md`, "Themes", "Theme colour sets", "Theme effects and connectors", "Embellishment and Apply Theme to New Shapes" and "Custom theme
+//! (the Embellishment menu and Apply Theme to New Shapes) and the custom colour sets of a drawing. The rules are in `theme/apply.rs`,
+//! `theme/custom.rs` and `docs/commands/themes.md`, "Themes", "Theme colour sets", "Theme effects and connectors", "Embellishment and Apply Theme to New Shapes" and "Custom theme
 //! colours".
 //!
 //! A page is named by `page`; left out, it is the first page that is not a background. `scope` is `page` (the one
 //! page, the default) or `all` (every page of the drawing, backgrounds too: "a theme's menu chooses the current page or all pages, and pages in one
 //! file can differ").
 
+mod custom_colors;
+
 use diacraft_color::Rgba;
 use serde_json::{Map, Value, json};
 
-use super::effects::target_page;
-use super::params::{optional_bool, optional_whole, page_for, required_ids};
+use super::params::{optional_bool, optional_whole, page_for, required_ids, target_page};
 use super::{CommandSpec, always, has_document, optional_text, required_text};
 use crate::Session;
 use crate::error::{Result, bad, failed, shown};
 use crate::formatting::{Rgb, look_of};
 use crate::theme::{
-    self, Applied, CUSTOM_PREFIX, CatalogueTheme, Choice, ColorSet, CustomSet, ListKind, OfferedScheme, PreviewChoice, Selection, SetEdit,
-    VARIANT_NAMES,
+    self, Applied, CUSTOM_PREFIX, CatalogueTheme, Choice, ColorSet, CustomSet, ListKind, OfferedScheme, PreviewChoice, Selection, VARIANT_NAMES,
 };
 use crate::undo_label;
+use custom_colors::{colors_delete, colors_duplicate, colors_edit, colors_new};
 
 /// The nine colours a set holds, in the order `SetEdit` gives them.
 const COLOUR_KEYS: [&str; 9] = ["dark", "light", "accent1", "accent2", "accent3", "accent4", "accent5", "accent6", "background"];
 
-/// `#RRGGBB`, in either case.
-fn colour_text(text: &str) -> Option<Rgba> {
-    let digits = text.strip_prefix('#')?;
-    if digits.len() != 6 || !digits.bytes().all(|b| b.is_ascii_hexdigit()) {
-        return None;
-    }
-    Rgba::from_hex(digits)
-}
-        *slot = Some(value.as_str().and_then(colour_text).ok_or_else(|| bad(cmd, format!("the colour `{}` must be text as #RRGGBB", shown(key))))?);
-fn colors_new(s: &mut Session, p: &Value) -> Result<Value> {
-fn colors_edit(s: &mut Session, p: &Value) -> Result<Value> {
-fn colors_duplicate(s: &mut Session, p: &Value) -> Result<Value> {
-fn colors_delete(s: &mut Session, p: &Value) -> Result<Value> {
+#[expect(clippy::too_many_lines, reason = "command table")]
 pub(super) fn specs() -> Vec<CommandSpec> {
     vec![
         cmd!(
@@ -55,9 +44,9 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             ["Design", "Themes"],
             None,
             "theme: text, the id of a theme in theme.list (tidepool, fernwood, ...), or none for no theme; \
-             variant: whole number, optional, 0 to 3, the variant of the theme's colours and styles (default 0); \
+             variant: whole number, optional, 0 to 3. The variant of the theme's colours and styles (default 0); \
              scope: text, optional, page (the default) or all; \
-             page: whole number, optional, the id of the page (default: the first page that is not a background), and not given with scope all. A call that changes nothing at all because a locked layer or a theme lock passed shapes over fails",
+             page: whole number, optional. The id of the page (default: the first page that is not a background), and not given with scope all. A call that changes nothing at all because a locked layer or a theme lock passed shapes over fails",
             has_document,
             apply
         ),
@@ -67,10 +56,10 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             ["Design", "Variants"],
             None,
             "variant: whole number, optional, 0 to 3, the variant of both the colours and the styles of the theme the page has; \
-             colors: whole number, optional, 0 to 3, a variant of the colours alone; \
-             styles: whole number, optional, 0 to 3, a variant of the styles alone (give variant, colors or styles, and variant not with the others); \
+             colors: whole number, optional, 0 to 3. A variant of the colours alone; \
+             styles: whole number, optional, 0 to 3. A variant of the styles alone (give variant, colors or styles, and variant not with the others); \
              scope: text, optional, page (the default) or all; \
-             page: whole number, optional, the id of the page (default: the first page that is not a background), and not given with scope all. A call that changes nothing at all because a locked layer or a theme lock passed shapes over fails",
+             page: whole number, optional. The id of the page (default: the first page that is not a background), and not given with scope all. A call that changes nothing at all because a locked layer or a theme lock passed shapes over fails",
             has_theme,
             variant
         ),
@@ -81,7 +70,7 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             None,
             "set: text, the id of a colour set in theme.list's color_sets (brine_ledger, fennel_bank, ...), or custom:<name> of its custom_sets, which only a page with a theme takes; \
              scope: text, optional, page (the default) or all; \
-             page: whole number, optional, the id of the page (default: the first page that is not a background), and not given with scope all. A call that changes nothing at all because a locked layer or a theme lock passed shapes over fails",
+             page: whole number, optional. The id of the page (default: the first page that is not a background), and not given with scope all. A call that changes nothing at all because a locked layer or a theme lock passed shapes over fails",
             has_document,
             color_set
         ),
@@ -92,7 +81,7 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             None,
             "scheme: text, the id of a scheme in theme.list's schemes (tidepool, moonhalo, barkprint, ...) whose effects the page takes; \
              scope: text, optional, page (the default) or all; \
-             page: whole number, optional, the id of the page (default: the first page that is not a background), and not given with scope all",
+             page: whole number, optional. The id of the page (default: the first page that is not a background), and not given with scope all",
             has_theme,
             effects
         ),
@@ -103,7 +92,7 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             None,
             "scheme: text, the id of a scheme in theme.list's schemes (tidepool, moonhalo, switchback, ...) whose connectors the page takes; \
              scope: text, optional, page (the default) or all; \
-             page: whole number, optional, the id of the page (default: the first page that is not a background), and not given with scope all",
+             page: whole number, optional. The id of the page (default: the first page that is not a background), and not given with scope all",
             has_theme,
             connectors
         ),
@@ -114,7 +103,7 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             None,
             "level: text, automatic (the level of the page's style variant), low, medium or high; \
              scope: text, optional, page (the default) or all; \
-             page: whole number, optional, the id of the page (default: the first page that is not a background), and not given with scope all",
+             page: whole number, optional. The id of the page (default: the first page that is not a background), and not given with scope all",
             has_theme,
             embellishment
         ),
@@ -123,11 +112,11 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "Allow Themes",
             ["Home", "Shape Styles"],
             None,
-            "ids: array of whole numbers, the shapes to clear or tick Allow Themes for (a shape with LockFormat is passed over and listed in the answer's locked, with says, the words of why, and a call of only such shapes is refused in words); \
-             allow: true or false, false clears Allow Themes and true ticks it again. Clearing writes on each shape, as plain values with no formula, 1 in LockThemeColors, LockThemeEffects, LockThemeConnectors, LockThemeFonts, LockThemeIndex and LockVariation \
-             and in ThemeIndex, ColorSchemeIndex, EffectSchemeIndex, ConnectorSchemeIndex, FontSchemeIndex, VariationColorIndex and VariationStyleIndex the numbers the shape shows now (the page's where it reads the page), so that it looks as before and a later theme, variant or colour set leaves it. \
-             Ticking takes the six locks and the seven numbers away from a shape that reads as cleared, where they are plain values, so that it follows its page again (a lock its master gives is answered with a 0 of its own). One undo step named Allow Themes, and none when nothing changes. Answers {page, allow, changed, kept?, locked?, says?}, kept the shapes a GUARD formula kept as they were; \
-             page: whole number, optional, the id of the page (default: the first page holding all the shapes)",
+            "ids: array of whole numbers, the shapes to clear or tick Allow Themes for. A shape with LockFormat is passed over and listed in the answer's locked, with says, the words of why. A call of only such shapes is refused in words; allow: true or false, false \
+             clears Allow Themes and true ticks it again. Clearing writes on each shape, as plain values with no formula, 1 in LockThemeColors, LockThemeEffects, LockThemeConnectors, LockThemeFonts, LockThemeIndex and LockVariation. In ThemeIndex, ColorSchemeIndex, \
+             EffectSchemeIndex, ConnectorSchemeIndex, FontSchemeIndex, VariationColorIndex and VariationStyleIndex it writes the numbers the shape shows at the call (the page's where it reads the page). So it looks as before, and a later theme, variant or colour set \
+             leaves it. Ticking takes the six locks and the seven numbers away from a shape that reads as cleared, where they are plain values, so that it follows its page again. A lock its master gives is answered with a 0 of its own. One undo step named Allow \
+             Themes, and none when nothing changes. Answers {page, allow, changed, kept?, locked?, says?}, kept the shapes a GUARD formula kept as they were; page: whole number, optional, the id of the page (default: the first page holding all the shapes)",
             has_document,
             allow_themes
         ),
@@ -136,7 +125,7 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "Remove Theme",
             ["Home", "Shape Styles"],
             None,
-            "ids: array of whole numbers, the shapes to take the theme off, each with the shapes inside it (a shape with LockFormat is passed over and listed in the answer's locked, with says, the words of why, and a shape whose Allow Themes is cleared is passed over and listed in cleared, and a call of only such shapes is refused in words). \
+            "ids: array of whole numbers, the shapes to take the theme off, each with the shapes inside it. A shape with LockFormat is passed over and listed in the answer's locked, with says, the words of why. A shape whose Allow Themes is cleared is passed over and listed in cleared, and a call of only such shapes is refused in words. \
              Each of them that shows a theme is given, as plain values with no unit and no formula, 0 in ColorSchemeIndex, ConnectorSchemeIndex, EffectSchemeIndex, EmbellishmentIndex, FontSchemeIndex, ThemeIndex, VariationColorIndex and VariationStyleIndex, so that it is drawn with the look of no theme. Nothing else is written, and its own LineWeight stays. A later theme, variant, effects or connectors of the page takes the eight cells away again and the shape follows its page. A colour set takes ColorSchemeIndex alone, so the shape keeps the look of no theme until a later choice takes the other seven. One undo step named Remove Theme, and none when no shape named has a theme to remove. Answers {page, changed, cleared?, kept?, locked?, says?}, kept the shapes a GUARD formula kept a cell of; \
              page: whole number, optional, the id of the page (default: the first page holding all the shapes)",
             has_document,
@@ -147,8 +136,8 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "Apply Theme to New Shapes",
             ["Design", "Themes"],
             None,
-            "on: true or false, optional, whether a new shape on a page with a theme takes the theme, and left out the setting is told and not changed. \
-             It is the person's setting and not the drawing's, with no undo step, and a program that keeps settings keeps it",
+            "on: true or false, optional, whether a shape added on a page with a theme takes the theme, and left out the setting is told and \
+             not changed. It is the person's setting and not the drawing's, with no undo step, and a program that keeps settings keeps it",
             always,
             apply_to_new_shapes
         ),
@@ -166,16 +155,16 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "Preview Theme",
             ["Design", "Themes"],
             None,
-            "theme: text, optional, the id of a theme in theme.list, or none for no theme, as theme.apply takes it; \
-             variant: whole number, optional, 0 to 3, with theme the variant of the theme's colours and styles, and without it a variant of the theme the page has; \
-             colors: whole number, optional, 0 to 3, a variant of the colours alone (without theme); \
-             styles: whole number, optional, 0 to 3, a variant of the styles alone (without theme); \
-             color_set: text, optional, the id of a colour set in theme.list's color_sets or custom_sets, alone (without theme, variant, colors or styles); \
-             effects: text, optional, the id of a scheme in theme.list's schemes, as theme.effects takes it, alone; \
-             connectors: text, optional, the id of a scheme in theme.list's schemes, as theme.connectors takes it, alone; \
-             scope: text, optional, page (the default) or all; \
-             page: whole number, optional, the id of the page (default: the first page that is not a background), and not given with scope all; \
-             ids: array of whole numbers, optional, shapes of the page whose fill, line and text colour are told as the preview shows them",
+            "theme: text, optional, the id of a theme in theme.list, or none for no theme, as theme.apply takes it; variant: \
+             whole number, optional, 0 to 3. With theme it is the variant of the theme's colours and styles, and without it a \
+             variant of the theme the page has; colors: whole number, optional, 0 to 3. A variant of the colours alone (without \
+             theme); styles: whole number, optional, 0 to 3. A variant of the styles alone (without theme); color_set: text, \
+             optional. The id of a colour set in theme.list's color_sets or custom_sets, alone (without theme, variant, colors \
+             or styles); effects: text, optional, the id of a scheme in theme.list's schemes, as theme.effects takes it, alone; \
+             connectors: text, optional. The id of a scheme in theme.list's schemes, as theme.connectors takes it, alone; \
+             scope: text, optional, page (the default) or all; page: whole number, optional. The id of the page (default: the \
+             first page that is not a background), and not given with scope all; ids: array of whole numbers, optional. Shapes \
+             of the page whose fill, line and text colour are told as the preview shows them",
             has_document,
             preview
         ),
@@ -184,10 +173,10 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "New Theme Colors",
             ["Design", "Variants"],
             None,
-            "name: text, 1 to 64 characters, no control characters, the name of the new set, which no master of the drawing has; \
-             colors: object, the nine colours as #RRGGBB text: accent1, accent2, accent3, accent4, accent5, accent6, dark, light and background; \
-             scope: text, optional, page (the default) or all, which passes over the pages with no theme; \
-             page: whole number, optional, the id of the page that takes the set (default: the first page that is not a background), and not given with scope all",
+            "name: text, 1 to 64 characters, no control characters. It is the name of the set made, which no master of the drawing has; colors: \
+             object, the nine colours as #RRGGBB text: accent1, accent2, accent3, accent4, accent5, accent6, dark, light and background; scope: \
+             text, optional. It is page (the default) or all, and it passes over the pages with no theme; page: whole number, optional. The id \
+             of the page that takes the set (default: the first page that is not a background), and not given with scope all",
             has_theme,
             colors_new
         ),
@@ -338,7 +327,7 @@ fn selection_json(page: u32, sel: Selection, custom: Option<String>) -> Value {
 
 /// The pages the command works on, from `scope` and `page`.
 fn target_pages(s: &Session, p: &Value, cmd: &str) -> Result<(Vec<u32>, &'static str)> {
-    let doc = s.document().ok_or_else(|| failed(cmd, "no document open"))?;
+    let doc = s.document_or(cmd)?;
     let named = optional_whole(p, "page", cmd)?;
     let scope = optional_text(p, "scope", cmd)?;
     match scope.map(str::to_ascii_lowercase).as_deref() {
@@ -365,7 +354,7 @@ fn target_pages(s: &Session, p: &Value, cmd: &str) -> Result<(Vec<u32>, &'static
 fn themed_pages(s: &Session, p: &Value, cmd: &str, none: &str) -> Result<(Vec<u32>, &'static str)> {
     let (mut pages, scope) = target_pages(s, p, cmd)?;
     if scope == "all" {
-        let doc = s.document().ok_or_else(|| failed(cmd, "no document open"))?;
+        let doc = s.document_or(cmd)?;
         pages.retain(|id| theme::selection_of(doc, *id).is_some_and(|sel| sel.is_themed()));
         if pages.is_empty() {
             return Err(failed(cmd, none));
@@ -384,7 +373,7 @@ fn lead_page(doc: &diacraft_doc::Document, pages: &[u32]) -> Option<u32> {
 fn variant_of(p: &Value, key: &str, cmd: &str) -> Result<Option<u8>> {
     match optional_whole(p, key, cmd)? {
         None => Ok(None),
-        Some(n) if n <= 3 => Ok(Some(n as u8)),
+        Some(n) if n <= 3 => Ok(u8::try_from(n).ok()),
         Some(_) => Err(bad(cmd, format!("`{key}` must be 0 to 3, the places of the four variants"))),
     }
 }
@@ -714,7 +703,7 @@ fn colors(s: &mut Session, p: &Value) -> Result<Value> {
     const ID: &str = "theme.colors";
     let (pages, _) = target_pages(s, p, ID)?;
     let page = pages.first().copied().ok_or_else(|| bad(ID, "the document has no pages"))?;
-    let doc = s.document().ok_or_else(|| failed(ID, "no document open"))?;
+    let doc = s.document_or(ID)?;
     let palette = theme::colours(doc, page).map_err(|e| e.into_engine(ID))?;
     let columns: Vec<Value> = palette
         .columns
@@ -771,7 +760,7 @@ fn preview(s: &mut Session, p: &Value) -> Result<Value> {
     let (pages, scope) = match (scheme, &set) {
         (Some(_), _) => themed_pages(s, p, ID, "no page has a theme")?,
         (None, Some((_, choice))) => set_pages(s, p, ID, *choice)?,
-        (None, None) => target_pages(s, p, ID)?,
+        (None, None) => theme_word.map_or_else(|| themed_pages(s, p, ID, "no page has a theme to give a variant"), |_| target_pages(s, p, ID))?,
     };
     // `name` and `shown_variant` are what the answer of a theme or a variant says; a colour set answers as `theme.color_set` does, and a scheme as `theme.effects` does.
     let (choice, name, shown_variant) = match (&set, theme_word) {
@@ -808,7 +797,7 @@ fn preview(s: &mut Session, p: &Value) -> Result<Value> {
         Some(_) => super::params::required_ids(p, "ids", ID)?,
     };
     let base = if crate::odgfile::is_odg(s.source()) { theme::Base::FilesDefault } else { theme::Base::Root };
-    let doc = s.document().ok_or_else(|| failed(ID, "no document open"))?;
+    let doc = s.document_or(ID)?;
     let made = theme::preview(doc, &pages, choice, base).map_err(|e| e.into_engine(ID))?;
     let mut out = match (&set, scheme) {
         (Some((id, _)), _) => color_set_json(id, scope, &made.applied),

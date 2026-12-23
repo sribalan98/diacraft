@@ -57,6 +57,7 @@ fn the_writer_owns_what_it_writes_and_keeps_every_other_name() {
         "fp-format",
         "fp-vsdx",
         "fp-foreign",
+        "text-end",
         "fp-name",
         "fp-master",
         "fp-s-Geometry-0",
@@ -64,7 +65,7 @@ fn the_writer_owns_what_it_writes_and_keeps_every_other_name() {
     ] {
         assert!(owned(yes), "{yes}");
     }
-    for no in ["links", "filled", "glue", "face", "text-end", "fp-cells", "fp-", "fp-future", "future", ""] {
+    for no in ["links", "filled", "glue", "face", "fp-cells", "fp-", "fp-future", "future", ""] {
         assert!(!owned(no), "{no}");
     }
 }

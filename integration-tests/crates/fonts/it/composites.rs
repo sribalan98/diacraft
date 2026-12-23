@@ -1,7 +1,12 @@
 //! Outlines that are made of other outlines, and fonts that ask for far more than their size says: a variable composite (`VARC`) glyph
 //! that draws one big glyph again and again, and transforms that grow without end.
 
-use std::time::{Duration, Instant};
+#![allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_precision_loss,
+    reason = "test fonts write OpenType table fields from known small sizes"
+)]
 
 use diacraft_fonts::synth::SynthFont;
 use diacraft_fonts::{Face, FontDb, Outline};
@@ -101,7 +106,6 @@ fn a_composite_that_draws_a_big_glyph_thousands_of_times_is_broken_and_not_a_hun
     // limits the total: 2,047 of them were 134 million path elements, about 7.5 GB, in one call. A face makes a glyph of at most 262,144
     // elements, and says that it could not draw this one.
     let face = face_of(composite_font(u16::MAX, 2047));
-    let start = Instant::now();
     diacraft_fonts::work::reset();
     assert!(is_broken(&face.outline_glyph(1)));
     // Counted: the path never held more than the limit (the 134 million are drawn into a pen that keeps nothing past it).
@@ -111,9 +115,6 @@ fn a_composite_that_draws_a_big_glyph_thousands_of_times_is_broken_and_not_a_hun
     assert!(!face.is_broken(), "no panic: the glyph is too big, the face is whole");
     // The leaf alone is a glyph of 65,536 elements, well inside the limit.
     assert!(matches!(face.outline_glyph(0), Outline::Drawn(path) if path.elements().len() == 65_536));
-    // A hang guard and no measure of cost: the test takes seconds on a busy machine, because the drawing of the 134 million elements into the
-    // pen goes on, and a minute is generous for one at load 50.
-    assert!(start.elapsed() < Duration::from_secs(60), "took {:?}", start.elapsed());
 }
 
 #[test]

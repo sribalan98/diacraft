@@ -1,4 +1,4 @@
-//! Trim: `shape.trim` through `Session::execute` as the control channel calls it. Each test is named for the vector or the rule of
+//! Trim: `shape.trim` through `Session::execute` as the control channel calls it. Each test is named for the vector or the rule
 //! it holds to. Numbers are inches on a page of the default scale.
 //!
 //! **The order of the pieces** (SHAPEOPS-ORDER) is: the operands in the order they were named, and for each one its pieces **in path order from its first cut**:
@@ -11,12 +11,12 @@ use diacraft_doc::{Cell, CellName, Document, Row, Value};
 use kurbo::Shape as _;
 use serde_json::json;
 
-use crate::shapeops::{
+use crate::draw::shapeops::shapeops::{
     Build, Pt, assert_near, assert_points, assert_unchanged, at, built, doc, error_of, flag_of, ids, line, local, near, num, pose_map, rect,
     row_types, section_count, session_with, top,
 };
-use crate::shapeops_cases::{Dir, cells_of, has_id, id_of, instance, text_of};
-use crate::shapeops_join::{in_order_or_reverse, section_on_page};
+use crate::draw::shapeops::shapeops_cases::{Dir, cells_of, has_id, id_of, instance, text_of};
+use crate::draw::shapeops::shapeops_join::{in_order_or_reverse, section_on_page};
 use crate::{blank_session, run, snapshot};
 
 fn red() -> Cell {
@@ -301,7 +301,7 @@ fn trim_needs_a_shape_with_a_path_and_says_so_in_words_and_changes_nothing() {
     let group = id_of(&run(&mut s, "shape.group", json!({"ids": [3, 4]})));
     let before = snapshot(&s);
     for (params, why) in [
-        (json!({"ids": []}), "between 1 and 4096 shape ids"),
+        (json!({"ids": []}), "between 1 and 5000 shape ids"),
         (json!({"ids": [2]}), "no geometry to draw"),
         (json!({"ids": [group]}), "is a group"),
         (json!({"ids": [3, 1], "page": 1}), "share one container"),

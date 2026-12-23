@@ -1,4 +1,4 @@
-//! Item 2: **the encoder shares equal units by value.** A model that holds each equal sheet and section as an allocation of its own (the `.vsdx` reader's does:
+//! **The encoder shares equal units by value.** A model that holds each equal sheet and section as an allocation of its own (the `.vsdx` reader's does:
 //! it shares nothing, and a paste or an edit that happens to make two units alike does the same) is written as the file of 3.19 says it: each unit once, with a name (`def`), and
 //! a `same` for each repeat. **The key only finds candidates**: a unit is the same as another when `==` says so, and never because two hashes agree.
 use std::sync::Arc;
@@ -7,7 +7,7 @@ use diacraft_container::xml::El;
 use diacraft_doc::{Cell, CellAddr, Document, Page, Row, Section, Shape, ShapeList, Sheet, Value};
 use diacraft_sheetxml::model::{Budget, MemBlobs, content_stamp, decode_page, encode_page};
 
-use super::model_util::{pack, round_trip};
+use crate::model::model_util::{pack, round_trip};
 
 const HUGE: u64 = 1 << 40;
 

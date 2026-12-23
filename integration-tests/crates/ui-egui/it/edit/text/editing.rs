@@ -122,7 +122,7 @@ pub fn type_text(w: &mut Window, text: &str) {
     w.rest();
 }
 
-/// Drops by the command, on the first page, the Basic shape `master` as it was before a change drew Basic Shapes again (`legacy.<master>`, `synthetic::legacy`, test only): the known box
+/// Drops by the command, on the first page, the Basic shape `master` as it was before Basic Shapes was drawn again (`legacy.<master>`, `synthetic::legacy`, test only): the known box
 /// a test of an operation is about, where its tile's is the observed figure. → its `ID`.
 pub fn legacy_drop(w: &mut Window, master: &str, x: f64, y: f64) -> u32 {
     let _legacy = diacraft_engine::stencil::synthetic::legacy::install();
@@ -152,7 +152,7 @@ fn dragging_a_tile_onto_the_page_drops_the_shape_where_it_lands() {
     assert_eq!(ids.len(), 1, "one shape was dropped");
     let (x, y, width, height) = frame_of(&w, ids[0]);
     // A rectangle is 1.5 by 1; the grid of a new drawing at 100% (on a display at 100%) is an eighth of an inch (fractional inches) and pulls from 5 pixels
-    // Across, the left edge (3.29), the centre (4.04) and the right edge (4.79) are each 0.04 in (3.84 pixels) past a line, so the centre lands on 4.0; up, the
+    // across, the left edge (3.29), the centre (4.04) and the right edge (4.79) are each 0.04 in (3.84 pixels) past a line, so the centre lands on 4.0; up, the
     // bottom (4.54), the centre (5.04) and the top (5.54) the same, so it lands on 5.0.
     assert!((width - 1.5).abs() < 1e-9 && (height - 1.0).abs() < 1e-9, "{width} x {height}");
     assert!((x + width / 2.0 - 4.0).abs() < 1e-6 && (y + height / 2.0 - 5.0).abs() < 1e-6, "centred at ({}, {})", x + width / 2.0, y + height / 2.0);
@@ -181,8 +181,8 @@ fn ctrl_enter_drops_a_selected_master_at_the_middle_and_the_next_beside_it() {
     click(&mut w, tile.rect.center());
     w.rest();
     assert!(shape_ids(&w).is_empty(), "a click places nothing");
-    key(&mut w, Key::Enter, crate::saving::ctrl());
-    key(&mut w, Key::Enter, crate::saving::ctrl());
+    key(&mut w, Key::Enter, crate::files::saving::ctrl());
+    key(&mut w, Key::Enter, crate::files::saving::ctrl());
     let ids = shape_ids(&w);
     assert_eq!(ids.len(), 2);
     let centre = |id| {
@@ -474,7 +474,7 @@ fn typing_on_a_selected_shape_starts_its_text_and_a_click_away_ends_it() {
 fn delete_removes_the_selection_with_its_connectors_and_arrows_nudge() {
     let mut w = edit_window([1280.0, 900.0]);
     // A page in decimal inches, whose lines (a fifth of an inch at 100%) the ellipse's sides are off: the press below goes to a place nearer than a pitch. (A new drawing is in
-    // fractional inches whose eighths every side of these shapes is on.)
+    // fractional inches, whose eighths every side of these shapes is on.)
     run_command(&mut w, "page.units", json!({"units": "IN"}));
     let ids = three_shapes(&mut w);
     run_command(&mut w, "tool.connector", json!({}));

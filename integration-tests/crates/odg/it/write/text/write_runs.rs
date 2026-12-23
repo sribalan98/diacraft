@@ -1,4 +1,4 @@
-//! Retext across formatted runs, and adding or removing a paragraph ( retext):
+//! Retext across formatted runs, and adding or removing a paragraph (retext):
 //! the edited paragraphs are written from the model's text and its `Character` and `Paragraph` rows, a run of a row
 //! is a span of an automatic text style, a paragraph of a row has an automatic paragraph style, a style the part holds with the same attributes is used and a
 //! new one is named by R27, a paragraph the edit did not change keeps its bytes, and a list takes a new item.
@@ -8,8 +8,8 @@ use std::sync::Arc;
 use diacraft_doc::{Cell, CellName, Document, Row, Section, Shape, Text, TextPart, Value};
 use diacraft_odg::WriteError;
 
-use crate::drawing::Drawing;
-use crate::write_core::{Case, Open, Saver, compare, content_changes, echo_control, open, open_bytes, part, real, shape_mut};
+use crate::support::drawing::Drawing;
+use crate::write::plan::write_core::{Case, Open, Saver, compare, content_changes, echo_control, open, open_bytes, part, real, shape_mut};
 
 const STYLES: &str = r##"<style:style style:name="P1" style:family="paragraph"><style:paragraph-properties fo:text-align="center"/></style:style><style:style style:name="T1" style:family="text"><style:text-properties fo:font-weight="bold"/></style:style><text:list-style style:name="L1"><text:list-level-style-bullet text:level="1" text:bullet-char="&#8226;"/></text:list-style>"##;
 
@@ -28,6 +28,7 @@ const CASES: [Case; 8] = [
     ("a_style_the_part_holds_is_used", existing_style_case),
     ("a_new_style_is_named_by_the_file_s_numbers", naming_case),
 ];
+
 /// A custom shape holding `inner` as its text.
 pub(crate) fn shape(name: &str, x: &str, inner: &str) -> String {
     format!(
@@ -484,7 +485,6 @@ fn a_list_item_whose_row_changes_is_refused_and_a_paragraph_with_a_list_row_is_a
         other => panic!("expected a refusal of a list: {:?}", other.map(|w| w.bytes.len())),
     }
 }
-
 
 #[test]
 fn an_edit_across_the_boundary_of_a_run_is_written() {

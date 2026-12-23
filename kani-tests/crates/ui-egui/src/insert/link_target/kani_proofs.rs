@@ -1,3 +1,4 @@
+//! The zoom a link's `ExtraInfo` asks a follow for (`zoom_of`, R24 (b)), on short ASCII texts. Harnesses:
 //! `a_zoom_of_one_character_is_read_exactly` (to five characters) and `a_zoom_is_read_only_after_its_exact_key`.
 //!
 //! **Not proved here:** `split_target` (the place it gives is one `position` among `pages`, so under their count by reading; its search is `match_indices`, a text
@@ -38,4 +39,3 @@ tails! {
     a_zoom_of_four_characters_is_read_exactly: 4,
     a_zoom_of_five_characters_is_read_exactly: 5,
 }
-

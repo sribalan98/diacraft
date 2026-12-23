@@ -1,13 +1,18 @@
 //! The tiles of the custom fill patterns a save writes as bitmap fills (ours).
 //!
 //! A fill whose pattern is a master (`FillPattern` 254, `USE("<name>")`) has no form in an OpenDocument drawing, and this crate draws nothing: the caller draws each tile
-//! ([`WriteOptions::pattern_tiles`](super::WriteOptions::pattern_tiles), one PNG for each master's name) and the save writes the fill as `draw:fill="bitmap"`, naming a `draw:fill-image` of
-//! DiaCraft's own in `office:styles` whose picture is `Pictures/DiaCraft_tile_<hash>.png` (`fx.rs`, [`TileDef`]), with `style:repeat` from the pattern's mode. The `USE` formula and the master
+//! ([`WriteOptions::pattern_tiles`](super::super::super::WriteOptions::pattern_tiles), one PNG for each master's name) and the save writes the fill as `draw:fill="bitmap"`, naming a `draw:fill-image` of
+//! DiaCraft's own in `office:styles` whose picture is `Pictures/DiaCraft_tile_<hash>.png` (`fx.rs`, `TileDef`), with `style:repeat` from the pattern's mode. The `USE` formula and the master
 //! travel in DiaCraft's own data as every cell the markup cannot say, so DiaCraft reads its own pattern back and another program shows the tile.
 //!
-//! **The tiles are the save's own for as long as it runs** ([`in_force`]): a save runs on one thread, and the style writers ask for a tile by the name a cell holds, where nothing else of the
+//! **The tiles are the save's own for as long as it runs** ([`in_force()`]): a save runs on one thread, and the style writers ask for a tile by the name a cell holds, where nothing else of the
 //! options reaches. A tile is named by a hash of its bytes (64 bits, FNV-1a), so the same picture is one definition and one entry however many masters draw it, and a file saved again keeps them.
+mod in_force;
+mod tile_repeat;
 
+pub use tile_repeat::TileRepeat;
+
+pub(crate) use in_force::InForce;
 use std::cell::RefCell;
 use std::sync::Arc;
 
@@ -18,15 +23,13 @@ pub const MOST_TILES: usize = 256;
 const MOST_TILE_NAMES: usize = 2 * MOST_TILES;
 
 /// The most bytes one tile's picture may hold: a larger one is not written as a bitmap.
-pub const MOST_TILE_BYTES: usize = 4 * 1024 * 1024;
+pub(crate) const MOST_TILE_BYTES: usize = 4 * 1024 * 1024;
 
 /// The most bytes a tile's name may hold, as a cell's name may ([`diacraft_doc::MAX_NAME_BYTES`]): a master named longer has no tile, and its fill is carried.
-pub const MOST_TILE_NAME_BYTES: usize = diacraft_doc::MAX_NAME_BYTES;
+pub(crate) const MOST_TILE_NAME_BYTES: usize = diacraft_doc::MAX_NAME_BYTES;
 
 thread_local! {
     static TILES: RefCell<Vec<Tile>> = const { RefCell::new(Vec::new()) };
-}
-
 }
 
 /// The tile of a fill pattern master, drawn by the caller.
@@ -65,14 +68,15 @@ pub(crate) fn hash_of(bytes: &[u8]) -> u64 {
 }
 
 /// A length in thousandths of an inch, at least 1 and at most a million inches: `None` for one that is no number above 0.
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "the length is clamped to 1 to 1,000,000,000 thousandths of an inch, inside u32"
+)]
 fn mils(inches: f64) -> Option<u32> {
     (inches.is_finite() && inches > 0.0).then(|| (inches * 1000.0).round().clamp(1.0, 1.0e9) as u32)
 }
 
-/// While it lives, the tiles of `given` are the ones the save's style writers find ([`find`]); the ones before it come back when it ends.
-#[must_use]
-pub(crate) struct InForce {
-    before: Vec<Tile>,
 /// Puts the tiles of `given` in force for the save on this thread: at most [`MOST_TILES`] distinct pictures (the same picture under a further name is taken too), at most
 /// [`MOST_TILE_NAMES`] names in all, each with a name of at most [`MOST_TILE_NAME_BYTES`] bytes, a picture of at most [`MOST_TILE_BYTES`] bytes and a size above 0; a name given twice is the
 /// first's.
@@ -129,7 +133,5 @@ pub(crate) fn used_name(source: &str) -> Option<&str> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    /// A tile named longer than a name may be is not taken (CodeRabbit s3-05 #17): its name is not copied for as long as the save runs.
-}
+#[path = "../../../../../../unit-tests/crates/odg/src/write/splice/styles/tiles/tests.rs"]
+mod tests;

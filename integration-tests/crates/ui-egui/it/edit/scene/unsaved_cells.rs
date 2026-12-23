@@ -2,7 +2,7 @@
 //!
 //! A `PinX` of `=1+1` and no `V` is drawn at 2 inches, and the renderer says so. What a click meets (`Scene`), what a drag moves (`shape.move`), where Size & Position puts the
 //! shape and where text typed on a group goes (`IsTextEditTarget`) were read from the saved value alone, which is no value: the shape was picked, moved and shown as if it sat
-//! at the origin. The drawings are packages built in code (`tests/it/fixture.rs`): a cell is `F` and no `V`, as a file may leave it.
+//! at the origin. The drawings are packages built in code (`integration-tests/crates/ui-egui/it/files/fixture.rs`): a cell is `F` and no `V`, as a file may leave it.
 
 use diacraft_engine::Session;
 use diacraft_testkit::package::{cell, shape, shape_with};
@@ -12,8 +12,8 @@ use diacraft_ui_egui::render_worker::bundled_drawer;
 use egui::{Key, Modifiers};
 use serde_json::json;
 
-use crate::editing::{click_at, drag_with, frame_of, key, type_text};
-use crate::fixture::{self, group, page_with, placed, posed, rectangle};
+use crate::edit::text::editing::{click_at, drag_with, frame_of, key, type_text};
+use crate::files::fixture::{self, group, page_with, placed, posed, rectangle};
 use crate::support::{Rest, TempDir, Window, fast_window, run_command};
 
 /// A cell that is a formula and has no saved value.

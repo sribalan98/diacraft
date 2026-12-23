@@ -1,13 +1,33 @@
+//! The model writer: an `.odg` written from the model alone, [`super::write_with`] with no original.
+//!
+//! A drawing that has no file (one made new, or read from a `.diacraft`, or from a file of the other format) is written by the splice writer run on a
+//! package made for it; [`write()`] gives the steps. The folder `model/` makes the plan, the package and its parts, and the sheets, text and objects as
+//! the splice takes them. This file holds what they share: the words of the refusals, the bounds of the kept markup a part may take ([`bounded`],
+//! [`MAX_DEPTH`]), and the roots' declarations and version ([`ensure_declarations`], [`set_version`]).
 
 mod containers;
 mod document;
 mod forms;
+pub(crate) mod kept_styles;
+pub(crate) mod last_line;
 mod layer_set;
 mod manifest;
 pub(super) mod meta;
+mod moved_shapes;
 mod objects;
 mod package;
 mod plan;
+pub(crate) mod runs_model;
+mod settings;
+pub(crate) mod shapes_as_read;
+pub(super) mod sheets;
+mod style_refs;
+pub(crate) mod text_model;
+mod write_phases;
+pub(super) mod written_styles;
+
+pub(super) use self::document::slot_pages;
+
 pub(crate) use sheets::style_group_of_cells;
 
 use std::collections::HashSet;
@@ -15,6 +35,10 @@ use std::sync::Arc;
 
 use diacraft_doc::{Document, RawAttrs, RawElement, RawNode};
 
+use super::save::made_file::{Formats, formats_in};
+use super::{Form, OriginalPackage, WriteError, WriteOptions, WriteWork, Written};
+use crate::write::elements;
+use crate::{Limits, OdgError};
 
 /// The words of a refusal of a flat document: a drawing with no file is a package.
 pub(crate) const WORDS_FLAT: &str = "a drawing that has no file yet written as a flat document (it is written as a package, .odg or .otg)";
@@ -213,6 +237,8 @@ fn made_error(e: OdgError) -> WriteError {
 
 /// **What the model writer refuses of a drawing before it writes a byte, and what a save across to a VSDX type of a drawing that holds an `.odg`'s data refuses too** (the crossing
 /// refuses what the plain visit refuses, **by this one rule, which both call**, so that the two cannot drift again): **a picture the drawing shows whose bytes are in no format the `.odg` reader
+/// holds** (PNG, JPEG, GIF, BMP, EMF, WMF, SVG and WebP, by their first bytes: `super::elements::picture::media_type_of`; TIFF and bytes of no kind are none), on a page, in a group or not. A save of such a drawing as an `.odg` writes every picture as a new
+/// one and refuses it (`super::elements::picture::WORDS_NOT_DRAWN`, which `picture_text` says of the frame it is writing too). An evidence run found that the crossing finished where the plain visit refused, and
 /// lost what it could not say: a table, an embedded object (whose replacement picture LibreOffice writes in its own metafile format) or a picture of another format went through a VSDX file as a
 /// plain rectangle with its data in DiaCraft's, so the `.odg` written at the end of the trip had fewer frames, images, tables and objects, and lost the paragraphs of the tables' cells, with no word.
 /// → the words of the refusal, `None` when the drawing holds no such picture. The walk is one look at each shape of each page, with a stack of its own for the members of groups (no recursion).
@@ -224,6 +250,10 @@ pub fn model_refusal(doc: &Document) -> Option<&'static str> {
                 stack.push(&shape.children);
                 continue;
             }
+            let undrawn = super::elements::shapes::is_new_picture(shape)
+                && shape.foreign.as_ref().and_then(|f| f.picture.as_ref()).is_some_and(|media| elements::picture::media_type_of(media).is_none());
+            if undrawn {
+                return Some(super::elements::picture::WORDS_NOT_DRAWN);
             }
         }
     }
@@ -241,26 +271,66 @@ pub fn without_carried_objects(doc: &Document) -> Result<Option<Document>, Write
     objects::without_carried(doc, &mut WriteWork::default())
 }
 
+/// Writes the drawing `doc` from the model alone: **the splice writer run on a package made for the occasion**, in three steps.
+///
+/// 1. **The plan** ([`plan::of`]): what the model asks of the package, and what it cannot say. The first page that is not a background gives the size
+///    the package is made for, the kind (a drawing or a template) is the one asked for or the model's own, and the parts the model holds are put in
+///    order. What an `.odg` cannot say rides in DiaCraft's own folder and document file, and what is still refused is refused in words ([`plan`]).
+/// 2. **The package** ([`package::build`]): [`crate::package::base::parts`] gives `content.xml` and `styles.xml` of one page and the layers;
+///    `meta.xml` ([`meta`]), `settings.xml` and the manifest ([`manifest`]) are written from what the model holds in their place; the model's own
+///    package entries (`Basic/`, `Scripts/`, the folders of embedded objects and their replacement pictures, `Configurations2/`, embedded fonts,
+///    signatures, `manifest.rdf`, the thumbnail, any other) are put in as they are, each with its row. This is the package at document and package
+///    level: what a splice would call the file as it was read.
+/// 3. **The splice**: the package is read, as a file the drawing was opened from is, and [`super::write_counted`]'s splice is given it as the
+///    original. Every page of the model but the one the package was made for is a new page, every shape a new shape, and what the model holds of the
+///    document that the package lacks is DiaCraft's document file's, as for any save. A shape the splice writer cannot write as a new one is refused
+///    in its words, and [`SaveNote::NewShapeUnwritten`](crate::SaveNote::NewShapeUnwritten) says what a new shape held that was not written; a
+///    shape's text is written from the model by [`text_model`].
+///
+/// **Content stamp** ([`WriteOptions::content_unchanged`](crate::WriteOptions::content_unchanged)): with it, `meta.xml`'s generator and
+/// the thumbnail are written as the model holds them (the splice writes neither); without it, the generator is DiaCraft's and the thumbnail is the
+/// one passed, as an edited save writes them. A package with a signature gets the stale-signature note every time: the parts a signature covers
+/// always differ after a trip (§4.4).
+///
+/// **Determinism** (§1.6): the same model and options give the same bytes. Nothing here reads a clock or iterates a hash; the entries are in one
+/// order, and [`diacraft_container`]'s writer writes a fixed time.
+///
+/// **Cost and memory.** A part's bytes are the model's (`Arc`), and the package made holds them once more, the read of it a third time, and the
+/// package the splice makes a fourth: the plan refuses a model whose parts would pass [`Limits::max_write_memory`] that way before anything is made
+/// (from the lengths the parts state), in the splice's own words ([`WriteError::Limit`], "bytes of memory a save holds"), and every buffer the
+/// package takes is made by `try_reserve` ([`diacraft_container::zip::ArchiveWriter`]).
 pub(super) fn write(doc: &Document, options: &WriteOptions, work: &mut WriteWork) -> Result<Written, WriteError> {
-    // The pages in the order a file reads them, the background pages after the others, which the index this save gives is in.
-    let doc = ordered.as_ref().unwrap_or(doc);
+    // The pages in the order a file reads them, the background pages after the others, which the index this save gives is in, and a root style sheet.
+    let formed = crate::write::changes::file_form::file_form(doc);
+    let doc = formed.as_ref().unwrap_or(doc);
     // The drawing as the caller gave it: what the index this save gives holds as the pages saved (`ShapeIndex::hold_pages_of`), whatever copy of it the splice below is handed.
     let given = doc;
     let limits: &Limits = &options.limits;
+    let settled = write_phases::prepare_save(doc, options, work)?;
+    let doc = settled.as_ref().unwrap_or(doc);
+    let write_phases::CarriedDocs { carried, stripped } = write_phases::carry_and_strip(doc, work)?;
+    let doc = stripped.as_ref().or_else(|| carried.as_ref().map(|c| &c.doc)).unwrap_or(doc);
+    let (plan, built) = write_phases::plan_and_build(doc, options, work)?;
+    let base = built.bytes;
+    let mut index = write_phases::read_package(&base, limits)?;
+    write_phases::set_package_page(&mut index, doc, &plan);
+    let original = OriginalPackage { bytes: &base, index: &index };
+    let write_phases::Splice { model, stamped, splice, first_work, spliced } = write_phases::splice_model(doc, &plan, options, &original, work)?;
+    let mut spliced = spliced;
+    write_phases::stamp_carried_texts(&mut spliced, &model, limits, &splice, first_work, work, &original);
     work.formats = std::collections::HashMap::new();
     work.keep_meta = false;
     work.model_path = false;
+    let written = spliced?;
+    drop(base);
+    write_phases::finish_written(written, given, doc, built.left, plan.signed, stamped, work)
 }
 
 /// The fingerprint of the formatting of the text of each shape of the package `bytes` that carries its text, or the rows of it, in DiaCraft's data, as a read of it gives (`fingerprint::format_fp`),
 /// by the place of the shape's page in `model` and the shape's `ID`. `None` when the package is too large to read beside what a save holds, or does not read (the save keeps the file it has). The read
 /// is charged to the bytes the save may scan before it starts, and it is not started when the files it inflates beside its parts are past the memory it may hold.
-pub(super) fn formats_of(
-    bytes: &[u8],
-    model: &Document,
-    limits: &Limits,
-    work: &mut WriteWork,
-) -> Option<std::collections::HashMap<(usize, u32), crate::ext::fingerprint::Fp>> {
+pub(super) fn formats_of(bytes: &[u8], model: &Document, limits: &Limits, work: &mut WriteWork) -> Option<Formats> {
+    if crate::fault::refuse_next_formats() {
         return None;
     }
     // The read holds the file's model beside the save's: the figure the plan's gate holds a package to.
@@ -273,19 +343,14 @@ pub(super) fn formats_of(
         return None;
     }
     work.format_reads = work.format_reads.saturating_add(1);
+    // The checks of the pass that made the file had it read already.
+    if let Some(known) = work.formats_read.take() {
+        return Some(known);
+    }
     let (result, report) = crate::read::read_partial(bytes, limits);
     work.reread_inflated = work.reread_inflated.saturating_add(report.work.package.inflated);
     result.ok()?;
-    let mut out = std::collections::HashMap::new();
-    for at in 0..report.index.pages() {
-        let page = report.index.page(at)?;
-        let Some(id) = page.page_id() else { continue };
-        let Some(place) = model.pages.iter().position(|p| p.id == id) else { continue };
-        for (shape, fp) in page.formats() {
-            out.insert((place, shape), fp);
-        }
-    }
-    Some(out)
+    formats_in(&report.index, model)
 }
 
 /// The model with what the document file and the `DiaCraft/` entries carry of the VSDX data taken out of the document, its pages and its styles: the elements and attributes no ODF
@@ -368,3 +433,9 @@ pub(crate) fn repeated<'a>(names: impl Iterator<Item = &'a str>) -> bool {
 }
 
 #[cfg(test)]
+#[path = "../../../../unit-tests/crates/odg/src/write/model/tests.rs"]
+mod tests;
+
+#[cfg(kani)]
+#[path = "../../../../kani-tests/crates/odg/src/write/model/kani_proofs.rs"]
+mod kani_proofs;

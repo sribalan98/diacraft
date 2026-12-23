@@ -1,3 +1,7 @@
+//! A paste asked for: where it goes.
+
+use serde_json::{Value, json};
+
 /// A paste asked for: where it goes.
 #[derive(Clone, Copy)]
 pub(crate) struct Ask {
@@ -16,4 +20,3 @@ impl Ask {
         params
     }
 }
-

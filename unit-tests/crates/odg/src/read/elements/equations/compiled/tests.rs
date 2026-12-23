@@ -1,3 +1,6 @@
+use super::super::*;
+use super::*;
+use crate::read::elements::equations::tests::*;
 
 #[test]
 fn a_chain_is_visited_once_each_with_no_recursion() {
@@ -52,6 +55,8 @@ fn a_compiled_formula_holds_its_operations_names_and_translation() {
 }
 
 /// Many back-edges into the first equation of a long chain, and a few cycles that overlap it: the walk's steps are linear in the
+/// equations and the dependencies they name, and every equation of the one big cycle is `#REF!` (marking the
+/// stack from the target of each back-edge down would be quadratic).
 #[test]
 fn many_back_edges_into_a_long_chain_cost_steps_linear_in_the_dependencies() {
     let env = env();
@@ -82,4 +87,3 @@ fn many_back_edges_into_a_long_chain_cost_steps_linear_in_the_dependencies() {
     assert_eq!(work.equations, (n + 3) as u64);
     assert!(work.steps <= 4 * (compiled.len() as u64 + edges), "{} steps for {} equations and {edges} dependencies", work.steps, compiled.len());
 }
-

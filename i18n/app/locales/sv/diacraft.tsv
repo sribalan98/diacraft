@@ -4,6 +4,7 @@
 # style note (docs/translating.md). No other program's translation, no translation memory and no translation service was used.
 # The 19 main labels (the tabs and the controls at the ends of the tab row) were contributed in public pull requests; see ATTRIBUTION.md.
 # A row is: context, the English text, the translation, separated by tabs. A label with no row shows in English.
+	(and {n} more)	(och {n} till)
 	A text longer than a million characters was checked up to its first million.	En text som är längre än en miljon tecken kontrollerades fram till den första miljonen.
 	Accessibility	Tillgänglighet
 	Add	Lägg till
@@ -62,7 +63,7 @@
 	Equal gaps down	Lika mellanrum lodrätt
 	Flag repeated words	Markera upprepade ord
 	General	Allmänt
-	Grammar checking comes in DiaCraft 0.3.1.	Grammatikkontroll kommer i DiaCraft 0.3.1.
+	Grammar checking is planned for a later release.	Grammatikkontroll är planerad till en senare version.
 	Hide spelling errors	Dölj stavfel
 	Horizontal	Vågrätt
 	Horizontal distribution	Vågrät fördelning
@@ -109,6 +110,7 @@
 	Spelling...	Stavning...
 	Suggest from main dictionary only	Föreslå bara från huvudordlistan
 	Suggestions	Förslag
+	The drawing changed, so nothing was saved, exported or put in.	Ritningen har bytts ut, så inget sparades, exporterades eller infogades.
 	The file chooser closed.	Filväljaren stängdes.
 	The spelling check is complete.	Stavningskontrollen är klar.
 	Top	Upptill

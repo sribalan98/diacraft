@@ -1,9 +1,25 @@
+use super::*;
+use diacraft_doc::{Shape, ShapeList};
+use serde_json::json;
+
+const TABLE: &str = include_str!("tests.tsv");
+
+fn rows(case: &str, count: usize) -> Vec<diacraft_testkit_base::tsv::Row> {
+    let rows: Vec<_> = diacraft_testkit_base::tsv::rows(TABLE).into_iter().filter(|row| row.get("case") == case).collect();
+    assert_eq!(rows.len(), count, "{case}");
+    rows
+}
 
 #[test]
 fn a_formula_names_another_shape_by_sheet_dot_and_an_id_that_is_not_its_own() {
+    for row in rows("names_another_shape", 15) {
+        let (formula, own, names) = (row.get("formula"), u32::try_from(row.i64("own")).unwrap(), row.bool("names"));
         assert_eq!(names_another_shape(formula, own), names, "{formula} on shape {own}");
     }
 }
+
+/// A session with `n` rectangles dropped on the first page: each an instance of the master the drop adds.
+#[expect(clippy::cast_precision_loss, reason = "the test's shapes are at small whole positions, exact in f64")]
 fn session_with(n: usize) -> crate::Session {
     let mut s = crate::Session::new();
     s.execute("file.new", &json!({})).unwrap();
@@ -215,6 +231,8 @@ fn a_parsed_formula_reads_another_shape_by_id_by_name_and_through_any_operand_or
         let expr = parsed.ast.as_ref().unwrap_or_else(|e| panic!("{formula} does not parse: {e:?}"));
         reads_another_shape(expr, Own { id: own, name })
     };
+    for row in rows("parsed_formula", 30) {
+        let (formula, own, name, another) = (row.get("formula"), u32::try_from(row.i64("own")).unwrap(), row.option("name"), row.bool("another"));
         assert_eq!(reads(formula, own, name), another, "{formula} in shape {own} {name:?}");
     }
     // A formula that does not parse is scanned as text for `Sheet.<ID>`, as before.

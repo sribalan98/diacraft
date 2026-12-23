@@ -1,39 +1,28 @@
-//! **A style sheet's markup of an earlier ODF version, in the form ODF 1.4 takes** (R3 of the full gate on `9d0daec0`).
+//! A style sheet's markup of an earlier ODF version, in the form ODF 1.4 takes (`docs/diacraft-format.md` 3.15).
 //!
-//! The model writer labels every part it writes 1.4 (a package that states two versions is one LibreOffice refuses to load), and it writes the style sheets an
-//! `.odg` reader made natively, with what their properties hold that no cell reads and the children they kept. A file labelled 1.0 or 1.1 may hold there what those versions' schemas
-//! take (they accept any attribute and child of a properties element) and the 1.4 schema refuses. Each such form is written in its 1.4 form, and **the source's form rides in DiaCraft's
-//! document file** (the style's entry, `older` children: `ext::docfile`), so that a DiaCraft read gives the style back as it was read:
+//! The model writer labels every part 1.4, and a style sheet read from a file of ODF 1.0 or 1.1 may hold what the 1.4 schema refuses. Each such form
+//! is written as 1.4 takes it ([`of`], [`form_14`]); the source's form rides in the style's entry of the document file (`older` children) or in a
+//! `diacraft:older-` attribute on the same element ([`carrier_on_properties`], [`listed`]). A read gives it back, a carried value only while the
+//! attribute beside it is the one the writer wrote ([`carried_still`]).
 //!
-//! * `text:enable-numbering` on a style's paragraph properties (no attribute of 1.4) is left out;
-//! * a `text:list-style` with no `style:name` (which 1.4 asks for) is given one, `DiaCraft_20_list_20_<n>`, the least `n` from 1 that no list style of the style holds;
-//! * a negative `text:min-label-width` on a list level's properties (a non-negative length in 1.4) is written as 0 in the same unit.
-//!
-//! **Two forms ride in an attribute of DiaCraft's own on the same properties element**, the way `text:enable-numbering` of an automatic style a
-//! paragraph names does (`write/text/model.rs`), because a style that holds them is not one the document file carries an entry for (a style no shape or paragraph names is kept whole, and
-//! written whole):
-//!
-//! * **`text:enable-numbering` on the paragraph properties of a style kept whole** moves to `diacraft:older-enable-numbering` ([`carrier_on_properties`]), and any other attribute of the standard's
-//!   namespaces that the schemas have no place for on the properties is left out and counted ([`refused_on_properties`]);
-//! * **a weight, a slant or a variant that 1.4 lists no such value for** (`fo:font-weight="250"`: 1.4 takes `normal`, `bold` and 100 to 900 in steps of 100; the complex script's two, the slant
-//!   and the small caps are the same kind) is written as the value 1.4 takes nearest ([`form_14`]) and the value it had rides in `diacraft:older-<attribute>` ([`listed`]). A read gives the
-//!   value back **only while the attribute beside it is still the one the writer would have written for it**, so a weight another program changed is the program's.
-//!
-//! (A zero `fo:font-size` is a cell's, `Size`: the writer writes the least size it takes, `write::runs::LEAST_FONT_SIZE`, and the cells ride.)
-//!
-//! **What it costs** (the security scan of round 2, three findings). The writer works out each style's form once a save, before it writes ([`prepare`]): a walk of the style's kept children
-//! that finds what is to be done, and a walk that makes them anew when something is, each charged to the save's steps before it is made, with a set of the list styles' names that each name
-//! given is looked up in. A style of more than [`MOST_RECORDS`] records (list styles named, widths brought to 0, properties left out) is refused in words. The reader takes an item for each
-//! record before it keeps it, keeps at most [`MOST_RECORDS`] for a style, keeps only a property that ODF 1.4 refuses and the first record of a key ([`Index`]), and puts the source's form back
-//! by maps in one walk that it charges before it makes it, and makes none when no list style of the style is one a record names. The walks go one call a level deep, as the reader's trees of
-//! kept markup are written (`passthrough::to_tree`): the reader bounds their depth.
+//! **What it costs.** [`prepare`] works out each style's form once a save, each walk charged before it is made, and a style of more than
+//! [`MOST_RECORDS`] records is refused in words; the reader keeps at most that many and puts the source's form back in one charged walk
+//! ([`restore`]).
 
-use std::collections::{HashMap, HashSet};
+mod index;
+mod namer;
+mod older;
+
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use diacraft_doc::{Document, OdfStyle, Passthrough, Placed, RawAttrs, RawElement, RawNode};
 
+use crate::ns::{DC, FO as FO_URI, STYLE as STYLE_URI, TEXT as TEXT_URI};
 use crate::write::{WriteError, WriteWork};
+pub(crate) use index::Index;
+use namer::Namer;
+pub(crate) use older::Older;
 
 /// The unmapped properties ODF 1.4 has no place for, by the local name of the properties element and the attribute's qualified name as the reader keys them (`<element>/<attribute>`).
 const NOT_IN_1_4: [(&str, &str); 1] = [("paragraph-properties", "text:enable-numbering")];
@@ -49,9 +38,6 @@ const TAKEN_ON_PROPERTIES: [(&str, &str, &str); 5] = [
     ("text-properties", TEXT_URI, "display"),
 ];
 
-/// The namespace of the standard's text vocabulary.
-const TEXT_URI: &str = "urn:oasis:names:tc:opendocument:xmlns:text:1.0";
-
 /// The attributes of an earlier version that no later version has a place for on a properties element of an **automatic** text or paragraph style, and the attribute of DiaCraft's own that
 /// each rides in on the same element, so that a read of the file gives it back: the element's local name, the namespace and local name of the attribute, the DiaCraft attribute's local
 /// name and the qualified name the read gives back (`text` is the prefix the standard's text namespace has in every file this writer makes). (A common style's are the document file's:
@@ -59,12 +45,9 @@ const TEXT_URI: &str = "urn:oasis:names:tc:opendocument:xmlns:text:1.0";
 const CARRIED_ON_PROPERTIES: [(&str, &str, &str, &str, &str); 1] =
     [("paragraph-properties", TEXT_URI, "enable-numbering", "older-enable-numbering", "text:enable-numbering")];
 
-/// The namespace of the standard's `fo` vocabulary, and the pre-standard W3C one the reader takes for it.
-const FO_URI: &str = "urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0";
+/// The pre-standard W3C `fo` namespace the reader takes for the standard's.
 const FO_URI_W3C: &str = "http://www.w3.org/1999/XSL/Format";
 
-/// The namespace of the standard's `style` vocabulary.
-const STYLE_URI: &str = "urn:oasis:names:tc:opendocument:xmlns:style:1.0";
 /// The five attributes of the group `Style` that a style's text properties may spell in a form 1.4 lists no value for (the schemas of 1.0 and 1.1 take any text there): the vocabulary, the
 /// local name, what 1.4 lists, and the local name of the attribute of DiaCraft's own that the value it had rides in on the same element.
 const LISTED: [(Space, &str, Listed, &str); 5] = [
@@ -74,6 +57,7 @@ const LISTED: [(Space, &str, Listed, &str); 5] = [
     (Space::Style, "font-weight-complex", Listed::Weight, "older-font-weight-complex"),
     (Space::Style, "font-style-complex", Listed::Slant, "older-font-style-complex"),
 ];
+
 /// The weights ODF 1.4 lists, lightest first, and their values as numbers.
 const WEIGHTS: [(&str, f64); 9] =
     [("100", 100.0), ("200", 200.0), ("300", 300.0), ("400", 400.0), ("500", 500.0), ("600", 600.0), ("700", 700.0), ("800", 800.0), ("900", 900.0)];
@@ -86,7 +70,6 @@ pub(crate) const MOST_RECORDS: usize = 4_096;
 
 /// The words of the refusal of a style of more than [`MOST_RECORDS`] records.
 const WORDS_TOO_MANY: &str = "a style sheet with more than 4,096 list styles with no name, label widths below 0 or properties of an earlier ODF version (ODF 1.4 takes none of them, and DiaCraft carries each)";
-
 
 /// Which of the two vocabularies a style's text properties take an attribute of the group `Style` from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -131,7 +114,6 @@ pub(crate) fn space_of(uri: &str) -> Option<Space> {
         _ => None,
     }
 }
-
 
 /// What the attribute `local` of `space` on a style's **text properties** lists, and the local name of the attribute of DiaCraft's own its exact value rides in: `None` for any other attribute.
 pub(crate) fn listed(space: Space, local: &str) -> Option<(Listed, &'static str)> {
@@ -214,7 +196,7 @@ pub(crate) fn is_standards_namespace(uri: &str) -> bool {
             "http://www.w3.org/1999/XSL/Format"
                 | "http://www.w3.org/2000/svg"
                 | "http://www.w3.org/1999/xlink"
-                | "http://purl.org/dc/elements/1.1/"
+                | DC
                 | "http://www.w3.org/1998/Math/MathML"
         )
 }
@@ -311,15 +293,8 @@ pub(crate) fn of(odf: &OdfStyle, work: &mut WriteWork) -> Result<Form14, WriteEr
     Ok(Form14 { name: odf.name.clone(), kept, older })
 }
 
-/// The names a style's list styles hold, and the next number to try for one given.
-struct Namer<'a> {
-    taken: &'a mut HashSet<String>,
-    next: u64,
-}
-
-impl Namer<'_> {
-    fn give(&mut self) -> String {
-/// One node in 1.4's form. `list` is the name of the list style it is in and `level` the level of the list level it is in (as written), for a label width brought to 0.
+/// One node in 1.4's form. `list` is the name of the list style it is in and `level` the level of the list level it is in (as written), for a label
+/// width brought to 0. The walk goes one call a level deep, as the reader's trees of kept markup are written: the reader bounds their depth.
 fn node_14(node: &RawNode, namer: &mut Namer<'_>, older: &mut Older, list: Option<&str>, level: Option<&str>) -> RawNode {
     let RawNode::Element(el) = node else { return node.clone() };
     let mut attrs = el.attrs.clone();
@@ -354,7 +329,7 @@ fn node_14(node: &RawNode, namer: &mut Namer<'_>, older: &mut Older, list: Optio
 
 /// The forms of the style sheets of `doc` for a save, by their places (`None`: in 1.4's form already, or no style of a file), worked out once before the save writes anything and kept in
 /// `work` (`WriteWork::odf14`); and whether the save writes some of the drawing in 1.4's form where it holds an earlier version's (`WriteWork::forms_1_4`: these, and a font size of 0
-/// on a style or a shape, `write::runs::LEAST_FONT_SIZE`). One walk of the shapes, a step each, until a shape is found.
+/// on a style or a shape, `write::paragraphs::runs::LEAST_FONT_SIZE`). One walk of the shapes, a step each, until a shape is found.
 pub(crate) fn prepare(doc: &Document, work: &mut WriteWork) -> Result<(), WriteError> {
     let mut forms: Vec<Option<Arc<Form14>>> = Vec::with_capacity(doc.styles.len());
     let mut any = false;
@@ -364,14 +339,14 @@ pub(crate) fn prepare(doc: &Document, work: &mut WriteWork) -> Result<(), WriteE
             Some(data) if at > 0 => Some(of(&data.odf, work)?).filter(|f| !f.older.is_empty()).map(Arc::new),
             _ => None,
         };
-        any |= form.is_some() || crate::write::runs::holds_zero_size(&style.sheet);
+        any |= form.is_some() || crate::write::paragraphs::runs::holds_zero_size(&style.sheet);
         forms.push(form);
     }
     let mut stack: Vec<&diacraft_doc::ShapeList> = doc.pages.iter().map(|page| &page.shapes).collect();
     while !any && let Some(list) = stack.pop() {
         for shape in list.iter() {
             work.charge_steps(1)?;
-            if crate::write::runs::holds_zero_size(&shape.sheet) {
+            if crate::write::paragraphs::runs::holds_zero_size(&shape.sheet) {
                 any = true;
                 break;
             }
@@ -391,12 +366,6 @@ pub(crate) fn cached(work: &WriteWork, at: usize, odf: &OdfStyle) -> Option<Arc<
     work.odf14.get(at).cloned().flatten().filter(|form| form.name == odf.name)
 }
 
-    dropped: Vec<(String, String)>,
-    keys: HashSet<String>,
-    named: HashSet<String>,
-    labels: HashMap<(String, String), String>,
-    /// The list styles a record names (by the name the file holds them by).
-    lists: HashSet<String>,
 /// The style's ODF data as a read of the file written gives it, put back in the source's form from what the document file carried (`index`): the unmapped properties left out, a list
 /// style's name taken out again, a label width given back. What no longer fits (another program renamed the list style, or changed the width) is left as the file has it. `take` is the
 /// reader's charge: the unmapped properties are counted before they are looked through and each one put back before it is kept, and the kept children's nodes before the walk that makes them
@@ -466,48 +435,5 @@ fn restore_node(node: &RawNode, index: &Index, list: Option<&str>, level: Option
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-    use super::*;
-            el(
-                "text:list-level-style-bullet",
-                &[("text:level", n)],
-                vec![el("style:list-level-properties", &[("text:min-label-width", w)], Vec::new())],
-            )
-        for (holder, local) in [
-            ("paragraph-properties", "line-number"),
-            ("paragraph-properties", "number-lines"),
-            ("paragraph-properties", "relative-tab-stop-position"),
-            ("text-properties", "condition"),
-            ("text-properties", "display"),
-        ] {
-        for (value, nearest) in [
-            ("250", "200"),
-            ("251", "300"),
-            ("249.9", "200"),
-            ("350", "300"),
-            ("550", "500"),
-            ("650", "600"),
-            ("0", "100"),
-            ("-40", "100"),
-            ("1000", "900"),
-            ("1e9", "900"),
-            // Not bold stays not bold, and bold stays bold, though the other side is nearer.
-            ("599.9", "500"),
-            ("600.1", "600"),
-            // The words and the forms of a word.
-            ("bolder", "bold"),
-            ("Bold", "bold"),
-            (" bold ", "bold"),
-            ("NORMAL", "normal"),
-            ("lighter", "normal"),
-            // What is no weight.
-            ("", "normal"),
-            ("heavy", "normal"),
-            ("NaN", "normal"),
-            ("inf", "normal"),
-            ("-inf", "normal"),
-            ("1e999", "normal"),
-        ] {
-}
+#[path = "../../../../unit-tests/crates/odg/src/ext/odf14/tests.rs"]
+mod tests;

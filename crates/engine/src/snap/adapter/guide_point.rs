@@ -120,6 +120,9 @@ impl Call<'_> {
         out.hits.sort_by_key(|h| h.axis == Some(Axis::Y));
         out.holds = holds_of(&out.hits, (out.dx, out.dy), s, self.page, query);
         out
+    }
+}
+
 /// The axes a constraint leaves free; none for a constraint that is no pair of free axes (a ray, the keeping of proportions, a turn).
 fn free_axes(constraint: cs::Constraint) -> &'static [Axis] {
     match constraint {
@@ -134,8 +137,5 @@ fn coordinate(p: &Point, axis: Axis) -> (f64, f64) {
     match axis {
         Axis::X => (p.x, p.y),
         Axis::Y => (p.y, p.x),
-    }
-}
-
     }
 }

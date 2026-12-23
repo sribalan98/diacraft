@@ -1,3 +1,7 @@
+//! What was not drawn in full: for each [`Detail`] how many times, and the first in words.
+
+use super::Detail;
+
 /// What was not drawn in full: for each [`Detail`] how many times, and the first in words. The first of them (the lowest) is the one
 /// names; the others are kept for the words.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

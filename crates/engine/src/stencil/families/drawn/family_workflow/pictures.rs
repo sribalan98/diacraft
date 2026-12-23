@@ -124,6 +124,7 @@ pub(super) fn gear_glyph(p: &mut Pen, centre: (f64, f64), r: f64, ink: Ink, hub:
 }
 
 /// Draws the subject on the pen, which sets its canvas.
+#[expect(clippy::too_many_lines, reason = "drawing table: one arm per figure")]
 pub(in crate::stencil) fn draw(art: Art, p: &mut Pen) {
     match art {
         Art::Accounting => paper::accounting(p),

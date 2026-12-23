@@ -1,8 +1,8 @@
 //! `cargo xtask i18n`: the literals a source scanner sees, the rows of the list, and the check that the ribbon's words go through the lookup.
 
-use xtask::i18n::extract::{self, Rows};
-use xtask::i18n::source::{literals, test_modules};
-use xtask::i18n::{self, lint};
+use xtask::code::i18n::extract::{self, Rows};
+use xtask::code::i18n::source::{literals, test_modules};
+use xtask::code::i18n::{self, lint};
 
 const RIBBON: &str = "crates/ui-egui/src/ribbon/example.rs";
 
@@ -48,10 +48,37 @@ fn comments_characters_raw_strings_and_test_code_are_read_as_rust_reads_them() {
     assert_eq!(found, [r#"{"op":"x"}"#, "a \"quoted\" word\n\u{2026}", "after the tests"]);
 }
 
+/// The files the test modules of `source`, the file at `crates/a/src/lib.rs`, may load, each with whether a `#[path]` names it.
+fn test_files(source: &str) -> Vec<(String, bool)> {
+    test_modules("crates/a/src/lib.rs", source).into_iter().map(|module| (module.file, module.by_path)).collect()
+}
+
+fn files(list: &[(&str, bool)]) -> Vec<(String, bool)> {
+    list.iter().map(|(file, by_path)| ((*file).to_owned(), *by_path)).collect()
+}
+
+/// A `#[path]` line between `#[cfg(test)]` and `mod`, before it, or with another attribute between, names the file that is test code.
+#[test]
+fn a_module_behind_cfg_test_with_a_path_names_that_file() {
+    let tests = files(&[("unit-tests/crates/a/src/lib/tests.rs", true)]);
+    let path = "#[path = \"../../../unit-tests/crates/a/src/lib/tests.rs\"]";
+    assert_eq!(test_files(&format!("#[cfg(test)]\n{path}\nmod tests;\n")), tests);
+    assert_eq!(test_files(&format!("{path}\n#[cfg(test)]\nmod tests;\n")), tests);
+    assert_eq!(test_files(&format!("#[cfg(test)]\n#[allow(dead_code)]\n{path}\npub(crate) mod tests;\n")), tests);
+    assert_eq!(test_files("#[cfg(kani)]\n#[path = \"lib_checks.rs\"]\nmod checks;\n"), files(&[("crates/a/src/lib_checks.rs", true)]));
+    assert_eq!(test_files("#[path = \"other.rs\"]\nmod plain;\n"), files(&[]), "a module with no cfg is not test code");
+}
+
 #[test]
 fn a_module_behind_cfg_test_or_kani_is_test_code() {
     let text = "mod a; #[cfg(test)] mod spec_rows; #[cfg(kani)] pub(crate) mod proofs; #[cfg(test)] mod inline { fn f() {} } #[cfg(unix)] mod b;";
-    assert_eq!(test_modules(text), ["spec_rows", "proofs"]);
+    let found = files(&[
+        ("crates/a/src/spec_rows.rs", false),
+        ("crates/a/src/spec_rows/mod.rs", false),
+        ("crates/a/src/proofs.rs", false),
+        ("crates/a/src/proofs/mod.rs", false),
+    ]);
+    assert_eq!(test_files(text), found);
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).parent().expect("xtask sits in the workspace");
     let read = i18n::read_sources(root).unwrap();
     let held = |name: &str| read.iter().any(|(path, _)| path.ends_with(name));
@@ -129,4 +156,31 @@ fn the_tree_passes() {
     for row in ["ribbon\tHome\t", "ribbon\tPaste\t", "ribbon\tClipboard\t", "ribbon\tDisplay language\t"] {
         assert!(list.lines().any(|line| line.starts_with(row)), "the list holds `{row}`");
     }
+}
+
+/// The ribbon's files are named by their paths: a file that moves or is renamed fails here, and is not silently read as a file outside the ribbon.
+#[test]
+fn every_named_ribbon_file_is_in_the_tree_and_its_neighbours_in_the_ribbon_folder_are_no_part_of_it() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).parent().expect("xtask sits in the workspace");
+    for named in extract::RIBBON_FILES {
+        assert!(root.join(named).exists(), "{named}");
+    }
+    for outside in ["gallery_preview.rs", "mini_toolbar.rs", "mini_toolbar/finger.rs"] {
+        let path = format!("crates/ui-egui/src/ribbon/{outside}");
+        assert!(root.join(&path).is_file(), "{path}");
+        assert!(!extract::is_ribbon_file(&path), "{path}");
+    }
+    assert!(extract::is_ribbon_file("crates/ui-egui/src/ribbon/spec.rs"));
+}
+
+/// The window's sources as the list reads them: a file that `#[cfg(test)]` loads by `#[path]` is left out, and only that one.
+#[test]
+fn a_file_loaded_by_a_path_behind_cfg_test_is_not_read() {
+    let dir = crate::TempDir::new("i18n-path-module");
+    dir.write("crates/ui-egui/src/lib.rs", "mod real;\n#[cfg(test)]\n#[path = \"checks.rs\"]\nmod spec_rows;\n");
+    dir.write("crates/ui-egui/src/real.rs", "fn f() {}\n");
+    dir.write("crates/ui-egui/src/spec_rows.rs", "fn not_declared_under_that_name() {}\n");
+    dir.write("crates/ui-egui/src/checks.rs", "fn t() {}\n");
+    let read: Vec<String> = i18n::read_sources(dir.path()).unwrap().into_iter().map(|(path, _)| path).collect();
+    assert_eq!(read, ["crates/ui-egui/src/lib.rs", "crates/ui-egui/src/real.rs", "crates/ui-egui/src/spec_rows.rs"]);
 }

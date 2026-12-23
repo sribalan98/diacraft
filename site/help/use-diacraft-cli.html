@@ -76,7 +76,7 @@
           <ul>
             <li><strong>Windows:</strong> the installer puts <code>diacraft-cli</code> on your PATH. In the zip it is <code>diacraft-cli.exe</code>, beside <code>diacraft.exe</code>.</li>
             <li><strong>Linux:</strong> the <code>.deb</code> and <code>.rpm</code> packages install it for every user. In the tarball it is beside <code>diacraft</code>, and the AppImage runs it with <code>--cli</code>.</li>
-            <li><strong>A Mac:</strong> it is in the download beside the app. Copy it to <code>/usr/local/bin</code> to run it from any terminal.</li>
+            <li><strong>A Mac:</strong> it is in the download beside the app. Copy it to <code>/usr/local/bin</code> to run it from any terminal. It finds the stencils and dictionaries in DiaCraft.app beside itself, in <code>/Applications</code> or in <code>~/Applications</code>. With the app in another folder, set <code>DIACRAFT_STENCILS_DIR</code> and <code>DIACRAFT_LANGUAGE_PACKS_DIR</code> to the folders <code>stencils</code> and <code>language-packs</code> in its <code>Contents/Resources</code>.</li>
           </ul>
           <p>The browser version has no command line.</p>
           <p>Run <code>diacraft-cli --help</code> for the whole list of commands and options, and <code>diacraft-cli --version</code> for the version.</p>

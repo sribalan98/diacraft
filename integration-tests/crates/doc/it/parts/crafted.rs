@@ -1,4 +1,4 @@
-//! Crafted small files that a review found to hang the model or to eat memory through plain edits, each built to the shape that did it
+//! Crafted small files that would hang a model with no bounds, or eat its memory, through plain edits, each built to the shape that does it
 //! and run under a hang guard (a minute: tests have raced under load before, and no cost is held to a time; the work each does when it is
 //! right is a second or two at most at load 50). A fuzz of random documents does not build these.
 //!
@@ -51,7 +51,7 @@ fn with_cell(shape: &mut Shape, name: &str, cell: Cell) {
     Arc::make_mut(&mut shape.sheet).cells.insert(CellName::new(name), cell);
 }
 
-// ---- finding 1: `Sheet.N` in every member of a big instance --------------------------------------------------------------------
+// ---- `Sheet.N` in every member of a big instance --------------------------------------------------------------------
 
 /// A master (ID 1) holding one group (ID 1) of `n` children, IDs 2 to n+1, each with a `PinX` that names the group; and a page with an
 /// instance of it that lists only every second child as a member (the others were omitted, which allows). The member for child `c`
@@ -89,7 +89,7 @@ fn instance_with_half_the_members(n: u32) -> Document {
 
 #[test]
 fn a_sheet_n_for_every_member_of_a_big_instance_is_linear_and_not_quadratic() {
-    // The review's file: 1,000,000 members is 32 MB of XML and 75 KB deflated. Here 80,000 members, and a `Sheet.N` read for each, and for
+    // The file: 1,000,000 members is 32 MB of XML and 75 KB deflated. Here 80,000 members, and a `Sheet.N` read for each, and for
     // the master shapes nothing stands for (the omitted ones), which is the worst case of a scan.
     let n = 160_000;
     let doc = instance_with_half_the_members(n);
@@ -171,9 +171,9 @@ fn read_the_deepest(doc: &Document, resolver: &Resolver<'_>, chains: u32, length
 
 #[test]
 fn the_paths_of_a_deep_master_are_not_kept_one_for_each_shape() {
-    // The review: a million shapes 200 levels deep is within the caps, the first member read added 858 MB (a path of up to 200 numbers for
-    // each shape), and the map of an instance's members held the same again. A few such masters would abort the browser build. The maps
-    // keep each shape's parent and position, and a path is built when a name is asked for.
+    // A million shapes 200 levels deep is within the caps. With a path of up to 200 numbers kept for each shape the first member read added 858 MB,
+    // and the map of an instance's members held the same again: a few such masters would abort the browser build. The maps keep each shape's parent
+    // and position, and a path is built when a name is asked for.
     let (chains, length) = (500, 199);
     let doc = deep_master(chains, length);
     let shapes = 2 * (1 + u64::from(chains) * u64::from(length));
@@ -196,7 +196,7 @@ fn resident_kb() -> Option<u64> {
 }
 
 #[test]
-#[ignore = "measures the memory of the review's file (a million shapes, 200 levels): run it alone, `-- --ignored --nocapture --test-threads=1`"]
+#[ignore = "measures the memory of a million shapes, 200 levels deep: run it alone, `-- --ignored --nocapture --test-threads=1`"]
 fn a_million_shapes_two_hundred_levels_deep_measured() {
     // 5,025 chains of 199 nested shapes, 1,000,000 in the master and 1,000,000 members of its instance. Other tests' memory would show in
     // this process's, so this one is for reading by hand, not for a bound.
@@ -255,7 +255,7 @@ fn a_master_of_many_deleted_shapes_is_scanned_once_for_its_one_live_shape() {
     assert_eq!(resolver.stats().single_scans, 1, "{:?}", resolver.stats());
 }
 
-// ---- finding 2: the flag of every style on a chain ------------------------------------------------------------------------------
+// ---- the flag of every style on a chain ------------------------------------------------------------------------------
 
 /// 63 styles linked in each family, the root (which holds the flags) the 64th step, and a shape linked to the first, in a document where the
 /// cell asked for is held nowhere, so that every read walks the whole chain.
@@ -312,9 +312,9 @@ fn rows_in_the_last_style(rows: u32, extra: u32) -> Document {
 
 #[test]
 fn the_rows_of_a_big_section_held_in_the_last_style_of_a_long_chain_end() {
-    // 16,384 rows of 17 cells under the text style chain: the review measured about ten seconds for each such shape. The cells are in the
-    // last style, not on the shape, so each read walks the chain and asks each style for its flag: with the flags asked again for each
-    // read this took 18 s, and 117 ms when the cells were held on the shape (where no read walked anything).
+    // 16,384 rows of 17 cells under the text style chain. The cells are in the last style, not on the shape, so each read walks the chain and asks
+    // each style for its flag: with the flags asked again for each read this took 18 s, and 117 ms when the cells were held on the shape (where no
+    // read walked anything).
     let doc = rows_in_the_last_style(16_384, 0);
     let resolver = Resolver::new(&doc);
     let start = Instant::now();
@@ -329,8 +329,8 @@ fn the_rows_of_a_big_section_held_in_the_last_style_of_a_long_chain_end() {
 
 #[test]
 fn sections_that_no_cell_is_in_do_not_make_a_read_through_the_chain_cost_more() {
-    // The review: a row read through 63 styles with 1,023 sections each took 53 µs against 2.1 µs without them, since each step scanned
-    // the sections. Each sheet with many sections is indexed once; a read finds its section by name in the index.
+    // With the sections scanned at each step, a row read through 63 styles with 1,023 sections each took 53 µs, against 2.1 µs without them. Each
+    // sheet with many sections is indexed once; a read finds its section by name in the index.
     let reads = 20_000_u32;
     // Counted, not timed: the sections a scan looked at (`diacraft_doc::work`) and the indexes built.
     let cost = |extra: u32| {
@@ -358,7 +358,7 @@ fn sections_that_no_cell_is_in_do_not_make_a_read_through_the_chain_cost_more() 
 
 #[test]
 fn the_rows_under_a_long_chain_of_styles_that_each_hold_many_sections_end() {
-    // The review: effective rows of 16,384 x 17 cells from the last style took 15.5 s with 1,023 sections in each style.
+    // With the sections scanned at each step, effective rows of 16,384 x 17 cells from the last style took 15.5 s with 1,023 sections in each style.
     let doc = rows_in_the_last_style(16_384, 1_023);
     let resolver = Resolver::new(&doc);
     let start = Instant::now();
@@ -371,8 +371,8 @@ fn the_rows_under_a_long_chain_of_styles_that_each_hold_many_sections_end() {
 
 #[test]
 fn the_section_names_of_a_shape_whose_chains_hold_a_thousand_sections_each_are_listed_in_time() {
-    // The review: 189 styles (63 in each of the three families) with 1,023 sections each, every name its own: 46.7 s for one shape, since
-    // each name was looked for by a scan of the names so far and then of every section of every style.
+    // 189 styles (63 in each of the three families) with 1,023 sections each, every name its own: 46.7 s for one shape when each name is looked for
+    // by a scan of the names so far and then of every section of every style.
     let mut b = DocBuilder::new();
     for family in 0..3_u32 {
         for step in 1..=63_u32 {
@@ -399,7 +399,7 @@ fn the_section_names_of_a_shape_whose_chains_hold_a_thousand_sections_each_are_l
     assert!(names.is_empty(), "every one of those sections is deleted, and of a name no class lists: nothing is effective");
 }
 
-// ---- findings 3 and 4: plain edits and their copies -----------------------------------------------------------------------------
+// ---- plain edits and their copies -----------------------------------------------------------------------------
 
 fn connect(i: u32) -> Connect {
     Connect { from_sheet: i, to_sheet: i + 1, from_part: Some(9), to_part: Some(100), ..Connect::default() }
@@ -432,7 +432,7 @@ fn small_document() -> Document {
 
 #[test]
 fn ten_thousand_connects_do_not_make_an_edit_copy_them() {
-    // The review: a write on a page with 10,000 connects went from 2.2 µs to 180 µs and 625 KB a step.
+    // With the list of connects copied whole, a write on a page with 10,000 of them took 180 µs, not 2.2 µs, and 625 KB a step.
     let mut plain = small_document();
     let mut heavy = small_document();
     let page = Arc::make_mut(heavy.pages.get_mut(0).unwrap());
@@ -450,7 +450,7 @@ fn set_connects(page: &mut Page, n: u32) {
 
 #[test]
 fn sixty_five_thousand_styles_do_not_make_an_edit_copy_them() {
-    // The review: 1,000,000 styles, 47 KB deflated, and a clone of 19 ms and 7.8 MB for each undo step. At the cap, 65,536.
+    // 1,000,000 styles are 47 KB deflated, and a copy of their list took 19 ms and 7.8 MB for each undo step. Here the cap, 65,536.
     let mut plain = small_document();
     let mut heavy = small_document();
     fill_styles(&mut heavy, 65_536);
@@ -505,10 +505,9 @@ fn chain_of_a_hundred() -> Document {
 
 #[test]
 fn what_a_style_chain_past_the_cap_reads_does_not_depend_on_which_shape_was_asked_first() {
-    // The review: on a chain of 100 a flag walk ran out of steps at the 64th style and kept "no flag" for every style it had passed, among them
-    // the 40th, whose own 64 steps reach the flag on the 100th. So the 40th read as taking part or not by who asked before. A walk that runs
-    // out keeps its answer for its first style only, and a style takes the answer of one further down only if that one's flag is within
-    // its own reach.
+    // On a chain of 100 a flag walk runs out of steps at the 64th style. If it kept "no flag" for every style it passed, among them the 40th, whose
+    // own 64 steps reach the flag on the 100th, the 40th would read as taking part or not by who asked before. So a walk that runs out keeps its
+    // answer for its first style only, and a style takes the answer of one further down only if that one's flag is within its own reach.
     let doc = chain_of_a_hundred();
     let weight = CellAddr::direct("LineWeight");
     let read = |resolver: &Resolver<'_>, shape: u32| resolver.resolve(&page_shape(&[shape]), &weight).unwrap().formula.source;

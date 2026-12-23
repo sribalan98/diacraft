@@ -2,7 +2,7 @@
 //! and the reader's half). The commands are called through `Session::execute`; a master as a reference file holds it
 //! is built in the test, since no file of the reference application is used.
 //!
-//! The order of the list and what a move changes are the reference's census reading of 2026-12-11: the list is the saved order of the members reversed, a move reorders the members, and no
+//! The order of the list and what a move changes: the list is the saved order of the members reversed, a move reorders the members, and no
 //! item number changes. A Color by Value item has no member and stands after the others.
 
 use std::sync::Arc;
@@ -15,6 +15,7 @@ use serde_json::{Value as Json, json};
 use super::doc;
 use crate::{blank_session, check_session, run};
 
+const TABLE: &str = include_str!("saved_form.tsv");
 
 /// The seven places across and up, in the order.
 const PLACES: [(Pin, Pin); 7] = [
@@ -30,6 +31,13 @@ const PLACES: [(Pin, Pin); 7] = [
 /// The pins of the seven places in the reference's form, for a member 1.3333 wide and 0.25 high on a top group of 1.3333 by 1: each refers only to the cells its place needs.
 /// A pin as a test writes it: a formula (none for a number) and its value.
 type Pin = (&'static str, &'static str);
+
+fn table_rows(case: &str, count: usize) -> Vec<diacraft_testkit_base::tsv::Row> {
+    let rows: Vec<_> = diacraft_testkit_base::tsv::rows(TABLE).into_iter().filter(|row| row.get("case") == case).collect();
+    assert_eq!(rows.len(), count, "{case}");
+    rows
+}
+
 // ---- reading the model ---------------------------------------------------------------------------------------------------------
 
 fn text_of(cell: &Cell) -> String {
@@ -72,24 +80,24 @@ fn number(text: Option<String>) -> f64 {
     text.expect("the cell is there").parse().expect("a number")
 }
 
-pub(super) fn named<'a>(d: &'a Document, name: &str) -> &'a Master {
+pub(crate) fn named<'a>(d: &'a Document, name: &str) -> &'a Master {
     let found: Vec<&Master> = d.masters.iter().map(|m| &**m).filter(|m| m.name_u.as_deref() == Some(name)).collect();
     assert_eq!(found.len(), 1, "one master called {name}");
     found[0]
 }
 
 /// The style masters: `MasterType` 34.
-pub(super) fn style_masters(d: &Document) -> Vec<&Master> {
+pub(crate) fn style_masters(d: &Document) -> Vec<&Master> {
     d.masters.iter().map(|m| &**m).filter(|m| m.raw.get("MasterType") == Some("34")).collect()
 }
 
 /// The one top shape of a master.
-pub(super) fn top(master: &Master) -> &Shape {
+pub(crate) fn top(master: &Master) -> &Shape {
     assert_eq!(master.shapes.len(), 1, "one top shape");
     master.shapes.get(0).expect("a top shape")
 }
 
-pub(super) fn members(master: &Master) -> Vec<&Shape> {
+pub(crate) fn members(master: &Master) -> Vec<&Shape> {
     top(master).children.iter().map(|c| &**c).collect()
 }
 
@@ -107,7 +115,7 @@ fn every(shape: &Shape) -> Vec<&Shape> {
 }
 
 /// The name of every named row of a master: of its page sheet and of every shape of it.
-pub(super) fn all_row_names(master: &Master) -> Vec<String> {
+pub(crate) fn all_row_names(master: &Master) -> Vec<String> {
     let mut out = Vec::new();
     let mut sheets: Vec<&Sheet> = vec![&master.sheet];
     for shape in master.shapes.iter() {
@@ -155,45 +163,20 @@ fn a_new_definition_is_the_references_data_graphic_master() {
     check_session(&s).unwrap();
 }
 
-pub(super) fn its_master_row_is_the_references(master: &Master) {
+pub(crate) fn its_master_row_is_the_references(master: &Master) {
     assert_eq!(master.name.as_deref(), Some("Data Graphic"));
-    for (attribute, value) in [
-        ("Hidden", "1"),
-        ("MasterType", "2"),
-        ("IconSize", "0"),
-        ("AlignName", "0"),
-        ("MatchByName", "0"),
-        ("IconUpdate", "0"),
-        ("IsCustomName", "1"),
-        ("IsCustomNameU", "1"),
-        ("Prompt", ""),
-    ] {
+    for row in table_rows("master_row", 9) {
+        let (attribute, value) = (row.get("name"), row.get("value"));
         assert_eq!(master.raw.get(attribute), Some(value), "{attribute}");
     }
     assert_eq!(master.pattern_flags, Some(0), "PatternFlags");
     assert!(master.unique_id.is_some() && master.raw.get("BaseID").is_some());
 }
 
-pub(super) fn its_page_sheet_is_the_references(master: &Master) {
+pub(crate) fn its_page_sheet_is_the_references(master: &Master) {
     // The page-sheet cells.
-    for (cell, value) in [
-        ("PageWidth", 8.5),
-        ("PageHeight", 11.0),
-        ("PageScale", 1.0),
-        ("DrawingScale", 1.0),
-        ("DrawingSizeType", 0.0),
-        ("DrawingScaleType", 0.0),
-        ("DrawingResizeType", 1.0),
-        ("InhibitSnap", 0.0),
-        ("PageLockReplace", 0.0),
-        ("PageLockDuplicate", 0.0),
-        ("UIVisibility", 0.0),
-        ("ShdwType", 0.0),
-        ("ShdwObliqueAngle", 0.0),
-        ("ShdwScaleFactor", 1.0),
-        ("ShdwOffsetX", 0.125),
-        ("ShdwOffsetY", -0.125),
-    ] {
+    for row in table_rows("page_sheet", 16) {
+        let (cell, value) = (row.get("name"), row.f64("number"));
         assert_eq!(number(cell_value(&master.sheet, cell)), value, "{cell}");
     }
     // The six User rows, in order, and no row of DiaCraft's own.
@@ -208,24 +191,13 @@ pub(super) fn its_page_sheet_is_the_references(master: &Master) {
     let layers = master.sheet.section(&SectionKey::new("Layer", None)).expect("a Layer section");
     assert_eq!(layers.rows.len(), 1);
     let layer = layers.row(&RowKey::Ix(0)).expect("row IX 0");
-    for (cell, value) in [
-        ("Name", "Data Graphic"),
-        ("NameUniv", "Data Graphic"),
-        ("Color", "255"),
-        ("ColorTrans", "0"),
-        ("Status", "0"),
-        ("Visible", "1"),
-        ("Print", "1"),
-        ("Active", "0"),
-        ("Lock", "0"),
-        ("Snap", "1"),
-        ("Glue", "1"),
-    ] {
+    for row in table_rows("layer", 11) {
+        let (cell, value) = (row.get("name"), row.get("value"));
         assert_eq!(layer.cells.get(cell).map(text_of).as_deref(), Some(value), "the layer's {cell}");
     }
 }
 
-pub(super) fn its_top_group_holds_a_member_for_each_item(master: &Master) {
+pub(crate) fn its_top_group_holds_a_member_for_each_item(master: &Master) {
     // One top group, with the default position as a point.
     let group = top(master);
     assert_eq!(group.kind, ShapeType::Group);
@@ -267,7 +239,7 @@ pub(super) fn its_top_group_holds_a_member_for_each_item(master: &Master) {
 }
 
 /// The Shape Data rows with their values, in the file's order.
-pub(super) fn its_progress_bar_has_the_references_shape_data(bar: &Sheet) {
+pub(crate) fn its_progress_bar_has_the_references_shape_data(bar: &Sheet) {
     assert_eq!(
         row_names(bar, "Property"),
         [
@@ -284,18 +256,8 @@ pub(super) fn its_progress_bar_has_the_references_shape_data(bar: &Sheet) {
             "msvCalloutField"
         ]
     );
-    for (row, label, kind, value) in [
-        ("msvCalloutPropMin", "Minimum Value", "2", "0"),
-        ("msvCalloutPropMax", "Maximum Value", "2", "100"),
-        ("msvCalloutPropValuePosition", "Value Position", "1", "Interior"),
-        ("msvCalloutPropValueFormat", "Value Format", "0", ""),
-        ("msvCalloutPropValueSize", "Value Font Size", "2", "0.1111111111111111"),
-        ("msvCalloutPropLabelPosition", "Label Position", "1", "Top"),
-        ("msvCalloutPropLabel", "Label", "0", "[Default]"),
-        ("msvCalloutPropLabelSize", "Label Font Size", "2", "0.1111111111111111"),
-        ("msvCalloutPropOffset", "Callout Offset", "1", "None"),
-        ("msvCalloutPropWidth", "Callout Width", "2", "0"),
-    ] {
+    for r in table_rows("progress_shape_data", 10) {
+        let (row, label, kind, value) = (r.get("row"), r.get("label"), r.get("kind"), r.get("value"));
         assert_eq!(prop(bar, row, "Label").as_deref(), Some(label), "{row}");
         assert_eq!(prop(bar, row, "Type").as_deref(), Some(kind), "{row}");
         assert_eq!(prop(bar, row, "Value").as_deref(), Some(value), "{row}");
@@ -306,7 +268,7 @@ pub(super) fn its_progress_bar_has_the_references_shape_data(bar: &Sheet) {
 }
 
 /// The same of the Text callout.
-pub(super) fn its_text_callout_has_the_references_shape_data(text: &Sheet) {
+pub(crate) fn its_text_callout_has_the_references_shape_data(text: &Sheet) {
     assert_eq!(
         row_names(text, "Property"),
         [
@@ -323,14 +285,8 @@ pub(super) fn its_text_callout_has_the_references_shape_data(text: &Sheet) {
             "msvCalloutField"
         ]
     );
-    for (row, kind, value) in [
-        ("msvCalloutPropShowValue", "3", "1"),
-        ("msvCalloutPropLabelPosition", "1", "Left of Value"),
-        ("msvCalloutPropBorder", "1", "Bottom"),
-        ("msvCalloutPropFill", "1", "None"),
-        ("msvCalloutPropOffset", "1", "None"),
-        ("msvCalloutPropWidth", "2", "0"),
-    ] {
+    for r in table_rows("text_shape_data", 6) {
+        let (row, kind, value) = (r.get("row"), r.get("kind"), r.get("value"));
         assert_eq!(prop(text, row, "Type").as_deref(), Some(kind), "{row}");
         assert_eq!(prop(text, row, "Value").as_deref(), Some(value), "{row}");
     }
@@ -384,8 +340,8 @@ fn each_style_in_use_has_one_master_of_its_own_with_its_rows_and_defaults() {
     check_session(&s).unwrap();
 }
 
-/// On the masters of any drawing: the model's, or the one a file holds (reads the file with the format's reader alone).
-pub(super) fn the_style_masters_are_the_references(d: &Document) {
+/// On the masters of any drawing: the model's, or the one a file holds (a file is read with the format's reader alone).
+pub(crate) fn the_style_masters_are_the_references(d: &Document) {
     let mut found: Vec<&str> = style_masters(d).iter().filter_map(|m| m.name_u.as_deref()).collect();
     found.sort_unstable();
     assert_eq!(found, ["Progress bar", "Text callout"]);
@@ -427,18 +383,8 @@ pub(super) fn the_style_masters_are_the_references(d: &Document) {
         // The editor kind is the prompt.
         let prompt = |row: &str| prop(&group.sheet, row, "Prompt").unwrap_or_default();
         if name == "Text callout" {
-            for (row, editor) in [
-                ("msvCalloutPropShowValue", "Bool"),
-                ("msvCalloutPropValueFormat", "Format"),
-                ("msvCalloutPropValueSize", "Font"),
-                ("msvCalloutPropLabelPosition", "List"),
-                ("msvCalloutPropLabel", "String"),
-                ("msvCalloutPropLabelSize", "Font"),
-                ("msvCalloutPropBorder", "List"),
-                ("msvCalloutPropFill", "List"),
-                ("msvCalloutPropOffset", "List"),
-                ("msvCalloutPropWidth", "Number"),
-            ] {
+            for r in table_rows("style_prompts", 10) {
+                let (row, editor) = (r.get("row"), r.get("editor"));
                 assert_eq!(prompt(row), editor, "{row}");
             }
         } else {
@@ -466,23 +412,12 @@ pub(super) fn the_style_masters_are_the_references(d: &Document) {
 fn every_style_that_draws_gets_a_master_with_a_drawing_and_one_that_does_not_gets_none() {
     let mut s = blank_session();
     let item = |kind: &str, style: &str, n: usize| json!({"type": kind, "style": style, "field": format!("{{F{n}}}")});
-    let styles = [
-        ("text", "Sail Tag", true),
-        ("data_bar", "Estuary Gauge", true),
-        ("data_bar", "Ink Reservoir", true),
-        ("data_bar", "Tidal Orbit", true),
-        ("data_bar", "Harbor Dial", true),
-        ("icon_set", "Flags", true),
-        ("icon_set", "Filled circles", true),
-        ("text", "Heading 2", true),
-        // The styles draws.
-        ("data_bar", "Thermometer", true),
-        ("icon_set", "Icon set 1", true),
-    ];
-    let items: Vec<Json> = styles.iter().enumerate().map(|(n, (kind, style, _))| item(kind, style, n)).collect();
+    let styles = table_rows("styles", 10);
+    let items: Vec<Json> = styles.iter().enumerate().map(|(n, r)| item(r.get("kind"), r.get("style"), n)).collect();
     run(&mut s, "data_graphic.define", json!({"name": "All", "items": items}));
     let d = doc(&s);
-    for (kind, style, drawn) in styles {
+    for r in &styles {
+        let (kind, style, drawn) = (r.get("kind"), r.get("style"), r.bool("drawn"));
         let master = named(d, style);
         assert_eq!(master.raw.get("MasterType"), Some("34"), "{style}");
         let group = top(master);
@@ -591,7 +526,7 @@ fn listed_fields(s: &mut Session) -> Vec<String> {
     listed["definitions"][0]["items"].as_array().unwrap().iter().map(|i| i["field"].as_str().unwrap().to_owned()).collect()
 }
 
-/// The census's own case: members Status 3, Progress 2 and Name 1 (the list Name, Progress, Status), and Status moved up once.
+/// The case: members Status 3, Progress 2 and Name 1 (the list Name, Progress, Status), and Status moved up once.
 #[test]
 fn one_move_up_reorders_the_members_and_changes_no_number() {
     let mut s = blank_session();
@@ -617,7 +552,7 @@ fn one_move_up_reorders_the_members_and_changes_no_number() {
     run(&mut s, "data_graphic.item", json!({"name": "Data Graphic", "item": {"type": "color_by_value", "field": "{Cost}"}}));
     let order = ["{Cost}", "{Name}", "{Status}", "{Progress}"];
     assert_eq!(listed_fields(&mut s), order);
-    let dir = crate::native_common::Dir::new();
+    let dir = crate::support::native_common::Dir::new();
     let path = dir.path("order.vsdx");
     run(&mut s, "file.save_as", json!({"path": path}));
     let mut opened = blank_session();
@@ -749,7 +684,7 @@ fn an_own_position_is_the_members_place_against_the_top_group_and_no_row_of_diac
     let status = |h: &str, v: &str| json!({"type": "text", "field": "{Status}", "horizontal": h, "vertical": v});
     run(&mut s, "data_graphic.item", json!({"name": "Data Graphic", "item": status("left", "top")}));
     let close = |got: f64, want: f64, what: &str| assert!((got - want).abs() < 1e-4, "{what}: {got} for {want}");
-    let dir = crate::native_common::Dir::new();
+    let dir = crate::support::native_common::Dir::new();
     let cases = [("left", "top", 2, 4), ("center", "below", 3, 0), ("far_left", "middle", 0, 3)];
     for (n, (h, v, across, up)) in cases.into_iter().enumerate() {
         if n > 0 {
@@ -924,18 +859,8 @@ fn a_master_in_the_references_form_is_read_as_the_same_definition() {
     assert_eq!((text.kind, text.field.as_str(), text.style.as_str()), (ItemType::Text, "{Name}", "Text callout"));
     assert_eq!((bar.kind, bar.field.as_str(), bar.style.as_str()), (ItemType::DataBar, "{Progress}", "Progress bar"));
     assert!(text.use_default_position && bar.use_default_position);
-    for (name, value) in [
-        ("Show Value", "Yes"),
-        ("Value Format", ""),
-        ("Value Font Size", "8 pt"),
-        ("Label Position", "Left of Value"),
-        ("Label", "Default"),
-        ("Label Font Size", "8 pt"),
-        ("Border Type", "Bottom"),
-        ("Fill Type", "None"),
-        ("Callout Offset", "None"),
-        ("Callout Width", "0"),
-    ] {
+    for r in table_rows("detail_values", 10) {
+        let (name, value) = (r.get("name"), r.get("value"));
         assert_eq!(detail(text, name), Some(value), "{name}");
     }
     assert_eq!(
@@ -1263,7 +1188,7 @@ fn a_hostile_master_gives_no_panic_and_what_is_no_item_stays() {
 
 #[test]
 fn a_saved_drawing_reopens_with_the_same_masters_and_rows() {
-    let dir = crate::native_common::Dir::new();
+    let dir = crate::support::native_common::Dir::new();
     for name in ["form.diacraft", "form.vsdx", "form.odg"] {
         let mut s = blank_session();
         v17(&mut s);

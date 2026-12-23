@@ -1,4 +1,4 @@
-//! Adding a master to a list of masters: a blank one, one made of shapes, and where a master stands in the list (to **-7**).
+//! Adding a master to a list of masters: a blank one, one made of shapes, and where a master stands in the list.
 //!
 //! A blank master has no shapes, and a page sheet that holds the size and the scale of the list's own page (the first page that is not a background). The shapes
 //! a master is made of are pasted on a page of a document of their own, so that the lower-left corner of their joint box is at the origin, and made plain there (a master's shapes take from
@@ -12,10 +12,10 @@ use std::sync::Arc;
 
 use diacraft_doc::{CellAddr, Comments, Document, FormulaSlot, Master, RawAttrs, Section, SectionKey, Shape, ShapeList, SharedVec, Sheet, Value};
 
-use super::bring::unique_id_for;
-use super::{bring_shapes, guid_key, unique};
 use crate::draw::{Clipboard, PasteRoute, Placement, Problem, carry_layers, paste_shapes};
 use crate::master_window::{WINDOW_PAGE, plain_window};
+use crate::stencil::bring::unique_id_for;
+use crate::stencil::{bring_shapes, guid_key, unique};
 use crate::text::shown;
 use crate::theme::{SELECTORS, carry_parts};
 
@@ -63,14 +63,18 @@ impl Scratch {
             .map(|name| shown(name, MOST_SHOWN))
     }
 
-    /// The places, in the document of the shapes, of the masters the copy is made of when it holds nothing but instances that hold nothing but their place, one for each master and in order
-    /// `None` when any shape is more than that, and for a copy of no shape.
+    /// The places, in the document of the shapes, of the masters the copy is made of when it holds nothing but instances that hold nothing but their place, one for each master and in order:
+    /// `master.paste` then adds copies of those masters. `None` when any shape is more than that, and for a copy of no shape.
     pub(crate) fn plain_masters(&self) -> Option<Vec<usize>> {
         let tops = self.tops();
+        let mut places_by_id: HashMap<u32, usize> = HashMap::new();
+        for (at, master) in self.doc.masters.iter().enumerate() {
+            places_by_id.entry(master.id).or_insert(at);
+        }
         let mut places: Vec<usize> = Vec::with_capacity(tops.len());
         for shape in &tops {
             let id = shape.master?;
-            let at = self.doc.masters.iter().position(|master| master.id == id)?;
+            let at = *places_by_id.get(&id)?;
             if !self.doc.masters.get(at).is_some_and(|master| holds_only_its_place(shape, master)) {
                 return None;
             }
@@ -151,8 +155,8 @@ fn shapes_sheet(reference: Option<&Sheet>, size: (f64, f64), layers: Option<Arc<
     Ok(made)
 }
 
-/// The shapes of page [`WINDOW_PAGE`] of `from` on layers of their own, numbered from 0, and the rows that list those layers, as a copy between drawings brings the layers its shapes are on
-/// Each by name, with its settings. No rows when the shapes are on no layer.
+/// The shapes of page [`WINDOW_PAGE`] of `from` on layers of their own, numbered from 0, and the rows that list those layers, as a copy between drawings brings the layers its shapes are on:
+/// each by name, with its settings. No rows when the shapes are on no layer.
 fn with_own_layers(from: &Document, shapes: &ShapeList) -> Result<(ShapeList, Option<Arc<Section>>), Problem> {
     let mut bare = from.clone();
     bare.pages = SharedVec::from_vec(vec![Arc::new(diacraft_doc::Page::new(WINDOW_PAGE, "Master"))]);
@@ -307,4 +311,5 @@ fn only_its_place(shape: &Shape, of: Option<&Shape>, cells: &[&str]) -> bool {
 }
 
 #[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/stencil/store/master_add/tests.rs"]
 mod tests;

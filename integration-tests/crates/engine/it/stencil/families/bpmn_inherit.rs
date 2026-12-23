@@ -1,8 +1,9 @@
 //! A connector dropped from a built-in master comes back from an `.odg` taking its line look from the master, as it does after a save to VSDX.
 //!
-//! The `.odg` writer is given a copy of the drawing in which each style cell of a new shape is the constant it resolves to, so that another program draws the shape. Read again, an instance held those
-//! constants as cells of its own: its line ends, its pattern and its fill no longer came from the master, and a save to VSDX wrote them on the instance. These tests compare the instance after a trip
+//! The `.odg` writer is given a copy of the drawing in which each style cell of a new shape is the constant it resolves to, so that another program draws the shape. Read again, the
+//! instance keeps the master's line ends, pattern and fill, as it does after a save to VSDX. These tests compare the instance after a trip
 //! through an `.odg` with the instance that a save straight to VSDX writes, and check that a cell a person set, and a cell another program changed in the file, stay the instance's own.
+#![deny(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::cast_precision_loss)]
 
 use std::collections::BTreeMap;
 
@@ -11,11 +12,12 @@ use diacraft_engine::Session;
 use diacraft_opc::{Limits, Package};
 use serde_json::{Value, json};
 
-use crate::connect_whole::id_of;
-use crate::edit::doc;
-use crate::edit_foreign::Dir;
+use crate::draw::connect::connectors::connect_whole::id_of;
+use crate::draw::shapes::edit::doc;
+use crate::draw::shapes::edit_foreign::Dir;
 use crate::{blank_session, run};
 
+/// One test for each shipped stencil, so that nextest runs the sweep in parallel and each test stays well under the 120-second limit. The guard holds the list to the catalogue.
 macro_rules! sweep_per_stencil {
     ($($test:ident => $stencil:literal),* $(,)?) => {
         $(
@@ -319,6 +321,8 @@ sweep_per_stencil! {
     sweep_orgchart_tab => "orgchart-tab",
     sweep_orgchart_underline => "orgchart-underline",
     sweep_garden_planning => "garden-planning",
+}
+
 /// The cells of a line's look that the file's graphic style says: the line ends and their sizes, the pattern, the colour and the cap of the line, the pattern and the colour of the fill.
 const LOOK: [&str; 9] =
     ["BeginArrow", "EndArrow", "BeginArrowSize", "EndArrowSize", "LinePattern", "LineColor", "LineCap", "FillPattern", "FillForegnd"];
@@ -333,6 +337,7 @@ const CONDITION: &str = concat!(
 // The page part of a VSDX package (spelled in two pieces, as the other tests do, so that no line of the tree holds the format's directory name).
 const PAGE_PART: &str = concat!("/vi", "sio", "/pages/page1.xml");
 
+const ROUTES: [Route; 3] = [Route::New, Route::Vsdx, Route::Native];
 
 /// The way a drawing reaches the `.odg`: made here and never saved, or saved to a file of another kind and opened again.
 #[derive(Clone, Copy, Debug)]
@@ -342,7 +347,6 @@ enum Route {
     Native,
 }
 
-const ROUTES: [Route; 3] = [Route::New, Route::Vsdx, Route::Native];
 /// What a trip through an `.odg` made: the `.odg` written, and the VSDX file written from the `.odg` opened again.
 struct Trip {
     odg: String,
@@ -359,13 +363,13 @@ struct Read {
 
 /// What makes the drawing of a test and returns the connector's `ID`.
 type Make<'a> = &'a dyn Fn(&mut Session) -> u32;
+
 impl Read {
     /// Whether the shape holds the cell as its own: a cell of its own that is not an inherited one (`F="Inh"`).
     fn is_local(&self) -> bool {
         self.own.as_ref().is_some_and(|slot| *slot != FormulaSlot::Inherit)
     }
 }
-
 
 fn opened(path: &str) -> Session {
     let mut s = Session::isolated();
@@ -702,7 +706,7 @@ fn a_line_another_program_changes_in_the_file_stays_as_it_changed_it() {
         let found = read(doc(&s), id, name);
         assert!(same(found.value.as_deref(), Some(value)) && found.is_local(), "{name}: the file's own: {found:?}");
     }
-    // The other cells the file says as before stay the master's, and the condition still moves the begin end.
+    // The other cells the file says stay the master's, and the condition still moves the begin end.
     for name in ["LinePattern", "FillPattern"] {
         assert_eq!(read(doc(&s), id, name).own, None, "{name}");
     }
@@ -805,8 +809,8 @@ fn flows_on_a_themed_page_and_beside_one_on_a_locked_layer_come_back_from_an_odg
 }
 
 /// **Every connector master of the stencil `stencil` comes back from an `.odg` taking its look from its master**. The connectors: the one-dimensional masters that
-/// drop as a routed connector. 0.2.6's stencils add one-dimensional groups, which an `.odg` refuses to write as a line, and figures of a fixed geometry that no one routes; the sweeps of those
-/// stencils hold them (`odg_poly1d` and the stencil sweeps). The expanded timeline refuses a bare page. One stencil at a time ([`sweep_per_stencil`]): 0.2.6's connectors on one page
+/// drop as a routed connector. The stencils add one-dimensional groups, which an `.odg` refuses to write as a line, and figures of a fixed geometry that no one routes; the sweeps of those
+/// stencils hold them (`odg_poly1d` and the stencil sweeps). The expanded timeline refuses a bare page. One stencil at a time ([`sweep_per_stencil`]): all the connectors on one page
 /// take the test past its limit.
 /// The connector masters of `stencil` that this sweep drops: a one-dimensional master whose drop is a routed connector of its own (not a group, and with a path).
 fn swept_connectors(stencil: &str) -> Vec<&'static str> {
@@ -814,7 +818,7 @@ fn swept_connectors(stencil: &str) -> Vec<&'static str> {
     let mut probe = blank_session();
     spec.masters()
         .iter()
-        .filter(|m| m.is_connector() && !diacraft_engine::schedule::follows_another(m.id))
+        .filter(|m| m.is_connector() && !diacraft_engine::schedule::seams::follows_another(m.id))
         .filter(|m| {
             let id = id_of(&run(&mut probe, "shape.drop", json!({"master": m.id, "stencil": stencil, "page": 1, "x": 4.0, "y": 4.0})));
             let d = doc(&probe);
@@ -825,6 +829,7 @@ fn swept_connectors(stencil: &str) -> Vec<&'static str> {
         .collect()
 }
 
+#[expect(clippy::cast_precision_loss, reason = "the stencil's connector masters are a small count, exact in f64")]
 fn sweep_connectors_from_odg(stencil: &str) {
     let masters = swept_connectors(stencil);
     if masters.is_empty() {
@@ -848,8 +853,4 @@ fn sweep_connectors_from_odg(stencil: &str) {
         bad.extend(differs_from_control(master, (&control, &trip.vsdx), id));
     }
     assert!(bad.is_empty(), "{stencil}: {} problems:\n{}", bad.len(), bad.join("\n"));
-}
-
-/// One test for each shipped stencil, so that nextest runs the sweep in parallel and each test stays well under the 120-second limit (as the stencil sweeps of 0.2.6 do).
-/// The guard holds the list to the catalogue.
 }

@@ -7,8 +7,8 @@ use std::sync::Arc;
 use diacraft_doc::{Document, Value};
 use diacraft_odg::{OriginalPackage, WriteError, WriteOptions, WriteWork, write_counted};
 
-use crate::drawing::{Drawing, cm};
-use crate::write_core::{Saver, compare, custom, open, open_bytes, part, real};
+use crate::support::drawing::{Drawing, cm};
+use crate::write::plan::write_core::{Saver, compare, custom, open, open_bytes, part, real};
 
 const CASES: [Case; 3] = [
     ("page_resize_splits_a_shared_master_page", page_resize_case),
@@ -16,9 +16,10 @@ const CASES: [Case; 3] = [
     ("a_single_page_made_taller_rewrites_the_y_of_its_shapes", a_single_page_made_taller_rewrites_the_y_of_its_shapes),
 ];
 
+type Case = (&'static str, fn(&Saver));
+
 /// A page cell set to a number of centimetres: the page's place, the cell, the number.
 type CellChange = (usize, &'static str, f64);
-
 
 /// Sets a page cell's number (its formula and unit stay).
 fn set_page_cell(doc: &mut Document, page: usize, cell: &str, value: f64) {
@@ -129,7 +130,6 @@ fn a_single_page_made_taller_rewrites_the_y_of_its_shapes(save: &Saver) {
     assert!(styles.contains("fo:page-height=\"21cm\"") && !styles.contains("PM2"), "{styles}");
 }
 
-type Case = (&'static str, fn(&Saver));
 #[test]
 fn page_resize_splits_a_shared_master_page() {
     page_resize_case(&real);
@@ -147,7 +147,7 @@ fn a_single_page_made_taller_rewrites_the_y_of_its_shapes_test() {
 
 #[test]
 fn echo_control_fails_every_page_case() {
-    crate::write_core::echo_control(&CASES);
+    crate::write::plan::write_core::echo_control(&CASES);
 }
 
 #[test]
@@ -177,7 +177,7 @@ fn a_resize_the_file_has_no_place_for_is_refused_in_words() {
     assert!(matches!(real(&o.doc, &o.bytes, &o.index), Err(WriteError::Unsupported(words)) if words.contains("orientation")));
 }
 
-/// Security finding (MEDIUM): the new master's name was tried from `_2` upward against the names in use, for each split, with no charge: a part of
+/// The new master's name was tried from `_2` upward against the names in use, for each split, with no charge: a part of
 /// master pages `Default_2` to `Default_k` made each of s splits walk k names. The number is now a cursor that only moves on, found once, and each name
 /// looked at and each number tried is a step. Chained sizes (k = 200, s = 40 and k = 800, s = 160): the steps follow k + s, which is 4 times, where the
 /// walk was s * k, which is 16 times.
@@ -329,7 +329,7 @@ fn a_layout_that_two_master_pages_share_is_copied_when_the_one_page_on_either_is
     assert!((number_of(&back.doc, 0, "PageHeight") - cm(29.7)).abs() < 1e-9, "the page on the other master page is as it was");
 }
 
-/// Masters `Default` and `Other` both name `PM1`; the pages named in `on` are on them, in that order. The reviewer's input is `["Default", "Default", "Other"]`.
+/// Masters `Default` and `Other` both name `PM1`; the pages named in `on` are on them, in that order. The input is `["Default", "Default", "Other"]`.
 fn shared_layout_drawing(on: &[&str]) -> Drawing {
     let mut d = Drawing::a4();
     d.masters.push_str(r#"<style:master-page style:name="Other" style:page-layout-name="PM1"/>"#);
@@ -397,7 +397,7 @@ fn background_drawing() -> Drawing {
 }
 
 /// Reads `saved` and holds it to the model of `o`: each page's width and height, which page it names as its background, and a save of what was read is no edit.
-fn assert_sizes_and_backgrounds(o: &crate::write_core::Open, saved: &diacraft_odg::Written, what: &str) {
+fn assert_sizes_and_backgrounds(o: &crate::write::plan::write_core::Open, saved: &diacraft_odg::Written, what: &str) {
     let back = open_bytes(saved.bytes.clone());
     assert_eq!(back.doc.pages.len(), o.doc.pages.len(), "{what}");
     for (p, page) in o.doc.pages.iter().enumerate() {
@@ -463,7 +463,7 @@ fn a_part_that_nothing_is_changed_in_is_not_copied() {
     let big: String = (0..3_000).map(|k| format!("<style:style style:name=\"Big{k}\" style:family=\"graphic\"/>")).collect();
     let mut o = open(&Drawing::a4().common(&big).page(&custom("s1", "1cm")));
     let id = o.doc.pages.get(0).unwrap().shapes.get(0).unwrap().id;
-    crate::write_core::move_by(&mut o.doc, 0, id, 2.0, 0.0);
+    crate::write::plan::write_core::move_by(&mut o.doc, 0, id, 2.0, 0.0);
     let styles = part(&o.bytes, "styles.xml").len() as u64;
     let mut work = WriteWork::default();
     let saved = write_counted(&o.doc, Some(&OriginalPackage { bytes: &o.bytes, index: &o.index }), &WriteOptions::default(), &mut work)

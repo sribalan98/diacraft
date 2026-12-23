@@ -1,0 +1,19 @@
+case	path	role	attrs
+plain	document.xml	document	
+plain	pages/page1.xml	page	
+plain	state.xml	state	
+plain	notes/review.txt	annotation	 media-type="text/plain"
+required	document.xml	document	
+required	pages/page1.xml	page	
+required	state.xml	state	
+required	notes/review.txt	annotation	@required
+blob	document.xml	document	
+blob	pages/page1.xml	page	
+blob	blobs/9.bin	blob	 media-type="application/octet-stream"
+blob	state.xml	state	
+roles	state.xml	blob	
+roles	preview.png	blob	
+roles	document.xml	blob	
+roles	state.xml	annotation	
+roles	document.xml	page	
+roles	preview.png	state	

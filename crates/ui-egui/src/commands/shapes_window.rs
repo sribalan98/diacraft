@@ -1,5 +1,25 @@
+//! The window commands of the Shapes window.
+
+use diacraft_engine::{Result, shown};
+use serde_json::{Map, Value};
+
+use super::{bad, flag, optional_text, signed, text};
+use crate::app::DiacraftApp;
+
+impl DiacraftApp {
+    /// Whether the Shapes window command `id` can run now, and if not why; `None` for an id of another area.
+    pub(super) fn shapes_window_enabled(&self, id: &str) -> Option<std::result::Result<(), String>> {
+        Some(match id {
             "shapes.insertSelected" => self.insert_selected_enabled(),
             "shapes.moreResults" => self.more_results_enabled(),
+            "shapes.copy" => self.copy_masters_enabled(),
+            _ => return None,
+        })
+    }
+
+    /// Runs the Shapes window command `id`; `None` for an id of another area.
+    pub(super) fn shapes_window_command(&mut self, id: &str, p: &Map<String, Value>) -> Result<Option<Value>> {
+        match id {
             "window.shapes" => self.ui.shapes_collapsed = !flag(id, p, "shown")?.unwrap_or(self.ui.shapes_collapsed),
             "window.stencil" => {
                 let which = text(id, p, "stencil")?;
@@ -47,3 +67,8 @@
                 let on = flag(id, p, "on")?.unwrap_or(!self.search_collapsed());
                 self.set_search_collapsed(on);
             }
+            _ => return Ok(None),
+        }
+        Ok(Some(self.window_state()))
+    }
+}

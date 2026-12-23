@@ -127,12 +127,12 @@ fn font_guard(lock: &str) -> Result<(), String> {
     if !epaints.iter().any(|(_, deps)| deps.iter().any(|d| d == "emath")) {
         return Err("no `epaint` entry with its dependencies in Cargo.lock: the check sees nothing".to_owned());
     }
-    // NOTICE names this crate, and the app takes its two typefaces from it by name, so it has an entry in the lock. Without
+    // NOTICE names this crate, and the app takes its two typefaces through its functions, so it has an entry in the lock. Without
     // one the check below is true of any name: say so, as a crate renamed or dropped is a notice to rewrite.
     if lock_entries(lock, "epaint_default_fonts").is_empty() {
         return Err(
             "the crate `epaint_default_fonts` is not in Cargo.lock, so the check that epaint does not use it sees nothing: it was renamed or \
-             the app no longer takes its fonts from it. NOTICE names it and lists the fonts compiled in; see crates/ui-egui/src/fonts.rs"
+             the app no longer takes its fonts from it. NOTICE names it and lists the fonts compiled in; see crates/ui-egui/src/window/fonts.rs"
                 .to_owned(),
         );
     }
@@ -151,7 +151,7 @@ fn font_guard(lock: &str) -> Result<(), String> {
 /// of all three in whatever the app installs (its `monochrome_emoji_fonts` feature adds two more; NOTICE). Cargo.lock
 /// holds the dependencies of every member on every target, so one look at the `epaint` entry covers what no single
 /// build's feature graph does: a `cfg(windows)` dependency, a member other than the window's, a build of one package
-/// alone. (The app takes its two typefaces from `epaint_default_fonts` by name, which adds the crate to the lock under
+/// alone. (The app takes its two typefaces through the functions of `epaint_default_fonts`, which adds the crate to the lock under
 /// `diacraft-ui-egui` but not under `epaint`.)
 #[test]
 fn the_lockfile_does_not_link_epaint_to_the_icon_font() {
@@ -188,8 +188,8 @@ fn the_icon_font_check_finds_the_edge_in_every_spelling() {
     assert_eq!(entries_listing(&lock("", second), "epaint", "epaint_default_fonts"), ["0.38.0"]);
 }
 
-/// NOTICE says what the app compiles in by naming `epaint_default_fonts`, and the app takes its two typefaces from that crate
-/// by name, so the crate has an entry in the lock. A lock without one means the crate was renamed or the app no longer uses it:
+/// NOTICE says what the app compiles in by naming `epaint_default_fonts`, and the app takes its two typefaces through that
+/// crate's functions, so the crate has an entry in the lock. A lock without one means the crate was renamed or the app no longer uses it:
 /// then "epaint does not list it" is true of any name, and the guard would pass on nothing.
 #[test]
 fn the_font_guard_fails_when_the_font_crate_is_not_in_the_lock_at_all() {
@@ -301,6 +301,51 @@ fn the_recursion_limit_check_finds_the_feature() {
     assert_eq!(found, [vec!["default".to_owned(), "std".to_owned()], vec!["std".to_owned(), "unbounded_depth".to_owned()]]);
     assert_eq!(features_enabled(&metadata, "other"), [vec!["unbounded_depth".to_owned()]]);
     assert!(features_enabled(&metadata, "absent").is_empty());
+}
+
+/// The features each package named `package` has in `tree`, the output of `cargo tree --prefix none -f "{p}|{f}"`: one list per line that
+/// names it. The resolve graph of `cargo metadata` cannot answer for one target, as it unites the features of every platform.
+fn tree_features(tree: &str, package: &str) -> Vec<Vec<String>> {
+    tree.lines()
+        .filter_map(|line| line.split_once('|'))
+        .filter(|(id, _)| id.split(' ').next() == Some(package))
+        .map(|(_, features)| features.trim_end_matches(" (*)").split(',').filter(|f| !f.is_empty()).map(str::to_owned).collect())
+        .collect()
+}
+
+/// The web module carries no time zone database. craft-i18n's `local-time` feature (one of its defaults) turns on jiff's `tzdb-bundle-platform`,
+/// which builds jiff's whole copy of the database into a wasm module; the engine tells the browser's offset itself (`print.rs`), so the web build
+/// takes craft-i18n with its `dates` only. This fails if some crate of the web build turns `local-time` on, through craft-i18n's defaults too, or
+/// asks jiff for a bundled database.
+#[test]
+fn the_web_module_carries_no_time_zone_database() {
+    let args = ["tree", "--locked", "-p", "diacraft-web", "--target", "wasm32-unknown-unknown", "-e", "normal", "--prefix", "none", "-f", "{p}|{f}"];
+    let out = xtask::cargo().args(args).output().unwrap();
+    assert!(out.status.success(), "cargo tree failed:\n{}", String::from_utf8_lossy(&out.stderr));
+    let tree = String::from_utf8_lossy(&out.stdout);
+    let (i18n, jiff) = (tree_features(&tree, "craft-i18n"), tree_features(&tree, "jiff"));
+    // The check sees something: the web build writes dates through craft-i18n and keeps time with jiff.
+    assert!(i18n.iter().any(|features| features.iter().any(|f| f == "dates")), "no craft-i18n with its dates in the web build's tree ({i18n:?})");
+    assert!(jiff.iter().any(|features| features.iter().any(|f| f == "std")), "no jiff in the web build's tree ({jiff:?})");
+    let local: Vec<&Vec<String>> = i18n.iter().filter(|features| features.iter().any(|f| f == "local-time")).collect();
+    assert!(local.is_empty(), "craft-i18n's `local-time` is on in the web build ({local:?}): it bundles the time zone database into the module");
+    let bundled: Vec<&Vec<String>> = jiff.iter().filter(|features| features.iter().any(|f| f.starts_with("tzdb-bundle"))).collect();
+    assert!(bundled.is_empty(), "jiff bundles its time zone database into the web build ({bundled:?})");
+}
+
+/// The check above reads what `cargo tree` writes, so it is tried on such lines: a Git package, a repeated line, a package with no feature, and
+/// packages whose names begin with the one asked for.
+#[test]
+fn the_time_zone_check_reads_the_lines_of_cargo_tree() {
+    let tree = "craft-i18n v0.1.0 (https://github.com/intergrado/craft-libs?rev=0123#0123)|dates,local-time\n\
+                craft-i18n-build v0.1.0 (https://github.com/intergrado/craft-libs?rev=0123#0123)|\n\
+                jiff v1.0.3|alloc,std,tzdb-bundle-platform (*)\n\
+                jiff-tzdb v1.0.0|\n\
+                diacraft-web v0.2.8 (/src/apps/diacraft-web)|\n";
+    assert_eq!(tree_features(tree, "craft-i18n"), [vec!["dates".to_owned(), "local-time".to_owned()]]);
+    assert_eq!(tree_features(tree, "jiff"), [vec!["alloc".to_owned(), "std".to_owned(), "tzdb-bundle-platform".to_owned()]]);
+    assert_eq!(tree_features(tree, "jiff-tzdb"), [Vec::<String>::new()]);
+    assert!(tree_features(tree, "chrono").is_empty());
 }
 
 // ------------------------------------------------------------------------------------------------------ unused entries of the root manifest

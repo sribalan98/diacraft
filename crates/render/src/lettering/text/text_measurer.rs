@@ -1,3 +1,16 @@
+//! Lays out the text of shapes of one drawing as the renderer does, for a command that fits words to their blocks (see [`with_text_measurer`](crate::with_text_measurer)).
+
+use diacraft_fonts::FontDb;
+use diacraft_text::{Laid, Run, lay_out};
+
+use crate::cells::read::Cx;
+
+use super::{MAX_BLOCK_CHARS, TextFit, block_format, build_runs, text_of};
+
+/// Lays out the text of shapes of one drawing as the renderer does, for a command that fits words to their blocks (see [`with_text_measurer`](crate::with_text_measurer)).
+pub struct TextMeasurer<'x, 'a, 'c> {
+    pub(super) cx: &'x Cx<'a, 'c>,
+    pub(super) fonts: &'x FontDb,
 }
 
 impl TextMeasurer<'_, '_, '_> {
@@ -6,6 +19,7 @@ impl TextMeasurer<'_, '_, '_> {
     pub fn fit(&self, at: &diacraft_doc::ShapeRef, sizes: &[(u32, f64)], scale: f64) -> Option<TextFit> {
         let cx = self.cx;
         let text = text_of(cx, at)?;
+        let sheet = crate::cells::read::sheet_of(at);
         let (runs, chars, cut) = build_runs(cx, &sheet, &text, None, sizes, MAX_BLOCK_CHARS, None);
         if chars == 0 {
             return None;
@@ -32,4 +46,3 @@ fn breaks_a_word(runs: &[Run], laid: &Laid) -> bool {
         above.paragraph == below.paragraph && above.chars.end == at && at.checked_sub(1).is_some_and(word) && word(at)
     })
 }
-

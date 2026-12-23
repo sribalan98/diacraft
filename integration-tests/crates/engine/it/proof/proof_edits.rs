@@ -4,7 +4,7 @@ use diacraft_engine::Session;
 use diacraft_testkit::package::{MasterSpec, VsdxBuilder, shape_with};
 use serde_json::{Value, json};
 
-use crate::proof_common::*;
+use crate::proof::proof_common::*;
 use crate::run;
 
 #[test]

@@ -1,4 +1,4 @@
-//! The window's part of the Raised Bed Garden and the Residential Electrical Panel (0.2.6; the design's section "The window"): the card of Repeat Plants, the
+//! The window's part of the Raised Bed Garden and the Residential Electrical Panel (0.2.6): the card of Repeat Plants, the
 //! notice of what the follow rules say (`follow_notes`), the pictures of the two templates, and, on the real parts, the box table's `W` tests. The pointer and the keyboard are given to
 //! egui as a person's would be, and what is checked is the drawing the window's commands changed and what the window says.
 
@@ -13,15 +13,15 @@ use diacraft_ui_egui::template_art::{Subject, subject_for};
 use egui::{Event, Key, Modifiers, PointerButton, Pos2};
 use serde_json::{Value as Json, json};
 
-use crate::autoconnect::{arrow, glide, rectangle_at, rest_at, show_arrows};
-use crate::editing::{at, drag_tile_to, drag_with, edit_window, key, shape_ids, type_text};
-use crate::saving::ctrl;
-use crate::stencil_files::rows;
+use crate::edit::autoconnect::autoconnect::{arrow, glide, rectangle_at, rest_at, show_arrows};
+use crate::edit::text::editing::{at, drag_tile_to, drag_with, edit_window, key, shape_ids, type_text};
+use crate::files::saving::ctrl;
+use crate::stencils::stencil_files::rows;
 use crate::support::{Rest, Window, button, elements_named, fast_window, move_to, press, run_command};
 
 const WIDE: [f32; 2] = [1280.0, 900.0];
 
-/// What a follow rule says, as the design writes it.
+/// What a follow rule says.
 const SPACE_NOTE: &str = "Space 5 is taken by Studio equipment. The breaker went to space 9.";
 
 thread_local! {
@@ -87,7 +87,7 @@ fn retype(w: &mut Window, name: &str, text: &str) {
     type_text(w, text);
 }
 
-/// Makes the shape `id` a plant of as far as the window reads it: the marker, the Shape Data `Variety` and `Spacing` (`spacing`, "0 IN" for none) and the menu row.
+/// Makes the shape `id` a plant as far as the window reads it: the marker, the Shape Data `Variety` and `Spacing` (`spacing`, "0 IN" for none) and the menu row.
 fn make_plant(w: &mut Window, id: u64, spacing: &str) {
     run(w, "sheet.add_section", json!({"id": id, "section": "User"}));
     run(w, "sheet.add_row", json!({"id": id, "section": "User", "name": "DiaCraftPart"}));
@@ -107,7 +107,7 @@ fn make_plant(w: &mut Window, id: u64, spacing: &str) {
 }
 
 /// A window on a landscape drawing with one plant at (2, 6), `spacing` apart in its Shape Data, and its right-click menu's Repeat Plants chosen.
-fn window_with_repeat_card(spacing: &str) -> (Window, u64) {
+pub(crate) fn window_with_repeat_card(spacing: &str) -> (Window, u64) {
     let mut w = edit_window(WIDE);
     let id = run(&mut w, "shape.drop", json!({"master": "rectangle", "page": 1, "x": 2.0, "y": 6.0}))["id"].as_u64().unwrap();
     make_plant(&mut w, id, spacing);
@@ -237,7 +237,7 @@ fn repeat_plants_card() {
 
 /// The middle of the box of the shape `id` of the first page, in inches.
 fn centre(w: &Window, id: u32) -> (f64, f64) {
-    let (x, y, width, height) = crate::editing::frame_of(w, id);
+    let (x, y, width, height) = crate::edit::text::editing::frame_of(w, id);
     (x + width / 2.0, y + height / 2.0)
 }
 
@@ -285,6 +285,19 @@ fn the_follow_notes_of_an_edit_are_the_notice() {
     assert_eq!(w.state().notice(), Some(SPACE_NOTE));
     assert!(w.state().element("status.notice").is_some(), "it is drawn in the status bar");
     assert_eq!(w.state().ui_panics(), 0);
+}
+
+#[test]
+fn the_follow_notes_of_a_batch_are_the_notice() {
+    let note = [SPACE_NOTE.to_owned()];
+    let mut w = window_that_follows(&note);
+    rules_say(&[]);
+    run(&mut w, "shape.move", json!({"ids": [1], "dx": 0.5, "dy": 0}));
+    assert_eq!(w.state().notice(), None);
+    rules_say(&note);
+    let step = json!({"command": "shape.move", "params": {"ids": [1], "dx": 0.5, "dy": 0}});
+    run(&mut w, "command.batch", json!({"commands": [step], "label": "Move"}));
+    assert_eq!(w.state().notice(), Some(SPACE_NOTE));
 }
 
 #[test]
@@ -402,7 +415,7 @@ fn word_of(w: &mut Window, id: u32) -> String {
     run(w, "sheet.cell", json!({"id": id, "cell": "User.DiaCraftPart"}))["value"].as_str().unwrap_or_default().to_owned()
 }
 
-/// P1 and C2: Raised Bed Garden from File > New, its stencils, a Raised Bed whose card asks for its length and width, and 8 ft by 4 ft. Waits for the template opens Garden Planning, Vegetables and Flowers.
+/// P1 and C2: Raised Bed Garden from File > New, its stencils, a Raised Bed whose card asks for its length and width, and 8 ft by 4 ft. The template opens Garden Planning, Vegetables and Flowers.
 #[test]
 fn raised_bed_from_file_new_takes_8_by_4() {
     let mut w = window_from_template("raised_bed_garden");
@@ -416,7 +429,7 @@ fn raised_bed_from_file_new_takes_8_by_4() {
     hit(&mut w, "ask.ok");
     assert!(asked(&w).is_null());
     let bed = shape_ids(&w)[0];
-    let (_, _, width, height) = crate::editing::frame_of(&w, bed);
+    let (_, _, width, height) = crate::edit::text::editing::frame_of(&w, bed);
     assert!((width - 96.0).abs() < 1.0e-6 && (height - 48.0).abs() < 1.0e-6, "8 ft by 4 ft in the drawing's inches: {width} by {height}");
     // A program's drop opens nothing.
     run(&mut w, "shape.drop", json!({"master": "garden-planning.raised-bed", "page": 1, "x": 5.5, "y": 4.25}));
@@ -424,7 +437,7 @@ fn raised_bed_from_file_new_takes_8_by_4() {
     assert_eq!(w.state().ui_panics(), 0);
 }
 
-/// P6 and C6: Residential Electrical Panel from File > New opens its stencil and its three enclosures drop. Waits.
+/// P6 and C6: Residential Electrical Panel from File > New opens its stencil and its three enclosures drop.
 #[test]
 fn residential_panel_from_file_new() {
     let mut w = window_from_template("residential_electrical_panel");
@@ -436,7 +449,7 @@ fn residential_panel_from_file_new() {
     assert_eq!(w.state().ui_panics(), 0);
 }
 
-/// P6: More Shapes lists the garden and panel stencils from a blank drawing too, each once, in their folders. Waits.
+/// P6: More Shapes lists the garden and panel stencils from a blank drawing too, each once, in their folders.
 #[test]
 fn residential_equipment_in_more_shapes_from_blank() {
     let mut w = edit_window(WIDE);
@@ -462,7 +475,7 @@ fn residential_equipment_in_more_shapes_from_blank() {
     assert_eq!(w.state().ui_panics(), 0);
 }
 
-/// P7: every part drops from its tile as one part, and is moved, duplicated and deleted as one. Waits.
+/// P7: every part drops from its tile as one part, and is moved, duplicated and deleted as one.
 #[test]
 fn each_tile_drops_one_part() {
     let mut w = window_from_template("residential_electrical_panel");
@@ -482,7 +495,7 @@ fn each_tile_drops_one_part() {
     assert_eq!(w.state().ui_panics(), 0);
 }
 
-/// C6: the tiles are distinct front views. Waits.
+/// C6: the tiles are distinct front views.
 #[test]
 fn the_tiles_of_the_parts_are_distinct() {
     let mut session = Session::new();
@@ -498,7 +511,7 @@ fn the_tiles_of_the_parts_are_distinct() {
     }
 }
 
-/// P7 and P9: a drop of a breaker or of a symbol asks for its circuit, and a closed card keeps the shape. Waits.
+/// P7 and P9: a drop of a breaker or of a symbol asks for its circuit, and a closed card keeps the shape.
 #[test]
 fn a_drop_of_a_breaker_or_a_symbol_asks_for_its_circuit() {
     let mut w = window_from_template("residential_electrical_panel");
@@ -516,7 +529,7 @@ fn a_drop_of_a_breaker_or_a_symbol_asks_for_its_circuit() {
     }
 }
 
-/// P8 and C9: a breaker dragged onto a taken space goes to the nearest free one, and the notice names the space it found taken and the one it went to. Waits.
+/// P8 and C9: a breaker dragged onto a taken space goes to the nearest free one, and the notice names the space it found taken and the one it went to.
 #[test]
 fn the_notice_names_the_space_and_where_it_went() {
     let mut w = window_from_template("residential_electrical_panel");
@@ -537,7 +550,7 @@ fn the_notice_names_the_space_and_where_it_went() {
     assert_eq!(w.state().ui_panics(), 0);
 }
 
-/// And C13: a clipart master dropped from More Shapes shows its credit in Shape Data: the artist, the licence, the source and what was changed, and for a CC BY piece the link
+/// C13: a clipart master dropped from More Shapes shows its credit in Shape Data: the artist, the licence, the source and what was changed, and for a CC BY piece the link
 /// to its licence.
 #[test]
 fn the_clipart_masters_show_their_credit_in_shape_data() {
@@ -596,7 +609,7 @@ fn show_crops(w: &mut Window, id: &str) -> String {
     first.unwrap_or_else(|| panic!("{id}: the crops are listed"))
 }
 
-/// P2: a person's drop of a plant of each of the five crop stencils asks its five rows. Waits.
+/// P2: a person's drop of a plant of each of the five crop stencils asks its five rows.
 #[test]
 fn a_plant_drop_asks_its_five_rows() {
     let crops = crop_stencil_ids();
@@ -708,7 +721,7 @@ fn a_raised_bed_has_no_autoconnect_arrows() {
     assert_eq!(w.state().ui_panics(), 0);
 }
 
-/// P3 and C1: the Planting Key's tile drops the group the rule builds, and asks nothing. Waits.
+/// P3 and C1: the Planting Key's tile drops the group the rule builds, and asks nothing.
 #[test]
 fn the_planting_key_tile_drops_the_key() {
     let mut w = edit_window(WIDE);
@@ -722,7 +735,7 @@ fn the_planting_key_tile_drops_the_key() {
 }
 
 /// A window of `size` in `theme` whose frames a software painter can read (`stencils::paint`).
-fn painted_window(app: DiacraftApp, size: [f32; 2], theme: &str, textures: &crate::stencils::Textures) -> Window {
+fn painted_window(app: DiacraftApp, size: [f32; 2], theme: &str, textures: &crate::stencils::stencils::Textures) -> Window {
     let mut w =
         egui_kittest::Harness::builder().with_size(size).with_pixels_per_point(1.0).with_step_dt(1.0 / 60.0).renderer(textures.clone()).build_eframe(
             |_| app.with_clock(diacraft_ui_egui::clock::Clock::manual()).with_snap_reader(diacraft_ui_egui::snap_reader::SnapReader::inline()),
@@ -736,7 +749,7 @@ fn painted_window(app: DiacraftApp, size: [f32; 2], theme: &str, textures: &crat
 #[test]
 #[ignore = "writes pictures of the card, the notice and the template pictures to GP_WINDOW_SHOTS, for a person to look at"]
 fn a_look_at_the_card_the_notice_and_the_pictures() {
-    use crate::stencils::{Textures, paint, save_png};
+    use crate::stencils::stencils::{Textures, paint, save_png};
     let dir = std::path::PathBuf::from(std::env::var_os("GP_WINDOW_SHOTS").expect("GP_WINDOW_SHOTS names the folder to write to"));
     let note = "Space 5 is taken by Studio equipment. The breaker went to space 9.".to_owned();
     for theme in ["light", "dark"] {
@@ -793,7 +806,7 @@ fn a_look_at_the_card_the_notice_and_the_pictures() {
 #[test]
 #[ignore = "writes pictures of a metric plant's card and pane and of a bed to GP_WINDOW_SHOTS, for a person to look at"]
 fn a_look_at_the_metric_plant_and_the_bed() {
-    use crate::stencils::{Textures, paint, save_png};
+    use crate::stencils::stencils::{Textures, paint, save_png};
     let dir = std::path::PathBuf::from(std::env::var_os("GP_WINDOW_SHOTS").expect("GP_WINDOW_SHOTS names the folder to write to"));
     for theme in ["light", "dark"] {
         let textures = Textures::default();
@@ -834,7 +847,7 @@ fn space_of_twelve(n: u32) -> (f64, f64) {
 #[test]
 #[ignore = "writes pictures of the real parts to GP_WINDOW_SHOTS, for a person to look at"]
 fn a_look_at_the_real_parts() {
-    use crate::stencils::{Textures, paint, save_png};
+    use crate::stencils::stencils::{Textures, paint, save_png};
     let dir = std::path::PathBuf::from(std::env::var_os("GP_WINDOW_SHOTS").expect("GP_WINDOW_SHOTS names the folder to write to"));
     for template in ["raised_bed_garden", "residential_electrical_panel"] {
         let textures = Textures::default();

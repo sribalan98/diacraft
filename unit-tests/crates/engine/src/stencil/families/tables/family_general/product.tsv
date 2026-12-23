@@ -1,0 +1,33 @@
+case	family	stencil	quick	key	master	count
+stencils	Basic	basic	8			
+stencils	Decorative	decorative	2			
+stencils	Blocks	blocks	8			
+stencils	Blocks Raised	blocks-raised	10			
+stencils	Blocks With Perspective	blocks-perspective	12			
+stencils	Graph and Math	graph-math	2			
+stencils	Venn	venn	4			
+stars				decorative.star-5	decorative.star-5	
+stars				5-Point Star	decorative.star-5	
+stars				decorative.star-6	decorative.star-6	
+stars				6-Point Star	decorative.star-6	
+stars				decorative.cross	decorative.cross	
+stars				Cross	decorative.cross	
+former				star_5	decorative.star-5	
+former				star_6	decorative.star-6	
+former				cross	decorative.cross	
+former				Ribbon	decorative.ribbon	
+former				Up Ribbon	decorative.ribbon	
+former				decorative.up-ribbon	decorative.ribbon	
+former				decorative.ribbon	decorative.ribbon	
+framed	Blocks	blocks			blocks.1d-single	
+framed	Blocks	blocks			blocks.1d-double	
+framed	Blocks	blocks			blocks.1d-single-open	
+framed	Blocks With Perspective	blocks-perspective			blocks-perspective.1d-left-right-arrow	
+framed	Blocks With Perspective	blocks-perspective			blocks-perspective.1d-up-down-arrow	
+framed	Graph and Math	graph-math			graph-math.multi-line	
+figures		blocks			blocks.1d-single	3
+figures		blocks			blocks.1d-single-open	3
+figures		blocks-perspective			blocks-perspective.1d-left-right-arrow	7
+figures		blocks-perspective			blocks-perspective.1d-up-down-arrow	7
+figures		blocks			blocks.1d-double	0
+figures		graph-math			graph-math.multi-line	0

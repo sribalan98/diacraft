@@ -1,14 +1,23 @@
+//! Why a presentation could not be written.
+
+use std::fmt;
+
+use diacraft_opc::WriteError;
+
+use crate::{MAX_BYTES, MAX_SLIDES};
 
 /// Why a presentation could not be written. The caller writes nothing to the disk until it has the whole file.
 #[derive(Debug)]
 pub enum Error {
     /// A deck of no slides.
     NoSlides,
+    /// More than [`MAX_SLIDES`](crate::MAX_SLIDES) slides.
     TooManySlides,
     /// The slides added are not as many as the deck was started for.
     Unfinished,
     /// A picture with no bytes, or a page with no size.
     NoPicture,
+    /// The file would pass [`MAX_BYTES`](crate::MAX_BYTES).
     TooLarge,
     /// The package could not be written.
     Package(WriteError),
@@ -35,3 +44,6 @@ impl From<WriteError> for Error {
     }
 }
 
+#[cfg(test)]
+#[path = "../../../unit-tests/crates/pptx/src/error/tests.rs"]
+mod tests;

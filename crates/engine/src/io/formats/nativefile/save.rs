@@ -1,28 +1,23 @@
-//! The save of a drawing as a `.diacraft` file: the state the file keeps, the picture of the first page, and the package, held to the memory the process leaves.
+//! The save of a drawing as a `.diacraft` file: the state the file keeps, the picture of the first page, and the package, held to the memory the
+//! process leaves (`docs/commands/file.md`). It makes the bytes: the file, the check of the path, the
+//! comparison with what it was and the swap of a temporary file are `cmd/file.rs`'s, as for the other formats. It writes no file and changes no
+//! session.
 //!
-//! The file that is written, the check of the path, the comparison of the file with what it was and the swap of a temporary file are `cmd/file.rs`'s, as for the other formats; this makes the
-//! bytes. It writes no file and changes no session.
-//!
-//! **What a save keeps.** `state.xml` holds the identifier ledger of the session (for each page the highest shape `ID` ever given, so that a deleted shape's `ID` is not given again after a
-//! reopen) and the content stamp of the drawing as it was read from a foreign file. **A save that changed nothing writes the file it read**: the package copies every entry whose model object
-//! is still the one decoded and every picture it names the very bytes it was (`diacraft_native::write`), so a large drawing stays cheap to save.
-//!
-//! **Memory.** The package's own write counts what it makes (the serialized and deflated copies of a part in hand, the package as it grows, the directory of the one it copies from), and
-//! **the model and the codec's trees are counted here, once**: the process's total ([`crate::memory::held`]) holds the open drawing and its file, the stencils and every other
-//! session, **the model once** (the session's hold is what it has grown by since the file was read, less the model a save keeps), and the write is given `Limits::for_save` of it: what is
-//! left of the package's budget (`diacraft_native::MAX_MEMORY`) beside it once the codec's own room for the tree of the child in hand (`save_child_items`), the tables
-//! of its check and the bytes of a part are taken out, with the tree of a part held to the items that fit beside the model (`save_tree_items`), as the codec's own arithmetic holds it
-//! when it is alone. A refusal for memory names that budget, the one the save was held against.
+//! **A save that changed nothing writes the file it read**: the package copies every entry whose model object is still the one decoded
+//! (`diacraft_native::write`). The package's own write counts what it makes; **the model and the codec's trees are counted here, once**, and the
+//! write is given `Limits::for_save` of what the process leaves. A refusal for memory names that budget, the one the save was held against.
 
 use diacraft_doc::Document;
 use diacraft_doc::stamp::Stamp;
 use diacraft_native::{Ledger, NativeError, Previous, State, WriteOptions};
 
 use super::NativeState;
-use crate::error::{EngineError, failed};
+use crate::error::{NotMade, failed};
 use crate::file::OpenFile;
 use crate::{HeldMemory, Session};
 
+/// The most shapes the first page may hold for a save to make its picture. **A preview is a picture of at most 256 pixels for a file manager**: a page of thousands of shapes is a grey
+/// blur at that size, and the render is a pass over every shape (83 ms for 20,000 shapes, a third of an edited save of them, measured). A page past this has no
 /// preview, silently (a file with none is a file like any other, and an edit that changed the page never copies a stale one). The count is of the page's own shapes, one level.
 pub(crate) const PREVIEW_MOST_SHAPES: usize = 5_000;
 
@@ -59,7 +54,7 @@ pub(crate) fn ledger_of(s: &Session, doc: &Document) -> Ledger {
 }
 
 /// What a refusal of the package's write is told as: the words of the refusal, and for want of memory what the process holds besides.
-fn refusal(cmd: &str, e: &NativeError, held: &HeldMemory) -> EngineError {
+fn refusal(cmd: &str, e: &NativeError, held: &HeldMemory) -> NotMade {
     let memory = matches!(e, NativeError::TooLarge(words) if words.contains("memory"));
     let mut words = crate::shown(&format!("the drawing could not be saved: {e}"), 300);
     if memory && held.total() > 0 {
@@ -72,11 +67,9 @@ fn refusal(cmd: &str, e: &NativeError, held: &HeldMemory) -> EngineError {
             diacraft_native::MAX_MEMORY
         );
     }
-    failed(cmd, words)
+    NotMade::of_class(failed(cmd, words), e.class())
 }
 
-/// The most shapes the first page may hold for a save to make its picture. **A preview is a picture of at most 256 pixels for a file manager**: a page of thousands of shapes is a grey
-/// blur at that size, and the render is a pass over every shape (83 ms for 20,000 shapes, a third of an edited save of them: the review, measured). A page past this has no
 /// Whether a save makes the picture of the first page: the drawing has a page, and it is not one a picture of 256 pixels would be noise of ([`PREVIEW_MOST_SHAPES`]). The page is the one
 /// the picture is of: the first that is not a background, else the first.
 fn preview_wanted(doc: &Document) -> bool {
@@ -84,9 +77,16 @@ fn preview_wanted(doc: &Document) -> bool {
     page.is_some_and(|page| page.shapes.len() <= PREVIEW_MOST_SHAPES)
 }
 
-/// The bytes of `doc` as a `.diacraft` file of `kind`, copied from `source`'s package where nothing changed. `source` is the file the drawing was read from or last saved to, which is
-/// copied from only when it is a `.diacraft` file. `edited` says whether `doc` is not what that file holds (the drawing has unsaved changes, or `doc` is a copy made for this save, as a
-/// template's with the list of stencils): only then is the picture of the first page made again. A change the package cannot hold is `Err` with its words, and nothing is made.
+/// The bytes of `doc` as a `.diacraft` file of `kind`, copied from `source`'s package where nothing changed. `source` is the file the drawing was
+/// read from or last saved to, which is copied from only when it is a `.diacraft` file. `edited` says whether `doc` is not what that file holds (the
+/// drawing has unsaved changes, or `doc` is a copy made for this save, as a template's with the list of stencils): only then is the picture of the
+/// first page made again. A change the package cannot hold is `Err` with its words, and nothing is made.
+///
+/// **Memory.** The process's total ([`crate::memory::held`]) holds the open drawing and its file, the stencils and every other session, and the model
+/// once (the session's hold is what it has grown by since the file was read, less the model a save keeps). The write is given `Limits::for_save` of
+/// it: what is left of the package's budget (`diacraft_native::MAX_MEMORY`) once the codec's own room for the tree of the child in hand
+/// (`save_child_items`), the tables of its check and the bytes of a part are taken out, with the tree of a part held to the items that fit beside the
+/// model (`save_tree_items`).
 pub(crate) fn save(
     cmd: &str,
     s: &Session,
@@ -95,7 +95,7 @@ pub(crate) fn save(
     kind: diacraft_native::Kind,
     edited: bool,
     restamp: Option<Option<Stamp>>,
-) -> Result<Saved, EngineError> {
+) -> Result<Saved, NotMade> {
     let held = s.held_memory();
     // **`Limits::for_save`**: the figure the process holds in all, the model once, less the codec's own room for the tree of the child in hand, the
     // tables of its check and the bytes of a part, is what the package itself may take; a process that leaves no room is refused here, in words, before anything is made.
@@ -111,11 +111,17 @@ pub(crate) fn save(
     // The picture of the first page is made when the model is not what the package it would be copied from holds, when there is no such package, and when that package has no picture to copy: a clean `.diacraft` drawing saved again
     // writes the picture the file has, which is the file's own, and costs no rendering. A stencil has no page to show.
     let unchanged = !edited && previous.as_ref().is_some_and(|p| p.decoded.has_preview() || kind == diacraft_native::Kind::Stencil);
+    // A save that records a new modified time writes a document part that is not the one read, and the writer keeps no picture for that: the one the file has is handed over, and nothing
+    // is rendered.
+    let timed = s.document().is_some_and(|held| held.props.modified != doc.props.modified);
     let mut warnings: Vec<String> = Vec::new();
     let preview = if unchanged || kind == diacraft_native::Kind::Stencil || !preview_wanted(doc) {
-        None
+        previous
+            .as_ref()
+            .filter(|_| unchanged && timed && kind != diacraft_native::Kind::Stencil)
+            .and_then(|p| diacraft_native::preview_of(p, &limits))
     } else {
-        match crate::odgfile::save::thumbnail(doc) {
+        match crate::odgfile::save::thumbnail(doc, (s.picture_clock)()) {
             Ok(png) => Some(png),
             Err(why) => {
                 warnings.push(format!("the picture of the first page could not be made, so no preview was written: {why}"));
@@ -127,11 +133,9 @@ pub(crate) fn save(
     let written =
         diacraft_native::write_threads(doc, &state, previous.as_ref(), &options, crate::threads::save_threads_within(options.limits.max_memory))
             .map_err(|e| refusal(cmd, &e, &held))?;
-    Ok(Saved { bytes: written.bytes, state: NativeState::new(kind, written.decoded), copied: written.copied, warnings })
+    Ok(Saved { bytes: written.bytes, state: NativeState::new(kind, written.decoded, written.room), copied: written.copied, warnings })
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-}
+#[path = "../../../../../../unit-tests/crates/engine/src/io/formats/nativefile/save/tests.rs"]
+mod tests;

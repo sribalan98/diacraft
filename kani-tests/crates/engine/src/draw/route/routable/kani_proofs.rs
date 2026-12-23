@@ -13,7 +13,9 @@ fn a_connector_lacks_the_routable_flag_only_where_no_placement_is_said_and_then_
     let flags = flags_of(obj_type);
     let said = flags & (PLACEABLE | ROUTABLE | NEITHER) != 0;
     match lack(obj_type, obj_formula, glue_type, glue_formula) {
-        None => assert!(obj_formula || said),
+        None => {
+            assert!(obj_formula || said);
+        }
         Some(lacked) => {
             assert!(!obj_formula && !said);
             assert!(lacked.obj_type & ROUTABLE != 0);

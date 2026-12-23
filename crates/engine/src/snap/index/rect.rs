@@ -1,3 +1,6 @@
+//! An axis-aligned rectangle in paper inches, `x0 <= x1` and `y0 <= y1`.
+
+use super::P;
 
 /// An axis-aligned rectangle in paper inches, `x0 <= x1` and `y0 <= y1`.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -55,4 +58,3 @@ impl Rect {
         dx.hypot(dy)
     }
 }
-

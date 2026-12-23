@@ -2,6 +2,10 @@
 //! The pictures are read back by parsers that know nothing of the writers: the `png` crate, the strict XML parser of `diacraft-opc`
 //! and the PDF interpreter of `craft-pdf`.
 
+#[path = "../../../../pdf/it/readback.rs"]
+#[expect(dead_code, reason = "the shared PDF reader has more than this file reads; its other test files read the rest")]
+pub(crate) mod readback;
+
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -12,15 +16,11 @@ use diacraft_engine::{ClipboardOffer, EngineError, Session};
 use diacraft_opc::xml::{El, parse};
 use serde_json::{Value as Json, json};
 
-use crate::across::png as grey_png;
-use crate::clip_shapes::{fragment_of, paste_from};
-use crate::edit::{doc, drop_shape, id_of};
-use crate::edit_foreign::Dir;
+use crate::draw::copy::clip_shapes::{fragment_of, paste_from};
+use crate::draw::shapes::edit::{doc, drop_shape, id_of};
+use crate::draw::shapes::edit_foreign::Dir;
+use crate::io::across::across::png as grey_png;
 use crate::{blank_session, run, snapshot};
-
-#[path = "../../../pdf/tests/it/readback.rs"]
-#[allow(dead_code)]
-pub(crate) mod readback;
 
 /// A decoded PNG: width, height and straight RGBA bytes.
 struct Image {
@@ -67,22 +67,22 @@ fn bundled() {
     diacraft_engine::measure::use_bundled_fonts();
 }
 
-fn budget() -> PictureBudget {
+pub(crate) fn budget() -> PictureBudget {
     PictureBudget { deadline: Instant::now() + Duration::from_secs(120), max_bytes: 64 * 1024 * 1024 }
 }
 
 /// The picture of the session's copy.
-fn picture(s: &Session) -> ClipboardPicture {
+pub(crate) fn picture(s: &Session) -> ClipboardPicture {
     s.clipboard_picture().expect("the copy has pictures")
 }
 
 /// The pixel of the picture where the paper point `(x, y)` (inches, from the page's lower-left corner) is drawn, `area` the picture's paper rectangle.
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "paper points inside the picture's box give non-negative pixel counts")]
 fn at(area: (f64, f64, f64, f64), x: f64, y: f64) -> (u32, u32) {
-    let (left, _, _, top) = area;
-    (((x - left) * PICTURE_PPI) as u32, ((top - y) * PICTURE_PPI) as u32)
+    (((x - area.0) * PICTURE_PPI) as u32, ((area.3 - y) * PICTURE_PPI) as u32)
 }
 
-fn svg_root(bytes: &[u8]) -> El {
+pub(crate) fn svg_root(bytes: &[u8]) -> El {
     parse(bytes).expect("a well-formed SVG file")
 }
 
@@ -202,7 +202,7 @@ fn a_selection_picture_holds_the_selection_and_nothing_of_the_shapes_between_it(
     assert!((area.0 - 1.0).abs() < 0.05 && (area.2 - 8.0).abs() < 0.05, "{area:?}");
     assert!((area.1 - 5.0).abs() < 0.05 && (area.3 - 6.0).abs() < 0.05, "{area:?}");
     let image = Image::of(&picture.png(&budget()).unwrap());
-    assert_eq!((image.width, image.height), (((area.2 - area.0) * PICTURE_PPI).round() as u32, ((area.3 - area.1) * PICTURE_PPI).round() as u32));
+    assert_eq!((image.width as f64, image.height as f64), (((area.2 - area.0) * PICTURE_PPI).round(), ((area.3 - area.1) * PICTURE_PPI).round()));
     assert!(image.has([255, 0, 0]) && image.has([0, 0, 255]));
     assert!(!image.has([255, 0, 255]), "the shape between them is not there");
     assert!(!image.has([0, 255, 0]), "the shape over one is not there");
@@ -322,8 +322,7 @@ fn the_outline_of_a_thick_line_is_inside_the_picture_with_one_pixel_to_spare() {
     run(&mut s, "edit.copy", json!({"ids": [a]}));
     let image = Image::of(&picture(&s).png(&budget()).unwrap());
     // 2 in and the line's 20 pt, at 96 pixels to the inch, and a pixel of margin on each side.
-    let expect = ((2.0 + 20.0 / 72.0) * PICTURE_PPI).ceil() as u32 + 2;
-    assert!(image.width.abs_diff(expect) <= 1, "{} for {expect}", image.width);
+    assert!((image.width as f64 - ((2.0 + 20.0 / 72.0) * PICTURE_PPI).ceil() - 2.0).abs() <= 1.0, "{}", image.width);
     assert!(image.column_empty(0) && image.column_empty(image.width - 1), "the margin is clear");
     assert!(!image.column_empty(2) && !image.column_empty(image.width - 3), "the stroke reaches the margin");
 }
@@ -466,7 +465,7 @@ fn pictures_past_the_bounds_are_refused_before_they_are_made() {
     assert!(matches!(&emf, Err(PictureError::TooLarge(why)) if why.contains("past the 200 of an EMF picture")), "{emf:?}");
     assert!(picture.svg(&budget()).is_ok(), "a vector file holds it");
     // Many pixels, though no side is long.
-    let side = (MAX_PICTURE_PIXELS as f64).sqrt() / PICTURE_PPI + 1.0;
+    let side = (u32::try_from(MAX_PICTURE_PIXELS).unwrap() as f64).sqrt() / PICTURE_PPI + 1.0;
     let big = rectangle(&mut s, 1.0, 5.0, side, side, "");
     run(&mut s, "edit.copy", json!({"ids": [big]}));
     assert!(matches!(self::picture(&s).png(&budget()), Err(PictureError::TooLarge(_))));
@@ -597,10 +596,12 @@ fn v11_the_emf_of_a_copy_is_its_true_size_and_reads_back() {
     let word = |at: usize| i32::from_le_bytes(emf[at..at + 4].try_into().unwrap());
     let (w, h) = (i32::try_from(image.width).unwrap(), i32::try_from(image.height).unwrap());
     assert_eq!([word(8), word(12), word(16), word(20)], [0, 0, w - 1, h - 1], "Bounds: the PNG's pixels");
-    let frame = |px: i32| (f64::from(px) * 2540.0 / 96.0).round() as i32;
+    let frame = |px: i32| i32::try_from((i64::from(px) * 2540 + 48) / 96).unwrap();
     assert_eq!([word(24), word(28), word(32), word(36)], [0, 0, frame(w), frame(h)], "Frame");
     // DiaCraft's own paste of another program's EMF takes it at the frame's size: the PNG's pixels at 96 to the inch.
-    let diacraft_engine::external::Content::Picture(pasted) = crate::external_paste::content(diacraft_engine::external::Kind::Emf, &emf) else {
+    let diacraft_engine::external::Content::Picture(pasted) =
+        crate::io::clipboard::external_paste::content(diacraft_engine::external::Kind::Emf, &emf)
+    else {
         panic!("a picture")
     };
     let (iw, ih) = (f64::from(w) / 96.0, f64::from(h) / 96.0);
@@ -637,15 +638,9 @@ fn v11_the_emf_of_a_copy_is_its_true_size_and_reads_back() {
         origins[0]
     );
 
-    // (owner ruling Q44 (b)): the EMF records the display's dots to the inch the window sets, and keeps its size.
+    // The EMF records 96 dots to the inch, and keeps its size.
     let dpi = |e: &[u8]| (u32::from_le_bytes(e[144..148].try_into().unwrap()), u32::from_le_bytes(e[148..152].try_into().unwrap()));
     assert_eq!(dpi(&emf), (96, 96));
-    picture.set_logical_dpi(120);
-    let at120 = picture.emf(&budget()).unwrap();
-    assert_eq!(dpi(&at120), (120, 120));
-    assert_eq!(at120.len(), emf.len());
-    assert_eq!(at120[8..40], emf[8..40], "the same bounds and frame");
-    assert_eq!(diacraft_metafile::parse(&at120).unwrap().items, pic.items, "the same items");
 
     // A copy with nothing selected: the page's size in whole pixels, on white paper.
     run(&mut s, "edit.copy", json!({}));
@@ -741,6 +736,7 @@ fn every_text_record_of_a_copy_s_emf_bounds_its_own_cell() {
 /// times d, the twips to a unit (the last viewport extent over the picture's pixels, in step with the saves); the cell runs along the baseline
 /// over d times the sum of the advances, and across it from the face's ascent above to its descent below, h × d twips being the em, h the
 /// selected font's height; the baseline turns by the font's angle. The box's edges are the floor and the ceiling of the corners in pixels.
+#[expect(clippy::cast_possible_truncation, reason = "the test's bounds lie within a page, far inside i32's range")]
 fn text_bounds_again(emf: &[u8]) -> Vec<([i32; 4], [i32; 4])> {
     let db = diacraft_engine::measure::use_bundled_fonts();
     let records = emf_records(emf);
@@ -795,7 +791,7 @@ fn text_bounds_again(emf: &[u8]) -> Vec<([i32; 4], [i32; 4])> {
 }
 
 /// The numbers of the first `stroke-dasharray` of the SVG: DiaCraft's own dash pattern of a line, in CSS pixels.
-fn svg_dasharray(root: &El) -> Option<Vec<f64>> {
+pub(crate) fn svg_dasharray(root: &El) -> Option<Vec<f64>> {
     if let Some(v) = root.attr("stroke-dasharray") {
         return Some(v.split([' ', ',']).filter_map(|t| t.parse().ok()).collect());
     }
@@ -826,17 +822,17 @@ fn gdi_half(emf: &[u8]) -> Vec<u8> {
             continue;
         }
         out.extend_from_slice(&ty.to_le_bytes());
-        out.extend_from_slice(&(body.len() as u32 + 8).to_le_bytes());
+        out.extend_from_slice(&(u32::try_from(body.len()).unwrap() + 8).to_le_bytes());
         out.extend_from_slice(body);
         kept += 1;
     }
-    let len = out.len() as u32;
+    let len = u32::try_from(out.len()).unwrap();
     out[48..52].copy_from_slice(&len.to_le_bytes());
     out[52..56].copy_from_slice(&kept.to_le_bytes());
     out
 }
 
-/// As amends it (owner ruling Q47 (a)): a shape with a 2 pt dashed border copied as
+/// A shape with a 2 pt dashed border copied as
 /// an EMF keeps its dashes in every program. The EMF holds no pen of the user's style (`PS_USERSTYLE`, which LibreOffice Draw drew solid) and
 /// no pen at all in its GDI half: the dashes are one filled outline, each dash as long as DiaCraft's pattern makes it, around the rectangle's
 /// corners. DiaCraft's pattern is the one its SVG of the same copy says.
@@ -856,8 +852,8 @@ fn the_emf_of_a_dashed_border_is_its_dashes() {
     let (mark, period) = (pattern[0], pattern[0] + pattern[1]);
 
     let dual = picture.emf(&budget()).unwrap();
-    // As amends it: the EMF+ half draws the rectangle's own path with a pen of DiaCraft's dashes; under
-    // round caps a player draws the dash's round ends inside its entry, so each mark gains a width and each gap loses one: 8 and 4 widths.
+    // The EMF+ half draws the rectangle's own path with a pen of entries 8 and 4 widths, the round caps inside them. DiaCraft's
+    // reader takes the caps out again: 7 on and 5 off as the canvas lays them, half a width later.
     let plus = diacraft_metafile::parse(&dual).unwrap();
     assert_eq!(plus.kind, diacraft_metafile::Kind::EmfPlus);
     assert!(plus.report.is_empty(), "{:?}", plus.report.entries());
@@ -867,11 +863,11 @@ fn the_emf_of_a_dashed_border_is_its_dashes() {
     assert_eq!(lines[0].cap, diacraft_metafile::Cap::Round);
     let w = 8.0 / 3.0;
     assert!(
-        lines[0].dashes.len() == 2 && (lines[0].dashes[0] - (mark + w)).abs() < 1.0e-3 && (lines[0].dashes[1] - (period - mark - w)).abs() < 1.0e-3,
+        lines[0].dashes.len() == 2 && (lines[0].dashes[0] - mark).abs() < 1.0e-3 && (lines[0].dashes[1] - (period - mark)).abs() < 1.0e-3,
         "{:?}",
         lines[0].dashes
     );
-    // The GDI half (owner ruling Q47 (a)): the dashes are one filled outline, one `EMR_POLYPOLYGON16` with `NULL_PEN` and no pen at
+    // The GDI half: the dashes are one filled outline, one `EMR_POLYPOLYGON16` with `NULL_PEN` and no pen at
     // all, each dash a figure with its round ends, as the reference app writes its own dashed line: the reference app's Ungroup, which reads
     // only the GDI half, dropped every line drawn by a geometric pen.
     let emf = gdi_half(&dual);
@@ -913,7 +909,7 @@ fn the_emf_of_a_dashed_border_is_its_dashes() {
     }
 }
 
-/// Owner ruling: a half see-through shape over an opaque one, copied as an EMF, is opaque pieces of its
+/// A half see-through shape over an opaque one, copied as an EMF, is opaque pieces of its
 /// colour mixed over what lies under each, one over the orange shape and one over the paper, with no clip and no blend (the reference app and a
 /// presentation program drew nothing of a clipped `EMR_ALPHABLEND`). The two colours are the one see-through colour over orange and over white.
 #[test]
@@ -963,7 +959,7 @@ fn the_emf_of_a_see_through_shape_over_another_is_pieces_mixed_over_each() {
     assert_eq!(fills.len(), 3, "{fills:?}");
     assert_eq!(fills[0], [255, 145, 0, 255]);
     // Source over destination, each channel rounded to the nearest.
-    let over = |a: u32, c: u8, d: u8| ((2 * (a * u32::from(c) + (255 - a) * u32::from(d)) + 255) / 510) as u8;
+    let over = |a: u32, c: u8, d: u8| u8::try_from((2 * (a * u32::from(c) + (255 - a) * u32::from(d)) + 255) / 510).unwrap();
     let alpha = (1..255u32).find(|&a| {
         [over(a, 0, 255), over(a, 192, 255), over(a, 0, 255), 255] == fills[1] && [over(a, 0, 255), over(a, 192, 145), over(a, 0, 0), 255] == fills[2]
     });

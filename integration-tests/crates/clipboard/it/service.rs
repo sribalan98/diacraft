@@ -1,6 +1,6 @@
 //! The service: promises through it, bounded waits, a clipboard that is not there, one that hangs or breaks, and the close at exit.
 
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -78,17 +78,26 @@ fn more_than_the_cap_asked_for_is_refused_even_when_a_client_gives_it() {
 fn a_missing_clipboard_says_so_and_is_tried_again_no_more_than_once_a_second() {
     let opened = Arc::new(AtomicUsize::new(0));
     let o = Arc::clone(&opened);
-    let mut service = Service::new(Box::new(move || {
+    let start = Instant::now();
+    let elapsed = Arc::new(AtomicU64::new(0));
+    let clock = Arc::clone(&elapsed);
+    let mut service = Service::with_clock(
+        Box::new(move || {
             o.fetch_add(1, Ordering::SeqCst);
             Err(ClipboardError::Unavailable("no display".to_owned()))
-    }))
+        }),
+        move || start + Duration::from_millis(clock.load(Ordering::SeqCst)),
+    )
     .unwrap();
     for _ in 0..20 {
         assert_eq!(service.put(Item::text("a").unwrap(), WAIT), Err(ClipboardError::Unavailable("no display".to_owned())));
         assert_eq!(service.owns(WAIT), Err(ClipboardError::Unavailable("no display".to_owned())));
     }
     assert_eq!(count(&opened), 1, "40 requests at once, one connection");
-    std::thread::sleep(Duration::from_millis(1_100));
+    elapsed.store(900, Ordering::SeqCst);
+    assert_eq!(service.put(Item::text("a").unwrap(), WAIT), Err(ClipboardError::Unavailable("no display".to_owned())));
+    assert_eq!(count(&opened), 1, "before a second has passed, no second try");
+    elapsed.store(1_001, Ordering::SeqCst);
     assert_eq!(service.put(Item::text("a").unwrap(), WAIT), Err(ClipboardError::Unavailable("no display".to_owned())));
     assert_eq!(count(&opened), 2);
 }
@@ -180,17 +189,21 @@ fn dropping_a_service_whose_client_is_stuck_does_not_wait_for_it() {
 }
 
 #[test]
-#[ignore = "real time"]
 fn dropping_a_service_whose_client_is_stuck_waits_a_bounded_time() {
-    let (mut service, board, _) = fake();
+    let (service, board, _) = fake();
+    let limits = Arc::new(Mutex::new(Vec::new()));
+    let asked = Arc::clone(&limits);
+    // The wait at the end stands at its limit: it says how long it would wait and that the thread was not heard from. No time passes.
+    let mut service = service.with_end_wait(move |_: &mpsc::Receiver<()>, limit| {
+        asked.lock().unwrap().push(limit);
+        Err(mpsc::RecvTimeoutError::Timeout)
+    });
     service.put(Item::text("a").unwrap(), WAIT).unwrap();
     let (release, hold) = mpsc::channel();
     board.lock().unwrap().hold_read = Some(hold);
     assert_eq!(service.read(Format::Text, 100, Duration::from_millis(50)), Err(ClipboardError::Timeout));
-    let start = Instant::now();
     drop(service);
-    let waited = start.elapsed();
-    assert!(waited < CLOSE_WAIT + Duration::from_secs(3), "{waited:?}");
+    assert_eq!(*limits.lock().unwrap(), [CLOSE_WAIT], "one wait, of CLOSE_WAIT");
     release.send(()).unwrap();
 }
 

@@ -106,6 +106,10 @@ impl Model<'_> {
         let Some(flow) = self.raw.flows.get(at) else { return };
         if drawn > 1 && matches!(flow.sort, Sort::Input { .. }) {
             self.raw.notes.add(class::DATA_ASSOCIATION_EXTRA_SOURCES, flow.id);
+        }
+    }
+}
+
 /// Refuses more than `most` of `what` on all pages together.
 fn count(held: &mut usize, more: usize, most: usize, what: &str) -> Result<(), Error> {
     *held = held.saturating_add(more);
@@ -152,10 +156,6 @@ fn tell_missing(model: &mut Model<'_>, shown: &Shown, has_diagrams: bool) {
     for (at, process) in model.raw.processes.iter().enumerate() {
         if !process.documentation.is_empty() && !shown.described.contains(&at) {
             model.raw.notes.add(class::NOT_CARRIED, &case(process.id, "documentation"));
-        }
-    }
-}
-
         }
     }
 }

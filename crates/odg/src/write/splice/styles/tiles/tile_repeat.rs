@@ -1,3 +1,5 @@
+//! How a tile covers a fill: `style:repeat`'s three words.
+
 /// How a tile covers a fill: `style:repeat`'s three words.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum TileRepeat {
@@ -18,3 +20,8 @@ impl TileRepeat {
             TileRepeat::Stretch => "stretch",
         }
     }
+}
+
+#[cfg(test)]
+#[path = "../../../../../../../unit-tests/crates/odg/src/write/splice/styles/tiles/tile_repeat/tests.rs"]
+mod tests;

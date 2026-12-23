@@ -1,61 +1,22 @@
 //! The `sheetxml` crate's integration tests: one binary, each file a module (AGENTS.md: one test binary per crate).
 //!
-//! Every input is written by hand from or built in code: no file from anyone is read. The codec was carved
+//! Every input is written by hand or built in code: no file from anyone is read. The codec was carved
 //! out of `diacraft-vsdx` with no change in behaviour; the tests of that crate, which read whole packages, pass unchanged on it and are
 //! what pins the behaviour. These are the tests of the codec's own door: the reader on an element, the vocabulary, the cell given as
 //! attributes, the writer and the patcher, the delta, and hostile and random input. Tests may unwrap and panic.
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "the helper functions of an integration test are not cfg(test) code")]
 #![forbid(unsafe_code)]
+#![allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_precision_loss,
+    reason = "the tests cast sizes and counts checked against the codec's Caps limits, and small test vectors"
+)]
+#![expect(clippy::module_inception, reason = "a test module may share its area's name")]
 
-mod attrs;
-mod bytes;
-mod cell_order;
-mod cell_text;
-mod data_sets;
-mod delta;
-mod ext;
-mod fuzz;
-mod hostile;
-mod lookahead;
-mod model_amplify;
-mod model_capacity;
-mod model_capacity_a;
-mod model_capacity_review;
-mod model_caps;
-mod model_comments;
-mod model_cost;
-mod model_diff;
-mod model_exact;
-mod model_ext;
-mod model_found;
-mod model_gauge;
-mod model_hostile;
-mod model_legacy;
-mod model_memory;
-mod model_parts;
-mod model_pools;
-mod model_review;
-mod model_save;
-mod model_save_threads;
-mod model_scopes;
-mod model_share;
-mod model_share_speed;
-mod model_share_value;
-mod model_sparse;
-mod model_stream;
-mod model_stream_write;
-mod model_table;
-mod model_units;
-mod model_util;
-mod model_validation;
-mod model_vectors;
-mod model_weigh;
-mod namespaces;
-mod patch_moved;
-mod patchlist;
-mod reading;
-mod shared_read;
-mod write;
+mod model;
+mod sheet;
+mod support;
 
 use diacraft_container::xml::{El, Node};
 use diacraft_doc::Sheet;
@@ -89,6 +50,8 @@ pub struct Read {
     pub sheet: Sheet,
     pub warnings: Warnings,
     pub reader: SheetReader,
+}
+
 impl Vocabulary for Main {
     fn reads(self, uri: Option<&str>) -> bool {
         matches!(uri, None | Some("") | Some(MAIN))
@@ -104,8 +67,6 @@ impl Vocabulary for Ext {
 /// The tree of `xml`, which must parse.
 pub fn parse(xml: &str) -> El {
     diacraft_container::xml::parse(xml.as_bytes()).unwrap()
-}
-
 }
 
 /// Reads `xml` as an element that is only a sheet, in the vocabulary `V`, with budgets `caps`.

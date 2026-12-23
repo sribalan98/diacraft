@@ -6,23 +6,21 @@
 //!
 //! **Work.** A lookup is charged its name (its bytes, which the hash and the one compare that confirms a find walk) and one step for each cell it looks in, before it looks. A cell's properties
 //! are found by **the hash of their names**, in an index made once for the cell and the page and charged by the bytes of the names it hashes, so that a wrapper of 300,000 properties asked
-//! 300,000 names is a hash each and not a search of names that compares them byte by byte (names that are alike in all but their last bytes make every compare as long as the name, which a
-//! sorted index charged by its levels and not by its bytes let through). A name longer than [`MAX_NAME_BYTES`] is found nowhere: no label of a read holds one. The walk up the parents stops
-//! at the model's depth, which the reader of the cells already holds the chain to, so a hostile chain is 200 steps a name and the caller keeps each name's answer for the label.
+//! 300,000 names is a hash each and not a search that compares names byte by byte. A name longer than [`MAX_NAME_BYTES`] is found nowhere: no label of a read holds one. The walk up the
+//! parents stops at the model's depth, which the reader of the cells already holds the chain to, so a hostile chain is 200 steps a name and the caller keeps each name's answer for the label.
 
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
 use std::hash::{BuildHasher, RandomState};
 
-use crate::cells::{Cell, CellId, Graph};
 use crate::error::DrawioError;
 use crate::limits::MAX_CELL_DEPTH;
+use crate::read::cells::{Cell, CellId, Graph};
 use crate::report::{Reading, Unit};
 
 /// The longest name of a property that a placeholder can name, in bytes: past it a property is never found by name (its row is made all the same), so that no compare of two names costs
 /// more than this.
-pub(super) const MAX_NAME_BYTES: usize = 4_096;
-
+pub(in crate::model) const MAX_NAME_BYTES: usize = 4_096;
 
 /// The most steps up the parents one lookup takes: the depth the cells are held to, and the layer and the root above them.
 const MAX_UP: usize = MAX_CELL_DEPTH + 4;
@@ -32,7 +30,7 @@ const MAX_ID_BYTES: usize = 4_096;
 
 /// What the name of a placeholder stands for.
 #[derive(Debug, Clone, PartialEq)]
-pub(super) enum Found<'a> {
+pub(in crate::model) enum Found<'a> {
     /// The text's own cell holds a property of this name, at this place among its properties: the shape has a row for it, and the placeholder is a field of it.
     Own(usize),
     /// A property of an ancestor, of the page's root cell or of the file: its value, to be copied.
@@ -54,19 +52,19 @@ pub(super) enum Found<'a> {
 }
 
 /// The cell a lookup starts from and what it can see.
-pub(super) struct Ask<'a> {
-    pub(super) graph: &'a Graph,
-    pub(super) vars: &'a [(String, String)],
+pub(in crate::model) struct Ask<'a> {
+    pub(in crate::model) graph: &'a Graph,
+    pub(in crate::model) vars: &'a [(String, String)],
     /// The cell whose label is read, as the file has it.
-    pub(super) cell: &'a Cell,
-    pub(super) cid: CellId,
+    pub(in crate::model) cell: &'a Cell,
+    pub(in crate::model) cid: CellId,
     /// The cell is the shape being made: its properties are the shape's rows, and a placeholder that names one is a field. Else its properties are copied like an ancestor's.
-    pub(super) own: bool,
+    pub(in crate::model) own: bool,
 }
 
 /// The indexes of property lists by name, for the page being read and for the file's `vars`.
 #[derive(Default)]
-pub(super) struct Lookups {
+pub(in crate::model) struct Lookups {
     /// By the index of the cell in the page's list.
     cells: HashMap<usize, Index>,
     /// The same for the file's `vars`, made once.
@@ -80,7 +78,7 @@ type Index = HashMap<u64, u32>;
 
 impl Lookups {
     /// Forgets the indexes of the page that was read: the next page's cells are other cells.
-    pub(super) fn new_page(&mut self) {
+    pub(in crate::model) fn new_page(&mut self) {
         self.cells.clear();
     }
 
@@ -111,7 +109,7 @@ impl Lookups {
     }
 
     /// What `name` stands for, seen from the cell `ask` names: its own properties, the ancestors', the page's root cell's, the file's, and then the predefined names. Charged before it looks.
-    pub(super) fn find<'a>(&mut self, reading: &mut Reading<'_>, ask: &Ask<'a>, name: &str) -> Result<Found<'a>, DrawioError> {
+    pub(in crate::model) fn find<'a>(&mut self, reading: &mut Reading<'_>, ask: &Ask<'a>, name: &str) -> Result<Found<'a>, DrawioError> {
         reading.charge(Unit::LabelSteps, u64::try_from(name.len()).unwrap_or(u64::MAX).saturating_add(1))?;
         if name.len() <= MAX_NAME_BYTES {
             // The name is hashed once, whatever the number of cells it is looked for in.
@@ -166,13 +164,14 @@ fn search(reading: &mut Reading<'_>, index: &Index, props: &[(String, String)], 
     let found = index.get(&hash).and_then(|i| usize::try_from(*i).ok());
     Ok(found.filter(|i| props.get(*i).is_some_and(|p| p.0 == name)))
 }
+
 /// A number of px as text: the shortest that reads back as it.
 fn px_text(n: f64) -> String {
     if n.is_finite() { format!("{n}") } else { "0".to_owned() }
 }
 
 /// A prefix of `text` of at most `max` bytes, cut where a character ends.
-pub(super) fn cut(text: &str, max: usize) -> &str {
+pub(in crate::model) fn cut(text: &str, max: usize) -> &str {
     if text.len() <= max {
         return text;
     }
@@ -185,7 +184,7 @@ pub(super) fn cut(text: &str, max: usize) -> &str {
 
 /// The names draw.io predefines, for a name no property has.
 fn predefined<'a>(ask: &Ask<'a>, name: &str) -> Found<'a> {
-    let size = |pick: fn(&crate::geom::Geometry) -> f64| ask.cell.geometry.as_deref().map_or(0.0, pick);
+    let size = |pick: fn(&crate::read::geom::Geometry) -> f64| ask.cell.geometry.as_deref().map_or(0.0, pick);
     match name {
         "id" => Found::Made(cut(&ask.cell.id, MAX_ID_BYTES).to_owned()),
         "width" => Found::Made(px_text(size(|g| g.width))),
@@ -200,5 +199,5 @@ fn predefined<'a>(ask: &Ask<'a>, name: &str) -> Found<'a> {
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../../unit-tests/crates/mxfile/src/model/contents/lookup/tests.rs"]
+mod tests;

@@ -1,40 +1,26 @@
-//! The roots of `content.xml` and `styles.xml`, and what the document's containers hold that no field reads (hold it in the model; the design's §3.4 rows for the
-//! roots and for the elements kept whole).
+//! The roots of `content.xml` and `styles.xml`, and what the document's containers hold that no field reads (`OdfDoc::roots`, `OdfDoc::kept`).
 //!
-//! **The roots.** The attributes the model holds for the root of a part (`OdfDoc::roots`, the namespace declarations among them) are written on the root of the part made, in their order, with the
-//! declarations the part's own names need (`office`, `style`, `text`, `draw`, `fo`, `svg`) put in front when the root has none; a root that binds one of them to another namespace is refused in
-//! words. A model that holds no root leaves the root as [`crate::base`] makes it (`office:version="1.4"`).
-//!
-//! **The containers.** A child of the document's containers that no field reads (`office:scripts`, an unknown child of `office:body`, `office:drawing` or `office:master-styles`, or of the root of a
-//! part) is kept whole in `OdfDoc::kept`, inside one element for each container it stands in, nested from the root of its part, after the number of children the reader read before it
-//! (`read/unread.rs`). **It is put back in the container of the part made, at that place** (among the children the part made holds, the ones kept before it counted: so what stood together
-//! stays together, in the order it had). The attributes of a container are in the roots under `<part>/<element>/<element>` and are put on the element they name.
-//!
-//! **What is not placed**, and counted for the note ([`crate::SaveNote::DocumentDataUnwritten`]): an entry that stands in a container the part made does not have (a master page other than the
-//! one the package is made with, a layer set), an entry whose elements are not one chain, and a container's attributes whose element the part made does not have. **Nor is a piece whose prefix
-//! nothing binds where it would go**: an attribute of the root or of a container that neither the element nor one above it declares the prefix of, and an entry that uses a
-//! prefix the declarations in force in its container do not bind (its file bound it on an element the model does not keep the declarations of). Such a piece would make the part one that a
-//! namespace-aware reader refuses; a name that is no qualified name, or a declaration XML Namespaces does not allow, is refused in words ([`crate::write::kept`]).
+//! [`dress`] puts the model's root attributes on the root of the part made, and each kept child back into its container at the place the reader
+//! counted (`read/kept/unread.rs`), so what stood together stays together. What is not placed is counted for
+//! [`crate::SaveNote::DocumentDataUnwritten`]: an entry whose container the part lacks (a master page other than the package's, a layer set), one
+//! that is not one chain, and a piece whose prefix nothing binds where it goes, which a namespace-aware reader would refuse. A name that is no
+//! qualified name is refused in words ([`crate::write::markup::kept`]).
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use diacraft_container::xml::{El, Node};
-use diacraft_doc::{Document, Placed, RawElement, RawNode};
+use diacraft_doc::{Document, Placed, RawAttrs, RawElement, RawNode};
 use diacraft_sort::SharedSort as _;
 
 use super::document::Left;
 use super::{WORDS_KEPT, WORDS_NAMES, bounded, ensure_declarations, set_version};
-use crate::base::VERSION;
 use crate::limits::Limits;
-use crate::write::kept::{Bindings, binds, declaration_ok, declare_into, declared_by, in_force, is_qname, placeable};
+use crate::package::base::VERSION;
+use crate::write::markup::kept::{Bindings, binds, declaration_ok, declare_into, declared_by, in_force, is_qname, placeable};
 use crate::write::{WriteError, WriteWork};
 
-const OFFICE_URI: &str = "urn:oasis:names:tc:opendocument:xmlns:office:1.0";
-const STYLE_URI: &str = "urn:oasis:names:tc:opendocument:xmlns:style:1.0";
-const TEXT_URI: &str = "urn:oasis:names:tc:opendocument:xmlns:text:1.0";
-const DRAW_URI: &str = "urn:oasis:names:tc:opendocument:xmlns:drawing:1.0";
-const FO_URI: &str = "urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0";
-const SVG_URI: &str = "urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0";
+use crate::ns::{DRAW, FO, OFFICE, STYLE, SVG, TEXT};
 
 /// What the document's containers hold that a part can be given back, at most, in bytes of markup: the reader reads no more of a part (and a `.diacraft` file holds no more).
 const MOST_KEPT: usize = 16 * 1024 * 1024;
@@ -120,6 +106,11 @@ fn drop_unbound(attrs: &mut Vec<(String, String)>, outer: &Bindings, work: &mut 
 }
 
 /// The part `part` (`content.xml` or `styles.xml`) of the package made from `text`, with the model's root and containers put in. A model that holds none of it gives `text` as it is.
+///
+/// The root keeps the model's attributes in their order, with the declarations of `office`, `style`, `text`, `draw`, `fo` and `svg` put in front when
+/// it has none; a root that binds one of them to another namespace is refused in words, and a model with no root keeps the root
+/// [`crate::package::base`] makes (`office:version="1.4"`). A container's attributes, kept under `<part>/<element>/<element>`, go on the element they
+/// name.
 pub(super) fn dress(
     part: &str,
     text: &str,
@@ -138,43 +129,66 @@ pub(super) fn dress(
     if own_root.is_none() && attrs_of_containers.is_empty() && entries.is_empty() && !super::document::wants(part, doc) {
         return Ok(Dressed { bytes: text.as_bytes().to_vec(), left: Left::default() });
     }
-    // Each entry and each container with attributes is a step of the save, charged before anything is made of it.
-    work.charge_steps(entries.len().saturating_add(attrs_of_containers.len()))?;
-    // Bounded before a tree is made of it: the entries of this part, and the attributes.
+    charge_entries(entries.len(), attrs_of_containers.len(), work)?;
+    check_entries_bounded(&entries)?;
     let mut root = diacraft_container::xml::parse(text.as_bytes()).map_err(|e| WriteError::SelfCheck(format!("the package made is not XML: {e}")))?;
     let mut unplaced = 0usize;
     if let Some((_, attrs)) = own_root {
+        unplaced = unplaced.saturating_add(place_root_attrs(&mut root, attrs, work)?);
+    }
+    unplaced = unplaced.saturating_add(place_container_attrs(&mut root, &attrs_of_containers, work)?);
+    let (groups, skipped) = group_entries(&root, &entries, work)?;
+    unplaced += skipped;
+    unplaced = unplaced.saturating_add(place_groups(&mut root, groups));
     let left = super::document::put(part, &mut root, doc, limits, work, pictures)?.plus(Left { containers: unplaced, ..Left::default() });
     let bytes = diacraft_container::xml::to_bytes(&root, b"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n", b"\n", true)
         .map_err(|_| WriteError::Unsupported(WORDS_NAMES))?;
     work.charge_copy(bytes.len(), limits)?;
     Ok(Dressed { bytes, left })
+}
+
+/// Each entry and each container with attributes is a step of the save, charged before anything is made of it.
+fn charge_entries(entries: usize, containers: usize, work: &mut WriteWork) -> Result<(), WriteError> {
+    work.charge_steps(entries.saturating_add(containers))?;
+    Ok(())
+}
+
+/// Bounded before a tree is made of it: the entries of this part, and the attributes.
+fn check_entries_bounded(entries: &[&Placed]) -> Result<(), WriteError> {
     if !bounded(entries.iter().map(|p| &p.node), MOST_KEPT) {
         return Err(WriteError::Unsupported(WORDS_KEPT));
     }
+    Ok(())
+}
+
+/// The attributes of the root of the part made: the model's, with the standard namespaces and version put in order and an attribute whose prefix the root does not declare left out.
+fn place_root_attrs(root: &mut El, attrs: &RawAttrs, work: &mut WriteWork) -> Result<usize, WriteError> {
     // The package is written as an ODF 1.4 one (every part says so), whatever the file the model was read from was: the two prefixes of the pre-standard W3C namespaces (`fo` and
     // `svg`, which a file of ODF 1.0 binds so, and which the reader takes as the standard's) are bound to the standard's, which the names this writer writes are in.
     let standard = |name: &str, value: &str| match (name, value) {
-            ("xmlns:fo", "http://www.w3.org/1999/XSL/Format") => FO_URI.to_owned(),
-            ("xmlns:svg", "http://www.w3.org/2000/svg") => SVG_URI.to_owned(),
+        ("xmlns:fo", "http://www.w3.org/1999/XSL/Format") => FO.to_owned(),
+        ("xmlns:svg", "http://www.w3.org/2000/svg") => SVG.to_owned(),
         _ => value.to_owned(),
     };
     let mut pairs: Vec<(String, String)> = attrs.iter().map(|(k, v)| (k.to_owned(), standard(k, v))).collect();
-        let declared = ensure_declarations(
-            &mut pairs,
-            &[("office", OFFICE_URI), ("style", STYLE_URI), ("text", TEXT_URI), ("draw", DRAW_URI), ("fo", FO_URI), ("svg", SVG_URI)],
-        )?;
-        set_version(&mut pairs, &declared, OFFICE_URI, VERSION);
+    let declared =
+        ensure_declarations(&mut pairs, &[("office", OFFICE), ("style", STYLE), ("text", TEXT), ("draw", DRAW), ("fo", FO), ("svg", SVG)])?;
+    set_version(&mut pairs, &declared, OFFICE, VERSION);
     // An attribute of the root whose prefix the root does not declare is not written.
-        unplaced = unplaced.saturating_add(drop_unbound(&mut pairs, &Bindings::new(), work)?);
+    let unplaced = drop_unbound(&mut pairs, &Bindings::new(), work)?;
     root.attrs = pairs;
-    }
+    Ok(unplaced)
+}
+
+/// The attributes of each container the model holds, put on the element of the part made they name, with an attribute whose prefix nothing binds there left out and counted.
+fn place_container_attrs(root: &mut El, attrs_of_containers: &[&(Arc<str>, RawAttrs)], work: &mut WriteWork) -> Result<usize, WriteError> {
+    let mut unplaced = 0usize;
     for (key, attrs) in attrs_of_containers {
         let names: Vec<&str> = key.split('/').skip(1).map(local).collect();
         // What is in force on the container's parent, for the prefixes of its attributes.
         work.charge_steps(root.attrs.len())?;
-        let outer = in_force(&root, names.split_last().map_or(&[][..], |(_, parent)| parent));
-        let Some(el) = container_mut(&mut root, &names) else {
+        let outer = in_force(root, names.split_last().map_or(&[][..], |(_, parent)| parent));
+        let Some(el) = container_mut(root, &names) else {
             unplaced += 1;
             continue;
         };
@@ -195,23 +209,24 @@ pub(super) fn dress(
         }
         unplaced = unplaced.saturating_add(drop_unbound(&mut el.attrs, &outer, work)?);
     }
-    // The entries, grouped by the container they stand in, so that each container is found once and each is filled in one pass: the places are counted among the children the reader
-    // read, and the container is searched for among the elements the part made (the deepest containers first, so that the root's own children are not the ones a search walks).
-    let mut groups: Vec<Group<'_>> = Vec::new();
+    Ok(unplaced)
+}
+
+/// The entries, grouped by the container they stand in, so that each container is found once and each is filled in one pass: the places are counted among the children the reader
+/// read, and the container is searched for among the elements the part made (the deepest containers first, so that the root's own children are not the ones a search walks).
+fn group_entries<'a>(root: &El, entries: &[&'a Placed], work: &mut WriteWork) -> Result<(Vec<Group<'a>>, usize), WriteError> {
+    let mut groups: Vec<Group<'a>> = Vec::new();
     let mut by_path: HashMap<String, usize> = HashMap::new();
     // What is in force in each container an entry goes in, found once for each container.
     let mut in_container: HashMap<String, Bindings> = HashMap::new();
-    for entry in entries {
+    let mut unplaced = 0usize;
+    for &entry in entries {
         let Some((_, chain)) = chain_of(&entry.node) else {
             unplaced += 1;
             continue;
         };
         let key = chain.containers.join("/");
-        if !in_container.contains_key(&key) {
-            work.charge_steps(root.attrs.len())?;
-            in_container.insert(key.clone(), in_force(&root, &chain.containers));
-        }
-        let Some((fits, steps)) = in_container.get(&key).and_then(|bindings| placeable(chain.node, bindings)) else {
+        let fits = placeable_in_container(root, &chain, &key, &mut in_container, work)?;
         // An entry whose prefix nothing binds in its container is not put in (it would be unbound there).
         if !fits {
             unplaced += 1;
@@ -231,12 +246,34 @@ pub(super) fn dress(
             }
         }
     }
+    Ok((groups, unplaced))
+}
+
+/// What is in force in each container an entry goes in, found once for each container, and whether an entry's prefixes are all bound there.
+fn placeable_in_container(
+    root: &El,
+    chain: &Chain<'_>,
+    key: &str,
+    in_container: &mut HashMap<String, Bindings>,
+    work: &mut WriteWork,
+) -> Result<bool, WriteError> {
+    if !in_container.contains_key(key) {
+        work.charge_steps(root.attrs.len())?;
+        in_container.insert(key.to_owned(), in_force(root, &chain.containers));
+    }
+    let Some((fits, steps)) = in_container.get(key).and_then(|bindings| placeable(chain.node, bindings)) else {
         return Err(WriteError::Unsupported(WORDS_NAMES));
     };
     work.charge_steps(steps)?;
+    Ok(fits)
+}
+
+/// Puts each group of entries into the container of the part made, at the place counted among its children, and gives how many entries had no container there.
+fn place_groups(root: &mut El, mut groups: Vec<Group<'_>>) -> usize {
+    let mut unplaced = 0usize;
     groups.shared_sort_by_key(|(path, _)| std::cmp::Reverse(path.len()));
     for (path, list) in groups {
-        let Some(container) = container_mut(&mut root, &path) else {
+        let Some(container) = container_mut(root, &path) else {
             unplaced = unplaced.saturating_add(list.len());
             continue;
         };
@@ -257,10 +294,9 @@ pub(super) fn dress(
         merged.extend(rest);
         container.children = merged;
     }
+    unplaced
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-}
+#[path = "../../../../../unit-tests/crates/odg/src/write/model/containers/tests.rs"]
+mod tests;

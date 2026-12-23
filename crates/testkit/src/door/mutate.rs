@@ -330,6 +330,20 @@ fn lie_in_a_record(raws: &mut [Raw], rng: &mut Rng) -> String {
     let Some(r) = raws.get_mut(i) else { return "nothing".to_owned() };
     let name = String::from_utf8_lossy(&r.name).into_owned();
     match rng.below(20) {
+        arm @ 0..=3 => sizes(arm, r, &name, false_size),
+        arm @ 4..=5 => checksums(arm, r, &name),
+        arm @ 6..=7 => names(arm, r, &name),
+        arm @ 8..=10 => method_and_flags(arm, r, &name, rng),
+        arm @ 11..=12 => offsets(arm, raws, i, other, &name, rng),
+        arm @ 13..=14 => zip64(arm, r, &name),
+        15 => left_out(r, &name),
+        arm @ 16..=17 => data(arm, r, &name, rng),
+        arm => extra_fields_and_descriptor(arm, r, &name),
+    }
+}
+
+fn sizes(arm: usize, r: &mut Raw, name: &str, false_size: u32) -> String {
+    match arm {
         0 => {
             r.central_size = false_size;
             format!("`{name}`: the central record says the size is {false_size}")
@@ -342,26 +356,35 @@ fn lie_in_a_record(raws: &mut [Raw], rng: &mut Rng) -> String {
             r.central_compressed = false_size;
             format!("`{name}`: the central record says the compressed size is {false_size}")
         }
-        3 => {
+        _ => {
             r.compressed = false_size;
             format!("`{name}`: the local header says the compressed size is {false_size}")
         }
-        4 => {
+    }
+}
+
+fn checksums(arm: usize, r: &mut Raw, name: &str) -> String {
+    if arm == 4 {
         r.central_crc ^= 0xDEAD_BEEF;
         format!("`{name}`: the central record's checksum is wrong")
-        }
-        5 => {
+    } else {
         r.crc = 0;
         format!("`{name}`: the local header's checksum is 0")
     }
-        6 => {
+}
+
+fn names(arm: usize, r: &mut Raw, name: &str) -> String {
+    if arm == 6 {
         r.central_name = format!("{name}.other").into_bytes();
         format!("`{name}`: the central record names `{name}.other`")
-        }
-        7 => {
+    } else {
         r.name = format!("x{name}").into_bytes();
         format!("`{name}`: the local header names `x{name}`")
     }
+}
+
+fn method_and_flags(arm: usize, r: &mut Raw, name: &str, rng: &mut Rng) -> String {
+    match arm {
         8 => {
             let method = *rng.pick(&[0u16, 1, 9, 12, 14, 93, 99, 0xFFFF]).unwrap_or(&99);
             r.central_method = method;
@@ -372,61 +395,72 @@ fn lie_in_a_record(raws: &mut [Raw], rng: &mut Rng) -> String {
             r.method = method;
             format!("`{name}`: the local header says method {method}, the data are as they were")
         }
-        10 => {
+        _ => {
             r.flags = *rng.pick(&[1u16, 8, 0x0800, 0x0049, 0xFFFF]).unwrap_or(&8);
             r.central_flags = *rng.pick(&[0u16, 1, 8, 0xFFFF]).unwrap_or(&0);
             format!("`{name}`: flags {:#x} (local) and {:#x} (central)", r.flags, r.central_flags)
         }
-        11 => {
+    }
+}
+
+fn offsets(arm: usize, raws: &mut [Raw], i: usize, other: usize, name: &str, rng: &mut Rng) -> String {
+    if arm == 11 {
         let other_offset = *rng.pick(&[0u32, 1, 30, 0xFFFF_FFFF, 0x7FFF_FFFF]).unwrap_or(&0);
+        if let Some(r) = raws.get_mut(i) {
             r.offset = Some(other_offset);
-        format!("`{name}`: the central record points at {other_offset}")
         }
-        12 => {
+        format!("`{name}`: the central record points at {other_offset}")
+    } else {
         let target = raws.get(other).map(|o| u32::try_from(o.payload.len()).unwrap_or(0).saturating_add(30));
         if let Some(r) = raws.get_mut(i) {
             r.offset = target;
         }
         format!("`{name}`: the central record points at another entry's place ({other})")
     }
-        13 => {
+}
+
+fn zip64(arm: usize, r: &mut Raw, name: &str) -> String {
+    if arm == 13 {
         r.extra = vec![0x01, 0x00, 0xFF, 0xFF, 1, 2, 3];
         r.central_extra =
             vec![0x01, 0x00, 0x10, 0x00, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF];
         format!("`{name}`: extra fields with a Zip64 record that lies")
-        }
-        14 => {
+    } else {
         r.central_size = 0xFFFF_FFFF;
         r.central_compressed = 0xFFFF_FFFF;
         r.offset = Some(0xFFFF_FFFF);
         format!("`{name}`: Zip64 markers in the central record and no Zip64 record")
     }
-        15 => {
+}
+
+fn left_out(r: &mut Raw, name: &str) -> String {
     r.listed = false;
     format!("`{name}` is in no central record")
 }
-        16 => {
+
+fn data(arm: usize, r: &mut Raw, name: &str, rng: &mut Rng) -> String {
+    if arm == 16 {
         r.payload.truncate(r.payload.len() / 2);
         format!("`{name}`: the data are cut to half, the headers as they were")
-        }
-        17 => {
+    } else {
         let junk: Vec<u8> = (0..r.payload.len().min(64)).map(|_| rng.byte()).collect();
         r.payload = junk;
         format!("`{name}`: the data are noise, the headers as they were")
     }
-        18 => {
+}
+
+fn extra_fields_and_descriptor(arm: usize, r: &mut Raw, name: &str) -> String {
+    if arm == 18 {
         r.extra = vec![0xAB; 70];
         r.central_extra = vec![0xCD; 3];
         format!("`{name}`: extra fields that are noise")
-        }
-        _ => {
+    } else {
         r.flags |= 8;
         r.crc = 0;
         r.compressed = 0;
         r.size = 0;
         format!("`{name}`: a data descriptor is claimed and the local sizes are 0")
     }
-}
 }
 
 fn lie_in_the_tail(raws: &[Raw], tail: &mut Tail, rng: &mut Rng) -> String {
@@ -581,7 +615,5 @@ fn xml_class(seed: &Seed, class: Class, rng: &mut Rng) -> Option<(Vec<u8>, Strin
 }
 
 #[cfg(test)]
-mod tests {
-        for class in
-            [Class::Duplicate, Class::Remove, Class::Reorder, Class::Rename, Class::Bomb, Class::Lie, Class::Formula, Class::Loop, Class::Chain]
-}
+#[path = "../../../../unit-tests/crates/testkit/src/door/mutate/tests.rs"]
+mod tests;

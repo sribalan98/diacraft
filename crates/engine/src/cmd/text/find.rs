@@ -5,9 +5,9 @@
 use diacraft_doc::Document;
 use serde_json::{Map, Value, json};
 
-use super::params::{optional_whole, page_for};
-use super::{CommandSpec, has_document, required_text};
 use crate::Session;
+use crate::cmd::params::{known_keys, optional_bool, optional_whole, optional_whole_of, page_for};
+use crate::cmd::{CommandSpec, has_document, required_text};
 use crate::draw::find::{self, Cursor, Found, Kind, MAX_LISTED, Pattern, Scope, Skipped, Spot, Within};
 use crate::error::{Result, bad, failed};
 
@@ -17,7 +17,6 @@ const MAX_SELECTED: usize = 200_000;
 /// The listing's default length.
 const DEFAULT_LIMIT: usize = 100;
 
-pub(super) fn specs() -> Vec<CommandSpec> {
 /// What both commands take: the pattern, the scope and the places to look in.
 struct Request {
     pattern: Pattern,
@@ -25,31 +24,24 @@ struct Request {
     within: Within,
 }
 
-fn flag(p: &Value, key: &str, cmd: &str) -> Result<Option<bool>> {
-    match p.get(key) {
-        None | Some(Value::Null) => Ok(None),
-        Some(Value::Bool(b)) => Ok(Some(*b)),
-        Some(_) => Err(bad(cmd, format!("`{key}` must be true or false"))),
-    }
-}
-
+pub(in crate::cmd) fn specs() -> Vec<CommandSpec> {
     vec![
         cmd!(
             query "edit.find",
             "Find",
             ["Home", "Editing"],
             None,
-            "what: text, what to find, up to 1,024 characters, with the special characters ^t a tab, ^l a manual line break, ^- an optional hyphen, ^? any one character and ^^ a caret; \
-             scope: selection, page or all, default page (selection looks in `ids` and the shapes inside them, all in every page in the order they are numbered: the foreground pages, then the background pages); \
-             page: whole number, optional, the id of the page for the scope selection or page (default: the first page holding all of `ids`, else the first page that is not a background); \
-             ids: array of whole numbers, the shapes selected, for the scope selection; \
-             in: array of text, shape_data, shape_name or user_cell, where to look, default [\"text\"]; \
-             match_case: true or false, default false; \
-             whole_words: true or false, default false (a word is letters, digits and `_`, so `for` is not in `forest`); \
-             after: {page, id, place, row, offset}, optional, a match's place: the list starts at the first match after the characters before `offset` there, and goes round to the start of the scope when it reaches the end (see wrap); \
-             wrap: true or false, optional, default true, see after; \
-             limit: whole number from 1 to 10,000, default 100 → \
-             {matches: [{page, id, place (text, shape_data, shape_name or user_cell), row, start, end (in characters of the text the place shows), shape_name, context}], truncated, wrapped, shapes, unread (the sections of shape data or user-defined cells with more than 20,000 rows in a shape, which are not read)}",
+            "what: text, what to find, up to 1,024 characters. The special characters are ^t a tab, ^l a manual line break, ^- an optional hyphen, ^? any \
+             one character and ^^ a caret; scope: selection, page or all, default page. With selection it looks in `ids` and the shapes inside them, and \
+             with all in every page in the order they are numbered: the foreground pages, then the background pages; page: whole number, optional. The id of \
+             the page for the scope selection or page (default: the first page holding all of `ids`, else the first page that is not a background); ids: \
+             array of whole numbers. The shapes selected, for the scope selection; in: array of text, shape_data, shape_name or user_cell, where to look. \
+             The default is [\"text\"]; match_case: true or false, default false; whole_words: true or false, default false (a word is letters, digits and \
+             `_`, so `for` is not in `forest`); after: {page, id, place, row, offset}, optional, a match's place. The list starts at the first match after \
+             the characters before `offset` there, and goes round to the start of the scope when it reaches the end (see wrap); wrap: true or false, \
+             optional. The default is true, see after; limit: whole number from 1 to 10,000, default 100. The answer is {matches: [{page, id, place (text, \
+             shape_data, shape_name or user_cell), row, start, end (in characters of the text the place shows), shape_name, context}], truncated, wrapped, \
+             shapes, unread}. Its unread is the sections of shape data or user-defined cells with more than 20,000 rows in a shape, which are not read",
             has_document,
             find_command
         ),
@@ -58,19 +50,19 @@ fn flag(p: &Value, key: &str, cmd: &str) -> Result<Option<bool>> {
             "Replace",
             ["Home", "Editing"],
             None,
-            "what: text, what to find, as in edit.find; \
-             with: text, what takes its place, at most 100,000 characters (empty takes the matches out), and a replacement may write at most 64 MiB of text in all; \
-             scope: selection, page or all, as in edit.find; \
-             page: whole number, optional, as in edit.find; \
-             ids: array of whole numbers, the shapes selected, as in edit.find; \
-             in: array of text, shape_data, shape_name or user_cell, where to look, default [\"text\"], as in edit.find; \
-             match_case: true or false, default false; \
-             whole_words: true or false, default false; \
-             at: {page, id, place, row, start, end}, optional, one match as edit.find lists it, so that only that one is replaced, and it is an error if it is no longer there (without it every match in the scope is replaced, as one undo step) → \
-             {replaced, shapes, pages, skipped: [{page, id, place, row, start, end, why}], skipped_total, locked, unread, next: {page, id, place, row, offset}}, \
-             where a match is left when it is in a field's result, in a cell a formula works out, or when the result would not be allowed there (a name that is empty, \
-             text of a shape that is too long, a number in a cell of text), and every match of a shape on a locked layer is left, a member of a group by its own layers, \
-             and counted in locked as well as in skipped_total, and a call that replaces nothing because every match left is on a locked layer fails",
+            "what: text, what to find, as in edit.find; with: text, what takes its place, at most 100,000 characters \
+             (empty takes the matches out). A replacement may write at most 64 MiB of text in all; scope: selection, page \
+             or all, as in edit.find; page: whole number, optional, as in edit.find; ids: array of whole numbers. The \
+             shapes selected, as in edit.find; in: array of text, shape_data, shape_name or user_cell, where to look. The \
+             default is [\"text\"], as in edit.find; match_case: true or false, default false; whole_words: true or false, \
+             default false; at: {page, id, place, row, start, end}, optional, one match as edit.find lists it, so that \
+             only that one is replaced. It is an error if that match is gone, and without it every match in the scope is \
+             replaced, as one undo step. The answer is {replaced, shapes, pages, skipped: [{page, id, place, row, start, \
+             end, why}], skipped_total, locked, unread, next: {page, id, place, row, offset}}. A match is left when it is \
+             in a field's result or in a cell a formula works out. It is also left when the result would not be allowed \
+             there (a name that is empty, text of a shape that is too long, a number in a cell of text). Every match of a \
+             shape on a locked layer is left, a member of a group by its own layers, and counted in locked as well as in \
+             skipped_total. A call that replaces nothing because every match left is on a locked layer fails",
             has_document,
             replace_command
         ),
@@ -78,7 +70,11 @@ fn flag(p: &Value, key: &str, cmd: &str) -> Result<Option<bool>> {
 }
 
 fn whole(p: &Value, key: &str, cmd: &str) -> Result<Option<usize>> {
-    match p.get(key) {
+    whole_of(p.get(key), key, cmd)
+}
+
+fn whole_of(value: Option<&Value>, key: &str, cmd: &str) -> Result<Option<usize>> {
+    match value {
         None | Some(Value::Null) => Ok(None),
         Some(v) => v.as_u64().and_then(|n| usize::try_from(n).ok()).map(Some).ok_or_else(|| bad(cmd, format!("`{key}` must be a whole number"))),
     }
@@ -141,15 +137,14 @@ fn scope_of(doc: &Document, p: &Value, cmd: &str) -> Result<Scope> {
 
 fn request(doc: &Document, p: &Value, cmd: &str) -> Result<Request> {
     let what = required_text(p, "what", cmd)?;
-    let pattern =
-        Pattern::parse(what, flag(p, "match_case", cmd)?.unwrap_or(false), flag(p, "whole_words", cmd)?.unwrap_or(false)).map_err(|e| bad(cmd, e))?;
+    let pattern = Pattern::parse(what, optional_bool(p, "match_case", cmd)?.unwrap_or(false), optional_bool(p, "whole_words", cmd)?.unwrap_or(false))
+        .map_err(|e| bad(cmd, e))?;
     Ok(Request { pattern, scope: scope_of(doc, p, cmd)?, within: within_of(p, cmd)? })
 }
 
 /// A place from `{page, id, place, row}` in `object`.
 fn spot_of(object: &Map<String, Value>, key: &str, cmd: &str) -> Result<Spot> {
-    let value = Value::Object(object.clone());
-    let need = |name: &str| optional_whole(&value, name, cmd)?.ok_or_else(|| bad(cmd, format!("`{key}` needs `{name}`")));
+    let need = |name: &str| optional_whole_of(object.get(name), name, cmd)?.ok_or_else(|| bad(cmd, format!("`{key}` needs `{name}`")));
     let (page, id) = (need("page")?, need("id")?);
     let place = object
         .get("place")
@@ -205,7 +200,7 @@ fn skipped_json(s: &Skipped) -> Value {
 /// Lists matches → `{matches, truncated, wrapped, shapes}`.
 fn find_command(s: &mut Session, p: &Value) -> Result<Value> {
     const ID: &str = "edit.find";
-    let doc = s.document().ok_or_else(|| failed(ID, "no document open"))?;
+    let doc = s.document_or(ID)?;
     let req = request(doc, p, ID)?;
     let limit = match whole(p, "limit", ID)? {
         None => DEFAULT_LIMIT,
@@ -215,11 +210,12 @@ fn find_command(s: &mut Session, p: &Value) -> Result<Value> {
     let cursor = match object(p, "after", ID)? {
         None => None,
         Some(after) => {
-            let offset = whole(&Value::Object(after.clone()), "offset", ID)?.unwrap_or(0);
+            known_keys(after, &["page", "id", "place", "row", "offset"], "`after`", "it takes page, id, place, row and offset", ID)?;
+            let offset = whole_of(after.get("offset"), "offset", ID)?.unwrap_or(0);
             Some(Cursor { spot: spot_of(after, "after", ID)?, offset })
         }
     };
-    let wrap = flag(p, "wrap", ID)?.unwrap_or(true);
+    let wrap = optional_bool(p, "wrap", ID)?.unwrap_or(true);
     let outcome = find::find(doc, &req.scope, &req.pattern, req.within, cursor.as_ref(), limit, wrap).map_err(|problem| problem.into_engine(ID))?;
     Ok(json!({
         "matches": outcome.found.iter().map(found_json).collect::<Vec<_>>(),
@@ -233,15 +229,16 @@ fn find_command(s: &mut Session, p: &Value) -> Result<Value> {
 /// Replaces → `{replaced, shapes, pages, skipped, skipped_total, locked, next}`.
 fn replace_command(s: &mut Session, p: &Value) -> Result<Value> {
     const ID: &str = "edit.replace";
-    let doc = s.document().ok_or_else(|| failed(ID, "no document open"))?;
+    let doc = s.document_or(ID)?;
     let req = request(doc, p, ID)?;
     let with = required_text(p, "with", ID)?.to_owned();
     let one = match object(p, "at", ID)? {
         None => None,
         Some(at) => {
-            let value = Value::Object(at.clone());
-            let start = whole(&value, "start", ID)?.ok_or_else(|| bad(ID, "`at` needs `start`"))?;
-            let end = whole(&value, "end", ID)?.ok_or_else(|| bad(ID, "`at` needs `end`"))?;
+            let keys = ["page", "id", "place", "row", "start", "end", "shape_name", "context"];
+            known_keys(at, &keys, "`at`", "it takes a match as edit.find lists it", ID)?;
+            let start = whole_of(at.get("start"), "start", ID)?.ok_or_else(|| bad(ID, "`at` needs `start`"))?;
+            let end = whole_of(at.get("end"), "end", ID)?.ok_or_else(|| bad(ID, "`at` needs `end`"))?;
             Some((spot_of(at, "at", ID)?, start, end))
         }
     };
@@ -259,7 +256,7 @@ fn replace_command(s: &mut Session, p: &Value) -> Result<Value> {
         // refusal by a lock.
         if !changed && result.locked > 0 && result.locked == result.skipped_total {
             let left = if result.locked == 1 { "1 match is in a shape".to_owned() } else { format!("{} matches are in shapes", result.locked) };
-            return Err(failed(ID, super::protect::on_locked_layer(&left, "replaced")));
+            return Err(failed(ID, crate::cmd::protect::on_locked_layer(&left, "replaced")));
         }
         Ok((result, changed))
     })?;

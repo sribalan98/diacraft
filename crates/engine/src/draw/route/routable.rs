@@ -1,6 +1,14 @@
+//! The cells that make a connector one the VSDX application routes (`docs/commands/connectors.md` "Routed again elsewhere").
+//!
+//! A connector DiaCraft makes holds `ObjType` 2 and `GlueType` 2 as plain values (`connectors.rs`). One that lacks them, an `.odg` reader's with
+//! `User.DiaCraftRoute`, is given them in a save across to a VSDX type and by a Save As of a drawing from a VSDX file (`across/onto.rs`), never by a
+//! routing. A shape with no route marker, a fixed one-dimensional figure (`shapes.rs`), and an `ObjType` that holds 1, 2 or 4 or a formula are left
+//! as they are; `GlueType` is written only where it reads 0 and holds no formula. DiaCraft's own routing reads neither cell.
 
 use diacraft_doc::{Cell, CellAddr, FormulaSlot, Shape, SheetRef, Value};
 
+use crate::draw::obstacle::{ROUTABLE, flags_of, obj_kind};
+use crate::draw::read::Reader;
 
 /// The cell that says what layout and routing take a shape for.
 pub(crate) const OBJ_TYPE: &str = "ObjType";
@@ -63,3 +71,10 @@ pub(crate) fn dressed(shape: &Shape, lack: Lack) -> Option<Shape> {
     Some(own)
 }
 
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/draw/route/routable/tests.rs"]
+mod tests;
+
+#[cfg(kani)]
+#[path = "../../../../../kani-tests/crates/engine/src/draw/route/routable/kani_proofs.rs"]
+mod kani_proofs;

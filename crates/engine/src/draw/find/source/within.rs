@@ -1,3 +1,7 @@
+//! Which kinds of place a search looks in.
+
+use super::Kind;
+
 /// Which kinds of place a search looks in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Within {

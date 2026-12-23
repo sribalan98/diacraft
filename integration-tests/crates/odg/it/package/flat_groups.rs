@@ -1,6 +1,6 @@
 //! A flat drawing's save and the data of a group. A package keeps a group's own data (a cell beyond its frame, a section) in DiaCraft's document file, in a `group` entry; a flat
 //! document has no such file (`specs` gives it one element for DiaCraft's own data and no more), and the flat writer compared the group's data with nothing and wrote none of
-//! it: an edit of it was **no edit**, and the save was the file's own bytes. The specification asks the other thing of it (and the project rule of its item: a change to what a package
+//! it: an edit of it was **no edit**, and the save was the file's own bytes. The specification asks the other thing of it (and the project rule: a change to what a package
 //! keeps in the document file is refused in words, never dropped), and so a flat save of a group that holds data of its own is refused, with nothing written. What the group's own markup gives it (a
 //! graphic style, glue points, a title and a description) is no data of its own, and is saved with the group moved or resized as before.
 
@@ -9,14 +9,16 @@ use std::sync::Arc;
 use diacraft_doc::{Cell, CellName, Document, Row, Section, Value};
 use diacraft_odg::{Limits, OriginalPackage, WriteError, WriteOptions, WriteWork, write_counted};
 
-use crate::drawing::Drawing;
-use crate::flat::Flat;
-use crate::flat_write::save;
-use crate::write_core::{Open, num_of, open_bytes, set_num, shape_mut};
+use crate::package::flat::Flat;
+use crate::package::flat_write::save;
+use crate::support::drawing::Drawing;
+use crate::write::plan::write_core::{Open, num_of, open_bytes, set_num, shape_mut};
 
 /// The automatic style the group and its members name (a solid red fill: the model holds it as cells of the group).
 const GR1: &str =
     r##"<style:style style:name="gr1" style:family="graphic"><style:graphic-properties draw:fill="solid" draw:fill-color="#ff0000"/></style:style>"##;
+
+const KINDS: [&str; 3] = ["cell", "User", "Prop"];
 
 /// A group with `name` (an attribute, or none), its own style and a glue point of its own, holding two rectangles at `y` centimetres; `inside` goes before its members.
 fn group(name: &str, inside: &str, y: u32) -> String {
@@ -56,8 +58,6 @@ fn give(doc: &mut Document, id: u32, kind: &str) {
         }
     }
 }
-
-const KINDS: [&str; 3] = ["cell", "User", "Prop"];
 
 /// **The vector**: data given to a group of a flat drawing, a group with a name and one with none, is refused in words naming the group; it was saved as no edit, the file the same bytes.
 #[test]

@@ -1,16 +1,17 @@
 //! `shape.reflection`, `shape.glow`, `shape.soft_edges`, `shape.bevel` and `shape.rotation_3d`, through
 //! `Session::execute` as the control channel calls them. Each command writes the cells a file holds,
 //! as constants, on the shape named itself, and `shape.formatting` shows an effect only while it is active.
+#![deny(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::cast_precision_loss)]
 
 use diacraft_doc::{Cell, CellAddr, CellEdit, Document, Owner, SheetRef, Value as CellValue, WriteOrigin};
 use diacraft_engine::formatting::{Rgb, Rotation3dFormat, format_rotation_3d, look_of};
 use diacraft_engine::{EngineError, Session};
 use serde_json::{Value, json};
 
-use crate::edit::{doc, drop_shape, id_of};
-use crate::format::{fv, local, number};
-use crate::odg_build::Dir;
-use crate::protect::{lock, locked};
+use crate::draw::protect::protect::{lock, locked};
+use crate::draw::shapes::edit::{doc, drop_shape, id_of};
+use crate::formatting::shape_cells::format::{fv, local, number};
+use crate::support::odg_build::Dir;
 use crate::{bad_params_msg, blank_session, check_session, run, snapshot};
 
 fn rectangle() -> (Session, u32) {
@@ -387,6 +388,7 @@ fn cutout_and_round_convex_are_refused_until_their_numbers_are_known() {
 }
 
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "a material or light table holds 11 to 15 names, exact in f64")]
 fn every_material_and_light_name_is_its_table_number() {
     let materials =
         ["matte", "warm_matte", "plastic", "metal", "dark_edge", "soft_edge", "flat", "wireframe", "powder", "translucent_powder", "clear"];
@@ -471,7 +473,7 @@ fn no_reflection_no_soft_edges_and_no_bevel_write_their_own_cells_locally() {
     assert!(near(held(&s, id, "BevelDepthSize").unwrap(), 12.0 / 72.0));
 }
 
-/// A "No ..." writes the constant on a shape that holds none, so a theme effect of that kind no longer shows (the first half).
+/// A "No ..." writes the constant on a shape that holds none, so a theme effect of that kind does not show (the first half).
 #[test]
 fn a_no_item_writes_the_constant_on_a_shape_that_holds_nothing() {
     for (command, params, cell) in [
@@ -587,7 +589,7 @@ fn a_shape_locked_against_formatting_is_passed_over_and_listed_and_a_call_of_onl
         let b = drop_shape(&mut s, "rectangle", 6.0, 4.0);
         lock(&mut s, a, "LockFormat", "1");
         // A failure in the words of the lock, and nothing changed (the lock's refusal is not a bad parameter).
-        let words = crate::protect::refused(&mut s, command, with_ids(&params, &[a]));
+        let words = crate::draw::protect::protect::refused(&mut s, command, with_ids(&params, &[a]));
         assert!(words.contains("is locked against formatting, so it was not formatted"), "{command}: {words}");
         let before = doc(&s).clone();
         let answer = run(&mut s, command, with_ids(&params, &[a, b]));
@@ -622,7 +624,7 @@ fn a_field_on_a_group_writes_the_groups_own_sheet_and_not_its_members() {
     }
 }
 
-/// The shadow is formatted through a group's members, unlike the other five, until the reference is measured (owner ruling (a)): Shadow and No Shadow on a group go to
+/// The shadow is formatted through a group's members, unlike the other five, until the reference is measured: Shadow and No Shadow on a group go to
 /// the members, and `shape.formatting` answers the group with its first member's shadow.
 #[test]
 fn a_shadow_on_a_group_goes_to_its_members_and_not_to_the_groups_sheet() {
@@ -687,7 +689,7 @@ fn the_five_effects_come_back_after_a_save_in_each_format() {
     }
 }
 
-// ---- groups, again --------------------------------------------------------------------------------------------------------------
+// ---- effects on a group ---------------------------------------------------------------------------------------------------------
 
 /// `shape.formatting` answers for a group's fill and line with its first member, but an effect of a group is the group's own, so it is what the
 /// group's own sheet says.

@@ -12,12 +12,13 @@ use std::sync::Arc;
 use diacraft_formula::Expr;
 use diacraft_units::{Quantity, Unit};
 
+use crate::eval::values::ops::Operand;
+use crate::eval::values::store::encode;
+use crate::eval::values::strnum::{format_number, read_quantity};
+use crate::eval::values::value::{CellError, Value};
 use crate::eval::{Env, Evaluator};
-use crate::ops::Operand;
+use crate::functions::picture::{Locale, date_string};
 use crate::rules::{BAD_ARGUMENT_ERROR, LOOP_ERROR, MAX_STRING_FORMULA_DEPTH, UNREADABLE_STRING_IN_ARITHMETIC};
-use crate::store::{encode, serial_to_iso};
-use crate::strnum::{format_number, read_quantity};
-use crate::value::{CellError, Value};
 
 /// The longest string read as a formula. A project rule: the formula parser limits its own input, and a string is usually a few words.
 const MAX_STRING_FORMULA_BYTES: usize = 4096;
@@ -30,9 +31,9 @@ enum Unreadable {
     /// An error, except the empty string, which is 0: a function's argument. **Project rule (`unknown`):**
     /// an empty cell given to `MAX` raises no error in the files, and whether it counts as 0 or as no value at all is not told (the two cached
     /// values that show it, `MAX(2, empty)` and `ROUND(MAX(empty, 1.5), 0)`, are 2 either way). It is 0, the typed empty value of an operand
-    /// that cannot convert (an empty slot). An empty text cell of the data
-    /// batch is `""`, where the cell, unlisted, read as the number 0 its kind gives, and the files were scored on that 0.
-    /// To flip to "no value", skip such an argument in `fn_math::extreme` and `sum` and read it as 0 elsewhere. A word and a string of
+    /// that cannot convert (an empty slot). An empty text cell of the data batch
+    /// is `""`, and the saved values of the files are scored with such a cell read as 0.
+    /// To flip to "no value", skip such an argument in `functions::math::extreme` and `sum` and read it as 0 elsewhere. A word and a string of
     /// spaces stay errors.
     EmptyIsZero,
     /// 0: a comparison.
@@ -86,7 +87,7 @@ impl Evaluator<'_, '_> {
         if let Some(inner) = self.eval_string_formula(s, env) {
             match inner {
                 // A name that finds nothing: the string is not readable. A function this evaluator does not have is unknown, and so is the
-                // number: the call is handed back as it is (the round: `IF("_ELLIPSE_THETA(1,2)",1,2)` is not 2).
+                // number: the call is handed back as it is (`IF("_ELLIPSE_THETA(1,2)",1,2)` is not 2).
                 Value::Error(CellError::Ref) => {}
                 u @ Value::Unsupported(_) => return Err(u),
                 Value::Error(e) => return Err(Value::Error(e)),
@@ -166,7 +167,7 @@ impl Evaluator<'_, '_> {
     pub(crate) fn read_text(&mut self, v: &Value) -> Result<Arc<str>, Value> {
         match v {
             Value::Text(s) => Ok(Arc::clone(s)),
-            Value::Number(q) => Ok(Arc::from(number_to_text(*q))),
+            Value::Number(q) => Ok(Arc::from(number_to_text(*q, crate::functions::text::locale(self, None)))),
             Value::Bool(b) => Ok(Arc::from(if *b { "TRUE" } else { "FALSE" })),
             // `vString` does not list a currency (`unknown`): project rule, the form `V` holds.
             // A colour joined to text reads as `RGB(r, g, b)`.
@@ -196,36 +197,60 @@ impl Evaluator<'_, '_> {
         let v = slot(slots, i)?;
         self.read_text(v)
     }
-/// A number as text: plain digits for a number with no unit, a date as ISO text, and for one with a unit the number shown in it with
+}
+
+/// A compound value in its smaller unit as whole first units and what is left, rounded and carried at the boundary as degrees, minutes and seconds are. The write of a
+/// cell and the text of a number split with this one.
+pub(crate) fn compound_parts(total: f64, per_first: f64) -> (f64, f64) {
+    let sign = if total.is_sign_negative() { -1.0 } else { 1.0 };
+    let scaled = total.abs() / per_first;
+    let mut whole = scaled.trunc();
+    let mut rest = (scaled - whole) * per_first;
+    if (rest - rest.round()).abs() <= 1e-9 {
+        rest = rest.round();
+    }
+    if rest >= per_first {
+        rest = 0.0;
+        whole += 1.0;
+    }
+    (sign * whole, rest)
+}
+
+/// A number as text in `locale`'s marks: plain digits with its decimal mark for a number with no unit, a date as the short date and the time (`3/7/2031 4:05:09 PM`), and for one with a unit the number shown in it with
 /// the unit's mark straight after (`25MM`); a multidimensional value shows its power (`3FT^2`).
-pub(crate) fn number_to_text(q: Quantity) -> String {
+pub(crate) fn number_to_text(q: Quantity, locale: Locale) -> String {
+    let number = |x: f64| {
+        let s = format_number(x);
+        if locale.decimal == '.' { s } else { s.chars().map(|c| if c == '.' { locale.decimal } else { c }).collect() }
+    };
     if q.unit == Unit::Date {
-        return serial_to_iso(q.stored).unwrap_or_else(|| format_number(q.stored));
+        return date_string(q.stored).unwrap_or_else(|| number(q.stored));
     }
     if q.unit == Unit::Unitless && q.dim() == 0 {
-        return format_number(q.stored);
+        return number(q.stored);
     }
     // The table: inches take `"`, feet `'`, feet and inches `5' 3"`, and any other unit its capital mark.
     if !q.is_multidimensional() {
         match q.unit {
-            Unit::Inch | Unit::InchFine => return format!("{}\"", format_number(q.shown())),
-            Unit::Foot => return format!("{}'", format_number(q.shown())),
-            Unit::FeetInches => {
-                let inches = q.stored;
-                let feet = (inches.abs() / 12.0).trunc();
-                let rest = inches.abs() - feet * 12.0;
-                let sign = if inches < 0.0 { "-" } else { "" };
-                return format!("{sign}{}' {}\"", format_number(feet), format_number(rest));
+            Unit::Inch | Unit::InchFine => return format!("{}\"", number(q.shown())),
+            Unit::Foot => return format!("{}'", number(q.shown())),
+            Unit::FeetInches if q.stored.is_finite() => {
+                let (feet, rest) = compound_parts(q.stored, 12.0);
+                let sign = if q.stored < 0.0 && (feet != 0.0 || rest != 0.0) { "-" } else { "" };
+                return format!("{sign}{}' {}\"", number(feet.abs()), number(rest));
             }
+            // An infinite length is the number it holds.
+            Unit::FeetInches => return number(q.stored),
             _ => {}
         }
     }
     let mark = q.unit.suffix().unwrap_or_else(|| q.unit.code());
-    let shown = format_number(q.shown());
+    let shown = number(q.shown());
     if q.is_multidimensional() { format!("{shown}{mark}^{}", q.dim()) } else { format!("{shown}{mark}") }
 }
 
 /// `vSignedLong`: a whole number, fractions cut toward zero; beyond -2147483648 to 2147483647 is not valid.
+#[expect(clippy::cast_possible_truncation, reason = "R44 cuts a long toward zero within i32")]
 pub(crate) fn signed_long(q: Quantity) -> Result<i64, Value> {
     let t = q.stored.trunc();
     if t.is_nan() || !(-2_147_483_648.0..=2_147_483_647.0).contains(&t) {
@@ -245,6 +270,7 @@ pub(crate) fn signed_int(q: Quantity) -> Result<i64, Value> {
 
 /// `vUnsignedInt`: a whole number that wraps modulo 65536. **Project rule (`unknown`):** a negative one wraps
 /// the same way, as sixteen bits of its two's complement, so `BITNOT(-1)` is 0 and the result is always 0 to 65535.
+#[expect(clippy::cast_sign_loss, reason = "the low sixteen bits are 0 to 65535")]
 pub(crate) fn unsigned_int(q: Quantity) -> Result<u16, Value> {
     let n = signed_long(q)?;
     Ok((n & 0xFFFF) as u16)
@@ -264,4 +290,7 @@ pub(crate) fn slot(slots: &[Option<Value>], i: usize) -> Result<&Value, Value> {
     slots.get(i).and_then(Option::as_ref).ok_or(Value::Error(BAD_ARGUMENT_ERROR))
 }
 
+/// The error of a bad argument.
+pub(crate) fn bad_argument() -> Value {
+    Value::Error(BAD_ARGUMENT_ERROR)
 }

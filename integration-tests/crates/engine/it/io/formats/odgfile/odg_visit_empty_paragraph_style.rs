@@ -1,4 +1,4 @@
-//! Found by the gate of 0.2.3, a side effect: after an `.odg` has gone through `.diacraft` and come back, a paragraph whose shape's graphic style already gives every
+//! After an `.odg` has gone through `.diacraft` and come back, a paragraph whose shape's graphic style already gives every
 //! property the paragraph style it names states is written with that style or with none, **and never with a new automatic paragraph style whose properties element has no attribute**.
 //!
 //! The vector is made by code from the ODF 1.4 Part 3 vocabulary (the paragraph properties §16.30, the graphic styles §16.2, the connector §10.4.13): an ODF 1.2 package and its flat drawing, a
@@ -8,9 +8,9 @@
 
 use serde_json::json;
 
-use crate::native_common::{Dir, opened, pinned};
-use crate::odg_build::{DRAWING, Drawing, package, part_of};
 use crate::run;
+use crate::support::native_common::{Dir, opened, pinned};
+use crate::support::odg_build::{DRAWING, Drawing, package, part_of};
 
 /// The automatic graphic styles: `gr1` states no paragraph property, `gr2` is the child of `Wire`.
 const GRAPHIC: &str = concat!(
@@ -138,8 +138,7 @@ fn empty_styles(content: &str) -> Vec<String> {
         .collect()
 }
 
-/// **The plain visit of the vector**, red on d2605d1c, where the connector's paragraph names a new style (`P3`) whose paragraph properties element has no attribute: no style says nothing, the
-/// paragraph of `n1` names `P2`, the connector's names `P2` or none, and no style is added to the one the file holds.
+/// **The plain visit of the vector**: no style says nothing, the paragraph of `n1` names `P2`, the connector's names `P2` or none, and no style is added to the one the file holds.
 #[test]
 fn the_plain_visit_writes_no_paragraph_style_that_says_nothing() {
     let mut found: Vec<String> = Vec::new();
@@ -186,7 +185,7 @@ fn a_second_visit_is_the_same() {
     }
 }
 
-/// An edit after the visit is written from the cells, and still writes no style that says nothing.
+/// An edit after the visit is written from the cells, and writes no style that says nothing.
 #[test]
 fn a_visited_drawing_that_is_edited_writes_no_style_that_says_nothing() {
     let dir = Dir::new();

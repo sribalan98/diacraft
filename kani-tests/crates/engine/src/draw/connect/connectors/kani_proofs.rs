@@ -1,3 +1,8 @@
+//! Kani harnesses of the glue that a `Connect` row's `ToPart` names.
+
+use super::{EndGlue, glue_of_part};
+
+/// Decode every `ToPart` against the wire values. Re-encoding each returned point index must fit and recover the original part.
 #[kani::proof]
 fn glue_part_preserves_the_shape_and_point_index() {
     let shape: u32 = kani::any();
@@ -19,4 +24,3 @@ fn glue_part_preserves_the_shape_and_point_index() {
     kani::cover!(part == 100, "first point");
     kani::cover!(part == u32::MAX, "largest representable point part");
 }
-

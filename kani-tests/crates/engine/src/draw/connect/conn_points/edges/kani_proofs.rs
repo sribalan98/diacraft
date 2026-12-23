@@ -1,3 +1,7 @@
+//! Kani proofs of the cells charged for each geometry row type, one unknown type and no type ([`cells_read`]), and that two blanks, `GUARD` in any
+//! mix of cases and an ASCII character start a guarded formula exactly when that character is `(` ([`is_guard`]).
+
+use super::*;
 
 #[kani::proof]
 #[kani::unwind(22)]
@@ -29,6 +33,7 @@ fn connection_point_walk_charges_the_cells_of_each_row_type() {
     kani::cover!(n == 0, "no known cells");
     kani::cover!(n == 7, "largest row");
 }
+
 #[kani::proof]
 #[kani::unwind(12)]
 fn connection_point_guard_recognizes_case_and_open_paren() {

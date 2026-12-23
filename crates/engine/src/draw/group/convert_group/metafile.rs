@@ -6,51 +6,37 @@
 //! **What it costs.** The reader of the metafile holds one picture to its own caps. The shapes and path segments of every picture of a call share the SVG reader's budgets, and the letters, the pixels
 //! of bitmaps and the work of the path library have one of their own ([`Budget`]). What is certain to make too many shapes is refused before any is made.
 
-use std::sync::Arc;
-
-use craft_pathops::FillRule;
-use diacraft_doc::Shape;
-use diacraft_metafile as mf;
-use diacraft_svg::read::{Limits, Note, NoteKind};
-use diacraft_svg::shapes::{Alt, Axes, Builder, Item, PX_PER_IN, Paint, ShapeItem, document_of, rules_differ};
-use kurbo::{BezPath, Rect, Vec2};
-
-use super::{Made, Place, Spent};
-use crate::draw::{MAX_COORD, Problem, shapeops};
-use bitmaps::Bitmaps;
-use clips::{Clips, Held, Kept, Region, Sweeps};
-use letters::Setter;
-use notes::Said;
-use pieces::{Piece, What, pieces};
-
 mod bitmaps;
+mod budget;
 mod clips;
 mod letters;
+mod map;
 mod notes;
 mod outline;
 mod pieces;
+mod refusal;
 
+use std::sync::Arc;
+
+use craft_geom::FillRule;
+use diacraft_doc::Shape;
+use diacraft_metafile as mf;
+use diacraft_render::bez_of;
+use diacraft_svg::read::{Note, NoteKind};
+use diacraft_svg::shapes::{Alt, Axes, Builder, Item, PX_PER_IN, Paint, ShapeItem, document_of, rules_differ};
+use kurbo::{BezPath, Vec2};
+
+use super::{Made, Place, Spent};
+use crate::draw::{Problem, shapeops};
+use bitmaps::Bitmaps;
+pub(super) use budget::Budget;
+use clips::{Clips, Held, Kept, Region, Sweeps};
+use letters::Setter;
+use map::Map;
 pub(super) use notes::Notes;
-const MAX_PIXELS: u64 = 4 * mf::limits::MAX_TOTAL_PIXELS;
-pub(super) struct Budget {
-    letters: u64,
-    pixels: u64,
-    sweeps: Sweeps,
-    fn check(&self) -> Result<(), Problem> {
-/// Why a picture is not converted.
-pub(super) enum Refusal {
-struct Map {
-    x: f64,
-    y: f64,
-    /// Pixels of paper to a frame unit, for the lengths that are no geometry: the smaller of the two ways.
-    lengths: f64,
-    /// Viewport pixels to a pixel of paper.
-    scale: f64,
-}
-
-impl Map {
-    fn new(picture: &mf::Picture, place: Place) -> Option<Map> {
-    fn reaches(&self, bounds: Rect) -> bool {
+use notes::Said;
+use pieces::{Piece, What, pieces};
+pub(super) use refusal::Refusal;
 
 /// A picture being made into shapes.
 struct Walk<'p, 's> {
@@ -71,7 +57,7 @@ impl Walk<'_, '_> {
         for piece in rest {
             let (shows, segments) = match &piece.what {
                 What::Outline { path, line, .. } => {
-                    let bez = outline::bez_of(path);
+                    let bez = bez_of(path);
                     let room = line.map_or_else(|| bez.control_box(), |line| outline::line_room(&bez, line));
                     let sized = !outline::is_a_point(&bez) && (line.is_some() || covers(&bez));
                     (sized && self.clips.holds(piece.clip, room), path.segs.len())
@@ -123,7 +109,7 @@ impl Walk<'_, '_> {
         line: Option<&mf::Stroke>,
         maker: &mut Builder<'_>,
     ) -> Result<(), Refusal> {
-        let mut bez = outline::bez_of(path);
+        let mut bez = bez_of(path);
         if outline::is_a_point(&bez) || line.is_none() && !covers(&bez) {
             return Ok(());
         }
@@ -276,4 +262,5 @@ pub(super) fn read(bytes: &[u8], place: Place, spent: &mut Spent) -> Result<Made
 }
 
 #[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/engine/src/draw/group/convert_group/metafile/tests.rs"]
 mod tests;

@@ -11,12 +11,12 @@ use diacraft_engine::Session;
 use diacraft_testkit::package::{PageSpec, Pkg, VsdxBuilder, typical_shape};
 use serde_json::json;
 
-use crate::native_common::Dir;
-use crate::odg_build;
+use crate::support::native_common::Dir;
+use crate::support::odg_build;
+
 // ------------------------------------------------------------------------------------------------------------------------------------------------ the same open at any count of threads
 
 const CHILD: &str = "PAR_OPEN_CHILD";
-
 
 /// The machine's load, the average of the last minute (`/proc/loadavg`).
 fn load() -> f64 {
@@ -55,6 +55,7 @@ fn vsdx_with(shapes: u32, pages: u32, pictures: usize, each: usize) -> Vec<u8> {
 }
 
 /// An `.odg` of `pages` pages and `shapes` shapes in all.
+#[expect(clippy::cast_possible_truncation, reason = "the test's grid indices are below 60")]
 fn odg_with(shapes: usize, pages: usize) -> Vec<u8> {
     let per = shapes.div_ceil(pages.max(1));
     let mut drawing = odg_build::Drawing::new();
@@ -77,6 +78,7 @@ fn status_kib(key: &str) -> u64 {
 }
 
 /// The file of a scenario: made in `dir`, or, when `PAR_KEEP` names a folder, made there once as `<format>-<shapes>-<pages>` and used again (a profile of an open holds no work of making the file).
+#[expect(clippy::cast_possible_truncation, reason = "the test's grid indices are below 60")]
 fn scenario_file(dir: &Dir, format: &str, shapes: u32, pages: u32) -> String {
     let extension = match format {
         "odg" | "odg-pictures" => "odg",
@@ -137,6 +139,11 @@ fn scenario_file(dir: &Dir, format: &str, shapes: u32, pages: u32) -> String {
 
 #[test]
 #[ignore = "timed: run by hand, alone, in a release build, with the scenario in the environment"]
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "a measured duration is non-negative and its rounded milliseconds fit u64"
+)]
 fn par_open_times() {
     let env = |key: &str, default: &str| std::env::var(key).unwrap_or_else(|_| default.to_owned());
     let format = env("PAR_FORMAT", "vsdx");
@@ -217,7 +224,7 @@ fn par_open_child() {
 fn opened_at(path: &str, threads: usize) -> String {
     let exe = std::env::current_exe().expect("the path of this test binary");
     let out = Command::new(exe)
-        .args(["--exact", "par_open::par_open_child", "--ignored", "--nocapture", "--test-threads=1"])
+        .args(["--exact", "threads::par_open::par_open_child", "--ignored", "--nocapture", "--test-threads=1"])
         .env(CHILD, path)
         .env("DIACRAFT_THREADS", threads.to_string())
         .output()

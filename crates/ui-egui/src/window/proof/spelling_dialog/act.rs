@@ -1,3 +1,5 @@
+//! What a button of the window, or `window.spellingAct`, does.
+
 /// What a button of the window, or `window.spellingAct`, does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Act {
@@ -28,4 +30,3 @@ impl Act {
         Self::NAMES.iter().find(|(word, _)| *word == name).map(|(_, act)| *act)
     }
 }
-

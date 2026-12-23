@@ -4,11 +4,12 @@
 
 use diacraft_engine::snap::Axis;
 use diacraft_engine::snap::box_of;
-use diacraft_engine::snap::guides::{GuideInfo, list_guides};
+use diacraft_engine::snap::guides::GuideInfo;
+use diacraft_engine::snap::guides::seams::list_guides;
 use egui::{Key, Modifiers, Pos2, vec2};
 use serde_json::json;
 
-use crate::editing::{at, click_at, drag_tile_to, drag_with, edit_window, key, shape_ids};
+use crate::edit::text::editing::{at, click_at, drag_tile_to, drag_with, edit_window, key, shape_ids};
 use crate::support::{Rest, TempDir, Window, button, drag, move_to, run_command};
 
 pub fn page_id(w: &Window) -> u32 {
@@ -245,7 +246,7 @@ fn a_guide_drag_moves_it_and_the_shape_glued_to_it_follows() {
 }
 
 /// Delete on a selected guide sends `guide.delete`: a free guide goes, in one undo step named Delete; a guide that a shape is glued to goes too, with no prompt, the shape
-/// stays where it is and is no longer held, and one Undo brings the guide and the hold back (the census).
+/// stays where it is and is no longer held, and one Undo brings the guide and the hold back.
 #[test]
 fn delete_removes_a_free_guide_and_a_glued_one_which_leaves_its_shape_where_it_is() {
     let mut w = edit_window([1280.0, 900.0]);

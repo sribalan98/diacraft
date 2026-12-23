@@ -5,6 +5,9 @@
 //! modelled shape or page it does not map. What it has no slot for at all (a property with no cell, a style of a family the model does not
 //! hold) stays in the file's bytes, which the caller keeps, and is counted here by kind ([`ReadReport::kept`]), so that a test can hold every
 //! kind of markup to "in the model, or counted".
+mod read_work;
+
+pub use read_work::ReadWork;
 
 use std::collections::BTreeMap;
 
@@ -14,7 +17,6 @@ use crate::index::ShapeIndex;
 /// The longest text from the file a report repeats (the generator, a warning's detail), in characters.
 pub(crate) const MOST_SHOWN: usize = 256;
 
-    /// every use reads the typed form (`read/typed.rs`).
 /// The class of [`ReadReport::warning_counts`] the note's lines are counted under, one for each line.
 pub(crate) const NOT_KEPT_WARNING: &str = "not_kept";
 
@@ -23,7 +25,7 @@ pub const NOT_KEPT_HEAD: &str = "What DiaCraft does not hold of this file: a sav
                                  made from it, is without it";
 
 /// What each class of [`ReadReport::not_kept`] is, for one and for many, in the order the note names them.
-const NOT_KEPT_CLASSES: [(&str, &str, &str); 5] = [
+const NOT_KEPT_CLASSES: [(&str, &str, &str); 4] = [
     (
         "element_kind",
         "form control, which DiaCraft keeps only as a placeholder and a copy writes as a plain shape",
@@ -33,11 +35,6 @@ const NOT_KEPT_CLASSES: [(&str, &str, &str); 5] = [
         "font_declaration",
         "font declaration that repeats a name, which DiaCraft's one table of fonts holds once",
         "font declarations that repeat a name, which DiaCraft's one table of fonts holds once",
-    ),
-    (
-        "shape_order",
-        "shape in a hyperlink, which a copy writes over the shapes that were over it",
-        "shapes in hyperlinks, which a copy writes over the shapes that were over them",
     ),
     ("style_property", "style property that no copy writes (a default tab distance)", "style properties that no copy writes (default tab distances)"),
     (
@@ -50,9 +47,6 @@ const NOT_KEPT_CLASSES: [(&str, &str, &str); 5] = [
 /// The longest line of the note, in characters: what a line of the window's list shows whole.
 pub const NOT_KEPT_LINE_CHARS: usize = 200;
 
-/// `text` cut to [`MOST_SHOWN`] characters, control characters left out.
-pub(crate) fn shown(text: &str) -> String {
-
 /// Figures of the document read.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Stats {
@@ -62,13 +56,11 @@ pub struct Stats {
     pub background_pages: usize,
     /// Shapes modelled, over all pages.
     pub shapes: usize,
-    /// Shape elements kept unmodelled, over all pages (a group's members counted inside it).
-    pub kept_shapes: usize,
     /// Style sheets, the root included.
     pub styles: usize,
     /// Cells written, over every sheet.
     pub cells: usize,
-    /// The most shapes on one page, kept ones included.
+    /// The most shape elements numbered on one page.
     pub max_shapes_in_a_page: usize,
 }
 
@@ -123,9 +115,8 @@ pub struct ReadReport {
     /// **What the drawing does not hold, by class**: markup the read neither keeps in the model nor carries in DiaCraft's data, so that a copy saved from the
     /// drawing (a `.diacraft` file, or a file of another format) is without it, while a save into this file keeps its bytes. Counted as the read meets each, never by a walk of its own:
     /// `element_kind` (a form control, which the model keeps only as a placeholder and a copy writes as a plain shape: a callout, a dimension line and a 3-D scene are written again as their own elements), `font_declaration` (a font declaration the one font table of the
-    /// model cannot hold apart: a repeat within one part, or a name the two parts declare differently), `shape_order` (a shape element kept unmodelled, a hyperlink wrapper, with a
-    /// modelled shape after it: a copy writes it after them), `style_property` (a property a cell reads and no copy writes: a default tab
-    /// distance) and `container_markup` (what the containers of a flat drawing hold that no field reads). [`ReadReport::not_kept_note`] says each in a line, which the read puts first
+    /// model cannot hold apart: a repeat within one part, or a name the two parts declare differently), `style_property` (a property a cell reads and no copy writes: a default tab
+    /// distance) and `container_markup` (what the containers of a flat drawing hold that no field reads, and what stands among the font declarations of either form and is none). [`ReadReport::not_kept_note`] says each in a line, which the read puts first
     /// among its warnings.
     pub not_kept: BTreeMap<&'static str, u64>,
     /// Warnings by class, counted.
@@ -187,9 +178,11 @@ pub(crate) fn not_kept_lines(counts: &BTreeMap<&'static str, u64>) -> Vec<String
     lines
 }
 
+/// `text` cut to [`MOST_SHOWN`] characters, control characters left out and no ellipsis added.
+pub(crate) fn shown_plain(text: &str) -> String {
     text.chars().filter(|c| !c.is_control()).take(MOST_SHOWN).collect()
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../unit-tests/crates/odg/src/report/tests.rs"]
+mod tests;

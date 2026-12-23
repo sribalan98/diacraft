@@ -1,5 +1,11 @@
+use diacraft_engine::print::plan;
+use diacraft_testkit::build::{DocBuilder, PageBuilder};
+
+use super::*;
+
 fn doc() -> diacraft_engine::doc::Document {
     let page = |w: &str, h: &str| PageBuilder::new().cell("PageWidth", w).cell("PageHeight", h).cell("PageScale", "1").cell("DrawingScale", "1");
+    DocBuilder::new().page(1, page("11", "8.5")).page(2, page("17", "11").cell("PrintPageOrientation", "1").cell("PaperKind", "9")).build()
 }
 
 #[test]
@@ -12,6 +18,7 @@ fn the_summary_says_the_paper_the_scale_and_the_sheets() {
     assert_eq!(lines[0], "2 pages, 4 sheets in all.");
     assert!(lines[1].starts_with("Page-2: A4, portrait, 8.27 by 11.69 inches."), "{lines:?}");
     assert_eq!(lines[3], "Takes 3 sheets: 3 across and 1 down.");
+    assert_eq!(lines[4], "The page is landscape and its paper portrait: it takes 3 sheets.");
     assert!(summary(&both, 9).len() == 1, "a sheet that is not there names no page");
 }
 

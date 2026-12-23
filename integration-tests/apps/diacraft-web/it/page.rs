@@ -32,7 +32,7 @@ fn a_start_failure_escapes_and_bounds_the_reason() {
     assert!(start_failed("").first().is_some_and(|l| l.starts_with("DiaCraft could not start")));
 }
 
-/// And -12: the page's window starts on a new, untitled, empty, unsaved drawing with no File view over it, and it holds nothing of its own: one
+/// V17 (and -12): the page's window starts on a new, untitled, empty, unsaved drawing with no File view over it, and it holds nothing of its own: one
 /// `file.new` with no parameters, the command of Ctrl+N.
 #[test]
 fn the_shell_starts_the_window_on_a_new_blank_drawing() {
@@ -104,7 +104,7 @@ fn a_close_with_nothing_to_lose_never_puts_the_handler_on() {
 /// why a closed tab lost the drawing with no word); a handler of ours under that name would fail the same way.
 #[test]
 fn the_handler_listens_for_the_event_that_fires() {
-    let page = crate::read("src/web_page.rs");
+    let page = crate::module("src/page/web");
     assert!(page.contains("const LEAVE_EVENT: &str = \"beforeunload\";"), "the event's name is `beforeunload`");
     assert!(!page.contains("\"onbeforeunload\""), "no event has this name");
     // The browser asks when the event is cancelled (the standard way) and when `returnValue` is set (what the browsers before it need).

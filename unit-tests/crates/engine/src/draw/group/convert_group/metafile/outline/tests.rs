@@ -84,6 +84,7 @@ fn a_line_is_as_wide_as_the_smaller_way_makes_it_and_its_gradient_is_one_colour(
         miter_limit: 10.0,
         dashes: vec![9.0, 3.0, 3.0, 3.0],
         dash_offset: 0.0,
+        dash_caps_inside: false,
     };
     let mut notes = Notes::default();
     let made = line(&stroke, 2, &map(), &mut notes).unwrap();

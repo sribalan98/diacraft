@@ -9,9 +9,9 @@ use diacraft_testkit::book_glue::{drawing, line, loc, offset, pinned, rail, rect
 use diacraft_testkit::package::{cell, cell_f, shape};
 use serde_json::json;
 
-use crate::connect_whole::reopened;
-use crate::edit::doc;
-use crate::edit_foreign::Dir;
+use crate::draw::connect::connectors::connect_whole::reopened;
+use crate::draw::shapes::edit::doc;
+use crate::draw::shapes::edit_foreign::Dir;
 use crate::run;
 
 /// The page of the drawing, as its file numbers it.
@@ -67,7 +67,7 @@ fn near(got: &[f64], want: &[f64], what: &str) {
 
 /// The page part of a VSDX file, as text.
 fn page_xml(path: &str) -> String {
-    crate::connect_walkglue::page_xml(path)
+    crate::draw::connect::connectors::connect_walkglue::page_xml(path)
 }
 
 fn line_rows() -> Vec<Record> {
@@ -177,7 +177,7 @@ fn pinned_on_the_rectangle() -> String {
 
 /// An `.odg` holds a connector's glue as the file's glue, which its reopen reads as a record of the file's, and keeps the formulas of a pin glued by `LOCTOPAR` and of its angle tied by
 /// `ANGLETOPAR` in DiaCraft's own data, from which the open works the pin's and the angle's records out again (the rectangle's connection points are glue points of the `.odg`). The
-/// angle is 0, and its formula is not the default, so the `.odg` keeps it.
+/// angle is 0, and its formula is not the default, so the `.odg` keeps it .
 #[test]
 fn an_odg_save_keeps_the_line_s_glue_as_odf_glue_and_its_open_derives_the_pin_s_again() {
     let dir = Dir::new();
@@ -227,7 +227,7 @@ fn connection_rows(d: &Document, id: u32) -> Vec<(Option<String>, Option<String>
         .collect()
 }
 
-/// The page saved as `.odg`: the rail, a 1-D shape, keeps its three connection points and shape 20 its `ANGLETOPAR` formula of a 0 angle, so a pin glued to
+/// The page saved as `.odg` : the rail, a 1-D shape, keeps its three connection points and shape 20 its `ANGLETOPAR` formula of a 0 angle, so a pin glued to
 /// a line reopens with both its records derived again, as they were before the save.
 #[test]
 fn an_odg_save_keeps_a_line_s_connection_points_and_an_angle_of_0_s_formula_so_the_pin_glued_to_it_keeps_both_records() {
@@ -301,7 +301,7 @@ fn line_with_points() -> String {
     )
 }
 
-/// A round trip of a 1-D shape through an `.odg` keeps every one of its `Connection` rows, each cell with its formula and its number.
+/// A round trip of a 1-D shape through an `.odg` keeps every one of its `Connection` rows, each cell with its formula and its number .
 #[test]
 fn an_odg_round_trip_of_a_line_keeps_every_connection_row_it_holds() {
     let dir = Dir::new();
@@ -321,10 +321,10 @@ fn odg_content(dir: &Dir, name: &str, shapes: &[String]) -> String {
     let mut s = reopened(&source);
     let path = dir.path(&format!("{name}.odg"));
     run(&mut s, "file.save_as", json!({ "path": path }));
-    crate::odg_build::part_of(&std::fs::read(&path).unwrap(), "content.xml")
+    crate::support::odg_build::part_of(&std::fs::read(&path).unwrap(), "content.xml")
 }
 
-/// **An `Angle` of 0 with the default formula writes nothing**: a rectangle that holds the constant 0, and a line whose `Angle` is the formula of its ends, give the
+/// **An `Angle` of 0 with the default formula writes nothing** : a rectangle that holds the constant 0, and a line whose `Angle` is the formula of its ends, give the
 /// very content a rectangle with no `Angle` cell gives, so keeping a formula of a 0 angle costs the file nothing for every other shape.
 #[test]
 fn an_angle_of_0_with_the_default_formula_writes_nothing_extra() {

@@ -1,4 +1,4 @@
-//! The manifest written from the model (the design's §3.4 rows for the root's version and the manifest's rows).
+//! The manifest written from the model.
 //!
 //! **What it lists**: the root row `/` (the kind of the package, and the attributes the model holds for it beside the media type), a row for each of `content.xml`, `styles.xml`,
 //! `meta.xml` and `settings.xml` (the attributes the model holds for it, else the media type `text/xml`), and a row for each package entry the model holds, with its media type and the other
@@ -14,13 +14,12 @@ use diacraft_container::xml::{El, Node};
 use diacraft_doc::{Document, Part, RawAttrs};
 
 use super::{WORDS_NAMES, ensure_declarations, root_of, set_version};
-use crate::base::VERSION;
 use crate::limits::Limits;
 use crate::package::MANIFEST_PATH;
+use crate::package::base::VERSION;
 use crate::write::{WriteError, WriteWork, media_for};
 
-/// The manifest's namespace.
-const MANIFEST_URI: &str = "urn:oasis:names:tc:opendocument:xmlns:manifest:1.0";
+use crate::ns::MANIFEST as MANIFEST_URI;
 
 /// A row: its full path and its other attributes, in order, with the media type among them.
 pub(super) struct Row {
@@ -127,11 +126,5 @@ pub(super) fn write(doc: &Document, rows: &[Row], limits: &Limits, work: &mut Wr
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-        assert_eq!(
-            pairs(row_attrs(None, "text/xml", false, &[("manifest:version", "1.4")])),
-            ["manifest:version=1.4", "manifest:media-type=text/xml"]
-        );
-}
+#[path = "../../../../../unit-tests/crates/odg/src/write/model/manifest/tests.rs"]
+mod tests;

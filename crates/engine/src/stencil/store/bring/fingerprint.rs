@@ -1,16 +1,30 @@
+//! What a fingerprint of a sheet is made of, how many nodes it visited and how many bytes of text it hashed.
+
+use std::hash::{Hash, Hasher};
+
+use diacraft_doc::{Cell, Passthrough, RawAttrs, RawNode, Value};
+
+/// What a fingerprint of a sheet is made of, how many nodes it visited and how many bytes of text it hashed.
+pub(super) struct Fingerprint<H: Hasher> {
+    pub(super) h: H,
+    pub(super) nodes: usize,
+    pub(super) bytes: usize,
 }
 
 impl<H: Hasher> Fingerprint<H> {
     /// Hashes a piece of text, and counts its bytes.
+    pub(super) fn text(&mut self, text: &str) {
         text.hash(&mut self.h);
         self.bytes = self.bytes.saturating_add(text.len());
     }
 
     /// Hashes a piece of text that may be there, and counts its bytes.
+    pub(super) fn maybe(&mut self, text: Option<&str>) {
         text.hash(&mut self.h);
         self.bytes = self.bytes.saturating_add(text.map_or(0, str::len));
     }
 
+    pub(super) fn attrs(&mut self, raw: &RawAttrs) {
         for (name, value) in raw.iter() {
             self.text(name);
             self.text(value);
@@ -19,6 +33,7 @@ impl<H: Hasher> Fingerprint<H> {
     }
 
     /// The kept elements, text, comments and instructions, in order, each by what it holds: iterative, and counted.
+    pub(super) fn kept(&mut self, kept: &Passthrough) {
         let mut work: Vec<&RawNode> = Vec::new();
         for placed in kept.iter() {
             placed.after.hash(&mut self.h);
@@ -51,6 +66,7 @@ impl<H: Hasher> Fingerprint<H> {
         }
     }
 
+    pub(super) fn cell(&mut self, name: &str, cell: &Cell) {
         self.text(name);
         self.maybe(cell.formula.text());
         self.maybe(cell.value.as_ref().map(Value::text));
@@ -64,4 +80,3 @@ impl<H: Hasher> Fingerprint<H> {
         self.nodes += 1;
     }
 }
-

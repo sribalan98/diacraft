@@ -1,4 +1,4 @@
-//! Owner ruling 2026-11-30: the page's measurement units, the twenty of Page Properties' list. `page.units` gives the page's
+//! The page's measurement units: the twenty of Page Properties' list. `page.units` gives the page's
 //! `DrawingScale` the unit's `U` and keeps its number, so the scale, the page and the shapes are as they were; `page.presets` lists the twenty in order and `page.setup` says which
 //! the page has. The units are kept by `.diacraft`, VSDX and `.odg` files, new and saved in place, and the text a field prints of a page length follows them.
 
@@ -6,9 +6,9 @@ use diacraft_engine::Session;
 use diacraft_engine::draw::shape_frame;
 use serde_json::{Value as Json, json};
 
-use crate::alt_text_files::reopened;
-use crate::edit::drop_shape;
-use crate::odg_build::Dir;
+use crate::draw::alt_text::alt_text_files::reopened;
+use crate::draw::shapes::edit::drop_shape;
+use crate::support::odg_build::Dir;
 use crate::{blank_session, run};
 
 /// The twenty, as R17 lists them, with the `U` each gives the page.
@@ -65,7 +65,7 @@ fn the_presets_list_the_twenty_units_in_order() {
     assert_eq!(listed, expected);
 }
 
-/// Owner ruling 2026-11-30: a new US drawing measures in fractional inches, Inches (`IN_F`), on the drawing side and the
+/// A new US drawing measures in fractional inches, Inches (`IN_F`), on the drawing side and the
 /// paper side of its scale, as the reference's does: the blank page, `file.new` in US units with no template and with a template, and a page `page.add` makes with no page to
 /// copy. A metric drawing is unchanged.
 #[test]

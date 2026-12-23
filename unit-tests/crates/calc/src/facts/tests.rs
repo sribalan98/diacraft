@@ -1,6 +1,12 @@
+use super::*;
+
+use crate::facts::reach_walk::{DYNAMIC_FUNCTIONS, FRAME_FUNCTIONS, names_a_cell_by_stack};
+
+pub(super) fn reach_of(source: &str) -> Reach {
     let formula = diacraft_formula::parse(source);
     reach(formula.ast.as_ref().unwrap()).0
 }
+
 #[test]
 fn a_qualified_reference_and_a_frame_function_and_a_reference_after_a_call_are_each_beyond_the_sheet() {
     assert!(reach_of("Sheet.4!PinX+1").qualified);
@@ -162,6 +168,7 @@ fn reach_by_stack(expr: &Expr) -> (Reach, usize) {
     (found, nodes)
 }
 
+pub(super) fn same_walk(expr: &Expr, what: &str) {
     assert_eq!(reach(expr), reach_by_stack(expr), "{what}");
 }
 
@@ -254,6 +261,7 @@ mod generated {
     }
 
     proptest! {
+        #![proptest_config(ProptestConfig { cases: 2_000, failure_persistence: Some(Box::new(proptest::test_runner::FileFailurePersistence::WithSource("proptest-regressions"))), ..ProptestConfig::default() })]
         #[test]
         fn the_walks_answer_alike(source in formula()) {
             let parsed = diacraft_formula::parse(&source);

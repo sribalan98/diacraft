@@ -1,4 +1,4 @@
-//! Paragraphs put beside and into lists, lists the save makes, and the faces it declares (the review):
+//! Paragraphs put beside and into lists, lists the save makes, and the faces it declares:
 //! a paragraph that is no list's goes outside the list (the reader skips a `text:p`
 //! that is a child of `text:list`), a paragraph with a list's row that no neighbour has is the item of a `text:list` the save makes, with an automatic list style,
 //! and a run in a font the file does not declare gets the declaration added in the same file.
@@ -8,10 +8,10 @@ use std::sync::Arc;
 use diacraft_doc::{Cell, CellName, Row, Section, Shape, TextPart, Value};
 use diacraft_odg::{Limits, WriteError, Written, read};
 
-use crate::build::{DRAWING, package};
-use crate::drawing::Drawing;
-use crate::write_core::{Open, open, open_bytes, part, real, shape_mut};
-use crate::write_runs::{chars, id_of, set_parts, set_row, shape};
+use crate::support::build::{DRAWING, package};
+use crate::support::drawing::Drawing;
+use crate::write::plan::write_core::{Open, open, open_bytes, part, real, shape_mut};
+use crate::write::text::write_runs::{chars, id_of, set_parts, set_row, shape};
 
 const STYLES: &str = r#"<style:style style:name="P1" style:family="paragraph"/><text:list-style style:name="N1"><text:list-level-style-number text:level="1" style:num-format="1"/></text:list-style><text:list-style style:name="L1"><text:list-level-style-bullet text:level="1" text:bullet-char="&#8226;"/></text:list-style>"#;
 
@@ -462,7 +462,7 @@ fn a_bullet_font_with_quotes_is_declared_by_its_family() {
 
 /// The paragraphs of the model's text, each with the row of the `Paragraph` section in force (`None` before the first marker), as `(row, text)`.
 fn paragraphs_of(o: &Open) -> Vec<(Option<u32>, String)> {
-    let shape = crate::write_runs::the_shape(&o.doc);
+    let shape = crate::write::text::write_runs::the_shape(&o.doc);
     let mut row: Option<u32> = None;
     let mut out: Vec<(Option<u32>, String)> = vec![(None, String::new())];
     for p in shape.text.iter().flat_map(|t| t.parts.iter()) {
@@ -489,10 +489,10 @@ fn paragraphs_of(o: &Open) -> Vec<(Option<u32>, String)> {
     out
 }
 
-/// Two paragraphs put in a row after a list (the reviewer's engine sequence: a line feed and two lines typed at the end of a
+/// Two paragraphs put in a row after a list (the engine sequence: a line feed and two lines typed at the end of a
 /// numbered list, the first of them formatted): the first has a row of its own, so it goes after the list; the second has the row of the list's items, so it
 /// would be a new item of the list, which is before the first. They are written in the model's order, both after the list, and the same two characters in both
-/// (the case that read back as itself with the paragraphs swapped, and said nothing).
+/// (a case that would read back as itself with the paragraphs swapped, and say nothing).
 #[test]
 fn two_paragraphs_put_after_a_list_are_written_in_the_models_order() {
     let mut o = open(&drawing_of(NUMBERED));
@@ -540,7 +540,7 @@ fn two_paragraphs_put_before_a_list_that_would_swap_are_refused_in_words() {
 }
 
 /// A bullet's face that is the number 0, or empty, or the text 0 is the document's own face: no face is declared (a face named `0` was), and the list style
-/// names none. Another number is a place in a table an `.odg` has not, and is refused in words (the re-review, parked 5).
+/// names none. Another number is a place in a table an `.odg` has not, and is refused in words.
 #[test]
 fn a_bullet_font_of_0_or_nothing_declares_no_face_and_another_number_is_refused() {
     for (number, words) in [(Some(0.0), None), (None, Some("0")), (None, Some("")), (None, Some("  "))] {

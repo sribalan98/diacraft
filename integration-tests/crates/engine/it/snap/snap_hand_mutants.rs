@@ -1,8 +1,9 @@
-//! Of the review: three hand mutants of the engine that survived every test, each killed by a case that only it
-//! gets wrong. The settings are the spec's "Settings for vectors"; paper inches, y up, 96 screen points to an inch, on a 20 by 20 inch page.
+//! Three hand mutants of the engine, each killed by a case that only it gets wrong, and the sets of targets one drag builds. The settings are the spec's "Settings for vectors"; paper inches, y up, 96 screen points to an inch, on a 20 by 20 inch page.
 
 use diacraft_doc::RowKey;
-use diacraft_engine::snap::{Extras, OwnFrame, Query, SnapPage, Subject, Target, Use, bounds_of, frame_of_shapes, own_points, snap_ext};
+use diacraft_engine::snap::{
+    Extras, OwnFrame, Query, Rect, SnapPage, SnapSettings, Subject, Target, Use, bounds_of, frame_of_shapes, own_points, snap, snap_ext,
+};
 use diacraft_testkit::build::ShapeBuilder;
 use serde_json::json;
 
@@ -93,4 +94,28 @@ fn a_kept_resize_of_a_turned_shape_is_refused_by_the_page_in_the_words_of_keep()
     let err = s.execute("shape.resize", &params).unwrap_err().to_string();
     assert!(err.contains("snap.keep") && !err.contains("must be a number within"), "{err}");
     assert_eq!(s.document().cloned(), before);
+}
+
+/// **A drag builds its targets once for each way it asks them, whatever its moves.** A box with a place of its own is asked without the outlines and then for them alone, and with the outlines the
+/// only target of the shapes the first asks for a set with no shape in it and the second for the set with them: the page keeps both from one move to the next.
+#[test]
+fn a_drag_that_asks_for_the_outlines_apart_builds_no_set_of_targets_again_at_each_move() {
+    let doc = page_of_shapes(vec![rect(1, 1.0, 1.0, 2.0, 2.0), rect(2, 5.0, 5.0, 6.0, 6.0)]);
+    let page = SnapPage::read(&doc, 1).unwrap();
+    let settings = SnapSettings {
+        snap_geometry: true,
+        alignment_box: false,
+        dynamic_grid: false,
+        intersections: false,
+        snap_handles: false,
+        snap_vertices: false,
+        snap_connection_points: false,
+        ..vector_settings()
+    };
+    for step in 0..10 {
+        let x = 1.0 + f64::from(step) * 0.05;
+        let subject = Subject::Box(Rect { x0: x, y0: 1.0, x1: x + 1.0, y1: 2.0 });
+        snap(&doc, &page, &settings, &Query { subject, using: Use::Place, moving: &[1], zoom: 96.0, own_points: &[(x + 0.5, 1.5)] });
+    }
+    assert!(page.target_builds() <= 2, "ten moves of one drag built {} sets of targets", page.target_builds());
 }

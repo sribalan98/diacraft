@@ -1,25 +1,24 @@
-//! The shapes a command names are found in **one walk of the page**, and not one walk each (after the cost class measured): every
-//! command below is run on the most ids it takes (4,096, or the cap of its own) spread from the first shape of a page of 30,000 to its last, the selection
+//! The shapes a command names are found in **one walk of the page**, and not one walk each: every
+//! command below is run on the most ids it takes (5,000, or the cap of its own) spread from the first shape of a page of 30,000 to its last, the selection
 //! that costs most to find one by one (each is found after about half the page). Two counts that do not move with the load of the machine hold each to it:
 //! the shapes `Document::find_shape` visited (`diacraft_doc::work`: a search of the page from its top for one `ID`), which must be none, and the shapes the
-//! walks of `draw/scan.rs` visited (`NODES_WALKED`), which must be a few walks of the page and not one for each shape named. Before the fix each of these
-//! commands visited about 58 million shapes in `find_shape` (4,096 searches of half the page), and some twice that.
-
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+//! walks of `draw/place/scan.rs` visited (`NODES_WALKED`), which must be a few walks of the page and not one for each shape named.
 
 use std::sync::Arc;
 
 use diacraft_doc::{Document, Shape, ShapeList};
 use serde_json::{Value, json};
 
-use super::NODES_WALKED;
 use crate::Session;
 
 /// The shapes of the page.
 const PAGE: usize = 30_000;
 
 /// The most ids a command takes (`cmd/params.rs`).
-const MAX_IDS: usize = 4_096;
+const MAX_IDS: usize = crate::draw::MAX_SHAPES_NAMED;
+
+/// The most cells `sheet.set_cells` writes in one call.
+const MAX_WRITES: usize = 4_096;
 
 /// The walks of the page a command may make, whatever the number of shapes it names: the page its shapes are on, the shapes themselves, and what follows them (the
 /// callouts and members of a move, the containers of a delete). The commands below make two to five; a walk for each shape named would be thousands.
@@ -38,6 +37,7 @@ fn run(s: &mut Session, id: &str, params: Value) -> Value {
 
 /// A drawing whose first page holds `PAGE` shapes, copies of one rectangle or of one connector with free ends (`ID`s 101 and up after the first), made in one
 /// edit; with `themed` the page has a theme and an active layer, which a new shape follows and joins. → the session and the `ID`s of the page, in order.
+#[expect(clippy::cast_possible_truncation, reason = "PAGE is 30,000 shapes, the test's page size, below u32")]
 fn page_of(seed: Seed, themed: bool) -> (Session, Vec<u32>) {
     let mut s = Session::new();
     run(&mut s, "file.new", json!({}));
@@ -76,12 +76,12 @@ fn spread(ids: &[u32], count: usize) -> Vec<u32> {
 /// Starts both counts over.
 fn reset() {
     diacraft_doc::work::reset();
-    NODES_WALKED.with(|c| c.set(0));
+    crate::tally::draw::reset();
 }
 
 /// The shapes `find_shape` visited and the shapes the walks of the page visited, since [`reset`].
 fn counts() -> (u64, usize) {
-    (diacraft_doc::work::finds_visited(), NODES_WALKED.with(std::cell::Cell::get))
+    (diacraft_doc::work::finds_visited(), crate::tally::draw::nodes_walked())
 }
 
 /// Runs a command on the session, counted, and takes its edit back (when it made one), so that the next command finds the page as it was.
@@ -96,7 +96,7 @@ fn counted(s: &mut Session, id: &str, params: Value) -> (Value, u64, usize) {
     (answer, finds, walked)
 }
 
-/// Holds a command to a few walks of the page: no search from the top of the page for a shape, and at most `walks` walks of it in `draw/scan.rs`.
+/// Holds a command to a few walks of the page: no search from the top of the page for a shape, and at most `walks` walks of it in `draw/place/scan.rs`.
 fn assert_one_walk_each(what: &str, finds: u64, walked: usize, walks: usize) {
     assert_eq!(finds, 0, "{what}: no shape was looked for by a walk of the page from its top ({finds} shapes visited)");
     assert!(walked <= walks * PAGE, "{what}: {walked} shapes walked, at most {walks} walks of the page of {PAGE}");
@@ -104,7 +104,7 @@ fn assert_one_walk_each(what: &str, finds: u64, walked: usize, walks: usize) {
 
 #[test]
 fn the_arrange_commands_find_the_shapes_they_name_in_one_walk_of_the_page() {
-    // `draw/arrange.rs::targets`, which `shape.rotate`, `shape.flip`, `shape.order`, `shape.align` and a resize of several shapes as one go through.
+    // `draw/place/arrange.rs::targets`, which `shape.rotate`, `shape.flip`, `shape.order`, `shape.align` and a resize of several shapes as one go through.
     let (mut s, all) = page_of(Seed::Rectangle, false);
     let chosen = spread(&all, MAX_IDS);
     for (id, params) in [
@@ -149,7 +149,7 @@ fn a_move_and_a_move_of_each_shape_by_its_own_distance_find_the_shapes_in_one_wa
 
 #[test]
 fn a_delete_a_copy_a_cut_and_a_duplicate_find_the_shapes_they_name_in_one_walk_of_the_page() {
-    // `draw/shapes.rs::delete_shapes`, and `draw/container/mod.rs::with_contents` (what a container among the shapes holds), which the four go through.
+    // `draw/shapes.rs::delete_shapes`, and `draw/container.rs::with_contents` (what a container among the shapes holds), which the four go through.
     let (mut s, all) = page_of(Seed::Rectangle, false);
     let chosen = spread(&all, MAX_IDS);
     let (answer, finds, walked) = counted(&mut s, "shape.delete", json!({"ids": chosen}));
@@ -177,7 +177,7 @@ fn the_formatting_of_the_shapes_named_is_read_with_one_walk_of_the_page() {
 
 #[test]
 fn a_reset_of_connectors_tells_what_changed_with_one_walk_of_the_page() {
-    // `draw/hand.rs::reset_connectors`, which compared each connector before and after by a search of both drawings for it.
+    // `draw/route/hand.rs::reset_connectors`, which compared each connector before and after by a search of both drawings for it.
     let (mut s, all) = page_of(Seed::Connector, false);
     let chosen = spread(&all, MAX_IDS);
     // Each connector chosen is as a hand edit left it (`ConFixedCode` 3), so that the reset changes every one of them: a connector that is as the reset would make it is no change, and
@@ -250,7 +250,7 @@ fn a_change_of_shape_finds_the_shapes_it_names_in_one_walk_and_each_new_instance
 
 #[test]
 fn a_change_of_shape_rewrites_what_names_the_changed_shapes_in_one_walk_of_the_page() {
-    // `draw/change_ids.rs::renumber`: every shape of the page names the next one by `Sheet.<id>!`, so each changed shape is named by another, and what names it is
+    // `draw/change/change_ids.rs::renumber`: every shape of the page names the next one by `Sheet.<id>!`, so each changed shape is named by another, and what names it is
     // rewritten in one walk of the page with the rest, not a walk for each shape changed.
     let (mut s, all) = page_of(Seed::Rectangle, false);
     s.edit("names", |doc| {
@@ -282,11 +282,11 @@ fn a_change_of_shape_rewrites_what_names_the_changed_shapes_in_one_walk_of_the_p
 
 #[test]
 fn callouts_for_many_shapes_follow_the_theme_and_join_the_active_layers_in_one_pass() {
-    // `cmd/callout.rs::insert`: each new callout followed the theme (a walk of the page to find it) and joined the active layers (another), one by one.
+    // `cmd/containers/callout.rs::insert`: each new callout followed the theme (a walk of the page to find it) and joined the active layers (another), one by one.
     let (mut s, all) = page_of(Seed::Rectangle, true);
     let chosen = spread(&all, MAX_IDS);
     diacraft_doc::work::reset();
-    NODES_WALKED.with(|c| c.set(0));
+    crate::tally::draw::reset();
     crate::theme::reset_follow_work();
     let answer = run(&mut s, "callout.insert", json!({"ids": chosen}));
     let (finds, walked) = counts();
@@ -306,7 +306,7 @@ fn callouts_for_many_shapes_follow_the_theme_and_join_the_active_layers_in_one_p
 
 #[test]
 fn the_fields_of_the_shapes_named_are_found_in_one_walk_of_the_page() {
-    // `draw/fields.rs::refresh` over `Scope::Shapes`, a library call that takes many shapes (the command takes one).
+    // `draw/data/fields.rs::refresh` over `Scope::Shapes`, a library call that takes many shapes (the command takes one).
     let (s, all) = page_of(Seed::Rectangle, false);
     let chosen = spread(&all, MAX_IDS);
     let mut doc: Document = s.document().unwrap().clone();
@@ -323,7 +323,7 @@ fn the_fields_of_the_shapes_named_are_found_in_one_walk_of_the_page() {
 
 #[test]
 fn a_new_page_style_finds_the_connectors_that_follow_the_page_in_one_walk_of_the_page() {
-    // `draw/routing.rs::followers`: every connector of a page of 30,000 follows the page and reroutes freely, so each is asked, and the page is walked for them once, and not
+    // `draw/route/routing.rs::followers`: every connector of a page of 30,000 follows the page and reroutes freely, so each is asked, and the page is walked for them once, and not
     // once for each. The routing the edit makes after it tries 10,000 of them at the most (`MAX_ROUTED_PER_EDIT`), and the answer says the others.
     let (mut s, _) = page_of(Seed::Connector, false);
     let (answer, finds, walked) = counted(&mut s, "page.set_routing", json!({"style": "straight"}));
@@ -338,11 +338,11 @@ fn a_new_page_style_finds_the_connectors_that_follow_the_page_in_one_walk_of_the
 // ---- `sheet.set_cells` -------------------------------------------------------------------------------------------------------------
 
 /// A batch of 4,096 writes to shapes spread over a page of 30,000, named by their `ID` alone and by `page`, finds them in a few walks of the page and not one for each write
-/// (the cost is a count). Two counts hold it: no `Document::find_shape` search, and the nodes `draw/scan.rs` walked.
+/// (the cost is a count). Two counts hold it: no `Document::find_shape` search, and the nodes `draw/place/scan.rs` walked.
 #[test]
 fn a_batch_of_sheet_writes_finds_its_shapes_in_a_few_walks_of_the_page() {
     let (mut s, ids) = page_of(Seed::Rectangle, false);
-    let named = spread(&ids, MAX_IDS);
+    let named = spread(&ids, MAX_WRITES);
     for with_page in [false, true] {
         let writes: Vec<Value> = named
             .iter()

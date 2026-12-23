@@ -1,5 +1,5 @@
-//! What the browser's window does with the stencil files in the cases that came after a change and .9 (of the
-//! stencils-on-demand design):
+//! What the browser's window does with the stencil files in the later cases, those of a drawing's list, a person's open, a
+//! template's wait and a drawing's prefetch:
 //!
 //! * a drawing that lists a bundled stencil (the crops, the electrical clip art) opens with it in the Shapes window once its file comes, and the open's "not loaded yet" note goes;
 //! * a bundled stencil shows its title at once with "Loading…", and its failure there with Try Again and Close;
@@ -17,10 +17,10 @@ use diacraft_ui_egui::{DiacraftApp, FileHost, StencilFetch};
 use egui_kittest::kittest::Queryable;
 use serde_json::json;
 
-use crate::editing::at;
-use crate::file_host::{Memory, Page};
-use crate::stencil_fetch::{Fake, browser_window, file, first_page, has_tile, in_the_browser, shapes_on_page};
-use crate::stencil_wait::{Folder, card_says, frames};
+use crate::edit::text::editing::at;
+use crate::host::file_host::{Memory, Page};
+use crate::host::stencil_fetch::{Fake, browser_window, file, first_page, has_tile, in_the_browser, shapes_on_page};
+use crate::stencils::stencil_wait::{Folder, card_says, frames};
 use crate::support::{Rest, Window, button, click, move_to, press, run_command, window};
 
 /// A bundled stencil of the program: its file is read whole when it is opened, and the index has no master of it.
@@ -157,7 +157,7 @@ fn a_bundled_stencil_of_a_template_that_failed_shows_its_failure_in_the_shapes_w
 // ----------------------------------------------------------------------------------------------------------------------------- the template setup
 
 /// A window as the page's, with its file host (the setup's drawing is made on the page's thread) and its stencil host.
-fn setup_window(host: &Arc<Fake>, page: &Arc<Page>) -> Window {
+pub(crate) fn setup_window(host: &Arc<Fake>, page: &Arc<Page>) -> Window {
     let mut session = Session::new();
     session.execute("file.new", &json!({})).unwrap();
     let files: Arc<dyn FileHost> = Arc::clone(page) as Arc<dyn FileHost>;
@@ -165,7 +165,7 @@ fn setup_window(host: &Arc<Fake>, page: &Arc<Page>) -> Window {
 }
 
 /// The organization chart setup with a table of two people chosen, on its last screen.
-fn setup_with_a_table(w: &mut Window, page: &Page) {
+pub(crate) fn setup_with_a_table(w: &mut Window, page: &Page) {
     page.will_pick("team.csv", b"Identifier,Reports To,Name\nX,,Mina\nY,X,Lou".to_vec());
     run_command(w, "window.templateDetail", json!({ "template": SETUP }));
     press(w, "backstage.detail.create");
@@ -179,13 +179,13 @@ fn setup_with_a_table(w: &mut Window, page: &Page) {
 }
 
 /// Presses Finish and draws a few frames: a window that waits with the card never rests.
-fn finish(w: &mut Window) {
+pub(crate) fn finish(w: &mut Window) {
     let at = w.state().element("wizard.finish").expect("the setup's Finish").rect.center();
     click(w, at);
     frames(w, 6);
 }
 
-fn setup_stencils(w: &Window) -> Vec<&'static str> {
+pub(crate) fn setup_stencils(w: &Window) -> Vec<&'static str> {
     let units = diacraft_engine::stencil::Units::of_drawing(w.state().session().document());
     template::needs(SETUP, units)
 }
@@ -354,7 +354,7 @@ fn the_ghost_of_a_tile_dragged_before_its_file_came_is_the_drops_once_it_comes()
 #[test]
 #[ignore = "writes pictures of the looks to STENCIL_POLISH_DUMP, for a person to look at"]
 fn a_look_at_a_bundled_stencil_and_the_setup_that_waits() {
-    use crate::stencils::{Textures, paint, save_png};
+    use crate::stencils::stencils::{Textures, paint, save_png};
     let dir = std::path::PathBuf::from(std::env::var_os("STENCIL_POLISH_DUMP").expect("STENCIL_POLISH_DUMP names the folder to write to"));
     let folder = Folder::new("polish-pictures");
     let path = drawing_with(&folder, &[FLOWERS, VEGETABLES]);

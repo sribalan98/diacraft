@@ -1,14 +1,13 @@
-//! **What a model save does with names and rows** when the model has been edited (items 1, 2, 3 and 6 of the review). `write_with(doc, None, ..)` writes the package from the model alone,
-//! so a page that is added after another was taken out, or put before a page that has rows, must be given nothing of the other's, and a page that is kept must be written under the name it had.
+//! **What a model save does with names and rows** when the model has been edited. `write_with(doc, None, ..)` writes the package from the model
+//! alone, so a page that is added after another was taken out, or put before a page that has rows, must be given nothing of the other's, and a page
+//! that is kept must be written under the name it had. Every input is built in code.
 //!
-//! * **Names** (item 1, and the pictures of item 6): every name a part of the model goes by is reserved before the writer names a part of its own, and a part's rows are the rows of its own name. A
-//!   page or master that must be renamed carries its rows to the new name, their targets taken to where they lead.
-//! * **The rows between parts** (item 2): the rows of a page to the masters its shapes use and to its background page are made from the model, as the splice writer makes them (R22 of the masters
-//!   spec, R6 of the pages spec).
-//! * **DiaCraft's data next to another program's solutions** (item 3, and the reader's part of it): the data of the model is written where the file has its part, and the model handed back says what
-//!   the file now says.
-//!
-//! Every input is built in code. The tests here fail on the writer of 59838e66.
+//! * **Names** (with the pictures): every name a part of the model goes by is reserved before the writer names a part of its own, and a part's rows
+//!   are the rows of its own name. A page or master that must be renamed carries its rows to the new name, their targets taken to where they lead.
+//! * **The rows between parts**: the rows of a page to the masters its shapes use and to its background page are made from the model, as the splice
+//!   writer makes them (R22 of the masters spec, R6 of the pages spec).
+//! * **DiaCraft's data next to another program's solutions** (with the reader's part of it): the data of the model is written where the file has its
+//!   part, and the model handed back says what the file now says.
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -17,8 +16,10 @@ use diacraft_doc::{Document, Shape};
 use diacraft_testkit::package::{CT_SOLUTION, CT_SOLUTIONS, MasterSpec, NS_2012, NS_R, OD, PageSpec, Pkg, VIS, VsdxBuilder, cell, shape, shape_with};
 use diacraft_vsdx::{OriginalBytes, WriteOptions, write_with};
 
-use crate::model_writer::{CT_OLE, DOC, model_write, new_picture_shape, package, parts, picture, text_of};
 use crate::read_ok;
+use crate::write::model::model_writer::{CT_OLE, DOC, model_write, new_picture_shape, package, parts, picture, text_of};
+
+const DIACRAFT_DATA: &str = r#"<dc:Data xmlns:dc="urn:app.diacraft:extension" dc:version="1"><dc:snap alignment_box="1"/></dc:Data>"#;
 
 // ----------------------------------------------------------------------------------------------------------------------------- helpers
 
@@ -76,7 +77,7 @@ fn with_shape(doc: &mut Document, page_at: usize, shape: Shape) {
     page.shapes.push(Arc::new(shape));
 }
 
-// ----------------------------------------------------------------------------------------------- item 1: the rows go with the name
+// ----------------------------------------------------------------------------------------------- the rows go with the name
 
 #[test]
 fn a_page_added_after_the_first_was_taken_out_takes_nothing_of_it() {
@@ -182,7 +183,7 @@ fn a_page_that_must_be_renamed_carries_its_rows_to_where_they_lead() {
         .part("/visio/embeddings/o.bin", CT_OLE, [3u8]);
     let bytes = VsdxBuilder::new().without_pages_part().with(pkg).build();
     let (mut doc, _) = read_ok(&bytes);
-    crate::model_writer::page_cell(&mut doc, 2, 0, "PinX", "5");
+    crate::write::model::model_writer::page_cell(&mut doc, 2, 0, "PinX", "5");
     let written = model_write(&doc, false);
     let (a, b) = (page_part(&written.bytes, "A"), page_part(&written.bytes, "B"));
     assert_ne!(a, b, "the pages have parts of their own once one of them differs");
@@ -194,7 +195,7 @@ fn a_page_that_must_be_renamed_carries_its_rows_to_where_they_lead() {
     assert!(parts(&written.bytes).contains_key("/visio/embeddings/o.bin"));
 }
 
-// ------------------------------------------------------------------------------------------------------ item 6: a picture keeps its name
+// ------------------------------------------------------------------------------------------------------ a picture keeps its name
 
 #[test]
 fn a_new_picture_on_an_earlier_page_does_not_take_the_name_of_a_picture_a_later_page_has() {
@@ -222,7 +223,7 @@ fn a_new_picture_on_an_earlier_page_does_not_take_the_name_of_a_picture_a_later_
     assert_eq!(images.len(), 2, "{images:?}");
 }
 
-// -------------------------------------------------------------------------------------------- item 2: the rows between parts are rebuilt
+// -------------------------------------------------------------------------------------------- the rows between parts are rebuilt
 
 fn page_with_master_package(shapes: &str, rows: &[(&str, &str, &str)]) -> Vec<u8> {
     let mut page = PageSpec::new(1, "P").shapes(shapes);
@@ -313,7 +314,7 @@ fn a_row_to_a_page_that_is_no_background_page_is_the_files_own_and_stays() {
     assert_eq!(rows.iter().filter(|r| r.1 == "page").map(|r| r.2.as_str()).collect::<Vec<_>>(), ["/visio/pages/page1.xml"], "{}", show(&rows));
 }
 
-// -------------------------------------------------------------: the rows a page had, and the rows its shapes use, are kept
+// ------------------------------------------------------------- the rows a page had, and the rows its shapes use, are kept
 
 /// The rows of `source`, sorted, for a comparison that the order of the rows does not move (OPC gives it no meaning).
 fn sorted_rows(bytes: &[u8], source: &str) -> Vec<(String, String, String)> {
@@ -339,11 +340,11 @@ fn unexplained_rows_package() -> Vec<u8> {
 
 #[test]
 fn every_row_a_page_had_is_written_by_a_save_of_the_drawing_as_it_was_read() {
-    // The gate's sample-file report: rows to masters were not written in 7 files, and a relationships part of such rows was left out in 2, on a visit that edited nothing. While the drawing is
+    // In sample files, rows to masters were not written in 7 files, and a relationships part of such rows was left out in 2, on a visit that edited nothing. While the drawing is
     // as it was read, a row the model does not explain is the file's own.
     let bytes = unexplained_rows_package();
     let (doc, _) = read_ok(&bytes);
-    let written = crate::model_writer::visit("rows the model does not explain", &bytes);
+    let written = crate::write::model::model_writer::visit("rows the model does not explain", &bytes);
     for page in ["Back", "Front", "Only"] {
         let (before, after) = (sorted_rows(&bytes, &page_part(&bytes, page)), sorted_rows(&written.bytes, &page_part(&written.bytes, page)));
         assert_eq!(after, before, "{page}: the rows written are not the rows the page had: {}", show(&after));
@@ -415,7 +416,7 @@ fn a_row_of_the_master_or_page_kind_to_a_part_that_is_neither_is_the_files_own()
     }
 }
 
-// ----------------------------------------------------------------------------------- item 3: DiaCraft's data next to another's solution
+// ----------------------------------------------------------------------------------- DiaCraft's data next to another's solution
 
 /// A solutions index of DiaCraft's solution and another program's, and the part of each.
 fn two_solutions(diacraft: &str) -> Vec<u8> {
@@ -431,8 +432,6 @@ fn two_solutions(diacraft: &str) -> Vec<u8> {
         .rel("/visio/solutions/solutions.xml", "rId2", &format!("{VIS}solution"), "solution2.xml");
     VsdxBuilder::new().page(PageSpec::new(1, "P")).with(extra).build()
 }
-
-const DIACRAFT_DATA: &str = r#"<dc:Data xmlns:dc="urn:app.diacraft:extension" dc:version="1"><dc:snap alignment_box="1"/></dc:Data>"#;
 
 fn solution_edit_is_written(diacraft_part: &str, whole: bool) {
     let original = two_solutions(diacraft_part);
@@ -574,7 +573,7 @@ proptest::proptest! {
         for (op, at) in &ops {
             apply(&mut doc, *op, *at);
         }
-        let Ok(written) = crate::model_writer::try_write(&doc, &crate::model_writer::options(false)) else { return Ok(()) };
+        let Ok(written) = crate::write::model::model_writer::try_write(&doc, &crate::write::model::model_writer::options(false)) else { return Ok(()) };
         let pkg = package(&written.bytes);
         let names: BTreeSet<String> = pkg.parts().map(str::to_owned).collect();
         let sources = std::iter::once("/".to_owned()).chain(names.iter().filter(|n| !n.ends_with(".rels")).cloned());

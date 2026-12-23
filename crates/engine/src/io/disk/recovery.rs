@@ -64,4 +64,5 @@ pub fn read(path: &Path) -> Result<Recovered, String> {
 }
 
 #[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/io/disk/recovery/tests.rs"]
 mod tests;

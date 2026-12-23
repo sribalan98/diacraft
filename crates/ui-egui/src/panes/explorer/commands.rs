@@ -1,17 +1,15 @@
 //! The window commands of Drawing Explorer: fold a folder, pick a shape, and open a row's name box.
 
+use diacraft_engine::Result;
 use diacraft_engine::doc::{Owner, ShapeType};
-use diacraft_engine::{EngineError, Result};
+use diacraft_engine::draw::layers::read_layers;
 use serde_json::json;
 
 use super::Branch;
 use super::rename::Naming;
 use super::tree::Node;
 use crate::app::DiacraftApp;
-
-fn bad(cmd: &str, msg: impl Into<String>) -> EngineError {
-    EngineError::BadParams { cmd: cmd.to_owned(), msg: msg.into() }
-}
+use crate::commands::bad;
 
 impl DiacraftApp {
     /// `window.explorerBranch`: folds or unfolds a branch of the tree, a page, its Shapes or Layers folder, a group or a group's Shapes folder; without `open` it is toggled.
@@ -101,6 +99,27 @@ impl DiacraftApp {
         };
         let doc = self.session().document().ok_or_else(|| bad(ID, "no document open"))?;
         match node {
+            Node::Page(id) => {
+                if doc.page(id).is_none() {
+                    return Err(bad(ID, format!("there is no page {id}")));
+                }
+            }
+            Node::Shape { page, id } => {
+                if doc.page(page).is_none() {
+                    return Err(bad(ID, format!("there is no page {page}")));
+                }
+                if doc.find_shape(Owner::Page(page), id).is_none() {
+                    return Err(bad(ID, format!("there is no shape {id}")));
+                }
+            }
+            Node::Layer { page, ix } => {
+                if doc.page(page).is_none() {
+                    return Err(bad(ID, format!("there is no page {page}")));
+                }
+                if !read_layers(doc, page).unwrap_or_default().iter().any(|layer| layer.ix == ix) {
+                    return Err(bad(ID, format!("there is no layer {ix}")));
+                }
+            }
             Node::Style(id) => {
                 let style = doc.styles.iter().find(|s| s.id == id).ok_or_else(|| bad(ID, format!("there is no style {id}")))?;
                 if diacraft_engine::draw::is_built_in_style(style) {
@@ -113,7 +132,9 @@ impl DiacraftApp {
                     return Err(bad(ID, "A pattern keeps its name."));
                 }
             }
-            _ => {}
+            Node::Branch(_) | Node::Shapes(_) | Node::Layers(_) | Node::Members { .. } => {
+                return Err(bad(ID, "that row cannot be renamed"));
+            }
         }
         self.ui.panes.explorer.cursor = Some(node);
         self.ui.panes.explorer.naming = Some(Naming::new(node));

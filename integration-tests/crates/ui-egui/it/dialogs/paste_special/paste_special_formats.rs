@@ -10,9 +10,9 @@ use diacraft_ui_egui::system_clipboard::{OneRead, PasteFormat, Platform, ShapesO
 use egui::{Key, Modifiers};
 use serde_json::{Value, json};
 
-use crate::clipboard_external::png;
-use crate::clipboard_external_read::Clip;
-use crate::clipboard_shapes::{Shared, blank, copy_all, drawing, key_event, released, send, settle, window};
+use crate::edit::clipboard::clipboard_shapes::{Shared, blank, copy_all, drawing, key_event, released, send, settle, window};
+use crate::host::clipboard_external::png;
+use crate::host::clipboard_external_read::Clip;
 use crate::support::{Window, click, run_command};
 
 const CTRL_ALT: Modifiers = Modifiers { alt: true, ctrl: false, shift: false, mac_cmd: false, command: true };

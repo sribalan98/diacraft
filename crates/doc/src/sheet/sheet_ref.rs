@@ -1,18 +1,18 @@
 //! Naming a sheet of a document, and getting at it.
 //!
-//! A shape is named by where it sits (a path of child positions), not by `ID`: IDs are not unique in real files
-//! And a path always names one shape. A [`SheetRef`] is a handle for a query, not a stored link;
+//! A shape is named by where it sits (a path of child positions), not by `ID`: IDs are not unique in real files,
+//! and a path always names one shape. A [`SheetRef`] is a handle for a query, not a stored link;
 //! a structural edit that moves shapes makes older paths name other shapes, so a command looks a shape up by `ID`
 //! ([`Document::find_shape`]) when it runs.
 
 use std::sync::Arc;
 
-use crate::document::Document;
-use crate::shape::{MAX_SHAPE_DEPTH, Shape, ShapeList};
+use crate::parts::document::Document;
+use crate::parts::shape::{MAX_SHAPE_DEPTH, Shape, ShapeList};
 use crate::sheet::Sheet;
 
 /// What holds a tree of shapes: a page part or a master part.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Owner {
     /// The page with this `ID` (the first, if a hostile file repeats it).
     Page(u32),
@@ -52,6 +52,8 @@ pub(crate) enum Visit {
     Descend,
     /// Not it, and its members are not looked at.
     Skip,
+}
+
 impl ShapeRef {
     /// The top-level shape at `at` of `owner`.
     pub fn top(owner: Owner, at: u32) -> ShapeRef {
@@ -97,12 +99,6 @@ impl Document {
         shape_in(self.shapes_of(at.owner)?, &at.path)
     }
 
-    /// The shapes from the top-level shape down to the one `at` names, as many as its path is long: each is the parent of the
-    /// next. `None` if any step leads nowhere.
-    pub fn shape_chain(&self, at: &ShapeRef) -> Option<Vec<&Arc<Shape>>> {
-        chain_in(self.shapes_of(at.owner)?, &at.path)
-    }
-
     /// The first shape with `id` in a page or master part, in document order, a group's members after the group and before
     /// the next shape: where a formula's `Sheet.<id>` lands when it is not inherited (a part may hold an `ID` twice). The
     /// walk is iterative and stops at [`MAX_SHAPE_DEPTH`] levels.
@@ -130,8 +126,6 @@ pub(crate) fn chain_in<'a>(top: &'a ShapeList, path: &[u32]) -> Option<Vec<&'a A
         list = &shape.children;
     }
     Some(chain)
-}
-
 }
 
 /// Walks a tree of shapes depth first in document order, without recursion, calling `visit` with each shape and the path to it,

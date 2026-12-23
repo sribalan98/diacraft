@@ -2,9 +2,9 @@
 //! send the engine's commands, and a position dropped on its manager from the Shapes window is linked. The pointer is given to egui as a person's would be; what is checked is the
 //! drawing the commands changed and what the window showed.
 //!
-//! A position that is a group (`SelectMode` 1 from census G2). The first click on any of its members selects the group, the second the
+//! A position that is a group (`SelectMode` 1). The first click on any of its members selects the group, the second the
 //! member under the pointer; the tab works on the position whichever of the two is selected; a right click on it gives the position's own menu; and a picture put on a frame of no
-//! size is said in the status bar. The group is [`with_group_position`], the engine's synthetic fixture rebuilt here to the cells after census CM11: the picture member
+//! size is said in the status bar. The group is [`with_group_position`], the engine's synthetic fixture rebuilt here to cells: the picture member
 //! draws no frame (`NoShow` 1) and shrinks to 0 × 0 while the picture is hidden or deleted.
 
 use std::sync::Arc;
@@ -17,7 +17,7 @@ use diacraft_ui_egui::ribbon::spec::Press;
 use egui::{Event, Key, Modifiers, PointerButton, Pos2};
 use serde_json::{Value as Json, json};
 
-use crate::editing::{at, click_at, drag_with, edit_window, frame_of, key, type_text};
+use crate::edit::text::editing::{at, click_at, drag_with, edit_window, frame_of, key, type_text};
 use crate::support::{Rest, Window, elements_named, fast_window, move_to, press, run_command};
 
 // ---- a position that is a group ----------------------------------------------------------------------------------------
@@ -45,7 +45,7 @@ const LIVE: [&str; 7] = [
     "OrgChartPictureHide",
 ];
 
-/// The first click on the frame member of a group position selects the group (`SelectMode` 1, census G2), the Org Chart tab serves it, and Insert Picture puts the picture
+/// The rows gives a position's menu, as masters hold them (the group's own `Actions`; `menu.ShapeAction.<row>` in the window).
 const MENU_ROWS: [(&str, &str); 6] = [
     ("ArrangeSubs", "Arrange Subordinates..."),
     ("InsertPicture", "Change Picture..."),
@@ -55,7 +55,6 @@ const MENU_ROWS: [(&str, &str); 6] = [
     ("Row_18", "%Properties"),
 ];
 
-/// Gives the group of the window the position's menu rows of [`MENU_ROWS`], unless its master gives it a menu already (the masters hold the rows). → the rows
 /// The `ID`s of a position group of Belt's pattern.
 #[derive(Clone, Copy, Debug)]
 struct Belt {
@@ -65,7 +64,6 @@ struct Belt {
     frame: u32,
 }
 
-/// The synthetic position group, to the contract after census CM11 (Belt's pattern): a dropped `orgchart.position` whose master's shape and
 /// A pin and a size in the parent's frame, in inches: x, y, width, height.
 type Pose = (f64, f64, f64, f64);
 
@@ -301,7 +299,7 @@ fn locked(mut shape: Shape, master_shape: u32) -> Shape {
     shape
 }
 
-/// An instance picture member after census CM11: tied to its master's member, taking no typing and no formatting given to the group, and **with no
+/// An instance picture member: tied to its master's member, taking no typing and no formatting given to the group, and **with no
 /// move lock**, so a selected picture drags on its own.
 fn frame_member(mut shape: Shape, master_shape: u32) -> Shape {
     shape.master_shape = Some(master_shape);
@@ -328,7 +326,7 @@ fn add_user(sheet: &mut Sheet, name: &str, cell: Cell) {
     section.rows.push(Arc::new(row));
 }
 
-/// The picture member's outline and picture box after census CM11: it **draws no frame of its own** (`NoShow` 1 in every state), so an empty position
+/// The picture member's outline and picture box: it **draws no frame of its own** (`NoShow` 1 in every state), so an empty position
 /// shows nothing where the picture would be, and it holds the picture box from the drop (`ImgOffsetX` 0, `ImgOffsetY` 0, `ImgWidth` `Width`, `ImgHeight` `Height`).
 fn frame_look(shape: &mut Shape, (_, _, w, h): Pose) {
     let sheet = Arc::make_mut(&mut shape.sheet);
@@ -349,7 +347,7 @@ fn frame_look(shape: &mut Shape, (_, _, w, h): Pose) {
     sheet.cells.insert(CellName::new("ImgHeight"), Cell::with_formula("Height", Some(Value::from_text(&h.to_string()))).with_unit("IN"));
 }
 
-/// The picture member's size and place after census CM11: `Width`, `Height`, `PinX`, `PinY` and `LocPinY` are `IF(<the group's flag>=1,<hidden>,<shown>)`,
+/// The picture member's size and place: `Width`, `Height`, `PinX`, `PinY` and `LocPinY` are `IF(<the group's flag>=1,<hidden>,<shown>)`,
 /// so Hide and Delete shrink it to 0 × 0 at the card's left edge half way up, and Show gives back the family's place.
 fn frame_pose(shape: &mut Shape, group: u32, (x, y, w, h): Pose) {
     let flag = format!("Sheet.{group}!User.DiaCraftOrgPictureHidden=1");
@@ -369,10 +367,11 @@ fn field_text(cp: u32, ix: u32, shown: &str) -> Arc<Text> {
     Arc::new(Text { parts: vec![TextPart::Cp(cp), TextPart::Fld { ix, text: Arc::from(shown) }], ..Text::default() })
 }
 
+/// The synthetic position group, to the contract (Belt's pattern): a dropped `orgchart.position` whose master's shape and
 /// whose instance become a group of **a band, a group that holds the `name` member** (its text the field `Sheet.<group>!Prop.Name`), and **the `frame`, a direct member**
 /// that draws no frame of its own and shrinks to nothing while the group's picture is hidden; the group's own text is the title, the field `Prop.Title`. The
-/// instance's members are tied to the master's and hold their own part rows (the drop copies them); the band keeps `LockMoveX` and `LockMoveY` 1 and the frame takes none
-/// The group keeps the marker, the five data rows and the picture's flag at 0, with `DisplayMode` 1 and `SelectMode` 1 (census G2). The frame is at `frame`.
+/// instance's members are tied to the master's and hold their own part rows (the drop copies them); the band keeps `LockMoveX` and `LockMoveY` 1 and the frame takes none.
+/// The group keeps the marker, the five data rows and the picture's flag at 0, with `DisplayMode` 1 and `SelectMode` 1. The frame is at `frame`.
 /// → the session and the `ID`s.
 fn belt_session(frame: Pose) -> (diacraft_engine::Session, Belt) {
     let mut s = diacraft_testkit::fixtures::landscape_session();
@@ -491,6 +490,7 @@ fn tab_selected(w: &Window) -> Vec<u64> {
     w.state().window_state()["orgChart"]["selected"].as_array().unwrap().iter().map(|s| s["id"].as_u64().unwrap()).collect()
 }
 
+/// The first click on the frame member of a group position selects the group (`SelectMode` 1), the Org Chart tab serves it, and Insert Picture puts the picture
 /// on its frame member: the member holds it, and the group is still the selection.
 #[test]
 fn the_first_click_on_a_group_positions_frame_selects_the_group_and_insert_picture_puts_the_picture_on_its_frame() {
@@ -558,7 +558,7 @@ fn a_second_click_selects_the_member_and_the_tab_still_serves_its_position() {
     assert_eq!(w.state().ui_panics(), 0);
 }
 
-/// The rows gives a position's menu, as the masters hold them (the group's own `Actions`; `menu.ShapeAction.<row>` in the window).
+/// Gives the group of the window the position's menu rows of [`MENU_ROWS`], unless its master gives it a menu already (masters hold the rows). → the rows
 /// of its own the position's right-click menu shows before a submenu opens, in the order it shows them: those that head it, then those at its bottom.
 fn with_menu_rows(w: &mut Window, group: u32) -> Vec<String> {
     let items = |w: &mut Window| -> Vec<(String, bool)> {
@@ -604,9 +604,9 @@ fn the_right_click_menu_of_a_group_position_shows_its_own_items() {
     assert_eq!(w.state().ui_panics(), 0);
 }
 
-/// A right click on the member a second click selected keeps the member selected (the menu is the member's), and one on a sibling selects the sibling, as a left click does
-/// The selection is never taken back to the group by a right click on what is selected. The member is the picture, which a second click reaches where it
-/// shows (an empty position's picture member draws nothing and is not met: after census CM11).
+/// A right click on the member a second click selected keeps the member selected (the menu is the member's), and one on a sibling selects the sibling, as a left click does:
+/// the selection is never taken back to the group by a right click on what is selected. The member is the picture, which a second click reaches where it
+/// shows (an empty position's picture member draws nothing and is not met).
 #[test]
 fn a_right_click_on_a_selected_member_keeps_it_and_one_on_its_sibling_selects_the_sibling() {
     let (mut w, group, band, frame) = with_group_position();
@@ -650,10 +650,9 @@ fn a_picture_on_a_frame_of_no_size_is_kept_and_the_status_bar_says_it_is_not_sho
     assert_eq!(w.state().ui_panics(), 0);
 }
 
-/// The Home tab's font controls and the Text dialog reach both homes of a position's words (after census CM9: the title on the group, the name on the nested
+/// The Home tab's font controls and the Text dialog reach both homes of a position's words (the title on the group, the name on the nested
 /// `name` member): with the position selected by a click, Bold and a size sent as the ribbon sends them format the group's own text and the `name` member's, and the Font
-/// group reads them back (`shape.formatting`). The engine's part is the (its `text.format` follow-up and its CM9 delta); the window sends the selection as it
-/// does for any shape.
+/// group reads them back (`shape.formatting`). The window sends the selection as it does for any shape.
 #[test]
 fn the_font_controls_and_the_text_dialog_reach_a_group_positions_own_words() {
     let (mut w, ids) = window_on(FRAME);
@@ -759,7 +758,7 @@ fn undo_steps(w: &Window) -> usize {
     w.state().session().history().map_or(0, |h| h.undo_len())
 }
 
-/// The position's members do not move apart (owner ruling 2026-11-30): a drag of the selected band leaves it where it is and makes no undo step, and
+/// The position's members do not move apart: a drag of the selected band leaves it where it is and makes no undo step, and
 /// the selection stays the band. A drag of the position moves it whole, in one step. The move lock is the engine's (`LockMoveX` and `LockMoveY` 1 on every member).
 #[test]
 fn a_drag_of_a_selected_member_moves_nothing_and_makes_no_undo_step() {
@@ -787,7 +786,7 @@ fn a_drag_of_a_selected_member_moves_nothing_and_makes_no_undo_step() {
     assert_eq!(w.state().ui_panics(), 0);
 }
 
-/// After Hide or Delete Picture the picture member is 0 × 0 at the card's left edge (after census CM11), so a click where it was meets the shape
+/// After Hide or Delete Picture the picture member is 0 × 0 at the card's left edge, so a click where it was meets the shape
 /// under it: the first click selects the position, and a second click there does not reach the member.
 #[test]
 fn a_click_where_a_hidden_or_deleted_picture_member_was_does_not_select_it() {
@@ -862,7 +861,7 @@ fn a_shown_picture_selected_by_a_second_click_drags_on_its_own() {
     assert_eq!(w.state().ui_panics(), 0);
 }
 
-/// An empty position (no picture) shows no frame where the picture would be (after census CM11): the picture member's `Geometry` is hidden (`NoShow` 1) in
+/// An empty position (no picture) shows no frame where the picture would be: the picture member's `Geometry` is hidden (`NoShow` 1) in
 /// every state, so the page meets the position's card, not the member.
 #[test]
 fn an_empty_position_shows_no_frame_where_the_picture_would_be() {
@@ -886,7 +885,7 @@ fn an_empty_position_shows_no_frame_where_the_picture_would_be() {
 #[test]
 #[ignore = "writes pictures of the window on a group position to ORG_GROUP_DUMP, for a person to look at"]
 fn a_look_at_a_group_position() {
-    use crate::stencils::{Textures, paint, save_png};
+    use crate::stencils::stencils::{Textures, paint, save_png};
     let dir = std::path::PathBuf::from(std::env::var_os("ORG_GROUP_DUMP").expect("ORG_GROUP_DUMP names the folder to write to"));
     let look = |frame: Pose| {
         let textures = Textures::default();
@@ -932,7 +931,7 @@ fn a_look_at_a_group_position() {
     let _ = std::fs::remove_dir_all(&face_dir);
 }
 
-/// Owner ruling Q48 (a), 2026-12-07: a position's name opens for typing in every family. With the `name` member of a dropped Position selected,
+/// A position's name opens for typing in every family. With the `name` member of a dropped Position selected,
 /// F2 and typing open its text box on the member, and the name keeps its field; the position's own words, the title, open too.
 #[test]
 fn the_selected_name_member_opens_its_text_editor_and_keeps_the_name_field() {
@@ -992,7 +991,7 @@ fn card_named(w: &Window, name: &str) -> (f64, f64) {
 #[test]
 #[ignore = "writes pictures of the wizard's cards to ORG_CARDS_DUMP, for a person to look at"]
 fn a_look_at_the_wizards_cards() {
-    use crate::stencils::{Textures, paint, save_png};
+    use crate::stencils::stencils::{Textures, paint, save_png};
     use crate::support::{TempDir, fast_window_with};
     let out = std::path::PathBuf::from(std::env::var_os("ORG_CARDS_DUMP").expect("ORG_CARDS_DUMP names the folder to write to"));
     let dir = TempDir::new("org-cards-look");

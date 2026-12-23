@@ -9,14 +9,14 @@ use std::sync::Arc;
 
 use diacraft_odg::{Limits, WriteError, read};
 
-use crate::drawing::Drawing;
-use crate::flat_write::small_png;
-use crate::write_core::{custom, move_by, open_bytes, part};
-use crate::write_picture::{entry_names, frame_of, pictures_of, save, shown};
-use crate::write_picture_names::{add, drawing, master_with, page_frame, shape_named};
+use crate::package::flat_write::small_png;
+use crate::support::drawing::Drawing;
+use crate::write::package::write_picture::{entry_names, frame_of, pictures_of, save, shown};
+use crate::write::package::write_picture_names::{add, drawing, master_with, page_frame, shape_named};
+use crate::write::plan::write_core::{custom, move_by, open_bytes, part};
 
 /// The refusal a save with a new picture is given, or a failure of the test when it is saved.
-fn refused(o: &crate::write_core::Open) -> String {
+fn refused(o: &crate::write::plan::write_core::Open) -> String {
     match save(&o.doc, &o.bytes, &o.index) {
         Err(WriteError::Unsupported(words)) => words.to_owned(),
         Err(other) => panic!("a refusal in words, not {other}"),
@@ -32,7 +32,7 @@ fn assert_words(words: &str) {
     }
 }
 
-/// The review's two files, as wrote them: a frame of the master page that dangles at `Pictures/image1.png`, and a frame of the page; each beside a new picture.
+/// Two files: a frame of the master page that dangles at `Pictures/image1.png`, and a frame of the page; each beside a new picture.
 #[test]
 fn a_new_picture_beside_a_dangling_frame_of_the_master_page_or_of_a_page_is_refused_and_nothing_is_written() {
     let mut master = drawing("", &master_with(Some("Pictures/image1.png")), "");
@@ -246,7 +246,7 @@ fn write_broken_link_files_for_libreoffice() {
         d.files.push(("Pictures/a.png".to_owned(), small_png()));
         std::fs::write(dir.join(format!("{name}.odg")), d.bytes()).unwrap();
     }
-    // A file with a broken link and no picture (what keeps saving), and one with a picture and no broken link (what it keeps saving).
+    // A file with a broken link and no picture (what the earlier fix keeps saving), and one with a picture and no broken link (what it keeps saving).
     let mut o = drawing(&page_frame("PageFrame", "Pictures/gone.png"), &master_with(None), "");
     let s1 = shape_named(&o.doc, "s1").id;
     move_by(&mut o.doc, 0, s1, 1.0, 0.0);

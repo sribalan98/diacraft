@@ -10,7 +10,7 @@ use diacraft_engine::draw::{Pose, connection_points, shape_corners};
 use diacraft_engine::{EngineError, Session};
 use serde_json::{Value, json};
 
-use crate::{blank_session, check_session};
+use crate::{borderless_session, check_session};
 
 const MASTERS: [&str; 12] = [
     "rectangle",
@@ -26,6 +26,9 @@ const MASTERS: [&str; 12] = [
     "parallelogram",
     "trapezoid",
 ];
+
+// More seeds: a connector is glued to the whole of a shape that has no connection point, so more of the random connectors are made,
+// and five seeds alone reach Intersect only once.
 /// The seeds each group runs, one test each, which nextest runs side by side: together the groups take every
 /// seed once.
 const SHAPE_OPERATION_GROUPS: [&[u64]; 6] = [
@@ -64,13 +67,18 @@ impl Rng {
         self.next() % n
     }
 
+    #[expect(clippy::cast_precision_loss, reason = "a coordinate is a whole number from 0 to 999, exact in f64")]
     fn coord(&mut self) -> f64 {
         (self.below(1_000) as f64) / 100.0
     }
 
     /// A shape id: one that is there, most of the time, and a number that may not be, some of it.
     fn id(&mut self, live: &[u32]) -> u64 {
-        if live.is_empty() || self.below(7) == 0 { 1 + self.below(30) } else { u64::from(live[self.below(live.len() as u64) as usize]) }
+        if live.is_empty() || self.below(7) == 0 {
+            1 + self.below(30)
+        } else {
+            u64::from(live[usize::try_from(self.below(live.len() as u64)).unwrap()])
+        }
     }
 }
 
@@ -83,6 +91,7 @@ fn end(r: &mut Rng, live: &[u32]) -> Value {
 }
 
 /// An arrange command on shapes that may not be there, with parameters that may be wrong now and then.
+#[expect(clippy::cast_precision_loss, reason = "an angle is a whole number from 0 to 720, exact in f64")]
 fn arrange_command(r: &mut Rng, live: &[u32]) -> (&'static str, Value) {
     let ids = json!([r.id(live), r.id(live), r.id(live)]);
     match r.below(8) {
@@ -90,11 +99,11 @@ fn arrange_command(r: &mut Rng, live: &[u32]) -> (&'static str, Value) {
         2 => ("shape.rotate", json!({"ids": ids, "angle": r.below(360)})),
         3 => ("shape.flip", json!({"ids": ids, "axis": if r.below(2) == 0 { "horizontal" } else { "vertical" }})),
         4 | 5 => {
-            let to = ["front", "back", "forward", "backward"][r.below(4) as usize];
+            let to = ["front", "back", "forward", "backward"][usize::try_from(r.below(4)).unwrap()];
             ("shape.order", json!({"ids": ids, "to": to}))
         }
         6 => {
-            let how = ["left", "center", "right", "top", "middle", "bottom"][r.below(6) as usize];
+            let how = ["left", "center", "right", "top", "middle", "bottom"][usize::try_from(r.below(6)).unwrap()];
             ("shape.align", json!({"ids": ids, "how": how}))
         }
         _ => (
@@ -130,7 +139,7 @@ fn shape_ops_command(r: &mut Rng, live: &[u32]) -> (&'static str, Value) {
         "shape.trim",
         "shape.offset",
         "shape.fit_curve",
-    ][r.below(9) as usize];
+    ][usize::try_from(r.below(9)).unwrap()];
     // Offset takes a distance and Fit Curve a tolerance and the flags (a tolerance of half an inch makes a rectangle's lines two splines).
     let params = match id {
         "shape.offset" => json!({"ids": ids, "distance": 0.25}),
@@ -151,7 +160,7 @@ fn command(r: &mut Rng, live: &[u32], arrange: bool, clipboard: bool, shape_ops:
         return clipboard_command(r, live);
     }
     match r.below(18) {
-        0..=3 => ("shape.drop", json!({"master": MASTERS[r.below(12) as usize], "page": 1, "x": r.coord(), "y": r.coord()})),
+        0..=3 => ("shape.drop", json!({"master": MASTERS[usize::try_from(r.below(12)).unwrap()], "page": 1, "x": r.coord(), "y": r.coord()})),
         4 | 5 => ("shape.move", json!({"ids": [r.id(live), r.id(live)], "dx": r.coord() - 5.0, "dy": r.coord() - 5.0})),
         6 => (
             "shape.resize",
@@ -306,7 +315,7 @@ fn run_sequence_with(
 ) -> std::collections::BTreeMap<&'static str, usize> {
     let mut r = Rng(seed);
     let _legacy = shape_ops.then(diacraft_engine::stencil::synthetic::legacy::install);
-    let mut s: Session = blank_session();
+    let mut s: Session = borderless_session();
     let blank = s.document().unwrap().clone();
     if auto_size {
         s.execute("page.auto_size", &json!({"on": true})).unwrap();
@@ -436,11 +445,6 @@ fn the_same_with_auto_size_growing_and_carrying_the_page_among_them() {
         run_sequence_with(seed, 500, true, true, true, false);
     }
 }
-
-// More seeds: a connector is glued to the whole of a shape that has no connection point so more of the random connectors are made, the random drawings are
-// others, and the five seeds that reached Intersect twice before reached it once.
-// (The first seed of the walk was 0x0123_4567_89AB_CDEF, and with Offset and Fit Curve among the draws it leaves only two Connect rows at its most, under the six the
-// sequence asks for to be of any use: its walk is no longer the walk it was, since each new command moves every draw after it. The seed that took its place holds ten.)
 
 /// Runs the random sequences of the seeds of one group, with the shape operations among their draws.
 ///

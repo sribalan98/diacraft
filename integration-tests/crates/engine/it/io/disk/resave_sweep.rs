@@ -1,27 +1,16 @@
-//! **Random chains of saves in one session**, from every kind of drawing a person starts from, through every type a Save As writes, with and without the options that leave
-//! things out, and the edits a person makes between saves.
+//! **Random chains of saves in one session**, from every kind of drawing a person starts from, through every type a Save As writes, with and without
+//! the options that leave things out, and the edits a person makes between saves. [`chains_keep_the_rule`] says the rule every chain keeps, where the
+//! chains start and what their steps are.
 //!
-//! **The rule every chain keeps.** In one session, after any Save As:
-//!
-//! * an unedited Save is never refused, is not an edit, and writes the same bytes;
-//! * an edit is written, and the save after it is no edit;
-//! * each object, picture and macro project is held once in the file;
-//! * what a Save As option left out stays out of that file, and the drawing keeps it.
-//!
-//! **The drawings a chain starts from**, each built in code: a new drawing, one made from an `.otg` and from a `.vstx` template, and `.vsdx`, `.vsdm`, `.odg`, `.fodg` and `.diacraft` files.
-//! The files a person brings are written by hand here (a VSDX package by the testkit's builder, an OpenDocument drawing by `odg_build`): plain shapes, a group, a glued connector, text with a
-//! link, a picture, an embedded object and a macro project (VBA in a `.vsdm`, Basic in an `.odg`). The files DiaCraft made are what a session saved from those, or from a new drawing. Before
-//! the first step, the session may add a picture from a file, a group, a connector and text with a link and a field.
-//!
-//! **The steps**: a Save As to each type, with or without `drop_objects` and `drop_macros`; a Save; an edit (a move, a text, a picture inserted, a delete) and then a Save. After each step the file
-//! written is read back and **every payload this test made is counted in it** (the object's compound file, each picture, each file of a macro project): each is held once, at most.
-//!
-//! [`chains_keep_the_rule`] runs in nextest, with a count of chains small enough for a busy machine and a count of what they cover; [`the_old_four_hundred_chains_keep_the_rule`] is the 400 it ran before (`#[ignore]`); [`a_long_sweep_of_chains`] is
-//! the local sweep (`#[ignore]`), which runs many more and groups what fails by its words.
+//! [`chains_keep_the_rule`] runs in nextest, with a count of chains small enough for a busy machine and a count of what they cover;
+//! [`the_old_four_hundred_chains_keep_the_rule`] is the 400 it ran before (`#[ignore]`); [`a_long_sweep_of_chains`] is the local sweep (`#[ignore]`),
+//! which runs many more and groups what fails by its words.
 
-use std::collections::BTreeMap;
+mod phases;
 
-use diacraft_doc::{Document, Shape, TextPart};
+use std::collections::{BTreeMap, BTreeSet};
+
+use diacraft_doc::{Document, Shape, TextPart, is_program_property};
 use diacraft_engine::{EngineError, Session};
 use diacraft_testkit::package::{OD, PageSpec, Pkg, VsdxBuilder, shape};
 use proptest::prelude::*;
@@ -29,8 +18,8 @@ use proptest::strategy::ValueTree;
 use proptest::test_runner::{Config, RngAlgorithm, TestCaseError, TestRng, TestRunner};
 use serde_json::{Value, json};
 
-use crate::native_common::{Dir, pinned};
-use crate::odg_build::{Drawing, TEMPLATE, glued, rect};
+use crate::support::native_common::{Dir, pinned};
+use crate::support::odg_build::{Drawing, TEMPLATE, glued, rect};
 
 // ---------------------------------------------------------------------------------------------------------------- payloads
 
@@ -58,6 +47,7 @@ const GEOMETRY: &str = concat!(
     r#"<Row T="LineTo" IX="5"><Cell N="X" V="0"/><Cell N="Y" V="0"/></Row></Section>"#
 );
 
+/// The user-defined fields of a person's `.odg` (`meta:user-defined`, ODF 1.4 Part 3 §4.3.2.1): a string and a number. Names and values are made up (a vector rebuilt from its note).
 const USER_FIELDS: &str = concat!(
     r#"<meta:user-defined meta:name="Ledger code">LC0042</meta:user-defined>"#,
     r#"<meta:user-defined meta:name="Review count" meta:value-type="float">3</meta:user-defined>"#
@@ -92,6 +82,9 @@ pub(crate) const TARGETS: [&str; 11] =
 /// these are the first of the 400 that `the_old_four_hundred_chains_keep_the_rule` runs, and the run is held to cover each start, each type, each edit and each option (`assert_covers`).
 const CHAINS: u32 = 100;
 
+// ------------------------------------------------------------------------------------------------------------- the classes
+
+// One test for each class of failure the sweep finds, each the shortest chain that shows it.
 
 /// The types of a VSDX file.
 const VSDX_TYPES: [&str; 6] = ["vsdx", "vsdm", "vstx", "vstm", "vssx", "vssm"];
@@ -148,7 +141,7 @@ pub(crate) enum Start {
     DiacraftVsdm,
     /// A `.diacraft` DiaCraft wrote from a new drawing with what [`Live`] adds.
     DiacraftNew,
-    /// A drawing made from an `.otg` of one rectangle and two user-defined fields (the vector).
+    /// A drawing made from an `.otg` of one rectangle and two user-defined fields (a vector).
     OtgFields,
 }
 
@@ -230,6 +223,15 @@ impl Live {
     }
 }
 
+impl Files {
+    pub(crate) fn new() -> Files {
+        let dir = Dir::new();
+        let picture = dir.write("live-picture.png", &crate::io::across::across::png(LIVE_PICTURE_SHADE));
+        for k in 0..8u8 {
+            dir.write(&format!("edit-picture-{k}.png"), &crate::io::across::across::png(EDIT_PICTURE_SHADE + k));
+        }
+        let mut made = BTreeMap::new();
+        let odg = odg_person(crate::support::odg_build::DRAWING);
         let vsdm = vsdx_person("vsdm");
         let drop_macros = json!({ "drop_macros": true });
         made.insert("vstx", saved_as(&mut open_in(&dir, "src-a.odg", &odg).unwrap(), &dir, "made.vstx", drop_macros.clone()));
@@ -259,7 +261,7 @@ impl Live {
             Start::Vsdm => ("vsdm", vsdx_person("vsdm")),
             Start::VsdmMade => ("vsdm", made("vsdm")),
             Start::VsdxNew => ("vsdx", made("vsdx-new")),
-            Start::Odg => ("odg", odg_person(crate::odg_build::DRAWING)),
+            Start::Odg => ("odg", odg_person(crate::support::odg_build::DRAWING)),
             Start::OdgMade => ("odg", made("odg")),
             Start::Fodg => ("fodg", fodg_person()),
             Start::DiacraftOdg => ("diacraft", made("diacraft-odg")),
@@ -274,17 +276,17 @@ impl Live {
 /// Every payload this test makes, by name: the bytes and what they are.
 fn payloads() -> Vec<(String, Vec<u8>, Kind)> {
     let mut all = vec![
-        ("the object".to_owned(), crate::across::compound(), Kind::Object),
+        ("the object".to_owned(), crate::io::across::across::compound(), Kind::Object),
         ("the VBA project".to_owned(), VBA.to_vec(), Kind::Macro),
         ("the Basic module".to_owned(), BASIC_MODULE.to_vec(), Kind::Macro),
         ("the Basic libraries".to_owned(), BASIC_LIBRARIES.to_vec(), Kind::Macro),
-        ("the file's picture".to_owned(), crate::across::png(PICTURE_SHADE), Kind::Picture),
-        ("the .odg object's picture".to_owned(), crate::across::png(ODG_REPLACEMENT_SHADE), Kind::Picture),
-        ("the VSDX object's picture".to_owned(), crate::across::png(VSDX_REPLACEMENT_SHADE), Kind::Picture),
-        ("the picture inserted first".to_owned(), crate::across::png(LIVE_PICTURE_SHADE), Kind::Picture),
+        ("the file's picture".to_owned(), crate::io::across::across::png(PICTURE_SHADE), Kind::Picture),
+        ("the .odg object's picture".to_owned(), crate::io::across::across::png(ODG_REPLACEMENT_SHADE), Kind::Picture),
+        ("the VSDX object's picture".to_owned(), crate::io::across::across::png(VSDX_REPLACEMENT_SHADE), Kind::Picture),
+        ("the picture inserted first".to_owned(), crate::io::across::across::png(LIVE_PICTURE_SHADE), Kind::Picture),
     ];
     for k in 0..8u8 {
-        all.push((format!("the picture of edit {k}"), crate::across::png(EDIT_PICTURE_SHADE + k), Kind::Picture));
+        all.push((format!("the picture of edit {k}"), crate::io::across::across::png(EDIT_PICTURE_SHADE + k), Kind::Picture));
     }
     all
 }
@@ -358,9 +360,9 @@ fn vsdx_person(extension: &str) -> Vec<u8> {
     let variant = diacraft_vsdx::Variant::from_extension(extension).unwrap();
     let mut parts = Pkg::new()
         .default_type("png", "image/png")
-        .part_without_override("/visio/media/image1.png", crate::across::png(PICTURE_SHADE))
-        .part("/visio/embeddings/oleObject1.bin", "application/vnd.openxmlformats-officedocument.oleObject", crate::across::compound())
-        .part_without_override("/visio/media/image2.png", crate::across::png(VSDX_REPLACEMENT_SHADE))
+        .part_without_override("/visio/media/image1.png", crate::io::across::across::png(PICTURE_SHADE))
+        .part("/visio/embeddings/oleObject1.bin", "application/vnd.openxmlformats-officedocument.oleObject", crate::io::across::across::compound())
+        .part_without_override("/visio/media/image2.png", crate::io::across::across::png(VSDX_REPLACEMENT_SHADE))
         .rel("/visio/embeddings/oleObject1.bin", "rId1", &format!("{OD}image"), "../media/image2.png");
     if variant.macro_enabled {
         parts = parts.default_type("bin", "application/vnd.ms-office.vbaProject").part_without_override("/visio/vbaProject.bin", VBA).rel(
@@ -394,12 +396,11 @@ fn odg_page(flat: bool) -> String {
             r#"<draw:frame draw:style-name="gr1" draw:layer="layout" draw:name="P" svg:width="4cm" svg:height="2cm" svg:x="2cm" svg:y="18cm">"#,
             r#"<draw:image xlink:href="Pictures/sweep.png" xlink:type="simple" xlink:show="embed" xlink:actuate="onLoad"/></draw:frame>"#
         ));
-        page.push_str(&crate::across::object_frame());
+        page.push_str(&crate::io::across::across::object_frame());
     }
     page
 }
 
-/// The user-defined fields of a person's `.odg` (`meta:user-defined`, ODF 1.4 Part 3 §4.3.2.1): a string and a number. Names and values are made up (the vector, rebuilt from its note).
 /// The custom properties of a person's VSDX file (`docProps/custom.xml`, ECMA-376 Part 1 §22.3): a string and a number, made up.
 fn custom_properties() -> Pkg {
     Pkg::new()
@@ -420,9 +421,9 @@ fn odg_person(media: &str) -> Vec<u8> {
     Drawing::new()
         .meta(USER_FIELDS)
         .page(&odg_page(false))
-        .file("Pictures/sweep.png", &crate::across::png(PICTURE_SHADE))
-        .file("Object 1", &crate::across::compound())
-        .file("ObjectReplacements/Object 1", &crate::across::png(ODG_REPLACEMENT_SHADE))
+        .file("Pictures/sweep.png", &crate::io::across::across::png(PICTURE_SHADE))
+        .file("Object 1", &crate::io::across::across::compound())
+        .file("ObjectReplacements/Object 1", &crate::io::across::across::png(ODG_REPLACEMENT_SHADE))
         .file("Basic/Standard/Module1.xml", BASIC_MODULE)
         .file("Basic/script-lc.xml", BASIC_LIBRARIES)
         .bytes_of_type(media)
@@ -433,7 +434,7 @@ fn fodg_person() -> Vec<u8> {
     Drawing::new().meta(USER_FIELDS).page(&odg_page(true)).flat_bytes()
 }
 
-/// The vector, rebuilt in code from its note: an `.otg` template of one rectangle whose `meta.xml` holds two user-defined fields.
+/// A vector, rebuilt in code from its note: an `.otg` template of one rectangle whose `meta.xml` holds two user-defined fields.
 fn otg_fields() -> Vec<u8> {
     Drawing::new().meta(USER_FIELDS).page(&rect("R", (2.0, 2.0, 4.0, 2.0), "")).bytes_of_type(TEMPLATE)
 }
@@ -488,15 +489,6 @@ fn saved_as(s: &mut Session, dir: &Dir, name: &str, mut params: Value) -> Vec<u8
     dir.read(name)
 }
 
-impl Files {
-    pub(crate) fn new() -> Files {
-        let dir = Dir::new();
-        let picture = dir.write("live-picture.png", &crate::across::png(LIVE_PICTURE_SHADE));
-        for k in 0..8u8 {
-            dir.write(&format!("edit-picture-{k}.png"), &crate::across::png(EDIT_PICTURE_SHADE + k));
-        }
-        let mut made = BTreeMap::new();
-        let odg = odg_person(crate::odg_build::DRAWING);
 fn step() -> impl Strategy<Value = Step> {
     prop_oneof![
         4 => (0..TARGETS.len(), any::<bool>(), any::<bool>()).prop_map(|(target, drop_objects, drop_macros)| Step::SaveAs { target, drop_objects, drop_macros }),
@@ -578,18 +570,17 @@ fn check_written(current: &Current, payloads: &[(String, Vec<u8>, Kind)]) -> Res
     Ok(())
 }
 
-/// The names of the custom properties of a drawing (the user-defined fields of an `.odg`, the custom properties of a VSDX file), sorted.
-fn custom_names(doc: &Document) -> Vec<String> {
-    let mut names: Vec<String> = doc.props.custom.iter().map(|c| c.name.to_string()).collect();
-    names.sort();
-    names
+/// The custom properties of `doc` (the user-defined fields of an `.odg`) that the file `file` is to hold: an `.odg` or `.otg` is given none that a program keeps for itself.
+fn custom_names(doc: &Document, file: &str) -> BTreeSet<String> {
+    let odf = file.ends_with(".odg") || file.ends_with(".otg");
+    doc.props.custom.iter().map(|c| c.name.to_string()).filter(|n| !(odf && is_program_property(n))).collect()
 }
 
-/// **The file written holds the drawing's custom properties** (a Save after a Save As took them out of a VSDX file): read again, it has every name the drawing has.
+/// **The file written holds the drawing's custom properties**: read again, it has every name the drawing has.
 fn check_properties(s: &Session, dir: &Dir, name: &str) -> Result<(), String> {
     let back = reread(dir, name)?;
-    let (want, got) = (custom_names(s.document().unwrap()), custom_names(back.document().unwrap()));
-    let lost: Vec<&String> = want.iter().filter(|n| !got.contains(n)).collect();
+    let (want, got) = (custom_names(s.document().unwrap(), name), custom_names(back.document().unwrap(), name));
+    let lost: Vec<&String> = want.difference(&got).collect();
     if lost.is_empty() { Ok(()) } else { Err(format!("{name} lost the custom properties {lost:?} the drawing holds")) }
 }
 
@@ -619,131 +610,8 @@ fn refused_as_asked(e: &EngineError, target: &str, drop_macros: bool, holds_macr
 
 /// Runs `chain`: `Ok` with what it did when every step kept the rule, else the first step that did not.
 fn run_chain(files: &Files, chain: &Chain, case: usize, tally: &mut Tally) -> Result<(), Failure> {
-    let mut after_save_as = false;
-    let fail = |at: usize, words: String, after: bool| Failure { at, words, outside: !after };
-    let mut s = files.open(chain.start, &format!("start-{case}")).map_err(|w| fail(0, w, false))?;
-    if chain.live.any() {
-        add_live(&mut s, chain.live, &files.picture).map_err(|w| fail(0, format!("before the first step: {w}"), false))?;
-    }
-    // What the drawing holds of what a Save As may leave out: it keeps it, whatever is saved.
-    let kept_from_the_start = held_by(s.document().unwrap(), &payloads, &[Kind::Object, Kind::Macro]);
-    let mut current: Option<Current> = s.path().map(|path| {
-    });
-    let mut deleted = false;
-    let mut pictures = 0u8;
-    tally.chains += 1;
-    for (at, step) in chain.steps.iter().enumerate() {
-        tally.steps += 1;
-        let dirty = s.is_dirty();
-        let after = after_save_as;
-        match *step {
-            Step::SaveAs { target, drop_objects, drop_macros } => {
-                let extension = TARGETS[target];
-                let name = format!("case-{case}-step-{at}.{extension}");
-                let holds_macros = !held_by(s.document().unwrap(), &payloads, &[Kind::Macro]).is_empty();
-                let stencil = s.execute("file.status", &json!({})).is_ok_and(|status| status["kind"] == json!("stencil"));
-                let params = json!({ "path": files.dir.path(&name), "drop_objects": drop_objects, "drop_macros": drop_macros });
-                match s.execute("file.save_as", &params) {
-                    Err(e) if refused_as_asked(&e, extension, drop_macros, holds_macros, stencil) => tally.refused_as_asked += 1,
-                    Err(e) => return Err(fail(at, format!("a Save As to .{extension} was refused: {e}"), after)),
-                    Ok(_) => {
-                        tally.written += 1;
-                        after_save_as = true;
-                        if s.is_dirty() {
-                            return Err(fail(at, format!("the drawing is dirty after a Save As to .{extension}"), true));
-                        }
-                        let bytes = files.dir.read(&name);
-                        let found = counts(&bytes, &payloads).unwrap_or_default();
-                        let absent: Vec<String> = kept_from_the_start.iter().filter(|p| !found.contains_key(*p)).cloned().collect();
-                        check_written(&made, &payloads).map_err(|w| fail(at, format!("after a Save As to .{extension}: {w}"), true))?;
-                        check_properties(&s, &files.dir, &made.name).map_err(|w| fail(at, format!("after a Save As to .{extension}: {w}"), true))?;
-                        current = Some(made);
-                    }
-                }
-            }
-            Step::Save => match &mut current {
-                None => match s.execute("file.save", &json!({})) {
-                    Err(e) if e.to_string().contains("has no file yet") => {}
-                    other => return Err(fail(at, format!("a Save of a drawing with no file: {other:?}"), after)),
-                },
-                Some(file) if !dirty => {
-                    file.bytes = check_unedited(&mut s, files, file).map_err(|w| fail(at, w, after))?;
-                    file.ours = true;
-                    tally.written += 1;
-                    check_properties(&s, &files.dir, &file.name).map_err(|w| fail(at, format!("after a Save: {w}"), after))?;
-                    s.execute("file.save", &json!({})).map_err(|e| fail(at, format!("a Save of what the session added was refused: {e}"), after))?;
-                    tally.written += 1;
-                    file.bytes = files.dir.read(&file.name);
-                    file.ours = true;
-                    check_written(file, &payloads).map_err(|w| fail(at, format!("after a Save of what the session added: {w}"), after))?;
-                    if s.is_dirty() {
-                        return Err(fail(at, "the drawing is dirty after a Save".to_owned(), after));
-                    }
-                }
-            },
-            Step::Edit { edit, which } => {
-                let doc = s.document().unwrap();
-                let page = first_page(&s);
-                let text = format!("Edited {case} {at}");
-                        s.execute("shape.move", &json!({ "ids": [id], "dx": 0.25, "dy": 0.5, "page": page })).is_ok()
-                            // (A connector glued at both ends stays where its ends are: a move that moves nothing is no edit.)
-                            && pin_of(s.document().unwrap(), id) != before
-                    }
-                    (Edit::Text, Some(id)) => s.execute("shape.set_text", &json!({ "id": id, "text": text, "page": page })).is_ok(),
-                    (Edit::Delete, Some(id)) => s.execute("shape.delete", &json!({ "ids": [id], "page": page })).is_ok(),
-                    (Edit::Picture, _) if pictures < 8 => {
-                        let path = files.dir.path(&format!("edit-picture-{pictures}.png"));
-                        pictures += 1;
-                        s.execute("insert.picture", &json!({ "path": path, "page": page, "x": 5.0, "y": 4.0 })).is_ok()
-                    }
-                    _ => false,
-                };
-                if applied {
-                    tally.edits += 1;
-                    deleted |= edit == Edit::Delete;
-                }
-                let Some(file) = &mut current else { continue };
-                if !applied && !s.is_dirty() {
-                    file.bytes = check_unedited(&mut s, files, file).map_err(|w| fail(at, format!("(no edit applied) {w}"), after))?;
-                    file.ours = true;
-                    continue;
-                }
-                let saved = s
-                    .execute("file.save", &json!({}))
-                    .map_err(|e| fail(at, format!("an edit ({edit:?}) was refused by the Save after it: {e}"), after))?;
-                tally.written += 1;
-                let written = files.dir.read(&file.name);
-                if applied && (written == file.bytes || saved.get("edited").is_some_and(|edited| *edited == json!(false))) {
-                    return Err(fail(at, format!("an edit ({edit:?}) was not written: edited {}", saved["edited"]), after));
-                }
-                if s.is_dirty() {
-                    return Err(fail(at, format!("the drawing is dirty after an edit ({edit:?}) was saved"), after));
-                }
-                file.bytes = written;
-                file.ours = true;
-                check_written(file, &payloads).map_err(|w| fail(at, format!("after an edit ({edit:?}): {w}"), after))?;
-                check_properties(&s, &files.dir, &file.name).map_err(|w| fail(at, format!("after an edit ({edit:?}): {w}"), after))?;
-                if applied {
-                    let back = reread(&files.dir, &file.name).map_err(|w| fail(at, w, after))?;
-                    let (now, there) = (s.document().unwrap(), back.document().unwrap());
-                            all_shapes(there).iter().any(|shape| {
-                                pin_of(there, shape.id).is_some_and(|got| (got.0 - want.0).abs() < 1e-6 && (got.1 - want.1).abs() < 1e-6)
-                            })
-                            let bytes = crate::across::png(EDIT_PICTURE_SHADE + pictures - 1);
-                        return Err(fail(at, format!("the file read again does not have the edit ({edit:?})"), after));
-                    }
-                }
-            }
-        }
-        // The drawing keeps what a Save As left out of a file.
-        let now = held_by(s.document().unwrap(), &payloads, &[Kind::Object, Kind::Macro]);
-        for name in &kept_from_the_start {
-            if !now.contains(name) && !(deleted && name == "the object") {
-                return Err(fail(at, format!("the drawing lost {name}"), after_save_as));
-            }
-        }
-    }
-    Ok(())
+    let mut run = phases::start(files, chain, case, tally)?;
+    phases::run_steps(&mut run)
 }
 
 /// The words of a failure with its numbers taken out, which group the failures of one cause.
@@ -860,6 +728,16 @@ fn grouped(failures: &[(Chain, Failure)]) -> String {
 
 /// **Every chain keeps the rule**: random chains of two to six steps from every start, a fixed seed and a case count set here (nextest runs this; `PROPTEST_CASES` is not read). The count is
 /// small, and what the chains cover is counted: every start, every type of Save As, every edit and each option of a Save As appears in them at least twice (the least is a start, 2 of the 15, `VsdxNew`; most are in a dozen or more).
+/// **The rule every chain keeps**, in one session after any Save As: an unedited Save is never refused, is not an edit and writes the same bytes; an
+/// edit is written, and the save after it is no edit; each object, picture and macro project is held once in the file; what a Save As option left out
+/// stays out of that file, and the drawing keeps it. **The drawings a chain starts from**, each built in code: a new drawing, one made from an `.otg`
+/// and from a `.vstx` template, and `.vsdx`, `.vsdm`, `.odg`, `.fodg` and `.diacraft` files. The files a person brings are written by hand here (a
+/// VSDX package by the testkit's builder, an OpenDocument drawing by `odg_build`): plain shapes, a group, a glued connector, text with a link, a
+/// picture, an embedded object and a macro project (VBA in a `.vsdm`, Basic in an `.odg`); the files DiaCraft made are what a session saved from
+/// those, or from a new drawing. Before the first step, the session may add a picture from a file, a group, a connector and text with a link and a
+/// field. **The steps**: a Save As to each type, with or without `drop_objects` and `drop_macros`; a Save; an edit (a move, a text, a picture
+/// inserted, a delete) and then a Save. After each step the file written is read back and **every payload this test made is counted in it** (the
+/// object's compound file, each picture, each file of a macro project): each is held once, at most.
 #[test]
 fn chains_keep_the_rule() {
     assert_covers(&chains_of(CHAINS, 0x5EED_0001), 2);
@@ -913,9 +791,6 @@ fn a_shrinking_run() {
     }
 }
 
-// ------------------------------------------------------------------------------------------------------------- the classes
-
-// One test for each class of failure the sweep found, each the shortest chain that shows it (red on `f9676b22`). The report of names the cause and the fix of each.
 /// What a Save As of a drawing that holds a macro project asks of `target`: a macro-free type leaves the project out.
 fn asked_of(target: &str) -> Value {
     if matches!(target, "vsdx" | "vstx" | "vssx") { json!({ "drop_macros": true }) } else { json!({}) }
@@ -956,15 +831,15 @@ fn object_shows_a_picture(doc: &Document) -> bool {
         .is_some_and(|o| o.foreign.as_ref().is_some_and(|f| f.picture.is_some()))
 }
 
-/// **Class C (the known open case 1): a picture inserted from a file into a new drawing, saved as any VSDX type, was refused on its next Save** ("a change to the picture of a shape"). The drawing holds
-/// the picture by its bytes and names no relationship; the file the model writer made names a row, a part of its own and the picture's `CompressionType`; the splice compared the two field by field.
-/// Also a picture the drawing read from an earlier file, whose relationship the model writer numbered anew. Now the Save is no edit and the same bytes, a move of the picture is written, and the Save
-/// after it is no edit.
+/// **Class C: a picture inserted from a file into a new drawing, saved as any VSDX type, is written on its next Save.** The drawing holds its bytes
+/// and names no relationship; the writer's file names a row, a part of its own and the picture's `CompressionType`; the splice asks whether the two
+/// show one picture (`patch::shows_the_same`). Also a picture the drawing read from a file, whose relationship the model writer numbers anew: the
+/// Save is no edit and the same bytes, a move of the picture is written, and the Save after it is no edit.
 #[test]
 fn class_c_a_picture_held_by_its_bytes_is_the_picture_its_vsdx_file_names() {
     let files = Files::new();
     let dir = &files.dir;
-    let live_picture = crate::across::png(LIVE_PICTURE_SHADE);
+    let live_picture = crate::io::across::across::png(LIVE_PICTURE_SHADE);
     let mut failures = Vec::new();
     for target in VSDX_TYPES {
         let label = format!("a new drawing with a picture inserted, saved as .{target}");
@@ -1025,7 +900,7 @@ fn class_c_an_object_is_the_same_by_its_relationship_and_its_pictures_bytes() {
 fn class_a_and_h_a_picture_inserted_after_a_save_as_to_a_vsdx_type_is_written_by_the_save() {
     let files = Files::new();
     let dir = &files.dir;
-    let inserted = crate::across::png(EDIT_PICTURE_SHADE);
+    let inserted = crate::io::across::across::png(EDIT_PICTURE_SHADE);
     let mut failures = Vec::new();
     for (what, start, boxed) in
         [("a blank new drawing", Start::New, false), ("a new drawing of a box", Start::New, true), ("a person's .vsdx", Start::Vsdx, false)]
@@ -1065,7 +940,7 @@ fn class_a_and_h_a_picture_inserted_after_a_save_as_to_a_vsdx_type_is_written_by
 }
 
 /// **Class I: an unedited Save after a Save As of a drawing as it was read wrote other bytes.** The model writer keeps the bookkeeping of a drawing whose content is as read (the program's name in
-/// `Application`: the unedited visit), and the splice of the next Save named DiaCraft there. Now a Save with no edit into a file this session wrote leaves it: an `.odg`
+/// `Application`: the unedited visit), and the splice of the next Save named DiaCraft there. A Save with no edit into a file this session wrote leaves it: an `.odg`
 /// DiaCraft wrote from a person's `.vsdm`, opened and saved as each macro-enabled VSDX type, is saved again as it was.
 #[test]
 fn class_i_an_unedited_save_after_a_save_as_of_a_drawing_as_read_writes_the_same_bytes() {
@@ -1161,7 +1036,7 @@ fn class_d_the_entries_of_diacrafts_folder_hold_what_the_document_file_names() {
     let vba = back.parts.iter().find(|p| &*p.name == "/visio/vbaProject.bin").expect("the drawing read again holds the VBA project");
     assert_eq!(&*vba.bytes, VBA, "and its bytes are the project's, not another part's");
     let embedding = back.parts.iter().find(|p| p.name.contains("oleObject")).expect("and the object's embedding, which rides now");
-    assert_eq!(&*embedding.bytes, crate::across::compound().as_slice(), "whose bytes are the object's");
+    assert_eq!(&*embedding.bytes, crate::io::across::across::compound().as_slice(), "whose bytes are the object's");
 }
 
 /// **Class B: the baseline a VSDX save returns held the model's parts, not the file's.** (1) A Save As to a macro-free type that left the macro project out said the file held it, so a Save As from
@@ -1194,9 +1069,9 @@ fn class_b_the_baseline_of_a_vsdx_save_is_the_parts_the_file_holds() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
-/// **Class U (the vector, sample case `0747c38e644f0ebf`): a drawing made from an `.otg` with user-defined fields, saved as `.vsdx` or `.vsdm`, then saved with no edit, rewrote
-/// `docProps/custom.xml` with none of its two properties.** The splice compared the whole list of custom properties, and the part holds the VSDX ones (the build number and the unit system the model
-/// writer gives a new drawing's file); the `.odg`'s fields ride in DiaCraft's part. Now only the VSDX ones are compared: the Save is no edit and the same bytes, and the fields are in the file read again.
+/// **Class U (a vector, sample case `0747c38e644f0ebf`): a drawing made from an `.otg` with user-defined fields, saved as `.vsdx` or `.vsdm`, then saved with no edit, keeps
+/// both of its properties in `docProps/custom.xml`.** The part holds the VSDX ones (the build number and the unit system the model
+/// writer gives a new drawing's file); the `.odg`'s fields ride in DiaCraft's part. Only the VSDX ones are compared: the Save is no edit and the same bytes, and the fields are in the file read again.
 #[test]
 fn class_u_user_defined_fields_of_an_odg_template_are_no_edit_in_a_vsdx_file() {
     let files = Files::new();
@@ -1223,7 +1098,7 @@ fn class_u_user_defined_fields_of_an_odg_template_are_no_edit_in_a_vsdx_file() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
-/// **The known open case 2 (the concern 2)**: in one session, an `.odg` saved as `.vsdm`, `.odg`, `.diacraft`, `.vsdx` with `drop_macros`, and then as `.vsdm`: each Save As is written and
+/// **The known open case 2**: in one session, an `.odg` saved as `.vsdm`, `.odg`, `.diacraft`, `.vsdx` with `drop_macros`, and then as `.vsdm`: each Save As is written and
 /// the Save after each is no edit.
 #[test]
 fn the_known_case_of_an_odg_saved_through_five_types_is_written_and_saved_again_as_it_was() {
@@ -1242,10 +1117,10 @@ fn the_known_case_of_an_odg_saved_through_five_types_is_written_and_saved_again_
     }
 }
 
-/// **Class R: a Save As that left something out put back on the drawing an object's file the file it stood on no longer held**, and the next edit wrote it into the file the Save As wrote without
-/// it. A person's `.odg` whose object frame is deleted and saved (the `.odg` drops the object's entry; the drawing keeps the part), saved as `.vssx` with `drop_macros`: the Save As was given the
-/// `.odg`'s parts and wrote no object, `restore` put the part back from the session's drawing, and the baseline said the file held it. Now the drawing is restored from the one the writer was given, and
-/// a move saved after it leaves the object out.
+/// **Class R: a Save As that leaves something out puts no object back on the drawing whose file the file it stood on does not hold**, and the next edit leaves it out of the file the Save As wrote
+/// too. A person's `.odg` whose object frame is deleted and saved (the `.odg` drops the object's entry; the drawing keeps the part), saved as `.vssx`
+/// with `drop_macros`: the Save As writes no object. `restore` works from the drawing the writer was given, not from the session's, which still holds
+/// the part, and a move saved after it leaves the object out.
 #[test]
 fn class_r_what_a_save_as_did_not_write_is_not_put_into_its_file_by_an_edit() {
     let files = Files::new();
@@ -1255,7 +1130,9 @@ fn class_r_what_a_save_as_did_not_write_is_not_put_into_its_file_by_an_edit() {
     let frame = all_shapes(s.document().unwrap())
         .iter()
         .find(|sh| {
-            sh.foreign.as_ref().is_some_and(|f| f.picture.as_ref().is_some_and(|m| &*m.bytes == crate::across::png(ODG_REPLACEMENT_SHADE).as_slice()))
+            sh.foreign
+                .as_ref()
+                .is_some_and(|f| f.picture.as_ref().is_some_and(|m| &*m.bytes == crate::io::across::across::png(ODG_REPLACEMENT_SHADE).as_slice()))
         })
         .map(|sh| sh.id)
         .unwrap();
@@ -1282,8 +1159,8 @@ fn class_r_what_a_save_as_did_not_write_is_not_put_into_its_file_by_an_edit() {
     saved_again(&mut s, dir, "r.vssx", &written).unwrap_or_else(|why| panic!("after the move: {why}"));
 }
 
-/// **Class S: a patch that left a page part's bytes as they were counted as an edit**, and the save stamped a time and DiaCraft's name: other bytes with no edit. A page whose shapes differ from the
-/// file's model only where the two say one thing (a picture the drawing holds by an earlier file's names, which the file a model writer made numbers anew) was patched, to the bytes it had. An
+/// **Class S: a patch that leaves a page part's bytes as they are is no edit**, with no time and no name stamped. A page whose shapes differ from the
+/// file's model only where the two say one thing (a picture the drawing holds by another file's names, which the file a model writer makes numbers anew) is patched, to the bytes it had. An
 /// `.odg` DiaCraft wrote from a person's `.vsdm`, saved, saved as `.diacraft-template` and then as `.vstm`: the Save after it is no edit and the same bytes, with the clock moved on between.
 #[test]
 fn class_s_a_patch_that_changes_no_bytes_is_no_edit() {
@@ -1294,6 +1171,6 @@ fn class_s_a_patch_that_changes_no_bytes_is_no_edit() {
     written_as(&mut s, dir, "s.diacraft-template", json!({ "drop_objects": true, "drop_macros": true }), "s");
     let first = written_as(&mut s, dir, "s.vstm", json!({}), "s");
     // (The time a save would stamp is not the time of the Save As: an edit would show.)
-    s.pin_clock(Some(crate::native_common::PINNED + 86_400));
+    s.pin_clock(Some(crate::support::native_common::PINNED + 86_400));
     saved_again(&mut s, dir, "s.vstm", &first).unwrap_or_else(|why| panic!("{why}"));
 }

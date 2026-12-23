@@ -1,39 +1,34 @@
 //! Where the desktop keeps the list of recent drawings, and how it reads, locks and writes `recent.toml`.
 //!
-//! **Where** ([`recent_dir`], the owner's ruling of 2026-11-29): the platform's folder for state, apart from `config.toml`:
-//! - Linux (and the other systems that are not Windows or macOS): `$XDG_STATE_HOME/diacraft/` when `XDG_STATE_HOME` is an absolute path, else `~/.local/state/diacraft/`
-//!   (a relative or empty `XDG_STATE_HOME` is ignored, as the XDG Base Directory Specification says);
-//! - Windows: `%LOCALAPPDATA%\diacraft\`, which a roaming profile does not carry (not `%APPDATA%`, where `config.toml` is);
-//! - macOS: `~/Library/Application Support/diacraft/`, the folder of `config.toml`.
+//! The list goes in the platform's folder for state ([`recent_dir`], `state_dir`), apart from `config.toml`, and beside it when craft-settings'
+//! rules put the settings somewhere of the person's choosing: portable mode, `DIACRAFT_CONFIG_DIR` set to a folder, a folder the program names.
+//! There is no list at all under `DIACRAFT_NO_PREFS`, an empty `DIACRAFT_CONFIG_DIR` or a profile in memory. The rule reads the environment
+//! through a [`Probe`], so a test gives its own and never touches the person's folders.
 //!
-//! Beside `config.toml` instead when craft-settings' rules put the settings somewhere of the person's choosing: portable mode (the `portable` file next to the program),
-//! `DIACRAFT_CONFIG_DIR` set to a folder, and a folder the program names. **No list at all** under `DIACRAFT_NO_PREFS`, an empty `DIACRAFT_CONFIG_DIR` and a profile in
-//! memory: nothing is read, recorded or written. The rule reads the environment through a [`Probe`], so a test gives its own and never touches the person's folders.
-//!
-//! **Reading** ([`read`]): by size first, only a regular file, never past [`MAX_RECENT_FILE_BYTES`]; a file that is too big, is not text or is not TOML is moved aside unread
-//! (`recent.broken-<time>.toml`) and the list starts empty; one that cannot be moved aside is left alone, and the list lives for the run. It is moved only under the lock and only if it
-//! is still damaged when read again under it, since another window may be writing a good one; while another window holds the lock it is left as it is, and the next write reads it again.
-//!
-//! **Writing** ([`write_merged`]): the folder is made with the person's own rights only (`0700` on Linux and macOS), the lock `recent.toml.lock` is taken, the file is read
-//! as it is now, the window's changes are merged into it by path, and the result is written whole through `craft-atomic` (`0600`). A result past [`MAX_RECENT_FILE_BYTES`] is
-//! refused before the file is touched, so the old file stays. A lock another window holds is waited
-//! for a moment (a write runs on the window's thread) and then left for the next tick; a platform with no locks writes without one.
+//! [`read`] and [`write_merged`] treat the file as hostile input and share it with other windows under the lock `recent.toml.lock`.
 
+mod lock;
+mod os;
+mod recent_options;
+mod recent_rule;
+
+pub use os::Os;
+pub use recent_options::RecentOptions;
+pub use recent_rule::RecentRule;
+
+use lock::Lock;
 use std::ffi::OsString;
 use std::fs;
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 use craft_atomic::{NewFilePermissions, WriteOptions};
-use craft_settings::paths::{self, Portable, Rule};
+use craft_settings::paths::Rule;
 use craft_settings::{Location, Probe, Settings, recovery};
 
-use super::recent::{
-    Backend, MAX_RECENT_FILE_BYTES, RECENT_FILE, RECENT_LOCK, RECENT_VERSION, RecentChange, RecentList, RecentStore, Unreadable, parse,
-};
-use super::sections::EnginePrefs;
-use crate::disk::NO_PREFS;
+use super::{Backend, MAX_RECENT_FILE_BYTES, RECENT_FILE, RECENT_LOCK, RECENT_VERSION, RecentChange, RecentList, RecentStore, Unreadable, parse};
+use crate::disk::settings_place;
+use crate::sections::EnginePrefs;
 
 /// Where the list goes: a folder, or none, and why.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -62,6 +57,8 @@ pub(crate) struct ReadList {
     pub note: Option<String>,
     /// The file is damaged and another window holds the lock: it was left as it is, and the list is not read from it this time.
     pub busy: bool,
+}
+
 /// What a write gave.
 pub(crate) struct Written {
     /// The list as written: the file's, with the window's changes merged in.
@@ -71,6 +68,11 @@ pub(crate) struct Written {
     pub note: Option<String>,
     /// How many favourites asked for were not made, the list as it is now being full of them.
     pub refused: usize,
+}
+
+enum Bounded {
+    TooBig(usize),
+    Bytes(Vec<u8>),
 }
 
 impl RecentStore {
@@ -122,11 +124,7 @@ fn absolute(value: Option<OsString>) -> Option<PathBuf> {
 
 /// Where the list of recent drawings is kept, for settings opened at `location` with `probe` on `os`. Reads only what `probe` gives.
 pub fn recent_dir(location: &Location, probe: &Probe, os: Os) -> RecentPlace {
-    if (probe.env)(NO_PREFS).is_some() {
-        return RecentPlace { dir: None, rule: RecentRule::NoPrefs };
-    }
-    let portable = Portable { markers: <EnginePrefs as Settings>::PORTABLE_MARKERS, dir: <EnginePrefs as Settings>::PORTABLE_DIR };
-    let resolved = paths::resolve(<EnginePrefs as Settings>::APP_ID, &portable, location, probe);
+    let Some(resolved) = settings_place(location, probe) else { return RecentPlace { dir: None, rule: RecentRule::NoPrefs } };
     match resolved.rule {
         Rule::Memory | Rule::Isolated(_) => RecentPlace { dir: None, rule: RecentRule::Isolated },
         Rule::Override | Rule::EnvVar(_) | Rule::Portable => RecentPlace { dir: resolved.dir, rule: RecentRule::BesideConfig },
@@ -137,7 +135,10 @@ pub fn recent_dir(location: &Location, probe: &Probe, os: Os) -> RecentPlace {
     }
 }
 
-/// The platform's folder for state, before the app's own folder is added.
+/// The platform's folder for state, before the app's own folder is added: on Linux and every system that is not Windows or macOS,
+/// `$XDG_STATE_HOME` when it is an absolute path, else `~/.local/state` (a relative or empty one is ignored, as the XDG Base Directory
+/// Specification says); on Windows `%LOCALAPPDATA%`, which a roaming profile does not carry (not `%APPDATA%`, where `config.toml` is); on
+/// macOS `~/Library/Application Support`, the folder of `config.toml`.
 fn state_dir(probe: &Probe, os: Os) -> Option<PathBuf> {
     match os {
         Os::Linux => absolute((probe.env)("XDG_STATE_HOME")).or_else(|| home_of(probe, os).map(|home| home.join(".local").join("state"))),
@@ -154,7 +155,6 @@ fn home_of(probe: &Probe, os: Os) -> Option<PathBuf> {
         Os::Linux | Os::MacOs => absolute((probe.env)("HOME")),
     }
 }
-}
 
 /// What to tell the person about a file of a newer build.
 pub(crate) fn newer_note() -> String {
@@ -163,7 +163,10 @@ pub(crate) fn newer_note() -> String {
     )
 }
 
-/// Reads `dir/recent.toml` as the module says.
+/// Reads `dir/recent.toml`: by size first, only a regular file, never past [`MAX_RECENT_FILE_BYTES`]. A file that is too big, is not text or
+/// is not TOML is moved aside unread (`recent.broken-<time>.toml`) and the list starts empty; one that cannot be moved aside is left alone,
+/// and the list lives for the run. It is moved only under the lock, and only if it is still damaged when read again under it, since another
+/// window may be writing a good one; while another window holds the lock it is left as it is, and the next write reads it again.
 pub(crate) fn read(dir: &Path) -> ReadList {
     read_file(dir, false)
 }
@@ -171,51 +174,68 @@ pub(crate) fn read(dir: &Path) -> ReadList {
 /// [`read`], by a caller that holds the lock (`locked`), under which a damaged file is moved aside.
 fn read_file(dir: &Path, locked: bool) -> ReadList {
     let path = dir.join(RECENT_FILE);
-    let meta = match fs::metadata(&path) {
+    let meta = match metadata(&path) {
+        Ok(meta) => meta,
+        Err(list) => return list,
+    };
+    let unreadable = match read_bounded(&path, meta.len()) {
+        Ok(Bounded::Bytes(bytes)) => match parse(&bytes) {
             Ok(parsed) => return ReadList { list: Some(parsed.list), newer: parsed.newer.is_some(), note: parsed.note, busy: false },
             Err(why) => why,
+        },
+        Ok(Bounded::TooBig(n)) => Unreadable::TooBig(n),
+        Err(e) => {
+            return ReadList {
+                list: None,
+                newer: false,
+                note: Some(format!("{RECENT_FILE} could not be read ({}); the list of recent drawings lives for this run only", e.kind())),
+                busy: false,
+            };
         }
     };
     if !locked {
-        Err(e) => {
-            return ReadList {
-                list: None,
-                newer: false,
-                note: Some(format!("{RECENT_FILE} could not be read ({}); the list of recent drawings lives for this run only", e.kind())),
-                busy: false,
-            };
-        }
-    };
-        match parse(&bytes) {
+        return reread(dir, &unreadable);
+    }
+    set_aside(&path, unreadable)
+}
+
+fn metadata(path: &Path) -> Result<fs::Metadata, ReadList> {
+    let meta = match fs::metadata(path) {
         Ok(meta) => meta,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            return ReadList { list: Some(RecentList::default()), newer: false, note: None, busy: false };
+            return Err(ReadList { list: Some(RecentList::default()), newer: false, note: None, busy: false });
         }
         Err(e) => {
-            return ReadList {
+            return Err(ReadList {
                 list: None,
                 newer: false,
                 note: Some(format!("{RECENT_FILE} could not be read ({}); the list of recent drawings lives for this run only", e.kind())),
                 busy: false,
-            };
+            });
         }
     };
     // A folder, a device or a pipe (a link to `/dev/zero`) would be read without end, or waited for: it is never read.
     if !meta.is_file() {
-        return ReadList {
+        return Err(ReadList {
             list: None,
             newer: false,
             note: Some(format!("{RECENT_FILE} is not a regular file, and it was not read; the list of recent drawings lives for this run only")),
             busy: false,
-        };
+        });
     }
-    let unreadable = if meta.len() > MAX_RECENT_FILE_BYTES as u64 {
-        Unreadable::TooBig(usize::try_from(meta.len()).unwrap_or(usize::MAX))
-    } else {
-        let bytes = match read_capped(&path) {
-            Ok(bytes) => bytes,
+    Ok(meta)
+}
+
+fn read_bounded(path: &Path, len: u64) -> std::io::Result<Bounded> {
+    if len > MAX_RECENT_FILE_BYTES as u64 {
+        return Ok(Bounded::TooBig(usize::try_from(len).unwrap_or(usize::MAX)));
+    }
+    Ok(Bounded::Bytes(read_capped(path)?))
+}
+
+fn reread(dir: &Path, unreadable: &Unreadable) -> ReadList {
     // Another window may be writing a good file: it is read again under the lock, and moved only if it is still damaged then.
-        return match Lock::take(&dir.join(RECENT_LOCK)) {
+    match Lock::take(&dir.join(RECENT_LOCK)) {
         Ok(lock) => {
             let again = read_file(dir, true);
             drop(lock);
@@ -227,9 +247,11 @@ fn read_file(dir: &Path, locked: bool) -> ReadList {
             note: Some(format!("{}; another DiaCraft window is changing the list, so it is left as it is for now", unreadable.words())),
             busy: true,
         },
-        };
     }
-    match recovery::move_aside(&path) {
+}
+
+fn set_aside(path: &Path, unreadable: Unreadable) -> ReadList {
+    match recovery::move_aside(path) {
         Ok(moved) => {
             let name = moved.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
             ReadList {
@@ -277,6 +299,10 @@ fn make_dir(dir: &Path) -> std::io::Result<()> {
 }
 
 /// Merges `changes` into `dir/recent.toml` as it is now, under the lock, and writes the result whole. An error is in words with no path of the list.
+/// The folder is made with the person's own rights only (`0700` on Linux and macOS), the file is merged by path and written through
+/// `craft-atomic` (`0600`), and a result past [`MAX_RECENT_FILE_BYTES`] is refused before the file is touched, so the old file stays. A lock
+/// another window holds is waited for a moment (a write runs on the window's thread) and then left for the next tick; a platform with no
+/// locks writes without one.
 pub(crate) fn write_merged(dir: &Path, changes: &[RecentChange]) -> Result<Written, String> {
     make_dir(dir).map_err(|e| format!("the folder of the list of recent drawings could not be made ({})", e.kind()))?;
     let lock = Lock::take(&dir.join(RECENT_LOCK))?;
@@ -296,22 +322,15 @@ pub(crate) fn write_merged(dir: &Path, changes: &[RecentChange]) -> Result<Writt
         }
         list.apply(change);
     }
-    let text = super::recent::render(&list);
+    let text = super::render(&list);
     if text.len() > MAX_RECENT_FILE_BYTES {
         drop(lock);
         return Err(Unreadable::TooBig(text.len()).words());
     }
-    WriteOptions::default()
-        .with_new_file_permissions(NewFilePermissions::Private)
-        .atomic_write(&dir.join(RECENT_FILE), text.as_bytes())
+    crate::written(
+        WriteOptions::default().with_new_file_permissions(NewFilePermissions::Private).atomic_write(&dir.join(RECENT_FILE), text.as_bytes()),
+    )
     .map_err(|e| format!("the list of recent drawings could not be written ({})", e.kind()))?;
     drop(lock);
     Ok(Written { list, newer: false, note: read.note, refused })
-}
-
-/// A lock on `recent.toml.lock`, held until it is dropped. Without one (the file cannot be made, the platform has no locks) the write goes on.
-struct Lock(Option<fs::File>);
-
-impl Lock {
-    fn take(path: &Path) -> Result<Lock, String> {
 }

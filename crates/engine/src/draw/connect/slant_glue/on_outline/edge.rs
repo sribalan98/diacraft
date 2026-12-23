@@ -1,3 +1,8 @@
+//! What an end of the leg goes onto.
+
+use kurbo::{BezPath, ParamCurve, ParamCurveNearest, Point};
+
+use super::{P, point};
 
 /// How close, in drawing units, a place on a curve is found to the nearest one: far below what a drawing shows, and what a rounded sum can tell apart.
 const NEAREST_ACCURACY: f64 = 1.0e-9;
@@ -30,3 +35,7 @@ impl Edge<'_> {
         best.map(|(_, at)| (at.x, at.y)).filter(|at| at.0.is_finite() && at.1.is_finite())
     }
 }
+
+#[cfg(test)]
+#[path = "../../../../../../../unit-tests/crates/engine/src/draw/connect/slant_glue/on_outline/edge/tests.rs"]
+mod tests;

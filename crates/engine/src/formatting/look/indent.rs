@@ -1,3 +1,5 @@
+//! A step of Decrease Indent or Increase Indent.
+
 /// A step of Decrease Indent or Increase Indent.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Indent {

@@ -1,10 +1,8 @@
-//! Item 1: an end of an `.odg` connector glued to the whole of a shape (a `draw:start-shape` or `draw:end-shape` with no glue point) goes where LibreOffice puts
-//! it, `crates/engine/src/draw/odg_glue.rs`, and not where, the VSDX rule, would: LibreOffice places such an end itself whenever it loads the file,
+//! Any end of an `.odg` connector glued to the whole of a shape (a `draw:start-shape` or `draw:end-shape` with no glue point) goes where LibreOffice puts
+//! it, `crates/engine/src/draw/connect/odg_glue.rs`, and not where, the VSDX rule, would: LibreOffice places such an end itself whenever it loads the file,
 //! so the session must place it there for the file to draw the same in both programs.
 //!
-//! **The regression** (the full gate's sample-file check on 02913eef: 9 ends right at eee3748d and 0.27 to 1.42 inch off after, 12 off on both, 19 on another side than LibreOffice's):
-//! Had the engine place every whole-shape end of an `.odg` connector by the connection point nearest the other end, or the nearest pair, which is
-//! not LibreOffice's rule.
+//! Places a whole-shape end by the connection point nearest the other end, or the nearest pair, which is not LibreOffice's rule.
 //!
 //! **The oracle**: LibreOffice 26.8.2.2 as a black box, measured once on these drawings (a script outside the repository: each drawing below with shape B already
 //! moved, written by hand from the ODF standard, re-saved by LibreOffice as a flat document with its own profile, and its `svg:x1` to `svg:y2` read), pinned in
@@ -13,9 +11,9 @@
 use diacraft_engine::Session;
 use serde_json::json;
 
-use crate::odg_build::{Dir, Drawing, content_of, id_of, open_drawing};
-use crate::odg_file::save;
+use crate::io::formats::odgfile::odg_file::save;
 use crate::run;
+use crate::support::odg_build::{Dir, Drawing, content_of, id_of, open_drawing};
 
 /// The page's height: the drawings' page is 21 cm by 29.7 cm.
 const PAGE_H: f64 = 29.7 / 2.54;
@@ -143,7 +141,7 @@ fn check(kind: &str, point: bool, mv: &str, want: [f64; 4]) {
     assert_eq!(attr(tag, "draw:end-glue-point").is_some(), point, "{what}: the end's glue as it was: {tag}");
 }
 
-/// The brief's test: a connector of each type glued to the whole of two shapes, one of them moved left, right, up and down: each end within 0.01 inch of LibreOffice's.
+/// A connector of each type glued to the whole of two shapes, one of them moved left, right, up and down: each end within 0.01 inch of LibreOffice's.
 #[test]
 fn gatef1_each_type_glued_to_the_whole_of_both_shapes_ends_where_libreoffice_puts_them_after_a_move() {
     for (kind, mv, want) in BOTH {
@@ -159,10 +157,10 @@ fn gatef1_each_type_glued_to_the_whole_of_one_shape_and_a_point_of_the_other_end
     }
 }
 
-/// A VSDX connector glued to the whole of a shape is still placed by the connection point nearest the other end: is for an `.odg` connector only,
-/// one the `.odg` reader read (`User.DiaCraftRoute`), which a connector of another file does not carry.
+/// A VSDX connector glued to the whole of two shapes on a slant is placed by one bend from the side that faces the other shape, also when it was saved as an `.odg`: is for a
+/// connector the `.odg` reader read as an `.odg`'s own (`User.DiaCraftRoute`), which a connector of another file does not carry.
 #[test]
-fn a_connector_without_the_odg_readers_mark_is_placed_by_shape_glue() {
+fn a_connector_without_the_odg_readers_mark_is_placed_as_a_vsdx_connector_is() {
     let dir = Dir::new();
     let mut s = open_drawing(&dir, &drawing("standard", false));
     let c = id_of(s.document().unwrap(), 0, "C");
@@ -178,10 +176,10 @@ fn a_connector_without_the_odg_readers_mark_is_placed_by_shape_glue() {
     .unwrap();
     let b = id_of(s.document().unwrap(), 0, "B");
     run(&mut s, "shape.move", json!({ "ids": [b], "dx": 0.0, "dy": -1.0 }));
-    // The nearest pair: A's right side and B's top (LibreOffice's pick is A's bottom and B's top, `BOTH`).
+    // One bend: down from A's bottom and across to B's left side (LibreOffice's pick is A's bottom and B's top, `BOTH`).
     let [begin, end] = ends(&s);
-    near(begin, page((7.0, 11.0)), "The begin on A's right side");
-    near(end, page((9.5, 16.54)), "The end on B's top");
+    near(begin, page((5.0, 12.0)), "The begin on A's bottom");
+    near(end, page((8.0, 17.54)), "The end on B's left side");
 }
 
 /// Rows 0 to 3 of a shape are LibreOffice's standard points only where they stand at the middles of its sides: a BPMN task, say, lists three points of its left side first and then

@@ -1,3 +1,5 @@
+use super::super::*;
+use crate::limits::Limits;
 
 /// A token that reads as no glue is left out with a warning, a second token for an end is too, and no more than two are read.
 #[test]
@@ -44,4 +46,15 @@ fn a_token_of_glue_that_names_nothing_is_left_out() {
         "two tokens are read, and the second of the begin is left out"
     );
     assert_eq!(read(&"b1:1:1:A:0:0 ".repeat(100_000)).len(), 1);
+}
+
+/// A place is below 1e15 millionths of an inch, so that the float it is compared as holds it exactly: a token that names one further out is no glue.
+#[test]
+fn a_place_of_1e15_millionths_of_an_inch_or_more_is_no_glue() {
+    let at = |x: i64, y: i64| Glue::parse(&format!("b3:_:_:Connections_2EX1:{x}:{y}")).map(|g| g.at);
+    let most = 999_999_999_999_999;
+    assert_eq!(at(most, -most), Some((most, -most)), "one millionth short");
+    for (x, y) in [(most + 1, 0), (-most - 1, 0), (0, most + 1), (0, i64::MIN)] {
+        assert_eq!(at(x, y), None, "{x} {y}");
+    }
 }

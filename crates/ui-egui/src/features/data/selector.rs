@@ -2,9 +2,20 @@
 //! and rows to keep and the key that tells the rows apart. **Finish** sends one `data.import` with what was chosen and brings up the External Data window.
 //!
 //! The dialog reads a file only through `data.preview`, so what it shows is what an import would make. Select Columns, Select Rows and Select Custom Range are boxes over the page: they
-//! change the choices only at their OK. The grid of a custom range is the sheet as `data.preview` reads it, read only (owner's ruling: DiaCraft has no spreadsheet to drag in).
+//! change the choices only at their OK. The grid of a custom range is the sheet as `data.preview` reads it, read only (no spreadsheet to drag in). The reads are in `selector/reading.rs`.
+
+mod boxed;
+mod kept_answers;
+mod page;
+mod reading;
+
+use boxed::Boxed;
+use kept_answers::KeptAnswers;
+use page::Page;
+use reading::{Reading, Then};
 
 use std::collections::BTreeSet;
+use std::sync::Arc;
 
 use egui::{
     ComboBox, Context, CornerRadius, Id, Key, Modifiers, Rect, RichText, ScrollArea, Sense, Stroke, StrokeKind, TextEdit, Ui, Vec2, pos2, vec2,
@@ -12,9 +23,9 @@ use egui::{
 use serde_json::{Map, Value, json};
 
 use crate::app::DiacraftApp;
-use crate::data_file::{self, FileKind, PathBox, Preview, Seen, Wanted};
+use crate::features::data::file::{self as data_file, FileKind, PathBox, Preview, Seen, Wanted};
 use crate::help::ScreenTips as _;
-use crate::theme::{self, Tokens, size};
+use crate::window::theme::{self, Tokens, size};
 
 /// The rows Select Rows lists: as many as a data set can hold.
 const ALL_ROWS: usize = 16_384;
@@ -30,7 +41,7 @@ const ROW_H: f32 = 22.0;
 const SHOWN_CHARS: usize = 40;
 
 /// The sources of the first page, in the reference's order with the text file after the workbook: the word the controls are named by, the label, and the kind of file DiaCraft reads for it. The
-/// sources DiaCraft does not read are greyed (the owner's rulings).
+/// sources DiaCraft does not read are greyed.
 const SOURCES: [(&str, &str, Option<FileKind>); 7] = [
     ("excel", "Excel workbook", Some(FileKind::Workbook)),
     ("csv", "Text file (CSV)", Some(FileKind::Text)),
@@ -44,18 +55,6 @@ const SOURCES: [(&str, &str, Option<FileKind>); 7] = [
 /// The tip of a source that is greyed.
 const NOT_READ: &str = "Not available in DiaCraft";
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Page {
-    Source,
-    File,
-    Table,
-    Choose,
-    Key,
-}
-
-impl Page {
-    fn word(self) -> &'static str {
-    fn back(self) -> Option<Page> {
 /// The radio buttons of the delimiter: its value, the word its control is named by and its label.
 const DELIMITERS: [(Delimiter, &str, &str); 4] = [
     (Delimiter::Comma, "comma", "Comma"),
@@ -66,7 +65,6 @@ const DELIMITERS: [(Delimiter, &str, &str); 4] = [
 
 /// The encodings a text file is read in: what `data.import` takes and what the list says.
 const ENCODINGS: [(&str, &str); 3] = [("utf-8", "UTF-8"), ("utf-16", "UTF-16"), ("windows-1252", "Windows-1252")];
-
 
 /// The delimiter chosen on a text file's page; `Told` while the one the file was read with stands.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -109,10 +107,6 @@ enum KeyPick {
     Columns(BTreeSet<usize>),
 }
 
-/// A box over a page: it changes the choices only at its OK.
-enum Boxed {
-    fn word(&self) -> &'static str {
-    fn title(&self) -> &'static str {
 /// The box of a custom range.
 struct RangeBox {
     /// The range field.
@@ -156,7 +150,13 @@ pub(crate) struct Selector {
     file: PathBox,
     options: Options,
     /// What the file said with the path and the options chosen now; `None` until it has been read.
-    preview: Option<Preview>,
+    preview: Option<Arc<Preview>>,
+    /// What the file said for each way it was read.
+    kept: KeptAnswers,
+    /// The read of the file the dialog waits for, and what its answer is for.
+    asked: Option<(Reading, Then)>,
+    /// The read Finish waits for.
+    importing: Option<Reading>,
     picks: Picks,
     /// The headings of the key the engine suggests for the columns and rows kept.
     suggested: Vec<String>,
@@ -172,6 +172,8 @@ struct View<'a> {
     recent: &'a [String],
     /// The height a list of the dialog may take.
     list_h: f32,
+}
+
 impl Selector {
     fn new() -> Selector {
         Selector {
@@ -180,6 +182,9 @@ impl Selector {
             file: PathBox::default(),
             options: Options::default(),
             preview: None,
+            kept: KeptAnswers::default(),
+            asked: None,
+            importing: None,
             picks: Picks::default(),
             suggested: Vec::new(),
             boxed: None,
@@ -199,7 +204,6 @@ impl Selector {
         Selector { page: Page::File, kind, file, ..Selector::new() }
     }
 
-
     fn path(&self) -> &str {
         self.file.path.trim()
     }
@@ -213,6 +217,8 @@ impl Selector {
 
     /// Another file or another source: nothing chosen of the old one stands.
     fn forget_file(&mut self) {
+        self.stop_reading();
+        self.kept.clear();
         self.options = Options::default();
         self.preview = None;
         self.picks = Picks::default();
@@ -316,141 +322,36 @@ impl Selector {
         if columns.is_empty() { KeyPick::RowOrder } else { KeyPick::Columns(columns) }
     }
 
-    // ---------------------------------------------------------------------------------------------------------- reading the file
-
-    /// Reads the file as chosen now. An `Err` is a file that cannot be read at all.
-    fn read(&mut self, app: &mut DiacraftApp) -> Result<(), String> {
-        let preview = data_file::preview(app, &Value::Object(self.file_params()))?;
-        self.message = preview.refusal.clone();
-        self.preview = Some(preview);
-        Ok(())
-    }
-
-    /// The table is read another way: what was left out and the key were of the table as it was read before.
-    fn reread(&mut self, app: &mut DiacraftApp) {
-        self.picks = Picks::default();
-        if let Err(words) = self.read(app) {
-            self.message = Some(words);
-        }
-    }
-
     /// Whether the table of the page was read and can be imported.
     fn table_read(&self) -> bool {
         self.preview.as_ref().is_some_and(|p| p.refusal.is_none())
     }
 
-    /// Asks the engine which key it suggests for the columns and rows kept.
-    fn suggest(&mut self, app: &mut DiacraftApp) {
-        match data_file::preview(app, &Value::Object(self.kept_params())) {
-            Ok(preview) => self.suggested = preview.key,
-            Err(words) => self.message = Some(words),
-        }
-    }
-
     // ---------------------------------------------------------------------------------------------------------- the pages
 
     fn next_enabled(&self) -> bool {
-        match self.page {
-            Page::Source => true,
-            Page::File => !self.path().is_empty(),
-            Page::Table => self.table_read() && !self.changing,
-            Page::Choose => true,
-            Page::Key => false,
-        }
+        !self.reading()
+            && match self.page {
+                Page::Source | Page::Choose => true,
+                Page::File => !self.path().is_empty(),
+                Page::Table => self.table_read() && !self.changing,
+                Page::Key => false,
+            }
     }
 
     fn finish_enabled(&self) -> bool {
-        self.page != Page::Source && !self.path().is_empty()
-    }
-
-    fn next(&mut self, app: &mut DiacraftApp) {
-        match self.page {
-            Page::Source => self.page = Page::File,
-            Page::File => match self.read(app) {
-                Err(words) => self.message = Some(words),
-                // A file the reader refuses whole stays on the page; one it lists tables of goes on, where another table can be chosen.
-                Ok(()) if self.preview.as_ref().is_some_and(|p| p.refusal.is_some() && p.choices.is_empty()) => {}
-                Ok(()) => self.page = Page::Table,
-            },
-            Page::Table => {
-                self.message = None;
-                self.page = Page::Choose;
-            }
-            Page::Choose => {
-                self.message = None;
-                self.suggest(app);
-                self.page = Page::Key;
-            }
-            Page::Key => {}
-        }
-    }
-
-    /// Finish: one `data.import`. → whether the Data Selector is done.
-    fn finish(&mut self, app: &mut DiacraftApp) -> bool {
-        if self.changing {
-            return self.finish_source(app);
-        }
-        let params = match self.import_params() {
-            Ok(params) => params,
-            Err(words) => {
-                self.message = Some(words);
-                return false;
-            }
-        };
-        match app.execute("data.import", &params) {
-            Ok(answer) => {
-                app.imported_data_file(&self.file);
-                app.set_notice(&said_of_import(&answer, self.path()));
-                app.show_external_data();
-                true
-            }
-            Err(error) => {
-                self.message = Some(data_file::words(&error));
-                false
-            }
-        }
-    }
-
-    /// Finish of Change Data Source: the file is read once to see that it can be, and the choice goes to Configure Refresh, which sends it with its OK. → whether the Data Selector is done.
-    fn finish_source(&mut self, app: &mut DiacraftApp) -> bool {
-        if let Err(words) = self.read(app) {
-            self.message = Some(words);
-            return false;
-        }
-        if !self.table_read() {
-            return false;
-        }
-        let selection = self.preview.as_ref().and_then(|p| p.selection.clone());
-        let source = Value::Object(self.file_params());
-        let path = self.path().to_owned();
-        app.imported_data_file(&self.file);
-        // The browser's file goes with the choice: it is let go of when Configure Refresh is done with it.
-        let held = self.file.take_held();
-        app.chose_new_source(source, &path, selection.as_deref(), held);
-        true
+        !self.reading() && self.page != Page::Source && !self.path().is_empty()
     }
 
     // ---------------------------------------------------------------------------------------------------------- the boxes
 
     fn open_columns(&mut self) {
+        // A key page or a list of rows that waits for the file was asked for before this.
+        self.stop_reading();
         let Some(preview) = &self.preview else { return };
         let ticked = (0..preview.headings.len()).map(|i| !self.picks.skipped_columns.contains(&i)).collect();
         self.message = None;
         self.boxed = Some(Boxed::Columns(ticked));
-    }
-
-    fn open_rows(&mut self, app: &mut DiacraftApp) {
-        let mut params = self.file_params();
-        params.insert("count".to_owned(), json!(ALL_ROWS));
-        match data_file::preview(app, &Value::Object(params)) {
-            Ok(preview) => {
-                let ticked = (0..preview.row_count).map(|i| !self.picks.skipped_rows.contains(&i)).collect();
-                let listed = preview.rows.iter().enumerate().map(|(i, row)| format!("{}.  {}", i.saturating_add(1), cut(&row.join(", ")))).collect();
-                self.message = None;
-                self.boxed = Some(Boxed::Rows { ticked, listed });
-            }
-            Err(words) => self.message = Some(words),
-        }
     }
 
     /// The worksheet the grid of a custom range shows: that of the table chosen, else the first.
@@ -460,24 +361,6 @@ impl Selector {
         let chosen = preview.choices.iter().find(|c| c.selection == selection && !c.worksheet == preview.named_range).map(|c| c.sheet.clone());
         let typed = selection.rsplit_once('!').map(|(sheet, _)| sheet.trim_matches('\'').replace("''", "'"));
         chosen.or(typed).or_else(|| preview.choices.iter().find(|c| c.worksheet).map(|c| c.name.clone()))
-    }
-
-    fn open_range(&mut self, app: &mut DiacraftApp) {
-        let Some(sheet) = self.sheet_now() else { return };
-        let mut params = self.file_params();
-        params.insert("selection".to_owned(), json!(range_text(&sheet, (0, 0), (GRID_ROWS - 1, GRID_COLUMNS - 1))));
-        params.remove("named_range");
-        params.insert("headers".to_owned(), json!(false));
-        params.insert("count".to_owned(), json!(GRID_ROWS));
-        let cells = match data_file::preview(app, &Value::Object(params)) {
-            Ok(preview) => preview.rows,
-            Err(words) => {
-                self.message = Some(words);
-                return;
-            }
-        };
-        self.message = None;
-        self.boxed = Some(Boxed::Range(RangeBox { text: String::new(), sheet, cells, anchor: (0, 0) }));
     }
 
     /// The box's OK: its choices become the page's, or the box says why not and stays.
@@ -509,36 +392,6 @@ impl Selector {
         }
     }
 
-    /// The range typed or dragged becomes the table, when the workbook has it.
-    fn take_range(&mut self, app: &mut DiacraftApp, range: RangeBox) {
-        let text = range.text.trim().to_owned();
-        if text.is_empty() {
-            self.message = Some("Drag over the cells, or type a range such as A1:D20.".to_owned());
-            self.boxed = Some(Boxed::Range(range));
-            return;
-        }
-        let mut params = self.file_params();
-        params.insert("selection".to_owned(), json!(text));
-        params.remove("named_range");
-        match data_file::preview(app, &Value::Object(params)) {
-            Ok(preview) if preview.refusal.is_none() => {
-                self.options.selection = preview.selection.clone().or(Some(text));
-                self.options.named_range = false;
-                self.preview = Some(preview);
-                self.picks = Picks::default();
-                self.message = None;
-            }
-            Ok(preview) => {
-                self.message = preview.refusal;
-                self.boxed = Some(Boxed::Range(range));
-            }
-            Err(words) => {
-                self.message = Some(words);
-                self.boxed = Some(Boxed::Range(range));
-            }
-        }
-    }
-
     // ---------------------------------------------------------------------------------------------------------- what a frame asked
 
     /// Does what the frame asked. → whether the Data Selector is done.
@@ -549,6 +402,7 @@ impl Selector {
             Act::Next => self.next(app),
             Act::Back => {
                 if let Some(page) = self.page.back() {
+                    self.stop_reading();
                     self.page = page;
                     self.message = None;
                 }
@@ -629,6 +483,7 @@ impl Selector {
             }
             Act::BoxOk => self.box_ok(app),
             Act::BoxCancel => {
+                self.stop_reading();
                 self.boxed = None;
                 self.message = None;
             }
@@ -651,9 +506,11 @@ impl Selector {
         if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
             acts.push(if in_box { Act::BoxCancel } else { Act::Cancel });
         }
-        if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Enter)) {
+        if crate::window::widgets::take_default_enter(ctx) {
             if in_box {
-                acts.push(Act::BoxOk);
+                if !self.reading() {
+                    acts.push(Act::BoxOk);
+                }
             } else if self.next_enabled() {
                 acts.push(Act::Next);
             } else if self.finish_enabled() {
@@ -671,22 +528,20 @@ impl Selector {
         ui.label(RichText::new(title).font(theme::font(size::TAB + 1.0)).color(t.text));
         ui.add_space(6.0);
         if let Some(boxed) = &mut self.boxed {
-            let table = self.preview.as_ref();
+            let table = self.preview.as_deref();
             draw_box(ui, view, boxed, table, seen, acts);
         } else {
-            match self.page {
+            let (free, before) = (!self.finishing(), seen.len());
+            ui.add_enabled_ui(free, |ui| match self.page {
                 Page::Source => self.source_page(ui, view, seen, acts),
                 Page::File => self.file_page(ui, view, seen, acts),
                 Page::Table => self.table_page(ui, view, seen, acts),
                 Page::Choose => self.choose_page(ui, view, seen, acts),
                 Page::Key => self.key_page(ui, view, seen, acts),
-            }
+            });
+            seen.iter_mut().skip(before).for_each(|(_, _, enabled)| *enabled &= free);
         }
-        if let Some(message) = &self.message {
-            ui.add_space(4.0);
-            let said = ui.add(egui::Label::new(RichText::new(message).font(theme::font(size::LABEL)).color(t.notice_text)).wrap());
-            seen.push(("data.selector.message".to_owned(), said.rect, true));
-        }
+        self.line_under_the_page(ui, t, seen);
         ui.add_space(10.0);
         self.buttons(ui, seen, acts);
     }
@@ -694,9 +549,9 @@ impl Selector {
     fn buttons(&self, ui: &mut Ui, seen: &mut Seen, acts: &mut Vec<Act>) {
         ui.horizontal_wrapped(|ui| {
             // The dialog's help button and F1 open the topic's section on the dialog.
-            crate::widgets::dialog_help(ui, "data_selector", None);
+            crate::window::widgets::dialog_help(ui, "data_selector", None);
             if self.boxed.is_some() {
-                if button(ui, seen, "OK", "data.box.ok", true) {
+                if button(ui, seen, "OK", "data.box.ok", !self.reading()) {
                     acts.push(Act::BoxOk);
                 }
                 if button(ui, seen, "Cancel", "data.box.cancel", true) {
@@ -707,7 +562,7 @@ impl Selector {
             if button(ui, seen, "Cancel", "data.selector.cancel", true) {
                 acts.push(Act::Cancel);
             }
-            if button(ui, seen, "< Back", "data.selector.back", self.page.back().is_some()) {
+            if button(ui, seen, "< Back", "data.selector.back", self.page.back().is_some() && !self.finishing()) {
                 acts.push(Act::Back);
             }
             if button(ui, seen, "Next >", "data.selector.next", self.next_enabled()) {
@@ -767,9 +622,11 @@ impl Selector {
     fn sheet_page(&self, ui: &mut Ui, view: &View<'_>, seen: &mut Seen, acts: &mut Vec<Act>) {
         heading(ui, view.t, "What worksheet or range do you want to use?");
         let Some(preview) = &self.preview else { return };
+        // The table read, unless another was chosen that is still being read.
+        let picked = self.options.selection.as_deref();
         let (selection, named) = match preview.selection.as_deref() {
-            Some(selection) => (Some(selection), preview.named_range),
-            None => (self.options.selection.as_deref(), self.options.named_range),
+            Some(selection) if picked.is_none() || !self.reading_again() => (Some(selection), preview.named_range),
+            _ => (picked, self.options.named_range),
         };
         // A named range and a worksheet may have the same name: the kind tells which is chosen.
         let chosen = |c: &data_file::Choice| selection == Some(c.selection.as_str()) && !c.worksheet == named;
@@ -787,7 +644,7 @@ impl Selector {
             ui.label(RichText::new(format!("Range: {range}")).font(theme::font(size::LABEL)).color(view.t.text));
         }
         ui.add_space(4.0);
-        if button(ui, seen, "Select Custom Range...", "data.selector.customRange", !preview.choices.is_empty()) {
+        if button(ui, seen, "Select Custom Range...", "data.selector.customRange", !preview.choices.is_empty() && !self.reading_again()) {
             acts.push(Act::CustomRange);
         }
         ui.add_space(4.0);
@@ -833,7 +690,7 @@ impl Selector {
                 shown == Delimiter::Other,
                 TextEdit::singleline(&mut self.options.other).desired_width(24.0).char_limit(1).font(theme::font(size::LABEL)),
             );
-            crate::widgets::name_button(&typed, shown == Delimiter::Other, "Other delimiter");
+            crate::window::widgets::name_text_box(&typed, shown == Delimiter::Other, "Other delimiter");
             seen.push(("data.selector.otherDelimiter".to_owned(), typed.rect, shown == Delimiter::Other));
             if typed.changed() {
                 acts.push(Act::OtherTyped);
@@ -849,7 +706,7 @@ impl Selector {
 
     fn encoding_row(&self, ui: &mut Ui, view: &View<'_>, seen: &mut Seen, acts: &mut Vec<Act>) {
         let Some(preview) = &self.preview else { return };
-        let read = preview.encoding.as_deref().unwrap_or_default();
+        let read = self.options.encoding.or(preview.encoding.as_deref()).unwrap_or_default();
         ui.horizontal_wrapped(|ui| {
             let label = preview.encoding_label.as_deref().unwrap_or("UTF-8");
             ui.label(RichText::new(format!("Encoding: {label}")).font(theme::font(size::LABEL)).color(view.t.text));
@@ -950,6 +807,7 @@ impl Selector {
             "key": key,
             "range": range,
             "changing": self.changing,
+            "reading": self.reading(),
             "message": self.message,
         })
     }
@@ -979,6 +837,9 @@ impl DiacraftApp {
             Ok(false) => {}
             Err(words) => selector.message = Some(words),
         }
+        if selector.take_answer(self) {
+            return;
+        }
         let recent = self.ui.data.recent.offered(selector.wanted());
         let screen = ctx.content_rect();
         let width = (screen.width() - 60.0).clamp(300.0, 500.0);
@@ -989,7 +850,7 @@ impl DiacraftApp {
             ui.set_width(width);
             selector.draw(ui, &View { t: &t, recent: &recent, list_h }, &mut seen, &mut acts);
         });
-        crate::ask::keep_centred(ctx, modal.response.rect);
+        crate::dialogs::ask::keep_centred(ctx, modal.response.rect);
         seen.push(("data.selector.dialog".to_owned(), modal.response.rect, true));
         for (name, rect, enabled) in seen {
             self.note(name, rect, enabled);
@@ -1002,8 +863,6 @@ impl DiacraftApp {
         }
         self.ui.data.selector = Some(selector);
     }
-}
-
 }
 
 /// A line over a page's controls.
@@ -1119,7 +978,7 @@ fn range_box(ui: &mut Ui, view: &View<'_>, range: &mut RangeBox, seen: &mut Seen
                 .font(theme::font(size::LABEL))
                 .char_limit(512),
         );
-        crate::widgets::name_button(&field, true, "Range");
+        crate::window::widgets::name_text_box(&field, true, "Range");
         seen.push(("data.range.field".to_owned(), field.rect, true));
     });
     ui.add_space(4.0);
@@ -1263,9 +1122,13 @@ pub(crate) fn said_of_import(answer: &Value, path: &str) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../../unit-tests/crates/ui-egui/src/features/data/selector/tests.rs"]
+mod tests;
 
 #[cfg(kani)]
-mod kani_proofs {
-}
+#[path = "../../../../../kani-tests/crates/ui-egui/src/features/data/selector/kani_proofs.rs"]
+mod kani_proofs;
+
+#[cfg(any(test, feature = "test-support"))]
+#[path = "../../../../../unit-tests/crates/ui-egui/src/features/data/selector/seams.rs"]
+mod seams;

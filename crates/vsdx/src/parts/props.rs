@@ -1,15 +1,12 @@
 //! The property parts: `docProps/core.xml` and `docProps/app.xml`.
 //!
-//! What is taken from the parts is what the document
-//! functions read: the `title` that is the document's, the other six core elements, the three dates
-//! (`created`, `modified`, `lastPrinted`) and the `language` that the date functions read, `Company`, `Manager`,
-//! `HyperlinkBase` and `AppVersion` of the extended properties, each as the element's text, unchanged. An element that is missing is
-//! `None`; one that is present and empty is `Some("")`, as the spec's tell them apart. The writer's own name,
-//! `Application`, goes to the report for the census's definition of a VSDX file and to no field of the model: it is held, with every other element and attribute no
-//! field reads, in `VsdxHeld::props_rest` (`held.rs`), and the custom properties are `DocProps::custom`.
-//!
-//! Fields are direct children of the root. The title is the first Dublin Core title, with the first namespace-free title as a legacy fallback.
-//! Other fields also prefer their own namespace over unqualified legacy fields.
+//! What is taken from the parts is what the document functions read: the `title` that is the document's, the other six core
+//! elements, the three dates (`created`, `modified`, `lastPrinted`) and the `language` that the date functions read, `Company`, `Manager`, `HyperlinkBase`
+//! and `AppVersion` of the extended properties, each as the element's text, unchanged. An element that is missing is `None`; one that is present and empty is
+//! `Some("")`, as the spec's tell them apart. The writer's own name, `Application`, goes to the report for the census's definition of a
+//! VSDX file and to no field of the model: it is held, with every other element and attribute no field reads, in `VsdxHeld::props_rest` (`held.rs`), and the
+//! custom properties are `DocProps::custom`. Fields are direct children of the root. The title is the first Dublin Core title, with the first namespace-free
+//! title as a legacy fallback, and other fields also prefer their own namespace over unqualified legacy fields.
 
 use std::sync::Arc;
 
@@ -21,7 +18,7 @@ pub(crate) const CT_APP: &str = "application/vnd.openxmlformats-officedocument.e
 pub(crate) const CT_CORE: &str = "application/vnd.openxmlformats-package.core-properties+xml";
 pub(crate) const CT_CUSTOM: &str = "application/vnd.openxmlformats-officedocument.custom-properties+xml";
 
-/// The namespaces of the property parts, and the prefixes a writer declares on their roots (`write/props.rs`): the declarations the reader does not hold,
+/// The namespaces of the property parts, and the prefixes a writer declares on their roots (`write/beside_pages/props.rs`): the declarations the reader does not hold,
 /// since every writer regenerates them.
 pub(crate) const NS_APP: &str = "http://schemas.openxmlformats.org/officeDocument/2006/extended-properties";
 pub(crate) const NS_CUSTOM: &str = "http://schemas.openxmlformats.org/officeDocument/2006/custom-properties";
@@ -35,11 +32,11 @@ const NS_XSI: &str = "http://www.w3.org/2001/XMLSchema-instance";
 pub(crate) const CORE_READ: &[&str] =
     &["title", "subject", "creator", "lastModifiedBy", "keywords", "description", "category", "created", "modified", "lastPrinted", "language"];
 
-/// The order a writer makes the field elements of `docProps/core.xml` in: the model writer's (`write/props.rs`). A part whose fields came in another order has its own held (`hold_props_rest`).
+/// The order a writer makes the field elements of `docProps/core.xml` in: the model writer's (`write/beside_pages/props.rs`). A part whose fields came in another order has its own held (`hold_props_rest`).
 pub(crate) const CORE_ORDER: [&str; 11] =
     ["title", "subject", "creator", "keywords", "description", "lastModifiedBy", "lastPrinted", "created", "modified", "category", "language"];
 
-/// The same for `docProps/app.xml`.
+/// The order the model writer makes the field elements of `docProps/app.xml` in. A part whose fields came in another order has its own held, as that of `docProps/core.xml`.
 pub(crate) const APP_ORDER: [&str; 4] = ["Manager", "Company", "HyperlinkBase", "AppVersion"];
 
 /// The same for `docProps/app.xml`. `Application` is not among them: the writer's name goes to the report, and is held with the rest.
@@ -84,6 +81,8 @@ impl<'a> Bindings<'a> {
     fn unqualified(&self, el: &El) -> bool {
         !el.name.contains(':') && el.attr("xmlns").or(self.default).is_none_or(str::is_empty)
     }
+}
+
 /// Whether a declaration of the root of `docProps/core.xml` is one the writer makes itself.
 pub(crate) fn is_standard_core(name: &str, value: &str) -> bool {
     matches!((name, value), ("xmlns:cp", NS_CORE) | ("xmlns:dc", NS_DC) | ("xmlns:dcterms", NS_TERMS) | ("xmlns:xsi", NS_XSI))
@@ -170,8 +169,6 @@ fn prefixes_of<'a>(attrs: &'a [(String, String)], namespace: &'static str) -> im
 pub(crate) fn field_scratch(root: &El) -> u64 {
     let count = [NS_DC, NS_TERMS, NS_CORE, NS_APP].into_iter().map(|namespace| prefixes_of(&root.attrs, namespace).count()).max().unwrap_or(0);
     if count == 0 { 0 } else { diacraft_sheetxml::price::heap(count.saturating_mul(size_of::<&str>())) }
-}
-
 }
 
 /// The child the title field owns. Even an empty Dublin Core title wins over a legacy title.

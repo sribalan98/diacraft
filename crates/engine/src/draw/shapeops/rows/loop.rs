@@ -1,10 +1,20 @@
+//! A closed boundary: a ring of at least two nodes.
+
+use super::Edge;
+use super::Node;
+use kurbo::BezPath;
+use kurbo::Rect;
+use kurbo::Shape as _;
+
 /// A closed boundary: a ring of at least two nodes.
 #[derive(Clone, Debug, PartialEq)]
+pub(in crate::draw::shapeops) struct Loop {
     pub nodes: Vec<Node>,
 }
 
 impl Loop {
     /// The loop as a closed path.
+    pub(in crate::draw::shapeops) fn path(&self) -> BezPath {
         let mut path = BezPath::new();
         let Some(first) = self.nodes.first() else { return path };
         path.move_to(first.p);
@@ -20,6 +30,12 @@ impl Loop {
     }
 
     /// The signed area: positive for a loop that runs anticlockwise with y up.
+    pub(in crate::draw::shapeops) fn area(&self) -> f64 {
+        self.path().area()
+    }
+
+    /// The loop run the other way round.
+    pub(super) fn reversed(&self) -> Loop {
         let n = self.nodes.len();
         let mut nodes = Vec::with_capacity(n);
         // The node at place `k` of the new ring is the old node `n - k` (mod n), and its edge goes to the old node before it, the old edge turned round.
@@ -36,6 +52,10 @@ impl Loop {
             }
         }
         Loop { nodes }
-    loops.iter().map(|ring| ring.path().bounding_box()).reduce(|a, b| a.union(b))
+    }
 }
 
+/// The smallest box with sides along the axes that holds the loops: curves count by their true extent. `None` for no loops.
+pub(in crate::draw::shapeops) fn bounds(loops: &[Loop]) -> Option<Rect> {
+    loops.iter().map(|ring| ring.path().bounding_box()).reduce(|a, b| a.union(b))
+}

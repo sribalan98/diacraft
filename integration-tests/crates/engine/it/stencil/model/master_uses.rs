@@ -9,8 +9,8 @@ use diacraft_engine::stencil::synthetic::patterns::{self, PLAIN, STENCIL, ZIGZAG
 use diacraft_engine::{EngineError, Session};
 use serde_json::{Value, json};
 
-use crate::edit::{doc, drop_shape};
-use crate::hyperlinks::edit_shape;
+use crate::draw::data::hyperlinks::edit_shape;
+use crate::draw::shapes::edit::{doc, drop_shape};
 use crate::{blank_session, check_session, run, snapshot};
 
 /// The message of a refusal in words, with the session left exactly as it was.

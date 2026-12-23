@@ -3,7 +3,7 @@
 //! No test here depends on a font installed on the machine: faces are the bundled ones, or built in code by `synth`, and the
 //! one test that reads the machine's own font folders asserts nothing about what it finds.
 
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "the helper functions of an integration test are not cfg(test) code")]
 #![forbid(unsafe_code)]
 
 mod add;
@@ -31,6 +31,7 @@ use diacraft_fonts::{FontDb, FontStyle};
 pub const REGULAR: FontStyle = FontStyle { bold: false, italic: false };
 pub const BOLD: FontStyle = FontStyle { bold: true, italic: false };
 pub const ITALIC: FontStyle = FontStyle { bold: false, italic: true };
+
 /// A database of the bundled faces and nothing else, so lookups don't depend on the machine.
 pub fn bundled() -> FontDb {
     FontDb::bundled()
@@ -45,4 +46,3 @@ pub fn only(fonts: &[SynthFont]) -> FontDb {
     }
     db
 }
-

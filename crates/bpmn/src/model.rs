@@ -258,6 +258,8 @@ pub struct Step {
     pub lane: usize,
     /// The length of the longest chain of sequence flows to it.
     pub rank: usize,
+}
+
 /// A place or a length on the page, in inches, x to the right and y up.
 pub type Point = (f64, f64);
 
@@ -269,6 +271,4 @@ impl Frame {
     pub fn top(&self) -> f64 {
         self.centre.1 + self.size.1 / 2.0
     }
-}
-
 }

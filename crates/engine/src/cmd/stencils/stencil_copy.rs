@@ -12,31 +12,31 @@ use std::sync::Arc;
 use diacraft_doc::{Document, Page};
 use serde_json::{Value, json};
 
-use super::params::{optional_whole, units_per_inch};
-use super::report::page_centre;
-use super::{CommandSpec, MAX_BATCH_STEPS, has_document, optional_text};
+use crate::cmd::params::{optional_whole, units_per_inch};
+use crate::cmd::report::page_centre;
+use crate::cmd::{CommandSpec, MAX_BATCH_STEPS, has_document, optional_text};
 use crate::draw::{self, Clipboard};
-use crate::error::{EngineError, Result, bad, failed, shown};
+use crate::error::{EngineError, Result, bad, failed, past_steps, shown};
 use crate::{Session, stencil};
 
 const ID: &str = "stencil.copy";
 
-pub(super) fn specs() -> Vec<CommandSpec> {
 /// One master asked for.
 struct Wanted {
     master: String,
     stencil: Option<String>,
 }
 
+pub(in crate::cmd) fn specs() -> Vec<CommandSpec> {
     vec![cmd!(
         "stencil.copy",
         "Copy Master",
         ["Home", "Shapes"],
         None,
-        "masters: array of objects {master, stencil}, the masters to copy, at least one and at most 256: master is the id or name that shape.drop takes, and stencil, \
-         which may be left out, the id of the stencil it is in as shape.drop takes it, `document` for the drawing's own masters; \
-         page: whole number, optional, the id of the page the copy is made for, whose scale and theme it takes (default: the first page that is not a background). \
-         The session's clipboard holds the shapes a drop of each master would make, for edit.paste, and the drawing is not changed",
+        "masters: array of objects {master, stencil}, the masters to copy, at least one and at most 256. In each, master is the id or name that \
+         shape.drop takes, and stencil, which may be left out, the id of the stencil it is in as shape.drop takes it (`document` for the drawing's own \
+         masters); page: whole number, optional. The id of the page the copy is made for, whose scale and theme it takes (default: the first page that \
+         is not a background). The session's clipboard holds the shapes a drop of each master would make, for edit.paste, and the drawing is not changed",
         has_document,
         copy
     )]
@@ -58,14 +58,14 @@ fn wanted(p: &Value) -> Result<Vec<Wanted>> {
             if let Some(unknown) = map.keys().find(|key| !matches!(key.as_str(), "master" | "stencil")) {
                 return Err(bad(ID, format!("unknown key `{}` in `masters`: an entry takes master and stencil", shown(unknown))));
             }
-            Ok(Wanted { master: super::stencils::master_key(item, ID)?, stencil: optional_text(item, "stencil", ID)?.map(str::to_owned) })
+            Ok(Wanted { master: crate::cmd::stencils::master_key(item, ID)?, stencil: optional_text(item, "stencil", ID)?.map(str::to_owned) })
         })
         .collect()
 }
 
-pub(super) fn copy(s: &mut Session, p: &Value) -> Result<Value> {
+pub(in crate::cmd) fn copy(s: &mut Session, p: &Value) -> Result<Value> {
     let masters = wanted(p)?;
-    let doc = s.document().ok_or_else(|| failed(ID, "no document open"))?;
+    let doc = s.document_or(ID)?;
     let page = match optional_whole(p, "page", ID)? {
         Some(page) => page,
         None => doc.first_foreground_page().map(|first| first.id).ok_or_else(|| bad(ID, "the document has no pages"))?,
@@ -73,12 +73,12 @@ pub(super) fn copy(s: &mut Session, p: &Value) -> Result<Value> {
     // A bundled stencil that is closed is read once for the copy, as a drop of its shape reads it, and not opened.
     for id in masters.iter().filter_map(|one| one.stencil.as_deref()) {
         if id != stencil::document_stencil::ID && stencil::named_stencil(id).is_none() {
-            super::stencils::stencil_for_use(s, id, ID)?;
+            crate::cmd::stencils::stencil_for_use(s, id, ID)?;
         }
     }
     let mut work = work_session(s, page)?;
     drop_each(s, &mut work, page, &masters)?;
-    let made = work.document().ok_or_else(|| failed(ID, "no document open"))?;
+    let made = work.document_or(ID)?;
     let ids = draw::page_shapes(made, page).map_err(|problem| problem.into_engine(ID))?;
     let clip = draw::copy_shapes(made, page, &ids).map_err(|problem| problem.into_engine(ID))?;
     let clip = as_from_elsewhere(&clip)?;
@@ -89,7 +89,7 @@ pub(super) fn copy(s: &mut Session, p: &Value) -> Result<Value> {
 
 /// A session beside `s` for the drops: a drawing of one page, `page` with its cells and no shape, with what a drop on it reads.
 fn work_session(s: &Session, page: u32) -> Result<Session> {
-    let doc = s.document().ok_or_else(|| failed(ID, "no document open"))?;
+    let doc = s.document_or(ID)?;
     let held = doc.page(page).ok_or_else(|| bad(ID, format!("there is no page {page}")))?;
     let mut empty = Page::new(held.id, "Copy");
     empty.sheet = Arc::clone(&held.sheet);
@@ -110,7 +110,7 @@ fn work_session(s: &Session, page: u32) -> Result<Session> {
 
 /// Drops each master on the page of `work`, a step apart.
 fn drop_each(s: &Session, work: &mut Session, page: u32, masters: &[Wanted]) -> Result<()> {
-    let doc = work.document().ok_or_else(|| failed(ID, "no document open"))?;
+    let doc = work.document_or(ID)?;
     let (x, y) = page_centre(doc, page);
     let step = draw::paste_step(doc, page) / units_per_inch(doc, page);
     for (at, one) in masters.iter().enumerate() {
@@ -150,7 +150,12 @@ fn ours(e: EngineError) -> EngineError {
     match e {
         EngineError::BadParams { msg, .. } => bad(ID, msg),
         EngineError::Failed { msg, .. } | EngineError::Disabled { reason: msg, .. } => failed(ID, msg),
+        EngineError::PastSteps { msg, .. } => past_steps(ID, msg),
         EngineError::Internal { msg, .. } => EngineError::Internal { cmd: ID.to_owned(), msg },
         other => failed(ID, other.to_string()),
     }
 }
+
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/cmd/stencils/stencil_copy/tests.rs"]
+mod tests;

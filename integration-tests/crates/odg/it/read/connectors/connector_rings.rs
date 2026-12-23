@@ -2,7 +2,7 @@
 
 use diacraft_odg::{Limits, read_partial};
 
-use crate::drawing::{Drawing, page};
+use crate::support::drawing::{Drawing, page};
 
 /// A connector from (0, 0) to (1 cm, 0), whose begin names `start` and whose end names `end`: the ends of every connector here lie where the line's begin and end are, so an end that names
 /// another connector is at one of its standard points and adds no row.

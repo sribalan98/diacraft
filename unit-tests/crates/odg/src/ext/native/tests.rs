@@ -1,3 +1,5 @@
+use super::*;
+use diacraft_doc::{CellExtra, Links, Row};
 
 const NATIVE: Native<'static> = Native {
     frame: Frame::TwoD { cx: 1.0, cy: 0.5, w: 2.0, h: 1.0, angle: 0.0, flip: (false, false) },
@@ -10,7 +12,7 @@ const NATIVE: Native<'static> = Native {
     connector: false,
     object: false,
     route: None,
-    glued: [false, false],
+    glued: [None; 2],
     text: "",
     text_native: false,
     format: None,
@@ -21,6 +23,8 @@ const NATIVE: Native<'static> = Native {
     outline: None,
     display: None,
 };
+
+/// [`tier2_with`] for a shape with no markers.
 fn tier2(shape: &Shape, n: &Native<'_>, referenced: bool) -> Tier2 {
     tier2_with(shape, n, referenced, &[])
 }
@@ -193,56 +197,30 @@ fn the_rebuilt_sheet_has_the_models_links() {
     assert_eq!(rebuilt(&s, &n).links, s.sheet.links);
 }
 
-/// An end of a segment that is glued is rebuilt from the glue, whatever its cells hold; one that is not glued is its own and a formula in it is carried.
+/// An end of a segment that is glued is rebuilt from the glue, where its cells hold the glue's own formulas; one that is not glued is its own and a formula in it is carried, and so is a formula of
+/// a glued end that is not that of a point: the pin of the shape, or the walk round it.
 #[test]
 fn a_glued_end_is_rebuilt_from_the_glue_and_a_free_end_with_a_formula_is_carried() {
     let (mut s, mut n) = one_d(true);
+    let carried = |s: &Shape, n: &Native<'_>| tier2(s, n, false).cells.keys().map(|name| name.as_str().to_owned()).collect::<Vec<_>>();
+    let point = "PAR(PNT(Sheet.5!Connections.X1,Sheet.5!Connections.Y1))";
     for name in ["BeginX", "BeginY"] {
-        put(&mut s, name, Some("Sheet.5!PinX"), "0");
+        put(&mut s, name, Some(point), "0");
     }
-    n.glued = [true, false];
-    let t = tier2(&s, &n, false);
-    assert!(t.cells.is_empty(), "a glued end is the reader's: {:?}", t.cells.keys().collect::<Vec<_>>());
-    n.glued = [false, false];
-    let t = tier2(&s, &n, false);
-    let names: Vec<&str> = t.cells.keys().map(CellName::as_str).collect();
-    assert_eq!(names, ["BeginX", "BeginY"], "a free end holding a formula is carried");
-}
-
-/// The ends a member of a group carries are in the group's frame in the model and in the page's in the file: the copy for the attributes holds each carried end the number the
-/// page has, keeps its formula and its unit, and leaves a cell that is no end, a cell that holds no number and a cell that is already the page's.
-#[test]
-fn carried_ends_are_given_the_values_the_page_has() {
-    let (mut s, n) = one_d(true);
-    let glue = "_WALKGLUE(BegTrigger,EndTrigger,WalkPreference)";
-    put(&mut s, "BeginX", Some(glue), "1.5");
-    put(&mut s, "BeginY", Some(glue), "1");
-    put(&mut s, "EndX", Some("Width*2"), "abc");
-    put(&mut s, "EndY", Some("Width*2"), "4");
-    put(&mut s, "GlueType", None, "2");
-    let t = tier2(&s, &n, false);
-    let names: Vec<&str> = t.cells.keys().map(CellName::as_str).collect();
-    assert_eq!(names, ["BeginX", "BeginY", "EndX", "EndY", "GlueType"], "the ends that hold formulas are carried");
-    let on_page = with_ends_on_page(&t, &[(2.75, 1.0), (9.0, 5.0)]).expect("the begin and the end are not where the page has them");
-    let value = |t: &Tier2, name: &str| t.cells.get(name).and_then(|c| c.value.as_ref()).and_then(diacraft_doc::Value::number);
-    assert_eq!(value(&on_page, "BeginX"), Some(2.75), "the page's x of the begin");
-    assert_eq!(value(&on_page, "BeginY"), Some(1.0), "a value that is the page's already is left");
-    assert_eq!(value(&on_page, "EndX"), None, "a text is no place");
-    assert_eq!(value(&on_page, "EndY"), Some(5.0));
-    assert_eq!(value(&on_page, "GlueType"), Some(2.0), "a cell that is no end is not moved");
-    for name in ["BeginX", "EndY"] {
-        let (was, now) = (t.cells.get(name).unwrap(), on_page.cells.get(name).unwrap());
-        assert_eq!(
-            (now.formula.text(), now.unit.as_deref()),
-            (was.formula.text(), was.unit.as_deref()),
-            "{name}: the formula and the unit are the model's"
-        );
+    let to_part = |part| {
+        Some(crate::ext::connects::EndGlue::of(&diacraft_doc::Connect { from_sheet: 7, to_sheet: 5, to_part: Some(part), ..Default::default() }))
+    };
+    n.glued = [to_part(100), None];
+    assert_eq!(carried(&s, &n), Vec::<String>::new(), "an end on a point is the reader's");
+    n.glued = [to_part(101), None];
+    assert_eq!(carried(&s, &n), ["BeginX", "BeginY"], "the formula of another point is carried");
+    n.glued = [None, to_part(100)];
+    assert_eq!(carried(&s, &n), ["BeginX", "BeginY"], "a free end holding a formula is carried");
+    n.glued = [to_part(100), None];
+    for formula in ["Sheet.5!PinX", "_WALKGLUE(BegTrigger,EndTrigger,WalkPreference)"] {
+        put(&mut s, "BeginX", Some(formula), "0");
+        assert_eq!(carried(&s, &n), ["BeginX"], "a formula no element says is the drawing's: {formula}");
     }
-    // The tier 2 the check compares is the model's, as it was.
-    assert_eq!(value(&t, "BeginX"), Some(1.5));
-    // A shape outside a group has the page for its frame: nothing differs.
-    assert!(with_ends_on_page(&t, &[(1.5, 1.0), (0.0, 4.0)]).is_none());
-    assert!(with_ends_on_page(&Tier2::default(), &[(1.0, 2.0), (3.0, 4.0)]).is_none(), "no carried end, no copy");
 }
 
 /// The connection section is the writer's four side middles only where it wrote them.
@@ -522,7 +500,7 @@ fn the_kind_of_a_guide_is_carried_and_compared() {
         connector: false,
         object: false,
         route: None,
-        glued: [false, false],
+        glued: [None; 2],
         text: "",
         text_native: false,
         format: None,
@@ -561,9 +539,10 @@ fn a_turn_and_the_flips_that_are_written_are_reproduced_and_another_number_is_ca
         connector: false,
         object: false,
         route: None,
-        glued: [false, false],
+        glued: [None; 2],
         text: "",
         text_native: false,
+        format: None,
         picture_bytes: None,
         expected: ShapeType::Unspecified,
         name: None,
@@ -571,12 +550,13 @@ fn a_turn_and_the_flips_that_are_written_are_reproduced_and_another_number_is_ca
         outline: None,
         display: None,
     };
+    let mut shape = Shape::new(4);
     let sheet = Arc::make_mut(&mut shape.sheet);
     for (name, v) in [("Width", "2"), ("Height", "1"), ("PinX", "1"), ("PinY", "0.5")] {
         sheet.cells.insert(CellName::new(name), cell(None, v));
     }
-    for (name, f) in [("LocPinX", "Width*0.5"), ("LocPinY", "Height*0.5")] {
-        sheet.cells.insert(CellName::new(name), cell(Some(f), "1"));
+    for (name, f, v) in [("LocPinX", "Width*0.5", "1"), ("LocPinY", "Height*0.5", "0.5")] {
+        sheet.cells.insert(CellName::new(name), cell(Some(f), v));
     }
     let carried = |s: &Shape, n: &Native<'_>| -> Vec<String> { tier2(s, n, false).cells.keys().map(|k| k.as_str().to_owned()).collect() };
     // Nothing turned, nothing flipped, and no cell: nothing is carried; the cells at 0 are the reader's default.
@@ -662,6 +642,8 @@ fn the_rows_of_a_section_are_compared_part_by_part_and_a_type_of_nothing_is_none
         push_section(&mut shape, section_of("User", vec![r], &[]));
         shape
     };
+    let base_row =
+        || Row { name: Some(Arc::from("r")), ix: Some(1), local_name: Some(Arc::from("L")), row_type: Some(Arc::from("MoveTo")), ..Row::default() };
     assert_eq!(check(&one(base_row()), &there(base_row())), Ok(()));
     let mut other_cells = base_row();
     other_cells.cells.insert(CellName::new("X"), cell(None, "1"));
@@ -723,12 +705,13 @@ fn the_pin_the_writer_expects_is_the_edge_plus_the_carried_place_and_the_centre_
     // A place that is a constant is its value.
     put(&mut s, "LocPinX", None, "0.5");
     assert!(reads_back(&s), "a constant place of 0.5");
-    // A place that is no number (the reader derives nothing from it, so its pin is the centre): the pin the writer expects is the centre.
+    // A place that is no number is at 0, where the shape is drawn by it: the pin the writer expects is at the edge.
     let (mut text, _) = two_d();
     put(&mut text, "LocPinX", None, "left");
-    assert!(reads_back(&text), "the pin at the centre with a place that is no number");
-    put(&mut text, "PinX", None, "0.5");
-    assert!(!reads_back(&text), "a pin that is not the centre with it is carried");
+    assert!(text.sheet.cells.get("LocPinX").is_some_and(|c| c.value.as_ref().and_then(diacraft_doc::Value::number).is_none()), "the place is a text");
+    assert!(!reads_back(&text), "the pin at the centre with a place that is no number is carried");
+    put(&mut text, "PinX", None, "0");
+    assert!(reads_back(&text), "the pin at the edge with it is what the reader derives");
     // The default place: the centre.
     let (mut d, _) = two_d();
     assert!(reads_back(&d), "the default pin is the centre");
@@ -789,7 +772,7 @@ fn the_pin_expected_of_a_turned_shape_is_the_centre_less_the_map_of_the_place() 
     let quarter = std::f64::consts::FRAC_PI_2;
     let model = |cells: &[(&str, Option<&str>, &str)]| {
         let mut s = Shape::new(1);
-        for (name, formula, value) in cells {
+        for (name, formula, value) in [("LocPinX", Some("Width*0.5"), "1"), ("LocPinY", Some("Height*0.5"), "0.5")].iter().chain(cells) {
             put(&mut s, name, *formula, value);
         }
         s
@@ -803,11 +786,14 @@ fn the_pin_expected_of_a_turned_shape_is_the_centre_less_the_map_of_the_place() 
     // The place of the other axis, with the turn.
     let bottom = model(&[("LocPinY", Some("Height*0"), "0")]);
     assert!(close(at(&bottom, quarter, (false, false)), (1.5, 0.5)), "the bottom of the middle column after a quarter turn");
-    // No place carried (the default places), or one that is no number: the centre.
+    // No place carried (the default places): the centre. One that is no number is at 0.
     let centred = model(&[("LocPinX", Some("Width*0.5"), "1")]);
     assert!(close(at(&centred, quarter, (false, false)), (1.0, 0.5)));
     assert!(close(at(&model(&[]), quarter, (false, false)), (1.0, 0.5)));
-    assert!(close(at(&model(&[("LocPinX", None, "left")]), quarter, (false, false)), (1.0, 0.5)));
+    // A place that the model does not state is 0: the pin is the lower left corner of the frame.
+    assert!(close(at(&Shape::new(1), 0.0, (false, false)), (0.0, 0.0)), "no place stated");
+    assert!(close(at(&Shape::new(1), quarter, (false, false)), (1.5, -0.5)), "no place stated, a quarter turn");
+    assert!(close(at(&model(&[("LocPinX", None, "left")]), quarter, (false, false)), (1.0, -0.5)));
     // A model whose turn is a formula that is the markup's number: derived; one that says another turn: the centre.
     let formula = model(&[("LocPinX", Some("Width*0"), "0"), ("Angle", Some("30 deg"), "1.5707963267948966")]);
     assert!(close(at(&formula, quarter, (false, false)), (1.0, -0.5)), "the carried turn is the markup's");
@@ -857,6 +843,7 @@ fn a_carried_pin_the_reader_would_not_keep_is_told() {
     let quarter = std::f64::consts::FRAC_PI_2;
     let turned = Frame::TwoD { cx: 1.0, cy: 0.5, w: 2.0, h: 1.0, angle: quarter, flip: (false, false) };
     assert!(drops(turned, &carried(&[("PinX", 0.25)])));
+    assert!(!drops(turned, &carried(&[("PinX", 1.0), ("PinY", -0.5), ("LocPinX", 0.0)])), "the pin at the left of the middle line, turned a quarter");
 }
 
 /// A segment written as the outline it draws is carried whole over the box of its polyline: every frame cell the model holds is tier 2, the cells the reader makes of the box that the
@@ -866,6 +853,7 @@ fn a_segment_written_as_an_outline_carries_every_frame_cell_it_holds() {
     let (shape, native) = one_d(false);
     let native = Native { frame: Frame::Segment, geometry: false, ..native };
     let t = tier2(&shape, &native, false);
+    for name in crate::write::elements::own::POSE_CELLS {
         assert_eq!(t.cells.contains_key(name), shape.sheet.cells.contains_key(name), "{name}: carried when the model holds it");
     }
     assert!(t.cells.contains_key("BeginX") && t.cells.contains_key("Width") && t.cells.contains_key("PinX"));

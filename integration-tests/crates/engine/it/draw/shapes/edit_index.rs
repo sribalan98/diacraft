@@ -1,14 +1,18 @@
 //! What an edit asks of the formulas of the page. To say which cells an edit reaches, `calc` needs the cells that read a cell through another sheet,
-//! which it found by asking every formula of the page whether it reads beyond its own sheet, for every edit: on a page of twelve thousand shapes that was most of what
-//! an edit cost (with a profiler). The session now keeps the answer from one edit to the next (`calc_index.rs`, `diacraft_calc::ReaderIndex`) and an edit puts right
-//! what it replaced. The cost is **counted** (`diacraft_calc::work::formulas_asked`: the formulas the dependency walk was made to ask), not timed: a count does not move with the load.
+//! which it finds by asking every formula of the page whether it reads beyond its own sheet; asked for every edit, on a page of twelve thousand
+//! shapes, that would be most of what an edit costs. The session keeps the answer from one edit to the next (`calc_index.rs`,
+//! `diacraft_calc::ReaderIndex`) and an edit puts right what it replaced. The cost is **counted** (`diacraft_calc::work::formulas_asked`: the
+//! formulas the dependency walk was made to ask), not timed: a count does not move with the load.
 
+use std::sync::Arc;
+
+use diacraft_doc::{Cell, CellName, Row, Section, Shape, Value as Held};
 use diacraft_engine::Session;
 use diacraft_testkit::package::typical_drawing;
 use serde_json::{Value, json};
 
-use crate::native_common::Dir;
 use crate::run;
+use crate::support::native_common::Dir;
 
 /// Shapes on the page: each holds fourteen formulas, so a walk of the page asks 21,000.
 const SHAPES: u32 = 1_500;
@@ -58,11 +62,42 @@ fn an_undo_and_the_edit_after_it_ask_no_formula_of_the_page_again() {
     assert!(undone <= 14 && again <= 28, "an undo asked {undone} formulas and the move after it {again} of the {FORMULAS} on the page");
 }
 
+/// The formulas of a page that read other shapes 140,000 times, as those of some seven thousand glued connectors do, are asked by the first edit alone, as those of a smaller page are.
+#[test]
+fn an_edit_of_a_page_with_the_readers_of_seven_thousand_connectors_asks_no_formula_of_the_page_again() {
+    /// Rows that each read ten cells of another shape.
+    const ROWS: u32 = 14_000;
+    let mut s = crate::blank_session();
+    for x in [2.0, 6.0] {
+        run(&mut s, "shape.drop", json!({"master": "rectangle", "page": 1, "x": x, "y": 2.0}));
+    }
+    s.edit("readers", |doc| {
+        let formula = ["Sheet.1!Width"; 10].join("+");
+        let mut shape = Shape::new(1_000);
+        let mut section = Section::new("User", None);
+        section.rows = (0..ROWS)
+            .map(|n| {
+                let mut row = Row { name: Some(Arc::from(format!("Reads{n}").as_str())), ..Row::default() };
+                row.cells.insert(CellName::new("Value"), Cell::with_formula(&formula, Held::from_number(10.0)));
+                Arc::new(row)
+            })
+            .collect();
+        Arc::make_mut(&mut shape.sheet).sections.push(Arc::new(section));
+        Arc::make_mut(doc.pages.get_mut(0).unwrap()).shapes.push(Arc::new(shape));
+        Ok(())
+    })
+    .unwrap();
+    let first = asked(&mut s, "shape.format", json!({"ids": [2], "fill": "#3366CC"}));
+    assert!(first >= u64::from(ROWS), "the first edit asks every formula of the page once: {first} of {ROWS}");
+    let second = asked(&mut s, "shape.format", json!({"ids": [2], "fill": "#CC3366"}));
+    assert!(second <= 40, "a fill of a rectangle nothing reads asked {second} formulas of the page, of which {ROWS} are another shape's");
+}
+
 /// What the index holds is counted, and goes with the drawing: a page of rectangles and the connectors glued between them (formulas that read the shape they are glued to) makes an
 /// index that the session says it holds, which no edit grows past what it holds for the same page, and a new drawing lets go of.
 #[test]
 fn the_index_of_a_page_with_connectors_is_counted_and_goes_with_the_drawing() {
-    let mut s = crate::edit_cost::big_page();
+    let mut s = crate::draw::shapes::edit_cost::big_page();
     let ids: Vec<u32> = s.document().unwrap().pages.iter().next().unwrap().shapes.iter().map(|sh| sh.id).collect();
     run(&mut s, "shape.move", json!({"ids": [ids[30]], "dx": 0.25, "dy": 0.0}));
     let held = s.calc_index_held();
@@ -103,7 +138,7 @@ fn a_set_resize_a_set_turn_and_a_group_resize_after_the_first_edit_ask_the_formu
     let turned = asked(&mut s, "shape.rotate", json!({"ids": set, "by": 30, "about": {"x": x0, "y": y0}}));
     assert!(turned <= 3 * 15, "a turn of three shapes about a point asked {turned} formulas of the {FORMULAS} on the page");
     // A group is a shape added to the page: the edit after it makes the index again whole, and the resize of the group after that asks only what it replaced.
-    let group = crate::edit::id_of(&run(&mut s, "shape.group", json!({"ids": [ids[20], ids[21]]})));
+    let group = crate::draw::shapes::edit::id_of(&run(&mut s, "shape.group", json!({"ids": [ids[20], ids[21]]})));
     asked(&mut s, "shape.move", json!({"ids": [ids[5]], "dx": 0.25, "dy": 0.0}));
     let (gx0, gy0, gx1, gy1) = joint(&s, &[group]);
     let grown = asked(&mut s, "shape.resize", json!({"id": group, "x": gx0, "y": gy0, "width": 2.0 * (gx1 - gx0), "height": gy1 - gy0}));
@@ -113,7 +148,8 @@ fn a_set_resize_a_set_turn_and_a_group_resize_after_the_first_edit_ask_the_formu
 
 /// What one drop of an organization chart's position asks of the formulas of the page, inside an edit that drops `n` of them one after another: (formulas asked, the evaluator's steps) of
 /// the `at`-th drop of each `at` of `counted`. A position is a group whose members read rows of the group's sheet (`Sheet.5!User.DiaCraftOrgPictureHidden`, `Sheet.5!Prop.Name`),
-/// the formul each drop paying for again on every shape of the page.
+/// the formulas each drop would pay for again on every shape of the page if the index did not follow the shapes added.
+#[expect(clippy::cast_precision_loss, reason = "a page of at most five hundred positions is exact in f64")]
 fn drops_in_one_edit(n: usize, counted: &[usize]) -> Vec<(u64, u64)> {
     let mut s = crate::blank_session();
     let spec = diacraft_engine::stencil::find_master("orgchart.position").unwrap();
@@ -133,10 +169,11 @@ fn drops_in_one_edit(n: usize, counted: &[usize]) -> Vec<(u64, u64)> {
     work
 }
 
-/// **A drop asks the formulas of the shapes it adds, however many the page holds.** A shape added at the end of the page used to make the session's index give up and walk every
-/// formula of the page again (the index followed a shape replaced, not a list that grew), so each drop of a position cost more than the one before, and the 2,100 drops
-/// character budget test took most of two minutes. The 500th drop of an edit asks what the 50th asks, and so does a drop that is a command of its own on a page of 500 positions and on one of 50.
+/// **A drop asks the formulas of the shapes it adds, however many the page holds.** The session's index follows a shape added at the end of the page
+/// and does not ask every formula of the page again: the 500th drop of an edit asks what the 50th asks, and so does a drop that is a command of its
+/// own on a page of 500 positions and on one of 50.
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "a page of at most five hundred positions is exact in f64")]
 fn a_drop_asks_the_formulas_of_what_it_adds_and_no_others_however_many_shapes_the_page_holds() {
     let within = drops_in_one_edit(500, &[50, 500]);
     let (fiftieth, last) = (within[0], within[1]);

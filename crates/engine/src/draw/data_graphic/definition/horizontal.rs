@@ -1,3 +1,4 @@
+//! Where an item stands across a shape: the value of each is its number.
 
 /// Where an item stands across a shape: the value of each is its number.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -67,4 +68,3 @@ impl Horizontal {
         Horizontal::ALL.into_iter().find(|h| h.word() == word)
     }
 }
-

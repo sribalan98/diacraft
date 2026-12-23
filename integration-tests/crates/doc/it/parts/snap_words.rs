@@ -1,5 +1,5 @@
-//! The Snap & Glue words of `DocumentSettings`: where real files keep the document's snap and glue settings
-//! Read and changed without touching anything else the element holds.
+//! The Snap & Glue words of `DocumentSettings`: where real files keep the document's snap and glue settings,
+//! read and changed without touching anything else the element holds.
 
 use std::sync::Arc;
 
@@ -366,6 +366,83 @@ fn no_more_angles_are_read_than_the_cap() {
     let doc = with(vec![(0, settings(&[], vec![angles(&many)]))]);
     assert_eq!(doc.snap_words().angles.len(), diacraft_doc::MAX_SNAP_ANGLES_READ);
 }
+
+/// `SnapSettings` holding its word and a comment after it.
+fn word_with_comment(name: &str, value: &str) -> RawNode {
+    let children = vec![RawNode::Text(Arc::from(value)), RawNode::Comment(Arc::from("kept"))];
     RawNode::Element(RawElement { name: Arc::from(name), attrs: RawAttrs::new(), children })
 }
 
+#[test]
+fn a_made_child_carries_the_prefix_of_its_document_settings() {
+    let prefixed = RawNode::Element(RawElement {
+        name: Arc::from("v:DocumentSettings"),
+        attrs: RawAttrs::from_pairs([("xmlns", "urn:other"), ("xmlns:v", "http://schemas.microsoft.com/office/visio/2012/main")]),
+        children: vec![text("v:SnapSettings", "3")],
+    });
+    let mut doc = with(vec![(0, prefixed)]);
+    let mut words = doc.snap_words();
+    words.glue = Some(Arc::from("9"));
+    words.angles = listed(&["30"]);
+    doc.set_snap_words(&words);
+    let settings = doc.passthrough.iter().find_map(|p| match &p.node {
+        RawNode::Element(el) if &*el.name == "v:DocumentSettings" => Some(el.clone()),
+        _ => None,
+    });
+    let Some(settings) = settings else { panic!("the prefixed settings stay") };
+    let child_names = |el: &RawElement| -> Vec<String> {
+        el.children.iter().filter_map(|c| if let RawNode::Element(e) = c { Some(e.name.to_string()) } else { None }).collect()
+    };
+    assert_eq!(child_names(&settings), ["v:GlueSettings", "v:SnapSettings", "v:SnapAngles"]);
+    let list_names = |settings: &RawElement| -> Vec<String> {
+        let list = settings.children.iter().find_map(|c| match c {
+            RawNode::Element(e) if &*e.name == "v:SnapAngles" => Some(e),
+            _ => None,
+        });
+        list.map(child_names).unwrap_or_default()
+    };
+    assert_eq!(list_names(&settings), ["v:SnapAngle"]);
+    let mut changed = doc.snap_words();
+    changed.angles = listed(&["45"]);
+    doc.set_snap_words(&changed);
+    let settings = doc.passthrough.iter().find_map(|p| match &p.node {
+        RawNode::Element(el) if &*el.name == "v:DocumentSettings" => Some(el),
+        _ => None,
+    });
+    assert_eq!(settings.map(list_names).unwrap_or_default(), ["v:SnapAngle"]);
+}
+
+#[test]
+fn a_changed_word_keeps_the_comment_its_element_holds() {
+    // The module's rule: a word that differs is replaced where it is, and nothing else in the element changes.
+    let mut doc = with(vec![(0, settings(&[], vec![word_with_comment("SnapSettings", "1")]))]);
+    let mut words = doc.snap_words();
+    words.snap = Some(Arc::from("2"));
+    doc.set_snap_words(&words);
+    assert_eq!(doc.snap_words().snap.as_deref(), Some("2"));
+    let held = doc.passthrough.iter().find_map(|p| match &p.node {
+        RawNode::Element(el) if &*el.name == "DocumentSettings" => Some(el.clone()),
+        _ => None,
+    });
+    let comment_kept = held.is_some_and(|el| {
+        el.children.iter().any(|c| matches!(c, RawNode::Element(w) if w.children.iter().any(|n| matches!(n, RawNode::Comment(t) if &**t == "kept"))))
+    });
+    assert!(comment_kept, "the comment inside SnapSettings is gone");
+}
+
+#[test]
+fn a_changed_window_flag_keeps_the_comment_its_element_holds() {
+    // `WindowFlags::written`: a flag that holds another value is changed where it is, "changing nothing else" of the part.
+    use diacraft_doc::WindowFlags;
+    let window = RawElement {
+        name: Arc::from("Window"),
+        attrs: RawAttrs::from_pairs([("ID", "0"), ("WindowType", "Drawing")]),
+        children: vec![word_with_comment("ShowGrid", "1")],
+    };
+    let root = RawElement { name: Arc::from("Windows"), attrs: RawAttrs::new(), children: vec![RawNode::Element(window)] };
+    let flags = WindowFlags { grid: Some(false), ..WindowFlags::default() };
+    let written = flags.written(&root).expect("the grid flag changes");
+    assert_eq!(WindowFlags::held_by(&written).and_then(|f| f.grid), Some(false));
+    let text = format!("{written:?}");
+    assert!(text.contains("Comment(\"kept\")"), "the comment inside ShowGrid is gone: {text}");
+}

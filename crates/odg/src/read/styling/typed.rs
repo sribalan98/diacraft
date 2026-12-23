@@ -1,22 +1,17 @@
-//! What a style's property values read as, parsed once, when the style is read.
+//! What a style's property values read as ([`Typed`]), parsed once, when the style is read.
 //!
-//! **Why.** A conversion reads a style's properties again for every run, paragraph, list item and shape-style pair that shows it. If a
-//! conversion parsed the value string each time, the work would be the string's length times the number of uses: a 5 KB file with 20,000
-//! paragraphs on one style whose `fo:margin-left` is a million characters took 20.7 s. So each
-//! value is read into a [`Typed`] when its style is read, by the parser its property needs, and every use reads the typed value, which is
-//! a few bytes whatever the string's length. The values parsed are counted ([`crate::ReadWork::value_parses`], one for each value, whatever
-//! forms it is tried as); that count is the number of values the styles hold, not the number of times they are shown.
-//!
-//! **Names.** A dash, a gradient, a marker and the styles a DiaCraft style links to are named by strings the style holds, and looking one
-//! up hashes the name. They are looked up once for each style, when the part that holds the style is read ([`super::styles::StyleSet::resolve`]),
-//! and the style keeps the index it found.
-//!
-//! The text of a value stays beside its typed reading: the keywords (`solid`, `center`, ...) are compared as they are written, which
-//! costs nothing when their length differs from the keyword's.
+//! A conversion reads a style's properties again for every run, paragraph, list item and shape-style pair that shows it, so parsing the string each
+//! time would cost its length times its uses (a million-character `fo:margin-left` on the style of 20,000 paragraphs, read 20,000 times). Each value
+//! is read into a [`Typed`] when its style is read, by the parser its property needs, and counted once ([`crate::ReadWork::value_parses`]); every use
+//! reads a few bytes. The names a style holds (a dash, a gradient, a marker, the styles a DiaCraft style links to) are looked up once for each style,
+//! when the part that holds it is read ([`super::styles::StyleSet::resolve`]), and the style keeps the index it found. The text of a value stays
+//! beside its typed reading: the keywords (`solid`, `center`, ...) are compared as written, which costs nothing when their length differs.
+mod prop;
 
-use super::Reader;
 use super::styles::P;
-use super::units::{self, Length};
+use crate::read::Reader;
+use crate::read::values::units::{self, Length};
+pub(crate) use prop::Prop;
 
 /// `fo:line-height`: a percentage, a length, `normal`, or something else.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -100,6 +95,7 @@ pub(crate) enum Typed {
 
 impl Typed {
     /// The reading of `text`, the value of `p`. Each value parsed is counted.
+    #[expect(clippy::too_many_lines, reason = "rule table: one arm or row per rule")]
     pub(crate) fn of(r: &mut Reader, p: P, text: &str) -> Typed {
         match p {
             P::StrokeWidth
@@ -227,8 +223,5 @@ impl Typed {
 }
 
 #[cfg(test)]
-mod tests {
-        for text in
-            ["", " ", "  'Free Serif'  ", "\"Free Serif\"", "' ' ", "'' a ''", "'", "\"'\"", " a b ", "'a' 'b'", "\t'x'\n", "\u{a0}'x'", "''''"]
-        {
-}
+#[path = "../../../../../unit-tests/crates/odg/src/read/styling/typed/tests.rs"]
+mod tests;

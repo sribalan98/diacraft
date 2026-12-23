@@ -2,7 +2,7 @@
 
 use diacraft_doc::Owner;
 
-use super::{drawing, drop_at, page};
+use super::super::tests::{drawing, drop_at, page};
 use crate::stencil::family_network::ldap::object_class;
 
 /// The names and the texts of the `User` rows of shape `id`, in the order its master holds them.

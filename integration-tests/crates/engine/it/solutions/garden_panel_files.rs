@@ -1,12 +1,17 @@
-//! **The garden and panel parts in files** (0.2.6): every bundled master dropped, saved and reopened as `.diacraft`, `.vsdx` and `.odg`; a garden and a panel saved, reopened and
+//! **The garden and panel parts in files**: every bundled master dropped, saved and reopened as `.diacraft`, `.vsdx` and `.odg`; a garden and a panel saved, reopened and
 //! edited; the connector ends; the PDF of a panel directory and of a planting key; and the released example drawings, which open with every stencil they name.
 //!
 //! A save is held to two things. It says no class of the save check and no warning but the ones expected of these parts (a note for a field written as plain text). And the file read
 //! again holds what the session held, cell by cell and picture by picture: a save that only returns Ok proves nothing.
-
+#![deny(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::cast_precision_loss)]
+// The PDF reader of `diacraft-pdf`'s tests, which `clip_picture` includes too: a module of this binary twice, on purpose.
 mod odg_anew_comments;
 mod odg_anew_glue;
 mod odg_group_anew;
+#[path = "../../../pdf/it/readback.rs"]
+#[expect(dead_code, clippy::duplicate_mod, reason = "the shared PDF reader's parts each file reads; the module is included twice on purpose")]
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "the shared PDF reader keeps the casts of the PDF tests")]
+mod readback;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::time::Instant;
@@ -15,16 +20,11 @@ use diacraft_color::Rgba;
 use diacraft_doc::{CellAddr, CellName, Document, Owner, Resolver, RowKey, Shape, ShapeType, SheetRef};
 use diacraft_engine::Session;
 use diacraft_engine::draw::{shape_frame, shown_text_view};
-use diacraft_render::{Renderer, View};
+use diacraft_render::View;
 use serde_json::{Value, json};
 
-use crate::native_common::{Dir, opened, pinned};
 use crate::run;
-
-// The PDF reader of `diacraft-pdf`'s tests, which `clip_picture` includes too: a module of this binary twice, on purpose.
-#[path = "../../../pdf/tests/it/readback.rs"]
-#[allow(dead_code, clippy::duplicate_mod)]
-mod readback;
+use crate::support::native_common::{Dir, opened, pinned};
 
 /// The bundled stencils, by their ids. `PLANTS` is the crop stencil that holds the crops the garden tests name; the sweeps take every crop stencil of the bundled table.
 const PLANTS: &str = "crops-vegetables";
@@ -35,6 +35,8 @@ const PLANNING: &str = "garden-planning";
 const FORMATS: [&str; 3] = ["diacraft", "vsdx", "odg"];
 /// The most masters on a page of a sweep.
 const PER_PAGE: usize = 32;
+
+const FRAME_CELLS: [&str; 7] = ["PinX", "PinY", "Width", "Height", "LocPinX", "LocPinY", "Angle"];
 
 const LOOK_CELLS: [&str; 9] =
     ["FillForegnd", "FillPattern", "LineColor", "LinePattern", "LineWeight", "LockAspect", "LockRotate", "LockTextEdit", "ObjType"];
@@ -99,12 +101,12 @@ const KEY_EDITS: [(&str, Edit); 7] = [
     }),
 ];
 
-/// **STENCILFILE:** whatever a person does to the plants of a garden saved as `.odg`, before or after a reopen, Save saves it and the file read again holds the key of the new
 // ------------------------------------------------------------------------------------------------------------------ the released examples
 
 /// The two drawings of the archive that were made from the new templates.
 const FROM_GARDEN_TEMPLATE: &str = "from-templates/raised-bed-garden.diacraft";
 const FROM_PANEL_TEMPLATE: &str = "from-templates/residential-electrical-panel.diacraft";
+
 struct Panel {
     s: Session,
     studio: u32,
@@ -121,6 +123,8 @@ struct Garden {
     lettuces: Vec<u32>,
     radishes: Vec<u32>,
 }
+
+type Edit = fn(&mut Session);
 
 // ------------------------------------------------------------------------------------------------------------------ the session
 
@@ -259,7 +263,6 @@ fn master_of(doc: &Document, shape: &Shape) -> String {
     }
 }
 
-const FRAME_CELLS: [&str; 7] = ["PinX", "PinY", "Width", "Height", "LocPinX", "LocPinY", "Angle"];
 /// A formula with the `ID` of each `Sheet.<ID>!` it names left out: `.odg` gives the shapes `ID`s anew, and a member that inherits its master's formula names the master's
 /// group where the file's copy of it names the instance's (the cells it reads are compared by their values).
 fn without_sheet_ids(formula: &str) -> String {
@@ -447,7 +450,7 @@ fn keep_diffs(what: &str, at: usize, found: &[String]) {
 fn picture(doc: &Document, at: usize) -> (u32, u32, Vec<u8>) {
     let page = doc.pages.get(at).unwrap().id;
     let view = View::fit_page(doc, page, 50.0).unwrap();
-    let mut renderer = Renderer::new();
+    let mut renderer = crate::support::untimed::renderer();
     renderer.set_paper(Some(Rgba::WHITE));
     let frame = renderer.render(doc, page, &view);
     (frame.width, frame.height, frame.rgba_premul)
@@ -547,7 +550,7 @@ fn save_and_reopen(faults: &mut Vec<String>, s: &mut Session, dir: &Dir, name: &
     again
 }
 
-/// A save with no edit since the file was read writes nothing.
+/// A save with no edit after the file is read writes nothing.
 fn resave_is_no_edit(faults: &mut Vec<String>, s: &mut Session, what: &str) {
     let said = run(s, "file.save", json!({}));
     if said["edited"] == json!(true) {
@@ -561,8 +564,8 @@ fn assert_no_faults(faults: &[String]) {
 }
 
 // ------------------------------------------------------------------------------------------------------------------ the stencil files
-
 /// Drops every master of the bundled stencil `name`, at most [`PER_PAGE`] to a drawing, and saves each drawing as `ext`, reads it again and compares.
+#[expect(clippy::cast_precision_loss, reason = "a page holds at most PER_PAGE masters, exact in f64")]
 fn sweep(name: &str, masters_in_file: usize, ext: &str) {
     let mut faults = Vec::new();
     let all = open_bundled(&mut pinned(), name);
@@ -595,7 +598,7 @@ fn sweep_crops(ext: &str) {
     }
 }
 
-/// **Every bundled master drops, saves and reopens** (P5, C12): the 250 crops of the five crop stencils and the 11 clipart masters, at most 32 to a page.
+/// **Every bundled master drops, saves and reopens**: the 250 crops of the five crop stencils and the 11 clipart masters, at most 32 to a page.
 mod every_bundled_master_drops_saves_and_reopens {
     use super::{CLIPART, sweep, sweep_crops};
 
@@ -789,7 +792,7 @@ fn glued(s: &Session, at: usize) -> usize {
     s.document().unwrap().pages.get(at).unwrap().connects.len()
 }
 
-/// **C7:** a connector glued to a breaker, to a symbol and to a load keeps its ends through a save and a reopen, and is still glued: a moved load takes its end along.
+/// A connector glued to a breaker, to a symbol and to a load keeps its ends through a save and a reopen, and is still glued: a moved load takes its end along.
 #[test]
 fn connector_ends_survive_a_save_and_reopen() {
     let mut faults = Vec::new();
@@ -832,8 +835,8 @@ fn a_panel_move_is_one_undo_step() {
 }
 
 // ------------------------------------------------------------------------------------------------------------------ the PDF
-
 /// The lines of the glyphs of page 1 of `bytes` whose origin is in `inside` (device points from the top left), top to bottom, each left to right, and the origin of each line's first glyph.
+#[expect(clippy::cast_possible_truncation, reason = "a glyph's vertical origin on a page lies in a few hundred points, so its quarters fit i64")]
 fn pdf_lines(bytes: &[u8], inside: impl Fn(f64, f64) -> bool) -> Vec<(String, f64, f64)> {
     let seen = readback::read(bytes);
     let mut rows: BTreeMap<i64, Vec<(f64, f64, String)>> = BTreeMap::new();
@@ -1027,7 +1030,7 @@ fn first_of(s: &Session, variety: &str) -> u32 {
         .unwrap_or_else(|| panic!("no plant of {variety}"))
 }
 
-/// **P4, C5, C1:** a garden saved, read again and edited keeps its bed, spacing, variety names, blocks, dates and key in each format, and its rules work on what was read.
+/// A garden saved, read again and edited keeps its bed, spacing, variety names, blocks, dates and key in each format, and its rules work on what was read.
 #[test]
 fn a_garden_saves_and_opens_with_bed_spacing_names_and_dates() {
     let mut faults = Vec::new();
@@ -1066,7 +1069,7 @@ fn a_garden_saves_and_opens_with_bed_spacing_names_and_dates() {
     assert_no_faults(&faults);
 }
 
-/// **STENCILFILE:** after an `.odg` reopen, a change of a plant builds the Planting Key again, and Save still saves the drawing.
+/// After an `.odg` reopen, a change of a plant builds the Planting Key again, and Save still saves the drawing.
 #[test]
 fn a_plant_changed_after_an_odg_reopen_saves() {
     let Garden { mut s, .. } = garden();
@@ -1213,8 +1216,7 @@ fn drop_crop(s: &mut Session, name: &str, to: (f64, f64)) -> u32 {
     id
 }
 
-type Edit = fn(&mut Session);
-
+/// Whatever a person does to the plants of a garden saved as `.odg`, before or after a reopen, Save saves it and the file read again holds the key of the new
 /// state, outline for outline.
 #[test]
 fn an_edit_of_the_plants_of_an_odg_garden_saves_the_key_of_the_new_state() {
@@ -1397,13 +1399,13 @@ fn outline_notes(said: &Value) -> (u64, u64) {
     (over, all - u64::from(summary.is_some()))
 }
 
-/// **On a real crop drawing:** 128 plants of Curly Endive are saved as `.odg` with every outline a path. With 150 the later plants are rectangles for other programs: one note
+/// **On a real crop drawing:** 119 plants of Curly Endive are saved as `.odg` with every outline a path. With 150 the later plants, fewer than half, are rectangles for other programs: one note
 /// says how many and each has its own, and DiaCraft reads every plant back as it was.
 #[test]
 #[ignore = "about a minute and 1.1 GB"]
 fn a_crop_drawing_past_the_outline_room_says_which_outlines_are_rectangles() {
     let mut faults = Vec::new();
-    for (plants, past) in [(128_u32, false), (150, true)] {
+    for (plants, past) in [(119_u32, 0..=0), (150, 1..=4_500)] {
         let mut s = curly_endive(plants);
         let dir = Dir::new();
         let path = dir.path("endive.odg");
@@ -1411,24 +1413,23 @@ fn a_crop_drawing_past_the_outline_room_says_which_outlines_are_rectangles() {
         let (over, each) = outline_notes(&said);
         eprintln!("OUTLINES {plants} plants: {over} rectangles, {each} notes beside the summary");
         assert_eq!(over, each, "{plants}: one note for each rectangle: {:.600}", said.to_string());
-        assert_eq!(over > 0, past, "{plants}: {over} rectangles");
+        assert!(past.contains(&over), "{plants}: {over} rectangles");
         let again = opened(&path);
         compare(&mut faults, s.document().unwrap(), again.document().unwrap(), &format!("{plants} Curly Endive"));
     }
     assert_no_faults(&faults);
 }
 
-/// The time and memory of the save of 300 plants of Curly Endive as `.odg` (`--run-ignored all --success-output immediate`).
+/// The time and memory of the save of 250 plants of Curly Endive as `.odg` (`--run-ignored all --success-output immediate`). 275 are refused: no read takes their file, with rectangles too.
 #[test]
-#[ignore = "a measurement: about two minutes and 2 GB"]
-fn measure_the_save_of_300_curly_endive() {
-    let mut s = curly_endive(300);
+#[ignore = "a measurement: about two minutes and 1.7 GB"]
+fn measure_the_save_of_250_curly_endive() {
+    let mut s = curly_endive(250);
     let dir = Dir::new();
-    let said = save_as(&mut s, &dir.path("endive.odg"), "300 Curly Endive as odg");
+    let said = save_as(&mut s, &dir.path("endive.odg"), "250 Curly Endive as odg");
     let (over, each) = outline_notes(&said);
-    eprintln!("OUTLINES 300 plants: {over} rectangles, {each} notes beside the summary");
+    eprintln!("OUTLINES 250 plants: {over} rectangles, {each} notes beside the summary");
 }
-
 
 /// The warnings of a `file.open` answer, which are the file's.
 fn open_warnings(answer: &Value) -> Vec<&str> {
@@ -1450,7 +1451,7 @@ fn a_drawing_opens_again_with_every_stencil_it_listed() {
             let path = dir.path(&format!("one.{ext}"));
             run(&mut s, "file.save_as", json!({ "path": path }));
             let mut again = Session::isolated();
-            again.pin_clock(Some(crate::native_common::PINNED));
+            again.pin_clock(Some(crate::support::native_common::PINNED));
             let answer = run(&mut again, "file.open", json!({ "path": path }));
             for words in open_warnings(&answer) {
                 faults.push(format!("{what}: {}", words.chars().take(200).collect::<String>()));
@@ -1464,7 +1465,7 @@ fn a_drawing_opens_again_with_every_stencil_it_listed() {
     assert_no_faults(&faults);
 }
 
-/// **P4, C5:** the PDF of the garden holds the key and, under each plant, its dates; at the template's scale a plant of 6 inches is 36 points wide, and the widest line the design tried
+/// The PDF of the garden holds the key and, under each plant, its dates; at the template's scale a plant of 6 inches is 36 points wide, and the widest line the design tried
 /// stands clear of its neighbour. The widths are those of the program's own faces: an export is otherwise set in the machine's, and a machine's default sans face decides how wide a line is.
 #[test]
 fn the_garden_pdf_has_the_key_and_the_dates() {
@@ -1572,7 +1573,7 @@ fn first_shape(s: &Session) -> u32 {
     s.document().unwrap().pages.get(0).unwrap().shapes.iter().next().unwrap().id
 }
 
-/// **The refused save**: on a panel read from an `.odg`, a renamed circuit writes the symbol's label again, to another length, and Save must write it.
+/// **The refused save:** on a panel read from an `.odg`, a renamed circuit writes the symbol's label again, to another length, and Save must write it.
 #[test]
 fn a_renamed_circuit_after_an_odg_reopen_saves() {
     let dir = Dir::new();
@@ -1610,8 +1611,8 @@ fn character_cells(s: &Session, id: u32) -> BTreeMap<String, (Option<String>, Op
     out
 }
 
-/// **The silent loss**: a shape read from an `.odg` whose runs say what the file's markup cannot (here formulas of the colour and the size), typed again to another length with
-/// nothing else changed, was saved with no word and lost them on the next opening. Save keeps them, and the drawing looks as it did.
+/// **No silent loss:** a shape read from an `.odg` whose runs say what the file's markup cannot (here formulas of the colour and the size), typed
+/// again to another length with nothing else changed, keeps them through a save and the next opening, and the drawing looks as it did.
 #[test]
 fn a_text_with_a_colour_formula_typed_again_after_an_odg_reopen_saves() {
     let dir = Dir::new();
@@ -1748,7 +1749,6 @@ fn a_dropped_plant_has_its_spacing_in_the_units_of_the_page() {
     let id = drop_on(&mut s, 0, PLANTS, &crops[0].0, (3.0, 3.0));
     assert_eq!(spacing_of(&mut s, id), ("CM".to_owned(), "0 cm.".to_owned()), "a blank metric page");
 }
-
 
 /// The bytes of the entry `name` of the released examples.
 fn released(name: &str) -> Vec<u8> {

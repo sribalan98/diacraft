@@ -1,23 +1,11 @@
 //! The lists a theme's formats are made of: the fills, lines and effects the Quick Style matrices pick from, the lines' extensions, the fonts' and
-//! the four style variants. They are plain numbers of our own choosing (`docs/provenance.md`: the themes are original), and a [`Look`] sets the
-//! few that give a theme its character: how thick its lines are, how round its corners, how deep its shadows.
+//! the four style variants (`docs/commands/themes.md`).
 //!
-//! **What an entry is for.** The matrices of a shape pick entries by number: 1 to 6 name one, and 100 to 103 go
-//! through the variant (the `lineIdx`, `fillIdx`, `effectIdx` and `fontIdx` of the first to fourth `vt:varStyle`). The Theme style this crate
-//! makes (`style.rs`) holds 100 in all four matrices, so a shape's look is its variant's first style, and a variant is one click.
-//!
-//! * **Fills**: 1 a plain colour, 2 a pale tint of it (the first style of the first variant: dark text stays readable), 3 a light-to-colour
-//!   gradient, 4 a colour-to-dark gradient, 5 a dark shade, 6 white.
-//! * **Lines**: 1 to 3 three weights in a darker shade of the colour, 4 dashed, 5 hairline, 6 none. **The variants use only 1 to 3**, because a
-//!   connector's list holds three entries and an entry past a list reads the no-theme table,
-//!   which would paint a connector in a colour that is none of the theme's.
-//! * **Effects**: 1 and 2 none, 3 to 5 a soft, a deep and a tight shadow, 6 none. A look with no shadows has none.
-//! * **Fonts**: 1 and 2 the colour the shape's font colour picks, 3 the theme's first dark colour (`dk1`), 4 to 6 white (`lt1`), 6 bold.
-//!
-//! **Words read on their fill.** A shape's fill and font colour cells usually pick one colour (the masters of a stencil hold one number in all
-//! of them, M13), so a style whose fill is that colour, plain or as a gradient that reaches it, cannot take font 1 or
-//! 2: the words would be drawn in the fill's own colour. Such a style takes font 3, the dark colour, as the pale and white
-//! fills keep the shape's colour for their words and the dark ones white.
+//! They are plain numbers of our own choosing (`docs/provenance.md`: the themes are original), and a [`Look`] sets the few that give a theme its
+//! character: how thick its lines are, how round its corners, how deep its shadows. The matrices of a shape pick entries by number:
+//! 1 to 6 name one, and 100 to 103 go through the variant (the `lineIdx`, `fillIdx`, `effectIdx` and `fontIdx` of
+//! the first to fourth `vt:varStyle`). The Theme style this crate makes (`style.rs`) holds 100 in all four matrices, so a shape's look is its
+//! variant's first style, and a variant is one click.
 
 use diacraft_color::{ColorTransform, Rgba, SchemeSlot};
 use diacraft_doc::{
@@ -60,7 +48,8 @@ fn gradient(from: ThemeColour, to: ThemeColour, degrees: f64) -> FillEntry {
     gradient_of(vec![ThemeStop { pos: 0.0, colour: from }, ThemeStop { pos: 1.0, colour: to }], GradientKind::Linear { degrees })
 }
 
-/// The six fills of the effect scheme.
+/// The six fills of the effect scheme: 1 a plain colour, 2 a pale tint of it (the first style of the first variant: dark text stays readable), 3 a
+/// light-to-colour gradient, 4 a colour-to-dark gradient, 5 a dark shade, 6 white.
 fn fills(look: &Look) -> Vec<FillEntry> {
     let (light, dark, degrees) = look.gradient;
     vec![
@@ -78,7 +67,8 @@ pub(super) fn line(width: i64, cap: &str, dash: &str, fill: FillEntry) -> LineEn
     LineEntry { width_emu: Some(width), cap: Some(cap.to_owned()), compound: Some("sng".to_owned()), dash: Some(dash.to_owned()), fill: Some(fill) }
 }
 
-/// The six lines of the effect scheme: a darker shade of the colour, which the first of a variant's styles pairs with a pale tint.
+/// The six lines of the effect scheme, in a darker shade of the colour, which the first of a variant's styles pairs with a pale tint: 1 to 3 three
+/// weights, 4 dashed, 5 hairline, 6 none.
 fn lines(look: &Look) -> Vec<LineEntry> {
     let w = look.widths;
     let edge = || solid(vec![ColorTransform::Shade(75_000)]);
@@ -110,7 +100,7 @@ fn shadow(blur: i64, dist: i64, alpha: i32) -> EffectEntry {
     }
 }
 
-/// The six effects of the effect scheme.
+/// The six effects of the effect scheme: 1 and 2 none, 3 to 5 a soft, a deep and a tight shadow, 6 none. A look with no shadows has none.
 fn effects(look: &Look) -> Vec<EffectEntry> {
     let pick = |i: usize| look.shadows.get(i).copied().flatten().map_or_else(EffectEntry::default, |(blur, dist, alpha)| shadow(blur, dist, alpha));
     vec![EffectEntry::default(), EffectEntry::default(), pick(0), pick(1), pick(2), EffectEntry::default()]
@@ -149,7 +139,8 @@ fn font(style: u32, colour: ThemeColour) -> Option<FontProps> {
     Some(FontProps { style: Some(style), colour: Some(colour) })
 }
 
-/// The six font styles of the effect scheme and the three of the connector scheme.
+/// The six font styles of the effect scheme and the three of the connector scheme. A shape's are 1 and 2 the colour its font colour cell picks, 3 the
+/// theme's first dark colour (`dk1`), 4 to 6 white (`lt1`), 6 bold.
 pub(super) fn fonts() -> (Vec<Option<FontProps>>, Vec<Option<FontProps>>) {
     let own = || ph(vec![]);
     let dark = || slot(SchemeSlot::Dk1, vec![]);
@@ -162,7 +153,11 @@ fn var_style(fill: u32, line: u32, effect: u32, font: u32) -> VarStyle {
     VarStyle { fill_idx: Some(fill), line_idx: Some(line), effect_idx: Some(effect), font_idx: Some(font) }
 }
 
-/// The four style variants, each four styles (the matrices 100 to 103), and the embellishment of each. Lines 1 to 3 only (the module documentation).
+/// The four style variants, each four styles (the matrices 100 to 103), and the embellishment of each. **Lines 1 to 3 only**: a connector's list
+/// holds three entries, and an entry past a list reads the no-theme table, which would paint
+/// a connector in a colour that is none of the theme's. **Words read on their fill**: a shape's fill and font colour cells usually pick one colour
+/// (M13), so a style whose fill is that colour, plain or a gradient that reaches it, takes font 3, the dark colour; the
+/// pale and white fills keep the shape's colour for their words, and the dark ones white.
 pub(super) fn style_variants() -> Vec<Option<StyleVariant>> {
     let variant = |embellishment: u32, styles: [VarStyle; 4]| Some(StyleVariant { embellishment: Some(embellishment), styles: styles.to_vec() });
     vec![
@@ -178,6 +173,7 @@ pub(super) fn style_variants() -> Vec<Option<StyleVariant>> {
 }
 
 /// A colour mixed with another, `share` (0 to 1) of the way from `a` to `b`, in sRGB: the colours of the single-hue variant.
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "the channel is clamped to 0 to 255")]
 fn mix(a: Rgba, b: Rgba, share: f64) -> Rgba {
     let channel = |x: u8, y: u8| (f64::from(x) + (f64::from(y) - f64::from(x)) * share).round().clamp(0.0, 255.0) as u8;
     Rgba::rgb(channel(a.r, b.r), channel(a.g, b.g), channel(a.b, b.b))

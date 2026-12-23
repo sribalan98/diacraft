@@ -1,5 +1,12 @@
+//! One shown `Geometry` section of an operand, in the container's coordinates.
+
+use diacraft_geom::GeomRow;
+use diacraft_geom::SectionFlags;
+use kurbo::BezPath;
+
 /// One shown `Geometry` section of an operand, in the container's coordinates.
 #[derive(Debug)]
+pub(in crate::draw::shapeops) struct Sect {
     pub ix: Option<u32>,
     pub flags: SectionFlags,
     pub no_snap: bool,
@@ -21,3 +28,7 @@
 impl Sect {
     /// Whether the section has a fill area: it takes the fill (`NoFill` 0) and its ring may cover an area. An open path along one line with `NoFill` 0 takes the fill and has
     /// none, so it is an open section, which Subtract keeps.
+    pub(in crate::draw::shapeops) fn takes_fill(&self) -> bool {
+        !self.flags.no_fill && self.covers
+    }
+}

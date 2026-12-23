@@ -61,7 +61,7 @@ fn the_info_page_edits_the_summary_fields_in_place() {
     }
     let steps = undo_steps(&w);
     crate::support::press(&mut w, "doc-properties.author");
-    crate::editing::type_text(&mut w, "A. Author");
+    crate::edit::text::editing::type_text(&mut w, "A. Author");
     assert_eq!((creator(&w), undo_steps(&w)), (None, steps), "typing sends nothing");
     crate::support::press(&mut w, "doc-properties.company");
     assert_eq!(creator(&w).as_deref(), Some("A. Author"), "leaving the box sends it");
@@ -71,7 +71,7 @@ fn the_info_page_edits_the_summary_fields_in_place() {
     assert_eq!(creator(&w), None);
     // Escape in a box puts the drawing's text back and leaves the File view where it is.
     crate::support::press(&mut w, "doc-properties.author");
-    crate::editing::type_text(&mut w, "Nobody");
+    crate::edit::text::editing::type_text(&mut w, "Nobody");
     press_escape(&mut w);
     assert_eq!(w.state().window_state()["backstage"], "Info", "the File view stays");
     crate::support::press(&mut w, "doc-properties.company");
@@ -93,7 +93,7 @@ fn the_info_page_sends_a_box_that_is_being_typed_in_when_the_view_goes() {
     let mut w = drawing_window([1280.0, 800.0]);
     run_command(&mut w, "window.backstage", json!({"page":"Info"}));
     crate::support::press(&mut w, "doc-properties.author");
-    crate::editing::type_text(&mut w, "A. Author");
+    crate::edit::text::editing::type_text(&mut w, "A. Author");
     crate::support::press(&mut w, "backstage.Home");
     assert_eq!(w.state().window_state()["backstage"], "Home");
     assert_eq!(creator(&w).as_deref(), Some("A. Author"));
@@ -116,7 +116,7 @@ fn the_custom_properties_dialog_applies_only_when_it_accepts() {
     assert_eq!(w.state().window_state()["backstage"], "Info", "and not the File view");
     crate::support::press(&mut w, "doc-properties.custom");
     crate::support::press(&mut w, "doc-properties.add");
-    crate::editing::type_text(&mut w, "Project");
+    crate::edit::text::editing::type_text(&mut w, "Project");
     crate::support::press(&mut w, "doc-properties.ok");
     assert_eq!(custom(&w), 1);
     assert_eq!(undo_steps(&w), steps + 1);
@@ -149,7 +149,7 @@ fn custom_property_rows_added_and_removed_do_not_use_up_the_limit() {
     }
     assert!(w.state().element("doc-properties.add").is_some(), "no row is left, so one may be added");
     crate::support::press(&mut w, "doc-properties.add");
-    crate::editing::type_text(&mut w, "Project");
+    crate::edit::text::editing::type_text(&mut w, "Project");
     crate::support::press(&mut w, "doc-properties.ok");
     let names = |w: &Window| {
         w.state().session().document().map_or_else(Vec::new, |doc| doc.props.custom.iter().map(|p| p.name.to_string()).collect::<Vec<_>>())
@@ -168,7 +168,7 @@ fn a_custom_property_the_drawing_has_is_removed_when_a_row_is_added_after_it() {
     remove_the_row(&mut w);
     crate::support::press(&mut w, "doc-properties.add");
     assert!(w.query_by_label("Remove").is_some(), "the row that was added is drawn");
-    crate::editing::type_text(&mut w, "New");
+    crate::edit::text::editing::type_text(&mut w, "New");
     crate::support::press(&mut w, "doc-properties.ok");
     let names: Vec<String> =
         w.state().session().document().map_or_else(Vec::new, |doc| doc.props.custom.iter().map(|p| p.name.to_string()).collect());
@@ -238,13 +238,13 @@ fn a_ctrl_drag_let_go_on_a_page_tab_copies_the_shape_to_that_page_and_selects_th
     let (mut window, from, tab) = two_pages_and_a_rectangle();
     let original = shapes_on(&window, 1);
     move_to(&mut window, from);
-    crate::editing::hold(&mut window, Modifiers::COMMAND);
+    crate::edit::text::editing::hold(&mut window, Modifiers::COMMAND);
     crate::support::button(&mut window, from, true);
     move_to(&mut window, from + vec2(0.0, 20.0));
     move_to(&mut window, tab);
     // Let go at once: the page shows after a rest, but a drop needs none.
     crate::support::button(&mut window, tab, false);
-    crate::editing::hold(&mut window, Modifiers::NONE);
+    crate::edit::text::editing::hold(&mut window, Modifiers::NONE);
     window.rest();
     assert_eq!(window.state().window_state()["page"], 2, "the page the copy went to is shown");
     assert_eq!(shapes_on(&window, 1), original, "the original stays");
@@ -322,7 +322,7 @@ fn a_drag_that_leaves_a_tab_and_is_let_go_over_the_drawing_in_one_frame_is_a_mov
 #[ignore = "writes pictures of a drag resting on a page tab to TRANSFER_SHOTS"]
 fn a_look_at_a_drag_resting_on_a_page_tab() {
     let dir = std::path::PathBuf::from(std::env::var_os("TRANSFER_SHOTS").expect("TRANSFER_SHOTS names the folder to write to"));
-    let textures = crate::stencils::Textures::default();
+    let textures = crate::stencils::stencils::Textures::default();
     let session = diacraft_testkit::fixtures::landscape_session();
     let app = diacraft_ui_egui::DiacraftApp::new(session, None).with_inline_pictures(diacraft_ui_egui::render_worker::bundled_drawer());
     let mut window = crate::support::fast_window_with(app, [1280.0, 720.0], textures.clone());
@@ -337,13 +337,13 @@ fn a_look_at_a_drag_resting_on_a_page_tab() {
     crate::support::button(&mut window, from, true);
     move_to(&mut window, from + vec2(0.0, 20.0));
     move_to(&mut window, tab);
-    crate::stencils::save_png(&dir.join("1-over-the-tab.png"), crate::stencils::paint(&window, &textures));
+    crate::stencils::stencils::save_png(&dir.join("1-over-the-tab.png"), crate::stencils::stencils::paint(&window, &textures));
     window.advance(std::time::Duration::from_secs(1));
     window.step();
-    crate::stencils::save_png(&dir.join("2-the-page-shows.png"), crate::stencils::paint(&window, &textures));
+    crate::stencils::stencils::save_png(&dir.join("2-the-page-shows.png"), crate::stencils::stencils::paint(&window, &textures));
     crate::support::button(&mut window, tab, false);
     window.rest();
-    crate::stencils::save_png(&dir.join("3-moved.png"), crate::stencils::paint(&window, &textures));
+    crate::stencils::stencils::save_png(&dir.join("3-moved.png"), crate::stencils::stencils::paint(&window, &textures));
 }
 
 /// With two pages the row holds two tabs, then All, then the add button, left to right.
@@ -633,4 +633,34 @@ fn right_click_on(window: &mut Window, name: &str) {
     }
     window.step();
     window.step();
+}
+
+/// The Info page shows the drawing that is open. A file opened while the File view is closed (Ctrl+O, a drop, a program) is read into a session of its own, which counts
+/// its drawings and revisions from its own start: the fields are read from that file, and not kept from the drawing the page showed last.
+#[test]
+fn the_info_page_shows_a_file_opened_while_the_file_view_was_closed() {
+    use diacraft_engine::Session;
+    let dir = crate::support::TempDir::new("info-after-open");
+    let saved = |name: &str, title: &str| {
+        let path = dir.file(name);
+        let mut s = Session::new();
+        s.execute("file.new", &json!({})).unwrap();
+        s.execute("document.set_properties", &json!({"title": title})).unwrap();
+        s.execute("file.save_as", &json!({"path": path.to_str().unwrap()})).unwrap();
+        path
+    };
+    let (alpha, beta) = (saved("alpha.diacraft", "Alpha"), saved("beta.diacraft", "Beta"));
+    let mut w = drawing_window([1280.0, 800.0]);
+    let title = |w: &Window| w.get_by_role_and_label(egui::accesskit::Role::TextInput, "Title").value();
+    let ctx = w.ctx.clone();
+    w.state_mut().open_path(&ctx, alpha);
+    w.rest();
+    run_command(&mut w, "window.backstage", json!({"page": "Info"}));
+    assert_eq!(title(&w).as_deref(), Some("Alpha"));
+    run_command(&mut w, "window.backstage", json!({"page": "close"}));
+    w.state_mut().open_path(&ctx, beta);
+    w.rest();
+    assert_eq!(w.state().session().document().map(|d| d.title.to_string()).as_deref(), Some("Beta"), "beta was opened");
+    run_command(&mut w, "window.backstage", json!({"page": "Info"}));
+    assert_eq!(title(&w).as_deref(), Some("Beta"), "the Info page shows the drawing that is open");
 }

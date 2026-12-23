@@ -54,6 +54,7 @@ fn the_same_stream_makes_the_same_mutant_and_a_class_the_seed_cannot_have_is_not
     assert_eq!(one(4), one(4));
     assert_ne!(one(4), one(5));
     let flat = Seed { archive: None, profile: Profile::default(), ..seed.clone() };
+    for class in [Class::Duplicate, Class::Remove, Class::Reorder, Class::Rename, Class::Bomb, Class::Lie, Class::Formula, Class::Loop, Class::Chain]
     {
         assert!(!class.applies(&flat), "{}", class.name());
     }

@@ -1,10 +1,25 @@
+//! The text of the editor laid out, the drawing it belongs to, and where it stands.
+
+use std::sync::Arc;
+
+use diacraft_engine::doc::Document;
+use diacraft_render::ShapeText;
+use egui::{Rect, vec2};
+use kurbo::{Affine, Point, Rect as PaperRect};
+
+use crate::edit::Cx;
+
 /// The text of the editor laid out, the drawing it belongs to, and where it stands.
 #[derive(Clone)]
+pub(in crate::edit) struct Placed {
     pub doc: Arc<Document>,
     pub text: ShapeText,
     /// Takes the block's frame to the page's paper inches, upright: the shape's own transform, or the block upright about its middle when that is turned.
     pub upright: Affine,
     /// The current block and lines in the block's own frame.
+    pub(super) extent: PaperRect,
+    /// The ink and block already in the page picture, before this edit, in paper inches.
+    pub(super) original: Option<PaperRect>,
     /// The shape of `doc` that holds the text: the one edited, or the one a new box will be.
     pub shape: u32,
 }
@@ -19,8 +34,8 @@ impl Placed {
     }
 
     /// Redrawing the page here removes the old label even when the upright editor has moved or shrunk.
+    pub(super) fn covered(&self) -> PaperRect {
         let edit = self.upright.transform_rect_bbox(self.extent);
         self.original.map_or(edit, |original| original.union(edit))
     }
 }
-

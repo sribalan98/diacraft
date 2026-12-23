@@ -25,10 +25,10 @@ diacraft-scenejson = { path = "../../scenejson" }
 serde_json = "1"
 
 # A workspace of its own: cargo-fuzz needs nightly and sanitizer flags, so this crate stays out of DiaCraft's workspace and its lockfile
-# (`xtask/src/stats.rs` skips a nested `fuzz` folder).
+# (`xtask/src/code/stats.rs` skips a nested `fuzz` folder).
 [workspace]
 
-# The input and the properties of the target, which the engine's tests include (`crates/engine/tests/it/external_fuzzed.rs` includes `src/lib.rs`).
+# The input and the properties of the target, which the engine's tests include (`integration-tests/crates/engine/it/io/clipboard/external_fuzzed.rs` includes `src/lib.rs`).
 [lib]
 test = false
 doc = false
@@ -105,7 +105,7 @@ bench = false
 # reach a workspace of its own. These lines are the root's (its comments say why each is there) and move with them; the font line is the one
 # independent workspaces repeat for diacraft-fonts, as the calc and odg fuzz crates do.
 [patch.crates-io]
-epaint_default_fonts = { git = "https://github.com/intergrado/egui.git", rev = "f363305334d54b39a8064fe6b80d7e4d08be7e67" }
-krilla = { git = "https://github.com/intergrado/craft-libs", rev = "55da26f9baf1d2dc484b9a705cf8be8053d91e8c" }
-subsetter = { git = "https://github.com/intergrado/craft-libs", rev = "55da26f9baf1d2dc484b9a705cf8be8053d91e8c" }
-linesweeper = { git = "https://github.com/intergrado/craft-libs", rev = "8ab0fbcb7efb88e4e4be9cff4114e87a1b2a2988" }
+epaint_default_fonts = { git = "https://github.com/intergrado/egui.git", rev = "c8792b019599fab7f71b9831e0cdbe869e3b9fae" }
+krilla = { git = "https://github.com/intergrado/craft-libs", rev = "6d8492b77ff9deb14d97cdd7c436858c8926e975" }
+subsetter = { git = "https://github.com/intergrado/craft-libs", rev = "6d8492b77ff9deb14d97cdd7c436858c8926e975" }
+linesweeper = { git = "https://github.com/intergrado/craft-libs", rev = "dfbd5e87dc3e2e1e3ccd87ead9a589ddd79fd9de" }

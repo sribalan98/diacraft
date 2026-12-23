@@ -8,11 +8,12 @@ use std::sync::Arc;
 
 use diacraft_engine::Session;
 use diacraft_testkit::package::{MasterSpec, VsdxBuilder, shape};
+use diacraft_testkit_base::base64::base64;
 use diacraft_ui_egui::FilePicker;
 use egui::Key;
 use serde_json::json;
 
-use crate::editing::{drag_tile_to, edit_window_with, key, shape_ids};
+use crate::edit::text::editing::{drag_tile_to, edit_window_with, key, shape_ids};
 use crate::support::{Rest, TempDir, Window, click, elements_named, run_command};
 
 /// The content type of a stencil.
@@ -52,23 +53,6 @@ fn triangle_cells(w: f64, h: f64) -> String {
         px = w / 2.0,
         py = h / 2.0
     )
-}
-
-/// Base64 text, as a file keeps an icon.
-fn base64(bytes: &[u8]) -> String {
-    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut out = String::new();
-    for chunk in bytes.chunks(3) {
-        let n = chunk.iter().enumerate().fold(0_u32, |n, (i, b)| n | (u32::from(*b) << (16 - 8 * i)));
-        for i in 0..4 {
-            if i <= chunk.len() {
-                out.push(char::from(ALPHABET[((n >> (18 - 6 * i)) & 63) as usize]));
-            } else {
-                out.push('=');
-            }
-        }
-    }
-    out
 }
 
 /// A 2 by 2 icon of 32-bit pixels, in an ICO file: four solid colours.
@@ -330,13 +314,13 @@ fn a_tile_of_a_stencil_file_drops_its_shape_and_the_drop_is_one_undo_step() {
     assert_eq!(w.state().selection(), ids.as_slice(), "and selected");
     let doc = w.state().session().document().unwrap();
     assert_eq!(doc.masters.iter().filter_map(|m| m.name.as_deref()).collect::<Vec<_>>(), ["Box"], "the drawing took the master with it");
-    let (x, y, width, height) = crate::editing::frame_of(&w, ids[0]);
+    let (x, y, width, height) = crate::edit::text::editing::frame_of(&w, ids[0]);
     assert!((width - 2.0).abs() < 1e-9 && (height - 1.0).abs() < 1e-9, "the master's size: {width} by {height}");
     assert!((x + width / 2.0 - 4.0).abs() < 1e-6 && (y + height / 2.0 - 4.0).abs() < 1e-6, "centred where it was dropped");
     // A click on a tile selects its master, and Ctrl+Enter drops it too.
     hit(&mut w, "shapes.tile.Triangle");
     assert_eq!(shape_ids(&w).len(), 1, "a click places nothing");
-    key(&mut w, Key::Enter, crate::saving::ctrl());
+    key(&mut w, Key::Enter, crate::files::saving::ctrl());
     assert_eq!(shape_ids(&w).len(), 2);
     run_command(&mut w, "edit.undo", json!({}));
     run_command(&mut w, "edit.undo", json!({}));
@@ -491,11 +475,11 @@ fn the_stencils_are_kept_when_a_drawing_is_read_from_a_file() {
     // Show the first of the two, then lose the second's file.
     click_title(&mut w, "Mine");
     std::fs::remove_file(&other).unwrap();
-    key(&mut w, Key::F12, crate::saving::ctrl());
+    key(&mut w, Key::F12, crate::files::saving::ctrl());
     w.rest();
     assert_eq!(w.state().window_title(), "plan.vsdx - DiaCraft", "the drawing was read");
     assert_eq!(opened_ids(&w), ["file-1"], "the stencil whose file is still there was opened again");
-    // A stencil that does not open again is said, in words and by name, and not left out without a word (one near the budget dropped out unseen).
+    // A stencil that does not open again is said, in words and by name, and not left out without a word.
     let notice = w.state().notice().unwrap_or("no notice").to_owned();
     assert!(notice.contains("Other.vssx") && notice.contains("was not found") && notice.contains("not opened again"), "{notice}");
     assert!(!notice.contains("Mine.vssx") && !notice.contains("keep-stencils"), "only the one that was left out, and no folder: {notice}");
@@ -507,10 +491,9 @@ fn the_stencils_are_kept_when_a_drawing_is_read_from_a_file() {
     assert_eq!(w.state().ui_panics(), 0);
 }
 
-/// **A stencil opened through a link to its folder is kept as well**. The window kept the name of the file it was given and the engine the name
-/// the link leads to, and after a drawing was read the window looked for the one under the other's name and did not find it: the stencil's tiles were
-/// boxes, and at the next read it was not opened again. On macOS every temporary folder is under such a link (`/var` is `/private/var`), so the two
-/// tests above failed there.
+/// **A stencil opened through a link to its folder is kept as well**. The window is given one name of the file and the engine takes the name the link leads to: after a
+/// drawing is read the window still finds the stencil, draws its tiles and opens it again at the next read. On macOS every temporary folder is under such a link
+/// (`/var` is `/private/var`).
 #[cfg(unix)]
 #[test]
 fn a_stencil_opened_through_a_link_to_its_folder_is_kept_when_a_drawing_is_read() {
@@ -532,7 +515,7 @@ fn a_stencil_opened_through_a_link_to_its_folder_is_kept_when_a_drawing_is_read(
     assert_eq!(opened_ids(&w), ["file-1"]);
     click_title(&mut w, "Mine");
     for read in 1..=2 {
-        key(&mut w, Key::F12, crate::saving::ctrl());
+        key(&mut w, Key::F12, crate::files::saving::ctrl());
         w.rest();
         assert_eq!(w.state().window_title(), "plan.vsdx - DiaCraft", "read {read}: the drawing was read");
         assert_eq!(opened_ids(&w), ["file-1"], "read {read}: the stencil was opened again");
@@ -602,7 +585,7 @@ fn scratch_child(mode: &str) -> String {
     std::fs::write(&path, if mode == "past" { many_masters(6_000) } else { stencil_bytes() }).unwrap();
     let exe = std::env::current_exe().unwrap();
     let out = std::process::Command::new(exe)
-        .args(["--exact", "stencil_files::a_stencil_asked_for_while_a_file_is_read_child", "--ignored", "--nocapture", "--test-threads=1"])
+        .args(["--exact", "stencils::stencil_files::a_stencil_asked_for_while_a_file_is_read_child", "--ignored", "--nocapture", "--test-threads=1"])
         .env(SCRATCH_CHILD, &path)
         .env(SCRATCH_MODE, mode)
         .output()
@@ -612,7 +595,7 @@ fn scratch_child(mode: &str) -> String {
     stdout
 }
 
-/// **The tiles of a stencil file are drawn from the model the window holds, whatever room a read leaves** (before it): the session that draws them takes
+/// **The tiles of a stencil file are drawn from the model the window holds, whatever room a read leaves**: the session that draws them takes
 /// the window's model, so the file is not read again, and a read that holds the budget with the room a stencil may read taken beside it refuses nothing. The tile was a box for the frame
 /// and was drawn when the read had ended, when a second read of the file was refused.
 #[test]
@@ -624,8 +607,8 @@ fn the_tiles_of_a_stencil_are_drawn_while_the_room_for_a_read_is_taken() {
 }
 
 /// **A stencil past the room it is given beside a read that runs is drawn from the window's model, and its file is not parsed again**: a session
-/// of its own was made once and not in every frame, and what it holds is the model of the 6,000 masters the window read when the file was opened. Before, `stencil.open` parsed the file
-/// on the window's thread until the room refused it, three frames in 4.7 seconds with a stencil of 5,000 masters, with Cancel and Escape not heard until the read ended.
+/// of its own was made once and not in every frame, and what it holds is the model of the 6,000 masters the window read when the file was opened. A parse on the window's thread would hold
+/// the frames, with Cancel and Escape unheard, until the room refused it.
 #[test]
 fn a_stencil_past_the_room_beside_a_read_is_drawn_for_its_tiles_from_the_window_model_and_read_no_more() {
     let stdout = scratch_child("past");

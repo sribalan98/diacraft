@@ -9,11 +9,11 @@ use diacraft_doc::Document;
 use diacraft_odg::{Limits, WriteWork, read};
 use proptest::prelude::*;
 
-use crate::drawing::Drawing;
-use crate::flat_write::small_png;
-use crate::write_core::{custom, open_bytes};
-use crate::write_new::push_shape;
-use crate::write_picture::{PNG_HEAD, entry_names, manifest_rows, named, noise, picture, pictures_of, save, shown, three};
+use crate::package::flat_write::small_png;
+use crate::support::drawing::Drawing;
+use crate::write::package::write_picture::{PNG_HEAD, entry_names, manifest_rows, named, noise, picture, pictures_of, save, shown, three};
+use crate::write::plan::write_core::{custom, open_bytes};
+use crate::write::shapes::write_new::push_shape;
 
 /// The counts of a save that a picture's cost shows in: the looks in the sets of names, the bytes looked at and copied, the attributes written and the shapes compared.
 fn counts(work: &WriteWork) -> [u64; 5] {
@@ -123,7 +123,7 @@ fn a_package_that_holds_ten_thousand_pictures_costs_the_entries_it_holds_once_ov
     assert!(entries > 10_000);
 }
 
-/// A picture of a kind and size chosen by a seed: a signature of one of the five types, or none that the reader draws, and a tail of bytes.
+/// A picture of a kind and size chosen by a seed: a signature of one of the types a picture is written in, or of none, and a tail of bytes.
 fn seeded(kind: u8, len: u8, seed: u8) -> Vec<u8> {
     let head: Vec<u8> = match kind % 8 {
         0 => PNG_HEAD.to_vec(),
@@ -147,7 +147,7 @@ fn seeded(kind: u8, len: u8, seed: u8) -> Vec<u8> {
 proptest! {
     #![proptest_config(ProptestConfig { cases: 300, failure_persistence: None, ..ProptestConfig::default() })]
 
-    /// Random sets of pictures: when every picture is one the reader draws, the save writes one entry for each distinct bytes, each frame reads back as its picture, a second
+    /// Random sets of pictures: when every picture is of a type that is written, the save writes one entry for each distinct bytes, each frame reads back as its picture, a second
     /// save through the new index is no edit, and the file opened again and edited elsewhere keeps every entry; when one is not, the whole save is refused in words.
     #[test]
     fn random_sets_of_pictures_are_written_read_back_and_saved_again(shapes in proptest::collection::vec((any::<u8>(), 0u8..48, any::<u8>(), any::<bool>()), 1..12)) {
@@ -162,11 +162,13 @@ proptest! {
         }
         // The oracle is the signatures, written here and not taken from the writer.
         let drawn = |b: &Vec<u8>| {
-            matches!(b.as_slice(), [0x89, b'P', b'N', b'G', ..] | [0xFF, 0xD8, ..] | [b'G', b'I', b'F', b'8', ..] | [b'B', b'M', ..]) || b.get(40..44) == Some(&b" EMF"[..])
+            matches!(b.as_slice(), [0x89, b'P', b'N', b'G', ..] | [0xFF, 0xD8, ..] | [b'G', b'I', b'F', b'8', ..] | [b'B', b'M', ..])
+                || b.get(40..44) == Some(&b" EMF"[..])
+                || matches!(b.as_slice(), [0xD7, 0xCD, 0xC6, 0x9A, ..] | [1 | 2, 0, 9, 0, ..])
         };
         let result = save(&o.doc, &o.bytes, &o.index);
         if !bytes.iter().all(drawn) {
-            let e = result.expect_err("a picture the reader does not draw refuses the save");
+            let e = result.expect_err("a picture of no type that is written refuses the save");
             prop_assert_eq!(e.class(), "write_unsupported");
             return Ok(());
         }
@@ -186,7 +188,7 @@ proptest! {
         // The file opened again, a shape moved: every entry is still there and read as before.
         let mut o2 = open_bytes(saved.bytes.clone());
         let s1 = named(&o2.doc, "s1").id;
-        crate::write_core::move_by(&mut o2.doc, 0, s1, 1.0, 0.0);
+        crate::write::plan::write_core::move_by(&mut o2.doc, 0, s1, 1.0, 0.0);
         let third = save(&o2.doc, &o2.bytes, &o2.index).unwrap();
         prop_assert_eq!(pictures_of(&third.bytes), pictures_of(&saved.bytes));
     }

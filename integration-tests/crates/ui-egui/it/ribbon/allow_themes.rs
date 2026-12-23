@@ -9,7 +9,7 @@ use egui::accesskit::Toggled;
 use egui_kittest::kittest::{NodeT, Queryable};
 use serde_json::{Value, json};
 
-use crate::editing::edit_window;
+use crate::edit::text::editing::edit_window;
 use crate::support::{Rest, Window, click, run_command};
 
 const LOCKS: [&str; 6] = ["LockThemeColors", "LockThemeEffects", "LockThemeConnectors", "LockThemeFonts", "LockThemeIndex", "LockVariation"];
@@ -249,7 +249,7 @@ fn the_window_command_of_remove_theme_waits_for_a_themed_shape() {
 #[test]
 #[ignore = "writes pictures of the Quick Styles menu to ALLOW_THEMES_DUMP, for a person to look at"]
 fn a_look_at_allow_themes() {
-    use crate::stencils::{Textures, paint, save_png};
+    use crate::stencils::stencils::{Textures, paint, save_png};
     let dir = std::path::PathBuf::from(std::env::var_os("ALLOW_THEMES_DUMP").expect("ALLOW_THEMES_DUMP names the folder to write to"));
     for (theme, width) in [("light", 1280.0_f32), ("dark", 1280.0)] {
         let textures = Textures::default();

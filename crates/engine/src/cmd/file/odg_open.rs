@@ -1,3 +1,17 @@
+//! Opening an `.odg` or `.otg` file and the words that explain a refusal to open one.
+
+use std::path::Path;
+
+use diacraft_vsdx::{LimitKind, VsdxError};
+
+use super::{Alone, Loaded, odg_variant_of_extension, problem_beside, refused_beside};
+use crate::HeldMemory;
+use crate::Session;
+use crate::error::{OpenProblem, Result, cannot_open, shown};
+use crate::memory::Reservation;
+
+/// A flat drawing template is not opened (a template is the package `.otg`: a flat one has no reader's route of its own yet), in words that name no part of the file.
+pub(super) fn refuse_a_flat_template(cmd: &str, bytes: &[u8]) -> Result<()> {
     if diacraft_odg::Form::of(bytes) == diacraft_odg::Form::Flat && diacraft_odg::sniff(bytes) == Some(diacraft_odg::Variant::Template) {
         return Err(cannot_open(
             cmd,
@@ -10,6 +24,7 @@
 
 /// What a person is told when a file's name says one OpenDocument type and the package is the other (`.odg` for a template, `.otg` for a drawing): the package's own type decides, as for a VSDX
 /// file, and the name is only noted. A name that says neither (`.fodg`, none) is told nothing: the bytes decide.
+pub(super) fn odg_extension_note(path: &str, variant: diacraft_odg::Variant) -> Option<String> {
     let named = odg_variant_of_extension(Path::new(path).extension()?.to_str()?)?;
     let is = |kind: diacraft_odg::Variant| match kind {
         diacraft_odg::Variant::Drawing => "an OpenDocument drawing",
@@ -20,9 +35,11 @@
 
 /// The limits of an `.odg` read made under `room`, with the file's `bytes` already in memory: the reader's own, with each cap that counts memory lowered to what the
 /// reservation leaves beside the file. A room that holds the reader's own caps leaves them as they are.
+pub(super) fn odg_limits(room: &Reservation, bytes: usize) -> diacraft_odg::Limits {
     let own = diacraft_odg::Limits::default();
     let share = room.bytes().saturating_sub(u64::try_from(bytes).unwrap_or(u64::MAX));
     let count = |n: u64| usize::try_from(n).unwrap_or(usize::MAX);
+    let nodes = count(share / diacraft_odg::PARSED_TREE_NODE_BYTES);
     let mut container = own.container.clone();
     container.max_package_bytes = container.max_package_bytes.min(share);
     container.max_part_bytes = container.max_part_bytes.min(share);
@@ -33,9 +50,11 @@
         max_manifest_nodes: own.max_manifest_nodes.min(nodes),
         max_xml_bytes: own.max_xml_bytes.min(share),
         max_small_part_bytes: own.max_small_part_bytes.min(share),
+        max_items: own.max_items.min(count(share / diacraft_odg::MODEL_ITEM_BYTES)),
         max_media_bytes: own.max_media_bytes.min(share),
         max_text_bytes: own.max_text_bytes.min(count(share)),
         max_read_xml_nodes: own.max_read_xml_nodes.min(nodes),
+        threads: crate::open_threads(),
         ..own
     }
 }
@@ -75,6 +94,7 @@ fn odg_refused_for_room(e: &diacraft_odg::OdgError, limits: &diacraft_odg::Limit
 
 /// The refusal of an `.odg` read: a read refused by a cap the room lowered is told in the words of a VSDX read refused for memory beside what is open, with what is
 /// held and what to do; any other refusal is the `.odg` reader's own.
+pub(super) fn odg_cannot_open(
     s: &Session,
     cmd: &str,
     path: &str,
@@ -113,4 +133,3 @@ fn odg_refused(e: &diacraft_odg::OdgError) -> String {
     };
     shown(&format!("{how} ({}): {e}", e.class()))
 }
-

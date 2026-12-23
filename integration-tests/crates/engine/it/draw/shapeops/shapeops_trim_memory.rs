@@ -10,8 +10,8 @@ use std::process::Command;
 
 use serde_json::json;
 
-use crate::shapeops::{ids, line, session_with};
-use crate::shapeops_join_trim_hostile::comb;
+use crate::draw::shapeops::shapeops::{ids, line, session_with};
+use crate::draw::shapeops::shapeops_join_trim_hostile::comb;
 
 /// The address space the child may take, in KiB: the engine's own tests of memory take 3,000,000.
 const LIMIT_KIB: u64 = 3_000_000;
@@ -37,13 +37,13 @@ fn child() {
         "comb20000" => ("shape.trim", vec![comb(1, 20_000, seg)], json!({"ids": [1]})),
         "comb90000" => ("shape.trim", vec![comb(1, 90_000, seg)], json!({"ids": [1]})),
         // Many shapes of one segment each that lie across one another's heights, which is what a sweep of many shapes costs the square of.
-        "lines4096" => {
-            let shapes: Vec<_> = (0..4_096_u32).map(|i| line(i + 1, (f64::from(i) * 0.1, 0.0), (f64::from(i) * 0.1, 0.05)).build()).collect();
-            ("shape.trim", shapes, json!({"ids": (1..=4_096_u32).collect::<Vec<_>>()}))
+        "lines5000" => {
+            let shapes: Vec<_> = (0..5_000_u32).map(|i| line(i + 1, (f64::from(i) * 0.1, 0.0), (f64::from(i) * 0.1, 0.05)).build()).collect();
+            ("shape.trim", shapes, json!({"ids": (1..=5_000_u32).collect::<Vec<_>>()}))
         }
-        "joinlines4096" => {
-            let shapes: Vec<_> = (0..4_096_u32).map(|i| line(i + 1, (f64::from(i) * 0.1, 0.0), (f64::from(i) * 0.1, 0.05)).build()).collect();
-            ("shape.join", shapes, json!({"ids": (1..=4_096_u32).collect::<Vec<_>>()}))
+        "joinlines5000" => {
+            let shapes: Vec<_> = (0..5_000_u32).map(|i| line(i + 1, (f64::from(i) * 0.1, 0.0), (f64::from(i) * 0.1, 0.05)).build()).collect();
+            ("shape.join", shapes, json!({"ids": (1..=5_000_u32).collect::<Vec<_>>()}))
         }
         other => panic!("no scenario {other}"),
     };
@@ -61,7 +61,8 @@ fn child() {
 /// Runs the child's `scenario` under `ulimit -v`: whether it ended well, and what it printed.
 fn run_child(scenario: &str) -> (bool, String) {
     let exe = std::env::current_exe().expect("the path of this test binary");
-    let script = format!("ulimit -v {LIMIT_KIB} && exec \"$0\" --exact shapeops_trim_memory::child --ignored --nocapture --test-threads=1");
+    let script =
+        format!("ulimit -v {LIMIT_KIB} && exec \"$0\" --exact draw::shapeops::shapeops_trim_memory::child --ignored --nocapture --test-threads=1");
     let out = Command::new("/bin/sh").arg("-c").arg(script).arg(exe).env(SCENARIO, scenario).output().expect("run /bin/sh");
     let (stdout, stderr) = (String::from_utf8_lossy(&out.stdout).into_owned(), String::from_utf8_lossy(&out.stderr).into_owned());
     if !out.status.success() {
@@ -103,11 +104,11 @@ fn a_comb_of_20000_and_of_90000_separate_segments_is_refused_in_words_in_a_bound
 }
 
 #[test]
-fn four_thousand_ninety_six_shapes_of_one_segment_each_are_trimmed_in_a_bounded_address_space() {
-    assert_ends_well("lines4096", "ok made=4096");
+fn five_thousand_shapes_of_one_segment_each_are_trimmed_in_a_bounded_address_space() {
+    assert_ends_well("lines5000", "ok made=5000");
 }
 
 #[test]
-fn join_of_4096_separate_lines_is_made_in_a_bounded_address_space() {
-    assert_ends_well("joinlines4096", "ok made=1");
+fn join_of_5000_separate_lines_is_made_in_a_bounded_address_space() {
+    assert_ends_well("joinlines5000", "ok made=1");
 }

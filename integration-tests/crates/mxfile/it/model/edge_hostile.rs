@@ -1,20 +1,20 @@
 //! Hostile pages for the connectors, counted: each loop of the connector pass gets an input built in code that makes it as long as a file can, and the work the read did is
-//! counted in the units each loop walks ([`ReadWork`]), because a fuzzer finds crashes and misses hangs (and the security finding: a counter
-//! that re-walked another's numbers). The lessons of that finding are the tests: **a loop that depends on the input is charged to a unit, and the charge is linear in what the input holds**:
+//! counted in the units each loop walks ([`ReadWork`]), because a fuzzer finds crashes and misses hangs (a counter that re-walked another's numbers was one). Those lessons are the tests: **a loop that depends on the input is charged to a unit, and the charge is linear in what the input holds**:
 //! waypoints, ends on one shape, labels along one route. Nothing here asserts a time: the `#[ignore]`d twins at the end run the same inputs beside a yardstick, by hand, on a quiet machine
 //! (`cargo test -p diacraft-mxfile edge_hostile::timed_ -- --ignored --nocapture --test-threads=1`).
 
 use std::time::Instant;
 
 use diacraft_mxfile::{DrawioError, Limits, Read, ReadWork, read, read_counted};
+use diacraft_testkit_base::cost;
 
-use crate::mapping_vectors::shapes_model::{model, vtx};
+use crate::model::mapping_vectors::shapes_model::{model, vtx};
+
 // ------------------------------------------------------------------------------------------------------------------------------------ the model's memory, in a child under `ulimit -v`
 
 /// The scenario the child below runs, which its parent puts in its environment.
 #[cfg(target_os = "linux")]
 const EDGE_SCENARIO: &str = "MXFILE_EDGE_SCENARIO";
-
 
 /// A page of `cells` with the settings of a page of US Letter.
 fn page(cells: &str) -> String {
@@ -251,7 +251,7 @@ fn edges_the_same_page_with_the_room_reads_whole() {
 }
 
 #[test]
-#[ignore = "prints the model bytes and work for each connector kind: cargo test -p diacraft-mxfile edge_hostile::measured_ -- --ignored --nocapture"]
+#[ignore = "prints the model bytes and work for each connector kind: cargo test -p diacraft-mxfile model::edge_hostile::measured_ -- --ignored --nocapture"]
 fn measured_the_bytes_and_the_work_of_each_kind_of_connector() {
     let shapes = format!("{}{}", vtx("a", "1", "", 0.0, 0.0, 100.0, 50.0), vtx("b", "1", "", 300.0, 100.0, 100.0, 50.0));
     let kinds: [(&str, String); 7] = [
@@ -354,24 +354,11 @@ fn edges_child() {
     println!("PEAKS {peaks}");
 }
 
-/// Runs the child's `scenario` under `ulimit -v limit_kib`: whether it ended well (it never aborted), and what it printed.
-#[cfg(target_os = "linux")]
-fn run_child(scenario: &str, limit_kib: u64) -> (bool, String) {
-    let exe = std::env::current_exe().expect("the path of this test binary");
-    let script = format!("ulimit -v {limit_kib} && exec \"$0\" --exact edge_hostile::edges_child --ignored --nocapture --test-threads=1");
-    let out = std::process::Command::new("/bin/sh").arg("-c").arg(script).arg(exe).env(EDGE_SCENARIO, scenario).output().expect("run /bin/sh");
-    let (stdout, stderr) = (String::from_utf8_lossy(&out.stdout).into_owned(), String::from_utf8_lossy(&out.stderr).into_owned());
-    if !out.status.success() {
-        eprintln!("child `{scenario}` under {limit_kib} KiB ended with {:?}\nstdout:\n{stdout}\nstderr:\n{stderr}", out.status);
-    }
-    (out.status.success(), stdout)
-}
-
 #[cfg(target_os = "linux")]
 #[test]
 fn edges_a_page_of_the_most_connectors_ends_as_a_read_or_a_refusal_in_words_and_never_aborts_under_three_gigabytes() {
     for scenario in ["connectors", "waypoints", "fixed", "labels"] {
-        let (ended_well, stdout) = run_child(scenario, 3_000_000);
+        let (ended_well, stdout) = cost::run_child("model::edge_hostile::edges_child", EDGE_SCENARIO, scenario, 3_000_000);
         assert!(ended_well, "the child `{scenario}` aborted, or its assertion failed: {stdout}");
         // The harness prints its own `test ... ` before the child's first line, on the same one.
         let outcome = stdout.lines().find_map(|l| l.split_once("RESULT outcome ").map(|(_, rest)| rest)).unwrap_or("none").to_owned();

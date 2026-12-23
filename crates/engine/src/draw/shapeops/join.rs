@@ -1,28 +1,17 @@
 //! Join's chains (SHAPEOPS-JOIN): the paths whose ends meet, within [`MERGE`], are one path.
 //!
-//! **The library's `join` is not this.** `craft_pathops::join` goes nearest end first and bridges a gap with a straight segment (so two lines 0.01 apart would come out
-//! as one path of three segments, where V16 wants two sections), and it closes a path that is alone (one open path stays open, in a section of its own). What the
-//! specification says is built here, on the [`Run`]s of [`super::runs`]:
-//!
-//! * the paths are the runs of the shown sections of the operands, in selection order, then section order, then the order of the runs in a section;
-//! * a run that is closed (its ends meet) passes through as a section of its own, at its place in that order;
-//! * the others are chained: a chain starts with the first path not yet used. While some unused path has an end within [`MERGE`] of the chain's tail, the earliest such
-//!   path is attached (turned round if its end is the one that meets), then the same at the head. A chain whose ends have met is closed and takes nothing more (a third
-//!   path ending at the point goes to another chain: where three or more ends meet, the earliest pair joins and the rest go to other chains);
-//! * the vertex where two paths join is written once (the first path's segment before it and the second's after), and segments in line with each other are not merged:
-//!   segments are carried as they are, lines exactly and curves as the cubics they are.
-//!
-//! **The work is counted.** Ends are found by a hash of cells [`MERGE`] wide, looked up in the nine cells round a point. Every entry looked at is charged a step, before
-//! it is looked at, and the command is refused in words past [`STEPS`]. A cell keeps its entries in the order of the paths with a cursor past the used ones at its front, so
-//! a star of paths that all meet at one point costs a few steps for each path and not the square of them; what a crafted drawing can still make costly (many ends that lie
-//! in the cells round a point and are none of them within [`MERGE`] of it) is what the steps count.
+//! `craft_pathops::join` bridges a gap with a straight segment and closes a lone path, which Join does not do, so the chains are built
+//! here on the [`Run`]s of [`super::runs`]: the runs in selection, section and run order; a closed run a section of its own; a chain taking the
+//! earliest unused path with an end within [`MERGE`] of its tail, turned round if need be, then of its head, until its ends meet. A joint vertex is
+//! written once, and segments are carried as they are. Ends are found by a hash of cells [`MERGE`] wide, each entry looked at charged a step and the
+//! command refused past [`STEPS`]; each cell's cursor past its used entries keeps a star of paths from costing the square of them.
 
 use std::collections::{HashMap, VecDeque};
 
 use kurbo::Point;
 
-use super::MERGE;
 use super::runs::{Run, Seg};
+use super::{MERGE, cell_of};
 use crate::draw::Problem;
 
 /// The most entries of the hash a Join looks at (SHAPEOPS-CAPS): each is a few nanoseconds, so this is a fraction of a second.
@@ -42,13 +31,13 @@ struct Cell {
     live: usize,
 }
 
-type Grid = HashMap<(i64, i64), Cell>;
-
 /// A chain being built: its start and its segments, which can grow at either end.
 struct Chain {
     start: Point,
     segs: VecDeque<Seg>,
 }
+
+type Grid = HashMap<(i64, i64), Cell>;
 
 impl Chain {
     fn of(run: &Run) -> Chain {
@@ -79,11 +68,6 @@ impl Chain {
     fn into_run(self) -> Run {
         Run { start: self.start, segs: self.segs.into() }
     }
-}
-
-fn cell_of(p: Point) -> (i64, i64) {
-    // The casts saturate: a point so far out that its cell is the last one is looked at with the others there, and the test of the distance is exact.
-    ((p.x / MERGE).floor() as i64, (p.y / MERGE).floor() as i64)
 }
 
 fn charge(steps: &mut u64) -> Result<(), Problem> {
@@ -180,7 +164,5 @@ pub(super) fn chains(runs: &[Run], steps: &mut u64) -> Result<Vec<Run>, Problem>
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-}
+#[path = "../../../../../unit-tests/crates/engine/src/draw/shapeops/join/tests.rs"]
+mod tests;

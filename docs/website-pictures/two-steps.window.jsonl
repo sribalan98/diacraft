@@ -1,0 +1,11 @@
+{"command":"window.stencil","params":{"stencil":"basic"}}
+{"command":"shape.drop","params":{"master":"rectangle","stencil":"basic","page":1,"x":2.2,"y":9.7}}
+{"command":"shape.drop","params":{"master":"rectangle","stencil":"basic","page":1,"x":5.5,"y":9.7}}
+{"command":"shape.set_text","params":{"id":1,"text":"Draft"}}
+{"command":"shape.set_text","params":{"id":2,"text":"Review"}}
+{"command":"connector.add","params":{"from":{"id":1},"to":{"id":2},"context":"tool"}}
+{"command":"shape.move","params":{"ids":[2],"dx":0,"dy":-1.65}}
+{"command":"window.tab","params":{"tab":"Home"}}
+{"command":"view.fitWidth"}
+{"each_theme":true}
+{"command":"edit.select","params":{"ids":[2]}}

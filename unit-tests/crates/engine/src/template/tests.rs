@@ -32,7 +32,7 @@ fn registered_template(id: &str) -> &'static TemplateSpec {
 /// theirs.
 #[test]
 fn the_search_keywords_name_templates_of_the_catalogue() {
-    use super::catalogue::KEYWORDS;
+    use super::catalogue::template_spec::KEYWORDS;
     use std::collections::HashSet;
     assert_eq!(KEYWORDS.iter().map(|(id, _)| *id).collect::<HashSet<_>>().len(), KEYWORDS.len(), "an ID once");
     for (id, words) in KEYWORDS {
@@ -165,7 +165,7 @@ fn assert_page_cells_and_content(t: &TemplateSpec, doc: &Document, actual: &diac
     }
 }
 
-/// Owner ruling 2026-11-30: every page of every US variant holds its scale cells in fractional inches where the template gives inches, so that
+/// Every page of every US variant holds its scale cells in fractional inches where the template gives inches, so that
 /// Page Properties opens on Inches (a scale whose drawing side is in feet keeps feet), and no metric variant holds a fractional inch.
 #[test]
 fn us_variants_measure_in_fractional_inches_and_metric_ones_hold_none() {
@@ -397,18 +397,18 @@ fn a_document_with_no_list_names_nothing_one_with_an_empty_list_names_none_and_t
     let mut doc = Document::new_blank();
     assert_eq!(stencil_names(&doc), None);
     assert!(doc.diacraft.is_none());
-    assert!(set_stencil_names(&mut doc, &[]));
+    assert!(set_stencil_names_keeping(&mut doc, &[]));
     assert_eq!(stencil_names(&doc), Some(StencilNames::default()), "an empty list is a template that wants none");
-    assert!(set_stencil_names(&mut doc, &["flowchart", "nope", "basic"]));
+    assert!(set_stencil_names_keeping(&mut doc, &["flowchart", "nope", "basic"]));
     assert_eq!(stencil_names(&doc).map(|n| (n.ids, n.ignored)), Some((vec!["flowchart", "basic"], 0)), "a name that is not built in is not written");
     // The stencils a new drawing has say nothing: the child goes, and the part with it when nothing else is in it.
-    assert!(set_stencil_names(&mut doc, &["basic", "flowchart", "decorative", "arrows", "gane-sarson", "cross-functional", "orgchart"]));
+    assert!(set_stencil_names_keeping(&mut doc, &["basic", "flowchart", "decorative", "arrows", "gane-sarson", "cross-functional", "orgchart"]));
     assert_eq!(stencil_names(&doc), None);
     assert!(doc.diacraft.is_none(), "a part with nothing in it is no part");
     // Beside the Snap & Glue options: the list goes and they stay.
     assert!(doc.set_diacraft_child("snap", Some(&[("glue", "0")])));
-    assert!(set_stencil_names(&mut doc, &["basic"]));
-    assert!(set_stencil_names(&mut doc, &["basic", "flowchart", "decorative", "arrows", "gane-sarson", "cross-functional", "orgchart"]));
+    assert!(set_stencil_names_keeping(&mut doc, &["basic"]));
+    assert!(set_stencil_names_keeping(&mut doc, &["basic", "flowchart", "decorative", "arrows", "gane-sarson", "cross-functional", "orgchart"]));
     assert_eq!(stencil_names(&doc), None);
     assert!(doc.diacraft_child("snap").is_some(), "the other child is as it was");
 }
@@ -428,7 +428,7 @@ fn data_of_a_version_this_build_does_not_read_is_not_interpreted_and_not_changed
     let before = doc.diacraft.clone();
     assert_eq!(stencil_names(&doc), None, "a later build's list is not read");
     assert_eq!(stencils_opened_by(&doc), ["basic", "flowchart", "decorative", "arrows", "gane-sarson", "cross-functional", "orgchart"]);
-    assert!(!set_stencil_names(&mut doc, &["basic"]), "and not written over");
+    assert!(!set_stencil_names_keeping(&mut doc, &["basic"]), "and not written over");
     assert_eq!(doc.diacraft, before);
 }
 
@@ -463,7 +463,7 @@ fn what_a_list_opens_is_its_ids_or_the_default_when_it_names_stencils_and_none_c
     assert_eq!(parse("/etc/passwd;flowchart").opens(), ["flowchart"]);
     let mut doc = Document::new_blank();
     assert_eq!(stencils_opened_by(&doc), default, "no cell");
-    assert!(set_stencil_names(&mut doc, &["flowchart", "basic"]));
+    assert!(set_stencil_names_keeping(&mut doc, &["flowchart", "basic"]));
     assert_eq!(stencils_opened_by(&doc), ["flowchart", "basic"]);
 }
 
@@ -540,7 +540,7 @@ fn a_drawing_opens_the_stencils_its_list_names_or_with_none_the_defaults_and_tho
     assert_eq!((found.ids, found.listed), (with_network.clone(), false));
     // A list is what is opened, whatever the masters are.
     let mut doc = drawing_with_masters_of(&["network.router"]);
-    assert!(set_stencil_names(&mut doc, &["flowchart", "basic"]));
+    assert!(set_stencil_names_keeping(&mut doc, &["flowchart", "basic"]));
     let found = stencils_of_drawing(&doc);
     assert_eq!((found.ids, found.listed), (vec!["flowchart", "basic"], true));
     // An empty list opens none, as a template's does.
@@ -621,12 +621,13 @@ fn the_scaled_pages_have_the_measured_drawing_extents_and_calculated_paper_sizes
 fn measurement_regions_and_single_variant_fallback() {
     use crate::stencil::Units::{Metric, Us};
     for (locale, expected) in [("pt_PT.UTF-8", Metric), ("en-US", Us), ("en_GB", Metric), ("C", Metric), ("zh-Hant-US", Us)] {
-        assert_eq!(super::catalogue::measurement_units(locale), expected);
+        assert_eq!(super::catalogue::template_spec::measurement_units(locale), expected);
     }
     assert_eq!(registered_template("uml_state_machine").start(Us).units, Metric);
 }
 
 proptest::proptest! {
+    #![proptest_config(proptest::prelude::ProptestConfig { failure_persistence: Some(Box::new(proptest::test_runner::FileFailurePersistence::WithSource("proptest-regressions"))), ..proptest::prelude::ProptestConfig::default() })]
     #[test]
     fn an_arbitrary_import_name_can_only_resolve_a_registered_key(text in ".{0,260}") {
         if let Some((template,units))=from_import_name(&text) {

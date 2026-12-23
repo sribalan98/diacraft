@@ -1,6 +1,9 @@
+use super::*;
+use diacraft_doc::RawAttrs;
 
 #[test]
 fn a_property_holder_uses_the_nearest_declaration_within_the_step_budget() {
+    let style = crate::write::markup::scan::STYLE_URI;
     let root = Bindings::from([(String::new(), style.to_owned())]);
     let parent = Bindings::from([(String::new(), "urn:foreign".to_owned())]);
     let mut element = RawElement { name: "text-properties".into(), attrs: RawAttrs::new(), children: Vec::new() };
@@ -39,6 +42,7 @@ fn an_entry_name_is_one_a_package_of_ours_is_written_with_only_when_it_is_a_plai
     ] {
         assert!(!entry_name_ok(bad), "{bad:?}");
     }
+    assert_eq!(crate::package::picturetype::INLINE_PART, "office:binary-data");
 }
 
 /// A connector's `draw:type` as written says what the route cells say when the reader's map of it gives them: the same map as `read::connectors::route_cells`.

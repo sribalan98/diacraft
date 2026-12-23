@@ -1,3 +1,27 @@
+//! The fields, children and building of a `data-set` element, as it is read.
+
+use std::sync::Arc;
+
+use diacraft_container::xml::El;
+use diacraft_doc::data_sets::{DataSet, Key, LinkReplace, MAX_DATA_COLUMNS, MAX_DATA_ROWS, MAX_LINK_RULES, ReadOnly};
+use diacraft_doc::{Passthrough, RawAttrs};
+
+use super::super::CodecError;
+use super::super::decode::{Dec, Ours, limit};
+use super::super::escape::base64_decode;
+use super::super::kept::Rest;
+use super::super::vocab::{at, el};
+use super::{MAX_LINKS_PER_SET, SetRead, refusal, shared_texts, unpack_cells};
+use crate::sheet::ns::Scope;
+
+impl Dec<'_> {
+    /// The fields of a `data-set` element, and the attributes it did not know.
+    pub(super) fn data_set_fields(
+        &mut self,
+        e: &El,
+        sc: &Scope<Ours>,
+        read: &mut SetRead,
+    ) -> Result<(Option<u32>, Option<String>, RawAttrs), CodecError> {
         let (mut id, mut key) = (None, None);
         self.fields(e, sc, |d, n, v| {
             match n {
@@ -30,12 +54,18 @@
             Ok(true)
         })?;
         let attrs = self.native_attrs(sc)?;
+        Ok((id, key, attrs))
+    }
+
+    /// The children of a `data-set` element, with what it kept of its unknown attributes and nodes.
+    pub(super) fn data_set_children(&mut self, e: &El, sc: &Scope<Ours>, id: u32, read: &mut SetRead, attrs: RawAttrs) -> Result<Rest, CodecError> {
         let mut rest = Rest::default();
         let mut nodes = Passthrough::new();
         self.children(e, sc, Some(&mut nodes), |d, child, local, csc| {
             match local {
                 el::DATA_SOURCE if read.parts.source.is_none() => read.parts.source = Some(d.data_source(child, csc)?),
                 el::DATA_CONNECTION if read.record.connection.is_none() => read.record.connection = Some(Arc::new(d.data_connection(child, csc)?)),
+                el::DATA_COLUMNS => d.data_columns(child, csc, read)?,
                 el::DATA_ROW => {
                     if read.parts.rows.len() >= MAX_DATA_ROWS {
                         return Err(limit("rows of a data set", MAX_DATA_ROWS));
@@ -72,6 +102,11 @@
             Ok(true)
         })?;
         self.finish_record(attrs, nodes, "data-set", &id.to_string());
+        Ok(rest)
+    }
+
+    /// The data set that its fields, children and kept record make.
+    pub(super) fn data_set_built(&mut self, read: SetRead, id: u32, key: Option<String>, rest: Rest) -> Result<DataSet, CodecError> {
         let SetRead { mut parts, mut record, from_file, columns, rules } = read;
         parts.id = id;
         parts.columns = columns;
@@ -90,3 +125,5 @@
         let mut set = DataSet::new(parts).map_err(|why| refusal(self, &why))?;
         set.set_link_rules(rules).map_err(|why| refusal(self, &why))?;
         Ok(set)
+    }
+}

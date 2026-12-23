@@ -1,4 +1,4 @@
-//! **Membership is a tree** (`docs/editing-commands.md`). A container is never its own member, directly or through the shapes it holds: `container.add` round a
+//! **Membership is a tree** (`docs/commands/containers.md`). A container is never its own member, directly or through the shapes it holds: `container.add` round a
 //! container, a move of containers of one box, `container.add_member`, `container.attach_edge`, a paste, an undo and a redo leave no loop, and a file whose containers make one opens with the loop
 //! broken, in words, and nothing else changed. The walks that follow a move and the fit stay bounded even with a loop that a command put in by hand.
 
@@ -9,10 +9,10 @@ use diacraft_doc::{Cell, CellAddr, Document, Owner, RowKey, Shape, Value};
 use diacraft_engine::Session;
 use serde_json::{Value as Json, json};
 
-use crate::container::{MARGIN, add_container, boxed, info, members, ties};
-use crate::edit::{doc, drop_shape, num};
-use crate::odg_build::Dir;
-use crate::shapeops::{error_of, put, rect, session_with};
+use crate::draw::container::container::{MARGIN, add_container, boxed, info, members, ties};
+use crate::draw::shapeops::shapeops::{error_of, put, rect, session_with};
+use crate::draw::shapes::edit::{doc, drop_shape, num};
+use crate::support::odg_build::Dir;
 use crate::{blank_session, check_session, run, snapshot};
 
 fn id_list(v: &Json) -> Vec<u32> {
@@ -311,7 +311,7 @@ fn a_file_whose_two_containers_hold_each_other_opens_with_the_loop_broken_in_wor
     }
 }
 
-/// The concern 1: a VSDX file whose containers hold each other, opened and **saved in place with no edit**, gets the repaired ties: the file as
+/// A VSDX file whose containers hold each other, opened and **saved in place with no edit**, gets the repaired ties: the file as
 /// read is the drawing's baseline, so the splice writes the page the open changed. The reopen finds no loop and says nothing of one, the drawing stays clean, the only part of the
 /// drawing written is that page, and a second save writes the same parts.
 #[test]

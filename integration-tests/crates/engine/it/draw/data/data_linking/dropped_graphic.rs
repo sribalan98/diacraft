@@ -1,7 +1,7 @@
-//! The data graphic of the shapes `data.create_shapes` makes from rows, through `Session::execute` as the control channel, the CLI and MCP call it
-//! Census (2026-12-13) read a Progress bar for Price and Flags for Part on the
-//! shapes rows of the columns Part, Qty, Due and Price made, with a red flag for Bolt, an orange one for Nut and a yellow one for Washer, in one data graphic "Data - Parts" whose items are the
-//! icon set at Right and Top and then the bar at the default position: the rule behind them is the owner's ruling (a).
+//! The data graphic of the shapes `data.create_shapes` makes from rows, through `Session::execute` as the control channel, the CLI and MCP call it.
+//! Rows of the columns Part, Qty, Due and Price make shapes that show a Progress bar
+//! for Price and Flags for Part, with a red flag for Bolt, an orange one for Nut and a yellow one for Washer, in one data graphic "Data - Parts" whose items are the icon set at Right and Top
+//! and then the bar at the default position.
 
 use std::sync::Arc;
 
@@ -12,10 +12,10 @@ use diacraft_engine::draw::data_graphic::definition::{Horizontal, Vertical};
 use serde_json::{Value as Json, json};
 
 use super::{graphics, ids_of, import, link_row, linked_to, no_graphics, rect, steps};
-use crate::edit::doc;
+use crate::draw::shapes::edit::doc;
 use crate::{blank_session, check_session, run};
 
-/// The census's data set: Part, Qty, Due and Price, with the rows Bolt, Nut and Washer.
+/// The data set: Part, Qty, Due and Price, with the rows Bolt, Nut and Washer.
 fn parts(s: &mut Session) -> u32 {
     let columns = [("Part", ColumnType::String), ("Qty", ColumnType::Number), ("Due", ColumnType::Date), ("Price", ColumnType::Number)];
     let rows: [&[&str]; 3] = [&["Bolt", "12", "2026-03-01", "1.25"], &["Nut", "40", "2026-03-02", "0.75"], &["Washer", "7", "2026-03-03", "0.10"]];
@@ -66,7 +66,7 @@ fn flag_on(s: &Session, id: u32) -> Option<String> {
     })
 }
 
-/// Census and the owner's ruling (a): rows dropped on the page make shapes that share one data graphic, Flags of Part and a Progress bar of Price, in the drop's own step.
+/// Rows dropped on the page make shapes that share one data graphic, Flags of Part and a Progress bar of Price, in the drop's own step.
 #[test]
 fn rows_dropped_on_the_page_show_flags_of_the_first_text_and_a_progress_bar_of_the_last_number() {
     let mut s = blank_session();
@@ -90,7 +90,7 @@ fn rows_dropped_on_the_page_show_flags_of_the_first_text_and_a_progress_bar_of_t
     assert_eq!(items[1]["use_default_position"], json!(true), "{made}");
     assert_eq!(made["default_position"], json!({"horizontal": Horizontal::FarRight.value(), "vertical": Vertical::Middle.value()}), "{made}");
     assert_eq!(ends_of(&items[1]), ("0", "2"), "from 0 to the greatest price, 1.25, rounded up");
-    // The rules as the census read them: a rule for each value of Part in the order of the rows, and the rest [Not Used].
+    // The rules: a rule for each value of Part in the order of the rows, and the rest [Not Used].
     let rules: Vec<(&str, usize)> = items[0]["rules"].as_array().unwrap().iter().map(rule_of).collect();
     assert_eq!(rules, [("equals", 1), ("equals", 1), ("equals", 1), ("not_used", 0), ("not_used", 0)], "{made}");
     for (rule, part) in items[0]["rules"].as_array().unwrap().iter().zip(["Bolt", "Nut", "Washer"]) {
@@ -120,7 +120,7 @@ fn a_later_drop_uses_the_data_graphic_the_drawing_has_and_leaves_one_that_was_ch
     assert_eq!(name_on(&mut s, third[0]).as_deref(), Some("Data - Parts 2"));
 }
 
-/// Census: a row another shape of the page is linked to gives the new shape that shape's data graphic.
+/// A row another shape of the page is linked to gives the new shape that shape's data graphic.
 #[test]
 fn a_row_already_linked_gives_the_graphic_of_its_shape() {
     let mut s = blank_session();
@@ -177,7 +177,7 @@ fn the_items_follow_the_columns_that_show() {
     assert_eq!(kinds(&mut s), [(json!("Progress bar"), json!("{Sum}"))]);
 }
 
-/// The bar ends at the column's greatest value rounded up to a whole number, and at 100 for a column with nothing above 0 (ours: the census read 0 to 2 for a greatest value of 1.25).
+/// The bar ends at the column's greatest value rounded up to a whole number, and at 100 for a column with nothing above 0 (ours: 0 to 2 for a greatest value of 1.25).
 #[test]
 fn the_bar_ends_at_the_greatest_value_rounded_up() {
     for (values, end) in [
@@ -227,6 +227,7 @@ fn the_flags_go_on_the_last_shown_column_of_text() {
 /// The shapes a row is linked to get the data graphic of the data set when no shape of the row shows one and no design was applied on the page: Link Data over Keys, which has
 /// no number, gives its shapes Flags on Owner alone.
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "the three texts are indexed below three, exact in f64")]
 fn link_data_over_a_table_with_no_number_gives_flags_on_the_last_text_alone() {
     let mut s = blank_session();
     let rows: [&[&str]; 3] = [&["A-1", "Ann"], &["A-2", "Bo"], &["A-3", "Cy"]];
@@ -276,7 +277,7 @@ fn a_table_of_numbers_alone_gets_a_progress_bar_on_its_last_number_and_dates_get
     assert_eq!((answer["graphics"].clone(), names(&mut s)), (json!([]), vec![]), "a date has no item");
 }
 
-/// With a design applied last on the page, a shape that has the field it follows gets it, as before.
+/// With a design applied last on the page, a shape that has the field it follows gets it.
 #[test]
 fn a_design_applied_last_on_the_page_comes_before_the_data_sets_graphic() {
     let mut s = blank_session();

@@ -1,8 +1,7 @@
 use super::*;
 
-fn cost() -> InstanceCost {
+pub(super) fn cost() -> InstanceCost {
     InstanceCost { first_model: 100, each_model: 10, first_memo: 1000, each_memo: 500, each_steps: 5 }
-}
 }
 
 #[test]

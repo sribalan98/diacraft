@@ -12,6 +12,7 @@ fn a_sentence_that_is_no_longer_true_leaves_the_notes_and_the_rest_stay() {
         (gone.to_owned(), None),
         (format!("{gone}; {other}"), Some(other.to_owned())),
         (format!("{other}; {gone}"), Some(other.to_owned())),
+        (format!("{other}; {gone}; 1 stencil name in the file was not opened"), Some(format!("{other}; 1 stencil name in the file was not opened"))),
         (other.to_owned(), Some(other.to_owned())),
     ] {
         let mut warnings = vec!["a page has no part".to_owned(), note.clone()];
@@ -36,6 +37,7 @@ fn a_count_and_a_noun_agree_and_the_sentence_says_what_is_missing() {
     assert_eq!(from_render(&[skip(SkipKind::MetafilePlaceholder, 1)])[0].text, "1 picture not shown yet (EMF or WMF)");
 }
 
+/// The faces a stand-in drew are in the line itself, the count is of text blocks, and the old catch-all does not say "stand-in font".
 #[test]
 fn a_font_a_stand_in_drew_is_named_in_the_line_and_a_cut_is_not_called_a_stand_in() {
     let named = from_render(&[Skipped { kind: SkipKind::FaceStandIn, count: 7, first: "Liberation Sans (drawn in Ubuntu Light)".to_owned() }]);
@@ -82,6 +84,7 @@ fn a_custom_line_end_that_falls_back_says_it_is_drawn_as_number_4_and_is_a_stand
     }
 }
 
+/// Every line end from 0 to 45 is drawn as its own art, so a line end the renderer notes (a size no source measures, or a size
 /// class outside 0 to 6 drawn as class 2) is a size DiaCraft estimated, and the sentence must not say another kind of end was drawn in its place.
 #[test]
 fn a_line_end_drawn_at_an_estimated_size_says_that_and_not_that_another_kind_was_drawn() {
@@ -137,6 +140,7 @@ fn no_sentence_names_a_class_or_a_rust_word() {
         SkipKind::InkNoPicture,
         SkipKind::MetafilePlaceholder,
         SkipKind::PictureUndecoded,
+        SkipKind::PictureAdjustment,
         SkipKind::NoPicture,
         SkipKind::ObjectPlaceholder,
         SkipKind::PatternApproximate,

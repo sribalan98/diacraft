@@ -1,4 +1,4 @@
-//! Fit Curve: `shape.fit_curve` through `Session::execute` as the control channel calls it. Each test is named for the vector or the rule of
+//! Fit Curve: `shape.fit_curve` through `Session::execute` as the control channel calls it. Each test is named for the vector or the rule
 //! it holds to (UNITS). Numbers are inches on a page of the default scale, where they are the cells' own.
 //!
 //! **How a result is read.** As in `shapeops.rs`: not through the engine's own reader of rows, but as the renderer builds each section's path from the rows, carried
@@ -10,7 +10,9 @@ use diacraft_doc::{Cell, CellName, Document, Row, Section, SectionKey, Shape, Va
 use kurbo::{BezPath, ParamCurve, ParamCurveNearest, Point};
 use serde_json::json;
 
-use crate::shapeops::{Build, assert_near, assert_unchanged, at, built, doc, error_of, ids, near, num, pose_map, put, rect, session_with, top};
+use crate::draw::shapeops::shapeops::{
+    Build, assert_near, assert_unchanged, at, built, doc, error_of, ids, near, num, pose_map, put, rect, session_with, top,
+};
 use crate::{blank_session, run, snapshot};
 
 // ---- building and reading ---------------------------------------------------------------------------------------------------
@@ -35,6 +37,11 @@ fn section(ix: u32, rows: Vec<Arc<Row>>, no_fill: bool) -> Arc<Section> {
 }
 
 /// A closed polyline through the points of a circle of radius `r` about (`cx`, `cy`) at every `degrees`, as one shape whose box is exactly the polygon's: `LineTo` rows.
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "the test polygons step by 7.2 or 10 degrees, so their side count is 36 or 50"
+)]
 fn polygon_circle(id: u32, (cx, cy): (f64, f64), r: f64, degrees: f64) -> Build {
     let n = (360.0 / degrees).round() as u32;
     let around: Vec<(f64, f64)> = (0..n)

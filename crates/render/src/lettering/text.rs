@@ -1,57 +1,55 @@
 //! A shape's text: the runs read from its cells, laid out by `diacraft_text`, and drawn as glyph outlines.
 //!
 //! **Where the text sits**: the layout works in the text block's own frame, paper inches
-//! with the origin at the block's lower left. A point of that frame reaches the shape's: minus the block's local pin, flipped
-//! like the shape, turned by `TxtAngle`, plus the block's pin. The shape's own transform then applies, and the page's scale at the end.
-//! The flip appears in both transforms and cancels, so text is never mirrored, and nothing here flips a glyph.
-//!
-//! **Flips of the groups above** (no text is mirrored by any group above it). A group's flip reaches a member's text through the
-//! shape's transform only, so there is nothing to cancel it. The walk carries the flips of the groups down ([`Flips`]) and the block's
-//! transform takes them as well as the shape's own: the block is flipped about its local pin by the flips of the shape and of every group above
-//! it, two of one axis cancelling. The block's pin goes where the groups' flips put it and the block keeps its shape about the pin, so the text
-//! is never mirrored, reads as the specification says, and is turned as its rule says at every level (ours: the specification
-//! gives the angle rule for a shape's own flip, and the same rule at each level is the least that is consistent with it).
-//!
-//! **Cost.** A layout of characters no face covers took 75 ms for 2,048 of them (the T7 review), and a face's outline is parsed again on
-//! each call. So the renderer keeps the glyph outlines it has parsed and the layouts it has made across frames, counts the characters of
-//! each frame against a budget before it lays any out, and stops laying out when the frame's text time is spent.
+//! with the origin at the block's lower left, and `block_to_paper` takes it to the page. A shape's flip is in both its transform and the
+//! block's, so it cancels and text is never mirrored; nothing here flips a glyph. A group's flip reaches a member's text through
+//! the shape's transform only, so the walk carries the groups' flips down ([`Flips`]) and the block's transform cancels them too (in `docs/commands/text.md`).
+//! **Cost.** The renderer keeps the glyph outlines it parsed and the layouts it made
+//! across frames ([`Caches`]), counts each frame's characters against a budget before it lays any out, and stops laying out when the frame's
+//! text time is spent.
 
+mod caches;
+mod glyph_outlines;
+mod owned_source;
+mod runs;
+mod tab_rows;
+mod text_fit;
+mod text_measurer;
+
+pub use text_fit::TextFit;
+pub use text_measurer::TextMeasurer;
+
+pub(crate) use caches::Caches;
+use owned_source::OwnedSource;
+use runs::{Markers, body_of, record_places, take_piece};
 use std::borrow::Cow;
 use std::collections::HashMap;
-use std::hash::{DefaultHasher, Hash, Hasher};
+use std::hash::{DefaultHasher, Hasher};
 use std::sync::Arc;
+use tab_rows::TabRows;
 
 use diacraft_color::Rgba;
 use diacraft_doc::lang;
-use diacraft_doc::{CellAddr, RowKey, SectionKey, SheetRef, Text, TextPart};
-use diacraft_fonts::{Face, FontDb};
-use diacraft_text::{BlockFormat, CharFormat, GlyphRun, Laid, Note, ParaFormat, Run, TabStop, lay_out};
+use diacraft_doc::{CellAddr, SheetRef, Text, TextPart};
+use diacraft_fonts::FontDb;
+use diacraft_geom::finite_or_zero;
+use diacraft_text::{BlockFormat, CharFormat, GlyphRun, Laid, Note, ParaFormat, Run, TabStop, hash_input, lay_out};
 use kurbo::{Affine, BezPath, Point, Rect, Shape as _, Vec2};
 
-use crate::face::{face_name, row_cell, run_font};
-use crate::frame::{Flips, Frame};
-use crate::layers::LayerColour;
-use crate::limits::{MAX_GLYPHS_PER_BLOCK, MAX_LAYOUT_CACHE, MAX_OUTLINE_CACHE, WORK_PER_GLYPH};
-use crate::read::{Cx, Val};
-use crate::shape_text::ShapeText;
-use crate::skips::SkipKind;
-use crate::target::{Paint, Refused, Target, TextRun, TextSource};
-use crate::three_d::{Homography, TextMove};
+use crate::cells::layers::LayerColour;
+use crate::cells::read::{Cx, Val};
+use crate::frames::frame::{Flips, Frame};
+use crate::frames::limits::{MAX_GLYPHS_PER_BLOCK, WORK_PER_GLYPH};
+use crate::frames::skips::SkipKind;
+use crate::lettering::face::{face_name, row_cell, run_font};
+use crate::lettering::shape_text::ShapeText;
+use crate::painting::effects::three_d::{Homography, TextMove};
+use crate::painting::target::{Paint, Refused, Target, TextRun, TextSource};
 
 /// The most characters of one block that are laid out (the layout takes more, up to 262,144; the largest real text in the census holds
 /// 8,197). A block past it is cut and the frame says so.
 pub(crate) const MAX_BLOCK_CHARS: usize = 16_384;
 
-/// What the renderer keeps between frames for text.
-    layouts: HashMap<u64, Arc<Laid>>,
-    /// How many blocks have been laid out since the renderer was made (not put back to 0 by [`Caches::clear`]).
-    laid_out: u64,
-    /// Pictures decoded.
-    pub(crate) pictures: crate::picture::Pictures,
-    max_layouts: usize,
-}
-
-            pictures: crate::picture::Pictures::default(),
 /// How far past its origin a glyph's ink may reach, in its em: for the box of a block, which only has to hold the ink.
 const INK_PER_EM: f64 = 1.2;
 
@@ -160,7 +158,7 @@ impl<T: Target> Frame<'_, '_, '_, T> {
         if text.parts.is_empty() {
             return None;
         }
-        let sheet = crate::read::sheet_of(at);
+        let sheet = crate::cells::read::sheet_of(at);
         // `HideText` 1 draws none of the text, and no background of its block. The cell is read
         // for the shape that is drawn, as every other cell is, so a master's formula that reads its group's cell has the answer of that shape's own instance. A
         // cell that is 0, or that no sheet holds, hides nothing.
@@ -179,9 +177,9 @@ impl<T: Target> Frame<'_, '_, '_, T> {
         let width = tw * scale;
         let height = th * scale;
         let block = block_format(cx, &sheet, height.is_finite().then_some(height));
-        let key = hash_of(&[&runs, &block, &width.to_bits()]);
-        let laid = match self.caches.layouts.get(&key) {
-            Some(known) => Arc::clone(known),
+        let key = layout_key(&runs, &block, width);
+        let laid = match self.caches.layout(key) {
+            Some(known) => known,
             None => {
                 if self.text_chars.saturating_add(chars) > self.limits.max_text_chars {
                     cx.note(SkipKind::TextCharBudget, who);
@@ -196,10 +194,7 @@ impl<T: Target> Frame<'_, '_, '_, T> {
                 let laid = Arc::new(lay_out(&runs, &block, width.is_finite().then_some(width), self.fonts));
                 self.caches.laid_out = self.caches.laid_out.saturating_add(1);
                 self.text_time += self.clock.since(started);
-                if self.caches.layouts.len() >= self.caches.max_layouts {
-                    self.caches.layouts.clear();
-                }
-                self.caches.layouts.insert(key, Arc::clone(&laid));
+                self.caches.keep_layout(key, &laid);
                 laid
             }
         };
@@ -232,7 +227,7 @@ impl<T: Target> Frame<'_, '_, '_, T> {
         layer: Option<&LayerColour>,
     ) -> Option<ShapeText> {
         let cx = self.cx;
-        let sheet = crate::read::sheet_of(at);
+        let sheet = crate::cells::read::sheet_of(at);
         let text = text_of(cx, at);
         let mut chars = Vec::new();
         let (mut runs, total, cut) = match &text {
@@ -256,7 +251,7 @@ impl<T: Target> Frame<'_, '_, '_, T> {
                     _ => break,
                 }
             }
-            let para = para_format(cx, &sheet, pp, tab_stops(cx, &sheet, tp));
+            let para = para_format(cx, &sheet, pp, TabRows::default().stops(cx, &sheet, tp));
             runs = vec![Run::new(String::new(), Arc::new(char_format(cx, &sheet, cp, layer)), Arc::new(para))];
         }
         let (width, height) = (cx.num(&sheet, "TxtWidth") * scale, cx.num(&sheet, "TxtHeight") * scale);
@@ -277,12 +272,12 @@ impl<T: Target> Frame<'_, '_, '_, T> {
     /// Lays out the runs of a label the renderer makes itself (`placeholder.rs`), **within budgets of its own** (`Limits::max_label_chars`, `Limits::label_time`: a
     /// flood of placeholders must not spend the characters and the time the file's own text has) and through the cache the file's text uses: a label at one size is
     /// laid out once however many frames hold it. `None` when the labels have no characters or time left, and the label is left off; nothing is noted, since the
-    /// label is no text of the file's. (A flood of labels at sizes of their own still fills the shared cache, which costs the file's text the layouts it had kept:
-    /// they are made again, within the file's own budget.)
+    /// label is no text of the file's. (A flood of labels at sizes of their own can still fill the shared cache before the file's text is laid out: the texts there is no room for are laid
+    /// out again in each frame, within the file's own budget.)
     pub(crate) fn lay_out_label(&mut self, runs: &[Run], block: &BlockFormat, width: f64, chars: usize) -> Option<Arc<Laid>> {
-        let key = hash_of(&[&runs, &block, &width.to_bits()]);
-        if let Some(known) = self.caches.layouts.get(&key) {
-            return Some(Arc::clone(known));
+        let key = layout_key(runs, block, width);
+        if let Some(known) = self.caches.layout(key) {
+            return Some(known);
         }
         if self.label_chars.saturating_add(chars) > self.limits.max_label_chars || self.limits.label_time.is_some_and(|limit| self.label_time > limit)
         {
@@ -293,10 +288,7 @@ impl<T: Target> Frame<'_, '_, '_, T> {
         let laid = Arc::new(lay_out(runs, block, Some(width).filter(|w| w.is_finite()), self.fonts));
         self.caches.laid_out = self.caches.laid_out.saturating_add(1);
         self.label_time += self.clock.since(started);
-        if self.caches.layouts.len() >= self.caches.max_layouts {
-            self.caches.layouts.clear();
-        }
-        self.caches.layouts.insert(key, Arc::clone(&laid));
+        self.caches.keep_layout(key, &laid);
         Some(laid)
     }
 
@@ -356,15 +348,13 @@ impl<T: Target> Frame<'_, '_, '_, T> {
                     }
                     self.cx.note(SkipKind::TextAsOutlines, || format!("{}: letters written as outlines", who()));
                 }
-                let scale = run.size / run.face.units_per_em().max(1.0);
                 // The glyphs are work, counted before they are painted: the same block in a thousand shapes is laid out once and painted a
                 // thousand times.
                 let painted = run.glyphs.len().min(MAX_GLYPHS_PER_BLOCK.saturating_sub(glyphs));
                 if !self.charge((painted as u64).saturating_mul(WORK_PER_GLYPH), who) {
                     return;
                 }
-                    if glyphs >= MAX_GLYPHS_PER_BLOCK {
-                    glyphs += 1;
+                let combined = self.glyph_outlines(run, &mut glyphs, who);
                 if combined.is_empty() {
                     continue;
                 }
@@ -457,17 +447,6 @@ impl<T: Target> Frame<'_, '_, '_, T> {
     }
 }
 
-/// The characters of a block's runs in order, with where each starts, which is what a glyph's `chars` count.
-struct OwnedSource {
-    text: String,
-    byte_at: Vec<usize>,
-}
-
-impl OwnedSource {
-    fn of(runs: &[Run]) -> OwnedSource {
-    fn borrow(&self) -> TextSource<'_> {
-        TextSource { text: &self.text, byte_at: &self.byte_at }
-    }
 /// The text a shape shows: its own `Text`, or when it has none its master shape's, **each field of it showing the shape's own `Field` row**
 /// (the characters stored in the master's `fld` are the master's displayed form; `diacraft_calc::inherited_parts`, the one reader
 /// the engine's readers share). An own `Text` with nothing in it is the shape's text and shows nothing: the master's plays no part.
@@ -480,8 +459,8 @@ fn text_of(cx: &Cx<'_, '_>, at: &diacraft_doc::ShapeRef) -> Option<Arc<Text>> {
         Ok(Some(step)) => cx.res.shape(&step.shape).and_then(|m| m.text.clone()),
         _ => None,
     }?;
-    // Each field shows the shape's own answer for its `Value`: a cell that follows a call that answers for the shape is worked out for it, as for any other reader.
-    Some(diacraft_calc::inherited_text_with(&cx.res, at, &master, &mut |sheet, addr| cx.worked_value(sheet, addr)))
+    // Each field shows the shape's own answer for its `Value`: a cell that follows a call that answers for the shape is worked out for it, as for any other reader. A block's text is at most four bytes to the character.
+    Some(diacraft_calc::inherited_text_with(&cx.res, at, &master, MAX_BLOCK_CHARS * 4, &mut |sheet, addr| cx.worked_value(sheet, addr)))
 }
 
 fn char_format(cx: &Cx<'_, '_>, at: &SheetRef, ix: u32, layer: Option<&LayerColour>) -> CharFormat {
@@ -515,7 +494,7 @@ fn char_format(cx: &Cx<'_, '_>, at: &SheetRef, ix: u32, layer: Option<&LayerColo
     }
 }
 
-/// The language a run is drawn in: what its `LangID` means in this drawing (`lang::effective`, design 5.1), as the tag the shaper and `Case` read, and empty for no
+/// The language a run is drawn in: what its `LangID` means in this drawing (`lang::effective`), as the tag the shaper and `Case` read, and empty for no
 /// language. A run with no cell anywhere on its chain is in the document's language, and a value that says none (`x-none`, `zxx`, empty, 0) is in none. The text measure
 /// (`diacraft_calc`, `TEXTWIDTH` and `TEXTHEIGHT`) reads a run's language by the same two functions, so that a text measured is the text drawn.
 fn run_language(cx: &Cx<'_, '_>, at: &SheetRef, addr: &CellAddr) -> String {
@@ -542,30 +521,6 @@ fn para_format(cx: &Cx<'_, '_>, at: &SheetRef, ix: u32, tabs: Vec<TabStop>) -> P
         text_pos_after_bullet: cx.num_at(at, &cell("TextPosAfterBullet"), 0.0),
         tabs,
     }
-}
-
-/// The stops of the `Tabs` row `ix`: cells `Position<j>` and `Alignment<j>` for each stop `j` (TAB-R*).
-fn tab_stops(cx: &Cx<'_, '_>, at: &SheetRef, ix: u32) -> Vec<TabStop> {
-    let key = SectionKey::new("Tabs", None);
-    let Some(rows) = cx.res.effective_rows(at, &key) else {
-        return Vec::new();
-    };
-    let Some(row) = rows.iter().find(|r| r.key == RowKey::Ix(ix)) else {
-        return Vec::new();
-    };
-    let mut stops = Vec::new();
-    for (name, _) in &row.cells {
-        let Some(j) = name.as_str().strip_prefix("Position") else {
-            continue;
-        };
-        if stops.len() >= 64 || j.is_empty() || !j.bytes().all(|b| b.is_ascii_digit()) {
-            continue;
-        }
-        let position = cx.num_at(at, &row_cell("Tabs", ix, name.as_str()), 0.0);
-        let alignment = cx.num_at(at, &row_cell("Tabs", ix, &format!("Alignment{j}")), 0.0).clamp(0.0, 255.0) as u8;
-        stops.push(TabStop { position, alignment });
-    }
-    stops
 }
 
 fn block_format(cx: &Cx<'_, '_>, at: &SheetRef, height: Option<f64>) -> BlockFormat {
@@ -605,7 +560,7 @@ fn build_runs(
     max_chars: usize,
     mut places: Option<&mut Vec<usize>>,
 ) -> (Vec<Run>, usize, bool) {
-    let (mut cp, mut pp, mut tp) = (0u32, 0u32, 0u32);
+    let mut markers = Markers { cp: 0, pp: 0, tp: 0 };
     let mut chars: HashMap<u32, Arc<CharFormat>> = HashMap::new();
     // The sizes of `sizes` by their row, the first of a row's entries winning: found once, not looked for again at every row of characters.
     let mut size_of_row: HashMap<u32, f64> = HashMap::new();
@@ -613,6 +568,7 @@ fn build_runs(
         size_of_row.entry(row).or_insert(size);
     }
     let mut paras: HashMap<(u32, u32), Arc<ParaFormat>> = HashMap::new();
+    let mut tabs = TabRows::default();
     let mut runs = Vec::new();
     let mut total = 0;
     // Allow a character, paragraph and tab marker for every character. Indentation and empty parts need a bound even though they draw nothing.
@@ -621,57 +577,33 @@ fn build_runs(
     // A full block of four-byte UTF-8 characters must fit. Count indentation against the input budget too.
     let mut bytes_left = max_chars.saturating_mul(4);
     for part in text.parts.iter().take(max_parts) {
-        let body: &str = match part {
-            TextPart::Cp(ix) => {
-                cp = *ix;
-                continue;
-            }
-            TextPart::Pp(ix) => {
-                pp = *ix;
-                continue;
-            }
-            TextPart::Tp(ix) => {
-                tp = *ix;
-                continue;
-            }
-            TextPart::Raw(_) | TextPart::OdfRaw(_) | TextPart::NativeRaw(_) => continue,
-            TextPart::Chars(s) => s,
-            TextPart::Fld { text, .. } => text,
-        };
+        let Some(body) = body_of(part, &mut markers) else { continue };
         if body.is_empty() {
             continue;
         }
-        let (prefix, clipped) = take_run_prefix(body, &mut bytes_left);
+        let Some(piece) = take_piece(body, &mut bytes_left, max_chars, total) else {
             cut = true;
             break;
-        let piece: String = if indent { String::new() } else { prefix.chars().take(max_chars - total).collect() };
-        let cut_here = clipped || (!indent && piece.len() < prefix.len());
-        let taken = piece.chars().count();
-        if let Some(places) = places.as_deref_mut().filter(|_| matches!(part, TextPart::Chars(_))) {
-            let count = if indent { prefix.len() } else { taken };
-            if count > max_chars.saturating_sub(places.len()) {
-                cut = true;
-                break;
-            }
-            if indent {
-                places.resize(places.len() + count, total);
-            } else {
-                places.extend(total..total + taken);
-            }
+        };
+        if record_places(places.as_deref_mut(), part, &piece, total, max_chars) {
+            cut = true;
+            break;
         }
-        if taken > 0 {
-            let char_fmt = Arc::clone(chars.entry(cp).or_insert_with(|| {
-                let mut format = char_format(cx, at, cp, layer);
-                if let Some(size) = size_of_row.get(&cp) {
+        if piece.taken > 0 {
+            let char_fmt = Arc::clone(chars.entry(markers.cp).or_insert_with(|| {
+                let mut format = char_format(cx, at, markers.cp, layer);
+                if let Some(size) = size_of_row.get(&markers.cp) {
                     format.size = *size;
                 }
                 Arc::new(format)
             }));
-            let para_fmt = Arc::clone(paras.entry((pp, tp)).or_insert_with(|| Arc::new(para_format(cx, at, pp, tab_stops(cx, at, tp)))));
-            runs.push(Run::new(piece, char_fmt, para_fmt));
-            total += taken;
+            let para_fmt = Arc::clone(
+                paras.entry((markers.pp, markers.tp)).or_insert_with(|| Arc::new(para_format(cx, at, markers.pp, tabs.stops(cx, at, markers.tp)))),
+            );
+            runs.push(Run::new(piece.text, char_fmt, para_fmt));
+            total += piece.taken;
         }
-        if cut_here {
+        if piece.cut_here {
             cut = true;
             break;
         }
@@ -682,14 +614,9 @@ fn build_runs(
     (runs, total, cut)
 }
 
-/// Lays out the text of shapes of one drawing as the renderer does, for a command that fits words to their blocks (see [`with_text_measurer`]).
-pub struct TextMeasurer<'x, 'a, 'c> {
-    cx: &'x Cx<'a, 'c>,
-    fonts: &'x FontDb,
-        let sheet = crate::read::sheet_of(at);
 /// Calls `read` with a measurer of the text of `doc` in the faces `fonts`.
 pub fn with_text_measurer<R>(doc: &diacraft_doc::Document, fonts: &FontDb, read: impl FnOnce(&TextMeasurer<'_, '_, '_>) -> R) -> R {
-    let mut ctx = crate::read::eval_ctx();
+    let mut ctx = crate::cells::read::eval_ctx();
     let cx = Cx::new(doc, &mut ctx);
     read(&TextMeasurer { cx: &cx, fonts })
 }
@@ -702,32 +629,29 @@ fn take_run_prefix<'a>(body: &'a str, bytes_left: &mut usize) -> (&'a str, bool)
     (prefix, end < body.len())
 }
 
-fn hash_of(parts: &[&dyn std::fmt::Debug]) -> u64 {
+/// The key a layout is kept under: all that the layout is given but the faces, hashed bit for bit.
+fn layout_key(runs: &[Run], block: &BlockFormat, width: f64) -> u64 {
     let mut h = DefaultHasher::new();
-    for part in parts {
-        format!("{part:?}").hash(&mut h);
-    }
+    hash_input(runs, block, &mut h);
+    h.write_u64(width.to_bits());
     h.finish()
 }
 
 /// Takes the frame of a shape's text block (paper inches, origin at its lower left, y up) to the page's paper inches, with the shape's own flips; the block's units are
 /// paper inches, and the shape's drawing units. `affine` takes the shape's frame to the page's drawing units, `groups` are the flips of the groups above the shape and `scale`
-/// takes drawing units to paper inches. The flips of the groups above are cancelled in the same place, about the same point, the block's local pin, and in the same way
-/// The shape's flip is in `affine` once and in the block's transform once, a group's flip is in `affine` only, so the block's transform takes it too.
+/// takes drawing units to paper inches. The flips of the groups above are cancelled in the same place, about the same point, the block's local pin, and in the same way:
+/// the shape's flip is in `affine` once and in the block's transform once, a group's flip is in `affine` only, so the block's transform takes it too.
 /// Two flips of one axis, at any two levels, are none.
 fn block_to_paper(cx: &Cx<'_, '_>, sheet: &SheetRef, affine: Affine, groups: Flips, scale: f64) -> Affine {
-    let finite = |n: f64| if n.is_finite() { n } else { 0.0 };
     let flipped = Flips::of(cx, sheet).then(groups);
     let flip_x = if flipped.x { -1.0 } else { 1.0 };
     let flip_y = if flipped.y { -1.0 } else { 1.0 };
     let inverse_scale = if scale > 0.0 { 1.0 / scale } else { 1.0 };
-    let to_shape = Affine::translate((finite(cx.num(sheet, "TxtPinX")), finite(cx.num(sheet, "TxtPinY"))))
-        * Affine::rotate(finite(cx.num(sheet, "TxtAngle")))
+    let to_shape = Affine::translate((finite_or_zero(cx.num(sheet, "TxtPinX")), finite_or_zero(cx.num(sheet, "TxtPinY"))))
+        * Affine::rotate(finite_or_zero(cx.num(sheet, "TxtAngle")))
         * Affine::scale_non_uniform(flip_x, flip_y)
-        * Affine::translate((-finite(cx.num(sheet, "TxtLocPinX")), -finite(cx.num(sheet, "TxtLocPinY"))));
+        * Affine::translate((-finite_or_zero(cx.num(sheet, "TxtLocPinX")), -finite_or_zero(cx.num(sheet, "TxtLocPinY"))));
     Affine::scale(scale) * affine * to_shape * Affine::scale(inverse_scale)
-}
-
 }
 
 fn alpha_of(alpha: u8, opacity: f64) -> u8 {
@@ -735,13 +659,9 @@ fn alpha_of(alpha: u8, opacity: f64) -> u8 {
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used)]
-
-    use super::*;
-    use crate::read::eval_ctx;
-    /// CodeRabbit s5-12 #1: the sizes asked take their row's runs, the first entry of a row winning, as a scan of the list found it.
-}
+#[path = "../../../../unit-tests/crates/render/src/lettering/text/tests.rs"]
+mod tests;
 
 #[cfg(kani)]
+#[path = "../../../../kani-tests/crates/render/src/lettering/text/kani_proofs.rs"]
 mod kani_proofs;

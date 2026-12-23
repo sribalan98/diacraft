@@ -1,32 +1,30 @@
 //! Shapes: the `Shape` elements of a page or master part, their text, their pictures and the `Connect` rows beside them.
 //!
-//! **Depth and count are checked before a shape is built.** A shape one level past `Limits::max_shape_depth`, the one past the cap of shapes in
-//! a part, and the one past the document's total are refused (`VsdxError::Limit`) before anything is stored for it. The recursion is one
-//! frame for each level and the level is checked first, so it cannot pass the cap (200, and `opc`'s XML depth cap is below it in the
-//! default limits); a test runs it on a small stack.
-//!
-//! **What `Master` and `MasterShape` do here.** In a page part they are the shape's ties to a master: a
-//! nested shape's `MasterShape` is looked up in the master of the nearest ancestor that has a `Master`. A
-//! `Master` or `MasterShape` that names nothing is read all the same and warned of: the model keeps the attribute and the
-//! resolver treats the shape as unlinked. In a master part neither is read (a master step is one level), so a master cannot name a master,
-//! and no cycle of masters can be made: the attributes are kept in `raw`.
+//! **Depth and count are checked before a shape is built.** A shape one level past `Limits::max_shape_depth`, the one past the cap of shapes in a part, and the
+//! one past the document's total are refused (`VsdxError::Limit`) before anything is stored for it; the recursion is one frame for each level and the level is
+//! checked first, so it cannot pass the cap (200, and `opc`'s XML depth cap is below it in the default limits), and a test runs it on a small stack. In a page
+//! part `Master` and `MasterShape` are the shape's ties to a master: a nested shape's `MasterShape` is looked up in the master of the
+//! nearest ancestor that has a `Master`, and one that names nothing is read all the same and warned of, the
+//! model keeping the attribute and the resolver treating the shape as unlinked. In a master part neither is read (a master step is one level), so a
+//! master cannot name a master and no cycle of masters can be made: the attributes are kept in `raw`.
+
+mod parts;
 
 use std::sync::Arc;
 
-use diacraft_doc::{Connect, Connects, ForeignData, Kept, Media, RawAttrs, RawNode, Shape, ShapeList, ShapeType, Sheet, Text, TextPart};
+use diacraft_doc::{Connect, Connects, ForeignData, Kept, Media, RawAttrs, RawNode, Shape, ShapeList, Sheet, Text, TextPart};
 use diacraft_opc::xml::{El, Node};
 
 use diacraft_sheetxml::price::{self, arc_str, kept_bytes};
 
-use crate::cost::{self, FOREIGN_BYTES, TEXT_BYTES};
-use crate::error::{LimitKind, VsdxError};
-use crate::held::Derived;
-use crate::ns::{Scope, ScopeExt};
-use crate::passthrough::{all_attrs, canonical_u32, element_cost, raw_element, read_flag, read_u32};
-use crate::reader::{Parsed, Reader, RelMap};
-use crate::sheet::{SheetTally, Took, style_link};
-const IMAGE_REL: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/image";
+use crate::error::VsdxError;
+use crate::ns::{IMAGE, Scope, ScopeExt};
+use crate::passthrough::{all_attrs, canonical_u32, element_cost, raw_element, read_u32};
+use crate::read::cost::{self, FOREIGN_BYTES, TEXT_BYTES};
+use crate::read::held::Derived;
+use crate::read::reader::{Parsed, Reader, RelMap};
 
+static EMPTY_IDS: std::sync::LazyLock<std::collections::HashSet<u32>> = std::sync::LazyLock::new(std::collections::HashSet::new);
 
 /// The part being read, for the shapes in it.
 pub(crate) struct PartState<'a> {
@@ -92,22 +90,18 @@ impl Reader<'_> {
         // The caps, before anything is stored for this shape.
         // The shape, its sheet and its place in the list of its parent, and every string it keeps: its names, and the attributes the model has no field for (a
         // number or a flag that reads as it is written is typed).
+        self.admit_shape(ps, el, depth, before)?;
 
         let mut shape = Shape::default();
         let mut sheet = Sheet::default();
-                    if !style_link(&mut sheet, k, v) {
-                        shape.raw.push(k, v);
-                    }
-                }
-            }
-        }
+        let (has_id, id_is_a_number) = self.shape_attrs(ps, el, &mut shape, &mut sheet);
         if !has_id {
             self.notes.warn("shape_without_id", || format!("a shape in {} has no ID and is read as ID 0", ps.name.escape_debug()));
         } else if id_is_a_number && !shape.del && !ps.ids.insert(shape.id) {
             // (`ID="007"` is the number 7 with its text kept, and 7 again is a repeat; `ID="x"` is no number, was warned of, and is not tracked.)
             // An `ID` used twice in a part: a reference to it finds the first shape, in document order (a shape before its children, a
-            // shape before its next sibling), and the later one is read and kept all the same. A deleted-member marker is no shape and takes no part
-            // Files give every one of them the `ID` 4294967295.
+            // shape before its next sibling), and the later one is read and kept all the same. A deleted-member marker is no shape and takes no part:
+            // files give every one of them the `ID` 4294967295.
             self.notes
                 .warn("duplicate_shape_id", || format!("two shapes in {} have ID {}; a reference finds the first", ps.name.escape_debug(), shape.id));
         }
@@ -118,31 +112,7 @@ impl Reader<'_> {
         self.check_links(ps, &shape, &sheet);
 
         // The master this shape's members look their `MasterShape` up in: its own, when it names one, else the one it was given.
-
-        let mut order = crate::unheld::KeptOrder::default();
-            match self.sheet_child(&mut sheet, &mut tally, child, &csc, ps.name, typed)? {
-                Took::Typed => {
-                    typed += 1;
-                    continue;
-                }
-                Took::Kept => continue,
-                Took::No => {}
-                    shape.text = Some(Arc::new(self.read_text(child, &csc)?));
-                    true
-                }
-                "Data1" | "Data2" | "Data3" => {
-                    match plain_text(child) {
-                            true
-                        }
-                        _ => false,
-                    }
-                }
-                    shape.foreign = Some(Arc::new(self.read_foreign(ps, child, &csc)?));
-                    true
-                }
-                "Shapes" if !shapes_seen => {
-                    shapes_seen = true;
-                    let (members, rest) = self.read_shapes(ps, child, &csc, depth + 1, scope_for_members)?;
+        let (tally, mut order) = self.shape_children(ps, el, sc, &mut shape, &mut sheet, depth, master_scope)?;
         order.note(shape.passthrough.len(), sheet.passthrough.len());
         self.put_order(&mut shape.ext, order)?;
         if let Some(ms) = shape.master_shape
@@ -194,7 +164,7 @@ impl Reader<'_> {
         if !self.master_shape_ids.contains_key(&master) {
             let mut ids = std::collections::HashSet::new();
             if let Some(Some(parsed)) = self.masters_parsed.get(master) {
-                collect_ids(&parsed.shapes, &mut ids);
+                ids.extend(parsed.shapes.walk().map(|(shape, _)| shape.id));
             }
             self.master_shape_ids.insert(master, ids);
         }
@@ -313,7 +283,7 @@ impl Reader<'_> {
         };
         // The target of an `image` relationship is a picture when it is of a format a viewer draws. A relationship of that type to a part of
         // another kind (the document part, say) is no picture, and is treated as the unsupported target it is: its own fallback, if it has one.
-        if rel.ty == IMAGE_REL && self.is_supported_picture(&target) {
+        if rel.ty == IMAGE && self.is_supported_picture(&target) {
             let media = self.load_image(ps.name, &target);
             // A picture that was loaded is the shape's: the row that says so is the picture's too when it says no more than its fields do (`held.rs`).
             if media.is_some() && crate::write::relative_target(ps.name, &target) == rel.target_raw {
@@ -327,8 +297,7 @@ impl Reader<'_> {
         }
         let fallback = match self.rels_of(&target) {
             Ok(rels) => {
-                let image =
-                    rels.items.iter().filter(|r| r.ty == IMAGE_REL).filter_map(|r| r.target.clone()).find(|name| self.is_supported_picture(name));
+                let image = rels.items.iter().filter(|r| r.ty == IMAGE).filter_map(|r| r.target.clone()).find(|name| self.is_supported_picture(name));
                 image.and_then(|name| self.load_image(ps.name, &name))
             }
             Err(VsdxError::Package(_)) => None,
@@ -451,29 +420,6 @@ impl Reader<'_> {
     }
 }
 
-static EMPTY_IDS: std::sync::LazyLock<std::collections::HashSet<u32>> = std::sync::LazyLock::new(std::collections::HashSet::new);
-
-/// The `ID` of every shape in a tree, nested ones too, with no recursion.
-fn collect_ids(top: &ShapeList, into: &mut std::collections::HashSet<u32>) {
-    let mut stack: Vec<&ShapeList> = vec![top];
-    while let Some(list) = stack.pop() {
-        for shape in list.iter() {
-            into.insert(shape.id);
-            if !shape.children.is_empty() {
-                stack.push(&shape.children);
-            }
-        }
-    }
-}
-
-/// The text of an element that holds text and nothing else (no attributes, no child elements, comments or instructions).
-fn plain_text(el: &El) -> Option<String> {
-    if !el.attrs.is_empty() || !el.children.iter().all(|n| matches!(n, Node::Text(_) | Node::CData(_))) {
-        return None;
-    }
-    Some(el.text())
-}
-
 /// `<cp IX="n"/>`, `<pp IX="n"/>`, `<tp IX="n"/>` and `<fld IX="n">text</fld>`, as the model's text parts. Anything with another attribute,
 /// another child, a number that is not plain, or another namespace is `None`, and the caller keeps the element whole.
 fn marker(el: &El, sc: &Scope) -> Option<TextPart> {
@@ -540,7 +486,7 @@ fn connect(el: &El) -> Option<Connect> {
 }
 
 /// Whether `content_type` is one of the types R45 lists as a picture a viewer draws (BMP, EMF, GIF, JPEG, PNG and TIFF, and the spellings seen of them): the reader finds a picture, and an
-/// embedded object's fallback, by the type of its part, and the writer types a picture it writes by the same list (`write/model.rs`, `picture_content_type`).
+/// embedded object's fallback, by the type of its part, and the writer types a picture it writes by the same list (`write/from_model/model.rs`, `picture_content_type`).
 pub(crate) fn is_picture_type(content_type: &str) -> bool {
     let ct = content_type.trim().to_ascii_lowercase();
     matches!(

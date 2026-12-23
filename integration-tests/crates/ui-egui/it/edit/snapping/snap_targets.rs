@@ -6,12 +6,11 @@ use diacraft_engine::snap::OPTIONS;
 use egui::{Key, Pos2, vec2};
 use serde_json::{Map, Value, json};
 
-use crate::editing::{at, edit_window, key, shape_ids};
-use crate::guides::{bounds, press_and_drag};
-use crate::saving::ctrl;
+use crate::edit::guides::guides::{bounds, press_and_drag};
+use crate::edit::text::editing::{at, edit_window, key, shape_ids};
+use crate::files::saving::ctrl;
 use crate::support::{Rest, Window, button, move_to, press, run_command};
 
-type P = (f64, f64);
 const CASES: [Case; 7] = [
     Case { option: "ruler", target: (5.0, 6.0), off: (2.0, 2.0), holds: (true, true) },
     Case { option: "grid", target: (5.0, 6.0), off: (3.0, 3.0), holds: (true, true) },
@@ -35,6 +34,7 @@ struct Case {
     holds: (bool, bool),
 }
 
+type P = (f64, f64);
 
 /// Every option off but Snap, Glue and `on`.
 fn only(w: &mut Window, on: Option<&str>) {

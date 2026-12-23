@@ -1,5 +1,5 @@
 //! What the editing commands snap, as functions a window calls too: the box of the shapes that move, their own connection
-//! points that are pulled with it, the edges a resize moves, and a resize's snap. The commands (`cmd/snap_params.rs`, `cmd/shape.rs`, `cmd/placement.rs`)
+//! points that are pulled with it, the edges a resize moves, and a resize's snap. The commands (`cmd/page/snap_params.rs`, `cmd/shape.rs`, `cmd/shape/placement.rs`)
 //! and the window's previews call these same functions, so that a preview lands where the release does; a window keeps a [`SnapPage`] for the frames of
 //! a drag and passes it in, where a command reads its own. Everything is in paper inches, y up.
 
@@ -35,7 +35,7 @@ pub struct SubjectBounds {
 /// What [`bounds_each`] made: the box each of the shapes aligns by (in the order asked), how many turned shapes among them kept the box round their corners, and what building
 /// the boxes round the others' paths cost.
 #[derive(Clone, Debug, PartialEq)]
-pub struct EachBounds {
+pub(crate) struct EachBounds {
     pub rects: Vec<Rect>,
     pub by_corners: usize,
     pub cost: OutlineWork,
@@ -102,6 +102,8 @@ impl OwnAxes {
         let right_handed = self.u.0 * self.v.1 - self.u.1 * self.v.0 > 0.0;
         Edges { left: x_lo, right: x_hi, bottom: if right_handed { y_lo } else { y_hi }, top: if right_handed { y_hi } else { y_lo } }
     }
+}
+
 /// The places of the shapes `ids` that are pulled with their box (their connection points, in paper inches), moved by `shift`: at most [`MAX_OWN_POINTS`]
 /// of them, read from at most [`MAX_OWN_SHAPES`] of the shapes, and a `Connection` section of more rows than [`MAX_CONNECTION_ROWS`] is not read. Each is
 /// its place plus `shift`, so the places for a shift of (0, 0) moved by a shift later are these to the last bit.
@@ -125,7 +127,7 @@ pub fn own_points(doc: &Document, page: u32, ids: &[u32], shift: P) -> Vec<P> {
 /// [`own_points`] of each of the shapes `moves` names, moved by the shift beside it and **each under a budget of its own**, in that order: what a call of [`own_points`] for each
 /// shape gives (`shape.place`, which moves each shape by its own distance), for at most [`MAX_OWN_SHAPES`] of them, with the shapes found in one walk of the page
 /// where a call for each searched the page from its top for each.
-pub fn own_points_each(doc: &Document, page: u32, moves: &[(u32, P)]) -> Vec<P> {
+pub(crate) fn own_points_each(doc: &Document, page: u32, moves: &[(u32, P)]) -> Vec<P> {
     let reader = Reader::new(doc);
     let k = units_per_inch(doc, page);
     let moves = moves.get(..MAX_OWN_SHAPES).unwrap_or(moves);
@@ -188,8 +190,8 @@ pub fn box_of(doc: &Document, page: u32, ids: &[u32]) -> Option<Rect> {
     Rect::round(&points)
 }
 
-/// The own frame of the shape `ids` name, when they name one shape that is turned by other than whole quarter turns and whose corners on the page make a rectangle with a size
-/// Its centre, its width and height as drawn and the direction of its own x axis, in paper inches. `None` for a shape that is not turned (its own
+/// The own frame of the shape `ids` name, when they name one shape that is turned by other than whole quarter turns and whose corners on the page make a rectangle with a size:
+/// its centre, its width and height as drawn and the direction of its own x axis, in paper inches. `None` for a shape that is not turned (its own
 /// sides are the page's, a quarter turn and a flip included), for a selection of more than one shape (the box of a selection is square to the page), and for a shape that is not
 /// there. The command (`shape.move`, `shape.place`) and the window's preview call this one function with [`bounds_of`], so that the shape's own sides line up where the release does.
 pub fn frame_of_shapes(doc: &Document, page: u32, ids: &[u32]) -> Option<OwnFrame> {
@@ -219,7 +221,7 @@ pub fn bounds_of(doc: &Document, page: u32, ids: &[u32]) -> Option<SubjectBounds
 /// The box each of the shapes `ids` aligns by, one at a time and under **one budget for all of them** (the query's, charged before each section is built): the box round the
 /// paths of a shape turned by other than whole quarter turns, else the box round its corners ([`bounds_of`] is the box round these). `shape.place` moves each shape by its own
 /// distance, so it needs each box and not their joint one. `None` if a shape is not there.
-pub fn bounds_each(doc: &Document, page: u32, ids: &[u32]) -> Option<EachBounds> {
+pub(crate) fn bounds_each(doc: &Document, page: u32, ids: &[u32]) -> Option<EachBounds> {
     let reader = Reader::new(doc);
     let k = units_per_inch(doc, page);
     let mut budget = super::geometry::Budget::new();
@@ -245,7 +247,7 @@ pub fn bounds_each(doc: &Document, page: u32, ids: &[u32]) -> Option<EachBounds>
 }
 
 /// The edges a resize moves: those that differ from the shape's present box by more than a millionth of an inch.
-pub fn moved_edges(now: &Rect, then: &Rect) -> Edges {
+pub(crate) fn moved_edges(now: &Rect, then: &Rect) -> Edges {
     let differs = |a: f64, b: f64| (a - b).abs() > 1.0e-6;
     Edges { left: differs(now.x0, then.x0), bottom: differs(now.y0, then.y0), right: differs(now.x1, then.x1), top: differs(now.y1, then.y1) }
 }
@@ -256,8 +258,6 @@ pub fn is_square(doc: &Document, page: u32, id: u32) -> bool {
     let Some(at) = doc.find_shape(Owner::Page(page), id) else { return false };
     let pose = reader.pose(&SheetRef::Shape(at.clone()));
     !pose.is_turned_or_flipped() && !reader.groups_turn(&at)
-}
-
 }
 
 /// The own axes of the shape `id` when it is turned or flipped (and in no group that is) and its corners on the page make a rectangle with a size: where a resize of it is snapped

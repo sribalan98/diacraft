@@ -1,13 +1,10 @@
 //! The General batch's figures, each built by the catalogue and held to what its spec records: every formula is a number, every fill closes, and the connection points, the handles, the
 //! `User` values the figure shares with the spec's reading, the locks and the group's members stand where `/` records them (M4, M7, M8, M9, M12). The tables of
 //! `facts.rs` are a transcription of those fields and the drawing code reads them separately, so a place that the drawing computes and the table says is a real check.
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 mod handle_drags;
 mod handle_effects;
 mod product;
-
-type Family = (&'static str, &'static [Facts]);
-
 
 use diacraft_doc::RowKey;
 
@@ -23,6 +20,8 @@ const FAMILIES: [Family; 7] = [
     ("Graph and Math", &super::graph_math::facts::FACTS),
     ("Venn", &super::venn::facts::FACTS),
 ];
+
+type Family = (&'static str, &'static [Facts]);
 
 /// The connectors Blocks shares with Connectors are that stencil's masters and are drawn there.
 fn mine(facts: &Facts) -> bool {

@@ -115,4 +115,5 @@ pub(crate) fn bracketed<'a>(cursor: &mut Cursor<'a>) -> Result<Option<(Asked<'st
 }
 
 #[cfg(test)]
+#[path = "../../../unit-tests/crates/mermaid/src/outline/tests.rs"]
 mod tests;

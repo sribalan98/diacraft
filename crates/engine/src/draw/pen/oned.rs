@@ -8,16 +8,21 @@
 //! [`OneD::of`] works the frame out for a path of a move and one segment, [`OneD::cells`] and [`OneD::row`] write it as cells, [`write_frame`] writes it into a shape whose path
 //! has changed, and [`make_two_d`] makes such a shape two-dimensional again where a second segment is added to it (drawing on from its end, closing it, Add Vertex).
 
+mod follow;
+
+pub(in crate::draw) use self::follow::{follow_ends, follow_written_ends, write_planned};
+
 use std::sync::Arc;
 
-use diacraft_doc::{Cell, CellAddr, CellName, Document, FormulaSlot, Row, ShapeRef, ShapeType, Sheet, SheetRef, Value};
+use diacraft_doc::{Cell, CellAddr, CellName, Document, Row, ShapeRef, ShapeType, Sheet, SheetRef, Value};
 use kurbo::Point;
 
 use super::bounds::bounds;
 use super::edit::end_of;
 use crate::draw::connector_split::is_connector;
-use crate::draw::connectors::{Which, frame_cells, set_glue};
+use crate::draw::connectors::{Which, exact_formula_cell, frame_cells, set_glue};
 use crate::draw::drop_scale::exact_length;
+use crate::draw::protect::end_refusal;
 use crate::draw::shapeops::{CRow, Frame, drawn_row_of, rel_row_of, share_of, share_text};
 use crate::draw::{Pose, Problem, Reader, checked, shape_mut};
 
@@ -32,6 +37,9 @@ const NO_CHORD: f64 = 1.0e-9;
 
 /// Under this share of the chord a path's extent across it is none: the noise of the arithmetic of a straight line is no height.
 const FLAT: f64 = 1.0e-9;
+
+/// The cells of the frame that [`make_two_d`] writes, beside the ends and triggers it takes away.
+const FRAME_CELLS: [&str; 7] = ["PinX", "PinY", "Width", "Height", "LocPinX", "LocPinY", "Angle"];
 
 /// The cells that say how a shape is routed.
 const ROUTE_CELLS: [&str; 3] = ["ShapeRouteStyle", "ConLineRouteExt", "ConFixedCode"];
@@ -97,7 +105,7 @@ impl OneD {
 
     /// `LocPinY`: the share of `Height` at which the chord lies, as a formula of it.
     fn loc_pin_y(&self) -> Cell {
-        formula(&format!("Height*{}", share_text(self.share)), self.height * self.share)
+        exact_formula_cell(&format!("Height*{}", share_text(self.share)), self.height * self.share)
     }
 
     /// The cells of the frame: the ends as values, the pin, size and angle by the formulas of a 1-D shape, `Height` a value, and the shape neither flipped nor resized by a rule.
@@ -133,12 +141,12 @@ impl OneD {
         }
         let x = |v: f64| {
             let k = share_of(v, self.length);
-            formula(&format!("Width*{}", share_text(k)), self.length * k)
+            exact_formula_cell(&format!("Width*{}", share_text(k)), self.length * k)
         };
         let y = |v: f64| {
             if self.height > 0.0 {
                 let k = share_of(v, self.height);
-                formula(&format!("Height*{}", share_text(k)), self.height * k)
+                exact_formula_cell(&format!("Height*{}", share_text(k)), self.height * k)
             } else {
                 exact_length(0.0)
             }
@@ -179,12 +187,6 @@ pub(crate) fn is_one_segment(rows: &[CRow]) -> bool {
     matches!(rows, [CRow::Move(_), CRow::Line(_) | CRow::Arc { .. } | CRow::EllipticalArc { .. } | CRow::Nurbs { .. }])
 }
 
-/// A length formula with the value it gives, every digit kept.
-fn formula(text: &str, value: f64) -> Cell {
-    let value = if value == 0.0 { 0.0 } else { value };
-    Cell::with_formula(text, Some(Value::from_number(value).unwrap_or_else(|| Value::from_text("0")))).with_unit("IN")
-}
-
 /// Whether the shape at `at` is a **drawn line** (**FLIP-1D-1**'s plain line): a one-dimensional shape of its own (no master and no member of one, not a group or a guide) that is no
 /// connector (no routable `ObjType`, no route of DiaCraft's). The Line, Arc, Pencil and Freeform tools draw these, and a file's own lines are these too.
 pub(crate) fn is_drawn_line_at(reader: &Reader<'_>, at: &ShapeRef) -> bool {
@@ -214,7 +216,7 @@ fn one_segment_to_the_end(sheet: &Sheet) -> bool {
     first.row_type.as_deref() == Some("MoveTo") && last.cells.get("X").and_then(|c| c.formula.text()) == Some("Width*1")
 }
 
-/// [`is_drawn_line_at`] for the shape `id` of page `page`: the window asks it before it offers a drawn line what it offered a shape with a box (a connector's start on it, an AutoConnect
+/// `is_drawn_line_at` for the shape `id` of page `page`: the window asks it before it offers a drawn line what it offered a shape with a box (a connector's start on it, an AutoConnect
 /// arrow let go on it, the marks of Edit Points).
 pub fn is_drawn_line(doc: &Document, page: u32, id: u32) -> bool {
     let reader = Reader::new(doc);
@@ -222,8 +224,8 @@ pub fn is_drawn_line(doc: &Document, page: u32, id: u32) -> bool {
 }
 
 /// Writes into the drawn line at `at` the ends, `Height` and `LocPinY` of `line`; `Width`, `Angle` and the pin follow their formulas, and one that holds a value only is
-/// written too. An end that holds a formula, and a cell that `GUARD` protects, is not overwritten: the call is refused in words, and the caller's copy of the document is dropped.
-/// Nothing is settled.
+/// written too. A formula in `PinX` places a point of the line, which a number in `LocPinX` names, so there the number keeps its share of the line. An end that holds a formula, and a cell that
+/// `GUARD` protects, is not overwritten: the call is refused in words, and the caller's copy of the document is dropped. Nothing is settled.
 pub(crate) fn write_frame(doc: &mut Document, page: u32, at: &ShapeRef, line: &OneD) -> Result<(), Problem> {
     for value in [line.begin.0, line.begin.1, line.end.0, line.end.1] {
         checked("coordinate", value)?;
@@ -232,28 +234,34 @@ pub(crate) fn write_frame(doc: &mut Document, page: u32, at: &ShapeRef, line: &O
     let writes: Vec<(&'static str, Cell)> = {
         let reader = Reader::new(doc);
         let mut writes = Vec::new();
+        // The length of the chord as it is before the edit.
+        let [b, e] = follow::ends_of(&reader, &sheet);
+        let was = (e.0 - b.0).hypot(e.1 - b.1);
         for (name, cell) in line.cells() {
             let held = reader.resolver().resolve(&sheet, &CellAddr::direct(name)).and_then(|found| found.formula.cell);
-            let has_formula = held.is_some_and(|c| matches!(c.formula, FormulaSlot::Local(_)));
             let guarded = held.is_some_and(Cell::is_guarded);
+            let free = follow::holds_a_value(&reader, &sheet, name);
             let write = match name {
                 "BeginX" | "BeginY" | "EndX" | "EndY" => {
-                    if has_formula {
+                    if !free {
                         return Err(Problem::failed(format!("{name} holds a formula, so moving the line's end would cut it: the edit is refused")));
                     }
-                    true
+                    Some(cell)
                 }
                 "Height" | "LocPinY" => {
                     if guarded {
                         return Err(Problem::failed(format!("{name} holds GUARD, so the drawing window does not change it: the edit is refused")));
                     }
-                    true
+                    Some(cell)
+                }
+                "LocPinX" if free && !follow::holds_a_value(&reader, &sheet, "PinX") => {
+                    follow::stretched(reader.number(&sheet, name), was, line.length).map(exact_length)
                 }
                 // The frame follows the ends by its formulas; one that is a number only follows them by being written.
-                "PinX" | "PinY" | "Width" | "LocPinX" | "Angle" => !has_formula,
-                _ => false,
+                "PinX" | "PinY" | "Width" | "LocPinX" | "Angle" => free.then_some(cell),
+                _ => None,
             };
-            if write {
+            if let Some(cell) = write {
                 writes.push((name, cell));
             }
         }
@@ -267,9 +275,36 @@ pub(crate) fn write_frame(doc: &mut Document, page: u32, at: &ShapeRef, line: &O
     Ok(())
 }
 
+/// Refuses the first cell of `names` of the shape at `at` that holds a `GUARD`, in the words of a drag (`write_length`): a command that writes it or takes it away is
+/// refused before it writes anything.
+pub(crate) fn require_unguarded<'n>(doc: &Document, at: &ShapeRef, names: impl IntoIterator<Item = &'n str>) -> Result<(), Problem> {
+    let sheet = SheetRef::Shape(at.clone());
+    let reader = Reader::new(doc);
+    let held =
+        |name: &str| reader.resolver().resolve(&sheet, &CellAddr::direct(name)).and_then(|found| found.formula.cell).is_some_and(Cell::is_guarded);
+    match names.into_iter().find(|name| held(name)) {
+        Some(name) => Err(Problem::failed(format!("`{name}` is protected by GUARD and cannot be changed by a drag"))),
+        None => Ok(()),
+    }
+}
+
+/// Whether the drawn line at `at` may be made two-dimensional ([`make_two_d`]): neither end is locked, since both are taken away, and no cell it writes or takes away
+/// holds a `GUARD`.
+pub(crate) fn may_become_two_d(doc: &Document, page: u32, at: &ShapeRef) -> Result<(), Problem> {
+    let id = doc.shape(at).ok_or_else(|| Problem::failed("the shape went away"))?.id;
+    for begin in [true, false] {
+        if let Some(locked) = end_refusal(doc, page, id, begin)? {
+            return Err(locked);
+        }
+    }
+    require_unguarded(doc, at, END_CELLS.into_iter().chain(END_TRIGGERS).chain(FRAME_CELLS))
+}
+
 /// Makes the drawn line at `at` a two-dimensional shape where it stands: its ends and their glue go, its pin, size and angle become values, and its local pin follows
-/// its size. The caller then writes the rows of the new box and moves the pin so that nothing drawn moves. Nothing is settled.
+/// its size. The caller then writes the rows of the new box and moves the pin so that nothing drawn moves. Nothing is settled. A locked end or a `GUARD` refuses it
+/// ([`may_become_two_d`]) before the first write.
 pub(crate) fn make_two_d(doc: &mut Document, page: u32, at: &ShapeRef) -> Result<(), Problem> {
+    may_become_two_d(doc, page, at)?;
     let sheet = SheetRef::Shape(at.clone());
     let (id, pin, size, angle) = {
         let reader = Reader::new(doc);
@@ -291,8 +326,8 @@ pub(crate) fn make_two_d(doc: &mut Document, page: u32, at: &ShapeRef) -> Result
         ("PinY", exact_length(pin.1)),
         ("Width", exact_length(size.0)),
         ("Height", exact_length(size.1)),
-        ("LocPinX", formula("Width*0.5", size.0 * 0.5)),
-        ("LocPinY", formula("Height*0.5", size.1 * 0.5)),
+        ("LocPinX", exact_formula_cell("Width*0.5", size.0 * 0.5)),
+        ("LocPinY", exact_formula_cell("Height*0.5", size.1 * 0.5)),
         ("Angle", Cell::constant(Value::from_number(angle).unwrap_or_else(|| Value::from_text("0")))),
     ] {
         held.set_cell(&CellAddr::direct(name), cell)?;

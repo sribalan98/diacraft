@@ -1,15 +1,16 @@
-//! What each step of the undo history is called: the reference's names, chosen by what the edit did, where the census has read them, and DiaCraft's own for
-//! the gestures it has not read yet. The names are asked of the history, as the window's Undo and Redo buttons ask them, and of `edit.undo` and `edit.redo`, as a program does.
+//! What each step of the undo history is called: the reference's names, chosen by what the edit did, and DiaCraft's own for
+//! the gestures not yet read. The names are asked of the history, as the window's Undo and Redo buttons ask them, and of `edit.undo` and `edit.redo`, as a program does.
 
 use diacraft_doc::{Cell, CellAddr, Owner, SheetRef, Value};
 use diacraft_engine::Session;
 use serde_json::{Value as Json, json};
 
-use crate::edit::{doc, drop_shape, id_of};
-use crate::native_common::Dir;
-use crate::swimlane::codes;
+use crate::draw::container::swimlane::codes;
+use crate::draw::shapes::edit::{doc, drop_shape, id_of};
+use crate::support::native_common::Dir;
 use crate::{blank_session, check_session, run};
 
+/// The Class: 65 x 26.7785 mm, its left edge at 92.5 mm and its bottom edge at 133.2215 mm.
 const LEFT: f64 = 92.5;
 const BOTTOM: f64 = 133.2215;
 const WIDE: f64 = 65.0;
@@ -30,13 +31,12 @@ fn steps(s: &Session) -> usize {
     s.history().map_or(0, |h| h.undo_len())
 }
 
-/// The census's Class: 65 x 26.7785 mm, its left edge at 92.5 mm and its bottom edge at 133.2215 mm.
 /// Drops the master with its middle at `(x, y)` millimetres.
 fn dropped_mm(s: &mut Session, master: &str, (x, y): (f64, f64)) -> u32 {
     drop_shape(s, master, mm(x), mm(y))
 }
 
-/// A metric drawing of the UML Class template (an A4 landscape page, 1:1) with the census's Class on it.
+/// A metric drawing of the UML Class template (an A4 landscape page, 1:1) with the Class on it.
 fn class_page() -> (Session, u32) {
     let mut s = Session::isolated();
     run(&mut s, "file.new", json!({"template": "uml_class", "units": "metric"}));
@@ -51,7 +51,7 @@ fn items(s: &Session, class: u32) -> Vec<u32> {
 
 /// The middle of the shape's box, in millimetres.
 fn middle_mm(s: &Session, id: u32) -> (f64, f64) {
-    let b = crate::container::boxed(doc(s), id);
+    let b = crate::draw::container::container::boxed(doc(s), id);
     ((b.0 + b.2) / 2.0 * 25.4, (b.1 + b.3) / 2.0 * 25.4)
 }
 
@@ -78,7 +78,7 @@ fn shapes_on_page(s: &Session) -> usize {
 
 #[test]
 fn an_autoconnect_with_a_master_is_drop_on_page_and_one_undo_takes_the_shape_and_its_connector() {
-    // The census's four tiles are three page-sized masters and the Projection symbol; a Basic Shapes Rectangle and a classifier stand for every other master.
+    // The four tiles are three page-sized masters and the Projection symbol; a Basic Shapes Rectangle and a classifier stand for every other master.
     for master in ["title-blocks.frame", "title-blocks.zones-4", "title-blocks.projection-symbol", "rectangle", "uml-class.class"] {
         let mut s = blank_session();
         let source = drop_shape(&mut s, "rectangle", 2.0, 4.0);
@@ -96,7 +96,7 @@ fn an_autoconnect_with_a_master_is_drop_on_page_and_one_undo_takes_the_shape_and
 
 #[test]
 fn an_autoconnect_with_a_stencil_files_master_is_drop_on_page() {
-    let (mut s, _dir) = crate::stencil_open::with_stencil();
+    let (mut s, _dir) = crate::stencil::store::stencil_open::with_stencil();
     let source = drop_shape(&mut s, "rectangle", 2.0, 4.0);
     run(&mut s, "connector.autoconnect", json!({"from": source, "direction": "right", "stencil": "file-1", "master": "Process"}));
     assert_eq!(last(&s), "Drop On Page");
@@ -104,8 +104,8 @@ fn an_autoconnect_with_a_stencil_files_master_is_drop_on_page() {
 
 #[test]
 fn an_autoconnect_with_no_master_keeps_autoconnect() {
-    // A click that finds no neighbour copies the shape, one that finds one joins it, a drag joins the shape it names, and a call with none of these copies: none is a drop of a master,
-    // and the census has read none.
+    // A click that finds no neighbour copies the shape, one that finds one joins it, a drag joins the shape it names, and a call with none of these
+    // copies: none is a drop of a master, and none is measured.
     let mut s = blank_session();
     let source = drop_shape(&mut s, "rectangle", 2.0, 4.0);
     run(&mut s, "connector.autoconnect", json!({"from": source, "direction": "up"}));
@@ -159,7 +159,7 @@ fn a_class_dropped_is_drop_on_page_though_the_items_it_makes_join_it() {
 
 #[test]
 fn a_drop_of_a_stencil_files_master_and_of_a_built_group_is_drop_on_page() {
-    let (mut s, _dir) = crate::stencil_open::with_stencil();
+    let (mut s, _dir) = crate::stencil::store::stencil_open::with_stencil();
     run(&mut s, "shape.drop", json!({"master": "Process", "stencil": "file-1", "page": 1, "x": 3.0, "y": 3.0}));
     assert_eq!(last(&s), "Drop On Page", "the stencil file's master");
     run(&mut s, "shape.drop", json!({"master": "garden-planning.planting-key", "page": 1, "x": 3.0, "y": 6.0}));
@@ -172,11 +172,11 @@ fn a_shape_dropped_or_moved_into_a_container_keeps_the_commands_name() {
     let mut s = blank_session();
     let container = id_of(&run(&mut s, "container.add", json!({"page": 1, "x": 5.0, "y": 5.0, "width": 4.0, "height": 3.0})));
     let inside = drop_shape(&mut s, "rectangle", 5.0, 5.0);
-    assert_eq!(crate::container::members(&mut s, container), [inside], "the fixture: it joins the container");
+    assert_eq!(crate::draw::container::container::members(&mut s, container), [inside], "the fixture: it joins the container");
     assert_eq!(last(&s), "Drop On Page");
     let out = drop_shape(&mut s, "rectangle", 9.0, 2.0);
     run(&mut s, "shape.move", json!({"ids": [out], "dx": -4.0, "dy": 3.0}));
-    assert!(crate::container::members(&mut s, container).contains(&out), "the fixture: moved in");
+    assert!(crate::draw::container::container::members(&mut s, container).contains(&out), "the fixture: moved in");
     assert_eq!(last(&s), "Move Object");
 }
 
@@ -217,7 +217,7 @@ fn an_item_moved_from_one_class_to_another_is_insert_into_list() {
     let (mut s, first_class) = class_page();
     let other = dropped_mm(&mut s, "uml-class.class", (MID_X + 120.0, MID_Y));
     let item = items(&s, first_class)[0];
-    let other_bottom = crate::container::boxed(doc(&s), other).1 * 25.4;
+    let other_bottom = crate::draw::container::container::boxed(doc(&s), other).1 * 25.4;
     let params = to_mm(&s, item, (MID_X + 120.0, other_bottom - 2.0));
     run(&mut s, "shape.move", params);
     assert!(items(&s, other).contains(&item) && !items(&s, first_class).contains(&item), "the fixture: it changed lists");
@@ -301,7 +301,7 @@ fn an_edit_that_changes_nothing_renames_no_older_step() {
     assert_eq!((steps(&s), last(&s)), (was, "Drop On Page"));
 }
 
-// ----: the commands the census read ----------------------------------------------------------------------------------------------------------------------
+// ----: the commands ----------------------------------------------------------------------------------------------------------------------
 
 #[test]
 fn the_commands_of_a_selected_rectangle_take_the_references_names() {
@@ -318,7 +318,7 @@ fn the_commands_of_a_selected_rectangle_take_the_references_names() {
     assert_eq!(name(&mut s, "shape.order", json!({"ids": [a], "to": "forward"})), "Bring forward");
     assert_eq!(name(&mut s, "shape.order", json!({"ids": [a], "to": "backward"})), "Send backward");
     assert_eq!(name(&mut s, "shape.duplicate", json!({"ids": [a]})), "Duplicate");
-    // A quarter turn, either way; any other angle, and a turn to an angle or about a point, keep today's name until a later change.
+    // A quarter turn, either way; any other angle, and a turn to an angle or about a point, keep today's name.
     assert_eq!(name(&mut s, "shape.rotate", json!({"ids": [a], "by": 90.0})), "Rotate Shape");
     assert_eq!(name(&mut s, "shape.rotate", json!({"ids": [a], "by": -90.0})), "Rotate Shape");
     assert_eq!(name(&mut s, "shape.rotate", json!({"ids": [a], "by": 45.0})), "Rotate shapes");
@@ -461,7 +461,7 @@ fn the_org_chart_pictures_take_the_references_names() {
 
 #[test]
 fn a_paste_and_a_duplicate_that_join_a_list_keep_their_own_names() {
-    // The copy joins and the step is still Paste or Duplicate. A paste joins by the box alone (census), so it is made inside the Class's box.
+    // The copy joins and the step is still Paste or Duplicate. A paste joins by the box alone, so it is made inside the Class's box.
     let (mut s, class) = class_page();
     let first = items(&s, class)[0];
     run(&mut s, "edit.copy", json!({"ids": [first]}));

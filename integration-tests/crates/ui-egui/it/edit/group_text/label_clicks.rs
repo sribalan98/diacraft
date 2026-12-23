@@ -7,7 +7,7 @@ use serde_json::json;
 
 use egui::Modifiers;
 
-use crate::editing::{at, click_at, drag_with, edit_window, frame_of};
+use crate::edit::text::editing::{at, click_at, drag_with, edit_window, frame_of};
 use crate::support::{Rest, Window, move_to};
 
 /// Half a second of frames: the next click is not the second of a double click.

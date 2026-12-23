@@ -14,6 +14,7 @@ macro_rules! cells {
             .row_formula("User", None, RowKey::name("C"), "Value", "User.B*2", "12")
             .row_formula("User", None, RowKey::name("Stale"), "Value", "2+2", "9")
     };
+}
 
 fn user(name: &str) -> CellAddr {
     CellAddr::in_row("User", None, RowKey::name(name), "Value")

@@ -4,6 +4,7 @@
 # terms of glossary.tsv. No other program's translated interface, no translation memory and no machine translation service was used.
 # The first labels (the tabs and the controls at the ends of the tab row) were contributed in public pull requests; see ATTRIBUTION.md.
 # A row is: context, the English text, the translation, separated by tabs. A label with no row shows in English.
+	(and {n} more)	(und {n} weitere)
 	A text longer than a million characters was checked up to its first million.	Ein Text mit mehr als einer Million Zeichen wurde bis zur ersten Million geprüft.
 	Accessibility	Barrierefreiheit
 	Add	Hinzufügen
@@ -62,7 +63,7 @@
 	Equal gaps down	Gleiche Abstände senkrecht
 	Flag repeated words	Wiederholte Wörter markieren
 	General	Allgemein
-	Grammar checking comes in DiaCraft 0.3.1.	Die Grammatikprüfung kommt in DiaCraft 0.3.1.
+	Grammar checking is planned for a later release.	Die Grammatikprüfung ist für eine spätere Version geplant.
 	Hide spelling errors	Rechtschreibfehler ausblenden
 	Horizontal	Horizontal
 	Horizontal distribution	Horizontale Verteilung
@@ -109,6 +110,7 @@
 	Spelling...	Rechtschreibung...
 	Suggest from main dictionary only	Nur aus dem Hauptwörterbuch vorschlagen
 	Suggestions	Vorschläge
+	The drawing changed, so nothing was saved, exported or put in.	Die Zeichnung hat gewechselt, deshalb wurde nichts gespeichert, exportiert oder eingefügt.
 	The file chooser closed.	Die Dateiauswahl wurde geschlossen.
 	The spelling check is complete.	Die Rechtschreibprüfung ist abgeschlossen.
 	Top	Oben

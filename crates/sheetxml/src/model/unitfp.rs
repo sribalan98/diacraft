@@ -10,19 +10,15 @@
 //! itself are not in it. The writer and the reader walk the same tree: the one the writer made, and the one the reader parsed.
 
 use diacraft_container::xml::{El, Node};
+use diacraft_doc::local_name;
 use diacraft_doc::stamp::{Digest, Stamp};
 
 use super::vocab::{at, el};
 
-/// The local name of an element or attribute name: what follows the prefix.
-fn local(name: &str) -> &str {
-    name.rsplit_once(':').map_or(name, |(_, l)| l)
-}
-
 /// Feeds an element's name and attributes. A declaration is not an attribute of the content (a program that writes the part again may declare namespaces where it
 /// likes), and a unit's own name and fingerprint are not in its fingerprint.
 fn open(digest: &mut Digest, e: &El, root: bool) {
-    digest.text("<").text(local(&e.name));
+    digest.text("<").text(local_name(&e.name));
     for (k, v) in &e.attrs {
         if k == "xmlns" || k.starts_with("xmlns:") || (root && (k == at::DEF || k == at::FP)) {
             continue;
@@ -45,7 +41,7 @@ pub(super) fn fingerprint(root: &El, named: &dyn Fn(&str) -> Option<Stamp>) -> S
         stack.push((e, at_child.saturating_add(1)));
         match node {
             Node::El(child) => {
-                if local(&child.name) == el::SAME {
+                if local_name(&child.name) == el::SAME {
                     // What it stands for, and not what it says: a `same` that names no unit is `?`.
                     digest.text("same");
                     match child.attr(at::OF).and_then(named) {
@@ -70,5 +66,5 @@ pub(super) fn fingerprint(root: &El, named: &dyn Fn(&str) -> Option<Stamp>) -> S
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../unit-tests/crates/sheetxml/src/model/unitfp/tests.rs"]
+mod tests;

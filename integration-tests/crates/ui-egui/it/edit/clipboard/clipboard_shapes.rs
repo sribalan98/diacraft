@@ -19,7 +19,7 @@ use egui::os::OperatingSystem;
 use egui::{Event, Key, Modifiers, ViewportCommand};
 use serde_json::{Value, json};
 
-use crate::editing::shape_ids;
+use crate::edit::text::editing::shape_ids;
 use crate::support::{Rest, Window, call, commands, controlled_with, fast_window, press, run_command};
 
 const CTRL: Modifiers = Modifiers::COMMAND;
@@ -60,8 +60,6 @@ pub(crate) struct Desk {
     waiting_reads: VecDeque<(u32, bool, ReadSlot)>,
 }
 
-pub(crate) type Shared = Arc<Mutex<Desk>>;
-
 /// What the desk holds, as a backend for the portable read: whose it is, and the window that reads.
 struct Seen<'a> {
     held: &'a BTreeMap<String, Vec<u8>>,
@@ -76,12 +74,15 @@ struct HeldPut(PutSlot, Arc<Mutex<bool>>);
 /// An answer the desk gave at once.
 struct Now<T>(Option<T>);
 
+struct Answer(ReadSlot);
+
 pub(crate) type PutSlot = Arc<Mutex<Option<Result<Written, String>>>>;
 pub(crate) type ReadSlot = Arc<Mutex<Option<ShapesOffer>>>;
 
+pub(crate) type Shared = Arc<Mutex<Desk>>;
+
 /// A way a person cuts what is selected.
 type CutBy = fn(&mut Window);
-
 
 impl Desk {
     fn take(&mut self, window: u32, mut item: Item) -> Written {
@@ -165,8 +166,6 @@ impl Backend for Seen<'_> {
 
     fn owns(&mut self, _deadline: Instant) -> Result<bool, ClipboardError> {
         Ok(self.owner == Some(self.window))
-    }
-}
     }
 }
 
@@ -264,11 +263,12 @@ impl<T> PendingAnswer<T> for Now<T> {
     }
 }
 
-struct Answer(ReadSlot);
-
 impl PendingOffer for Answer {
     fn poll(&mut self) -> Option<ShapesOffer> {
         self.0.lock().unwrap().take()
+    }
+}
+
 /// A drawing of two rectangles labelled `Alpha` and `Ünïcødé ✓`, a connector between them (3), or with `bare` no labels at all.
 pub(crate) fn drawing(bare: bool) -> Session {
     diacraft_engine::measure::use_bundled_fonts();
@@ -408,7 +408,7 @@ fn a_copy_in_one_window_pastes_as_shapes_in_another() {
     assert_eq!(shapes(&b), 7);
 }
 
-/// A copy that holds shapes offers no plain text (item 6, the owner's ruling of 2026-11-29): its labels travel in the HTML and in DiaCraft's
+/// A copy that holds shapes offers no plain text (item 6): its labels travel in the HTML and in DiaCraft's
 /// own format, so a program that prefers text does not take them in place of the picture.
 #[test]
 fn a_copy_that_holds_shapes_offers_no_plain_text_q34_2() {
@@ -523,7 +523,8 @@ fn a_put_that_failed_leaves_the_labels_to_egui_unless_a_newer_copy_was_made() {
     let mut a = window(drawing(false), 1, &desk, false);
     assert_eq!(copy_all(&mut a), ["Alpha\nÜnïcødé ✓"]);
     assert!(a.state().notice().is_some_and(|n| n.contains("refused")), "{:?}", a.state().notice());
-    // Another program then holds the very same text: it proves nothing, and the copy is not pasted for it. It is that program's text, pasted as a text box.
+    // Another program then holds the very same text: it proves nothing, and the copy is not pasted for it. It is that program's text, pasted as a
+    // text box.
     desk.lock().unwrap().other_program_puts_text("Alpha\nÜnïcødé ✓");
     paste(&mut a);
     assert_eq!(shapes(&a), 4, "one text box, not the shapes copied before");
@@ -683,7 +684,7 @@ fn a_cut_of_a_member_of_a_locked_container_is_refused_and_the_system_clipboard_i
     }
 }
 
-/// In the window (project rule; owner ruling, 2026-12-06, Q-LOCKEDGE (a)): a rectangle X that two containers hold, the second with Lock Container
+/// In the window (project rule): a rectangle X that two containers hold, the second with Lock Container
 /// on: Ctrl+X of the first is refused in the words of X and of the locked container that stays, and nothing changes, the system clipboard included.
 #[test]
 fn a_cut_that_would_take_a_shape_out_of_another_locked_container_is_refused_in_the_window() {
@@ -946,7 +947,7 @@ fn one_copied_and_clicked(desk: &Shared) -> Window {
     select(&mut w, &[1]);
     send(&mut w, Event::Copy);
     settle(&mut w);
-    crate::editing::click_at(&mut w, 3.0, 2.0);
+    crate::edit::text::editing::click_at(&mut w, 3.0, 2.0);
     assert!(w.state().selection().is_empty(), "the click dropped the selection");
     w
 }
@@ -987,4 +988,55 @@ fn a_system_paste_that_pastes_nothing_keeps_the_click() {
     desk.lock().unwrap().other_program_puts(&[(TEXT, b"Words")]);
     paste(&mut w);
     assert!(at_click(last_pin(&w), (3.0, 2.0)), "{:?}", last_pin(&w));
+}
+
+/// Copy Page as Picture puts the page's pictures alone on the system clipboard, and a paste reads what is there and not the shapes copied before: a
+/// paste made while that put is still running waits for it, as a paste after a label's copy does, and does not paste the session's older shapes.
+#[test]
+fn a_paste_while_copy_page_as_picture_still_runs_pastes_the_picture_and_not_the_older_shapes() {
+    let desk = Shared::default();
+    let mut a = window(drawing(false), 1, &desk, false);
+    copy_all(&mut a);
+    assert_eq!(shapes(&a), 3);
+    {
+        let mut held = desk.lock().unwrap();
+        held.puts = Puts::Held;
+        held.hold_reads = true;
+    }
+    run_command(&mut a, "window.copyPagePicture", json!({}));
+    paste(&mut a);
+    assert_eq!(shapes(&a), 3, "the shapes of the older copy are not pasted while the page's picture is on its way");
+    desk.lock().unwrap().release_puts(&[true]);
+    settle(&mut a);
+    desk.lock().unwrap().release_reads();
+    settle(&mut a);
+    assert_eq!(shapes(&a), 4, "the paste is of the page's picture, one shape");
+}
+
+/// A paste that waits for the system clipboard is dropped when another drawing takes the window's place: an opened file is another drawing even when the session the
+/// window takes for it has made as many drawings and copies as the one it replaces (both count from their own start).
+#[test]
+fn a_paste_waiting_for_the_clipboard_is_dropped_when_a_file_is_opened_in_the_window() {
+    let dir = crate::support::TempDir::new("clipboard-paste-then-open");
+    let path = dir.file("saved.diacraft");
+    let mut saved = blank();
+    saved.execute("shape.drop", &json!({"master": "rectangle", "page": 1, "x": 2.0, "y": 2.0})).unwrap();
+    saved.execute("file.save_as", &json!({"path": path.to_str().unwrap()})).unwrap();
+    let desk = Shared::default();
+    let mut a = window(blank(), 1, &desk, false);
+    {
+        let mut held = desk.lock().unwrap();
+        held.other_program_puts_text("pasted into the wrong drawing");
+        held.hold_reads = true;
+    }
+    send(&mut a, Event::Paste("anything".to_owned()));
+    a.step();
+    let ctx = a.ctx.clone();
+    a.state_mut().open_path(&ctx, path);
+    a.rest();
+    assert_eq!(a.state().session().path().and_then(|p| p.file_name()).and_then(|n| n.to_str()), Some("saved.diacraft"), "the file was opened");
+    desk.lock().unwrap().release_reads();
+    settle(&mut a);
+    assert_eq!(shapes(&a), 1, "the paste asked for in the drawing that is gone does not land in the file that was opened");
+    assert!(!a.state().session().is_dirty(), "the opened file is as it was read");
 }

@@ -1,16 +1,18 @@
 //! The header of a topic: `key: value` lines between two lines of three dashes.
 //!
-//! The keys are `id`, `title`, `summary` and `keywords`, `unlisted`, and the fields only the website reads: `site`, `path`, `description`, `seo_title`, `picture` and `h1`. A key
+//! The keys are `id`, `title`, `summary` and `keywords`, `unlisted`, `aliases`, and the fields only the website reads: `site`, `path`, `description`, `seo_title`, `picture` and `h1`. A key
 //! the format does not have is a problem and is ignored; a topic with no usable `id` or `title` is refused, since nothing can address or name it.
 
+mod alias;
+mod site_fields;
+
+pub use alias::Alias;
+pub use site_fields::SiteFields;
 use std::collections::HashSet;
 
 use crate::inline::valid_id;
-use crate::{Code, MAX_HEADER_BYTES, MAX_KEYWORDS, Problem, report};
-        self.path.clone().unwrap_or_else(|| match id {
-            "home" => "help/index".to_owned(),
-            _ => format!("help/{id}"),
-        })
+use crate::{Code, MAX_ALIASES, MAX_HEADER_BYTES, MAX_KEYWORDS, Problem, report};
+
 const MAX_TITLE: usize = 80;
 const MAX_SUMMARY: usize = 160;
 const MAX_SEO_TITLE: usize = 60;
@@ -31,6 +33,8 @@ pub struct KeyLines {
     pub description: usize,
     /// `seo_title`.
     pub seo_title: usize,
+    /// `aliases`.
+    pub aliases: usize,
 }
 
 /// A topic's header.
@@ -46,12 +50,21 @@ pub struct Header {
     pub keywords: Vec<String>,
     /// `unlisted: yes`: a topic the help home does not list.
     pub unlisted: bool,
+    /// `aliases`: the topics merged into this one, comma-separated. Each old id still finds this topic.
+    pub aliases: Vec<Alias>,
     /// The fields only the website reads.
     pub site: SiteFields,
     /// The lines the keys are on.
     pub lines: KeyLines,
 }
 
+/// Where the page of the topic `id` is when its header has no `path`.
+fn default_path(id: &str) -> String {
+    match id {
+        "home" => "help/index".to_owned(),
+        _ => format!("help/{id}"),
+    }
+}
 
 /// Reads the header of `src`: the header, the rest of the text, and the number of the line that rest starts at. A file with no header, one that is never closed, one over
 /// the cap, and one with no usable `id` or `title` are refused.
@@ -149,6 +162,10 @@ fn set_field(header: &mut Header, key: &str, value: &str, n: usize, problems: &m
             header.keywords = keywords(problems, n, value);
         }
         "unlisted" => header.unlisted = yes_no(problems, n, key, value).unwrap_or(false),
+        "aliases" => {
+            header.lines.aliases = n;
+            header.aliases = aliases(problems, n, value);
+        }
         // A value that is neither is a problem on its own: the topic is read as not published, so that no second problem follows from it.
         "site" => header.site.publish = yes_no(problems, n, key, value).unwrap_or(false),
         "path" => header.site.path = path(problems, n, value),
@@ -206,9 +223,36 @@ fn keywords(problems: &mut Vec<Problem>, line: usize, value: &str) -> Vec<String
     words
 }
 
-/// A page's path: folders and names of lowercase words with dashes, joined by `/`, at most 64 bytes.
+/// The entries of an `aliases` line: `id` or `id=folder/name`, separated by commas, white space trimmed, none empty, at most the cap. An entry that is not one is a problem and
+/// is left out.
+fn aliases(problems: &mut Vec<Problem>, line: usize, value: &str) -> Vec<Alias> {
+    let mut out = Vec::new();
+    for entry in value.split(',').map(str::trim).filter(|e| !e.is_empty()) {
+        if out.len() >= MAX_ALIASES {
+            report(problems, line, Code::TooManyAliases, "");
+            break;
+        }
+        let (id, path) = match entry.split_once('=') {
+            Some((id, path)) => (id.trim(), Some(path.trim())),
+            None => (entry, None),
+        };
+        if !valid_id(id) || !path.is_none_or(valid_path) {
+            report(problems, line, Code::HeaderValue, "aliases");
+            continue;
+        }
+        out.push(Alias { id: id.to_owned(), path: path.map(str::to_owned) });
+    }
+    out
+}
+
+/// Whether `value` is a page's path: folders and names of lowercase words with dashes, joined by `/`, at most 64 bytes.
+fn valid_path(value: &str) -> bool {
+    value.len() <= 64 && value.split('/').all(valid_id)
+}
+
+/// A page's path ([`valid_path`]), or the problem it is.
 fn path(problems: &mut Vec<Problem>, line: usize, value: &str) -> Option<String> {
-    if value.len() <= 64 && value.split('/').all(valid_id) {
+    if valid_path(value) {
         return Some(value.to_owned());
     }
     report(problems, line, Code::HeaderValue, "path");

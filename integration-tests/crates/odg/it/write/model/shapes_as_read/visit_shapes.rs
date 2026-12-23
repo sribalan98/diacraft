@@ -7,11 +7,13 @@
 use diacraft_doc::{Document, HeldGroup};
 use diacraft_odg::{Limits, WriteOptions, read, write_with};
 
-use crate::drawing::Drawing;
-use crate::visit_styles::{GR1, assert_same, part, rect, source_of, through_codec, visit};
+use crate::support::drawing::Drawing;
+use crate::write::model::shapes_as_read::visit_styles::{GR1, assert_same, part, rect, source_of, through_codec, visit};
+
 // ------------------------------------------------------------------------------------------------------------------------------------------------ class 1: the glue points of a plain shape
 
 /// A `draw:glue-point` it: a percentage in each of the two places and a way out the cells spell otherwise.
+const POINT: &str = r#"<draw:glue-point draw:id="5" svg:x="10%" svg:y="-20%" draw:escape-direction="horizontal"/>"#;
 
 // ------------------------------------------------------------------------------------------------------------------------------------------------ the kept data of a graphic style
 
@@ -515,4 +517,24 @@ fn the_shapes_the_fuzz_targets_start_from_come_back() {
         r#"<draw:connector draw:style-name="gr1" draw:start-shape="n1" draw:start-glue-point="1" draw:end-shape="n2" draw:end-glue-point="3" svg:x1="5cm" svg:y1="14cm" svg:x2="8cm" svg:y2="14cm"/>"#
     );
     assert_same("the seed of the fuzz targets", &on_gr1(seed));
+}
+
+// ------------------------------------------------------------------------------------------------------------------------------------------------ what a text box holds that is no paragraph
+
+/// A child of a text box that is no paragraph, no heading and no list (a section, a numbered paragraph) comes back **in the box**, and not beside it in the frame, where its text is no text of the
+/// drawing.
+#[test]
+fn a_child_of_a_text_box_that_is_no_paragraph_comes_back_in_the_box() {
+    for (what, child) in [
+        ("a section", r#"<text:section text:name="S1"><text:p>Moor</text:p></text:section>"#),
+        ("a numbered paragraph", r#"<text:numbered-paragraph text:list-id="l1"><text:p>Moor</text:p></text:numbered-paragraph>"#),
+    ] {
+        let frame = format!(
+            r#"<draw:frame svg:x="1cm" svg:y="1cm" svg:width="5cm" svg:height="2cm"><draw:text-box><text:p>Berth</text:p>{child}</draw:text-box></draw:frame>"#
+        );
+        let (written, _) = visit(&source_of(&Drawing::a4().page(&frame))).unwrap_or_else(|e| panic!("{what}: {e}"));
+        let content = part(&written, "content.xml");
+        let inside = element(&content, "draw:text-box");
+        assert!(inside.contains("Moor"), "{what} is out of the box: {content}");
+    }
 }

@@ -6,12 +6,13 @@ use std::collections::BTreeMap;
 use diacraft_doc::{DIACRAFT_URN, Document};
 use diacraft_opc::{Limits, Package};
 use diacraft_testkit::package::{CT_SOLUTION, CT_SOLUTIONS, NS_2012, NS_R, PageSpec, Pkg, VIS, VsdxBuilder, ZipItem, cell, shape};
-use diacraft_vsdx::{DiacraftPart, OriginalBytes, WriteOptions, Written, read, write_with};
+use diacraft_vsdx::{DiacraftPart, OriginalBytes, WriteOptions, Written, write_with};
 
 use crate::{read_ok, read_with};
 
 const DIACRAFT_SOLUTION: &str = r#"<SolutionXML Name="DiaCraft"><dc:Data xmlns:dc="urn:app.diacraft:extension" dc:version="1"><dc:snap alignment_box="1"/><dc:later keep="me"/></dc:Data><Note>another reader's</Note></SolutionXML>"#;
 
+// ----------------------------------------------------------------------------------------------------
 
 const OURS: &str =
     r#"<SolutionXML Name="DiaCraft"><dc:Data xmlns:dc="urn:app.diacraft:extension" dc:version="1"><dc:snap glue="0"/></dc:Data></SolutionXML>"#;
@@ -198,21 +199,37 @@ fn data_of_another_version_is_read_whole_and_a_save_of_something_else_leaves_it(
 #[test]
 fn hostile_solution_parts_read_and_save_without_a_panic() {
     let big = "x".repeat(1 << 16);
+    // Each part with what its save says of the DiaCraft part: `None` when the choice is written into it, else the words that say why it is left as it is.
     let cases = [
-        r#"<SolutionXML Name="DiaCraft"><dc:Data xmlns:dc="urn:app.diacraft:extension"/></SolutionXML>"#.to_owned(),
-        format!(
-            r#"<SolutionXML Name="DiaCraft"><dc:Data xmlns:dc="urn:app.diacraft:extension" dc:version="1"><dc:snap a="{big}"/></dc:Data></SolutionXML>"#
+        (r#"<SolutionXML Name="DiaCraft"><dc:Data xmlns:dc="urn:app.diacraft:extension"/></SolutionXML>"#.to_owned(), Some("it states no version")),
+        (
+            format!(
+                r#"<SolutionXML Name="DiaCraft"><dc:Data xmlns:dc="urn:app.diacraft:extension" dc:version="1"><dc:snap a="{big}"/></dc:Data></SolutionXML>"#
+            ),
+            None,
         ),
-        r#"<SolutionXML Name="DiaCraft"><dc:Data xmlns:dc="urn:other" dc:version="1"/></SolutionXML>"#.to_owned(),
-        r#"<SolutionXML Name="diacraft"><dc:Data xmlns:dc="urn:app.diacraft:extension" dc:version="1"/></SolutionXML>"#.to_owned(),
-        "not xml".to_owned(),
+        (r#"<SolutionXML Name="DiaCraft"><dc:Data xmlns:dc="urn:other" dc:version="1"/></SolutionXML>"#.to_owned(), None),
+        (
+            r#"<SolutionXML Name="diacraft"><dc:Data xmlns:dc="urn:app.diacraft:extension" dc:version="1"/></SolutionXML>"#.to_owned(),
+            Some("is not a SolutionXML named DiaCraft"),
+        ),
+        ("not xml".to_owned(), Some("is not XML")),
     ];
-    for solution in cases {
+    for (solution, said) in cases {
         let original = VsdxBuilder::new().page(PageSpec::new(1, "A")).solution("DiaCraft", &solution).build();
-        let Ok((mut doc, _)) = read(&original, &diacraft_vsdx::Limits::default()) else { continue };
+        let (mut doc, _) = read_ok(&original);
         let baseline = doc.clone();
-        doc.set_diacraft_child("snap", Some(&[("glue", "0")]));
-        let _ = write_with(&doc, Some(&OriginalBytes { bytes: &original, baseline: Some(&baseline) }), &options());
+        assert!(doc.set_diacraft_child("snap", Some(&[("glue", "0")])));
+        let written = save(&doc, &original, &baseline);
+        let after = parts(&written.bytes);
+        let part = text(&after, "/visio/solutions/solution1.xml");
+        if let Some(words) = said {
+            assert!(written.warnings.iter().any(|w| w.contains(words)), "{words}: {:?}", written.warnings);
+            assert_eq!(after.get("/visio/solutions/solution1.xml"), parts(&original).get("/visio/solutions/solution1.xml"));
+        } else {
+            assert!(written.warnings.iter().all(|w| !w.contains("DiaCraft")), "{:?}", written.warnings);
+            assert!(part.contains(r#"<dc:snap glue="0"/>"#), "{part}");
+        }
     }
 }
 
@@ -233,7 +250,6 @@ fn data_taken_out_of_the_model_takes_the_data_element_out_of_the_part_and_nothin
     assert!(written.document.diacraft.is_none());
 }
 
-// ----------------------------------------------------------------------------------------------------: M1, M2, L1, L3
 fn base() -> VsdxBuilder {
     VsdxBuilder::new().page(PageSpec::new(1, "A").shapes(&shape(1, &cell("PinX", "1"))))
 }
@@ -285,7 +301,7 @@ fn solutions_untouched(before: &[u8], after: &[u8]) {
 
 #[test]
 fn data_the_reader_did_not_read_is_left_as_it_is_and_the_save_says_so() {
-    // Data with no version, and a part over the size the reader reads, are not in the model; a model that gained data of
+    // M1: data with no version, and a part over the size the reader reads, are not in the model; a model that gained data of
     // its own must not replace them.
     let unversioned = r#"<SolutionXML Name="DiaCraft"><dc:Data xmlns:dc="urn:app.diacraft:extension"><dc:snap grid="0"/></dc:Data></SolutionXML>"#;
     // The cap of the part is 64 MiB (the part carries the data of the other format); the padding is text that does not compress to a ratio the container refuses.
@@ -462,7 +478,7 @@ fn types_text(bytes: &[u8]) -> String {
 #[test]
 fn a_save_that_changes_only_a_snap_option_leaves_the_content_types_stream_as_the_file_wrote_it() {
     // The ruler and the grid are the file's own words (in the document part); every other option is in DiaCraft's part, which the file has or has not.
-    // Neither adds, changes or takes out a row of `[Content_Types].xml`, and then writes the file's own bytes.
+    // Neither adds, changes or takes out a row of `[Content_Types].xml`, and the file's own bytes are written.
     for original in [base().build(), base().solution("DiaCraft", OURS).build()] {
         let (mut doc, _) = read_ok(&original);
         let baseline = doc.clone();
@@ -518,7 +534,7 @@ fn the_rows_of_a_part_taken_out_leave_the_stream_as_a_file_without_them_wrote_it
 
 #[test]
 fn the_index_stays_when_it_holds_anything_but_our_row_and_goes_when_it_holds_nothing() {
-    // L-d: the index went when no other `Solution` row was left, with the comment or the element another writer had put in it.
+    // The index stays when it holds anything but our row (a comment or an element another writer put in it), and goes when it holds nothing.
     let rows = r#"<Solution Name="DiaCraft"><Rel r:id="rId1"/></Solution><!-- another writer's note --><Notes Count="2"/>"#;
     let original = base().with(hand_made(&index_of(rows), &[("rId1", OURS)])).build();
     let (mut doc, _) = read_ok(&original);

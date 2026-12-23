@@ -1,7 +1,6 @@
 //! Containers: `container.add` and its settings, who is a member when shapes are dropped, moved, copied and deleted, Fit to Contents and the automatic resizing,
 //! locking, disbanding, the shapes on an edge, and what a file holds. Through `Session::execute` as the control channel, the CLI and MCP call. Numbers are paper inches on a page
-//! of the default scale, where they are the cells' own. Each test names the row of
-//! it holds to.
+//! of the default scale, where they are the cells' own. Each test names the row of the specification it holds to.
 
 mod designs;
 mod format_tab;
@@ -11,8 +10,12 @@ use diacraft_doc::{Document, Owner};
 use diacraft_engine::{EngineError, Session};
 use serde_json::{Value as Json, json};
 
-use crate::edit::{doc, drop_shape, id_of, num};
+use crate::draw::shapes::edit::{doc, drop_shape, id_of, num};
 use crate::{bad_params_msg, blank_session, check_session, run, snapshot};
+
+/// The margin of the default style `strip` round its members in a US drawing, as a blank one is: 0.125 in, the margin of the reference style it is nearest to (3 mm in
+/// a metric drawing).
+pub(crate) const MARGIN: f64 = 0.125;
 
 /// The `Relationships` formula a shape holds of its own, or nothing.
 pub(crate) fn ties(d: &Document, id: u32) -> String {
@@ -45,10 +48,6 @@ pub(crate) fn near(a: f64, b: f64) -> bool {
 pub(crate) fn assert_box(what: &str, got: (f64, f64, f64, f64), want: (f64, f64, f64, f64)) {
     assert!(near(got.0, want.0) && near(got.1, want.1) && near(got.2, want.2) && near(got.3, want.3), "{what}: got {got:?}, want {want:?}");
 }
-
-/// The margin of the default style `strip` round its members in a US drawing, as a blank one is: 0.125 in, the margin of the reference style it is nearest to (3 mm in
-/// a metric drawing, `stencil/container/reference_tests.rs`).
-pub(crate) const MARGIN: f64 = 0.125;
 
 /// The order of the page's own list, back to front.
 pub(crate) fn order(d: &Document) -> Vec<u32> {
@@ -96,7 +95,7 @@ fn a_move_to_another_page_takes_a_container_with_its_members_and_it_holds_them_t
     check_session(&s).unwrap();
 }
 
-/// Between pages of two drawing scales the container and its members go as one (the owner's ruling of 2026-12-13; for a paste): each member is as far from the
+/// Between pages of two drawing scales the container and its members go as one (for a paste): each member is as far from the
 /// container's middle as it was. Wrong result caught: each shape put at its own place on paper, the members of a 1:1 page outside their container on a 1:10 page.
 #[test]
 fn a_container_moved_to_a_page_of_another_scale_has_its_members_inside_and_comes_back_to_its_place() {
@@ -428,4 +427,49 @@ fn the_headings_words_stay_in_its_strip_when_a_cell_resizes_the_box() {
         };
         assert!(from >= strip_from - 1e-6 && to <= strip_to + 1e-6, "{side}: the words lie {from}..{to}, the strip {strip_from}..{strip_to}");
     }
+}
+
+/// A group in a container is taken apart, or loses its last members: the container names it no longer, so a shape given its `ID` later is no member.
+#[test]
+fn a_group_that_goes_when_it_is_taken_apart_leaves_its_container() {
+    for taken_apart in [true, false] {
+        let mut s = blank_session();
+        let a = drop_shape(&mut s, "rectangle", 3.0, 4.0);
+        let b = drop_shape(&mut s, "rectangle", 6.0, 4.0);
+        let group = id_of(&run(&mut s, "shape.group", json!({"ids": [a, b]})));
+        let c = add_container(&mut s, json!({"ids": [group]}));
+        assert!(ties(doc(&s), c).contains(&format!("Sheet.{group}!")), "the fixture: the container holds the group");
+        if taken_apart {
+            run(&mut s, "shape.ungroup", json!({"ids": [group]}));
+        } else {
+            run(&mut s, "shape.remove_from_group", json!({"ids": [a, b]}));
+        }
+        assert!(doc(&s).find_shape(Owner::Page(1), group).is_none(), "the group went");
+        let held = ties(doc(&s), c);
+        assert!(!held.contains(&format!("Sheet.{group}!")), "taken apart {taken_apart}: the container still names shape {group}: {held}");
+    }
+}
+
+/// Two members of a container made a group: the group stands where they stood, inside the container, and goes with it.
+#[test]
+fn a_group_made_of_a_containers_members_goes_with_the_container() {
+    let (mut s, a, b, c) = two_in_a_container();
+    let group = id_of(&run(&mut s, "shape.group", json!({"ids": [a, b]})));
+    let was = boxed(doc(&s), group);
+    run(&mut s, "shape.move", json!({"ids": [c], "dx": 1.0, "dy": 0.5}));
+    assert_box("the group follows its container", boxed(doc(&s), group), (was.0 + 1.0, was.1 + 0.5, was.2 + 1.0, was.3 + 0.5));
+    assert_eq!(members(&mut s, c), [group]);
+    check_session(&s).unwrap();
+}
+
+#[test]
+fn container_info_refuses_an_id_that_names_no_shape_of_the_page() {
+    let mut s = blank_session();
+    let shape = drop_shape(&mut s, "rectangle", 3.0, 4.0);
+    let c = add_container(&mut s, json!({"ids": [shape]}));
+    let before = snapshot(&s);
+    let e = s.execute("container.info", &json!({"ids": [c, 999_999]})).expect_err("an id that names no shape is refused");
+    let words = e.to_string();
+    assert!(words.contains("has no shape") && words.contains("999999"), "{words}");
+    assert_eq!(snapshot(&s), before);
 }

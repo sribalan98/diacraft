@@ -1,8 +1,9 @@
-//! Part B: **how large a drawing the codec saves and opens** (close the gap to what the `.odg` and `.vsdx` readers admit).
+//! **How large a drawing the codec saves and opens**, against what the `.odg` and `.vsdx` readers admit.
 //!
-//! A drawing is built as a model, saved a part at a time into the bytes of its parts (what a package holds), let go, and opened a part at a time from those bytes, in
-//! a child process held to `ulimit -v 3000000`. A child prints what it measured on a `CAPACITY` line: the shapes, the parts, the items and bytes of model the open was
-//! charged, and the peak of the process in each phase. Two kinds of shape are measured, because the gap between them is what found:
+//! A drawing is built as a model, saved a part at a time into the bytes of its parts (what a package holds), let go, and opened a part at a time from
+//! those bytes, in a child process held to `ulimit -v 3000000`. A child prints what it measured on a `CAPACITY` line: the shapes, the parts, the
+//! items and bytes of model the open was charged, and the peak of the process in each phase. Two kinds of shape are measured, since each is refused
+//! at a number of its own:
 //!
 //! * **a shape of a diagram**: seven cells (two formulas), a text and a path of five rows of two cells; each shape has a position of its own;
 //! * **a rectangle as the `.odg` reader makes it**: six cells and two sections (a path of five rows and four connection points), 167 items and 2.1 KB of XML. The reader
@@ -12,24 +13,20 @@ use std::process::Command;
 use std::sync::Arc;
 
 use diacraft_container::Limits;
-use diacraft_container::xml::{El, parse_with, to_bytes};
+use diacraft_container::xml::{El, parse_with};
 use diacraft_doc::{Cell, CellAddr, Document, Page, Shape, ShapeList, Value};
-use diacraft_sheetxml::model::{Budget, CodecError, MemBlobs, PartRole, PartSource, URN, decode_from, decode_shape, open_limits, save_parts};
+use diacraft_sheetxml::model::{
+    Budget, CodecError, MemBlobs, PartRole, PartSource, SaveThreads, URN, decode_from, decode_shape, open_limits, save_parts_owned,
+};
 #[cfg(target_os = "linux")]
 use diacraft_sheetxml::model::{OPEN_ITEMS, OPEN_MODEL_BYTES};
 
-use super::model_util::native_limits;
+use crate::model::model_util::native_limits;
+use crate::support::status_kib;
 
 const SCENARIO: &str = "SHEETXML_CAPACITY_SCENARIO";
 const D: &str = "diacraft";
 
-/// A line of `/proc/self/status`, in kibibytes.
-fn status_kib(key: &str) -> u64 {
-    let text = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
-    text.lines()
-        .find_map(|l| l.strip_prefix(key))
-        .and_then(|r| r.trim_start_matches(':').split_whitespace().next().and_then(|x| x.parse().ok()))
-        .unwrap_or(0)
 /// The parts of a package as bytes, one entry each.
 struct Package {
     document: Vec<u8>,
@@ -68,8 +65,6 @@ impl PartSource for FromBytes<'_> {
         let bytes = self.masters.get(index).ok_or_else(|| CodecError::Malformed { part: "master".to_owned(), why: "no such part" })?;
         parse_with(bytes, &self.limits.xml).map_err(|_| CodecError::Malformed { part: "master".to_owned(), why: "a part the reader refuses" })
     }
-}
-
 }
 
 /// A shape of the kind a diagram has, as the codec writes it: seven cells (two with formulas), a text and a path of five rows of two cells.
@@ -142,7 +137,7 @@ fn rectangle_xml() -> String {
     )
 }
 
-pub(super) fn base_shape(kind: &str) -> Shape {
+pub(crate) fn base_shape(kind: &str) -> Shape {
     let xml = match kind {
         "typical" => typical_shape_xml(),
         "rectangle" => rectangle_xml(),
@@ -154,7 +149,7 @@ pub(super) fn base_shape(kind: &str) -> Shape {
 }
 
 /// A drawing of `n` shapes of `kind` spread over `pages` pages, each with a position of its own (the way a drawing's shapes differ).
-pub(super) fn drawing(kind: &str, n: usize, pages: usize) -> Document {
+pub(crate) fn drawing(kind: &str, n: usize, pages: usize) -> Document {
     let base = base_shape(kind);
     let mut doc = Document::empty();
     let per = n.div_ceil(pages.max(1));
@@ -193,8 +188,8 @@ fn run_scenario(spec: &str) -> Run {
     let mut blobs = MemBlobs::new();
     let mut package = Package { document: Vec::new(), pages: Vec::new(), masters: Vec::new() };
     let mut bytes = 0u64;
-    let saved = save_parts(&doc, &mut blobs, &limits, &mut |part| {
-        let b = to_bytes(part.tree, &[], &[], true).map_err(CodecError::from)?;
+    let saved = save_parts_owned(&doc, &mut blobs, &limits, SaveThreads::ONE, &mut |part| {
+        let b = part.bytes;
         bytes += b.len() as u64;
         match part.role {
             PartRole::Document => package.document = b,
@@ -206,7 +201,7 @@ fn run_scenario(spec: &str) -> Run {
     let save_peak = status_kib("VmHWM").max(before);
     let parts = 1 + package.pages.len() + package.masters.len();
     let mut run = Run {
-        saved: saved.map_err(|e| e.to_string()),
+        saved: saved.map(drop).map_err(|e| e.to_string()),
         opened: None,
         items: 0,
         model: 0,
@@ -256,7 +251,7 @@ fn capacity_child() {
 #[cfg(target_os = "linux")]
 fn child(spec: &str) -> String {
     let exe = std::env::current_exe().unwrap();
-    let script = "ulimit -v 3000000 && exec \"$0\" --exact model_capacity::capacity_child --ignored --nocapture --test-threads=1";
+    let script = "ulimit -v 3000000 && exec \"$0\" --exact model::save::model_capacity::capacity_child --ignored --nocapture --test-threads=1";
     let out = Command::new("/bin/sh").arg("-c").arg(script).arg(exe).env(SCENARIO, spec).output().unwrap();
     let text = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
     assert!(out.status.success() && text.contains("capacity child: no abort"), "{spec}: {text}");

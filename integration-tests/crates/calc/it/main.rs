@@ -1,82 +1,27 @@
 //! The calc crate's integration tests: one binary, each file a module (AGENTS.md: one test binary per crate).
 //!
-//! Tests may unwrap and panic. The vectors are those of and the `functions-*.md`
-//! batches, written as tables of `(vector id, formula, expected value)` so that a row names the vector it comes from. A formula is worked out
+//! Tests may unwrap and panic. The vectors are the specification's (and the `functions-*.md`
+//! batches), written as tables of `(vector id, formula, expected value)` so that a row names the vector it comes from. A formula is worked out
 //! as the one formula of a probe cell (`User.Probe`) on a shape of a page, built by the testkit, with the cells the vector says around it.
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "the helper functions of an integration test are not cfg(test) code")]
 #![forbid(unsafe_code)]
+#![expect(clippy::module_inception, reason = "a test module may share its area's name")]
 
-mod action_calls;
-mod book_funcs;
-mod cells_sheets;
-mod colour;
-mod colour_exhaustive;
-mod colour_hex;
-mod commit_cases;
-mod cross_pages;
-mod date_time;
-mod doc_info;
-mod ellipse;
-mod empty_text;
-mod entry;
-mod geometry;
-mod getref_reads;
-mod hostile;
-mod hostile_lookups;
-mod hostile_shapes;
-mod inheritance;
-mod inherited_readers;
-mod inherited_values;
-mod language;
-mod linked_reads;
-mod locate;
-mod logic;
-mod marker;
-mod math;
-mod name_edits;
-mod name_refs;
-mod nameless_shapes;
-mod only_if_read;
-mod only_if_read_cells;
-mod operators;
+mod eval;
+mod functions;
 mod oracle;
-mod oracle_cases;
-mod oracle_comparer;
-mod oracle_leave_outs;
-mod oracle_two_readings;
-mod page_readers;
-mod path_functions;
-mod recalc_fixes;
-mod recalc_rules;
-mod row_numbers;
-mod row_refs;
-mod scoped;
-mod scoped_repeats;
-mod score_gaps;
-mod scratch_estimate;
-mod setf_effects;
-mod setf_operand;
-mod setf_target;
-mod text;
-mod text_measure;
-mod text_measure_language;
+mod propagate;
 mod theme;
-mod theme_book;
-mod theme_custom;
-mod theme_effects;
-mod theme_root;
-mod trig;
-mod unit_divide;
-mod unpaged_sheets;
-mod validation_functions;
-mod vectors_unnamed;
-mod whole_page;
-mod worked_out;
 
 use diacraft_calc::{CellAddress, CellError, Clock, EvalCtx, EvalOptions, Evaluator, OperandMode, Value};
 use diacraft_doc::{CellAddr, Document, Owner, RowKey, ShapeRef, SheetRef};
 use diacraft_testkit::build::{DocBuilder, PageBuilder, ShapeBuilder};
 use diacraft_units::Unit;
+
+/// The allocator of this binary: the system's, with a count of the bytes asked for and given back (as the memory tests of `crates/vsdx` do), so that a test can hold what a structure is
+/// charged to what it holds. Every call goes on to the system's allocator unchanged.
+#[global_allocator]
+static GLOBAL: &stats_alloc::StatsAlloc<std::alloc::System> = &stats_alloc::INSTRUMENTED_SYSTEM;
 
 /// What a vector expects.
 #[derive(Clone, Debug)]
@@ -229,7 +174,7 @@ pub fn evaluate_at_probe(doc: &Document) -> Value {
     Evaluator::new(doc, &mut EvalCtx::default()).evaluate(&at)
 }
 
-/// A `Relationships` formula, as files write it: a `SUM` of `DEPENDSON` calls, each a code and the shapes after it by `Sheet.<id>!SheetRef()`
+/// A `Relationships` formula, as files write it: a `SUM` of `DEPENDSON` calls, each a code and the shapes after it by `Sheet.<id>!SheetRef()`.
 /// A target of 0 is a lost one, `REF()`.
 pub fn relationships(codes: &[(u32, &[u32])]) -> String {
     let calls: Vec<String> = codes

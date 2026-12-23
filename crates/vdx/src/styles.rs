@@ -8,7 +8,7 @@ use diacraft_sheetxml::model::cost::push_bytes;
 use diacraft_sheetxml::price::{POINTER_BYTES, SHEET_BYTES, arc_str, block};
 
 use crate::error::Error;
-use crate::ns::Scope;
+use crate::ns::{Scope, enter};
 use crate::reader::Reader;
 use crate::report::{PARTS_REPEATED, STYLE_LINK_INVALID};
 use crate::values::whole;
@@ -19,10 +19,10 @@ const FAMILIES: [&str; 3] = ["LineStyle", "FillStyle", "TextStyle"];
 impl Reader<'_> {
     /// Reads `StyleSheets` after the drawing's own style 0. The file's style 0 is ignored, as the format's own application ignores it.
     pub(crate) fn styles(&mut self, el: &El, sc: &Scope, into: &mut Vec<Arc<Style>>) -> Result<(), Error> {
-        // The numbers first: a style may link to a later one.
-        let mut found: Vec<(u32, &El, Scope)> = Vec::new();
+        // The numbers first: a style may link to a later one. Each is entered again when it is read: one that waits is not open.
+        let mut found: Vec<(u32, &El)> = Vec::new();
         for child in el.elements() {
-            let Some(inside) = self.ours(sc, child, "StyleSheet")? else { continue };
+            let Some(_) = self.ours(sc, child, "StyleSheet")? else { continue };
             let Some(id) = child.attr("ID").and_then(whole) else {
                 self.notes.bad_value("ID", child.attr("ID").unwrap_or_default());
                 continue;
@@ -37,10 +37,10 @@ impl Reader<'_> {
             if self.styles.len() > self.limits.styles {
                 return Err(Error::TooMuch { what: "styles", most: self.limits.styles as u64 });
             }
-            found.push((id, child, inside));
+            found.push((id, child));
         }
         let mut ids: Vec<u32> = into.iter().map(|style| style.id).collect();
-        for (id, child, inside) in found {
+        for (id, child) in found {
             let names = [child.attr("Name"), child.attr("NameU")];
             let strings = names.iter().flatten().fold(0u64, |sum, name| sum.saturating_add(arc_str(name.len())));
             self.sheets.take_bytes(
@@ -49,7 +49,7 @@ impl Reader<'_> {
                     .saturating_add(push_bytes(into.len(), POINTER_BYTES))
                     .saturating_add(strings),
             )?;
-            let (sheet, _) = self.sheet(child, &inside)?;
+            let (sheet, _) = self.sheet(child, &enter(sc, child)?.0)?;
             let [name, name_u] = names.map(|name| name.map(Arc::from));
             ids.push(id);
             into.push(Arc::new(Style { id, name, name_u, sheet: Arc::new(sheet), ..Style::default() }));
@@ -114,7 +114,9 @@ pub(crate) fn link(up: &mut [usize], from: usize, to: usize) -> bool {
 }
 
 #[cfg(test)]
+#[path = "../../../unit-tests/crates/vdx/src/styles/tests.rs"]
 mod tests;
 
 #[cfg(kani)]
+#[path = "../../../kani-tests/crates/vdx/src/styles/kani_proofs.rs"]
 mod kani_proofs;

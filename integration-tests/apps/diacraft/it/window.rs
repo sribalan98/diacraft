@@ -1,14 +1,9 @@
-//! The real window, started as a person starts the app and looked at through its own `ui.screenshot`.
-//!
-//! On a dual-GPU Mac the window was black and the screenshot read back every pixel as (0, 0, 0, 0): the GPU it drew on ran
-//! none of its commands. This test starts the app, takes a screenshot through the control channel and checks that it holds
-//! the ribbon's colours: the top bar, the ribbon body and the File tab's accent, of the light theme or the dark one.
-//!
-//! A second test says that a window tells a person of an earlier start that did not finish, once (`sentinel`; `startup_mark` and
-//! `startup_ready` hold the rest of it with no window).
-//!
-//! Each opens a window on this machine's screen for a few seconds, so they are not part of the suite: run them on a machine with a
-//! display, as the ignore messages say.
+//! The real window, started as a person starts the app and looked at through its own `ui.screenshot`. On a dual-GPU Mac the window was black and the
+//! screenshot read back every pixel as (0, 0, 0, 0): the GPU it drew on ran none of its commands. This test starts the app, takes a screenshot
+//! through the control channel and checks that it holds the ribbon's colours: the top bar, the ribbon body and the File tab's accent, of the light
+//! theme or the dark one. A second test says that a window tells a person of an earlier start that did not finish, once (`sentinel`; `startup_mark`
+//! and `startup_ready` hold the rest of it with no window). Each opens a window on this machine's screen for a few seconds, so they are not part of
+//! the suite: run them on a machine with a display, as the ignore messages say.
 
 use std::io::{BufRead, BufReader, Write};
 use std::net::{TcpListener, TcpStream};

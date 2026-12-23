@@ -1,21 +1,18 @@
-//! Names by namespace, as the reader walks a tree: each element's and attribute's prefix resolved to the vocabulary it is bound to, as XML
-//! Namespaces 1.0 does (a prefix is bound by the nearest `xmlns:p` on the element or above it, an unprefixed element by the nearest `xmlns`,
-//! and an unprefixed attribute is in no namespace). ODF names are matched by namespace and never by prefix.
+//! Names by namespace, as the reader walks a tree: each element's and attribute's prefix resolved to the vocabulary it is bound to, as XML Namespaces
+//! 1.0 does (a prefix is bound by the nearest `xmlns:p` on the element or above it, an unprefixed element by the nearest `xmlns`, and an unprefixed
+//! attribute is in no namespace). ODF names are matched by namespace and never by prefix, and the pre-standard W3C URIs that
+//! OpenOffice.org-line files bind `fo` and `svg` to are read as ODF's own.
 //!
-//! The walk is the reader's own recursive descent, so the bindings are a stack the reader pushes on entering an element ([`Names::enter`])
-//! and pops on leaving it ([`Names::leave`]): one map of each prefix to its stack of bindings, so that a lookup is one hash probe however
-//! deep the element is and however many prefixes are declared above it.
-//!
-//! **The two pre-standard URIs.** OpenOffice.org-line files of the census (vector 7) bind
-//! `fo` and `svg` to the W3C XSL-FO and SVG namespaces, where ODF has its own compatible ones. Project rule (reported as a spec
-//! question): the reader reads those two URIs as ODF's `fo` and `svg`, so that such a file's frames and formatting are read, not ignored.
-//!
-//! **What it costs**: [`Names::attrs`] walks an element's attributes once, and a lookup in what it gives is a scan of a short list, or one
-//! hash probe for an element of more than [`MAP_FROM`] attributes, so an element of a million attributes costs a million steps, not a
-//! million for each property the reader asks for.
+//! The bindings are a stack the reader pushes on entering an element ([`Names::enter`]) and pops on leaving it ([`Names::leave`]): one map of each
+//! prefix to its stack of bindings, so that a lookup is one hash probe however deep the element is. [`Names::attrs`] walks an element's attributes
+//! once, and a lookup in what it gives is a scan of a short list, or one hash probe past [`MAP_FROM`] attributes, so an element of a million
+//! attributes costs a million steps, not a million for each property the reader asks for.
+mod attrs;
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 
+pub(crate) use attrs::Attrs;
 use diacraft_container::xml::El;
 
 /// The URI of LibreOffice's pre-standard office namespace ([`Ns::Officeooo`]).
@@ -78,9 +75,6 @@ pub(crate) struct Attr<'t> {
     pub value: &'t str,
 }
 
-    items: Vec<Attr<'t>>,
-    used: Vec<bool>,
-    map: Option<HashMap<(Ns, &'t str), usize>>,
 impl<'t> Names<'t> {
     /// Declares the bindings `el` makes: what [`Names::leave`] is given to undo them.
     pub(crate) fn enter(&mut self, el: &'t El) -> usize {
@@ -150,6 +144,22 @@ impl<'t> Names<'t> {
         self.floor.is_some_and(|floor| self.declared.len() > floor)
     }
 
+    /// The name of the attribute `a` under the prefix the writer binds its namespace to (`draw`, `svg`, `text`, `dr3d`), whatever prefix the file bound: **what is kept of a shape or a page
+    /// is written back and looked up by these names**. It stays as written for any other namespace, and where the file binds the usual prefix to something else.
+    pub(crate) fn usual_name<'a>(&self, a: &Attr<'a>) -> Cow<'a, str> {
+        let usual = match a.ns {
+            Ns::Draw => "draw",
+            Ns::Svg => "svg",
+            Ns::Text => "text",
+            Ns::Dr3d => "dr3d",
+            _ => return Cow::Borrowed(a.name),
+        };
+        match a.name.split_once(':') {
+            Some((written, _)) if written != usual && [Ns::None, a.ns].contains(&self.prefix(usual)) => Cow::Owned(format!("{usual}:{}", a.local)),
+            _ => Cow::Borrowed(a.name),
+        }
+    }
+
     /// The namespace `prefix` (`""` the default namespace) stands for by **a declaration the model does not hold**, when that is not the one the model's own declarations bind it to:
     /// markup kept whole that uses the prefix without declaring it must declare it itself, or it is written where the prefix means another namespace, or none. `None` for a
     /// prefix the model's declarations bind (as it was read), for one nothing binds, and for a local declaration that binds what the model's do.
@@ -158,12 +168,12 @@ impl<'t> Names<'t> {
     }
 
     /// The declaration depth at the current element.
-    pub(super) fn depth(&self) -> usize {
+    pub(in crate::read) fn depth(&self) -> usize {
         self.declared.len()
     }
 
     /// Bind a fragment inside this child relative to its enclosing element, which is kept separately.
-    pub(super) fn with_child_locals<T>(&mut self, child: &'t El, visit: impl FnOnce(&Self) -> T) -> T {
+    pub(in crate::read) fn with_child_locals<T>(&mut self, child: &'t El, visit: impl FnOnce(&Self) -> T) -> T {
         let previous = self.floor.replace(self.declared.len());
         let mark = self.enter(child);
         let result = visit(self);
@@ -173,7 +183,7 @@ impl<'t> Names<'t> {
     }
 
     /// The binding of a prefix when it differs from its binding at `floor`.
-    pub(super) fn binding_since(&self, prefix: &str, floor: usize) -> Option<&'t str> {
+    pub(in crate::read) fn binding_since(&self, prefix: &str, floor: usize) -> Option<&'t str> {
         let stack = self.bound.get(prefix)?;
         let (_, uri, serial) = stack.last()?;
         if *serial < floor {
@@ -242,7 +252,7 @@ pub(crate) fn ns_of_uri(uri: &str) -> Ns {
     }
     match uri {
         "http://www.w3.org/1999/xlink" => Ns::Xlink,
-        "http://purl.org/dc/elements/1.1/" => Ns::Dc,
+        crate::ns::DC => Ns::Dc,
         OFFICEOOO_URI => Ns::Officeooo,
         // The pre-standard URIs (module documentation).
         "http://www.w3.org/1999/XSL/Format" => Ns::Fo,
@@ -252,11 +262,6 @@ pub(crate) fn ns_of_uri(uri: &str) -> Ns {
     }
 }
 
-    }
-}
-
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-}
+#[path = "../../../../../unit-tests/crates/odg/src/read/values/names/tests.rs"]
+mod tests;

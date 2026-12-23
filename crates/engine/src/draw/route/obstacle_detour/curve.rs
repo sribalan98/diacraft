@@ -1,6 +1,6 @@
 //! The curve of a connector that passes a shape: the corners of its way held close enough that the curve stays off the shape.
 //!
-//! A curved connector is the cubic of along the corners of its way (`draw/rows/cubic.rs`), which cuts a corner, the more the longer its legs, and a long leg takes it into the
+//! A curved connector is a cubic along the corners of its way (`draw/route/rows/cubic.rs`), which cuts a corner, the more the longer its legs, and a long leg takes it into the
 //! shape it goes round. Control points added on the legs, at the same distance from each corner, keep the curve on the legs up to there.
 
 use super::Field;
@@ -68,4 +68,5 @@ pub(super) fn drawn(control: &[P]) -> Vec<P> {
 }
 
 #[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/engine/src/draw/route/obstacle_detour/curve/tests.rs"]
 mod tests;

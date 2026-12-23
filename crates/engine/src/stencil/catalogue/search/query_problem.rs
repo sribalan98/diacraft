@@ -1,5 +1,10 @@
+//! Why a query is not one.
+
+use super::{MAX_QUERY_CHARS, MAX_QUERY_WORDS, MAX_WORD_CHARS};
+
 /// Why a query is not one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum QueryProblem {
     /// No word in it: blank, or only punctuation.
     NoWords,
     /// More than [`MAX_QUERY_CHARS`] characters.
@@ -12,6 +17,7 @@
 
 impl QueryProblem {
     /// The refusal, in words.
+    pub(crate) fn words(self) -> String {
         match self {
             QueryProblem::NoWords => "`text` has no words in it: give letters or digits to look for".to_owned(),
             QueryProblem::TooLong => {
@@ -25,3 +31,4 @@ impl QueryProblem {
             }
         }
     }
+}

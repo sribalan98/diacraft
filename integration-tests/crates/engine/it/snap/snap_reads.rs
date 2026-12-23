@@ -1,6 +1,7 @@
-//! Of the review: the commands that snap find the page the window's reader made ready, and build no index of the shapes and no
+//! The commands that snap find the page the window's reader made ready, and build no index of the shapes and no
 //! set of targets on the thread that runs them. Work is **counted** (`snap::counts`, per thread), never timed; the yardstick that times a release beside a plain move is ignored.
 //! The settings are the spec's "Settings for vectors": the grid and the ruler off, the rest of a new drawing's; paper inches, y up, 96 screen points to an inch.
+#![deny(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::cast_precision_loss)]
 
 use std::sync::Arc;
 
@@ -122,7 +123,7 @@ fn a_snapped_command_on_a_page_that_is_ready_builds_no_index_and_no_targets_and_
     }
 }
 
-/// The same on the review's page of 10,000 shapes: a release and an arrow press on a ready page build no index and no targets, and a plain move (no snap) asks nothing of the
+/// The same on a page of 10,000 shapes: a release and an arrow press on a ready page build no index and no targets, and a plain move (no snap) asks nothing of the
 /// snap at all.
 #[test]
 fn a_release_and_an_arrow_press_on_a_ready_page_of_ten_thousand_shapes_build_nothing() {
@@ -147,6 +148,12 @@ fn a_release_and_an_arrow_press_on_a_ready_page_of_ten_thousand_shapes_build_not
 /// some alike, so that their own sides meet) has the shape that moves dragged, pressed, turned, resized and dropped, by the same numbers on a session whose page was made ready
 /// and on one whose page was not.
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "a right-shifted generator word and 2^53 are exact in f64")]
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "the generator yields a non-negative fraction scaled to a small index, which fits usize"
+)]
 fn a_command_on_a_ready_page_answers_what_it_answers_on_a_cold_one_to_the_bit() {
     struct Rng(u64);
     impl Rng {
@@ -318,6 +325,24 @@ fn a_moving_shape_the_index_does_not_hold_makes_no_other_set_of_targets() {
     assert_eq!(page.target_builds(), 3);
 }
 
+/// The pages read by `guide.move` of `n` upright guides together.
+fn reads_of_a_move_of_guides(n: u32) -> usize {
+    let mut s = blank_session();
+    let ids: Vec<u64> = (0..n)
+        .map(|i| run(&mut s, "guide.add", json!({"page": 1, "orientation": "vertical", "at": f64::from(i) * 0.25}))["id"].as_u64().unwrap())
+        .collect();
+    reset_counts();
+    let moved = run(&mut s, "guide.move", json!({"page": 1, "ids": ids, "dx": 0.5, "dy": 0.0}));
+    assert_eq!(moved["moved"], json!(true), "{moved}");
+    counts().page_reads
+}
+
+/// Several guides moved together are one edit of the page: it reads the page's guides as often for thirty guides as for two, and not once more for each.
+#[test]
+fn a_move_of_many_guides_reads_the_page_as_often_as_a_move_of_two() {
+    assert_eq!(reads_of_a_move_of_guides(30), reads_of_a_move_of_guides(2));
+}
+
 /// The angle mark of a turn is drawn at the shape's pin, the point `shape.rotate` turns it about, and not at the middle of its box: with the pin moved to the top left of
 /// the box, `shape.rotate`'s answer and `snap.at`'s both say the pin, and `pin_of` is where the shape's pin is (the middle of the box for a shape not pinned elsewhere).
 #[test]
@@ -341,7 +366,7 @@ fn a_turns_angle_mark_is_at_the_pin_of_the_shape_and_not_the_middle_of_its_box()
     assert!(near(diacraft_engine::snap::pin_of(s.document().unwrap(), 1, 1).unwrap(), (0.5, 1.5)), "the pin stayed");
 }
 
-/// The measurement: the review's yardstick, a snapped release beside the plain move, on the page of 10,000 shapes, with the page ready and cold. Run it with `--ignored`.
+/// The measurement: a snapped release beside the plain move, on the page of 10,000 shapes, with the page ready and cold. Run it with `--ignored`.
 #[test]
 #[ignore = "a measurement: it times, and a test never asserts a time"]
 fn yardstick_a_release_beside_the_plain_move_on_ten_thousand_shapes() {
@@ -369,14 +394,14 @@ fn yardstick_a_release_beside_the_plain_move_on_ten_thousand_shapes() {
     );
 }
 
-/// The review's own page: 10,000 stock shapes, every one turned (the budget of 32 times a query's pays for all of them): the commands beside the plain move, a release on a cold
+/// A page of 10,000 stock shapes, every one turned (the budget of 32 times a query's pays for all of them): the commands beside the plain move, a release on a cold
 /// page and on a ready one, an arrow press, a turn and a resize on a ready one, and what the reader's thread spends making the page ready. Run it with `--ignored`.
 #[test]
 #[ignore = "a measurement: it times, and a test never asserts a time"]
 fn yardstick_the_commands_on_ten_thousand_turned_stock_shapes_beside_the_plain_move() {
     use std::time::Instant;
     let ms = |t: Instant| t.elapsed().as_secs_f64() * 1e3;
-    let mut s = session_of(crate::snap_adoption::turned_stock_page(10_000));
+    let mut s = session_of(crate::snap::snap_adoption::turned_stock_page(10_000));
     let time = |s: &mut Session, id: &str, p: Value| {
         let t = Instant::now();
         run(s, id, p);

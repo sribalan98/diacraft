@@ -3,13 +3,18 @@
 //! of the first batches is placed as it is (`network::glyphs`). A subject is drawn in a frame of the box ([`Fr`]); a 3-D file's master is the same subject on the front face of the
 //! shared block (**NET-3D-1**).
 
-use super::super::family_general::figure::{Facts, Path, Pen};
+mod details;
+mod shapes;
+
 use super::kit::{self, Fr, WHOLE, arc, dashed, oval, poly, rect, run, strokes};
 use super::{Extra, arms, ldap, rack};
 use crate::stencil::MasterSpec;
-use crate::stencil::maths::SameMaths;
+use crate::stencil::family_general::figure::{Facts, Pen};
 use crate::stencil::meta::Units;
 use crate::stencil::network::glyphs;
+use details::{building, cells, port_row};
+use shapes::{cylinder, gear, handset, key, low_box, monitor, padlock};
+
 /// The badge a server of a role carries (its spec's M18), by the master's local id.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Mark {
@@ -36,7 +41,6 @@ pub(super) enum Mark {
     Key,
 }
 
-
 /// Draws the master's picture: the rack's and the directory's by their own modules, the backbones with their arms, and every other one in its frame.
 pub(super) fn draw(spec: &MasterSpec, facts: &Facts, extra: &Extra, units: Units, p: &mut Pen) {
     let (stencil, local) = spec.id.split_once('.').unwrap_or(("", spec.id));
@@ -56,10 +60,10 @@ pub(super) fn draw(spec: &MasterSpec, facts: &Facts, extra: &Extra, units: Units
         one_d(local, p);
         // The points of a line are shares of its frame (M7), as a box's are, and so is its text handle, at its middle (no place is recorded).
         for (at, mark) in facts.points.iter().enumerate() {
-            p.point_at(at, super::super::family_general::figure::w(mark.x), super::super::family_general::figure::h(mark.y));
+            p.point_at(at, crate::stencil::family_general::figure::w(mark.x), crate::stencil::family_general::figure::h(mark.y));
         }
         if let Some(last) = facts.handles.len().checked_sub(1) {
-            p.handle_at(last, super::super::family_general::figure::w(0.5), super::super::family_general::figure::h(0.5));
+            p.handle_at(last, crate::stencil::family_general::figure::w(0.5), crate::stencil::family_general::figure::h(0.5));
         }
         return;
     }
@@ -233,23 +237,9 @@ pub(super) fn badge(p: &mut Pen, f: Fr, mark: Mark) {
     }
 }
 
-/// A cylinder, the usual database symbol: filled where `body`, else strokes in a badge.
-fn cylinder(p: &mut Pen, f: Fr, body: bool) {
-        .arc(f.at((0.9, 0.15)), f.at((0.5, 0.02)), super::super::family_general::figure::E::N(1.0))
-fn gear(p: &mut Pen, f: Fr) {
-fn handset(p: &mut Pen, f: Fr) {
-fn key(p: &mut Pen, f: Fr) {
-fn padlock(p: &mut Pen, f: Fr) {
-fn low_box(p: &mut Pen, f: Fr, ports: usize) {
-    p.path(rect(f, 0.0, 0.3, 1.0, 0.7));
-    port_row(p, f, 0.42, ports);
-}
-fn port_row(p: &mut Pen, f: Fr, v: f64, ports: usize) {
-fn cells(p: &mut Pen, f: Fr, cols: usize, rows: usize) {
-fn building(p: &mut Pen, f: Fr, rows: usize, cols: usize) {
-/// A screen on a neck and a base.
-fn monitor(p: &mut Pen, f: Fr, deep: bool) {
 /// The picture of a subject in its frame.
+#[expect(clippy::cast_precision_loss, reason = "the city's five buildings are numbered 0 to 4, exact in f64")]
+#[expect(clippy::too_many_lines, reason = "drawing table: one arm per figure")]
 fn subject(local: &str, p: &mut Pen, f: Fr, size: (f64, f64)) {
     match local {
         // ---- the glyphs of the first batches ----

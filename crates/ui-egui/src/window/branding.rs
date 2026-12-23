@@ -4,7 +4,7 @@
 //! the copy serves a screen of one pixel to the point and the web build's splash until the File view has fetched the cover.
 //!
 //! **The web build carries none of the three** (`asset_host.rs`): the `include_bytes!` lines are for the desktop programs (`cfg(not(target_arch = "wasm32"))`), and the
-//! window of the browser asks its [`AssetHost`](crate::asset_host::AssetHost) for the splash picture and the cover, and shows a placeholder until they come (or the reason they did
+//! window of the browser asks its [`AssetHost`](crate::host::asset_host::AssetHost) for the splash picture and the cover, and shows a placeholder until they come (or the reason they did
 //! not). The icon is the page's own (`<link rel="icon">`): the browser has no window icon to set.
 
 use std::io::Cursor;
@@ -12,23 +12,26 @@ use std::io::Cursor;
 use egui::{ColorImage, Context, Rect, TextureHandle, TextureOptions, Ui, pos2};
 
 use crate::app::DiacraftApp;
-use crate::asset_host::{Asset, Fetch, Source};
+use crate::host::asset_host::{Asset, Fetch, Source};
 
 #[cfg(not(target_arch = "wasm32"))]
-const ICON: &[u8] = include_bytes!("../../../assets/branding/diacraft-icon-256.png");
+const ICON: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/branding/diacraft-icon-256.png"));
+
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) const COVER: &[u8] = include_bytes!("../../../assets/branding/diacraft-cover.png");
+pub(crate) const COVER: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/branding/diacraft-cover.png"));
+
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) const SPLASH: &[u8] = include_bytes!("../../../assets/branding/diacraft-splash.png");
+pub(crate) const SPLASH: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/branding/diacraft-splash.png"));
+
 const COVER_WIDTH: usize = 1672;
 const COVER_HEIGHT: usize = 941;
 /// The splash copy's size in pixels: the cover's, halved (`docs/branding.md` says how it is made).
-pub const SPLASH_WIDTH: usize = 836;
-pub const SPLASH_HEIGHT: usize = 470;
+pub(crate) const SPLASH_WIDTH: usize = 836;
+pub(crate) const SPLASH_HEIGHT: usize = 470;
 
 /// What the cover's place says while the cover is on its way, and when it could not be had.
-pub const COVER_WAIT: &str = "Loading the cover\u{2026}";
-pub const COVER_FAILED: &str = "The cover could not be loaded";
+pub(crate) const COVER_WAIT: &str = "Loading the cover\u{2026}";
+pub(crate) const COVER_FAILED: &str = "The cover could not be loaded";
 
 /// What the window has of a picture.
 #[derive(Clone)]
@@ -78,10 +81,9 @@ impl Artwork {
     }
 }
 
-#[cfg(test)]
 impl DiacraftApp {
     /// Reserve the same space while the browser fetches a visible illustration. Text and controls stay usable if the picture fails.
-    pub(crate) fn illustration(&mut self, ui: &mut Ui, asset: Asset, width: f32, t: &crate::theme::Tokens) {
+    pub(crate) fn illustration(&mut self, ui: &mut Ui, asset: Asset, width: f32, t: &crate::window::theme::Tokens) {
         let width = width.min(ui.available_width()).max(0.0);
         let (rect, _) = ui.allocate_exact_size(egui::vec2(width, width * 0.75), egui::Sense::hover());
         if !ui.is_rect_visible(rect) {
@@ -101,7 +103,7 @@ impl DiacraftApp {
 
     /// Cache even a failed decode, so a broken bundled image reports once without retrying every frame. **A cover that has not come yet** (the web build fetches it when the File view first
     /// shows it) **is a placeholder with a short wait in it**, and one that could not be had is the placeholder with the reason: the File view works without it.
-    pub(crate) fn paint_cover(&mut self, ui: &Ui, rect: Rect, t: &crate::theme::Tokens) {
+    pub(crate) fn paint_cover(&mut self, ui: &Ui, rect: Rect, t: &crate::window::theme::Tokens) {
         let source = self.asset_source();
         match self.artwork.cover_picture(ui.ctx(), &source) {
             Picture::Ready(texture) => {
@@ -162,7 +164,7 @@ fn decode(bytes: &[u8], width: usize, height: usize) -> Result<Vec<u8>, String> 
 
 fn picture_texture(ctx: &Context, name: &str, bytes: &[u8], width: usize, height: usize) -> Result<TextureHandle, String> {
     let rgba = decode(bytes, width, height)?;
-    let pixels = crate::icon_image::Pixels { width, height, rgba };
+    let pixels = crate::window::icon_image::Pixels { width, height, rgba };
     Ok(ctx.load_texture(name, ColorImage::from_rgba_premultiplied([width, height], &pixels.premultiplied()), TextureOptions::LINEAR))
 }
 
@@ -204,12 +206,16 @@ fn settle(
 }
 
 /// The place of a picture that is not there: the tile's fill, a hairline, and `words` in the middle.
-fn paint_picture_placeholder(ui: &Ui, rect: Rect, t: &crate::theme::Tokens, words: &str) {
+fn paint_picture_placeholder(ui: &Ui, rect: Rect, t: &crate::window::theme::Tokens, words: &str) {
     ui.painter().rect_filled(rect, 0.0, t.backstage_tile);
     ui.painter().rect_stroke(rect, 0.0, egui::Stroke::new(1.0, t.ribbon_border), egui::StrokeKind::Inside);
-    ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, words, crate::theme::font(crate::theme::size::LABEL), t.text_dim);
+    ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, words, crate::window::theme::font(crate::window::theme::size::LABEL), t.text_dim);
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../unit-tests/crates/ui-egui/src/window/branding/tests.rs"]
+mod tests;
+
+#[cfg(test)]
+#[path = "../../../../unit-tests/crates/ui-egui/src/window/branding/probes.rs"]
+mod probes;

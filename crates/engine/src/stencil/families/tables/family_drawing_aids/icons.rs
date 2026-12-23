@@ -1,20 +1,17 @@
-//! **Icon Sets** (S-R7): one shape, several icons. Each set is one master whose shown icon follows its Display Icon row (Data Icon on Filled circles): 0 shows none, 1 to 5
-//! the set's icons. Every icon is a group of paths hidden while the row holds another number (`NoShow`), drawn by DiaCraft (arrows, flags, lights, faces and marks are free figures);
-//! the shape's colour follows the row too.
+//! The Icon Sets stencil: one shape, several icons, the icon shown and the shape's colour following its Display Icon row (Data Icon on Filled
+//! circles).
 //!
-//! * Our rule: Change Icon... opens the row in the Shape Data card (a program writes the row with `shapedata.set`); a data graphic that places a set writes the same row.
-//! * A traffic signal's icons are its lamps: 1 the red lamp, 2 the yellow, 3 the green, 4 all three, and 5 none lit (the fifth was not read: it is ours). The lamps stand
-//!   green, yellow, red from the top of Traffic signal 1; red, green, yellow from the left of Traffic signal 2; and green, red, yellow from the left of Traffic signal 3. Each lamp is a
-//!   member of the group with a colour of its own.
-//! * The colour of each icon, and the kind of mark it is, are as a measurement of the reference's data graphics of 2026-12-11 read them: squares on Boxes and Lights;
-//!   circles on Filled circles, on the first three Faces and on the first, third and fifth Status icons; three circles, a triangle and a diamond on Colored shapes; triangles and a square on
-//!   Directions; arrows on the Trend arrows. The shades are ours, and so is whatever was not read: the fifth colour of Boxes, Filled circles and Lights, the third of Status icons, the second
-//!   of each Trend arrows, the marks of Flags and Ratings and the other marks of the sets above.
+//! Each icon is DiaCraft's own drawing (free figures) whose paths are hidden while the row holds another number (`NoShow`); a traffic
+//! signal's icons are its lamps, members of the group with colours of their own ([`signal`]). The rules are S-R7 with the lamps' order, and the colour and mark of each icon,
+//! restated in `docs/commands/data.md`. Change Icon... opens the
+//! row in the Shape Data card, and a program writes it with `shapedata.set`.
 
 use super::build::{Figure, formula, number};
 use super::looks;
 use super::spec::Extra;
-use crate::stencil::family_general::figure::{Facts, Member, Path, UserValue, f, h, w};
+use crate::stencil::bands::Ends;
+use crate::stencil::family_engineering_process::kit::paths;
+use crate::stencil::family_general::figure::{Facts, Member, Path, UserValue, banded, f, h, inked, w};
 use crate::stencil::maths::SameMaths;
 use crate::stencil::{MASTER_SHAPE_ID, MasterSpec, Units};
 
@@ -143,13 +140,17 @@ fn signal(lamps: [&'static str; 3], upright: bool, fig: &mut Figure) {
     } else {
         ("~R 0 0.05 1 0.95", [(0.2, 0.5), (0.5, 0.5), (0.8, 0.5)], 0.11)
     };
-    let off = "OR(User.Icon<1,User.Icon>5)";
-    let mut text = format!("^R 0 0 1 1; {{{off}}}{housing}");
-    for (x, y) in places {
-        text.push_str(&format!("; {{{off}}}~C {x} {y} {r}"));
-    }
-    looks::words(fig, &text);
     let shown = format!("Sheet.{MASTER_SHAPE_ID}!User.Icon");
+    if upright {
+        housing_member(fig, housing, &places, r);
+    } else {
+        let off = "OR(User.Icon<1,User.Icon>5)";
+        let mut text = format!("^R 0 0 1 1; {{{off}}}{housing}");
+        for (x, y) in places {
+            text.push_str(&format!("; {{{off}}}~C {x} {y} {r}"));
+        }
+        looks::words(fig, &text);
+    }
     for ((x, y), (name, colour)) in places.into_iter().zip(["Lamp 1", "Lamp 2", "Lamp 3"].into_iter().zip(lamps)) {
         let alone = match colour {
             RED => 1,
@@ -159,9 +160,24 @@ fn signal(lamps: [&'static str; 3], upright: bool, fig: &mut Figure) {
         let lamp = Path::ellipse((w(x), h(y)), w(r), w(r)).hidden_when(format!("AND({shown}<>{alone},{shown}<>4)"));
         fig.pen.member(Member::new(name, vec![lamp]).cell("FillForegnd", formula(colour)).cell("FillPattern", number(1.0)));
     }
-    // The last lamp takes the words typed on the group, so that the group holds its three lamps and nothing else.
-    fig.text_member = Some(2);
+    // The last lamp takes the words typed on the group, so that no member is added for them.
+    fig.text_member = Some(fig.pen.members.len() - 1);
     fig.pen.members_over();
+}
+
+/// The housing and the unlit lamps of the upright signal, whose own line is off (M13, LinePattern 0): they are
+/// the member "Housing", their strokes as bands in the line's colour, behind the lamps. The group itself draws nothing.
+fn housing_member(fig: &mut Figure, housing: &str, places: &[(f64, f64)], r: f64) {
+    looks::words(fig, "^R 0 0 1 1");
+    let (width, height) = fig.pen.facts.metric_mm;
+    let mut lines = housing.to_owned();
+    for (x, y) in places {
+        lines.push_str(&format!("; ~C {x} {y} {r}"));
+    }
+    let band = width.min(height) * 0.06 / 25.4;
+    let off = format!("OR(Sheet.{MASTER_SHAPE_ID}!User.Icon<1,Sheet.{MASTER_SHAPE_ID}!User.Icon>5)");
+    let figure = banded(&paths(&lines, width / height), (width / 25.4, height / 25.4), band, Ends::Round);
+    fig.pen.member(inked("Housing", figure.into_iter().map(|path| path.hidden_when(off.as_str())).collect()));
 }
 
 /// Draws a master of the stencil.

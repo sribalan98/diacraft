@@ -10,11 +10,11 @@ use egui::{Event, Key, Modifiers, PointerButton, Pos2, Rect};
 use egui_kittest::kittest::{NodeT, Queryable};
 use serde_json::{Value, json};
 
-use crate::editing::{edit_window, key, type_text};
-use crate::saving::ctrl;
+use crate::dialogs::colors::theme_color::{colour_at, design_window};
+use crate::edit::text::editing::{edit_window, key, type_text};
+use crate::files::saving::ctrl;
 use crate::support::{Rest, Window, click, elements_named, input, move_to, run_command};
-use crate::tall_menus::bring_into_view;
-use crate::theme_color::{colour_at, design_window};
+use crate::window::widgets::tall_menus::bring_into_view;
 
 /// Tall enough for the whole Colors menu, with its custom rows, to be on the screen.
 const WIDE: [f32; 2] = [1600.0, 1700.0];
@@ -587,7 +587,7 @@ fn the_dialog_fits_a_narrow_short_window() {
 #[test]
 #[ignore = "writes the New Theme Colors dialog and the Colors menu to THEMECOLORS_DUMP, for a person to look at"]
 fn a_look_at_the_theme_colors_dialog_and_menu() {
-    use crate::stencils::{Textures, paint, save_png};
+    use crate::stencils::stencils::{Textures, paint, save_png};
     use crate::support::fast_window_with;
     use diacraft_ui_egui::DiacraftApp;
 

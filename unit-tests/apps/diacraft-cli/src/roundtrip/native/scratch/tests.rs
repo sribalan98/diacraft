@@ -1,3 +1,9 @@
+use diacraft_engine::Session;
+use serde_json::json;
+
+use super::super::native_extension;
+use super::*;
+
 /// A drawing saved in `folder` as `name`, made by commands: one page with a rectangle.
 fn made(folder: &Scratch, name: &str) -> String {
     let path = folder.file(name).ok().unwrap();
@@ -20,6 +26,7 @@ fn the_type_of_the_diacraft_file_follows_what_the_input_is() {
     // A session with no drawing says nothing of what it holds: a drawing's type.
     assert_eq!(native_extension(&mut Session::new()), "diacraft");
 }
+
 #[test]
 fn the_scratch_folder_is_new_private_and_gone_with_its_owner() {
     let (first, second) = (Scratch::new().ok().unwrap(), Scratch::new().ok().unwrap());

@@ -9,8 +9,9 @@
 use diacraft_color::Rgba;
 use kurbo::{BezPath, Point, Rect, Stroke};
 
-use crate::limits::MAX_MARKS;
-use crate::target::{Paint, Target};
+use crate::frames::limits::MAX_MARKS;
+use crate::painting::target::{Paint, Target};
+
 const ANGLE_RISING: f64 = 45.0;
 const ANGLE_FALLING: f64 = 135.0;
 
@@ -37,6 +38,15 @@ enum Art {
     Stipple(f64),
 }
 
+/// What one family of lines over a rectangle draws.
+enum HatchLines {
+    /// The number of the first line, counted in spacings from the page's origin along the lines' normal, and how many there are.
+    Lines(f64, usize),
+    /// More lines than [`MAX_MARKS`].
+    TooMany,
+    /// No line is drawn: a spacing that is no positive number, a rectangle that is not finite, or a count that is no number.
+    None,
+}
 
 /// `per_cell` horizontal or vertical lines (`degrees` 0 or 90) a cell.
 const fn straight(degrees: f64, per_cell: f64, width: f64) -> Lines {
@@ -81,13 +91,49 @@ fn art(number: u8) -> Art {
     }
 }
 
+/// Whether the lines of a hatch `number` over `region` would number more than [`MAX_MARKS`] in the part the target shows.
+pub(crate) fn past_cap<T: Target>(canvas: &T, number: u8, region: &BezPath) -> bool {
+    let Art::Hatch(first, second) = art(number) else {
+        return false;
+    };
+    let Some(wanted) = wanted(canvas, region) else {
+        return false;
+    };
+    std::iter::once(first).chain(second).any(|family| matches!(hatch_lines(family, wanted), HatchLines::TooMany))
+}
+
+/// The share of one cell of a family that its lines cover, at most 1.
+fn density(family: Lines) -> f64 {
+    if !family.spacing.is_finite() || family.spacing <= 0.0 {
+        return 0.0;
+    }
+    let share = family.width / family.spacing;
+    if share.is_finite() { share.clamp(0.0, 1.0) } else { 0.0 }
+}
+
+/// The share of the cell that the lines of one family or two crossing cover.
+fn tint_share(first: Lines, second: Option<Lines>) -> f64 {
+    let first = density(first);
+    match second {
+        Some(second) => 1.0 - (1.0 - first) * (1.0 - density(second)),
+        None => first,
+    }
+}
+
 /// Fills `region` (paper inches) with pattern `number`.
 pub(crate) fn draw<T: Target>(canvas: &mut T, number: u8, fore: Rgba, back: Rgba, region: &BezPath) {
     match art(number) {
         Art::Stipple(share) => canvas.fill(region, &Paint::Solid(back.lerp(fore, share)), true),
         Art::Hatch(first, second) => {
+            let wanted = wanted(canvas, region);
+            if let Some(rect) = wanted
+                && std::iter::once(first).chain(second).any(|family| matches!(hatch_lines(family, rect), HatchLines::TooMany))
+            {
+                canvas.fill(region, &Paint::Solid(back.lerp(fore, tint_share(first, second))), true);
+                return;
+            }
             canvas.fill(region, &Paint::Solid(back), true);
-            let Some(wanted) = wanted(canvas, region) else {
+            let Some(wanted) = wanted else {
                 return;
             };
             canvas.push_clip(region);
@@ -102,7 +148,7 @@ pub(crate) fn draw<T: Target>(canvas: &mut T, number: u8, fore: Rgba, back: Rgba
 }
 
 /// How many lines a fill of pattern `number` over `region` draws on `canvas`, as [`draw`] makes them: the work the fill costs, counted before it is
-/// done. None for a stipple, which is one flat fill.
+/// done. None for a stipple, which is one flat fill, and none when the fill is past [`MAX_MARKS`] and painted as one tint.
 pub(crate) fn marks<T: Target>(canvas: &T, number: u8, region: &BezPath) -> u64 {
     let Art::Hatch(first, second) = art(number) else {
         return 0;
@@ -110,7 +156,15 @@ pub(crate) fn marks<T: Target>(canvas: &T, number: u8, region: &BezPath) -> u64 
     let Some(wanted) = wanted(canvas, region) else {
         return 0;
     };
-    std::iter::once(first).chain(second).filter_map(|family| hatch_lines(family, wanted)).map(|(_, count)| count as u64).sum()
+    let mut total = 0u64;
+    for family in std::iter::once(first).chain(second) {
+        match hatch_lines(family, wanted) {
+            HatchLines::Lines(_, count) => total = total.saturating_add(count as u64),
+            HatchLines::TooMany => return 0,
+            HatchLines::None => {}
+        }
+    }
+    total
 }
 
 /// The part of `region` (paper inches) the marks are drawn over: only what the view can see needs marks, and the region's own extent bounds them. `None` when
@@ -121,23 +175,25 @@ fn wanted<T: Target>(canvas: &T, region: &BezPath) -> Option<Rect> {
     (wanted.width() >= 0.0 && wanted.height() >= 0.0).then_some(wanted)
 }
 
-/// The lines of one family that cross `rect`: the number of the first, counted in spacings from the page's origin along the lines' normal, and how many there
-/// are. `None` when no line is drawn: a spacing that is no positive number, a rectangle that is not finite, or more lines than [`MAX_MARKS`].
-fn hatch_lines(family: Lines, rect: Rect) -> Option<(f64, usize)> {
+/// The lines of one family that cross `rect`.
+fn hatch_lines(family: Lines, rect: Rect) -> HatchLines {
     let (sin, cos) = family.degrees.to_radians().sin_cos();
     let (nx, ny) = (-sin, cos);
     let offsets = [rect.x0 * nx + rect.y0 * ny, rect.x1 * nx + rect.y0 * ny, rect.x0 * nx + rect.y1 * ny, rect.x1 * nx + rect.y1 * ny];
     let (lo, hi) = offsets.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), o| (lo.min(*o), hi.max(*o)));
     if !(family.spacing > 0.0 && lo.is_finite() && hi.is_finite()) {
-        return None;
+        return HatchLines::None;
     }
     let first = (lo / family.spacing).floor();
     let count = ((hi - lo) / family.spacing).ceil() + 1.0;
     // At least 1, since `hi` is at least `lo`; a count that is no number is no line.
-    if count.is_nan() || count > MAX_MARKS as f64 {
-        return None;
+    if count.is_nan() {
+        return HatchLines::None;
     }
-    Some((first, count as usize))
+    if count > MAX_MARKS as f64 {
+        return HatchLines::TooMany;
+    }
+    HatchLines::Lines(first, count as usize)
 }
 
 /// The lines of one family that cross `rect`, tiled from the origin of the page.
@@ -146,7 +202,7 @@ fn hatch_path(family: Lines, rect: Rect) -> BezPath {
     let (sin, cos) = family.degrees.to_radians().sin_cos();
     // The lines run along (cos, sin); `n` is their normal. A line is the set of points whose offset along `n` is a multiple of the spacing.
     let (nx, ny) = (-sin, cos);
-    let Some((first, count)) = hatch_lines(family, rect) else {
+    let HatchLines::Lines(first, count) = hatch_lines(family, rect) else {
         return path;
     };
     // Each line is long enough to cross the rectangle from corner to corner.

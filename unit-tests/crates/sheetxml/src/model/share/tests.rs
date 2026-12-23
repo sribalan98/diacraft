@@ -1,7 +1,19 @@
+use super::fixtures::{Entry, Recording};
+use super::*;
+
+impl Share {
+    /// The key of the unit `root`, in the scope `sc` inside it.
+    fn key(&self, root: &El, sc: &Scope<Ours>) -> u128 {
+        self.keyer.key_len(root, sc).0
+    }
+
+    /// The stream of the unit `root`, in the scope `sc` inside it, of `len` bytes (what [`Share::key_len`] said).
+    fn stream(&self, root: &El, sc: &Scope<Ours>, len: u64) -> Box<[u8]> {
         let mut out = Recording(Vec::with_capacity(usize::try_from(len).unwrap_or(0)));
         walk(root, sc, &mut out);
         out.0.into_boxed_slice()
     }
+}
 
 fn el(name: &str, attrs: &[(&str, &str)], children: Vec<Node>) -> El {
     El { name: name.to_owned(), attrs: attrs.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect(), children }
@@ -151,6 +163,7 @@ fn the_names_of_a_part_are_one_map_for_both_kinds_given_once_and_taken_back_with
     assert!(defs.insert("b".to_owned(), section(3)));
     assert_eq!(defs.len(), 2);
     // What a name names is of one kind.
+    let kind = |name: &str| defs.get(name).map(|d| (<Sheet as Unit>::of_kind(d).map(|d| d.items), <Section as Unit>::of_kind(d).map(|d| d.items)));
     assert_eq!(kind("a"), Some((Some(1), None)));
     assert_eq!(kind("b"), Some((None, Some(3))));
     assert_eq!(kind("c"), None);
@@ -172,6 +185,7 @@ fn a_key_holds_at_most_a_few_different_units_and_a_unit_past_them_is_not_entered
     let mut share = Share::new(Sharing::Keep);
     for i in 0..BUCKET_MAX {
         assert!(share.sheets.has_room(1), "{i}");
+        assert!(share.sheets.put(1, entry(i as u64, &[u8::try_from(i).unwrap()])), "{i}");
     }
     assert!(!share.sheets.has_room(1));
     assert!(!share.sheets.put(1, entry(99, b"more")));
@@ -342,6 +356,26 @@ fn a_chunk_is_as_long_as_its_first_stream_then_twice_the_last_to_a_mebibyte_and_
     assert_eq!(share.sheets.chunk_slack(3 * mebibyte), 0, "a stream longer than the chunks is the length of its chunk");
     assert!(share.sheets.chunk_slack(100) <= mebibyte, "a chunk is at most a mebibyte beyond its stream");
     assert_eq!(last, share.sheets.chunk_bytes().0);
+}
+
+/// **What the guard of an edit leaves over for each kind of unit rests on this**: whatever the lengths of the streams and their order, the chunks have room for no more than one chunk
+/// ([`OPEN_CHUNK_BYTES`]) beyond the streams, and what a chunk left unused at its end when the next stream did not fit it. So an edit that moves which unit is read first moves the room by one
+/// chunk and such ends at most, whatever it does to the number of chunks.
+#[test]
+fn the_chunks_have_no_more_room_beyond_their_streams_than_one_chunk_and_the_ends_left_unused() {
+    let chunk = usize::try_from(OPEN_CHUNK_BYTES).expect("a chunk fits a usize");
+    for seed in [1u64, 7, 99] {
+        let (mut share, mut x) = (Share::new(Sharing::Keep), seed);
+        for i in 0..3_000u32 {
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            let len = 1 + usize::try_from(x % 4_096).expect("a length");
+            assert!(share.sheets.put(u128::from(i), entry(0, &vec![0u8; len])), "{i}");
+            let (room, held) = share.sheets.chunk_bytes();
+            assert!(room - held <= chunk + share.sheets.chunk_count() * 4_096, "seed {seed}, unit {i}: room for {room}, {held} held");
+        }
+    }
 }
 
 #[test]

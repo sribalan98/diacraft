@@ -1,4 +1,5 @@
-//! A `GETREF` or `GETVAL` argument names a cell and is no read: a change to that cell does not work out the formula that holds the call ( "A `GETREF` or `GETVAL` argument: No", "`SETF`'s first argument, through `GETREF`: No, which is why it goes through `GETREF`",
+//! A `GETREF` or `GETVAL` argument names a cell and is no read: a change to that cell does not work out the formula that holds the call (
+//! "A `GETREF` or `GETVAL` argument: No", "`SETF`'s first argument, through `GETREF`: No, which is why it goes through `GETREF`",
 //! and the vectors).
 //!
 //! The dependency graph treated the argument as any reference, so a person's write to the cell a `SETF` names made the cell that holds the call dirty, and the call
@@ -74,10 +75,10 @@ fn edited(doc: &mut Document, addr: &CellAddr, text: &str) -> CommitReport {
     commit_changed(doc, &Budget::default(), EvalOptions::default(), 1, &changes)
 }
 
-// ---- the bug: a SETF's target -----------------------------------------------------------------------------------------------------------------
+// ---- a SETF's target --------------------------------------------------------------------------------------------------------------------------
 
 /// `Go` writes twice the width into `Scratch.A1`. A person writes 99 there: the call names the cell and does not read it, so `Go` is not worked out, and the person's
-/// value stays (it was worked out and written over, `setf_written: 1`, before the argument of `GETREF` was no read).
+/// value stays (were the argument of `GETREF` a read, the call would be worked out and write over it, `setf_written: 1`).
 #[test]
 fn a_persons_write_to_the_cell_a_setf_names_does_not_work_the_call_out() {
     let shape = with_formula(

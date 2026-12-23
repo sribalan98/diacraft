@@ -3,9 +3,35 @@
 use diacraft_calc::CellError::{Ref, Value as ValueError};
 use diacraft_doc::{Cell, CellAddr, FormulaSlot, RowKey};
 use diacraft_testkit::build::ShapeBuilder;
-use diacraft_units::Unit::{Centimetre, Inch};
 
 use crate::{E, check_table, check_table_on, eval_on, eval_page, mismatch, relationships};
+
+const TABLE: &str = include_str!("cells_sheets.tsv");
+
+fn leak(s: &str) -> &'static str {
+    Box::leak(s.to_owned().into_boxed_str())
+}
+
+fn vectors(case: &str, count: usize) -> Vec<(&'static str, &'static str, E)> {
+    let rows: Vec<_> = diacraft_testkit_base::tsv::rows(TABLE).into_iter().filter(|r| r.get("case") == case).collect();
+    assert_eq!(rows.len(), count, "{case}");
+    rows.into_iter()
+        .map(|r| {
+            let formula = leak(r.get("formula"));
+            let expected = match r.get("result") {
+                "n" => E::N(r.f64("number")),
+                "u" => E::U(r.f64("number"), diacraft_units::parse_unit(r.get("unit")).unwrap()),
+                "d" => E::D(r.f64("number"), diacraft_units::parse_unit(r.get("unit")).unwrap(), i8::try_from(r.i64("dim")).unwrap()),
+                "b" => E::B(r.bool("text")),
+                "t" => E::T(leak(r.get("text"))),
+                "err" => E::Err(diacraft_calc::CellError::from_text(r.get("text")).unwrap()),
+                "any" => E::Any(r.f64("number")),
+                other => panic!("cells_sheets.tsv: unknown result {other:?}"),
+            };
+            (leak(r.id()), formula, expected)
+        })
+        .collect()
+}
 
 fn shape(id: u32) -> ShapeBuilder {
     ShapeBuilder::new(id)
@@ -21,34 +47,14 @@ fn user(s: ShapeBuilder, row: &str, value: &str) -> ShapeBuilder {
 
 #[test]
 fn guard_and_the_wrappers_give_their_argument() {
-    check_table(&[
-        ("GUARD", "GUARD(3.3 cm)", E::U(3.3 / 2.54, Centimetre)),
-        ("GUARD", "GUARD(REF())+1", E::Err(Ref)),
-        ("ALL", "GUARD(7/0)", E::Err(diacraft_calc::CellError::DivZero)),
-        ("SETATREFEVAL", "SETATREFEVAL(3+4)", E::N(7.0)),
-        ("SETATREFEXPR", "SETATREFEXPR()", E::N(0.0)),
-        ("SETATREFEXPR", "SETATREFEXPR(2.5 in)", E::U(2.5, Inch)),
-        ("SETATREFEXPR", "MAX(1.5 in,SETATREFEXPR())", E::U(1.5, Inch)),
-        ("SETATREFEXPR", "SETATREFEXPR(REF())", E::Err(Ref)),
-        ("GUARD", "GUARD(2)+GUARD(3)", E::N(5.0)),
-    ]);
+    check_table(&vectors("guard_and_the_wrappers_give_their_argument", 9));
 }
 
 #[test]
 fn arg_and_evalcell() {
     check_table(&[("ARG", "ARG(\"Breadth\")", E::N(0.0)), ("ARG", "ARG(\"Breadth\",7)", E::N(7.0))]);
     let setup = |s: ShapeBuilder| s.row_formula("User", None, RowKey::name("Fn"), "Value", "ARG(\"P\",2)*ARG(\"Q\",3)", "6");
-    check_table_on(
-        setup,
-        &[
-            ("ARG", "User.Fn", E::N(6.0)),
-            ("ARG", "EVALCELL(User.Fn,\"Q\",5)", E::N(10.0)),
-            ("ARG", "EVALCELL(User.Fn,\"P\",4,\"Q\",5)", E::N(20.0)),
-            ("EVALCELL", "EVALCELL(User.Fn,\"q\",5)", E::N(6.0)),
-            ("ALL", "EVALCELL(User.Fn,\"Q\")", E::Err(ValueError)),
-            ("ALL", "EVALCELL(User.Missing,\"Q\",1)", E::Err(Ref)),
-        ],
-    );
+    check_table_on(setup, &vectors("arg_and_evalcell", 6));
     // Values are read on the calling sheet and the formula on the named cell's.
     let shapes = vec![
         shape(1).cell("Width", "7"),
@@ -71,24 +77,21 @@ fn evalcell_that_reaches_itself_ends() {
 
 #[test]
 fn blob_is_a_value_error() {
-    check_table(&[
-        ("BLOB", "BLOB(\"QUJD\")", E::Err(ValueError)),
-        ("BLOB", "BLOB(\"no base64 here!\")", E::Err(ValueError)),
-        ("BLOB", "BLOB(12)", E::Err(ValueError)),
-    ]);
+    check_table(&vectors("blob_is_a_value_error", 3));
 }
 
 #[test]
 fn dependson_is_false_and_passes_errors() {
-    check_table(&[
-        ("DEPENDSON", "7+DEPENDSON(Width)", E::N(7.0)),
-        ("DEPENDSON", "DEPENDSON(Width,REF())", E::Err(Ref)),
-        ("DEPENDSON", "9+DEPENDSON(REF())", E::Err(Ref)),
-        ("DEPENDSON", "DEPENDSON(PinX,PinY)", E::B(false)),
-        ("DEPENDSON", "DEPENDSON(1,,2)", E::B(false)),
-    ]);
+    check_table(&vectors("dependson_is_false_and_passes_errors", 6));
     let setup = |s: ShapeBuilder| s.row_formula("Scratch", None, RowKey::Ix(2), "A", "1/0", "6");
     check_table_on(setup, &[("DEPENDSON", "DEPENDSON(Scratch.A3)", E::B(false))]);
+}
+
+/// A call to `SheetRef` of another sheet is a reference to it, so `DEPENDSON` takes it and is `FALSE`.
+#[test]
+fn dependson_takes_the_sheet_reference_of_another_sheet() {
+    let v = eval_page(vec![shape(1), shape(9321)], 0, "DEPENDSON(1,Sheet.9321!SheetRef())");
+    assert_eq!(mismatch(&v, &E::B(false)), None, "{v:?}");
 }
 
 #[test]
@@ -101,15 +104,7 @@ fn getref_getval_and_setf() {
         let text = Cell::constant(diacraft_doc::Value::from_text("abc")).with_unit("STR");
         s.set(CellAddr::in_row("Property", None, RowKey::name("Q"), "Value"), text).row_cell("User", None, RowKey::name("Q"), "Value", "0.5")
     };
-    check_table_on(
-        setup,
-        &[
-            ("GETREF", "GetRef(Prop.Q)", E::T("abc")),
-            ("GETREF", "GetRef(User.Q)*22", E::N(11.0)),
-            ("ALL", "SETF(GetRef(User.Q),5)", E::N(0.0)),
-            ("ALL", "User.Q", E::N(0.5)),
-        ],
-    );
+    check_table_on(setup, &vectors("getref_getval_and_setf", 4));
 }
 
 #[test]
@@ -119,15 +114,7 @@ fn setatref_reads_its_target_and_ignores_its_second_argument() {
         cell.formula = FormulaSlot::Absent;
         s.set(CellAddr::in_row("Property", None, RowKey::name("Width"), "Value"), cell)
     };
-    check_table_on(
-        setup,
-        &[
-            ("SETATREF", "SETATREF(Prop.Width)", E::U(4.0 / 2.54, Centimetre)),
-            ("SETATREF", "SETATREF(Prop.Width,7/0)", E::U(4.0 / 2.54, Centimetre)),
-            ("SETATREF", "SETATREF(Prop.Width,,1)+5", E::N(5.0)),
-            ("SETATREF", "SETATREF(REF(),,1)+5", E::N(5.0)),
-        ],
-    );
+    check_table_on(setup, &vectors("setatref_reads_its_target_and_ignores_its_second_argument", 4));
     let setup = |s: ShapeBuilder| s.row_cell("Property", None, RowKey::name("Width"), "Value", "3");
     check_table_on(setup, &[("SETATREF", "SETATREF(Prop.Width,,0)+5", E::Any(8.0)), ("SETATREF", "SETATREF(Prop.Width,,TRUE)+5", E::N(5.0))]);
     check_table(&[("SETATREF", "5+SETATREF(REF())", E::Err(Ref)), ("SETATREF", "ISERROR(SETATREF(LISTSHEETREF()!Width))", E::B(true))]);
@@ -166,30 +153,12 @@ fn formula_exists_and_local_formula_exists() {
             .set(CellAddr::in_row("User", None, RowKey::name("N"), "Value"), gone)
             .row_cell("User", None, RowKey::name("V"), "Value", "5")
     };
-    check_table_on(
-        setup,
-        &[
-            ("FORMULAEXISTS", "FORMULAEXISTS(User.Q)", E::B(true)),
-            ("FORMULAEXISTS", "FORMULAEXISTS(User.N)", E::B(false)),
-            ("FORMULAEXISTS", "FORMULAEXISTS(User.V)", E::B(true)),
-            ("FORMULAEXISTS", "FORMULAEXISTS(User.Nothing)", E::B(false)),
-            ("FORMULAEXISTS", "FORMULAEXISTS(FALSE)", E::B(false)),
-            ("LOCALFORMULAEXISTS", "LOCALFORMULAEXISTS(User.Q)", E::B(true)),
-            ("LOCALFORMULAEXISTS", "LOCALFORMULAEXISTS(User.V)", E::B(true)),
-            ("LOCALFORMULAEXISTS", "LOCALFORMULAEXISTS(User.N)", E::B(false)),
-        ],
-    );
+    check_table_on(setup, &vectors("formula_exists_and_local_formula_exists", 8));
 }
 
 #[test]
 fn userui_works_out_only_the_expression_it_picks() {
-    check_table(&[
-        ("USERUI", "USERUI(0,2,7/0)", E::N(2.0)),
-        ("USERUI", "USERUI(1,7/0,3)", E::N(3.0)),
-        ("USERUI", "USERUI(NA(),2,3)", E::Err(diacraft_calc::CellError::Na)),
-        ("USERUI", "USERUI(5,2,3)", E::N(3.0)),
-        ("ALL", "USERUI(1,2)", E::Err(ValueError)),
-    ]);
+    check_table(&vectors("userui_works_out_only_the_expression_it_picks", 5));
     check_table_on(|s| s.cell("Width", "4"), &[("USERUI", "USERUI(1, if(Width>6in, 6in, Width), Width*0.75)", E::Any(3.0))]);
 }
 

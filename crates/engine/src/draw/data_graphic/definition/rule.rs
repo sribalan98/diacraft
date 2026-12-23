@@ -1,3 +1,6 @@
+//! One of the five rules of an icon set.
+
+use super::{OperandKind, Operator};
 
 /// One of the five rules of an icon set. An operand left blank is `None`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -13,6 +16,7 @@ pub struct Operand {
     pub kind: OperandKind,
     pub text: String,
 }
+
 impl Rule {
     /// Whether the rule is used: it has an operator that compares and at least one operand. A rule with no operand meets nothing and is saved as [Not Used] (DiaCraft's rule until
     /// the reference's is read), as a new Icon Set item offers five rules each equals with no operand.

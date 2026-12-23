@@ -1,6 +1,6 @@
 //! The preferred editing language of the person this program runs for, which a drawing that states no language is read in.
 //!
-//! The program that holds the person's settings sets it (through the session, design 6.4); a program with no profile leaves it unset, and such a drawing is then read in
+//! The program that holds the person's settings sets it (through the session); a program with no profile leaves it unset, and such a drawing is then read in
 //! `en-US`. It is one value for the whole program, as the person is one: the renderer, the formula measure and the commands read the same. It is never written into a
 //! drawing: a new drawing states its own language.
 
@@ -27,4 +27,5 @@ pub fn reading_language(doc: &Document) -> Tag {
 }
 
 #[cfg(test)]
+#[path = "../../../../unit-tests/crates/doc/src/lang/preferred/tests.rs"]
 mod tests;

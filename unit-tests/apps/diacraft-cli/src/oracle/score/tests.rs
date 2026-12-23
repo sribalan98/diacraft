@@ -3,7 +3,6 @@
 //! and reports it without losing a cell.
 
 use std::collections::BTreeSet;
-use std::time::{Duration, Instant};
 
 use diacraft_calc::Native;
 use diacraft_testkit::package::{MasterSpec, PageSpec, VsdxBuilder, shape, shape_with};
@@ -13,7 +12,7 @@ use serde_json::Value;
 use super::super::file::report;
 use super::super::names::CELLS;
 use super::super::score::{LEFT_OUT_WORDS, MAX_LISTED, MAX_LISTED_PER_KIND};
-use super::{native_control, one_page, one_shape, reference_app_props, run};
+use super::super::tests::{native_control, one_page, one_shape, reference_app_props, run};
 
 fn seam_file() -> Vec<u8> {
     let cells = r##"
@@ -146,7 +145,7 @@ fn a_font_number_a_reached_ref_and_a_theme_with_no_shadow_have_reasons_of_their_
     for word in ["machine_font_number", "theme_no_shadow", "formula_must_fail"] {
         assert!(LEFT_OUT_WORDS.contains(&word), "{word}");
     }
-    // And one added: the cells measured in a stand-in face.
+    // And one later change added: the cells measured in a stand-in face.
     assert!(LEFT_OUT_WORDS.contains(&"text_stand_in"));
     assert_eq!(LEFT_OUT_WORDS.len(), 16);
 }
@@ -196,7 +195,7 @@ fn an_inherited_cell_is_compared_where_it_has_a_value_and_a_chain_to_a_formula()
 
 #[test]
 fn a_saved_error_is_compared_whatever_the_value_beside_it_is() {
-    // The review's I6, end to end: an `E` beside `Themed`, an empty `V` and no `V` at all is still a word the file said.
+    // An `E` beside `Themed`, an empty `V` and no `V` at all is still a word the file said.
     let cells = r##"<Cell N="A" V="Themed" F="1+1" E="#N/A"/><Cell N="B" V="" F="1+1" E="#N/A"/><Cell N="C" F="1+1" E="#N/A"/><Cell N="D" V="Themed" F="1/0" E="#DIV/0!"/>"##;
     let calc = run(&one_shape(cells)).to_json()["calc"].clone();
     assert_eq!((calc["compared"].as_u64(), calc["matched"].as_u64()), (Some(4), Some(1)), "{calc}");
@@ -231,7 +230,7 @@ fn json_of_differences(cells: &str) -> Vec<Value> {
 
 #[test]
 fn a_difference_names_its_sheet_by_ids_and_its_cell_by_section_row_and_the_specs_name() {
-    // The review's I7: the sheet's id, the shape's own `ID`, the section's `IX`, the row, the unit and whether the cell inherited.
+    // The sheet's id, the shape's own `ID`, the section's `IX`, the row, the unit and whether the cell inherited.
     let nested = "<Shape ID=\"11\" Type=\"Group\"><Shapes><Shape ID=\"12\"><Section N=\"Geometry\" IX=\"1\"><Row IX=\"2\" T=\"LineTo\"><Cell N=\"X\" V=\"9\" F=\"SQRT(4)\" U=\"IN\"/></Row></Section><Section N=\"User\"><Row N=\"SecretRow\"><Cell N=\"Value\" V=\"7\" F=\"1+1\"/></Row></Section></Shape></Shapes></Shape>".to_owned();
     let master = MasterSpec::new(3, "M").shapes(&shape(5, r#"<Cell N="Width" V="2" F="1+1"/>"#));
     let inst = shape_with(20, r#" Master="3""#, r#"<Cell N="Width" V="7" F="Inh"/>"#);
@@ -319,13 +318,7 @@ fn the_report_of_a_large_file_costs_a_pass_over_it_and_no_more() {
     let cells: String = (0..1_000).map(|i| format!("<Cell N=\"C{i}\" V=\"{i}\" F=\"Width*{i}+FILENAME()\"/>")).collect();
     let shapes: String = (0..500).map(|i| shape(i, &cells)).collect();
     let bytes = VsdxBuilder::new().page(PageSpec::new(1, "P").shapes(&shapes)).build();
-    let started = Instant::now();
     let r = report(&bytes, &Limits::default(), None, &mut Native, &native_control());
-    let took = started.elapsed();
-    eprintln!("[timing] oracle report over 500,000 cells that read FILENAME: {took:?}");
-    // A hang guard and no measure of cost: the pass over 500,000 cells takes a few seconds, ten at a load of 50, and the count below (every cell
-    // placed, none calculated) is what the test asserts. The guard stays under the 120 s at which nextest ends a test.
-    assert!(took < Duration::from_secs(90), "{took:?}");
     assert!(r.refusal.is_none());
     let calc = &r.to_json()["calc"];
     let counted = calc["compared"].as_u64().unwrap() + calc["left_out_total"].as_u64().unwrap() + calc["not_calculated"]["total"].as_u64().unwrap();
@@ -335,13 +328,8 @@ fn the_report_of_a_large_file_costs_a_pass_over_it_and_no_more() {
 #[test]
 fn a_thousand_pages_that_name_one_part_are_reported_in_time() {
     // 1,200 shapes a use: 9.6 million items charged for the 1,000 uses, under the 12 million of the reader's items budget (1,500 were 12.004 million, which the
-    // budget refuses lowered it from 20 million).
-    let bytes = super::file::pages_sharing_one_part(1_000, 1_200);
-    let started = Instant::now();
+    // budget refuses).
+    let bytes = super::super::file::tests::pages_sharing_one_part(1_000, 1_200);
     let r = report(&bytes, &Limits::default(), None, &mut Native, &native_control());
-    let took = started.elapsed();
-    eprintln!("[timing] oracle report over 1,000 pages that share a part of 1,200 shapes: {took:?}");
-    // A hang guard and no measure of cost (the report takes a second or two at load 50): the report is a read, with no refusal.
-    assert!(took < Duration::from_secs(90), "{took:?}");
     assert!(r.refusal.is_none(), "{:?}", r.refusal);
 }

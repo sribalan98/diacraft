@@ -2,6 +2,7 @@
 # click on the drawing, the Language and Proofing pages of Options, and the dialogs that are translated).
 # Original AI-assisted translation written for DiaCraft from the meaning of its English text, by the Italian style note of docs/translating.md and the glossary beside this file. No other program's translation, no translation memory and no translation service was used. The 19 main labels of the ribbon were contributed in public pull requests; see ATTRIBUTION.md.
 # A row is: context, the English text, the translation, separated by tabs. A label with no row shows in English. The rows are in the order of i18n/app/source.tsv.
+	(and {n} more)	(e altri: {n})
 	A text longer than a million characters was checked up to its first million.	Un testo più lungo di un milione di caratteri è stato controllato fino al primo milione.
 	Accessibility	Accessibilità
 	Add	Aggiungi
@@ -60,7 +61,7 @@
 	Equal gaps down	Spazi uguali in verticale
 	Flag repeated words	Segnala parole ripetute
 	General	Generali
-	Grammar checking comes in DiaCraft 0.3.1.	Il controllo grammaticale arriva in DiaCraft 0.3.1.
+	Grammar checking is planned for a later release.	Il controllo grammaticale è previsto per una versione successiva.
 	Hide spelling errors	Nascondi errori di ortografia
 	Horizontal	Orizzontale
 	Horizontal distribution	Distribuzione orizzontale
@@ -107,6 +108,7 @@
 	Spelling...	Ortografia...
 	Suggest from main dictionary only	Suggerisci solo dal dizionario principale
 	Suggestions	Suggerimenti
+	The drawing changed, so nothing was saved, exported or put in.	Il disegno è cambiato, quindi non è stato salvato, esportato né inserito nulla.
 	The file chooser closed.	Il selettore dei file si è chiuso.
 	The spelling check is complete.	Il controllo ortografico è terminato.
 	Top	In alto

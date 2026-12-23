@@ -1,0 +1,63 @@
+case	input	expected	diagnostic
+csp	'self' 'wasm-unsafe-eval'	'self' 'wasm-unsafe-eval' 'unsafe-inline'	script-src
+csp	'self' 'wasm-unsafe-eval'	'self' 'unsafe-eval'	script-src
+csp	'self' 'wasm-unsafe-eval'	'self'	script-src
+csp	connect-src 'self'	connect-src 'self' https://api.github.com	connect-src
+csp	style-src 'self'	style-src 'self' 'unsafe-inline'	style-src
+csp	img-src 'self'	img-src 'self' data:	img-src
+csp	; form-action 'none'		missing form-action
+csp	; manifest-src 'self'		missing manifest-src
+csp	manifest-src 'self'	manifest-src 'self' https://cdn.invalid	manifest-src
+csp	; form-action 'none'	; form-action 'none'; worker-src blob:	worker-src
+csp	; base-uri 'none'	; base-uri 'none'; base-uri 'none'	duplicate
+app_headers	  Content-Security-Policy	content-security-policy	
+app_headers	  X-Content-Type-Options	x-content-type-options	
+app_headers	  Referrer-Policy	referrer-policy	
+app_headers	  Permissions-Policy	permissions-policy	
+app_extra	Cache-Control: public, max-age=31536000, immutable	sets a content type and nothing else	
+app_extra	Content-Security-Policy: default-src 'self'	sets a content type and nothing else	
+app_extra	Access-Control-Allow-Origin: *	sets a content type and nothing else	
+registry		empty	
+registry	\n\n	empty	
+registry	<!DOCTYPE html><html></html>	not a record	
+registry	v=MCPv2; k=ed25519; p=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=	not a record	
+registry	v=MCPv1; k=rsa; p=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=	not a record	
+registry	v=MCPv1; k=ed25519; p=AAAA	32-byte	
+registry	v=MCPv1; k=ed25519; p=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA	32-byte	
+registry	v=MCPv1; k=ed25519; p=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA!=	base64	
+registry	v=MCPv1; k=ed25519; p=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\nhello	not a record	
+registry	v=MCPv1; k=ed25519; p=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\0	control character	
+manifest	"display": "standalone"	"display": "browser"	must be `standalone`
+manifest	"display": "standalone"	"display": "minimal-ui"	must be `standalone`
+manifest	"start_url": "./"	"start_url": "/app/"	`start_url` is `/app/`
+manifest	"scope": "./"	"scope": "/app/"	`scope` is `/app/`
+manifest	"start_url": "./"	"start_url": "/"	`start_url` is `/`, and must be `./`
+manifest	"scope": "./"	"scope": "/"	`scope` is `/`, and must be `./`
+manifest	"start_url": "./"	"start_url": "./index.html"	`start_url` is `./index.html`, and must be `./`
+manifest	"scope": "./"	"scope": "."	`scope` is `.`, and must be `./`
+manifest	"name": "DiaCraft"	"id": "/",\n  "name": "DiaCraft"	it has the key `id`
+manifest	"name": "DiaCraft"	"id": "./",\n  "name": "DiaCraft"	it has the key `id`
+manifest	"start_url": "./"	"start_url": "https://diacraft.invalid/"	`start_url` is `https://diacraft.invalid/`
+manifest	"name": "DiaCraft"	"name": ""	`name` must be text
+manifest	"theme_color": "#202020"	"theme_color": "gray"	#rrggbb
+manifest	"background_color": "#181818"	"background_color": "#18181"	#rrggbb
+manifest	"purpose": "any" },\n    { "src": "icon-512	"purpose": "monochrome" },\n    { "src": "icon-512	purpose
+manifest	icon-192.png", "sizes": "192x192"	icon-192.png", "sizes": "192x193"	`WxW`
+manifest	"type": "image/png", "purpose": "any" },\n    { "src"	"type": "image/webp", "purpose": "any" },\n    { "src"	image/png
+manifest	"src": "icon-192.png"	"src": "gone.png"	not a file beside the page
+manifest	"src": "icon-192.png"	"src": "../icon.png"	not a file beside the page
+manifest	"src": "icon-192.png"	"src": "https://cdn.invalid/i.png"	not a file beside the page
+manifest	"icons": [	"serviceworker": {"src": "sw.js"},\n  "icons": [	`serviceworker`
+manifest	"icons": [	"related_applications": [],\n  "icons": [	`related_applications`
+manifest	"icons": [	"shortcuts": [],\n  "icons": [	`shortcuts`
+script_global	new XMLHttpRequest()	XMLHttpRequest	
+script_global	new WebSocket('x')	WebSocket	
+script_global	navigator.sendBeacon('x')	sendBeacon	
+script_global	new EventSource('x')	EventSource	
+script_global	new Function('x')	new Function	
+script_global	eval('x')	eval(	
+script_global	importScripts('x')	importScripts	
+output_folders	dist/x	dist/x	
+output_folders	dist/x	dist/x/app	
+output_folders	dist/x/pages	dist/x	
+output_folders	dist/a/../x	dist/x	

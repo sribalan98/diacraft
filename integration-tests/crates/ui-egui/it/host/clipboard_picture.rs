@@ -19,7 +19,7 @@ use egui::{Event, Key};
 use egui_kittest::kittest::Queryable;
 use serde_json::json;
 
-use crate::editing::{key, shape_ids};
+use crate::edit::text::editing::{key, shape_ids};
 use crate::support::{Rest, Window, call, controlled_with, fast_window, fast_window_at, move_to, press, run_command};
 
 const ASKED: [Asked; 4] = [Asked::Event, Asked::Key, Asked::Ribbon, Asked::Menu];
@@ -38,8 +38,6 @@ struct Held {
     make: bool,
 }
 
-type Shared = Arc<Mutex<Held>>;
-
 struct Recorder(Shared);
 
 struct Offer(Option<ShapesOffer>);
@@ -56,6 +54,7 @@ enum Asked {
     Menu,
 }
 
+type Shared = Arc<Mutex<Held>>;
 
 impl SystemClipboard for Recorder {
     fn put(&mut self, mut item: Item, _wake: Wake) -> Put {
@@ -98,6 +97,7 @@ impl PendingOffer for Offer {
         self.0.take()
     }
 }
+
 fn bundled() {
     diacraft_engine::measure::use_bundled_fonts();
 }
@@ -819,7 +819,7 @@ fn handed_by(asked: Asked, ids: &[u32], cut: bool) -> (Vec<Format>, String, usiz
         Asked::Menu => {
             // On the first shape selected, which keeps the selection, or on bare page with nothing selected.
             let (x, y) = if ids.is_empty() { (7.5, 2.0) } else { (1.5, 6.0) };
-            let at = crate::editing::at(&w, x, y);
+            let at = crate::edit::text::editing::at(&w, x, y);
             right_click(&mut w, at);
             assert_eq!(w.state().selection(), ids, "{asked:?}: the right click keeps the selection");
             tap(&mut w, if cut { "menu.CanvasCut" } else { "menu.CanvasCopy" });
@@ -947,7 +947,7 @@ fn the_control_channel_s_copy_and_cut_put_the_labels_text_alone_clip_io_37_and_3
     assert_eq!(w.state().session().document().unwrap().page(1).unwrap().shapes.len(), 2, "the shape is cut at once");
 }
 
-/// The EMF+ header's two dots to the inch are always 96 (owner ruling 2026-11-30, Q46 (a), revising Q44 (b) D1): a copy made while the
+/// The EMF+ header's two dots to the inch are always 96: a copy made while the
 /// window's native scale is 1.25 has 96 both ways, so the picture pastes at its true size at every display scale.
 #[test]
 fn a_copy_at_125_percent_scale_writes_96_dots_to_the_inch_in_the_emf_plus_header() {
@@ -962,7 +962,7 @@ fn a_copy_at_125_percent_scale_writes_96_dots_to_the_inch_in_the_emf_plus_header
     assert_eq!(u32_at(&emf, 148), 96, "LogicalDpiY");
 }
 
-/// CodeRabbit s5-15 #5: a PNG that fits the room of a format while its base64 does not leaves the HTML with the labels alone.
+/// A PNG that fits the room of a format while its base64 does not leaves the HTML with the labels alone.
 #[test]
 fn html_that_cannot_hold_the_picture_keeps_the_labels() {
     bundled();

@@ -1,3 +1,5 @@
+use super::super::tests::{circle, near, rectangle, triangle};
+use super::*;
 
 #[test]
 fn the_nearest_place_of_an_outline_is_a_place_of_the_outline_and_none_for_a_box() {
@@ -17,3 +19,4 @@ fn the_nearest_place_of_an_outline_is_a_place_of_the_outline_and_none_for_a_box(
     assert_eq!(Edge::Paths(&[]).nearest((1.0, 1.0)), None);
     assert_eq!(Edge::Paths(&wedge).nearest((f64::NAN, 1.0)), None);
     assert_eq!(Edge::Paths(&wedge).nearest((1.0, f64::INFINITY)), None);
+}

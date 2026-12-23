@@ -1,3 +1,18 @@
+//! The scenes a session keeps: one for each page it has routed on, entered for the time of an edit (as `calc_index` keeps the readers of the page's
+//! cells).
+//!
+//! The session enters its scenes around a command ([`InUse`], taken by `Session::edit_if`), and [`with_scene`] gives routing the editing session's
+//! scene of the page, or makes one for the call. A scene the edit makes is first read from the drawing the edit began with ([`InUse::based`]), so
+//! that what the edit moved is reported at its end ([`Scene::take_pending`]). An undo, a redo and an edit that came to nothing put the
+//! scenes right ([`KeptScenes::sync`]), so that a shape moved back is not reported. [`KeptScenes::held_bytes`] is in the session's hold on the
+//! process's ledger: past [`MAX_KEPT_BYTES`](kept_scenes::MAX_KEPT_BYTES) the scenes used longest ago are let go (never the one in use), all of them
+//! when the drawing is replaced, and one a panic unwound through while it was put right.
+
+mod in_use;
+mod kept_scenes;
+
+pub(crate) use in_use::InUse;
+pub(crate) use kept_scenes::KeptScenes;
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -119,3 +134,7 @@ fn with_caps<R>(page: u32, caps: Caps, f: impl FnOnce(&mut Scene) -> R) -> R {
     }
     out
 }
+
+#[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/engine/src/draw/route/route_scene/kept/tests.rs"]
+mod tests;

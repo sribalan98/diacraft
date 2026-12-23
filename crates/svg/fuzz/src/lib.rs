@@ -38,105 +38,179 @@ fn pick<'a>(list: &[&'a str], byte: u8) -> &'a str {
 }
 
 /// The elements of a recipe, each of two bytes; groups nest and close.
-fn recipe(data: &[u8]) -> String {
+pub(crate) fn recipe(data: &[u8]) -> String {
     let mut out = String::new();
-    let mut open: Vec<&str> = Vec::new();
+    let mut open: Vec<&'static str> = Vec::new();
     for (i, pair) in data.chunks(2).enumerate().take(600) {
         let (kind, arg) = (pair.first().copied().unwrap_or(0), pair.get(1).copied().unwrap_or(0));
-        let n = |k: u8| pick(&NUMBERS, arg.wrapping_mul(7).wrapping_add(k));
-        let id = format!("e{}", usize::from(arg) % 4);
-        let t = pick(&TRANSFORMS, arg / 8);
-        let paint = pick(&PAINTS, arg);
-        match kind % 20 {
-            0 => {
-                out.push_str(&format!("<g id=\"{id}\" transform=\"{t}\" opacity=\"{}\">", n(1)));
+        let kind = kind % 20;
+        match kind {
+            0 | 1 => containers(kind, arg, &mut out, &mut open),
+            2..=6 => shapes(kind, arg, &mut out),
+            7..=9 => references(kind, arg, &mut out, &mut open),
+            10 | 11 => paint_servers(kind, arg, &mut out),
+            12..=14 => text_items(kind, arg, i, &mut out, &mut open),
+            _ => nested_and_others(kind, arg, pair, &mut out, &mut open),
+        }
     }
     while let Some(e) = open.pop() {
         out.push_str(&format!("</{e}>"));
     }
     format!("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"200\" height=\"200\">{out}</svg>")
+}
+
+/// A recipe's number at `k` from its element argument.
+fn num(arg: u8, k: u8) -> &'static str {
+    pick(&NUMBERS, arg.wrapping_mul(7).wrapping_add(k))
+}
+
+/// A recipe's element id from its element argument.
+fn id_of(arg: u8) -> String {
+    format!("e{}", usize::from(arg) % 4)
+}
+
+/// A recipe's transform from its element argument.
+fn t_of(arg: u8) -> &'static str {
+    pick(&TRANSFORMS, arg / 8)
+}
+
+/// A recipe's paint from its element argument.
+fn paint_of(arg: u8) -> &'static str {
+    pick(&PAINTS, arg)
+}
+
+/// A group opened and its close, or the latest open element closed.
+fn containers(kind: u8, arg: u8, out: &mut String, open: &mut Vec<&'static str>) {
+    if kind == 0 {
+        out.push_str(&format!("<g id=\"{}\" transform=\"{}\" opacity=\"{}\">", id_of(arg), t_of(arg), num(arg, 1)));
         open.push("g");
-            }
-            1 => out.push_str(&open.pop().map_or(String::new(), |e| format!("</{e}>"))),
+    } else {
+        out.push_str(&open.pop().map_or(String::new(), |e| format!("</{e}>")));
+    }
+}
+
+/// A rectangle, circle, ellipse, path or polygon.
+fn shapes(kind: u8, arg: u8, out: &mut String) {
+    let (id, t, paint) = (id_of(arg), t_of(arg), paint_of(arg));
+    match kind {
         2 => out.push_str(&format!(
             "<rect id=\"{id}\" x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" rx=\"{}\" fill=\"{paint}\" stroke=\"{}\" transform=\"{t}\"/>",
-                n(0),
-                n(1),
-                n(2),
-                n(3),
-                n(4),
+            num(arg, 0),
+            num(arg, 1),
+            num(arg, 2),
+            num(arg, 3),
+            num(arg, 4),
             pick(&PAINTS, arg / 3)
         )),
-            3 => out.push_str(&format!("<circle cx=\"{}\" cy=\"{}\" r=\"{}\" fill=\"{paint}\" transform=\"{t}\"/>", n(0), n(1), n(2))),
-            4 => out.push_str(&format!("<ellipse rx=\"{}\" ry=\"{}\" stroke=\"{paint}\" transform=\"{t}\"/>", n(0), n(1))),
+        3 => {
+            out.push_str(&format!("<circle cx=\"{}\" cy=\"{}\" r=\"{}\" fill=\"{paint}\" transform=\"{t}\"/>", num(arg, 0), num(arg, 1), num(arg, 2)))
+        }
+        4 => out.push_str(&format!("<ellipse rx=\"{}\" ry=\"{}\" stroke=\"{paint}\" transform=\"{t}\"/>", num(arg, 0), num(arg, 1))),
         5 => out.push_str(&format!(
             "<path d=\"{}\" fill=\"{paint}\" stroke=\"{}\" stroke-width=\"{}\" stroke-dasharray=\"{}\" transform=\"{t}\"/>",
             pick(&PATHS, arg),
             pick(&PAINTS, arg / 5),
-                n(1),
-                n(2)
-            )),
-            6 => out.push_str(&format!("<polygon points=\"{} {} {} {} {}\"/>", n(0), n(1), n(2), n(3), n(4))),
+            num(arg, 1),
+            num(arg, 2)
+        )),
+        _ => out.push_str(&format!("<polygon points=\"{} {} {} {} {}\"/>", num(arg, 0), num(arg, 1), num(arg, 2), num(arg, 3), num(arg, 4))),
+    }
+}
+
+/// A use, a symbol or a defs block.
+fn references(kind: u8, arg: u8, out: &mut String, open: &mut Vec<&'static str>) {
+    match kind {
         7 => out.push_str(&format!(
             "<use href=\"#{}\" x=\"{}\" y=\"{}\" width=\"{}\"/>",
             pick(&["e0", "e1", "e2", "e3", "g0", "missing"], arg),
-                n(0),
-                n(1),
-                n(2)
+            num(arg, 0),
+            num(arg, 1),
+            num(arg, 2)
         )),
         8 => {
-                out.push_str(&format!("<symbol id=\"{id}\" viewBox=\"{} {} {} {}\">", n(0), n(1), n(2), n(3)));
+            out.push_str(&format!("<symbol id=\"{}\" viewBox=\"{} {} {} {}\">", id_of(arg), num(arg, 0), num(arg, 1), num(arg, 2), num(arg, 3)));
             open.push("symbol");
         }
-            9 => {
+        _ => {
             out.push_str("<defs>");
             open.push("defs");
         }
-            10 => out.push_str(&format!(
+    }
+}
+
+/// A linear gradient or a clip path.
+fn paint_servers(kind: u8, arg: u8, out: &mut String) {
+    let (t, paint) = (t_of(arg), paint_of(arg));
+    if kind == 10 {
+        out.push_str(&format!(
             "<linearGradient id=\"g{}\" href=\"#g{}\" x1=\"{}\" x2=\"{}\" gradientTransform=\"{t}\"><stop offset=\"{}\" stop-color=\"{paint}\"/>\
              <stop offset=\"{}\" stop-opacity=\"{}\"/></linearGradient>",
             arg % 2,
             arg / 2 % 2,
-                n(0),
-                n(1),
-                n(2),
-                n(3),
-                n(4)
-            )),
-            11 => out.push_str(&format!(
+            num(arg, 0),
+            num(arg, 1),
+            num(arg, 2),
+            num(arg, 3),
+            num(arg, 4)
+        ));
+    } else {
+        out.push_str(&format!(
             "<clipPath id=\"g{}\"><rect width=\"{}\" height=\"{}\"/></clipPath><rect width=\"9\" height=\"9\" clip-path=\"url(#g{})\"/>",
             arg % 2,
-                n(0),
-                n(1),
+            num(arg, 0),
+            num(arg, 1),
             arg % 2
-            )),
+        ));
+    }
+}
+
+/// A text block, a tspan or a style element.
+fn text_items(kind: u8, arg: u8, i: usize, out: &mut String, open: &mut Vec<&'static str>) {
+    let paint = paint_of(arg);
+    match kind {
         12 => {
-                out.push_str(&format!("<text x=\"{} {}\" y=\"{}\" font-size=\"{}\" text-anchor=\"middle\">a{i} ", n(0), n(1), n(2), n(3)));
+            out.push_str(&format!(
+                "<text x=\"{} {}\" y=\"{}\" font-size=\"{}\" text-anchor=\"middle\">a{i} ",
+                num(arg, 0),
+                num(arg, 1),
+                num(arg, 2),
+                num(arg, 3)
+            ));
             open.push("text");
         }
         13 => {
-                out.push_str(&format!("<tspan x=\"{}\" dy=\"{}\" dominant-baseline=\"central\">b ", n(0), n(1)));
+            out.push_str(&format!("<tspan x=\"{}\" dy=\"{}\" dominant-baseline=\"central\">b ", num(arg, 0), num(arg, 1)));
             open.push("tspan");
         }
-            14 => out.push_str(&format!(
+        _ => out.push_str(&format!(
             "<style>g .c{} > rect, #e{} {{ fill: {paint}; stroke-width: {} }} @media x {{ a {{ b: c }} }}</style>",
             arg % 3,
             arg % 4,
-                n(0)
-            )),
+            num(arg, 0)
+        )),
+    }
+}
+
+/// A nested svg, a line, a switch, a title and description, or raw bytes.
+fn nested_and_others(kind: u8, arg: u8, pair: &[u8], out: &mut String, open: &mut Vec<&'static str>) {
+    let paint = paint_of(arg);
+    match kind {
         15 => {
             out.push_str(&format!(
                 "<svg x=\"{}\" width=\"{}\" viewBox=\"0 0 {} {}\" preserveAspectRatio=\"xMaxYMin slice\">",
-                    n(0),
-                    n(1),
-                    n(2),
-                    n(3)
+                num(arg, 0),
+                num(arg, 1),
+                num(arg, 2),
+                num(arg, 3)
             ));
             open.push("svg");
         }
-            16 => {
-                out.push_str(&format!("<line class=\"c{}\" x2=\"{}\" y2=\"{}\" stroke=\"{paint}\" stroke-linecap=\"round\"/>", arg % 3, n(0), n(1)))
-            }
+        16 => out.push_str(&format!(
+            "<line class=\"c{}\" x2=\"{}\" y2=\"{}\" stroke=\"{paint}\" stroke-linecap=\"round\"/>",
+            arg % 3,
+            num(arg, 0),
+            num(arg, 1)
+        )),
         17 => {
             out.push_str("<switch>");
             open.push("switch");

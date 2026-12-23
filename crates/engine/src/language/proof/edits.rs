@@ -1,9 +1,15 @@
-//! The edits of the Spelling command: Change, Change All, Delete and Delete All (design 7.5).
+//! The edits of the Spelling command: Change, Change All, Delete and Delete All.
 //!
 //! A position is a range of a shape's editable characters, and the call names the word it expects there: a text that changed under it is refused and nothing is written.
 //! Change All and Delete All search the text of the walk's scope (`scope.rs`) for whole words, not the spelling, so a word in capitals that is never a stop is changed too;
 //! each replacement takes the case of what it replaces. Both are one pass over the drawing and one write per shape, and are refused whole past their caps: the length of each
 //! changed text and of all of them together is counted before any of it is made, and every occurrence shares one of three spellings of the replacement.
+
+mod caps;
+mod runs;
+
+pub(crate) use caps::Caps;
+use runs::Runs;
 
 use std::sync::Arc;
 
@@ -207,19 +213,13 @@ fn words_of(paragraph: &Paragraph) -> Vec<Word<'_>> {
         .collect()
 }
 
-/// The language of the character `at` of the paragraph.
-fn language_of(paragraph: &Paragraph, at: usize) -> Option<&Effective> {
-    paragraph.spans.iter().find(|span| span.range.contains(&at)).map(|span| &span.language)
-}
-
 /// The words of a paragraph that are `key`, as ranges of the check's characters with what replaces them.
 fn matches(paragraph: &Paragraph, key: &str, to: &Cases, language: Option<&Tag>) -> Vec<Change> {
+    let mut runs = Runs::of(&paragraph.spans);
     words_of(paragraph)
         .into_iter()
         .filter(|word| word_key(word.text) == key)
-        .filter(|word| {
-            language.is_none_or(|wanted| matches!(language_of(paragraph, word.chars.start), Some(Effective::Language(tag)) if tag == wanted))
-        })
+        .filter(|word| language.is_none_or(|wanted| matches!(runs.at(word.chars.start), Some(Effective::Language(tag)) if tag == wanted)))
         .map(|word| (word.chars.start, word.chars.end, Arc::clone(to.of(word.text))))
         .collect()
 }
@@ -394,4 +394,5 @@ pub(crate) fn delete_all(doc: &mut Document, document: &Tag, word: &str, watches
 }
 
 #[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/language/proof/edits/tests.rs"]
 mod tests;

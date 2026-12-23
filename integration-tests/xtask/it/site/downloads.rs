@@ -217,7 +217,7 @@ fn the_home_page_lists_each_download_once_in_the_cpu_rows_and_the_main_button_of
     let page = read("site/index.html");
     let links = download_links(&page);
     let assets = assets();
-    let version = xtask::version::read(&read("Cargo.toml")).unwrap();
+    let version = xtask::release::version::read(&read("Cargo.toml")).unwrap();
     let repository = serde_json::from_str::<serde_json::Value>(&read("site/site.json")).unwrap()["repository"].as_str().unwrap().to_owned();
     let in_the_release: BTreeSet<String> = listed_files().iter().map(|name| name.replace("{version}", &version)).collect();
     let cards = cards(&page);
@@ -251,7 +251,7 @@ fn the_home_page_lists_each_download_once_in_the_cpu_rows_and_the_main_button_of
         // With no script the link is the file of the release of the workspace's version: a click starts the download, and the file is one the release workflow lists. A file
         // that came with a later release (the `.rpm`, with 0.2.4) is no file of an earlier one, and a page made for that earlier release links the page of the release.
         let file = name.replace("{version}", &version);
-        let href = if xtask::version::release_has(&version, id) {
+        let href = if xtask::release::version::release_has(&version, id) {
             format!("https://github.com/{repository}/releases/download/v{version}/{file}")
         } else {
             format!("https://github.com/{repository}/releases/tag/v{version}")
@@ -301,7 +301,7 @@ fn the_download_section_offers_the_web_app_for_a_server_of_one_s_own_after_the_d
     let (tag, text) = &links[0];
     assert!(!text.is_empty(), "the link says what it is");
     assert_eq!(attribute(tag, "data-asset"), name);
-    let version = xtask::version::read(&read("Cargo.toml")).unwrap();
+    let version = xtask::release::version::read(&read("Cargo.toml")).unwrap();
     let repository = serde_json::from_str::<serde_json::Value>(&read("site/site.json")).unwrap()["repository"].as_str().unwrap().to_owned();
     assert_eq!(attribute(tag, "href"), format!("https://github.com/{repository}/releases/download/v{version}/diacraft-{version}-web.zip"));
     assert!(tag.contains("data-repo=\"/releases/download\""));
@@ -593,15 +593,15 @@ fn listed_bundles() -> Vec<String> {
     list.split('"').filter(|word| word.starts_with("diacraft-mcp-$VERSION-")).map(|word| word.replace("$VERSION", "{version}")).collect()
 }
 
-/// The owner's ruling (2026-11-25): the release also holds the MCP bundles, one for each system and CPU the downloads are built for (`xtask::mcp::BUNDLES`: the registry's entry
+/// The owner's ruling (2026-11-25): the release also holds the MCP bundles, one for each system and CPU the downloads are built for (`xtask::release::mcp::BUNDLES`: the registry's entry
 /// names those six and no other). The checksums job lists exactly those, beside the sixteen downloads, and the web zip (the owner, 2026-12-06), and counts all twenty-three;
 /// the site's desktop downloads are the sixteen (the bundles are no download of the site), beside its own entry for the web zip.
 #[test]
 fn the_checksums_job_lists_the_six_bundles_and_the_web_zip_beside_the_sixteen_downloads_and_counts_twenty_three() {
-    let wanted: BTreeSet<String> = xtask::mcp::BUNDLES.iter().map(xtask::mcp::bundle_pattern).collect();
+    let wanted: BTreeSet<String> = xtask::release::mcp::BUNDLES.iter().map(|b| xtask::release::mcp::bundle_name("{version}", b)).collect();
     let listed: BTreeSet<String> = listed_bundles().into_iter().collect();
     assert_eq!(listed.len(), 6);
-    assert_eq!(listed, wanted, "the bundles the workflow lists and the bundles of xtask/src/mcp.rs");
+    assert_eq!(listed, wanted, "the bundles the workflow lists and the bundles of xtask/src/release/mcp.rs");
     assert_eq!(listed_files().len(), 16, "the downloads: the bundles and the web zip are not among them");
     assert!(listed_files().iter().all(|name| !name.contains("mcp")), "a bundle in the downloads' list is a button the site would have to show");
     assert!(assets().iter().all(|(_, name)| !name.contains("mcp")), "site.json names no bundle");
@@ -735,7 +735,7 @@ fn the_linux_job_makes_installs_checks_and_uploads_an_rpm_for_each_cpu_in_a_fedo
 #[test]
 fn the_draft_notes_name_the_six_bundles_and_say_what_they_are_for() {
     let workflow = read(".github/workflows/release.yml");
-    for bundle in &xtask::mcp::BUNDLES {
+    for bundle in &xtask::release::mcp::BUNDLES {
         let name = format!("diacraft-mcp-$VERSION-{}-{}.mcpb", bundle.os, bundle.cpu);
         assert!(workflow.contains(&name), "{name}");
     }

@@ -13,8 +13,8 @@ use diacraft_doc::{Document, Shape, Value};
 use diacraft_odg::package::Package;
 use diacraft_odg::{Limits, OriginalPackage, PackageDiff, ShapeIndex, WriteError, WriteOptions, Written, diff_packages, read, write_with};
 
-use crate::build::{DRAWING, package};
-use crate::drawing::{Drawing, NS, close, cm};
+use crate::support::build::{DRAWING, package};
+use crate::support::drawing::{Drawing, NS, close, cm};
 
 /// The thumbnail the tests pass: a PNG's signature and some bytes.
 pub const PNG: [u8; 12] = [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3, 4];
@@ -41,6 +41,8 @@ pub struct Open {
 
 /// A way of saving: the model, the file it was read from and the index.
 pub type Saver = dyn Fn(&Document, &[u8], &ShapeIndex) -> Result<Written, WriteError>;
+
+pub type Case = (&'static str, fn(&Saver));
 
 /// The writer, with a thumbnail.
 pub fn real(doc: &Document, bytes: &[u8], index: &ShapeIndex) -> Result<Written, WriteError> {
@@ -333,7 +335,7 @@ fn edited_save_keeps_office_version_1_2(save: &Saver) {
     let mut d = drawing_of(2);
     d.version = "1.2".to_owned();
     d.meta = Some(full_meta().replace("office:version=\"1.3\"", "office:version=\"1.2\""));
-    d.settings = Some(crate::drawing::settings(""));
+    d.settings = Some(crate::support::drawing::settings(""));
     let mut o = open(&d);
     move_by(&mut o.doc, 0, 1, 1.0, 0.0);
     let saved = save(&o.doc, &o.bytes, &o.index).unwrap();
@@ -457,7 +459,7 @@ pub fn object_with_manifest_under(doctype: &str) -> Vec<u8> {
     }
     text.push_str("</manifest:manifest>\n");
     files.push(("META-INF/manifest.xml".to_owned(), text.into_bytes()));
-    crate::build::write(Some(DRAWING), &files)
+    crate::support::build::write(Some(DRAWING), &files)
 }
 
 /// A form control moves with its `office:forms` entry: the control's frame is patched and the entry is as it was.
@@ -477,8 +479,6 @@ fn move_form_control_keeps_its_forms_entry(save: &Saver) {
     assert_eq!((changed.len(), added, removed), (1, 0, 0));
     assert_eq!(changed[0].1, ["svg:x"]);
 }
-
-pub type Case = (&'static str, fn(&Saver));
 
 #[test]
 fn move_changes_only_that_shapes_svg_x_and_svg_y_test() {
@@ -552,16 +552,16 @@ fn echo_control_fails_every_edit_case() {
 fn unedited_save_is_byte_identical() {
     let mut vectors: Vec<(String, Vec<u8>)> = Vec::new();
     for version in ["1.2", "1.3", "1.4"] {
-        vectors.push((format!("libreoffice {version}"), crate::read_families::libreoffice(version)));
+        vectors.push((format!("libreoffice {version}"), crate::read::custom::read_families::libreoffice(version)));
     }
     for (version, doctype) in [("1.0", true), ("1.1", true), ("1.2", false)] {
-        vectors.push((format!("openoffice {version}"), crate::read_families::openoffice(version, doctype)));
+        vectors.push((format!("openoffice {version}"), crate::read::custom::read_families::openoffice(version, doctype)));
     }
     vectors.push(("hand-built".to_owned(), drawing_of(4).bytes()));
     vectors.push(("objects".to_owned(), object_with_manifest()));
     let mut with_meta = drawing_of(2);
     with_meta.meta = Some(full_meta());
-    with_meta.settings = Some(crate::drawing::settings(""));
+    with_meta.settings = Some(crate::support::drawing::settings(""));
     with_meta.files.push(("Thumbnails/thumbnail.png".to_owned(), PNG.to_vec()));
     with_meta.files.push(("Configurations2/".to_owned(), Vec::new()));
     vectors.push(("meta, settings, a thumbnail and Configurations2/".to_owned(), with_meta.bytes()));

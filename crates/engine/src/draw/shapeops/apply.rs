@@ -13,7 +13,7 @@ use diacraft_doc::{
 };
 use kurbo::{Affine, BezPath, Point, Rect, Shape as _, Vec2};
 
-use super::operand::{self, Operand, Picked, pose_map};
+use super::operand::{self, Operand, Picked};
 use super::rows::{self, Flags, Frame};
 use super::runs::{Run, runs_of};
 use super::{Args, Budget, MAX_LOOK_UNITS, MAX_PRODUCED, MAX_REACH, MAX_WORK_EXTENT, MERGE, Op, carry, fit, join, look, offset, ops, trim};
@@ -68,6 +68,7 @@ struct Prior {
     keep_frame: bool,
     frame: Frame,
     pose: Pose,
+}
 
 /// One shape whose geometry is replaced in place: where it is now, the sections replaced and the `count` that take their place, made by `make` (its place among the new
 /// ones, its `IX` and the frame they are written in), and what [`prior`] found.
@@ -93,6 +94,7 @@ struct Candidate {
 
 /// What makes a new section of a shape changed in place: its place among the new ones, its `IX` and the frame it is written in.
 type Make<'a> = Box<dyn Fn(usize, u32, &Frame) -> Section + 'a>;
+
 /// Whether the command may run on these shapes, and if not why not in words: everything `run` checks before it builds anything, and the reading of
 /// each shape's geometry that says whether it has a path and a fill area (for Offset and Fit Curve, which need only a path, a scan of the types of the rows). The document is
 /// not changed. It costs what reading the shapes costs, so a window asks it for a selection and not for each frame.
@@ -113,7 +115,7 @@ pub fn run(doc: &mut Document, page: u32, op: Op, ids: &[u32], above: u32) -> Re
 }
 
 /// [`run`] with the arguments of Offset (the distance) and of Fit Curve (the tolerance and the flags), which are refused in words when they are not ones the
-/// command can run with ([`Args::check`]).
+/// command can run with (`Args::check`).
 pub fn run_with(doc: &mut Document, page: u32, op: Op, ids: &[u32], above: u32, args: &Args) -> Result<Made, Problem> {
     require_page(doc, page)?;
     args.check(op)?;
@@ -468,15 +470,15 @@ fn build(doc: &mut Document, page: u32, op: Op, picked: &Picked, operands: &[Ope
         produced.push(next);
         shapes.push(shape_of(next, piece, &held.look, &held.shared, from_work));
     }
-    // The originals go first, by the engine's delete: a connector glued to one keeps its end where it is, unglued. Offset keeps them.
+    // The originals go by the engine's delete, which takes out every tie to them: the one shape made has taken the first one's place in containers and lists before.
+    if let ([id], [first, ..], true) = (produced.as_slice(), operands, one_shape) {
+        super::ties::retarget(doc, page, first.id, *id)?;
+    }
     if !gone.is_empty() {
         delete_originals(doc, page, gone.iter().copied())?;
     }
     let before = doc.clone();
     append(doc, page, &picked.parent, shapes)?;
-    if let ([id], [first, ..], true) = (produced.as_slice(), operands, one_shape) {
-        super::ties::retarget(doc, page, first.id, *id)?;
-    }
     settle(doc, &before, page, &produced, &[])?;
     Ok(Made { produced, deleted, kept: None, changed: Vec::new(), not_fitted: Vec::new() })
 }
@@ -540,7 +542,7 @@ fn replace_geometry(
     let mut counted = shape.counted_sheet();
     counted.remove_sections(|s| s.name.as_str() == "Geometry" && s.ix.is_some_and(|ix| replaced.contains(&ix)));
     for ix in replaced.iter().filter(|ix| inherited.contains(ix)) {
-        counted.push_section(Arc::new(Section { del: true, ..Section::new("Geometry", Some(*ix)) }));
+        counted.insert_geometry_section(*ix, Arc::new(Section { del: true, ..Section::new("Geometry", Some(*ix)) }));
     }
     let mut used: BTreeSet<u32> = geometry_ixs(counted.sheet, true).union(inherited).copied().collect();
     if counted.sheet.sections.len().saturating_add(count) > MAX_SECTIONS_PER_SHEET {
@@ -548,19 +550,17 @@ fn replace_geometry(
     }
     for k in 0..count {
         let ix = free_ix(&mut used);
-        counted.push_section(Arc::new(make(k, ix)));
+        counted.insert_geometry_section(ix, Arc::new(make(k, ix)));
     }
     Ok(())
 }
 
-}
-
 /// The frame for the geometry of the shape `shape` that replaces its sections `replaced`, and its pose: a shape that keeps sections of its own,
-/// or that holds its size (`LockCalcWH`), keeps its frame, so that what is kept stays where it is; otherwise the frame is the box `rect` of the new geometry.
+/// or that has two ends, whose box runs between them, or that holds its size (`LockCalcWH`), keeps its frame, so that what is kept stays where it is; otherwise the frame is the box `rect` of the new geometry.
 fn prior(reader: &Reader<'_>, shape: &Operand, replaced: &BTreeSet<u32>, rect: Rect) -> Result<Prior, Problem> {
     let sheet = SheetRef::Shape(shape.at.clone());
     let effective = reader.resolver().effective_sections(&sheet, "Geometry").map_or(0, |keys| keys.len());
-    let keep_frame = effective > replaced.len() || reader.number(&sheet, "LockCalcWH") != 0.0;
+    let keep_frame = effective > replaced.len() || reader.number(&sheet, "LockCalcWH") != 0.0 || reader.is_one_d(&sheet);
     let frame = if keep_frame {
         if shape.size.0 <= 0.0 || shape.size.1 <= 0.0 {
             return Err(Problem::failed(format!("shape {} has no width or no height to write the geometry in", shape.id)));
@@ -616,7 +616,7 @@ fn rewrite_in_place(doc: &mut Document, page: u32, changes: &[Change<'_>]) -> Re
     for (change, loc_after) in refitted.iter().zip(loc_after) {
         let sheet = SheetRef::Shape(change.at.clone());
         let pose = &change.prior.pose;
-        let [a, b, c, d, _, _] = pose_map(pose).as_coeffs();
+        let [a, b, c, d, _, _] = pose.to_affine().as_coeffs();
         let linear = Affine::new([a, b, c, d, 0.0, 0.0]);
         let by = linear * Point::new(change.prior.frame.min.x + loc_after.0 - pose.loc.0, change.prior.frame.min.y + loc_after.1 - pose.loc.1);
         write_length(doc, &sheet, "PinX", pose.pin.0 + by.x)?;
@@ -737,19 +737,5 @@ fn fit_curve(doc: &mut Document, page: u32, operands: &[Operand], args: &Args) -
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-        let no_fill =
-            |k: usize| piece.sections.get(k).and_then(|s| s.cells.get("NoFill")).and_then(|c| c.value.as_ref()).map(|v| v.text().to_owned());
-            crate::draw::NODES_WALKED.with(|c| c.set(0));
-            crate::draw::SETTLES.with(|c| c.set(0));
-            let walked = crate::draw::NODES_WALKED.with(std::cell::Cell::get);
-            let settles = crate::draw::SETTLES.with(std::cell::Cell::get);
-                super::operand::ROWS_SCANNED.with(|c| c.set(0));
-                assert_eq!(check(&doc, 1, op, &ids), Ok(()), "{}", op.id());
-                assert_eq!(super::operand::ROWS_SCANNED.with(std::cell::Cell::get), 2 * n as usize, "{} on {n} shapes", op.id());
-            }
-        }
-    }
-}
+#[path = "../../../../../unit-tests/crates/engine/src/draw/shapeops/apply/tests.rs"]
+mod tests;

@@ -12,11 +12,11 @@ use super::super::candidates::{self, What};
 use super::{How, NOTHING_RECENT, Row, RowKind, RowTarget, box_id, capital, filter, items};
 use crate::app::DiacraftApp;
 use crate::help::ScreenTips as _;
-use crate::icons::{self, Base, Icon};
 use crate::ribbon::controls::{ctl_enabled, reason_of};
 use crate::ribbon::spec::Ctl;
-use crate::theme::{self, Tokens, size};
-use crate::widgets;
+use crate::window::icons::{self, Base, Icon};
+use crate::window::theme::{self, Tokens, size};
+use crate::window::widgets;
 
 const ROW_H: f32 = 28.0;
 const LIST_W: f32 = 380.0;
@@ -26,7 +26,7 @@ impl DiacraftApp {
     // -------------------------------------------------------------------------------------------- drawing
 
     /// The title bar's magnifier, for a box that is collapsed or a window too narrow for it: a click opens the whole box over the bar.
-    pub(crate) fn search_magnifier(&mut self, ui: &mut Ui, t: &Tokens, r: Rect) {
+    pub(crate) fn search_magnifier(&mut self, ui: &Ui, t: &Tokens, r: Rect) {
         let resp = ui.interact(r, ui.scope_id().with("title_magnifier"), Sense::click());
         widgets::name_button(&resp, true, "Search");
         widgets::paint_button_bg(ui, r, &resp, true, self.ui.search.expanded, t, 4);
@@ -76,10 +76,13 @@ impl DiacraftApp {
                     TextEdit::singleline(&mut self.ui.search.text)
                         .id(id)
                         .frame(Frame::NONE)
+                        .margin(vec2(0.0, 2.0))
+                        .align(Align2::LEFT_CENTER)
                         .hint_text("Search")
                         .font(theme::font(size::LABEL))
                         .text_color(t.text)
                         .desired_width(inner.width())
+                        .min_size(inner.size())
                         .char_limit(MAX_QUERY_CHARS)
                         .return_key(None)
                         .event_filter(filter()),

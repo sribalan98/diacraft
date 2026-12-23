@@ -73,26 +73,34 @@
       <article class="prose">
         <section id="check">
           <h2>Check the drawing</h2>
-          <p>On the Process tab, in the Diagram Validation group, choose Check Diagram. The check looks at every foreground page and lists the issues in the <strong>Issues</strong> pane, which opens at the right of the drawing area. The pane does not check again by itself: choose Check Diagram again after you change the drawing. Undo takes a check back, and the list returns to what it was.</p>
+          <p>On the Process tab, in the Diagram Validation group, choose Check Diagram. The check looks at every foreground page and lists the issues in the <strong>Issues</strong> pane, at the right of the drawing area.</p>
+          <p>The pane does not check again by itself: choose Check Diagram again after you change the drawing. Undo takes a check back, and the list returns to what it was.</p>
           <p>When the drawing breaks none of its rules, a box says so and the pane stays closed.</p>
           <p>A drawing that holds no rule set is checked against the <strong>DiaCraft Rule Set</strong>, which the check imports into it first.</p>
         </section>
         <section id="rules">
           <h2>What the rules look for</h2>
           <p>A drawing holds <strong>rule sets</strong>. Each rule set holds rules, and each rule has a category. DiaCraft ships two:</p>
-          <div class="table-scroll" tabindex="0" role="group" aria-label="What the rules look for">
-            <table>
-              <thead>
-                <tr><th scope="col">Rule set</th><th scope="col">What it looks for</th></tr>
-              </thead>
-              <tbody>
-                <tr><th scope="row">DiaCraft Rule Set</th><td>A connector that is not glued to a shape at one end or both (<strong>Loose connector</strong>); a shape that overlaps another shape on the same page (<strong>Overlapping shapes</strong>)</td></tr>
-                <tr><th scope="row">Flowchart Rule Set</th><td>A connector not glued at both ends; a step with no connector in or no connector out; a page with no start shape or no end shape; a shape that nothing joins; a start or end shape with connectors both in and out; a decision with fewer than two ways out; a connector glued to a shape that is not a flowchart shape; a flowchart shape with no text; a shape in no swimlane of a cross-functional flowchart</td></tr>
-              </tbody>
-            </table>
-          </div>
+          <p>The <strong>DiaCraft Rule Set</strong> looks for two things:</p>
+          <ul>
+            <li>a connector that is not glued to a shape at one end or both: <strong>Loose connector</strong>;</li>
+            <li>a shape that overlaps another shape on the same page: <strong>Overlapping shapes</strong>.</li>
+          </ul>
+          <p>The <strong>Flowchart Rule Set</strong> looks for these:</p>
+          <ul>
+            <li>a connector not glued at both ends;</li>
+            <li>a step with no connector in or no connector out;</li>
+            <li>a page with no start shape or no end shape;</li>
+            <li>a shape that nothing joins;</li>
+            <li>a start or end shape with connectors both in and out;</li>
+            <li>a decision with fewer than two ways out;</li>
+            <li>a connector glued to a shape that is not a flowchart shape;</li>
+            <li>a flowchart shape with no text;</li>
+            <li>a shape in no swimlane of a cross-functional flowchart.</li>
+          </ul>
           <p>The Flowchart Basic and Cross-Functional Flowchart templates hold the Flowchart Rule Set already.</p>
-          <p>Two shapes overlap when both are at the top of the page, both have an area, and the area they share is larger than a hundredth of a square inch. A shape inside a container, a callout and its shape, and a shape that stays on the border of another are not counted. The check follows the outline of a shape, so a shape that only has the other's box over it does not count.</p>
+          <p>Two shapes overlap when both are at the top of the page, both have an area, and the area they share is larger than a hundredth of a square inch. The check follows the outline of a shape, so a shape that only has the other's box over it does not count.</p>
+          <p>A shape inside a container, a callout and its shape, and a shape that stays on the border of another are not counted.</p>
         </section>
         <section id="pane">
           <h2>Go through the issues</h2>
@@ -131,11 +139,12 @@
         </section>
         <section id="files">
           <h2>What a file keeps</h2>
-          <p>A <code>.vsdx</code> file may carry rule sets that DiaCraft cannot run, such as the BPMN 2.0 rule set or a company's own. They are kept as they are, listed in Rules to Check and saved again with the file, and the check leaves their issues in place. DiaCraft runs a rule when every function in its expressions is one it knows.</p>
+          <p>A <code>.vsdx</code> file may carry rule sets that DiaCraft cannot run, such as the BPMN 2.0 rule set or a company's own. They are kept as they are, listed in Rules to Check and saved again with the file. The check leaves their issues in place.</p>
+          <p>DiaCraft runs a rule when every function in its expressions is one it knows.</p>
           <p>Saving as a <code>.vsdx</code> drawing writes the rule sets, the issues and when the drawing was last checked into the file. A DiaCraft drawing and an OpenDocument drawing keep them too.</p>
         </section>
         <section id="not-yet">
-          <h2>What is not available yet</h2>
+          <h2>What the check leaves out</h2>
           <p>The check does not look for missing alt text. For that, see <a href="/help/accessibility-check.html">Check a drawing's accessibility</a>. It also does not offer a fix that glues a connector or moves a shape for you.</p>
         </section>
       </article>
@@ -150,7 +159,7 @@
             <li><a href="#ignore"><span>Ignore an issue or a rule</span></a></li>
             <li><a href="#rules-to-check"><span>Choose the rules</span></a></li>
             <li><a href="#files"><span>What a file keeps</span></a></li>
-            <li><a href="#not-yet"><span>What is not available yet</span></a></li>
+            <li><a href="#not-yet"><span>What the check leaves out</span></a></li>
           </ol>
         </nav>
       </aside>

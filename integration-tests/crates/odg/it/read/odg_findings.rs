@@ -1,11 +1,11 @@
-//! The `.odg` findings of the gate on `76278d7e`, at the crate's own level (the engine's tests of the same names are the plain visit a person makes). Every read-back goes through the
+//! The `.odg` reader and writer at the crate's own level, on drawings a person visits (the engine's tests of the same names are that visit). Every read-back goes through the
 //! real reader, and the inputs are written by hand from the OASIS ODF standard (Part 3).
 
 use diacraft_doc::{Document, HeldGroup, OdfRun, Shape};
 use diacraft_odg::{Limits, WriteOptions, read, write_with};
 
-use crate::build::{DRAWING, package};
-use crate::drawing::Drawing;
+use crate::support::build::{DRAWING, package};
+use crate::support::drawing::Drawing;
 
 const STANDARD: &str = r##"<style:style style:name="standard" style:family="graphic"><style:graphic-properties draw:fill="solid" draw:fill-color="#ffd966" svg:stroke-color="#3465a4"/></style:style>"##;
 

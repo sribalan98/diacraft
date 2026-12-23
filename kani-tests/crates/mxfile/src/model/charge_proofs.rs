@@ -1,5 +1,5 @@
 //! The actual private budget operations reached from the crate's Kani harnesses.
-use super::{cost, data::admit_property, kit::reserve_formula};
+use super::{contents::data::admit_property, passes::cost, passes::kit::reserve_formula};
 
 pub(crate) fn two_properties(lengths: [u8; 4], room: u16) {
     let [l1, v1, l2, v2] = lengths.map(usize::from);

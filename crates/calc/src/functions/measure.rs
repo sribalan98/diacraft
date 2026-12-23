@@ -1,55 +1,17 @@
-//! `TEXTWIDTH` and `TEXTHEIGHT`: the size of a shape's text laid out
-//! by `diacraft_text` in the faces `diacraft_fonts` finds for the names its runs carry.
+//! `TEXTWIDTH` and `TEXTHEIGHT`: the size of a shape's text laid out by `diacraft_text`
+//! in the faces `diacraft_fonts` finds for the names its runs carry.
 //!
-//! **What is measured.** The shape's runs, with the character and paragraph formats the evaluator reads from their cells, are laid out in a
-//! block as wide as `maximumWidth` (or with no limit when it is left out), and the answer is the layout's, in drawing units:
+//! The shape's runs, with the character and paragraph formats the evaluator reads from their cells, are laid out in a block as wide as `maximumWidth`, or not
+//! wrapped when it is left out, and the answer is the layout's, in drawing units: [`measure`] gives the rule of each part. A text the layout would cut (past
+//! `diacraft_text::limits`) and a cell the evaluator cannot read are `Unsupported`, so the saved value stands.
 //!
-//! * `TEXTWIDTH` is the widest line without its trailing spaces, plus both margins, plus the width of one space for the end of the text
-//!   (the end of a text that holds a character measures as a space, the font's own at the size of the run that holds the last
-//!   character, whether a line feed ends the text or not; empty text is the margins alone). The text typed in DiaCraft ends in no line feed, and
-//!   the reference's measure of typed text has the space all the same: "Customers" in Calibri Bold 12 pt with margins of 4 pt measures 0.8856 inch,
-//!   which is the margins, the advances and Calibri's space of 463 units to the 2,048;
-//! * `TEXTHEIGHT` is the stack of lines (`SpLine` and size, with `SpBefore` and `SpAfter` between paragraphs only), plus both margins;
-//!   empty text takes one line.
-//!
-//! Lengths of the text, the margins and the spacing are paper inches and the answer is in drawing units, so it is divided by the page's
-//! `PageScale` over `DrawingScale`.
-//!
-//! **The small term (a project rule).** Both measures add [`TEXT_MEASURE_TERM`], 5E-5 inch of paper, to a text that holds a
-//! character (a line feed counts, as a field's shown characters do), **before** the division by the scale, so it grows with the drawing scale; a text with
-//! no character, and a shape with no text element, never gets it. It is a constant where the samples drift by up to 7.1E-6 inch with size and line count,
-//! and it is added in the one function every call reaches, so a formula an instance inherits from its master gets it as one the shape holds.
-//!
-//! **`maximumWidth` (project rule).** It is a block width, as `TxtWidth` is: the margins are inside it, so
-//! `TEXTHEIGHT(TheText, TxtWidth)` wraps the text as the block draws it. Left out, the text is not wrapped.
-//!
-//! **A face the machine lacks.** The layout uses the stand-in `diacraft_fonts` picks. Where that is the open twin of the name
-//! (Carlito for Calibri, the Liberation faces for Arial, Times New Roman and Courier New) the widths are those the spec's counts were made with;
-//! where it is any other face the widths differ, by 6 to 11 percent for the bundled one. Such a measure is still given, because a text box
-//! that grows with its text needs a number, and the cell that made it (and any cell that reads that one) carries [`crate::CellEval::stand_in`],
-//! so that the oracle leaves it out of the score and says so (`Skipped::text_stand_in`). What counts as another stand-in: a face that is neither the
-//! name's own nor its twin, a run that names no font at all, and a bold or italic the face lacks and the renderer makes up. A `TEXTHEIGHT` counts
-//! only when the text wrapped (the lines a text takes in a wider face are at least the lines it takes in the original's).
-//!
-//! **A text with a field and no text of its own** (the master's) is measured as the shape shows it, each field with the shape's own row (
-//! [`crate::inherited_parts`], the renderer's reader too).
-//!
-//! **What is not measured.** A text the layout would cut (past `diacraft_text::limits`) and a cell the evaluator cannot read are `Unsupported`, so the saved value stands.
-//!
-//! **Vertical text** (`TextDirection` 1). It is measured as it runs across, in the shape's own axes: `TEXTWIDTH` is the
-//! widest line and the left and right margins, `TEXTHEIGHT` the stack of lines and the top and bottom margins, as for `TextDirection` 0, though the block draws
-//! it turned. Two files of the sample files saved this for empty text: a block sized by the measure of the text's height across and of its
-//! width down was one line wide and nothing tall, where a measure of the turned layout gave the other way round.
-//!
-//! **The language of a run** is the one it is drawn in, so that a text box sized by its measure is as wide as the text it shows (`Case` turns `i` into the capital of
-//! the run's language, and a face has forms of its own for a language). The cell is found and read by `diacraft_doc::lang::saved_value` and what the layout is handed is
-//! `lang::shaping_tag`, the two functions the renderer takes the language of a run from (design 5.1 of the language-proofing design): a run with no `LangID` anywhere is in
-//! the drawing's language (`lang::reading_language`), an empty value, `x-none`, `zxx`, `none` and 0 are no language, and a number or a text that is no tag is the
-//! drawing's. The saved text of the cell is read and no formula is worked out, as the renderer reads it.
-//!
-//! **Cost.** The text is charged by its bytes before any of it is read (`UNITS_PER_STEP`), and each cell of each format row is a step. What the
-//! formats copy is memory held until the measure is done: a face name, a bullet font and a bullet string are cut at [`MAX_NAME_BYTES`] before they are copied (a
-//! language is a tag of at most 255 bytes, whatever the cell holds), and the formats, the stops and the tab table are held at their size.
+//! **Cost.** The text is charged by its bytes before any of it is read (`UNITS_PER_STEP`), and each cell of each format row is a step. What the formats copy is
+//! memory held until the measure is done: a face name, a bullet font and a bullet string are cut at [`MAX_NAME_BYTES`] before they are copied (a language is a
+//! tag of at most 255 bytes, whatever the cell holds), and the formats, the stops and the tab table are held at their size.
+
+mod fonts;
+
+pub use fonts::Fonts;
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, OnceLock};
@@ -61,9 +23,8 @@ use diacraft_text::{BlockFormat, CharFormat, Laid, Note, ParaFormat, Run, TabSto
 use diacraft_units::{Quantity, Unit};
 
 use crate::eval::Evaluator;
+use crate::eval::values::value::{CellError, Value};
 use crate::rules::{BAD_ARGUMENT_ERROR, LOOP_ERROR, MAX_TEXT_BYTES, TEXT_MEASURE_TERM};
-use crate::value::{CellError, Value};
-    fn database(&self) -> Arc<FontDb> {
 
 /// The most distinct `Character`, `Paragraph` and `Tabs` rows one text reads: `diacraft_text` reads 262,144 runs, and a row of formats is
 /// about thirty cells, so a text naming more rows than a section holds (65,536) is not read.
@@ -84,8 +45,6 @@ const FORMAT_ENTRY_BYTES: usize = 64;
 pub(crate) enum Measure {
     Width,
     Height,
-}
-
 }
 
 /// What the formats of one run are, found once for a row.
@@ -120,7 +79,6 @@ impl Measure {
             Measure::Height => "TEXTHEIGHT",
         }
     }
-}
 }
 
 impl Evaluator<'_, '_> {
@@ -160,7 +118,7 @@ impl Evaluator<'_, '_> {
             _ => default,
         })
     }
-
+    #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "the range is clamped to 0 to 255")]
     fn format_byte(&mut self, sheet: &SheetRef, addr: &CellAddr, default: u8) -> Result<u8, Value> {
         let n = self.format_number(sheet, addr, f64::from(default))?;
         // A saturating cast: the range is checked first, and the fraction is cut.
@@ -186,8 +144,8 @@ impl Evaluator<'_, '_> {
         Ok(if name == "0" { String::new() } else { name })
     }
 
-    /// The face a run's `Font` cell names, read as the renderer reads it (`diacraft_render`'s `face.rs`): empty for 0 or empty, which name no face
-    /// And the root style's for a theme marker that gets no face from a theme.
+    /// The face a run's `Font` cell names, read as the renderer reads it (`diacraft_render`'s `face.rs`): empty for 0 or empty, which name no face,
+    /// and the root style's for a theme marker that gets no face from a theme.
     fn run_face(&mut self, sheet: &SheetRef, addr: &CellAddr) -> Result<String, Value> {
         let font = self.face_name(sheet, addr)?;
         if !font.is_empty() {
@@ -243,8 +201,8 @@ impl Evaluator<'_, '_> {
     }
 
     /// The names of the `Position<j>` cells of the `Tabs` rows `wanted`, found in one look at the section for the whole text: a text that names
-    /// many rows asks for each of them once, and the section is not merged again for each (65,535 distinct `tp` markers over a section of 320,000
-    /// rows were two billion merges). The section is charged a step for each row, and a row nothing names is not kept.
+    /// many rows asks for each of them once, and the section is not merged again for each (a text of 65,535 distinct `tp` markers over a section of
+    /// 320,000 rows would merge it 65,535 times). The section is charged a step for each row, and a row nothing names is not kept.
     fn tab_table(&mut self, sheet: &SheetRef, wanted: &HashSet<u32>, held: &mut u64) -> Result<HashMap<u32, Vec<CellName>>, Value> {
         let mut table = HashMap::new();
         if wanted.is_empty() {
@@ -457,7 +415,7 @@ impl Evaluator<'_, '_> {
 
     /// The text a shape shows: its own `Text`, or when it has none its master shape's, each field of that showing the shape's own row. `Err` for a text that
     /// can't be measured here.
-    fn text_to_measure(&mut self, at: &ShapeRef, _name: &str) -> Result<Option<Arc<Text>>, Value> {
+    fn text_to_measure(&mut self, at: &ShapeRef) -> Result<Option<Arc<Text>>, Value> {
         let Some(shape) = self.res.shape(at) else { return Err(Value::Error(CellError::Ref)) };
         if let Some(own) = &shape.text {
             return Ok(Some(Arc::clone(own)));
@@ -473,11 +431,11 @@ impl Evaluator<'_, '_> {
         if !self.steps(fields) {
             return Err(Value::Error(LOOP_ERROR));
         }
-        Ok(Some(crate::inherited_text(&self.res, at, &master)))
+        Ok(Some(crate::functions::field_text::inherited_text_charged(&self.res, &mut self.ctx, at, &master)))
     }
 
-    /// The scale of the page the shape is on: `PageScale` over `DrawingScale`, each read as 1 when missing, zero, negative or not a number
-    /// The paper length of a drawing length.
+    /// The scale of the page the shape is on: `PageScale` over `DrawingScale`, each read as 1 when missing, zero, negative or not a number,
+    /// the paper length of a drawing length.
     fn page_scale(&mut self, owner: Owner) -> Result<f64, Value> {
         let page = match owner {
             Owner::Page(id) => SheetRef::Page(id),
@@ -544,8 +502,12 @@ fn para_bytes_for(lens: [usize; 2], tabs: usize) -> u64 {
     let text = bullet_font.saturating_add(bullet_string);
     let stops = tabs.saturating_mul(std::mem::size_of::<TabStop>());
     (std::mem::size_of::<ParaFormat>() + FORMAT_ENTRY_BYTES).saturating_add(text).saturating_add(stops) as u64
+}
+
 fn row_cell(section: &str, ix: u32, name: &str) -> CellAddr {
     CellAddr { section: Some(SectionKey::new(section, None)), row: Some(RowKey::Ix(ix)), cell: CellName::new(name) }
+}
+
 /// The sum of [`Evaluator::space_width`]: a space of `advance` font units in a face of `upem` (above 0) units to the em. A size that is not above 0 and
 /// finite counts as 0, and such a scale as 1, as the layout reads them.
 fn width_of_space(advance: f64, upem: f64, size: f64, scale: f64, letterspace: f64) -> f64 {
@@ -602,12 +564,24 @@ fn is_cut(notes: &[Note]) -> bool {
 }
 
 /// `TEXTWIDTH(ref[, maximumWidth])` and `TEXTHEIGHT(ref, maximumWidth)` on the shape that holds the `TheText` cell `ref` names.
+///
+/// * `TEXTWIDTH` is the widest line without its trailing spaces, both margins, and one space for the end of a text that holds a character, the font's own at
+///   the size of the run that holds the last character. `TEXTHEIGHT` is the stack of lines and both margins, empty text one line.
+/// * Lengths are paper inches, divided by the page's `PageScale` over `DrawingScale`. [`TEXT_MEASURE_TERM`] is added to a text that
+///   holds a character before that division, here, where every call comes, so an inherited formula gets it as an own one does.
+/// * `maximumWidth` is a block width, as `TxtWidth` is, with the margins inside it (project rule).
+/// * A face the machine lacks is laid out in the stand-in `diacraft_fonts` picks. Unless that is the name's open twin, the cell carries
+///   [`crate::CellEval::stand_in`] and the oracle leaves it out (`Skipped::text_stand_in`); a run that names no font and a made-up bold or italic count too.
+/// * Vertical text is measured as it runs across, in the shape's own axes. A text with a field and no text of its own is measured as the
+///   shape shows it ([`crate::inherited_parts`]).
+/// * A run's language is the one it is drawn in, read as the renderer reads it (`diacraft_doc::lang::saved_value`, `lang::shaping_tag`): no formula is worked
+///   out, and a run with no `LangID` is in the drawing's language.
 pub(crate) fn measure(ev: &mut Evaluator<'_, '_>, sheet: &SheetRef, maximum_width: Option<f64>, which: Measure) -> Value {
     // The bytes the formats of the runs hold while the text is laid out: let go on every way out.
     let mut held = 0u64;
     let result = (|| {
         let SheetRef::Shape(at) = sheet else { return Err(Value::Error(CellError::Value)) };
-        let text = ev.text_to_measure(at, which.name())?;
+        let text = ev.text_to_measure(at)?;
         // The bytes are charged before any is read, and a text no formula could build is refused.
         let bytes: usize = text.as_ref().map_or(0, |t| {
             t.parts
@@ -627,7 +601,7 @@ pub(crate) fn measure(ev: &mut Evaluator<'_, '_>, sheet: &SheetRef, maximum_widt
             return Err(Value::Error(LOOP_ERROR));
         }
         let scale = ev.page_scale(at.owner)?;
-        // Vertical text (`TextDirection` 1) is measured as it runs across, in the shape's own axes (it): the
+        // Vertical text (`TextDirection` 1) is measured as it runs across, in the shape's own axes (as the samples found it): the
         // drawing turns it, the measure does not.
         let block = BlockFormat { text_direction: 0, ..ev.block_format(sheet)? };
         let empty = Text::default();
@@ -668,7 +642,9 @@ pub(crate) fn measure(ev: &mut Evaluator<'_, '_>, sheet: &SheetRef, maximum_widt
 }
 
 #[cfg(kani)]
+#[path = "../../../../kani-tests/crates/calc/src/functions/measure/kani_proofs.rs"]
 mod kani_proofs;
 
 #[cfg(kani)]
+#[path = "../../../../kani-tests/crates/calc/src/functions/measure/kani_space.rs"]
 mod kani_space;

@@ -56,6 +56,7 @@ pub(super) const MARSH_POD: Recipe = {
     )
 };
 
+#[expect(clippy::cast_precision_loss, reason = "the comb's seven teeth are numbered from 0 to 6, exact in f64")]
 pub(super) const INK_COMB: Recipe = {
     const F: Frame = Frame::new(64.0, 19.0);
     recipe(
@@ -244,6 +245,7 @@ pub(super) const FROST_PANES: Recipe = {
         &[painted(Teal, Black, 1.5)],
     )
 };
+
 // The recipe measures its lens along the stalk. In the upward-y drawing frame the board's slope is positive.
 fn along_pod(along: f64, across: f64) -> (f64, f64) {
     let (sin, cos) = 42_f64.to_radians().same_sin_cos();
@@ -285,4 +287,3 @@ fn track(f: Frame, x: f64, y: f64) -> OwnedPath {
     // One contour joins all three toes at the heel. Overlapping triangles cut holes under an even-odd fill.
     f.solid(&[(x - 1.0, y), (x - 4.5, y + height), (x - 0.65, y + 2.0), (x, y + 9.0), (x + 0.65, y + 2.0), (x + 4.5, y + height), (x + 1.0, y)])
 }
-

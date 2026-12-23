@@ -1,3 +1,5 @@
+use super::*;
+use std::path::PathBuf;
 
 /// The smallest flat drawing the reader takes: the root says it is a drawing, and the body holds a drawing with one page.
 const SMALL_FLAT: &str = concat!(
@@ -11,6 +13,8 @@ fn wizard_host_installs_only_a_completed_diagram_from_the_builder() {
     use crate::{find_command, startup_wizard::Completion, stencil::Units};
     let spec = template::find("organization_chart_wizard").unwrap();
     let drop_shape = find_command("shape.drop").unwrap();
+    let mut s = Session::new();
+    s.execute("file.new", &json!({})).unwrap();
     s.execute("page.rename", &json!({"id":1,"name":"Before"})).unwrap();
     let before = s.document().unwrap().clone();
     let revision = s.revision();
@@ -129,6 +133,7 @@ fn a_refused_read_is_judged_too_big_alone_when_its_xml_scaled_to_the_whole_xml_o
         "2.6 GB, which is the budget"
     );
     assert_eq!(judged_alone(&refused_report(0, 150_000_000, 50_000_000, 50_000_000, 1_450_000_000), Some(100_000_000)), Alone::TooBig, "3.0 GB");
+    // **The pictures kept are in the figure**: 500 MB of them in 2.0 GB charged is 1.5 GB for the XML, which is all of it (it is all in), and the
     // package of 700 MB and the 500 MB of pictures beside it are 2.7 GB, past the budget and the margin; without the pictures it is 2.2 GB, and the file would not be told too big.
     assert_eq!(judged_alone(&refused_report(0, 700_000_000, 100_000_000, 500_000_000, 2_000_000_000), Some(100_000_000)), Alone::TooBig);
     // And they are added once: the same pictures with the XML at 1.0 GB are 2.2 GB (700 MB, 1.0 GB and 500 MB), which fits.
@@ -147,6 +152,7 @@ fn a_refused_read_is_judged_too_big_alone_when_its_xml_scaled_to_the_whole_xml_o
 }
 
 #[test]
+#[expect(clippy::cast_possible_truncation, reason = "the noise's random byte is the top eight bits of the seeded xorshift")]
 fn the_xml_of_a_package_is_the_inflated_bytes_of_its_xml_and_relationships_parts_and_no_picture_is_in_it() {
     use diacraft_testkit::package::{PageSpec, Pkg, VsdxBuilder, typical_shape};
     let package = |picture: usize| {
@@ -174,6 +180,7 @@ fn the_xml_of_a_package_is_the_inflated_bytes_of_its_xml_and_relationships_parts
     assert!(big.len() > 400_000 && xml_big < 400_000, "and the pictures are not: {} bytes in all, {xml_big} of XML", big.len());
     assert_eq!(xml_part_bytes(&[7u8; 100]), None, "bytes that are no archive have no figure");
 }
+
 /// A session that has opened `SMALL_FLAT` as a file of its own in a scratch folder: the session, the file's path and the folder.
 fn flat_session(name: &str) -> (Session, PathBuf, PathBuf) {
     let dir = std::env::temp_dir().join(format!("diacraft-engine-cmdfile-{}-{name}", std::process::id()));
@@ -229,6 +236,7 @@ fn save_to_writes_a_save_as_of_a_flat_drawing_by_the_name_and_refuses_fodg() {
     assert!(!dir.join("other.fodg").exists());
     for (target, variant) in [("other.odg", "odg"), ("other.diacraft", "diacraft"), ("other.vsdx", "vsdx")] {
         let (mut s, file, dir) = flat_session(target);
+        let saved = save_to(&mut s, "file.save_as", &dir.join(target), true, false, Options::default()).unwrap_or_else(|e| panic!("{target}: {e}"));
         assert_eq!(saved["variant"], variant, "{target}: {saved}");
         assert_eq!(std::fs::read(&file).unwrap(), SMALL_FLAT.as_bytes(), "{target}: the flat file is as it was");
         assert!(dir.join(target).exists(), "{target}");
@@ -256,6 +264,9 @@ fn save_as_is_enabled_for_a_flat_drawing_and_says_no_document_open_for_none() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A [`Loaded`] file drops its bytes before its room on every way out, whole or with a part of it moved, so that a read that waits for the room never
+/// loads its file beside the bytes of the one before; and a function drops its later parameters first, so a reader that took the bytes and the room
+/// as two parameters, the room last, would give the room back first. This pins the rules of the language the order rests on;
 /// `every_way_a_file_is_read_gives_its_room_back_only_once_the_file_is_out_of_memory` holds every way a file is read to it.
 #[test]
 fn fields_drop_in_the_order_they_are_declared_whole_or_in_part_and_parameters_drop_the_last_first() {
@@ -303,11 +314,13 @@ fn vsdx(ext: &str) -> Variant {
     Variant::from_extension(ext).unwrap()
 }
 
+/// The table, row by row: what a save does for each working file and each name.
 #[test]
 fn the_save_path_table() {
     use FileFormat::{Diacraft, Odg, Vsdx};
     let own = |kind| Target::Diacraft(kind);
     // A `.diacraft` drawing is saved as `.diacraft` of any kind, as a VSDX type by the model writer, and as an `.odg` or `.otg` by the `.odg` model writer
+    // with no refusal.
     let (drawing, template) = (diacraft_odg::Variant::Drawing, diacraft_odg::Variant::Template);
     for kind in NativeKind::ALL {
         assert_eq!(save_path(Some(Diacraft), false, own(kind)), SavePath::Native(kind));
@@ -376,6 +389,7 @@ fn the_save_path_table_has_drawio_as_a_target_and_as_a_working_file() {
         assert_eq!(save_path(Some(FileFormat::Drawio), false, own(kind)), SavePath::Native(kind));
     }
 }
+
 /// A drawing whose own file is a draw.io file is not saved by `file.save` into a name of another format; the words name the way out, and nothing is written.
 #[test]
 fn save_of_a_drawio_drawing_whose_name_is_another_formats_is_refused_with_the_way_out() {
@@ -384,6 +398,8 @@ fn save_of_a_drawio_drawing_whose_name_is_another_formats_is_refused_with_the_wa
     for name in ["a.odg", "a.diacraft", "a.vsdx", "a.txt"] {
         let path = dir.join(name);
         let mut s = Session::new();
+        let file =
+            OpenFile::new(&path, Vec::new()).with_drawio(crate::file::DrawioState { compressed: false, image: None }).with_extension(Some("drawio"));
         s.replace_document_from("file.open", diacraft_doc::Document::new_blank(), file).unwrap();
         match s.execute("file.save", &json!({})) {
             Err(crate::EngineError::Failed { msg, .. }) => {
@@ -472,6 +488,7 @@ fn reader(n: usize) -> Vec<String> {
 }
 
 /// An open lists at most [`WARNINGS_SHOWN`] warnings (the docs say "first 20"), **the notes the command makes itself in front of and behind the reader's, never cut**,
+/// and the reader's fill the room that is left.
 #[test]
 fn an_open_lists_at_most_twenty_warnings_and_never_cuts_a_note_of_its_own() {
     let (first, last) = (Some("first note".to_owned()), Some("last note".to_owned()));
@@ -493,4 +510,43 @@ fn an_open_lists_at_most_twenty_warnings_and_never_cuts_a_note_of_its_own() {
         assert_eq!((both.first().map(String::as_str), both.last().map(String::as_str)), (Some("first note"), Some("last note")), "{n}");
         assert_eq!(&both[1..both.len() - 1], &words[..both.len() - 2], "{n}");
     }
+}
+
+/// A copy of a stencil file is a stencil with no file: it is told as one and is refused where a stencil is refused, as the stencil it was read from is.
+#[test]
+fn a_stencil_opened_as_a_copy_is_still_a_stencil() {
+    let dir = std::env::temp_dir().join(format!("diacraft-engine-cmdfile-{}-stencil-copy", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let (file, drawing) = (dir.join("mine.vssx"), dir.join("copy.odg"));
+    let mut s = Session::new();
+    s.execute("file.new", &json!({})).unwrap();
+    s.execute("file.save_as", &json!({ "path": file.to_str().unwrap() })).unwrap();
+    for as_copy in [false, true] {
+        s.execute("file.open", &json!({ "path": file.to_str().unwrap(), "as_copy": as_copy })).unwrap();
+        assert!(s.is_stencil(), "opened with as_copy {as_copy}");
+        let saved = s.execute("file.save_as", &json!({ "path": drawing.to_str().unwrap() }));
+        assert!(saved.is_err(), "a stencil is no OpenDocument drawing, as_copy {as_copy}: {saved:?}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A copy of a `.diacraft` file holds the file's ledger of shape `ID`s: an `ID` that was a shape's before the file was saved is not given again in the copy.
+#[test]
+fn a_copy_of_a_drawing_does_not_give_an_id_that_the_file_has_given() {
+    let dir = std::env::temp_dir().join(format!("diacraft-engine-cmdfile-{}-ledger-copy", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("mine.diacraft");
+    let mut s = Session::new();
+    s.execute("file.new", &json!({})).unwrap();
+    for x in [2, 4] {
+        s.execute("shape.drop", &json!({ "master": "rectangle", "page": 1, "x": x, "y": 3 })).unwrap();
+    }
+    s.execute("shape.delete", &json!({ "ids": [2] })).unwrap();
+    s.execute("file.save_as", &json!({ "path": file.to_str().unwrap() })).unwrap();
+    for as_copy in [false, true] {
+        s.execute("file.open", &json!({ "path": file.to_str().unwrap(), "as_copy": as_copy })).unwrap();
+        let dropped = s.execute("shape.drop", &json!({ "master": "rectangle", "page": 1, "x": 6, "y": 3 })).unwrap();
+        assert_eq!(dropped["id"], 3, "opened with as_copy {as_copy}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
 }

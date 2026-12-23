@@ -8,8 +8,8 @@ use std::time::{Duration, Instant};
 
 use diacraft_clipboard::{ClipboardError, Format, Item, system};
 
-/// Windows has one clipboard for the whole machine, so the two tests that replace what it holds take this lock, one at a time (a poisoned lock, left by a
-/// test that failed, is taken anyway, so that one failure does not make the other fail).
+/// Windows has one clipboard for the whole machine, so the three tests that replace what it holds take this lock, one at a time (a poisoned lock, left by
+/// a test that failed, is taken anyway, so that one failure does not make the others fail).
 static CLIPBOARD: Mutex<()> = Mutex::new(());
 
 fn lock() -> std::sync::MutexGuard<'static, ()> {

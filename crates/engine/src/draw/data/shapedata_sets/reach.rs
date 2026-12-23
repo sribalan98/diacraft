@@ -4,14 +4,14 @@
 //! set gained is added as Apply adds it. A field the set lost stays, and is the shape's own from then on. The shape's record of rows and its marker's `Prompt` follow. A shape that takes the marker
 //! from its master follows the master.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap};
 
 use diacraft_doc::{Document, ShapeDataSet, ShapeRef};
 
-use super::super::Problem;
-use super::super::shapedata::{Field, FieldSpec, MAX_FIELDS, apply_at, read_at};
 use super::rows::{Given, Held, Places, name_new, places};
-use super::{Known, MAX_NOTES, ROWS_ROW, deleted_fields, given_by, has_value, kept, on_shape, spec_of, value_of, write_marker, write_user};
+use super::{Known, MAX_NOTES, ROWS_ROW, given_by, has_value, kept, on_shape, spec_of, value_of, write_marker, write_user};
+use crate::draw::shapedata::{Field, FieldSpec, MAX_FIELDS, apply_at, read_at};
+use crate::draw::{Problem, row_names};
 
 /// What a change did to the fields of a set.
 struct Change {
@@ -92,7 +92,9 @@ fn specs_for(
     let mut specs: Vec<FieldSpec> = current.iter().map(kept).collect();
     let at: HashMap<&str, usize> = current.iter().enumerate().map(|(n, f)| (f.row.as_str(), n)).collect();
     // A field the shape has already, of the row name and the label a gained field has, is written over as Apply writes it.
-    for (row, n) in &added.over {
+    let mut over: Vec<(&String, &usize)> = added.over.iter().collect();
+    over.sort_unstable_by_key(|(row, _)| at.get(row.as_str()).copied().unwrap_or(usize::MAX));
+    for (row, n) in over {
         if let (Some(place), Some(given)) = (at.get(row.as_str()), change.gained.get(*n))
             && let (Some(slot), Some(field)) = (specs.get_mut(*place), current.get(*place))
         {
@@ -128,14 +130,13 @@ fn bring(doc: &mut Document, shape: &ShapeRef, set: &str, change: &Change, known
     let staying: Vec<&Given> = known.fields(marker.iter().filter(|n| n.as_str() != set)).collect();
     let mut added = places(&held, &record, &change.gained, &staying);
     // A row the shape deleted takes no write, so its name is not free either.
-    let mut taken: HashSet<String> =
-        current.fields.iter().map(|f| f.row.to_lowercase()).chain(deleted_fields(doc, shape).iter().map(|n| n.to_lowercase())).collect();
+    let mut taken = row_names::taken(doc, shape, "Property", current.fields.iter().map(|f| f.row.as_str()));
     let new = name_new(&change.gained, &mut added.of, &mut taken);
     if current.fields.len().saturating_add(new.len()) > MAX_FIELDS {
         return Err(Problem::bad(format!("a shape holds at most {MAX_FIELDS} shape data fields, and this change would give it more")));
     }
     let specs = specs_for(change, &current.fields, &homes, &added, new, notes);
-    for note in apply_at(doc, shape, &specs, true)?.notes {
+    for note in apply_at(doc, shape, &specs, true, true)?.notes {
         say(notes, note);
     }
     // The rows the set's fields are in now: the fields it had that the shape still holds, and those it gained. A field it lost is no longer recorded, so it is the shape's own.
@@ -157,3 +158,7 @@ fn bring(doc: &mut Document, shape: &ShapeRef, set: &str, change: &Change, known
     }
     write_marker(doc, shape, &marker, known)
 }
+
+#[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/engine/src/draw/data/shapedata_sets/reach/tests.rs"]
+mod tests;

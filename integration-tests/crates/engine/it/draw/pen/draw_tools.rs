@@ -2,13 +2,13 @@
 //! path, through `Session::execute` as the control channel, the CLI and MCP call it. Lengths are paper inches on pages of the default scale, where they are the cells' own.
 
 use diacraft_doc::{CellAddr, Document, Links, Lookup, Owner, Resolver, SectionKey, SheetRef};
-use diacraft_engine::draw::connection_points;
+use diacraft_engine::draw::{connection_points, shapedata::type_number};
 use diacraft_engine::{EngineError, Session};
 use diacraft_geom::{build_path, kurbo};
 use serde_json::{Value as Json, json};
 
-use crate::edit::{doc, id_of, num};
-use crate::native_common::{Dir, opened};
+use crate::draw::shapes::edit::{doc, id_of, num};
+use crate::support::native_common::{Dir, opened};
 use crate::{bad_params_msg, blank_session, check_session, run, snapshot};
 
 // ---- a drawn line, arc or stroke is one-dimensional ----------------------------------------------
@@ -804,7 +804,7 @@ fn d1d_v9_a_line_with_a_box_stays_one_it_flips_as_one_and_going_on_leaves_it_one
 fn saved_as_odg(s: &mut Session, dir: &Dir) -> (String, String) {
     let path = dir.path("drawn.odg");
     run(s, "file.save_as", json!({"path": path}));
-    (crate::odg_build::content_of(&std::fs::read(&path).unwrap()), path)
+    (crate::support::odg_build::content_of(&std::fs::read(&path).unwrap()), path)
 }
 
 /// A length attribute of a start tag, in millimetres.
@@ -1555,10 +1555,10 @@ fn a_drawn_shape_renders_its_fill_and_its_line() {
     let view = View::fit_page(d, 1, 100.0).unwrap();
     let r = Renderer::new().render(d, 1, &view);
     let (w, h) = (r.width as usize, r.height as usize);
-    let at = |x: f64, y: f64| {
-        let (col, row) = ((x * 100.0) as usize, ((8.5 - y) * 100.0) as usize);
-        let i = (row.min(h - 1) * w + col.min(w - 1)) * 4;
-        [r.rgba_premul[i], r.rgba_premul[i + 1], r.rgba_premul[i + 2], r.rgba_premul[i + 3]]
+    let at = |x: f64, y: f64| -> [u8; 4] {
+        let col = usize::try_from(type_number((x * 100.0).trunc()).unwrap()).unwrap().min(w - 1);
+        let row = usize::try_from(type_number(((8.5 - y) * 100.0).trunc()).unwrap()).unwrap().min(h - 1);
+        *r.rgba_premul.as_chunks::<4>().0.get(row * w + col).unwrap()
     };
     // The inside of the closed rectangle is painted (the root style's fill), and the page beside it is not.
     assert!(at(3.0, 2.5)[3] > 0, "the rectangle is filled");
@@ -1624,14 +1624,14 @@ fn a_random_run_of_drawing_commands_leaves_the_session_valid_and_each_failure_ch
     let mut made = 0_u32;
     for _ in 0..250 {
         let tool = tools[(next() % 6) as usize];
-        let n = 2 + (next() % 40) as usize;
-        let (ox, oy) = ((next() % 900) as f64 / 100.0, (next() % 700) as f64 / 100.0);
-        let points: Vec<[f64; 2]> =
-            (0..n).map(|i| [ox + (next() % 300) as f64 / 100.0 + i as f64 * 0.02, oy + (next() % 300) as f64 / 100.0]).collect();
+        let n = 2 + (next() % 40);
+        let f = |v: u64| u32::try_from(v).unwrap() as f64;
+        let (ox, oy) = (f(next() % 900) / 100.0, f(next() % 700) / 100.0);
+        let points: Vec<[f64; 2]> = (0..n).map(|i| [ox + f(next() % 300) / 100.0 + f(i) * 0.02, oy + f(next() % 300) / 100.0]).collect();
         let mut params = json!({"page": 1, "tool": tool, "points": points, "shift": next() % 4 == 0});
         // About a third of the strokes go on from a shape drawn before, which may or may not be a path that can be carried on.
         if made > 0 && next() % 3 == 0 {
-            params["continue"] = json!(1 + (next() % u64::from(made)) as u32);
+            params["continue"] = json!(1 + u32::try_from(next() % u64::from(made)).unwrap());
             if next() % 3 == 0 {
                 params["close"] = json!(true);
             }
@@ -1671,9 +1671,9 @@ fn draw_everything_on(s: &mut Session, page: u32, from: f64) -> Vec<u32> {
 
 #[test]
 fn shapes_drawn_on_a_drawing_that_was_read_are_spliced_into_the_vsdx_and_the_odg_it_came_from() {
-    use crate::native_common::vsdx_drawing;
-    use crate::odg_build::{Dir as OdgDir, open_drawing};
-    use crate::odg_file::four;
+    use crate::io::formats::odgfile::odg_file::four;
+    use crate::support::native_common::vsdx_drawing;
+    use crate::support::odg_build::{Dir as OdgDir, open_drawing};
     // A VSDX file of two pages: the tools draw on its first page, `file.save` splices the shapes into the file, and a session that opens it again draws them as drawn.
     let dir = Dir::new();
     let path = dir.write("a.vsdx", &vsdx_drawing());
@@ -1720,4 +1720,19 @@ fn assert_same_shape(d: &Document, id: u32, want: &(Vec<String>, Vec<(f64, f64)>
     for (a, b) in got.2.iter().zip(&want.2) {
         assert!(near(*a, *b), "{what}: shape {id}: {a} for {b}");
     }
+}
+
+/// A shape on a locked layer is not edited. Catches `shape.draw` with `continue` naming a line on a locked layer: the registry reads `id` and `ids`, not `continue`, so the
+/// locked line takes the new segment.
+#[test]
+fn a_line_on_a_locked_layer_is_not_continued() {
+    let mut s = blank_session();
+    let line = id_of(&run(&mut s, "shape.draw", json!({"page": 1, "tool": "line", "points": [[1, 8], [5, 7]]})));
+    run(&mut s, "layer.add", json!({"name": "Frozen"}));
+    run(&mut s, "layer.assign", json!({"ids": [line], "layers": ["Frozen"]}));
+    run(&mut s, "layer.set", json!({"layer": "Frozen", "lock": true}));
+    let before = snapshot(&s);
+    let r = s.execute("shape.draw", &json!({"page": 1, "tool": "line", "points": [[5, 7], [6, 9]], "continue": line}));
+    assert!(r.is_err(), "the line is on a locked layer: {r:?}");
+    assert_eq!(snapshot(&s).document, before.document, "nothing changed");
 }

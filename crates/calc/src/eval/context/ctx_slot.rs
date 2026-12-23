@@ -1,3 +1,7 @@
+//! The context an evaluator works in: lent to it by its caller, or its own.
+
+use crate::eval::context::eval_ctx::EvalCtx;
+
 /// The context an evaluator works in: lent to it by its caller, or its own.
 pub(crate) enum CtxSlot<'c> {
     Lent(&'c mut EvalCtx),
@@ -23,4 +27,3 @@ impl std::ops::DerefMut for CtxSlot<'_> {
         }
     }
 }
-

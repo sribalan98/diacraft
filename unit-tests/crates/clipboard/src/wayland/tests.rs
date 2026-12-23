@@ -46,6 +46,12 @@ impl Gates {
     }
 }
 
+impl Asking {
+    pub(super) fn new(compositor: Arc<dyn Compositor>) -> Asking {
+        Asking { compositor, waiting: Arc::default() }
+    }
+}
+
 impl Compositor for Fake {
     fn mime_types(&self) -> Result<Vec<String>, paste::Error> {
         let _ = self.listed.send(());
@@ -61,10 +67,10 @@ impl Compositor for Fake {
         writer.write_all(b"abc").map_err(paste::Error::PipeCreation)?;
         Ok(OwnedFd::from(reader))
     }
-fn shut(gate: &Mutex<()>) -> MutexGuard<'_, ()> {
-    gate.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+fn shut(gate: &Mutex<()>) -> MutexGuard<'_, ()> {
+    gate.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// A client of a fake compositor, and the test's side of it.

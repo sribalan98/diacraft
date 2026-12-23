@@ -1,8 +1,18 @@
+//! A bundled stencil whose file the browser has not given yet: the drawing names it, or a person asked for it.
+
+use serde_json::{Value, json};
+
+use crate::stencil::bundled_rows;
 
 /// A bundled stencil whose file the browser has not given yet: the drawing names it, or a person asked for it. The window lists it by its title, with "Loading…" or
 /// the failure where its shapes will be, until the file is here and it is opened ([`crate::Session::open_arrived_stencils`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Awaited {
+    pub(super) row: &'static str,
+    /// The stencils listed before it: it is opened after the last of them that is open then, and first when none is.
+    pub(super) before: Vec<&'static str>,
+    /// What the open of the drawing said of it in its warnings, which stops being true once it is open.
+    pub(super) note: Option<String>,
 }
 
 impl Awaited {
@@ -32,4 +42,3 @@ impl Awaited {
         Some(listing)
     }
 }
-

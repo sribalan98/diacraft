@@ -1,15 +1,11 @@
-//! Editing a cell (design 5.8): the edit state, the one-line editor the cell and the formula bar share, and what a commit does.
+//! Editing a cell: the edit state, the one-line editor the cell and the formula bar share, and what a commit does.
 //!
-//! The editor and its keys are adapted from GridCraft's cell editor (`docs/provenance.md`): an edit begun by **typing** (the arrows then commit and move) against one begun by **F2**
-//! or a double click (the arrows move the caret), the text the cell and the bar both edit, and **`original`: an edit committed unchanged sends nothing and makes no undo step**.
-//! What GridCraft's editor does for a spreadsheet (point mode, array formulas, column completion) is not taken.
-//!
-//! **The window edits only through the engine's commands.** A commit is one `sheet.set_cell` with the tab's object, the cell's reference, the text and `force: true` (
-//! a formula typed in the sheet replaces a guarded one), one undo step. **Delete on a selected cell** clears its own formula at once through the same command with an empty
-//! text and no `force`, so that a `GUARD` still refuses it, and opens no editor. The window shows the command's words when it refuses (in the footer, and for a formula that does not parse
-//! the fault is marked from the byte the command's dry run gives), and what the command answered it keeps: `recalculated` gives the cells to mark as changed **until the next commit**
-//! (no timer, so no repaint loop), and the footer says how many were worked out again. Each change of the text asks `sheet.evaluate` once, so that the bar shows the value the text
-//! works out to before it is committed; nothing is written by it.
+//! The editor and its keys are adapted from GridCraft's cell editor (`docs/provenance.md`): an edit begun by typing (the arrows commit and
+//! move) against one begun by F2 or a double click (the arrows move the caret), and `original`, so that an edit committed unchanged sends
+//! nothing and makes no undo step; GridCraft's point mode, array formulas and column completion are not taken. A commit is one
+//! `sheet.set_cell` with `force: true`, and Delete on a selected cell one with an empty text and no `force`, so that a `GUARD` still
+//! refuses it. The refusal, the fault's mark, the cells marked as changed until the next commit (no timer, so no repaint loop)
+//! and the live value of `sheet.evaluate` are "Editing in the window" in `docs/commands/sheet.md`.
 
 use std::sync::Arc;
 
@@ -25,21 +21,19 @@ use serde_json::{Value, json};
 use super::view::Sel;
 use super::{SheetState, place_params};
 use crate::app::DiacraftApp;
-use crate::theme::Tokens;
+use crate::window::theme::Tokens;
 
 /// The most characters the editor takes: the most a write may hold.
-pub const MAX_EDIT_CHARS: usize = 65_536;
+pub(crate) const MAX_EDIT_CHARS: usize = 65_536;
 
 /// The most bytes a formula may be to be edited here (`sheet.set_cell` refuses more).
-pub const MAX_EDIT_BYTES: usize = 65_536;
+pub(crate) const MAX_EDIT_BYTES: usize = 65_536;
 
 /// The most cells a commit's answer is read for errors in.
 const MAX_ERROR_PROBES: usize = 8;
 
-/// The id of the editor's text field: one at a time, in the cell or in the bar.
-pub fn edit_id() -> Id {
-    Id::unique("sheet_edit_text")
-}
+/// What the person is told when a formula is too long to be edited here.
+pub(crate) const TOO_LONG: &str = "This formula is longer than 65,536 characters: it is kept as it is and cannot be edited here.";
 
 /// The fault in a text that does not parse: a byte range of the text and the words that say what is wrong.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -140,7 +134,7 @@ impl EditState {
     }
 
     /// The text changed: its fault and refusal go, and its live value is asked for again.
-    pub fn text_changed(&mut self) {
+    pub(crate) fn text_changed(&mut self) {
         self.fault = None;
         self.refusal = None;
         self.dirty = true;
@@ -284,10 +278,10 @@ impl DiacraftApp {
     /// Asks `sheet.evaluate` for the value of the text in the editor when it has changed since it was asked: a query, so nothing is written.
     pub(crate) fn sheet_edit_live(&mut self) {
         let active = self.ui.sheet.active;
-        let Some((place, edit)) = self.ui.sheet.tabs.get(active).and_then(|t| t.edit.as_ref().map(|e| (t.place.clone(), e.clone()))) else { return };
-        if !edit.dirty && edit.live_for.as_deref() == Some(edit.text.as_str()) {
-            return;
-        }
+        let Some(tab) = self.ui.sheet.tabs.get(active) else { return };
+        let Some(edit) = tab.edit.as_ref().filter(|e| e.dirty || e.live_for.as_deref() != Some(e.text.as_str())) else { return };
+        // Copied only when the value is worked out again: a frame of an open edit with nothing changed copies no text.
+        let (place, edit) = (tab.place.clone(), edit.clone());
         let live = if edit.text.trim().is_empty() {
             None
         } else if edit.kind == "text" && !edit.text.trim_start().starts_with('=') {
@@ -427,9 +421,14 @@ impl DiacraftApp {
     }
 }
 
+/// The id of the editor's text field: one at a time, in the cell or in the bar.
+pub(crate) fn edit_id() -> Id {
+    Id::unique("sheet_edit_text")
+}
+
 /// The range of bytes of `text` to mark for a fault at byte `offset`: from there to the end of the token it is in (a run of letters, digits, `_` and `.`, or the one character),
 /// and **the last character when the text ended early** (the offset is at its end). Always inside the text and on character boundaries, never empty for a text that is not empty.
-pub fn fault_span(text: &str, offset: usize) -> (usize, usize) {
+pub(crate) fn fault_span(text: &str, offset: usize) -> (usize, usize) {
     if text.is_empty() {
         return (0, 0);
     }
@@ -460,16 +459,13 @@ pub fn fault_span(text: &str, offset: usize) -> (usize, usize) {
 
 /// The text of a formula as the editor holds it: a cell that reads `No Formula` is edited from an empty text, so that what is typed over it is a formula and not an appendix to those
 /// words.
-pub fn edit_text_of(formula: &str) -> String {
+pub(crate) fn edit_text_of(formula: &str) -> String {
     if formula == "No Formula" { String::new() } else { formula.to_owned() }
 }
 
-/// What the person is told when a formula is too long to be edited here.
-pub const TOO_LONG: &str = "This formula is longer than 65,536 characters: it is kept as it is and cannot be edited here.";
-
 /// The words of a refusal for a person: what the command said, without the command's own name.
 pub fn refusal_words(error: &EngineError) -> String {
-    match error {
+    match &error.clone().without_past_steps() {
         EngineError::BadParams { msg, .. }
         | EngineError::Failed { msg, .. }
         | EngineError::StencilUnavailable { msg, .. }
@@ -480,7 +476,7 @@ pub fn refusal_words(error: &EngineError) -> String {
 }
 
 /// The footer's words for what a commit did, from the command's answer: whether it changed, the cell that now reads an error, and how many cells were worked out again.
-pub fn commit_words(answer: &Value, on_this_sheet: usize, errors: &[String]) -> String {
+pub(crate) fn commit_words(answer: &Value, on_this_sheet: usize, errors: &[String]) -> String {
     let cell = answer.get("cell").and_then(Value::as_str).unwrap_or("The cell");
     if answer.get("changed").and_then(Value::as_bool) == Some(false) {
         return format!("Nothing changed: {cell} already holds this text.");
@@ -508,7 +504,7 @@ pub fn commit_words(answer: &Value, on_this_sheet: usize, errors: &[String]) -> 
 }
 
 /// Shows the one-line editor in `rect`: a box over the cell or the bar's formula, the fault underlined in the error colour. → the editor's response.
-pub fn show_editor(ui: &mut Ui, rect: Rect, edit: &mut EditState, t: &Tokens, name: &str) -> Response {
+pub(crate) fn show_editor(ui: &mut Ui, rect: Rect, edit: &mut EditState, t: &Tokens, name: &str) -> Response {
     let ctx = ui.ctx().clone();
     let id = edit_id();
     let font = super::cell::font();
@@ -573,5 +569,5 @@ pub fn show_editor(ui: &mut Ui, rect: Rect, edit: &mut EditState, t: &Tokens, na
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../unit-tests/crates/ui-egui/src/sheet/edit/tests.rs"]
+mod tests;

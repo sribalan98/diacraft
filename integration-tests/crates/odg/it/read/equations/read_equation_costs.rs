@@ -1,12 +1,9 @@
-//! Of the narrow re-review of 3905d3c: the charge of an equation's compiled form, and the work an arc of no sweep
-//! costs. Each test fails on 3905d3c (the first two fail on a change of the charge that the suite let through), the two timed inputs print
-//! what they cost.
-
-use std::time::{Duration, Instant};
+//! The charge of an equation's compiled form, and the work an arc of no sweep costs. Each test fails when its charge is removed (the first two on a
+//! change of the charge that the rest of the suite lets through), and the large input prints what it costs.
 
 use diacraft_odg::{Limits, ReadReport, read_partial};
 
-use crate::drawing::Drawing;
+use crate::support::drawing::Drawing;
 
 /// A custom shape of 4 cm by 2 cm whose enhanced geometry is `attrs` (with its `>`) and `inner`.
 fn custom(attrs: &str, inner: &str) -> String {
@@ -15,14 +12,12 @@ fn custom(attrs: &str, inner: &str) -> String {
     )
 }
 
-fn read_with(shapes: &str, limits: &Limits) -> (Result<diacraft_doc::Document, diacraft_odg::OdgError>, ReadReport, Duration) {
+fn read_with(shapes: &str, limits: &Limits) -> (Result<diacraft_doc::Document, diacraft_odg::OdgError>, ReadReport) {
     let bytes = Drawing::a4().page(shapes).bytes();
-    let started = Instant::now();
-    let (result, report) = read_partial(&bytes, limits);
-    (result, report, started.elapsed())
+    read_partial(&bytes, limits)
 }
 
-// ----: the compiled form of an equation is charged by what it holds
+// ---- the compiled form of an equation is charged by what it holds
 
 /// A flat chain `1+1+...+1` of `terms` terms: an operation for each token, and no tree (the formula crate refuses a chain that deep).
 fn chain(terms: usize) -> String {
@@ -40,29 +35,28 @@ fn a_shape_s_equations_are_charged_for_the_operations_they_compile_to() {
     let text = chain(10_000);
     assert_eq!(text.len(), 19_999);
     let shape = custom(r#"draw:enhanced-path="M 0 0 L 1 1""#, &equations_of(&text, 100));
-    let (result, report, _) = read_with(&shape, &Limits::default());
+    let (result, report) = read_with(&shape, &Limits::default());
     result.expect("reads");
     let operations = 100 * 19_999u64;
     assert!(report.work.items >= operations * 16 / 64, "{} items for {operations} operations", report.work.items);
     // And a cap that those operations pass is refused: the compiled forms are what a read holds.
-    let (result, _, _) = read_with(&shape, &Limits { max_items: 300_000, ..Limits::default() });
+    let (result, _) = read_with(&shape, &Limits { max_items: 300_000, ..Limits::default() });
     assert_eq!(result.err().map(|e| e.class()), Some("too_many_items"));
 }
 
 #[test]
 fn an_equation_of_a_flat_chain_costs_its_operations_one_at_a_time() {
-    // The charge is taken before the next equation is read, so the cap stops the shape's equations at the one that passes it: far fewer than
-    // the 1,900 of the review's input are compiled.
+    // The charge is taken before the next equation is read, so the cap stops the shape's equations at the one that passes it: far fewer than the 300
+    // here are compiled.
     let text = chain(60_000);
     let shape = custom(r#"draw:enhanced-path="M 0 0 L 1 1""#, &equations_of(&text, 300));
-    let (result, report, took) = read_with(&shape, &Limits { max_items: 2_000_000, ..Limits::default() });
+    let (result, report) = read_with(&shape, &Limits { max_items: 2_000_000, ..Limits::default() });
     assert_eq!(result.err().map(|e| e.class()), Some("too_many_items"));
     // 119,999 operations of 16 bytes, 30,000 items each: the cap of two million is passed by the 67th, and the read stops there.
     assert!(report.work.items > 1_900_000 && report.work.items <= 2_000_000, "{} items", report.work.items);
-    assert!(took < Duration::from_secs(30), "{took:?}");
 }
 
-// ----: an arc of no sweep
+// ---- an arc of no sweep
 
 /// `shapes` custom shapes of 100 `T` arcs each: six parameters of 119 characters that sum references to one equation, and the same
 /// expression for both angles, so that no arc has a sweep. The parameter is an expression or, for the control, a plain number as long.
@@ -83,9 +77,9 @@ fn arcs_of_no_sweep(shapes: usize, expression: bool) -> (String, usize) {
 fn arcs_of_no_sweep_pay_for_their_parameters_and_compile_each_once() {
     let shapes = 40;
     let ((with, per_arc), (without, _)) = (arcs_of_no_sweep(shapes, true), arcs_of_no_sweep(shapes, false));
-    let (a, report, _) = read_with(&with, &Limits::default());
+    let (a, report) = read_with(&with, &Limits::default());
     a.expect("reads");
-    let (b, control, _) = read_with(&without, &Limits::default());
+    let (b, control) = read_with(&without, &Limits::default());
     b.expect("reads");
     // Each parameter compiled once: the six of each arc, and the equation's formula "1" of each shape.
     assert_eq!(report.work.expression_bytes, (shapes * 100 * per_arc + shapes) as u64);
@@ -96,19 +90,18 @@ fn arcs_of_no_sweep_pay_for_their_parameters_and_compile_each_once() {
     assert_eq!(report.stats.cells, control.stats.cells, "no arc made a cell more");
 }
 
-/// The review's input, a tenth of it: 340 shapes of 100 arcs, 25 MB of `content.xml`. The count above holds a small one to its charge; this
-/// holds the large one to the same charge and its time to a bound, and prints it.
+/// A tenth of the input of `memory_and_time_arcs_of_no_sweep`: 340 shapes of 100 arcs, 25 MB of `content.xml`. The count above holds a small one to
+/// its charge; this holds the large one to the same charge and prints it.
 #[test]
 fn many_arcs_of_no_sweep_and_long_parameters_are_charged_and_read_in_linear_time() {
     let (shapes, per_arc) = arcs_of_no_sweep(340, true);
-    let (result, report, took) = read_with(&shapes, &Limits::default());
-    eprintln!("340 shapes of 100 arcs of no sweep: {took:?}, items {}, bytes compiled {}", report.work.items, report.work.expression_bytes);
+    let (result, report) = read_with(&shapes, &Limits::default());
+    eprintln!("340 shapes of 100 arcs of no sweep: items {}, bytes compiled {}", report.work.items, report.work.expression_bytes);
     result.expect("reads");
-    assert!(took < Duration::from_secs(60), "{took:?}");
     assert_eq!(report.work.expression_bytes, (340 * 100 * per_arc + 340) as u64);
     // The same shapes with parameters that are plain numbers of the same length: the difference is the 12 items an arc's parameters cost.
     let (control, _) = arcs_of_no_sweep(340, false);
-    let (result, plain, _) = read_with(&control, &Limits::default());
+    let (result, plain) = read_with(&control, &Limits::default());
     result.expect("reads");
     assert_eq!(report.work.items - plain.work.items, 340 * 100 * 12);
 }

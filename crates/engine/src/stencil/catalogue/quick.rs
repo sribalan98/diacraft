@@ -1,54 +1,33 @@
-//! Quick Shapes: the masters of each stencil that sit above its divider, and the shapes the AutoConnect flyout offers from them.
+//! Quick Shapes: the masters of each stencil above its divider, and the shapes the AutoConnect flyout offers from them.
+//! The rules are in
+//! `docs/commands/stencils.md`, "Quick Shapes".
 //!
-//! What the specification gives. Quick Shapes are the masters above the thin divider in a stencil, "typically two to six", that a person adds by dragging
-//! across the divider or with Add to Quick Shapes and takes away the same way; a stencil row called Quick Shapes gathers those of every open stencil, each stencil's group
-//! under its name; the AutoConnect strip shows **at most four** of them, the first four of the stencil that is selected, changed by selecting another stencil or a shape of
-//! the group; Reset Stencil gives the stencil its own back.
-//!
-//! the decisions the specification leaves, ours; each has a row in the check list.
-//! - **A built-in stencil with nothing set has the first four masters that are not connectors and not hidden** ([`DEFAULT_QUICK`]): the first four of the stencil are what the strip offers by
-//!   default, and AutoConnect's quick shapes offered the same. **A stencil may name its own default** (
-//!   `StencilSpec::quick`, the reference's masters above its divider, connectors among them where it has them, none where it says none): its masters in the order named, the hidden ones left
-//!   out. **What a person set wins over either default** and stays as it is when the default changes. A saved name of a master a stencil no longer lists is read by its aliases. **A stencil file with nothing set has an empty group** (
-//!   the reference's window shows one for a file that sets none, and DiaCraft reads no such setting from a file). Where a person has set the group, it is as they set it, **empty if they took every
-//!   master away**. An empty group leaves the strip the stencil's first four masters it may offer, so that a stencil is never one the arrows cannot use.
-//! - **They are the drawing's** (like the AutoConnect box): the choice is kept in DiaCraft's own extension data of the drawing (a child called `quick_shapes`), so every format carries
-//!   it (`.diacraft`, VSDX and `.odg`) and no stencil file is written to. It is **no undo step** and makes the drawing unsaved (a setting, "Unsaved, not undo"), as the View
-//!   boxes are, and undo and redo carry it across.
-//! - **A stencil is named by its id when it is built in, and a file by its name and its place** (never by the title a file states; a `file-1` is numbered again by each session), a master by its
-//!   id, so a drawing reopened with the stencil file opened again from the same place has the group it had, and two files of one name in two folders, or a renamed copy, have groups of their
-//!   own (F2: the reference keeps them by the file's full path). The place is held as a hash of the path, never as its text ([`place_key`]). A file the engine keeps in
-//!   memory (the browser's) has no lasting place and is named by its name. **The browser-to-desktop bridge**: a group a drawing holds by a name alone, as the browser build writes it, is read
-//!   for a file of that name that has none of its own, so a group set in the browser shows on the desktop for the same stencil file. An entry for a stencil that is not open stays in the data, and one for a master that is gone is
-//!   passed over when the group is read. **A file's name that the data cannot hold as it is** (a control character, or past [`MAX_KEY_BYTES`]: 64 characters of three bytes are)
-//!   **is held in a form it can** (`file_key`): each control character as U+FFFD, cut at a character boundary at the limit, so names that differ only past the cut
-//!   share a group, as two files of one name do.
-//! - **Order**: the group is in the order the masters were added, and a master added again moves to the place asked (`at`, from 0). The masters below the divider keep the
-//!   stencil's own order. Reordering the stencils themselves is not built, so the groups gather in the order the Shapes window lists the stencils.
-//!
-//! **Costs.** The data is at most [`MAX_DATA_BYTES`] of text, read once as JSON with at most [`MAX_QUICK_STENCILS`] stencils of [`MAX_QUICK_PER_STENCIL`] masters of
-//! [`MAX_KEY_BYTES`] bytes each: data past them is unreadable (left as it is and never rewritten), and an add past them is refused in words. A group is read with one lookup by id for
-//! each master it names, and a stencil with nothing set is read by one pass over its masters that stops at the fourth.
-//!
-//! **What is written reads back the same**. A change refuses in words a stencil's or a master's key the reader would refuse ([`Problem::BadKey`]), and
-//! [`Held::write`] reads its own text back with the reader before it touches the drawing: a text that would not read back as what is held (past [`MAX_DATA_BYTES`], say) is not
-//! written ([`Problem::Unwritable`]).
+//! A built-in stencil with nothing set has its first [`DEFAULT_QUICK`] masters that are neither connectors nor hidden, or the ones its family names
+//! (`StencilSpec::quick`); a stencil file has none. The groups are the drawing's data ([`Held`]), and a change is no undo step. A
+//! built-in stencil is named by its id, a file by its name and a hash of its path (`place_key`), or its name alone in the browser, and a name the
+//! data cannot hold as it is as `file_key` writes it. The data is at most [`MAX_DATA_BYTES`]: [`MAX_QUICK_STENCILS`] groups of
+//! [`MAX_QUICK_PER_STENCIL`] keys of [`MAX_KEY_BYTES`]. Data past them is unreadable and kept as it is, and an add past them is refused in words. A
+//! group is read with one lookup by id per master; [`Held::write`] reads its own text back before it touches the drawing ([`Problem::Unwritable`]).
 
+mod held;
+mod problem;
+
+pub use held::{Held, MAX_QUICK_STENCILS};
+pub use problem::Problem;
+
+pub(crate) use held::{CHILD, held_attrs};
 use std::borrow::Cow;
 use std::path::Path;
 
-use diacraft_doc::Document;
 use serde_json::{Value, json};
 
-use super::opened::{MasterEntry, OpenedStencil, OpenedStencils};
-use super::{MasterSpec, StencilSpec, builtin_stencil, find_master_in, find_stencil, master_json_in};
-pub const CHILD: &str = "quick_shapes";
-const ATTR: &str = "v";
+use crate::stencil::opened::{MasterEntry, OpenedStencil, OpenedStencils};
+use crate::stencil::{MasterSpec, StencilSpec, builtin_stencil, find_master_in, find_stencil, master_json_in};
 
 /// The masters a stencil has above its divider when nothing was set.
 pub const DEFAULT_QUICK: usize = 4;
 /// The masters the AutoConnect strip shows.
-pub const OFFERED: usize = 4;
+const OFFERED: usize = 4;
 /// The most Quick Shapes one stencil holds.
 pub const MAX_QUICK_PER_STENCIL: usize = 24;
 /// The longest name of a stencil or a master the data holds, in bytes.
@@ -68,8 +47,6 @@ struct Entry {
     masters: Vec<String>,
 }
 
-    entries: Vec<Entry>,
-}
 /// One master of a group, as the answers have it.
 #[derive(Clone, Debug)]
 pub struct Item {
@@ -83,34 +60,34 @@ pub struct Item {
 
 /// A stencil as a group is made from it: a built-in one or an opened file.
 #[derive(Clone, Copy)]
-pub enum View<'a> {
+pub(crate) enum View<'a> {
     Builtin(&'static StencilSpec),
     File(&'a OpenedStencil),
 }
 
 impl<'a> View<'a> {
     /// The stencil's id, as `stencil.list` has it.
-    pub fn id(&self) -> &str {
+    pub(crate) fn id(&self) -> &str {
         match self {
             View::Builtin(s) => s.id,
             View::File(s) => s.id(),
         }
     }
 
-    pub fn name(&self) -> &str {
+    pub(crate) fn name(&self) -> &str {
         match self {
             View::Builtin(s) => s.name,
             View::File(s) => s.name(),
         }
     }
 
-    pub fn is_builtin(&self) -> bool {
+    pub(crate) fn is_builtin(&self) -> bool {
         matches!(self, View::Builtin(_))
     }
 
     /// What the data names the stencil by: its id for a built-in one, and a file's name and place ([`place_key`]), or its name alone where it has no place, in a form the data's
     /// reader takes (`file_key`).
-    pub fn key(&self) -> Cow<'_, str> {
+    fn key(&self) -> Cow<'_, str> {
         match self {
             View::Builtin(s) => Cow::Borrowed(s.id),
             View::File(s) => s.place().map_or_else(|| file_key(s.file_name()), |path| Cow::Owned(place_key(s.file_name(), path))),
@@ -126,7 +103,7 @@ impl<'a> View<'a> {
     }
 
     /// The stencil `id` names among the built-in stencils and the open files, if there is one.
-    pub fn find(opened: &'a OpenedStencils, id: &str) -> Option<View<'a>> {
+    pub(crate) fn find(opened: &'a OpenedStencils, id: &str) -> Option<View<'a>> {
         if let Some(file) = opened.get(id) {
             return Some(View::File(file));
         }
@@ -134,7 +111,7 @@ impl<'a> View<'a> {
     }
 
     /// The stencils whose Quick Shapes the window gathers: the built-in ones that are open, then the files, in the order the window lists them.
-    pub fn open(opened: &'a OpenedStencils) -> Vec<View<'a>> {
+    pub(crate) fn open(opened: &'a OpenedStencils) -> Vec<View<'a>> {
         let mut views: Vec<View<'a>> = opened
             .open_builtins()
             .iter()
@@ -164,7 +141,7 @@ impl<'a> View<'a> {
     }
 
     /// The master a person or a program means by `text` (an id, or a name in any case): its key.
-    pub fn resolve(&self, text: &str) -> Option<String> {
+    pub(crate) fn resolve(&self, text: &str) -> Option<String> {
         match self {
             View::Builtin(s) => find_master_in(s, text).map(|m| m.id.to_owned()),
             View::File(s) => s.find(text).filter(|e| !e.hidden).map(|e| e.id.to_string()),
@@ -189,7 +166,7 @@ impl<'a> View<'a> {
 
     /// The group of this stencil, and whether the drawing set it: the masters the data names that are there, in its order and each once (a former name and the present one are one
     /// master), or the default.
-    pub fn group(&self, held: &Held) -> (Vec<Item>, bool) {
+    pub(crate) fn group(&self, held: &Held) -> (Vec<Item>, bool) {
         let own = held.entry(self.is_builtin(), &self.key());
         match own.or_else(|| self.name_key().and_then(|key| held.entry(false, &key))) {
             Some(entry) => {
@@ -223,7 +200,7 @@ impl<'a> View<'a> {
 
     /// The first [`OFFERED`] masters of the stencil's group that the strip may offer; **the first of the stencil that it may when the group has none**; none for a stencil that
     /// feeds the strip nothing, which [`offer_from`] passes over.
-    pub fn offer(&self, held: &Held) -> Vec<Item> {
+    fn offer(&self, held: &Held) -> Vec<Item> {
         let (group, _) = self.group(held);
         let offered: Vec<Item> = group.into_iter().filter(|i| i.feeds).take(OFFERED).collect();
         if offered.is_empty() { self.first_offered() } else { offered }
@@ -284,11 +261,6 @@ fn place_key(name: &str, path: &Path) -> String {
     format!("{head}/{hash:016x}")
 }
 
-    pub fn of(doc: Option<&Document>) -> Result<Held, Problem> {
-    fn read(text: &str) -> Result<Held, Problem> {
-    fn text(&self) -> Option<String> {
-    fn entry(&self, builtin: bool, stencil: &str) -> Option<&Entry> {
-    fn entry_mut(&mut self, builtin: bool, key: &str, current: Vec<String>) -> Result<&mut Entry, Problem> {
 /// `json` with the stencil it is of (`stencil`: the id) so that a window can drop it: a built-in stencil's master drops by its id alone, and a file's by its id and the stencil.
 fn with_stencil(mut json: Value, file: Option<&str>) -> Value {
     if let (Some(id), Some(map)) = (file, json.as_object_mut()) {
@@ -299,7 +271,7 @@ fn with_stencil(mut json: Value, file: Option<&str>) -> Value {
 
 /// The first [`OFFERED`] masters that the strip may offer of the groups of all the open stencils, in the order the window lists them: the strip of a Quick Shapes stencil that is
 /// selected. None when no group holds one: [`first_offer`] then gives the strip its masters.
-pub fn offer_gathered(opened: &OpenedStencils, held: &Held) -> Vec<(String, Item)> {
+pub(crate) fn offer_gathered(opened: &OpenedStencils, held: &Held) -> Vec<(String, Item)> {
     let mut out: Vec<(String, Item)> = Vec::with_capacity(OFFERED);
     for view in View::open(opened) {
         for item in view.group(held).0.into_iter().filter(|i| i.feeds) {
@@ -320,7 +292,7 @@ pub fn offer_gathered(opened: &OpenedStencils, held: &Held) -> Vec<(String, Item
 /// the person's), and the strip passes over them. **A stencil that feeds the strip nothing** (Arrow Shapes, Cross-Functional Flowchart Shapes, a file of parts) gives it what the first open
 /// stencil that feeds it offers, in the order the window lists them: the default R3 names, "the stencil that follows the Quick Shapes stencil". → the stencil the masters are of, and them;
 /// `view`'s own id and none when no open stencil feeds the strip.
-pub fn offer_from(opened: &OpenedStencils, view: &View<'_>, held: &Held) -> (String, Vec<Item>) {
+pub(crate) fn offer_from(opened: &OpenedStencils, view: &View<'_>, held: &Held) -> (String, Vec<Item>) {
     let own = view.offer(held);
     if !own.is_empty() {
         return (view.id().to_owned(), own);
@@ -329,12 +301,12 @@ pub fn offer_from(opened: &OpenedStencils, view: &View<'_>, held: &Held) -> (Str
 }
 
 /// What the first open stencil that feeds the strip offers: its id and the masters. `None` when no open stencil feeds it.
-pub fn first_offer(opened: &OpenedStencils, held: &Held) -> Option<(String, Vec<Item>)> {
+pub(crate) fn first_offer(opened: &OpenedStencils, held: &Held) -> Option<(String, Vec<Item>)> {
     View::open(opened).into_iter().map(|v| (v.id().to_owned(), v.offer(held))).find(|(_, offered)| !offered.is_empty())
 }
 
 /// Puts the master `key` into the group of `view` at `at` (from 0; the end when `None`), moving it when it is there already. A master key the data cannot hold is refused.
-pub fn add(held: &mut Held, view: &View<'_>, key: &str, at: Option<usize>) -> Result<(), Problem> {
+pub(crate) fn add(held: &mut Held, view: &View<'_>, key: &str, at: Option<usize>) -> Result<(), Problem> {
     if !valid_key(key) {
         return Err(Problem::BadKey);
     }
@@ -351,7 +323,7 @@ pub fn add(held: &mut Held, view: &View<'_>, key: &str, at: Option<usize>) -> Re
 }
 
 /// Takes the master `key` out of the group of `view`: whether it was in it. A key the data cannot hold, the master's or the stencil's, is refused.
-pub fn remove(held: &mut Held, view: &View<'_>, key: &str) -> Result<bool, Problem> {
+pub(crate) fn remove(held: &mut Held, view: &View<'_>, key: &str) -> Result<bool, Problem> {
     let stencil = view.key();
     if !valid_key(key) || !valid_key(&stencil) {
         return Err(Problem::BadKey);
@@ -368,7 +340,7 @@ pub fn remove(held: &mut Held, view: &View<'_>, key: &str) -> Result<bool, Probl
 
 /// Gives the stencil its own group back (Reset Stencil): whether what the drawing holds changed. Where the drawing still holds a group by a file's name alone, which this file
 /// would show, an empty group of the file's own hides it, and other files of the name keep it; with no room for one more group the one kept by the name goes.
-pub fn reset(held: &mut Held, view: &View<'_>) -> bool {
+pub(crate) fn reset(held: &mut Held, view: &View<'_>) -> bool {
     let before = held.clone();
     let key = view.key();
     if let Some(by_name) = view.name_key()
@@ -384,11 +356,6 @@ pub fn reset(held: &mut Held, view: &View<'_>) -> bool {
     *held != before
 }
 
-/// The attributes of the child as they are held, for what undo and redo carry across: see `crate::view`.
-pub fn held_attrs(doc: &Document) -> Option<diacraft_doc::RawAttrs> {
-    doc.diacraft_child(CHILD).map(|c| c.attrs.clone())
-}
-
 #[cfg(test)]
-#[path = "quick_tests.rs"]
+#[path = "../../../../../unit-tests/crates/engine/src/stencil/catalogue/quick/tests.rs"]
 mod tests;

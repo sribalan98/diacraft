@@ -1,4 +1,4 @@
-//! Our own figures of the Semiconductors and Electron Tubes (Classic) masters whose look its spec words otherwise than the current file's, from
+//! Our own figures of the Semiconductors and Electron Tubes (Classic) masters whose look its spec words otherwise than the current file's
 //! (M18): the field-effect transistors drawn in their own boxes and the four electron tubes.
 
 use super::super::kit::Cv;

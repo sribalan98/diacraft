@@ -1,7 +1,6 @@
 //! A drawing saved under another name, then saved again with no edit in between, in the same session.
 //!
-//! Found that a VSDX drawing saved as an `.odg` was refused on the next `file.save` ("a change of the document's own fields (a property)"), plain boxes too. A save
-//! with no edit is never refused and never counts as a change: whatever the first save wrote, the second takes as the file it is. These tests run that chain from every
+//! A save with no edit is never refused and never counts as a change: whatever the first save wrote, the second takes as the file it is. These tests run that chain from every
 //! kind of drawing (a VSDX file, a new drawing, one made from a built-in template, an `.odg`) into every format a Save As writes (`.odg`, VSDX, `.diacraft`), and show that
 //! an edit made after the Save As is still saved.
 //!
@@ -11,10 +10,11 @@ use diacraft_engine::Session;
 use diacraft_testkit::package::{PageSpec, VsdxBuilder};
 use serde_json::{Value, json};
 
-use crate::edit::drop_shape;
-use crate::native_common::{Dir, pinned};
-use crate::odg_build::{Drawing, glued, rect};
+use crate::draw::shapes::edit::drop_shape;
 use crate::run;
+use crate::support::native_common::{Dir, pinned};
+use crate::support::odg_build::{Drawing, glued, rect};
+
 /// A connector from the right side of the box at `PinX` 2 to the left side of the one at 6, a line of two rows.
 const VSDX_CONNECTOR: &str = concat!(
     r#"<Shape ID="3" Type="Shape"><Cell N="BeginX" V="3"/><Cell N="BeginY" V="2"/><Cell N="EndX" V="5"/><Cell N="EndY" V="2"/>"#,
@@ -33,7 +33,6 @@ const PAGE_SHEET: &str = r#"<Cell N="PageWidth" V="8.5"/><Cell N="PageHeight" V=
 
 /// A way to make the drawing a chain starts from: a fresh session each time, so that every target starts from the drawing as it was opened or made.
 type Start<'a> = Box<dyn Fn() -> Session + 'a>;
-
 
 /// A rectangle of the VSDX file: 2 by 1 inches with its pin at (`x`, 2), its outline's rows, and a text.
 fn vsdx_box(id: u32, x: f64) -> String {
@@ -123,9 +122,9 @@ fn starts(dir: &Dir) -> Vec<(String, Start<'_>)> {
     let mut out: Vec<(String, Start<'_>)> = vec![
         ("a VSDX file of two boxes".to_owned(), Box::new(|| opened(dir, "boxes.vsdx", &vsdx_boxes()))),
         ("a VSDX file of two boxes and a connector".to_owned(), Box::new(|| opened(dir, "connected.vsdx", &vsdx_connected()))),
-        ("a VSDX file with style sheets".to_owned(), Box::new(|| opened(dir, "styles.vsdx", &crate::across::vsdx_with_styles()))),
+        ("a VSDX file with style sheets".to_owned(), Box::new(|| opened(dir, "styles.vsdx", &crate::io::across::across::vsdx_with_styles()))),
     ];
-    for (at, (what, bytes)) in crate::odgout_masters::vectors().into_iter().enumerate() {
+    for (at, (what, bytes)) in crate::io::formats::odgfile::odgout_masters::vectors().into_iter().enumerate() {
         let name = format!("vector{at}.vsdx");
         out.push((format!("a VSDX file: {what}"), Box::new(move || opened(dir, &name, &bytes))));
     }
@@ -158,7 +157,7 @@ fn save_as_then_save(s: &mut Session, dir: &Dir, name: &str) -> Result<(), Strin
     Ok(())
 }
 
-/// **The bug, and its neighbours.** From each drawing, a Save As to `.odg`, then a Save: no refusal, no edit, the same bytes. The same chain into VSDX and `.diacraft`. Every
+/// **A Save As followed by a Save.** From each drawing, a Save As to `.odg`, then a Save: no refusal, no edit, the same bytes. The same chain into VSDX and `.diacraft`. Every
 /// pair is run before anything is asserted, so that one failure does not hide another.
 #[test]
 fn a_save_after_a_save_as_with_no_edit_between_is_no_edit_in_every_format() {
@@ -213,9 +212,9 @@ fn an_edit_after_a_save_as_odg_is_saved_and_the_save_after_it_is_no_edit() {
 /// The `.odg` of a frame that shows an embedded object (a compound file, with a PNG for its replacement) and a rectangle beside it.
 fn odg_with_object() -> Vec<u8> {
     Drawing::new()
-        .page(&format!("{}{}", crate::across::object_frame(), rect("R", (2.0, 8.0, 4.0, 2.0), "")))
-        .file("Object 1", &crate::across::compound())
-        .file("ObjectReplacements/Object 1", &crate::across::png(10))
+        .page(&format!("{}{}", crate::io::across::across::object_frame(), rect("R", (2.0, 8.0, 4.0, 2.0), "")))
+        .file("Object 1", &crate::io::across::across::compound())
+        .file("ObjectReplacements/Object 1", &crate::io::across::across::png(10))
         .bytes()
 }
 
@@ -234,14 +233,13 @@ fn carries(package: &[u8], bytes: &[u8]) -> bool {
 }
 
 /// **What the Save As was asked to leave out stays out of every save into the file** (`drop_macros`, `drop_objects`): the drawing keeps it, and the save after the Save As, with no edit, is no
-/// edit and the same bytes. Before, the save after a Save As that left the macro project out put it back into the file (an edit, with none made), and the one after a Save As that left the
-/// objects out compared the drawing's objects with the file's pictures.
+/// edit and the same bytes.
 #[test]
 fn what_a_save_as_odg_left_out_stays_out_of_the_saves_after_it() {
     let dir = Dir::new();
     let vba: &[u8] = b"not code, never run";
     let cases: Vec<(&str, Vec<u8>, &str, Value)> = vec![
-        ("a .vsdm whose macro project is left out", crate::across::vsdm_with_vba(), "a.vsdm", json!({ "drop_macros": true })),
+        ("a .vsdm whose macro project is left out", crate::io::across::across::vsdm_with_vba(), "a.vsdm", json!({ "drop_macros": true })),
         ("a VSDX file whose embedded object is left out", vsdx_with_object(&dir), "b.vsdm", json!({ "drop_objects": true })),
         ("a VSDX file whose object and macros are left out", vsdx_with_object(&dir), "c.vsdm", json!({ "drop_objects": true, "drop_macros": true })),
     ];

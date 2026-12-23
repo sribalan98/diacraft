@@ -1,40 +1,39 @@
 //! The desktop's store: craft-settings keeps `config.toml`, and the files beside it are files of a folder.
 //!
-//! **Where:** the folder rules are craft-settings' (an `OpenOptions::location` of `Dir`, then `DIACRAFT_CONFIG_DIR`, a `portable` file next to the program, then the platform's folder),
-//! with the one addition that `DIACRAFT_NO_PREFS` set to anything, empty too, is [`Location::Memory`]: nothing is read or written ([`location_for`]). An empty `DIACRAFT_CONFIG_DIR`
-//! is craft-settings' own way to the same.
+//! The folder rules are craft-settings' (an `OpenOptions::location` of `Dir`, then `DIACRAFT_CONFIG_DIR`, a `portable` file next to the
+//! program, then the platform's folder), with one addition: `DIACRAFT_NO_PREFS`, set to anything, empty too, is [`Location::Memory`] and
+//! nothing is read or written ([`location_for`]). An empty `DIACRAFT_CONFIG_DIR` is craft-settings' own way to the same.
 //!
-//! **Hostile files.** craft-settings reads `config.toml` whole, so a file is looked at before it opens: one past [`MAX_CONFIG_BYTES`], or that is not UTF-8 text, is moved aside
-//! unread (`config.broken-<time>.toml`, as a file that is not TOML is) and the defaults are used. The files beside it are read by size first and never past their kind's cap,
-//! only if they are regular files, and written whole through `craft-atomic`. A change of a file is made under a lock on `proofing/.lock` that is held from the read to the write, so
-//! two programs adding words at once both keep their words. A lock that another program holds is waited for up to ten seconds; past that the change is refused in words and the
-//! person tries again, and a lock the platform or the folder does not give at all is not waited for (the change is made without it, as craft-settings' own saves are best
-//! effort). A word is never lost to a change made at the same moment.
+//! craft-settings reads `config.toml` whole, so a file past [`MAX_CONFIG_BYTES`] or not UTF-8 is moved aside unread before it opens. The
+//! files beside it are read by size first, only if regular, and written whole through `craft-atomic`. A change of a file holds a lock on
+//! `proofing/.lock` from the read to the write, so two programs adding words at once both keep them. A lock another program holds is waited
+//! for up to ten seconds, then the change is refused in words; where there are no locks at all the change is made without one.
 
+mod dir_files;
+mod lock;
+mod open_options;
+
+pub use open_options::OpenOptions;
+
+pub(super) use dir_files::DirFiles;
+use dir_files::PROOFING_DIR;
+use lock::Lock;
 use std::ffi::OsString;
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
-use craft_settings::paths::{self, Portable};
-use craft_settings::store::DEFAULT_DEBOUNCE;
-use craft_settings::{LoadReport, Location, Probe, ReadOnlyReason, SettingsStore, recovery};
 
-use super::files::{Edit, FileHost, FileKind, FileName, PrefsError, apply};
-use super::locale::LocaleSource;
-use super::sections::Prefs;
+use craft_settings::paths::{self, Portable, Resolved};
+use craft_settings::{LoadReport, Location, Probe, ReadOnlyReason, Settings, SettingsStore, recovery};
+
+use super::files::FileHost;
+use super::sections::{EnginePrefs, Prefs};
 use super::{MAX_CONFIG_BYTES, many_keys_note, newer_note, too_many_keys};
 use crate::shown;
 
 /// The variable that opens no file and writes none (set to anything, as `DIACRAFT_NO_SPLASH` is).
 pub const NO_PREFS: &str = "DIACRAFT_NO_PREFS";
 
-/// The folder of the files beside `config.toml`.
-const PROOFING_DIR: &str = "proofing";
-
-/// The most entries of a folder that a listing looks at.
-const MAX_LISTED: usize = 1_024;
-    /// Where the settings live. [`Location::Auto`] applies craft-settings' rules in order; [`location_for`] makes this from the environment.
 /// What opening a store on the desktop made.
 pub(super) struct Opened<T: Prefs> {
     pub store: SettingsStore<T>,
@@ -67,10 +66,15 @@ pub fn location_for(env: &dyn Fn(&str) -> Option<OsString>) -> Location {
     if env(NO_PREFS).is_some() { Location::Memory } else { Location::Auto }
 }
 
+/// Where the settings are, by craft-settings' folder rules, for the folders that go beside them; `None` under [`NO_PREFS`], where nothing has a folder.
+pub(crate) fn settings_place(location: &Location, probe: &Probe) -> Option<Resolved> {
     if (probe.env)(NO_PREFS).is_some() {
         return None;
     }
     let portable = Portable { markers: <EnginePrefs as Settings>::PORTABLE_MARKERS, dir: <EnginePrefs as Settings>::PORTABLE_DIR };
+    Some(paths::resolve(<EnginePrefs as Settings>::APP_ID, &portable, location, probe))
+}
+
 pub(super) fn open<T: Prefs>(options: OpenOptions) -> Opened<T> {
     let OpenOptions { mut location, probe, locale, debounce } = options;
     let portable = Portable { markers: T::PORTABLE_MARKERS, dir: T::PORTABLE_DIR };
@@ -155,30 +159,4 @@ fn notes_of(load: &LoadReport) -> Vec<String> {
         None => {}
     }
     notes
-}
-pub(super) struct DirFiles {
-    pub root: PathBuf,
-}
-
-impl DirFiles {
-    fn path(&self, file: &FileName) -> PathBuf {
-        self.root.join(file.kind().folder()).join(file.file())
-        WriteOptions::default()
-            .with_new_file_permissions(NewFilePermissions::Private)
-            .atomic_write(&path, bytes)
-        let folder = self.root.join(kind.folder());
-        let entries = match fs::read_dir(&folder) {
-            Err(e) => return Err(PrefsError::io(kind.folder(), &e)),
-        };
-        let mut names: Vec<FileName> = entries
-            .flatten()
-            .take(MAX_LISTED)
-            .filter(|entry| fs::metadata(entry.path()).is_ok_and(|m| m.is_file()))
-            .filter_map(|entry| entry.file_name().to_str().and_then(|name| FileName::new(kind, name).ok()))
-            .collect();
-        names.sort();
-struct Lock(Option<fs::File>);
-
-impl Lock {
-    fn take(path: &Path) -> Result<Lock, PrefsError> {
 }

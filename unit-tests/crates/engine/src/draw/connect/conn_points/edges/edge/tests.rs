@@ -1,3 +1,4 @@
+use super::super::tests::three_pieces;
 use super::*;
 
 #[test]

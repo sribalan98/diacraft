@@ -1,5 +1,9 @@
+//! How a page carries the places of a diagram: its extent, and the units in an inch.
+
+use super::Extent;
 use crate::model::{Frame, Point};
 use crate::raw::Bounds;
+
 /// The space round the drawing on the page, in inches.
 pub(crate) const MARGIN: f64 = 0.5;
 
@@ -48,3 +52,6 @@ pub(crate) fn across(x: f64, least: f64, units: f64) -> f64 {
     (x - least) / units + MARGIN
 }
 
+#[cfg(kani)]
+#[path = "../../../../kani-tests/crates/bpmn/src/geometry/scale/kani_proofs.rs"]
+mod kani_proofs;

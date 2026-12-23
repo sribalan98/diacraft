@@ -1,22 +1,15 @@
 //! Letters as an SVG `<text>` element, where they map to glyphs one for one.
 //!
-//! **Where the font allows.** An SVG file cannot carry a font the way a PDF does, so `<text>` names the face (`font-family`, its weight and
-//! slant) and a viewer that has it draws the face we laid the text out in; one that has not draws another, and the letters keep the places
-//! the layout gave them, since every one has its own x. The letters are the ones DiaCraft draws, after `Case` and small capitals,
-//! not the stored ones a viewer would otherwise show. A run where a letter and a glyph are not one for one is not written so, and is drawn
-//! as outlines (the walk does that when this answers `false`, and counts it as `TextAsOutlines`): a ligature, a letter with its marks, a joined
-//! script, text that runs right to left (its glyphs are in visual order, so a `<text>` would be read backwards), or a letter the face has no
-//! glyph for.
-//!
-//! **A made-up bold or slant** (the face has none, so the renderer makes it up) stays text. The element names the face with
-//! `font-weight="700"` for the bold and `font-style="italic"` for the slant, so the file says what the text is and a viewer that has the face
-//! draws it, one that has not making its own. The element adds no stroke and no lean of its own, which would double the style.
-//!
-//! **Where it sits.** The element's own frame is the block's: its transform is the page's, the block's to paper, and a flip, so that the
-//! block's y (up) is the element's (down), and a scale to take the numbers back to output units, in which the font size and the x of each
-//! glyph are written. `FontScale` is a horizontal stretch in that transform.
+//! **Where the font allows**: an SVG file cannot carry a font the way a PDF does, so `<text>` names the face (family, weight, slant), and every letter has its
+//! own x, so that a viewer that lacks the face keeps the places the layout gave. The letters are the ones DiaCraft draws, after `Case` and small capitals.
+//! A run where letters and glyphs are not one for one is outlines (the walk draws them when this answers `false`, counted as `TextAsOutlines`):
+//! a ligature, a letter with marks, a joined script, right-to-left text (its glyphs are in visual order, so a `<text>` would read backwards), a missing glyph.
+//! **A made-up bold or slant** stays text, asking for `font-weight="700"` or `font-style="italic"` with no stroke or lean of its own,
+//! which would double the style in a viewer that has the face.
+//! **Where it sits**: the element's frame is the block's: the page's transform, the block's to paper, a flip so that y runs down, and a scale back to output
+//! units, in which the font size and each x are written; `FontScale` is a horizontal stretch in that transform.
 
-use diacraft_render::TextRun;
+use diacraft_render::{GenericFamily, TextRun, generic_family};
 use kurbo::Affine;
 
 use crate::num::{coord, escape, hex, matrix, num, opacity};
@@ -25,18 +18,30 @@ use crate::target::SvgTarget;
 /// The most characters one run may hold to be written as text; the walk budgets glyphs far lower, so this is a second wall.
 const MAX_RUN_CHARS: usize = 100_000;
 
-/// The generic family to fall back on when the viewer lacks the face: a guess from the face's own name.
+/// The CSS generic family to fall back on when the viewer lacks the face.
 fn generic(family: &str) -> &'static str {
-    let k = family.to_ascii_lowercase();
-    if ["mono", "courier", "hack", "consolas", "cousine", "typewriter"].iter().any(|m| k.contains(m)) {
-        "monospace"
-    } else if (k.contains("serif") && !k.contains("sans"))
-        || ["times", "tinos", "georgia", "cambria", "caladea", "garamond", "palatino"].iter().any(|m| k.contains(m))
-    {
-        "serif"
-    } else {
-        "sans-serif"
+    match generic_family(family) {
+        GenericFamily::Monospace => "monospace",
+        GenericFamily::Serif => "serif",
+        GenericFamily::SansSerif => "sans-serif",
     }
+}
+
+/// A CSS string of `family`, in single quotes, with a backslash before `'` and `\` and no control characters.
+fn css_string(family: &str) -> String {
+    let mut s = String::with_capacity(family.len().saturating_add(2));
+    s.push('\'');
+    for c in family.chars() {
+        if c.is_control() {
+            continue;
+        }
+        if matches!(c, '\'' | '\\') {
+            s.push('\\');
+        }
+        s.push(c);
+    }
+    s.push('\'');
+    s
 }
 
 /// Writes `run` as a `<text>` element; `false` and nothing written when its letters are not one glyph each.
@@ -89,7 +94,7 @@ pub(crate) fn write_run(target: &mut SvgTarget, run: &TextRun<'_>) -> bool {
     let mut s = format!(
         "<text transform=\"{}\" font-family=\"{}, {}\" font-size=\"{}\"",
         matrix(coeffs),
-        escape(&family.replace(['\'', '"'], "")),
+        escape(&css_string(family)),
         generic(family),
         num(run.size * k, 4)
     );
@@ -110,3 +115,7 @@ pub(crate) fn write_run(target: &mut SvgTarget, run: &TextRun<'_>) -> bool {
     target.put(&s);
     true
 }
+
+#[cfg(test)]
+#[path = "../../../unit-tests/crates/svg/src/text/tests.rs"]
+mod tests;

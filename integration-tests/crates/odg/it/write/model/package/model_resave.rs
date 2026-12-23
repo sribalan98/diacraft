@@ -10,8 +10,8 @@ use std::sync::Arc;
 use diacraft_doc::Document;
 use diacraft_odg::{OriginalPackage, WriteError, WriteOptions, Written, write_with};
 
-use crate::carry_model::vsdx_model;
-use crate::model_write::blank;
+use crate::support::carry_model::vsdx_model;
+use crate::write::model::document::model_write::blank;
 
 /// The first save, from the model alone.
 fn first(doc: &Document) -> Written {

@@ -1,3 +1,7 @@
+//! Why a picture was not made.
+
+use std::fmt;
+
 /// Why a picture was not made.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PictureError {
@@ -23,4 +27,3 @@ impl fmt::Display for PictureError {
 }
 
 impl std::error::Error for PictureError {}
-

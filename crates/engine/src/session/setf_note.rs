@@ -2,7 +2,7 @@
 //!
 //! `calc` makes the writes a `SETF` asks for within a loop budget (`diacraft_calc::rules::MAX_SETF_WRITES` writes, `MAX_SETF_ROUNDS` rounds, `MAX_SETF_QUEUED` calls to a
 //! working-out) and **counts** the calls past it in the report of each commit (`CommitReport::setf_dropped`). The commits of an edit are made deep inside its command, where the
-//! command's answer is not in reach, so the count is kept for the edit as the connectors an edit left are (`draw::EditRoutes`): [`EditSetf`] is held by `Session::edit_if` for
+//! command's answer is not in reach, so the count is kept for the edit as the connectors an edit left are (`draw::EditRoutes`): [`EditSetf`] is held by `Session::edit_step` for
 //! as long as the edit runs, every commit the commands make through `calc_index::commit_changed` adds its report's count ([`note`]), and the session takes the total when the edit
 //! is made and puts it in the command's answer (`setf_dropped`, and [`dropped_words`] among its `notes`), from where the window shows the same words in its status bar.
 
@@ -56,7 +56,7 @@ pub(crate) fn note(report: &CommitReport) {
     note_dropped(report.setf_dropped);
 }
 
-/// [`note`] for `calls` calls that no commit counted: those of a menu item's own formula (`draw/actions/set_cells.rs`).
+/// [`note`] for `calls` calls that no commit counted: those of a menu item's own formula (`draw/behavior/actions/set_cells.rs`).
 pub(crate) fn note_dropped(calls: u64) {
     if calls == 0 {
         return;
@@ -78,5 +78,5 @@ pub fn dropped_words(dropped: u64) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../unit-tests/crates/engine/src/session/setf_note/tests.rs"]
+mod tests;

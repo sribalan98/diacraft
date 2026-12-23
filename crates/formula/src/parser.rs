@@ -9,13 +9,14 @@ mod bare;
 mod literal;
 mod name;
 mod number;
+mod recorder;
+
+pub(crate) use recorder::Recorder;
 
 use crate::{
-    BinaryOp, Expr, MAX_DEPTH, MAX_NESTING, MAX_NODES, MAX_SOURCE_BYTES, ParseError, ParseErrorKind, Qualifier, QuotedQualifier, RefSpan, Segment,
-    SegmentSpan, UnaryOp,
+    BinaryOp, Expr, MAX_DEPTH, MAX_NESTING, MAX_NODES, MAX_SOURCE_BYTES, ParseError, ParseErrorKind, QualifierChain, QuotedQualifier, RefSpan,
+    UnaryOp,
 };
-
-pub(crate) type Res<T> = Result<T, ParseError>;
 
 /// The longest text of an unquoted index (`[Site-2]`), in bytes. A quoted one may be as long as a name. The printer quotes what is
 /// over this, so that its text reads back.
@@ -25,7 +26,7 @@ pub(crate) const MAX_INDEX_BYTES: usize = 256;
 pub(crate) const MAX_NAME_BYTES: usize = 1024;
 
 /// The word forms of the exact comparisons, and the underscored ones, read in any case.
-const WORD_OPERATORS: [(&str, BinaryOp); 12] = [
+pub(crate) const WORD_OPERATORS: [(&str, BinaryOp); 12] = [
     ("_LT_", BinaryOp::ExactLt),
     ("_LE_", BinaryOp::ExactLe),
     ("_GT_", BinaryOp::ExactGt),
@@ -39,20 +40,13 @@ const WORD_OPERATORS: [(&str, BinaryOp); 12] = [
     ("EQ", BinaryOp::ExactEq),
     ("NE", BinaryOp::ExactNe),
 ];
+
 /// A parsed expression and the depth of the tree it roots (a leaf is 1).
 pub(crate) struct Node {
     pub expr: Expr,
     pub depth: usize,
 }
 
-    refs: Vec<Option<RefSpan>>,
-    /// The segments of the path being read.
-    segments: Vec<SegmentSpan>,
-    /// The segments of the last path read: the path of the reference that has just been read, if it is one.
-    last_path: Vec<SegmentSpan>,
-    /// The quoted names that begin a qualifier, listed for [`crate::quoted_qualifiers`] alone.
-    quoted: Option<Vec<QuotedQualifier>>,
-    fn note_quoted(&mut self, before: &[Qualifier], part: &[Segment]) {
 pub(crate) struct Parser<'a> {
     src: &'a str,
     pos: usize,
@@ -64,7 +58,7 @@ pub(crate) struct Parser<'a> {
     max_nodes: usize,
     /// Set by [`parse_spans`] only.
     rec: Option<Recorder>,
-    /// Whether this is the second reading of a text, in which a run of the characters of before a `!` is one name (`bare.rs`).
+    /// Whether this is the second reading of a text, in which a run of the characters a bare name may hold before a `!` is one name (`bare.rs`).
     bare: bool,
     /// The last run of those characters that was scanned, which a name that begins inside it does not scan again.
     run: Option<bare::Run>,
@@ -72,6 +66,7 @@ pub(crate) struct Parser<'a> {
     looked: usize,
 }
 
+pub(crate) type Res<T> = Result<T, ParseError>;
 
 impl<'a> Parser<'a> {
     /// A parser at the start of `src`. `bare` is the second reading of a text (`bare.rs`).
@@ -331,6 +326,12 @@ pub(crate) fn parse_spans(source: &str) -> Result<Vec<RefSpan>, ParseError> {
     Ok(parse_noting(source, Recorder::default())?.refs.into_iter().flatten().collect())
 }
 
+/// Parses `source` as [`parse`] does, with the limits of the crate, and gives the qualifiers of each reference and call that has one, in the order their chains begin.
+pub(crate) fn parse_chains(source: &str) -> Result<Vec<QualifierChain>, ParseError> {
+    let listed = parse_noting(source, Recorder { chains: Some(Vec::new()), ..Recorder::default() })?.chains;
+    Ok(listed.unwrap_or_default().into_iter().filter(|chain| !chain.is_empty()).collect())
+}
+
 /// Parses `source` as [`parse`] does, with the limits of the crate, and gives each quoted name that begins a qualifier, in the order of the text.
 pub(crate) fn parse_quoted(source: &str) -> Result<Vec<QuotedQualifier>, ParseError> {
     Ok(parse_noting(source, Recorder { quoted: Some(Vec::new()), ..Recorder::default() })?.quoted.unwrap_or_default())
@@ -351,4 +352,5 @@ fn tightness(op: BinaryOp) -> u8 {
 }
 
 #[cfg(test)]
+#[path = "../../../unit-tests/crates/formula/src/parser/tests.rs"]
 mod tests;

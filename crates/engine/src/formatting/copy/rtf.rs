@@ -68,6 +68,7 @@ fn place<T: PartialEq>(table: &mut Vec<T>, value: T) -> usize {
 }
 
 /// `\fs` of a size in points.
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "the half-point size is clamped to 1 to MAX_HALF_POINTS")]
 fn half_points(points: f64) -> u32 {
     let half = points * 2.0;
     // 12 points is the size a run no cell sets has.
@@ -137,9 +138,10 @@ pub(super) fn write(rich: &Rich, most: usize) -> Option<String> {
     Some(out.text)
 }
 
-#[cfg(kani)]
-mod kani_proofs;
-
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../../unit-tests/crates/engine/src/formatting/copy/rtf/tests.rs"]
+mod tests;
+
+#[cfg(kani)]
+#[path = "../../../../../kani-tests/crates/engine/src/formatting/copy/rtf/kani_proofs.rs"]
+mod kani_proofs;

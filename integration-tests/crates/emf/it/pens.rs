@@ -1,4 +1,4 @@
-//! (owner ruling 2026-11-30, Q41 (a)), as the owner's ruling Q47 (a) of the same day amends it: a line whose caps
+//! A line whose caps
 //! and join are all round and that has no dashes is a LOGPEN (`EMR_CREATEPEN`, 38), which the reference diagramming program keeps when it
 //! ungroups the picture. Every other opaque line, any other cap or join or any dash pattern, needs a geometric pen, which that program's
 //! Ungroup drops: it is its filled outline instead, in one polygon record with `NULL_PEN`, and the file holds no `EMR_EXTCREATEPEN` (95) and no

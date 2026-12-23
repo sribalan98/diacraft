@@ -1,3 +1,9 @@
+//! The visual lines of a sheet.
+
+use diacraft_engine::sheetview::{Outline, line_at};
+
+use super::VSec;
+
 /// The visual lines of a sheet.
 #[derive(Clone, Debug, Default)]
 pub struct Visual {
@@ -63,6 +69,7 @@ impl Visual {
 
     /// The engine lines that visual line `n` of section `si` stands for, in the order of its columns: each with the column of pairs it is in, or none for a line that is not
     /// a line of pairs. `outline` is the one the visual lines were made from.
+    pub(crate) fn engine_lines(&self, outline: &Outline, si: usize, slot: VSlot) -> EngineLines {
         let (Some(sec), Some(info)) = (self.secs.get(si), outline.sections.get(si)) else { return Vec::new() };
         match slot {
             VSlot::Header => vec![(None, info.first_line)],
@@ -74,6 +81,7 @@ impl Visual {
     }
 
     /// The visual line of the engine line at `offset` of section `si`.
+    pub(crate) fn line_of_offset(&self, si: usize, offset: u64) -> Option<u64> {
         let sec = self.secs.get(si)?;
         if offset == 0 {
             return Some(sec.first);
@@ -92,6 +100,7 @@ impl Visual {
 /// How many cells each column of pairs holds, for a block of `cells` cells in at most `columns` columns, filled down each column in turn. The columns hold the same number of cells
 /// but for the last, which holds what is left; none is empty. **Shape Transform in three columns is the one the images show**: Width, Height and Angle; PinX, PinY, LocPinX
 /// and LocPinY; FlipX, FlipY and ResizeMode.
+pub(crate) fn column_breaks(group: &str, cells: usize, columns: usize) -> Vec<usize> {
     if cells == 0 || columns == 0 {
         return Vec::new();
     }
@@ -110,3 +119,6 @@ impl Visual {
     out
 }
 
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/ui-egui/src/sheet/pairs/visual/tests.rs"]
+mod tests;

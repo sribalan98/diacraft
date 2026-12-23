@@ -1,10 +1,6 @@
-#![allow(clippy::unwrap_used)]
-
 use super::*;
 
-const NO_LABEL: P = (0.0, 0.0);
-
-fn course(points: &[P]) -> Course {
+pub(super) fn course(points: &[P]) -> Course {
     Course::of(points).unwrap()
 }
 
@@ -52,7 +48,6 @@ fn a_slanted_line_gets_a_line_beside_it_on_the_same_side_both_ways() {
 fn a_route_with_one_corner_has_nothing_beside_it() {
     assert_eq!(Course::of(&[(0.0, 0.0), (1.0, 0.0), (1.0, 1.0)]), None);
     assert_eq!(Course::of(&[(0.0, 0.0)]), None);
-}
 }
 
 #[test]

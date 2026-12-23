@@ -4,16 +4,16 @@
 
 use egui::{Context, Id, Key, Modifiers, Pos2, Response, vec2};
 
-use super::geom::P;
 use crate::app::DiacraftApp;
+use crate::edit::geom::P;
 
-/// How far below the last press on the drawing area the keyboard's menu opens with nothing selected, in logical pixels (the census saw 27 at 125 %).
+/// How far below the last press on the drawing area the keyboard's menu opens with nothing selected, in logical pixels (27 at 125 %).
 const BELOW_LAST_PRESS: f32 = 22.0;
 
 /// A menu asked for at a place of its own, by the keyboard or by a click the drawing area's own response does not see: where on the screen it opens, whether it is still to open, and
 /// whether it waits for the next frame.
 #[derive(Clone, Copy, Debug)]
-pub(super) struct KeyMenu {
+pub(in crate::edit) struct KeyMenu {
     at: Pos2,
     fresh: bool,
     after: bool,
@@ -30,7 +30,7 @@ pub(crate) struct MenuAgain {
 
 impl DiacraftApp {
     /// Shift+F10 or the Menu key: asks for the drawing's menu on page `page`. → whether one of the two was pressed.
-    pub(super) fn run_menu_key(&mut self, ctx: &Context, page: u32) -> bool {
+    pub(in crate::edit) fn run_menu_key(&mut self, ctx: &Context, page: u32) -> bool {
         let pressed = ctx.input_mut(|i| i.consume_key(Modifiers::SHIFT, Key::F10) || i.consume_key(Modifiers::NONE, Key::Menu));
         if pressed {
             self.ask_drawing_menu(ctx, page);
@@ -62,7 +62,7 @@ impl DiacraftApp {
 
     /// Asks for the drawing's menu at `at` of the screen, `drawing` being the drawing area's response. A menu that is up is closed by egui on the very click that asks for it again, so
     /// it then opens in the next frame.
-    pub(super) fn ask_menu_at(&mut self, drawing: &Response, at: Pos2) {
+    pub(in crate::edit) fn ask_menu_at(&mut self, drawing: &Response, at: Pos2) {
         let after = egui::Popup::is_id_open(&drawing.ctx, egui::Popup::default_response_id(drawing));
         self.ui.edit.key_menu = Some(KeyMenu { at, fresh: true, after });
         drawing.ctx.request_repaint();
@@ -96,6 +96,9 @@ impl DiacraftApp {
             self.ui.edit.key_menu = None;
             popup
         }
+    }
+}
+
 /// Notes a second right click on `response` while its popup is open, waits one frame, opens the menu again at the new place, and forgets it when it closes.
 pub(crate) fn opened_again<'a>(popup: egui::Popup<'a>, response: &egui::Response, menu: &mut Option<MenuAgain>) -> egui::Popup<'a> {
     if response.secondary_clicked()
@@ -121,9 +124,6 @@ pub(crate) fn opened_again<'a>(popup: egui::Popup<'a>, response: &egui::Response
     } else {
         *menu = None;
         popup
-    }
-}
-
     }
 }
 

@@ -42,6 +42,7 @@ fn the_box_of_the_shapes_holds_their_corners() {
 
 #[test]
 fn the_hook_on_a_page_of_a_hundred_thousand_shapes_reads_each_once_for_one_shape_and_is_one_walk_for_several() {
+    // Counted, not timed (`integration-tests/crates/engine/it/draw/page/page_setup_cost.rs` holds this to seconds). With Auto Size on, finding where one new shape is asks the index of the page, which with no session's index to ask reads
     // each shape once and then those of the chunk the shape is in; several shapes are found in one walk of the page, a visit to each shape. Neither is a walk for each of the shapes
     // asked about or a search from the top of the page.
     let n = 100_000_u32;
@@ -53,8 +54,17 @@ fn the_hook_on_a_page_of_a_hundred_thousand_shapes_reads_each_once_for_one_shape
     }
     let on = CellEdit::Value(Value::from_text("1"));
     doc.write_cell(&SheetRef::Page(1), &CellAddr::direct("DrawingResizeType"), on, WriteOrigin::Drawing).unwrap();
+    crate::tally::draw::reset();
+    crate::tally::draw::reset();
     diacraft_doc::work::reset();
     let grew = fit_page(&mut doc, 1, &[n]).unwrap();
     assert!(!grew, "the new shape is inside the page, so it does not grow");
+    assert_eq!(crate::tally::draw::nodes_walked(), 0, "no walk of the page for one shape");
     let read = diacraft_doc::work::list_reads();
     assert!(read <= u64::from(n) + 256, "each shape once and those of its chunk again: {read} list elements read for {n} shapes");
+    assert_eq!(crate::tally::draw::finds(), 0, "no search from the top of the page for the shape");
+    let grew = fit_page(&mut doc, 1, &[1, n]).unwrap();
+    assert!(!grew);
+    assert_eq!(crate::tally::draw::nodes_walked(), n as usize, "one visit to each shape of the page for two shapes");
+    assert_eq!(crate::tally::draw::finds(), 0, "no search from the top of the page for the shapes");
+}

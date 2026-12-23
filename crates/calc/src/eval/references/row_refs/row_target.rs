@@ -1,3 +1,5 @@
+//! Whose rows a renumbering is about: shape `sheet`, and whether a reference with no qualifier is its (the formula is on its own sheet).
+
 /// Whose rows a renumbering is about: shape `sheet`, and whether a reference with no qualifier is its (the formula is on its own sheet).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RowTarget {

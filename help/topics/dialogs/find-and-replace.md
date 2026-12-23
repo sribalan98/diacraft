@@ -26,13 +26,13 @@ DiaCraft shows the page of the match, selects its shape and moves the view to it
 
 - **Match case** finds only text with the same capitals as you typed.
 - **Find whole words only** skips a match inside a longer word.
-- **Special** puts a code for a character you cannot type in the box into **Find what:**: **Tab character**, **Manual line break**, **Optional hyphen**, or **Any character**, which matches any one character.
+- **Special** puts a code into **Find what:** for a character you cannot type in the box. The codes are **Tab character**, **Manual line break**, **Optional hyphen**, and **Any character**, which matches any one character.
 
 ## Replace {#replace}
 
 The Replace dialog has **Find what:** and **Replace with:**, each with the earlier entries, the scope under **Search**, and the same options. It replaces shape text only.
 
-- **Replace** changes the match the dialog is at, then finds the next one. With no match found yet, it finds one first.
+- **Replace** changes the match the dialog is at, then finds the next one. If the dialog is at no match, it finds one first. That is so after you type other words in **Find what:** too.
 - **Replace All** changes every match in the scope at once, as one step that [Undo](cmd:edit.undo) takes back. The line then says how many matches it replaced, in how many shapes.
 - **Find Next** moves to the next match and changes nothing.
 

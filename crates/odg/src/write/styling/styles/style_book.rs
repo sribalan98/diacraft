@@ -1,3 +1,38 @@
+//! The automatic styles of the part being edited, who names each, and what the save has done to them.
+
+use crate::write::markup::scan::{AutoStyles, Fam, StyleDef};
+
+use super::super::stylemap::Op;
+
+use crate::write::{WriteError, WriteWork, markup};
+
+use crate::limits::Limits;
+
+use crate::read::values::names::Ns;
+
+use crate::write::styling::styles::HeldDia;
+
+use crate::write::styling::styles::KeptRest;
+
+use crate::write::styling::styles::Names;
+
+use crate::write::styling::styles::Written;
+
+use crate::write::styling::styles::split_number;
+
+use crate::write::styling::styles::starved;
+
+use crate::write::elements::shapes::Parents;
+
+use crate::write::paragraphs::runs::Props;
+
+use diacraft_container::Work;
+
+use diacraft_container::xml_scan::{AttrSpan, TagKind, scan_tags, tag_attributes};
+
+use std::collections::{BTreeMap, HashMap, HashSet};
+
+use std::sync::Arc;
 
 /// The most references to automatic styles a pass keeps.
 const MOST_REFERENCES: usize = 8_000_000;
@@ -7,38 +42,62 @@ pub(crate) struct StyleBook {
     pub defs: Vec<StyleDef>,
     pub auto: Option<AutoStyles>,
     /// A style was put in `office:automatic-styles` that the part did not have: its start tag is written, and its end tag is written by `Editor::finish_styles`.
+    pub(super) opened: bool,
+    pub(super) by_name: HashMap<String, Vec<usize>>,
+    /// What named each style in the part as it was, and what names it now (a delete takes references with it, a restyle moves one).
+    pub(super) total: Vec<u32>,
+    pub(super) live: Vec<i64>,
+    /// The references by place: where a delete finds those inside the unit it removes.
+    pub(super) refs: Vec<(usize, u32)>,
+    pub(super) removed: Vec<bool>,
     pub names: Names,
     /// The styles the save made.
     pub written: Vec<Written>,
     /// The automatic graphic styles the model writer wrote under the names the file's shapes held: each name with the text of the style written under it, so that
     /// a second shape that names it and has the same style names the one style, and one whose style differs takes a name of its own.
     pub held_styles: HashMap<String, String>,
-    /// The names the file's shapes gave the paragraph style of their text (`draw:text-style-name`): the style of each is written once, empty, at the end of the part,
-    /// unless the text writer wrote one of that name (`WriteWork::text_names_written`), which says more.
-    pub held_paragraphs: std::collections::BTreeSet<String>,
+    /// The paragraph styles the file's shapes named for their text (`draw:text-style-name`): each is written once, at the end of the part, unless the text writer
+    /// wrote one of that name (`WrittenStyles::texts`), which says more.
+    pub held_paragraphs: HeldParagraphs,
     /// The kept styles of the model's automatic graphic family by name (their place in `OdfDoc::styles`), made when a shape of the file first asks for what its style kept: the attributes of the
     /// graphic properties no cell reads.
     pub remainders: Option<HashMap<String, usize>>,
-    /// The namespaces the root of `content.xml` and the container of its automatic styles bound as read, made with [`StyleBook::remainders`]: where a prefix of what a style
+    /// The namespaces the root of the part and the container of its automatic styles bound as read, made with [`StyleBook::remainders`]: where a prefix of what a style
     /// kept is bound when the style does not declare it.
+    pub remainder_bound: Option<markup::kept::Bindings>,
     /// What each such style kept, made once for a name and shared by every shape that names it.
     pub remainder_cache: HashMap<String, std::sync::Arc<KeptAttrs>>,
     /// The paragraph and text properties elements written for shapes.
     pub said_elements: SaidElements,
     /// The kept styles of the model's automatic paragraph and text families by family (`true` for text) and name (their place in `OdfDoc::styles`), and the namespaces the root of
-    /// `content.xml` bound as read: made when the first such style written under its own name asks for what it kept that no cell reads, charged once.
+    /// the part bound as read: made when the first such style written under its own name asks for what it kept that no cell reads, charged once.
     pub text_remainders: Option<TextRemainders>,
     /// The inputs the automatic graphic style written under each name the file's shapes held was made from (its parent, the attributes its cells write and DiaCraft's own): a shape that names
     /// it with the same inputs names the style made, and no byte is copied for it.
     pub held_inputs: HashMap<String, StyleInputs>,
     /// What the extension attributes of an automatic style carry, decoded when a shape that names it was first edited, by the style's index: the next shape that
     /// names it takes a copy and does not read the file's attributes and decode them again.
+    pub(super) tier2: HashMap<usize, std::sync::Arc<HeldDia>>,
+}
+
+/// The paragraph styles the shapes of a file name for their text, as they are to be written.
+#[derive(Default)]
+pub(crate) struct HeldParagraphs {
+    /// By the name written: the name the file gave the style, what the paragraph rows of the shapes that take it say, and the parents of their links.
+    pub styles: BTreeMap<String, (String, Arc<Props>, Parents)>,
+    /// The name written for a name of the file, what a shape's row says (its key) and the parents of its links.
+    pub names: HashMap<(String, String, Parents), String>,
+}
+
+/// The attributes of the graphic properties of a style that no cell reads (namespace, local name, value), and whether that is all the model's kept style of the name holds.
+/// **The rest of what the style kept is in [`KeptRest`]**: the caller that knows the style's name finds it and hands it to `Editor::new_style_with` with the rest.
 #[derive(Debug, Default)]
 pub(crate) struct KeptAttrs {
     pub attrs: Vec<(Ns, String, String)>,
     pub complete: bool,
     pub rest: KeptRest,
 }
+
 /// What an attribute the cells read is written as for a shape.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum Said {
@@ -60,7 +119,9 @@ pub(crate) type SaidElements = HashMap<(String, bool, Vec<Said>), Arc<str>>;
 /// properties elements as written (shared, so that two alike are told by their addresses).
 pub(crate) type StyleInputs = (Option<String>, Vec<Op>, Vec<(String, String)>, Vec<Arc<str>>);
 
-/// The kept text styles by family (`true` for text) and name, and the namespaces the root of `content.xml` bound as read ([`StyleBook::text_remainders`]).
+/// The kept text styles by family (`true` for text) and name (the place of each among the kept styles, and whether what it took from its parent is lost), and the namespaces the root of the part bound as read ([`StyleBook::text_remainders`]).
+pub(crate) type TextRemainders = (HashMap<(bool, String), (usize, bool)>, Arc<markup::kept::Bindings>);
+
 impl StyleBook {
     /// The book of a part: its styles, the references found in `bytes`, and the names of the automatic styles of the other part.
     pub(crate) fn build(
@@ -96,7 +157,7 @@ impl StyleBook {
             names,
             written: Vec::new(),
             held_styles: HashMap::new(),
-            held_paragraphs: std::collections::BTreeSet::new(),
+            held_paragraphs: HeldParagraphs::default(),
             remainders: None,
             remainder_bound: None,
             remainder_cache: HashMap::new(),
@@ -108,6 +169,7 @@ impl StyleBook {
     }
 
     /// The automatic graphic style called `name`, when there is exactly one style of that name (a name two families share is no style to edit).
+    pub(super) fn graphic(&self, name: &str) -> Option<usize> {
         match self.by_name.get(name).map(Vec::as_slice) {
             Some([only]) if self.defs.get(*only).is_some_and(|d| d.family == Fam::Graphic) => Some(*only),
             _ => None,
@@ -139,6 +201,7 @@ impl StyleBook {
     }
 
     /// Whether `name` is the name of some automatic style, of any family.
+    pub(super) fn is_automatic(&self, name: &str) -> bool {
         self.by_name.contains_key(name)
     }
 
@@ -185,6 +248,11 @@ impl StyleBook {
     }
 }
 
+/// The references to automatic styles in a part: how many names each of `defs`, and where, sorted by place (the offset of the value). A reference is
+/// every attribute whose value is the name of an automatic style, but the `style:name` of its own definition: every attribute of every vocabulary
+/// that could name a style (`draw:style-name`, `draw:text-style-name`, `text:style-name`, `style:parent-style-name`, `presentation:style-name`, ...).
+/// A coincidence of values counts too: a style that a stray value keeps is kept, and a style that a stray value makes look shared is cloned, which
+/// are the safe errors.
 pub(crate) fn count_refs(
     bytes: &[u8],
     defs: &[StyleDef],
@@ -269,3 +337,6 @@ pub(crate) fn count_refs(
     Ok((total, refs, dangling))
 }
 
+#[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/odg/src/write/styling/styles/style_book/tests.rs"]
+mod tests;

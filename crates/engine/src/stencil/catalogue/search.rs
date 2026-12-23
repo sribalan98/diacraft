@@ -1,8 +1,42 @@
+//! Search for shapes: the whole words of a query in the names and search words of the masters of every stencil.
+//! The rules are
+//! in `docs/commands/stencils.md`, "Search for shapes" (to -4).
+//!
+//! A built-in master's words are its name, those of `super::keywords` or of its family's table, its aliases' names and its stencil's subject words
+//! ([`super::subject_words`]); a bundled file's masters have theirs in the stencil index ([`crate::stencil::bundled_rows`]), so no file is read or
+//! asked for. The stencils are read in the order, which decides what is read when the budget runs out, and the answer is put in
+//! the ([`name_key`]). Each master is charged for its text before it is read, within [`MAX_SEARCHED_MASTERS`] and
+//! [`MAX_SEARCHED_BYTES`]; a word of a master is compared with at most [`MAX_QUERY_WORDS`] words of the query, and a master stops being read once it
+//! is decided. A match is held as a reference until the answer is in order, and its entry is made only if it is listed.
+
+mod budget;
+mod collector;
+mod outcome;
+mod query;
+mod query_problem;
+mod source;
+
+pub use budget::MAX_SEARCHED_MASTERS;
+pub use collector::MAX_KEYWORD_BYTES;
+pub use outcome::Outcome;
+pub use query::{MAX_QUERY_WORDS, MAX_WORD_CHARS};
+
+pub(crate) use query::Query;
+pub(crate) use query_problem::QueryProblem;
 
 use diacraft_doc::Master;
 use diacraft_sort::SharedSort as _;
 use serde_json::{Value, json};
 
+use crate::stencil::bundled_rows::{self, Bundled};
+use crate::stencil::opened::{MasterEntry, OpenedStencil, OpenedStencils};
+use crate::stencil::{MasterSpec, StencilSpec, catalogue, master_json_in, stencils_not_in, subject_words};
+
+pub(in crate::stencil) use collector::cut;
+
+use budget::Budget;
+use collector::Collector;
+use source::Source;
 
 /// The longest query, in characters.
 pub const MAX_QUERY_CHARS: usize = 256;
@@ -58,6 +92,7 @@ enum Entry<'a> {
 }
 
 impl Entry<'_> {
+    pub(crate) fn name(&self) -> &str {
         match self {
             Entry::Builtin(_, m) => m.name,
             Entry::File(entry) => &entry.name,
@@ -81,6 +116,7 @@ fn cell_text(sheet: &diacraft_doc::Sheet) -> Option<&str> {
 
 /// The search words of a master of a stencil file: the texts of its `ShapeKeywords` cells (the page sheet's first, then those of its first shapes), each cut to
 /// [`MAX_KEYWORD_BYTES`] when it is read. Nothing is copied: the texts are the model's own.
+pub(in crate::stencil) fn keyword_texts(master: &Master) -> Vec<&str> {
     let mut texts: Vec<&str> = Vec::new();
     texts.extend(cell_text(&master.sheet));
     for shape in master.shapes.iter().take(KEYWORD_SCAN).filter(|s| !s.del).take(KEYWORD_SHAPES) {
@@ -98,6 +134,7 @@ fn name_key(name: &str) -> String {
 fn sources(opened: &OpenedStencils) -> Vec<Source<'_>> {
     let open = opened.open_builtins();
     let mut sources: Vec<Source<'_>> = Vec::with_capacity(open.len() + opened.len() + 8);
+    sources.extend(open.iter().filter_map(|id| crate::stencil::builtin_stencil(id)).map(|s| Source::Builtin(s, true)));
     sources.extend(stencils_not_in(open).map(|s| Source::Builtin(s, false)));
     sources.extend(bundled_rows::rows().iter().filter(|row| opened.bundled_open(row.id).is_none()).map(Source::Closed));
     sources.extend(opened.iter().map(|s| Source::File(s)));
@@ -117,6 +154,7 @@ fn total_masters(sources: &[Source<'_>]) -> usize {
 }
 
 /// Searches every stencil of `opened` (and the built-in ones) for `query`.
+pub(crate) fn search(opened: &OpenedStencils, query: &Query) -> Outcome {
     let sources = sources(opened);
     let total = total_masters(&sources);
     let mut c = Collector { matches: 0, searched: 0, tokens: 0, bytes: 0, keywords_cut: 0, budget: Budget::new() };
@@ -191,6 +229,7 @@ fn search_builtin<'a>(c: &mut Collector, held: &mut Vec<Held<'a>>, spec: &'stati
     let catalogue = catalogue::current();
     let subject = subject_words::of(spec.id);
     // A hidden master (a custom line end) is not looked at: the window leaves it out, as it leaves out a stencil file's.
+    for m in spec.listed().inspect(|_| crate::stencil::work::examined()).filter(|m| !m.is_hidden()) {
         // Its own search words: those of the catalogue and the names an alias keeps for it; a master with no alias makes no list.
         let words = [catalogue.keywords(m.id)];
         let mut names = catalogue.alias_words(spec.id, m.id).peekable();
@@ -257,6 +296,7 @@ fn read_entry<'a, 'k>(
 }
 
 /// The answer of `stencil.search`.
+pub(crate) fn answer(text: &str, query: &Query, outcome: &Outcome) -> Value {
     let results: Vec<Value> =
         outcome.groups.iter().map(|g| json!({ "id": g.id, "name": g.name, "builtin": g.builtin, "open": g.open, "masters": g.masters })).collect();
     let mut v = json!({
@@ -279,3 +319,5 @@ fn read_entry<'a, 'k>(
 }
 
 #[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/stencil/catalogue/search/tests.rs"]
+mod tests;

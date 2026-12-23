@@ -2,10 +2,10 @@ use diacraft_doc::{SectionKey, TextPart};
 use diacraft_engine::Session;
 use serde_json::json;
 
-use crate::{native_common::Dir, run, snapshot};
+use crate::{run, snapshot, support::native_common::Dir};
+
 /// A box on the page: left, bottom, right, top.
 type Box4 = [f64; 4];
-
 
 pub(crate) fn open_graph(source: &str) -> Session {
     let dir = Dir::new();
@@ -21,7 +21,7 @@ fn tiny_node_sizes_stay_positive_in_the_drawing() {
     let s = open_graph(r#"graph { graph [bb="0,0,9,9"]; a [pos="0,0",width="0.000000000001",height="0.000000000001"] }"#);
     let doc = s.document().unwrap();
     for cell in ["Width", "Height", "LocPinX", "LocPinY"] {
-        assert!(crate::edit::num(doc, 1, cell) > 0.0, "{cell}");
+        assert!(crate::draw::shapes::edit::num(doc, 1, cell) > 0.0, "{cell}");
     }
 }
 
@@ -29,7 +29,7 @@ fn tiny_node_sizes_stay_positive_in_the_drawing() {
 fn label_box(doc: &diacraft_doc::Document, id: u32) -> [f64; 4] {
     let block = diacraft_engine::draw::text_block_place(doc, 1, id).unwrap();
     assert!(block.direction.abs() < 1e-6, "the label of {id} stands at {}", block.direction);
-    let half = (crate::edit::num(doc, id, "TxtWidth") / 2.0, 0.1);
+    let half = (crate::draw::shapes::edit::num(doc, id, "TxtWidth") / 2.0, 0.1);
     [block.pin.0 - half.0, block.pin.1 - half.1, block.pin.0 + half.0, block.pin.1 + half.1]
 }
 
@@ -40,7 +40,7 @@ fn parallel_edges_have_separate_paths_and_labels() {
             "digraph {{ rankdir={direction}; splines=ortho; a -> b [label=\"the first\"]; a -> b [label=\"the second\"]; b -> a [label=\"the way back\"] }}"
         ));
         let doc = s.document().unwrap();
-        let routes = [3, 4, 5].map(|id| crate::edit::route(doc, id));
+        let routes = [3, 4, 5].map(|id| crate::draw::shapes::edit::route(doc, id));
         let labels = [3, 4, 5].map(|id| label_box(doc, id));
         for (one, other) in [(0, 1), (0, 2), (1, 2)] {
             assert_ne!(routes[one], routes[other]);
@@ -71,16 +71,16 @@ fn only_edges_between_the_same_two_places_are_drawn_beside_each_other() {
         shape.sheet.cell("ConFixedCode").and_then(|cell| cell.value.as_ref()).and_then(|value| value.number()) == Some(1.0)
     };
     assert_eq!([4, 5, 6, 7, 8, 9].map(held), [false, true, false, false, false, true]);
-    assert!(crate::edit::geometry(doc, 5).iter().any(|row| row.0 == "NURBSTo"), "a curve beside the first");
+    assert!(crate::draw::shapes::edit::geometry(doc, 5).iter().any(|row| row.0 == "NURBSTo"), "a curve beside the first");
 }
 
 #[test]
 fn a_self_loop_leaves_its_node_and_comes_back_from_outside() {
     let s = open_graph("digraph { splines=ortho; a -> a; a -> a }");
     let doc = s.document().unwrap();
-    let [x, y, w, h] = ["PinX", "PinY", "Width", "Height"].map(|cell| crate::edit::num(doc, 1, cell));
+    let [x, y, w, h] = ["PinX", "PinY", "Width", "Height"].map(|cell| crate::draw::shapes::edit::num(doc, 1, cell));
     let farthest = [2, 3].map(|id| {
-        let route = crate::edit::route(doc, id);
+        let route = crate::draw::shapes::edit::route(doc, id);
         assert!(route.len() >= 3, "{route:?}");
         assert!(route.iter().all(|p| (p.0 - x).abs() >= w / 2.0 - 1e-6 || (p.1 - y).abs() >= h / 2.0 - 1e-6), "{route:?}");
         route.iter().map(|p| ((p.0 - x).abs() - w / 2.0).max((p.1 - y).abs() - h / 2.0)).fold(0.0, f64::max)
@@ -94,9 +94,9 @@ fn moving_nodes_keeps_loops_outside_and_parallel_edges_apart() {
     for (id, dy) in [(2, -0.5), (1, 0.25)] {
         run(&mut s, "shape.move", json!({"page": 1, "ids": [id], "dx": 0.0, "dy": dy}));
         let doc = s.document().unwrap();
-        let (straight, beside) = (crate::edit::route(doc, 3), crate::edit::route(doc, 4));
+        let (straight, beside) = (crate::draw::shapes::edit::route(doc, 3), crate::draw::shapes::edit::route(doc, 4));
         assert!(beside.iter().any(|point| (point.0 - straight[0].0).abs() > 0.1), "{beside:?}");
-        let round = crate::edit::route(doc, 5);
+        let round = crate::draw::shapes::edit::route(doc, 5);
         let (start, end) = (round.first().unwrap(), round.last().unwrap());
         assert!(round.iter().any(|p| p.0 > start.0 + 0.1 && p.1 > end.1 + 0.1), "{round:?}");
         for connector in 3..=5 {
@@ -161,13 +161,13 @@ fn an_authored_dot_path_stays_visibly_glued_when_its_target_moves() {
         run(&mut s, "file.open", json!({"path":file}));
         run(&mut s, "shape.move", json!({"page": 1, "ids": [2], "dx": 0.75, "dy": 0.25}));
         let doc = s.document().unwrap();
-        let last = *crate::edit::route(doc, 3).last().unwrap();
-        let glued = (crate::edit::num(doc, 3, "EndX"), crate::edit::num(doc, 3, "EndY"));
+        let last = *crate::draw::shapes::edit::route(doc, 3).last().unwrap();
+        let glued = (crate::draw::shapes::edit::num(doc, 3, "EndX"), crate::draw::shapes::edit::num(doc, 3, "EndY"));
         // The target's box after the move: 1 by 0.5 inches round the place the file gives it, with the graph's margin of 4 points.
         let (across, up) = (glued.0 - (148.0 / 72.0 + 0.75), glued.1 - (112.0 / 72.0 + 0.25));
         assert!(across.abs() < 0.5 + 1e-6 && up.abs() < 0.25 + 1e-6, "the end at {glued:?} went with the target");
         assert!((last.0 - glued.0).abs() < 1e-6 && (last.1 - glued.1).abs() < 1e-6, "drawn end {last:?} is not glued at {glued:?}");
-        assert!(crate::edit::geometry(doc, 3).iter().any(|row| row.0 == "NURBSTo"), "the authored curve remains");
+        assert!(crate::draw::shapes::edit::geometry(doc, 3).iter().any(|row| row.0 == "NURBSTo"), "the authored curve remains");
     }
 }
 
@@ -205,7 +205,7 @@ fn dot_open_lays_out_an_unplaced_undirected_graph_without_arrowheads() {
 #[test]
 fn a_dot_extension_does_not_hide_a_drawing_package() {
     let dir = Dir::new();
-    let bytes = crate::native_common::vsdx_drawing();
+    let bytes = crate::support::native_common::vsdx_drawing();
     let file = dir.write("plan.GV", &bytes);
     let mut s = Session::isolated();
     let opened = run(&mut s, "file.open", json!({"path":file}));
@@ -251,7 +251,7 @@ fn round(points: &[(f64, f64)], by: f64) -> Box4 {
 /// The width of the text block of an edge called `label`, with its margins: up and down a page an edge is shorter than such a text, which sets the width then.
 fn text_width(label: &str) -> f64 {
     let s = open_graph(&format!("digraph {{ a -> b [label=\"{label}\"] }}"));
-    let [text, length] = ["TxtWidth", "Width"].map(|cell| crate::edit::num(s.document().unwrap(), 3, cell));
+    let [text, length] = ["TxtWidth", "Width"].map(|cell| crate::draw::shapes::edit::num(s.document().unwrap(), 3, cell));
     assert!(text > length, "{label} is wider than its edge is long");
     text
 }
@@ -259,11 +259,11 @@ fn text_width(label: &str) -> f64 {
 /// The arrowheads of connector `id`, each with the usual length of a graph's, 10 points, and no wider.
 fn line_ends(doc: &diacraft_doc::Document, id: u32) -> Vec<Box4> {
     const LONG: f64 = 10.0 / 72.0;
-    let route = crate::edit::route(doc, id);
+    let route = crate::draw::shapes::edit::route(doc, id);
     let (&[first, second, ..], &[.., before, last]) = (&route[..], &route[..]) else { panic!("{route:?}") };
     [("BeginArrow", first, second), ("EndArrow", last, before)]
         .into_iter()
-        .filter(|(cell, ..)| crate::edit::num(doc, id, cell) != 0.0)
+        .filter(|(cell, ..)| crate::draw::shapes::edit::num(doc, id, cell) != 0.0)
         .map(|(_, tip, inner)| {
             let (dx, dy) = (inner.0 - tip.0, inner.1 - tip.1);
             let long = dx.hypot(dy);
@@ -275,12 +275,13 @@ fn line_ends(doc: &diacraft_doc::Document, id: u32) -> Vec<Box4> {
 
 /// Opens the graph of three nodes in a row with `edges` between the first two, a tail, a head and a label each, and holds every label clear of the nodes, the line ends, the other labels and
 /// the lines of the other edges.
+#[expect(clippy::cast_precision_loss, reason = "a test label's lines are a small count, exact in f64")]
 fn hold_the_labels_clear(direction: &str, edges: &[(&str, &str, &str)]) {
     let body: String = edges.iter().map(|(tail, head, label)| format!("{tail} -> {head} [label=\"{label}\"]; ")).collect();
     let s = open_graph(&format!("digraph {{ rankdir={direction}; splines=ortho; a; b; c; {body} b -> c }}"));
     let doc = s.document().unwrap();
     let nodes = [1, 2, 3].map(|id| {
-        let [x, y, w, h] = ["PinX", "PinY", "Width", "Height"].map(|cell| crate::edit::num(doc, id, cell));
+        let [x, y, w, h] = ["PinX", "PinY", "Width", "Height"].map(|cell| crate::draw::shapes::edit::num(doc, id, cell));
         round(&[(x - w / 2.0, y - h / 2.0), (x + w / 2.0, y + h / 2.0)], 0.0)
     });
     let named: Vec<(u32, Box4)> = (4..)
@@ -303,7 +304,7 @@ fn hold_the_labels_clear(direction: &str, edges: &[(&str, &str, &str)]) {
             }
             if other != id {
                 assert!(clear(*label, *beside), "{direction}: the labels of {id} and {other} meet");
-                for leg in crate::edit::route(doc, *other).windows(2) {
+                for leg in crate::draw::shapes::edit::route(doc, *other).windows(2) {
                     assert!(clear(*label, round(leg, 0.0)), "{direction}: the label of {id} at {label:?} is crossed by {other} at {leg:?}");
                 }
             }
@@ -369,7 +370,9 @@ fn a_label_no_page_has_room_for_leaves_the_space_to_the_file() {
         let mut s = Session::isolated();
         let told = run(&mut s, "file.open", json!({"path": file}))["imported"]["notes"].clone();
         let doc = s.document().unwrap();
-        let apart = crate::edit::num(doc, 2, "PinX") - crate::edit::num(doc, 1, "PinX") - crate::edit::num(doc, 1, "Width");
+        let apart = crate::draw::shapes::edit::num(doc, 2, "PinX")
+            - crate::draw::shapes::edit::num(doc, 1, "PinX")
+            - crate::draw::shapes::edit::num(doc, 1, "Width");
         (diacraft_engine::draw::relayout::current(doc, 1).unwrap().avenue.0, apart, page_number(doc, "PageWidth"), told)
     };
     // Every label fits a page, and thirty of them in a row do not.

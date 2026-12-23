@@ -1,3 +1,10 @@
+//! A master's outline for its tile: points in a box `aspect.0` by `aspect.1` with the longer side 1 (y up), the closed paths with the triangles that fill them, and the open ones.
+
+use std::sync::Arc;
+
+use crate::edit::geom::P;
+use crate::window::icons::Base;
+
 /// A master's outline for its tile: points in a box `aspect.0` by `aspect.1` with the longer side 1 (y up), the closed paths with the
 /// triangles that fill them, and the open ones.
 #[derive(Debug, PartialEq)]
@@ -41,3 +48,6 @@ impl Figure {
     }
 }
 
+#[cfg(test)]
+#[path = "../../../../unit-tests/crates/ui-egui/src/stencils/figure/tests.rs"]
+mod tests;

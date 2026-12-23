@@ -1,5 +1,5 @@
-//! The first batch's Comm-link as it was before a change gave `network.comm-link` its spec's length, frame and Shape Data: a fixed one-dimensional zigzag of five legs, 1.5 inches long and
-//! 0.2 inch across its line (a copy of `network.rs` at commit d1369ceb9 under an id of its own), for the tests of the `.odg` writer whose subject is a polyline figure.
+//! The first batch's Comm-link as it was before the spec gave `network.comm-link` its length, frame and Shape Data: a fixed one-dimensional zigzag of five legs, 1.5 inches long and
+//! 0.2 inch across its line (a copy of `network.rs` under an id of its own), for the tests of the `.odg` writer whose subject is a polyline figure.
 
 use super::SERIES;
 use crate::stencil::dress::More;

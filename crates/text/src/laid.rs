@@ -1,14 +1,12 @@
 //! What a layout gives back: lines of positioned glyphs, and what a renderer needs to draw them.
 //!
-//! **The frame.** Every number is in the block's own frame: paper inches, the origin at the
-//! block's lower left, `x` along its width and `y` up its height. That is the frame maps to the shape's, so a renderer
-//! applies that map to these points as they are and never flips text for a flipped shape. Glyph outlines are in font
-//! units with `y` up too, so a glyph is drawn by scaling its outline by [`GlyphRun::size`] over the face's units per em
-//! (`x` also by [`GlyphRun::x_scale`]) and moving its origin to the glyph's point, with no flip of its own.
-//!
-//! **What a renderer does for a made-up weight or slant**: a run with `embolden` above 0 strokes each glyph's outline with
-//! that width, in inches, with round joins, as well as filling it; a run with `slant` above 0 shears each glyph about its origin
-//! so a point `y` above the baseline moves right by `slant * y`.
+//! **The frame.** Every number is in the block's own frame: paper inches, the origin at the block's
+//! lower left, `x` along its width and `y` up its height. Maps that frame to the shape's, so a renderer applies that map to these
+//! points as they are and never flips text for a flipped shape. Glyph outlines are in font units with `y` up too, so a glyph is
+//! drawn by scaling its outline by [`GlyphRun::size`] over the face's units per em (`x` also by [`GlyphRun::x_scale`]) and moving its origin
+//! to the glyph's point, with no flip of its own. **A made-up weight or slant**: a run with `embolden` above 0 strokes each glyph's
+//! outline with that width, in inches, with round joins, as well as filling it; a run with `slant` above 0 shears each glyph about its
+//! origin so a point `y` above the baseline moves right by `slant * y`.
 
 use diacraft_fonts::Face;
 use kurbo::{Rect, Size};
@@ -178,6 +176,8 @@ pub struct Laid {
     pub overflow: bool,
     pub background: Option<Background>,
     pub notes: Vec<Note>,
+}
+
 impl Decoration {
     /// The rectangle the line fills, in the block's frame.
     pub fn rect(&self) -> Rect {
@@ -187,6 +187,4 @@ impl Decoration {
             Rect::new(self.x0, self.top - self.thickness, self.x1, self.top)
         }
     }
-}
-
 }

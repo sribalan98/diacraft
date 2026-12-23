@@ -1,18 +1,13 @@
-//! The one builder of the eleven families (ours): what a master holds besides the generic build, from its facts ([`Org`]) and its family's look ([`super::look`]).
-//!
-//! * **A position** ([`position_sheet`], which `orgchart::decorate` calls, and [`finish`]) is a **group** (the position group contract): the group holds
-//!   the marker `User.DiaCraftOrgPosition`, the five Shape Data fields of M10, the menu of M11 with its flyouts, the connection points of M7 and its own words, the title as a
-//!   field of that data (`Prop.Title`; Spacious adds the department), with the text size, alignment, margins and block of M6, the block widened while the picture is hidden
-//!   (`IF` formulas on the flag `User.DiaCraftOrgPictureHidden`, which the master holds at 1, as Delete Picture leaves it); its own cells `DisplayMode` 1, `SelectMode` 1 (the census: a first click
-//!   selects the position, a second the member), `LockGroup` 1, `LockCalcWH` 1 (ours: the card is no box of its members) and `IsTextEditTarget` 1; and its card. **The name** is the `name` member's own text, the field
-//!   `Sheet.5!Prop.Name`, and the `name` member is held by the band, a member that is a group drawing its own figure
-//!   (revised 2026-11-30; the nine families other than Outline provisional). Each member, at every depth, holds its part (`User.DiaCraftOrgPart`), takes the band's or the frame's
-//!   `Protection` cells and is posed by formulas of the group's size; the `name` member inside the band holds `LockMoveX`, `LockMoveY` and `LockRotate`
-//!   and no `LockTextEdit` (the owner's ruling on Q48 (a) of 2026-12-07 unlocks it for typing where the reference types it). The Staff keeps its one line, the name, on the group. **Compact** holds its words on its
-//!   `title` and `name` members, the group's own text hidden and `IsTextEditTarget` 0, and no data or menu.
-//! * **The team frame, Multiple shapes and Three positions**: one shape each, drawn by the family; the frame shows its title and holds the hidden Theme row.
-//! * **A title**: a group of two members, the rule and the words (an `.odg` save takes words on a member: the group's `IsTextEditTarget` is 0).
-//! * **A reporting line**: DiaCraft's right-angle connector in the family's line ink.
+//! The one builder of the eleven families: what a master holds besides the generic
+//! build, from its facts ([`Org`]) and its family's look ([`super::look`]). A position ([`position_sheet`], which `orgchart::decorate` calls, and
+//! [`finish`]) is a group built to the position group contract (in `docs/commands/diagrams.md`). The group holds the
+//! marker `User.DiaCraftOrgPosition`, M10's five fields, M11's menu, M7's points, its words in M6's text block, `User.DiaCraftOrgPictureHidden` at 1,
+//! `DisplayMode` 1, `SelectMode` 1, `LockGroup` 1, `LockCalcWH` 1, `IsTextEditTarget` 1 and its card. The name is the field
+//! `Sheet.5!Prop.Name` of the `name` member, which the band holds; each member holds its part (`User.DiaCraftOrgPart`), the band's or the frame's
+//! `Protection` cells and formulas of the group's size, and the `name` member `LockMoveX`, `LockMoveY` and `LockRotate`, with no
+//! `LockTextEdit`. Compact holds its words on its `title` and `name` members and no data or menu. The team frame, Multiple shapes
+//! and Three positions are one shape each, a title a group of the rule and the words, and a reporting line DiaCraft's right-angle connector in the
+//! family's line ink.
 
 use std::sync::Arc;
 
@@ -36,10 +31,10 @@ const GROUP: &str = "Sheet.5!";
 /// The height of the Raised family's highlight strip, a share of the group's.
 const STRIP: f64 = 0.08;
 
+/// The locks of the band and of every direct member but the picture member (for the other nine families DiaCraft's reading). The cells only: what DiaCraft enforces of
 /// them is the owner's table.
 const MEMBER_LOCKS: [&str; 7] = ["LockWidth", "LockHeight", "LockAspect", "LockMoveX", "LockMoveY", "LockRotate", "LockDelete"];
 
-/// The picture member (revised 2026-11-30): it draws no frame (its `Geometry` hidden in every state), its picture box is its own box, and while
 /// A formula of a length, which the build works out.
 fn formula(text: &str) -> Cell {
     Cell::with_formula(text, None).with_unit("IN")
@@ -252,7 +247,7 @@ fn character_section(org: &Org, inks: (Rgb, Rgb)) -> Section {
 /// What a position's master holds on its group besides its figure (`orgchart::decorate`): its Shape Data, its fields and their formats, its marker, and its words.
 pub(in crate::stencil) fn position_sheet(spec: &MasterSpec, org: &Org, sheet: &mut Sheet) -> Text {
     let design = look::position(org.look, org.kind, (spec.width, spec.height));
-    // Owner 2026-11-25: a position is a shape people join, so a route goes round one dropped on it.
+    // A position is a shape people join, so a route goes round one dropped on it.
     put(&mut sheet.cells, "ObjType", plain(1.0));
     if org.look == Look::Compact {
         // The group's own word is hidden; the lines are the members'.
@@ -266,7 +261,7 @@ pub(in crate::stencil) fn position_sheet(spec: &MasterSpec, org: &Org, sheet: &m
     let mut user = marker_section(org.kind.word().unwrap_or("Position"));
     if org.look != Look::Compact {
         // The flag Hide Picture writes, which the group's text block, the `name` member's and the frame read. The master holds it at 1, as Delete Picture leaves it: a
-        // card with no picture gives its words the card, centred (the owner's ruling of 2026-12-08, against the reference's "No picture" layout, which keeps the words beside the empty
+        // card with no picture gives its words the card, centred (DiaCraft's choice, against the reference's "No picture" layout, which keeps the words beside the empty
         // place of a picture); Insert Picture writes 0 first, and the words move beside the picture.
         user.append_row(named(HIDDEN_ROW, vec![("Value", plain(1.0))]));
     }
@@ -351,7 +346,7 @@ fn position_member(id: u32, member: &Member, org: &Org, first: bool) -> Shape {
         locks(&mut sheet, &["LockTextEdit", "LockFromGroupFormat"]);
     } else {
         // The band cannot be resized, moved, rotated or deleted on its own and keeps its proportions; the other families' direct members take the band's locks
-        // (provisional). Stack's first member, M4's member 1 (the box), also holds `LockTextEdit` 1.
+        // (DiaCraft's reading). Stack's first member, M4's member 1 (the box), also holds `LockTextEdit` 1.
         locks(&mut sheet, &MEMBER_LOCKS);
         if org.look == Look::Stack && first {
             locks(&mut sheet, &["LockTextEdit"]);
@@ -429,15 +424,15 @@ fn position(spec: &MasterSpec, org: &Org, shape: &mut Shape) {
     *shape = Shape { kind: ShapeType::Group, children: ShapeList::from_vec(members), ..shape.clone() };
 }
 
-/// `LockMoveX`, `LockMoveY` and `LockRotate` 1 on the `name` member inside the band. The name holds no `LockTextEdit`: the owner's ruling on Q48 (a) of 2026-12-07
+/// `LockMoveX`, `LockMoveY` and `LockRotate` 1 on the `name` member inside the band. The name holds no `LockTextEdit`, which
 /// unlocks it for typing where the reference types it. The cells only; what a move or a text edit does with them is the engine's.
 fn inner_band_locks(sheet: &mut Sheet) {
     locks(sheet, &["LockMoveX", "LockMoveY", "LockRotate"]);
 }
 
-/// The locks of the band and of every direct member but the picture member (the other nine families provisional). The cells only: what DiaCraft enforces of
+/// The picture member: it draws no frame (its `Geometry` hidden in every state), its picture box is its own box, and while
 /// the group's flag `User.DiaCraftOrgPictureHidden` is 1 (Hide and Delete) it is 0 by 0. `keep_pin` is Round, whose member stays where it stands (its `PinX`, `PinY` and `LocPinY`
-/// kept); the other nine move to `PinX` 0 and `PinY` half the card's height (the eight provisional). Back at its place when the flag is 0.
+/// kept); the other nine move to `PinX` 0 and `PinY` half the card's height (for the eight, DiaCraft's reading). Back at its place when the flag is 0.
 fn picture_member(sheet: &mut Sheet, member: &Member, keep_pin: bool) {
     for held in sheet.sections.iter_mut().filter(|s| s.name.as_str() == "Geometry") {
         put(&mut Arc::make_mut(held).cells, "NoShow", plain(1.0));
@@ -503,7 +498,7 @@ fn beside_block(block: &Block, beside: (Option<X>, Option<X>), of: &str) -> [Str
 }
 
 /// The words of a position's group or of its `name` member: the block beside a shown picture ([`beside_block`]), widened to the family's span while the card
-/// shows none ([`hide_rule`]), and **centred while widened** (the owner's ruling of 2026-12-08: a card with no picture centres its words, against the reference's "No picture" layout),
+/// shows none ([`hide_rule`]), and **centred while widened** (DiaCraft's choice: a card with no picture centres its words, against the reference's "No picture" layout),
 /// M6's alignment beside a picture. On the group of a position with a `name` member, the title's block stands on the name's line, two lines high, its words at its foot, so a title of two
 /// lines grows upward and never over the name. `of` is `""` on the group and `Sheet.5!` on the `name` member.
 fn position_words(org: &Org, place: &Place, sheet: &mut Sheet, of: &str) {
@@ -557,7 +552,7 @@ fn rule_across(band: &mut Shape, member: &Member, across: (f64, f64)) -> String 
     either(wide(across.0), x0)
 }
 
-/// Makes the band member a group that draws its own figure behind the `name` member it holds (revised 2026-11-30: Belt's Sheet.2): `DisplayMode` 1, a first click on
+/// Makes the band member a group that draws its own figure behind the `name` member it holds (Belt's Sheet.2): `DisplayMode` 1, a first click on
 /// it then a second on its member (`SelectMode` 1), and no words of its own (`IsTextEditTarget` 0, the name being its member's).
 fn band_group(band: &mut Shape, name: Shape) {
     let sheet = Arc::make_mut(&mut band.sheet);
@@ -569,7 +564,7 @@ fn band_group(band: &mut Shape, name: Shape) {
 
 /// The `name` member `id`, held by the band whose lower left corner in the group is `band`: words only, across the card's whole width and one line high,
 /// on the name's line under the title's block ([`Place::name`]), posed by the group's size less the band's place in the group; its text the field
-/// `Sheet.5!Prop.Name` in bold in the family's first ink; its text block the group's in width, widened by the same Hide rule (provisional). Its formulas name the group's
+/// `Sheet.5!Prop.Name` in bold in the family's first ink; its text block the group's in width, widened by the same Hide rule (DiaCraft's reading). Its formulas name the group's
 /// sheet only: a reference to the band's would make every recalculation map each instance's members.
 fn name_member(id: u32, band: &(String, String), org: &Org, place: &Place, ink: Rgb) -> Shape {
     let mut sheet = Sheet { links: Links { line: Some(0), fill: Some(0), text: Some(0) }, ..Sheet::default() };
@@ -738,7 +733,7 @@ fn box_steps() -> Vec<Step> {
     ]
 }
 
-/// A title: a group of the rule and the words, the words on the last member (the brief's trap for an `.odg` save).
+/// A title: a group of the rule and the words, the words on the last member (an `.odg` save takes no words elsewhere).
 fn title(org: &Org, shape: &mut Shape) {
     let mut fields = Section::new("Field", None);
     let mut parts = vec![TextPart::Chars(Arc::from("Company Name\n"))];

@@ -11,7 +11,7 @@ description: diacraft-cli converts and exports drawings and runs DiaCraft's comm
 
 - **Windows:** the installer puts `diacraft-cli` on your PATH. In the zip it is `diacraft-cli.exe`, beside `diacraft.exe`.
 - **Linux:** the `.deb` and `.rpm` packages install it for every user. In the tarball it is beside `diacraft`, and the AppImage runs it with `--cli`.
-- **A Mac:** it is in the download beside the app. Copy it to `/usr/local/bin` to run it from any terminal.
+- **A Mac:** it is in the download beside the app. Copy it to `/usr/local/bin` to run it from any terminal. It finds the stencils and dictionaries in DiaCraft.app beside itself, in `/Applications` or in `~/Applications`. With the app in another folder, set `DIACRAFT_STENCILS_DIR` and `DIACRAFT_LANGUAGE_PACKS_DIR` to the folders `stencils` and `language-packs` in its `Contents/Resources`.
 
 The browser version has no command line.
 

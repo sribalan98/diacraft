@@ -1,3 +1,12 @@
+//! What a read of an `.odg` drawing says its model holds is at least what the model keeps, **counted**, for each kind of thing a drawing can repeat.
+//! The figure is [`diacraft_odg::ReadCost::model_bytes`]: the items the read charged (`ReadWork::items`) at the bytes an item stands for
+//! (`index::ITEM_BYTES`), and the pictures' bytes. It is the engine's hold of an open drawing in the process's ledger (`OpenFile::with_model_bytes`)
+//! and, twice over, the `.odg` save's memory gate (`ReadCost::save_bytes`: the caller's model and the model of the file read again), so a figure
+//! under what the model keeps lets the engine hold more than it says and a save start that the process cannot finish.
+//!
+//! Here **the binary's allocator counts** (`GLOBAL` in `main.rs`): a child reads a drawing of `n` units of a kind and the same drawing with none
+//! ([`count_read`]); [`need`] is the law the difference of the two is held to, and the whole of each drawing too. The kinds and their counts are
+//! [`drawing_of`]'s.
 
 #![cfg(target_os = "linux")]
 
@@ -6,6 +15,7 @@ use std::process::Command;
 use diacraft_odg::{Limits, ReadReport, read_partial};
 use stats_alloc::Region;
 
+use crate::support::drawing::Drawing;
 
 macro_rules! kinds {
     ($($test:ident: $kind:literal, $count:expr;)*) => {
@@ -37,7 +47,7 @@ kinds! {
     a_glued_connector_is_charged_what_it_keeps: "connector_glued", 16_385;
     a_group_of_two_rectangles_is_charged_what_it_keeps: "group", 16_385;
     a_turned_rectangle_is_charged_what_it_keeps: "turned", 16_385;
-    a_kept_hyperlink_wrapper_is_charged_what_it_keeps: "link", 16_385;
+    a_rectangle_in_a_hyperlink_is_charged_what_it_keeps: "link", 16_385;
     a_kept_measure_is_charged_what_it_keeps: "measure", 16_385;
     a_kept_attribute_of_a_shape_is_charged_what_it_keeps: "foreign_attr", 16_385;
     a_kept_child_of_a_shape_is_charged_what_it_keeps: "foreign_child", 16_385;
@@ -64,10 +74,12 @@ kinds! {
     a_long_paragraph_is_charged_what_it_keeps: "text_long", 257;
     a_long_kept_text_is_charged_what_it_keeps: "kept_long", 17;
 }
+
 /// The kind and the count a child reads, as `kind:n`.
 const KIND: &str = "DIACRAFT_ODG_COUNTED_KIND";
 
 /// The most the system's allocator (glibc's) adds to an allocation, in bytes: a request of `n` bytes is a chunk of `n` and 8, rounded up to 16 and never under 32,
+/// so at most 24 bytes more for a request of 8 bytes or more. A large allocation is mapped on its own and rounded up to a page, at most
 /// 4 KiB once, which the thousands of units it holds cover.
 const BLOCK_BYTES: u64 = 24;
 
@@ -95,6 +107,9 @@ impl Counted {
 
 /// **The law**: what the allocators give a model that keeps `kept` bytes in `blocks` allocations: its bytes, an eighth of them and, for each allocation, the most
 /// glibc adds to one.
+/// The difference of the two drawings, so that what both hold (the document, the page, the default styles) is not in it. Counted, a connector needs
+/// 57.4 bytes an item, a common style 56.6 and an element kept with the one in it 63.6; the growth of the process's resident size (40 to 54 bytes an item)
+/// misses a vector's room that nothing has touched.
 fn need(kept: u64, blocks: u64) -> u64 {
     kept.saturating_add(kept / CLASS_SHARE).saturating_add(blocks.saturating_mul(BLOCK_BYTES))
 }
@@ -148,25 +163,148 @@ fn text_box(auto: &str, inner: &str) -> Drawing {
 fn meta_of(fields: &str) -> String {
     format!(
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<office:document-meta {} office:version=\"1.3\"><office:meta><meta:generator>TestWriter/1</meta:generator>{fields}</office:meta></office:document-meta>",
+        crate::support::drawing::NS
     )
 }
 
 /// The drawing of `n` units of `kind`. A kind and its count of nothing is the drawing the units are measured against.
+/// Each count is one more than a power of two: a vector that grows by doubling then has room for twice what it holds, the most a read leaves it. The
+/// count is 16,385 where the model's caps allow it, and under them where they do not (1,000 pages) or where a unit is a part of the package (2,049
+/// pictures, 2,049 entries, 513 objects). Each unit is its own (a size, a name or a value of its own), so that nothing is shared that a drawing of
+/// many different things would not share. The kinds are the shapes, texts, styles and definitions a LibreOffice drawing holds, the constructs of
+/// `model_measure.rs`' cases, and what the reader keeps without modelling it.
 fn drawing_of(kind: &str, n: usize) -> Drawing {
     match kind {
+        "rect" => rect(n),
+        "rect_text" => rect_text(n),
+        "ellipse" => ellipse(n),
+        "circle" => circle(n),
+        "line" => line(n),
+        "polygon" => polygon(n),
+        "polyline" => polyline(n),
+        "path" => path(n),
+        "custom_shape" => custom_shape(n),
+        "custom_equations" => custom_equations(n),
+        "glue_point" => glue_point(n),
+        "text_box" => text_box_drawing(n),
+        "picture" => picture(n),
+        "object" => object(n),
+        "connector" => connector(n),
+        "connector_glued" => connector_glued(n),
+        "group" => group(n),
+        "turned" => turned(n),
+        "link" => link(n),
+        "measure" => measure_drawing(n),
+        "foreign_attr" => foreign_attr(n),
+        "foreign_child" => foreign_child(n),
+        "paragraph" => paragraph(n),
+        "span" => span(n),
+        "list" => list(n),
+        "paragraph_style" => paragraph_style(n),
+        "style_common" => style_common(n),
+        "style_auto" => style_auto(n),
+        "shadow" => shadow(n),
+        "gradient" => gradient(n),
+        "hatch" => hatch(n),
+        "dash" => dash(n),
+        "marker" => marker(n),
+        "page" => page(n),
+        "page_empty" => page_empty(n),
+        "master_page" => master_page(n),
+        "layer" => layer(n),
+        "font_face" => font_face(n),
+        "package_entry" => package_entry(n),
+        "formula_long" => formula_long(n),
+        "formula_nodes" => formula_nodes(n),
+        "text_long" => text_long(n),
+        "kept_long" => kept_long(n),
+        "user_defined" => user_defined(n),
+        other => panic!("no kind {other}"),
+    }
+}
+
+// Shapes, each of its own size.
+fn rect(n: usize) -> Drawing {
+    page_of(&many(n, |k| format!("<draw:rect {}/>", size(k))))
+}
+
+fn rect_text(n: usize) -> Drawing {
+    page_of(&many(n, |k| format!("<draw:rect {}><text:p>Text {k}</text:p></draw:rect>", size(k))))
+}
+
+fn ellipse(n: usize) -> Drawing {
+    page_of(&many(n, |k| format!("<draw:ellipse {}/>", size(k))))
+}
+
+fn circle(n: usize) -> Drawing {
+    page_of(&many(n, |k| format!("<draw:circle {}/>", size(k))))
+}
+
+fn line(n: usize) -> Drawing {
+    page_of(&many(n, |k| format!("<draw:line {}/>", ends(k))))
+}
+
+fn polygon(n: usize) -> Drawing {
+    page_of(&many(n, |k| {
+        format!(r#"<draw:polygon {} svg:viewBox="0 0 1000 1000" draw:points="0,0 {},10 20,20 30,{}"/>"#, size(k), k % 1000, k % 999)
+    }))
+}
+
+fn polyline(n: usize) -> Drawing {
+    page_of(&many(n, |k| {
+        format!(r#"<draw:polyline {} svg:viewBox="0 0 1000 1000" draw:points="0,0 {},10 20,20 30,{}"/>"#, size(k), k % 1000, k % 999)
+    }))
+}
+
+fn path(n: usize) -> Drawing {
+    page_of(&many(n, |k| {
+        format!(r#"<draw:path {} svg:viewBox="0 0 1000 1000" svg:d="M0 0 L{} 10 C10 20 30 40 {} 60 Z"/>"#, size(k), k % 1000, k % 999)
+    }))
+}
+
+fn custom_shape(n: usize) -> Drawing {
+    page_of(&many(n, |k| {
         format!(
             r#"<draw:custom-shape {}><draw:enhanced-geometry svg:viewBox="0 0 21600 21600" draw:type="rectangle" draw:enhanced-path="M 0 0 L 21600 0 21600 21600 0 21600 Z N"/></draw:custom-shape>"#,
             size(k)
         )
+    }))
+}
+
+// A custom shape whose path reads two equations of its own: the equations, compiled, and the rows of the path.
+fn custom_equations(n: usize) -> Drawing {
+    page_of(&many(n, |k| {
         format!(
             r#"<draw:custom-shape {}><draw:enhanced-geometry svg:viewBox="0 0 21600 21600" draw:enhanced-path="M ?f0 0 L 21600 ?f1 0 21600 Z N"><draw:equation draw:name="f0" draw:formula="{} * 2"/><draw:equation draw:name="f1" draw:formula="?f0 + 100"/></draw:enhanced-geometry></draw:custom-shape>"#,
             size(k),
             k % 10_000
         )
+    }))
+}
+
+// A rectangle with a glue point of its own: a row of its `Connection` section.
+fn glue_point(n: usize) -> Drawing {
+    page_of(&many(n, |k| {
+        format!(r#"<draw:rect {}><draw:glue-point draw:id="4" svg:x="0cm" svg:y="0.5cm" draw:escape-direction="horizontal"/></draw:rect>"#, size(k))
+    }))
+}
+
+fn text_box_drawing(n: usize) -> Drawing {
+    page_of(&many(n, |k| format!("<draw:frame {}><draw:text-box><text:p>Hello {k}</text:p></draw:text-box></draw:frame>", size(k))))
+}
+
+fn picture(n: usize) -> Drawing {
     let mut d = page_of(&many(n, |k| format!(r#"<draw:frame {}><draw:image xlink:href="Pictures/p{k}.png"/></draw:frame>"#, size(k))));
     d.files.extend((0..n).map(|k| (format!("Pictures/p{k}.png"), png(k))));
     d
 }
+
+fn object(n: usize) -> Drawing {
+    let mut d = page_of(&many(n, |k| {
+        format!(
+            r#"<draw:frame {}><draw:object xlink:href="./Object {k}"/><draw:image xlink:href="./ObjectReplacements/Object {k}"/></draw:frame>"#,
+            size(k)
+        )
     }));
     for k in 0..n {
         d.files.push((format!("Object {k}/content.xml"), format!("<office:document-content k=\"{k}\"/>").into_bytes()));
@@ -174,33 +312,151 @@ fn drawing_of(kind: &str, n: usize) -> Drawing {
     }
     d
 }
+
+fn connector(n: usize) -> Drawing {
+    page_of(&many(n, |k| format!(r#"<draw:connector draw:type="standard" {}/>"#, ends(k))))
+}
+
+// Connectors glued at both ends to two shapes the drawing of none holds too.
+fn connector_glued(n: usize) -> Drawing {
     let shapes = format!(r#"<draw:rect draw:id="a" {}/><draw:rect draw:id="b" {}/>"#, size(500), size(501));
     page_of(&format!(
         "{shapes}{}",
+        many(n, |k| format!(
+            r#"<draw:connector draw:type="standard" {} draw:start-shape="a" draw:start-glue-point="1" draw:end-shape="b" draw:end-glue-point="3"/>"#,
+            ends(k)
+        ))
+    ))
+}
+
+fn group(n: usize) -> Drawing {
+    page_of(&many(n, |k| format!("<draw:g><draw:rect {}/><draw:rect {}/></draw:g>", size(2 * k), size(2 * k + 1))))
+}
+
+fn turned(n: usize) -> Drawing {
+    page_of(&many(n, |k| {
         format!(
             r#"<draw:rect svg:width="{}mm" svg:height="10mm" draw:transform="rotate (0.{}) translate ({}mm 1cm)"/>"#,
             1 + k % 997,
             1 + k % 9,
             k % 1000
         )
+    }))
+}
+
+// What a shape holds of the markup it was read from: the hyperlink round it, and a shape of a kind the model has no slot for.
+fn link(n: usize) -> Drawing {
+    page_of(&many(n, |k| format!(r#"<draw:a xlink:href="http://example.org/{k}"><draw:rect {}/></draw:a>"#, size(k))))
+}
+
+fn measure_drawing(n: usize) -> Drawing {
+    page_of(&many(n, |k| format!(r#"<draw:measure svg:x1="{k}mm" svg:y1="1cm" svg:x2="{}mm" svg:y2="1cm"/>"#, k + 5)))
+}
+
+// A shape with an attribute and an element no field reads, kept in its slot.
+fn foreign_attr(n: usize) -> Drawing {
+    page_of(&many(n, |k| format!(r#"<draw:rect {} draw:zz-unread="{k}"/>"#, size(k))))
+}
+
+fn foreign_child(n: usize) -> Drawing {
+    page_of(&many(n, |k| format!(r#"<draw:rect {}><draw:zz-unread draw:a="{k}"/></draw:rect>"#, size(k))))
+}
+
+// Texts: paragraphs of one text box, a span on a text style, a list, a paragraph on a paragraph style of its own.
+fn paragraph(n: usize) -> Drawing {
+    text_box("", &many(n, |k| format!("<text:p>Paragraph {k}</text:p>")))
+}
+
+fn span(n: usize) -> Drawing {
+    text_box(
         r#"<style:style style:name="T1" style:family="text"><style:text-properties fo:font-weight="bold"/></style:style>"#,
         &many(n, |k| format!(r#"<text:p>Hello <text:span text:style-name="T1">world {k}</text:span></text:p>"#)),
+    )
+}
+
+fn list(n: usize) -> Drawing {
+    text_box("", &many(n, |k| format!("<text:list><text:list-item><text:p>One {k}</text:p></text:list-item></text:list>")))
+}
+
+fn paragraph_style(n: usize) -> Drawing {
+    text_box(
+        &many(n, |k| {
+            format!(r#"<style:style style:name="P{k}" style:family="paragraph"><style:paragraph-properties fo:margin-left="{k}mm"/></style:style>"#)
+        }),
+        &many(n, |k| format!(r#"<text:p text:style-name="P{k}">p</text:p>"#)),
+    )
+}
+
+// Styles: a common style named by a rectangle, an automatic style of a rectangle's own, and one that casts a shadow.
+fn style_common(n: usize) -> Drawing {
+    Drawing::a4()
+        .common(&many(n, |k| {
+            format!(r##"<style:style style:name="s{k}" style:family="graphic"><style:graphic-properties draw:fill-color="#{k:06x}"/></style:style>"##)
+        }))
+        .page(&many(n, |k| format!(r#"<draw:rect draw:style-name="s{k}" {}/>"#, size(k))))
+}
+
+fn style_auto(n: usize) -> Drawing {
+    Drawing::a4()
         .auto(&many(n, |k| {
             format!(
                 r##"<style:style style:name="gr{k}" style:family="graphic"><style:graphic-properties draw:fill="solid" draw:fill-color="#{k:06x}" draw:stroke="solid" svg:stroke-color="#3465a4"/></style:style>"##
             )
         }))
+        .page(&many(n, |k| format!(r#"<draw:rect draw:style-name="gr{k}" draw:layer="layout" {}/>"#, size(k))))
+}
+
+fn shadow(n: usize) -> Drawing {
+    Drawing::a4()
         .auto(&many(n, |k| {
             format!(
                 r##"<style:style style:name="gr{k}" style:family="graphic"><style:graphic-properties draw:shadow="visible" draw:shadow-offset-x="0.{}cm" draw:shadow-offset-y="0.2cm" draw:shadow-color="#{k:06x}"/></style:style>"##,
                 1 + k % 9
             )
         }))
+        .page(&many(n, |k| format!(r#"<draw:rect draw:style-name="gr{k}" {}/>"#, size(k))))
+}
+
+// Definitions of `office:styles`, which the model holds whether or not a style names them.
+fn gradient(n: usize) -> Drawing {
     Drawing::a4().common(&many(n, |k| format!(r#"<draw:gradient draw:name="g{k}" draw:style="linear" draw:angle="{}"/>"#, k % 3600))).page("")
 }
+
+fn hatch(n: usize) -> Drawing {
+    Drawing::a4()
         .common(&many(n, |k| {
             format!(r##"<draw:hatch draw:name="H{k}" draw:style="single" draw:color="#000000" draw:distance="0.1cm" draw:rotation="{}"/>"##, k % 3600)
         }))
+        .page("")
+}
+
+fn dash(n: usize) -> Drawing {
+    Drawing::a4()
+        .common(&many(n, |k| {
+            format!(
+                r#"<draw:stroke-dash draw:name="D{k}" draw:style="rect" draw:dots1="1" draw:dots1-length="0.{}cm" draw:distance="0.2cm"/>"#,
+                1 + k % 9
+            )
+        }))
+        .page("")
+}
+
+fn marker(n: usize) -> Drawing {
+    Drawing::a4()
+        .common(&many(n, |k| format!(r#"<draw:marker draw:name="M{k}" svg:viewBox="0 0 20 30" svg:d="M10 0L0 30H{} 0z"/>"#, k % 1000)))
+        .page("")
+}
+
+// The document: pages, each with a rectangle; master pages, each named by a page; layers; font faces; package entries; user-defined fields.
+fn page(n: usize) -> Drawing {
+    (0..n).fold(Drawing::a4(), |d, k| d.page(&format!("<draw:rect {}/>", size(k))))
+}
+
+fn page_empty(n: usize) -> Drawing {
+    (0..n).fold(Drawing::a4(), |d, _| d.page(""))
+}
+
+fn master_page(n: usize) -> Drawing {
     let mut d = Drawing::a4();
     d.masters.push_str(&many(n, |k| format!(r#"<style:master-page style:name="M{k}" style:page-layout-name="PM1"/>"#)));
     d.pages.push_str(&many(n, |k| format!(r#"<draw:page draw:name="page{}" draw:master-page-name="M{k}"/>"#, k + 1)));
@@ -209,17 +465,28 @@ fn drawing_of(kind: &str, n: usize) -> Drawing {
     }
     d
 }
+
+fn layer(n: usize) -> Drawing {
     let mut d = Drawing::a4().page("");
     let layers = many(n, |k| format!(r#"<draw:layer draw:name="L{k}"/>"#));
     d.masters = d.masters.replace("</draw:layer-set>", &format!("{layers}</draw:layer-set>"));
     d
 }
+
+fn font_face(n: usize) -> Drawing {
+    Drawing { fonts: many(n, |k| format!(r#"<style:font-face style:name="F{k}" svg:font-family="'Family {k}'"/>"#)), ..Drawing::a4().page("") }
+}
+
+fn package_entry(n: usize) -> Drawing {
     let mut d = Drawing::a4().page("");
     d.files.extend((0..n).map(|k| (format!("Basic/Standard/Module{k}.xml"), format!("<script:module k=\"{k}\"/>").into_bytes())));
     d
 }
+
 // Kinds made mostly of long text: a rectangle on a style of its own whose DiaCraft data carries a cell of a formula that is one string (its tree holds the
 // string again beside the source); a text box of one paragraph; a rectangle with a kept child of one text.
+fn formula_long(n: usize) -> Drawing {
+    Drawing::a4()
         .auto(&many(n, |k| {
             let sheet = format!("<Sheet><Cell N=\"Note\" F=\"&quot;{}&quot;\"/></Sheet>", long_text(10 * 1024 - 2, k));
             format!(
@@ -227,6 +494,11 @@ fn drawing_of(kind: &str, n: usize) -> Drawing {
                 attr_value(&sheet)
             )
         }))
+        .page(&many(n, |k| format!(r#"<draw:rect draw:style-name="gr{k}" {}/>"#, size(k))))
+}
+
+fn formula_nodes(n: usize) -> Drawing {
+    Drawing::a4()
         .auto(&many(n, |k| {
             let args = vec!["1"; 5_000].join(",");
             let sheet = format!("<Sheet><Cell N=\"Note\" F=\"SUM({args},{k})\"/></Sheet>");
@@ -235,6 +507,29 @@ fn drawing_of(kind: &str, n: usize) -> Drawing {
                 attr_value(&sheet)
             )
         }))
+        .page(&many(n, |k| format!(r#"<draw:rect draw:style-name="gr{k}" {}/>"#, size(k))))
+}
+
+fn text_long(n: usize) -> Drawing {
+    page_of(&many(n, |k| format!("<draw:frame {}><draw:text-box><text:p>{}</text:p></draw:text-box></draw:frame>", size(k), long_text(64 * 1024, k))))
+}
+
+fn kept_long(n: usize) -> Drawing {
+    page_of(&many(n, |k| format!(r#"<draw:rect {}><draw:zz-unread>{}</draw:zz-unread></draw:rect>"#, size(k), long_text(1024 * 1024, k))))
+}
+
+fn user_defined(n: usize) -> Drawing {
+    Drawing {
+        meta: Some(meta_of(&many(n, |k| {
+            format!(r#"<meta:user-defined meta:name="Field {k}" meta:value-type="string">value {k}</meta:user-defined>"#)
+        }))),
+        ..Drawing::a4().page("")
+    }
+}
+
+/// Reads `bytes`, and counts what the document and its index keep: whether it read, the bytes and the allocations kept, the items and the figure.
+/// Each document and its index are kept until they are counted (the rest of the report is let go first; the engine holds the index beside the
+/// document), and the bytes and the allocations are those the allocator was asked for.
 fn count_read(bytes: &[u8]) -> (bool, i128, i128, u64, u64) {
     let signed = |n: usize| i128::try_from(n).unwrap_or(i128::MAX);
     let region = Region::new(crate::GLOBAL);
@@ -274,6 +569,7 @@ fn counted_child() {
 fn measure(kind: &str, n: usize) -> (Counted, Counted) {
     let exe = std::env::current_exe().unwrap();
     let out = Command::new(exe)
+        .args(["--exact", "read::memory_counted::counted_child", "--ignored", "--nocapture", "--test-threads=1"])
         .env(KIND, format!("{kind}:{n}"))
         .output()
         .unwrap();

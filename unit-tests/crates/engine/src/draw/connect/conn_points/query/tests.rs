@@ -1,3 +1,4 @@
+use super::*;
 
 fn row(index: u32, name: Option<&str>) -> PointRow {
     let name = name.map(std::sync::Arc::<str>::from);

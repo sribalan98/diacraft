@@ -1,31 +1,30 @@
-//! A new shape flipped on one axis and turned (30 degrees in the case found), saved to an `.odg` through the commands. DiaCraft read its own file as the session had
-//! it, but **LibreOffice drew the shape at another angle** (an overlap of 0.945 with the session's picture, where a shape with no flip, or both, scores 0.990): a single mirror
+//! A new shape flipped on one axis and turned (30 degrees in the case found), saved to an `.odg` through the commands. A single mirror
 //! (`draw:mirror-horizontal` or `draw:mirror-vertical`) beside `draw:transform="rotate (a)"` is drawn by LibreOffice 26.8.2.2 on the picture of the turned frame, which is the
 //! model's turn the other way round, so the file holds minus the model's turn beside one mirror and the reader reads it back (the odg crate's
-//! `write_flipturn.rs` holds the measurement). The same reading is why a shape LibreOffice itself wrote with one mirror and a turn was drawn wrongly by DiaCraft.
+//! `write_flipturn.rs` holds the measurement). The same reading applies to a shape LibreOffice itself wrote with one mirror and a turn.
 //!
 //! The shapes are made by commands (`shape.drop`, `shape.resize`, `shape.format`, `shape.flip`, `shape.rotate`) and saved by `file.save`; the black-box check of the picture
 //! against LibreOffice is an ignored test, run by hand.
 
 use diacraft_doc::Document;
 use diacraft_engine::Session;
-use diacraft_render::{Renderer, View};
+use diacraft_render::View;
 use serde_json::json;
 
-use crate::odg_build::{Dir, Drawing, content_of, open_drawing, same_frame};
-use crate::odg_file::{assert_saves_again_as_no_edit, frame_at, number, save};
+use crate::io::formats::odgfile::odg_file::{assert_saves_again_as_no_edit, frame_at, number, save};
 use crate::run;
+use crate::support::odg_build::{Dir, Drawing, content_of, open_drawing, same_frame};
+
 /// The flips of the matrix, in the words of `triangle`: none, each axis alone, both.
 const FLIPS: [&str; 4] = ["", "h", "v", "hv"];
 /// The turns of the matrix, degrees: nothing, the case found, a quarter, past an eighth over a quarter, and one past a half turn.
 const ANGLES: [f64; 5] = [0.0, 30.0, 90.0, 135.0, 210.0];
 
-
 /// The first page drawn at 50 pixels to the inch, on white paper.
 fn drawn(doc: &Document) -> (u32, u32, Vec<u8>) {
     let page = doc.pages.get(0).unwrap().id;
     let view = View::fit_page(doc, page, 50.0).unwrap();
-    let mut renderer = Renderer::new();
+    let mut renderer = crate::support::untimed::renderer();
     renderer.set_paper(Some(diacraft_color::Rgba::WHITE));
     let frame = renderer.render(doc, page, &view);
     assert!(frame.skipped.is_empty(), "everything was drawn: {:?}", frame.skipped);
@@ -76,7 +75,7 @@ fn file_turn(element: &str) -> f64 {
     rest[..rest.find(')').expect("a closing parenthesis")].trim().parse().expect("a number")
 }
 
-/// What the session has of the new shape is what the file gives back, in the matrix of the brief: each of the flips, alone and both, at 0, 30, 90, 135 and 210 degrees.
+/// What the session has of the new shape is what the file gives back, for each of the flips, alone and both, at 0, 30, 90, 135 and 210 degrees.
 /// The pin, the size, the flips and the turn come back (a turn is the same one a whole turn away), the picture is the session's, and a second save is no edit.
 #[test]
 fn a_new_flipped_and_turned_shape_saves_and_reopens_as_the_session_has_it() {
@@ -97,7 +96,7 @@ fn a_new_flipped_and_turned_shape_saves_and_reopens_as_the_session_has_it() {
                 assert_eq!(cell(made, 0, name), cell(read, 0, name), "{what}: {name}");
             }
             // The reader takes the width from the length of the turned frame's side (`hypot`), which glibc rounds correctly and macOS's library
-            // may not: there it came back a last bit short (2.9999999999999996 for 3), so a few units of the last place are the same width.
+            // may not: a last bit short (2.9999999999999996 for 3), so a few units of the last place are the same width.
             let (width, width_read) = (number(made, 0, 0, "Width"), number(read, 0, 0, "Width"));
             assert!((width - width_read).abs() <= 4.0 * f64::EPSILON * width.abs(), "{what}: width {width} read back as {width_read}");
             assert_draws_alike(made, read, &what);
@@ -151,6 +150,7 @@ fn ink_of(png_bytes: &[u8]) -> (usize, usize, Vec<bool>) {
 }
 
 /// The overlap of two ink masks of one size over a box of pixels (x0, y0, x1, y1): the share of the pixels either has that both have.
+#[expect(clippy::cast_precision_loss, reason = "a test picture's pixel count is far below 2^53")]
 fn overlap(a: &(usize, usize, Vec<bool>), b: &(usize, usize, Vec<bool>), (x0, y0, x1, y1): (usize, usize, usize, usize)) -> f64 {
     assert_eq!((a.0, a.1), (b.0, b.1), "the two pictures have the same size");
     let (mut both, mut either) = (0usize, 0usize);
@@ -167,10 +167,15 @@ fn overlap(a: &(usize, usize, Vec<bool>), b: &(usize, usize, Vec<bool>), (x0, y0
 /// **LibreOffice 26.8.2.2 draws the matrix as the session does.** Twenty right triangles on one page (the rows the four flips, the columns the five turns), saved to an `.odg`,
 /// converted by LibreOffice to a PDF (a black box: its own profile in the folder, only a missing output is a failure) and drawn at 100 pixels to the inch beside DiaCraft's own
 /// picture of the session. Each triangle's cell (the box 0.77 inch each side of its pin) is scored by the overlap of the ink; the **baseline** is the same turn with no flip (the
-/// strokes and the anti-aliasing of two programs make it about 0.98 or more), and a case must come within 0.02 of it. On the writer and the reader before a change a triangle flipped
-/// on one axis and turned scored 0.05 to 0.29 against LibreOffice; and DiaCraft's picture of a LibreOffice file made with the same mirrors and turns scored as low.
+/// strokes and the anti-aliasing of two programs make it about 0.98 or more), and a case must come within 0.02 of it.
 #[test]
 #[ignore = "a black-box check against LibreOffice 26.8.2.2, run by hand with ODG_FLIPTURN_DIR set to an empty folder"]
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_precision_loss,
+    reason = "the matrix is five by four and its pixel coordinates are clamped within the rendered page"
+)]
 fn flipturn_lo_draws_the_matrix_as_the_session_does() {
     let folder = std::path::PathBuf::from(std::env::var("ODG_FLIPTURN_DIR").expect("set ODG_FLIPTURN_DIR to an empty folder"));
     std::fs::create_dir_all(&folder).unwrap();

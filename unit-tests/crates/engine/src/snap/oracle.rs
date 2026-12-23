@@ -1,5 +1,5 @@
-//! The snapping of as it was before the shared library: kept, **test-only**, as the oracle that the adapter (`adapter.rs`) is
-//! held equal to on random pages (`equal.rs`). Nothing in a build of the engine calls it.
+//! The snapping without the shared library: kept, **test-only**, as the oracle that the adapter (`adapter.rs`) is held equal to on random pages
+//! (`equal.rs`). Nothing in a build of the engine calls it.
 
 use diacraft_doc::Document;
 
@@ -26,6 +26,8 @@ const RANK_RULER: u8 = 8;
 
 thread_local! {
     pub(super) static TRACE: std::cell::RefCell<Trace> = std::cell::RefCell::new(Trace::default());
+}
+
 /// A target found for the subject: how strongly it ranks, how far it is, and what it moves the subject by.
 #[derive(Clone, Copy, Debug)]
 struct Found {
@@ -34,8 +36,6 @@ struct Found {
     delta: (f64, f64),
     hit: Hit,
     glue: Option<Glue>,
-}
-
 }
 
 /// Keeps the best of what it is given, and, for the harness, every offer made (`log`): a tie is a result the library may choose in place of this one.
@@ -82,6 +82,31 @@ struct Spent {
     geometry: geometry::Budget,
 }
 
+/// What one place target offers: its kind, rank, place, shape and connection point, and the glue it gives.
+struct PlaceHit {
+    target: Target,
+    rank: u8,
+    at: P,
+    shape: Option<u32>,
+    point: Option<u32>,
+    glue: Option<Glue>,
+}
+
+/// The state of weighing the places of the shapes near the subject.
+struct Places<'a> {
+    reader: Reader<'a>,
+    k: f64,
+    kinds: Kinds,
+    gluing: bool,
+    best: Best,
+    spent: Spent,
+    points: f64,
+    geometry: f64,
+    reach: f64,
+    region: Rect,
+    probe: KRect,
+}
+
 /// One thing offered to the best: its rank, its distance, what it moves the subject by, and the hit.
 pub(super) type Offer = (u8, f64, (f64, f64), Hit);
 
@@ -105,13 +130,6 @@ impl Work<'_> {
     fn moving(&self, id: u32) -> bool {
         self.query.moving.contains(&id)
     }
-}
-struct Kinds {
-    connection_points: bool,
-    handles: bool,
-    vertices: bool,
-    outline: bool,
-    crossings: bool,
 }
 
 impl Kinds {
@@ -208,9 +226,12 @@ pub(super) fn snap(doc: &Document, page: &SnapPage, settings: &SnapSettings, que
     if !snapping && !gluing {
         return out;
     }
-    // The shapes of the page are targets of the Snap switch (and are all off under `InhibitSnap`), and, for the end of a connector, of the Glue switch.
-    // A shape being placed is pulled by the options of SnapSettings (snap to handles, vertices, connection points and outlines), and a connector's end by
-    // those of GlueSettings: the shape's box and its connection points are what is pulled (ours).
+    let (kinds, lines_up) = page_target_kinds(&work, snapping, gluing);
+    let near = shapes_near(&work, doc, lines_up, kinds, &mut out);
+    let items: &[&Item] = near.as_ref().map_or(&[], |g| g.items.as_slice());
+    if pull_to_place(&work, doc, items, kinds, gluing, &mut out) {
+        return out;
+    }
     for axis in [Axis::X, Axis::Y] {
         let mut best = Best::default();
         if snapping {
@@ -237,8 +258,15 @@ pub(super) fn snap(doc: &Document, page: &SnapPage, settings: &SnapSettings, que
             out.hits.push(found.hit);
         }
     }
-    // A box placed onto a guide is held to it when the Glue switch and glue to guides are on (a guide pulls a placing only when the page
-    // does not inhibit snapping, `line_targets`).
+    hold_on_guides(&work, &mut out);
+    out
+}
+
+/// The shapes of the page are targets of the Snap switch (and are all off under `InhibitSnap`), and, for the end of a connector, of the Glue switch.
+/// A shape being placed is pulled by the options of SnapSettings (snap to handles, vertices, connection points and outlines), and a connector's end by
+/// those of GlueSettings: the shape's box and its connection points are what is pulled (ours).
+fn page_target_kinds(work: &Work<'_>, snapping: bool, gluing: bool) -> (Kinds, bool) {
+    let (page, settings, query) = (work.page, work.settings, work.query);
     let shape_snap = snapping && !page.inhibit;
     let placing = shape_snap && query.using == Use::Place;
     let kinds = if matches!(query.subject, Subject::Edges(..)) {
@@ -254,11 +282,16 @@ pub(super) fn snap(doc: &Document, page: &SnapPage, settings: &SnapSettings, que
         }
     };
     let lines_up = shape_snap && (settings.alignment_box || settings.dynamic_grid);
-    // The shapes near the subject, read once for everything below that needs them.
-    let near: Option<Gathered<'_>> = (lines_up || kinds.any()).then(|| {
-        let near_by = work.radius(f64::from(strength.points.max(strength.geometry).max(strength.guides)));
+    (kinds, lines_up)
+}
+
+/// The shapes near the subject, read once for everything below that needs them.
+fn shapes_near<'a>(work: &Work<'a>, doc: &Document, lines_up: bool, kinds: Kinds, out: &mut Snapped) -> Option<Gathered<'a>> {
+    let page = work.page;
+    let near = (lines_up || kinds.any()).then(|| {
+        let near_by = work.radius(f64::from(work.strength.points.max(work.strength.geometry).max(work.strength.guides)));
         let reach = if lines_up { near_by.max(ALIGN_REACH) } else { near_by };
-        page.shapes(doc).gather(&places_region(&query).grown(reach), MAX_CANDIDATES, &|id| work.moving(id))
+        page.shapes(doc).gather(&places_region(work.query).grown(reach), MAX_CANDIDATES, &|id| work.moving(id))
     });
     if let Some(found) = &near {
         out.examined = found.examined;
@@ -266,20 +299,28 @@ pub(super) fn snap(doc: &Document, page: &SnapPage, settings: &SnapSettings, que
         out.candidates = found.items.len();
         out.truncated = page.shapes(doc).truncated || found.cut;
     }
-    let items: &[&Item] = near.as_ref().map_or(&[], |g| g.items.as_slice());
+    near
+}
 
-    // A place pulls both axes at once, and a place is stronger than any line.
+/// A place pulls both axes at once, and a place is stronger than any line.
+fn pull_to_place(work: &Work<'_>, doc: &Document, items: &[&Item], kinds: Kinds, gluing: bool, out: &mut Snapped) -> bool {
     if kinds.any() && !items.is_empty() {
-        let found = place_targets(&work, doc, items, kinds, gluing, &mut out);
+        let found = place_targets(work, doc, items, kinds, gluing, out);
         if let Some(best) = found {
             out.dx = best.delta.0;
             out.dy = best.delta.1;
             out.hits.push(best.hit);
             out.glue = best.glue;
-            return out;
+            return true;
         }
     }
+    false
+}
 
+/// A box placed onto a guide is held to it when the Glue switch and glue to guides are on (a guide pulls a placing only when the page
+/// does not inhibit snapping, `line_targets`).
+fn hold_on_guides(work: &Work<'_>, out: &mut Snapped) {
+    let (query, settings, page) = (work.query, work.settings, work.page);
     if query.using == Use::Place && !matches!(query.subject, Subject::Point(_)) && settings.glue && settings.glue_guides && !page.inhibit {
         out.holds = out
             .hits
@@ -290,12 +331,11 @@ pub(super) fn snap(doc: &Document, page: &SnapPage, settings: &SnapSettings, que
             })
             .collect();
     }
-    out
 }
 
 /// The line `line` as a target for the anchors of the subject on `axis`: the anchor it pulls is the nearest, and it pulls if that is within `radius`
 /// inches (`None`: from any distance).
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments, reason = "the parts of one line target, read by the caller")]
 fn pull(
     anchors: &[(Anchor, f64)],
     axis: Axis,
@@ -442,53 +482,87 @@ fn anchor_points(subject: &Subject, own: &[P]) -> Vec<P> {
 /// are counted against [`MAX_TARGET_POINTS`] and [`MAX_TARGET_PIECES`].
 fn place_targets(work: &Work<'_>, doc: &Document, items: &[&Item], kinds: Kinds, gluing: bool, out: &mut Snapped) -> Option<Found> {
     let (strength, page) = (work.strength, work.page);
-    let reader = Reader::new(doc);
-    let mut best = Best::default();
     let (points, geometry) = (work.radius(f64::from(strength.points)), work.radius(f64::from(strength.geometry)));
     let reach = points.max(geometry);
     let region = places_region(work.query);
     let anchors = anchor_points(&work.query.subject, work.query.own_points);
-    // The outline is pulled to by the places of the subject that are not the moving shapes' own (a box's nine): `nearest` costs a pass over the path.
-    let nearest_from: Vec<P> = anchors.iter().copied().take(9).collect();
-    let mut spent = Spent { connection_rows: MAX_CONNECTION_ROWS_PER_QUERY, points: 0, pieces: 0, flattened: 0, geometry: geometry::Budget::new() };
-    let mut weigh =
-        |target: Target, rank: u8, at: P, shape: Option<u32>, point: Option<u32>, glue: Option<Glue>, radius: f64, from: &[P], out: &mut Snapped| {
-            if spent.points >= MAX_TARGET_POINTS {
-                out.truncated = true;
-                return;
-            }
-            spent.points += 1;
-            out.points += 1;
+    let nearest_from = outline_pull_places(&anchors);
+    let probe = KRect::new(region.x0 - reach, region.y0 - reach, region.x1 + reach, region.y1 + reach);
+    let mut places = Places {
+        reader: Reader::new(doc),
+        k: page.k,
+        kinds,
+        gluing,
+        best: Best::default(),
+        spent: Spent { connection_rows: MAX_CONNECTION_ROWS_PER_QUERY, points: 0, pieces: 0, flattened: 0, geometry: geometry::Budget::new() },
+        points,
+        geometry,
+        reach,
+        region,
+        probe,
+    };
+    let crossing_sets = outline_pieces_near(&mut places, items, &anchors, &nearest_from, out);
+    outline_crossings_near(&mut places, &crossing_sets, &anchors, out);
+    out.pieces = places.spent.pieces;
+    out.flattened = places.spent.flattened;
+    out.outline = places.spent.geometry.spent();
+    TRACE.with(|t| t.borrow_mut().place = logged(&places.best.log));
+    places.best.best
+}
+
+/// The outline is pulled to by the places of the subject that are not the moving shapes' own (a box's nine): `nearest` costs a pass over the path.
+fn outline_pull_places(anchors: &[P]) -> Vec<P> {
+    anchors.iter().copied().take(9).collect()
+}
+
+/// The pieces of the outlines near, flattened once, for the crossings.
+fn outline_pieces_near(places: &mut Places<'_>, items: &[&Item], anchors: &[P], nearest_from: &[P], out: &mut Snapped) -> Vec<Vec<kurbo::Line>> {
+    let points = places.points;
     let mut crossing_sets: Vec<Vec<kurbo::Line>> = Vec::new();
     let mut outlined = 0usize;
-    let probe = KRect::new(region.x0 - reach, region.y0 - reach, region.x1 + reach, region.y1 + reach);
     for item in items {
         // The box is checked before a row of the shape is read.
-        if !item.bbox.grown(reach).meets(&region) {
+        if !item.bbox.grown(places.reach).meets(&places.region) {
             continue;
         }
-        if kinds.connection_points {
+        if places.kinds.connection_points {
             // Counted over the layers and charged to the query before any row is merged.
-            let rows = reader.connection_rows(&item.at);
-            if rows > MAX_CONNECTION_ROWS || rows > spent.connection_rows {
+            let rows = places.reader.connection_rows(&item.at);
+            if rows > MAX_CONNECTION_ROWS || rows > places.spent.connection_rows {
                 out.truncated = true;
             } else if rows > 0 {
-                spent.connection_rows -= rows;
-                for cp in reader.connection_points_within(&item.at, rows).unwrap_or_default() {
-                    let at = (cp.x / page.k, cp.y / page.k);
+                places.spent.connection_rows -= rows;
+                for cp in places.reader.connection_points_within(&item.at, rows).unwrap_or_default() {
+                    let at = (cp.x / places.k, cp.y / places.k);
                     let glue = Glue::ConnectionPoint { shape: item.id, point: cp.index };
-                    weigh(Target::ConnectionPoint, RANK_CONNECTION_POINT, at, Some(item.id), Some(cp.index), Some(glue), points, &anchors, out);
+                    let hit = PlaceHit {
+                        target: Target::ConnectionPoint,
+                        rank: RANK_CONNECTION_POINT,
+                        at,
+                        shape: Some(item.id),
+                        point: Some(cp.index),
+                        glue: Some(glue),
+                    };
+                    weigh(places, out, hit, points, anchors);
                 }
             }
         }
-        if kinds.handles {
+        if places.kinds.handles {
             let c = &item.corners;
             let mids = [(c[0], c[1]), (c[1], c[2]), (c[2], c[3]), (c[3], c[0])].map(|(a, b)| ((a.0 + b.0) / 2.0, (a.1 + b.1) / 2.0));
             for at in c.iter().copied().chain(mids) {
-                weigh(Target::Handle, RANK_HANDLE, at, Some(item.id), None, Some(Glue::Handle { shape: item.id }), points, &anchors, out);
+                let hit = PlaceHit {
+                    target: Target::Handle,
+                    rank: RANK_HANDLE,
+                    at,
+                    shape: Some(item.id),
+                    point: None,
+                    glue: Some(Glue::Handle { shape: item.id }),
+                };
+                weigh(places, out, hit, points, anchors);
             }
         }
-        if !kinds.outlines() {
+        if !places.kinds.outlines() {
             continue;
         }
         if outlined >= MAX_OUTLINE_SHAPES {
@@ -496,51 +570,74 @@ fn place_targets(work: &Work<'_>, doc: &Document, items: &[&Item], kinds: Kinds,
             continue;
         }
         outlined += 1;
-        let shape = outline(&reader, &item.at, page.k, &mut spent.geometry);
+        let shape = outline(&places.reader, &item.at, places.k, &mut places.spent.geometry);
         if shape.too_big > 0 {
             out.truncated = true;
         }
         for path in &shape.paths {
+            outline_path_of_item(places, item, path, anchors, nearest_from, out, &mut crossing_sets);
+        }
+    }
+    crossing_sets
+}
+
+/// One path of a shape near: its vertices, its nearest points to the subject's places, and its pieces for the crossings.
+fn outline_path_of_item(
+    places: &mut Places<'_>,
+    item: &Item,
+    path: &kurbo::BezPath,
+    anchors: &[P],
+    nearest_from: &[P],
+    out: &mut Snapped,
+    crossing_sets: &mut Vec<Vec<kurbo::Line>>,
+) {
+    let (points, geometry) = (places.points, places.geometry);
     let cost = path.elements().len();
-            if kinds.vertices {
+    if places.kinds.vertices {
         for v in osnap::endpoints(path) {
-                    weigh(Target::Vertex, RANK_VERTEX, (v.x, v.y), Some(item.id), None, Some(Glue::Vertex { shape: item.id }), points, &anchors, out);
-                }
-            }
-            if kinds.outline {
+            let hit = PlaceHit {
+                target: Target::Vertex,
+                rank: RANK_VERTEX,
+                at: (v.x, v.y),
+                shape: Some(item.id),
+                point: None,
+                glue: Some(Glue::Vertex { shape: item.id }),
+            };
+            weigh(places, out, hit, points, anchors);
+        }
+    }
+    if places.kinds.outline {
         let around = path.control_box().inflate(geometry, geometry);
-                for q in &nearest_from {
+        for q in nearest_from {
             if !around.contains(Point::new(q.0, q.1)) {
                 continue;
             }
-                    if spent.pieces + cost > MAX_TARGET_PIECES {
+            if places.spent.pieces + cost > MAX_TARGET_PIECES {
                 out.truncated = true;
                 break;
             }
-                    spent.pieces += cost;
+            places.spent.pieces += cost;
             if let Some((at, _)) = osnap::nearest(path, Point::new(q.0, q.1)) {
-                        weigh(
-                            Target::Outline,
-                            RANK_OUTLINE,
-                            (at.x, at.y),
-                            Some(item.id),
-                            None,
-                            Some(Glue::Outline { shape: item.id }),
-                            geometry,
-                            std::slice::from_ref(q),
-                            out,
-                        );
-                    }
-                }
+                let hit = PlaceHit {
+                    target: Target::Outline,
+                    rank: RANK_OUTLINE,
+                    at: (at.x, at.y),
+                    shape: Some(item.id),
+                    point: None,
+                    glue: Some(Glue::Outline { shape: item.id }),
+                };
+                weigh(places, out, hit, geometry, std::slice::from_ref(q));
             }
-            if kinds.crossings && crossing_sets.len() < MAX_OUTLINE_SHAPES * geometry::MAX_SECTIONS {
-                if spent.pieces + cost > MAX_TARGET_PIECES {
-                    out.truncated = true;
-                } else {
-                    spent.pieces += cost;
-                    let found = osnap::pieces_near(path, Some(&probe), MAX_TARGET_PIECES.saturating_sub(spent.pieces));
-                    spent.pieces += found.charged;
-                    spent.flattened += found.charged;
+        }
+    }
+    if places.kinds.crossings && crossing_sets.len() < MAX_OUTLINE_SHAPES * geometry::MAX_SECTIONS {
+        if places.spent.pieces + cost > MAX_TARGET_PIECES {
+            out.truncated = true;
+        } else {
+            places.spent.pieces += cost;
+            let found = osnap::pieces_near(path, Some(&places.probe), MAX_TARGET_PIECES.saturating_sub(places.spent.pieces));
+            places.spent.pieces += found.charged;
+            places.spent.flattened += found.charged;
             out.truncated |= found.cut;
             if !found.lines.is_empty() {
                 crossing_sets.push(found.lines);
@@ -548,27 +645,36 @@ fn place_targets(work: &Work<'_>, doc: &Document, items: &[&Item], kinds: Kinds,
         }
     }
 }
-    }
-    // The crossings of the outlines near, pair by pair.
+
+/// The crossings of the outlines near, pair by pair.
+fn outline_crossings_near(places: &mut Places<'_>, crossing_sets: &[Vec<kurbo::Line>], anchors: &[P], out: &mut Snapped) {
+    let geometry = places.geometry;
     let mut pairs = 0usize;
     'pairs: for (i, a) in crossing_sets.iter().enumerate() {
         for b in crossing_sets.iter().skip(i + 1) {
-            if pairs >= MAX_PATH_PAIRS || spent.pieces + a.len() * b.len() > MAX_TARGET_PIECES {
+            if pairs >= MAX_PATH_PAIRS || places.spent.pieces + a.len() * b.len() > MAX_TARGET_PIECES {
                 out.truncated = true;
                 break 'pairs;
             }
             pairs += 1;
-            spent.pieces += a.len() * b.len();
-            for x in osnap::crossings(a, b, Some(probe)) {
-                weigh(Target::Intersection, RANK_INTERSECTION, (x.x, x.y), None, None, None, geometry, &anchors, out);
+            places.spent.pieces += a.len() * b.len();
+            for x in osnap::crossings(a, b, Some(places.probe)) {
+                let hit = PlaceHit { target: Target::Intersection, rank: RANK_INTERSECTION, at: (x.x, x.y), shape: None, point: None, glue: None };
+                weigh(places, out, hit, geometry, anchors);
             }
         }
     }
-    out.pieces = spent.pieces;
-    out.flattened = spent.flattened;
-    out.outline = spent.geometry.spent();
-    TRACE.with(|t| t.borrow_mut().place = logged(&best.log));
-    best.best
+}
+
+/// Weighs one place target against the anchors `from`, charging the query's point count.
+fn weigh(places: &mut Places<'_>, out: &mut Snapped, hit: PlaceHit, radius: f64, from: &[P]) {
+    if places.spent.points >= MAX_TARGET_POINTS {
+        out.truncated = true;
+        return;
+    }
+    places.spent.points += 1;
+    out.points += 1;
+    let PlaceHit { target, rank, at, shape, point, glue } = hit;
     if !(at.0.is_finite() && at.1.is_finite()) {
         return;
     }
@@ -577,16 +683,9 @@ fn place_targets(work: &Work<'_>, doc: &Document, items: &[&Item], kinds: Kinds,
     if let Some((dist, q)) = nearest
         && dist <= radius
     {
-                best.offer(Some(Found {
-                    rank,
-                    dist,
-                    delta: (at.0 - q.0, at.1 - q.1),
-                    hit: on_place(target, at, shape, point),
-                    glue: if gluing { glue } else { None },
-                }));
-            }
-        };
-    // The pieces of the outlines near, flattened once, for the crossings.
+        let glue = if places.gluing { glue } else { None };
+        places.best.offer(Some(Found { rank, dist, delta: (at.0 - q.0, at.1 - q.1), hit: on_place(target, at, shape, point), glue }));
+    }
 }
 
 /// The spacing targets of the dynamic grid on one axis, for a box: a gap to the shape beside it equal to the gap on its other side, or to the gap

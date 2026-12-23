@@ -186,4 +186,5 @@ pub(crate) fn shapes(galley: &Galley, at: Pos2, words: &[Range<usize>], color: C
 }
 
 #[cfg(test)]
+#[path = "../../../../../unit-tests/crates/ui-egui/src/window/proof/squiggle/tests.rs"]
 mod tests;

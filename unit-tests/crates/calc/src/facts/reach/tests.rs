@@ -1,3 +1,4 @@
+use crate::facts::tests::reach_of;
 
 #[test]
 fn a_formula_of_its_own_sheet_reaches_nothing_beyond_it() {
@@ -5,4 +6,3 @@ fn a_formula_of_its_own_sheet_reaches_nothing_beyond_it() {
         assert!(!reach_of(source).beyond_own_sheet(), "{source}");
     }
 }
-

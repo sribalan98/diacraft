@@ -1,3 +1,7 @@
+//! The report's count of the vocabularies.
+
+use crate::ns::Ns;
+
 /// How many VSDX parts were in each vocabulary (`ns.rs`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct NamespaceUse {
@@ -19,4 +23,3 @@ impl NamespaceUse {
         }
     }
 }
-

@@ -1,7 +1,7 @@
 //! A shape with one size lock is sized along its other axis: `LockHeight` keeps the shape's own height and the stretch sizes its
 //! width, `LockWidth` the reverse; both locks, or one of them with `LockAspect`, leave the shape alone and list it in `locked`.
 //!
-//! Numbers are paper inches on pages of the default scale. A shape's middle goes where the stretch of the joint box puts it, locked or not (the rule of `draw/scale.rs`, which
+//! Numbers are paper inches on pages of the default scale. A shape's middle goes where the stretch of the joint box puts it, locked or not (the rule of `draw/place/scale.rs`, which
 //! a shape with `LockAspect` already follows), so the expected places are worked out from the corners the shapes had before the command.
 
 use diacraft_doc::{CellAddr, CellEdit, Document, Owner, SheetRef, Value, WriteOrigin};
@@ -9,18 +9,20 @@ use diacraft_engine::draw::shape_corners;
 use diacraft_engine::{EngineError, Session};
 use serde_json::{Value as Json, json};
 
-use crate::edit::{doc, drop_shape, id_of, num};
-use crate::group_geometry::{group, shape_of};
+use crate::draw::group::group_geometry::{group, shape_of};
+use crate::draw::shapes::edit::{doc, drop_shape, id_of, num};
 use crate::{blank_session, check_session, run, snapshot};
 
+// ---- What the window draws of a resize is what these commands leave -----------------------------------------------------------------------------
 
 use diacraft_engine::draw::protect::SizeLocks;
 use diacraft_engine::draw::{left_alone, set_factors};
 
-const EACH: [(&str, bool); 2] = [("not turned", false), ("turned a quarter", true)];
-type P = (f64, f64);
-
 const TOL: f64 = 1.0e-7;
+
+const EACH: [(&str, bool); 2] = [("not turned", false), ("turned a quarter", true)];
+
+type P = (f64, f64);
 
 fn near(a: f64, b: f64) -> bool {
     (a - b).abs() < TOL
@@ -248,6 +250,33 @@ fn a_connector_with_one_size_lock_is_left_alone_and_listed() {
     assert_eq!((num(doc(&s), line, "EndX"), num(doc(&s), line, "EndY")), (num(&before, line, "EndX"), num(&before, line, "EndY")));
 }
 
+/// An end a lock holds is not moved by a resize of a set, and neither end of a line whose `LockWidth` is set: the line is passed over, its box counts, and it is named.
+#[test]
+fn a_line_with_a_locked_end_is_passed_over_by_a_resize_of_a_set() {
+    for (lock, why) in [("LockBegin", "moving its begin point"), ("LockEnd", "moving its end point"), ("LockWidth", "changes to its width")] {
+        for drawn in [true, false] {
+            let mut s = blank_session();
+            let a = drop_shape(&mut s, "rectangle", 2.0, 2.0);
+            let line = if drawn {
+                id_of(&run(&mut s, "shape.draw", json!({"page": 1, "tool": "line", "points": [[1, 8], [3, 8.5]]})))
+            } else {
+                id_of(&run(&mut s, "connector.add", json!({"from": {"x": 1.0, "y": 8.0}, "to": {"x": 3.0, "y": 8.5}})))
+            };
+            set_cell(&mut s, line, lock, "1");
+            let before = doc(&s).clone();
+            let ends = |d: &Document| ["BeginX", "BeginY", "EndX", "EndY"].map(|name| num(d, line, name));
+            let answer = stretched_by(&mut s, &[a, line], 2.0, 2.0);
+            assert_eq!((answer["resized"].as_u64(), &answer["locked"]), (Some(1), &json!([line])), "{lock}: {answer}");
+            assert!(answer["says"].as_str().is_some_and(|says| says.contains(why)), "{lock}: {answer}");
+            assert_eq!(ends(doc(&s)), ends(&before), "{lock}: no end moves");
+            let was = snapshot(&s);
+            let words = error_of(&mut s, "shape.resize", &json!({"ids": [line], "x": 1.0, "y": 1.0, "width": 9.0, "height": 9.0})).to_string();
+            assert!(words.contains("locked against"), "{lock}: {words}");
+            assert_eq!(snapshot(&s), was, "{lock}: a refusal changes nothing");
+        }
+    }
+}
+
 #[test]
 fn a_group_with_lock_height_and_a_height_formula_keeps_the_formula_after_a_width_resize() {
     let mut s = blank_session();
@@ -277,8 +306,6 @@ fn a_group_with_lock_height_and_a_height_formula_keeps_the_formula_after_a_width
     }
     assert_eq!(check_session(&s), Ok(()));
 }
-
-// ----: what the window draws of a resize is what these commands leave -----------------------------------------------------------------------------
 
 /// Every combination of the three size locks.
 fn combinations() -> Vec<SizeLocks> {

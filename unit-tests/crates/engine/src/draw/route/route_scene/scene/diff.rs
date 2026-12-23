@@ -212,7 +212,8 @@ fn a_collision_met_after_a_move_still_reports_the_move() {
 }
 
 /// Work that ran out in a put right does not take the boxes the scene was settled on away: the next one, given work, reports each shape that changed from the box it was settled on before,
-/// whether the shape had been read again when the work ran out (it used to be settled on its new box, and its move was lost) or had not (its old box was lost, and it was said to come).
+/// whether the shape had been read again when the work ran out (its move is reported from the box it was settled on before) or had not (its old box
+/// is kept, and it is not said to come).
 #[test]
 fn work_that_runs_out_keeps_the_boxes_the_next_put_right_reports_from() {
     let mut doc = page((1..=6).map(|k| placeable(k, (f64::from(k) * 3.0, 0.0, 1.0, 1.0))).collect(), Vec::new());

@@ -1,5 +1,5 @@
 //! Shape operations: `shape.union`, `shape.combine`, `shape.fragment`, `shape.intersect` and `shape.subtract`, through `Session::execute` as the control
-//! channel calls them. Each test is named for the vector or the rule of it holds to.
+//! channel calls them. Each test is named for the vector or the rule it holds to.
 //! Numbers are inches on a page of the default scale, where they are the cells' own.
 //!
 //! **How a result is read.** Not through the engine's own reader of rows: the test builds each shape's paths as the renderer does (`diacraft_render::geom_rows`,
@@ -8,7 +8,7 @@
 
 use std::sync::Arc;
 
-use craft_pathops::FillRule;
+use craft_geom::{FillRule, PathData};
 use diacraft_doc::{
     Cell, CellAddr, CellName, Document, Links, Owner, Resolver, Row, Section, SectionKey, Shape, ShapeRef, ShapeType, Sheet, SheetRef, Value,
 };
@@ -19,13 +19,13 @@ use serde_json::{Value as Json, json};
 
 use crate::{Snapshot, blank_session, run, snapshot};
 
-pub(crate) type Pt = (f64, f64);
-
 /// A shape made by hand: a frame, and `Geometry` sections whose rows are constants in the shape's own frame, so that what a test expects is the numbers it wrote.
 pub(crate) struct Build {
     shape: Shape,
     sections: u32,
 }
+
+pub(crate) type Pt = (f64, f64);
 
 impl Build {
     /// A shape `width` by `height` with its pin and its local pin in the middle, unturned.
@@ -243,7 +243,19 @@ pub(crate) fn fill_ring(d: &Document, id: u32) -> BezPath {
 
 /// The area the shape fills (an odd number of crossings).
 pub(crate) fn area(d: &Document, id: u32) -> f64 {
-    craft_pathops::try_area(&fill_ring(d, id), FillRule::EvenOdd).unwrap()
+    craft_pathops::try_area(&PathData::from_bezpath(&fill_ring(d, id)), FillRule::EvenOdd).unwrap()
+}
+
+/// The area a path fills by the odd-crossings rule, as the path library measures it.
+pub(crate) fn library_area(path: &BezPath) -> f64 {
+    craft_pathops::area(&PathData::from_bezpath(path), FillRule::EvenOdd)
+}
+
+/// The union of what the paths fill by the odd-crossings rule, as the path library makes it.
+pub(crate) fn library_union(paths: &[&BezPath]) -> BezPath {
+    let data: Vec<PathData> = paths.iter().map(|path| PathData::from_bezpath(path)).collect();
+    let inputs: Vec<(&PathData, FillRule)> = data.iter().map(|path| (path, FillRule::EvenOdd)).collect();
+    craft_pathops::try_unite_all(&inputs).unwrap().to_bezpath()
 }
 
 pub(crate) fn filled(d: &Document, id: u32, (x, y): Pt) -> bool {

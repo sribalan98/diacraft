@@ -1,8 +1,33 @@
+//! The whole-model codec: a [`Document`](diacraft_doc::Document) as XML in DiaCraft's namespace, and back, so that `decode(encode(m)) == m` by
+//! value for every model the engine can hold, and a `.diacraft` file loses nothing.
+//!
+//! The `.diacraft` package stores the parts [`encode()`] makes ([`Encoded`]); the carriers of DiaCraft's data in VSDX and OpenDocument files use the
+//! functions of one fragment each ([`encode_shape`], [`decode_shape`] and the rest). Byte strings go to a [`BlobSink`] and come back from a
+//! [`BlobSource`]. The vocabulary is [`vocab`]; the rules that make the codec exact (kept data, extension slots, unknown content, shared units)
+//! are `docs/diacraft-format.md` sections 3 and 5, and the design is `docs/design/native-format.md`, "The model codec". An open and a save spend
+//! one budget ([`Budget::for_open`]): a decode is charged before it allocates ([`cost`]), and a save checks first that an open takes each part
+//! ([`save_parts_owned`]), so no file is written that its own program cannot open. The constants below hold the pools and one tree
+//! under [`ADDRESS_SPACE_BYTES`] at compile time; the limits they give a reader are `docs/diacraft-format.md` 6.4.
+
+pub mod cost;
+pub mod escape;
+pub mod unique;
+pub mod vocab;
+
+mod blobs;
+mod budget;
+pub(crate) mod byvalue;
+mod codec_error;
+mod comments;
+mod data_sets;
+pub(crate) mod decode;
+pub(crate) mod encode;
 mod ext;
 mod gauge;
 mod kept;
 mod kept_blobs;
-mod save;
+mod one_copy;
+pub(crate) mod save;
 mod share;
 mod stamp;
 mod stream;
@@ -11,19 +36,30 @@ mod validation;
 mod weigh;
 
 pub use blobs::{MemBlobs, StampBucket, blob_extension, blob_path};
+pub use budget::Budget;
+pub use codec_error::CodecError;
 pub use data_sets::{encode_data_source, pack_cells, unpack_cells};
 pub use decode::{
-    DEF_ENTRY_BYTES, PartContext, check_decodes, check_decodes_from, decode, decode_data_source, decode_document_part, decode_from, decode_held,
-    decode_master, decode_master_part, decode_page, decode_page_part, decode_shape, decode_sheet, decode_style, part_lists,
+    DEF_ENTRY_BYTES, PartContext, decode, decode_data_source, decode_document_part, decode_from, decode_master, decode_master_part, decode_page,
+    decode_page_part, decode_shape, decode_sheet, decode_style, part_lists,
 };
-pub use encode::{encode, encode_held, encode_master, encode_master_by_name, encode_page, encode_shape, encode_sheet, encode_style};
+pub use encode::{encode, encode_master, encode_master_by_name, encode_page, encode_shape, encode_sheet, encode_style};
 pub use gauge::{Broken, SaveFigures, SaveGrowth, gauge_bytes_read, save_figures, save_growth};
+pub use one_copy::{Twins, hold_once, hold_shapes_once};
 pub use save::{
-    PartRole, SaveCaps, SaveThreads, SavedBytes, SavedOwned, SavedPart, encode_for_save, grown_bytes_until, held_bytes, preflight, save_check,
-    save_check_within, save_child_items, save_parts, save_parts_bytes, save_parts_owned, save_tree_items, written_len,
+    PartRole, SaveCaps, SaveThreads, SavedOwned, held_bytes, save_check_within, save_child_items, save_parts_owned, save_room_within,
+    save_tree_items, written_len,
 };
+pub use share::{BUCKET_MAX, OPEN_CHUNK_BYTES, SECTION_STREAM_BYTES, SHARE_ENTRY_BYTES, SHARED_REF_BYTES, SharedUnits};
 pub use stamp::{Digest, Stamp, StampCost, content_stamp, content_stamp_counted, stamp_of_bytes};
-pub use weigh::{Added, Freed, Released, allocations_walked, grown, held_bytes_of, whole_walks};
+pub use weigh::{Added, Freed, HeldByPart, Released, allocations_walked, grown, held_by_part, held_bytes_of, whole_walks};
+
+use std::borrow::Cow;
+use std::sync::Arc;
+
+pub(crate) use budget::child_items_of;
+use diacraft_container::Limits;
+use diacraft_container::xml::El;
 
 /// The namespace every element of the codec is in (`diacraft_doc::DIACRAFT_URN`).
 pub const URN: &str = diacraft_doc::DIACRAFT_URN;
@@ -40,11 +76,14 @@ pub const FORMULA_NODE_BYTES: u64 = 128;
 pub const OPEN_ITEMS: u64 = 64_000_000;
 /// The items one tree may have: 2 million, the limit [`open_limits`] reads each part at, and a child of the root of a part read as a stream. A decode holds one such tree at a time
 /// ([`PartSource`]), and the document part's tree beside it, which is charged to the model's pool by what it is ([`Budget::reserve_tree`]). It is what is left of the address space
+/// for a tree once the pools and the file are held ([`OPEN_WORST_BYTES`]): a larger tree would leave less room for the pool of the model.
 pub const OPEN_TREE_ITEMS: u64 = 2_000_000;
 /// The items of the document part's tree that are in no one's charge: 256,000, a tree of 41 MB. A document part is held by the caller, as a tree, beside the model while the pages are
 /// read; **what it has beyond this is taken from the model's pool** ([`Budget::reserve_tree`]) for as long as the decode runs, so that the tree and the model together never pass the
 /// pool, and a document part of ordinary size costs the drawing nothing. A document part that is read as a stream holds none.
 pub const OPEN_DOCUMENT_FREE_ITEMS: u64 = 256_000;
+/// The items **one child of the root of a part read as a stream** may have, whatever room there is (a shape and what it holds, a connect, a sheet): 4,000,000, so that a
+/// group of tens of thousands of shapes or a path of hundreds of thousands of rows fits. **A child of up to
 /// [`OPEN_TREE_ITEMS`] items is held in the pool of one tree; what it has beyond that is held back from the model's pool for as long as the child is held**
 /// ([`Budget::reserve_child`], as [`Budget::reserve_tree`] does for the document part), so that a child the room of the model cannot hold beside it is refused in the words of the
 /// pool, before its tree is made. A part read as a stream has as many children as it has bytes for.
@@ -53,10 +92,14 @@ pub const OPEN_ELEMENT_ITEMS: u64 = 4_000_000;
 /// most the `.odg` reader opens is a part of the format). A writer does not write a part that passes it, however the part is made, and a part read as a stream is refused past it.
 /// It is not the cap of a tree held whole, which is [`OPEN_TREE_ITEMS`], and not the container's cap of a tree for the other formats (`MAX_XML_NODES`, which the readers of those
 /// keep): a part of this many items is read a child at a time and is never a tree.
+pub(crate) const FORMAT_PART_ITEMS: u64 = 12_000_000;
 /// The bytes of one **XML part** an open reads, inflated: 128 MiB. The part's bytes are held while it is parsed, beside the tree that is being made of them. A save
-/// refuses a part past it ([`save_parts`]), and a package reader gives each XML entry this cap (a judge of the entry, which may be smaller than [`open_limits`]'s
+/// refuses a part past it ([`save_parts_owned`]), and a package reader gives each XML entry this cap (a judge of the entry, which may be smaller than [`open_limits`]'s
 /// 256 MiB, the cap of every entry: a picture is an entry too, and the blobs are held to their own pool).
 pub const OPEN_PART_BYTES: u64 = 128 << 20;
+/// The bytes of model [`Budget::for_open`] allows: 960 MiB. It is what [`OPEN_WORST_BYTES`] leaves once the file, one tree, the parts' bytes,
+/// the blobs and what a process has are held.
+pub const OPEN_MODEL_BYTES: u64 = 960 << 20;
 
 /// The bytes of blobs [`Budget::for_open`] allows: 384 MiB.
 pub const OPEN_BLOB_BYTES: u64 = 384 << 20;
@@ -67,7 +110,7 @@ pub const OPEN_POOL_BYTES: u64 = OPEN_MODEL_BYTES + OPEN_BLOB_BYTES;
 /// drawing another program's file made (the `.odg` reader makes 1.4 GB of 350,000 rectangles) is edited, and an edit of it makes a copy of what it changes. It fits the
 /// address space with the blobs and what a process has (the constant below says so at compile time), which a model of more would not: that is what the engine's
 /// `Session::edit_if` refuses an edit past (the session's held count, `held_bytes_of`). **It is not what a `.diacraft` save writes**, which is held to the open's pool and charged
-/// more than this count: an edit of a drawing that saves so is judged by the save's own check besides ([`save_check`], the engine's `session/saveable.rs`).
+/// more than this count: an edit of a drawing that saves so is judged by the save's own check besides ([`save_check_within`], the engine's `session/saveable.rs`).
 pub const EDIT_MODEL_BYTES: u64 = 3 << 29;
 /// The inflated bytes of a package an open reads, XML parts and blobs together: 512 MiB. Only one part is in memory at a time, so what the package holds in all is a
 /// matter of time and not of memory; **the file is in memory**, as a slice, while the container reads it ([`OPEN_FILE_BYTES`]).
@@ -91,12 +134,13 @@ pub const OPEN_WORST_BYTES: u64 = OPEN_FILE_BYTES
     + OPEN_MODEL_BYTES
     + cost::BASE_BYTES;
 
-/// What a process may hold in the worst case **while a drawing is saved a part at a time** ([`save_parts_bytes`]): the model of the drawing as it is held (the figure that
+/// What a process may hold in the worst case **while a drawing is saved a part at a time** ([`save_parts_owned`]): the model of the drawing as it is held (the figure that
 /// the save refuses a drawing past, [`OPEN_MODEL_BYTES`]), the tables of streams that the check of the save keeps ([`SECTION_STREAM_BYTES`]), the tree of the child in hand
 /// at the most items a child may have ([`OPEN_ELEMENT_ITEMS`]), its strings (the bytes a part may be), the blobs, and what a process has. The caller's file is not held: the
 /// parts are handed over as they are made. It is arithmetic and not only a measurement: the constants say at compile time that it fits.
 pub const SAVE_WORST_BYTES: u64 =
     OPEN_MODEL_BYTES + SECTION_STREAM_BYTES + OPEN_ELEMENT_ITEMS * cost::TREE_ITEM_BYTES + OPEN_PART_BYTES + OPEN_BLOB_BYTES + cost::BASE_BYTES;
+
 // A drawing of a larger model is saved with a tree of fewer items ([`save_tree_items`]): at the most a save holds (an edit's figure) it still has a million.
 const _: () = assert!(
     (ADDRESS_SPACE_BYTES - ADDRESS_SPACE_BYTES / 20 - EDIT_MODEL_BYTES - SECTION_STREAM_BYTES - OPEN_PART_BYTES - OPEN_BLOB_BYTES - cost::BASE_BYTES)
@@ -110,11 +154,13 @@ const _: () = assert!(
 const _: () = assert!(OPEN_WORST_BYTES <= ADDRESS_SPACE_BYTES - ADDRESS_SPACE_BYTES / 20, "the open budget does not fit the address space");
 const _: () = assert!(SAVE_WORST_BYTES <= ADDRESS_SPACE_BYTES - ADDRESS_SPACE_BYTES / 20, "the save does not fit the address space");
 const _: () = assert!(OPEN_BLOB_BYTES <= OPEN_PACKAGE_BYTES, "the blobs are a part of the package");
+
 // What the model may hold as an edit leaves it, with the blobs and a process's own, fits the address space with a twentieth to spare.
 const _: () = assert!(
     EDIT_MODEL_BYTES + OPEN_BLOB_BYTES + cost::BASE_BYTES <= ADDRESS_SPACE_BYTES - ADDRESS_SPACE_BYTES / 20,
     "the model of an edited drawing does not fit the address space"
 );
+
 const _: () = assert!(OPEN_PART_BYTES <= OPEN_PACKAGE_BYTES, "a part is a part of the package");
 
 /// The number of a blob: the order of its first use, from 0 (the document, then the pages, then the masters).
@@ -131,12 +177,14 @@ pub trait BlobSink {
 /// Where the decoder finds the byte strings of the model.
 pub trait BlobSource {
     /// The bytes of blob `id`, or `None` when they are lost (a damaged or missing entry): a lost blob is a note and a picture that is not shown
+    /// (`docs/diacraft-format.md` 2.10), never a refusal.
     fn get(&self, id: BlobId) -> Option<Arc<[u8]>>;
 }
 
 /// Where a decode finds the trees of the parts a document part lists, **one at a time**: it asks for a part, reads it, lets the tree go, and then asks for the
 /// next, so that the trees it holds at once are the document's and one part's, whatever the number of pages. A caller that reads a package gives
 /// each part by parsing it when it is asked for, at limits whose depth and items it holds one tree to ([`open_limits`]) and with the part's bytes let go once the tree
+/// is made, and one that already holds the trees ([`decode()`]) gives references to them.
 pub trait PartSource {
     /// What a part is when it is given: the tree itself, or a reference to it.
     type Tree: std::borrow::Borrow<El>;
@@ -229,4 +277,3 @@ pub fn open_limits() -> Limits {
     limits.xml.max_depth = diacraft_container::limits::XML_DEPTH_CEILING;
     limits
 }
-

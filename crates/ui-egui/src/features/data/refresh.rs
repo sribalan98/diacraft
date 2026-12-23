@@ -1,42 +1,44 @@
-//! Refresh in the window: **Refresh All** and its menu, the question before a file is read, the **Refresh
-//! Data** box, the refresh by the clock and the refresh in the browser. The Configure Refresh box is `configure_refresh.rs` and the pane that
-//! lists the conflicts of a refresh is `refresh_conflicts.rs`. Every read and every change is an engine command (`data.refresh`, `data.refresh_status`, `data.view`): the window asks,
-//! shows what they answer, and keeps nothing of the data.
+//! Refresh in the window: **Refresh All** and its menu, the question before a file is read,
+//! the **Refresh Data** box, the refresh by the clock and the refresh in the browser.
 //!
-//! **Refresh All** (`window.refreshAll`) refreshes every data set the Refresh Data list holds, in the order of the tabs. **Refresh Data...** (`window.refreshData`) opens the box: a list of the
-//! data sets with the time each was last refreshed and how its last refresh went (**Completed**, **Unable to connect**), **Refresh** for the ones selected (greyed until one is; Ctrl and a
-//! press select several), **Refresh All**, **Stop** (greyed: a refresh is done when the press returns), **Configure...** (greyed until a data set is selected), **Show this dialog box on file
-//! open**, **Close** and **Help**. A press on the heading Data Source sets the order of a refresh: the order of the tabs, then by name, then by name backwards.
-//!
-//! **The question**: a file the person did not pick in this session is read only with their yes, which the engine remembers by the file's path. Before a refresh the window asks `data.refresh_status`
-//! which files are not yet trusted, and asks about each in turn, "Refresh reads <path>. Read it?", **Read** or **Cancel** (the owner's words). A **Cancel** reads nothing of that data set and the box
-//! says Canceled. No question comes for a file the person picked. The refresh by the clock never asks: a data set whose file is not yet trusted waits for a refresh the person makes.
-//!
-//! **A data set that cannot be read** (its file is gone, or the key column is no longer in it) gets a box of its own after a refresh the person made: **Skip Refresh** goes on, **Stop All** and **More
-//! Info** are greyed. The data set changes nothing and the refresh adds no undo step for it.
-//!
-//! **By the clock** the window asks `data.refresh_status` every [`CHECK_EVERY`] seconds of its own clock while some data set has an interval, when no box is open and no text is
-//! being edited, and refreshes each data set that is due and trusted, one undo step each. **In the browser** a path cannot be read: Refresh opens the browser's file chooser for each
-//! data set in turn and reads the file chosen (`data.refresh {bytes}`); the refresh by the clock and Show this dialog box on file open are off there.
-//!
-//! **Autolink After Refresh** is a check item on the menu (`window.autolinkAfterRefresh`) that the window keeps for the drawing on view: ticked, each refresh asks the engine to link the rows it
-//! adds, by the rules of the data set's last Link Data run, and when the data set has none the Automatic Link wizard opens once.
+//! `docs/commands/data.md`, "Link Data and refresh in the window", gives the rules and the window commands. Every read and
+//! every change is an engine command (`data.refresh`, `data.refresh_status`, `data.view`): the window asks, shows what they answer, and keeps
+//! nothing of the data. The files are read beside the window's thread (`refresh/reading.rs`, and `refresh/due.rs` for the clock), except by the
+//! command `window.refreshAll`, whose answer says what was read. A file the person did not pick in this session is read only with their yes, which the engine remembers by the
+//! file's path; the refresh by the clock never asks, and a data set whose file is not yet trusted waits for a refresh the person makes. The
+//! Configure Refresh box is `configure_refresh.rs`, and the pane that lists the conflicts of a refresh is `refresh_conflicts.rs`.
+
+mod due;
+mod order;
+mod pick;
+mod reading;
+mod refresh_state;
+mod run;
+
+pub(crate) use refresh_state::RefreshState;
+
+use due::Due;
+use order::Order;
+use pick::Pick;
+use run::Run;
+use std::collections::BTreeSet;
 use std::sync::Arc;
-use std::sync::mpsc::{Receiver, TryRecvError};
+use std::sync::mpsc::TryRecvError;
 use std::time::Duration;
 
-use base64::Engine as _;
-use diacraft_engine::{EngineError, Result, shown};
+use diacraft_engine::file_access::ScopeHandle;
+use diacraft_engine::{Result, shown};
 use egui::{Align2, Context, Id, Key, Modifiers, Rect, RichText, Sense, Ui, vec2};
 use serde_json::{Map, Value, json};
 
 use crate::app::DiacraftApp;
-use crate::ask::Card;
-use crate::data_file::{FileKind, Seen, Wanted};
-use crate::file_host::FileHost;
-use crate::shape_data::words;
-use crate::theme::{self, Tokens, size};
-use crate::widgets::{self, label_colour, paint_button_bg};
+use crate::commands::{bad, flag as command_flag, optional_whole};
+use crate::dialogs::ask::Card;
+use crate::dialogs::shape_data::words;
+use crate::features::data::file::{FileKind, Seen, Wanted};
+use crate::features::data::reads::DataRead;
+use crate::window::theme::{self, Tokens, size};
+use crate::window::widgets::{self, label_colour, paint_button_bg};
 
 /// How often the window asks which data sets are due, by its own clock.
 const CHECK_EVERY: Duration = Duration::from_secs(15);
@@ -54,6 +56,7 @@ const PATH_SHOWN: usize = 600;
 const MOST_FAILURES: usize = 64;
 
 // What the Progress column says.
+const READING: &str = "Reading";
 const COMPLETED: &str = "Completed";
 const UNABLE: &str = "Unable to connect";
 const CANCELED: &str = "Canceled";
@@ -62,23 +65,6 @@ const NEEDS_FILE: &str = "Needs the file";
 
 /// The most data sets the window lists.
 const MOST_SETS: usize = 64;
-
-/// A whole number of `p` that may be left out.
-pub(crate) fn whole(p: &Map<String, Value>, key: &str, cmd: &str) -> Result<Option<u32>> {
-    match p.get(key) {
-        None | Some(Value::Null) => Ok(None),
-        Some(v) => v.as_u64().and_then(|n| u32::try_from(n).ok()).map(Some).ok_or_else(|| bad(cmd, format!("`{key}` must be a whole number"))),
-    }
-}
-
-/// A true or false of `p` that may be left out.
-pub(crate) fn truth(p: &Map<String, Value>, key: &str, cmd: &str) -> Result<Option<bool>> {
-    match p.get(key) {
-        None | Some(Value::Null) => Ok(None),
-        Some(Value::Bool(b)) => Ok(Some(*b)),
-        Some(_) => Err(bad(cmd, format!("`{key}` must be true or false"))),
-    }
-}
 
 /// What `data.refresh_status` says of one data set.
 #[derive(Clone, Debug)]
@@ -113,17 +99,6 @@ struct Line {
     progress: String,
 }
 
-/// A refresh the person asked for that waits for their yes to some files.
-struct Run {
-    /// Every data set of it, in the order to refresh them.
-    sets: Vec<u32>,
-    /// The data sets whose files are not trusted yet, with the file; the first is the one asked about.
-    asking: Vec<(u32, String)>,
-    /// The data sets the person said yes to, each with the file it was asked about.
-    yes: Vec<(u32, String)>,
-    declined: Vec<u32>,
-}
-
 /// A data set that could not be refreshed, for its box.
 #[derive(Clone, Debug)]
 struct Failure {
@@ -131,34 +106,24 @@ struct Failure {
     reason: String,
 }
 
-/// The browser's chooser, open for one data set.
-struct Pick {
-    set: u32,
-    rx: Receiver<Option<PathBuf>>,
-    host: Arc<dyn FileHost>,
-/// The data sets a refresh in the browser still has to ask a file for, and the chooser that is open.
+/// The data sets a refresh in the browser still has to ask a file for, the chooser that is open, and the data set whose file is being read.
 struct Web {
     queue: Vec<u32>,
     current: Option<Pick>,
+    reading: Option<(u32, Asked)>,
 }
 
-/// What the window keeps of refreshing, while a box is open and for the drawing on view.
-#[derive(Default)]
-pub struct RefreshState {
-    dialog: Option<Dialog>,
-    run: Option<Run>,
-    failures: Vec<Failure>,
-    /// What the Progress column says of each data set refreshed in this window.
-    progress: BTreeMap<u32, &'static str>,
-    asked_at: Option<Duration>,
-    web: Option<Web>,
-    pub(crate) configure: crate::configure_refresh::ConfigureState,
-    pub(crate) conflicts: crate::refresh_conflicts::ConflictsState,
-    fn card_up(&self) -> bool {
+/// A `data.refresh` whose files are being read: what it is given, and the read.
+struct Asked {
+    params: Value,
+    read: DataRead,
+}
+
 /// What a press in the Refresh Data box asks for.
 enum Press {
     Refresh,
     RefreshAll,
+    Stop,
     Configure,
     Close,
     ShowOnOpen(bool),
@@ -202,24 +167,32 @@ impl DiacraftApp {
 
     // ---------------------------------------------------------------------------------------------------------- the commands
 
-    /// `window.refreshAll`: refreshes every data set the list holds, asking first about the files not yet trusted.
+    /// `window.refreshAll`: refreshes every data set the list holds, asking first about the files not yet trusted. The files are read before it answers.
     pub(crate) fn refresh_all_command(&mut self) -> Result<Value> {
-        const ID: &str = "window.refreshAll";
-        let sets: Vec<u32> = self.refresh_status().0.into_iter().filter(|s| s.listed).map(|s| s.set).collect();
-        if sets.is_empty() {
-            return Err(bad(ID, "no data set is listed in Refresh Data"));
+        let sets = self.sets_of_refresh_all()?;
+        self.begin_refresh(sets, true)
+    }
+
+    /// Refresh All of the ribbon, pressed: as the command, but the window goes on while the files are read.
+    pub(crate) fn press_refresh_all(&mut self) {
+        if let Err(e) = self.sets_of_refresh_all().and_then(|sets| self.begin_refresh(sets, false)) {
+            self.set_notice(&words(&e));
         }
-        self.begin_refresh(sets)
+    }
+
+    fn sets_of_refresh_all(&mut self) -> Result<Vec<u32>> {
+        let sets: Vec<u32> = self.refresh_status().0.into_iter().filter(|s| s.listed).map(|s| s.set).collect();
+        if sets.is_empty() { Err(bad("window.refreshAll", "no data set is listed in Refresh Data")) } else { Ok(sets) }
     }
 
     /// `window.refreshData {set?, close?}`: opens the Refresh Data box, with the data set `set` selected. An open box stays as it is.
     pub(crate) fn refresh_data_command(&mut self, p: &Map<String, Value>) -> Result<()> {
         const ID: &str = "window.refreshData";
-        if truth(p, "close", ID)?.unwrap_or(false) {
+        if command_flag(ID, p, "close")?.unwrap_or(false) {
             self.ui.refresh.dialog = None;
             return Ok(());
         }
-        let set = whole(p, "set", ID)?;
+        let set = optional_whole(ID, p, "set")?;
         if let Some(set) = set
             && !self.refresh_status().0.iter().any(|s| s.set == set && s.listed)
         {
@@ -235,10 +208,10 @@ impl DiacraftApp {
         Ok(())
     }
 
-    /// `window.autolinkAfterRefresh {on?}`: sets Autolink After Refresh, or turns it the other way.
+    /// `window.autolinkAfterRefresh {on?}`: sets Autolink After Refresh, or turns it the other way. The window keeps it for the drawing on view.
     pub(crate) fn autolink_after_refresh_command(&mut self, p: &Map<String, Value>) -> Result<()> {
         const ID: &str = "window.autolinkAfterRefresh";
-        let on = truth(p, "on", ID)?.unwrap_or(!self.ui.refresh.autolink);
+        let on = command_flag(ID, p, "on")?.unwrap_or(!self.ui.refresh.autolink);
         self.ui.refresh.autolink = on;
         Ok(())
     }
@@ -256,11 +229,17 @@ impl DiacraftApp {
     // ---------------------------------------------------------------------------------------------------------- a refresh the person asked for
 
     /// Starts the refresh of `sets`, in this order: in the browser by asking for each file; else by asking about the files not yet trusted, and then reading them. Answers `{asked: true}`
-    /// while a question or the browser's chooser waits for the person, else what `data.refresh` answered.
-    pub(crate) fn begin_refresh(&mut self, sets: Vec<u32>) -> Result<Value> {
+    /// while a question, the browser's chooser or a read is waited for, else what `data.refresh` answered. `at_once`, for a command: files that need no question are read before it answers.
+    pub(crate) fn begin_refresh(&mut self, sets: Vec<u32>, at_once: bool) -> Result<Value> {
+        if at_once {
+            // What this reads and answers takes the place of a refresh that is still reading.
+            self.ui.refresh.run.take_if(|run| run.reading.is_some());
+        }
         if self.ui.refresh.run.is_some() || self.ui.refresh.web.is_some() {
             return Ok(json!({"asked": true}));
         }
+        // The person's refresh comes before the clock's, which finds what is still due the next time it looks.
+        self.ui.refresh.due = None;
         let status = self.refresh_status().0;
         let wanted: Vec<&Status> = sets.iter().filter_map(|id| status.iter().find(|s| s.set == *id)).collect();
         if self.hosting.host.is_some() {
@@ -275,45 +254,21 @@ impl DiacraftApp {
             if queue.is_empty() {
                 return Ok(json!({"changed": false, "results": []}));
             }
-            self.ui.refresh.web = Some(Web { queue, current: None });
+            self.ui.refresh.web = Some(Web { queue, current: None, reading: None });
             return Ok(json!({"asked": true}));
         }
         let asking: Vec<(u32, String)> =
             wanted.iter().filter(|s| s.refreshes && !s.needs_file && !s.trusted).filter_map(|s| s.path.clone().map(|path| (s.set, path))).collect();
         let sets: Vec<u32> = wanted.iter().map(|s| s.set).collect();
-        self.ui.refresh.run = Some(Run { sets, asking, yes: Vec::new(), declined: Vec::new() });
-        if self.ui.refresh.run.as_ref().is_some_and(|run| run.asking.is_empty()) {
+        let (scope, asks) = (ScopeHandle::capture(), !asking.is_empty());
+        self.ui.refresh.run = Some(Run { sets, asking, yes: Vec::new(), declined: Vec::new(), scope, reading: None });
+        if !asks && at_once {
             return self.finish_refresh();
         }
+        if !asks {
+            self.read_refresh();
+        }
         Ok(json!({"asked": true}))
-    }
-
-    /// The refresh itself, once every question is answered: one `data.refresh` for the data sets the person did not decline, one undo step.
-    fn finish_refresh(&mut self) -> Result<Value> {
-        let Some(run) = self.ui.refresh.run.take() else { return Ok(json!({"changed": false, "results": []})) };
-        for set in &run.declined {
-            self.ui.refresh.progress.insert(*set, CANCELED);
-        }
-        let ids: Vec<u32> = run.sets.iter().copied().filter(|id| !run.declined.contains(id)).collect();
-        if ids.is_empty() {
-            return Ok(json!({"changed": false, "results": []}));
-        }
-        let mut params = json!({"sets": ids});
-        // A yes holds for the file it was asked about: a data set whose file is not that one now is not trusted.
-        let current = self.refresh_status().0;
-        let trusted: Vec<u32> = run
-            .yes
-            .iter()
-            .filter(|(set, path)| current.iter().any(|s| s.set == *set && s.path.as_deref() == Some(path.as_str())))
-            .map(|(set, _)| *set)
-            .collect();
-        if !trusted.is_empty() {
-            params["trust"] = json!(trusted);
-        }
-        self.add_autolink(&mut params);
-        let answer = self.execute("data.refresh", &params)?;
-        self.refreshed(&answer, true);
-        Ok(answer)
     }
 
     /// Autolink After Refresh: the refresh also links the rows it adds, on the page on view.
@@ -380,7 +335,8 @@ impl DiacraftApp {
         self.web_refresh_step(ctx);
     }
 
-    /// The question about a file, and the box of a data set that could not be read.
+    /// The question about a file, and the box of a data set that could not be read: Skip Refresh goes on, and Stop All and More Info are
+    /// greyed.
     fn refresh_cards(&mut self, ctx: &Context, t: Tokens) {
         self.skip_known_yes();
         if let Some((set, path)) = self.ui.refresh.run.as_ref().and_then(|run| run.asking.first().cloned()) {
@@ -421,13 +377,13 @@ impl DiacraftApp {
 
     /// Two data sets of one file are asked about once: the engine trusts a file by its path.
     fn skip_known_yes(&mut self) {
-        let Some(run) = self.ui.refresh.run.as_mut() else { return };
+        let Some(run) = self.ui.refresh.run.as_mut().filter(|run| run.reading.is_none()) else { return };
         let known: Vec<String> = run.yes.iter().map(|(_, path)| path.clone()).collect();
         let (known_now, still): (Vec<_>, Vec<_>) = std::mem::take(&mut run.asking).into_iter().partition(|(_, path)| known.contains(path));
         run.yes.extend(known_now);
         run.asking = still;
         if run.asking.is_empty() {
-            self.finish_refresh_with_notice();
+            self.read_refresh();
         }
     }
 
@@ -444,14 +400,8 @@ impl DiacraftApp {
         self.skip_known_yes();
     }
 
-    /// Finishes the refresh the questions waited for, and says a refusal.
-    fn finish_refresh_with_notice(&mut self) {
-        if let Err(e) = self.finish_refresh() {
-            self.set_notice(&words(&e));
-        }
-    }
-
-    /// The Refresh Data box.
+    /// The Refresh Data box: the data sets with their last refresh and its progress, Refresh for the ones selected (Ctrl and a press select
+    /// several), Refresh All, Stop (greyed unless files are being read), Configure..., Show this dialog box on file open, Close and Help.
     fn refresh_data_dialog(&mut self, ctx: &Context, t: Tokens) {
         let Some(mut d) = self.ui.refresh.dialog.take() else { return };
         let (lines, on_open) = self.refresh_lines(d.order);
@@ -460,11 +410,7 @@ impl DiacraftApp {
         d.selected.retain(|set| lines.iter().any(|l| l.set == *set));
         let web = self.hosting.host.is_some();
         // A question, the box of a data set that could not be read, Configure Refresh and the wizards are drawn over this box and take the keys first.
-        let covered = self.ui.refresh.card_up()
-            || self.ui.refresh.configure.is_open()
-            || self.ui.data.is_open()
-            || self.ui.link_data.is_open()
-            || self.ui.refresh.conflicts.is_open();
+        let (covered, reads) = (self.refresh_box_covered(), self.refreshing_now());
         let screen = ctx.content_rect();
         let width = (screen.width() - 60.0).clamp(340.0, 580.0);
         let mut press = None;
@@ -476,9 +422,9 @@ impl DiacraftApp {
             ui.add_space(8.0);
             draw_list(ui, &t, &mut d, &lines, screen.height(), &mut press, &mut seen);
             ui.add_space(8.0);
-            buttons(ui, &d, !lines.is_empty(), web, &mut show_on_open, &mut press, &mut seen);
+            buttons(ui, &d, (!lines.is_empty(), reads, web), &mut show_on_open, &mut press, &mut seen);
         });
-        crate::ask::keep_centred(ctx, modal.response.rect);
+        crate::dialogs::ask::keep_centred(ctx, modal.response.rect);
         for (name, rect, enabled) in seen {
             self.note(name, rect, enabled);
         }
@@ -508,8 +454,12 @@ impl DiacraftApp {
     /// Does what a press in the Refresh Data box asks for; the box is open again already.
     fn after_refresh_press(&mut self, press: Press, all: Vec<u32>, picked: Vec<u32>) {
         let outcome = match press {
-            Press::Refresh => self.begin_refresh(picked).map(|_| ()),
-            Press::RefreshAll => self.begin_refresh(all).map(|_| ()),
+            Press::Refresh => self.begin_refresh(picked, false).map(|_| ()),
+            Press::RefreshAll => self.begin_refresh(all, false).map(|_| ()),
+            Press::Stop => {
+                self.stop_refresh();
+                Ok(())
+            }
             Press::Configure => match picked.first() {
                 Some(set) => self.execute("window.configureRefresh", &json!({"set": set})).map(|_| ()),
                 None => Ok(()),
@@ -524,40 +474,46 @@ impl DiacraftApp {
 
     // ---------------------------------------------------------------------------------------------------------- by the clock
 
-    /// The refresh by the clock: every [`CHECK_EVERY`] it refreshes the data sets that are due and whose files are trusted, one undo step each. Never while a box or a
-    /// question is up, a text is being edited, or in the browser (which cannot read a path).
-    pub(crate) fn run_automatic_refresh(&mut self, ctx: &Context) {
-        if self.hosting.host.is_some() {
-            return;
+    /// The refreshing of a frame: takes what was read for the refresh the person asked for, and refreshes by the clock. Runs before a frame draws anything.
+    pub(crate) fn advance_refresh(&mut self, ctx: &Context) {
+        self.advance_data_reads(ctx);
+        self.take_refresh();
+        // The browser cannot read a path.
+        if self.hosting.host.is_none() {
+            // The clock is the window's own: what it does is the person's, also in a frame that was handed a program's input. A file only a program said yes to is still read under that
+            // program's roots, which the engine keeps with the yes.
+            ScopeHandle::default().run_replay(|| self.run_automatic_refresh(ctx));
         }
-        let Some(counting) = self.session.document().map(|doc| doc.data_sets.iter().any(|set| set.settings().interval > 0)) else { return };
+    }
+
+    /// The refresh by the clock: every [`CHECK_EVERY`] it refreshes the data sets that are due and whose files are trusted, one after another and one undo step each. It
+    /// begins nothing and changes nothing while a box or a question is up, a text is being edited or the person's own refresh runs.
+    fn run_automatic_refresh(&mut self, ctx: &Context) {
+        let counting = self.session.document().is_some_and(|doc| doc.data_sets.iter().any(|set| set.settings().interval > 0));
         if !counting {
+            self.ui.refresh.due = None;
             return;
         }
         let now = self.clock.now();
-        if let Some(at) = self.ui.refresh.asked_at {
+        if let Some(at) = self.ui.refresh.asked_at.filter(|_| self.ui.refresh.due.is_none()) {
             let waited = now.saturating_sub(at);
             if waited < CHECK_EVERY {
                 ctx.request_repaint_after(CHECK_EVERY.saturating_sub(waited));
                 return;
             }
         }
-        if self.is_modal_open() || self.ui.edit.editing_text() {
+        if self.is_modal_open() || self.ui.edit.editing_text() || self.ui.refresh.run.is_some() {
             // Asked again in the next frame that is free.
             ctx.request_repaint_after(Duration::from_secs(1));
             return;
         }
-        self.ui.refresh.asked_at = Some(now);
         ctx.request_repaint_after(CHECK_EVERY);
-        let due: Vec<u32> = self.refresh_status().0.into_iter().filter(|s| s.due && s.trusted && !s.needs_file).map(|s| s.set).collect();
-        for set in due {
-            let mut params = json!({"sets": [set]});
-            self.add_autolink(&mut params);
-            match self.execute("data.refresh", &params) {
-                Ok(answer) => self.refreshed(&answer, false),
-                Err(e) => self.set_notice(&words(&e)),
-            }
+        if self.ui.refresh.due.is_none() {
+            self.ui.refresh.asked_at = Some(now);
+            let due = self.refresh_status().0.into_iter().filter(|s| s.due && s.trusted && !s.needs_file).map(|s| s.set).collect();
+            self.ui.refresh.due = Some(Due { sets: due, reading: None });
         }
+        self.refresh_due_sets();
     }
 
     // ---------------------------------------------------------------------------------------------------------- when a drawing opens
@@ -590,8 +546,13 @@ impl DiacraftApp {
                 Err(TryRecvError::Disconnected) | Ok(None) => {
                     self.ui.refresh.progress.insert(pick.set, CANCELED);
                 }
-                Ok(Some(path)) => self.refresh_from_chosen(pick.set, &path, &host),
+                Ok(Some(path)) => web.reading = self.read_chosen(pick.set, &path, &host).map(|asked| (pick.set, asked)),
             }
+        }
+        // The next file is asked for once the one before has been read.
+        if !self.take_chosen(&mut web) {
+            self.ui.refresh.web = Some(web);
+            return;
         }
         if !web.queue.is_empty() {
             let set = web.queue.remove(0);
@@ -607,27 +568,6 @@ impl DiacraftApp {
         }
         if web.current.is_some() || !web.queue.is_empty() {
             self.ui.refresh.web = Some(web);
-        }
-    }
-
-    /// Refreshes the data set `set` with the file the browser put at `path` in the engine's memory, which is let go of afterwards.
-    fn refresh_from_chosen(&mut self, set: u32, path: &Path, host: &Arc<dyn FileHost>) {
-        let bytes = diacraft_engine::memfs::take(path);
-        host.release(path);
-        let Some(bytes) = bytes else {
-            self.ui.refresh.progress.insert(set, UNABLE);
-            self.set_notice("The file the browser chose could not be read.");
-            return;
-        };
-        let text = base64::engine::general_purpose::STANDARD.encode(bytes);
-        let mut params = json!({"sets": [set], "bytes": text});
-        self.add_autolink(&mut params);
-        match self.execute("data.refresh", &params) {
-            Ok(answer) => self.refreshed(&answer, true),
-            Err(e) => {
-                self.ui.refresh.progress.insert(set, UNABLE);
-                self.set_notice(&words(&e));
-            }
         }
     }
 
@@ -656,6 +596,7 @@ impl DiacraftApp {
             "asking": asking,
             "failures": failures,
             "autolink": self.ui.refresh.autolink,
+            "reading": self.ui.refresh.sets_read(),
             "web": self.ui.refresh.web.as_ref().map(|w| json!({"queue": w.queue, "choosing": w.current.as_ref().map(|c| c.set)})),
             "configure": self.configure_refresh_state(),
             "conflicts": self.refresh_conflicts_state(),
@@ -711,18 +652,6 @@ fn when_shown(time: Option<&str>) -> String {
     }
 }
 
-/// How the list is ordered: by the data sets' tabs, or by name (the heading Data Source).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-enum Order {
-    #[default]
-    Tabs,
-    Name,
-    NameBackwards,
-}
-
-impl Order {
-    fn next(self) -> Order {
-    fn word(self) -> &'static str {
 /// The heading and the rows of the list.
 fn draw_list(ui: &mut Ui, t: &Tokens, d: &mut Dialog, lines: &[Line], screen_height: f32, press: &mut Option<Press>, seen: &mut Seen) {
     let width = ui.available_width();
@@ -780,16 +709,19 @@ fn button(ui: &mut Ui, seen: &mut Seen, label: &str, name: &str, enabled: bool) 
 }
 
 /// The buttons, the box that shows the dialog when a file opens, and Help and Close.
-fn buttons(ui: &mut Ui, d: &Dialog, any: bool, web: bool, show_on_open: &mut bool, press: &mut Option<Press>, seen: &mut Seen) {
+///
+/// `any`: the list has a data set; `reads`: files are being read; `web`: the window is in a browser.
+fn buttons(ui: &mut Ui, d: &Dialog, (any, reads, web): (bool, bool, bool), show_on_open: &mut bool, press: &mut Option<Press>, seen: &mut Seen) {
     ui.horizontal_wrapped(|ui| {
-        if button(ui, seen, "Refresh", "refreshdata.refresh", !d.selected.is_empty()) {
+        if button(ui, seen, "Refresh", "refreshdata.refresh", !d.selected.is_empty() && !reads) {
             *press = Some(Press::Refresh);
         }
-        if button(ui, seen, "Refresh All", "refreshdata.refresh_all", any) {
+        if button(ui, seen, "Refresh All", "refreshdata.refresh_all", any && !reads) {
             *press = Some(Press::RefreshAll);
         }
-        // A refresh is done when its press returns, so there is never one to stop.
-        button(ui, seen, "Stop", "refreshdata.stop", false);
+        if button(ui, seen, "Stop", "refreshdata.stop", reads) {
+            *press = Some(Press::Stop);
+        }
         if button(ui, seen, "Configure...", "refreshdata.configure", !d.selected.is_empty()) {
             *press = Some(Press::Configure);
         }
@@ -808,14 +740,5 @@ fn buttons(ui: &mut Ui, d: &Dialog, any: bool, web: bool, show_on_open: &mut boo
 }
 
 #[cfg(test)]
-mod tests {
-        fn choose(&self, _: &Context, _: crate::file_host::Want) -> Receiver<Option<PathBuf>> {
-            std::sync::mpsc::channel().1
-        }
-
-        fn deliver(&self, _: &Context, _: &Path) -> Receiver<std::result::Result<crate::file_host::Delivered, String>> {
-            std::sync::mpsc::channel().1
-        }
-
-        fn dropped(&self) -> Vec<crate::file_host::DroppedFile> {
-}
+#[path = "../../../../../unit-tests/crates/ui-egui/src/features/data/refresh/tests.rs"]
+mod tests;

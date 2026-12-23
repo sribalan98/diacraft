@@ -1,11 +1,16 @@
-//! What a master that names pages costs the listing, counted (the findings of the security scan): the places the listing holds for an instance, and the cells found for an
+//! What a master that names pages costs the listing, counted: the places the listing holds for an instance, and the cells found for an
 //! instance when a change to the pages is worked out, are charged to the commit (its memory and its steps), and a commit that cannot hold them gives the listing up and says so.
 
 use diacraft_doc::RowKey;
 use diacraft_testkit::build::{DocBuilder, MasterBuilder, PageBuilder, ShapeBuilder};
 
+use crate::rules::KEY_BYTES;
+
+use super::*;
+
 /// Master 1 holds a shape 5 whose `Width` reads `names` different pages (a `SUM`) and which has `cells` rows of `Scratch` that each read the page numbered 7; `instances` instances of it sit
 /// on page 2. Page 1 is called "1" and holds a shape 3.
+pub(super) fn instances_of_a_master_that_names_pages(names: u32, cells: u32, instances: u32) -> Document {
     let refs: Vec<String> = (1..=names).map(|n| format!("Pages[{n}]!Sheet.3!Width")).collect();
     let mut shape = ShapeBuilder::new(5).formula("Width", &if names == 0 { "0".to_owned() } else { format!("SUM({})", refs.join(",")) }, "0");
     for k in 0..cells {
@@ -23,16 +28,19 @@ use diacraft_testkit::build::{DocBuilder, MasterBuilder, PageBuilder, ShapeBuild
 }
 
 /// The document with a page numbered 7 added, and what that gave another reading.
+pub(super) fn page_seven_is_added(doc: &Document) -> (Document, PageNames) {
     let mut now = doc.clone();
     now.add_page(Some("7")).expect("a page");
     let names = PageNames::between(doc, &now);
     (now, names)
 }
 
+pub(super) fn context(steps: u64, bytes: u64) -> EvalCtx {
     EvalCtx::new(EvalOptions::default(), Budget { steps, bytes })
 }
 
 /// The listing of `doc`, made within a budget that holds it.
+pub(super) fn listed(doc: &Document) -> PageLinks {
     let mut ctx = context(Budget::DEFAULT_STEPS, Budget::DEFAULT_BYTES);
     let mut ev = Evaluator::new(doc, &mut ctx);
     let mut links = PageLinks::default();
@@ -44,6 +52,7 @@ use diacraft_testkit::build::{DocBuilder, MasterBuilder, PageBuilder, ShapeBuild
 /// **The listing is charged for what it holds.** An instance that inherits the names of its master shape is listed under each of them, so a master that names 200 pages and 500 instances of it
 /// are 100,000 places in the index of names, and the listing is charged for them, a quarter of the bytes of a place each, and not for the 500 instances alone.
 #[test]
+#[expect(clippy::cast_possible_truncation, reason = "the test's names and instances are small")]
 fn the_listing_is_charged_for_each_name_each_instance_inherits() {
     const NAMES: u64 = 200;
     const INSTANCES: u64 = 500;

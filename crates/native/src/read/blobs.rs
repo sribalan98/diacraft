@@ -1,5 +1,17 @@
+//! The blobs of a package, fetched when the decode asks for one: an entry is inflated only when it is named, and only when the size it states is the record's.
+
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::sync::Arc;
+
 use diacraft_container::zip::IntoJob;
 use diacraft_container::zip::Method;
+use diacraft_container::{ContainerError, Work};
+use diacraft_sheetxml::model::{BlobId, BlobSource};
+
+use crate::error::NativeError;
+
+use super::{Package, Record, room_for};
 
 /// The smallest blob worth a thread: a smaller one is inflated in less time than it takes to hand over, and **a blob that is stored is copied at the speed of memory** and is never prefetched.
 const PREFETCH_MIN_BYTES: u64 = 64 * 1024;
@@ -7,9 +19,14 @@ const PREFETCH_MIN_BYTES: u64 = 64 * 1024;
 /// The blobs of a package, fetched when the decode asks for one: an entry is inflated only when it is named, and only when the size it states is the record's. A blob
 /// that is missing, whose checksum fails or whose size is not the record's is lost (`None`); one that passes a limit or runs out of memory is a refusal, kept in the
 /// package for the read to return.
+pub(super) struct Blobs<'c, 'a> {
+    package: &'c RefCell<Package<'a>>,
+    pub(super) records: Arc<HashMap<u32, Record>>,
+    pub(super) loaded: RefCell<HashMap<u32, Arc<[u8]>>>,
     /// The blobs that threads inflated before the decode asked for them, by number: what each came to, to be given when it is asked for, **as if it had been inflated then**.
     prefetched: RefCell<HashMap<u32, Prefetched>>,
     /// How many blobs were inflated ahead.
+    pub(super) ahead: usize,
 }
 
 /// A blob inflated ahead of the decode's request: the buffer filled or the error, and what it cost. The package counts neither until the blob is asked for.
@@ -17,8 +34,10 @@ struct Prefetched {
     result: Result<Arc<[u8]>, ContainerError>,
     work: Work,
 }
+
 impl<'c, 'a> Blobs<'c, 'a> {
     /// The blobs of `package` that `records` name, none inflated yet.
+    pub(super) fn new(package: &'c RefCell<Package<'a>>, records: Arc<HashMap<u32, Record>>) -> Blobs<'c, 'a> {
         Blobs { package, records, loaded: RefCell::new(HashMap::new()), prefetched: RefCell::new(HashMap::new()), ahead: 0 }
     }
 
@@ -27,6 +46,7 @@ impl<'c, 'a> Blobs<'c, 'a> {
     /// blobs are given to the decode when it asks for them as if inflated then: **their cost is counted, their errors are met, and the package total counts them, in the order the decode asks**, so the
     /// document, the notes and the refusal are those of the read that inflates each when it is asked for. A blob that no record names once, that is small, or that no buffer can be made for is left
     /// to be inflated when asked for. A blob that is never asked for is let go with the read and costs nothing that is counted.
+    pub(super) fn prefetch(&self, threads: usize) -> usize {
         let package = self.package.borrow_mut();
         let mut named: HashMap<usize, Vec<u32>> = HashMap::new();
         for (id, record) in self.records.iter() {
@@ -103,4 +123,3 @@ impl BlobSource for Blobs<'_, '_> {
         }
     }
 }
-

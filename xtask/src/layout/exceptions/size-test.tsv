@@ -1,0 +1,145 @@
+# The findings of `cargo xtask sizes` (check `size-test`) that the tree may still hold: a path, a tab, the most lines the file may have, a tab and the reason it may stay.
+# The list only shrinks: `cargo xtask sizes --shrink` drops or lowers the entries that no longer apply and keeps their reasons.
+# `cargo xtask sizes --deny` fails on a row with no reason.
+crates/testkit/src/build/package.rs	1050	the builders of the in-code packages that tests ask for
+crates/testkit/src/strategies/model.rs	1306	one proptest strategy of whole models
+integration-tests/apps/diacraft-cli/it/convert/convert.rs	1078	the convert command, run through the binary
+integration-tests/apps/diacraft-cli/it/steps/run.rs	1299	run, commands, version and help, run through the binary
+integration-tests/crates/calc/it/functions/path_functions.rs	1263	the vectors of the path functions
+integration-tests/crates/calc/it/functions/text_measure.rs	1229	the vectors of TEXTWIDTH and TEXTHEIGHT
+integration-tests/crates/container/it/canon/canon.rs	1461	each rule of the content check, paired with a planted difference
+integration-tests/crates/doc/it/held/native_model.rs	1702	what the model holds of both formats, and what it costs
+integration-tests/crates/emf/it/plus.rs	1223	the EMF+ dual records of the writer
+integration-tests/crates/engine/it/cmd/command_sweep.rs	2235	the sweeps that run every command in every session state
+integration-tests/crates/engine/it/draw/alt_text/alt_text.rs	1052	alt text on shapes, pages and masters, and the first accessibility check
+integration-tests/crates/engine/it/draw/callouts/callout_decor.rs	1063	the eighteen decorative callout designs
+integration-tests/crates/engine/it/draw/connect/conn_points/conn_points.rs	1328	doubling and halving connection points through the command
+integration-tests/crates/engine/it/draw/connect/conn_points/conn_points_edges.rs	1040	the edges of an outline and the connection points on each
+integration-tests/crates/engine/it/draw/connect/conn_points/conn_points_files.rs	1216	doubled and halved connection points saved to files and read back
+integration-tests/crates/engine/it/draw/connect/conn_refs/conn_refs.rs	1165	references to connection rows, kept when rows move or go
+integration-tests/crates/engine/it/draw/container/classifier_files.rs	1241	a classifier list saved and opened again in the three formats
+integration-tests/crates/engine/it/draw/container/classifier_lists.rs	2471	classifier lists: members and separators held as a list
+integration-tests/crates/engine/it/draw/container/container/designs.rs	1147	the fifteen decorative container designs
+integration-tests/crates/engine/it/draw/container/swimlane.rs	1427	swimlanes: the structure of lanes and phases
+integration-tests/crates/engine/it/draw/copy/clip_picture.rs	1146	the pictures a copy offers other programs
+integration-tests/crates/engine/it/draw/copy/clipboard.rs	1632	the clipboard commands: copy, cut, paste and duplicate
+integration-tests/crates/engine/it/draw/data_graphic/data_graphic.rs	1396	the sixteen data graphic styles and their commands
+integration-tests/crates/engine/it/draw/data_graphic/data_graphic/hosts.rs	1355	a data graphic definition applied to shapes
+integration-tests/crates/engine/it/draw/data_graphic/data_graphic/saved_form.rs	1214	a data graphic definition held in its saved form
+integration-tests/crates/engine/it/draw/group/group.rs	1495	group and ungroup through the session
+integration-tests/crates/engine/it/draw/group/group_frame.rs	1006	a group's frame refit after an edit of a member
+integration-tests/crates/engine/it/draw/page/drop_scale.rs	1046	dropping a master on a page of another drawing scale
+integration-tests/crates/engine/it/draw/page/page_copy.rs	1028	a page copied, and background pages
+integration-tests/crates/engine/it/draw/page/page_setup.rs	1229	page setup: size, orientation, scale, paper and Auto Size
+integration-tests/crates/engine/it/draw/page/scale_follow.rs	1075	three drawing-scale faults and the sweep over every stencil
+integration-tests/crates/engine/it/draw/pen/draw_tools.rs	1738	the drawing tools: shape.draw and shape.close
+integration-tests/crates/engine/it/draw/place/arrange.rs	1355	the arrange commands: rotate, flip, order, align and resize
+integration-tests/crates/engine/it/draw/place/panels.rs	1099	Size & Position: pin, size, end, length and placement
+integration-tests/crates/engine/it/draw/protect/protect.rs	3484	every Protection lock on every route a person or program takes
+integration-tests/crates/engine/it/draw/relayout/org_families.rs	1290	the eleven org chart families against the chart's behaviour
+integration-tests/crates/engine/it/draw/relayout/org_groups.rs	2150	org chart positions as real groups
+integration-tests/crates/engine/it/draw/relayout/org_style.rs	2022	the twelve org chart style families on position shapes
+integration-tests/crates/engine/it/draw/reverse/reverse_ends.rs	1068	the Reverse Ends command
+integration-tests/crates/engine/it/draw/shapeops/shapeops_cases.rs	1392	shape operations: the rules beyond the geometric vectors
+integration-tests/crates/engine/it/draw/shapes/edit_foreign.rs	1139	a drawing from another application, edited
+integration-tests/crates/engine/it/draw/text/text_block.rs	1092	the text block: where it is, and its move, resize and turn
+integration-tests/crates/engine/it/formatting/effects/effects_extrusion.rs	1108	a bevel and a 3-D turn written as ODF extrusion
+integration-tests/crates/engine/it/io/across/text_rows.rs	1451	a text row past the first is whole in every saved VSDX file
+integration-tests/crates/engine/it/io/check/save_check_before.rs	1129	the save made in memory by file.check_compatibility
+integration-tests/crates/engine/it/io/disk/resave_sweep.rs	1176	random chains of saves in one session
+integration-tests/crates/engine/it/io/formats/drawiofile/drawio_library.rs	2224	draw.io library shapes drawn as DiaCraft's masters
+integration-tests/crates/engine/it/io/formats/drawiofile/drawio_open.rs	2239	the engine opens draw.io files built in code
+integration-tests/crates/engine/it/io/formats/drawiofile/drawio_save_shapes.rs	1311	Save As draw.io: how a drawing maps to the cells of the file
+integration-tests/crates/engine/it/io/formats/nativefile/native_file.rs	1111	the .diacraft file in the engine: open, save, ledger and stamp
+integration-tests/crates/engine/it/io/formats/odgfile/odg_flip_model.rs	1431	an edit of the pose is never lost silently by the .odg model writer
+integration-tests/crates/engine/it/io/formats/odgfile/odg_poly1d.rs	1187	one-dimensional shapes written to .odg as the polyline they draw
+integration-tests/crates/engine/it/io/formats/odgfile/odg_save_note_trips.rs	1125	the save note's claims and losses on trips across the formats
+integration-tests/crates/engine/it/io/formats/odgfile/odg_untouched_routes.rs	1070	two saves that read back different from what was asked
+integration-tests/crates/engine/it/io/formats/odgfile/odgout_masters.rs	1110	a VSDX drawing with masters saved as .odg and back
+integration-tests/crates/engine/it/sheetview/sheet_files.rs	1111	every ShapeSheet edit survives a save and a reopen in each type
+integration-tests/crates/engine/it/sheetview/sheet_model.rs	1194	random ShapeSheet command sequences checked against a model
+integration-tests/crates/engine/it/sheetview/sheet_rows.rs	2183	ShapeSheet rows and sections: add and delete
+integration-tests/crates/engine/it/sheetview/sheet_write.rs	1105	setting ShapeSheet cells: set_cell and set_cells
+integration-tests/crates/engine/it/snap/snap.rs	1289	snapping itself, on pages built in code
+integration-tests/crates/engine/it/snap/snap_adoption.rs	2266	the changes the snap design's table names, each on its vectors
+integration-tests/crates/engine/it/snap/snap_commands.rs	1020	the snap commands: settings, the snap parameter and guides
+integration-tests/crates/engine/it/snap/snap_glue.rs	1265	glue to guides: a shape held to a guide by its cells
+integration-tests/crates/engine/it/snap/snap_turned_sides.rs	1402	a turned shape lining up its sides with like sides and slanted guides
+integration-tests/crates/engine/it/solutions/garden.rs	1431	raised bed gardens: the rules after an edit, and garden.repeat
+integration-tests/crates/engine/it/solutions/garden_art.rs	1092	the six stencil files of the garden and panel work
+integration-tests/crates/engine/it/solutions/garden_panel_files.rs	1897	the garden and panel parts saved and reopened in three formats
+integration-tests/crates/engine/it/solutions/panel.rs	1154	the rules of a residential electrical panel
+integration-tests/crates/engine/it/stencil/families/embellishments.rs	1197	the Embellishments stencil, reached through the public commands
+integration-tests/crates/engine/it/stencil/model/figure_scale.rs	1070	every built-in master's fixed lengths follow the page's drop scale
+integration-tests/crates/engine/it/stencil/store/stencil_open.rs	1038	opening a stencil file and dropping its masters
+integration-tests/crates/engine/it/template/template.rs	1216	templates through the session: list, new and start from a file
+integration-tests/crates/engine/it/theme/style/theme_master_links.rs	1096	a theme reaching an instance through its master
+integration-tests/crates/mxfile/it/model/edge_vectors.rs	1969	the mapping vectors for draw.io connectors
+integration-tests/crates/mxfile/it/model/mapping_vectors.rs	1313	the mapping specification's vectors, one test per vector
+integration-tests/crates/mxfile/it/model/text_vectors.rs	1261	the mapping vectors for draw.io text and data
+integration-tests/crates/mxfile/it/read/file_vectors.rs	1553	the draw.io file vectors for the compressed page and the reader's frame
+integration-tests/crates/mxfile/it/style/style_vectors.rs	1109	the style specification's vectors, one test per vector
+integration-tests/crates/odg/it/ext/tier3.rs	1818	Tier 3: edits of another program win over DiaCraft's own data
+integration-tests/crates/odg/it/read/custom/read_custom.rs	1125	custom shapes read from their enhanced geometry, cell by cell
+integration-tests/crates/odg/it/read/read_costs.rs	1297	the reader's costs held to a count of the units its loops walk
+integration-tests/crates/odg/it/read/shapes/read_shapes.rs	1002	the vectors for plain shapes, pages, master pages and layers
+integration-tests/crates/odg/it/read/styles/read_styles.rs	1254	the style vectors, the reader's side
+integration-tests/crates/odg/it/write/plan/write_more.rs	1384	the writer beyond the core cases: moves, resizes and turns
+integration-tests/crates/odg/it/write/shapes/write_groups.rs	1043	new groups written as draw:g and read back
+integration-tests/crates/odg/it/write/shapes/write_layers_review.rs	1300	the fixes of one review, each run with the real writer
+integration-tests/crates/odg/it/write/shapes/write_new.rs	1089	new shapes and connectors written to .odg
+integration-tests/crates/odg/it/write/splice/write_glue.rs	1106	a file connector whose glue the model changed, saved in place
+integration-tests/crates/odg/it/write/splice/write_page_ops.rs	1366	pages added, renamed, taken away and reordered in a save
+integration-tests/crates/odg/it/write/styles/fx_native.rs	1302	shadows, hatches and gradients written natively in .odg
+integration-tests/crates/odg/it/write/text/write_zero.rs	1064	zero-width elements in a paragraph the writer writes whole
+integration-tests/crates/opc/it/directory.rs	1466	the central directory: end record, ZIP64 records, rows and local headers
+integration-tests/crates/render/it/painting/line/hairlines.rs	1193	strokes thinner than a device pixel
+integration-tests/crates/sheetxml/it/model/decode/model_vectors.rs	1244	one hand vector for each rule and choice of the codec
+integration-tests/crates/sheetxml/it/model/share/model_share.rs	1174	equal sheets and sections are one allocation
+integration-tests/crates/ui-egui/it/backstage/new_quickwins.rs	1037	File > New: the template and sample headings and the tiles
+integration-tests/crates/ui-egui/it/backstage/print.rs	1528	Print and Print Preview in the window
+integration-tests/crates/ui-egui/it/canvas/presentation.rs	1184	Presentation Mode: F5, the ribbon button and the status bar button
+integration-tests/crates/ui-egui/it/dialogs/page_setup/page_setup.rs	1150	page setup in the window: group, dialog, page tabs and Reorder Pages
+integration-tests/crates/ui-egui/it/dialogs/page_setup/routing_tab.rs	1226	the Layout and Routing tab of Page Setup and the connector menu
+integration-tests/crates/ui-egui/it/dialogs/shape_data/shape_data.rs	1302	Shape Data in the window: pane, Define dialog and the drop question
+integration-tests/crates/ui-egui/it/dialogs/text/text_dialog.rs	1121	the six tabs of the Text dialog
+integration-tests/crates/ui-egui/it/edit/autoconnect/autoconnect.rs	1039	AutoConnect in the window: arrows and their gestures
+integration-tests/crates/ui-egui/it/edit/clipboard/clipboard.rs	1452	Copy, Cut, Paste, Duplicate, Group and Ungroup in the window
+integration-tests/crates/ui-egui/it/edit/clipboard/clipboard_shapes.rs	1042	copy in one window and paste in another through the system clipboard
+integration-tests/crates/ui-egui/it/edit/draw/protect.rs	1070	every Protection lock, met by the pointer and keys of the window
+integration-tests/crates/ui-egui/it/edit/snapping/snap_ui.rs	1216	the window's snap commands and marks: the preview is the release
+integration-tests/crates/ui-egui/it/edit/text/text_edit.rs	1141	the text box and the label it edits
+integration-tests/crates/ui-egui/it/features/data/data_graphic_item.rs	1552	Edit Item, the dialog of one item of a data graphic
+integration-tests/crates/ui-egui/it/features/format/formatting.rs	1247	formatting and arranging from the Home tab
+integration-tests/crates/ui-egui/it/features/operations/operations.rs	1405	the Operations menu of the Developer tab
+integration-tests/crates/ui-egui/it/features/org/orgchart.rs	1034	the Org Chart tab: its Layout menu, Re-Layout and arranging
+integration-tests/crates/ui-egui/it/features/swimlane/swimlane.rs	1036	the Cross-Functional Flowchart tab in the window
+integration-tests/crates/ui-egui/it/files/drawio_save_ui.rs	1013	saving and exporting draw.io diagrams from the window
+integration-tests/crates/ui-egui/it/host/clipboard_picture.rs	1046	the pictures a Copy puts on the system clipboard
+integration-tests/crates/ui-egui/it/host/file_host.rs	1215	the window with a host for files, as a browser gives one
+integration-tests/crates/ui-egui/it/panes/external_data_menu.rs	1148	the External Data window's row menu and source dialogs
+integration-tests/crates/ui-egui/it/panes/panes.rs	1403	the docking panes: dock, Size & Position, Format Shape, Pan & Zoom, Explorer
+integration-tests/crates/ui-egui/it/ribbon/ribbon.rs	1162	the tab row and the ribbon: order, state and drawing
+integration-tests/crates/ui-egui/it/sheet/sheet_edit.rs	1090	the ShapeSheet window's editing: cell editor, formula bar and keys
+integration-tests/crates/ui-egui/it/stencils/shape_search.rs	1081	search for shapes and Quick Shapes in the Shapes window
+integration-tests/crates/ui-egui/it/stencils/stencils.rs	2420	the compact stencil chooser and the master gallery
+integration-tests/crates/vsdx/it/carry/carry.rs	1460	DiaCraft's data in VSDX files: keyed, stamped and judged
+integration-tests/crates/vsdx/it/write/model/model_writer.rs	1461	the VSDX model writer, from the model alone
+integration-tests/crates/vsdx/it/write/objects/objects.rs	1328	ODF objects carried back as VSDX embeddings
+integration-tests/crates/vsdx/it/write/types/content_types.rs	1144	what a save does with content types and property parts
+kani-tests/crates/engine/src/lib/kani_proofs.rs	1463	the Kani harnesses of the engine's crate root
+unit-tests/apps/diacraft-cli/src/main/tests.rs	1101	the wiring of the three modes of mcp to their backends
+unit-tests/crates/calc/src/propagate/affected/tests.rs	1059	the index of readers held to the walk it replaced
+unit-tests/crates/engine/src/io/check/tests.rs	2097	the check after a save, class by class
+unit-tests/crates/engine/src/io/formats/odgfile/tests.rs	2927	the flattening an .odg save hands the writer, and what it costs
+unit-tests/crates/engine/src/session/tests.rs	2438	undo groups, and what a panic or error inside one leaves behind
+unit-tests/crates/engine/src/snap/equal.rs	1798	the snap adapter held equal to its oracle on seeded random pages
+unit-tests/crates/engine/src/stencil/catalogue_tests.rs	1338	the catalogue of built-in stencils: what ships and how it builds
+unit-tests/crates/engine/src/stencil/families/drawn/bpmn/tests.rs	1423	the BPMN masters: shapes, data, markers and menus
+unit-tests/crates/engine/src/stencil/families/drawn/uml/uml_class/tests.rs	2291	the UML Class master: compartments, resize, typing and drops
+unit-tests/crates/engine/src/stencil/group_master_tests.rs	1018	group masters and container masters
+unit-tests/crates/odg/src/write/splice/styles/marker_art/tests.rs	1003	the line-end marker art, every number at every band class
+unit-tests/crates/odg/src/write/tests.rs	1495	the .odg writer's helpers, shifts and read-back checks
+unit-tests/xtask/src/site/app/tests.rs	1556	the web app part of the site checks
+unit-tests/xtask/src/site/live/tests.rs	1184	the check after a deploy
+unit-tests/xtask/src/site/seo/tests.rs	1018	what the pages give search engines and social cards

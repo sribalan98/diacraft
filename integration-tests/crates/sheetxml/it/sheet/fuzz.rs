@@ -11,7 +11,7 @@ use diacraft_sheetxml::build::sheet_only_el;
 use diacraft_sheetxml::{Caps, Vocabulary};
 use proptest::prelude::*;
 
-use super::{BIG, EXT, Ext, MAIN, Main, read_el};
+use crate::{BIG, EXT, Ext, MAIN, Main, read_el};
 
 const NAMES: &[&str] = &["Cell", "Section", "Row", "Trigger", "Foo", "x:Cell", "x:Section", "q:Row", "Cell", "Cell", "Row", "Section"];
 const ATTRS: &[&str] = &["N", "N", "V", "F", "U", "E", "IX", "T", "Del", "LocalName", "Odd", "xmlns", "xmlns:x", "LineStyle", "N"];
@@ -81,7 +81,7 @@ fn tree(plain: bool) -> impl Strategy<Value = El> {
 }
 
 /// The one thing a read that was given budgets must keep: what it spent is what it was given less what is left.
-fn spent_within(r: &super::Read, caps: Caps) {
+fn spent_within(r: &crate::Read, caps: Caps) {
     let stats = r.reader.stats();
     assert!(stats.items <= caps.items && stats.cells <= caps.cells && stats.formula_nodes <= caps.formula_nodes, "{stats:?}");
     assert_eq!(stats.items + r.reader.items_left(), caps.items);

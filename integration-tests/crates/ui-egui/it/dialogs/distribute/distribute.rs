@@ -5,7 +5,7 @@
 use egui_kittest::kittest::Queryable;
 use serde_json::{Value, json};
 
-use crate::editing::edit_window;
+use crate::edit::text::editing::edit_window;
 use crate::support::{Rest, Window, click, press, run_command};
 
 fn undo_steps(w: &Window) -> usize {
@@ -142,7 +142,7 @@ fn v66_a_connector_between_two_selected_shapes_is_not_one_of_the_three() {
     assert!(box_of(&w, wire) != was, "the connector follows the shape that moved");
 }
 
-/// **census part 92, gesture 5**: Distribute Horizontally and Distribute Vertically make the gaps equal, `space_across` and `space_down`, and their undo steps are named
+/// Distribute Horizontally and Distribute Vertically make the gaps equal, `space_across` and `space_down`, and their undo steps are named
 /// Distribute Horizontal Spacing and Distribute Vertical Spacing. B goes to (3.5, 8.5), and then A to (1.5, 7.625).
 #[test]
 fn the_direct_entries_make_the_gaps_equal_across_and_down_in_steps_named_for_them() {
@@ -195,7 +195,7 @@ fn a_row_with_guides_is_named_for_the_row_and_the_other_ways_keep_distribute_sha
 
 // ---- the dialog ------------------------------------------------------------------------------------------------------------------------
 
-/// **Read by census part 92 gesture 6 (a)**: the group Vertical distribution above (Space, Top, Center, Bottom) and Horizontal distribution below (Space, Left, Center,
+/// The group Vertical distribution above (Space, Top, Center, Bottom) and Horizontal distribution below (Space, Left, Center,
 /// Right), Horizontal Space pressed when it opens, and OK and the guides box live.
 #[test]
 fn the_dialog_opens_with_horizontal_space_pressed_and_ok_and_the_guides_box_live() {
@@ -405,7 +405,7 @@ fn rectangles_for_pictures(w: &mut Window) -> Vec<u32> {
 #[test]
 #[ignore = "writes pictures of Distribute to DISTRIBUTE_SHOTS, for a person to look at"]
 fn a_look_at_distribute() {
-    use crate::stencils::{Textures, paint, save_png};
+    use crate::stencils::stencils::{Textures, paint, save_png};
     let dir = std::path::PathBuf::from(std::env::var_os("DISTRIBUTE_SHOTS").expect("DISTRIBUTE_SHOTS names the folder to write to"));
     std::fs::create_dir_all(&dir).unwrap();
     let textures = Textures::default();

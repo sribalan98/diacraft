@@ -1,6 +1,6 @@
-//! The vectors of that the compressed page and the frame of the reader answer: file (the three steps of R11 and
-//! their fallbacks, and the budget of R14), the DOCTYPE part, and the walk of an `mxfile` to its pages, by name and in order; and, from the line
-//! "" down, those the file, the pages and the cells answer (the last two parts, and rule by rule). Each test is named
+//! The vectors of the file that the compressed page and the frame of the reader answer: file (the three steps of R11 and
+//! their fallbacks, and the budget of R14), the DOCTYPE part, and the walk of an `mxfile` to its pages, by name and in order; and, from the
+//! cells section down, those the file, the pages and the cells answer (the last two parts, and rule by rule). Each test is named
 //! after its vector or its rule.
 
 use diacraft_container::inflate::{self, Limits as InflateLimits};
@@ -10,7 +10,7 @@ use diacraft_mxfile::cells::{Cell, Graph, Link, Role};
 use diacraft_mxfile::decode::{self, Fail, Step};
 use diacraft_mxfile::file::{self, Mxfile, PageSource};
 use diacraft_mxfile::geom::{self, Geometry, Pt, Rect};
-use diacraft_mxfile::{DrawioError, ErrorKind, Form, Limits, ReadWork, Reading, Report, read};
+use diacraft_mxfile::{DrawioError, ErrorKind, Form, Limits, ReadWork, Reading, Report, read, test_support};
 use diacraft_testkit::mxfile as enc;
 
 use crate::{limits, name0};
@@ -480,6 +480,7 @@ fn a_warning_keeps_at_most_two_hundred_cases_each_escaped_and_cut_and_counts_the
     assert_eq!(n.cases, ["a\\u{202e}b"], "escaped as a Rust string is");
 }
 
+// ============================================================================================================================================ cells
 // The file, the pages and the cells: rule by rule, file the last two parts. Every graph a test reads is held to the
 // structure's own invariants (`sound`: the fuzz target's law), so that a test of one rule cannot leave the tree broken for the next.
 
@@ -528,7 +529,7 @@ fn sound(g: &Graph) {
 }
 
 fn sound_with(g: &Graph, limits: &Limits) {
-    if let Err(why) = crate::fuzz::law::read::tree_holds(g, limits) {
+    if let Err(why) = crate::read::fuzz::law::read::tree_holds(g, limits) {
         panic!("the tree is broken: {why}");
     }
 }
@@ -1345,12 +1346,12 @@ fn clamp_to_makes_every_float_a_length_within_the_cap() {
 
 #[test]
 fn px_to_in_is_a_hundredth_and_finite_within_a_hundred_thousand_inches_for_any_input() {
-    assert_eq!(geom::px_to_in(100.0), 1.0);
-    assert_eq!(geom::px_to_in(-250.0), -2.5);
-    assert_eq!(geom::px_to_in(1e9), 1e5);
-    assert_eq!(geom::px_to_in(f64::NAN), 0.0);
+    assert_eq!(test_support::px_to_in(100.0), 1.0);
+    assert_eq!(test_support::px_to_in(-250.0), -2.5);
+    assert_eq!(test_support::px_to_in(1e9), 1e5);
+    assert_eq!(test_support::px_to_in(f64::NAN), 0.0);
     for v in [0.0, 1.0, -1.0, 1e7, 1e7 + 1.0, 1e300, f64::MAX, f64::MIN, f64::INFINITY, f64::NEG_INFINITY, f64::NAN, f64::MIN_POSITIVE, 5e-324] {
-        let inches = geom::px_to_in(v);
+        let inches = test_support::px_to_in(v);
         assert!(inches.is_finite() && inches.abs() <= 1e5, "{v}: {inches}");
     }
 }
@@ -1376,12 +1377,12 @@ fn anchor_t_is_a_label_x_as_a_share_of_the_path_from_0_to_1() {
 #[test]
 fn to_model_flips_y_about_the_pages_height_and_measures_from_the_pages_origin() {
     // Mapping V1: a shape at x 100, y 200, 120 by 60 px has its centre at (160, 230) px: PinX 1.6 in and PinY 11 - 2.3 = 8.7 in.
-    let (x, y) = geom::to_model(Pt { x: 160.0, y: 230.0 }, Pt::default(), 11.0);
+    let (x, y) = test_support::to_model(Pt { x: 160.0, y: 230.0 }, Pt::default(), 11.0);
     assert!((x - 1.6).abs() < 1e-9 && (y - 8.7).abs() < 1e-9, "{x} {y}");
     // Mapping V2: the page's first tile begins at (-850, 0) px and is 22 in high: PinX 10.1 and PinY 19.7.
-    let (x, y) = geom::to_model(Pt { x: 160.0, y: 230.0 }, Pt { x: -850.0, y: 0.0 }, 22.0);
+    let (x, y) = test_support::to_model(Pt { x: 160.0, y: 230.0 }, Pt { x: -850.0, y: 0.0 }, 22.0);
     assert!((x - 10.1).abs() < 1e-9 && (y - 19.7).abs() < 1e-9, "{x} {y}");
-    let (x, y) = geom::to_model(Pt { x: 0.0, y: 0.0 }, Pt { x: 0.0, y: 0.0 }, 11.0);
+    let (x, y) = test_support::to_model(Pt { x: 0.0, y: 0.0 }, Pt { x: 0.0, y: 0.0 }, 11.0);
     assert_eq!((x, y), (0.0, 11.0), "the top-left of the page is the top of the model's page");
 }
 
@@ -1476,7 +1477,7 @@ fn v33_the_units_attribute_is_read_in_any_case_and_a_value_that_is_no_code_is_co
 
 #[test]
 fn r41_every_code_of_a_unit_a_page_measures_in_is_read_and_nothing_else_is() {
-    // The owner's ruling of 2026-12-06 (Q-DRAWIOUNITS2): besides Page Properties' twenty, the codes of the other units a page can hold.
+    // Besides Page Properties' twenty, the codes of the other units a page can hold.
     let others = ["P_PT", "C_D", "NM", "DL", "DP", "DT", "DE"];
     for code in file::PAGE_UNIT_CODES.into_iter().chain(others) {
         let (units, report) = units_read(&format!("<mxfile>{}</mxfile>", units_page(&format!("diacraftUnits=\"{}\"", code.to_ascii_lowercase()))));

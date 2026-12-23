@@ -1,3 +1,4 @@
+//! What kind of difference was found.
 
 /// What kind of difference was found.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -38,4 +39,3 @@ impl Found {
         }
     }
 }
-

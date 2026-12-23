@@ -1,3 +1,4 @@
+//! Kani harness of the choice between a connector's saved bend and the route the drawing shows (`frame_shows::replace_stale_bend`).
 
 // Model the decoded MoveTo and three LineTo rows. Only the endpoints enter the reader's decision.
 #[kani::proof]
@@ -19,6 +20,7 @@ fn reconcile_bend_selects_whole_routes() {
     let public_rows = [move_to, (2.0, 3.0), (2.0, 4.0), new_end];
     let (mut saved, mut public) = (saved_rows, public_rows);
     let mut borrowed = false;
+    let replaced = super::frame_shows::replace_stale_bend(4.0, saved_valid.then_some(old_end), public_valid.then_some(new_end), || {
         borrowed = true;
         (&mut saved, &mut public)
     });
@@ -32,4 +34,3 @@ fn reconcile_bend_selects_whole_routes() {
     kani::cover!(saved_valid & public_valid & !stale & old_on_axis & public_on_chord & !near, "a matching bend keeps its manual waypoint");
     kani::cover!(saved_valid & public_valid & stale & old_on_axis & !public_on_chord, "an off-chord public end cannot replace a stale bend");
 }
-

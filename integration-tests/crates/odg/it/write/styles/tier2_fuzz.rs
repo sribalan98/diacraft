@@ -8,7 +8,14 @@
 use diacraft_odg::{Limits, OriginalPackage, WriteOptions, read_partial, write_with};
 use proptest::prelude::*;
 
-use crate::drawing::Drawing;
+use crate::support::drawing::Drawing;
+
+/// The attributes of a style that carries one item of each kind that is judged, the text "hi" among them.
+const ITEMS: &str = concat!(
+    r#"diacraft:version="1" diacraft:id="7" diacraft:name="N" diacraft:master="2" diacraft:text="&lt;Text&gt;&lt;cp IX=&quot;0&quot;/&gt;hi&lt;/Text&gt;" "#,
+    r#"diacraft:cells="&lt;Sheet&gt;&lt;Cell N=&quot;EndArrow&quot; V=&quot;254&quot;/&gt;&lt;Cell N=&quot;FillForegnd&quot; V=&quot;#FF0000&quot;/&gt;&lt;Cell N=&quot;Width&quot; V=&quot;3&quot; F=&quot;Height*3&quot;/&gt;&lt;/Sheet&gt;" "#,
+    r#"diacraft:s-Geometry-0="&lt;Sheet&gt;&lt;Section N=&quot;Geometry&quot; IX=&quot;0&quot;&gt;&lt;Cell N=&quot;NoFill&quot; V=&quot;1&quot;/&gt;&lt;/Section&gt;&lt;/Sheet&gt;""#
+);
 
 /// `xml` as the value of an attribute.
 fn value(xml: &str) -> String {
@@ -30,10 +37,10 @@ fn drawing(attrs: &str) -> Vec<u8> {
 
 /// A saved drawing that has a document file, with the file's text replaced by `text`.
 fn with_file(text: &str) -> Vec<u8> {
-    let mut o = crate::write_core::open(&Drawing::a4().page(&crate::write_core::custom("s1", "1cm")));
+    let mut o = crate::write::plan::write_core::open(&Drawing::a4().page(&crate::write::plan::write_core::custom("s1", "1cm")));
     o.doc.masters.push(std::sync::Arc::new(diacraft_doc::Master { id: 1, ..diacraft_doc::Master::default() }));
-    let saved = crate::write_core::real(&o.doc, &o.bytes, &o.index).unwrap_or_else(|e| panic!("not saved: {e}"));
-    crate::docfile::rebuild(
+    let saved = crate::write::plan::write_core::real(&o.doc, &o.bytes, &o.index).unwrap_or_else(|e| panic!("not saved: {e}"));
+    crate::ext::docfile::rebuild(
         &saved.bytes,
         |name, b| Some(if name == "DiaCraft/document.xml" { text.as_bytes().to_vec() } else { b.to_vec() }),
         |m| m.to_owned(),
@@ -43,7 +50,7 @@ fn with_file(text: &str) -> Vec<u8> {
 /// `bytes` with the name in the local header of `entry` overwritten by `noise`, as far as it goes (the length of the name is the row's, so that every offset stands).
 fn damaged(bytes: &[u8], entry: &str, noise: &[u8]) -> Vec<u8> {
     let mut out = bytes.to_vec();
-    if let Some(range) = crate::local_name::local_name_range(bytes, entry) {
+    if let Some(range) = crate::package::local_name::local_name_range(bytes, entry) {
         for (at, byte) in range.zip(noise) {
             if let Some(slot) = out.get_mut(at) {
                 *slot = *byte;
@@ -59,7 +66,7 @@ fn check(bytes: &[u8]) {
     let (result, report) = read_partial(bytes, &limits);
     let doc = match result {
         Err(e) => {
-            assert!(crate::read_fuzz::CLASSES.contains(&e.class()), "an unknown class: {e:?}");
+            assert!(crate::read::read_fuzz::CLASSES.contains(&e.class()), "an unknown class: {e:?}");
             let _shown = e.to_string();
             return;
         }
@@ -78,7 +85,7 @@ fn check(bytes: &[u8]) {
         }
     };
     assert!(!saved.edited, "a model that was read and not touched is no edit");
-    crate::local_name::unedited_save_is_the_file_or_its_copy(bytes, &saved.bytes, &limits);
+    crate::package::local_name::unedited_save_is_the_file_or_its_copy(bytes, &saved.bytes, &limits);
     // One shape moved: saved, or refused in words, and what was saved reads again.
     let mut moved = doc.clone();
     if let Some(page) = moved.pages.get_mut(0) {
@@ -205,12 +212,7 @@ proptest! {
         v in prop_oneof!["[0-9a-f]{16}", "[ -~]{0,40}", Just("0000000000000000".to_owned()), Just("ffffffffffffffff".to_owned())],
         more in prop::collection::vec(prop::sample::select(vec!["fp-text", "fp-name", "fp-master", "fp-c-LineCap"]), 0..3),
     ) {
-        let items = concat!(
-            r#"diacraft:version="1" diacraft:id="7" diacraft:name="N" diacraft:master="2" diacraft:text="&lt;Text&gt;&lt;cp IX=&quot;0&quot;/&gt;hi&lt;/Text&gt;" "#,
-            r#"diacraft:cells="&lt;Sheet&gt;&lt;Cell N=&quot;EndArrow&quot; V=&quot;254&quot;/&gt;&lt;Cell N=&quot;FillForegnd&quot; V=&quot;#FF0000&quot;/&gt;&lt;Cell N=&quot;Width&quot; V=&quot;3&quot; F=&quot;Height*3&quot;/&gt;&lt;/Sheet&gt;" "#,
-            r#"diacraft:s-Geometry-0="&lt;Sheet&gt;&lt;Section N=&quot;Geometry&quot; IX=&quot;0&quot;&gt;&lt;Cell N=&quot;NoFill&quot; V=&quot;1&quot;/&gt;&lt;/Section&gt;&lt;/Sheet&gt;""#
-        );
-        let mut attrs = format!(r#"{items} diacraft:{key}="{}""#, value(&v));
+        let mut attrs = format!(r#"{ITEMS} diacraft:{key}="{}""#, value(&v));
         let mut seen = std::collections::HashSet::from([key]);
         for k in more {
             if seen.insert(k) {
@@ -263,4 +265,10 @@ proptest! {
         let text = String::from_utf8_lossy(&bytes).into_owned();
         check(&with_file(&text));
     }
+}
+
+/// A data text over markup that holds none of it, beside a fingerprint of the name that is not the shape's: read and not touched, the file is left as it is.
+#[test]
+fn a_data_text_that_the_markup_holds_none_of_is_no_edit_when_nothing_was_touched() {
+    check(&drawing(&format!(r#"{ITEMS} diacraft:fp-name="aa00a00a000a00aa""#)));
 }

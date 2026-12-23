@@ -17,18 +17,22 @@ Background pages have their tabs after the others, set apart by a line, and thei
 
 ## Add a page {#add}
 
-Choose **Insert Page**, the plus after **All**: a new page comes after the last page that is not a background, set up like the page on view, and shows at once. Undo takes it away, as one step called New Page. [Shift+F11](key:Shift+F11) does the same. On a background page, it adds a page that is not a background and has none of its own. The Insert tab's Pages group adds pages too: see [Add a page](topic:add-pages).
+Choose **Insert Page**, the plus after **All**, or press [Shift+F11](key:Shift+F11). A new page comes after the last page that is not a background, set up like the page on view, and shows at once. Undo takes it away, as one step called New Page.
+
+On a background page, it adds a page that is not a background and has none of its own. The Insert tab's Pages group adds pages too: see [Add a page](topic:add-pages).
 
 ## The menu of a tab {#menu}
 
 Right-click a tab for its menu:
 
-- **Insert** opens Page Setup on Page Properties for a new page set up like this one, with its background page. **OK** adds it right after this tab's page and shows it. **Cancel** adds nothing. [Undo](cmd:edit.undo) takes the page away, as one step called Insert Page. From the tab of a background page, the new page goes after the last page that is not a background.
+- **Insert** opens Page Setup on Page Properties for a new page set up like this one, with its background page. **OK** adds it right after this tab's page and shows it. **Cancel** adds nothing. [Undo](cmd:edit.undo) takes the page away, as one step called Insert Page.
+- From the tab of a background page, **Insert** puts the new page after the last page that is not a background.
 - **Delete** deletes the page and its shapes. A drawing keeps one page that is not a background, so Delete is greyed on the last one. When you delete a background page, the status bar says how many pages had it as their background.
 - **Rename** opens a box over the tab. Type the name and press [Enter](key:Enter), or click elsewhere; [Esc](key:Escape) keeps the old name. A name has at most 31 characters, and is not the name of another page or *Page* followed by a number.
-- **Duplicate** adds a copy of the page, with its shapes, right after it, and shows it. The copy is called by the next name a new page would have, such as Page-5 when Page-1 to Page-4 are taken. A copy of a background page is called Background-3 or the like and comes after the other background pages. Undo takes it away, as one step called Duplicate Page.
+- **Duplicate** adds a copy of the page, with its shapes, right after it, and shows it. Undo takes it away, as one step called Duplicate Page.
+- The copy is called by the next name a new page would have, such as Page-5 when Page-1 to Page-4 are taken. A copy of a background page is called Background-3 or the like and comes after the other background pages.
 - **Copy Page as Picture** puts a picture of the whole page on the clipboard, for another program. See [Copy a page as a picture](topic:copy-and-paste#page-picture).
-- **Page Setup...** opens Page Setup on Page Size for this page: see [The Page Setup dialog](topic:page-setup-dialog).
+- **Page Setup...** opens Page Setup on Page Size for this page: see [Set a page's size and printer paper](topic:page-setup).
 - **Reorder Pages...** opens the dialog below.
 
 A row that cannot be used now is greyed, and its tip says why. Each change of a page is one step that [Undo](cmd:edit.undo) takes back.
@@ -47,9 +51,13 @@ With **Update page names** ticked, the pages that still have a name DiaCraft gav
 
 ## Move shapes to another page {#transfer}
 
-Drag selected shapes onto another page's tab to move them to that page. While you rest on the tab, the drawing area shows that page. Let go there to move the shapes. To make an ordinary move instead, go back over the drawing before you let go. Hold Ctrl as you start the drag to copy the shapes and keep the originals.
+Drag selected shapes onto another page's tab to move them to that page. While you rest on the tab, the drawing area shows that page. Let go there to move the shapes.
 
-The shapes keep their places on paper. When the new page has another drawing scale, the shapes keep their sizes and the distances between them in drawing units, so they look bigger or smaller on paper. A page with [Auto Size](ctl:AutoSizePage) on grows to take the shapes in. A container goes with its members, and a shape goes with its callouts and data graphics.
+To make an ordinary move instead, go back over the drawing before you let go. Hold Ctrl as you start the drag to copy the shapes and keep the originals.
+
+The shapes keep their places on paper. When the new page has another drawing scale, the shapes keep their sizes and the distances between them in drawing units, so they look bigger or smaller on paper.
+
+A page with [Auto Size](ctl:AutoSizePage) on grows to take the shapes in. A container goes with its members, and a shape goes with its callouts and data graphics.
 
 A shape on a layer goes onto the new page's layer of the same name, which is made when the page has none. Comments go with the shapes you move. Connectors stay glued to shapes that go with them, and a connector left behind keeps a free end where it was. [Undo](cmd:edit.undo) puts everything back in one step.
 

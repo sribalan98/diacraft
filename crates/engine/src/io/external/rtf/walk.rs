@@ -1,15 +1,18 @@
-//! objects, headers, footers, notes, field instructions and every `\*` destination), which is left out. One pass over the bytes, at most [`MAX_DEPTH`]
-use std::collections::HashSet;
+//! The walk of a document: where it is, the groups open, and what the document has said of its code page.
 
-use super::{Read, text};
-use crate::draw::MAX_TEXT_CHARS;
+use super::super::{Read, text};
+use super::Out;
+use std::collections::HashSet;
 
 /// The most groups inside one another.
 const MAX_DEPTH: usize = 256;
+
 /// The longest control word read: RTF's own limit is 32 letters.
 const MAX_WORD: usize = 32;
+
 /// The most digits of a control word's number.
 const MAX_DIGITS: usize = 10;
+
 /// The most fonts of another character set that are noted.
 const MAX_FONTS: usize = 4_096;
 
@@ -238,7 +241,6 @@ impl<'a> Walk<'a> {
     }
 }
 
-pub(super) fn read(bytes: &[u8]) -> Result<Read, String> {
 /// The characters a control word stands for.
 fn symbol(word: &str) -> Option<char> {
     Some(match word {
@@ -288,6 +290,7 @@ fn broken() -> String {
     "the rich text on the clipboard is broken".to_owned()
 }
 
+pub(in crate::io::external) fn read(bytes: &[u8]) -> Result<Read, String> {
     match plain(bytes)? {
         Some(words) => text::pasted(&words),
         None => Ok(Read::Nothing(Some("the rich text is in a code page this build does not read".to_owned()))),

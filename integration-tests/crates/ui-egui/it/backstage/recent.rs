@@ -15,8 +15,8 @@ use egui::{Key, Modifiers};
 use egui_kittest::kittest::{NodeT, Queryable};
 use serde_json::json;
 
-use crate::editing::key;
-use crate::fixture;
+use crate::edit::text::editing::key;
+use crate::files::fixture;
 use crate::support::{Rest, TempDir, Window, call, controlled_with, elements_named, move_to, press, send, window};
 
 /// The list of a profile in `dir`, as `DIACRAFT_CONFIG_DIR` set to it gives, with a clock that moves a second a reading from noon of 2026-11-29 (UTC).
@@ -207,7 +207,7 @@ fn v2_one_row_for_a_drawing_save_as_puts_the_new_file_first_and_an_export_adds_n
     assert_eq!(listed(&w), [text(&c), text(&a)], "no row for the export or the new drawing");
 }
 
-/// The window's part (as the census observed it on 2026-11-29; the Options number and its tests are): twelve drawings show ten rows on
+/// The window's part (the tests of the Options number are in `recent_menu.rs`): twelve drawings show ten rows on
 /// Home and twelve on the Open page, in the same order, the favourite above them there; More drawings leads to the Open page.
 #[test]
 fn v3_home_shows_ten_rows_and_the_open_page_shows_them_all_in_the_same_order() {
@@ -239,7 +239,7 @@ fn v3_home_shows_ten_rows_and_the_open_page_shows_them_all_in_the_same_order() {
     assert_eq!(open.len(), 12);
     assert_eq!(open[..10], home[..], "the same order in both views");
     assert!(w.state().element("open.favorites.heading").is_some(), "the favourite above the recent rows");
-    // The Options number caps the rows in both views; its tests are. More drawings stays whatever it is.
+    // The Options number caps the rows in both views; its tests are in `recent_menu.rs`. More drawings stays whatever it is.
     file_view(&mut w, "Home");
     w.get_by_label("More drawings").scroll_to_me();
     w.rest();
@@ -320,8 +320,8 @@ fn v14_reopening_puts_a_row_first_in_both_views_and_the_open_drawings_row_only_s
     );
 }
 
-/// A row whose file was renamed shows as before, since showing the list looks at no file; Enter on it says the file is gone, names it and its
-/// folder, leaves the drawing on view as it was and keeps the row; Remove from list takes the row away and makes no file.
+/// A row whose file was renamed still shows, since showing the list looks at no file; Enter on it says the file is
+/// gone, names it and its folder, leaves the drawing on view as it was and keeps the row; Remove from list takes the row away and makes no file.
 #[test]
 fn v6_a_gone_files_row_shows_as_before_says_so_when_opened_and_remove_from_list_takes_it_away() {
     let dir = TempDir::new("recent-v6");
@@ -553,7 +553,7 @@ fn the_open_page_has_recent_this_pc_and_browse() {
     press(&mut w, "open.place.Browse");
     w.rest();
     assert_eq!(*asked.lock().unwrap(), 1, "Browse shows the dialog");
-    // The rail's Open entry is the page now.
+    // The rail's Open entry is the page.
     file_view(&mut w, "Home");
     press(&mut w, "backstage.Open");
     w.rest();
@@ -600,7 +600,7 @@ fn capture_logs() -> Arc<Mutex<Vec<String>>> {
 #[test]
 #[ignore = "writes pictures of the recent list to RECENT_LOOK_DUMP, for a person to look at"]
 fn a_look_at_the_recent_list() {
-    use crate::stencils::{Textures, paint, save_png};
+    use crate::stencils::stencils::{Textures, paint, save_png};
     let out = PathBuf::from(std::env::var_os("RECENT_LOOK_DUMP").expect("RECENT_LOOK_DUMP names the folder to write to"));
     std::fs::create_dir_all(&out).unwrap();
     let dir = TempDir::new("recent-look");

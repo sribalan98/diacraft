@@ -1,11 +1,11 @@
 //! What draws a name the machine doesn't have.
 //!
-//! The specification leaves the stand-ins to the fonts task: search the host and bundled faces for the name, then take the stand-in for that
-//! name, then the application's default. This module is that task's answer. It names no Microsoft face's metrics from memory.
+//! The specification says the order: search the host and bundled faces for the name, then take the stand-in for that name, then the
+//! application's default. It leaves the choice of the stand-ins open, and this module makes it, naming no Microsoft face's metrics from memory.
 //! Each metric-compatible pair is one the open face's own makers state (the Liberation fonts for Arial, Times New Roman and
 //! Courier New, Carlito for Calibri, and Caladea for Cambria, which measurements bore
-//! out), and everything else falls to a generic class. A stand-in is not promised to lay out as the original did: that is the
-//! whole difference a missing font makes, and the report of this task measures it.
+//! out), and everything else falls to a generic class. A stand-in is not promised to lay out as the original
+//! did: that is the whole difference a missing font makes.
 //!
 //! Names are compared lower case with the spaces squeezed, which [`key`] does.
 
@@ -57,7 +57,7 @@ pub fn key(name: &str) -> String {
 }
 
 /// A name that says no font is specified: empty, or the number 0.
-pub fn is_no_font(key: &str) -> bool {
+pub(crate) fn is_no_font(key: &str) -> bool {
     key.is_empty() || key == "0"
 }
 
@@ -97,7 +97,7 @@ fn has_word(key: &str, phrase: &str) -> bool {
 
 /// The class a name says it is, by words in it: the names of generic kinds of face, the project's choice. `None` when it says
 /// nothing (a name like `Zapfino`), which is not the same as sans.
-pub fn class_of_name(key: &str) -> Option<GenericClass> {
+pub(crate) fn class_of_name(key: &str) -> Option<GenericClass> {
     const MONO: &[&str] = &[
         "mono",
         "monospace",
@@ -148,7 +148,7 @@ pub fn class_of_name(key: &str) -> Option<GenericClass> {
     }
 }
 
-/// The class of a name that has no twin: [`class_of_name`], else sans.
+/// The class of a name that has no twin: `class_of_name`, else sans.
 pub fn classify(key: &str) -> GenericClass {
     class_of_name(key).unwrap_or(GenericClass::Sans)
 }
@@ -158,7 +158,7 @@ pub fn classify(key: &str) -> GenericClass {
 /// (census). Each open twin is followed by the face its makers say it matches (the pairs of [`stand_ins`]), so a machine that
 /// has none of the twins, as a Mac or a Windows machine out of the box has none, draws in a face of the same widths, not in the first
 /// face whose name says the class (on a Mac that was a Korean "Gothic" face). A machine that has a twin draws in it as before.
-pub fn class_defaults(class: GenericClass) -> &'static [&'static str] {
+pub(crate) fn class_defaults(class: GenericClass) -> &'static [&'static str] {
     match class {
         GenericClass::Sans => &["carlito", "calibri", "liberation sans", "arimo", "arial"],
         GenericClass::Serif => &["liberation serif", "tinos", "times new roman", "caladea", "cambria"],

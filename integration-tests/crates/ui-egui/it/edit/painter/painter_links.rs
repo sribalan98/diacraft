@@ -7,7 +7,7 @@ use diacraft_testkit::theme::{ThemeXml, effect, srgb_clr};
 use diacraft_ui_egui::DiacraftApp;
 use serde_json::{Value, json};
 
-use crate::editing::{drag_tile_to, edit_window, shape_ids};
+use crate::edit::text::editing::{drag_tile_to, edit_window, shape_ids};
 use crate::support::{Rest, Window, run_command};
 
 const WIDE: [f32; 2] = [1280.0, 900.0];
@@ -18,6 +18,8 @@ const BEVEL: &str = "<a:effectStyle><a:effectLst/><a:sp3d><a:bevelT w=\"76200\" 
 const GLOW: &str = "<a:effectStyle><a:effectLst><a:glow rad=\"63500\"><a:srgbClr val=\"336699\"/></a:glow></a:effectLst></a:effectStyle>";
 
 const SCHEME_CELLS: [&str; 5] = ["ThemeIndex", "ColorSchemeIndex", "EffectSchemeIndex", "ConnectorSchemeIndex", "FontSchemeIndex"];
+
+const THEMEVAL: &str = "THEMEVAL()";
 
 /// An effect entry with an outer shadow.
 fn shadow() -> String {
@@ -135,8 +137,6 @@ fn change_theme(w: &mut Window, scheme: &str) {
         run(w, "sheet.set_cell", json!({"cell": name, "formula": scheme}));
     }
 }
-
-const THEMEVAL: &str = "THEMEVAL()";
 
 /// A top bevel the theme gives is painted as the theme's call: the target's own 0 is taken out, so that it reads the call its styles hold, and the bevel goes
 /// when the theme gives none.

@@ -1,7 +1,7 @@
 //! Opens a DOT graph as a new drawing of shapes and glued connectors.
 //!
-//! The reader ([`diacraft_dot`]) says what the file holds and what its attributes mean; here that becomes a drawing: each node a shape ([`nodes`]), each edge a connector glued to its two
-//! shapes ([`edges`]), the whole placed as the file's layout says or laid out by Re-Layout Page ([`arrange`]). What could not be kept is told on the card ([`words`]).
+//! The reader ([`diacraft_dot`]) says what the file holds and what its attributes mean; here that becomes a drawing: each node a shape (`nodes`), each edge a connector glued to its two
+//! shapes (`edges`), the whole placed as the file's layout says or laid out by Re-Layout Page (`arrange`). What could not be kept is told on the card (`words`).
 //!
 //! An import is a new drawing, as a draw.io file's is: the session keeps no file and no bytes, and the drawing opens clean with nothing to undo. A file is read as DOT when its name ends in
 //! `.dot` or `.gv` and no other reader has claimed its bytes.
@@ -22,6 +22,7 @@ use diacraft_dot::look::GraphLook;
 use diacraft_dot::notes::class;
 use diacraft_dot::{ErrorKind, Graph, Notes};
 
+use crate::Session;
 use crate::drawiofile::Done;
 use crate::error::{Result, cannot_open};
 use crate::graphpage::arrange::Drawn;
@@ -30,7 +31,6 @@ use crate::graphpage::refusal::{Refusal, Trouble};
 use crate::graphpage::{Meter, NoMemory, blank};
 use crate::import::Imported;
 use crate::memory::Reservation;
-use crate::{HeldMemory, Session};
 
 /// The extensions of a DOT file's name.
 const EXTENSIONS: [&str; 2] = ["dot", "gv"];
@@ -125,12 +125,9 @@ pub(crate) fn open(s: &mut Session, cmd: &str, path: &str, bytes: Vec<u8>, reser
 /// # Errors
 /// The words of the refusal.
 pub fn read_unattended(bytes: &[u8], name: &str) -> std::result::Result<Option<(Document, Imported)>, String> {
-    if !is_ours(name, bytes) {
-        return Ok(None);
-    }
-    let reservation = crate::memory::reserve_read();
-    read(bytes, name, reservation.bytes()).map(Some).map_err(|refusal| refusal.said(&HeldMemory::default(), 0))
+    super::read_unattended(|| is_ours(name, bytes), |room| read(bytes, name, room), |refusal, held, reads| refusal.said(held, reads))
 }
 
 #[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/io/formats/dotfile/tests.rs"]
 mod tests;

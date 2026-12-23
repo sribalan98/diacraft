@@ -100,7 +100,7 @@ fn body(html: &str) -> Result<Read, String> {
         None => None,
     };
     // HTML whose text is a diagram's model is read up to the diagram's own cap, as draw.io's desktop app leaves a large copy
-    // Any other HTML up to the cap of HTML whose text is taken.
+    // any other HTML up to the cap of HTML whose text is taken.
     let cap = if scan.body.len() <= MAX_TEXT_HTML_BYTES {
         MAX_TEXT_HTML_BYTES
     } else if starts_with_a_drawing(scan.body) {
@@ -132,7 +132,7 @@ fn body(html: &str) -> Result<Read, String> {
 fn words_of(html: &str, cap: usize) -> Option<String> {
     let limits = diacraft_mxfile::Limits { max_label_bytes: cap, ..diacraft_mxfile::Limits::default() };
     let mut reading = diacraft_mxfile::Reading::new(&limits);
-    let options = diacraft_mxfile::html::Options { font_px: 12.0, math: false, cell: "" };
+    let options = diacraft_mxfile::html::Options { font_px: 12.0, math: false, cell: "", line_feeds_break: false };
     let label = diacraft_mxfile::html::read_html(html, &options, &mut reading).ok()?;
     Some(label.text().replace(diacraft_mxfile::html::LINE_BREAK, "\n"))
 }

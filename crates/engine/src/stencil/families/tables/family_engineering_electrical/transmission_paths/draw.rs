@@ -1,4 +1,4 @@
-//! Our own figures of the Transmission Paths masters, written from the words of each look in (M18) and the
+//! Our own figures of the Transmission Paths masters, written from the words of each look (M18) and the
 //! points it records (`facts.rs`). The same builders draw the classic file's masters, several of which are lines (one-dimensional): a figure is drawn about the middle of its
 //! box, which on a line is the line itself.
 

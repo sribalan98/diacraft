@@ -50,6 +50,16 @@ fn wizard_host_refuses_unavailable_or_unrelated_builders_before_replacement() {
 }
 
 #[test]
+fn a_wizard_given_as_null_is_no_completed_wizard() {
+    let progress = std::sync::Arc::new(Progress::default());
+    let error = match Prepared::create(json!({"template":"organization_chart_wizard","wizard":null}), progress) {
+        Ok(_) => panic!("a null wizard is no completed wizard"),
+        Err(error) => error.to_string(),
+    };
+    assert!(error.contains("expected completed wizard parameters"), "{error}");
+}
+
+#[test]
 fn wizard_host_stop_allows_the_site_builder_to_return_its_partial_drawing() {
     // The background completion is real. The site body's seed and HTTP counts have their
     // own fixture; the host must be able to accept a stopped, completed drawing.
@@ -89,6 +99,7 @@ fn wizard_host_cancelled_result_keeps_the_active_session_and_its_history() {
 }
 
 proptest::proptest! {
+    #![proptest_config(proptest::prelude::ProptestConfig { failure_persistence: Some(Box::new(proptest::test_runner::FileFailurePersistence::WithSource("proptest-regressions"))), ..proptest::prelude::ProptestConfig::default() })]
     #[test]
     fn wizard_host_extra_envelope_fields_never_select_a_command(key in "[a-z._]{1,80}", value in proptest::prelude::any::<i64>()) {
         let mut object = json!({"empty":true});

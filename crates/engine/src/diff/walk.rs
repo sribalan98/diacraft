@@ -1,13 +1,17 @@
 //! The walk of two drawings: pages, the shapes on them, masters, styles and the drawing's own data.
 
+mod pair;
+
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 
-use diacraft_doc::{Comment, Connect, Document, MAX_SHAPE_DEPTH, Master, Owner, Page, PartRole, Row, Shape, ShapeList, ShapeRef, SheetRef};
+use diacraft_doc::{
+    Comment, Connect, Document, MAX_SHAPE_DEPTH, Master, Owner, Page, PartRole, Shape, ShapeList, ShapeRef, SheetRef, is_program_property,
+};
 use diacraft_units::Unit;
 
-use super::sheets::{CellChange, Mode, SheetCtx, gather};
+use super::sheets::{CellChange, Mode, SheetCtx, gather, layer_names};
 use super::show::{HEAD_CHARS, VALUE_CHARS, label, plain, sentence, text_of};
 use super::{Item, Kind, Mark, MarkStyle, OtherAt, PageRef, ShapeFacts, Side, Walk};
 use crate::check::meter::Stop;
@@ -35,13 +39,6 @@ const SHAPE_KINDS: [Kind; 20] = [
     Kind::Pictures,
     Kind::Formula,
 ];
-
-/// The most layers a page's list is read for.
-const MOST_LAYERS: usize = 4_096;
-
-/// The custom properties a program writes into a file of its own accord (the build that saved it, its unit system, a request to recalculate): the file's bookkeeping, which is no
-/// change.
-const BOOKKEEPING_PROPS: [&str; 5] = ["BuildNumberCreated", "BuildNumberEdited", "IsMetric", "RecalcDocument", "TimeEdited"];
 
 /// One end of a glue, told in the newer drawing's numbers: the shape on the other end, as a pair, or as one only a drawing holds.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -84,7 +81,7 @@ pub(super) struct PageCx<'d> {
     pub(super) new_by_id: HashMap<u32, &'d Arc<Shape>>,
     pub(super) old_glue: HashMap<u32, Vec<&'d Connect>>,
     pub(super) new_glue: HashMap<u32, Vec<&'d Connect>>,
-    pub(super) layers: (Vec<String>, Vec<String>),
+    pub(super) layers: (Vec<String>, Vec<String>, Vec<usize>),
     /// The page `ID`s the comments on the shapes are on, in the older and in the newer drawing.
     pub(super) comment_pages: (u32, u32),
     /// Where the shape being told is in this drawing (the places of the shapes from the top of the page down), for the outline of its items.
@@ -98,7 +95,7 @@ impl<'d> Walk<'d> {
     }
 
     /// The measurement unit of a page of the drawing on view: the unit of its `DrawingScale`; the inch for a cell with none.
-    fn page_unit(&self, page: u32) -> Unit {
+    pub(super) fn page_unit(&self, page: u32) -> Unit {
         let side = self.this_side();
         let unit = side
             .resolver
@@ -115,7 +112,7 @@ impl<'d> Walk<'d> {
         let (old, new) = (self.old.doc, self.new.doc);
         self.step(old.pages.len().saturating_add(new.pages.len()))?;
         let (old_to_new, new_to_old) = self.pair_pages();
-        let order = self.page_order(&old_to_new);
+        let order = page_order(&old_to_new);
         let (this_pages, other_pages) = if self.req.this_is_newer { (&new.pages, &old.pages) } else { (&old.pages, &new.pages) };
         let (this_map, other_map) = if self.req.this_is_newer { (&new_to_old, &old_to_new) } else { (&old_to_new, &new_to_old) };
         let wanted: Option<HashSet<u32>> = self.req.pages.as_ref().map(|pages| pages.iter().copied().collect());
@@ -145,6 +142,7 @@ impl<'d> Walk<'d> {
             self.styles()?;
             self.properties()?;
             self.macros_and_objects()?;
+            self.drawing_data()?;
         }
         Ok(())
     }
@@ -194,18 +192,6 @@ impl<'d> Walk<'d> {
             }
         }
         (o2n, n2o)
-    }
-
-    /// The older pages (by place in the older drawing) that are paired and are not where the rest keep their order.
-    fn page_order(&self, old_to_new: &[Option<usize>]) -> HashSet<usize> {
-        let paired: Vec<(usize, usize)> = old_to_new.iter().enumerate().filter_map(|(o, n)| n.map(|n| (o, n))).collect();
-        // Rank the newer places among the paired, so that a page added or removed moves none of the others.
-        let mut by_new: Vec<usize> = paired.iter().map(|(_, n)| *n).collect();
-        by_new.sort_unstable();
-        let rank = |n: usize| by_new.partition_point(|x| *x < n);
-        let seq: Vec<usize> = paired.iter().map(|(_, n)| rank(*n)).collect();
-        let keep = longest_increasing(&seq);
-        paired.iter().zip(keep).filter(|(_, kept)| !kept).map(|((o, _), _)| *o).collect()
     }
 
     /// A page only one drawing holds: added or removed, by which is the newer.
@@ -261,8 +247,8 @@ impl<'d> Walk<'d> {
         let ctx = SheetCtx { mode: Mode::PageSheet, unit, layers: None };
         let sheets = (SheetRef::Page(op.id), SheetRef::Page(np.id));
         let mut changes = self.sheet_changes(&ctx, &sheets, &op.sheet, &np.sheet)?;
-        let back = |doc: &Document, page: &Page| page.back_page.and_then(|id| doc.page(id)).map(|p| p.name.to_string());
-        let (was_back, now_back) = (back(self.old.doc, op), back(self.new.doc, np));
+        let back = |side: &Side<'d>, page: &Page| page.back_page.and_then(|id| side.resolver.page(id)).map(|p| p.name.to_string());
+        let (was_back, now_back) = (back(&self.old, op), back(&self.new, np));
         if was_back != now_back {
             changes.push(CellChange { kind: Kind::PageSetup, name: "Background page".to_owned(), was: was_back, now: now_back, row: None });
         }
@@ -275,90 +261,10 @@ impl<'d> Walk<'d> {
         // The comments on the page itself.
         self.comment_items(&page_item, (op.id, None), (np.id, None))?;
         // The shapes.
-        let mut cx = self.page_cx(Some(page_ref(this)), Some(page_ref(other)), unit, (Owner::Page(op.id), Owner::Page(np.id)), (op.id, np.id));
-        cx.layers = (layer_names(op), layer_names(np));
+        let mut cx = page_cx(Some(page_ref(this)), Some(page_ref(other)), unit, (Owner::Page(op.id), Owner::Page(np.id)), (op.id, np.id));
+        cx.layers = (layer_names(op), layer_names(np), self.renamed_layers(op, np)?);
         self.shape_lists(&mut cx, &op.shapes, &np.shapes, op.connects.iter().collect(), np.connects.iter().collect())?;
         self.layer_items(&page_item, op, np)?;
-        Ok(())
-    }
-
-    /// The state of the walk of a page or a master, before its shapes.
-    pub(super) fn page_cx(
-        &self,
-        page: Option<PageRef>,
-        other_page: Option<PageRef>,
-        unit: Unit,
-        owner: (Owner, Owner),
-        comment_pages: (u32, u32),
-    ) -> PageCx<'d> {
-        PageCx {
-            page,
-            other_page,
-            unit,
-            owner,
-            ids: HashMap::new(),
-            paired_new: HashSet::new(),
-            old_by_id: HashMap::new(),
-            new_by_id: HashMap::new(),
-            old_glue: HashMap::new(),
-            new_glue: HashMap::new(),
-            layers: (Vec::new(), Vec::new()),
-            comment_pages,
-            here: RefCell::new(Vec::new()),
-        }
-    }
-
-    /// The layers of a page, paired by name: one that only one side holds, and one whose cells differ.
-    fn layer_items(
-        &self,
-        page_item: &dyn Fn(Kind, Option<String>, Option<String>, Option<String>) -> Item,
-        op: &'d Page,
-        np: &'d Page,
-    ) -> Result<(), Stop> {
-        let rows = |page: &'d Page| -> Vec<&'d Arc<Row>> {
-            page.sheet
-                .sections
-                .iter()
-                .find(|s| !s.del && s.name.as_str() == "Layer")
-                .map(|s| s.rows.iter().filter(|r| !r.del).collect())
-                .unwrap_or_default()
-        };
-        let (old_rows, new_rows) = (rows(op), rows(np));
-        self.step(old_rows.len().saturating_add(new_rows.len()))?;
-        let name_of = |row: &Row| row.cells.get("Name").and_then(|c| c.value.as_ref()).map(|v| v.text().to_owned()).unwrap_or_default();
-        let mut by_name: HashMap<String, VecDeque<usize>> = HashMap::new();
-        for (at, row) in new_rows.iter().enumerate() {
-            by_name.entry(name_of(row)).or_default().push_back(at);
-        }
-        let mut taken = vec![false; new_rows.len()];
-        let sheets = (SheetRef::Page(op.id), SheetRef::Page(np.id));
-        let unit = self.page_unit(if self.req.this_is_newer { np.id } else { op.id });
-        let ctx = SheetCtx { mode: Mode::Layer, unit, layers: None };
-        for row in &old_rows {
-            let name = name_of(row);
-            match by_name.get_mut(&name).and_then(VecDeque::pop_front).and_then(|at| new_rows.get(at).map(|r| (at, r))) {
-                None => self.emit(Kind::LayerList, || page_item(Kind::LayerList, Some(format!("Layer {name}")), Some("present".to_owned()), None)),
-                Some((at, found)) => {
-                    if let Some(slot) = taken.get_mut(at) {
-                        *slot = true;
-                    }
-                    let mut changes = Vec::new();
-                    self.layer_row_changes(&ctx, &sheets, row, found, &mut changes)?;
-                    if !changes.is_empty() {
-                        let names: Vec<String> = changes.iter().map(|c| c.name.clone()).collect();
-                        self.emit(Kind::LayerList, || {
-                            page_item(Kind::LayerList, Some(format!("Layer {name}: {}", super::show::listed(&names))), None, None)
-                        });
-                    }
-                }
-            }
-        }
-        for (at, row) in new_rows.iter().enumerate() {
-            if !taken.get(at).copied().unwrap_or(false) {
-                let name = name_of(row);
-                self.emit(Kind::LayerList, || page_item(Kind::LayerList, Some(format!("Layer {name}")), None, Some("present".to_owned())));
-            }
-        }
         Ok(())
     }
 
@@ -401,20 +307,9 @@ impl<'d> Walk<'d> {
         let (olds, news) = (live(old), live(new));
         let mut o2n: Vec<Option<usize>> = vec![None; old.len()];
         let mut n2o: Vec<Option<usize>> = vec![None; new.len()];
-        let link = |o: usize, n: usize, o2n: &mut Vec<Option<usize>>, n2o: &mut Vec<Option<usize>>| {
-        };
-        // By `ID`: the n-th shape of one `ID` against the n-th of the other; two shapes that carry different `UniqueID`s are two shapes that were given one number.
-        let mut by_id: HashMap<u32, VecDeque<usize>> = HashMap::new();
-        for n in &news {
-        for o in &olds {
-                link(*o, front, &mut o2n, &mut n2o);
-            }
-        }
-        // By `UniqueID`.
-                link(o, n, &mut o2n, &mut n2o);
-            }
-        }
-        // The order of the paired: the shapes that are not in the longest run that keeps the order were put elsewhere in the stack.
+        pair::pair_by_id(old, new, &olds, &news, &mut o2n, &mut n2o);
+        pair::pair_by_unique(old, new, &olds, &news, &mut o2n, &mut n2o);
+        let moved = pair::moved_pairs(&olds, &o2n);
         let node_of = |o: Option<usize>, n: Option<usize>, this: &mut PageCx<'d>| -> Result<Node<'d>, Stop> {
             let old_shape = o.and_then(|i| old.get(i).map(|s| (i, s)));
             let new_shape = n.and_then(|i| new.get(i).map(|s| (i, s)));
@@ -434,10 +329,7 @@ impl<'d> Walk<'d> {
             }
             Ok(Node { old: old_shape, new: new_shape, kids, moved: o.and_then(|o| moved.get(&o).copied()) })
         };
-        let mut nodes = Vec::new();
-        // This drawing's list, in its order; then the shapes only the other drawing holds, in its order.
-        let (this_live, other_live, this_to_other, other_to_this) =
-            if self.req.this_is_newer { (&news, &olds, &n2o, &o2n) } else { (&olds, &news, &o2n, &n2o) };
+        self.ordered_nodes(&olds, &news, &o2n, &n2o, cx, node_of)
     }
 
     /// The changes of the nodes of a list, depth first; `path_*` is where the list is in each drawing.
@@ -487,7 +379,7 @@ impl<'d> Walk<'d> {
         let Owner::Page(held_on) = owner else { return None };
         let reader = side.reader.get_or_init(|| crate::draw::Reader::new(side.doc));
         let corners = reader.corners(&ShapeRef { owner, path: path.to_vec() });
-        let k = crate::draw::units_per_inch(side.doc, held_on);
+        let k = reader.units_per_inch(held_on);
         if !(k.is_finite() && k > 0.0) {
             return None;
         }
@@ -552,7 +444,8 @@ impl<'d> Walk<'d> {
             SheetRef::Shape(ShapeRef { owner: cx.owner.0, path: path_old.to_vec() }),
             SheetRef::Shape(ShapeRef { owner: cx.owner.1, path: path_new.to_vec() }),
         );
-        let ctx = SheetCtx { mode: Mode::Shape, unit: cx.unit, layers: Some((cx.layers.0.as_slice(), cx.layers.1.as_slice())) };
+        let ctx =
+            SheetCtx { mode: Mode::Shape, unit: cx.unit, layers: Some((cx.layers.0.as_slice(), cx.layers.1.as_slice(), cx.layers.2.as_slice())) };
         let changes = self.sheet_changes(&ctx, &sheets, &so.sheet, &sn.sheet)?;
         for kind in SHAPE_KINDS {
             match kind {
@@ -568,7 +461,8 @@ impl<'d> Walk<'d> {
                 }
                 Kind::Connections => self.connection_items(cx, this, so, sn)?,
                 Kind::Master => {
-                    let (was, now) = (self.master_of(&self.old, so), self.master_of(&self.new, sn));
+                    let (was, now) = (master_of(&self.old, so), master_of(&self.new, sn));
+                    self.step(was.iter().chain(&now).map(String::len).sum::<usize>() / 16)?;
                     if was != now {
                         self.shape_item(cx, this, Kind::Master, Some("Master".to_owned()), was, now);
                     }
@@ -610,57 +504,9 @@ impl<'d> Walk<'d> {
         Ok(())
     }
 
-    /// The master a shape is an instance of, told by its universal name (a `UniqueID` where a drawing holds no name).
-    fn master_of(&self, side: &Side<'d>, shape: &Shape) -> Option<String> {
-        let id = shape.master?;
-        match side.doc.master(id) {
-            Some(master) => {
-                let name = master_name(master);
-                Some(if name.is_empty() { master.unique_id.as_deref().unwrap_or("").to_owned() } else { name })
-            }
-            None => Some(format!("Master {id}")),
-        }
-    }
-
-    /// What a shape's glue is, told in the newer drawing's numbers: the other shape of each, as a pair or as one only a drawing holds.
-    fn glue_of(&self, cx: &PageCx<'d>, id: u32, old_side: bool) -> Vec<Glue> {
-        let list = if old_side { cx.old_glue.get(&id) } else { cx.new_glue.get(&id) };
-        let mut out = Vec::new();
-        for c in list.map(Vec::as_slice).unwrap_or_default() {
-            let (from, mine_cell, other_id, other_cell) =
-                if c.from_sheet == id { (true, &c.from_cell, c.to_sheet, &c.to_cell) } else { (false, &c.to_cell, c.from_sheet, &c.from_cell) };
-            let other = if old_side {
-                cx.ids.get(&other_id).map_or(End::OldOnly(other_id), |n| End::Pair(*n))
-            } else if cx.paired_new.contains(&other_id) {
-                End::Pair(other_id)
-            } else {
-                End::NewOnly(other_id)
-            };
-            out.push(Glue {
-                from,
-                cell: mine_cell.as_deref().unwrap_or("").to_owned(),
-                other,
-                other_cell: other_cell.as_deref().unwrap_or("").to_owned(),
-            });
-        }
-        out.sort();
-        out
-    }
-
-    /// The label of the shape on the other end of a glue.
-    fn end_label(&self, cx: &PageCx<'d>, glue: &Glue, old_side: bool) -> String {
-        let (id, map) = match &glue.other {
-            End::Pair(new_id) => (*new_id, &cx.new_by_id),
-            End::OldOnly(id) => (*id, &cx.old_by_id),
-            End::NewOnly(id) => (*id, &cx.new_by_id),
-        };
-        let _ = old_side;
-        map.get(&id).map_or_else(|| format!("Shape {id}"), |shape| label(shape))
-    }
-
     /// What a shape is glued to, or is the glue of, against the other drawing's (the glue of a connector that was deleted is a change of each shape it joined).
     fn connection_items(&self, cx: &PageCx<'d>, this: &Shape, so: &Shape, sn: &Shape) -> Result<(), Stop> {
-        let (old_glue, new_glue) = (self.glue_of(cx, so.id, true), self.glue_of(cx, sn.id, false));
+        let (old_glue, new_glue) = (glue_of(cx, so.id, true), glue_of(cx, sn.id, false));
         self.step(old_glue.len().saturating_add(new_glue.len()))?;
         if old_glue == new_glue {
             return Ok(());
@@ -702,15 +548,14 @@ impl<'d> Walk<'d> {
                 cells.push(cell);
             }
         }
-        let told = |glues: &[&Glue], old_side: bool| -> Option<String> {
+        let told = |glues: &[&Glue]| -> Option<String> {
             if glues.is_empty() {
                 return None;
             }
-            let names: Vec<String> = glues.iter().map(|g| self.end_label(cx, g, old_side)).collect();
+            let names: Vec<String> = glues.iter().map(|g| end_label(cx, g)).collect();
             Some(plain(&names.join(", "), VALUE_CHARS))
         };
-        let (was, now) = (told(&removed, true), told(&added, false));
-        self.shape_item(cx, this, Kind::Connections, Some(super::show::listed(&cells)), was, now);
+        self.shape_item(cx, this, Kind::Connections, Some(super::show::listed(&cells)), told(&removed), told(&added));
         Ok(())
     }
 
@@ -785,7 +630,7 @@ impl<'d> Walk<'d> {
     // ------------------------------------------------------------------------------------------------------------------------ the drawing
 
     /// A drawing-level item.
-    fn drawing_item(&self, kind: Kind, subject: &str, item: Option<String>, was: Option<String>, now: Option<String>) {
+    pub(super) fn drawing_item(&self, kind: Kind, subject: &str, item: Option<String>, was: Option<String>, now: Option<String>) {
         self.emit(kind, || Item {
             kind,
             words: sentence(subject, kind.words(), item.as_deref(), was.as_deref(), now.as_deref()),
@@ -893,7 +738,7 @@ impl<'d> Walk<'d> {
             if !self.sheet_changes(&ctx, &sheets, &so.sheet, &sn.sheet)?.is_empty() {
                 self.dry.set(Some(self.dry.get().unwrap_or(0).saturating_add(1)));
             }
-            let mut cx = self.page_cx(None, None, Unit::Inch, (Owner::Master(so.id), Owner::Master(sn.id)), (u32::MAX, u32::MAX));
+            let mut cx = page_cx(None, None, Unit::Inch, (Owner::Master(so.id), Owner::Master(sn.id)), (u32::MAX, u32::MAX));
             self.shape_lists(&mut cx, &so.shapes, &sn.shapes, so.connects.iter().collect(), sn.connects.iter().collect())
         })();
         let found = self.dry.replace(before).unwrap_or(0);
@@ -943,7 +788,8 @@ impl<'d> Walk<'d> {
         let (a, b) = (&self.old.doc.props, &self.new.doc.props);
         self.step(a.custom.len().saturating_add(b.custom.len()).saturating_add(16))?;
         let text = |v: &Option<Arc<str>>| v.as_deref().map(|t| plain(t, VALUE_CHARS)).filter(|t| !t.is_empty());
-        let fields: [(&str, Option<String>, Option<String>); 9] = [
+        let fields: [(&str, Option<String>, Option<String>); 10] = [
+            ("Title", text(&Some(self.old.doc.title.clone())), text(&Some(self.new.doc.title.clone()))),
             ("Subject", text(&a.subject), text(&b.subject)),
             ("Creator", text(&a.creator), text(&b.creator)),
             ("Keywords", text(&a.keywords), text(&b.keywords)),
@@ -962,13 +808,14 @@ impl<'d> Walk<'d> {
         // Custom properties by name (the first of a name wins), so that every lookup costs one probe.
         let by_name = |list: &'d [diacraft_doc::CustomProp]| -> HashMap<&'d str, &'d str> {
             let mut map: HashMap<&str, &str> = HashMap::new();
-            for c in list.iter().filter(|c| !is_bookkeeping(&c.name)) {
+            for c in list.iter().filter(|c| !is_program_property(&c.name)) {
                 map.entry(&*c.name).or_insert(&*c.value);
             }
             map
         };
         let (a_by, b_by) = (by_name(&a.custom), by_name(&b.custom));
-        for custom in a.custom.iter().filter(|c| !is_bookkeeping(&c.name)) {
+        // A program's own properties are the file's bookkeeping, which is no change.
+        for custom in a.custom.iter().filter(|c| !is_program_property(&c.name)) {
             match b_by.get(&*custom.name) {
                 Some(value) if *value != &*custom.value => self.drawing_item(
                     Kind::Properties,
@@ -981,7 +828,7 @@ impl<'d> Walk<'d> {
                 None => self.drawing_item(Kind::Properties, "Document", Some(custom.name.to_string()), Some(plain(&custom.value, VALUE_CHARS)), None),
             }
         }
-        for custom in b.custom.iter().filter(|c| !is_bookkeeping(&c.name) && !a_by.contains_key(&*c.name)) {
+        for custom in b.custom.iter().filter(|c| !is_program_property(&c.name) && !a_by.contains_key(&*c.name)) {
             self.drawing_item(Kind::Properties, "Document", Some(custom.name.to_string()), None, Some(plain(&custom.value, VALUE_CHARS)));
         }
         Ok(())
@@ -1033,9 +880,88 @@ impl<'d> Walk<'d> {
     }
 }
 
-/// Whether a custom property is the file's bookkeeping.
-fn is_bookkeeping(name: &str) -> bool {
-    BOOKKEEPING_PROPS.iter().any(|b| b.eq_ignore_ascii_case(name.trim()))
+/// The older pages (by place in the older drawing) that are paired and are not where the rest keep their order.
+fn page_order(old_to_new: &[Option<usize>]) -> HashSet<usize> {
+    let paired: Vec<(usize, usize)> = old_to_new.iter().enumerate().filter_map(|(o, n)| n.map(|n| (o, n))).collect();
+    // Rank the newer places among the paired, so that a page added or removed moves none of the others.
+    let mut by_new: Vec<usize> = paired.iter().map(|(_, n)| *n).collect();
+    by_new.sort_unstable();
+    let rank = |n: usize| by_new.partition_point(|x| *x < n);
+    let seq: Vec<usize> = paired.iter().map(|(_, n)| rank(*n)).collect();
+    let keep = longest_increasing(&seq);
+    paired.iter().zip(keep).filter(|(_, kept)| !kept).map(|((o, _), _)| *o).collect()
+}
+
+/// The state of the walk of a page or a master, before its shapes.
+pub(super) fn page_cx<'d>(
+    page: Option<PageRef>,
+    other_page: Option<PageRef>,
+    unit: Unit,
+    owner: (Owner, Owner),
+    comment_pages: (u32, u32),
+) -> PageCx<'d> {
+    PageCx {
+        page,
+        other_page,
+        unit,
+        owner,
+        ids: HashMap::new(),
+        paired_new: HashSet::new(),
+        old_by_id: HashMap::new(),
+        new_by_id: HashMap::new(),
+        old_glue: HashMap::new(),
+        new_glue: HashMap::new(),
+        layers: (Vec::new(), Vec::new(), Vec::new()),
+        comment_pages,
+        here: RefCell::new(Vec::new()),
+    }
+}
+
+/// The master a shape is an instance of, told by its universal name (a `UniqueID` where a drawing holds no name).
+fn master_of(side: &Side<'_>, shape: &Shape) -> Option<String> {
+    let id = shape.master?;
+    match side.resolver.master(id) {
+        Some(master) => {
+            let name = master_name(master);
+            Some(if name.is_empty() { master.unique_id.as_deref().unwrap_or("").to_owned() } else { name })
+        }
+        None => Some(format!("Master {id}")),
+    }
+}
+
+/// What a shape's glue is, told in the newer drawing's numbers: the other shape of each, as a pair or as one only a drawing holds.
+fn glue_of(cx: &PageCx<'_>, id: u32, old_side: bool) -> Vec<Glue> {
+    let list = if old_side { cx.old_glue.get(&id) } else { cx.new_glue.get(&id) };
+    let mut out = Vec::new();
+    for c in list.map(Vec::as_slice).unwrap_or_default() {
+        let (from, mine_cell, other_id, other_cell) =
+            if c.from_sheet == id { (true, &c.from_cell, c.to_sheet, &c.to_cell) } else { (false, &c.to_cell, c.from_sheet, &c.from_cell) };
+        let other = if old_side {
+            cx.ids.get(&other_id).map_or(End::OldOnly(other_id), |n| End::Pair(*n))
+        } else if cx.paired_new.contains(&other_id) {
+            End::Pair(other_id)
+        } else {
+            End::NewOnly(other_id)
+        };
+        out.push(Glue {
+            from,
+            cell: mine_cell.as_deref().unwrap_or("").to_owned(),
+            other,
+            other_cell: other_cell.as_deref().unwrap_or("").to_owned(),
+        });
+    }
+    out.sort();
+    out
+}
+
+/// The label of the shape on the other end of a glue.
+fn end_label(cx: &PageCx<'_>, glue: &Glue) -> String {
+    let (id, map) = match &glue.other {
+        End::Pair(new_id) => (*new_id, &cx.new_by_id),
+        End::OldOnly(id) => (*id, &cx.old_by_id),
+        End::NewOnly(id) => (*id, &cx.new_by_id),
+    };
+    map.get(&id).map_or_else(|| format!("Shape {id}"), |shape| label(shape))
 }
 
 /// The members of a list that are in the longest run that keeps its order: `seq` is the newer places of the shapes in the older order; the answer says, for each, whether it is in the run.
@@ -1068,26 +994,6 @@ fn unique_of(shape: &Shape) -> Option<&str> {
     shape.raw.get("UniqueID").filter(|u| !u.is_empty())
 }
 
-/// The names of a page's layers by their place, from the page sheet's `Layer` section.
-fn layer_names(page: &Page) -> Vec<String> {
-    let mut out: Vec<String> = Vec::new();
-    let Some(section) = page.sheet.sections.iter().find(|s| !s.del && s.name.as_str() == "Layer") else { return out };
-    for (position, row) in section.rows.iter().enumerate().take(MOST_LAYERS) {
-        if row.del {
-            continue;
-        }
-        let at = usize::try_from(row.ix.unwrap_or(0)).ok().filter(|_| row.ix.is_some()).unwrap_or(position).min(MOST_LAYERS);
-        let name = row.cells.get("Name").and_then(|c| c.value.as_ref()).map(|v| v.text().to_owned()).unwrap_or_default();
-        while out.len() <= at {
-            out.push(String::new());
-        }
-        if let Some(slot) = out.get_mut(at) {
-            *slot = name;
-        }
-    }
-    out
-}
-
 /// The `UniqueID` a master carries, if it has one.
 fn unique_master(master: &Master) -> Option<&str> {
     master.unique_id.as_deref().filter(|u| !u.is_empty())
@@ -1103,5 +1009,5 @@ fn page_ref(page: &Page) -> PageRef {
 }
 
 #[cfg(kani)]
-mod kani_proofs {
-}
+#[path = "../../../../kani-tests/crates/engine/src/diff/walk/kani_proofs.rs"]
+mod kani_proofs;

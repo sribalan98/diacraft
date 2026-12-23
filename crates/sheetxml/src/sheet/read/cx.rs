@@ -1,3 +1,6 @@
+//! Where a reading is and what it says: the part (a name for messages, never text from the file) and the [`Diagnostics`] its warnings go to.
+
+use crate::sheet::diag::Diagnostics;
 
 /// Where a reading is and what it says: the part (a name for messages, never text from the file) and the [`Diagnostics`] its warnings go to.
 pub struct Cx<'a, D: Diagnostics> {

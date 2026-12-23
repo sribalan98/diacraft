@@ -1,37 +1,23 @@
-//! Names that are free (for the copies and the references between definitions; [`FreeNames`]): [`resolve`] matches the definitions of two documents by what they
-//! say, before either document's canonical form is built, and gives each side what the walk that builds it needs, so that a definition and every reference to it read as the definition's
-//! content and not as the name its document chose.
-//!
-//! **The passes.** One pass over each side builds the children of the container (the definitions) as the whole check builds an element. The definitions that name one another
-//! ([`FreeNames::definition_references`]) are put in order, a definition after every definition it names, by a walk of the references on an explicit stack; **a definition that is in a
-//! circle, whose chain of references is longer than [`MAX_CHAIN`], or that names one of those, is compared as written** (it is not in the order, and keeps its name and its references).
-//! Then the content of each definition in the order is written into one string of bytes, its **signature**, in which a reference to a definition is the number of the class of that
-//! definition: so a definition's signature is its content with what it names resolved, whatever the names are. The signatures of both sides are interned in one map, so that two
-//! definitions with one signature, on either side, have one number, its **class**; a class that has a definition on each side is **matched**. **Definitions of one class on one side are
-//! copies, and count as one** (the first stays, the others are left out). The second pass is the walk that builds the whole tree, which reads the container's children from the first pass
-//! with the name of each matched definition replaced by its class and the references inside it read as classes, and reads every reference to a matched definition as the class too.
-//!
-//! **Why it never calls different content the same.** Two names read alike only when the signatures of the definitions they name are the same string (the map is keyed by the
-//! string, so a collision of hashes is only a slower lookup), and a reference reads as a class only when it asks for the kind and the family of a definition of that name that the
-//! container holds once. A definition with no match keeps its name, and so does every reference to it; a name in the container that no rule reads, or in an element of
-//! [`FreeNames::scopes`], is not read.
-//!
-//! **What it costs.** The container's children are built once, as they would be, and their signatures are written once: a step for each element and attribute, and a byte for each
-//! byte of the signature, counted; the walk of the references is a step for each definition and each reference, and no definition is visited twice. A name (a namespace or a local name)
-//! is a number of four bytes in a signature, and is kept once. The map keeps one copy of each different signature and the table of names. **The budget is charged before anything is
-//! built**: a side's container is weighed (an explicit walk of it, counted: [`weight`]) and one that weighs more than [`MAX_NAMED_BYTES`] has every name of both documents compared as
-//! written, so that the answer is the same whichever document is first, and what the map and the table hold is less than that weight. The lookup of a name is one hash of it.
+//! Names that are free ([`FreeNames`]): [`resolve`] matches the definitions of two documents by what they say, before either document's
+//! canonical form is built, so that a definition and every reference to it read as the definition's content and not as the name its
+//! document chose. What is renamed, what is not and what it costs are on [`FreeNames`]; how it is done is on [`resolve`].
 
-use std::collections::hash_map::Entry;
-use std::collections::{HashMap, HashSet, VecDeque};
+mod interner;
+mod naming;
+mod sig;
+
+use std::collections::{HashMap, HashSet};
 
 use super::{
-    Builder, CAttr, Canon, Ctx, FreeNames, Item, KeyedEl, MAX_CHAIN, MAX_NAMED_BYTES, Name, QName, QUIET, Reference, Refusal, Rules, SAME_FAMILY,
-    Takes, Txt, Val, seal,
+    Builder, CAttr, Canon, Ctx, FreeNames, Item, KeyedEl, MAX_CHAIN, MAX_NAMED_BYTES, QName, QUIET, Reference, Refusal, Rules, SAME_FAMILY, Takes,
+    Val, seal,
 };
 use crate::limits::XML_DEPTH_CEILING;
 use crate::work::Work;
 use crate::xml::{El, Node};
+use interner::Interner;
+pub(super) use naming::Naming;
+use sig::Sig;
 
 /// What a definition that has a match is called, and a reference to it: this character, which no document holds (XML 1.0 has no place for it), and the number of its class.
 const MARK: char = '\u{4}';
@@ -51,16 +37,6 @@ pub(super) enum Slot<'a> {
     Dropped,
 }
 
-/// What the walk that builds one side's canonical form is given: the children of the container, and the matched definitions a reference may name.
-pub(super) struct Naming<'a> {
-    children: VecDeque<Slot<'a>>,
-    classes: HashMap<Key<'a>, usize>,
-    /// The bytes the qualified values of the first pass expanded to ([`super::MAX_QUALIFIED_BYTES`]): the walk goes on from there.
-    pub(super) qualified: u64,
-    /// Whether an element the first pass built breaks a constraint of XML Namespaces 1.0 (the part is then bytes): the walk does not build those children again.
-    pub(super) breaks: bool,
-    pub(super) fn read(&self, refs: &[Reference], owner: QName<'_>, attr: QName<'a>, value: &'a str) -> Option<String> {
-    pub(super) fn next_child(&mut self, rules: &[FreeNames], parent: QName<'_>) -> Option<Slot<'a>> {
 /// What one name of a reference reads as: the definition it names, or the text it was.
 enum Tok<'a, T> {
     Found(T),
@@ -103,20 +79,6 @@ enum Scan<'a> {
     Found(Found<'a>),
 }
 
-/// The signatures of the definitions of both sides, one number for each different one, and which sides have it; and the names the signatures are written in.
-struct Interner {
-    map: HashMap<Vec<u8>, usize>,
-    seen: Vec<[bool; 2]>,
-    /// The names (a namespace, a local name) that the signatures hold, each as a number: a name is written once in a signature as four bytes, however long it is.
-    names: HashMap<String, u32>,
-    /// What the map and the names hold, in bytes.
-    held: u64,
-    budget: u64,
-}
-
-impl Interner {
-    fn new(budget: u64) -> Interner {
-    fn intern(&mut self, signature: Vec<u8>, side: usize) -> Result<usize, Stop> {
 /// Why a signature was not made: it would pass the budget, so every name is read as written.
 struct Stop;
 
@@ -129,19 +91,11 @@ struct Resolver<'r, 'a> {
     family: &'a str,
 }
 
-struct Sig<'i, 'a> {
-    out: Vec<u8>,
-    /// The names of the signatures, and what they and the signatures hold ([`Interner`]).
-    names: &'i mut HashMap<String, u32>,
-    held: &'i mut u64,
-    budget: u64,
-    resolver: Resolver<'i, 'a>,
-    /// Elements and attributes written, for the count of the work.
-    nodes: usize,
-    fn val(&mut self, v: &Val<'_>) -> Result<(), Stop> {
-    fn element(&mut self, c: &Canon<'a>, skip: Option<&Name>, depth: usize) -> Result<(), Stop> {
 /// A definition's kind (its element), its family (`""` for a kind with none) and its name.
 type Key<'a> = (&'a str, &'a str, &'a str, &'a str);
+
+/// The index and key of each definition found among the container's children.
+type Candidates<'a> = Vec<(usize, Key<'a>)>;
 
 /// The name a matched definition and the references to it are read as.
 pub(super) fn marker(class: usize) -> String {
@@ -343,6 +297,8 @@ fn put_in_order(defs: &mut [Def<'_>]) -> (Vec<usize>, usize) {
     (order, looked)
 }
 
+/// The one container child of `root`, or the scan that is its answer: an empty [`Found`] for none, and [`Scan::Off`] for more than one.
+fn the_container<'r, 'a, 'w>(builder: &Builder<'r, 'a, 'w>, rule: &FreeNames, root: &'a El) -> Result<&'a El, Scan<'a>> {
     let containers: Vec<&'a El> = root
         .children
         .iter()
@@ -352,23 +308,30 @@ fn put_in_order(defs: &mut [Def<'_>]) -> (Vec<usize>, usize) {
             builder.expand_with(child, &child.name).is(&rule.container)
         })
         .collect();
-    let [container] = containers.as_slice() else {
-        let found = Found { children: Vec::new(), defs: Vec::new(), qualified: 0, breaks: false };
-        builder.unbind(root_bound);
-        return Ok(if containers.is_empty() { Scan::Found(found) } else { Scan::Off });
-    };
-    let container: &'a El = container;
-    // What the container weighs, before anything is built for it ([`weight`]).
+    match containers.as_slice() {
+        [container] => Ok(container),
+        [] => Err(Scan::Found(Found { children: Vec::new(), defs: Vec::new(), qualified: 0, breaks: false })),
+        _ => Err(Scan::Off),
+    }
+}
+
+/// Whether `container` weighs no more than `budget`, counting the walk ([`weight`]).
+fn within_budget<'r, 'a, 'w>(builder: &mut Builder<'r, 'a, 'w>, container: &El, budget: u64) -> bool {
     let (weighs, looked) = weight(container);
     builder.steps(looked);
-    if weighs > interner.budget {
-        builder.unbind(root_bound);
-        return Ok(Scan::Off);
-    }
+    weighs <= budget
+}
+
+/// The children of `container`, built, with the index and key of each that `rule` says is a definition.
+fn build_children<'r, 'a, 'w>(
+    builder: &mut Builder<'r, 'a, 'w>,
+    rule: &FreeNames,
+    container: &'a El,
+) -> Result<(Vec<Canon<'a>>, Candidates<'a>), Refusal> {
     let bound = builder.bind(container);
     let ctx = Ctx { in_para: false };
     let mut children: Vec<Canon<'a>> = Vec::new();
-    let mut candidates: Vec<(usize, Key<'a>)> = Vec::new();
+    let mut candidates: Candidates<'a> = Vec::new();
     for node in &container.children {
         let Node::El(definition) = node else { continue };
         // The depth a child of the container has in the walk that builds the whole tree.
@@ -379,6 +342,11 @@ fn put_in_order(defs: &mut [Def<'_>]) -> (Vec<usize>, usize) {
         children.push(built);
     }
     builder.unbind(bound);
+    Ok((children, candidates))
+}
+
+/// The candidates whose key no other candidate holds, with where each key stands in the list.
+fn held_once<'a>(candidates: Candidates<'a>) -> (Vec<Def<'a>>, HashMap<Key<'a>, usize>) {
     // A name two definitions of one kind and family hold is not one the check can tell apart: both are compared as written.
     let mut counts: HashMap<Key<'a>, u32> = HashMap::new();
     for (_, key) in &candidates {
@@ -392,19 +360,41 @@ fn put_in_order(defs: &mut [Def<'_>]) -> (Vec<usize>, usize) {
             defs.push(Def { at, key, refs: Vec::new(), state: 0, height: 0, bad: false });
         }
     }
-    // What each definition names.
+    (defs, index)
+}
+
+/// What each definition names.
+fn name_definitions<'a, 'r, 'w>(
+    defs: &mut [Def<'a>],
+    children: &[Canon<'a>],
+    rule: &FreeNames,
+    index: &HashMap<Key<'a>, usize>,
+    builder: &mut Builder<'r, 'a, 'w>,
+) {
     let mut looked = 0usize;
     for d in 0..defs.len() {
         let Some((at, family)) = defs.get(d).map(|def| (def.at, def.key.2)) else { continue };
         let Some(child) = children.get(at) else { continue };
         let mut named = Vec::new();
-        named_by(child, rule, family, &index, &mut named, &mut looked, 0);
+        named_by(child, rule, family, index, &mut named, &mut looked, 0);
         if let Some(def) = defs.get_mut(d) {
             def.refs = named;
         }
     }
     builder.steps(looked);
-    let (order, looked) = put_in_order(&mut defs);
+}
+
+/// The class of each definition, after every one it names, with the signatures written and counted; none when a signature passes the budget.
+fn classes_in_order<'a, 'r, 'w>(
+    defs: &mut [Def<'a>],
+    children: &[Canon<'a>],
+    rule: &FreeNames,
+    index: &HashMap<Key<'a>, usize>,
+    interner: &mut Interner,
+    side: usize,
+    builder: &mut Builder<'r, 'a, 'w>,
+) -> Option<Vec<Option<usize>>> {
+    let (order, looked) = put_in_order(defs);
     builder.steps(looked);
     // The class of each, after every one it names.
     let mut class_of: Vec<Option<usize>> = vec![None; defs.len()];
@@ -417,20 +407,23 @@ fn put_in_order(defs: &mut [Def<'_>]) -> (Vec<usize>, usize) {
             names: &mut interner.names,
             held: &mut interner.held,
             budget: interner.budget,
-            resolver: Resolver { refs: rule.definition_references, index: &index, class_of: &class_of, family },
+            resolver: Resolver { refs: rule.definition_references, index, class_of: &class_of, family },
             nodes: 0,
         };
         if signature.element(built, Some(&rule.name), 0).is_err() {
-            return Ok(Scan::Off);
+            return None;
         }
         let (nodes, out) = (signature.nodes, signature.out);
         builder.steps(nodes);
         builder.bytes(out.len());
-        let Ok(class) = interner.intern(out, side) else { return Ok(Scan::Off) };
+        let Ok(class) = interner.intern(out, side) else { return None };
         if let Some(slot) = class_of.get_mut(v) {
             *slot = Some(class);
         }
     }
+    Some(class_of)
+}
+
 /// The first pass over one side: the container's children, built, and the class of each definition that can be told and is not in a circle or too deep a chain.
 fn scan<'r, 'a>(
     rules: &'r Rules,
@@ -442,8 +435,26 @@ fn scan<'r, 'a>(
 ) -> Result<Scan<'a>, Refusal> {
     let mut builder = Builder::new(rules, work);
     let root_bound = builder.bind(root);
+    let container = match the_container(&builder, rule, root) {
+        Ok(container) => container,
+        Err(scan) => {
+            builder.unbind(root_bound);
+            return Ok(scan);
+        }
+    };
+    // What the container weighs, before anything is built for it ([`weight`]).
+    if !within_budget(&mut builder, container, interner.budget) {
+        builder.unbind(root_bound);
+        return Ok(Scan::Off);
+    }
+    let (children, candidates) = build_children(&mut builder, rule, container)?;
     builder.unbind(root_bound);
     builder.steps(candidates.len());
+    let (mut defs, index) = held_once(candidates);
+    name_definitions(&mut defs, &children, rule, &index, &mut builder);
+    let Some(class_of) = classes_in_order(&mut defs, &children, rule, &index, interner, side, &mut builder) else {
+        return Ok(Scan::Off);
+    };
     let found: Vec<Out<'a>> = defs
         .iter()
         .enumerate()
@@ -524,6 +535,20 @@ fn finish<'a>(rule: &FreeNames, found: Found<'a>, matched: &[bool]) -> Naming<'a
 
 /// Matches the definitions of the two documents `a` and `b` by their content, and gives each side what the walk that builds its canonical form needs; none when the rules have no
 /// names to free, or the documents are such that every name is compared as written (see [`Scan::Off`]).
+///
+/// **The passes.** One pass over each side builds the children of the container (the definitions) as the whole check builds an element. The definitions that name one another
+/// ([`FreeNames::definition_references`]) are put in order, a definition after every definition it names, by a walk of the references on an explicit stack; a definition in a
+/// circle, one whose chain of references is longer than [`MAX_CHAIN`], and one that names either is compared as written. The content of each definition in the order is then
+/// written into one string of bytes, its **signature**, in which a reference to a definition is the number of that definition's class. The signatures of both sides are interned
+/// in one map, so two definitions with one signature, on either side, have one number, their **class**; a class with a definition on each side is matched, and definitions of one
+/// class on one side are copies that count as one (the first stays). The second pass is the walk that builds the whole tree, reading each matched definition's name, and every
+/// reference to it, as its class.
+///
+/// **Why it never calls different content the same.** Two names read alike only when the signatures of the definitions they name are the same string (the map is keyed by the
+/// string, so a collision of hashes is only a slower lookup), and a reference reads as a class only when it asks for the kind and the family of a definition of that name that the
+/// container holds once. **What it costs**: a step for each element and attribute and a byte for each byte of a signature, counted; the walk of the references is a step for each
+/// definition and each reference, and visits no definition twice. A name is a number of four bytes in a signature, kept once, and the map keeps one copy of each signature. The
+/// budget is charged before anything is built ([`weight`]).
 pub(super) fn resolve<'a, 'b>(rules: &Rules, a: &'a El, b: &'b El, work: &mut Work) -> Result<Option<(Naming<'a>, Naming<'b>)>, Refusal> {
     resolve_within(rules, a, b, work, MAX_NAMED_BYTES)
 }
@@ -541,15 +566,5 @@ fn resolve_within<'a, 'b>(rules: &Rules, a: &'a El, b: &'b El, work: &mut Work, 
 }
 
 #[cfg(test)]
-mod tests {
-    use super::super::Definition;
-    use super::*;
-    use crate::limits::XmlLimits;
-    use crate::xml;
-
-    const S: &str = "urn:s";
-    const RULE: FreeNames = FreeNames {
-    const RULES: Rules = Rules { free_names: &[RULE], ..Rules::NONE };
-    fn doc(names: &[&str], body: &str) -> El {
-    #[test]
-}
+#[path = "../../../../unit-tests/crates/container/src/canon/names/tests.rs"]
+mod tests;

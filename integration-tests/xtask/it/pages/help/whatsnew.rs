@@ -2,7 +2,7 @@
 //! and the two before it, as Help Markdown, and a stale one refused by `cargo xtask help check`.
 
 use diacraft_help::{Block, parse};
-use xtask::help::whatsnew;
+use xtask::pages::help::whatsnew;
 
 use crate::TempDir;
 
@@ -36,7 +36,7 @@ fn changelog() -> String {
 
 /// The reference product's name as the notes write it. The project's files never spell it out, so it is taken from the brands list.
 fn reference_name() -> String {
-    let name = xtask::brands::DENY.iter().find(|name| name.starts_with("vis")).expect("the brands list names it");
+    let name = xtask::release::brands::DENY.iter().find(|name| name.starts_with("vis")).expect("the brands list names it");
     let mut letters = name.chars();
     letters.next().map(|first| first.to_uppercase().collect::<String>() + letters.as_str()).unwrap_or_default()
 }

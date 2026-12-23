@@ -1,8 +1,6 @@
 //! Nothing on a new shape is dropped without a word. The copy of the drawing a save hands the writer carries
 //! what the writer writes, and **every other cell, section and part of the text a new shape holds is a kind of loss that a warning of the save names** (`odgfile/flatten.rs`,
-//! "Nothing on a new shape is dropped without a word"). The first version of the copy carried a list and dropped the rest: a rectangle dropped, given a text and
-//! formatted (bold, 40 points, red, left) was saved with `edited: true` and no warning, the file opened centred, plain and black, and the save after it said that
-//! nothing had changed.
+//! "Nothing on a new shape is dropped without a word").
 //!
 //! Each case saves through `file.save`, reads the file back through the engine's own reader, and compares what the model draws with what the file draws, as the window
 //! does: they **match, or a warning of that save names the difference**.
@@ -10,15 +8,16 @@
 use diacraft_engine::Session;
 use serde_json::{Value, json};
 
-use crate::odg_build::{Dir, id_of, open_drawing};
-use crate::odg_file::{assert_saves_again_as_no_edit, four, look, save};
+use crate::io::formats::odgfile::odg_file::{assert_saves_again_as_no_edit, four, look, save};
 use crate::run;
+use crate::support::odg_build::{Dir, id_of, open_drawing};
 
 /// The page drawn at 40 pixels to the inch on white paper: its size and its pixels.
 fn render(doc: &diacraft_doc::Document) -> (u32, u32, Vec<u8>) {
     let page = doc.pages.get(0).unwrap().id;
     let view = diacraft_render::View::fit_page(doc, page, 40.0).unwrap();
     let mut renderer = diacraft_render::Renderer::with_shared_fonts(diacraft_engine::measure::renderer_fonts());
+    renderer.set_limits(diacraft_render::Limits::unlimited_time());
     renderer.set_paper(Some(diacraft_color::Rgba::WHITE));
     let out = renderer.render(doc, page, &view);
     (out.width, out.height, out.rgba_premul)
@@ -55,7 +54,7 @@ fn rectangle_with(s: &mut Session, text: &str) -> u64 {
     id
 }
 
-/// The reviewer's input: a rectangle dropped, given a text and formatted whole (bold, 40 points, red, left), saved. **Nothing of it is lost**: the writer
+/// A rectangle dropped, given a text and formatted whole (bold, 40 points, red, left), saved. **Nothing of it is lost**: the writer
 /// carries the `Character` and `Paragraph` rows and the text's markers in DiaCraft's own data on the shape's style, so the save says nothing, the file read again holds the
 /// formatting the model holds, and the two drawings are the same picture.
 #[test]
@@ -73,7 +72,7 @@ fn text_formatting_of_a_new_shape_is_carried_and_the_file_draws_what_the_model_d
     assert_eq!(model_look, file_look, "the file holds the formatting the model does");
     assert_eq!(pixels_apart(&s, &file), 0, "and the two drawings are the same picture");
     // The text itself is saved.
-    assert_eq!(crate::odg_file::text_at(&file, 0, at), "Hello there");
+    assert_eq!(crate::io::formats::odgfile::odg_file::text_at(&file, 0, at), "Hello there");
     // The same drawing saved again is no edit and says nothing.
     assert_saves_again_as_no_edit(&dir, &mut s, "a.odg");
     // The model is as it was: the formatting is still in it.
@@ -94,13 +93,13 @@ fn a_range_of_formatted_text_of_a_new_shape_is_carried_and_the_file_draws_what_t
     assert_eq!(saved["edited"], true);
     assert_eq!(warnings_of(&saved), Vec::<String>::new(), "{saved}");
     let file = reopened(&dir);
-    assert_eq!(crate::odg_file::text_at(&file, 0, position(&s, id)), "Hello there", "the characters are all there");
+    assert_eq!(crate::io::formats::odgfile::odg_file::text_at(&file, 0, position(&s, id)), "Hello there", "the characters are all there");
     assert_eq!(pixels_apart(&s, &file), 0, "and the formatting of the range is the picture's");
     assert_saves_again_as_no_edit(&dir, &mut s, "a.odg");
 }
 
-/// The text block of a new text box and of a new rectangle, moved: the block is a cell of the shape (`TxtPinX` and the rest), which the writer carries in DiaCraft's own data
-/// So the save says nothing and the file draws the text where the model has it.
+/// The text block of a new text box and of a new rectangle, moved: the block is a cell of the shape (`TxtPinX` and the rest), which the writer carries in DiaCraft's own data,
+/// so the save says nothing and the file draws the text where the model has it.
 #[test]
 fn a_moved_text_block_of_a_new_text_box_and_of_a_new_rectangle_is_carried() {
     for rectangle in [false, true] {
@@ -128,8 +127,7 @@ fn a_moved_text_block_of_a_new_text_box_and_of_a_new_rectangle_is_carried() {
 
 /// The ten shapes of the built-in stencils that the writer writes, each with a text: the file draws what the model draws, and the save says nothing. The decision and
 /// the on-page reference hold their text in a block inset in the shape (the master's own), which the writer does not write: the shape keeps its link to the master
-/// and the file carries the master, so a file read again has the inset (until a later change the save said the text block was not written, and the file drew the text across
-/// the whole shape).
+/// and the file carries the master, so a file read again has the inset.
 #[test]
 fn each_writable_master_with_a_text_is_drawn_as_the_model_draws_it_and_the_save_says_nothing() {
     let masters = [
@@ -157,8 +155,8 @@ fn each_writable_master_with_a_text_is_drawn_as_the_model_draws_it_and_the_save_
     }
 }
 
-/// A new line or connector with a text (it was a loss the save told, since the file was not given the text; a Data Flow is a connector whose label is
-/// what it is for): the text is written as the `text:p` the element holds, read back, and the save says nothing.
+/// A new line or connector with a text (a Data Flow is a connector whose label is what it is for): the text is written as the `text:p` the element
+/// holds, read back, and the save says nothing.
 #[test]
 fn the_text_of_a_new_connector_is_saved_and_reads_back() {
     let dir = Dir::new();
@@ -170,8 +168,8 @@ fn the_text_of_a_new_connector_is_saved_and_reads_back() {
     let saved = save(&mut s);
     assert_eq!(saved["edited"], true);
     assert_eq!(warnings_of(&saved), Vec::<String>::new(), "{saved}");
-    // The label's characters are the paragraph's, in the span that says the size a text that states none has (before, the paragraph held the characters bare).
-    assert!(crate::odg_build::content_of(&dir.read("a.odg")).contains(">label</text:span></text:p>"), "the connector holds its text");
+    // The label's characters are the paragraph's, in the span that says the size a text that states none has.
+    assert!(crate::support::odg_build::content_of(&dir.read("a.odg")).contains(">label</text:span></text:p>"), "the connector holds its text");
     let again = reopened(&dir);
     let last = |d: &diacraft_doc::Document| d.pages.get(0).unwrap().shapes.len() - 1;
     let at = last(again.document().unwrap());
@@ -234,8 +232,7 @@ fn each_other_kind_a_new_shape_holds_is_carried_and_not_said() {
     }
 }
 
-/// What the writer writes of a new shape's fill and line reaches the file (the review's mutants that dropped the line cap, the transparencies, the margins and the
-/// vertical alignment from the copy were caught only by the count of steps): each is set on a new shape, and the file read again holds it.
+/// What the writer writes of a new shape's fill and line reaches the file: each is set on a new shape, and the file read again holds it.
 #[test]
 fn the_fill_the_line_the_margins_and_the_alignment_of_a_new_shape_reach_the_file() {
     let dir = Dir::new();
@@ -282,9 +279,8 @@ fn the_fill_the_line_the_margins_and_the_alignment_of_a_new_shape_reach_the_file
     assert_saves_again_as_no_edit(&dir, &mut s, "a.odg");
 }
 
-/// A new shape that is flipped or turned is saved the way round the drawing has it (it was refused by the writer in words, "written with a later task"): the
-/// file draws the shape's box where the drawing has it, so that the file is not given a shape the right way round that the drawing has the other way (the review's mutant
-/// that dropped the flips from the copy): the corners of the box, in the order of the shape's own frame, are the same in a session that opens the file, and so are the flips.
+/// A new shape that is flipped or turned is saved the way round the drawing has it: the
+/// file draws the shape's box where the drawing has it, so that the file is not given a shape the right way round that the drawing has the other way: the corners of the box, in the order of the shape's own frame, are the same in a session that opens the file, and so are the flips.
 #[test]
 fn a_flipped_or_turned_new_shape_is_saved_the_way_round_the_drawing_has_it() {
     for (command, params) in [

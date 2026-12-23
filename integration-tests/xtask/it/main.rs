@@ -1,54 +1,22 @@
 //! xtask's integration tests: one binary, each file a module (AGENTS.md: one test binary per crate).
 //!
 //! Tests may unwrap and panic: a failing assertion is the point of a test.
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "a test may unwrap and panic: a failing assertion is the point of a test")]
 #![forbid(unsafe_code)]
+#![allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_precision_loss,
+    reason = "the tests cast bounded counts, sizes and byte values"
+)]
+#![expect(clippy::module_inception, reason = "a test module may share its area's name")]
 
-mod assets;
-mod brands;
 mod ci;
-mod codeql;
-mod coderabbit;
-mod dejavu_face;
-mod deny;
-mod deploy_site;
-mod docs_check;
-mod downloads;
-mod fuzzcheck;
-mod handwriting_face;
-mod help;
-mod help_site;
-mod i18n;
-mod icons;
-mod kani;
-mod langdata;
-mod language_packs;
-mod layers;
-mod licenses;
-mod lints;
-mod mcp_server_json;
-mod packaging;
-mod packaging_appimage;
-mod packaging_deb;
-mod packaging_mcp;
-mod packaging_msi;
-mod packaging_rpm;
-mod packaging_smoke;
-mod packaging_stencils;
-mod packaging_web;
-mod pages_deploy;
-mod parity;
-mod provenance;
-mod repo_files;
-mod seo;
-mod stats;
-mod stencils_once;
-mod test_step;
-mod usage;
-mod version;
-mod web_site;
-mod whatsnew;
-mod workspace;
+mod code;
+mod generators;
+mod pages;
+mod release;
+mod site;
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -87,6 +55,21 @@ impl Drop for TempDir {
         // A scratch directory that cannot be removed is only litter.
         let _ = std::fs::remove_dir_all(&self.0);
     }
+}
+
+/// The sources of the module at `module` (a path from the root without `.rs`: its file and the folder beside it), joined, test files apart. A file split into parts keeps every part
+/// in the reading, and a module that moved away fails.
+pub fn module_text(module: &str) -> String {
+    let file = format!("{module}.rs");
+    let folder = format!("{module}/");
+    let root = xtask::root();
+    let files: Vec<String> = xtask::repo_files(&root)
+        .unwrap()
+        .into_iter()
+        .filter(|f| *f == file || (f.starts_with(&folder) && f.ends_with(".rs") && !f.ends_with("/tests.rs") && !f.ends_with("_tests.rs")))
+        .collect();
+    assert!(!files.is_empty(), "no source of the module {module}: did it move?");
+    files.iter().map(|f| std::fs::read_to_string(root.join(f)).unwrap()).collect::<Vec<_>>().join("\n")
 }
 
 /// Runs `git args` in `dir`, which must succeed.

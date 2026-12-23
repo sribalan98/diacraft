@@ -1,4 +1,4 @@
-//! The after-save check's remaining misses and false alarms, from the gate's vectors. Each test is the plain visit a person can make (`file.open`, then
+//! The after-save check's remaining misses and false alarms. Each test is the plain visit a person can make (`file.open`, then
 //! `file.save_as` to `.diacraft`, then from it to the file's own format, one leg a session), on files built here from the structure the vector's note gives: the OASIS ODF standard for the
 //! `.odg` files, the testkit's VSDX builder for the VSDX files.
 
@@ -6,9 +6,10 @@ use diacraft_doc::{Document, Row, Section, Shape};
 use diacraft_engine::check::{self, Class};
 use diacraft_testkit::package::{PageSpec, VsdxBuilder};
 
-use crate::native_common::{Dir, opened};
-use crate::odg_build::Drawing;
-use crate::save_check_misses::{ENDS, LINKS, all, drawing, graphic_styles, leg, named, parse, png, resolved};
+use crate::io::check::save_check_misses::{ENDS, LINKS, all, drawing, graphic_styles, leg, named, parse, png, resolved};
+use crate::support::native_common::{Dir, opened};
+use crate::support::odg_build::Drawing;
+
 // ---------------------------------------------------------------------------------------------------------------- vector 1: a group's members
 
 /// LibreOffice's `standard`: the fill, the line's colour and a shadow, which the shapes' automatic style does not say.
@@ -25,7 +26,6 @@ const OUTLINE: &str = concat!(
 
 /// A row as the test tells it: its `IX`, whether it is deleted, and its cells by name and value.
 type RowSaid = (Option<u32>, bool, Vec<(String, String)>);
-
 
 /// The plain visit of `source` (a file of the extension `ext`): what each leg named, and the directory that holds `a.<ext>`, `b.diacraft` and `c.<ext>`.
 fn visit(source: &[u8], ext: &str) -> (Vec<String>, Vec<String>, Dir) {
@@ -47,9 +47,9 @@ fn grouped_on_standard() -> Vec<u8> {
     d.page(&format!("<draw:g>{}{}</draw:g>{}", rect("M1", 2, 2), rect("M2", 6, 2), rect("Top", 2, 8))).bytes()
 }
 
-/// **Vector 1 (`odg-group-member-parent`): the members of a group keep their style's parent on the plain visit.** The `.odg` model writer took a group that holds no `.odg` data of its own (a
-/// `draw:g` with no attribute) for a new one, and flattened its members with it: their styles lost `standard` as their parent, and with it the fill colour, the line colour and the shadow a program
-/// reads (the colours rode only in DiaCraft's own data), while the rectangle beside the group kept it. Red on `f79c5a0b`: the members' styles have no parent.
+/// **Vector 1 (`odg-group-member-parent`): the members of a group keep their style's parent on the plain visit.** A group that holds no `.odg` data of its own (a `draw:g` with no attribute)
+/// is not a new one that flattens its members: their styles keep `standard` as their parent, and with it the fill colour, the line colour and the shadow a program reads (the colours do not ride
+/// only in DiaCraft's own data), as the rectangle beside the group keeps it.
 #[test]
 fn the_members_of_a_group_keep_their_style_s_parent_on_the_plain_visit() {
     let source = grouped_on_standard();
@@ -57,8 +57,8 @@ fn the_members_of_a_group_keep_their_style_s_parent_on_the_plain_visit() {
     assert_eq!((first, second), (Vec::<String>::new(), Vec::<String>::new()));
     let written = dir.read("c.odg");
     // The three rectangles (the page has a name too, and no style).
-    // (The group, which had no name, is written with the name `Group_1` its entry in DiaCraft's own data is found by.)
-    let shapes = |bytes: &[u8]| -> Vec<crate::save_check_misses::Said> {
+    // (The group, with no name, is written with the name `Group_1` its entry in DiaCraft's own data is found by.)
+    let shapes = |bytes: &[u8]| -> Vec<crate::io::check::save_check_misses::Said> {
         resolved(bytes, &FROM_STANDARD).into_iter().filter(|(name, _)| ["M1", "M2", "Top"].contains(&name.as_str())).collect()
     };
     let was = shapes(&source);
@@ -67,7 +67,7 @@ fn the_members_of_a_group_keep_their_style_s_parent_on_the_plain_visit() {
     assert_eq!(shapes(&written), was, "every shape's fill, line and shadow, by its style chain");
     // Each shape's own style names `standard` as its parent, a member's as the rectangle's beside the group.
     let styles = graphic_styles(&written);
-    let root = parse(&crate::odg_build::part_of(&written, "content.xml"));
+    let root = parse(&crate::support::odg_build::part_of(&written, "content.xml"));
     let mut list = Vec::new();
     all(&root, &mut list);
     let parents: Vec<(String, Option<String>)> = list
@@ -85,8 +85,8 @@ fn the_members_of_a_group_keep_their_style_s_parent_on_the_plain_visit() {
 // ---------------------------------------------------------------------------------------------------------------- vector 2: a line end's width
 
 /// **Vector 2 (`odg-line-end-width`): a line end's width beside an empty marker name comes back from the plain visit.** An automatic style that names no marker at an end
-/// (`draw:marker-start=""`) and gives that end a width and a centre flag lost both: the reader held the width of an end only when it named a marker, so the written style said
-/// neither and the end read `standard`'s 0.2 cm. A line with a marker and a width at both ends is the control. Red on `f79c5a0b`: the widths of the ends with no marker are the parent's.
+/// (`draw:marker-start=""`) and gives that end a width and a centre flag keeps both: the reader holds the width of an end whatever its marker name, so the written style says them, and the end
+/// does not read `standard`'s 0.2 cm. A line with a marker and a width at both ends is the control.
 #[test]
 fn a_line_end_s_width_beside_an_empty_marker_name_comes_back_from_the_plain_visit() {
     let arrow = r#"<draw:marker draw:name="Arrow" svg:viewBox="0 0 20 30" svg:d="M10 0L0 30H20Z"/>"#;
@@ -105,7 +105,7 @@ fn a_line_end_s_width_beside_an_empty_marker_name_comes_back_from_the_plain_visi
     let (first, second, dir) = visit(&source, "odg");
     assert_eq!((first, second), (Vec::<String>::new(), Vec::<String>::new()));
     let was = resolved(&source, &ENDS);
-    let width = |said: &[crate::save_check_misses::Said], shape: &str, attr: &str| -> Option<String> {
+    let width = |said: &[crate::io::check::save_check_misses::Said], shape: &str, attr: &str| -> Option<String> {
         said.iter().find(|(name, _)| name == shape).and_then(|(_, list)| list.iter().find(|(a, _)| a == attr).and_then(|(_, v)| v.clone()))
     };
     assert_eq!(width(&was, "L1", "draw:marker-start-width").as_deref(), Some("0.29cm"), "the source's own width");
@@ -124,7 +124,7 @@ fn picture_with_words(words: &str) -> Vec<u8> {
 
 /// The words each `draw:image` of a package holds, image by image.
 fn image_words(bytes: &[u8]) -> Vec<String> {
-    let root = parse(&crate::odg_build::part_of(bytes, "content.xml"));
+    let root = parse(&crate::support::odg_build::part_of(bytes, "content.xml"));
     let mut list = Vec::new();
     all(&root, &mut list);
     list.iter()
@@ -142,10 +142,9 @@ fn shape_named<'a>(doc: &'a Document, name: &str) -> &'a Shape {
     doc.pages.get(0).and_then(|page| page.shapes.iter().find(|s| s.name_u.as_deref() == Some(name))).map(|s| &**s).expect("the shape")
 }
 
-/// **Vector 3 (`odg-text-fallback-and-edges`): the words of a picture come back from the plain visit.** The reader read nothing of a picture frame's `draw:image` but its picture, so the paragraph it
-/// held (the words LibreOffice draws on the picture) was in no drawing and in no file written from one, and the check had nothing to compare. The reader keeps them whole on the picture (they are
+/// **Vector 3 (`odg-text-fallback-and-edges`): the words of a picture come back from the plain visit.** The reader keeps a picture frame's `draw:image` paragraph whole on the picture (they are
 /// not the shape's text), the `.diacraft` file holds them as it holds every kept element, and the `.odg` model writer writes them back inside the `draw:image` they were in; the check
-/// counts them as text when they do not come back. Red on `f79c5a0b`: the written `draw:image` holds no words.
+/// counts them as text when they do not come back.
 #[test]
 fn the_words_of_a_picture_frame_come_back_from_the_plain_visit() {
     let source = picture_with_words("alt words");
@@ -241,13 +240,13 @@ fn plant(doc: &mut Document, section: &str, nth: usize, at: usize, cell: &str, v
 
 /// The classes a save of the drawing at `from` (a `.diacraft` file) as `to` names, with `tamper` planted in the file read back.
 fn named_with(dir: &Dir, from: &str, to: &str, tamper: impl FnMut(&mut Document) + 'static) -> Vec<String> {
-    let said = check::with_tamper(tamper, || leg(dir, from, to));
+    let said = check::seams::with_tamper(tamper, || leg(dir, from, to));
     named(&said)
 }
 
-/// **Vector 4 (`vsdx-dup-row-ix`): two `Paragraph` rows of one `IX` written back as they were name nothing.** The check paired each row of the drawing with the first row of the file of its key, so
-/// the second of two rows of `IX` 0 was compared with the first, and their `HorzAlign` differed: `text-formatting` was named on both legs of a file written back byte for byte. The rows of one key
-/// are paired in order now, as the shapes of one `ID` are. The reader keeps both rows, in order, and so does every writer of the visit. Red on `f79c5a0b`: both legs name `text-formatting`.
+/// **Vector 4 (`vsdx-dup-row-ix`): two `Paragraph` rows of one `IX` written back as they were name nothing.** The check pairs each row of the drawing with the rows of the file of its key in order,
+/// as the shapes of one `ID` are, so two rows of `IX` 0 are compared in order and their `HorzAlign` does not differ: `text-formatting` is named on neither leg of a file written back byte for
+/// byte. The reader keeps both rows, in order, and so does every writer of the visit.
 #[test]
 fn two_paragraph_rows_of_one_ix_written_back_as_they_were_name_nothing() {
     let source = vsdx_with(&format!(
@@ -266,8 +265,8 @@ fn two_paragraph_rows_of_one_ix_written_back_as_they_were_name_nothing() {
     assert_eq!(planted, vec![Class::TextFormatting.id().to_owned()]);
 }
 
-/// **Vector 4 (`vsdx-dup-section`): two `Paragraph` sections written back as they were name nothing.** The check paired each section with the first of the file's of its name, so the second was
-/// compared with the first. Red on `f79c5a0b`: both legs name `text-formatting`.
+/// **Vector 4 (`vsdx-dup-section`): two `Paragraph` sections written back as they were name nothing.** The check pairs each section with the file's sections of its name in order, so the second
+/// is compared with the second and `text-formatting` is named on neither leg.
 #[test]
 fn two_paragraph_sections_written_back_as_they_were_name_nothing() {
     let source = vsdx_with(&format!(
@@ -285,10 +284,9 @@ fn two_paragraph_sections_written_back_as_they_were_name_nothing() {
     assert_eq!(planted, vec![Class::TextFormatting.id().to_owned()]);
 }
 
-/// **Vector 5 (`vsdx-geometry-del-noix`): rows with `Del` and rows with no `IX` name nothing.** A row with no `IX` reads as having the number of rows before it (ruling
-///), so the first such row after a `MoveTo` and two deleted `LineTo`s (`IX` 1, 2 and 3) is row 3 in the drawing, and a writer that writes `IX="3"` on it writes the same outline: the model read
-/// back is the very one. The check paired the drawing's row 3 with the file's first row of that key, the deleted one, whose `Y` is none. The rows are paired in order, and a deleted row with a deleted
-/// one. Red on `f79c5a0b`: both legs name `geometry`.
+/// **Vector 5 (`vsdx-geometry-del-noix`): rows with `Del` and rows with no `IX` name nothing.** A row with no `IX` reads as having the number of rows before it, so the first such row after a `MoveTo` and two deleted `LineTo`s (`IX` 1, 2 and 3) is row 3 in the drawing, and a writer that writes `IX="3"` on it writes the same outline: the model read
+/// back is the very one. Paired by key alone, the drawing's row 3 would meet the file's first row of that key, the deleted one, whose `Y` is none:
+/// the rows are paired in order, and a deleted row with a deleted one.
 #[test]
 fn deleted_geometry_rows_and_rows_with_no_ix_name_nothing() {
     let geometry = concat!(

@@ -3,6 +3,10 @@
 //! A kind is in play when the person's editing languages hold one of it, or the open drawing holds text or cells of it (`language.kinds`), so that a received file
 //! can still be edited. It is read again only when the drawing or the editing languages change.
 
+mod kinds_cache;
+
+pub(crate) use kinds_cache::KindsCache;
+
 use diacraft_engine::doc::lang::{self, ScriptKind, Tag};
 use serde_json::{Value, json};
 
@@ -45,9 +49,6 @@ impl Kinds {
     }
 }
 
-    key: Option<KindsKey>,
-    kinds: Kinds,
-}
 impl DiacraftApp {
     /// The kinds in play now.
     pub(crate) fn language_kinds(&mut self) -> Kinds {
@@ -69,4 +70,5 @@ impl DiacraftApp {
 }
 
 #[cfg(test)]
+#[path = "../../../../../unit-tests/crates/ui-egui/src/window/proof/kinds/tests.rs"]
 mod tests;

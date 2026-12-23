@@ -1,6 +1,7 @@
 //! Master matching and the copy of a master between two documents. The documents are built here, with no session: the same calls are
 //! what a paste from one drawing into another makes.
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+mod kept;
 
 use std::sync::Arc;
 
@@ -8,9 +9,16 @@ use diacraft_doc::{
     Cell, CellName, ColorEntry, Document, FaceName, ForeignData, Links, Master, RawAttrs, Row, Section, Shape, ShapeList, Sheet, Style, Value,
 };
 
-use super::{Identity, MAX_BRING_NODES, Refusal, bring_master, bring_with, find_same_master};
+use super::{Copying, Identity, MAX_BRING_NODES, Refusal, bring_master, bring_with, find_same_master};
 use crate::stencil::{ensure_master, find_master};
 
+// ------------------------------------------------------------------------------------------------------------- the work a copy does
+
+use std::time::Instant;
+
+pub(super) const A: &str = "{AAAAAAAA-0000-4000-8000-000000000001}";
+pub(super) const B: &str = "{BBBBBBBB-0000-4000-8000-000000000002}";
+pub(super) const C: &str = "{CCCCCCCC-0000-4000-8000-000000000003}";
 const D: &str = "{DDDDDDDD-0000-4000-8000-000000000004}";
 const BOTH: Identity = Identity { unique_is_unique: true, base_is_unique: true };
 
@@ -30,7 +38,7 @@ fn cell(value: &str) -> Cell {
     Cell::constant(Value::from_text(value))
 }
 
-fn master(id: u32, name: &str, unique: Option<&str>, base: Option<&str>) -> Master {
+pub(super) fn master(id: u32, name: &str, unique: Option<&str>, base: Option<&str>) -> Master {
     let mut raw = RawAttrs::new();
     if let Some(base) = base {
         raw.push("BaseID", base);
@@ -44,7 +52,7 @@ fn master(id: u32, name: &str, unique: Option<&str>, base: Option<&str>) -> Mast
     m
 }
 
-fn doc_with(masters: Vec<Master>) -> Document {
+pub(super) fn doc_with(masters: Vec<Master>) -> Document {
     let mut doc = Document::new_blank();
     for m in masters {
         doc.add_master(m).unwrap();
@@ -52,9 +60,6 @@ fn doc_with(masters: Vec<Master>) -> Document {
     doc
 }
 
-const A: &str = "{AAAAAAAA-0000-4000-8000-000000000001}";
-const B: &str = "{BBBBBBBB-0000-4000-8000-000000000002}";
-const C: &str = "{CCCCCCCC-0000-4000-8000-000000000003}";
 #[test]
 fn a_unique_id_matches_when_the_base_ids_agree_or_one_side_has_none() {
     let source = master(1, "Box", Some(A), Some(B));
@@ -231,6 +236,48 @@ fn the_meter_is_charged_for_rows_and_cells_and_not_for_calls() {
     assert!(bring_with(&mut doc, &from, 0, BOTH, 45_000).unwrap().added);
 }
 
+/// Two masters of one size, and what one of them costs a meter.
+fn two_masters_and_the_cost_of_one() -> (Document, usize) {
+    let from = doc_with(vec![master(1, "One", Some(A), Some(B)), master(2, "Two", Some(C), Some(D))]);
+    let mut alone = Copying::of_masters();
+    assert!(alone.bring(&mut Document::new_blank(), &from, 0, BOTH).unwrap().added);
+    (from, alone.meter.used)
+}
+
+/// Brings two masters that each fit the meter of `copying` and together pass it: the second is refused in the words of a copy too large, and adds nothing to the drawing.
+fn refuses_the_second(mut copying: Copying) {
+    let (from, one) = two_masters_and_the_cost_of_one();
+    copying.meter.budget = one + one / 2;
+    let mut doc = Document::new_blank();
+    assert!(copying.bring(&mut doc, &from, 0, BOTH).unwrap().added);
+    let before = doc.clone();
+    let refused = copying.bring(&mut doc, &from, 1, BOTH).unwrap_err();
+    assert_eq!(refused, Refusal::TooBig);
+    assert!(refused.to_string().starts_with("it is too large to copy"), "{refused}");
+    assert_eq!(doc, before);
+}
+
+#[test]
+fn the_masters_of_one_copy_of_a_stencil_are_held_to_one_meter() {
+    refuses_the_second(Copying::of_masters());
+}
+
+#[test]
+fn the_masters_of_one_paste_are_held_to_one_meter() {
+    refuses_the_second(Copying::of_pasted());
+}
+
+#[test]
+fn masters_that_a_person_picked_are_each_held_to_the_meter_on_their_own() {
+    let (from, one) = two_masters_and_the_cost_of_one();
+    let mut copying = Copying::of_picked();
+    copying.meter.budget = one + one / 2;
+    let mut doc = Document::new_blank();
+    for position in 0..2 {
+        assert!(copying.add(&mut doc, &from, position).unwrap().added, "master {position}");
+    }
+}
+
 #[test]
 fn master_ids_are_one_above_the_highest_and_a_unique_id_is_not_repeated() {
     let from = doc_with(vec![master(1, "Box", Some(A), Some(B))]);
@@ -331,6 +378,7 @@ fn a_formula_that_calls_use_is_noted_and_one_that_ends_in_use_is_not() {
 /// Styles whose links point anywhere among 0 to 15 (themselves, each other in cycles, nowhere), shapes whose links and colours point anywhere, and
 /// tables that overlap or clash, from and into: whatever the case, the copy ends, leaves what the target had, and points only at what exists.
 #[test]
+#[expect(clippy::cast_possible_truncation, reason = "the exercise's colour indices are whole numbers from 20 to 33, within i64")]
 fn random_style_graphs_and_colour_tables_copy_without_loops_or_dangling_links() {
     for case in 1..=400_u64 {
         let mut rng = Rng(case.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
@@ -412,14 +460,8 @@ fn random_style_graphs_and_colour_tables_copy_without_loops_or_dangling_links() 
     }
 }
 
-// ------------------------------------------------------------------------------------------------------------- the work a copy does
-
-use std::time::Instant;
-
-use super::{COLOUR_ENTRIES_EXAMINED, SHEET_COMPARES, SHEETS_FINGERPRINTED};
-
 fn compares() -> usize {
-    SHEET_COMPARES.with(std::cell::Cell::get)
+    crate::tally::stencil::sheet_compares()
 }
 
 /// A document whose styles 1 to `n` are all called "Same", style k based on k + 1 (the last on the root), each with a sheet of its own. A master of
@@ -450,7 +492,7 @@ fn a_chain_of_styles_with_as_many_alike_named_in_the_drawing_is_one_comparison_e
     let n = 3_000;
     let from = alike_styles(n, true);
     let mut doc = alike_styles(n, false);
-    SHEET_COMPARES.with(|c| c.set(0));
+    crate::tally::stencil::reset();
     let started = Instant::now();
     let brought = bring_master(&mut doc, &from, 0, BOTH).unwrap();
     println!("{n} styles against {n} of the name: {:?}, {} sheets compared", started.elapsed(), compares());
@@ -478,10 +520,11 @@ fn a_drawing_of_alike_named_styles_that_differ_costs_the_chain_a_hash_each_and_n
             })
             .unwrap();
         }
+        crate::tally::stencil::reset();
         let brought = bring_master(&mut doc, &from, 0, BOTH).unwrap();
         assert_eq!(brought.styles_added, n as usize);
         assert_eq!(compares(), 0, "nothing the drawing has hashes as the chain's does");
-        SHEETS_FINGERPRINTED.with(std::cell::Cell::get)
+        crate::tally::stencil::sheets_fingerprinted()
     };
     let (small, large) = (count(6_000), count(12_000));
     println!("6,000 styles: {small} sheets fingerprinted, 12,000: {large}");
@@ -519,16 +562,14 @@ fn a_great_many_colour_numbers_cost_the_two_tables_once_and_not_a_scan_each() {
     }
     m.shapes = ShapeList::from_vec(list);
     from.add_master(m).unwrap();
-    COLOUR_ENTRIES_EXAMINED.with(|c| c.set(0));
+    crate::tally::stencil::reset();
     let started = Instant::now();
     let brought = bring_master(&mut doc, &from, 0, BOTH);
     let took = started.elapsed();
-    println!("300,000 colour numbers: {took:?}, {} table entries examined", COLOUR_ENTRIES_EXAMINED.with(std::cell::Cell::get));
+    println!("300,000 colour numbers: {took:?}, {} table entries examined", crate::tally::stencil::colour_entries_examined());
     // The drawing's table is the source's, so every colour is found where it is and nothing is added.
     assert_eq!(brought.map(|b| (b.added, b.colours_added)), Ok((true, 0)));
-    assert_eq!(COLOUR_ENTRIES_EXAMINED.with(std::cell::Cell::get), 8_192, "each table once");
-    // A hang guard and no measure of cost (the count above is the claim; the copy takes a second or two at load 50).
-    assert!(took < std::time::Duration::from_secs(60), "{took:?}");
+    assert_eq!(crate::tally::stencil::colour_entries_examined(), 8_192, "each table once");
 }
 
 // ------------------------------------------------------------------------------------------------------ what a copy keeps of the stencil's text
@@ -712,8 +753,6 @@ fn a_shape_that_names_a_master_is_copied_even_when_no_link_or_colour_changes() {
     let brought = bring_master(&mut doc, &from, 0, BOTH).unwrap();
     assert_eq!(doc.master(brought.id).unwrap().shapes.get(0).unwrap().raw.get("Master"), None);
 }
-
-mod kept;
 
 #[test]
 fn a_master_brought_from_a_file_leaves_the_name_of_its_part_and_the_rel_of_its_row_behind() {

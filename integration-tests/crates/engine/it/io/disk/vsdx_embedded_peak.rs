@@ -1,8 +1,6 @@
-//! B1 and B2 of the F1 re-review: **a save into a VSDX file that holds large embedded objects saves where `main` saves.** The model holds every
-//! part it does not rebuild, and the save read the file it spliced into and the file it made each into a package of their own: every held part was in memory three or four times over (the
-//! model, the original's package, the package of the check), where `main`, whose model held none, had it twice. Three parts of 240 MiB were refused ("does not read back ... out of memory")
-//! and two parts of 256 MiB beside 20,000 shapes aborted, where `main` saves both, at 2.27 and 2.53 GB. Both packages now share the model's bytes where an entry holds them
-//! (`Package::read_knowing`: the size and the checksum, the data read and kept nowhere).
+//! **A save into a VSDX file that holds large embedded objects keeps each held part once in memory.** The model holds every
+//! part it does not rebuild, and the save reads the file it spliced into and the file it made each into a package of their own; both packages share the model's bytes where an entry holds them
+//! (`Package::read_knowing`: the size and the checksum, the data read and kept nowhere), so three parts of 240 MiB and two of 256 MiB beside 20,000 shapes are saved.
 //!
 //! Each case runs in a child under `ulimit -v 3000000`, on a file made before the child starts: the drawing is opened, a shape moved, saved as a new file and saved again after a second move.
 use std::process::Command;
@@ -10,7 +8,7 @@ use std::process::Command;
 use diacraft_engine::Session;
 use diacraft_testkit::package::{PageSpec, Pkg, VsdxBuilder};
 
-use crate::odg_build::Dir;
+use crate::support::odg_build::Dir;
 
 const SCENARIO: &str = "ENGINE_VSDX_EMBEDDED_PEAK";
 const CASES: &str = "ENGINE_VSDX_EMBEDDED_PEAK_CASES";
@@ -131,7 +129,7 @@ fn embedded_peak_child() {
 /// The child's lines, and whether it ended without an abort.
 fn child(path: &str) -> (String, bool) {
     let exe = std::env::current_exe().unwrap();
-    let script = "ulimit -v 3000000 && exec \"$0\" --exact vsdx_embedded_peak::embedded_peak_child --ignored --nocapture --test-threads=1";
+    let script = "ulimit -v 3000000 && exec \"$0\" --exact io::disk::vsdx_embedded_peak::embedded_peak_child --ignored --nocapture --test-threads=1";
     let out = Command::new("/bin/sh").arg("-c").arg(script).arg(exe).env(SCENARIO, path).output().unwrap();
     let text = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
     let lines: Vec<&str> = text
@@ -161,14 +159,14 @@ fn assert_saved_twice(case: Case) {
     eprintln!("{case:?}: {text}");
 }
 
-/// B1: three embedded objects of 240 MiB each, stored (`main` saves them at a peak of 2.27 GB; the branch refused them in words, "does not read back ... out of memory").
+/// Three embedded objects of 240 MiB each, stored.
 #[test]
 #[cfg(target_os = "linux")]
 fn three_embedded_objects_of_240_mib_are_saved_twice_under_the_address_limit() {
     assert_saved_twice(Case { parts: 3, mib: 240, shapes: 1, noise: false });
 }
 
-/// B2: two embedded objects of 256 MiB each beside 20,000 shapes (`main` saves them at a peak of 2.53 GB; the branch aborted).
+/// Two embedded objects of 256 MiB each, stored, beside 20,000 shapes.
 #[test]
 #[cfg(target_os = "linux")]
 fn two_embedded_objects_of_256_mib_beside_20000_shapes_are_saved_twice_under_the_address_limit_and_do_not_abort() {

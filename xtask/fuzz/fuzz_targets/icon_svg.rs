@@ -5,11 +5,11 @@
 //! refusal is words, and an outline that is read keeps the caps of one master (at most 64 runs and 1,024 rows, each run drawing something), with every
 //! point a finite number within half a box of the box.
 //!
-//! The recipe of a run by hand is in `docs/development.md` ("How a target is run by hand"); no corpus is committed.
+//! The recipe of a run by hand is in `docs/testing.md` ("How a target is run by hand"); no corpus is committed.
 #![no_main]
 
 use libfuzzer_sys::fuzz_target;
-use xtask::icons::svg::{self, MARGIN, MAX_ROWS, MAX_RUNS, Pt, Seg};
+use xtask::generators::icons::svg::{self, MARGIN, MAX_ROWS, MAX_RUNS, Pt, Seg};
 
 const HEAD: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d=""#;
 const TAIL: &str = r#""/></svg>"#;

@@ -1,20 +1,21 @@
 //! What a writer that writes only what differs needs: the cells, sections and rows of a sheet that a reader would not rebuild by itself.
 //!
-//! A format that has its own native way to say most of a shape (a drawing in `.odg` says position, size, colours and text in OpenDocument's
-//! own markup) writes the cells that markup cannot say, and only those: a reader rebuilds the rest from the native markup, and the cells it
-//! rebuilds are its **defaults**. [`cells_delta`] is the comparison for the cells of one container: given the cells the model holds and the
-//! cells the reader would rebuild, which cells are to be written, and which of the reader's own are gone and are to be said gone.
-//! [`sheet_delta`] is the same for a whole sheet: its own cells, and each section and each row of a section, compared by key
-//! ([`SectionKey`], [`RowKey`]) and by value.
-//!
-//! **What is compared, and how.** Everything the model keeps of a cell, a row or a section: a cell's formula, value, unit, error, attributes
-//! and content; a row's name, index, local name, type, `Del` flag, attributes and unknown nodes; a section's index, flag, attributes and unknown
-//! nodes. Two things are the same when the model says they are equal, so a caller that wants "equal within a tolerance" or "equal but for the
-//! unit" gives the comparison the defaults it has made equal in those respects.
+//! A format with its own way to say most of a shape (a drawing in `.odg` says position, size, colours and text in OpenDocument's markup) writes
+//! only the cells that markup cannot say; the cells a reader rebuilds from the markup are its **defaults**. [`cells_delta`] compares the cells of
+//! one container with the defaults: which to write, and which of the reader's own are gone and are to be said gone. [`sheet_delta`] does the
+//! same for a whole sheet, each section and each row of a section compared by key ([`SectionKey`], [`RowKey`]) and by value. Everything the model
+//! keeps of a cell, a row or a section is compared, kept attributes and unknown nodes included, and two things are the same when the model says
+//! they are equal: a caller that wants "equal within a tolerance" or "equal but for the unit" makes its defaults equal in those respects.
+
+mod cell_delta;
+mod section_delta;
+
+pub use cell_delta::CellDelta;
+pub use section_delta::SectionDelta;
 
 use std::collections::{HashMap, HashSet};
 
-use diacraft_doc::{Cell, CellName, Cells, Row, RowKey, Section, SectionKey, Sheet};
+use diacraft_doc::{Cells, Row, RowKey, Section, SectionKey, Sheet};
 
 /// What a sheet holds that a reader would not rebuild.
 #[derive(Clone, Debug, Default, PartialEq)]

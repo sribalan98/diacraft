@@ -1,4 +1,4 @@
-//! What copying a slot costs: **one size function for every slot a put copies** (the scan's fourth round).
+//! What copying a slot costs: **one size function for every slot a put copies**.
 //!
 //! An item that puts data on an object makes the slot it puts it in its own when others hold it (`Ext::make_mut`, `Arc::make_mut`): the data of the slot is copied. A copy costs the elements
 //! of the lists the slot holds, one for each, and the rest of what a slot holds is an `Arc` or a small field, which a copy takes by a reference count. The judge charges that cost to its budget
@@ -46,7 +46,7 @@ impl Weigh for HeldStyleValue {
 
 impl Weigh for OdfShape {
     fn weigh(&self) -> u64 {
-        let OdfShape { kept, style_name: _, held, units: _ } = self;
+        let OdfShape { kept, style_name: _, held, units: _, in_styles: _ } = self;
         kept.weigh().saturating_add(sum(held))
     }
 }
@@ -130,9 +130,5 @@ pub(crate) fn slot<T: Weigh + Default + Clone + PartialEq>(slot: &Ext<T>) -> u64
 }
 
 #[cfg(test)]
-mod tests {
-                held: vec![
-                    HeldStyleValue { group: diacraft_doc::TextGroup::Size, stamp: None, attrs: Default::default(), kept: Default::default() };
-                    2
-                ],
-}
+#[path = "../../../../unit-tests/crates/vsdx/src/carry/size/tests.rs"]
+mod tests;

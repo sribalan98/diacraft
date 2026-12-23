@@ -1,26 +1,12 @@
-//! What the model has no typed place for, and how the reader keeps it: unknown attributes, elements, comments and processing
-//! instructions.
+//! What the model has no typed place for, and how the reader keeps it: unknown attributes, elements, comments and processing instructions.
 //!
-//! # The rules the model's fields follow
-//!
-//! * **A typed field holds a value only if it can hand the file's text back.** An `ID` of `5` is the number 5 and needs nothing more. An
-//!   `ID` of `007`, `+5` or `4294967296` is not text that the number 7, 5 or 4294967295 would give back, so the **attribute is kept in
-//!   `raw` as it was and wins**: the typed field holds the nearest number its type allows, and a writer gives the `raw` text. The same
-//!   holds for a flag (`Del="0"`, `Background="true"`) and a style link (`LineStyle=""`). So nothing is carried in two places without
-//!   one of them being the truth: `raw` wins wherever it holds the attribute.
-//! * **Where an element's unknown children go** (`Placed::after`): `after` is the number of the element's *typed* child elements that
-//!   came before the node, a typed child being one the reader put in the model (a `Cell` or `Section` of a sheet, a `Row` of a section,
-//!   the `Text`, `ForeignData` and `Shapes` of a shape, ...), so a writer that puts typed children back in file order puts the node back
-//!   after that many. A sheet's `Trigger` elements go to `Sheet::passthrough`, and any other node (a foreign element, an unknown VSDX
-//!   element, a comment, an instruction, text that is not blank) to the passthrough of the element that holds the sheet where it has one
-//!   (`Shape`, `Style`, `Page`, `Master`, `Document`), and to the sheet's own where it has not (`PageSheet`, `DocumentSheet`).
-//! * **Layout is not content.** Blank text between the child elements of an element that holds elements only is not kept: a write at the
-//!   tree level patches the original tree, which has it. Text that is not blank, a `Cell`'s text, `Text` and
-//!   `fld` content and the content of an unknown element are kept exactly.
-//! * **CDATA is text.** `RawNode` has no CDATA variant, so a CDATA section is kept as the text it holds.
-//!
-//! The elements are copied from the container's tree, whose depth is at most `XML_DEPTH_CEILING` (512), so the recursion of these functions is
-//! bounded by it, and a test runs the deepest on a small stack.
+//! **A typed field holds a value only if it can hand the file's text back.** An `ID` of `007`, `+5` or `4294967296` is kept in `raw` as it was,
+//! the typed field holding the nearest number its type allows, and `raw` wins while it says the field; once an edit changes the field, the writer
+//! gives the field. Flags (`Del="0"`) and style links (`LineStyle=""`) follow the same rule, so nothing is carried in two places without one of
+//! them being the truth. An unknown node goes back after as many *typed* children as came before it (`Placed::after`): a sheet's `Trigger` to
+//! `Sheet::passthrough`, any other node to the element that holds the sheet (`Shape`, `Page`), or to the sheet's own in a `PageSheet` or a
+//! `DocumentSheet`. Blank text between child elements is layout and is not kept, as a write patches the original tree;
+//! other text, CDATA as its text, is kept exactly. The copy recurses, bounded by the container's depth, and a test runs the deepest.
 
 use std::sync::Arc;
 

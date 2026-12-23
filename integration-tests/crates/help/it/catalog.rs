@@ -1,4 +1,4 @@
-//! Help catalogs, `translate`, and the packed file (design sections 3.1 to 3.3).
+//! Help catalogs, `translate`, and the packed file.
 
 use diacraft_help::catalog::{Catalog, bundle_range, pack, segments, translate, unpack};
 use diacraft_help::{Block, Code, MAX_CATALOG_BYTES, MAX_CATALOG_ROWS, MAX_ROW_BYTES, Span, Target, Topic, parse};

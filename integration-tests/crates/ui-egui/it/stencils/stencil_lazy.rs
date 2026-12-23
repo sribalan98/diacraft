@@ -6,15 +6,19 @@
 use diacraft_engine::Session;
 use diacraft_engine::stencil::synthetic::{self, NEEDLE_ID, NEEDLE_NAME};
 use diacraft_engine::stencil::{all_masters, stencils, work};
+use diacraft_testkit::package::{MasterSpec, VsdxBuilder, shape};
 use diacraft_ui_egui::stencils::cache::{MAX_FIGURE_BYTES, MAX_FIGURES, MAX_ICON_PIXEL_BYTES, MAX_ICONS};
 use diacraft_ui_egui::stencils::drawn_in_code;
 use egui::{Key, Modifiers, MouseWheelSource, MouseWheelUnit, TouchPhase, vec2};
 use serde_json::json;
 
-use crate::editing::{drag_tile_to, edit_window, key, type_text};
+use crate::edit::text::editing::{drag_tile_to, edit_window, key, type_text};
 use crate::support::{Rest, TempDir, Window, click, elements_named, move_to, run_command};
 
 const SIZE: [f32; 2] = [1280.0, 900.0];
+
+/// The content type of a stencil.
+const CT_STENCIL: &str = "application/vnd.ms-visio.stencil.main+xml"; // brand-ok: a content type the format defines
 
 /// More figures than any one view of the window holds: the tiles of a gallery in view, and no more.
 const VIEW: u64 = 60;
@@ -48,7 +52,7 @@ fn tiles_drawn_from_masters(w: &Window) -> u64 {
                 assert!(in_view, "{} was drawn from a master out of view", master.id);
                 drawn += 1;
             }
-            _ => assert!(!in_view || drawn_in_code(master.name).is_some(), "{} is in view and its tile was not drawn", master.id),
+            _ => assert!(!in_view || drawn_in_code(master.id).is_some(), "{} is in view and its tile was not drawn", master.id),
         }
     }
     drawn
@@ -185,7 +189,7 @@ fn a_closed_family_opened_from_more_shapes_shows_its_masters_and_draws_those_in_
 #[test]
 fn the_tiles_of_a_closed_stencil_file_are_given_up_and_the_file_opened_again_is_drawn_again() {
     let dir = TempDir::new("lazy-file");
-    let path = crate::stencil_files::write_stencil(&dir, "Parts.vssx");
+    let path = crate::stencils::stencil_files::write_stencil(&dir, "Parts.vssx");
     let mut w = edit_window(SIZE);
     run_command(&mut w, "shapes.openStencil", json!({"path": path.to_str().unwrap()}));
     assert_eq!(w.state().window_state()["stencil"], "file-1");
@@ -289,4 +293,53 @@ fn timed_the_window_over_thousands() {
     report("drag and drop of the late match", t, format!("{:?}", work::counts()));
     println!("TIMING tile figures held: {} taking {} bytes", w.state().tiles_read(), w.state().tile_bytes());
     let _ = elements_named(&w, "shapes.tile.");
+}
+
+/// A tile shows the shape its drop makes: a master of another stencil that has the name of a figure of Basic Shapes (Marketing's Triangle is a pyramid of five bands, Fill Patterns' two small
+/// triangles) is drawn from its own outline.
+#[test]
+fn a_master_with_the_name_of_a_basic_shape_is_drawn_from_its_own_outline() {
+    for (stencil, name, id) in [
+        ("marketing", "Triangle", "marketing.triangle"),
+        ("blocks-raised", "Circle", "blocks-raised.circle"),
+        ("fill-patterns-unscaled", "Triangle", "fill-patterns-unscaled.triangle"),
+    ] {
+        let mut w = edit_window(SIZE);
+        run_command(&mut w, "stencil.open", json!({"id": stencil}));
+        run_command(&mut w, "window.stencil", json!({"stencil": stencil}));
+        hit(&mut w, "shapes.filter");
+        type_text(&mut w, name);
+        w.rest();
+        assert!(w.state().element(&format!("shapes.tile.{name}")).is_some(), "{id} has a tile");
+        assert_eq!(w.state().tile_art(None, id), Some("outline"), "the tile of {id} is drawn from its own outline");
+    }
+}
+
+/// A stencil file of `masters` masters, `M1` to the last, each a shape with no geometry.
+fn write_many(dir: &TempDir, masters: u32) -> std::path::PathBuf {
+    let path = dir.file(&format!("Many{masters}.vssx"));
+    let package =
+        (1..=masters).fold(VsdxBuilder::new().document_type(CT_STENCIL), |b, n| b.master(MasterSpec::new(n, &format!("M{n}")).shapes(&shape(5, ""))));
+    std::fs::write(&path, package.build()).unwrap();
+    path
+}
+
+/// The work of a frame does not grow with the masters on view: the list of the open stencils' ids, which the window makes to see whether what it listed still holds, is made as often with
+/// 200 masters as with 100, and every tile of either, in view or not, is in the inspection report.
+#[test]
+fn a_frame_makes_the_list_of_the_open_stencils_as_often_whatever_the_gallery_holds() {
+    let dir = TempDir::new("lazy-ids");
+    let per_frame = |masters: u32| {
+        let path = write_many(&dir, masters);
+        let mut w = edit_window(SIZE);
+        run_command(&mut w, "shapes.openStencil", json!({"path": path.to_str().unwrap()}));
+        w.rest();
+        assert_eq!(elements_named(&w, "shapes.tile.M").len(), masters as usize, "a tile out of view keeps its place in the report");
+        let before = w.state().stencil_id_lists();
+        w.step();
+        w.state().stencil_id_lists() - before
+    };
+    let (small, large) = (per_frame(100), per_frame(200));
+    assert_eq!(small, large, "a frame with 100 masters on view made the list {small} times, with 200 masters {large} times");
+    assert!(small < 16, "the id of the stencil on view is worked out once: {small}");
 }

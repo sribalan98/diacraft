@@ -1,14 +1,14 @@
 //! A shape of the file that changes group. The models are edited by hand as Add to Group and Remove from Group
-//! leave them (the commands come): the shape goes into the group's frame or out of it, and the group is the box of its members again.
+//! leave them: the shape goes into the group's frame or out of it, and the group is the box of its members again.
 
 use std::sync::Arc;
 
 use diacraft_doc::{CellName, Document, Shape, ShapeList, Text, TextPart};
 
-use crate::drawing::{Drawing, cm};
-use crate::write_core::{Open, num_of, open, open_bytes, part, real, set_num};
-use crate::write_groups::{cell, group, member};
-use crate::write_new::{push_shape, rectangle};
+use crate::support::drawing::{Drawing, cm};
+use crate::write::plan::write_core::{Open, num_of, open, open_bytes, part, real, set_num};
+use crate::write::shapes::write_groups::{cell, group, member};
+use crate::write::shapes::write_new::{push_shape, rectangle};
 
 /// The element of the shape named `name`, from its start tag to its end tag, in the page's markup (one level of the same tag at most).
 #[track_caller]
@@ -278,9 +278,9 @@ fn refit_new(group: &mut Shape) {
     refit(group);
 }
 
-/// A kept element the model does not hold, inside a group that is taken apart, moves out with the members.
+/// A shape in a hyperlink, inside a group that is taken apart, moves out with the other members and with its hyperlink.
 #[test]
-fn a_kept_element_of_a_group_taken_apart_moves_out_with_the_members() {
+fn a_linked_shape_of_a_group_taken_apart_moves_out_in_its_hyperlink() {
     let (m, n) = (rect("m", (1.0, 1.0), ""), rect("n", (7.0, 1.0), ""));
     let kept = r#"<draw:a xlink:href="https://example.org/"><draw:rect draw:name="linked" svg:x="4cm" svg:y="4cm" svg:width="1cm" svg:height="1cm"/></draw:a>"#;
     let o = open(&Drawing::a4().page(&format!(r#"<draw:g draw:name="g">{m}{kept}{n}</draw:g>"#)));
@@ -374,7 +374,7 @@ fn a_shape_moved_into_a_group_that_is_given_a_namespace_declaration_by_the_same_
     assert!(refused.to_string().contains("declares XML namespaces of its own"), "{refused}");
 }
 
-/// The page with `n` groups of the file, each holding a member and an element the model does not hold, all taken apart: what the save counts.
+/// The page with `n` groups of the file, each holding a member and a shape in a hyperlink, all taken apart: what the save counts.
 fn work_of_taking_apart(n: usize) -> diacraft_odg::WriteWork {
     let group = |k: usize| {
         let m = rect(&format!("m{k}"), (1.0, 1.0), "");
@@ -408,7 +408,7 @@ fn work_of_taking_apart(n: usize) -> diacraft_odg::WriteWork {
     work
 }
 
-/// Taking apart four times the groups is at most about four times the work, each group's kept element going in front of the shape it went before (counted, never timed).
+/// Taking apart four times the groups is at most about four times the work, each group's hyperlink going with the shape in it (counted, never timed).
 #[test]
 fn taking_many_groups_apart_costs_work_in_proportion_to_their_number() {
     let (small, big) = (work_of_taking_apart(100), work_of_taking_apart(400));

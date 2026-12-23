@@ -8,7 +8,7 @@ use diacraft_engine::Session;
 use diacraft_testkit::package::{MasterSpec, PageSpec, VsdxBuilder};
 use serde_json::{Value, json};
 
-use crate::stencil_open::Dir;
+use crate::stencil::store::stencil_open::Dir;
 use crate::{check_session, run};
 
 const MARKER_ID: u32 = u32::MAX;
@@ -16,6 +16,8 @@ const MARKER_ID: u32 = u32::MAX;
 const MEMBER_11: &str = r#"<Shape ID="11" MasterShape="6"><Cell N="PinX" V="0.5"/></Shape>"#;
 const MARKER_7: &str = r#"<Shape ID="4294967295" MasterShape="7" Del="1"/>"#;
 const MARKER_8: &str = r#"<Shape ID="4294967295" MasterShape="8" Del="1"/>"#;
+
+const KEPT: &str = "Kept6";
 
 // ------------------------------------------------------------------------------------------------------------------------------ .odg
 
@@ -113,8 +115,8 @@ fn v31_opens_with_no_warning_and_the_markers_kept_for_the_save() {
     check_session(&s).unwrap();
 }
 
-/// A shape dropped on a page that holds markers: 0.2.6 refused it with "no shape ids are left on the page", as the new `ID` was the highest on the page plus one and the markers hold
-/// the highest there is.
+/// A shape dropped on a page that holds markers: the new `ID` is the highest of the shapes plus one. The markers' `ID`, the highest there is, is not
+/// counted, so it keeps none from the new shape.
 #[test]
 fn v31_a_new_shape_takes_the_next_id_and_no_marker_keeps_one_from_it() {
     let dir = Dir::new();
@@ -287,9 +289,7 @@ fn member_kinds(s: &Session, group: u32) -> Vec<(u32, Option<u32>, bool)> {
     shape.children.iter().map(|c| (c.id, c.master_shape, c.del)).collect()
 }
 
-const KEPT: &str = "Kept6";
-
-/// What the check after the save found of the drawing as the save read it back: nothing. The instance's frame is the master's size, which is no longer the box of its members once members are
+/// What the check after the save found of the drawing as the save read it back: nothing. The instance's frame is the master's size, which is not the box of its members once members are
 /// deleted, and the group's entry keeps it as it keeps any such frame, so no shape differs in position, size or outline, and no shape, text or formula is missing.
 fn assert_the_check_finds_nothing(saved: &Value) {
     assert_eq!(saved["checked"]["done"], json!(true), "{saved}");
@@ -473,7 +473,7 @@ fn v159_an_instance_whose_members_are_all_deleted_keeps_its_markers() {
     assert_eq!(markers(&opened(&on)).len(), 3);
 }
 
-// ------------------------------------------------------------------------------------------------------------------------------: the frame of an instance
+// ------------------------------------------------------------------------------------------------------------------------------ the frame of an instance
 // A drawing whose shapes hold no `LocPinX` or `LocPinY` is no drawing a program writes: the `.odg` writer reads such a pin at the frame's corner, which moved each member by half its size and lost
 // the instance's frame. With the cells a file has (every fixture here holds them), the frame of an instance sized by its master is kept whatever members it deletes.
 

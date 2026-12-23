@@ -1,5 +1,39 @@
+//! The phases of Convert to Group: whether pictures are converted, the shapes collected, and the pictures read and made into groups.
+
+use std::sync::Arc;
+
+use diacraft_calc::Changes;
+use diacraft_doc::{Document, MAX_SHAPES_PER_PAGE, ShapeRef};
+
+use super::metafile::Notes;
+use super::object;
+use super::{Converted, Kind, Outcome, Problem, Skip, Spent, Wanted, convert_plain, count_below, frame_changes, group_of, offset_members, read_one};
+use crate::draw::change_ids::{self, Move};
+use crate::draw::group::{MAX_GROUP_DEPTH, levels};
+use crate::draw::protect;
+use crate::draw::settle::{commit, settle};
+use crate::draw::shape_mut;
+
+/// The pictures named, with their places and what they read as.
+type WantedList = Vec<(u32, ShapeRef, Wanted)>;
+
+/// With a picture that converts named, the call converts pictures; with none, plain shapes.
+pub(super) fn pictures_named(kinds: &[(u32, ShapeRef, Kind)]) -> bool {
+    kinds.iter().any(|(_, _, kind)| matches!(kind, Kind::Picture(_)))
+}
+
+/// Sorts the named shapes into pictures and plain shapes, converts the plain ones, and refuses a call that converts nothing.
+pub(super) fn collect_wanted(
+    doc: &mut Document,
+    page: u32,
+    kinds: Vec<(u32, ShapeRef, Kind)>,
+    pictures: bool,
+    break_master: bool,
+    outcome: &mut Outcome,
+) -> Result<Option<WantedList>, Problem> {
     // Whether the first shape left as it is was left for a Protection lock.
     let mut first_by_protection: Option<bool> = None;
+    let mut wanted: WantedList = Vec::new();
     let mut plain: Vec<(u32, ShapeRef)> = Vec::new();
     for (id, at, kind) in kinds {
         let skip = match kind {
@@ -32,12 +66,25 @@
         outcome.skipped.push((id, says));
     }
     if !plain.is_empty() {
+        convert_plain(doc, page, &plain, outcome)?;
+        return Ok(None);
     }
     if wanted.is_empty() {
         // Refused in the words of the first shape left as it is, as `hyperlink.add` refuses when it adds to none; for a Protection lock, as every refusal by one ends.
         let words = outcome.skipped.first().map_or_else(|| "nothing was converted".to_owned(), |(_, words)| words.clone());
         return Err(if first_by_protection == Some(true) { Problem::failed(format!("{words}{}", protect::CLEAR_LOCK)) } else { Problem::bad(words) });
     }
+    Ok(Some(wanted))
+}
+
+/// Every picture is read before anything is written, then replaced by the group it makes.
+pub(super) fn convert_pictures(
+    doc: &mut Document,
+    page: u32,
+    wanted: Vec<(u32, ShapeRef, Wanted)>,
+    above: u32,
+    outcome: &mut Outcome,
+) -> Result<(), Problem> {
     // Every picture is read before anything is written.
     let mut spent = Spent::default();
     let mut reads = Vec::with_capacity(wanted.len());
@@ -52,12 +99,18 @@
     let mut groups: Vec<ShapeRef> = Vec::with_capacity(reads.len());
     for read in &reads {
         notes.absorb(&read.made.notes);
+        let (highest, count) = crate::draw::page_stats(doc, page).ok_or_else(|| Problem::failed("the page went away"))?;
+        let group_id = highest.max(floor).checked_add(1).ok_or_else(|| Problem::failed("no shape ids are left on the page"))?;
+        let copy = crate::draw::copy_shapes(&read.made.document, read.made.page, &read.made.ids)?;
         let fragment = copy.to_fragment()?;
         let reservation = crate::memory::reserve_read_brief();
         let limits = diacraft_native::Limits {
             max_memory: reservation.bytes().min(crate::nativefile::open::READ_BUDGET),
             ..diacraft_native::fragment::limits()
         };
+        let clip = crate::draw::Clipboard::from_fragment(&fragment, &limits)?;
+        let first = group_id.checked_add(1).ok_or_else(|| Problem::failed("no shape ids are left on the page"))?;
+        let mut brought = crate::draw::clipboard::bring_shapes(doc, page, &clip, first)?;
         floor = brought.highest.max(group_id);
         offset_members(&mut brought.shapes, read.offset)?;
         let shapes = count_below(&brought.shapes);
@@ -97,3 +150,5 @@
     if reads.iter().any(|r| r.cropped) {
         outcome.notes.push("the picture was cropped: what the crop hid shows again".to_owned());
     }
+    Ok(())
+}

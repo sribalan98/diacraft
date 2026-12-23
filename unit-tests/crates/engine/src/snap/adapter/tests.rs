@@ -2,7 +2,7 @@
 
 use super::*;
 
-/// A kind of the table, the place of it stands in and the strength that is its reach.
+/// A kind of the table, the place in the rank it stands in and the strength that is its reach.
 type Row = (cs::Kind, u8, fn(&Strength) -> u16);
 
 /// The strengths of the tests: the starting ones with some moved.
@@ -59,7 +59,6 @@ fn the_kinds_of_one_place_have_one_rank_and_an_extension_line_ranks_as_an_alignm
     assert_eq!(rank_of(Target::Spacing), rank_of(Target::Size));
     assert_eq!(rank_of(Target::ExtensionPoint), rank_of(Target::Vertex));
     assert_eq!(rank_of(Target::Alignment), PRIORITY_ALIGNMENT);
-}
 }
 
 #[test]

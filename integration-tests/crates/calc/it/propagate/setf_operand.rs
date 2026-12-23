@@ -1,9 +1,9 @@
-//! A cell that reads a `SETF` cell's value does not make the `SETF` write (`docs/editing-commands.md`).
+//! A cell that reads a `SETF` cell's value does not make the `SETF` write (`docs/commands/sheet.md`).
 //!
 //! A `SETF` asks for its write when **its own cell is worked out as itself**: because an input it reads changed (it is dirty), because a pass works every cell out, or because
-//! a dynamic call (`EVALCELL`) asks for it. A formula that only reads the cell's value (the call is 0) takes that value and queues nothing. Before this task the evaluator
-//! worked the `SETF` cell out in place, as an operand, and queued its write, so a cell that was worked out for some other input (`Reader = Go + Width`, after `Width` changed)
-//! ran a call that did not need running, and the call wrote its text over a person's value at its target.
+//! a dynamic call (`EVALCELL`) asks for it. A formula that only reads the cell's value (the call is 0) takes that value and queues nothing. Were the
+//! evaluator to work the `SETF` cell out in place, as an operand, and queue its write, a cell worked out for some other input (`Reader = Go + Width`,
+//! after `Width` changed) would run a call that does not need running, and the call would write its text over a person's value at its target.
 //!
 //! The tests go through the commit of an edit (`changes_between`, then `commit_changed`), which is the path of every editing command's recalculation, and through the passes
 //! that work every cell out. The report's counts say how often a call was queued: of the calls that name one cell the last wins and the ones before it are counted in
@@ -91,11 +91,11 @@ fn reader_and_call(reader_first: bool, base: ShapeBuilder, call: &str, reader: &
     }
 }
 
-// ---- the bug --------------------------------------------------------------------------------------------------------------------------------
+// ---- a read of a `SETF` cell makes no write -------------------------------------------------------------------------------------------------
 
-/// `Go` writes 6 into `Scratch.A1`, and `Reader` reads `Go`'s value. A person writes 99 into `A1`: the call names the cell and does not read it, so `Go` is not worked out.
-/// Then `Width` changes, which `Reader` reads: `Reader` is worked out, and takes the value of `Go` (0). That is no reason for `Go` to write, and `A1` stays 99 (it was
-/// written over with 6, `setf_written: 1`, when the evaluator worked `Go` out in place and queued its write).
+/// `Go` writes 6 into `Scratch.A1`, and `Reader` reads `Go`'s value. A person writes 99 into `A1`: the call names the cell and does not read it, so
+/// `Go` is not worked out. Then `Width` changes, which `Reader` reads: `Reader` is worked out, and takes the value of `Go` (0). That is no reason for
+/// `Go` to write, and `A1` stays 99 (working `Go` out in place and queuing its write would write 6 over it, `setf_written: 1`).
 #[test]
 fn a_cell_that_reads_a_setf_cell_does_not_make_it_write() {
     for reader_first in [false, true] {
@@ -188,6 +188,7 @@ fn a_dirty_setf_read_by_a_reader_in_the_same_commit_runs_once() {
 /// A counter that a reader reads: each round it is worked out as itself once (a reader reading it does not add a second call to the round), so it counts to the loop
 /// budget with no call found at rest, and the reader holds the call's 0.
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "the test's caps are small")]
 fn a_counter_that_a_reader_reads_moves_once_a_round() {
     for reader_first in [false, true] {
         let base =
@@ -210,7 +211,7 @@ fn a_counter_that_a_reader_reads_moves_once_a_round() {
 
 /// `EVALCELL` works a cell's formula out where it is called, and is worked out after every edit that changes anything (it is a dynamic call): the `SETF` it works out
 /// writes, as the pages say it does. The cell `Go` itself reads nothing that changed and is not worked out as itself, so the call is queued by the `EVALCELL` and by nothing
-/// else (it was queued twice: once when `Go` was worked out in place as an operand of the cell that names it, and once by the `EVALCELL`).
+/// else (queued at both places, as an operand of the cell that names it and by the `EVALCELL`, it would run twice).
 #[test]
 fn evalcell_of_a_setf_cell_still_runs_it() {
     for caller_first in [false, true] {
@@ -324,7 +325,7 @@ fn a_commit_that_ran_out_of_budget_writes_nothing_with_readers() {
     assert_eq!(formula(&doc, &CellAddr::in_row("Scratch", None, RowKey::Ix(0), "B")), None);
 }
 
-/// The old reading as a setting still queues nothing, read or not.
+/// The inert setting queues nothing, read or not.
 #[test]
 fn the_inert_setting_queues_nothing_for_a_reader_either() {
     let base = ShapeBuilder::new(1).row_cell("Scratch", None, RowKey::Ix(0), "A", "0");

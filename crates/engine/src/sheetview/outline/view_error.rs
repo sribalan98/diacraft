@@ -1,3 +1,5 @@
+//! Why an outline could not be made.
+
 /// Why an outline could not be made.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ViewError {

@@ -1,3 +1,19 @@
+//! A face the catalogue knows: its names, what it is, where its bytes come from and the class its family says it is.
+
+use std::sync::OnceLock;
+
+use skrifa::Font;
+
+use crate::HANDWRITING_FAMILY;
+use crate::face::{Face, FontBytes, contained};
+use crate::standin::{GenericClass, class_of_name, key};
+
+#[cfg(not(target_arch = "wasm32"))]
+use super::FileRead;
+use super::{Budgets, Coverage, Info, Origin, Source};
+#[cfg(not(target_arch = "wasm32"))]
+use super::{MAX_TABLES, partial_font};
+
 /// The family names of the last-resort faces a system keeps, which draw a box for every character no other face has: macOS names its
 /// face `.LastResort`, and older versions of it named the face `LastResort`. The boxes are inked outlines, so a search for a face that
 /// draws a missing character would take one as if it had the character; such a face is never looked at for a fallback.
@@ -6,6 +22,7 @@ const SYSTEM_LAST_RESORT_FAMILIES: [&str; 2] = [".LastResort", "LastResort"];
 /// The largest `cmap` table read for one face.
 #[cfg(not(target_arch = "wasm32"))]
 const MAX_CMAP_TABLE: u32 = 8 << 20;
+
 /// What asking an entry which characters it maps gave.
 pub(crate) enum Cov<'a> {
     Known(&'a Coverage),
@@ -23,6 +40,7 @@ pub(crate) struct Entry {
     /// The class the family's name says it is, if it says.
     pub class: Option<GenericClass>,
     /// A face of the handwriting family, wherever it came from (built in, installed on the machine, handed in at run time): a search for
+    /// a face that has some letter looks at it after every other face, so that no label another face can draw shows a handwritten letter.
     pub last_resort: bool,
     face: OnceLock<Option<Face>>,
     coverage: OnceLock<Option<Coverage>>,
@@ -48,6 +66,8 @@ impl Entry {
     }
 
     /// The face, parsed the first time it is asked for. `None` if the bytes can't be read or don't parse, which is decided once, or
+    /// if the database already holds [`MAX_HELD_BYTES`](crate::catalog::budgets::MAX_HELD_BYTES) of files, which is not.
+    #[cfg_attr(target_arch = "wasm32", expect(unused_variables, reason = "there are no files to read on wasm32, so the byte budgets are unused"))]
     pub fn face(&self, budgets: &Budgets) -> Option<&Face> {
         if let Some(f) = self.face.get() {
             return f.as_ref();
@@ -80,6 +100,7 @@ impl Entry {
 
     /// Is this one of the last-resort faces a system keeps ([`SYSTEM_LAST_RESORT_FAMILIES`])? Its glyphs are place-holder boxes with ink,
     /// so a search for a face that draws a missing character must pass it over.
+    pub(crate) fn is_system_last_resort(&self) -> bool {
         let named = |name: &str| SYSTEM_LAST_RESORT_FAMILIES.iter().any(|last| name.eq_ignore_ascii_case(last));
         named(&self.info.family) || self.info.legacy.as_deref().is_some_and(named)
     }
@@ -93,16 +114,8 @@ impl Entry {
         }
     }
 
-    /// The face's index in its file or collection: 0 for a plain font.
-    pub fn index(&self) -> u32 {
-        match &self.source {
-            Source::Static { index, .. } | Source::Shared { index, .. } => *index,
-            #[cfg(not(target_arch = "wasm32"))]
-            Source::File { index, .. } => *index,
-        }
-    }
-
     /// Was this face tried and found unreadable, for good?
+    pub(crate) fn face_failed(&self) -> bool {
         matches!(self.face.get(), Some(None))
     }
 
@@ -190,3 +203,4 @@ fn file_cmap(path: &std::path::Path, dir_start: u32, budgets: &Budgets) -> CmapR
         Some(t) => CmapRead::Table(t),
         None => CmapRead::Missing,
     }
+}

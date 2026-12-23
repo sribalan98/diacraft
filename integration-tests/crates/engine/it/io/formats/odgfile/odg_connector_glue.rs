@@ -1,7 +1,6 @@
-//! A connector's end glued to another connector or a line, in `.odg` files (the owner's rulings
-//! Q-CG1 and Q-CG2 of 2026-12-05, both as the spec is written).
+//! A connector's end glued to another connector or a line, in `.odg` files.
 //!
-//! * A line DiaCraft draws (1-D) is written as a `draw:line` with the glue point its connection row is (the owner's ruling (b1) of 2026-12-10), the end glued to it
+//! * A line DiaCraft draws (1-D) is written as a `draw:line` with the glue point its connection row is, the end glued to it
 //!   naming that point, in a new file and in a save in place; and a `draw:line` of a file that is saved in place gets the row as a `draw:glue-point` in LibreOffice's own form. LibreOffice
 //!   places such a point of a line on the box the line takes up on the page, in the page's axes (measured on LibreOffice 26.8.3.1, 2026-12-10), and so do the writer and the reader.
 //! * An end glued to a connector DiaCraft wrote is written free at the place DiaCraft draws it, with no `draw:end-shape`, and the glue rides in DiaCraft's data: read again, the end
@@ -14,8 +13,8 @@ use diacraft_engine::Session;
 use diacraft_engine::draw::connection_points;
 use serde_json::json;
 
-use crate::edit::{drop_shape, id_of as made_id};
-use crate::odg_build::{Dir, Drawing, content_of, id_of, open_bytes_in, open_drawing};
+use crate::draw::shapes::edit::{drop_shape, id_of as made_id};
+use crate::support::odg_build::{Dir, Drawing, content_of, id_of, open_bytes_in, open_drawing};
 use crate::{blank_session, run};
 
 type P = (f64, f64);
@@ -238,7 +237,7 @@ fn v10_an_end_glued_to_a_connector_is_written_free_where_it_is_drawn_and_the_glu
     let suffix: String = written.chars().skip_while(|c| c.is_ascii_digit() || matches!(c, '.' | '-')).collect();
     let moved = content.replacen(&format!("svg:x2=\"{written}\""), &format!("svg:x2=\"{}{suffix}\"", number_of(&written) + per_inch), 1);
     assert_ne!(moved, content, "the end was moved by hand");
-    let edited = crate::conn_points_files::with_content(&bytes, &moved);
+    let edited = crate::draw::connect::conn_points::conn_points_files::with_content(&bytes, &moved);
     let again = open_bytes_in(&dir, "moved.odg", &edited);
     let d = again.document().unwrap();
     let c2m = id_of(d, 0, &format!("Connector.{c2}"));
@@ -377,7 +376,7 @@ fn v9_the_glue_point_of_a_line_that_runs_any_way_is_written_on_the_box_it_takes_
         let back = open_bytes_in(&dir, "again.odg", &bytes);
         assert_glued_at(back.document().unwrap(), &name, 100, along(from, to, 0.25));
         // Without DiaCraft's data the point is the line's fifth row (after the four every shape has), at the same place.
-        let foreign = crate::conn_points_files::with_content(&bytes, &without_diacraft_data(&content));
+        let foreign = crate::draw::connect::conn_points::conn_points_files::with_content(&bytes, &without_diacraft_data(&content));
         let other = open_bytes_in(&dir, "foreign.odg", &foreign);
         assert_glued_at(other.document().unwrap(), &name, 104, along(from, to, 0.25));
     }
@@ -477,10 +476,14 @@ fn v9_a_line_that_libreoffice_moved_keeps_the_connector_glued_to_it() {
     let moved = content.replacen(&line, &shifted(&line, &["svg:y1", "svg:y2"], 1.0), 1);
     let moved = moved.replacen(&connector, &shifted(&connector, &["svg:y2"], 1.0), 1);
     assert_ne!(moved, content, "the line and the end were moved by hand");
-    let again = open_bytes_in(&dir, "moved.odg", &crate::conn_points_files::with_content(&bytes, &moved));
+    let again = open_bytes_in(&dir, "moved.odg", &crate::draw::connect::conn_points::conn_points_files::with_content(&bytes, &moved));
     assert_glued_at(again.document().unwrap(), &name, 100, (3.0, 5.0));
     // The same file without DiaCraft's data.
-    let foreign = open_bytes_in(&dir, "foreign.odg", &crate::conn_points_files::with_content(&bytes, &without_diacraft_data(&moved)));
+    let foreign = open_bytes_in(
+        &dir,
+        "foreign.odg",
+        &crate::draw::connect::conn_points::conn_points_files::with_content(&bytes, &without_diacraft_data(&moved)),
+    );
     assert_glued_at(foreign.document().unwrap(), &name, 104, (3.0, 5.0));
 }
 

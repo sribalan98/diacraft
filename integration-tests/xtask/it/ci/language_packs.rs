@@ -5,10 +5,10 @@
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
-use xtask::licenses::packs::{self, EXCEPTIONS, PERMITTED, Pack};
+use xtask::release::licenses::packs::{self, EXCEPTIONS, PERMITTED, Pack};
 
 use crate::TempDir;
-use crate::packaging::{PACK_MARKER, PACKS, elf, names, pack_word_list, package, programs, say, write_script};
+use crate::ci::packaging::{PACK_MARKER, PACKS, elf, names, pack_word_list, package, programs, say, write_script};
 
 /// A stand-in for `curl`: the file of the address's last part, from `served/`, goes to `--output`.
 const FAKE_CURL: &str = r#"#!/bin/sh
@@ -30,6 +30,7 @@ cp "$served" "$output"
 struct Fetch {
     dir: TempDir,
 }
+
 impl Fetch {
     /// Two packs: `aa`, from an archive (with a licence text and a hyphenation file it does not ship, and one copied from the repository), and `bb`, from upstream files.
     fn new() -> Fetch {
@@ -99,6 +100,7 @@ impl Fetch {
     fn file(&self, rel: &str) -> PathBuf {
         self.dir.path().join(rel)
     }
+}
 
 fn read(rel: &str) -> String {
     std::fs::read_to_string(xtask::root().join(rel)).unwrap_or_else(|e| panic!("{rel}: {e}"))
@@ -190,13 +192,11 @@ fn the_notices_of_the_desktop_list_the_packs_before_their_end() {
     }
     assert!(!read("THIRD-PARTY-LICENSES-WEB.txt").contains(section), "the web build carries no pack");
     let end = format!("{}\nEnd of the third-party licences.\n", "=".repeat(80));
-    let made = packs::with_packs(&format!("top\n{end}"), &table).unwrap();
+    let made = packs::with_packs(&format!("top\n{end}"), 6, &table).unwrap();
     assert!(made.starts_with("top\n") && made.ends_with(&end) && made.contains("6. The spelling dictionaries"), "{made}");
-    let after_words = packs::with_packs(&format!("top\n6. The English word lists\n{end}"), &table).unwrap();
+    let after_words = packs::with_packs(&format!("top\n6. The English word lists\n{end}"), 7, &table).unwrap();
     assert!(after_words.contains("7. The spelling dictionaries"), "{after_words}");
-    assert!(packs::with_packs("cut short", &table).is_err());
-}
-
+    assert!(packs::with_packs("cut short", 6, &table).is_err());
 }
 
 #[test]

@@ -75,6 +75,7 @@ fn a_write_more_than_are_kept_is_refused_until_one_of_them_passes_its_deadline()
 /// The pictures of a copy of a blank page.
 fn page_picture() -> ClipboardPicture {
     let taken = Arc::new(Taken { view: Document::new_blank(), page: 1, scope: Scope::Page });
+    ClipboardPicture(Arc::new(Shared { taken, made: Mutex::new(Made::default()) }))
 }
 
 #[test]
@@ -92,6 +93,7 @@ fn a_drawing_that_left_something_out_is_refused_and_a_stand_in_is_not() {
     for kind in [SkipKind::FrameBudget, SkipKind::TextBudget, SkipKind::Cancelled] {
         assert!(matches!(complete(&skip(kind)), Err(PictureError::TooSlow(_))), "{kind:?}");
     }
+    for kind in [SkipKind::ShapeLimit, SkipKind::RowLimit, SkipKind::WorkLimit, SkipKind::TextCharBudget, SkipKind::OutOfRange, SkipKind::ViewRefused]
     {
         assert!(matches!(complete(&skip(kind)), Err(PictureError::TooLarge(_))), "{kind:?}");
     }

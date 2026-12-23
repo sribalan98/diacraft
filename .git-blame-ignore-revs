@@ -1,0 +1,10 @@
+# Commits that `git blame` skips: each one only moves files and items.
+#
+# Use it in a clone:
+#   git config blame.ignoreRevsFile .git-blame-ignore-revs
+# GitHub's blame view reads this file without a setting. To follow lines that moved to another file too:
+#   git blame -w -C -C FILE
+#
+# Write one full 40-character commit hash on a line. A comment starts with `#`.
+# The files and items moved in 0.3.0.
+3341e38b9ab37a222e586b5d4afe3dc15a6b79d6

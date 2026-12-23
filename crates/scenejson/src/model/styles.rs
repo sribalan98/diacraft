@@ -1,5 +1,8 @@
 //! Direct native appearance and protection cells.
-use super::cells::{put, text};
+use super::{
+    cells::{put, text},
+    price::{ROW, SECTION},
+};
 use crate::{
     ImportError, paint,
     scene::Element,
@@ -85,7 +88,7 @@ pub(super) fn apply(sheet: &mut Sheet, e: &Element, b: &mut Budget<'_>) -> Resul
     }
     if let Some(link) = &e.link {
         if paint::is_followed(link) {
-            b.model(4096)?;
+            b.model(SECTION + ROW)?;
             let mut s = Section::new("Hyperlink", None);
             let mut r = Row { ix: Some(0), ..Default::default() };
             text(&mut r.cells, "Address", link, b)?;

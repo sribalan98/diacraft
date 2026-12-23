@@ -1,17 +1,17 @@
-//! The review: a formula set on a pose cell whose value stays the same is an edit.
+//! A formula set on a pose cell whose value stays the same is an edit.
 //!
 //! The frame writes the pose cells' values (a move, a resize, a turn). `shape.pin` sets `LocPinX` to a formula whose value leaves the shape where it was: the frame
 //! has nothing to write, and the save was no edit at all (`edited` false, no note), and the formula was gone when the file was read again. What the markup cannot say
 //! is the extension's: the formula is carried as tier 2, on the shape's own style, and reads back. The ends of a connector are the glue's (the connections write
-//! them): a formula set on one with the glue as it was is refused in words, and one that goes with the glue is the connection's.
+//! them): a formula set on a glued one with the glue as it was is refused in words, one that goes with the glue is the connection's, and one on a free end is carried as any other.
 
 use std::sync::Arc;
 
 use diacraft_doc::{Cell, Shape};
 use diacraft_odg::WriteError;
 
-use crate::drawing::Drawing;
-use crate::write_core::{custom, open, open_bytes, part, real, shape_mut};
+use crate::support::drawing::Drawing;
+use crate::write::plan::write_core::{custom, open, open_bytes, part, real, shape_mut};
 
 /// The cell with a formula of its own and the value and the unit `old` has.
 fn with_formula(old: &Cell, formula: &str) -> Cell {
@@ -73,23 +73,34 @@ fn a_formula_set_on_the_end_of_a_line_is_carried() {
     assert_eq!(formula_of(back.doc.pages.get(0).unwrap().shapes.get(0).unwrap(), "EndX").as_deref(), Some("BeginX+3 cm"));
 }
 
-/// The ends of a connector are the glue's: a formula set on one, with the glue as it was, is refused in words and never dropped. A formula on its other pose cells
-/// is carried as any shape's is.
+/// The ends of a connector are the glue's: a formula set on a glued one, with the glue as it was, is refused in words and never dropped. A formula on its free end, which nothing rebuilds, and on
+/// its other pose cells is carried as any shape's is.
 #[test]
 fn a_formula_set_on_the_end_of_a_connector_with_its_glue_as_it_was_is_refused_in_words() {
-    let body = r#"<draw:connector draw:name="c" svg:x1="1cm" svg:y1="1cm" svg:x2="6cm" svg:y2="1cm" svg:d="M 0 0 L 5000 0" svg:viewBox="0 0 5000 1"><text:p/></draw:connector>"#;
+    let body = concat!(
+        r#"<draw:connector draw:name="c" draw:end-shape="a" draw:end-glue-point="3" svg:x1="1cm" svg:y1="1cm" svg:x2="6cm" svg:y2="1cm" svg:d="M 1000 1000 h 5000" svg:viewBox="0 0 5001 1"><text:p/></draw:connector>"#,
+        r#"<draw:custom-shape xml:id="a" draw:name="A" svg:x="6cm" svg:y="0cm" svg:width="4cm" svg:height="2cm"><draw:enhanced-geometry svg:viewBox="0 0 21600 21600" draw:type="rectangle"/></draw:custom-shape>"#
+    );
     let mut o = open(&Drawing::a4().page(body));
-    let id = o.doc.pages.get(0).unwrap().shapes.get(0).unwrap().id;
-    assert!(o.doc.pages.get(0).unwrap().shapes.get(0).unwrap().sheet.cell("ShapeRouteStyle").is_some(), "the model reads a connector");
-    let old = o.doc.pages.get(0).unwrap().shapes.get(0).unwrap().sheet.cell("EndX").cloned().unwrap();
-    let mut edited = o.doc.clone();
-    Arc::make_mut(&mut shape_mut(&mut edited, 0, id).sheet).cells.insert(diacraft_doc::CellName::new("EndX"), with_formula(&old, "BeginX+5 cm"));
-    match real(&edited, &o.bytes, &o.index) {
+    let cell_of = |shape: &Shape, name: &str| shape.sheet.cell(name).cloned().unwrap_or_else(|| panic!("no {name}"));
+    let connector = o.doc.pages.get(0).unwrap().shapes.get(0).unwrap().clone();
+    let id = connector.id;
+    assert!(connector.sheet.cell("ShapeRouteStyle").is_some(), "the model reads a connector");
+    let with = |name: &str, formula: &str| {
+        let mut edited = o.doc.clone();
+        let cell = with_formula(&cell_of(&connector, name), formula);
+        Arc::make_mut(&mut shape_mut(&mut edited, 0, id).sheet).cells.insert(diacraft_doc::CellName::new(name), cell);
+        real(&edited, &o.bytes, &o.index)
+    };
+    match with("EndX", "BeginX+5 cm") {
         Err(WriteError::Unsupported(words)) => assert!(words.contains("end of a connector whose glue is as it was"), "{words}"),
-        other => panic!("a formula on the end of a connector: {:?}", other.map(|w| (w.edited, w.bytes.len()))),
+        other => panic!("a formula on the glued end of a connector: {:?}", other.map(|w| (w.edited, w.bytes.len()))),
     }
+    let free = with("BeginX", "EndX-5 cm").unwrap_or_else(|e| panic!("a formula on the free end: {e}"));
+    let back = open_bytes(free.bytes);
+    assert_eq!(formula_of(back.doc.pages.get(0).unwrap().shapes.get(0).unwrap(), "BeginX").as_deref(), Some("EndX-5 cm"), "and it reads back");
     // The pin's own cells carry theirs.
-    let pin = o.doc.pages.get(0).unwrap().shapes.get(0).unwrap().sheet.cell("PinX").cloned().unwrap();
+    let pin = cell_of(&connector, "PinX");
     let formula = format!("{}+0", pin.value.as_ref().map(|v| v.text()).unwrap_or("0"));
     Arc::make_mut(&mut shape_mut(&mut o.doc, 0, id).sheet).cells.insert(diacraft_doc::CellName::new("PinX"), with_formula(&pin, &formula));
     let saved = real(&o.doc, &o.bytes, &o.index).unwrap_or_else(|e| panic!("not saved: {e}"));
@@ -128,7 +139,7 @@ fn the_end_formulas_that_go_with_a_glue_are_the_connections_and_carry_nothing() 
     assert!(!after.contains("draw:end-shape"), "the end is unglued: {after}");
 }
 
-/// Item 7: the pin's place edited as a constant, with the pin compensating and the frame on the page as it was. The frame has nothing to say
+/// The pin's place edited as a constant, with the pin compensating and the frame on the page as it was. The frame has nothing to say
 /// (the shape stands where it stood), and `LocPinX` is a pose cell whose value the frame writes: the edit was no edit at all, and the place was the centre again
 /// when the file was read. What the markup cannot say is the extension's: the place (no longer `Width*0.5`) is carried, the pin the markup's edge and it give is
 /// the model's, and a second save is no edit. The first edit takes the place from a formula to a constant; the second edits the constant, which is the case the

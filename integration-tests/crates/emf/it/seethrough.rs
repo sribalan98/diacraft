@@ -1,7 +1,14 @@
-//! See-through fills over what lies under them (owner ruling, option (c); as amended): a see-through fill is cut
+//! See-through fills over what lies under them (option (c); as amended): a see-through fill is cut
 //! into opaque pieces, one over each opaque thing drawn before it that it covers and one over the paper, each its colour mixed over what lies
 //! under it. No clip and no `EMR_ALPHABLEND` for a fill over shapes, lines and gradients: some programs drop a clipped blend. Each test reads
 //! the file back with DiaCraft's own reader.
+
+#![allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_precision_loss,
+    reason = "the test's piece counts are far below 2^53"
+)]
 
 use std::sync::Arc;
 
@@ -21,6 +28,7 @@ const GREEN_OVER_WHITE: [u8; 4] = [127, 223, 127, 255];
 const GREEN_OVER_ORANGE: [u8; 4] = [127, 169, 0, 255];
 const GREEN_OVER_BLACK: [u8; 4] = [0, 96, 0, 255];
 
+// ---- Text a cover hides (as amended): a run that opaque shapes drawn after it cover is not drawn again ----
 
 /// Blue at alpha 128.
 const BLUE: Rgba = Rgba { r: 0, g: 0, b: 255, a: 128 };
@@ -29,7 +37,6 @@ const BLUE_OVER_WHITE: [u8; 4] = [127, 127, 255, 255];
 const BLUE_OVER_GREEN_ON_WHITE: [u8; 4] = [63, 111, 191, 255];
 const BLUE_OVER_BLACK: [u8; 4] = [0, 0, 128, 255];
 const BLACK: [u8; 4] = [0, 0, 0, 255];
-
 
 /// A filled path item of the reader: its clip, its colour, its box (left, top, right, bottom, in device pixels) and its area by the shoelace
 /// over its straight figures.
@@ -43,10 +50,12 @@ struct Filled {
 
 /// One way of drawing something over the run.
 type Draw<'a> = Box<dyn Fn(&mut EmfTarget) + 'a>;
+
 /// A rectangle from (x0, y0) to (x1, y1) in inches.
 fn rect(x0: f64, y0: f64, x1: f64, y1: f64) -> kurbo::BezPath {
     poly(&[(x0, y0), (x1, y0), (x1, y1), (x0, y1)], true)
 }
+
 fn filled(pic: &Picture) -> Vec<Filled> {
     let mut out = Vec::new();
     for item in &pic.items {
@@ -177,7 +186,7 @@ fn two_overlapping_see_through_fills_blend_in_order() {
 }
 
 /// A line under a see-through fill is mixed over too: the piece over the line is the fill's colour over the line's. The line has
-/// butt caps, so it is its outline (owner ruling Q47 (a)): one `EMR_POLYGON16` of 4 points with `NULL_PEN`, which is the layer the
+/// butt caps, so it is its outline: one `EMR_POLYGON16` of 4 points with `NULL_PEN`, which is the layer the
 /// fill is cut over; the fill's two pieces are as before.
 #[test]
 fn a_line_under_a_see_through_fill_is_mixed_over() {
@@ -346,7 +355,6 @@ fn a_see_through_gradient_over_a_shape_is_mixed_band_by_band() {
     }
 }
 
-// ---- Text a cover hides (amended): a run that opaque shapes drawn after it cover is not drawn again ----
 /// A writer of 2 in by 0.5 in with the four letters of the text vectors written at (0.25, 0.25), and then `more` drawn.
 fn after_a_run(more: impl FnOnce(&mut EmfTarget)) -> Vec<u8> {
     let (face, laid) = crate::text::v5();
@@ -548,7 +556,6 @@ fn a_turned_run_is_covered_along_its_own_baseline() {
     assert_ne!(t[1].0, 0);
     assert_eq!(t[1].1, GREEN_OVER_BLACK);
 }
-
 
 /// The other things the walk draws opaque hide a run as a shape does: a line by its pen, a line as its outline, an opaque gradient, and a
 /// fill held for its line.

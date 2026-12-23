@@ -35,6 +35,8 @@ impl Meter {
         self.left = self.left.checked_sub(bytes).ok_or(NoMemory)?;
         Ok(())
     }
+}
+
 /// The new drawing a file's shapes go into. For a file that draws nothing, which `is_empty` says, it is the one a person starts with.
 pub(crate) fn blank(is_empty: bool) -> Result<Document, NoMemory> {
     if !is_empty {
@@ -42,6 +44,4 @@ pub(crate) fn blank(is_empty: bool) -> Result<Document, NoMemory> {
     }
     let start = crate::template::BLANK.start(crate::template::system_units());
     crate::template::document("file.open", &crate::template::BLANK, start).map_err(|_| NoMemory)
-}
-
 }

@@ -1,30 +1,11 @@
 //! Theme parts in a save.
 //!
-//! **What a save does with the model's themes.** A theme part that no edit touched is the original's, byte for byte: it is never read into
-//! the save, and the content types and relationships that name it are carried (`mod.rs`). What the model's themes differ from the baseline's in
-//! is one of three things, found by pairing the two lists:
-//!
-//! * **A theme in both** is paired by part name (compared as compares names), and then by bytes for what is left: a theme
-//!   the session holds under a name the file did not give it is the same part when its bytes are the same, so a save does not take a part out
-//!   and put it back under another name. A pair whose bytes differ is **rewritten** in the original's part, with its relationship and type as
-//!   they were.
-//! * **A theme only in the model** is **added**: a part named `theme<n>.xml` in the folder `theme` beside the document part, with the least
-//!   `n` no part has, whatever name the model gave it (the model's name is the engine's and is not a package's to trust), a relationship from the
-//!   document part of the type theme parts have, and an `Override` of their content type. The relationship takes the least
-//!   `rId` the document part's relationships do not use.
-//! * **A theme only in the baseline** is **removed**: the document part's relationships of that type to it go, and the part with its own
-//!   relationships and `Override` goes if no relationship still reaches it.
-//!
-//! **A theme part the document part's relationships do not reach** (the reader found it by its content type, `read.rs`) stays as the file had it while the
-//! save leaves no theme relationship: unchanged, or rewritten in its own part. A save that leaves another theme relationship (a theme added beside it) gives it
-//! one as well, in the order of the model's themes, since the reader looks at the content types only where there is none.
-//!
-//! Selection is by `schemeEnum` and never by the place of a part, so none of this changes what a cell selects; the order of the model's themes
-//! is the order a save adds them in.
-//!
-//! **Refused, as an error that writes nothing:** a theme that is not a well-formed XML part with the root `a:theme` (the reader would not take it
-//! for a theme), more themes or more bytes of themes than the reader keeps (`MAX_THEMES`, `MAX_THEME_BYTES`: a file past them would read back with
-//! themes missing).
+//! A theme part no edit touched is the original's bytes, never read into the save. When the model's themes differ from the baseline's, the two lists
+//! are paired ([`pair`]): a theme in both whose bytes differ is rewritten in the original's part, a theme only in the model is added as a new part, and
+//! a theme only in the baseline is removed with the relationships that reach it (`Plan::themes`). Selection is by `schemeEnum` and never by the place
+//! of a part, so none of this changes what a cell selects; the order of the model's themes is the order a save adds them in. A theme that is not
+//! a well-formed XML part with the root `a:theme`, and more themes or more bytes of themes than the reader keeps (`MAX_THEMES`, `MAX_THEME_BYTES`),
+//! are refused as an error that writes nothing: a file past them would read back with themes missing.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -32,11 +13,11 @@ use std::sync::Arc;
 use diacraft_doc::Theme;
 use diacraft_opc::name::{fold, resolve};
 
-use super::parts::{IdWalk, OD, RelRow, Tree, rel_type, relative_target, rels_name};
-use super::{NameWalk, Plan, R, WriteError};
 use crate::limits::{MAX_THEME_BYTES, MAX_THEMES};
-
-const CT_THEME: &str = "application/vnd.openxmlformats-officedocument.theme+xml";
+use crate::ns::{OD, rel_type};
+use crate::theme::CT_THEME;
+use crate::write::trees::parts::{self, IdWalk, RelRow, Tree, relative_target, rels_name};
+use crate::write::{NameWalk, Plan, R, WriteError};
 
 /// What the model's list of themes comes to against the baseline's.
 #[derive(Debug, Default)]
@@ -47,10 +28,20 @@ struct Pairing {
     gone: Vec<usize>,
 }
 
-/// Pairs the themes of the model with the baseline's: by part name, then by bytes.
 impl Plan<'_> {
-    /// The themes of the model against the baseline's: see the module documentation.
-    pub(super) fn themes(&mut self) -> R<()> {
+    /// The themes of the model against the baseline's, paired by [`pair`]:
+    ///
+    /// * **A pair whose bytes differ** is rewritten in the original's part, with its relationship and type as they were.
+    /// * **A theme only in the model** is added: a part named `theme<n>.xml` in the folder `theme` beside the document part, with the least `n`
+    ///   no part has, whatever name the model gave it (the model's name is the engine's and is not a package's to trust); a relationship from the
+    ///   document part of the type theme parts have, under the least `rId` the document part's relationships do not use; and
+    ///   an `Override` of their content type.
+    /// * **A theme only in the baseline** is removed (`drop_theme`).
+    ///
+    /// **A theme part the document part's relationships do not reach** (the reader found it by its content type) stays as the file had it while the
+    /// save leaves no theme relationship: unchanged, or rewritten in its own part. A save that leaves another theme relationship (a theme added
+    /// beside it) gives it one as well, in the order of the model's themes, since the reader looks at the content types only where there is none.
+    pub(in crate::write) fn themes(&mut self) -> R<()> {
         let (base, doc) = (self.base, self.doc);
         if base.themes == doc.themes {
             return Ok(());
@@ -75,7 +66,7 @@ impl Plan<'_> {
         let document = self.document_part.clone();
         // The names and the ids of the new themes come from one walk up the numbers each (the ids' collected at the first new theme), and not from a
         // pass over the parts and the rows for each.
-        let mut names = NameWalk::new(&format!("{}theme/", super::parts::folder_of(&document)), "theme", ".xml");
+        let mut names = NameWalk::new(&format!("{}theme/", parts::folder_of(&document)), "theme", ".xml");
         let mut ids: Option<IdWalk> = None;
         // A theme part the document part's relationships do not reach (the reader found it by its content type, `read.rs`) is given one as well **when the save
         // leaves the document part another theme relationship**: the reader looks at the content types only where there is no theme relationship at all, so a file
@@ -165,6 +156,11 @@ impl Plan<'_> {
         }
         Ok(())
     }
+}
+
+/// Pairs the themes of the model with the baseline's: by part name (compared as compares names), then by bytes for what is
+/// left. A theme the session holds under a name the file did not give it is the same part when its bytes are the same, so a save does not take a
+/// part out and put it back under another name.
 fn pair(base: &[&Arc<Theme>], now: &[&Arc<Theme>]) -> Pairing {
     let mut taken = vec![false; base.len()];
     let mut of: Vec<Option<usize>> = vec![None; now.len()];
@@ -210,6 +206,4 @@ fn pair(base: &[&Arc<Theme>], now: &[&Arc<Theme>]) -> Pairing {
 /// Whether `bytes` are a well-formed XML part whose root is `a:theme`.
 fn is_theme_part(name: &str, bytes: &[u8]) -> bool {
     Tree::parse(name, bytes).is_ok_and(|tree| tree.root.is("theme"))
-}
-
 }

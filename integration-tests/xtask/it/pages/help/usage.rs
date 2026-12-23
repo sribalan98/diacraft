@@ -61,6 +61,15 @@ fn ci_checks_the_stencil_index_and_the_usage_names_the_command_that_writes_it() 
     assert!(stencils.contains("crates/engine/stencil-index") && stencils.contains("merge conflict"), "{stencils}");
 }
 
+/// The command tables of `docs/commands/` are held to the source by `ci`, and the usage says what writes them.
+#[test]
+fn ci_checks_the_command_tables_and_the_usage_names_the_command_that_writes_them() {
+    let text = usage();
+    assert!(entry(&text, "ci").contains("commands --check"), "ci does not check the command tables: {text}");
+    let commands = entry(&text, "commands --write");
+    assert!(commands.contains("docs/commands/") && commands.contains("groups.tsv") && commands.contains("--check"), "{commands}");
+}
+
 /// The committed pictures of the templates are held to their recipes by `ci`, and the usage says what writes them and the cap.
 #[test]
 fn ci_checks_the_templates_pictures_and_the_usage_names_the_command_that_writes_them() {
@@ -80,4 +89,24 @@ fn the_entry_helper_finds_what_it_is_asked_for() {
     let text = entry("usage\n\ncommands:\n  one   first\n                  more of first\n  two   second\n", "one");
     assert_eq!(text, "  one   first more of first");
     assert_eq!(entry("nothing here\n", "assets"), "");
+}
+
+/// Eight commands take no argument (seven in the public tree, which has no `published-tests`). A word after one of them is a slip, and is refused
+/// before the command does anything.
+#[test]
+fn a_command_that_takes_no_argument_refuses_a_word_after_it() {
+    let private = xtask::root().join("public/AGENTS.md").is_file();
+    let commands = ["test", "fuzz-check", "assets", "brands", "docs", "deny", "wasm"];
+    for command in commands.into_iter().chain(private.then_some("published-tests")) {
+        // No cargo and no git to be found: a command that went on despite the word would fail at once, and build nothing.
+        let out = Command::new(env!("CARGO_BIN_EXE_xtask"))
+            .args([command, "--wirte"])
+            .env("CARGO", "/nonexistent/cargo")
+            .env("PATH", "/nonexistent")
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&out.stderr);
+        assert!(!out.status.success(), "`{command} --wirte` passed");
+        assert!(said.contains(&format!("usage: cargo xtask {command}")), "{command}: {said}");
+    }
 }

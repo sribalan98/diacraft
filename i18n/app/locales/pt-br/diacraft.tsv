@@ -4,6 +4,7 @@
 # docs/translating.md and the glossary beside this file. No other program's translation was consulted; see ATTRIBUTION.md.
 # A row is: context, the English text, the translation, separated by tabs. A label with no row shows in English.
 # A length keeps the form the boxes of the window read (0.25 in, 2.5 mm, 1 1/2 pt), so its row repeats the English text.
+	(and {n} more)	(e mais {n})
 	A text longer than a million characters was checked up to its first million.	Um texto com mais de um milhão de caracteres foi verificado até o primeiro milhão.
 	Accessibility	Acessibilidade
 	Add	Adicionar
@@ -62,7 +63,7 @@
 	Equal gaps down	Espaços iguais
 	Flag repeated words	Sinalizar palavras repetidas
 	General	Gerais
-	Grammar checking comes in DiaCraft 0.3.1.	A verificação gramatical chega no DiaCraft 0.3.1.
+	Grammar checking is planned for a later release.	A verificação gramatical está prevista para uma versão futura.
 	Hide spelling errors	Ocultar erros de ortografia
 	Horizontal	Horizontal
 	Horizontal distribution	Distribuição horizontal
@@ -109,6 +110,7 @@
 	Spelling...	Ortografia...
 	Suggest from main dictionary only	Sugerir apenas do dicionário principal
 	Suggestions	Sugestões
+	The drawing changed, so nothing was saved, exported or put in.	O desenho mudou, então nada foi salvo, exportado nem inserido.
 	The file chooser closed.	O seletor de arquivos foi fechado.
 	The spelling check is complete.	A verificação ortográfica foi concluída.
 	Top	Superior

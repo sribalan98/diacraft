@@ -7,6 +7,22 @@ use crate::linking_seed::{Book, STYLES};
 
 use ColumnType::{Boolean, Date, Number, String as Words};
 
+const TABLE: &str = include_str!("linking.tsv");
+
+fn rows_for(case: &str) -> Vec<diacraft_testkit_base::tsv::Row> {
+    diacraft_testkit_base::tsv::rows(TABLE).into_iter().filter(|row| row.get("case") == case).collect()
+}
+
+fn column_type(name: &str) -> ColumnType {
+    match name {
+        "Number" => Number,
+        "Words" => Words,
+        "Date" => Date,
+        "Boolean" => Boolean,
+        other => panic!("linking.tsv: unknown column type {other:?}"),
+    }
+}
+
 fn text(s: &str) -> Cell {
     Cell::Text(s.into())
 }
@@ -16,7 +32,6 @@ fn date(s: &str) -> Cell {
 }
 
 /// A text file read with nothing chosen, as a data set reads one.
-#[allow(clippy::unwrap_used, reason = "an input written here that does not read must fail its test")]
 fn open(bytes: &[u8]) -> Source {
     Source::open_text(bytes, TextOptions::default()).unwrap()
 }
@@ -25,12 +40,10 @@ fn csv(bytes: &[u8]) -> Result<Table, Error> {
     Source::open(Format::Csv, bytes)?.table(0, true)
 }
 
-#[allow(clippy::unwrap_used, reason = "an input that is read, where a refusal is expected, must fail its test")]
 fn refusal(bytes: &[u8]) -> String {
     csv(bytes).unwrap_err().to_string()
 }
 
-#[allow(clippy::unwrap_used, reason = "an input written here that does not read must fail its test")]
 fn xlsx(book: &Book<'_>) -> Source {
     Source::open(Format::Xlsx, &book.bytes()).unwrap()
 }
@@ -144,28 +157,8 @@ fn a_blank_heading_is_its_place_and_a_repeated_one_is_numbered_after_it() {
 #[test]
 fn the_number_format_of_a_cell_says_whether_its_number_is_a_date() {
     // (the format, whether it shows a date)
-    let written = [
-        ("yyyy-mm-dd", true),
-        ("[$-409]d-mmm", true),
-        ("dd/mm/yyyy;@", true),
-        ("mm", true),
-        ("mmmm", true),
-        ("MM/YY", true),
-        ("[Red]m", true),
-        ("General", false),
-        ("0.00", false),
-        ("h:mm", false),
-        ("mm:ss", false),
-        ("[h]:mm:ss", false),
-        ("[mm]:ss", false),
-        ("h:mm AM/PM", false),
-        ("h:mm a/p", false),
-        ("[Red]0", false),
-        ("&quot;days&quot; 0", false),
-        ("0\\d", false),
-        ("0_m", false),
-        ("#,##0 [$&#x20AC;-407]", false),
-    ];
+    let rows = rows_for("number_format");
+    let written: Vec<(&str, bool)> = rows.iter().map(|row| (row.get("text"), row.bool("result"))).collect();
     let built_in = [
         (14, true),
         (15, true),
@@ -228,32 +221,9 @@ fn a_column_of_a_text_file_gets_the_type_all_its_fields_read_as() {
     let source = open(b"a,b,c,d,e,f\n007,12,2026-03-04,TRUE,12,\n12,3.5,,false,n/a,\n3,-1e3,2026-12-31,,,\n");
     let table = source.table(0, true).unwrap();
     assert_eq!(source.column_types(&table), [Words, Number, Date, Boolean, Words, Words]);
-    for (field, ty) in [
-        ("0", Number),
-        ("0.5", Number),
-        ("+.5", Number),
-        ("5.", Number),
-        ("2E+3", Number),
-        ("0e1", Number),
-        ("0123", Words),
-        ("-007", Words),
-        ("1e999", Words),
-        ("inf", Words),
-        ("NaN", Words),
-        ("1,5", Words),
-        (" 12", Words),
-        (".", Words),
-        ("1e", Words),
-        ("--1", Words),
-        ("2026-03-04T14:30", Date),
-        ("2026-03-04T14:30:15", Date),
-        ("2026-02-30", Words),
-        ("2026-03-04 14:30", Words),
-        ("3/4/2026", Words),
-        ("True", Boolean),
-        ("yes", Words),
-        ("\"\"", Words),
-    ] {
+    for row in rows_for("column_type") {
+        let field = row.get("text");
+        let ty = column_type(row.get("result"));
         let source = open(format!("h;x\n{field};1\n").as_bytes());
         let table = source.table(0, true).unwrap();
         assert_eq!(source.column_types(&table)[0], ty, "{field:?}");
@@ -379,6 +349,7 @@ fn a_text_that_is_no_range_and_a_sheet_that_is_not_there_are_refused() {
     }
     // A reversed range and one over the caps are refused in words.
     assert!(source.range_table("C3:B2").is_err());
-    assert!(matches!(source.range_table("A1:A20000"), Err(Error::Limit(_))));
+    let past = source.range_table("A1:A20000").err().map(|error| error.to_string());
+    assert_eq!(past.as_deref(), Some("the table has 20000 rows; DiaCraft reads at most 16384"));
     assert!(matches!(open(b"a,b\n1,2\n").range_table("A1:B2"), Err(Error::Selection)));
 }

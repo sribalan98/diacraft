@@ -118,7 +118,7 @@ fn main() -> std::process::ExitCode {
         "database: {}, {} faces ({} built in from craft-fonts); folders: {:?}",
         if a.bundled { "bundled faces only" } else { "the machine's faces and the bundled ones" },
         db.face_count(),
-        diacraft_fonts::craft_font_count(),
+        diacraft_fonts::test_support::craft_font_count(),
         if a.bundled { Vec::new() } else { diacraft_fonts::font_dirs() },
     );
     println!("text: {:?} in {:?}, 24 pt, regular", a.text, a.family);

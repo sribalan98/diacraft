@@ -1,13 +1,14 @@
 //! Another program's gradient, read from an `.odg` or a `.fodg`, stands in as **the cells the renderer and a VSDX file read** (`GradientStopColor` and `GradientStopPosition` in each row of `FillGradient`, where the reader wrote `Color` and `Position`, which nothing
 //! reads, so every such gradient was drawn as the root's grey ramp),
-//! with `FillGradientAngle` (the measure: `draw:angle` turns counterclockwise from a start at the top, so the cell
-//! is 90 degrees less it), the layout from the centre, the border, the intensities and LibreOffice's `loext:gradient-stop` children. What LibreOffice 26.8.2.2 draws for each of these was
-//! measured on our own files (the task's report); the engine's `odg_gradients.rs` draws them. Every drawing here is written by hand.
+//! with `FillGradientAngle` (measured: `draw:angle` turns counterclockwise from a
+//! start at the top, so the cell is 90 degrees less it), the layout from the centre, the border, the intensities and LibreOffice's
+//! `loext:gradient-stop` children. What LibreOffice 26.8.2.2 draws for each of these was measured on our own files (the task's report); the engine's
+//! `odg_gradients.rs` draws them. Every drawing here is written by hand.
 
 use diacraft_doc::{Document, Owner, Resolver, SectionKey, Shape, ShapeRef, SheetRef};
 
-use crate::drawing::{Drawing, cell, num, row_cell, shape, text};
-use crate::flat::Flat;
+use crate::package::flat::Flat;
+use crate::support::drawing::{Drawing, cell, num, row_cell, shape, text};
 
 const LOEXT: &str = "urn:org:documentfoundation:names:experimental:office:xmlns:loext:1.0";
 
@@ -380,7 +381,7 @@ fn linear_without_angle(doc: &mut Document, id: u32) {
     use std::sync::Arc;
 
     use diacraft_doc::{Cell, CellName, Row, Section, Value};
-    let s = crate::write_core::shape_mut(doc, 0, id);
+    let s = crate::write::plan::write_core::shape_mut(doc, 0, id);
     let sheet = Arc::make_mut(&mut s.sheet);
     for (name, v) in [("FillPattern", 1.0), ("FillGradientEnabled", 1.0), ("FillGradientDir", 0.0)] {
         sheet.cells.insert(CellName::new(name), Cell::constant(Value::from_number(v).expect("a number")));
@@ -403,10 +404,10 @@ fn linear_without_angle(doc: &mut Document, id: u32) {
 #[test]
 fn a_linear_gradient_of_diacraft_s_own_with_no_angle_reads_back_with_none_from_both_writers() {
     use diacraft_odg::{Limits, WriteOptions, read, write_with};
-    let mut doc = crate::model_write::blank(1);
+    let mut doc = crate::write::model::document::model_write::blank(1);
     linear_without_angle(&mut doc, 1);
     let written = write_with(&doc, None, &WriteOptions::default()).unwrap_or_else(|e| panic!("the model writer refused the save: {e}"));
-    let styles = crate::model_safe::part(&written.bytes, "styles.xml").expect("styles.xml");
+    let styles = crate::write::model::plan::model_safe::part(&written.bytes, "styles.xml").expect("styles.xml");
     assert!(styles.contains("gradient_20_0_20_0_20_ff0000p0_20_0000ffp1000"), "the gradient of DiaCraft's own, from the top down");
     let (back, _) = read(&written.bytes, &Limits::default()).expect("it reads");
     let s = shape(&back, 0, 0);
@@ -415,12 +416,12 @@ fn a_linear_gradient_of_diacraft_s_own_with_no_angle_reads_back_with_none_from_b
     // The splice: a shape of a file given the same gradient.
     let file = Drawing::a4()
         .auto(r##"<style:style style:name="gr1" style:family="graphic"><style:graphic-properties draw:stroke="none" draw:fill="solid" draw:fill-color="#336699"/></style:style>"##)
-        .page(&crate::model_safe::rect("gr1", "2cm"))
+        .page(&crate::write::model::plan::model_safe::rect("gr1", "2cm"))
         .bytes();
-    let mut o = crate::write_core::open_bytes(file);
+    let mut o = crate::write::plan::write_core::open_bytes(file);
     let id = shape(&o.doc, 0, 0).id;
     linear_without_angle(&mut o.doc, id);
-    let saved = crate::write_core::real(&o.doc, &o.bytes, &o.index).unwrap_or_else(|e| panic!("the splice refused the save: {e}"));
+    let saved = crate::write::plan::write_core::real(&o.doc, &o.bytes, &o.index).unwrap_or_else(|e| panic!("the splice refused the save: {e}"));
     let (back, _) = read(&saved.bytes, &Limits::default()).expect("it reads");
     let s = shape(&back, 0, 0);
     assert!(cell(s, "FillGradientAngle").is_none(), "no angle after the splice: {:?}", cell(s, "FillGradientAngle"));

@@ -1,5 +1,9 @@
 //! PR 18 accounting at the insertion and pruning boundaries of a retained page index.
 use std::mem::ManuallyDrop;
+use std::sync::Weak;
+
+use diacraft_doc::Shape;
+use diacraft_sheetxml::model::cost::law_bytes;
 
 use super::*;
 use crate::memory::Budget;
@@ -79,7 +83,7 @@ fn entry(masters: usize, names: usize, inner: usize, chunk: Weak<Vec<Arc<Shape>>
 /// `Hold::new` reads the thread's current budget (`memory::CURRENT`), and dropping a hold reaches the probe a test may set (`memory::GIVEN_BACK`).
 /// Both are thread-locals that must be dropped, and Kani 0.68.0 stops compiling at their destructor (an internal error at the `catch_unwind` of
 /// `std::rt::thread_cleanup`). The harnesses read only `entries` and `table`, and the hold is never set, so no figure they check changes.
-fn charge(entries: u64, table: u64) -> ManuallyDrop<Charge> {
+pub(super) fn charge(entries: u64, table: u64) -> ManuallyDrop<Charge> {
     ManuallyDrop::new(Charge { hold: Budget::process().hold(0), entries, table })
 }
 
@@ -142,7 +146,6 @@ fn page_index_table_price_keeps_its_high_water() {
     kani::cover!((a == 8) & (b == 9) & (x < y), "first larger bucket class");
     kani::cover!((b == usize::MAX) & (y == usize::MAX as u64), "power-of-two overflow saturates");
     kani::cover!((prior > y) & (kept.table == prior), "higher existing table retained");
-}
 }
 
 #[kani::proof]

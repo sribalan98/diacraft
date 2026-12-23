@@ -1,8 +1,16 @@
+//! The layers of a picture: each path goes into the nearest earlier layer of its look that nothing painted in between covers, else into a new one.
+
+use super::{Layer, Look, Seg};
+
 /// The most `Geometry` sections of one member.
 const SECTIONS_PER_MEMBER: usize = 8;
 
 /// The layers of a picture: each path goes into the nearest earlier layer of its look that nothing painted in between covers, else into a new one.
 #[derive(Default)]
+pub(super) struct Layers(pub(super) Vec<Layer>);
+
+impl Layers {
+    pub(super) fn add(&mut self, look: Look, fills: bool, segs: Vec<Seg>, cover: ((f64, f64), (f64, f64))) {
         for layer in self.0.iter_mut().rev() {
             if layer.look == look && layer.paths.len() < SECTIONS_PER_MEMBER {
                 layer.paths.push((fills, segs));
@@ -15,6 +23,8 @@ const SECTIONS_PER_MEMBER: usize = 8;
         }
         self.0.push(Layer { look, paths: vec![(fills, segs)], covers: vec![cover] });
     }
+}
+
 /// Whether two boxes share an area.
 fn meets(a: &((f64, f64), (f64, f64)), b: &((f64, f64), (f64, f64))) -> bool {
     let ((al, ab), (ar, at)) = *a;

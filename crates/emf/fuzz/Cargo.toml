@@ -23,7 +23,7 @@ diacraft-text = { path = "../../text" }
 kurbo = "0.13"
 
 # A workspace of its own: cargo-fuzz needs nightly and sanitizer flags, so this crate stays out of DiaCraft's workspace and its lockfile
-# (`xtask/src/stats.rs` skips a nested `fuzz` folder).
+# (`xtask/src/code/stats.rs` skips a nested `fuzz` folder).
 [workspace]
 
 # The writer cuts see-through fills with `craft-pathops`, which builds only with the suite's patched linesweeper, and a patch
@@ -31,10 +31,10 @@ kurbo = "0.13"
 # with it.
 # The fonts the tests read (`diacraft-fonts`) take the root's patched `epaint_default_fonts`, which an independent workspace must repeat too.
 [patch.crates-io]
-epaint_default_fonts = { git = "https://github.com/intergrado/egui.git", rev = "f363305334d54b39a8064fe6b80d7e4d08be7e67" }
-linesweeper = { git = "https://github.com/intergrado/craft-libs", rev = "8ab0fbcb7efb88e4e4be9cff4114e87a1b2a2988" }
+epaint_default_fonts = { git = "https://github.com/intergrado/egui.git", rev = "c8792b019599fab7f71b9831e0cdbe869e3b9fae" }
+linesweeper = { git = "https://github.com/intergrado/craft-libs", rev = "dfbd5e87dc3e2e1e3ccd87ead9a589ddd79fd9de" }
 
-# The input and the properties of the target, which the writer's tests include (`crates/emf/tests/it/fuzz.rs` includes `src/lib.rs`).
+# The input and the properties of the target, which the writer's tests include (`integration-tests/crates/emf/it/fuzz.rs` includes `src/lib.rs`).
 [lib]
 test = false
 doc = false

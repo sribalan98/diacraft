@@ -40,6 +40,7 @@ fn a_shadows_fingerprint_is_of_the_shadow_and_not_of_its_spelling() {
         assert_ne!(shadow_fp(name, &on), shadow_fp(name, &moved), "{name}");
     }
 }
+
 /// The whole outline is made of its parts: a part rewritten alone gives the whole again from the new part and the others as they were (what a save that writes only
 /// the path of a custom shape needs: it holds the fingerprints of the parts it left and the text it wrote), and each part is told from the others.
 #[test]
@@ -81,6 +82,7 @@ fn the_whole_outline_is_made_again_from_a_part_rewritten_and_the_parts_left() {
     // The parts joined in another order are another whole.
     assert_ne!(join_outline(OutlineKind::Custom, before.modifiers, before.path, before.rest), before.whole);
 }
+
 #[test]
 fn a_name_is_its_draw_name_or_none() {
     assert_ne!(name_fp(Some("")), name_fp(None));
@@ -88,6 +90,7 @@ fn a_name_is_its_draw_name_or_none() {
     assert_eq!(name_fp(Some("Box A")), name_fp(Some("Box A")));
 }
 
+pub(super) fn custom<'a>(path: &'a str) -> Outline<'a> {
     let mut o = Outline::new(OutlineKind::Custom);
     o.path = Some(path);
     o.view_box = Some("0 0 21600 21600");
@@ -135,6 +138,8 @@ fn an_outline_changes_with_its_path_and_not_with_white_space() {
     o.handles.clear();
     assert_ne!(h, outline_fp(&o), "a handle gone");
 }
+
+pub(super) fn cell(value: Value) -> Cell {
     Cell::constant(value)
 }
 
@@ -172,7 +177,7 @@ fn run_fp(cells: &[(&str, f64)]) -> Fp {
         parts: vec![diacraft_doc::TextPart::Cp(0), diacraft_doc::TextPart::Chars(std::sync::Arc::from("bold one"))],
         ..Default::default()
     };
-    format_fp(&text, &sheet, &mut 0)
+    format_fp(&text, &sheet, &mut 0, &mut RowDigests::default())
 }
 
 /// **A mark that is off says what no cell says**: the case, a double underline, a line through, an overline and the position at 0 are the run as it is with none of them, so that a

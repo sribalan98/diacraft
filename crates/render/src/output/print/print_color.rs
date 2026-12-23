@@ -1,3 +1,7 @@
+//! How a print's colours come out: as the drawing has them, or as greys (the Print view's **Black and white**).
+
+/// How a print's colours come out: as the drawing has them, or as greys (the Print view's **Black and white**). [`Renderer::set_print_color`](crate::Renderer::set_print_color)
+/// sets it for the sheets a renderer draws ([`Renderer::render_sheet`](crate::Renderer::render_sheet) and [`draw_sheet`](crate::output::print::draw_sheet)).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum PrintColor {
     /// The colours as they are.
@@ -18,4 +22,3 @@ impl PrintColor {
         }
     }
 }
-

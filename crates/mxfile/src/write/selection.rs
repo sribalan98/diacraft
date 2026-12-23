@@ -1,3 +1,16 @@
+//! The cells of a selection, as the engine maps a selection to them, and what every writer of them shares: the escaping of a
+//! value, the numbers, the style strings and the percent-encoding of a URI component. [`crate::write_file`] writes the cells, as a file or as the one model
+//! (`mxGraphModel`) a copy puts on the clipboard.
+//!
+//! It writes only what it is given (a box in px, a style's keys, a label, a link, a connector's ends and points), the inverse of the reader's
+//! mapping, as the reader reads it. Every value is escaped for an attribute, and the characters XML cannot hold are left out.
+//! Every number is finite, rounded to a hundredth of a px, a share to four decimals. A style's keys never hold `;` or `=`, and its values never `;`, so a style
+//! reads back as it was written (S-R1, W-R10).
+//!
+//! **Budgets.** At most [`MAX_CELLS`] cells; a URI component at most the bytes the caller gives, measured before it is held. A write past either is refused, with what was
+//! passed.
+
+use crate::read::decode::keep_char;
 
 /// The most cells one write takes (the root and the layer not counted): the model's most shapes on a page, less the two cells the writer adds, which the reader counts with them.
 pub const MAX_CELLS: usize = diacraft_doc::MAX_SHAPES_PER_PAGE - 2;
@@ -21,6 +34,10 @@ pub enum Shape {
     /// A connector's label cell, a child of the edge that is not connected to: its relative geometry's `x` (-1 to 1 along the route) and `y` (px beside it), the
     /// offset in px, and the box's `width` and `height` in px, written when they are not 0 (W-R11).
     Label { x: f64, y: f64, offset: Point, size: Point },
+    /// A figure on a connector (backwards): a child of the edge placed as a label cell is, and otherwise a shape as any other.
+    Figure { x: f64, y: f64, offset: Point, size: Point },
+    /// The front cell of a group: a child at the group's corner, of the group's size, that is not connected to.
+    Front { width: f64, height: f64 },
 }
 
 /// One cell of the model.
@@ -122,107 +139,6 @@ pub fn style(keys: &[(&'static str, String)]) -> String {
     out
 }
 
-/// The XML of the model of `cells`, at most `max_bytes` bytes.
-pub fn write_model(cells: &[Cell], max_bytes: usize) -> Result<String, WriteError> {
-    if cells.len() > MAX_CELLS {
-        return Err(WriteError::TooManyCells(cells.len()));
-    }
-    let mut text = Capped { out: String::new(), cap: max_bytes };
-    text.out.push_str(r#"<mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>"#);
-    for cell in cells {
-        write_cell(&mut text.out, cell);
-        text.check()?;
-    }
-    text.out.push_str("</root></mxGraphModel>");
-    text.check()?;
-    Ok(text.out)
-}
-
-fn write_cell(out: &mut String, cell: &Cell) {
-    let wrapped = cell.link.is_some();
-    if let Some(link) = &cell.link {
-        out.push_str("<UserObject label=\"");
-        escape(out, &cell.label);
-        out.push_str("\" link=\"");
-        escape(out, link);
-        out.push_str("\" id=\"");
-        escape(out, &cell.id);
-        out.push_str("\"><mxCell");
-    } else {
-        out.push_str("<mxCell id=\"");
-        escape(out, &cell.id);
-        out.push_str("\" value=\"");
-        escape(out, &cell.label);
-        out.push('"');
-    }
-    out.push_str(" style=\"");
-    escape(out, &style(&cell.style));
-    out.push('"');
-    match &cell.shape {
-        Shape::Vertex { x, y, width, height } => {
-            // `write!` to a `String` does not fail.
-            let _ = write!(
-                out,
-                r#" vertex="1" parent="{}"><mxGeometry x="{}" y="{}" width="{}" height="{}" as="geometry"/></mxCell>"#,
-                attr(&cell.parent),
-                number(*x),
-                number(*y),
-                number(width.max(0.0)),
-                number(height.max(0.0))
-            );
-        }
-        Shape::Edge { source, target, source_point, target_point, points } => {
-            let _ = write!(out, r#" edge="1" parent="{}""#, attr(&cell.parent));
-            for (name, end) in [("source", source), ("target", target)] {
-                if let Some(end) = end {
-                    let _ = write!(out, r#" {name}="{}""#, attr(end));
-                }
-            }
-            out.push_str(r#"><mxGeometry relative="1" as="geometry">"#);
-            for (point, name) in [(source_point, "sourcePoint"), (target_point, "targetPoint")] {
-                let _ = write!(out, r#"<mxPoint x="{}" y="{}" as="{name}"/>"#, number(point.0), number(point.1));
-            }
-            if !points.is_empty() {
-                out.push_str(r#"<Array as="points">"#);
-                for (x, y) in points {
-                    let _ = write!(out, r#"<mxPoint x="{}" y="{}"/>"#, number(*x), number(*y));
-                }
-                out.push_str("</Array>");
-            }
-            out.push_str("</mxGeometry></mxCell>");
-        }
-        Shape::Label { x, y, offset, size } => {
-            let _ = write!(out, r#" vertex="1" connectable="0" parent="{}"><mxGeometry"#, attr(&cell.parent));
-            // The place along the path is a share of its length, the distance from it a length.
-            let at = (share(*x), number(*y));
-            if at.0 != "0" || at.1 != "0" {
-                let _ = write!(out, r#" x="{}" y="{}""#, at.0, at.1);
-            }
-            for (name, value) in [("width", size.0), ("height", size.1)] {
-                let value = number(value.max(0.0));
-                if value != "0" {
-                    let _ = write!(out, r#" {name}="{value}""#);
-                }
-            }
-            out.push_str(r#" relative="1" as="geometry">"#);
-            if number(offset.0) != "0" || number(offset.1) != "0" {
-                let _ = write!(out, r#"<mxPoint x="{}" y="{}" as="offset"/>"#, number(offset.0), number(offset.1));
-            }
-            out.push_str("</mxGeometry></mxCell>");
-        }
-    }
-    if wrapped {
-        out.push_str("</UserObject>");
-    }
-}
-
-/// `value` escaped for an attribute.
-fn attr(value: &str) -> String {
-    let mut out = String::with_capacity(value.len());
-    escape(&mut out, value);
-    out
-}
-
 /// `text` as JavaScript's `encodeURIComponent` writes it: every byte of its UTF-8 as `%XX` in upper case but those of `A-Z a-z 0-9 - _ . ! ~ * ' ( )`;
 /// refused when it would pass `max_bytes`, before it is held.
 pub fn encode_component(text: &str, max_bytes: usize) -> Result<String, WriteError> {
@@ -251,3 +167,5 @@ fn unreserved(b: u8) -> bool {
 }
 
 #[cfg(test)]
+#[path = "../../../../unit-tests/crates/mxfile/src/write/selection/tests.rs"]
+mod tests;

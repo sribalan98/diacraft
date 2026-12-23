@@ -10,7 +10,7 @@ use diacraft_engine::Session;
 use diacraft_testkit::build::{DocBuilder, MasterBuilder, PageBuilder, ShapeBuilder, StyleBuilder};
 use serde_json::{Value, json};
 
-use crate::sheet_cross_pages::{session_of, settled};
+use crate::sheetview::sheet_cross_pages::{session_of, settled};
 use crate::{check_session, run, snapshot};
 
 fn user(name: &str) -> CellAddr {
@@ -137,7 +137,7 @@ fn a_number_written_to_the_document_reaches_a_style_and_a_master_that_read_it() 
     );
 }
 
-/// A row of the document's sheet deleted: what read it from a style finds nothing now, though the sheet holds no formula.
+/// A row of the document's sheet deleted: what read it from a style finds nothing, though the sheet holds no formula.
 #[test]
 fn a_row_deleted_from_the_document_reaches_a_style_that_read_it() {
     let mut s = readers_of_a_document_number();

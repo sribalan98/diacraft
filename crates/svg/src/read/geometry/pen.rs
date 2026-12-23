@@ -1,3 +1,11 @@
+//! A path being built, with every segment counted and every coordinate held to what a drawing may.
+
+use kurbo::{Arc, BezPath, PathEl, Point, SvgArc, Vec2};
+
+use crate::read::error::ReadError;
+use crate::read::geometry::Segments;
+use crate::read::values::bounded;
+
 /// A chord no longer than this is a point.
 const MIN_CHORD: f64 = 1.0e-9;
 /// A radius no longer than this makes an arc a line (the parser of arcs takes it so).
@@ -5,12 +13,15 @@ const MIN_RADIUS: f64 = 1.0e-4;
 /// The largest radius an arc may be given, as a share of the tolerance it is flattened with: it holds an arc to about a hundred curves.
 const MOST_RADII_PER_TOLERANCE: f64 = 1.0e12;
 
+/// A path being built, with every segment counted and every coordinate held to what a drawing may.
+pub(in crate::read) struct Pen<'s> {
     pub path: BezPath,
     segments: &'s mut Segments,
     element: &'static str,
 }
 
 impl<'s> Pen<'s> {
+    pub(in crate::read) fn new(segments: &'s mut Segments, element: &'static str) -> Pen<'s> {
         Pen { path: BezPath::new(), segments, element }
     }
 
@@ -29,10 +40,28 @@ impl<'s> Pen<'s> {
         Ok(())
     }
 
+    pub(in crate::read) fn move_to(&mut self, p: Point) -> Result<(), ReadError> {
+        self.push(PathEl::MoveTo(p), &[p])
+    }
+
+    pub(in crate::read) fn line_to(&mut self, p: Point) -> Result<(), ReadError> {
+        self.push(PathEl::LineTo(p), &[p])
+    }
+
+    pub(in crate::read) fn quad_to(&mut self, a: Point, p: Point) -> Result<(), ReadError> {
+        self.push(PathEl::QuadTo(a, p), &[a, p])
+    }
+
+    pub(in crate::read) fn curve_to(&mut self, a: Point, b: Point, p: Point) -> Result<(), ReadError> {
+        self.push(PathEl::CurveTo(a, b, p), &[a, b, p])
+    }
+
+    pub(in crate::read) fn close(&mut self) -> Result<(), ReadError> {
         self.push(PathEl::ClosePath, &[])
     }
 
     /// An elliptical arc from `from` to `to` as curves, as the SVG implementation notes define it (the radii made larger when too small).
+    pub(super) fn arc(&mut self, from: Point, to: Point, radii: Vec2, turn: f64, flags: (bool, bool), tolerance: f64) -> Result<(), ReadError> {
         if from == to {
             return Ok(());
         }

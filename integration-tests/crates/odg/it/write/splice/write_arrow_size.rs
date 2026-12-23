@@ -1,17 +1,17 @@
-//! An arrow size beside no line end (the review): a size says how big the end is, and a
-//! file with no end says nothing of it, so the size is no cell the file's own markup gives back. It is carried by DiaCraft's extension, as every cell the markup cannot say is, and was
-//! dropped without a word from every new shape (a size alone, a size beside the end 0, a size of 0 alone).
+//! An arrow size beside no line end: a size says how big the end is, and a
+//! file with no end says nothing of it, so the size is no cell the file's own markup gives back. It is carried by DiaCraft's extension, as every cell the markup cannot say is.
 
 use std::sync::Arc;
 
 use diacraft_doc::{Cell, CellName, Shape};
 use diacraft_odg::{Limits, read};
 
-use crate::flat_write::small_png;
-use crate::write_core::{Open, custom, open_bytes};
-use crate::write_new::{connector, push_shape, rectangle};
-use crate::write_picture::{named, picture, save};
+use crate::package::flat_write::small_png;
+use crate::write::package::write_picture::{named, picture, save};
+use crate::write::plan::write_core::{Open, custom, open_bytes};
+use crate::write::shapes::write_new::{connector, push_shape, rectangle};
 
+/// The combinations: a size with no end at either side, a size beside the end 0, a size of 0, a size beside an end, and an end alone.
 const CASES: [&[(&str, &str)]; 12] = [
     &[("BeginArrowSize", "4")],
     &[("BeginArrow", "0"), ("BeginArrowSize", "4")],
@@ -30,7 +30,6 @@ const CASES: [&[(&str, &str)]; 12] = [
 /// The cells that make a line end, as a case sets them: the name, and the number.
 type Ends<'a> = &'a [(&'a str, &'a str)];
 
-/// Every combination the review names, and the ones beside them: a size with no end at either side, a size beside the end 0, a size of 0, a size beside an end, and an end alone.
 fn with(mut shape: Shape, ends: Ends<'_>) -> Shape {
     let sheet = Arc::make_mut(&mut shape.sheet);
     for (name, value) in ends {
@@ -60,7 +59,7 @@ fn back_of(saved: &diacraft_odg::Written, name: &str) -> Shape {
 }
 
 fn page() -> Open {
-    open_bytes(crate::drawing::Drawing::a4().page(&custom("s1", "1cm")).bytes())
+    open_bytes(crate::support::drawing::Drawing::a4().page(&custom("s1", "1cm")).bytes())
 }
 
 /// A new rectangle (a custom shape) with the cells of a case is saved with every one of them, and a second save is no edit.
@@ -107,9 +106,9 @@ fn an_arrow_size_beside_no_end_on_a_new_picture_is_carried_and_not_dropped() {
 #[test]
 fn an_arrow_size_beside_no_end_on_a_new_shape_of_a_flat_drawing_is_carried_and_not_dropped() {
     for ends in CASES {
-        let mut d = crate::write_core::drawing_of(3);
-        d.meta = Some(crate::write_core::full_meta());
-        let mut o = open_bytes(crate::flat::Flat::of(&d).bytes());
+        let mut d = crate::write::plan::write_core::drawing_of(3);
+        d.meta = Some(crate::write::plan::write_core::full_meta());
+        let mut o = open_bytes(crate::package::flat::Flat::of(&d).bytes());
         let id = o.index.next_id(0).unwrap();
         let model = with(rectangle(id, "R", (2.0, 8.0, 4.0, 2.0)), ends);
         push_shape(&mut o.doc, model.clone());
@@ -118,7 +117,7 @@ fn an_arrow_size_beside_no_end_on_a_new_shape_of_a_flat_drawing_is_carried_and_n
     }
 }
 
-/// A size that stands beside an end is written natively, as it always was: the file's own markers say it, and the extension carries nothing of it. (The fix takes a size out of the
+/// A size that stands beside an end is written natively: the file's own markers say it, and the extension carries nothing of it. (A size is left out of the
 /// cells written natively only where no end is.)
 #[test]
 fn a_size_beside_an_end_is_still_written_in_the_files_own_markup_and_needs_no_extension() {
@@ -126,9 +125,9 @@ fn a_size_beside_an_end_is_still_written_in_the_files_own_markup_and_needs_no_ex
     let id = o.index.next_id(0).unwrap();
     let model = with(rectangle(id, "R", (2.0, 8.0, 4.0, 2.0)), &[("EndArrow", "4"), ("EndArrowSize", "3")]);
     push_shape(&mut o.doc, model.clone());
-    let before = crate::write_core::part(&o.bytes, "content.xml").matches("diacraft:").count();
+    let before = crate::write::plan::write_core::part(&o.bytes, "content.xml").matches("diacraft:").count();
     let saved = save(&o.doc, &o.bytes, &o.index).unwrap();
-    let content = crate::write_core::part(&saved.bytes, "content.xml");
+    let content = crate::write::plan::write_core::part(&saved.bytes, "content.xml");
     assert!(content.contains("draw:marker-end=\"DiaCraft_20_end_20_4"), "{content}");
     assert_eq!(content.matches("diacraft:").count(), before, "no tier 2 for what the markers say: {content}");
     assert_read_back(&model, &back_of(&saved, "R"), &[("EndArrow", "4"), ("EndArrowSize", "3")], "an end with its size");

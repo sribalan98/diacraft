@@ -1,4 +1,4 @@
-//! **The answer form in the window** (owner ruling, 2026-12-05 12:13 UTC: "Error only if nothing changed"): a command a lock refuses whole shows the error's words
+//! **The answer form in the window** (an error only if nothing changed): a command a lock refuses whole shows the error's words
 //! in the status bar (or, for a dialog that is open already, in its own line), keeps the selection, opens no dialog and makes no undo step. The window holds no rule of its own:
 //! it shows the engine's error.
 
@@ -8,7 +8,7 @@ use diacraft_ui_egui::render_worker::bundled_drawer;
 use egui::{Key, Modifiers};
 use serde_json::json;
 
-use crate::editing::{drag_with, key};
+use crate::edit::text::editing::{drag_with, key};
 use crate::support::{Rest, Window, fast_window, press, run_command};
 
 /// The words every refusal by a Protection lock ends with.

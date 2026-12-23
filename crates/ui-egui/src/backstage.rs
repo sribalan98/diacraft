@@ -1,29 +1,37 @@
-//! The File view (the backstage): a narrow rail with Home, New and Open at the top and Account and Options at the bottom, each
-//! with its label under its icon, a Back button above them, and the open page to the right. Print stands
-//! after Save As and opens the Print page (`print_view.rs`).
+//! The File view (the backstage): a narrow rail with Home, New and Open at the top and Account and Options at the bottom, each with its
+//! label under its icon, a Back button above them, and the open page to the right.
 //!
-//! **About** stands under Account: the specification puts the About box on the Account page, a page this window does not have yet,
-//! so the entry is in the rail itself, and runs `app.about` (the octopus cover with the version, the git release, the year and the licence; `splash.rs`). **Feedback** is
-//! below it, before Options: it runs `app.feedback`, as the Help tab's button does.
-//!
-//! What works: Back, Home, New (its gallery of templates is `new_page.rs`) and the Blank drawing tile, which makes a new drawing (`file.new`), and Open, which shows the
-//! native file dialog and opens what is chosen (`file_open.rs`; disabled where the app has no dialog, as on the web). Options opens the Options
-//! dialog (`options_dialog.rs`), where the Developer tab is turned on. Account does nothing yet. They are all drawn, and the ones that do nothing are quiet.
-//! The gallery headings of the New page are the ones R24 names, apart from Office's and the organization's.
-//!
-//! The rail and the tile gallery follow the sibling craft apps' File views (`docs/provenance.md`); the code is written for
-//! this window.
+//! Print stands after Save As and opens the Print page (`print_view.rs`). About stands under Account and runs `app.about`: the spec puts
+//! the About box on the Account page, which this window does not have yet. Feedback is below it, before
+//! Options, and runs `app.feedback` as the Help tab's button does. New's gallery of templates is `new_page.rs`, with
+//! the headings R24 names apart from Office's and the organization's; Open shows the Open page (`open_page.rs`) with the recent drawings
+//! and Browse, and in the browser version, which has no such page, it is the file chooser (`file.open`); Options opens the Options dialog
+//! (`options_dialog.rs`). Account does nothing yet and is drawn quiet.
+//! The rail and the tile gallery follow the sibling craft apps' File views (`docs/provenance.md`); the code is written for this window.
+
+pub mod new_page;
+pub mod print;
+pub mod recent_menu;
+pub mod sample_page;
+pub mod template_art;
+pub mod template_previews;
+
+pub(crate) mod doc_properties;
+pub(crate) mod open_page;
+pub(crate) mod options_dialog;
+pub(crate) mod recent;
+pub(crate) mod startup_wizard;
 
 use diacraft_help::tables::Place;
 use egui::{Align2, CornerRadius, Frame, Key, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 
 use crate::app::DiacraftApp;
 use crate::help::ScreenTips as _;
-use crate::icons::{self, Badge, Base, Icon};
 use crate::ribbon::keytips::Target;
 use crate::state::BackstagePage;
-use crate::theme::{self, Tokens, size};
-use crate::widgets;
+use crate::window::icons::{self, Badge, Base, Icon};
+use crate::window::theme::{self, Tokens, size};
+use crate::window::widgets;
 
 /// The rail's width.
 const RAIL_W: f32 = 92.0;
@@ -33,36 +41,44 @@ const ENTRY_H: f32 = 70.0;
 const MIN_ENTRY_H: f32 = 52.0;
 
 /// The name of the tile that makes an empty drawing.
-pub const BLANK_TILE: &str = "Blank drawing";
+pub(crate) const BLANK_TILE: &str = "Blank drawing";
+
 const TOP: &[Entry] = &[
-    Entry { label: "Home", key: "H", icon: Icon::of(Base::Page), page: Some(BackstagePage::Home), act: Act::Nothing },
-    Entry { label: "New", key: "N", icon: Icon::of(Base::Page).with(Badge::Plus), page: Some(BackstagePage::New), act: Act::Nothing },
-    Entry { label: "Open", key: "O", icon: Icon::of(Base::FolderOpen), page: Some(BackstagePage::Open), act: Act::Open },
+    Entry { label: "Home", key: "H", icon: Icon::of(Base::Page), press: Press::Page(BackstagePage::Home) },
+    Entry { label: "New", key: "N", icon: Icon::of(Base::Page).with(Badge::Plus), press: Press::Page(BackstagePage::New) },
+    Entry { label: "Open", key: "O", icon: Icon::of(Base::FolderOpen), press: Press::Page(BackstagePage::Open) },
     // The drawing's properties, after Open and before Save, with the reference's key I.
-    Entry { label: "Info", key: "I", icon: Icon::of(Base::Table), page: Some(BackstagePage::Info), act: Act::Nothing },
-    Entry { label: "Save", key: "S", icon: Icon::of(Base::Save), page: None, act: Act::Save },
-    Entry { label: "Save As", key: "A", icon: Icon::of(Base::Save).with(Badge::Plus), page: None, act: Act::SaveAs },
-    Entry { label: "Print", key: "P", icon: Icon::of(Base::Printer), page: Some(BackstagePage::Print), act: Act::Nothing },
-    Entry { label: "Export", key: "E", icon: Icon::of(Base::Picture).with(Badge::Arrow), page: None, act: Act::Export },
+    Entry { label: "Info", key: "I", icon: Icon::of(Base::Table), press: Press::Page(BackstagePage::Info) },
+    Entry { label: "Save", key: "S", icon: Icon::of(Base::Save), press: Press::Act(Act::Save) },
+    Entry { label: "Save As", key: "A", icon: Icon::of(Base::Save).with(Badge::Plus), press: Press::Act(Act::SaveAs) },
+    Entry { label: "Print", key: "P", icon: Icon::of(Base::Printer), press: Press::Page(BackstagePage::Print) },
+    Entry { label: "Export", key: "E", icon: Icon::of(Base::Picture).with(Badge::Arrow), press: Press::Act(Act::Export) },
     // No KeyTip: the entry is DiaCraft's own, and no spec row gives it a letter.
     #[cfg(not(target_arch = "wasm32"))]
-    Entry { label: "Recover", key: "", icon: Icon::of(Base::Page), page: None, act: Act::Recover },
+    Entry { label: "Recover", key: "", icon: Icon::of(Base::Page), press: Press::Act(Act::Recover) },
 ];
 
 const BOTTOM: [Entry; 4] = [
-    Entry { label: "Account", key: "D", icon: Icon::of(Base::Person), page: None, act: Act::Nothing },
-    Entry { label: "About", key: "B", icon: Icon::of(Base::Help), page: None, act: Act::About },
+    Entry { label: "Account", key: "D", icon: Icon::of(Base::Person), press: Press::Act(Act::Nothing) },
+    Entry { label: "About", key: "B", icon: Icon::of(Base::Help), press: Press::Act(Act::About) },
     // No KeyTip: the reference's File view has such an entry and the letter it takes there is not known.
-    Entry { label: "Feedback", key: "", icon: Icon::of(Base::Bubble), page: None, act: Act::Feedback },
-    Entry { label: "Options", key: "T", icon: Icon::of(Base::Gear), page: None, act: Act::Options },
+    Entry { label: "Feedback", key: "", icon: Icon::of(Base::Bubble), press: Press::Act(Act::Feedback) },
+    Entry { label: "Options", key: "T", icon: Icon::of(Base::Gear), press: Press::Act(Act::Options) },
 ];
 
-/// What an entry of the rail does when it is not a page.
+/// What a press on an entry of the rail does.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Press {
+    /// Shows a page. The browser version has no Open page: its Open entry is the chooser (`file.open`), and the File view closes when a file is chosen.
+    Page(BackstagePage),
+    /// Does a thing and shows no page.
+    Act(Act),
+}
+
+/// What an entry of the rail does when it shows no page.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Act {
     Nothing,
-    /// The Open page, which in the browser version is the page's chooser (`file.open`): there the File view closes when a file is chosen.
-    Open,
     /// `file.save`, or the Save dialog for a drawing with no file yet.
     Save,
     /// The Save dialog and `file.save_as`.
@@ -86,9 +102,7 @@ struct Entry {
     /// Its KeyTip in the File view (`""`: none).
     key: &'static str,
     icon: Icon,
-    /// The page it opens; `None`: it opens none.
-    page: Option<BackstagePage>,
-    act: Act,
+    press: Press,
 }
 
 impl DiacraftApp {
@@ -194,33 +208,26 @@ impl DiacraftApp {
     }
 
     fn entry_enabled(&self, entry: Entry) -> bool {
-        // Open works when the app has a file dialog and nothing is being opened.
-        match (entry.act, entry.page) {
-            // The browser version has no Open page: its Open is the chooser, which waits for any other file dialog.
-            (Act::Open, _) if self.browser_files() => self.can_pick_file(),
-            (Act::Open, _) => true,
-            (_, Some(BackstagePage::Print)) => self.can_open_print(),
-            (_, Some(BackstagePage::Info)) => self.session().document().is_some(),
-            (_, Some(_)) => true,
-            (_, None) => match entry.act {
-                Act::Open => self.can_pick_file(),
-                Act::Save => self.can_save(),
-                Act::SaveAs => self.can_save_as(),
-                Act::Export => self.can_export(),
-                #[cfg(not(target_arch = "wasm32"))]
-                Act::Recover => self.recovery_available(),
-                // The dialog works on a window setting and needs no drawing.
-                Act::Options => true,
-                // The panel needs nothing: no drawing, no dialog. So does a report in the browser.
-                Act::About | Act::Feedback => true,
-                Act::Nothing => false,
-            },
+        match entry.press {
+            // The browser version's Open is the chooser, which waits for any other file dialog.
+            Press::Page(BackstagePage::Open) if self.browser_files() => self.can_pick_file(),
+            Press::Page(BackstagePage::Print) => self.can_open_print(),
+            Press::Page(BackstagePage::Info) => self.session().document().is_some(),
+            Press::Page(_) => true,
+            Press::Act(Act::Save) => self.can_save(),
+            Press::Act(Act::SaveAs) => self.can_save_as(),
+            Press::Act(Act::Export) => self.can_export(),
+            #[cfg(not(target_arch = "wasm32"))]
+            Press::Act(Act::Recover) => self.recovery_available(),
+            // The Options dialog works on a window setting and needs no drawing; the About panel and a report in the browser need nothing.
+            Press::Act(Act::Options | Act::About | Act::Feedback) => true,
+            Press::Act(Act::Nothing) => false,
         }
     }
 
     fn rail_entry(&mut self, ui: &mut Ui, t: &Tokens, r: Rect, entry: Entry, open: BackstagePage) {
         let enabled = self.entry_enabled(entry);
-        let active = entry.page == Some(open);
+        let active = entry.press == Press::Page(open);
         let resp = ui.interact(r, ui.scope_id().with(("rail", entry.label)), if enabled { Sense::click() } else { Sense::hover() });
         widgets::name_button(&resp, enabled, entry.label);
         let painter = ui.painter();
@@ -254,36 +261,36 @@ impl DiacraftApp {
             self.commit_info_edits();
         }
         self.command_tip(&resp, entry.label, command_of(entry), &places, enabled);
-        if clicked && entry.act == Act::Open && self.browser_files() {
-            self.pick_and_open(ui.ctx());
-        } else if clicked && let Some(page) = entry.page {
-            self.ui.new_page.close_detail();
-            self.ui.backstage = Some(page);
-        } else if clicked {
-            match entry.act {
-                Act::Open => self.pick_and_open(ui.ctx()),
-                Act::Save => self.save(ui.ctx()),
-                Act::SaveAs => self.save_as(ui.ctx()),
-                Act::Export => self.export_dialog(ui.ctx()),
-                #[cfg(not(target_arch = "wasm32"))]
-                Act::Recover => {
-                    if let Err(error) = self.execute("window.recover", &serde_json::json!({})) {
-                        self.set_notice(&error.to_string());
-                    }
-                }
-                Act::Options => self.open_options_dialog(crate::options_dialog::OptionsTab::CustomizeRibbon),
-                Act::About => {
-                    if let Err(e) = self.execute("app.about", &serde_json::json!({})) {
-                        self.set_notice(&e.to_string());
-                    }
-                }
-                Act::Feedback => {
-                    if let Err(e) = self.execute("app.feedback", &serde_json::json!({})) {
-                        self.set_notice(&e.to_string());
-                    }
-                }
-                Act::Nothing => {}
+        if !clicked {
+            return;
+        }
+        match entry.press {
+            Press::Page(BackstagePage::Open) if self.browser_files() => self.pick_and_open(ui.ctx()),
+            Press::Page(page) => {
+                self.ui.new_page.close_detail();
+                self.ui.backstage = Some(page);
             }
+            Press::Act(Act::Save) => self.save(ui.ctx()),
+            Press::Act(Act::SaveAs) => self.save_as(ui.ctx()),
+            Press::Act(Act::Export) => self.export_dialog(ui.ctx()),
+            #[cfg(not(target_arch = "wasm32"))]
+            Press::Act(Act::Recover) => {
+                if let Err(error) = self.execute("window.recover", &serde_json::json!({})) {
+                    self.set_notice(&error.to_string());
+                }
+            }
+            Press::Act(Act::Options) => self.open_options_dialog(crate::backstage::options_dialog::OptionsTab::CustomizeRibbon),
+            Press::Act(Act::About) => {
+                if let Err(e) = self.execute("app.about", &serde_json::json!({})) {
+                    self.set_notice(&e.to_string());
+                }
+            }
+            Press::Act(Act::Feedback) => {
+                if let Err(e) = self.execute("app.feedback", &serde_json::json!({})) {
+                    self.set_notice(&e.to_string());
+                }
+            }
+            Press::Act(Act::Nothing) => {}
         }
     }
 
@@ -333,7 +340,7 @@ impl DiacraftApp {
         let clicked = resp.menu_tip(tooltip).clicked() && enabled;
         if clicked {
             // Asks first if the drawing has changes that are not saved.
-            self.ask_then(ui.ctx(), crate::save::Then::New);
+            self.ask_then(ui.ctx(), crate::files::save::Then::New);
         }
     }
 
@@ -343,14 +350,14 @@ impl DiacraftApp {
     /// window's). The block is not there on the desktop, nor in a window of its own.
     fn own_window_block(&mut self, ui: &mut Ui, t: &Tokens) {
         let offer = self.own_window_offer();
-        if offer == crate::page_host::Offer::None {
+        if offer == crate::host::page_host::Offer::None {
             return;
         }
         ui.add_space(20.0);
         ui.label(egui::RichText::new("In a window of its own").font(theme::font(size::TAB + 1.0)).color(t.text_dim));
         ui.add_space(8.0);
         let os = ui.ctx().os();
-        let key = |id: &str| crate::shortcuts::shortcut_of(os, id, true).map_or_else(String::new, |s| ui.ctx().format_shortcut(&s));
+        let key = |id: &str| crate::commands::shortcuts::shortcut_of(os, id, true).map_or_else(String::new, |s| ui.ctx().format_shortcut(&s));
         let words = format!(
             "A browser tab keeps keys such as {} and {} for itself. In a window of its own, DiaCraft takes them: {} starts a new drawing, and {} closes the window after it asks about changes that are not saved. \
              Full Screen, on the View tab, gives it the keys as well: hold Esc to leave it.",
@@ -365,7 +372,7 @@ impl DiacraftApp {
             ui.add(egui::Label::new(egui::RichText::new(words).font(theme::font(size::LABEL + 1.0)).color(t.text)).wrap());
             ui.add_space(8.0);
             match offer {
-                crate::page_host::Offer::Prompt => {
+                crate::host::page_host::Offer::Prompt => {
                     let label = "Open in its own window";
                     let button = egui::Button::new(egui::RichText::new(label).font(theme::font(size::LABEL + 1.0)))
                         .fill(t.accent_soft)
@@ -379,30 +386,31 @@ impl DiacraftApp {
                         self.set_notice(&e.to_string());
                     }
                 }
-                crate::page_host::Offer::Steps(steps) => {
+                crate::host::page_host::Offer::Steps(steps) => {
                     let label = egui::Label::new(egui::RichText::new(steps).font(theme::font(size::LABEL + 1.0)).color(t.text_dim)).wrap();
                     let resp = ui.add(label);
                     self.note("backstage.ownWindowSteps", resp.rect, false);
                 }
-                crate::page_host::Offer::None => {}
+                crate::host::page_host::Offer::None => {}
             }
         });
     }
+}
 
 /// The command an entry of the rail runs, which its tip describes and whose key its title says.
 fn command_of(entry: Entry) -> Option<&'static str> {
-    match (entry.act, entry.page) {
-        (Act::Open, _) => Some("window.openView"),
-        (_, Some(BackstagePage::New)) => Some("file.new"),
-        (_, Some(BackstagePage::Print)) => Some("print.start"),
-        (_, Some(BackstagePage::Info)) => Some("document.properties"),
-        (Act::Save, _) => Some("file.save"),
-        (Act::SaveAs, _) => Some("file.save_as"),
-        (Act::Export, _) => Some("file.export"),
-        (Act::About, _) => Some("app.about"),
-        (Act::Options, _) => Some("window.options"),
+    match entry.press {
+        Press::Page(BackstagePage::Open) => Some("window.openView"),
+        Press::Page(BackstagePage::New) => Some("file.new"),
+        Press::Page(BackstagePage::Print) => Some("print.start"),
+        Press::Page(BackstagePage::Info) => Some("document.properties"),
+        Press::Act(Act::Save) => Some("file.save"),
+        Press::Act(Act::SaveAs) => Some("file.save_as"),
+        Press::Act(Act::Export) => Some("file.export"),
+        Press::Act(Act::About) => Some("app.about"),
+        Press::Act(Act::Options) => Some("window.options"),
         #[cfg(not(target_arch = "wasm32"))]
-        (Act::Recover, _) => Some("window.recover"),
+        Press::Act(Act::Recover) => Some("window.recover"),
         _ => None,
     }
 }
@@ -412,4 +420,6 @@ pub(crate) fn rail_keys() -> Vec<(&'static str, &'static str)> {
     TOP.iter().chain(BOTTOM.iter()).map(|entry| (entry.label, entry.key)).collect()
 }
 
-}
+#[cfg(test)]
+#[path = "../../../unit-tests/crates/ui-egui/src/backstage/tests.rs"]
+mod tests;

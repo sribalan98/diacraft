@@ -1,4 +1,4 @@
-//! Editing the text of a shape without losing its runs and fields (of the M3 review).
+//! Editing the text of a shape without losing its runs and fields.
 //!
 //! `shape.set_text` takes a range of the shape's characters (`start` and `end`, counted in characters and leaving out the fields) and replaces
 //! only those: the `cp`, `pp` and `tp` markers and the `fld` elements stay where they are, so typing over `cd` to give `ce` changes the character
@@ -49,6 +49,8 @@ impl Drop for Scratch {
     fn drop(&mut self) {
         let _ = std::fs::remove_file(&self.0);
     }
+}
+
 /// The model of `<cp IX="0"/>ab<cp IX="1"/>cd<fld IX="0">3</fld>`.
 fn parts() -> Vec<TextPart> {
     vec![
@@ -211,7 +213,7 @@ fn the_whole_text_form_replaces_everything_unless_the_shape_shows_that_text_alre
 #[test]
 fn the_command_takes_a_range_and_both_ends_or_neither() {
     let mut s = blank_session();
-    let id = crate::edit::drop_shape(&mut s, "rectangle", 2.0, 2.0);
+    let id = crate::draw::shapes::edit::drop_shape(&mut s, "rectangle", 2.0, 2.0);
     run(&mut s, "shape.set_text", json!({"id": id, "text": "hello"}));
     run(&mut s, "shape.set_text", json!({"id": id, "text": "J", "start": 0, "end": 1}));
     run(&mut s, "shape.set_text", json!({"id": id, "text": "ly", "start": 3, "end": 5}));
@@ -234,8 +236,6 @@ fn the_command_takes_a_range_and_both_ends_or_neither() {
     }
     assert_eq!(snapshot(&s), before, "a refused range changes nothing, and is not an undo step");
     assert_eq!(check_session(&s), Ok(()));
-}
-
 }
 
 fn labelled_drawing() -> Vec<u8> {

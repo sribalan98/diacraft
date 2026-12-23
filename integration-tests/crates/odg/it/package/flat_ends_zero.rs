@@ -1,24 +1,24 @@
-//! A flat document is saved as a package is, with what added to the writer (on the merge of main):
+//! A flat document is saved as a package is, its line ends and zero-width elements too:
 //! the same edit made to a package and to the flat document of the same pieces, and saved by each
-//! form's own save, writes **the same line-end markers and the same paragraphs**. The oracle is the package writer's own output for the same model, which those
-//! tasks measured against the specification's vectors.
+//! form's own save, writes **the same line-end markers and the same paragraphs**. The oracle is the package writer's own output for the same model,
+//! which the package's own tests hold to the specification's vectors.
 
 use std::sync::Arc;
 
 use diacraft_doc::TextPart;
 use diacraft_odg::{SaveNote, Written};
 
-use crate::drawing::Drawing;
-use crate::flat::Flat;
-use crate::flat_write::{save, second_save_is_no_edit, text_of};
-use crate::write_core::{Open, num_of, open, open_bytes, part};
-use crate::write_line_ends::{FOREIGN_ARROW, MARKER_T23, MARKER_T44, TWO_STYLES, two_connectors};
-use crate::write_markers::{arrowed, attr, base, markers};
-use crate::write_new::push_shape;
-use crate::write_runs::{chars, chars_of, set_parts, set_row, shape, the_shape};
+use crate::package::flat::Flat;
+use crate::package::flat_write::{save, second_save_is_no_edit, text_of};
+use crate::support::drawing::Drawing;
+use crate::write::plan::write_core::{Open, num_of, open, open_bytes, part};
+use crate::write::shapes::write_new::push_shape;
+use crate::write::splice::write_line_ends::{FOREIGN_ARROW, MARKER_T23, MARKER_T44, TWO_STYLES, two_connectors};
+use crate::write::splice::write_markers::{arrowed, attr, base, markers};
+use crate::write::text::write_runs::{chars, chars_of, set_parts, set_row, shape, the_shape};
+
 const T1: &str = r#"<style:style style:name="T1" style:family="text"><style:text-properties fo:font-weight="bold"/></style:style>"#;
 const AUTHOR: &str = r#"<text:author-name text:fixed="true">Ann</text:author-name>"#;
-
 
 /// The `draw:marker` elements of a flat document, as `markers` gives those of a package's `styles.xml`.
 fn flat_markers(bytes: &[u8]) -> Vec<String> {
@@ -109,7 +109,7 @@ fn a_marker_no_style_names_after_the_save_is_taken_out_of_a_flat_document_and_an
     // A save that touches a line and orphans nothing leaves a marker no style names where it is.
     let mut o = open_bytes(Flat::of(&Drawing::a4().common(&format!("{MARKER_T23}{MARKER_T44}")).auto(TWO_STYLES).page(&two_connectors())).bytes());
     let id = o.doc.pages.get(0).unwrap().shapes.get(0).unwrap().id;
-    crate::write_core::set_num(crate::write_core::shape_mut(&mut o.doc, 0, id), "LinePattern", 0.0);
+    crate::write::plan::write_core::set_num(crate::write::plan::write_core::shape_mut(&mut o.doc, 0, id), "LinePattern", 0.0);
     let saved = save(&o.doc, &o.bytes, &o.index).unwrap();
     assert!(saved.edited && flat_markers(&saved.bytes).len() == 2, "{}", text_of(&saved.bytes));
     // A flat document whose `office:styles` is made for a marker and whose marker is then orphaned by a later save, in two steps: the second save takes it out.
@@ -157,7 +157,19 @@ fn bold(o: &mut Open, ix: u32) {
 /// flat document as in a package; a field whose characters changed is written as plain text with one note.
 #[test]
 fn zero_width_elements_stay_in_a_paragraph_a_flat_document_writes_whole_as_they_do_in_a_package() {
-    // A mark between two runs stands at the top level, before the bold run.
+    mark_between_two_runs_stands_at_the_top_level();
+    mark_inside_a_run_stays_in_its_span();
+    mark_in_removed_text_goes_to_the_end_of_the_common_prefix();
+    range_start_with_a_removed_paragraph_moves_to_the_next_paragraph();
+    plain_space_after_a_mark_is_text_s();
+    kept_field_keeps_its_bytes_and_a_changed_one_is_plain_text();
+    collapsed_range_keeps_its_order();
+    prefix_is_taken_before_the_suffix();
+    soft_page_break_stays_with_the_paragraph_after_it();
+}
+
+/// A mark between two runs stands at the top level, before the bold run.
+fn mark_between_two_runs_stands_at_the_top_level() {
     zero_case(
         "V14",
         "",
@@ -168,7 +180,10 @@ fn zero_width_elements_stay_in_a_paragraph_a_flat_document_writes_whole_as_they_
         },
         r#"<text:p>Alpha <text:bookmark text:name="B1"/><text:span text:style-name="T1">beta</text:span> gamma</text:p>"#,
     );
-    // A mark inside a run stays inside its span.
+}
+
+/// A mark inside a run stays inside its span.
+fn mark_inside_a_run_stays_in_its_span() {
     zero_case(
         "V15",
         T1,
@@ -179,7 +194,10 @@ fn zero_width_elements_stay_in_a_paragraph_a_flat_document_writes_whole_as_they_
         },
         r#"<text:p><text:span text:style-name="T1">gam<text:bookmark text:name="B2"/>ma</text:span><text:span text:style-name="T2"> delta</text:span></text:p>"#,
     );
-    // A mark in the text an edit removed goes to the end of the common prefix.
+}
+
+/// A mark in the text an edit removed goes to the end of the common prefix.
+fn mark_in_removed_text_goes_to_the_end_of_the_common_prefix() {
     zero_case(
         "V16",
         "",
@@ -190,7 +208,10 @@ fn zero_width_elements_stay_in_a_paragraph_a_flat_document_writes_whole_as_they_
         },
         r#"<text:p>alpha <text:reference-mark text:name="M1"/><text:span text:style-name="T1">gamma</text:span></text:p>"#,
     );
-    // A range whose start's paragraph goes has its start put at the start of the next paragraph kept.
+}
+
+/// A range whose start's paragraph goes has its start put at the start of the next paragraph kept.
+fn range_start_with_a_removed_paragraph_moves_to_the_next_paragraph() {
     zero_case(
         "V17",
         "",
@@ -198,7 +219,10 @@ fn zero_width_elements_stay_in_a_paragraph_a_flat_document_writes_whole_as_they_
         &|o| set_parts(o, vec![chars("end there")]),
         r#"<text:p><text:bookmark-start text:name="R2"/>end<text:bookmark-end text:name="R2"/> there</text:p>"#,
     );
-    // A plain space after a mark is `text:s`.
+}
+
+/// A plain space after a mark is `text:s`.
+fn plain_space_after_a_mark_is_text_s() {
     zero_case(
         "V18",
         "",
@@ -209,7 +233,10 @@ fn zero_width_elements_stay_in_a_paragraph_a_flat_document_writes_whole_as_they_
         },
         r#"<text:p>a <text:bookmark text:name="B3"/><text:s/><text:span text:style-name="T1">b</text:span></text:p>"#,
     );
-    // A kept field keeps its bytes; a field whose characters changed is plain text, with one note that names it.
+}
+
+/// A kept field keeps its bytes; a field whose characters changed is plain text, with one note that names it.
+fn kept_field_keeps_its_bytes_and_a_changed_one_is_plain_text() {
     let notes = zero_case(
         "V19, kept",
         "",
@@ -229,7 +256,10 @@ fn zero_width_elements_stay_in_a_paragraph_a_flat_document_writes_whole_as_they_
         "<text:p>by Bob today</text:p>",
     );
     assert!(matches!(notes.as_slice(), [SaveNote::FieldWritten { element: "author-name", .. }]), "{notes:?}");
-    // A range that collapses keeps its order.
+}
+
+/// A range that collapses keeps its order.
+fn collapsed_range_keeps_its_order() {
     zero_case(
         "V20",
         "",
@@ -240,7 +270,10 @@ fn zero_width_elements_stay_in_a_paragraph_a_flat_document_writes_whole_as_they_
         },
         r#"<text:p>one <text:bookmark-start text:name="R1"/><text:bookmark-end text:name="R1"/><text:span text:style-name="T1">four</text:span></text:p>"#,
     );
-    // The prefix is taken before the suffix.
+}
+
+/// The prefix is taken before the suffix.
+fn prefix_is_taken_before_the_suffix() {
     zero_case(
         "V21",
         "",
@@ -251,7 +284,10 @@ fn zero_width_elements_stay_in_a_paragraph_a_flat_document_writes_whole_as_they_
         },
         r#"<text:p>one <text:span text:style-name="T1">t<text:bookmark text:name="B4"/>hree</text:span></text:p>"#,
     );
-    // R10 items 1 and 5: a soft page break between paragraphs stays with the paragraph after it.
+}
+
+/// R10 items 1 and 5: a soft page break between paragraphs stays with the paragraph after it.
+fn soft_page_break_stays_with_the_paragraph_after_it() {
     let soft = "<text:soft-page-break/>";
     zero_case(
         "a soft page break",

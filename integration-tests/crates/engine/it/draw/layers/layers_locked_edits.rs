@@ -1,16 +1,17 @@
-//! What left. **A command that changes the drawing refuses a shape it names on a locked layer**,
+//! **A command that changes the drawing refuses a shape it names on a locked layer**,
 //! found by the registry and not by hand.
 
 use diacraft_engine::{EngineError, Session, command_specs, param_keys};
 use serde_json::{Value as Json, json};
 
-use crate::edit::drop_shape;
+use crate::draw::shapes::edit::drop_shape;
 use crate::{blank_session, check_session, run, snapshot};
 
+/// The commands that read, set and clear in one call, with a key that makes a call a write (`cmd/shape/locked.rs`, `READ_UNLESS_GIVEN`): a call with none of their keys only reads, and a read of
 /// a shape on a locked layer answers. A command that is not here and is journaled is refused on a locked layer whatever it is given.
 const READ_OR_WRITE: [(&str, &str); 1] = [("shape.alt_text", "title")];
 
-/// The commands that pass over a shape on a locked layer themselves (`cmd/locked.rs`, `PASSES_OVER_LOCKED`), with what else a call needs: given only shapes on a locked layer they
+/// The commands that pass over a shape on a locked layer themselves (`cmd/shape/locked.rs`, `PASSES_OVER_LOCKED`), with what else a call needs: given only shapes on a locked layer they
 /// have nothing to change, and are refused in the words of the lock as the others are.
 const PASSES_OVER: [(&str, &str); 1] = [("hyperlink.add", r#"{"links": [{"address": "https://example.org/"}]}"#)];
 
@@ -38,7 +39,6 @@ fn id_names_a_shape(params: &str) -> bool {
     params.split(';').find_map(|e| e.trim().strip_prefix("id:")).is_some_and(|doc| !doc.contains("the id of"))
 }
 
-/// The commands that read, set and clear in one call, with a key that makes a call a write (`cmd/locked.rs`, `READ_UNLESS_GIVEN`): a call with none of their keys only reads, and a read of
 /// **The registry's walk.** Every registered command that is journaled and names shapes by `ids` or by an `id` that is a shape's is refused, before it runs, when a shape it
 /// names is on a locked layer, in words that name the layer, and changes nothing; a query (not journaled) still answers about it, or refuses for a reason of its own. A command
 /// added later is in the walk without a line here. The one kind of journaled command that answers is a call that only reads, of a command of `READ_OR_WRITE`: its calls that
@@ -92,7 +92,7 @@ fn every_command_that_changes_the_drawing_refuses_a_shape_it_names_on_a_locked_l
             check_session(&s).unwrap();
         }
     }
-    // The walk met the commands the brief names: a move, a resize, a format, a text, a delete, an arrange, the clipboard, the groups, the connectors and the layers.
+    // The walk met the commands named: a move, a resize, a format, a text, a delete, an arrange, the clipboard, the groups, the connectors and the layers.
     for id in [
         "shape.move",
         "shape.resize",
@@ -114,9 +114,9 @@ fn every_command_that_changes_the_drawing_refuses_a_shape_it_names_on_a_locked_l
         // It passes over a shape on a locked layer, and with only such shapes named it is refused.
         "hyperlink.add",
         "shape.union",
-        // The command, added after the rule: the walk holds it to it with no line of its own (this one only checks it was met).
+        // The command is held to the rule with no line of its own (this one only checks it was met).
         "shape.change",
-        // Also added after the rule.
+        // The callout commands.
         "callout.insert",
         "callout.attach",
     ] {
@@ -178,7 +178,7 @@ fn a_group_is_judged_by_its_own_list_and_a_member_by_its_own() {
     let ids = [(2.0, 3.0), (4.0, 3.0)].map(|(x, y)| drop_shape(&mut s, "rectangle", x, y));
     run(&mut s, "layer.add", json!({"name": "Frozen"}));
     run(&mut s, "layer.assign", json!({"ids": [ids[0]], "layers": ["Frozen"]}));
-    let group = run(&mut s, "shape.group", json!({"ids": ids}))["id"].as_u64().unwrap() as u32;
+    let group = u32::try_from(run(&mut s, "shape.group", json!({"ids": ids}))["id"].as_u64().unwrap()).unwrap();
     run(&mut s, "layer.set", json!({"layer": "Frozen", "lock": true}));
     run(&mut s, "shape.move", json!({"ids": [group], "dx": 1.0, "dy": 0.0}));
     let e = s.execute("shape.format", &json!({"ids": [ids[0]], "fill": "#00ff00"})).unwrap_err();
@@ -190,8 +190,8 @@ fn a_group_is_judged_by_its_own_list_and_a_member_by_its_own() {
 #[test]
 fn the_lock_is_read_on_the_page_the_command_works_on() {
     let (mut s, [frozen, ..]) = locked_page();
-    let second = run(&mut s, "page.add", json!({"name": "Second"}))["id"].as_u64().unwrap() as u32;
-    let other = crate::edit::id_of(&run(&mut s, "shape.drop", json!({"master": "rectangle", "page": second, "x": 2.0, "y": 2.0})));
+    let second = u32::try_from(run(&mut s, "page.add", json!({"name": "Second"}))["id"].as_u64().unwrap()).unwrap();
+    let other = crate::draw::shapes::edit::id_of(&run(&mut s, "shape.drop", json!({"master": "rectangle", "page": second, "x": 2.0, "y": 2.0})));
     let moved: Json = run(&mut s, "shape.move", json!({"ids": [other], "page": second, "dx": 1.0, "dy": 0.0}));
     assert_eq!(moved["page"], second, "{moved}");
     let e = s.execute("shape.move", &json!({"ids": [frozen], "page": 1, "dx": 1.0, "dy": 0.0})).unwrap_err();
@@ -233,8 +233,8 @@ fn a_connector_is_not_glued_to_a_shape_whose_layers_allow_no_glue() {
     let e = s.execute("connector.add", &json!({"from": {"id": bare, "point": 0}, "to": {"x": 1.0, "y": 1.0}})).unwrap_err();
     assert!(is_glue_refusal(&e, bare), "the begin too: {e}");
     assert_eq!(snapshot(&s), before, "a refusal changes nothing");
-    // The other shapes are glued to as before.
-    let c = crate::edit::id_of(&run(&mut s, "connector.add", json!({"from": {"id": a}, "to": {"id": none}})));
+    // The other shapes are still glued to.
+    let c = crate::draw::shapes::edit::id_of(&run(&mut s, "connector.add", json!({"from": {"id": a}, "to": {"id": none}})));
     assert_eq!(glued(&s, c), (Some(a), Some(none)));
     let e = s.execute("connector.reconnect", &json!({"id": c, "end": "end", "target": {"id": bare}})).unwrap_err();
     assert!(is_glue_refusal(&e, bare), "{e}");
@@ -301,12 +301,12 @@ fn autoconnect_offers_no_shape_whose_layers_allow_no_glue() {
 fn glue_that_is_there_is_kept_when_the_glue_box_is_turned_off() {
     let (mut s, [a, bare, _]) = glue_row();
     run(&mut s, "layer.set", json!({"layer": "Bare", "glue": true}));
-    let c = crate::edit::id_of(&run(&mut s, "connector.add", json!({"from": {"id": a}, "to": {"id": bare}})));
+    let c = crate::draw::shapes::edit::id_of(&run(&mut s, "connector.add", json!({"from": {"id": a}, "to": {"id": bare}})));
     run(&mut s, "layer.set", json!({"layer": "Bare", "glue": false}));
     assert_eq!(glued(&s, c), (Some(a), Some(bare)), "the glue stays");
     run(&mut s, "shape.move", json!({"ids": [bare], "dx": 0.0, "dy": 1.0}));
     assert_eq!(glued(&s, c), (Some(a), Some(bare)), "and holds when the shape moves");
-    let dir = crate::odg_build::Dir::new();
+    let dir = crate::support::odg_build::Dir::new();
     for ext in ["vsdx", "diacraft"] {
         let path = dir.path(&format!("glue.{ext}"));
         run(&mut s, "file.save_as", json!({"path": path}));
@@ -320,7 +320,7 @@ fn glue_that_is_there_is_kept_when_the_glue_box_is_turned_off() {
 
 /// The `draw:layer` elements of the layer set of `office:master-styles`, each as its markup is written.
 fn layer_set(bytes: &[u8]) -> Vec<String> {
-    let styles = crate::odg_build::part_of(bytes, "styles.xml");
+    let styles = crate::support::odg_build::part_of(bytes, "styles.xml");
     let Some(start) = styles.find("<draw:layer-set") else { return Vec::new() };
     let end = styles[start..].find("</draw:layer-set>").map_or(styles.len(), |e| start + e);
     styles[start..end].split("<draw:layer ").skip(1).map(|piece| format!("<draw:layer {}", piece.split("/>").next().unwrap_or(""))).collect()
@@ -328,7 +328,7 @@ fn layer_set(bytes: &[u8]) -> Vec<String> {
 
 /// The start tag of the shape element of `content.xml` whose `draw:name` is `name`.
 fn shape_tag(bytes: &[u8], name: &str) -> String {
-    let content = crate::odg_build::content_of(bytes);
+    let content = crate::support::odg_build::content_of(bytes);
     let at = content.find(&format!("draw:name=\"{name}\"")).unwrap_or_else(|| panic!("no shape {name} in {content}"));
     let start = content[..at].rfind('<').unwrap();
     let end = content[at..].find('>').map_or(content.len(), |e| at + e);
@@ -337,8 +337,8 @@ fn shape_tag(bytes: &[u8], name: &str) -> String {
 
 /// The package without DiaCraft's document file and its folder: what a program that drops DiaCraft's data (LibreOffice, without the folder's manifest row) reads.
 fn without_diacraft(bytes: &[u8]) -> Vec<u8> {
-    let parts = ["content.xml", "styles.xml", "meta.xml"].map(|name| (name.to_owned(), crate::odg_build::part_of(bytes, name).into_bytes()));
-    crate::odg_build::package(crate::odg_build::DRAWING, parts.to_vec())
+    let parts = ["content.xml", "styles.xml", "meta.xml"].map(|name| (name.to_owned(), crate::support::odg_build::part_of(bytes, name).into_bytes()));
+    crate::support::odg_build::package(crate::support::odg_build::DRAWING, parts.to_vec())
 }
 
 /// The `LayerMember` text of the shape called `name` on the first page of `doc`.
@@ -364,18 +364,18 @@ fn rows_of(doc: &diacraft_doc::Document) -> Vec<(String, String, String, String)
 }
 
 /// A layer added to a drawing read from an `.odg` and saved in place is a `draw:layer` of the document's layer set, after the file's, with `draw:display` from `Visible` and
-/// `Print` and `draw:protected` from `Lock`; a shape added on it is written on it, and so is a shape of the file put on it (
-/// keep a shape's `draw:layer` for every other layer), its list riding in DiaCraft's data too. Read without DiaCraft's data, as another program reads it, the page has the layer
+/// `Print` and `draw:protected` from `Lock`; a shape added on it is written on it, and so is a shape of the file put on it (V48
+/// keeps a shape's `draw:layer` for every other layer), its list riding in DiaCraft's data too. Read without DiaCraft's data, as another program reads it, the page has the layer
 /// and the new shape is on it; read with it, the drawing is the model.
 #[test]
 fn an_odg_saved_in_place_declares_a_layer_added_in_its_layer_set_and_writes_a_new_shape_on_it() {
-    let dir = crate::odg_build::Dir::new();
-    let drawing = crate::odg_build::Drawing::new().page(&crate::odg_build::rect("A", (2.0, 2.0, 4.0, 2.0), ""));
-    let mut s = crate::odg_build::open_drawing(&dir, &drawing);
-    let a = crate::odg_build::id_of(s.document().unwrap(), 0, "A");
+    let dir = crate::support::odg_build::Dir::new();
+    let drawing = crate::support::odg_build::Drawing::new().page(&crate::support::odg_build::rect("A", (2.0, 2.0, 4.0, 2.0), ""));
+    let mut s = crate::support::odg_build::open_drawing(&dir, &drawing);
+    let a = crate::support::odg_build::id_of(s.document().unwrap(), 0, "A");
     run(&mut s, "layer.add", json!({"name": "Wiring", "print": false, "active": true}));
     let page = s.document().unwrap().pages.get(0).unwrap().id;
-    let new = crate::edit::id_of(&run(&mut s, "shape.drop", json!({"master": "rectangle", "page": page, "x": 5.0, "y": 5.0})));
+    let new = crate::draw::shapes::edit::id_of(&run(&mut s, "shape.drop", json!({"master": "rectangle", "page": page, "x": 5.0, "y": 5.0})));
     run(&mut s, "layer.assign", json!({"ids": [a], "layers": ["Wiring"], "page": page}));
     run(&mut s, "layer.add", json!({"name": "Frozen", "lock": true}));
     let want_lists: Vec<Option<String>> = [a, new].iter().map(|id| member_on(s.document().unwrap(), page, *id)).collect();
@@ -392,7 +392,7 @@ fn an_odg_saved_in_place_declares_a_layer_added_in_its_layer_set_and_writes_a_ne
     assert!(shape_tag(&bytes, &new_shape).contains("draw:layer=\"Wiring\""), "{}", shape_tag(&bytes, &new_shape));
     assert!(shape_tag(&bytes, "A").contains("draw:layer=\"Wiring\""), "{}", shape_tag(&bytes, "A"));
     // Another program's reading: the markup alone.
-    let (bare, _) = crate::odg_build::read_back(&without_diacraft(&bytes));
+    let (bare, _) = crate::support::odg_build::read_back(&without_diacraft(&bytes));
     assert_eq!(
         rows_of(&bare),
         [("Wiring".into(), "1".into(), "0".into(), "0".into()), ("Frozen".into(), "1".into(), "1".into(), "1".into())],
@@ -414,21 +414,21 @@ fn an_odg_saved_in_place_declares_a_layer_added_in_its_layer_set_and_writes_a_ne
 /// the document's set: an edit that adds no layer leaves the set as it was, and the page's new shape, whose own set lacks the layer, is read back on it from DiaCraft's data.
 #[test]
 fn an_odg_with_no_layer_set_is_given_one_and_a_pages_own_set_is_not_copied_into_the_documents() {
-    let dir = crate::odg_build::Dir::new();
-    let drawing = crate::odg_build::Drawing::new().page(&crate::odg_build::rect("A", (2.0, 2.0, 4.0, 2.0), ""));
+    let dir = crate::support::odg_build::Dir::new();
+    let drawing = crate::support::odg_build::Drawing::new().page(&crate::support::odg_build::rect("A", (2.0, 2.0, 4.0, 2.0), ""));
     let bytes = drawing.bytes();
-    let styles = crate::odg_build::part_of(&bytes, "styles.xml");
+    let styles = crate::support::odg_build::part_of(&bytes, "styles.xml");
     let start = styles.find("<draw:layer-set>").unwrap();
     let end = styles.find("</draw:layer-set>").unwrap() + "</draw:layer-set>".len();
-    let stripped = crate::odg_build::package(
-        crate::odg_build::DRAWING,
+    let stripped = crate::support::odg_build::package(
+        crate::support::odg_build::DRAWING,
         vec![
-            ("content.xml".to_owned(), crate::odg_build::part_of(&bytes, "content.xml").into_bytes()),
+            ("content.xml".to_owned(), crate::support::odg_build::part_of(&bytes, "content.xml").into_bytes()),
             ("styles.xml".to_owned(), format!("{}{}", &styles[..start], &styles[end..]).into_bytes()),
-            ("meta.xml".to_owned(), crate::odg_build::part_of(&bytes, "meta.xml").into_bytes()),
+            ("meta.xml".to_owned(), crate::support::odg_build::part_of(&bytes, "meta.xml").into_bytes()),
         ],
     );
-    let mut s = crate::odg_build::open_bytes_in(&dir, "none.odg", &stripped);
+    let mut s = crate::support::odg_build::open_bytes_in(&dir, "none.odg", &stripped);
     run(&mut s, "layer.add", json!({"name": "Notes", "visible": false}));
     run(&mut s, "file.save", json!({}));
     let after = std::fs::read(dir.path("none.odg")).unwrap();
@@ -436,26 +436,28 @@ fn an_odg_with_no_layer_set_is_given_one_and_a_pages_own_set_is_not_copied_into_
         layer_set(&after),
         ["<draw:layer draw:name=\"Notes\" draw:display=\"printer\""],
         "{}",
-        crate::odg_build::part_of(&after, "styles.xml")
+        crate::support::odg_build::part_of(&after, "styles.xml")
     );
-    let (bare, _) = crate::odg_build::read_back(&without_diacraft(&after));
+    let (bare, _) = crate::support::odg_build::read_back(&without_diacraft(&after));
     assert_eq!(rows_of(&bare), [("Notes".into(), "0".into(), "1".into(), "0".into())]);
 
     // A page with a layer set of its own: its layer is the page's, and an edit that adds none leaves the document's set as it was.
-    let own =
-        format!("<draw:layer-set><draw:layer draw:name=\"PageOnly\"/></draw:layer-set>{}", crate::odg_build::rect("A", (2.0, 2.0, 4.0, 2.0), ""));
-    let drawing = crate::odg_build::Drawing::new().page(&own);
-    let mut s = crate::odg_build::open_bytes_in(&dir, "own.odg", &drawing.bytes());
-    let a = crate::odg_build::id_of(s.document().unwrap(), 0, "A");
+    let own = format!(
+        "<draw:layer-set><draw:layer draw:name=\"PageOnly\"/></draw:layer-set>{}",
+        crate::support::odg_build::rect("A", (2.0, 2.0, 4.0, 2.0), "")
+    );
+    let drawing = crate::support::odg_build::Drawing::new().page(&own);
+    let mut s = crate::support::odg_build::open_bytes_in(&dir, "own.odg", &drawing.bytes());
+    let a = crate::support::odg_build::id_of(s.document().unwrap(), 0, "A");
     let page = s.document().unwrap().pages.get(0).unwrap().id;
     let before = layer_set(&std::fs::read(dir.path("own.odg")).unwrap());
     run(&mut s, "shape.move", json!({"ids": [a], "page": page, "dx": 1.0, "dy": 0.0}));
     run(&mut s, "file.save", json!({}));
     assert_eq!(layer_set(&std::fs::read(dir.path("own.odg")).unwrap()), before, "the page's own layer is not put in the document's set");
     // A layer added there is declared in the document's set; the page's new shape on it reads back on it.
-    let mut s = crate::odg_build::open_bytes_in(&dir, "own.odg", &std::fs::read(dir.path("own.odg")).unwrap());
+    let mut s = crate::support::odg_build::open_bytes_in(&dir, "own.odg", &std::fs::read(dir.path("own.odg")).unwrap());
     run(&mut s, "layer.add", json!({"name": "Extra", "active": true, "page": page}));
-    let new = crate::edit::id_of(&run(&mut s, "shape.drop", json!({"master": "rectangle", "page": page, "x": 5.0, "y": 5.0})));
+    let new = crate::draw::shapes::edit::id_of(&run(&mut s, "shape.drop", json!({"master": "rectangle", "page": page, "x": 5.0, "y": 5.0})));
     let want = member_on(s.document().unwrap(), page, new);
     assert_eq!(want.as_deref(), Some("1"), "on the page's second row");
     run(&mut s, "file.save", json!({}));
@@ -470,13 +472,11 @@ fn an_odg_with_no_layer_set_is_given_one_and_a_pages_own_set_is_not_copied_into_
 /// document file, so that opened again it has no layer it did not have (a page whose rows differ from the set is carried).
 #[test]
 fn a_layer_added_to_one_page_of_an_odg_is_not_read_on_the_others() {
-    let dir = crate::odg_build::Dir::new();
-    let drawing = crate::odg_build::Drawing::new().page(&crate::odg_build::rect("A", (2.0, 2.0, 4.0, 2.0), "")).page(&crate::odg_build::rect(
-        "B",
-        (2.0, 2.0, 4.0, 2.0),
-        "",
-    ));
-    let mut s = crate::odg_build::open_drawing(&dir, &drawing);
+    let dir = crate::support::odg_build::Dir::new();
+    let drawing = crate::support::odg_build::Drawing::new()
+        .page(&crate::support::odg_build::rect("A", (2.0, 2.0, 4.0, 2.0), ""))
+        .page(&crate::support::odg_build::rect("B", (2.0, 2.0, 4.0, 2.0), ""));
+    let mut s = crate::support::odg_build::open_drawing(&dir, &drawing);
     let pages: Vec<u32> = s.document().unwrap().pages.iter().map(|p| p.id).collect();
     run(&mut s, "layer.add", json!({"name": "Second only", "page": pages[1]}));
     let want: Vec<Json> = pages.iter().map(|p| run(&mut s, "layer.list", json!({"page": p}))["layers"].clone()).collect();

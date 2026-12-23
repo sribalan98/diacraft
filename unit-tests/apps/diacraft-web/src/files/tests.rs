@@ -68,6 +68,14 @@ fn the_choosers_list_what_the_engines_commands_take() {
     assert!(extensions(Want::Picture).contains(&"svg") && extensions(Want::Picture).contains(&"svgz"), "PICTURE-SVG-UI");
 }
 
+/// The browser's Open lists the desktop's groups one after another, from the one table both apps read.
+#[test]
+fn the_browsers_open_lists_the_desktops_groups_in_order() {
+    let groups: Vec<&str> = diacraft_ui_egui::kinds::OPEN_GROUPS.iter().flat_map(|(_, extensions)| extensions.iter().copied()).collect();
+    assert_eq!(extensions(Want::Drawing), groups);
+}
+
+/// The browser's Open accepts draw.io diagrams as the desktop's dialog lists them: `.drawio` and `.dio`, and no `.xml` (`file.open` reads
 /// one called anything by its bytes, and a chooser lists only the two). The browser's drop takes any file, so a diagram dropped on the page opens whatever it is called.
 #[test]
 fn the_browsers_open_takes_draw_io_diagrams_by_their_two_types() {

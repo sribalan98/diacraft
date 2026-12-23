@@ -1,9 +1,8 @@
 //! A proptest strategy of whole models, for the property tests of the codecs (`sheetxml::model`, and later the package and the format crates).
 //!
-//! It covers the rules of the codec's exactness (the design's 2.3): strings that hold U+0001, U+001F, U+FFFE, U+FFFF, carriage return, tab and line
-//! feed, and the characters the XML writer escapes; text with leading and trailing blanks; `Some("")` beside `None`; a kept attribute named twice;
-//! connects in any order; every kind of text part; a picture shared by several shapes, and equal bytes held by different `Arc`s; groups nested to
-//! [`diacraft_doc::MAX_SHAPE_DEPTH`]; themes holding only their part name and bytes (the rest of a theme is derived from the bytes at open, and is
+//! It covers the rules of the codec's exactness: strings that hold U+0001, U+001F, U+FFFE, U+FFFF, carriage return, tab and line feed, and the characters the XML writer escapes; text with
+//! leading and trailing blanks; `Some("")` beside `None`; a kept attribute named twice; connects in any order; every kind of text part; a picture shared by several shapes, and equal bytes
+//! held by different `Arc`s; groups nested to [`diacraft_doc::MAX_SHAPE_DEPTH`]; themes holding only their part name and bytes (the rest of a theme is derived from the bytes at open, and is
 //! never stored); and text longer than an attribute may be.
 //!
 //! What it never makes is a state no reader or command makes and the derived `PartialEq` would still count as different from the model it stands
@@ -11,7 +10,7 @@
 
 use std::sync::Arc;
 
-use crate::package::{MasterSpec, PageSpec, Pkg, VsdxBuilder};
+use crate::build::package::{MasterSpec, PageSpec, Pkg, VsdxBuilder};
 use diacraft_doc::{
     Cell, CellExtra, ColorEntry, Connect, Connects, ContentTypeRow, CustomProp, DefFamily, Definition, DocProps, Document, Ext, FaceName,
     ForeignData, Format, FormulaSlot, Held, HeldGroup, HeldStyleValue, Kept, KeptStyle, Links, MAX_SHAPE_DEPTH, Master, Media, OdfDoc, OdfListLevel,
@@ -20,17 +19,6 @@ use diacraft_doc::{
     Value, VsdxHeld, VsdxRest,
 };
 use proptest::prelude::*;
-
-const HELD_GROUPS: [HeldGroup; 8] = [
-    HeldGroup::Fill,
-    HeldGroup::Line,
-    HeldGroup::LineEnds,
-    HeldGroup::Shadow,
-    HeldGroup::Text,
-    HeldGroup::Frame,
-    HeldGroup::Glue,
-    HeldGroup::Geometry,
-];
 
 const FAMILIES: [DefFamily; 6] =
     [DefFamily::Marker, DefFamily::Gradient, DefFamily::Opacity, DefFamily::Hatch, DefFamily::StrokeDash, DefFamily::FillImage];
@@ -82,6 +70,7 @@ const PICTURE_PART: &str = "/visio/media/image1.png"; // brand-ok: a part name t
 /// The built-in masters in one drawing of the catalogue's are at most these: one drawing of the whole catalogue passes the reader's cap on XML items held at once
 /// (2,000,000), a hostile-input limit that is not raised for it (docs/gaps.md, the writer that does not warn before a save over that cap).
 const MASTERS_A_DOCUMENT: usize = 200;
+
 /// How big a model the strategy makes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ModelSize {
@@ -474,13 +463,7 @@ fn leaf_shape(pool: Vec<Arc<[u8]>>) -> BoxedStrategy<Shape> {
 /// A shape that may hold members, to a few levels.
 fn any_shape(pool: Vec<Arc<[u8]>>) -> BoxedStrategy<Shape> {
     let leaf = leaf_shape(pool.clone());
-    leaf.prop_recursive(2, 10, 3, move |inner| {
-        (leaf_shape(pool.clone()), prop::collection::vec(inner.prop_map(Arc::new), 1..3)).prop_map(|(mut group, members)| {
-            group.children = ShapeList::from_vec(members);
-            group
-        })
-    })
-    .boxed()
+    leaf.prop_recursive(2, 10, 3, move |inner| super::group::group_of(leaf_shape(pool.clone()), inner)).boxed()
 }
 
 /// A chain of `depth` shapes, each the only member of the one before it, the innermost holding `innermost`.
@@ -846,6 +829,7 @@ fn group_word(g: HeldGroup) -> &'static str {
         HeldGroup::Frame => "frame",
         HeldGroup::Glue => "glue",
         HeldGroup::Geometry => "geometry",
+        HeldGroup::Link => "link",
     }
 }
 
@@ -874,13 +858,15 @@ fn held_values() -> BoxedStrategy<Vec<Held>> {
 }
 
 fn one_held() -> BoxedStrategy<Held> {
-    (prop::sample::select(HELD_GROUPS.to_vec()), prop_oneof![1 => Just(None), 3 => stamp().prop_map(Some)], raw_attrs(), passthrough())
-        .prop_map(|(group, stamp, attrs, kept)| Held { group, stamp, attrs, kept })
+    (prop::sample::select(HeldGroup::ALL.to_vec()), prop_oneof![1 => Just(None), 3 => stamp().prop_map(Some)], raw_attrs(), passthrough())
+        // A hyperlink has no stamp.
+        .prop_map(|(group, stamp, attrs, kept)| Held { group, stamp: stamp.filter(|_| group != HeldGroup::Link), attrs, kept })
         .boxed()
 }
 
 fn odf_shape() -> BoxedStrategy<OdfShape> {
-    (kept(), opt_text(), held_values(), raw_attrs()).prop_map(|(kept, style_name, held, units)| OdfShape { kept, style_name, held, units }).boxed()
+    let parts = (kept(), opt_text(), held_values(), raw_attrs(), any::<bool>());
+    parts.prop_map(|(kept, style_name, held, units, in_styles)| OdfShape { kept, style_name, held, units, in_styles }).boxed()
 }
 
 fn odf_row() -> BoxedStrategy<OdfRow> {
@@ -1189,7 +1175,7 @@ fn add_keyed(doc: &mut Document, picks: &[bool]) {
 // ---------------------------------------------------------------------------------------------------------------------- documents the repository makes
 
 /// A document with the derived data of its themes left out: a theme as the codec stores it, its part name and its bytes, since the colours, fonts and
-/// entries of a theme are derived from its bytes when a document is opened (1.5).
+/// entries of a theme are derived from its bytes when a document is opened.
 pub fn without_derived_theme_data(doc: &Document) -> Document {
     let mut out = doc.clone();
     out.themes = doc.themes.iter().map(|t| Arc::new(Theme { part: Arc::clone(&t.part), bytes: Arc::clone(&t.bytes), ..Theme::default() })).collect();
@@ -1199,18 +1185,24 @@ pub fn without_derived_theme_data(doc: &Document) -> Document {
 /// A drawing package with every kind of element the VSDX reader types: written by hand from the specs, and read by the real reader, so that the model it
 /// gives has what a reader makes and a generator does not (formulas parsed under the document's budget, a theme with its derived fields, the pictures the
 /// reader found, the attributes and nodes it keeps, the document's properties).
-#[allow(clippy::expect_used)]
+#[expect(clippy::expect_used, reason = "a fixture that cannot be built fails the test that asked for it")]
 fn rich_vsdx_document() -> Document {
     let bytes = rich_vsdx_original_pkg().build();
     let (doc, _) = diacraft_vsdx::read(&bytes, &diacraft_vsdx::Limits::default()).expect("the rich package reads");
     doc
 }
 
-/// The builder of the package [`rich_vsdx_document`] reads, **as it always was**: the picture typed by an `Override`, the page that uses masters with no relationship to them, the fields of
-/// its core part in an order of their own. A model writer gives it back but for the spelling the model holds no record of (`rich_vsdx_pkg` is the same package typed as the writer types it).
-pub fn rich_vsdx_original_pkg() -> VsdxBuilder {
+/// The shared builder of both rich packages: the styles, theme, masters and two pages, the first with `first_rels`, and the package beside them.
+fn rich_vsdx_builder(first_rels: &[(&str, &str, &str)], second: PageSpec, pkg: Pkg) -> VsdxBuilder {
     let styles = r##"<StyleSheet ID="1" Name="Normal" NameU="Normal" LineStyle="0" FillStyle="0" TextStyle="0" IsCustomName="1"><Cell N="LineWeight" V="0.01" F="THEMEVAL()"/><Section N="Character"><Row IX="0"><Cell N="Size" V="0.1666667" U="PT"/></Row></Section><Trigger N="RecalcColor"/><x:y xmlns:x="urn:q"/></StyleSheet><StyleSheet ID="2" NameU="B" LineStyle="1" FillStyle="x" TextStyle="007"><Cell N="A" V="1"/></StyleSheet>"##;
-    let theme = crate::theme::ThemeXml::default().xml();
+    let theme = crate::build::theme::ThemeXml::default().xml();
+    let mut first = PageSpec::new(1, "P")
+        .sheet(r#"<Cell N="PageWidth" V="8.5" U="IN"/><Section N="Layer"><Row IX="0"><Cell N="Name" V="Connector"/></Row></Section><Trigger N="RecalcColor"/>"#)
+        .shapes(RICH_SHAPES)
+        .connects(r#"<Connect FromSheet="1" FromCell="BeginX" FromPart="9" ToSheet="2" ToCell="PinX" ToPart="3" Extra="x"/><Connect FromSheet="007" ToSheet="2"/>"#);
+    for (id, ty, target) in first_rels {
+        first = first.rel(id, ty, target);
+    }
     VsdxBuilder::new()
         .colors(r##"<ColorEntry IX="24" RGB="#123456"/><ColorEntry IX="25" RGB="#654321"/>"##)
         .face_names(r#"<FaceName NameU="Arial" Panose="1"/><FaceName NameU="Noto Sans"/>"#)
@@ -1221,15 +1213,20 @@ pub fn rich_vsdx_original_pkg() -> VsdxBuilder {
         .theme(theme.as_bytes())
         .master(MasterSpec::new(1, "M").icon("QUJD").shapes(r#"<Shape ID="4" Type="Shape" Master="9" MasterShape="9"><Cell N="PinX" V="1" F="Width/2"/></Shape><Shape ID="5"/>"#))
         .master(MasterSpec::new(2, "N").shapes(r#"<Shape ID="4"/>"#))
-        .page(
-            PageSpec::new(1, "P")
-                .sheet(r#"<Cell N="PageWidth" V="8.5" U="IN"/><Section N="Layer"><Row IX="0"><Cell N="Name" V="Connector"/></Row></Section><Trigger N="RecalcColor"/>"#)
-                .shapes(RICH_SHAPES)
-                .connects(r#"<Connect FromSheet="1" FromCell="BeginX" FromPart="9" ToSheet="2" ToCell="PinX" ToPart="3" Extra="x"/><Connect FromSheet="007" ToSheet="2"/>"#)
-                .rel("rId1", &format!("{}image", crate::package::OD), "../media/image1.png"),
-        )
-        .page(PageSpec::new(2, "Q").without_part())
-        .with(Pkg::new().part(PICTURE_PART, "image/png", [1u8, 2, 3]))
+        .page(first)
+        .page(second)
+        .with(pkg)
+}
+
+/// The builder of the package [`rich_vsdx_document`] reads, **as it always was**: the picture typed by an `Override`, the page that uses masters with no relationship to them, the fields of
+/// its core part in an order of their own. A model writer gives it back but for the spelling the model holds no record of (`rich_vsdx_pkg` is the same package typed as the writer types it).
+pub fn rich_vsdx_original_pkg() -> VsdxBuilder {
+    let image = format!("{}image", crate::build::package::OD);
+    rich_vsdx_builder(
+        &[("rId1", image.as_str(), "../media/image1.png")],
+        PageSpec::new(2, "Q").without_part(),
+        Pkg::new().part(PICTURE_PART, "image/png", [1u8, 2, 3]),
+    )
 }
 
 /// The bytes of the drawing package [`rich_vsdx_document`] reads: every kind of element the VSDX reader types, for the tests that write it again.
@@ -1242,29 +1239,17 @@ pub fn rich_vsdx_bytes() -> Vec<u8> {
 /// uses a master has the relationship to it that every such page has; `partless_page` is whether its second page has no part, which only a stencil's
 /// pages are seen without. What a model writer cannot say of the original (which of the two typed a part) it can say of this one, so that a content check finds nothing.
 pub fn rich_vsdx_pkg(partless_page: bool) -> VsdxBuilder {
-    let styles = r##"<StyleSheet ID="1" Name="Normal" NameU="Normal" LineStyle="0" FillStyle="0" TextStyle="0" IsCustomName="1"><Cell N="LineWeight" V="0.01" F="THEMEVAL()"/><Section N="Character"><Row IX="0"><Cell N="Size" V="0.1666667" U="PT"/></Row></Section><Trigger N="RecalcColor"/><x:y xmlns:x="urn:q"/></StyleSheet><StyleSheet ID="2" NameU="B" LineStyle="1" FillStyle="x" TextStyle="007"><Cell N="A" V="1"/></StyleSheet>"##;
-    let theme = crate::theme::ThemeXml::default().xml();
-    VsdxBuilder::new()
-        .colors(r##"<ColorEntry IX="24" RGB="#123456"/><ColorEntry IX="25" RGB="#654321"/>"##)
-        .face_names(r#"<FaceName NameU="Arial" Panose="1"/><FaceName NameU="Noto Sans"/>"#)
-        .more_styles(styles)
-        .document_sheet(r#"<Cell N="DocLangID" V="1033"/><Section N="Reviewer"><Row IX="0"><Cell N="Name" V="x"/></Row></Section>"#)
-        .document_extra(r#"<DocumentSettings TopPage="0"/><EventList/>"#)
-        .core(r#"<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/"><dc:title>A title &amp; more</dc:title><dc:creator>A person</dc:creator><dc:subject>S</dc:subject><dc:language>en-US</dc:language><dcterms:created>2031-03-07T20:05:09Z</dcterms:created></cp:coreProperties>"#)
-        .theme(theme.as_bytes())
-        .master(MasterSpec::new(1, "M").icon("QUJD").shapes(r#"<Shape ID="4" Type="Shape" Master="9" MasterShape="9"><Cell N="PinX" V="1" F="Width/2"/></Shape><Shape ID="5"/>"#))
-        .master(MasterSpec::new(2, "N").shapes(r#"<Shape ID="4"/>"#))
-        .page(
-            PageSpec::new(1, "P")
-                .sheet(r#"<Cell N="PageWidth" V="8.5" U="IN"/><Section N="Layer"><Row IX="0"><Cell N="Name" V="Connector"/></Row></Section><Trigger N="RecalcColor"/>"#)
-                .shapes(RICH_SHAPES)
-                .connects(r#"<Connect FromSheet="1" FromCell="BeginX" FromPart="9" ToSheet="2" ToCell="PinX" ToPart="3" Extra="x"/><Connect FromSheet="007" ToSheet="2"/>"#)
-                .rel("rId1", &format!("{}image", crate::package::OD), "../media/image1.png")
-                .rel("rId2", &format!("{}master", crate::package::VIS), "../masters/master1.xml")
-                .rel("rId3", &format!("{}master", crate::package::VIS), "../masters/master2.xml"),
-        )
-        .page(if partless_page { PageSpec::new(2, "Q").without_part() } else { PageSpec::new(2, "Q") })
-        .with(Pkg::new().part_without_override(PICTURE_PART, [1u8, 2, 3]).default_type("png", "image/png"))
+    let image = format!("{}image", crate::build::package::OD);
+    let master = format!("{}master", crate::build::package::VIS);
+    rich_vsdx_builder(
+        &[
+            ("rId1", image.as_str(), "../media/image1.png"),
+            ("rId2", master.as_str(), "../masters/master1.xml"),
+            ("rId3", master.as_str(), "../masters/master2.xml"),
+        ],
+        if partless_page { PageSpec::new(2, "Q").without_part() } else { PageSpec::new(2, "Q") },
+        Pkg::new().part_without_override(PICTURE_PART, [1u8, 2, 3]).default_type("png", "image/png"),
+    )
 }
 
 /// Documents that the repository's own code makes, which no generator would make: the blank drawing, every built-in master in drawings of 200 at the most, each template as
@@ -1277,7 +1262,6 @@ pub fn fixture_documents() -> Vec<(String, Document)> {
     out.extend(after_the_blank_drawing);
     out
 }
-
 
 /// The drawings of [`fixture_documents`] that hold the built-in masters, every `of`th of them from number `group` on (counted from 0): the calls for the groups `0..of` take
 /// each drawing once, so tests split the work.
@@ -1305,15 +1289,15 @@ pub fn fixture_documents_without_masters() -> Vec<(String, Document)> {
     }
     out.push(("the rich VSDX package".to_owned(), rich_vsdx_document()));
     let mut session = crate::fixtures::blank_session();
+    let page = session.document().and_then(Document::first_foreground_page).map_or(0, |p| p.id);
     for (command, params) in [
-        ("shape.drop", serde_json::json!({"master": "rectangle"})),
-        ("shape.drop", serde_json::json!({"master": "ellipse"})),
-        ("shape.set_text", serde_json::json!({"text": "A \u{1} text & more\r\n"})),
-        ("shape.format", serde_json::json!({"weight": 1.23})),
-        ("shape.move", serde_json::json!({"dx": 0.125, "dy": 0.125})),
+        ("shape.drop", serde_json::json!({"master": "rectangle", "page": page, "x": 3.0, "y": 6.0})),
+        ("shape.drop", serde_json::json!({"master": "ellipse", "page": page, "x": 6.0, "y": 6.0})),
+        ("shape.set_text", serde_json::json!({"id": 1, "text": "A  text & more\n"})),
+        ("shape.format", serde_json::json!({"ids": [1], "weight": 1.23})),
+        ("shape.move", serde_json::json!({"ids": [2], "dx": 0.125, "dy": 0.125})),
     ] {
-        // A command that does not apply leaves the drawing as it was: the fixture is what the others made.
-        let _ = session.execute(command, &params);
+        session.execute(command, &params).expect("every command of the session's drawing applies");
     }
     if let Some(doc) = session.document() {
         out.push(("a session's drawing".to_owned(), doc.clone()));

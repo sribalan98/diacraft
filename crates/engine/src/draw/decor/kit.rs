@@ -5,6 +5,9 @@ use std::f64::consts::{FRAC_1_SQRT_2, FRAC_PI_2};
 
 use super::shape::{Co, Fill, Frame, Ink, Len, Line, Path, Piece, Seg, at, past};
 
+/// Nothing.
+pub(super) const ZERO: Len = Len::new(0.0, 0.0, 0.0);
+
 /// A share of the page's width.
 pub(super) const fn wide(share: f64) -> Len {
     Len::new(share, 0.0, 0.0)
@@ -19,9 +22,6 @@ pub(super) const fn high(share: f64) -> Len {
 pub(super) const fn units(n: f64) -> Len {
     Len::new(0.0, 0.0, n)
 }
-
-/// Nothing.
-pub(super) const ZERO: Len = Len::new(0.0, 0.0, 0.0);
 
 /// A box from its left and top edges (from the top left of the page) and its size.
 pub(super) const fn boxed(left: Len, top: Len, width: Len, height: Len) -> Frame {
@@ -156,6 +156,7 @@ pub(super) fn capsule(r: f64) -> Path {
 
 /// The cubic curves that follow a circle round the centre (`cx`, `cy`) with the radius (`rx`, `ry`) in shares of a box, from the angle `from` to the angle `to` (radians, clockwise on
 /// the page, 0 to the right). One curve covers at most a quarter turn.
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "steps is a whole count from 1 to 8")]
 pub(super) fn arc_curves(centre: (f64, f64), radius: (f64, f64), from: f64, to: f64) -> Vec<Seg> {
     let sweep = to - from;
     let steps = (sweep.abs() / FRAC_PI_2).ceil().max(1.0);

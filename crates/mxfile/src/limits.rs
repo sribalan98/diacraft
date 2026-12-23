@@ -1,16 +1,16 @@
-//! Every cap the reader applies, as a named constant with the rule that sets it, and the [`Limits`] that carry them (design §7 of the draw.io import's design).
+//! Every cap the reader applies, as a named constant with the rule that sets it, and the [`Limits`] that carry them ( a cap that no spec row sets says so).
 //!
-//! The numbers are the specification's, and measures them on crafted files and may lower them, and only it. Each cap refuses in words with its class or
+//! The numbers are the specification's where a row sets them, measured on crafted files and lowered when one calls for it, and only then. Each cap refuses in words with its class or
 //! warns with a count: nothing is cut silently. A limit is checked **before** the thing it bounds is allocated or walked, and what a file claims about itself is never
 //! trusted. Every constant is also a field of [`Limits`], so that a test can hold a cap exactly (a cap and one byte more) with a small one instead of a hundred megabytes.
-//! Those no task before the one that reads the thing has a use for are listed here too, so that the table of the design is in one place.
+//! A cap that only one stage of the reader uses is listed here too, so that the caps are in one table.
 
 use diacraft_doc::{MAX_PAGES, MAX_ROWS_PER_SECTION, MAX_SHAPE_DEPTH, MAX_SHAPES_PER_PAGE};
 
 /// A file read: 256 MiB. A file of more is refused as `drawio_too_large`, before a byte of it is looked at.
 pub const MAX_FILE_BYTES: u64 = 256 << 20;
 
-/// The prolog the sniff looks at before the name of the root: a byte order mark, an XML declaration, comments and white space, 64 KiB (design §1.9). A file whose root
+/// The prolog the sniff looks at before the name of the root: a byte order mark, an XML declaration, comments and white space, 64 KiB. A file whose root
 /// comes later is not claimed. A constant and no field of [`Limits`]: the sniff takes no limits.
 pub const MAX_PROLOG_BYTES: usize = 64 * 1024;
 
@@ -92,16 +92,16 @@ pub const MAX_STENCIL_BYTES: usize = 4 << 20;
 /// The elements of an inline stencil: 100,000 (S-R16).
 pub const MAX_STENCIL_ELEMENTS: usize = 100_000;
 
-/// A picture, decoded: 32 MiB (design §7). Past it, a placeholder, with `drawio_picture_too_large`.
+/// A picture, decoded: 32 MiB, a cap of the reader's own that no spec row sets. Past it, a placeholder, with `drawio_picture_too_large`.
 pub const MAX_PICTURE_BYTES: usize = 32 << 20;
 
-/// All the pictures of a file, decoded: 256 MiB (design §7).
+/// All the pictures of a file, decoded: 256 MiB, a cap of the reader's own that no spec row sets.
 pub const MAX_MEDIA_BYTES: u64 = 256 << 20;
 
-/// The placeholders replaced in one label: 1,000 (design §7). The rest are left as written, with `drawio_placeholder_frozen`.
+/// The placeholders replaced in one label: 1,000, a cap of the reader's own that no spec row sets. The rest are left as written, with `drawio_placeholder_frozen`.
 pub const MAX_PLACEHOLDERS: usize = 1_000;
 
-/// The labels of a page that follow their connector by formula: 2,000 (design §1.6). Past it a label is a loose text shape, with `drawio_label_not_tied`.
+/// The labels of a page that follow their connector by formula: 2,000. Past it a label is a loose text shape, with `drawio_label_not_tied`.
 pub const MAX_TIED_LABELS: usize = 2_000;
 
 /// The named cases a warning keeps: 200. The count goes on past it.
@@ -113,15 +113,15 @@ pub const MAX_PNG_CHUNKS: usize = 10_000;
 /// The `content` of an SVG: 64 MiB. Past it, `drawio_too_large`.
 pub const MAX_SVG_CONTENT: usize = 64 << 20;
 
-/// The steps of work a read may do, to start: a billion (design §7). Past it, `drawio_too_complex`. Every loop of the reader charges the units it walks before it runs
-/// (`ReadWork`), and the sum of them is held to this. **Sets the number** from the measures on crafted files: with the units as they are counted (a byte
+/// The steps of work a read may do, to start: a billion, a cap of the reader's own that the table has no row for. Past it, `drawio_too_complex`. Every loop of the reader charges the units it walks before it runs
+/// (`ReadWork`), and the sum of them is held to this. **The number is set** from the measures on crafted files: with the units as they are counted (a byte
 /// walked by a pass is one step), a file at the cap of its decoded text costs about 4 steps a byte, a little over a billion, so that the default refuses a file a few
 /// pages short of the cap of its text. The writer of files holds a file to it too: it reads every file back before it gives it (`write_file`, W-R12).
 pub const MAX_READ_WORK: u64 = 1_000_000_000;
 
-/// The memory the model a read builds may hold, counted as the model's own types are sized: 1 GiB. **A choice of ours that the design's table leaves to the engine's
-/// reservation** (`load_for_read`): the engine passes a smaller number when the process has less room, and the reader refuses, in words, the shape that would pass it, so that a page
-/// of a million cells is never built whole and never aborts. A real page of 818 cells holds about 8 MB. Measures it with the peak of a child under `ulimit -v 3000000`.
+/// The memory the model a read builds may hold, counted as the model's own types are sized: 1 GiB. **The cap, which the engine's reservation can
+/// lower** (`load_for_read`): the engine passes a smaller number when the process has less room, and the reader refuses, in words, the shape that would pass it, so that a page
+/// of a million cells is never built whole and never aborts. A real page of 818 cells holds about 8 MB. The number is measured with the peak of a child under `ulimit -v 3000000`.
 /// The writer of files holds a file to it too (`write_file`, W-R12).
 pub const MAX_MODEL_BYTES: u64 = 1 << 30;
 
@@ -197,6 +197,9 @@ impl Limits {
     /// The limits of the XML trees the reader builds: the depth, the items of a page and the size of an attribute, as the container's parser takes them.
     pub fn xml(&self) -> diacraft_container::XmlLimits {
         diacraft_container::XmlLimits { max_depth: self.max_xml_depth, max_nodes: self.max_page_items, max_attr_bytes: self.max_attr_bytes }
+    }
+}
+
 impl Default for Limits {
     fn default() -> Self {
         Limits {
@@ -232,8 +235,5 @@ impl Default for Limits {
             max_json_depth: MAX_JSON_DEPTH,
             max_vars: MAX_VARS,
         }
-    }
-}
-
     }
 }

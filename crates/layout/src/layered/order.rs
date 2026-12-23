@@ -1,3 +1,13 @@
+//! The order of the points in each layer.
+
+use super::{Layers, Skeleton};
+
+/// The order of the points in each layer.
+pub(super) struct Order {
+    /// Every point, layer by layer, each layer in its order.
+    pub(super) lay: Vec<u32>,
+    /// Where each layer starts in `lay`.
+    pub(super) start: Vec<usize>,
     /// The place of each point in its layer.
     pos: Vec<u32>,
     scratch: Vec<(f64, u32, u32)>,
@@ -6,6 +16,8 @@
 
 impl Order {
     /// The layers in the order their points are across now.
+    #[expect(clippy::cast_possible_truncation, reason = "a flowchart has at most MAX_NODES shapes and MAX_DUMMIES stand-ins")]
+    pub(super) fn new(sk: &Skeleton) -> Order {
         let nv = sk.layer.len();
         let mut lay: Vec<u32> = (0..nv as u32).collect();
         lay.sort_by(|&a, &b| sk.layer[a as usize].cmp(&sk.layer[b as usize]).then(sk.c0[a as usize].total_cmp(&sk.c0[b as usize])).then(a.cmp(&b)));
@@ -22,6 +34,7 @@ impl Order {
     }
 
     /// The place of each point in its layer, from the lists.
+    #[expect(clippy::cast_possible_truncation, reason = "a flowchart has at most MAX_NODES shapes and MAX_DUMMIES stand-ins")]
     fn number(&mut self) {
         for w in self.start.windows(2) {
             for (slot, &v) in self.lay[w[0]..w[1]].iter().enumerate() {
@@ -31,6 +44,7 @@ impl Order {
     }
 
     /// The sweeps: each down the layers and up them, the order kept for the fewest crossings. It stops after two sweeps that gain nothing, or at none.
+    pub(super) fn sweep(&mut self, sk: &Skeleton, rounds: usize) {
         let mut tree = Vec::new();
         let mut best = self.crossings(sk, &mut tree);
         let mut best_lay = self.lay.clone();
@@ -58,6 +72,7 @@ impl Order {
     }
 
     /// Layer `l` put in the order of the mean places of its points' neighbours in the layer above (`above`) or below. A point with no such neighbour keeps its place.
+    #[expect(clippy::cast_possible_truncation, reason = "a flowchart has at most MAX_NODES shapes and MAX_DUMMIES stand-ins")]
     fn arrange(&mut self, sk: &Skeleton, l: usize, above: bool) {
         let (a, b) = (self.start[l], self.start[l + 1]);
         self.scratch.clear();
@@ -80,14 +95,9 @@ impl Order {
         self.scratch.sort_by(|x, y| x.0.total_cmp(&y.0).then(x.1.cmp(&y.1)));
         let mut moving = self.scratch.iter();
         for (slot, taken) in self.slots.iter_mut().enumerate() {
-            if *taken == u32::MAX
-                && let Some(m) = moving.next()
-            {
-                *taken = m.2;
-            }
-            if let Some(&v) = self.lay.get(a + slot).filter(|_| *taken == u32::MAX) {
-                // Cannot happen (as many points move as have a slot to move to); the point keeps the place it had.
-                *taken = v;
+            if *taken == u32::MAX {
+                // As many points move as have a slot left, so the old place is only a fallback.
+                *taken = moving.next().map_or(self.lay[a + slot], |m| m.2);
             }
             self.lay[a + slot] = *taken;
             self.pos[*taken as usize] = slot as u32;
@@ -95,6 +105,7 @@ impl Order {
     }
 
     /// The shapes of every layer in their order, the stand-ins left out.
+    pub(super) fn shapes(&self, real: usize) -> Layers {
         let mut shapes = Layers { lay: Vec::with_capacity(real), start: vec![0] };
         for w in self.start.windows(2) {
             shapes.lay.extend(self.lay[w[0]..w[1]].iter().copied().filter(|&v| (v as usize) < real));
@@ -147,4 +158,3 @@ fn add(tree: &mut [u32], mut i: usize) {
         i += i & i.wrapping_neg();
     }
 }
-

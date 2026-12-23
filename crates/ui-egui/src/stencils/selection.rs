@@ -4,6 +4,10 @@
 //! A master is named by its key (`MasterInfo::key`). The selection keeps the order the masters were chosen in, which is the order Ctrl+Enter
 //! inserts them.
 
+mod grid;
+
+pub use grid::{Grid, Move};
+
 /// The masters selected, in the order chosen, and the one the keyboard is on.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Selection {
@@ -62,23 +66,8 @@ impl Selection {
     pub fn clear(&mut self) {
         self.keys.clear();
     }
-
-    /// Keeps the selected masters that are among `listed`.
-    pub fn retain_listed(&mut self, listed: &std::collections::HashSet<String>) {
-        self.keys.retain(|k| listed.contains(k));
-    }
-}
-
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used)]
-
-    use super::*;
-    fn grid() -> Grid {
-        assert_eq!(
-            (go("g", Move::Down), go("j", Move::Down), go("a", Move::Up), go("k", Move::Down)),
-            ("j".into(), "l".into(), "a".into(), "k".into())
-        );
-}
+#[path = "../../../../unit-tests/crates/ui-egui/src/stencils/selection/tests.rs"]
+mod tests;

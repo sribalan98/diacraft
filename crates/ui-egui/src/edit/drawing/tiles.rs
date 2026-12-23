@@ -1,30 +1,13 @@
-//! The tiles of the Shapes window: dragged onto the page they drop a shape; the masters selected are inserted by Ctrl+Enter at the middle of what is in
-//! view. A click selects and places nothing (`shapes_window.rs`, and -35).
+//! The tiles of the Shapes window: dragged onto the page they drop a shape; the masters selected are inserted by Ctrl+Enter at the middle of
+//! what is in view. A click selects and places nothing (`shapes_window.rs`, and -35).
 //!
-//! A tile is enabled when it stands for a master that `stencil.list` gives and a drawing is open. The master is dropped by its id, whatever stencil it is in. The drop is `shape.drop`, one undo step; the new shape
-//! is selected. **It is sent with `snap`**: the engine snaps the new shape's box by the document's Snap and Glue settings and holds it to
-//! a guide it is pulled to, and the ghost that follows the pointer is shown where the engine's snap puts its box (`snapping.rs`), worked out once for
-//! each place of the pointer ([`TileLanding`]), with the master's own connection points pulled with it as `shape.drop` pulls the new shape's. Alt held
-//! drops it where it is.
-//!
-//! **The ghost is the shape's outline, dashed, at the size the drop makes**, except a page-sized master's, below.
-//!
-//! **A Member or a Separator over a classifier shows where it would join** (`list_place.rs`): the engine is asked with the ghost's middle and the categories the drop
-//! preview names, once for each place of the pointer, and the insertion bar is drawn over the shapes. The release sends the same `shape.drop` as always. Over an AutoConnect arrow
-//! the release places the shape beside the arrow's shape, so no bar shows there.
-//!
-//! **A title block's frame is as large as the page**: the drop stands it on the page's middle whatever the place. While it is held its ghost is a square of
-//! [`PAGE_SIZED_GHOST`] inches on paper, centred on the pointer and not snapped, with the master's own figure at that size inside it: the master dropped on a copy of
-//! the drawing whose page is that square, so that the margins the master holds stand in from the square. **No AutoConnect arrow takes it**: let go on one, it is
-//! dropped as on the page and joined to nothing.
-//!
-//! **The ghost is the shape the drop makes** (U49). A master is not dropped at the size it is listed at: beyond the range of eight of the page's drawing scale it keeps its size
-//! on paper, and a group whose height follows its text has the height of its text. So the engine drops the master on a copy of the document
-//! (`snap::drop_preview`) and the window keeps what that made ([`TileShape`]): the box's size on paper, which the ghost is drawn at and the snap's box has, and the places the
-//! master brings, moved with the pointer. It is worked out **once for a drag**, and again only when the drawing changes (its revision, which a change of the page's scale is) or, in the
-//! browser, a stencil's file comes (the master dropped before it could not be), never for a frame.
-//!
-//! **A drop of a stencil whose file has not come waits** (`stencil_host.rs`), and is followed when it is made as one that did not wait ([`DiacraftApp::finish_drop`]).
+//! A tile is enabled when its master is one `stencil.list` gives and a drawing is open. The drop is `shape.drop` by the master's id, one undo
+//! step, and the new shape is selected; it is sent with `snap`, and the ghost stands where the engine's snap puts the box (`snapping.rs`),
+//! unless Alt is held. **The ghost is the shape the drop makes**, its outline dashed: a master is not always
+//! dropped at the size it is listed at, so the engine drops it on a copy of the document once for a drag (`TileShape`). A page-sized master's
+//! ghost is a small square instead, and no AutoConnect arrow takes it. A Member or a
+//! Separator over a classifier shows where it would join (`list_place.rs`). A drop of a stencil whose file has not come waits
+//! (`stencil_host.rs`), and is made when it comes ([`DiacraftApp::finish_drop`]).
 
 use std::sync::Arc;
 
@@ -35,14 +18,14 @@ use diacraft_engine::snap::{DropMaster, DropPreview, Extras, Rect as SnapRect, d
 use egui::{CursorIcon, Id, LayerId, Order, Pos2, Rect, Response, Shape, Stroke, Ui, pos2, vec2};
 use serde_json::{Value, json};
 
-use super::geom::{self, P};
 use super::list_place::paint_places;
-use super::snapping::{Mark, sent, view_of};
-use super::{HIT_REACH, inch};
 use crate::app::DiacraftApp;
-use crate::stencil_host::PersonDrop;
+use crate::edit::drags::snapping::{Mark, sent, view_of};
+use crate::edit::geom::{self, P};
+use crate::edit::{HIT_REACH, inch};
+use crate::host::stencil_host::PersonDrop;
 use crate::stencils::{Figure, MasterInfo};
-use crate::theme::Tokens;
+use crate::window::theme::Tokens;
 
 /// How many steps down and to the right an insert looks for a free place before it settles for the middle.
 const FREE_PLACE_TRIES: u32 = 24;
@@ -56,7 +39,7 @@ const GAP: f32 = 3.0;
 
 /// A tile being dragged from the Shapes window.
 #[derive(Clone)]
-pub struct TileDrag {
+pub(crate) struct TileDrag {
     pub master: MasterInfo,
 }
 
@@ -71,7 +54,7 @@ struct DropView {
 /// What dropping the master of the tile being dragged would make, on one page: the box's size on paper (the engine's drop on a copy of the document: `preview`, or, when the drop
 /// cannot be made there, the size the range of eight gives the master) and the preview, which gives the places the master brings.
 #[derive(Clone)]
-pub struct TileShape {
+pub(crate) struct TileShape {
     preview: Option<Arc<DropPreview>>,
     /// The drop gives the shape the page's size and no snap pulls it, so none pulls the ghost, which is a small square instead.
     page_sized: bool,
@@ -82,9 +65,9 @@ pub struct TileShape {
     height: f64,
 }
 
-/// A [`TileShape`] and what it was made for: the master, the page, the drawing's generation and revision, and the stencil files that had come. A frame with all of them as they
+/// A `TileShape` and what it was made for: the master, the page, the drawing's generation and revision, and the stencil files that had come. A frame with all of them as they
 /// were makes no drop.
-pub struct TileShapeKept {
+pub(crate) struct TileShapeKept {
     key: TileSource,
     shape: TileShape,
 }
@@ -100,7 +83,7 @@ struct LandingKey {
 }
 
 /// The last page landing shown for the dragged tile.
-pub struct TileLanding {
+pub(crate) struct TileLanding {
     key: LandingKey,
     landing: DropLanding,
     /// Whether the landing is the engine's snap, and not the drop as the pointer made it (Alt held, or the page not ready yet): **the release is sent with `snap` only when
@@ -120,13 +103,12 @@ type TileSource = (String, u32, u64, u64, u64);
 
 impl TileLanding {
     /// The place whose insertion bar shows.
-    pub(super) fn place(&self) -> Option<ListPlace> {
+    pub(in crate::edit) fn place(&self) -> Option<ListPlace> {
         self.place.filter(|_| !self.on_arrow)
     }
 }
 
 impl DiacraftApp {
-
     /// The pointer's work on one tile: the drag begins, a ghost of the shape follows the pointer, and the release over the page drops it.
     pub(crate) fn tile_input(&mut self, ui: &Ui, response: &Response, master: &MasterInfo) {
         let ctx = ui.ctx().clone();
@@ -180,7 +162,7 @@ impl DiacraftApp {
     }
 
     /// The page on view and the point of it under the pointer, if the pointer is over the drawing area.
-    pub(crate) fn canvas_page_point(&mut self, ctx: &egui::Context) -> Option<(super::Cx, P)> {
+    pub(crate) fn canvas_page_point(&mut self, ctx: &egui::Context) -> Option<(crate::edit::Cx, P)> {
         let page = self.current_page()?;
         let cx = self.cx_of(page)?;
         let pointer = ctx.input(|i| i.pointer.latest_pos())?;
@@ -189,7 +171,7 @@ impl DiacraftApp {
 
     /// The front-most shape of the page of `cx` at the page point `p`, as a click on the drawing meets it and with the reach of a click: what a row dragged out of the
     /// External Data window is let go on (`external_data/drag.rs`).
-    pub(crate) fn shape_under(&mut self, cx: &super::Cx, p: P) -> Option<u32> {
+    pub(crate) fn shape_under(&mut self, cx: &crate::edit::Cx, p: P) -> Option<u32> {
         self.ensure_scene(cx.page);
         self.ui.edit.scene.as_ref().and_then(|scene| scene.hit(p, cx.reach(HIT_REACH))).map(|item| item.id)
     }
@@ -203,7 +185,7 @@ impl DiacraftApp {
         (master.key(), page, self.ui.generation, self.session.revision(), self.ui.stencil_files.arrivals)
     }
 
-    fn drop_view(&self, cx: &super::Cx) -> DropView {
+    fn drop_view(&self, cx: &crate::edit::Cx) -> DropView {
         DropView { zoom: cx.view.scale(), scaling: self.scaling(), bounds: view_of(cx) }
     }
 
@@ -234,7 +216,7 @@ impl DiacraftApp {
 
     /// Asks the engine something of `master` as `shape.drop` takes it, with the drawing: the built-in master, or the master of the stencil file the session has open. `None` with no drawing, and
     /// for a master that is not there.
-    pub(super) fn ask_of_master<T>(&self, master: &MasterInfo, ask: impl FnOnce(&Document, DropMaster<'_>) -> Option<T>) -> Option<T> {
+    pub(in crate::edit) fn ask_of_master<T>(&self, master: &MasterInfo, ask: impl FnOnce(&Document, DropMaster<'_>) -> Option<T>) -> Option<T> {
         let doc = self.session.document()?;
         match &master.stencil {
             None => ask(doc, DropMaster::Stock(diacraft_engine::stencil::find_master(&master.id)?)),
@@ -254,7 +236,7 @@ impl DiacraftApp {
     /// Where a master dropped centred at `at` lands: its box (`shape`'s size, which is the size of the shape the drop makes) snapped by the engine's snap on the kept page, as `shape.drop`
     /// snaps it, with the master's own connection points pulled with it (the places the new shape will have, which the command reads off the shape it makes: `shape`'s preview, moved
     /// to `at`). Alt held leaves it where it is. Worked out again only when the pointer, Alt, the zoom, the view or the drawing changed.
-    fn drop_landing(&mut self, ctx: &egui::Context, cx: &super::Cx, master: &MasterInfo, at: P, shape: Option<&TileShape>) -> DropLanding {
+    fn drop_landing(&mut self, ctx: &egui::Context, cx: &crate::edit::Cx, master: &MasterInfo, at: P, shape: Option<&TileShape>) -> DropLanding {
         let at = (sent(at.0), sent(at.1));
         let alt = ctx.input(|i| i.modifiers.alt);
         let page = cx.page;
@@ -296,7 +278,7 @@ impl DiacraftApp {
 
     /// A master a finger puts on `page` at `centre` (paper inches), as one drop: snapped by the document's settings in the view `cx` when `cx` is given,
     /// and where `centre` is when it is not. → whether a shape was made.
-    pub(crate) fn drop_by_finger(&mut self, page: u32, master: &MasterInfo, centre: P, cx: Option<&super::Cx>) -> bool {
+    pub(crate) fn drop_by_finger(&mut self, page: u32, master: &MasterInfo, centre: P, cx: Option<&crate::edit::Cx>) -> bool {
         let snap = cx.map(|cx| self.drop_view(cx));
         // A finger that lets go over a group that takes drops is the pointer of that rule; a master put at the middle of the page by a tap has no finger over anything.
         let pointer = cx.map(|_| centre);
@@ -316,7 +298,7 @@ impl DiacraftApp {
     }
 
     /// Runs `id`, a drop a person made: if it waits for a stencil's file, it is followed as a person's drop when it is made.
-    pub(super) fn run_drop(&mut self, id: &str, params: &Value, drop: PersonDrop) -> Option<Value> {
+    pub(in crate::edit) fn run_drop(&mut self, id: &str, params: &Value, drop: PersonDrop) -> Option<Value> {
         self.ui.stencil_files.person_drop = Some(drop);
         let answer = self.run_edit(id, params);
         self.ui.stencil_files.person_drop = None;
@@ -335,7 +317,7 @@ impl DiacraftApp {
         let Some(id) = new_shape(answer) else { return false };
         self.keep_preview(page, &[id]);
         self.select(&[id]);
-        // The dialog the master declares, or the values it asks for on drop (`drop_dialogs.rs`).
+        // The dialog the master declares, or the values it asks for on drop (`dialogs::drop::OWN`).
         self.after_user_drop(page, &[id]);
         true
     }
@@ -395,7 +377,7 @@ impl DiacraftApp {
     /// `count` places on the page: the first free one from the middle of what is in view, stepping a grid pitch down and to the right, then the next
     /// free one after it, and so on. A place is taken by a shape whose middle, or by a place already chosen, lies within [`TAKEN`]. Once the steps
     /// run off the page the rest go to the middle. The walk looks at no more than [`FREE_PLACE_TRIES`] places more than it needs.
-    fn free_places(&mut self, page: u32, cx: &super::Cx, count: usize) -> Vec<P> {
+    fn free_places(&mut self, page: u32, cx: &crate::edit::Cx, count: usize) -> Vec<P> {
         self.ensure_scene(page);
         let (w, h) = cx.settings.size;
         let middle = cx.page_at(cx.area.center());
@@ -450,7 +432,7 @@ impl DiacraftApp {
         };
         let colour = if over.is_some() { t.edit_line } else { t.text_disabled };
         let pen = Stroke::new(1.0, colour);
-        let dashed = |path: &[Pos2]| painter.extend(Shape::dashed_line(path, pen, DASH, GAP));
+        let dashed = |path: &[Pos2]| painter.extend(crate::edit::overlay::paint::clipped_dashes(painter.clip_rect(), path, pen, DASH, GAP));
         if master.directed_preview() {
             dashed(&[rect.left_center(), rect.right_center()]);
         } else if let Some(figure) = outline {
@@ -486,7 +468,7 @@ impl DiacraftApp {
         }
         if let Some((cx, _, marks)) = &over {
             let painter = painter.with_clip_rect(cx.area);
-            super::paint::paint_marks(&painter, &t, cx, marks);
+            crate::edit::overlay::paint::paint_marks(&painter, &t, cx, marks);
             // The insertion bar of a classifier, over the ghost and the shapes.
             let place: Option<ListPlace> = self.ui.edit.tile_landing.as_ref().and_then(TileLanding::place);
             paint_places(&painter, &t, cx, place.as_slice());
@@ -502,6 +484,7 @@ impl DiacraftApp {
         self.ui.views.get(&page).map(crate::canvas::view::View::scale)
     }
 }
+
 /// The shape a `shape.drop` answered with.
 fn new_shape(answer: &Value) -> Option<u32> {
     answer.get("id").and_then(Value::as_u64).and_then(|id| u32::try_from(id).ok())
@@ -527,3 +510,6 @@ fn placed_in(figure: &Figure, rect: Rect) -> impl Fn(&P) -> Pos2 + use<> {
     }
 }
 
+#[cfg(any(test, feature = "test-support"))]
+#[path = "../../../../../unit-tests/crates/ui-egui/src/edit/drawing/tiles/seams.rs"]
+mod seams;

@@ -5,10 +5,11 @@ use egui::{Context, Id, Key, Modifiers, Rect, RichText, TextEdit, Ui};
 use serde_json::{Map, Value, json};
 
 use crate::app::DiacraftApp;
-use crate::theme::{self, Tokens, size};
+use crate::window::theme::{self, Tokens, size};
 
 const KEYS: [[&str; 3]; 2] = [["header_left", "header_center", "header_right"], ["footer_left", "footer_center", "footer_right"]];
 const POSITIONS: [&str; 3] = ["Left", "Center", "Right"];
+
 const FIELDS: [(&str, &str); 7] =
     [("Page number", "&p"), ("Total sheets", "&P"), ("Page name", "&n"), ("File name", "&f&e"), ("Date", "&d"), ("Long date", "&D"), ("Time", "&t")];
 
@@ -101,7 +102,7 @@ impl DiacraftApp {
             ui.add_space(6.0);
             buttons(ui, &mut asked, &mut seen);
         });
-        crate::ask::keep_centred(ctx, modal.response.rect);
+        crate::dialogs::ask::keep_centred(ctx, modal.response.rect);
         for (name, rect, enabled) in seen {
             self.note(name, rect, enabled);
         }
@@ -110,7 +111,7 @@ impl DiacraftApp {
         if own_keys && ctx.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Escape)) {
             asked.cancel = true;
         }
-        if own_keys && !typing && ctx.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Enter)) {
+        if own_keys && !typing && crate::window::widgets::take_default_enter(ctx) {
             asked.ok = true;
         }
         if asked.cancel {
@@ -175,7 +176,7 @@ fn font_rows(ui: &mut Ui, draft: &mut PrintHeaderFooter, seen: &mut Seen) {
 /// Help, OK and Cancel.
 fn buttons(ui: &mut Ui, asked: &mut Asked, seen: &mut Seen) {
     ui.horizontal(|ui| {
-        crate::widgets::dialog_help(ui, "print_header_footer", None);
+        crate::window::widgets::dialog_help(ui, "print_header_footer", None);
         let accept = ui.button("OK");
         let close = ui.button("Cancel");
         seen.push(("print.headerFooter.ok".to_owned(), accept.rect, true));

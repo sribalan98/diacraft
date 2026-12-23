@@ -6,9 +6,14 @@ license.workspace = true
 rust-version.workspace = true
 description = "DiaCraft connector router: right-angle routes round boxes and other routes, found by A* over the Hanan grid within a work budget"
 publish = false
+autotests = false
 
 [lints]
 workspace = true
+
+[features]
+# The skipped legs of the wire buckets, for the tests that read them. Never part of a program.
+test-support = []
 
 # The Kani harness of the table of forced bends puts a numbered table in the place of the one the search builds (search/kani_k9.rs).
 [package.metadata.kani.flags]
@@ -18,4 +23,10 @@ unstable = ["stubbing"]
 [dependencies]
 
 [dev-dependencies]
+# This crate's own tests read through `test-support`, so they turn it on, whichever package is tested.
+diacraft-route = { workspace = true, features = ["test-support"] }
 proptest = { workspace = true }
+
+[[test]]
+name = "it"
+path = "../../integration-tests/crates/route/it/main.rs"

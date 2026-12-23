@@ -1,19 +1,13 @@
 //! The desktop's opening of a web or mail address: `url::Url` reads every address, and `webbrowser` then starts the system's browser with the text `Url` wrote.
 //! The window checks the address first (`diacraft_engine::draw::links::check_opening`) and calls this on a thread of its own (`diacraft_ui_egui`'s `link_open`).
 //!
-//! **Why `Url` comes first.** `webbrowser::open` takes a text it cannot parse for the path of a file, joined to the folder the program was started in, and hands that to the browser:
-//! `https://[bad/../../../../../etc/hosts` would open a local file. So a text that does not parse is refused here, in words, and no path is ever made of it. The checks on the text as it is
-//! given come before `Url`'s reading, since `Url` reads `\` as `/`, drops tabs and newlines and trims the ends.
+//! `Url` comes first because `webbrowser::open` takes a text it cannot parse for the path of a file in the program's folder
+//! (`https://[bad/../../../../../etc/hosts` would open a local file), so a text that does not parse is refused here, in words. The checks on the
+//! text as given come before `Url`'s reading, since `Url` reads `\` as `/`, drops tabs and newlines and trims the ends.
 //!
-//! **What webbrowser starts** (1.2.8, read, not run). Every address, `mailto` and `ftp` ones too, goes to the default **web browser**, which does what it does with it. On Windows it is the
-//! command of the `http` protocol, on macOS the application that opens `https`, and on Linux `$BROWSER`, else the desktop file of `xdg-settings get default-web-browser`, else the desktop's own
-//! opener (`gio`, `kde-open`, `exo-open`), else `x-www-browser`. It answers an error when it finds none or cannot start it. It cannot say what the browser did with the address.
-//!
-//! **The browser comes to the front** (Linux). A Wayland compositor lets the browser take the front only with the activation token the window got for the click, which the
-//! browser reads from `XDG_ACTIVATION_TOKEN` (X11: `DESKTOP_STARTUP_ID`). `webbrowser` takes no environment, and setting this process's own is unsafe code and unsafe beside other
-//! threads. So with a token the program is started again as a short **helper** ([`HELPER_ARGUMENT`], [`run_helper`]) with the two variables in its environment and in no other: the helper
-//! checks the address again by the window's rules and calls the same `webbrowser`, and the browser it starts inherits them. The choice of browser is the same as without. With no token,
-//! or a helper that cannot be started or ends as it should not, `webbrowser` is called in this process, as before.
+//! On Linux a browser takes the front only with the activation token the window got for the click, which `webbrowser` cannot pass on. So with
+//! a token the program starts itself again as a short helper ([`HELPER_ARGUMENT`], `helper_command`, [`run_helper`]) that checks the address
+//! again by the window's rules and calls the same `webbrowser`; with none, or a helper that fails, `webbrowser` runs in this process.
 
 use std::sync::Arc;
 
@@ -33,9 +27,11 @@ use diacraft_ui_egui::{FileOpener, OpenError, UrlOpener};
 /// The argument that starts DiaCraft as the helper that opens one address (Linux).
 #[cfg(target_os = "linux")]
 pub const HELPER_ARGUMENT: &str = "--internal-open-address";
+
 /// The helper's exit status when it started no browser.
 #[cfg(target_os = "linux")]
 pub const HELPER_NOT_STARTED: u8 = 3;
+
 /// The helper's exit status when it refused the address or its arguments.
 #[cfg(target_os = "linux")]
 pub const HELPER_REFUSED: u8 = 4;
@@ -142,7 +138,10 @@ fn start_browser(handover: Handover<'_>) -> Result<(), String> {
     open_here(handover.written)
 }
 
-/// `webbrowser` in this process.
+/// `webbrowser` in this process. It hands every address, `mailto` and `ftp` ones too, to the default web browser: on Windows the command
+/// of the `http` protocol, on macOS the application that opens `https`, and on Linux `$BROWSER`, else the desktop file of `xdg-settings get
+/// default-web-browser`, else the desktop's own opener (`gio`, `kde-open`, `exo-open`), else `x-www-browser` (webbrowser 1.2.8, read, not
+/// run). It answers an error when it finds none or cannot start it, and cannot say what the browser did with the address.
 fn open_here(url: &str) -> Result<(), String> {
     webbrowser::open(url).map_err(|e| e.to_string())
 }
@@ -156,6 +155,8 @@ pub fn opener_with(open: impl Fn(Handover<'_>) -> Result<(), String> + Send + Sy
 }
 
 /// The command that starts the helper: the program again, with the address as the window gave it, and the token in its environment and in no other.
+/// The browser reads the token from `XDG_ACTIVATION_TOKEN` (X11: `DESKTOP_STARTUP_ID`) and inherits it from the helper: `webbrowser` takes no
+/// environment, and setting this process's own is unsafe code and unsafe beside other threads.
 #[cfg(target_os = "linux")]
 pub fn helper_command(program: &Path, address: &str, token: &str) -> Command {
     let mut command = Command::new(program);
@@ -164,7 +165,7 @@ pub fn helper_command(program: &Path, address: &str, token: &str) -> Command {
 }
 
 /// Opens the address of `handover` with its token handed to the browser: `launch` starts the helper (`program` is this program) and answers its exit status. With no token, and with a helper
-/// that cannot be started or ends in a way it should not, `open_here` opens it in this process, as before. A helper that started no browser is not tried again.
+/// that cannot be started or ends in a way it should not, `open_here` opens it in this process. A helper that started no browser is not tried again.
 #[cfg(target_os = "linux")]
 pub fn start_with_token(
     handover: Handover<'_>,

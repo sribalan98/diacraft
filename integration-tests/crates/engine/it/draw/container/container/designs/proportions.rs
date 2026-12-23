@@ -1,3 +1,7 @@
+use super::{UNIT, close, doc, has_point, nominal, part_box, part_id, paths};
+
+/// Left, bottom, right and top in units of the 240 by 130 nominal container, y upwards.
+pub(super) fn checks_headers_tabs_and_columns() {
     let (s, c) = nominal("marsh-header");
     close(part_box(doc(&s), c, "header"), (0.0, 130.0 - 23.4, 240.0, 130.0), "Marsh Header: an 18% header, full width");
     close(part_box(doc(&s), c, "body"), (0.0, 0.0, 240.0, 130.0), "Marsh Header: the body");
@@ -9,6 +13,10 @@
     for y in [130.0 / 3.0, 260.0 / 3.0] {
         assert!(has_point(doc(&s), c, "rules", (0.0, y)) && has_point(doc(&s), c, "rules", (240.0, y)), "Quarry Lane: a lane rule at {y}");
     }
+}
+
+/// The right corners are rounded (radius 14), the left ones square.
+pub(super) fn checks_corner_radii_and_parts_of_the_middle_designs() {
     let (s, c) = nominal("reed-sleeve");
     close(part_box(doc(&s), c, "strip"), (0.0, 0.0, 28.8, 130.0), "Reed Sleeve: a 12% strip along the left");
     for want in [(226.0, 130.0), (240.0, 116.0), (240.0, 14.0), (226.0, 0.0), (0.0, 0.0), (0.0, 130.0)] {
@@ -73,6 +81,11 @@
         assert!(has_point(doc(&s), c, "outer", want), "Tern Nest: radius 10: {want:?}");
     }
     close(part_box(doc(&s), c, "divider"), (5.0, 104.0, 235.0, 104.0), "Tern Nest: the header divider");
+}
+
+/// The top right corner is the radius 36 arc, the others 17.
+pub(super) fn checks_coil_frame_silt_terrace_and_polder_rail() {
+    let (s, c) = nominal("coil-frame");
     for want in [(204.0, 130.0), (240.0, 94.0), (17.0, 130.0), (240.0, 17.0), (223.0, 0.0)] {
         assert!(has_point(doc(&s), c, "outline", want), "Coil Frame: {want:?}");
     }
@@ -86,3 +99,4 @@
     close(part_box(doc(&s), c, "mist"), (0.0, 9.0, 240.0, 121.0), "Polder Rail: the mist between the rails");
     close(part_box(doc(&s), c, "rails"), (0.0, 9.0, 240.0, 121.0), "Polder Rail: the rails");
     close(part_box(doc(&s), c, "endcaps"), (0.0, 0.0, 240.0, 130.0), "Polder Rail: the endcaps");
+}

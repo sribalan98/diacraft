@@ -3,6 +3,8 @@
 //!
 //! The themes here are composed for these tests, with a value at each position that no neighbour holds.
 
+mod parts;
+
 use std::sync::Arc;
 
 use diacraft_color::{ColorTransform, Rgba, SchemeSlot};
@@ -79,27 +81,14 @@ fn font(style: u32, slot: SchemeSlot) -> Option<FontProps> {
 /// A whole theme: twelve colours, four colour variants (the second `monotone`), four style variants of four styles, six entries in each list of
 /// the effect scheme and three in the connector scheme's, one more `vt:lineEx` than lines.
 pub fn composed(name: &str, scheme: u32) -> ThemeDef {
-    let gradient = FillEntry::Gradient(GradientEntry {
-    });
-    let fills = vec![
-    ];
-    let lines = vec![
-    ];
-    let effects = vec![
-    ];
-    let style = |fill: u32, line: u32, effect: u32, font: u32| VarStyle {
-        fill_idx: Some(fill),
-        line_idx: Some(line),
-        effect_idx: Some(effect),
-        font_idx: Some(font),
-    };
-    let entries = ThemeEntries {
-        background: Some(rgb("f4f4f0")),
-        colour_variants: vec![variant(0, false), variant(1, true), variant(2, false), variant(3, false)],
-        style_variants: vec![style_variant(0, 0), style_variant(1, 1), style_variant(2, 2), style_variant(3, 3)],
-        effect: StyleLists {
-            fills: fills.clone().into_iter().map(Some).collect(),
-    };
+    let gradient = parts::gradient();
+    let fills = parts::fills(&gradient);
+    let lines = parts::lines();
+    let effects = parts::effects();
+    let colour_variants = parts::colour_variants();
+    let style_variants = parts::style_variants();
+    let entries = parts::entries(fills.clone(), lines, effects, colour_variants, style_variants);
+    parts::theme_def(name, scheme, entries, &fills)
 }
 
 fn theme(def: &ThemeDef, part: &str) -> Arc<Theme> {

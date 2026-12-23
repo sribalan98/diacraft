@@ -1,4 +1,4 @@
-//! Item 2 (the report, concern 4): **what a hostile identifier ledger costs a read.** A `state.xml` of 200,001 rows opened in 186 ms against 2.9 ms for a clean one,
+//! **What a hostile identifier ledger costs a read.** A `state.xml` of 200,001 rows opened in 186 ms against 2.9 ms for a clean one,
 //! 63 times, and nothing said whether that was the ledger's own cost or the cost of any part of its size. It is the size's: **the cost is linear in the bytes of the part, and bounded by the
 //! caps of the read**, which these tests count and (`--ignored`) time beside a yardstick of plain pages of the same size.
 //!
@@ -126,7 +126,7 @@ fn plain_of(size: usize) -> Vec<u8> {
 }
 
 /// **Timed, at four sizes, beside plain pages of the same size** (`--ignored`, alone, on a quiet machine): the ledger costs no more per byte than plain content does, and the cost is
-/// linear in the size. Measured on beast (2026-11-21, load 12 to 30): see the report.
+/// linear in the size. The test prints what it measured.
 #[test]
 #[ignore = "timed: run beside its yardstick on a quiet machine"]
 fn timed_a_hostile_ledger_against_plain_pages_of_the_same_size_at_four_sizes() {

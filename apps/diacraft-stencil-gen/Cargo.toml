@@ -6,6 +6,7 @@ license.workspace = true
 rust-version.workspace = true
 description = "Writes the pre-built stencil files that DiaCraft loads on demand and the pictures of the templates; run by `cargo xtask stencils` and `cargo xtask previews`, never shipped"
 publish = false
+autotests = false
 
 [lints]
 workspace = true
@@ -22,3 +23,7 @@ diacraft-render = { workspace = true }
 kurbo = { workspace = true }
 png = { workspace = true }
 serde_json = { workspace = true }
+
+[[test]]
+name = "it"
+path = "../../integration-tests/apps/diacraft-stencil-gen/it/main.rs"

@@ -11,8 +11,12 @@ use diacraft_engine::drawiofile::written::words;
 use diacraft_testkit::build::ShapeBuilder;
 use serde_json::{Value as Json, json};
 
-use crate::drawio_save_shapes::{boxed, cell, flag, key_of, letter, lines, one_page, rect, reopen, save, stencil_of, style_of};
+use crate::io::formats::drawiofile::drawio_save_shapes::{
+    boxed, cell, flag, key_of, letter, lines, one_page, rect, reopen, save, stencil_of, style_of,
+};
 use crate::{blank_session, run};
+
+const AS_LINE: &str = "drawio_write_group_as_line";
 
 // ------------------------------------------------------------------------------------------------------------------------------------------------ the templates' arrows
 
@@ -73,8 +77,6 @@ fn connected(mut doc: Document, rows: Vec<Connect>) -> Document {
 fn counted(doc: &Document, class: &str) -> u64 {
     save(doc).1.written.notes.iter().find(|n| n.class == class).map_or(0, |n| n.count)
 }
-
-const AS_LINE: &str = "drawio_write_group_as_line";
 
 fn is_edge(element: &str) -> bool {
     element.contains(r#"edge="1""#)
@@ -278,7 +280,8 @@ fn the_arrowheads_of_a_one_dimensional_groups_own_line_are_counted() {
     let group = flag(lines(arrow_group(1, 2.0, 5.0), 0, &[(0.0, 0.5), (2.0, 0.5)]), 0, "NoFill").cell("EndArrow", "5");
     let doc = one_page(letter().shape(group));
     let (xml, _) = save(&doc);
-    assert!(is_vertex(cell(&xml, "s1")) && key_of(&xml, "s1", "shape").is_some(), "{}", style_of(&xml, "s1"));
+    // Its outline lies over its members, so a front cell holds it.
+    assert!(is_vertex(cell(&xml, "s1_front")) && key_of(&xml, "s1_front", "shape").is_some(), "{}", style_of(&xml, "s1_front"));
     assert_eq!(counted(&doc, "drawio_write_effect_dropped"), 1);
 }
 
@@ -318,6 +321,7 @@ fn picture(doc: &Document) -> (u32, u32, Vec<u8>) {
     let page = doc.first_foreground_page().expect("a page").id;
     let view = diacraft_render::View::fit_page(doc, page, 60.0).unwrap();
     let mut renderer = diacraft_render::Renderer::with_shared_fonts(diacraft_engine::measure::renderer_fonts());
+    renderer.set_limits(diacraft_render::Limits::unlimited_time());
     renderer.set_paper(Some(diacraft_color::Rgba::WHITE));
     let out = renderer.render(doc, page, &view);
     (view.width, view.height, out.rgba_premul.to_vec())
@@ -372,7 +376,7 @@ fn a_glued_block_arrow_is_one_line_counted_once() {
     assert_eq!(note, Some(1), "{:?}", saved.written.notes);
 }
 
-// ------------------------------------------------------------------------------------------------------------------------------------------------ a closed outline (Q-DRAWIO1DDOUBLE (a))
+// -------------------------------------------------------------------------------------------------------------- a closed outline
 
 /// A one-dimensional shape `id` 2 by 1 in, filled, whose outline is the straight legs through `points`.
 fn outlined(id: u32, y: f64, points: &[(f64, f64)]) -> ShapeBuilder {
@@ -427,4 +431,23 @@ fn the_block_diagrams_double_arrow_draws_the_same_after_a_save() {
         assert!(drawn > 200, "turned {turned}: it draws: {drawn} pixels");
         assert!(differ * 20 <= drawn, "turned {turned}: {differ} of {drawn} pixels differ after the save");
     }
+}
+
+/// A line inside a master has the master's `ID`, which a connector of the page may have too: the connector's glue is not the line's.
+#[test]
+fn a_line_of_a_master_that_an_instance_leaves_out_takes_no_glue_of_a_connector_with_its_id() {
+    use diacraft_testkit::build::{DocBuilder, MasterBuilder};
+    let line = |id: u32, y: f64| {
+        let ends = ShapeBuilder::new(id).cell("BeginX", "0.5").cell("BeginY", &y.to_string()).cell("EndX", "1.5").cell("EndY", &y.to_string());
+        let framed =
+            ends.cell("PinX", "1").cell("PinY", &y.to_string()).cell("Width", "1").cell("Height", "0").cell("LocPinX", "0.5").cell("LocPinY", "0");
+        lines(framed.cell("LinePattern", "1").cell("LineColor", "#000000").cell("LineWeight", "0.01"), 0, &[(0.0, 0.0), (1.0, 0.0)])
+    };
+    let whole = boxed(5, 1.0, 1.0, 2.0, 2.0).group().child(line(6, 1.0)).child(rect(7, 1.0, 0.5, 0.4, 0.4));
+    let instance = ShapeBuilder::new(1).master(9).group().cell("PinX", "2").cell("PinY", "8");
+    let page = letter().shape(instance).shape(rect(2, 1.0, 3.0, 1.0, 1.0)).shape(rect(3, 6.0, 3.0, 1.0, 1.0)).shape(line(6, 3.0));
+    let doc = DocBuilder::new().master(9, MasterBuilder::new().name("Lined").shape(whole)).page(1, page).build();
+    let doc = connected(doc, vec![glue(6, "BeginX", 2, 3), glue(6, "EndX", 3, 3)]);
+    let (xml, _) = save(&doc);
+    assert_eq!((xml.matches(" source=").count(), xml.matches(" target=").count()), (1, 1), "one connector is glued: {xml}");
 }

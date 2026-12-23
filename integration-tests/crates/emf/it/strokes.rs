@@ -79,3 +79,49 @@ fn a_group_writes_no_stroked_path() {
     t.stroke(&p, &line(1.0, Cap::Butt, Join::Miter), &Paint::Solid(BLACK));
     no_path_strokes(&t.finish().unwrap(), &[91]);
 }
+
+/// A round-capped line with subpaths that go nowhere writes the records of the line without them: seen through, where its outline is filled, and
+/// dashed, where its dashes are stroked into an outline.
+#[test]
+fn a_subpath_that_goes_nowhere_leaves_no_dot() {
+    for (stroke, color) in [
+        (line(6.0, Cap::Round, Join::Round), Rgba { a: 128, ..RED }),
+        (line(6.0, Cap::Round, Join::Round).with_dashes(0.0, [14.0 / 72.0, 10.0 / 72.0]), RED),
+    ] {
+        let draw = |nowhere: bool| {
+            let mut t = target(2.0, 1.0);
+            let mut p = poly(&[(0.25, 0.25), (1.75, 0.25), (1.75, 0.75)], false);
+            if nowhere {
+                p.move_to((1.0, 0.5));
+                p.line_to((1.0, 0.5));
+                p.move_to((0.6, 0.5));
+                p.close_path();
+            }
+            t.stroke(&p, &stroke, &Paint::Solid(color));
+            t.finish().unwrap()
+        };
+        assert!(draw(true) == draw(false), "alpha {}, dashes {:?}", color.a, stroke.dash_pattern);
+    }
+}
+
+/// A dot, a line far shorter than it is wide under round caps, is two points in GDI's records wherever it stands between two twips: a program may draw
+/// nothing for a line of one point.
+#[test]
+fn a_dot_of_a_solid_line_is_two_points_wherever_it_stands() {
+    const TWIP: f64 = 1.0 / 1440.0;
+    let mut lost = Vec::new();
+    for eighth in 0..8 {
+        let x = 0.5 + f64::from(eighth) * TWIP / 8.0;
+        let mut t = target(1.0, 1.0);
+        t.stroke(&poly(&[(x, 0.5), (x + TWIP / 2.0, 0.5)], false), &line(4.0, Cap::Round, Join::Round), &Paint::Solid(BLACK));
+        let records = body(&t.finish().unwrap());
+        // The points of a polybezier, a polygon or a polyline follow its box and its count.
+        let mut points: Vec<u32> = records.iter().filter(|r| [85, 86, 87].contains(&r.0)).flat_map(|r| r.1.iter().skip(5).copied()).collect();
+        points.sort_unstable();
+        points.dedup();
+        if points.len() < 2 {
+            lost.push(format!("{eighth}/8 of a twip: {points:x?}"));
+        }
+    }
+    assert!(lost.is_empty(), "{lost:#?}");
+}

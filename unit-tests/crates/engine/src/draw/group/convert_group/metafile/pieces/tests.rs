@@ -12,7 +12,7 @@ fn fill(alpha: u8) -> Option<Fill> {
 
 fn stroke(width: f64) -> Option<Stroke> {
     let paint = Paint::Solid([0, 0, 0, 255]);
-    Some(Stroke { paint, width, cap: Cap::Butt, join: Join::Miter, miter_limit: 10.0, dashes: Vec::new(), dash_offset: 0.0 })
+    Some(Stroke { paint, width, cap: Cap::Butt, join: Join::Miter, miter_limit: 10.0, dashes: Vec::new(), dash_offset: 0.0, dash_caps_inside: false })
 }
 
 fn item(clip: u32, path: Path, fill: Option<Fill>, stroke: Option<Stroke>) -> Item {

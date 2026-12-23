@@ -6,6 +6,7 @@ license.workspace = true
 rust-version.workspace = true
 description = "Bounded import of legacy XML drawings into DiaCraft's model"
 publish = false
+autotests = false
 
 [lints]
 workspace = true
@@ -18,3 +19,10 @@ diacraft-doc = { workspace = true }
 # A bitmap stored with no file header gets the one a BMP file has.
 diacraft-metafile = { workspace = true }
 diacraft-sheetxml = { workspace = true }
+
+[dev-dependencies]
+diacraft-testkit-base = { workspace = true }
+
+[[test]]
+name = "it"
+path = "../../integration-tests/crates/vdx/it/main.rs"

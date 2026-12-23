@@ -1,4 +1,4 @@
-//! The oracle's scores and `commit`'s kind check, case by case (items 3 and 4): the places where a changed comparison, a
+//! The oracle's scores and `commit`'s kind check, case by case: the places where a changed comparison, a
 //! dropped name or a dropped field changed a score and no test said so.
 
 use std::sync::Arc;
@@ -60,6 +60,8 @@ fn the_atan2_allowances_are_atan2s_and_each_check_of_them_counts() {
     assert!(!agrees("ATAN2(1E-7,-1)", "-3.1415926", None), "x is not small, and 1E-7 is not zero");
 }
 
+fn diff(cell: &str) -> Difference {
+    Difference {
         sheet: "page:1".into(),
         cell: cell.into(),
         place: SheetPlace::Page(1),
@@ -73,7 +75,10 @@ fn the_atan2_allowances_are_atan2s_and_each_check_of_them_counts() {
         actual: Some("2".into()),
         actual_class: Some(ValueClass::Number),
         actual_error: None,
-    };
+    }
+}
+
+fn report_a() -> RecalcReport {
     let mut a = RecalcReport {
         agreed: 1,
         differed: vec![diff("a")],
@@ -108,6 +113,10 @@ fn the_atan2_allowances_are_atan2s_and_each_check_of_them_counts() {
     };
     a.document_date_checks.fit = 14;
     a.document_date_checks.not_fit = 15;
+    a
+}
+
+fn report_b() -> RecalcReport {
     let mut b = RecalcReport {
         agreed: 100,
         differed: vec![diff("b")],
@@ -152,10 +161,14 @@ fn the_atan2_allowances_are_atan2s_and_each_check_of_them_counts() {
     };
     b.document_date_checks.fit = 1400;
     b.document_date_checks.not_fit = 1500;
+    b
+}
+
 #[test]
 fn a_merged_report_is_the_sum_of_every_count_of_both() {
-    // `RecalcReport::merge` sums a source's files; it dropped no field in the first round, and nothing said that it would not.
-    let diff = |cell: &str| Difference {
+    // `RecalcReport::merge` sums a source's files, and no field of it may be dropped.
+    let mut a = report_a();
+    let b = report_b();
     a.merge(b);
     assert_eq!((a.agreed, a.differed_unlisted, a.cells, a.unreached), (101, 202, 1212, 1313));
     assert_eq!(a.differed.iter().map(|d| d.cell.as_str()).collect::<Vec<_>>(), ["a", "b"]);
@@ -255,7 +268,7 @@ fn a_cell_that_reads_the_clock_by_a_hidden_read_taints_each_cell_that_reads_it_e
     assert_eq!((r.skipped.clock_readers, r.agreed, r.differed.len()), (4, 0, 0), "{r:?}");
 }
 
-// ---- commit's kind check (item 3) and a stale error (C05b) -------------------------------------------------------------------
+// ---- commit's kind check and a stale error -----------------------------------------------------------------------------------
 
 fn text_of(doc: &Document, addr: &CellAddr) -> (Option<String>, Option<String>) {
     let sheet = &doc.shape(&ShapeRef::top(Owner::Page(1), 0)).expect("shape").sheet;
@@ -267,8 +280,8 @@ fn text_of(doc: &Document, addr: &CellAddr) -> (Option<String>, Option<String>) 
 
 #[test]
 fn commit_writes_nothing_for_a_cell_whose_chain_holds_no_formula() {
-    // An `Inh` cell that nothing supplies a formula for is not a formula cell: it was a constant the default of its kind could replace
-    // (`0` over a saved 777), and the kind check is what keeps it. It is skipped, and counted so.
+    // An `Inh` cell that nothing supplies a formula for is not a formula cell: the default of its kind could replace it (`0` over
+    // a saved 777), and the kind check is what keeps it. It is skipped, and counted so.
     let mut doc = doc_of(ShapeBuilder::new(1).inh("PinX", Some("777")).inh("Width", Some("5")));
     let r = commit(&mut doc, &Budget::default(), EvalOptions::default());
     assert_eq!((r.written, r.unchanged, r.skipped, r.added), (0, 0, 2, 0), "{r:?}");
@@ -284,7 +297,7 @@ fn commit_writes_nothing_for_a_cell_whose_chain_holds_no_formula() {
 
 #[test]
 fn a_new_value_does_not_keep_the_stale_error_of_the_old() {
-    // C05b: the file says `#REF!` for a cell that works out to 4 now, and holds 5 as its last good value. The value written is 4 and the error
+    // The file says `#REF!` for a cell that works out to 4 now, and holds 5 as its last good value. The value written is 4 and the error
     // is gone. (The value that agrees keeps its text and loses only the error: `commit_cases`.)
     let mut doc = doc_of(ShapeBuilder::new(1).set(x(), cell("2+2", "5", None, Some("#REF!"))));
     let r = commit(&mut doc, &Budget::default(), EvalOptions::default());
@@ -297,12 +310,12 @@ fn a_new_value_does_not_keep_the_stale_error_of_the_old() {
     assert_eq!(text_of(&doc, &x()), (Some("4.0".into()), None));
 }
 
-// ---- the comparison of two values of kinds that never agree (item 4) -----------------------------------------------------------
+// ---- the comparison of two values of kinds that never agree --------------------------------------------------------------------
 
 #[test]
 fn two_values_of_kinds_that_do_not_compare_never_agree_in_the_oracle() {
-    // `values_agree` ends in an arm for every pair no rule above it compares: that arm is `false`. A `true` there passed the whole oracle
-    // suite and was caught only by a commit test. Each pair is a result of one kind against a saved value of another.
+    // `values_agree` ends in an arm for every pair no rule above it compares: that arm is `false`. Each pair is a result of one kind against a saved
+    // value of another.
     let rows: &[(&str, &str, Option<&str>)] = &[
         // A truth value against a text.
         ("1=1", "yes", Some("STR")),

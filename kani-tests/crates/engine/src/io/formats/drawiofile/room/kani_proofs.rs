@@ -1,3 +1,6 @@
+//! Kani proof that one more scratch hold is let in exactly when it and the holds before it fit the limit ([`scratch_room`]), for every three `u64`.
+//! The sum and the room left are exact, and a sum past `u64::MAX` is refused.
+
 use super::scratch_room;
 
 /// Only the arithmetic used before model accounting in Live::admitted_scratch.

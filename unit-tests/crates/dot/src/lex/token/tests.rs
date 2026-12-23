@@ -1,4 +1,5 @@
-use super::{Charset, Lexer, Token, html_length, numeral_length};
+use super::Token;
+use crate::lex::{Charset, Lexer};
 
 fn words(text: &str) -> Vec<Token> {
     let mut lexer = Lexer::new(text.as_bytes(), Charset::Utf8);
@@ -28,7 +29,4 @@ fn operators_and_numerals_are_told_apart() {
 fn a_string_keeps_every_backslash_the_language_does_not_read() {
     assert_eq!(words(r#""a\"b\\" "\n\x""#), [Token::Quoted(r#"a"b\\"#.to_owned()), Token::Quoted(r"\n\x".to_owned())]);
     assert_eq!(words("\"a\\\r\nb\\\rc\\\nd\ne\""), [Token::Quoted("abcd\ne".to_owned())], "a raw line end stays");
-}
-
-#[test]
 }

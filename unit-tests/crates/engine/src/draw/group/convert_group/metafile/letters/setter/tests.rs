@@ -1,5 +1,7 @@
 use diacraft_metafile::{Font, HAlign, Placement, TextItem as Given, VAlign};
+use diacraft_svg::shapes::{Item, TextItem};
 
+use super::super::Map;
 use super::*;
 
 /// "Hi" in a face of the bundled set, an em of 10 units, at (20, 30).

@@ -1,3 +1,7 @@
+//! Kani harnesses of a connector's text across formats: the cells that keep a bend's compensation, and the heading it compensates.
+
+use super::{chord_heading, has_native_text_cells};
+
 #[kani::proof]
 #[kani::unwind(32)] // Includes the byte-wise comparison of the full chord formula.
 fn an_authored_text_cell_excludes_the_whole_bend_from_compensation() {

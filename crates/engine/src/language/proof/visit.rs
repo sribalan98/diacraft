@@ -1,4 +1,4 @@
-//! The dictionaries a person adds where the program keeps no folder for them (the browser; design 11.3): each pair is given to the checker as bytes and
+//! The dictionaries a person adds where the program keeps no folder for them (the browser): each pair is given to the checker as bytes and
 //! lasts as long as the page.
 //!
 //! The pair is judged as one written into the person's folder is (`install::named`): the same name, the same language, the same caps. Its bytes count against the
@@ -27,7 +27,6 @@ impl Proofing {
     pub(crate) fn dictionaries_last_a_visit(&self) -> bool {
         self.visit.on
     }
-
 
     /// Whether the dictionary of `asked` is one the person added in this visit.
     pub(crate) fn is_added_for_the_visit(&self, asked: &Tag) -> bool {
@@ -76,6 +75,7 @@ impl Proofing {
         usize::from(removed)
     }
 }
+
 impl Default for Visit {
     fn default() -> Visit {
         Visit { on: the_program_has_no_folder(), added: Vec::new() }
@@ -101,3 +101,6 @@ fn serves(added: &Tag, asked: &Tag) -> bool {
     }
 }
 
+#[cfg(any(test, feature = "test-support"))]
+#[path = "../../../../../unit-tests/crates/engine/src/language/proof/visit/seams.rs"]
+mod seams;

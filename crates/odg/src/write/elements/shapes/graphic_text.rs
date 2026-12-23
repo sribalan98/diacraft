@@ -1,42 +1,46 @@
 //! **The paragraph and text properties of a shape's automatic graphic style**. A text takes its formatting from its runs' styles, then its
 //! paragraphs', then its shape's graphic style: a text with no style of its own, and a shape with no text at all, are formatted by the graphic style alone. The `.odg` reader keeps each property
-//! element of an automatic graphic style as it stated it ([`crate::read`]), and the style written for a shape says it again, **each attribute the cells read from what the shape's cells say**:
+//! element of an automatic graphic style as it stated it ([`crate::read`](mod@crate::read)), and the style written for a shape says it again, **each attribute the cells read from what the shape's cells say**:
 //!
 //! * an attribute the cells only approximate (an underline other than a solid one, a font family, a lowercase transform) is written as the file had it, as is one no cell reads;
-//! * one whose group of cells row 0 of the shape lacks is left out: the shape takes it from the style its links name, or from the default; so is a size ODF 1.4 refuses (0);
+//! * one whose group of cells row 0 of the shape lacks is written as the file had it while the style sheet of the shape's text says the same (the reader makes no cell of what a style sheet gives),
+//!   and is left out otherwise: the shape then takes it from there, or from the default; so is a size ODF 1.4 refuses (0);
 //! * for a shape with characters it is written as the file had it, since a run or a paragraph style states what an edit changed;
 //! * for a shape with none, where the graphic style is the one thing that states the text's formatting, it is written as the cells of row 0 say it (as the file had it while that says the same).
 
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use diacraft_doc::{RawAttrs, RawElement, Row, Shape, Sheet, TextGroup, TextPart};
+use diacraft_doc::{Cell, CellAddr, CellName, RawAttrs, RawElement, Row, RowKey, Section, Shape, Sheet, SheetRef, TextGroup, TextPart};
 
 use super::Editor;
-use super::asread::attr_ns;
 use crate::ext::odf14;
-use crate::read::names::Ns;
-use crate::read::units::length;
+use crate::read::values::units::length;
+use crate::read::{styling, values::names::Ns};
 use crate::write::WriteError;
-use crate::write::emit::Pfx;
-use crate::write::kept::{Bindings, declared_by};
-use crate::write::lengths::{length_text, same};
+use crate::write::markup::emit::Pfx;
+use crate::write::markup::kept::{Bindings, declared_by};
+use crate::write::markup::lengths::{length_text, same};
+use crate::write::model::shapes_as_read::attr_ns;
 use crate::write::model::sheets::{face_named, row_zero};
-use crate::write::runs::{Props, owned};
-use crate::write::stylemap::Val;
-use crate::write::styles::{KeptProperties, KeptRest, ReadAttribute, Said, SaidElement};
-
+use crate::write::paragraphs::runs::{Props, owned};
+use crate::write::styling::stylemap::Val;
+use crate::write::styling::styles::{KeptProperties, KeptRest, ReadAttribute, Said, SaidElement};
 
 /// What row 0 of a sheet says of a paragraph's or a run's attributes, as the writer of a style asks it: the row, and its attributes for a shape with no characters.
 struct First<'a> {
     row: Option<&'a Row>,
     props: Option<Arc<Props>>,
+    /// What the style sheet of the shape's text gives for the cells the row lacks.
+    inherited: Option<Arc<Props>>,
+    /// The shape is one of a master, which gives it those cells before any style sheet does.
+    of_a_master: bool,
 }
 
 impl Editor<'_, '_> {
     /// Takes the paragraph or text properties `element` of a kept style: the element as written, and the element as kept when a cell reads one of its attributes. `None` for one that cannot be
     /// written (the style is then not complete).
-    pub(super) fn kept_properties(
+    pub(in crate::write) fn kept_properties(
         &mut self,
         element: &RawElement,
         text: bool,
@@ -69,7 +73,7 @@ impl Editor<'_, '_> {
     }
 
     /// The paragraph and text properties elements of the graphic style of `shape`, from what the style `name` it names kept (`rest`).
-    pub(super) fn style_properties(&mut self, shape: &Shape, name: &str, rest: &KeptRest) -> Result<Vec<Arc<str>>, WriteError> {
+    pub(in crate::write) fn style_properties(&mut self, shape: &Shape, name: &str, rest: &KeptRest) -> Result<Vec<Arc<str>>, WriteError> {
         if rest.properties.is_empty() {
             return Ok(Vec::new());
         }
@@ -101,9 +105,16 @@ impl Editor<'_, '_> {
     fn decisions(&mut self, shape: &Shape, characters: bool, paragraph: bool, said: &SaidElement) -> Result<Vec<Said>, WriteError> {
         let sheet: &Sheet = &shape.sheet;
         self.work.charge_steps(said.read.len())?;
+        let row = row_zero(sheet, if paragraph { "Paragraph" } else { "Character" });
+        let of_a_master = shape.master.is_some() || shape.master_shape.is_some();
+        let lacks = |read: &&ReadAttribute| !row.is_some_and(|row| read.cells.iter().any(|cell| row.cells.contains_key(*cell)));
+        let lacking: HashSet<&'static str> =
+            if of_a_master { HashSet::new() } else { said.read.iter().filter(lacks).flat_map(|read| read.cells.iter().copied()).collect() };
         let first = First {
-            row: row_zero(sheet, if paragraph { "Paragraph" } else { "Character" }),
+            row,
             props: if characters { None } else { self.first_row_props(sheet, paragraph)? },
+            inherited: self.inherited_props(sheet, paragraph, &lacking)?,
+            of_a_master,
         };
         Ok(said
             .read
@@ -117,11 +128,11 @@ impl Editor<'_, '_> {
                 if only_approximated(&read.local, value) {
                     return Said::Stated;
                 }
-                if !first.row.is_some_and(|row| read.cells.iter().any(|cell| row.cells.contains_key(*cell))) {
-                    return Said::Left;
-                }
                 let stated = if self.legacy { value } else { in_1_4_form(read.ns, &read.local, value) };
-                match self.said_by_cells(&first, read.ns, &read.local, stated) {
+                if !first.row.is_some_and(|row| read.cells.iter().any(|cell| row.cells.contains_key(*cell))) {
+                    return if self.is_inherited(&first, read.ns, &read.local, stated) { Said::Stated } else { Said::Left };
+                }
+                match self.said_by_cells(first.props.as_deref(), read.ns, &read.local, stated) {
                     Some(cells) if !same_value(&read.local, stated, &cells) => Said::Cells(cells),
                     _ => Said::Stated,
                 }
@@ -158,10 +169,45 @@ impl Editor<'_, '_> {
         Ok(self.style_element(&made, [own_bound, &bound], &pfx)?.unwrap_or_default())
     }
 
-    /// What the cells of row 0 write for the attribute `local` of `ns`, which the file stated as `stated`: `None` for a shape with characters, and when they write none (the file's value is then
-    /// kept).
-    fn said_by_cells(&self, first: &First<'_>, ns: Ns, local: &str, stated: &str) -> Option<String> {
-        let props = first.props.as_deref()?;
+    /// What the style sheet of a shape's text gives for the cells `lacking` that row 0 of the shape's own `sheet` lacks, as the attributes they write.
+    fn inherited_props(&mut self, sheet: &Sheet, paragraph: bool, lacking: &HashSet<&'static str>) -> Result<Option<Arc<Props>>, WriteError> {
+        self.work.charge_steps(lacking.len())?;
+        let at = SheetRef::Style(sheet.links.text.unwrap_or(0));
+        let name = if paragraph { "Paragraph" } else { "Character" };
+        let mut row = Row { ix: Some(0), ..Row::default() };
+        for cell in TextGroup::ALL.iter().flat_map(|group| group.cells()).chain(&["LangID"]).filter(|cell| lacking.contains(*cell)) {
+            let found = self.resolver.resolve(&at, &CellAddr::in_row(name, None, RowKey::Ix(0), cell));
+            if let Some(value) = found.and_then(|found| found.value.cell?.value.clone()) {
+                row.put_cell(&CellName::new(cell), Cell::constant(value))
+                    .map_err(|_| WriteError::Limit { what: "cells of a row", max: diacraft_doc::MAX_CELLS_PER_CONTAINER as u64 })?;
+            }
+        }
+        if row.cells.is_empty() {
+            return Ok(None);
+        }
+        let mut section = Section::new(name, None);
+        section.append_row(Arc::new(row));
+        let mut given = Sheet::default();
+        given.push_section(Arc::new(section));
+        self.first_row_props(&given, paragraph)
+    }
+
+    /// Whether the shape has what `stated` says of the attribute `local` of `ns` from the style sheet of its text, or, for a writing mode, from the default: the reader makes no cell of such an
+    /// attribute, and one written again changes nothing.
+    fn is_inherited(&self, first: &First<'_>, ns: Ns, local: &str, stated: &str) -> bool {
+        if first.of_a_master {
+            return false;
+        }
+        match self.said_by_cells(first.inherited.as_deref(), ns, local, stated) {
+            Some(given) => same_value(local, stated, &given),
+            None => local == "writing-mode" && !styling::props::right_to_left(stated),
+        }
+    }
+
+    /// What the cells that come to `props` write for the attribute `local` of `ns`, which the file stated as `stated`: `None` for a shape with characters, and when they write none (the file's value
+    /// is then kept).
+    fn said_by_cells(&self, props: Option<&Props>, ns: Ns, local: &str, stated: &str) -> Option<String> {
+        let props = props?;
         if let Some(op) = props.ops.iter().find(|op| op.ns == ns && op.local == local) {
             return match &op.val {
                 Val::Text(text) => Some(text.clone()),
@@ -208,8 +254,10 @@ fn same_value(local: &str, stated: &str, said: &str) -> bool {
         return true;
     }
     match local {
-        "font-weight" | "font-weight-complex" => crate::read::props::bold(stated).is_some_and(|bold| crate::read::props::bold(said) == Some(bold)),
+        "font-weight" | "font-weight-complex" => styling::props::bold(stated).is_some_and(|bold| styling::props::bold(said) == Some(bold)),
         "text-position" => stated.split_ascii_whitespace().next() == said.split_ascii_whitespace().next(),
+        // `Flags` says no more than which side a line begins at.
+        "writing-mode" => styling::props::right_to_left(stated) == styling::props::right_to_left(said),
         _ => matches!((length(stated), length(said)), (Some(a), Some(b)) if same(a.inches, b.inches)),
     }
 }
@@ -246,6 +294,7 @@ fn once_each(element: &RawElement) -> Option<RawElement> {
     let attrs = RawAttrs::from_pairs(element.attrs.iter().filter(|(name, _)| seen.insert(name)));
     Some(RawElement { name: element.name.clone(), attrs, children: element.children.clone() })
 }
+
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../../../unit-tests/crates/odg/src/write/elements/shapes/graphic_text/tests.rs"]
+mod tests;

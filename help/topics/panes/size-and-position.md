@@ -43,12 +43,18 @@ Each value you type is one step that [Undo](cmd:edit.undo) takes back.
 
 ## Several shapes {#several}
 
-With several shapes selected, a box shows a value only when every shape has it, and is empty where they differ. What you type goes to every shape: X or Y puts each shape's pin at that place, Width or Height gives each shape that size, keeping its pin, and Angle turns each to that angle.
+With several shapes selected, a box shows a value only when every shape has it, and is empty where they differ. What you type goes to every shape:
+
+- X or Y puts each shape's pin at that place;
+- Width or Height gives each shape that size, keeping its pin;
+- Angle turns each to that angle.
 
 A value goes to the shapes the box showed when you clicked it, even if the selection changes before you press Enter.
 
 ## Greyed boxes {#greyed}
 
-A box that cannot be used is greyed, and its tip says why: Width and Height when a line is among the shapes, the boxes of a shape that cannot move or turn by itself, and Pin Pos for a line, which has no pin of its own. With more than 4,096 shapes selected, the boxes are greyed and say so.
+A box that cannot be used is greyed, and its tip says why. That is so for Width and Height when a line is among the shapes, and for the boxes of a shape that cannot move or turn by itself. It is so for Pin Pos for a line, which has no pin of its own.
 
-A shape locked by Protection keeps what the lock holds: see [Shapes locked against changes](topic:locked-shapes).
+With more than 5,000 shapes selected, the boxes are greyed and say so.
+
+A shape locked by Protection keeps what the lock holds: see [Lock and protect shapes](topic:locked-shapes).

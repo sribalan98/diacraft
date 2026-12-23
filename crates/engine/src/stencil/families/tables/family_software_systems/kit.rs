@@ -54,6 +54,7 @@ pub(in crate::stencil) fn page(x0: f64, y0: f64, x1: f64, y1: f64, k: f64) -> Ve
 }
 
 /// Lines of text on a page: `n` lines between `x0` and `x1`, from `top` down to `bottom`.
+#[expect(clippy::cast_precision_loss, reason = "a page holds at most four lines of text, exact in f64")]
 pub(in crate::stencil) fn text_lines(x0: f64, x1: f64, top: f64, bottom: f64, n: usize) -> Vec<Path> {
     let n = n.max(1);
     let step = if n == 1 { 0.0 } else { (top - bottom) / (n - 1) as f64 };
@@ -79,6 +80,7 @@ pub(in crate::stencil) fn cylinder(x0: f64, y0: f64, x1: f64, y1: f64, depth: f6
 }
 
 /// A cloud of `n` round bulges round the ellipse that fills the box `(x0, y0)` to `(x1, y1)`.
+#[expect(clippy::cast_precision_loss, reason = "a cloud has at most eleven bulges, exact in f64")]
 pub(in crate::stencil) fn cloud(x0: f64, y0: f64, x1: f64, y1: f64, n: usize) -> Path {
     let (cx, cy) = ((x0 + x1) / 2.0, (y0 + y1) / 2.0);
     let (rx, ry) = ((x1 - x0) / 2.0 * 0.86, (y1 - y0) / 2.0 * 0.78);

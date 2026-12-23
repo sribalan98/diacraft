@@ -1,3 +1,10 @@
+use diacraft_doc::Cell;
+use diacraft_doc::Value;
+
+use super::key_of;
+use crate::limits::Limits;
+use crate::read::Reader;
+use crate::read::values::cells::SHORT_TEXT;
 
 /// A cell holding `text` as a value of its own allocation.
 fn valued(text: &str) -> Cell {

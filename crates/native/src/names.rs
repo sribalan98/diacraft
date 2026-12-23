@@ -1,4 +1,4 @@
-//! The names of the entries of a package, and the judge that holds a read to the rules of names (the public spec's 2.1, 2.2 and 2.5; the plan's NP4).
+//! The names of the entries of a package, and the judge that holds a read to the rules of names (the public spec's 2.1, 2.2 and 2.5).
 //!
 //! **The rules of a name** (2.1): UTF-8, relative, `/` between segments; not empty, no leading `/`, no `\`, no empty segment (so no trailing `/` on a file), no segment
 //! `.` or `..`, at most 1,024 bytes; a name that is not ASCII has the UTF-8 flag (bit 11) set; no two entries have one name, compared byte for byte. The container's
@@ -96,6 +96,8 @@ impl Judge for NativeJudge {
     fn listed(&mut self, kept: &[Entry], work: &mut Work) -> Result<(), ContainerError> {
         self.plain.listed(kept, work)
     }
+}
+
 /// Whether a name is one of an entry of a package (2.1), for a name of a file: the rules above, and no character XML 1.0 forbids, since a manifest names it.
 pub(crate) fn valid_entry_name(name: &str, max_bytes: usize) -> bool {
     if name.is_empty() || name.len() > max_bytes || name.starts_with('/') || name.contains('\\') {
@@ -111,6 +113,4 @@ pub(crate) fn valid_entry_name(name: &str, max_bytes: usize) -> bool {
 /// their folders. A part the document part lists under another name is held to the same cap by the reader, from the size its entry states.
 fn is_xml_entry(name: &str) -> bool {
     name == MANIFEST || name == DOCUMENT || name == STATE || name.starts_with("pages/") || name.starts_with("masters/")
-}
-
 }

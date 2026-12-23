@@ -1,10 +1,10 @@
-//! `cargo xtask help check`: every refusal of the design's section 2.5, over trees built in the test, and the real tree.
+//! `cargo xtask help check`: every refusal, over trees built in the test, and the real tree.
 
 use std::collections::BTreeSet;
 use std::process::Command;
 
-use xtask::brands::DENY;
-use xtask::help::check::{Known, SiteInfo, check, read_tree};
+use xtask::pages::help::check::{Known, SiteInfo, check, read_tree};
+use xtask::release::brands::DENY;
 
 use crate::TempDir;
 
@@ -113,6 +113,82 @@ fn a_published_id_that_disappears_is_refused_and_one_that_moved_is_not() {
     })
     .unwrap();
     assert_eq!(problems(&dir), Vec::<String>::new());
+}
+
+/// A published topic file, with its description and `header` lines.
+fn published(id: &str, header: &str, body: &str) -> String {
+    format!("---\nid: {id}\ntitle: Title of {id}\nsummary: About {id}.\nkeywords: {id}\ndescription: {}\n{header}---\n{body}", "d".repeat(150))
+}
+
+/// A tree where `beta` holds what was `old-page`: `old-page` was published, its file is gone, and links and the map still name it.
+fn merged() -> TempDir {
+    let dir = clean();
+    dir.write("help/topics/start/beta.md", &published("beta", "aliases: old-page\n", "## Moved {#moved}\n\nText.\n"));
+    dir.write(
+        "help/topics/start/alpha.md",
+        &topic("alpha", "", "## First {#first}\n\nTo [the old one](topic:old-page#moved) and [the new](topic:beta).\n\n## Second\n\nText.\n"),
+    );
+    dir.write("help/map.tsv", "# map\nribbon:Alpha\talpha#first\t\ntab:TabOne\told-page#moved\t\n");
+    dir.write("help/published.txt", "# published\nalpha\nold-page\n");
+    dir
+}
+
+#[test]
+fn a_published_id_may_disappear_when_a_topic_lists_it_as_an_alias() {
+    let dir = merged();
+    assert_eq!(problems(&dir), Vec::<String>::new());
+    // Without the alias the id is gone, and the links and the map row that name it go nowhere.
+    dir.write("help/topics/start/beta.md", &published("beta", "", "## Moved {#moved}\n\nText.\n"));
+    let found = problems(&dir);
+    assert!(has(&found, &["help/published.txt:3:", "`old-page`", "was published and is gone", "aliases"]), "{found:?}");
+    assert!(has(&found, &["alpha.md:", "the topic `old-page`, which does not exist"]), "{found:?}");
+    assert!(has(&found, &["help/map.tsv:3:", "`old-page` does not exist"]), "{found:?}");
+    assert_eq!(found.len(), 3, "{found:?}");
+}
+
+#[test]
+fn an_alias_that_is_no_alias_is_refused_with_its_file_and_line() {
+    let body = "## Moved {#moved}\n\nText.\n";
+    for (header, needles) in [
+        ("aliases: old-page, alpha\n", &["beta.md:7:", "`alpha`", "is the id of a topic"][..]),
+        ("aliases: old-page, keyboard-shortcuts\n", &["beta.md:7:", "`keyboard-shortcuts`", "is the id of a topic"]),
+        ("aliases: old-page, old-page\n", &["beta.md:7:", "`old-page`", "is listed twice"]),
+        ("aliases: old-page, never-there\n", &["beta.md:7:", "`never-there`", "help/published.txt"]),
+        ("aliases: old-page, beta\n", &["beta.md:7:", "`beta`", "is the id of a topic"]),
+        ("aliases: old-page, Bad_One\n", &["beta.md:7:", "not valid", "aliases"]),
+    ] {
+        let dir = merged();
+        dir.write("help/topics/start/beta.md", &published("beta", header, body));
+        let found = problems(&dir);
+        assert!(has(&found, needles), "{header}: {found:?}");
+        assert_eq!(found.len(), 1, "{header}: {found:?}");
+    }
+    // Two topics claim one alias: the second is named, with the first.
+    let dir = merged();
+    dir.write("help/topics/start/gamma.md", &published("gamma", "aliases: old-page\n", body));
+    dir.write("help/sections.tsv", "Start\talpha\nStart\tbeta\nStart\tgamma\n");
+    let found = problems(&dir);
+    assert!(has(&found, &["help/topics/start/gamma.md:7:", "`old-page`", "is listed twice", "help/topics/start/beta.md"]), "{found:?}");
+    assert_eq!(found.len(), 1, "{found:?}");
+}
+
+#[test]
+fn a_published_alias_needs_a_published_topic_and_its_anchors_and_sections_are_the_topics() {
+    let dir = merged();
+    dir.write("help/topics/start/beta.md", &topic("beta", "aliases: old-page\n", "## Moved {#moved}\n\nText.\n"));
+    let found = problems(&dir);
+    assert!(has(&found, &["beta.md:7:", "`old-page`", "`beta` must be published"]), "{found:?}");
+    assert_eq!(found.len(), 1, "{found:?}");
+    let dir = merged();
+    dir.write("help/map.tsv", "# map\ntab:TabOne\told-page#absent\t\n");
+    let found = problems(&dir);
+    assert!(has(&found, &["help/map.tsv:2:", "`old-page` has no anchor `absent`"]), "{found:?}");
+    assert_eq!(found.len(), 1, "{found:?}");
+    let dir = merged();
+    dir.write("help/sections.tsv", "Start\talpha\nStart\tbeta\nStart\told-page\n");
+    let found = problems(&dir);
+    assert!(has(&found, &["help/sections.tsv:3:", "`old-page`", "now part of `beta`"]), "{found:?}");
+    assert_eq!(found.len(), 1, "{found:?}");
 }
 
 #[test]
@@ -345,13 +421,14 @@ fn the_scan_of_the_source_finds_what_the_window_declares() {
 fn the_scan_refuses_a_source_it_cannot_read_the_shape_of() {
     let dir = TempDir::new("help-scan");
     dir.write("crates/ui-egui/src/ribbon/spec.rs", "// no controls here\n");
+    dir.write("crates/ui-egui/src/ribbon/spec/ctl.rs", "// no controls here\n");
     dir.write("crates/ui-egui/src/commands.rs", "// no commands here\n");
     dir.write("crates/engine/src/cmd/a.rs", "// none\n");
     dir.write("crates/ui-egui/src/help/context.rs", "// none\n");
-    dir.write("crates/ui-egui/src/panes.rs", "// none\n");
-    dir.write("crates/ui-egui/src/state.rs", "// none\n");
+    dir.write("crates/ui-egui/src/panes/pane.rs", "// none\n");
+    dir.write("crates/ui-egui/src/state/backstage_page.rs", "// none\n");
     let e = Known::scan(dir.path()).unwrap_err();
-    assert!(e.contains("found only 0 controls") && e.contains("xtask/src/help/check.rs"), "{e}");
+    assert!(e.contains("found only 0 controls") && e.contains("xtask/src/pages/help/check/known.rs"), "{e}");
 }
 
 #[test]
@@ -365,7 +442,7 @@ fn the_real_help_tree_passes_the_check() {
 #[test]
 fn help_write_on_an_up_to_date_tree_writes_nothing() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
-    assert_eq!(xtask::help::whatsnew::stale(root).unwrap(), None, "run `cargo xtask help --write`");
+    assert_eq!(xtask::pages::help::whatsnew::stale(root).unwrap(), None, "run `cargo xtask help --write`");
     let out = Command::new(env!("CARGO_BIN_EXE_xtask")).args(["help", "--write"]).output().unwrap();
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
     assert!(String::from_utf8_lossy(&out.stdout).contains("is up to date"), "{}", String::from_utf8_lossy(&out.stdout));
@@ -396,7 +473,7 @@ fn help_with_no_word_is_the_usage_of_the_whole_tool_and_with_another_word_is_ref
 
 #[test]
 fn the_usage_names_the_help_commands() {
-    let text = crate::usage::entry(&crate::usage::usage(), "help check");
+    let text = crate::pages::help::usage::entry(&crate::pages::help::usage::usage(), "help check");
     assert!(text.contains("help --write") && text.contains("file:line") && text.contains("`ctl:`"), "{text}");
-    assert!(crate::usage::usage().contains("docs, help check,"), "the ci line names the step");
+    assert!(crate::pages::help::usage::usage().contains("docs, help check,"), "the ci line names the step");
 }

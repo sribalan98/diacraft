@@ -9,11 +9,11 @@ use diacraft_units::{Measure, Quantity, Unit, parse_unit};
 use jiff::Span;
 use jiff::civil::{Date, DateTime, Time};
 
-use crate::strnum::{parse_decimal, read_quantity};
-use crate::value::{Constructor, ConstructorKind, Point, Rgb, Value};
+use crate::eval::values::strnum::{parse_decimal, read_quantity};
+use crate::eval::values::value::{Constructor, ConstructorKind, Point, Rgb, Value};
+
 /// The day the serial 0 is: 30 December 1899.
 pub(crate) const EPOCH: Date = Date::constant(1899, 12, 30);
-
 
 /// A value as text: `V`, and `U` when the kind has one.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -22,7 +22,7 @@ pub struct Encoded {
     pub u: Option<String>,
 }
 
-/// Reads `V` and `U` as a value. `default_unit` is the unit a number with no `U` has in a cell that calls for a measure
+/// Reads `V` and `U` as a value. `default_unit` is the unit a number with no `U` has in a cell that calls for a measure.
 /// Never fails: a text that does not read as its unit is a string.
 pub fn decode(text: &str, unit: Option<&str>, default_unit: Option<Unit>) -> Value {
     let u = unit.map(str::trim).filter(|u| !u.is_empty());
@@ -128,6 +128,11 @@ pub fn number_text(x: f64) -> String {
     diacraft_doc::Value::from_number(x).map_or_else(|| "0".to_owned(), |v| v.text().to_owned())
 }
 
+/// Whether a unit is one that says what kind a value is, as opposed to one that says how a number is shown.
+pub(crate) fn is_kind_unit(u: &str) -> bool {
+    matches!(u, "DATE" | "CY" | "PNT" | "NURBS" | "POLYLINE" | "MULTIDIM" | "STR" | "BOOL")
+}
+
 /// `YYYY-MM-DDThh:mm:ss`, with a fraction of a second and a trailing zone letter tolerated, as a serial: whole days from the
 /// epoch plus the part of the day gone since midnight.
 pub fn iso_to_serial(text: &str) -> Option<f64> {
@@ -138,7 +143,8 @@ pub fn iso_to_serial(text: &str) -> Option<f64> {
 }
 
 /// A date and time as a serial.
-pub fn datetime_to_serial(dt: DateTime) -> f64 {
+#[expect(clippy::cast_precision_loss, reason = "a serial's days are within jiff's years")]
+pub(crate) fn datetime_to_serial(dt: DateTime) -> f64 {
     // The difference of two dates is a whole number of 86,400-second days.
     let days = dt.date().duration_since(EPOCH).as_secs() / 86_400;
     let time = dt.time();
@@ -150,7 +156,9 @@ pub fn datetime_to_serial(dt: DateTime) -> f64 {
 /// The date and time a serial is, rounded to the nearest second: the sign and whole part give
 /// the day and the size of the fraction gives the time, so -1.25 is 6:00 on 29 December 1899. `None` for a serial jiff cannot hold, one
 /// past the end of 9999 or before the start of -9999.
-pub fn serial_to_datetime(serial: f64) -> Option<DateTime> {
+// Hold a serial to 3e6 days and 86400 s.
+#[expect(clippy::cast_possible_truncation, reason = "a serial is held to 3e6 days and 86400 s")]
+pub(crate) fn serial_to_datetime(serial: f64) -> Option<DateTime> {
     if !serial.is_finite() || serial.abs() > 3.0e6 {
         return None;
     }

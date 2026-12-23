@@ -7,10 +7,10 @@ use crate::graphpage::cells::PER_INCH;
 use crate::graphpage::lettering::Letters;
 use crate::stencil::{ellipse_row, flagged_section, length_formula, row, share};
 
-type P = (f64, f64);
 /// A small circle and a smaller one, in inches.
 const SMALL: P = (0.25, 0.25);
 const SMALLER: P = (0.15, 0.15);
+
 /// The size a shape of its own outline starts at, in inches.
 const OWN_SIZE: P = (1.0, 0.75);
 
@@ -61,6 +61,7 @@ pub(super) struct Base {
     pub(super) is_placeable: bool,
 }
 
+type P = (f64, f64);
 
 /// A corner of an own outline: its place across, as a share of the width and a share of the height beside it, and its place up.
 type Corner = (f64, f64, f64);
@@ -105,7 +106,6 @@ impl Base {
         if grown.0 <= most.0 && grown.1 <= most.1 { grown } else { most }
     }
 }
-
 
 pub(super) fn figure(outline: Outline) -> Figure {
     let master = match outline {
@@ -205,4 +205,5 @@ fn number(sheet: &Sheet, name: &str) -> Option<f64> {
 }
 
 #[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/engine/src/io/formats/mermaidfile/figures/tests.rs"]
 mod tests;

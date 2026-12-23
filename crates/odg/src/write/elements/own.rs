@@ -1,24 +1,55 @@
+//! The ownership table in code: which ODF attributes the writer writes, which cells feed each, what a change to one of those cells does, and the
+//! arithmetic that turns the cells of a shape into the attributes of its element and back.
+//!
+//! What a save writes is a few families of attribute ([`Family`]), each fed by named cells ([`TABLE`]); everything else of the element stays as the
+//! file has it. [`shape_change`] finds a change to a cell, and the editor of attributes writes only attributes of the table ([`owns`]),
+//! so the table says what the writer writes. A model's lengths are inches and its angles radians, with y running up from the page's lower left; an
+//! element's are in its own units, with y running down from the page's top. A shape's pose on the page ([`Pose`], [`pose_2d`]) is worked out
+//! through every group around it, and the save writes what differs from the pose as read ([`Frame`]).
+mod cell_number;
+mod element_kind;
+pub(crate) mod names;
+mod outline_write;
+mod page_turn;
+mod save_same;
+mod section_delta;
+mod sheet_compare;
+mod tier2_delta;
 
 use diacraft_doc::{Passthrough, Shape, ShapeType, Sheet};
 
 use crate::read::Affine;
+use crate::write::{markup::lengths::same, paragraphs, splice, styling};
+pub(crate) use cell_number::{cell_number, frame_lost_a_number, frame_number};
+pub(crate) use element_kind::{is_group, is_segment};
+pub(crate) use outline_write::OutlineWrite;
+pub(crate) use page_turn::{NO_TURN, PageTurn, wrap_turn};
+pub(crate) use save_same::{Followed, one_cell_same, pose_extras_same, route_same_to_save, sheet_same, sheet_same_but, sheets_same, words_same};
+use save_same::{cell_moved, pin_place_edited, section_moved, section_same_to_save};
+use section_delta::section_delta_into;
+pub(crate) use tier2_delta::Tier2Delta;
 
 /// The sections of a shape's sheet the writer sets apart when it looks for what only the extension can carry: the outline's, the handles', the modifiers' and
 /// the two the text's formatting is read from. Each is the model's name of the section (a formula spells two of them another way).
 pub(crate) const SPECIAL_SECTIONS: [&str; 5] = ["Geometry", crate::sections::CONTROL, crate::sections::USER, "Character", "Paragraph"];
 
+/// The ownership table: each row is the attributes of a family that one group of cells feeds.
+pub(crate) const TABLE: &[Row] = &[
+    // Cells: PinX, PinY, LocPinX, LocPinY, Width, Height, Angle, FlipX, FlipY
     Row {
         family: Family::Transform,
         attributes: &["svg:x", "svg:y", "svg:width", "svg:height", "draw:transform", "svg:cx", "svg:cy", "svg:r", "svg:rx", "svg:ry"],
         action: Action::Regenerate,
         words: "a change of a shape's place, size or turn",
     },
+    // Cells: BeginX, BeginY, EndX, EndY
     Row {
         family: Family::Transform,
         attributes: &["svg:x1", "svg:y1", "svg:x2", "svg:y2", "draw:transform"],
         action: Action::Regenerate,
         words: "a change of the ends of a line",
     },
+    // Cells: Geometry, Connect
     Row {
         family: Family::Route,
         attributes: &[
@@ -35,18 +66,24 @@ pub(crate) const SPECIAL_SECTIONS: [&str; 5] = ["Geometry", crate::sections::CON
         action: Action::Regenerate,
         words: "a change of a connector's glue",
     },
+    // Cells: LayerMember, Layer
     Row {
         family: Family::Layer,
         attributes: &["draw:layer", "draw:display", "draw:protected"],
         action: Action::Regenerate,
         words: "a change of a shape's layer or of a layer's flags",
     },
+    Row { family: Family::Order, attributes: &["draw:z-index"], action: Action::Place, words: "a change of a shape's place among the others" },
+    // Cells: Geometry, Rounding, FlipX, FlipY
     Row {
         family: Family::Geometry,
         attributes: &["draw:enhanced-path", "draw:points", "svg:d", "draw:corner-radius", "draw:mirror-horizontal", "draw:mirror-vertical"],
         action: Action::Refuse,
         words: "a change of a shape's geometry",
     },
+    // Cells: FillPattern, FillForegnd, FillForegndTrans, LinePattern, LineWeight, LineColor, LineColorTrans, LineCap, BeginArrow,
+    // BeginArrowSize, EndArrow, EndArrowSize, ShdwPattern, ShapeShdwType, ShdwForegnd, ShdwForegndTrans, ShapeShdwOffsetX,
+    // ShapeShdwOffsetY, VerticalAlign, TopMargin, BottomMargin, LeftMargin, RightMargin
     Row {
         family: Family::Restyle,
         attributes: &[
@@ -101,6 +138,7 @@ pub(crate) const SPECIAL_SECTIONS: [&str; 5] = ["Geometry", crate::sections::CON
         action: Action::Regenerate,
         words: "a restyle of a shape",
     },
+    // Cells: PageWidth, PageHeight, PageLeftMargin, PageRightMargin, PageTopMargin, PageBottomMargin, PrintPageOrientation
     Row {
         family: Family::Page,
         attributes: &[
@@ -123,6 +161,8 @@ pub(crate) const SPECIAL_SECTIONS: [&str; 5] = ["Geometry", crate::sections::CON
     },
     // The attributes of the style of a paragraph and of a run: written into the style the file's paragraph or span names (where it stands, or a copy), for the
     // cells of the row that changed (`runs::owned`), the other attributes staying as the file has them.
+    // Cells: Size, Style, Case, Pos, Color, Letterspace, FontScale, Font, AsianFont, ComplexScriptFont, LangID, HorzAlign, Flags, IndLeft,
+    // IndRight, IndFirst, SpBefore, SpAfter, SpLine
     Row {
         family: Family::TextStyle,
         attributes: &[
@@ -184,6 +224,7 @@ pub(crate) const SPECIAL_SECTIONS: [&str; 5] = ["Geometry", crate::sections::CON
     },
     // **A bevel and a 3-D turn** (the extrusion row and its `draw:secondary-fill-color` row): what the effect cells make of a custom shape's
     // geometry and of its style, written again when one of them changes (`write::extrude`).
+    // Cells: `crate::extrusion::CELLS`
     Row {
         family: Family::Outline,
         attributes: &[
@@ -210,12 +251,14 @@ pub(crate) const SPECIAL_SECTIONS: [&str; 5] = ["Geometry", crate::sections::CON
         action: Action::Regenerate,
         words: "a change of a shape's bevel or 3-D turn",
     },
+    // Cells: BevelDepthColor
     Row {
         family: Family::Restyle,
         attributes: &["draw:secondary-fill-color"],
         action: Action::Regenerate,
         words: "a change of the colour of a shape's sides",
     },
+    // Cells: Geometry
     Row {
         family: Family::Outline,
         // The glue points of a custom shape's geometry are written again when the model's connection points changed (`glue.rs`).
@@ -225,6 +268,7 @@ pub(crate) const SPECIAL_SECTIONS: [&str; 5] = ["Geometry", crate::sections::CON
     },
     // **A flip of a shape of the file** (the bullet on flips): the mirrors and the text turn of a custom shape's geometry, a picture's
     // `style:mirror`, and, of a plain element written again as a custom shape, the attributes of its kind, which are taken out.
+    // Cells: FlipX, FlipY
     Row {
         family: Family::Outline,
         attributes: &[
@@ -254,6 +298,11 @@ pub(crate) const SPECIAL_SECTIONS: [&str; 5] = ["Geometry", crate::sections::CON
         action: Action::Regenerate,
         words: "a flip of a shape",
     },
+    // Cells: Text
+    Row { family: Family::Text, attributes: &[], action: Action::Refuse, words: "a change of a shape's text" },
+    // Cells: Style
+    Row { family: Family::Style, attributes: &[], action: Action::Refuse, words: "a change of a shape's style or of another cell" },
+];
 
 /// The cells that make a shape's place on the page, which the save compares by value and writes into the element: the nine of a frame and the
 /// four ends of a segment. A change to one is a change of the family *Transform*, and the rest of the shape is compared without them.
@@ -275,9 +324,6 @@ const PIN_PLACES: [&str; 2] = ["LocPinX", "LocPinY"];
 pub(crate) const WORDS_LINKS: &str =
     "a change of a shape's style links that leaves them naming different style sheets (the file says a parent, which is one style sheet)";
 
-/// The words of a refusal of a text set on a picture or an object frame.
-pub(crate) const WORDS_FRAME_TEXT: &str = "a text on a picture or an object frame (the file's place for the text of a graphic frame is not one this save writes, and the reader reads none from it)";
-
 /// One family of what the writer writes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Family {
@@ -287,6 +333,11 @@ pub(crate) enum Family {
     Route,
     /// A shape's place among its sisters.
     Order,
+    /// A shape's outline (`draw:enhanced-path`, `draw:points`, `svg:d` of a path), written in `write/elements/geometry.rs`.
+    Geometry,
+    /// A shape's text, written in `write/paragraphs/`.
+    Text,
+    /// A shape's styles and every other cell, written in `write/styling/`.
     Style,
     /// The attributes of a shape's automatic style that the cells of a restyle feed.
     Restyle,
@@ -322,6 +373,7 @@ pub(crate) enum Action {
     Refuse,
 }
 
+/// A row of the table: a family, the attributes it writes, and what an edit does.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Row {
     pub family: Family,
@@ -340,6 +392,9 @@ pub(crate) struct Pose {
     pub size: (f64, f64),
 }
 
+/// What a change of a 2-D shape's pose is: the pose of the model as it is against the pose of the model as it was read. A translation moves the
+/// element's translation and keeps a shear and every other term; a reshape is written whole in the canonical form of R7, dropping a shear with
+/// one note.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Frame {
     /// Nothing changed.
@@ -352,10 +407,12 @@ pub(crate) enum Frame {
 
 /// What the cells of a shape's sheet say besides its pose and, for a connector, its route.
 #[derive(Debug)]
+#[expect(clippy::large_enum_variant, reason = "made for one shape at a time and given up the same turn")]
 pub(crate) enum SheetChange {
     /// Nothing the save writes.
     Same,
     /// A restyle, an edit of the outline, or both, and what is carried by DiaCraft's extension (tier 2).
+    Edit { style: Option<styling::stylemap::StyleEdit>, geo: Option<GeoEdit>, delta: Option<Tier2Delta> },
     /// A change the writer does not write, in words.
     Refuse(&'static str),
 }
@@ -370,8 +427,7 @@ pub(crate) struct Tier2Edit {
     pub copy: bool,
     pub model: std::sync::Arc<Shape>,
     pub delta: Tier2Delta,
-    /// The tier-2 items of the shape that tier 3 found stale when the file was read (their native outputs changed in another program): the reader left them out, and
-    /// an edit that writes the extension again must not write them as current (`PageShapes::stale`).
+    /// The tier-2 items that tier 3 found stale when the file was read: the reader left them out, and an edit that writes the extension again must not write them as current (`PageShapes::stale`).
     pub stale: Vec<crate::ext::fingerprint::Key>,
     /// What the save writes of the shape's outline (a path, its points or its modifiers): the native outputs the fingerprints of the outline stand for change with it.
     pub outline: OutlineWrite,
@@ -385,11 +441,17 @@ pub(crate) struct Tier2Edit {
     pub onto: Vec<crate::ext::payload::Glue>,
     /// What the model glues the ends of a 1-D shape with data in the file to, with the places they are drawn at now: the glue the data carries is held to it. `None` for any other shape.
     pub glue_now: Option<Vec<crate::ext::payload::Glue>>,
-    /// The cells of a connector's ends that the glue the save writes rebuilds when the file is read: nothing of them is carried, and what the style carried of them
-    /// before is let go.
+    /// The cells of a connector's ends that the glue the save writes rebuilds when the file is read: nothing of them is carried, and what the style carried of them before is let go.
     pub rebuilt: Vec<&'static str>,
+    /// The pin and the turn of a line in a group that its ends do not say, as the model has them ([`crate::ext::line_place`]).
+    pub line_place: Option<crate::ext::line_place::LinePlace>,
+    /// The shape is a picture whose text is in the `draw:image` of its frame ([`super::picture_words`]).
+    pub image_words: bool,
+    /// The text ends in a line break that the markup has no paragraph for after the save ([`crate::ext::last_break`]).
+    pub text_end: bool,
     /// Whether the save writes the shape's words. The fingerprint of the formatting that the file's markup had (`fp-format`) counts them, so it is made again for the words written.
     pub retext: bool,
+    /// Whether the edit changed the shape's shadow: DiaCraft's data of the shadow's cells is then made anew against the style written (`write::styling::shadow`).
     pub shadow: bool,
     /// The save gives the shape its `ID` whether or not it carries other data: something names it, and the reader would number it by its place.
     pub stamp: bool,
@@ -401,13 +463,17 @@ pub(crate) struct Tier2Edit {
 
 /// What a shape's change is, besides its pose and, for a connector, its route.
 #[derive(Debug)]
+#[expect(clippy::large_enum_variant, reason = "made for one shape at a time and given up the same turn")]
 pub(crate) enum ShapeChange {
     Same,
     /// A restyle, a retext, or both.
     Edit {
+        style: Option<styling::stylemap::StyleEdit>,
+        text: Option<paragraphs::text::TextEdit>,
         geo: Option<GeoEdit>,
         delta: Option<Tier2Delta>,
         /// A change of the title or the description: the elements `svg:title` and `svg:desc` to write.
+        alt: Option<splice::shapes::alt::AltEdit>,
     },
     /// A change the writer does not write, in words.
     Refuse(&'static str),
@@ -419,7 +485,7 @@ pub(crate) enum ShapeChange {
 /// the cached value of a formula and not the formula, which [`cell_same`] does not see).
 fn modifier_changes(old: &Sheet, new: &Sheet, steps: &mut u64) -> Vec<(usize, f64)> {
     // The `User` section of each sheet is indexed once, by the number after `ODFMod` in a row's name: one pass of its rows, each a step, and one
-    // look in the index for each modifier of the new sheet (a search of the rows for each modifier, by a name made for it, was quadratic in the rows).
+    // look in the index for each modifier of the new sheet (a search of the rows for each modifier, by a name made for it, would be quadratic in the rows).
     let index = |sheet: &Sheet, steps: &mut u64| -> std::collections::HashMap<usize, f64> {
         let mut out = std::collections::HashMap::new();
         for user in sheet.sections.iter().filter(|s| s.name.as_str() == "User") {
@@ -465,19 +531,11 @@ pub(crate) fn static_local(local: &str) -> Option<&'static str> {
 pub(crate) fn refusal(family: Family) -> &'static str {
     TABLE.iter().find(|row| row.family == family && row.action == Action::Refuse).map_or("a change the writer does not write", |row| row.words)
 }
-/// The number a cell holds, or 0 when the sheet has no such cell (a frame's `Angle` and flips are only there when they are not 0); `None` for a
-/// cell whose value is not a number.
-pub(crate) fn cell_number(sheet: &Sheet, name: &str) -> Option<f64> {
-    match sheet.cell(name) {
-        None => Some(0.0),
-        Some(cell) => cell.value.as_ref().and_then(diacraft_doc::Value::number),
-    }
-}
 
 /// The map that takes a point of the shape's own frame to its parent's, inches, y up: subtract the pin's place in the frame, flip,
-/// turn counterclockwise, add the pin. `None` for a cell that is not a number.
+/// turn counterclockwise, add the pin. `None` for a cell that gives none ([`frame_number`]).
 pub(crate) fn local_to_parent(sheet: &Sheet) -> Option<Affine> {
-    let n = |name: &str| cell_number(sheet, name);
+    let n = |name: &str| frame_number(sheet, name);
     let (pin_x, pin_y, loc_x, loc_y, angle) = (n("PinX")?, n("PinY")?, n("LocPinX")?, n("LocPinY")?, n("Angle")?);
     let flip = |name: &str| n(name).map(|v| if v == 1.0 { -1.0 } else { 1.0 });
     let (fx, fy) = (flip("FlipX")?, flip("FlipY")?);
@@ -492,12 +550,14 @@ pub(crate) fn compose(outer: &Affine, inner: &Affine) -> Affine {
     inner.then(outer)
 }
 
-/// The pose of the 2-D shape whose own sheet is `sheet`, in a parent whose map to the page is `parent`. `None` for a cell that is not a number.
+/// The pose of the 2-D shape whose own sheet is `sheet`, in a parent whose map to the page is `parent`. `None` for a cell that gives none ([`frame_number`]).
 pub(crate) fn pose_2d(sheet: &Sheet, parent: &Affine) -> Option<Pose> {
     let map = compose(parent, &local_to_parent(sheet)?);
-    let (w, h) = (cell_number(sheet, "Width")?, cell_number(sheet, "Height")?);
+    let (w, h) = (frame_number(sheet, "Width")?, frame_number(sheet, "Height")?);
     Some(Pose { centre: map.apply(w / 2.0, h / 2.0), lin: [map.a, map.b, map.c, map.d], size: (w, h) })
 }
+/// A place on the page (inches, y up) in millionths of an inch, as DiaCraft's data carries the place an end was written at; `None` for a place that is no number or is past what a length may be.
+#[expect(clippy::cast_possible_truncation, reason = "a finite length below 1e9 inches times a million stays inside i64")]
 pub(crate) fn place_micro((x, y): (f64, f64)) -> Option<(i64, i64)> {
     let micro = |v: f64| Some(v).filter(|v| v.is_finite() && v.abs() < 1.0e9).map(|v| (v * 1.0e6).round() as i64);
     Some((micro(x)?, micro(y)?))
@@ -505,7 +565,7 @@ pub(crate) fn place_micro((x, y): (f64, f64)) -> Option<(i64, i64)> {
 
 /// The two ends of the 1-D shape whose own sheet is `sheet`, in a parent whose map to the page is `parent`: inches, y up.
 pub(crate) fn ends(sheet: &Sheet, parent: &Affine) -> Option<[(f64, f64); 2]> {
-    let n = |name: &str| cell_number(sheet, name);
+    let n = |name: &str| frame_number(sheet, name);
     Some([parent.apply(n("BeginX")?, n("BeginY")?), parent.apply(n("EndX")?, n("EndY")?)])
 }
 
@@ -520,7 +580,8 @@ pub(crate) fn frame(old: &Pose, new: &Pose) -> Frame {
     match (same_size && same_turn, same_point(old.centre, new.centre)) {
         (true, true) => Frame::Same,
         (true, false) => Frame::Translate { dx: new.centre.0 - old.centre.0, dy: new.centre.1 - old.centre.1 },
-        (false, _) => Frame::Reshape(*new),
+        // A side below 0 is written at its length (`super::drawn_frame`).
+        (false, _) => Frame::Reshape(Pose { size: (new.size.0.abs(), new.size.1.abs()), ..*new }),
     }
 }
 
@@ -531,10 +592,10 @@ pub(crate) fn turn_of(pose: &Pose) -> Option<f64> {
     rotation.then(|| if b == 0.0 && a > 0.0 { 0.0 } else { b.atan2(a) })
 }
 
-/// The flips a sheet holds, as the factors they put on the frame's axes: `-1` for a flipped axis (`FlipX` or `FlipY` 1), else `1`. `None` for a cell that is
-/// not a number.
+/// The flips a sheet holds, as the factors they put on the frame's axes: `-1` for a flipped axis (`FlipX` or `FlipY` 1), else `1`. `None` for a cell that gives
+/// none ([`frame_number`]).
 pub(crate) fn flips_of(sheet: &Sheet) -> Option<(f64, f64)> {
-    let flip = |name: &str| cell_number(sheet, name).map(|v| if v == 1.0 { -1.0 } else { 1.0 });
+    let flip = |name: &str| frame_number(sheet, name).map(|v| if v == 1.0 { -1.0 } else { 1.0 });
     Some((flip("FlipX")?, flip("FlipY")?))
 }
 
@@ -575,9 +636,11 @@ fn cell_same(a: &diacraft_doc::Cell, b: &diacraft_doc::Cell) -> bool {
     }
 }
 
+/// Whether a style cell the shape holds as an inherited one (`F="Inh"`) shows another value in `b` than in `a`: the file's attribute draws that value, so the change is written.
 /// A cached value of any other formula is no edit ([`cell_same`]).
 fn inherited_style_moved(name: &str, a: &diacraft_doc::Cell, b: &diacraft_doc::Cell) -> bool {
     use diacraft_doc::FormulaSlot;
+    if a.formula != FormulaSlot::Inherit || b.formula != FormulaSlot::Inherit || styling::stylemap::static_cell(name).is_none() {
         return false;
     }
     match (&a.value, &b.value) {
@@ -620,76 +683,13 @@ fn section_same(a: &diacraft_doc::Section, b: &diacraft_doc::Section, steps: &mu
         })
 }
 
-/// Whether the formula, the error, the attributes and the content of the pose cells of two sheets are the same, for the cells `of` names: the frame writes the
-/// pose cells' **values** (a move, a resize, a turn), and what the frame cannot say, a formula set on a cell whose value stays the same (`shape.pin` sets `LocPinX`
-/// to a formula), is carried by DiaCraft's extension. A cell one sheet has and the other lacks is the frame's.
-pub(crate) fn pose_extras_same<'a>(a: &Sheet, b: &Sheet, of: impl IntoIterator<Item = &'a &'static str>) -> bool {
-    of.into_iter().all(|name| match (a.cells.get(*name), b.cells.get(*name)) {
-        (Some(x), Some(y)) => x.formula.text() == y.formula.text() && x.error == y.error && x.raw == y.raw && x.extra == y.extra,
-        _ => true,
-    })
-}
-
-/// A place with a formula that changes its value is a calculation the frame follows (a resize), and one whose formula changed is carried
-/// by [`pose_extras_same`].
-fn pin_place_edited(a: &Sheet, b: &Sheet, name: &str) -> bool {
-    let number =
-        |s: &Sheet| s.cells.get(name).filter(|c| matches!(c.formula, diacraft_doc::FormulaSlot::Absent)).and_then(|c| c.value.as_ref()?.number());
-    matches!((number(a), number(b)), (Some(x), Some(y)) if !same(x, y))
-}
-
-/// Whether two sheets are the same to a save but for the values of the pose cells and, when `route` says so, a connector's route (`Geometry` section 0):
-/// the links, the cells but [`POSE_CELLS`], the formula and the rest of each pose cell but its value (a connector's end cells are the glue's: the save knows them from
-/// the connections), and every section, compared in order. `steps` counts what is compared.
-pub(crate) fn sheets_same(a: &Sheet, b: &Sheet, route: bool, steps: &mut u64) -> bool {
-    if *a == *b {
-        return true;
-    }
-    let in_route = |s: &diacraft_doc::Section| route && s.name.as_str() == "Geometry" && s.ix == Some(ROUTE_SECTION);
-    let (ka, kb): (Vec<_>, Vec<_>) = (a.sections.iter().filter(|s| !in_route(s)).collect(), b.sections.iter().filter(|s| !in_route(s)).collect());
-    a.links == b.links
-        && a.raw == b.raw
-        && a.passthrough == b.passthrough
-        && ka.len() == kb.len()
-        && cells_same(&a.cells, &b.cells, &POSE_CELLS, steps)
-        && pose_extras_same(a, b, POSE_CELLS.iter().filter(|name| !(route && END_CELLS.contains(name))))
-        && !PIN_PLACES.iter().any(|name| pin_place_edited(a, b, name))
-        && ka.iter().zip(&kb).all(|(x, y)| section_same(x, y, steps))
-}
-
-/// Whether two sheets are the same to a save, every cell compared as [`cell_same`] compares a shape's: the formula, and where there is none the
-/// value, so that what a recalculation made of a formula (its cached value) is no edit (the page's and the document's sheets
-/// were compared with a strict `==` that a recalculation alone made unequal, and every save was then refused). `steps` counts what is compared. A save of a
-/// package compares what the document file carries by [`sheet_delta`](diacraft_sheetxml::sheet_delta); a flat drawing has no such file, and its save
-/// compares the document's and the pages' sheets by this.
-pub(crate) fn sheet_same(a: &Sheet, b: &Sheet, steps: &mut u64) -> bool {
-    if *a == *b {
-        return true;
-    }
-    a.links == b.links
-        && a.raw == b.raw
-        && a.passthrough == b.passthrough
-        && a.sections.len() == b.sections.len()
-        && cells_same(&a.cells, &b.cells, &[], steps)
-        && a.sections.iter().zip(&b.sections).all(|(x, y)| section_same(x, y, steps))
-}
-
-/// [`sheet_same`], but for the cells named in `skip`, which are compared by the caller.
-pub(crate) fn sheet_same_but(a: &Sheet, b: &Sheet, skip: &[&str], steps: &mut u64) -> bool {
-    a.links == b.links
-        && a.raw == b.raw
-        && a.passthrough == b.passthrough
-        && a.sections.len() == b.sections.len()
-        && cells_same(&a.cells, &b.cells, skip, steps)
-        && a.sections.iter().zip(&b.sections).all(|(x, y)| section_same(x, y, steps))
-}
-
-/// Whether one cell is the same in two sheets to a save: absent from both, or present in both and [`cell_same`].
-pub(crate) fn one_cell_same(a: &Sheet, b: &Sheet, name: &str) -> bool {
-    match (a.cells.get(name), b.cells.get(name)) {
-        (None, None) => true,
-        (Some(x), Some(y)) => cell_same(x, y),
-        _ => false,
+/// Puts into `delta` the `Angle` of the member `sheet` of a turned or flipped group when it is no turn in (-pi, pi]: the markup says the turn and not the number, so DiaCraft's data does.
+pub(crate) fn carry_long_turn(delta: &mut Tier2Delta, sheet: &Sheet) {
+    let name = diacraft_doc::CellName::new("Angle");
+    let Some(cell) = sheet.cells.get(&name) else { return };
+    let long = cell.value.as_ref().and_then(diacraft_doc::Value::number).is_some_and(|a| a.is_finite() && (wrap_turn(a) - a).abs() > NO_TURN);
+    if long && !delta.cells.contains_key(&name) {
+        carry(delta, &name, Some(cell));
     }
 }
 
@@ -707,7 +707,7 @@ pub(crate) fn route_same(a: &Sheet, b: &Sheet, steps: &mut u64) -> bool {
 /// place it was read from nor by the media type it was declared under there (a package's manifest says one, a flat drawing's inline picture is told by its
 /// bytes). The same picture read from a package part (`Pictures/a.png`) and from a flat drawing's `office:binary-data` is one picture:
 /// a drawing saved in the other form is not changed by it.
-fn foreign_same(a: Option<&diacraft_doc::ForeignData>, b: Option<&diacraft_doc::ForeignData>) -> bool {
+pub(crate) fn foreign_same(a: Option<&diacraft_doc::ForeignData>, b: Option<&diacraft_doc::ForeignData>) -> bool {
     match (a, b) {
         (None, None) => true,
         (Some(a), Some(b)) => {
@@ -784,8 +784,19 @@ fn user_same_but_values(a: &diacraft_doc::Section, b: &diacraft_doc::Section, st
         })
 }
 
+/// **The shadow of an inner shadow in an edit**: ODF has no inner shadow, so the file says hidden while the shape's shadow is inner and on, whether this
+/// edit changed the pattern or only made the shadow inner, and the cell is carried. An edit that makes an inner shadow another kind writes the pattern the model has again.
+fn inner_shadow_edit(old: &Sheet, new: &Sheet, edit: &mut styling::stylemap::StyleEdit, delta: &mut Tier2Delta) {
     let Some(cell) = new.cells.get("ShdwPattern") else { return };
     let written = edit.changes.iter().position(|(c, _)| *c == "ShdwPattern");
+    let value = if styling::fx::inner_shadow(new) {
+        // A file that held the inner shadow already says hidden: nothing to write unless the edit writes the cell.
+        if !styling::fx::shadow_on(new) || (written.is_none() && styling::fx::inner_shadow(old) && styling::fx::shadow_on(old)) {
+            return;
+        }
+        styling::fx::hidden_shadow()
+    } else if styling::fx::inner_shadow(old) && written.is_none() {
+        let Some(value) = styling::stylemap::CellVal::of(cell).ok().or_else(|| styling::stylemap::CellVal::cached(cell)) else { return };
         value
     } else {
         return;
@@ -802,12 +813,19 @@ fn user_same_but_values(a: &diacraft_doc::Section, b: &diacraft_doc::Section, st
 }
 
 /// What an edit decides about the display forms before the cells are written: whether the shadow is visible in the file, and the gradient the edit makes, changes or takes off.
+fn fx_before(old: &Sheet, new: &Sheet, edit: &mut styling::stylemap::StyleEdit, delta: &mut Tier2Delta) {
     inner_shadow_edit(old, new, edit, delta);
     // The shadow is visible in the file when this edit writes the cell that says so as 1 (`stylemap`: the reader gives `ShapeShdwType` 1 only with a visible shadow).
     edit.shadow_visible = Some(edit.changes.iter().any(|(c, v)| *c == "ShdwPattern" && v.as_ref().and_then(|v| v.number) == Some(1.0)));
     // **A gradient of DiaCraft's own the edit makes or changes** is written as a display form: its attributes name a definition made from its stops and its layout, and
     // `FillGradientEnabled` is the attribute's own. The layout, the angle and the stops ride in DiaCraft's data, whole, whether or not they changed in this edit (the reader makes a stand-in
     // of the gradient, which the carried cells take the place of). A hatch of an existing shape is not written as a display form: its marks' colour is the attribute the ground
+    // would take, which the file's own fingerprint of the cell would call stale. The cells are compared whatever the box ([`crate::write::styling::fx::fill_of_cells`]); a size change alone
+    // renames the definition in [`box_restyle`].
+    let (was, is) = (styling::fx::fill_of_cells(old), styling::fx::fill_of_cells(new));
+    if matches!(is, Some(styling::fx::Fill::Gradient(_))) && was != is {
+        edit.fx = styling::fx::fill_of(new);
+    } else if matches!(was, Some(styling::fx::Fill::Gradient(_))) && !matches!(is, Some(styling::fx::Fill::Gradient(_))) {
         // The shape had a gradient written as a display form and has none now: the style says the plain fill the model has (a pattern of 0 is none, any other solid, which is the
         // colour of the marks for a pattern the file cannot say).
         edit.fx_off = Some(if constant_zero(new, "FillPattern") { "none" } else { "solid" });
@@ -822,6 +840,10 @@ fn user_same_but_values(a: &diacraft_doc::Section, b: &diacraft_doc::Section, st
 
 /// **The definition a resize alone names**: the shape has a linear gradient of DiaCraft's to say, its cells are as they were, and its new box gives another name than its old one.
 /// `None` otherwise, and while the cells are still the stand-in of a gradient the file holds: that one is the file's and is kept, and LibreOffice lays it out on the new box as DiaCraft does.
+fn box_restyle(old: &Shape, new: &Shape) -> Option<styling::fx::Fill> {
+    let is = styling::fx::fill_of(&new.sheet).filter(styling::fx::Fill::is_gradient)?;
+    let was = styling::fx::fill_of(&old.sheet)?;
+    (was != is && styling::fx::fill_of_cells(&old.sheet) == styling::fx::fill_of_cells(&new.sheet)).then_some(())?;
     let held = new.ext.get().map_or(&[][..], |e| e.odf.held.as_slice());
     let stamp = diacraft_doc::fill_style_stamp(&new.sheet);
     let files_own = diacraft_doc::held_fill_attr(held, "fill-gradient-name").is_some_and(|(value, _)| value.stamp == Some(stamp))
@@ -831,11 +853,15 @@ fn user_same_but_values(a: &diacraft_doc::Section, b: &diacraft_doc::Section, st
 
 /// What follows from the cells the edit wrote, where the markup says another thing than the model's unchanged cell: the ground's transparency, which one attribute says
 /// with the marks', and the type of a shadow, which follows its visibility.
+fn fx_follow(new: &Sheet, edit: &styling::stylemap::StyleEdit, delta: &mut Tier2Delta) {
+    // **The ground's transparency follows the marks' only for a hatch** (one `draw:opacity` says the marks' share, and the reader gives the ground the same share where the fill is a hatch over
+    // its ground): an edit that writes the marks' share says it for the ground of such a fill, so a ground whose share is another is carried, and one the model has
     // none of is taken out in DiaCraft's data (a file's own hatch is read so, whatever this edit knows of the fill). For any other fill the reader gives the ground nothing, so a ground the
     // model has is carried whatever its share. (The random looks of `fx_native.rs` found a ground left as the file said it.)
     if let Some((_, written)) = edit.changes.iter().find(|(c, _)| *c == "FillForegndTrans") {
         let share = |c: &diacraft_doc::Cell| c.value.as_ref().and_then(diacraft_doc::Value::number);
         let marks = written.as_ref().and_then(|v| v.number);
+        let read_with_marks = matches!(edit.fx, Some(styling::fx::Fill::Hatch(..)));
         match new.cells.get("FillBkgndTrans") {
             Some(ground) if !read_with_marks || marks.is_none() || share(ground).zip(marks).is_none_or(|(g, m)| (g - m).abs() > 1e-9) => {
                 carry(delta, &diacraft_doc::CellName::new("FillBkgndTrans"), Some(ground));
@@ -860,6 +886,8 @@ fn user_same_but_values(a: &diacraft_doc::Section, b: &diacraft_doc::Section, st
 /// What the stand-in the reader makes of a gradient written as a display form (`fill`) is put over, in DiaCraft's data: the cells of the layout and the angle, taken out when the model has none,
 /// and the stops. (The stand-in makes the layout, and the angle of a linear gradient: those are taken out when the model has none; `RotateGradientWithShape` is carried when the
 /// model has it and is no removal otherwise.)
+fn fx_over_stand_in(new: &Sheet, fill: styling::fx::Fill, delta: &mut Tier2Delta) {
+    let linear = matches!(fill, styling::fx::Fill::Gradient(key) if key.dir == 0);
     for name in ["FillGradientDir", "FillGradientAngle", "RotateGradientWithShape"] {
         if name == "FillGradientDir" || (name == "FillGradientAngle" && linear) || new.cells.contains_key(name) {
             carry(delta, &diacraft_doc::CellName::new(name), new.cells.get(name));
@@ -873,17 +901,38 @@ fn user_same_but_values(a: &diacraft_doc::Section, b: &diacraft_doc::Section, st
 }
 
 /// What differs between two sheets of one shape, but for the pose cells and, when `route` says so, a connector's route: the style cells that
+/// changed ([`crate::write::styling::stylemap`]), or why the change is not one the writer writes. Sections are compared whole, row by row, and any that
 /// differs is refused here; cells directly under the sheet are told apart one by one.
 pub(crate) fn sheet_change(old: &Sheet, new_sheet: &std::sync::Arc<Sheet>, route: bool, steps: &mut u64) -> SheetChange {
+    use crate::write::styling::stylemap::StyleEdit;
+    let new: &Sheet = new_sheet;
+    let Some(modifiers) = sheet_compare::handle_drags(old, new, route, steps) else { return SheetChange::Same };
+    let parent = match sheet_compare::linked_parent(old, new) {
+        Ok(parent) => parent,
+        Err(words) => return SheetChange::Refuse(words),
+    };
     if old.raw != new.raw || old.passthrough != new.passthrough {
         return SheetChange::Refuse("a change of an attribute or an element the model keeps without a cell");
     }
+    let (ka, kb) = (sheet_compare::kept_sections(old, route), sheet_compare::kept_sections(new, route));
+    let (mut delta, followed) = (Tier2Delta::default(), Followed::of_shape(new, steps));
+    sheet_compare::carried_sections(&ka, &kb, followed, &mut delta, steps);
+    sheet_compare::title_and_description(&ka, &kb, followed, &mut delta, steps);
+    sheet_compare::text_rows(&ka, &kb, new, followed, &mut delta, steps);
+    sheet_compare::control_sections(&ka, &kb, &modifiers, followed, &mut delta, steps);
+    let outline = sheet_compare::outline_changed(&ka, &kb, followed, steps);
+    let mut edit = StyleEdit::default();
+    sheet_compare::cell_changes(old, new, &mut edit, &mut delta, steps);
+    sheet_compare::margins(new, &mut edit, &mut delta);
+    fx_before(old, new, &mut edit, &mut delta);
+    sheet_compare::carry_unwritten(new, &mut edit, &mut delta);
     fx_follow(new, &edit, &mut delta);
     if let Some(fill) = edit.fx {
         fx_over_stand_in(new, fill, &mut delta);
     }
-        return SheetChange::Refuse("a sheet that holds two sections of one name (the file carries a section by its name)");
-    }
+    delta.inherited_written = sheet_compare::inherited_written(new, &edit);
+    let geo = (outline || !modifiers.is_empty()).then(|| GeoEdit { sheet: std::sync::Arc::clone(new_sheet), outline, modifiers });
+    delta.sections = crate::ext::section_twins::with_twins(std::mem::take(&mut delta.sections), &new.sections);
     edit.parent = parent;
     if edit.is_empty() && geo.is_none() && delta.is_empty() {
         SheetChange::Same
@@ -912,9 +961,11 @@ pub(crate) fn carry(delta: &mut Tier2Delta, name: &diacraft_doc::CellName, now: 
 /// The sections of `a` (the baseline's) and `b` (the model's) that differ, by their keys: those of `b` that are new or differ are carried, those of `a` that `b`
 /// lacks are gone.
 ///
+/// The work is linear in the sections of the two: those of `a` are indexed by their keys once, those of `b` are looked up in the
 /// index, and the keys of `b` are kept in a set that the removals are looked up in, so that no section is searched for among the others; and every turn of
 /// every loop is charged to `steps`, the save's own count.
 /// **Whether the text's rows of `sheet` ride whole in DiaCraft's data**: one of its `Character` or `Paragraph` sections holds a formula, which no run's or paragraph's style can
+/// say. The retext then writes the values ([`crate::write::paragraphs::runs::Rows::of_values`]), and a row that no character uses is no loss.
 pub(crate) fn text_rows_ride(sheet: &Sheet, steps: &mut u64) -> bool {
     sheet.sections.iter().filter(|s| matches!(s.name.as_str(), "Character" | "Paragraph")).any(|s| holds_a_formula(s, steps))
 }
@@ -931,45 +982,16 @@ fn holds_a_formula(section: &diacraft_doc::Section, steps: &mut u64) -> bool {
 pub(crate) fn geometry_into_delta(old: &Sheet, new: &Sheet, delta: &mut Tier2Delta, steps: &mut u64) {
     let of =
         |s: &Sheet| -> Vec<std::sync::Arc<diacraft_doc::Section>> { s.sections.iter().filter(|x| x.name.as_str() == "Geometry").cloned().collect() };
-    section_delta_into(&of(old), &of(new), delta, steps);
+    section_delta_into(&of(old), &of(new), Followed::of_shape(new, steps), delta, steps);
 }
 
-fn section_delta_into(
-    a: &[std::sync::Arc<diacraft_doc::Section>],
-    b: &[std::sync::Arc<diacraft_doc::Section>],
-    delta: &mut Tier2Delta,
-    steps: &mut u64,
-) {
-    use std::collections::{BTreeMap, BTreeSet};
-    type Key<'a> = (&'a str, Option<u32>);
-    // The first of a key is the one a search for the key finds.
-    let mut held: BTreeMap<Key<'_>, &std::sync::Arc<diacraft_doc::Section>> = BTreeMap::new();
-    for s in a {
-        *steps = steps.saturating_add(1);
-        held.entry((s.name.as_str(), s.ix)).or_insert(s);
-    }
-    let mut kept: BTreeSet<Key<'_>> = BTreeSet::new();
-    for s in b {
-        *steps = steps.saturating_add(1);
-        kept.insert((s.name.as_str(), s.ix));
-        match held.get(&(s.name.as_str(), s.ix)) {
-            Some(o) if std::sync::Arc::ptr_eq(o, s) || section_same(o, s, steps) => {}
-            _ => delta.sections.push(std::sync::Arc::clone(s)),
-        }
-    }
-    for s in a {
-        *steps = steps.saturating_add(1);
-        if !kept.contains(&(s.name.as_str(), s.ix)) {
-            delta.removed_sections.push(diacraft_doc::SectionKey { name: s.name.clone(), ix: s.ix });
-        }
-    }
-}
-
+/// Sets `StyleEdit::fill_kind` for an edit that sets a fill colour or turns a gradient off and says nothing of `FillPattern`: `solid` when the model's fill
 /// pattern is 1, so that a style that states no fill mode, or a gradient, a hatch or a bitmap, is drawn with the colour set. `new` is the shape's sheet and
 /// `resolved` is asked for the value of a fill cell (`FillPattern`, `FillGradientEnabled`) that the sheet holds none of, and gives what the shape's styles give
 /// it, so a pattern and a gradient the shape inherits are found as its own are. Nothing is stated when the model still holds a gradient (the colour is then not
 /// the fill), and for any other pattern: 0 is a fill the file already states (`none`, and a bitmap or a hatch that is not solid, which the reader reads as 0), and
 /// it is the file's to keep as it is, since the edit does not change the pattern.
+pub(crate) fn decide_fill(edit: &mut styling::stylemap::StyleEdit, new: &Sheet, mut resolved: impl FnMut(&str) -> Option<f64>) {
     let set = |name: &str| edit.changes.iter().any(|(c, v)| *c == name && v.is_some());
     let gradient_off = edit.changes.iter().any(|(c, v)| *c == "FillGradientEnabled" && v.as_ref().is_some_and(|v| v.number == Some(0.0)));
     if edit.changes.iter().any(|(c, _)| *c == "FillPattern") || !(set("FillForegnd") || gradient_off) {
@@ -982,6 +1004,10 @@ fn section_delta_into(
     edit.fill_kind = (held("FillPattern") == Some(1.0)).then_some("solid");
 }
 
+/// Sets `StyleEdit::line` for an edit that changes a line-end cell, the line's weight, its pattern or its cap: the numbers of the six cells a line end's attributes and a dash's form are
+/// worked out from, each the new sheet's own or, where it holds none, what `resolved` says its line style gives it (`None`: nothing does, and the number is left out).
+pub(crate) fn decide_line_end(edit: &mut styling::stylemap::StyleEdit, new: &Sheet, mut resolved: impl FnMut(&str) -> Option<f64>) {
+    use crate::write::styling::stylemap::{ARROW_CELLS, LINE_END_CELLS};
     // A line end's cells, or the line's weight, which the width of a marker of DiaCraft's own is worked out from (the row); the line's pattern or its cap, which the form of its dash follows
     // (a flat cap draws the form).
     if !edit.changes.iter().any(|(c, _)| ARROW_CELLS.contains(c) || matches!(*c, "LineWeight" | "LinePattern" | "LineCap")) {
@@ -1001,16 +1027,6 @@ fn section_delta_into(
     }
 }
 
-/// Whether the `Character` and `Paragraph` sections of two sheets are the same to a save: the same sections, row by row (the retext compares them by what the
-/// text uses of them).
-fn text_rows_same(a: &Sheet, b: &Sheet, steps: &mut u64) -> bool {
-    let pick = |s: &Sheet| -> Vec<std::sync::Arc<diacraft_doc::Section>> {
-        s.sections.iter().filter(|x| matches!(x.name.as_str(), "Character" | "Paragraph")).cloned().collect()
-    };
-    let (x, y) = (pick(a), pick(b));
-    x.len() == y.len() && x.iter().zip(&y).all(|(p, q)| std::sync::Arc::ptr_eq(p, q) || section_same(p, q, steps))
-}
-
 /// What differs between two shapes besides their pose and route (see [`sheet_change`]): a restyle, a retext, nothing, or a refusal in words.
 pub(crate) fn shape_change(
     old: &Shape,
@@ -1022,30 +1038,33 @@ pub(crate) fn shape_change(
 ) -> ShapeChange {
     *steps = steps.saturating_add(1);
     // A text is compared when its characters or markers differ, or a row of the runs or paragraphs does (the rows are compared by their cells there).
-    let rows_differ = !text_rows_same(&old.sheet, &new.sheet, steps);
-    let text = if crate::ext::text_same(old.text.as_ref(), new.text.as_ref()) && !rows_differ {
+    let text = if words_same(old, new, steps) {
         None
     } else if !old.children.is_empty() || !new.children.is_empty() {
         // **A group's own text is its face's**: a `draw:g` holds no paragraph, and the save writes the face again with the words
         // (`compare::face_edit`), so no element of the group is retexted. Its rows are the group's (its entry carries them, the face writes what they say).
         None
-    } else if old.kind == ShapeType::Foreign || new.kind == ShapeType::Foreign {
-        // A picture or an object frame: the reader reads no text from it (its picture is the frame's), and no spec says where in the file the text of a
-        // graphic frame goes, so a text set on one is refused, in words, and not written where it would read back as none (class F3).
-        return ShapeChange::Refuse(WORDS_FRAME_TEXT);
+    } else if let Some(words) =
+        (old.kind == ShapeType::Foreign || new.kind == ShapeType::Foreign).then(|| super::picture_words::refused(old, new)).flatten()
+    {
+        // A picture's text goes in its `draw:image`; an object frame has no place for one, and a text set on it is refused in words and not written where it would read back as none.
+        return ShapeChange::Refuse(words);
     } else {
+        match paragraphs::text::text_edit(old, new, palette, steps, room) {
+            Ok(edit) => edit,
+            Err(words) if words == paragraphs::text::MEMORY_WORDS => return ShapeChange::Memory,
             Err(words) => return ShapeChange::Refuse(words),
         }
     };
     // The names and the links to a master are carried by the extension; everything else the shape holds is the writer's to write or to refuse.
-    let fields = old.name != new.name || old.name_u != new.name_u || old.master != new.master || old.master_shape != new.master_shape;
+    let fields = names::differ(old, new);
     let plain = old.kind == new.kind
         && old.del == new.del
         && old.data1 == new.data1
         && old.data2 == new.data2
         && old.data3 == new.data3
         && foreign_same(old.foreign.as_deref(), new.foreign.as_deref())
-        && old.raw == new.raw
+        && names::same_attributes(&old.raw, &new.raw)
         && passthrough_same(&old.passthrough, &new.passthrough)
         && shape_kept_same(old, new);
     if !plain {
@@ -1065,9 +1084,9 @@ pub(crate) fn shape_change(
         fx_over_stand_in(&new.sheet, fill, delta.get_or_insert_with(Tier2Delta::default));
     }
     if fields {
-        delta.get_or_insert_with(Tier2Delta::default).fields = true;
+        names::note(delta.get_or_insert_with(Tier2Delta::default), old, new);
     }
-    // A group's own rows are DiaCraft's document file's, and the elements of its members are theirs: no element of a group is written from its rows.
+    let alt = sheet_compare::alt_edit(old, new, &mut delta);
     if style.is_none() && text.is_none() && geo.is_none() && delta.is_none() && alt.is_none() {
         ShapeChange::Same
     } else {
@@ -1076,3 +1095,13 @@ pub(crate) fn shape_change(
 }
 
 #[cfg(test)]
+#[path = "../../../../../unit-tests/crates/odg/src/write/elements/own/section_agrees.rs"]
+mod section_agrees;
+
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/odg/src/write/elements/own/stamp_agrees.rs"]
+mod stamp_agrees;
+
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/odg/src/write/elements/own/tests.rs"]
+mod tests;

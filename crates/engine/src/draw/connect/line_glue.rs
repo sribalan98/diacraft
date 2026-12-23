@@ -1,20 +1,18 @@
-//! Glue of a one-dimensional shape's end to another one-dimensional shape's line (ours).
+//! Glue of a one-dimensional shape's end to another one-dimensional shape's line:
+//! a cause of a cause-and-effect diagram keeps its arrowhead on the
+//! line it feeds. A line takes such glue when its `User.GlueToLine` row is true; any other line is refused.
 //!
-//! A cause of a cause-and-effect diagram is placed with its arrowhead on the line it feeds (the effect's spine, a category's or a cause's shaft) and stays on it when that line moves. A line that
-//! takes such glue says so with its `User.GlueToLine` row (a master of ours holds it, true); any other line is refused as before ("no connector is glued to another").
-//!
-//! * The end is glued **at the point of the line nearest where it is** (the place a person dropped it), as a share `t` of the line from its begin, held between 0 and 1.
-//! * Its two cells hold formulas over the line's ends, `Sheet.N!BeginX+(Sheet.N!EndX-Sheet.N!BeginX)*t` and the same in y, with the place as their result: a move, a resize or a turn of the line
-//!   carries the end with it by recalculation, and the share it holds stays the same. A `.diacraft`, VSDX or `.odg` file keeps the formulas.
-//! * No `Connect` row is written for it (no part number names a point of a line's geometry): the end answers as free, and a move of the glued shape itself moves the end
-//!   with it as it moves any end that no row holds.
-//! * Both shapes must stand on the page itself (not in a group), where their ends are places on the page; a shape in a group is refused in words. One undo step with the command.
+//! * The end is glued at the point of the line nearest where it is, as a share `t` of the line from its begin, held between 0 and 1.
+//! * Its two cells hold `Sheet.N!BeginX+(Sheet.N!EndX-Sheet.N!BeginX)*t` and the same in y, so a recalculation carries the end with the line; the
+//!   three formats keep the formulas.
+//! * No `Connect` row is written, for no part number names a point of a line's geometry: the end answers as free.
+//! * Both shapes stand on the page itself; a shape in a group is refused in words. One undo step with the command.
 
 use diacraft_doc::{CellAddr, CellEdit, Document, RowKey, SheetRef, Value};
 
-use super::Problem;
-use super::connectors::Which;
-use super::read::Reader;
+use crate::draw::Problem;
+use crate::draw::connectors::Which;
+use crate::draw::read::Reader;
 use crate::stencil::number_text;
 
 /// The `User` row of a line that takes the glue of another line's end.
@@ -55,10 +53,18 @@ pub(crate) fn glue(doc: &mut Document, page: u32, id: u32, which: Which, target:
     if id == target {
         return Err(Problem::bad("a line's end is not glued to its own line"));
     }
+    if crate::draw::connector_glue::hangs_on(doc, page, target, id) {
+        return Err(Problem::bad(format!(
+            "shape {target} hangs on shape {id} (an end of it is held on it, directly or through other lines and connectors): gluing shape {id}'s end to it would make a loop"
+        )));
+    }
     let (end, line_begin, line_end) = {
         let reader = Reader::new(doc);
         let at = reader.find(page, id).ok_or_else(|| Problem::bad(format!("page {page} has no shape {id}")))?;
         let to = reader.find(page, target).ok_or_else(|| Problem::bad(format!("page {page} has no shape {target}")))?;
+        if let Some(layer) = crate::draw::layers::glue_barred(reader.worked(), page, &to) {
+            return Err(Problem::bad(crate::draw::layers::glue_words(target, &layer)));
+        }
         if at.path.len() > 1 || to.path.len() > 1 {
             return Err(Problem::bad("a line in a group takes no glue of another line's end yet; ungroup it first"));
         }
@@ -77,18 +83,18 @@ pub(crate) fn glue(doc: &mut Document, page: u32, id: u32, which: Which, target:
     let cell = |axis: &str, value: f64| {
         diacraft_doc::Cell::with_formula(&held_formula(target, axis, &share), Some(Value::from_text(&number_text(value)))).with_unit("IN")
     };
-    let at = super::require_shape(doc, page, id)?;
+    let at = crate::draw::require_shape(doc, page, id)?;
     let sheet = SheetRef::Shape(at);
     let writes = vec![
         (sheet.clone(), CellAddr::direct(which.x_cell()), CellEdit::Cell(cell("X", place.0))),
         (sheet, CellAddr::direct(which.y_cell()), CellEdit::Cell(cell("Y", place.1))),
     ];
-    super::write_cells(doc, writes)?;
+    crate::draw::write_cells(doc, writes)?;
     // The end was perhaps glued to a shape before: that glue is let go of, as a new place for an end lets it go.
-    super::connectors::set_glue(doc, page, id, which, None)?;
+    crate::draw::connectors::set_glue(doc, page, id, which, None)?;
     Ok(())
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../../unit-tests/crates/engine/src/draw/connect/line_glue/tests.rs"]
+mod tests;

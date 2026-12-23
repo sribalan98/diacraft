@@ -1,32 +1,33 @@
-//! The list of recent drawings: what the window remembers of the drawings a person opens and saves, kept apart from the
-//! settings in a file of its own, `recent.toml`, in the platform's folder for state (the owner's ruling of 2026-11-29).
+//! The list of recent drawings: what the window remembers of the drawings a person opens and saves, kept
+//! apart from the settings in `recent.toml`, in the platform's folder for state, which `recent/disk.rs` reads and writes.
 //!
-//! **What an entry holds**: the path as the system gave it (absolute, not resolved through links), the time it was last opened or saved (UTC), whether it is on
-//! the recent list and whether it is a favourite. Nothing else: no file contents, no picture, no property read from the file. **The list is the person's own data**
-//! Nothing in this module writes a path of the list into a note, a log line or an error; a note names `recent.toml` and counts, never an entry.
-//!
-//! **Order**: newest first by the stored time, and an entry stored at the same time as another comes before it when it was added later. An entry stored with a time
-//! in the future (a clock that was wrong) is listed by that time.
-//!
-//! **Length**: the list keeps at most [`MAX_RECENT`] recent entries and [`MAX_FAVORITES`] favourites, newest first; a favourite stays a favourite
-//! when it drops off the recent list. **The number of the Options box** ([`RecentStore::set_limit`]) **changes only how many rows show, never what is kept**:
-//! 0 shows none and forgets none, and the number writes nothing to the file (the census, 2026-11-29).
-//!
-//! **Favourites are listed by file name**, ascending, case ignored (observed), and the path decides between two of one name.
-//!
-//! **The file is hostile input**, as `config.toml` is: [`parse`] reads it within [`MAX_RECENT_FILE_BYTES`], drops an entry whose path is not absolute, is longer than
-//! [`MAX_PATH_BYTES`], holds a control character or repeats an earlier one, keeps at most the caps, and says what it dropped in one sentence. The desktop's side, where the file
-//! lives and how it is read, locked and written, is `recent_disk.rs`.
-//!
-//! **Who changes it.** The window, and only for what the person does in it: the window calls [`RecentStore::add`] after an open or a save that was the person's.
-//! The command line and the MCP server keep no list, and the browser version has none: its store is [`RecentStore::off`].
+//! An entry holds the path as the system gave it, its last open or save time (UTC), and whether it is recent and a favourite, and nothing
+//! else. The list is the person's own data: no note, log line or error names a path of it. Recent entries go newest
+//! first, a later one first among equal times and a future time as it is, at most [`MAX_RECENT`]; favourites, at most
+//! [`MAX_FAVORITES`], go by file name, case ignored, then path, and stay favourites when they drop off the recent list.
+//! [`parse`] reads the file as hostile input within [`MAX_RECENT_FILE_BYTES`]: it drops an entry whose path is not absolute, is longer than
+//! [`MAX_PATH_BYTES`], holds a control character or repeats one, and says what it dropped in one sentence. Only the window changes the list,
+//! for what the person does in it; the command line, the MCP server and the browser keep none ([`RecentStore::off`]).
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) mod disk;
+mod dropped;
+mod recent_change;
+mod recent_list;
+mod unreadable;
+
+pub use dropped::RECENT_FILE;
+pub use jiff::Timestamp;
+pub use jiff::tz::TimeZone;
+pub use recent_change::RecentChange;
+pub use recent_list::{MAX_FAVORITES, RecentList, name_text};
+pub use unreadable::Unreadable;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-pub use jiff::Timestamp;
-pub use jiff::tz::TimeZone;
+use dropped::Dropped;
 use toml_edit::{ArrayOfTables, DocumentMut, Item, Table, value};
 
 /// The lock file two windows take before they change the list, beside it.
@@ -66,7 +67,6 @@ pub struct RecentEntry {
     pub favorite: bool,
 }
 
-    fn path(&self) -> Option<&str> {
 /// Why a change was refused, in words.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum RecentError {
@@ -92,18 +92,6 @@ pub struct Parsed {
     pub newer: Option<u32>,
 }
 
-struct Dropped {
-    past_caps: usize,
-    not_absolute: usize,
-    too_long: usize,
-    control: usize,
-    repeated: usize,
-    no_time: usize,
-    not_an_entry: usize,
-}
-
-impl Dropped {
-    fn sentence(&self) -> Option<String> {
 enum Bad {
     NotAbsolute,
     TooLong,
@@ -135,7 +123,7 @@ pub struct RecentTick {
     pub next_in: Option<Duration>,
 }
 
-/// The list and where it is kept: what the window holds. Its public API is small on purpose (builds on it): [`RecentStore::add`],
+/// The list and where it is kept: what the window holds. Its public API is small on purpose (the recent menu builds on it): [`RecentStore::add`],
 /// [`RecentStore::recent`], [`RecentStore::favorites`], [`RecentStore::remove`], [`RecentStore::clear`], [`RecentStore::set_favorite`] and [`RecentStore::set_limit`], with
 /// [`RecentStore::tick`] and [`RecentStore::flush`] to write and [`RecentStore::reload`] to read what another window wrote.
 pub struct RecentStore {
@@ -150,18 +138,21 @@ pub struct RecentStore {
     pub(crate) limit: usize,
     pub(crate) last_write: Option<web_time::Instant>,
     /// The file was written by a newer build: it is never written over.
+    #[cfg_attr(
+        target_arch = "wasm32",
+        expect(dead_code, reason = "the browser keeps no list between runs, so nothing asks whether a newer one was found")
+    )]
     pub(crate) newer: bool,
     pub(crate) notes: Vec<String>,
     pub(crate) told_failure: bool,
     clock: WallClock,
-    /// The time zone a row's time is told in: the machine's unless a test pins one ([`RecentStore::with_zone`]).
-    zone: Option<TimeZone>,
+    /// The time zone a row's time is told in: the machine's unless a test pins one.
+    pub(crate) zone: Option<TimeZone>,
     pub(crate) home: Option<PathBuf>,
 }
 
 /// What a store's clock is: the time now, in UTC.
 pub type WallClock = Arc<dyn Fn() -> Timestamp + Send + Sync>;
-
 
 impl RecentStore {
     pub(crate) fn with_backend(backend: Backend) -> RecentStore {
@@ -234,7 +225,6 @@ impl RecentStore {
         false
     }
 
-
     /// The folder `recent.toml` is in, when the list is kept in one. It names the person's state folder, never a drawing.
     pub fn dir(&self) -> Option<&Path> {
         match &self.backend {
@@ -279,7 +269,7 @@ impl RecentStore {
         self.list.entries.len()
     }
 
-    /// The number of recent rows that show: [`MAX_RECENT`] until a later change option sets another. It keeps every entry.
+    /// The number of recent rows that show: [`MAX_RECENT`] until the recent menu's option sets another. It keeps every entry.
     pub fn limit(&self) -> usize {
         self.limit
     }
@@ -478,7 +468,7 @@ impl RecentStore {
         #[cfg(not(target_arch = "wasm32"))]
         if let Backend::Disk(dir) = &self.backend {
             let dir = dir.clone();
-            let read = crate::recent_disk::read(&dir);
+            let read = crate::recent::disk::read(&dir);
             if let Some(note) = read.note {
                 self.notes.push(note);
             }
@@ -497,7 +487,7 @@ impl RecentStore {
             #[cfg(not(target_arch = "wasm32"))]
             Backend::Disk(dir) => {
                 let dir = dir.clone();
-                let written = crate::recent_disk::write_merged(&dir, &self.pending)?;
+                let written = crate::recent::disk::write_merged(&dir, &self.pending)?;
                 if let Some(note) = written.note {
                     self.notes.push(note);
                 }
@@ -507,7 +497,7 @@ impl RecentStore {
                 if written.newer {
                     // Another build wrote a newer file meanwhile: it is not written over, and the list lives for the run.
                     self.newer = true;
-                    self.notes.push(crate::recent_disk::newer_note());
+                    self.notes.push(crate::recent::disk::newer_note());
                 } else {
                     self.list = written.list;
                 }
@@ -584,9 +574,6 @@ pub fn same_path(a: &str, b: &str, fold: bool) -> bool {
     if fold { a == b || a.to_lowercase() == b.to_lowercase() } else { a == b }
 }
 
-    entries: Vec<RecentEntry>,
-    fn position(&self, path: &str, fold: bool) -> Option<usize> {
-    fn trim(&mut self) {
 /// Reads the bytes of `recent.toml` as the module says: `Err` for a file that is not a list at all (it is moved aside unread), else the list, with one sentence for what it
 /// dropped. Never panics, and costs at most a pass over the bytes and a sort of what they hold.
 pub fn parse(bytes: &[u8]) -> Result<Parsed, Unreadable> {
@@ -602,6 +589,7 @@ fn parse_with(bytes: &[u8], fold: bool) -> Result<Parsed, Unreadable> {
     let version = doc.get("version").and_then(Item::as_integer).and_then(|v| u32::try_from(v).ok()).unwrap_or(RECENT_VERSION);
     let mut dropped = Dropped::default();
     let mut read: Vec<RecentEntry> = Vec::new();
+    let mut paths = std::collections::HashSet::new();
     if let Some(item) = doc.get("drawing") {
         match item.as_array_of_tables() {
             Some(tables) => {
@@ -609,7 +597,7 @@ fn parse_with(bytes: &[u8], fold: bool) -> Result<Parsed, Unreadable> {
                     match entry_of(table) {
                         // Neither on the list nor a favourite: nothing to keep, and nothing wrong.
                         Ok(entry) if !entry.recent && !entry.favorite => {}
-                        Ok(entry) if read.iter().any(|e| same_path(&e.path, &entry.path, fold)) => dropped.repeated += 1,
+                        Ok(entry) if !paths.insert(if fold { entry.path.to_lowercase() } else { entry.path.clone() }) => dropped.repeated += 1,
                         Ok(entry) => read.push(entry),
                         Err(Bad::NotAbsolute) => dropped.not_absolute += 1,
                         Err(Bad::TooLong) => dropped.too_long += 1,
@@ -627,8 +615,7 @@ fn parse_with(bytes: &[u8], fold: bool) -> Result<Parsed, Unreadable> {
     let before = read.len();
     let mut list = RecentList { entries: read };
     list.trim();
-    let kept_flags = list.entries.len();
-    dropped.past_caps = before.saturating_sub(kept_flags);
+    dropped.past_caps = before.saturating_sub(list.entries.len());
     Ok(Parsed { list, note: dropped.sentence(), newer: (version > RECENT_VERSION).then_some(version) })
 }
 
@@ -672,7 +659,7 @@ pub fn render(list: &RecentList) -> String {
 }
 
 /// The label of an entry's time (DiaCraft until RQ1 answers): the time of day (`14:05`) for an entry of today, `Yesterday` for one of yesterday, and the date
-/// (`2026-11-27`) before that, and for one in the future. **Told in `zone`**, the machine's time zone (the owner's ruling of 2026-11-29: local time; stored times
+/// (`2026-11-27`) before that, and for one in the future. **Told in `zone`**, the machine's time zone (local time; stored times
 /// stay UTC): each time with the zone's offset at that time, so that a time from before a change of summer time is told as the clock then said it.
 pub fn when_text(at: Timestamp, now: Timestamp, zone: &TimeZone) -> String {
     let (then, today) = (zone.to_datetime(at), zone.to_datetime(now));
@@ -714,12 +701,5 @@ fn system_clock() -> Timestamp {
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::panic)]
-
-    use super::*;
-
-        let disk =
-            on_disk((0..MAX_FAVORITES).map(|n| RecentChange::Favorite { path: plan(&n.to_string()), on: true, at: at("2026-11-29T09:00:00Z") }));
-        #![proptest_config(proptest::prelude::ProptestConfig { cases: 2_048, ..proptest::prelude::ProptestConfig::default() })]
-}
+#[path = "../../../unit-tests/crates/prefs/src/recent/tests.rs"]
+mod tests;

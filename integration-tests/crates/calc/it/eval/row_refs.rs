@@ -1,6 +1,6 @@
 //! The references to a shape's connection rows that a formula holds (`diacraft_calc::row_refs`), found and renumbered character for character.
 //!
-//! The vectors are the design's (the plan's task): a reference is `Connections.X1`, `Sheet.5!Connections.DirY12`, `Connections.Row_3.X` (a row's name in
+//! The vectors are the design's: a reference is `Connections.X1`, `Sheet.5!Connections.DirY12`, `Connections.Row_3.X` (a row's name in
 //! any case) or a bare `Connections.X` (row 1); text in a string or a quoted name is no reference; a reference after another qualifier
 //! is left; a number past 4,294,967,295 is an error in words and never a wrap; and every loop is charged to a budget by the bytes it passes over.
 
@@ -154,6 +154,19 @@ fn another_section_another_qualifier_and_a_word_that_only_ends_in_the_name_are_l
         let refs = found(text);
         assert_eq!(refs.len(), 1, "{text}");
         assert_eq!(refs[0].sheet, Some(5), "{text}");
+    }
+}
+
+/// A shape may be named `Data Sheet` or `a@Sheet`, and a formula reads it by that name with no quotes: the `Sheet.5` in it is no reference to shape 5.
+#[test]
+fn a_reference_by_a_name_that_runs_on_into_sheet_and_a_number_is_left() {
+    for text in ["Data Sheet.5!Connections.X1", "Width+Data  Sheet.5!Connections.X1", "a@Sheet.5!Connections.X1", "é Sheet.5!Connections.X1"] {
+        assert_eq!(found(text), Vec::new(), "{text}");
+    }
+    // A comparison written as a word ends what stands before it, so what follows is a sheet of its own.
+    for text in ["Width GT Sheet.5!Connections.X1", "Width _ge_ Sheet.5!Connections.X1", "IF(A, Sheet.5!Connections.X1)"] {
+        let refs = found(text);
+        assert_eq!((refs.len(), refs.first().and_then(|r| r.sheet)), (1, Some(5)), "{text}");
     }
 }
 

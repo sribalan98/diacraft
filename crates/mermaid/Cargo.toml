@@ -6,6 +6,7 @@ license.workspace = true
 rust-version.workspace = true
 description = "DiaCraft reader of Mermaid flowcharts: the header, the nodes, links, classes and styles of the text, read into plain values within limits"
 publish = false
+autotests = false
 
 [lints]
 workspace = true
@@ -14,3 +15,10 @@ workspace = true
 # it reads.
 [dependencies]
 diacraft-container = { workspace = true }
+
+[dev-dependencies]
+diacraft-testkit-base = { workspace = true }
+
+[[test]]
+name = "it"
+path = "../../integration-tests/crates/mermaid/it/main.rs"

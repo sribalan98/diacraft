@@ -17,6 +17,7 @@ fn a_rectangle_is_a_frame_of_its_size_at_the_angle_of_its_own_x_edge() {
     flipped.swap(0, 1);
     flipped.swap(2, 3);
     let f = frame_of(&flipped).unwrap();
+    assert!((f.angle.abs() - std::f64::consts::PI).abs() < 1e-12 && (f.size.width - 2.0).abs() < 1e-12 && (f.centre.x - 5.0).abs() < 1e-12, "{f:?}");
 }
 
 #[test]

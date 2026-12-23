@@ -1,22 +1,12 @@
-//! Check Diagram: the rules of a drawing's active rule sets worked out on its targets, and the
-//! issues they raise. The model is `diacraft_doc::Validation`; the commands are `cmd/process.rs`; the rule sets DiaCraft ships are [`rule_sets`].
+//! Check Diagram (`docs/commands/diagrams.md`
+//!): the rules of a drawing's active rule sets worked out on its targets, and the issues they raise. The model is
+//! `diacraft_doc::Validation`; the commands are `cmd/diagrams/process.rs`; the rule sets DiaCraft ships are [`rule_sets`].
 //!
-//! **The evaluation.** [`run`] reads the drawing and gives the validation it would hold after a check; it changes nothing (the command puts the result in the model, in one undo step).
-//!
-//! * **Which rules.** Every rule of every set that is enabled. A rule is *run* when it is `OverlappingShapes` of the DiaCraft Rule Set (served by code, [`crate::draw::overlap`]), or when its
-//!   expressions are not both empty and every function they call is one the evaluator has or one that only acts ([`diacraft_calc::knows_function`], [`diacraft_calc::is_action_function`]). **Any other
-//!   rule is not run**: its issues in the file are kept as they are, and [`how_it_runs`] says why.
-//! * **Which targets.** A rule's target kind says: 0 the top-level shapes of every foreground page (a deleted-member marker and a guide are no target), 1 every foreground page, 2 the document.
-//!   A background page and the masters are not looked at. A shape on a locked layer or on a hidden layer is checked.
-//! * **What a target does.** The filter is worked out on the target's sheet: only TRUE (or a number that is not 0) makes the rule apply, and a filter that cannot be worked out, or an empty one with a
-//!   test, applies (an empty filter says nothing against the target; a filter that is an error says the rule does not apply). The test is worked out next: FALSE (or 0) raises an issue, and a
-//!   test that cannot be worked out raises one too. An empty test raises none.
-//! * **Cost and cuts.** One evaluation, with its own step budget, for each rule: its lookups (the glue of a page, the ties of a shape) are shared between its targets. A rule that runs
-//!   the budget out stops at that target (counted as failed for a test and as not applying for a filter) and its remaining targets are not looked at, and `notes` names the rule. The
-//!   check as a whole stops at [`MAX_ISSUES`] issues, [`MAX_TARGETS`] targets and [`MAX_CHECK_STEPS`] steps (each rule is given what is left, at most one evaluation's budget) and says
-//!   so ([`Cut`]); a page's overlapping shapes are measured once in a check.
-//! * **What it keeps.** An issue raised again for the same rule, page and shape keeps its `ID`, its `Ignored` and what the file kept on it; an issue of a rule that was run and is not raised
-//!   now is gone; the issues of a rule that was not run, of a set that is not active and of a rule the model no longer has stay as they are.
+//! [`run`] reads the drawing and gives the validation it would hold after a check; it changes nothing. A rule runs when it is `OverlappingShapes` of
+//! the DiaCraft Rule Set ([`crate::draw::overlap`]), or when its expressions are not both empty and call only functions the evaluator has or that
+//! only act ([`diacraft_calc::knows_function`], [`diacraft_calc::is_action_function`]); any other rule is kept, not run, and [`how_it_runs`] says
+//! why. Each rule has one evaluation with its own step budget, and the check stops at [`MAX_ISSUES`] issues, [`MAX_TARGETS`] targets and
+//! [`MAX_CHECK_STEPS`] steps ([`Cut`]).
 
 pub mod rule_sets;
 
@@ -61,7 +51,7 @@ pub enum Runs {
 /// What a check made.
 #[derive(Debug)]
 pub struct Checked {
-    /// The validation after the check: the rule sets as they were, the issues as the module documentation says, and the time of the check.
+    /// The validation after the check: the rule sets as they were, the issues as a check leaves them, and the time of the check.
     pub validation: Validation,
     /// How many issues the rules that were run raised (the ignored ones too).
     pub raised: usize,
@@ -82,18 +72,24 @@ struct Target {
     sheet: SheetRef,
 }
 
-/// What a rule found: the pages and shapes of its issues, in order, and whether it stopped at its budget.
+/// What a rule found: the pages and shapes of its issues, in order, whether it stopped at its budget, and how far down its targets it came.
 struct Found {
-    at: Vec<(Option<u32>, Option<u32>)>,
+    at: Places,
     stopped: Option<String>,
     /// The steps the rule's evaluation spent.
     used: u64,
+    /// The targets it looked at, from the first: fewer than all when it stopped.
+    looked: usize,
+    /// Whether it stopped with targets left because the check had raised all the issues it raises.
+    full: bool,
 }
 
 /// The pages and shapes of the issues one rule raised.
 type Places = Vec<(Option<u32>, Option<u32>)>;
 /// What each rule raised, by the number of its set and its own.
 type Raised = HashMap<(u32, u32), Places>;
+/// The targets the check stopped before, of each rule that did not come to all of them: their issues stay as they were.
+type Left = HashMap<(u32, u32), HashSet<(Option<u32>, Option<u32>)>>;
 
 /// The key of an issue: the rule set, the rule, the page and the shape.
 type Key = (u32, u32, Option<u32>, Option<u32>);
@@ -168,9 +164,10 @@ fn expressions(doc: &Document, rule: &Rule, targets: &[Target], raised_so_far: u
     let filter = (!rule.filter.trim().is_empty()).then_some(filter);
     let test = (!rule.test.trim().is_empty()).then_some(test);
     let mut ev = Evaluation::new(doc, Budget { steps, ..Budget::default() });
-    let mut found = Found { at: Vec::new(), stopped: None, used: 0 };
-    for t in targets {
+    let mut found = Found { at: Vec::new(), stopped: None, used: 0, looked: targets.len(), full: false };
+    for (n, t) in targets.iter().enumerate() {
         if raised_so_far.saturating_add(found.at.len()) >= MAX_ISSUES {
+            (found.looked, found.full) = (n, true);
             break;
         }
         // A filter that cannot be worked out (an error, text) does not apply the rule to the target; one that is FALSE does not either.
@@ -178,6 +175,7 @@ fn expressions(doc: &Document, rule: &Rule, targets: &[Target], raised_so_far: u
             let applies = is_true(&ev.evaluate(&t.sheet, f));
             if ev.exhausted() {
                 found.stopped = Some(format!("{} (its filter ran out of work)", describe(t)));
+                found.looked = n;
                 break;
             }
             if !applies {
@@ -190,6 +188,7 @@ fn expressions(doc: &Document, rule: &Rule, targets: &[Target], raised_so_far: u
             // The test counts as failed for the target it stopped on.
             found.at.push((t.page, t.shape));
             found.stopped = Some(format!("{} (its test ran out of work)", describe(t)));
+            found.looked = n + 1;
             break;
         }
         // FALSE raises an issue, and so does a test that cannot be worked out: only TRUE passes.
@@ -215,11 +214,11 @@ fn describe(t: &Target) -> String {
 pub fn run(doc: &Document, now: Option<i64>) -> Checked {
     let old = &*doc.validation;
     let mut notes: Vec<String> = Vec::new();
-    let mut found: Raised = HashMap::new();
+    let (mut found, mut left): (Raised, Left) = (HashMap::new(), HashMap::new());
     let (mut raised, mut targets_seen, mut cut, mut rules_run) = (0_usize, 0_usize, None, 0_usize);
     let mut cache: HashMap<u32, Vec<Target>> = HashMap::new();
     // A page's overlapping shapes are measured once in a check, however many rule sets serve the rule.
-    let mut overlaps: HashMap<u32, (Vec<u32>, bool)> = HashMap::new();
+    let mut overlaps: HashMap<u32, overlap::Found> = HashMap::new();
     let mut steps_left = MAX_CHECK_STEPS;
     'sets: for set in old.rule_sets.iter().filter(|s| s.enabled) {
         for rule in &set.rules {
@@ -233,36 +232,32 @@ pub fn run(doc: &Document, now: Option<i64>) -> Checked {
                 break 'sets;
             }
             if let Runs::Code = how {
-                let mut at: Vec<(Option<u32>, Option<u32>)> = Vec::new();
+                let (mut at, mut unlooked) = (Places::new(), HashSet::new());
                 for page in doc.pages.iter().filter(|p| !p.background) {
                     targets_seen = targets_seen.saturating_add(page.shapes.len());
                     if targets_seen > MAX_TARGETS {
                         cut = Some(Cut::Targets);
                         break 'sets;
                     }
-                    let (shapes, page_cut) = overlaps
-                        .entry(page.id)
-                        .or_insert_with(|| {
-                            let measured = overlap::overlapping(doc, page.id);
-                            (measured.shapes, measured.cut)
-                        })
-                        .clone();
-                    if page_cut {
+                    let measured = overlaps.entry(page.id).or_insert_with(|| overlap::overlapping(doc, page.id));
+                    unlooked.extend(measured.left.iter().map(|&id| (Some(page.id), Some(id))));
+                    if measured.cut {
                         notes.push(format!(
                             "page {} holds more pairs of shapes than the check of overlapping shapes measures, and it stopped there",
                             page.id
                         ));
                     }
-                    at.extend(shapes.into_iter().map(|id| (Some(page.id), Some(id))));
+                    at.extend(measured.shapes.iter().map(|&id| (Some(page.id), Some(id))));
                 }
                 let room = MAX_ISSUES.saturating_sub(raised);
                 if at.len() > room {
-                    at.truncate(room);
+                    unlooked.extend(at.split_off(room));
                     cut = Some(Cut::Issues);
                 }
                 raised += at.len();
                 rules_run += 1;
                 found.insert((set.id, rule.id), at);
+                left.insert((set.id, rule.id), unlooked);
                 if cut.is_some() {
                     break 'sets;
                 }
@@ -284,21 +279,25 @@ pub fn run(doc: &Document, now: Option<i64>) -> Checked {
             if let Some(stopped) = &result.stopped {
                 notes.push(format!("the rule {} of {} ran out of work and stopped {stopped}", rule.name_u, set.name_u));
             }
+            if result.full {
+                cut = Some(Cut::Issues);
+            }
             raised += result.at.len();
             rules_run += 1;
+            left.insert((set.id, rule.id), targets.iter().skip(result.looked).map(|t| (t.page, t.shape)).collect());
             found.insert((set.id, rule.id), result.at);
         }
     }
-    let (validation, out_of_ids) = merge(old, &found, now);
+    let (validation, out_of_ids) = merge(old, &found, &left, now);
     if out_of_ids {
         cut = cut.or(Some(Cut::Ids));
     }
     Checked { validation, raised, targets: targets_seen, cut, notes, rules_run }
 }
 
-/// The validation after a check: see the module documentation, "What it keeps". A new issue takes the next number no issue has; when none is left, the check raises no more
+/// The validation after a check (what it keeps). A new issue takes the next number no issue has; when none is left, the check raises no more
 /// and the second value is true. Every lookup is by a map, so the work grows with the issues and the rules, never with their product.
-fn merge(old: &Validation, found: &Raised, now: Option<i64>) -> (Validation, bool) {
+fn merge(old: &Validation, found: &Raised, left: &Left, now: Option<i64>) -> (Validation, bool) {
     let by_key: HashMap<Key, &Arc<Issue>> = old.issues.iter().map(|i| ((i.rule_set, i.rule, i.page, i.shape), i)).collect();
     let mut by_rule: HashMap<(u32, u32), Vec<&Arc<Issue>>> = HashMap::new();
     for issue in &old.issues {
@@ -313,6 +312,7 @@ fn merge(old: &Validation, found: &Raised, now: Option<i64>) -> (Validation, boo
     for set in &old.rule_sets {
         for rule in &set.rules {
             known_rules.insert((set.id, rule.id));
+            let kept_of_rule = by_rule.get(&(set.id, rule.id)).map_or(&[][..], Vec::as_slice);
             match found.get(&(set.id, rule.id)) {
                 Some(raised) => {
                     for (page, shape) in raised {
@@ -338,9 +338,17 @@ fn merge(old: &Validation, found: &Raised, now: Option<i64>) -> (Validation, boo
                         used.insert(id);
                         issues.push(Arc::new(Issue { id, page: *page, shape: *shape, rule_set: set.id, rule: rule.id, ..Issue::default() }));
                     }
+                    // The check stopped before these targets: what was said of them stands.
+                    if let Some(unlooked) = left.get(&(set.id, rule.id)) {
+                        for kept in kept_of_rule {
+                            if unlooked.contains(&(kept.page, kept.shape)) && used.insert(kept.id) {
+                                issues.push(Arc::clone(kept));
+                            }
+                        }
+                    }
                 }
                 None => {
-                    for kept in by_rule.get(&(set.id, rule.id)).map_or(&[][..], Vec::as_slice) {
+                    for kept in kept_of_rule {
                         used.insert(kept.id);
                         issues.push(Arc::clone(kept));
                     }
@@ -359,3 +367,7 @@ fn merge(old: &Validation, found: &Raised, now: Option<i64>) -> (Validation, boo
     properties.last_validated = Some(Arc::from(stamp.as_str()));
     (validation, out_of_ids)
 }
+
+#[cfg(test)]
+#[path = "../../../unit-tests/crates/engine/src/validate/tests.rs"]
+mod tests;

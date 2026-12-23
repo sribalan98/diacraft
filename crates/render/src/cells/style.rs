@@ -3,16 +3,21 @@
 //! Every value is the saved one, found by inheritance (`read.rs`). A cell the document does not hold anywhere reads the caller's default,
 //! which for the cells of a root style is the root's value in every real file.
 
+mod line_look;
+
+pub(crate) use line_look::LineLook;
+
 use diacraft_color::Rgba;
 use diacraft_doc::{CellAddr, RowKey, SectionKey, SheetRef};
 
-use crate::dash_styles::{DASH_ROW, DashStyle, dash_style};
-use crate::layers::LayerColour;
-use crate::limits::MAX_GRADIENT_STOPS;
-use crate::read::Cx;
-use crate::sketch;
-use crate::skips::SkipKind;
-use crate::three_d::{self, Turn};
+use crate::cells::design_sketch::is_plain_ground;
+use crate::cells::layers::LayerColour;
+use crate::cells::read::Cx;
+use crate::frames::limits::MAX_GRADIENT_STOPS;
+use crate::frames::skips::SkipKind;
+use crate::painting::effects::sketch;
+use crate::painting::effects::three_d::{self, Turn};
+use crate::painting::line::dash_styles::{DASH_ROW, DashStyle, dash_style};
 
 /// The sense of a linear gradient's angle, as the sign of `sin a` in the direction of
 /// travel `(cos a, SIGN * sin a)` in the frame's own x right, y up. `-1.0` is the project rule: the angle grows **clockwise** as seen on
@@ -181,18 +186,15 @@ impl Looks {
             let stops = gradient_stops(cx, at, "FillGradient");
             let stops = if stops.is_empty() { vec![Stop { pos: 0.0, color: fore }, Stop { pos: 1.0, color: back }] } else { stops };
             let dir = dir.clamp(0, 13) as u8;
-            let square_bands = dir == 0 && crate::odf_gradient::of_the_file(cx, at);
+            let square_bands = dir == 0 && crate::painting::fill::odf_gradient::of_the_file(cx, at);
             return FillLook::Gradient(GradientSpec { dir, angle, stops, rotate_with_shape: rotate, square_bands });
         }
         match pattern {
             1 => FillLook::Solid(fore),
-            2..=24 => {
-                cx.note(SkipKind::PatternApproximate, || format!("{}: fill pattern {pattern}", who()));
-                FillLook::Pattern { number: pattern as u8, fore, back }
-            }
+            2..=24 => FillLook::Pattern { number: pattern as u8, fore, back },
             25..=40 => FillLook::Gradient(legacy_gradient(pattern, fore, back)),
             // The frame draws the master the `USE` names, or paints the foreground and says why (`custom_pattern.rs`).
-            254 => FillLook::Custom { used: crate::custom_end::used_name(cx, at, "FillPattern"), fore },
+            254 => FillLook::Custom { used: crate::painting::line::custom_end::used_name(cx, at, "FillPattern"), fore },
             // A number outside MS-VSDX's list, and a fraction, paint the foreground, and the frame says so.
             _ => {
                 cx.note(SkipKind::PatternOutsideTable, || format!("{}: fill pattern {raw}", who()));
@@ -242,9 +244,9 @@ impl Looks {
             end_arrow,
             begin_size: byte(cx.num_or(at, "BeginArrowSize", 2.0), 2),
             end_size: byte(cx.num_or(at, "EndArrowSize", 2.0), 2),
-            pattern_use: if pattern == 254 { crate::custom_end::used_name(cx, at, "LinePattern") } else { None },
-            begin_use: if begin_arrow == 254 { crate::custom_end::used_name(cx, at, "BeginArrow") } else { None },
-            end_use: if end_arrow == 254 { crate::custom_end::used_name(cx, at, "EndArrow") } else { None },
+            pattern_use: if pattern == 254 { crate::painting::line::custom_end::used_name(cx, at, "LinePattern") } else { None },
+            begin_use: if begin_arrow == 254 { crate::painting::line::custom_end::used_name(cx, at, "BeginArrow") } else { None },
+            end_use: if end_arrow == 254 { crate::painting::line::custom_end::used_name(cx, at, "EndArrow") } else { None },
             compound: byte(cx.num(at, "CompoundType"), 0).clamp(0, 4) as u8,
             gradient: gradient.filter(|g| !g.stops.is_empty()),
             dash: named_dash(cx, at, pattern),
@@ -272,7 +274,7 @@ impl Looks {
         let kind = cx.num(at, "RotationType");
         let bevel = cx.num(at, "BevelTopType") != 0.0 || cx.num(at, "BevelBottomType") != 0.0;
         EffectsLook {
-            sketch: cx.flag(at, "SketchEnabled", false),
+            sketch: !is_plain_ground(&cx.res, at) && cx.flag(at, "SketchEnabled", false),
             reflection,
             bevel,
             turned: kind != 0.0,
@@ -296,7 +298,7 @@ impl Looks {
 
     /// The shadow of the shape at `at` on the page `page`, or `None` when none shows. The page's cells stand in for the shape's five where
     /// its `ShapeShdwType` is 0.
-    pub(crate) fn shadow(cx: &Cx<'_, '_>, at: &SheetRef, page: &SheetRef, layer: Option<&LayerColour>) -> Option<ShadowLook> {
+    pub(crate) fn shadow(cx: &Cx<'_, '_>, at: &SheetRef, page: &SheetRef) -> Option<ShadowLook> {
         if cx.num(at, "ShdwPattern") == 0.0 {
             return None;
         }
@@ -324,7 +326,6 @@ impl Looks {
             _ => ShadowKind::Simple,
         };
         // Shadows stay as they are under a layer's colour.
-        let _ = layer;
         let color = with_trans(cx.colour(at, "ShdwForegnd").unwrap_or(Rgba::BLACK), cx.num(at, "ShdwForegndTrans"));
         Some(ShadowLook {
             kind,
@@ -344,7 +345,8 @@ pub(crate) fn with_trans(color: Rgba, trans: f64) -> Rgba {
     Rgba { a: (f64::from(color.a) * alpha).round().clamp(0.0, 255.0) as u8, ..color }
 }
 
-/// A byte from a number of a cell that holds a whole number in 0 to 255: anything else reads `default`.
+/// The whole number nearest to `n`, the number of a cell, when `n` is finite and below a billion either way, else `default`. A caller that
+/// wants a narrower range holds the result to it.
 fn byte(n: f64, default: i64) -> i64 {
     if n.is_finite() && n.abs() < 1.0e9 { n.round() as i64 } else { default }
 }
@@ -385,7 +387,8 @@ fn gradient_stops(cx: &Cx<'_, '_>, at: &SheetRef, section: &str) -> Vec<Stop> {
             continue;
         };
         let trans = cx.num_at(at, &cell("GradientStopColorTrans"), 0.0);
-        let pos = cx.num_at(at, &cell("GradientStopPosition"), 0.0).clamp(0.0, 1.0);
+        let pos = cx.num_at(at, &cell("GradientStopPosition"), 0.0);
+        let pos = if pos.is_finite() { pos } else { 0.0 }.clamp(0.0, 1.0);
         stops.push(Stop { pos, color: with_trans(color, trans) });
     }
     // A stable sort keeps equal positions in row order, which gives a hard edge.

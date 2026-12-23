@@ -1,4 +1,4 @@
-//! The sheet's right-click menu (design 5.12): opened by a right click on a cell, on a row's number or on a section's header, or by Shift+F10.
+//! The sheet's right-click menu: opened by a right click on a cell, on a row's number or on a section's header, or by Shift+F10.
 //!
 //! **Insert Row** adds a row before the selected one and, in Geometry only, **Insert Row After** adds one after it (the ribbon's Insert goes after); **Delete Row**; **Insert Section...**
 //! and **Delete Section**; then the View group's two toggles, **Formulas** and **Values** (a check box each, the command `window.sheetView`). Every row is the command its ribbon control runs
@@ -12,8 +12,8 @@ use super::cards::paint_box;
 use super::rows::Op;
 use crate::app::DiacraftApp;
 use crate::help::ScreenTips as _;
-use crate::theme::{self, Tokens, size};
-use crate::widgets::{self, paint_button_bg};
+use crate::window::theme::{self, Tokens, size};
+use crate::window::widgets::{self, paint_button_bg};
 
 /// The width of the menu and the height of a row, in points.
 const MENU_W: f32 = 190.0;

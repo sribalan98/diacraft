@@ -10,7 +10,7 @@ use diacraft_opc::Package;
 use diacraft_testkit::package::{CT_DRAWING, CT_PAGES, MasterSpec, NS_2012, NS_R, OD, PageSpec, Pkg, VIS, VsdxBuilder, cell, shape, shape_with};
 use diacraft_vsdx::{Limits, VsdxError};
 
-use crate::timing::pages_sharing_one_part;
+use crate::read::reader::timing::pages_sharing_one_part;
 use crate::{doc_of, first_shape, read_err, read_ok, read_with};
 
 fn class(e: &VsdxError) -> &'static str {
@@ -204,7 +204,7 @@ fn a_listed_report_is_cut_at_the_entries_cap_and_the_count_goes_on() {
     assert_eq!(report.skipped.len(), 0);
     assert_eq!(report.warnings.len(), 10);
     assert_eq!(report.warning_count("duplicate_page_id"), 29);
-    let held = crate::held::dump(crate::held::rest(&doc.ext.get().expect("the document's slot").vsdx, "Pages")[0]);
+    let held = crate::read::held::held::dump(crate::read::held::held::rest(&doc.ext.get().expect("the document's slot").vsdx, "Pages")[0]);
     assert_eq!(held.matches("<NotAPage/>").count(), 30, "every row that is no page is held");
 }
 

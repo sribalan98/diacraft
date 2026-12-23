@@ -1,3 +1,11 @@
+//! The field's lengths and angles: what is typed, what is shown, and back.
+
+use super::super::*;
+use super::*;
+
+use super::super::tests::len;
+
+#[test]
 fn what_cannot_be_worked_out_is_refused_in_words() {
     for bad in [
         "",
@@ -28,4 +36,3 @@ fn what_cannot_be_worked_out_is_refused_in_words() {
     let deep = format!("{}1{}", "(".repeat(MAX_DEPTH + 4), ")".repeat(MAX_DEPTH + 4));
     assert!(len(&deep).unwrap_err().contains("deep"));
 }
-

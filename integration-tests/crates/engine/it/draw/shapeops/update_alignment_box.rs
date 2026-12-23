@@ -13,9 +13,9 @@ use diacraft_geom::build_path;
 use kurbo::{PathEl, Size};
 use serde_json::{Value as Json, json};
 
-use crate::draw_tools::near;
-use crate::edit::{drop_shape, id_of};
-use crate::shapeops::{Build, at, doc, num, session_with};
+use crate::draw::pen::draw_tools::near;
+use crate::draw::shapeops::shapeops::{Build, at, doc, num, session_with};
+use crate::draw::shapes::edit::{drop_shape, id_of};
 use crate::{blank_session, check_session, run, snapshot};
 
 const COMMAND: &str = "shape.update_alignment_box";
@@ -269,7 +269,7 @@ fn v32_the_rows_are_written_again_and_a_number_moves_with_the_corner_while_a_for
     update(&mut s, &[1]);
     let d = doc(&s);
     assert_frame(d, 1, (3.0, 1.0, 3.5, 4.0));
-    let rows = crate::edit::geometry(d, 1);
+    let rows = crate::draw::shapes::edit::geometry(d, 1);
     let xs: Vec<f64> = rows.iter().map(|r| r.1).collect();
     assert!(
         near(xs.iter().copied().fold(f64::INFINITY, f64::min), 0.0) && near(xs.iter().copied().fold(f64::NEG_INFINITY, f64::max), 3.0),
@@ -303,7 +303,7 @@ fn a_text_block_held_as_numbers_stays_and_one_held_by_formulas_follows_the_box()
 fn a_glued_connector_stays_on_its_point_and_follows_the_shape() {
     let mut s = blank_session();
     let shape = v32();
-    crate::shapeops::put(&mut s, vec![shape]);
+    crate::draw::shapeops::shapeops::put(&mut s, vec![shape]);
     let other = drop_shape(&mut s, "rectangle", 9.0, 4.0);
     let wire = id_of(&run(&mut s, "connector.add", json!({"from": {"id": 1, "point": 1}, "to": {"id": other, "point": 1}, "page": 1})));
     let begin = |d: &Document| (num(d, wire, "BeginX"), num(d, wire, "BeginY"));
@@ -351,7 +351,7 @@ fn a_relative_row_stays_relative() {
     update(&mut s, &[1]);
     assert_frame(doc(&s), 1, (3.0, 1.5, 4.5, 4.25));
     same_picture(&before, &picture(doc(&s), 1));
-    let kinds: Vec<String> = crate::edit::geometry(doc(&s), 1).into_iter().map(|r| r.0).collect();
+    let kinds: Vec<String> = crate::draw::shapes::edit::geometry(doc(&s), 1).into_iter().map(|r| r.0).collect();
     assert_eq!(kinds, ["RelMoveTo", "RelLineTo", "RelLineTo", "RelLineTo"]);
 }
 
@@ -402,7 +402,7 @@ fn a_one_d_shape_a_guide_a_picture_and_a_shape_with_no_path_are_each_left_in_wor
     let mut picture = v30(21).build();
     picture.kind = ShapeType::Foreign;
     let bare = Build::new(22, 2.0, 1.0).pin(4.0, 4.0).build();
-    crate::shapeops::put(&mut s, vec![guide, picture, bare]);
+    crate::draw::shapeops::shapeops::put(&mut s, vec![guide, picture, bare]);
     for (id, word) in [(line, "1-D"), (20, "guide"), (21, "picture"), (22, "no path")] {
         let words = refused(&mut s, &[id]);
         assert!(words.contains(word), "{id}: {words}");
@@ -416,7 +416,7 @@ fn a_one_d_shape_a_guide_a_picture_and_a_shape_with_no_path_are_each_left_in_wor
 #[test]
 fn v37_the_first_is_fitted_the_line_is_left_and_named_in_one_step() {
     let mut s = blank_session();
-    crate::shapeops::put(&mut s, vec![v30(1).build()]);
+    crate::draw::shapeops::shapeops::put(&mut s, vec![v30(1).build()]);
     let line = id_of(&run(&mut s, "shape.draw", json!({"page": 1, "tool": "line", "points": [[1, 1], [3, 2]]})));
     let before_line = frame(doc(&s), line);
     let steps = undo_steps(&s);
@@ -431,7 +431,7 @@ fn v37_the_first_is_fitted_the_line_is_left_and_named_in_one_step() {
 #[test]
 fn a_shape_on_a_locked_layer_is_passed_over_and_one_in_a_locked_group_is_left() {
     let mut s = blank_session();
-    crate::shapeops::put(&mut s, vec![v30(1).build(), v30(2).pin(9.0, 4.0).build()]);
+    crate::draw::shapeops::shapeops::put(&mut s, vec![v30(1).build(), v30(2).pin(9.0, 4.0).build()]);
     run(&mut s, "layer.add", json!({"name": "Fixed"}));
     run(&mut s, "layer.assign", json!({"ids": [2], "layers": [0]}));
     run(&mut s, "layer.set", json!({"layer": 0, "lock": true}));
@@ -485,7 +485,7 @@ fn v33_a_group_with_lock_calc_wh_is_refused() {
     assert!(refused(&mut s, &[1]).contains("LockCalcWH"));
 }
 
-/// A group whose frame is its members' box already but whose own path sticks out: the box of both, which the rule of must not take back.
+/// A group whose frame is its members' box already but whose own path sticks out: the box of both, which the refit of a group must not take back.
 #[test]
 fn a_group_whose_own_path_sticks_out_of_its_members_takes_the_box_of_both_and_keeps_it() {
     let mut outer = group(1, (2.0, 1.0), (4.0, 4.0), vec![square(2, 0.5, 0.5), square(3, 1.5, 0.5)]);
@@ -596,7 +596,7 @@ fn v35_with_update_align_box_the_frame_is_fitted_when_the_handle_is_let_go_in_on
     run(&mut s, "shape.move_control", json!({"id": id, "row": "Row_1", "dx": 1.0, "dy": 0.5}));
     let d = doc(&s);
     assert!(near(num(d, id, "Width"), 3.0) && near(num(d, id, "Height"), 1.5), "{:?}", frame(d, id));
-    let rows = crate::edit::geometry(d, id);
+    let rows = crate::draw::shapes::edit::geometry(d, id);
     assert!(near(rows[1].1, 2.0), "the corner that was at Width*1 is still 2 inches from the left: {rows:?}");
     let listed = run(&mut s, "shape.controls", json!({"id": id}));
     let at = (listed["handles"][0]["x"].as_f64().unwrap(), listed["handles"][0]["y"].as_f64().unwrap());
@@ -605,7 +605,7 @@ fn v35_with_update_align_box_the_frame_is_fitted_when_the_handle_is_let_go_in_on
     run(&mut s, "edit.undo", json!({}));
     let d = doc(&s);
     assert!(near(num(d, id, "Width"), 2.0) && near(num(d, id, "Height"), 1.0));
-    assert!(near(crate::edit::geometry(d, id)[2].1, 2.0), "the handle's old place");
+    assert!(near(crate::draw::shapes::edit::geometry(d, id)[2].1, 2.0), "the handle's old place");
 }
 
 #[test]

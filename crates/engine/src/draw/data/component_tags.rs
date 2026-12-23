@@ -1,20 +1,18 @@
-//! **A component's tag takes the next number of its letter, a valve's does not** (and its siblings). A component of
-//! a process diagram holds its tag in `User.PEComponentTag` (the class's letter, a hyphen and a number: `V-0` on the master, 0 meaning not numbered) and the number alone in
-//! `User.PETagNumber`. The specs say every component shows a number and that DiaCraft gives a tag per drawing, and not which number, so the rule is ours.
+//! Tag numbers of the components of a process diagram. A component
+//! holds its tag in `User.PEComponentTag` (the class's letter, a hyphen and a number: `V-0` on the master, 0 meaning not numbered) and the number
+//! alone in `User.PETagNumber`.
 //!
-//! * Our rule: a component that arrives on a page, by a drop, a paste or a duplicate, keeps a number that no other shape of the drawing holds, and takes otherwise the number
-//!   after the highest one its letter has in the drawing (`E-1`, `E-2`, ...; `P-`, `I-` and `S-` each count apart). **A valve (the letter `V`) is not numbered**: the census read every valve, dropped,
-//!   pasted or duplicated, at `V-0`, so a valve keeps the tag its master or its source gives it (`V-0` for a stock valve, `V-3` for a copy of `V-3`). The census read no other letter as
-//!   un-numbered, and they stay numbered. A tag that is a formula or has another form is a person's or a file's own, and is left. Opening a file numbers nothing.
-//!
-//! This is the one place the rule lives: `draw::shapes::drop_shape_from` calls it for a drop, `draw::clipboard::paste_shapes` for a paste and a duplicate (a split connector is one),
-//! `draw::clipboard::transfer_shapes` for a move or copy to another page (a move has left its numbers free), and `stencil::drop_opened` for a drop from a stencil file.
+//! Our rule: a component that arrives on a page by a drop, a paste or a duplicate keeps a number no other shape of the drawing holds, and
+//! else takes the one after the highest its letter has in the drawing (`E-1`, `E-2`, ...; each letter counts apart). A valve (the letter `V`) is not
+//! numbered: it keeps the tag its master or its source gives it. A tag that is a formula or of another form is a person's or a file's own and is
+//! left; opening a file numbers nothing. The rule lives here alone, called by the drop, the paste and the duplicate, the move or copy to another page
+//! and a drop from a stencil file.
 
 use std::collections::{HashMap, HashSet};
 
 use diacraft_doc::{Cell, CellAddr, CellEdit, Document, MAX_SHAPE_DEPTH, Owner, Resolver, RowKey, Shape, ShapeList, ShapeRef, SheetRef, Value};
 
-use super::{Problem, require_shape_indexed, write_cells};
+use crate::draw::{Problem, require_shape_indexed, write_cells};
 
 /// The row that holds a component's tag.
 const TAG: &str = "PEComponentTag";
@@ -184,5 +182,5 @@ pub(crate) fn arrive(doc: &mut Document, page: u32, ids: &[u32]) -> Result<(), P
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../../unit-tests/crates/engine/src/draw/data/component_tags/tests.rs"]
+mod tests;

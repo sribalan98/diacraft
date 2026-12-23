@@ -8,9 +8,11 @@ use diacraft_engine::Session;
 use diacraft_testkit::package::{PageSpec, VsdxBuilder, cell, shape};
 use serde_json::json;
 
-use crate::edit::doc;
-use crate::native_common::Dir;
+use crate::draw::shapes::edit::doc;
+use crate::support::native_common::Dir;
 use crate::{blank_session, check_session, page_names, run};
+
+const IN_ORDER: [&str; 3] = ["Back", "Front", "Last"];
 
 /// A file whose pages index runs `Front`, `Back` (a background page that `Front` names), `Last`: foreground first, as a file of another program may have it.
 fn other_order() -> Vec<u8> {
@@ -38,8 +40,6 @@ fn reopened(path: &str) -> Session {
 fn pages(s: &Session) -> Vec<(u32, String, bool, Option<u32>)> {
     doc(s).pages.iter().map(|p| (p.id, p.name.to_string(), p.background, p.back_page)).collect()
 }
-
-const IN_ORDER: [&str; 3] = ["Back", "Front", "Last"];
 
 #[test]
 fn a_new_drawing_is_saved_with_its_background_pages_first() {

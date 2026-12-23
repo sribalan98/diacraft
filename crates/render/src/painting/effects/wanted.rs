@@ -1,3 +1,5 @@
+//! Which effects worked from the silhouette a shape asks for.
+
 /// Which effects worked from the silhouette a shape asks for.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Wanted {
@@ -12,4 +14,3 @@ impl Wanted {
         self.glow || self.soft || self.reflection || self.inner
     }
 }
-

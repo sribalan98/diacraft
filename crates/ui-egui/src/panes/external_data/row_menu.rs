@@ -1,33 +1,27 @@
-//! The menu of the External Data window's grid: the row menu that a right click on a row opens, and the same menu with no row selected for a right click on
-//! blank grid space or on a column heading (census: a heading has no menu of its own).
+//! The menu of the External Data window's grid: the row menu a right click on a row opens, and
+//! the same menu with no row selected for a right click on blank grid space or on a column heading, which has no menu of its own.
 //!
-//! **The row menu** holds twelve entries in the order, in five groups with a separator between each two (Select All; Data Graphic Fields to Link Data...; Refresh Data...
-//! and Configure Refresh...; Column Settings..., Arrange by and Data Source; Help), and each entry is live or greyed. Every entry sends the command that does what it names, and the
-//! menu does nothing a command cannot do: Select All is `window.externalDataSelect`, Link to Selected Shapes is `window.linkRow` (which asks the replace question, once),
-//! Unlink is `data.unlink`, Linked Shapes is `window.showLinkedShapes`, Link Data... is `window.linkData`, Column Settings... is `window.columnSettings`, Arrange by is
-//! `window.externalDataArrange`, and Data Source (`data_source.rs`, `source_properties.rs`) is `window.dataSelector`, `window.renameDataSet`, `data.set` and
-//! `window.sourceProperties`.
-//!
-//! **Refresh Data... and Configure Refresh...** open dialogs that another task builds. They are live exactly when the window command that opens each is registered
-//! (`window.refreshData {set?}` and `window.configureRefresh {set?}`), and greyed with a word that says so until then.
-//!
-//! **Linked Shapes** lists the shapes the focus row is linked to, in the order of the pages and then the shapes, at most 64 of them and then **More...**.
-//!
-//! The menu is a popup over the window. It is the window's state, not the drawing's: a right click opens it, a choice or a click outside it or Escape closes it.
+//! It holds the twelve entries in five groups, each live or greyed. Every entry sends the command that does what it names
+//! (`Choice`), so the menu does nothing a command cannot do; Data Source's entries are `data_source.rs` and `source_properties.rs`. Refresh
+//! Data... and Configure Refresh... are live exactly when the window commands that open them (`window.refreshData`, `window.configureRefresh`)
+//! are registered, and greyed with a word that says so until then. Linked Shapes lists at most [`MAX_LINKED`] shapes, in the order of the
+//! pages and then the shapes, and then More.... The menu is a popup, and the window's state, not the drawing's.
+
+mod rows;
 
 use std::sync::Arc;
 
 use diacraft_engine::doc::data_sets::DataSet;
 use diacraft_engine::doc::{Document, Owner};
 use diacraft_engine::{EngineError, Result};
-use egui::containers::menu::{MenuConfig, SubMenu};
+use egui::containers::menu::MenuConfig;
 use egui::{Align, Align2, Id, Layout, Popup, PopupCloseBehavior, PopupKind, Pos2, Rect, Response, Sense, SetOpenCommand, Stroke, Ui, pos2, vec2};
 use serde_json::{Value, json};
 
 use crate::app::DiacraftApp;
 use crate::panes::Pane;
-use crate::theme::{self, Tokens, size};
-use crate::widgets::{self, label_colour, paint_button_bg};
+use crate::window::theme::{self, Tokens, size};
+use crate::window::widgets::{self, label_colour, paint_button_bg};
 
 /// The width of the menu and of the lists that open from it, in points, and the height of a row.
 const MENU_WIDTH: f32 = 260.0;
@@ -39,7 +33,7 @@ const SEPARATOR_H: f32 = 7.0;
 /// The most characters of a shape's name or a page's name an entry shows.
 const NAME_CHARS: usize = 40;
 /// The most rows one `data.unlink` takes.
-const UNLINK_AT_A_TIME: usize = 4096;
+const UNLINK_AT_A_TIME: usize = diacraft_engine::doc::data_sets::MAX_SHAPES_PER_DATA_COMMAND;
 /// The name of the help topic and of the section of it that the Help entry opens.
 const HELP_TOPIC: &str = "external-data-window";
 const HELP_ANCHOR: &str = "menus";
@@ -81,7 +75,7 @@ struct Row<'a> {
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Choice {
     SelectAll,
-    /// Data Graphic Fields: whether its pane is to show (census, 2026-12-13).
+    /// Data Graphic Fields: whether its pane is to show.
     DataGraphicFields(bool),
     LinkSelected,
     Unlink,
@@ -118,7 +112,7 @@ struct Arranged {
 struct Facts {
     select_all: bool,
     data_graphic_fields: bool,
-    /// Whether the Data Graphic Fields pane shows: the entry is ticked while it does (census, 2026-12-13).
+    /// Whether the Data Graphic Fields pane shows: the entry is ticked while it does.
     data_graphic_fields_shown: bool,
     link_selected: bool,
     unlink: bool,
@@ -150,8 +144,6 @@ impl Menu {
     }
 }
 
-}
-
 impl DiacraftApp {
     /// Opens the menu for the tab of data set `set`, at `at`.
     pub(super) fn external_data_open_menu(&mut self, set: u32, at: Pos2) {
@@ -160,8 +152,8 @@ impl DiacraftApp {
         state.menu = Some(Menu::new(set, at, state.menus));
     }
 
-    /// Opens the menu that a right click asked for: of a row, at the pointer; or, with no row selected, of the blank space under the rows or of a column heading, which the census
-    /// read as one menu.
+    /// Opens the menu that a right click asked for: of a row, at the pointer; or, with no row selected, of the blank space under the rows or of a column heading, which the reference
+    /// shows as one menu.
     pub(super) fn external_data_right_click(&mut self, ui: &Ui, set: u32, on_row: bool, blank: Option<Pos2>, heading: Option<Pos2>) {
         if on_row {
             if let Some(at) = ui.input(|i| i.pointer.interact_pos()) {
@@ -242,10 +234,7 @@ impl DiacraftApp {
         paint_button_bg(ui, rect, &resp, row.enabled, false, t, 3);
         let ink = label_colour(t, row.enabled);
         if row.ticked == Some(true) {
-            let c = pos2(rect.left() + 12.0, rect.center().y);
-            let stroke = Stroke::new(1.5, ink);
-            ui.painter().line_segment([c + vec2(-4.0, 0.0), c + vec2(-1.0, 3.0)], stroke);
-            ui.painter().line_segment([c + vec2(-1.0, 3.0), c + vec2(5.0, -4.0)], stroke);
+            widgets::paint_tick(ui.painter(), pos2(rect.left() + 12.0, rect.center().y), 1.0, Stroke::new(1.5, ink));
         }
         let text_right = match row.trail {
             Trail::None => rect.right() - 8.0,
@@ -276,40 +265,15 @@ impl DiacraftApp {
 
     /// The twelve entries of the row menu. → what was chosen.
     fn external_data_row_menu_rows(&mut self, ui: &mut Ui, t: &Tokens, facts: &Facts) -> Option<Choice> {
-        let mut chosen = None;
-        if self.external_data_plain_row(ui, t, "select_all", "Select All", facts.select_all, None) {
-            chosen = Some(Choice::SelectAll);
-        }
+        let mut chosen = rows::select_all(self, ui, t, facts);
         menu_separator(ui, t);
-        // Data Graphic Fields is a check item, ticked while its pane shows (census, 2026-12-13).
-        if self.external_data_menu_item(ui, t, data_graphic_fields).clicked() {
-        for (slug, label, enabled, choice) in [
-            ("link_selected", "Link to Selected Shapes", facts.link_selected, Choice::LinkSelected),
-            ("unlink", "Unlink", facts.unlink, Choice::Unlink),
-        ] {
-            if self.external_data_plain_row(ui, t, slug, label, enabled, None) {
-        let list = self.external_data_menu_item(ui, t, list);
-                widgets::menu_scroll::tall_menu(ui, t, MENU_WIDTH, |ui| chosen = self.external_data_linked_rows(ui, t, facts).or(chosen.take()));
-        if self.external_data_plain_row(ui, t, "link_data", "Link Data...", facts.link_data, why) {
-            chosen = Some(Choice::LinkData);
-        }
+        chosen = rows::data_links(self, ui, t, facts).or(chosen);
         menu_separator(ui, t);
-            if self.external_data_plain_row(ui, t, slug, label, verdict.is_ok(), verdict.as_ref().err().map(String::as_str)) {
-                chosen = Some(choice);
-            }
-        }
+        chosen = rows::refresh(self, ui, t, facts).or(chosen);
         menu_separator(ui, t);
-        if self.external_data_plain_row(ui, t, "column_settings", "Column Settings...", facts.column_settings, None) {
-        let arrange = self.external_data_menu_item(ui, t, arrange);
-                widgets::menu_scroll::tall_menu(ui, t, MENU_WIDTH, |ui| chosen = self.external_data_arrange_rows(ui, t, facts).or(chosen.take()));
-        let source = self.external_data_menu_item(ui, t, source);
-        SubMenu::new().config(list_config()).show(ui, &source, |ui| {
-            widgets::menu_scroll::tall_menu(ui, t, MENU_WIDTH, |ui| chosen = self.external_data_source_rows(ui, t).or(chosen.take()));
-        });
+        chosen = rows::arrange_and_source(self, ui, t, facts).or(chosen);
         menu_separator(ui, t);
-        if self.external_data_plain_row(ui, t, "help", "Help", true, None) {
-            chosen = Some(Choice::Help);
-        }
+        chosen = rows::help(self, ui, t).or(chosen);
         chosen
     }
 
@@ -394,7 +358,7 @@ impl DiacraftApp {
     }
 
     /// Draws the menu that is open, if there is one for the tab `set`, and does what an entry asks. A choice, a click outside the menu and Escape close it.
-    pub(super) fn external_data_menu(&mut self, ui: &mut Ui, t: &Tokens, set: &DataSet) {
+    pub(super) fn external_data_menu(&mut self, ui: &Ui, t: &Tokens, set: &DataSet) {
         let Some(mut menu) = self.ui.external_data.menu.take() else { return };
         if menu.set != set.id() {
             return;
@@ -530,7 +494,7 @@ fn linked_in_order(doc: &Document, data: &DataSet, row: u32) -> (Vec<(u32, u32)>
     (found, total)
 }
 
-/// The words of a Linked Shapes entry: the shape's name, a space and the page's name in round brackets, `Sheet.1 (Page-1)` (census, 2026-12-13).
+/// The words of a Linked Shapes entry: the shape's name, a space and the page's name in round brackets, `Sheet.1 (Page-1)`.
 fn linked_words(doc: &Document, page: u32, shape: u32) -> String {
     let shape_name = doc
         .find_shape(Owner::Page(page), shape)
@@ -539,6 +503,8 @@ fn linked_words(doc: &Document, page: u32, shape: u32) -> String {
         .unwrap_or_else(|| format!("Sheet.{shape}"));
     let page_name = doc.page(page).map_or_else(|| format!("Page {page}"), |p| p.name.to_string());
     format!("{} ({})", diacraft_engine::shown(&shape_name, NAME_CHARS), diacraft_engine::shown(&page_name, NAME_CHARS))
+}
+
 /// The command an entry sends and its parameters, for the data set `set` and the focus row `focus`. `None` for an entry that needs a row when none is in focus, and for the entries
 /// that are not one command (Unlink, Remove).
 fn command_of(choice: &Choice, set: u32, focus: Option<u32>) -> Option<(&'static str, Value)> {
@@ -568,7 +534,7 @@ fn command_of(choice: &Choice, set: u32, focus: Option<u32>) -> Option<(&'static
     })
 }
 
-/// A separator: a line across the menu in a gap of [`SEPARATOR_H`] points, between two groups of entries (census). It is not a control, so it has no name and no element.
+/// A separator: a line across the menu in a gap of [`SEPARATOR_H`] points, between two groups of entries. It is not a control, so it has no name and no element.
 fn menu_separator(ui: &mut Ui, t: &Tokens) {
     let (_, room) = ui.allocate_space(vec2(ui.available_width(), SEPARATOR_H));
     ui.painter().hline(room.x_range(), room.center().y, Stroke::new(1.0, t.separator));

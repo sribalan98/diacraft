@@ -9,9 +9,9 @@ use serde_json::{Value as Json, json};
 
 use super::{import, linked_to, rect, steps, undo_name};
 use crate::blank_session;
-use crate::hyperlinks::edit_shape;
+use crate::draw::data::hyperlinks::edit_shape;
+use crate::draw::data::shapedata::define;
 use crate::run;
-use crate::shapedata::define;
 
 /// A data set with the one column Key and a row for each of `values`.
 fn keys(s: &mut Session, values: &[&str]) -> u32 {
@@ -24,7 +24,7 @@ fn keys(s: &mut Session, values: &[&str]) -> u32 {
 fn shapes_saying(s: &mut Session, texts: &[&str]) -> Vec<u32> {
     let mut ids = Vec::new();
     for (n, text) in texts.iter().enumerate() {
-        let id = rect(s, 1.0 + n as f64 * 1.5);
+        let id = rect(s, 1.0 + f64::from(u32::try_from(n).unwrap()) * 1.5);
         if !text.is_empty() {
             run(s, "shape.set_text", json!({"id": id, "text": text}));
         }

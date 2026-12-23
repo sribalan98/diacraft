@@ -18,10 +18,10 @@ impl LookaheadHook for Log {
     fn changed(&self, set_aside: u64) {
         self.0.lock().unwrap().push(("changed", set_aside));
     }
-fn reader(bytes: u64) -> SheetReader {
-    SheetReader::new(Caps { cells: 1_000, items: 1_000, formula_nodes: 1_000 }).with_bytes(bytes)
 }
 
+fn reader(bytes: u64) -> SheetReader {
+    SheetReader::new(Caps { cells: 1_000, items: 1_000, formula_nodes: 1_000 }).with_bytes(bytes)
 }
 
 #[test]

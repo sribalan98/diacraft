@@ -1,9 +1,7 @@
-//! A new group saved to an `.odg` through the commands. **A member turned by any angle** used to refuse the save, even straight after `shape.group`: the
-//! writer held the group's frame to the box of its members at 1E-12 inch, while a drawing handed to it has every frame cell at nine places (the copy of a save, `flatten.rs`), so
-//! a turned member's box (its corners worked from a pin, a size and an angle each rounded) never matched the group's exactly. And **a group whose frame is not the box of its
-//! members** (a `LockCalcWH` group after a member moved out, a frame wider than its members, a pin set elsewhere) was refused: it is written as its members now, since a
-//! `draw:g` has no frame of its own, and **DiaCraft's document file keeps its frame** (the save names the group and its entry holds the frame, so the
-//! file read again has it; until then the save said in a note that the frame was not kept, and the file gave the box of the members). A connector glued to the group itself keeps the note.
+//! A new group saved to an `.odg` through the commands. **A member turned by any angle** saves, even straight after `shape.group`: a drawing handed to the writer has every frame cell at nine places (the copy of a save, `flatten.rs`), and a turned member's box (its corners worked from a pin, a size and an angle each rounded) matches the group's frame. And **a group whose frame is not the box of its
+//! members** (a `LockCalcWH` group after a member moved out, a frame wider than its members, a pin set elsewhere) is written as its members, since a
+//! `draw:g` has no frame of its own, and **DiaCraft's document file keeps its frame**: the save names the group and its entry holds the frame, so the
+//! file read again has it. A connector glued to the group itself keeps the note.
 //!
 //! The groups are made by commands (`shape.drop`, `shape.resize`, `shape.rotate`, `shape.flip`, `shape.group`); the one cell no command writes (`LockCalcWH`, a frame wider
 //! than its members) is written by an edit of the session. None of it depends on the refit of a group's frame after an edit of its members: a group whose own cells were
@@ -11,22 +9,22 @@
 
 use diacraft_doc::{CellAddr, CellEdit, Document, Owner, SheetRef, Value, WriteOrigin};
 use diacraft_engine::{EngineError, Session};
-use diacraft_render::{Renderer, View};
+use diacraft_render::View;
 use serde_json::{Value as Json, json};
 
-use crate::odg_build::{Dir, Drawing, open_bytes_in, open_drawing, rect, same_frame};
-use crate::odg_file::{assert_saves_again_as_no_edit, four, frame_at, save};
+use crate::io::formats::odgfile::odg_file::{assert_saves_again_as_no_edit, four, frame_at, save};
 use crate::run;
+use crate::support::odg_build::{Dir, Drawing, open_bytes_in, open_drawing, rect, same_frame};
+
+/// The angles of the finding and its neighbours: nothing, a third of a quarter turn, an eighth, a quarter, an angle with no exact radian, and one a thousandth of a degree
 /// short of a whole turn.
 const ANGLES: [f64; 6] = [0.0, 30.0, 45.0, 90.0, 133.0, 359.999];
-
-/// The finding (concern 4): a new group holding a member turned by any angle but 0 was refused at save, straight after `shape.group`. Each angle, with the turned
 
 /// The first page drawn at 50 pixels to the inch, on white paper: its size and its premultiplied pixels.
 fn drawn(doc: &Document) -> (u32, u32, Vec<u8>) {
     let page = doc.pages.get(0).unwrap().id;
     let view = View::fit_page(doc, page, 50.0).unwrap();
-    let mut renderer = Renderer::new();
+    let mut renderer = crate::support::untimed::renderer();
     renderer.set_paper(Some(diacraft_color::Rgba::WHITE));
     let frame = renderer.render(doc, page, &view);
     assert!(frame.skipped.is_empty(), "everything was drawn: {:?}", frame.skipped);
@@ -110,7 +108,7 @@ fn assert_reads_back_as_made(dir: &Dir, s: &mut Session, at: usize, what: &str) 
     assert_saves_again_as_no_edit(dir, s, "a.odg");
 }
 
-/// The angles of the review's finding and its neighbours: nothing, a third of a quarter turn, an eighth, a quarter, an angle with no exact radian, and one a thousandth of a degree
+/// A new group holding a member turned by any angle but 0 saves, straight after `shape.group`. Each angle, with the turned
 /// member beside one that is not, and with both turned (to different angles, of different sizes): the group saves and reads back as the session has it.
 #[test]
 fn a_new_group_with_a_turned_member_saves_at_every_angle_and_reads_back_as_the_session_has_it() {
@@ -183,7 +181,7 @@ fn two_groups_of_turned_members_are_saved_together_and_a_second_is_saved_after_t
 }
 
 /// A group that is itself turned or flipped is written: the members at their page pose, the group's turn in its entry, and the file read back holds the
-/// session's frame, turn and flips with its members where the session has them. (Until then the save was refused in words.)
+/// session's frame, turn and flips with its members where the session has them.
 #[test]
 fn a_new_group_that_is_itself_turned_or_flipped_saves_and_reads_back_with_its_members_turned_inside_it() {
     for (what, turn, flips) in
@@ -371,7 +369,7 @@ fn nested_groups_that_are_not_the_box_of_their_members_keep_their_frames_and_rea
     assert_draws_alike(made, read, "the members are drawn where they were");
 }
 
-// ------------------------------------------------------------------------------------------------------------------ the review of c14de39
+// ------------------------------------------------------------------------------------------------------------------ a picture that is a member of a new group
 
 /// A small PNG.
 fn small_png() -> Vec<u8> {
@@ -401,8 +399,7 @@ fn leaves_on_the_page(doc: &Document) -> Vec<(u32, [(f64, f64); 4])> {
     out
 }
 
-/// BLOCKER of the review: a picture that was a member of a new group was written at its place in the group's frame, as if that were the page, so the file read again had it
-/// moved by the group's lower-left corner (-1.04, -5.5 inches in the review's drawing) and the save said nothing. A picture duplicated, grouped with a turned rectangle and saved
+/// **A picture that is a member of a new group is written at its place on the page**: a picture duplicated, grouped with a turned rectangle and saved
 /// reopens at the session's corners, with the picture upright and with the picture turned.
 #[test]
 fn a_duplicated_picture_in_a_new_group_with_a_turned_rectangle_reopens_where_the_session_has_it() {
@@ -458,8 +455,7 @@ fn give_a_connection_point(s: &mut Session, group: u32) {
     .unwrap();
 }
 
-/// MEDIUM of the review: a connector glued to a group's own connection point when the group's frame is not the box of its members. **Since the owner's ruling Q36 (a), 2026-12-05, 17:12 UTC, the
-/// group's entry keeps its frame**, glued or not: the reopened group has its connection points on the kept frame, as the session has them, and the save says nothing (before, it named the connector).
+/// **A connector glued to a group's own connection point when the group's frame is not the box of its members**: the group's entry keeps its frame, glued or not: the reopened group has its connection points on the kept frame, as the session has them, and the save says nothing.
 #[test]
 fn a_connector_glued_to_a_group_whose_frame_is_not_the_box_keeps_its_frame_and_says_nothing() {
     for (margin, expected) in [(true, 0usize), (false, 0)] {
@@ -485,7 +481,7 @@ fn a_connector_glued_to_a_group_whose_frame_is_not_the_box_keeps_its_frame_and_s
         assert_eq!(saved["warning_count"], 0, "{saved}");
         let _ = wire;
         if margin {
-            let kept = crate::odg_build::part_of(&dir.read("a.odg"), "DiaCraft/document.xml");
+            let kept = crate::support::odg_build::part_of(&dir.read("a.odg"), "DiaCraft/document.xml");
             assert!(kept.contains(" box=\"") && kept.contains(" frame=\""), "the entry keeps the frame: {kept}");
             let again = reopened(&dir);
             same_frame(frame_at(s.document().unwrap(), 0, 4), frame_at(again.document().unwrap(), 0, 4), "the kept frame, read back");
@@ -493,8 +489,7 @@ fn a_connector_glued_to_a_group_whose_frame_is_not_the_box_keeps_its_frame_and_s
     }
 }
 
-/// MEDIUM of the review: a `LockCalcWH` group that was saved (so a group of the file) and whose member then turned was saved with no note, and read back as the box with the
-/// frame off by 0.033 inch in the review's drawing. The review's answer was a note; **keeps the frame**: each save keeps it in DiaCraft's document file, says
+/// **A `LockCalcWH` group that was saved (so a group of the file) and whose member then turns**: each save keeps the frame in DiaCraft's document file, says
 /// nothing, and the file read again holds the frame the session holds after the turn; and a group that the refit keeps the box of (no lock) is never told.
 #[test]
 fn a_lockcalcwh_group_that_was_saved_and_whose_member_then_turns_keeps_its_frame() {
@@ -508,7 +503,7 @@ fn a_lockcalcwh_group_that_was_saved_and_whose_member_then_turns_keeps_its_frame
     let first = save(&mut s);
     assert_eq!(frame_notes(&first), Vec::<String>::new(), "{first}");
     // A shape beside the group moves: the group was not touched, and the page says nothing of it.
-    crate::odg_file::shift(&mut s, "D", 1.0, 0.0);
+    crate::io::formats::odgfile::odg_file::shift(&mut s, "D", 1.0, 0.0);
     let beside = save(&mut s);
     assert_eq!(beside["edited"], true, "{beside}");
     assert_eq!(frame_notes(&beside), Vec::<String>::new(), "{beside}");

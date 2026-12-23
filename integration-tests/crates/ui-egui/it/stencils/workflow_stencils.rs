@@ -4,7 +4,7 @@
 use diacraft_engine::stencil::builtin_stencil;
 use egui::{Key, Modifiers};
 
-use crate::editing::{drag_tile_to, edit_window, key, type_text};
+use crate::edit::text::editing::{drag_tile_to, edit_window, key, type_text};
 use crate::support::{Rest, Window, click, elements_named};
 
 const SIZE: [f32; 2] = [1280.0, 900.0];

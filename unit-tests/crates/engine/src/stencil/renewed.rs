@@ -1,3 +1,40 @@
+//! The masters that changed under their identities take new ones, the next free ordinals of their series, and keep none of the old. A drop into a drawing that holds
+//! the old master adds the current master beside it, and the shapes of the old master stay as they are. The table below is the spec's, so that it holds the list the catalogue renews them by.
+
+use std::collections::BTreeMap;
+use std::sync::{Arc, LazyLock};
+
+use diacraft_doc::{Document, RawAttrs};
+use serde_json::json;
+
+use super::*;
+
+const TABLE: &str = include_str!("renewed.tsv");
+
+static RENEWED_ROWS: LazyLock<Vec<RenewedRow>> = LazyLock::new(|| {
+    rows("cat_r16", 105)
+        .iter()
+        .map(|row| {
+            (
+                leak(row.get("stencil")),
+                leak(row.get("master")),
+                u16::try_from(row.i64("series")).unwrap(),
+                u16::try_from(row.i64("was")).unwrap(),
+                leak(row.get("given")),
+            )
+        })
+        .collect()
+});
+
+/// `(stencil, id, series, the ordinal it held, the BaseID written now)`: the two tables, in their order.
+pub(in crate::stencil) static CAT_R16: Table = Table(&RENEWED_ROWS);
+
+/// The masters that write another identity than [`CAT_R16`] gives, for other drop sizes or for moved words and a redrawn
+/// figure: each and its ordinal.
+static CHANGED_AGAIN: LazyLock<Vec<(&'static str, u16)>> =
+    LazyLock::new(|| rows("changed", 23).iter().map(|row| (leak(row.get("master")), u16::try_from(row.i64("ordinal")).unwrap())).collect());
+
+/// The first row of each stencil, with the size of its old identity in millimetres, or `None` where the size did not change.
 const FIRST_ROWS: [(&str, Option<(f64, f64)>); 13] = [
     ("terminator", Some((38.1, 15.24))),
     ("arrows.bent", Some((35.56, 27.94))),
@@ -14,15 +51,56 @@ const FIRST_ROWS: [(&str, Option<(f64, f64)>); 13] = [
     ("computers.storage", None),
 ];
 
+#[derive(Clone, Copy)]
+pub(in crate::stencil) struct Table(&'static LazyLock<Vec<RenewedRow>>);
+
+type RenewedRow = (&'static str, &'static str, u16, u16, &'static str);
+
+impl std::ops::Deref for Table {
+    type Target = Vec<RenewedRow>;
+
+    fn deref(&self) -> &Self::Target {
+        std::ops::Deref::deref(&self.0)
+    }
+}
+
+impl IntoIterator for Table {
+    type Item = RenewedRow;
+    type IntoIter = std::iter::Copied<std::slice::Iter<'static, RenewedRow>>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.0.iter().copied()
+    }
+}
+
+fn rows(case: &str, count: usize) -> Vec<diacraft_testkit_base::tsv::Row> {
+    let rows: Vec<_> = diacraft_testkit_base::tsv::rows(TABLE).into_iter().filter(|row| row.get("case") == case).collect();
+    assert_eq!(rows.len(), count, "{case}");
+    rows
+}
+
+fn leak(text: &str) -> &'static str {
+    Box::leak(text.to_owned().into_boxed_str())
+}
+
+/// The `BaseID` of ordinal `at` of `series`.
+pub(in crate::stencil) fn base_id(series: u16, at: u16) -> String {
+    format!("{{D1AC{series:04X}-0000-4000-8000-{at:012X}}}")
+}
 
 /// The `BaseID` the master `id` writes today: the one gave it (`given`), or the one of a later change.
+pub(in crate::stencil) fn written_now(id: &str, series: u16, given: &str) -> String {
     CHANGED_AGAIN.iter().find(|(changed, _)| *changed == id).map_or_else(|| given.to_owned(), |(_, at)| base_id(series, *at))
 }
 
+/// How many of the drawing's masters hold the `BaseID` `base`.
+pub(in crate::stencil) fn count(doc: &Document, base: &str) -> usize {
     doc.masters.iter().filter(|m| m.raw.get("BaseID") == Some(base)).count()
 }
 
 #[test]
+fn no_two_masters_write_one_identity_and_no_master_declares_a_new_ordinal() {
+    assert_eq!(RENEWED_ROWS.len(), 105);
     let all: Vec<&MasterSpec> = stencils().iter().flat_map(|s| s.masters()).chain(line_ends::MASTERS.iter()).collect();
     let mut written: BTreeMap<String, &str> = BTreeMap::new();
     for master in &all {
@@ -39,6 +117,7 @@ const FIRST_ROWS: [(&str, Option<(f64, f64)>); 13] = [
     }
 }
 
+/// The master of the old identity of the row at `at` of [`FIRST_ROWS`], as far as a drawing needs to tell it from today's: its name and its size, as a square under a series nobody has, so that no family's
 /// catalogue or finisher touches it.
 fn old_build(at: u16, name: &'static str, (width, height): (f64, f64)) -> MasterSpec {
     MasterSpec {
@@ -54,6 +133,10 @@ fn old_build(at: u16, name: &'static str, (width, height): (f64, f64)) -> Master
 }
 
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "the renewed list's rows are a small count, exact in f64")]
+fn a_drawing_that_holds_the_masters_of_0_2_5_reads_back_as_it_was_and_a_drop_adds_the_new_master_beside_each() {
+    assert_eq!(RENEWED_ROWS.len(), 105);
+    assert_eq!(CHANGED_AGAIN.len(), 23);
     let rows: Vec<(&str, u16, u16, &str, MasterSpec)> = FIRST_ROWS
         .iter()
         .zip(1_u16..)
@@ -107,6 +190,9 @@ fn old_build(at: u16, name: &'static str, (width, height): (f64, f64)) -> Master
                 .unwrap_or_else(|e| panic!("{name}: {id}: drop: {e:?}"));
             let doc = other.document().unwrap();
             let old = base_id(*series, *was);
+            // A master changed again writes its later identity (CHANGED_AGAIN).
+            let new = &written_now(id, *series, new);
+            // A Swimlane dropped makes the lanes of a flowchart and copies no master, so the drawing's own master stays alone.
             if *id == "xfunc.swimlane" {
                 assert_eq!((count(doc, new), count(doc, &old), doc.masters.len()), (0, 1, held), "{name}: {id}: no master is copied");
                 continue;

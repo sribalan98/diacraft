@@ -12,10 +12,10 @@ use egui::os::OperatingSystem;
 use egui::{Event, Key, Modifiers};
 use serde_json::{Value, json};
 
-use crate::editing::{edit_window_with, key, three_shapes};
-use crate::keytips::{WIDE, assert_first_level, assert_none};
-use crate::page_host::Page;
-use crate::stencils::{Textures, paint, save_png};
+use crate::edit::text::editing::{edit_window_with, key, three_shapes};
+use crate::host::page_host::Page;
+use crate::ribbon::keytips::{WIDE, assert_first_level, assert_none};
+use crate::stencils::stencils::{Textures, paint, save_png};
 use crate::support::{Rest, Window, press, run_command};
 
 const NONE: Modifiers = Modifiers::NONE;

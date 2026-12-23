@@ -1,3 +1,5 @@
+use super::{Slot, Structure};
+
 impl Structure {
     /// The structure of a drawing of `n` pages that the model left as they were (for the tests of what is made from it).
     pub(crate) fn identity(n: usize) -> Structure {
@@ -9,3 +11,4 @@ impl Structure {
             ..Structure::default()
         }
     }
+}

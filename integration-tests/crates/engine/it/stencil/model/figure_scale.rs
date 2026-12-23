@@ -1,31 +1,29 @@
-//! Owner ruling, 2026-11-27: **every built-in master's fixed inner lengths follow the page's drop scale.** A master dropped on a page whose drawing scale is beyond the
-//! range of eight of its own keeps its size on paper, and the owner ruled that its figure must look the same on paper as at 1:1: the lifeline's head, the
-//! actor's figure, the tag of a fragment, the markers of BPMN, the label bands of C4, the corner of a rounded box and the tab of a package were constants in the master's formulas, which a drop
-//! never scales, so at 1:20 and 1:100 they were a twentieth and a hundredth of their size on paper. Each such length now multiplies the factor the drop wrote (`0.4*IF(DropOnPageScale>0,
-//! DropOnPageScale,1)`, and `Sheet.5!DropOnPageScale` in a member of a group, which no drop writes a factor on).
+//! **Every built-in master's fixed inner lengths follow the page's drop scale.** A master dropped on a page whose drawing scale is beyond the range
+//! of eight of its own keeps its size on paper, and its figure must look the same on paper as at 1:1: the lifeline's
+//! head, the actor's figure, the tag of a fragment, the markers of BPMN, the label bands of C4, the corner of a rounded box and the tab of a package
+//! are lengths in the master's formulas, which a drop would leave unscaled. Each such length multiplies the factor the drop wrote (
+//! `0.4*IF(DropOnPageScale>0,DropOnPageScale,1)`, and `Sheet.5!DropOnPageScale` in a member of a group).
 //!
-//! * **The sweep.** Every master of every built-in stencil, dropped at 1:1, 1:20, 1:100 and 20:1, has the same lengths on paper: the frame and the text block, every row of every `Geometry` and
-//!   `Connection` section and the margin of a container, in the shape and in each member of a group.
-//! * **The picture.** The same masters, rendered at paper scale, are drawn the same.
-//! * **Within the range nothing changes**: at 1:2, 1:4, 1:8, 2:1 and 8:1 each length is the master's, in drawing units.
-//! * **A drawing whose root has no `DropOnPageScale`** (an older file) keeps the figure it had.
-//! * **Files.** `.vsdx`, `.diacraft` and `.odg` keep the lengths on paper and the formulas that make them.
+//! The sweep: every master of every built-in stencil, dropped at 1:1, 1:20, 1:100 and 20:1, has the same lengths on paper (the frame and the text
+//! block, every row of every `Geometry` and `Connection` section and the margin of a container, in the shape and in each member) and is drawn the
+//! same; at 1:2, 1:4, 1:8, 2:1 and 8:1 each length is the master's, in drawing units; a drawing whose root has no `DropOnPageScale` keeps the figure
+//! it had; and `.vsdx`, `.diacraft` and `.odg` keep the lengths on paper and the formulas that make them.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use diacraft_doc::{CellAddr, Document, Member, Owner, Resolver, SheetRef};
 use diacraft_engine::Session;
 use diacraft_engine::stencil::{StencilSpec, find_master, find_stencil, stencils};
-use diacraft_render::{Rendered, Renderer, View};
+use diacraft_render::{Rendered, View};
 use diacraft_testkit::package::{PageSpec, VsdxBuilder};
 use serde_json::{Value, json};
 
-use crate::edit::{doc, id_of};
-use crate::stencil_open::Dir;
+use crate::draw::shapes::edit::{doc, id_of};
+use crate::stencil::store::stencil_open::Dir;
 use crate::{blank_session, check_session, run};
 
 /// One family of tests for each shipped stencil, so that nextest runs the sweeps in parallel and each test stays well under the 120-second limit. The guard below holds the list to the
-/// catalogue: a stencil added to the catalogue without a line here fails, and so does an id here that the catalogue no longer ships.
+/// catalogue: a stencil added to the catalogue without a line here fails, and so does an id here that the catalogue does not ship.
 macro_rules! sweep_per_stencil {
     ($($test:ident => $stencil:literal),* $(,)?) => {
         $(
@@ -387,6 +385,11 @@ const SQUARE: [&str; 20] = [
     "timeline.dynamic-connector",
 ];
 
+// ---- the picture ------------------------------------------------------------------------------------------------------------------------
+
+const PX_PER_INCH: f64 = 40.0;
+
+/// The factor of a length of a master's figure, as a formula says it: a shape that holds the cell reads its own, and a member of a group the group's, because no drop writes a factor on a
 /// member. A cell found nowhere reads 0, so the formula falls back to 1 where there is none.
 const OWN: &str = "IF(DropOnPageScale>0,DropOnPageScale,1)";
 const GROUP: &str = "IF(Sheet.5!DropOnPageScale>0,Sheet.5!DropOnPageScale,1)";
@@ -480,7 +483,7 @@ pub(crate) fn drop_at(k: f64, master: &str) -> (Session, Value) {
     (s, r)
 }
 
-/// The drawing inches to a paper inch of the master `id`'s own scale: 1 for a master drawn at 1:1, 20 for the rack's (the `rack-equipment` row, drawn at 1:20). A page
+/// The drawing inches to a paper inch of the master `id`'s own scale: 1 for a master drawn at 1:1, 20 for the rack's (`rack-equipment`, drawn at 1:20). A page
 /// is picked relative to it: the rack's masters drop at the counts of units the Rack Diagram measured within the range of eight of their scale and at the blank page's beyond
 /// it, so a page beyond the range is compared with a page beyond it, and one within with one within.
 pub(crate) fn own_scale(id: &str) -> f64 {
@@ -562,9 +565,9 @@ fn stencil_lengths(stencil: &StencilSpec, k: f64, blank: bool) -> Lengths {
             && spec.report().is_none()
             && spec.built().is_none()
             && !spec.is_pattern_only()
-            && !diacraft_engine::schedule::follows_another(spec.id)
+            && !diacraft_engine::schedule::seams::follows_another(spec.id)
     }) {
-        // A master compared with its blank page is dropped at the blank page for the base, else at `k` times its own scale ([`own_scale`], as measured it).
+        // A master compared with its blank page is dropped at the blank page for the base, else at `k` times its own scale ([`own_scale`]).
         let (s, r) = if on_blank_page(spec.id) {
             let mut s = page_at(if blank { 1.0 } else { k * own_scale(spec.id) });
             let r = drop_on(&mut s, spec.id);
@@ -603,7 +606,7 @@ fn follows_its_words(id: &str, name: &str) -> bool {
     matches!(name, "TxtWidth" | "TxtLocPinX") && WORDED.contains(&id)
 }
 
-/// **The ruling, one stencil.** Every master of the stencil, dropped at 1:20, 1:100 and 20:1, has each of its lengths as long on paper as it is at 1:1: the frame, the text block, each row
+/// **One stencil.** Every master of the stencil, dropped at 1:20, 1:100 and 20:1, has each of its lengths as long on paper as it is at 1:1: the frame, the text block, each row
 /// of each section of geometry and of connection points, the margin of a container, in the shape and in every member. The test names each master that fails, with its first lengths that differ.
 fn sweep_on_paper(stencil: &str) {
     let spec = find_stencil(stencil).unwrap_or_else(|| panic!("no built-in stencil {stencil}"));
@@ -690,7 +693,7 @@ fn sweep_within_range(stencil: &str) {
             }
             // A classifier is as tall as its items, and a Member as tall as its words need on this page: its height follows the page's scale within the range
             // (`stencil::uml_class::tests` holds the sum). Crow's Foot's entities are lists too (Entity with Keys drops an Entity), and an attribute as tall as its words need (
-            // `tests/it/crows_foot_lists.rs`).
+            // `integration-tests/crates/engine/it/draw/container/crows_foot_lists.rs`).
             if matches!(
                 id,
                 "uml-class.class"
@@ -726,16 +729,12 @@ fn sweep_within_range(stencil: &str) {
     assert!(failed.is_empty(), "{stencil}: {} masters changed within the range:\n{}", failed.len(), failed.join("\n"));
 }
 
-// ---- the picture ------------------------------------------------------------------------------------------------------------------------
-
-const PX_PER_INCH: f64 = 40.0;
-
 /// A page at paper scale, as the renderer draws it.
 fn render(s: &Session) -> Rendered {
     let d = doc(s);
     let page = first_page(d);
     let view = View::fit_page(d, page, PX_PER_INCH).expect("a view of the page");
-    let r = Renderer::new().render(d, page, &view);
+    let r = crate::support::untimed::renderer().render(d, page, &view);
     // Dotted Line's round dots (pattern 23 at 0.24 pt, M13) and Weak reference's dots (pattern 3 at 0.24 pt, M13) repeat closer than a pixel in this view, so the renderer
     // draws those lines solid and says so.
     let said: Vec<String> = r
@@ -812,7 +811,7 @@ fn sweep_picture(stencil: &str) {
             && spec.built().is_none()
             && !spec.is_pattern_only()
             && !notation_route(spec.id)
-            && !diacraft_engine::schedule::follows_another(spec.id)
+            && !diacraft_engine::schedule::seams::follows_another(spec.id)
     }) {
         let (mut one, r) = if on_blank_page(master.id) {
             let mut one = page_at(1.0);
@@ -866,11 +865,10 @@ fn master_formula(d: &Document, master: &str, member: Option<usize>, cell: &str)
     shape.sheet.cell(cell).and_then(|c| c.formula.text().map(str::to_owned))
 }
 
-/// The factor of a length of a master's figure, as a formula says it: a shape that holds the cell reads its own, and a member of a group the group's, since no drop writes a factor on a
 #[test]
 fn a_length_of_a_member_names_the_groups_factor_and_one_of_a_single_shape_its_own() {
     let mut s = blank_session();
-    // The first batch's lifeline and package are test-only legacy masters now: their members are what this test reads.
+    // The first batch's lifeline and package are test-only legacy masters: their members are what this test reads.
     drop_on(&mut s, "legacy.uml-sequence.lifeline");
     drop_on(&mut s, "uml-sequence.fragment");
     drop_on(&mut s, "network.comm-link");
@@ -903,8 +901,8 @@ fn a_length_of_a_member_names_the_groups_factor_and_one_of_a_single_shape_its_ow
 
 // ---- drawings that are older ----------------------------------------------------------------------------------------------------------
 
-/// A drawing made by a file whose root style has no `DropOnPageScale` (every drawing before the ruling on F40): a cell found nowhere reads 0, so a formula that multiplied by it would take
-/// every fixed length away. The formula reads 1 there, and the figure is the one it was.
+/// A drawing made by a file whose root style has no `DropOnPageScale`: a cell found nowhere reads 0, so a formula that multiplied by it would take
+/// every fixed length away. The formula reads 1 there, and the figure stays the master's.
 fn old_root_session(k: f64) -> (Session, Dir) {
     let dir = Dir::new();
     let root = r#"<StyleSheet ID="0" NameU="No Style" Name="No Style"><Cell N="EnableFillProps" V="1"/><Cell N="EnableLineProps" V="1"/><Cell N="EnableTextProps" V="1"/></StyleSheet>"#;
@@ -970,7 +968,7 @@ fn factor_formulas(shape: &diacraft_doc::Shape) -> usize {
 
 /// A master of each kind dropped at 1:100, saved in `file` and read again: each length on paper is the same, the master the file holds still writes its fixed lengths by the factor (so that a
 /// shape dropped from it afterwards, or resized, is worked out by it), and a second save and read changes nothing. A one-dimensional shape's text block is
-/// compared too, in every file (an `.odg` gave back the master's numbers for it).
+/// compared too, in every file.
 fn trip(file: &str, master: &str) {
     let dir = Dir::new();
     let mut s = page_at(100.0);

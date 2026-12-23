@@ -1,3 +1,8 @@
+//! The session's clock for the time a save writes into a file.
+
+use super::Session;
+
+impl Session {
     /// Pins the clock every save reads the time from to `now`, in seconds since 1970 (`None` leaves the system's clock to be read again). The VSDX writer's modified time comes from the
     /// caller, so a test that compares two saves byte for byte pins it (NP12).
     pub fn pin_clock(&mut self, now: Option<i64>) {
@@ -12,3 +17,4 @@
             i64::try_from(elapsed.as_secs()).ok()
         })
     }
+}

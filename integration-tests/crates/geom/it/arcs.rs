@@ -185,7 +185,7 @@ fn hostile_bows_do_not_panic() {
     let _ = circular_arc(Point::new(-f64::MAX, 0.0), Point::new(f64::MAX, 0.0), f64::MAX, size(1.0, 1.0));
 }
 
-/// Review finding 3: a chord at rounding noise is no chord. Pen 0.30000000000000004 and end 0.3 with a bow of 0.5 drew a full circle, while an exact end draws
+/// A chord at rounding noise is no chord. Pen 0.30000000000000004 and end 0.3 with a bow of 0.5 drew a full circle, while an exact end draws
 /// a point: the test `chord > 0` was discontinuous at rounding noise.
 #[test]
 fn a_chord_at_rounding_noise_draws_a_point_not_a_circle() {
@@ -202,7 +202,7 @@ fn a_chord_at_rounding_noise_draws_a_point_not_a_circle() {
 }
 
 /// The same from the other side: the noise is a share of the shape's size (`rules::ARC_CHORD_RATIO`, 1E-9 of the larger of `Width` and `Height`), so a
-/// chord of the same length is noise on a big shape and a chord on a small one, and a chord a little over the share is an arc. Both sides are tested, as the review asks.
+/// chord of the same length is noise on a big shape and a chord on a small one, and a chord a little over the share is an arc. Both sides are tested.
 #[test]
 fn the_noise_is_a_share_of_the_shapes_size() {
     let chord_at =
@@ -225,9 +225,10 @@ fn the_noise_is_a_share_of_the_shapes_size() {
     assert!(circular_arc(Point::new(1e-12, 0.0), Point::new(0.0, 0.0), 1e-12, collapsed).is_ok(), "a tiny shape is not all noise");
 }
 
-/// Review round 2, finding 1: the stand-in size had a hole. A pen of 5.55E-17 and an end at the origin, with a bow of 0.5, drew a whole circle on a shape of size (0, 0), (-3, -3) or
-/// (-3, 0), and a pen one ulp from 5 on a shape of (1E-12, 0) did too. The noise is a share of the larger of `|Width|`, `|Height|`, the coordinates and `|bow|`, none of which has a
-/// floor at the origin; sizes can be negative (hold thousands of such cells).
+/// The stand-in size has no hole. A hole would draw a whole circle for a pen of 5.55E-17 and an end at the origin, with a bow of 0.5, on a shape of
+/// size (0, 0), (-3, -3) or (-3, 0), and for a pen one ulp from 5 on a shape of (1E-12, 0). The noise is a share of the larger of `|Width|`,
+/// `|Height|`, the coordinates and `|bow|`, none of which has a floor at the origin; sizes can be negative (hold thousands of
+/// such cells).
 #[test]
 fn rounding_noise_is_no_chord_whatever_the_sign_or_the_size() {
     let sizes = [(0.0, 0.0), (-3.0, -3.0), (-3.0, 0.0), (0.0, -3.0), (1e-12, 0.0), (-1e-12, -1e-12), (1.0, 1.0), (1e6, 1e6), (-1e6, 1.0)];
@@ -260,7 +261,7 @@ fn rounding_noise_is_no_chord_whatever_the_sign_or_the_size() {
 
 /// The scale is the largest of five kinds of number, each by its absolute value, and each kind must be the largest somewhere. A chord of 2E-9 with a bow of 0.5 is noise
 /// where the scale is above 2 (1E-9 of it is 2E-9) and an arc where it is 0.5 (the bow alone) or 1: this separates a width or height taken with its sign, a coordinate
-/// taken with its sign, a bow taken with its sign, and a scale that leaves out the coordinates or the size (found by mutation after review round 2).
+/// taken with its sign, a bow taken with its sign, and a scale that leaves out the coordinates or the size.
 #[test]
 fn each_part_of_the_noise_scale_counts_by_its_absolute_value() {
     let chord = 2e-9;
@@ -284,7 +285,7 @@ fn each_part_of_the_noise_scale_counts_by_its_absolute_value() {
     assert!(!is_noise((0.0, 0.0), (0.1, 0.1), 0.5));
 }
 
-/// Review (small items): a bow whose arithmetic overflows (a radius that is not a number) draws the chord, as the spec's fallback, and says so.
+/// A bow whose arithmetic overflows (a radius that is not a number) draws the chord, as the spec's fallback, and says so.
 #[test]
 fn an_arc_whose_arithmetic_overflows_is_a_line_with_a_warning() {
     for bow in [1e200, -1e200, 1e308, f64::MAX] {
@@ -298,7 +299,7 @@ fn an_arc_whose_arithmetic_overflows_is_a_line_with_a_warning() {
     }
 }
 
-/// A bow of a two-thousandth of the chord is a real arc: a mutation that raised `ARC_FLAT_RATIO` to 1E-3 drew it straight and no test said so (review).
+/// A bow of a two-thousandth of the chord is a real arc: `ARC_FLAT_RATIO` at 1E-3 would draw it straight, so this pins it.
 #[test]
 fn a_very_shallow_bow_is_still_an_arc() {
     let built = build_plain(&[mv(0.0, 0.0), arc_to(4.0, 0.0, 0.002)]);

@@ -1,5 +1,7 @@
 use super::support::*;
-use diacraft_scenejson::{Limits, ReadWork, read_counted};
+use diacraft_color::Rgba;
+use diacraft_scenejson::write::{BoxKind, Ink, Look, Of, Place, Writer};
+use diacraft_scenejson::{Limits, ReadWork, read, read_counted};
 #[test]
 fn counted_failures_reset_the_supplied_counters() {
     let mut w = ReadWork { total: 99999, ..Default::default() };
@@ -82,4 +84,81 @@ fn long_path_bounds_are_walked_once_regardless_of_group_depth() {
         read_counted(&encoded(&[e]), &Limits::default(), &mut w).unwrap();
         assert_eq!(w.bounds_points, n, "depth {depth}");
     }
+}
+
+/// The file of a page that `draw` puts elements on, as the writer gives it: within the reader's default budgets, as far as the writer holds to them.
+fn written(draw: impl FnOnce(&mut Writer<'_>)) -> Vec<u8> {
+    let limits = Limits::default();
+    let mut writer = Writer::new(&limits);
+    draw(&mut writer);
+    writer.finish(0).unwrap().file(Rgba::WHITE).unwrap()
+}
+
+/// How an element of the page is drawn: a black line, 1 px wide.
+fn thin() -> Look {
+    Look { line: Some(Ink { colour: Rgba::BLACK, transparency: 0. }), width: 1., ..Look::default() }
+}
+
+/// The box of the `i`th rectangle of a page of them.
+fn placed(i: u32) -> Place {
+    Place { x: f64::from(i % 100) * 10., y: f64::from(i / 100) * 10., width: 8., height: 8., angle: 0. }
+}
+
+/// A page past what the reader has memory for is refused as it is drawn, in the reader's words.
+#[test]
+fn a_page_past_the_memory_of_the_reader_is_refused_as_it_is_drawn() {
+    let limits = Limits { max_live_bytes: 1 << 20, ..Limits::default() };
+    let mut writer = Writer::new(&limits);
+    let refusal = (0..1_000).find_map(|i| writer.shape(BoxKind::Rectangle, placed(i), &thin(), None, Of::default()).err()).unwrap();
+    assert_eq!((refusal.class, refusal.words.as_str()), ("scenejson_out_of_memory", "the scene exceeds the live memory limit"));
+    assert!(writer.len() < 100, "{} elements were held", writer.len());
+}
+
+/// A page is given at the very budget the reader opens it in, and not at one byte under it.
+#[test]
+fn a_page_is_given_only_when_the_reader_opens_it() {
+    let draw = |limits: &Limits| {
+        let mut writer = Writer::new(limits);
+        for i in 0..100 {
+            writer.shape(BoxKind::Rectangle, placed(i), &thin(), None, Of::default()).unwrap();
+        }
+        writer.finish(0).unwrap().file(Rgba::WHITE)
+    };
+    let file = draw(&Limits::default()).unwrap();
+    let mut work = ReadWork::default();
+    read_counted(&file, &Limits::default(), &mut work).unwrap();
+    let most = work.peak_live_bytes;
+    println!("a hundred rectangles: {most} bytes of budget, a file of {}", file.len());
+    assert_eq!(draw(&Limits { max_live_bytes: most, ..Limits::default() }).unwrap(), file);
+    assert_eq!(draw(&Limits { max_live_bytes: most - 1, ..Limits::default() }).unwrap_err().class, "scenejson_out_of_memory");
+}
+
+/// DiaCraft opens every file it writes, here a page of ten thousand rectangles, a tenth of the elements a scene may have.
+#[test]
+fn a_written_page_of_ten_thousand_rectangles_opens() {
+    let file = written(|writer| {
+        for i in 0..10_000 {
+            let place = Place { x: f64::from(i % 100) * 10., y: f64::from(i / 100) * 10., width: 8., height: 8., angle: 0. };
+            writer.shape(BoxKind::Rectangle, place, &thin(), None, Of::default()).unwrap();
+        }
+    });
+    let opened = read(&file, &Limits::default()).map(|r| r.doc.pages.get(0).unwrap().shapes.len()).map_err(|e| e.to_string());
+    assert_eq!(opened, Ok(10_000), "a file of {} bytes", file.len());
+}
+
+/// Again, a page of a hundred outlines of a thousand points: a tenth of the points a scene may have.
+#[test]
+fn a_written_page_of_a_hundred_thousand_points_opens() {
+    let file = written(|writer| {
+        for i in 0..100 {
+            let mut outline: Vec<[f64; 2]> = (0..999)
+                .map(|at| f64::from(at) / 999. * std::f64::consts::TAU)
+                .map(|turn| [f64::from(i) * 100. + 40. * turn.cos(), 40. * turn.sin()])
+                .collect();
+            outline.push(outline[0]);
+            writer.line(&outline, &thin(), Of::default()).unwrap();
+        }
+    });
+    let opened = read(&file, &Limits::default()).map(|r| r.doc.pages.get(0).unwrap().shapes.len()).map_err(|e| e.to_string());
+    assert_eq!(opened, Ok(100), "a file of {} bytes", file.len());
 }

@@ -1,6 +1,6 @@
-//! Item 3 (the report, concern 5): **the writer of DiaCraft's document file refuses, in words, a file its own reader would refuse** for its items, its
-//! counts, its depth or its bytes, and writes nothing. A model of masters that passed the writer's node check was a file the reader refused for its items, so a save could write what
-//! DiaCraft could not open again.
+//! **The writer of DiaCraft's document file refuses, in words, a file its own reader would refuse** for its items, its
+//! counts, its depth or its bytes, and writes nothing. A model of masters may pass the writer's node check and still make a file the reader refuses
+//! for its items, which DiaCraft could not open again.
 //!
 //! Each boundary is tested both ways, through the real reader: the file that the reader has just enough room for is saved and read back, and the same model one step over it is refused
 //! by the save in words, and the file that the save made one step earlier is refused by the reader at the same step. The two cannot differ.
@@ -10,8 +10,8 @@ use std::sync::Arc;
 use diacraft_doc::{ColorEntry, Document, MAX_COLOR_ENTRIES, MAX_MASTERS, Master};
 use diacraft_odg::{Limits, OriginalPackage, WriteError, WriteOptions, WriteWork, read, write_counted};
 
-use crate::docfile::{a_master, base};
-use crate::write_core::{Open, part_bytes};
+use crate::ext::docfile::{a_master, base};
+use crate::write::plan::write_core::{Open, part_bytes};
 
 const PATH: &str = "DiaCraft/document.xml";
 
@@ -89,7 +89,7 @@ fn what_the_old_document_file_cost_is_not_counted_against_the_new_one() {
     let first = save(&o.doc, &o, Limits::default()).0.unwrap_or_else(|e| panic!("not saved: {e}"));
     let (needs, docfile) = items_of(&first, &Limits::default());
     // The same model over the file that holds it already, with one master more.
-    let again = crate::write_core::open_bytes(first.clone());
+    let again = crate::write::plan::write_core::open_bytes(first.clone());
     let mut doc = again.doc.clone();
     doc.masters.push(Arc::new(a_master(99)));
     let (bigger, _) = save(&doc, &again, Limits::default());

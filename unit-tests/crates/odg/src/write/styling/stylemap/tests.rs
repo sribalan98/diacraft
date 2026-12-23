@@ -1,3 +1,8 @@
+use diacraft_doc::Value;
+
+use super::*;
+
+pub(super) fn val(text: &str) -> CellVal {
     CellVal { text: text.to_owned(), number: text.parse().ok(), unit: None }
 }
 
@@ -23,6 +28,8 @@ fn a_line_pattern_of_the_table_is_a_dash_in_the_form_the_cap_draws_and_no_other_
     let words = CellVal { text: "x".to_owned(), number: None, unit: None };
     assert!(ops_for("LinePattern", Some(&words), &StyleEdit::default()).unwrap_err().contains("not a number"));
 }
+
+#[test]
 fn each_page_cell_is_its_own_attribute_of_the_layout_and_an_orientation_is_one_of_two_words() {
     for (cell, ns, local) in [
         ("PageWidth", Ns::Fo, "page-width"),
@@ -51,6 +58,8 @@ fn each_page_cell_is_its_own_attribute_of_the_layout_and_an_orientation_is_one_o
 fn the_cells_of_a_shadow_are_its_attributes() {
     let val = |text: &str| CellVal { text: text.to_owned(), number: text.parse().ok(), unit: None };
     let edit = StyleEdit::default();
+    let one =
+        |cell: &'static str, v: &str| ops_for(cell, Some(&val(v)), &edit).map(|ops| ops.into_iter().map(|o| (o.local, o.val)).collect::<Vec<_>>());
     assert_eq!(one("ShdwPattern", "1"), Ok(vec![("shadow", Val::Text("visible".into()))]));
     assert_eq!(one("ShdwPattern", "0"), Ok(vec![("shadow", Val::Text("hidden".into()))]));
     assert!(one("ShdwPattern", "2").is_err());

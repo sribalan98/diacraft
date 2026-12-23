@@ -17,7 +17,7 @@ use diacraft_ui_egui::{DiacraftApp, SystemClipboard};
 use egui::{Event, Key, Modifiers, PointerButton, Pos2};
 use serde_json::json;
 
-use crate::editing::{
+use crate::edit::text::editing::{
     at, click_at, click_with, drag_with, edit_window, edit_window_with, frame_of, hold, key, legacy_drop, shape_ids, three_shapes, type_text,
 };
 use crate::support::{Rest, Window, button, click, fast_window, move_to, press, run_command};
@@ -449,7 +449,7 @@ fn the_shape_menu_groups_one_rectangle() {
 #[test]
 #[ignore = "writes pictures of Group for one rectangle to GROUP_SHOTS, for a person to look at"]
 fn a_look_at_grouping_one_rectangle() {
-    use crate::stencils::{Textures, paint, save_png};
+    use crate::stencils::stencils::{Textures, paint, save_png};
     let dir = std::path::PathBuf::from(std::env::var_os("GROUP_SHOTS").expect("GROUP_SHOTS names the folder to write to"));
     std::fs::create_dir_all(&dir).unwrap();
     let textures = Textures::default();
@@ -515,9 +515,9 @@ fn a_ctrl_drag_copies_the_shape_and_leaves_the_original() {
 fn ctrl_gained_or_lost_in_the_middle_of_a_drag_changes_nothing() {
     let (mut w, ids) = three();
     // Begun without Ctrl, Ctrl held for the second half: a move.
-    let from = crate::editing::at(&w, 3.0, 6.0);
+    let from = crate::edit::text::editing::at(&w, 3.0, 6.0);
     // To (4.625, 5): the rectangle's middle on a line of the grid (an eighth of an inch apart at 100% on a new drawing).
-    let to = crate::editing::at(&w, 4.625, 5.0);
+    let to = crate::edit::text::editing::at(&w, 4.625, 5.0);
     for _ in 0..3 {
         move_to(&mut w, from);
     }
@@ -536,7 +536,7 @@ fn ctrl_gained_or_lost_in_the_middle_of_a_drag_changes_nothing() {
     assert!(near(centre_of(&w, ids[0]).0, 4.625) && near(centre_of(&w, ids[0]).1, 5.0), "the shape moved: {:?}", centre_of(&w, ids[0]));
     // Begun with Ctrl, let go for the second half: a copy.
     hold(&mut w, CTRL);
-    let (from, to) = (crate::editing::at(&w, 4.625, 5.0), crate::editing::at(&w, 6.0, 4.0));
+    let (from, to) = (crate::edit::text::editing::at(&w, 4.625, 5.0), crate::edit::text::editing::at(&w, 6.0, 4.0));
     for _ in 0..3 {
         move_to(&mut w, from);
     }
@@ -1033,7 +1033,7 @@ fn the_context_menu_pastes_at_the_click() {
     let (mut w, ids) = three();
     key(&mut w, Key::C, CTRL);
     // Right click on the diamond: it becomes the selection, and the menu opens.
-    let on_diamond = crate::editing::at(&w, 7.0, 6.0);
+    let on_diamond = crate::edit::text::editing::at(&w, 7.0, 6.0);
     right_click(&mut w, on_diamond);
     assert_eq!(w.state().selection(), [ids[1]], "the shape under the click is selected");
     for name in ["Cut", "Copy", "Paste", "Duplicate", "GroupMenu"] {
@@ -1043,7 +1043,7 @@ fn the_context_menu_pastes_at_the_click() {
     assert!(enabled(&w, "menu.CanvasGroupMenu"), "one shape can be grouped, so the Group menu applies");
     // Close it, and right click on bare page: Paste there.
     key(&mut w, Key::Escape, Modifiers::NONE);
-    let bare = crate::editing::at(&w, 8.5, 2.5);
+    let bare = crate::edit::text::editing::at(&w, 8.5, 2.5);
     right_click(&mut w, bare);
     hit(&mut w, "menu.CanvasPaste");
     assert_eq!(shape_ids(&w).len(), 4);
@@ -1077,7 +1077,7 @@ fn paste_goes_onto_the_page_on_view() {
     let _ = ids;
 }
 
-// ---- Copy as a diagram ---------------------------------------------------------------------------------------------------------
+// ---- Copy as a diagram -----------------------------------------------------------------------------------------------------------------------
 
 /// `text` with its `%XX` escapes decoded, as the reader decodes a copy.
 fn uri_decoded(text: &str) -> String {
@@ -1103,7 +1103,7 @@ fn copy_as_a_diagram_on_the_right_click_menu_hands_the_host_the_text_alone() {
     select_shapes(&mut w, &[1]);
     let on_shape = {
         let (x, y) = centre_of(&w, 1);
-        crate::editing::at(&w, x, y)
+        crate::edit::text::editing::at(&w, x, y)
     };
     right_click(&mut w, on_shape);
     assert!(enabled(&w, "menu.CanvasCopyDrawio"), "the row is in the shape's menu and can run");
@@ -1145,7 +1145,7 @@ fn copy_as_a_diagram_with_no_host_goes_through_egui_and_takes_the_page_with_noth
 fn a_look_at_the_menu() {
     let dir = std::path::PathBuf::from(std::env::var_os("CLIP_DRAWIO_DUMP").expect("CLIP_DRAWIO_DUMP names the folder to write to"));
     for theme in ["light", "dark"] {
-        let textures = crate::stencils::Textures::default();
+        let textures = crate::stencils::stencils::Textures::default();
         let mut session = Session::new();
         session.execute("file.new", &json!({})).unwrap();
         let app = DiacraftApp::new(session, None).with_inline_pictures(bundled_drawer());
@@ -1161,13 +1161,13 @@ fn a_look_at_the_menu() {
         run_command(&mut w, "window.theme", json!({ "theme": theme }));
         run_command(&mut w, "shape.drop", json!({"master": "rectangle", "page": 1, "x": 4.0, "y": 5.0}));
         let (x, y) = centre_of(&w, 1);
-        let at = crate::editing::at(&w, x, y);
+        let at = crate::edit::text::editing::at(&w, x, y);
         right_click(&mut w, at);
-        crate::stencils::save_png(&dir.join(format!("menu-{theme}.png")), crate::stencils::paint(&w, &textures));
+        crate::stencils::stencils::save_png(&dir.join(format!("menu-{theme}.png")), crate::stencils::stencils::paint(&w, &textures));
     }
 }
 
-// ---- a paste after a click on empty paper (census) -------------------------------------------------------
+// ---- a paste after a click on empty paper -------------------------------------------------------
 
 /// The three shapes with the rectangle at (3, 6) selected and copied by Ctrl+C. The window's page is 11 by 8.5 inches, empty at (9, 1).
 fn three_copied() -> (Window, Vec<u32>) {
@@ -1199,7 +1199,7 @@ fn v12_a_paste_after_a_click_on_empty_paper_lands_at_the_click() {
     let (mut w, ids) = three_copied();
     click_at(&mut w, 9.0, 1.0);
     assert!(w.state().selection().is_empty(), "the click on empty paper dropped the selection");
-    let away = crate::editing::at(&w, 1.5, 7.5);
+    let away = crate::edit::text::editing::at(&w, 1.5, 7.5);
     move_to(&mut w, away);
     w.rest();
     run_command(&mut w, "view.zoom", json!({"percent": 80}));
@@ -1216,7 +1216,7 @@ fn v12_a_paste_after_a_click_on_empty_paper_lands_at_the_click() {
     assert!(at_middle(&w, newest(&w), (at.0 + step, at.1 - step)), "a step from the copy before: {:?} from {at:?}", centre_of(&w, newest(&w)));
 }
 
-/// V13 (census): on A4 landscape, a rectangle with its pin at (90, 140) mm copied, empty paper clicked at (240, 60) mm, then Ctrl+V three times: the
+/// On A4 landscape, a rectangle with its pin at (90, 140) mm copied, empty paper clicked at (240, 60) mm, then Ctrl+V three times: the
 /// copies stand at the click and a step of 8.91 mm right and down of the one before, each selected after its paste.
 #[test]
 fn v13_three_ctrl_v_after_a_click_go_to_the_click_and_step_on_from_it() {
@@ -1246,7 +1246,7 @@ fn v13_three_ctrl_v_after_a_click_go_to_the_click_and_step_on_from_it() {
     }
 }
 
-/// V14 (census (c)): Copy, Ctrl+V, click the original again, Ctrl+V: the second copy stands one step from the original too, not two. The copy before it, selected,
+/// Copy, Ctrl+V, click the original again, Ctrl+V: the second copy stands one step from the original too, not two. The copy before it, selected,
 /// still gives the step on from it.
 #[test]
 fn v14_a_paste_with_the_original_selected_again_steps_from_the_original() {
@@ -1306,7 +1306,7 @@ fn v14_another_selection_leaves_the_step_on_from_the_paste_before() {
 #[ignore = "writes a picture of the two pastes to PASTE_STEP_DUMP, for a person to look at"]
 fn a_look_at_the_two_pastes() {
     let dir = std::path::PathBuf::from(std::env::var_os("PASTE_STEP_DUMP").expect("PASTE_STEP_DUMP names the folder to write to"));
-    let textures = crate::stencils::Textures::default();
+    let textures = crate::stencils::stencils::Textures::default();
     let app = DiacraftApp::new(diacraft_testkit::fixtures::landscape_session(), None).with_inline_pictures(bundled_drawer());
     let mut w = egui_kittest::Harness::builder()
         .with_size([1280.0, 900.0])
@@ -1325,7 +1325,7 @@ fn a_look_at_the_two_pastes() {
     click_at(&mut w, 2.4, 6.4);
     key(&mut w, Key::V, CTRL);
     assert_eq!(shape_ids(&w).len(), 3, "the original and two copies");
-    crate::stencils::save_png(&dir.join("two-pastes.png"), crate::stencils::paint(&w, &textures));
+    crate::stencils::stencils::save_png(&dir.join("two-pastes.png"), crate::stencils::stencils::paint(&w, &textures));
 }
 
 #[test]
@@ -1413,7 +1413,7 @@ fn a_net_or_a_click_off_the_paper_leaves_the_paste_stepping() {
     assert_eq!(w.state().selection().len(), 1, "a shape to copy");
     key(&mut w, Key::C, CTRL);
     click_at(&mut w, 9.0, 1.0);
-    let off = crate::editing::at(&w, -0.5, 4.0);
+    let off = crate::edit::text::editing::at(&w, -0.5, 4.0);
     assert!(w.state().element("canvas").unwrap().rect.contains(off), "the place off the paper is on the drawing area: {off:?}");
     click(&mut w, off);
     w.rest();

@@ -1,3 +1,11 @@
+//! Kani proofs of two functions of `model.rs`: the place of a typed child among the unknown nodes the model writer weaves back (`typed_place`), and the format a
+//! picture's first bytes say (`picture_by_bytes`). `from_model.rs` declares them and they reach the functions as `super::model`. Run with `cargo xtask kani`
+//! (`docs/proofs.md`, "Run them").
+
+use diacraft_doc::{Passthrough, Placed, RawNode};
+
+use super::model::{picture_by_bytes, typed_place};
+
 /// `typed_place`, for three unknown nodes that followed **any** numbers of typed children and **any** typed child: its place is its own number and one more for
 /// each unknown node that followed no more typed children than it, which is where `diacraft_sheetxml::build::weave` puts it (its documentation; the tests hold the
 /// two to each other on real pages); so the places of two children are in their order and never one (each child is past the one before it, and no further than the unknown
@@ -57,4 +65,3 @@ fn the_first_bytes_of_a_picture_say_its_format_exactly_for_the_six_a_drawing_dra
     kani::cover!(got == Some((".emf", "image/x-emf")), "an EMF");
     kani::cover!(got.is_none() & starts(&[1, 0, 0, 0]), "an EMF's first record cut short, or of another signature");
 }
-

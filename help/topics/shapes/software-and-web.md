@@ -5,13 +5,19 @@ summary: Use the COM and OLE, Enterprise Application, Language Level, Memory Obj
 keywords: software, program, system, com, ole, component, interface, vtable, enterprise, server, mainframe, workstation, laptop, structure chart, function, invocation, memory, stack, heap, array, pointer, linked list, web site, web page, site map, node, hyperlink, applet
 site: no
 ---
-Six stencils under **More Shapes**, **Software and Database** draw programs, the machines they run on and web sites. Four are in the **Software** folder: **COM and OLE**, **Enterprise Application**, **Language Level Shapes** and **Memory Objects**. Two are in the **Web Diagram** folder: **Conceptual Web Site Shapes** and **Web Site Map Shapes**. A new drawing does not open them; open one from **More Shapes**, or start from a template that opens it.
+Six stencils under **More Shapes**, **Software and Database** draw programs, the machines they run on and web sites.
+
+- The **Software** folder holds **COM and OLE**, **Enterprise Application**, **Language Level Shapes** and **Memory Objects**.
+- The **Web Diagram** folder holds **Conceptual Web Site Shapes** and **Web Site Map Shapes**.
+
+A new drawing does not open them. Open one from **More Shapes**, or start from a template that opens it.
 
 ## Components and objects {#com-ole}
 
-- **COM object** is a box with up to eleven interfaces round it. Drag one of its yellow handles out of the box to show an interface there: a stem and a circle, and a connection point at the circle. Its right-click menu has **COM Style 1**, which puts the circles at the handles, and **Hide Control Handles**, which hides and shows the handles.
+- **COM object** is a box with up to eleven interfaces round it. Drag one of its yellow handles out of the box to show an interface there: a stem and a circle, with a connection point at the circle.
+- On its right-click menu, **COM Style 1** puts the circles at the handles, and **Hide Control Handles** hides and shows the handles.
 - **Reference** and **Weak reference** are lines with an arrowhead; drag their handle to bend them.
-- **Vtable** is a column of cells. Its **No. of Cells** in the Shape Data window says how many, from 1 to 16; **Set Number of Cells...** on its menu asks for it, as a drop by hand does.
+- **Vtable** is a column of cells. Its **No. of Cells** in the Shape Data window says how many, from 1 to 16. **Set Number of Cells...** on its menu asks for it, as a drop by hand does.
 
 ## Machines and their software {#enterprise}
 
@@ -34,6 +40,7 @@ Six stencils under **More Shapes**, **Software and Database** draw programs, the
 ## Web sites and site maps {#web}
 
 - **Conceptual Web Site Shapes** plans a site: pages, groups of pages, page elements, pop-ups and forms, a cloud for what lies outside, and lines between them.
-- **Web Site Map Shapes** has a node for each kind of page or file a site holds: pages, scripts, style sheets, pictures, sound and video, documents, archives, mail and other addresses, and four coloured markers. Each node holds a hyperlink and the rows **Title**, **Error**, **File size** and **Last modification date**, and goes on the layer **Web Site Map Shapes**.
-- A node's menu shows the site map's items greyed, as they do nothing yet. **Modify Shape Text...** opens the node's text, and **Properties** opens the Shape Data window.
+- **Web Site Map Shapes** has a node for each kind of page or file a site holds, such as pages, scripts, style sheets, pictures and documents. It also has four coloured markers.
+- Each node holds a hyperlink and the rows **Title**, **Error**, **File size** and **Last modification date**, and goes on the layer **Web Site Map Shapes**.
+- A node's menu shows the site map's items greyed, and they do nothing. **Modify Shape Text...** opens the node's text, and **Properties** opens the Shape Data window.
 - **Applet** is the node for a small program in a page. Searching for its older name finds it too.

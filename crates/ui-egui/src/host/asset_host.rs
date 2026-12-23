@@ -1,14 +1,20 @@
 //! Data the web build keeps outside its WebAssembly module.
 //!
-//! The desktop programs carry their artwork and the licence list inside (`include_bytes!` in `branding.rs` and `licenses.rs`). The web build does not: the module is what a person
-//! waits for, and the cover (2.4 MB of PNG, which no compression makes smaller), the splash picture and the licence list are 2.8 MB of it, none of which the first frame needs. They are
-//! **files of the site beside the app**, hashed, and the page fetches them **after the first frame, or when they are first needed** (the splash picture at the start, an illustration when its surface is visible, the licence list
-//! when its window opens, the cover when the File view shows it).
-//!
-//! The window sees all this as an [`AssetHost`] (`DiacraftApp::with_asset_host`), the page's side of it, and **the rest of the window is the same code**: it asks for an [`Asset`],
-//! and the answer is [`Fetch::Waiting`] (the window shows a placeholder or a short wait and is woken when the answer has come), [`Fetch::Ready`] or [`Fetch::Failed`] (the window says it in words
-//! and works without it). A window with **no host** (the desktop) takes the asset from the program itself where the program carries it, and an asset it does not carry is a
-//! failure in words, never a panic. The window knows nothing of the browser: the host is a trait, and the tests of this flow run on the desktop with a host of their own.
+//! The desktop programs carry their artwork and the licence list inside (`include_bytes!` in `branding.rs` and `licenses.rs`). The web build
+//! does not: the module is what a person waits for, and the first frame needs none of it, so they are files of the site beside the app, which
+//! the page fetches after the first frame or when they are first needed (`docs/web-app.md`, "Data outside the module"). The window sees all
+//! this as an [`AssetHost`] (`DiacraftApp::with_asset_host`), the page's side of it, and the rest of the window is the same code: it asks for
+//! an [`Asset`], and the answer is [`Fetch::Waiting`] (a placeholder or a short wait, and the window is woken when the answer has come),
+//! [`Fetch::Ready`] or [`Fetch::Failed`] (said in words, and the window works without it). A window with no host (the desktop) takes the
+//! asset from the program itself, and one it does not carry is a failure in words. The tests of this flow run on the desktop with a host of
+//! their own.
+
+mod bytes;
+mod source;
+
+pub use bytes::Bytes;
+
+pub(crate) use source::Source;
 
 use std::sync::Arc;
 
@@ -48,11 +54,11 @@ pub enum Asset {
     EmptyQuickShapes,
     NoStencils,
     ImportedFile,
-    /// The help topics in English, packed in one file (`help/mod.rs`): asked for when the Help pane first draws. The desktop programs carry the topics themselves.
+    /// The help topics in English, packed in one file (`help.rs`): asked for when the Help pane first draws. The desktop programs carry the topics themselves.
     Help,
     /// One file of the Hunspell pair of an English (`proof/fetched_dictionaries.rs`): asked for when text in that English is edited. The desktop programs carry the Englishes.
     Dictionary(English, DictionaryFile),
-    /// The interface catalog of the language at this place of [`CATALOG_ASSETS`] (`i18n/fetched.rs`): asked for when the window shows that language. The desktop programs
+    /// The interface catalog of the language at this place of [`CATALOG_ASSETS`] (`crates/ui-egui/src/window/i18n/fetched.rs`): asked for when the window shows that language. The desktop programs
     /// carry the catalogs.
     Catalog(u8),
 }
@@ -107,8 +113,6 @@ pub trait AssetHost: Send + Sync {
         let _ = asset;
     }
 }
-pub(crate) struct Source(Option<Arc<dyn AssetHost>>);
-}
 
 impl Asset {
     /// Every asset.
@@ -119,7 +123,6 @@ impl Asset {
         let at = CATALOG_ASSETS.iter().position(|(offered, _)| *offered == code)?;
         u8::try_from(at).ok().map(Asset::Catalog)
     }
-
 
     /// The name the manifest of the web build gives it (`manifest.json` at the app's root, "assets").
     pub fn key(self) -> &'static str {
@@ -136,11 +139,6 @@ impl Asset {
             Asset::Dictionary(english, file) => dictionary_key(english, file),
             Asset::Catalog(at) => CATALOG_ASSETS.get(usize::from(at)).map_or("catalog", |(_, key)| *key),
         }
-    }
-
-    /// The asset the manifest names `key`, if it names one.
-    pub fn from_key(key: &str) -> Option<Asset> {
-        Asset::ALL.into_iter().find(|asset| asset.key() == key)
     }
 
     /// The most bytes the window takes for it: a host holds the asset to this as it reads, and refuses one that says it is more. The files are far below it (the cover is the largest, at 2.4 MB);
@@ -215,6 +213,8 @@ const fn every_asset() -> [Asset; COUNT] {
         catalog += 1;
     }
     all
+}
+
 const fn dictionary_key(english: English, file: DictionaryFile) -> &'static str {
     match (english, file) {
         (English::UnitedStates, DictionaryFile::Aff) => "dict-en-us-aff",
@@ -232,14 +232,24 @@ const fn dictionary_key(english: English, file: DictionaryFile) -> &'static str 
 #[cfg(not(target_arch = "wasm32"))]
 fn embedded(asset: Asset) -> Fetch {
     match asset {
-        Asset::Splash => Fetch::Ready(Bytes::Static(crate::branding::SPLASH)),
-        Asset::Cover => Fetch::Ready(Bytes::Static(crate::branding::COVER)),
-        Asset::Licenses => Fetch::Ready(Bytes::Static(crate::licenses::TEXT.as_bytes())),
-        Asset::EmptyStart => Fetch::Ready(Bytes::Static(include_bytes!("../../../assets/illustrations/empty-start.png"))),
-        Asset::EmptySearch => Fetch::Ready(Bytes::Static(include_bytes!("../../../assets/illustrations/empty-search.png"))),
-        Asset::EmptyQuickShapes => Fetch::Ready(Bytes::Static(include_bytes!("../../../assets/illustrations/empty-quick-shapes.png"))),
-        Asset::NoStencils => Fetch::Ready(Bytes::Static(include_bytes!("../../../assets/illustrations/no-stencils.png"))),
-        Asset::ImportedFile => Fetch::Ready(Bytes::Static(include_bytes!("../../../assets/illustrations/imported-file.png"))),
+        Asset::Splash => Fetch::Ready(Bytes::Static(crate::window::branding::SPLASH)),
+        Asset::Cover => Fetch::Ready(Bytes::Static(crate::window::branding::COVER)),
+        Asset::Licenses => Fetch::Ready(Bytes::Static(crate::window::licenses::TEXT.as_bytes())),
+        Asset::EmptyStart => {
+            Fetch::Ready(Bytes::Static(include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/illustrations/empty-start.png"))))
+        }
+        Asset::EmptySearch => {
+            Fetch::Ready(Bytes::Static(include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/illustrations/empty-search.png"))))
+        }
+        Asset::EmptyQuickShapes => {
+            Fetch::Ready(Bytes::Static(include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/illustrations/empty-quick-shapes.png"))))
+        }
+        Asset::NoStencils => {
+            Fetch::Ready(Bytes::Static(include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/illustrations/no-stencils.png"))))
+        }
+        Asset::ImportedFile => {
+            Fetch::Ready(Bytes::Static(include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/illustrations/imported-file.png"))))
+        }
         // The desktop's pane reads the topics as the program embedded them; the packed file is made here for what asks for it as the browser would.
         Asset::Help => {
             static PACKED: std::sync::OnceLock<Arc<[u8]>> = std::sync::OnceLock::new();
@@ -261,6 +271,5 @@ fn embedded(asset: Asset) -> Fetch {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-}
+#[path = "../../../../unit-tests/crates/ui-egui/src/host/asset_host/tests.rs"]
+mod tests;

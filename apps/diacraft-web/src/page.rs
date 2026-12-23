@@ -2,6 +2,9 @@
 //!
 //! Nothing here touches the browser, so it builds and is tested on every target.
 
+#[cfg(target_arch = "wasm32")]
+pub(crate) mod web;
+
 use diacraft_engine::shown;
 use diacraft_ui_egui::{DiacraftApp, start_session};
 
@@ -77,6 +80,8 @@ impl LeaveGuard {
         self.closing = false;
         self.settle()
     }
+}
+
 /// The window the page runs: a new blank drawing (and -12: the window has it before its first frame, and takes none from the page's address, from the browser's storage or
 /// from an earlier visit), and no control channel (a browser cannot listen on a socket).
 ///
@@ -128,7 +133,7 @@ pub fn with_prefs_in_browser(app: DiacraftApp, host: std::sync::Arc<dyn diacraft
 }
 
 /// The language the page's address asks for (`?lang=de`): `auto` or the code of an offered language, in lower case; `None` when the address asks none, or asks for one
-/// that is not offered. `query` is `location.search`, with or without its `?`, and only its first [`MOST_QUERY_BYTES`] bytes count.
+/// that is not offered. `query` is `location.search`, with or without its `?`, and only its first `MOST_QUERY_BYTES` bytes count.
 pub fn language_of_query(query: &str) -> Option<String> {
     let query = query.strip_prefix('?').unwrap_or(query);
     let asked = query.get(..query.floor_char_boundary(MOST_QUERY_BYTES)).unwrap_or_default();
@@ -166,6 +171,4 @@ pub fn missing_canvas() -> Vec<String> {
 /// cut short).
 pub fn start_failed(reason: &str) -> Vec<String> {
     vec![format!("DiaCraft could not start: {}", shown(reason, MAX_REASON_CHARS)), "A browser with WebGPU or WebGL2 is needed.".to_owned()]
-}
-
 }

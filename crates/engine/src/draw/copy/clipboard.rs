@@ -1,30 +1,25 @@
-//! Copy, cut, paste and duplicate.
+//! Copy, cut, paste and duplicate. The rules are in `docs/commands/clipboard.md` "The session's copy";
+//! `remap.rs` gives the formulas of a copy their `ID`s, and a paste with no place steps by
+//! [`paste_step`].
 //!
-//! **The clipboard** is the session's (`Session::clipboard`), one for a document: it holds the shapes copied and the masters they use. A paste
-//! is within one document (M3 second slice), so the masters a pasted shape uses are the document's already and are used by `ID`, never
-//! copied: the clipboard keeps the masters only so that a paste after an undo that took a master away (a dropped shape's, with the drop) puts it back,
-//! and a master the document has under the same `UniqueID` is that master, as is a built-in master the document holds under the same `BaseID` (a build before a change gave a built-in master
-//! a `UniqueID` of the `BaseID`'s text, and this one gives it another: the `BaseID` is what the two have in common). The system clipboard is the window's business.
+//! The clipboard is the session's (`Session::clipboard`), one for a document: the shapes copied and the masters they use. A paste uses the document's
+//! masters by `ID` and never copies one; the clipboard keeps them only so that a paste after an undo that took a master away puts it back, matched by
+//! `UniqueID`, or by `BaseID` for a built-in master. The system clipboard is the window's business.
 //!
-//! Our rule. *Copy* takes the shapes named (a shape named with a group it is in is left to the group), each with everything inside it, in
-//! the order of the drawing. A connector copied keeps its glue to a shape copied with it; a glue to a shape not copied is left out, and that end
-//! is a plain point where it was (as the delete rule leaves the end of a connector whose shape is deleted). A shape that is a member of a group is
-//! copied alone as a shape of the page: its cells are carried out through its groups' poses when it is pasted, so it draws as
-//! it did. *Cut* is copy and delete in one step. *Paste* gives every shape copied, members included, a new `ID` above every `ID` of the page
-//! and every one the session has given, in the order of the copy; puts the shapes on top of the page's drawing order, in their order;
-//! and puts `Connect` rows between the copies where there were rows between the shapes. A formula in a copy that names a shape copied names its
-//! copy ([`super::remap`]). A name that ends in the shape's `ID` ends in the copy's, and `UniqueID` is not copied, since it names
-//! one shape. Text, fields, runs, formats, styles, data and pictures are the shape's own cells and parts and copy with it. A paste does not route
-//! a connector again: the copies are the originals moved together, and a route is rows in the connector's own frame.
-//!
-//! The step, census; the rest ours. `edit.paste` with no place puts the copies one step
-//! ([`paste_step`]: 3% of the page's width) right and down of the originals on the page they were copied from, and one more for each paste of the same
-//! copy; on another page the first paste is at the originals' place and each later one a step on. With a place, the middle of the copies' joint box lands
-//! there. `shape.duplicate` offsets by the distance it is given (the same step by default) and leaves the clipboard alone.
-//!
-//! **Limits.** At most [`MAX_COPY_SHAPES`] shapes in one copy, members counted. A picture's relationship belongs to its page (`ForeignData`'s
-//! `Rel` is an `r:id` of the page part's relationships), so a shape with a picture is pasted on the page it was copied from only; a move or copy to another page (`transfer.rs`) gives the picture
-//! a relationship of its own on the new page, and refuses what it cannot carry (an embedded object, or a relationship it does not know).
+//! At most [`MAX_COPY_SHAPES`] shapes in one copy, members counted. A shape with a picture is pasted only on the page it was copied from, since its
+//! `ForeignData` `Rel` is the page part's; a move or copy to another page (`transfer.rs`) gives the picture a relationship of its own there.
+
+mod adopt;
+mod carry;
+mod clean;
+mod cut_copy;
+mod foreign;
+mod paste_route;
+pub(crate) mod picture;
+mod transfer;
+
+pub use paste_route::PasteRoute;
+pub use picture::{ClipboardPicture, MAX_PICTURE_PIXELS, MAX_PICTURE_SIDE, PICTURE_PPI, PictureBudget, PictureError, Raster};
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
@@ -33,30 +28,22 @@ use diacraft_doc::{
     Cell, CellAddr, Connect, Document, MAX_SHAPE_DEPTH, MAX_SHAPES_PER_PAGE, Master, Owner, Page, RawAttrs, Shape, ShapeList, ShapeRef, ShapeType,
     SheetRef,
 };
-use diacraft_native::fragment::MasterIdentity;
 
-use super::arrange::{Rect, Target, page_points};
-use super::data_linking::CarriedLink;
-use super::group::new_id;
-use super::lift::{Affine, Lift, POSE_CELLS, frame_cells, lift};
-use super::names::Copies;
-use super::read::Reader;
-use super::remap::{freeze_refs, remap_instances, remap_sheet};
-use super::scan;
-use super::settle::settle_kept;
-use super::shapes::delete_paths_with_callouts;
-use super::{Problem, checked, page_mut};
-
-mod adopt;
-mod carry;
-mod clean;
-pub(crate) mod picture;
-mod transfer;
-
+use crate::draw::arrange::{Rect, Target, page_points};
+use crate::draw::data_linking::CarriedLink;
+use crate::draw::group::new_id;
+use crate::draw::lift::{Affine, Lift, POSE_CELLS, frame_cells, lift};
+use crate::draw::names::Copies;
+use crate::draw::read::Reader;
+use crate::draw::remap::{freeze_refs, remap_copy};
+use crate::draw::scan;
+use crate::draw::settle::settle_kept;
+use crate::draw::shapes::delete_paths_with_callouts;
+use crate::draw::{Problem, checked, page_mut};
 pub(crate) use adopt::carry_layers;
+use cut_copy::CutCopy;
+use foreign::Foreign;
 pub(crate) use transfer::transfer_shapes;
-
-pub use picture::{ClipboardPicture, MAX_PICTURE_PIXELS, MAX_PICTURE_SIDE, PICTURE_PPI, PICTURE_TIME, PictureBudget, PictureError, Raster};
 
 /// The most shapes, members counted, one copy holds.
 pub const MAX_COPY_SHAPES: usize = 50_000;
@@ -66,6 +53,7 @@ pub const MAX_COPY_SHAPES: usize = 50_000;
 /// and a connector glued to the one would name two).
 const NOT_COPIED: [&str; 3] = ["UniqueID", "xml:id", "draw:id"];
 
+/// The share of a page's width by which a paste or a duplicate with no place steps, right and down alike.
 const STEP_SHARE: f64 = 0.03;
 /// The width a page that holds no positive `PageWidth` is taken to have, in paper inches: US Letter landscape's, the page DiaCraft shows it as (ours).
 const WIDTH_WITHOUT_ONE: f64 = 11.0;
@@ -95,10 +83,10 @@ struct Contents {
     bounds: Rect,
     /// How many shapes, members counted.
     shapes: usize,
-    /// Whether a shape copied has a picture, which belongs to its page.
+    /// Whether a shape copied has a picture, or keeps markup that names a relationship: each belongs to its page.
     pictures: bool,
     /// The `ID`s the copy was asked for, sorted and without repeats: the originals on their page, before a container's contents or a callout were added (`with_contents`). Empty for a copy read
-    /// from another drawing. A paste with exactly these selected steps from them (census answer).
+    /// from another drawing. A paste with exactly these selected steps from them.
     named: Vec<u32>,
     /// What the shapes refer to outside themselves, as it was when they were copied: a document of the drawing's masters, styles, colour table and face names and of the one page they were on (its
     /// sheet), which the shapes format takes what the copy uses from; for a copy from another drawing, what its fragment held.
@@ -109,18 +97,6 @@ struct Contents {
     taken: Option<Arc<picture::Taken>>,
     /// The links to data of the shapes copied, which their copies take; none for a copy read from another drawing.
     links: Vec<CarriedLink>,
-}
-
-struct Foreign {
-    masters: HashMap<u32, Identity>,
-    _hold: Hold,
-}
-
-impl Foreign {
-    fn new(document: &Document, masters: Vec<MasterIdentity>) -> Foreign {
-    fn identity(&self, master: u32) -> Option<Identity> {
-        self.masters.get(&master).copied()
-    }
 }
 
 /// What `edit.copy` puts on the session's clipboard. Cheap to clone.
@@ -141,6 +117,8 @@ struct Copied {
     /// The paths of the shapes copied, and the `ID`s of them and of everything inside them: what a cut takes out when its locks keep nothing.
     paths: Vec<Vec<u32>>,
     gone: BTreeSet<u32>,
+}
+
 /// Which copy [`copy_inner`] makes: they take the same shapes, and differ in the picture of them that goes on the system clipboard.
 enum CopyScope {
     /// The shapes named.
@@ -217,6 +195,10 @@ struct CopyOf<'a> {
     route: PasteRoute,
     /// The drawing units of the page pasted on to one of the page copied from.
     scale: f64,
+}
+
+/// What [`bring_shapes`] made.
+pub(in crate::draw) struct Brought {
     /// The shapes at the top of the copy, in its order.
     pub shapes: Vec<Arc<Shape>>,
     /// The highest `ID` given.
@@ -305,7 +287,7 @@ impl Clipboard {
         })
     }
 
-    /// Whether `selected` names exactly the shapes this copy was made of, in any order and with repeats (census answer): a copy read from another
+    /// Whether `selected` names exactly the shapes this copy was made of, in any order and with repeats: a copy read from another
     /// drawing has no originals here.
     pub(crate) fn stands_on(&self, selected: &[u32]) -> bool {
         if self.contents.foreign.is_some() || selected.is_empty() {
@@ -328,12 +310,6 @@ impl Clipboard {
     }
 }
 
-/// How a copy came to the page: by Paste, by Duplicate, or by a move or copy to another page. A paste joins a classifier list by its box alone, a duplicate by the band below it too (census answer).
-    fn transfers(self) -> bool {
-        matches!(self, PasteRoute::Transfer { .. })
-    }
-}
-
 /// The `ID`s of the groups above the shape at `at`, outermost first: one walk down its path, no deeper than the model allows.
 fn groups_above(doc: &Document, at: &ShapeRef) -> Vec<u32> {
     let mut found = Vec::new();
@@ -346,8 +322,6 @@ fn groups_above(doc: &Document, at: &ShapeRef) -> Vec<u32> {
         list = &group.children;
     }
     found
-}
-
 }
 
 /// Calls `f` with `shape` and each shape inside it, depth first in document order (the order a paste gives `ID`s in). Iterative, and no deeper
@@ -388,13 +362,13 @@ fn copy_inner(doc: &Document, page: u32, ids: &[u32], scope: CopyScope) -> Resul
     named.sort_unstable();
     named.dedup();
     // A container is copied with what it holds.
-    let ids = &super::container::with_contents(doc, page, ids)?;
+    let ids = &crate::draw::container::with_contents(doc, page, ids)?;
     let (_, shapes) = scan::named(doc, page, ids)?;
     let shapes = scan::outermost(shapes);
     // The callouts tied to the shapes copied are copied with them (`callouts.rs`).
-    let shapes = super::callouts::with_callouts(doc, page, shapes)?;
+    let shapes = crate::draw::callouts::with_callouts(doc, page, shapes)?;
     // And the data graphics that show them (`data_graphic`).
-    let shapes = super::data_graphic::with_graphics(doc, page, shapes)?;
+    let shapes = crate::draw::data_graphic::with_graphics(doc, page, shapes)?;
     let reader = Reader::new(doc);
     let mut entries: Vec<Entry> = Vec::with_capacity(shapes.len());
     let mut copied_ids: HashSet<u32> = HashSet::new();
@@ -424,7 +398,7 @@ fn copy_inner(doc: &Document, page: u32, ids: &[u32], scope: CopyScope) -> Resul
             count = count.saturating_add(1);
             copied_ids.insert(s.id);
             master_ids.extend(s.master);
-            pictures |= s.foreign.as_ref().is_some_and(|f| f.rel_id.is_some());
+            pictures |= transfer::belongs_to_its_page(s);
             Ok(())
         })?;
         entries.push(Entry { shape: Arc::clone(shape), lifted_by, leaves: groups_above(doc, at) });
@@ -448,7 +422,7 @@ fn copy_inner(doc: &Document, page: u32, ids: &[u32], scope: CopyScope) -> Resul
         CopyScope::Transfer => None,
     };
     let taken = taken.map(Arc::new);
-    let links = super::data_linking::links_of(doc, page, &copied_ids);
+    let links = crate::draw::data_linking::links_of(doc, page, &copied_ids);
     let contents = Contents { entries, connects, masters, page, bounds, shapes: count, pictures, named, from, foreign: None, taken, links };
     Ok(Copied { clipboard: Clipboard { contents: Arc::new(contents), pastes: 0, last: None, source: None }, paths, gone })
 }
@@ -475,7 +449,7 @@ pub fn copy_shapes(doc: &Document, page: u32, ids: &[u32]) -> Result<Clipboard, 
 
 /// Copies every shape of page `page` but its guides, and the page's own picture (a copy with nothing selected); refused for a page
 /// with no shape to copy. The document is not touched.
-pub fn copy_page(doc: &Document, page: u32) -> Result<Clipboard, Problem> {
+pub(crate) fn copy_page(doc: &Document, page: u32) -> Result<Clipboard, Problem> {
     let ids = page_shapes(doc, page)?;
     if ids.is_empty() {
         return Err(Problem::failed("the page has no shapes to copy"));
@@ -489,13 +463,11 @@ pub fn page_shapes(doc: &Document, page: u32) -> Result<Vec<u32>, Problem> {
     Ok(held.shapes.iter().filter(|s| s.kind != ShapeType::Guide && !s.del).map(|s| s.id).collect())
 }
 
-/// The copy a cut makes ([`cut_copy`]), with where its shapes are.
-pub(crate) struct CutCopy(Copied);
 /// **What a cut copies** (the Cut's clipboard): every shape named with all it holds, the locked members included, as [`copy_shapes`] takes them, and the `frames`
 /// that a list of lanes named takes with it (`draw::protect::Deletable::frames`, which the caller has worked out: asking again would walk the page again), with all each holds: a
 /// copy of the list alone would lose the frame and the phases for good.
-/// The reference's rows name the formats of a Cut and say nothing of what they hold, so this is a project rule: census asks what a paste gives. **This is the one place
-/// to change** when it answers: `edit.cut`, the window's Cut (`edit.cut` with `copy_only`) and [`cut_takes`] all ask here. The document is not touched.
+/// The reference's rows name the formats of a Cut and say nothing of what they hold, so this is a project rule: what a paste gives is not yet read. **This is the one place
+/// to change** when it is read: `edit.cut`, the window's Cut (`edit.cut` with `copy_only`) and [`cut_takes`] all ask here. The document is not touched.
 pub(crate) fn cut_copy(doc: &Document, page: u32, ids: &[u32], frames: &[u32]) -> Result<CutCopy, Problem> {
     let copied: Vec<u32> = ids.iter().chain(frames).copied().collect();
     Ok(CutCopy(copy_inner(doc, page, &copied, CopyScope::Selection)?))
@@ -508,8 +480,8 @@ fn removal(doc: &Document, page: u32, going: &[u32]) -> Result<(Vec<Vec<u32>>, B
     let going: Vec<u32> = going.iter().copied().filter(|id| seen.insert(*id)).collect();
     let (_, shapes) = scan::named(doc, page, &going)?;
     let shapes = scan::outermost(shapes);
-    let shapes = super::callouts::with_callouts(doc, page, shapes)?;
-    let shapes = super::data_graphic::with_graphics(doc, page, shapes)?;
+    let shapes = crate::draw::callouts::staying::with_callouts_going(doc, page, shapes)?;
+    let shapes = crate::draw::data_graphic::with_graphics(doc, page, shapes)?;
     let mut gone: BTreeSet<u32> = BTreeSet::new();
     let mut count = 0_usize;
     for (_, at) in &shapes {
@@ -530,17 +502,23 @@ fn removal(doc: &Document, page: u32, going: &[u32]) -> Result<(Vec<Vec<u32>>, B
 /// the same words with "cut". A cut takes no connector along, so none is asked about.
 /// A cut that the locks leave nothing to remove asks nothing, as a delete asks nothing then. Every route of a cut asks here before it copies, so that a refusal leaves the clipboard
 /// as it was: `edit.cut` and [`cut_takes`].
-pub(crate) fn check_cut(doc: &Document, page: u32, split: &super::protect::Deletable) -> Result<(), Problem> {
+pub(crate) fn check_cut(doc: &Document, page: u32, split: &crate::draw::protect::Deletable) -> Result<(), Problem> {
     if split.taken().is_empty() {
         return Ok(());
     }
-    super::container::check_delete(doc, page, split, &[], "cut")
+    crate::draw::container::check_delete(doc, page, split, &[], "cut")
 }
 
 /// Takes off page `page` what a cut of `named` removes: what `split` says a delete takes, with the callouts and the data graphics that follow it, and
 /// nothing else. A cut leaves the connectors glued to what goes with a free end. When the locks keep nothing, that is the copy's own shapes. → how many shapes went, not counting
 /// their members.
-pub(crate) fn cut_remove(doc: &mut Document, page: u32, named: &[u32], copy: &CutCopy, split: &super::protect::Deletable) -> Result<usize, Problem> {
+pub(crate) fn cut_remove(
+    doc: &mut Document,
+    page: u32,
+    named: &[u32],
+    copy: &CutCopy,
+    split: &crate::draw::protect::Deletable,
+) -> Result<usize, Problem> {
     let (paths, gone) = if split.passed.is_empty() {
         (copy.0.paths.clone(), copy.0.gone.clone())
     } else {
@@ -565,27 +543,25 @@ fn take_off(doc: &mut Document, page: u32, named: &[u32], paths: Vec<Vec<u32>>, 
         let shape = doc.shape(&at).filter(|s| !named.contains(&s.id))?;
         Some((shape.id, at, &**shape))
     });
-    super::layers::refuse_locked_followers(doc, page, followers, verb)?;
+    crate::draw::layers::refuse_locked_followers(doc, page, followers, verb)?;
     // A group that holds a shape on a locked layer is not cut.
     let taken: Vec<u32> =
         paths.iter().filter_map(|path| doc.shape(&ShapeRef { owner: Owner::Page(page), path: path.clone() }).map(|s| s.id)).collect();
-    super::layers::refuse_locked_in_group(doc, page, &taken, verb)?;
+    crate::draw::layers::refuse_locked_in_group(doc, page, &taken, verb)?;
     // The containers and the lists that held what is cut are brought to their setting after it, as a delete does (the lanes after a lane cut close the gap).
     let gone_ids: Vec<u32> = gone.iter().copied().collect();
-    let holders = super::container::holding(doc, page, &gone_ids)?;
+    let holders = crate::draw::container::holding(doc, page, &gone_ids)?;
     let count = paths.len();
     delete_paths_with_callouts(doc, page, paths, gone)?;
-    // No container or member keeps a tie to a shape that is gone.
-    super::container::release(doc, page, gone)?;
-    super::container::fit_after(doc, page, &holders)?;
+    crate::draw::container::fit_after(doc, page, &holders)?;
     Ok(count)
 }
 
-/// What a cut of `ids` on `page` concerns, as it is now: the shapes it copies ([`cut_copy`]), among them all that it takes off the page, each with all inside it; refused as the
+/// What a cut of `ids` on `page` concerns, as it is now: the shapes it copies (`cut_copy`), among them all that it takes off the page, each with all inside it; refused as the
 /// cut would be. `doc` is not touched. A window that copies first asks this before and after the system clipboard takes the copy, to tell that nothing changed.
 pub fn cut_takes(doc: &Document, page: u32, ids: &[u32]) -> Result<Vec<Arc<Shape>>, Problem> {
     // The cut itself, on a copy of the drawing that shares what it does not change, says what is refused.
-    let split = super::protect::deletable_for(doc, page, ids, "cut")?;
+    let split = crate::draw::protect::deletable_for(doc, page, ids, "cut")?;
     check_cut(doc, page, &split)?;
     let copy = cut_copy(doc, page, ids, &split.frames)?;
     cut_remove(&mut doc.clone(), page, ids, &copy, &split)?;
@@ -709,20 +685,17 @@ fn copy_shape(doc: &Document, shape: &Shape, ctx: &mut Ctx, depth: usize) -> Res
     transfer::unbind_page_relationships(&mut copy, ctx.transfer)?;
     // A name of a group the copy has left is its number first, before the names of the shapes copied are changed.
     // A tie to a callout or a target that is not copied is taken out of the copy.
-    let own = super::callouts::cut_uncopied(shape.id, &shape.sheet, &ctx.ids)?;
+    let own = crate::draw::callouts::cut_uncopied(shape.id, &shape.sheet, &ctx.ids)?;
     let source = if ctx.leaves.is_empty() { own } else { freeze_refs(&own, &ctx.leaves) };
-    copy.sheet = remap_instances(&remap_sheet(&source, &ctx.ids, ctx.other_page), &ctx.stems, &ctx.ids);
+    copy.sheet = remap_copy(&source, &ctx.stems, &ctx.ids, ctx.other_page);
     if let Some(ends) = ctx.unglue.get(&shape.id) {
         copy.sheet = unglued(&copy.sheet, *ends);
     }
     ctx.names.name(doc, &mut copy, shape.id);
     copy.raw = copied_raw(&shape.raw);
-    // The attributes of an `.odg` shape's own that no field reads are in its `odf` slot, and the ids among them name one element as well: a copy that held them
-    // would be a second element with the same `xml:id`. The rest of the slot goes with the copy, so a pasted shape keeps the values the file held for it.
-    if shape.ext.get().is_some_and(|d| NOT_COPIED.iter().any(|name| d.odf.kept.raw.get(name).is_some())) {
-        let data = copy.ext.make_mut();
-        data.odf.kept.raw = copied_raw(&data.odf.kept.raw);
-    }
+    // What an `.odg` shape keeps of its file goes with the copy, but for the names of its element and of the hyperlinks round it: a copy that held one would be a
+    // second element with the same `xml:id`.
+    copy.ext = diacraft_doc::ext_without_element_ids(&copy.ext);
     copy.master = shape.master.map(|m| ctx.masters.get(&m).copied().unwrap_or(m));
     if !shape.children.is_empty() {
         let members = shape.children.iter().map(|member| copy_shape(doc, member, ctx, depth + 1)).collect::<Result<Vec<_>, _>>()?;
@@ -733,7 +706,7 @@ fn copy_shape(doc: &Document, shape: &Shape, ctx: &mut Ctx, depth: usize) -> Res
 
 /// The name each shape copied that holds its master's name alone has, by its `ID`: a master of the copy is one the source's drawing gave it.
 fn plain_names(c: &Contents) -> Result<HashMap<u32, Arc<str>>, Problem> {
-    let masters: HashMap<u32, String> = c.masters.iter().map(|m| (m.id, super::names::of_master(m))).collect();
+    let masters: HashMap<u32, String> = c.masters.iter().map(|m| (m.id, crate::draw::names::of_master(m))).collect();
     let mut plain = HashMap::new();
     for entry in &c.entries {
         each_shape(&entry.shape, |s| {
@@ -781,12 +754,11 @@ fn end_of(from_cell: Option<&str>) -> Option<bool> {
     }
 }
 
-/// The share of a page's width by which a paste or a duplicate with no place steps, right and down alike (census).
 /// The step of a paste or a duplicate with no place on page `page`, in drawing units: [`STEP_SHARE`] of the page's `PageWidth` as it is now, so an Auto Size page that
 /// has grown steps wider. A page with no positive `PageWidth` steps as one [`WIDTH_WITHOUT_ONE`] wide on paper. A number too large to step by is refused where it is used.
 pub(crate) fn paste_step(doc: &Document, page: u32) -> f64 {
     let width = Reader::new(doc).number(&SheetRef::Page(page), "PageWidth");
-    let width = if width.is_finite() && width > 0.0 { width } else { WIDTH_WITHOUT_ONE * super::units_per_inch(doc, page) };
+    let width = if width.is_finite() && width > 0.0 { width } else { WIDTH_WITHOUT_ONE * crate::draw::units_per_inch(doc, page) };
     STEP_SHARE * width
 }
 
@@ -797,7 +769,7 @@ pub fn paste_shapes(doc: &mut Document, page: u32, clip: &Clipboard, at: Placeme
 
 /// [`paste_shapes`] at each of `places` in turn, as one paste: the page is scanned once, the masters are found once, and what follows the copies (holds, poses, links, containers, tags) is settled
 /// once for them all. The copies stand in front in the order of `places`, `ids` names the top shapes of every copy in that order, and `created` counts them all.
-pub(super) fn paste_at_each(
+pub(in crate::draw) fn paste_at_each(
     doc: &mut Document,
     page: u32,
     clip: &Clipboard,
@@ -819,7 +791,7 @@ pub(super) fn paste_at_each(
     let scale = transfer::scale_between(doc, route, c.page, page)?;
     // A copy of this drawing's uses its masters; one from another drawing brings what it uses with it and names the drawing's.
     let adopted = c.foreign.as_deref().map(|foreign| adopt::adopt(doc, page, c, foreign)).transpose()?;
-    let (masters, left_out) = if adopted.is_some() { (HashMap::new(), 0) } else { ensure_masters(doc, &c.masters)? };
+    let (masters, left_out) = if adopted.is_some() { (HashMap::new(), 0) } else { adopt::put_back(doc, &c.from, &c.entries, &c.masters)? };
     let entries: &[Entry] = adopted.as_ref().map_or(&c.entries, |a| &a.entries);
     // On another page, or from another drawing, a reference by `ID` to a shape not copied would reach another shape.
     let other_page = c.foreign.is_some() || page != c.page;
@@ -846,13 +818,13 @@ pub(super) fn paste_at_each(
     carry_out(doc, page, &made.items, &made.from_a_group, &made.glued)?;
     // The copy of a linked shape is linked to the same row.
     for ids in &made.ids {
-        super::data_linking::paste_links(doc, page, &c.links, ids);
+        crate::draw::data_linking::paste_links(doc, page, &c.links, ids);
     }
     // A data graphic pasted with the shape it shows stands below the copy by formula again.
-    super::data_graphic::reanchor(doc, page, &made.ids.iter().flat_map(|ids| ids.values().copied()).collect())?;
+    crate::draw::data_graphic::reanchor(doc, page, &made.ids.iter().flat_map(|ids| ids.values().copied()).collect())?;
     // The copies of a container and its members have ties among themselves; a copy of a member alone has none to the container it was in, and joins the one it was put inside.
     // A loop among the copies is broken, and said.
-    let untied = super::container::repair_copies(doc, page, &copied)?;
+    let untied = crate::draw::container::repair_copies(doc, page, &copied)?;
     let mut notes = if left_out > 0 { vec![crate::stencil::left_out_words(left_out, "its")] } else { Vec::new() };
     notes.extend(adopted.as_ref().into_iter().flat_map(|a| a.notes.iter().cloned()));
     notes.extend(untied);
@@ -871,14 +843,14 @@ fn arrive_copies(
     notes: &mut Vec<String>,
 ) -> Result<(), Problem> {
     // A paste joins a classifier list by its box alone; a duplicate of a shape that is no list's item by the band below it too, and one of a list's item joins that list
-    // right after its source, wherever its step put it (census answer).
+    // right after its source, wherever its step put it.
     let (zone, sources): (_, HashMap<u32, u32>) = match route {
-        PasteRoute::Paste => (super::container::Zone::BoxOnly, HashMap::new()),
+        PasteRoute::Paste => (crate::draw::container::Zone::BoxOnly, HashMap::new()),
         PasteRoute::Duplicate if c.foreign.is_none() && page == c.page => {
             let sources = made.top_ids.iter().copied().zip(entries.iter().cycle().map(|entry| entry.shape.id)).collect();
-            (super::container::Zone::BoxAndBand, sources)
+            (crate::draw::container::Zone::BoxAndBand, sources)
         }
-        PasteRoute::Duplicate => (super::container::Zone::BoxAndBand, HashMap::new()),
+        PasteRoute::Duplicate => (crate::draw::container::Zone::BoxAndBand, HashMap::new()),
         PasteRoute::Transfer { move_comments } => {
             if let Some(ids) = made.ids.first() {
                 transfer::bring_comments(doc, page, c, ids, move_comments);
@@ -886,14 +858,12 @@ fn arrive_copies(
             return Ok(());
         }
     };
-    let fitted = super::container::arrive_with_zone(doc, page, &made.top_ids, &HashSet::new(), zone, &sources)?;
+    let fitted = crate::draw::container::arrive_with_zone(doc, page, &made.top_ids, &HashSet::new(), zone, &sources)?;
     // A copy of a component of a process diagram takes a tag number no other shape holds.
-    super::component_tags::arrive(doc, page, &made.top_ids)?;
+    crate::draw::component_tags::arrive(doc, page, &made.top_ids)?;
     // A container on a locked layer the copies were put in is passed over, and noted.
-    notes.extend(super::container::locked_notes(doc, page, &fitted.locked)?);
+    notes.extend(crate::draw::container::locked_notes(doc, page, &fitted.locked)?);
     Ok(())
-}
-
 }
 
 /// Puts one copy of the clipboard on page `page` at `at`, on top and in order, with the rows that glue its own shapes. `ctx` numbers it and names it; what is left to settle goes to `made`.
@@ -965,11 +935,9 @@ fn glue_within(c: &Contents, ctx: &mut Ctx) -> Vec<Connect> {
     rows
 }
 
-/// What [`bring_shapes`] made.
-pub(super) struct Brought {
 /// The shapes of `clip`, a copy of another drawing's, as a paste brings them into `doc` for `page` (with the styles, colours, faces and pictures they use), numbered from `first`
 /// and not yet put anywhere: what builds a group of them (`convert_group`) puts them in it. A copy with glue between its shapes is not one this is for.
-pub(super) fn bring_shapes(doc: &mut Document, page: u32, clip: &Clipboard, first: u32) -> Result<Brought, Problem> {
+pub(in crate::draw) fn bring_shapes(doc: &mut Document, page: u32, clip: &Clipboard, first: u32) -> Result<Brought, Problem> {
     let c = &*clip.contents;
     let foreign = c.foreign.as_deref().ok_or_else(|| Problem::failed("the shapes are not another drawing's"))?;
     let adopted = adopt::adopt(doc, page, c, foreign)?;
@@ -1061,14 +1029,11 @@ fn carry_out(doc: &mut Document, page: u32, items: &[Lift], from_a_group: &[bool
 }
 
 /// Copies shapes and pastes them on the same page at once, each `offset` away (drawing units): the clipboard is not used.
-pub fn duplicate_shapes(doc: &mut Document, page: u32, ids: &[u32], offset: (f64, f64), above: u32) -> Result<Pasted, Problem> {
+pub(crate) fn duplicate_shapes(doc: &mut Document, page: u32, ids: &[u32], offset: (f64, f64), above: u32) -> Result<Pasted, Problem> {
     let clip = copy_shapes(doc, page, ids)?;
     paste_shapes(doc, page, &clip, Placement::Offset(offset.0, offset.1), above, PasteRoute::Duplicate)
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-        // A build before this one gave a built-in master a `UniqueID` that is its `BaseID`'s text, and this one gives it another. The two are one master by the `BaseID`.
-}
+#[path = "../../../../../unit-tests/crates/engine/src/draw/copy/clipboard/tests.rs"]
+mod tests;

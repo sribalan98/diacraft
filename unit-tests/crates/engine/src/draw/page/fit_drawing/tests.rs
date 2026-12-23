@@ -57,3 +57,14 @@ fn the_line_a_theme_gives_a_shape_is_in_its_reach() {
         assert!((reach - weight / 2.0).abs() < 1e-12, "shape {id}: a reach of {reach} for a line of {weight}");
     }
 }
+
+#[test]
+fn a_refused_fit_tells_both_sizes_to_three_decimals() {
+    let mut doc = Document::new_blank();
+    if let Some(page) = crate::draw::page_mut(&mut doc, 1) {
+        page.shapes.push(std::sync::Arc::new(diacraft_doc::Shape::new(10)));
+    }
+    let need = kurbo::Rect::new(0.0, 0.0, 12_168.670_000_001, 113.215);
+    let e = plan_around(&doc, 1, Some(1.0), Some(need), Some(0.0)).unwrap_err();
+    assert!(e.message.contains("the drawing would need a page of 12168.67 by 113.215 inches"), "{e:?}");
+}

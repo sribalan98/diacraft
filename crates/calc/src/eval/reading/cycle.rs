@@ -12,7 +12,7 @@ use std::collections::HashSet;
 
 use diacraft_doc::{CellAddr, FormulaSlot, SheetRef};
 
-use crate::cells::{CellKey, is_action_cell};
+use crate::eval::reading::cells::{CellKey, is_action_cell};
 use crate::eval::{Env, Evaluator};
 use crate::rules::KEY_BYTES;
 

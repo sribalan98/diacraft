@@ -1,23 +1,13 @@
-//! The hand-drawn sketch of single shapes: `shape.sketch` writes the six cells of `Additional Effect
-//! Properties` (`SketchEnabled`, `SketchAmount`, `SketchLineChange`, `SketchFillChange`, `SketchLineWeight`, `SketchSeed`), and [`sketch_of`] and [`held_of`] read them back.
-//! The renderer draws them (`crates/render/src/sketch.rs`).
+//! The hand-drawn sketch of single shapes: `shape.sketch` writes the six cells of
+//! `Additional Effect Properties`, and [`sketch_of`] and [`held_of`] read them back. The renderer draws them
+//! (`crates/render/src/painting/effects/sketch.rs`).
 //!
-//! **Turned on**, a shape is given all six as constants: the value the call gives, else the one the shape holds itself (left as it is, with its formula), else DiaCraft's default
-//! Without a default written the root style's 0.14, 0.1 and 3 pt would answer. A value that only a master or a style holds is not the shape's own, so the default is
-//! written over it. A call that gives a setting and not `on` turns the sketch on (ours, for the shadow).
-//!
-//! **Turned off**, `SketchEnabled` is written as 0 and nothing else, even where the call gives other values: the shape keeps them for the next time.
-//!
-//! **`only`** writes exactly the cells whose values the call gives, with no default: how the Format Painter copies the cells its source holds. **It gives no seed
-//! either, except with the switch turned on** (`on` true): the shape is then sketched, and keeps the seed it holds of its own, or is given the one made for it where it holds none
-//! (the reference application leaves the painted shape its own seed, never the source's). The Format Painter sends no seed; one the call gives is written.
-//!
-//! **The Format Painter passes the four amounts on as the source takes them**: an amount the source's theme answers is a theme link (`theme`), the
-//! call `THEMEVAL()`, and one the source takes from a style ([`SketchFromStyle`]) is written only where the shape painted holds a value of its own there or its master or
-//! styles give it another one, so that it goes on following them.
-//!
-//! **The seed** is made from the ID of the page and the ID of the shape where the shape holds none of its own, or a 0, so the same call on the same drawing writes the same bytes
-//! ((a)): no clock and no chance. `new_seed` makes the next one from the seed held.
+//! `docs/commands/format.md`, "The sketch of single shapes", states the rules. **Turned on**, a shape is given all six as constants: the value given,
+//! else its own, else DiaCraft's default, written over a value only a master or a style holds; a setting given without `on` turns the sketch
+//! on. **Turned off**, only `SketchEnabled` 0 is written. **`only`** writes exactly the cells given, and a seed only with the
+//! switch turned on, as the Format Painter needs, which passes the four amounts on as the source takes them (
+//! [`SketchFromStyle`]). **The seed** is made from the IDs of the page and the shape, so the same call on the same drawing writes the same bytes,
+//! with no clock and no chance; `new_seed` makes the next one from the seed held.
 
 use diacraft_doc::{CellAddr, Document, SheetRef, Source, splitmix64};
 
@@ -28,13 +18,14 @@ use super::{Edits, New, targets};
 use crate::draw::Problem;
 
 /// The most moved points of a segment (`SketchAmount`, MS-VSDX).
-pub const SKETCH_MAX_AMOUNT: f64 = 25.0;
+pub(crate) const SKETCH_MAX_AMOUNT: f64 = 25.0;
 /// The most the line is widened by, in points (`SketchLineWeight`).
-pub const SKETCH_MAX_WEIGHT_POINTS: f64 = 50.0;
+pub(crate) const SKETCH_MAX_WEIGHT_POINTS: f64 = 50.0;
 /// The highest seed.
-pub const SKETCH_MAX_SEED: f64 = 65_535.0;
+pub(crate) const SKETCH_MAX_SEED: f64 = 65_535.0;
 
 /// What a sketch turned on takes for a value that is neither given nor held: 5 points a segment, 20 percent of the step for the line and for the fill, no extra weight.
+/// Without a default written, the root style's 0.14, 0.1 and 3 pt would answer.
 const DEFAULT_AMOUNT: f64 = 5.0;
 const DEFAULT_CHANGE_PERCENT: f64 = 20.0;
 const DEFAULT_WEIGHT_POINTS: f64 = 0.0;
@@ -42,7 +33,7 @@ const DEFAULT_WEIGHT_POINTS: f64 = 0.0;
 /// Which of the four amounts a call gives come from a style of the shape they were read from: each is written only where the shape holds a value of its own in the cell, or
 /// its master or styles give it another one.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct SketchFromStyle {
+pub(crate) struct SketchFromStyle {
     pub amount: bool,
     pub line: bool,
     pub fill: bool,
@@ -51,7 +42,7 @@ pub struct SketchFromStyle {
 
 /// What `shape.sketch` sets. A number outside its range is held to it.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct SketchFormat {
+pub(crate) struct SketchFormat {
     /// `SketchEnabled`. `None` is on, except with `only`, where the cell is not written.
     pub on: Option<bool>,
     /// `SketchAmount`, 0 to 25.
@@ -124,7 +115,7 @@ fn seed_shown(v: f64) -> f64 {
 
 /// Sets the sketch cells of the shapes `ids` of a page, and of the shapes inside them: a group is formatted through its members and its own sheet is not written. → the
 /// IDs of the shapes that were changed, in the order the shapes are named.
-pub fn format_sketch(doc: &mut Document, page: u32, ids: &[u32], f: &SketchFormat) -> Result<Vec<u32>, Problem> {
+pub(crate) fn format_sketch(doc: &mut Document, page: u32, ids: &[u32], f: &SketchFormat) -> Result<Vec<u32>, Problem> {
     let shapes = targets(doc, page, ids)?;
     let mut edits = Edits::default();
     let mut changed = Vec::new();
@@ -152,6 +143,7 @@ fn holds_own(r: &Reader<'_, '_>, sheet: &SheetRef, name: &str) -> bool {
     r.res.resolve(sheet, &CellAddr::direct(name)).is_some_and(|found| found.formula.source == Source::Local)
 }
 
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "the held seed is a whole number from 1 to SKETCH_MAX_SEED")]
 fn plan(doc: &Document, r: &Reader<'_, '_>, sheet: &SheetRef, (page, id): (u32, u32), f: &SketchFormat, edits: &mut Edits) {
     let direct = CellAddr::direct;
     let off = f.on == Some(false);
@@ -220,7 +212,8 @@ pub(super) fn sketch_of(r: &Reader<'_, '_>, sheet: &SheetRef) -> Option<SketchLo
     let direct = CellAddr::direct;
     let num = |name: &str, default: f64| r.num(sheet, &direct(name), default);
     let painted = |name: &str| pattern_shown(num(name, 0.0)).round() != 0.0;
-    if num("SketchEnabled", 0.0) == 0.0 || !(painted("FillPattern") || painted("LinePattern")) {
+    // As the drawing has it: no style reaches the ground of a page design.
+    if diacraft_render::is_plain_ground(&r.res, sheet) || num("SketchEnabled", 0.0) == 0.0 || !(painted("FillPattern") || painted("LinePattern")) {
         return None;
     }
     Some(SketchLook {
@@ -252,7 +245,7 @@ pub(super) fn held_of(r: &Reader<'_, '_>, sheet: &SheetRef) -> SketchHeld {
     }
 }
 
-/// The first seed a sketch command writes. Run with `cargo xtask kani` (`docs/development.md`, Proofs).
+/// The first seed a sketch command writes. Run with `cargo xtask kani` (`docs/proofs.md`).
 #[cfg(kani)]
-mod kani_proofs {
-}
+#[path = "../../../../kani-tests/crates/engine/src/formatting/sketch/kani_proofs.rs"]
+mod kani_proofs;

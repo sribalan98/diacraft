@@ -2,8 +2,8 @@
 //!
 //! A `stencil` left out, or `document`, names the drawing's own masters, which are always open for editing. A stencil that is open for editing names its masters
 //! too (`stencil.new`, `stencil.edit`): the command runs in the stencil's document and the listing of the stencil is made again after it. Any other stencil is refused in words, a stencil
-//! file that is open to read only and a stencil that comes with DiaCraft alike. **And -3.** A name is 1 to 255 characters with no control character, and another master of the list may not hold
-//! it in any case. A rename writes `Name`, and `NameU` too where the two were equal and no `USE` of the drawing finds the master by it. **To -6.** A master that nothing uses goes,
+//! file that is open to read only and a stencil that comes with DiaCraft alike. A name is 1 to 255 characters with no control character, and another master of the list may not hold
+//! it in any case. A rename writes `Name`, and `NameU` too where the two were equal and no `USE` of the drawing finds the master by it. A master that nothing uses goes,
 //! with its part, and a master in use is refused with what uses it. One master that is refused refuses the call.
 
 use std::collections::HashSet;
@@ -12,7 +12,7 @@ use std::sync::Arc;
 use diacraft_doc::{Document, Master, RawAttrs};
 use serde_json::{Value, json};
 
-use super::{CommandSpec, has_document, optional_text, required_text};
+use crate::cmd::{CommandSpec, has_document, optional_text, required_text};
 use crate::error::{Result, bad, failed, shown};
 use crate::session::DocId;
 use crate::stencil::document_stencil::{self, Uses};
@@ -30,7 +30,6 @@ const MAX_COMPARED_BYTES: usize = 4_096;
 /// The words of a name that breaks the rule of [`check_name`].
 const NAME_RULE: &str = "A master's name is 1 to 255 characters, with no control character.";
 
-pub(super) fn specs() -> Vec<CommandSpec> {
 /// Which masters a command acts on.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Target {
@@ -42,7 +41,7 @@ pub(crate) enum Target {
 
 /// What a rename does to the `NameU` of a master.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) enum Universal {
+pub(in crate::cmd) enum Universal {
     /// `NameU` follows the new name when it equalled `Name`.
     Follow,
     /// `NameU` stays as it is.
@@ -53,7 +52,7 @@ pub(super) enum Universal {
 
 impl Target {
     /// The id the answer of a command gives for the stencil.
-    pub(super) fn id(&self) -> &str {
+    pub(in crate::cmd) fn id(&self) -> &str {
         match self {
             Target::Drawing => document_stencil::ID,
             Target::Stencil(id) => id,
@@ -61,7 +60,7 @@ impl Target {
     }
 
     /// The document whose masters these are.
-    pub(super) fn owner(&self) -> DocId {
+    pub(in crate::cmd) fn owner(&self) -> DocId {
         match self {
             Target::Drawing => DocId::Drawing,
             Target::Stencil(id) => DocId::Stencil(id.clone()),
@@ -85,16 +84,17 @@ impl Target {
     }
 }
 
+pub(in crate::cmd) fn specs() -> Vec<CommandSpec> {
     vec![
         cmd!(
             "master.rename",
             "Rename Master",
             ["Home", "Shapes"],
             None,
-            "stencil: text, optional, the id of the stencil whose master is renamed: `document` or left out for the drawing's own masters (the Document Stencil), which are always open for editing, \
-             or a stencil open for editing (stencil.new, stencil.edit), and no other stencil; master: the master's id (a whole number or its text) or its name, as shape.drop takes it, which may be a hidden master; \
-             name: text, the new name, 1 to 255 characters with no control character, which no other master of the stencil holds in any case. \
-             Name is written and NameU too where the two were equal and no USE in the drawing finds the master by NameU and no formula reads an instance of it that has no name of its own by its stem and ID (Disc.7!), in one undo step named Rename Master. Instances keep their own names",
+            "stencil: text, optional, the id of the stencil whose master is renamed. It is `document` or left out for the drawing's own masters (the Document Stencil), which are always open for editing. It may also be a \
+             stencil open for editing (stencil.new, stencil.edit), and no other stencil; master: the master's id (a whole number or its text) or its name, as shape.drop takes it, which may be a hidden master; name: text. \
+             The name it takes, 1 to 255 characters with no control character, which no other master of the stencil holds in any case. Name is written, and NameU too where the two were equal, in one undo step named Rename \
+             Master. NameU is left when a USE in the drawing finds the master by NameU, or a formula reads an instance of it that has no name of its own by its stem and ID (Disc.7!). Instances keep their own names",
             has_document,
             rename
         ),
@@ -103,10 +103,10 @@ impl Target {
             "Delete Master",
             ["Home", "Shapes"],
             None,
-            "stencil: text, optional, the id of the stencil whose masters go, as master.rename takes it; \
-             masters: array of the masters to delete, 1 to 256, each the master's id (a whole number or its text) or its name. \
-             A master that a shape uses as an instance, or that a formula names by USE in a shape, a style, a page or another master (a pattern, a line end or a colour set), or that a data graphic uses, is refused, with what uses it, and one that is refused refuses the call: nothing is deleted. \
-             The masters go in one undo step named Delete Master, and undo brings them back with their ids",
+            "stencil: text, optional, the id of the stencil whose masters go, as master.rename takes it; masters: array of the masters to delete, 1 to 256, each \
+             the master's id (a whole number or its text) or its name. A master is refused, with what uses it, when a shape uses it as an instance or a data \
+             graphic uses it. So is one that a formula names by USE in a shape, a style, a page or another master (a pattern, a line end or a colour set). One that \
+             is refused refuses the call, and nothing is deleted. The masters go in one undo step named Delete Master, and undo brings them back with their ids",
             has_document,
             delete
         ),
@@ -152,15 +152,29 @@ pub(crate) fn check_name(name: &str) -> std::result::Result<(), &'static str> {
 }
 
 /// The master `key` names in `listed`, the listing of the masters of `target`, as a position in `Document::masters`: its `ID` or its name, a hidden master too.
-pub(super) fn position(listed: &stencil::OpenedStencil, key: &str, cmd: &str, target: &Target) -> Result<usize> {
+pub(in crate::cmd) fn position(listed: &stencil::OpenedStencil, key: &str, cmd: &str, target: &Target) -> Result<usize> {
     let found = listed.find(key).map(|entry| entry.position);
     found.ok_or_else(|| bad(cmd, format!("no master `{}` in {} (see stencil.list)", shown(key), target.list_words())))
 }
 
+/// The first of a master's `Name` and `NameU` that is not blank.
+pub(in crate::cmd) fn first_name(master: &Master) -> Option<&str> {
+    [master.name.as_deref(), master.name_u.as_deref()].into_iter().flatten().map(str::trim).find(|n| !n.is_empty())
+}
+
 /// A master's name for words: its `Name`, else its `NameU`, else its `ID`.
-pub(super) fn named(master: &Master) -> String {
-    let name = [master.name.as_deref(), master.name_u.as_deref()].into_iter().flatten().map(str::trim).find(|n| !n.is_empty());
-    shown(&name.map_or_else(|| format!("Master {}", master.id), str::to_owned))
+pub(in crate::cmd) fn named(master: &Master) -> String {
+    shown(&first_name(master).map_or_else(|| format!("Master {}", master.id), str::to_owned))
+}
+
+/// `wanted` when no master of `doc` holds it, else the first of `wanted.1`, `wanted.2` and so on that none does, as `Name` or `NameU`, in any case.
+pub(in crate::cmd) fn apart(doc: &Document, wanted: &str) -> String {
+    let last = doc.masters.len().saturating_mul(2).saturating_add(1);
+    let held = held_names(doc, usize::MAX, format!("{wanted}.{last}").to_lowercase().len());
+    if !held.contains(&wanted.to_lowercase()) {
+        return wanted.to_owned();
+    }
+    (1..=last).map(|k| format!("{wanted}.{k}")).find(|name| !held.contains(&name.to_lowercase())).unwrap_or_else(|| format!("{wanted}.{last}"))
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------------------- rename
@@ -168,7 +182,7 @@ pub(super) fn named(master: &Master) -> String {
 /// Renames the master → `{stencil, id, name, was}`.
 fn rename(s: &mut Session, p: &Value) -> Result<Value> {
     const ID: &str = "master.rename";
-    let key = super::stencils::master_key(p, ID)?;
+    let key = crate::cmd::stencils::master_key(p, ID)?;
     let name = required_text(p, "name", ID)?;
     let target = resolve(s, optional_text(p, "stencil", ID)?, ID)?;
     s.in_document(ID, &target.owner(), |s| rename_in_active(s, &key, name, &target))
@@ -178,7 +192,7 @@ fn rename(s: &mut Session, p: &Value) -> Result<Value> {
 fn rename_in_active(s: &mut Session, key: &str, name: &str, target: &Target) -> Result<Value> {
     const ID: &str = "master.rename";
     check_name(name).map_err(|rule| bad(ID, rule))?;
-    let doc = s.document().ok_or_else(|| failed(ID, "no document open"))?;
+    let doc = s.document_or(ID)?;
     let at = position(&document_stencil::opened(doc), key, ID, target)?;
     refuse_if_open(s, doc, at, target, ID)?;
     if taken(doc, at, name) {
@@ -196,7 +210,7 @@ fn rename_in_active(s: &mut Session, key: &str, name: &str, target: &Target) -> 
 }
 
 /// Refuses the master at `at` when a master window of it is open: the window would put its copy back over a new name, or over nothing, and its tab is named for the master.
-pub(super) fn refuse_if_open(s: &Session, doc: &Document, at: usize, target: &Target, cmd: &str) -> Result<()> {
+pub(in crate::cmd) fn refuse_if_open(s: &Session, doc: &Document, at: usize, target: &Target, cmd: &str) -> Result<()> {
     let Some(master) = doc.masters.get(at) else { return Ok(()) };
     if s.master_window_of(&target.owner(), master.id).is_some() {
         return Err(failed(cmd, format!("{} is open in a master window: close the window first.", named(master))));
@@ -205,7 +219,7 @@ pub(super) fn refuse_if_open(s: &Session, doc: &Document, at: usize, target: &Ta
 }
 
 /// Whether another master than the one at `at` holds `name`, as its `Name` or its `NameU`, in any case.
-pub(super) fn taken(doc: &Document, at: usize, name: &str) -> bool {
+pub(in crate::cmd) fn taken(doc: &Document, at: usize, name: &str) -> bool {
     let wanted = name.to_lowercase();
     doc.masters.iter().enumerate().filter(|(k, _)| *k != at).any(|(_, other)| {
         [other.name.as_deref(), other.name_u.as_deref()]
@@ -217,7 +231,7 @@ pub(super) fn taken(doc: &Document, at: usize, name: &str) -> bool {
 
 /// The names that masters other than the one at `at` hold, as `Name` or `NameU`, in lower case, as [`taken`] compares them, and no longer than `longest` bytes: read once for a call that tries
 /// many names, so that each name tried is one lookup and not a read of every master.
-pub(super) fn held_names(doc: &Document, at: usize, longest: usize) -> HashSet<String> {
+pub(in crate::cmd) fn held_names(doc: &Document, at: usize, longest: usize) -> HashSet<String> {
     doc.masters
         .iter()
         .enumerate()
@@ -236,7 +250,7 @@ pub(super) fn held_names(doc: &Document, at: usize, longest: usize) -> HashSet<S
 /// has no name of its own by the stem of that name (`Disc.7!`), or the drawing is too large to say. A `USE` finds a master by its `Name` when no `NameU` of that
 /// name is there (`MasterNames::find`): a master with no `NameU` is then given its old `Name` as `NameU`, so that the `USE` goes on finding it, unless another master holds that name; a master
 /// with another `NameU` cannot keep that `USE` and is refused, since its `NameU` is the name other drawings find it by.
-pub(super) fn universal_for(doc: &Document, at: usize, cmd: &str) -> Result<Universal> {
+pub(in crate::cmd) fn universal_for(doc: &Document, at: usize, cmd: &str) -> Result<Universal> {
     let Some(master) = doc.masters.get(at) else { return Ok(Universal::Follow) };
     let uses = Uses::scan(doc);
     if uses.is_found_by_name_alone(master.id) {
@@ -256,7 +270,7 @@ pub(super) fn universal_for(doc: &Document, at: usize, cmd: &str) -> Result<Univ
 
 /// Writes the name: `Name`, `NameU` where it equalled `Name` and `universal` does not keep it, or the old `Name` where `universal` gives it, `IsCustomName` 1 and
 /// `IsCustomNameU` 1 where `NameU` changed. → whether anything changed.
-pub(super) fn write_name(master: &mut Master, name: &str, universal: &Universal) -> bool {
+pub(in crate::cmd) fn write_name(master: &mut Master, name: &str, universal: &Universal) -> bool {
     let was = (master.name.clone(), master.name_u.clone(), master.raw.clone());
     let both = master.name == master.name_u && *universal != Universal::Keep;
     if let Universal::Give(old) = universal {
@@ -274,7 +288,7 @@ pub(super) fn write_name(master: &mut Master, name: &str, universal: &Universal)
 }
 
 /// Gives the attribute `name` the text `value`, at its place when it is there and after the others when not.
-pub(super) fn set_raw(raw: &mut RawAttrs, name: &str, value: &str) {
+pub(in crate::cmd) fn set_raw(raw: &mut RawAttrs, name: &str, value: &str) {
     if raw.get(name) == Some(value) {
         return;
     }
@@ -317,9 +331,9 @@ pub(in crate::cmd) fn master_keys(p: &Value, cmd: &str) -> Result<Vec<String>> {
 }
 
 /// Deletes the masters from the active document, the drawing or a stencil open for editing, in one undo step named `label`.
-pub(super) fn delete_in_active(s: &mut Session, keys: &[String], target: &Target, label: &str) -> Result<Value> {
+pub(in crate::cmd) fn delete_in_active(s: &mut Session, keys: &[String], target: &Target, label: &str) -> Result<Value> {
     const ID: &str = "master.delete";
-    let doc = s.document().ok_or_else(|| failed(ID, "no document open"))?;
+    let doc = s.document_or(ID)?;
     let listed = document_stencil::opened(doc);
     let mut at: Vec<usize> = Vec::with_capacity(keys.len());
     for key in keys {
@@ -386,4 +400,5 @@ fn users(used: document_stencil::Use) -> String {
 }
 
 #[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/cmd/stencils/masters/tests.rs"]
 mod tests;

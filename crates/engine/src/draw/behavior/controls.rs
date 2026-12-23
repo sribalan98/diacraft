@@ -1,30 +1,18 @@
 //! The control handles of a shape: its `Control` rows read as handles on the page, and the drag of one written as cells.
-//! The window's handles (`ui-egui`, `edit/controls.rs`) and the commands `shape.controls` and
-//! `shape.move_control` (`cmd/control.rs`) read and write through here, so every shape is dragged by one path.
+//! The window's handles
+//! (`ui-egui`, `edit/handles/controls.rs`) and the commands `shape.controls` and `shape.move_control` (`cmd/drawing/control.rs`) go through here, so
+//! every shape is dragged by one path.
 //!
-//! * **The handles.** A shape's handles are its own `Control` rows after inheritance (a member's are the member's), in the section's order, at most
-//!   [`MAX_CONTROL_ROWS`]. `X` and `Y` are the place in the shape's own frame (drawing units, inches in the model), carried to the page through the shape's pose and those of
-//!   the groups it is in (turns and flips) and divided by the page's drawing units to a paper inch: the page place is in paper inches, as
-//!   every editing command has it.
-//! * **The behaviours.** `X Behavior` and `Y Behavior` (`XCon`, `YCon`) are read as whole numbers: 0 proportional, 1 proportional and held
-//!   (the handle does not move on that axis), 2 a distance from the left (bottom) edge, 3 from the middle, 4 from the right (top) edge, and 5 to 9 the same with the handle
-//!   **hidden**. A handle is hidden when either cell says so (D9 reads `YCon` 7 as 2 hidden). Any other value (11 in files) is read as 0 and kept as it is.
-//!   A missing cell is 0.
-//! * **What is offered.** A shape whose `NoCtlHandles` is not 0 offers no handle, a hidden row offers none, and a row whose place is not
-//!   a finite number within [`super::MAX_COORD`] of the frame is not drawn and not dragged. `CanGlue` and `Prompt` (the tip) are read and told.
-//! * **A drag; ours.** The handle goes to the place asked, carried into the shape's frame, **held on each axis its behaviour holds**
-//!   ([`constrained`]). An axis that moves is written so that its behaviour holds when the shape is resized: proportional as a share of `Width` (`Height`), 3 as
-//!   `Width*0.5` and the distance from the middle, 4 as `Width` less the distance from the edge, 2 and the others as a length. A share of a width of 0 (a line's height) is
-//!   a length. A cell whose formula is `BOUND` or `SETATREF` keeps it and passes the number on, and **a cell `GUARD` protects stays where
-//!   it is** (a drag is a drawing write): the other axis still moves, and the answer names the cell kept. A drag that moves no cell is no change and no undo step.
-//! * **A master's own construction.** A built-in master may answer the drag of one of its rows with writes of its own
-//!   ([`crate::stencil::MasterSpec::control_drag_writes`]), given the drag's local distance as asked (not held to an axis); those writes are made in its place, through the
-//!   ShapeSheet's write rules ([`super::sheet::apply`]). Silt Chain's Length is the one so far (the measured Greek border trial raised the outer height). The window's
-//!   gesture is the same for every shape.
-//! * **`UpdateAlignBox`.** With the cell 1, the box of the shape is fitted to what it draws when a handle is let go, in the same step (`align_box`): the
-//!   handle stays where it was put, and a shape Update Alignment Box would leave is left, with nothing said.
-//! * The drag is a command that names its shape: one on a locked layer is refused by the registry's rule. No `Protection` lock names a
-//!   control handle, and the ordinary resize locks do not stop a handle (shows a handle changing the height a resize lock holds).
+//! The rules are in `docs/commands/stencils.md`, "Control handles".
+//! A handle's place is in the shape's own frame, told in paper inches on the page; at most [`MAX_CONTROL_ROWS`]
+//! rows are read. A drag is held on each axis its behaviour holds ([`constrained`]), and a built-in master may answer it with writes of its own
+//! (`MasterSpec::control_drag_writes`), made through the ShapeSheet's write rules ([`crate::draw::sheet::apply`]).
+
+mod behavior;
+mod local_frame;
+
+pub use behavior::Behavior;
+pub use local_frame::LocalFrame;
 
 use std::sync::Arc;
 
@@ -34,12 +22,10 @@ use diacraft_formula::Expr;
 use diacraft_units::{Quantity, Unit};
 use serde_json::Value;
 
-use super::align_box;
-use super::read::Reader;
-use super::route::P;
-use super::{MAX_COORD, Problem, settle, units_per_inch};
+use crate::draw::align_box;
 use crate::draw::read::Reader;
 use crate::draw::route::P;
+use crate::draw::{MAX_COORD, Problem, settle, units_per_inch};
 
 /// The most rows of one shape's `Control` section that are read, counted over the shape, its master and its styles before any is merged: a shape of a file may hold
 /// thousands, and a person takes hold of one of the first few. A shape with more is refused in words.
@@ -61,12 +47,6 @@ pub enum Keeps {
     High,
 }
 
-    pub fn of_number(n: f64) -> Behavior {
-            // A whole number from 0 to 255: the cast keeps it.
-            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    origin: P,
-    ex: P,
-    ey: P,
 /// One `Control` row of a shape, as a handle.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ControlHandle {
@@ -167,7 +147,7 @@ fn control_addr(row: &RowKey, cell: &str) -> CellAddr {
 pub fn controls_of(doc: &Document, page: u32, id: u32) -> Result<Controls, Problem> {
     let reader = Reader::new(doc);
     // The session's index of the page finds the shape, not a walk of the page (the window asks this once for each revision of the shape selected).
-    let at = super::require_shape_indexed(doc, page, id)?;
+    let at = crate::draw::require_shape_indexed(doc, page, id)?;
     read_controls(&reader, page, id, &at)
 }
 
@@ -273,13 +253,13 @@ pub fn move_control(doc: &mut Document, page: u32, id: u32, row: &RowAsk, to: To
     let mut dragged = None;
     let law = match law_writes(doc, page, id, &label, raw)? {
         Some((master, writes)) => {
-            super::sheet::apply(doc, &writes, true)
+            crate::draw::sheet::apply(doc, &writes, true)
                 .map_err(|problem| Problem { message: format!("the drag of {label}: {}", problem.message), ..problem })?;
             Some(master)
         }
         None => {
             let to = constrained(&handle, target);
-            let at = super::require_shape(doc, page, id)?;
+            let at = crate::draw::require_shape(doc, page, id)?;
             let sheet = SheetRef::Shape(at);
             let mut axes = Vec::new();
             for (axis, size, from, now) in [("X", "Width", handle.local.0, to.0), ("Y", "Height", handle.local.1, to.1)] {
@@ -295,7 +275,7 @@ pub fn move_control(doc: &mut Document, page: u32, id: u32, row: &RowAsk, to: To
                 }
             }
             dragged = Some(align_box::Dragged { axes, at: to });
-            if !super::sheet::changed_pages(&before, doc).is_empty() {
+            if !crate::draw::sheet::changed_pages(&before, doc).is_empty() {
                 settle(doc, &before, page, &[id], &[])?;
             }
             None
@@ -303,7 +283,7 @@ pub fn move_control(doc: &mut Document, page: u32, id: u32, row: &RowAsk, to: To
     };
     // A shape whose `UpdateAlignBox` is set has its box fitted again when a handle of it is let go.
     if doc != &before {
-        let at = super::require_shape(doc, page, id)?;
+        let at = crate::draw::require_shape(doc, page, id)?;
         align_box::follow_handle(doc, page, id, &at, dragged.as_ref())?;
     }
     let after = controls_of(doc, page, id)?;
@@ -314,7 +294,7 @@ pub fn move_control(doc: &mut Document, page: u32, id: u32, row: &RowAsk, to: To
 
 /// The writes a built-in master makes of the drag of its row `row` by `raw` (the local distance asked), with the master's id. `None` when the shape is no
 /// instance of such a master, or the master leaves the row to the generic drag.
-fn law_writes(doc: &Document, page: u32, id: u32, row: &str, raw: P) -> Result<Option<(&'static str, Vec<super::sheet::Write>)>, Problem> {
+fn law_writes(doc: &Document, page: u32, id: u32, row: &str, raw: P) -> Result<Option<(&'static str, Vec<crate::draw::sheet::Write>)>, Problem> {
     let Some(spec) = crate::stencil::builtin_of_shape(doc, page, id) else { return Ok(None) };
     let Some(answer) = spec.control_drag_writes(doc, page, id, row, raw) else { return Ok(None) };
     let writes = writes_of(&answer)?;
@@ -322,10 +302,10 @@ fn law_writes(doc: &Document, page: u32, id: u32, row: &str, raw: P) -> Result<O
 }
 
 /// The writes of a `sheet.set_cells` request a master's construction gives (`{writes: [{page, id, cell, formula, force}]}`).
-fn writes_of(answer: &Value) -> Result<Vec<super::sheet::Write>, Problem> {
+fn writes_of(answer: &Value) -> Result<Vec<crate::draw::sheet::Write>, Problem> {
     let items = answer.get("writes").and_then(Value::as_array).ok_or_else(|| Problem::failed("the master's construction gave no writes"))?;
-    if items.len() > super::sheet::MAX_WRITES {
-        return Err(Problem::failed(format!("the master's construction gives more than {} writes", super::sheet::MAX_WRITES)));
+    if items.len() > crate::draw::sheet::MAX_WRITES {
+        return Err(Problem::failed(format!("the master's construction gives more than {} writes", crate::draw::sheet::MAX_WRITES)));
     }
     let mut out = Vec::with_capacity(items.len());
     for item in items {
@@ -339,7 +319,7 @@ fn writes_of(answer: &Value) -> Result<Vec<super::sheet::Write>, Problem> {
             diacraft_calc::cell_address(cell).map_err(|e| Problem::failed(format!("the master's construction names a cell that is none: {e}")))?;
         let text = map.get("formula").and_then(Value::as_str).unwrap_or_default().to_owned();
         let force = map.get("force").and_then(Value::as_bool).unwrap_or(false);
-        out.push(super::sheet::Write { target, addr, text, force });
+        out.push(crate::draw::sheet::Write { target, addr, text, force });
     }
     Ok(out)
 }
@@ -377,7 +357,7 @@ fn redirects(doc: &Document, sheet: &SheetRef, addr: &CellAddr) -> bool {
 
 /// The formula that puts a handle at `now` on an axis of `size` and keeps it there by `keeps` through a resize; `None` for a plain length (behaviour 2, and a share of a
 /// size of 0). Numbers keep every digit (a residue of rounding would never be worked out again).
-pub fn placed_formula(keeps: Keeps, size_cell: &str, size: f64, now: f64) -> Option<String> {
+fn placed_formula(keeps: Keeps, size_cell: &str, size: f64, now: f64) -> Option<String> {
     if !(size.is_finite() && now.is_finite()) {
         return None;
     }
@@ -404,5 +384,5 @@ fn signed(n: f64) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../../unit-tests/crates/engine/src/draw/behavior/controls/tests.rs"]
+mod tests;

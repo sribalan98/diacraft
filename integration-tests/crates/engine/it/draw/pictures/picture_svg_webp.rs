@@ -1,4 +1,4 @@
-//! SVG and WebP pictures carried by the `.odg` and VSDX writers with a PNG stand-in, and read back (owner ruling of 2026-12-04).
+//! SVG and WebP pictures carried by the `.odg` and VSDX writers with a PNG stand-in, and read back.
 //! Every file here is built in code.
 
 use std::collections::BTreeMap;
@@ -9,11 +9,11 @@ use diacraft_doc::{Document, Media, Shape};
 use diacraft_engine::{ClipboardOffer, Session};
 use diacraft_testkit::fixtures::blank_session;
 use diacraft_testkit::mxfile::{base64, escape_attr, mxfile, plain_page};
-use diacraft_testkit::picture::{SVG_RED, WEBP_2X2_PIXELS, webp_2x2};
+use diacraft_testkit::picture::{SVG_RED, SVG_SHAPES, WEBP_2X2_PIXELS, webp_2x2};
 use serde_json::json;
 
-use crate::native_common::Dir;
 use crate::run;
+use crate::support::native_common::Dir;
 
 // ------------------------------------------------------------------------------------------------------------------------------------------------ the drawings
 
@@ -212,6 +212,7 @@ fn the_native_format_keeps_the_bytes_and_a_later_save_writes_the_stand_ins_again
 }
 
 /// A drawing whose pictures are `media`, built as a `.diacraft` so that no importer judges the bytes first.
+#[expect(clippy::cast_precision_loss, reason = "the test's media list holds fewer than a hundred pictures, exact in f64")]
 fn native_with(media: &[(&str, &[u8])]) -> (Session, Dir) {
     let cells: String = (0..media.len()).map(|i| picture_cell(&format!("p{i}"), 100.0 + 300.0 * i as f64, "svg+xml", SVG_RED)).collect();
     let (s, dir) = drawing(&cells);
@@ -247,19 +248,29 @@ fn an_svg_that_cannot_be_drawn_is_carried_with_a_placeholder_and_a_note() {
     assert_eq!(png_size(&entries[&held[0][1].0]), (300, 150));
 }
 
-/// WMF, TIFF and bytes of no kind are refused in `.odg`, in the words they were refused in before.
+/// A TIFF and bytes of no kind are refused in `.odg`, in words that name the kinds it takes.
 #[test]
-fn a_wmf_a_tiff_and_bytes_of_no_kind_are_still_refused_in_an_odg() {
-    for (kind, bytes) in [
-        ("image/x-wmf", &[0xD7, 0xCD, 0xC6, 0x9A, 0, 0, 0, 0][..]),
-        ("image/tiff", &[0x49, 0x49, 0x2A, 0x00, 8, 0, 0, 0][..]),
-        ("application/octet-stream", &b"nothing"[..]),
-    ] {
+fn a_tiff_and_bytes_of_no_kind_are_refused_in_an_odg() {
+    for (kind, bytes) in [("image/tiff", &[0x49, 0x49, 0x2A, 0x00, 8, 0, 0, 0][..]), ("application/octet-stream", &b"nothing"[..])] {
         let (mut s, dir) = native_with(&[(kind, bytes)]);
         let refused = s.execute("file.save_as", &json!({ "path": dir.path("no.odg") })).unwrap_err().to_string();
-        assert!(refused.contains("a new picture in a format the reader does not draw (PNG, JPEG, GIF, BMP and EMF are)"), "{kind}: {refused}");
+        assert!(refused.contains("a new picture in a format the reader does not draw (PNG, JPEG, GIF, BMP, EMF and WMF are)"), "{kind}: {refused}");
         assert!(!std::path::Path::new(&dir.path("no.odg")).exists(), "{kind}: nothing was written");
     }
+}
+
+/// A WMF picture is written in `.odg` with the bytes it has, as the picture its frame shows.
+#[test]
+fn a_wmf_is_written_in_an_odg_as_it_is() {
+    let wmf = [0xD7, 0xCD, 0xC6, 0x9A, 0, 0, 0, 0];
+    let (mut s, dir) = native_with(&[("image/x-wmf", &wmf)]);
+    run(&mut s, "file.save_as", json!({ "path": dir.path("drawn.odg") }));
+    let entries = odg_entries(&dir.read("drawn.odg"));
+    let held = frames(text_of(&entries, "content.xml"));
+    assert_eq!(held[0].len(), 1, "one picture: {held:?}");
+    let name = &held[0][0].0;
+    assert!(std::path::Path::new(name).extension().is_some_and(|end| end == "wmf"), "{name}");
+    assert_eq!(entries[name], wmf);
 }
 
 // ------------------------------------------------------------------------------------------------------------------------------------------------ VSDX
@@ -457,4 +468,36 @@ fn an_open_of_many_pictures_draws_no_more_than_its_bound_and_a_save_draws_them_a
     let parts = vsdx_parts(&dir.read("many.vsdx"));
     assert_eq!(foreign_data(&parts).len(), 200, "each shape shows a PNG");
     assert_eq!(parts.iter().filter(|(name, _)| name.ends_with(".svg")).count(), 200, "each original once");
+}
+
+/// The PNG stand-in of an SVG picture is held, and the session's count of what it holds counts it (`session/held.rs`, `Held::of`: "the PNG stand-ins of pictures are no content,
+/// and are held all the same", and `held::plan` adds what an edit drew). The count made by walking every document the session holds (`Session::model_held_exact`: "the same count,
+/// made by walking every document the session holds, whole") is the one a save puts in its place (`Session::recount`), so the two must agree while the count says it is exact.
+#[test]
+fn the_count_made_whole_holds_the_stand_ins_the_kept_count_holds() {
+    let dir = Dir::new();
+    let path = dir.write("red.svg", SVG_RED);
+    let mut s = blank_session();
+    run(&mut s, "insert.picture", json!({ "path": path }));
+    let pngs = s.document().map_or(0, |doc| doc.stand_ins.bytes());
+    assert!(pngs > 0, "the SVG picture shows a PNG stand-in");
+    assert_eq!(s.model_held_drifted(), Some(false), "the kept count says it is exact");
+    assert_eq!(s.model_held(), s.model_held_exact(), "the kept count and the count made whole agree ({pngs} bytes of stand-ins)");
+}
+
+/// A second picture gives the drawing a new stand-in cache, a copy of the first one's, while the old cache stays held by the undo step. Both caches are held, so the kept count holds the whole new cache.
+#[test]
+fn a_new_stand_in_cache_is_held_whole_while_the_old_one_stays_in_an_undo_step() {
+    let dir = Dir::new();
+    let red = dir.write("red.svg", SVG_RED);
+    let shapes = dir.write("shapes.svg", SVG_SHAPES);
+    let mut s = blank_session();
+    run(&mut s, "insert.picture", json!({ "path": red, "x": 1.0, "y": 1.0 }));
+    let first = s.document().map_or(0, |doc| doc.stand_ins.bytes());
+    assert!(first > 0, "the first SVG picture shows a PNG stand-in");
+    run(&mut s, "insert.picture", json!({ "path": shapes, "x": 4.0, "y": 1.0 }));
+    let second = s.document().map_or(0, |doc| doc.stand_ins.bytes());
+    assert!(second > first, "the second picture gives the drawing a new stand-in cache");
+    assert_eq!(s.model_held_drifted(), Some(false), "the kept count says it is exact");
+    assert_eq!(s.model_held(), s.model_held_exact(), "the kept count and the count made whole agree after the new cache is drawn");
 }

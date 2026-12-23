@@ -1,3 +1,29 @@
+//! Seams for the tests of this crate and the crates above: a contained read on a face, a face whose tables call back, and the tags of its tables.
+
+use std::sync::Arc;
+
+use skrifa::{Font, Tag};
+
+use super::{Face, FontBytes, contained};
+
+/// The most table tags [`Face::table_tags`] lists. The directory's count is 16 bits; no real font has more than a few dozen.
+const MAX_LISTED_TABLES: usize = 512;
+
+impl Face {
+    /// The tags of the tables the face's directory lists, in its order (at most `MAX_LISTED_TABLES`), such as `glyf` and `sbix`: for a
+    /// diagnostic of what a face holds. Empty for the face with nothing in it, or a directory that cannot be read.
+    pub fn table_tags(&self) -> Vec<String> {
+        if self.0.null {
+            return Vec::new();
+        }
+        let tags = contained(|| {
+            let raw = skrifa::raw::FontRef::from_index(self.data(), self.index()).ok()?;
+            let records = raw.table_directory().table_records();
+            Some(records.iter().take(MAX_LISTED_TABLES).map(|r| String::from_utf8_lossy(&r.tag().to_be_bytes()).into_owned()).collect())
+        });
+        tags.flatten().unwrap_or_default()
+    }
+
     /// Runs `f` as every read of the font's tables is run: contained, a panic setting the face aside, and nothing run at all on a face
     /// already set aside. For tests of what such a panic does to a face and to a layout, since the reader this crate uses has no known
     /// panic to provoke with a damaged font (`read-fonts` 0.41.0 had one). The panic is raised outside the reader; see
@@ -39,11 +65,13 @@
             tables.push((tag, offset..offset.checked_add(len)?));
         }
         let file = Arc::new(bytes);
+        let lookup: Arc<dyn Fn(Tag) -> Option<skrifa::font::Blob> + Send + Sync> = {
             let file = file.clone();
             Arc::new(move |tag: Tag| {
                 let tag = tag.to_be_bytes();
                 on_table(tag);
                 let range = tables.iter().find(|(t, _)| *t == tag)?.1.clone();
+                Some(skrifa::font::Blob::Shared(Arc::new(Slice { file: file.clone(), range })))
             })
         };
         contained(|| {
@@ -52,3 +80,4 @@
         })
         .flatten()
     }
+}

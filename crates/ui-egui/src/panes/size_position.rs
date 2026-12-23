@@ -1,25 +1,23 @@
-//! The Size & Position window ("fields for X, Y, width, height, angle and pin position on a 2-D shape, or begin and end for a
-//! line; typing into a selection of several makes them the same size"; its title holds the selected shape's name).
+//! The Size & Position window (its title holds the shape's name).
 //!
-//! **What it shows** is the answer of the engine's `shape.placement` for the selection, read once for each revision of the drawing and each
-//! selection: a shape's pin on the page, its size along its own axes, its angle, which of the nine places its pin is at, and for a line its ends with
-//! their glue and its length. Lengths are shown **in the page's measurement unit at the drawing's scale** (the unit of the page's `DrawingScale`, the same
-//! the rulers count in, and from the ruler's zero) and typed in the same way: a field takes units and arithmetic (`measure.rs`; a comma is refused with the
-//! value unchanged). With **several shapes** selected a field shows nothing where they differ, and a value typed in X or Y puts every shape's
-//! pin at it. The window copies nothing of the scene's outlines: what each shape can do (move, turn) is read as a few flags ([`Caps`]).
-//!
-//! **What a typed value sends**, one command and so one undo step (Auto Size's `fit_page` runs inside the command as it does for a drag), **to the shapes the
-//! field showed when it took the focus** (`fields.rs`), whatever is selected when it lets go: X and Y send `shape.place` with the place typed, for any number
-//! of shapes at any places (the answer's `unplaced`, the shapes it could not place, is told the way a refusal is); Angle sends `shape.rotate {angle}`
-//! (a line takes it too, ROTATE-1D-1); Width and Height send `shape.size` with every shape selected, each keeping its pin; the nine places of
-//! Pin Pos send `shape.pin`; a line's four end fields send `shape.set_end`, one coordinate of one end, and its length `shape.set_length`. A selected **guide
-//! point** is shown too (its place, and no size or turn) with its fields quiet: it is moved by dragging it. **Every shape
-//! selected is sent, up to the 4,096 the engine takes**; with more the fields are quiet and say so. A place or a size over the engine's bound
-//! (`draw::MAX_COORD`, a million inches of drawing) is refused in words and nothing is sent. **A field the command would refuse is drawn quiet, with the
-//! reason**: Width and Height with a line in the selection (a group is sized as one shape and its members follow), Pin Pos with a line, the two fields of an end that is glued to a shape (it follows
-//! the shape), the length of a line with both ends glued. The pane's title is the `name` of the answer.
+//! It shows the engine's `shape.placement` for the selection, read once for each revision and selection, in the page's unit at the
+//! drawing's scale from the ruler's zero; a field takes units and arithmetic (`measure.rs`), and shows nothing where several shapes differ.
+//! A typed value is one command and one undo step (Auto Size's `fit_page` runs inside it, as for a drag) for the shapes the field
+//! showed when it took the focus (`fields.rs`); each `commit_` function names its command. Up to [`MAX_SHAPES`] are sent, and with more the
+//! fields are quiet; a place or a size past `draw::MAX_COORD` is refused in words. A field the command would refuse is quiet, with the reason:
+//! Width and Height with a line selected (a group is sized as one shape), Pin Pos with a line, an end glued to a shape, and the
+//! length of a line glued at both ends. A selected guide point shows its place in quiet fields.
+
+mod agree;
+mod placements;
+
+pub(crate) use placements::PlacementCache;
+
+pub(super) use placements::Placements;
 
 use std::sync::Arc;
+
+use agree::Agree;
 
 use diacraft_engine::draw::MAX_COORD;
 use egui::{Sense, Ui, pos2, vec2};
@@ -30,14 +28,14 @@ use crate::canvas::page_drawing::PageSettings;
 use crate::edit::inch;
 use crate::edit::scene::Kind;
 use crate::help::ScreenTips as _;
-use crate::measure::{angle_text, length_text, parse_angle, parse_length};
 use crate::panes::fields::{Field, Target, Typed};
-use crate::theme::{self, Tokens, size};
-use crate::widgets::{self, label_colour, paint_button_bg};
+use crate::panes::measure::{angle_text, length_text, parse_angle, parse_length};
+use crate::window::theme::{self, Tokens, size};
+use crate::window::widgets::{self, label_colour, paint_button_bg};
 use crate::work;
 
 /// How many shapes one engine command takes (`cmd/params.rs`, `MAX_IDS`): a selection of more is not sent in part, its fields are quiet.
-pub(crate) const MAX_SHAPES: usize = 4_096;
+pub(crate) const MAX_SHAPES: usize = diacraft_engine::draw::MAX_SHAPES_NAMED;
 
 /// Two lengths this near, in paper inches, are the same: what separates "the shapes agree" from "they differ".
 const SAME: f64 = 1.0e-6;
@@ -82,15 +80,6 @@ struct Place {
     length: Option<f64>,
 }
 
-pub(super) struct Placements {
-    shapes: Vec<Place>,
-    fn read(answer: &Value) -> Option<Placements> {
-pub struct PlacementCache {
-    /// The drawing's generation and revision, the page and the shapes the answer is for.
-    key: Option<(u64, u64, u32, Vec<u32>)>,
-    read: Option<Arc<Placements>>,
-}
-
 /// What a shape can do, as the scene says: all the window needs of it besides what `shape.placement` answers. A few flags, so that nothing of the scene's
 /// outlines is copied.
 #[derive(Clone, Copy, Debug)]
@@ -126,14 +115,6 @@ enum Pick {
     Some(Box<Selected>),
 }
 
-/// What the selected shapes have in common.
-enum Agree<T> {
-    One(T),
-    Mixed,
-}
-
-impl<T> Agree<T> {
-    fn shown(&self, text: impl Fn(&T) -> String) -> Option<String> {
 impl DiacraftApp {
     /// The shapes `wanted` of `page`: what each can do, what `shape.placement` says of them, and the page's settings. `None` when the engine does not answer
     /// for them (a shape that has gone).
@@ -448,9 +429,9 @@ impl DiacraftApp {
         format!("That is too large: a place or a size is at most {} on this page.", length_text(MAX_COORD, sel.settings.ruler_unit))
     }
 
-    /// X or Y: `shape.place` puts the pin of every shape selected at the place typed, shapes at different places and any number of them (up to the 4,096
-    /// one command takes) in the one command and the one undo step. A shape with nothing to move (a connector glued at both ends) is skipped by the engine, and one
-    /// it could not place (its pin through its groups is not a number, or a write would go past the page's reach) is counted in the answer: the words say how many.
+    /// X or Y: `shape.place` puts the pin of every shape selected at the place typed, shapes at different places and any number of them (up to
+    /// `MAX_SHAPES_NAMED`) in the one command and the one undo step. A shape with nothing to move (a connector glued at both ends) is skipped by the engine, and
+    /// one it could not place (its pin through its groups is not a number, or a write would go past the page's reach) is counted in the answer: the words say how many.
     fn commit_position(&mut self, sel: &Selected, y: bool, text: &str) -> Result<Option<String>, String> {
         let s = &sel.settings;
         let value = parse_length(text, s.ruler_unit)?;
@@ -494,10 +475,10 @@ impl DiacraftApp {
         if let Some(object) = params.as_object_mut() {
             object.insert(key.to_owned(), inch(paper));
         }
-        self.send_steps(&[("shape.size", params)], "Size")
+        self.execute("shape.size", &params).map(|_| ()).map_err(|e| e.to_string())
     }
 
-    /// Angle: the shapes that can be turned are turned to it.
+    /// Angle: the shapes that can be turned are turned to it by `shape.rotate {angle}`, a line too (ROTATE-1D-1).
     fn commit_angle(&mut self, sel: &Selected, text: &str) -> Result<(), String> {
         let degrees = parse_angle(text)?;
         let ids: Vec<u32> = sel.ids.iter().zip(&sel.caps).filter(|(_, c)| c.turns).map(|(id, _)| *id).collect();
@@ -505,7 +486,7 @@ impl DiacraftApp {
             return Err("These shapes cannot be turned.".to_owned());
         }
         let params = json!({"ids": ids, "angle": crate::edit::geom::normal_degrees(degrees), "page": sel.page});
-        self.send_steps(&[("shape.rotate", params)], "Angle")
+        self.execute("shape.rotate", &params).map(|_| ()).map_err(|e| e.to_string())
     }
 
     /// An end of a line, by `shape.set_end`: the coordinate typed, the other one kept.
@@ -529,7 +510,7 @@ impl DiacraftApp {
         if let Some(object) = params.as_object_mut() {
             object.insert(key.to_owned(), inch(paper));
         }
-        self.send_steps(&[("shape.set_end", params)], "Line end")
+        self.execute("shape.set_end", &params).map(|_| ()).map_err(|e| e.to_string())
     }
 
     /// The length of a line, by `shape.set_length`.
@@ -545,19 +526,7 @@ impl DiacraftApp {
             return Err("A length must be more than nothing.".to_owned());
         }
         let params = json!({"id": place.id, "length": inch(paper), "page": sel.page});
-        self.send_steps(&[("shape.set_length", params)], "Line length")
-    }
-
-    /// Sends one command, or several as one batch (one undo step).
-    fn send_steps(&mut self, steps: &[(&str, Value)], label: &str) -> Result<(), String> {
-        match steps {
-            [] => Ok(()),
-            [(id, params)] => self.execute(id, params).map(|_| ()).map_err(|e| e.to_string()),
-            many => {
-                let commands: Vec<Value> = many.iter().map(|(id, params)| json!({"command": id, "params": params})).collect();
-                self.execute("command.batch", &json!({"commands": commands, "label": label})).map(|_| ()).map_err(|e| e.to_string())
-            }
-        }
+        self.execute("shape.set_length", &params).map(|_| ()).map_err(|e| e.to_string())
     }
 
     /// The nine places of the pin on the box. The one the pin is at (the answer's `pin_at`) is marked, none when the pin is at a point of its own or the
@@ -615,7 +584,5 @@ fn pin_place(place: &Place) -> Option<usize> {
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used)]
-
-}
+#[path = "../../../../unit-tests/crates/ui-egui/src/panes/size_position/tests.rs"]
+mod tests;

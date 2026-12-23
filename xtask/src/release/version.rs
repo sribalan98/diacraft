@@ -138,7 +138,7 @@ pub fn run(root: &Path, args: &[&str]) -> Result<(), String> {
         }
         ["set", new] => {
             let old = read(&text)?;
-            set(root, &text, new, refresh_lock, || crate::stencils::run(&[]))?;
+            set(root, &text, new, refresh_lock, || crate::generators::stencils::run(&[]))?;
             println!("version: {old} -> {new}");
             Ok(())
         }
@@ -147,7 +147,5 @@ pub fn run(root: &Path, args: &[&str]) -> Result<(), String> {
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used)]
-
-}
+#[path = "../../../unit-tests/xtask/src/release/version/tests.rs"]
+mod tests;

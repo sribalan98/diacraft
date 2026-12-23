@@ -4,12 +4,14 @@ use std::{borrow::Cow, sync::Arc};
 
 use diacraft_doc::{CellAddr, CellEdit, Document, FormulaSlot, Resolver, SheetRef, Value, WriteOrigin, WriteOutcome};
 
-use super::text_edit::unfit_char;
-use super::worked::Worked;
-use super::{Problem, require_shape_indexed, settle::settle_cells};
+use crate::draw::text_edit::unfit_char;
+use crate::draw::worked::Worked;
+use crate::draw::{Problem, require_shape_indexed, settle::settle_cells};
 
 /// The most bytes accepted in a ScreenTip edit and read back for a tooltip.
 pub const MAX_BYTES: usize = 4_096;
+
+const COMMENT: &str = "Comment";
 
 /// The effective text shown to a person, with a marker for larger historical values.
 pub struct Tip {
@@ -18,8 +20,6 @@ pub struct Tip {
     /// Whether the cell holds more than `text` says.
     pub truncated: bool,
 }
-
-const COMMENT: &str = "Comment";
 
 fn value<'a>(doc: &'a Document, sheet: &SheetRef, addr: &CellAddr) -> Option<Cow<'a, str>> {
     let worked = Worked::new(doc);
@@ -74,4 +74,5 @@ pub(crate) fn set(doc: &mut Document, page: u32, id: u32, text: &str) -> Result<
 }
 
 #[cfg(kani)]
+#[path = "../../../../../kani-tests/crates/engine/src/draw/text/screen_tip/kani_proofs.rs"]
 mod kani_proofs;

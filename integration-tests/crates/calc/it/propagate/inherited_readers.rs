@@ -1,6 +1,7 @@
-//! The cells that read the sheets no page holds, and what a style's formula gives a shape (the last of gap F40): a cell of the document's sheet, of a style or of a master that a
-//! commit worked out is **read by the cells of every page that name it** (`TheDoc!`, `Styles!`, `Masters[..]!`), in the one commit; a formula a shape **inherits from a style** is listed and
-//! classified for the shape as one it inherits from a master is. Each case is held to what no change may break: a full evaluation changes no cell after the commit.
+//! The cells that read the sheets no page holds, and what a style's formula gives a shape: a cell of the document's sheet, of a style or of a master
+//! that a commit worked out is **read by the cells of every page that name it** (`TheDoc!`, `Styles!`, `Masters[..]!`), in the one commit; a formula
+//! a shape **inherits from a style** is listed and classified for the shape as one it inherits from a master is. Each case is held to what no change
+//! may break: a full evaluation changes no cell after the commit.
 
 use std::sync::Arc;
 

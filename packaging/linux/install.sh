@@ -7,6 +7,9 @@
 #   ./install.sh --uninstall  remove what an install put there
 #
 # PREFIX (default ~/.local) is the folder the files go under.
+#
+# An install over an older one works while DiaCraft runs. The programs go in last, each written under a new name and renamed over the old one, so that an install that stops half
+# way leaves the programs that were there, with files they can read.
 set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -17,7 +20,7 @@ entry=$prefix/share/applications/$id.desktop
 icon=$prefix/share/icons/hicolor/256x256/apps/$id.png
 docs=$prefix/share/doc/diacraft
 # The stencil files of the download (`stencils/` in the folder this script is in), each named with the digest of its bytes: a newer download's files have other names, so an install
-# takes away the stencil files that are there already before it puts its own in, and the files this folder holds are no other than DiaCraft's.
+# takes away the older ones once its own and the programs are in, and the stencil files this folder holds are no other than DiaCraft's.
 stencil_suffix=.diacraft-stencil
 stencils=$prefix/share/diacraft/stencils
 # The spelling dictionaries (`language-packs/` in the folder this script is in), one folder a language. A folder of DiaCraft's own starts its pack.toml with the line below:
@@ -36,22 +39,45 @@ document_paths() {
         done
     done
 }
-# Takes away the stencil files of the stencils folder, and nothing else in it.
+# Takes away the stencil files of the stencils folder, but for those the folder $1 holds, and nothing else in it. With "" for $1, none stays.
 remove_stencils() {
     for f in "$stencils"/*"$stencil_suffix"; do
         # A pattern that matches nothing stays as it is.
-        if [ -e "$f" ]; then
-            rm -f "$f"
+        [ -e "$f" ] || continue
+        if [ -n "$1" ] && [ -e "$1/${f##*/}" ]; then
+            continue
         fi
+        rm -f "$f"
     done
 }
-# Takes away the pack folders of DiaCraft, and nothing else in the packs folder.
+# Whether the folder $1 is a pack folder of DiaCraft's.
+is_ours() {
+    [ -f "$1/pack.toml" ] && [ "$(head -n 1 "$1/pack.toml")" = "$pack_marker" ]
+}
+# Takes away the pack folders of DiaCraft, but for those the folder $1 holds, and nothing else in the packs folder. With "" for $1, none stays.
 remove_packs() {
     for d in "$packs"/*/; do
-        [ -f "${d}pack.toml" ] || continue
-        [ "$(head -n 1 "${d}pack.toml")" = "$pack_marker" ] || continue
-        rm -rf "${d%/}"
+        d=${d%/}
+        is_ours "$d" || continue
+        if [ -n "$1" ] && [ -d "$1/${d##*/}" ]; then
+            continue
+        fi
+        rm -rf "$d"
     done
+}
+# What is being written under a new name: taken away when the script stops.
+new=
+new_app=
+new_cli=
+trap 'rm -rf "$new" "$new_app" "$new_cli"' EXIT
+trap 'exit 1' HUP INT TERM
+# Puts a copy of the file $1 in the place of $2, with the mode $3: written under a new name beside it and renamed over it, so that the file there is replaced whole or not at all.
+put() {
+    new=$(mktemp "$2.XXXXXX")
+    cp "$1" "$new"
+    chmod "$3" "$new"
+    mv -f "$new" "$2"
+    new=
 }
 refresh_caches() {
     # Refresh the desktop's caches when it has the tools; the menu entry also shows up without them, at the next login.
@@ -75,8 +101,8 @@ if [ "${1:-}" = "--uninstall" ]; then
     for f in $licences; do
         rm -f "$docs/$f"
     done
-    remove_stencils
-    remove_packs
+    remove_stencils ""
+    remove_packs ""
     # Only if it is empty: a folder that holds something else stays.
     rmdir "$docs" 2>/dev/null || true
     rmdir "$stencils" "$packs" "$prefix/share/diacraft" 2>/dev/null || true
@@ -119,25 +145,52 @@ for f in $(document_paths); do
     install -Dm644 "$here/documents/$f" "$prefix/share/$f"
 done
 
-mkdir -p "$bin" "$prefix/share/applications" "$prefix/share/icons/hicolor/256x256/apps" "$docs" "$stencils"
-cp "$here/diacraft" "$here/diacraft-cli" "$bin/"
-chmod 755 "$bin/diacraft" "$bin/diacraft-cli"
-remove_stencils
-cp "$here/stencils"/*"$stencil_suffix" "$stencils/"
-chmod 644 "$stencils"/*"$stencil_suffix"
-mkdir -p "$packs"
-remove_packs
-cp -R "$here/language-packs/." "$packs/"
-find "$packs" -type d -exec chmod 755 {} +
-find "$packs" -type f -exec chmod 644 {} +
-cp "$here/$id.png" "$icon"
-for f in $licences; do
-    cp "$here/$f" "$docs/$f"
-    chmod 644 "$docs/$f"
+mkdir -p "$bin" "$prefix/share/applications" "$prefix/share/icons/hicolor/256x256/apps" "$docs" "$stencils" "$packs"
+# What the programs read goes in first.
+for f in "$here/stencils"/*"$stencil_suffix"; do
+    put "$f" "$stencils/${f##*/}" 644
 done
+# Each pack folder is made whole under a new name before it takes the place of the one there is.
+for d in "$here/language-packs"/*/; do
+    d=${d%/}
+    pack=$packs/${d##*/}
+    new=$(mktemp -d "$pack.XXXXXX")
+    cp -R "$d/." "$new/"
+    find "$new" -type d -exec chmod 755 {} +
+    find "$new" -type f -exec chmod 644 {} +
+    if is_ours "$pack"; then
+        rm -rf "$pack"
+    fi
+    if [ -d "$pack" ]; then
+        # A folder of this name that is not DiaCraft's: the files go into it.
+        cp -R "$new/." "$pack/"
+        rm -rf "$new"
+    else
+        mv "$new" "$pack"
+    fi
+    new=
+done
+put "$here/$id.png" "$icon" 644
+for f in $licences; do
+    put "$here/$f" "$docs/$f" 644
+done
+# Both programs are written under new names before either takes the old one's place. A rename works on a program that runs, where a copy over it is refused (Text file busy).
+new_app=$(mktemp "$bin/diacraft.XXXXXX")
+new_cli=$(mktemp "$bin/diacraft-cli.XXXXXX")
+cp "$here/diacraft" "$new_app"
+cp "$here/diacraft-cli" "$new_cli"
+chmod 755 "$new_app" "$new_cli"
+mv -f "$new_app" "$bin/diacraft"
+mv -f "$new_cli" "$bin/diacraft-cli"
 # The entry starts the program by the full path it was installed to, so it works when ~/.local/bin is not on the desktop's PATH.
-sed "s|^Exec=diacraft |Exec=\"$bin/diacraft\" |" "$here/$id.desktop" >"$entry"
-chmod 644 "$entry" "$icon"
+new=$(mktemp "$entry.XXXXXX")
+sed "s|^Exec=diacraft |Exec=\"$bin/diacraft\" |" "$here/$id.desktop" >"$new"
+chmod 644 "$new"
+mv -f "$new" "$entry"
+new=
+# What an older download left goes now: the programs that were there read it until they were replaced.
+remove_stencils "$here/stencils"
+remove_packs "$here/language-packs"
 
 refresh_caches
 

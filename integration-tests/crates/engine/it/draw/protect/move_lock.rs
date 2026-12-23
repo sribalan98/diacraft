@@ -1,6 +1,6 @@
-//! Owner ruling, 2026-11-30: a move a person asks for does
+//! A move a person asks for does
 //! not move a shape on an axis its `LockMoveX` or `LockMoveY` holds, and the answer says so in words. The routes: `shape.move` (a drag, an arrow key, a program),
-//! `shape.place` (the X and Y of Size & Position) and `shape.align`. A group carries a locked member, and glue and layout still move a locked shape.
+//! `shape.place` (the X and Y of Size & Position) and `shape.align`. A group carries a locked member, and glue and layout still move a locked shape. What a container carries is `container/container_moves.rs`'s.
 
 use diacraft_doc::{CellAddr, CellEdit, Owner, SheetRef, Value as Cell, WriteOrigin};
 use diacraft_engine::draw::move_lock::drag_holds;
@@ -11,8 +11,9 @@ use diacraft_engine::{EngineError, Session};
 use diacraft_testkit::package::{MasterSpec, PageSpec, VsdxBuilder};
 use serde_json::{Value, json};
 
-use crate::edit::{doc, drop_shape, num};
-use crate::native_common::Dir;
+use crate::draw::protect::protect::line;
+use crate::draw::shapes::edit::{doc, drop_shape, num};
+use crate::support::native_common::Dir;
 use crate::{blank_session, run, snapshot};
 
 const TOL: f64 = 1.0e-9;
@@ -46,7 +47,7 @@ fn near(a: (f64, f64), b: (f64, f64)) -> bool {
 }
 
 /// The middle of the box of shape `id` (at any depth) on page 1.
-fn middle(s: &Session, id: u32) -> (f64, f64) {
+pub(crate) fn middle(s: &Session, id: u32) -> (f64, f64) {
     let c = shape_corners(doc(s), 1, id).unwrap_or_else(|| panic!("no shape {id}"));
     (c.iter().map(|p| p.0).sum::<f64>() / 4.0, c.iter().map(|p| p.1).sum::<f64>() / 4.0)
 }
@@ -58,7 +59,7 @@ fn set(s: &mut Session, id: u32, cell: &str, formula: &str) {
 /// Gives shape `id` of page 1 (at any depth) the lock cell `cell` holding `formula`. A shape of a new drawing holds no `Protection` cell, and no batch of the catalogue lists
 /// one, so `sheet.set_cell` cannot make it (a file's shape and a master's hold them): the cell is made here holding 0, as a file holds it, and `sheet.set_cell` then writes
 /// the formula as the ShapeSheet window does.
-fn lock(s: &mut Session, id: u32, cell: &str, formula: &str) {
+pub(crate) fn lock(s: &mut Session, id: u32, cell: &str, formula: &str) {
     s.edit("test: a lock cell", |d| {
         let sheet = SheetRef::Shape(d.find_shape(Owner::Page(1), id).unwrap());
         d.write_cell(&sheet, &CellAddr::direct(cell), CellEdit::Value(Cell::from_text("0")), WriteOrigin::Drawing)
@@ -187,7 +188,7 @@ fn size_and_position_x_leaves_a_shape_locked_left_and_right_and_y_moves_it() {
     assert_eq!(locked(&answer), [u64::from(id)], "{answer}");
 }
 
-/// A group carries its locked member: the member's own move is held, the group's move takes it along (the project rule, now the owner's).
+/// A group carries its locked member: the member's own move is held, the group's move takes it along (`observed`).
 #[test]
 fn a_group_carries_its_locked_member_and_a_move_of_the_member_alone_is_no_edit() {
     let mut s = blank_session();
@@ -272,7 +273,7 @@ fn a_vsdx_file_whose_shapes_hold_move_locks_opens_with_them_honoured() {
     assert!(near(pin(&s, 3), (6.0, 3.0)), "{:?}", pin(&s, 3));
 }
 
-// ----: what the window reads to show a drag where the release puts it ---------------------------------------------------------------------------------
+// ---- What the window reads to show a drag where the release puts it ---------------------------------------------------------------------------------
 
 /// A drag's holds say where each shape goes, as the move then does it: a free shape the whole distance, a locked one along its free axis, one locked both ways nowhere; and a
 /// member of a turned group by its lock in the group's own frame.
@@ -375,4 +376,42 @@ fn the_shapes_a_lock_holds_in_a_drag_are_listed_with_how_far_they_go() {
     assert_eq!(holds.locked((0.0, 0.7)), [(held, (0.0, 0.0))]);
     assert_eq!(holds.locked((0.0, 0.0)), []);
     assert_eq!(drag_holds(doc(&s), 1, &[free]).unwrap().locked((0.4, 0.7)), []);
+}
+
+/// A line whose `LockWidth` is set "keeps its length and its direction". On a one-dimensional shape the lock "also stops the shape turning, which `LockRotate` does not".
+#[test]
+fn a_line_locked_in_width_is_not_turned_and_not_flipped() {
+    for (command, key, value) in [("shape.rotate", "by", json!(30.0)), ("shape.flip", "axis", json!("horizontal"))] {
+        let mut s = blank_session();
+        let id = line(&mut s, (1.0, 1.0), (4.0, 2.0));
+        lock(&mut s, id, "LockWidth", "1");
+        let answer = s.execute(command, &json!({"ids": [id], key: value}));
+        let ends = [("BeginX", "BeginY"), ("EndX", "EndY")].map(|(x, y)| (num(doc(&s), id, x), num(doc(&s), id, y)));
+        assert!(near(ends[0], (1.0, 1.0)) && near(ends[1], (4.0, 2.0)), "{command} moved the ends to {ends:?}: {answer:?}");
+    }
+}
+
+/// A turn and a flip pass over a line an end lock or `LockWidth` holds as they pass over one with `LockRotate`, name it by its own lock, and act on the rest.
+#[test]
+fn a_turn_and_a_flip_pass_over_a_held_line_and_act_on_the_rest() {
+    for (cell, why) in [("LockBegin", "moving its begin point"), ("LockEnd", "moving its end point"), ("LockWidth", "changes to its width")] {
+        for (command, key, value, done) in [("shape.rotate", "by", json!(30.0), "turned"), ("shape.flip", "axis", json!("horizontal"), "flipped")] {
+            let mut s = blank_session();
+            let [held, free] = [1.0, 4.0]
+                .map(|y| run(&mut s, "shape.draw", json!({"page": 1, "tool": "line", "points": [[1.0, y], [4.0, y + 1.0]]}))["id"].as_u64().unwrap())
+                .map(|id| u32::try_from(id).unwrap());
+            lock(&mut s, held, cell, "1");
+            let ends = |s: &Session, id: u32| [("BeginX", "BeginY"), ("EndX", "EndY")].map(|(x, y)| (num(doc(s), id, x), num(doc(s), id, y)));
+            let (held_before, free_before) = (ends(&s, held), ends(&s, free));
+            let answer = run(&mut s, command, json!({"ids": [held, free], key: value}));
+            assert_eq!(locked(&answer), [u64::from(held)], "{command} {cell}: {answer}");
+            assert!(says(&answer).contains(why) && says(&answer).ends_with(&format!("so it was not {done}")), "{command} {cell}: {answer}");
+            assert_eq!(ends(&s, held), held_before, "{command} {cell}");
+            assert_ne!(ends(&s, free), free_before, "{command} {cell}: the free line was {done}");
+            let was = snapshot(&s);
+            let words = s.execute(command, &json!({"ids": [held], key: value})).expect_err("nothing was left to turn").to_string();
+            assert!(words.contains(why) && words.contains(done), "{command} {cell}: {words}");
+            assert_eq!(snapshot(&s), was, "{command} {cell}: a refusal changes nothing");
+        }
+    }
 }

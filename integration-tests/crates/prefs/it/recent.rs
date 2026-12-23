@@ -258,7 +258,7 @@ fn v3_the_list_keeps_fifty_and_the_number_changes_what_shows_and_not_what_is_kep
     store.set_favorite(&fav, true).unwrap();
     store.flush().unwrap();
     let before = std::fs::read_to_string(dir.path().join(RECENT_FILE)).unwrap();
-    // The number set to 3 (the option): three rows show, and every entry is kept (the census, 2026-11-29: 0 hides the rows and does not forget them).
+    // The number set to 3 (the option): three rows show, and every entry is kept (0 hides the rows and does not forget them).
     store.set_limit(3);
     assert_eq!(store.shown().count(), 3);
     assert_eq!(store.recent().count(), MAX_RECENT);

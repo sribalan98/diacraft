@@ -65,4 +65,5 @@ impl Outline {
 }
 
 #[cfg(test)]
+#[path = "../../../unit-tests/crates/graphml/src/outline/tests.rs"]
 mod tests;

@@ -1,3 +1,8 @@
+//! The chart's options (the frame's `User` rows) as a call or the dialog gives them.
+
+use super::super::dates;
+use super::Unit;
+use jiff::civil::Date;
 
 /// The chart's options (the frame's `User` rows) as a call or the dialog gives them.
 #[derive(Clone, Debug, PartialEq)]

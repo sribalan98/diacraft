@@ -127,7 +127,17 @@ impl Budget {
     pub fn note_cap(&mut self, what: &'static str) {
         self.reached.get_or_insert(what);
     }
+
+    /// Whether a text record of `n` characters is played. An empty one is not; one past [`MAX_TEXT_CHARS`] is not either, and that is a
+    /// cap reached.
+    pub fn text_chars(&mut self, n: usize) -> bool {
+        if n > MAX_TEXT_CHARS {
+            self.note_cap("text characters");
+        }
+        (1..=MAX_TEXT_CHARS).contains(&n)
+    }
 }
 
 #[cfg(kani)]
+#[path = "../../../kani-tests/crates/metafile/src/limits/kani_k3.rs"]
 mod kani_k3;

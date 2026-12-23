@@ -1,3 +1,7 @@
+//! A row of a section, as a line shows it.
+
+use serde_json::{Value, json};
+
 /// A row of a section, as a line shows it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct RowView {
@@ -16,4 +20,3 @@ impl RowView {
         json!({"key": self.key, "label": self.label, "type": self.row_type, "origin": self.origin})
     }
 }
-

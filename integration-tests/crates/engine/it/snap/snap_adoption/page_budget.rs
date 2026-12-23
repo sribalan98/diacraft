@@ -1,10 +1,16 @@
+use std::time::Instant;
+
+use super::*;
+
+/// The built-in masters, each turned 30 degrees alone on a page: what the box round its paths costs.
+pub(super) fn measure_masters_turned_alone() {
     let (mut worst, mut sum) = (diacraft_engine::snap::OutlineWork::default(), diacraft_engine::snap::OutlineWork::default());
     let mut masters = 0usize;
     let mut by_cost = Vec::new();
     for spec in diacraft_engine::stencil::all_masters() {
         let mut doc = page_of(&[]);
         let Ok(info) = drop_shape(&mut doc, 1, spec, 5.0, 5.0) else { continue };
-        rotate_shapes(&mut doc, 1, &[info.id], Turn::To(30.0_f64.to_radians())).unwrap();
+        turn_shapes(&mut doc, 1, &[info.id], Turn::To(30.0_f64.to_radians()), None).unwrap();
         let page = SnapPage::read(&doc, 1).unwrap();
         let index = page.shapes(&doc);
         if index.bounds_by_paths + index.bounds_by_corners == 0 {
@@ -41,12 +47,16 @@
         sum.curve_work as f64 / masters as f64,
         sum.bytes as f64 / masters as f64
     );
+}
+
+/// A crowded page: 5,000 turned shapes, the masters in turn.
+pub(super) fn measure_crowded_page() -> Document {
     let specs: Vec<_> = diacraft_engine::stencil::all_masters().filter(|m| !m.is_connector()).collect();
     let mut doc = page_of(&[]);
     for i in 0..5_000usize {
         let (x, y) = ((i % 100) as f64 * 1.5 + 1.0, (i / 100) as f64 * 1.5 + 1.0);
         let info = drop_shape(&mut doc, 1, specs[i % specs.len()], x, y).unwrap();
-        rotate_shapes(&mut doc, 1, &[info.id], Turn::To((10.0 + (i % 7) as f64 * 11.0).to_radians())).unwrap();
+        turn_shapes(&mut doc, 1, &[info.id], Turn::To((10.0 + (i % 7) as f64 * 11.0).to_radians()), None).unwrap();
     }
     let started = Instant::now();
     let page = SnapPage::read(&doc, 1).unwrap();
@@ -59,12 +69,17 @@
         index.bounds_by_corners,
         index.box_cost
     );
+    doc
+}
+
+/// The same page with no shape turned, as the yardstick: the frames alone.
+pub(super) fn measure_crowded_page_unturned(doc: &Document) {
     let flat = {
         let mut flat = doc.clone();
         let ids: Vec<u32> = (1..=5_000).collect();
         // `Turn::To(0)` on all of them, one at a time through the same function.
         for id in &ids {
-            rotate_shapes(&mut flat, 1, &[*id], Turn::To(0.0)).unwrap();
+            turn_shapes(&mut flat, 1, &[*id], Turn::To(0.0), None).unwrap();
         }
         flat
     };
@@ -77,6 +92,10 @@
         index.bounds_by_paths,
         index.bounds_by_corners
     );
+}
+
+/// Hostile pages: 5,000 turned instances of a master that is dear to build in one thing each.
+pub(super) fn measure_hostile_pages() {
     for (what, doc) in [
         ("400 rows of LineTo", turned_instances_of_a_big_master(5_000, 400)),
         ("a NURBS of 700 tuples (30 KB)", turned_instances_of_constructors(5_000, 700, 0, 3, 0)),
@@ -96,3 +115,4 @@
             index.box_cost
         );
     }
+}

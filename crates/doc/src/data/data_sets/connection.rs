@@ -1,3 +1,6 @@
+//! A connection of a file (`DataConnection`): its `ID`, every other attribute it had, in order, and the nodes inside it, which the model has no field for.
+
+use crate::sheet::raw::{Passthrough, RawAttrs};
 
 /// A connection of a file (`DataConnection`): its `ID`, every other attribute it had, in order, and the nodes inside it, which the model has no field for.
 ///
@@ -14,4 +17,3 @@ impl std::fmt::Debug for Connection {
         write!(f, "Connection {{ id: {}, {} attributes }}", self.id, self.attrs.len())
     }
 }
-

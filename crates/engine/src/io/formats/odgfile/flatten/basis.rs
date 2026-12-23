@@ -1,3 +1,7 @@
+//! What says which shapes of a drawing are the file's, and so are not flattened.
+
+use super::PageBasis;
+use diacraft_odg::ShapeIndex;
 
 /// What says which shapes of a drawing are the file's, and so are not flattened.
 #[derive(Clone, Copy)]
@@ -14,10 +18,10 @@ pub(crate) enum Basis<'a> {
 
 impl<'a> Basis<'a> {
     /// What the basis says of the page at `at`: `None` for a page the file's index does not hold (the page is left as it is).
+    pub(super) fn of_page(self, at: usize) -> Option<PageBasis<'a>> {
         match self {
             Basis::File(index, _) => index.page(at).map(PageBasis::Index),
             Basis::Model => Some(PageBasis::Model),
         }
     }
 }
-

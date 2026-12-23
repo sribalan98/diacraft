@@ -1,8 +1,15 @@
 //! Rows to paths: the pen, the stroke, the fill ring, and what is done with a row that cannot be drawn.
 //!
 //! The pen is the current point: a row other than a move or an `Ellipse` or `InfiniteLine` draws from it. A section's rows give two
-//! paths. The *stroke* path has a gap at each move, and a closing segment is added to a run only where its end and start coincide
+//! paths. The *stroke* path has a gap at each move, and a closing segment is added to a run only where its end and start coincide.
 //! The *fill ring* takes each move as a straight edge and closes the whole section once.
+
+mod bound;
+mod drawn;
+
+pub use bound::{Bound, MAX_PATH_ELEMENTS};
+
+use drawn::Drawn;
 
 use std::f64::consts::TAU;
 
@@ -12,7 +19,7 @@ use crate::arc::{ArcFallback, Conjugate, arc_segments, circular_arc, elliptical_
 use crate::error::{GeomError, Warning, WarningKind};
 use crate::fill::is_closed;
 use crate::infinite::InfiniteLine;
-use crate::nurbs::{CurveProblem, Fitted, MAX_CURVE_WORK, NurbsCurve};
+use crate::nurbs::{CurveProblem, Fitted, NurbsCurve};
 use crate::row::{GeomRow, MAX_CONSTRUCTOR_POINTS, Polyline};
 use crate::rules::{self, RunJoin};
 use crate::seg::{Seg, Step};
@@ -35,9 +42,6 @@ pub struct BuiltPaths {
     pub curve_work: u64,
 }
 
-impl Bound {
-    /// The bound held to the renderer's: neither limit is more than [`Bound::default`]'s, so that no caller can lift the caps of [`build_paths`] (
-    /// re-review): [`build_paths_bounded`] takes the bound through this.
 /// One step of what a row drew, in the order drawn: the pen jumps, or a segment goes from the pen to its end.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum DrawStep {
@@ -438,28 +442,6 @@ pub fn build_row_draws(rows: &[GeomRow], size: Size, bound: Bound) -> Result<Row
         i += used;
     }
     Ok(RowDraws { rows: out, curve_work: bound.curve_work.saturating_sub(builder.work_left) })
-}
-struct Drawn {
-    steps: Vec<Step>,
-    warnings: Vec<WarningKind>,
-}
-
-impl Drawn {
-    fn line(end: Point) -> Drawn {
-        Drawn::seg(Seg::Line(end))
-    }
-
-    fn seg(seg: Seg) -> Drawn {
-        Drawn { steps: vec![Step::Seg(seg)], warnings: Vec::new() }
-    }
-
-    fn segs(segs: Vec<Seg>) -> Drawn {
-    fn warned(mut self, kind: WarningKind) -> Drawn {
-        self.warnings.push(kind);
-        self
-    }
-}
-
 }
 
 /// The steps of a spline run from `pen`.

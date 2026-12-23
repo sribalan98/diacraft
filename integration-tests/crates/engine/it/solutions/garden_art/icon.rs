@@ -2,7 +2,8 @@
 //!
 //! The downloaded icons are one picture each, a 32-bit bitmap in an icon file: a `BITMAPINFOHEADER` with the picture's height doubled for the mask, then the pixels from the
 //! bottom row up, blue first. The mask is not read: the pixels have an alpha channel. The picture is written as a palette of at most [`MOST_COLOURS`] colours (the byte limit of
-//! the complete collection, ruled 2026-12-03): median cut, then a few rounds of the nearest colour, all in whole numbers, so that the same icon always gives the same bytes.
+//! the complete collection): median cut, then a few rounds of the nearest colour, all in whole numbers, so that the same icon always gives the
+//! same bytes.
 
 use std::collections::BTreeSet;
 
@@ -12,7 +13,7 @@ use base64::Engine as _;
 const SIDE: u32 = 32;
 /// The most bytes of an icon (the plan's).
 pub const MOST_BYTES: usize = 4_096;
-/// The most colours of an icon, the transparent one included (the lead's ruling of 2026-12-03, for the byte limit of the complete collection).
+/// The most colours of an icon, the transparent one included (for the byte limit of the complete collection).
 pub const MOST_COLOURS: usize = 64;
 
 /// The PNG of the icon text of a downloaded master (base64 of an icon file), as base64 text for the master that carries it.

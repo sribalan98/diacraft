@@ -1,15 +1,19 @@
 //! The drawing a BPMN file opens as: the test vectors. The reader's own tests (`crates/bpmn`) hold the language and its values.
 
-use diacraft_doc::{CellAddr, Document, Owner, Resolver, RowKey, Shape, SheetRef, TextPart};
-use crate::edit::num;
-use crate::native_common::Dir;
-use crate::run;
-
 mod diagrams;
 mod ends;
 mod kinds;
 mod limits;
 mod pools;
+mod saved;
+
+use diacraft_doc::{CellAddr, Document, Owner, Resolver, RowKey, Shape, SheetRef, TextPart};
+use diacraft_engine::Session;
+use serde_json::{Value, json};
+
+use crate::draw::shapes::edit::num;
+use crate::run;
+use crate::support::native_common::Dir;
 
 const DEFS: &str = r#"<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:di="http://www.omg.org/spec/DD/20100524/DI" targetNamespace="urn:t">"#;
 
@@ -137,6 +141,8 @@ impl Opened {
         let told = run(&mut self.s, "container.info", json!({"page": 1, "ids": [id]}));
         told["containers"][0]["members"].as_array().unwrap().iter().map(|id| id.as_u64().unwrap()).collect()
     }
+}
+
 fn defs(body: &str) -> String {
     format!("{DEFS}{body}</bpmn:definitions>")
 }
@@ -189,8 +195,6 @@ fn refused(text: &str) -> String {
     let error = s.execute("file.open", &json!({"path": file})).unwrap_err().to_string();
     assert!(s.document().is_none(), "{error}");
     error
-}
-
 }
 
 /// The lanes of a structure `swimlane.info` told: the `ID` and the heading of each.

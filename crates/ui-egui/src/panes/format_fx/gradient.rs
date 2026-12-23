@@ -1,13 +1,49 @@
+//! The gradient editor's controls: its layout, its stop buttons and the stop selected.
+
+use diacraft_engine::formatting::{GradientKind, GradientLook, GradientTarget};
+use egui::Ui;
+use serde_json::{Value, json};
+
+use super::controls::{ChoiceList, PercentSlider};
+use super::{DIRECTIONS, KINDS, RADIAL_ORIGINS, base, direction_of};
+use crate::app::DiacraftApp;
+use crate::panes::fields::{Field, LABEL_W, Target};
+use crate::panes::measure::number_text;
+use crate::panes::step_buttons::{room, stepped};
+use crate::window::theme::{self, Tokens, size};
+use crate::window::widgets::{self, label_colour};
+
+impl DiacraftApp {
+    /// The layout: the type, the direction or origin and the angle, and the bar with its stops. → the stop selected.
+    pub(super) fn gradient_layout(&mut self, ui: &mut Ui, t: &Tokens, target: GradientTarget, held: &GradientLook, enabled: bool) -> usize {
         let name = base(target);
         let target_word = target.word();
+        let kind = GradientKind::of_dir(held.dir);
         let shown = KINDS.iter().find(|(word, _)| *word == kind.word()).map(|(_, text)| (*text).to_owned());
         let items: Vec<(String, Value)> =
             KINDS.iter().map(|(word, text)| ((*text).to_owned(), json!({"target": target_word, "kind": word}))).collect();
+        self.choice_list(
+            ui,
+            t,
+            ChoiceList { label: "Type", name: &format!("{name}.type"), shown, items: &items, command: "format.gradient", enabled },
+        );
         match kind {
             GradientKind::Linear => {
                 let shown = direction_of(held.angle).unwrap_or("Custom").to_owned();
                 let items: Vec<(String, Value)> =
                     DIRECTIONS.iter().map(|(text, degrees)| ((*text).to_owned(), json!({"target": target_word, "angle": degrees}))).collect();
+                self.choice_list(
+                    ui,
+                    t,
+                    ChoiceList {
+                        label: "Direction",
+                        name: &format!("{name}.direction"),
+                        shown: Some(shown),
+                        items: &items,
+                        command: "format.gradient",
+                        enabled,
+                    },
+                );
                 let shapes = self.format_target();
                 let at = shapes.as_ref().map(|(page, ids)| Target { page: *page, ids });
                 let angle = Some(format!("{}\u{b0}", number_text(held.angle)));
@@ -22,6 +58,22 @@
                     .iter()
                     .map(|(word, text)| ((*text).to_owned(), json!({"target": target_word, "kind": kind.word(), "origin": word})))
                     .collect();
+                self.choice_list(
+                    ui,
+                    t,
+                    ChoiceList { label: "Direction", name: &format!("{name}.direction"), shown, items: &items, command: "format.gradient", enabled },
+                );
+            }
+            GradientKind::Path => {}
+        }
+        self.gradient_bar(ui, t, target, held, enabled);
+        self.selected_stop(held.stops.len())
+    }
+
+    /// Add and remove: the two buttons that add a stop and remove the selected one.
+    pub(super) fn gradient_add_remove(&mut self, ui: &mut Ui, target: GradientTarget, held: &GradientLook, enabled: bool) {
+        let name = base(target);
+        let target_word = target.word();
         let (add_on, remove_on) = (enabled && held.stops.len() < diacraft_engine::formatting::MAX_GRADIENT_STOPS, enabled && held.stops.len() > 2);
         ui.horizontal(|ui| {
             ui.add_space(LABEL_W + ui.spacing().item_spacing.x);
@@ -37,6 +89,21 @@
                 }
             }
         });
+    }
+
+    /// The stop selected: its colour, position and transparency, and whether the gradient rotates with the shape.
+    pub(super) fn gradient_stop_selected(
+        &mut self,
+        ui: &mut Ui,
+        t: &Tokens,
+        target: GradientTarget,
+        held: &GradientLook,
+        selected: usize,
+        enabled: bool,
+    ) {
+        let Some(stop) = held.stops.get(selected).copied() else { return };
+        let name = base(target);
+        let target_word = target.word();
         self.stop_colour(ui, t, target, enabled);
         let shapes = self.format_target();
         let at = shapes.as_ref().map(|(page, ids)| Target { page: *page, ids });
@@ -58,6 +125,18 @@
         }
         let mut value = stop.transparency;
         let extra = json!({"target": target_word, "stop": selected}).to_string();
+        self.percent_slider(
+            ui,
+            t,
+            PercentSlider {
+                name: &format!("{name}.stop.transparency.slider"),
+                value: &mut value,
+                enabled,
+                command: "format.gradient",
+                param: "stop_transparency",
+                extra: &extra,
+            },
+        );
         if target == GradientTarget::Fill {
             let on = held.rotate_with_shape;
             let r = ui.add_enabled(
@@ -73,3 +152,5 @@
                 self.pane_send("format.gradient", json!({"rotate_with_shape": !on}));
             }
         }
+    }
+}

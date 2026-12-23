@@ -1,5 +1,19 @@
+//! What the families say of masters, by identity.
+
+use std::collections::HashMap;
+
+use crate::stencil::family::{Family, ShapeChange};
+use crate::stencil::meta::Catalog;
+
 /// What the families say of masters, by identity.
 #[derive(Default)]
+pub(super) struct Known {
+    pub(super) catalog: HashMap<(u16, u16), &'static Catalog>,
+    pub(super) finishers: HashMap<(u16, u16), ShapeChange>,
+}
+
+impl Known {
+    pub(super) fn new(families: &'static [&'static Family]) -> Known {
         let mut known = Known::default();
         for family in families {
             for (identity, catalog) in family.catalog {
@@ -14,4 +28,3 @@
         known
     }
 }
-

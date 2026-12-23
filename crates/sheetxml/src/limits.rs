@@ -6,6 +6,11 @@
 //! each hold the most cells a sheet may is far past what any one sheet's cap allows. Every cap is checked **before** what it counts is
 //! stored, and a file past one is refused whole (`LimitError`); nothing is truncated.
 
+mod limit_error;
+mod limit_kind;
+
+pub use limit_error::LimitError;
+pub use limit_kind::LimitKind;
 
 /// The budgets of a document, summed over every sheet read: the caller's choice, and each is checked before what it pays for is stored.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

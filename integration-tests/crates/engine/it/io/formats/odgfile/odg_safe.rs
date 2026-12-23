@@ -1,16 +1,16 @@
-//! A bitmap fill through `.diacraft` and back (the owner's "ship safe" for 0.2: a picture is never dropped with no word). An `.odg` is opened, saved as `.diacraft`, opened
+//! A bitmap fill through `.diacraft` and back (a picture is never dropped with no word). An `.odg` is opened, saved as `.diacraft`, opened
 //! again in a new session and saved as an `.odg`, as `roundtrip --via diacraft` does: the fill's picture comes back with the bytes it had, under the name it had, with its definition and its
 //! manifest row, for a shape's own style, for a style sheet and for two shapes that share one, and the content check finds no difference in the drawing's styles or its pictures.
 
 use diacraft_engine::Session;
 use serde_json::{Value, json};
 
-use crate::native_common::{Dir, opened, pinned};
-use crate::odg_build::{Drawing, part_bytes, part_of};
 use crate::run;
+use crate::support::native_common::{Dir, opened, pinned};
+use crate::support::odg_build::{Drawing, part_bytes, part_of};
+
 const FILL_IMAGE: &str =
     r#"<draw:fill-image draw:name="Img1" xlink:href="Pictures/img1.png" xlink:type="simple" xlink:show="embed" xlink:actuate="onLoad"/>"#;
-
 
 /// A PNG of 2 by 2 pixels that another program draws: red, green, blue and white.
 fn png() -> Vec<u8> {
@@ -21,7 +21,7 @@ fn rect(style: &str, x: f64) -> String {
     format!(r#"<draw:rect draw:style-name="{style}" svg:x="{x}cm" svg:y="3cm" svg:width="4cm" svg:height="2cm"/>"#)
 }
 
-/// The three drawings of the brief: a shape with a bitmap fill, a style sheet with one, two shapes sharing one.
+/// The three drawings: a shape with a bitmap fill, a style sheet with one, two shapes sharing one.
 fn vectors() -> Vec<(&'static str, Vec<u8>)> {
     let bitmap = |name: &str, more: &str| {
         format!(
@@ -57,7 +57,7 @@ fn visit(source: &[u8]) -> (Vec<u8>, Value) {
     (dir.read("w.odg"), said)
 }
 
-/// The brief's test: each drawing visits `.diacraft` and comes back with its picture (the same bytes, the entry it had, the definition and the manifest row), the content check finds no
+/// Each drawing visits `.diacraft` and comes back with its picture (the same bytes, the entry it had, the definition and the manifest row), the content check finds no
 /// difference in `styles.xml` or in a picture, and the save says nothing of a definition left out.
 #[test]
 fn a_bitmap_fill_comes_back_from_a_visit_through_diacraft_with_its_picture() {

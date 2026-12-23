@@ -9,7 +9,7 @@ use diacraft_odg::Limits;
 use diacraft_odg::package::Package;
 use serde_json::{Value, json};
 
-use crate::odg_build::Dir;
+use crate::support::odg_build::Dir;
 use crate::{blank_session, run};
 
 fn reopened(path: &str) -> Session {
@@ -80,16 +80,20 @@ fn same(what: &str, got: &[Value], want: &[Value]) {
 }
 
 /// `count` rectangles on the page, in rows of eight.
+#[expect(clippy::cast_precision_loss, reason = "the test's grid positions are small counts, exact in f64")]
 fn grid(s: &mut Session, count: usize) -> Vec<u32> {
     (0..count)
         .map(|k| {
             let (c, r) = ((k % 8) as f64, (k / 8) as f64);
-            run(s, "shape.drop", json!({"master": "rectangle", "page": 1, "x": 1.2 + 1.2 * c, "y": 1.0 + 1.0 * r}))["id"].as_u64().unwrap() as u32
+            u32::try_from(
+                run(s, "shape.drop", json!({"master": "rectangle", "page": 1, "x": 1.2 + 1.2 * c, "y": 1.0 + 1.0 * r}))["id"].as_u64().unwrap(),
+            )
+            .unwrap()
         })
         .collect()
 }
 
-/// The matrix the task measures: each layout of a gradient (0 to 13), each pattern (1 to 24, the solid fill first) and three shadows. Gradients have three stops, the middle one clear by a
+/// The matrix measured here: each layout of a gradient (0 to 13), each pattern (1 to 24, the solid fill first) and three shadows. Gradients have three stops, the middle one clear by a
 /// quarter, as `shape.gradient` makes them.
 fn matrix() -> Session {
     matrix_with(25)

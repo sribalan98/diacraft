@@ -115,6 +115,7 @@ fn route_v26_one_bend_adds_a_quarter_point_on_each_leg() {
 
 #[test]
 fn route_v27_a_z_has_a_midpoint_on_a_leg_more_than_five_times_a_neighbour() {
+    assert_curve(&[(1.0, 1.0), (2.0, 1.0), (2.0, 4.0), (3.0, 4.0)], &[(1.0, 1.0), (2.0, 1.0), (2.0, 4.0), (3.0, 4.0)], &[0.0, 0.0, 0.0, 0.0, 1.2019]);
     let curve = assert_curve(
         &[(1.0, 1.0), (1.25, 1.0), (1.25, 4.0), (3.0, 4.0)],
         &[(1.0, 1.0), (1.25, 1.0), (1.25, 2.5), (1.25, 4.0), (3.0, 4.0)],

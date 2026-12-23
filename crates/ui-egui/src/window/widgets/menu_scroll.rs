@@ -11,7 +11,7 @@
 use egui::{Id, ScrollArea, Ui, style::ScrollStyle};
 
 use crate::ribbon::controls::{SUBMENU_MIN_HEIGHT, submenu_height};
-use crate::theme::Tokens;
+use crate::window::theme::Tokens;
 
 /// Draws `rows` in a menu `width` points wide (the width of its rows, with no room for a scroll bar), as tall as the window lets a menu be and scrolling past that. Call it from the
 /// popup's own `ui`, with the rows in the closure and no `set_width` of their own: the closure's width is `width` whether or not the bar is drawn.

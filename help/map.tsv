@@ -10,22 +10,22 @@ ribbon:ThemeColorsGallery	theme-colour-sets
 ribbon:ThemeColorsCreateNew	theme-colour-sets#make-a-set	
 cmd:window.themeColors	theme-colour-sets#make-a-set	
 dialog:theme_colours	theme-colour-sets#make-a-set	The New Theme Colors and Edit Theme Colors dialogs
-cmd:theme.effects	theme-effect-choices	
-cmd:theme.connectors	theme-effect-choices	
-ribbon:ThemeEffectsGallery	theme-effect-choices	
-ribbon:ThemeConnectorsGallery	theme-effect-choices	
-cmd:theme.embellishment	theme-embellishment	
-ribbon:EmbellishmentGallery	theme-embellishment	
-cmd:theme.apply_to_new_shapes	theme-new-shapes	
-ribbon:ThemeApplyToNewShapes	theme-new-shapes	
+cmd:theme.effects	theme-effects#effects	
+cmd:theme.connectors	theme-effects#effects	
+ribbon:ThemeEffectsGallery	theme-effects#effects	
+ribbon:ThemeConnectorsGallery	theme-effects#effects	
+cmd:theme.embellishment	theme-effects#embellishment	
+ribbon:EmbellishmentGallery	theme-effects#embellishment	
+cmd:theme.apply_to_new_shapes	theme-effects#new-shapes	
+ribbon:ThemeApplyToNewShapes	theme-effects#new-shapes	
 group:GroupClipboard	copy-and-paste	
 ribbon:PasteMenu	copy-and-paste#copy	
-ribbon:PasteSpecialDialog	paste-special	
-dialog:paste_special	paste-special#choose	
-cmd:window.pasteSpecial	paste-special	
-ribbon:PasteAsHyperlink	paste-as-hyperlink	
-cmd:window.pasteAsHyperlink	paste-as-hyperlink	
-cmd:edit.paste_hyperlink	paste-as-hyperlink	
+ribbon:PasteSpecialDialog	copy-and-paste#paste-special	
+dialog:paste_special	copy-and-paste#paste-special	
+cmd:window.pasteSpecial	copy-and-paste#paste-special	
+ribbon:PasteAsHyperlink	copy-and-paste#paste-hyperlink	
+cmd:window.pasteAsHyperlink	copy-and-paste#paste-hyperlink	
+cmd:edit.paste_hyperlink	copy-and-paste#paste-hyperlink	
 ribbon:PasteDuplicate	copy-and-paste#copy	
 cmd:edit.copy	copy-and-paste#copy	
 cmd:edit.copy_drawio	copy-and-paste#diagram-text	
@@ -33,8 +33,8 @@ cmd:edit.copy_excalidraw	copy-and-paste#excalidraw	the selection
 cmd:edit.copy_page_excalidraw	copy-and-paste#excalidraw	the page on view
 ribbon:CanvasCopyPageExcalidraw	copy-and-paste#excalidraw	the right-click menu of empty paper
 cmd:edit.cut	copy-and-paste#copy	
-cmd:text.copy	copy-to-other-programs#label-text	
-cmd:edit.paste	copy-between-drawings#between	
+cmd:text.copy	paste-from-other-programs#label-text	
+cmd:edit.paste	copy-and-paste#between	
 group:GroupZoom	zoom-and-pan	
 ribbon:ZoomDialog	zoom-and-pan#dialog	
 ribbon:ZoomFitToWindow	zoom-and-pan#fit	
@@ -48,12 +48,12 @@ ribbon:ShowGrid	use-the-grid
 ribbon:CanvasGridMenu	use-the-grid#grid-menu	The Grid submenu of the blank drawing area.
 ribbon:CanvasShowGrid	use-the-grid#grid-menu	Shows or hides the drawing grid.
 ribbon:CanvasSnapToGrid	use-the-grid#grid-menu	Turns grid snapping on or off.
-ribbon:CanvasGridSettings	ruler-and-grid	Opens the Ruler & Grid dialog from the Grid submenu.
-ribbon:RulerAndGridDialog	ruler-and-grid	
-dialog:ruler_grid	ruler-and-grid	
-cmd:window.rulerGrid	ruler-and-grid	
-cmd:page.ruler_grid	ruler-and-grid	
-cmd:page.ruler_grid_settings	ruler-and-grid	
+ribbon:CanvasGridSettings	use-the-grid#ruler-grid	Opens the Ruler & Grid dialog from the Grid submenu.
+ribbon:RulerAndGridDialog	use-the-grid#ruler-grid	
+dialog:ruler_grid	use-the-grid#ruler-grid	
+cmd:window.rulerGrid	use-the-grid#ruler-grid	
+cmd:page.ruler_grid	use-the-grid#ruler-grid	
+cmd:page.ruler_grid_settings	use-the-grid#ruler-grid	
 ribbon:BackgroundsGallery	page-backgrounds-and-borders	The page design topic.
 ribbon:BordersAndTitlesGallery	page-backgrounds-and-borders	The page design topic.
 cmd:page.design_background	page-backgrounds-and-borders	The page design topic.
@@ -64,7 +64,7 @@ cmd:format.backgroundColor	page-backgrounds-and-borders#colour-the-background	Th
 cmd:format.paper	page-backgrounds-and-borders#sketch-paper	The page design topic.
 cmd:page.design_border	page-backgrounds-and-borders	The page design topic.
 cmd:page.design_title	page-backgrounds-and-borders#type-the-title	The page design topic.
-cmd:page.set_routing	page-setup-dialog#layout-and-routing	the Layout and Routing tab
+cmd:page.set_routing	page-setup#layout-and-routing	the Layout and Routing tab
 cmd:window.reorderPages	page-tabs#reorder	the Reorder Pages dialog
 cmd:window.copyPagePicture	copy-and-paste#page-picture	Copy Page as Picture on a page tab's menu
 backstage:New	start-from-template	Featured, Templates, a template's variants and the choice of units
@@ -81,7 +81,7 @@ ribbon:DecorativeDashMenu	decorative-line-styles
 cmd:shape.line_styles	decorative-line-styles	
 window:shapes	shapes-window	the pane
 window:status_bar	status-bar	the bar and its Customize Status Bar menu
-cmd:window.statusBar	customize-the-status-bar#customize	the menu as a command
+cmd:window.statusBar	status-bar#customize	the menu as a command
 ribbon:ShapesWindow	shapes-window	its ribbon control
 cmd:window.shapes	shapes-window	shows or hides the pane
 cmd:window.stencil	shapes-window#stencils	a title shows its stencil
@@ -213,8 +213,8 @@ cmd:container.heading	containers#change	The Container topic.
 cmd:container.styles	containers	The Container topic.
 cmd:shape.controls	control-handles#sheet	the list of a shape's handles
 cmd:shape.move_control	control-handles#drag	the drag of a control handle
-cmd:shape.move	shapes-that-do-not-move#stops	a move of shapes, which leaves a locked shape on its locked axis
-cmd:shape.place	shapes-that-do-not-move#stops	the X and Y of Size & Position, which leave a locked shape on its locked axis
+cmd:shape.move	locked-shapes#stops	a move of shapes, which leaves a locked shape on its locked axis
+cmd:shape.place	locked-shapes#stops	the X and Y of Size & Position, which leave a locked shape on its locked axis
 cmd:shape.align	align-and-space-shapes#align	
 cmd:shape.distribute	align-and-space-shapes#distribute	
 cmd:shape.array	array-and-move-shapes#array	
@@ -247,11 +247,11 @@ ribbon:OrgChartChangeStyle	org-chart-families	The org chart families topic.
 cmd:orgchart.change_family	org-chart-families	The org chart families topic.
 ribbon:LayoutApplyToShapeStyle	org-chart-families#change-family	Change the family of a chart: Apply Automatic Layouts to Shape Styles.
 cmd:window.orgChartAutoLayout	org-chart-families#change-family	Change the family of a chart: Apply Automatic Layouts to Shape Styles.
-ribbon:ShapeProtection	protect-shapes#dialog	the Protection dialog
-dialog:protection	protect-shapes#dialog	the Protection dialog
-cmd:window.protection	protect-shapes#dialog	opens the Protection dialog
-cmd:shape.protect	protect-shapes#boxes	sets the locks
-cmd:shape.protection	protect-shapes#boxes	lists the locks
+ribbon:ShapeProtection	locked-shapes#dialog	the Protection dialog
+dialog:protection	locked-shapes#dialog	the Protection dialog
+cmd:window.protection	locked-shapes#dialog	opens the Protection dialog
+cmd:shape.protect	locked-shapes#boxes	sets the locks
+cmd:shape.protection	locked-shapes#boxes	lists the locks
 ribbon:ShapeBehavior	group-behavior#dialog	the Behavior dialog
 dialog:behavior	group-behavior#dialog	the Behavior dialog
 cmd:window.behavior	group-behavior#dialog	opens the Behavior dialog
@@ -334,7 +334,7 @@ backstage:Open	reopen-drawings#open-page	The Open page: Recent, This PC and Brow
 cmd:window.openView	reopen-drawings#open-page	
 cmd:window.recent	reopen-drawings#what	
 cmd:file.open	open-a-drawing#open	the Open dialog (Ctrl+F12), and the Open page's Browse, including import of DOT and GraphML graphs, BPMN models and Mermaid flowcharts
-cmd:window.recentNumber	manage-the-recent-list#number	Options, Advanced, Show this number of Recent Documents
+cmd:window.recentNumber	reopen-drawings#number	Options, Advanced, Show this number of Recent Documents
 cmd:window.newScreenOnLaunch	start-from-template#at-start	Options, Advanced, Show New screen on launch
 group:GroupFont	text-font	
 group:GroupParagraph	text-paragraph	
@@ -373,11 +373,11 @@ ribbon:FreeformTool	draw-shapes#tools
 ribbon:ArcTool	draw-shapes#tools	
 ribbon:PencilTool	draw-shapes#tools	
 ribbon:BackgroundPageInsert	page-backgrounds-and-borders#add-a-background-page	
-dialog:page_setup/page-properties	page-setup-dialog#page-properties	the Page Properties tab: name, type, background and measurement units
+dialog:page_setup/page-properties	page-setup#page-properties	the Page Properties tab: name, type, background and measurement units
 cmd:page.units	page-measurement-units	
-dialog:page_setup/drawing-scale	page-setup-dialog#drawing-scale	the Drawing Scale tab
-dialog:page_setup/page-size	page-setup-dialog#page-size	the Page Size tab
-dialog:page_setup/print-setup	page-setup-dialog#print-setup	the Print Setup tab
+dialog:page_setup/drawing-scale	page-setup#drawing-scale	the Drawing Scale tab
+dialog:page_setup/page-size	page-setup#size	the Page Size tab
+dialog:page_setup/print-setup	page-setup#paper	the Print Setup tab
 cmd:page.size	page-setup#size	Includes resizing from the canvas with the Pointer Tool.
 cmd:page.auto_size	page-setup#size	
 cmd:page.orientation	page-setup#size	
@@ -386,12 +386,12 @@ ribbon:PageFitToDrawing	page-setup#fit
 cmd:page.fit_to_drawing	page-setup#fit	
 cmd:page.scale	drawing-scales	
 cmd:shape.drop	connector-splitting	A drop on a connector splits it
-dialog:page_setup/layout-and-routing	page-setup-dialog#layout-and-routing	the Layout and Routing tab, with Enable connector splitting
+dialog:page_setup/layout-and-routing	page-setup#layout-and-routing	the Layout and Routing tab, with Enable connector splitting
 cmd:garden.repeat	raised-bed-gardens#repeat-plants	Place a block of plants one spacing apart
 dialog:repeat_plants	raised-bed-gardens#repeat-plants	the Repeat Plants card
 cmd:panel.inspect	electrical-panels#ask-a-program	Read an enclosure's spaces and circuit symbols
 cmd:file.save_as	save-a-drawing#save-as	Save As, in the File view, and the types it offers
-cmd:file.export	export-a-picture#export	Export, in the File view and as Picture on the View tab
+cmd:file.export	export-a-drawing#export	Export, in the File view and as Picture on the View tab
 ribbon:PictureInsertFromFile	pictures#insert	Insert, Pictures
 cmd:insert.picture	pictures#insert	
 cmd:window.dropFiles	pictures#drop	does what a drop does
@@ -410,10 +410,10 @@ cmd:format.glow	shape-effects#effect-sections
 cmd:format.softEdges	shape-effects#effect-sections	
 cmd:format.bevel	shape-effects#format-3d	
 cmd:format.rotation3d	shape-effects#rotation-3d	
-cmd:shape.add_to_group	group-members#add	Add to Group
-cmd:shape.remove_from_group	group-members#remove	Remove from Group
-ribbon:ObjectsAddToGroup	group-members#add	Home, Arrange, Group and the shape menu
-ribbon:ObjectsRemoveFromGroup	group-members#remove	Home, Arrange, Group and the shape menu
+cmd:shape.add_to_group	group-behavior#add	Add to Group
+cmd:shape.remove_from_group	group-behavior#remove	Remove from Group
+ribbon:ObjectsAddToGroup	group-behavior#add	Home, Arrange, Group and the shape menu
+ribbon:ObjectsRemoveFromGroup	group-behavior#remove	Home, Arrange, Group and the shape menu
 cmd:help.search	help-from-programs#search	
 cmd:help.topic	help-from-programs#topic	
 cmd:help.topics	help-from-programs#topic	
@@ -445,9 +445,9 @@ cmd:window.paneDock	task-panes#share	the docking choices of a pane's menu
 cmd:window.paneTab	task-panes#share	the tabs of a shared space
 cmd:window.paneMove	task-panes#share	the order of the spaces
 # The places: every dialog and its tabs, the panes, the ShapeSheet window, the page tabs, the status bar, and the commands no control reaches.
-dialog:page_setup	page-setup-dialog	the Page Setup dialog
-dialog:page_setup/alt-text	page-setup-dialog#alt-text	the Alt Text tab
-dialog:routing_spacing	page-setup-dialog#spacing	the Layout and Routing Spacing dialog
+dialog:page_setup	page-setup	the Page Setup dialog
+dialog:page_setup/alt-text	page-setup#alt-text	the Alt Text tab
+dialog:routing_spacing	page-setup#spacing	the Layout and Routing Spacing dialog
 dialog:options	options	the Options dialog
 dialog:options/general	options#general	the General page
 dialog:options/customize-ribbon	options#customize-ribbon	the Customize Ribbon page
@@ -459,9 +459,9 @@ dialog:snap_glue/general	snap-and-glue#general	the General tab
 dialog:snap_glue/advanced	snap-and-glue#advanced	the Advanced tab
 dialog:find	find-and-replace	the Find and Replace dialogs
 dialog:custom_properties	reopen-drawings#properties	the Custom Properties dialog
-dialog:layer_properties	layer-properties#properties	the Layer Properties dialog
-dialog:assign_layer	layer-properties#assign	the Assign to Layer dialog
-dialog:new_layer	layer-properties#new	the New Layer dialog
+dialog:layer_properties	layers#properties	the Layer Properties dialog
+dialog:assign_layer	layers#assign	the Assign to Layer dialog
+dialog:new_layer	layers#new	the New Layer dialog
 dialog:select_by_type	select-by-type	the Select by Type dialog
 dialog:colors	more-colors	the Colors dialog of More Colors...
 dialog:colors/standard	more-colors#standard	the Standard tab
@@ -492,7 +492,7 @@ dialog:licenses_window	about-diacraft#licences	the Third-party licences window
 dialog:splash	about-diacraft#about	the About panel, and the splash at the start
 dialog:sheet_insert_section	shapesheet-window#rows	the Insert Section card
 dialog:sheet_formula_card	shapesheet-window#edit	the Edit Formula card
-dialog:card_clear_recent	manage-the-recent-list#clear	the question before the recent list is cleared
+dialog:card_clear_recent	reopen-drawings#clear	the question before the recent list is cleared
 dialog:card_bin	delete-a-drawing-file#bin	the question before a file goes to the bin
 dialog:card_bin_permanent	delete-a-drawing-file#permanent	the question when the bin cannot take a file
 dialog:card_break_master	order-and-group-shapes#more	the question before a shape made from a master is converted to a group
@@ -503,8 +503,8 @@ pane:format_shape	format-shape	the Format Shape pane
 pane:drawing_explorer	drawing-explorer	the Drawing Explorer pane
 pane:shape_data	shape-data-window	the Shape Data window
 pane:shape_data_sets	shape-data-sets	the Shape Data Sets window
-pane:comments	comments-pane	the Comments pane
-pane:accessibility	accessibility-assistant	the Accessibility Assistant pane
+pane:comments	comments#pane	the Comments pane
+pane:accessibility	accessibility-check#check	the Accessibility Assistant pane
 cmd:app.licenses	about-diacraft#licences	the Third-party licences window
 cmd:edit.selectByType	select-by-type	the Select by Type dialog's OK
 cmd:page.select	page-tabs#go	a click on a page tab
@@ -528,21 +528,21 @@ cmd:window.sheetDock	shapesheet-window#area	Below, Beside and Fill
 cmd:window.sheetEdit	shapesheet-window#edit	an edit of a cell
 cmd:window.sheetSelect	shapesheet-window#keys	the selected cell
 cmd:window.sheetTab	shapesheet-window#area	the tabs of the sheet area
-cmd:window.showComment	comments-pane#step	goes to a comment
-cmd:window.showFinding	accessibility-assistant#fix	goes to a finding
+cmd:window.showComment	comments#step	goes to a comment
+cmd:window.showFinding	accessibility-check#fix	goes to a finding
 cmd:window.tab	the-ribbon	opens a tab of the ribbon
 cmd:window.theme	none	the light and dark looks have no control and no topic yet
-cmd:comment.add	comments-pane#new	Post in the Comments pane
-cmd:comment.reply	comments-pane#reply	Reply in the Comments pane
-cmd:comment.edit	comments-pane#reply	Edit in the Comments pane
-cmd:comment.delete	comments-pane#reply	the cross of a comment or a reply
+cmd:comment.add	comments#add	Post in the Comments pane
+cmd:comment.reply	comments#reply	Reply in the Comments pane
+cmd:comment.edit	comments#reply	Edit in the Comments pane
+cmd:comment.delete	comments#reply	the cross of a comment or a reply
 cmd:page.rename	page-tabs#menu	Rename in a page tab's menu
 cmd:page.delete	page-tabs#menu	Delete in a page tab's menu
 cmd:page.move	page-tabs#reorder	a drag of a page tab, and Reorder Pages
 cmd:shape.transfer_page	page-tabs#transfer	shapes dragged onto another page's tab
-cmd:page.alt_text	page-setup-dialog#alt-text	Page Setup's Alt Text tab
-cmd:page.type	page-setup-dialog#page-properties	Page Setup's Page Properties tab
-cmd:page.background	page-setup-dialog#page-properties	Page Setup's Page Properties tab
+cmd:page.alt_text	page-setup#alt-text	Page Setup's Alt Text tab
+cmd:page.type	page-setup#page-properties	Page Setup's Page Properties tab
+cmd:page.background	page-setup#page-properties	Page Setup's Page Properties tab
 cmd:shape.pin	size-and-position#shape	Pin Pos in Size & Position
 cmd:shapedata.set	shape-data-window#change	a value typed in the Shape Data window
 cmd:shapedata.sets	shape-data-sets	the shape data sets of a drawing
@@ -817,8 +817,8 @@ cmd:arrange.flip	rotate-and-flip-shapes#menu
 cmd:arrange.order	order-and-group-shapes#order	
 cmd:arrange.group	order-and-group-shapes#group	
 cmd:arrange.ungroup	order-and-group-shapes#ungroup	
-cmd:arrange.add_to_group	group-members#add	
-cmd:arrange.remove_from_group	group-members#remove	
+cmd:arrange.add_to_group	group-behavior#add	
+cmd:arrange.remove_from_group	group-behavior#remove	
 cmd:arrange.convert_to_group	pictures#convert	
 cmd:arrange.changeShape	change-shape	
 cmd:window.autoSpace	align-and-space-shapes#auto-space	
@@ -905,22 +905,22 @@ ribbon:PageOrientationLandscape	page-size-and-orientation#orientation	Landscape
 ribbon:PageSize	page-size-and-orientation#size	the Size menu of named sizes
 ribbon:MorePageSizes	page-setup#size	More Page Sizes..., Page Setup on its Page Size tab
 ribbon:AutoSizePage	page-size-and-orientation#auto-size	Auto Size
-ribbon:PageSetupDialog	page-setup-dialog	the group's launcher, Page Setup on its Page Size tab
+ribbon:PageSetupDialog	page-setup	the group's launcher, Page Setup on its Page Size tab
 group:GroupThemes	themes	the Themes gallery
 ribbon:ThemesGallery	themes#apply	the theme tiles and their right-click menu
 ribbon:ThemeNone	themes#no-theme	No Theme
 group:GroupThemeVariants	themes#variants	the Variants gallery and its menu
 ribbon:ThemeVariantsGallery	themes#variants	the four variants of the page's theme
-ribbon:EmbellishmentAutomatic	theme-embellishment	the Embellishment menu's Automatic
-ribbon:EmbellishmentLow	theme-embellishment	the Embellishment menu's Low
-ribbon:EmbellishmentMedium	theme-embellishment	the Embellishment menu's Medium
-ribbon:EmbellishmentHigh	theme-embellishment	the Embellishment menu's High
+ribbon:EmbellishmentAutomatic	theme-effects#embellishment	the Embellishment menu's Automatic
+ribbon:EmbellishmentLow	theme-effects#embellishment	the Embellishment menu's Low
+ribbon:EmbellishmentMedium	theme-effects#embellishment	the Embellishment menu's Medium
+ribbon:EmbellishmentHigh	theme-effects#embellishment	the Embellishment menu's High
 group:GroupBackgrounds	page-backgrounds-and-borders	the Backgrounds group
 ribbon:PageSetupPageDialog	page-backgrounds-and-borders#add-a-background-page	the group's launcher, Page Setup on its Page Properties tab
 group:GroupLayoutRouting	re-layout-a-page	the Layout group
 ribbon:PageRelayoutGallery	re-layout-a-page#relayout	the Re-Layout Page gallery
 ribbon:LayoutMoreOptions	configure-layout	More Layout Options..., the Configure Layout dialog
-ribbon:PageSetupLayoutAndRoutingDialog	page-setup-dialog#layout-and-routing	the group's launcher, Page Setup on its Layout and Routing tab
+ribbon:PageSetupLayoutAndRoutingDialog	page-setup#layout-and-routing	the group's launcher, Page Setup on its Layout and Routing tab
 ribbon:ConnectorRightAngle	connectors-and-line-jumps#style	the Connectors menu's Right Angle
 ribbon:ConnectorStraightLines	connectors-and-line-jumps#style	the Connectors menu's Straight Lines
 ribbon:ConnectorCurvedLines	connectors-and-line-jumps#style	the Connectors menu's Curved Lines
@@ -974,8 +974,8 @@ ribbon:CommentsPaneSplitButton	comments#pane	the Comments Pane button and its me
 ribbon:CommentingPane	comments#pane	Comments Pane in the button's menu
 ribbon:ShowTags	comments#pane	Reveal Tags
 group:GroupReports	shape-reports	the Reports group
-group:GroupViewExport	export-a-picture#export	the View tab's Export group
-ribbon:ExportPicture	export-a-picture#export	Picture, as Export in the File view
+group:GroupViewExport	export-a-drawing#export	the View tab's Export group
+ribbon:ExportPicture	export-a-drawing#export	Picture, as Export in the File view
 group:GroupDocumentViews	the-view-tab#views	the Views group
 ribbon:BrowserFullScreen	the-view-tab#views	Full Screen, in the browser version
 group:GroupViewShowHide	show-and-hide	the View tab's Show group
@@ -1082,7 +1082,7 @@ cmd:window.compareDrawings	compare-drawings	opens the dialog or compares at once
 cmd:drawing.compare	compare-drawings#commands	the list of changes as data
 cmd:window.contextHelp	use-help#context	F1 and the help buttons of dialogs
 cmd:window.masterHelp	shapes-window#help	Help on a tile of the Shapes window
-dialog:web_page	export-a-web-page#card	the Save as Web Page card of Export
+dialog:web_page	export-a-drawing#card	the Save as Web Page card of Export
 cmd:document.list	agents-and-mcp#documents	
 cmd:document.activate	agents-and-mcp#documents	
 cmd:document.run	agents-and-mcp#documents	

@@ -6,8 +6,8 @@ use diacraft_engine::Session;
 use diacraft_testkit::package::{MasterSpec, PageSpec, VsdxBuilder, shape_with};
 use serde_json::json;
 
-use crate::edit::doc;
-use crate::stencil_open::Dir;
+use crate::draw::shapes::edit::doc;
+use crate::stencil::store::stencil_open::Dir;
 use crate::{check_session, run};
 
 fn near(a: f64, b: f64) -> bool {

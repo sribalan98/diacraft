@@ -10,11 +10,11 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use diacraft_doc::{Cell, CellAddr, Document, Owner, RowKey, ShapeRef, Text, TextPart, Value};
+use diacraft_doc::{Cell, CellAddr, Document, Owner, RowKey, ShapeRef, Text, Value};
 
-use super::callouts::{self, effective_user_text};
-use super::shapedata::{self, Kind};
-use super::{Problem, fields, require_shape, shape_mut};
+use crate::draw::callouts::{self, effective_user_text};
+use crate::draw::shapedata::{self, Kind};
+use crate::draw::{Problem, fields, require_shape, shape_mut};
 
 /// The `User` row a data callout's master holds: it says the shape is a data callout.
 pub(crate) const MARK_ROW: &str = "DiaCraftDataCallout";
@@ -26,7 +26,7 @@ const SEPARATOR_ROW: &str = "DiaCraftCalloutSeparator";
 const LABELS_ROW: &str = "DiaCraftCalloutLabels";
 
 /// The separator a callout has until one is given.
-pub const DEFAULT_SEPARATOR: &str = ": ";
+const DEFAULT_SEPARATOR: &str = ": ";
 /// The most rows a callout shows.
 pub const MAX_CHOSEN: usize = 32;
 /// The most characters a separator holds.
@@ -145,6 +145,7 @@ pub fn set(doc: &mut Document, page: u32, id: u32, request: &Request) -> Result<
             sheet.set_cell(&address, Cell::constant(Value::from_text(value)).with_unit("STR"))?;
         }
     }
+    let mut placings = Vec::with_capacity(wanted.len());
     for (n, field) in wanted.iter().enumerate() {
         let mut lead = String::new();
         if n > 0 {
@@ -154,18 +155,14 @@ pub fn set(doc: &mut Document, page: u32, id: u32, request: &Request) -> Result<
             lead.push_str(if field.label.is_empty() { &field.row } else { &field.label });
             lead.push_str(&separator);
         }
-        if !lead.is_empty() {
-            let shape = shape_mut(doc, page, &at.path).ok_or_else(|| Problem::failed("the callout went away"))?;
-            let text = Arc::make_mut(shape.text.get_or_insert_with(|| Arc::new(Text::default())));
-            text.parts.push(TextPart::Chars(Arc::from(lead)));
-        }
         let formula = field_formula(now.target, &field.row, field.kind);
         let tag = ShapeRef { owner: Owner::Page(page), path: at.path.clone() };
         let format = Some(field.format.as_str())
             .filter(|f| !f.is_empty() && matches!(field.kind, Kind::Number | Kind::Date | Kind::Currency | Kind::Duration));
         let planned = fields::plan(doc, &tag, "custom", None, Some(&formula), format)?;
-        fields::insert_field(doc, page, id, None, &planned, &fields::Env::none())?;
+        placings.push(fields::Placing { at: tag, lead, at_char: None, plan: planned });
     }
-    super::settle(doc, &before, page, &[id], &[])?;
+    fields::insert_fields(doc, page, &placings, &fields::Env::none())?;
+    crate::draw::settle(doc, &before, page, &[id], &[])?;
     Ok(*doc != before)
 }

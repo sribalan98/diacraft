@@ -1,3 +1,24 @@
+//! What a shape the `.odg` reader made held, as the model writer reads it: the element it came from, its automatic style, layer, units, the frame, outline and other values the file wrote, and whether its outline stamp still holds.
+
+use crate::read::HeldValue as Value;
+
+use crate::read::values::units::LenUnit;
+
+use crate::write::markup::lengths::unit_of_suffix;
+
+use crate::write::model::shapes_as_read::NotRead;
+
+use crate::write::model::shapes_as_read::ObjectKind;
+
+use crate::write::model::shapes_as_read::attr_ns;
+
+use crate::write::model::shapes_as_read::local;
+
+use crate::write::splice::has_bad_char;
+
+use diacraft_doc::{Held, HeldGroup, RawAttrs, RawNode, Shape};
+
+/// What a shape the `.odg` reader made held, as the model writer reads it: the element it came from, its automatic style, layer, units and the frame, outline and other values the file wrote.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct AsRead {
     /// The object the element is, when it is the element of a callout, a dimension line or a 3-D scene.
@@ -53,6 +74,8 @@ pub(crate) struct ReadPose {
     pub flips: (bool, bool),
     /// The size of its frame (inches), which a scene's terms for its turn were fitted to.
     pub size: (f64, f64),
+}
+
 impl AsRead {
     /// Whether the shape is a callout or a 3-D scene, whose turn is DiaCraft's data and whose frame is written upright or as a box (items 5 and 6 of the bullet on objects written again).
     pub(crate) fn turns_in_data(&self) -> bool {
@@ -70,10 +93,7 @@ impl AsRead {
             let Some(el) = h.kept.iter().find_map(|p| if let RawNode::Element(e) = &p.node { Some(e) } else { None }) else { continue };
             out.element = local(&el.name).to_owned();
             out.object = ObjectKind::of(&out.element);
-            out.more_than_text = out.element == "frame"
-                && odf.kept.kept.iter().any(
-                    |p| matches!(&p.node, RawNode::Element(e) if !matches!(local(&e.name), "event-listeners" | "glue-point" | "title" | "desc" | "text-box")),
-                );
+            out.more_than_text = out.element == "frame" && more_than_text(shape);
             out.outline = pairs(&el.attrs);
             out.bare_text = el.children.iter().any(|c| matches!(c, RawNode::Element(e) if local(&e.name) == "p"));
             out.plain = h.stamp.is_some();
@@ -81,6 +101,7 @@ impl AsRead {
             found = true;
             break;
         }
+        if !found || !crate::write::markup::kept::is_ncname(&out.element) {
             return Err(NotRead::NoElement);
         }
         if matches!(out.element.as_str(), "polygon" | "polyline") {
@@ -95,6 +116,7 @@ impl AsRead {
     /// What a **group** of the model held when it was read, as far as the model writer writes it back: the automatic graphic style it named, and nothing else (a `draw:g` has
     /// no frame, outline or layer of its own). `Ok(None)` for a group that names no style, or names the empty one, which is a new group with none. **The record is checked as a shape's is**
     /// ([`AsRead::validated`]): a style name with a character XML 1.0 does not allow is `Err`, so that the group's own style, which the markup writes, is refused where the shape's is, and the
+    /// document file and the markup tell a styled group by this one answer ([`super::super::super::elements::groups::names_a_style`]).
     pub(crate) fn of_group(shape: &Shape) -> Result<Option<AsRead>, NotRead> {
         let name = shape.ext.get().and_then(|data| data.odf.style_name.as_deref()).filter(|name| !name.is_empty());
         let Some(name) = name else { return Ok(None) };
@@ -176,11 +198,18 @@ impl AsRead {
     }
 
     /// The unit the held `units` give the attribute `attr`.
+    pub(super) fn held_unit(&self, attr: &str) -> Option<LenUnit> {
         self.units.iter().find(|(k, _)| k == attr).and_then(|(_, v)| unit_of_suffix(v))
     }
+}
+
+/// Whether the text frame `shape` was read from holds more than its text box, or its text box more than paragraphs: what a custom shape written in its place would not hold.
+pub(super) fn more_than_text(shape: &Shape) -> bool {
+    let beside = |node: &RawNode| matches!(node, RawNode::Element(e) if !matches!(local(&e.name), "event-listeners" | "glue-point" | "title" | "desc" | "text-box"));
+    shape.ext.get().is_some_and(|data| data.odf.kept.kept.iter().any(|placed| beside(&placed.node)))
+        || shape.text.as_ref().and_then(|text| text.ext.get()).is_some_and(|held| !held.odf.kept.kept.is_empty())
 }
 
 fn pairs(attrs: &RawAttrs) -> Vec<(String, String)> {
     attrs.iter().map(|(k, v)| (k.to_owned(), v.to_owned())).collect()
 }
-

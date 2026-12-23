@@ -1,8 +1,27 @@
+//! A connector's route as `svg:d` and `svg:viewBox` (the connector rows): the writer's half of what
+//! `read/elements/connectors.rs` reads.
+//!
+//! The writer does not route: it writes the model's route as a path when it differs from the file's (an engine command rerouted the connector), and
+//! keeps `svg:d` otherwise, whatever `User.DiaCraftRoute` says. The form is LibreOffice's: an absolute `M` in hundredths of a millimetre from
+//! the page's top left, then relative `h`, `v`, `l` and `c` commands, and `svg:viewBox="0 0 <w+1> <h+1>"`; each point is rounded once and the
+//! commands are the differences of the rounded points, so the path ends where the route does. The route is the `MoveTo`, `LineTo` and `NURBSTo` rows
+//! of the one `Geometry` section that draws a line, in the connector's own frame ([`LineFrame`]), taken to the page through its groups' map; any other row is
+//! [`Route::Unreadable`], and the file's path is kept with a note. A curve of one straight leg is that leg, and a new curved connector is written as its cubics
+//! ([`curve`]), as one of any other rows is as the one line it draws ([`one_path`]).
+
+mod drawn_path;
+mod line_frame;
 
 use diacraft_doc::{Row, Sheet, Value};
 use diacraft_geom::Nurbs;
 use diacraft_geom::kurbo::{Point, Size};
 
+use super::super::shapes::poly::spline_pieces;
+use crate::read::Affine;
+use crate::read::elements::geometry::Tokens;
+use crate::write::elements::shapes::{is_drawn_line_outline, is_fixed_figure};
+pub(crate) use drawn_path::{draws_no_line, in_model, one_path, path_ends, path_reads_back};
+pub(crate) use line_frame::{LineFrame, rows_read_back};
 
 /// The most bytes of a constructor that is looked at for a straight curve: a curve of one leg lists two control points.
 const MOST_STRAIGHT_BYTES: usize = 2_048;
@@ -64,10 +83,6 @@ enum Arg {
 /// The corners of a route, and for each the row (by its place in the section) whose end it is, rising.
 type Kept = (Vec<(f64, f64)>, Vec<usize>);
 
-fn number(sheet: &Sheet, name: &str) -> Option<f64> {
-    sheet.cell(name)?.value.as_ref()?.number()
-}
-
 /// The two control points of a cubic `NURBSTo` row's `E` cell, in the form the reader writes (`NURBS(1,3,1,1,x1,y1,0,1,x2,y2,0,1)`).
 pub(crate) fn control_points(row: &diacraft_doc::Row) -> Option<[f64; 4]> {
     let cell = row.cells.get("E")?;
@@ -81,6 +96,7 @@ pub(crate) fn control_points(row: &diacraft_doc::Row) -> Option<[f64; 4]> {
         _ => None,
     }
 }
+
 /// The constructor of a `NURBSTo` row that is a cubic of weights 1 in the connector's own lengths, of at most `most` bytes of text.
 fn local_cubic(row: &Row, most: usize) -> Option<Nurbs> {
     let cell = row.cells.get("E")?;
@@ -109,17 +125,12 @@ pub(crate) fn drawn(sheet: &Sheet, outer: &Affine) -> Option<Vec<Seg>> {
 }
 
 fn read(sheet: &Sheet, outer: &Affine, straight_is_a_leg: bool) -> Option<Vec<Seg>> {
-    let (bx, by, ex, ey) = (number(sheet, "BeginX")?, number(sheet, "BeginY")?, number(sheet, "EndX")?, number(sheet, "EndY")?);
-    let angle = (ey - by).atan2(ex - bx);
-    let (s, c) = if angle.is_finite() { angle.sin_cos() } else { (0.0, 1.0) };
-    let to_page = |u: f64, v: f64| outer.apply(bx + u * c - v * s, by + u * s + v * c);
-    let section = sheet.sections.iter().find(|s| s.name.as_str() == "Geometry" && s.ix == Some(0))?;
+    let frame = LineFrame::of(sheet, outer)?;
+    let to_page = |u: f64, v: f64| frame.on_page(u, v);
+    let section = line_frame::drawn_section(sheet)?;
     let mut out = Vec::with_capacity(section.rows.len());
     let mut pen = (0.0, 0.0);
     for (i, row) in section.rows.iter().enumerate() {
-        if row.del {
-            return None;
-        }
         let at = |name: &str| row.cells.get(name).and_then(|cell| cell.value.as_ref()?.number());
         let (u, v) = (at("X")?, at("Y")?);
         let end = to_page(u, v);
@@ -142,7 +153,7 @@ fn read(sheet: &Sheet, outer: &Affine, straight_is_a_leg: bool) -> Option<Vec<Se
 /// whatever way its rows spell it (the rebuild of line jumps writes a connector's rows in the engine's form, and one it takes a hop away from has no
 /// hop left, but not the rows the file made). Every row's end is a point (the chord of a hop, an `ArcTo`, a `PolylineTo` or the `MoveTo` of a gap, ends on the
 /// leg it hops), and a point that lies on the leg between its two neighbours is dropped, which takes a hop's two chord ends out, and the points a file may hold
-/// on a leg. A curve of one straight leg is that leg. `None` for a route of any other row (a curve that bends), of a deleted row, or of fewer than two rows; **a route whose rows are all one point has that one corner** (a connector whose ends are one point: the fuzz target's first find on the fix), and equals another such. Each row is one step of `steps`.
+/// on a leg. A curve of one straight leg is that leg. `None` for a route of any other row (a curve that bends), or of fewer than two rows; **a route whose rows are all one point has that one corner** (a connector whose ends are one point), and equals another such. Each row is one step of `steps`.
 pub(crate) fn corners(sheet: &Sheet, outer: &Affine, steps: &mut u64) -> Option<Vec<(f64, f64)>> {
     corners_kept(sheet, outer, steps).map(|(corners, _)| corners)
 }
@@ -152,7 +163,7 @@ pub(crate) fn corners(sheet: &Sheet, outer: &Affine, steps: &mut u64) -> Option<
 /// those kinds is a corner (a rounded corner, a route of two pieces), or the route has no corners. The rows looked at are counted in `steps`.
 pub(crate) fn without_hops(sheet: &Sheet, outer: &Affine, steps: &mut u64) -> Option<Vec<Seg>> {
     let (corners, kept) = corners_kept(sheet, outer, steps)?;
-    let section = sheet.sections.iter().find(|s| s.name.as_str() == "Geometry" && s.ix == Some(0))?;
+    let section = line_frame::drawn_section(sheet)?;
     let hop_kept = section
         .rows
         .iter()
@@ -172,6 +183,7 @@ pub(crate) fn without_hops(sheet: &Sheet, outer: &Affine, steps: &mut u64) -> Op
 /// The control points a quadratic `NURBSTo` row lists in its `E` cell as the engine writes a curved connector's route (`NURBS(k,2,1,1,x,y,k,1,...)`: the control points
 /// between the pen and the row's end, each with its knot and a weight of 1, and the last knot first), or `None` for a row that is not that form: a knot out of the clamped
 /// uniform list (`0, 0, 0, 1, 2, ..., n-2, n-2, n-2` for `n` control points counting the pen and the end), a weight other than 1, or another degree.
+#[expect(clippy::cast_precision_loss, reason = "the control count is held to MOST_CONTROLS (4096), exact in f64")]
 fn quadratic_controls(row: &diacraft_doc::Row) -> Option<Vec<(f64, f64)>> {
     let cell = row.cells.get("E")?;
     let text = cell.formula.text().or_else(|| cell.value.as_ref().map(diacraft_doc::Value::text))?;
@@ -202,18 +214,12 @@ fn quadratic_controls(row: &diacraft_doc::Row) -> Option<Vec<(f64, f64)>> {
 /// control polygon, and each piece raised to a cubic is the same curve; a cubic spline is the pieces the renderer cuts it into. `None` for a route of any other row, or of no
 /// curve. The result is not the rows the reader makes of a path, so the caller carries the model's own rows. Each control point of a cubic is a step of `steps`.
 pub(crate) fn curve(sheet: &Sheet, outer: &Affine, steps: &mut u64) -> Option<Vec<Seg>> {
-    let (bx, by, ex, ey) = (number(sheet, "BeginX")?, number(sheet, "BeginY")?, number(sheet, "EndX")?, number(sheet, "EndY")?);
-    let angle = (ey - by).atan2(ex - bx);
-    let (s, c) = if angle.is_finite() { angle.sin_cos() } else { (0.0, 1.0) };
-    let frame = own::compose(outer, &Affine { a: c, b: s, c: -s, d: c, e: bx, f: by });
-    let section = sheet.sections.iter().find(|s| s.name.as_str() == "Geometry" && s.ix == Some(0))?;
+    let frame = LineFrame::of(sheet, outer)?.map();
+    let section = line_frame::drawn_section(sheet)?;
     let mut out: Vec<Seg> = Vec::new();
     out.try_reserve(section.rows.len()).ok()?;
     let mut pen: Option<(f64, f64)> = None;
     for (i, row) in section.rows.iter().enumerate() {
-        if row.del {
-            return None;
-        }
         let at = |name: &str| row.cells.get(name).and_then(|cell| cell.value.as_ref()?.number());
         let end = (at("X")?, at("Y")?);
         let on_page = frame.apply(end.0, end.1);
@@ -258,10 +264,8 @@ fn raised(polygon: &[(f64, f64)], out: &mut Vec<Seg>) -> Option<()> {
 
 /// [`corners`], and for each corner the row (by its place in the section) whose end it is, rising.
 fn corners_kept(sheet: &Sheet, outer: &Affine, steps: &mut u64) -> Option<Kept> {
-    let (bx, by, ex, ey) = (number(sheet, "BeginX")?, number(sheet, "BeginY")?, number(sheet, "EndX")?, number(sheet, "EndY")?);
-    let angle = (ey - by).atan2(ex - bx);
-    let (s, c) = if angle.is_finite() { angle.sin_cos() } else { (0.0, 1.0) };
-    let section = sheet.sections.iter().find(|s| s.name.as_str() == "Geometry" && s.ix == Some(0))?;
+    let frame = LineFrame::of(sheet, outer)?;
+    let section = line_frame::drawn_section(sheet)?;
     // The rows are counted before they are looked at: the work is theirs.
     *steps = steps.saturating_add(section.rows.len() as u64);
     let mut out: Vec<(f64, f64)> = Vec::new();
@@ -270,9 +274,6 @@ fn corners_kept(sheet: &Sheet, outer: &Affine, steps: &mut u64) -> Option<Kept> 
     rows.try_reserve(section.rows.len()).ok()?;
     let mut pen = (0.0, 0.0);
     for (i, row) in section.rows.iter().enumerate() {
-        if row.del {
-            return None;
-        }
         let at = |name: &str| row.cells.get(name).and_then(|cell| cell.value.as_ref()?.number());
         let (u, v) = (at("X")?, at("Y")?);
         match (row.row_type.as_deref(), i) {
@@ -281,7 +282,7 @@ fn corners_kept(sheet: &Sheet, outer: &Affine, steps: &mut u64) -> Option<Kept> 
             _ => return None,
         }
         pen = (u, v);
-        let end = outer.apply(bx + u * c - v * s, by + u * s + v * c);
+        let end = frame.on_page(u, v);
         if !(end.0.is_finite() && end.1.is_finite()) {
             return None;
         }
@@ -387,6 +388,9 @@ fn push_number(out: &mut String, value: f64, places: usize) -> Option<()> {
 /// * **What moves** is each `y` an absolute command gives (`M`, `L`, `C`, `S`, `Q`, `T`, `A` and `V`), and the `y` of the path's first move whatever its case (the first `m`
 ///   is absolute). A relative command moves with the pen and an `H` has no `y`, so LibreOffice's own form, an absolute `M` and relative steps, has its one start moved.
 /// * **A path that begins with no move** (the reader reads one: it starts at the origin) has `M 0 <by>` put in front of it, and its absolute `y` move with it, so it moves
+///   exactly. None is put in where nothing moves.
+/// * **Every other byte is copied as it is written**: the commands, the separators, the numbers that do not move, the other coordinates. A number that moves is written to
+///   [`LEAST_PLACES`] places after the point, or to the places it had when it had more, up to [`MOST_PLACES`] (a shift that cut `100.00003` to `100` would turn an
 ///   arc from a point to itself into one between two points a hair apart), and set apart from the numbers beside it when they ran together (`1-2`). Nothing is rewritten for a
 ///   shift of nothing.
 /// * **`None`** when the writer cannot place the path, and the caller keeps it as it is: data that breaks SVG's syntax (by the reader's own tokenizer and grammar, so exactly
@@ -470,12 +474,20 @@ fn shifted_within(path: &str, by: f64, most_steps: usize) -> Option<String> {
 
 /// A point of the route in whole hundredths of a millimetre from the page's top left: `None` for one that is not a number or is past what a
 /// path can hold.
+#[expect(clippy::cast_possible_truncation, reason = "the coordinate is checked finite and within MOST_PATH_NUMBER (1e12), inside i64")]
 pub(crate) fn hundredths(p: (f64, f64), height: f64) -> Option<(i64, i64)> {
     let (x, y) = (p.0 * HUNDREDTHS_PER_INCH, (height - p.1) * HUNDREDTHS_PER_INCH);
     if !(x.is_finite() && y.is_finite()) || x.abs() > MOST_PATH_NUMBER || y.abs() > MOST_PATH_NUMBER {
         return None;
     }
     Some((x.round() as i64, y.round() as i64))
+}
+
+/// Whether a router makes the route of the connector of this sheet: not a figure of a fixed geometry nor a drawn line, which DiaCraft writes as a connector of the type `line` for
+/// their figure, and whose path another program redraws as the straight line between the glue points.
+pub(crate) fn is_routed(sheet: &Sheet) -> bool {
+    let unrouted = sheet.cell("ShapeRouteStyle").is_none() && sheet.cell("ConLineRouteExt").is_none();
+    !unrouted && !is_fixed_figure(sheet) && !is_drawn_line_outline(sheet)
 }
 
 /// `svg:d` and `svg:viewBox` for a route on a page `height` inches high, or `None` for a route with a point that cannot be written.
@@ -529,3 +541,5 @@ pub(crate) fn text(route: &[Seg], height: f64) -> Option<(String, String)> {
 }
 
 #[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/odg/src/write/splice/shapes/route/tests.rs"]
+mod tests;

@@ -1,14 +1,21 @@
 //! The index of the built-in catalogue: it answers what a walk answers, a catalogue past its cap is walked, and what it holds is bounded.
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use super::{Catalogue, MAX_INDEXED_MASTERS, is_simple, simple};
 use crate::stencil::family::{Alias, Family};
 use crate::stencil::synthetic;
-use crate::stencil::{MasterSpec, line_ends, stencils, work};
+use crate::stencil::{MasterSpec, StencilSpec, line_ends, stencils, work};
+
+impl Catalogue {
+    /// A catalogue of these stencils that knows nothing but what they hold: no family.
+    fn new(stencils: &'static [StencilSpec]) -> Catalogue {
         Catalogue::capped(stencils, MAX_INDEXED_MASTERS)
     }
 
     /// [`Catalogue::new`] whose index holds at most `cap` masters.
+    fn capped(stencils: &'static [StencilSpec], cap: usize) -> Catalogue {
+        Catalogue::of(stencils, &[], cap)
+    }
+}
 
 /// The spellings a person or a program may give an id or a name by.
 fn spellings(text: &str) -> Vec<String> {

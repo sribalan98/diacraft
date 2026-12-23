@@ -5,13 +5,14 @@ use diacraft_engine::{Session, proof::English};
 use egui::Context;
 
 use crate::app::DiacraftApp;
-use crate::asset_host::{Asset, AssetHost, EnglishDictionaries, Fetch};
+use crate::host::asset_host::{Asset, AssetHost, EnglishDictionaries, Fetch};
 
 /// A host of a build made without the language data.
 struct NoData;
 
 /// A host that fetches the Englishes.
 struct Fetching;
+
 impl AssetHost for NoData {
     fn want(&self, _ctx: &Context, _asset: Asset) {
         panic!("nothing is to be fetched");
@@ -25,7 +26,6 @@ impl AssetHost for NoData {
         EnglishDictionaries::Unavailable
     }
 }
-
 
 impl AssetHost for Fetching {
     fn want(&self, _ctx: &Context, _asset: Asset) {}

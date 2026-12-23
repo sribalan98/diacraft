@@ -6,8 +6,8 @@ use std::sync::Arc;
 
 use diacraft_doc::{Document, RawNode, RowKey, SectionKey, Shape, TextGroup, TextPart, stamp_text_group, stamp_text_row};
 
-use crate::drawing::Drawing;
-use crate::write_core::{open, part, real, shape_mut};
+use crate::support::drawing::Drawing;
+use crate::write::plan::write_core::{open, part, real, shape_mut};
 
 const STYLES: &str = concat!(
     r##"<style:style style:name="P1" style:family="paragraph"><style:paragraph-properties fo:text-align="start" style:line-spacing="0.2cm" fo:margin-left="1cm"/></style:style>"##,

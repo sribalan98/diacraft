@@ -1,5 +1,50 @@
 //! The vectors that need an evaluator (literals, ranks, units, conversions, errors), as data.
 
+use diacraft_units::Unit::Inch;
+
+use crate::{E, check_table, eval, mismatch};
+
+const TABLE: &str = include_str!("language.tsv");
+
+fn leak(s: &str) -> &'static str {
+    Box::leak(s.to_owned().into_boxed_str())
+}
+
+fn colour(text: &str) -> E {
+    let n = u32::from_str_radix(text.trim_start_matches('#'), 16).unwrap();
+    E::Col(u8::try_from(n >> 16).unwrap(), u8::try_from((n >> 8) & 0xff).unwrap(), u8::try_from(n & 0xff).unwrap())
+}
+
+fn vectors(case: &str, count: usize) -> Vec<(&'static str, &'static str, E)> {
+    let rows: Vec<_> = diacraft_testkit_base::tsv::rows(TABLE).into_iter().filter(|r| r.get("case") == case).collect();
+    assert_eq!(rows.len(), count, "{case}");
+    rows.into_iter()
+        .map(|r| {
+            let formula = leak(r.get("formula"));
+            let expected = match r.get("result") {
+                "n" => E::N(r.f64("number")),
+                "u" => E::U(r.f64("number"), diacraft_units::parse_unit(r.get("unit")).unwrap()),
+                "d" => E::D(r.f64("number"), diacraft_units::parse_unit(r.get("unit")).unwrap(), i8::try_from(r.i64("dim")).unwrap()),
+                "b" => E::B(r.bool("text")),
+                "t" => E::T(leak(r.get("text"))),
+                "col" => colour(r.get("text")),
+                "cy" => E::Cy(r.f64("number"), leak(r.get("text"))),
+                "err" => E::Err(diacraft_calc::CellError::from_text(r.get("text")).unwrap()),
+                other => panic!("language.tsv: unknown result {other:?}"),
+            };
+            (leak(r.id()), formula, expected)
+        })
+        .collect()
+}
+
+#[test]
+fn ranks_and_associativity() {
+    check_table(&vectors("ranks_and_associativity", 18));
+}
+
+#[test]
+fn literals() {
+    check_table(&vectors("literals", 37));
     let v = eval("3 FT^2");
     let encoded = diacraft_calc::encode(&v).unwrap();
     assert_eq!(encoded.u.as_deref(), Some("MULTIDIM"), "U MULTIDIM");
@@ -8,6 +53,7 @@
 
 #[test]
 fn errors() {
+    check_table(&vectors("errors", 6));
 }
 
 #[test]

@@ -9,12 +9,13 @@ use std::sync::Arc;
 use crate::bytes::{Bytes, decode_utf16};
 use crate::canvas::Canvas;
 use crate::clip::{ClipError, Mode};
-use crate::dib::{self, Blend, DST_NOP, PATCOPY, Refusal, SRCCOPY};
-use crate::gdi::{Brush, FontObj, Gdi, Obj, Pen, PenStyle, Surface, TextOut, colorref};
+use crate::dib::{self, Blend, Refusal};
+use crate::gdi::{Brush, Dc, FontObj, Gdi, Obj, Pen, PenStyle, Surface, TextOut, colorref};
 use crate::geom::{ArcKind, P};
-use crate::limits::{MAX_CLIP_POINTS, MAX_TEXT_CHARS};
+use crate::limits::MAX_CLIP_POINTS;
 use crate::model::{BitmapItem, Cap, Detail, Drawn, Image, Join};
 use crate::plus::{Plus, PlusOutcome};
+use crate::raster;
 use crate::xf::Xf;
 use crate::{Error, Frame};
 
@@ -22,12 +23,12 @@ pub(crate) const EMF_SIGNATURE: [u8; 4] = [0x20, 0x45, 0x4D, 0x46];
 /// "EMF+", the identifier of a comment that carries EMF+ records.
 pub(crate) const EMF_PLUS_ID: u32 = 0x2B46_4D45;
 
+// ---- text ----
+
 const ETO_GLYPH_INDEX: u32 = 0x10;
 const ETO_NO_RECT: u32 = 0x100;
 const ETO_PDY: u32 = 0x2000;
 
-fn text_record(g: &mut Gdi, cv: &mut Canvas, h: &Header, typ: u32, r: Bytes) -> bool {
-    let _ = h;
 /// The header's fields this crate uses.
 #[derive(Clone, Debug)]
 pub(crate) struct Header {
@@ -63,13 +64,28 @@ pub(crate) struct Setup {
     pub origin: P,
 }
 
+/// Which origin a bitmap record's source rectangle counts from.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SourceFamily {
+    /// A device context's picture: `ySrc` counts rows down from the picture's top whatever the DIB's row order.
+    Device,
+    /// The DIB itself: `ySrc` counts from its origin, the lower-left corner when it is bottom-up.
+    Dib,
+}
+
+/// How a bitmap record draws its source: its blend, and which origin its source rectangle counts from.
+#[derive(Clone, Copy)]
+struct BitmapDraw {
+    blend: Blend,
+    family: SourceFamily,
+}
+
 /// Whether the bytes start like an EMF: a type-1 record with the signature at byte 40.
 pub(crate) fn is_emf(b: &[u8]) -> bool {
     Bytes(b).u32(0) == Some(1) && b.get(40..44) == Some(&EMF_SIGNATURE[..])
 }
 
-/// Reads the header. The header's length is not its `Size`: it is 88 bytes unless the size, the description and a pixel format block
-/// say more, and the fields past it are not header fields. Everything this crate uses lies in the first 88.
+/// Reads the header. Everything this crate uses lies in the first 88 bytes, and the fields past them are not read.
 pub(crate) fn read_header(b: Bytes) -> Result<Header, Error> {
     let bad = |why: &'static str| Error::Undecodable(why);
     if !is_emf(b.0) || b.len() < 88 {
@@ -81,18 +97,8 @@ pub(crate) fn read_header(b: Bytes) -> Result<Header, Error> {
     let frame = b.rect_i32(24).ok_or(bad("an EMF whose header is cut short"))?;
     let device = b.point_i32(72).ok_or(bad("an EMF whose header is cut short"))?;
     let millimeters = b.point_i32(80).ok_or(bad("an EMF whose header is cut short"))?;
-    // The header ends at the size if that is at least 88, at the description if that follows 88 and ends within the size, and at the
-    // pixel format block if that follows 100 and starts before the current end. Only where it ends matters for which fields exist, and
-    // none of the fields past 88 is read, so this decides the first record's place and nothing else.
-    let mut end = if size >= 88 { size } else { 88 };
-    if let (Some(n_desc), Some(off_desc)) = (b.count(60), b.count(64))
-        && off_desc >= 88
-        && n_desc.checked_mul(2).and_then(|n| off_desc.checked_add(n)).is_some_and(|e| e <= end)
-    {
-        end = off_desc;
-    }
-    // The first record is where the header record's own size says (the description sits inside that record).
-    let next = if size >= 88 { size } else { end };
+    // The first record is where the header record's own size says, or at 88 where that size is too small.
+    let next = size.max(88);
     Ok(Header { bounds, frame, device, millimeters, handles, next })
 }
 
@@ -171,9 +177,14 @@ fn walk(b: Bytes, h: &Header, cv: &mut Canvas, s: &mut Setup, mode: Mode2, mut p
     let mut pos = h.next;
     let mut cut_short = false;
     let mut in_getdc = false;
-    let mut plus_header_seen = false;
+    // An EMF+ file has its header where it belongs: the replay of its EMF half has nothing to say about it.
+    let mut plus_header_seen = plus_start(b, h.next).is_some();
     loop {
-        if pos >= b.len() || !cv.budget.alive() {
+        if pos > b.len() {
+            cut_short = true;
+            break;
+        }
+        if pos == b.len() || !cv.budget.alive() {
             break;
         }
         let (Some(typ), Some(size)) = (b.u32(pos), b.count(pos + 4)) else {
@@ -207,7 +218,7 @@ fn walk(b: Bytes, h: &Header, cv: &mut Canvas, s: &mut Setup, mode: Mode2, mut p
             continue;
         }
         if mode == Mode2::Plain || in_getdc {
-            gdi_record(&mut s.gdi, cv, h, typ, rec);
+            gdi_record(&mut s.gdi, cv, typ, rec);
         }
     }
     Walked { cut_short }
@@ -225,13 +236,13 @@ fn comment_plus(rec: Bytes) -> Option<Bytes> {
 // ---- the records of GDI ----
 
 /// Plays one EMF record on the GDI state. A record type outside is skipped and reported.
-pub(crate) fn gdi_record(g: &mut Gdi, cv: &mut Canvas, h: &Header, typ: u32, r: Bytes) {
+pub(crate) fn gdi_record(g: &mut Gdi, cv: &mut Canvas, typ: u32, r: Bytes) {
     let known = state_record(g, cv, typ, r)
         || object_record(g, typ, r)
         || shape_record(g, cv, typ, r)
         || poly_record(g, cv, typ, r)
         || path_record(g, cv, typ, r);
-    if known || clip_record(g, cv, typ, r) || text_record(g, cv, h, typ, r) || bitmap_record(g, cv, typ, r) {
+    if known || clip_record(g, cv, typ, r) || text_record(g, cv, typ, r) || bitmap_record(g, cv, typ, r) {
         return;
     }
     // Records that change nothing this crate draws, and the first and last.
@@ -242,69 +253,41 @@ pub(crate) fn gdi_record(g: &mut Gdi, cv: &mut Canvas, h: &Header, typ: u32, r: 
 }
 
 fn state_record(g: &mut Gdi, cv: &mut Canvas, typ: u32, r: Bytes) -> bool {
+    mapping_record(g, typ, r) || mode_record(g, typ, r) || transform_record(g, cv, typ, r)
+}
+
+fn mapping_record(g: &mut Gdi, typ: u32, r: Bytes) -> bool {
+    let set: fn(&mut Gdi, P) = match typ {
+        9 => Gdi::set_window_ext,
+        10 => Gdi::set_window_org,
+        11 => Gdi::set_viewport_ext,
+        12 => Gdi::set_viewport_org,
+        _ => return false,
+    };
+    if let Some(p) = r.point_i32(8) {
+        set(g, p);
+    }
+    true
+}
+
+fn mode_record(g: &mut Gdi, typ: u32, r: Bytes) -> bool {
     let word = |at: usize| r.u32(at);
     match typ {
-        9 => {
-            if let Some(p) = r.point_i32(8) {
-                g.set_window_ext(p)
-            }
-        }
-        10 => {
-            if let Some(p) = r.point_i32(8) {
-                g.set_window_org(p)
-            }
-        }
-        11 => {
-            if let Some(p) = r.point_i32(8) {
-                g.set_viewport_ext(p)
-            }
-        }
-        12 => {
-            if let Some(p) = r.point_i32(8) {
-                g.set_viewport_org(p)
-            }
-        }
-        17 => {
-            if let Some(m) = word(8) {
-                g.set_map_mode(m)
-            }
-        }
-        18 => {
-            // Only 1 and 2 are modes.
-            if let Some(m) = word(8).filter(|m| matches!(m, 1 | 2)) {
-                g.dc.bk_mode = m
-            }
-        }
-        19 => {
-            if let Some(m) = word(8).filter(|m| matches!(m, 1 | 2)) {
-                g.dc.poly_fill = m
-            }
-        }
-        20 => {
-            if let Some(m) = word(8) {
-                g.dc.rop2 = m
-            }
-        }
-        22 => {
-            if let Some(a) = word(8) {
-                g.dc.text_align = a
-            }
-        }
-        24 => {
-            if let Some(c) = word(8) {
-                g.dc.text_color = colorref(c)
-            }
-        }
-        25 => {
-            if let Some(c) = word(8) {
-                g.dc.bk_color = colorref(c)
-            }
-        }
-        58 => {
-            if let Some(m) = word(8).map(f64::from).filter(|m| *m >= 1.0) {
-                g.dc.miter = m
-            }
-        }
+        17 => g.set_map_mode(word(8).unwrap_or(0)),
+        18 => g.dc.bk_mode = word(8).filter(|m| matches!(m, 1 | 2)).unwrap_or(g.dc.bk_mode),
+        19 => g.dc.poly_fill = word(8).filter(|m| matches!(m, 1 | 2)).unwrap_or(g.dc.poly_fill),
+        20 => {} // the drawing mode (`EMR_SETROP2`): nothing drawn takes it
+        22 => g.dc.text_align = word(8).unwrap_or(g.dc.text_align),
+        24 => g.dc.text_color = word(8).map(colorref).unwrap_or(g.dc.text_color),
+        25 => g.dc.bk_color = word(8).map(colorref).unwrap_or(g.dc.bk_color),
+        58 => g.dc.miter = word(8).and_then(Dc::miter_limit).unwrap_or(g.dc.miter),
+        _ => return false,
+    }
+    true
+}
+
+fn transform_record(g: &mut Gdi, cv: &mut Canvas, typ: u32, r: Bytes) -> bool {
+    match typ {
         33 => g.save(cv),
         34 => {
             if let Some(n) = r.i32(8) {
@@ -316,11 +299,12 @@ fn state_record(g: &mut Gdi, cv: &mut Canvas, typ: u32, r: Bytes) -> bool {
                 g.modify_world(Xf::from_array(m), 4)
             }
         }
-        36 => {
-            if let (Some(m), Some(mode)) = (r.xform(8), word(32)) {
-                g.modify_world(Xf::from_array(m), mode)
-            }
-        }
+        36 => match (r.u32(32), r.xform(8)) {
+            // Mode 1 resets and takes no matrix: what the record holds in its place does not matter.
+            (Some(1), _) => g.modify_world(Xf::IDENTITY, 1),
+            (Some(mode), Some(m)) => g.modify_world(Xf::from_array(m), mode),
+            _ => {}
+        },
         _ => return false,
     }
     true
@@ -469,7 +453,7 @@ fn shape_record(g: &mut Gdi, cv: &mut Canvas, typ: u32, r: Bytes) -> bool {
         }
         27 => {
             if let Some(p) = r.point_i32(8) {
-                g.move_to(p)
+                g.move_to(cv, p)
             }
         }
         54 => {
@@ -489,13 +473,11 @@ fn shape_record(g: &mut Gdi, cv: &mut Canvas, typ: u32, r: Bytes) -> bool {
 
 /// `EMR_SETPIXELV`: a pixel, drawn as a 1 by 1 device square in the colour.
 fn set_pixel(g: &mut Gdi, cv: &mut Canvas, p: P, color: [u8; 4]) {
-    use crate::gdi::BLACK;
     let saved = (g.dc.brush.clone(), g.dc.pen.clone());
     g.dc.brush = Rc::new(Brush::Solid(color));
     g.dc.pen = crate::gdi::null_pen();
     g.rectangle(cv, [p[0], p[1], p[0] + 1.0, p[1] + 1.0]);
     (g.dc.brush, g.dc.pen) = saved;
-    let _ = BLACK;
 }
 
 /// The points of a poly record: `n` pairs of 32-bit or 16-bit integers at `at`. The count is checked against the record's bytes before
@@ -658,9 +640,7 @@ fn refused(cv: &mut Canvas, done: Result<(), ClipError>, what: &str) {
     }
 }
 
-// ---- text ----
-
-const ETO_OPAQUE: u32 = 0x2;
+fn text_record(g: &mut Gdi, cv: &mut Canvas, typ: u32, r: Bytes) -> bool {
     match typ {
         84 => ext_text_out(g, cv, r),
         83 | 96 | 97 | 108 | 56 | 92 | 41 | 55 | 120 => {
@@ -678,7 +658,7 @@ fn ext_text_out(g: &mut Gdi, cv: &mut Canvas, r: Bytes) {
         return;
     };
     let (rect, dx_off) = if opts & ETO_NO_RECT != 0 { (None, r.count(56)) } else { (r.rect_i32(56), r.count(72)) };
-    if n == 0 || n > MAX_TEXT_CHARS {
+    if !cv.budget.text_chars(n) {
         return;
     }
     if opts & ETO_GLYPH_INDEX != 0 {
@@ -700,7 +680,6 @@ fn ext_text_out(g: &mut Gdi, cv: &mut Canvas, r: Bytes) {
     if let Some(w) = width {
         g.advance_position(w);
     }
-    let _ = ETO_OPAQUE;
 }
 
 /// The advance of each character: a surrogate pair is two code units with two advances, and one character with their sum.
@@ -742,7 +721,7 @@ fn stretch_dibits(g: &mut Gdi, cv: &mut Canvas, r: Bytes) {
     else {
         return;
     };
-    blit(g, cv, r, [dx, dy, dw, dh], [sx, sy, sw, sh], (48, 56), Blend::Rop(rop));
+    blit(g, cv, r, [dx, dy, dw, dh], [sx, sy, sw, sh], (48, 56), BitmapDraw { blend: Blend::Rop(rop), family: SourceFamily::Dib });
 }
 
 /// `EMR_BITBLT` and `EMR_STRETCHBLT`: destination at 24, the raster operation at 40, source at 44, header and bits at 84 and 92;
@@ -755,25 +734,11 @@ fn bit_blt(g: &mut Gdi, cv: &mut Canvas, r: Bytes, stretch: bool) {
     };
     let has_bitmap = r.count(88).is_some_and(|n| n > 0);
     if !has_bitmap {
-        pattern_fill(g, cv, [dx, dy, dx + dw, dy + dh], rop);
+        raster::fill_by_rop(g, cv, [dx, dy, dx + dw, dy + dh], rop);
         return;
     }
     let (sw, sh) = if stretch { (r.f64_i32(100).unwrap_or(dw), r.f64_i32(104).unwrap_or(dh)) } else { (dw, dh) };
-    blit(g, cv, r, [dx, dy, dw, dh], [sx, sy, sw, sh], (84, 92), Blend::Rop(rop));
-}
-
-/// A bit block transfer with no bitmap: `PATCOPY` paints the brush, the destination-only operations leave it.
-fn pattern_fill(g: &mut Gdi, cv: &mut Canvas, rect: [f64; 4], rop: u32) {
-    if rop == DST_NOP {
-        return;
-    }
-    if rop != PATCOPY {
-        cv.note(Detail::RecordSkipped, || format!("a bit block transfer by raster operation {rop:#010x}"));
-        return;
-    }
-    let pen = std::mem::replace(&mut g.dc.pen, crate::gdi::null_pen());
-    g.rectangle(cv, rect);
-    g.dc.pen = pen;
+    blit(g, cv, r, [dx, dy, dw, dh], [sx, sy, sw, sh], (84, 92), BitmapDraw { blend: Blend::Rop(rop), family: SourceFamily::Device });
 }
 
 /// `EMR_ALPHABLEND`: like `STRETCHBLT`, with a blend function at 40: the constant alpha at byte 2, the alpha format at byte 3.
@@ -792,12 +757,14 @@ fn alpha_blend(g: &mut Gdi, cv: &mut Canvas, r: Bytes) {
     ) else {
         return;
     };
-    blit(g, cv, r, [dx, dy, dw, dh], [sx, sy, sw, sh], (84, 92), Blend::Alpha { constant, per_pixel: format & 1 != 0 });
+    let draw = BitmapDraw { blend: Blend::Alpha { constant, per_pixel: format & 1 != 0 }, family: SourceFamily::Device };
+    blit(g, cv, r, [dx, dy, dw, dh], [sx, sy, sw, sh], (84, 92), draw);
 }
 
 /// Decodes the bitmap whose header and bits the record names at `at` (the offset and size pairs), and draws the source rectangle into
 /// the destination, both `[x, y, width, height]`; a source with no size is the whole bitmap.
-fn blit(g: &mut Gdi, cv: &mut Canvas, r: Bytes, dst: [f64; 4], src: [f64; 4], at: (usize, usize), blend: Blend) {
+fn blit(g: &Gdi, cv: &mut Canvas, r: Bytes, dst: [f64; 4], src: [f64; 4], at: (usize, usize), draw: BitmapDraw) {
+    let (blend, family) = (draw.blend, draw.family);
     let (Some(bo), Some(bl), Some(po), Some(pl)) = (r.count(at.0), r.count(at.0 + 4), r.count(at.1), r.count(at.1 + 4)) else { return };
     if pl == 0 {
         return;
@@ -821,12 +788,15 @@ fn blit(g: &mut Gdi, cv: &mut Canvas, r: Bytes, dst: [f64; 4], src: [f64; 4], at
         cv.note(Detail::RecordSkipped, || "a bitmap by a raster operation this crate does not draw".to_owned());
         return;
     }
-    // The source rectangle counts rows from the bottom of a bottom-up bitmap; the list counts from the top. A size of 0 is all of it.
+    // A device-source record names its source in the source's own units, which its XformSrc takes to pixels.
+    let src = if family == SourceFamily::Device { raster::source_through(cv, r, 52, src) } else { src };
+    // A DIB-source record counts ySrc from a bottom-up DIB's lower-left corner, so its rows sit mirrored from the list's top. A
+    // device-source record counts ySrc from the picture's top whatever the row order. A size of 0 is all of it.
     let (iw, ih) = (f64::from(img.width), f64::from(img.height));
     let whole = !(src[2] != 0.0 && src[3] != 0.0);
     let (sx, sw) = if whole { (0.0, iw) } else { (src[0], src[2]) };
     let (sy, sh) = if whole { (0.0, ih) } else { (src[1], src[3]) };
-    let top = if img.bottom_up && !whole { ih - sy - sh.abs() } else { sy };
+    let top = if img.bottom_up && !whole && family == SourceFamily::Dib { ih - sy - sh.abs() } else { sy };
     let (mut x0, mut x1) = (sx, sx + sw);
     let (mut y0, mut y1) = (top, top + sh.abs());
     if sw < 0.0 {
@@ -848,7 +818,6 @@ fn blit(g: &mut Gdi, cv: &mut Canvas, r: Bytes, dst: [f64; 4], src: [f64; 4], at
     let mirrored = (x1 < x0, y1 < y0);
     let item = mirror(item, mirrored);
     cv.emit(&g.dc.effective.clone(), Drawn::Bitmap(Box::new(item)), 0);
-    let _ = SRCCOPY;
 }
 
 /// A bitmap drawn from a source rectangle given backwards is drawn mirrored: its corners are swapped.
@@ -865,10 +834,13 @@ fn mirror(mut b: BitmapItem, (flip_x, flip_y): (bool, bool)) -> BitmapItem {
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../unit-tests/crates/metafile/src/emf/tests.rs"]
+mod tests;
 
 #[cfg(kani)]
+#[path = "../../../kani-tests/crates/metafile/src/emf/kani_k3.rs"]
 mod kani_k3;
+
 #[cfg(kani)]
+#[path = "../../../kani-tests/crates/metafile/src/emf/kani_k4.rs"]
 mod kani_k4;

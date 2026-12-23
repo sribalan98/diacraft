@@ -1,3 +1,4 @@
+use diacraft_doc::{Cell, Row, Section, Text, TextPart, Value};
 use diacraft_testkit::build::{DocBuilder, PageBuilder};
 
 use super::*;
@@ -111,4 +112,23 @@ fn a_member_is_found_in_its_group_and_a_shape_of_another_master_is_not() {
     follow_edit(&before, &mut doc);
     assert_eq!(shown(&doc, &[0, 0, 0]), "2");
     assert_eq!(shown(&doc, &[1]), "1");
+}
+
+/// A shape with 1,000 `fld`s of one row, each showing `a`, whose row holds the text `value` and shows it as it is.
+fn named_a_thousand_times(value: &str) -> Shape {
+    let mut shape = with_field(1, "2*1", value, "a");
+    let section = Arc::make_mut(&mut shape.sheet).section_mut(&SectionKey::new("Field", None)).unwrap();
+    Arc::make_mut(section.rows.iter_mut().next().unwrap()).cells.insert("Format".into(), Cell::constant(Value::from_text("@")));
+    Arc::make_mut(shape.text.as_mut().unwrap()).parts = vec![TextPart::Fld { ix: 0, text: Arc::from("a") }; 1_000];
+    shape
+}
+
+/// A field named so often that its new text fits one text once and not as often as it is named keeps the text it shows, as a refresh leaves it: no edit after finds its shape behind again.
+#[test]
+fn a_field_too_long_for_all_its_places_is_not_found_behind_at_each_edit() {
+    // One text takes 2,000 bytes and not 1,000 times 2,000 bytes. It takes 1,000 times 1,000 bytes.
+    let holds = |value: &str| page_of(vec![named_a_thousand_times(value)]);
+    let (before, first, second) = (holds("a"), holds(&"x".repeat(2_000)), holds(&"y".repeat(2_000)));
+    assert_eq!([paths(&before, &first).len(), paths(&first, &second).len()], [0, 0], "a refresh keeps these texts, so none is asked for");
+    assert_eq!(paths(&second, &holds(&"z".repeat(1_000))), [[0]], "all of these fit");
 }

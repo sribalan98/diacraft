@@ -1,15 +1,16 @@
 //! `shape.sketch` through `Session::execute`, as the control channel calls it, and what
 //! `shape.formatting` says of a sketch and of the sketch cells a shape holds (which the Format Painter copies). The six cells are those of `Additional Effect Properties`.
+#![deny(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::cast_precision_loss)]
 
 use std::sync::Arc;
 
 use diacraft_doc::{Cell, CellAddr, CellEdit, Document, Lookup, Owner, SheetRef, Value as CellValue, WriteOrigin, splitmix64};
 use diacraft_engine::{EngineError, Session};
-use diacraft_render::{Renderer, View};
+use diacraft_render::View;
 use serde_json::{Value, json};
 
-use crate::edit::{doc, drop_shape};
-use crate::protect::{lock, locked};
+use crate::draw::protect::protect::{lock, locked};
+use crate::draw::shapes::edit::{doc, drop_shape};
 use crate::{bad_params_msg, blank_session, check_session, run, snapshot};
 
 /// The six cells, in the order the tests list their values.
@@ -101,6 +102,7 @@ fn refused(s: &mut Session, params: Value) -> String {
 }
 
 /// 1 + (`splitmix64`(`x`) mod 65535), the seed makes of `x`.
+#[expect(clippy::cast_precision_loss, reason = "the seed is a whole number from 1 to 65,535, exact in f64")]
 fn seed_of(x: u64) -> f64 {
     (1 + splitmix64(x) % 65_535) as f64
 }
@@ -108,7 +110,7 @@ fn seed_of(x: u64) -> f64 {
 fn page_pixels(s: &Session, page: u32) -> Vec<u8> {
     let d = doc(s);
     let view = View::fit_page(d, page, 96.0).unwrap();
-    Renderer::new().render(d, page, &view).rgba_premul
+    crate::support::untimed::renderer().render(d, page, &view).rgba_premul
 }
 
 #[test]
@@ -148,7 +150,7 @@ fn hd_v2_off_leaves_the_other_five_and_on_again_draws_the_same_picture() {
 
 #[test]
 fn hd_v18_a_duplicate_keeps_the_seed_and_wobbles_differently_from_its_source() {
-    // The owner's ruling of 2026-12-09: the copy holds the seed it was copied with, and its ID is new, so its outline differs from its source's.
+    // The copy holds the seed it was copied with, and its ID is new, so its outline differs from its source's.
     let (mut s, id) = page_zero();
     run(&mut s, "shape.sketch", json!({"ids": [id], "on": true, "amount": 10, "line": 50, "fill": 50, "weight": 0}));
     let seed = six(&s, 0, id)[5];
@@ -159,8 +161,8 @@ fn hd_v18_a_duplicate_keeps_the_seed_and_wobbles_differently_from_its_source() {
     assert_eq!(six(&s, 0, new_id)[5], seed, "a copy keeps its seed");
     let d = doc(&s);
     let view = View::fit_page(d, 0, 96.0).unwrap();
-    let pic = Renderer::new().render(d, 0, &view);
-    assert_eq!(Renderer::new().render(d, 0, &view).rgba_premul, pic.rgba_premul, "one drawing drawn twice is the same picture");
+    let pic = crate::support::untimed::renderer().render(d, 0, &view);
+    assert_eq!(crate::support::untimed::renderer().render(d, 0, &view).rgba_premul, pic.rgba_premul, "one drawing drawn twice is the same picture");
     // The source lies between 2 and 4 inches across and the copy 3 inches (288 pixels) further on: a copy drawn as its source would match it
     // pixel for pixel.
     let width = pic.width as usize;
@@ -355,7 +357,7 @@ fn hd_v4_a_shape_locked_against_formatting_is_passed_over_and_named_and_a_call_o
     let (mut s, a) = rectangle();
     let b = drop_shape(&mut s, "rectangle", 6.0, 4.0);
     lock(&mut s, a, "LockFormat", "1");
-    let words = crate::protect::refused(&mut s, "shape.sketch", json!({"ids": [a], "on": true}));
+    let words = crate::draw::protect::protect::refused(&mut s, "shape.sketch", json!({"ids": [a], "on": true}));
     assert!(words.contains("is locked against formatting, so it was not formatted"), "{words}");
     let steps = undo_steps(&s);
     let answer = run(&mut s, "shape.sketch", json!({"ids": [a, b], "on": true}));

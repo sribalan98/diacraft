@@ -23,6 +23,7 @@ fn a_filled_mark_and_a_hollow_one_have_the_codes_of_the_table() {
     assert_eq!([Mark::DoubleBlock.code(true), Mark::DoubleBlock.code(false)], [39, 40]);
     assert_eq!([Mark::Diamond.code(true), Mark::Diamond.code(false)], [22, 22]);
     assert_eq!(Mark::None.code(true), 0);
+    assert!(Mark::Diamond.approximate(true) && !Mark::Diamond.approximate(false) && Mark::Dash.approximate(false) && !Mark::Block.approximate(true));
 }
 
 #[test]

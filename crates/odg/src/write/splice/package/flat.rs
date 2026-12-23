@@ -1,3 +1,31 @@
+//! Saving a flat drawing, `.fodg`: one XML document with no package, so a save has no entries to copy,
+//! no manifest and no thumbnail.
+//!
+//! An unedited save writes the bytes it was given, whatever they are. An edited save splices the document as the package writer splices
+//! `content.xml` and then `styles.xml` ([`edited()`], [`super::super::super::splice_part`]), and a last pass writes what is no shape's or style's
+//! ([`housekeeping`]). `office:version` is never written; a UTF-16 document is read, and an edit of it is refused in words.
+//!
+//! A pass scans the document once and copies it once, in the package writer's units ([`super::super::super::WriteWork`]): an edit of one shape of a
+//! document of `n` bytes scans it about three times (the passes and the check of the bytes made) and copies it twice. A document past the bytes a
+//! save may scan is refused as `write_limit`, with nothing written.
+
+mod edited;
+mod save;
+mod text;
+
+use std::borrow::Cow;
+
+use diacraft_container::xml::is_name;
+use diacraft_doc::{Document, RawElement, RawNode};
+
+use super::super::super::bookkeeping::meta::{self, FlatPlan};
+use super::super::super::markup::scan::PartKind;
+use super::super::super::{Saving, WriteError, WriteOptions, WriteWork, Written, new_index};
+use super::super::{escape_value, has_bad_char};
+use crate::index::{Fingerprint, ITEM_BYTES, OriginalPackage};
+use crate::limits::Limits;
+use crate::package::flat::{self as shape, Claim, Head};
+use crate::{Form, Variant};
 
 /// The most bytes of DiaCraft's extension a save writes: it is cells in attribute values, and the reader's cap on one attribute is 1 MiB.
 const MOST_EXTENSION_BYTES: usize = 16 * 1024 * 1024;
@@ -37,11 +65,30 @@ fn flat_fingerprint(bytes: &[u8]) -> Fingerprint {
 /// (elements, text, comments and instructions). Nothing is added: what a read of the text gives is `root` again. An element past
 /// [`MOST_EXTENSION_DEPTH`] levels deep, a name that is no name, a character XML does not allow, or text past [`MOST_EXTENSION_BYTES`] is refused in words.
 fn element_text(root: &RawElement, work: &mut WriteWork, limits: &Limits) -> Result<String, WriteError> {
+    let mut walk = text::Walk { out: String::new(), stack: vec![text::Step::Open(root)], depth: 0 };
+    while let Some(step) = walk.stack.pop() {
+        match step {
+            text::Step::Open(el) => text::open(&mut walk, el)?,
+            text::Step::Close(name) => text::close(&mut walk, name),
+            text::Step::Node(node) => text::node(&mut walk, node)?,
         }
         // Held to its bytes as it grows, and at the end: the last step is checked like the others.
+        if walk.out.len() > MOST_EXTENSION_BYTES {
             return Err(WriteError::Limit { what: "bytes of DiaCraft's extension", max: MOST_EXTENSION_BYTES as u64 });
         }
     }
+    let out = walk.out;
+    if has_bad_char(&out) {
+        return Err(WriteError::Unsupported(super::super::WORDS_XML_CHAR));
+    }
+    work.charge_copy(out.len(), limits)?;
+    Ok(out)
+}
+
+/// The document with the last pass made: `None` when nothing is to be written. One scan and one sweep write DiaCraft's generator in `office:meta`
+/// (made as the first child, holding only `meta:generator`, when the document has none, with the meta namespace declared on it when the root does not
+/// declare it), the media type on the root when a kind is asked for (the rule for a template), and DiaCraft's extension, the one child
+/// in DiaCraft's namespace, as the last child of the root, after `office:body`, or where the document already has it.
 fn housekeeping(bytes: &[u8], wants: &Housekeeping<'_>, limits: &Limits, work: &mut WriteWork) -> Result<Option<Vec<u8>>, WriteError> {
     if !wants.generator && wants.modified.is_none() && wants.media.is_none() && !wants.write_extension {
         return Ok(None);
@@ -134,15 +181,25 @@ fn copy_of(bytes: &[u8]) -> Result<Vec<u8>, WriteError> {
 }
 
 /// Saves `doc`, read from `original`, with `options`, as a flat document: the original is one, or a package, whose parts become the
+/// document's children and whose pictures go inline first ([`super::super::package::convert`]). See the module documentation.
+pub(in crate::write) fn write(
+    doc: &Document,
+    original: &OriginalPackage<'_>,
+    options: &WriteOptions,
+    work: &mut WriteWork,
+) -> Result<Written, WriteError> {
     if Form::of(original.bytes) == Form::Package {
         let limits = &options.limits;
         let mut opened = crate::package::open(original.bytes, limits, &mut work.package).map_err(WriteError::Original)?;
+        if original.index.fingerprint().is_some_and(|f| *f != super::super::super::fingerprint_of(&opened)) {
             return Err(WriteError::Mismatch(
                 "the index is the one a save made for other bytes than these: a save's index goes with the package that save gave",
             ));
         }
+        let (converted, notes) = super::super::package::convert::flatten(&mut opened, limits, work)?;
         drop(opened);
         // The document the parts were put together as: each prefix of the root's declarations once, which a flat document is.
+        super::super::unique::check_part(THE_DOCUMENT, &converted, limits, work)?;
         // The package's index is the flat document's: the elements are the same, in the same order. It goes with the bytes made.
         let index = original.index.clone().with_fingerprint(flat_fingerprint(&converted));
         let mut done = write_flat(doc, &OriginalPackage { bytes: &converted, index: &index }, options, work)?;
@@ -152,6 +209,7 @@ fn copy_of(bytes: &[u8]) -> Result<Vec<u8>, WriteError> {
     write_flat(doc, original, options, work)
 }
 
+/// [`write()`] of a flat original.
 fn write_flat(doc: &Document, original: &OriginalPackage<'_>, options: &WriteOptions, work: &mut WriteWork) -> Result<Written, WriteError> {
     let limits = &options.limits;
     if options.form == Some(Form::Package) {
@@ -161,6 +219,12 @@ fn write_flat(doc: &Document, original: &OriginalPackage<'_>, options: &WriteOpt
     }
     let bytes = original.bytes;
     let head = shape::head(bytes);
+    let save::Begun { media, figures, grown, beside, baseline, report } = save::begin(doc, original, options, work, head.as_ref())?;
+    let save::Compared { baseline, diff, cost } = save::compare_flat(doc, original, options, work, baseline, &report, &beside)?;
+    save::check_background(&diff)?;
+    save::check_group_data(doc, original.index, &report.index, &baseline, &diff, work)?;
+    let copies = save::copy_notes(&report);
+    let extension_changed = save::extension_differs(doc, baseline);
     if !diff.any() && !extension_changed {
         // The document as given, and only the root's media type changed when a kind was asked for: the model is not edited either way.
         // An unedited Save As writes the save's time all the same.
@@ -171,6 +235,7 @@ fn write_flat(doc: &Document, original: &OriginalPackage<'_>, options: &WriteOpt
                 if let Some(variant) = media {
                     check_media(&made, variant)?;
                 }
+                super::super::unique::check_part(THE_DOCUMENT, &made, limits, work)?;
                 let index = if original.index.fingerprint().is_some() {
                     original.index.clone().with_fingerprint(flat_fingerprint(&made))
                 } else {
@@ -188,9 +253,16 @@ fn write_flat(doc: &Document, original: &OriginalPackage<'_>, options: &WriteOpt
     cost.items = cost.items.saturating_add(grown / ITEM_BYTES);
     cost.figures = figures;
     let saving = Saving { doc, diff: &diff, options, version: version.as_deref(), cost, retype: None, copies };
-    edited(bytes, original, saving, media, head.as_ref(), extension_changed, work)
+    edited(original, saving, media, head.as_ref(), extension_changed, work)
 }
 
+/// An edited save of a flat document, in two passes, as the package writer splices `content.xml` and then `styles.xml`: the document is scanned as
+/// the one part and then as the other, each pass makes its edits in one sweep, and the second scans what the first made, so the names a pass gives
+/// new styles are numbered over the one container of automatic styles R32 reads. What the package writer adds to a part goes into the matching child:
+/// new automatic styles and page layouts into `office:automatic-styles` (made before `office:master-styles`, or before `office:body`, when the
+/// document has none), new common styles and markers into `office:styles`, split master pages into `office:master-styles`, font faces into
+/// `office:font-face-decls` (made before the first child R30 puts after it).
+fn edited(
     original: &OriginalPackage<'_>,
     saving: Saving<'_>,
     media: Option<Variant>,
@@ -201,6 +273,15 @@ fn write_flat(doc: &Document, original: &OriginalPackage<'_>, options: &WriteOpt
     let Saving { doc, diff, options, cost, copies, .. } = saving;
     let limits = &options.limits;
     let mut notes = copies;
+    let pages_plan = &diff.pages_plan;
+    let mut passes = edited::PassState {
+        outs: Vec::new(),
+        taken: Vec::new(),
+        needs: std::collections::BTreeSet::new(),
+        orphans: std::collections::BTreeSet::new(),
+    };
+    let mut current = edited::run_passes(doc, original, diff, limits, work, &mut notes, &mut passes)?;
+    let mut outs = std::mem::take(&mut passes.outs);
     let modified = options.modified.as_deref();
     let wants = Housekeeping { generator: true, modified, media, head, extension: doc.diacraft.as_deref(), write_extension: extension_changed };
     if let Some(made) = housekeeping(&current, &wants, limits, work)? {
@@ -211,19 +292,42 @@ fn write_flat(doc: &Document, original: &OriginalPackage<'_>, options: &WriteOpt
         check_media(&bytes, variant)?;
     }
     let fingerprint = flat_fingerprint(&bytes);
+    let mut index =
+        new_index(original.index, &outs, cost, (doc, diff), (fingerprint, &super::super::super::GroupSides::default(), &Default::default()));
+    let stamped = super::super::shapes::member_places::stamp(&bytes, true, doc, &index, &outs, limits, work)?;
+    if stamped.left_out {
+        notes.insert(0, crate::SaveNote::MemberPlacesNotRecorded);
+    }
+    let bytes = if let Some(stamped) = stamped.bytes {
         index = index.with_fingerprint(flat_fingerprint(&stamped));
         stamped
     } else {
         bytes
     };
+    super::super::super::check_pages(&bytes, true, pages_plan, limits, work)?;
+    let mut tags: Vec<super::super::super::EditedTag> = Vec::new();
     let held: usize = outs.iter().map(|(_, out)| out.edited.len()).sum();
     tags.try_reserve_exact(held).map_err(|_| WriteError::Limit { what: "memory for the attributes written", max: held as u64 })?;
     for (_, out) in outs.iter_mut() {
         tags.append(&mut out.edited);
     }
+    tags.sort_unstable_by_key(super::super::super::EditedTag::key);
+    super::super::super::self_check(&bytes, true, &index, &tags, limits, work)?;
+    super::super::super::check_made_styles(&bytes, true, &outs, limits, work)?;
+    super::super::super::check_made_texts(&bytes, true, &outs, limits, work)?;
+    let mut made = super::super::super::save::made_file::MadeFile::of(&bytes);
+    super::super::super::check_read_back(&mut made, &outs, limits, work)?;
+    super::super::super::check_tier2(&mut made, &outs, limits, work)?;
+    super::super::super::check_glue(&mut made, &outs, limits, work)?;
+    made.leave_formats(doc, work);
+    drop(made);
+    super::super::super::check_made_kids(&bytes, true, &outs, limits, work)?;
+    super::super::super::check_made_markers(&bytes, true, &outs, limits, work)?;
     if extension_changed {
         check_extension(&bytes, doc.diacraft.as_deref(), limits, work)?;
     }
+    edited::check_unique_document(&bytes, limits, work)?;
+    edited::note_outlines(&mut notes, work);
     Ok(Written { bytes, index, notes, edited: true, work: work.clone() })
 }
 
@@ -231,6 +335,8 @@ fn write_flat(doc: &Document, original: &OriginalPackage<'_>, options: &WriteOpt
 /// none: the place the second pass puts the markers of line ends in (a child the save needs and the file lacks is inserted at its place). A document that has
 /// the element is given back as it is.
 fn ensure_styles<'a>(bytes: Cow<'a, [u8]>, limits: &Limits, work: &mut WriteWork) -> Result<Cow<'a, [u8]>, WriteError> {
+    let ask = super::super::super::markup::scan::Ask { styles: true, ..super::super::super::markup::scan::Ask::default() };
+    let scan = super::super::super::markup::scan::scan_part_asking(&bytes, PartKind::Styles, &ask, limits, work)?;
     if scan.common.is_some() {
         return Ok(bytes);
     }
@@ -246,6 +352,7 @@ fn ensure_styles<'a>(bytes: Cow<'a, [u8]>, limits: &Limits, work: &mut WriteWork
         Some((prefix, _)) => format!("{prefix}:styles"),
         None => "styles".to_owned(),
     };
+    let mut splicer = super::super::Splicer::new(&bytes);
     splicer.insert(anchor.start, format!("<{name}/>"));
     Ok(Cow::Owned(splicer.apply(work, limits)?))
 }
@@ -271,3 +378,5 @@ fn check_extension(bytes: &[u8], wanted: Option<&RawElement>, limits: &Limits, w
 }
 
 #[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/odg/src/write/splice/package/flat/tests.rs"]
+mod tests;

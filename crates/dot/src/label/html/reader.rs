@@ -1,3 +1,7 @@
+//! A label as it is read.
+
+use super::{Label, Piece, Sink, Tag};
+use crate::label::Align;
 use crate::limits::MAX_HTML_DEPTH;
 
 /// Where text stands: in a table outside its cells white space is none of the label's.
@@ -10,11 +14,19 @@ enum Place {
 
 /// An element that is open.
 #[derive(Clone, Copy)]
+pub(super) struct Element<'a> {
     name: &'a str,
     place: Place,
     /// How a `BR` that does not say stands: the `BALIGN` of the cell it is in.
     lines: Align,
 }
+
+/// A label as it is read.
+pub(super) struct Reader<'a> {
+    pub(super) open: Vec<Element<'a>>,
+    pub(super) sink: Sink,
+    pub(super) has_table: bool,
+    pub(super) label: Label,
 }
 
 impl<'a> Reader<'a> {
@@ -71,6 +83,7 @@ impl<'a> Reader<'a> {
     }
 
     /// Reads `piece`. → whether the label is still well formed.
+    pub(super) fn piece(&mut self, piece: &Piece<'a>) -> bool {
         match piece {
             Piece::Comment => true,
             Piece::Text(text) => {
@@ -119,4 +132,3 @@ fn tag(text: &str) -> Option<Tag<'_>> {
 fn name_length(text: &str) -> usize {
     text.find(|c: char| !(c.is_alphanumeric() || matches!(c, '_' | '-' | ':' | '.'))).unwrap_or(text.len())
 }
-

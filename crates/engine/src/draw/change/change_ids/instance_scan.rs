@@ -1,5 +1,18 @@
+//! What decides, in the one walk of a level, whether `<stem>.<ID>` reads a changed shape with no name of its own (R67 step 3): it does when no shape holds the whole name `<stem>.<ID>`
+//! (step 1) and none is named `<stem>` with that `ID` (step 2), and no instance the change leaves alone comes before it with the same stem and `ID`.
+
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
+
+use diacraft_doc::{Document, Shape};
+use diacraft_sort::SharedSort as _;
+
+use super::level::Level;
+use super::{Changed, Instance};
+
 /// What decides, in the one walk of a level, whether `<stem>.<ID>` reads a changed shape with no name of its own (R67 step 3): it does when no shape holds the whole name `<stem>.<ID>`
 /// (step 1) and none is named `<stem>` with that `ID` (step 2), and no instance the change leaves alone comes before it with the same stem and `ID`.
+pub(super) struct InstanceScan<'d> {
     doc: &'d Document,
     /// The stem and the old `ID` of each changed instance.
     wanted: HashSet<(Arc<str>, u32)>,
@@ -10,11 +23,13 @@
     /// The pairs that step 1 or step 2 reads some shape by.
     blocked: HashSet<(Arc<str>, u32)>,
     /// The first place of an instance the change leaves alone, by its stem and `ID`.
+    pub(super) first: HashMap<(Arc<str>, u32), u32>,
     /// The stem of each master looked at.
     stems: HashMap<u32, Option<Arc<str>>>,
 }
 
 impl<'d> InstanceScan<'d> {
+    pub(super) fn new(doc: &'d Document, named: &Changed, instances: &[Instance]) -> Self {
         let wanted: HashSet<(Arc<str>, u32)> = instances.iter().map(|(_, stem, was, _)| (Arc::clone(stem), *was)).collect();
         let wholes: HashMap<Arc<str>, (Arc<str>, u32)> =
             wanted.iter().map(|(stem, was)| (Arc::from(format!("{stem}.{was}")), (Arc::clone(stem), *was))).collect();
@@ -38,6 +53,7 @@ impl<'d> InstanceScan<'d> {
     }
 
     /// Looks at the shape at `place` of the level.
+    pub(super) fn note(&mut self, place: u32, shape: &Shape) {
         if self.moved.contains(&place) {
             return;
         }
@@ -54,6 +70,7 @@ impl<'d> InstanceScan<'d> {
     }
 
     /// Gives `level` the changed instances that `<stem>.<ID>` reads, the first of a pair where there are several.
+    pub(super) fn finish(self, mut instances: Vec<Instance>, level: &mut Level) {
         instances.shared_sort_by_key(|i| i.0);
         for (place, stem, was, id) in instances {
             let key = (stem, was);
@@ -63,4 +80,3 @@ impl<'d> InstanceScan<'d> {
         }
     }
 }
-

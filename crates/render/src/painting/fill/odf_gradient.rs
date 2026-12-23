@@ -1,4 +1,4 @@
-//! A linear or axial `draw:gradient` read from an `.odg` is drawn as LibreOffice draws it (the owner's ruling of 2026-12-08)
+//! A linear or axial `draw:gradient` read from an `.odg` is drawn as LibreOffice draws it
 //! **while the fill cells are the stand-in the reader made of it**: its bands are square to the angle on the page, which the cells cannot say on a box
 //! that is not square, where DiaCraft lays a gradient out in the unit square. The reader keeps the file's value
 //! beside the cells with their stamp, so an edit of the cells brings the gradient to the unit square, as the cells say it. A
@@ -7,7 +7,7 @@
 
 use diacraft_doc::{MAX_STYLE_STEPS, Sheet, SheetRef, fill_style_stamp, held_fill_attr};
 
-use crate::read::Cx;
+use crate::cells::read::Cx;
 
 /// Whether `sheet` sets any cell or row of its own that says a fill's gradient.
 fn sets_gradient(sheet: &Sheet) -> bool {

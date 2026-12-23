@@ -1,13 +1,13 @@
 //! The Insert tab's callouts: the gallery (`callout.styles`), adding a callout (`callout.insert`), tying one to a shape and untying it (`callout.attach`, `callout.detach`, which is what dropping the
-//! yellow handle on a shape and on the page does) and asking what a shape is to callouts (`callout.list`). The rules are named in `draw/callouts.rs` and `stencil/callout.rs`, and in `docs/editing-commands.md`.
+//! yellow handle on a shape and on the page does) and asking what a shape is to callouts (`callout.list`). The rules are named in `draw/callouts.rs` and `stencil/families/drawn/callout.rs`, and in `docs/commands/containers.md`, "Callouts".
 //!
 //! Lengths are paper inches on the page, as the other editing commands have them; the cells hold the page's drawing units, and the command turns them at its edge.
 
 use serde_json::{Value, json};
 
-use super::params::{optional_number, optional_whole, page_for, required_ids, units_per_inch};
-use super::{CommandSpec, has_document, optional_text, required_u32};
 use crate::Session;
+use crate::cmd::params::{optional_bool, optional_number, page_scale, required_ids, target_page, units_per_inch};
+use crate::cmd::{CommandSpec, has_document, optional_text, required_u32};
 use crate::draw::{self, callout_fields, callouts};
 use crate::error::{Result, bad, failed};
 use crate::stencil::{self, CALLOUT_STYLES, CALLOUT_TEXT, CalloutStyle};
@@ -15,7 +15,7 @@ use crate::stencil::{self, CALLOUT_STYLES, CALLOUT_TEXT, CalloutStyle};
 /// The layer a drop of a basic tile puts its callout on (M14).
 const CALLOUT_LAYER: &str = "Callout";
 
-pub(super) fn specs() -> Vec<CommandSpec> {
+pub(in crate::cmd) fn specs() -> Vec<CommandSpec> {
     vec![
         cmd!(
             query "callout.styles",
@@ -31,15 +31,15 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "Callout",
             ["Insert", "Diagram Parts"],
             None,
-            "style: text, optional, the id of a tile of callout.styles (default: the first); \
-             ids: array of whole numbers, optional, the shapes to add a callout for: one callout for each, tied to it, up and to the right of it (below or to the left when the page has no room), \
-             and a shape of the page's top level, not one inside a group (give ids or x and y, not both); \
-             x: number, optional, inches from the page's left edge to the middle of a callout tied to nothing (default: the middle of the page, with y); \
-             y: number, optional, inches from the page's bottom edge; \
-             text: text, optional, what the callout says (default: Text); \
-             page: whole number, optional, the id of the page (default: the first page holding all the shapes of ids, else the first page that is not a background). \
-             The callouts are shapes with no master on the active layers and in front, and are one undo step. A basic tile's callout takes the page's theme, and a decorative design keeps its own inks and, \
-             when it has more than one paint, is a group whose first shape is the callout. A callout tied to a shape moves, is copied and is deleted with it",
+            "style: text, optional, the id of a tile of callout.styles (default: the first); ids: array of whole numbers, optional, the \
+             shapes to add a callout for. Each gets one callout, tied to it, up and to the right of it (below or to the left when the page \
+             has no room). Each is a shape of the page's top level, not one inside a group (give ids or x and y, not both); x: number, \
+             optional. Inches from the page's left edge to the middle of a callout tied to nothing (default: the middle of the page, with \
+             y); y: number, optional, inches from the page's bottom edge; text: text, optional. What the callout says (default: Text); \
+             page: whole number, optional, the id of the page (default: the first page holding all the shapes of ids, else the first page \
+             that is not a background). The callouts are shapes with no master on the active layers and in front, and are one undo step. A \
+             basic tile's callout takes the page's theme, and a decorative design keeps its own inks and, when it has more than one paint, \
+             is a group whose first shape is the callout. A callout tied to a shape moves, is copied and is deleted with it",
             has_document,
             insert
         ),
@@ -48,9 +48,9 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "Tie Callout to Shape",
             ["Insert", "Diagram Parts"],
             None,
-            "id: whole number, the callout; target: whole number, the shape it points at, of the page's top level: its tie to the shape it pointed at is taken away, and the end of its leader is put at the edge \
+            "id: whole number, the callout; target: whole number, the shape it points at, of the page's top level. Its tie to the shape it pointed at is taken away, and the end of its leader is put at the edge \
              of the target nearest the callout, where it follows the target; \
-             page: whole number, optional, the id of the page (default: the first page holding both)",
+             page: whole number, optional. The id of the page (default: the first page holding both)",
             has_document,
             attach
         ),
@@ -60,9 +60,9 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             ["Insert", "Diagram Parts"],
             None,
             "id: whole number, the callout; \
-             x: number, optional, inches from the page's left edge to where the end of its leader goes (default: where it is now, with y); y: number, optional, inches from the page's bottom edge; \
-             page: whole number, optional, the id of the page (default: the first page with the shape). \
-             The callout is tied to no shape, so it no longer moves, is copied or is deleted with one, and the end of its leader stays where it is put",
+             x: number, optional. Inches from the page's left edge to where the end of its leader goes (default: where it is, with y); y: number, optional, inches from the page's bottom edge; \
+             page: whole number, optional. The id of the page (default: the first page with the shape). \
+             The callout is tied to no shape, so it is not moved, copied or deleted with one, and the end of its leader stays where it is put",
             has_document,
             detach
         ),
@@ -80,21 +80,15 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "Configure Callout",
             ["Insert", "Diagram Parts"],
             None,
-            "id: whole number, a data callout (a Custom callout of the Callouts stencil) tied to a shape; page: whole number, optional, the id of the page (default: the first page with the shape); \
-             rows: array of texts, optional, the names of the tied shape's Shape Data rows the callout shows, in the order shown, at most 32 (left out, the choice stays); \
-             separator: text, optional, what stands between a label and its value, one line of at most 16 characters (left out, it stays, and a new callout puts a colon and a space); \
-             labels: true or false, optional, whether the labels are shown (left out, it stays, and a new callout shows them). \
+            "id: whole number, a data callout (a Custom callout of the Callouts stencil) tied to a shape; page: whole number, optional. The id of the page (default: the first page with the shape); \
+             rows: array of texts, optional. The names of the tied shape's Shape Data rows the callout shows, in the order shown, at most 32 (left out, the choice stays); \
+             separator: text, optional. What stands between a label and its value, one line of at most 16 characters (left out, it stays, and an inserted callout puts a colon and a space); \
+             labels: true or false, optional. Whether the labels are shown (left out, it stays, and an inserted callout shows them). \
              With none of rows, separator and labels it only answers what the callout shows and could show",
             has_document,
             fields
         ),
     ]
-}
-
-fn target_page(s: &Session, p: &Value, ids: &[u32], cmd: &str) -> Result<u32> {
-    let named = optional_whole(p, "page", cmd)?;
-    let doc = s.document().ok_or_else(|| failed(cmd, "no document open"))?;
-    page_for(doc, named, ids, cmd)
 }
 
 /// The tiles of the gallery → `{styles: [{id, name, collection, width, height, board?, row?, column?}], width, height}`: `collection` is `basic` for the fourteen and `decorative` for the designs, whose
@@ -142,7 +136,7 @@ fn insert(s: &mut Session, p: &Value) -> Result<Value> {
     let text = optional_text(p, "text", ID)?.unwrap_or(CALLOUT_TEXT);
     let page = target_page(s, p, &ids, ID)?;
     let above = s.id_floor(page);
-    let k = s.document().map_or(1.0, |doc| units_per_inch(doc, page));
+    let k = page_scale(s, page);
     let at = x.zip(y).map(|(x, y)| (x * k, y * k));
     let follow = s.apply_theme_to_new_shapes();
     let (added, passed) = s.edit("Add callout", |doc| {
@@ -220,7 +214,7 @@ fn detach(s: &mut Session, p: &Value) -> Result<Value> {
         return Err(bad(ID, "`x` and `y` go together: give both or neither"));
     }
     let page = target_page(s, p, &[id], ID)?;
-    let k = s.document().map_or(1.0, |doc| units_per_inch(doc, page));
+    let k = page_scale(s, page);
     let at = x.zip(y).map(|(x, y)| (x * k, y * k));
     s.edit_if("Untie callout", |doc| {
         let before = doc.clone();
@@ -246,11 +240,7 @@ fn row_names(p: &Value, cmd: &str) -> Result<Option<Vec<String>>> {
 fn fields(s: &mut Session, p: &Value) -> Result<Value> {
     const ID: &str = "callout.fields";
     let id = required_u32(p, "id", ID)?;
-    let labels = match p.get("labels") {
-        None | Some(Value::Null) => None,
-        Some(Value::Bool(on)) => Some(*on),
-        Some(_) => return Err(bad(ID, "`labels` must be true or false")),
-    };
+    let labels = optional_bool(p, "labels", ID)?;
     let request = callout_fields::Request { rows: row_names(p, ID)?, separator: optional_text(p, "separator", ID)?.map(str::to_owned), labels };
     let page = target_page(s, p, &[id], ID)?;
     let changed = if request == callout_fields::Request::default() {
@@ -261,7 +251,7 @@ fn fields(s: &mut Session, p: &Value) -> Result<Value> {
             Ok((changed, changed))
         })?
     };
-    let doc = s.document().ok_or_else(|| failed(ID, "no document open"))?;
+    let doc = s.document_or(ID)?;
     let now = callout_fields::state(doc, page, id).map_err(|problem| problem.into_engine(ID))?;
     let rows: Vec<Value> = now.rows.iter().map(|r| json!({ "row": r.row, "label": r.label, "value": r.shown, "chosen": r.chosen })).collect();
     Ok(json!({
@@ -283,7 +273,7 @@ fn list(s: &mut Session, p: &Value) -> Result<Value> {
     const ID: &str = "callout.list";
     let id = required_u32(p, "id", ID)?;
     let page = target_page(s, p, &[id], ID)?;
-    let doc = s.document().ok_or_else(|| failed(ID, "no document open"))?;
+    let doc = s.document_or(ID)?;
     let k = units_per_inch(doc, page);
     let info = callouts::info(doc, page, id).map_err(|problem| problem.into_engine(ID))?;
     let tip = info.tip.map(|(x, y)| json!([x / k, y / k]));

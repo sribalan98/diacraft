@@ -1,3 +1,7 @@
+//! An axis-aligned box, `x0 <= x1` and `y0 <= y1` when made by [`Rect::of`].
+
+use super::{Point, coord_ok};
+
 /// An axis-aligned box, `x0 <= x1` and `y0 <= y1` when made by [`Rect::of`].
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Rect {
@@ -33,6 +37,7 @@ impl Rect {
         Rect { x0: self.x0.min(other.x0), y0: self.y0.min(other.y0), x1: self.x1.max(other.x1), y1: self.y1.max(other.y1) }
     }
 
+    /// Whether every number is finite and within [`MAX_COORD`](crate::geom::MAX_COORD) and the corners are the right way round.
     pub fn is_ok(&self) -> bool {
         coord_ok(self.x0) && coord_ok(self.y0) && coord_ok(self.x1) && coord_ok(self.y1) && self.x0 <= self.x1 && self.y0 <= self.y1
     }
@@ -50,4 +55,3 @@ impl Rect {
         self.x0 <= p.x && p.x <= self.x1 && self.y0 <= p.y && p.y <= self.y1
     }
 }
-

@@ -3,8 +3,11 @@
 //! A cell is compared where the drawing's sheets give it (the shape's own cell, else its master's or its style's), so a value a style gives where the other drawing held it on the shape is no
 //! change. A cell with the same formula on both sides that works out to another value is **derived** and is not listed (the cell it follows is), but for the frame cells of a shape.
 
+mod links;
+
 use std::sync::Arc;
 
+use diacraft_calc::reference_name;
 use diacraft_doc::{Cell, CellAddr, Resolver, Row, RowKey, Section, Sheet, SheetRef, ValueKind};
 use diacraft_units::Unit;
 
@@ -14,6 +17,7 @@ use crate::check::Class;
 use crate::check::cells::{self, Same, Tables, class_of, is_default, kind_of, own_formula, same_formula};
 use crate::check::compare::pair_keyed;
 use crate::check::meter::Stop;
+pub(super) use links::layer_names;
 
 /// The steps one lookup of what the sheets above a cell give is charged.
 const RESOLVE_STEPS: usize = 16;
@@ -26,6 +30,8 @@ pub(super) enum Mode {
     Style,
     Master,
     Layer,
+    /// The document's own sheet: each change is named by its cell.
+    Document,
 }
 
 /// One cell (or row, or section) that differs.
@@ -54,27 +60,18 @@ struct Place<'p> {
     name: &'p str,
 }
 
-impl Place<'_> {
-    fn addr(&self) -> CellAddr {
-        match (self.at.section, self.at.row) {
-            (None, _) => CellAddr::direct(self.name),
-            (Some((section, ix)), None) => CellAddr::in_section(section, ix, self.name),
-            (Some((section, ix)), Some(row)) => CellAddr::in_row(section, ix, row.clone(), self.name),
-        }
-    }
-}
-
 /// What a cell reads as on one side.
 struct Look<'d> {
     value: Option<&'d str>,
     formula: Option<&'d str>,
 }
 
-/// What a comparison of two sheets is told besides the sheets: the page's unit for lengths, and the names of the layers each side's page holds (by place), for `LayerMember`.
+/// What a comparison of two sheets is told besides the sheets: the page's unit for lengths, and for `LayerMember` the names of the layers each side's page holds, by number,
+/// with the numbers of the layers that were renamed.
 pub(super) struct SheetCtx<'a> {
     pub(super) mode: Mode,
     pub(super) unit: Unit,
-    pub(super) layers: Option<(&'a [String], &'a [String])>,
+    pub(super) layers: Option<(&'a [String], &'a [String], &'a [usize])>,
 }
 
 impl<'d> Walk<'d> {
@@ -107,7 +104,7 @@ impl<'d> Walk<'d> {
     where
         'd: 'a,
     {
-        let addr = place.addr();
+        let addr = CellAddr::at(place.at.section, place.at.row, place.name);
         let one = |side: &super::Side<'d>, sheet: &SheetRef, own: Option<&'a Cell>| -> Result<Look<'a>, Stop> {
             let value = own.and_then(|c| c.value.as_ref()).map(|v| v.text());
             let formula = own.and_then(own_formula);
@@ -138,6 +135,7 @@ impl<'d> Walk<'d> {
         // A row told one by one names its cell; any other cell names the section it is in.
         let row = place.at.row.filter(|_| row_kind(kind)).map(|key| row_label(section_name.unwrap_or(""), Some(key), 0));
         let name = match (place.at.section, row.is_some()) {
+            _ if ctx.mode == Mode::Document => document_cell_name(&place.at, place.name),
             (None, _) | (Some(_), true) => place.name.to_owned(),
             (Some((section, ix)), false) => section_label(section, ix),
         };
@@ -162,6 +160,7 @@ impl<'d> Walk<'d> {
             };
             if formulas {
                 let name = match place.at.section {
+                    _ if ctx.mode == Mode::Document => name,
                     None => place.name.to_owned(),
                     Some((section, ix)) => format!("{}.{}", section_label(section, ix), place.name),
                 };
@@ -208,28 +207,6 @@ impl<'d> Walk<'d> {
         Ok(())
     }
 
-    /// The change a row only one side holds is: for a row told one by one its value, else the section it is in.
-    fn lone_row(&self, ctx: &SheetCtx<'_>, section: &Section, row: &Row, position: usize, is_new: bool, into: &mut Vec<CellChange>) {
-        let section_name = section.name.as_str();
-        let kind = kind_for(ctx.mode, Some(section_name), "");
-        let key = row.key(section_name);
-        if row_kind(kind) {
-            let primary =
-                row.cells.get(primary_cell(section_name)).and_then(|c| c.value.as_ref()).map(|v| shown(ValueKind::Text, v.text(), ctx.unit));
-            let value = primary.or_else(|| Some(String::new()));
-            into.push(CellChange {
-                kind,
-                name: primary_cell(section_name).to_owned(),
-                was: if is_new { None } else { value.clone() },
-                now: if is_new { value } else { None },
-                row: Some(row_label(section_name, key.as_ref(), position)),
-            });
-        } else {
-            let how = if is_new { "added" } else { "removed" };
-            into.push(CellChange { kind, name: format!("{} ({how})", section_label(section_name, section.ix)), was: None, now: None, row: None });
-        }
-    }
-
     /// The sections of two sheets against each other: sections paired by name and `IX`, their cells and rows compared; a section or a row only one side holds is one change.
     fn section_changes(
         &self,
@@ -254,9 +231,9 @@ impl<'d> Walk<'d> {
             match pairs.get(place).copied().flatten().and_then(|at| new.sections.get(at)) {
                 None => {
                     let kind = kind_for(ctx.mode, Some(name), "");
-                    if row_kind(kind) {
+                    if told_by_row(ctx.mode, kind) {
                         for (position, row) in section.rows.iter().enumerate().filter(|(_, row)| !row.del) {
-                            self.lone_row(ctx, section, row, position, false, into);
+                            lone_row(ctx, section, row, position, false, into);
                         }
                     } else {
                         into.push(CellChange {
@@ -284,9 +261,9 @@ impl<'d> Walk<'d> {
             }
             let name = section.name.as_str();
             let kind = kind_for(ctx.mode, Some(name), "");
-            if row_kind(kind) {
+            if told_by_row(ctx.mode, kind) {
                 for (position, row) in section.rows.iter().enumerate().filter(|(_, row)| !row.del) {
-                    self.lone_row(ctx, section, row, position, true, into);
+                    lone_row(ctx, section, row, position, true, into);
                 }
             } else {
                 into.push(CellChange { kind, name: format!("{} (added)", section_label(name, section.ix)), was: None, now: None, row: None });
@@ -315,13 +292,13 @@ impl<'d> Walk<'d> {
         let (old_keys, new_keys) = (key_of(&old.rows), key_of(&new.rows));
         let old_places: Vec<usize> = (0..old.rows.len()).collect();
         let new_places: Vec<usize> = (0..new.rows.len()).collect();
-        let (pairs, taken) = self.pair_rows(&old_places, &old_keys, &new_places, &new_keys);
+        let (pairs, taken) = pair_rows(&old_places, &old_keys, &new_places, &new_keys);
         for (position, row) in old.rows.iter().enumerate() {
             if row.del {
                 continue;
             }
             match pairs.get(position).copied().flatten().and_then(|at| new.rows.get(at)) {
-                None => self.lone_row(ctx, old, row, position, false, into),
+                None => lone_row(ctx, old, row, position, false, into),
                 Some(found) => {
                     let key = old_keys.get(position).cloned().flatten();
                     let at = Where { sheets, section: Some((name, old.ix)), row: key.as_ref() };
@@ -333,38 +310,9 @@ impl<'d> Walk<'d> {
             if row.del || taken.get(position).copied().unwrap_or(false) {
                 continue;
             }
-            self.lone_row(ctx, new, row, position, true, into);
+            lone_row(ctx, new, row, position, true, into);
         }
         Ok(())
-    }
-
-    /// The rows of the older list paired with those of the newer by their own keys: the n-th of a key against the n-th.
-    fn pair_rows(
-        &self,
-        old_places: &[usize],
-        old_keys: &[Option<RowKey>],
-        new_places: &[usize],
-        new_keys: &[Option<RowKey>],
-    ) -> (Vec<Option<usize>>, Vec<bool>) {
-        let mut queues: std::collections::HashMap<&RowKey, std::collections::VecDeque<usize>> = std::collections::HashMap::new();
-        for at in new_places {
-            if let Some(Some(key)) = new_keys.get(*at) {
-                queues.entry(key).or_default().push_back(*at);
-            }
-        }
-        let mut taken = vec![false; new_places.len()];
-        let pairs = old_places
-            .iter()
-            .map(|at| {
-                let key = old_keys.get(*at)?.as_ref()?;
-                let found = queues.get_mut(key)?.pop_front()?;
-                if let Some(slot) = taken.get_mut(found) {
-                    *slot = true;
-                }
-                Some(found)
-            })
-            .collect();
-        (pairs, taken)
     }
 
     /// The cells of two rows of the page sheet's `Layer` section: a layer paired by name against the other drawing's.
@@ -387,56 +335,73 @@ impl<'d> Walk<'d> {
         self.cell_maps(ctx, Where { sheets, section: None, row: None }, &old.cells, &new.cells, &mut into)?;
         self.section_changes(ctx, sheets, old, new, &mut into)?;
         if ctx.mode == Mode::Shape {
-            self.link_changes(ctx, old, new, &mut into);
-            self.layer_changes(ctx, &mut into);
+            // A probe for each style each side's shape follows.
+            self.step(6)?;
+            self.link_changes(old, new, &mut into)?;
+            self.layer_changes(ctx, sheets, old, new, &mut into)?;
         }
         Ok(into)
     }
+}
 
-    /// The styles a shape follows, by name: a shape that follows another style is a change of format.
-    fn link_changes(&self, _ctx: &SheetCtx<'_>, old: &Sheet, new: &Sheet, into: &mut Vec<CellChange>) {
-        let name_of = |doc: &diacraft_doc::Document, id: Option<u32>| -> Option<String> {
-            let id = id?;
-            let style = doc.style(id)?;
-            Some(style.name_u.as_deref().or(style.name.as_deref()).unwrap_or("").to_owned())
-        };
-        for (label, a, b) in [
-            ("Line style", old.links.line, new.links.line),
-            ("Fill style", old.links.fill, new.links.fill),
-            ("Text style", old.links.text, new.links.text),
-        ] {
-            let (was, now) = (name_of(self.old.doc, a), name_of(self.new.doc, b));
-            if was != now {
-                into.push(CellChange { kind: Kind::Format, name: label.to_owned(), was, now, row: None });
-            }
+/// The change a row only one side holds is: for a row told one by one its value, else the section it is in.
+fn lone_row(ctx: &SheetCtx<'_>, section: &Section, row: &Row, position: usize, is_new: bool, into: &mut Vec<CellChange>) {
+    let section_name = section.name.as_str();
+    let kind = kind_for(ctx.mode, Some(section_name), "");
+    let key = row.key(section_name);
+    if told_by_row(ctx.mode, kind) {
+        let primary = row.cells.get(primary_cell(section_name)).and_then(|c| c.value.as_ref()).map(|v| shown(ValueKind::Text, v.text(), ctx.unit));
+        let value = primary.or_else(|| Some(String::new()));
+        into.push(CellChange {
+            kind,
+            name: primary_cell(section_name).to_owned(),
+            was: if is_new { None } else { value.clone() },
+            now: if is_new { value } else { None },
+            row: Some(row_label(section_name, key.as_ref(), position)),
+        });
+    } else {
+        let how = if is_new { "added" } else { "removed" };
+        into.push(CellChange { kind, name: format!("{} ({how})", section_label(section_name, section.ix)), was: None, now: None, row: None });
+    }
+}
+
+/// The name of a cell of the document's sheet: its reference, or where no reference spells it the row or the section it is in and its own name.
+fn document_cell_name(at: &Where<'_>, cell: &str) -> String {
+    reference_name(&CellAddr::at(at.section, at.row, cell)).unwrap_or_else(|| match (at.section, at.row) {
+        (Some((section, _)), Some(key)) => format!("{}.{cell}", row_label(section, Some(key), 0)),
+        (Some((section, ix)), None) => format!("{}.{cell}", section_label(section, ix)),
+        (None, _) => cell.to_owned(),
+    })
+}
+
+/// The rows of the older list paired with those of the newer by their own keys: the n-th of a key against the n-th.
+fn pair_rows(
+    old_places: &[usize],
+    old_keys: &[Option<RowKey>],
+    new_places: &[usize],
+    new_keys: &[Option<RowKey>],
+) -> (Vec<Option<usize>>, Vec<bool>) {
+    let mut queues: std::collections::HashMap<&RowKey, std::collections::VecDeque<usize>> = std::collections::HashMap::new();
+    for at in new_places {
+        if let Some(Some(key)) = new_keys.get(*at) {
+            queues.entry(key).or_default().push_back(*at);
         }
     }
+    let mut taken = vec![false; new_places.len()];
+    let pairs = old_places
+        .iter()
+        .map(|at| {
+            let key = old_keys.get(*at)?.as_ref()?;
+            let found = queues.get_mut(key)?.pop_front()?;
+            if let Some(slot) = taken.get_mut(found) {
+                *slot = true;
+            }
+            Some(found)
+        })
+        .collect();
+    (pairs, taken)
+}
 
-    /// The layers a shape is on: by the layers' names, so a drawing that numbers its layers anew is no change.
-    fn layer_changes(&self, ctx: &SheetCtx<'_>, into: &mut Vec<CellChange>) {
-        let Some((old_names, new_names)) = ctx.layers else { return };
-        // The change in the raw `LayerMember` cell, if any, was told by its value: replace it by the change in the names.
-        let Some(at) = into.iter().position(|c| c.kind == Kind::Layers && c.name == "LayerMember") else { return };
-        let names = |text: Option<&String>, table: &[String]| -> Vec<String> {
-            let mut out: Vec<String> = text
-                .map(|t| {
-                    t.split(';')
-                        .filter_map(|part| part.trim().parse::<usize>().ok())
-                        .map(|ix| table.get(ix).cloned().unwrap_or_else(|| ix.to_string()))
-                        .collect()
-                })
-                .unwrap_or_default();
-            out.sort();
-            out
-        };
-        let Some(change) = into.get(at) else { return };
-        let (was, now) = (names(change.was.as_ref(), old_names), names(change.now.as_ref(), new_names));
-        if was == now {
-            into.remove(at);
-        } else if let Some(change) = into.get_mut(at) {
-            change.was = Some(was.join(", "));
-            change.now = Some(now.join(", "));
-        }
 /// The cells directly under a sheet that give a shape its place, size and turn: always judged by value, derived or not.
 fn is_frame(name: &str) -> bool {
     matches!(name, "PinX" | "PinY" | "Width" | "Height" | "Angle" | "FlipX" | "FlipY" | "BeginX" | "BeginY" | "EndX" | "EndY")
@@ -451,7 +416,7 @@ fn effective<'a>(resolver: &Resolver<'a>, sheet: &SheetRef, addr: &CellAddr) -> 
             .unwrap_or((None, None))
     };
     let own = given(sheet);
-    if own.0.is_none() && !matches!(sheet, SheetRef::Style(_)) {
+    if own.0.is_none() && !matches!(sheet, SheetRef::Style(_) | SheetRef::Document) {
         let root = given(&SheetRef::Style(0));
         return (root.0, own.1.or(root.1));
     }
@@ -483,6 +448,11 @@ fn row_label(section: &str, key: Option<&RowKey>, position: usize) -> String {
 /// Whether a section's rows are told one by one (an item for each): Shape Data, User cells and hyperlinks.
 fn row_kind(kind: Kind) -> bool {
     matches!(kind, Kind::Data | Kind::User | Kind::Hyperlinks)
+}
+
+/// Whether a row only one side holds is told by itself: the rows of [`row_kind`], and every row of the document's sheet.
+fn told_by_row(mode: Mode, kind: Kind) -> bool {
+    row_kind(kind) || mode == Mode::Document
 }
 
 /// The cell of a row that is the row's value to a person.
@@ -551,9 +521,7 @@ fn kind_for(mode: Mode, section: Option<&str>, name: &str) -> Kind {
         Mode::Style => Kind::Styles,
         Mode::Master => Kind::Masters,
         Mode::Layer => Kind::LayerList,
-    }
-}
-
+        Mode::Document => Kind::Properties,
     }
 }
 
@@ -573,6 +541,8 @@ pub(super) fn gather(changes: &[CellChange], kind: Kind) -> Vec<(String, Option<
             match index.get(&label).copied().and_then(|at| rows.get_mut(at)) {
                 Some(row) => {
                     if primary && !row.3 {
+                        // The value is told under the name of the row, not of the cell that happened to be found first.
+                        row.0.clone_from(&label);
                         row.1 = change.was.clone();
                         row.2 = change.now.clone();
                         row.3 = true;

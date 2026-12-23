@@ -1,7 +1,41 @@
+//! The drawing scale a built-in master is built at (`docs/commands/stencils.md`
+//!
+//! A master carries its scale on its master page sheet (`PageScale` over `DrawingScale`), and a drop compares it with the page's by the range of
+//! eight (`draw/page/drop_scale.rs`). **One table per stencil** ([`StencilScale`], in `scale/table.rs`) gives each unit variant's scale, its [`Grade`],
+//! how a family's size reads ([`Basis`]), the masters that differ ([`MasterScale`]) and the sizes measured on template pages
+//! ([`Measured`]): it is the one place to correct a scale. A fixed length of a scaled master's figure is in drawing units: a family writes a paper
+//! length as [`Ratio::drawing_of`] of it and reads the size from [`MasterSpec::size_in`], never `MasterSpec::width`; text sizes and line weights stay
+//! on paper. A master of one identity takes the metric scale, and a US scale no source gives is the metric ratio.
+
+mod extent;
+mod grade;
+mod installed;
+mod master_scale;
+mod measured;
+mod stencil_scale;
+mod table;
+mod tables;
+mod unit_scale;
+
 use std::sync::LazyLock;
 
 use diacraft_doc::{Cell, Sheet, Value};
 
+use crate::stencil::meta::Units;
+use crate::stencil::{MasterSpec, put};
+
+use grade::Grade;
+
+pub(crate) use extent::Extent;
+
+pub(crate) use measured::{Measured, Note, Page};
+
+pub(crate) use tables::Tables;
+
+pub(crate) use stencil_scale::StencilScale;
+
+use master_scale::MasterScale;
+use unit_scale::UnitScale;
 
 pub(crate) use table::TABLE;
 
@@ -40,6 +74,8 @@ pub(crate) struct Found {
     pub size: Option<Extent>,
 }
 
+impl Ratio {
+    /// 1:1, an inch to an inch: the scale of a master no row of the table holds, and of a paper-sized symbol or drawing aid.
     pub(crate) const ONE: Ratio = Ratio { paper: 1.0, drawing: 1.0, paper_unit: "IN", drawing_unit: "IN" };
 
     /// 1:`denominator` as a metric page writes it: `1000 / denominator` mm on paper to 1,000 mm (1:50 is 20 mm to 1,000 mm).
@@ -58,6 +94,7 @@ pub(crate) struct Found {
     }
 
     /// `paper` inches to `drawing` inches, both shown in inches.
+    #[cfg_attr(not(test), expect(dead_code, reason = "read by the scale table's tests"))]
     pub(crate) const fn inches(paper: f64, drawing: f64) -> Ratio {
         Ratio { paper, drawing, paper_unit: "IN", drawing_unit: "IN" }
     }
@@ -75,6 +112,7 @@ pub(crate) struct Found {
     }
 
     /// The drawing scale *s*, `PageScale` over `DrawingScale` (1 for a ratio that is not usable).
+    #[cfg_attr(not(test), expect(dead_code, reason = "read by the scale table's tests"))]
     pub(crate) fn scale(self) -> f64 {
         if self.is_usable() { self.paper / self.drawing } else { 1.0 }
     }
@@ -97,6 +135,7 @@ pub(crate) struct Found {
     }
 
     /// The scale as people write it, `1:100`, with up to three decimals of a denominator that is no whole number (`1:127.914`), and `n:1` for a page drawn larger than life.
+    #[cfg_attr(not(test), expect(dead_code, reason = "read by the scale table's tests"))]
     pub(crate) fn words(self) -> String {
         let d = self.denominator();
         let tidy = |n: f64| {
@@ -115,6 +154,7 @@ impl MasterSpec {
     }
 
     /// The size this master has on its own paper, in inches, for a page of `units`: its size in drawing units times its scale. What the catalogue's limits of a master's size read.
+    #[cfg_attr(not(test), expect(dead_code, reason = "read by the catalogue's tests"))]
     pub(crate) fn size_on_paper(&self, units: Units) -> (f64, f64) {
         let (width, height) = self.size_in(units);
         let s = self.master_scale(units).scale();
@@ -122,6 +162,9 @@ impl MasterSpec {
     }
 }
 
+/// The table the calling thread's builds read: the shipped one, or the one a test installed.
+pub(crate) fn current() -> &'static Tables {
+    if let Some(installed) = crate::test_support::scale::installed() {
         return installed;
     }
     shipped()
@@ -133,6 +176,7 @@ pub(crate) fn shipped() -> &'static Tables {
     &SHIPPED
 }
 
+/// The scale `spec` is built at for a page of `units`: its own where the table gives one, else its stencil's; `None` for a master whose stencil has no row (1:1).
 pub(crate) fn of(spec: &MasterSpec, units: Units) -> Option<Found> {
     let (row, own) = current().of_master(spec.id)?;
     // A master with one identity is one master in a drawing: it takes the metric scale on every page.
@@ -193,6 +237,7 @@ fn scale_cell(inches: f64, unit: &'static str) -> Cell {
 }
 
 /// Writes the master page sheet's `PageScale` and `DrawingScale` for `spec` on a page of `units`: the table's scale. → whether it wrote them; `false` for a master no row holds, whose
+/// page sheet the build writes at 1:1.
 pub(crate) fn put_page_scale(spec: &MasterSpec, units: Units, page_sheet: &mut Sheet) -> bool {
     let Some(found) = of(spec, units) else { return false };
     let (ratio, _) = built(spec, units, found);
@@ -201,3 +246,6 @@ pub(crate) fn put_page_scale(spec: &MasterSpec, units: Units, page_sheet: &mut S
     true
 }
 
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/stencil/model/scale/tests.rs"]
+mod tests;

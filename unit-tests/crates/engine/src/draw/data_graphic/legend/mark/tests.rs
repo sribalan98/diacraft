@@ -1,3 +1,5 @@
+use super::super::{FIELD_CONTAINER, INNER_LIST, OUTER_LIST};
+use super::{ICON_ITEM, SWATCH_ITEM, TEXT_ITEM};
 
 #[test]
 fn the_parts_are_in_the_legend_stencil() {

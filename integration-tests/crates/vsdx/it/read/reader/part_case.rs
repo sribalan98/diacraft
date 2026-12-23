@@ -1,6 +1,6 @@
 //! Part names that a relationship spells in another case: OPC compares part names ASCII case-insensitively, so a
-//! `Target` of `VISIO/Document.XML` reaches the part `/visio/document.xml`. **A lookup folds case, and what is written keeps the case each part arrived with**
-//! A save of either writer keeps every name the package has, byte for byte, and a part it makes goes into the folder as the package spells it, not as a
+//! `Target` of `VISIO/Document.XML` reaches the part `/visio/document.xml`. **A lookup folds case, and what is written keeps the case each part arrived with**:
+//! a save of either writer keeps every name the package has, byte for byte, and a part it makes goes into the folder as the package spells it, not as a
 //! relationship spelled it. The targets themselves are kept as written.
 //!
 //! The round-trip property (`round_trip.rs`) found it with seed `15556809671185670448`: a stencil whose package relationship said `visIo/document.xml`, saved
@@ -15,7 +15,7 @@ use diacraft_testkit::package::{MasterSpec, PageSpec, Pkg, VsdxBuilder, cell, sh
 use diacraft_vsdx::{Kind, Limits, OriginalBytes, Variant, WriteOptions, Written, compare_content, holds, holds_of, read, write_with};
 
 use crate::read_ok;
-use crate::round_trip::{check, flat, seed, zipped};
+use crate::write::patch::round_trip::{check, flat, seed, zipped};
 
 const NOW: i64 = 1_700_000_000;
 const VBA_REL: &str = "http://schemas.microsoft.com/office/2006/relationships/vbaProject";

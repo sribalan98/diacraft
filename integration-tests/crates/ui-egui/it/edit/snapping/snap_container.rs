@@ -9,9 +9,9 @@ use diacraft_ui_egui::edit::snapping::Mark;
 use diacraft_ui_egui::render_worker::bundled_drawer;
 use serde_json::json;
 
-use crate::editing::at;
-use crate::guides::{bounds, near, page_id, press_and_drag};
-use crate::stencils::{Textures, paint, save_png};
+use crate::edit::guides::guides::{bounds, near, page_id, press_and_drag};
+use crate::edit::text::editing::at;
+use crate::stencils::stencils::{Textures, paint, save_png};
 use crate::support::{Rest, Window, button, fast_window_with, run_command};
 
 /// A window on a new drawing at 100% zoom whose frames are painted into `textures`.

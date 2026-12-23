@@ -1,9 +1,16 @@
+use super::*;
+use crate::write::bookkeeping::manifest::scan::MANIFEST_URI;
+
+pub(super) const URI: &str = MANIFEST_URI;
+
+pub(super) fn scanned<'a>(bytes: &'a [u8], work: &mut WriteWork) -> Manifest<'a> {
     match Manifest::scan(bytes, &Limits::default(), work) {
         Ok(m) => m,
         Err(e) => panic!("the manifest did not scan: {e}"),
     }
 }
 
+pub(super) fn edited(bytes: &[u8], remove: &[&str], add: &[(&str, &str)]) -> String {
     let mut work = WriteWork::default();
     let remove: HashSet<String> = remove.iter().map(|s| (*s).to_owned()).collect();
     let add: Vec<(String, String)> = add.iter().map(|(p, m)| ((*p).to_owned(), (*m).to_owned())).collect();
@@ -13,6 +20,7 @@
     }
 }
 
+pub(super) fn plain() -> String {
     format!(
         "<?xml version=\"1.0\"?>\n<manifest:manifest xmlns:manifest=\"{URI}\" manifest:version=\"1.3\">\n <manifest:file-entry manifest:full-path=\"/\" manifest:media-type=\"m\"/>\n <manifest:file-entry manifest:full-path=\"content.xml\" manifest:media-type=\"text/xml\"/>\n <manifest:file-entry manifest:full-path=\"styles.xml\" manifest:media-type=\"text/xml\"/>\n</manifest:manifest>\n"
     )
@@ -32,6 +40,8 @@ fn a_row_taken_out_goes_with_the_white_space_before_it_and_a_row_added_follows_t
     let both = edited(text.as_bytes(), &["styles.xml"], &[("a&b.png", "image/png")]);
     assert!(both.contains("a&amp;b.png") && !both.contains("styles.xml"), "{both}");
 }
+
+#[test]
 fn rows_are_found_by_namespace_and_a_new_row_is_written_as_the_last_one_is() {
     // Another prefix for the manifest's namespace.
     let text = format!("<m:manifest xmlns:m=\"{URI}\">\n\t<m:file-entry m:full-path=\"a\" m:media-type=\"t\"/>\n</m:manifest>");

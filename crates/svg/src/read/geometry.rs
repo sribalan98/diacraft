@@ -2,48 +2,25 @@
 //! parser; arcs become curves here, with a tolerance in proportion to the size they will be drawn at and a count of segments that is
 //! bounded whatever the radii say.
 
+mod fill_rule;
+mod frame;
+mod pen;
+mod segments;
+
+pub use fill_rule::rules_differ;
+
 use diacraft_container::xml::El;
-use kurbo::{Arc, BezPath, PathEl, Point, Rect, Shape as _, SvgArc, Vec2};
+use kurbo::{BezPath, Point, Rect, Vec2};
 use svgtypes::{PathParser, PathSegment};
 
 use super::error::ReadError;
-use super::values::{Measure, bounded, length, numbers};
+use super::values::{Measure, length, numbers};
+pub(super) use frame::Frame;
+pub(super) use pen::Pen;
+pub(super) use segments::Segments;
 
 /// The control points' share of a quarter circle's radius.
 const KAPPA: f64 = 0.552_284_749_830_793_4;
-/// How many path segments may still be made.
-pub(super) struct Segments {
-    pub used: u64,
-    max: u64,
-}
-
-impl Segments {
-    pub(super) fn new(max: usize) -> Segments {
-        Segments { used: 0, max: max as u64 }
-    }
-
-    pub(super) fn take(&mut self, n: u64) -> Result<(), ReadError> {
-/// A path being built, with every segment counted and every coordinate held to what a drawing may.
-pub(super) struct Pen<'s> {
-    pub(super) fn new(segments: &'s mut Segments, element: &'static str) -> Pen<'s> {
-    pub(super) fn move_to(&mut self, p: Point) -> Result<(), ReadError> {
-        self.push(PathEl::MoveTo(p), &[p])
-    }
-
-    pub(super) fn line_to(&mut self, p: Point) -> Result<(), ReadError> {
-        self.push(PathEl::LineTo(p), &[p])
-    }
-
-    pub(super) fn quad_to(&mut self, a: Point, p: Point) -> Result<(), ReadError> {
-        self.push(PathEl::QuadTo(a, p), &[a, p])
-    }
-
-    pub(super) fn curve_to(&mut self, a: Point, b: Point, p: Point) -> Result<(), ReadError> {
-        self.push(PathEl::CurveTo(a, b, p), &[a, b, p])
-    }
-
-    pub(super) fn close(&mut self) -> Result<(), ReadError> {
-    fn arc(&mut self, from: Point, to: Point, radii: Vec2, turn: f64, flags: (bool, bool), tolerance: f64) -> Result<(), ReadError> {
 
 /// Where a path's data stands between commands.
 #[derive(Default)]
@@ -64,10 +41,6 @@ pub(super) struct Outline {
     pub ellipse: Option<(Point, f64, f64)>,
 }
 
-pub(super) struct Frame {
-    pub(super) fn x(&self) -> Measure {
-    pub(super) fn y(&self) -> Measure {
-    pub(super) fn diagonal(&self) -> Measure {
 fn reflect(pen: Point, last: Option<Point>) -> Point {
     last.map_or(pen, |p| Point::new(2.0 * pen.x - p.x, 2.0 * pen.y - p.y))
 }
@@ -307,41 +280,6 @@ pub(super) fn outline(el: &El, name: &str, f: Frame, tolerance: f64, segments: &
     }
 }
 
-/// Whether the nonzero rule and the even-odd rule fill `path` differently, found by looking at a grid of points inside its box. `None` when
-/// looking would cost more than the path is worth.
-pub fn rules_differ(path: &BezPath) -> Option<bool> {
-    const GRID: u32 = 24;
-    const MOST_LOOKS: u64 = 4_000_000;
-    let segments = path.elements().len() as u64;
-    if segments.saturating_mul(u64::from(GRID * GRID)) > MOST_LOOKS {
-        return None;
-    }
-    // A subpath is filled as if closed.
-    let mut closed = BezPath::new();
-    let mut open = false;
-    for el in path.elements() {
-        if matches!(el, PathEl::MoveTo(_)) && open {
-            closed.close_path();
-        }
-        open = !matches!(el, PathEl::ClosePath);
-        closed.push(*el);
-    }
-    if open {
-        closed.close_path();
-    }
-    let b = closed.bounding_box();
-    let step = (b.width() / f64::from(GRID), b.height() / f64::from(GRID));
-    for i in 0..GRID {
-        for j in 0..GRID {
-            let p = Point::new(b.x0 + (f64::from(i) + 0.4999) * step.0, b.y0 + (f64::from(j) + 0.5001) * step.1);
-            let w = closed.winding(p);
-            if (w != 0) != (w % 2 != 0) {
-                return Some(true);
-            }
-        }
-    }
-    Some(false)
-}
-
 #[cfg(test)]
+#[path = "../../../../unit-tests/crates/svg/src/read/geometry/tests.rs"]
 mod tests;

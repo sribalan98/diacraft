@@ -1,3 +1,7 @@
+//! Where a sheet is, as numbers and fixed words: what a report names a sheet by.
+
+use diacraft_doc::Owner;
+
 /// Where a sheet is, as numbers and fixed words: what a report names a sheet by. It holds no name a person made up.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SheetPlace {
@@ -35,4 +39,3 @@ impl SheetPlace {
         }
     }
 }
-

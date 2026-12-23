@@ -11,6 +11,7 @@ pub(super) static DUCT_SIZE: [FieldText; 1] = [FieldText {
     char_row: 0,
     line_after: false,
 }];
+
 /// One control handle (M8): its row, its place (shares of the box; `y` in inches on the master's paper where the spec gives inches), its behaviour codes, whether it glues,
 /// and its tip.
 #[derive(Clone, Copy, Debug)]
@@ -45,7 +46,7 @@ pub(super) struct Duct {
     /// Whether it shows its size as a label (its `User.HideTB2Text` says when it is hidden).
     pub label: bool,
     /// Whether a drop or a move of it onto another duct's connection point joins them.
-    #[cfg_attr(not(test), allow(dead_code, reason = "the join reads the hooks' own list (`hooks::duct_join`), which a test holds to this field"))]
+    #[cfg_attr(not(test), expect(dead_code, reason = "the join reads the hooks' own list (`hooks::duct_join`), which a test holds to this field"))]
     pub joins: bool,
 }
 
@@ -83,4 +84,3 @@ pub(super) const fn line_look(pattern: u8, weight_pt: f64) -> ConnectorLook {
         compound: None,
     }
 }
-

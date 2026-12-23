@@ -1,15 +1,12 @@
-//! The rest of the Page Setup dialog (owner ruling
-//! 2026-11-30, Q36 (a)).
+//! The rest of the Page Setup dialog. What a test checks is what the window reports
+//! (`pageSetupSize`, `pageSetupPreview`, `ui.elements`, the accessible names) and the document OK changed.
 //!
 //! * **The Page Size tab**: the choices in the order (Let DiaCraft expand the page as needed, Pre-defined size, Custom size, Same as
-//!   printer paper size, Size to fit drawing contents), and under Pre-defined size a **family box** over a **size list** of that family's
-//!   entries. Choosing a family fills the list; choosing a size sets the draft's page size. The tab opens on the family that holds the page's
-//!   size, and on Custom size when none does.
-//! * **The Preview**: on the Print Setup, Page Size and Drawing Scale tabs, a thumbnail of the printer paper with the drawing
-//!   page on it, and three read-only lines, Printer paper, Drawing page and Print zoom, all read from the draft.
-//!
-//! What a test checks is what the window reports (`pageSetupSize`, `pageSetupPreview`, `ui.elements`, the accessible names) and the document
-//! OK changed.
+//!   printer paper size, Size to fit drawing contents), and under Pre-defined size a **family box** over a **size list** of that family's entries.
+//!   Choosing a family fills the list; choosing a size sets the draft's page size. The tab opens on the family that holds the page's size, and on
+//!   Custom size when none does.
+//! * **The Preview**: on the Print Setup, Page Size and Drawing Scale tabs, a thumbnail of the printer paper with the drawing page
+//!   on it, and three read-only lines, Printer paper, Drawing page and Print zoom, all read from the draft.
 
 use diacraft_engine::draw::paper::SIZES;
 use egui::accesskit::Toggled;
@@ -17,7 +14,7 @@ use egui::{Event, Modifiers, MouseWheelSource, MouseWheelUnit, Pos2, Rect, Touch
 use egui_kittest::kittest::{NodeT, Queryable};
 use serde_json::{Value, json};
 
-use crate::editing::{edit_window, key, type_text};
+use crate::edit::text::editing::{edit_window, key, type_text};
 use crate::support::{Rest, Window, click, elements_named, move_to, press, run_command};
 
 /// The families of the family box, in its order: their slugs in `ui.elements` and their words.
@@ -159,7 +156,7 @@ fn bring_into_list(w: &mut Window, name: &str, list: &str) {
 pub(crate) fn type_into(w: &mut Window, name: &str, text: &str) {
     let at = rect_of(w, name).center();
     click(w, at);
-    key(w, egui::Key::A, crate::saving::ctrl());
+    key(w, egui::Key::A, crate::files::saving::ctrl());
     type_text(w, text);
 }
 
@@ -174,7 +171,7 @@ fn print_sheets(w: &mut Window) -> Value {
 // ---- the Page Size tab ----------------------------------------------------------------------------------------------------------
 
 /// The tab's choices in the order, one under the other, the family box and the size list under Pre-defined size; the family box lists the
-/// families of the table in its order, and the list holds only the family's entries, the DiaCraft-only ones with them (Q6 (b)). Choosing a
+/// families of the table in its order, and the list holds only the family's entries, the DiaCraft-only ones with them. Choosing a
 /// family fills the list and picks the family's smallest listed size; choosing a size sets the draft, and OK sends it.
 #[test]
 fn the_page_size_tab_has_its_choices_in_order_and_a_family_box_over_the_size_list() {
@@ -344,7 +341,7 @@ fn auto_size_and_same_as_printer_paper_go_on_ok_in_one_undo_step() {
     assert_eq!(w.state().ui_panics(), 0);
 }
 
-/// The size box writes each size width first while the page is upright and height first while it is on its side, with the census's words.
+/// The size box writes each size width first while the page is upright and height first while it is on its side, in the spec's words.
 #[test]
 fn the_size_list_writes_width_first_upright_and_height_first_on_its_side() {
     let mut w = drawing_in("us");
@@ -516,7 +513,7 @@ fn the_three_tabs_with_the_preview_fit_and_can_be_looked_at() {
     for ppp in [1.0_f32, 1.25] {
         for units in ["us", "metric"] {
             for size in [[480.0_f32, 420.0], [1280.0, 900.0]] {
-                let textures = crate::stencils::Textures::default();
+                let textures = crate::stencils::stencils::Textures::default();
                 let session = diacraft_testkit::fixtures::landscape_session();
                 let app = diacraft_ui_egui::DiacraftApp::new(session, None).with_inline_pictures(diacraft_ui_egui::render_worker::bundled_drawer());
                 let mut w = crate::support::fast_window_at_with(app, size, ppp, textures.clone());
@@ -552,7 +549,7 @@ fn the_three_tabs_with_the_preview_fit_and_can_be_looked_at() {
                         std::fs::create_dir_all(dir).unwrap();
                         let tag = format!("{}-{}x{}-{}", units, size[0], size[1], (ppp * 100.0) as u32);
                         let file = format!("{}-{tag}.png", tab.to_lowercase().replace(' ', "-"));
-                        crate::stencils::save_png(&dir.join(file), crate::stencils::paint(&w, &textures));
+                        crate::stencils::stencils::save_png(&dir.join(file), crate::stencils::stencils::paint(&w, &textures));
                     }
                 }
                 press(&mut w, "pagesetup.cancel");
@@ -716,7 +713,7 @@ fn ok_sends_the_size_the_box_shows_when_the_page_had_no_named_size() {
     assert_eq!(w.state().ui_panics(), 0);
 }
 
-/// CodeRabbit s5-13 #10: the Preview does not show a page smaller than the 0.1 in floor `page.size` takes.
+/// The Preview does not show a page smaller than the 0.1 in floor `page.size` takes.
 #[test]
 fn the_preview_does_not_show_a_page_below_the_floor_of_page_size() {
     let mut w = drawing_in("us");
@@ -730,7 +727,7 @@ fn the_preview_does_not_show_a_page_below_the_floor_of_page_size() {
     assert_eq!(w.state().ui_panics(), 0);
 }
 
-/// CodeRabbit s5-13 #12: a click on the unit the list already shows is the person's choice. The scale chosen after does not change the units, and OK sends them.
+/// A click on the unit the list already shows is the person's choice. The scale chosen after does not change the units, and OK sends them.
 #[test]
 fn a_click_on_the_unit_shown_is_a_choice() {
     let mut w = drawing_in("us");
@@ -750,7 +747,7 @@ fn a_click_on_the_unit_shown_is_a_choice() {
     assert_eq!(w.state().ui_panics(), 0);
 }
 
-/// CodeRabbit s5-13 #17: the Fit preview follows the drawing: a shape a program puts while the dialog is open is fitted too.
+/// The Fit preview follows the drawing: a shape a program puts while the dialog is open is fitted too.
 #[test]
 fn the_fit_preview_follows_the_drawing() {
     let mut w = drawing_in("us");

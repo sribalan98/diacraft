@@ -2,7 +2,7 @@
 //! writes the same files on every system, and the workflows hold it to that: one job of a release makes the files and stops unless they are the index's, every other job takes them from it,
 //! and the CI jobs on Windows and macOS write them again and find the committed index.
 
-use crate::deploy_site::{BY_HAND, RELEASE, header, live, step, steps, value};
+use crate::site::deploy_site::{BY_HAND, RELEASE, header, live, step, steps, value};
 
 /// What the job keeps, and where each job that needs the files puts them.
 const ARTIFACT: &str = "uses: actions/download-artifact@";

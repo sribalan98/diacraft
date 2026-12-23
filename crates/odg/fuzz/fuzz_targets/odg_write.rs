@@ -1,57 +1,13 @@
-//! `cargo fuzz run odg_write`: the drawing writer on a read-then-write of any package. A first byte of 0 or more makes that many (at most 8) edits of
-//! the model out of the next bytes (move, delete, reorder, resize a shape of the first page, restyle one, retext one, set the page's height, move a point of an
-//! outline, put a new rectangle on the page, turn one, flip one, put a new connector between two, turn a gradient off with a colour; added the last four
-//! adds a line end on a shape (every number 1 to 45 is written, with a band class in the marker's name; 0, 46 to 49 and a size past 6 are refused in words),
-//! and a text edit across runs and paragraphs: a line feed, a run's or a paragraph's
-//! marker with a new row of cells, a line feed taken out; a new rectangle and a reorder in one save are ops 9 and 2 together; adds op 16, a style sheet
-//! added last and a shape linked to it, and op 17, the Snap and Glue words; a new shape that is turned or flipped (ops 9 with 10 and 11) is written now, and so is a turned or flipped group),
-//! after a byte of [`Flags`] (the version the parts declare, no `office:automatic-styles`, a page that is an empty element, the OpenOffice.org manifest), and the
-//! rest the page body of an otherwise honest
-//! package (with a `styles.xml` of a page layout and a master page), so the fuzzer explores the writer's scan, splice and numbering and not only the
-//! archive; a first byte of 255 reads the rest as a package as it is, and saves it unedited. A save gives bytes that read again, with an index of as
-//! many pages as the model, or an error of a known class; an unedited save keeps every part; a second save of the same model through the new index
-//! is no edit, and gives the same bytes; anything else is a crash the fuzzer reports. Reads the first byte divided by 9 as well ([`Kind`]): the package is
-//! a drawing template (`.otg`), and the save asks for a kind (`WriteOptions::variant`); a save that was asked for a kind gives a package that states it in
-//! `mimetype` and in the manifest's root row, with every other part the original's. A first byte of 254 or 253 reads the rest as a package as it is and asks for a
-//! drawing or for a template: a hostile package saved as the other kind, whose unedited save changes exactly the root row's media type and the
-//! bytes of `mimetype`.
-//! Adds the page edits, ops of 192 and more (a page added, of the first page's layout or of another size or with a copy of its first shape; taken away; put in
-//! another place; renamed, to a name from a table of hard ones or to another page's; every page put in the reverse order), and a drawing of up to two pages more than
-//! the one the body is on (the number of bytes of the body modulo 3: one an empty element): a save of a changed list of pages gives bytes that read back with the model's
-//! pages in its order under its names and `ID`s, and a second save through the new index is no edit.
-//! Adds ops 40 to 43: a cell of a `Character` or a `Paragraph` row edited (the style of the paragraph or the run is then made from the file's own, with only
-//! the changed cells' attributes), the place of the pin set as a constant (the pin compensating or not), and a `LayerMember` set.
-//! Adds ops 44 (a layer of the page renamed) and 45 (every run of a shape given a size of its own), and a layer set to the document.
-//! Adds op 46, a connector's route respelled as the engine's rebuild of line jumps leaves it (the corners the same, a point on a leg dropped, a hop put on a leg or
-//! taken away), and the property of for a run of that op alone: every `draw:connector` start tag the page body holds is in the saved part as it was, in the save
-//! and in a second one from the index the first gave (the amount's low bit says hop on or off, and the second save flips it).
-//! Adds op 47, a corner of a connector's route moved (the route is another, whatever its hop), and the property of for a run of
-//! ops 46 and 47 alone: after the save, and after a second save from the index the first gave with the hop the other way, every connector whose route has **no hop** reopens
-//! with the corners the model has (a route a save kept for its hop is the file's until a save writes the model's).
-//! Adds op 48, the first page's size (its height grown or shortened, its width changed), to the run of route edits: the corners kept for a route a
-//! save kept are the file's in the page as that save left it, so the property of now also holds across a page that changes height, in the save that keeps the
-//! route and in a later one that carries it (the re-review's blocker); the hop of op 46 may be the gap style's (a `MoveTo` in the middle of the route), and the target's
-//! reading of a hop sees it; and a chain that keeps a route in a save that leaves the page as it is, carries it across the save that changes it and then takes the hop
-//! away. It also narrows what the target lets by of `write_self_check`: only the refusal of a part that does not scan, and only when the input already
-//! has a control character in that part or its own part does not scan ([`is_unscannable_part`]).
-//! Gives a package whose page body is 3 bytes long modulo 4 the style sheets a drawing program writes (`office:styles`: a graphic style sheet with a fill, a line and text
-//! properties, one whose parent it is, a paragraph style sheet, a style sheet with a bitmap fill and the fill image's definition) and the picture's entry with its row, and an automatic
-//! style `gr4` of a bitmap fill that the page body may name, so that the model writer writes style sheets natively and pictures of fill images; a model written from nothing then holds
-//! every fill image's picture in the package and reads back with the style sheets the model has.
-//! Adds op 51: a one-dimensional shape of a geometry of its own put on the first page (a segment of two to six points, a cubic row when the byte says so, a section that fills
-//! or has no line, ends that may be level or one point, a route style of 16 or none, and a glue to the page's first shape or none): written as the polyline or the path it draws when it is
-//! glued at no end, as a connector of the type `line` when it is glued (a polyline has no glue another program keeps) or, when it is none of those, as it was; a save
-//! reads back with the model's ends, and a second one through the new index is no edit.
-//! Adds op 52, the glue of a connector of the first page changed (the one `which` picks among them): by the amount's two low bits, its begin taken off its shape, its
-//! end taken off its shape, its begin or its end glued to a point of another shape of the page (the amount's next bits pick the shape and the row) or to the whole of it. A save gives
-//! bytes that read again with the glue the model has (the writer's own check refuses a save that does not), and a second save through the new index is no edit.
-//! Adds op 53, the connection points of a shape of the first page changed (a row put in, two, the last taken away, every `X` set): a save writes the shape's glue points
-//! as the file says them, or leaves them in DiaCraft's data, and gives bytes that read again or is refused in words.
-//! Writes the same changes from nothing (`model_points`): the model of any package with the connection points of one shape changed as op 52 does it, and a turn of that shape, and its flips, the
-//! input's last byte picks, written by `write_with(doc, None, ..)`: bytes that read again and are the same bytes a second time, or an error of a known class that is no fault of the writer.
-//! Adds, for a run whose edits are all text edits (ops 6 and 15), the property of R10: every bookmark, reference mark and soft page break the page body holds
-//! stands in the saved `content.xml` as often as before (a text edit moves a zero-width element and never drops one), and the seeds of the target hold them in
-//! every form R10 places (a point, a range across paragraphs, inside a span, in a list item, in a paragraph that is taken out or joined, beside spaces and fields).
+//! `cargo fuzz run odg_write`: the drawing writer on a read-then-write of any package, edited by the ops the fuzzer chooses or unedited.
+//!
+//! A first byte below 253 makes that many edits of the model, at most 8 (the byte modulo 9), of three bytes each ([`edit`]), and asks for the kind
+//! and the form the byte divided by 9 says ([`Kind`]); a byte of [`Flags`] follows, and the rest is the page body of an otherwise honest package
+//! ([`package`]) or flat drawing ([`flat`]), so that the fuzzer explores the writer's scan, splice and numbering and not only the archive. A first
+//! byte of 255 reads the rest as a package as it is and saves it unedited; 254 and 253 do the same, asking for a drawing or for a template. A save
+//! gives bytes that read again, with an index of as many pages as the model, or an error of a known class; an unedited save keeps every part; and a
+//! second save of the same model through the new index is no edit, and gives the same bytes. Each op's function, and the comment above each check,
+//! says what else a save holds; the model is also written from nothing ([`model_write`], [`empty_fields`], [`model_points`]). Anything else is a
+//! crash the fuzzer reports.
 #![no_main]
 
 use std::sync::Arc;
@@ -78,7 +34,7 @@ const ROOT: &str = concat!(
 
 /// What the byte after the count says of the package round the page body: its bits 0 and 1 the version the parts declare (0 ODF 1.3, 1 ODF 1.1, 2
 /// ODF 1.0, 3 none), bit 2 that `content.xml` has no `office:automatic-styles` element, bit 3 that a page with no shape is written as an empty element, and
-/// bit 4 that the manifest has the OpenOffice.org document type declaration. The seeds of the milestone-1 faults are inputs with these bits.
+/// bit 4 that the manifest has the OpenOffice.org document type declaration. The seeds of the faults are inputs with these bits.
 #[derive(Clone, Copy)]
 struct Flags(u8);
 
@@ -167,7 +123,7 @@ impl Kind {
 /// The shapes a visit writes back as they were, as a page's first shapes: a rectangle that holds the id a connector names and a glue point of its own, a second target whose
 /// id is a `draw:id` alone, a connector between them, a group with no name whose own style and glue point are the file's, a polygon whose view box the reader cannot read and a polyline
 /// whose points it cannot, two shapes that claim one id, and two rectangles whose ids are a `draw:id` alone (`n1`, `n2`) with a connector that names them: with the
-/// flag byte of an ODF 1.0 file the input is the vector of that task, which ODF 1.4 takes only as a pair.
+/// flag byte of an ODF 1.0 file the input is that vector, which ODF 1.4 takes only as a pair.
 const SEED_SHAPES: &str = concat!(
     r#"<draw:rect draw:style-name="gr1" xml:id="s1" draw:id="s1" svg:x="1cm" svg:y="1cm" svg:width="4cm" svg:height="2cm"><draw:glue-point draw:id="5" svg:x="10%" svg:y="-20%" draw:escape-direction="horizontal"/></draw:rect>"#,
     r#"<draw:rect draw:style-name="gr1" draw:id="s2" svg:x="8cm" svg:y="1cm" svg:width="4cm" svg:height="2cm"/>"#,
@@ -242,7 +198,8 @@ fn flat(body: &[u8], flags: Flags, kind: Kind) -> Option<Vec<u8>> {
     Some(out)
 }
 
-/// The style sheets a drawing program writes, with a bitmap fill and its definition, for `office:styles`.
+/// The style sheets a drawing program writes, for `office:styles`: a graphic style sheet with a fill, a line and text properties, one it is the
+/// parent of, a paragraph style sheet, and a style sheet with a bitmap fill and the fill image's definition.
 const SHEETS: &str = concat!(
     r#"<draw:fill-image draw:name="Img1" xlink:href="Pictures/fill.png" xlink:type="simple" xlink:show="embed" xlink:actuate="onLoad" xmlns:xlink="http://www.w3.org/1999/xlink"/>"#,
     r##"<style:style style:name="standard" style:family="graphic"><style:graphic-properties draw:stroke="solid" svg:stroke-color="#3465a4" draw:fill="solid" draw:fill-color="#729fcf" fo:padding-left="0.25cm"/><style:paragraph-properties fo:margin-left="0cm"/><style:text-properties fo:font-size="18pt" style:font-size-asian="18pt"/></style:style>"##,
@@ -270,10 +227,18 @@ fn with_sheets(common: &str) -> String {
     }
 }
 
+/// Whether the page body gets the style sheets and a fill image, for a body 3 bytes long modulo 4: the style sheets of [`SHEETS`], the picture's
+/// entry with its row, and an automatic style `gr4` of a bitmap fill that the page body may name, so that the model writer writes style sheets
+/// natively and the pictures of fill images ([`model_write`]).
+fn style_sheets_and_fill_image(body: &[u8]) -> bool {
     // The style sheets and a fill image, for a body 3 bytes long modulo 4.
-    let sheets = body.len() % 4 == 3;
+    body.len() % 4 == 3
+}
+
+/// The automatic styles the page's shapes may share, so that a restyle clones, edits in place and orphans (or none at all).
+fn automatic_styles(flags: Flags) -> &'static str {
     // With an automatic style that the page's shapes may share, so that a restyle clones, edits in place and orphans (or with none at all).
-    let styles = if flags.no_automatic_styles() {
+    if flags.no_automatic_styles() {
         ""
     } else {
         concat!(
@@ -285,7 +250,7 @@ fn with_sheets(common: &str) -> String {
             // lowercase, a position and a language), which an edit of another cell leaves as they are.
             r##"<style:style style:name="P1" style:family="paragraph"><style:paragraph-properties fo:text-align="center" style:line-spacing="0.1cm"><style:tab-stops><style:tab-stop style:position="2cm" style:leader-style="dotted" style:leader-text="."/></style:tab-stops></style:paragraph-properties></style:style>"##,
             r##"<style:style style:name="T1" style:family="text"><style:text-properties fo:font-weight="bold" style:text-underline-style="wave" style:text-underline-color="#ff0000" fo:text-transform="lowercase" style:text-position="33% 58%" fo:language="de"/></style:style>"##,
-            // GATE.b94e.F1: an attribute of an earlier ODF version on a paragraph's properties (`text:enable-numbering`, which 1.2 and 1.4 have no place for: the model writer carries it in an attribute of
+            // An attribute of an earlier ODF version on a paragraph's properties (`text:enable-numbering`, which 1.2 and 1.4 have no place for: the model writer carries it in an attribute of
             // DiaCraft's), the carrier itself, and attributes of the standard's namespaces that a properties element may and may not take (`text:number-lines`, `text:display`, `draw:fill-color`).
             r##"<style:style style:name="P2" style:family="paragraph"><style:paragraph-properties fo:text-align="center" text:enable-numbering="false" text:number-lines="true" draw:fill-color="#00ff00"/></style:style>"##,
             r##"<style:style style:name="P3" style:family="paragraph"><style:paragraph-properties fo:text-align="right" xmlns:diacraft="urn:app.diacraft:extension" diacraft:older-enable-numbering="true"/></style:style>"##,
@@ -308,7 +273,12 @@ fn with_sheets(common: &str) -> String {
             // A shape's bitmap fill, named by the fill image of the style sheets (when the package has them).
             r#"<style:style style:name="gr4" style:family="graphic" style:parent-style-name="Filled"><style:graphic-properties draw:fill="bitmap" draw:fill-image-name="Img1"/></style:style></office:automatic-styles>"#
         )
-    };
+    }
+}
+
+/// Adds the pages of a drawing of more than one page, so that the page edits have pages to take away, move and rename: up to two more, of no shape, one of them an empty element.
+/// There are as many as the length of the page body modulo 3.
+fn more_pages(content: &mut Vec<u8>, body: &[u8]) {
     // A drawing of more than one page, so that the page edits have pages to take away, move and rename: up to two more, of no shape, one of them an empty element.
     for k in 0..body.len() % 3 {
         if k == 0 {
@@ -317,8 +287,12 @@ fn with_sheets(common: &str) -> String {
             content.extend_from_slice(b"<draw:page draw:name=\"q1\" draw:master-page-name=\"Default\"></draw:page>");
         }
     }
+}
+
 /// An honest package around the page body `body`, as `flags` says, of the kind `kind` says.
 fn package(body: &[u8], flags: Flags, kind: Kind) -> Option<Vec<u8>> {
+    let sheets = style_sheets_and_fill_image(body);
+    let styles = automatic_styles(flags);
     let version = flags.version();
     let fonts = if flags.empty_font_decls() { "<office:font-face-decls/>" } else { "" };
     let mut content = format!(
@@ -340,6 +314,7 @@ fn package(body: &[u8], flags: Flags, kind: Kind) -> Option<Vec<u8>> {
         content.extend_from_slice(body);
         content.extend_from_slice(b"</draw:page>");
     }
+    more_pages(&mut content, body);
     content.extend_from_slice(b"\n</office:drawing></office:body></office:document-content>");
     let common = if sheets { with_sheets(flags.common_styles()) } else { flags.common_styles().to_owned() };
     let styles = format!("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<office:document-styles {ROOT}{version}>{common}{STYLES_TAIL}");
@@ -372,11 +347,11 @@ fn package(body: &[u8], flags: Flags, kind: Kind) -> Option<Vec<u8>> {
     w.finish().ok()
 }
 
-/// The classes a save may give. **`write_self_check` is one only for a part of the input the scan cannot read** (and the reviews): the check of
+/// The classes a save may give. **`write_self_check` is one only for a part of the input the scan cannot read**: the check of
 /// the bytes made reads back the tags the save wrote on (names twice, values the reader refuses), so bytes that do not check are a bug of the writer, which the target must
 /// find and not let pass as an error of a known class; but a page body with a control character in it (U+0010) is read, and its part does not scan, so any edited save of it
-/// is refused in words (`content.xml does not scan`) with nothing written. **The words alone are not enough** (MEDIUM): the writer says
-/// " does not scan: " of bytes it made itself as well (`write/mod.rs`: the check of the parts a save made), so a fault of the writer that writes XML which does not scan
+/// is refused in words (`content.xml does not scan`) with nothing written. **The words alone are not enough**: the writer says
+/// " does not scan: " of bytes it made itself as well (`write/check_made.rs`: the check of the parts a save made), so a fault of the writer that writes XML which does not scan
 /// would have passed as that refusal. The refusal is let by **only when the input's own part is one the scan cannot read** ([`part_does_not_scan`]): it already holds a
 /// control character, or the scan of the container refuses it as it is, which is the first thing the writer's scan does. The part is the one the error names
 /// (`content.xml` or `styles.xml`), and any of the two when it names none (`the part made`); a flat document is the one part under both names. `input` is the bytes the
@@ -531,8 +506,8 @@ fn page_edit(doc: &mut Document, (op, which, amount): (u8, u8, u8)) {
 /// not, and a word that is not a number; ops 18 and 19 take the last style sheet away and fill in or empty the cells of one.
 fn style_or_words(doc: &mut Document, (op, which, amount): (u8, u8, u8)) {
     // Op 18 takes the last style sheet away, as an undo of one a save added does (the shapes that named it are put back on the root when the byte's low bit is set, and
-    // left naming it otherwise: a model no command makes); op 19 gives the style sheet the byte names the cells of a `Theme` style, or takes its cells away (
-    // the cells of an empty common style are carried, any other change of a style sheet of the file is refused in words).
+    // left naming it otherwise: a model no command makes); op 19 gives the style sheet the byte names the cells of a `Theme` style, or takes its cells away
+    // (the cells of an empty common style are carried, any other change of a style sheet of the file is refused in words).
     if op == 18 {
         let keep = doc.styles.len().saturating_sub(1);
         let gone = u32::try_from(keep).unwrap_or(u32::MAX);
@@ -596,7 +571,7 @@ fn style_or_words(doc: &mut Document, (op, which, amount): (u8, u8, u8)) {
     };
 }
 
-/// Ops 40 to 43 (their `op % 16` is 8 to 11: not 6 or 15, which the property takes for a text edit): a cell of a row the shape holds is edited, so
+/// Ops 40 to 43 (their `op % 16` is 8 to 11: not 6 or 15, which the zero-width text-edit property takes for a text edit): a cell of a row the shape holds is edited, so
 /// that the writer makes the style of a paragraph or a run from the style the file has, with only the attributes of the cells that changed (op 40 a `Character`
 /// row's, 41 a `Paragraph` row's); op 42 sets the place of the pin as a constant, the pin compensating when the amount's low bit says so; op 43 puts the shape on
 /// the layer of a row of the page (a shape that is new is written on it). The row, the cell and the value are from the bytes.
@@ -679,7 +654,7 @@ fn row_edit(doc: &mut Document, (op, which, amount): (u8, u8, u8)) {
     }
 }
 
-/// Op 46 (its `op % 16` is 14, which the property does not take for a text edit): the route of a connector of the first page (the one `which` picks
+/// Op 46 (its `op % 16` is 14, which the zero-width text-edit property does not take for a text edit): the route of a connector of the first page (the one `which` picks
 /// among them) is written again as the engine's rebuild of line jumps writes it, **the same corners in other rows**: a `MoveTo` and a `LineTo` row for each corner, the
 /// points the file held on a leg left out, and, when the amount's low bit is 1, a hop on a leg (a `LineTo` to 40% of it and an `ArcTo` to 60%: the chord's ends lie on the
 /// leg), the leg being the one the amount's other bits pick. **When the byte `which` has its high bit set the hop is the gap style's** (a `MoveTo` to 60% of
@@ -748,12 +723,12 @@ fn route_respell(doc: &mut Document, (_, which, amount): (u8, u8, u8)) {
     section.rows = rows.into();
 }
 
-/// Op 47 (its `op % 16` is 15, a text edit to the property, which a run of this op alone is not: its edits are 47s and the property holds
+/// Op 47 (its `op % 16` is 15, a text edit to the zero-width text-edit property, which a run of this op alone is not: its edits are 47s and the property holds
 /// for them all the same, since it asks of text edits only that no zero-width element goes): the `X` of one row of a connector's route, in the connector's own frame, moves
 /// by a share of an inch from the byte, so that the route has other corners than the file's. The connector is the one `which` picks among the page's, and the row the
 /// amount's. **Never the first row or the last**: they are the route's two ends, where the connector's own ends are (a `Begin` and an `End` the model keeps in step with them),
-/// and a route that starts or stops elsewhere than its connector is no route an edit makes (the re-check, MEDIUM: shifted off its end, the route was written
-/// from the end and read back with another corner, a property that crashed on a non-bug).
+/// and a route that starts or stops elsewhere than its connector is no route an edit makes (one shifted off its end is written
+/// from the end and read back with another corner).
 fn route_shift(doc: &mut Document, (_, which, amount): (u8, u8, u8)) {
     let Some(page) = doc.pages.get_mut(0) else { return };
     let page = Arc::make_mut(page);
@@ -894,7 +869,11 @@ fn dash_look(doc: &mut Document, (_, which, amount): (u8, u8, u8)) {
     }
 }
 
-/// Op 51: a new one-dimensional shape of a geometry of its own on the first page, from the bytes (see the target's documentation). `next_id` is an `ID` above the page's.
+/// Op 51: a new one-dimensional shape of a geometry of its own on the first page, from the bytes: a segment of two to six points, a cubic row when
+/// the byte says so, a section that fills or has no line, ends that may be level or one point, a route style of 16 or none, and a glue to the page's
+/// first shape or none. A save writes it as the polyline or the path it draws when it is glued at no end, as a connector of the type `line` when it
+/// is glued (a polyline has no glue another program keeps), or, when it is none of those, as it was; it reads back with the model's ends, and a
+/// second save through the new index is no edit. `next_id` is an `ID` above the page's.
 fn segment_new(doc: &mut Document, (_, which, amount): (u8, u8, u8), next_id: u32) {
     let Some(page) = doc.pages.get_mut(0) else { return };
     let page = Arc::make_mut(page);
@@ -965,10 +944,12 @@ fn segment_new(doc: &mut Document, (_, which, amount): (u8, u8, u8), next_id: u3
     }
 }
 
-/// Op 52 (its `op % 16` is 4, not a text edit to the property): the glue of a connector of the first page changes, as `connector.reconnect` leaves the model: the
-/// old `Connect` row of the end gone, and a new one when the end is glued to a shape (the end's two cells then hold the glue's formula, with the value they had), or none and the end's
-/// cells plain. The amount's two low bits say what: 0 the begin taken off its shape, 1 the end, 2 the begin and 3 the end glued to another shape of the page that is no connector (the
-/// next two bits pick which) at a row of it (the two after pick one of the four side middles, or, from the byte's high bit, the whole of the shape).
+/// Op 52 (its `op % 16` is 4, not a text edit to the zero-width text-edit property): the glue of a connector of the first page changes, as
+/// `connector.reconnect` leaves the model: the old `Connect` row of the end gone, and a new one when the end is glued to a shape (the end's two cells
+/// then hold the glue's formula, with the value they had), or none and the end's cells plain. The amount's two low bits say what: 0 the begin taken
+/// off its shape, 1 the end, 2 the begin and 3 the end glued to another shape of the page that is no connector (the next two bits pick which) at a
+/// row of it (the two after pick one of the four side middles, or, from the byte's high bit, the whole of the shape). A save gives bytes that read
+/// again with the glue the model has (the writer's own check refuses a save that does not), and a second save through the new index is no edit.
 fn glue_look(doc: &mut Document, (_, which, amount): (u8, u8, u8)) {
     let Some(page) = doc.pages.get_mut(0) else { return };
     let page = Arc::make_mut(page);
@@ -1016,9 +997,9 @@ fn glue_look(doc: &mut Document, (_, which, amount): (u8, u8, u8)) {
     }
 }
 
-/// Op 53 (its `op % 16` is 5, not a text edit to the property): the connection points of a shape of the first page (a childless shape that is no connector, the one `which` picks) change as a doubling or a halving leaves
+/// Op 53 (its `op % 16` is 5, not a text edit to the zero-width text-edit property): the connection points of a shape of the first page (a childless shape that is no connector, the one `which` picks) change as a doubling or a halving leaves
 /// the model: by the amount's two low bits, one row appended (a place the rest of the amount picks, a constant), two appended, the last row taken away, or every row's `X` set to a
-/// constant the amount picks. A shape of the file then has glue points written or taken out (`write/glue.rs`), a shape the save writes has them listed in its geometry, and a save that
+/// constant the amount picks. A shape of the file then has glue points written or taken out (`write/splice/shapes/glue.rs`), a shape the save writes has them listed in its geometry, and a save that
 /// cannot say them leaves them in DiaCraft's data: a save gives bytes that read again or is refused in words, and a second save through the new index is no edit.
 fn points_look(doc: &mut Document, (_, which, amount): (u8, u8, u8)) {
     let Some(page) = doc.pages.get_mut(0) else { return };
@@ -1108,7 +1089,7 @@ fn route_corners(doc: &Document) -> std::collections::BTreeMap<u32, (bool, Vec<(
     out
 }
 
-/// SECNAME, ops 24 to 27 (not 20 to 23: 22 has an `op % 16` of 6, which the property takes for a text edit): a drag of a custom shape's handle, as a
+/// Ops 24 to 27 (not 20 to 23: 22 has an `op % 16` of 6, which the zero-width text-edit property takes for a text edit): a drag of a custom shape's handle, as a
 /// recalculation leaves the sheet (the cached values move, the formulas stay). The handles' section is the model's `Control` (a formula spells it `Controls.`), and
 /// the modifiers are the `User` rows `ODFMod<n>`. Op 24 moves the handle and the modifiers, 25 the handle and one modifier, 26 the handle alone (no modifier
 /// follows it: the section is carried whole), 27 the modifiers alone. The value is from the byte.
@@ -1138,7 +1119,12 @@ fn handle_drag(doc: &mut Document, (op, which, amount): (u8, u8, u8)) {
     }
 }
 
-/// Makes the edit `(op, which, amount)` to the first page's top-level shapes, or (`op` 192 and up) to the pages.
+/// Makes the edit `(op, which, amount)` to the first page's top-level shapes, or (`op` 192 and up) to the pages. Ops 16 to 19, 24 to 27 and 40 to 53
+/// are made by the functions whose docs name them. Any other `op` below 192 is read by `op % 16`: a move (0), a deletion (1), a reorder (2), a resize
+/// (3), a restyle (4 and 5), a retext (6), the page's height (7), a point of an outline moved (8), a new rectangle on the page (9), a turn (10), a
+/// flip (11), a new connector between two shapes (12), a gradient turned off with a colour (13), a line end (14), and a text edit across runs and
+/// paragraphs (15). A new rectangle and a reorder in one save are ops 9 and 2 together; a new shape that is turned or flipped (ops 9 with 10 and 11)
+/// is written, and so is a turned or flipped group.
 fn edit(doc: &mut Document, (op, which, amount): (u8, u8, u8), next_id: u32) {
     if matches!(op, 16..=19) {
         style_or_words(doc, (op, which, amount));
@@ -1198,6 +1184,19 @@ fn edit(doc: &mut Document, (op, which, amount): (u8, u8, u8), next_id: u32) {
     // An `ID` above every top-level one and the index's, which a new shape of an earlier edit of this run took.
     let next_id = next_id.max(page.shapes.iter().map(|s| s.id).max().unwrap_or(0).saturating_add(1));
     match op % 16 {
+        0 | 1 | 2 | 3 | 8 | 10 | 11 => shape_geometry_edit(page, (op, which, amount), at),
+        9 => new_rectangle_edit(page, (op, which, amount), next_id),
+        12 => connector_edit(page, (op, which, amount), at, count, next_id),
+        6 | 15 => text_edit(page, (op, which, amount), at),
+        4 | 5 | 13 | 14 => style_edit(page, (op, which, amount), at),
+        7 => page_height_edit(page, amount),
+        _ => {}
+    }
+}
+
+/// Changes to a shape's place or form: a turn, a flip, a move, a resize, a deletion, a reorder, or a point of its outline.
+fn shape_geometry_edit(page: &mut Page, (op, _, amount): (u8, u8, u8), at: usize) {
+    match op % 16 {
         // A turn: the angle in radians from the byte.
         10 => {
             let Some(shape) = page.shapes.get_mut(at) else { return };
@@ -1207,7 +1206,7 @@ fn edit(doc: &mut Document, (op, which, amount): (u8, u8, u8), next_id: u32) {
                 .cells
                 .insert(CellName::new("Angle"), Cell::constant(Value::from_number(angle).unwrap_or_else(|| Value::from_text("0"))).with_unit("RAD"));
         }
-        // A flip, on either axis or both, with the turn beside it (milestone-1 class F5).
+        // A flip, on either axis or both, with the turn beside it.
         11 => {
             let Some(shape) = page.shapes.get_mut(at) else { return };
             let sheet = Arc::make_mut(&mut Arc::make_mut(shape).sheet);
@@ -1217,8 +1216,6 @@ fn edit(doc: &mut Document, (op, which, amount): (u8, u8, u8), next_id: u32) {
                 }
             }
         }
-        // A new connector from this shape to the next one, glued at both ends (class F1: a part of ODF 1.0 or 1.1 has no `svg:d` and no `xml:id`).
-        12 => {
         0 | 3 => {
             let Some(shape) = page.shapes.get_mut(at) else { return };
             let shape = Arc::make_mut(shape);
@@ -1249,24 +1246,21 @@ fn edit(doc: &mut Document, (op, which, amount): (u8, u8, u8), next_id: u32) {
                 row.cells.insert(CellName::new("X"), Cell::constant(Value::from_text(&format!("{}", f64::from(amount) / 8.0))));
             }
         }
-        // A new rectangle after the last shape (op 9).
-        _ => {
+        _ => {}
+    }
+}
+
+/// A new connector from this shape to the next one, glued at both ends (class F1: a part of ODF 1.0 or 1.1 has no `svg:d` and no `xml:id`).
+fn connector_edit(page: &mut Page, (_, _, amount): (u8, u8, u8), at: usize, count: usize, next_id: u32) {
     let (Some(from), Some(to)) = (page.shapes.get(at).map(|s| s.id), page.shapes.get((at + 1) % count).map(|s| s.id)) else { return };
     let mut shape = Shape::new(next_id);
     let sheet = Arc::make_mut(&mut shape.sheet);
     let (x1, y1, x2, y2) = (1.0, 1.0 + f64::from(amount) / 32.0, 3.0 + f64::from(amount) / 16.0, 2.0);
     let length = ((x2 - x1) * (x2 - x1) + (y2 - y1) * (y2 - y1)).sqrt();
     let number = |v: f64| Value::from_number(v).unwrap_or_else(|| Value::from_text("0"));
-            for (name, v) in [
-                ("BeginX", x1),
-                ("BeginY", y1),
-                ("EndX", x2),
-                ("EndY", y2),
-                ("Width", length),
-                ("Height", 0.0),
-                ("LocPinX", length / 2.0),
-                ("LocPinY", 0.0),
-            ] {
+    for (name, v) in
+        [("BeginX", x1), ("BeginY", y1), ("EndX", x2), ("EndY", y2), ("Width", length), ("Height", 0.0), ("LocPinX", length / 2.0), ("LocPinY", 0.0)]
+    {
         sheet.cells.insert(CellName::new(name), Cell::constant(number(v)).with_unit("IN"));
     }
     sheet.cells.insert(CellName::new("PinX"), Cell::constant(number((x1 + x2) / 2.0)).with_unit("IN"));
@@ -1296,6 +1290,11 @@ fn edit(doc: &mut Document, (op, which, amount): (u8, u8, u8), next_id: u32) {
         });
     }
     page.connects = Connects::from_vec(rows);
+}
+
+/// Changes to a shape's text: a text edit across runs and paragraphs, or a retext.
+fn text_edit(page: &mut Page, (op, _, amount): (u8, u8, u8), at: usize) {
+    match op % 16 {
         // A text edit across runs and paragraphs: by the byte, a line feed added as a part of its own, a `cp` with a new row of cells and a few characters
         // after it, a `pp` with a new row, or the first line feed taken out (two paragraphs made one).
         15 => {
@@ -1358,6 +1357,8 @@ fn edit(doc: &mut Document, (op, which, amount): (u8, u8, u8), next_id: u32) {
                 sec.rows.push(Arc::new(row));
             }
         }
+        // A retext: a letter at the end of the first characters of the shape's text.
+        _ => {
             let Some(shape) = page.shapes.get_mut(at) else { return };
             let shape = Arc::make_mut(shape);
             if let Some(text) = shape.text.as_mut() {
@@ -1367,8 +1368,13 @@ fn edit(doc: &mut Document, (op, which, amount): (u8, u8, u8), next_id: u32) {
                 }
             }
         }
-        // A page's height.
-        7 => {
+    }
+}
+
+/// Changes to a shape's style: a line end, a fill, or a restyle. A line end of every number 1 to 45 is written, with a band class in the marker's
+/// name; 0, 46 to 49 and a size past 6 are refused in words.
+fn style_edit(page: &mut Page, (op, which, amount): (u8, u8, u8), at: usize) {
+    match op % 16 {
         // A line end on a shape: the number from the byte, 0 to 49 (those the writer has no art for are refused in words, 46 to 49 are no number), a size
         // class that may be one past what has a base, the weight of the line, and the begin too when the byte says so.
         14 => {
@@ -1384,7 +1390,6 @@ fn edit(doc: &mut Document, (op, which, amount): (u8, u8, u8), next_id: u32) {
             }
             sheet.cells.insert(CellName::new("LineWeight"), Cell::constant(number(f64::from(amount % 20) / 72.0)));
         }
-        }
         // A colour on a shape that may hold a gradient, a hatch or a bitmap, or no fill mode at all: the gradient flag turned off (class F4).
         13 => {
             let Some(shape) = page.shapes.get_mut(at) else { return };
@@ -1397,7 +1402,7 @@ fn edit(doc: &mut Document, (op, which, amount): (u8, u8, u8), next_id: u32) {
         }
         // A restyle: a colour from the bytes, or the fill's pattern toggled; and a rename and a link to a master, which are tier 2 on a shape of the
         // file and make the save stamp the fingerprint of the file's own `draw:name` and outline: a save that is refused by the check of its own bytes is a crash.
-        4 | 5 => {
+        _ => {
             let Some(shape) = page.shapes.get_mut(at) else { return };
             let shape = Arc::make_mut(shape);
             if amount & 0x80 != 0 {
@@ -1414,8 +1419,11 @@ fn edit(doc: &mut Document, (op, which, amount): (u8, u8, u8), next_id: u32) {
                 cell.value = Value::from_number(f64::from(amount % 2));
             }
         }
-        // A retext: a letter at the end of the first characters of the shape's text.
-        6 => {
+    }
+}
+
+/// A page's height.
+fn page_height_edit(page: &mut Page, amount: u8) {
     let sheet = Arc::make_mut(&mut page.sheet);
     if let Some(cell) = sheet.cells.get_mut("PageHeight")
         && let Some(v) = cell.value.as_ref().and_then(Value::number)
@@ -1423,11 +1431,12 @@ fn edit(doc: &mut Document, (op, which, amount): (u8, u8, u8), next_id: u32) {
         cell.value = Value::from_number(v + f64::from(amount % 16) / 4.0);
     }
 }
+
+/// A new rectangle after the last shape (op 9).
+fn new_rectangle_edit(page: &mut Page, (_, which, amount): (u8, u8, u8), next_id: u32) {
     let mut shape = Shape::new(next_id);
     let sheet = Arc::make_mut(&mut shape.sheet);
-            for (name, v) in
-                [("Width", 1.0), ("Height", 1.0), ("LocPinX", 0.5), ("LocPinY", 0.5), ("PinX", f64::from(amount) / 16.0 + 1.0), ("PinY", 5.0)]
-            {
+    for (name, v) in [("Width", 1.0), ("Height", 1.0), ("LocPinX", 0.5), ("LocPinY", 0.5), ("PinX", f64::from(amount) / 16.0 + 1.0), ("PinY", 5.0)] {
         sheet.cells.insert(CellName::new(name), Cell::constant(Value::from_number(v).unwrap_or_else(|| Value::from_text("0"))));
     }
     let mut geometry = Section::new("Geometry", Some(0));
@@ -1460,20 +1469,23 @@ fn edit(doc: &mut Document, (op, which, amount): (u8, u8, u8), next_id: u32) {
         connection.rows.push(Arc::new(row));
     }
     sheet.sections.push(Arc::new(connection));
-            // A new picture, when the high bit of the amount says so. The type is the one of eight the byte `which` picks (the five the reader draws, a Windows
-            // metafile, an SVG, and nothing: those the reader does not draw are refused in words); the bytes after the signature come from the amount; bit 6 shows the
-            // bytes of the last new picture again (in an `Arc` of its own, or the same `Arc` when bit 5 is set); bit 4 takes the outline away, as a picture has none.
-            if amount & 0x80 != 0 {
+    if amount & 0x80 != 0 {
+        new_picture(&mut shape, page, which, amount);
+    }
+    page.shapes.push(Arc::new(shape));
+}
+
+/// A new picture, when the high bit of the amount says so. The type is the one of eight the byte `which` picks (the six the reader draws, an
+/// SVG, and nothing: those the reader does not draw are refused in words); the bytes after the signature come from the amount; bit 6 shows the
+/// bytes of the last new picture again (in an `Arc` of its own, or the same `Arc` when bit 5 is set); bit 4 takes the outline away, as a picture has none.
+fn new_picture(shape: &mut Shape, page: &Page, which: u8, amount: u8) {
     shape.kind = ShapeType::Foreign;
-                let earlier =
-                    page.shapes.iter().rev().find_map(|s| s.foreign.as_ref().and_then(|f| f.picture.clone()).filter(|m| &*m.part == "fuzz-picture"));
+    let earlier = page.shapes.iter().rev().find_map(|s| s.foreign.as_ref().and_then(|f| f.picture.clone()).filter(|m| &*m.part == "fuzz-picture"));
     let media = match earlier {
         Some(previous) if amount & 0x40 != 0 && amount & 0x20 != 0 => previous,
-                    Some(previous) if amount & 0x40 != 0 => Arc::new(Media {
-                        part: Arc::from("fuzz-picture"),
-                        content_type: Arc::from("image/png"),
-                        bytes: Arc::from(&previous.bytes[..]),
-                    }),
+        Some(previous) if amount & 0x40 != 0 => {
+            Arc::new(Media { part: Arc::from("fuzz-picture"), content_type: Arc::from("image/png"), bytes: Arc::from(&previous.bytes[..]) })
+        }
         _ => {
             let head: &[u8] = match which % 8 {
                 0 => &[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A],
@@ -1503,10 +1515,6 @@ fn edit(doc: &mut Document, (op, which, amount): (u8, u8, u8), next_id: u32) {
         Arc::make_mut(&mut shape.sheet).sections.retain(|s| s.name.as_str() != "Geometry");
     }
 }
-            page.shapes.push(Arc::new(shape));
-        }
-    }
-}
 
 /// Whether a part that declares `version` is one of ODF 1.0 or 1.1, or declares none: the writer's own reading of a version (`write::scan::is_legacy`), which the target
 /// cannot call. Such a part has no place for a connector's route (`svg:d`, `svg:viewBox`) and no `draw:line-skew` once a route is written, so the property of the route
@@ -1526,14 +1534,17 @@ fn is_legacy_version(version: Option<&str>) -> bool {
 /// double has about fifteen digits and the route is written in hundredths of a millimetre), and the writer says it could not write such a route.
 const MOST_COORDINATE: f64 = 1e9;
 
-/// The `ID`s of the connectors of the first page that the notes of a save name as ones whose route it did not write as the model has it (`RouteNotWritten`, and a route a
-/// part of ODF 1.0 or 1.1 has no place for): the save says so, and a connector it says that of keeps the file's own route, or none.
+/// The `ID`s of the connectors of the first page that the notes of a save name as ones whose route it did not write as the model has it (`RouteNotWritten`, a route a
+/// part of ODF 1.0 or 1.1 has no place for, and one that is not one line): the save says so, and a connector it says that of keeps the file's own route, or none.
 fn noted_routes(saved: &Written) -> Vec<u32> {
     saved
         .notes
         .iter()
         .filter_map(|note| match note {
-            SaveNote::RouteNotWritten { page: 0, shape } | SaveNote::RouteDroppedForVersion { page: 0, shape } => Some(*shape),
+            SaveNote::RouteNotWritten { page: 0, shape }
+            | SaveNote::RouteNotWrittenNoPath { page: 0, shape }
+            | SaveNote::RouteDroppedForVersion { page: 0, shape }
+            | SaveNote::PathNotWritten { page: 0, shape } => Some(*shape),
             _ => None,
         })
         .collect()
@@ -1630,7 +1641,7 @@ fn model_write(doc: &Document, input: &[u8], limits: &Limits) {
         Ok(written) => {
             assert!(sniff(&written.bytes).is_some(), "the package the model writer made does not say what it is");
             let (back, _) = read(&written.bytes, limits).expect("the package the model writer made reads");
-            unpaired_id(&written.bytes, limits);
+            unpaired_id(&written.bytes, doc, limits);
             let pages = |d: &Document| d.pages.iter().filter(|p| !p.background).count();
             assert_eq!(pages(&back), pages(doc), "the pages the model has are the pages the file has");
             let again = write_with(doc, None, &options).expect("a second write of a model written");
@@ -1649,9 +1660,11 @@ fn model_write(doc: &Document, input: &[u8], limits: &Limits) {
 
 /// **A shape the model writer writes with a `draw:id` carries an `xml:id` of the same value** (ODF 1.4 takes `draw:id` only beside one: the schema's
 /// `common-draw-id-attlist`). Judged on `content.xml` of what the model writer made, for the shapes the writer itself writes: the children of a `draw:page` that are shapes of ODF's drawing
-/// namespace, and the members of those that are groups, down. **Not judged**: what the file's markup holds whole (a shape inside a hyperlink wrapper `draw:a`, a text box or any other
+/// namespace, and what stands in a hyperlink or a group among those, down. **Not judged**: what the file's markup holds whole (what stands in a text box or in any other
 /// element), a page's own `draw:id`, a glue point's (its number), and any part whose root, or an element on the way, binds the prefix `draw` to another namespace.
-fn unpaired_id(bytes: &[u8], limits: &Limits) {
+///
+/// Two ids that differ are written only for a shape of the file that carries that very pair, which comes back as it was: the pair has to be one a shape of `doc` was read with.
+fn unpaired_id(bytes: &[u8], doc: &Document, limits: &Limits) {
     const DRAWING: &str = "urn:oasis:names:tc:opendocument:xmlns:drawing:1.0";
     const SHAPES: [&str; 12] =
         ["rect", "ellipse", "circle", "line", "polygon", "polyline", "path", "regular-polygon", "custom-shape", "frame", "connector", "g"];
@@ -1669,11 +1682,16 @@ fn unpaired_id(bytes: &[u8], limits: &Limits) {
         if among && local.is_some_and(|l| SHAPES.contains(&l)) {
             let value = |name: &str| el.attrs.iter().find(|(k, _)| k == name).map(|(_, v)| v.as_str());
             if let Some(id) = value("draw:id") {
-                assert_eq!(value("xml:id"), Some(id), "a shape written with a draw:id that has no xml:id of the same value beside it: {}", el.name);
+                let xml = value("xml:id");
+                assert!(
+                    xml == Some(id) || xml.is_some_and(|xml| read_with_ids(doc, xml, id)),
+                    "a shape written with a draw:id that has no xml:id of the same value beside it: {} {xml:?} {id:?}",
+                    el.name
+                );
             }
         }
-        // Below a page, and below a group among its shapes, the children are shapes; below any other element of a page they are what the file kept.
-        let below = el.name == "draw:page" || (among && local == Some("g"));
+        // Below a page, and below a group or a hyperlink among its shapes, the children are shapes; below any other element of a page they are what the file kept.
+        let below = el.name == "draw:page" || (among && matches!(local, Some("g" | "a")));
         let walk_on = below || !among;
         if !walk_on {
             continue;
@@ -1684,6 +1702,19 @@ fn unpaired_id(bytes: &[u8], limits: &Limits) {
             }
         }
     }
+}
+
+/// Whether a shape of `doc`, a member of a group included, was read with the `xml:id` `xml` and the `draw:id` `draw`.
+fn read_with_ids(doc: &Document, xml: &str, draw: &str) -> bool {
+    let mut stack: Vec<&Shape> = doc.pages.iter().flat_map(|page| page.shapes.iter()).map(|shape| &**shape).collect();
+    while let Some(shape) = stack.pop() {
+        let raw = shape.ext.get().map(|ext| &ext.odf.kept.raw);
+        if raw.is_some_and(|raw| raw.get("xml:id") == Some(xml) && raw.get("draw:id") == Some(draw)) {
+            return true;
+        }
+        stack.extend(shape.children.iter().map(|child| &**child));
+    }
+    false
 }
 
 /// The model of any package with some of the fields `meta.xml` has an element for set to an empty text (a VSDX file's empty `dc:subject` and the like), the fields chosen by two bytes of the input,
@@ -1727,9 +1758,9 @@ fn empty_fields(doc: &Document, input: &[u8], limits: &Limits) {
     }
 }
 
-/// The model of any package with the connection points of one of its shapes changed as op 52 changes them (the shape and the change picked by two bytes of the input) and
+/// The model of any package with the connection points of one of its shapes changed as op 53 changes them (the shape and the change picked by two bytes of the input): by the amount's two low bits, one row appended (a place the rest of the amount picks, a constant), two appended, the last row taken away, or every row's `X` set to a constant the amount picks; and
 /// that shape turned by the input's last byte (a quarter turn, a slant, half a turn, none), **written from nothing** (`write_with(doc, None, ..)`): a shape the reader made keeps the
-/// glue point elements its file held, and the rows the change added have an element of their own, in the page's axes when the shape is turned (`write/glue.rs`). The write ends as bytes
+/// glue point elements its file held, and the rows the change added have an element of their own, in the page's axes when the shape is turned (`write/splice/shapes/glue.rs`). The write ends as bytes
 /// that read again, and that are the same bytes when the model is written a second time, or as an error of a known class that is no fault of the writer. One input in four.
 fn model_points(doc: &Document, input: &[u8], limits: &Limits) {
     let (Some(which), Some(amount), Some(pick)) = (input.first(), input.get(1), input.last()) else { return };
@@ -1839,11 +1870,11 @@ fuzz_target!(|data: &[u8]| {
         return;
     }
     let next_id = report.index.next_id(0).unwrap_or(1);
-    // A run of text edits only (ops 6 and 15), which move zero-width elements and never take a shape out.
+    // The zero-width text-edit property: a run of text edits only (ops 6 and 15), which move zero-width elements and never take a shape out.
     let retext_only = !edits.is_empty() && edits.iter().all(|(op, _, _)| matches!(op % 16, 6 | 15));
     // A run of route respells alone (op 46): no connector's start tag changes in the save, nor in a second one with the hop the other way.
     let route_only = !edits.is_empty() && edits.iter().all(|(op, _, _)| *op == 46);
-    // ... and a run of ops 46, 47 and 48: the corners may be other than the file's, and a route with no hop is the file's after the save (of the review), **in the
+    // ... and a run of ops 46, 47 and 48: the corners may be other than the file's, and a route with no hop is the file's after the save, **in the
     // page as the save leaves it** (op 48 sets the page's size, and a save that changes its height changes the frame the corners kept for a route are in).
     let route_chain =
         !edits.is_empty() && edits.iter().all(|(op, _, _)| matches!(op, 46..=48)) && edits.iter().any(|(op, _, _)| matches!(op, 47 | 48));
@@ -1961,9 +1992,11 @@ fuzz_target!(|data: &[u8]| {
             if was_flat && !saved.edited && kind.asked().is_none() {
                 assert_eq!(saved.bytes, bytes, "an unedited save of a flat drawing is the bytes");
             }
-            // The zero-width elements a text edit was given are all in the file it made, as often as before. Only for a page body with no comment, no
-            // CDATA and no processing instruction, where a literal `<text:bookmark` is a tag and nothing else.
-            // (a flat document is the one part, so its bytes are what is counted in; a package's is `content.xml`.)
+            // The zero-width text-edit property: the zero-width elements a text edit was given are all in the file it made, as often as before. Only for a page body with
+            // no comment, no CDATA and no processing instruction, where a literal `<text:bookmark` is a tag and nothing else. (A flat
+            // document is the one part, so its bytes are what is counted in; a package's is `content.xml`.) The seeds of the target hold the
+            // zero-width elements in every form the rule places: a point, a range across paragraphs, inside a span, in a
+            // list item, in a paragraph that is taken out or joined, beside spaces and fields.
             let content_of = |file: &[u8]| -> Option<Vec<u8>> {
                 match Form::of(file) {
                     Form::Flat => Some(file.to_vec()),
@@ -2023,8 +2056,8 @@ fuzz_target!(|data: &[u8]| {
             // After a save of a run of route edits, and after a second save with the hop the other way, each connector whose
             // route has no hop reopens with the corners the model has: a route a save kept for its hop is the file's, and the next save writes the model's once it has none.
             if route_chain && !to_flat && !was_flat && !legacy_part {
-                // Connectors the save says it did not write the route of, and routes with a corner past a billion inches, are left out (the property was unsound for
-                // them and crashed on inputs that are no bug).
+                // Connectors the save says it did not write the route of, and routes with a corner past a billion inches, are left out (the property does not hold for
+                // them, and they are no bug).
                 let reopens = |written: &Written, model: &Document, what: &str| {
                     let noted = noted_routes(written);
                     if let Ok((back, _)) = read(&written.bytes, &limits) {

@@ -16,6 +16,13 @@ fn a_formula_that_exceeds_the_available_nodes_is_never_cached() {
 
 #[test]
 fn a_number_is_rounded_to_nine_places_and_is_never_not_a_number() {
+    assert_eq!(Value::number9(0.1 + 0.2).text(), "0.3");
+    assert_eq!(Value::number9(f64::NAN).text(), "0");
+    assert_eq!(Value::number9(f64::INFINITY).text(), "0");
+    assert_eq!(Value::number9(-0.0).text(), "0");
+    assert_eq!(Value::number9(1.0 / 3.0).text(), "0.333333333");
+    assert_eq!(Value::number9(1e300).text(), "1e300");
+    assert_eq!(diacraft_doc::round9(120.30000000000001 / 100.0), 1.203);
 }
 
 #[test]

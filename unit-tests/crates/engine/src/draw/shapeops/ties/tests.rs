@@ -6,6 +6,8 @@ fn to_nine() -> HashMap<u32, u32> {
 
 #[test]
 fn a_member_list_names_the_new_shape_and_nothing_else_does() {
+    let source =
+        "SUM(DEPENDSON(1,Sheet.1!SheetRef(),Sheet.2!SheetRef()),DEPENDSON(6,Sheet.1!SheetRef()),DEPENDSON(2,Sheet.3!SheetRef(),Sheet.1!SheetRef()))";
     let rewritten = rewrite_members(source, &to_nine()).unwrap();
     assert_eq!(
         rewritten,
@@ -21,6 +23,12 @@ fn a_tie_that_is_not_a_member_list_a_formula_that_names_nobody_and_text_that_is_
     assert_eq!(rewrite_members("Sheet.1!PinX", &to_nine()), None, "no tie at all");
     assert_eq!(rewrite_members("", &to_nine()), None);
     assert_eq!(rewrite_members("SUM(DEPENDSON(,Sheet.1!SheetRef()))", &to_nine()), None, "a call with no kind");
+}
+
+#[test]
+fn a_member_read_by_a_name_that_ends_in_sheet_and_a_number_is_kept_and_a_blank_before_its_mark_is_read() {
+    assert_eq!(rewrite_members("SUM(DEPENDSON(1,Data Sheet.1!SheetRef()))", &to_nine()), None, "a shape of that name, not shape 1");
+    assert_eq!(rewrite_members("SUM(DEPENDSON(1,Sheet.1 !SheetRef()))", &to_nine()).as_deref(), Some("SUM(DEPENDSON(1,Sheet.9 !SheetRef()))"));
 }
 
 #[test]

@@ -1,3 +1,10 @@
+use super::*;
+
+use egui::{Rect, Shape, pos2};
+
+use crate::window::theme::Tokens;
+
+#[test]
 fn editor_outline_spends_its_dots_on_visible_edges() {
     let block = Rect::from_min_max(pos2(-22.0, 3.0), pos2(19.0, 16.0));
     let clip = Rect::from_min_max(pos2(2.0, 2.0), pos2(11.0, 17.0));
@@ -15,4 +22,3 @@ fn editor_outline_spends_its_dots_on_visible_edges() {
     assert_eq!(centers(clip, 2), [pos2(2.0, 3.0), pos2(6.0, 3.0)]);
     assert!(centers(clip.shrink(3.0), 8).is_empty());
 }
-

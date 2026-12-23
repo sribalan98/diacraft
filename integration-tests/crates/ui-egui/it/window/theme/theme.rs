@@ -75,6 +75,7 @@ fn luminance(c: egui::Color32) -> f64 {
     };
     0.2126 * channel(c.r()) + 0.7152 * channel(c.g()) + 0.0722 * channel(c.b())
 }
+
 fn contrast(a: egui::Color32, b: egui::Color32) -> f64 {
     let (la, lb) = (luminance(a), luminance(b));
     (la.max(lb) + 0.05) / (la.min(lb) + 0.05)
@@ -115,7 +116,7 @@ fn the_mark_of_a_misspelled_word_is_red_and_reads_in_both_themes() {
     }
 }
 
-/// The ShapeSheet window's four tokens (design 10): the text of an own cell, of a cell that reads its default and of an error read at 4.5 to 1 or more on the sheet's ground in
+/// The ShapeSheet window's four tokens: the text of an own cell, of a cell that reads its default and of an error read at 4.5 to 1 or more on the sheet's ground in
 /// both themes, and the background of a cell the last commit changed holds all three and the ordinary text at that ratio too.
 #[test]
 fn the_sheets_tokens_read_on_its_ground_in_both_themes() {
@@ -166,7 +167,7 @@ fn hue_and_saturation(c: egui::Color32) -> (f64, f64) {
     (60.0 * sector, spread / hi)
 }
 
-/// The colour paragraph as corrected them: the AutoConnect arrows are the desktop
+/// The AutoConnect arrows (the colour paragraph) are the desktop
 /// app's, **pale sky blue at rest and a deeper blue under the pointer**, and not gray (the gray was the web app's, and the circle handle with it). Blue here is a hue from
 /// 195 to 235 degrees with a saturation of 0.4 or more, and the one under the pointer is the deeper (darker) of the two. They sit on the page, white in both themes, and at
 /// its edge on the canvas, so each must be seen on both: 3:1, the WCAG minimum for a graphic. The page's white caps how pale the sky blue can be.

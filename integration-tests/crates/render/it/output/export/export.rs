@@ -4,6 +4,7 @@
 use std::sync::Arc;
 
 use diacraft_color::Rgba;
+use diacraft_doc::RowKey;
 use diacraft_render::export::{ExportError, PageLayout, export_png, export_png_on_white};
 use diacraft_render::{Paint, Pixmap, Renderer, SkipKind, Target, TextRun};
 use diacraft_testkit::build::ShapeBuilder;
@@ -350,8 +351,29 @@ fn a_page_layout_puts_the_top_left_corner_of_the_page_at_the_origin_and_refuses_
     assert!(matches!(PageLayout::of(&huge, 1, 72.0), Err(ExportError::TooLarge(_))));
 }
 
+/// An export has half a minute for the text of a page, which is far more than laying out the characters of a frame takes. A page with more text than a frame
+/// lays out goes into the file whole while that time lasts, for the file is read later by somebody who did not see what was left out.
+#[test]
+fn an_export_with_time_left_leaves_out_no_text_of_a_page_with_more_than_a_frame_lays_out() {
+    let blocks = (0..30_u32).map(|i| {
+        let words = format!("{i} {}", "plan ".repeat(3_000));
+        rect(i + 1, 0.1 + 0.6 * f64::from(i % 6), 0.1 + 0.7 * f64::from(i / 6), 0.5, 0.6).text(&words).row_cell(
+            "Character",
+            None,
+            RowKey::Ix(0),
+            "Size",
+            "0.01",
+        )
+    });
+    let mut renderer = Renderer::new();
+    renderer.set_limits(diacraft_render::Limits { frame_time: None, text_time: None, label_time: None, ..diacraft_render::export::export_limits() });
+    let pic = draw_with(&mut renderer, &one_page(blocks.collect()));
+    assert_eq!(pic.r.count(SkipKind::TextCharBudget), 0, "text blocks of 30 that an export with no end of time left out");
+}
+
 /// What an export may spend (no test pinned it, and a mutation run found none to fail on a changed or missing field): a minute for the page, half of it
-/// for laying text out and half of it for the labels of placeholders, which have a budget of their own; the counts are a frame's.
+/// for laying text out and half of it for the labels of placeholders, which have a budget of their own. The counts of what that time pays for are larger than a frame's of the window, which
+/// draws in the next what it left out; the others are a frame's.
 #[test]
 fn an_export_may_spend_a_minute_and_half_a_minute_each_on_text_and_on_labels() {
     use std::time::Duration;
@@ -366,12 +388,12 @@ fn an_export_may_spend_a_minute_and_half_a_minute_each_on_text_and_on_labels() {
         (window.frame_time, window.text_time, window.label_time),
         (Some(Duration::from_millis(1_500)), Some(Duration::from_millis(400)), Some(Duration::from_millis(150)))
     );
-    // The counts are the same for both.
-    assert_eq!(
-        (limits.max_shapes, limits.max_rows, limits.max_text_chars, limits.max_label_chars),
-        (window.max_shapes, window.max_rows, window.max_text_chars, window.max_label_chars)
-    );
-    assert_eq!(window.max_label_chars, 100_000);
+    assert_eq!((limits.max_shapes, limits.max_rows, limits.max_work), (window.max_shapes, window.max_rows, window.max_work));
+    let counts = |limits: &diacraft_render::Limits| (limits.max_text_chars, limits.max_label_chars, limits.max_theme_steps, limits.max_unsaved_steps);
+    assert_eq!(counts(&window), (400_000, 100_000, 32_000_000, 32_000_000));
+    assert_eq!(counts(&limits), (4_000_000, 1_000_000, 1_000_000_000, 1_000_000_000));
+    // The preview a save writes has no time, so its counts are what ends it.
+    assert_eq!(counts(&diacraft_render::Limits::preview()), (20_000, 4_096, 4_000_000, 32_000_000));
     // And no time at all for an export that is to draw everything.
     let free = diacraft_render::Limits::unlimited_time();
     assert_eq!((free.frame_time, free.text_time, free.label_time), (None, None, None));

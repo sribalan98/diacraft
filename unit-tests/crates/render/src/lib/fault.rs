@@ -3,10 +3,13 @@
 //!
 //! A test arms a fault for one shape's `ID` ([`arm`]), draws a page with `Renderer::render`, and reads the result. The drawing calls
 //! [`strike`] at four places (placing a shape, drawing it, inside a shadow's blur layer, and the start of a page), and the armed fault
-//! panics there, holding one of the frame's `RefCell`s open if the test said so, as the bug of did.
+//! panics there, holding one of the frame's `RefCell`s open if the test said so.
 
 use std::cell::RefCell;
 
+use diacraft_doc::ShapeRef;
+
+use crate::cells::read::Cx;
 
 thread_local! {
     static ARMED: RefCell<Vec<(u32, At, Holding)>> = const { RefCell::new(Vec::new()) };
@@ -39,6 +42,7 @@ pub(crate) enum Holding {
     Themed,
     Eval,
 }
+
 /// Arms a fault for shape `shape` (0 for [`At::Page`]). It strikes every time the drawing passes that place, on this thread.
 pub(crate) fn arm(shape: u32, at: At, holding: Holding) {
     ARMED.with(|armed| armed.borrow_mut().push((shape, at, holding)));
@@ -88,9 +92,29 @@ pub(crate) fn disarm() {
 }
 
 /// Panics if a fault is armed for this shape at this place.
+fn strike(cx: &Cx<'_, '_>, shape: u32, at: At) {
     let hit = ARMED.with(|armed| armed.borrow().iter().find(|(s, a, _)| *s == shape && *a == at).map(|(_, _, holding)| *holding));
     if let Some(holding) = hit {
         cx.panic_holding(holding);
     }
 }
 
+/// Panics if a fault is armed for the start of a page.
+pub(crate) fn strike_page(cx: &Cx<'_, '_>) {
+    strike(cx, 0, At::Page);
+}
+
+/// Panics if a fault is armed for placing this shape.
+pub(crate) fn strike_enter(cx: &Cx<'_, '_>, shape: u32) {
+    strike(cx, shape, At::Enter);
+}
+
+/// Panics if a fault is armed for drawing this shape.
+pub(crate) fn strike_draw(cx: &Cx<'_, '_>, shape: u32) {
+    strike(cx, shape, At::Draw);
+}
+
+/// Panics if a fault is armed for this shape inside the layer of a blurred shadow.
+pub(crate) fn strike_in_layer(cx: &Cx<'_, '_>, at: &ShapeRef) {
+    strike(cx, cx.res.shape(at).map_or(0, |s| s.id), At::InLayer);
+}

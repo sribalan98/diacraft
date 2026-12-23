@@ -1,3 +1,7 @@
+//! Kani proof harness for the admission of a connector label's saved anchor (`Anchor::from_components`, `model/connectors/edges.rs`): the four `User` cells are
+//! taken together or not at all. Run with `cargo xtask kani` (`docs/proofs.md`, "Run them").
+
+use crate::report::Anchor;
 
 /// Every bit pattern can reach the admission check: zero of either sign is a valid fraction, and
 /// the first positive subnormal is already a nonzero offset. Admit or reject the tuple as a whole.
@@ -23,4 +27,3 @@ fn saved_anchor_admits_exactly_valid_components() {
         kani::cover!((t == 0.5) & d.is_finite() & x.is_finite() & (y == f64::NEG_INFINITY), "negative infinite y offset alone");
     }
 }
-

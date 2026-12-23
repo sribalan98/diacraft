@@ -1,10 +1,8 @@
-//! Kani proofs of group K3 of the 0.2.6-code Kani survey (task), beside the functions of the parent module; written by that group.
-//!
-//! The reader of hostile bytes, `Bytes`, which every EMF, WMF and EMF+ record is read through. For **every** input of up to 16 bytes (20 for
-//! the rectangle and the point, 28 for the matrix, so that a whole one fits at more than one place) and **every** offset and count up to
-//! `usize::MAX`: a read gives `Some` exactly when every byte it reads is there, the numbers are little-endian, a single float that is not
-//! finite is `None`, and no sum or product of an offset overflows (`rect_i32` adds 4, 8 and 12 to its offset, `units` doubles its count).
-//! The numbers are stated through integers (`le16`, `le32`) and the bits of a float, never through a second float circuit.
+//! Kani proofs of the reader of hostile bytes, `Bytes`, which every EMF, WMF and EMF+ record is read through. For **every** input of up to 16 bytes
+//! (20 for the rectangle and the point, 28 for the matrix, so that a whole one fits at more than one place) and **every** offset and count up to
+//! `usize::MAX`: a read gives `Some` exactly when every byte it reads is there, the numbers are little-endian, a single float that is not finite is
+//! `None`, and no sum or product of an offset overflows (`rect_i32` adds 4, 8 and 12 to its offset, `units` doubles its count). The numbers are
+//! stated through integers (`le16`, `le32`) and the bits of a float, never through a second float circuit.
 
 use super::Bytes;
 

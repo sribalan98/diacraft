@@ -14,13 +14,13 @@ use crate::stencil::{self, MasterSpec};
 
 /// The most shapes of a page the search for a pipeline looks at: a page is a person's, and the search never goes past it.
 const MAX_LOOKED: usize = 20_000;
+
 /// What a split made: the pipeline cut at the valve and the new one past it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Split {
     pub cut: u32,
     pub added: u32,
 }
-
 
 /// The valve's inlet and outlet: the indexes of its connection points at the middles of its left and right sides.
 pub(super) fn ports(spec: &MasterSpec) -> Option<(u32, u32)> {

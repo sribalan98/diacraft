@@ -7,7 +7,7 @@ use egui::{Event, Modifiers, MouseWheelSource, MouseWheelUnit, Pos2, TouchPhase,
 use egui_kittest::kittest::{NodeT, Queryable};
 use serde_json::json;
 
-use crate::editing::{edit_window, shape_ids, three_shapes};
+use crate::edit::text::editing::{edit_window, shape_ids, three_shapes};
 use crate::support::{Rest, Window, click, move_to, run_command};
 
 /// A click on the control called `name` in the last frame's list, then the window comes to rest.

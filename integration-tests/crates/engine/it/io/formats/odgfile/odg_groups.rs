@@ -3,18 +3,18 @@
 
 use diacraft_doc::Document;
 use diacraft_engine::Session;
-use diacraft_render::{Renderer, View};
+use diacraft_render::View;
 use serde_json::{Value, json};
 
-use crate::odg_build::{Dir, Drawing, open_drawing, rect, same_frame};
-use crate::odg_file::{assert_saves_again_as_no_edit, four, frame_at, save};
+use crate::io::formats::odgfile::odg_file::{assert_saves_again_as_no_edit, four, frame_at, save};
 use crate::run;
+use crate::support::odg_build::{Dir, Drawing, open_drawing, rect, same_frame};
 
 /// The first page drawn at 50 pixels to the inch, on white paper: its size and its premultiplied pixels.
 fn drawn(doc: &Document) -> (u32, u32, Vec<u8>) {
     let page = doc.pages.get(0).unwrap().id;
     let view = View::fit_page(doc, page, 50.0).unwrap();
-    let mut renderer = Renderer::new();
+    let mut renderer = crate::support::untimed::renderer();
     renderer.set_paper(Some(diacraft_color::Rgba::WHITE));
     let frame = renderer.render(doc, page, &view);
     assert!(frame.skipped.is_empty(), "everything was drawn: {:?}", frame.skipped);
@@ -126,8 +126,7 @@ fn a_saved_group_is_moved_and_deleted() {
     let _ = g;
 }
 
-/// The review: a group's own text was dropped with no word (a group of new shapes with `shape.set_text` on it saved with no warning and read back with
-/// none), and was then refused in words. **R45 writes it as one more member of the group, its face**, so the save is made and the file reads back with the
+/// **A group's own text saves into an `.odg` and reads back with it**: R45 writes it as one more member of the group, its face, so the save is made and the file reads back with the
 /// group's text, for a group of new shapes and for a group of the file; a save of what was read is no edit.
 #[test]
 fn the_text_of_a_group_is_saved_in_its_face_and_never_dropped() {
@@ -154,8 +153,7 @@ fn the_text_of_a_group_is_saved_in_its_face_and_never_dropped() {
     assert_eq!(text_of(&reopened(&dir), 4), "and again");
 }
 
-/// The review: a new group that is turned or flipped saves and reads back so; a turn of a group of the file is written there, and
-/// so is a flip of it (its members take the mirrors).
+/// A new group that is turned or flipped saves and reads back so, and a group of the file is written with its turn, and its flip too (its members take the mirrors).
 #[test]
 fn a_turn_and_a_flip_of_a_group_of_the_file_are_written() {
     let dir = Dir::new();
@@ -167,7 +165,7 @@ fn a_turn_and_a_flip_of_a_group_of_the_file_are_written() {
     assert_eq!(save(&mut s)["edited"], true, "a new flipped group saves");
     let mut s = reopened(&dir);
     let group = s.document().unwrap().pages.get(0).unwrap().shapes.get(4).unwrap().id;
-    assert_eq!(crate::odg_file::number(s.document().unwrap(), 0, 4, "FlipX"), 1.0, "read back flipped");
+    assert_eq!(crate::io::formats::odgfile::odg_file::number(s.document().unwrap(), 0, 4, "FlipX"), 1.0, "read back flipped");
     run(&mut s, "shape.rotate", json!({ "ids": [group], "angle": 30 }));
     assert_eq!(save(&mut s)["edited"], true, "a turn of a group of the file is written");
     let again = reopened(&dir);
@@ -181,7 +179,7 @@ fn a_turn_and_a_flip_of_a_group_of_the_file_are_written() {
     let again = reopened(&dir);
     same_frame(flipped, frame_at(again.document().unwrap(), 0, 4), "the flipped group");
     for flip in ["FlipX", "FlipY"] {
-        let held = |s: &Session| crate::odg_file::number(s.document().unwrap(), 0, 4, flip);
+        let held = |s: &Session| crate::io::formats::odgfile::odg_file::number(s.document().unwrap(), 0, 4, flip);
         assert_eq!(held(&s), held(&again), "{flip}");
     }
     assert_eq!(save(&mut s)["edited"], false, "saved again, it is no edit");
@@ -279,7 +277,7 @@ fn side_points_after_a_member_move(name: &str, (dx, dy): (f64, f64), (width, hei
     assert_saves_again_as_no_edit(&dir, &mut s, "a.odg");
 }
 
-/// V154 (the bullet on a connection point with a 0 across a side; the owner's ruling): a member moved right and down takes the group's lower left corner with
+/// V154 (the bullet on a connection point with a 0 across a side): a member moved right and down takes the group's lower left corner with
 /// it, and the left and bottom points stay on their sides.
 #[test]
 fn a_member_moved_right_and_down_leaves_a_groups_side_points_on_their_sides() {
@@ -292,7 +290,7 @@ fn a_member_moved_left_and_down_leaves_the_side_points_of_a_group_with_no_name_o
     side_points_after_a_member_move("", (-0.5, -0.75), (4.5, 2.75));
 }
 
-/// A group made in DiaCraft whose points are formulas on both axes is refitted as it was before: the formulas stay and are worked out on the new frame.
+/// A group made in DiaCraft whose points are formulas on both axes is refitted: the formulas stay and are worked out on the new frame.
 #[test]
 fn a_group_whose_points_are_formulas_on_both_axes_is_refitted_as_before() {
     let dir = Dir::new();

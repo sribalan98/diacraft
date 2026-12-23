@@ -5,17 +5,33 @@
 use std::sync::Arc;
 
 use diacraft_doc::{Document, SET_CELLS, SetField, ShapeDataSet, ShapeDataSets};
+use diacraft_opc::xml::El;
 use diacraft_testkit::package::{CT_SOLUTION, CT_SOLUTIONS, DIR, NS_2012, NS_R, PageSpec, Pkg, VIS, VsdxBuilder};
 use diacraft_vsdx::{OriginalBytes, WriteOptions, Written, write_with};
 use proptest::prelude::*;
 
-use crate::model_writer::{DOC, PAGE1, package, parts, text_of};
 use crate::read_ok;
+use crate::write::model::model_writer::{DOC, PAGE1, package, parts, text_of};
+
 /// The document sheet's `User.CPMState`, as the files that hold sets have it.
 const STATE: &str =
     r#"<Section N="User"><Row N="CPMState"><Cell N="Value" V="abcdefghij0123456789" U="STR"/><Cell N="Prompt" V="" U="STR"/></Row></Section>"#;
 
 const ACME: &str = r#"<SolutionXML Name="Acme"><a:x xmlns:a="urn:acme" k="v"/></SolutionXML>"#;
+
+/// A sets part whose root alone declares the prefixes its element uses: `t` for a cell, `u` for an attribute and `v` for an element the model has no field for. `w` is used by nothing.
+const ROOT_PREFIXES: &str = concat!(
+    r#"<SolutionXML Name="CustomPropertySets" xmlns:t="urn:t" xmlns:u="urn:u" xmlns:v="urn:v" xmlns:w="urn:w"><Custom_Property_Sets Version="11.0">"#,
+    r#"<Set_Defns><Set name="Asset" u:note="n"><CustProp rowname="Owner"><t:Label result="Owner"/></CustProp></Set></Set_Defns>"#,
+    r#"<v:Extra/></Custom_Property_Sets></SolutionXML>"#
+);
+
+/// A sets part that uses prefixes nothing declares: `x` on the element of the sets, `t` on a cell, `u` on an attribute and `v` on an element the model has no field for.
+const NOWHERE: &str = concat!(
+    r#"<SolutionXML Name="CustomPropertySets"><x:Custom_Property_Sets Version="11.0">"#,
+    r#"<Set_Defns><Set name="Asset" u:note="n"><CustProp rowname="Owner"><t:Label result="Owner"/></CustProp></Set></Set_Defns>"#,
+    r#"<v:Extra/></x:Custom_Property_Sets></SolutionXML>"#
+);
 
 // ------------------------------------------------------------------------------------------------------------------------------ hostile parts
 
@@ -70,6 +86,8 @@ proptest! {
         let written = model(&doc);
         let (back, _) = read_ok(&written.bytes);
         prop_assert_eq!(&back.shape_data_sets, &doc.shape_data_sets);
+    }
+}
 
 /// The solutions index of a drawing.
 fn index_name() -> String {
@@ -265,6 +283,103 @@ fn the_sets_of_a_file_are_read_and_the_part_is_the_models_and_not_a_held_part() 
         doc.parts
     );
     assert_eq!(report.warning_count("shape_data_sets_unreadable"), 0);
+}
+
+#[test]
+fn the_sets_of_a_part_in_a_prefix_are_saved_in_it_with_its_declaration() {
+    let xml = concat!(
+        r#"<SolutionXML Name="CustomPropertySets" xmlns:s="urn:s"><s:Custom_Property_Sets Version="11.0"><s:Set_Defns><s:Set name="Asset">"#,
+        r#"<s:CustProp rowname="Owner"><s:Label result="Owner"/></s:CustProp></s:Set></s:Set_Defns></s:Custom_Property_Sets></SolutionXML>"#
+    );
+    let original = drawing_with(xml);
+    let (base, _) = read_ok(&original);
+    assert_eq!(base.shape_data_sets.sets[0].fields[0].cell("Label"), "Owner");
+    let mut edited = base.clone();
+    add_set(&mut edited, "Pump");
+    // The sets alone in a new drawing: no part of the file's goes with them, and nothing but the element declares the prefix.
+    let mut alone = Document::new_blank();
+    alone.shape_data_sets = Arc::clone(&edited.shape_data_sets);
+    for (what, written) in [("splice", splice(&edited, &original, &base)), ("model", model(&edited)), ("new", model(&alone))] {
+        let text = sets_part(&written.bytes).1;
+        assert!(text.contains(r#"xmlns:s="urn:s""#), "{what}: {text}");
+        let bare: Vec<&str> = ["<Set", "<CustProp", "<Label", "<Item", "<New_Items"].into_iter().filter(|tag| text.contains(tag)).collect();
+        assert!(bare.is_empty(), "{what}: elements in no namespace, {bare:?}, in {text}");
+        let (back, _) = read_ok(&written.bytes);
+        assert_eq!(names(&back), ["Asset", "Pump"], "{what}");
+        assert_eq!(back.shape_data_sets.sets[1].fields[0].cell("Label"), "Flow", "{what}");
+    }
+}
+
+/// The names of elements and attributes of `el` and what it holds whose prefix neither the element nor one above it declares, `declared` being those above: a part with one is not
+/// namespace-well-formed.
+fn undeclared(el: &El, declared: &[&str], found: &mut Vec<String>) {
+    let mut scope = declared.to_vec();
+    scope.extend(el.attrs.iter().filter_map(|(name, _)| name.strip_prefix("xmlns:")));
+    let names = std::iter::once(&el.name).chain(el.attrs.iter().map(|(name, _)| name).filter(|name| !name.starts_with("xmlns:")));
+    for name in names {
+        if name.split_once(':').is_some_and(|(prefix, _)| prefix != "xml" && !scope.contains(&prefix)) {
+            found.push(name.clone());
+        }
+    }
+    for child in el.elements() {
+        undeclared(child, &scope, found);
+    }
+}
+
+/// The names of `xml` with a prefix nothing declares.
+fn undeclared_in(xml: &str) -> Vec<String> {
+    let mut found = Vec::new();
+    undeclared(&diacraft_opc::xml::parse(xml.as_bytes()).unwrap(), &[], &mut found);
+    found
+}
+
+/// The sets of the drawing `original`, alone in a new drawing: what a `.diacraft` or `.odg` file of another writer gives, sets with no part of a VSDX file beside them.
+fn sets_alone(original: &[u8]) -> Document {
+    let mut alone = Document::new_blank();
+    alone.shape_data_sets = Arc::clone(&read_ok(original).0.shape_data_sets);
+    alone
+}
+
+/// The element of the sets takes with it the declarations its part's root made, so a part written from the sets alone is namespace-well-formed and keeps each name.
+#[test]
+fn the_sets_alone_are_saved_with_the_declarations_the_root_of_their_part_made() {
+    let alone = sets_alone(&drawing_with(ROOT_PREFIXES));
+    let written = model(&alone);
+    let text = sets_part(&written.bytes).1;
+    assert_eq!(undeclared_in(&text), Vec::<String>::new(), "{text}");
+    let kept = [r#"xmlns:t="urn:t""#, r#"xmlns:u="urn:u""#, r#"xmlns:v="urn:v""#, "<t:Label ", r#" u:note="n""#, "<v:Extra"];
+    assert!(kept.iter().all(|k| text.contains(k)) && !text.contains("urn:w"), "{text}");
+    let (back, _) = read_ok(&written.bytes);
+    assert_eq!(back.shape_data_sets, alone.shape_data_sets);
+}
+
+/// A file of another writer may use a prefix that nothing declares. Each way a sets part is written makes it namespace-well-formed all the same, keeps the sets and says so.
+#[test]
+fn no_writer_of_the_sets_writes_a_prefix_that_nothing_declares() {
+    let alone = sets_alone(&drawing_with(NOWHERE));
+    // The splice writer, giving a file with no sets a part.
+    let none = VsdxBuilder::new().document_sheet(STATE).page(PageSpec::new(1, "P")).build();
+    let (base, _) = read_ok(&none);
+    let mut given = base.clone();
+    given.shape_data_sets = Arc::clone(&alone.shape_data_sets);
+    // Both writers, changing a part that is held as bytes for another program's element in it.
+    let original = drawing_with(&NOWHERE.replace("</SolutionXML>", r#"<o:Other xmlns:o="urn:o"/></SolutionXML>"#));
+    let (theirs, _) = read_ok(&original);
+    let mut edited = theirs.clone();
+    add_set(&mut edited, "Pump");
+    for (what, written, sets) in [
+        ("new", model(&alone), &["Asset"][..]),
+        ("added", splice(&given, &none, &base), &["Asset"]),
+        ("patched", splice(&edited, &original, &theirs), &["Asset", "Pump"]),
+        ("held", model(&edited), &["Asset", "Pump"]),
+    ] {
+        let text = sets_part(&written.bytes).1;
+        assert_eq!(undeclared_in(&text), Vec::<String>::new(), "{what}: {text}");
+        assert!(written.warnings.iter().any(|w| w.contains("a prefix that nothing declares")), "{what}: {:?}", written.warnings);
+        let (back, report) = read_ok(&written.bytes);
+        assert_eq!(names(&back), sets, "{what}: {:?}", report.warnings);
+        assert_eq!(back.shape_data_sets.sets[0].fields[0].cell("Label"), "Owner", "{what}: {text}");
+    }
 }
 
 #[test]
@@ -552,8 +667,5 @@ fn a_solution_row_added_to_such_an_index_binds_the_prefix_it_writes() {
         assert!(bad.is_empty(), "{how}: {bad:?} in {text}");
         let (back, report) = read_ok(&written.bytes);
         assert_eq!(back.shape_data_sets, doc.shape_data_sets, "{how}: {:?}", report.warnings);
-    }
-}
-
     }
 }

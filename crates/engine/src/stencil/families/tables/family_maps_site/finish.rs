@@ -1,14 +1,8 @@
-//! The finisher of the site and map stencils: what a master's shape holds besides what the generic build gives it (its outline, its connection points, its dress and its catalogue
-//! rows).
+//! The finisher of the site and map stencils: what a master's shape holds besides what the generic build gives it (its outline, its connection
+//! points, its dress and its catalogue rows).
 //!
-//! * M6: the margins and the alignment the spec gives; the text block where the spec gives one, as shares of the box, written as formulas so that it follows a resize,
-//!   and never narrower than the words it holds (`TEXTWIDTH`).
-//! * M8: each handle the spec counts, in its row, at its place, with its two behaviour codes. Its place is a share of the box for codes 0, 1, 5 and 6 and a
-//!   length from the edge the code names otherwise, in the master's drawing units times the drop factor. What a drag does was not seen: a handle moves nothing
-//!   of the drawing, except a road's width handle (`hooks::road_width`).
-//! * M10: a row the spec marks hidden holds `Invisible` 1.
-//! * The cells the stencils' own rules write ([`Write`]): a road's width from the page's base width and its menu, a smart road's class,
-//!   a parking strip's size from its stall data, the colours the spec records where they are not the defaults, and the menu's ticks that follow the cell an item chooses.
+//! The rule (M10) is on [`hide_data`]; the text block is on [`block_cells`], the handles on [`controls_section`] and
+//! the cells the stencils' rules write on [`apply`].
 
 use std::sync::Arc;
 
@@ -58,6 +52,11 @@ pub(super) fn finish(spec: &MasterSpec, extra: &Extra, units: Units, shape: &mut
     for write in extra.writes {
         apply(write, shape);
     }
+    super::bands::show(spec, units, shape);
+    // M13: the accessible sign's fill is colour 14, so that its cut pictogram shows.
+    if spec.id.ends_with(".accessible-sign") {
+        put(&mut Arc::make_mut(&mut shape.sheet).cells, "FillForegnd", constant("14"));
+    }
 }
 
 /// Margins and alignment.
@@ -75,7 +74,8 @@ fn text_cells(extra: &Extra, shape: &mut Shape) {
     sheet.insert_section(usize::MAX, Arc::new(section));
 }
 
-/// The text block as shares of the box.
+/// The text block as shares of the box (ours, M6): with the margins and the alignment the spec gives ([`text_cells`]), the
+/// block where the spec gives one, written as formulas so that it follows a resize, and never narrower than the words it holds (`TEXTWIDTH`).
 fn block_cells(extra: &Extra, shape: &mut Shape) {
     let Some([x, y, w, h]) = extra.block else { return };
     let cells = &mut Arc::make_mut(&mut shape.sheet).cells;
@@ -104,6 +104,11 @@ fn place(of: &str, share: f64, size: f64, code: u8) -> String {
 }
 
 /// The `Control` section (the element's name; a formula spells it `Controls`). `drawing` turns a length on the master's paper into its drawing units.
+///
+/// **Handles** (ours, M8): each handle the spec counts, in its row, at its place, with its two behaviour codes. Its place is a share
+/// of the box for codes 0, 1, 5 and 6 and a length from the edge the code names otherwise, in the master's drawing units times the drop factor.
+/// What a drag does was not seen: a handle moves nothing of the drawing, except a road's width handle (
+/// `hooks::road_width`).
 fn controls_section(handles: &[Handle], (w, h): (f64, f64), drawing: impl Fn(f64) -> f64) -> Section {
     let mut section = Section::new("Control", None);
     for handle in handles {
@@ -155,7 +160,10 @@ fn unit_of(write: &Write) -> Option<&'static str> {
     }
 }
 
-/// One cell the stencils' rules write. A row the master does not hold is a fault of the tables, which the family's tests catch.
+/// One cell the stencils' rules write (ours). A row the master does not hold is a fault of the tables, which the family's tests
+/// catch. The rules write a road's width from the page's base width and its menu, a smart road's class, a parking
+/// strip's size from its stall data, the colours the spec records where they are not the defaults, and the menu's ticks that
+/// follow the cell an item chooses.
 fn apply(write: &Write, shape: &mut Shape) {
     let cell = Cell::with_formula(write.formula, None);
     let cell = match unit_of(write) {

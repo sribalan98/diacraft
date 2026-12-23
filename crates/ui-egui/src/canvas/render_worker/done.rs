@@ -1,3 +1,10 @@
+//! The answer to a [`Job`](crate::canvas::render_worker::Job).
+
+use std::time::Duration;
+
+use diacraft_render::Rendered;
+use egui::ColorImage;
+
 pub struct Done {
     pub serial: u64,
     /// How long drawing took.
@@ -13,3 +20,7 @@ pub struct Done {
 
 impl Done {
     /// An answer that is a failure or has no picture.
+    pub(super) fn bare(serial: u64, took: Duration, result: Result<Rendered, String>) -> Done {
+        Done { serial, took, result, image: None, lit: 0 }
+    }
+}

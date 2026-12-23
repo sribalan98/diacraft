@@ -1,3 +1,8 @@
+//! The scale of one unit variant, what it rests on and how a size reads.
+
+use super::grade::Grade;
+use super::{Basis, Ratio};
+
 /// The scale of one unit variant, what it rests on and how a size reads.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct UnitScale {
@@ -24,4 +29,3 @@ impl UnitScale {
         UnitScale { ratio: Ratio::ONE, basis: Basis::Drawing, grade, source }
     }
 }
-

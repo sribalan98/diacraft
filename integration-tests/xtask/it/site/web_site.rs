@@ -127,6 +127,7 @@ fn href(tag: &str) -> &str {
     tag.get(start..).and_then(|rest| rest.split('"').next()).unwrap_or("")
 }
 
+fn each_page_links_the_app() -> String {
     let pages = [
         "index.html",
         "browser.html",
@@ -166,19 +167,22 @@ fn href(tag: &str) -> &str {
             "{page}: the footer does not link the browser page as In your browser"
         );
     }
+    app
+}
+
+fn the_home_page_links_the_app(app: &str) {
     let home = read("site/index.html");
     let open: Vec<String> =
         anchors(&home).into_iter().filter(|(_, text)| text.contains("Open DiaCraft in your browser")).map(|(tag, _)| href(&tag).to_owned()).collect();
-    assert_eq!(
-        open,
-        [app.as_str(), app.as_str(), app.as_str()],
-        "the hero link, the card's button and the answer of the question about trying it each go to the app"
-    );
+    assert_eq!(open, [app, app, app], "the hero link, the card's button and the answer of the question about trying it each go to the app");
     assert!(home.matches("Open DiaCraft in your browser").count() >= 3, "the hero link, the card's heading label and its button");
     // The Features section links the page with the details, and the page is the only thing that does so besides the footer, the answer's pointer and that section.
     let features =
         home.split("id=\"features\"").nth(1).and_then(|rest| rest.split("</section>").next()).expect("the home page has a Features section");
     assert!(anchors(features).iter().any(|(tag, _)| href(tag) == "/browser.html"), "the Features section does not link /browser.html");
+}
+
+fn the_details_page_says_what_the_web_build_lacks(app: &str) {
     let page = read("site/browser.html");
     assert!(page.contains(&format!("href=\"{app}\"")) && page.contains("Open DiaCraft in your browser"));
     // The address in the picture of the browser's window is the app's own host, which `--write` keeps.
@@ -199,17 +203,20 @@ fn href(tag: &str) -> &str {
         "Add to Dock",
         "Firefox has no windows of their own for web apps on Linux or macOS",
         "Full Screen",
-        // Stencils on demand.
+        // The stencils the browser downloads.
         "Stencils other than the basic ones are downloaded the first time they are opened, and without a connection they cannot be opened.",
     ] {
         assert!(page.contains(word), "browser.html does not say `{word}`");
     }
+}
+
+fn the_privacy_and_changes_pages_link_no_app() {
     // The pages about the privacy and the changes do not link the app.
     for rel in ["site/privacy.html", "site/changelog.html"] {
         assert!(!read(rel).contains("data-app"), "{rel} links the app directly");
     }
     assert!(read("site/privacy.html").contains("When you use DiaCraft in your browser"));
-    // What the browser version fetches when a stencil is opened: the three sentences of the design, in the part about the browser.
+    // What the browser version fetches when a stencil is opened: three sentences, in the page's part about the browser.
     let privacy = read("site/privacy.html");
     let browser_part = privacy.split("<section id=\"browser\">").nth(1).and_then(|rest| rest.split("</section>").next()).expect("the browser part");
     for sentence in [
@@ -227,6 +234,12 @@ fn href(tag: &str) -> &str {
 /// on a link to the app.
 #[test]
 fn open_diacraft_in_your_browser_goes_straight_to_the_app_and_the_details_page_is_linked_from_the_features_and_the_footer() {
+    let app = each_page_links_the_app();
+    the_home_page_links_the_app(&app);
+    the_details_page_says_what_the_web_build_lacks(&app);
+    the_privacy_and_changes_pages_link_no_app();
+}
+
 /// The owner's request (2026-11-25): the trademark paragraph of the footer runs the full width of the rule above it, on every page that has the footer, and not in a narrow column. Its small type
 /// and its colour stay. The width came from a right padding of `calc(100% - 90ch)`; nothing may hold the paragraph to a measure again.
 #[test]
@@ -276,7 +289,7 @@ fn the_app_serves_the_registrys_proof_of_the_domain_as_text_from_a_file_of_the_r
     // The server's name in the registry is the reverse of the domain the proof is on.
     let domain: serde_json::Value = serde_json::from_str(&read("site/site.json")).unwrap();
     assert_eq!(domain["app_url"], "https://diacraft.app");
-    assert!(xtask::mcp::REGISTRY_NAME.starts_with("app.diacraft/"));
+    assert!(xtask::release::mcp::REGISTRY_NAME.starts_with("app.diacraft/"));
     // The artifact of the app's folder keeps the files whose names start with a dot, in the release workflow and in the workflow that deploys by hand: the action leaves them out otherwise.
     for workflow in [".github/workflows/release.yml", ".github/workflows/deploy-site.yml"] {
         let text = read(workflow);
@@ -326,7 +339,7 @@ fn site_pages() -> Vec<String> {
 
 /// The owner's request (2026-12-04): "In our diacraft.dev pages we should have a link to github in the top bar, with the gh logo". Every page's top bar ends with a link to the
 /// project on GitHub that draws GitHub's own mark (the Octicons `mark-github` path, in `currentColor`) and is named "DiaCraft on GitHub"; the link is written as the footer's is
-/// (`data-repo`, and the referrer policy that gives a page of the official repository), so that `cargo xtask site --write` keeps it.
+/// (`data-repo`, and the referrer policy that a page of the official repository has), so that `cargo xtask site --write` keeps it.
 #[test]
 fn every_pages_top_bar_links_the_project_on_github_with_githubs_mark() {
     const MARK_START: &str = r#"<path d="M 6.766 11.328c-2.063-.25-3.516-1.734-3.516-3.656"#;
@@ -483,8 +496,8 @@ fn the_changelog_starts_with_the_release_and_groups_the_overview_of_0_2_0() {
 }
 
 /// The owner's rulings of 2026-11-29: the website names draw.io as the fourth app. The home page says, in the owner's words, that DiaCraft opens drawings from the reference
-/// product, draw.io, LibreOffice Draw and DiaCraft and saves editable files for all four; (the owner, 2026-12-14: "We should mention Excalidraw the same way we are
-/// mentioning the other apps") it names Excalidraw after draw.io among the apps whose drawings DiaCraft opens, and the four apps the saves serve, as the owner wrote it;
+/// product, draw.io, LibreOffice Draw and DiaCraft and saves editable files for all four; the owner asked on 2026-12-14: "We should mention Excalidraw the same way we are
+/// mentioning the other apps". Since then it names Excalidraw after draw.io among the apps whose drawings DiaCraft opens, and the four apps the saves serve, as the owner wrote it;
 /// the picture of the flow takes `.vsdx`, `.drawio`, `.excalidraw`, `.odg` and `.diacraft` in, in that order, while its Save as
 /// box shows the five types the Save dialog writes, a page as an Excalidraw scene the fifth; the formats are "one drawing, four file types"; the editor's section shows the doubling of connection points, a DiaCraft extra, with
 /// its commands and keys; and no page says three files or lists LibreOffice Draw before draw.io (the order is the reference product, draw.io, LibreOffice Draw, DiaCraft).
@@ -508,7 +521,7 @@ fn the_home_page_names_the_four_apps_and_their_files_in_the_owners_order() {
     for words in ["Double the connection points", "Double Connection Points", "Halve Connection Points", "Ctrl+Alt+K", "Ctrl+Alt+Shift+K"] {
         assert!(home.contains(words), "the editor's section says `{words}`");
     }
-    for page in xtask::brands::SITE_PAGES {
+    for page in xtask::release::brands::SITE_PAGES {
         let text = read(page);
         for gone in ["three files", "Drawings of three kinds", "LibreOffice Draw and draw.io", "LibreOffice Draw, draw.io"] {
             assert!(!text.contains(gone), "{page} says `{gone}`");
@@ -540,7 +553,7 @@ fn draw_io_is_named_right_after_the_reference_product_where_the_site_says_what_d
         compare.contains(&format!("Compare {product}, draw.io, LibreOffice® Draw and DiaCraft feature by feature.")),
         "the comparison's description names the four in the owner's order"
     );
-    for page in xtask::brands::SITE_PAGES {
+    for page in xtask::release::brands::SITE_PAGES {
         let text = read(page);
         for gone in [
             format!("convert <em>{product} and OpenDocument drawings.</em>"),

@@ -3,9 +3,11 @@
 use std::sync::Arc;
 
 use diacraft_doc::{ForeignData, Media, RawAttrs};
-use diacraft_render::SkipKind;
+use diacraft_render::limits::COORD_LIMIT_PX;
+use diacraft_render::{Renderer, SkipKind, Target};
 use diacraft_testkit::build::ShapeBuilder;
 
+use crate::output::export::export::{Op, Recorder};
 use crate::support::*;
 
 /// Four blocks of two by two pixels, each of a colour no other part of the frame has: plum at the top left, teal top right, amber bottom
@@ -128,6 +130,27 @@ fn bytes_that_do_not_decode_are_a_placeholder_and_a_report_and_never_a_panic() {
     ] {
         let pic = draw(&one_page(vec![picture(1.0, 1.0, 2.0, 2.0, foreign("Bitmap", "image/png", bytes))]));
         assert_eq!(pic.r.count(SkipKind::PictureUndecoded), 1, "{name}: {:?}", pic.r.skipped);
+    }
+}
+
+#[test]
+fn the_box_drawn_for_a_picture_that_does_not_decode_stays_within_the_coordinates_a_target_takes() {
+    // A target takes no path past `COORD_LIMIT_PX`: the box of a picture may be any size, and only the frame that cuts it was looked at.
+    for (cell, value) in [("ImgWidth", "1000000"), ("ImgOffsetX", "-1000000"), ("ImgHeight", "1e300")] {
+        let mut shape = picture(1.0, 1.0, 2.0, 2.0, foreign("Bitmap", "image/gif", b"GIF89a".to_vec()));
+        for (name, first) in [("ImgOffsetX", "0"), ("ImgOffsetY", "0"), ("ImgWidth", "2"), ("ImgHeight", "2")] {
+            shape = shape.cell(name, if name == cell { value } else { first });
+        }
+        let mut target = Recorder::new(4.0, 4.0, None);
+        let skipped = Renderer::new().draw_onto(&one_page(vec![shape]), 1, &mut target);
+        assert!(skipped.iter().any(|s| s.kind == SkipKind::PictureUndecoded), "{cell}: {skipped:?}");
+        let to_px = target.to_px();
+        for op in &target.ops {
+            let Op::Fill { bbox, .. } = op else { continue };
+            let px = to_px.transform_rect_bbox(*bbox);
+            let far = [px.x0, px.y0, px.x1, px.y1].iter().map(|v| v.abs()).fold(0.0, f64::max);
+            assert!(far <= COORD_LIMIT_PX, "{cell} of {value}: a box is filled {far} pixels from the origin");
+        }
     }
 }
 
@@ -291,6 +314,7 @@ fn a_bmp_is_read_bottom_up_and_a_huge_one_is_refused_before_its_pixels_are_alloc
 
 #[test]
 fn an_ink_shape_draws_its_fallback_picture_or_nothing_with_a_warning() {
+    // R49.
     let with = foreign("Ink", "image/png", quadrants());
     let pic = draw(&one_page(vec![picture(1.0, 1.0, 2.0, 2.0, with)]));
     assert!(pic.is_red(1.3, 2.7), "its fallback picture");
@@ -348,4 +372,60 @@ fn the_caches_keep_the_parts_of_pictures_alive_and_clearing_them_lets_go() {
         let again = draw_with(&mut renderer, &doc);
         assert!(again.ink_pixels() > 0 || !again.is_white(2.0, 2.0), "{what}: still drawn after the caches were cleared");
     }
+}
+
+#[test]
+fn a_picture_box_whose_corner_overflows_is_dropped_before_it_is_decoded() {
+    let overflow = picture(1.0, 1.0, 2.0, 2.0, foreign("Bitmap", "image/png", quadrants())).cell("ImgOffsetX", "1.7e308").cell("ImgWidth", "1.7e308");
+    let mut renderer = diacraft_render::Renderer::new();
+    let pic = draw_with(&mut renderer, &one_page(vec![overflow]));
+    assert_eq!(pic.ink_pixels(), 0, "nothing is drawn");
+    assert_eq!(renderer.images_decoded(), 0, "nothing is decoded for a placement whose corner is not a number");
+    assert!(pic.r.skipped.is_empty(), "{:?}", pic.r.skipped);
+}
+
+#[test]
+fn a_picture_whose_saved_transparency_or_brightness_is_not_drawn_says_so() {
+    // A wholly clear picture shows what is behind it. A renderer that leaves an adjustment out reports the shape: silence fails.
+    let shown =
+        |cell: &str, value: &str| draw(&one_page(vec![picture(1.0, 1.0, 2.0, 2.0, foreign("Bitmap", "image/png", quadrants())).cell(cell, value)]));
+    let clear = shown("Transparency", "1");
+    assert!(clear.is_white(1.3, 2.7), "a wholly clear picture shows what is behind it: {:?}", clear.at(1.3, 2.7));
+    let black = shown("Brightness", "0");
+    assert!(black.is_dark(1.3, 2.7) || !black.r.skipped.is_empty(), "drawn as it was, with no word of it: {:?}", black.at(1.3, 2.7));
+}
+
+#[test]
+fn a_half_clear_picture_lets_the_shapes_fill_through_and_leaves_its_line_on_top() {
+    // A red fill, a blue pixel at `Transparency` 0.5 and a green stroke over it give purple inside and solid green on top.
+    let blue = png_of(4, 4, |_, _| [0, 0, 255, 255]);
+    let shape = picture(1.0, 1.0, 2.0, 2.0, foreign("Bitmap", "image/png", blue))
+        .cell("Transparency", "0.5")
+        .cell("FillPattern", "1")
+        .cell("FillForegnd", "#FF0000")
+        .cell("LinePattern", "1")
+        .cell("LineColor", "#00FF00")
+        .cell("LineWeight", "0.2");
+    let pic = draw(&one_page(vec![shape]));
+    assert!(pic.is(2.0, 2.0, (127, 0, 128), 2), "half blue over red: {:?}", pic.at(2.0, 2.0));
+    assert!(pic.is(1.0, 2.0, (0, 255, 0), 2), "the line is solid: {:?}", pic.at(1.0, 2.0));
+    assert!(pic.r.skipped.is_empty(), "{:?}", pic.r.skipped);
+}
+
+#[test]
+fn the_adjustments_that_are_not_drawn_are_named_once_for_each_picture_and_a_neutral_one_is_not() {
+    let shown = |cells: &[(&str, &str)]| {
+        let mut shape = picture(1.0, 1.0, 2.0, 2.0, foreign("Bitmap", "image/png", quadrants()));
+        for (name, value) in cells {
+            shape = shape.cell(name, value);
+        }
+        draw(&one_page(vec![shape]))
+    };
+    let asked = shown(&[("Brightness", "0.4"), ("Contrast", "0.5"), ("Gamma", "2"), ("Blur", "0.2"), ("Sharpen", "0"), ("Denoise", "-1")]);
+    assert_eq!(asked.r.count(SkipKind::PictureAdjustment), 1, "{:?}", asked.r.skipped);
+    let first = &asked.r.skipped.iter().find(|s| s.kind == SkipKind::PictureAdjustment).expect("noted").first;
+    assert!(first.ends_with("Brightness, Gamma, Blur not drawn"), "{first}");
+    assert!(asked.is_red(1.3, 2.7), "drawn as it was");
+    let neutral = shown(&[("Brightness", "0.5"), ("Contrast", "0.5"), ("Gamma", "0"), ("Transparency", "0")]);
+    assert!(neutral.r.skipped.is_empty(), "{:?}", neutral.r.skipped);
 }

@@ -1,37 +1,34 @@
-//! The compressed page and the walk of a file to its pages (the design's §2).
+//! The compressed page and the walk of a file to its pages.
 //!
-//! **A compressed page** is the page's `mxGraphModel` XML, URI-encoded, compressed with raw DEFLATE and written in Base64, and the reader reverses the steps:
+//! **A compressed page** is the page's XML, URI-encoded, compressed with raw DEFLATE and written in Base64. The reader reverses the steps, each public so
+//! that the vectors of the specification can hold each to its text: [`base64_forgiving`]; the container's bounded inflate ([`diacraft_container::inflate`], zlib
+//! behind a zlib header); [`uri_decode`], skipped when the text begins with `<` (it would change the `%` of labels never encoded); [`clean`]; the parse.
 //!
-//! 1. [`base64_forgiving`]: the rule browsers use (WHATWG's forgiving-base64 decode): ASCII white space anywhere is removed, one or two trailing `=` are removed when the
-//!    length is then a multiple of four, a length that leaves one over four fails, a character outside the alphabet fails. Line breaks and missing padding are fine.
-//! 2. The inflate of the container ([`diacraft_container::inflate`]): raw DEFLATE, held to the page's cap and the file's room and to the ratio, and, when it fails behind a
-//!    valid zlib header, zlib (`drawio_page_zlib_wrapped`).
-//! 3. [`uri_decode`]: JavaScript's `decodeURIComponent`: `%XX` is a byte, runs of them are UTF-8, anything else stands for itself. When the inflated text begins with `<`
-//!    this step is skipped (`drawio_page_not_uri_encoded`): URI-decoding XML that was never encoded would change every `%` sequence in its labels.
-//! 4. [`clean`]: the characters XML cannot hold (below U+0020 but tab, line feed and carriage return, and U+FFFE and U+FFFF) are removed, as draw.io does after every
-//!    decompression. (An unpaired surrogate, which that rule removes too, cannot be in a Rust string: bytes that would make one are bytes that are not UTF-8, and fail step 3.)
-//! 5. The parse, with the container's XML, whose root must be `mxGraphModel`.
-//!
-//! A page that fails step 1, 2, 3 or 5 is **empty, with a warning that names the page and the step** (`drawio_page_undecodable`), and the other pages are read; a
-//! page that passes a cap, or holds a document type, ends the whole open: a page cut off would be a silent loss. The stages are public, each on its own, so that
-//! the vectors of the specification can hold each to its text. Every loop charges its units to the read's work before it runs ([`Reading::charge`]), but the inflate, whose
-//! output is bounded by its own cap and ratio and not known beforehand, which is charged for what it made.
-//!
-//! **The walk of a file** (`walk`) reads an `mxfile` one `diagram` at a time through the container's pull (a stream of the root's children, so that what is held is one page's
-//! tree and not the file's), gives each page its name by R7 and its model, and hands it on. What a page holds is the reader of the cells'.
+//! A page that fails a step is **empty, with a warning that names the page and the step** (`drawio_page_undecodable`), and the other pages are read; a page
+//! that passes a cap, or holds a document type, ends the whole open, since a page cut off would be a silent loss. Every loop charges its units before
+//! it runs ([`Reading::charge`]); the inflate, whose output is bounded by its cap and ratio and not known beforehand, is charged for what it made.
+//! **The walk of a file** (`walk`) pulls an `mxfile` one `diagram` at a time, so that one page's tree is held, names each page and reads its model.
+
+mod fail;
+mod step;
+
+pub use fail::Fail;
+pub use step::Step;
 
 use std::borrow::Cow;
 use std::collections::HashSet;
 
+use diacraft_color::hex_digit;
 use diacraft_container::Work;
+use diacraft_container::base64::sextet;
 use diacraft_container::inflate::{self, InflateError};
 use diacraft_container::xml::{El, Node, ParseOptions, PullLimits, XmlError, XmlText, parse_with_options};
 
-use crate::cells::warn as cell_warn;
-use crate::error::{DrawioError, ErrorKind, class, size_words};
-use crate::file::UNITS_ATTRIBUTE;
+use crate::error::{DrawioError, ErrorKind, class, size_words, the_page};
+use crate::read::cells::warn as cell_warn;
+use crate::read::file::UNITS_ATTRIBUTE;
+use crate::read::sniff::Kind;
 use crate::report::{Form, NAME_CHARS, Reading, Unit, page_case};
-use crate::sniff::Kind;
 
 /// The class words of the warnings of this stage and of the frame.
 pub mod warn {
@@ -84,11 +81,6 @@ pub struct TextStage {
     pub zlib_wrapped: bool,
 }
 
-/// How the page being decoded is named in a sentence.
-fn the_page(reading: &Reading<'_>) -> String {
-    if reading.page.is_empty() { "A page".to_owned() } else { format!("The page \"{}\"", reading.page) }
-}
-
 // ------------------------------------------------------------------------------------------------------------------------------------------------------------ the pages
 
 /// A page of a file, as the walk finds it: the place, the id and name the file gives it, and its model.
@@ -114,8 +106,6 @@ pub struct Walked {
     pub head: Option<El>,
 }
 
-}
-
 // ------------------------------------------------------------------------------------------------------------------------------------------------------------ Base64
 
 /// ASCII white space, as WHATWG's Infra standard has it: tab, line feed, form feed, carriage return and space.
@@ -128,8 +118,6 @@ pub fn trim_js(text: &str) -> &str {
     text.trim_matches(|c: char| c.is_whitespace() || c == '\u{FEFF}')
 }
 
-/// The value of a Base64 character of the standard alphabet (`A-Z a-z 0-9 + /`), or `None` for any other byte.
-pub fn b64_value(c: u8) -> Option<u8> {
 /// Whether `n` Base64 characters (white space and padding already removed) can be a text: not when one is left over a multiple of four (WHATWG, step 3).
 pub fn b64_length_ok(n: usize) -> bool {
     n % 4 != 1
@@ -171,7 +159,7 @@ fn base64_forgiving_bytes(bytes: &[u8]) -> Result<Vec<u8>, StepError> {
             continue;
         }
         // A character after an `=`: that `=` was no padding.
-        let value = if pad > 0 { None } else { b64_value(c) }.ok_or(StepError::Invalid)?;
+        let value = if pad > 0 { None } else { sextet(c) }.ok_or(StepError::Invalid)?;
         values += 1;
         if let Some(slot) = group.get_mut(k) {
             *slot = value;
@@ -198,16 +186,6 @@ fn base64_forgiving_bytes(bytes: &[u8]) -> Result<Vec<u8>, StepError> {
 }
 
 // ------------------------------------------------------------------------------------------------------------------------------------------------------------ URI
-
-/// The value of a hexadecimal digit, either case.
-pub fn hex_digit(c: u8) -> Option<u8> {
-    match c {
-        b'0'..=b'9' => Some(c - b'0'),
-        b'a'..=b'f' => Some(c - b'a' + 10),
-        b'A'..=b'F' => Some(c - b'A' + 10),
-        _ => None,
-    }
-}
 
 /// The byte two hexadecimal digits write.
 pub fn percent_byte(a: u8, b: u8) -> Option<u8> {
@@ -276,7 +254,9 @@ pub fn keep_char(c: char) -> bool {
     !matches!(c, '\u{0}'..='\u{8}' | '\u{B}' | '\u{C}' | '\u{E}'..='\u{1F}' | '\u{FFFE}' | '\u{FFFF}')
 }
 
-/// `text` as the clean leaves it (R11 step 4): borrowed when it holds nothing to remove.
+/// `text` as the clean leaves it (R11 step 4): the characters XML cannot hold (below U+0020 but tab, line feed and carriage return, and U+FFFE and U+FFFF) removed,
+/// as draw.io does after every decompression; borrowed when it holds nothing to remove. An unpaired surrogate, which that rule removes too, cannot be in a Rust
+/// string: bytes that would make one are not UTF-8, and fail [`uri_decode`].
 pub fn clean(text: &str) -> Result<Cow<'_, str>, StepError> {
     if text.chars().all(keep_char) {
         return Ok(Cow::Borrowed(text));
@@ -296,7 +276,7 @@ fn clean_owned(text: Cow<'_, str>) -> Result<String, StepError> {
 }
 
 /// Steps 1 and 2 of a compressed page: `text` as Base64 and then as DEFLATE, within the page's cap (the file's room, when that is less) and the ratio.
-pub fn inflate_page(text: &str, reading: &mut Reading<'_>) -> Result<Inflated, Fail> {
+pub(crate) fn inflate_page(text: &str, reading: &mut Reading<'_>) -> Result<Inflated, Fail> {
     let trimmed = trim_js(text);
     reading.charge(Unit::Base64Chars, trimmed.len() as u64)?;
     let bytes = match base64_forgiving(trimmed) {
@@ -326,12 +306,12 @@ pub fn inflate_page(text: &str, reading: &mut Reading<'_>) -> Result<Inflated, F
         }
         Err(InflateError::TooLarge { .. }) if cap < limits.max_page_text => Err(too_large_pages(limits.max_file_text, &reading.page).into()),
         Err(InflateError::TooLarge { max }) => {
-            Err(DrawioError::too_large(format!("{} is larger than {} once it is decoded.", the_page(reading), size_words(max))).into())
+            Err(DrawioError::too_large(format!("{} is larger than {} once it is decoded.", the_page(&reading.page), size_words(max))).into())
         }
         Err(InflateError::Ratio) => Err(DrawioError::new(
             ErrorKind::TooBig,
             class::RATIO_EXCEEDED,
-            format!("{} expands to more than {} times its stored size, which no real page does.", the_page(reading), limits.max_ratio),
+            format!("{} expands to more than {} times its stored size, which no real page does.", the_page(&reading.page), limits.max_ratio),
         )
         .into()),
         Err(InflateError::Damaged) => Err(Fail::Undecodable { step: Step::Inflate, why: "the data is not a DEFLATE stream" }),
@@ -469,7 +449,7 @@ fn read_diagram(el: El, position: usize, span: u64, ids: &mut HashSet<String>, r
     let label = page_label(name.as_deref(), position);
     let id = el.attr("id").map_or_else(|| position.saturating_sub(1).to_string(), str::to_owned);
     let units = el.attr(UNITS_ATTRIBUTE).and_then(|value| {
-        let code = crate::file::page_unit_code(value);
+        let code = crate::read::file::page_unit_code(value);
         if code.is_none() {
             // The value is not read, and the engine infers the page's units as for a page without it.
             reading.note_lazy(cell_warn::ATTRIBUTE_UNREADABLE, || page_case(&label, UNITS_ATTRIBUTE));
@@ -492,7 +472,7 @@ fn read_diagram(el: El, position: usize, span: u64, ids: &mut HashSet<String>, r
         // The plain form: the first child element is the model, and the page's text is the element's.
         if span > reading.limits.max_page_text {
             reading.page = crate::error::shown(&label, NAME_CHARS);
-            let e = DrawioError::too_large(format!("{} is larger than {}.", the_page(reading), size_words(reading.limits.max_page_text)));
+            let e = DrawioError::too_large(format!("{} is larger than {}.", the_page(&reading.page), size_words(reading.limits.max_page_text)));
             reading.page.clear();
             return Err(e);
         }
@@ -599,4 +579,5 @@ fn walk_page(
 }
 
 #[cfg(kani)]
+#[path = "../../../../kani-tests/crates/mxfile/src/read/decode/kani_k6.rs"]
 mod kani_k6;

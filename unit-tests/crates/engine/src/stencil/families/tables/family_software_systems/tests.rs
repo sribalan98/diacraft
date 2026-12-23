@@ -1,59 +1,35 @@
 //! The system, program and website family held to `/`: each master as the catalogue builds it, every formula a number, every fill closed,
 //! and its points, handles, locks and `User` rows where its spec records them (M7, M8, M9, M12). `facts.rs` is a transcription of those fields and the drawing code reads them
-//! separately, so a place the drawing computes and the table says is a real check; the vectors of each spec's M20 are checked through the commands in `tests/it/software_systems.rs`.
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+//! separately, so a place the drawing computes and the table says is a real check; the vectors of each spec's M20 are checked through the commands in `integration-tests/crates/engine/it/stencil/families/software_systems.rs`.
+
+mod product;
+
+use std::sync::LazyLock;
 
 use super::look::{Frame, Sys};
 use super::site_map::kinds;
-use super::{all, site_map_master};
+use super::{fixtures::all, site_map_master};
 use crate::stencil::family_general::figure::harness_tests::{self as harness, Built};
 use crate::stencil::family_general::figure::{Kind, leaving};
 use crate::stencil::{Units, catalogue, find_master};
 
-mod product;
+const TABLE: &str = include_str!("tests.tsv");
 
 /// One kind per node: a word, a media type, a file extension or an address, and the node it gives.
-const KINDS: [(&str, &str); 38] = [
-    ("home", "home"),
-    ("text/html; charset=utf-8", "html"),
-    ("website", "website"),
-    ("search", "search"),
-    ("image map", "image-map"),
-    ("text/css", "style-sheet"),
-    ("application/javascript", "script-client-side"),
-    (".php", "script-server-side"),
-    ("application/soap+xml", "web-services"),
-    ("application/xml", "xml"),
-    ("application/rss+xml", "rss"),
-    ("image/png", "graphic-bitmap"),
-    ("image/svg+xml", "graphic-vector"),
-    ("audio/mpeg", "audio"),
-    ("video/mp4", "video"),
-    ("multimedia", "multimedia"),
-    (".jar", "applet"),
-    ("plug-in", "plug-in"),
-    (".exe", "program"),
-    ("https://example.org/files/set.zip", "archive"),
-    ("text/plain", "text"),
-    (".odt", "document"),
-    ("text/csv", "spreadsheet"),
-    (".odp", "presentation"),
-    ("project", "project"),
-    (".vsdx", "diagram"),
-    ("application/pdf", "publication"),
-    ("database", "database"),
-    ("file:///share/notes", "file"),
-    ("application/octet-stream", "generic"),
-    ("ftp://example.org/pub", "ftp"),
-    ("mailto:someone@example.org", "mailto"),
-    ("news:comp.lang", "newsgroup"),
-    ("telnet://host", "telnet"),
-    ("Gold circle", "gold-circle"),
-    ("purple-diamond", "purple-diamond"),
-    ("BLUE TRIANGLE", "blue-triangle"),
-    ("green square", "green-square"),
-];
+static KINDS: LazyLock<Vec<(&'static str, &'static str)>> =
+    LazyLock::new(|| rows("kinds", 38).iter().map(|row| (leak(row.get("kind")), leak(row.get("stem")))).collect());
 
+fn rows(case: &str, count: usize) -> Vec<diacraft_testkit_base::tsv::Row> {
+    let rows: Vec<_> = diacraft_testkit_base::tsv::rows(TABLE).into_iter().filter(|row| row.get("case") == case).collect();
+    assert_eq!(rows.len(), count, "{case}");
+    rows
+}
+
+fn leak(text: &str) -> &'static str {
+    Box::leak(text.to_owned().into_boxed_str())
+}
+
+// ---- the site map wizard's function ------------------------------------------------------------------------------------
 
 /// Runs `check` over every master the family draws, built for a page of either units, and gathers what is wrong.
 fn every(check: impl Fn(&Sys, &mut Built) -> Vec<String>) -> Vec<String> {
@@ -86,17 +62,9 @@ fn the_six_stencils_hold_the_159_masters_the_specs_list_in_their_order() {
         assert!(ids.insert(sys.facts.id), "{}: twice", sys.facts.id);
     }
     let sizes: Vec<(&str, usize)> = counts.iter().map(|(k, v)| (*k, v.len())).collect();
-    assert_eq!(
-        sizes,
-        [
-            ("com-ole", 16),
-            ("conceptual-web-site", 19),
-            ("enterprise-application", 19),
-            ("language-level", 12),
-            ("memory-objects", 14),
-            ("web-site-map", 79)
-        ]
-    );
+    let size_rows = rows("sizes", 6);
+    let want: Vec<(&str, usize)> = size_rows.iter().map(|row| (row.get("stencil"), usize::try_from(row.i64("count")).unwrap())).collect();
+    assert_eq!(sizes, want);
     for (stencil, places) in counts {
         assert_eq!(places, (1..=u16::try_from(places.len()).unwrap()).collect::<Vec<_>>(), "{stencil}: DiaCraft's order");
     }
@@ -229,11 +197,11 @@ fn every_master_is_a_group_where_its_spec_counts_members_and_the_drawing_needs_t
     }
 }
 
-// ---- the site map wizard's function ------------------------------------------------------------------------------------
 #[test]
 fn the_site_map_function_names_the_node_of_each_kind_it_knows_and_its_link_form() {
-    let known: Vec<&str> = kinds::known().collect();
-    for (kind, stem) in KINDS {
+    assert_eq!(KINDS.len(), 38);
+    let known: Vec<&str> = kinds::tests::known().collect();
+    for (kind, stem) in KINDS.iter().copied() {
         assert!(known.contains(&stem), "{stem}: a kind the function knows");
         let node = format!("web-site-map.{stem}");
         assert_eq!(site_map_master(kind, false), node, "{kind}");

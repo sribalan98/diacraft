@@ -1,3 +1,16 @@
+//! The lexer of a C source that the language tables are read from: comments and strings left out, directives followed.
+
+use super::State;
+
+pub(super) struct Lexer<'a> {
+    pub(super) chars: std::iter::Peekable<std::str::Chars<'a>>,
+    pub(super) out: String,
+    pub(super) state: State,
+    pub(super) line: usize,
+    /// Only white space so far on this line of code: a `#` here begins a directive.
+    pub(super) at_start: bool,
+    /// The directive's last non-space character was a backslash, so it goes on to the next line.
+    pub(super) continued: bool,
 }
 
 impl Lexer<'_> {
@@ -95,6 +108,7 @@ impl Lexer<'_> {
         }
     }
 
+    pub(super) fn step(&mut self, c: char) -> Result<(), String> {
         match self.state {
             State::Code => self.code(c),
             State::Line => self.line_comment(c),
@@ -109,4 +123,3 @@ impl Lexer<'_> {
         Ok(())
     }
 }
-

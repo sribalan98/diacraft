@@ -10,6 +10,7 @@
 use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
 
+use crate::read::cost;
 use diacraft_doc::{Cell, FormulaSlot, Value};
 use diacraft_formula::Formula;
 
@@ -24,7 +25,7 @@ pub(crate) const SHORT_TEXT: usize = 64;
 const MOST_FORM_BYTES: usize = 256;
 
 /// Distinct formula texts kept for sharing. The reader's own formulas number a few dozen; shares (`Width*0.25`) add one per distinct share.
-const MOST_FORMS: usize = 4096;
+pub(crate) const MOST_FORMS: usize = 4096;
 
 /// The bytes of the model one node of a parsed formula stands for. The formula crate measured a tree at 72 bytes a node for the arguments of
 /// a call and 128 for a name with a qualifier (`MAX_NODES` in its docs); the larger is charged for every node, so that a tree is never
@@ -34,8 +35,8 @@ pub(crate) const FORMULA_NODE_BYTES: usize = 128;
 /// The formulas parsed so far, by text, and what the trees parsed since the last charge cost.
 ///
 /// **Every tree is charged.** A formula's text and its parse are what a cell holds, and the parse is several times the text (a sum of
-/// numbers is 25 times, a name with a qualifier 40 times), so a charge by the text's length undercharged it by a factor of eight (the
-/// A 3 KB file of repeated closes of one long formula aborted the process). A tree is charged by its node count
+/// numbers is 25 times, a name with a qualifier 40 times), so a charge by the text's length undercharges it by a factor of eight (a 3 KB
+/// file of repeated closes of one long formula would abort the process). A tree is charged by its node count
 /// ([`FORMULA_NODE_BYTES`] each) and the text it keeps, when it is parsed; a text shared with an earlier cell is parsed once and charged
 /// once. The charge is taken with the next items the reader takes (`Reader::take_items`, through [`Forms::settle`]): the cell is stored in
 /// the model after the row that holds it is charged, so a tree the document cannot afford is dropped before it is stored.
@@ -44,6 +45,8 @@ pub(crate) struct Forms {
     /// Bytes and nodes of the trees parsed since the last [`Forms::settle`].
     unpaid_bytes: usize,
     unpaid_nodes: u64,
+    /// Bytes of the trees kept for sharing, which outlive the cell each was parsed for: a figure that only grows.
+    kept_bytes: usize,
     /// The nodes the document may still parse: a tree is not built past it (`parse_with_budget`), however the charges stand.
     nodes_left: usize,
     /// A tree was refused for the document's budget (and not for the formula crate's own limit on one formula): the next charge is refused.
@@ -70,10 +73,12 @@ impl Forms {
         let kept = self.parsed.len() < MOST_FORMS && source.len() <= MOST_FORM_BYTES;
         // The text is held by the formula, and again as the key of a shared one.
         // As text, at nine eighths of its length.
-        let text = super::cost::text(if kept { source.len().saturating_mul(2) } else { source.len() });
-        self.unpaid_bytes = self.unpaid_bytes.saturating_add(text).saturating_add(nodes.saturating_mul(FORMULA_NODE_BYTES));
+        let text = cost::text(if kept { source.len().saturating_mul(2) } else { source.len() });
+        let bytes = text.saturating_add(nodes.saturating_mul(FORMULA_NODE_BYTES));
+        self.unpaid_bytes = self.unpaid_bytes.saturating_add(bytes);
         self.unpaid_nodes = self.unpaid_nodes.saturating_add(nodes as u64);
         if kept {
+            self.kept_bytes = self.kept_bytes.saturating_add(bytes);
             self.parsed.insert(source.to_owned(), Arc::clone(&made));
         }
         made
@@ -82,6 +87,16 @@ impl Forms {
     /// What the trees parsed since the last call cost in bytes of the model, and their nodes: taken, so that each is charged once.
     pub(crate) fn settle(&mut self) -> (usize, u64) {
         (std::mem::take(&mut self.unpaid_bytes), std::mem::take(&mut self.unpaid_nodes))
+    }
+
+    /// What the next [`Forms::settle`] gives, in bytes.
+    pub(crate) fn unpaid(&self) -> usize {
+        self.unpaid_bytes
+    }
+
+    /// What the trees kept for sharing cost in bytes of the model, of all those parsed so far.
+    pub(crate) fn kept_bytes(&self) -> usize {
+        self.kept_bytes
     }
 
     /// Whether a tree was refused for the document's budget of nodes: the cell that holds it has the text and no tree, and the reader
@@ -108,8 +123,13 @@ impl Forms {
 
 impl Default for Forms {
     fn default() -> Forms {
-        Forms { parsed: HashMap::new(), unpaid_bytes: 0, unpaid_nodes: 0, nodes_left: usize::MAX, over_budget: false }
+        Forms { parsed: HashMap::new(), unpaid_bytes: 0, unpaid_nodes: 0, kept_bytes: 0, nodes_left: usize::MAX, over_budget: false }
     }
+}
+
+/// The bytes of a cell's long texts, its value and its formula when longer than [`SHORT_TEXT`]: what a stamp of the cell hashes of them.
+pub(crate) fn long_text_bytes(cell: &Cell) -> usize {
+    [cell.value.as_ref().map(Value::text), cell.formula.text()].into_iter().flatten().map(str::len).filter(|&length| length > SHORT_TEXT).sum()
 }
 
 /// A number as a value's text: the shortest text that reads back as it. A number that is not finite is never written; the reader checks
@@ -163,6 +183,16 @@ pub(crate) fn angle(radians: f64) -> Cell {
     length(radians, Some("DEG"))
 }
 
+/// The pair `(ShapeRouteStyle, ConLineRouteExt)` of the `draw:type` of a connector (`None`: it wrote none): `line` and `lines` give (2, 1), `curve` (1, 2), and `standard`, no type and any type the
+/// standard does not define give (1, 1). The one table of the reader and the writer.
+pub(crate) fn route_of_type(draw_type: Option<&str>) -> (f64, f64) {
+    match draw_type {
+        Some("line" | "lines") => (2.0, 1.0),
+        Some("curve") => (1.0, 2.0),
+        _ => (1.0, 1.0),
+    }
+}
+
 /// A share of `of` (`Width` or `Height`) as DiaCraft's basic shapes write one: the constant 0 for 0,
 /// the bare name for 1, and `Width*<k>` otherwise, `k` rounded to nine places, with its value at `size`.
 pub(crate) fn share(forms: &mut Forms, of: &str, k: f64, size: f64, unit: Option<&str>) -> Cell {
@@ -209,8 +239,5 @@ pub(crate) fn round9(n: f64) -> f64 {
 }
 
 #[cfg(test)]
-mod tests {
-        assert!(
-            matches!(&cell.formula, FormulaSlot::Local(f) if matches!(&f.ast, Err(e) if e.kind == diacraft_formula::ParseErrorKind::TooManyNodes))
-        );
-}
+#[path = "../../../../../unit-tests/crates/odg/src/read/values/cells/tests.rs"]
+mod tests;

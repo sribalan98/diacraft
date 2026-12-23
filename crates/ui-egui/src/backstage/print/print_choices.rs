@@ -1,5 +1,12 @@
+//! What the person has chosen in the Print view.
+
+use diacraft_engine::print::PrintColor;
+
+use super::{Destination, Duplex, PageRange};
+
 /// What the person has chosen in the Print view.
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct PrintChoices {
     /// `None` until the printers are listed and one is chosen for the person (the default printer, else the first, else a PDF).
     pub destination: Option<Destination>,
     pub copies: u32,
@@ -33,4 +40,3 @@ impl Default for PrintChoices {
         }
     }
 }
-

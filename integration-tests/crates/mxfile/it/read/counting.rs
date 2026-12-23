@@ -3,7 +3,7 @@
 
 use diacraft_mxfile::{Limits, count, read};
 
-use crate::mapping_vectors::shapes_model::{model, vtx};
+use crate::model::mapping_vectors::shapes_model::{model, vtx};
 
 const PAGE: &str = "pageWidth=\"850\" pageHeight=\"1100\"";
 

@@ -1,7 +1,7 @@
 //! The work the panes do on big drawings, **counted** and never timed (`diacraft_ui_egui::work`): a page of detailed shapes selected as a whole, and a
 //! document with thousands of masters. What each frame does is bounded by what the pane shows, and what depends on the drawing is done once for each revision.
 
-use egui::{Event, Modifiers, MouseWheelSource, MouseWheelUnit, TouchPhase, vec2};
+use egui::{Event, Key, Modifiers, MouseWheelSource, MouseWheelUnit, TouchPhase, vec2};
 
 use diacraft_engine::Session;
 use diacraft_ui_egui::DiacraftApp;
@@ -9,16 +9,21 @@ use diacraft_ui_egui::render_worker::bundled_drawer;
 use diacraft_ui_egui::work;
 use serde_json::json;
 
-use crate::fixture;
-use crate::support::{Rest, TempDir, Window, fast_window, move_to, run_command};
+use crate::edit::text::editing::{edit_window, key, type_text};
+use crate::files::fixture;
+use crate::support::{Rest, TempDir, Window, click, elements_named, fast_window, move_to, run_command};
 
 const THUMB_POINT_BUDGET: usize = work::THUMB_POINT_BUDGET;
 
 fn window_of(dir: &TempDir, bytes: &[u8]) -> Window {
+    window_sized(dir, bytes, [1280.0, 900.0])
+}
+
+fn window_sized(dir: &TempDir, bytes: &[u8], size: [f32; 2]) -> Window {
     let path = fixture::write(dir.path(), "big.vsdx", bytes);
     let mut session = Session::new();
     session.execute("file.open", &json!({"path": path.to_str().unwrap()})).unwrap();
-    let mut w = fast_window(DiacraftApp::new(session, None).with_inline_pictures(bundled_drawer()), [1280.0, 900.0]);
+    let mut w = fast_window(DiacraftApp::new(session, None).with_inline_pictures(bundled_drawer()), size);
     w.rest();
     w
 }
@@ -182,4 +187,80 @@ fn a_shape_cut_to_eight_paths_is_counted_as_simplified_and_the_note_is_singular(
     assert_eq!(drawn.thumb_simplified, 1, "{drawn:?}");
     assert_eq!(drawn.thumb_left_out, 0);
     w.get_by_label("1 shape is drawn simplified.");
+}
+
+/// The Drawing Explorer draws 200 rows of shapes and reads their icons with one resolver of the drawing.
+#[test]
+fn drawing_explorer_reads_the_icons_of_its_rows_with_one_resolver_a_frame() {
+    let dir = TempDir::new("explorer-rows");
+    let mut w = window_sized(&dir, &fixture::detailed_vsdx(250, 4), [1280.0, 6000.0]);
+    open(&mut w, "drawing_explorer");
+    run_command(&mut w, "window.explorerBranch", json!({"branch": "page", "page": 1, "open": true}));
+    run_command(&mut w, "window.explorerBranch", json!({"branch": "shapes", "page": 1, "open": true}));
+    let drawn = elements_named(&w, "explorer.shape.1.").len();
+    assert!(drawn >= 200, "{drawn} rows of shapes in view");
+    work::reset();
+    w.step();
+    let now = work::work();
+    assert_eq!(now.explorer_resolvers_made, 1, "{now:?}");
+}
+
+/// A window on a rectangle with `fields` fields of shape data, the Shape Data window open on it: the first is a fixed list, the others are text.
+fn shape_of_many_fields(fields: usize) -> (Window, u32) {
+    let mut w = edit_window([1280.0, 900.0]);
+    let id =
+        w.state_mut().execute("shape.drop", &json!({"master": "rectangle", "page": 1, "x": 4.0, "y": 4.0})).unwrap()["id"].as_u64().unwrap() as u32;
+    let list: Vec<serde_json::Value> = (0..fields)
+        .map(|n| {
+            let mut field = json!({"label": format!("F{n:02}"), "name": format!("F{n:02}"), "type": "string", "sort_key": format!("{n:03}")});
+            if n == 0 {
+                (field["type"], field["format"]) = (json!("fixed_list"), json!("Red;Green;Blue"));
+            }
+            field
+        })
+        .collect();
+    run_command(&mut w, "shapedata.define", json!({"id": id, "fields": list}));
+    run_command(&mut w, "edit.select", json!({"ids": [id]}));
+    open(&mut w, "shape_data");
+    (w, id)
+}
+
+fn value_of(w: &mut Window, id: u32, row: &str) -> String {
+    let listed = w.state_mut().execute("shapedata.list", &json!({"id": id, "page": 1})).unwrap();
+    let field = listed["fields"].as_array().unwrap().iter().find(|f| f["row"] == row).unwrap().clone();
+    field["shown"].as_str().unwrap().to_owned()
+}
+
+/// Each frame lays out the fields near the view and makes the choices of the list that is open, and of no other.
+#[test]
+fn the_shape_data_window_lays_out_the_fields_near_the_view_and_makes_the_choices_of_an_open_list_alone() {
+    let (mut w, _) = shape_of_many_fields(80);
+    work::reset();
+    w.step();
+    let closed = work::work();
+    assert!(closed.data_rows_laid > 5 && closed.data_rows_laid < 60, "the fields near the view of the 80: {closed:?}");
+    assert_eq!(closed.choice_lists_made, 0, "the list is closed: {closed:?}");
+    let combo = w.state().element("pane.data.F00").expect("the first field").rect.center();
+    click(&mut w, combo);
+    w.rest();
+    work::reset();
+    w.step();
+    assert_eq!(work::work().choice_lists_made, 1, "the open list alone");
+    assert!(w.state().element("pane.data.F00.item.1").is_some());
+}
+
+/// Tab goes from a field to the next one past the bottom of the view, and what is typed in it is its value.
+#[test]
+fn tab_goes_from_field_to_field_past_the_bottom_of_the_view() {
+    let (mut w, id) = shape_of_many_fields(80);
+    let first = w.state().element("pane.data.F01").expect("the second field").rect.center();
+    click(&mut w, first);
+    w.rest();
+    for _ in 0..78 {
+        key(&mut w, Key::Tab, Modifiers::NONE);
+    }
+    type_text(&mut w, "Last");
+    key(&mut w, Key::Enter, Modifiers::NONE);
+    assert_eq!(value_of(&mut w, id, "F79"), "Last");
+    assert_eq!(w.state().ui_panics(), 0);
 }

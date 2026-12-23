@@ -13,7 +13,10 @@ const FIVE: [&str; 5] = ["ThemeIndex", "ColorSchemeIndex", "EffectSchemeIndex", 
 
 const ROOT: [(&str, &str); 5] = [("FillForegnd", "1"), ("FillBkgnd", "0"), ("LineColor", "0"), ("ShdwForegnd", "0"), ("LineCap", "0")];
 
+const STOP_CELLS: [&str; 3] = ["GradientStopColor", "GradientStopColorTrans", "GradientStopPosition"];
+
 /// A colour as the spec prints it.
+#[expect(clippy::cast_possible_truncation, reason = "the test's colour is six hex digits")]
 fn c(hex: &str) -> E {
     let n = u32::from_str_radix(hex.trim_start_matches('#'), 16).unwrap();
     E::Col((n >> 16) as u8, (n >> 8) as u8, n as u8)
@@ -86,11 +89,9 @@ fn first_row_only(section: &'static str) -> impl FnOnce(StyleBuilder) -> StyleBu
     }
 }
 
-const STOP_CELLS: [&str; 3] = ["GradientStopColor", "GradientStopColorTrans", "GradientStopPosition"];
-
 #[test]
 fn a_stop_row_past_the_first_with_no_theme_takes_its_default_where_the_root_holds_only_row_0() {
-    // The corpus' own shape (R1 of the gate vector): the root style holds row `IX` 0 only, and a shape's rows 0 and 1 hold a bare call with the saved value 0.
+    // The corpus' own shape (vector R1): the root style holds row `IX` 0 only, and a shape's rows 0 and 1 hold a bare call with the saved value 0.
     // Row 0 reads the root's; a row past it has no root value, and takes the cell's own default:
     // 0, 0, and black. The root's row 0 is not the row's default (0.25, 0.5 and the
     // index 1, which a colour cell holds as the root's own cells do, here).
@@ -109,7 +110,7 @@ fn a_stop_row_past_the_first_with_no_theme_takes_its_default_where_the_root_hold
 
 #[test]
 fn the_oracle_agrees_with_the_saved_zero_of_both_rows_of_the_gate_vector() {
-    // The gate's vector as the oracle takes it: the root holds row `IX` 0 (white, 0, 0), a rectangle's rows 0 and 1 hold `THEMEVAL()` in `GradientStopColorTrans`
+    // Vector R1 as the oracle takes it: the root holds row `IX` 0 (white, 0, 0), a rectangle's rows 0 and 1 hold `THEMEVAL()` in `GradientStopColorTrans`
     // with the saved value 0, and the page selects no theme and the file holds no part. Both rows compute 0: agreed 2, differed 0 (row 1 was `#N/A`).
     for section in ["FillGradient", "LineGradient"] {
         let doc = stops(section, &[0, 1], &["GradientStopColorTrans"], |r| {
@@ -124,7 +125,7 @@ fn the_oracle_agrees_with_the_saved_zero_of_both_rows_of_the_gate_vector() {
 
 #[test]
 fn a_stop_row_the_root_holds_reads_the_roots_row() {
-    // The control of the gate vector: the root holds rows 0 and 1, and each row reads its own.
+    // The control: the root holds rows 0 and 1, and each row reads its own.
     for section in ["FillGradient", "LineGradient"] {
         let doc = stops(section, &[0, 1], &STOP_CELLS, |r| {
             first_row_only(section)(r)
@@ -141,9 +142,9 @@ fn a_stop_row_the_root_holds_reads_the_roots_row() {
 
 #[test]
 fn a_root_that_holds_no_stop_section_gives_no_value_for_row_0_and_the_default_past_it() {
-    // The third variant of the gate vector. Every root holds row `IX` 0 ("the root holds 1, `IX` 0", in every file), so a root without it is not whole,
-    // like one that lacks a cell directly under the sheet: row 0 gives no value (`#N/A`). A row past the first has no root value in any root
-    // So with the section or without it the cell takes its own default.
+    // The third variant. Every root holds row `IX` 0 ("the root holds 1, `IX` 0", in every file), so a root without it is not whole,
+    // like one that lacks a cell directly under the sheet: row 0 gives no value (`#N/A`). A row past the first has no root value in any root,
+    // so with the section or without it the cell takes its own default.
     for section in ["FillGradient", "LineGradient"] {
         let doc = stops(section, &[0, 1, 2], &STOP_CELLS, |r| r.cell("FillForegnd", "1"));
         for name in STOP_CELLS {
@@ -159,7 +160,7 @@ fn a_root_that_holds_no_stop_section_gives_no_value_for_row_0_and_the_default_pa
 
 #[test]
 fn a_colour_function_over_a_bare_call_in_a_stop_row_past_the_first_is_a_colour() {
-    // The gate's three files with a `GradientStopColor` of `SHADE`, `HSL`, `HUE`, `SAT` or `LUM` over the call: a function of the default colour, not the `#N/A`
+    // The three files with a `GradientStopColor` of `SHADE`, `HSL`, `HUE`, `SAT` or `LUM` over the call: a function of the default colour, not the `#N/A`
     // carried through. Each is compared with the same function over black written out, which is what the default is.
     let over = |call: &str| {
         let shape = ShapeBuilder::new(1).row_formula("FillGradient", None, RowKey::Ix(1), "GradientStopColor", call, "#000000");

@@ -1,3 +1,6 @@
+use super::super::*;
+use crate::write::elements::geometry::tests::*;
+use diacraft_doc::{CellName, Value};
 
 /// **A point of a turned or mirrored shape is written in the page's axes**, from the box the shape takes up on the page: a frame 3 by 2 inches turned a quarter turn
 /// takes up 2 by 3, and its top middle (the way out up) is on the page's left side, at the middle, going left; mirrored top to bottom, the same top middle is the page's bottom,
@@ -62,4 +65,3 @@ fn the_glue_frame_of_a_sheet_is_its_size_turn_and_mirrors() {
     sheet.cells.insert(CellName::new("Width"), Cell::constant(Value::from_text("0")));
     assert!(GlueFrame::of(&sheet, crate::read::Boxed::Frame).is_none(), "no width, no box");
 }
-

@@ -1,5 +1,5 @@
-//! Print and Print Preview in the window: the Print view of the File view, with its settings at the left and the sheets at the right
-//! The job that sends the PDF of a print to a printer or to a file, and what the window never does: hold a frame for the
+//! Print and Print Preview in the window: the Print view of the File view, with its settings at the left and the sheets at the right,
+//! the job that sends the PDF of a print to a printer or to a file, and what the window never does: hold a frame for the
 //! spooler, change the drawing, or show a command's name.
 //!
 //! The system's printing is the desktop app's, so a **stand-in service** takes its place here (`Fake`): it lists printers when it is let, keeps the jobs
@@ -15,6 +15,7 @@ use std::time::Duration;
 
 use diacraft_engine::Session;
 use diacraft_testkit::package::{PageSpec, VsdxBuilder};
+use diacraft_testkit_base::tool;
 use diacraft_ui_egui::render_worker::bundled_drawer;
 use diacraft_ui_egui::{DiacraftApp, Duplex, ExportPicker, PrintCancel, PrintJob, PrintService, PrinterInfo};
 use egui::accesskit::Role;
@@ -22,7 +23,7 @@ use egui::{Key, Modifiers, Rect};
 use egui_kittest::kittest::{NodeT, Queryable};
 use serde_json::{Value, json};
 
-use crate::editing::key;
+use crate::edit::text::editing::key;
 use crate::support::{Rest, TempDir, Window, elements_named, fast_window, fast_window_with, press, run_command};
 
 /// The cells of a page that is one sheet of Letter sideways, as a new page is.
@@ -36,7 +37,7 @@ const SHEET: [(&str, &str); 6] = [
 ];
 
 /// A page of 25.5 by 11 inches held upright on Letter with no margins: three sheets across.
-const THREE_ACROSS: [(&str, &str); 7] = [
+pub(super) const THREE_ACROSS: [(&str, &str); 7] = [
     ("PageWidth", "25.5"),
     ("PageHeight", "11"),
     ("PrintPageOrientation", "1"),
@@ -51,23 +52,23 @@ const THREE_ACROSS: [(&str, &str); 7] = [
 /// A door a test holds shut and opens, that a thread waits at for at most twenty seconds (so that a test that forgets to open it fails and does not
 /// hang).
 #[derive(Default)]
-struct Gate {
+pub(super) struct Gate {
     open: Mutex<bool>,
     changed: Condvar,
 }
 
 /// The system's printing, faked.
 #[derive(Default)]
-struct Fake {
-    printers: Vec<PrinterInfo>,
+pub(super) struct Fake {
+    pub(super) printers: Vec<PrinterInfo>,
     /// `printers` waits at this.
-    listing: Option<Arc<Gate>>,
+    pub(super) listing: Option<Arc<Gate>>,
     /// `submit` waits at this, and a cancel opens it.
-    submitting: Option<Arc<Gate>>,
+    pub(super) submitting: Option<Arc<Gate>>,
     /// `submit` fails with this.
-    refuses: Option<String>,
-    sent: Mutex<Vec<(Vec<u8>, PrintJob)>>,
-    listed: AtomicBool,
+    pub(super) refuses: Option<String>,
+    pub(super) sent: Mutex<Vec<(Vec<u8>, PrintJob)>>,
+    pub(super) listed: AtomicBool,
 }
 
 // ---- black and white -----------------------------------------------------------------------------------------------------------
@@ -78,11 +79,11 @@ struct Fake {
 struct Uploads(Arc<Mutex<HashMap<egui::TextureId, Arc<egui::ColorImage>>>>);
 
 impl Gate {
-    fn shut() -> Arc<Gate> {
+    pub(super) fn shut() -> Arc<Gate> {
         Arc::new(Gate::default())
     }
 
-    fn release(&self) {
+    pub(super) fn release(&self) {
         *self.open.lock().unwrap() = true;
         self.changed.notify_all();
     }
@@ -94,8 +95,11 @@ impl Gate {
 }
 
 impl Fake {
-    fn jobs(&self) -> Vec<(Vec<u8>, PrintJob)> {
+    pub(super) fn jobs(&self) -> Vec<(Vec<u8>, PrintJob)> {
         self.sent.lock().unwrap().clone()
+    }
+}
+
 impl PrintService for Fake {
     fn printers(&self) -> Vec<PrinterInfo> {
         if let Some(gate) = &self.listing {
@@ -141,14 +145,11 @@ impl egui_kittest::TestRenderer for Uploads {
     }
 }
 
-    }
-}
-
 fn printer(name: &str, label: &str, default: bool) -> PrinterInfo {
     PrinterInfo { name: name.to_owned(), label: label.to_owned(), default }
 }
 
-fn office() -> Fake {
+pub(super) fn office() -> Fake {
     Fake { printers: vec![printer("Office", "Office laser", true), printer("Plotter", "", false)], ..Fake::default() }
 }
 
@@ -168,7 +169,7 @@ fn cells(pairs: &[(&str, &str)]) -> String {
 }
 
 /// A drawing read from a file whose pages carry these cells; a page is `(name, cells)`.
-fn drawing(dir: &TempDir, pages: &[(&str, &[(&str, &str)])]) -> Session {
+pub(super) fn drawing(dir: &TempDir, pages: &[(&str, &[(&str, &str)])]) -> Session {
     let mut builder = VsdxBuilder::new();
     for (i, (name, extra)) in pages.iter().enumerate() {
         let mut all = vec![("PageScale", "1"), ("DrawingScale", "1")];
@@ -181,7 +182,7 @@ fn drawing(dir: &TempDir, pages: &[(&str, &[(&str, &str)])]) -> Session {
     session
 }
 
-fn window_on(session: Session, size: [f32; 2], service: Option<Arc<Fake>>, picker: Option<ExportPicker>) -> Window {
+pub(super) fn window_on(session: Session, size: [f32; 2], service: Option<Arc<Fake>>, picker: Option<ExportPicker>) -> Window {
     let mut app = DiacraftApp::new(session, None).with_inline_pictures(bundled_drawer());
     if let Some(service) = service {
         app = app.with_print_service(service);
@@ -194,7 +195,7 @@ fn window_on(session: Session, size: [f32; 2], service: Option<Arc<Fake>>, picke
     w
 }
 
-fn open_print(w: &mut Window) {
+pub(super) fn open_print(w: &mut Window) {
     run_command(w, "window.backstage", json!({"page": "Print"}));
 }
 
@@ -204,7 +205,7 @@ fn open_print_holding(w: &mut Window) {
     w.rest_holding();
 }
 
-fn state(w: &Window) -> Value {
+pub(super) fn state(w: &Window) -> Value {
     w.state().window_state()["print"].clone()
 }
 
@@ -522,7 +523,7 @@ fn another_drawing_forgets_the_plan_of_the_old_one() {
 // ---- printing -----------------------------------------------------------------------------------------------------------------------------
 
 /// A drawing of two pages: Letter sideways, and A4 upright.
-fn two_papers(dir: &TempDir) -> Session {
+pub(super) fn two_papers(dir: &TempDir) -> Session {
     drawing(
         dir,
         &[
@@ -565,7 +566,8 @@ fn print_sends_the_pdf_of_every_sheet_to_the_printer_with_the_settings_chosen() 
             copies: 3,
             collate: true,
             duplex: Duplex::LongEdge,
-            grayscale: true
+            grayscale: true,
+            paper: Some((8.5, 11.0))
         }
     );
     assert_eq!(w.state().notice(), Some("Sent print.vsdx to Office laser: 2 sheets. (request id is Office-1)"));
@@ -595,6 +597,7 @@ fn sheets_of_different_papers_go_as_a_job_for_each_run_in_order() {
     };
     assert_eq!(media(&jobs[0].0), "/MediaBox[0 0 792 612");
     assert!(media(&jobs[1].0).starts_with("/MediaBox[0 0 595.27"), "{}", media(&jobs[1].0));
+    assert!(jobs[1].1.paper.is_some_and(|(a, b)| (a * 25.4 - 210.0).abs() < 1e-6 && (b * 25.4 - 297.0).abs() < 1e-6), "the A4 run names A4");
     assert_eq!(w.state().notice(), Some("Sent print.vsdx to Office laser: 2 sheets in 2 jobs. (request id is Office-1; request id is Office-2)"));
 }
 
@@ -644,9 +647,9 @@ fn a_job_waiting_on_the_spooler_holds_no_frame_and_can_be_cancelled() {
     assert!(enabled(&w, "print.start"), "the button is back");
 }
 
-/// The notice of a job under way ("Sending ... to ...") has no lifetime of its own: it stays while the job runs, however long the window's clock goes on
-/// (the status bar shows the state of a print in the background), and it goes when the job ends with no notice of its own (a
-/// cancelled job is told in the banner). Before a change it stayed after the job, for good (a notice never expires).
+/// The notice of a job under way ("Sending ... to ...") has no lifetime of its own: it stays while the job runs, however long the window's clock goes
+/// on (the status bar shows the state of a print in the background), and it goes when the job ends with no notice of its own
+/// (a cancelled job is told in the banner). Left standing it would stay for good: a notice never expires.
 #[test]
 fn the_notice_of_a_job_stays_while_the_job_runs_and_goes_with_it() {
     let gate = Gate::shut();
@@ -926,7 +929,7 @@ fn colour_the_drawing(w: &mut Window) {
 
 #[test]
 fn black_and_white_draws_the_preview_in_greys_at_once_and_color_brings_the_colours_back() {
-    // The owner's report (2026-11-21): with Black and white chosen the preview stayed in colour.
+    // With Black and white chosen the preview is in greys.
     let uploads = Uploads::default();
     let app = DiacraftApp::new(blank(), None).with_inline_pictures(bundled_drawer()).with_print_service(Arc::new(office()));
     let mut w = fast_window_with(app, [1280.0, 800.0], uploads.clone());
@@ -1010,8 +1013,7 @@ fn a_pdf_chooser_that_fails_is_said_and_does_not_look_like_cancel() {
 
 /// The pixels of `pdf`'s first page as another reader draws them (poppler's `pdftoppm`), or `None` where the machine has no such reader.
 fn raster(dir: &TempDir, name: &str, pdf: &[u8]) -> Option<Vec<[u8; 3]>> {
-    if std::process::Command::new("pdftoppm").arg("-v").output().is_err() {
-        eprintln!("SKIPPED: pdftoppm (poppler) is not on this machine");
+    if !tool::is_here("pdftoppm") {
         return None;
     }
     let file = dir.file(&format!("{name}.pdf"));
@@ -1069,7 +1071,7 @@ fn the_page_choices_read_print_all_pages_and_print_current_page() {
     let mut w = window_on(blank(), [1280.0, 800.0], Some(Arc::new(office())), None);
     open_print(&mut w);
     w.rest();
-    // The census's words for the two choices, with Print All Pages chosen on opening.
+    // The words for the two choices, with Print All Pages chosen on opening.
     assert_eq!(
         w.get_by_role_and_label(Role::Button, "Print All Pages").accesskit_node().toggled(),
         Some(egui::accesskit::Toggled::True),
@@ -1292,7 +1294,7 @@ fn what_diacraft_does_not_have_yet_is_drawn_quiet_with_its_name() {
     let mut w = window_on(blank(), [1280.0, 800.0], Some(Arc::new(office())), None);
     open_print(&mut w);
     w.rest();
-    // The Edit Header & Footer link, beside Page Setup, now opens the editor.
+    // The Edit Header & Footer link, beside Page Setup, opens the editor.
     assert!(enabled(&w, "print.headerFooter"));
     assert!(w.query_by_label("Edit Header & Footer").is_some());
     // The printer list's own two rows: Add Printer... and the Print to File toggle, off.
@@ -1336,7 +1338,7 @@ fn the_new_settings_do_not_overlap_and_stay_in_a_narrow_window() {
     }
 }
 
-/// CodeRabbit s5-14 #2: the answer of `print.set` gives the sheet count of the scope it set, not the one before.
+/// The answer of `print.set` gives the sheet count of the scope it set, not the one before.
 #[test]
 fn print_set_answers_with_the_sheets_of_the_new_scope() {
     let dir = TempDir::new("print-answer");
@@ -1356,7 +1358,7 @@ fn print_set_answers_with_the_sheets_of_the_new_scope() {
 
 #[test]
 fn print_edit_header_footer_runs_one_command_on_ok_and_none_on_cancel() {
-    use crate::editing::type_text;
+    use crate::edit::text::editing::type_text;
 
     let mut w = window_on(blank(), [1280.0, 800.0], Some(Arc::new(office())), None);
     open_print(&mut w);
@@ -1432,7 +1434,7 @@ fn the_window_command_opens_and_closes_edit_header_and_footer() {
 /// Escape with the Insert Field menu open closes the menu alone: Edit Header & Footer stays with what was typed, and its OK sends it.
 #[test]
 fn escape_with_insert_field_open_closes_the_menu_and_keeps_the_draft() {
-    use crate::editing::type_text;
+    use crate::edit::text::editing::type_text;
 
     let mut w = window_on(blank(), [1280.0, 800.0], Some(Arc::new(office())), None);
     open_print(&mut w);
@@ -1496,8 +1498,8 @@ fn a_print_of_an_unsaved_drawing_is_told_the_name_its_save_offers() {
 #[test]
 #[ignore = "writes pictures of the Print view to PRINTCLOCK_SHOTS, for a person to look at"]
 fn a_look_at_a_sheet_that_tells_the_time() {
-    use crate::editing::type_text;
-    use crate::stencils::{Textures, paint, save_png};
+    use crate::edit::text::editing::type_text;
+    use crate::stencils::stencils::{Textures, paint, save_png};
     let dir = PathBuf::from(std::env::var_os("PRINTCLOCK_SHOTS").expect("PRINTCLOCK_SHOTS names the folder to write to"));
     std::fs::create_dir_all(&dir).unwrap();
     let textures = Textures::default();

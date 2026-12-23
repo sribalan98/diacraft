@@ -1,5 +1,8 @@
 use super::*;
 
+/// The most that the model holds for a further shape of a figure and a size it has already.
+const FURTHER_BYTES: u64 = 20_480;
+
 fn process(body: &str) -> String {
     format!(r#"<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL"><process id="p">{body}</process></definitions>"#)
 }
@@ -66,6 +69,7 @@ fn a_model_the_memory_left_cannot_hold_is_refused_in_words() {
 
 /// What is charged for a drawing before it is made is at least what the model is counted to hold, for the shapes, the pools, the connectors, their texts and their paths.
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "the test drawing's charged and held byte counts are small, exact in f64")]
 fn the_charge_is_at_least_what_the_drawing_holds() {
     let repeat = |count: usize, one: &dyn Fn(usize) -> String| (0..count).map(one).collect::<String>();
     let word = "word ".repeat(400);
@@ -75,6 +79,19 @@ fn the_charge_is_at_least_what_the_drawing_holds() {
     };
     let cases = [
         ("tasks", repeat(200, &|at| format!(r#"<userTask id="t{at}" name="Check {at}"/>"#))),
+        (
+            "marks",
+            ["task", "manualTask", "userTask", "serviceTask", "sendTask", "receiveTask", "businessRuleTask"]
+                .iter()
+                .enumerate()
+                .flat_map(|(kind, tag)| {
+                    ["", "<standardLoopCharacteristics/>", "<multiInstanceLoopCharacteristics/>"]
+                        .iter()
+                        .enumerate()
+                        .map(move |(of, body)| format!(r#"<{tag} id="t{kind}{of}" isForCompensation="{}">{body}</{tag}>"#, (kind + of) % 2 == 0))
+                })
+                .collect(),
+        ),
         ("gateways", repeat(200, &|at| format!(r#"<complexGateway id="t{at}" name="Check {at}"/>"#))),
         ("events", repeat(200, &|at| format!(r#"<startEvent id="t{at}" name="Check {at}"><timerEventDefinition/></startEvent>"#))),
         ("data", repeat(200, &|at| format!(r#"<dataObjectReference id="t{at}" name="Check {at}"/>"#))),
@@ -113,4 +130,18 @@ fn the_charge_is_at_least_what_the_drawing_holds() {
         }
     }
     assert!(short.is_empty(), "more is held than was charged for {short:?}");
+}
+
+/// A figure is a dozen shapes with the paths of all its marks, hidden ones too, which each of its shapes has the same: a further shape holds what is its own and no copy of them.
+#[test]
+fn a_further_shape_of_a_figure_holds_no_copy_of_the_paths_of_the_first() {
+    let held = |tag: &str, count: usize| {
+        let body: String = (0..count).map(|at| format!(r#"<{tag} id="t{at}" name="Check {at}"/>"#)).collect();
+        diacraft_sheetxml::model::held_bytes_of([&drawn(&process(&body)).0], u64::MAX)
+    };
+    for tag in ["task", "userTask", "startEvent", "exclusiveGateway", "subProcess"] {
+        let further = (held(tag, 101) - held(tag, 1)) / 100;
+        println!("{tag}: {further} bytes for each further shape");
+        assert!(further <= FURTHER_BYTES, "{tag}: {further} bytes for each further shape");
+    }
 }

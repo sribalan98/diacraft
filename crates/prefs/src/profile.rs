@@ -1,16 +1,17 @@
 //! The profile: the person's settings and the files beside them, in one object every program of DiaCraft holds.
 //!
-//! The window, the command line and the MCP server each open one. What it holds is a type `T` of the program's own (the engine's [`EnginePrefs`], or the window's, which holds those
-//! sections and its own); what it does for `T` is the same on every platform. **Opening never fails**: a file that is broken, too big, from a newer build, or in a folder that cannot
-//! be written comes back as notes for the person in the [`Report`], with the defaults or the file's values in use. **A change is named**: [`Profile::update`] returns the keys it
-//! changed. **A program changes what the window changes**, in the same store, so that "add DiaCraft to the dictionary" lasts; a run with no profile (`DIACRAFT_NO_PREFS`) keeps all of
-//! it in memory.
+//! The window, the command line and the MCP server each open one, of a type `T` of their own (the engine's [`EnginePrefs`], or the window's,
+//! which holds those sections and its own), and it works the same on every platform. Opening never fails: a broken, too big or newer file,
+//! or a folder that cannot be written, comes back as notes in the [`Report`], with the defaults or the file's values in use. [`Profile::update`]
+//! returns the keys it changed. A program changes what the window changes, in the same store, so that "add DiaCraft to the dictionary" lasts.
 //!
-//! **What opening writes.** On the desktop, a profile is written once so that people can find the file (craft-settings' rule), and what it took from the system (the first editing
-//! language) with it. Over a host (the browser's storage) **opening writes nothing**: a person who has set nothing leaves nothing behind, until a change that is somebody's is
-//! saved, whole, with the rest.
-//!
-//! The plan's name for the desktop profile is `DiskProfile`: it is [`Profile::open`] on the desktop, and the same type opened over a [`PrefsHost`] in the browser.
+//! On the desktop ([`Profile::open`]) opening writes the profile once so that people can find the file (craft-settings' rule), with the first
+//! editing language it took from the system. Over a host ([`PrefsHost`], the browser's storage) opening writes nothing: a person who has set
+//! nothing leaves nothing behind, until a change of theirs is saved, whole, with the rest.
+
+mod report;
+
+pub use report::Report;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -29,7 +30,6 @@ use super::sections::{EnginePrefs, LanguagePrefs, Prefs, ProofingPrefs};
 use super::text::{HostStore, Saved};
 use super::words::{self, WordError, WordFile};
 use crate::shown;
-
 
 /// What one tick did, for the window to ask for its next frame and to tell the person of a save that failed.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -299,6 +299,7 @@ impl<T: Prefs> Profile<T> {
         };
         if tick.saved {
             self.told_failure = false;
+            self.tidy_what_a_save_took_in();
         }
         if tick.failed.is_some() && std::mem::replace(&mut self.told_failure, true) {
             tick.failed = None;
@@ -308,7 +309,7 @@ impl<T: Prefs> Profile<T> {
 
     /// Saves now, whatever the quiet period says. Call it when the program ends. A profile that is read-only refuses, in words.
     pub fn flush(&mut self) -> Result<(), PrefsError> {
-        match &mut self.config {
+        let saved = match &mut self.config {
             #[cfg(not(target_arch = "wasm32"))]
             Config::Disk(store) => {
                 if let Some(path) = store.path()
@@ -323,6 +324,20 @@ impl<T: Prefs> Profile<T> {
                 saved
             }
             Config::Host(store) => store.flush(),
+        };
+        if saved.is_ok() {
+            self.tidy_what_a_save_took_in();
+        }
+        saved
+    }
+
+    /// What a save took in from a file another program wrote is brought into range, as what an open reads is: what that changes is saved at the next tick, and the person is told.
+    fn tidy_what_a_save_took_in(&mut self) {
+        let mut value = self.get().clone();
+        let notes = self.tidy(&mut value);
+        if value != *self.get() {
+            self.notes.extend(notes);
+            self.set(value);
         }
     }
 
@@ -431,6 +446,9 @@ impl<T: Prefs> Profile<T> {
             ProfileChange::WriteFile { file, bytes } => self.write_file(file, bytes),
             ProfileChange::RemoveFile { file } => self.remove_file(file),
         }
+    }
+}
+
 fn refused(e: WordError) -> PrefsError {
     PrefsError::Refused(e.to_string())
 }
@@ -441,9 +459,6 @@ fn settings_error(e: SettingsError) -> PrefsError {
         SettingsError::ReadOnly(why) => PrefsError::ReadOnly(why),
         SettingsError::Serialize(e) => PrefsError::Io(format!("the settings cannot be written as TOML: {}", shown(&e, 160))),
         SettingsError::Io(e) => PrefsError::io("the settings could not be saved", &e),
-    }
-}
-
     }
 }
 

@@ -1,5 +1,11 @@
+//! A piece of a mark: points in units of `S`, `x` back from the tip along the line and `y` across it.
 
 use egui::{Color32, Mesh, Painter, Pos2, Shape, Stroke};
+
+use super::Mark;
+use crate::edit::geom::P;
+use crate::stencils::Figure;
+
 /// How many sides the polygon that stands for a disc has: a multiple of four, so that its top, bottom, left and right are on it.
 const DISC_SIDES: usize = 16;
 
@@ -34,6 +40,7 @@ const PATTERNS: [&[u8]; 22] = [
 
 /// A piece of a mark: points in units of `S`, `x` back from the tip along the line and `y` across it. A closed piece does not repeat its first point.
 #[derive(Clone, Debug, PartialEq)]
+pub(super) enum Piece {
     /// A closed form filled with ink.
     Solid(Vec<(f64, f64)>),
     /// A closed form that is an outline only.
@@ -43,11 +50,13 @@ const PATTERNS: [&[u8]; 22] = [
 }
 
 impl Piece {
+    pub(super) fn points(&self) -> &[(f64, f64)] {
         match self {
             Piece::Solid(p) | Piece::Hollow(p) | Piece::Open(p) => p,
         }
     }
 }
+
 fn triangle(from: f64, len: f64) -> Vec<(f64, f64)> {
     vec![(from, 0.0), (from + len, 1.0), (from + len, -1.0)]
 }
@@ -99,8 +108,9 @@ fn disc_and_bars(number: u8, bars: &[f64]) -> Mark {
     Mark { pieces: std::iter::once(first).chain(bars.iter().map(|x| Piece::Open(bar(*x)))).collect(), stop: 1.5 }
 }
 
-/// The mark of a line end number: the kind gives it, in the box. **254, a master used as the end, is drawn as number 4**
+/// The mark of a line end number: the kind gives it, in the box. **254, a master used as the end, is drawn as number 4**;
 /// 0, and a number that is none of the 45, have none.
+pub(super) fn mark(number: u8) -> Option<Mark> {
     let make = |pieces: Vec<Piece>, stop: f64| Some(Mark { pieces, stop });
     let (solid, hollow, open) = (Piece::Solid, Piece::Hollow, Piece::Open);
     match number {
@@ -151,6 +161,7 @@ fn disc_and_bars(number: u8, bars: &[f64]) -> Mark {
         _ => None,
     }
 }
+
 /// The marks and gaps of a pattern number, in line weights; `None` for a solid line (1, 0, and a number that is none of the table's).
 pub(crate) fn dashes(pattern: u8) -> Option<&'static [u8]> {
     pattern.checked_sub(2).and_then(|k| PATTERNS.get(usize::from(k))).copied()
@@ -223,3 +234,5 @@ pub(crate) fn paint(painter: &Painter, figure: &Figure, at: &dyn Fn(&P) -> Pos2,
 }
 
 #[cfg(test)]
+#[path = "../../../../../unit-tests/crates/ui-egui/src/stencils/tile_ends/piece/tests.rs"]
+mod tests;

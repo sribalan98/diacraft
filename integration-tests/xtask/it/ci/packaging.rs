@@ -5,6 +5,8 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
+use diacraft_testkit_base::tool;
+
 use crate::TempDir;
 
 /// The language packs of a test's build, `(locale, licence)`: two of them.
@@ -12,6 +14,9 @@ pub(crate) const PACKS: [(&str, &str); 2] = [("fr", "MPL-2.0"), ("es-ar", "MPL-2
 
 /// The line a `pack.toml` of DiaCraft starts with (`packaging/packs.sh`, `install.sh`).
 pub(crate) const PACK_MARKER: &str = "# A separate work under its own licence, shipped beside DiaCraft and not linked into it.";
+
+/// The names, as a window program holds them, of the libraries every build of it loads: `make-deb.sh` and `make-rpm.sh` refuse a program whose scan finds none.
+pub(crate) const WINDOW_LIBRARIES: &[u8] = b"libxkbcommon.so.0\0libwayland-client.so.0\0";
 
 /// The answer of a stand-in command line to `run ... shape.drop ...` (put it in a `case "$1" in` of a shell script): it drops when the folder `stencils` beside the program holds a stencil
 /// file, as the real one reads its folder by its own place, and says `stencil_unavailable` and fails where there is none, as a build without the tables does.
@@ -49,7 +54,13 @@ pub(crate) fn pe(machine: u16) -> Vec<u8> {
     bytes
 }
 
-/// A program of CPU `machine` (0x3e is x86-64, 0xb7 is AArch64) for the package. `make-deb.sh` and `make-rpm.sh` strip a program of the CPU it runs on with the machine's `strip`, which
+/// The first bytes of a program of CPU `machine` that names those libraries: what the package scripts take as a window program, and leave as it is when the machine's
+/// `strip` cannot read it.
+pub(crate) fn window_elf(machine: u8) -> Vec<u8> {
+    [elf(machine), WINDOW_LIBRARIES.to_vec()].concat()
+}
+
+/// A window program of CPU `machine` (0x3e is x86-64, 0xb7 is AArch64) for the package. `make-deb.sh` and `make-rpm.sh` strip a program of the CPU it runs on with the machine's `strip`, which
 /// reads only a real program: so for this machine's own CPU it is a copy of `true`, a real and small one, and for the other CPU the first bytes of one, which the script
 /// leaves as it is, since this machine's `strip` cannot read it (a runner with `binutils` found this out; a machine without `strip` did not).
 pub(crate) fn program(machine: u8) -> Vec<u8> {
@@ -64,11 +75,11 @@ pub(crate) fn program(machine: u8) -> Vec<u8> {
                 && bytes.starts_with(b"\x7fELF")
                 && bytes.get(18) == Some(&machine)
             {
-                return bytes;
+                return [bytes, WINDOW_LIBRARIES.to_vec()].concat();
             }
         }
     }
-    elf(machine)
+    window_elf(machine)
 }
 
 /// The stencil files of a test's build, as the generator names them: `<id>.<the first 16 digits of the SHA-256 of the bytes>.diacraft-stencil`. Two are enough: one of a stencil
@@ -171,7 +182,7 @@ pub(crate) fn write_script(dir: &TempDir, rel: &str, text: &str) {
     std::fs::set_permissions(dir.path().join(rel), std::fs::Permissions::from_mode(0o755)).unwrap();
 }
 
-/// A command line that writes completions and manual pages as the one of does (`completions SHELL --program NAME`, `man --list`, `man PAGE`), for the tests of the .deb and the
+/// A command line that writes completions and manual pages as the real command line does (`completions SHELL --program NAME`, `man --list`, `man PAGE`), for the tests of the .deb and the
 /// .rpm, which hand it to the script as `EXTRAS_CLI`: the real one is a program of the build that has those commands, and a program here is no program (the start of one) or a copy
 /// of `true`, which the script cannot ask, so that what a test says of the completions does not depend on the machine's CPU or on what it can run. `pages` is what `man --list`
 /// prints, as `printf` reads it (`diacraft-cli\ndiacraft\n`).
@@ -221,8 +232,7 @@ fn a_linux_download_is_named_for_the_cpu_of_its_programs_and_says_what_it_needs(
 
 #[test]
 fn a_windows_download_is_named_for_the_cpu_of_its_programs() {
-    if Command::new("zip").arg("-v").output().is_err() {
-        eprintln!("zip is not here: the Windows archive is not made");
+    if !(tool::is_here("zip") && tool::is_here("unzip")) {
         return;
     }
     // The x64 build is `x64` in a file name and the ARM build `arm64`; the zip is `-portable`, which says that it needs no installer, and holds a folder named as the other
@@ -235,18 +245,12 @@ fn a_windows_download_is_named_for_the_cpu_of_its_programs() {
         let archive = format!("diacraft-dev-test-windows-{in_names}-portable.zip");
         assert_eq!(names(&dir.path().join("out")), [archive.as_str()]);
         assert!(String::from_utf8_lossy(&out.stdout).trim_end().ends_with(&archive), "the last line is the archive: {}", say(&out));
-        let listing = match Command::new("unzip")
+        let listing = Command::new("unzip")
             .arg("-p")
             .arg(dir.path().join("out").join(&archive))
             .arg(format!("diacraft-dev-test-windows-{in_names}/README.txt"))
             .output()
-        {
-            Ok(listing) => listing,
-            Err(e) => {
-                eprintln!("unzip is not here: the Windows archive is not read: {e}");
-                return;
-            }
-        };
+            .expect("unzip runs");
         {
             let readme = String::from_utf8_lossy(&listing.stdout);
             assert!(readme.contains(&format!("for Windows ({arch}: 64-bit {cpu})")), "{arch}: {readme}");
@@ -284,7 +288,7 @@ fn the_installer_names_no_portable_marker() {
     assert!(files > 0, "no `<File>` element was found in packaging/windows/diacraft.wxs");
 }
 
-/// What the launchers read is `diacraft-<version>-...` with a version that starts with a digit, so the tag's `v` is in no file name and not in what a download says of its own name
+/// What the launchers read is `diacraft-<version>-...` with a version that starts with a digit, so the tag's `v` is in no file name and not in what a download says of its own name.
 /// The workflow gives the version, and the script leaves the `v` out of a tag it is given all the same. A label that is no tag is kept as it is.
 #[test]
 fn the_v_of_a_tag_is_in_no_file_name_and_a_label_is_kept() {
@@ -342,7 +346,7 @@ fn a_file_that_is_not_a_program_of_the_platform_is_refused_by_name() {
 /// build links (`windows_aarch64_msvc` where x64 has `windows_x86_64_msvc`), so a download of a CPU the file does not name would carry a list that may miss a crate.
 #[test]
 fn the_notices_cover_every_target_the_release_builds_a_download_for() {
-    use xtask::licenses::policy::OUTPUTS;
+    use xtask::release::licenses::policy::OUTPUTS;
     let workflow = std::fs::read_to_string(xtask::root().join(".github/workflows/release.yml")).unwrap();
     let mut built: Vec<String> = Vec::new();
     for line in workflow.lines() {
@@ -453,4 +457,116 @@ fn tar_install_and_uninstall_own_only_the_packaged_document_resources() {
     assert!(icons.iter().all(|file| !share.join(file).exists()));
     assert!(!share.join(definition).exists());
     assert_eq!(std::fs::read(neighbour).unwrap(), b"existing icon");
+}
+
+/// A person installs a newer download while the window of the older one is open. The file of a program that runs cannot be written over, only replaced.
+#[test]
+fn an_install_over_a_program_that_is_running_puts_the_whole_download_in_place() {
+    let dir = TempDir::new("package-install-running");
+    programs(&dir, &elf(0x3e), &elf(0x3e), "");
+    let out = dir.path().join("out");
+    let made = package("linux", &out, &dir.path().join("bin"));
+    assert!(made.status.success(), "{}", say(&made));
+    let base = "diacraft-dev-test-linux-x86_64";
+    let unpack = Command::new("tar").arg("-xzf").arg(out.join(format!("{base}.tar.gz"))).arg("-C").arg(&out).output().unwrap();
+    assert!(unpack.status.success(), "{}", say(&unpack));
+    // The older download's program, running: a copy of the shell that waits for a line.
+    let prefix = dir.path().join("prefix");
+    dir.write_bytes("prefix/bin/diacraft", &std::fs::read("/bin/bash").unwrap());
+    std::fs::set_permissions(prefix.join("bin/diacraft"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    let mut running = Command::new(prefix.join("bin/diacraft")).args(["-c", "read -r line"]).stdin(std::process::Stdio::piped()).spawn().unwrap();
+    let install = Command::new(out.join(base).join("install.sh")).env("PREFIX", &prefix).env("XDG_DATA_HOME", prefix.join("share")).output().unwrap();
+    drop(running.stdin.take());
+    running.wait().unwrap();
+    assert!(install.status.success(), "{}", say(&install));
+    for program in ["diacraft", "diacraft-cli"] {
+        assert_eq!(std::fs::read(prefix.join("bin").join(program)).unwrap(), elf(0x3e), "{program}");
+    }
+    for (name, bytes) in stencil_files() {
+        assert_eq!(std::fs::read(prefix.join("share/diacraft/stencils").join(&name)).unwrap(), bytes, "{name}");
+    }
+}
+
+/// The Linux download of a build whose two programs are `app` and `cli`, unpacked: the folder that holds `install.sh`.
+fn unpacked_linux(dir: &TempDir, app: &[u8], cli: &[u8]) -> PathBuf {
+    programs(dir, app, cli, "");
+    let out = dir.path().join("out");
+    let made = package("linux", &out, &dir.path().join("bin"));
+    assert!(made.status.success(), "{}", say(&made));
+    let base = "diacraft-dev-test-linux-x86_64";
+    let unpack = Command::new("tar").arg("-xzf").arg(out.join(format!("{base}.tar.gz"))).arg("-C").arg(&out).output().unwrap();
+    assert!(unpack.status.success(), "{}", say(&unpack));
+    out.join(base)
+}
+
+/// No room for a program, or no right to write its folder: the two programs that were there stay as they were, with the files they read, and no file half written is left.
+#[test]
+fn an_install_that_cannot_write_the_programs_leaves_the_old_programs_and_their_stencils() {
+    let dir = TempDir::new("package-install-fails");
+    // The command line is past the size a file may have below, and every file that goes in before the programs is under it.
+    let large = [elf(0x3e), vec![0; 4 << 20]].concat();
+    let download = unpacked_linux(&dir, &elf(0x3e), &large);
+    let prefix = dir.path().join("prefix");
+    let bin = prefix.join("bin");
+    for program in ["diacraft", "diacraft-cli"] {
+        dir.write(&format!("prefix/bin/{program}"), "the older program");
+    }
+    dir.write("prefix/share/diacraft/stencils/arrows.0000000000000000.diacraft-stencil", "an older build's file");
+    let install = |shell: &str| {
+        let out = Command::new("sh")
+            .args(["-c", shell])
+            .arg(download.join("install.sh"))
+            .env("PREFIX", &prefix)
+            .env("XDG_DATA_HOME", prefix.join("share"))
+            .output()
+            .unwrap();
+        assert!(!out.status.success(), "{shell}: {}", say(&out));
+        for program in ["diacraft", "diacraft-cli"] {
+            assert_eq!(std::fs::read_to_string(bin.join(program)).unwrap(), "the older program", "{shell}: {program}");
+        }
+        assert_eq!(names(&bin), ["diacraft", "diacraft-cli"], "{shell}: no file half written is left");
+        assert!(prefix.join("share/diacraft/stencils/arrows.0000000000000000.diacraft-stencil").is_file(), "{shell}: the older program reads it");
+    };
+    // A write past the limit fails as one on a full disk does.
+    install("trap '' XFSZ; ulimit -f 2048 && exec sh \"$0\"");
+    std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o555)).unwrap();
+    install("exec sh \"$0\"");
+    std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+#[test]
+fn a_second_install_over_the_first_leaves_one_of_each_file_and_an_uninstall_takes_them_all() {
+    let dir = TempDir::new("package-install-twice");
+    let download = unpacked_linux(&dir, &elf(0x3e), &elf(0x3e));
+    let prefix = dir.path().join("prefix");
+    let run = |args: &[&str]| {
+        let out =
+            Command::new(download.join("install.sh")).args(args).env("PREFIX", &prefix).env("XDG_DATA_HOME", prefix.join("share")).output().unwrap();
+        assert!(out.status.success(), "{}", say(&out));
+    };
+    run(&[]);
+    run(&[]);
+    assert_eq!(names(&prefix.join("bin")), ["diacraft", "diacraft-cli"]);
+    let stencil_names: Vec<String> = stencil_files().into_iter().map(|(name, _)| name).collect();
+    assert_eq!(names(&prefix.join("share/diacraft/stencils")), stencil_names);
+    assert_eq!(names(&prefix.join("share/diacraft/language-packs")), ["es-ar", "fr"]);
+    for (locale, _) in PACKS {
+        let pack = prefix.join("share/diacraft/language-packs").join(locale);
+        assert_eq!(names(&pack), ["LICENCES", "pack.toml", "spelling.aff", "spelling.dic"], "{locale}");
+        assert_eq!(std::fs::metadata(&pack).unwrap().permissions().mode() & 0o777, 0o755, "{locale}");
+    }
+    run(&["--uninstall"]);
+    assert_eq!(names(&prefix.join("bin")), Vec::<String>::new());
+    assert!(!prefix.join("share/diacraft").exists());
+}
+
+/// The tests of the disk image's layout program need the two packages that only `make-image.sh` installs, so that script runs them, in the macOS job of the release,
+/// before it makes an image.
+#[test]
+fn the_release_runs_the_tests_of_the_disk_image_layout_once_its_tools_are_installed() {
+    let script = std::fs::read_to_string(xtask::root().join("packaging/macos/make-image.sh")).unwrap();
+    let at = |text: &str| script.find(text).unwrap_or_else(|| panic!("make-image.sh does not say `{text}`"));
+    let installed = at("-r \"$here/layout-requirements.txt\"");
+    let tested = at("\n\"$python\" -B \"$here/test_layout.py\"\n");
+    assert!(installed < tested && tested < at("hdiutil create"), "the tools are installed, the tests run, and then the image is made: {script}");
 }

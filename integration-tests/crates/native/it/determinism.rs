@@ -1,6 +1,6 @@
-//! Determinism (Review Focus 5, the public spec's 2.9): the same model gives the same bytes, in this process and in another. A `HashMap` or a pointer order in any encoder passes
+//! Determinism (the public spec's 2.9): the same model gives the same bytes, in this process and in another. A `HashMap` or a pointer order in any encoder passes
 //! every test that runs in one process, since a process has one random state: so a child process writes the drawing, and the parent compares its digest with its own and with a
-//! digest pinned at the vocabulary freeze.
+//! pinned digest.
 use std::process::Command;
 use std::sync::Arc;
 
@@ -14,16 +14,25 @@ use crate::util::*;
 
 const SCENARIO: &str = "NATIVE_DETERMINISM_SCENARIO";
 
+/// The digest of the 50-shape drawing. A change here is a change of the bytes a model gives: of the vocabulary, the order or the deflate of a part,
+/// and it is made on purpose, with the test that says why. What the bytes hold:
+///
+/// - Every part names the namespace of the domain `diacraft.app` in its root. The stamps that the parts' content gives do not hold it (`vectors.rs`).
+/// - The root style of a new drawing holds `DropOnPageScale` 1, one cell of `document.xml`, and states the text cells the renderer assumes: a
+///   `Paragraph` row, the rest of the text block and the cells of the first run. `PINNED_DRAWING_WITHOUT_THE_TEXT_CELLS` is the digest with those
+///   text cells taken out of the root, and `PINNED_DRAWING_WITHOUT_THE_FACTOR` the one with `DropOnPageScale` taken out too.
+/// - A place's cells are written in the order gives, not by name. The content stamp, which is over the cells by name, does not see
+///   the order (`integration-tests/crates/sheetxml/it/model/decode/model_vectors.rs`).
 const PINNED_DRAWING: &str = "b55dfd8dd391effff176107c34c20c7228e10674f22f7b3cac00d3ef25fa1bf7";
 
-/// The digest of the 50-shape drawing before its root style stated the text cells the renderer assumes: the pin of `PINNED_DRAWING` as moved it, which the drawing has again
-/// once those cells are taken out of its root (`the_drawing_is_the_bytes_it_was_but_for_the_text_cells_in_its_root`).
+/// The digest of the 50-shape drawing with the text cells the renderer assumes taken out of its root
+/// (`the_drawing_is_the_bytes_it_was_but_for_the_text_cells_in_its_root`).
 const PINNED_DRAWING_WITHOUT_THE_TEXT_CELLS: &str = "bed0fc64b4af1a36ec33a508e3a048077f4f581a995eaaa08a690a6d65e31cec";
 
-/// The digest of the 50-shape drawing before the root style held `DropOnPageScale`: the pin of the vocabulary freeze, as APPID moved it.
+/// The digest of the 50-shape drawing with `DropOnPageScale` and those text cells taken out of its root
+/// (`the_drawing_is_the_bytes_it_was_but_for_the_cell_in_its_root`).
 const PINNED_DRAWING_WITHOUT_THE_FACTOR: &str = "7173baf1261458ca84d448c34b996ac6f4a0dfb31722f8624a12fb871f653870";
 
-/// The drawing with the cell, and the text cells, out of its root writes the bytes the writer wrote before they were there: the encoder is as it was, and those cells are what moved the pins.
 /// The testkit's drawing of 50 shapes and 3 pictures, with a master: shapes with cells and a text, pictures shared by some and shown by others, held in an order that no
 /// two runs could vary.
 fn drawing() -> Document {
@@ -97,22 +106,15 @@ fn child() {
     println!("DIGESTS {}", digests());
 }
 
-/// The digests of the 50-shape drawing, and the first model the fixed generator makes, as written at the vocabulary freeze of 1.1. A change here is a change of the bytes a
-/// model gives: of the vocabulary, the order or the deflate of a part, and it is made on purpose, with the test that says why. **APPID moved it** (the digest of `c65b86151acc1efb`
-/// before): every part names the namespace of the domain `diacraft.app` in its root, which is shorter than the one before, and nothing else of the bytes changed (the stamps that the
-/// parts' content gives are the ones they gave, `vectors.rs`). **Moved it** (`defd6ec5...` before): the root style of a new drawing holds `DropOnPageScale` 1, one cell
-/// more in `document.xml`, and nothing else of the bytes changed: `PINNED_DRAWING_WITHOUT_THE_FACTOR` is the digest the drawing had, which it has again once the cell is taken out of
-/// its root (`the_drawing_is_the_bytes_it_was_but_for_the_cell_in_its_root`). **Moved it** (`1d4c3933...` before): the root style of a new drawing states the text cells the
-/// renderer assumes, a `Paragraph` row, the rest of the text block and the cells of the first run, and nothing else of the bytes changed (`PINNED_DRAWING_WITHOUT_THE_TEXT_CELLS`).
-/// **Moved it and the two below** (`61100a8f...`, `1d4c3933...` and `defd6ec5...` before): a place's cells are written in the order gives, and no longer by
-/// name. The content stamp, which is over the cells by name, did not move (`crates/sheetxml/tests/it/model_vectors.rs`).
+/// The drawing with `DropOnPageScale` and the text cells out of its root writes the bytes of `PINNED_DRAWING_WITHOUT_THE_FACTOR`: a change of the
+/// encoder moves this pin, and a change of the root's cells alone does not.
 #[test]
 fn the_drawing_is_the_bytes_it_was_but_for_the_cell_in_its_root() {
     let bytes = write_doc(&diacraft_testkit::fixtures::without_root_factor(drawing()));
     assert_eq!(sha256_hex(&bytes), PINNED_DRAWING_WITHOUT_THE_FACTOR);
 }
 
-/// The drawing with the text cells out of its root writes the bytes it wrote with `DropOnPageScale` and none of them.
+/// The drawing with the text cells out of its root, and `DropOnPageScale` in it, writes the bytes of `PINNED_DRAWING_WITHOUT_THE_TEXT_CELLS`.
 #[test]
 fn the_drawing_is_the_bytes_it_was_but_for_the_text_cells_in_its_root() {
     let bytes = write_doc(&diacraft_testkit::fixtures::without_root_text_cells(drawing()));

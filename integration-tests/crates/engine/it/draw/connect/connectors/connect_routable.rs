@@ -1,25 +1,24 @@
-//! A connector DiaCraft makes is saved to a VSDX file as a connector the application routes.
+//! A connector DiaCraft makes is saved to a VSDX file as a connector the application routes, so that a drag of a shape it is
+//! glued to routes it again. A one-dimensional shape that is no connector never reroutes: its glued ends follow their targets by their formulas.
+//! A connector is a one-dimensional shape whose `ObjType` holds the routable flag 2;
+//! glue to the whole of a shape is dynamic glue, which `GlueType` 0 gives only to the application's own dynamic connector and 2 allows,
+//! and the routable connectors of the corpus hold `GlueType` 2 on 17,268 of 17,359. So a connector
+//! DiaCraft makes holds `ObjType` 2 and `GlueType` 2; a save across to a VSDX type and a Save As give the two to a connector of its own that lacks
+//! them, and routing such a connector again does not.
 //!
-//! The application's check of the files DiaCraft writes: a person dragged a shape that a DiaCraft connector was glued to. The glue held and the end followed, but the legs tilted and the
-//! arrowhead stopped short of the shape: the application did not route the connector again. That is what the specification says of a one-dimensional shape that is no connector to it:
-//! "a shape that isn't one never reroutes; its glued ends follow their targets by their formulas", and a connector is a one-dimensional shape
-//! whose `ObjType` holds the routable flag 2, which DiaCraft's connector, with no master and no `ObjType`, did not hold (the root style's 0). Glue to the whole of a
-//! shape is dynamic glue, which `GlueType` 0 gives only to the application's own dynamic connector and 2 allows, and the routable connectors of the
-//! corpus hold `GlueType` 2 on 17,268 of 17,359. So a connector DiaCraft makes holds `ObjType` 2 and `GlueType` 2.
-//! A save across to a VSDX type and a Save As give the two to a connector of its own that lacks them; routing such a connector again does not.
-//!
-//! These tests read the bytes of the file each writer writes: the model writer (a drawing with no VSDX file to splice into) and the splice into the VSDX file a drawing was opened from.
+//! These tests read the bytes of the file each writer writes: the model writer (a drawing with no VSDX file to splice into) and the splice into the
+//! VSDX file a drawing was opened from.
 
 use diacraft_doc::{CellAddr, Document, FormulaSlot, Owner, Resolver, SheetRef, Value};
 use diacraft_engine::Session;
 use diacraft_testkit::package::{PageSpec, VsdxBuilder, shape};
 use serde_json::json;
 
-use crate::connect_walkglue::{cell_tag, odg_drawing, page_part, page_xml, written};
-use crate::connect_whole::{id_of, opened, reopened};
-use crate::edit::{doc, drop_shape};
-use crate::edit_foreign::Dir;
-use crate::odg_build::{Dir as OdgDir, id_of as odg_id_of, open_drawing};
+use crate::draw::connect::connectors::connect_walkglue::{cell_tag, odg_drawing, page_part, page_xml, written};
+use crate::draw::connect::connectors::connect_whole::{id_of, opened, reopened};
+use crate::draw::shapes::edit::{doc, drop_shape};
+use crate::draw::shapes::edit_foreign::Dir;
+use crate::support::odg_build::{Dir as OdgDir, id_of as odg_id_of, open_drawing};
 use crate::{blank_session, check_session, run};
 
 /// The part of [`legacy_drawing`] that no program of ours knows, and its bytes.
@@ -219,7 +218,7 @@ fn a_files_own_connectors_are_left_as_they_are_by_a_save_with_no_edit_and_by_an_
 
 #[test]
 fn a_connector_of_ours_without_the_cells_is_routed_again_by_a_move_and_is_not_given_them() {
-    // No compatibility with older DiaCraft before 1.0.0 (owner, 2026-12-05): an edit that routes an old connector again does not repair it. A save across to a VSDX type still gives the cells.
+    // No compatibility with older DiaCraft before 1.0.0: an edit that routes an old connector again does not repair it. A save across to a VSDX type still gives the cells.
     let dir = Dir::new();
     let (mut s, bytes) = opened_earlier(&dir);
     let path = dir.path("in.vsdx");
@@ -236,7 +235,7 @@ fn a_connector_of_ours_without_the_cells_is_routed_again_by_a_move_and_is_not_gi
     assert_eq!(written(&xml, 5, "ObjType").1.as_deref(), Some("4"));
     assert!(cell_tag(&xml, 5, "GlueType").is_none());
     run(&mut s, "edit.undo", json!({}));
-    let before = crate::native_common::with_time_of(before, doc(&s));
+    let before = crate::support::native_common::with_time_of(before, doc(&s));
     assert_eq!(*doc(&s), before, "undo takes the route back");
     assert_eq!(check_session(&s), Ok(()));
 }
@@ -278,7 +277,7 @@ fn a_drawing_read_from_an_odg_file_is_saved_to_vsdx_with_its_connector_routable(
     let sheet = &doc(&s).shape(&at).unwrap().sheet;
     assert!(sheet.cell("ObjType").is_none() && sheet.cell("GlueType").is_none(), "the .odg's connector is not given them");
     run(&mut s, "file.save", json!({}));
-    let content = crate::odg_build::content_of(&dir.read("a.odg"));
+    let content = crate::support::odg_build::content_of(&dir.read("a.odg"));
     assert!(!content.contains("ObjType") && !content.contains("GlueType"), "the .odg holds neither: {content}");
     // A save across to VSDX gives them.
     let path = dir.path("out.vsdx");
@@ -317,7 +316,7 @@ fn a_leg_of_a_connector_of_ours_without_the_cells_moved_by_hand_is_not_given_the
     run(&mut s, "file.save", json!({}));
     assert_no_routable_cells(&page_xml(&path), 3);
     run(&mut s, "edit.undo", json!({}));
-    let before = crate::native_common::with_time_of(before, doc(&s));
+    let before = crate::support::native_common::with_time_of(before, doc(&s));
     assert_eq!(*doc(&s), before, "one undo step takes the leg back");
     assert_eq!(check_session(&s), Ok(()));
 }
@@ -529,7 +528,7 @@ fn the_cells_a_save_as_gives_add_no_undo_step_and_the_next_save_as_gives_them_ag
     assert_migrated(&page_xml(&other));
     // One undo step takes the drop back and gives the drawing as it was opened, but for the time of the save: the Save As added no step.
     run(&mut s, "edit.undo", json!({}));
-    assert_eq!(*doc(&s), crate::native_common::with_time_of(opened, doc(&s)));
+    assert_eq!(*doc(&s), crate::support::native_common::with_time_of(opened, doc(&s)));
     assert!(s.is_dirty(), "the drawing is not what the new file holds");
     // A Save writes that drawing into the new file; its connectors are as the file read had them (a Save gives no routable cells).
     run(&mut s, "file.save", json!({}));

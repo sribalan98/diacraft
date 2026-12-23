@@ -1,41 +1,13 @@
-//! `shape.format`: the Fill and Line cells of shapes.
+//! `shape.format`: the Fill and Line cells of shapes, written on the shape itself and never on a style, a master or the theme.
 //!
-//! **What each parameter writes** (a cell of the shape itself, never of a style, a master or the theme):
+//! `docs/commands/format.md` says what each parameter writes (the fields of [`ShapeFormat`] name their rows
+//!), and say why a colour makes a pattern of none solid and turns a gradient off
+//! while a hatch or a pattern master stays, but not on a member reached through a group.
 //!
-//! | Parameter | Cells |
-//! |---|---|
-//! | `fill` a colour | `FillForegnd` (`RGB(r,g,b)` and its hex); `FillPattern` 1 unless it is 1 to 40 already or a fill pattern master, `FillGradientEnabled` 0 unless it is 0 |
-//! | `fill` a theme colour | `FillForegnd` as `THEMEGUARD(THEMEVAL("AccentColor2"))` with the colour it works out to, and (`theme/palette.rs`) |
-//! | `fill` default | `FillForegnd`, `FillPattern` and `FillGradientEnabled` as the call `THEMEVAL()`, which hands them to the theme (ours) |
-//! | `fill` none | `FillPattern` 0 ("paints nothing, whatever else is set"); the colours are not touched |
-//! | `line` a colour, a theme colour, default | `LineColor`: `LinePattern` 1 unless it is 1 to 23 already or a line pattern master, `LineGradientEnabled` 0 unless it is 0; a theme colour is a formula as for the fill; default writes `LineColor` and `LinePattern` as `THEMEVAL()` |
-//! | `line` none | `LinePattern` 0 |
-//! | `weight` | `LineWeight`, the points over 72 in inches on paper |
-//! | `pattern` | `LinePattern` (0 to 23) |
-//! | `begin_arrow`, `end_arrow` | `BeginArrow`, `EndArrow` (0 to 45; 254 is a master named by `USE`) |
-//! | `begin_arrow_size`, `end_arrow_size` | `BeginArrowSize`, `EndArrowSize` (0 to 6: very small, small, medium, large, extra large, jumbo, colossal) |
-//! | `begin_marker`, `end_marker` (DiaCraft's line ends, `line_styles`) | the design's master is copied into the drawing, and `BeginArrow` or `EndArrow` is `USE("<master>")` with the value 254 |
-//! | `dash_style` (DiaCraft's dash styles) | `LinePattern` the style's stand-in, `LineCap` the style's cap, and the `User` row `DiaCraftDash` the style's id (`pattern` clears the row; any other pattern ends the style, since it is drawn only while the pattern is its stand-in) |
-//! | `rounding` | `Rounding`, in drawing units |
-//! | `fill_transparency` | `FillForegndTrans`, a share on half-percent steps; beside a hatch or stipple also `FillBkgndTrans`; beside a gradient the `GradientStopColorTrans` of every stop |
-//! | `line_transparency` | `LineColorTrans`, a share on half-percent steps; beside a line gradient the `GradientStopColorTrans` of every stop of `LineGradient` |
-//! | `fill_pattern` | `FillPattern` (1 solid, 2 to 24 hatches and stipples): a gradient the shape had is turned off, `FillGradientEnabled` 0 (the pattern would not paint under it) |
-//! | `fill_background` | `FillBkgnd`: what lies between the marks of a pattern |
-//! | `fill_pattern_master`, `line_pattern_master` (a built-in pattern master) | the master is copied into the drawing, and `FillPattern` or `LinePattern` is `USE("<master>")` with the value 254; a fill's gradient is turned off, and a line's dash style ends |
-//! | `line_cap` | `LineCap`: 0 round, 1 flat, 2 square (what files draw, whatever MS-VSDX names them) |
-//! | `compound` | `CompoundType` (0 to 4) |
-//!
-//! Our rule (no specification says what picking a colour does to the pattern): a colour that cannot be seen would be a
-//! command that does nothing, so a colour on a shape whose pattern is none, or a theme marker, makes the pattern solid, and a
-//! colour on a shape that paints a gradient turns the gradient off (the gradient is painted in place of the colour). A hatch
-//! pattern (2 to 40 on a fill) stays: the colour is the hatch's foreground. A pattern master (254, named by its `USE`) stays too, with its formula: the colour is
-//! the master's foreground. **Are for a shape the command names**: a member reached through a group that draws no line (no
-//! fill) keeps it so, and is given the colour and not the pattern (ours), and a member filled with its own line colour is left by every fill setting (ours).
-//!
-//! **A theme colour or default on a shape of a themed page** makes sure the shape reads the page's theme: it follows the page's `Theme` style for the families that have no style
-//! of their own (as a shape put on the page does), and the scheme cells that send it to its page are written 65534 where it does not read them so (`quick.rs`'s `plan_scheme`), so
-//! that what the formula answers is the page's theme and not the table of a drawing with none. A page with no theme needs none of this: the formula answers the table, and a theme
-//! applied later links the shape and works the formula out again.
+//! **A theme colour or default on a shape of a themed page** makes the shape read the page's theme and not the table of a drawing with none: it
+//! follows the page's `Theme` style for the families with no style of their own, and the scheme cells that send it to its page are written 65534
+//! where it does not read them so (`quick.rs`'s `plan_scheme`). A page with no theme needs none of this: the formula answers the table, and a theme
+//! applied later links the shape.
 
 use diacraft_doc::{CellAddr, Document, Reading, Resolver, RowKey, SectionKey, SheetRef};
 
@@ -56,6 +28,7 @@ const FILL: Side = Side {
     most_pattern: 40.0,
     defaults: &["FillForegnd", "FillPattern", "FillGradientEnabled"],
 };
+
 const LINE: Side = Side {
     colour: "LineColor",
     pattern: "LinePattern",
@@ -64,14 +37,12 @@ const LINE: Side = Side {
     defaults: &["LineColor", "LinePattern"],
 };
 
-/// What `paint` writes for the fill or the line of one shape (the module documentation's table): none turns the pattern off, default hands the cells to the theme, and a colour or a theme colour is
-/// written with the pattern that shows it. **A shape reached through a group that draws none of it keeps it so** (`hidden`): its colour is written and its
-/// pattern is left, so that a figure's colour never turns on the box of a name or the frame of a text.
 /// The most rows a gradient section holds (the shape's, its master's and its styles' together) for the controls to read it.
 pub(super) const MAX_ROWS_COUNTED: usize = 256;
 
 /// The most stop rows of a section read for one shape: counts ten, and a hostile file may hold thousands.
 pub(super) const MAX_STOP_ROWS: usize = 10;
+
 /// A paint: a colour, a colour of the page's theme, the theme's own colouring of the shape, or none.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Paint {
@@ -86,35 +57,41 @@ pub enum Paint {
 /// What `shape.format` sets; a field left `None` is left alone.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ShapeFormat {
+    /// `FillForegnd`, with the pattern and gradient; `none` is `FillPattern` 0 ("paints nothing, whatever
+    /// else is set").
     pub fill: Option<Paint>,
+    /// `LineColor`, with the pattern and gradient; `none` is `LinePattern` 0.
     pub line: Option<Paint>,
-    /// Points on paper.
+    /// Points on paper: `LineWeight` holds the points over 72 in inches on paper.
     pub weight: Option<f64>,
-    /// 0 to 23.
+    /// `LinePattern`, 0 to 23.
     pub pattern: Option<u8>,
-    /// 0 to 45.
+    /// `BeginArrow` and `EndArrow`, 0 to 45 (254 is a master named by `USE`).
     pub begin_arrow: Option<u8>,
     pub end_arrow: Option<u8>,
-    /// 0 to 6: the size class of each line end.
+    /// 0 to 6: the size class of each line end, very small to colossal.
     pub begin_arrow_size: Option<u8>,
     pub end_arrow_size: Option<u8>,
-    /// Drawing units.
+    /// `Rounding`, in drawing units.
     pub rounding: Option<f64>,
-    /// Percent, 0 (opaque) to 100 (clear).
+    /// Percent, 0 (opaque) to 100 (clear): `FillForegndTrans` and `LineColorTrans` hold a share on half-percent steps; beside a
+    /// hatch or a stipple `FillBkgndTrans` too, and beside a gradient the `GradientStopColorTrans` of every stop.
     pub fill_transparency: Option<f64>,
     pub line_transparency: Option<f64>,
-    /// 1 to 24.
+    /// `FillPattern`, 1 solid and 2 to 24 hatches and stipples; a gradient the shape had is turned off, as a pattern does not paint under it.
     pub fill_pattern: Option<u8>,
+    /// `FillBkgnd`: what lies between the marks of a pattern.
     pub fill_background: Option<Rgb>,
-    /// 0 round, 1 flat, 2 square.
+    /// `LineCap`: 0 round, 1 flat, 2 square (what files draw, whatever MS-VSDX names them).
     pub line_cap: Option<u8>,
-    /// 0 to 4.
+    /// `CompoundType`, 0 to 4.
     pub compound: Option<u8>,
-    /// One of DiaCraft's line ends at the start of the line.
+    /// One of DiaCraft's line ends at the start of the line: its master is copied into the drawing, and the arrow cell is `USE("<master>")` with the
+    /// value 254.
     pub begin_marker: Option<&'static EndDesign>,
     /// One of DiaCraft's line ends at the finish of the line.
     pub end_marker: Option<&'static EndDesign>,
-    /// One of DiaCraft's dash styles.
+    /// One of DiaCraft's dash styles: `LinePattern` its stand-in, `LineCap` its cap and the `User` row `DiaCraftDash` its id.
     pub dash_style: Option<&'static DashStyle>,
     /// A built-in fill pattern master, by its id: brought into the drawing, and `FillPattern` names it by `USE` with the value 254.
     pub fill_pattern_master: Option<String>,
@@ -143,6 +120,7 @@ struct Side {
     /// What Use Default hands to the theme.
     defaults: &'static [&'static str],
 }
+
 impl Paint {
     /// Whether it needs the shape to read the page's theme.
     pub(super) fn is_themed(self) -> bool {
@@ -152,7 +130,7 @@ impl Paint {
 
 /// The paint a command's parameter `key` names: `#RRGGBB`, `theme:accent2` or `theme:accent2:40` (a theme colour and its tint), `default`, and `none` where `allow_none`. A refusal is in
 /// words, and says what the parameter takes.
-pub fn parse_paint(text: &str, key: &str, allow_none: bool) -> Result<Paint, Problem> {
+pub(crate) fn parse_paint(text: &str, key: &str, allow_none: bool) -> Result<Paint, Problem> {
     let word = text.trim();
     if allow_none && word.eq_ignore_ascii_case("none") {
         return Ok(Paint::None);
@@ -173,7 +151,6 @@ pub fn parse_paint(text: &str, key: &str, allow_none: bool) -> Result<Paint, Pro
     })
 }
 
-
 /// Sets what `format` names on the shapes `ids` of a page, and the shapes inside them. → how many shapes were written to; the
 /// document is not touched when that is none.
 pub fn format_shapes(doc: &mut Document, page: u32, ids: &[u32], format: &ShapeFormat) -> Result<usize, Problem> {
@@ -182,7 +159,7 @@ pub fn format_shapes(doc: &mut Document, page: u32, ids: &[u32], format: &ShapeF
     let themed = format.fill.is_some_and(Paint::is_themed) || format.line.is_some_and(Paint::is_themed);
     let page_is_themed = themed && selection_of(doc, page).is_some_and(|s| s.is_themed());
     if page_is_themed {
-        // One pass over the places already resolved, charged and capped (the finding of the security scan: a pass for each shape walked the page once for each).
+        // One pass over the places already resolved, charged and capped (a pass for each shape would walk the page once for each).
         let shapes: Vec<_> = targets.iter().map(|target| target.at.clone()).collect();
         follow_page_theme_refs(doc, page, &shapes)?;
     }
@@ -303,6 +280,10 @@ pub(super) fn colour_new(paint: Paint, value: Option<&String>) -> Option<New> {
     }
 }
 
+/// What `paint` writes for the fill or the line of one shape (`docs/commands/format.md`'s table): none turns the pattern off, default hands the cells
+/// to the theme, and a colour or a theme colour is written with the pattern that shows it. **A shape reached through a group that
+/// draws none of it keeps it so** (`hidden`): its colour is written and its pattern is left, so that a figure's colour never turns
+/// on the box of a name or the frame of a text.
 fn plan_side(
     doc: &Document,
     reader: &Reader<'_, '_>,
@@ -445,6 +426,7 @@ fn plan(doc: &Document, reader: &Reader<'_, '_>, sheet: &SheetRef, f: &ShapeForm
 }
 
 /// What `fill_pattern`, `fill_background` and `fill_transparency` write for one shape. A member that draws no fill (`no_fill`) keeps none: the hatch is not put on it.
+#[expect(clippy::cast_possible_truncation, reason = "a fill pattern is a whole number cell")]
 fn plan_fill(
     doc: &Document,
     reader: &Reader<'_, '_>,
@@ -520,7 +502,6 @@ pub(super) fn stop_rows(res: &Resolver<'_>, sheet: &SheetRef, section: &str) -> 
 pub(super) fn effective_stop_rows<'a>(res: &'a Resolver<'_>, sheet: &SheetRef, section: &str) -> Option<Vec<diacraft_doc::EffectiveRow<'a>>> {
     res.effective_rows_within(sheet, &SectionKey::new(section, None), MAX_ROWS_COUNTED)?.ok()
 }
-
 
 /// The cell `name` of a row `ix` of a section.
 pub(super) fn row_addr(section: &str, ix: u32, name: &str) -> CellAddr {

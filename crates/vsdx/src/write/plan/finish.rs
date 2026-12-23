@@ -1,3 +1,19 @@
+//! The phases that finish a save: its edited relationships, content types, package and read-back baseline.
+
+use diacraft_opc::PackageWriter;
+use diacraft_opc::name::{fold, is_rels_part};
+
+use crate::limits::Limits;
+use crate::read::Known;
+use crate::write::foreign::objects;
+use crate::write::trees::parts::{CT_RELS, RelsTree};
+use crate::write::{Plan, R, WriteError};
+
+use super::{CT_OCTET, read_back_failed};
+
+impl Plan<'_> {
+    /// The relationships parts that were edited, in the order of [`Plan::source_place`].
+    pub(super) fn write_edited_rels(&mut self) -> R<()> {
         // The relationships parts that were edited, **in the order of [`Plan::source_place`]** and not in the order the map lists them (that order
         // is new for every map, so two saves of one model put the relationships parts they make in two orders, in the zip and in the lists of what
         // the save did). The places are all different but for the sources that are no part, and the key, which is unique, settles those.
@@ -14,6 +30,11 @@
             let bytes = tree.tree.bytes(&tree.name)?;
             self.set_part(&tree.name, bytes, None);
         }
+        Ok(())
+    }
+
+    /// The content types stream, with a type for every untyped part.
+    pub(super) fn type_untyped_parts(&mut self, names: &[String]) -> R<Vec<u8>> {
         // The stream is the file's own when no row changed (`TypesTree::bytes`).
         let mut types_bytes = self.types.bytes()?;
         let untyped: Vec<String> = {
@@ -33,6 +54,7 @@
                 self.types.set_override(name, CT_OCTET);
             }
             // The save says so of the parts the file had without a type; a relationships part this save made is the writer's, and has none to tell.
+            let told: Vec<&String> = untyped.iter().filter(|n| !self.added_keys.contains(&fold(n))).collect();
             let (all, rels) = (told.len(), told.iter().filter(|n| is_rels_part(n)).count());
             if all > 0 {
                 self.warnings.push(if rels == 0 {
@@ -65,6 +87,12 @@
                 "the content types, with the file's own bytes, would have been larger than a package allows for them: they were written as their rows alone, and their comments and white space were left out".to_owned(),
             );
         }
+        Ok(types_bytes)
+    }
+
+    /// The package bytes: the package relationships part second, the parts compressed.
+    pub(super) fn write_package(&self, types_bytes: &[u8], names: &[String]) -> R<Vec<u8>> {
+        let mut writer = PackageWriter::new(types_bytes).map_err(WriteError::Package)?;
         // The package relationships come second.
         let first = names.iter().find(|n| fold(n) == "/_rels/.rels");
         let mut parts: Vec<(&str, &[u8])> = Vec::new();
@@ -76,13 +104,29 @@
         // The compression of the parts is made on workers when the save has them: the package is the same bytes at any number of threads.
         writer.add_all(&parts, diacraft_container::zip::Workers::new(self.threads)).map_err(WriteError::Package)?;
         drop(parts);
+        writer.finish().map_err(WriteError::Package)
+    }
+
+    /// Lets go of the parts of the file being written, the original's as inflated and the new ones: the package made holds them, and the check of it holds them as it reads it.
+    pub(super) fn let_go_of_parts(&mut self) {
+        drop(std::mem::take(&mut self.pkg));
+        drop(std::mem::take(&mut self.bodies));
+    }
+
+    /// Reads the package back and gives the baseline of the next save.
+    pub(super) fn baseline_of(&mut self, out: &[u8], limits: &Limits) -> R<crate::read::ReadBack> {
         // The check: the package reads, and has the parts it should. The parts the model holds as bytes, written from them, are checked against them and not inflated (`read::Known`).
-        let known = Known::of(self.doc).with_parts(self.carried_blobs.iter().map(|(name, bytes)| (name.as_str(), bytes)));
+        let known = Known::of(self.doc)
+            .with_parts(self.carried_blobs.iter().map(|(name, bytes)| (name.as_str(), bytes)))
+            .written_from(self.doc, self.opts.check_room.unwrap_or(u64::MAX));
         let crate::read::ReadBack { doc: mut document, report: read_back, names: got } =
+            crate::read::read_back(out, limits, &known).map_err(read_back_failed)?;
         // The parts the model holds as bytes are the model's: the baseline holds those, and not a second copy of what the check read (`read_back`). Unless the save wrote objects of the other format as
         // embeddings, or left a part out: then the parts are the ones the file holds (`objects::baseline_parts`).
         let left_out: Vec<String> = self.macros_dropped.iter().chain(&self.unread_left).cloned().collect();
-        document.parts = objects::baseline_parts(self.doc, &self.natively_parts, &left_out, self.made_embeddings());
+        let mut made = self.made_embeddings();
+        made.extend(self.held_embeddings());
+        document.parts = objects::baseline_parts(self.doc, &self.natively_parts, &left_out, made);
         // The baseline the next save compares with is what the caller's model says, in the two places where the file may hold more than the model.
         // A drawing that was never opened from a file is the skeleton plus the model: the skeleton wrote a `DocumentSettings` that its model does not
         // hold, and a font table that may list more faces than the model's (the ones its cells name, or a default). **That is so for every save of
@@ -111,3 +155,6 @@
                 );
             }
         }
+        Ok(crate::read::ReadBack { doc: document, report: read_back, names: got })
+    }
+}

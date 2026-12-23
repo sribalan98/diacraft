@@ -1,14 +1,14 @@
-//! owner ruling Q-ODGCOPY (a), 2026-12-06, "Write originals again"; the bullet on objects written again through the session: the plain visit
+//! The bullet on objects written again through the session: the plain visit
 //! (`.odg` to `.diacraft` to `.odg`) writes a callout, a dimension line, a 3-D scene and a text box beside an image map as their own elements, a form control as the stand-in with its note, and a
 //! save into the file writes a duplicate of each of the first four as an element again, where an embedded object is still refused. The writer's own vectors are in the `odg` crate (`model_objects.rs`).
 
 use diacraft_doc::{Document, Shape};
 use serde_json::{Value, json};
 
-use crate::native_common::{Dir, opened};
-use crate::odg_build::{Drawing, content_of, id_of};
-use crate::odg_file::{refused, save};
+use crate::io::formats::odgfile::odg_file::{refused, save};
 use crate::run;
+use crate::support::native_common::{Dir, opened};
+use crate::support::odg_build::{Drawing, content_of, id_of};
 
 /// A style that holds what no cell reads of a callout (`draw:caption-type`) and a dimension line (`draw:measure-align`), and the solid's own (`dr3d:edge-rounding`), which no shape names.
 const GR9: &str = r##"<style:style style:name="gr9" style:family="graphic"><style:graphic-properties draw:fill="solid" draw:fill-color="#3465a4" draw:stroke="solid" svg:stroke-color="#000000" draw:caption-type="straight-line" draw:measure-align="automatic"/></style:style><style:style style:name="gr8" style:family="graphic"><style:graphic-properties draw:fill="solid" draw:fill-color="#cc0000" dr3d:edge-rounding="20%"/></style:style>"##;

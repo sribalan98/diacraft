@@ -1,3 +1,7 @@
+//! The Placement behavior list: what `ObjType` says of a two-dimensional shape.
+
+use crate::draw::obstacle::{NEITHER, PLACEABLE, obj_kind};
+
 /// The Placement behavior list: what `ObjType` says of a two-dimensional shape.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Placement {
@@ -38,6 +42,7 @@ impl Placement {
     }
 
     /// The choice the flags of an `ObjType` show: 4 is none, and else 1 is route around. Everything else (0, 2, a group's 8 alone) is auto.
+    pub(super) const fn of_flags(flags: u8) -> Placement {
         let kind = obj_kind(flags);
         if kind.neither {
             Placement::None
@@ -49,3 +54,6 @@ impl Placement {
     }
 }
 
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/draw/behavior/placement/tests.rs"]
+mod tests;

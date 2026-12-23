@@ -1,3 +1,9 @@
+//! The line drawing of the EMF+ half.
+
+use kurbo::BezPath;
+
+use crate::plus::{Pen, Unit};
+
 /// How a line is drawn in the EMF+ half.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum PlusLine {
@@ -13,10 +19,10 @@ pub(crate) enum PlusLine {
 
 impl PlusLine {
     /// The unit of the line's item: EMUs with a dashed pen, else inches.
+    pub(super) fn unit(&self) -> Unit {
         match self {
             PlusLine::Line { pen, .. } if pen.dashes.is_some() => Unit::Emu,
             _ => Unit::Inch,
         }
     }
 }
-

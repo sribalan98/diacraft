@@ -1,33 +1,28 @@
 //! The Design tab's Backgrounds and Borders & Titles galleries.
 //!
-//! The window is thin: a tile sends `page.design_background` or `page.design_border` for the page on view, and the blank tile sends it with `none`. The mark of the tile the page shows and
-//! the pictures are the engine's.
-//!
-//! **A tile's picture is the design itself**, drawn by the renderer from `draw::decor::sample`: a page of 4 by 3 inches with the design put on it, its title words left out. So a tile cannot
-//! show a design the command does not make, and no picture file is in the program. The pictures are made when a gallery first opens at a screen's scale and are kept.
-//!
-//! **Background Color** is the last row of the Backgrounds menu. It opens the colour palette of the Fill menu (`ribbon/palette.rs`)
-//! beside its row, without No Fill and Fill Options, and a pick sends `format.backgroundColor`, which sends `page.design_background_color` for the page on view. The row is quiet, and its arrow
-//! opens nothing, while the page on view shows no background design of DiaCraft's or its design has no ground (**provisional**: the census saw the entry greyed on a blank drawing, and
-//! when it is enabled is not known); its tooltip says which. The theme colours it shows are those of the design page the ground is drawn on, since a theme swatch follows that page's theme.
-
-use std::collections::HashMap;
+//! The window is thin: a tile sends `page.design_background` or `page.design_border` for the page on view, and the blank tile sends it with
+//! `none`. The mark of the tile the page shows and the pictures are the engine's. A tile's picture is the design itself, drawn by the renderer
+//! from `draw::decor::sample` (a page of 4 by 3 inches with the design put on it, its title words left out), made when a gallery first opens
+//! at a screen's scale and kept: a tile cannot show a design the command does not make, and no picture file is in the program.
+//! **Background Color** (`docs/commands/themes.md`), the last row of the Backgrounds menu, opens the Fill
+//! menu's palette (`ribbon/palette.rs`) without No Fill and Fill Options; a pick sends `format.backgroundColor`. The row is quiet while the
+//! page shows no background design of DiaCraft's or one with no ground (**provisional**: when the reference enables it is not known), and
+//! its tooltip says which (`DiacraftApp::background_ground`).
 
 use crate::app::DiacraftApp;
 use crate::help::ScreenTips as _;
+use crate::ribbon::controls::{Cx, chosen};
+use crate::tile_pictures::{TilePictures, tile_picture};
+use crate::window::widgets;
 use diacraft_engine::draw::decor::{self, Family, GroundOf};
 use diacraft_engine::{EngineError, Result};
 use diacraft_i18n::{nc_, tc};
-use diacraft_render::{Renderer, View};
-use egui::{ColorImage, Context, CornerRadius, Rect, RichText, Sense, Stroke, StrokeKind, TextureHandle, TextureOptions, Ui, pos2, vec2};
+use diacraft_render::Renderer;
+use egui::{Context, CornerRadius, Rect, Sense, Stroke, StrokeKind, TextureHandle, Ui, pos2, vec2};
 use serde_json::{Map, Value, json};
 
 /// The key of Background Color's palette: the parameter `format.backgroundColor` takes the colour under, and the part of the palette's element names (`palette.background_color.*`).
 pub(crate) const BACKGROUND_KEY: &str = "background_color";
-
-use crate::ribbon::controls::{Cx, chosen};
-use crate::theme::{self, size};
-use crate::widgets;
 
 /// The tiles in a row of a gallery, and a tile's size in points (a page of 4 by 3).
 const COLUMNS: usize = 4;
@@ -37,10 +32,10 @@ const GAP: f32 = 6.0;
 /// The width a gallery's menu has for its tiles, in points.
 pub(crate) const WIDTH: f32 = COLUMNS as f32 * TILE.x + (COLUMNS as f32 - 1.0) * GAP + 16.0;
 
-/// The pictures of the tiles, by design and by the pixels they were drawn at.
+/// The pictures of the tiles, by design.
 #[derive(Default)]
 pub struct Pictures {
-    kept: HashMap<(Family, &'static str, u32), TextureHandle>,
+    kept: TilePictures<(Family, &'static str)>,
 }
 
 /// The words of a family's gallery: its command, the element names' part, and the two headings.
@@ -49,6 +44,8 @@ struct Words {
     element: &'static str,
     blank: &'static str,
     heading: &'static str,
+}
+
 /// One tile: a press on it sends the family's command with `design`.
 struct Tile<'a> {
     design: &'a str,
@@ -65,7 +62,7 @@ impl Pictures {
 
     /// Whether no picture is kept.
     pub fn is_empty(&self) -> bool {
-        self.kept.is_empty()
+        self.kept.len() == 0
     }
 }
 
@@ -75,17 +72,11 @@ impl DiacraftApp {
         let mut renderer = None;
         let mut out = Vec::with_capacity(decor::designs(family).len());
         for design in decor::designs(family) {
-            let key = (family, design.id, width);
-            let picture = match self.ui.page_designs.kept.get(&key) {
-                Some(picture) => Some(picture.clone()),
-                None => {
-                    let made = draw_picture(ctx, renderer.get_or_insert_with(Renderer::new), family, design.id, width);
-                    if let Some(picture) = &made {
-                        self.ui.page_designs.kept.insert(key, picture.clone());
-                    }
-                    made
-                }
-            };
+            let picture = self
+                .ui
+                .page_designs
+                .kept
+                .kept_or(width, (family, design.id), || draw_picture(ctx, renderer.get_or_insert_with(Renderer::new), family, design.id, width));
             out.push(picture);
         }
         out
@@ -94,7 +85,9 @@ impl DiacraftApp {
 
 impl DiacraftApp {
     /// The ground Background Color paints on the page on view, or the words that say why there is none: the engine's, so that the tooltip of the quiet row and the refusal of
-    /// the command say the same.
+    /// the command say the same. Without a ground the row is quiet and its arrow opens nothing: the entry is greyed on a blank
+    /// drawing. The theme colours its palette shows are those of the design page the ground is drawn on, since a theme swatch follows that
+    /// page's theme.
     pub(crate) fn background_ground(&self) -> std::result::Result<GroundOf, String> {
         let doc = self.session.document().ok_or_else(|| "no document open".to_owned())?;
         let page = self.page_on_view().ok_or_else(|| "no page is shown".to_owned())?;
@@ -148,17 +141,8 @@ impl std::fmt::Debug for Pictures {
 /// The picture of the design `id` of `family`, `width` pixels wide, or `None` when it could not be drawn.
 fn draw_picture(ctx: &Context, renderer: &mut Renderer, family: Family, id: &str, width: u32) -> Option<TextureHandle> {
     let doc = decor::sample(family, id).ok()?;
-    let page = doc.first_foreground_page()?.id;
-    let view = View::fit_page(&doc, page, f64::from(width) / decor::SAMPLE_WIDTH)?;
-    let rendered = renderer.render(&doc, page, &view);
-    let size = [usize::try_from(rendered.width).ok()?, usize::try_from(rendered.height).ok()?];
-    if rendered.rgba_premul.len() != size[0].checked_mul(size[1])?.checked_mul(4)? {
-        return None;
-    }
-    let image = ColorImage::from_rgba_premultiplied(size, &rendered.rgba_premul);
-    Some(ctx.load_texture(format!("design-tile-{id}-{width}"), image, TextureOptions::LINEAR))
-}
-
+    let zoom = f64::from(width) / decor::SAMPLE_WIDTH;
+    tile_picture(ctx, renderer, &doc, |_| Some(zoom), format!("design-tile-{id}-{width}"))
 }
 
 fn words(family: Family) -> Words {
@@ -217,10 +201,6 @@ fn tile(app: &mut DiacraftApp, ui: &mut Ui, cx: Cx, words: &Words, enabled: bool
     }
 }
 
-fn heading(ui: &mut Ui, cx: Cx, text: &str) {
-    ui.label(RichText::new(text).font(theme::font(size::LABEL)).color(cx.t.text_dim));
-}
-
 /// The inside of the Backgrounds or Borders & Titles menu: the blank tile and the designs, four across.
 pub(crate) fn gallery_menu(app: &mut DiacraftApp, ui: &mut Ui, cx: Cx, family: Family) {
     let words = words(family);
@@ -233,11 +213,11 @@ pub(crate) fn gallery_menu(app: &mut DiacraftApp, ui: &mut Ui, cx: Cx, family: F
     // The pixels a tile takes on this screen, so that a picture is as sharp as the screen is.
     let pixels = (TILE.x * ui.ctx().pixels_per_point()).round().clamp(32.0, 512.0) as u32;
     let pictures = app.design_pictures(ui.ctx(), family, pixels);
-    heading(ui, cx, words.blank);
+    widgets::dim_heading(ui, &cx.t, words.blank);
     let blank = Tile { design: "none", name: words.blank, picture: None, current: current.is_none() };
     ui.horizontal(|ui| tile(app, ui, cx, &words, enabled, &blank));
     ui.add_space(4.0);
-    heading(ui, cx, words.heading);
+    widgets::dim_heading(ui, &cx.t, words.heading);
     let mut tiles: Vec<Tile<'_>> = decor::designs(family)
         .iter()
         .zip(pictures)
@@ -254,3 +234,7 @@ pub(crate) fn gallery_menu(app: &mut DiacraftApp, ui: &mut Ui, cx: Cx, family: F
         ui.add_space(2.0);
     }
 }
+
+#[cfg(test)]
+#[path = "../../../../unit-tests/crates/ui-egui/src/features/page_design/tests.rs"]
+mod tests;

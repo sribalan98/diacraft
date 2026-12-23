@@ -53,7 +53,7 @@ fn the_bundled_faces_cover_latin_greek_and_cyrillic_but_not_han() {
     for c in ['a', 'é', 'λ', 'ж'] {
         assert!(db.covering(&[c]).is_some(), "{c}");
     }
-    if diacraft_fonts::craft_font_count() == 0 {
+    if diacraft_fonts::test_support::craft_font_count() == 0 {
         assert!(db.covering(&['中']).is_none(), "no bundled face has Han, and the machine's aren't read here");
     }
 }

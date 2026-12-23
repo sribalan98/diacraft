@@ -1,11 +1,12 @@
 //! Kani proof harnesses for the byte code of `cargo xtask site --web`: the reader of a WebAssembly number (`site::app::leb128`), the test of
 //! whether a module declares a shared memory (`wasm_shared_memory`), and the sizes the report writes (`size_parts`, what `size` writes). Run with `cargo xtask kani`
-//! (`docs/development.md`, Proofs). The crate is a library and a binary; the site's checks are the binary's, so this file is declared in `src/main.rs`.
+//! (`docs/proofs.md`, "Run them"). The crate is a library and a binary; the site's checks are modules of the binary: `src/site.rs` declares this file,
+//! and the three functions are in `site/app.rs`.
 //!
 //! **Not proved here:** the rest of the site's checks (they read the files of a folder, parse HTML and TOML and match names: strings and the file system); the other
-//! commands of the crate (they run `cargo`, `git` and other tools). Their tests in `tests/it` and `src/site/*tests.rs` hold them.
+//! commands of the crate (they run `cargo`, `git` and other tools). Their tests in `integration-tests/xtask/it/site/` and `unit-tests/xtask/src/site/` hold them.
 
-use crate::site::{leb128, size_parts, wasm_shared_memory};
+use super::app::{leb128, size_parts, wasm_shared_memory};
 
 /// `leb128` (an unsigned LEB128 number of a WebAssembly module, 7 bits a byte, the high bit saying another byte follows) for **every** slice of up to eleven
 /// bytes and every place to start from up to one past its end: a number exactly when one of the first ten bytes from the place, all within the slice, has no high bit and the

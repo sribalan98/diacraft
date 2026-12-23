@@ -6,16 +6,16 @@ use diacraft_geom::kurbo::{PathEl, Size, flatten};
 use diacraft_geom::{GeomRow, Nurbs, build_paths};
 use serde_json::json;
 
-use crate::drawio_save_shapes::{reopen, save};
-use crate::edit::{doc, drop_shape, geometry, id_of, route};
+use crate::draw::shapes::edit::{doc, drop_shape, geometry, id_of, route};
+use crate::io::formats::drawiofile::drawio_save_shapes::{reopen, save};
 use crate::{Snapshot, blank_session, check_session, run, snapshot};
+
+type P = (f64, f64);
 
 /// A snapshot as the document and its history have it: a call that changes nothing still has its place in the journal.
 fn quiet(s: &diacraft_engine::Session) -> Snapshot {
     Snapshot { journal: Vec::new(), ..snapshot(s) }
 }
-
-type P = (f64, f64);
 
 /// The number a connector's cell holds, `None` where nothing sets it.
 pub(crate) fn cell(d: &Document, id: u32, name: &str) -> Option<f64> {
@@ -180,7 +180,7 @@ fn a_curve_of_a_route_with_a_detour_is_still_a_clamped_curve_through_its_ends() 
     let d = doc(&s);
     let curve = drawn(d, c);
     assert!(near_point(curve[0], (3.75, 4.0)) && near_point(*curve.last().unwrap(), (9.75, 4.0)), "{:?} .. {:?}", curve[0], curve.last());
-    // It rounds the corners of the hook round B (its top is 4.5) and goes round it. The cubic of may clip the corner of the shape it ends on, a long top leg beside a short
+    // It rounds the corners of the hook round B (its top is 4.5) and goes round it. The cubic may clip the corner of the shape it ends on, a long top leg beside a short
     // end leg taking it in by 0.03 in (item 1 accepts that the curve touches), and no deeper.
     let corners = diacraft_engine::draw::shape_corners(d, 1, b).unwrap();
     let (x0, x1) = (corners.iter().map(|p| p.0).fold(f64::INFINITY, f64::min), corners.iter().map(|p| p.0).fold(f64::NEG_INFINITY, f64::max));
@@ -309,7 +309,7 @@ fn a_curved_connector_set_never_with_two_bends_follows_its_shapes_as_a_cubic() {
 #[test]
 fn a_drawio_copy_of_a_curve_holds_the_routes_points_and_not_the_curves_own() {
     let (mut s, _, _) = level_curve();
-    let dir = crate::edit_foreign::Dir::new();
+    let dir = crate::draw::shapes::edit_foreign::Dir::new();
     let path = dir.path("curve.drawio");
     run(&mut s, "file.save_as", json!({"path": path}));
     let text = std::fs::read_to_string(&path).unwrap();

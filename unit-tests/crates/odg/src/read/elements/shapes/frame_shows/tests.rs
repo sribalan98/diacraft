@@ -1,3 +1,8 @@
+use super::super::*;
+use crate::read::elements::shapes::frame_shows::base64;
+use crate::read::elements::shapes::frame_shows::content_type_of;
+use crate::read::elements::shapes::frame_shows::outline_kind;
+use crate::read::elements::shapes::frame_shows::parse_transform;
 
 /// A custom shape has the outline of its geometry element, a path that of its `svg:d`, a polygon and a polyline that of their points; the other kinds have none (their
 /// outline is their frame, an input).
@@ -18,7 +23,6 @@ fn the_kinds_that_have_an_outline_are_told_from_those_that_have_none() {
         Kindof::Connector,
         Kindof::Group,
         Kindof::Object("measure"),
-        Kindof::Kept("x"),
     ] {
         assert_eq!(outline_kind(none), None);
     }
@@ -33,16 +37,22 @@ fn base64_reads_the_standard_alphabet() {
     assert_eq!(base64("aGVsbG8=x"), None);
 }
 
+/// The reader's judgement of a picture is the table the writer types a new picture by (`crate::package::picturetype`): each of the five kinds, and a format that is none.
 #[test]
 fn the_signature_of_a_picture_is_the_shared_tables_and_a_format_that_is_none_is_a_placeholder() {
     let mut emf = vec![0u8; 40];
     emf.extend_from_slice(b" EMF");
     let heads: [&[u8]; 5] = [&[0x89, b'P', b'N', b'G', 1], &[0xFF, 0xD8, 0], b"GIF89a", b"BM\0\0", &emf];
+    let said = |bytes: &[u8]| {
+        let told = crate::package::picturetype::judge(bytes);
+        (content_type_of(told), told.held.map(|held| held.foreign))
+    };
     for head in heads {
-        assert_eq!(signature(head), (kind.media, Some(kind.foreign)));
+        let kind = crate::package::picturetype::picture_kind(head).expect("a kind");
+        assert_eq!(said(head), (kind.media, Some(kind.foreign)));
     }
-    assert_eq!(signature(b"<svg xmlns="), ("application/octet-stream", None));
-    assert_eq!(signature(b""), ("application/octet-stream", None));
+    assert_eq!(said(b"<svg xmlns="), ("application/octet-stream", None));
+    assert_eq!(said(b""), ("application/octet-stream", None));
 }
 
 #[test]
@@ -62,4 +72,3 @@ fn transforms_compose_in_the_order_written() {
     assert!(parse_transform(&mut r, "translate(1e3 2)").is_none(), "a number as a length writes it: no exponent");
     assert!(parse_transform(&mut r, "skewX (0.2) translate (1cm 1cm)").is_some_and(|t| t.sheared));
 }
-

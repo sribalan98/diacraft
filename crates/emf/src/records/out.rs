@@ -1,10 +1,27 @@
+//! The byte buffer that records go to.
+
 use crate::Refusal;
 use crate::limits::{MAX_POINTS, MAX_RECORDS, READER_POINTS, READER_RECORDS, READER_WORK};
 use crate::num::padded;
+use crate::records::Rec;
+
 /// The bytes written so far, and what they may still grow to.
 pub(crate) struct Out {
+    pub(super) bytes: Vec<u8>,
+    pub(super) records: u32,
+    pub(super) points: u64,
+    /// What the reader will spend on what is written so far (`READER_POINTS`, `READER_WORK`).
+    pub(super) reader_points: u64,
+    pub(super) reader_work: u64,
     /// The EMF+ half of a Dual file: whether the file is Dual, whether a GetDC section is open, the points a player of EMF+ reads, and what the
     /// reader spends on that half (its points, its work, and its records, EMF and EMF+ together).
+    pub(super) dual: bool,
+    pub(crate) section: bool,
+    pub(super) plus_points: u64,
+    pub(super) plus_reader_points: u64,
+    pub(super) plus_reader_work: u64,
+    pub(super) reader_records: u64,
+    pub(super) cap: usize,
     /// The first cap passed: from then on nothing more is written, and the file is refused.
     pub(crate) refused: Option<Refusal>,
 }
@@ -209,3 +226,10 @@ impl Out {
     }
 }
 
+#[cfg(test)]
+#[path = "../../../../unit-tests/crates/emf/src/records/out/tests.rs"]
+mod tests;
+
+#[cfg(kani)]
+#[path = "../../../../kani-tests/crates/emf/src/records/out/kani_k10.rs"]
+mod kani_k10;

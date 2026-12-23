@@ -4,8 +4,12 @@
 use diacraft_odg::package::{MANIFEST_PATH, Package};
 use diacraft_odg::{Limits, Manifest, MimetypeFault, Variant, Warning, Work, copy_unchanged, part_label, sniff};
 
-use crate::build::{DRAWING, PRESENTATION, TEMPLATE, content, drawing, files, manifest, package, page, shapes, with_manifest, write};
-use crate::zipbuild::{Item, build};
+use crate::support::build::{DRAWING, PRESENTATION, TEMPLATE, content, drawing, files, manifest, package, page, shapes, with_manifest, write};
+use crate::support::zipbuild::{Item, Opts, build, build_with};
+use crate::support::{item_deflated, item_stored};
+
+/// The OpenOffice.org 2 manifest's DOCTYPE, an external id with no internal subset.
+const OOO_DOCTYPE: &str = "<!DOCTYPE manifest:manifest PUBLIC \"-//OpenOffice.org//DTD Manifest 1.0//EN\" \"Manifest.dtd\">";
 
 fn read(bytes: &[u8]) -> Package {
     Package::read(bytes, &Limits::default()).unwrap()
@@ -26,7 +30,7 @@ fn classes(package: &Package) -> Vec<&'static str> {
 fn items_after(first: Vec<Item>, media: &str) -> Vec<Item> {
     let mut items = first;
     for (name, data) in with_manifest(media, files(&page("p1", &shapes(1)))) {
-        items.push(Item::deflated(&name, &data));
+        items.push(item_deflated(&name, &data));
     }
     items
 }
@@ -74,7 +78,7 @@ fn sniff_tells_a_drawing_a_template_and_anything_else() {
 fn mimetype_not_first_is_read_with_a_warning() {
     // A `mimetype` that is not first is read, with one `mimetype_irregular` warning, and the media type taken from
     // the manifest's root row.
-    let second = build(&items_after(vec![Item::deflated("a.xml", b"<a/>"), Item::stored("mimetype", DRAWING.as_bytes())], DRAWING));
+    let second = build(&items_after(vec![item_deflated("a.xml", b"<a/>"), item_stored("mimetype", DRAWING.as_bytes())], DRAWING));
     let package = read(&second);
     assert_eq!(package.variant(), Some(Variant::Drawing));
     assert_eq!(package.warnings().iter().filter(|w| w.class() == "mimetype_irregular").count(), 1, "{:?}", package.warnings());
@@ -86,12 +90,12 @@ fn mimetype_not_first_is_read_with_a_warning() {
     assert_eq!(package.variant(), Some(Variant::Drawing));
     assert!(matches!(&package.warnings(), [Warning::MimetypeIrregular { faults }] if faults == &[MimetypeFault::Absent]));
     // Deflated, and stored with an extra field (an extended timestamp in its local header): each read, each with its fault.
-    let deflated = build(&items_after(vec![Item::deflated("mimetype", DRAWING.as_bytes())], DRAWING));
+    let deflated = build(&items_after(vec![item_deflated("mimetype", DRAWING.as_bytes())], DRAWING));
     assert!(matches!(&read(&deflated).warnings(), [Warning::MimetypeIrregular { faults }] if faults == &[MimetypeFault::Compressed]));
-    let stamped = build(&items_after(vec![Item::stored("mimetype", DRAWING.as_bytes()).with_local_extra(&[0x55, 0x54, 1, 0, 1])], DRAWING));
+    let stamped = build(&items_after(vec![item_stored("mimetype", DRAWING.as_bytes()).with_local_extra(&[0x55, 0x54, 1, 0, 1])], DRAWING));
     assert!(matches!(&read(&stamped).warnings(), [Warning::MimetypeIrregular { faults }] if faults == &[MimetypeFault::ExtraField]));
     // Several faults are one warning.
-    let both = build(&items_after(vec![Item::deflated("x.xml", b"<x/>"), Item::deflated("mimetype", DRAWING.as_bytes())], DRAWING));
+    let both = build(&items_after(vec![item_deflated("x.xml", b"<x/>"), item_deflated("mimetype", DRAWING.as_bytes())], DRAWING));
     let package = read(&both);
     assert_eq!(classes(&package), ["mimetype_irregular", "manifest_incomplete"], "x.xml has no row");
     assert!(
@@ -126,14 +130,14 @@ fn the_manifests_root_row_wins_over_mimetype() {
     // A `mimetype` of another type with no root row is refused.
     assert_eq!(class(&write(Some(PRESENTATION), &entries)), "not_a_drawing");
     // A `mimetype` that is not a media type (not printable ASCII, or longer than the cap) is not read as one.
-    let odd = build(&[vec![Item::stored("mimetype", b"application/vnd.oasis.opendocument.graphics\n")], entries_items(&entries)].concat());
+    let odd = build(&[vec![item_stored("mimetype", b"application/vnd.oasis.opendocument.graphics\n")], entries_items(&entries)].concat());
     assert!(matches!(&read(&odd).warnings()[0], Warning::MimetypeIrregular { faults } if faults == &[MimetypeFault::Unreadable]));
-    let long = build(&[vec![Item::stored("mimetype", &[b'a'; 257])], entries_items(&entries)].concat());
+    let long = build(&[vec![item_stored("mimetype", &[b'a'; 257])], entries_items(&entries)].concat());
     assert!(matches!(&read(&long).warnings()[0], Warning::MimetypeIrregular { faults } if faults == &[MimetypeFault::Unreadable]));
 }
 
 fn entries_items(entries: &[(String, Vec<u8>)]) -> Vec<Item> {
-    entries.iter().map(|(n, d)| Item::deflated(n, d)).collect()
+    entries.iter().map(|(n, d)| item_deflated(n, d)).collect()
 }
 
 #[test]
@@ -198,7 +202,7 @@ fn encrypted_package_is_refused() {
     // The encrypted entry is stored but holds noise, as R13 says such an entry is.
     let entries = vec![
         ("content.xml".to_owned(), b"\x8f\x12noise that is no XML".to_vec()),
-        ("styles.xml".to_owned(), crate::build::styles().into_bytes()),
+        ("styles.xml".to_owned(), crate::support::build::styles().into_bytes()),
         (MANIFEST_PATH.to_owned(), rows.clone().into_bytes()),
     ];
     let bytes = write(Some(DRAWING), &entries);
@@ -224,8 +228,7 @@ fn encrypted_package_is_refused() {
     let entries = vec![("content.xml".to_owned(), content("").into_bytes()), (MANIFEST_PATH.to_owned(), foreign.into_bytes())];
     assert_eq!(class(&write(Some(DRAWING), &entries)), "read");
     // An entry the archive flags as encrypted is refused by the container with the same class and the same words.
-    let flagged =
-        build(&items_after(vec![Item::stored("mimetype", DRAWING.as_bytes()), Item::stored("Pictures/a.png", b"x").with_flags(1)], DRAWING));
+    let flagged = build(&items_after(vec![item_stored("mimetype", DRAWING.as_bytes()), item_stored("Pictures/a.png", b"x").with_flags(1)], DRAWING));
     let error = Package::read(&flagged, &Limits::default()).unwrap_err();
     assert_eq!(error.class(), "encrypted_package");
     assert!(error.to_string().contains("password-protected"));
@@ -281,9 +284,9 @@ fn names_are_compared_exactly_and_kept_with_their_spaces() {
     let package = read(&package(DRAWING, entries));
     assert_eq!((package.part("Object 1/content.xml").unwrap(), package.part("object 1/content.xml").unwrap()), (&b"<a/>"[..], &b"<b/>"[..]));
     assert!(package.warnings().is_empty(), "{:?}", package.warnings());
-    let twice = build(&items_after(vec![Item::stored("Pictures/a.png", b"1"), Item::stored("Pictures/a.png", b"2")], DRAWING));
+    let twice = build(&items_after(vec![item_stored("Pictures/a.png", b"1"), item_stored("Pictures/a.png", b"2")], DRAWING));
     assert_eq!(class(&twice), "duplicate_part");
-    let up = build(&items_after(vec![Item::stored("../x.xml", b"<x/>")], DRAWING));
+    let up = build(&items_after(vec![item_stored("../x.xml", b"<x/>")], DRAWING));
     assert_eq!(class(&up), "path_traversal");
 }
 
@@ -317,9 +320,9 @@ fn macros_are_found_and_kept_as_bytes() {
         " <office:body>",
         r#" <office:scripts><office:script script:language="ooo:Basic"><x/></office:script></office:scripts><office:body>"#,
     );
-    let one = |text: String| read(&package(DRAWING, crate::build::replace(files(""), "content.xml", text.into_bytes())));
+    let one = |text: String| read(&package(DRAWING, crate::support::build::replace(files(""), "content.xml", text.into_bytes())));
     assert!(one(scripts).has_macros());
-    let listener = content(&page("p1", &crate::build::shape("s1", "1cm"))).replace(
+    let listener = content(&page("p1", &crate::support::build::shape("s1", "1cm"))).replace(
         "<text:p/>",
         r#"<office:event-listeners><script:event-listener script:language="ooo:script" script:event-name="dom:click" xlink:href="vnd.sun.star.script:x"/></office:event-listeners><text:p/>"#,
     );
@@ -350,7 +353,7 @@ fn an_unchanged_copy_is_the_same_file() {
     assert_eq!(copy, bytes);
     assert_eq!((&copy[..2], &copy[30..38], &copy[38..38 + DRAWING.len()]), (&b"PK"[..], &b"mimetype"[..], DRAWING.as_bytes()));
     // A package whose `mimetype` is second keeps it second: an unedited save repeats the fault, an edited one mends it.
-    let second = build(&items_after(vec![Item::deflated("a.xml", b"<a/>"), Item::stored("mimetype", DRAWING.as_bytes())], DRAWING));
+    let second = build(&items_after(vec![item_deflated("a.xml", b"<a/>"), item_stored("mimetype", DRAWING.as_bytes())], DRAWING));
     assert_eq!(copy_unchanged(&second, &Limits::default()).unwrap(), second);
     // What is not a drawing is not copied.
     assert_eq!(copy_unchanged(&package(PRESENTATION, files("")), &Limits::default()).unwrap_err().class(), "not_a_drawing");
@@ -379,8 +382,8 @@ fn a_part_label_is_the_name_only_when_the_format_fixes_it() {
 #[test]
 fn a_mimetype_is_read_up_to_its_cap_and_an_empty_one_is_unreadable() {
     let with = |mimetype: &[u8]| {
-        let mut items = vec![Item::stored("mimetype", mimetype)];
-        items.extend(with_manifest(DRAWING, files("")).iter().map(|(n, d)| Item::deflated(n, d)));
+        let mut items = vec![item_stored("mimetype", mimetype)];
+        items.extend(with_manifest(DRAWING, files("")).iter().map(|(n, d)| item_deflated(n, d)));
         read(&build(&items))
     };
     let faults = |package: &Package| match package.warnings().first() {
@@ -441,9 +444,9 @@ fn bytes_after_the_end_record_are_read_past_with_a_warning() {
 fn a_copy_keeps_mimetype_first_when_the_directory_lists_it_last() {
     // The entries lie in the file with `mimetype` first, and the directory lists them the other way: the copy writes the entries in the
     // order they lie, so `mimetype` stays at byte 0, and every part is the same.
-    let mut items = vec![Item::stored("mimetype", DRAWING.as_bytes())];
-    items.extend(with_manifest(DRAWING, files(&page("p1", &shapes(2)))).iter().map(|(n, d)| Item::deflated(n, d)));
-    let bytes = crate::zipbuild::build_listed(&items, true);
+    let mut items = vec![item_stored("mimetype", DRAWING.as_bytes())];
+    items.extend(with_manifest(DRAWING, files(&page("p1", &shapes(2)))).iter().map(|(n, d)| item_deflated(n, d)));
+    let bytes = build_with(&items, &Opts { reversed: true, ..Opts::default() });
     let original = read(&bytes);
     assert_eq!(original.parts().last(), Some("mimetype"), "the directory lists it last");
     assert!(original.mimetype_regular(), "its local header is at byte 0");
@@ -562,8 +565,8 @@ fn a_presentation_event_listener_is_no_macro() {
     // script: no macro. A `script:event-listener` beside it is one.
     let presentation = r#"<office:event-listeners xmlns:presentation="urn:oasis:names:tc:opendocument:xmlns:presentation:1.0"><presentation:event-listener script:event-name="dom:click" presentation:action="next-page"/></office:event-listeners>"#;
     let with = |listeners: &str| {
-        let text = content(&page("p1", &crate::build::shape("s1", "1cm"))).replace("<text:p/>", &format!("{listeners}<text:p/>"));
-        read(&package(DRAWING, crate::build::replace(files(""), "content.xml", text.into_bytes())))
+        let text = content(&page("p1", &crate::support::build::shape("s1", "1cm"))).replace("<text:p/>", &format!("{listeners}<text:p/>"));
+        read(&package(DRAWING, crate::support::build::replace(files(""), "content.xml", text.into_bytes())))
     };
     assert!(!with(presentation).has_macros());
     let script = r#"<script:other/>"#;
@@ -572,11 +575,11 @@ fn a_presentation_event_listener_is_no_macro() {
 
 #[test]
 fn a_script_container_holding_anything_is_a_macro_and_an_empty_one_is_not() {
-    // The review's case: code under an `office:scripts` in a vocabulary of its own, or as bare text, is code; white space,
+    // The case: code under an `office:scripts` in a vocabulary of its own, or as bare text, is code; white space,
     // an empty container, and a container holding only empty containers are none.
     let with = |scripts: &str| {
         let text = content("").replace(" <office:body>", &format!("{scripts} <office:body>"));
-        read(&package(DRAWING, crate::build::replace(files(""), "content.xml", text.into_bytes())))
+        read(&package(DRAWING, crate::support::build::replace(files(""), "content.xml", text.into_bytes())))
     };
     for code in [
         r#"<office:scripts><x:code xmlns:x="urn:x">Sub Main</x:code></office:scripts>"#,
@@ -604,8 +607,8 @@ fn a_script_container_holding_anything_is_a_macro_and_an_empty_one_is_not() {
         assert!(!with(none).has_macros(), "{none}");
     }
     // A macro in `styles.xml` counts as one in `content.xml` does.
-    let styles = crate::build::styles().replace("<office:styles/>", "<office:styles/><office:scripts>Sub Main</office:scripts>");
-    assert!(read(&package(DRAWING, crate::build::replace(files(""), "styles.xml", styles.into_bytes()))).has_macros());
+    let styles = crate::support::build::styles().replace("<office:styles/>", "<office:styles/><office:scripts>Sub Main</office:scripts>");
+    assert!(read(&package(DRAWING, crate::support::build::replace(files(""), "styles.xml", styles.into_bytes()))).has_macros());
 }
 
 #[test]
@@ -614,7 +617,7 @@ fn both_trees_are_parsed_once_and_kept_whatever_was_found_first() {
     // kept for the drawing's reader. The XML events of the read are exactly those of the manifest and the two parts.
     let body = page("p1", &shapes(2));
     let text = content(&body).replace(" <office:body>", "<office:scripts>Sub Main</office:scripts> <office:body>");
-    let mut entries = crate::build::replace(files(&body), "content.xml", text.clone().into_bytes());
+    let mut entries = crate::support::build::replace(files(&body), "content.xml", text.clone().into_bytes());
     entries.push(("Basic/Standard/Module1.xml".to_owned(), b"<module/>".to_vec()));
     let bytes = package(DRAWING, entries);
     let events = |part: &[u8]| {
@@ -625,22 +628,23 @@ fn both_trees_are_parsed_once_and_kept_whatever_was_found_first() {
     let mut work = Work::default();
     let package = Package::read_counted(&bytes, &Limits::default(), &mut work).unwrap();
     assert!(package.has_macros());
-    let want = events(package.part(MANIFEST_PATH).unwrap()) + events(text.as_bytes()) + events(crate::build::styles().as_bytes());
+    let want = events(package.part(MANIFEST_PATH).unwrap()) + events(text.as_bytes()) + events(crate::support::build::styles().as_bytes());
     assert_eq!(work.xml_events, want, "the manifest and each of the two parts parsed once");
     let tree = package.tree("content.xml").unwrap();
     assert_eq!(tree, &diacraft_container::xml::parse(text.as_bytes()).unwrap());
     assert!(package.tree("styles.xml").is_some_and(|t| t.name == "office:document-styles"));
-    assert!(package.tree("meta.xml").is_none() && package.tree_error("content.xml").is_none());
-    // A part that does not parse: no tree, its error, and the warning.
+    assert!(package.tree("meta.xml").is_none() && !classes(&package).contains(&"part_not_scanned"));
+    // A part that does not parse: no tree, and the warning with the class of its error.
     let broken = read(&package_of("<office:document-content"));
     assert!(broken.tree("content.xml").is_none());
-    assert_eq!(broken.tree_error("content.xml").map(|e| e.class()), Some("xml_malformed"));
+    let unscanned = Warning::PartNotScanned { part: "content.xml".to_owned(), class: "xml_malformed" };
+    assert!(broken.warnings().contains(&unscanned), "{:?}", broken.warnings());
     assert!(broken.tree("styles.xml").is_some(), "the other is kept all the same");
 }
 
 /// A drawing whose `content.xml` is `text`.
 fn package_of(text: &str) -> Vec<u8> {
-    package(DRAWING, crate::build::replace(files(""), "content.xml", text.as_bytes().to_vec()))
+    package(DRAWING, crate::support::build::replace(files(""), "content.xml", text.as_bytes().to_vec()))
 }
 
 #[test]
@@ -654,12 +658,9 @@ fn duplicate_rows_past_the_named_ones_are_counted() {
     assert_eq!(duplicates[2], &Warning::MoreManifestDuplicateEntries { count: 3 });
 }
 
-/// The OpenOffice.org 2 manifest's DOCTYPE, an external id with no internal subset (the census).
-const OOO_DOCTYPE: &str = "<!DOCTYPE manifest:manifest PUBLIC \"-//OpenOffice.org//DTD Manifest 1.0//EN\" \"Manifest.dtd\">";
-
 /// A drawing whose manifest has `doctype` after its XML declaration.
 fn with_manifest_doctype(doctype: &str) -> Vec<u8> {
-    let entries = crate::build::with_manifest(DRAWING, files(&page("p1", &shapes(1))));
+    let entries = crate::support::build::with_manifest(DRAWING, files(&page("p1", &shapes(1))));
     let entries: Vec<(String, Vec<u8>)> = entries
         .into_iter()
         .map(|(name, data)| {
@@ -695,7 +696,7 @@ fn a_manifest_with_an_external_doctype_alone_is_read() {
     }
     let bytes = with_manifest_doctype(OOO_DOCTYPE);
     let referenced = {
-        let entries = crate::build::with_manifest(DRAWING, files(""));
+        let entries = crate::support::build::with_manifest(DRAWING, files(""));
         let entries: Vec<(String, Vec<u8>)> = entries
             .into_iter()
             .map(|(name, data)| {
@@ -711,9 +712,8 @@ fn a_manifest_with_an_external_doctype_alone_is_read() {
     assert_eq!(class(&referenced), "xml_entity_refused");
     // The same DOCTYPE in `content.xml` is refused: the part is kept as bytes, its tree is its error.
     let text = content("").replacen("?>\n", &format!("?>\n{}\n", OOO_DOCTYPE.replace("manifest:manifest", "office:document-content")), 1);
-    let package = read(&package(DRAWING, crate::build::replace(files(""), "content.xml", text.into_bytes())));
-    assert_eq!(package.tree_error("content.xml").map(|e| e.class()), Some("xml_entity_refused"));
-    assert_eq!(classes(&package), ["part_not_scanned"]);
+    let package = read(&package(DRAWING, crate::support::build::replace(files(""), "content.xml", text.into_bytes())));
+    assert_eq!(package.warnings(), [Warning::PartNotScanned { part: "content.xml".to_owned(), class: "xml_entity_refused" }]);
     // A comparison reads the manifest as the reader does: two packages whose manifests differ, each with the DOCTYPE, compare by element.
     let other = {
         let text = String::from_utf8(read(&bytes).part(MANIFEST_PATH).unwrap().to_vec()).unwrap().replacen("text/xml", "application/xml", 1);
@@ -728,42 +728,34 @@ fn a_manifest_with_an_external_doctype_alone_is_read() {
 }
 
 #[test]
-fn a_tree_is_taken_once_and_a_deferred_read_parses_each_tree_once_on_demand() {
-    // `Package::take_tree`: the tree `Package::read` kept, once; the part's bytes stay.
-    let bytes = drawing(&page("p1", &shapes(1)));
-    let mut kept = read(&bytes);
-    assert!(kept.take_tree("content.xml").is_some_and(|t| t.is_ok()));
-    assert!(kept.take_tree("content.xml").is_none());
-    assert!(kept.tree("content.xml").is_none() && kept.tree_error("content.xml").is_none());
-    assert!(kept.part("content.xml").is_some());
-    assert!(kept.take_tree("meta.xml").is_none(), "not a tree part");
-    // `Package::read_deferred`: no tree parsed until one is asked for, each once, and the macro scan on the trees asked for.
+fn a_read_for_the_model_parses_each_tree_once_on_demand() {
+    // `Package::read_kept`: no tree parsed until one is asked for, each once, and the macro scan on the trees asked for.
     let scripts = content("").replace(
         " <office:body>",
         r#" <office:scripts><office:script script:language="ooo:Basic"><x/></office:script></office:scripts><office:body>"#,
     );
-    let bytes = package(DRAWING, crate::build::replace(files(""), "content.xml", scripts.into_bytes()));
+    let bytes = package(DRAWING, crate::support::build::replace(files(""), "content.xml", scripts.into_bytes()));
     let limits = Limits::default();
     let mut work = Work::default();
-    let mut deferred = Package::read_deferred(&bytes, &limits, &mut work).unwrap();
+    let mut lazy = Package::read_kept(&bytes, &limits, &mut work).unwrap();
     let mut full = Work::default();
     Package::read_counted(&bytes, &limits, &mut full).unwrap();
     assert!(work.xml_events > 0 && work.xml_events < full.xml_events / 2, "only the manifest was parsed: {} of {}", work.xml_events, full.xml_events);
-    assert!(deferred.tree("content.xml").is_none());
-    assert!(!deferred.has_macros(), "not looked through yet");
+    assert!(lazy.tree("content.xml").is_none());
+    assert!(!lazy.has_macros(), "not looked through yet");
     let mut more = Work::default();
-    assert!(deferred.parse_tree("content.xml", &limits, &mut more).is_some_and(|t| t.is_ok()));
+    assert!(lazy.parse_tree("content.xml", &limits, &mut more).is_some_and(|t| t.is_ok()));
     assert!(more.xml_events > 0);
-    assert!(deferred.has_macros());
-    assert!(deferred.parse_tree("content.xml", &limits, &mut more).is_none(), "parsed once");
-    assert!(deferred.parse_tree("meta.xml", &limits, &mut more).is_none(), "not a tree part");
-    assert!(deferred.parse_tree("styles.xml", &limits, &mut more).is_some());
+    assert!(lazy.has_macros());
+    assert!(lazy.parse_tree("content.xml", &limits, &mut more).is_none(), "parsed once");
+    assert!(lazy.parse_tree("meta.xml", &limits, &mut more).is_none(), "not a tree part");
+    assert!(lazy.parse_tree("styles.xml", &limits, &mut more).is_some());
     // A part that does not parse gives its class, and the XML budget is summed over the parts parsed.
-    let broken = package(DRAWING, crate::build::replace(files(""), "content.xml", b"<office:document-content>".to_vec()));
-    let mut p = Package::read_deferred(&broken, &limits, &mut Work::default()).unwrap();
+    let broken = package(DRAWING, crate::support::build::replace(files(""), "content.xml", b"<office:document-content>".to_vec()));
+    let mut p = Package::read_kept(&broken, &limits, &mut Work::default()).unwrap();
     assert_eq!(p.parse_tree("content.xml", &limits, &mut Work::default()).and_then(Result::err).map(|e| e.class()), Some("xml_malformed"));
-    let small = Limits { max_xml_bytes: crate::build::styles().len() as u64 + 10, ..Limits::default() };
-    let mut p = Package::read_deferred(&bytes, &small, &mut Work::default()).unwrap();
+    let small = Limits { max_xml_bytes: crate::support::build::styles().len() as u64 + 10, ..Limits::default() };
+    let mut p = Package::read_kept(&bytes, &small, &mut Work::default()).unwrap();
     let first = p.parse_tree("styles.xml", &small, &mut Work::default()).unwrap();
     assert!(first.is_ok());
     let second = p.parse_tree("content.xml", &small, &mut Work::default()).unwrap();
@@ -773,7 +765,7 @@ fn a_tree_is_taken_once_and_a_deferred_read_parses_each_tree_once_on_demand() {
     let mut p = read(&package(DRAWING, no_styles));
     assert!(p.parse_tree("content.xml", &limits, &mut Work::default()).is_none(), "kept by the read");
     assert!(p.part_shared("content.xml").is_some_and(|b| !b.is_empty()));
-    let mut p2 = Package::read_deferred(&bytes, &limits, &mut Work::default()).unwrap();
+    let mut p2 = Package::read_kept(&bytes, &limits, &mut Work::default()).unwrap();
     assert!(p2.part("content.xml").is_some_and(|b| !b.is_empty()));
     assert!(p2.parse_tree("content.xml", &limits, &mut Work::default()).is_some());
     assert_eq!(p2.part("content.xml").map(<[u8]>::len), Some(0));

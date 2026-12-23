@@ -5,6 +5,9 @@
 //! reading of it. **A manifest is not trusted to be small or well formed**: its text is bounded, a name is a file of the site's `assets/` folder and nothing else, a size is at most the
 //! window's limit for that asset ([`Asset::limit`]), and a digest is 64 hexadecimal digits. An entry that fails is that asset's failure in words, and the others are not touched.
 
+#[cfg(target_arch = "wasm32")]
+pub(crate) mod web;
+
 use diacraft_engine::proof::English;
 use diacraft_ui_egui::{Asset, DictionaryFile, EnglishDictionaries};
 use serde_json::Value;
@@ -111,6 +114,5 @@ pub fn wrong_digest(asset: Asset) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-        let text = r#"{"assets":{"splash":{"file":"assets/s-0.png","bytes":5,"sha256":"0000000000000000000000000000000000000000000000000000000000000000"}}}"#;
-}
+#[path = "../../../unit-tests/apps/diacraft-web/src/assets/tests.rs"]
+mod tests;

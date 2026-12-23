@@ -254,6 +254,7 @@ pub(super) const REED_SHUTTLE: Recipe = {
         &[filled(Teal), filled(Rust)],
     )
 };
+
 // Each drop rises to a cusp above a rounded bowl. All four handles of its two cubics scale with the selection.
 fn drop_outline(f: Frame, x: f64, y: f64, w: f64, h: f64, fill: bool) -> OwnedPath {
     let top = (x + w / 2.0, y + h);
@@ -268,4 +269,3 @@ fn drop_outline(f: Frame, x: f64, y: f64, w: f64, h: f64, fill: bool) -> OwnedPa
         ],
     )
 }
-

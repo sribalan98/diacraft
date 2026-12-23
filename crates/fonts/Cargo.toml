@@ -6,6 +6,7 @@ license.workspace = true
 rust-version.workspace = true
 description = "DiaCraft fonts: the font database (system, optional craft-fonts and bundled faces), stand-ins for names that are missing, metrics, outlines and shaping"
 publish = false
+autotests = false
 
 [lints]
 workspace = true
@@ -26,3 +27,8 @@ epaint_default_fonts = { workspace = true }
 # This crate's own tests build faces in code, so they turn its `test-support` feature on, whichever package is tested.
 diacraft-fonts = { workspace = true, features = ["test-support"] }
 proptest = { workspace = true }
+diacraft-testkit-base = { workspace = true }
+
+[[test]]
+name = "it"
+path = "../../integration-tests/crates/fonts/it/main.rs"

@@ -1,22 +1,43 @@
-//! The comparison: the drawing a model writer was given against the drawing the file it wrote reads back as, class by class.
+//! The comparison: the drawing a model writer was given against the drawing the file it wrote reads back as, class by class
+//! (`docs/diacraft-format.md` 7.7, "The check after the save").
 //!
-//! **One direction.** Every item the drawing holds is looked for in the file read back, and what is not there, or is there with another value, is counted in its class. What the file holds
-//! beyond the drawing is no loss and is not counted, but for the structure the drawing is made of (pages, shapes, masters) and a cell whose value the drawing gave another way.
-//!
-//! **The same content is not a difference**: a number in another unit, a colour in another spelling, `Width*1` for `Width`, a value a style sheet gives where the drawing
-//! held it on the shape, a style link written as the values it gives. These set one flag (`as_values`), which the card says once, and are never counted. **A formula that is not a formula
-//! in the file is counted**, whatever its value, but for a colour of fixed numbers whose colour an `.odg` holds ([`is_the_colour_held`]).
-//!
-//! **The cost is a walk of both drawings**, charged in steps (one for a shape, a sheet, a section, a row, a cell, a text, a part), before any table is built, against [`MAX_STEPS`]: a
-//! drawing that needs more is not checked, and the save says so.
+//! **One direction.** Every item the drawing holds is looked for in the file read back, and what is not there, or is there with another value, is counted in its class. What the file holds beyond the
+//! drawing is no loss and is not counted, but for the structure the drawing is made of (pages, shapes, masters), a cell whose value the drawing gave another way, and a row or a section that the drawing
+//! deletes and the file has again (`came_back`). **The same content is not a difference** (`as_values`, said once and never counted), and **a formula that is not a formula in the file is counted**, but for
+//! a colour of fixed numbers an `.odg` holds ([`is_the_colour_held`]). **The cost is a walk of both drawings**, charged in steps before any table is built, against [`budget`]: a drawing that needs more is
+//! not checked.
 
+mod came_back;
+mod cell;
+mod data_sets;
+mod definitions;
+mod document_sets;
+mod given;
+mod glue;
+mod held_styles;
+mod named;
+mod on_purpose;
+mod order;
+mod persons_text;
+mod place;
+mod runs;
+mod shape;
+mod stretches;
+mod style_links;
+mod tally;
+mod text;
+
+pub(crate) use tally::Tally;
+
+use named::Named;
+use place::Place;
 use std::cell::OnceCell;
 use std::collections::HashMap;
 use std::sync::Arc;
 
 use diacraft_doc::{
-    Cell, CellAddr, DefFamily, Definition, Document, ForeignData, Format, MAX_SHAPE_DEPTH, Master, Owner, Page, PartRole, Resolver, Row, RowKey,
-    Section, Shape, ShapeList, ShapeRef, ShapeType, Sheet, SheetRef, Style, Text, TextPart, ValueKind,
+    Cell, CellAddr, DefFamily, Definition, Document, Family, ForeignData, Format, MAX_SHAPE_DEPTH, Master, Owner, Page, PartRole, Resolver, Row,
+    RowKey, Section, Shape, ShapeList, ShapeRef, ShapeType, Sheet, SheetRef, Style, Text, TextPart, ValueKind, is_program_property,
 };
 use diacraft_sort::SharedSort as _;
 
@@ -27,7 +48,7 @@ use super::meter::{Meter, Stop};
 use crate::odgfile::flatten::constant_colour;
 
 /// The fewest steps a comparison may take: a shape, a sheet, a section, a row, a cell, a text or a part is a step. The same figure as every other walk of a whole drawing in the engine
-/// (`across::MAX_STEPS`). **A drawing larger than it is given more** ([`budget`], item 10), in proportion to what the two drawings hold.
+/// (`across::MAX_STEPS`). **A drawing larger than it is given more** ([`budget`]), in proportion to what the two drawings hold.
 pub(crate) const MAX_STEPS: u64 = crate::across::MAX_STEPS;
 
 /// The steps a comparison may take for each item the two drawings hold (a shape, a sheet, a section, a row, a cell, 64 bytes of text, a node or an attribute kept, a definition, 4,096 bytes of a
@@ -35,26 +56,8 @@ pub(crate) const MAX_STEPS: u64 = crate::across::MAX_STEPS;
 /// file adds (as many again), twice over. A scan that compares every item of a list with every item of another costs the product, which no figure in proportion to the lists is, and stops.
 const STEPS_PER_ITEM: u64 = 2 * 2 * (1 + RESOLVE_STEPS as u64);
 
-/// **The steps a comparison of `before` and `after` may take** (item 10): [`MAX_STEPS`], or [`STEPS_PER_ITEM`] for each item the two drawings hold, whichever is more. A fixed
-/// figure refused the largest drawings of the sample files as "too big to compare in one step" when their walk was a walk of every cell, no dearer for each than a small drawing's; the walk of
-/// a drawing is now held to what a walk of a drawing of its size costs, and a dearer one (a scan of every item against every other, which a hostile file makes) still stops, in words.
 /// The cells that name a font face, by the section they sit in: what [`Compare::faces_named`] reads.
 const FACE_CELLS: [(&str, &[&str]); 2] = [("Character", &["Font", "AsianFont", "ComplexScriptFont"]), ("Paragraph", &["BulletFont"])];
-
-/// What [`Compare::faces_named`] looks for and has found.
-struct Named<'d> {
-    doc: &'d Document,
-    /// The faces looked for, in lower case.
-    wanted: std::collections::HashSet<String>,
-    /// Those a cell names.
-    named: std::collections::HashSet<String>,
-    /// The table of the faces by `ID`, made at the first cell that names a face by a number, and paid for then.
-    table: Option<cells::FaceTable<'d>>,
-    fn row(&mut self, row: &Row, face_cells: &[&str], meter: &Meter) -> bool {
-    fn all(&self) -> bool {
-        self.named.len() >= self.wanted.len()
-    }
-}
 
 /// The steps a comparison of two elements of kept markup (a definition, a layer, a style) is charged: each is a tree of its own in its own allocation, so that a scan of a long list is bound by the memory
 /// it walks and not by the compare (a hundred thousand definitions scanned for each of a hundred thousand took nine seconds for the sixty million steps they were charged at one each, measured).
@@ -62,27 +65,6 @@ const ELEMENT_STEPS: usize = 16;
 
 /// The steps a lookup of what a cell resolves to is charged: it walks a master and a chain of at most [`diacraft_doc::MAX_STYLE_STEPS`] style sheets, and the tables it reads are built once.
 const RESOLVE_STEPS: usize = 16;
-
-/// Where a cell is, for the lookup of what it resolves to.
-struct Place<'p> {
-    sheets: &'p (SheetRef, SheetRef),
-    section: Option<(&'p str, Option<u32>)>,
-    row: Option<&'p RowKey>,
-    name: &'p str,
-}
-
-impl Place<'_> {
-    fn addr(&self) -> CellAddr {
-        match (self.section, self.row) {
-            (None, _) => CellAddr::direct(self.name),
-            (Some((section, ix)), None) => CellAddr::in_section(section, ix, self.name),
-            (Some((section, ix)), Some(row)) => CellAddr::in_row(section, ix, row.clone(), self.name),
-        }
-    }
-/// The cells of a connector's label that the engine writes when it routes one (`draw::label`: the place and size of the text block, and a white background where none is
-/// given), and the white it gives the background.
-const LABEL_CELLS: [&str; 8] = ["TxtPinX", "TxtPinY", "TxtLocPinX", "TxtLocPinY", "TxtAngle", "TxtWidth", "TxtHeight", "TextBkgnd"];
-const LABEL_BACKGROUND: &str = "#FFFFFF";
 
 /// The most places the trace holds.
 const MOST_TRACE: usize = 64;
@@ -97,8 +79,6 @@ const TRACE_VALUE: usize = 80;
 struct RunsSaid {
     why: Option<&'static str>,
     links: u64,
-}
-
 }
 
 /// What a cell resolves to where it is not local: the value and the formula the sheets above it give.
@@ -159,18 +139,20 @@ pub(crate) struct Compare<'d> {
     /// For each page in hand, the `ID`s of the drawing's shapes and the shapes of the file paired with them: a connection is the same when it joins the same two shapes, whatever
     /// number the file gave them (that is [`Class::ShapeNumbers`], counted once for the shape).
     paired_ids: HashMap<u32, u32>,
+    /// For a drawing that holds data sets: the `ID` of the file's shape paired with each shape of a page, by the drawing's page and `ID` ([`Compare::note_linked`]).
+    linked: HashMap<(u32, u32), u32>,
+    /// For each family and pair of style sheets linked by a sheet of the drawing and the file's: the cells the drawing's chain gives that the file's does not ([`Compare::lost_links`]).
+    style_gaps: HashMap<(Family, u32, u32), Arc<[style_links::Given<'d>]>>,
     /// The ends of the drawing's shapes that a connection of the page or master in hand glues: the shape's `ID`, and whether it is the begin.
-    glued: std::collections::HashSet<(u32, bool)>,
-    /// Whether the begin and the end of the shape in hand are glued.
-    glued_here: (bool, bool),
-    /// Whether the shape in hand is a line or a connector that holds no text in the drawing and none in the file: its label's cells are the engine's ([`LABEL_CELLS`]).
-    unlabelled_here: bool,
+    glued: HashMap<(u32, bool), glue::GluedEnd>,
+    /// The begin and the end of the shape in hand, where they are glued.
+    glued_here: [Option<glue::GluedEnd>; 2],
     /// How a save into the drawing's own `.odg` is compared, or `None` for every other save ([`Compare::for_splice`]).
     splice: Option<Splice<'d>>,
     /// Whether the file is an `.odg` the model writer made ([`Compare::for_odg_model`]).
     odg_model: bool,
-    /// What the shapes show of the effect cells they do not hold, now and as the drawing was read or saved ([`Compare::with_shown`]).
-    shown: (diacraft_odg::ShownEffects, diacraft_odg::ShownEffects),
+    /// What the writer was given beside the drawing ([`super::Beside`], [`Compare::with_beside`]).
+    beside: (diacraft_odg::ShownEffects, diacraft_odg::ShownEffects, super::GivenNames),
     /// Whether the shape in hand is one a save into the file rewrote ([`Compare::rewritten`]).
     rewritten_here: bool,
     /// The `Character`, `Paragraph` and `Tabs` rows the text of the shape in hand names, as (the section's first letter, `IX`), for a splice: a row nothing names is no content.
@@ -214,10 +196,6 @@ struct Splice<'d> {
     said: super::Said,
 }
 
-/// What makes two connections one: the two shapes and the cell of each.
-type ConnectKey = (u32, u32, Option<Arc<str>>, Option<Arc<str>>);
-
-
 impl<'d> Compare<'d> {
     /// A comparison of `before`, the drawing the writer was given, with `after`, the drawing its file reads back as.
     pub(crate) fn new(before: &'d Document, after: &'d Document, macros_left_out: bool, max: u64) -> Compare<'d> {
@@ -236,12 +214,13 @@ impl<'d> Compare<'d> {
             trace_bytes: 0,
             at: String::new(),
             paired_ids: HashMap::new(),
-            glued: std::collections::HashSet::new(),
-            glued_here: (false, false),
-            unlabelled_here: false,
+            linked: HashMap::new(),
+            style_gaps: HashMap::new(),
+            glued: HashMap::new(),
+            glued_here: [None; 2],
             splice: None,
             odg_model: false,
-            shown: Default::default(),
+            beside: Default::default(),
             rewritten_here: false,
             named_rows: None,
             muted: 0,
@@ -295,10 +274,10 @@ impl<'d> Compare<'d> {
         self
     }
 
-    /// This comparison knowing what the shapes show of the effect cells that they do not hold: the writer makes their extrusion from that, so what the drawing kept of an earlier one
-    /// is not asked for.
-    pub(crate) fn with_shown(mut self, (now, before): super::Shown<'_>) -> Compare<'d> {
-        self.shown = (Arc::clone(now), Arc::clone(before));
+    /// This comparison knowing what the writer was given beside the drawing: what the shapes show of the effect cells that they do not hold, from which it makes their extrusion (so what
+    /// the drawing kept of an earlier one is not asked for), and the names it gave groups.
+    pub(crate) fn with_beside(mut self, (now, before, names): super::Beside<'_>) -> Compare<'d> {
+        self.beside = (Arc::clone(now), Arc::clone(before), Arc::clone(names));
         self
     }
 
@@ -335,16 +314,9 @@ impl<'d> Compare<'d> {
         self.new_here = self.splice.as_ref().is_some_and(|splice| splice.unedited.is_some() && !splice.known.contains(&(owner, before.id)));
         (self.muted, self.pose_here) = self.splice.as_ref().map_or((0, false), |splice| {
             // What the save said of the shape has its word in the save's warnings (a route kept as the file has it, a group frame not kept, text elements written as text...): the classes it names are left alone, in
-            // this save and in the saves after it. A gradient that nothing turns on draws nothing, so what the cells hold of one is no part of the picture.
-            let mut muted = page.and_then(|page| splice.now.muted.get(&(page, before.id)).copied()).unwrap_or(0);
-            if !is_on(&before.sheet, "FillGradientEnabled") && !is_on(&before.sheet, "LineGradientEnabled") {
-                muted |= Class::Gradients.bit();
-            }
-            // A guide is a line of the editor's and is drawn in no file: its look is no part of the picture (the file gives it no fill and no line).
-            if before.kind == ShapeType::Guide {
-                muted |= Class::StyleContent.bit();
-            }
-            (muted, turned_or_flipped(&before.sheet))
+            // this save and in the saves after it, as is what the file draws no part of.
+            let muted = page.and_then(|page| splice.now.muted.get(&(page, before.id)).copied()).unwrap_or(0);
+            (muted | Compare::drawn_in_no_file(before), turned_or_flipped(&before.sheet))
         });
         if self.odg_model {
             self.pose_here = turned_or_flipped(&before.sheet) && before.ext.get().is_some_and(|data| !data.odf.held.is_empty());
@@ -368,7 +340,7 @@ impl<'d> Compare<'d> {
     fn rewritten(&mut self, shape: &Shape, owner: Owner, inside: bool) -> bool {
         let page = page_of_owner(owner);
         // A theme that changed changes what a shape shows and none of its cells, and the save wrote its extrusion again.
-        let shows_other = page.is_some_and(|page| self.shown.0.get(&(page, shape.id)) != self.shown.1.get(&(page, shape.id)));
+        let shows_other = page.is_some_and(|page| self.beside.0.get(&(page, shape.id)) != self.beside.1.get(&(page, shape.id)));
         let Some(splice) = self.splice.as_mut() else { return false };
         let said = inside || shows_other || page.is_some_and(|page| splice.said.unwritten.contains(&(page, shape.id)));
         let changed = said
@@ -480,7 +452,11 @@ impl<'d> Compare<'d> {
         if before.is_empty() || !self.meter.charge(before.len().saturating_mul(after.len().max(1))) {
             return false;
         }
-        before.iter().any(|wanted| !after.iter().any(|found| found.group == wanted.group && found.attrs == wanted.attrs && found.kept == wanted.kept))
+        before.iter().any(|wanted| {
+            !after
+                .iter()
+                .any(|found| found.group == wanted.group && kept::same_attrs(&wanted.attrs, &found.attrs, &self.meter) && found.kept == wanted.kept)
+        })
     }
 
     /// Whether the kept data of a master's slot (a VSDX element the master had no place for) is all in the file's.
@@ -516,12 +492,6 @@ impl<'d> Compare<'d> {
         self.kept_kept_ext(&wanted.ext, &found.ext)
     }
 
-    /// The steps the comparison has taken.
-    #[cfg(test)]
-    pub(crate) fn steps(&self) -> u64 {
-        self.meter.steps()
-    }
-
     /// Makes the table in `slot` once, **charged `entries` steps before it is made**: the comparison ends with [`Stop`] when they are past its budget, and no table is made then.
     fn made_once<T>(&self, slot: &OnceCell<T>, entries: usize, make: impl FnOnce() -> T) -> Result<(), Stop> {
         if slot.get().is_none() {
@@ -533,8 +503,8 @@ impl<'d> Compare<'d> {
     }
 
     /// Whether the value text `wanted` of the drawing and `found` of the file read back are one value, for a cell of `kind` ([`cells::same_value`]). **A face or a colour a text names by a number is looked up in a
-    /// table made once for the drawing and once for the file** ([`cells::needs`] says which the pair reads), charged a step for each face or colour before it is made and a probe a cell (the security
-    /// scan's finding: a walk of the whole table for each cell, charged nothing but the cell's own step, was cells times faces). Two texts that are the same, or both a default, read none.
+    /// table made once for the drawing and once for the file** ([`cells::needs`] says which the pair reads), charged a step for each face or colour before it is made and a probe a cell (a walk of
+    /// the whole table for each cell, charged nothing but the cell's own step, is cells times faces). Two texts that are the same, or both a default, read none.
     fn same(&self, kind: ValueKind, wanted: &str, found: &str) -> Result<Same, Stop> {
         let needs = cells::needs(kind, wanted, found);
         if needs.faces.0 {
@@ -567,13 +537,6 @@ impl<'d> Compare<'d> {
     /// differs in is given back, for the sheet or the row that holds the cell to count.
     fn cell(&mut self, place: &Place<'_>, before: &Cell, after: Option<&Cell>) -> Result<Option<Class>, Stop> {
         self.step(1)?;
-        // **The label of a line or a connector with no text is the engine's**: the engine writes its text block's place and a white background whenever it routes a
-        // connector it made, and again for a connector of a file routed with text, and a text block with no text draws nothing; the `.odg` writer leaves them out of the copy of such a
-        // shape (`odgfile::flatten`'s one drop), so a file that holds none of them is no difference. A background of another colour is a person's, and is judged.
-        if after.is_none()
-        {
-            return Ok(None);
-        }
         let kind = kind_of(place.section.map(|(name, _)| name), place.name, before);
         let mut differs = false;
         if let Some(wanted) = before.value.as_ref() {
@@ -583,7 +546,7 @@ impl<'d> Compare<'d> {
                 None => {
                     // The file holds no value of its own here: what the sheets above it give is the value.
                     self.step(RESOLVE_STEPS)?;
-                    let given = effective(self.resolver_after(), &place.sheets.1, &place.addr());
+                    let given = effective(self.resolver_after(), &place.sheets.1, &CellAddr::at(place.section, place.row, place.name));
                     match given.value {
                         // A cell the file's theme gives (`THEMEVAL()`) has no number to compare: the theme draws it (a splice).
                         _ if self.splice.is_some() && given.formula.is_some_and(|f| f.trim().eq_ignore_ascii_case("THEMEVAL()")) => {
@@ -606,12 +569,12 @@ impl<'d> Compare<'d> {
                     }
                 }
             };
-            let verdict = if verdict == Same::No && self.same_route(place)? == Some(true) { Same::InAnotherForm } else { verdict };
             // The points of a path and of a connection point are stored in the file in a unit of their own (a hundredth of a millimetre): an `.odg` reads them back that near (about 0.01 mm).
             let verdict = match (verdict, local) {
                 (Same::No, Some(found)) if self.odg_same_number(place, wanted.text(), found.text()) => Same::InAnotherForm,
                 _ => verdict,
             };
+            let verdict = self.persons_text(verdict, place, before, after)?;
             match verdict {
                 Same::Exactly => self.tally.as_values |= local.is_none(),
                 Same::InAnotherForm => self.tally.as_values = true,
@@ -630,12 +593,9 @@ impl<'d> Compare<'d> {
                 }
             }
         }
-        // **A glued end's formula is the glue's** (item 7): the reader of each format makes `BeginX`, `BeginY`, `EndX` and `EndY` of a glued end from the glue (`PAR(PNT(..))`), so
-        // they are no formulas of the person's, and a file that keeps the glue gives them back in its reader's form. The connection is judged as one ([`Compare::connections`], in its
-        // class), and its cells' formulas are not counted again.
-                    let given = effective(self.resolver_after(), &place.sheets.1, &place.addr());
-        // A unit the file states the length in another way is the same value in another form.
-        // What the cell holds that no field reads (an attribute of its own, a node inside it) is kept data.
+        self.compare_formulas(place, before, after, differs)?;
+        self.unit_in_another_form(before, after);
+        self.kept_cell_data(place, before, after);
         Ok(differs.then(|| class_of(place.section.map(|(name, _)| name), place.name)))
     }
 
@@ -646,90 +606,8 @@ impl<'d> Compare<'d> {
         own_formula(before).is_some_and(|wanted| same_formula(wanted, default) != Same::No)
     }
 
-    /// **A connector's route**: for `ShapeRouteStyle` and `ConLineRouteExt` directly under a shape of a page, whether the route the drawing draws the shape in is the one the file
-    /// draws it in, each cell being the shape's own or, where that is 0, the page's `RouteStyle` and `LineRouteExt` (as `draw::path_style` reads them); `None` for any other cell. The
-    /// `.odg` writer writes the route a connector is drawn in on the connector (`draw:type`, which reads back as the two cells), so a connector that took its route from the page, or from nothing,
-    /// comes back with it said on the shape: the same route, in the form the file holds. Charged for the lookups before they are made.
-    fn same_route(&mut self, place: &Place<'_>) -> Result<Option<bool>, Stop> {
-        if place.section.is_some() || !matches!(place.name, "ShapeRouteStyle" | "ConLineRouteExt") {
-            return Ok(None);
-        }
-        let (SheetRef::Shape(drawn), SheetRef::Shape(written)) = place.sheets else { return Ok(None) };
-        let (Owner::Page(drawn_page), Owner::Page(written_page)) = (drawn.owner, written.owner) else { return Ok(None) };
-        // Four cells on each side, each the shape's and the page's.
-        self.step(RESOLVE_STEPS.saturating_mul(8))?;
-        let route = |resolver: &Resolver<'_>, sheet: &SheetRef, page: u32| {
-            let number = |sheet: &SheetRef, name: &str| {
-                resolver
-                    .resolve(sheet, &CellAddr::direct(name))
-                    .and_then(|r| r.value.cell)
-                    .and_then(|c| c.value.as_ref())
-                    .and_then(|v| v.number())
-                    .unwrap_or(0.0)
-            };
-            let either = |own: &str, of_page: &str| {
-                let held = number(sheet, own);
-                if held != 0.0 { held } else { number(&SheetRef::Page(page), of_page) }
-            };
-            crate::draw::style_of(either("ShapeRouteStyle", "RouteStyle"), either("ConLineRouteExt", "LineRouteExt"))
-        };
-        let drawn = route(self.resolver_before(), &place.sheets.0, drawn_page);
-        let written = route(self.resolver_after(), &place.sheets.1, written_page);
-        Ok(Some(drawn == written))
-    }
-
-    /// A cell the file holds and the drawing holds none of: the value the drawing gives it where it is (the sheets above it) against the file's. Only a value that is not the same counts.
-    fn cell_added(&mut self, place: &Place<'_>, after: &Cell) -> Result<Option<Class>, Stop> {
-        self.step(1)?;
-        let Some(found) = after.value.as_ref() else { return Ok(None) };
-        // The reader gives a fill's background the transparency of its foreground (a splice): a cell of its own making, which no drawing states.
-        if self.splice.is_some() && place.section.is_none() && place.name == "FillBkgndTrans" {
-            return Ok(None);
-        }
-        let kind = kind_of(place.section.map(|(name, _)| name), place.name, after);
-        self.step(RESOLVE_STEPS)?;
-        let given = effective(self.resolver_before(), &place.sheets.0, &place.addr());
-        let verdict = match given.value {
-            Some(wanted) => self.same(kind, wanted, found.text())?,
-            // **The drawing held nothing for the cell**, not even from a style sheet or its master: it was drawn with what nothing gives a cell of its kind (the number 0, black, nothing), and a file that
-            // writes that is the same; **one that writes anything else draws the shape otherwise, and is a difference** (the comparison goes both ways; a reader that added a
-            // gradient's angle reading the file back was told as a value of the file's own, and nothing was named).
-            None if is_default(kind, found.text()) => Same::Exactly,
-            // What the shape is drawn with when nothing gives the cell (a line end's size, 2), written on it.
-            None if is_drawn_default(place.section.map(|(name, _)| name), place.name, found.text()) => Same::InAnotherForm,
-            // What a writer states for the root of a drawing of DiaCraft's own where nothing says, which it hands back without.
-            None if self.states_the_root(place, found.text()) => Same::Exactly,
-            None => Same::No,
-        };
-        let verdict = if verdict == Same::No && self.same_route(place)? == Some(true) { Same::InAnotherForm } else { verdict };
-        Ok(match verdict {
-            // A value the sheets above gave the shape in the drawing, written on the shape in the file, is a value the file holds.
-            Same::Exactly => {
-                self.tally.as_values |= given.value.is_some();
-                None
-            }
-            Same::InAnotherForm => {
-                self.tally.as_values = true;
-                None
-            }
-            Same::No => {
-                let class = class_of(place.section.map(|(name, _)| name), place.name);
-                self.say(class, || {
-                    format!(
-                        "the file adds {:?}.{} = {:?}, which the drawing gives as {:?}",
-                        place.section.map(|(name, _)| cut(name)),
-                        cut(place.name),
-                        cut(found.text()),
-                        given.value.map(cut)
-                    )
-                });
-                Some(class)
-            }
-        })
-    }
-
-    /// Whether the cell the file holds and the drawing does not is **what a writer states for the root style of a drawing of DiaCraft's own where nothing says** (
-    /// `diacraft_doc::root_text`): the value the renderer assumes, so that the file draws as the drawing does. The writer states it in the file and hands the drawing back as it was, and a later save into
+    /// Whether the cell the file holds and the drawing does not is **what a writer states for the root style of a drawing of DiaCraft's own where nothing says**
+    /// (`diacraft_doc::root_text`): the value the renderer assumes, so that the file draws as the drawing does. The writer states it in the file and hands the drawing back as it was, and a later save into
     /// that file reads it. A root that came from another program's file is the file's own, and a cell it gains is a difference.
     fn states_the_root(&self, place: &Place<'_>, value: &str) -> bool {
         if !matches!(place.sheets.0, SheetRef::Style(0)) {
@@ -790,10 +668,9 @@ impl<'d> Compare<'d> {
     /// The rows of a section of the drawing against those of the file: matched by key, the rows of one key in order and a deleted row with none ([`pair_keyed`]). → the classes (bits) of
     /// the rows that differ and are counted by the sheet, and the rows counted at once.
     fn rows(&mut self, sheets: &(SheetRef, SheetRef), name: &str, ix: Option<u32>, before: &Section, after: &Section) -> Result<u32, Stop> {
-        let mut flags = 0;
+        let mut flags = self.rows_came_back(sheets, before, after)?;
         self.step(before.rows.len().saturating_add(after.rows.len()))?;
-        // The rows that are not deleted, by key: the n-th of a key of the drawing's is the n-th of the file's (the first of a key was the pair of every row of it, so the second
-        // of two rows of `IX` 0 was compared with the first, and the row after two deleted ones that the rows before it number 3 with the deleted row 3).
+        // The rows that are not deleted, by key: the n-th of a key of the drawing's is the n-th of the file's.
         let (pairs, taken) = pair_keyed(&before.rows, &after.rows, |row: &Arc<Row>| if row.del { None } else { row.key(name) });
         for (position, wanted) in before.rows.iter().enumerate() {
             if wanted.del {
@@ -898,7 +775,7 @@ impl<'d> Compare<'d> {
             return false;
         }
         let in_a_path = matches!(place.section.map(|(name, _)| name), Some("Geometry" | "Connection"));
-        (in_a_path && (near(wanted, found) || near_text(wanted, found)))
+        (in_a_path && (near(wanted, found) || near_text(wanted, found) || cell::same_single_cubic(wanted, found)))
             || (place.section.is_none() && matches!(place.name, "Angle" | "TxtAngle") && same_angle(wanted, found))
     }
 
@@ -984,18 +861,18 @@ impl<'d> Compare<'d> {
     /// Two sheets: the links, the cells, the sections. → the classes that differ, as bits (counted once for the sheet by the caller).
     fn sheet(&mut self, sheets: &(SheetRef, SheetRef), before: &Sheet, after: &Sheet) -> Result<u32, Stop> {
         self.step(1)?;
-        let mut flags = 0;
+        let mut flags = self.sections_came_back(sheets, before, after)?;
         if !same_link(before.links.line, after.links.line)
             || !same_link(before.links.fill, after.links.fill)
             || !same_link(before.links.text, after.links.text)
         {
-            // The links are the file's form of what the sheets above give: the values are compared cell by cell.
+            // The links are the file's form of what the sheets above give: the values are compared cell by cell, those of the sheet below and those only the style sheets give here.
             self.tally.as_values = true;
+            flags |= self.lost_links(sheets, before, after)?;
         }
         flags |= self.cells(sheets, None, None, &before.cells, &after.cells)?;
         self.step(before.sections.len().saturating_add(after.sections.len()))?;
-        // The sections that are not deleted, by name and `IX`: the n-th of a key of the drawing's is the n-th of the file's (two `Paragraph` sections were each compared with
-        // the first of the file's).
+        // The sections that are not deleted, by name and `IX`: the n-th of a key of the drawing's is the n-th of the file's.
         let (pairs, taken) =
             pair_keyed(&before.sections, &after.sections, |s: &Arc<Section>| if s.del { None } else { Some((s.name.as_str(), s.ix)) });
         for (place, wanted) in before.sections.iter().enumerate() {
@@ -1071,17 +948,11 @@ impl<'d> Compare<'d> {
     // ------------------------------------------------------------------------------------------------------------------------------- shapes
 
     /// The text of a shape: the characters paragraph by paragraph, the fields, and the formatting the paragraphs and runs held. → the classes (bits) that differ.
-    fn text(&mut self, before: &Text, after: Option<&Text>) -> Result<u32, Stop> {
+    fn text(&mut self, before: &Text, after: Option<&Text>, moved: Option<&diacraft_doc::Kept>) -> Result<u32, Stop> {
         self.step(before.parts.len())?;
-        // The characters are copied once for each side to be told paragraph by paragraph: a step for each sixty-four bytes, charged before they are.
-        self.step(text_bytes(before).saturating_add(after.map_or(0, text_bytes)) >> 6)?;
+        self.text_paragraphs(before, after)?;
+        self.text_elements(before, after)?;
         let mut flags = 0;
-        // **What a text holds whole where it stands** (a mark, a drawing object anchored as a character): each of the drawing's is in the file's text, in order. One that is not is
-        // told as a picture when it shows one (a frame of a `draw:image`), and as kept data otherwise. Charged before the walk: a step for each part of both texts.
-        self.step(before.parts.len().saturating_add(after.map_or(0, |t| t.parts.len())))?;
-        // Each node with what a comparison of it walks (its nodes, attributes and bytes, [`node_cost`]), found once: a walk of each tree, charged as the walk of the text's parts is.
-        // The file's are looked through from the one after the last found, and **each comparison is charged by the smaller of the two trees before it is made** (a comparison of two trees walks
-        // them to where they differ, at most the smaller): a text of many large ones that are not there stops the walk, in words, rather than scan without end.
         let fields = fields_in(before);
         if fields > after.map_or(0, fields_in) {
             let lost = fields.saturating_sub(after.map_or(0, fields_in));
@@ -1093,10 +964,10 @@ impl<'d> Compare<'d> {
             let held_paragraphs = &held.odf.paragraphs;
             // The formatting a shape a save into the file rewrote held is the file's earlier text ([`Splice`]): its links are asked for, what else the paragraphs held is not.
             let earlier = self.rewritten_here || self.new_here;
-            if !earlier && held_paragraphs.len() > have.len() {
-                let (wanted, found) = (held_paragraphs.len(), have.len());
+            let (wanted, count) = (kept::paragraphs_asked(held_paragraphs.len(), before), have.len());
+            if !earlier && wanted > count {
                 flags |=
-                    self.flag(Class::TextFormatting, || format!("the text held the formatting of {wanted} paragraphs, and the file's of {found}"));
+                    self.flag(Class::TextFormatting, || format!("the text held the formatting of {wanted} paragraphs, and the file's of {count}"));
             }
             for (at, (wanted, found)) in held_paragraphs.iter().zip(have.iter()).enumerate() {
                 let mut why: Option<&'static str> = None;
@@ -1110,7 +981,7 @@ impl<'d> Compare<'d> {
                 }
                 let links = runs.links;
                 self.count(Class::Hyperlinks, links, || format!("{links} links of the paragraph {at} are not in the file's"));
-                if !earlier && wanted.levels.len() != found.levels.len() {
+                if !earlier && text::levels_differ(&wanted.levels, &found.levels) {
                     why = Some("its list levels");
                 }
                 if !earlier && wanted.element != found.element && wanted.element.is_some() {
@@ -1120,8 +991,8 @@ impl<'d> Compare<'d> {
                     flags |= self.flag(Class::TextFormatting, || format!("the paragraph {at} differs in {why}"));
                 }
             }
-            if !earlier && !self.kept_kept(&held.native, &found.map(|f| f.native.clone()).unwrap_or_default()) {
-                self.count(Class::KeptData, 1, || "what the text kept beside its characters".to_owned());
+            if !earlier {
+                self.beside_the_characters(held, found, moved);
             }
         }
         Ok(flags)
@@ -1130,8 +1001,8 @@ impl<'d> Compare<'d> {
     /// **The runs of a paragraph of the drawing against the file's, by the characters they cover**.
     ///
     /// A run is a `text:span` or another element of the paragraph's text, held by where it lies in the paragraph's characters. The writer joins neighbouring `text:span`s that the drawing's
-    /// rows give one formatting into one, so the file's paragraph has fewer runs over the same characters with the same formatting, and that is no change: counting the runs said that three
-    /// runs of one style were another formatting than one run of the same words. **So the runs are told in two kinds:**
+    /// rows give one formatting into one, so the file's paragraph has fewer runs over the same characters with the same formatting, and that is no
+    /// change (by count, three runs of one style differ from one run of the same words). **So the runs are told in two kinds:**
     ///
     /// * **A run that is an element** (a hyperlink, a field the model has no cell for, a span that holds an attribute besides its style name, any other element round characters) is kept as
     ///   it stands: each of the drawing's is looked for in the file's at the same characters, in order, with the held values of its style. A hyperlink the file lacks is counted as
@@ -1145,17 +1016,8 @@ impl<'d> Compare<'d> {
     fn runs_differ(&mut self, wanted: &[diacraft_doc::OdfRun], found: &[diacraft_doc::OdfRun]) -> Result<RunsSaid, Stop> {
         let mut said = RunsSaid { why: None, links: 0 };
         self.step(wanted.len().saturating_add(found.len()))?;
-        // The elements: the drawing's and the file's, each in the order the runs begin, walked together.
-        let place = |r: &diacraft_doc::OdfRun| (r.from, std::cmp::Reverse(r.to));
-        let is_link = |r: &diacraft_doc::OdfRun| r.element.as_ref().is_some_and(|e| e.name.rsplit(':').next() == Some("a"));
-        let lost = |said: &mut RunsSaid, r: &diacraft_doc::OdfRun| {
-                    lost(&mut said, run);
-                        lost(&mut said, run);
-        // The plain runs that hold values: what each character holds, told stretch by stretch, with the runs that cover the stretch kept as the walk goes (a sweep: each run is taken in once
-        // and let go once, and a stretch costs the runs that cover it).
-            return Ok(said);
-        let (mut wanted_over, mut found_over): (Vec<&diacraft_doc::OdfRun>, Vec<&diacraft_doc::OdfRun>) = (Vec::new(), Vec::new());
-            let held_in = |over: &[&diacraft_doc::OdfRun]| over.iter().fold(0usize, |sum, r| sum.saturating_add(r.style.held.len()));
+        self.elements_differ(wanted, found, &mut said);
+        self.held_values_differ(wanted, found, &mut said)?;
         Ok(said)
     }
 
@@ -1190,8 +1052,7 @@ impl<'d> Compare<'d> {
 
     /// Two shapes that stand for one: everything the drawing's holds. → the classes that differ, as bits.
     fn shape(&mut self, before: &Shape, after: &Shape, at: &(ShapeRef, ShapeRef)) -> Result<u32, Stop> {
-        self.glued_here = (self.glued.contains(&(before.id, true)), self.glued.contains(&(before.id, false)));
-        self.unlabelled_here = before.text.is_none() && after.text.is_none() && before.sheet.cell("BeginX").is_some();
+        self.glued_here = [true, false].map(|begin| self.glued.get(&(before.id, begin)).copied());
         self.begin_shape(before, at);
         self.group_here = self.splice.is_some() && before.kind == ShapeType::Group;
         self.named_rows = self.splice.is_some().then(|| text_rows(before.text.as_deref()));
@@ -1200,8 +1061,8 @@ impl<'d> Compare<'d> {
             let (wanted, found) = (&before.kind, &after.kind);
             flags |= self.flag(Class::Shapes, || format!("a shape of the kind {wanted:?} is of the kind {found:?} in the file"));
         }
-        // (A file that is spliced into numbers its shapes by their place: the number is no content there.)
-        if before.name_u.is_some() && before.name_u != after.name_u || before.name.is_some() && before.name != after.name {
+        self.count_shape_number(before, after);
+        if self.name_lost(before, after, at.0.owner) {
             flags |= self.flag(Class::ShapeAttributes, || "the shape's name".to_owned());
         }
         if before.master.is_some() && before.master != after.master || before.master_shape.is_some() && before.master_shape != after.master_shape {
@@ -1218,9 +1079,12 @@ impl<'d> Compare<'d> {
         let counted = (self.tally.count(Class::Geometry), self.tally.count(Class::TextFormatting));
         let sheet_flags = self.sheet(&sheets, &before.sheet, &after.sheet)?;
         flags |= sheet_flags;
-        // Whether the cells of the frame and the outline, and those of the text block, came back: what the model writer's markup spells of them is then not asked for again.
-        // What the shape kept beside its cells: attributes, elements, and each format's data.
-        // A shape that shows a bevel or a turn it does not hold has its extrusion written from what it shows.
+        let (content_flags, outline_back, text_block_back) = self.shape_text_foreign(before, (after, &at.1), sheet_flags, counted)?;
+        flags |= content_flags;
+        flags |= self.given_by_other_sheets(before, after, at)?;
+        flags |= self.rows_of_characters(&sheets, (&before.sheet, &after.sheet), before.text.as_deref(), after.text.as_deref())?;
+        self.shape_kept_attrs(before, after);
+        flags |= self.shape_held_markup(before, after, at, outline_back, text_block_back);
         self.named_rows = None;
         let flags = flags & !self.muted;
         self.muted = 0;
@@ -1344,6 +1208,7 @@ impl<'d> Compare<'d> {
             for shape in &paired.added {
                 self.whole(shape, false)?;
             }
+            self.drawn_order(&paired.pairs)?;
             for pair in paired.pairs {
                 self.step(1)?;
                 if pair.before.del {
@@ -1358,6 +1223,7 @@ impl<'d> Compare<'d> {
                 path_a.push(u32::try_from(pair.at.1).unwrap_or(u32::MAX));
                 let at = (ShapeRef { owner: job.owners.0, path: path_b.clone() }, ShapeRef { owner: job.owners.1, path: path_a.clone() });
                 self.paired_ids.insert(pair.before.id, pair.after.id);
+                self.note_linked(job.owners.0, pair.before.id, pair.after.id);
                 let owner = job.owners.0;
                 let (id, name) = (pair.before.id, pair.before.name_u.as_deref());
                 self.here(|| format!("{owner:?}, shape {id} {:?}: ", name.map(cut)));
@@ -1404,8 +1270,9 @@ impl<'d> Compare<'d> {
             if held.odf.master_page.is_some() && held.odf.master_page != master_page {
                 flags |= self.flag(Class::Masters, || "the page's master page".to_owned());
             }
-            let layout = found.and_then(|f| f.odf.layout.clone());
-            if held.odf.layout.is_some() && held.odf.layout != layout {
+            // A writer names its page layouts anew: a layout is the page's by the cells it gives and by what it holds that no cell reads, not by its name.
+            let have = found.map(|f| f.odf.layout_props.clone()).unwrap_or_default();
+            if held.odf.layout.is_some() && (found.is_none_or(|f| f.odf.layout.is_none()) || !self.attrs_kept(&held.odf.layout_props, &have)) {
                 flags |= self.flag(Class::Masters, || "the page's layout".to_owned());
             }
             let empty = diacraft_doc::Kept::default();
@@ -1419,54 +1286,11 @@ impl<'d> Compare<'d> {
         self.tally.flagged(flags);
         // The shapes, which pair the drawing's with the file's.
         self.paired_ids.clear();
-        self.glued_ends(&before.connects)?;
+        self.glued_ends_of_page(before)?;
         self.shapes(&before.shapes, &after.shapes, (Owner::Page(before.id), Owner::Page(after.id)))?;
         self.on_rewritten_page = false;
         self.here(|| format!("page {page}: "));
-        self.connections(before, after)
-    }
-
-    /// The glued ends of the shapes of a page or a master, from its connections: a step for each.
-    fn glued_ends(&mut self, connects: &diacraft_doc::Connects) -> Result<(), Stop> {
-        self.step(connects.len())?;
-        self.glued.clear();
-        for c in connects.iter() {
-            match c.from_cell.as_deref() {
-                Some(cell) if cell.starts_with("Begin") => {
-                    self.glued.insert((c.from_sheet, true));
-                }
-                Some(cell) if cell.starts_with("End") => {
-                    self.glued.insert((c.from_sheet, false));
-                }
-                _ => {}
-            }
-        }
-        Ok(())
-    }
-
-    /// The connections of a page: each of the drawing's is in the file's, **between the shapes paired with its own** (a file that numbers the shapes anew holds the same
-    /// connections under other numbers, which [`Class::ShapeNumbers`] tells once for each shape; a connection is lost when it joins other shapes or other cells, or is not there).
-    fn connections(&mut self, before: &Page, after: &Page) -> Result<(), Stop> {
-        self.step(before.connects.len().saturating_add(after.connects.len()))?;
-        let key = |c: &diacraft_doc::Connect| (c.from_sheet, c.to_sheet, c.from_cell.clone(), c.to_cell.clone());
-        let mut have: HashMap<ConnectKey, usize> = HashMap::new();
-        for connect in after.connects.iter() {
-            *have.entry(key(connect)).or_insert(0) += 1;
-        }
-        for wanted in before.connects.iter() {
-            let paired = |id: u32| self.paired_ids.get(&id).copied().unwrap_or(id);
-            let mapped = (paired(wanted.from_sheet), paired(wanted.to_sheet), wanted.from_cell.clone(), wanted.to_cell.clone());
-            match have.get_mut(&mapped) {
-                Some(left) if *left > 0 => *left -= 1,
-                _ => {
-                    let (from, to, cell) = (wanted.from_sheet, wanted.to_sheet, wanted.from_cell.clone());
-                    self.count(Class::Connections, 1, || {
-                        format!("the end {:?} of the shape {from} glued to the shape {to}", cell.as_deref().map(cut))
-                    });
-                }
-            }
-        }
-        Ok(())
+        self.connections(&before.connects, &after.connects)
     }
 
     /// The pages: each of the drawing's against the file's at its place, and the pages that are missing or added.
@@ -1533,8 +1357,11 @@ impl<'d> Compare<'d> {
                 self.count(Class::KeptData, 1, || "what the master kept beside its cells".to_owned());
             }
             self.tally.flagged(flags);
+            self.paired_ids.clear();
             self.glued_ends(&wanted.connects)?;
             self.shapes(&wanted.shapes, &found.shapes, (Owner::Master(wanted.id), Owner::Master(found.id)))?;
+            self.here(|| format!("master {master}: "));
+            self.connections(&wanted.connects, &found.connects)?;
         }
         Ok(())
     }
@@ -1564,7 +1391,7 @@ impl<'d> Compare<'d> {
                 continue;
             };
             let mut flags = 0;
-            if wanted.name != found.name || wanted.name_u != found.name_u {
+            if !cells::same_names(wanted, found) {
                 flags |= self.flag(Class::StyleSheets, || "the style sheet's name".to_owned());
             }
             let sheets = (SheetRef::Style(wanted.id), SheetRef::Style(found.id));
@@ -1613,6 +1440,7 @@ impl<'d> Compare<'d> {
         }
         // How many of a name the drawing's list has been through: the file's definition of that place is the one a faithful save wrote, and is compared first.
         let mut seen: HashMap<(DefFamily, &str), usize> = HashMap::new();
+        let mut gone: Vec<&Definition> = Vec::new();
         for wanted in &before.odf.definitions {
             let same = |found: &&Definition| found.element == wanted.element && found.bytes == wanted.bytes;
             let key = (wanted.family, &*wanted.name);
@@ -1643,31 +1471,15 @@ impl<'d> Compare<'d> {
             if renamed {
                 continue;
             }
-            // A line end or a dash of DiaCraft's name that no style names after the save is taken out of the file by the writer's own rule: nothing draws it (a splice).
-            if self.splice.is_some() && matches!(wanted.family, DefFamily::Marker | DefFamily::StrokeDash) && wanted.name.starts_with("DiaCraft_20_")
-            {
+            if self.may_be_upkeep(wanted) {
+                gone.push(wanted);
                 continue;
             }
-            let class = match wanted.family {
-                DefFamily::Marker => Class::LineEnds,
-                DefFamily::Gradient => Class::Gradients,
-                DefFamily::FillImage => Class::Pictures,
-                DefFamily::Opacity | DefFamily::Hatch | DefFamily::StrokeDash => Class::StyleContent,
-            };
-            let (family, name) = (wanted.family, &wanted.name);
-            self.count(class, 1, || format!("the definition {family:?} {:?} is not in the file as it was", cut(name)));
+            self.lost_definition(wanted);
         }
-        // The other style families (paragraph, text, drawing page, list styles): the writer names an automatic one anew, and a common one keeps its name.
-        let kept_have = after.map_or(&[][..], |a| a.odf.styles.as_slice());
-        self.step(before.odf.styles.len().saturating_mul(kept_have.len()).saturating_mul(ELEMENT_STEPS))?;
-        for wanted in before.odf.styles.iter().filter(|s| !s.family.starts_with("auto:")) {
-            if !kept_have.iter().any(|found| found.family == wanted.family && found.name == wanted.name && found.element == wanted.element) {
-                let (family, name) = (&wanted.family, &wanted.name);
-                self.count(Class::StyleContent, 1, || {
-                    format!("the style {:?} of the family {:?} is not in the file as it was", cut(name), cut(family))
-                });
-            }
-        }
+        self.lost_upkept(&gone)?;
+        // The other style families, held whole beside the style sheets.
+        self.held_styles(&before.odf.styles, after.map_or(&[][..], |a| a.odf.styles.as_slice()))?;
         // The layer set: each layer, with its attributes.
         let layers = after.map_or(&[][..], |a| a.odf.layers.as_slice());
         self.step(before.odf.layers.len().saturating_mul(layers.len()).saturating_mul(ELEMENT_STEPS))?;
@@ -1696,9 +1508,9 @@ impl<'d> Compare<'d> {
         self.here(String::new);
         self.step(before.parts.len().saturating_add(after.parts.len()))?;
         let class_of_part = |part: &diacraft_doc::Part| {
-            if crate::across::hold::is_macro_part(part) {
+            if diacraft_doc::is_macro_part(part) {
                 Class::Macros
-            } else if crate::across::hold::is_object_part(part) {
+            } else if diacraft_doc::is_object_part(part) {
                 Class::Objects
             } else if part.role == PartRole::Font {
                 Class::Fonts
@@ -1812,7 +1624,7 @@ impl<'d> Compare<'d> {
         // The custom properties by name and value, in a set: no scan of the file's for each of the drawing's.
         self.step(wanted.custom.len().saturating_add(found.custom.len()))?;
         let have_custom: std::collections::HashSet<(&str, &str)> = found.custom.iter().map(|p| (&*p.name, &*p.value)).collect();
-        for prop in &wanted.custom {
+        for prop in wanted.custom.iter().filter(|p| !is_program_property(&p.name)) {
             if !have_custom.contains(&(&*prop.name, &*prop.value)) {
                 let name = &prop.name;
                 self.count(Class::Properties, 1, || format!("the custom property {:?}", cut(name)));
@@ -1823,17 +1635,17 @@ impl<'d> Compare<'d> {
         self.here(|| "the document's sheet: ".to_owned());
         let flags = self.sheet(&sheets, &before.sheet, &after.sheet)?;
         self.tally.flagged(flags);
-        if !self.nodes_kept(&before.passthrough, &after.passthrough) {
+        if !self.document_elements_kept() {
             self.count(Class::KeptData, 1, || "the elements of the document no field reads".to_owned());
         }
-        Ok(())
+        self.document_sets()
     }
 
     /// **Which of the faces `wanted` (names in lower case) a cell of `doc` names**: a cell of [`FACE_CELLS`] of a style sheet, or of a shape of a page or a master (members of
     /// groups too, by a stack and not by recursion), by the face's name in any case or by a number (a face's `ID`, else its place in the table, as a cell is compared: [`cells::FaceTable::face_of`]). The
     /// theme marker, an empty value and `0` name no face, and a deleted row names none. A step for each shape, each sheet's sections and each row of a section that names faces, charged before
-    /// it is read; **a cell that names a face by a number finds it in a table of the faces by `ID`**, made once and paid for a step a face (the security scan's finding on this task: a walk of the
-    /// table for each cell was rows times faces, unpaid). The style sheets are read first, then the shapes, and **the reading stops once every face looked for is named**.
+    /// it is read; **a cell that names a face by a number finds it in a table of the faces by `ID`**, made once and paid for a step a face (a walk of the
+    /// table for each cell is rows times faces, unpaid). The style sheets are read first, then the shapes, and **the reading stops once every face looked for is named**.
     fn faces_named(&mut self, doc: &'d Document, wanted: std::collections::HashSet<String>) -> Result<std::collections::HashSet<String>, Stop> {
         let mut found = Named { doc, wanted, named: std::collections::HashSet::new(), table: None };
         for style in doc.styles.iter() {
@@ -1895,6 +1707,9 @@ impl<'d> Compare<'d> {
     }
 }
 
+/// **The steps a comparison of `before` and `after` may take**: [`MAX_STEPS`], or [`STEPS_PER_ITEM`] for each item the two drawings hold, whichever is more. A fixed
+/// figure would refuse the largest drawings of the sample files as "too big to compare in one step" when their walk is a walk of every cell, no dearer for each than a small drawing's; the walk of
+/// a drawing is held to what a walk of a drawing of its size costs, and a dearer one (a scan of every item against every other, which a hostile file makes) still stops, in words.
 /// The items are counted in one pass over each drawing, a step each and no table: what the save that wrote the file walked already.
 pub(crate) fn budget(before: &Document, after: &Document) -> u64 {
     MAX_STEPS.max(items_of(before).saturating_add(items_of(after)).saturating_mul(STEPS_PER_ITEM))
@@ -1920,8 +1735,11 @@ fn items_of(doc: &Document) -> u64 {
             t.parts.len().saturating_add(text_bytes(t) >> 6).saturating_add(held_in_text(t).map(node_cost).fold(0, usize::saturating_add))
         });
         let kept = shape.ext.get().map_or(0, |e| e.odf.held.len().saturating_add(e.odf.kept.kept.len()).saturating_add(e.odf.kept.raw.len()));
-        1usize.saturating_add(sheet_items(&shape.sheet)).saturating_add(text).saturating_add(kept).saturating_add(shape.passthrough.len())
+        given::LOOK_ITEMS.saturating_add(sheet_items(&shape.sheet)).saturating_add(text).saturating_add(kept).saturating_add(shape.passthrough.len())
     };
+    for set in doc.data_sets.iter() {
+        add(set.rows().len().saturating_mul(set.columns().len().saturating_add(1)));
+    }
     let mut lists: Vec<&ShapeList> = Vec::new();
     for page in doc.pages.iter() {
         add(sheet_items(&page.sheet).saturating_add(page.connects.len()));
@@ -2040,7 +1858,7 @@ fn is_style_name(name: &str) -> bool {
     matches!(name, "draw:style-name" | "draw:text-style-name" | "xml:id" | "draw:id")
 }
 
-/// Whether two texts are one number to nine figures, which a file that stores a length in a unit of its own reads back as (a formula holds the number it was worked out to, noise and all).
+/// Whether two texts are numbers at most 0.0004 apart (about a hundredth of a millimetre), which a file that stores a length in a unit of its own reads back as (a formula holds the number it was worked out to, noise and all).
 fn near(wanted: &str, found: &str) -> bool {
     let (Some(a), Some(b)) = (diacraft_doc::Value::from_text(wanted).number(), diacraft_doc::Value::from_text(found).number()) else { return false };
     (a - b).abs() <= 4e-4
@@ -2097,7 +1915,7 @@ fn same_angle(wanted: &str, found: &str) -> bool {
 }
 
 /// Whether the formula of the drawing's cell `before` is a colour and nothing more, and `held`, what the file gives the cell, is that colour: `RGB(r,g,b)` of three fixed numbers on `FillForegnd` or
-/// `LineColor` directly under a sheet (the owner's ruling of 2026-12-07, which takes it out). The rule for the formula is the one by which the save into an `.odg` writes such a cell as a
+/// `LineColor` directly under a sheet. The rule for the formula is the one by which the save into an `.odg` writes such a cell as a
 /// constant ([`constant_colour`]), so the check passes over what that save drops and nothing else: a formula that reads a cell or the theme, or that calculates, is not one.
 fn is_the_colour_held(place: &Place<'_>, before: &Cell, held: Option<&str>) -> bool {
     place.section.is_none()
@@ -2108,48 +1926,6 @@ fn is_the_colour_held(place: &Place<'_>, before: &Cell, held: Option<&str>) -> b
 /// A value, a name or a formula as the trace holds it: cut, and with the characters that could hide something shown as escapes.
 fn cut(text: &str) -> String {
     crate::shown(text, TRACE_VALUE)
-}
-
-/// The plain text of a shape's text, paragraph by paragraph: the characters and the shown text of its fields, split at every line break (a carriage return is a paragraph break), the
-/// empty paragraphs at the end left off.
-fn paragraphs(text: &Text) -> Vec<String> {
-    let mut list: Vec<String> = vec![String::new()];
-    // A carriage return and a line feed after it are one break.
-    let mut after_return = false;
-    for part in &text.parts {
-        let chars: &str = match part {
-            TextPart::Chars(chars) => chars,
-            TextPart::Fld { text, .. } => text,
-            TextPart::Cp(_) | TextPart::Pp(_) | TextPart::Tp(_) | TextPart::Raw(_) | TextPart::OdfRaw(_) | TextPart::NativeRaw(_) => continue,
-        };
-        // The text is copied once, in slices between the breaks (the breaks are ASCII, so a slice ends where a character does).
-        let mut start = 0;
-        for (at, byte) in chars.bytes().enumerate() {
-            if byte != b'\r' && byte != b'\n' {
-                continue;
-            }
-            if let (Some(last), Some(slice)) = (list.last_mut(), chars.get(start..at)) {
-                last.push_str(slice);
-            }
-            // (A slice that is empty after a return that a line feed follows is no break of its own.)
-            let continues_return = byte == b'\n' && after_return && start == at;
-            if !continues_return {
-                list.push(String::new());
-            }
-            after_return = byte == b'\r';
-            start = at.saturating_add(1);
-        }
-        if let (Some(last), Some(slice)) = (list.last_mut(), chars.get(start..)) {
-            if !slice.is_empty() {
-                after_return = false;
-            }
-            last.push_str(slice);
-        }
-    }
-    while list.last().is_some_and(String::is_empty) {
-        list.pop();
-    }
-    list
 }
 
 /// The bytes of characters a text holds.
@@ -2176,7 +1952,7 @@ fn same_link(before: Option<u32>, after: Option<u32>) -> bool {
 
 /// The items of two lists paired by key, **the n-th item of `before` that has a key with the n-th item of `after` that has it**, as the shapes of one `ID` are paired
 /// ([`Compare::pair`]): a list that holds a key twice (two `Paragraph` rows of `IX` 0, two `Paragraph` sections, a deleted `Geometry` row and the row with no `IX` that the rows before
-/// it number the same) is paired as it was written, where the first item of a key was the pair of every item of it. An item `keyed` gives no key for (a deleted one) takes no part.
+/// it number the same) is paired in the order it was written. An item `keyed` gives no key for (a deleted one) takes no part.
 ///
 /// Gives, for each item of `before`, the place of its pair in `after`, and for each item of `after` whether it was paired. One table of the keys of `after` and, for each of its places, the
 /// next place of the same key: a step for each item of the two lists, which the caller charges.
@@ -2214,6 +1990,7 @@ pub(crate) fn pair_keyed<'a, T, K: Eq + std::hash::Hash>(
         .collect();
     (pairs, taken)
 }
+
 /// What a comparison of a node of kept markup walks at the most: a step for each node and each attribute, and one for each 64 bytes it holds (an element's name and its attributes' names and values,
 /// a text, a comment, an instruction's target and data), counted down its tree with a stack of its own (the tree is the reader's, within its depth and its items).
 pub(crate) fn node_cost(node: &diacraft_doc::RawNode) -> usize {
@@ -2227,7 +2004,7 @@ pub(crate) fn node_cost(node: &diacraft_doc::RawNode) -> usize {
                 cost = cost.saturating_add(e.attrs.len()).saturating_add(bytes >> 6);
                 stack.extend(e.children.iter());
             }
-            // Every node that holds bytes is charged by them: a text, a comment, an instruction's target and data (the security scan's second finding).
+            // Every node that holds bytes is charged by them: a text, a comment, an instruction's target and data.
             diacraft_doc::RawNode::Text(t) | diacraft_doc::RawNode::Comment(t) => cost = cost.saturating_add(t.len() >> 6),
             diacraft_doc::RawNode::Pi { target, data } => cost = cost.saturating_add(target.len().saturating_add(data.len()) >> 6),
         }
@@ -2342,3 +2119,7 @@ fn shape_formulas(shape: &Shape) -> (u64, usize) {
     }
     (u64::try_from(formulas).unwrap_or(u64::MAX), cells)
 }
+
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/io/check/compare/probes.rs"]
+mod probes;

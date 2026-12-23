@@ -1,20 +1,14 @@
-//! The markers of BPMN Shapes: the small figures an event, a task, a gateway or a data object shows inside its outline, drawn in code as strokes and fills.
+//! The markers of BPMN Shapes: the small figures an event, a task, a gateway or a data object shows inside its outline,
+//! each a handful of points in the unit square made here; nothing is traced or copied from a standard's figure or another
+//! application's.
 //!
-//! **Original figures** (what each marker is, in words: an envelope, a clock face, a page with lines, a triangle, a pentagon, a plus, a zigzag bolt, an upward
-//! arrowhead, an X, two rewind triangles, an arrow, a disc, a gear pair, a head and shoulders, a hand, a small table, a curled arrow, three bars, a tilde). Every figure is a handful of
-//! points in the **unit square** made here, and nothing is traced or copied from a standard's figure or another application's.
-//!
-//! **Two forms of a figure.** A [`Glyph`] has a *hollow* form, which is outlines only (a catching event's marker, a task's type marker), and a *dark* form for the markers that are filled
-//! (a throwing or ending event's, a send task's envelope): the filled shapes of the figure, each its own `Geometry` section, and the strokes that stay strokes. A shape has one fill, so a
-//! figure that is both light and dark is two members of the master, one of each form, and which shows is the `NoShow` formula of each of its sections. The dark members fill with
-//! their own line colour (`LineColor`), so the marker is as dark as the outline under any theme (the design's 4.7) and takes the line colour a person puts on the figure, which a format
-//! writes in the members.
-//!
-//! **Where a figure goes** ([`Place`]). In a member of its own the figure fills the member's box and a point is a share of `Width` and `Height`. In a shape that draws its own markers (the
-//! expanded sub-process) it is a square of fixed size at a place, and a point is that place and a length in inches.
+//! A [`Glyph`] has a hollow form, outlines only, and a dark form for the filled markers: its filled shapes, each a `Geometry` section, and the
+//! strokes that stay strokes. A shape has one fill, so a figure that is both is two members, and the `NoShow` formula of each section says which
+//! shows. A dark member fills with its own `LineColor`, so the marker is as dark as the outline under any theme and takes a person's line colour.
+//! [`Place`] says where a figure goes: the box of a member of its own, in shares of `Width` and `Height`, or a square of fixed size at
+//! a place in a shape that draws its own markers (the expanded sub-process).
 
-use super::super::{Co, Flag, OwnedPath, Seg, fk, fw};
-
+use crate::stencil::{Co, Flag, OwnedPath, Seg, fk, fw};
 
 // ---- the figures --------------------------------------------------------------------------------------------------------------------
 
@@ -23,12 +17,14 @@ const ENVELOPE_FLAP: [(f64, f64); 3] = [(0.0, 0.88), (0.5, 0.5), (1.0, 0.88)];
 /// The dark envelope is two shapes with a band of paper between them where the flap's line is: a shape has one line colour, so the flap cannot be drawn light over the dark.
 const ENVELOPE_BODY: [(f64, f64); 5] = [(0.0, 0.12), (1.0, 0.12), (1.0, 0.72), (0.5, 0.34), (0.0, 0.72)];
 const ENVELOPE_LID: [(f64, f64); 3] = [(0.0, 0.88), (1.0, 0.88), (0.5, 0.5)];
+
 /// A message: an envelope.
 pub(super) static ENVELOPE: Glyph =
     Glyph { hollow: &[Prim::Closed(&ENVELOPE_BOX), Prim::Open(&ENVELOPE_FLAP)], dark: &[Prim::Closed(&ENVELOPE_BODY), Prim::Closed(&ENVELOPE_LID)] };
 
 const TICKS: [[(f64, f64); 2]; 4] = [[(0.5, 1.0), (0.5, 0.88)], [(1.0, 0.5), (0.88, 0.5)], [(0.5, 0.0), (0.5, 0.12)], [(0.0, 0.5), (0.12, 0.5)]];
 const HANDS: [(f64, f64); 3] = [(0.5, 0.82), (0.5, 0.5), (0.72, 0.36)];
+
 /// A timer: a clock face with its hands and four ticks.
 pub(super) static CLOCK: Glyph = Glyph {
     hollow: &[
@@ -43,8 +39,10 @@ pub(super) static CLOCK: Glyph = Glyph {
 };
 
 const PAGE: [(f64, f64); 4] = [(0.15, 0.0), (0.85, 0.0), (0.85, 1.0), (0.15, 1.0)];
+
 const PAGE_LINES: [[(f64, f64); 2]; 4] =
     [[(0.28, 0.8), (0.72, 0.8)], [(0.28, 0.6), (0.72, 0.6)], [(0.28, 0.4), (0.72, 0.4)], [(0.28, 0.2), (0.72, 0.2)]];
+
 /// A condition and a script: a page with lines.
 pub(super) static LINED_PAGE: Glyph = Glyph {
     hollow: &[Prim::Closed(&PAGE), Prim::Open(&PAGE_LINES[0]), Prim::Open(&PAGE_LINES[1]), Prim::Open(&PAGE_LINES[2]), Prim::Open(&PAGE_LINES[3])],
@@ -73,6 +71,7 @@ const CROSS: [(f64, f64); 12] = [
     (0.0, 0.35),
     (0.35, 0.35),
 ];
+
 /// Parallel multiple: an outlined plus.
 pub(super) static OUTLINED_PLUS: Glyph = Glyph { hollow: &[Prim::Closed(&CROSS)], dark: &[Prim::Closed(&CROSS)] };
 
@@ -86,11 +85,13 @@ pub(super) static ESCALATION: Glyph = Glyph { hollow: &[Prim::Closed(&HEAD)], da
 
 const X_SHAPE: [(f64, f64); 12] =
     [(0.1, 0.0), (0.5, 0.4), (0.9, 0.0), (1.0, 0.1), (0.6, 0.5), (1.0, 0.9), (0.9, 1.0), (0.5, 0.6), (0.1, 1.0), (0.0, 0.9), (0.4, 0.5), (0.0, 0.1)];
+
 /// A cancel: a thick X.
 pub(super) static CANCEL: Glyph = Glyph { hollow: &[Prim::Closed(&X_SHAPE)], dark: &[Prim::Closed(&X_SHAPE)] };
 
 const REWIND_LEFT: [(f64, f64); 3] = [(0.5, 0.1), (0.5, 0.9), (0.02, 0.5)];
 const REWIND_RIGHT: [(f64, f64); 3] = [(0.98, 0.1), (0.98, 0.9), (0.5, 0.5)];
+
 /// A compensation: two triangles that point left.
 pub(super) static REWIND: Glyph =
     Glyph { hollow: &[Prim::Closed(&REWIND_LEFT), Prim::Closed(&REWIND_RIGHT)], dark: &[Prim::Closed(&REWIND_LEFT), Prim::Closed(&REWIND_RIGHT)] };
@@ -130,6 +131,7 @@ const GEAR_A: [(f64, f64); 24] = [
     (0.691, 0.439),
     (0.728, 0.528),
 ];
+
 const GEAR_B: [(f64, f64); 18] = [
     (0.930, 0.240),
     (0.978, 0.311),
@@ -150,6 +152,7 @@ const GEAR_B: [(f64, f64); 18] = [
     (0.940, 0.104),
     (0.978, 0.169),
 ];
+
 /// A service task: a pair of gears, each with its hole.
 pub(super) static GEARS: Glyph =
     Glyph { hollow: &[Prim::Closed(&GEAR_A), Prim::Circle(0.38, 0.62, 0.1), Prim::Closed(&GEAR_B), Prim::Circle(0.78, 0.24, 0.06)], dark: &[] };
@@ -179,18 +182,21 @@ const HAND: [(f64, f64); 19] = [
     (0.22, 0.5),
     (0.18, 0.28),
 ];
+
 /// A manual task: a hand of four fingers and a thumb.
 pub(super) static HAND_GLYPH: Glyph = Glyph { hollow: &[Prim::Closed(&HAND)], dark: &[] };
 
 const TABLE: [(f64, f64); 4] = [(0.0, 0.05), (1.0, 0.05), (1.0, 0.95), (0.0, 0.95)];
 const TABLE_ROWS: [[(f64, f64); 2]; 2] = [[(0.0, 0.7), (1.0, 0.7)], [(0.0, 0.4), (1.0, 0.4)]];
 const TABLE_COLUMN: [(f64, f64); 2] = [(0.33, 0.05), (0.33, 0.95)];
+
 /// A business rule task: a small table with its header row.
 pub(super) static GRID: Glyph =
     Glyph { hollow: &[Prim::Closed(&TABLE), Prim::Open(&TABLE_ROWS[0]), Prim::Open(&TABLE_ROWS[1]), Prim::Open(&TABLE_COLUMN)], dark: &[] };
 
 const SMALL_ENVELOPE: [(f64, f64); 4] = [(0.22, 0.33), (0.78, 0.33), (0.78, 0.67), (0.22, 0.67)];
 const SMALL_FLAP: [(f64, f64); 3] = [(0.22, 0.67), (0.5, 0.5), (0.78, 0.67)];
+
 /// An instantiating receive task: an envelope in a thin circle, as a message start event looks.
 pub(super) static CIRCLED_ENVELOPE: Glyph =
     Glyph { hollow: &[Prim::Circle(0.5, 0.5, 0.5), Prim::Closed(&SMALL_ENVELOPE), Prim::Open(&SMALL_FLAP)], dark: &[] };
@@ -214,16 +220,19 @@ const LOOP_ARC: [(f64, f64); 15] = [
     (0.776, 0.269),
     (0.838, 0.377),
 ];
+
 const LOOP_HEAD: [(f64, f64); 3] = [(0.895, 0.164), (0.838, 0.377), (0.658, 0.251)];
 /// A loop: an arrow that curls back on itself.
 pub(super) static LOOP: Glyph = Glyph { hollow: &[Prim::Open(&LOOP_ARC), Prim::Open(&LOOP_HEAD)], dark: &[] };
 
 const UPRIGHT_BARS: [[(f64, f64); 2]; 3] = [[(0.2, 0.1), (0.2, 0.9)], [(0.5, 0.1), (0.5, 0.9)], [(0.8, 0.1), (0.8, 0.9)]];
+
 /// A parallel multi-instance activity, and a data collection: three vertical bars.
 pub(super) static BARS_UPRIGHT: Glyph =
     Glyph { hollow: &[Prim::Open(&UPRIGHT_BARS[0]), Prim::Open(&UPRIGHT_BARS[1]), Prim::Open(&UPRIGHT_BARS[2])], dark: &[] };
 
 const LYING_BARS: [[(f64, f64); 2]; 3] = [[(0.1, 0.2), (0.9, 0.2)], [(0.1, 0.5), (0.9, 0.5)], [(0.1, 0.8), (0.9, 0.8)]];
+
 /// A sequential multi-instance activity: the same bars turned a quarter.
 pub(super) static BARS_LYING: Glyph =
     Glyph { hollow: &[Prim::Open(&LYING_BARS[0]), Prim::Open(&LYING_BARS[1]), Prim::Open(&LYING_BARS[2])], dark: &[] };
@@ -258,9 +267,11 @@ pub(super) static ASTERISK: Glyph =
 pub(super) static RING: Glyph = Glyph { hollow: &[Prim::Circle(0.5, 0.5, 0.4)], dark: &[] };
 
 const SMALL_PENTAGON: [(f64, f64); 5] = [(0.5, 0.76), (0.27, 0.59), (0.36, 0.32), (0.64, 0.32), (0.73, 0.59)];
+
 /// An event-based gateway: a pentagon in two rings, as a catching multiple intermediate event looks.
 pub(super) static DOUBLE_RING_PENTAGON: Glyph =
     Glyph { hollow: &[Prim::Circle(0.5, 0.5, 0.5), Prim::Circle(0.5, 0.5, 0.41), Prim::Closed(&SMALL_PENTAGON)], dark: &[] };
+
 /// An event-based gateway that starts a process: a pentagon in one ring, as a multiple start event looks.
 pub(super) static RING_PENTAGON: Glyph = Glyph { hollow: &[Prim::Circle(0.5, 0.5, 0.5), Prim::Closed(&SMALL_PENTAGON)], dark: &[] };
 
@@ -278,6 +289,7 @@ const SMALL_CROSS: [(f64, f64); 12] = [
     (0.25, 0.4),
     (0.4, 0.4),
 ];
+
 /// A parallel event-based gateway that starts a process: an outlined plus in one ring, as a parallel multiple start event looks.
 pub(super) static RING_PLUS: Glyph = Glyph { hollow: &[Prim::Circle(0.5, 0.5, 0.5), Prim::Closed(&SMALL_CROSS)], dark: &[] };
 
@@ -308,6 +320,8 @@ pub(super) enum Place {
     Fixed { x: Co, y: Co, size: f64 },
 }
 
+type Xy = (Co, Co);
+
 impl Place {
     /// The coordinate of the unit square's `u` along x.
     fn x(self, u: f64) -> Co {
@@ -320,7 +334,7 @@ impl Place {
     /// The coordinate of the unit square's `v` along y.
     fn y(self, v: f64) -> Co {
         match self {
-            Place::Share => super::super::fh(v),
+            Place::Share => crate::stencil::fh(v),
             Place::Fixed { y, size, .. } => y.plus(fk(v * size)),
         }
     }
@@ -336,13 +350,11 @@ impl Place {
     /// A length of `v` of the square's height, as a semi-axis along y.
     fn ry(self, v: f64) -> Co {
         match self {
-            Place::Share => super::super::fh(v),
+            Place::Share => crate::stencil::fh(v),
             Place::Fixed { size, .. } => fk(v * size),
         }
     }
 }
-
-type Xy = (Co, Co);
 
 /// The segments of a polygon, back to its first point.
 fn polygon(points: &[(f64, f64)], at: Place) -> Vec<Seg> {
@@ -412,6 +424,7 @@ pub(super) fn sections(glyph: &Glyph, dark: bool, at: Place, hidden: Flag) -> Ve
 pub(super) fn member(list: &[(&Glyph, Flag)], dark: bool, at: Place) -> Vec<OwnedPath> {
     list.iter().flat_map(|(glyph, hide)| sections(glyph, dark, at, *hide)).collect()
 }
+
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../../../../unit-tests/crates/engine/src/stencil/families/drawn/bpmn/markers/tests.rs"]
+mod tests;

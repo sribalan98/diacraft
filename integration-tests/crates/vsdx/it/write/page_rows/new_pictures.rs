@@ -1,7 +1,7 @@
-//! **A picture new to a page part the file has is written by the save into the file** (`write/page_rows.rs`, `Plan::dress_new_pictures`), as a new page's picture is: a
-//! row of the page part's relationships to a part that holds the picture (one of the file's that holds its bytes, else one made from the model's), and its `ForeignData` names the row.
+//! **A picture new to a page part the file has is written by the save into the file** (`write/foreign/page_rows.rs`, `Plan::dress_new_pictures`), as a new page's picture is: a
+//! row of the page part's relationships to a part that holds the picture (one of the file's that holds its bytes, else one made from the model's), and its `ForeignData` names the row. A change
 //! refused it ("a picture new to a page the file already has"), so a picture inserted into a drawing saved as a VSDX type could not be saved; **and a page part with no `Shapes` element (a blank
-//! page) made its first shapes without asking, so a picture inserted on it was saved as a `ForeignData` with no `Rel`, lost with no word** (`write/par.rs`).
+//! page) made its first shapes without asking, so a picture inserted on it was saved as a `ForeignData` with no `Rel`, lost with no word** (`write/trees/par.rs`).
 //!
 //! **The next save is no edit**: the drawing holds the picture by its bytes and names no relationship, the file names the row the save made, and the two show one picture (`patch::shows_the_same`).
 //!
@@ -13,11 +13,11 @@ use diacraft_doc::{Document, Media, Shape};
 use diacraft_testkit::package::{OD, PageSpec, Pkg, VsdxBuilder, cell, shape};
 use diacraft_vsdx::{OriginalBytes, WriteOptions, Written, write_with};
 
-use crate::model_writer::{NOW, new_picture_shape, picture};
 use crate::read_ok;
+use crate::write::model::model_writer::{NOW, new_picture_shape, picture};
+
 /// A `Foreign` shape's `ID`, the relationship it names and the bytes of the picture it shows.
 type Shown = (u32, Option<String>, Option<Vec<u8>>);
-
 
 /// The bytes of a PNG as the reader tells one: its signature, and `n` after it.
 fn png(n: u32) -> Vec<u8> {
@@ -144,7 +144,7 @@ fn an_object_new_to_a_page_part_is_still_refused_in_words() {
     assert!(refused.to_string().contains("a picture new to a page the file already has"), "{refused}");
 }
 
-/// **Many new pictures on one page take their ids in one walk of the page part's ids** (the security scan: an id asked for each picture walked the part's ids each time, the square
+/// **Many new pictures on one page take their ids in one walk of the page part's ids** (an id asked for each picture walked the part's ids each time, the square
 /// of their number). 1,500 pictures of their own bytes beside 60 rows the part has: the ids scanned are the rows there and a few walks of small parts, and not 1,500 walks of hundreds. Each picture
 /// is in the file, through a row of its own.
 #[test]

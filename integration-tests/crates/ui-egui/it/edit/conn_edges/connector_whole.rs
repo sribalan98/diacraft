@@ -4,15 +4,18 @@
 
 use serde_json::json;
 
-use crate::editing::{drag_with, shape_ids};
+use crate::edit::text::editing::{drag_with, shape_ids};
 use crate::support::{Rest, TempDir, Window, run_command};
 
 /// A drawing of boxes with no `Connection` section, 2 by 1 inches, their lower left corners at (2, 6), (7, 6) and (7, 2).
 fn plain_boxes_window(dir: &TempDir) -> Window {
-    let shapes =
-        [crate::fixture::boxed(1, 2.0, 6.0, 2.0, 1.0), crate::fixture::boxed(2, 7.0, 6.0, 2.0, 1.0), crate::fixture::boxed(3, 7.0, 2.0, 2.0, 1.0)]
+    let shapes = [
+        crate::files::fixture::boxed(1, 2.0, 6.0, 2.0, 1.0),
+        crate::files::fixture::boxed(2, 7.0, 6.0, 2.0, 1.0),
+        crate::files::fixture::boxed(3, 7.0, 2.0, 2.0, 1.0),
+    ]
     .concat();
-    let path = crate::fixture::write(dir.path(), "plain-boxes.vsdx", &crate::fixture::page_with(&shapes));
+    let path = crate::files::fixture::write(dir.path(), "plain-boxes.vsdx", &crate::files::fixture::page_with(&shapes));
     let mut session = diacraft_engine::Session::new();
     session.execute("file.open", &json!({"path": path.to_str().unwrap()})).unwrap();
     let mut w = crate::support::fast_window(

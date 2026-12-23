@@ -17,8 +17,6 @@ use crate::graphpage::parted::APART;
 use crate::graphpage::{LABEL_SPACE, Meter, NoMemory};
 use crate::stencil::{ellipse_row, flagged_section, length, length_formula, plain, row, share};
 
-type P = (f64, f64);
-
 /// What the model holds for a node beside its text and its values, its name counted once more.
 const NODE_BYTES: usize = 40_960;
 
@@ -40,6 +38,8 @@ pub(super) struct Nodes {
     /// Where the connection points of each node past its four are on the page, in the order of their rows.
     points: Vec<Vec<P>>,
 }
+
+type P = (f64, f64);
 
 /// A connection point of a shape: the `IX` of its row and where it is on the page.
 pub(super) type Joint = (u32, P);

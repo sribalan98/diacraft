@@ -7,10 +7,10 @@ use diacraft_engine::Session;
 use diacraft_testkit::theme::ThemeXml;
 use serde_json::{Value, json};
 
-use crate::connect_walkglue::{cell_tag, page_xml};
-use crate::edit::{doc, drop_shape};
-use crate::edit_foreign::Dir;
-use crate::format::local;
+use crate::draw::connect::connectors::connect_walkglue::{cell_tag, page_xml};
+use crate::draw::shapes::edit::{doc, drop_shape};
+use crate::draw::shapes::edit_foreign::Dir;
+use crate::formatting::shape_cells::format::local;
 use crate::{blank_session, check_session, run};
 
 const GLOW: &str = "<a:effectStyle><a:effectLst><a:glow rad=\"63500\"><a:srgbClr val=\"336699\"/></a:glow></a:effectLst></a:effectStyle>";

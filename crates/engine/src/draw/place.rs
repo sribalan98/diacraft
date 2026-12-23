@@ -1,60 +1,43 @@
-//! An absolute place for many shapes: the Size & Position window's X and Y.
+//! An absolute place for many shapes: the Size & Position window's X and Y (`docs/commands/shapes.md` "Placing shapes").
 //!
-//! (ours; X and Y are where the pin is on the page; the
-//! rules of [`shape.move`](super::move_shapes), MOVE-1D). [`place_shapes`] puts the pin of each shape named at `x` and/or `y` **on
-//! the page**: the place `shape.placement` shows and `shape.pin` chose. It is a move of each shape by the distance from where its pin is to the place, so
-//! it does what `shape.move` does for each shape, and the shapes need not share a distance:
-//!
-//! * a shape moves by its pin, and only the coordinate asked for is written (`x` alone writes `PinX` and leaves `PinY` and its formula alone, unless the
-//!   shape sits in a turned group, where one axis of the page is both of the group's); **a shape at the top of the page gets the number asked for in the
-//!   cell itself**, not the sum of its old pin and a distance, so a pin of 1.0 placed at 0.3 is 0.3 and not 0.30000000000000004;
-//! * a line or a connector moves the ends that are not glued (a glued end stays where its target holds it, MOVE-1D), by the same distance, so its pin
-//!   follows by its formula: **a line with one end glued moves its free end by the distance the pin was to go, so its pin goes half as far** (a line from
-//!   0 to 2 with its begin glued, placed at x = 10, runs from 0 to 11 and its pin is at 5.5); a connector with both ends glued has nothing of its own to move;
-//! * a member of a group has its pin in the group's frame: the place is a point of the page, carried down through the groups the shape is in, the
-//!   outermost first, so the pin the window shows is the place asked for;
-//! * **a member named with its group is placed too, and ends at the place as the group does**: the group goes first (document order), and the member's
-//!   distance is what is left once the group has taken it along (`Ancestry` carries the page shift of each group named down to the shapes in it), so every
-//!   pin named is at the place and no member is moved twice;
-//! * connectors glued to a shape that moved follow it and are routed again, one recalculation and one routing for the call (`settle`);
-//! * a shape whose pin is at the place already is skipped and not written, and a shape with nothing to move is skipped: the answer counts the
-//!   shapes that moved, and when none did the document is not touched;
-//! * **a shape that has no place to move from or to** is skipped and not written, and the answer counts it as `unplaced`; the other shapes are placed,
-//!   so one such shape does not refuse the call. That is a shape whose pin, carried through its groups, is not a finite number (the numbers of its
-//!   groups overflow: a cell holds only finite numbers, but a sum of them need not be), and one that a write would put past the reach of the page
-//!   (`MAX_COORD`, a million drawing units: a line with an end that far out, or a member of a group that far away);
-//! * a shape named twice is placed once; one that is not on the page is refused, and nothing changes.
-//! * **a shape whose `LockMoveX` or `LockMoveY` is on is not moved on that axis** (`move_lock.rs`, owner ruling, 2026-11-30): the axis of its parent's frame,
-//!   which is the page's but in a turned group; the cell is not written, the other axis is placed, and the shape is listed in the answer's `locked` with words that say why;
-//!   when the locks hold everything asked for, nothing is written for it;
-//!
-//! **Cost.** The shapes are found with **one walk** of the page, whatever their number. The frame a shape's groups give it is composed from the poses of
-//! the groups above it, **each group's pose read once** for all the shapes in it (the shapes are in document order, so the groups above one are the
-//! groups above the last, less those it left, plus those it entered), not once for each shape and each group above it. The ends glued are found with
-//! one pass over the page's `Connect` rows. Only the shapes that a connector can follow, or that are routed connectors themselves, or hold such a
-//! shape, are handed to the routing, which looks each up from the top of the page; **which groups hold such a shape is found by one more walk of the
-//! page** that passes the answer up from the members to their groups ([`groups_holding`]; none when no connector is on the page or no group is named),
-//! and of a chain of touched groups only the outermost is handed on, since its subtree is theirs.
+//! [`place_shapes`] puts the pin of each shape named at `x` and/or `y` on the page: a move of each shape by its own distance, by the rules of
+//! [`shape.move`](super::move_shapes) (MOVE-1D), its move locks read (`move_lock.rs`). A member named with its group
+//! ends at the place as the group does: the group goes first, and `Ancestry` carries its page shift down. **Cost.** One walk of the page finds the
+//! shapes. The frame a shape's groups give it is composed from their poses, **each group's pose read once** for all the shapes in it (`ancestry.rs`).
+//! One pass over the `Connect` rows finds the glued ends, and one more walk ([`groups_holding`]) the groups that hold a shape a connector can follow,
+//! of which only the outermost of a chain is handed to the routing.
 
-use std::collections::{HashMap, HashSet};
+pub mod overlap;
+
+mod ancestry;
+
+pub(super) mod align_box;
+pub(super) mod arrange;
+pub(super) mod array;
+pub(super) mod distribute;
+pub(super) mod line_ends;
+pub(super) mod placement;
+pub(super) mod scale;
+pub(super) mod scan;
+pub(super) mod select;
+
+use std::collections::HashSet;
 
 use diacraft_doc::{Document, MAX_SHAPE_DEPTH, MAX_SHAPES_PER_PAGE, ShapeList, ShapeRef, SheetRef};
+
+use crate::draw::place::ancestry::Ancestry;
 
 use super::move_lock::{self, Held, MoveLock};
 use super::read::{Pose, Reader};
 use super::route::P;
-use super::scan;
 use super::settle::settle;
-use super::{MAX_COORD, Problem, checked, write_length};
+use super::{MAX_COORD, Problem, checked};
 
 /// How far a pin may be from the place asked for and count as there (the arithmetic of a turned group is not exact).
 const SAME: f64 = 1.0e-9;
 
-// How many `Connect` rows were read to find the ends glued, for the test that holds a call to one pass over them.
-#[cfg(test)]
-thread_local! {
-    pub(crate) static CONNECT_ROWS_READ: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-}
+/// Nothing taken along.
+const NO_SHIFT: P = (0.0, 0.0);
 
 /// A move of the plane that keeps lengths: a turn or a reflection, then a shift. The frame of a shape's parent in the page's is one, being the poses
 /// of the groups above it composed.
@@ -93,15 +76,13 @@ struct Want<'a> {
 pub struct Placed {
     /// The shapes that moved.
     pub moved: usize,
-    /// The shapes that were left because their pin is not a finite number (the module documentation).
+    /// The shapes left with no place to move from or to: a pin that, carried through its groups, is not a finite number, or a write that
+    /// would put a cell past the page's reach ([`MAX_COORD`]).
     pub unplaced: usize,
     /// The shapes whose `LockMoveX` or `LockMoveY` held them on an axis the place asked for.
     pub locked: Vec<Held>,
 }
 
-/// Puts the pin of each shape named at `x` and/or `y` on the page, in the page's drawing units. → how many shapes moved: a shape that is
-/// there already, or has nothing of its own to move, is not counted and not written, and when none moves the document is not touched; and how many were
-/// left because their pin is not a number.
 impl Iso {
     const IDENTITY: Iso = Iso { a: 1.0, b: 0.0, c: 0.0, d: 1.0, t: (0.0, 0.0) };
 
@@ -138,23 +119,13 @@ impl Iso {
     }
 }
 
-/// Nothing taken along.
-const NO_SHIFT: P = (0.0, 0.0);
-
-/// The frames of the groups above shapes taken in document order, composed once for each group (the module documentation's cost), and how far the groups
-/// named have taken what is in them along the page.
-struct Ancestry {
-    fn new() -> Ancestry {
-    fn parent_frame(&mut self, reader: &Reader<'_>, at: &ShapeRef) -> (Iso, P) {
-    fn went(&mut self, at: &ShapeRef, shift: P) {
 /// Which ends of which lines a `Connect` row of the page glues: by the line's `ID`, 0 for the begin and 1 for the end, as `plan_ends` of `shape.move`
 /// tells them (the row names the end's x cell). And the `ID`s that any row names, as a line or as the shape it is glued to. One pass over the rows.
 fn glue_of(doc: &Document, page: u32) -> (HashSet<(u32, u8)>, HashSet<u32>) {
     let (mut ends, mut named) = (HashSet::new(), HashSet::new());
     let Some(p) = doc.page(page) else { return (ends, named) };
     for c in p.connects.iter() {
-        #[cfg(test)]
-        CONNECT_ROWS_READ.with(|n| n.set(n.get().saturating_add(1)));
+        crate::tally::draw::connect_row_read();
         named.insert(c.from_sheet);
         named.insert(c.to_sheet);
         match c.from_cell.as_deref() {
@@ -201,8 +172,7 @@ fn groups_holding(doc: &Document, page: u32, groups: &HashSet<u32>, connected: &
         };
         walk.at = walk.at.saturating_add(1);
         visited = visited.saturating_add(1);
-        #[cfg(test)]
-        scan::NODES_WALKED.with(|c| c.set(c.get() + 1));
+        crate::tally::draw::node_walked();
         if visited > MAX_SHAPES_PER_PAGE {
             break;
         }
@@ -272,6 +242,12 @@ fn plan_shape(reader: &Reader<'_>, id: u32, at: &ShapeRef, (frame, carried): (Is
     Plan::Goes { writes, one_d, shift: if one_d { NO_SHIFT } else { by_page }, held }
 }
 
+/// Puts the pin of each shape named at `x` and/or `y` on the page, in the page's drawing units. → how many shapes moved: a shape that
+/// is there already, or has nothing of its own to move, is not counted and not written, and when none moves the document is not touched; and how many
+/// were left because their pin is not a number.
+///
+/// A line with one end glued moves its free end by the distance its pin was to go, so its pin goes half as far: a line from 0 to 2 with its begin
+/// glued, placed at x = 10, runs from 0 to 11 and its pin is at 5.5.
 pub fn place_shapes(doc: &mut Document, page: u32, ids: &[u32], x: Option<f64>, y: Option<f64>) -> Result<Placed, Problem> {
     if x.is_none() && y.is_none() {
         return Err(Problem::bad("give `x`, `y` or both"));
@@ -341,47 +317,20 @@ pub fn place_shapes(doc: &mut Document, page: u32, ids: &[u32], x: Option<f64>, 
     if plan.is_empty() {
         return Ok(placed);
     }
-    for (sheet, name, value) in plan {
-        write_length(doc, &sheet, name, checked(name, value)?)?;
-    }
+    crate::draw::pen::oned::write_planned(doc, plan)?;
     settle(doc, &before, page, &touched, &[])?;
-    // The callouts tied to the shapes placed go the same way, in the same edit.
-    let follow = super::callouts::followers(doc, page, &shifts)?;
-    if !follow.is_empty() {
-        super::shapes::move_planned(doc, page, &follow, 0)?;
+    // The callouts tied to the shapes placed go the same way, in the same edit, and so do a container's members, as far as their own locks let them.
+    let follow = super::callouts::followers_held(doc, page, &shifts, &HashSet::new())?;
+    if !follow.shapes.is_empty() {
+        super::shapes::move_planned(doc, page, &follow.shapes, 0, &follow.locks)?;
     }
     Ok(placed)
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#[path = "../../../../unit-tests/crates/engine/src/draw/place/tests.rs"]
+mod tests;
 
-    use crate::draw::read::{FINDS, POSES_READ};
-    use crate::draw::scan::NODES_WALKED;
-        NODES_WALKED.with(|c| c.set(0));
-        FINDS.with(|c| c.set(0));
-        POSES_READ.with(|c| c.set(0));
-        CONNECT_ROWS_READ.with(|c| c.set(0));
-    }
-
-    fn count(counter: &'static std::thread::LocalKey<std::cell::Cell<usize>>) -> usize {
-        counter.with(std::cell::Cell::get)
-        for (x, y) in [(None, None), (Some(f64::NAN), None), (None, Some(f64::INFINITY)), (Some(f64::NEG_INFINITY), Some(1.0)), (Some(1.0e300), None)]
-        {
-        assert_eq!(count(&NODES_WALKED), n as usize, "one visit to each shape of the page");
-        assert_eq!(count(&FINDS), 0, "no search from the top of the page for a shape");
-        assert_eq!(count(&POSES_READ), ids.len(), "the pose of each shape named, once");
-        assert_eq!(count(&POSES_READ), ids.len() + depth as usize, "each leaf once and each group once");
-        assert_eq!(count(&FINDS), 0);
-        assert_eq!(count(&CONNECT_ROWS_READ), n, "one pass over the {n} rows");
-        assert!(count(&FINDS) <= 8, "searches from the top of the page: {}", count(&FINDS));
-            crate::draw::shapes::SUBTREE_NODES.with(|c| c.set(0));
-        };
-        let subtree_nodes = || count(&crate::draw::shapes::SUBTREE_NODES);
-        assert_eq!((count(&NODES_WALKED), subtree_nodes()), (total, 0));
-        // the leaf (the connector is not on the page, so that walk goes to the end). Before a change those were searches of `find_shape`,
-        // which this counter does not see, and the connector was searched for to the end of the page by each step of the settling that wanted it.
-        assert_eq!(
-            count(&NODES_WALKED),
-}
+#[cfg(kani)]
+#[path = "../../../../kani-tests/crates/engine/src/draw/place/kani_proofs.rs"]
+mod kani_proofs;

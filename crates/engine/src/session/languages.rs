@@ -51,6 +51,14 @@ impl Session {
         true
     }
 
+    /// Puts back the editing languages a failed command had changed, and the preferred language with them.
+    pub(super) fn put_back_editing(&mut self, editing: Editing) {
+        if self.editing.tags != editing.tags {
+            lang::set_preferred_language(editing.tags.first().cloned());
+        }
+        self.editing = editing;
+    }
+
     /// The editing languages as a command left them, once, when a command changed them: what the program that keeps the person's settings saves.
     pub fn take_editing_change(&mut self) -> Option<Vec<String>> {
         if !std::mem::take(&mut self.editing.changed) {
@@ -77,12 +85,11 @@ impl Session {
     /// What the open drawing holds of languages and kinds of text, read once for each revision of each drawing (`language/held.rs`); `None` with no drawing open.
     pub(crate) fn held_languages(&mut self) -> Option<Arc<Held>> {
         let state = self.state.as_ref()?;
-        let address = Arc::as_ptr(&state.doc) as usize;
-        if let Some(kept) = self.drawing_languages.get(address, self.revision) {
+        if let Some(kept) = self.drawing_languages.get(&state.doc, self.revision) {
             return Some(kept);
         }
         let held = Arc::new(Held::read(&state.doc));
-        self.drawing_languages.put(address, self.revision, Arc::clone(&held));
+        self.drawing_languages.put(&state.doc, self.revision, Arc::clone(&held));
         Some(held)
     }
 }

@@ -3,7 +3,7 @@ use super::*;
 #[test]
 fn a_count_of_rows_is_written_with_commas() {
     assert_eq!(
-        (thousands(0), thousands(999), thousands(1_000), thousands(123_456), thousands(1_234_567)),
+        (commas(0), commas(999), commas(1_000), commas(123_456), commas(1_234_567)),
         ("0".into(), "999".into(), "1,000".into(), "123,456".into(), "1,234,567".into())
     );
 }

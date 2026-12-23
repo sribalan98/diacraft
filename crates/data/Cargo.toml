@@ -6,12 +6,26 @@ license.workspace = true
 rust-version.workspace = true
 description = "Bounded tabular input for drawing wizards"
 publish = false
+autotests = false
 
 [lints]
 workspace = true
+
+[features]
+# The Shape Data type numbers and the writer's byte count, for the tests that read them. Never part of the app.
+test-support = []
 
 [dependencies]
 diacraft-opc.workspace = true
 # The date a workbook's serial number stands for and the ISO dates of a text file (`dates.rs`): all date conversion goes through jiff (AGENTS.md).
 jiff.workspace = true
 thiserror.workspace = true
+
+[dev-dependencies]
+# This crate's own tests use the test-support helpers, so they turn its `test-support` feature on, whichever package is tested.
+diacraft-data = { workspace = true, features = ["test-support"] }
+diacraft-testkit-base = { workspace = true }
+
+[[test]]
+name = "it"
+path = "../../integration-tests/crates/data/it/main.rs"

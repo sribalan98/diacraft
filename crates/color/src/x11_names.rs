@@ -25,4 +25,5 @@ pub fn lookup(name: &str) -> Option<[u8; 3]> {
 }
 
 #[cfg(test)]
+#[path = "../../../unit-tests/crates/color/src/x11_names/tests.rs"]
 mod tests;

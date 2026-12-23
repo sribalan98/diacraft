@@ -1,34 +1,26 @@
-//! The Shape Data window: a pane that lists the fields of the one shape selected, a label at the left and an editor
-//! for the field's type at the right.
+//! The Shape Data window: the fields of the one shape selected, a label at the
+//! left and an editor for the field's type at the right.
 //!
-//! **What it shows**: the title is **Shape Data - <the shape's name>**, and **Shape Data - ThePage** with no shape selected (the page's own shape data is not built, so the body says so). A
-//! selected guide point is named in the title, and is given no fields to define. The rows
-//! are the engine's `shapedata.list` (the fields in the order they are listed, the hidden ones left out), read again only when the drawing, the page or the shape is not the last answer's. A
-//! field's **Prompt** is the tip of its editor, with the label. **The editor follows the type**: a string, number, date, duration and currency field is a text box that shows the value through the
-//! field's format and sends what is typed when the person presses Enter or leaves the box (the same machinery as Size & Position's boxes, `fields.rs`), and so is a field of an unknown type (a `Type`
-//! cell that holds no number of the eight), whose value is a string's; a date never set (a plain 0) shows nothing; a boolean is a drop-down of TRUE and FALSE;
-//! a fixed list is a drop-down of its items; a variable list is a drop-down of its items and **New value...**, which turns the row into a text box for a value the list does not have yet.
-//! A date's box that has the keyboard also has a button `...` at its right, which opens a calendar to pick the day in (`date_picker.rs`).
-//! A value typed or picked is **one `shapedata.set`** (one undo step), and a refusal of the engine is said under the field and in the status bar.
-//!
-//! **The right-click menu of the pane** offers **Define Shape Data...**, which opens the dialog (`shape_data.rs`), and **Shape Data Sets...**, which opens the Shape Data Sets window
-//! (`shape_data_sets.rs`). A button at the end of the list does what Define Shape Data... does.
-//!
-//! Choices no specification settles (ours): with several shapes selected the pane lists nothing and says to select one (R6 says only that "the pane shows only the selected shape's data"); a
-//! long label breaks onto three lines in its column and then ends in an ellipsis, and the tip holds all of it; a shape with more than 512 fields, or text more than a call
-//! reads, is refused by the engine and the pane says so in the engine's words.
+//! The rows are the engine's `shapedata.list` (hidden fields left out), and a field's Prompt is its editor's tip. A string, number, date,
+//! duration, currency or unknown-type field is a text box that shows the value through its format and sends on Enter or on leaving (`fields.rs`);
+//! a date never set shows nothing, and a date's focused box has a `...` button that opens a calendar (`date_picker.rs`). A boolean or a fixed
+//! list is a drop-down, and a variable list adds New value..., which turns the row into a text box. A value is one `shapedata.set` (one undo
+//! step), and a refusal is said under the field and in the status bar. The page's own shape data is not built, and a selected guide point gets
+//! no fields. Ours: with several shapes selected the pane lists nothing and says to select one; a long label follows.
+
+mod away;
 
 use std::sync::Arc;
 
-use egui::{RichText, Sense, Ui, vec2};
+use egui::{Id, RichText, Sense, Ui, vec2};
 use serde_json::{Value, json};
 
-use super::fields::{BoxLook, Field, Target, label_column_lines};
+use super::fields::{BoxLook, BoxRow, Field, Target, field_id, label_column_lines};
 use crate::app::DiacraftApp;
-use crate::date_picker::DateValue;
-use crate::edit::keyboard_menu::opened_again;
+use crate::dialogs::date_picker::DateValue;
+use crate::edit::keyboard::keyboard_menu::opened_again;
 use crate::help::ScreenTips as _;
-use crate::theme::{self, Tokens, size};
+use crate::window::theme::{self, Tokens, size};
 use crate::work;
 
 /// The most characters of a label laid out: more than its three lines hold. A file's label may be far longer.
@@ -61,12 +53,24 @@ pub(crate) struct Listing {
 
 /// What the pane keeps: the last answer and for which drawing, revision, page and shape, the variable list row that is being typed in, and the date picker.
 #[derive(Default)]
-pub struct DataCache {
+pub(crate) struct DataCache {
     key: Option<(u64, u64, u32, u32)>,
     read: Option<Arc<Listing>>,
     /// A variable list row turned into a text box for a new value: its page, shape and row.
     typing: Option<(u32, u32, String)>,
-    pub(crate) picker: crate::date_picker::PickerState,
+    pub(crate) picker: crate::dialogs::date_picker::PickerState,
+    /// What the fields of `read` took when they were last laid out: those out of view are left as room.
+    rows: away::Rows,
+}
+
+/// A drop-down of a shape data field: its shape, field, label, name, tip and whether it works.
+struct Combo<'a> {
+    shape: (u32, u32),
+    field: &'a FieldView,
+    label: &'a str,
+    name: &'a str,
+    tip: &'a str,
+    can_set: bool,
 }
 
 /// What the selection comes to for the pane.
@@ -110,6 +114,7 @@ impl DiacraftApp {
             };
             self.ui.panes.data.read = Some(Arc::new(read));
             self.ui.panes.data.key = Some(key);
+            self.ui.panes.data.rows = away::Rows::default();
         }
         self.ui.panes.data.read.clone().unwrap_or_default()
     }
@@ -178,8 +183,17 @@ impl DiacraftApp {
             );
         }
         let can_set = shape && self.command_enabled("shapedata.set").is_ok();
-        for field in &listing.fields {
-            self.data_row(ui, t, page, id, field, can_set);
+        for (at, field) in listing.fields.iter().enumerate() {
+            let held = matches!(&self.ui.panes.data.typing, Some((p, i, r)) if (*p, *i) == (page, id) && *r == field.row)
+                || self.date_value_armed(page, id, &field.row);
+            if !held && let Some(height) = self.ui.panes.data.rows.away(ui, at) {
+                ui.add_space(height);
+                continue;
+            }
+            work::count(|w| w.data_rows_laid += 1);
+            let start = ui.cursor().top();
+            let editor = self.data_row(ui, t, page, id, field, can_set);
+            self.ui.panes.data.rows.laid(at, ui.cursor().top() - start, editor);
         }
         self.data_menu_area(ui, shape);
     }
@@ -189,10 +203,10 @@ impl DiacraftApp {
         ui.add_space(6.0);
         let enabled = one_shape && self.command_enabled("window.defineShapeData").is_ok();
         let button = ui.add_enabled(enabled, egui::Button::new(RichText::new("Define Shape Data...").font(theme::font(size::LABEL))));
-        crate::widgets::name_button(&button, enabled, "Define Shape Data...");
+        crate::window::widgets::name_button(&button, enabled, "Define Shape Data...");
         self.note("pane.shape_data.define", button.rect, enabled);
         if button.clicked() {
-            let _ = self.execute("window.defineShapeData", &json!({}));
+            self.execute_or_say("window.defineShapeData", &json!({}));
         }
         let rest = ui.available_height().clamp(24.0, 400.0);
         let area = ui.allocate_response(vec2(ui.available_width(), rest), Sense::click());
@@ -202,17 +216,17 @@ impl DiacraftApp {
             ui.set_width(190.0);
             let t = Tokens::get(ui.ctx());
             if self.pane_menu_row(ui, &t, "pane.shape_data.menu.define", "Define Shape Data...", enabled) {
-                let _ = self.execute("window.defineShapeData", &json!({}));
+                self.execute_or_say("window.defineShapeData", &json!({}));
             }
             let sets = self.command_enabled("window.pane").is_ok();
             if self.pane_menu_row(ui, &t, "pane.shape_data.menu.sets", "Shape Data Sets...", sets) {
-                let _ = self.execute("window.pane", &json!({"pane": "shape_data_sets", "shown": true}));
+                self.execute_or_say("window.pane", &json!({"pane": "shape_data_sets", "shown": true}));
             }
         });
     }
 
-    /// One field: its label and the editor for its type.
-    fn data_row(&mut self, ui: &mut Ui, t: &Tokens, page: u32, id: u32, field: &FieldView, can_set: bool) {
+    /// One field: its label and the editor for its type. → what takes the keyboard in it.
+    fn data_row(&mut self, ui: &mut Ui, t: &Tokens, page: u32, id: u32, field: &FieldView, can_set: bool) -> Id {
         let whole = shown_label(field);
         let label = cut(whole, LABEL_CHARS);
         let name = format!("pane.data.{}", field.row);
@@ -220,8 +234,7 @@ impl DiacraftApp {
         let typing_here = matches!(&self.ui.panes.data.typing, Some((p, i, r)) if (*p, *i) == (page, id) && *r == field.row);
         let combo_kind = matches!(field.kind.as_str(), "boolean" | "fixed_list" | "variable_list");
         if combo_kind && !typing_here {
-            self.data_combo(ui, t, (page, id), field, &label, &name, &tip, can_set);
-            return;
+            return self.data_combo(ui, t, Combo { shape: (page, id), field, label: &label, name: &name, tip: &tip, can_set });
         }
         let ids = [id];
         let target = Some(Target { page, ids: &ids });
@@ -236,29 +249,28 @@ impl DiacraftApp {
         let look = BoxLook { label_lines: true, ..BoxLook::LINE };
         if field.kind != "date" {
             self.pane_box(ui, t, text_box, Some(&tip), look);
-            return;
+            return field_id(&name);
         }
         // A date's box has the button of the date picker at its right while its value has the keyboard (`date_picker.rs`).
-        self.pane_box_then(ui, t, text_box, Some(&tip), look, crate::date_picker::BUTTON_ROOM, |app, ui, value_box| {
+        self.pane_box_then(
+            ui,
+            t,
+            BoxRow { field: text_box, tip: Some(&tip), look, room: crate::dialogs::date_picker::BUTTON_ROOM },
+            |app, ui, value_box| {
                 let date = DateValue { page, id, row: &field.row, name: &name, value: &field.value, unit: field.unit.as_deref() };
                 app.date_picker_button(ui, t, date, value_box, can_set);
-        });
+            },
+        );
+        field_id(&name)
     }
 
-    /// A boolean, a fixed list or a variable list: a drop-down of the choices.
-    #[allow(clippy::too_many_arguments)]
-    fn data_combo(&mut self, ui: &mut Ui, t: &Tokens, shape: (u32, u32), field: &FieldView, label: &str, name: &str, tip: &str, can_set: bool) {
+    /// A boolean, a fixed list or a variable list: a drop-down of the choices. → the drop-down's button.
+    fn data_combo(&mut self, ui: &mut Ui, t: &Tokens, combo: Combo<'_>) -> Id {
+        let Combo { shape, field, label, name, tip, can_set } = combo;
         let (page, id) = shape;
-        // The choices: the text to show and the value to send.
-        let mut choices: Vec<(String, String)> = match field.kind.as_str() {
-            "boolean" => vec![("TRUE".to_owned(), "true".to_owned()), ("FALSE".to_owned(), "false".to_owned())],
-            _ => field.items.iter().map(|i| (i.clone(), i.clone())).collect(),
-        };
-        if field.kind != "boolean" {
-            choices.push(("(blank)".to_owned(), String::new()));
-        }
         let mut chosen: Option<String> = None;
         let mut new_value = false;
+        let mut editor = Id::NULL;
         ui.horizontal(|ui| {
             label_column_lines(ui, t, label, can_set);
             let width = (ui.available_width() - 6.0).clamp(60.0, 170.0);
@@ -268,12 +280,13 @@ impl DiacraftApp {
                 .width(width);
             let out = ui.add_enabled_ui(can_set, |ui| {
                 combo.show_ui(ui, |ui| {
-                    for (at, (text, value)) in choices.iter().enumerate() {
-                        let on = *value == field.shown || *text == field.shown;
+                    work::count(|w| w.choice_lists_made += 1);
+                    for (at, (text, value)) in choices_of(field).enumerate() {
+                        let on = value == field.shown || text == field.shown;
                         let resp = ui.selectable_label(on, text);
                         self.note(format!("{name}.item.{at}"), resp.rect, true);
                         if resp.clicked() {
-                            chosen = Some(value.clone());
+                            chosen = Some(value.to_owned());
                         }
                     }
                     if field.kind == "variable_list" {
@@ -285,6 +298,7 @@ impl DiacraftApp {
                     }
                 })
             });
+            editor = out.inner.response.id;
             let response = out.inner.response.screen_tip(tip);
             response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, can_set, shown_label(field)));
             self.note(name.to_owned(), response.rect, can_set);
@@ -292,7 +306,7 @@ impl DiacraftApp {
         if let Some(value) = chosen {
             match self.execute("shapedata.set", &json!({"id": id, "page": page, "row": field.row, "value": value})) {
                 Ok(_) => self.field_accepted(),
-                Err(e) => self.field_refused(name, crate::shape_data::words(&e), page, &[id]),
+                Err(e) => self.field_refused(name, crate::dialogs::shape_data::words(&e), page, &[id]),
             }
         }
         if new_value {
@@ -302,6 +316,7 @@ impl DiacraftApp {
         if let Some(refusal) = self.pane_field_refusal(name).map(str::to_owned) {
             ui.add(egui::Label::new(RichText::new(refusal).font(theme::font(size::LABEL - 1.0)).color(t.notice_text)).wrap());
         }
+        editor
     }
 
     /// A value typed in a field of this pane, sent at the top of a frame (`fields.rs`): one `shapedata.set` for the shape the field showed.
@@ -311,7 +326,7 @@ impl DiacraftApp {
         let params = json!({"id": id, "page": typed.page, "row": row, "value": typed.text});
         match self.execute("shapedata.set", &params) {
             Ok(_) => self.field_accepted(),
-            Err(e) => self.field_refused(&typed.name, crate::shape_data::words(&e), typed.page, &typed.ids),
+            Err(e) => self.field_refused(&typed.name, crate::dialogs::shape_data::words(&e), typed.page, &typed.ids),
         }
         // A value that was typed ends the text box of a variable list, whether it was taken or not.
         if matches!(&self.ui.panes.data.typing, Some((p, i, r)) if (*p, *i) == (typed.page, id) && *r == row) {
@@ -323,6 +338,16 @@ impl DiacraftApp {
     pub(super) fn forget_shape_data_pane(&mut self) {
         self.ui.panes.data = DataCache::default();
     }
+}
+
+/// The choices of a drop-down, borrowed from the field: the text shown and the value sent. A boolean has two, and a list its items and (blank).
+fn choices_of(field: &FieldView) -> impl Iterator<Item = (&str, &str)> + '_ {
+    let boolean = field.kind == "boolean";
+    let both = boolean.then_some([("TRUE", "true"), ("FALSE", "false")]).into_iter().flatten();
+    let listed = (!boolean).then(|| field.items.iter().map(|item| (item.as_str(), item.as_str())).chain([("(blank)", "")]));
+    both.chain(listed.into_iter().flatten())
+}
+
 fn cut(text: &str, most: usize) -> String {
     if text.chars().count() <= most {
         return text.to_owned();
@@ -362,6 +387,4 @@ fn listing_of(answer: &Value) -> Listing {
         })
         .unwrap_or_default();
     Listing { name: text(answer, "name"), fields, error: None }
-}
-
 }

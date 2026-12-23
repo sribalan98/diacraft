@@ -1,91 +1,57 @@
-//! Connectors (the design's §1.6, §4 and §5.3): each connector a 1-D shape with its ends glued, its route, its line
-//! ends and its labels, made before the shapes of a page so that the rows they add to a shape's connection points are there when the shape is made.
+//! Connectors: each a 1-D shape with its ends glued, its route, its line ends and its labels.
 //!
-//! * **The frame** is the one the `.odg` reader writes and `connector.add` writes: `BeginX`, `BeginY`, `EndX` and `EndY` (the glue formula
-//!   `PAR(PNT(Sheet.<id>!Connections.X<n>,Sheet.<id>!Connections.Y<n>))` in both cells of a point-glued end, values otherwise), `PinX` and `PinY` the middle, `Width` the distance, `Angle`
-//!   the direction, `Height` 0, `LocPinX` and `LocPinY`, and the `User` row `DiaCraftRoute` that marks a route DiaCraft may route again; with `ObjType` 2 (routable, and no obstacle) and
-//!   `GlueType` 2 (dynamic glue allowed), as `connector.add` writes them. A
-//!   connector inside a group is measured in the group's frame.
-//! * **The route** ([`route`](super::route)) is a `Geometry` section of rows in the connector's own frame: `ConFixedCode` 3 when the waypoints are the person's (the engine then follows the
-//!   ends square and does not route it again), 0 and a provisional route when the engine is to route it at import ([`Report::to_route`](crate::report::Report::to_route)).
-//! * **The line ends** ([`arrows`](super::arrows)) and the line (weight, colour, pattern, the bends' `Rounding`) are cells of the connector.
-//! * **The labels** (§1.6): the connector's own label is its text, its block centred at the label's anchor on the route (`TxtPinX` and `TxtPinY` in the connector's frame); a
-//!   connector with none takes the first of its label cells as its text instead; **each other label is a text shape of its own, right after the connector, tied to it by formula**: `PinX` and
-//!   `PinY` are `PNTX(PAR(POINTALONGPATH(Sheet.<c>!Geometry1.Path,<t>,<d>)))` and `PNTY(...)` plus the offset, `t` the share along and `d` the distance to the left (a positive `d` is the left of
-//!   the way, as `POINTALONGPATH`'s own offset is), so that it moves when the connector is routed again. At most `Limits::max_tied_labels` a page are tied: the rest are placed at their
-//!   anchor as plain values and counted in `drawio_label_not_tied`. A label with no text and no wrapper is no shape, and the cells below a label are left out, counted. **A label cell with
-//!   a `labelBorderColor` is a box** (a connector's text has none, so it is never taken as the text): the shape is lined with it and filled with its `labelBackgroundColor`, and with
-//!   no size of its own it is as big as its text.
+//! They are made before the shapes of a page, so that the rows they add to a shape's connection points ([`points`](super::points)) are there when it is made.
+//! The frame is the one `connector.add` and the `.odg` reader write, in its group's frame inside a group. The ends are
+//! [`ends`](super::ends) and [`onto`], the route [`route`] and the line ends [`arrows`](super::arrows). A label other than the
+//! connector's own text is a shape tied to the route by formula, a figure or a text shape, so that it moves when the connector is routed again; past
+//! `Limits::max_tied_labels` a page, the rest hold plain values. The page's `Connect` rows and the connectors to route stay in the order of the connectors.
 //!
-//! * **An end on another connector** ([`onto`](super::onto)) is glued to a connection point added there, in rounds: the connectors that end on none are made first, and
-//!   then each round places the ends whose terminal connector is made and makes the connectors whose last end that was. The page's `Connect` rows and the connectors to route stay in the
-//!   order of the connectors.
-//!
-//! **Work.** Each connector is charged by its points, its ends and the cells it makes; a label by one binary search of the route (which is measured once for the connector); a shape's rows are
-//! looked up in a grid ([`points`](super::points)). Nothing walks the route again for each label, nor the rows again for each end.
+//! **Work.** Each connector is charged by its points, its ends and the cells it makes; a label by one binary search of the route, which is measured once for the
+//! connector; a shape's rows are looked up in a grid. Nothing walks the route again for each label, nor the rows again for each end.
 
+mod figure;
+mod label_box;
+mod label_ways;
+mod line;
+mod page;
+mod parts;
+mod space;
+mod tied;
+
+use label_box::box_cells;
+use label_ways::LabelWays;
+pub(in crate::model) use line::Line;
+pub(in crate::model) use page::Page;
+use parts::{Label, has_text};
+pub(in crate::model) use space::Space;
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
 use std::sync::Arc;
 
-use diacraft_doc::{CellAddr, Cells, Connect, Lookup, RawAttrs, RowKey, Section, Shape, ShapeList, ShapeType, Sheet};
+use diacraft_doc::{Cell as DocCell, CellAddr, Connect, Lookup, RawAttrs, RowKey, Section, Shape};
+use diacraft_doc::{ShapeList, ShapeType, Sheet, Value as DocValue, round9};
 use diacraft_sort::SharedSort as _;
 
 use super::arrows::{Mark, arrow_size};
 use super::ends::{Conn, Ctx, End, Glue, Resolved};
-use super::groups::{self, Frame};
-use super::kit::{self, length, plain, put, round9, text};
 use super::labels::Way;
 use super::onto::{self, Rounds, Target};
-use super::outlines::{self, Box2, Ctx as OutlineCtx, Family, Marks};
-use super::pages::Bounds;
-use super::points::{Added, Grid};
 use super::route::{self, Kind};
-use super::shapes::ROOT_LINKS;
-use super::text::{Block, TextIn};
-use super::walk::{Place, Walk};
-use super::{Builder, PageFacts, ShapeOut, cost, warn};
-use crate::cells::{Cell, CellId, Graph, Link, Role};
 use crate::error::DrawioError;
-use crate::geom::{Geometry, Pt, Rect, anchor_t, clamp_px};
+use crate::model::contents::text::{Block, TextIn};
+use crate::model::drawing::groups::Frame;
+use crate::model::figures::outlines::{self, Box2, Ctx as OutlineCtx, Family, Marks};
+use crate::model::passes::walk::{Place, Walk};
+use crate::model::{Builder, PageFacts, ShapeOut, contents::data::Props, passes::cost, warn};
+use crate::model::{contents, figures, passes, passes::shapes::ROOT_LINKS};
+use crate::read::cells::{Cell, CellId, Graph, Link, Role};
+use crate::read::geom::{Geometry, Pt, anchor_t, clamp_px};
 use crate::report::{Anchor, LabelTurn, OnConnector, Reading, ToRoute, Unit, page_case};
-use crate::style::{CellKind, Colour, Direction, Key, Paints, Parent, Spec, Style, Value as StyleValue};
+use crate::style::{CellKind, Direction, Key, Paints, Parent, Style};
 
 /// The `ToPart` of a connection point's row: 100 plus its `IX`.
 const TO_PART_BASE: u32 = 100;
 
-/// What the connectors of one page share while they are made.
-pub(super) struct Page {
-    /// The `Connect` rows of the page, in the order of the connectors, the begin before the end.
-    pub(super) connects: Vec<Connect>,
-    /// The grid of connection rows of each shape a fixed end names, by the shape's cell.
-    pub(super) grids: HashMap<usize, Grid>,
-    /// Whether each shape that has been asked is a group.
-    pub(super) groups: HashMap<usize, bool>,
-    /// How many labels are tied to a connector on this page.
-    tied: usize,
-    /// The walk's drawing bounds, extended as labels are placed on the resolved routes.
-    pub(super) bounds: Bounds,
-}
-
-impl Page {
-    pub(super) fn new(bounds: Bounds) -> Page {
-    fn label_box(&mut self, centre: Pt, width: f64, height: f64, rotation: f64) {
-    pub(super) fn take_added(&mut self, index: usize) -> Vec<Added> {
-pub(super) struct Space {
-    group: Option<Frame>,
-    origin: Pt,
-    height: f64,
-    pub(super) fn map(&self, p: Pt) -> (f64, f64) {
-pub(super) struct Line {
-    begin: (f64, f64),
-    end: (f64, f64),
-}
-
-impl Line {
-    pub(super) fn width(&self) -> f64 {
-    fn angle(&self) -> f64 {
-    pub(super) fn to_frame(self, p: (f64, f64)) -> (f64, f64) {
 /// What the page tells the connectors, together.
 struct Ex<'a, 'f> {
     cx: Ctx<'a>,
@@ -146,29 +112,24 @@ struct Made<'a> {
     vertex_span: Option<[Pt; 2]>,
 }
 
-/// The labels of a connector: the cell that is its text (its own label has none, so the first label cell with a text), and the others that are shapes.
-struct Parts {
-    text: Option<CellId>,
-    rest: Vec<CellId>,
-}
-
-/// The formula both cells of an end glued to row `ix` of the shape `id` hold (`connector.add`'s).
-fn glue_formula(id: u32, ix: u32) -> String {
 /// The shapes made so far, by the index of their cell.
 type Built = [Option<Arc<Shape>>];
 
 /// The shapes a cell hands to its parent besides itself: the members of a cell that is no shape, the labels after a connector.
 type Spliced = HashMap<usize, Vec<Arc<Shape>>>;
 
+/// The frame's size and rotations, whether tied, the anchor and mapped place a label shape's cells need.
+type CellsPlace = ((f64, f64), (f64, f64), bool, (f64, f64), Pt, (f64, f64));
+
 impl Anchor {
     /// The `User` rows that hold the inputs, in the order `t`, `d`, the offset across and up. The two text pins hold the result for the current route.
     pub const ROWS: [&str; 4] = ["DiaCraftLabelFraction", "DiaCraftLabelLeft", "DiaCraftLabelOffsetX", "DiaCraftLabelOffsetY"];
 
-    /// Writes the rows, the default place (half along, no distance, no offset) too: a connector with no rows is placed by at the middle of its middle leg at the next
+    /// Writes the rows, the default place (half along, no distance, no offset) too: the label of a connector with no rows is put at the middle of its middle leg at the next
     /// route, which is not where the file has its label on an uneven route.
     fn store(&self, sheet: &mut Sheet) {
         for (row, value) in Self::ROWS.into_iter().zip([self.t, self.d, self.offset.0, self.offset.1]) {
-            kit::user_row(sheet, row, &value.to_string());
+            passes::kit::user_row(sheet, row, &value.to_string());
         }
     }
 
@@ -188,13 +149,17 @@ impl Anchor {
         ((0.0..=1.0).contains(&t) && d.is_finite() && offset.0.is_finite() && offset.1.is_finite()).then_some(Self { t, d, offset })
     }
 }
-#[cfg(kani)]
-}
 
 impl Builder {
     /// Translate the cached page coordinates of an edge or its sibling label into the final tile grid.
     /// Its formulas, text-block cells and local route geometry still describe the same shape.
-    pub(super) fn shift_edge_shape(&mut self, reading: &mut Reading<'_>, shape: &mut Arc<Shape>, dx: f64, dy: f64) -> Result<(), DrawioError> {
+    pub(in crate::model) fn shift_edge_shape(
+        &mut self,
+        reading: &mut Reading<'_>,
+        shape: &mut Arc<Shape>,
+        dx: f64,
+        dy: f64,
+    ) -> Result<(), DrawioError> {
         reading.charge(Unit::ModelItems, 6)?;
         let cells = &mut Arc::make_mut(&mut Arc::make_mut(shape).sheet).cells;
         for (names, delta) in [(["PinX", "BeginX", "EndX"], dx), (["PinY", "BeginY", "EndY"], dy)] {
@@ -204,7 +169,7 @@ impl Builder {
             for name in names {
                 let Some(value) = cells.get_mut(name).and_then(|c| c.value.as_mut()) else { continue };
                 let Some(n) = value.number() else { continue };
-                let shifted = kit::value(n + delta);
+                let shifted = DocValue::number9(n + delta);
                 // The cell and its original cache are already in the tally. Allow for any growth of the replacement string.
                 self.tally.charge(cost::text_bytes(shifted.text().len()).saturating_sub(cost::text_bytes(value.text().len())))?;
                 *value = shifted;
@@ -215,7 +180,7 @@ impl Builder {
 
     /// Makes every connector of the page, and the shapes of its labels, into `built` (the connector at its own place) and `spliced` (the labels, after it): the second pass takes them to
     /// the members of their parents in drawing order. The connectors that end on no connector are made first, in drawing order; those that do follow in the rounds.
-    pub(super) fn make_edges(
+    pub(in crate::model) fn make_edges(
         &mut self,
         reading: &mut Reading<'_>,
         graph: &Graph,
@@ -316,7 +281,7 @@ impl Builder {
         let space = Space { group, origin: facts.layout.origin, height: facts.layout.height };
         let style = self.styles.resolve(Some(&cell.style), CellKind::Connector, reading)?;
         let paints = Self::paints_of(graph, cell, &style, &walk.paints);
-        let mids = self.waypoints(reading, cell, place.frame)?;
+        let mids = waypoints(reading, cell, place.frame, &style)?;
         let same = matches!((cell.source, cell.target), (Link::Cell(a), Link::Cell(b)) if a == b);
         let kind = route::kind_of(&style, same, mids.len());
         Ok(Some(Draft { pos, cell, cid, place, style, paints, mids, kind, space }))
@@ -341,9 +306,9 @@ impl Builder {
             let label = &self.label;
             reading.note_lazy(warn::END_UNRESOLVED, || page_case(label, &cell.id));
         }
-        let route = self.route_of(reading, &style, kind, &resolved, &mids)?;
+        let route = route_of(reading, &style, kind, &resolved, resolved.way(&mids))?;
         let vertex_span = if kind == Kind::RightAngle && !mids.is_empty() && !graph.children(cid).is_empty() {
-            vertex_span(reading, &ex.cx, &conn, &resolved, &route)?
+            vertex_span(reading, &ex.cx, &Conn { mids: resolved.way(&mids), ..conn }, &resolved, &route)?
         } else {
             None
         };
@@ -363,7 +328,7 @@ impl Builder {
             by_engine: route::is_routed_by_engine(kind, mids.len()) && resolved.ends.iter().all(|e| e.placed),
             on_connector,
             wanted: making.rounds.wanted(pos),
-            hidden: facts.hidden_sole_layer || (!cell.visible && !place.shown),
+            hidden: facts.hidden_sole_layer || place.hidden,
             vertex_span,
         };
         let (shape, labels) = self.assemble(reading, &ex, making.page, (cid, &made), &resolved, &route)?;
@@ -372,7 +337,7 @@ impl Builder {
         }
         if made.wanted {
             let [begin, end] = &resolved.ends;
-            let points: Vec<Pt> = std::iter::once(begin.at).chain(mids.iter().copied()).chain(std::iter::once(end.at)).collect();
+            let points: Vec<Pt> = std::iter::once(begin.at).chain(resolved.way(&mids).iter().copied()).chain(std::iter::once(end.at)).collect();
             let line = Line { begin: space.map(begin.at), end: space.map(end.at) };
             let target = Target::new(reading, place.id, &points, onto::Axes { space, line })?;
             making.rounds.add_target(pos, target);
@@ -384,29 +349,6 @@ impl Builder {
             making.spliced.insert(cid.index(), labels);
         }
         Ok(())
-    }
-
-    /// The waypoints of the connector on the page, in px: its geometry's points added to where the geometry's origin is, held within the cap of a coordinate.
-    fn waypoints(&mut self, reading: &mut Reading<'_>, cell: &Cell, frame: Pt) -> Result<Vec<Pt>, DrawioError> {
-        let Some(g) = cell.geometry.as_deref() else { return Ok(Vec::new()) };
-        reading.charge(Unit::ModelItems, u64::try_from(g.points.len()).unwrap_or(u64::MAX))?;
-        Ok(g.points.iter().map(|p| Pt { x: clamp_px(frame.x + p.x), y: clamp_px(frame.y + p.y) }).collect())
-    }
-
-    /// The route of the connector on the page: the begin, the waypoints and the end joined by its style.
-    fn route_of(&mut self, reading: &mut Reading<'_>, style: &Style, kind: Kind, resolved: &Resolved, mids: &[Pt]) -> Result<Vec<Pt>, DrawioError> {
-        let [begin, end] = &resolved.ends;
-        reading.charge(Unit::ModelItems, 4u64.saturating_mul(u64::try_from(mids.len().saturating_add(2)).unwrap_or(u64::MAX)))?;
-        let mut points = Vec::with_capacity(mids.len().saturating_add(2));
-        points.push(begin.at);
-        points.extend_from_slice(mids);
-        points.push(end.at);
-        let upright = style.text(Key::Elbow) == Some("vertical");
-        Ok(match kind {
-            Kind::Straight | Kind::Curved { right_angle: false } => points,
-            Kind::RightAngle | Kind::Curved { right_angle: true } => route::right_angle(&points, begin.axis, end.axis, upright),
-            Kind::Loop => route::loop_route(begin.at, end.at),
-        })
     }
 
     /// Puts the connector's cells together, charges them, and makes the shapes of its labels.
@@ -421,25 +363,29 @@ impl Builder {
     ) -> Result<(Arc<Shape>, Vec<Arc<Shape>>), DrawioError> {
         let line = Line { begin: ex.space.map(resolved.ends[0].at), end: ex.space.map(resolved.ends[1].at) };
         let ways = LabelWays { connector: Way::new(route), vertex: made.vertex_span.as_ref().map(|span| Way::new(span)) };
-        let parts = self.label_parts(reading, ex, cid, made.cell)?;
+        let parts = self.label_parts(reading, ex, (cid, made.cell), !made.hidden)?;
         let mut out = ShapeOut {
             id: made.place.id,
             sheet: Sheet { links: ROOT_LINKS, ..Sheet::default() },
             text: None,
             foreign: None,
-            props: super::data::Props::default(),
+            props: contents::data::Props::default(),
         };
         self.frame_cells(&mut out.sheet, resolved, &line)?;
         // Routable, and dynamic glue allowed: the two cells a connector DiaCraft makes holds (as `connector.add` writes them).
-        put(&mut out.sheet.cells, "ObjType", plain(2.0));
-        put(&mut out.sheet.cells, "GlueType", plain(2.0));
+        out.sheet.cells.put("ObjType", DocCell::number(2.0));
+        out.sheet.cells.put("GlueType", DocCell::number(2.0));
         if ex.facts.layered {
-            put(&mut out.sheet.cells, "LayerMember", text(&made.place.layer.to_string()));
+            out.sheet.cells.put("LayerMember", DocCell::text_constant(&made.place.layer.to_string()));
         }
         self.line_cells(reading, &mut out.sheet, made);
+        // A label cell that is the text is a box when it has a border, so it is never such a text: the border of a connector's own style is for its own label.
+        if parts.text.is_none() {
+            self.keep_label_border(&mut out.sheet, &made.paints);
+        }
         self.route_section(&mut out.sheet, made, route, ex.space, &line)?;
-        super::data::write(self, reading, &mut out, ex.facts, (made.cell, made.cid))?;
-        let anchor = self.connector_text(reading, ex, page, &mut out, (made, parts.text), (&ways, &line))?;
+        contents::data::write(self, reading, &mut out, ex.facts, (made.cell, made.cid))?;
+        let anchor = self.connector_text(reading, ex, page, &mut out, (made, parts.text.as_ref()), (&ways, &line))?;
         if let Some(anchor) = &anchor {
             anchor.store(&mut out.sheet);
         }
@@ -460,46 +406,14 @@ impl Builder {
         }
         let mut labels = Vec::new();
         for label in parts.rest {
-            let Some(l) = ex.cx.graph.cell(label) else { continue };
-            labels.push(self.label_shape(reading, ex, page, made, (label, l), &ways)?);
+            let Some(cell) = ex.cx.graph.cell(label.cid) else { continue };
+            labels.push(if label.figure {
+                self.figure_shape(reading, ex, page, made, (&label, cell), &ways)?
+            } else {
+                self.label_shape(reading, ex, page, made, (&label, cell), &ways)?
+            });
         }
         Ok((shape, labels))
-    }
-
-    /// The labels of the connector `cid`: which cell is its text, which are shapes; the cells below a label, and the children that are no label, are left out and counted.
-    fn label_parts(&mut self, reading: &mut Reading<'_>, ex: &Ex<'_, '_>, cid: CellId, cell: &Cell) -> Result<Parts, DrawioError> {
-        let graph = ex.cx.graph;
-        let children = graph.children(cid);
-        reading.charge(Unit::ModelItems, u64::try_from(children.len()).unwrap_or(u64::MAX))?;
-        let own = has_text(cell);
-        let mut parts = Parts { text: None, rest: Vec::new() };
-        for child in children {
-            let Some(c) = graph.cell(*child) else { continue };
-            if !is_label(c.role) {
-                self.drop_cells(reading, graph, *child, true)?;
-                continue;
-            }
-            self.drop_cells(reading, graph, *child, false)?;
-            if !own && parts.text.is_none() && has_text(c) && !has_border(c) {
-                parts.text = Some(*child);
-            } else if has_text(c) || c.user.is_some() {
-                parts.rest.push(*child);
-            }
-        }
-        Ok(parts)
-    }
-
-    /// Counts the cells below `id` (and `id` itself when `with_self`) as left out, `drawio_cell_dropped`: each is visited once.
-    fn drop_cells(&mut self, reading: &mut Reading<'_>, graph: &Graph, id: CellId, with_self: bool) -> Result<(), DrawioError> {
-        let mut stack: Vec<CellId> = if with_self { vec![id] } else { graph.children(id).to_vec() };
-        while let Some(top) = stack.pop() {
-            reading.charge(Unit::ModelCells, 1)?;
-            let label = &self.label;
-            let name = graph.cell(top).map_or("", |c| c.id.as_str());
-            reading.note_lazy(crate::cells::warn::CELL_DROPPED, || page_case(label, name));
-            stack.extend(graph.children(top).iter().copied());
-        }
-        Ok(())
     }
 
     /// The charge of a finished shape, and the shape.
@@ -529,37 +443,43 @@ impl Builder {
                     let f = glue_formula(id, ix);
                     (self.forms().length(&f, at.0)?, self.forms().length(&f, at.1)?)
                 }
-                Glue::Whole(_) | Glue::Free => (length(at.0), length(at.1)),
+                Glue::Whole(_) | Glue::Free => (DocCell::inches(at.0), DocCell::inches(at.1)),
             };
-            put(&mut sheet.cells, names.0, x);
-            put(&mut sheet.cells, names.1, y);
+            sheet.cells.put(names.0, x);
+            sheet.cells.put(names.1, y);
         }
         let (b, e) = (line.begin, line.end);
         let (mid, width) = (((b.0 + e.0) / 2.0, (b.1 + e.1) / 2.0), line.width());
         let mut f = self.forms();
-        put(&mut sheet.cells, "PinX", f.length("(BeginX+EndX)/2", mid.0)?);
-        put(&mut sheet.cells, "PinY", f.length("(BeginY+EndY)/2", mid.1)?);
-        put(&mut sheet.cells, "Width", f.length("SQRT((EndX-BeginX)^2+(EndY-BeginY)^2)", width)?);
-        put(&mut sheet.cells, "Height", length(0.0));
-        put(&mut sheet.cells, "LocPinX", f.length("Width*0.5", width / 2.0)?);
-        put(&mut sheet.cells, "LocPinY", f.length("Height*0.5", 0.0)?);
-        put(&mut sheet.cells, "Angle", f.formula("ATAN2(EndY-BeginY,EndX-BeginX)", line.angle(), Some("DEG"))?);
+        sheet.cells.put("PinX", f.length("(BeginX+EndX)/2", mid.0)?);
+        sheet.cells.put("PinY", f.length("(BeginY+EndY)/2", mid.1)?);
+        sheet.cells.put("Width", f.length("SQRT((EndX-BeginX)^2+(EndY-BeginY)^2)", width)?);
+        sheet.cells.put("Height", DocCell::inches(0.0));
+        sheet.cells.put("LocPinX", f.length("Width*0.5", width / 2.0)?);
+        sheet.cells.put("LocPinY", f.length("Height*0.5", 0.0)?);
+        sheet.cells.put("Angle", f.formula("ATAN2(EndY-BeginY,EndX-BeginX)", line.angle(), Some("DEG"))?);
         Ok(())
     }
 
     /// The line, its bends, the line ends, the route's style and its fixing, the protection and a hidden connector's text (M-PROTECT).
     fn line_cells(&mut self, reading: &mut Reading<'_>, sheet: &mut Sheet, made: &Made<'_>) {
         let style = &made.style;
-        super::fill::line(sheet, style, made.paints.stroke);
-        // **No Fill** (ours, the owner's ruling of 2026-11-26): a connector DiaCraft makes has `FillPattern` 0, so that a hollow line end takes the fill of the shape it belongs to and is
+        figures::fill::line(sheet, style, made.paints.stroke);
+        // **No Fill** (ours; no spec row sets it): a connector DiaCraft makes has `FillPattern` 0, so that a hollow line end takes the fill of the shape it belongs to and is
         // see-through until a fill colour is picked. A file gives a connector no fill, so every connector has it, whatever its style says (as `connector.add` writes it).
-        put(&mut sheet.cells, "FillPattern", plain(0.0));
+        sheet.cells.put("FillPattern", DocCell::number(0.0));
         if let Some(radius) = style.bend_radius() {
-            put(&mut sheet.cells, "Rounding", length(round9(radius / 100.0)));
+            sheet.cells.put("Rounding", DocCell::inches(round9(radius / 100.0)));
         }
-        self.arrow_cells(reading, sheet, made);
+        // A `link` is drawn with no arrowheads, whatever its style gives the ends (M-KEEP).
+        if style.text(Key::Shape) == Some("link") {
+            sheet.cells.put("EndArrow", DocCell::number(0.0));
+        } else {
+            self.arrow_cells(reading, sheet, made);
+        }
+        self.keep_connector_shape(sheet, style, made.paints.fill);
         if style.text(Key::JumpStyle).is_some() {
-            // Line jumps have no place yet (Q-M7): the connector is drawn with none, and the loss is counted.
+            // Line jumps have no place in the model (Q-M7): the connector is drawn with none, and the loss is counted.
             let label = &self.label;
             reading.note_lazy(warn::JUMP_DROPPED, || page_case(label, &made.cell.id));
         }
@@ -568,22 +488,22 @@ impl Builder {
             Kind::RightAngle | Kind::Loop => (1.0, 1.0),
             Kind::Curved { .. } => (1.0, 2.0),
         };
-        put(&mut sheet.cells, "ShapeRouteStyle", plain(route_style));
-        put(&mut sheet.cells, "ConLineRouteExt", plain(ext));
+        sheet.cells.put("ShapeRouteStyle", DocCell::number(route_style));
+        sheet.cells.put("ConLineRouteExt", DocCell::number(ext));
         if made.hand {
-            put(&mut sheet.cells, "ConFixedCode", plain(3.0));
+            sheet.cells.put("ConFixedCode", DocCell::number(3.0));
         } else if made.by_engine {
-            put(&mut sheet.cells, "ConFixedCode", plain(0.0));
+            sheet.cells.put("ConFixedCode", DocCell::number(0.0));
         }
-        super::protect::write(sheet, style);
+        figures::protect::write(sheet, style);
         if made.hidden {
-            put(&mut sheet.cells, "HideText", plain(1.0));
+            sheet.cells.put("HideText", DocCell::number(1.0));
         }
     }
 
     /// The marks at the ends: the end's always (a style that says `none` must override what a style sheet might give), the begin's when it has one; the size classes; a mark
     /// that the model draws as something near is counted.
-    fn arrow_cells(&mut self, reading: &mut Reading<'_>, sheet: &mut Sheet, made: &Made<'_>) {
+    fn arrow_cells(&self, reading: &mut Reading<'_>, sheet: &mut Sheet, made: &Made<'_>) {
         let style = &made.style;
         for (begin, mark_key, fill_key, code_cell, size_cell) in [
             (true, Key::StartArrow, Key::StartFill, "BeginArrow", "BeginArrowSize"),
@@ -597,10 +517,10 @@ impl Builder {
                 reading.note_lazy(warn::ARROW_APPROXIMATED, || page_case(label, &made.cell.id));
             }
             if code != 0 || !begin {
-                put(&mut sheet.cells, code_cell, plain(f64::from(code)));
+                sheet.cells.put(code_cell, DocCell::number(f64::from(code)));
             }
             if code != 0 {
-                put(&mut sheet.cells, size_cell, plain(f64::from(arrow_size(style.marker_size(begin), style.stroke_width()))));
+                sheet.cells.put(size_cell, DocCell::number(f64::from(arrow_size(style.marker_size(begin), style.stroke_width()))));
             }
         }
     }
@@ -609,14 +529,14 @@ impl Builder {
     fn route_section(&mut self, sheet: &mut Sheet, made: &Made<'_>, route: &[Pt], space: &Space, line: &Line) -> Result<(), DrawioError> {
         let local: Vec<(f64, f64)> = route.iter().map(|p| line.to_frame(space.map(*p))).collect();
         let mut section = Section::new("Geometry", Some(0));
-        put(&mut section.cells, "NoFill", plain(1.0));
+        section.cells.put("NoFill", DocCell::number(1.0));
         if made.hidden {
-            put(&mut section.cells, "NoShow", plain(1.0));
+            section.cells.put("NoShow", DocCell::number(1.0));
         }
         // A route set by hand keeps its end on the connector's end when the ends move; so does the route of a connector on a connector, whose end follows that one.
         section.rows = route::rows(&mut self.forms(), &local, matches!(made.kind, Kind::Curved { .. }), made.hand || made.on_connector)?.into();
         sheet.sections.push(Arc::new(section));
-        kit::user_row(sheet, "DiaCraftRoute", "1");
+        passes::kit::user_row(sheet, "DiaCraftRoute", "1");
         Ok(())
     }
 
@@ -628,25 +548,26 @@ impl Builder {
         ex: &Ex<'_, '_>,
         page: &mut Page,
         out: &mut ShapeOut,
-        (made, label): (&Made<'_>, Option<CellId>),
+        (made, label): (&Made<'_>, Option<&Label>),
         (ways, line): (&LabelWays<'_>, &Line),
     ) -> Result<Option<Anchor>, DrawioError> {
         let width = line.width();
-        let label_cell = label.and_then(|id| ex.cx.graph.cell(id));
+        let label_cell = label.and_then(|label| ex.cx.graph.cell(label.cid));
         if label_cell.is_none() && !has_text(made.cell) {
             let mut f = self.forms();
             let cells = &mut out.sheet.cells;
-            put(cells, "TxtPinX", f.length("Width*0.5", width / 2.0)?);
-            put(cells, "TxtPinY", f.length("Height*0.5", 0.0)?);
-            put(cells, "TxtLocPinX", f.length("TxtWidth*0.5", width / 2.0)?);
-            put(cells, "TxtLocPinY", f.length("TxtHeight*0.5", 0.0)?);
-            put(cells, "TxtWidth", f.length("Width*1", width)?);
-            put(cells, "TxtHeight", f.length("Height*1", 0.0)?);
+            cells.put("TxtPinX", f.length("Width*0.5", width / 2.0)?);
+            cells.put("TxtPinY", f.length("Height*0.5", 0.0)?);
+            cells.put("TxtLocPinX", f.length("TxtWidth*0.5", width / 2.0)?);
+            cells.put("TxtLocPinY", f.length("TxtHeight*0.5", 0.0)?);
+            cells.put("TxtWidth", f.length("Width*1", width)?);
+            cells.put("TxtHeight", f.length("Height*1", 0.0)?);
             return Ok(None);
         }
         let source = label_cell.unwrap_or(made.cell);
         let g = geometry_of(source);
-        let styled = label_cell.map(|l| self.styles.resolve(Some(&l.style), CellKind::Shape, reading)).transpose()?;
+        let known = label.and_then(|label| label.style.clone());
+        let styled = label_cell.map(|cell| self.label_style(reading, cell, known)).transpose()?;
         let child = styled.as_deref().filter(|s| vertex_box(source, s, &g));
         let (style, rotation_read) = made.style.connector_label_style(styled.as_deref());
         let turn = turn_of(rotation_read);
@@ -665,26 +586,27 @@ impl Builder {
         let text_width = round9(g.width / 100.0);
         let mut f = self.forms();
         let cells = &mut out.sheet.cells;
-        put(cells, "TxtPinX", length(round9(lx)));
-        put(cells, "TxtPinY", length(round9(ly)));
+        cells.put("TxtPinX", DocCell::inches(round9(lx)));
+        cells.put("TxtPinY", DocCell::inches(round9(ly)));
         if text_width > 0.0 {
-            put(cells, "TxtWidth", length(text_width));
+            cells.put("TxtWidth", DocCell::inches(text_width));
         } else {
-            put(cells, "TxtWidth", f.length("TEXTWIDTH(TheText)", 0.0)?);
+            cells.put("TxtWidth", f.length("TEXTWIDTH(TheText)", 0.0)?);
         }
-        put(cells, "TxtLocPinX", f.length("TxtWidth*0.5", text_width / 2.0)?);
-        put(cells, "TxtLocPinY", f.length("TxtHeight*0.5", height / 200.0)?);
+        cells.put("TxtLocPinX", f.length("TxtWidth*0.5", text_width / 2.0)?);
+        cells.put("TxtLocPinY", f.length("TxtHeight*0.5", height / 200.0)?);
         if child.is_some() {
-            put(cells, "TxtHeight", length(height / 100.0));
+            cells.put("TxtHeight", DocCell::inches(height / 100.0));
         } else {
-            put(cells, "TxtHeight", f.length("Height*1", 0.0)?);
+            cells.put("TxtHeight", f.length("Height*1", 0.0)?);
         }
-        put(cells, "TxtAngle", f.formula(&text_angle, rotation.to_radians() - line.angle(), Some("DEG"))?);
-        let (text_paints, cid) = (label_cell.map_or(made.paints, |_| style.paints(Parent::Layer)), label.unwrap_or(made.cid));
+        cells.put("TxtAngle", f.formula(&text_angle, rotation.to_radians() - line.angle(), Some("DEG"))?);
+        let (text_paints, cid) = (label_cell.map_or(made.paints, |_| style.paints(Parent::Layer)), label.map_or(made.cid, |label| label.cid));
         let input = TextIn { cell: source, cid, style, paints: &text_paints, block: Block::Connector, own: label_cell.is_none() };
-        super::text::write(self, reading, out, ex.facts, input)?;
-        match label_background(&made.style, &made.paints) {
-            Some(c) => put(&mut out.sheet.cells, "TextBkgnd", text(&c.to_hex())),
+        contents::text::write(self, reading, out, ex.facts, input)?;
+        // The background of the label's own style hides the line under the words: `default` is white.
+        match text_paints.label_background {
+            Some(c) => out.sheet.cells.put("TextBkgnd", DocCell::text_constant(&c.to_hex())),
             None => {
                 out.sheet.remove_cell(&CellAddr::direct("TextBkgnd"));
             }
@@ -718,15 +640,16 @@ impl Builder {
         ex: &Ex<'_, '_>,
         page: &mut Page,
         made: &Made<'_>,
-        (lid, label): (CellId, &Cell),
+        (part, label): (&Label, &Cell),
         ways: &LabelWays<'_>,
     ) -> Result<Arc<Shape>, DrawioError> {
+        let lid = part.cid;
         let id = ex.cx.walk.places.get(lid.index()).map_or(0, |p| p.id);
-        let style = self.styles.resolve(Some(&label.style), CellKind::Shape, reading)?;
+        let style = self.label_style(reading, label, part.style.clone())?;
         let text_style = if style.flag(Key::InheritText) { made.style.clone() } else { style.clone() };
         let g = geometry_of(label);
         let (w, h) = (round9(g.width / 100.0), round9(g.height / 100.0));
-        let tied = page.tied < reading.limits.max_tied_labels;
+        let tied = self.tie(reading, page, label);
         let vertex = vertex_box(label, &style, &g);
         let (at, offset) = ways.place(&g, vertex, !tied);
         let parent_rotation = ex.space.group.map_or(0.0, |g| g.rotation);
@@ -734,90 +657,97 @@ impl Builder {
         // A turn of whole turns is level, like a rotation of 0; a plain label with no rotation of its own follows its parent's frame.
         let label_rotation = if style.is_set(Key::Rotation) { turn.unwrap_or(0.0) } else { style.label_shape_rotation(vertex, parent_rotation) };
         page.label_box(at, g.width, g.height, label_rotation);
-        let (ax, ay) = ex.space.map(at);
-        if tied {
-            page.tied = page.tied.saturating_add(1);
-        } else {
-            let name = &self.label;
-            reading.note_lazy(warn::LABEL_NOT_TIED, || page_case(name, &label.id));
+        let mut out = ShapeOut { id, sheet: Sheet { links: ROOT_LINKS, ..Sheet::default() }, text: None, foreign: None, props: Props::default() };
+        self.label_cells(ex, made, &mut out, ((w, h), (parent_rotation, label_rotation), tied, (g.x, g.y), offset, ex.space.map(at)))?;
+        self.label_box(&mut out, (&style, &text_style, (g.width, g.height), (w, h), made.hidden || !label.visible))?;
+        if made.hidden || !label.visible {
+            out.sheet.cells.put("HideText", DocCell::number(1.0));
         }
-        let mut out =
-            ShapeOut { id, sheet: Sheet { links: ROOT_LINKS, ..Sheet::default() }, text: None, foreign: None, props: super::data::Props::default() };
-        let hidden = made.hidden || !label.visible;
-        {
+        contents::data::write(self, reading, &mut out, ex.facts, (label, lid))?;
         if let Some(rotation) = turn {
             let anchor = Anchor { t: anchor_t(g.x), d: round9(g.y / 100.0), offset: (0.0, 0.0) };
             self.note_turn(reading, LabelTurn { page: ex.facts.position, connector: made.place.id, label: Some(id), rotation, anchor, tied })?;
         }
-        let input = TextIn { cell: label, cid: lid, style: &text_style, paints: &paints, block: Block::Label, own: true };
-        super::text::write(self, reading, &mut out, ex.facts, input)?;
+        let input = TextIn { cell: label, cid: lid, style: &text_style, paints: &text_style.paints(Parent::Layer), block: Block::Label, own: true };
+        contents::text::write(self, reading, &mut out, ex.facts, input)?;
         self.finish_shape(reading, out)
     }
-}
+
+    /// The frame and text block cells of a label shape, its pin by a point along the connector's path when tied or by its plain place when not.
+    fn label_cells(&mut self, ex: &Ex<'_, '_>, made: &Made<'_>, out: &mut ShapeOut, p: CellsPlace) -> Result<(), DrawioError> {
+        let ((w, h), (parent_rotation, label_rotation), tied, place, offset, at) = p;
+        let (pin_x, pin_y) = self.anchor_pin(ex, made, tied, place, offset, at)?;
         let mut f = self.forms();
         let cells = &mut out.sheet.cells;
-            put(cells, "Width", length(w));
-            put(cells, "Height", length(h));
+        cells.put("Width", DocCell::inches(w));
+        cells.put("Height", DocCell::inches(h));
         if parent_rotation != label_rotation {
-                put(cells, "Angle", kit::angle((parent_rotation - label_rotation).to_radians()));
-            }
-            put(cells, "LocPinX", f.length("Width*0.5", w / 2.0)?);
-            put(cells, "LocPinY", f.length("Height*0.5", h / 2.0)?);
-        let (pin_x, pin_y) = if tied {
-                let call = format!("POINTALONGPATH(Sheet.{}!Geometry1.Path,{},{})", made.place.id, arg(anchor_t(g.x)), arg(round9(g.y / 100.0)));
-            // PAR returns the anchor in the label's parent frame. Carry the page-axis offset into the same axes.
-            let offset = ex.space.group.map_or(offset, |group| groups::turn(offset, -group.rotation));
-            let fx = plus(&format!("PNTX(PAR({call}))"), offset.x / 100.0);
-            let fy = plus(&format!("PNTY(PAR({call}))"), -offset.y / 100.0);
-            (f.length(&fx, ax)?, f.length(&fy, ay)?)
-        } else {
-                (length(ax), length(ay))
-            };
-            put(cells, "PinX", pin_x);
-            put(cells, "PinY", pin_y);
-        // The text block: the shape's own box, the text's own width when the geometry gives none, as the connector's label has it.
-            put(cells, "TxtPinX", f.length("Width*0.5", w / 2.0)?);
-            put(cells, "TxtPinY", f.length("Height*0.5", h / 2.0)?);
-            put(cells, "TxtLocPinX", f.length("TxtWidth*0.5", w / 2.0)?);
-            put(cells, "TxtLocPinY", f.length("TxtHeight*0.5", h / 2.0)?);
-            if w > 0.0 {
-                put(cells, "TxtWidth", f.length("Width*1", w)?);
-            } else {
-                put(cells, "TxtWidth", f.length("TEXTWIDTH(TheText)", 0.0)?);
-            }
-            put(cells, "TxtHeight", f.length("Height*1", h)?);
-            if ex.facts.layered {
-                put(cells, "LayerMember", text(&made.place.layer.to_string()));
-            }
+            cells.put("Angle", DocCell::angle((parent_rotation - label_rotation).to_radians()));
         }
+        cells.put("LocPinX", f.length("Width*0.5", w / 2.0)?);
+        cells.put("LocPinY", f.length("Height*0.5", h / 2.0)?);
+        cells.put("PinX", pin_x);
+        cells.put("PinY", pin_y);
+        // The text block: the shape's own box, the text's own width when the geometry gives none, as the connector's label has it.
+        cells.put("TxtPinX", f.length("Width*0.5", w / 2.0)?);
+        cells.put("TxtPinY", f.length("Height*0.5", h / 2.0)?);
+        cells.put("TxtLocPinX", f.length("TxtWidth*0.5", w / 2.0)?);
+        cells.put("TxtLocPinY", f.length("TxtHeight*0.5", h / 2.0)?);
+        cells.put("TxtWidth", if w > 0.0 { f.length("Width*1", w)? } else { f.length("TEXTWIDTH(TheText)", 0.0)? });
+        cells.put("TxtHeight", f.length("Height*1", h)?);
+        if ex.facts.layered {
+            cells.put("LayerMember", DocCell::text_constant(&made.place.layer.to_string()));
+        }
+        Ok(())
+    }
+
+    /// The box of a label shape when its style gives it a border: its outline, paint and protection, and its size when it has none of its own.
+    fn label_box(&mut self, out: &mut ShapeOut, p: (&Style, &Style, (f64, f64), (f64, f64), bool)) -> Result<(), DrawioError> {
         // A label with a border is a box, lined with it and filled with its background. Any other has no fill and no line: its box is there to be selected, and the text is drawn.
-        let paints = text_style.paints(Parent::Layer);
+        let (style, text_style, (gw, gh), (w, h), hidden) = p;
         let border = style.paints(Parent::Layer).label_border;
-        let filled = border.and(paints.label_background);
-        let ctx = OutlineCtx { style: &style, w: g.width, h: g.height, direction: Direction::East, body_filled: false };
-        let paths = outlines::paths(Family::Box, &ctx, (false, false));
-        out.sheet.sections.extend(outlines::sections(
-            &mut self.forms(),
-            &paths,
-            Box2 { w, h, quarter: false },
-            Marks { no_fill: filled.is_none(), no_line: border.is_none(), hidden },
-        )?);
-        super::protect::write(&mut out.sheet, &style);
+        let filled = border.and(text_style.paints(Parent::Layer).label_background);
+        let paths = outlines::paths(Family::Box, &OutlineCtx { style, w: gw, h: gh, direction: Direction::East, body_filled: false }, (false, false));
+        let marks = Marks { no_fill: filled.is_none(), no_line: border.is_none(), hidden };
+        out.sheet.sections.extend(outlines::sections(&mut self.forms(), &paths, Box2 { w, h, quarter: false }, marks)?);
+        figures::protect::write(&mut out.sheet, style);
         if let Some(border) = border {
             box_cells(&mut out.sheet.cells, border, filled);
             // A box with no size of its own is as big as its text, as the file's border goes round the words.
-            let mut f = self.forms();
             if w <= 0.0 {
-                put(&mut out.sheet.cells, "Width", f.length("TEXTWIDTH(TheText)", 0.0)?);
+                out.sheet.cells.put("Width", self.forms().length("TEXTWIDTH(TheText)", 0.0)?);
             }
             if h <= 0.0 {
-                put(&mut out.sheet.cells, "Height", f.length("TEXTHEIGHT(TheText,Width)", 0.0)?);
+                out.sheet.cells.put("Height", self.forms().length("TEXTHEIGHT(TheText,Width)", 0.0)?);
             }
         }
-        if hidden {
-            put(&mut out.sheet.cells, "HideText", plain(1.0));
-        }
-        super::data::write(self, reading, &mut out, ex.facts, (label, lid))?;
+        Ok(())
+    }
+}
+
+/// The waypoints of the connector on the page, in px: its geometry's points added to where the geometry's origin is, held within the cap of a coordinate. An entity-relation one has none.
+fn waypoints(reading: &mut Reading<'_>, cell: &Cell, frame: Pt, style: &Style) -> Result<Vec<Pt>, DrawioError> {
+    let Some(g) = cell.geometry.as_deref().filter(|_| route::reads_waypoints(style)) else { return Ok(Vec::new()) };
+    reading.charge(Unit::ModelItems, u64::try_from(g.points.len()).unwrap_or(u64::MAX))?;
+    Ok(g.points.iter().map(|p| Pt { x: clamp_px(frame.x + p.x), y: clamp_px(frame.y + p.y) }).collect())
+}
+
+/// The route of the connector on the page: the begin, the waypoints and the end joined by its style.
+fn route_of(reading: &mut Reading<'_>, style: &Style, kind: Kind, resolved: &Resolved, mids: &[Pt]) -> Result<Vec<Pt>, DrawioError> {
+    let [begin, end] = &resolved.ends;
+    reading.charge(Unit::ModelItems, 4u64.saturating_mul(u64::try_from(mids.len().saturating_add(2)).unwrap_or(u64::MAX)))?;
+    let mut points = Vec::with_capacity(mids.len().saturating_add(2));
+    points.push(begin.at);
+    points.extend_from_slice(mids);
+    points.push(end.at);
+    let upright = style.text(Key::Elbow) == Some("vertical");
+    Ok(match kind {
+        Kind::Straight | Kind::Curved { right_angle: false } => points,
+        Kind::RightAngle | Kind::Curved { right_angle: true } => route::right_angle(&points, begin.axis, end.axis, upright),
+        Kind::Loop => route::loop_route(begin.at, end.at),
+    })
+}
+
 /// A provisional right-angle connector can have an extra lead along the face of a floating terminal.
 /// For a vertex on a straight wire, the source span begins where the wire leaves that face. Keep the
 /// connector's own geometry and all explicit waypoints, including a waypoint placed on a face.
@@ -859,10 +789,6 @@ fn vertex_span(reading: &mut Reading<'_>, cx: &Ctx<'_>, conn: &Conn<'_>, resolve
     Ok(straight.then_some([a, b]))
 }
 
-struct LabelWays<'a> {
-    connector: Way<'a>,
-    vertex: Option<Way<'a>>,
-    fn place(&self, g: &Geometry, vertex: bool, whole_px: bool) -> (Pt, Pt) {
 /// A sized relative child with a shape of its own uses its offset for its top-left corner.
 /// Ordinary connector text is centred at its text anchor.
 fn vertex_box(cell: &Cell, style: &Style, g: &Geometry) -> bool {
@@ -874,6 +800,8 @@ fn turn_of(degrees: f64) -> Option<f64> {
     (degrees.is_finite() && degrees.rem_euclid(360.0) != 0.0).then_some(degrees)
 }
 
+/// The formula both cells of an end glued to row `ix` of the shape `id` hold (`connector.add`'s).
+pub fn glue_formula(id: u32, ix: u32) -> String {
     let n = u64::from(ix) + 1;
     format!("PAR(PNT(Sheet.{id}!Connections.X{n},Sheet.{id}!Connections.Y{n}))")
 }
@@ -898,68 +826,11 @@ fn connect_row(from: u32, begin: bool, glue: Glue) -> Option<Connect> {
     })
 }
 
-/// Whether a cell below a connector is a label: a shape inside it (with a relative geometry, or an absolute one) or a port.
-fn is_label(role: Role) -> bool {
-    matches!(role, Role::Label | Role::Shape | Role::Port)
-}
-
-/// Whether a cell has a text: a label that is not empty (an empty one is the same as none).
-fn has_text(cell: &Cell) -> bool {
-    cell.label.as_deref().is_some_and(|l| !l.is_empty())
-}
-
-/// Whether a label cell's own style puts a border round its label, which makes it a box. A connector's text has no box, so such a cell is never taken as it.
-/// Read from the style's text, so that the style is not counted a second time among those the cells have.
-fn has_border(cell: &Cell) -> bool {
-    let mut pieces = cell.style.split(';').filter_map(|piece| piece.split_once('='));
-    pieces.rfind(|(key, _)| *key == "labelBorderColor").is_some_and(|(_, value)| !value.is_empty() && value != "none")
-}
-
-/// The line and the fill of a label's box: its border, 1 px wide, and its background.
-fn box_cells(cells: &mut Cells, border: Colour, background: Option<Colour>) {
-    put(cells, "LineWeight", length(0.01));
-    put(cells, "LinePattern", plain(1.0));
-    put(cells, "LineColor", text(&border.to_hex()));
-    let see_through = super::fill::with_alpha(0.0, border.a);
-    if see_through > 0.0 {
-        put(cells, "LineColorTrans", plain(see_through));
-    }
-    let Some(fill) = background else { return };
-    put(cells, "FillPattern", plain(1.0));
-    put(cells, "FillForegnd", text(&fill.to_hex()));
-    let see_through = super::fill::with_alpha(0.0, fill.a);
-    if see_through > 0.0 {
-        put(cells, "FillForegndTrans", plain(see_through));
-    }
-}
-
-/// The colour behind the text of a connector's label: `labelBackgroundColor=default` is white when `defaultLabelBackgroundColor` is `page`, else nothing (the model does not
-/// cut the line behind a text, so the background stands for it); another colour is itself.
-fn label_background(style: &Style, paints: &Paints) -> Option<Colour> {
-    match style.get(Key::LabelBackgroundColor) {
-        Some(StyleValue::Colour(Spec::Default)) => (style.text(Key::DefaultLabelBackgroundColor) == Some("page")).then_some(Colour::WHITE),
-        Some(StyleValue::Colour(_)) => paints.label_background,
-        _ => None,
-    }
-}
-
-/// `base` plus `inches`, as a formula text (a sum, or a difference for a negative number); `base` alone for 0.
-fn plus(base: &str, inches: f64) -> String {
-    let v = round9(inches);
-    if v == 0.0 {
-        base.to_owned()
-    } else if v < 0.0 {
-        format!("{base}-{}", kit::value(-v).text())
-    } else {
-        format!("{base}+{}", kit::value(v).text())
-    }
-}
-
-/// The text of a number as a formula's argument.
-fn arg(n: f64) -> String {
-    kit::value(n).text().to_owned()
-}
-
 /// The geometry of a label cell, or an empty one.
 fn geometry_of(cell: &Cell) -> Geometry {
     cell.geometry.as_deref().cloned().unwrap_or_default()
+}
+
+#[cfg(kani)]
+#[path = "../../../../../kani-tests/crates/mxfile/src/model/connectors/edges/kani_proofs.rs"]
+mod kani_proofs;

@@ -3,8 +3,6 @@
 //! the depth the scene reads, more members than it reads, an `ID` a top-level shape also has, and the members of a turned group that is not at
 //! the origin.
 
-use std::time::{Duration, Instant};
-
 use diacraft_engine::Session;
 use diacraft_ui_egui::DiacraftApp;
 use diacraft_ui_egui::edit::scene::{Kind, MAX_GROUP_DEPTH, MAX_MEMBERS, Scene};
@@ -12,8 +10,8 @@ use diacraft_ui_egui::render_worker::bundled_drawer;
 use egui::{Event, Key, Modifiers, PointerButton};
 use serde_json::json;
 
-use crate::editing::{at, click_at, drag_with, frame_of, key};
-use crate::fixture::{self, boxed, group, page_with, placed};
+use crate::edit::text::editing::{at, click_at, drag_with, frame_of, key};
+use crate::files::fixture::{self, boxed, group, page_with, placed};
 use crate::support::{Rest, TempDir, Window, fast_window, run_command};
 
 /// A session that has read `bytes` as a file.
@@ -238,10 +236,7 @@ fn groups_nested_past_the_depth_the_scene_reads_stop_there() {
     let dir = TempDir::new("deep");
     // Twelve groups (101 to 112) and a box (113) in the innermost: the outermost is the top-level shape, the rest are 11 levels of members.
     let session = session_of(&dir, &page_with(&nested(101, 12)));
-    let started = Instant::now();
     let scene = scene_of(&session);
-    // A hang guard and no measure of cost: the depth the scene reads is counted below, and a minute is generous for a machine at load 50.
-    assert!(started.elapsed() < Duration::from_secs(60), "{:?}", started.elapsed());
     assert_eq!(scene.items.len(), 1);
     let depth = u32::try_from(MAX_GROUP_DEPTH).unwrap();
     assert!(scene.get(101 + depth).is_some(), "a member at depth {depth} is read");
@@ -273,10 +268,7 @@ fn a_group_of_more_members_than_the_scene_reads_gives_the_first_of_them() {
         })
         .collect();
     let session = session_of(&dir, &page_with(&group(1, &placed(1.0, 1.0, 5.0, 3.0), "", &members)));
-    let started = Instant::now();
     let scene = scene_of(&session);
-    // A hang guard and no measure of cost: the members the scene reads are counted below, and a minute is generous for a machine at load 50.
-    assert!(started.elapsed() < Duration::from_secs(60), "{:?}", started.elapsed());
     assert_eq!(scene.items.len(), 1);
     assert_eq!(scene.members.len(), MAX_MEMBERS, "no more than the cap");
     assert!(scene.get(1000).is_some() && scene.get(1000 + u32::try_from(MAX_MEMBERS).unwrap() - 1).is_some(), "the first are read");

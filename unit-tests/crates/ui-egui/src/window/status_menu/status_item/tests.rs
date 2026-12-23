@@ -15,4 +15,3 @@ fn the_items_are_fifteen_with_unique_keys_and_names() {
     assert_eq!(StatusItem::find(""), None);
     assert_eq!(StatusItem::find("ruler"), None);
 }
-

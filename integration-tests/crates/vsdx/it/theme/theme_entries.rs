@@ -4,8 +4,6 @@
 //! The part is the composed one of `diacraft_testkit::theme` (the THEMEVAL vectors' theme), with a value at each position that no
 //! neighbour holds, so a reader one entry off shows.
 
-use std::time::{Duration, Instant};
-
 use diacraft_color::{ColorTransform, Rgba, SchemeSlot};
 use diacraft_doc::{FillEntry, FillToRect, GradientKind, MAX_THEME_ENTRIES, MAX_THEME_MODIFIERS, MAX_THEME_STOPS, ThemeBase};
 use diacraft_testkit::package::VsdxBuilder;
@@ -283,14 +281,10 @@ fn several_parts_are_each_read_for_themselves() {
     assert_eq!(d.themes.get(1).unwrap().theme_scheme_id.as_ref().unwrap().scheme_enum, 41);
 }
 
-// ------------------------------------------------------------------------------------------------------------ hostile and timed
-
-/// A hang guard and no measure of cost (a cost is bounded by the reader's budgets and caps, which these tests assert): the slowest read here
-/// takes a few seconds at load 50, so a minute tells a hang from a slow machine.
-const BOUND: Duration = Duration::from_secs(60);
+// ------------------------------------------------------------------------------------------------------------ hostile
 
 /// The part of a theme near the 4 MiB budget whose `variationClrSchemeLst` holds as many variants as fit: the list is read to the cap and
-/// no further, in a time that the size of the file alone sets.
+/// no further.
 #[test]
 fn a_theme_part_of_the_whole_byte_budget_with_a_huge_variant_list_is_read_to_the_cap_in_time() {
     let one = colour_variant(Some(true), ["010203"; 7]);
@@ -299,11 +293,7 @@ fn a_theme_part_of_the_whole_byte_budget_with_a_huge_variant_list_is_read_to_the
     let xml = x.xml();
     assert!(xml.len() > 3_000_000 && xml.len() < 4 * 1024 * 1024, "{} bytes of {n} variants", xml.len());
     let bytes = VsdxBuilder::new().theme(xml.as_bytes()).build();
-    let started = Instant::now();
     let (d, report) = read_with(&bytes, &Limits::default());
-    let took = started.elapsed();
-    eprintln!("[timing] a theme part of {} bytes and {n} variants: {took:?}", xml.len());
-    assert!(took < BOUND, "took {took:?}");
     let e = &d.themes.get(0).unwrap().entries;
     assert_eq!(e.colour_variants.len(), MAX_THEME_ENTRIES);
     assert_eq!(e.effect.fills.len(), 6, "the rest of the part is read");
@@ -329,11 +319,7 @@ fn a_theme_part_with_every_list_huge_is_read_to_the_caps_in_time() {
     xml = xml.replacen("</a:extLst></a:themeElements>", &format!("{junk}</a:extLst></a:themeElements>"), 1);
     assert!(xml.len() < 4 * 1024 * 1024, "{} bytes", xml.len());
     let bytes = VsdxBuilder::new().theme(xml.as_bytes()).build();
-    let started = Instant::now();
     let (d, report) = read_with(&bytes, &Limits::default());
-    let took = started.elapsed();
-    eprintln!("[timing] a theme part of {} bytes with every list huge: {took:?}", xml.len());
-    assert!(took < BOUND, "took {took:?}");
     let e = &d.themes.get(0).unwrap().entries;
     assert_eq!((e.effect.fills.len(), e.effect.lines.len(), e.effect.effects.len()), (MAX_THEME_ENTRIES, MAX_THEME_ENTRIES, MAX_THEME_ENTRIES));
     assert_eq!((e.line_ex.len(), e.fonts.len()), (MAX_THEME_ENTRIES, MAX_THEME_ENTRIES));

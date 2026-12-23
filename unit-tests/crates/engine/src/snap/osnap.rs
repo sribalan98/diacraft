@@ -1,31 +1,13 @@
-//! Object snaps on kurbo paths: the points a pointer or a dragged shape can be pulled to on someone else's outline.
+//! Object snaps on kurbo paths: the points a pointer or a dragged shape can be pulled to on someone else's outline. **The engine's object snaps are
+//! `craft-snap`'s; this file is kept only for the oracle (`oracle.rs`) that the adapter is held equal to**: what the oracle does not call is dead.
 //!
-//! **Where it comes from.** Ported from the object snaps of CADCraft, `storytold/cadcraft` at commit
-//! `ba3196e3f737f2fed0d4d8ae9c065b20773dec16` (`crates/engine/src/snap.rs` and `crates/engine/src/snap/curves.rs`; MIT OR Apache-2.0, the owner's own organization; the
-//! row is in `docs/provenance.md`). CADCraft's snaps are on its own `Vec2`, `Segment` (lines and arcs), `Ellipse` and `Spline`; here every curve is a
-//! kurbo [`BezPath`], which `diacraft_geom` builds a shape's rows into, so the same functions serve a line, an arc, an ellipse and a NURBS.
-//!
-//! * **Endpoint** (`END`): the start and the end of every segment ([`endpoints`]).
-//! * **Midpoint** (`MID`): the point halfway along a segment's length ([`midpoints`]; CADCraft's `Param::mid`, by arc length).
-//! * **Intersection** (`INT`): where two outlines cross, on the pieces near the cursor ([`intersections`]; CADCraft's pass over `near_prims` with the finite-line
-//!   slack of `intersect_ext` and the probe that leaves out pieces that cannot reach the aperture). Curves are flattened first, as CADCraft flattens an
-//!   ellipse or a spline.
-//! * **Nearest** (`NEA`): the closest point of an outline to the cursor ([`nearest`]).
-//! * **Tangent** (`TAN`) and **perpendicular** (`PER`) from a base point ([`tangents`], [`perpendiculars`]; CADCraft's `Param::solve`: the samples of the
-//!   condition, each sign change narrowed by bisection, kept when the normalised condition is nearly zero there). They need a base point, which a drag of a shape
-//!   has not, so nothing in DiaCraft asks for them yet.
-//! * [`best`]: the nearest candidate within the aperture, where an endpoint or an intersection wins a near tie by 15% of the aperture (CADCraft's `snap_score`).
-//!
-//! Not ported: quadrant, centre, node, insertion, extension and parallel (they need a circle, an ellipse or an object kind a kurbo path has lost; the reference app's equivalents
-//! are extension lines, P2), hatches, blocks and the deferred snaps. **This module knows nothing of DiaCraft's document**: its only types are kurbo's, and it
-//! reads no cell, so it can move into a shared crate. The reference app's rules (which options, which shapes, `NoSnap`, `InhibitSnap`) are in `snap/geometry.rs` and
-//! `snap/mod.rs`.
-//!
-//! Every function is bounded: a path is read to at most [`MAX_SEGMENTS`] segments, a flattened side to [`MAX_FLAT`] pieces, and a result to a few dozen points.
-//!
-//! The engine's object snaps are `craft-snap`'s, and this file is kept only for the oracle (`oracle.rs`) that the adapter is held equal to:
-//! what the oracle does not call is dead.
-#![allow(dead_code)]
+//! Ported from the object snaps of CADCraft, `storytold/cadcraft` at commit `ba3196e3f737f2fed0d4d8ae9c065b20773dec16` (`crates/engine/src/snap.rs`
+//! and `crates/engine/src/snap/curves.rs`, MIT OR Apache-2.0; the row is in `docs/provenance.md`), with every curve a kurbo [`BezPath`], so the same
+//! functions serve a line, an arc, an ellipse and a NURBS. Not ported: quadrant, centre, node, insertion, extension and parallel (they need a circle,
+//! an ellipse or an object kind a kurbo path has lost), hatches, blocks and the deferred snaps. It knows nothing of DiaCraft's document and reads no
+//! cell; the reference app's rules are in `snap/geometry.rs` and `snap.rs`. Every function is bounded: a path to [`MAX_SEGMENTS`] segments, a
+//! flattened side to [`MAX_FLAT`] pieces, a result to a few dozen points.
+#![allow(dead_code, reason = "kept only for the oracle that the adapter is held equal to: what the oracle does not call is dead")]
 
 use kurbo::{
     BezPath, CubicBez, Line, ParamCurve, ParamCurveArclen, ParamCurveDeriv, ParamCurveNearest, PathEl, PathSeg, Point, QuadBez, Rect, Vec2, flatten,
@@ -95,6 +77,7 @@ pub struct Pieces {
 }
 
 /// The start and the end of every segment, a point once where one segment ends and the next begins.
+/// Endpoint (`END`).
 pub fn endpoints(path: &BezPath) -> Vec<Point> {
     let mut out: Vec<Point> = Vec::new();
     for seg in path.segments().take(MAX_SEGMENTS) {
@@ -108,6 +91,7 @@ pub fn endpoints(path: &BezPath) -> Vec<Point> {
 }
 
 /// The point halfway along each segment, by length.
+/// Midpoint (`MID`): CADCraft's `Param::mid`, by arc length.
 pub fn midpoints(path: &BezPath) -> Vec<Point> {
     let mut out = Vec::new();
     for seg in path.segments().take(MAX_SEGMENTS) {
@@ -130,6 +114,7 @@ pub fn midpoints(path: &BezPath) -> Vec<Point> {
 }
 
 /// The point of the path nearest `p`, and how far it is; `None` for a path with no segment or a `p` that is not a number.
+/// Nearest (`NEA`).
 pub fn nearest(path: &BezPath, p: Point) -> Option<(Point, f64)> {
     if !p.is_finite() {
         return None;
@@ -160,6 +145,12 @@ pub fn nearest(path: &BezPath, p: Point) -> Option<(Point, f64)> {
 /// flattened. A cubic or a quadratic differs from its chords by at most an eighth of the square of the step of its parameter times its second derivative,
 /// which a control box of diagonal `size` bounds by `12 size`: within [`FLATNESS`] that is at most `1.23 sqrt(size / FLATNESS)` pieces, and `kurbo`'s flattening
 /// makes up to about twice the fewest, so the estimate is `2 sqrt(size / FLATNESS) + 2`. A `size` that is not a number gives `usize::MAX`.
+#[expect(
+    clippy::cast_precision_loss,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "count is small, checked against usize::MAX"
+)]
 pub fn estimated_pieces(size: f64) -> usize {
     if !size.is_finite() || size < 0.0 {
         return usize::MAX;
@@ -303,6 +294,8 @@ fn crossing(a: &Line, b: &Line) -> Option<Point> {
 
 /// The points where the outline `a` crosses the outline `b`. With a `probe` only the pieces that can reach it are looked at, and only crossings inside it
 /// are given (the cursor's aperture, so that a long outline costs what is near the cursor and not its length).
+/// Intersection (`INT`): CADCraft's pass over `near_prims`, with the finite-line slack of `intersect_ext` and the probe that leaves out pieces that
+/// cannot reach the aperture. Curves are flattened first, as CADCraft flattens an ellipse or a spline.
 pub fn intersections(a: &BezPath, b: &BezPath, probe: Option<Rect>) -> Vec<Point> {
     crossings(&pieces_near(a, probe.as_ref(), MAX_FLATTEN_PIECES).lines, &pieces_near(b, probe.as_ref(), MAX_FLATTEN_PIECES).lines, probe)
 }
@@ -339,6 +332,7 @@ fn derivative(seg: &PathSeg, t: f64) -> Vec2 {
 
 /// The points of the path where `cond(point - base, derivative)` is zero: the sign changes of the samples of each segment, narrowed by bisection, kept
 /// when the normalised condition is nearly zero there, so that a flip at a kink or a pole is not taken for a solution (CADCraft's `Param::solve`).
+#[expect(clippy::cast_precision_loss, reason = "the fixed sample index and count are small counts, exact in f64")]
 fn solve(path: &BezPath, base: Point, cond: fn(Vec2, Vec2) -> f64, skip_lines: bool) -> Vec<Point> {
     let mut out: Vec<Point> = Vec::new();
     if !base.is_finite() {
@@ -404,11 +398,15 @@ fn solve(path: &BezPath, base: Point, cond: fn(Vec2, Vec2) -> f64, skip_lines: b
 }
 
 /// The points of the path where the line from `base` touches it (the tangent through `base`). A straight segment has none.
+/// Tangent (`TAN`) from a base point, as CADCraft's `Param::solve` finds it: the samples of the condition, each sign change narrowed by bisection,
+/// kept when the normalised condition is nearly zero there. It and [`perpendiculars`] need a base point, which a drag of a shape has not, so nothing
+/// in DiaCraft asks for them.
 pub fn tangents(path: &BezPath, base: Point) -> Vec<Point> {
     solve(path, base, |r, d| r.cross(d), true)
 }
 
 /// The feet of the perpendiculars from `base` to the path.
+/// Perpendicular (`PER`) from a base point, found as [`tangents`] finds its points.
 pub fn perpendiculars(path: &BezPath, base: Point) -> Vec<Point> {
     solve(path, base, |r, d| r.dot(d), false)
 }
@@ -420,6 +418,7 @@ fn score(c: &Candidate, cursor: Point, aperture: f64) -> f64 {
 }
 
 /// The best candidate within `aperture` of `cursor`: the lowest [`score`] among the finite ones near enough.
+/// An endpoint or an intersection wins a near tie by 15% of the aperture (CADCraft's `snap_score`).
 pub fn best(candidates: &[Candidate], cursor: Point, aperture: f64) -> Option<Candidate> {
     candidates
         .iter()
@@ -430,7 +429,6 @@ pub fn best(candidates: &[Candidate], cursor: Point, aperture: f64) -> Option<Ca
 
 #[cfg(test)]
 mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
     use kurbo::{Circle, Shape};
 

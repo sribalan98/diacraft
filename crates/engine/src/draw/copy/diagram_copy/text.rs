@@ -1,19 +1,16 @@
-//! A shape's label as a draw.io cell holds it: its `value` and the style keys of its format and its text block (M-OUT-TEXT, S-W4),
-//! shared by Copy as draw.io Diagram and Save As.
+//! A shape's label as a draw.io cell holds it, shared by Copy as draw.io Diagram and Save As: its `value` and the style keys of its format and its
+//! text block (M-OUT-TEXT S-W4).
 //!
-//! The text is the one the renderer reads: the parts of the shape's text, its own or its master's, with the `Character`, `Paragraph` and `Tabs` rows that the
-//! markers name. A line feed ends a paragraph and U+2028 ends a line within one.
-//!
-//! * **Plain or HTML**: plain when the label is one paragraph in one format with no bullet, no script and no field that is not a placeholder; else HTML by S-W4, each run saying only what
-//!   the cell's own keys do not.
-//! * **The cell's keys** are the first run's and the first paragraph's, with `fontStyle` holding only the bits every run has.
-//! * **The text block**: the margins, the background, the four places outside the box, a quarter turn, the direction and `HideText`. Another block of a two-dimensional shape that
-//!   stands level in the box (moved, or of another size: an ellipse's) is written as the margins that leave the same room for the text in the box, a side that stands out past the box
-//!   a negative one. A block turned against its box, or turned a quarter and not of the box's size, has no form: it keeps its text in the box and is counted. A one-dimensional
-//!   shape's block is the connector pass's to place, and its label does not wrap.
-//! * **Formats with no place** are counted once for a label; so are **fields** that have no placeholder, one for each.
-//!
-//! **Budgets.** The walk of the parts is linear, the format of a row is read once whatever the number of runs that name it, and the `Tabs` section is merged once for a label.
+//! The text is the one the renderer reads: the shape's text parts, its own or its master's, with the `Character`, `Paragraph` and
+//! `Tabs` rows the markers name; a line feed ends a paragraph and U+2028 a line. A label is plain when it is one paragraph in one format with no
+//! bullet, script or field but a placeholder, and HTML otherwise. A text block level in the box is written as margins; one turned against it keeps
+//! its text in the box and is counted, but a lane's heading is where draw.io's `swimlane` has its title. The walk of the parts is linear, a row's
+//! format is read once, and the `Tabs` section is merged once for a label.
+
+mod background;
+mod builder;
+mod char_look;
+mod outside;
 
 use std::collections::{HashMap, HashSet};
 
@@ -23,15 +20,15 @@ use diacraft_mxfile::write_html::{Align, Paragraph, Run, Script, html_label, pla
 use diacraft_render::with_face_reader;
 
 use super::data::PropNames;
-use super::shape::{Node, paint_at};
-use super::{MAX_ROWS, PX};
+use super::shape::{Node, case_name, paint_at};
+use super::{MAX_ROWS, PX, lane};
 use crate::draw::read::{Pose, Reader};
 use crate::draw::{shown_parts_with, text_block_in_frame};
 use crate::drawiofile::Written;
-use crate::shown;
-
-/// The longest a case of the summary is, in characters.
-const CASE_CHARS: usize = 120;
+use background::{background_of, with_border};
+use builder::Builder;
+use char_look::CharLook;
+use outside::outside;
 
 /// The hanging form a bulleted paragraph is given (`IndLeft`, `IndFirst`, in inches): the bullet's own, which draw.io's list has of its own.
 const BULLET_HANG: (f64, f64) = (0.25, -0.25);
@@ -50,7 +47,6 @@ pub(super) struct Label {
     pub value: String,
     pub html: bool,
     /// Whether the label's fields are written as placeholders. The wrapper is given the same by [`has_placeholders`].
-    #[allow(dead_code, reason = "the wrapper asks has_placeholders, before the label is made")]
     pub placeholders: bool,
     /// The text keys, in order: `html` first when set.
     pub style: Vec<(&'static str, String)>,
@@ -101,18 +97,20 @@ struct ParaLook {
 
 /// What the text block of a shape says.
 #[derive(Default)]
-struct Block {
+pub(super) struct Block {
     /// `verticalLabelPosition` and `labelPosition`, and the alignments they set, for a block outside the box.
-    outside: Option<(&'static str, &'static str, &'static str)>,
-    /// The block is outside the box and wider than it: a label as wide as its text, which the file says does not wrap (`whiteSpace=nowrap`), as the reader makes a label outside its box
-    /// that does not wrap.
-    unwrapped: bool,
-    quarter: bool,
+    pub(super) outside: Option<(&'static str, &'static str, &'static str)>,
+    /// The block is outside the box and longer than it: a label as wide as its text, which the file says does not wrap (`whiteSpace=nowrap`), and the alignment its place gives.
+    pub(super) unwrapped: bool,
+    pub(super) aligned: Option<&'static str>,
+    pub(super) quarter: bool,
     /// The block is somewhere, or of a size, the file cannot say.
-    moved: bool,
+    pub(super) moved: bool,
     /// How far inside the box each side of a block that stands elsewhere in it is, left, right, top and bottom in px (negative past the box).
-    inset: Option<[f64; 4]>,
+    pub(super) inset: Option<[f64; 4]>,
     hidden: bool,
+    /// The block is a lane's heading with a text: `fontStyle` is said, 0 too, since draw.io's `swimlane` is bold.
+    pub(super) heading: bool,
     /// `LeftMargin`, `RightMargin`, `TopMargin` and `BottomMargin` in px.
     margins: [f64; 4],
     background: Option<String>,
@@ -207,8 +205,9 @@ impl Parsed {
     }
 }
 
-/// The label of the shape of `node` and its keys. `props` is the name each `Prop` row was written under, for the placeholders.
-pub(super) fn label(reader: &Reader<'_>, node: &Node, props: &PropNames, one_d: bool, written: &mut Written, hidden: bool) -> Label {
+/// The label of the shape of `node` and its keys. `props` is the name each `Prop` row was written under, for the placeholders; `None` writes every field as the
+/// text it shows, for a cell that draw.io fills no placeholder of.
+pub(super) fn label(reader: &Reader<'_>, node: &Node, props: Option<&PropNames>, one_d: bool, written: &mut Written, hidden: bool) -> Label {
     let at = node.at();
     let sheet = node.sheet();
     let case = case_of(reader, at);
@@ -237,7 +236,11 @@ pub(super) fn label(reader: &Reader<'_>, node: &Node, props: &PropNames, one_d: 
         .fold(None, |all: Option<u32>, bits| Some(all.map_or(bits, |all| all & bits)))
         .unwrap_or(cell_look.bits);
 
-    let cell_align = cell_align(first_para.halign);
+    let mut block = block_of(reader, node, &sheet, one_d);
+    if !one_d {
+        lane::title(reader, node, &sheet, hidden, text.is_blank(), &mut block);
+    }
+    let cell_align = block.aligned.unwrap_or_else(|| cell_align(first_para.halign));
     // Line breaks with no characters are text, written; but nothing shows, so nothing of it is counted as lost.
     let empty = text.is_empty();
     let blank = text.is_blank();
@@ -251,7 +254,6 @@ pub(super) fn label(reader: &Reader<'_>, node: &Node, props: &PropNames, one_d: 
     };
     let html = !empty && !plain;
 
-    let mut block = block_of(reader, node, &sheet, one_d);
     // A shape with no text has nothing to place.
     if blank {
         block.inset = None;
@@ -269,7 +271,7 @@ pub(super) fn label(reader: &Reader<'_>, node: &Node, props: &PropNames, one_d: 
     if !blank && !one_d && !block.hidden && block.moved {
         written.note("drawio_write_text_moved", || case);
     }
-    Label { value, html, placeholders: text.placeholders, style }
+    Label { value, html, placeholders: text.placeholders, style: with_border(reader, &sheet, style, blank) }
 }
 
 /// Whether the label of the shape at `at` has a field that is written as a placeholder: the wrapper's `placeholders="1"`.
@@ -281,13 +283,11 @@ pub(super) fn has_placeholders(reader: &Reader<'_>, at: &ShapeRef, props: &PropN
 
 /// What names a shape in the summary: its name, or `Sheet.<ID>`.
 pub(super) fn case_of(reader: &Reader<'_>, at: &ShapeRef) -> String {
-    let Some(shape) = reader.resolver().shape(at) else { return String::new() };
-    let name = shape.name.as_deref().filter(|n| !n.is_empty()).or_else(|| shape.name_u.as_deref().filter(|n| !n.is_empty()));
-    name.map_or_else(|| format!("Sheet.{}", shape.id), |n| shown(n, CASE_CHARS))
+    reader.resolver().shape(at).map_or_else(String::new, |shape| case_name(shape))
 }
 
 /// The parts of a shape's text, as paragraphs.
-fn read_text(reader: &Reader<'_>, at: &ShapeRef, props: &PropNames) -> Parsed {
+fn read_text(reader: &Reader<'_>, at: &ShapeRef, props: Option<&PropNames>) -> Parsed {
     let sheet = SheetRef::Shape(at.clone());
     let parts = shown_parts_with(reader.resolver(), at);
     let mut names: HashMap<u32, Option<String>> = HashMap::new();
@@ -302,7 +302,7 @@ fn read_text(reader: &Reader<'_>, at: &ShapeRef, props: &PropNames) -> Parsed {
             TextPart::Tp(ix) => tp = *ix,
             TextPart::Chars(chars) => builder.chars(chars, cp, (pp, tp)),
             TextPart::Fld { ix, text } => {
-                let name = names.entry(*ix).or_insert_with(|| placeholder_of(reader, &sheet, *ix, props)).clone();
+                let name = names.entry(*ix).or_insert_with(|| placeholder_of(reader, &sheet, *ix, props?)).clone();
                 match name {
                     Some(name) => {
                         placeholders = true;
@@ -318,22 +318,6 @@ fn read_text(reader: &Reader<'_>, at: &ShapeRef, props: &PropNames) -> Parsed {
         }
     }
     Parsed { lines: builder.finish((pp, tp)), placeholders, fields_as_text }
-}
-
-struct Builder {
-    lines: Vec<Line>,
-    segments: Vec<Segment>,
-    /// The rows in force at the paragraph's first character.
-    rows: Option<(u32, u32)>,
-}
-
-impl Builder {
-    fn push(&mut self, cp: u32, rows: (u32, u32), piece: Piece) {
-    fn chars(&mut self, chars: &str, cp: u32, rows: (u32, u32)) {
-    fn finish(mut self, rows: (u32, u32)) -> Vec<Line> {
-        self.end(rows);
-        self.lines
-    }
 }
 
 /// The name between the percent signs of a placeholder for the field `ix` of `sheet`: a property of the shape itself, or one of draw.io's page and file names.
@@ -357,19 +341,6 @@ fn placeholder_of(reader: &Reader<'_>, sheet: &SheetRef, ix: u32, props: &PropNa
 
 // ----------------------------------------------------------------------------------------------------------------------------------------------- formats
 
-struct CharLook {
-    font: Option<String>,
-    /// The size in px, rounded as it is written.
-    px: Option<String>,
-    colour: Option<String>,
-    /// The text's opacity in percent, 100 when it is not transparent.
-    opacity: u32,
-    /// Bold 1, italic 2, underline 4, strikethrough 8.
-    bits: u32,
-    script: Script,
-    /// The row has a format the file has no place for.
-    lost: bool,
-    fn same_written(&self, other: &CharLook) -> bool {
 /// A number cell of `sheet` as the picture reads it: the shape's own and its master's, the root style's for a shape that finds none, a formula with no saved value worked out.
 fn number_at(reader: &Reader<'_>, sheet: &SheetRef, addr: &CellAddr) -> Option<f64> {
     let resolver = reader.resolver();
@@ -386,6 +357,11 @@ fn row_addr(section: &str, ix: u32, name: &str) -> CellAddr {
 }
 
 /// The looks of the `Character` rows `rows` of the shape at `at`.
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "the style is filtered to 0 to 255, a position casts toward zero, and the opacity is clamped to 0 to 100"
+)]
 fn char_looks(reader: &Reader<'_>, at: &ShapeRef, rows: &[u32]) -> HashMap<u32, CharLook> {
     let sheet = SheetRef::Shape(at.clone());
     // The face is read by the renderer's own function, as the window's Font box does.
@@ -438,6 +414,7 @@ fn colour_of(reader: &Reader<'_>, sheet: &SheetRef, addr: &CellAddr) -> Option<S
 }
 
 /// What the `Paragraph` row `pp` says, and whether the paragraph's `Tabs` row has a stop (`stop`).
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "each paragraph byte is clamped to 0 to 255 before the cast")]
 fn para_look(reader: &Reader<'_>, sheet: &SheetRef, pp: u32, stop: bool) -> ParaLook {
     let n = |name: &str| number_at(reader, sheet, &row_addr("Paragraph", pp, name));
     let byte = |value: Option<f64>, default: u8| value.map_or(default, |v| v.clamp(0.0, 255.0) as u8);
@@ -543,6 +520,7 @@ fn same_format(a: &Run, b: &Run) -> bool {
         == (&b.font, b.size_px, &b.colour, b.bold, b.italic, b.underline, b.strike, b.script)
 }
 
+#[expect(clippy::cast_possible_truncation, reason = "the vertical alignment cell is cast toward zero, saturating at i64's range")]
 fn block_of(reader: &Reader<'_>, node: &Node, sheet: &SheetRef, one_d: bool) -> Block {
     let n = |name: &str| number_at(reader, sheet, &CellAddr::direct(name));
     let valign = match n("VerticalAlign").map_or(1, |v| v as i64) {
@@ -550,10 +528,11 @@ fn block_of(reader: &Reader<'_>, node: &Node, sheet: &SheetRef, one_d: bool) -> 
         2 => "bottom",
         _ => "top",
     };
-    let margins = ["LeftMargin", "RightMargin", "TopMargin", "BottomMargin"].map(|name| n(name).unwrap_or(0.0).max(0.0) * PX);
+    let margins = ["LeftMargin", "RightMargin", "TopMargin", "BottomMargin"].map(|name| n(name).unwrap_or(0.0) * PX);
     let background = background_of(reader, sheet);
     let angle = node.label_turn(reader, sheet);
-    let quarter = (angle - std::f64::consts::FRAC_PI_2).abs() < 1e-4 || (angle - 3.0 * std::f64::consts::FRAC_PI_2).abs() < 1e-4;
+    let upward = (angle - std::f64::consts::FRAC_PI_2).abs() < 1e-4;
+    let quarter = upward || (angle - 3.0 * std::f64::consts::FRAC_PI_2).abs() < 1e-4;
     let level = angle.min(std::f64::consts::TAU - angle) < 1e-4;
     let mut block = Block {
         hidden: n("HideText").is_some_and(|v| v != 0.0),
@@ -567,7 +546,7 @@ fn block_of(reader: &Reader<'_>, node: &Node, sheet: &SheetRef, one_d: bool) -> 
     };
     if !one_d {
         if level || quarter {
-            place(reader, node, sheet, &mut block);
+            place(reader, node, sheet, &mut block, upward);
         } else {
             block.moved = true;
         }
@@ -578,7 +557,7 @@ fn block_of(reader: &Reader<'_>, node: &Node, sheet: &SheetRef, one_d: bool) -> 
 /// Where the block of a two-dimensional shape is: in the box, in one of the four places outside it (as high as the box and as wide as it, or wider: a label as wide as its text that the
 /// reader put there, which is written with no wrap), level in the box somewhere else or of another size (the margins say it), or anywhere else, which is counted. The block is looked at as the cell's box stands on the page, turned back by the shape's turn: the box a draw.io cell's label is laid out in, which a
 /// flip does not mirror.
-fn place(reader: &Reader<'_>, node: &Node, sheet: &SheetRef, block: &mut Block) {
+fn place(reader: &Reader<'_>, node: &Node, sheet: &SheetRef, block: &mut Block, upward: bool) {
     let (w, h) = (reader.number(sheet, "Width"), reader.number(sheet, "Height"));
     // The block's frame takes the flips of the shape and its groups together, as the picture's text does.
     let (flip_x, flip_y) = node.frame_flips(reader);
@@ -603,25 +582,13 @@ fn place(reader: &Reader<'_>, node: &Node, sheet: &SheetRef, block: &mut Block) 
         block.moved = true;
         return;
     }
-    // A block as high as the box and as wide as the box or wider (a label as wide as its text, which the reader makes where a label outside its box does not wrap).
-    let wide = across > w + tol;
-    if near(down, h) && (near(across, w) || wide && !block.quarter) {
-        let middle = ((x0 + x1) / 2.0, (y0 + y1) / 2.0);
-        let at = |x: f64, y: f64| near(middle.0, w * x) && near(middle.1, h * y);
-        if !wide && at(0.0, 0.0) {
-            return;
-        }
-        let outside = [
-            ((0.0, -1.0), ("verticalLabelPosition", "bottom", "top")),
-            ((0.0, 1.0), ("verticalLabelPosition", "top", "bottom")),
-            ((-1.0, 0.0), ("labelPosition", "left", "right")),
-            ((1.0, 0.0), ("labelPosition", "right", "left")),
-        ];
-        if let Some((_, keys)) = outside.into_iter().find(|((x, y), _)| at(*x, *y)) {
-            block.outside = Some(keys);
-            block.unwrapped = wide;
-            return;
-        }
+    // A block that fills the box needs no key; one outside it, of its size or longer, says where it is.
+    if near(down, h) && near(across, w) && near(x0 + x1, 0.0) && near(y0 + y1, 0.0) {
+        return;
+    }
+    if let Some(found) = outside((w, h), [x0, y0, x1, y1], (block.quarter, upward), tol) {
+        (block.outside, block.unwrapped, block.aligned) = (Some(found.keys), found.unwrapped, found.aligned);
+        return;
     }
     // A block turned a quarter is written only where it fills the box or one of those places: how an editor takes margins of a turned label is not said.
     if block.quarter {
@@ -629,8 +596,6 @@ fn place(reader: &Reader<'_>, node: &Node, sheet: &SheetRef, block: &mut Block) 
         return;
     }
     block.inset = Some([x0 + w / 2.0, w / 2.0 - x1, h / 2.0 - y1, y0 + h / 2.0].map(|side| side * PX));
-}
-fn background_of(reader: &Reader<'_>, sheet: &SheetRef) -> Option<String> {
 }
 
 /// The keys of the cell, in the order.
@@ -647,14 +612,14 @@ fn cell_keys(style: &mut Vec<(&'static str, String)>, look: &CharLook, bits: u32
     if look.opacity < 100 {
         style.push(("textOpacity", look.opacity.to_string()));
     }
-    if bits != 0 {
+    if bits != 0 || block.heading {
         style.push(("fontStyle", bits.to_string()));
     }
-    let mut align = cell_align(para.halign);
+    let mut align = block.aligned.unwrap_or_else(|| cell_align(para.halign));
     let mut valign = block.valign;
     if let Some((key, _, opposite)) = block.outside {
         if key == "labelPosition" {
-            align = opposite;
+            align = block.aligned.unwrap_or(opposite);
         } else {
             valign = opposite;
         }

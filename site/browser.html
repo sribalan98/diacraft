@@ -72,7 +72,7 @@
           <div class="frame">
             <div class="frame-bar" aria-hidden="true"><span class="frame-tab"><img src="/assets/icon-32.png" alt="" width="32" height="32" />DiaCraft</span></div>
             <div class="frame-address" aria-hidden="true" data-app-host="">diacraft.app</div>
-            <img src="/assets/hashed/browser-tab.cdf8ed2c09aa.webp" alt="The DiaCraft editor filling a browser page: the ribbon, the Shapes window with Basic Shapes, and a cross-functional flowchart of six shapes with one selected." width="1440" height="900" fetchpriority="high" />
+            <img src="/assets/hashed/browser-tab.f3d6a9c78ab4.webp" alt="The DiaCraft editor filling a browser page: the ribbon, the Shapes window with Basic Flowchart, and a cross-functional flowchart of six shapes in three lanes, From draft to release, with the Start shape selected." width="1440" height="900" fetchpriority="high" />
           </div>
           <figcaption>The editor in a tab, with a swimlane drawing dropped on it. The picture is a capture of the page in Chrome; the frame round it is drawn here.</figcaption>
         </figure>
@@ -82,21 +82,28 @@
       <article class="prose">
         <section id="on-your-computer">
           <h2>What stays on your computer</h2>
-          <p>Everything stays on your own computer: your drawings in the page’s memory, and the settings you change, the words you add to a spelling dictionary and your My Shapes stencils in your browser’s local storage. DiaCraft sends none of it anywhere, sets no cookies and asks for no account.</p>
-          <p>Once the editor has loaded it makes no network request but for a few files of its own, from the same address, the first time they are needed: the picture on the File view’s Home page, the list of licences, the help topics, the file of a stencil you open, and five small illustrations. A file you open is read on your computer, and a file you save or export is made there and handed to your browser.</p>
+          <p>Everything stays on your own computer. Your drawings stay in the page’s memory. The settings you change, the words you add to a spelling dictionary and your My Shapes stencils stay in your browser’s local storage. DiaCraft sends none of it anywhere, sets no cookies and asks for no account.</p>
+          <p>Once the editor has loaded, it makes no network request but for a few files of its own, from the same address, the first time they are needed. They are the picture on the File view’s Home page, the list of licences, the help topics, the file of a stencil you open, and five small illustrations.</p>
+          <p>Spelling dictionaries, and the window’s words in a language other than English, come in the same way.</p>
+          <p>A file you open is read on your computer, and a file you save or export is made there and handed to your browser.</p>
           <p>Close or reload the tab and the drawing in it is gone, so save what you want to keep. While a drawing has unsaved changes, your browser asks first.</p>
           <p>The browser version is a site of its own, beside this one, and loads nothing from any other. <a href="/privacy.html">Privacy details</a></p>
         </section>
         <section id="what-you-can-do">
           <h2>What you can do</h2>
-          <p>The editor starts on a new blank drawing, with the controls of the desktop window: drop shapes from the 275 built-in stencils, join them with connectors, type labels, change fonts, colours and lines, add pages, change the theme, and undo and redo.</p>
-          <p><strong>Open</strong> a drawing with File → Open or Ctrl+O, or drop a file on the page: Visio drawings, stencils and templates (<code>.vsdx</code>, <code>.vsdm</code>, <code>.vssx</code>, <code>.vssm</code>, <code>.vstx</code>, <code>.vstm</code>), draw.io diagrams (<code>.drawio</code>, <code>.dio</code>), Excalidraw drawings (<code>.excalidraw</code>, <code>.json</code>), <code>.odg</code>, <code>.otg</code> and <code>.fodg</code> files, and <code>.diacraft</code> files. A draw.io diagram or an Excalidraw drawing opens as a new drawing, and stencil files open from More Shapes → Open Stencil.</p>
-          <p><strong>Save</strong> writes the type you choose, such as <code>.diacraft</code>, <code>.vsdx</code>, <code>.odg</code> or <code>.drawio</code>. Where your browser lets a page write to a file you choose, Save writes to that file; in other browsers it downloads the file under the name you give. <strong>Export</strong> writes the page as PNG, SVG or PDF, and Print saves a PDF that you print from your PDF viewer.</p>
+          <p>The editor starts on a new blank drawing, with the controls of the desktop window. Drop shapes from the 275 built-in stencils, join them with connectors, type labels, change fonts, colours and lines, add pages, change the theme, and undo and redo.</p>
+          <p><strong>Open</strong> a drawing with File → Open or Ctrl+O, or drop a file on the page. It opens Visio drawings, stencils and templates (<code>.vsdx</code>, <code>.vsdm</code>, <code>.vssx</code>, <code>.vssm</code>, <code>.vstx</code>, <code>.vstm</code>), draw.io diagrams (<code>.drawio</code>, <code>.dio</code>), Excalidraw drawings (<code>.excalidraw</code>, <code>.json</code>), <code>.odg</code>, <code>.otg</code>, <code>.fodg</code> and <code>.diacraft</code> files.</p>
+          <p>It also opens older Visio XML drawings, stencils and templates (<code>.vdx</code>, <code>.vsx</code>, <code>.vtx</code>), BPMN models (<code>.bpmn</code>), Mermaid flowcharts (<code>.mmd</code>, <code>.mermaid</code>), graphs (<code>.dot</code>, <code>.gv</code>, <code>.graphml</code>) and SVG pictures.</p>
+          <p>A draw.io, Excalidraw, BPMN, Mermaid, graph or SVG file opens as a new drawing. Stencil files open from More Shapes → Open Stencil.</p>
+          <p><strong>Save</strong> writes the type you choose, such as <code>.diacraft</code>, <code>.vsdx</code>, <code>.odg</code> or <code>.drawio</code>. Where your browser lets a page write to a file you choose, Save writes to that file. In other browsers it downloads the file under the name you give.</p>
+          <p><strong>Export</strong> writes the page as PNG, SVG or PDF, and Print saves a PDF that you print from your PDF viewer.</p>
         </section>
         <section id="own-window">
           <h2>In a window of its own</h2>
-          <p>A browser tab keeps some keys for the browser: Ctrl+N opens another browser window, Ctrl+T a new tab and Ctrl+W closes the tab (Command instead of Ctrl on a Mac). DiaCraft can open in a window of its own, with no tabs and no address bar, where those keys go to the editor: Ctrl+N starts a new drawing, and Ctrl+W closes the window after it asks about unsaved changes. Ctrl+R, Ctrl+H and Ctrl+U belong to the editor in every window.</p>
-          <p>In Chrome and Edge, the File view’s Home page has a button, <strong>Open in its own window</strong>, which shows the browser’s own install prompt and puts a shortcut for DiaCraft on your computer. In Safari, choose File, then Add to Dock. Firefox has no windows of their own for web apps on Linux or macOS. In a tab, <strong>View, Full Screen</strong> gives the editor the keys the browser keeps, in Chrome and Edge, until you hold Esc.</p>
+          <p>A browser tab keeps some keys for the browser. Ctrl+N opens another browser window, Ctrl+T a new tab and Ctrl+W closes the tab. On a Mac, Command takes the place of Ctrl.</p>
+          <p>DiaCraft can open in a window of its own, with no tabs and no address bar, where those keys go to the editor. Ctrl+N starts a new drawing, and Ctrl+W closes the window after it asks about unsaved changes. Ctrl+R, Ctrl+H and Ctrl+U belong to the editor in every window.</p>
+          <p>In Chrome and Edge, the File view’s Home page has a button, <strong>Open in its own window</strong>. It shows the browser’s install prompt and puts a shortcut for DiaCraft on your computer. In Safari, choose File, then Add to Dock. Firefox has no windows of their own for web apps on Linux or macOS.</p>
+          <p>In a tab, <strong>View, Full Screen</strong> gives the editor the keys the browser keeps, in Chrome and Edge, until you hold Esc.</p>
         </section>
         <section id="limits">
           <h2>What the desktop app does and this version does not</h2>
@@ -113,12 +120,14 @@
         </section>
         <section id="browsers">
           <h2>Which browsers work</h2>
-          <p>DiaCraft draws with WebGPU where your browser offers it, and with WebGL 2 where it does not, so it needs a recent desktop browser with WebAssembly and one of the two. It has been run in current releases of Chrome and Firefox on Linux. Other recent desktop browsers, such as Edge and Safari, should work and have not been tried, and neither have phones and tablets. If your browser cannot start the editor, the page says so.</p>
+          <p>DiaCraft draws with WebGPU where your browser offers it, and with WebGL 2 where it does not. It needs a recent desktop browser with WebAssembly and one of the two. It has been run in current releases of Chrome and Firefox on Linux.</p>
+          <p>Other recent desktop browsers, such as Edge and Safari, should work and have not been tried. DiaCraft was tried by hand on one phone for 0.2.8: dragging and placing shapes worked. Tablets and pens have not been tried (<a data-repo="/blob/HEAD/docs/hardware-parity.md" href="https://github.com/intergrado/diacraft/blob/HEAD/docs/hardware-parity.md" referrerpolicy="strict-origin">hardware parity</a>). If your browser cannot start the editor, the page says so.</p>
         </section>
         <section id="host-it-yourself">
           <h2>Host it yourself</h2>
           <p>Each release has the browser version as one download, <code>diacraft-&lt;version&gt;-web.zip</code>, on the Releases page of <a data-repo="" href="https://github.com/intergrado/diacraft" referrerpolicy="strict-origin">the project on GitHub</a>, with its checksum in <code>SHA256SUMS.txt</code>. Unzip it into the root of a site or into any folder, such as <code>/tools/diacraft/</code>, and open the folder’s address in a browser, with the slash at the end.</p>
-          <p>The server only sends files: no program runs on it, and it needs no database. Send <code>.wasm</code> files as <code>application/wasm</code>, so that a server that compresses by type compresses the program. Serve the page over HTTPS or from <code>localhost</code>: browsers offer writing to a file, the clipboard and a window of its own only to such a page. Your copy sends no drawing and no usage data anywhere, and keeps its settings in each person’s browser; the README in the zip has the details. To update, replace the whole folder.</p>
+          <p>The server only sends files: no program runs on it, and it needs no database. Send <code>.wasm</code> files as <code>application/wasm</code>, so that a server that compresses by type compresses the program. Serve the page over HTTPS or from <code>localhost</code>: browsers offer writing to a file, the clipboard and a window of its own only to such a page.</p>
+          <p>Your copy sends no drawing and no usage data anywhere, and keeps its settings in each person’s browser. The README in the zip has the details. To update, replace the whole folder.</p>
         </section>
         <section id="libraries">
           <h2>The libraries inside it</h2>

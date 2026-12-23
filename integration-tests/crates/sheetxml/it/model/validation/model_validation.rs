@@ -7,7 +7,7 @@ use diacraft_container::xml::{El, Node};
 use diacraft_doc::{Document, Issue, Kept, Passthrough, Properties, RawAttrs, RawElement, RawNode, Rule, RuleSet, Validation};
 use diacraft_sheetxml::model::{Budget, MemBlobs, decode, encode};
 
-use super::model_util::{pack, round_trip};
+use crate::model::model_util::{pack, round_trip};
 
 fn rule(id: u32, name: &str) -> Rule {
     Rule {

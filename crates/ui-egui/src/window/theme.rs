@@ -4,6 +4,12 @@
 //! place to read and change, and a colour cannot be picked per widget by accident (a test scans the
 //! sources for that). The values are DiaCraft's own: a light theme (the default) and a dark one.
 
+mod sizes;
+mod visuals;
+
+pub use sizes::{select, size};
+pub use visuals::apply;
+
 use egui::{Color32, Theme};
 
 /// The colours of one theme.
@@ -133,7 +139,7 @@ pub struct Tokens {
     pub edit_line: Color32,
     /// The translucent fill of the preview of a shape in motion.
     pub edit_fill: Color32,
-    /// The pale blue behind the characters selected in the text edited in place (owner, 2026-11-27). It lies on the white page, so it is the same in both themes.
+    /// The pale blue behind the characters selected in the text edited in place. It lies on the white page, so it is the same in both themes.
     pub text_selection: Color32,
     /// The teal caret of the text edited in place. The same in both themes, on the page.
     pub text_caret: Color32,
@@ -160,8 +166,7 @@ pub struct Tokens {
     pub glue_halo: Color32,
     /// A connector end that is free.
     pub glue_off: Color32,
-    /// The handle at the middle of a leg of the connector selected, and at the bend a leg being dragged comes to: a filled blue disc (
-    /// the selection look's R30, "a bend or middle handle is a filled blue disc").
+    /// The handle at the middle of a leg of the connector selected, and at the bend a leg being dragged comes to: a filled blue disc (the selection look's R30, "a bend or middle handle is a filled blue disc").
     pub bend_handle: Color32,
     /// The yellow handle at the end of a callout's leader, which a drag drops on a shape to tie the callout to it ("a yellow handle").
     pub callout_handle: Color32,
@@ -175,15 +180,16 @@ pub struct Tokens {
     pub guide_halo: Color32,
     /// What a drag snapped to: the line or the place the engine's snap pulled it to.
     pub snap_mark: Color32,
-    /// An AutoConnect arrow: the small pale sky-blue triangle at a side of the shape the pointer is on (as corrected them: the
-    /// desktop's five published pictures draw the arrows pale sky blue, and the gray triangles of the connectors page are the web app's; a later ruling replaced the earlier
-    /// gray). As pale as the page allows: it reads on the white page and, at the page's edge, on the canvas (3:1 or more on both, in each theme: `tests/it/theme.rs`).
+    /// An AutoConnect arrow: the small pale sky-blue triangle at a side of the shape the pointer is on (the
+    /// desktop's five published pictures draw the arrows pale sky blue, and the gray triangles of the connectors page are the web app's). As pale as
+    /// the page allows: it reads on the white page and, at the page's edge, on the canvas (3:1 or more on both, in each theme:
+    /// `integration-tests/crates/ui-egui/it/window/theme/theme.rs`).
     pub auto_arrow: Color32,
     /// The AutoConnect arrow under the pointer: a deeper blue (the same pictures draw one on the arrow the pointer is near; no page gives either in words).
     pub auto_arrow_hot: Color32,
 
     // ---- the ShapeSheet window (SHEETWIN): what a cell's colour says of where it comes from
-    /// The text of a cell the sheet holds itself (a formula, a value or `No Formula`): blue, with a dot at the cell's left edge so that the difference does not rest on colour (design 5.6).
+    /// The text of a cell the sheet holds itself (a formula, a value or `No Formula`): blue, with a dot at the cell's left edge so that the difference does not rest on colour.
     pub sheet_local: Color32,
     /// The text of a cell found nowhere, which reads its default.
     pub sheet_default: Color32,
@@ -234,6 +240,7 @@ pub struct Tokens {
 
 impl Tokens {
     /// The dark theme.
+    #[expect(clippy::too_many_lines, reason = "value table: one field a line")]
     pub const fn dark() -> Tokens {
         Tokens {
             top_bar_fill: Color32::from_gray(32),
@@ -346,6 +353,7 @@ impl Tokens {
     }
 
     /// The light theme: the default.
+    #[expect(clippy::too_many_lines, reason = "value table: one field a line")]
     pub const fn light() -> Tokens {
         Tokens {
             top_bar_fill: Color32::from_gray(239),
@@ -482,7 +490,7 @@ impl Tokens {
     }
 
     /// The accent's faint wash: the page's new outline while a Ctrl drag of its edge or corner resizes it.
-    pub fn accent_wash(&self) -> Color32 {
+    pub(crate) fn accent_wash(&self) -> Color32 {
         self.accent.gamma_multiply(0.06)
     }
 
@@ -490,31 +498,21 @@ impl Tokens {
     pub fn get(ctx: &egui::Context) -> Tokens {
         Tokens::for_theme(ctx.theme())
     }
-
-    pub fn visuals(&self, theme: Theme) -> egui::Visuals {
-    pub const HANDLE_RING: f32 = 1.0;
-    pub const ROTATE_GLYPH: f32 = 21.0;
-    pub const END_DISC: f32 = 9.0;
-    pub const END_HALO: f32 = 1.0;
-    pub const END_SQUARE: f32 = 6.0;
-    pub const BEND_HALO: f32 = 1.0;
-    pub const BEND_LEG: f32 = 24.0;
-    pub const PIN_LINE: f32 = 1.0;
 }
 
 /// A colour of the drawing's own, as the person chose it or the document holds it: the swatches of a palette and the bar under a colour control.
 /// It is not a colour of the window, so it is no token; it is made here, the one file that spells a colour.
-pub fn document_colour(r: u8, g: u8, b: u8) -> Color32 {
+pub(crate) fn document_colour(r: u8, g: u8, b: u8) -> Color32 {
     Color32::from_rgb(r, g, b)
 }
 
-/// A colour of the drawing with an opacity `a` (255 is opaque): a transparent fill, a stop of a gradient or a shadow in a swatch. Like [`document_colour`] it is the
+/// A colour of the drawing with an opacity `a` (255 is opaque): a transparent fill, a stop of a gradient or a shadow in a swatch. Like `document_colour` it is the
 /// drawing's colour and not the window's.
-pub fn document_colour_alpha(r: u8, g: u8, b: u8, a: u8) -> Color32 {
+pub(crate) fn document_colour_alpha(r: u8, g: u8, b: u8, a: u8) -> Color32 {
     Color32::from_rgba_unmultiplied(r, g, b, a)
 }
 
-/// The inks of the Quayside Folio template frame (`docs/design/decorative-sets/0.2.6/template-frame-implementation.md`). A template's picture is a picture of a
+/// The inks of the Quayside Folio template frame. A template's picture is a picture of a
 /// drawing, the same in a light window and a dark one, so these are no token of a theme; they stand here, in the one file that spells a colour.
 pub mod folio {
     use egui::Color32;
@@ -541,17 +539,17 @@ pub mod effect_art {
     /// The surface a material's ball has.
     pub const MATERIAL: [u8; 3] = [0x5E, 0x92, 0xC8];
     /// The surface a light's ball has.
-    pub const LIT: [u8; 3] = [0xC9, 0xCD, 0xD4];
+    pub(crate) const LIT: [u8; 3] = [0xC9, 0xCD, 0xD4];
     /// A white light.
     pub const WHITE: [u8; 3] = [0xFF, 0xFF, 0xFF];
     /// The warm materials and lights, each a shade of its own.
     pub const WARM: [u8; 3] = [0xFF, 0xE3, 0xBC];
-    pub const MORNING: [u8; 3] = [0xFF, 0xF0, 0xC8];
+    pub(crate) const MORNING: [u8; 3] = [0xFF, 0xF0, 0xC8];
     pub const SUNRISE: [u8; 3] = [0xFF, 0xD2, 0x8C];
     pub const SUNSET: [u8; 3] = [0xFF, 0xA8, 0x74];
     /// The cool lights.
-    pub const CHILLY: [u8; 3] = [0xCF, 0xE4, 0xFF];
-    pub const FREEZING: [u8; 3] = [0x9C, 0xC2, 0xFF];
+    pub(crate) const CHILLY: [u8; 3] = [0xCF, 0xE4, 0xFF];
+    pub(crate) const FREEZING: [u8; 3] = [0x9C, 0xC2, 0xFF];
 
     /// A colour of a lit ball from its red, green and blue and its opacity.
     pub fn pixel(rgb: [u8; 3], alpha: u8) -> Color32 {
@@ -565,6 +563,6 @@ pub fn font(size: f32) -> egui::FontId {
 }
 
 /// A real stronger face when available, with the regular face as fallback.
-pub fn font_strong(size: f32) -> egui::FontId {
-    egui::FontId::new(size, crate::fonts::strong_family())
+pub(crate) fn font_strong(size: f32) -> egui::FontId {
+    egui::FontId::new(size, crate::window::fonts::strong_family())
 }

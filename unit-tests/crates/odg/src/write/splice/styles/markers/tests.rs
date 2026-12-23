@@ -1,13 +1,13 @@
 //! Names, widths, band classes and the read-back of the markers of the line ends.
 
-use super::*;
+use super::super::super::styles::markers::*;
 
-fn key(number: u32, band: u32) -> Key {
+pub(super) fn key(number: u32, band: u32) -> Key {
     Key { number, band }
 }
 
 /// The definition of a marker: what the plumbing of a save names.
-fn def(number: u32, band: u32) -> Def {
+pub(super) fn def(number: u32, band: u32) -> Def {
     Def::Marker(key(number, band))
 }
 
@@ -127,12 +127,11 @@ fn the_element_names_the_marker_gives_its_display_name_and_holds_its_form() {
 }
 
 /// A `styles.xml` whose `office:styles` holds `inner`.
-fn styles_with(inner: &str) -> Vec<u8> {
+pub(super) fn styles_with(inner: &str) -> Vec<u8> {
     format!(
         r#"<office:document-styles xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0" xmlns:svg="urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0"><office:styles>{inner}</office:styles></office:document-styles>"#
     )
     .into_bytes()
-}
 }
 
 #[test]

@@ -9,8 +9,8 @@ use diacraft_doc::{
 use diacraft_odg::package::Package;
 use diacraft_odg::{Limits, WriteError, WriteOptions, read, write_with};
 
-use crate::model_write::blank;
-use crate::write_core::PNG;
+use crate::write::model::document::model_write::blank;
+use crate::write::plan::write_core::PNG;
 
 const PAGE: &str = "/visio/pages/page1.xml";
 const OBJECT: &str = "/visio/embeddings/oleObject1.bin";
@@ -181,7 +181,7 @@ fn an_object_that_is_not_carried_natively_rides_in_the_carrier_and_comes_back_by
     assert!(matches!(&refused, WriteError::Unsupported(w) if w.contains("does not draw")), "{refused}");
 }
 
-/// **The drawing as the file the model writer wrote holds it of what rides.** The model writer writes a carried object as an object frame and takes the VSDX embedding (and the
+/// **The drawing as the file the model writer wrote holds what rides.** The model writer writes a carried object as an object frame and takes the VSDX embedding (and the
 /// relationship that named it) out of what rides; a drawing saved into that file with the embedding still riding was an edit with identical bytes, and an edit wrote the object a second time in
 /// DiaCraft's own folder. `without_carried_objects` gives the drawing as the file has it: no embedding, no relationship, the same shapes and pages; `None` where nothing was carried.
 #[test]
@@ -212,6 +212,27 @@ fn a_save_into_the_file_the_model_writer_wrote_is_no_edit_with_the_embedding_out
     assert_eq!(again.bytes, first.bytes, "and the file is as it was");
     let whole = write_with(&doc, Some(&original), &WriteOptions::default()).unwrap();
     assert!(whole.edited, "the drawing whole is the edit that wrote the object again");
+}
+
+/// A copy of a page has no part of its own, and its shape says the part its relationship id belongs to: its object is a frame of the copy, with or without the page it was copied from.
+#[test]
+fn an_object_of_a_copied_page_is_a_frame_of_the_copy_with_or_without_the_page_copied() {
+    let object = compound(CLASS);
+    let mut doc = drawing(object.clone(), PNG.to_vec(), true);
+    let mut copy = diacraft_doc::Page::clone(doc.pages.get(0).unwrap());
+    copy.id = 7;
+    copy.name = Arc::from("Copy");
+    copy.leave_package();
+    doc.pages.push(Arc::new(copy));
+    for frames in [2, 1] {
+        let bytes = written(&doc).unwrap_or_else(|e| panic!("{frames} pages: {e}"));
+        let package = Package::read(&bytes, &Limits::default()).unwrap();
+        assert_eq!(part(&package, "content.xml").matches("<draw:object-ole").count(), frames, "{frames} pages");
+        for n in 1..=frames {
+            assert_eq!(package.part(&format!("Object {n}")), Some(&object[..]), "{frames} pages: the object of page {n}");
+        }
+        doc.pages.remove(0).unwrap();
+    }
 }
 
 /// A black-box check against LibreOffice, run by hand (ignored): the object written as `draw:object-ole` goes to `$ODG_OUT_DIR/in/ole.odg` for `soffice --convert-to pdf`.

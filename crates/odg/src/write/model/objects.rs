@@ -1,24 +1,21 @@
-//! A VSDX OLE object written as an ODF object frame (the native-format design's §4.5, Owner 9).
+//! A VSDX OLE object written as an ODF object frame.
 //!
-//! A shape of a drawing that came from a VSDX file is a **carried object** when all four hold: its `ForeignType` is `Object`; its `Rel` names an internal `oleObject` relationship from the
-//! page's part; the target part is a compound file; and the relationship part beside it names exactly one internal picture, whose bytes (the shape's replacement picture, which the VSDX
-//! reader loaded) are one of the pictures DiaCraft tells by their bytes. It is then written as the frame R20 describes: **`draw:object-ole`** with `xlink:href="./Object N"`, the three link
-//! attributes and `draw:class-id` (the compound file's class, bare, left out when null), then **`draw:image`** naming `./ObjectReplacements/Object N`; and the package gets the two entries
-//! of R21: `Object N`, the part's bytes unchanged, typed `application/vnd.sun.star.oleobject`, and `ObjectReplacements/Object N`, the replacement picture's bytes unchanged, typed by what
-//! the picture is. N is the lowest number above every `Object N` in use. Nothing is written for `ShowAsIcon` or a draw aspect: the attributes of the `ForeignData` other than the type
-//! are the shape's tier 2.
+//! A shape from a VSDX file is a carried object when the four conditions hold: its `ForeignType` is `Object`, its `Rel` names an internal
+//! `oleObject` part, that part is a compound file, and the one picture beside it is one DiaCraft tells by its bytes. Before the splice, [`carry`]
+//! rewrites each such shape of the model as the frame an `.odg` reader would have made of it (`draw:object-ole` and `draw:image`), adds
+//! the two entries (`Object N` and `ObjectReplacements/Object N`, N the lowest number above every one in use), and takes out the VSDX parts it
+//! carried. `ShowAsIcon` and the draw aspect are not written.
 //!
-//! This is done to the **model** before the splice (the frame is the shape's own kept markup, which the new-shape path writes back, and the entries are package entries of the model's):
-//! [`carry`] gives the model with each such shape rewritten as the object frame an `.odg` reader would have made of it, and with the VSDX parts it carried taken out. **An object that is not
-//! carried is left as it is**, and the plan refuses it in words, as it refuses every VSDX part an `.odg` has no place for yet. Every object looked at is a step, charged
-//! before it is looked at; the walk of a page's shapes is bounded by the model's own depth.
+//! An object that is not carried is left as it is, and the plan refuses it in words. Every object looked at is a step charged first, and the walk of
+//! a page's shapes is bounded by the model's depth. What the relationships and the parts say of the objects is indexed once, each of those walks charged: a page of
+//! many objects does not look through them once for each.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use diacraft_doc::{Document, Format, MAX_SHAPE_DEPTH, Part, PartRole, RawAttrs, RawElement, RawNode, Shape, ShapeList, ShapeType};
 
-use crate::picturetype::picture_kind;
+use crate::package::picturetype::picture_kind;
 use crate::write::{WriteError, WriteWork};
 
 /// The media type R21 gives an object entry.
@@ -37,16 +34,22 @@ pub(crate) struct Carried {
 
 /// Everything [`carry`] needs while it walks, and what it makes.
 struct Walk<'a> {
-    doc: &'a Document,
-    used: HashSet<u64>,
+    embedded: Embedded<'a>,
+    /// The highest number `N` of an `Object N` in use, 0 when there is none.
+    largest: u64,
     entries: Vec<Arc<Part>>,
     taken: HashSet<String>,
     rels: HashSet<(String, String)>,
 }
 
+/// The embedded compound file an internal `oleObject` relationship names, by its source part and its `Id` in lower case (as OPC compares them), as R19 asks it of
+/// the part: a VSDX embedding, with exactly one internal picture beside it. `None` for a relationship that names none.
+type Embedded<'a> = HashMap<(&'a str, String), Option<&'a Arc<Part>>>;
+
 impl Walk<'_> {
-    /// The object frame of the shape `shape` of the page whose part is `page_part`, when it is a carried object: the shape rewritten, with its two entries made.
-    fn object(&mut self, shape: &Shape, page_part: &str) -> Option<Shape> {
+    /// The object frame of the shape `shape` of the page whose part is `page_part`, when it is a carried object: the shape rewritten, with its two entries made. A page with no part is a
+    /// copy, and its shapes say the part their `Rel`s belong to ([`Shape::rel_source`]).
+    fn object(&mut self, shape: &Shape, page_part: Option<&str>) -> Option<Shape> {
         if shape.kind != ShapeType::Foreign {
             return None;
         }
@@ -55,24 +58,14 @@ impl Walk<'_> {
             return None;
         }
         let (rel_id, picture) = (foreign.rel_id.as_deref()?, foreign.picture.as_deref()?);
-        let held = self.doc.vsdx.as_ref()?;
-        let rel = held
-            .rels
-            .iter()
-            .find(|r| &*r.source == page_part && r.id.eq_ignore_ascii_case(rel_id) && !r.external && r.kind.ends_with("/oleObject"))?;
-        let name = resolve(page_part, &rel.target)?;
-        let part = self.doc.parts.iter().find(|p| p.format == Format::Vsdx && p.name.eq_ignore_ascii_case(&name) && p.role == PartRole::Embedding)?;
+        let source = page_part.or_else(|| shape.rel_source())?;
+        let part = (*self.embedded.get(&(source, rel_id.to_ascii_lowercase()))?)?;
         let class = compound_class(&part.bytes)?;
-        // The relationship part beside the object names exactly one internal picture, and the shape's replacement is a picture DiaCraft tells by its bytes.
-        let mut images = part.rels.iter().filter(|r| r.kind.ends_with("/image"));
-        let (Some(image), None) = (images.next(), images.next()) else { return None };
-        if image.external {
-            return None;
-        }
+        // The shape's replacement is a picture DiaCraft tells by its bytes.
         let kind = picture_kind(&picture.bytes)?;
         // N is the lowest number above every one in use.
-        let number = self.used.iter().max().map_or(1, |m| m.saturating_add(1));
-        self.used.insert(number);
+        let number = self.largest.saturating_add(1);
+        self.largest = number;
         let (object_name, replacement_name) = (format!("Object {number}"), format!("ObjectReplacements/Object {number}"));
         let part_entry = |name: String, media: &str, role: PartRole, bytes: Arc<[u8]>| {
             Arc::new(Part {
@@ -88,7 +81,7 @@ impl Walk<'_> {
         self.entries.push(part_entry(object_name.clone(), OBJECT_MEDIA, PartRole::Embedding, Arc::clone(&part.bytes)));
         self.entries.push(part_entry(replacement_name.clone(), kind.media, PartRole::ObjectReplacement, Arc::clone(&picture.bytes)));
         self.taken.insert(part.name.to_string());
-        self.rels.insert((page_part.to_owned(), rel_id.to_owned()));
+        self.rels.insert((source.to_owned(), rel_id.to_owned()));
         // The frame's children, as an `.odg` reader keeps them: the object first, then the replacement picture. The hrefs spell the space raw.
         let href = format!("./{object_name}");
         let image_href = format!("./{replacement_name}");
@@ -118,7 +111,7 @@ impl Walk<'_> {
     }
 
     /// The shapes of a page's list (or of a group's), rewritten where one is a carried object: `None` when none changed.
-    fn shapes(&mut self, list: &ShapeList, page_part: &str, depth: usize, work: &mut WriteWork) -> Result<Option<ShapeList>, WriteError> {
+    fn shapes(&mut self, list: &ShapeList, page_part: Option<&str>, depth: usize, work: &mut WriteWork) -> Result<Option<ShapeList>, WriteError> {
         if depth > MAX_SHAPE_DEPTH {
             return Ok(None);
         }
@@ -211,17 +204,43 @@ fn resolve(source: &str, target: &str) -> Option<String> {
     Some(format!("/{}", path.join("/")))
 }
 
-/// The numbers `N` in the names of the model's own `Object N` entries (a folder or a file), and those the save has made.
-fn numbers_in_use(doc: &Document) -> HashSet<u64> {
-    doc.parts
-        .iter()
-        .filter(|p| p.format == Format::Odf)
-        .filter_map(|p| {
-            let name = p.name.strip_prefix("ObjectReplacements/").unwrap_or(&p.name);
-            let rest = name.strip_prefix("Object ")?;
-            rest.split(['/', '.']).next()?.parse::<u64>().ok()
-        })
-        .collect()
+/// The index [`Walk`] finds its objects by, and the highest `N` of the model's own `Object N` entries (a folder or a file): one walk of the parts and one of the
+/// relationships of the VSDX data, each charged.
+fn indexed<'a>(doc: &'a Document, work: &mut WriteWork) -> Result<(Embedded<'a>, u64), WriteError> {
+    let too_many = |max: usize| WriteError::Limit { what: "memory for the relationships and parts of the drawing", max: max as u64 };
+    let parts = doc.parts.len();
+    work.charge_steps(parts)?;
+    let mut largest = 0u64;
+    // The embeddings by name, the first of a name: `None` for one that has not exactly one internal picture beside it.
+    let mut embeddings: HashMap<String, Option<&Arc<Part>>> = HashMap::new();
+    embeddings.try_reserve(parts).map_err(|_| too_many(parts))?;
+    for part in doc.parts.iter() {
+        match part.format {
+            Format::Odf => {
+                let name = part.name.strip_prefix("ObjectReplacements/").unwrap_or(&part.name);
+                let number = name.strip_prefix("Object ").and_then(|rest| rest.split(['/', '.']).next()?.parse::<u64>().ok());
+                largest = largest.max(number.unwrap_or(0));
+            }
+            Format::Vsdx if part.role == PartRole::Embedding => {
+                embeddings.entry(part.name.to_ascii_lowercase()).or_insert_with(|| {
+                    let mut images = part.rels.iter().filter(|r| r.kind.ends_with("/image"));
+                    matches!((images.next(), images.next()), (Some(image), None) if !image.external).then_some(part)
+                });
+            }
+            _ => {}
+        }
+    }
+    let rels = doc.vsdx.as_ref().map_or(&[][..], |held| held.rels.as_slice());
+    work.charge_steps(rels.len())?;
+    let mut embedded: Embedded<'a> = HashMap::new();
+    for rel in rels.iter().filter(|r| !r.external && r.kind.ends_with("/oleObject")) {
+        embedded.try_reserve(1).map_err(|_| too_many(rels.len()))?;
+        embedded.entry((&*rel.source, rel.id.to_ascii_lowercase())).or_insert_with(|| {
+            let name = resolve(&rel.source, &rel.target)?;
+            embeddings.get(&name.to_ascii_lowercase()).copied().flatten()
+        });
+    }
+    Ok((embedded, largest))
 }
 
 /// An element made by hand: `name` with `attrs` and no children.
@@ -234,15 +253,15 @@ pub(super) fn carry(doc: &Document, work: &mut WriteWork) -> Result<Option<Carri
     if doc.vsdx.is_none() || !doc.parts.iter().any(|p| p.format == Format::Vsdx && p.role == PartRole::Embedding) {
         return Ok(None);
     }
-    let mut walk = Walk { doc, used: numbers_in_use(doc), entries: Vec::new(), taken: HashSet::new(), rels: HashSet::new() };
+    let (embedded, largest) = indexed(doc, work)?;
+    let mut walk = Walk { embedded, largest, entries: Vec::new(), taken: HashSet::new(), rels: HashSet::new() };
     let mut out = doc.clone();
     let mut any = false;
     for (at, page) in doc.pages.iter().enumerate() {
-        let Some(part) = page.part_name.as_deref() else { continue };
         if page.background {
             continue;
         }
-        if let Some(shapes) = walk.shapes(&page.shapes, part, 0, work)?
+        if let Some(shapes) = walk.shapes(&page.shapes, page.part_name.as_deref(), 0, work)?
             && let Some(slot) = out.pages.get_mut(at)
         {
             Arc::make_mut(slot).shapes = shapes;
@@ -251,6 +270,19 @@ pub(super) fn carry(doc: &Document, work: &mut WriteWork) -> Result<Option<Carri
     }
     if !any {
         return Ok(None);
+    }
+    // A part that a row the frames do not replace still reaches stays beside them: a master's shape, or a background page's, may name the object a shape of a page names, and gets no frame.
+    if let Some(held) = doc.vsdx.as_deref() {
+        work.charge_steps(held.rels.len())?;
+        let replaced: HashSet<(&str, String)> = walk.rels.iter().map(|(source, id)| (source.as_str(), id.to_ascii_lowercase())).collect();
+        let reached: HashSet<String> = held
+            .rels
+            .iter()
+            .filter(|r| !r.external && !replaced.contains(&(&*r.source, r.id.to_ascii_lowercase())))
+            .filter_map(|r| resolve(&r.source, &r.target))
+            .map(|name| name.to_ascii_lowercase())
+            .collect();
+        walk.taken.retain(|name| !reached.contains(&name.to_ascii_lowercase()));
     }
     // The VSDX parts that were carried are out; the model's entries for the frames are in.
     let kept: Vec<Arc<Part>> = out.parts.iter().filter(|p| !walk.taken.contains(&*p.name)).cloned().collect();
@@ -281,7 +313,5 @@ pub(super) fn without_carried(doc: &Document, work: &mut WriteWork) -> Result<Op
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-}
+#[path = "../../../../../unit-tests/crates/odg/src/write/model/objects/tests.rs"]
+mod tests;

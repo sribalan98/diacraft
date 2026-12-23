@@ -1,102 +1,92 @@
-//! **The rows of a page or master part a save makes new**: a `ForeignData`'s `Rel` is an `r:id` of the relationships of the part its
-//! shape is in, so a part that a save makes for a page or a master that had none (a page added, a copy of a page, a master of a drawing that came from no VSDX file) must have a row for every
-//! picture, embedded object and other part its shapes name, or the shapes lose them. The save into a file makes those rows here for pages (`mod.rs`, `pages_index_edit`) and for masters
-//! (`mod.rs`, `masters`; a drawing with no file is the skeleton of a new package patched the same way), and the model writer for pages (`held.rs`, `model.rs`; it makes a master's rows itself,
-//! in `model.rs`, `attach`).
+//! The rows of a page or master part a save makes new: a `ForeignData`'s `Rel` names a row of the part its shape
+//! is in, so a new part (a page added, a copy of a page, a master of a drawing that came from no VSDX file) needs a row for every picture, embedded
+//! object and other part its shapes name, or the shapes lose them.
 //!
-//! **Where a row leads** ([`Leads`]): a shape that names a relationship came from a page of the drawing that holds the same `ForeignData` (the very allocation, which a copy of a page shares,
-//! else the same id, picture and attributes), and its row is the row of that page's part: **the same target, so two pages reach one part and nothing is copied**. A shape whose source is not
-//! found, and a picture that names no relationship (another format's), get a row to a part that holds the picture: a part of the file that has its bytes, else one made from the model's bytes
-//! (shared with the model, not copied). A shape with neither is left as it is.
-//!
-//! **The ids** are unique in the part: a shape keeps the id it names when no row of the part has it (so the file says what the model says, and the next save has nothing to write for it), takes
-//! the row of an earlier shape that leads to the same place when its own is taken, and is given a new one otherwise; its `Rel` is then written with that id. The rows a page has beside these (to
-//! its masters and its background page) are made after them, with ids of their own.
-//!
-//! **Costs** (the security scan): the shapes of every page are walked once to know where each `ForeignData` is, a part's rows are mapped by `Id` once, and a shape's row is
-//! one look in that map, so a copy of `n` shapes naming `n` rows is `n` looks and not `n * n / 2`. The model writer's search for a shape whose page is gone looks at no more than
-//! [`MAX_GONE_TRIES`] rows of one `Id`, in maps of the rows of the parts not written and of what each held part reaches, made once, and keeps its answer for the `Id` and the picture. Every row
-//! put in a map and every look is counted with the writers' other rows (`work::rels` for the save into a file, `work::model_row` for the model writer).
+//! Both writers make them through [`carry`] and [`Leads`]: the save into a file for pages and masters, the model writer for pages (it makes a master's
+//! rows itself, in `from_model/model.rs`). A shape's row leads where the row of the page it came from leads (the page that holds the same
+//! `ForeignData`, by allocation, else the part the shape says, else by id, picture and attributes: `led.rs`), so two pages reach one part and nothing is copied; a shape whose source is
+//! not found or not known, and a picture that names no relationship, get a row to a part that holds the picture ([`Leads::picture`]). The ids are unique
+//! in the part ([`row_for`]). Every row put in a map and every look is counted with the writers' other rows (`work::rels`, `work::model_row`), so that a copy of
+//! `n` shapes naming `n` rows is `n` looks and not `n * n / 2`.
+
+mod carried;
+mod gone_rows;
+mod ids;
+mod kept;
+mod lead;
+mod led;
+mod model_leads;
+mod sources;
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use diacraft_doc::{Document, Ext, ForeignData, MAX_SHAPE_DEPTH, Master, Media, Page, Passthrough, Placed, RawNode, Shape, ShapeList};
-use diacraft_opc::name::{fold, resolve};
-
-mod kept;
-
-use super::build::rest_of;
-use super::held::{Book, IMAGE, plausible};
-use super::model::{attrs_of, picture_content_type, picture_type, shown};
-use super::parts::{RelRow, folder_of, relative_target};
-use super::{NameWalk, Plan, R, WriteError};
-pub(super) struct Lead {
-    fn picture(part: &str) -> Lead {
-    pub(super) fn object(part: &str) -> Lead {
-        Lead { ty: super::objects::ole_rel(), target: part.to_owned(), external: false }
-    fn key(&self) -> (String, String, bool) {
-    pub(super) fn row(&self, id: &str, source: &str) -> RelRow {
+use crate::ns::IMAGE;
+use crate::write::from_model::held::{self, Book, plausible};
+use crate::write::from_model::model::{attrs_of, picture_content_type, picture_type, shown};
+use crate::write::trees::build::rest_of;
+use crate::write::trees::parts::{folder_of, relative_target};
+use crate::write::trees::patch::{ShapeKey, shape_key};
+use crate::write::{NameWalk, Plan, R, WriteError};
+pub(in crate::write) use carried::Carried;
+use diacraft_doc::{Document, Ext, ForeignData, MAX_SHAPE_DEPTH, Master, Media, Page, Passthrough, Shape, ShapeList};
+use diacraft_opc::name::fold;
+use ids::{Asked, Ids};
+pub(in crate::write) use lead::Lead;
+pub(in crate::write) use led::Led;
+pub(in crate::write) use model_leads::ModelLeads;
+pub(in crate::write) use sources::{Sources, SpliceRows};
 
 /// Where an object frame an `.odg` made leads once it is written as an embedding (`objects.rs`): the row to its object part, and the attributes its `ForeignData` is written with.
-pub(super) struct ObjectLead {
+pub(in crate::write) struct ObjectLead {
     pub lead: Lead,
     pub attrs: diacraft_doc::RawAttrs,
 }
 
 /// What a writer knows of where the relationships of the shapes of a new part lead.
-pub(super) trait Leads {
-    /// The row a shape's `Rel` names in the part of the page the shape came from, when that page and the row are found and the row leads to a part the package holds.
-    fn named(&mut self, foreign: &Arc<ForeignData>) -> R<Option<Lead>>;
+pub(in crate::write) trait Leads {
+    /// The pages the shapes may have come from.
+    fn sources(&mut self) -> &mut Sources;
+    /// Whether the part `part`, which a shape says its ids belong to, is there with its rows: the part of a page, or of one taken out whose rows are still held.
+    fn has_source(&mut self, part: &str) -> bool;
+    /// Where the row of `Id` `id` of the part `part` of one of those pages leads, when there is one and it leads outside or to a part the package holds.
+    fn row(&mut self, part: &str, id: &str) -> R<Option<Lead>>;
+    /// [`Leads::row`] for an id in the kept markup of a shape (`kept.rs`).
+    fn kept_row(&mut self, part: &str, id: &str) -> R<Option<Lead>> {
+        self.row(part, id)
+    }
+    /// Where the rows of `Id` `id` of the pages taken out before the save lead, of those that lead to what shows the picture `shown`, when such pages are not among the sources.
+    fn gone(&mut self, _id: &str, _shown: &Media) -> Led {
+        Led::Nowhere
+    }
     /// A row to a part that holds the picture: one the package has, or one made for it.
     fn picture(&mut self, media: &Arc<Media>) -> R<Option<Lead>>;
     /// The row to the object part of a shape that is an object frame carried back, which the writer has written as an embedding, and the attributes of its `ForeignData`: **the fallback picture hangs
     /// off the object part, so the page has a row to the object and none to the picture**.
     fn object(&mut self, shape: &Arc<Shape>) -> R<Option<ObjectLead>>;
-    /// The row a relationship id of a shape's kept markup names in the part of the page the shape came from (`kept.rs`): the kept nodes `list` the shape holds, the place `at`
-    /// of the node with the id among them, and the id. As [`Leads::named`], for a `ForeignData` the reader did not read.
-    fn named_kept(&mut self, list: &Arc<Vec<Placed>>, at: usize, id: &str) -> R<Option<Lead>>;
     /// The drawing written, whose stand-ins say what a picture shows.
     fn doc(&self) -> &Document;
 }
 
-pub(super) struct Carried {
-    pub(super) fn reached(&self) -> impl Iterator<Item = String> + '_ {
-/// The ids given in one part.
-#[derive(Default)]
-struct Ids {
-    /// Where the row of each id given leads, by the id in lower case.
-    by_id: HashMap<String, (String, String, bool)>,
-    /// The id of the first row given to each place.
-    by_lead: HashMap<(String, String, bool), String>,
-    /// Where each `ForeignData` met in the part leads, by its allocation.
-    leads: HashMap<usize, Option<Lead>>,
-    /// Where each relationship id of kept markup met in the part leads, by the allocation of the kept nodes, the place of the node and the id: the shapes that share their kept nodes ask once.
-    kept_leads: HashMap<(usize, usize, Arc<str>), Option<Lead>>,
-    /// The prefixes declared around the shapes being walked (`kept.rs`): the root of the part, its `Shapes`, and each shape and group on the way down, a chain of frames.
-    bindings: std::rc::Rc<kept::Frame>,
-    fn fresh(&mut self) -> Option<String> {
-/// The key a shape of a list is matched by to the file's (`patch_shapes`): its `ID`, its type and its master.
-type ShapeKey = (u32, Option<String>, Option<u32>);
-
+// ------------------------------------------------------------------------------------------------------------- the pages shapes came from
 
 impl Plan<'_> {
     /// The part a picture new to this save was written in, by the picture's allocation.
-    pub(super) fn new_picture_part(&self, media: &Arc<Media>) -> Option<String> {
+    pub(in crate::write) fn new_picture_part(&self, media: &Arc<Media>) -> Option<String> {
         self.new_rows.pictures.get(&(Arc::as_ptr(media) as usize)).cloned()
     }
 
     /// The rows of the pages of `now` that get a part of their own in this save (those with none yet), by `ID`, the first page of an `ID` winning: planned **before any page is taken out**,
     /// and every part they reach is kept by the removals that follow (`keep`), so that a copy whose source is taken out in the same save keeps what it shows.
-    pub(super) fn carry_new_pages(&mut self, now: &[&Page]) -> R<HashMap<u32, Carried>> {
+    pub(in crate::write) fn carry_new_pages(&mut self, now: &[&Page]) -> R<HashMap<u32, Carried>> {
         let mut out: HashMap<u32, Carried> = HashMap::new();
         for page in now {
             if self.page_part.contains_key(&page.id) || out.contains_key(&page.id) || !holds_foreign(&page.shapes) {
                 continue;
             }
             let carried = carry("PageContents", &page.ext, &page.shapes, self)?;
-            let reached: Vec<String> = carried.reached().collect();
-            self.keep.extend(reached);
+            self.keep.extend(carried.reached());
+            self.warnings.extend(carried.words("page", &page.name));
             out.insert(page.id, carried);
         }
         Ok(out)
@@ -104,7 +94,7 @@ impl Plan<'_> {
 
     /// The rows of the masters of `made`, each given a part of its own in this save, by `ID`, the first master of an `ID` winning. Planned **before any master is taken
     /// out**, and every part they reach is kept by the removals that follow (`keep`), as for the pages. A master has no row to a master or to a background page: that is a page's.
-    pub(super) fn carry_new_masters(&mut self, made: &[&Master]) -> R<HashMap<u32, Carried>> {
+    pub(in crate::write) fn carry_new_masters(&mut self, made: &[&Master]) -> R<HashMap<u32, Carried>> {
         let mut out: HashMap<u32, Carried> = HashMap::new();
         // A shape that names a relationship is looked for on the pages (`Plan::sources`). The pages of the drawing are not among them until `pages` has given them their parts, which comes
         // after the masters: what is made of them for the masters is not kept for the pages.
@@ -114,8 +104,8 @@ impl Plan<'_> {
                 continue;
             }
             let carried = carry("MasterContents", &master.ext, &master.shapes, self)?;
-            let reached: Vec<String> = carried.reached().collect();
-            self.keep.extend(reached);
+            self.keep.extend(carried.reached());
+            self.warnings.extend(carried.words("master", master.name.as_deref().unwrap_or_default()));
             out.insert(master.id, carried);
         }
         if !made_before {
@@ -126,7 +116,7 @@ impl Plan<'_> {
 
     /// The row of `Id` `id` of the part `part` in the file. The part's rows are read and mapped by `Id` the first time it is asked about, each row looked at once (`work::rels`), and every
     /// look after is one more.
-    fn file_row(&mut self, part: &str, id: &str) -> Option<diacraft_opc::Rel> {
+    pub(super) fn file_row(&mut self, part: &str, id: &str) -> Option<diacraft_opc::Rel> {
         let key = fold(part);
         if !self.new_rows.rels.contains_key(&key) {
             let mut by_id: HashMap<String, diacraft_opc::Rel> = HashMap::new();
@@ -143,20 +133,8 @@ impl Plan<'_> {
         self.new_rows.rels.get(&key).and_then(|rows| rows.get(id)).cloned()
     }
 
-    fn sources(&mut self) -> &Sources {
-        if self.new_rows.sources.is_none() {
-            let mut sources = Sources::default();
-            // The pages of the drawing that have a part in the file (their shapes are the ones a copy shares), then the pages the file was read as (a page taken out since).
-            let (doc, base) = (self.doc, self.base);
-            sources.add(doc.pages.iter().filter_map(|p| self.page_part.get(&p.id).map(|part| (&**p, part.as_str()))));
-            sources.add(base.pages.iter().zip(&self.base_page_parts).filter_map(|(p, part)| part.as_deref().map(|part| (&**p, part))));
-            self.new_rows.sources = Some(sources);
-        }
-        self.new_rows.sources.get_or_insert_with(Sources::default)
-    }
-
     /// The `Rel`s of a new page part, written: each row from the part.
-    pub(super) fn write_carried(&mut self, part: &str, carried: &Carried) -> R<()> {
+    pub(in crate::write) fn write_carried(&mut self, part: &str, carried: &Carried) -> R<()> {
         if carried.rows.is_empty() {
             return Ok(());
         }
@@ -180,6 +158,7 @@ impl Plan<'_> {
     }
 }
 
+/// **A picture new to a page part the file has** (refused before: "a picture new to a page the file already has"): a picture inserted from a file into a drawing saved as a VSDX
 /// type, which the next Save refused. It is given what a new page's picture is given: **a row of the page part's relationships to a part that holds the picture** (one of the file's
 /// that holds its bytes, else one made from the model's bytes, shared: [`Leads::picture`]), and its `ForeignData` names the row and says the `CompressionType` of its type, as the model writer
 /// writes it. The shapes a picture is given to are the ones `patch_shapes` makes new: a shape of a list whose key (`ID`, type and master) no shape of the file's list at that place has, and the
@@ -187,9 +166,9 @@ impl Plan<'_> {
 /// show one picture name one row.
 impl Plan<'_> {
     /// `now`, the shapes the page part `part` is patched to from `base`, with each picture new to the part given a row: `None` when there is none (and no walk but one look at each shape).
-    /// **The rows' ids are taken in one walk of the part's ids** (`RelsTree::next_ids`, the rule): the new pictures are found first, each once, and then given their ids and parts, so a page
+    /// **The rows' ids are taken in one walk of the part's ids** (`RelsTree::next_ids`): the new pictures are found first, each once, and then given their ids and parts, so a page
     /// of many new pictures costs the rows there and the rows made, and not a walk of the part's ids for each.
-    pub(super) fn dress_new_pictures(&mut self, part: &str, base: &ShapeList, now: &ShapeList) -> R<Option<ShapeList>> {
+    pub(in crate::write) fn dress_new_pictures(&mut self, part: &str, base: &ShapeList, now: &ShapeList) -> R<Option<ShapeList>> {
         if !holds_new_picture(now, 0) {
             return Ok(None);
         }
@@ -213,19 +192,18 @@ impl Plan<'_> {
     }
 }
 
+// ------------------------------------------------------------------------------------------------------------------------ the model writer
 
 impl<'a> Book<'a> {
     /// The rows of the pages written in a part of their own that had none (`Page::part_name`: a page added, a copy of a page), and the shapes written in place of theirs: planned **before the
     /// parts no row reaches are left out** (`orphans`), so that an object a copy names stays when the page it was copied from is gone.
-    pub(super) fn carry_new_pages(&mut self) -> R<()> {
+    pub(in crate::write) fn carry_new_pages(&mut self) -> R<()> {
         let doc: &'a Document = self.doc;
         let new: Vec<(usize, String)> = self
             .entries
             .iter()
             .filter_map(|e| match e.body {
-                super::held::Body::Page(at) => {
-                    doc.pages.get(at).filter(|p| p.part_name.is_none() && holds_foreign(&p.shapes)).map(|_| (at, e.name.clone()))
-                }
+                held::Body::Page(at) => doc.pages.get(at).filter(|p| p.part_name.is_none() && holds_foreign(&p.shapes)).map(|_| (at, e.name.clone())),
                 _ => None,
             })
             .collect();
@@ -237,8 +215,7 @@ impl<'a> Book<'a> {
         let written: HashSet<String> = self.entries.iter().map(|e| fold(&e.name)).collect();
         let mut made: Vec<(usize, String, Carried)> = Vec::new();
         {
-            let mut leads =
-                ModelLeads { book: self, sources, written, held_by_id: HashMap::new(), gone_rows: None, reaches: None, gone_found: HashMap::new() };
+            let mut leads = ModelLeads { book: self, sources, written, held_by_id: HashMap::new(), gone: None };
             for (at, part) in new {
                 let Some(page) = doc.pages.get(at) else { continue };
                 let carried = carry("PageContents", &page.ext, &page.shapes, &mut leads)?;
@@ -246,6 +223,7 @@ impl<'a> Book<'a> {
             }
         }
         for (at, part, carried) in made {
+            self.warnings.extend(doc.pages.get(at).and_then(|page| carried.words("page", &page.name)));
             let rows = self.rows.entry(fold(&part)).or_default();
             for (id, lead) in &carried.rows {
                 rows.push(lead.row(id, &part));
@@ -259,15 +237,24 @@ impl<'a> Book<'a> {
 }
 
 impl Leads for Plan<'_> {
-    fn named(&mut self, foreign: &Arc<ForeignData>) -> R<Option<Lead>> {
-        let Some(id) = foreign.rel_id.as_deref() else { return Ok(None) };
-        let Some(source) = self.sources().of(foreign).map(str::to_owned) else { return Ok(None) };
-        Ok(self.file_lead(&source, id))
+    fn sources(&mut self) -> &mut Sources {
+        let (doc, base) = (self.doc, self.base);
+        let (page_part, base_parts) = (&self.page_part, &self.base_page_parts);
+        self.new_rows.sources.get_or_insert_with(|| {
+            let mut sources = Sources::default();
+            // The pages of the drawing that have a part in the file (their shapes are the ones a copy shares), then the pages the file was read as (a page taken out since).
+            sources.add(doc.pages.iter().filter_map(|p| page_part.get(&p.id).map(|part| (&**p, part.as_str()))));
+            sources.add(base.pages.iter().zip(base_parts).filter_map(|(p, part)| part.as_deref().map(|part| (&**p, part))));
+            sources
+        })
     }
 
-    fn named_kept(&mut self, list: &Arc<Vec<Placed>>, at: usize, id: &str) -> R<Option<Lead>> {
-        let Some(source) = self.sources().of_kept(list, at, id).map(str::to_owned) else { return Ok(None) };
-        Ok(self.file_lead(&source, id))
+    fn has_source(&mut self, part: &str) -> bool {
+        self.sources().says(part).unwrap_or_else(|| self.alive(part))
+    }
+
+    fn row(&mut self, part: &str, id: &str) -> R<Option<Lead>> {
+        Ok(self.file_lead(part, id))
     }
 
     fn doc(&self) -> &Document {
@@ -308,13 +295,10 @@ impl Leads for Plan<'_> {
     }
 }
 
-/// **A picture new to a page part the file has** (refused it, "a picture new to a page the file already has"): a picture inserted from a file into a drawing saved as a VSDX
-    }
-}
-
 /// The rows of the new part of a page or master whose shapes are `shapes`, and the shapes with `Rel`s that name them. The prefixes the part's root (`root`: `PageContents` or `MasterContents`) and its
-/// `Shapes` declare, as `ext` keeps them, are in force around the shapes.
-pub(super) fn carry<T: Default + Clone + PartialEq>(root: &str, ext: &Ext<T>, shapes: &ShapeList, leads: &mut impl Leads) -> R<Carried> {
+/// `Shapes` declare, as `ext` keeps them, are in force around the shapes. The rows a page has beside these (to its masters and its background page) are
+/// made after them, with ids of their own.
+pub(in crate::write) fn carry<T: Default + Clone + PartialEq>(root: &str, ext: &Ext<T>, shapes: &ShapeList, leads: &mut impl Leads) -> R<Carried> {
     let mut ids = Ids::default();
     for element in [root, "Shapes"] {
         if let Some(kept) = rest_of(ext, element) {
@@ -323,7 +307,7 @@ pub(super) fn carry<T: Default + Clone + PartialEq>(root: &str, ext: &Ext<T>, sh
     }
     let mut rows = Vec::new();
     let shapes = walk(shapes, leads, &mut ids, &mut rows, 0)?;
-    Ok(Carried { rows, shapes })
+    Ok(Carried { rows, shapes, unclear: ids.unclear })
 }
 
 fn walk(list: &ShapeList, leads: &mut impl Leads, ids: &mut Ids, rows: &mut Vec<(String, Lead)>, depth: usize) -> R<Option<ShapeList>> {
@@ -333,11 +317,12 @@ fn walk(list: &ShapeList, leads: &mut impl Leads, ids: &mut Ids, rows: &mut Vec<
     let mut changed: Vec<(usize, Arc<Shape>)> = Vec::new();
     for (at, shape) in list.iter().enumerate() {
         let mut out: Option<Shape> = None;
+        let mut unclear = false;
         if let Some(foreign) = &shape.foreign
             && let Some(object) = leads.object(shape)?
         {
             // An object frame: the row leads to the object part, shared by the frames of this part that lead to the same one; the shape says `Object` with its attributes.
-            let id = row_for(ids, rows, None, object.lead)?;
+            let id = row_for(ids, rows, foreign.rel_id.as_deref(), object.lead)?;
             let mut given = ForeignData::clone(foreign);
             given.attrs = object.attrs;
             given.rel_id = Some(Arc::from(id));
@@ -345,7 +330,7 @@ fn walk(list: &ShapeList, leads: &mut impl Leads, ids: &mut Ids, rows: &mut Vec<
             copy.foreign = Some(Arc::new(given));
             out = Some(copy);
         } else if let Some(foreign) = &shape.foreign
-            && let Some(id) = row_of(foreign, leads, ids, rows)?
+            && let Some(id) = row_of(foreign, shape.rel_source(), leads, ids, rows, &mut unclear)?
             && foreign.rel_id.as_deref() != Some(id.as_str())
         {
             let mut given = ForeignData::clone(foreign);
@@ -363,7 +348,7 @@ fn walk(list: &ShapeList, leads: &mut impl Leads, ids: &mut Ids, rows: &mut Vec<
         // Kept markup that names a relationship, such as a `ForeignData` on a shape whose `Type` is not `Foreign`: its rows too (`kept.rs`).
         let outer = std::rc::Rc::clone(&ids.bindings);
         ids.bindings = kept::Frame::enter(&outer, &shape.raw);
-        if let Some(passthrough) = kept_rows(shape, leads, ids, rows)? {
+        if let Some(passthrough) = kept_rows(shape, leads, ids, rows, &mut unclear)? {
             out.get_or_insert_with(|| Shape::clone(shape)).passthrough = passthrough;
         }
         if let Some(members) = rest_of(&shape.ext, "Shapes") {
@@ -375,6 +360,7 @@ fn walk(list: &ShapeList, leads: &mut impl Leads, ids: &mut Ids, rows: &mut Vec<
             out.get_or_insert_with(|| Shape::clone(shape)).children = kids;
         }
         ids.bindings = outer;
+        ids.unclear = ids.unclear.saturating_add(usize::from(unclear));
         if let Some(out) = out {
             changed.push((at, Arc::new(out)));
         }
@@ -389,24 +375,33 @@ fn walk(list: &ShapeList, leads: &mut impl Leads, ids: &mut Ids, rows: &mut Vec<
     Ok(Some(out))
 }
 
-/// The id of the row the shape's `Rel` names in the new part, made when needed. `None` for a shape whose relationship leads nowhere that is found and that shows no picture.
-fn row_of(foreign: &Arc<ForeignData>, leads: &mut impl Leads, ids: &mut Ids, rows: &mut Vec<(String, Lead)>) -> R<Option<String>> {
+/// The id of the row the shape's `Rel` names in the new part, made when needed. `None` for a shape whose relationship leads nowhere that is found and that shows no picture. `unclear` is set for a
+/// shape that is written without what its relationship leads to, since that is not known.
+fn row_of(
+    foreign: &Arc<ForeignData>,
+    said: Option<&str>,
+    leads: &mut impl Leads,
+    ids: &mut Ids,
+    rows: &mut Vec<(String, Lead)>,
+    unclear: &mut bool,
+) -> R<Option<String>> {
     // The shapes that share one `ForeignData` (a picture copied many times over) ask where it leads once.
     let ptr = Arc::as_ptr(foreign) as usize;
-    let lead = match ids.leads.get(&ptr) {
-        Some(found) => found.clone(),
+    let (lead, lost) = match ids.leads.get(&ptr).filter(|asked| asked.said.as_deref() == said) {
+        Some(asked) => asked.found.clone(),
         None => {
-            let found = lead_of(foreign, leads)?;
-            ids.leads.insert(ptr, found.clone());
+            let found = lead_of(foreign, said, leads)?;
+            ids.leads.insert(ptr, Asked { said: said.map(str::to_owned), found: found.clone() });
             found
         }
     };
+    *unclear |= lost;
     let Some(lead) = lead else { return Ok(None) };
     row_for(ids, rows, foreign.rel_id.as_deref(), lead).map(Some)
 }
 
 /// The id of the row of a part that leads to `lead`: the id the shape names (`own`) when no row of the part has it or the row it names leads to the same place, the row of an earlier shape that leads to
-/// the same place, or a new one.
+/// the same place, or a new one. Keeping its own id, a shape says in the file what the model says, and the next save has nothing to write for it.
 fn row_for(ids: &mut Ids, rows: &mut Vec<(String, Lead)>, own: Option<&str>, lead: Lead) -> R<String> {
     let key = lead.key();
     if let Some(own) = own {
@@ -429,25 +424,26 @@ fn row_for(ids: &mut Ids, rows: &mut Vec<(String, Lead)>, own: Option<&str>, lea
 
 /// The rows the relationship ids of a shape's kept markup name in the new part, each id kept where it may be (as [`row_for`] keeps a `Rel`'s), and the kept nodes written with the ids the part
 /// gives where they differ (`kept.rs`). `None` when the kept nodes are written as they are. An id whose row is not found gets no row: the markup names what it named.
-fn kept_rows(shape: &Shape, leads: &mut impl Leads, ids: &mut Ids, rows: &mut Vec<(String, Lead)>) -> R<Option<Passthrough>> {
+fn kept_rows(shape: &Shape, leads: &mut impl Leads, ids: &mut Ids, rows: &mut Vec<(String, Lead)>, unclear: &mut bool) -> R<Option<Passthrough>> {
     let Some(list) = shape.passthrough.shared_list() else { return Ok(None) };
     let named = kept::ids_of(&shape.passthrough, &ids.bindings);
     if named.is_empty() {
         return Ok(None);
     }
-    let ptr = Arc::as_ptr(list) as usize;
+    let (ptr, said) = (Arc::as_ptr(list) as usize, shape.rel_source());
     let mut renames: kept::Renames = HashMap::new();
     for kept::KeptId { at, id } in named {
         let asked = (ptr, at, Arc::clone(&id));
-        let lead = match ids.kept_leads.get(&asked) {
-            Some(found) => found.clone(),
+        let led = match ids.kept_leads.get(&asked).filter(|before| before.said.as_deref() == said) {
+            Some(before) => before.found.clone(),
             None => {
-                let found = leads.named_kept(list, at, &id)?;
-                ids.kept_leads.insert(asked, found.clone());
+                let found = led::of_kept(leads, list, at, &id, said)?;
+                ids.kept_leads.insert(asked, Asked { said: said.map(str::to_owned), found: found.clone() });
                 found
             }
         };
-        let Some(lead) = lead else { continue };
+        *unclear |= matches!(led, Led::Unclear);
+        let Led::To(lead) = led else { continue };
         let given = row_for(ids, rows, Some(&id), lead)?;
         if *given != *id {
             renames.entry(at).or_default().insert(id, Arc::from(given));
@@ -456,51 +452,23 @@ fn kept_rows(shape: &Shape, leads: &mut impl Leads, ids: &mut Ids, rows: &mut Ve
     Ok((!renames.is_empty()).then(|| kept::renamed(&shape.passthrough, &renames, &ids.bindings)))
 }
 
-/// Where the shape's `Rel` leads: the row of the page it came from, else a row to its picture.
-fn lead_of(foreign: &Arc<ForeignData>, leads: &mut impl Leads) -> R<Option<Lead>> {
-    let named = match foreign.rel_id {
-        Some(_) => leads.named(foreign)?,
-        None => None,
+/// Where the shape's `Rel` leads: where the row of the page it came from does, else to its picture. And whether the shape loses what its relationship leads to because that is not known: a shape
+/// that is a picture loses nothing by a row to it.
+fn lead_of(foreign: &Arc<ForeignData>, said: Option<&str>, leads: &mut impl Leads) -> R<(Option<Lead>, bool)> {
+    let led = led::of_foreign(leads, foreign, said)?;
+    let unclear = matches!(led, Led::Unclear) && (foreign.picture.is_none() || !foreign.is_picture());
+    let lead = match (led, &foreign.picture) {
+        (Led::To(lead), _) => Some(lead),
+        (_, Some(media)) => leads.picture(media)?,
+        (_, None) => None,
     };
-    Ok(match (named, &foreign.picture) {
-        (Some(lead), _) => Some(lead),
-        (None, Some(media)) => leads.picture(media)?,
-        (None, None) => None,
-    })
+    Ok((lead, unclear))
 }
 
 fn give(ids: &mut Ids, rows: &mut Vec<(String, Lead)>, id: String, key: (String, String, bool), lead: Lead) {
     ids.by_id.insert(id.to_ascii_lowercase(), key.clone());
     ids.by_lead.entry(key).or_insert_with(|| id.clone());
     rows.push((id, lead));
-}
-
-// ------------------------------------------------------------------------------------------------------------- the pages shapes came from
-pub(super) struct Sources {
-impl Sources {
-    /// The shapes of `pages`, each with the part its page is in: one walk of every shape, with a stack of its own.
-    fn add<'p>(&mut self, pages: impl Iterator<Item = (&'p Page, &'p str)>) {
-            let mut stack: Vec<&ShapeList> = vec![&page.shapes];
-            while let Some(list) = stack.pop() {
-                for shape in list.iter() {
-    /// The part of the page `foreign` came from.
-    fn of(&self, foreign: &Arc<ForeignData>) -> Option<&str> {
-    fn picture_of_row(&self, part: &str, id: &str) -> Option<&Arc<Media>> {
-    fn of_kept(&self, list: &Arc<Vec<Placed>>, at: usize, id: &str) -> Option<&str> {
-// --------------------------------------------------------------------------------------------------------------- the save into a file
-
-pub(super) struct SpliceRows {
-    sources: Option<Sources>,
-    rels: HashMap<String, HashMap<String, diacraft_opc::Rel>>,
-    /// The part each picture is written in, by the picture's allocation.
-    pictures: HashMap<usize, String>,
-    /// The walks up the numbers of the picture parts made, by extension.
-    walks: HashMap<&'static str, NameWalk>,
-    /// The object frames carried back and the embeddings made for them (`objects.rs`).
-    pub(super) objects: super::objects::SpliceObjects,
-}
-fn shape_key(s: &Shape) -> ShapeKey {
-    (s.id, s.kind.text().map(str::to_owned), s.master)
 }
 
 /// The shapes of `base` by their key; none for a list that has no counterpart (the members of a shape new to the list).
@@ -590,31 +558,5 @@ fn holds_new_picture(list: &ShapeList, depth: usize) -> bool {
 
 /// Whether a shape of the list, or a member of one, has a `ForeignData`, or kept markup, which may name a relationship (a `ForeignData` the reader did not read is kept markup).
 fn holds_foreign(list: &ShapeList) -> bool {
-    let mut stack: Vec<&ShapeList> = vec![list];
-    while let Some(shapes) = stack.pop() {
-        for shape in shapes.iter() {
-            if shape.foreign.is_some() || !shape.passthrough.is_empty() {
-                return true;
-            }
-            if !shape.children.is_empty() {
-                stack.push(&shape.children);
-            }
-        }
-    }
-    false
-}
-
-// ------------------------------------------------------------------------------------------------------------------------ the model writer
-pub(super) struct ModelLeads<'b, 'a> {
-    book: &'b Book<'a>,
-    sources: Sources,
-    written: HashSet<String>,
-    /// The held rows of each part a shape came from, by the folded part and then by `Id` (the first of an `Id`), each part's rows mapped once.
-    held_by_id: HashMap<String, HashMap<&'a str, &'a diacraft_doc::Rel>>,
-    /// The rows held from parts that are not written (a page taken out), by `Id`, made when a shape's page is first not found: where a copy whose source is gone finds its row.
-    gone_rows: Option<HashMap<&'a str, Vec<&'a diacraft_doc::Rel>>>,
-    /// The parts each held part's own rows reach, folded, by the folded name of the held part: made once, with `gone_rows`.
-    reaches: Option<HashMap<String, HashSet<String>>>,
-    /// The answers of `gone_row`, by `Id` and the folded part of the picture.
-    gone_found: HashMap<(String, String), Option<Lead>>,
+    list.walk().any(|(shape, _)| shape.foreign.is_some() || !shape.passthrough.is_empty())
 }

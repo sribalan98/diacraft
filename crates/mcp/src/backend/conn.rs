@@ -1,10 +1,29 @@
+//! One open connection to something that may be the app.
+
+use std::io::{self, BufReader, Write};
+use std::net::TcpStream;
+use std::time::{Duration, Instant};
+
+use diacraft_container::line_read::{Next, read_line};
+use diacraft_engine::shown;
+use serde_json::Value;
+
+use super::Clock;
+use super::deadline::Deadline;
 
 /// One open connection to something that may be the app.
+pub(super) struct Conn {
+    pub(super) reader: BufReader<Deadline>,
+    pub(super) writer: TcpStream,
 }
 
 impl Conn {
     /// Sends `request`, a whole line with its newline, and reads the reply line, all within `within`: one budget for sending
     /// and waiting together. The reply is at most `max` bytes, its line ending not counted.
+    pub(super) fn roundtrip(&mut self, request: &[u8], within: Duration, max: usize) -> io::Result<Value> {
+        let clock = self.reader.get_ref().clock.clone();
+        let until = after(&clock, within);
+        write_by(&mut self.writer, request, until, &clock)?;
         self.reader.get_mut().until = until;
         let mut line = Vec::new();
         match read_line(&mut self.reader, &mut line, max)? {
@@ -25,6 +44,7 @@ impl Conn {
 
     /// Whether the connection is still open and quiet: the app closes one that has been idle for five minutes,
     /// without a word, and a connection that has bytes waiting that nobody asked for cannot be read from.
+    pub(super) fn is_usable(&self) -> bool {
         if !self.reader.buffer().is_empty() {
             return false;
         }
@@ -39,15 +59,20 @@ impl Conn {
     }
 }
 
+/// A time `within` from now. A span too long to add is a day.
+fn after(clock: &Clock, within: Duration) -> Instant {
+    let now = clock.now();
     now.checked_add(within).or_else(|| now.checked_add(Duration::from_secs(86_400))).unwrap_or(now)
 }
 
 /// Writes all of `bytes` to `stream` by `until`. The write timeout is set again before each write to what is left of the
 /// budget: a timeout set once is for each write, and a peer that takes a few bytes at a time makes every write succeed, so
 /// sending a request of megabytes could go on for as long as the peer likes.
+fn write_by(stream: &mut TcpStream, bytes: &[u8], until: Instant, clock: &Clock) -> io::Result<()> {
     let too_slow = || io::Error::new(io::ErrorKind::TimedOut, "the app did not take the request in time");
     let mut sent = 0;
     while let Some(rest) = bytes.get(sent..).filter(|rest| !rest.is_empty()) {
+        let left = until.checked_duration_since(clock.now()).filter(|left| !left.is_zero()).ok_or_else(too_slow)?;
         stream.set_write_timeout(Some(left))?;
         match stream.write(rest) {
             Ok(0) => return Err(io::Error::new(io::ErrorKind::WriteZero, "the connection was closed")),

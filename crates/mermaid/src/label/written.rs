@@ -1,3 +1,10 @@
+//! A label as it is written, without its quotes.
+
+use std::borrow::Cow;
+
+use super::{Entity, Lines, entity, markdown};
+use crate::cursor::Cursor;
+use crate::error::Refusal;
 use crate::notes::{Notes, class};
 
 /// A label as it is written, without its quotes.
@@ -77,6 +84,7 @@ impl<'a> Written<'a> {
         line.finish()
     }
 }
+
 /// How long the `<br>` at byte `at` of `raw` is with the line end right after it, which is the same one. `None` for another tag.
 fn line_break(raw: &str, at: usize) -> Option<usize> {
     let tag = raw.get(at..)?;
@@ -107,3 +115,8 @@ fn has_icon(raw: &str) -> bool {
         let named = set.strip_suffix(['b', 's', 'r', 'l', 'd', 'k']).and_then(|set| set.strip_suffix("fa")).or_else(|| set.strip_suffix("fa"));
         named.is_some_and(|before| !before.ends_with(|c: char| c.is_alphanumeric()))
     })
+}
+
+#[cfg(test)]
+#[path = "../../../../unit-tests/crates/mermaid/src/label/written/tests.rs"]
+mod tests;

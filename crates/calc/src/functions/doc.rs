@@ -12,12 +12,10 @@ use std::sync::Arc;
 use diacraft_doc::{CellAddr, Owner, RowKey, ShapeType, SheetRef};
 use diacraft_units::Unit;
 
+use crate::eval::calls::convert::bad_argument;
+use crate::eval::calls::registry::{FnDef, Slots, eager};
+use crate::eval::values::value::{CellError, Value};
 use crate::eval::{Evaluator, Site};
-use crate::registry::{FnDef, eager};
-use crate::rules::BAD_ARGUMENT_ERROR;
-use crate::value::{CellError, Value};
-
-type Slots<'a> = &'a [Option<Value>];
 
 pub(crate) static DEFS: &[FnDef] = &[
     eager("BKGPAGENAME", 0, 1, bkgpagename),
@@ -59,7 +57,6 @@ enum Where {
     Style(u32),
 }
 
-
 /// Text of a few bytes made here (a constant, a number in a name): copying it is not the cost of a step.
 fn text(s: &str) -> Value {
     Value::text(s)
@@ -71,9 +68,6 @@ fn shared(s: &Arc<str>) -> Value {
     Value::Text(Arc::clone(s))
 }
 
-fn bad() -> Value {
-    Value::Error(BAD_ARGUMENT_ERROR)
-}
 fn locate(sheet: &SheetRef) -> Where {
     match sheet {
         SheetRef::Document => Where::Document,
@@ -143,6 +137,7 @@ fn bkgpagename(ev: &mut Evaluator<'_, '_>, site: &Site<'_>, slots: Slots<'_>) ->
     ev.res.page(back).map_or_else(none, |p| Value::Text(pick(Some(&p.name), p.name_u.as_ref(), uni)))
 }
 
+#[expect(clippy::cast_precision_loss, reason = "a document holds far fewer than 2^53 pages")]
 fn pagenumber(ev: &mut Evaluator<'_, '_>, site: &Site<'_>, _: Slots<'_>) -> Value {
     match owner(&locate(&site.target.sheet)) {
         Some(Owner::Page(id)) => {
@@ -173,6 +168,7 @@ fn pagenumber(ev: &mut Evaluator<'_, '_>, site: &Site<'_>, _: Slots<'_>) -> Valu
     }
 }
 
+#[expect(clippy::cast_precision_loss, reason = "a document holds far fewer than 2^53 pages")]
 fn pagecount(ev: &mut Evaluator<'_, '_>, _: &Site<'_>, _: Slots<'_>) -> Value {
     if !ev.work(ev.doc.pages.len()) {
         return Value::Error(crate::rules::LOOP_ERROR);
@@ -251,11 +247,7 @@ fn is1d(ev: &mut Evaluator<'_, '_>, site: &Site<'_>, _: Slots<'_>) -> Value {
         // A page's or the document's sheet has no ends.
         return Value::Error(CellError::Ref);
     }
-    let sheet = site.target.sheet.clone();
-    let any = ["BeginX", "BeginY", "EndX", "EndY"]
-        .iter()
-        .any(|cell| ev.res.resolve(&sheet, &CellAddr::direct(cell)).is_some_and(|r| r.formula.cell.is_some() || r.value.cell.is_some()));
-    Value::Bool(any)
+    Value::Bool(ev.has_ends(&site.target.sheet))
 }
 
 fn kind(ev: &mut Evaluator<'_, '_>, site: &Site<'_>) -> (f64, &'static str) {
@@ -283,7 +275,7 @@ fn typedesc(ev: &mut Evaluator<'_, '_>, site: &Site<'_>, _: Slots<'_>) -> Value 
 
 /// `VERSION()`: the whole-number part of `AppVersion`; 0 when it is missing or no number.
 fn version(ev: &mut Evaluator<'_, '_>, _: &Site<'_>, _: Slots<'_>) -> Value {
-    let n = ev.doc.props.app_version.as_deref().and_then(crate::strnum::parse_decimal).map_or(0.0, f64::trunc);
+    let n = ev.doc.props.app_version.as_deref().and_then(crate::eval::values::strnum::parse_decimal).map_or(0.0, f64::trunc);
     Value::num(n)
 }
 
@@ -401,7 +393,7 @@ fn hascategory(ev: &mut Evaluator<'_, '_>, site: &Site<'_>, slots: Slots<'_>) ->
 /// `LANGUAGE(tag or number)`: the LCID. A number passes through; a tag is compared by the table of LCID numbers (`diacraft_doc::lang`, whose numbers come from ICU's data), in
 /// any case, and a tag with no number there is `#VALUE!`. A tag past the longest a language tag may be is refused before it is read.
 fn language(ev: &mut Evaluator<'_, '_>, site: &Site<'_>, slots: Slots<'_>) -> Value {
-    let Ok(v) = crate::convert::slot(slots, 0) else { return bad() };
+    let Ok(v) = crate::eval::calls::convert::slot(slots, 0) else { return bad_argument() };
     match v {
         Value::Text(t) => match diacraft_doc::lang::parse(t).ok().and_then(|tag| diacraft_doc::lang::to_lcid(&tag)) {
             Some(lcid) => Value::num(f64::from(lcid)),

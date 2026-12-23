@@ -1,5 +1,31 @@
+//! What a connector's route goes round, and the `ObjType` 1 that gluing writes (`docs/commands/connectors.md` "What a
+//! route goes round").
+//!
+//! An obstacle is a top-level shape, or a member of a group that holds 8 and not 1 down to [`MAX_MEMBER_DEPTH`] levels, that is two-dimensional with
+//! a box inside [`MAX_COORD`], placeable and shown; it is its level box on the page ([`Reader::corners`]).
+//! `ShapePermeableX` and `ShapePermeableY` let legs through ([`ObstacleFacts::pass_x`], [`ObstacleFacts::pass_y`]),
+//! and the shape that holds an end of the connector is the router's to exempt. [`make_placeable`] writes in the undo step of the
+//! glue and leaves a guarded cell, the glue made all the same. A group's members are charged one for each shape looked at to the caller's `budget`, a
+//! page's layers are read once for a call ([`HiddenLayers`]), and the glued shapes come from one pass over the `Connect` rows ([`glued_to`]).
+
+mod hidden_layers;
+mod obstacle_facts;
+
+pub(crate) use hidden_layers::HiddenLayers;
+pub(crate) use obstacle_facts::ObstacleFacts;
+
+use std::collections::HashSet;
+
+use diacraft_doc::{CellAddr, CellEdit, CellWrite, Document, Owner, ShapeRef, ShapeType, SheetRef, Value, WriteOrigin, WriteOutcome};
+
+use diacraft_route::{Step, Work};
+
+use crate::draw::read::Reader;
+use crate::draw::route::P;
+use crate::draw::{MAX_COORD, Problem};
 
 /// How many levels of groups below a top-level group are looked into for obstacles: a group that holds 8 and not 1 gives its members, and theirs, down to this many levels.
+/// (Not [`crate::draw::MAX_GROUP_DEPTH`], which is how deep a person may nest groups.)
 pub(crate) const MAX_MEMBER_DEPTH: usize = 8;
 
 /// `ObjType` flag 1: placeable, an obstacle and a node for layout.
@@ -105,6 +131,7 @@ pub(crate) const fn obj_kind(flags: u8) -> ObjKind {
 }
 
 /// The flags a cell's number holds: a whole number of a byte (`PtgByte`), rounded to the nearest, and 0 for anything else (not a number, below 0 or above 255).
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "the number is rounded and clamped to 0 to 255")]
 pub(crate) fn flags_of(value: f64) -> u8 {
     let rounded = value.round();
     if rounded.is_finite() && (0.0..=255.0).contains(&rounded) { rounded as u8 } else { 0 }
@@ -132,6 +159,8 @@ pub(crate) fn read_candidate(reader: &Reader<'_>, at: &ShapeRef, layers: &Hidden
     if shape.kind == ShapeType::Guide {
         return Err(NotObstacle::Guide);
     }
+    let sheet = SheetRef::Shape(at.clone());
+    if reader.is_one_d(&sheet) {
         return Err(NotObstacle::OneD);
     }
     let bounds = bounds_of(reader.corners(at)).ok_or(NotObstacle::NoBox)?;
@@ -153,6 +182,7 @@ pub(crate) fn read_candidate(reader: &Reader<'_>, at: &ShapeRef, layers: &Hidden
 ///
 /// **What it holds.** The groups being read are an explicit stack of the group and the next member to look at, at most [`MAX_MEMBER_DEPTH`] of them whatever a group holds: a group of
 /// 200,000 members read with a budget of 50 makes 50 references to members, and not 200,000 first.
+#[cfg_attr(not(test), expect(dead_code, reason = "the oracle of the kept scene's tests and the router's caller, which is not built yet"))]
 pub(crate) fn obstacles_of(reader: &Reader<'_>, top: &ShapeRef, layers: &HiddenLayers, glued: &dyn Fn(u32) -> bool, budget: &mut usize) -> Found {
     walk(reader, top, None, layers, &|facts| facts.is_obstacle(glued(facts.id)), budget, None)
 }
@@ -232,6 +262,10 @@ fn member_at(reader: &Reader<'_>, group: &ShapeRef, member: usize) -> Option<Sha
     reader.doc().shape(group)?.children.get(member)?;
     let mut path = group.path.clone();
     path.push(u32::try_from(member).ok()?);
+    crate::tally::draw::member_ref();
+    Some(ShapeRef { owner: group.owner, path })
+}
+
 /// The shapes of page `page` that a connector has an end glued to: one pass over the page's `Connect` rows (the row of an end cell, from any shape: a connector is a shape with a
 /// glued end), the shape glued to itself left out.
 pub(crate) fn glued_to(doc: &Document, page: u32) -> HashSet<u32> {
@@ -246,6 +280,7 @@ pub(crate) fn glued_to(doc: &Document, page: u32) -> HashSet<u32> {
         .unwrap_or_default()
 }
 
+/// Makes shape `target` of page `page` placeable because a connector is glued to it: a two-dimensional shape that reads none of the flags 1, 2 and 4
 /// gets a local `ObjType` of the flags it holds (a group's 8 among them) and 1. A shape that holds one of them, a connector or line, a guide and a deleted shape are not written, and nor is
 /// one whose `ObjType` a `GUARD` protects. → whether a cell was written. The edit is the caller's: one undo step with the glue.
 pub(crate) fn make_placeable(doc: &mut Document, page: u32, target: u32) -> Result<bool, Problem> {
@@ -279,3 +314,14 @@ pub(crate) fn make_all_placeable(doc: &mut Document, targets: &[ShapeRef]) -> Re
     Ok(outcomes.iter().filter(|outcome| **outcome == WriteOutcome::Written).count())
 }
 
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/draw/route/obstacle/probes.rs"]
+pub(crate) mod probes;
+
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/draw/route/obstacle/tests.rs"]
+mod tests;
+
+#[cfg(kani)]
+#[path = "../../../../../kani-tests/crates/engine/src/draw/route/obstacle/kani_proofs.rs"]
+mod kani_proofs;

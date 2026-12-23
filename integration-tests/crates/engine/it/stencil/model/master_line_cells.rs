@@ -1,15 +1,14 @@
-//! An instance of a built-in connector master is saved so that the VSDX application takes the master's line cells for it: its line ends and its pattern.
+//! An instance of a built-in connector master is saved so that the VSDX application takes the master's line cells for it: its line ends and its
+//! pattern. The instances of the files the application writes carry no style link of their own (about 255,000 with none,
+//! against a few hundred with one), so style reaches an instance through its master shape; the application reads an instance's own link before the
+//! master's cells of that family, and DiaCraft's resolver does the opposite (step 3). So a connector dropped from a master holds no link
+//! of its own: DiaCraft draws it by the master shape's link, and the application finds the master's cells, not the root style's `BeginArrow` 0,
+//! `EndArrow` 0 and `LinePattern` 1.
 //!
-//! The application's check of the files DiaCraft writes: the instances of the connector masters of the built-in stencils (UML, BPMN, C4, crow's foot, Gane-Sarson) read `BeginArrow` 0,
-//! `EndArrow` 0 and `LinePattern` 1 there, the root style's, whatever the master held, plain numbers and formulas alike, while a shape's own `EndArrow` read back as written. Each such
-//! instance named the root style in its own `LineStyle`, `FillStyle` and `TextStyle`, which the connector tool gives a connector of its own; the instances of the files the application
-//! writes carry no link of their own (about 255,000 with none, against a few hundred with one), so style reaches an instance through its master shape. The
-//! application reads an instance's own link before the master's cells of that family, and DiaCraft's resolver does the opposite (step 3, a report the files could not test).
-//! So a connector dropped from a master holds no link of its own: DiaCraft draws it as before (with no link of its own the master shape's is the one followed), and the
-//! application finds the master's cells.
-//!
-//! These tests read the bytes of the files each route writes: the model writer (a new drawing, and a Save As of a `.diacraft` drawing and of an `.odg` drawing) and the splice into the
-//! VSDX file a drawing was opened from, for every one-dimensional master of the catalogue.
+//! These tests read the bytes of the files each route writes, for every one-dimensional master of the catalogue (UML, BPMN, C4, crow's foot,
+//! Gane-Sarson among them): the model writer (a new drawing, and a Save As of a `.diacraft` drawing and of an `.odg` drawing) and the splice into the
+//! VSDX file a drawing was opened from.
+#![deny(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::cast_precision_loss)]
 
 use std::collections::BTreeMap;
 
@@ -19,12 +18,13 @@ use diacraft_engine::stencil::{MasterSpec, StencilSpec, all_masters};
 use diacraft_opc::{Limits, Package};
 use serde_json::json;
 
-use crate::connect_whole::id_of;
-use crate::edit::doc;
-use crate::edit_foreign::Dir;
+use crate::draw::connect::connectors::connect_whole::id_of;
+use crate::draw::shapes::edit::doc;
+use crate::draw::shapes::edit_foreign::Dir;
 use crate::{blank_session, check_session, run};
 
-/// The cells of a connector's look the application's check read on the instances, and its No Fill (the owner's ruling of 2026-11-27: a connector's hollow ends are empty by default),
+#[macro_use]
+mod connector_parts_macro {
     /// The tests of a sweep over the connector masters, one of each for every part of [`CONNECTOR_PARTS`]: `connector_parts! { a_test, another }` makes the modules `part_1` to `part_6`, each
     /// with the tests `a_test` and `another`, which call the functions of those names in the place the macro is used, with the number of the part.
     macro_rules! connector_parts {
@@ -39,7 +39,7 @@ use crate::{blank_session, check_session, run};
             }
         };
         ($($test:ident),* $(,)?) => {
-        const _: () = assert!($crate::master_line_cells::CONNECTOR_PARTS == 6, "connector_parts! makes six parts");
+            const _: () = assert!($crate::stencil::model::master_line_cells::CONNECTOR_PARTS == 6, "connector_parts! makes six parts");
             connector_parts!(@part part_1 0 [$($test),*]);
             connector_parts!(@part part_2 1 [$($test),*]);
             connector_parts!(@part part_3 2 [$($test),*]);
@@ -48,8 +48,13 @@ use crate::{blank_session, check_session, run};
             connector_parts!(@part part_6 5 [$($test),*]);
         };
     }
-pub(crate) use connector_parts;
 
+    pub(crate) use connector_parts;
+}
+
+pub(crate) use connector_parts_macro::connector_parts;
+
+/// The cells of a connector's look the application's check read on the instances, and its No Fill (a connector's hollow ends are empty by default),
 /// each with the link of its family.
 pub(crate) const LOOK: [(&str, &str); 4] =
     [("BeginArrow", "LineStyle"), ("EndArrow", "LineStyle"), ("LinePattern", "LineStyle"), ("FillPattern", "FillStyle")];
@@ -68,6 +73,9 @@ const MASTERS_FOLDER: &str = concat!("/vi", "sio", "/masters/");
 /// [`connector_stencils`] leaves its number when divided by this count. The masters of every stencil together on one page take a test past what nextest allows it.
 pub(crate) const CONNECTOR_PARTS: usize = 6;
 
+/// The one-dimensional masters that hold `FillPattern` 1 on their master shape, which a drop gives No Fill of its own: **the drop rule** (`draw::shapes::drop_connector`, beside
+/// `stencil::drops_filled`: the fill of a fresh drop is the stock rule's, whatever the master holds, and No Fill is the connector tool's). The five routed dynamic connectors of Brainstorming, Marketing, Gantt, PERT and Timeline
+/// keep their master's fill cell ([`KEEPS_THE_MASTERS_FILL`]). The check that an instance holds no
 /// fill of its own passes over them.
 pub(crate) const OWN_NO_FILL: [&str; 14] = [
     "brainstorming.association-line",
@@ -86,7 +94,7 @@ pub(crate) const OWN_NO_FILL: [&str; 14] = [
     "rack-equipment.dimensioning-vertical",
 ];
 
-/// The five routed dynamic connector masters whose drop keeps the master's fill cell (the owner's ruling of 2026-12-07, Q-CONNFILL (a); `draw::shapes::KEEPS_THE_MASTERS_FILL`): an instance holds
+/// The five routed dynamic connector masters whose drop keeps the master's fill cell (`draw::shapes::KEEPS_THE_MASTERS_FILL`): an instance holds
 /// no `FillPattern` of its own and reads the master's 1. The masters keep `FillPattern` 1 and their identities.
 pub(crate) const KEEPS_THE_MASTERS_FILL: [&str; 5] = [
     "brainstorming.dynamic-connector",
@@ -223,7 +231,7 @@ pub(crate) fn connector_stencils() -> impl Iterator<Item = &'static StencilSpec>
     diacraft_engine::stencil::stencils().iter().filter(|st| st.masters().iter().any(MasterSpec::is_connector))
 }
 
-/// The connector masters of one part the sweeps below drop: the ones of [`connector_masters`] in the part's stencils that drop as a connector a route is drawn for. 0.2.6's stencils add
+/// The connector masters of one part the sweeps below drop: the ones of [`connector_masters`] in the part's stencils that drop as a connector a route is drawn for. The stencils add
 /// one-dimensional groups (their look is their members', GEN-1D-2, and an `.odg` refuses them), figures of a fixed geometry that no one routes, masters that drop with a filled body
 /// and the expanded timeline, which follows a timeline and refuses a bare page; the stencils' own sweeps hold those.
 pub(crate) fn swept_connectors_in(part: usize) -> Vec<&'static MasterSpec> {
@@ -231,8 +239,8 @@ pub(crate) fn swept_connectors_in(part: usize) -> Vec<&'static MasterSpec> {
     let mut out = Vec::new();
     for (st, m) in connector_stencils().skip(part).step_by(CONNECTOR_PARTS).flat_map(|st| st.masters().iter().map(move |m| (st.id, m))) {
         if !m.is_connector()
-            || diacraft_engine::schedule::follows_another(m.id)
-            || crate::connector_default_fill::drops_a_filled_body(st, m.id)
+            || diacraft_engine::schedule::seams::follows_another(m.id)
+            || crate::draw::connect::connectors::connector_default_fill::drops_a_filled_body(st, m.id)
             || out.iter().any(|o: &&MasterSpec| o.id == m.id)
         {
             continue;
@@ -247,16 +255,13 @@ pub(crate) fn swept_connectors_in(part: usize) -> Vec<&'static MasterSpec> {
     out
 }
 
-/// The 0.2.6 one-dimensional masters that hold `FillPattern` 1 on their master shape, which a drop gives No Fill of its own: **0.2.6's drop rule** (`draw::shapes::drop_connector`, beside
-/// `stencil::drops_filled`: the fill of a fresh drop is the stock rule's, whatever the master holds, and No Fill is the connector tool's), which the lead kept on the 0.2.5 sync
-/// (2026-11-30; whether these masters should hold `FillPattern` 0 themselves is on the 0.2.7 backlog). The five routed dynamic connectors of Brainstorming, Marketing, Gantt, PERT and Timeline
-/// are no longer among them: their drop keeps the master's fill cell (the owner's ruling of 2026-12-07, Q-CONNFILL (a), [`KEEPS_THE_MASTERS_FILL`]). 0.2.5's check that the instance holds no
 /// Whether the instance of `name` holding `own` as its own value of `cell` is [`OWN_NO_FILL`]'s: No Fill of its own over a master that says another fill.
 pub(crate) fn own_no_fill_over_the_masters(name: &str, cell: &str, own: Option<&str>, masters: Option<&str>) -> bool {
     OWN_NO_FILL.contains(&name) && cell == "FillPattern" && own == Some("0") && masters.is_some_and(|v| v != "0")
 }
 
 /// Drops every connector master of [`swept_connectors_in`] the part on page 1, in rows of four. → each master's id with its instance's `ID`.
+#[expect(clippy::cast_precision_loss, reason = "a connector list is a small count, exact in f64")]
 pub(crate) fn drop_all(s: &mut Session, part: usize) -> Vec<(&'static str, u32)> {
     swept_connectors_in(part)
         .into_iter()
@@ -314,8 +319,9 @@ fn assert_instances_take_the_masters_look(path: &str, instances: &[(&'static str
     assert!(wrong.is_empty(), "{} problems in {path}:\n{}", wrong.len(), wrong.join("\n"));
 }
 
-/// The routed dynamic connectors of five 0.2.6 stencils (the owner's ruling of 2026-12-07, Q-CONNFILL (a)): a drop of one writes no `FillPattern` of its own, so the instance reads the master's 1.
+/// The routed dynamic connectors of five stencils: a drop of one writes no `FillPattern` of its own, so the instance reads the master's 1.
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "the five stencils' masters are a small count, exact in f64")]
 fn the_routed_dynamic_connectors_keep_the_masters_fill_cell() {
     let mut s = blank_session();
     for (n, name) in KEEPS_THE_MASTERS_FILL.into_iter().enumerate() {
@@ -399,7 +405,7 @@ fn a_dropped_connector_master_holds_no_style_link_of_its_own_and_reads_the_maste
         let top = master.shapes.get(0).unwrap();
         for (cell, _) in LOOK {
             let Some(want) = top.sheet.cell(cell).and_then(|c| c.value.as_ref()).and_then(Value::number) else { continue };
-            // 0.2.6's drop rule's own No Fill over a master that says another fill ([`OWN_NO_FILL`]).
+            // The drop rule's own No Fill over a master that says another fill ([`OWN_NO_FILL`]).
             if OWN_NO_FILL.contains(&name)
                 && cell == "FillPattern"
                 && want != 0.0
@@ -456,8 +462,8 @@ fn every_connector_master_dropped_into_an_opened_vsdx_file_reaches_its_instance_
 }
 
 fn every_connector_master_saved_from_an_odg_drawing_reaches_its_instance(part: usize) {
-    // An `.odg` holds each instance's look as its own graphic style, and the reader links the instance to the graphic style it reads. The look stays the master's (
-    // `bpmn_inherit`), but for a custom line end, which the instance still holds with the master's value: the application reads the same.
+    // An `.odg` holds each instance's look as its own graphic style, and the reader links the instance to the graphic style it reads. The look stays the master's
+    // (`bpmn_inherit`), but for a custom line end, which the instance still holds with the master's value: the application reads the same.
     let mut s = blank_session();
     let dropped = drop_all(&mut s, part);
     let dir = Dir::new();
@@ -497,8 +503,8 @@ fn the_parts_hold_every_connector_stencil_and_every_candidate_master_once() {
     assert_eq!(parts, sorted, "the parts hold the stencils there are, each once");
     let mut candidates: Vec<&str> = Vec::new();
     for st in connector_stencils() {
-        let own = st.masters().iter().filter(|m| m.is_connector() && !diacraft_engine::schedule::follows_another(m.id));
-        candidates.extend(own.filter(|m| !crate::connector_default_fill::drops_a_filled_body(st.id, m.id)).map(|m| m.id));
+        let own = st.masters().iter().filter(|m| m.is_connector() && !diacraft_engine::schedule::seams::follows_another(m.id));
+        candidates.extend(own.filter(|m| !crate::draw::connect::connectors::connector_default_fill::drops_a_filled_body(st.id, m.id)).map(|m| m.id));
     }
     let count = candidates.len();
     candidates.sort_unstable();

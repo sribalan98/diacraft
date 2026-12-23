@@ -1,11 +1,12 @@
-//! A format put on a figure that is a group reaches its members, and **a member that draws no line or no fill keeps it so** (of `docs/editing-commands.md`).
+//! A format put on a figure that is a group reaches its members, and **a member that draws no line or no fill keeps it so** (of `docs/commands/format.md`).
 //!
 //! The notation stencils build a figure as a group: the outline in a member, each marker in a member of its own, and the name in the last member, which draws no fill and no line (it is only
-//! its text). A line colour put on the figure used to make that member's pattern solid (is for a shape a person names), which drew a square round an event and a gateway and a second
-//! rectangle in a task; a fill colour filled the square and hid the markers under it. **The envelope of a send task is a mark that is filled with its own line colour**, which the format has to
+//! its text). A line colour put on the figure does not make that member's pattern solid (is for a shape a person names), so it draws no square round an event or a gateway and no second
+//! rectangle in a task; a fill colour does not fill the square or hide the markers under it. **The envelope of a send task is a mark that is filled with its own line colour**, which the format has to
 //! leave to the line.
 //!
 //! Each test says what it looks at by pixels, in paper inches on a 200 pixels to the inch picture, and by the cells the members hold.
+#![deny(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::cast_precision_loss)]
 
 use diacraft_doc::{CellAddr, Document, Owner, Resolver, ShapeRef, SheetRef};
 use diacraft_engine::Session;
@@ -44,6 +45,7 @@ const STENCILS: [&str; 14] = [
     "uml-state",
     "uml-usecase",
 ];
+
 fn new_session() -> Session {
     let mut s = Session::isolated();
     run(&mut s, "file.new", json!({}));
@@ -128,6 +130,11 @@ fn picture(s: &Session) -> Rendered {
 }
 
 /// The pixel at (`x`, `y`) inches from the page's left and bottom edges.
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "a pixel coordinate is clamped to the picture's width and height just after"
+)]
 fn pixel(r: &Rendered, (x, y): (f64, f64)) -> [u8; 3] {
     let col = ((x * PPI) as usize).min(r.width as usize - 1);
     let row = (((f64::from(r.height) - y * PPI).max(0.0)) as usize).min(r.height as usize - 1);
@@ -314,7 +321,6 @@ fn id_of_drop(s: &mut Session, master: &str, at: (f64, f64)) -> u32 {
     let dropped = run(s, "shape.drop", json!({ "master": master, "page": 1, "x": at.0, "y": at.1 }));
     u32::try_from(dropped["id"].as_u64().unwrap()).unwrap()
 }
-
 
 #[test]
 fn no_group_master_of_any_notation_stencil_draws_a_line_or_a_fill_it_did_not_after_a_format() {

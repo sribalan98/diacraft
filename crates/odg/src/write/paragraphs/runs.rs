@@ -1,9 +1,31 @@
+//! A shape's text as the paragraphs and runs the file will hold: each paragraph of the model with its `Paragraph` row and the `Character` row of each
+//! run, the rows as the attributes of automatic styles, and the plan that sets the file's paragraphs beside the model's
+//! (retext).
+//!
+//! Which row holds where is. A run is a stretch of one paragraph under one `Character` row, and a row no cell of which
+//! the writer writes is a run with no style. A row's cells become `style:text-properties` or `style:paragraph-properties` attributes (
+//! inverted; a cell this does not map is refused in words), and a face is named by the `style:font-face` that declares it (the number 0 is the
+//! document's own face). The cells of a bullet make the paragraph an item of a `text:list` with an automatic list style ([`ListSpec`]), and
+//! [`plan`] sets the paragraphs beside each other in linear time.
+mod paragraph_views;
+mod plan_steps;
+mod props;
+mod row_parts;
+mod rows;
+mod view;
+
+use std::collections::hash_map::RandomState;
 use std::hash::BuildHasher;
 use std::sync::Arc;
 
 use diacraft_doc::{Row, Sheet, Text, TextPart};
 use diacraft_fonts::script::FontSlot;
 
+use crate::read::values::names::Ns;
+use crate::write::styling::stylemap::{CellVal, Op, Val};
+pub(crate) use props::Props;
+pub(crate) use rows::Rows;
+pub(crate) use view::View;
 
 /// The most paragraphs a retext holds: the views of the two texts are a record for each, and the text may be as long as [`super::text::MOST_EDITED_TEXT`].
 pub(crate) const MOST_PARAGRAPHS: usize = 2_000_000;
@@ -14,12 +36,15 @@ pub(crate) const WORDS_PARAGRAPHS: &str = "a text of more than 2,000,000 paragra
 const WORDS_FIELD: &str = "a text with a tab stop marker or an element of another format the model keeps among its parts";
 const WORDS_RUN_CELL: &str = "a run's cell that has no attribute of a text style here (the specification maps Size, Style, DblUnderline, Strikethru, DoubleStrikethrough, Overline, Case, Pos, Color, Letterspace, FontScale, the three fonts and LangID)";
 const WORDS_PARAGRAPH_CELL: &str = "a paragraph's cell that has no attribute of a paragraph style here (the specification maps HorzAlign, Flags, IndLeft, IndRight, IndFirst, SpBefore, SpAfter, SpLine and a list's bullet)";
+
 const WORDS_FONT_PLACE: &str =
     "a run's font that is a number of the document's table of faces other than 0 (a file holds no such table: a font is a family)";
+
 const WORDS_BULLET_FONT_PLACE: &str =
     "a bullet's font that is a number of the document's table of faces other than 0 (a file holds no such table: a font is a family)";
+
 const WORDS_VALUE: &str = "a run's or a paragraph's cell with a value its attribute cannot hold";
-const WORDS_FORMULA: &str = "a run's or a paragraph's cell that holds a formula (the formula is tier 2, which a later version writes)";
+const WORDS_FORMULA: &str = crate::write::save::refusal_place::RUN_FORMULA;
 
 /// The bullet characters of `Bullet` 1 to 7 (the reader's table).
 const BULLETS: [char; 7] = ['\u{2022}', '\u{25C6}', '\u{25AA}', '\u{25A1}', '\u{2756}', '\u{27A2}', '\u{2713}'];
@@ -195,6 +220,12 @@ pub(crate) fn written_groups(row: &Row) -> Option<WrittenGroups> {
     Some(out)
 }
 
+/// The groups of cells of a `Paragraph` row that write an attribute, by name: what the reader compares with what the paragraph's style stated. None for a row whose cells the writer cannot say.
+pub(crate) fn groups_of_paragraph(row: &Row) -> Vec<&'static str> {
+    let Ok(Some(props)) = row_props(row, true, &|_| None) else { return Vec::new() };
+    props.parts.iter().filter(|part| !part.ops.is_empty()).map(|part| part.id).collect()
+}
+
 /// Whether a group is a paragraph row's (its attributes are on `style:paragraph-properties`).
 fn is_paragraph_group(id: &str) -> bool {
     matches!(id, "HorzAlign" | "Flags" | "IndLeft" | "IndRight" | "IndFirst" | "SpBefore" | "SpAfter" | "SpLine")
@@ -296,6 +327,21 @@ fn row_props_with(
     formulas_as_values: bool,
 ) -> Result<Option<Arc<Props>>, &'static str> {
     let (mut key, cells) = row_cells(row, formulas_as_values)?;
+    if cells.is_empty() {
+        return Ok(None);
+    }
+    if paragraph {
+        let (parts, bullet, list) = row_parts::paragraph_parts(&cells)?;
+        return Ok(Some(finish(key, parts, bullet, list)));
+    }
+    let mut parts: Vec<Part> = Vec::new();
+    for (name, v) in &cells {
+        if let Some(part) = row_parts::run_cell(name, v, palette, script, &mut key)? {
+            parts.push(part);
+        }
+    }
+    row_parts::decorations(&cells, &mut parts);
+    Ok(Some(finish(key, parts, false, None)))
 }
 
 /// A row's `Props`: the attributes and faces of its groups, in the order of the groups.
@@ -306,6 +352,7 @@ fn finish(key: String, parts: Vec<Part>, bullet: bool, list: Option<ListSpec>) -
 }
 
 /// The cells of a list's row as the bullet its list style holds: the character, the face, the size, the margin and the indent.
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "the bullet kind is checked whole from 1 to 7, so the table index fits")]
 fn list_spec(cells: &[(&str, CellVal)]) -> Result<ListSpec, &'static str> {
     let get = |n: &str| cells.iter().find(|(name, _)| *name == n).map(|(_, v)| v);
     let number = |n: &str| -> Result<Option<f64>, &'static str> {
@@ -381,12 +428,23 @@ pub(crate) fn views(
     paragraphs: &mut Rows<'_>,
     steps: &mut u64,
 ) -> Result<Vec<View>, &'static str> {
+    let Some(text) = text else {
+        return Ok(vec![View::default()]);
+    };
+    paragraph_views::views(text, characters, paragraphs, steps)
+}
+
 /// The bits of a hash the buckets of a list of `places` places are made from: a bucket for about each place (the number of bits it takes to write the count), one at the
 /// least and [`MOST_BUCKET_BITS`] at the most.
 fn bucket_bits(places: usize) -> u32 {
     (usize::BITS - places.max(1).leading_zeros()).clamp(1, MOST_BUCKET_BITS)
 }
 
+/// The plan that makes the paragraphs `old` the paragraphs `new`, `steps` counting what it walks: each paragraph of each list once, and each look in
+/// the list of the file's paragraphs by their characters. The paragraphs alike at the head and at the tail are kept; the rest, when the counts are
+/// the same, pair by place; when they are not, each paragraph of the model that is like a paragraph of the file after the one matched before it is
+/// kept, and the others pair by place within the gaps, the extra ones of the model put in and the extra ones of the file taken out. Whatever is kept
+/// keeps its bytes.
 ///
 /// **The file's paragraphs of the middle are found by their characters in one flat sorted list** of (a hash of the characters, the place), which is two words for each
 /// paragraph and one allocation: a map of lists of places made an allocation for each paragraph, which at the 2,000,000 paragraphs a shape may hold took more than ten times
@@ -416,15 +474,32 @@ fn plan_counted<S: BuildHasher>(hasher: &S, old: &[View], new: &[View], steps: &
         }
         return out;
     }
+    let (old_mid, new_mid, tail) = plan_steps::head_and_tail(old, new, &mut out);
+    let places = plan_steps::middle_places(hasher, old, old_mid.clone());
+    let (bits, starts) = plan_steps::bucket_starts(&places);
+    let matched = plan_steps::matched(plan_steps::Lookup {
+        hasher,
+        old,
+        new,
+        old_mid: old_mid.clone(),
+        new_mid: new_mid.clone(),
+        places: &places,
+        bits,
+        starts: &starts,
+        steps,
+        looked,
+    });
     let mut next_old = old_mid.start;
     let mut gap_from = new_mid.start;
     for (slot, j) in new_mid.clone().enumerate() {
         if let Some(k) = matched[slot] {
+            plan_steps::flush(&mut out, next_old, k, gap_from, j);
             out.push(Step::Keep { old: k, new: j });
             next_old = k + 1;
             gap_from = j + 1;
         }
     }
+    plan_steps::flush(&mut out, next_old, old_mid.end, gap_from, new_mid.end);
     for k in 0..tail {
         out.push(Step::Keep { old: old.len() - tail + k, new: new.len() - tail + k });
     }
@@ -432,3 +507,25 @@ fn plan_counted<S: BuildHasher>(hasher: &S, old: &[View], new: &[View], steps: &
 }
 
 #[cfg(test)]
+#[path = "../../../../../unit-tests/crates/odg/src/write/paragraphs/runs/held_paragraphs.rs"]
+mod held_paragraphs;
+
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/odg/src/write/paragraphs/runs/plan_agrees.rs"]
+mod plan_agrees;
+
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/odg/src/write/paragraphs/runs/row_key_agrees.rs"]
+mod row_key_agrees;
+
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/odg/src/write/paragraphs/runs/text_stamp_agrees.rs"]
+mod text_stamp_agrees;
+
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/odg/src/write/paragraphs/runs/tests.rs"]
+mod tests;
+
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/odg/src/write/paragraphs/runs/fixtures.rs"]
+pub(crate) mod fixtures;

@@ -5,8 +5,8 @@
 use diacraft_engine::Session;
 use serde_json::{Value as Json, json};
 
-use crate::odg_build::Dir;
-use crate::stencil_extras::shown_text as text;
+use crate::stencil::store::stencil_extras::shown_text as text;
+use crate::support::odg_build::Dir;
 use crate::{blank_session, run, snapshot};
 
 const CALLOUTS: [&str; 3] = ["callouts.custom-callout-1", "callouts.custom-callout-2", "callouts.custom-callout-3"];
@@ -142,4 +142,20 @@ fn data_callouts_come_back_from_each_format_and_still_show_the_data() {
         run(&mut back, "shapedata.set", json!({ "id": shape, "row": "Owner", "value": "Grace" }));
         assert_eq!(text(&back, c), "Owner: Grace\nCost: 12.5", "{ext}: the words follow the data after a reopen");
     }
+}
+
+#[test]
+fn the_page_is_settled_as_often_for_six_rows_picked_for_a_callout_as_for_two() {
+    let settles = |rows: usize| {
+        let (mut s, shape, c) = made(CALLOUTS[0]);
+        let names: Vec<String> = (0..rows).map(|n| format!("Row{n}")).collect();
+        let fields: Vec<Json> = names.iter().map(|n| json!({ "label": n, "type": "string", "value": "x" })).collect();
+        run(&mut s, "shapedata.define", json!({ "id": shape, "fields": fields }));
+        run(&mut s, "callout.attach", json!({ "id": c, "target": shape }));
+        diacraft_calc::work::reset();
+        run(&mut s, "callout.fields", json!({ "id": c, "rows": names }));
+        diacraft_calc::work::commits()
+    };
+    let (two, six) = (settles(2), settles(6));
+    assert!(two > 0 && six <= two, "the page was settled {two} times for 2 rows and {six} times for 6");
 }

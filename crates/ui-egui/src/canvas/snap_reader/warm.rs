@@ -1,3 +1,6 @@
+//! What a page was made ready for: the kind of query, and the shapes that move (sorted, each once; they are never targets).
+
+use diacraft_engine::snap::Kind;
 
 /// What a page was made ready for: the kind of query, and the shapes that move (sorted, each once; they are never targets).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -15,3 +18,6 @@ impl Warm {
     }
 }
 
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/ui-egui/src/canvas/snap_reader/warm/tests.rs"]
+mod tests;

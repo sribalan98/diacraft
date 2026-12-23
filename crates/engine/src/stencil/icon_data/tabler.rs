@@ -29686,6 +29686,7 @@ pub static VACCINE: IconDef = IconDef {
 };
 
 /// The icons of the pinned list, in its order.
+#[cfg_attr(not(test), expect(dead_code, reason = "read by the icon data's tests"))]
 pub static TABLER: [&IconDef; 624] = [
     &BULB,
     &CLOUD,

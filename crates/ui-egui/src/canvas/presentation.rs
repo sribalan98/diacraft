@@ -1,31 +1,17 @@
-//! Presentation Mode: the drawing's pages one at a time, full screen, with nothing but the page.
+//! Presentation Mode: the drawing's pages one at a time, full screen, with nothing but
+//! the page.
 //!
-//! `window.presentation {on?}` starts and ends it; F5, the View tab's **Presentation Mode** (`ViewFullScreenView`) and the status bar's button run it. While it is on
-//! the window draws only the page on view, fitted whole and centred on a dark surround ([`Tokens::presentation_fill`]), from the very picture the drawing area asks the
-//! renderer for, which draws a page over its background pages. It starts on the page on view, a background page too: from a foreground page the keys
-//! and the click move through the pages that are not backgrounds, and from a background page through the background pages. A plain click on a shape follows its link
-//! Page Down, Right and Down go on; Page Up, Left and Up go back; a click on the page goes on; Space, Backspace, Enter, Home, End and the wheel stay on the page. A
-//! right click opens **Previous Page**, **Next Page**, **Go To** and **Close**. **Go To** (as the census saw it) is one flat list: the labels
-//! **Foreground** and **Background** with a divider between them, the foreground pages and then the background pages, numbered on through both (observed),
-//! the page shown ticked, and **Page...**, which opens the Page dialog (`page_chooser.rs`); a page chosen in either is shown, and the mode then moves through the pages of its kind. Esc, F5
-//! and Close bring back the window as it was: nothing of the window's own
-//! state is changed by the mode (the ribbon, the panes, the rulers, each page's zoom and scroll), so leaving only gives back the system's window state and makes the page last
-//! shown the current page, which it already is: the mode shows the window's current page (`UiState::page`) and moves it as a click on a page tab would. **Nothing in the drawing
-//! changes**: the mode writes no cell and makes no undo step.
-//!
-//! **On the desktop** the window asks the system for full screen with egui's viewport command, on the pass after the command (a command has no context to send it with),
-//! having read how the window was: in the system's full screen, maximised, or restored at a size and place. Leaving asks for that back. A window that was in full screen
-//! already is left in it.
-//!
-//! **In the browser** (the owner's ruling of 2026-11-29) the mode asks the page's host for full screen as it starts, as `window.fullScreen` does (the press of the
-//! command is the click the browser wants), unless the page is in full screen already (the Full Screen box's). When the browser leaves full screen by itself (its own Esc
-//! held, or its own control) the mode ends with it; leaving the mode gives up only a full screen the mode asked for. `window.fullScreen`, its box and its state are not
-//! touched. F5 is taken from the browser's reload by the page, as every function key of a command is (`shortcuts::keys_to_take`).
-//!
-//! **Provisional targets** (some of the census questions PQ1 to PQ9 are still open; each rule here is the spec's "DiaCraft until PQn answers"): the screen (PQ2), the last and
-//! first page and more wheel ticks (PQ3), the menu's dividers (PQ4), what a click does (PQ5), background pages (PQ6), the window that comes back (PQ7) and no zoom (PQ8).
-//! The start page (PQ1), the keys, the menu's items, Go To and the Page dialog (PQ10) were observed on 2026-11-29, and so were Go To's numbering and the dialog's title
-//! and Tab order (PQ11).
+//! `window.presentation {on?}` starts and ends it, and F5, the View tab's button and the status bar's button run it. The keys, the
+//! right-click menu with Go To and the Page dialog (`page_chooser.rs`), the background pages, the links and what leaving gives back are the
+//! spec's rows, several of them "DiaCraft until PQn answers". The mode writes no cell and makes no undo step: it shows the
+//! window's current page and moves it as a click on a page tab would, and leaves the rest of the window's state (the ribbon, the panes,
+//! the rulers, each page's zoom and scroll) as it was. On the desktop it asks the system for full screen and gives the window back as it
+//! was (`Before`); in the browser it asks the page's host, unless the page is in full screen already, and ends when the browser leaves
+//! it. There F5 is taken from the browser's reload, as every function key of a command is (`shortcuts::keys_to_take`).
+
+mod row;
+
+use row::Row;
 
 use std::collections::HashMap;
 
@@ -39,10 +25,10 @@ use crate::app::DiacraftApp;
 use crate::canvas::page_drawing::{PageFrame, paint_page_lost, paint_page_paper, paint_page_picture};
 use crate::canvas::picture::Want;
 use crate::canvas::view::View;
-use crate::page_chooser::{Outcome, PageChooser};
+use crate::dialogs::page_chooser::{Outcome, PageChooser};
 use crate::state::PictureReport;
-use crate::theme::{self, Tokens, size};
-use crate::widgets::{label_colour, paint_button_bg};
+use crate::window::theme::{self, Tokens, size};
+use crate::window::widgets::{label_colour, paint_button_bg, paint_tick};
 
 /// How far round a line a click or the pointer meets a shape, in points: as in the drawing area (`edit::HIT_REACH`).
 const REACH: f32 = 5.0;
@@ -58,8 +44,8 @@ const LINKS_KEPT: usize = 4096;
 const NAME_CHARS: usize = 64;
 
 /// The keys of the mode (as observed on 2026-11-29), each pressed with no modifier but Shift+F10: Page Down, Right and Down go on, Page Up, Left and Up go
-/// back; Esc and F5 leave; Shift+F10 and the Menu key open the menu. Space, Backspace, Enter, Home, End, the wheel and every other key do nothing in the mode, and stay on the page
-/// A key is matched exactly (`Modifiers::matches_exact`), so Shift+F5 is not F5.
+/// back; Esc and F5 leave; Shift+F10 and the Menu key open the menu. Space, Backspace, Enter, Home, End, the wheel and every other key do nothing in the mode, and stay on the page:
+/// a key is matched exactly (`Modifiers::matches_exact`), so Shift+F5 is not F5.
 const KEYS: &[(Modifiers, Key, KeyDoes)] = &[
     (Modifiers::NONE, Key::PageDown, KeyDoes::Move(Step::Next)),
     (Modifiers::NONE, Key::ArrowRight, KeyDoes::Move(Step::Next)),
@@ -86,6 +72,8 @@ pub(crate) struct Before {
     position: Option<Pos2>,
 }
 
+/// What the window asks of the system on its next pass (the desktop only): egui's viewport commands need the pass's context, which a
+/// window command does not have.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Ask {
     /// The mode started: read how the window is, then ask for full screen.
@@ -163,6 +151,9 @@ enum Trail<'a> {
     Opens,
 }
 
+/// The drawing's pages with their names: the foreground pages, then the background pages.
+type Pages = (Vec<(u32, String)>, Vec<(u32, String)>);
+
 impl Before {
     /// How the window is now, as the system last told egui. A window the system says nothing of is a restored window of the size egui draws.
     fn read(ctx: &Context) -> Before {
@@ -194,18 +185,10 @@ impl Before {
     }
 }
 
-/// What the window asks of the system on its next pass (the desktop only).
-}
-
 impl DiacraftApp {
     /// Whether Presentation Mode is on.
     pub fn presenting(&self) -> bool {
         self.ui.presentation.is_some()
-    }
-
-    /// The pages the mode shows, in the drawing's order: those that are not backgrounds, or the background pages when the page shown is one.
-    fn presented_pages(&self) -> Vec<(u32, String)> {
-        self.pages_of_kind(self.presented_kind())
     }
 
     /// Whether the mode moves through the background pages: the kind of the window's current page, which Go To, the Page dialog and a program's `page.select` move to a
@@ -225,21 +208,22 @@ impl DiacraftApp {
         self.ui.page = Some(id);
     }
 
-    /// The pages of one kind, in the drawing's order, with their names.
-    fn pages_of_kind(&self, backgrounds: bool) -> Vec<(u32, String)> {
-        self.session()
-            .document()
-            .map_or_else(Vec::new, |doc| doc.pages.iter().filter(|p| p.background == backgrounds).map(|p| (p.id, p.name.to_string())).collect())
+    /// The drawing's pages of both kinds, with their names, in its order.
+    fn page_list(&self) -> Pages {
+        let mut pages = (Vec::new(), Vec::new());
+        if let Some(doc) = self.session().document() {
+            doc.pages.iter().for_each(|p| (if p.background { &mut pages.1 } else { &mut pages.0 }).push((p.id, p.name.to_string())));
+        }
+        pages
     }
 
     /// The page the mode shows: the window's current page while it is one of the sequence, else the first of it (or, with none of that kind left, the first page of the
     /// other kind), which becomes the current page. `None` for a drawing with no page.
-    fn presented_page(&mut self) -> Option<u32> {
-        let kind = self.presented_kind();
-        let pages = self.pages_of_kind(kind);
-        let page = match self.ui.page.filter(|p| pages.iter().any(|(id, _)| id == p)).or_else(|| pages.first().map(|(id, _)| *id)) {
+    fn presented_page(&mut self, pages: &Pages) -> Option<u32> {
+        let shown = if self.presented_kind() { &pages.1 } else { &pages.0 };
+        let page = match self.ui.page.filter(|p| shown.iter().any(|(id, _)| id == p)).or_else(|| shown.first().map(|(id, _)| *id)) {
             Some(page) => page,
-            None => self.pages_of_kind(!kind).first().map(|(id, _)| *id)?,
+            None => (if self.presented_kind() { &pages.0 } else { &pages.1 }).first().map(|(id, _)| *id)?,
         };
         self.ui.page = Some(page);
         let kind = self.presented_kind();
@@ -398,13 +382,11 @@ impl DiacraftApp {
     }
 
     /// Moves the mode to the page `step` names among the pages that are not backgrounds.
-    fn present_step(&mut self, step: Step) {
-        let pages = self.presented_pages();
-        let Some(page) = self.presented_page() else { return };
-        let at = pages.iter().position(|(id, _)| *id == page).unwrap_or(0);
-        if let Some((id, _)) = pages.get(stepped(at, pages.len(), step)) {
-            self.ui.page = Some(*id);
-        }
+    fn present_step(&mut self, step: Step, pages: &Pages) {
+        let shown = if self.presented_kind() { &pages.1 } else { &pages.0 };
+        let Some(page) = self.presented_page(pages) else { return };
+        let at = shown.iter().position(|(id, _)| *id == page).unwrap_or(0);
+        self.ui.page = shown.get(stepped(at, shown.len(), step)).map(|(id, _)| *id).or(self.ui.page);
     }
 
     /// Whether the mode's Page dialog is open: a modal dialog, whose keys are its own (`is_modal_open`).
@@ -434,9 +416,10 @@ impl DiacraftApp {
                 }
             });
         });
+        let pages = self.page_list();
         for what in does {
             match what {
-                KeyDoes::Move(step) => self.present_step(step),
+                KeyDoes::Move(step) => self.present_step(step, &pages),
                 KeyDoes::Leave => {
                     self.end_presentation();
                     break;
@@ -468,13 +451,15 @@ impl DiacraftApp {
     }
 
     /// The window while the mode is on: the page alone, fitted whole and centred on the dark surround (the provisional target), drawn as a print draws it, with no
-    /// grid, guides, connection points, page breaks, handles or comment marks.
+    /// grid, guides, connection points, page breaks, handles or comment marks. The picture is the very one the drawing area asks the
+    /// renderer for, which draws a page over its background pages.
     pub(crate) fn draw_presentation(&mut self, ui: &mut Ui, t: Tokens) {
+        let all = self.page_list();
         let frame = Frame::new().fill(t.presentation_fill);
         egui::CentralPanel::default().frame(frame).show(ui, |ui| {
             let screen = ui.max_rect();
-            let Some(page) = self.presented_page() else { return };
-            let pages = self.presented_pages();
+            let Some(page) = self.presented_page(&all) else { return };
+            let pages = if self.presented_kind() { &all.1 } else { &all.0 };
             let at = pages.iter().position(|(id, _)| *id == page).unwrap_or(0);
             let name = pages.get(at).map(|(_, n)| shown(n, NAME_CHARS)).unwrap_or_default();
             let settings = self.page_settings_now(page).unwrap_or_default();
@@ -492,21 +477,21 @@ impl DiacraftApp {
             if response.clicked()
                 && let Some(at) = response.interact_pointer_pos()
             {
-                self.presentation_click(page, &view, screen, at);
+                self.presentation_click(page, &view, screen, at, &all);
             }
-            self.presentation_menu(&t, &response, page, &pages);
+            self.presentation_menu(&t, &response, page, pages, &all);
             if !self.presenting() {
                 return;
             }
             self.paint_presentation(ui, &t, screen, &place);
         });
         let ctx = ui.ctx().clone();
-        self.presentation_page_dialog(&ctx, &t);
+        self.presentation_page_dialog(&ctx, &t, &all);
     }
 
     /// The Page dialog over the page, while it is open (as observed): OK, Enter and a double-click show the page selected in the mode, as Go To does; Cancel and one
     /// Esc close it, and the mode stays on the page shown (a second Esc is the mode's, and leaves it).
-    fn presentation_page_dialog(&mut self, ctx: &Context, t: &Tokens) {
+    fn presentation_page_dialog(&mut self, ctx: &Context, t: &Tokens, pages: &Pages) {
         let Some(mut chooser) = self.ui.presentation.as_mut().and_then(|mode| mode.chooser.take()) else { return };
         let on_show = self.ui.page;
         match self.page_chooser(ctx, t, &mut chooser, on_show) {
@@ -516,7 +501,7 @@ impl DiacraftApp {
                 }
             }
             Outcome::Take(id) => {
-                self.choose_in_presentation(MenuChoice::Page(id));
+                self.choose_in_presentation(MenuChoice::Page(id), pages);
                 ctx.request_repaint();
             }
             Outcome::Cancel => ctx.request_repaint(),
@@ -591,12 +576,12 @@ impl DiacraftApp {
         Ok(has)
     }
 
-    /// A plain click on the page (PQ5's provisional target): on a shape that has a link it follows the link; anywhere else it goes to the next page. A failed
+    /// A plain click on the page (provisional target): on a shape that has a link it follows the link; anywhere else it goes to the next page. A failed
     /// look for links moves nothing, and says why.
-    fn presentation_click(&mut self, page: u32, view: &View, area: Rect, at: Pos2) {
+    fn presentation_click(&mut self, page: u32, view: &View, area: Rect, at: Pos2, pages: &Pages) {
         match self.link_shape_at(page, view, area, at) {
-            Ok(Some(id)) => self.follow_in_presentation(page, id),
-            Ok(None) => self.present_step(Step::Next),
+            Ok(Some(id)) => self.follow_in_presentation(page, id, pages),
+            Ok(None) => self.present_step(Step::Next, pages),
             Err(e) => self.set_notice(&e),
         }
     }
@@ -604,7 +589,7 @@ impl DiacraftApp {
     /// Follows the first link of shape `id` as `window.followLink` does: a page of this drawing (or a shape on it, which is not selected) is shown in the mode; a web, FTP or
     /// mail address is handed to the system and the mode stays; anything else (another file, a background page) ends the mode first and is then followed as the window
     /// follows it outside the mode.
-    fn follow_in_presentation(&mut self, page: u32, id: u32) {
+    fn follow_in_presentation(&mut self, page: u32, id: u32, pages: &Pages) {
         let go = match self.execute("hyperlink.follow", &json!({"id": id, "page": page})) {
             Ok(go) => go,
             Err(e) => {
@@ -615,7 +600,7 @@ impl DiacraftApp {
         };
         let kind = go.get("kind").and_then(Value::as_str).unwrap_or("");
         let target = go.get("target_page").and_then(Value::as_u64).and_then(|n| u32::try_from(n).ok());
-        let shown = self.presented_pages();
+        let shown = if self.presented_kind() { &pages.1 } else { &pages.0 };
         match (kind, target) {
             ("page" | "shape", Some(target)) if shown.iter().any(|(p, _)| *p == target) => self.ui.page = Some(target),
             ("web" | "mail", _) => self.go_to_link(&go),
@@ -627,8 +612,8 @@ impl DiacraftApp {
     }
 
     /// The mode's right-click menu (as observed on 2026-11-29): Previous Page, Next Page, Go To and Close. Previous Page is quiet on the first page and Next Page on the last.
-    /// **Go To** is a submenu of one flat list (observed, PQ10): see [`Self::go_to_rows`]. Shift+F10 and the Menu key open the menu too, at the middle of the page.
-    fn presentation_menu(&mut self, t: &Tokens, response: &Response, page: u32, pages: &[(u32, String)]) {
+    /// **Go To** is a submenu of one flat list: see [`Self::go_to_rows`]. Shift+F10 and the Menu key open the menu too, at the middle of the page.
+    fn presentation_menu(&mut self, t: &Tokens, response: &Response, page: u32, shown: &[(u32, String)], all: &Pages) {
         let mut popup = egui::Popup::context_menu(response).id(Self::presentation_menu_id()).close_behavior(egui::PopupCloseBehavior::CloseOnClick);
         let open = egui::Popup::is_id_open(&response.ctx, Self::presentation_menu_id());
         if let Some(mode) = self.ui.presentation.as_mut() {
@@ -642,45 +627,45 @@ impl DiacraftApp {
                 mode.menu_at = None;
             }
         }
-        let at = pages.iter().position(|(id, _)| *id == page).unwrap_or(0);
-        let last = pages.len().saturating_sub(1);
+        let at = shown.iter().position(|(id, _)| *id == page).unwrap_or(0);
+        let last = shown.len().saturating_sub(1);
         let mut chosen: Option<MenuChoice> = None;
         popup.show(|ui| {
-            crate::widgets::menu_scroll::tall_menu(ui, t, MENU_WIDTH, |ui| {
-                if self.presentation_row(ui, t, "Previous Page", Trail::None, None, at > 0, "presentation.menu.previous").clicked() {
+            crate::window::widgets::menu_scroll::tall_menu(ui, t, MENU_WIDTH, |ui| {
+                if self.presentation_row(ui, t, Row::new("Previous Page", Trail::None, None, at > 0, "presentation.menu.previous")).clicked() {
                     chosen = Some(MenuChoice::Step(Step::Previous));
                 }
-                if self.presentation_row(ui, t, "Next Page", Trail::None, None, at < last, "presentation.menu.next").clicked() {
+                if self.presentation_row(ui, t, Row::new("Next Page", Trail::None, None, at < last, "presentation.menu.next")).clicked() {
                     chosen = Some(MenuChoice::Step(Step::Next));
                 }
-                let go_to = self.presentation_row(ui, t, "Go To", Trail::Opens, None, true, "presentation.menu.goto");
+                let go_to = self.presentation_row(ui, t, Row::new("Go To", Trail::Opens, None, true, "presentation.menu.goto"));
                 // A click on Go To's labels keeps the menu open (observed): its list closes the menu only for a click outside it, and a choice closes it below.
                 let config = egui::containers::menu::MenuConfig::new().close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
                 egui::containers::menu::SubMenu::new().config(config).show(ui, &go_to, |ui| {
-                    crate::widgets::menu_scroll::tall_menu(ui, t, MENU_WIDTH, |ui| {
-                        if let Some(choice) = self.go_to_rows(ui, t, page) {
+                    crate::window::widgets::menu_scroll::tall_menu(ui, t, MENU_WIDTH, |ui| {
+                        if let Some(choice) = self.go_to_rows(ui, t, page, all) {
                             chosen = Some(choice);
                         }
                     });
                 });
-                if self.presentation_row(ui, t, "Close", Trail::Key("Esc"), None, true, "presentation.menu.close").clicked() {
+                if self.presentation_row(ui, t, Row::new("Close", Trail::Key("Esc"), None, true, "presentation.menu.close")).clicked() {
                     chosen = Some(MenuChoice::Close);
                 }
             });
         });
         if let Some(choice) = chosen {
             egui::Popup::close_id(&response.ctx, Self::presentation_menu_id());
-            self.choose_in_presentation(choice);
+            self.choose_in_presentation(choice, all);
         }
     }
 
     /// What a choice in the mode's menu or its Page dialog does. Nothing in the drawing changes.
-    fn choose_in_presentation(&mut self, choice: MenuChoice) {
+    fn choose_in_presentation(&mut self, choice: MenuChoice, pages: &Pages) {
         match choice {
             MenuChoice::Page(id) => self.present_page(id),
-            MenuChoice::Step(step) => self.present_step(step),
+            MenuChoice::Step(step) => self.present_step(step, pages),
             MenuChoice::PageDialog => {
-                // The first row, every opening, as the census saw it (`page_chooser.rs`).
+                // The first row, every opening (`page_chooser.rs`).
                 let chooser = self.session().document().map(|doc| PageChooser::open(doc, None));
                 if let Some(mode) = self.ui.presentation.as_mut() {
                     mode.chooser = chooser;
@@ -691,32 +676,32 @@ impl DiacraftApp {
         }
     }
 
-    /// Go To's list (as the census saw it, PQ10 and PQ11): the label **Foreground**, a divider, the label **Background**, the foreground pages and then the background pages,
+    /// Go To's list: the label **Foreground**, a divider, the label **Background**, the foreground pages and then the background pages,
     /// numbered on through both, "1 Page-1" to "5 Background-2" (observed), and by name with `page`, the page shown, ticked, then **Page...**, which opens the Page dialog. The labels are
     /// inert: a click on one keeps the menu open and changes nothing; they and the divider stay in a drawing with no background page. Each kind lists at most [`MENU_PAGES`] pages.
     /// → the choice made in it.
-    fn go_to_rows(&mut self, ui: &mut Ui, t: &Tokens, page: u32) -> Option<MenuChoice> {
+    fn go_to_rows(&mut self, ui: &mut Ui, t: &Tokens, page: u32, pages: &Pages) -> Option<MenuChoice> {
         let mut chosen = None;
         self.presentation_label(ui, t, "Foreground", "presentation.menu.goto.foreground");
         let (line, _) = ui.allocate_exact_size(vec2(ui.available_width(), 7.0), Sense::hover());
         ui.painter().hline(line.left() + 6.0..=line.right() - 6.0, line.center().y, egui::Stroke::new(1.0, t.separator));
         self.note("presentation.menu.goto.divider", line, true);
         self.presentation_label(ui, t, "Background", "presentation.menu.goto.background");
-        let foreground = self.pages_of_kind(false);
-        let background = self.pages_of_kind(true);
+        let foreground = &pages.0;
+        let background = &pages.1;
         // The numbering runs on through the background pages (observed): a background page's number is its place after the pages that are not backgrounds.
         let background_first = foreground.len().saturating_add(1);
-        for (pages, first) in [(&foreground, 1_usize), (&background, background_first)] {
-            for (at, (id, name)) in pages.iter().take(MENU_PAGES).enumerate() {
+        for (list, first) in [(foreground, 1_usize), (background, background_first)] {
+            for (at, (id, name)) in list.iter().take(MENU_PAGES).enumerate() {
                 let number = first.saturating_add(at);
                 let label = format!("{number} {}", shown(name, NAME_CHARS));
                 let name = format!("presentation.menu.goto.page.{id}");
-                if self.presentation_row(ui, t, &label, Trail::None, Some(*id == page), true, &name).clicked() {
+                if self.presentation_row(ui, t, Row::new(&label, Trail::None, Some(*id == page), true, &name)).clicked() {
                     chosen = Some(MenuChoice::Page(*id));
                 }
             }
         }
-        if self.presentation_row(ui, t, "Page...", Trail::None, None, true, "presentation.menu.goto.dialog").clicked() {
+        if self.presentation_row(ui, t, Row::new("Page...", Trail::None, None, true, "presentation.menu.goto.dialog")).clicked() {
             chosen = Some(MenuChoice::PageDialog);
         }
         chosen
@@ -733,29 +718,17 @@ impl DiacraftApp {
 
     /// One row of the mode's menu: `ticked` is `Some` for a row that can be ticked, and `trail` is what its right end shows. A row that cannot be used is quiet. → its
     /// response.
-    #[allow(clippy::too_many_arguments)]
-    fn presentation_row(
-        &mut self,
-        ui: &mut Ui,
-        t: &Tokens,
-        label: &str,
-        trail: Trail<'_>,
-        ticked: Option<bool>,
-        enabled: bool,
-        name: &str,
-    ) -> Response {
+    fn presentation_row(&mut self, ui: &mut Ui, t: &Tokens, row: Row<'_>) -> Response {
+        let Row { label, trail, ticked, enabled, name } = row;
         let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), ROW_H), if enabled { Sense::click() } else { Sense::hover() });
         match ticked {
-            Some(on) => crate::widgets::name_toggle(&resp, enabled, on, label),
-            None => crate::widgets::name_button(&resp, enabled, label),
+            Some(on) => crate::window::widgets::name_toggle(&resp, enabled, on, label),
+            None => crate::window::widgets::name_button(&resp, enabled, label),
         }
         paint_button_bg(ui, rect, &resp, enabled, false, t, 3);
         let ink = label_colour(t, enabled);
         if ticked == Some(true) {
-            let c = pos2(rect.left() + 12.0, rect.center().y);
-            let stroke = egui::Stroke::new(1.5, ink);
-            ui.painter().line_segment([c + vec2(-4.0, 0.0), c + vec2(-1.0, 3.0)], stroke);
-            ui.painter().line_segment([c + vec2(-1.0, 3.0), c + vec2(5.0, -4.0)], stroke);
+            paint_tick(ui.painter(), pos2(rect.left() + 12.0, rect.center().y), 1.0, egui::Stroke::new(1.5, ink));
         }
         let font = theme::font(size::LABEL);
         let text_right = match trail {
@@ -790,7 +763,8 @@ impl DiacraftApp {
     /// the screen, its picture, and the Page dialog while it is open (its pages in the list's order and the page chosen; `null` while it is closed).
     pub(crate) fn presentation_state(&self) -> Value {
         let Some(mode) = &self.ui.presentation else { return Value::Null };
-        let pages = self.presented_pages();
+        let pages = self.page_list();
+        let pages = if self.presented_kind() { &pages.1 } else { &pages.0 };
         let page = self.ui.page;
         let at = pages.iter().position(|(id, _)| Some(*id) == page);
         let d = mode.drawn;
@@ -829,11 +803,8 @@ fn stepped(at: usize, count: usize, step: Step) -> usize {
 /// The words a screen reader says of the mode (a proposal): "Presentation Mode, {page name}, page {n} of {m}".
 fn spoken(name: &str, number: usize, count: usize) -> String {
     format!("Presentation Mode, {name}, page {number} of {count}")
-#[cfg(test)]
-mod tests {
-            vec![
-                ViewportCommand::Fullscreen(false),
-                ViewportCommand::InnerSize(vec2(1200.0, 614.0)),
-                ViewportCommand::OuterPosition(pos2(40.0, 30.0))
-            ]
 }
+
+#[cfg(test)]
+#[path = "../../../../unit-tests/crates/ui-egui/src/canvas/presentation/tests.rs"]
+mod tests;

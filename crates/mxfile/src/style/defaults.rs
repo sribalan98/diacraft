@@ -30,6 +30,7 @@ const CONNECTOR: &[(&str, &str)] = &[
     ("strokeColor", "default"),
     ("fontColor", "default"),
 ];
+
 /// What a cell is, for the default it starts from (S-R2, S-R7).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum CellKind {
@@ -48,7 +49,6 @@ impl CellKind {
         }
     }
 }
-
 
 /// The default style of a cell of `kind`, as the pairs to apply in order.
 pub fn pairs(kind: CellKind) -> &'static [(&'static str, &'static str)] {

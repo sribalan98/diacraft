@@ -1,6 +1,15 @@
+//! What the section keeps between frames: the last reading and for what, and whether it was drawn in the frame.
+
+use std::sync::Arc;
+
+use super::AltView;
 
 /// What the section keeps between frames: the last reading and for what, and whether it was drawn in the frame.
 #[derive(Default)]
+pub(crate) struct AltCache {
+    pub(super) view: Option<Arc<AltView>>,
+    /// The Alt Text section was drawn in this frame (for the window state).
+    pub(super) shown: bool,
 }
 
 impl AltCache {
@@ -14,4 +23,3 @@ impl AltCache {
         self.view.as_deref().filter(|_| self.shown)
     }
 }
-

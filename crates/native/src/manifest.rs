@@ -7,6 +7,8 @@
 
 use diacraft_container::ContainerError;
 use diacraft_container::xml::{El, Node, XmlLimits, to_bytes};
+use diacraft_doc::digits;
+use diacraft_sheetxml::model::escape::setting;
 use diacraft_sheetxml::model::{Budget, URN};
 
 use crate::error::NativeError;
@@ -57,25 +59,16 @@ impl Row {
 
 /// A whole number written in decimal digits, up to nineteen of them (what a `u64` holds of any length of digits): a version's two numbers.
 fn version_number(text: &str) -> Option<u64> {
-    if text.is_empty() || text.len() > 19 || !text.bytes().all(|b| b.is_ascii_digit()) {
+    if text.len() > 19 {
         return None;
     }
-    text.parse().ok()
+    digits(text)
 }
 
 /// `major.minor`, two whole numbers with a dot between them.
 fn parse_version(text: &str) -> Option<(u64, u64)> {
     let (major, minor) = text.split_once('.')?;
     Some((version_number(major)?, version_number(minor)?))
-}
-
-/// A flag (3.1): `1` and `true` are on, `0` and `false` are off, and any other text is `None`.
-pub(crate) fn parse_flag(text: &str) -> Option<bool> {
-    match text {
-        "1" | "true" => Some(true),
-        "0" | "false" => Some(false),
-        _ => None,
-    }
 }
 
 /// Reads a manifest from its tree. **A major version other than 1 is refused first**, in words that name it: the rest of a manifest of another major version is not
@@ -124,7 +117,7 @@ fn parse_row(el: &El, budget: &mut Budget) -> Result<Row, NativeError> {
     let role_word = attr(el, "role").ok_or_else(bad)?;
     let required = match attr(el, "required") {
         None => false,
-        Some(text) => parse_flag(text).ok_or_else(bad)?,
+        Some(text) => setting(text).ok_or_else(bad)?,
     };
     let media_type = attr(el, "media-type");
     word(path)?;
@@ -146,11 +139,11 @@ fn parse_row(el: &El, budget: &mut Budget) -> Result<Row, NativeError> {
     Ok(Row { path: path.to_owned(), role: role_word.to_owned(), required, media_type: media_type.map(str::to_owned), extra })
 }
 
-/// The bytes of a manifest: the declaration, and the element with no layout white space, the rows in the order given, `required` written as `1` for a row that
+/// The bytes of a manifest of the version `format`: the declaration, and the element with no layout white space, the rows in the order given, `required` written as `1` for a row that
 /// has it and left out otherwise, and the attributes of a row in the order of the spec's table (`path`, `role`, `required`, `media-type`, then the others).
-pub(crate) fn write(kind: Kind, written_by: &str, rows: &[Row]) -> Result<Vec<u8>, NativeError> {
+pub(crate) fn write(format: (u32, u32), kind: Kind, written_by: &str, rows: &[Row]) -> Result<Vec<u8>, NativeError> {
     let mut root = El { name: format!("{PREFIX}:manifest"), attrs: vec![(format!("xmlns:{PREFIX}"), URN.to_owned())], children: Vec::new() };
-    root.attrs.push(("format".to_owned(), format!("{}.{}", FORMAT.0, FORMAT.1)));
+    root.attrs.push(("format".to_owned(), format!("{}.{}", format.0, format.1)));
     root.attrs.push(("kind".to_owned(), kind.word().to_owned()));
     if !written_by.is_empty() {
         root.attrs.push(("written-by".to_owned(), written_by.to_owned()));
@@ -178,7 +171,5 @@ pub(crate) fn xml_limits(container: &diacraft_container::Limits, tree_items: u64
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-}
+#[path = "../../../unit-tests/crates/native/src/manifest/tests.rs"]
+mod tests;

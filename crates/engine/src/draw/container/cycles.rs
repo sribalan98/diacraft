@@ -1,21 +1,18 @@
-//! Our rule: the specifications say what a container holds and that a shape names its container back, and nothing of a loop. **Membership is
-//! a tree**: a container is never its own member, directly or through the shapes it holds, by its members (code 1) or by the containers its shapes are in (code 4 and the edges, 7 to 10).
-//! Every tie a command makes is asked first (`Graph::join`, `Graph::would_loop`), so no command makes a loop; a file can hold one, and **it is broken when the file is read, in words, with
-//! nothing else changed** ([`untangle`]): the tie that closes each loop is taken out, on both sides, and every other call of the shapes' `Relationships` stays in its place.
+//! Membership is a tree (`docs/commands/containers.md` "Membership and what follows"): every tie a command makes is asked first
+//! (`Graph::join`, `Graph::would_loop`), and a loop a file holds is broken when the file is read, in words, with nothing else changed ([`untangle`]).
 //!
-//! **Which tie goes.** The page's shapes are walked depth first in drawing order (back to front), each following the shapes it holds by either side of their ties, and a tie that leads
-//! back to a shape the walk is still inside closes a loop: that one is taken out. So of two containers that hold each other, the one drawn first (behind, as a container is) keeps the
-//! other, and a loop of any length loses one tie. A tie of a shape to itself goes too.
+//! The page's shapes are walked depth first in drawing order, each following the shapes it holds by either side of their ties. A tie that leads back
+//! to a shape the walk is still inside is taken out on both sides, and every other call of the shapes' `Relationships` stays in its place.
 //!
-//! **What it costs.** One read of the page's ties ([`Page::read`], charged to its budget as every container read is: `page::MAX_WORK` steps), a step for each tie and one walk of the
-//! page's shapes, whatever the number and length of the loops: a file of a loop of ten thousand containers opens within a small multiple of the same containers in a chain. A page past
-//! the budget is left as it was, and the note says it was not looked at (the walks that follow a move and the fit stay bounded with a loop: each visits a shape once).
+//! One read of the page's ties ([`Page::read`], charged to `page::MAX_WORK` as every container read is), a step for each tie and one walk of the
+//! shapes, whatever the number and length of the loops. A page past the budget is left as it was, and the note says it was not looked at.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use diacraft_doc::{Document, MAX_SHAPES_PER_PAGE};
 
 use super::page::Page;
+use super::release::{Hit, write_back};
 use crate::draw::Problem;
 use crate::draw::ties::{IN_CONTAINER, IN_LIST, LIST_MEMBERS, MEMBERS, ON_EDGE, Ties};
 
@@ -247,26 +244,14 @@ pub(crate) fn untangle_page(doc: &mut Document, page: u32, only: Option<&HashSet
             }
             broken.push(Broken { container, member });
         }
-        let hits: Vec<(usize, Ties)> = read.own.into_iter().filter(|(at, _)| changed.contains(at)).collect();
+        let hits: Vec<Hit> =
+            read.own.into_iter().filter(|(at, _)| changed.contains(at)).map(|(at, ties)| Hit::of_page(at, ties)).collect::<Result<_, _>>()?;
         (hits, broken)
     };
-    super::write_back(doc, page, hits)?;
+    write_back(doc, page, hits)?;
     Ok(broken)
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-    use crate::draw::ties::{Mark, TIES_READ};
-
-        TIES_READ.with(|c| c.set(0));
-        let broken = untangle_page(&mut doc, 1, None).unwrap();
-        let reads = TIES_READ.with(std::cell::Cell::get);
-        assert!(
-            reads <= 2 * N as usize + 2,
-            "the ties of each shape read twice, by the page's read and to find the loop, whatever its length: {reads}"
-        );
-                                let names: String =
-                                    (0..rng.below(4)).map(|_| format!(",Sheet.{}!SheetRef()", 1 + rng.below(u64::from(n) + 2))).collect();
-}
+#[path = "../../../../../unit-tests/crates/engine/src/draw/container/cycles/tests.rs"]
+mod tests;

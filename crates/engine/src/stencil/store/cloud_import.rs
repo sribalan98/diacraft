@@ -1,20 +1,10 @@
-//! The import keys of the generic cloud family (the owner's ruling of 2026-11-29 on the import keys).
+//! The import keys of the generic cloud family.
 //!
-//! The names the reference app gives the masters of its cloud providers' sets are **import keys, and nothing else**. They are held in one input-only data file,
-//! `family_cloud/import_keys.tsv`, read with `include_str!`: a row for each of the 1,542 reference masters, with the key, the id of the generic master it
-//! maps to (none for the 613 masters DiaCraft does not build) and the metric size the reference drops it at. The file is read **only when a drawing is read**:
-//!
-//! * a master of a drawing that is no copy of a built-in master (its `BaseID` and `UniqueID` name none), whose name is a key **and whose size is the size
-//!   the reference drops that key's master at** (within [`SIZE_SLACK_MM`]), **links to the generic master** the key names ([`master_of`]): the drawing
-//!   opens with that master's stencil, and its shapes know the master they stand for. The drawing keeps its own master, its picture and its text: nothing of
-//!   the reference's is redrawn or shown. The size keeps a master of another set that shares a plain name with a key (a network diagram's Router, a
-//!   flowchart's Database) from being taken for a cloud master;
-//! * a master whose key maps to none, a master whose name is no key, and one of another size, link to nothing, and the drawing keeps what it holds.
-//!
-//! **No listing, search, lookup by name, drop, Replace Shape, tooltip or text reads the file**, and no key is an alias or a search word: a key is never
-//! shown. A name the reference gives two kinds (a database's table and a storage service's, a category's glyph and a status glyph) is told apart by the size
-//! the drawing's master has: the row whose size is nearest names the master. The `cargo xtask brands` and `export-public` checks let this one file hold the
-//! providers' names (`xtask/src/brands.rs`, `xtask/src/export/allowlist.txt`).
+//! The names the reference app gives its cloud providers' masters are import keys and nothing else, held in one input-only data file,
+//! `family_cloud/import_keys.tsv`, and read only when a drawing is read: a master of a drawing that is no copy of a built-in master, whose name is a
+//! key and whose size is the reference's drop size for it (within [`SIZE_SLACK_MM`]), links to the generic master the key names ([`master_of`]), and
+//! the drawing keeps its own master, picture and text. No listing, search, lookup, drop, Replace Shape, tooltip or text reads the file, and no key is
+//! ever shown. The `cargo xtask brands` check lets this one file hold the providers' names (`xtask/src/release/brands.rs`).
 
 use std::collections::HashMap;
 use std::sync::LazyLock;
@@ -24,7 +14,7 @@ use diacraft_doc::Master;
 use crate::stencil::{MasterSpec, find_any};
 
 /// The data file: a header line, then `key<TAB>generic master id or nothing<TAB>width mm<TAB>height mm` for each reference master.
-static DATA: &str = include_str!("family_cloud/import_keys.tsv");
+static DATA: &str = include_str!("../families/tables/family_cloud/import_keys.tsv");
 
 const MM_PER_INCH: f64 = 25.4;
 /// The longest name looked up, in bytes: no key is longer, and a longer name of a drawing is no key and is not folded.
@@ -94,8 +84,6 @@ fn rows_of(name: &str) -> Option<&'static Vec<KeyRow>> {
     TABLE.get(&fold(name)).or_else(|| TABLE.get(&fold(base_name(name))))
 }
 
-/// first row. The lookup of the family's tests: a drawing's master is linked by [`master_of`], which holds it to its size.
-#[cfg(test)]
 /// The size of a drawing's master, in inches: its first shape's `Width` and `Height`.
 fn size_of(master: &Master) -> Option<(f64, f64)> {
     let shape = master.shapes.get(0)?;
@@ -118,3 +106,7 @@ pub(crate) fn master_of(master: &Master) -> Option<&'static MasterSpec> {
     })?;
     find_any(nearest.target?)
 }
+
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/stencil/store/cloud_import/probes.rs"]
+pub(crate) mod probes;

@@ -7,9 +7,9 @@ use crate::zipbuild::{Item, build};
 use crate::{base_items, class_of, package_with};
 
 #[test]
-fn the_defaults_are_the_numbers_of_and_ruling_6() {
-    // 50,000 parts, 256 MiB in a part, ratio 1000, depth 200; and 1 GiB in a package, which is
-    // not the 8 GiB: lowers it until R23 is amended (the largest real package is 173 MB; 8 GiB let 8 MB ask for 8 GiB).
+fn the_default_limits_are_the_spec_caps_and_named_constants() {
+    // 50,000 parts, 256 MiB in a part, ratio 1000, depth 200, and 1 GiB in a package, a project
+    // rule (the largest real package is 173 MB; 8 GiB would let 8 MB ask for 8 GiB).
     let l = Limits::default();
     assert_eq!(l.max_parts, 50_000);
     assert_eq!(l.max_package_bytes, 1024 * 1024 * 1024);
@@ -26,7 +26,7 @@ fn the_defaults_are_the_numbers_of_and_ruling_6() {
 
 #[test]
 fn the_xml_and_package_caps_the_sample_file_run_set_are_the_rulings_numbers() {
-    // And 25, each beside its real maximum: 1,481,648 items in a tree, an attribute of 43,350 bytes, `[Content_Types].xml` of
+    // The caps, each beside its real maximum: 1,481,648 items in a tree, an attribute of 43,350 bytes, `[Content_Types].xml` of
     // 190,513 and a relationships part of 221,863.
     let l = Limits::default();
     assert_eq!(l.xml.max_nodes, 6_000_000);
@@ -98,7 +98,7 @@ fn a_part_that_is_all_of_what_is_left_of_the_total_is_read() {
 
 #[test]
 fn many_parts_each_under_every_per_part_limit_are_bounded_as_a_whole() {
-    // The trap the review looks for: a limit per part that does not bound the file. 400 parts of 99 bytes are each far under
+    // The trap: a limit per part that does not bound the file. 400 parts of 99 bytes are each far under
     // a per-part limit of 100, and 39,600 bytes against a total of 10,000.
     let limits = Limits { max_part_bytes: 100, max_package_bytes: 10_000, ..Limits::default() };
     let mut items = base_items();
@@ -132,14 +132,14 @@ fn the_checks_of_the_headers_come_before_any_inflating_and_the_names_come_first(
     assert_eq!(class_of(&bytes, &Limits::default()), "unsupported_compression");
 }
 
-// ---- the package cap, on every platform (review M5)
+// ---- the package cap, on every platform
 //
 // `memory.rs` reads four parts of 256 MiB and refuses a fifth under an address-space limit, which only Linux can set, so on the other
 // systems that file is not compiled. What the cap *does* is tested here with small numbers, and what it *is* with its constant.
 
 #[test]
 fn four_parts_of_the_part_limit_read_a_fifth_is_package_too_large_and_a_larger_limit_opens_all_five() {
-    // The shape of at 1 KiB and not 256 MiB: a part limit of 1,024 bytes and a package limit of four of them.
+    // The same shape at 1 KiB and not 256 MiB: a part limit of 1,024 bytes and a package limit of four of them.
     let limits = Limits { max_part_bytes: 1024, max_package_bytes: 4 * 1024, ..Limits::default() };
     let part = |i: u8| Item::stored(&format!("p{i}.bin"), &[i; 1024]);
     let four = package_with((0..4).map(part).collect());

@@ -1,13 +1,44 @@
+//! Stencils opened from files: what a session keeps of one, and what it answers about it (`docs/commands/stencils.md`, "Stencil files").
+//!
+//! An opened stencil is a list of its masters worked out once, when it is opened (names, size, one-dimensional or not, connection points, and an icon
+//! looked at and not decoded: `icon.rs`), and what the masters are had from, never changed: a `.vssx` or `.vssm` as the document it reads as
+//! (`diacraft_vsdx::read`), kept whole behind an `Arc`; a `.diacraft-stencil` as the file's own bytes ([`diacraft_native::LazyPackage`]), a master's
+//! part inflated when a drop, a tile or its icon asks for it, the last used kept. Nothing in a stencil runs: a macro-enabled stencil's project is not
+//! read. Opening costs the reader's bounded work and one pass over the masters, and a listing holds at most [`MAX_LISTED_MASTERS`].
+
+mod awaited;
+mod carried;
+mod master_entry;
+mod model_cost;
+mod opened_stencil;
+mod opened_stencils;
+
+pub use awaited::Awaited;
+pub use model_cost::ModelCost;
+pub use opened_stencil::OpenedStencil;
+pub use opened_stencils::{AddError, MAX_OPEN_ITEMS, MAX_OPEN_MEDIA_BYTES, MAX_OPEN_STENCILS, MAX_OPEN_XML_BYTES, OpenedStencils};
+
+pub(crate) use master_entry::MasterEntry;
+pub(crate) use opened_stencil::IconError;
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use diacraft_doc::{CellAddr, Document, Master, Owner, Resolver, ShapeRef, SharedVec, SheetRef};
+
+use crate::draw::worked::{StylePageMaps, Worked};
+use crate::stencil::bring::guid_key;
+use crate::stencil::icon::{self, IconInfo, IconProblem};
+use crate::stencil::search;
+use crate::text::shown;
+pub(crate) use opened_stencil::Remade;
 
 /// How many stencil models this process has read and parsed (a stencil file, or the bytes of a bundled one): counted where a read begins, whether or not it ends in a stencil.
 static MODELS_PARSED: AtomicU64 = AtomicU64::new(0);
 
 /// The most masters of one stencil a listing holds. The answer of a stencil of 65,536 masters would be several megabytes of text that no
 /// window shows; `masters_total` says how many there are.
+pub(crate) const MAX_LISTED_MASTERS: usize = 2_048;
 
 /// The shapes of one master whose size a listing reads, and the most shapes it reads over a whole stencil.
 const SIZED_PER_MASTER: usize = 8;
@@ -27,6 +58,7 @@ const PROMPT_CHARS: usize = 512;
 
 /// What a master's icon is, as far as a listing can tell.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum IconState {
     /// The master has none.
     None,
     /// It has one, and it is within the caps.
@@ -49,6 +81,7 @@ struct Facts {
 
 /// A listing made a master at a time: the entries, which master each `ID` is, how many of the file's masters have each identity, and what is left of
 /// what a listing reads over the whole stencil.
+pub(crate) struct Listing {
     entries: Vec<MasterEntry>,
     by_id: HashMap<u32, usize>,
     ignored: usize,
@@ -62,6 +95,9 @@ struct Facts {
     /// The bytes of names and search words a search would read of the entries so far, and the bytes the facts hold.
     searched: usize,
     facts_bytes: u64,
+    /// The maps by `ID` of the skeleton's styles and pages, built once for the listing and shared by each master's reads.
+    maps: Option<StylePageMaps>,
+}
 
 impl Listing {
     /// Takes the master at `position` of its file, read against `res` and `worked`: counted, and listed unless an earlier master has its `ID`.
@@ -86,7 +122,9 @@ impl Listing {
     /// is the caller's to let go.
     pub(crate) fn take_alone(&mut self, skeleton: &Document, position: usize, master: &Arc<Master>) {
         let one = alone(skeleton, master);
-        let worked = Worked::new(&one);
+        let maps = self.maps.get_or_insert_with(|| Resolver::style_page_maps(skeleton));
+        let res = Resolver::sharing(&one, maps);
+        let worked = Worked::sharing(&one, maps);
         if !self.take(&res, &worked, position, master) {
             return;
         }
@@ -140,6 +178,11 @@ impl Default for Listing {
             facts: Vec::new(),
             searched: 0,
             facts_bytes: 0,
+            maps: None,
+        }
+    }
+}
+
 /// How many times this process has read and parsed a stencil's bytes into a model (`stencil.open` of a file, or of a bundled stencil that no session holds): the work that a stencil
 /// opened once must not repeat for a preview. A count of work, for a test and for a measure; a stencil a session takes from another is not one.
 pub fn models_parsed() -> u64 {
@@ -177,6 +220,7 @@ fn entry_of(
     if sized {
         *sized_left -= live.len();
     }
+    let first_live = live.first().copied();
     let live = if sized { live } else { Vec::new() };
     let number = |sheet: &SheetRef, name: &str| -> Option<f64> { worked.number_named(sheet, name).filter(|n| n.is_finite()) };
     let is_set = |sheet: &SheetRef, name: &str| {
@@ -184,8 +228,13 @@ fn entry_of(
     };
     let at = |k: usize| SheetRef::Shape(ShapeRef::top(Owner::Master(master.id), u32::try_from(k).unwrap_or(u32::MAX)));
     let (mut width, mut height, mut one_d, mut part) = (0.0, 0.0, false, false);
+    if top_shapes == 1 {
+        let first = first_live.unwrap_or(0);
+        let sheet = at(first);
+        if !live.is_empty() {
             width = number(&sheet, "Width").unwrap_or(0.0);
             height = number(&sheet, "Height").unwrap_or(0.0);
+        }
         one_d = ["BeginX", "BeginY", "EndX", "EndY"].iter().all(|name| is_set(&sheet, name));
         let typed = CellAddr::in_row("User", None, diacraft_doc::RowKey::name("msvStructureType"), "Value");
         part = res
@@ -248,3 +297,6 @@ fn entry_of(
     MasterEntry { position, id: master.id, name, width: size(width), height: size(height), connection_points, one_d, hidden, top_shapes, icon, part }
 }
 
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/stencil/store/opened/tests.rs"]
+mod tests;

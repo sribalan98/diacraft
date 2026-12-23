@@ -9,11 +9,13 @@ The [Effects](ctl:ShapeEffectsMenu) button in the Shape Styles group of the Home
 
 DiaCraft draws the shadow, glow, soft edges and reflection that a shape has, on the page, in PNG, SVG and PDF files and in print. It draws an inner shadow too. An EMF picture shows no glow, soft edges, reflection or inner shadow.
 
-In a PDF and in print, the blurred part of an effect is a picture of 300 dots to the inch. The shape and its words stay sharp, and you can still search the words. On a page with very large or very many blurred effects, a PDF or a print may draw some of them narrower or hard-edged, or leave them out, and DiaCraft says that something was left out or drawn approximately.
+In a PDF and in print, the blurred part of an effect is a picture of 300 dots to the inch. The shape and its words stay sharp, and you can still search the words.
+
+A page may have very large or very many blurred effects. Then a PDF or a print may draw some of them narrower or hard-edged, or leave them out. DiaCraft says that something was left out or drawn approximately.
 
 DiaCraft also draws a 3-D rotation, seen straight on (parallel), at a slant (oblique) or in perspective, with the depth of the shape behind it. See [Set a 3-D rotation](#rotation-3d) for what it leaves out.
 
-DiaCraft draws a bevel too, on the page, in PNG, SVG and PDF files and in print: its edges slope in from the outline of the shape, in one of twelve profiles, lit by the lighting, the angle and the material you choose. See [Set a bevel, depth or contour](#format-3d) for what it leaves out.
+DiaCraft draws a bevel too, on the page, in PNG, SVG and PDF files and in print. Its edges slope in from the outline of the shape, in one of twelve profiles. The lighting, the angle and the material you choose light them. See [Set a bevel, depth or contour](#format-3d) for what it leaves out.
 
 ## Give shapes a shadow {#shadow}
 
@@ -21,7 +23,7 @@ DiaCraft draws a bevel too, on the page, in PNG, SVG and PDF files and in print:
 2. Choose [Effects](ctl:ShapeEffectsMenu), then [Shadow](ctl:ObjectEffectShadowGallery).
 3. Choose a shadow under **Outer**.
 
-**No Shadow** takes the shadow away. The **Inner** and **Perspective** groups have no choices yet.
+**No Shadow** takes the shadow away. The **Inner** and **Perspective** groups are empty.
 
 The shadow of a line with arrowheads follows the line as you see it. The arrowheads cast a shadow too, and the shadow of the line stops under them.
 
@@ -40,7 +42,7 @@ Each sub-menu starts with a choice that removes its effect from the selected sha
 
 One choice is one undo step. A shape that is locked against formatting keeps its effect, and the status bar says so.
 
-The Reflection, Glow, Soft Edges and 3-D Rotation sub-menus also show the names of their groups of ready-made looks. The looks are not available yet.
+The Reflection, Glow, Soft Edges and 3-D Rotation sub-menus also show the names of their groups of ready-made looks, with no looks under them.
 
 ## Set an effect's settings {#settings}
 
@@ -76,7 +78,7 @@ An effect shows once its **Size** is more than 0. You can set the other settings
 A number outside its range is changed to the nearest end of the range. A length with no unit is in points, and you can type a unit with it, such as `0.1 in`.
 
 - While you drag a slider, the shapes show the result. One drag is one undo step.
-- **Presets** says **No Reflection**, **No Glow** or **No Soft Edges** while the shapes have no such effect, and **Custom** while they all have the same one. Its one choice so far is the one that takes the effect away. It sets **Size** to 0 and keeps the other settings.
+- **Presets** says **No Reflection**, **No Glow** or **No Soft Edges** while the shapes have no such effect, and **Custom** while they all have the same one. Its one choice is the one that takes the effect away. It sets **Size** to 0 and keeps the other settings.
 - With several shapes selected, a box is blank where their values differ, and its **-** and **+** buttons are greyed. A value that you type or drag to is given to all of them.
 - A reflection, a glow and soft edges are drawn on the page.
 
@@ -88,12 +90,14 @@ A number outside its range is changed to the nearest end of the range. A length 
 2. Choose [Effects](ctl:ShapeEffectsMenu), then [Bevel](ctl:BevelShapeGallery), then **3-D Options...**.
 3. Change a setting.
 
-- **Top bevel** and **Bottom bevel** each offer **No Bevel** and ten bevels: Round, Relaxed Inset, Cross, Slant, Angle, Soft Round, Convex, Divot, Riblet and Hard Edge. A choice sets the kind of bevel only. Set its **Width** and **Height** yourself, or the bevel has no size and shows nothing. Each kind has a profile of its own, and so has each of the two kinds that the list does not offer yet (numbers 8 and 12 in a file). The top bevel slopes the front face; the bottom bevel is behind it and shows only when a 3-D rotation turns the shape far enough.
+- **Top bevel** and **Bottom bevel** each offer **No Bevel** and ten bevels: Round, Relaxed Inset, Cross, Slant, Angle, Soft Round, Convex, Divot, Riblet and Hard Edge. A choice sets the kind of bevel only. Set its **Width** and **Height** yourself, or the bevel has no size and shows nothing.
+- Each kind has a profile of its own. So have the two kinds that the list does not offer, numbers 8 and 12 in a file. The top bevel slopes the front face. The bottom bevel is behind it and shows only when a 3-D rotation turns the shape far enough.
 - The **Contour** is a band of its color round the outline of the shape, as wide as its size.
 - Under **Depth** and **Contour**, choose a **Color** and a **Size**.
 - **Material** and **Lighting** show their choices in groups. **Angle** turns the light clockwise round the shape: at 0 it comes from the upper left, at 90 from the upper right.
 - The **Lighting** choices under **Neutral** differ in how bright the light is and how deep the shade. **Warm** ones give the colors a warm tint and **Cool** ones a cool tint. Under **Special**, **Flat** shades nothing, **Two Point** adds a light from the upper right, and **Glow** and **Bright Room** give a soft, bright light.
-- The **Material** choices change how the shape takes the light. **Matte** has no shine and **Warm Matte** a warm tint. **Plastic** and **Metal** have a shine, metal's in its own color. **Dark Edge** darkens the faces toward the edge, **Soft Edge** fades the sides of the depth, **Flat** shades nothing and **Wireframe** draws only the edges. **Powder** has a faint shine, and **Translucent Powder** and **Clear** let what is behind show through.
+- The **Material** choices change how the shape takes the light. **Matte** has no shine and **Warm Matte** a warm tint. **Plastic** and **Metal** have a shine, metal's in its own color. **Powder** has a faint shine, and **Translucent Powder** and **Clear** let what is behind show through.
+- **Dark Edge** darkens the faces toward the edge, **Soft Edge** fades the sides of the depth, **Flat** shades nothing and **Wireframe** draws only the edges.
 - The light counts only on a shape with a bevel. A shape that is turned in 3-D with no bevel is lit as **Three Point** and **Matte**.
 - A list says **Custom** when the drawing holds a kind that the list does not offer.
 - **Reset** puts the section back: no bevel, no depth, no contour, no material, no lighting, an angle of 0, a white depth color and a black contour color.
@@ -106,13 +110,15 @@ A number outside its range is changed to the nearest end of the range. A length 
 
 ## Set a 3-D rotation {#rotation-3d}
 
-DiaCraft draws a shape with a 3-D rotation as a solid, in a parallel, an oblique or a perspective view: its face is painted as the shape is, and the sides of its depth are in the depth color. Each face is lighter or darker by where it faces; see [Set a bevel, depth or contour](#format-3d) for how to choose the light. The shape keeps its place and size for selecting, resizing, snapping and connecting. It draws this on the page, in PNG, SVG, PDF and EMF files and in print.
+DiaCraft draws a shape with a 3-D rotation as a solid, in a parallel, an oblique or a perspective view. Its face is painted as the shape is, and the sides of its depth are in the depth color. It draws this on the page, in PNG, SVG, PDF and EMF files and in print.
+
+Each face is lighter or darker by where it faces; see [Set a bevel, depth or contour](#format-3d) for how to choose the light. The shape keeps its place and size for selecting, resizing, snapping and connecting.
 
 - In a perspective view, set by a **Perspective** above 0, the part of the shape that is turned toward you looks larger. A **Perspective** above 120 degrees is drawn as 120.
 - **Distance from ground** lifts the shape toward you before it turns about its pin. A shape lifted so far that it would come into the eye is drawn flat.
 - The text turns with the face of the shape, and looks narrower where the face is. With **Keep text flat** on it is not turned, and sits where the middle of its text block is seen.
 - A picture on a shape seen in perspective is placed more simply than the rest of its face, and the list of what is not shown in full says so.
-- The pane has no choice yet that gives a shape a parallel or oblique view. A shape has one when its file gives it one, or when you set its **RotationType** cell in the ShapeSheet window: 1 for parallel, and 3 to 6 for oblique.
+- The pane has no choice that gives a shape a parallel or oblique view. A shape has one when its file gives it one, or when you set its **RotationType** cell in the ShapeSheet window: 1 for parallel, and 3 to 6 for oblique.
 
 1. Select the shapes.
 2. Choose [Effects](ctl:ShapeEffectsMenu), then [3-D Rotation](ctl:_3DRotationGallery), then **3-D Rotation Options...**.
@@ -127,10 +133,12 @@ DiaCraft draws a shape with a 3-D rotation as a solid, in a parallel, an oblique
 - The buttons of the three rotations go round the circle: one step back from 0 gives 350 degrees.
 - A **Perspective** above 0 makes the rotation a perspective rotation. The three rotations are kept even while a shape has no 3-D rotation.
 - **Keep text flat** says that the text of the shape does not turn with it.
-- **Presets** has one choice so far, **No Rotation**. It sets the three rotations and **Perspective** to 0 and takes the rotation away. It keeps **Keep text flat** and **Distance from ground**.
+- **Presets** has one choice, **No Rotation**. It sets the three rotations and **Perspective** to 0 and takes the rotation away. It keeps **Keep text flat** and **Distance from ground**.
 - **Reset** puts every setting of the section back to 0, and clears **Keep text flat**.
 
-In both of these sections, as in the others, a number outside its range is changed to the nearest end of the range, and you can type a unit with a length. With several shapes selected, a box is blank where their values differ and its two buttons are greyed. A value that you type is given to all of them. One change is one undo step.
+In both of these sections, as in the others, a number outside its range is changed to the nearest end of the range. You can type a unit with a length. One change is one undo step.
+
+With several shapes selected, a box is blank where their values differ and its two buttons are greyed. A value that you type is given to all of them.
 
 ## Give one shape a hand-drawn look {#sketch}
 
@@ -143,7 +151,13 @@ The window has no button or pane for the sketch of one shape. Set it in one of t
 - Open the ShapeSheet of the shape and edit the six Sketch cells of **Additional Effect Properties**. `SketchEnabled` turns the sketch on. `SketchLineChange` and `SketchFillChange` are percentages: type `30` or `30%`. DiaCraft rounds the number to the nearest half percent, from 0% to 100%, so a typed `0.3` shows as `0.5%`.
 - Run the command `shape.sketch` from a program that drives DiaCraft: the command line, the control channel or the MCP server.
 
-Format Painter copies the sketch that the first shape draws, also when the shape gets it from the hand-drawn switch of the drawing, from a style or from its theme. The shape that you paint is switched on for good, so it stays sketched when the switch or the theme changes, and it keeps its own random seed (or gets one, if it has none), so its lines do not wobble in exactly the same way as those of the first shape. The other four settings follow the first shape: a setting that comes from the theme, from the drawing or from a style keeps following it, and a setting that the first shape holds itself is copied. A first shape that draws no sketch and holds no sketch setting leaves the sketch of the shape that you paint as it is, and a first shape whose own sketch switch is off turns it off. A shape that is locked against formatting keeps its look.
+Format Painter copies the sketch that the first shape draws. It does so also when the shape gets it from the hand-drawn switch of the drawing, from a style or from its theme.
+
+- The shape that you paint is switched on for good, so it stays sketched when the switch or the theme changes.
+- It keeps its own random seed, or gets one if it has none. So its lines do not wobble in exactly the same way as those of the first shape.
+- The other four settings follow the first shape. A setting that comes from the theme, from the drawing or from a style keeps following it. A setting that the first shape holds itself is copied.
+- A first shape that draws no sketch and holds no sketch setting leaves the painted shape's sketch as it is. A first shape whose own sketch switch is off turns it off.
+- A shape that is locked against formatting keeps its look.
 
 ## A bevel or a 3-D rotation in an OpenDocument drawing {#odg-3d}
 

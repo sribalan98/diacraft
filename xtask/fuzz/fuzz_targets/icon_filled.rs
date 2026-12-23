@@ -6,12 +6,12 @@
 //! paint, each at most 64 outlines and 400 rows, every outline closed, every point a finite number within half a box of the box, and at most four
 //! labels of at most 32 characters.
 //!
-//! The recipe of a run by hand is in `docs/development.md` ("How a target is run by hand"); no corpus is committed.
+//! The recipe of a run by hand is in `docs/testing.md` ("How a target is run by hand"); no corpus is committed.
 #![no_main]
 
 use libfuzzer_sys::fuzz_target;
-use xtask::icons::filled::{self, MAX_CONTOURS, MAX_LABEL_CHARS, MAX_LABELS, MAX_LAYER_ROWS, Paints};
-use xtask::icons::svg::{MARGIN, Pt, Seg};
+use xtask::generators::icons::filled::{self, MAX_CONTOURS, MAX_LABEL_CHARS, MAX_LABELS, MAX_LAYER_ROWS, Paints};
+use xtask::generators::icons::svg::{MARGIN, Pt, Seg};
 
 const HEAD: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 18 17.5"><path style="fill:#326ce5" d="M0 0H18V17.5H0Z"/><text x="9" y="15" style="fill:#ffffff;font-size:2.8px;text-anchor:middle">pod</text><path style="fill:#ffffff;fill-rule:evenodd;stroke:#326ce5;stroke-width:0.5;stroke-dasharray:1.5,0.5" d=""##;
 const TAIL: &str = r#""/></svg>"#;

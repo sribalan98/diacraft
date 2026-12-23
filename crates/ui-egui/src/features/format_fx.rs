@@ -1,24 +1,21 @@
 //! Transparency, gradients, patterns, shadows and Quick Styles in the window: what the controls read of the selection, and the window's commands
 //! `format.gradient`, `format.shadow`, `format.quickStyle`, `format.allowThemes` and `format.removeTheme`.
 //!
-//! **What the controls show** is what `shape.formatting` says of each shape selected (`FxLook`, in the window's `FormatView`), under the rule: a control shows
-//! a value when every shape has it, and nothing when they differ. **The window commands** are the engine's `shape.gradient`, `shape.shadow` and `shape.quick_style` with
-//! the shapes selected on the page on view, as `format.shape` is `shape.format` (a label being typed is sent first, and the box opens again after). `format.gradient` also
-//! takes the edits of one stop, which only the window knows how to make because it knows the stops the shape has now: `stop_color`, `stop_position` (0 to 1) and
-//! `stop_transparency` (percent) of the stop `stop` (the one the pane has selected when it is left out), `add_stop` (a stop in the widest gap between two, in the colour
-//! between theirs) and `remove_stop`. The window sends the whole list of stops to the engine, which is the one place a gradient is written.
-//!
-//! **A slider that is dragged shows its value on the page as it goes and is one undo step** (`live_send`): each frame of the drag takes back the step the last frame made
-//! and makes the step again with the new value, so the picture is the live preview the Format Shape pane has in the reference and one Undo
-//! takes the whole drag back. It does that only while nothing else has changed the drawing since its own last step (the revision is the one it left).
+//! `docs/commands/format.md`, "The Format Shape pane", gives the controls. What the controls show is what `shape.formatting`
+//! says of each shape selected (`FxLook`, in the window's `FormatView`). The window commands are the engine's `shape.gradient`,
+//! `shape.shadow` and `shape.quick_style` with the shapes selected on the page on view, as `format.shape` is `shape.format` (a label being
+//! typed is sent first, and the box opens again after). A slider that is dragged shows its value on the page as it goes and is one undo
+//! step (`DiacraftApp::live_send`): the live preview of the Format Shape pane, taken back by one Undo.
 
-use diacraft_engine::formatting::{GradientLook, GradientTarget, QuickLook, ShadowLook, StopLook};
+use diacraft_engine::formatting::{GradientLook, GradientTarget, QuickLook, Rgb, ShadowLook, StopLook};
 use diacraft_engine::{EngineError, Result};
 use diacraft_sort::SharedSort as _;
 use serde_json::{Map, Value, json};
 
 use crate::app::DiacraftApp;
-use crate::format::Mix;
+use crate::commands::{flag, number, optional_text, optional_whole};
+use crate::features::format::Mix;
+
 /// The most stops a gradient has (the engine's own cap).
 const MAX_STOPS: usize = diacraft_engine::formatting::MAX_GRADIENT_STOPS;
 
@@ -33,7 +30,7 @@ pub(crate) enum PaintKind {
 
 /// What the Format Shape pane remembers for its transparency, gradient and pattern controls.
 #[derive(Debug)]
-pub struct FxState {
+pub(crate) struct FxState {
     /// The stop of the gradient the pane edits (an index of the stops in position order).
     pub stop: usize,
     /// The slider that is being dragged, and the drawing's revision after the step its last frame made (`live_send`).
@@ -43,22 +40,50 @@ pub struct FxState {
     pub background: String,
 }
 
-impl Default for FxState {
-    fn default() -> Self {
-        // **Ours** (no specification says what Pattern fill starts as): the first hatch, over white.
-        FxState { stop: 0, live: None, pattern: 2, background: "#ffffff".to_owned() }
-    }
-}
-
 /// What the Quick Styles gallery shows, read for the first shape selected and kept for the revision, the page and the shape it was read for.
 #[derive(Debug, Default)]
-pub struct QuickState {
+pub(crate) struct QuickState {
     key: Option<(u64, u64, u32, u32)>,
     pub look: Option<QuickLook>,
     /// Why there are no tiles: the engine's words (the page has no theme to take a style from, nothing is selected).
     pub why: Option<String>,
 }
 
+/// What an edit of a gradient's stops asks for.
+#[derive(Debug)]
+struct StopEdit {
+    remove: bool,
+    add: bool,
+    colour: Option<Rgb>,
+    position: Option<f64>,
+    transparency: Option<f64>,
+}
+
+impl StopEdit {
+    /// The stop edit parameters `params` name.
+    fn read(params: &Map<String, Value>) -> std::result::Result<StopEdit, String> {
+        const CMD: &str = "format.gradient";
+        let words = |error: EngineError| match error {
+            EngineError::BadParams { msg, .. } => msg,
+            other => other.to_string(),
+        };
+        let number_in = |key: &str, from: f64, to: f64| -> std::result::Result<Option<f64>, String> {
+            let wrong = || format!("`{key}` must be a number from {from} to {to}");
+            let Some(value) = number(CMD, params, key).map_err(|_| wrong())? else { return Ok(None) };
+            if (from..=to).contains(&value) { Ok(Some(value)) } else { Err(wrong()) }
+        };
+        Ok(StopEdit {
+            remove: flag(CMD, params, "remove_stop").map_err(words)?.unwrap_or(false),
+            add: flag(CMD, params, "add_stop").map_err(words)?.unwrap_or(false),
+            colour: optional_text(CMD, params, "stop_color")
+                .map_err(words)?
+                .map(|hex| Rgb::parse(hex).ok_or_else(|| "`stop_color` must be a colour like #3C78D8".to_owned()))
+                .transpose()?,
+            position: number_in("stop_position", 0.0, 1.0)?,
+            transparency: number_in("stop_transparency", 0.0, 100.0)?,
+        })
+    }
+}
 
 impl DiacraftApp {
     /// The kind of fill the shapes selected have.
@@ -146,28 +171,33 @@ impl DiacraftApp {
 
     // ---------------------------------------------------------------------------------------------------- the commands
 
-    /// `format.gradient`: `shape.gradient` of the selection, and the edits of one stop (the module documentation).
+    /// `format.gradient`: `shape.gradient` of the selection, and the edits of one stop, which only the window knows how to make because it knows
+    /// the stops the shape has now: `stop_color`, `stop_position` (0 to 1) and `stop_transparency` (percent) of the stop `stop` (the one the pane
+    /// has selected when it is left out), `add_stop` (a stop in the widest gap between two, in the colour between theirs) and `remove_stop`. The
+    /// window sends the whole list of stops to the engine, which is the one place a gradient is written.
     pub(crate) fn format_gradient(&mut self, p: &Map<String, Value>) -> Result<()> {
         const CMD: &str = "format.gradient";
         let bad = |msg: &str| EngineError::BadParams { cmd: CMD.to_owned(), msg: msg.to_owned() };
         let mut params = p.clone();
         let edits = ["stop_color", "stop_position", "stop_transparency", "add_stop", "remove_stop"];
         if edits.iter().any(|k| params.get(*k).is_some_and(|v| !v.is_null())) {
-            let target = match params.get("target").and_then(Value::as_str) {
+            let target = match optional_text(CMD, &params, "target")? {
                 None => GradientTarget::Fill,
                 Some(word) => GradientTarget::from_word(word).ok_or_else(|| bad("`target` must be fill or line"))?,
             };
+            let stop = optional_whole(CMD, &params, "stop")?;
+            let edit = StopEdit::read(&params).map_err(|msg| bad(&msg))?;
             self.refresh_format_view();
             let held = self.format_view().and_then(|v| v.looks.first()).and_then(|l| match target {
                 GradientTarget::Fill => l.fx.gradient.clone(),
                 GradientTarget::Line => l.fx.line_gradient.clone(),
             });
             let Some(held) = held else { return Err(bad("the shape has no gradient: turn Gradient fill on first")) };
-            let at = match params.get("stop") {
-                None | Some(Value::Null) => self.selected_stop(held.stops.len()),
-                Some(v) => v.as_u64().and_then(|n| usize::try_from(n).ok()).ok_or_else(|| bad("`stop` must be a whole number"))?,
+            let at = match stop {
+                None => self.selected_stop(held.stops.len()),
+                Some(n) => usize::try_from(n).map_err(|_| bad("`stop` must be a whole number"))?,
             };
-            let (stops, selected) = edit_stops(&held.stops, at, &params).map_err(|msg| bad(&msg))?;
+            let (stops, selected) = edit_stops(&held.stops, at, &edit).map_err(|msg| bad(&msg))?;
             params.insert("stops".to_owned(), stops_json(&stops));
             for key in edits.iter().chain(["stop"].iter()) {
                 params.remove(*key);
@@ -226,28 +256,33 @@ impl DiacraftApp {
         self.selection_command("format.removeTheme", "shape.remove_theme", Map::new())
     }
 
-    /// Whether Remove Theme can be used, and in words why not: a shape is selected and one of the shapes selected, or a shape inside one, has a theme it can lose. At most `MOST_READ`
-    /// shapes of a selection are read, as for Allow Themes.
+    /// Whether Remove Theme can be used, and in words why not: a shape is selected and one of the shapes selected, or a shape inside one, has a theme it can lose. At most
+    /// the first 5,000 shapes of a selection are read, as for Allow Themes.
     pub(crate) fn remove_theme_verdict(&self) -> std::result::Result<(), String> {
-        const MOST_READ: usize = 4096;
         let Some(doc) = self.session.document() else { return Err("no document open".to_owned()) };
-        let ids: Vec<u32> = self.ui.edit.selection().iter().copied().take(MOST_READ).collect();
-        if ids.is_empty() {
+        if self.ui.edit.selection().is_empty() {
             return Err("nothing is selected".to_owned());
         }
+        let can =
+            |page| self.kept_verdict(|a| &mut a.can_remove_theme, || diacraft_engine::theme::can_remove_theme(doc, page, &self.selection_read()));
         match self.ui.edit.selection_page() {
-            Some(page) if diacraft_engine::theme::can_remove_theme(doc, page, &ids) => Ok(()),
+            Some(page) if can(page) => Ok(()),
             _ => Err("the shapes selected have no theme to remove".to_owned()),
         }
     }
 
     /// Whether the Allow Themes box reads ticked: no shape selected on the page the selection is on holds one of the six theme locks. With nothing selected it reads ticked, as it
-    /// does for a shape that follows the theme. At most `MOST_READ` shapes of a selection are read, as the Protection dialog's are.
+    /// does for a shape that follows the theme. At most the first 5,000 shapes of a selection are read, as the Protection dialog's are.
     pub(crate) fn themes_allowed(&self) -> bool {
-        const MOST_READ: usize = 4096;
         let (Some(doc), Some(page)) = (self.session.document(), self.ui.edit.selection_page()) else { return true };
-        let ids: Vec<u32> = self.ui.edit.selection().iter().copied().take(MOST_READ).collect();
-        ids.is_empty() || diacraft_engine::theme::themes_allowed(doc, page, &ids)
+        self.ui.edit.selection().is_empty()
+            || self.kept_verdict(|a| &mut a.themes_allowed, || diacraft_engine::theme::themes_allowed(doc, page, &self.selection_read()))
+    }
+
+    /// The shapes of the selection a verdict about themes reads.
+    fn selection_read(&self) -> Vec<u32> {
+        const MOST_READ: usize = diacraft_engine::draw::MAX_SHAPES_NAMED;
+        self.ui.edit.selection().iter().copied().take(MOST_READ).collect()
     }
 
     /// `params` with the shapes selected on the page on view and the page, as a command on the selection is sent (the preview of a row sends the same).
@@ -283,9 +318,13 @@ impl DiacraftApp {
         }
         let before = self.session.revision();
         match self.execute(command, params) {
-            // A call that changed nothing made no step (the drag is back where it began): the next frame has none of this drag's to take back.
+            // A call that changed nothing made no step (the drag is back where it began): the next frame has none of this drag's to take back, and the step just taken back is not to
+            // be redone.
             Ok(_) => {
                 let after = self.session.revision();
+                if again && after == before {
+                    self.session.drop_redo_steps();
+                }
                 self.ui.panes.format.fx.live = (after != before).then(|| (key.to_owned(), after));
             }
             Err(e) => {
@@ -365,19 +404,12 @@ fn stops_json(stops: &[StopLook]) -> Value {
     Value::Array(stops.iter().map(|s| json!({"position": s.position, "color": s.colour.hex(), "transparency": s.transparency})).collect())
 }
 
-/// The stops after the edit `params` name on the stop `at`, and the place the edited stop has in them (they are in position order). A refusal is in words.
-fn edit_stops(held: &[StopLook], at: usize, params: &Map<String, Value>) -> std::result::Result<(Vec<StopLook>, usize), String> {
+/// The stops after `edit` on the stop `at`, and the place the edited stop has in them (they are in position order). A refusal is in words.
+fn edit_stops(held: &[StopLook], at: usize, edit: &StopEdit) -> std::result::Result<(Vec<StopLook>, usize), String> {
+    let StopEdit { remove, add, colour, position, transparency } = edit;
     let mut list: Vec<(StopLook, bool)> = held.iter().map(|s| (*s, false)).collect();
     let at = at.min(list.len().saturating_sub(1));
-    let number = |key: &str, from: f64, to: f64| -> std::result::Result<Option<f64>, String> {
-        match params.get(key) {
-            None | Some(Value::Null) => Ok(None),
-            Some(v) => {
-                v.as_f64().filter(|n| (from..=to).contains(n)).map(Some).ok_or_else(|| format!("`{key}` must be a number from {from} to {to}"))
-            }
-        }
-    };
-    if params.get("remove_stop").and_then(Value::as_bool) == Some(true) {
+    if *remove {
         if list.len() <= 2 {
             return Err("a gradient has at least 2 stops".to_owned());
         }
@@ -386,7 +418,7 @@ fn edit_stops(held: &[StopLook], at: usize, params: &Map<String, Value>) -> std:
         if let Some(entry) = list.get_mut(next) {
             entry.1 = true;
         }
-    } else if params.get("add_stop").and_then(Value::as_bool) == Some(true) {
+    } else if *add {
         if list.len() >= MAX_STOPS {
             return Err(format!("a gradient has at most {MAX_STOPS} stops"));
         }
@@ -411,14 +443,14 @@ fn edit_stops(held: &[StopLook], at: usize, params: &Map<String, Value>) -> std:
         let transparency = (left.transparency + right.transparency) / 2.0;
         list.push((StopLook { position: ((from + to) / 2.0 * 1000.0).round() / 1000.0, colour, transparency }, true));
     } else if let Some(entry) = list.get_mut(at) {
-        if let Some(hex) = params.get("stop_color").and_then(Value::as_str) {
-            entry.0.colour = diacraft_engine::formatting::Rgb::parse(hex).ok_or_else(|| "`stop_color` must be a colour like #3C78D8".to_owned())?;
+        if let Some(colour) = colour {
+            entry.0.colour = *colour;
         }
-        if let Some(position) = number("stop_position", 0.0, 1.0)? {
-            entry.0.position = position;
+        if let Some(position) = position {
+            entry.0.position = *position;
         }
-        if let Some(transparency) = number("stop_transparency", 0.0, 100.0)? {
-            entry.0.transparency = transparency;
+        if let Some(transparency) = transparency {
+            entry.0.transparency = *transparency;
         }
         entry.1 = true;
     }
@@ -428,16 +460,5 @@ fn edit_stops(held: &[StopLook], at: usize, params: &Map<String, Value>) -> std:
 }
 
 #[cfg(test)]
-mod tests {
-        let (list, selected) = edit_stops(&held, 0, &params(json!({"add_stop": true}))).unwrap();
-        let (list, selected) = edit_stops(&held, 0, &params(json!({"stop_position": 0.75}))).unwrap();
-        assert!(edit_stops(&two, 0, &params(json!({"remove_stop": true}))).unwrap_err().contains("at least 2"));
-        let ten: Vec<StopLook> = (0..10).map(|i| stop(f64::from(i) / 9.0, Rgb(0, 0, 0))).collect();
-        assert!(edit_stops(&ten, 0, &params(json!({"add_stop": true}))).unwrap_err().contains("at most 10"));
-        let three = [stop(0.0, Rgb(0, 0, 0)), stop(0.5, Rgb(9, 9, 9)), stop(1.0, Rgb(255, 255, 255))];
-        let (list, selected) = edit_stops(&three, 2, &params(json!({"remove_stop": true}))).unwrap();
-        let one = [stop(0.0, Rgb(0, 0, 0)), stop(1.0, Rgb(255, 255, 255))];
-        assert!(edit_stops(&one, 0, &params(json!({"stop_color": "red"}))).unwrap_err().contains("#3C78D8"));
-        assert!(edit_stops(&one, 0, &params(json!({"stop_position": 1.5}))).unwrap_err().contains("from 0 to 1"));
-        assert!(edit_stops(&one, 0, &params(json!({"stop_transparency": -1}))).unwrap_err().contains("0 to 100"));
-}
+#[path = "../../../../unit-tests/crates/ui-egui/src/features/format_fx/tests.rs"]
+mod tests;

@@ -1,5 +1,4 @@
-//! Kani harnesses for the integer rules of a copy of label text: which fields a range covers ([`covers_field`]) and the side a paragraph's lines stand
-//! on ([`Para::side`]).
+//! Kani harness for the integer rule of a copy of label text: which fields a range covers ([`covers_field`]).
 
 use super::*;
 
@@ -24,6 +23,4 @@ fn a_field_is_covered_between_two_characters_of_the_range_or_at_an_end_of_the_te
     kani::cover!(covered & (at == 0), "a field at the start of the text, Select All");
     kani::cover!(covered & (at == total), "a field at the end of the text, Select All");
     kani::cover!(!covered & (at == end), "a field just past a range short of the end");
-}
-
 }

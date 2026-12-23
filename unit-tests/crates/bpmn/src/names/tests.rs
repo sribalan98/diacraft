@@ -1,13 +1,16 @@
 use diacraft_container::xml::parse;
 
+use super::space::MODEL;
+use super::survey::INSTANCE;
 use super::*;
+use crate::error::{Error, ErrorKind};
+use crate::limits::MAX_DECLARATIONS;
 
 fn survey(text: &str) -> (Result<(), Error>, u64, Vec<String>) {
     let root = parse(text.as_bytes()).unwrap();
     let mut survey = Survey::default();
     let walked = survey.walk(&root);
     (walked, survey.names.steps, survey.foreign.iter().map(|uri| (*uri).to_owned()).collect())
-}
 }
 
 #[test]

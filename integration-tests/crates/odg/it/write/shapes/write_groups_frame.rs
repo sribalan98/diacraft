@@ -9,11 +9,11 @@ use std::sync::Arc;
 use diacraft_doc::{Cell, CellName, Document, Row, Section, Shape, Value};
 use diacraft_odg::{Limits, SaveNote, read};
 
-use crate::carry::repack;
-use crate::drawing::{Drawing, cm};
-use crate::write_core::{custom, open, open_bytes, part, real};
-use crate::write_groups::{group, member, num};
-use crate::write_new::push_shape;
+use crate::ext::carry::repack;
+use crate::support::drawing::{Drawing, cm};
+use crate::write::plan::write_core::{custom, open, open_bytes, part, real};
+use crate::write::shapes::write_groups::{group, member, num};
+use crate::write::shapes::write_new::push_shape;
 
 /// A group named `name` whose frame is `frame` (centimetres on the page, y up) holding A (4 by 2 centimetres, its pin at (2, 1) in the group) and B (3 by 3, at (6.5, 4.5)): the members take
 /// up (0, 0) to (8, 6) of the group's frame, so a frame of (10, 12, 18, 18) is their box and a larger one is not.
@@ -177,7 +177,7 @@ fn an_inner_and_an_outer_group_whose_frames_are_not_their_leaves_box_both_keep_t
 }
 
 /// The controls: a group whose frame is the box of its members has no `box` or `frame` in an entry; **an unnamed group** whose frame is not the box keeps its frame in an entry keyed by its place
-/// (the owner's Q36 (a): it kept the note and read back as the box), and reads back with it, the save saying nothing.
+/// and reads back with it, the save saying nothing.
 #[test]
 fn a_group_that_is_its_members_box_has_no_kept_frame_and_an_unnamed_one_keeps_its_frame_by_its_place() {
     let mut o = open(&Drawing::a4().page(&custom("s1", "1cm")));
@@ -185,8 +185,11 @@ fn a_group_that_is_its_members_box_has_no_kept_frame_and_an_unnamed_one_keeps_it
     push_shape(&mut o.doc, roomy(first, Some("Snug"), (10.0, 12.0, 18.0, 18.0)));
     let saved = real(&o.doc, &o.bytes, &o.index).unwrap();
     assert_eq!(frame_notes(&saved.notes), 0);
-    let docfile =
-        if crate::write_core::has_part(&saved.bytes, "DiaCraft/document.xml") { part(&saved.bytes, "DiaCraft/document.xml") } else { String::new() };
+    let docfile = if crate::write::plan::write_core::has_part(&saved.bytes, "DiaCraft/document.xml") {
+        part(&saved.bytes, "DiaCraft/document.xml")
+    } else {
+        String::new()
+    };
     assert!(!docfile.contains(" box=\"") && !docfile.contains(" frame=\""), "{docfile}");
     let mut o = open(&Drawing::a4().page(&custom("s1", "1cm")));
     let first = o.index.next_id(0).unwrap();

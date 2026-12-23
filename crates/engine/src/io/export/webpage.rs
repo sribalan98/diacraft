@@ -1,37 +1,38 @@
-//! A drawing as one web page: the engine's half of the export, which `file.export` with an
-//! `.html` name and `diacraft-cli export --out x.html` both run.
+//! A drawing as one web page: the engine's half of the export that `file.export` with an `.html` name and `diacraft-cli export --out x.html` both run
+//! (`docs/commands/file.md` "Exporting a web page or a presentation").
 //!
-//! The SVG crate writes the file ([`diacraft_svg::export_html`]) and sits below the engine, so it cannot know which address a click follows or what a shape's data shows. **This module
-//! decides both, and hands the writer only what it checked**:
+//! The SVG crate writes the file ([`diacraft_svg::export_html`]) and sits below the engine, so it cannot know which address a click follows or what a
+//! shape's data shows. **This module decides both, and hands the writer only what it checked**: the pages ([`Pick`]), each shape's links by
+//! the rule a click follows ([`links::resolve`](crate::draw::links::resolve)), a link of this drawing only when its page is in the
+//! file, and the shape data as the reader every other route uses gives it ([`shapedata`](crate::draw::shapedata)).
 //!
-//! * **The pages** ([`Pick`]): every page that is not a background, in the order the tabs show them, or the pages a list names (in that same order, each once). A drawing whose pages are
-//!   all backgrounds exports its first page, as `file.export` picks one for a picture. A background page is drawn behind the pages that use it and is never a page of its own.
-//! * **The links**: a shape's default `Hyperlink` row (`Default`, else the first by `SortKey` and then by order) wraps its drawing. The row is resolved by
-//!   [`links::resolve`], the rule a click follows, and an address of the web, FTP or mail is written again from what it checked and passes [`links::check_opening`] as the window's last look
-//!   does. A link of this drawing is `#page-<id>` or `#shape-<page>-<id>` **when that page is in the file**. Every other address is not written: the shape is drawn plain and the link is
-//!   counted in [`WebPage::links_refused`]. The shape's other `Hyperlink` rows (those not hidden) are rows of its "Shape data" table, a link each by the same rules.
-//! * **The shape data**: the rows of the `Property` section that are not hidden, read by the reader every other route uses ([`shapedata`], through [`Worked`], so a cell that
-//!   holds a formula and no saved value shows what the formula works out to), each as its shape, its label and the value it shows. A shape whose layers are all hidden is left out of the
-//!   table, as it is out of the drawing.
-//!
-//! **Hostile input.** Every walk of a page is bounded by the model's own caps (`MAX_SHAPES_PER_PAGE`, `MAX_SHAPE_DEPTH`), a list of page ids by [`MAX_PAGE_LIST`], and the rows of the data
-//! table by [`MAX_DATA_ROWS`] rows and [`MAX_DATA_BYTES`] bytes for the whole file: past either a row is left out and counted in [`WebPage::data_rows_left_out`], never dropped without a word.
+//! Every walk is bounded by the model's caps, a list of page ids by [`MAX_PAGE_LIST`], the data table by [`MAX_DATA_ROWS`] and [`MAX_DATA_BYTES`],
+//! and the whole export by [`Request::max_time`]: what a bound leaves out is counted ([`WebPage::links_refused`], [`WebPage::data_rows_left_out`]).
+
+mod walk;
+
+pub use walk::{MAX_DATA_BYTES, MAX_DATA_ROWS};
 
 use std::collections::HashSet;
 use std::path::Path;
 use std::sync::Arc;
+use std::time::Duration;
+use walk::Walk;
 
 use diacraft_color::Rgba;
 use diacraft_doc::{Document, MAX_SHAPE_DEPTH, MAX_SHAPES_PER_PAGE, Owner, Page, Resolver, Shape, ShapeRef, SheetRef, TextPart};
-use diacraft_render::export::{TextMode, export_limits};
+use diacraft_render::export::{ExportError, TextMode, export_limits};
 use diacraft_render::{Renderer, Skipped};
-use diacraft_svg::{DataRow, DataValue, HtmlLinks, HtmlOptions, HtmlPage, PageLink, export_html};
+use diacraft_svg::{DataRow, HtmlLinks, HtmlOptions, HtmlPage, export_html};
 
 use crate::draw::layers;
+use crate::error::bug_in_drawing;
 
 /// The most page ids a list may name: more than any drawing has pages.
 pub const MAX_PAGE_LIST: usize = 100_000;
 
+/// The longest a web page or a presentation may take in all, whatever its pages: ten minutes. It matches the print's own time bound.
+pub const MAX_EXPORT_TIME: Duration = Duration::from_secs(600);
 
 /// The most characters of the text a shape is named by in the data table, when it has neither an alt text title nor a name.
 const NAME_FROM_TEXT_CHARS: usize = 80;
@@ -57,6 +58,9 @@ pub struct Request<'a> {
     /// Whether each page has its "Shape data" table.
     pub details: bool,
     pub text: TextMode,
+    /// The most time the whole export may take, read before each page is drawn: past it the export fails in words and writes nothing. The default is
+    /// [`MAX_EXPORT_TIME`].
+    pub max_time: Duration,
 }
 
 /// A finished web page and what it holds.
@@ -85,6 +89,8 @@ pub enum Failure {
     Bad(String),
     /// The drawing could not be written as asked.
     Failed(String),
+    /// A bug in drawing: the words say what.
+    Bug(String),
 }
 
 /// What the walk of the pages gathers.
@@ -111,6 +117,14 @@ impl Namer<'_, '_> {
     fn get(&mut self) -> String {
         let (res, at, shape) = (self.res, self.at, self.shape);
         self.named.get_or_insert_with(|| shape_name(res, at, shape)).clone()
+    }
+}
+
+/// The failure of a page the writer could not make: a bug it met stays a bug. `words` words the message.
+pub(crate) fn export_failure(error: &ExportError, words: impl FnOnce(&str) -> String) -> Failure {
+    match error {
+        ExportError::Bug(why) => Failure::Bug(words(&bug_in_drawing(why))),
+        other => Failure::Failed(words(&other.to_string())),
     }
 }
 
@@ -160,7 +174,7 @@ pub fn pick_pages(doc: &Document, pick: Pick<'_>) -> Result<Vec<(u32, String)>, 
                 return Err(Failure::Bad(format!("`pages` names more than {MAX_PAGE_LIST} pages")));
             }
             let wanted: HashSet<u32> = ids.iter().copied().collect();
-            for id in &wanted {
+            for id in ids {
                 if doc.page(*id).is_none() {
                     return Err(Failure::Bad(format!("no page has id {id}")));
                 }
@@ -196,9 +210,10 @@ pub fn make(doc: &Document, renderer: &mut Renderer, request: &Request<'_>) -> R
         text: request.text,
         details: request.details,
         max_bytes: diacraft_render::export::MAX_EXPORT_BYTES,
+        max_time: request.max_time,
     };
     let links = Arc::new(std::mem::take(&mut gathered.links));
-    let made = export_html(renderer, doc, &pages, &links, &options, export_limits()).map_err(|e| Failure::Failed(e.to_string()))?;
+    let made = export_html(renderer, doc, &pages, &links, &options, export_limits()).map_err(|e| export_failure(&e, str::to_owned))?;
     let refused = gathered.refused.saturating_add(made.dropped_links);
     let written = gathered.written.saturating_sub(made.dropped_links);
     Ok(WebPage {
@@ -210,14 +225,6 @@ pub fn make(doc: &Document, renderer: &mut Renderer, request: &Request<'_>) -> R
         data_rows_left_out: gathered.left_out,
         skipped: made.skipped,
     })
-}
-
-/// What the walk of a page reads with: the drawing, the one resolver, the pages that are in the file and whether the tables are wanted.
-struct Walk<'a, 'd> {
-    doc: &'a Document,
-    res: &'a Resolver<'d>,
-    in_file: &'a HashSet<u32>,
-    details: bool,
 }
 
 /// Reads the links and the shape data of every shape of `page` into `gathered`, and gives the page's table.
@@ -253,8 +260,6 @@ fn gather_page(doc: &Document, res: &Resolver<'_>, page: &Page, in_file: &HashSe
     rows
 }
 
-    fn shape(&self, page: u32, at: &ShapeRef, shape: &Shape, gathered: &mut Gathered, rows: &mut Vec<DataRow>) {
-    fn links(&self, page: u32, at: &ShapeRef, id: u32, namer: &mut Namer<'_, '_>, gathered: &mut Gathered, rows: &mut Vec<DataRow>) {
 /// What a shape is called in the data table: its alt text title, else its name, else the first characters of its text, else `Sheet.<id>`.
 fn shape_name(res: &Resolver<'_>, at: &ShapeRef, shape: &Shape) -> String {
     let alt = diacraft_doc::alt_text::read(res, &SheetRef::Shape(at.clone()));
@@ -304,3 +309,7 @@ fn first_text(shape: &Shape) -> String {
     }
     out
 }
+
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/io/export/webpage/tests.rs"]
+mod tests;

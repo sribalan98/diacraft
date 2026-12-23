@@ -8,9 +8,9 @@ use std::sync::Arc;
 use diacraft_doc::{Cell, CellName, Document, Text, TextPart, Value};
 use diacraft_odg::{WriteError, Written};
 
-use crate::drawing::{Drawing, cm};
-use crate::write_core::{Open, custom, move_by, open, open_bytes, part, real, shape_mut};
-use crate::write_new::{connector, glue, push_shape, rectangle};
+use crate::support::drawing::{Drawing, cm};
+use crate::write::plan::write_core::{Open, custom, move_by, open, open_bytes, part, real, shape_mut};
+use crate::write::shapes::write_new::{connector, glue, push_shape, rectangle};
 
 const TWO_SHAPES: &str = r#"<draw:custom-shape draw:name="s1" xml:id="xa" draw:id="dA" svg:x="1cm" svg:y="3cm" svg:width="4cm" svg:height="2.5cm"><text:p/><draw:enhanced-geometry svg:viewBox="0 0 21600 21600" draw:type="rectangle"/></draw:custom-shape><draw:custom-shape draw:name="s2" svg:x="10cm" svg:y="3cm" svg:width="4cm" svg:height="2.5cm"><text:p/><draw:enhanced-geometry svg:viewBox="0 0 21600 21600" draw:type="rectangle"/></draw:custom-shape>"#;
 

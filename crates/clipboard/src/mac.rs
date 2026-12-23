@@ -3,14 +3,17 @@
 //! One pasteboard item holds every format, made when the item is written (a promised type needs a class that implements the data provider protocol, which takes
 //! `unsafe` code); the system keeps the data after the program ends. Each request runs in an autorelease pool of its own: the thread has none.
 
-use objc2::rc::{Retained, autoreleasepool};
+mod url;
+
+use objc2::rc::autoreleasepool;
 use objc2::runtime::ProtocolObject;
 use objc2_app_kit::{NSPasteboard, NSPasteboardItem, NSPasteboardWriting};
 use objc2_foundation::{NSArray, NSData, NSString};
+use url::Url;
 
 use std::time::Instant;
 
-use crate::filelist::{UrlData, gather};
+use crate::filelist::gather;
 use crate::text::from_system;
 use crate::{
     Backend, Capabilities, ClipboardError, Format, Item, MAX_LISTED_FORMATS, Persistence, Written,
@@ -98,8 +101,4 @@ fn file_urls(pasteboard: &NSPasteboard, cap: usize, deadline: Instant) -> Result
     let Some(items) = pasteboard.pasteboardItems() else { return Ok(None) };
     let kind = NSString::from_str(Format::FileList.mac_name());
     gather(items.count(), items.iter(), |item| item.dataForType(&kind).map(Url), cap, deadline, Instant::now)
-}
-
-/// The data an item gave.
-struct Url(Retained<NSData>);
 }

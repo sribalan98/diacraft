@@ -1,23 +1,18 @@
-//! The Layout and Routing tab of the Page Setup dialog (the connector routing design, "The UI").
+//! The Layout and Routing tab of the Page Setup dialog.
 //!
-//! The tab **reads `page.routing`** when the dialog opens and works on the dialog's **draft** like the other tabs: nothing is sent until OK, which adds to the commands the other tabs
-//! send **one `page.set_routing` and one `connector.line_jumps`, each holding only what the person changed** (a cell nobody touched is never written), all in the one
-//! `command.batch` labelled Page setup, so that they are one undo step; Cancel and Escape send nothing.
-//!
-//! * **Routing:** Style and Direction (Direction is greyed for the styles that take none: Right Angle, Straight, Network and Center to Center; **Network is no
-//!   entry of the list**, so a page whose `RouteStyle` is 9 shows a blank Style with nothing marked and a blank, greyed Direction, and keeps 9 unless another
-//!   style is chosen, owner ruling 2026-11-29), Separate, Overlap and Appearance;
-//!   a new Style asks the engine to route again the connectors that follow the page, and nothing else on this tab routes anything.
-//! * **Line jumps:** Add line jumps to, Line jump style, and Vertical size and Horizontal size, each a slider and a box from 0 to 10 (`LineJumpFactorY` and `LineJumpFactorX`).
-//! * **Other:** Move other shapes away on drop and Enable connector splitting write `PlowCode` and `PageShapeSplit`. DiaCraft does not act on the first yet, and the group says so in a
-//!   line under the boxes and in its tip; the second decides whether a shape dropped or moved onto a connector of the page splits it, as its tip says.
-//! * **Spacing...** opens the Layout and Routing Spacing dialog (`routing_spacing.rs`), whose OK puts four groups of two lengths in this draft.
-//! * **The preview** (`routing_preview.rs`) is routed by `diacraft-route` with the draft's choices.
-//!
-//! **Lengths are lengths on paper** (the unit `page.set_routing` takes), shown in inches, or in millimetres on a page whose scale is given in a metric unit.
-//! What the engine reads for a cell a page does not hold is the root's value *in drawing units*, so on a scaled page the tab shows that value as the paper length it is (an absent
-//! `LineToNodeX` of 0.125 drawing inch at a scale of 10 is 0.0125 inch), while the Spacing dialog's Defaults are the root's values *on paper*: the two differ there, and the
-//! window shows both as they are.
+//! It reads `page.routing` when the dialog opens and works on the dialog's draft: OK adds one `page.set_routing` and one `connector.line_jumps`,
+//! each with only what the person changed, to the dialog's one `command.batch`, and Cancel and Escape send nothing. Its groups are Routing,
+//! Line jumps and Other. Network is no entry of the Style list, and a new Style routes again the connectors that follow the page.
+//! Spacing... opens the Spacing dialog (`routing_spacing.rs`), whose OK puts its four groups in the draft, and the preview
+//! (`routing_preview.rs`) is routed with the draft's choices. Lengths are lengths on paper, shown in millimetres on a page whose
+//! scale is given in a metric unit and in inches otherwise. `docs/commands/connectors.md`, "The Layout and Routing tab", gives the rules.
+
+mod base;
+mod shown;
+
+pub(super) use shown::Shown;
+
+use base::Base;
 
 use diacraft_engine::draw::RouteStyle;
 use egui::{Align, Layout, RichText, Ui, vec2};
@@ -27,10 +22,8 @@ use super::routing_preview::{Inputs, Look, Preview, paint};
 use super::routing_spacing::Spacing;
 use super::{Dialog, heading, label};
 use crate::help::ScreenTips as _;
-use crate::measure::{number_text, parse_length};
-use crate::theme::{self, Tokens, size};
-
-pub(super) type Seen = Vec<(String, egui::Rect, bool)>;
+use crate::panes::measure::{number_text, parse_length};
+use crate::window::theme::{self, Tokens, size};
 
 /// How many groups of two lengths the Spacing dialog has.
 pub(super) const GROUPS: usize = 4;
@@ -75,22 +68,27 @@ const STYLES: [Row; 9] = [
     row("simple_horizontal_vertical", "Simple Horizontal-Vertical"),
     row("simple_vertical_horizontal", "Simple Vertical-Horizontal"),
 ];
+
 const FLOWS: [Row; 4] = [
     row("top_to_bottom", "Top to Bottom"),
     row("bottom_to_top", "Bottom to Top"),
     row("left_to_right", "Left to Right"),
     row("right_to_left", "Right to Left"),
 ];
+
 const SIMPLE_WAYS: [Row; 4] = [
     row("top_to_bottom", "Top to Bottom"),
     row("bottom_to_top", "Bottom to Top"),
     row("left_to_right", "Left to Right"),
     row("right_to_left", "Right to Left"),
 ];
+
 const SEPARATE: [Row; 4] =
     [row("unrelated", "Unrelated lines"), row("all", "All lines"), row("none", "No lines"), row("by_style", "Using routing style")];
+
 const OVERLAP: [Row; 4] = [row("related", "Related lines"), row("all", "All lines"), row("none", "No lines"), row("by_style", "Using routing style")];
 const APPEARANCE: [Row; 2] = [row("straight", "Straight"), row("curved", "Curved")];
+
 const JUMP_TO: [Row; 6] = [
     coded("0", "None", 0),
     coded("1", "Horizontal Lines", 1),
@@ -99,6 +97,7 @@ const JUMP_TO: [Row; 6] = [
     coded("4", "Last Displayed Line", 4),
     coded("5", "First Displayed Line", 5),
 ];
+
 const JUMP_STYLES: [Row; 9] = [
     coded("arc", "Arc", 0),
     coded("gap", "Gap", 2),
@@ -117,8 +116,6 @@ struct Row {
     word: &'static str,
     label: &'static str,
     code: u32,
-}
-
 }
 
 /// The Layout and Routing tab's draft, over what the page said when the dialog opened.
@@ -148,6 +145,8 @@ pub(super) struct Routing {
     preview: Preview,
 }
 
+pub(super) type Seen = Vec<(String, egui::Rect, bool)>;
+
 impl Routing {
     /// What page `page` says of its routing, as a draft; `paper_unit` is the unit of the page's scale on paper. `None` when the engine does not answer.
     pub(super) fn read(session: &mut diacraft_engine::Session, page: u32, paper_unit: &str) -> Option<Routing> {
@@ -157,7 +156,7 @@ impl Routing {
 
     /// The draft of a page that says `base`. **A page whose `RouteStyle` is 9 shows no style**: the list has no Network, so the Style field is blank with nothing marked
     /// and Direction is blank and greyed, while the first row of the list stands for every other word it does not have, **in the draft and in what it is compared with**, so
-    /// that a list the person did not touch never sends a word of its own (owner ruling 2026-11-29).
+    /// that a list the person did not touch never sends a word of its own.
     fn from_base(mut base: Base, shown: Shown) -> Routing {
         // The two Simple variants were the Simple style's Level First and Upright First: a page that holds one shows the style it is now.
         let variant = match (base.style.as_str(), base.direction.as_deref()) {
@@ -373,8 +372,6 @@ fn group(key: &str) -> usize {
     GROUP_KEYS.iter().position(|k| *k == key).unwrap_or(GROUPS)
 }
 
-const ROOT_MILLIMETRES: [f64; GROUPS] = [7.5, 2.5, 5.0, 2.5];
-
 const fn row(word: &'static str, label: &'static str) -> Row {
     Row { word, label, code: 0 }
 }
@@ -412,32 +409,6 @@ fn engine_words(style: &'static str, direction: Option<&'static str>) -> (&'stat
     }
 }
 
-struct Base {
-    style: String,
-    direction: Option<String>,
-    separate: String,
-    overlap: String,
-    appearance: String,
-    jump_code: u32,
-    jump_style: u32,
-    factor_x: f64,
-    factor_y: f64,
-    plow: bool,
-    split: bool,
-    /// The four groups in paper inches.
-    spacing: [(f64, f64); GROUPS],
-}
-
-impl Base {
-    fn of(answer: &Value) -> Option<Base> {
-    fn jump_to(&self) -> u32 {
-    fn jump_style(&self) -> u32 {
-pub(super) enum Shown {
-    fn of(paper_unit: &str) -> Shown {
-    fn unit(self) -> Unit {
-    pub(super) fn word(self) -> &'static str {
-    pub(super) fn text(self, inches: f64) -> String {
-    pub(super) fn root(self, group: usize) -> String {
 /// The words of a refusal of a box of the spacing groups.
 pub(super) fn length_words(group: usize, axis: usize) -> String {
     format!(
@@ -653,7 +624,5 @@ pub(super) fn tab(ui: &mut Ui, t: &Tokens, dialog: &mut Dialog, seen: &mut Seen)
 }
 
 #[cfg(test)]
-mod tests {
-    /// What `page.routing` says of a new page at the root's values (a US drawing).
-    fn root() -> Base {
-}
+#[path = "../../../../../unit-tests/crates/ui-egui/src/dialogs/page_setup/routing/tests.rs"]
+mod tests;

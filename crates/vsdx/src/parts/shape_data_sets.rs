@@ -1,29 +1,25 @@
 //! The shape data sets of a VSDX package.
-//! `write/shape_data_sets.rs` writes them.
+//! `write/beside_pages/shape_data_sets.rs` writes them.
 //!
 //! A drawing keeps its sets in a **solution part**: the `Solution` named `CustomPropertySets` in the solutions index, whose part is a `SolutionXML` of that name holding one element,
 //! `Custom_Property_Sets`. The element is the model's ([`diacraft_doc::ShapeDataSets`], which reads and writes it and keeps what it has no field for).
-//!
 //! * A part that holds **nothing but that element** is the model's: it is not held as a part, and a save writes it from the model (and the solutions index with it, when the index holds
 //!   nothing but the rows the model writes).
 //! * A part that holds anything else beside the element is read **and** held as the bytes it is: a save that changes no set keeps those bytes, and one that does replaces the element where it is.
 //! * A part the model cannot hold (not XML, another root or name, no element, past a cap or a size, or one that the model would not write back as it read it) is held as bytes and said
 //!   (`shape_data_sets_unreadable`), and a save never writes over it.
-//!
-//! The part is hostile input: its size is capped before it is parsed ([`crate::Limits::max_solution_part_bytes`]), its tree and the model's copy of it are charged to the read's memory before
-//! they are made, and the model's own caps hold ([`diacraft_doc::ShapeDataSets::from_element`]).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use diacraft_doc::{Document, RawElement, SHAPE_DATA_SETS_ELEMENT, ShapeDataSets};
 use diacraft_opc::xml::{El, Node};
-use diacraft_sheetxml::price::{self, kept_bytes};
+use diacraft_sheetxml::price::{self, kept_bytes, raw_attr_bytes};
 
 use crate::error::VsdxError;
 use crate::ns::{Scope, ScopeExt};
 use crate::passthrough::{element_cost, is_blank, raw_element, to_tree};
-use crate::reader::Reader;
+use crate::read::reader::Reader;
 
 /// The name of the solution that holds the sets: the `Name` of its row in the solutions index and of the root of its part.
 pub(crate) const SOLUTION_NAME: &str = "CustomPropertySets";
@@ -40,8 +36,10 @@ pub(crate) struct ModelRow<'i> {
 }
 
 impl Reader<'_> {
-    /// The shape data sets of the drawing, from the solution the index `root` (the part `index`) names `CustomPropertySets`, into [`Document::shape_data_sets`]: see the module documentation. →
-    /// the row, when the model writes its part.
+    /// The shape data sets of the drawing, from the solution the index `root` (the part `index`) names `CustomPropertySets`, into [`Document::shape_data_sets`]. →
+    /// the row, when the model writes its part. The part is hostile input: its size is capped before it is parsed ([`crate::Limits::max_solution_part_bytes`]),
+    /// its tree and the model's copy of it are charged to the read's memory before they are made, and the model's own caps hold
+    /// ([`diacraft_doc::ShapeDataSets::from_element`]).
     pub(crate) fn read_shape_data_sets<'i>(&mut self, index: &str, root: &'i El, doc: &mut Document) -> Result<Option<ModelRow<'i>>, VsdxError> {
         let sc = Scope::empty().enter(root);
         let Some(row) = root.elements().find(|e| sc.enter(e).is(e, "Solution") && e.attr("Name") == Some(SOLUTION_NAME)) else { return Ok(None) };
@@ -88,7 +86,7 @@ impl Reader<'_> {
         }
         let xml = self.xml_limits(bytes).map_err(|_| "the memory is spent")?;
         let solution = crate::work::parse(bytes, &xml).map_err(|_| "it is not XML DiaCraft accepts")?;
-        let tree = crate::unheld::tree_bytes(&solution);
+        let tree = crate::read::unheld::tree_bytes(&solution);
         self.take_exact(tree).map_err(|_| "the memory is spent")?;
         let sets = self.shape_data_sets_of_tree(&solution);
         let plain = is_the_models(&solution);
@@ -104,13 +102,16 @@ impl Reader<'_> {
                 _ => None,
             })
             .ok_or("it is not a SolutionXML named CustomPropertySets that holds Custom_Property_Sets")?;
-        let copy = kept_bytes(element);
+        let declared = declarations(solution, element);
+        let copy = declared.iter().enumerate().fold(kept_bytes(element), |sum, (at, (name, uri))| {
+            sum.saturating_add(raw_attr_bytes(element.attrs.len().saturating_add(at), name.len(), uri.len()))
+        });
         self.take_bytes(copy).map_err(|_| "the memory is spent")?;
-        if self.take_items(element_cost(element)).is_err() {
+        if self.take_items(element_cost(element).saturating_add(declared.len())).is_err() {
             self.give_bytes(price::with_margin(copy));
             return Err("it has more items than the document can keep".to_owned());
         }
-        sets_of(element).inspect_err(|_| self.give_bytes(price::with_margin(copy)))
+        sets_of(solution, element).inspect_err(|_| self.give_bytes(price::with_margin(copy)))
     }
 
     /// Says that the shape data sets part is not read, and why. The part stays the bytes it is.
@@ -119,6 +120,8 @@ impl Reader<'_> {
         self.notes
             .warn("shape_data_sets_unreadable", || format!("the shape data sets of the file were not read, and their part is kept as it is: {why}"));
     }
+}
+
 /// A name without its prefix.
 fn local(name: &str) -> &str {
     name.rsplit(':').next().unwrap_or(name)
@@ -133,12 +136,34 @@ pub(crate) fn element_at(root: &El) -> Option<usize> {
     root.children.iter().position(|n| matches!(n, Node::El(e) if local(&e.name) == SHAPE_DATA_SETS_ELEMENT))
 }
 
-/// The sets the element `el` holds, **when the model can write them back as it read them**: what it writes, read again, is the same sets.
+/// The declarations the root of a part makes of the prefixes that `el` and what it holds use, but for those `el` makes itself: the name and the value of each attribute, in the order of the root.
+fn declarations<'a>(root: &'a El, el: &El) -> Vec<(&'a str, &'a str)> {
+    let mut used: HashSet<&str> = HashSet::new();
+    let mut walk = vec![el];
+    while let Some(here) = walk.pop() {
+        let names = std::iter::once(&here.name).chain(here.attrs.iter().map(|(name, _)| name));
+        used.extend(names.filter_map(|name| name.split_once(':')).map(|(prefix, _)| prefix));
+        walk.extend(here.elements());
+    }
+    let own: HashSet<&str> = el.attrs.iter().map(|(name, _)| name.as_str()).collect();
+    root.attrs
+        .iter()
+        .filter(|(name, _)| name.strip_prefix("xmlns:").is_some_and(|prefix| used.contains(prefix)) && !own.contains(name.as_str()))
+        .map(|(name, uri)| (name.as_str(), uri.as_str()))
+        .collect()
+}
+
+/// The sets the element `el` of the part whose root is `root` holds, **when the model can write them back as it read them**: what it writes, read again, is the same sets.
+/// The element is held with the declarations of the prefixes it uses that the root made, so that it stands by itself in any file the drawing is written to.
 ///
 /// # Errors
 /// In words: the first cap passed, or an element the model would give back otherwise.
-pub(crate) fn sets_of(el: &El) -> Result<ShapeDataSets, String> {
-    let sets = ShapeDataSets::from_element(&raw_element(el)).map_err(|e| e.to_string())?;
+pub(crate) fn sets_of(root: &El, el: &El) -> Result<ShapeDataSets, String> {
+    let mut held = raw_element(el);
+    for (name, uri) in declarations(root, el) {
+        held.attrs.push(name, uri);
+    }
+    let sets = ShapeDataSets::from_element(&held).map_err(|e| e.to_string())?;
     if ShapeDataSets::from_element(&sets.to_element()).as_ref() != Ok(&sets) {
         return Err("it repeats a list, and would not be written back as it is".to_owned());
     }
@@ -217,7 +242,7 @@ fn keep_sets(made: &mut El, was: &El, held: &ShapeDataSets, new: &ShapeDataSets)
 /// Whether the part is nothing but its root and the one element: no other element, comment, instruction or text, and no attribute but the name and the declarations a part has. The
 /// model writes such a part whole.
 fn is_the_models(root: &El) -> bool {
-    root.attrs.iter().all(|(k, v)| (k == "Name" && v == SOLUTION_NAME) || crate::unheld::is_standard_declaration(k, v))
+    root.attrs.iter().all(|(k, v)| (k == "Name" && v == SOLUTION_NAME) || crate::read::unheld::is_standard_declaration(k, v))
         && root.elements().count() == 1
         && root.children.iter().all(|n| matches!(n, Node::El(_)) || matches!(n, Node::Text(t) | Node::CData(t) if is_blank(t)))
 }
@@ -236,8 +261,6 @@ pub(crate) fn index_is_the_models(root: &El, rows: &[&El], relationships: usize)
     relationships == rows.len()
         && root.elements().count() == rows.len()
         && root.elements().all(|e| rows.iter().any(|row| std::ptr::eq(*row, e)) && plain_row(e))
-        && root.attrs.iter().all(|(k, v)| crate::unheld::is_standard_declaration(k, v))
+        && root.attrs.iter().all(|(k, v)| crate::read::unheld::is_standard_declaration(k, v))
         && root.children.iter().all(|n| matches!(n, Node::El(_)) || matches!(n, Node::Text(t) | Node::CData(t) if is_blank(t)))
-}
-
 }

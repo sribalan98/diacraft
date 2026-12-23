@@ -57,9 +57,73 @@ fn count(n: usize, one: &str, many: &str) -> String {
 
 /// The sentence for what the renderer left out or approximated, and where it goes. `None` for what is no gap.
 fn describe(kind: SkipKind, n: usize) -> Option<(Group, String)> {
+    match kind {
+        SkipKind::Guide => None,
+        SkipKind::MetafilePlaceholder
+        | SkipKind::MetafileGdiFallback
+        | SkipKind::MetafileEmfPlusMisplaced
+        | SkipKind::MetafileRecordSkipped
+        | SkipKind::MetafileGlyphIndexText
+        | SkipKind::MetafileFontMissing
+        | SkipKind::MetafileBitmapUndecodable
+        | SkipKind::MetafileCutShort
+        | SkipKind::MetafileCapReached
+        | SkipKind::PictureUndecoded
+        | SkipKind::PictureAdjustment
+        | SkipKind::InkNoPicture
+        | SkipKind::NoPicture
+        | SkipKind::ObjectPlaceholder
+        | SkipKind::FrameBudget => describe_objects(kind, n),
+        SkipKind::Cancelled
+        | SkipKind::LineEndNoDirection
+        | SkipKind::ShapeLimit
+        | SkipKind::RowLimit
+        | SkipKind::WorkLimit
+        | SkipKind::OutOfRange
+        | SkipKind::GeometryFailed
+        | SkipKind::SectionsCut
+        | SkipKind::InfiniteLine
+        | SkipKind::TextBudget
+        | SkipKind::TextCharBudget
+        | SkipKind::GlyphsCut
+        | SkipKind::MissingGlyphs => describe_pictures_and_work(kind, n),
+        SkipKind::CustomLineEnd
+        | SkipKind::TooDeep
+        | SkipKind::ViewRefused
+        | SkipKind::NoSuchPage
+        | SkipKind::Recovered
+        | SkipKind::ShapeFailed
+        | SkipKind::GeometryRow
+        | SkipKind::TextNote
+        | SkipKind::FaceStandIn
+        | SkipKind::PatternApproximate
+        | SkipKind::CustomPattern
+        | SkipKind::DashesTooMany
+        | SkipKind::PatternOutsideTable
+        | SkipKind::StrokeClamped
+        | SkipKind::LineEndApproximate
+        | SkipKind::CompoundApproximate
+        | SkipKind::GradientApproximate
+        | SkipKind::ShadowApproximate
+        | SkipKind::ShadowInner
+        | SkipKind::BlurFlattened => describe_line_ends(kind, n),
+        SkipKind::Glow
+        | SkipKind::SoftEdges
+        | SkipKind::Reflection
+        | SkipKind::Bevel
+        | SkipKind::Rotation3d
+        | SkipKind::Sketch
+        | SkipKind::ThemeUnanswered
+        | SkipKind::UnsavedUnanswered
+        | SkipKind::DanglingLink => describe_effects_and_sketches(kind, n),
+        SkipKind::TextAsOutlines => describe_letters(kind, n),
+    }
+}
+
+/// The words for pictures and objects the renderer cannot draw or left out by its work budget.
+fn describe_objects(kind: SkipKind, n: usize) -> Option<(Group, String)> {
     use Group::{Approximate, NotShown};
     Some(match kind {
-        SkipKind::Guide => return None,
         SkipKind::MetafilePlaceholder => (NotShown, format!("{} not shown yet (EMF or WMF)", count(n, "picture", "pictures"))),
         SkipKind::MetafileGdiFallback => (Approximate, format!("{} drawn from its older half", count(n, "EMF+ picture", "EMF+ pictures"))),
         SkipKind::MetafileEmfPlusMisplaced => (Approximate, format!("{} played as a plain EMF", count(n, "picture", "pictures"))),
@@ -83,6 +147,10 @@ fn describe(kind: SkipKind, n: usize) -> Option<(Group, String)> {
             (Approximate, format!("{} cut short because it is bigger than DiaCraft draws", count(n, "EMF or WMF picture", "EMF or WMF pictures")))
         }
         SkipKind::PictureUndecoded => (NotShown, format!("{} that could not be read, shown as a box", count(n, "picture", "pictures"))),
+        SkipKind::PictureAdjustment => {
+            let (noun, their) = if n == 1 { ("picture", "its") } else { ("pictures", "their") };
+            (Approximate, format!("{n} {noun} drawn without {their} brightness, contrast or other adjustments"))
+        }
         SkipKind::InkNoPicture => (NotShown, format!("{} not shown", count(n, "handwritten drawing", "handwritten drawings"))),
         SkipKind::NoPicture => (NotShown, format!("{} with no picture in them", count(n, "picture shape", "picture shapes"))),
         // An object the file holds that DiaCraft cannot draw (a table, an embedded object, a 3-D scene, ...), with no picture of its own: its frame is a box with its name.
@@ -91,6 +159,14 @@ fn describe(kind: SkipKind, n: usize) -> Option<(Group, String)> {
             (NotShown, format!("{n} {noun} DiaCraft cannot draw, shown as {boxes}"))
         }
         SkipKind::FrameBudget => (NotShown, format!("{} left out because the page took too long to draw", count(n, "shape", "shapes"))),
+        _ => return None,
+    })
+}
+
+/// The words for pictures and other work the renderer left out.
+fn describe_pictures_and_work(kind: SkipKind, n: usize) -> Option<(Group, String)> {
+    use Group::NotShown;
+    Some(match kind {
         // A picture that was stopped is never shown, so this line is never seen; it has words because every kind does.
         SkipKind::Cancelled => (NotShown, format!("{} left out because the view moved on", count(n, "shape", "shapes"))),
         SkipKind::LineEndNoDirection => {
@@ -110,6 +186,14 @@ fn describe(kind: SkipKind, n: usize) -> Option<(Group, String)> {
         }
         SkipKind::GlyphsCut => (NotShown, format!("{} cut short", count(n, "long text block", "long text blocks"))),
         SkipKind::MissingGlyphs => (NotShown, format!("{} with letters no installed font can draw", count(n, "text block", "text blocks"))),
+        _ => return None,
+    })
+}
+
+/// The words for line ends and other drawing the renderer described approximately or left out.
+fn describe_line_ends(kind: SkipKind, n: usize) -> Option<(Group, String)> {
+    use Group::{Approximate, NotShown};
+    Some(match kind {
         // A custom end is drawn from its master; the renderer notes one only when the master cannot be drawn as a line end and number 4 is drawn instead.
         SkipKind::CustomLineEnd => {
             let (noun, why) = if n == 1 {
@@ -151,6 +235,14 @@ fn describe(kind: SkipKind, n: usize) -> Option<(Group, String)> {
         SkipKind::ShadowApproximate => (Approximate, format!("{} drawn approximately", count(n, "shadow", "shadows"))),
         SkipKind::ShadowInner => (NotShown, format!("{} left out or drawn narrower", count(n, "inner shadow", "inner shadows"))),
         SkipKind::BlurFlattened => (Approximate, format!("{} drawn with a hard edge", count(n, "blurred shadow", "blurred shadows"))),
+        _ => return None,
+    })
+}
+
+/// The words for effects, bevels, turns, sketches and themes the renderer described approximately or left out.
+fn describe_effects_and_sketches(kind: SkipKind, n: usize) -> Option<(Group, String)> {
+    use Group::{Approximate, NotShown};
+    Some(match kind {
         // A glow, soft edges and a reflection are left out where the output cannot hold them or the page asks for too many, and drawn smaller where they are very large.
         SkipKind::Glow => (NotShown, format!("{} left out or drawn smaller", count(n, "glow", "glows"))),
         SkipKind::SoftEdges => (NotShown, format!("{} whose soft edges are left out or drawn narrower", count(n, "shape", "shapes"))),
@@ -168,15 +260,24 @@ fn describe(kind: SkipKind, n: usize) -> Option<(Group, String)> {
             format!("{} left at their defaults: the page holds more formulas than DiaCraft works out at once", count(n, "cell", "cells")),
         ),
         SkipKind::DanglingLink => (Approximate, format!("{} drawn without the master or style the file does not have", count(n, "shape", "shapes"))),
+        _ => return None,
+    })
+}
+
+/// The words for letters written as outlines.
+fn describe_letters(kind: SkipKind, n: usize) -> Option<(Group, String)> {
+    use Group::Approximate;
+    Some(match kind {
         // Only an export meets this (the window draws letters as outlines always): the sentence is for a list an export's report is shown in.
         SkipKind::TextAsOutlines => {
             (Approximate, format!("{} written as outlines, so it cannot be selected or searched", count(n, "piece of text", "pieces of text")))
         }
+        _ => return None,
     })
 }
 
 /// The lines for what a picture of a page left out, not shown first.
-pub fn from_render(skipped: &[Skipped]) -> Vec<Finding> {
+pub(crate) fn from_render(skipped: &[Skipped]) -> Vec<Finding> {
     let mut lines: Vec<Finding> = skipped
         .iter()
         .filter_map(|s| {
@@ -215,7 +316,7 @@ pub(crate) fn forget_sentence(warnings: &mut Vec<String>, total: &mut u64, sente
 }
 
 /// The lines for what the reader of a file said: its first notes in its words, then how many more there were.
-pub fn from_reading(warnings: &[String], total: u64) -> Vec<Finding> {
+pub(crate) fn from_reading(warnings: &[String], total: u64) -> Vec<Finding> {
     let mut lines: Vec<Finding> = warnings.iter().map(|w| Finding { group: Group::Reading, text: shown(w, LINE_CHARS), detail: None }).collect();
     let more = total.saturating_sub(warnings.len() as u64);
     if more > 0 {
@@ -226,11 +327,5 @@ pub fn from_reading(warnings: &[String], total: u64) -> Vec<Finding> {
 }
 
 #[cfg(test)]
-mod tests {
-            (
-                format!("{other}; {gone}; 1 stencil name in the file was not opened"),
-                Some(format!("{other}; 1 stencil name in the file was not opened")),
-            ),
-    /// Issue 9: the faces a stand-in drew are in the line itself, the count is of text blocks, and the old catch-all does not say "stand-in font".
-    /// Every line end from 0 to 45 is drawn as its own art now, so a line end the renderer notes (a size no source measures, or a size
-}
+#[path = "../../../../unit-tests/crates/ui-egui/src/window/findings/tests.rs"]
+mod tests;

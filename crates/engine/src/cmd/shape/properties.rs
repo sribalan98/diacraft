@@ -3,11 +3,12 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use diacraft_doc::{CustomProp, DocProps, Document, Format, Part, RawAttrs};
+use diacraft_doc::{CustomProp, DocProps, Document, Format, Part, RawAttrs, is_program_property};
 use serde_json::{Value, json};
 
-use super::{CommandSpec, has_document, optional_text};
 use crate::Session;
+use crate::cmd::params::known_keys;
+use crate::cmd::{CommandSpec, has_document, optional_text};
 use crate::error::{Result, bad, failed};
 
 const READ: &str = "document.properties";
@@ -16,7 +17,7 @@ const MAX_PROPERTY_CHARS: usize = 8_192;
 const MAX_NAME_CHARS: usize = 255;
 const MAX_CUSTOM: usize = 256;
 
-pub(super) fn specs() -> Vec<CommandSpec> {
+pub(in crate::cmd) fn specs() -> Vec<CommandSpec> {
     vec![
         cmd!(query "document.properties", "Document Properties", ["File"], None, "none", has_document, read),
         cmd!(
@@ -35,14 +36,17 @@ fn read(s: &mut Session, _: &Value) -> Result<Value> {
     s.document().map(answer).ok_or_else(|| failed(READ, "no document open"))
 }
 
+/// The custom properties a person gave the drawing, each with its place in the list: what a program writes into a file for itself stays there unlisted.
+fn persons(custom: &[CustomProp]) -> impl Iterator<Item = (usize, &CustomProp)> {
+    custom.iter().enumerate().filter(|(_, prop)| !is_program_property(&prop.name))
+}
+
 fn answer(doc: &Document) -> Value {
     let props = &*doc.props;
-    let custom: Vec<Value> = props
-        .custom
-        .iter()
+    let custom: Vec<Value> = persons(&props.custom)
         .take(MAX_CUSTOM)
         .enumerate()
-        .map(|(index, prop)| {
+        .map(|(index, (_, prop))| {
             let kind = kind_of(&prop.value_type);
             json!({
                 "index": index,
@@ -54,7 +58,7 @@ fn answer(doc: &Document) -> Value {
             })
         })
         .collect();
-    let mut result = json!({"custom":custom,"custom_total":props.custom.len()});
+    let mut result = json!({"custom":custom,"custom_total":persons(&props.custom).count()});
     let mut readonly = Vec::new();
     for (field, value) in [
         ("title", Some(doc.title.as_ref())),
@@ -156,23 +160,34 @@ fn change_custom(props: &mut DocProps, entries: &[Value]) -> Result<()> {
     if entries.len() > MAX_CUSTOM {
         return Err(bad(EDIT, "at most 256 custom operations can be applied at once"));
     }
-    let original_count = props.custom.len();
+    // The index of an operation is a property's place among those the answer listed; the sets below hold places in the drawing's list.
+    let listed: Vec<usize> = persons(&props.custom).map(|(at, _)| at).collect();
+    let mut held = listed.len();
     let mut next_pid = props.custom.iter().filter_map(|prop| prop.raw.get("pid").and_then(|id| id.parse::<u32>().ok())).max().unwrap_or(1);
     let mut changed = BTreeSet::new();
     let mut removed = BTreeSet::new();
     for edit in entries {
+        if let Some(map) = edit.as_object() {
+            known_keys(
+                map,
+                &["index", "name", "type", "value", "remove"],
+                "a custom property",
+                "it takes index, name, type, value and remove",
+                EDIT,
+            )?;
+        }
         let position = match edit.get("index") {
             None => None,
             Some(value) => {
-                let index = value
+                let at = value
                     .as_u64()
                     .and_then(|index| usize::try_from(index).ok())
-                    .filter(|index| *index < original_count)
+                    .and_then(|index| listed.get(index).copied())
                     .ok_or_else(|| bad(EDIT, "a custom property index must name an original property"))?;
-                if !changed.insert(index) {
+                if !changed.insert(at) {
                     return Err(bad(EDIT, "a custom property can only be edited once in an operation"));
                 }
-                Some(index)
+                Some(at)
             }
         };
         let old = position.and_then(|index| props.custom.get(index));
@@ -189,9 +204,10 @@ fn change_custom(props: &mut DocProps, entries: &[Value]) -> Result<()> {
             let slot = props.custom.get_mut(index).ok_or_else(|| bad(EDIT, "a custom property changed while it was edited"))?;
             *slot = property;
         } else {
-            if props.custom.len().saturating_sub(removed.len()) >= MAX_CUSTOM {
+            if held.saturating_sub(removed.len()) >= MAX_CUSTOM {
                 return Err(bad(EDIT, "this drawing already has 256 or more custom properties"));
             }
+            held = held.saturating_add(1);
             next_pid = next_pid
                 .checked_add(1)
                 .filter(|id| i32::try_from(*id).is_ok())
@@ -212,6 +228,9 @@ fn new_value(edit: &Value, old: Option<&CustomProp>) -> Result<CustomProp> {
     let name = required("name", MAX_NAME_CHARS)?;
     if name.trim().is_empty() {
         return Err(bad(EDIT, "a custom property needs a name"));
+    }
+    if is_program_property(&name) {
+        return Err(bad(EDIT, "programs write a property of that name into a file for themselves; give the property another name"));
     }
     let kind = required("type", 12)?;
     let value = required("value", MAX_PROPERTY_CHARS)?;
@@ -249,4 +268,5 @@ fn new_value(edit: &Value, old: Option<&CustomProp>) -> Result<CustomProp> {
 }
 
 #[cfg(kani)]
+#[path = "../../../../../kani-tests/crates/engine/src/cmd/shape/properties/kani_proofs.rs"]
 mod kani_proofs;

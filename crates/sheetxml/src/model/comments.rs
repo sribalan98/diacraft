@@ -1,7 +1,7 @@
 //! The comments of a document as the elements `comment-list`, `comment-author` and `comment-entry` of `vocab.rs` and back.
 //!
 //! The list stands in the document part, after the solution. A comment keeps what it has no field for in its `attr` children and what a newer build
-//! wrote on it under `comment-entry[<id>]` in the document's native slot, as a custom property does (NP7). A decode is charged before anything is built: the
+//! wrote on it under `comment-entry[<id>]` in the document's native slot, as a custom property does. A decode is charged before anything is built: the
 //! element and its attributes, the bytes of each text, and the count of authors and comments against the model's caps, before a comment is made.
 
 use std::sync::Arc;
@@ -12,10 +12,11 @@ use diacraft_doc::{Comment, CommentAuthor, CommentError, Comments, MAX_COMMENT_A
 use super::CodecError;
 use super::decode::{Dec, Ours, limit};
 use super::encode::Encoder;
+use super::escape::setting;
 use super::ext::Keyed;
 use super::kept::Rest;
 use super::vocab::{at, el};
-use crate::ns::Scope;
+use crate::sheet::ns::Scope;
 
 impl Encoder<'_> {
     /// The `comment-list` element: the setting, the raw attributes, then each author and each comment in the order the model holds them.
@@ -34,6 +35,7 @@ impl Encoder<'_> {
             let m = self.comment_entry(m, keyed)?;
             self.add(&mut e, m)?;
         }
+        self.take_keyed(&mut e, keyed, "comment-list", "")?;
         Ok(e)
     }
 
@@ -76,12 +78,7 @@ impl Dec<'_> {
                 return Ok(true);
             }
             if n == at::SHOW_TAGS {
-                // 1 or 0 (`true` and `false` are read); any other text is no setting.
-                show_tags = match &*v {
-                    "1" | "true" => Some(true),
-                    "0" | "false" => Some(false),
-                    _ => None,
-                };
+                show_tags = setting(&v);
                 return Ok(true);
             }
             Ok(false)
@@ -181,6 +178,9 @@ impl Dec<'_> {
             done,
             raw: rest.raw,
         })
+    }
+}
+
 /// What a comment list's refusal says: the cap that was passed, or the id used twice.
 fn refusal(dec: &Dec<'_>, e: &CommentError) -> CodecError {
     match e {
@@ -191,8 +191,5 @@ fn refusal(dec: &Dec<'_>, e: &CommentError) -> CodecError {
         CommentError::DuplicateId(_) => dec.bad("two comments with one number"),
         CommentError::DuplicateAuthorId(_) => dec.bad("two comment authors with one number"),
         _ => dec.bad("a list of comments that is not valid"),
-    }
-}
-
     }
 }

@@ -1,12 +1,12 @@
 //! A sketch percentage typed in the ShapeSheet: `SketchLineChange` and `SketchFillChange` are typed and shown in percent, on
-//! half-percent steps from 0 to 100. The first three values are census ask 5's reading of the reference: `0.3` shows 0.5 %, `30%` shows 30 % and `0.004` shows 0 %.
+//! half-percent steps from 0 to 100. The first three values: `0.3` shows 0.5 %, `30%` shows 30 % and `0.004` shows 0 %.
 
 use diacraft_doc::{Cell, CellAddr, CellEdit, FormulaSlot, Lookup, Owner, SheetRef, Value as Held, WriteOrigin};
 use diacraft_engine::{EngineError, Session};
 use serde_json::{Value, json};
 
-use crate::edit::{doc, drop_shape};
-use crate::odg_build::Dir;
+use crate::draw::shapes::edit::{doc, drop_shape};
+use crate::support::odg_build::Dir;
 use crate::{blank_session, run};
 
 const CHANGES: [&str; 2] = ["SketchLineChange", "SketchFillChange"];

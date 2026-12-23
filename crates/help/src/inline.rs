@@ -379,6 +379,8 @@ impl Reader<'_> {
             self.unclose_top();
         }
     }
+}
+
 /// Reads `source` as inlines: the spans, and each rule it breaks (in the order of their bytes). What breaks a rule stays in the text as it was written, except a link whose
 /// target is refused, which is shown as its text.
 pub(crate) fn parse(source: &str) -> (Vec<Span>, Vec<Diag>) {
@@ -396,8 +398,6 @@ pub(crate) fn parse(source: &str) -> (Vec<Span>, Vec<Diag>) {
     let mut diags = reader.diags;
     diags.sort_by_key(|d| d.offset);
     (spans, diags)
-}
-
 }
 
 /// Whether a run of spans shows anything: text with something besides white space, or any other span.

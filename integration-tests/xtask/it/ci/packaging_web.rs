@@ -5,6 +5,8 @@ use std::collections::BTreeSet;
 use std::path::Path;
 use std::process::{Command, Output};
 
+use diacraft_testkit_base::tool;
+
 use crate::TempDir;
 
 use super::packaging::{names, say, stencil_files};
@@ -96,27 +98,20 @@ fn package(name: &str, out: &Path, app: &Path) -> Output {
         .unwrap()
 }
 
-/// The names in a zip, as `unzip -Z1` lists them, or `None` where there is no zip or no unzip here (a runner has both; a machine of the project may not).
+/// The names in a zip, as `unzip -Z1` lists them, or `None` where there is no zip or no unzip here (a developer's machine may lack
+/// one; where `CI` is set the test fails instead).
 fn listing(archive: &Path) -> Option<BTreeSet<String>> {
-    if Command::new("zip").arg("-v").output().is_err() {
-        eprintln!("zip is not here: the web archive is not made");
+    if !(tool::is_here("zip") && tool::is_here("unzip")) {
         return None;
     }
-    let out = match Command::new("unzip").arg("-Z1").arg(archive).output() {
-        Ok(out) => out,
-        Err(e) => {
-            eprintln!("unzip is not here: the web archive is not read: {e}");
-            return None;
-        }
-    };
+    let out = Command::new("unzip").arg("-Z1").arg(archive).output().unwrap();
     assert!(out.status.success(), "{}", say(&out));
     Some(String::from_utf8(out.stdout).unwrap().lines().map(str::to_owned).collect())
 }
 
 #[test]
 fn the_web_download_is_a_zip_of_the_app_and_its_licences_without_the_files_of_the_sites_own_host() {
-    if Command::new("zip").arg("-v").output().is_err() {
-        eprintln!("zip is not here: the web archive is not made");
+    if !tool::is_here("zip") {
         return;
     }
     let dir = TempDir::new("package-web");
@@ -147,7 +142,7 @@ fn the_web_download_is_a_zip_of_the_app_and_its_licences_without_the_files_of_th
 
 #[test]
 fn the_readme_of_the_web_download_says_how_to_serve_it_and_what_it_sends() {
-    if Command::new("zip").arg("-v").output().is_err() {
+    if !tool::is_here("zip") {
         return;
     }
     let dir = TempDir::new("package-web-readme");
@@ -187,7 +182,7 @@ fn the_readme_of_the_web_download_says_how_to_serve_it_and_what_it_sends() {
 
 #[test]
 fn the_v_of_a_tag_is_in_no_name_of_the_web_download() {
-    if Command::new("zip").arg("-v").output().is_err() {
+    if !tool::is_here("zip") {
         return;
     }
     let dir = TempDir::new("package-web-tag");
@@ -302,15 +297,10 @@ fn the_script_names_the_web_platform_in_its_usage_and_in_its_refusal_of_others()
 
 // ------------------------------------------------------------------------------------------------------------------------- the smoke test of the zip
 
-/// Whether the tools `web-smoke.sh` runs are here: the machines of the project have them and so does a runner; one that has not skips the tests that run the script.
+/// Whether the tools `web-smoke.sh` runs are here: a developer's machine that lacks one skips the tests that run
+/// the script, and where `CI` is set they fail instead.
 fn smoke_tools() -> bool {
-    ["zip", "unzip", "python3", "curl"].iter().all(|tool| {
-        let here = Command::new(tool).arg("--version").output().is_ok() || Command::new(tool).arg("-v").output().is_ok();
-        if !here {
-            eprintln!("{tool} is not here: the web smoke test is not run");
-        }
-        here
-    })
+    ["zip", "unzip", "python3", "curl"].iter().all(|name| tool::is_here(name))
 }
 
 /// Writes `app/manifest.json` as `cargo xtask site --web` writes it for the files that are there: each asset of [`ASSET_FILES`] with its size and SHA-256.
@@ -685,7 +675,7 @@ fn the_smoke_test_fails_in_words_for_a_zip_whose_stencil_files_are_not_the_index
 /// The words the smoke test says the app tells a person for a stencil file answered 404 are the engine's for that answer (`stencil::store`, `Why::Server`), which the window shows.
 #[test]
 fn the_smoke_tests_words_for_a_missing_stencil_file_are_the_engines() {
-    let engine = std::fs::read_to_string(xtask::root().join("crates/engine/src/stencil/store.rs")).unwrap();
+    let engine = crate::module_text("crates/engine/src/stencil/store");
     assert!(
         engine.contains("Why::Server(status) => return write!(f, \"{} could not be loaded: the server answered {status}.\", self.title)"),
         "the engine's words changed"
@@ -693,7 +683,7 @@ fn the_smoke_tests_words_for_a_missing_stencil_file_are_the_engines() {
     let script = std::fs::read_to_string(xtask::root().join("packaging/web-smoke.sh")).unwrap();
     assert!(script.contains("$(stencil_title \"$gone_name\") could not be loaded: the server answered 404."), "the script's words");
     // The page fetches the files from `stencils/` beside it: the folder the zip holds and the script asks.
-    let page = std::fs::read_to_string(xtask::root().join("apps/diacraft-web/src/stencils.rs")).unwrap();
+    let page = crate::module_text("apps/diacraft-web/src/stencils");
     assert!(page.contains("pub const STENCIL_DIR: &str = \"stencils/\";"), "the page's folder");
     assert!(script.contains("/tools/diacraft/stencils/$asked_name"), "the script's folder");
 }

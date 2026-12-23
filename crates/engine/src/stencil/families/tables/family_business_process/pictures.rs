@@ -22,6 +22,7 @@ use crate::stencil::{MASTER_SHAPE_ID, flagged_section, length, number_text, plai
 
 /// The line weight of a picture's members, in points (the specs' 0.75 pt for Compliance, 0.24 pt elsewhere; our pictures read better at one weight).
 const LINE_PT: f64 = 0.75;
+
 /// What a picture shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::stencil) enum Picture {
@@ -47,7 +48,6 @@ pub(in crate::stencil) enum Own {
     ConfigurationDatabase,
     MailRoom,
 }
-
 
 fn person(p: &mut Pen, x: f64, y: f64, s: f64, ink: Ink) {
     p.dome(ink, x - 0.32 * s, y, 0.64 * s, 0.5 * s, 0.22 * s);

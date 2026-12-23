@@ -20,17 +20,19 @@ Two columns, each headed by its switch:
 - **Snap** turns snapping on or off for the whole drawing. Under it, **Snap to** lists what a shape snaps to: Ruler subdivisions, Grid, Guides, Selection handles, Vertices, Connection points, Shape outlines, Alignment box, Shape extensions and Intersections.
 - **Glue** turns gluing on or off. Under it, **Glue to** lists what a connector's end glues to: Guides, Shape handles, Shape vertices, Connection points and Shape geometry.
 
-Tick the boxes you want and clear the others. Some boxes are saved but not acted on yet, and a line under the columns says which: an end pulled to a shape handle, a vertex or a shape's geometry is left there without glue. **Shape extensions** turns on the lines of the Advanced tab.
+Tick the boxes you want and clear the others. Some boxes are saved and not acted on, and a line under the columns says which. An end pulled to a shape handle, a vertex or a shape's geometry is left there without glue. **Shape extensions** turns on the lines of the Advanced tab.
 
-The **Snap** box of the Visual Aids group and the **Snap on** or **Snap off** mark of the status bar turn the same switch. See [Use the drawing grid](topic:use-the-grid) for the grid itself.
+The **Snap** box of the Visual Aids group and the **Snap on** or **Snap off** mark of the status bar turn the same switch. See [Use the drawing grid and the rulers](topic:use-the-grid) for the grid itself.
 
 ## Advanced {#advanced}
 
-**Shape extension lines** lists the dotted lines a drawing tool can follow out of a shape that is on the page, such as Center axes, Linear extension and Tangents inside curves. The next section shows how to draw along one.
+**Shape extension lines** lists the dotted lines a drawing tool can follow out of a shape on the page. Examples are Center axes, Linear extension and Tangents inside curves. The next section shows how to draw along one.
 
-**Isometric angles (deg)** takes the angles of the isometric lines once **Isometric angle lines** is ticked: up to 10 numbers from -360 to 360, separated by commas, such as `30, 90, 150`. An angle turns counterclockwise from level. **OK** names an entry that is no such number.
+**Isometric angles (deg)** takes the angles of the isometric lines once **Isometric angle lines** is ticked. Type up to 10 numbers from -360 to 360, separated by commas, such as `30, 90, 150`. An angle turns counterclockwise from level. **OK** names an entry that is no such number.
 
-**Snap strength** has six rows: Rulers, Grid, Guides, Points, Geometry and Extensions. Each has a slider from **Weak** to **Strong** and a box of **Pixels**: how far, in pixels of the screen, that kind of target pulls a shape. A low number makes that kind pull only when the shape is close; a high number makes it pull from farther away. The slider and the box move together. The box takes a whole number from 0 to 999; past the slider's end, the slider stays at Strong.
+**Snap strength** has six rows: Rulers, Grid, Guides, Points, Geometry and Extensions. Each has a slider from **Weak** to **Strong** and a box of **Pixels**. They set how far, in pixels of the screen, that kind of target pulls a shape.
+
+A low number makes that kind pull only when the shape is close; a high number makes it pull from farther away. The slider and the box move together. The box takes a whole number from 0 to 999; past the slider's end, the slider stays at Strong.
 
 Extensions also sets how far the alignment lines of the dynamic grid pull. A box that does not hold a whole number from 0 to 999 is marked, and **OK** says which row to correct.
 

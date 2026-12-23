@@ -1,10 +1,10 @@
-//! What a package holds that a drawing in another format has no place for: the macro project, the embedded objects and the other parts the model does not hold (harvested from the shelved
-//! `crates/vsdx/src/holds.rs`, this repository's own code; the native-format design's section 6 and Owner 9). [`holds`] only names and counts them: it runs nothing, opens nothing and
-//! decodes nothing, and it reads the package as the reader does, within the same limits.
+//! What a package holds that a drawing in another format has no place for: the macro project, the embedded objects and the other parts the model does not hold
+//! (`docs/provenance.md` records where the code came from). [`holds`] only names and counts them: it runs nothing, opens nothing and decodes nothing, and it reads the
+//! package as the reader does, within the same limits.
 //!
-//! **What it is for now.** An earlier change asked the package, because the model then held none of these parts. The model holds them now (`Document::parts`, each with its role), and the engine's save across
-//! asks the model (`diacraft_engine::across::hold`), so a part a person deleted is no longer asked for. This reads the **bytes of a package** still, as an independent measure of what a file holds:
-//! the tests hold what the model reads to what this counts ([`holds_of`] is the model's side of it).
+//! **What it is for.** The model holds these parts (`Document::parts`, each with its role), and the engine's save across asks the model (`diacraft_engine::across::hold`), so a part a
+//! person deleted is not asked for. This reads the **bytes of a package**, as a measure of what a file holds that does not go through the model: the tests hold what the model
+//! reads to what this counts ([`holds_of`] is the model's side of it).
 
 use std::collections::HashSet;
 
@@ -12,6 +12,7 @@ use diacraft_opc::{Package, TargetMode};
 
 use crate::error::VsdxError;
 use crate::limits::Limits;
+use crate::parts::macro_type::is_macro_type;
 
 /// The relationship type of a VBA project, and the prefix of the types of its signature parts.
 const VBA_PROJECT_REL: &str = "http://schemas.microsoft.com/office/2006/relationships/vbaProject"; // brand-ok: a URI the format defines
@@ -19,6 +20,7 @@ const VBA_PROJECT_REL: &str = "http://schemas.microsoft.com/office/2006/relation
 const DOCUMENT_REL: &str = "http://schemas.microsoft.com/visio/2010/relationships/document"; // brand-ok: a URI the format defines
 /// The folders of embedded objects and of ActiveX controls, lower case.
 const OBJECT_FOLDERS: [&str; 2] = ["/visio/embeddings/", "/visio/activex/"]; // brand-ok: part names the format defines
+
 /// The names of the parts the model holds, or whose content a drawing in another format carries in another way (the properties, the pages, the masters, the
 /// themes, the pictures and the data sets), lower case: every other part is one the new file would not have.
 const MODELLED: [&str; 7] =
@@ -27,7 +29,6 @@ const MODELLED: [&str; 7] =
 /// The most items of relationship trees [`holds`] parses in all (the root's, the document's and each project's): **a total budget**, since the container's limit is for one part and many relationships
 /// can name one part. A package past it is `xml_too_complex`, as one part past the container's own limit is.
 const MAX_WORK_ITEMS: usize = 2_000_000;
-
 
 /// What a package holds. See the [module documentation](self).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -149,6 +150,3 @@ pub fn holds_of(doc: &diacraft_doc::Document) -> Holds {
     }
     found
 }
-
-#[cfg(test)]
-mod tests;

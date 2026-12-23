@@ -1,23 +1,19 @@
-//! The rich text of selected label text (and "What DiaCraft
-//! would write"): what a copy of a range of a shape's characters offers. The plain text, Rich Text Format made from the
-//! `Character` and `Paragraph` rows of the runs the range covers ([`rtf`]), and an HTML fragment of the same runs ([`html`]) for a browser, which has no rich
-//! text type. Nothing here touches a clipboard and nothing changes the drawing: the window writes the offers.
+//! The rich text of selected label text (and "What DiaCraft would
+//! write"): what a copy of a range of a shape's characters offers.
 //!
-//! Our rule. *What is copied.* The characters `start..end` of the text the shape shows (its own, or its master's), counted as
-//! `shape.set_text` counts them, and **the value a field shows when the selection covers its place**: a field between two characters selected, and a field at the
-//! very start or end of the text when the selection reaches that end, so that Select All copies what the label shows. A range with no characters offers nothing.
-//! A control character other than a line feed and a tab, and U+2029, which draw nothing, are left out of all three offers.
-//!
-//! Our rule. *What the rich offers keep.* The font, size, colour, bold, italic and underline of each run, and each paragraph's alignment and
-//! reading direction, read as the renderer and the ribbon's controls read the cells (`look.rs`). A paragraph has the format in force where its line feed stands
-//! Bullets, indents, spacing, tab stops, strikethrough, the letter case, superscript and subscript are not kept. The characters are the stored ones.
-//!
-//! Our rule. *Budgets.* The rich offers are left out, with a note, and the plain text stands alone, for a selection of more than
-//! [`MAX_TEXT_CHARS`] characters, one that uses more than [`MAX_COPY_ROWS`] rows of either section, or an offer past [`MAX_RICH_BYTES`].
+//! The plain text, Rich Text Format made from the `Character` and `Paragraph` rows of the runs the range covers ([`rtf`]), and an HTML fragment of
+//! the same runs ([`html`]) for a browser, which has no rich text type. Nothing here touches a clipboard and nothing changes the drawing: the window
+//! writes the offers. `docs/commands/clipboard.md`, "Text copy", states the rules: what is copied (the characters the shape shows,
+//! its own or its master's, counted as `shape.set_text` counts them, and the value of a field the selection covers; control characters that
+//! draw nothing left out), what the rich offers keep (read as `look.rs` reads the cells; a paragraph has the format where
+//! its line feed stands), and the budgets ([`MAX_TEXT_CHARS`] characters, [`MAX_COPY_ROWS`] rows of either section, an offer
+//! of [`MAX_RICH_BYTES`]).
 
 mod html;
+mod para;
 mod rtf;
 
+use para::Para;
 use std::collections::HashMap;
 
 use diacraft_doc::{Document, ShapeRef, SheetRef, TextPart};
@@ -31,9 +27,9 @@ use super::{Align, Direction, Rgb};
 use crate::draw::{MAX_TEXT_CHARS, Problem, replaced, shown_parts};
 
 /// The most bytes of the rich text, and of the HTML.
-pub const MAX_RICH_BYTES: usize = 8 * 1024 * 1024;
+pub(crate) const MAX_RICH_BYTES: usize = 8 * 1024 * 1024;
 /// The most different `Character` rows, and `Paragraph` rows, a copy reads.
-pub const MAX_COPY_ROWS: usize = 4_096;
+pub(crate) const MAX_COPY_ROWS: usize = 4_096;
 
 /// What a copy of a range of a shape's characters offers.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -69,11 +65,6 @@ struct Piece {
     text: String,
 }
 
-struct Para {
-    align: Align,
-    rtl: bool,
-    pieces: Vec<Piece>,
-    fn side(&self) -> Align {
 /// The runs and paragraphs copied.
 #[derive(Clone, Debug, Default, PartialEq)]
 struct Rich {
@@ -288,4 +279,5 @@ pub fn copy_offers_in(
 }
 
 #[cfg(kani)]
+#[path = "../../../../kani-tests/crates/engine/src/formatting/copy/kani_proofs.rs"]
 mod kani_proofs;

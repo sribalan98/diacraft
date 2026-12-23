@@ -9,9 +9,10 @@ use std::sync::{Arc, Mutex, PoisonError};
 use egui::Context;
 
 use crate::DiacraftApp;
-use crate::save::Then;
+use crate::files::save::Then;
 
 const MAX_PENDING: usize = 64;
+
 // Well above macOS's filesystem path limit. Bound the bytes retained even for a malformed request.
 const MAX_PATH_BYTES: usize = 32 * 1024;
 
@@ -121,7 +122,7 @@ impl DiacraftApp {
     pub(crate) fn advance_document_opens(&mut self, ctx: &Context) {
         let Some(opens) = &self.opening.desktop else { return };
         if self.modal_besides_splash()
-            || self.splash_kind() == Some(crate::splash::SplashKind::About)
+            || self.splash_kind() == Some(crate::window::splash::SplashKind::About)
             || self.file_dialog().is_some()
             || self.open_error().is_some()
             || self.saving.after.is_some()
@@ -146,6 +147,5 @@ impl DiacraftApp {
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used)]
-}
+#[path = "../../../../unit-tests/crates/ui-egui/src/files/document_opens/tests.rs"]
+mod tests;

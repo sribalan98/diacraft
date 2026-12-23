@@ -23,8 +23,6 @@ macro_rules! edge {
     };
 }
 
-}
-
 /// Simple Arrow: a straight body with a triangular head at the end. Handle 1 the head's length and half width, 2 the head's inner corner, 3 the tail's notch, 4 the body's half width.
 pub(super) static SIMPLE: [Rows; 1] = [filled(&[
     M("{3x}-{3x0}", "{c}"),
@@ -480,6 +478,7 @@ pub(super) static CIRCULAR: [Rows; 1] = [filled(&[
     A("{2x}+Width*0.2", "{2y}", "Width*0.28", "Height*0.72"),
     L("{2x}", "{2y}"),
 ])];
+
 /// A closed figure through `points`.
 const fn filled(points: &'static [super::controls::Row]) -> Rows {
     Rows { fill: true, no_show: "", rows: points }
@@ -492,3 +491,4 @@ const fn stroke(points: &'static [super::controls::Row]) -> Rows {
 
 const fn when(fill: bool, no_show: &'static str, points: &'static [super::controls::Row]) -> Rows {
     Rows { fill, no_show, rows: points }
+}

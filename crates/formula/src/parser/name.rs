@@ -50,6 +50,8 @@ impl Parser<'_> {
     fn name_chain(&mut self) -> Res<Node> {
         let mut qualifiers = Vec::new();
         let mut deepest = 0;
+        // The place of this chain among those listed, when they are, taken as it begins so that they are in the order of the text.
+        let slot = self.rec.as_mut().and_then(crate::parser::Recorder::open_chain);
         loop {
             let (part, depth) = self.part()?;
             deepest = deepest.max(depth);
@@ -66,6 +68,13 @@ impl Parser<'_> {
                 && let Some(rec) = self.rec.as_mut()
             {
                 rec.note_quoted(&qualifiers, segments);
+            }
+            if let Some(rec) = self.rec.as_mut() {
+                let path = match &part {
+                    Part::Path { segments, .. } => Some(segments.as_slice()),
+                    Part::Call { .. } => None,
+                };
+                rec.note_qualifier(slot, path);
             }
             qualifiers.push(part.into_qualifier());
         }
@@ -286,6 +295,9 @@ impl Parser<'_> {
             }
         };
         if self.eat(']') { Ok((index, digits)) } else { self.fail(ParseErrorKind::BadIndex) }
+    }
+}
+
 /// `TRUE` or `FALSE`, in any case.
 fn boolean(name: &str) -> Option<bool> {
     if name.eq_ignore_ascii_case("TRUE") {
@@ -294,8 +306,5 @@ fn boolean(name: &str) -> Option<bool> {
         Some(false)
     } else {
         None
-    }
-}
-
     }
 }

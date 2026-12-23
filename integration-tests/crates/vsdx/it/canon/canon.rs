@@ -8,6 +8,7 @@ use diacraft_container::Work;
 use diacraft_container::canon::{ContentDiff, Difference, Found};
 use diacraft_container::zip::Archive;
 use diacraft_testkit::package::{PageSpec, Pkg, VsdxBuilder, cell, cell_u, shape};
+use diacraft_testkit_base::cost;
 use diacraft_vsdx::{CANON_RULES, Limits, compare_content, compare_content_counted};
 
 /// The folder of the format's parts, the names in it, and the namespaces, written in pieces.
@@ -786,16 +787,6 @@ fn a_refusal_of_a_part_names_the_part() {
 
 // ------------------------------------------------------------------------------------------------------ what a whole comparison holds
 
-/// The peak resident memory of this process so far, in bytes.
-fn peak_rss() -> u64 {
-    let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
-    status
-        .lines()
-        .find_map(|l| l.strip_prefix("VmHWM:"))
-        .and_then(|v| v.trim().trim_end_matches("kB").trim().parse::<u64>().ok())
-        .map_or(0, |kb| kb * 1024)
-}
-
 /// A package at the per-package budget (192 MiB inflated): a page part and a part of zeros that fills what the page leaves.
 fn package_at_the_budget(page: &str) -> Vec<u8> {
     use diacraft_testkit::package::{ZipItem, zip};
@@ -818,10 +809,10 @@ fn a_comparison_of_two_packages_at_the_budget_with_a_part_at_the_item_budget_sta
         format!("<PageContents xmlns=\"{NS_PAGE}\"><Shapes><Shape ID=\"1\">{cells}<Cell N=\"B\" V=\"{last}\"/></Shape></Shapes></PageContents>")
     };
     let (a, b) = (package_at_the_budget(&page("1")), package_at_the_budget(&page("2")));
-    let before = peak_rss();
+    let before = cost::peak_rss_bytes();
     let d = compare_content(&a, &b, &Limits::default()).unwrap();
     assert_eq!(d.count, 1, "{:?}", d.shown);
-    let peak = peak_rss();
+    let peak = cost::peak_rss_bytes();
     eprintln!(
         "two packages at the budget, a page at the item budget: peak resident {} MB (before {} MB, the two files of {} KB)",
         peak >> 20,
@@ -844,10 +835,10 @@ fn a_comparison_of_two_packages_at_the_budget_with_a_part_of_text_stays_under_2_
         zip(&[ZipItem::stored("[Content_Types].xml", types.as_bytes()), ZipItem::deflated(&format!("{DIR}/pages/page1.xml"), page.as_bytes())])
     };
     let (a, b) = (package("x"), package("y"));
-    let before = peak_rss();
+    let before = cost::peak_rss_bytes();
     let d = compare_content(&a, &b, &Limits::default()).unwrap();
     assert_eq!(d.count, 1, "{:?}", d.shown);
-    let peak = peak_rss();
+    let peak = cost::peak_rss_bytes();
     eprintln!("two packages at the budget, a page of text: peak resident {} MB (before {} MB)", peak >> 20, before >> 20);
     assert!(peak < 2 << 30, "{} MB", peak >> 20);
 }

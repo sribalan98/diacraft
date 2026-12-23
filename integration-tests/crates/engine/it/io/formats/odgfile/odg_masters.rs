@@ -7,10 +7,10 @@ use diacraft_engine::Session;
 use diacraft_testkit::package::{MasterSpec, VsdxBuilder, shape};
 use serde_json::json;
 
-use crate::odg_build::{Dir, content_of, open_drawing, part_bytes};
-use crate::odg_file::{assert_reopens_as_saved, assert_saves_again_as_no_edit, four, save};
+use crate::io::formats::odgfile::odg_file::{assert_reopens_as_saved, assert_saves_again_as_no_edit, four, save};
 use crate::run;
-use crate::stencil_open::{CT_STENCIL, Dir as StencilDir, LOOK, box_cells, open};
+use crate::stencil::store::stencil_open::{CT_STENCIL, Dir as StencilDir, LOOK, box_cells, open};
+use crate::support::odg_build::{Dir, content_of, open_drawing, part_bytes};
 
 /// Asserts that the shape at `at` of the first page of `read` (a file read again) is linked to its master as the shape of `made` (the session's own) is, that the
 /// master the file carries is the session's, body and all, and that the sections the shape resolves are its own: the master's rows do not come in beside them
@@ -67,6 +67,7 @@ pub fn assert_link_holds(made: &Document, read: &Document, at: usize, what: &str
 /// master, the seven masters equal to the session's, and the sections of each shape its own; a second save is no edit; and a shape moved, formatted and given a text
 /// after the reopen is saved as the edit it is and keeps the link.
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "the seven stencils are a small count, exact in f64")]
 fn a_shape_of_each_stencil_keeps_its_master_link_through_a_save_a_reopen_and_the_edits_after_it() {
     let dir = Dir::new();
     let mut s = open_drawing(&dir, &four());
@@ -191,7 +192,7 @@ fn master_named<'d>(doc: &'d Document, name: &str) -> &'d diacraft_doc::Master {
     doc.masters.iter().find(|m| m.name.as_deref() == Some(name)).unwrap_or_else(|| panic!("no master {name}"))
 }
 
-/// Concern 3 of the F1 round, ruled on: a master whose part's `Shapes` and `Connects` hold nodes the model has no field for (an attribute of another
+/// A master whose part's `Shapes` and `Connects` hold nodes the model has no field for (an attribute of another
 /// namespace, a comment) is dropped from a stencil file into an `.odg` drawing, which is saved. **The master keeps the nodes** (unknown content survives: `Master::leave_package` drops only
 /// what names a place in the stencil's package), the `.odg` document file carries them, and the second save of the same drawing is no edit and the same bytes, as is the
 /// save of the file read again.

@@ -10,12 +10,12 @@ use std::sync::Arc;
 use diacraft_doc::{Comment, Document, NewComment};
 use diacraft_odg::{Limits, WriteError, WriteOptions, Written, read};
 
-use crate::model_write::{blank, save};
-use crate::write_core::{Open, open, part, real};
-use crate::write_new::{push_shape, rectangle};
+use crate::write::model::document::model_write::{blank, save};
+use crate::write::plan::write_core::{Open, open, part, real};
+use crate::write::shapes::write_new::{push_shape, rectangle};
+
 /// What a comment says that a file holds: its number, where it is, who wrote it, its text and its dates.
 type Said = (u32, Option<u32>, Option<u32>, String, String, String, String, bool);
-
 
 /// The length in centimetres an attribute of the first `tag` of `xml` holds.
 fn attr_cm(xml: &str, tag: &str, name: &str) -> Option<f64> {
@@ -183,7 +183,7 @@ fn a_comment_with_a_character_xml_cannot_hold_is_refused_in_words() {
 
 /// A drawing of one page of the custom shapes `s1` to `s3`, opened, with the comments `build` adds.
 fn opened_with(build: impl FnOnce(&mut Document, u32)) -> Open {
-    let mut o = open(&crate::write_core::drawing_of(3));
+    let mut o = open(&crate::write::plan::write_core::drawing_of(3));
     let page = o.doc.pages.get(0).unwrap().id;
     build(&mut o.doc, page);
     o
@@ -208,7 +208,7 @@ fn a_comment_added_to_a_file_is_spliced_in_at_the_end_of_its_page_and_nothing_el
     assert!(after.ends_with(&before[before.find("</draw:page>").unwrap()..]));
     assert!(at > before.find("</draw:custom-shape>").unwrap());
     for name in ["styles.xml", "settings.xml"] {
-        if crate::write_core::has_part(&o.bytes, name) {
+        if crate::write::plan::write_core::has_part(&o.bytes, name) {
             assert_eq!(part(&o.bytes, name), part(&s.bytes, name), "{name}");
         }
     }
@@ -232,7 +232,7 @@ fn a_second_save_of_what_a_save_wrote_is_no_edit() {
     assert!(!again.edited, "a second save of what a save wrote is no edit");
     assert_eq!(again.bytes, s.bytes);
     // And a session that reopens the file holds the same comments, and saves it again as no edit either.
-    let reopened = crate::write_core::open_bytes(s.bytes.clone());
+    let reopened = crate::write::plan::write_core::open_bytes(s.bytes.clone());
     assert_eq!(said(&reopened.doc), said(&o.doc));
     let third = real(&reopened.doc, &reopened.bytes, &reopened.index).expect("the third save");
     assert!(!third.edited);
@@ -241,13 +241,13 @@ fn a_second_save_of_what_a_save_wrote_is_no_edit() {
 #[test]
 fn the_annotations_of_a_file_keep_their_bytes_while_its_comments_are_as_they_were() {
     let notes = r#"<officeooo:annotation svg:x="0.6cm" svg:y="0.3cm" svg:width="0.5cm" svg:height="0.3cm"><dc:creator>Ada Lovelace</dc:creator><meta:creator-initials>AL</meta:creator-initials><dc:date>2031-03-07T20:05:09</dc:date><text:p>First comment</text:p></officeooo:annotation>"#;
-    let mut d = crate::write_core::drawing_of(2);
+    let mut d = crate::write::plan::write_core::drawing_of(2);
     d.ns = format!("{} xmlns:officeooo=\"http://openoffice.org/2009/office\"", d.ns);
     d.pages = d.pages.replace("</draw:page>", &format!("{notes}</draw:page>"));
     let mut o = open(&d);
     assert_eq!(o.doc.comments.len(), 1);
     // An edit that is no comment's: a shape moves.
-    crate::write_core::set_num(crate::write_core::shape_mut(&mut o.doc, 0, 1), "PinX", 3.0);
+    crate::write::plan::write_core::set_num(crate::write::plan::write_core::shape_mut(&mut o.doc, 0, 1), "PinX", 3.0);
     let s = saved(&o);
     assert!(s.edited);
     assert!(part(&s.bytes, "content.xml").contains(notes), "the annotation is the file's bytes");
@@ -257,7 +257,7 @@ fn the_annotations_of_a_file_keep_their_bytes_while_its_comments_are_as_they_wer
 fn a_comment_taken_away_takes_its_annotation_out_and_leaves_the_ones_the_model_cannot_hold() {
     let rich = r#"<office:annotation><dc:creator>Zed</dc:creator><text:p>a <text:span text:style-name="T1">styled</text:span> word</text:p></office:annotation>"#;
     let plain = |who: &str, text: &str| format!("<office:annotation><dc:creator>{who}</dc:creator><text:p>{text}</text:p></office:annotation>");
-    let mut d = crate::write_core::drawing_of(1);
+    let mut d = crate::write::plan::write_core::drawing_of(1);
     d.pages = d.pages.replace("</draw:page>", &format!("{}{rich}{}</draw:page>", plain("Ada", "one"), plain("Bob", "two")));
     let mut o = open(&d);
     assert_eq!(o.doc.comments.len(), 2);
@@ -282,7 +282,7 @@ fn a_comment_edited_and_one_marked_done_are_written_again_and_read_back() {
         add(doc, page, None, None, "Bob", "second");
     });
     let s = saved(&o);
-    let mut o2 = crate::write_core::open_bytes(s.bytes.clone());
+    let mut o2 = crate::write::plan::write_core::open_bytes(s.bytes.clone());
     let id = o2.doc.comments.iter().next().unwrap().id;
     o2.doc.comments.edit(id, "first, edited", Arc::from("2031-06-01T00:00:00Z")).unwrap();
     let last = o2.doc.comments.iter().next_back().unwrap().id;
@@ -315,7 +315,7 @@ fn a_comment_on_a_shape_of_the_file_is_tied_to_it_and_a_save_that_renumbers_the_
     assert!(!last.edited);
 }
 
-// ------------------------------------------------------------------------------------------------------ the security scan's finding: what the text's shape makes
+// ------------------------------------------------------------------------------------------------------ what the text's shape makes
 
 /// The bytes of the annotations in a `content.xml`.
 fn annotation_bytes(content: &str) -> u64 {
@@ -397,10 +397,10 @@ fn a_hundred_thousand_comments_are_written_within_what_the_save_held_and_read_ba
 #[test]
 fn a_flat_drawing_holds_its_comments_the_same_way_and_a_second_save_is_no_edit() {
     let own = r#"<office:annotation svg:x="12cm" svg:y="1cm"><dc:creator>Eve</dc:creator><text:p>the file's own</text:p></office:annotation>"#;
-    let mut d = crate::write_core::drawing_of(2);
+    let mut d = crate::write::plan::write_core::drawing_of(2);
     d.pages = d.pages.replace("</draw:page>", &format!("{own}</draw:page>"));
-    let flat = crate::flat::Flat::of(&d);
-    let mut o = crate::write_core::open_bytes(flat.bytes());
+    let flat = crate::package::flat::Flat::of(&d);
+    let mut o = crate::write::plan::write_core::open_bytes(flat.bytes());
     assert_eq!(o.doc.comments.len(), 1);
     let page = o.doc.pages.get(0).unwrap().id;
     add(&mut o.doc, page, Some(2), None, "Dee", "added to a flat file");
@@ -429,7 +429,7 @@ fn writes_the_files_a_black_box_check_loads() {
     std::fs::write(format!("{dir}/model.odg"), &written.bytes).unwrap();
     // Spliced into a file: the file's own annotation and a comment added to its shape.
     let kept = r#"<office:annotation svg:x="12cm" svg:y="1cm"><dc:creator>Eve</dc:creator><dc:date>2031-03-07T20:05:09</dc:date><text:p>The file's own comment</text:p></office:annotation>"#;
-    let mut d = crate::write_core::drawing_of(3);
+    let mut d = crate::write::plan::write_core::drawing_of(3);
     d.pages = d.pages.replace("</draw:page>", &format!("{kept}</draw:page>"));
     let mut file = open(&d);
     let page = file.doc.pages.get(0).unwrap().id;

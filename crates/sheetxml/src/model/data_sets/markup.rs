@@ -11,7 +11,7 @@ use super::super::encode::Encoder;
 use super::super::kept::Rest;
 use super::super::vocab::{at, el};
 use super::pack_cells;
-use crate::ns::Scope;
+use crate::sheet::ns::Scope;
 
 /// The most numbers that are no numbers one record holds.
 const MAX_UNREAD: usize = 16;
@@ -53,6 +53,9 @@ impl Named {
             }
             _ => return None,
         })
+    }
+}
+
 impl Encoder<'_> {
     pub(super) fn data_markup_el(&mut self, markup: &RecordMarkup) -> Result<El, CodecError> {
         let mut e = self.elem(el::DATA_MARKUP);
@@ -104,9 +107,6 @@ impl Encoder<'_> {
     }
 }
 
-    }
-}
-
 impl Dec<'_> {
     pub(super) fn data_markup(&mut self, e: &El, sc: &Scope<Ours>) -> Result<RecordMarkup, CodecError> {
         let mut named = Named { label: Arc::from(""), ..Named::default() };
@@ -124,7 +124,7 @@ impl Dec<'_> {
             }
             Ok(true)
         })?;
-        let _ = self.native_attrs(sc)?;
+        self.flush_pending();
         let record = named.record().ok_or_else(|| self.bad("markup of a data record that names none"))?;
         let unread = match &named.unread {
             Some(text) => self.data_unread(text)?,

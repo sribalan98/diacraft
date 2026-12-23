@@ -1,3 +1,19 @@
+//! The stamps' bytes are the encoding `stamp.rs` documents, for each of the five kinds of stamp.
+
+use std::sync::Arc;
+
+use diacraft_doc::stamp::{Stamp, stamp_cells, stamp_row, stamp_rows_named, stamp_sections};
+use diacraft_doc::test_support::stamp_section;
+use diacraft_doc::{Cell, CellExtra, CellName, Passthrough, RawAttrs, RawElement, RawNode, Row, Section, Sheet, Value};
+
+use super::{Fields, constant, kept_attr, sheet_of, sheet_with, text};
+
+/// A `cells` stamp: the domain, the number of names, then for each name (sorted, once) the name and the cell: a presence byte, then the
+/// formula's tag byte (0 none, 1 a formula of its own, 2 `Inh`, 3 `No Formula`), and after it for tags 0 and 3 the value as an option (0
+/// none, 1 a number and its 8 bytes, 2 any other text and the text), for tag 1 the formula's text, and for tag 2 nothing; then the cell's
+/// other attributes (their number, and each name and value) and what it keeps inside it (a presence byte, then the text as an option, the
+/// nodes, the extension slot). No unit, no error and no cached result is hashed.
+pub(super) fn stamp_cells_encoding() {
     let sheet = sheet_with(&[("LineWeight", constant("0.01").with_unit("IN"))]);
     let expected = Fields::of("cells").count(1).text("LineWeight").flag(true).bytes(&[0]).number(0.01).bare().stamp();
     assert_eq!(stamp_cells(&sheet, &["LineWeight"]), expected);
@@ -37,6 +53,13 @@
         ("H", with_both),
         ("I", ext_cell),
     ]);
+    let expected = cells_stamp();
+    assert_eq!(stamp_cells(&sheet, &["I", "H", "G", "F", "E", "D", "C", "B", "A"]), expected);
+}
+
+/// The fields of the cells A to G of the cells stamp.
+fn cells_fields_first() -> Fields {
+    Fields::of("cells")
         .count(9)
         .text("A")
         .flag(false) // absent
@@ -70,6 +93,11 @@
         .bytes(&[0])
         .bytes(&[0])
         .bare() // no formula and no value
+}
+
+/// The expected stamp of the nine cells of the cells stamp.
+fn cells_stamp() -> Stamp {
+    cells_fields_first()
         .text("H")
         .flag(true)
         .bytes(&[1])
@@ -117,10 +145,21 @@
         .text("n")
         .text("1")
         .count(0) // its native side: one attribute
+        .stamp()
+}
+
+/// A `row` stamp: the domain, a Del byte, T as an option, the number of cells, then name and cell for each, in the cells' order.
+pub(super) fn stamp_row_encoding() {
     let mut row = Row { del: true, row_type: Some(text("LineTo")), ..Row::default() };
     row.cells.insert(CellName::new("X"), constant("1"));
     let expected = Fields::of("row").flag(true).flag(true).text("LineTo").count(1).text("X").flag(true).bytes(&[0]).number(1.0).bare().stamp();
     assert_eq!(stamp_row(&row), expected);
+}
+
+/// A `sections` stamp: the domain, the number of names, each name, then for each section that matches, in the sheet's order: its name, its IX
+/// as an option (4 bytes, little-endian), Del, its other attributes and its kept nodes, the number of cells and the cells, the number of rows,
+/// and each row (IX, N and LocalName as options, T, Del, its other attributes and kept nodes, cells).
+pub(super) fn stamp_sections_encoding() -> (Sheet, Fields) {
     let mut section = Section::new("Geometry", Some(2));
     section.cells.insert(CellName::new("NoFill"), constant("0"));
     section.raw = RawAttrs::from_pairs([("k", "v")]);
@@ -174,8 +213,21 @@
         .number(1.0)
         .bare(); // its cell
     assert_eq!(stamp_sections(&sheet, &["Geometry"]), fields.stamp());
+    (sheet, fields)
+}
+
+/// A `section` stamp: the domain, the name asked for, the `IX` asked for as an option, and then, if there is such a section, it as
+/// `sections` has it (the fields after the domain, the number of names and the name above). None found is the three fields alone.
+pub(super) fn stamp_section_encoding(sheet: &Sheet, fields: &Fields) {
     let mut one = Fields::of("section").text("Geometry").flag(true).bytes(&2_u32.to_le_bytes());
     one.0.extend(fields.0[3..].iter().cloned());
+    assert_eq!(stamp_section(sheet, "Geometry", Some(2)), one.stamp());
+    assert_eq!(stamp_section(sheet, "Geometry", Some(9)), Fields::of("section").text("Geometry").flag(true).bytes(&9_u32.to_le_bytes()).stamp());
+    assert_eq!(stamp_section(sheet, "Scratch", None), Fields::of("section").text("Scratch").flag(false).stamp());
+}
+
+/// A `rows` stamp: the domain, the section's name, the prefix, each row that matches as a row of a section, then their number.
+pub(super) fn stamp_rows_encoding() {
     let mut user = Section::new("User", None);
     for (name, value) in [("ODFEq1", "1"), ("ODFMod1", "2"), ("Other", "3")] {
         let mut row = Row { name: Some(text(name)), ..Row::default() };
@@ -203,3 +255,4 @@
         .count(1) // how many
         .stamp();
     assert_eq!(stamp_rows_named(&sheet, "User", "ODFEq"), expected);
+}

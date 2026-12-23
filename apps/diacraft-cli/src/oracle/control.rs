@@ -1,18 +1,12 @@
 //! The salted control: a document built here, with values and errors that are known to be wrong, scored by the same path as any file.
 //!
-//! A score of 100% proves nothing by itself. A calculator that hands back the saved values, a comparer that compares nothing, and a walk that
-//! skips a sheet each give it (the narrow check: an echoing calculator scored `agreed=104, differed=0`, and the score could not say so).
-//! So **every run of the harness first scores this document**, as bytes, through [`super::file::examine`], the function a file goes through:
-//! the package is written by `diacraft-vsdx`, read by it, and scored by the calculator the run uses. It passes only if
+//! A score of 100% proves nothing by itself: a calculator that hands back the saved values, a comparer that compares nothing and a walk
+//! that skips a sheet each give it. So every run of the harness first scores this document, as bytes, through [`super::file::examine`]:
+//! written and read by `diacraft-vsdx`, scored by the calculator the run uses. It passes only if every salted cell differs, every honest
+//! cell agrees (a calculator that differs from everything would pass the first test alone) and every cell was compared. [`probes`] lists
+//! the ways a cell is salted.
 //!
-//! * every **salted** cell lands in `differed`: a `V` that is not what the formula gives (a number, a text, a colour), an `E` the formula does
-//!   not give, a formula that fails with no `E` saved, the wrong `E`, an `E` beside a `V` of `Themed` or an empty one, an inherited cell, a
-//!   cell in a section's row, and one on each kind of sheet and at each depth the walk visits; and
-//! * every **honest** cell agrees (a calculator that differs from everything would pass the first test alone); and
-//! * nothing was left out, not calculated or unreached, so that each cell of the control was compared.
-//!
-//! When it fails the run has no score: each report says so (`score` is null, `score_withheld` is `control_failed`), and the command ends with a
-//! nonzero status after printing them.
+//! When it fails the run has no score: each report has `score: null` and `score_withheld: "control_failed"`, and the status is 1.
 
 use std::sync::Arc;
 
@@ -31,6 +25,7 @@ const GROUP: u32 = 2;
 const MEMBER: u32 = 3;
 const INSTANCE: u32 = 4;
 const MASTER_SHAPE: u32 = 5;
+
 /// One cell of the control.
 struct Probe {
     /// A fixed word that names the cell in a report.
@@ -123,7 +118,6 @@ impl Control {
     }
 }
 
-
 fn shape_place(owner: Owner, id: u32, depth: u32) -> SheetPlace {
     SheetPlace::Shape { owner, id: Some(id), depth }
 }
@@ -132,7 +126,9 @@ fn user(name: &str) -> CellAddr {
     CellAddr::in_row("User", None, RowKey::name(name), "Value")
 }
 
-/// The control's cells. Each salted one is wrong in a way a different part of the comparer must catch.
+/// The control's cells. Each salted one is wrong in a way a different part of the comparer must catch: a `V` that is not what the formula
+/// gives (a number, a text, a colour), an `E` the formula does not give, a formula that fails with no `E` saved, the wrong `E`, an `E` beside
+/// a `V` of `Themed` or an empty one, an inherited cell, a cell in a section's row, and one on each kind of sheet and at each depth the walk visits.
 fn probes() -> Vec<Probe> {
     let page_shape = |id, depth| shape_place(Owner::Page(PAGE), id, depth);
     let on = |id: &'static str, place: SheetPlace, addr: CellAddr, formula: &'static str, v: Option<&'static str>, salted: bool| Probe {
@@ -330,3 +326,7 @@ fn check(probes: &[Probe], read: &Read) -> Control {
     let not_compared = (probes.len() as u64).saturating_sub(r.scored());
     Control { salted, caught: salted - missed.len(), honest, honest_agreed, missed, wrong, not_compared, unbuilt: None }
 }
+
+#[cfg(test)]
+#[path = "../../../../unit-tests/apps/diacraft-cli/src/oracle/control/tests.rs"]
+mod tests;

@@ -1,3 +1,7 @@
+//! The time limits of a connection.
+
+use std::time::Duration;
+
 /// The time limits of a connection.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Limits {

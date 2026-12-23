@@ -3,11 +3,14 @@
 //! changed and what the window drew.
 
 use diacraft_ui_egui::Pane;
+use diacraft_ui_egui::theme::Tokens;
+use egui::accesskit::{Role, Toggled};
 use egui::{Event, Modifiers, Pos2};
+use egui_kittest::kittest::{NodeT, Queryable};
 use serde_json::{Value, json};
 
-use crate::editing::edit_window;
-use crate::support::{Rest, Window, click, move_to, press, run_command};
+use crate::edit::text::editing::edit_window;
+use crate::support::{Rest, Window, click, colour_at, move_to, press, run_command};
 
 const CHECK: &str = "ribbon.Process.DiagramCheckMenu";
 const IGNORE: &str = "ribbon.Process.IgnoreThisIssueMenu";
@@ -308,6 +311,42 @@ fn issues_window_shows_the_pane_and_it_lists_what_the_drawing_holds_without_chec
     assert_eq!(panes(&w), json!([]));
 }
 
+#[test]
+fn issues_window_button_shows_whether_the_pane_is_open() {
+    let (mut w, _page, _ids) = flowchart_window();
+    let button = w.state().element(WINDOW).unwrap_or_else(|| panic!("{WINDOW} is not drawn")).rect;
+    let probe = button.left_top() + egui::vec2(6.0, 6.0);
+    let away = egui::pos2(button.center().x, button.bottom() + 200.0);
+    let toggled = |w: &Window| w.get_by_role_and_label(Role::Button, "Issues Window").accesskit_node().toggled();
+    move_to(&mut w, away);
+    w.rest();
+    let accent = Tokens::get(&w.ctx).accent_soft.to_array().map(|n| f32::from(n) / 255.0);
+    let off = colour_at(&w, probe);
+    assert_ne!(toggled(&w), Some(Toggled::True), "Issues Window reads off before the press");
+    press(&mut w, WINDOW);
+    w.rest();
+    assert_eq!(panes(&w), json!([["issues"]]), "the press opens the pane");
+    move_to(&mut w, away);
+    w.rest();
+    assert_eq!(toggled(&w), Some(Toggled::True), "Issues Window reads on while the pane is open");
+    let on = colour_at(&w, probe);
+    for k in 0..3 {
+        assert!((on[k] - accent[k]).abs() < 0.05, "the open button is drawn pressed: {on:?} against {accent:?}");
+    }
+    assert!((0..3).any(|k| (on[k] - off[k]).abs() > 0.02), "the pressed background differs from the resting one: {off:?} against {on:?}");
+    press(&mut w, WINDOW);
+    w.rest();
+    assert_eq!(panes(&w), json!([]), "the second press closes the pane");
+    move_to(&mut w, away);
+    w.rest();
+    assert_ne!(toggled(&w), Some(Toggled::True), "Issues Window reads off after the second press");
+    let after = colour_at(&w, probe);
+    for k in 0..3 {
+        assert!((after[k] - off[k]).abs() < 0.02, "the background returns when the pane closes: {off:?} against {after:?}");
+    }
+    assert_eq!(w.state().ui_panics(), 0);
+}
+
 /// A rule set turned off leaves the drawing with no active set, so the next check imports the DiaCraft one.
 #[test]
 fn a_rule_set_turned_off_leaves_no_active_set_so_the_check_imports_the_diacraft_one() {
@@ -324,7 +363,7 @@ fn a_rule_set_turned_off_leaves_no_active_set_so_the_check_imports_the_diacraft_
 #[test]
 #[ignore = "writes pictures of the Issues pane to CHECK_DIAGRAM_DUMP, for a person to look at"]
 fn a_look_at_the_issues_pane() {
-    use crate::stencils::{Textures, paint, save_png};
+    use crate::stencils::stencils::{Textures, paint, save_png};
     let dir = std::path::PathBuf::from(std::env::var_os("CHECK_DIAGRAM_DUMP").expect("CHECK_DIAGRAM_DUMP names the folder to write to"));
     for theme in ["light", "dark"] {
         let textures = Textures::default();

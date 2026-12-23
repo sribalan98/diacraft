@@ -1,17 +1,11 @@
-//! Kani proofs of group K9 of the 0.2.6-code Kani survey (task), beside the functions of the parent module; written by that group.
+//! Kani proofs of the router's only budget, by induction. [`Work::new`] holds the law, and each step ([`Work::charge_for`], [`Work::charge`],
+//! [`Work::exhaust`]) keeps it from **any** state that holds it, with any kind of step and any count; [`Work::absorb`] of any part is the part's four
+//! charges in turn, and so keeps it too. The law: what is spent never passes the budget, and a refused charge leaves the work spent with the whole
+//! budget; the counts charged, kind by kind, sum exactly to what is spent until a charge is refused, and to no more after it. The counts the loops
+//! walk are any numbers: the budget never reads them.
 //!
-//! The router's only budget, by induction. [`Work::new`] holds the law, and each step ([`Work::charge_for`], [`Work::charge`], [`Work::exhaust`]) keeps
-//! it from **any** state that holds it, with any kind of step and any count; [`Work::absorb`] of any part is the part's four charges in turn, and so
-//! keeps it too. The law:
-//! - what is spent never passes the budget, and a refused charge leaves the work spent with the whole budget;
-//! - the counts charged, kind by kind, sum exactly to what is spent until a charge is refused, and to no more after it.
-//!
-//! Besides the law: a charge is taken exactly when it fits what is left, and then adds its count to its own kind and to nothing else; once a charge is
-//! refused every later one is refused and changes nothing; and [`Work::left`] is exactly the most a charge can still take. The counts the loops walk are
-//! any numbers: the budget never reads them.
-//!
-//! **Not proved here:** the law after absorbing a part stated directly, with the four kinds summed afresh (it ran past the time a harness is given); it
-//! stands by the four charges.
+//! **Not proved here:** the law after absorbing a part stated directly, with the four kinds summed afresh (it runs past the time a harness is given);
+//! it stands by the four charges.
 
 use super::{Counts, Step, Work};
 

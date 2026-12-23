@@ -1,3 +1,9 @@
+//! What the file tests ask that needs nothing private to a file's own state: the page part in view, the notes of an open, the
+//! message of a failed open and the save note.
+
+use crate::app::DiacraftApp;
+
+impl DiacraftApp {
     /// The part of the page in view that the drawing area shows (lower left, then upper right, paper inches), for what places something there; `None` before it has been drawn.
     pub fn visible_page_part(&mut self) -> Option<((f64, f64), (f64, f64))> {
         let page = self.current_page()?;
@@ -20,3 +26,4 @@
     pub fn dismiss_save_note(&mut self) {
         self.saving.note = None;
     }
+}

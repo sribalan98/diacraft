@@ -1,6 +1,6 @@
-//! The shape Insert, Pictures makes: a picture on the page with no master (`docs/editing-commands.md`).
+//! The shape Insert, Pictures makes: a picture on the page with no master (`docs/commands/clipboard.md`, "Pictures").
 //!
-//! Our rule (the specs give the cells of a picture but no creation recipe beyond `ImgWidth` and `ImgHeight` as `Width*1` and `Height*1`). A picture is a
+//! **Ours** ( the specs give the cells of a picture but no creation recipe beyond `ImgWidth` and `ImgHeight` as `Width*1` and `Height*1`). A picture is a
 //! **shape of `Type` `Foreign` with no master**, holding its own cells: the pose cells (`PinX`, `PinY`, `Width`, `Height`, `LocPinX` and `LocPinY` as the formulas written on creation,
 //! `Angle`, `FlipX`, `FlipY`), the four cells of the box (`ImgOffsetX` and `ImgOffsetY` 0, `ImgWidth` `Width*1` and `ImgHeight` `Height*1`), and the links to the root style. It holds **one
 //! `Geometry` section, the rectangle of its frame** (the `.odg` reader gives a picture frame the same), with `FillPattern` and `LinePattern` 0 so that nothing is
@@ -11,8 +11,8 @@ use std::sync::Arc;
 
 use diacraft_doc::{ForeignData, Links, RawAttrs, Shape, ShapeType, Sheet};
 
-use super::text_box::rectangle;
-use super::{length, length_formula, plain, put};
+use crate::stencil::text_box::rectangle;
+use crate::stencil::{length, length_formula, plain, put};
 
 /// The shape `id`: a picture centred at (`x`, `y`) of the size `width` by `height`, in the page's drawing units (the caller has checked them), showing `media`, of `foreign_type`
 /// (`Bitmap` or `EnhMetaFile`).

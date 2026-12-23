@@ -99,8 +99,8 @@ impl Def {
     pub(super) const fn is_line(&self) -> bool {
         matches!(self.kind, Kind::Connector)
     }
-pub(super) const fn menu(row: &'static str, menu: &'static str, begins_group: bool, at_bottom: bool, tagged: bool) -> MenuRow {
-    MenuRow { row, menu, begins_group, at_bottom, tagged }
 }
 
+pub(super) const fn menu(row: &'static str, menu: &'static str, begins_group: bool, at_bottom: bool, tagged: bool) -> MenuRow {
+    MenuRow { row, menu, begins_group, at_bottom, tagged }
 }

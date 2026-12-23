@@ -1,3 +1,25 @@
+//! The walk of [`unshared_bytes`](super::unshared_bytes).
+
+use super::{ARC, CHUNK_BYTES, NODE_BYTES, Sizer};
+use diacraft_doc::{Connect, Document, Master, Page, Section, Shape, ShapeList, SharedVec, Sheet, Style, Theme};
+use std::collections::{HashMap, HashSet};
+use std::mem::size_of;
+use std::sync::Arc;
+
+/// The walk of [`unshared_bytes`](super::unshared_bytes).
+pub(super) struct Unshared {
+    pub(super) sizer: Sizer,
+    pub(super) bytes: u64,
+}
+
+impl Unshared {
+    pub(super) fn add(&mut self, bytes: u64) {
+        self.bytes = self.bytes.saturating_add(bytes);
+    }
+
+    /// What the document holds besides its pages that `new` does not: its sheet, styles, masters, themes, tables, title, properties and package parts, each
+    /// when replaced or taken away.
+    pub(super) fn document(&mut self, old: &Document, new: &Document) {
         self.sheet(&old.sheet, &new.sheet);
         // The replaced items are paired with the new ones by `ID` (a theme by its part name), in one map made once for the list.
         let gone = self.replaced(&old.styles, &new.styles);
@@ -44,8 +66,47 @@
                     + (old.props.custom.len() as u64).saturating_mul(size_of::<diacraft_doc::CustomProp>() as u64 + NODE_BYTES),
             );
         }
+        let gone = self.replaced(&old.parts, &new.parts);
+        if !gone.is_empty() {
+            for part in gone {
+                let bytes = self.sizer.part(part);
+                self.add(bytes);
+            }
+        }
+    }
+
+    /// Takes back from the sum what the next version still holds: the buffers of its parts, then the pictures of the shapes of its pages and masters and of
+    /// the members of their groups, until no charged buffer is left.
+    pub(super) fn take_back(&mut self, new: &Document) {
+        let mut left = self.sizer.charged();
+        if left == 0 {
+            return;
+        }
+        for part in new.parts.iter() {
+            if self.take_back_buffer(&part.bytes) > 0 {
+                left = left.saturating_sub(1);
+                if left == 0 {
+                    return;
+                }
+            }
+        }
+        let mut stack: Vec<&ShapeList> = Vec::new();
+        for page in new.pages.iter() {
+            stack.push(&page.shapes);
+        }
+        for master in new.masters.iter() {
+            stack.push(&master.shapes);
+        }
         while let Some(list) = stack.pop() {
             for chunk in list.chunk_arcs() {
+                for shape in chunk.iter() {
+                    if let Some(media) = shape.foreign.as_ref().and_then(|foreign| foreign.picture.as_ref())
+                        && self.take_back_buffer(&media.bytes) > 0
+                    {
+                        left = left.saturating_sub(1);
+                        if left == 0 {
+                            return;
+                        }
                     }
                     if !shape.children.is_empty() {
                         stack.push(&shape.children);
@@ -55,6 +116,11 @@
         }
     }
 
+    /// Takes back the charge for a buffer from the sum when one was made, and says what it was.
+    fn take_back_buffer(&mut self, data: &Arc<[u8]>) -> u64 {
+        let bytes = self.sizer.take_back(data);
+        self.bytes = self.bytes.saturating_sub(bytes);
+        bytes
     }
 
     /// The items of `old` that `new` does not hold behind the same pointer, after charging the chunks of `old` that `new` does not share; nothing for two lists
@@ -79,6 +145,7 @@
 
     /// A sheet `old` that `new` replaced: its own cells (a copy of the map is made at each edit), the vector of pointers to its sections, and the sections the new
     /// sheet does not hold behind the same pointer (the others are shared), less the formulas the new sheet holds still. A sheet behind one pointer in both costs nothing.
+    pub(super) fn sheet(&mut self, old: &Arc<Sheet>, new: &Arc<Sheet>) {
         if Arc::ptr_eq(old, new) {
             return;
         }
@@ -103,6 +170,7 @@
     }
 
     /// A style `old` the next version replaced by `new` (found by `ID`), or took away.
+    pub(super) fn style(&mut self, old: &Style, new: Option<&Arc<Style>>) {
         let mut bytes = ARC + size_of::<Style>() as u64;
         for t in [&old.name, &old.name_u] {
             bytes = bytes.saturating_add(t.as_ref().map_or(0, |t| t.len() as u64));
@@ -115,10 +183,12 @@
     }
 
     /// A master `old` the next version replaced by `new` (found by `ID`), or took away: its sheet, its shapes and its connects.
+    pub(super) fn master(&mut self, old: &Master, new: Option<&Arc<Master>>) {
         let mut bytes = ARC + size_of::<Master>() as u64;
         for t in [&old.name, &old.name_u, &old.unique_id, &old.rel_id, &old.icon, &old.part_name] {
             bytes = bytes.saturating_add(t.as_ref().map_or(0, |t| t.len() as u64));
         }
+        self.add(bytes.saturating_add((old.raw.iter().count() as u64 + old.passthrough.iter().count() as u64).saturating_mul(NODE_BYTES)));
         let shared = new.is_some_and(|n| old.connects.shares_with(&n.connects));
         if !old.connects.is_empty() && !shared {
             self.add((old.connects.len() as u64).saturating_mul(size_of::<Connect>() as u64 + NODE_BYTES));
@@ -139,12 +209,15 @@
     fn theme(&mut self, old: &Theme, new: Option<&Arc<Theme>>) {
         let mut bytes = ARC + size_of::<Theme>() as u64 + old.part.len() as u64;
         for t in [&old.major_font, &old.minor_font] {
+            bytes = bytes.saturating_add(t.as_ref().map_or(0, |t| t.len() as u64));
+        }
         if !new.is_some_and(|n| Arc::ptr_eq(&n.bytes, &old.bytes)) {
             bytes = bytes.saturating_add(ARC + old.bytes.len() as u64);
         }
         self.add(bytes);
     }
 
+    pub(super) fn page(&mut self, old: &Page, new: &Page) {
         self.add(ARC + size_of::<Page>() as u64);
         self.sheet(&old.sheet, &new.sheet);
         if !old.connects.is_empty() && !old.connects.shares_with(&new.connects) {
@@ -156,6 +229,8 @@
     /// Everything in `list` and in the groups in it, which nothing else holds.
     fn whole(&mut self, list: &ShapeList) {
         let mut stack: Vec<&ShapeList> = vec![list];
+        while let Some(list) = stack.pop() {
+            for chunk in list.chunk_arcs() {
                 self.add(CHUNK_BYTES);
                 for shape in chunk.iter() {
                     let bytes = self.sizer.shape(shape);
@@ -168,8 +243,11 @@
         }
     }
 
+    /// A shape `old` that `new` replaced: what `old` holds of its own that `new` does not (the sections and foreign object `new` holds behind the same pointer
+    /// are its too), and what is in its members.
     fn pair(&mut self, old: &Shape, new: &Shape, depth: usize) {
         self.sizer.share(&new.sheet);
+        let bytes = self.sizer.shape_beside(old, Some(new));
         self.add(bytes);
         if old.children.is_empty() {
             return;
@@ -241,4 +319,3 @@ fn distinct_ids(list: &ShapeList, at: &[usize]) -> bool {
     let mut seen = HashSet::new();
     at.iter().filter_map(|i| list.chunk_arcs().get(*i)).flat_map(|chunk| chunk.iter()).all(|shape| seen.insert(shape.id))
 }
-

@@ -1,31 +1,18 @@
-//! **What a model holds in memory, counted by one walk three ways**: the bytes of the allocations the documents of a session hold
-//! between them, each allocation once.
+//! **What a model holds in memory, counted by one walk three ways**: the bytes of the allocations the documents of a session hold between them, each allocation once.
 //!
-//! The same walk makes one figure that is **not** of memory: [`floor_of`], the floor of what an open of a drawing's file is charged.
-//!
-//! * **[`held_bytes_of`]** counts the documents it is given together, with one set of what has been counted: an allocation that more than one place holds (a page, a chunk of a
-//!   list of shapes, a shape, a sheet, a section, a row, a text, a string) is counted once, however many documents and places hold it. A drawing and every undo step of it are
-//!   one such count, and what they share, which is nearly all of it, is counted once.
-//! * **[`grown`]** counts what an edit **added**: the allocations of the document it made that are not the very allocations the document it started from holds in the same
-//!   places. It walks what the edit copied and not the drawing (the lists, the chunks, the pages, the shapes and the sheets that the two documents share are the same pointer
-//!   in both, and a walk stops at the first), so that an edit of one shape of a million costs a chunk of them.
-//! * **[`Released`]** counts what **dropping** documents frees: it lets go of each reference a dropped document holds, and an allocation is freed when the last holder lets go
-//!   of it, which then lets go of what it holds. It touches what the dropped documents hold that the others do not, as [`grown`] touches what an edit copied, and it does not
-//!   change the documents (a command's snapshot still holds them, and the count is of what the session would hold without it).
-//!
-//! The three charge each allocation **the same price**, so that a count kept by adding what [`grown`] says and taking away what [`Released`] says is the count [`held_bytes_of`]
-//! gives, as long as every allocation the edits make is one [`grown`] meets: the price of an element is what the open charges it ([`element_bytes`]), a map of cells its nodes
-//! and each cell its own, and the **characters** of the strings the model holds (the name, value, unit, error and formula of a cell, and the parts of a text) are charged once
-//! for each string allocation, for a copy of a cell shares its strings. **What an object keeps without a field is counted too**: the list of its raw
-//! attributes and the list of its kept nodes, each once however many copies of the object hold it, with the characters of their strings, and a connect at what an open charges its element.
-//! It is a count at the least: a gauge's walk counts the slots of the extension of shapes, rows, texts, pages, cells, sections, sheets, connects, masters and foreign
-//! objects (`slots`), and the counts of memory count none of them.
-//!
-//! **What is held is not what a file's open is charged.** A file says equal sheets and sections once (the vocabulary's 3.19), whether the model holds them as one allocation or
-//! as many, and the open is charged a reference for each repeat. So the counts of memory here ([`held_bytes_of`], [`grown`], [`Released`]) count each allocation, and a figure
-//! that must never be more than the open's charge counts equal units once ([`floor_of`]).
-//!
-//! It allocates only the addresses of what is shared or what a release has met, and it recurses on nothing: the shapes of a group are a stack of lists.
+//! [`held_bytes_of`] counts documents together, so a drawing and its undo steps, which share nearly everything, count what they share once. [`grown`] counts what an edit **added** by
+//! a walk of what the edit copied and not of the drawing: what the two documents share is the same pointer in both, and the walk stops at the first, so an edit of one shape of a
+//! million costs a chunk of them. [`Released`] counts what **dropping** documents frees, without changing them. The three charge an allocation **the same price** (the open's
+//! [`element_bytes`], a map of cells by its nodes, each string's characters once, kept attributes and nodes once), so a count kept by adding [`grown`] and taking away [`Released`]
+//! stays [`held_bytes_of`] while [`grown`] meets every allocation the edits make. It is a count at the least: extension slots are left to a gauge's walk (`slots`). A file says equal
+//! units once, so [`floor_of`], the floor of an open's charge, counts them once.
+
+mod by_part;
+mod released;
+mod slots;
+
+pub use by_part::{HeldByPart, held_by_part};
+pub use released::{Freed, Released};
 
 use std::cell::Cell as Counter;
 use std::collections::{HashMap, HashSet};
@@ -43,8 +30,6 @@ use super::encode::is_default_sheet;
 use super::gauge::{CELLS_MOST, Gauge, ROWS_MOST, SECTIONS_MOST};
 use super::vocab::el;
 
-mod slots;
-
 thread_local! {
     static WALKS: Counter<u64> = const { Counter::new(0) };
     static TOUCHED: Counter<u64> = const { Counter::new(0) };
@@ -52,7 +37,6 @@ thread_local! {
 
 /// A list of this many attributes, or a text of this many parts, that a walk of a drawing whole meets again is counted as it was counted, and not walked again.
 const LONG_LIST: usize = 64;
-
 
 /// The address of the allocation behind a pointer to it: what a count by address looks a thing up by.
 trait Addr {
@@ -137,8 +121,6 @@ pub struct Added {
     pub doubtful: bool,
     /// How many of the bytes were of what is doubtful: the most that the bytes are more than what the model holds more.
     pub doubt_bytes: u64,
-}
-
 }
 
 impl Weigh {
@@ -946,6 +928,7 @@ impl<X: ?Sized> Addr for Arc<X> {
 pub fn allocations_walked() -> u64 {
     TOUCHED.with(Counter::get)
 }
+
 /// How many times the calling thread has counted documents **whole** ([`held_bytes_of`]): the tests hold the work an edit does to a count of this, which a time does not
 /// tell from the load of the machine. An edit that keeps the count it had ([`grown`], [`Released`]) walks what it changed and does not move this.
 #[must_use]
@@ -962,6 +945,8 @@ fn len(s: &str) -> u64 {
 fn formula_tree_bytes(formula: &diacraft_formula::Formula) -> u64 {
     let nodes = u64::try_from(formula.node_count()).unwrap_or(u64::MAX);
     nodes.saturating_mul(FORMULA_NODE_BYTES).saturating_add(u64::try_from(tree_text_bytes(formula)).unwrap_or(u64::MAX))
+}
+
 /// The bytes the `docs` hold **between them**, each allocation once, and **stopped at the first count past `most`** (the count is then more than `most` and not the whole). The same
 /// document given twice is counted once. This walks all of what is not shared with an earlier one: it is the count a ledger starts from and is made again from, and it is counted
 /// in [`whole_walks`].
@@ -992,10 +977,9 @@ pub(super) fn floor_of(doc: &Document) -> u64 {
 }
 
 /// What the edit that made `next` of `before` **added** to the model, at the least and as a figure that never counts a free ([`Added`]), stopped at the first count past
-/// `most`. A walk of what the edit copied and not of the drawing (see the [module](self)).
+/// `most`. A walk of what the edit copied and not of the drawing (see the `weigh` module).
 pub fn grown(before: &Document, next: &Document, most: u64) -> Added {
     let mut w = Weigh::new(Way::Grown, most);
     w.document(next, Some(before));
     Added { bytes: w.total, chars: w.chars, doubtful: w.doubtful, doubt_bytes: w.doubt_bytes }
-}
 }

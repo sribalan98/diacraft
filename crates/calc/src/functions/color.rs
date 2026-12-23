@@ -1,14 +1,12 @@
 //! Colour and theme: making a colour, taking one apart, moving it lighter or darker, and asking a theme for a value.
 //!
-//! **What is here.** The 28 functions of the batch. `THEMEVAL` answers where the sheet selects no theme,
-//! and under an explicit theme from the theme part's lists (`theme_eval.rs`: the variants, the fill, line and effect lists, the font
-//! list), as do `THEMECBV` and `THEMEPROP`. It is [`Value::Unsupported`], and the saved value stands, where the file has no theme part,
-//! where the part's list or entry could not be read and for the properties not worked out. A custom colour scheme (65535) takes its colours
-//! from the master that the `USE` call of its cell names.
+//! **What is here.** The 28 functions of the batch. `THEMEVAL` answers where the sheet selects no theme, and under an explicit
+//! theme from the theme part's lists (`theme/eval.rs`: the variants, the fill, line and effect lists, the font list), as do `THEMECBV` and `THEMEPROP`. It is
+//! [`Value::Unsupported`], and the saved value stands, where the file has no theme part, where the part's list or entry could not be read and for the properties
+//! not worked out. A custom colour scheme (65535) takes its colours from the master that the `USE` call of its cell names.
 //!
-//! **Arithmetic.** `TINT`, `SHADE`, `TONE`, `HSL` and the parts work in whole numbers on the 0 to 240 scale (
-//! rules found by fitting cached values, which each cite); `MSOTINT` and `MSOSHADE` work in single-precision real numbers and cut the
-//! channel.
+//! **Arithmetic.** `TINT`, `SHADE`, `TONE`, `HSL` and the parts work in whole numbers on the 0 to 240 scale (rules found by fitting
+//! cached values, which each cite); `MSOTINT` and `MSOSHADE` work in single-precision real numbers and cut the channel.
 
 use std::sync::Arc;
 
@@ -16,25 +14,21 @@ use diacraft_doc::{CellAddr, FormulaSlot, Owner, RowKey, ShapeRef, SheetRef};
 use diacraft_formula::Expr;
 use diacraft_units::{Quantity, Unit};
 
-use crate::convert::{signed_int, unsigned_int};
+use crate::eval::calls::convert::{bad_argument, signed_int, unsigned_int};
+use crate::eval::calls::registry::{FnDef, Slots, eager, lazy};
+use crate::eval::values::value::{CellError, Rgb, Value};
 use crate::eval::{Env, Evaluator, Site};
-use crate::registry::{FnDef, eager, lazy};
-use crate::rules::{BAD_ARGUMENT_ERROR, EMBELLISHMENT_WITH_NO_THEME, FIRST_THEME_PART, KEY_BYTES, LOOP_ERROR};
-use crate::theme_names::{P, canonical, host_property, mapped_root_cell, other_host_cell, table_name};
-use crate::theme_tables::{COLOUR_PROPERTIES, COLOUR_SCHEMES, EFFECT_PROPERTIES, EFFECT_SCHEMES};
-use crate::value::{CellError, Rgb, Value};
+use crate::rules::{EMBELLISHMENT_WITH_NO_THEME, FIRST_THEME_PART, KEY_BYTES, LOOP_ERROR};
+use crate::theme::names::{P, canonical, host_property, mapped_root_cell, other_host_cell, table_name};
+use crate::theme::tables::{COLOUR_PROPERTIES, COLOUR_SCHEMES, EFFECT_PROPERTIES, EFFECT_SCHEMES};
 
-type Slots<'a> = &'a [Option<Value>];
-
-fn bad() -> Value {
-    Value::Error(BAD_ARGUMENT_ERROR)
 /// The five scheme cells.
 const SCHEME_CELLS: [&str; 5] = ["ThemeIndex", "ColorSchemeIndex", "EffectSchemeIndex", "ConnectorSchemeIndex", "FontSchemeIndex"];
 
 /// The three cells a group hands a member beside the five, where it holds them.
 const GROUP_EXTRA_CELLS: [&str; 3] = ["VariationColorIndex", "VariationStyleIndex", "EmbellishmentIndex"];
 
-/// The property names of and their no-theme colours: MS-VSDX's numbering 0 to 8 for the scheme colours.
+/// The property names `THEMEVAL` takes and their no-theme colours: MS-VSDX's numbering 0 to 8 for the scheme colours.
 pub(crate) const THEMEVAL_COLOURS: [(&str, u32); 15] = [
     ("Dark", 0x000000),
     ("Light", 0xFFFFFF),
@@ -84,7 +78,6 @@ pub(crate) static DEFS: &[FnDef] = &[
     eager("USE", 1, 1, use_call),
 ];
 
-#[cfg(kani)]
 /// What a `THEMEVAL` call asks about.
 enum Ask {
     /// A name, in any case.
@@ -93,8 +86,6 @@ enum Ask {
     Number(f64),
     /// No argument: the property of the cell the call sits in.
     Host(Option<CellAddr>),
-}
-
 }
 
 impl Evaluator<'_, '_> {
@@ -118,7 +109,8 @@ impl Evaluator<'_, '_> {
             _ => Ok(None),
         }
     }
-
+    // Cut a palette index toward zero, saturating outside.
+    #[expect(clippy::cast_possible_truncation, reason = "a palette index is cut toward zero, saturating outside")]
     fn palette(&self, index: f64) -> Rgb {
         let black = Rgb { r: 0, g: 0, b: 0 };
         if !index.is_finite() {
@@ -130,8 +122,11 @@ impl Evaluator<'_, '_> {
 
     /// A colour argument that is an error when it cannot be read: for the functions that take two colours or a colour and a number.
     fn color_arg(&mut self, site: &Site<'_>, slots: Slots<'_>, i: usize) -> Result<Rgb, Value> {
-        let v = crate::convert::slot(slots, i)?;
-        self.read_color(v, site.env)?.ok_or_else(bad)
+        let v = crate::eval::calls::convert::slot(slots, i)?;
+        self.read_color(v, site.env)?.ok_or_else(bad_argument)
+    }
+}
+
 // ---- the theme ------------------------------------------------------------------------------------------------------------
 
 impl Evaluator<'_, '_> {
@@ -143,7 +138,7 @@ impl Evaluator<'_, '_> {
     /// cell is absent, or 65534 over a page that holds none) reads [`FIRST_THEME_PART`] and not 0, so that `THEMEVAL` finds the file's first theme part
     /// (the narrowing, a project rule). A cell held as a number, 0 included, reads as it is held.
     ///
-    /// **These readings are project rules, which no sample tests (B; check-list rows):** that an absent cell, or 65534 over a page that
+    /// **These readings are project rules, which no sample tests (check-list rows):** that an absent cell, or 65534 over a page that
     /// holds none, selects the first part; that an outright 0 is a sheet that says it reads no theme, and stays 0 in the second reading as in the first; and
     /// that a page that holds its own 65534 is not a page that holds none (the number is read as it is, and no part holds it).
     pub(crate) fn scheme_cell(&mut self, sheet: &SheetRef, name: &str) -> f64 {
@@ -284,16 +279,12 @@ impl Evaluator<'_, '_> {
         self.local_cell(group, &addr)?;
         self.read_cell(group, &addr).view.quantity().map(|q| q.stored)
     }
-
     /// What the group holds in one of the eight cells it hands a member, where it holds a number that is not 65534 (that reads the page).
     fn group_cell(&mut self, group: &SheetRef, name: &str) -> Option<f64> {
         if !SCHEME_CELLS.contains(&name) && !GROUP_EXTRA_CELLS.contains(&name) {
             return None;
         }
         self.group_number(group, name).filter(|x| *x != 65534.0)
-    }
-}
-
     }
 }
 
@@ -332,8 +323,9 @@ pub(crate) fn to_hls(c: Rgb) -> (i64, i64, i64) {
     }
     (h, l, s)
 }
-
 /// A colour from hue, lightness and saturation on the 0 to 240 scale. Lightness and saturation are held at 240.
+// Clamps each channel to 0 to 255.
+#[expect(clippy::cast_sign_loss, reason = "each channel is clamped to 0 to 255")]
 fn from_hls(h: i64, l: i64, s: i64) -> Rgb {
     let (l, s) = (l.clamp(0, 240), s.clamp(0, 240));
     if s == 0 {
@@ -387,6 +379,8 @@ fn byte(ev: &mut Evaluator<'_, '_>, site: &Site<'_>, slots: Slots<'_>, i: usize)
     Ok(i64::from(unsigned_int(q)? & 0xFF))
 }
 
+// Takes each argument's low byte.
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "each argument's low byte is taken")]
 fn rgb(ev: &mut Evaluator<'_, '_>, site: &Site<'_>, slots: Slots<'_>) -> Value {
     match (byte(ev, site, slots, 0), byte(ev, site, slots, 1), byte(ev, site, slots, 2)) {
         (Ok(r), Ok(g), Ok(b)) => color_result(Rgb { r: r as u8, g: g as u8, b: b as u8 }),
@@ -413,7 +407,7 @@ fn hsl(ev: &mut Evaluator<'_, '_>, site: &Site<'_>, slots: Slots<'_>) -> Value {
 
 /// `RED`, `GREEN` and `BLUE`: input that cannot be read gives 0.
 fn channel(ev: &mut Evaluator<'_, '_>, site: &Site<'_>, slots: Slots<'_>, f: fn(Rgb) -> u8) -> Value {
-    let Ok(v) = crate::convert::slot(slots, 0) else { return bad() };
+    let Ok(v) = crate::eval::calls::convert::slot(slots, 0) else { return bad_argument() };
     match ev.read_color(v, site.env) {
         Ok(c) => Value::num(c.map_or(0.0, |c| f64::from(f(c)))),
         Err(e) => e,
@@ -431,11 +425,12 @@ fn green(ev: &mut Evaluator<'_, '_>, site: &Site<'_>, slots: Slots<'_>) -> Value
 fn blue(ev: &mut Evaluator<'_, '_>, site: &Site<'_>, slots: Slots<'_>) -> Value {
     channel(ev, site, slots, |c| c.b)
 }
-
 /// `HUE`, `SAT` and `LUM`: the part of the colour, except that a colour that comes straight out of an `HSL`
 /// call keeps its three numbers (`which` picks hue 0, saturation 1, lightness 2); input that cannot be read gives 0.
+// The HLS scale is 0 to 240.
+#[expect(clippy::cast_precision_loss, reason = "the HLS scale is 0 to 240")]
 fn hls_part(ev: &mut Evaluator<'_, '_>, site: &Site<'_>, which: usize) -> Value {
-    let Some(arg) = site.arg(0) else { return bad() };
+    let Some(arg) = site.arg(0) else { return bad_argument() };
     if let Expr::Call(c) = arg
         && c.is("HSL")
         && c.qualifiers.is_empty()
@@ -448,7 +443,7 @@ fn hls_part(ev: &mut Evaluator<'_, '_>, site: &Site<'_>, which: usize) -> Value 
             return failure.clone();
         }
         if slots.len() != 3 {
-            return bad();
+            return bad_argument();
         }
         return match hsl_numbers(ev, site, &slots) {
             Ok((h, s, l)) => Value::num([h, s, l][which] as f64),
@@ -477,8 +472,9 @@ fn sat(ev: &mut Evaluator<'_, '_>, site: &Site<'_>) -> Value {
 fn lum(ev: &mut Evaluator<'_, '_>, site: &Site<'_>) -> Value {
     hls_part(ev, site, 2)
 }
-
 /// `HUEDIFF`, `SATDIFF` and `LUMDIFF`: the first colour's part less the second's.
+// The HLS scale is 0 to 240.
+#[expect(clippy::cast_precision_loss, reason = "the HLS scale is 0 to 240")]
 fn part_diff(ev: &mut Evaluator<'_, '_>, site: &Site<'_>, slots: Slots<'_>, pick: fn((i64, i64, i64)) -> i64) -> Value {
     match (ev.color_arg(site, slots, 0), ev.color_arg(site, slots, 1)) {
         (Ok(a), Ok(b)) => Value::num((pick(to_hls(a)) - pick(to_hls(b))) as f64),
@@ -536,9 +532,10 @@ fn tone(ev: &mut Evaluator<'_, '_>, site: &Site<'_>, slots: Slots<'_>) -> Value 
         Err(e) => e,
     }
 }
-
 /// `MSOTINT(color, delta)`: lightness up by `p` percent of the room to the top, or down by `|p|` percent of itself, in single-precision
 /// real numbers, each channel cut to a whole number. `delta` is held to -100 to 100.
+// Holds the delta to -100 to 100 and cuts each channel to 0..255.
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::cast_precision_loss, reason = "delta -100..100; channels 0..255")]
 fn mso_tint(c: Rgb, delta: i64) -> Rgb {
     let p = delta.clamp(-100, 100) as f32;
     let (r, g, b) = (f32::from(c.r) / 255.0, f32::from(c.g) / 255.0, f32::from(c.b) / 255.0);
@@ -608,9 +605,10 @@ fn msoshade(ev: &mut Evaluator<'_, '_>, site: &Site<'_>, slots: Slots<'_>) -> Va
         Err(e) => e,
     }
 }
-
 /// `BLEND(color1, color2, fraction)`: a mix channel by channel, `fraction` being the share of `color2`; each channel rounds to the nearest
 /// whole number (project rule). A fraction outside 0 to 1 is `#VALUE!`.
+// Round each channel to 0 to 255.
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "each channel is rounded to the nearest whole from 0 to 255")]
 fn blend(ev: &mut Evaluator<'_, '_>, site: &Site<'_>, slots: Slots<'_>) -> Value {
     let (a, b) = match (ev.color_arg(site, slots, 0), ev.color_arg(site, slots, 1)) {
         (Ok(a), Ok(b)) => (a, b),
@@ -652,7 +650,7 @@ fn theme_selected(cells: [f64; 5]) -> bool {
 }
 
 fn isthemed(ev: &mut Evaluator<'_, '_>, site: &Site<'_>, _: Slots<'_>) -> Value {
-    // The colour scheme cell by is above 0 (over MS-VSDX's four cells).
+    // The colour scheme cell, found as `THEMEVAL` finds it, is above 0 (MS-VSDX's four cells).
     Value::Bool(ev.scheme_cell(&site.target.sheet, "ColorSchemeIndex") > 0.0)
 }
 
@@ -665,7 +663,7 @@ fn cellisthemed(ev: &mut Evaluator<'_, '_>, site: &Site<'_>, slots: Slots<'_>) -
 
 /// `THEMEGUARD(value)`: its argument.
 fn themeguard(_: &mut Evaluator<'_, '_>, _: &Site<'_>, slots: Slots<'_>) -> Value {
-    crate::convert::slot(slots, 0).cloned().unwrap_or_else(|e| e)
+    crate::eval::calls::convert::slot(slots, 0).cloned().unwrap_or_else(|e| e)
 }
 
 /// `THEMERESTORE(value)`: 0, with its argument not worked out.
@@ -703,9 +701,10 @@ fn themeprop(ev: &mut Evaluator<'_, '_>, site: &Site<'_>, slots: Slots<'_>) -> V
     let answer = ev.select(&site.target.sheet, cells).and_then(|sel| if embellishment { ev.embellishment(&sel) } else { ev.multiformat(&sel) });
     named(answer.unwrap_or_else(|v| v), "THEMEPROP")
 }
-
 /// `THEMECBV(color, stop)`: the stop is checked (1 to 10); with no theme the colour comes back as it is;
 /// otherwise the modifiers of that stop of the fill entry are applied to it.
+// Holds the stop to 1 to 10.
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "the stop is held to 1 to 10")]
 fn themecbv(ev: &mut Evaluator<'_, '_>, site: &Site<'_>, slots: Slots<'_>) -> Value {
     let c = match ev.color_arg(site, slots, 0) {
         Ok(c) => c,
@@ -725,7 +724,7 @@ fn themecbv(ev: &mut Evaluator<'_, '_>, site: &Site<'_>, slots: Slots<'_>) -> Va
     let answer = ev.select(&site.target.sheet, cells).and_then(|sel| ev.stop_modifiers(&sel, c, stop as usize)).map(color_result);
     named(answer.unwrap_or_else(|v| v), "THEMECBV")
 }
-
+#[expect(clippy::cast_possible_truncation, reason = "the low bytes of a 24-bit colour")]
 pub(crate) fn rgb_of(n: u32) -> Value {
     Value::Color(Rgb { r: (n >> 16) as u8, g: (n >> 8) as u8, b: n as u8 })
 }
@@ -754,10 +753,9 @@ fn read_ask(ev: &mut Evaluator<'_, '_>, site: &Site<'_>) -> Result<Ask, Value> {
         _ => Err(Value::Error(CellError::Value)),
     }
 }
-
 /// `THEMEVAL([property][, default])`: with no theme selected `default`, or for a call naming a property the table's
 /// colour and the root style's cell for any other property, or for a call naming none the root style's cell of the host's name, colours
-/// included (R3 steps 2 and 3); under an explicit theme the answer is in the theme part (`theme_eval.rs`), and where the file
+/// included (R3 steps 2 and 3); under an explicit theme the answer is in the theme part (`theme/eval.rs`), and where the file
 /// has no part, or the part's entry could not be read, it is unsupported and the saved value stands.
 fn themeval(ev: &mut Evaluator<'_, '_>, site: &Site<'_>) -> Value {
     let sheet = site.target.sheet.clone();
@@ -785,15 +783,16 @@ fn themeval(ev: &mut Evaluator<'_, '_>, site: &Site<'_>) -> Value {
     let Some(property) = property else { return Value::Error(CellError::Value) };
     let answer = ev.select(&sheet, cells).and_then(|sel| match (&ask, property) {
         (Ask::Number(x), P::Other) => ev.quick_property(&sel, *x),
-        // A scheme of 0 for the lists is no list: the fallback of for formats.
+        // A scheme of 0 for the lists is no list: the fallback for formats.
         (_, p) if needs_lists(p) && cells[if sel.connector { 3 } else { 2 }] == 0.0 => ev.fallback(p, false),
         (_, p) => ev.property(&sel, p),
     });
     answer.unwrap_or_else(|v| v)
 }
-
 /// A number as a property: 0 to 8 are the scheme colours, and a Quick Style colour value (`P::Other`, answered by its number) is a colour of
 /// the variant. Any other number is not in the table.
+// Cuts a property toward zero, saturating.
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "a property number is cut toward zero, saturating")]
 fn number_property(x: f64) -> Option<P> {
     if !x.is_finite() {
         return None;
@@ -804,15 +803,15 @@ fn number_property(x: f64) -> Option<P> {
         _ => None,
     }
 }
-
 /// Whether a property is read from the lists of the effect or connector scheme, and not from the colour or font scheme alone.
 fn needs_lists(p: P) -> bool {
     !matches!(p, P::Slot(_) | P::VariantColour(_) | P::LatinFont | P::Other)
 }
-
 /// `THEMEVAL` where the sheet selects no theme (R3 steps 2 and 3): the name test first, since a `default` does not save an
 /// unknown name (our rule); then `default`; then, for a call that names a property, the table's colour for a colour and the root style's
 /// cell for any other property (the table), and for a call that names none the root style's cell of the host's name, colours included.
+// Reads a property from 0 to 8 or past the table.
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "the property is 0 to 8 or past the table")]
 fn themeval_without_theme(ev: &mut Evaluator<'_, '_>, site: &Site<'_>, ask: Ask) -> Value {
     let default = site.arg(1);
     match ask {
@@ -857,7 +856,6 @@ fn themeval_without_theme(ev: &mut Evaluator<'_, '_>, site: &Site<'_>, ask: Ask)
         }
     }
 }
-
 /// A named property with no theme and no `default` (column): the table's colour for a colour, the accents for the
 /// variant colours and black for the seventh, the number 4 for `ConnectorEnd2`, and the root style's cell the name maps to for every other name.
 fn named_without_theme(ev: &mut Evaluator<'_, '_>, name: &str, property: P) -> Value {
@@ -877,7 +875,6 @@ fn named_without_theme(ev: &mut Evaluator<'_, '_>, name: &str, property: P) -> V
         },
     }
 }
-
 /// `VariantColor1` to `VariantColor7` with no theme and no `default`: the table's six accents in order, `AccentColor` to `AccentColor6`, and for
 /// the seventh `#000000`, the table's `Dark` (737 cells in 33 files with no theme part, and the same in 274 cells of files with
 /// one).
@@ -887,7 +884,6 @@ fn variant_without_theme(k: u8) -> Value {
     let entry = if k < 6 { usize::from(k) + 2 } else { 0 };
     THEMEVAL_COLOURS.get(entry).map_or_else(|| Value::unsupported("THEMEVAL"), |(_, rgb)| rgb_of(*rgb))
 }
-
 /// A call that names no property, in a cell the table does not cover (`TextBkgnd`, a `Character` row's `ColorTrans`, a stop row past the ten): the
 /// root style's cell at the host's own address, and 0 where the root holds none, with a theme selected or none (6,990 cells with no
 /// theme and 1,902 under one agree, and no call with no argument gives `#VALUE!`).
@@ -895,7 +891,6 @@ fn themeval_uncovered_host(ev: &mut Evaluator<'_, '_>, addr: &CellAddr) -> Value
     let root = ev.read_cell(&SheetRef::Style(0), addr);
     if root.found { root.view.clone() } else { Value::num(0.0) }
 }
-
 /// What a call that names no property gives in a cell of the table, where the sheet selects no theme and the call has no `default`: the root
 /// style's cell of the cell's own property. The root holds a colour cell's value as an index of the palette or as a colour,
 /// and the call gives a colour, as `THEMEVAL` does in every other case; a root cell that is not a colour (a number of a pattern, a weight, a
@@ -914,7 +909,7 @@ fn themeval_uncovered_host(ev: &mut Evaluator<'_, '_>, addr: &CellAddr) -> Value
 fn themeval_host_root(ev: &mut Evaluator<'_, '_>, site: &Site<'_>, p: P) -> Value {
     let past_the_first_row = matches!(p, P::Stop { n, .. } if n > 0);
     if !past_the_first_row
-        && let Some(addr) = crate::theme_names::root_cell(p)
+        && let Some(addr) = crate::theme::names::root_cell(p)
         && !ev.read_cell(&SheetRef::Style(0), &addr).found
     {
         return Value::Error(CellError::Na);
@@ -929,7 +924,6 @@ fn themeval_host_root(ev: &mut Evaluator<'_, '_>, site: &Site<'_>, p: P) -> Valu
         Err(v) => v,
     }
 }
-
 /// A property that is no colour of the table, on a sheet with no theme: the root style's cell that the name maps to (
 /// `ConnectorWeight` is `LineWeight`, `ConnectorBeginSize` is `BeginArrowSize`, `ShadowXOffset` is `ShapeShdwOffsetX`, `LatinFont` is the `Font`
 /// of the first `Character` row, `FillStop2Position` is the `GradientStopPosition` of the second `FillGradient` row). A name the table lacks is
@@ -938,7 +932,6 @@ fn themeval_root_cell(ev: &mut Evaluator<'_, '_>, name: &str) -> Value {
     let Some(addr) = mapped_root_cell(name) else { return Value::Error(CellError::Value) };
     ev.read_cell(&SheetRef::Style(0), &addr).view.clone()
 }
-
 /// The two font names `THEME` knows and has no table of: `AsianFont` and `ComplexFont`, in any letter case, with the spelling of
 /// the master's row (`msvThemeAsianFont`, `msvThemeComplexFont`).
 fn theme_font(property: &str) -> Option<&'static str> {
@@ -950,11 +943,12 @@ fn theme_font(property: &str) -> Option<&'static str> {
         None
     }
 }
-
 /// `THEME(property)`: a colour of the table at the row `User.msvThemeColors` holds, or an effect of the at the row
 /// `User.msvThemeEffects` holds; 254 reads a custom scheme from the master `USE` names; a row that is not there is scheme 0.
 /// `AsianFont` and `ComplexFont` are known names whose table of faces this program does not hold: their answer is unsupported, so the saved
 /// value stands.
+// Reads a finite non-negative scheme; one past the table reads scheme 0.
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "a finite non-negative scheme; one past the table is 0")]
 fn theme(ev: &mut Evaluator<'_, '_>, site: &Site<'_>, slots: Slots<'_>) -> Value {
     // A colour as the argument is the reference's own use, in its Color by Value rows, which no page documents: the call is unsupported and the saved value stands.
     if matches!(slots.first(), Some(Some(Value::Color(_)))) {
@@ -987,14 +981,14 @@ fn theme(ev: &mut Evaluator<'_, '_>, site: &Site<'_>, slots: Slots<'_>) -> Value
     // A scheme number past the table reads scheme 0.
     if let Some(i) = colour {
         let table = COLOUR_SCHEMES.get(scheme).or_else(|| COLOUR_SCHEMES.first());
-        return table.and_then(|row| row.get(i)).map_or_else(bad, |c| rgb_of(*c));
+        return table.and_then(|row| row.get(i)).map_or_else(bad_argument, |c| rgb_of(*c));
     }
     let table = EFFECT_SCHEMES.get(scheme).or_else(|| EFFECT_SCHEMES.first());
-    let Some((face, numbers)) = table else { return bad() };
+    let Some((face, numbers)) = table else { return bad_argument() };
     if latin {
         return Value::text(face);
     }
-    let Some(i) = effect else { return bad() };
+    let Some(i) = effect else { return bad_argument() };
     let x = numbers.get(i).copied().unwrap_or(0.0);
     // Lengths are in inches and angles in radians, as a cell stores them.
     let unit = if property.ends_with("Weight") || property.ends_with("Offset") {
@@ -1006,7 +1000,6 @@ fn theme(ev: &mut Evaluator<'_, '_>, site: &Site<'_>, slots: Slots<'_>) -> Value
     };
     Value::Number(Quantity::new(x, unit))
 }
-
 /// A custom scheme: the master the `USE` in the row's cell names, its `User` row `msvTheme` plus the property. With no master
 /// that matches, scheme 0 (project rule); a font name whose row is not there is unsupported.
 fn custom_theme(ev: &mut Evaluator<'_, '_>, sheet: &SheetRef, addr: &CellAddr, property: &str) -> Value {
@@ -1038,15 +1031,15 @@ fn custom_theme(ev: &mut Evaluator<'_, '_>, sheet: &SheetRef, addr: &CellAddr, p
     // Scheme 0.
     let i = COLOUR_PROPERTIES.iter().position(|p| p.eq_ignore_ascii_case(property));
     match i {
-        Some(i) => COLOUR_SCHEMES.first().and_then(|row| row.get(i)).map_or_else(bad, |c| rgb_of(*c)),
+        Some(i) => COLOUR_SCHEMES.first().and_then(|row| row.get(i)).map_or_else(bad_argument, |c| rgb_of(*c)),
         // The two font names have no table here: with no master's row either, the saved value stands.
         None if theme_font(property).is_some() => Value::unsupported("THEME"),
-        None => bad(),
+        None => bad_argument(),
     }
 }
-
 /// `FONT(name)` and `FONTTOID(name)`: the font's identifier. The model's font table is the document's `FaceName` list, and the identifier
 /// is the place a face has in it, which is the host's; a name it does not know is `#VALUE!`.
+#[expect(clippy::cast_precision_loss, reason = "a font list stays far below 2^53 entries")]
 fn font(ev: &mut Evaluator<'_, '_>, _: &Site<'_>, slots: Slots<'_>) -> Value {
     let name = match ev.arg_text(slots, 0) {
         Ok(n) => n,
@@ -1057,8 +1050,9 @@ fn font(ev: &mut Evaluator<'_, '_>, _: &Site<'_>, slots: Slots<'_>) -> Value {
         None => Value::Error(CellError::Value),
     }
 }
-
-mod kani_proofs;
-
 #[cfg(kani)]
+#[path = "../../../../kani-tests/crates/calc/src/functions/color/kani_custom_set.rs"]
 mod kani_custom_set;
+#[cfg(kani)]
+#[path = "../../../../kani-tests/crates/calc/src/functions/color/kani_proofs.rs"]
+mod kani_proofs;

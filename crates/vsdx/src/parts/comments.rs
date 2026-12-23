@@ -1,40 +1,20 @@
 //! The comments part (`visio/comments.xml`): read into [`Document::comments`], and written from it by every writer.
 //!
-//! **Read.** The part is found by the document's relationship of the type `comments` (never by name). Its `Comments` root holds an `AuthorList` of `AuthorEntry` and a
-//! `CommentList` of `CommentEntry` (the text of a comment is the text of its element). **A part the model cannot hold exactly stays a part held as bytes**, as `windows.xml`
-//! does, and the read says why: a root that is not `Comments`, more than [`MAX_COMMENTS`] comments or [`MAX_COMMENT_AUTHORS`] authors, a comment of more than
-//! [`MAX_COMMENT_TEXT_BYTES`] bytes of text or all of them more than [`MAX_COMMENTS_TEXT_BYTES`], a number that is not a number, an `AuthorID`, `PageID`, `CommentID` or `Date`
-//! missing, an id used twice, a comment with an element inside it, and a part over the small-part size ([`crate::limits::Limits::max_small_part_bytes`]). The attributes the
-//! model has no field for (`ResolutionID`, `SMTP`, `SIP`, `AutoCommentType`, the root's others, and those of other namespaces such as `xml:lang` or `mc:`) are kept in the entry's
-//! `raw`, with the namespace declarations they need: the root's own on the root, and a list's on each entry that uses it. The attributes of the two lists are kept in the root's `raw`,
-//! each under the list's name, a slash and its own name (`AuthorList/x:mark`; no XML name holds a slash), the first list of a kind only: a second list of one kind with attributes of
-//! its own is a part the model cannot hold, and stays as bytes. **Only an element in the part's own namespace is read** (any prefix bound to it, or none, as every part of the crate reads); a list or
-//! an entry of another namespace is not one. **What is left out, and said:** an element of the part that is neither of the two lists, or a list's child that is neither entry, is not
-//! kept (`comments_unread_elements`, with the count), and a save that rewrites the part says so again; so does an attribute whose prefix nothing in the part declares, which cannot be
-//! written back ([`left_out_words`]).
-//!
-//! **Written** by [`root`]: `Comments` in the VSDX namespace, with the `ShowCommentTags` the model holds, then both lists, the comments in `CommentID` order. A value the model could
-//! not read (`Done="maybe"`, a `ShowCommentTags` that is no flag) is written as it was until the model has a value of its own for the attribute, which replaces it. VSDX's part has no thread,
-//! so a reply is written as a comment on the page and shape of its thread's first comment, with nothing that links the two, as the reference application writes one in a local
-//! file. Which comment answers which stays in DiaCraft's own record (`docs/diacraft-format.md`, the item `comments`), written when [`needs_record`] says so.
-//!
-//! **Threads on a read** ([`finish_threads`], once DiaCraft's record has been judged). With no record that fits the part, **each page-and-shape anchor is one thread**, the earliest
-//! `Date` first and the others replies to it, ties in `CommentID` order, as the reference application shows a file (the ruling on the open question Q7). Each thread's
-//! comments are then in the order of their dates, in the places the thread has.
-//!
-//! **Dates** are compared as instants ([`instant`]): a date with a `Z` or an offset says one, and a date with neither (the reference application's) is taken as UTC, as the
-//! digits of DiaCraft's own dates are. A date that says no instant comes after every one that does.
-//!
-//! **Never crash.** The tree is held in the pool and its items are charged before a comment is made; the count of authors and comments is checked against the caps before the list
-//! is built, and the text of each against the caps of the model ([`Comments::from_parts`] checks them all again).
+//! The part is found by the document's relationship of the type `comments` (never by name), and its `AuthorList` of `AuthorEntry` and `CommentList` of
+//! `CommentEntry` in the part's own namespace are read (any prefix bound to it, or none). A part the model cannot hold exactly stays a part held as bytes, and
+//! the read says why. [`root`] writes the part from the model. The part has no thread: a reply is written as a comment on the anchor of its thread's first
+//! comment, and which comment answers which stays in DiaCraft's own record (`docs/diacraft-format.md` 7.2, the item `comments`). A read with no record
+//! that fits makes each page-and-shape anchor one thread, in the order of the dates. The tree is held in the pool and its items are charged before a
+//! comment is made, and every count is checked against the caps before a list is built ([`Comments::from_parts`] checks them all again).
 
 use std::collections::HashMap;
 use std::sync::Arc;
 
 use diacraft_doc::{
-    Comment, CommentAuthor, Comments, Document, MAX_COMMENT_AUTHORS, MAX_COMMENT_TEXT_BYTES, MAX_COMMENTS, MAX_COMMENTS_TEXT_BYTES, RawAttrs,
+    Comment, CommentAuthor, Comments, Document, MAX_COMMENT_AUTHORS, MAX_COMMENT_TEXT_BYTES, MAX_COMMENTS, MAX_COMMENTS_TEXT_BYTES, RawAttrs, digits,
 };
 use diacraft_opc::xml::{El, Node};
+use diacraft_sheetxml::model::escape::setting;
 use diacraft_sheetxml::price::{arc_str, raw_attr_bytes};
 use diacraft_sort::SharedSort as _;
 use jiff::Timestamp;
@@ -42,17 +22,15 @@ use jiff::civil::DateTime;
 use jiff::tz::Offset;
 
 use crate::error::VsdxError;
-use crate::ns::{NS_2012, NS_REL, Scope, ScopeExt};
-use crate::reader::Reader;
+use crate::ns::{NS_2012, NS_REL, Scope, ScopeExt, VIS};
+use crate::read::reader::Reader;
 use crate::work;
 
-const VIS: &str = "http://schemas.microsoft.com/visio/2010/relationships/"; // brand-ok: a URI the format defines
-
-/// Most attributes the model keeps beside the fields of one entry or of the root (`ResolutionID`, `SMTP`, `AutoCommentType` and their like are a handful): a part with more is not read.
-const MAX_RAW_ATTRS: usize = 32;
-
-/// How many relationships of the type `comments` the reader tries before it gives up (a file can name any number, each at a part of its choosing).
-const MAX_CANDIDATES: usize = 4;
+/// Most attributes the model keeps beside the fields of one entry or of the root (`ResolutionID`, `SMTP`, `AutoCommentType` and their like are a handful), and of one
+/// record of the validation part: a part with more is not read.
+pub(crate) const MAX_RAW_ATTRS: usize = 32;
+/// Why an entry that holds [`MAX_RAW_ATTRS`] attributes takes no more.
+const TOO_MANY_ATTRS: &str = "an entry with more unknown attributes than the model keeps";
 
 /// What a comment costs the model beside its strings: the entry, its place in a chunk of the list and the `Arc` it is behind, at the codec's price for it.
 const COMMENT_BYTES: u64 = 352;
@@ -61,7 +39,6 @@ const AUTHOR_BYTES: u64 = 256;
 /// The longest text read as a date: a date and time with a fraction and an offset is about 35 bytes, and a longer text is not looked into.
 const MAX_DATE_BYTES: usize = 64;
 
-/// The instant a comment's `Date` says: with a `Z` or an offset that instant, with neither the digits taken as UTC (see the module). `None` for any other text.
 /// Why a comments part is not read into the model.
 enum Why {
     /// What is wrong, in the words of the warning.
@@ -102,25 +79,23 @@ impl Kind {
     }
 }
 
-    /// file says**, so the first [`MAX_CANDIDATES`] of them (their targets once each) are tried in order, and the first whose part is a `Comments` of the format's namespace the model can hold is
+impl<'p> Reader<'p> {
+    /// The comments part, found by the document's relationships of the type `comments`, into [`Document::comments`]. **A relationship of the type leads wherever a
+    /// file says**, so the first [`MAX_CANDIDATES`](super::candidates::MAX_CANDIDATES) of them (their targets once each) are tried in order, and the first whose part is a `Comments` of the format's namespace the model can hold is
     /// the comments part. A part the model cannot hold exactly stays a part held as bytes.
+    ///
+    /// **What the model cannot hold exactly**, and the read says so: a root that is not `Comments`, more than [`MAX_COMMENTS`] comments or [`MAX_COMMENT_AUTHORS`]
+    /// authors, a comment of more than [`MAX_COMMENT_TEXT_BYTES`] bytes of text or all of them more than [`MAX_COMMENTS_TEXT_BYTES`], a number that is not a number,
+    /// an `AuthorID`, `PageID`, `CommentID` or `Date` missing, an id used twice, a comment with an element inside it, a second list of one kind with attributes of
+    /// its own, and a part over the small-part size ([`crate::limits::Limits::max_small_part_bytes`]). The attributes the model has no field for (`ResolutionID`,
+    /// `SMTP`, `SIP`, `AutoCommentType`, the root's others, and those of other namespaces such as `xml:lang` or `mc:`) are kept in the entry's `raw`, with the
+    /// namespace declarations they need: the root's own on the root, and a list's on each entry that uses it. The attributes of the first list of each kind are
+    /// kept in the root's `raw` (`AuthorList/x:mark`). A list or an entry of another namespace is not one. An element of the part that is neither list, or a
+    /// list's child that is neither entry, is not kept (`comments_unread_elements`, with the count), and a save that rewrites the part says so again; so does an
+    /// attribute whose prefix nothing in the part declares, which cannot be written back ([`left_out_words`]).
     pub(crate) fn read_comments(&mut self, doc_rels: &diacraft_opc::Rels, doc: &mut Document) -> Result<(), VsdxError> {
         let ty = comments_type();
-        let mut tried: Vec<String> = Vec::new();
-        for target in doc_rels.items.iter().filter(|r| r.ty == ty).filter_map(|r| r.target.as_ref()) {
-            let key = diacraft_opc::name::fold(target);
-            if tried.contains(&key) {
-                continue;
-            }
-            if tried.len() >= MAX_CANDIDATES {
-                break;
-            }
-            tried.push(key);
-            if self.read_comments_part(target, doc)? {
-                break;
-            }
-        }
-        Ok(())
+        self.read_first_candidate(doc_rels, &ty, |reader, part| reader.read_comments_part(part, doc))
     }
 
     /// One candidate: whether it was taken into the model as the comments part.
@@ -186,6 +161,8 @@ impl Kind {
     }
 }
 
+/// The instant a comment's `Date` says: with a `Z` or an offset that instant, with neither the digits taken as UTC, as the digits of DiaCraft's own dates are
+/// (the reference application's dates have neither). `None` for any other text.
 fn instant(date: &str) -> Option<Timestamp> {
     let date = date.trim();
     if date.len() > MAX_DATE_BYTES {
@@ -225,7 +202,9 @@ fn anchor_links(comments: &Comments) -> Vec<(u32, u32)> {
     links
 }
 
-/// The threads of comments just read, once DiaCraft's record has been judged: with no record, each anchor is a thread; then each thread is in the order of its dates (see the module).
+/// The threads of comments just read, once DiaCraft's record has been judged: with no record that fits the part, each page-and-shape anchor is a thread, the earliest
+/// `Date` first and the others replies to it, ties in `CommentID` order, as the reference application shows a file; then each thread's comments are in the
+/// order of their dates, in the places the thread has.
 pub(crate) fn finish_threads(comments: &mut Comments) {
     if !comments.threads_recorded {
         let links = anchor_links(comments);
@@ -261,30 +240,15 @@ pub(crate) fn written(comments: &Comments) -> Vec<(&Comment, u32, Option<u32>)> 
 
 /// The relationship type of the comments part.
 #[must_use]
-pub fn comments_type() -> String {
+pub(crate) fn comments_type() -> String {
     format!("{VIS}comments")
 }
 
-/// A whole number written as digits and nothing else.
-pub(crate) fn number(text: &str) -> Option<u32> {
-    if text.is_empty() || !text.bytes().all(|b| b.is_ascii_digit()) {
-        return None;
-    }
-    text.parse::<u32>().ok()
-}
-
-fn flag(text: &str) -> Option<bool> {
-    match text {
-        "1" | "true" => Some(true),
-        "0" | "false" => Some(false),
-        _ => None,
-    }
-}
-
-/// Keeps one more attribute of an entry the model has no field for, within [`MAX_RAW_ATTRS`] (checked before the pair is made).
-fn keep(raw: &mut RawAttrs, name: &str, value: &str) -> Result<(), Why> {
+/// Keeps one more attribute of an entry or a record that the model has no field for, within [`MAX_RAW_ATTRS`] (checked before the pair is made). `full` says why one
+/// with more is not read.
+pub(crate) fn keep_attr<E>(raw: &mut RawAttrs, name: &str, value: &str, full: E) -> Result<(), E> {
     if raw.len() >= MAX_RAW_ATTRS {
-        return Err(Why::Cap("an entry with more unknown attributes than the model keeps"));
+        return Err(full);
     }
     raw.push(name, value);
     Ok(())
@@ -334,7 +298,7 @@ fn inherit(raw: &mut RawAttrs, declared: &[(&str, &str)], left: &mut u64) -> Res
         if raw.get(name).is_none() && declared_prefix(name).is_some_and(|p| needs_prefix(raw, p)) {
             let cost = (name.len() as u64).saturating_add(value.len() as u64);
             *left = left.checked_sub(cost).ok_or(Why::Cap("more declarations copied onto entries than the part holds"))?;
-            keep(raw, name, value)?;
+            keep_attr(raw, name, value, Why::Cap(TOO_MANY_ATTRS))?;
         }
     }
     Ok(())
@@ -387,7 +351,7 @@ fn keep_list_attrs(raw: &mut RawAttrs, kind: Kind, list: &El, first: bool) -> Re
             continue;
         }
         if first {
-            keep(raw, &kind.key(name), value)?;
+            keep_attr(raw, &kind.key(name), value, Why::Cap(TOO_MANY_ATTRS))?;
         } else if !declaration(name) {
             return Err(Why::Shape("a second list of one kind with attributes of its own"));
         }
@@ -404,17 +368,17 @@ fn root_settings(root: &El) -> Result<(Option<bool>, RawAttrs), Why> {
         // it only then, or where a text needs it.
         if declaration(name) {
             if kept_at_root(name, value) {
-                keep(&mut raw, name, value)?;
+                keep_attr(&mut raw, name, value, Why::Cap(TOO_MANY_ATTRS))?;
             }
             continue;
         }
         if name == "ShowCommentTags" {
-            match flag(value) {
+            match setting(value) {
                 Some(on) => show_tags = Some(on),
-                None => keep(&mut raw, name, value)?,
+                None => keep_attr(&mut raw, name, value, Why::Cap(TOO_MANY_ATTRS))?,
             }
         } else {
-            keep(&mut raw, name, value)?;
+            keep_attr(&mut raw, name, value, Why::Cap(TOO_MANY_ATTRS))?;
         }
     }
     Ok((show_tags, raw))
@@ -498,23 +462,23 @@ fn author(e: &El) -> Result<CommentAuthor, Why> {
     let mut raw = RawAttrs::new();
     for (k, v) in &e.attrs {
         match k.as_str() {
-            "ID" => id = Some(number(v).ok_or(Why::Shape("an author id that is not a number"))?),
+            "ID" => id = Some(digits::<u32>(v).ok_or(Why::Shape("an author id that is not a number"))?),
             // An attribute the file had and left empty is kept in `raw`: the part is written with one only where the file had one.
             "Name" => {
                 name = Arc::from(v.as_str());
                 if v.is_empty() {
-                    keep(&mut raw, k, v)?;
+                    keep_attr(&mut raw, k, v, Why::Cap(TOO_MANY_ATTRS))?;
                 }
             }
             "Initials" => {
                 initials = Arc::from(v.as_str());
                 if v.is_empty() {
-                    keep(&mut raw, k, v)?;
+                    keep_attr(&mut raw, k, v, Why::Cap(TOO_MANY_ATTRS))?;
                 }
             }
             // The default namespace and `xml` are the writer's; a prefix the entry declares is kept with the attributes that use it.
             "xmlns" | "xmlns:xml" => {}
-            _ => keep(&mut raw, k, v)?,
+            _ => keep_attr(&mut raw, k, v, Why::Cap(TOO_MANY_ATTRS))?,
         }
     }
     if e.elements().next().is_some() {
@@ -529,18 +493,18 @@ fn comment(e: &El) -> Result<Comment, Why> {
     let mut raw = RawAttrs::new();
     for (k, v) in &e.attrs {
         match k.as_str() {
-            "CommentID" => id = Some(number(v).ok_or(Why::Shape("a comment id that is not a number"))?),
-            "PageID" => page = Some(number(v).ok_or(Why::Shape("a page id that is not a number"))?),
-            "AuthorID" => author = Some(number(v).ok_or(Why::Shape("an author id that is not a number"))?),
-            "ShapeID" => shape = Some(number(v).ok_or(Why::Shape("a shape id that is not a number"))?),
+            "CommentID" => id = Some(digits::<u32>(v).ok_or(Why::Shape("a comment id that is not a number"))?),
+            "PageID" => page = Some(digits::<u32>(v).ok_or(Why::Shape("a page id that is not a number"))?),
+            "AuthorID" => author = Some(digits::<u32>(v).ok_or(Why::Shape("an author id that is not a number"))?),
+            "ShapeID" => shape = Some(digits::<u32>(v).ok_or(Why::Shape("a shape id that is not a number"))?),
             "Date" => date = Some(Arc::<str>::from(v.as_str())),
             "EditDate" => edit_date = Some(Arc::<str>::from(v.as_str())),
-            "Done" => match flag(v) {
+            "Done" => match setting(v) {
                 Some(on) => done = on,
-                None => keep(&mut raw, k, v)?,
+                None => keep_attr(&mut raw, k, v, Why::Cap(TOO_MANY_ATTRS))?,
             },
             "xmlns" | "xmlns:xml" => {}
-            _ => keep(&mut raw, k, v)?,
+            _ => keep_attr(&mut raw, k, v, Why::Cap(TOO_MANY_ATTRS))?,
         }
     }
     if e.elements().next().is_some() {
@@ -560,8 +524,6 @@ fn comment(e: &El) -> Result<Comment, Why> {
     })
 }
 
-impl<'p> Reader<'p> {
-    /// The comments part, found by the document's relationships of the type `comments`, into [`Document::comments`]: see the module documentation. **A relationship of the type leads wherever a
 /// Whether `text` has white space a reader may collapse: a line break, a tab, two blanks in a row, or a blank at either end (`xml:space="preserve"` keeps it).
 fn text_needs_space(text: &str) -> bool {
     text.starts_with(char::is_whitespace) || text.ends_with(char::is_whitespace) || text.contains(['\n', '\r', '\t']) || text.contains("  ")
@@ -591,7 +553,7 @@ fn push_kept(attrs: &mut Vec<(String, String)>, (name, value): (&str, &str), own
 fn root_attrs(c: &Comments, left: &mut usize) -> Vec<(String, String)> {
     // `xml:space` is written where the file had it (its own value, kept in `raw`); a part **made new** (comments that no package part was read into) gets it only where a text needs it:
     // a line break, a tab, a run of blanks or a blank at an end, which a reader that collapses white space would not give back. **A part read from a file that had none is written with
-    // none, whatever its texts say**: the file's own comments, line breaks included, were written that way (GATE.ea42: it was written on every part, and the file had none).
+    // none, whatever its texts say**: the file's own comments, line breaks included, were written that way (it was written on every part, and the file had none).
     let relationships = c.raw.get("xmlns:r").unwrap_or(NS_REL);
     let mut attrs = vec![("xmlns".to_owned(), NS_2012.to_owned()), ("xmlns:r".to_owned(), relationships.to_owned())];
     attrs.extend(c.raw.iter().filter(|(k, _)| declared_prefix(k).is_some_and(|p| p != "r")).map(|(k, v)| (k.to_owned(), v.to_owned())));
@@ -666,7 +628,11 @@ fn list_element(kind: Kind, c: &Comments, children: Vec<Node>, left: &mut usize)
     Node::El(El { name: kind.list().to_owned(), attrs, children })
 }
 
-/// The `Comments` element the model's comments are written as: both lists, always.
+/// The `Comments` element the model's comments are written as: `Comments` in the VSDX namespace, with the `ShowCommentTags` the model holds, then both lists,
+/// always, the comments in `CommentID` order. A value the model could not read (`Done="maybe"`, a `ShowCommentTags` that is no flag) is written as it was until
+/// the model has a value of its own for the attribute, which replaces it. A reply is written as a comment on the page and shape of its thread's first comment,
+/// with nothing that links the two, as the reference application writes one in a local file; `needs_record` says when DiaCraft's record of the
+/// threads is written beside the part.
 #[must_use]
 pub fn root(c: &Comments) -> El {
     root_counted(c).0

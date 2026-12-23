@@ -57,3 +57,29 @@ fn the_handles_are_capped_and_a_route_that_is_not_a_number_has_none() {
     assert!(legs(vec![], 1.0).handles(96.0).is_empty());
     assert!(legs(vec![(0.0, 0.0)], 1.0).handles(96.0).is_empty());
 }
+
+/// The Reroute rows of a menu ask in every frame which setting the connectors selected agree on: it is read in one walk of the page, whatever the number of connectors, and not in a
+/// search from the top of the page for each of them.
+#[test]
+fn the_reroute_setting_of_many_connectors_is_read_in_one_walk_of_the_page() {
+    const LINES: u32 = 300;
+    let mut session = diacraft_engine::Session::new();
+    session.execute("file.new", &json!({})).unwrap();
+    let page = session.document().unwrap().pages.get(0).unwrap().id;
+    let ids: Vec<u32> = (0..LINES)
+        .map(|n| {
+            let y = 1.0 + f64::from(n) * 0.02;
+            let line = session.execute("shape.draw", &json!({"page": page, "tool": "line", "points": [[1.0, y], [3.0, y]]})).unwrap();
+            u32::try_from(line["id"].as_u64().unwrap()).unwrap()
+        })
+        .collect();
+    let mut w = egui_kittest::Harness::builder().with_size([1280.0, 900.0]).build_eframe(|_| {
+        DiacraftApp::new(session, None).with_inline_pictures(crate::render_worker::bundled_drawer()).with_clock(crate::clock::Clock::manual())
+    });
+    w.run();
+    w.state_mut().select(&ids);
+    diacraft_doc::work::reset();
+    assert_eq!(w.state().selected_reroute(), Some("freely"), "a line drawn routes freely");
+    let visits = diacraft_doc::work::finds_visited();
+    assert!(visits <= 4 * u64::from(LINES), "{visits} shapes gone past for {LINES} connectors");
+}

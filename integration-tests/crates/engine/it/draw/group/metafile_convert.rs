@@ -10,10 +10,10 @@ use diacraft_testkit::package::{DIR, OD, PageSpec, Pkg, VsdxBuilder};
 use diacraft_testkit::picture::SVG_GROUPED;
 use serde_json::{Value, json};
 
-use crate::edit::doc;
+use crate::draw::pictures::pictures::real_png;
+use crate::draw::shapes::edit::doc;
 use crate::emf_build::*;
-use crate::native_common::Dir;
-use crate::pictures::real_png;
+use crate::support::native_common::Dir;
 use crate::{check_session, run, snapshot};
 
 // ---- the records ------------------------------------------------------------------------------------------------------------------------------------------------------------
@@ -33,7 +33,7 @@ pub(crate) fn blue_pen() -> Vec<Vec<u8>> {
 
 pub(crate) fn polygon(points: &[[i32; 2]]) -> Vec<u8> {
     let mut f = i32s(&[0, 0, 79, 39]);
-    f.extend(u32s(&[points.len() as u32]));
+    f.extend(u32s(&[u32::try_from(points.len()).unwrap()]));
     f.extend(points.iter().flat_map(|p| i32s(p)));
     r(3, &f)
 }
@@ -443,19 +443,23 @@ fn with_object(picture: &[u8], image: &str, kind: &str) -> Vec<u8> {
 
 /// A `.vsdx` whose page holds `count` objects (ids 8 and up) that name one part, which shows `picture`.
 fn with_objects(picture: &[u8], image: &str, kind: &str, count: u32) -> Vec<u8> {
+    with_objects_to(picture, image, kind, count, "../embeddings/oleObject1.bin", &format!("{DIR}/embeddings/oleObject1.bin"))
+}
+
+/// As [`with_objects`], with the relationship target and the part's name given.
+fn with_objects_to(picture: &[u8], image: &str, kind: &str, count: u32, target: &str, object_part: &str) -> Vec<u8> {
     let object = r#"<Shape ID="8" Type="Foreign"><Cell N="PinX" V="4"/><Cell N="PinY" V="5"/><Cell N="Width" V="2"/><Cell N="Height" V="1"/><Cell N="LocPinX" V="1"/><Cell N="LocPinY" V="0.5"/><Cell N="ImgOffsetX" V="0"/><Cell N="ImgOffsetY" V="0"/><Cell N="ImgWidth" V="2"/><Cell N="ImgHeight" V="1"/><ForeignData ForeignType="Object" ObjectType="2"><Rel r:id="rId2"/></ForeignData></Shape>"#;
     let objects: String = (0..count).map(|n| object.replacen(r#"ID="8""#, &format!(r#"ID="{}""#, 8 + n), 1)).collect();
     let page = PageSpec::new(1, "Page-1").sheet(r#"<Cell N="PageWidth" V="11"/><Cell N="PageHeight" V="8.5"/>"#).shapes(&objects).rel(
         "rId2",
         &format!("{OD}oleObject"),
-        "../embeddings/oleObject1.bin",
+        target,
     );
-    let object_part = format!("{DIR}/embeddings/oleObject1.bin");
     let parts = Pkg::new()
         .default_type(image.rsplit('.').next().unwrap(), kind)
-        .part(&object_part, "application/vnd.openxmlformats-officedocument.oleObject", crate::across::compound())
+        .part(object_part, "application/vnd.openxmlformats-officedocument.oleObject", crate::io::across::across::compound())
         .part_without_override(&format!("{DIR}/media/{image}"), picture)
-        .rel(&object_part, "rId1", &format!("{OD}image"), &format!("../media/{image}"));
+        .rel(object_part, "rId1", &format!("{OD}image"), &format!("../media/{image}"));
     VsdxBuilder::new().page(page).with(parts).build()
 }
 
@@ -491,6 +495,28 @@ fn v47_an_object_converts_by_the_picture_it_shows_and_goes_with_it() {
     assert!(held.iter().any(|n| n.ends_with(".bin")), "a save after the undo holds it again: {held:?}");
 }
 
+/// An escaped relationship target names the object's part as a plain target does: Convert to Group leaves the part, its content-type row and its relationship out of the drawing.
+#[test]
+fn an_object_whose_target_is_escaped_goes_as_a_plain_target_does() {
+    let dir = Dir::new();
+    let part = format!("{DIR}/embeddings/ole Object2.bin");
+    let page = format!("{DIR}/pages/page1.xml");
+    let mut s = opened(&dir, &with_objects_to(&v30_emf(), "image1.emf", "image/x-emf", 1, "../embeddings/ole%20Object2.bin", &part));
+    convert(&mut s, &[8]);
+    let d = doc(&s);
+    assert!(!d.parts.iter().any(|p| p.name.as_ref() == part.as_str()), "the object's part is gone");
+    let held = d.vsdx.as_ref().expect("the package rows");
+    assert!(!held.rels.iter().any(|r| r.source.as_ref() == page.as_str() && &*r.id == "rId2"), "the object's relationship is gone");
+    assert!(
+        !held
+            .content_types
+            .iter()
+            .any(|row| matches!(row, diacraft_doc::ContentTypeRow::Override { part: named, .. } if named.as_ref() == part.as_str())),
+        "the object's content-type row is gone"
+    );
+    assert_eq!(object_parts(&mut s, &dir, "converted.vsdx"), Vec::<String>::new());
+}
+
 /// The conversion is saved, another EMF is put on the page and saved, which takes the relationship id and the part name the object had, and both are undone.
 #[test]
 fn an_object_that_undo_gives_back_after_saves_is_whole_in_the_next_file() {
@@ -513,7 +539,7 @@ fn an_object_that_undo_gives_back_after_saves_is_whole_in_the_next_file() {
     assert_eq!(foreign.attr("ForeignType"), Some("Object"));
     assert_eq!(foreign.picture.as_ref().map(|m| &*m.bytes), Some(v30_emf().as_slice()), "the object shows its own picture");
     let part = doc(&again).parts.iter().find(|p| p.name.ends_with("oleObject1.bin")).unwrap();
-    assert_eq!(&*part.bytes, crate::across::compound().as_slice(), "the object's bytes are the file's");
+    assert_eq!(&*part.bytes, crate::io::across::across::compound().as_slice(), "the object's bytes are the file's");
     let answer = convert(&mut again, &[8]);
     assert_eq!(shape_of(doc(&again), group_id(&answer, 0)).children.len(), 2);
 }

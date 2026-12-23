@@ -15,9 +15,9 @@ use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 use serde_json::json;
 
-use crate::editing::key;
-use crate::splash::panel_picture;
+use crate::edit::text::editing::key;
 use crate::support::{Rest, Window, run_command, window};
+use crate::window::splash::splash::panel_picture;
 
 const COPY: [usize; 2] = [836, 470];
 const COVER: [usize; 2] = [1672, 941];
@@ -296,7 +296,7 @@ fn the_cover_is_asked_for_when_the_file_view_shows_it_and_waits_in_a_placeholder
 }
 
 /// Home's empty list of recent drawings has the empty-start illustration under its words, asked for when Home first shows the empty list, and not before; the
-/// Open section of keeps it.
+/// Open section of the File view keeps it.
 #[test]
 fn an_empty_recent_list_on_home_paints_the_empty_start_illustration() {
     let host = Arc::new(Fake::default());

@@ -1,11 +1,41 @@
+//! Which connectors are routed again after an edit, and which keep their route (`docs/commands/connectors.md` "When a
+//! connector is routed again").
+//!
+//! A connector is routed again when the command moved an end of it and one end is glued, or when DiaCraft made it and the command is
+//! about it; a drawn line is not. `DynamicsOff`, a `ConFixedCode` of 1, 2 or 3 ([`Reroute`]), a locked layer
+//! and a file's centre-to-centre style (`style.rs`) fix a route, which then follows its ends square
+//! ([`crate::draw::hand::follow_ends`]); a forced call (`settle_forced`) routes whatever holds. A crossing test and a follow are tries, counted with
+//! the routings against [`crate::draw::MAX_REROUTED`] and [`crate::draw::MAX_ROUTED_PER_EDIT`], each reading at most [`MAX_CROSSING_ROWS`] rows (a
+//! longer route is held not to cross). The glue of every connector tried is one pass over the `Connect` rows ([`EndIndex`]), and the points of a
+//! glued shape are read once for the call, within [`MAX_CROSSING_POINT_ROWS`].
+
+mod end_index;
+
+pub use end_index::MAX_CROSSING_ROWS;
+
+pub(crate) use end_index::MAX_CROSSING_POINT_ROWS;
+pub(in crate::draw) use end_index::SAME_ROUTE;
+pub(crate) use end_index::{EndIndex, Fate};
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 
-use diacraft_doc::{CellAddr, CellEdit, Document, ShapeRef, SheetRef, Value};
+use diacraft_doc::{CellAddr, CellEdit, Document, SectionKey, ShapeRef, SheetRef, Value};
 
+use crate::draw::Problem;
+use crate::draw::connector_split::is_connector;
+use crate::draw::pen::oned::keeps_its_path;
+use crate::draw::read::Reader;
+use crate::draw::route::P;
+use crate::draw::scan::{Located, find_named, scan};
+use crate::draw::style::{PathStyle, path_style};
 
 /// How far an end may differ between two documents and still be where it was.
 const SAME_PLACE: f64 = 1.0e-9;
+/// The room the numbers of a hop's rows have, as they are written.
+const HOP_ROOM: f64 = 1.0e-6;
+
+/// The most `Geometry` sections of a sheet and of what it inherits that are listed to say whether it draws one path ([`is_wire`]).
+const MAX_PATHS: usize = 64;
 
 /// The cells of the two ends of a connector.
 const END_CELLS: [&str; 4] = ["BeginX", "BeginY", "EndX", "EndY"];
@@ -35,8 +65,21 @@ pub(crate) struct ToRoute {
     pub was: Option<ShapeRef>,
 }
 
+/// The drawing and page [`connectors_to_route`] reads, the shapes changed and everything inside them, and the shapes `settle` looked up.
+pub(crate) struct RouteRequest<'a> {
+    pub(crate) doc: &'a Document,
+    pub(crate) before: &'a Document,
+    pub(crate) page: u32,
+    pub(crate) reach: &'a BTreeSet<u32>,
+    pub(crate) located: &'a mut Located,
+}
+
 impl Reroute {
     /// The four, in the order of their codes.
+    pub(crate) const ALL: [Reroute; 4] = [Reroute::Freely, Reroute::AsNeeded, Reroute::Never, Reroute::OnCrossover];
+
+    /// The `ConFixedCode` that says it.
+    pub(crate) const fn code(self) -> u8 {
         match self {
             Reroute::Freely => 0,
             Reroute::AsNeeded => 1,
@@ -56,12 +99,14 @@ impl Reroute {
     }
 
     /// The setting a word names (`freely`, `as_needed`, `never` or `on_crossover`, in any case, with `-` or a space for `_`).
+    pub(crate) fn from_word(word: &str) -> Option<Reroute> {
         let word = word.trim().to_ascii_lowercase().replace(['-', ' '], "_");
         Reroute::ALL.into_iter().find(|r| r.word() == word)
     }
 
     /// The setting a `ConFixedCode` says: 1, 2 and 3 are theirs, and every other number (0, the 4, 5 and 6 that files hold for whole-shape glue, anything else, a
     /// number that is not one) reads as 0.
+    pub(crate) fn from_code(code: f64) -> Reroute {
         if !code.is_finite() {
             Reroute::Freely
         } else if (code - 1.0).abs() < 0.5 {
@@ -88,6 +133,19 @@ pub fn connector_reroute(doc: &Document, page: u32, id: u32) -> Option<Reroute> 
     reader.is_one_d(&sheet).then(|| setting(&reader, &sheet))
 }
 
+/// The reroute setting the connectors among the shapes `ids` of page `page` agree on. `None` when they differ, when none of them is a connector and for a page that is not
+/// there. The shapes are found in one walk of the page, and reading stops at the first connector that differs.
+pub fn agreed_reroute(doc: &Document, page: u32, ids: &[u32]) -> Option<Reroute> {
+    let found = find_named(doc, page, &ids.iter().copied().collect()).ok()?;
+    let reader = Reader::new(doc);
+    let mut settings = ids.iter().filter_map(|id| {
+        let sheet = SheetRef::Shape(found.get(id)?.clone());
+        reader.is_one_d(&sheet).then(|| setting(&reader, &sheet))
+    });
+    let first = settings.next()?;
+    settings.all(|other| other.word() == first.word()).then_some(first)
+}
+
 /// The setting of a connector's own `ConFixedCode`.
 fn setting(reader: &Reader<'_>, sheet: &SheetRef) -> Reroute {
     Reroute::from_code(reader.number(sheet, "ConFixedCode"))
@@ -96,6 +154,8 @@ fn setting(reader: &Reader<'_>, sheet: &SheetRef) -> Reroute {
 /// Sets the reroute setting of connectors `ids` to `mode`, written locally (so that a master's value is overridden) as one edit, and routes nothing (the path stays until a
 /// change of the glued shapes asks for another). A connector that has the setting already (a 4, 5 or 6 reads as freely) is not written. → how many
 /// connectors changed. A shape that is not a connector is an error and nothing changes.
+pub(crate) fn set_reroute(doc: &mut Document, page: u32, ids: &[u32], mode: Reroute) -> Result<usize, Problem> {
+    let (_, found) = crate::draw::scan::named(doc, page, ids)?;
     let mut writes = Vec::new();
     {
         let reader = Reader::new(doc);
@@ -111,6 +171,7 @@ fn setting(reader: &Reader<'_>, sheet: &SheetRef) -> Reroute {
         }
     }
     let changed = writes.len();
+    crate::draw::write_cells(doc, writes)?;
     Ok(changed)
 }
 
@@ -119,11 +180,54 @@ pub(crate) fn con_fixed(reader: &Reader<'_>, sheet: &SheetRef) -> bool {
     setting(reader, sheet) != Reroute::Freely
 }
 
+pub(crate) fn note_connect_read() {
+    crate::tally::draw::route_connect_row_read();
 }
 
 /// Whether the connector of a file keeps the route it has (centre to centre).
 pub(crate) fn not_routable(reader: &Reader<'_>, page: u32, sheet: &SheetRef) -> bool {
     path_style(reader, page, sheet) == PathStyle::CentreToCentre
+}
+
+/// Whether the 1-D shape at `at` is one a move or a command on the page routes: a connector ([`is_connector`]), or a path of straight pieces that
+/// is no drawn line and no figure that keeps a reroute off it, as a file's glued line is. Any other line follows its glued ends by its own formulas, and
+/// keeps its rows.
+pub(crate) fn is_wire(reader: &Reader<'_>, page: u32, at: &ShapeRef) -> bool {
+    let sheet = SheetRef::Shape(at.clone());
+    is_connector(reader, &sheet) || (!keeps_its_path(reader, at) && !not_routable(reader, page, &sheet) && draws_straight_pieces(reader, &sheet))
+}
+
+/// Whether the sheet draws at most one path, and one of straight pieces (a sheet with no path draws the line from its begin to its end). The hop of a line jump is a straight piece: the router
+/// draws it on the legs of a line it routed, and the line is the same line with it.
+fn draws_straight_pieces(reader: &Reader<'_>, sheet: &SheetRef) -> bool {
+    let resolver = reader.resolver();
+    let straight = |key: &SectionKey| {
+        // The two points the pen passed last: a hop goes on along the leg it is on.
+        let (mut before, mut pen) = (None, None);
+        resolver.effective_rows(sheet, key).unwrap_or_default().iter().all(|row| {
+            let cells = reader.worked().row(sheet, key, row);
+            let to = cells.number("X").zip(cells.number("Y"));
+            let plain = match row.row_type.as_deref() {
+                Some("MoveTo" | "LineTo" | "RelMoveTo" | "RelLineTo" | "PolylineTo") => true,
+                Some("ArcTo") => matches!((before, pen, to, cells.number("A")), (Some(a), Some(b), Some(c), Some(bow)) if is_hop(a, b, c, bow)),
+                _ => false,
+            };
+            (before, pen) = (pen, to);
+            plain
+        })
+    };
+    match resolver.effective_sections_within(sheet, "Geometry", MAX_PATHS) {
+        None => true,
+        Some(Ok(sections)) => sections.len() <= 1 && sections.iter().all(straight),
+        Some(Err(_)) => false,
+    }
+}
+
+/// Whether the arc from `b` to `c` with the bow `bow` is the hop of a line jump on the leg that came from `a`: half a circle on a chord that goes on along the leg.
+fn is_hop(a: P, b: P, c: P, bow: f64) -> bool {
+    let (leg, chord) = ((b.0 - a.0, b.1 - a.1), (c.0 - b.0, c.1 - b.1));
+    (bow.abs() - chord.0.hypot(chord.1) / 2.0).abs() <= HOP_ROOM
+        && (leg.0 * chord.1 - leg.1 * chord.0).abs() <= HOP_ROOM * leg.0.hypot(leg.1).max(1.0)
 }
 
 /// Whether a command moved an end of connector `id`: its end cells differ between `old` (the document as the command found it, whose shapes are where
@@ -145,6 +249,7 @@ fn glued_connectors(doc: &Document, page: u32) -> BTreeSet<u32> {
 /// layer keeps the route it has, as [`connectors_to_route`] leaves it.
 pub(crate) fn to_follow(doc: &Document, page: u32, ids: &[u32], located: &Located) -> Result<Vec<ToRoute>, Problem> {
     let reader = Reader::new(doc);
+    let mut locks = crate::draw::layers::Locks::default();
     let mut out = Vec::new();
     for id in ids {
         let Some(at) = located.get(id) else { continue };
@@ -160,9 +265,12 @@ pub(crate) fn to_follow(doc: &Document, page: u32, ids: &[u32], located: &Locate
 
 /// The connectors to route again after a command, and those to route again if their route crosses a shape they are glued to, in the order of their `ID`s. `reach`
 /// is the shapes the command changed and everything inside them; `touched` and `extra` are the shapes it wrote and the connectors it is about (see
+/// [`crate::draw::settle()`]), and `located` the shapes `settle` looked up. `before` is the document as the command found it. A candidate not looked up yet is in one more
 /// walk of the page (`Located::find`), and the connectors of a file whose old ends are to be compared in one walk of the page before, only when there is one: not
 /// one search each, as a guide that carries a thousand shapes makes a thousand subjects. The crossing tests are not made here: they are tries, made within the
 /// routing's limit.
+pub(crate) fn connectors_to_route(request: RouteRequest<'_>, touched: &[u32], extra: &[u32], forced: &[u32]) -> Result<Vec<ToRoute>, Problem> {
+    let RouteRequest { doc, before, page, reach, located } = request;
     let Some(p) = doc.page(page) else { return Ok(Vec::new()) };
     let subjects: BTreeSet<u32> = touched.iter().chain(extra).chain(forced).copied().collect();
     let forced: BTreeSet<u32> = forced.iter().copied().collect();
@@ -183,10 +291,12 @@ pub(crate) fn to_follow(doc: &Document, page: u32, ids: &[u32], located: &Locate
     // setting that said so), and followed square when their ends moved.
     let mut fixed: Vec<(u32, bool)> = Vec::new();
     // The locked layers of the page, read once, and each connector judged by its own list.
+    let mut locks = crate::draw::layers::Locks::default();
     for id in &candidates {
         let Some(at) = path_of(id) else { continue };
         // **A connector on a locked layer keeps the route it has** (a shape on a locked layer is not moved or edited, and its route is rows of
         // its own): its glued ends follow the shapes they are glued to by their formulas, as a fixed route's do, and nothing asks it to be routed, not even a command about it
+        // (the registry refuses a command that names it, `cmd/shape/locked.rs`).
         if let Some(shape) = doc.shape(&at)
             && locks.of(reader.worked(), page, shape, || SheetRef::Shape(at.clone()))?.is_some()
         {
@@ -226,7 +336,7 @@ pub(crate) fn to_follow(doc: &Document, page: u32, ids: &[u32], located: &Locate
         }
         if ours {
             routed.push(*id);
-        } else if glued.contains(id) && !not_routable(&reader, page, &sheet) {
+        } else if glued.contains(id) && !not_routable(&reader, page, &sheet) && is_wire(&reader, page, &at) {
             compared.push((*id, sheet));
         }
     }
@@ -256,3 +366,5 @@ pub(crate) fn to_follow(doc: &Document, page: u32, ids: &[u32], located: &Locate
 }
 
 #[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/draw/route/reroute/tests.rs"]
+mod tests;

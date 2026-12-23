@@ -1,3 +1,13 @@
+use std::sync::Arc;
+
+use diacraft_engine::Session;
+use diacraft_engine::prefs::{Edit, FileHost, FileKind, FileName, LocaleSource, MemoryHost, PrefsError, PrefsHost, Profile};
+use diacraft_engine::proof::ProofingSetup;
+use serde_json::json;
+
+use super::*;
+use crate::app::DiacraftApp;
+
 struct ReadOnlyDictionaryFiles {
     inner: MemoryHost,
     refuse_config: bool,
@@ -72,6 +82,7 @@ fn a_word_added_by_a_command_is_saved_with_the_settings_and_read_by_the_next_win
     assert_eq!(words["words"], json!(["zork"]));
 }
 
+#[test]
 fn a_dictionary_change_that_cannot_be_written_is_told_in_the_notice() {
     let host = Arc::new(ReadOnlyDictionaryFiles { inner: MemoryHost::default(), refuse_config: false });
     let open = || Profile::<WindowPrefs>::open_host(host.clone(), LocaleSource::Fixed(None)).0;

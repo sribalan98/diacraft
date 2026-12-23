@@ -1,3 +1,36 @@
+//! The shapes of a page as they are placed, one after another.
+
+use super::super::Current;
+use super::super::Problem;
+use super::super::breaks::Breaks;
+use super::super::breaks::delta_off;
+use super::super::current;
+use super::super::moving::{carry_out, moves_of};
+use super::super::scope;
+use super::super::scope::Alignment;
+use super::super::scope::Closing;
+use super::super::scope::Piece;
+use super::super::spacing;
+use super::super::spacing::Spaced;
+use super::super::spacing::within_line;
+use super::super::turn::overlap;
+use super::super::turn::rect_at;
+use super::Below;
+use super::pair;
+use super::pair::Lie;
+use super::pair::Link;
+use super::spots::Spots;
+use super::stack;
+use super::stack::Along;
+use super::walk;
+use super::walk::Step;
+use crate::draw::move_lock::MoveLock;
+use crate::draw::read::Reader;
+use crate::draw::route::P;
+use diacraft_doc::Document;
+use diacraft_doc::SheetRef;
+use std::collections::HashSet;
+
 /// What [`autoalign`] did.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Aligned {
@@ -7,6 +40,8 @@ pub struct Aligned {
     pub moved: usize,
     /// The shapes on a locked layer that were left (the first of them).
     pub locked: Vec<u32>,
+    /// The containers on a locked layer that were passed over.
+    pub passed: Vec<u32>,
     /// How many shapes named are inside a group, and so are left to it.
     pub inside_groups: usize,
     /// Whether the document changed.
@@ -29,6 +64,7 @@ struct Placing<'a> {
     below: Below,
     spots: Spots,
     /// The link that reaches each shape.
+    pub(super) by: Vec<Option<usize>>,
     /// The new middle of each shape, where it stands until it is placed.
     put: Vec<P>,
     /// Whether a shape is lined up itself, or below one that is: the others stay where they are.
@@ -227,10 +263,11 @@ pub fn autoalign(doc: &mut Document, page: u32, ids: Option<&[u32]>) -> Result<A
     let layout = current(doc, page)?;
     let places = Placing::new(doc, page, &read, &layout, layout.avenue, false)?.places();
     let paths = moves_of(&read.scope, &places)?;
-    carry_out(doc, page, &before, &paths, &[], false)?;
+    let passed = carry_out(doc, page, &before, &paths, &[], false)?;
     Ok(Aligned {
         shapes: read.scope.nodes.len(),
         moved: paths.len(),
+        passed,
         locked: read.scope.locked,
         inside_groups: read.scope.inside_groups,
         changed: *doc != before,
@@ -246,16 +283,20 @@ pub fn autoalign_space(doc: &mut Document, page: u32, ids: Option<&[u32]>, gap: 
     let gap = spacing::gap_of(&layout, gap)?;
     let places = Placing::new(doc, page, &read, &layout, gap, true)?.places();
     let paths = moves_of(&read.scope, &places)?;
-    carry_out(doc, page, &before, &paths, &[], false)?;
+    let passed = carry_out(doc, page, &before, &paths, &[], false)?;
     Ok(Spaced {
         shapes: read.scope.nodes.len(),
         moved: paths.len(),
         gap,
         columns: 0,
         rows: 0,
+        passed,
         locked: read.scope.locked.clone(),
         inside_groups: read.scope.inside_groups,
         changed: *doc != before,
     })
 }
 
+#[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/engine/src/draw/relayout/align/placing/tests.rs"]
+mod tests;

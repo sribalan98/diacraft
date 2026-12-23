@@ -11,11 +11,9 @@ use diacraft_engine::draw::shape_corners;
 use diacraft_testkit::package::{MasterSpec, PageSpec, VsdxBuilder, shape, shape_with};
 use serde_json::{Value, json};
 
-use crate::edit::{doc, num};
-use crate::edit_foreign::Dir;
+use crate::draw::shapes::edit::{doc, num};
+use crate::draw::shapes::edit_foreign::Dir;
 use crate::{check_session, run};
-
-type P = (f64, f64);
 
 /// The line of a shape, which a file holds on the shape or on its style: black, a hundredth of an inch.
 const LINE: &str = r##"<Cell N="LinePattern" V="1"/><Cell N="LineColor" V="#000000"/><Cell N="LineWeight" V="0.01"/>"##;
@@ -33,6 +31,8 @@ enum Drawn {
     Triangle,
     Diamond,
 }
+
+type P = (f64, f64);
 
 /// The connector of the first page of a reopened drawing, and for each end the box of the shape it is glued to and its `ToPart`: `(connector, begin, end)`, each `(lo, hi, to_part)`.
 type Ends = Option<(P, P, u32)>;
@@ -316,7 +316,7 @@ fn the_connector_made_has_its_frame_between_its_ends_and_a_route_that_starts_and
     let c = id_of(&run(&mut s, "connector.add", json!({"page": 1, "from": {"id": 1}, "to": {"id": 2}})));
     let d = doc(&s);
     assert_frame_between_the_ends(d, c);
-    let route = crate::edit::route(d, c);
+    let route = crate::draw::shapes::edit::route(d, c);
     let (begin, end) = (end_at(d, c, true), end_at(d, c, false));
     assert!(
         distance(*route.first().unwrap(), begin) < 1.0e-6 && distance(*route.last().unwrap(), end) < 1.0e-6,
@@ -359,7 +359,7 @@ fn the_end_follows_its_shape_when_the_shape_moves_and_stays_on_its_box() {
     assert!(on_outline(after, box_of(d, 1)), "the begin {after:?} is on the moved box {:?}", box_of(d, 1));
     assert!(after.1 > before.1 + 2.0, "it went up with the shape: {before:?} to {after:?}");
     assert_frame_between_the_ends(d, c);
-    let route = crate::edit::route(d, c);
+    let route = crate::draw::shapes::edit::route(d, c);
     assert!(distance(*route.first().unwrap(), after) < 1.0e-6, "the route starts at the end: {route:?}");
     assert_eq!(glue_rows(d, c).iter().filter(|r| r.3 == 3).count(), 1, "and is still glued to the whole of the shape");
     // A resize and a turn carry it too.
@@ -391,7 +391,7 @@ fn a_connector_from_a_shape_to_itself_goes_round_its_corner_and_stays_when_the_s
         let middle = ((lo.0 + hi.0) / 2.0, (lo.1 + hi.1) / 2.0);
         let (begin, end) = (end_at(d, c, true), end_at(d, c, false));
         assert!(distance(begin, (hi.0, middle.1)) < 1.0e-6 && distance(end, (middle.0, hi.1)) < 1.0e-6, "{moved}: from {begin:?} to {end:?}");
-        let route = crate::edit::route(d, c);
+        let route = crate::draw::shapes::edit::route(d, c);
         assert!(route.iter().any(|p| p.0 > hi.0 + 0.1) && route.iter().any(|p| p.1 > hi.1 + 0.1), "{moved}: {route:?}");
         assert_eq!(check_session(&s), Ok(()));
         run(&mut s, "shape.move", json!({"page": 1, "ids": [1], "dx": 1.0, "dy": 0.5}));

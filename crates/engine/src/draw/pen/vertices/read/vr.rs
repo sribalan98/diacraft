@@ -1,3 +1,10 @@
+//! A row of a section, in the shape's own frame.
+
+use super::Binding;
+use crate::draw::pen::edit::end_of;
+use crate::draw::shapeops::CRow;
+use kurbo::Point;
+
 /// A row of a section, in the shape's own frame.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Vr {

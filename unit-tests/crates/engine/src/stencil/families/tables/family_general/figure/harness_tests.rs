@@ -1,6 +1,5 @@
 //! What the tests of the General batch share: a master as the shipped catalogue builds it for a page of either units, in a document of its own, and the readings of it that
 //! each family's tests hold to the numbers its spec records.
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::sync::Arc;
 
@@ -224,6 +223,8 @@ impl Built {
         }
         bad
     }
+}
+
 /// Whether `text` is a colour as a cell holds one: `#` and six hex digits (an error reads `#REF!` and the like).
 fn is_colour(text: &str) -> bool {
     text.strip_prefix('#').is_some_and(|hex| hex.len() == 6 && hex.bytes().all(|b| b.is_ascii_hexdigit()))
@@ -242,6 +243,4 @@ pub(in crate::stencil) fn build(facts: &'static Facts, us: bool) -> (Built, Comm
     doc.add_master(build_master_in(spec, 1, units)).unwrap();
     let report = commit(&mut doc, &Budget::default(), EvalOptions::default());
     (Built { doc, facts, width, height }, report)
-}
-
 }

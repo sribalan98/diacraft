@@ -1,53 +1,54 @@
-//! An organization chart style family applied to the cards of a page: `stencil/orgchart/families.rs` says what each family is, `docs/editing-commands.md` ("Org chart style
-//! families") lists the rules.
+//! An organization chart style family applied to the cards of a page (`docs/commands/diagrams.md` "Org chart style families"; `stencil/families/drawn/orgchart/families.rs` says what each family is).
 //!
-//! A family is **cells of the position's own**, over its master's: the shape keeps its `ID`, text, Shape Data, picture, connection points, glue and layout cells, and one undo takes a family away
-//! whole. A card is drawn by its own `Geometry` sections (the silhouette, the portrait slot, the tick), its fill (one ink, or a gradient of hard-edged bands), its line (one ink and weight for the
-//! outline, the slot and the tick), a shadow for the sheet behind a card, a text block and the characters' colour and size. Every length of the drawing is a formula of the card's own `Width` and
-//! `Height` by way of the user cell `User.DiaCraftOrgUnit`, so a resize keeps the proportions (the size of the words is a number of paper points). The chart's connectors
-//! become the ink bus.
-//!
-//! * A change styles **every position of the page** and every connector that links two of them, as one undo step: the connectors become the ink bus.
-//! * The cells of the shape's own that a family writes over are kept in the user rows `User.DiaCraftOrgKept_*`, and the **default** gives them back; a cell the shape inherited
-//!   inherits again.
-//! * The picture of a position is its own and stays: it is drawn in the family's slot, or held and not shown by a family with none.
-//! * A tall family ([`Family::tall`]) makes a card that is as wide as it is high or wider into a card four wide to five high: `Height` times 1.25, `Width` the old `Height`; the pin
-//!   stays. The next family gives the size back unless the person has resized the card. Drawing a card again for its picture never changes its size.
-//! * The change is refused whole, in words that name the shape, when a position or a connector it would write is on a locked layer, has `LockFormat`, or holds
-//!   a `GUARD` formula in a cell it writes (or, for a tall family, has `LockWidth`, `LockHeight` or `LockAspect`); it is for the chart of one page.
-//! * The name and the title are at most [`TEXT_MOST`] on paper (the recipe's 11 px at 96 to the inch). Where the card's text does not stand in its block with every word
-//!   whole at that size, as the renderer lays it out, the family takes the largest size down to [`TEXT_LEAST`] at which it does; where none does, the least, or the most on a card that
-//!   holds a size of a person's own. It is worked out when the family is chosen and written as a number. A size is a family's to set when the shape inherits it, when it is the number a
-//!   family wrote (kept in `User.DiaCraftOrgText`), or, on a card with no family, when it is the size a position drops with for that line. Any other size is a person's own: no family and
-//!   no default changes it, and no lock of its cell is asked. The default gives a family's sizes back.
+//! A family is **cells of the position's own**, over its master's: the shape keeps its `ID`, text, Shape Data, picture, connection points, glue and
+//! layout cells, and one undo takes a family away whole. A card is drawn by its own `Geometry` sections, fill, line, shadow, text block and
+//! characters, every length a formula of its own size through `User.DiaCraftOrgUnit`, so a resize keeps the proportions; the words' size is a number
+//! of paper points. A change styles every position of the page and every connector that links two of them, the ink bus,
+//! and keeps the cells it writes over in `User.DiaCraftOrgKept_*` rows for the default to give back.
+
+mod chain;
+mod drops;
+mod half;
+mod held;
+mod member_plans;
+mod reading;
+mod restyle;
+mod sizes;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::f64::consts::{FRAC_1_SQRT_2, FRAC_PI_2};
 use std::sync::{Arc, OnceLock};
 
 use diacraft_doc::{
-    Cell, CellAddr, CellEdit, CellName, Cells, Document, FormulaSlot, Lookup, Owner, Resolver, Row, RowKey, Section, SectionKey, Shape, ShapeRef,
-    SheetRef, Text, TextPart, Value,
+    Cell, CellAddr, CellEdit, CellName, Cells, Document, FormulaSlot, Lookup, Resolver, Row, RowKey, Section, SectionKey, Shape, ShapeRef, SheetRef,
+    Text, TextPart, Value,
 };
 use diacraft_fonts::FontDb;
 use diacraft_render::{TextMeasurer, with_text_measurer};
 use diacraft_sort::SharedSort as _;
 
 use super::super::settle::settle;
-use super::super::{End, Problem, add_connector_above, drop_shape, layers, shape_mut, units_per_inch, write_cells};
+use super::super::{End, Problem, add_connector_above, drop_shape, shape_mut, units_per_inch, write_cells};
 use super::org::{self, Position};
-use super::org_group::{self, Form, Member, Part, Parts, Role, TextHomes};
+use super::org_group::{self, Form, Member, Part, Parts, Role};
 use super::org_picture;
 use crate::draw::decor::Ink;
-use crate::stencil::orgchart::DROPPED_SIZE;
+use crate::draw::rows::sum_of;
 use crate::stencil::orgchart::families::{
     At, Backing, Bands, CardFill, Family, Line, NOMINAL, Silhouette, Slot, SlotKind, Stop, TALL, TEXT_LEAST, TEXT_MOST, TEXT_STEPS, Tick, Words,
     family,
 };
 use crate::stencil::{self, number_text};
+use chain::Chain;
+use drops::Drops;
+use half::Half;
+use held::Held;
+use member_plans::MemberPlans;
+use reading::Reading;
+use sizes::Sizes;
 
 /// The user row that names a shape's family.
-pub const STYLE_ROW: &str = "DiaCraftOrgStyle";
+const STYLE_ROW: &str = "DiaCraftOrgStyle";
 
 /// The user row that holds a card's unit, and the one that holds the radius of a capsule's ends.
 const UNIT_ROW: &str = "DiaCraftOrgUnit";
@@ -71,7 +72,7 @@ pub const DEFAULT: &str = "default";
 pub const MIXED: &str = "mixed";
 
 /// The most positions one change styles.
-pub const MAX_STYLED: usize = 5_000;
+const MAX_STYLED: usize = 5_000;
 
 /// The most characters and parts of a card's text that are measured: no card holds a longer text whole, and a position's name and title are a few parts. A master's text is shared by every
 /// position, so a card reads no more of it than this.
@@ -87,21 +88,21 @@ const ROWS_MOST: usize = 256;
 /// The cells a style writes on one shape of a position's tree, on average, its kept rows counted ((7)): a look's outlines' `NoShow`, `HideText` and
 /// `ShdwPattern`; a frame's six pose cells and its outlines; a word's six pose and eleven text-block cells and its runs' colour, alignment and size; each cell held of the
 /// shape's own kept once in a kept row, and the style's row. DiaCraft's own positions write about twenty for each shape (Belt's band, name and frame, about 45 a position).
-pub const MAX_PART_CELLS: usize = 64;
+const MAX_PART_CELLS: usize = 64;
 
 /// The most cells of members one change writes on one position ((7)): [`MAX_PART_CELLS`] for each of the [`org_group::MAX_PART_SHAPES`] shapes its
 /// tree is read to. A position past it (a member drawing thousands of outlines) is refused in words, before anything is written.
-pub const MAX_POSITION_CELLS: usize = org_group::MAX_PART_SHAPES * MAX_PART_CELLS;
+const MAX_POSITION_CELLS: usize = org_group::MAX_PART_SHAPES * MAX_PART_CELLS;
 
 /// The most cells of members one change writes in all ((7)): [`MAX_PART_CELLS`] for each of the [`MAX_STYLED`] positions a change styles at the most, the
 /// org chart's page holding no more (`MAX_PAGE_SHAPES`, 60,000 shapes at its top). A chart of positions each within its own budget passes it unless many of them
 /// are near their [`MAX_POSITION_CELLS`]; past it the change is refused in words before anything is written.
-pub const MAX_MEMBER_CELLS: usize = MAX_STYLED * MAX_PART_CELLS;
+const MAX_MEMBER_CELLS: usize = MAX_STYLED * MAX_PART_CELLS;
 
 /// The most `Geometry` sections, and rows of them, a card's outline holds for a style to read it, its own, its master's and its style's counted: the guard
 /// check reads them and hiding the master's outline walks them, once for each position. A card past either is refused in words, with nothing changed.
-pub const MAX_OUTLINE_SECTIONS: usize = ROWS_MOST;
-pub const MAX_OUTLINE_ROWS: usize = 4_096;
+const MAX_OUTLINE_SECTIONS: usize = ROWS_MOST;
+const MAX_OUTLINE_ROWS: usize = 4_096;
 
 /// The longest name of a family read from a shape, in characters.
 const MAX_STYLE_CHARS: usize = 64;
@@ -252,7 +253,7 @@ struct Plan {
 
 /// What a change of style did.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Change {
+pub(crate) struct Change {
     /// The positions and the connectors of the page's chart.
     pub positions: usize,
     pub connectors: usize,
@@ -356,55 +357,17 @@ fn constant(n: f64) -> Cell {
     Cell::constant(Value::from_text(&number_text(n)))
 }
 
-/// A colour cell: the call and its value, as the formatting commands write a colour.
-fn ink_cell(ink: Ink) -> Cell {
-    let (r, g, b) = ink.rgb();
-    Cell::with_formula(&format!("RGB({r},{g},{b})"), Some(Value::from_text(&format!("#{r:02x}{g:02x}{b:02x}"))))
-}
-
-/// A colour as a value alone, for a text run: an `.odg` saved into itself writes no formula of a run's cell.
+/// A colour as a value alone, for a text run: an `.odg` says a run's colour as a value, and a formula of it stands in DiaCraft's data alone.
 fn ink_value(ink: Ink) -> Cell {
     let (r, g, b) = ink.rgb();
     Cell::constant(Value::from_text(&format!("#{r:02x}{g:02x}{b:02x}")))
-}
-
-struct Sizes {
-    w: f64,
-    h: f64,
-    u: f64,
-    r: f64,
-    k: f64,
-}
-
-impl Sizes {
-    fn of(family: &Family, w: f64, h: f64, k: f64) -> Sizes {
-    fn at(self, at: At) -> f64 {
-/// A formula that adds `coefficient * reference` over `terms`, those whose coefficient is not 0; `None` when there are none.
-fn sum(terms: &[(f64, &str)]) -> Option<String> {
-    let mut formula = String::new();
-    for (k, reference) in terms {
-        let k_text = number_text(*k);
-        if k_text == "0" {
-            continue;
-        }
-        let (sign, size) = k_text.strip_prefix('-').map_or(("+", k_text.as_str()), |m| ("-", m));
-        if !formula.is_empty() || sign == "-" {
-            formula.push_str(sign);
-        }
-        formula.push_str(reference);
-        if size != "1" {
-            formula.push('*');
-            formula.push_str(size);
-        }
-    }
-    (!formula.is_empty()).then_some(formula)
 }
 
 /// The formula of a distance along a card.
 fn formula_of(at: At) -> Option<String> {
     let user = |row: &str| format!("User.{row}");
     let (unit, round) = (user(UNIT_ROW), user(ROUND_ROW));
-    sum(&[(at.width, "Width"), (at.height, "Height"), (at.units, &unit), (at.round, &round)])
+    sum_of(&[(at.width, "Width"), (at.height, "Height"), (at.units, &unit), (at.round, &round)])
 }
 
 /// A length cell: the formula of `at` and the value it gives for the card, in inches of the drawing.
@@ -420,7 +383,9 @@ fn paper(units: f64, sizes: Sizes) -> Cell {
     }
     let factor = format!("User.{UNIT_ROW}*ThePage!PageScale/ThePage!DrawingScale");
     let value = units * sizes.u / sizes.k;
-    sum(&[(units, &factor)]).map_or_else(|| constant(value), |f| Cell::with_formula(&f, Some(Value::from_text(&number_text(value))))).with_unit("PT")
+    sum_of(&[(units, &factor)])
+        .map_or_else(|| constant(value), |f| Cell::with_formula(&f, Some(Value::from_text(&number_text(value)))))
+        .with_unit("PT")
 }
 
 /// A user cell of ours, `Value` holding a formula with the value it gives.
@@ -615,7 +580,7 @@ fn gradient_section(bands: Bands, stops: &[Stop], sizes: Sizes) -> Result<Sectio
         section.append_row(row(
             n,
             None,
-            vec![("GradientStopColor", ink_cell(stop.ink)), ("GradientStopColorTrans", constant(0.0)), ("GradientStopPosition", position)],
+            vec![("GradientStopColor", stop.ink.cell()), ("GradientStopColorTrans", constant(0.0)), ("GradientStopPosition", position)],
         )?);
     }
     Ok(section)
@@ -623,9 +588,6 @@ fn gradient_section(bands: Bands, stops: &[Stop], sizes: Sizes) -> Result<Sectio
 
 // ------------------------------------------------------------------------------------------------------------------ what a family writes
 
-enum Half {
-    fn of(self, bottom: At, top: At) -> (At, At) {
-    fn of_homes(homes: &TextHomes, at: &ShapeRef) -> Half {
 /// The cells directly under a position that `family` writes, in [`DIRECT`]'s order.
 fn direct_cells(family: &Family, sizes: Sizes, half: Half) -> Vec<(&'static str, Cell)> {
     let banded = matches!(family.fill, CardFill::Banded(..));
@@ -655,22 +617,22 @@ fn direct_cells(family: &Family, sizes: Sizes, half: Half) -> Vec<(&'static str,
         |name: &str, extent: f64| Cell::with_formula(&format!("{name}*0.5"), Some(Value::from_text(&number_text(extent * 0.5)))).with_unit("IN");
     vec![
         ("FillPattern", constant(1.0)),
-        ("FillForegnd", ink_cell(first)),
+        ("FillForegnd", first.cell()),
         ("FillForegndTrans", constant(0.0)),
-        ("FillBkgnd", ink_cell(last)),
+        ("FillBkgnd", last.cell()),
         ("FillBkgndTrans", constant(0.0)),
         ("FillGradientEnabled", flag(banded)),
         ("FillGradientDir", constant(0.0)),
         ("FillGradientAngle", constant(angle)),
         ("RotateGradientWithShape", constant(1.0)),
         ("LinePattern", flag(family.line.is_some())),
-        ("LineColor", ink_cell(line.ink)),
+        ("LineColor", line.ink.cell()),
         ("LineColorTrans", constant(0.0)),
         ("LineWeight", paper(line.units, sizes)),
         ("LineGradientEnabled", constant(0.0)),
         ("Rounding", constant(0.0)),
         ("ShdwPattern", flag(family.backing.is_some())),
-        ("ShdwForegnd", ink_cell(backing.ink)),
+        ("ShdwForegnd", backing.ink.cell()),
         ("ShdwForegndTrans", constant(0.0)),
         ("ShapeShdwType", flag(family.backing.is_some())),
         ("ShapeShdwOffsetX", paper(backing.x, sizes)),
@@ -729,7 +691,7 @@ fn user_text(shape: &Shape, row: &str) -> Option<String> {
 }
 
 /// The family a shape holds, by its id: `None` for a shape with none.
-pub fn style_of(doc: &Document, at: &ShapeRef) -> Option<String> {
+pub(crate) fn style_of(doc: &Document, at: &ShapeRef) -> Option<String> {
     doc.shape(at).and_then(|shape| user_text(shape, STYLE_ROW)).filter(|id| !id.is_empty())
 }
 
@@ -793,23 +755,6 @@ fn kept_gradient_prefix() -> String {
     format!("{KEPT_PREFIX}FillGradient_")
 }
 
-/// What is read of a shape before it is written: its cells of its own, the cells it keeps from before a family, and whether it wears one.
-struct Reading<'a> {
-    id: u32,
-    /// What a refusal calls the shape: `shape 7`, or `shape 9 (a member of position 7)`.
-    name: String,
-    shape: &'a Shape,
-    sheet: SheetRef,
-    styled: bool,
-    kept: HashMap<String, Cell>,
-}
-
-impl<'a> Reading<'a> {
-    fn of(shape: &'a Shape, at: &ShapeRef) -> Reading<'a> {
-    fn of_member(shape: &'a Shape, at: &ShapeRef, position: u32) -> Reading<'a> {
-    fn number(&self, row: &str) -> Option<f64> {
-    fn size_before(&self, addr: &CellAddr, master: Option<&Shape>) -> Option<f64> {
-    fn own(&self, addr: &CellAddr) -> Option<&'a Cell> {
 fn number(res: &Resolver<'_>, sheet: &SheetRef, name: &str) -> Option<f64> {
     res.resolve(sheet, &CellAddr::direct(name)).and_then(|r| r.value.cell.and_then(|c| c.value.as_ref()).and_then(Value::number))
 }
@@ -933,12 +878,6 @@ fn dropped_lines(text: Option<&Text>, role: impl Fn(u32) -> Option<Role>) -> Has
     out
 }
 
-struct Drops {
-    rows: HashMap<u32, f64>,
-    name: Option<f64>,
-    title: Option<f64>,
-    fn of(res: &Resolver<'_>, doc: &Document, at: &ShapeRef) -> Drops {
-    fn size(&self, row: u32, line: Role) -> f64 {
 /// The size each `Character` row used by a position's text drops with: its line's ([`dropped_lines`]), by the master's sizes ([`Drops`]).
 fn dropped_sizes(text: Option<&Text>, role: impl Fn(u32) -> Option<Role>, drops: &Drops) -> HashMap<u32, f64> {
     dropped_lines(text, role).into_iter().map(|(row, line)| (row, drops.size(row, line))).collect()
@@ -1046,8 +985,8 @@ fn card_size(measurer: &TextMeasurer<'_, '_, '_>, card: &Fitted, scale: f64, bud
     size
 }
 
-/// Writes the size of the words of each card, on every row a family sets and in the row that remembers it, as a number: an `.odg` save writes no change of a run's cell that holds a
-/// formula. The cards are as the family has left them, which `doc` holds. → the shapes whose cells changed.
+/// Writes the size of the words of each card, on every row a family sets and in the row that remembers it, as a number: an `.odg` says a run's size as a value, and a formula of
+/// it stands in DiaCraft's data alone. The cards are as the family has left them, which `doc` holds. → the shapes whose cells changed.
 fn fit_words(doc: &mut Document, cards: &[Fitted], units_per_paper_inch: f64) -> Result<Vec<u32>, Problem> {
     if cards.is_empty() {
         return Ok(Vec::new());
@@ -1128,7 +1067,6 @@ fn unchanged(a: f64, b: f64) -> bool {
 }
 
 /// A tall family makes a card tall; a family that is not tall, and the default, give the size back unless the person has changed it. → the size the card has after.
-#[allow(clippy::too_many_arguments, reason = "one shape of one change, read by the caller")]
 fn plan_size(
     res: &Resolver<'_>,
     card: &Reading<'_>,
@@ -1263,21 +1201,12 @@ fn writable(res: &Resolver<'_>, card: &Reading<'_>, master: Option<&Shape>, owne
     Ok(())
 }
 
-struct Held {
-    aspect: f64,
-    hidden: bool,
-    on_frame: bool,
-}
-
-impl Held {
-    fn of(doc: &Document, at: &ShapeRef) -> Option<Held> {
 /// Whether the picture's own text block (`org_picture`, the single form) writes the cell, which the default builds again from the picture and does not keep.
 fn of_picture(held: Option<Held>, addr: &CellAddr) -> bool {
     held.is_some_and(|h| !h.on_frame) && addr.section.is_none() && matches!(addr.cell.as_str(), "TxtWidth" | "TxtPinX")
 }
 
 /// What a family writes on a position: its unit, look, geometry, gradient, text, connection points, picture and name.
-#[allow(clippy::too_many_arguments, reason = "the parts of one shape read by the caller")]
 fn plan_family(
     card: &Reading<'_>,
     family: &Family,
@@ -1372,7 +1301,6 @@ fn kept_gradient(card: &Reading<'_>) -> Result<Option<Section>, Problem> {
 }
 
 /// What the default writes on a position that wears a family: the kept cells, an inherited geometry and the picture's own box again.
-#[allow(clippy::too_many_arguments, reason = "the parts of one shape read by the caller")]
 fn plan_default(
     card: &Reading<'_>,
     master: Option<&Shape>,
@@ -1428,7 +1356,7 @@ fn plan_default(
 /// The change of one position's own sheet: nothing for one that wears no family and is to wear none. `change` is off when the position's family is only drawn again, for a picture
 /// put in or taken out: then no lock is asked of the shape and its size stays. `held` is its picture; `words` says whether its own text holds a word (Compact's group holds
 /// them on its members) and `half` which part of the words block it takes. → the plan, and the sizes the family draws the card at.
-#[allow(clippy::too_many_arguments, reason = "one shape of one change, read by the caller")]
+#[expect(clippy::too_many_arguments, reason = "one shape of one change, read by the caller")]
 fn plan_card(
     doc: &Document,
     res: &Resolver<'_>,
@@ -1519,7 +1447,7 @@ fn plan_card(
 fn group_formula_of(at: At, group: u32) -> Option<String> {
     let (width, height) = (format!("Sheet.{group}!Width"), format!("Sheet.{group}!Height"));
     let (unit, round) = (format!("Sheet.{group}!User.{UNIT_ROW}"), format!("Sheet.{group}!User.{ROUND_ROW}"));
-    sum(&[(at.width, &width), (at.height, &height), (at.units, &unit), (at.round, &round)])
+    sum_of(&[(at.width, &width), (at.height, &height), (at.units, &unit), (at.round, &round)])
 }
 
 /// A length of the group's card for a member's cell: the formula and the value it gives for the card.
@@ -1560,11 +1488,6 @@ fn pose(x: At, y: At, w: At, h: At, sizes: Sizes, group: u32) -> Vec<(CellAddr, 
     ]
 }
 
-struct Chain {
-    ids: Vec<u32>,
-    dx: f64,
-    dy: f64,
-    fn formula(&self, pin: &str, loc: &str) -> String {
 /// [`pose`] for a member nested in `chain`'s shapes: its pin, in its parent's frame, is the place on the group's card less the ancestors' places.
 fn pose_in(x: At, y: At, w: At, h: At, sizes: Sizes, group: u32, chain: &Chain) -> Vec<(CellAddr, Cell)> {
     let mut out = pose(x, y, w, h, sizes, group);
@@ -1722,11 +1645,6 @@ fn member_owned(part: Part, outlines: &[CellAddr], rows: &Rows) -> Vec<CellAddr>
     }
 }
 
-struct MemberPlans {
-    plans: Vec<(ShapeRef, u32, Plan)>,
-    fitted: Option<Fitted>,
-    /// sizes written on the members' words once the card is fitted (each run's and the row that remembers it, [`fit_words`]).
-    fn cells_written(&self) -> usize {
 /// What a family writes on the members of the group position `position` (`ID` and place), or what the default gives back ((2) to (5)): each `look` shape of
 /// the tree hidden, at every depth, the `frame` posed in the family's slot, the `name` and `title` members posed in its words block through their ancestors and fitted as one
 /// card with the group's own words; every cell a member held of its own kept in its own `User.DiaCraftOrgKept_*` rows. `family` is the family and the sizes it draws the group's
@@ -1830,7 +1748,7 @@ fn plan_connector(res: &Resolver<'_>, at: &ShapeRef, shape: &Shape, family: Opti
             // A line's weight is paper units, so the bus is as heavy on a scaled page as on a plain one.
             let weight = constant(BUS_WEIGHT).with_unit("PT");
             let cells = [
-                ("LineColor", ink_cell(Ink::Black)),
+                ("LineColor", Ink::Black.cell()),
                 ("LineColorTrans", constant(0.0)),
                 ("LineWeight", weight),
                 ("LinePattern", constant(1.0)),
@@ -1916,7 +1834,7 @@ fn apply_plan(doc: &mut Document, page: u32, at: &ShapeRef, plan: Plan, writes: 
 /// Puts `family` on every position of page `page` and on every connector that links two of them, or with none takes the families away. `into_odg` says
 /// the drawing's own file is an `.odg`, whose saves must find an outline on a shape that has had one. Refused, with the document as it was, for a page with no position, more than
 /// [`MAX_STYLED`] positions, a shape on a locked layer, a lock or a `GUARD`.
-pub fn change(doc: &mut Document, page: u32, family: Option<&Family>, into_odg: bool) -> Result<Change, Problem> {
+pub(crate) fn change(doc: &mut Document, page: u32, family: Option<&Family>, into_odg: bool) -> Result<Change, Problem> {
     let positions = org::positions(doc, page)?;
     if positions.is_empty() {
         return Err(Problem::bad("the page has no org chart: drop a position from the Organization Chart Shapes onto it"));
@@ -1929,8 +1847,6 @@ pub fn change(doc: &mut Document, page: u32, family: Option<&Family>, into_odg: 
     }
     let chart = org::chart(doc, page)?;
     let on_page = doc.page(page).ok_or_else(|| Problem::bad(format!("there is no page {page}")))?;
-    let places: HashMap<u32, u32> = on_page.shapes.iter().enumerate().map(|(i, s)| (s.id, u32::try_from(i).unwrap_or(u32::MAX))).collect();
-    let at_of = |id: u32| places.get(&id).map(|i| ShapeRef { owner: Owner::Page(page), path: vec![*i] });
     let of_position: HashSet<u32> = positions.iter().map(|p| p.id).collect();
     let mut listed = HashSet::new();
     let mut connectors: Vec<u32> = chart.links.iter().map(|l| l.connector).filter(|id| !of_position.contains(id) && listed.insert(*id)).collect();
@@ -1939,17 +1855,8 @@ pub fn change(doc: &mut Document, page: u32, family: Option<&Family>, into_odg: 
         let marked = on_page.shapes.iter().filter(|s| !of_position.contains(&s.id) && user_text(s, STYLE_ROW).is_some_and(|id| !id.is_empty()));
         connectors.extend(marked.map(|s| s.id).filter(|id| listed.insert(*id)));
     }
-    // The members of the group positions: a member on a locked layer refuses the change as its position does.
-    let mut groups: Vec<(u32, Parts)> = Vec::new();
-    for position in &positions {
-    if let Some((id, layer)) = layers::first_locked(doc, page, &named)? {
-        let words = layers::locked_words(id, &layer);
-        return Err(Problem::bad(match of_member.get(&id) {
-        }));
-    }
-    for position in &positions {
-    for id in connectors {
-    // The words are fitted to the cards as the family has left them.
+    let planned = restyle::plan(doc, page, &positions, &connectors, family, into_odg, &chart)?;
+    restyle::finish(doc, page, planned)
 }
 
 /// Draws the family of position `at` again from what the position holds now (a picture put in it, taken out of it, changed). Nothing for a position with no family. The caller settles the page.
@@ -2016,6 +1923,5 @@ pub fn sample(id: &str) -> Result<Document, Problem> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-}
+#[path = "../../../../../unit-tests/crates/engine/src/draw/relayout/org_style/tests.rs"]
+mod tests;

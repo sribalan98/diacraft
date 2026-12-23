@@ -1,12 +1,11 @@
 //! The electrical engineering family through the commands a person and a program use: a sample of each look class in each stencil dropped with its size, its points
 //! and the ways they face, its `Label` row and its label under the symbol, and its menu; a drop turned as its spec reads it; a figure that follows its Shape Data.
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use diacraft_doc::{CellAddr, Document, Owner, Resolver, RowKey, SheetRef};
 use serde_json::{Value, json};
 
 use crate::Session;
-use crate::stencil::family_engineering_electrical::all;
+use crate::stencil::family_engineering_electrical::fixtures::all;
 use crate::stencil::family_engineering_electrical::look::{Class, Ee, Words};
 use crate::stencil::family_general::figure::leaving;
 
@@ -139,8 +138,10 @@ fn a_master_the_spec_turns_on_drop_drops_turned_with_its_text_level() {
 
 /// A look at the family's figures (not a check): each stencil's masters dropped on a page in a grid, the page exported to a PNG in the folder `B13_PICTURES` names.
 #[test]
+#[ignore = "writes pictures of the family's figures to B13_PICTURES, for a person to look at"]
+#[expect(clippy::cast_precision_loss, reason = "a stencil's figure count is small, exact in f64")]
 fn pictures() {
-    let Ok(dir) = std::env::var("B13_PICTURES") else { return };
+    let dir = std::env::var("B13_PICTURES").expect("B13_PICTURES names the folder to write to");
     let only = std::env::var("B13_ONLY").ok();
     let stencils: Vec<&str> = {
         let mut v: Vec<&str> = all().map(|e| e.facts.id.split('.').next().unwrap()).collect();
@@ -164,7 +165,12 @@ fn pictures() {
             if !m.one_d() {
                 let (w, h) = (m.facts.metric_mm.0 / 25.4, m.facts.metric_mm.1 / 25.4);
                 let k = 0.6 / w.max(h).max(0.05);
-                let _ = s.execute("shape.resize", &json!({ "id": id, "page": p, "width": w * k, "height": h * k }));
+                let (width, height) = (w * k, h * k);
+                let sized = json!({ "id": id, "page": p, "x": x - width / 2.0, "y": y - height / 2.0, "width": width, "height": height });
+                // A figure a lock keeps at its size stands as dropped, and is said so for the person who looks.
+                if let Err(why) = s.execute("shape.resize", &sized) {
+                    eprintln!("{}: {why}", m.facts.id);
+                }
             }
         }
         let path = format!("{dir}/{stencil}.png");

@@ -5,8 +5,8 @@ use diacraft_engine::Session;
 use serde_json::{Value as Json, json};
 
 use super::doc;
-use crate::edit::drop_shape;
-use crate::native_common::Dir;
+use crate::draw::shapes::edit::drop_shape;
+use crate::support::native_common::Dir;
 use crate::{blank_session, check_session, run, snapshot};
 
 /// The refusal of a command in words, and the drawing, its history and its journal as they were.
@@ -578,4 +578,27 @@ fn the_commands_need_a_drawing() {
         let error = s.execute(id, &params).expect_err(id);
         assert!(error.to_string().contains("no document open"), "{id}: {error}");
     }
+}
+
+/// The shapes the searches visit while the graphic of `count` shapes is drawn again.
+fn visited(count: u32) -> u64 {
+    let mut s = blank_session();
+    let mut ids = Vec::new();
+    for n in 0..count {
+        let id = drop_shape(&mut s, "rectangle", 1.0 + f64::from(n % 10), 1.0 + f64::from(n / 10));
+        run(&mut s, "shapedata.define", json!({"id": id, "fields": [{"label": "Cost", "type": "number", "value": "20"}]}));
+        ids.push(id);
+    }
+    run(&mut s, "data_graphic.define", json!({"name": "G", "items": [{"type": "text", "field": "{Cost}"}]}));
+    run(&mut s, "data_graphic.apply", json!({"graphic": "G", "ids": ids}));
+    diacraft_doc::work::reset();
+    run(&mut s, "data_graphic.edit", json!({"name": "G", "default_position": {"vertical": "top"}}));
+    diacraft_doc::work::finds_visited()
+}
+
+/// Twice the shapes are twice the work; three times leaves room for what does not depend on them. A search of the page for each item would be four times.
+#[test]
+fn a_change_of_a_data_graphic_searches_the_page_in_step_with_the_shapes_that_have_it() {
+    let (some, twice) = (visited(20), visited(40));
+    assert!(twice <= some.saturating_mul(3), "20 shapes visit {some} shapes and 40 shapes {twice}");
 }

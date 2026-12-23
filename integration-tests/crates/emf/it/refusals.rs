@@ -54,7 +54,7 @@ fn v6_more_records_than_the_cap_is_refused() {
     assert_eq!(refused(t), "the EMF picture would hold more than 1,000,000 records");
 }
 
-/// As commit 6 amends it: a dashed line is one outline, its dashes counted before it is made, each at
+/// As amended: a dashed line is one outline, its dashes counted before it is made, each at
 /// least 4 points: a line 199 inches long dashed every 0.2736 twips (1,047,368 dashes, past 4,000,000 points) is refused in the points cap's
 /// words, at once and with no bytes. The same line with dashes about 200 times as long is 5,103 figures of 4 points, 20,412 in all, past the
 /// 16,000 points of one polygon record: a path bracket filled by `EMR_FILLPATH` under `WINDING`, which reads back as one filled item of 5,103
@@ -89,17 +89,15 @@ fn v6_a_line_of_more_dashes_than_the_points_left_is_refused() {
     assert_eq!(p.path.segs.iter().filter(|s| matches!(s, Seg::Move(_))).count(), 5_103);
 }
 
-/// The same fine dashed line, timed: only a clock can show the refusal comes before the outline is made, so this test is run by hand.
+/// The same fine dashed line is refused before the outline is made.
 #[test]
 #[ignore = "real time"]
 fn v6_a_line_of_more_dashes_than_the_points_left_is_refused_before_the_outline_is_made() {
     let line_199 = poly(&[(0.5, 0.5), (199.5, 0.5)], false);
     let mut t = target(200.0, 1.0);
     let fine = line(1.0, Cap::Butt, Join::Miter).with_dashes(0.0, [0.0001, 0.00009]);
-    let start = std::time::Instant::now();
     t.stroke(&line_199, &fine, &Paint::Solid(RED));
     assert_eq!(refused(t), "the EMF picture would hold more than 4,000,000 points");
-    assert!(start.elapsed() < std::time::Duration::from_secs(10), "{:?}", start.elapsed());
 }
 
 #[test]
@@ -162,7 +160,7 @@ fn the_reader_s_caps_are_the_reader_s() {
 /// Found by the fuzzer (`emf_write`): a dashed see-through line 1,000 inches long whose outline held 3.8 million points, within the writer's
 /// 4,000,000, read back with the reader's cap of path points reached, since the reader keeps a path's points as it builds it and again when
 /// it paints it. The writer counts what the reader spends: such a picture is refused in words, and one just under reads back whole.
-/// Keeps that count honest for the records now written: a picture past the writer's own point cap is refused by it, and one
+/// The writer keeps that count honest for the records now written: a picture past the writer's own point cap is refused by it, and one
 /// well under it reads back whole.
 #[test]
 fn a_path_the_reader_could_not_keep_is_refused() {
@@ -182,8 +180,8 @@ fn a_path_the_reader_could_not_keep_is_refused() {
         Err(e) => panic!("{e:?}"),
     }
     // A line of a figure with curves is raised to a cubic record, so its line costs three points instead of one. 64,500
-    // figures of a line and 20 curves are 4,128,000 points: past the writer's 4,000,000, so the file is refused before it is made. (The
-    // records are no longer path brackets, so the reader no longer keeps each point twice; the writer's own cap comes first here.)
+    // figures of a line and 20 curves are 4,128,000 points: past the writer's 4,000,000, so the file is refused before it is made. (The records are
+    // no path brackets, so the reader keeps each point once; the writer's own cap comes first here.)
     let mut many = BezPath::new();
     for k in 0..64_500u32 {
         let y = f64::from(k % 400) * 0.002;

@@ -1,4 +1,4 @@
-//! (owner ruling 2026-11-30: a person can set the Protection locks):
+//! (a person can set the Protection locks):
 //! `shape.protection` reads the 25 locks of the `Protection` section of each shape named, and `shape.protect` sets and clears them, in one undo
 //! step named "Protection". The catalogue lists the 25 cells, so `sheet.set_cell` can make one on a shape that holds none.
 
@@ -7,38 +7,18 @@ use diacraft_engine::{EngineError, Session};
 use diacraft_testkit::package::{MasterSpec, PageSpec, VsdxBuilder};
 use serde_json::{Value, json};
 
-use crate::edit::{doc, drop_shape};
-use crate::native_common::Dir;
+use crate::draw::shapes::edit::{doc, drop_shape};
+use crate::support::native_common::Dir;
 use crate::{bad_params_msg, blank_session, run, snapshot};
 
 /// The 25 locks: the word a command takes for each and its cell.
-const LOCKS: [(&str, &str); 25] = [
-    ("width", "LockWidth"),
-    ("height", "LockHeight"),
-    ("aspect", "LockAspect"),
-    ("move_x", "LockMoveX"),
-    ("move_y", "LockMoveY"),
-    ("rotate", "LockRotate"),
-    ("begin", "LockBegin"),
-    ("end", "LockEnd"),
-    ("text_edit", "LockTextEdit"),
-    ("format", "LockFormat"),
-    ("select", "LockSelect"),
-    ("delete", "LockDelete"),
-    ("from_group_format", "LockFromGroupFormat"),
-    ("replace", "LockReplace"),
-    ("theme_colors", "LockThemeColors"),
-    ("theme_effects", "LockThemeEffects"),
-    ("theme_fonts", "LockThemeFonts"),
-    ("theme_connectors", "LockThemeConnectors"),
-    ("theme_index", "LockThemeIndex"),
-    ("calc_wh", "LockCalcWH"),
-    ("crop", "LockCrop"),
-    ("cust_prop", "LockCustProp"),
-    ("group", "LockGroup"),
-    ("variation", "LockVariation"),
-    ("vtx_edit", "LockVtxEdit"),
-];
+const TABLE: &str = include_str!("protection.tsv");
+
+fn rows() -> Vec<diacraft_testkit_base::tsv::Row> {
+    let rows = diacraft_testkit_base::tsv::rows(TABLE);
+    assert_eq!(rows.len(), 25);
+    rows
+}
 
 fn steps(s: &Session) -> usize {
     s.history().map_or(0, |h| h.undo_len())
@@ -61,7 +41,7 @@ fn locks_of(s: &mut Session, id: u32) -> Value {
     shapes[0]["locks"].clone()
 }
 
-/// The brief's first test: a shape of a new drawing holds no `Protection` cell, and `sheet.set_cell` makes `LockMoveX` on it, as the ShapeSheet window does.
+/// A shape of a new drawing holds no `Protection` cell, and `sheet.set_cell` makes `LockMoveX` on it, as the ShapeSheet window does.
 #[test]
 fn sheet_set_cell_makes_lock_move_x_on_a_shape_that_holds_no_protection_cell() {
     let mut s = blank_session();
@@ -70,7 +50,8 @@ fn sheet_set_cell_makes_lock_move_x_on_a_shape_that_holds_no_protection_cell() {
     run(&mut s, "sheet.set_cell", json!({"id": id, "page": 1, "cell": "LockMoveX", "formula": "1"}));
     assert_eq!(cell(&s, id, "LockMoveX"), 1.0);
     // Every one of the 25 is made the same way.
-    for (_, name) in LOCKS {
+    for row in rows() {
+        let name = row.get("cell");
         run(&mut s, "sheet.set_cell", json!({"id": id, "page": 1, "cell": name, "formula": "1"}));
         assert_eq!(cell(&s, id, name), 1.0, "{name}");
     }
@@ -85,7 +66,8 @@ fn shape_protection_reads_all_twenty_five_locks() {
     let locks = locks_of(&mut s, id);
     let map = locks.as_object().unwrap_or_else(|| panic!("locks is no object: {locks}"));
     assert_eq!(map.len(), 25, "{locks}");
-    for (word, _) in LOCKS {
+    for row in rows() {
+        let word = row.get("word");
         assert_eq!(locks[word], false, "{word}: {locks}");
     }
     assert_eq!(snapshot(&s), before, "a query changes nothing");
@@ -106,7 +88,8 @@ fn shape_protect_sets_and_clears_locks_in_one_undo_step() {
     assert_eq!(steps(&s), before + 1, "one undo step");
     assert_eq!(s.history().and_then(|h| h.next_undo_label()), Some("Protection"));
     for id in [a, b] {
-        for (word, name) in LOCKS {
+        for row in rows() {
+            let (word, name) = (row.get("word"), row.get("cell"));
             let want = if matches!(word, "width" | "move_x" | "theme_fonts") { 1.0 } else { 0.0 };
             assert_eq!(cell(&s, id, name), want, "shape {id}: {name}");
         }
@@ -214,7 +197,8 @@ fn the_locks_survive_a_vsdx_save_and_reopen() {
     run(&mut back, "file.open", json!({"path": path}));
     for (id, on) in [(a, &["width", "move_x", "select", "theme_index"][..]), (b, &["delete", "crop"][..])] {
         let locks = locks_of(&mut back, id);
-        for (word, _) in LOCKS {
+        for row in rows() {
+            let word = row.get("word");
             assert_eq!(locks[word], on.contains(&word), "shape {id}: {word}: {locks}");
         }
     }

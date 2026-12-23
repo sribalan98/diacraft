@@ -1,11 +1,12 @@
-//! In the window: the fill controls work on a connector, which is a 1-D shape. The inside of a hollow line end takes the shape's fill (the owner's ruling of
-//! 2026-11-26), so a person must be able to colour it from Home > Fill, from the Fill section of the Format Shape pane and from the transparency, pattern and gradient items, exactly
-//! as for a box. Each control is driven by the pointer as a person would, and what is checked is the document the commands changed and the picture the renderer makes of it.
+//! In the window: the fill controls work on a connector, which is a 1-D shape. The inside of a hollow line end takes the shape's fill, so a person
+//! must be able to colour it from Home > Fill, from the Fill section of the Format Shape pane and from the transparency, pattern and gradient items,
+//! exactly as for a box. Each control is driven by the pointer as a person would, and what is checked is the document the commands changed and the
+//! picture the renderer makes of it.
 
 use diacraft_render::{Renderer, View};
 use serde_json::{Value, json};
 
-use crate::editing::edit_window;
+use crate::edit::text::editing::edit_window;
 use crate::support::{Rest, Window, click, elements_named, run_command};
 
 const WIDE: [f32; 2] = [1280.0, 900.0];

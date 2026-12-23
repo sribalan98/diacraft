@@ -1,52 +1,23 @@
-//! A shape's text (retext; plan Review Focus 5):
-//! **only the paragraphs the edit changed are written**, and what a paragraph is made of besides its characters stays where the writer can keep it.
+//! A shape's text: **only the paragraphs the edit changed are written**, and what a paragraph is made of besides its characters stays where the
+//! writer can keep it (retext).
 //!
-//! * **What is compared** ([`text_edit`], on [`runs`](super::runs)): the model's text and the file's, as paragraphs, each with its characters, the cells of
-//!   its `Paragraph` row and the cells of the `Character` row of each run. Two paragraphs are the same when those are, and the `IX` of a row is no part of it.
-//!   A plan sets the file's paragraphs beside the model's: those that are the same are kept, those that differ are edited, and a paragraph the model has more
-//!   or fewer of is inserted or taken out.
-//! * **An edited paragraph** ([`Editor::retext`]). Where its runs and its row are the same and the edit lies inside one run of raw text, only that text is
-//!   replaced: a paragraph with spans or other zero-width elements (a bookmark, a soft page break) keeps all of them. Any other edit writes the
-//!   paragraph's content again from the model: a run with a row is a `text:span` whose automatic text style holds the row's attributes, a run with none
-//!   is raw text, **and a paragraph's own style is changed only when its row is** (an automatic paragraph style holds the row's paragraph attributes). A
-//!   style the part already holds with the same attributes is used; otherwise a new one is made by the naming rules. A paragraph that holds an
-//!   element the writer does not map (a link, a change mark, an index mark, any other element) is refused in words.
-//! * **Zero-width elements and fields** ([`zero`]): a bookmark, a reference mark (a point or the two ends of a range), a soft page break and a
-//!   field the model holds as plain text are put back where R10 says in a paragraph written whole, and **each paragraph the retext writes, puts an element in or
-//!   edits in place is read again to hold exactly those**. A soft page break between paragraphs is an anchor at the start of the paragraph after it, and is carried over like
-//!   any element when that paragraph is written whole or taken out ([`Editor::break_zeros`]; it is written between paragraphs where it lands on a paragraph's start,
-//!   [`Editor::take_between`]). The retext reads in two passes: the first reads each paragraph the plan edits (not in place) or takes
-//!   out, for the elements it holds and where each stood ([`Editor::plan_paragraphs`]), and carries them over, block by block ([`Editor::land_all`]: the
-//!   paragraphs the plan keeps, and those it edits in place, keep theirs and part the blocks), by the block's common prefix and suffix; the second writes. A
-//!   paragraph with elements has its content written in one pass ([`Editor::content_with_zeros`]): an element goes at the top level at the paragraph's start or
-//!   end or between two runs, inside the span of a run that holds it, and a field inside the span of the run it shows its characters in; no `text:span` of the
-//!   file is kept as its bytes in it. A field the model holds as a field (a `fld`: a page number, a page count, a file name, a date or a time
-//!   that is not fixed) whose characters a refresh changed is written again, its element's tags around the new characters ([`zero`]'s pairing); any other
-//!   kept field whose characters changed is written as the new characters, and the save says so
-//!   ([`crate::SaveNote::FieldWritten`]).
-//! * **An inserted paragraph** is a `text:p` put after the paragraph of the file before it (before the one after it when none is), **a list item when it
-//!   follows or precedes one whose row is its own** (a new item of that list: `text:list-item` holds the paragraph, and the style is the neighbour's). **Where no
-//!   neighbour has its row** it is put outside any list (after the list the paragraph before it is in, or before the one after it is in: the reader skips a
-//!   `text:p` that is a child of a `text:list`), and between two items of one list it is refused in words; one with a list's row there is the item of a
-//!   `text:list` this makes, with an automatic list style, the paragraphs of a row at one place being the items of one list. **The paragraphs
-//!   put in at one place are written in the model's order**: one that would fall before a paragraph already written outside a list is written after it, outside
-//!   the list too, and one that would fall between two items of one list is refused ([`Editor::retext`]). A paragraph taken out takes its list item with it when
-//!   it is the item's only child.
-//! * **White space**: a first space is written as itself, each further space of a row as `text:s` with `text:c` (at most the reader's bound,
-//!   [`MOST_SPACES`], in one element: a longer run is written as several), a leading or trailing space, U+0009 as `text:tab` and U+2028 as
-//!   `text:line-break`. In a paragraph with no element a run is written alone, so a space at its edge is `text:s`; **in one with elements the characters are
-//!   written in one pass** and a space is `text:s` where a plain one would not read back (R10 item 6: after another space with only elements between, at the
-//!   start of the paragraph after elements alone, after a field, and at the end).
-//! * **What a count stands for is never built** (security finding): a `text:s` is a count, clamped to 1 to [`MOST_SPACES`] as the reader clamps it,
-//!   and the characters a paragraph reads as are made only up to the length the model says the paragraph has: more than that is a file that is not the
-//!   one the model came from, refused before the characters are built.
-//! * **The check** ([`check_paragraphs`]): each paragraph written is read again from the bytes made, by the same tokens, and must be the text the model has,
-//!   with the zero-width elements put in it each at its offset and with its bytes;
-//!   a paragraph put in must have the paragraph style the writer named for it, in the place its number gives it (so two paragraphs of one text put in the wrong
-//!   order are told apart by their styles), and a `text:p` that is the child of a list is refused (the reader skips it). The styles made are read back by
-//!   [`super::check_styles`], and the package made is read again through the reader when a paragraph was put in, taken out or made a list's.
-//! * **Cost**: every paragraph and run of each model is walked once and charged; the plan is linear; every attribute and element written is charged before it
-//!   is made. A text of more than [`MOST_EDITED_TEXT`] bytes or [`super::runs::MOST_PARAGRAPHS`] paragraphs is not rewritten.
+//! [`text_edit()`] compares the model's text with the file's as paragraphs, and [`runs`](super::runs) plans which are kept, edited, put in or taken
+//! out. [`Editor::retext`] writes the plan in two passes, carrying the zero-width elements and fields of R10 over ([`zero`]); a paragraph is put in
+//! by `insert_steps`, and white space is written as R24 says (`space`). [`check_paragraphs`] reads each paragraph written back from the bytes made.
+//!
+//! **Cost**: every paragraph and run of each model is walked once and charged; the plan is linear; every attribute and element written is charged
+//! before it is made. A text of more than [`MOST_EDITED_TEXT`] bytes or [`super::runs::MOST_PARAGRAPHS`] paragraphs is not rewritten.
+mod base;
+mod check_steps;
+mod in_place_edit;
+mod insert_steps;
+mod landing;
+mod para_at;
+mod retext_steps;
+mod space;
+mod style_keys;
+mod text_edit;
+mod tokens;
 
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -56,21 +27,24 @@ use diacraft_container::xml_scan::{AttrSpan, tag_attributes};
 use diacraft_doc::{Shape, TextPart};
 use diacraft_sort::SharedSort as _;
 
-use super::attrs::TagEdit;
-use super::emit::Pfx;
-use super::frame::Editor;
-use super::lengths::length_text;
 use super::runs::{self, Props, Rows, Step, View};
-use super::scan::{Ask, Fam, Kid, PartKind, StyleDef, scan_part_asking};
-use super::stylemap::{Op, Val};
-use super::styles::Written;
-use super::zero::{self, Landed, Target, Zero};
-use super::{SaveNote, WriteError, WriteWork};
+use super::zero::{self, Target, Zero};
 use crate::limits::Limits;
-use crate::read::names::Ns;
-use crate::read::readback::MOST_SPACES;
-
-pub(crate) mod model;
+use crate::read::kept::readback::MOST_SPACES;
+use crate::read::values::names::Ns;
+use crate::write::elements::frame::Editor;
+use crate::write::markup::lengths::length_text;
+use crate::write::markup::scan::{Ask, Fam, Kid, PartKind, StyleDef, scan_part_asking};
+use crate::write::splice::attrs::TagEdit;
+use crate::write::styling::stylemap::{Op, Val};
+use crate::write::styling::styles::Written;
+use crate::write::{WriteError, WriteWork};
+use crate::write::{elements, markup, markup::emit::Pfx, splice, styling};
+use base::Base;
+use para_at::ParaAt;
+use space::Space;
+pub(crate) use style_keys::StyleKeys;
+pub(crate) use text_edit::{TextEdit, text_edit_in_markup};
 
 /// The most bytes of text a retext holds beside the model's own (the paragraphs of the old text and of the new).
 pub(crate) const MOST_EDITED_TEXT: usize = 16 << 20;
@@ -82,8 +56,8 @@ const WORDS_BULLET_STR: &str = "a bullet that is more than one character (a list
 pub(crate) const WORDS_UNUSED_ROW: &str = "a text format set on a shape that has no character to carry it (the cells of a run's or a paragraph's row that no paragraph of the text uses are not written, and the file would read as having none)";
 
 /// The bytes of memory a retext holds for each paragraph of a text (its view: the characters' place, the row, the runs; and the place of its element), and for
-/// each paragraph of the plan (a step, the place the next paragraph is looked for from, and the list of the paragraphs of the file): about 240 in all, measured by
-/// the review (479 MB at the cap of 2,000,000 paragraphs), counted a little over.
+/// each paragraph of the plan (a step, the place the next paragraph is looked for from, and the list of the paragraphs of the file): about 240 in
+/// all, measured (479 MB at the cap of 2,000,000 paragraphs), counted a little over.
 const VIEW_BYTES: u64 = 160;
 const PLAN_BYTES: u64 = 96;
 
@@ -110,8 +84,6 @@ const WORDS_NOT_TEXT: &str = "a tag of a paragraph that is not text";
 /// The words the refusal of a text whose lists would pass the memory a save may hold is told by; a retext is refused as a save that holds too much memory.
 pub(crate) const MEMORY_WORDS: &str = "memory for the paragraphs of a retext";
 
-/// The change from the text of `old` to the text of `new`: `None` when the paragraphs are the same (the rows of a text that nothing in it uses are no
-/// change a file shows), an edit, or the words of why not.
 /// The state at the start of a paragraph.
 const START: State = (true, false);
 
@@ -141,15 +113,6 @@ const WORDS_LIST_CHANGED: &str = "a paragraph of a list whose paragraph settings
 /// The words of a refusal of a font family that cannot be written as the name of a declaration.
 const WORDS_FACE: &str =
     "a font family that cannot be written as the declaration of a font face (it is empty or holds a character XML does not allow)";
-/// pays for that walk at the end of the part ([`Editor::count_index_walks`]), so that a walk of the index for each edit in place, which is quadratic in the edits and was
-/// uncharged (the review, B4), moves the steps of the save and is seen by the counted tests. Nothing walks it today: a style edited where it stands is a miss
-/// when the index is asked ([`Editor::existing_style`]).
-    walked: u64,
-}
-
-impl StyleKeys {
-    fn new(keys: HashMap<String, usize>) -> StyleKeys {
-    fn retain(&mut self, mut keep: impl FnMut(&String, &mut usize) -> bool) {
 
 /// A token of a paragraph's content.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -187,9 +150,6 @@ struct ItemAt {
     header: bool,
 }
 
-    fn top(&self) -> (usize, usize) {
-    fn before(&self, unit_lead: usize) -> usize {
-    fn unit(&self) -> Option<(usize, usize)> {
 /// A list the save makes, held until the paragraphs that go in it are all given: the paragraphs with one list's row that come in a row at one place are the
 /// items of one `text:list`.
 struct PendingList {
@@ -218,7 +178,7 @@ struct NearCache {
     /// model's order, so none goes before it (forgotten at the next paragraph the file keeps, edits or loses).
     last: Option<(usize, bool)>,
     /// The paragraphs put in, by their number in the model's text, with the paragraph style written for each: what the check of the bytes made looks for.
-    inserted: super::StyleNames,
+    inserted: crate::write::StyleNames,
     /// What the check of the bytes made expects of the zero-width elements of the paragraphs written, when the text holds any (`checking`).
     expect: Vec<zero::Expect>,
     checking: bool,
@@ -246,7 +206,7 @@ struct Planned {
 /// What a retext of one shape gives for the check of the bytes made: the paragraph style written for each paragraph put in, and what each paragraph that
 /// took an element is expected to hold of them.
 pub(crate) struct Retexted {
-    pub styles: super::StyleNames,
+    pub styles: crate::write::StyleNames,
     pub expect: Vec<zero::Expect>,
 }
 
@@ -256,12 +216,12 @@ pub(crate) struct Retexted {
 pub(crate) struct TextStyles {
     /// The style that says each default size (the bits of the size in inches) the save has written, with its name: one for each size, shared by every text of the save.
     default_sizes: HashMap<u64, String>,
-    faces: Vec<super::scan::FaceDef>,
+    faces: Vec<markup::scan::FaceDef>,
     by_family: Option<HashMap<String, String>>,
     made: HashMap<Fam, HashMap<String, Option<String>>>,
     index: HashMap<Fam, StyleKeys>,
     /// The list style the save made for each row of a list, by the row's cells.
-    lists: HashMap<String, String>,
+    pub(in crate::write) lists: HashMap<String, String>,
     /// The style made from a style of the file for a row that changed in some of its cells, by the family, the style, the row it was made for and the row it is for:
     /// asked for each paragraph and run of the row, made once.
     derived: HashMap<(Fam, String, String, String), String>,
@@ -278,14 +238,14 @@ pub(crate) struct TextStyles {
     /// The names of the faces of the part, with those this save adds: made once, the first time a name is wanted, so that a name is one look.
     face_names: Option<std::collections::HashSet<String>>,
     /// The faces the cells of the paragraph being written put its own text in, as (the local name of the attribute that names the face, the family): the family a name in the text properties of its
-    /// style stands for while the part declares no face of that name ([`Editor::declared_face_of`]). Set for the paragraph's own style and empty for every other style (GATE1622-CROSS-FONTNAME).
+    /// style stands for while the part declares no face of that name ([`Editor::declared_face_of`]). Set for the paragraph's own style and empty for every other style.
     pub(crate) own_faces: Vec<(&'static str, String)>,
     /// A paragraph was put in, taken out or made a list's: the paragraph count of the shape may differ from the file's, and the reader is asked what it reads.
     pub(crate) restructured: bool,
     /// The automatic styles the model writer made under the name the file gave them, by family and name, with what each was made from: the cells and the held values it says, and the
     /// faces its text properties name as they were written.
     pub(crate) held_made: HashMap<(Fam, String), (String, String)>,
-    /// The styles made for a held style asked for again with another content (and a run's), by family, the name the file gave the style and the content, with the name each was given: one for each
+    /// The styles made for a held style asked for again with another content, by family, the name the file gave the style and the content, with the name each was given: one for each
     /// content, whatever the number of paragraphs that ask for it. **`None` is a content that says nothing** (no cell, no held value and nothing in the file's style that no cell reads), which is no
     /// style: it is looked at once as well.
     pub(crate) held_variants: HashMap<(Fam, String, String), Option<String>>,
@@ -294,7 +254,7 @@ pub(crate) struct TextStyles {
     /// The list styles the part holds, by their content without their names: a list style the model writer would make that the part has already is that style.
     pub(crate) list_index: Option<HashMap<String, String>>,
     /// The colour and font tables of the document, indexed once for the save.
-    pub(crate) tables: Option<model::Tables>,
+    pub(crate) tables: Option<crate::write::model::text_model::Tables>,
     /// The elements of the text of the shape being written that the page binds no prefix for, and that were left out or written without their attributes: the save says how many.
     pub(crate) unbound: usize,
     /// The attributes of the kept text and paragraph styles' properties that no cell reads and that this save could not write: the save says how many.
@@ -312,14 +272,12 @@ struct KeptSpan {
 /// whether the last character written is a collapsed space (which the paragraph's end takes off when its run lays the file out).
 type State = (bool, bool);
 
-impl TextStyles {
-    pub(crate) fn new(faces: Vec<super::scan::FaceDef>) -> TextStyles {
-        TextStyles { faces, ..TextStyles::default() }
-    }
+/// The views of the two texts and their plan.
+type ViewsAndPlan = (Vec<View>, Vec<View>, Vec<Step>);
 
-    /// The keys the walks of the indexes of every family went over ([`StyleKeys::retain`]).
-    fn index_walks(&self) -> u64 {
-        self.index.values().fold(0u64, |sum, keys| sum.saturating_add(keys.walked))
+impl TextStyles {
+    pub(crate) fn new(faces: Vec<markup::scan::FaceDef>) -> TextStyles {
+        TextStyles { faces, ..TextStyles::default() }
     }
 }
 
@@ -331,70 +289,41 @@ impl Editor<'_, '_> {
     /// **Two passes.** The first reads what each paragraph the plan edits or takes out holds besides its characters ([`Editor::plan_paragraphs`]: how an edit is
     /// written, and the zero-width elements and fields it holds), and carries the elements over to where the new text has them, block by block
     /// ([`Editor::land_all`]); the second writes, step by step, as the plan says.
-    pub(crate) fn retext(&mut self, shape: &super::scan::ScanShape, edit: &TextEdit, who: (usize, u32)) -> Result<Retexted, WriteError> {
-        let kids: Vec<Kid> = self.kids.get(shape.kids.0 as usize..shape.kids.1 as usize).unwrap_or_default().to_vec();
-        for kid in &kids {
-            if let Kid::Break { lead, end } = kid {
-                breaks
-                    .try_reserve(1)
-                    .map_err(|_| WriteError::Limit { what: "memory for the soft page breaks of a shape", max: breaks.len() as u64 })?;
+    ///
+    /// **An edited paragraph.** Where its runs and its row are the same and the edit lies inside one run of raw text, only that text is replaced: a
+    /// paragraph with spans or other zero-width elements keeps them all. Any other edit writes the paragraph's content from the model: a run
+    /// with a row is a `text:span` whose automatic text style holds the row's attributes, a run with none is raw text, and **a paragraph's own style
+    /// is changed only when its row is**. A style the part already holds with the same attributes is used, else a new one is named. A
+    /// paragraph that holds an element the writer does not map (a link, a change mark, an index mark, any other element) is refused in words.
+    pub(crate) fn retext(&mut self, shape: &markup::scan::ScanShape, edit: &TextEdit, who: (usize, u32)) -> Result<Retexted, WriteError> {
+        let (kids, base) = retext_steps::own_kids(self, shape);
+        let retext_steps::ShapeParas { paras, breaks } = retext_steps::shape_paragraphs(&kids, base)?;
         if paras.len() != edit.old.len() {
             return Err(WriteError::Unsupported("a shape whose paragraphs the file holds in another number than the model's"));
         }
         self.work.order_steps = self.work.order_steps.saturating_add(edit.steps.len() as u64);
-        let mut before: Option<usize> = None;
-        // What each paragraph of the file says of the styles of its runs, and the style each names, **found once for each paragraph** however many of the model's
-        // paragraphs are put beside it (a paragraph tokenized again for every neighbour it has is the cost of the edits times its size).
-        let Planned { mut plans, found } = self.plan_paragraphs(&paras, edit, &mut cache)?;
-        let mut incoming = self.land_all(edit, &plans, &found, who)?;
-        // A text that holds no element has none to put back, and a paragraph written is not checked for any.
-        cache.checking = !found.is_empty();
-        drop(found);
-                self.flush_list(&mut pending)?;
-                        let at = self.para_at(&paras, old)?;
-                        self.put_edges(&at, (old, new), &mut incoming, None, &mut cache.expect)?;
-                    }
-                    before = Some(old);
-                }
-                Step::Edit { old, new } => {
-                    let (at, o, n) = (self.para_at(&paras, old)?, edit.old.get(old), edit.new.get(new));
-                    self.write_edit(&at, (old, new), (o, n), plan, &mut incoming, &mut cache)?;
-                    before = Some(old);
-                }
-                Step::Remove { old } => {
-                    let at = self.para_at(&paras, old)?;
-                    let (lead, end) = at.unit().ok_or(WriteError::Unsupported(WORDS_ITEM))?;
-                    self.work.charge_attribute(self.limits)?;
-                    if let Some(book) = self.book.as_mut() {
-                        book.unit_removed(lead, end, self.work);
-                    }
-                    self.splicer.remove(lead, end);
-                    self.texts.restructured = true;
-                    self.insert_para(&paras, edit, (new, n, &mut zeros), (prev, next), &mut cache, &mut pending)?;
-                    self.texts.restructured = true;
-                }
-            }
-        }
-        self.flush_list(&mut pending)?;
+        let following = retext_steps::following_paragraphs(edit);
+        let landing = retext_steps::plan_and_land(self, &paras, edit, breaks, &following, who)?;
+        retext_steps::write_steps(self, &paras, edit, &following, landing)
     }
 
     /// **The paragraphs of the model for a shape that holds no content**, as new markup that stands where the shape's text does, and what a retext of the shape gives (the bullet on flips, item 2:
     /// an element written empty that a flip writes anew has its tag opened once, with everything it is given). The paragraphs of a list's rows are items of lists made here.
-    pub(crate) fn first_paragraphs(&mut self, shape: &super::scan::ScanShape, edit: &TextEdit) -> Result<(String, Retexted), WriteError> {
+    pub(crate) fn first_paragraphs(&mut self, shape: &markup::scan::ScanShape, edit: &TextEdit) -> Result<(String, Retexted), WriteError> {
         if edit.old.iter().any(|old| !old.chars.is_empty()) {
             return Err(WriteError::Mismatch("a shape written empty that the model had a text of"));
         }
         let pfx = Pfx::of(&mut self.scopes, shape.scope, self.work);
         let t = &pfx.text;
         let mut out = String::new();
-        let mut styles: super::StyleNames = Vec::new();
+        let mut styles: crate::write::StyleNames = Vec::new();
         let mut list: Option<(Arc<Props>, Vec<String>)> = None;
         for (ix, new) in edit.new.iter().enumerate() {
             let style = self.paragraph_style(&new.pp)?;
             let body = self.content_of(new, t, "", &[], (&HashMap::new(), None))?;
             self.work.charge_copy(new.chars.len(), self.limits)?;
             self.work.charge_attribute(self.limits)?;
-            let attr = style.as_deref().map(|n| format!(" {t}:style-name=\"{}\"", super::splice::escape_value(n, b'"'))).unwrap_or_default();
+            let attr = style.as_deref().map(|n| format!(" {t}:style-name=\"{}\"", splice::escape_value(n, b'"'))).unwrap_or_default();
             styles.try_reserve(1).map_err(|_| WriteError::Limit { what: "memory for the paragraphs of a shape", max: ix as u64 })?;
             styles.push((ix, style));
             let row = new.pp.as_ref().filter(|p| p.bullet);
@@ -423,7 +352,7 @@ impl Editor<'_, '_> {
         let name = self.list_style(props)?;
         self.work.charge_attribute(self.limits)?;
         let t = &pfx.text;
-        Ok(format!("<{t}:list{} {t}:style-name=\"{}\">{}</{t}:list>", pfx.declare, super::splice::escape_value(&name, b'"'), items.concat()))
+        Ok(format!("<{t}:list{} {t}:style-name=\"{}\">{}</{t}:list>", pfx.declare, splice::escape_value(&name, b'"'), items.concat()))
     }
 
     fn para_at(&self, paras: &[ParaAt], at: usize) -> Result<ParaAt, WriteError> {
@@ -456,7 +385,7 @@ impl Editor<'_, '_> {
                         return Err(WriteError::Mismatch("a plan names a paragraph the text does not have"));
                     };
                     // The breaks before the paragraph are given their places in the order first, so that they come before what the paragraph holds at one offset.
-                    let breaks = self.break_zeros(&at, cache, &mut seq)?;
+                    let breaks = break_zeros(&at, cache, &mut seq)?;
                     let plan = self.plan_edit(&at, old, (o, n), cache, (&mut anchors, &mut seq))?;
                     // A paragraph kept or edited in place keeps its breaks where they stand; one written whole carries them over with its block (R10 item 3).
                     if matches!(plan, EditPlan::Whole { .. }) {
@@ -467,7 +396,7 @@ impl Editor<'_, '_> {
                 Step::Remove { old } => {
                     let at = self.para_at(paras, old)?;
                     let Some(o) = edit.old.get(old) else { return Err(WriteError::Mismatch("a plan names a paragraph the text does not have")) };
-                    let breaks = self.break_zeros(&at, cache, &mut seq)?;
+                    let breaks = break_zeros(&at, cache, &mut seq)?;
                     self.removed_zero(&at, old, o, (&mut anchors, &mut seq))?;
                     self.anchor_breaks(old, breaks, &mut anchors)?;
                     None
@@ -625,20 +554,6 @@ impl Editor<'_, '_> {
         self.collect_zero(tokens, &read, (scope, ix), found, seq)
     }
 
-    /// The soft page breaks that stand between paragraphs right before the paragraph `at`, as anchors at its start (R10 item 1), with their places in the order of
-    /// the text taken from `seq` (before the paragraph's own elements, which they stood before). Nothing is changed in the file.
-    fn break_zeros(&mut self, at: &ParaAt, cache: &NearCache, seq: &mut usize) -> Result<Vec<Zero>, WriteError> {
-        let range =
-            cache.breaks.get(at.brks.0..at.brks.1).ok_or(WriteError::Mismatch("the soft page breaks of a paragraph are not in the shape's list"))?;
-        let mut out: Vec<Zero> = Vec::new();
-        out.try_reserve_exact(range.len()).map_err(|_| WriteError::Limit { what: zero::MEMORY_WORDS, max: 0 })?;
-        for &(lead, end) in range {
-            out.push(Zero { bytes: (lead, end), at: 0, len: 0, field: None, scope: at.scope, seq: *seq, between: true, shown: None });
-            *seq = seq.saturating_add(1);
-        }
-        Ok(out)
-    }
-
     /// Makes `breaks` the anchors of the paragraph numbered `ix` of the file, which the plan writes whole or takes out: charged to the memory a save may hold as any
     /// element is, taken out of the file where they stand, and put again where the block's mapping says (R10 item 3).
     fn anchor_breaks(&mut self, ix: usize, breaks: Vec<Zero>, found: &mut HashMap<usize, Vec<Zero>>) -> Result<(), WriteError> {
@@ -748,11 +663,7 @@ impl Editor<'_, '_> {
         if anchors.is_empty() {
             return Ok(incoming);
         }
-                self.work.order_steps = self.work.order_steps.saturating_add(1);
-                self.work.zero_steps = self.work.zero_steps.saturating_add(compared);
-            }
-            k = end;
-        }
+        let (landed, plain) = landing::land_blocks(edit, plans, anchors, self.work)?;
         incoming
             .try_reserve(landed.len().min(edit.steps.len().saturating_add(1)))
             .map_err(|_| WriteError::Limit { what: zero::MEMORY_WORDS, max: 0 })?;
@@ -761,9 +672,7 @@ impl Editor<'_, '_> {
             list.try_reserve(1).map_err(|_| WriteError::Limit { what: zero::MEMORY_WORDS, max: 0 })?;
             list.push(l.zero);
         }
-            self.notes.try_reserve(1).map_err(|_| WriteError::Limit { what: "memory for the notes of a save", max: 0 })?;
-            self.notes.push(SaveNote::FieldWritten { page: who.0, shape: who.1, element });
-        }
+        landing::note_fields(self, plain, who)?;
         Ok(incoming)
     }
 
@@ -828,10 +737,8 @@ impl Editor<'_, '_> {
                 let name = self.list_style(props)?;
                 self.work.charge_attribute(self.limits)?;
                 let t = &pfx.text;
-                self.splicer.insert(
-                    at.lead,
-                    format!("<{t}:list{} {t}:style-name=\"{}\"><{t}:list-item>", pfx.declare, super::splice::escape_value(&name, b'"')),
-                );
+                self.splicer
+                    .insert(at.lead, format!("<{t}:list{} {t}:style-name=\"{}\"><{t}:list-item>", pfx.declare, splice::escape_value(&name, b'"')));
                 self.splicer.insert(at.end, format!("</{t}:list-item></{t}:list>"));
                 self.texts.restructured = true;
             }
@@ -926,62 +833,23 @@ impl Editor<'_, '_> {
     /// one the paragraph's bytes map one to one; `None` when it is not (the paragraph is then written again whole). The elements of the paragraph stay where
     /// they are (R10 item 2).
     fn in_place(bytes: &[u8], tokens: &[Token], old: &View, new: &View, pfx: &Pfx) -> Option<(usize, usize, String)> {
-        if before.iter().any(|&b| (from < b && b < to) || (from == to && b == from)) {
+        let span = in_place_edit::shared_span(old, new);
+        if !in_place_edit::runs_hold(old, new, &span) {
             return None;
         }
-        let expected: Vec<usize> = before.iter().map(|&b| if b >= to { (b as isize + delta) as usize } else { b }).collect();
-        if expected != now {
-            return None;
-        }
-        // The span form: the replaced characters lie in one run of raw text, one character for one byte range. **Every text of the paragraph reads one character
-        // for each it holds** (white space that collapses, a space the reader drops at the start or beside another, would put the characters after it off by
-        // what it takes: the paragraph is then written whole), so the place of a character in a text is its offset in the paragraph as the reader counts.
-        let mut char_at = 0usize;
-        let mut state = START;
-        let mut target: Option<(usize, usize, usize, usize, State)> = None;
-        for (at_token, t) in tokens.iter().enumerate() {
-            match t {
-                Token::Text { span, chars, reference } => {
-                    let at_start = from == 0 && at_token == 0;
-                    if from >= char_at && to <= char_at + chars.len() && (from < to || from > char_at || at_start) {
-                        target = target.or(Some((span.0, span.1, char_at, at_token, before)));
-        let (node_from, node_to, start_char, at_node, before) = target?;
-        // A node that is not in the part, or is not text, is no node to edit in place: the paragraph is written whole, and no text is made of nothing.
-        let node = bytes.get(node_from..node_to).and_then(|b| std::str::from_utf8(b).ok())?;
-        // The characters after the node read as they did: the node ends in the state it ended in. What the edit puts is read the same wherever it stands (a first
-        // or last space of it is `text:s`), and what is left of the node on each side of it reads as it did unless the edit takes the character before it. **An
-        // edit that puts text and takes every character to the paragraph's end** (nothing but the ends of spans follows the node) leaves nothing after it to read, so
-        // how the node ended does not matter: it takes the space that ends the paragraph, and the span stays.
-        let Some(Token::Text { chars: held, .. }) = tokens.get(at_node) else { return None };
-        let (a_chars, b_chars) = (from - start_char, to - start_char);
-        let (head_chars, tail_chars) = (held.get(..a_chars)?, held.get(b_chars..)?);
-        let mut was = before;
-        walk(held, &mut was);
-        let mut now = before;
-        if !with.is_empty() {
-            now = (false, false);
-        }
-        let ends_the_paragraph = to == old_len && tokens.iter().skip(at_node + 1).all(|t| matches!(t, Token::SpanClose { .. }));
-        if !(ends_the_paragraph && !with.is_empty()) && (walk(tail_chars, &mut now) != tail_chars.len() || now != was) {
-            return None;
-        }
-        let (a, mut b) = (at_byte(from - start_char), at_byte(to - start_char));
-        // **The white space that ends the paragraph goes with the characters the edit replaces when the edit reaches the paragraph's last one** (the milestone-1 rerun's item 3:
-        // a span's trailing space stayed after the new text, invisible, and the next read of it was right). The reader drops white space at the paragraph's end that lays the
-        // file out, so the characters the model has stop before it, and what the node holds after them is that space and nothing else: the bytes the edit replaces go on to the
-        // node's end. A run of spaces alone is a character of the model, and is replaced only when the edit takes it. Only where nothing but the ends of spans follows the
-        // node (no element, no text, no field).
-        if ends_the_paragraph {
-            b = node.len();
-        }
-        let text = encode(&with, &pfx.text, &pfx.declare);
-        Some((node_from + a, node_from + b, text))
+        let at = in_place_edit::span_target(tokens, &span)?;
+        let (node, held) = in_place_edit::text_node(bytes, tokens, &at)?;
+        let ends_the_paragraph = in_place_edit::after_node_reads_same(tokens, held, &at, &span)?;
+        let range = in_place_edit::node_range(node, &at, &span);
+        let (a, b) = in_place_edit::trailing_space(node, range, ends_the_paragraph);
+        let text = encode(&span.with, &pfx.text, &pfx.declare);
+        Some((at.from + a, at.from + b, text))
     }
-
     /// The runs of the new paragraph that are the old paragraph's, whose `text:span` the file has: a run is unchanged when it lies in the head or the tail the two
     /// paragraphs have in common, with the same characters, the same place (the tail shifted by what was added) and the same row, and its span is one element
     /// that covers it and no more (an unchanged run keeps its `text:span`, with its `xml:id` and whatever else it holds). By the place of the run in the new
     /// paragraph. A step for each run looked at.
+    #[expect(clippy::cast_sign_loss, reason = "a run boundary at or after the shared tail is in the new text, so the shifted place is not negative")]
     fn kept_runs(&mut self, tokens: &[Token], old: &View, new: &View) -> HashMap<usize, KeptSpan> {
         let mut kept: HashMap<usize, KeptSpan> = HashMap::new();
         let Some(total) = old.runs.last().map(|r| r.end) else { return kept };
@@ -1073,7 +941,7 @@ impl Editor<'_, '_> {
                     self.work.charge_attribute(self.limits)?;
                     out.push_str(&format!(
                         "<{text_prefix}:span{declare} {text_prefix}:style-name=\"{}\">{body}</{text_prefix}:span>",
-                        super::splice::escape_value(&style, b'"')
+                        splice::escape_value(&style, b'"')
                     ));
                 }
                 None => out.push_str(&body),
@@ -1133,10 +1001,7 @@ impl Editor<'_, '_> {
                 Some(props) => {
                     let style = self.run_style(props, reuse, base.map(|b| (b, run.start)))?;
                     self.work.charge_attribute(self.limits)?;
-                    out.push_str(&format!(
-                        "<{text_prefix}:span{declare} {text_prefix}:style-name=\"{}\">",
-                        super::splice::escape_value(&style, b'"')
-                    ));
+                    out.push_str(&format!("<{text_prefix}:span{declare} {text_prefix}:style-name=\"{}\">", splice::escape_value(&style, b'"')));
                     true
                 }
                 None => false,
@@ -1177,7 +1042,7 @@ impl Editor<'_, '_> {
         }
     }
 
-    /// Puts the model's paragraph `new` into the text (see the module documentation), after the paragraph of the file `prev` (before the one `next` when there
+    /// Puts the model's paragraph `new` into the text (see [`insert_steps`]), after the paragraph of the file `prev` (before the one `next` when there
     /// is none before it).
     ///
     /// **Beside a paragraph that has its row** it is put next to that paragraph's unit (a new item of the list when the neighbour is an item). **Where no
@@ -1197,40 +1062,18 @@ impl Editor<'_, '_> {
         cache: &mut NearCache,
         pending: &mut Option<PendingList>,
     ) -> Result<(), WriteError> {
-        if let (Some((k, after)), Some((last, outside))) = (neighbour, cache.last) {
-            let at = self.para_at(paras, k)?;
-                let at = self.para_at(paras, k)?;
-                        let found = self.style_name_of(&at)?;
-                if let (Some(n), Some(book)) = (&name, self.book.as_mut())
-                    let (before, after) = (self.para_at(paras, p)?.list, self.para_at(paras, n)?.list);
-                let at = self.para_at(paras, anchor.0)?;
-                let (lead, end) = at.top();
-                (self.paragraph_style(&new.pp)?, false, (at, if anchor.1 { end } else { at.before(lead) }), bullet)
-            }
-        };
+        let neighbour = insert_steps::neighbour_for(self, paras, edit, new, (prev, next), cache.last)?;
+        let insert_steps::Placed { style, wrapped, near, as_list } =
+            insert_steps::placed_paragraph(self, paras, new, neighbour, (prev, next), cache)?;
         let (at, place) = near;
-        cache.last = Some((place, neighbour.is_none() || at.item.is_none()));
+        insert_steps::place_inserted(cache, new_ix, &style, place, neighbour.is_none() || at.item.is_none())?;
         let pfx = Pfx::of(&mut self.scopes, at.scope, self.work);
-            if let (Ok(near), Some(old)) = (self.para_at(paras, k), edit.old.get(k)) {
-                maps.push(self.reuse_of(k, &near, old, cache)?);
-            }
-        }
+        let maps = insert_steps::neighbour_styles(self, paras, edit, (prev, next), cache)?;
         let refs: Vec<&HashMap<String, String>> = maps.iter().map(|m| &**m).collect();
-        // The breaks that stood between paragraphs and land on this paragraph's start are written before it, or at the start of its list item (R10 item 5).
-        let lead = self.take_between(zeros, at.scope)?;
-            self.content_of(new, &pfx.text, "", &refs, (&HashMap::new(), None))?
-        } else {
-            let (body, items) = self.content_with_zeros(new, zeros, (&pfx.text, ""), (&refs, None), at.scope)?;
-        self.work.charge_copy(new.chars.len(), self.limits)?;
-        self.work.charge_attribute(self.limits)?;
-        let t = &pfx.text;
-        let attr = style.as_deref().map(|n| format!(" {t}:style-name=\"{}\"", super::splice::escape_value(n, b'"'))).unwrap_or_default();
-                    self.flush_list(pending)?;
-        let element =
-            if wrapped { format!("<{t}:list-item{declare_on_item}>{lead}{paragraph}</{t}:list-item>") } else { format!("{lead}{paragraph}") };
-        self.flush_list(pending)?;
-        self.splicer.insert(place, element);
-        Ok(())
+        insert_steps::write_inserted(
+            self,
+            insert_steps::Inserted { new, zeros, cache, pending, new_ix, pfx: &pfx, refs: &refs, style: &style, wrapped, as_list, place, at: &at },
+        )
     }
 
     /// The styles the spans of the file's paragraph at `at` (which the baseline has as `old`) name for its runs, by the row of each run.
@@ -1427,8 +1270,8 @@ impl Editor<'_, '_> {
                 let alone = where_it_stands && self.book.as_ref().is_some_and(|b| b.live_refs(at) <= 1);
                 let name = if alone {
                     // Nothing else names the style: it is edited where it stands, and the index of styles by their attributes leaves it out (it no longer says what the file's
-                    // bytes do): a style in `edited` is a miss when the index is asked ([`Editor::existing_style`]), and the index itself is not walked (a walk of every key
-                    // for each edit in place was quadratic in the edits).
+                    // bytes do): a style in `edited` is a miss when the index is asked ([`Editor::existing_style`]), and the index itself is not
+                    // walked (a walk of every key for each edit in place would be quadratic in the edits).
                     // The edit adds at most an attribute for each attribute it writes and the element when the style has none: charged before it is made, and given back
                     // when it changes nothing.
                     let items = (ops.len() as u64).saturating_add(2);
@@ -1453,7 +1296,7 @@ impl Editor<'_, '_> {
                         Some(copy) => {
                             let name = self.book.as_mut().ok_or(WriteError::Mismatch("a retext without the styles of the part"))?.names.next(family);
                             let source = self.bytes.get(def.lead..def.end).ok_or(WriteError::Mismatch("a style that is not in the part"))?;
-                            let copy = super::styles::rename_copy(&copy, source, &def, &name)?;
+                            let copy = styling::styles::rename_copy(&copy, source, &def, &name)?;
                             self.work.charge_style_copy(copy.len(), self.limits)?;
                             self.splicer.insert(def.end, copy);
                             let book = self.book.as_mut().ok_or(WriteError::Mismatch("a retext without the styles of the part"))?;
@@ -1485,8 +1328,7 @@ impl Editor<'_, '_> {
         let name = self.list_style(&list.props)?;
         self.work.charge_attribute(self.limits)?;
         let t = &list.text;
-        let text =
-            format!("<{t}:list{} {t}:style-name=\"{}\">{}</{t}:list>", list.declare, super::splice::escape_value(&name, b'"'), list.items.concat());
+        let text = format!("<{t}:list{} {t}:style-name=\"{}\">{}</{t}:list>", list.declare, splice::escape_value(&name, b'"'), list.items.concat());
         self.splicer.insert(list.place, text);
         Ok(())
     }
@@ -1535,7 +1377,7 @@ impl Editor<'_, '_> {
         };
         let mut face = String::new();
         if let Some(f) = &font {
-            face.push_str(&format!(" {st}:font-name=\"{}\"", super::splice::escape_value(f, b'"')));
+            face.push_str(&format!(" {st}:font-name=\"{}\"", splice::escape_value(f, b'"')));
             attributes += 1;
         }
         if let Some(x) = spec.size {
@@ -1550,8 +1392,8 @@ impl Editor<'_, '_> {
         let text = format!(
             "<{t}:list-style{} {st}:name=\"{}\"><{t}:list-level-style-bullet {t}:level=\"1\" {t}:bullet-char=\"{}\">{level}{text_props}</{t}:list-level-style-bullet></{t}:list-style>",
             pfx.declare,
-            super::splice::escape_value(&name, b'"'),
-            super::splice::escape_value(&spec.bullet, b'"')
+            splice::escape_value(&name, b'"'),
+            splice::escape_value(&spec.bullet, b'"')
         );
         self.put_style(text)?;
         let book = self.book.as_mut().ok_or(WriteError::Mismatch("a list style without the styles of the part"))?;
@@ -1563,7 +1405,7 @@ impl Editor<'_, '_> {
 
     /// The name of the `style:font-face` of this part for `family`: the one it declares, else one this save adds (a face is written through a declaration in
     /// the same file's `office:font-face-decls`, added when missing).
-    fn face_name(&mut self, family: &str) -> Result<String, WriteError> {
+    pub(in crate::write) fn face_name(&mut self, family: &str) -> Result<String, WriteError> {
         if self.texts.by_family.is_none() {
             let mut map: HashMap<String, String> = HashMap::new();
             map.try_reserve(self.texts.faces.len())
@@ -1596,7 +1438,7 @@ impl Editor<'_, '_> {
 
     /// The name of a declared face for a name a held style gives a face, `local` being the attribute that gives it (`font-name`, `font-name-asian` or `font-name-complex`): **the name itself while
     /// the part declares a face of it**, and when it does not, the declared face of the family the cells put the paragraph's own text in for that script, which a declaration is added for when the
-    /// part has none (GATE1622-CROSS-FONTNAME: a table that lost a declaration wrote the name of it, which no face answers to, and LibreOffice drew the text in its fallback face). A name no cell of
+    /// part has none (a table that lost a declaration wrote the name of it, which no face answers to, and LibreOffice drew the text in its fallback face). A name no cell of
     /// the paragraph stands for is the file's own and is written as it was. The look is one step.
     pub(crate) fn declared_face_of(&mut self, local: &str, name: &str) -> Result<String, WriteError> {
         if self.texts.own_faces.is_empty() {
@@ -1619,7 +1461,7 @@ impl Editor<'_, '_> {
 
     /// Adds the declaration of a face of `family`, named by the family itself (and a number when a face of another family has the name).
     fn add_face(&mut self, family: &str) -> Result<String, WriteError> {
-        if family.is_empty() || super::splice::has_bad_char(family) || family.contains('\r') {
+        if family.is_empty() || splice::has_bad_char(family) || family.contains('\r') {
             return Err(WriteError::Unsupported(WORDS_FACE));
         }
         let auto = self.book.as_ref().and_then(|b| b.auto.clone()).filter(|a| !a.made);
@@ -1650,31 +1492,24 @@ impl Editor<'_, '_> {
         let pfx = Pfx::of(&mut self.scopes, scope, self.work);
         // The family between single quotes, or between double ones (written as references: the attribute's own quotes are double) when it holds a single quote.
         let quoted = if family.contains('\'') {
-            format!("&quot;{}&quot;", super::splice::escape_value(family, b'"'))
+            format!("&quot;{}&quot;", splice::escape_value(family, b'"'))
         } else {
-            format!("'{}'", super::splice::escape_value(family, b'"'))
+            format!("'{}'", splice::escape_value(family, b'"'))
         };
         let (st, svg) = (&pfx.style, &pfx.svg);
         self.texts.new_faces.push_str(&format!(
             "<{st}:font-face{} {st}:name=\"{}\" {svg}:font-family=\"{quoted}\"/>",
             pfx.declare,
-            super::splice::escape_value(&name, b'"')
+            splice::escape_value(&name, b'"')
         ));
         self.texts.faces_added.try_reserve(1).map_err(|_| WriteError::Limit { what: "memory for the font faces of a part", max: 0 })?;
         self.texts.faces_added.push((name.clone(), family.to_owned()));
         self.texts.faces.try_reserve(1).map_err(|_| WriteError::Limit { what: "memory for the font faces of a part", max: 0 })?;
-        self.texts.faces.push(super::scan::FaceDef { name: name.clone(), family: family.to_owned() });
+        self.texts.faces.push(markup::scan::FaceDef { name: name.clone(), family: family.to_owned() });
         if let Some(map) = self.texts.by_family.as_mut() {
             map.entry(family.to_owned()).or_insert_with(|| name.clone());
         }
         Ok(name)
-    }
-
-    /// Charges to the steps of the save the keys the walks of the indexes of this part's styles went over ([`StyleKeys::retain`]): a walk of an index is paid for where
-    /// the save is counted, whoever walks it.
-    pub(crate) fn count_index_walks(&mut self) {
-        let walked = self.texts.index_walks();
-        self.work.order_steps = self.work.order_steps.saturating_add(walked);
     }
 
     /// Puts the declarations of the faces this save added into `office:font-face-decls`, after the last, or makes the element (before `office:automatic-styles`)
@@ -1725,7 +1560,7 @@ impl Editor<'_, '_> {
     }
 
     /// The canonical text of a set of attributes, as the part would hold them: what two styles with one set of attributes have in common.
-    fn ops_key(&self, ops: &[Op]) -> Result<String, WriteError> {
+    pub(in crate::write) fn ops_key(&self, ops: &[Op]) -> Result<String, WriteError> {
         let mut parts: Vec<String> = Vec::new();
         for o in ops {
             let value = match &o.val {
@@ -1741,7 +1576,7 @@ impl Editor<'_, '_> {
 
     /// The style of `family` that holds the attributes of `props`: the one this save made or found for them, one the part holds with just these attributes (a
     /// style of no parent whose only property element is of the family's kind), or a new one named by R27.
-    fn style_for(&mut self, family: Fam, props: &Props) -> Result<Option<String>, WriteError> {
+    pub(in crate::write) fn style_for(&mut self, family: Fam, props: &Props) -> Result<Option<String>, WriteError> {
         if let Some(done) = self.texts.made.get(&family).and_then(|m| m.get(&props.key)) {
             return Ok(done.clone());
         }
@@ -1780,7 +1615,7 @@ impl Editor<'_, '_> {
                     index.entry(k).or_insert(*i);
                 }
             }
-            self.texts.index.insert(family, StyleKeys::new(index));
+            self.texts.index.insert(family, index);
         }
         // A style edited where it stands **after** the index was made is a miss as it is when the index is made later (above): what the index says of it is what the file
         // said, and the style says something else now. Looked at here, one look for a key, and not the index walked at each edit.
@@ -1841,7 +1676,7 @@ impl Editor<'_, '_> {
     /// **The automatic text style that says the size a text has when it states none**: `fo:font-size` in points, with DiaCraft's mark that the size is no row's
     /// ([`crate::ext::names::DEFAULT_SIZE_ATTR`]). LibreOffice takes no size from the default graphic style or from the shape's own styles (measured, 26.8.3.1: it draws such a text at 18 points), but it takes one from
     /// a span. One style for each size, put into the part once and shared by every text of the save.
-    pub(super) fn default_size_style(&mut self, inches: f64) -> Result<String, WriteError> {
+    pub(in crate::write) fn default_size_style(&mut self, inches: f64) -> Result<String, WriteError> {
         if let Some(name) = self.texts.default_sizes.get(&inches.to_bits()) {
             return Ok(name.clone());
         }
@@ -1857,7 +1692,7 @@ impl Editor<'_, '_> {
         let (s, fo) = (&pfx.style, &pfx.fo);
         let text = format!(
             "<{s}:style {s}:name=\"{}\" {s}:family=\"text\"{}><{s}:text-properties {fo}:font-size=\"{points}pt\" xmlns:diacraft=\"{}\" diacraft:{}=\"true\"/></{s}:style>",
-            super::splice::escape_value(&name, b'"'),
+            splice::escape_value(&name, b'"'),
             pfx.declare,
             diacraft_doc::DIACRAFT_URN,
             crate::ext::names::DEFAULT_SIZE_ATTR
@@ -1884,7 +1719,7 @@ impl Editor<'_, '_> {
         let s = &pfx.style;
         let text = format!(
             "<{s}:style {s}:name=\"{}\" {s}:family=\"{word}\"{}><{s}:{element}{attrs}/></{s}:style>",
-            super::splice::escape_value(&name, b'"'),
+            splice::escape_value(&name, b'"'),
             pfx.declare
         );
         self.put_style(text)?;
@@ -1892,6 +1727,20 @@ impl Editor<'_, '_> {
         book.written.push(Written { name: name.clone(), family, attrs: wrote, prop });
         Ok(name)
     }
+}
+
+/// The soft page breaks that stand between paragraphs right before the paragraph `at`, as anchors at its start (R10 item 1), with their places in the order of
+/// the text taken from `seq` (before the paragraph's own elements, which they stood before). Nothing is changed in the file.
+fn break_zeros(at: &ParaAt, cache: &NearCache, seq: &mut usize) -> Result<Vec<Zero>, WriteError> {
+    let range =
+        cache.breaks.get(at.brks.0..at.brks.1).ok_or(WriteError::Mismatch("the soft page breaks of a paragraph are not in the shape's list"))?;
+    let mut out: Vec<Zero> = Vec::new();
+    out.try_reserve_exact(range.len()).map_err(|_| WriteError::Limit { what: zero::MEMORY_WORDS, max: 0 })?;
+    for &(lead, end) in range {
+        out.push(Zero { bytes: (lead, end), at: 0, len: 0, field: None, scope: at.scope, seq: *seq, between: true, shown: None });
+        *seq = seq.saturating_add(1);
+    }
+    Ok(out)
 }
 
 /// The bytes of memory a paragraph's tokens hold while it is planned: a token for each piece of the content, and for each text or
@@ -1917,6 +1766,11 @@ fn take<'t>(text: &'t str, chars: &mut std::iter::Peekable<std::str::CharIndices
     text.get(start..end).ok_or(WriteError::Mismatch("characters of a paragraph that are not in its text"))
 }
 
+/// The change from the text of `old` to the text of `new`: `None` when the paragraphs are the same (the rows of a text that nothing in it uses are no
+/// change a file shows), an edit, or the words of why not. Two paragraphs are the same when their characters, the cells of their `Paragraph` row and
+/// the cells of the `Character` row of each run are; the `IX` of a row is no part of it, because the engine numbers the rows of a text anew when it
+/// formats part of one. The plan keeps those that are the same, edits those that differ, and puts in or takes out the paragraphs the model has more
+/// or fewer of.
 pub(crate) fn text_edit(
     old: &Shape,
     new: &Shape,
@@ -1924,11 +1778,11 @@ pub(crate) fn text_edit(
     steps: &mut u64,
     room: &mut u64,
 ) -> Result<Option<TextEdit>, &'static str> {
-    let ride = super::own::text_rows_ride(&new.sheet, steps);
+    let ride = elements::own::text_rows_ride(&new.sheet, steps);
     text_edit_with(old, new, palette, (steps, room), ride)
 }
 
-/// [`text_edit`], **the text's rows riding whole in DiaCraft's data when `rows_ride`** (`own::shape_change` carries them): a row that no character uses is kept there, and is
+/// [`text_edit()`], **the text's rows riding whole in DiaCraft's data when `rows_ride`** (`own::shape_change` carries them): a row that no character uses is kept there, and is
 /// no loss, so it is not refused.
 pub(crate) fn text_edit_with(
     old: &Shape,
@@ -1937,6 +1791,23 @@ pub(crate) fn text_edit_with(
     (steps, room): (&mut u64, &mut u64),
     rows_ride: bool,
 ) -> Result<Option<TextEdit>, &'static str> {
+    let (mut a, mut b, plan) = views_and_plan(old, new, palette, (&mut *steps, &mut *room))?;
+    let (all_kept, mut now) = text_edit::unused_rows(old, new, &plan, steps);
+    text_edit::check_unused_rows(rows_ride, all_kept, &b, &mut now, steps)?;
+    if all_kept {
+        return Ok(None);
+    }
+    text_edit::clear_kept_chars(&mut a, &mut b, &plan);
+    Ok(Some(TextEdit { old: a, new: b, steps: plan, in_data: false }))
+}
+
+/// The views of the two texts and their plan, after charging the memory a save may hold for them.
+fn views_and_plan(
+    old: &Shape,
+    new: &Shape,
+    palette: &dyn Fn(i64) -> Option<String>,
+    (steps, room): (&mut u64, &mut u64),
+) -> Result<ViewsAndPlan, &'static str> {
     // The lists of the paragraphs of the two texts, and the plan, are charged to the memory a save may hold before they are made: the paragraphs are counted
     // from the line feeds of the texts (a step for each part), and what they come to is taken from `room`, what is left of the estimate the gate made.
     let paragraphs = |s: &Shape| -> usize {
@@ -1954,53 +1825,21 @@ pub(crate) fn text_edit_with(
     let (before, after) = (paragraphs(old), paragraphs(new));
     let need = (before.saturating_add(after) as u64).saturating_mul(VIEW_BYTES).saturating_add((before.max(after) as u64).saturating_mul(PLAN_BYTES));
     *room = room.checked_sub(need).ok_or(MEMORY_WORDS)?;
-    let mut a = {
+    let a = {
         let (mut characters, mut paragraphs) =
             (Rows::of_values(&old.sheet, false, palette, steps), Rows::of_values(&old.sheet, true, palette, steps));
         runs::views(old.text.as_ref(), &mut characters, &mut paragraphs, steps)?
     };
-    let mut b = {
+    let b = {
         // A run's cell that holds a formula is written as its value, and the formula rides in DiaCraft's data (`own::sheet_change`).
         let (mut characters, mut paragraphs) =
             (Rows::of_values(&new.sheet, false, palette, steps), Rows::of_values(&new.sheet, true, palette, steps));
         runs::views(new.text.as_ref(), &mut characters, &mut paragraphs, steps)?
     };
     let plan = runs::plan(&a, &b, steps);
-    // The rows of a text that no character of it uses are not written, and the file would read as having none. With nothing else changed, a row the new
-    // sheet has and the old had no like of is a format with no character to carry it (the review; a renumbering of the rows is no such
-    // row). **Beside another edit** such a row is lost the same way, and it is refused when it is a format a person sees: the `Character` row in force at a
-    // paragraph with no character (a format on an empty paragraph, which sets the height of its line, parked 7, probe
-    // EMPTY_PARA_BOLD). A row that no marker of the text holds in force anywhere, or that only a stretch of no character inside a paragraph that has some does,
-        for v in &b {
-        if b.iter().any(|v| v.empty.as_ref().is_some_and(|p| now.contains(&(false, p.key.clone())))) {
-            return Err(WORDS_UNUSED_ROW);
-        }
-    }
-    if all_kept {
-        return Ok(None);
-    }
-    // What is kept is not written, and its characters are not needed again.
-    for s in &plan {
-        if let Step::Keep { old, new } = *s {
-            if let Some(v) = a.get_mut(old) {
-                v.chars = String::new();
-            }
-            if let Some(v) = b.get_mut(new) {
-                v.chars = String::new();
-            }
-        }
-    }
-    Ok(Some(TextEdit { old: a, new: b, steps: plan }))
+    Ok((a, b, plan))
 }
-enum Space {
-    fn len(self) -> usize {
-        match self {
-            Space::Spaces(n) => n,
-            _ => 1,
-        }
-    }
 
-    fn push_to(self, out: &mut String) {
 /// Where the tag that starts at `at` ends (after its `>`): a `>` inside a quoted value does not end it. `None` for a tag that is not closed.
 fn tag_end(content: &[u8], at: usize) -> Option<usize> {
     let mut quote: Option<u8> = None;
@@ -2024,7 +1863,7 @@ fn end_tag_after(content: &[u8], at: usize, name: &str) -> Option<usize> {
     ok.then_some(at + want)
 }
 
-/// Whether an element of a paragraph is a drawing object the reader holds whole where it stands (`read/text.rs`, a frame anchored as a character, a shape, a group): an element
+/// Whether an element of a paragraph is a drawing object the reader holds whole where it stands (`read/elements/text.rs`, a frame anchored as a character, a shape, a group): an element
 /// of the drawing or the 3-D vocabulary, by the prefixes the model writer writes them under.
 fn drawing_object(name: &str) -> bool {
     name.split_once(':').is_some_and(|(prefix, local)| matches!(prefix, "draw" | "dr3d") && !local.is_empty())
@@ -2094,78 +1933,7 @@ fn text_chars(raw: &[u8]) -> Option<(Vec<char>, bool)> {
 /// element, a comment, a zero-width element or a field that is not written whole with its end tag at once). `text_ns` says what the element named is, by the
 /// local name it has in the text namespace (`""` for any other).
 fn tokenize(bytes: &[u8], from: usize, to: usize, text_ns: &dyn Fn(&str) -> Option<&'static str>) -> Option<(Vec<Token>, bool)> {
-    let content = bytes.get(from..to)?;
-    let mut tokens = Vec::new();
-    let mut structure = false;
-    let mut at = 0usize;
-    while at < content.len() {
-        if content.get(at) == Some(&b'<') {
-            let close = tag_end(content, at)?;
-            let tag = std::str::from_utf8(content.get(at + 1..close - 1)?).ok()?;
-            let kind = text_ns(name)?;
-            let empty = tag.ends_with('/');
-            let mut next = close;
-            match (kind, closing) {
-                ("span", closing) => {
-                    structure = true;
-                    if closing {
-                        tokens.push(Token::SpanClose { end: from + close });
-                        let style = tag_attributes(content, at, close, &mut spans).and_then(|_| {
-                            let found = spans.iter().find(|a| content.get(a.name.0..a.name.1) == Some(wanted.as_bytes()))?;
-                            Some(crate::package::unescape(content.get(found.value.0..found.value.1)?))
-                        });
-                        tokens.push(Token::SpanOpen { style, at: from + at });
-                        if empty {
-                            tokens.push(Token::SpanClose { end: from + close });
-                        }
-                    }
-                }
-                (kind, false) if zero::mark_name(kind).is_some() => {
-                    // No content: written empty, or as the start tag with its end tag at once.
-                    let end = if empty { close } else { end_tag_after(content, close, name)? };
-                    structure = true;
-                    tokens.push(Token::Mark { bytes: (from + at, from + end) });
-                    next = end;
-                }
-                (kind, false) if zero::field_name(kind).is_some() => {
-                        let lt = content.get(close..)?.iter().position(|b| *b == b'<')? + close;
-                        let end = end_tag_after(content, lt, name)?;
-                        (text_chars(content.get(close..lt)?)?.0, end)
-                    };
-                    structure = true;
-                    tokens.push(Token::Field { bytes: (from + at, from + end), chars, kind });
-                    next = end;
-                }
-                ("tab", false) if empty => tokens.push(Token::Element(Space::Tab)),
-                ("line-break", false) if empty => tokens.push(Token::Element(Space::LineBreak)),
-                // A drawing object: zero-width, as a mark is, and whole, its own content and all.
-                ("", false) if drawing_object(name) => {
-                    let end = if empty { close } else { element_end(content, close, name)? };
-                    structure = true;
-                    tokens.push(Token::Mark { bytes: (from + at, from + end) });
-                    next = end;
-                }
-                ("s", false) if empty => {
-                    let count = tag_attributes(content, at, close, &mut spans)
-                        .and_then(|_| {
-                            let found = spans.iter().find(|a| content.get(a.name.0..a.name.1) == Some(wanted.as_bytes()))?;
-                            let value = crate::package::unescape(content.get(found.value.0..found.value.1)?);
-                            crate::read::units::integer(&value)
-                        })
-                        .unwrap_or(1);
-                    tokens.push(Token::Element(Space::Spaces(usize::try_from(count.clamp(1, MOST_SPACES)).unwrap_or(1))));
-                }
-                _ => return None,
-            }
-            at = next;
-        } else {
-            let end = content.get(at..)?.iter().position(|b| *b == b'<').map_or(content.len(), |p| at + p);
-            let (chars, reference) = text_chars(content.get(at..end)?)?;
-            tokens.push(Token::Text { span: (from + at, from + end), chars, reference });
-            at = end;
-        }
-    }
-    Some((tokens, structure))
+    tokens::Tokens::new(bytes, from, to, text_ns)?.run()
 }
 
 /// How many characters a run of raw text reads as: each run of white space is one, as the reader collapses it (indentation and the line feeds that
@@ -2310,32 +2078,14 @@ fn read_chars(tokens: &[Token], budget: usize) -> Option<String> {
 /// and the content between them replaced by `shown`, escaped. `None` for an element with no content to replace (an empty one, or bytes that are
 /// not a start tag, content and an end tag). The start tag ends at the first `>` outside a quoted attribute value.
 pub(crate) fn refreshed_field(element: &str, shown: &str) -> Option<String> {
-    let mut quote: Option<u8> = None;
-    let mut start_end = None;
-    for (i, b) in element.bytes().enumerate().skip(1) {
-        match (quote, b) {
-            (Some(q), _) if b == q => quote = None,
-            (Some(_), _) => {}
-            (None, b'"' | b'\'') => quote = Some(b),
-            (None, b'>') => {
-                start_end = Some(i + 1);
-                break;
-            }
-            _ => {}
-        }
-    }
-    let start_end = start_end?;
+    let start_end = tag_end(element.as_bytes(), 0)?;
     let head = element.get(..start_end)?;
     if head.ends_with("/>") {
         return None;
     }
     let end_start = element.rfind("</").filter(|at| *at >= start_end)?;
     let tail = element.get(end_start..)?;
-    Some(format!("{head}{}{tail}", escape_text(shown)))
-}
-
-pub(crate) fn escape_text(text: &str) -> String {
-    text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
+    Some(format!("{head}{}{tail}", diacraft_container::xml::escape::minimal_text(shown)))
 }
 
 /// The content that reads as `chars`, as R24 writes it: `text:s`, `text:tab` and `text:line-break` under the prefix `p`, `declare` on each. A run of
@@ -2344,7 +2094,7 @@ pub(crate) fn encode(chars: &str, p: &str, declare: &str) -> String {
     let mut out = String::new();
     let mut plain = String::new();
     let flush = |plain: &mut String, out: &mut String| {
-        out.push_str(&escape_text(plain));
+        out.push_str(&diacraft_container::xml::escape::minimal_text(plain));
         plain.clear();
     };
     let total = chars.chars().count();
@@ -2394,28 +2144,12 @@ pub(crate) fn encode(chars: &str, p: &str, declare: &str) -> String {
     out
 }
 
-struct ParaAt {
-    open: (usize, usize),
-    empty: bool,
-    close_start: usize,
-    end: usize,
-    scope: u32,
-    lead: usize,
-    item: Option<ItemAt>,
-    /// The outermost `text:list` the paragraph is in, as the bytes it takes: where a paragraph that is not the list's goes beside it.
-    list: Option<(usize, usize)>,
-    brk: Option<usize>,
-    /// The soft page breaks that stand right before the paragraph, as a range of [`NearCache::breaks`]: the anchors a block that writes it whole or takes it out carries
-    /// over (R10 item 3).
-    brks: (usize, usize),
-}
-
 /// `xml`, the paragraphs of a new shape's text, with the characters of each `text:p` inside one `text:span` of the style `style`: a span that holds spans of its own keeps their sizes, and
 /// the characters round them take the size of this one. A paragraph with no characters (`<text:p/>`) and every other element are left as they are.
 pub(crate) fn wrap_paragraphs(xml: &str, text: &str, style: &str) -> String {
     let open = format!("<{text}:p");
     let close = format!("</{text}:p>");
-    let span_open = format!("<{text}:span {text}:style-name=\"{}\">", super::splice::escape_value(style, b'"'));
+    let span_open = format!("<{text}:span {text}:style-name=\"{}\">", splice::escape_value(style, b'"'));
     let span_close = format!("</{text}:span>");
     let mut out = String::with_capacity(xml.len().saturating_add(64));
     let mut rest = xml;
@@ -2607,25 +2341,10 @@ fn reuse_from(runs: &[runs::Run], names: &[Option<String>], reuse: &mut HashMap<
     }
 }
 
-struct Base<'a> {
-    old: &'a View,
-    styles: &'a [Option<String>],
-    head: usize,
-    tail: usize,
-    old_len: usize,
-    new_len: usize,
-    /// The styles of the file the paragraph may edit where they stand ([`Editor::in_place_styles`]).
-    in_place: std::collections::HashSet<String>,
-}
-
-impl<'a> Base<'a> {
-    fn new(old: &'a View, new: &View, styles: &'a [Option<String>]) -> Base<'a> {
-    fn run_at(&self, start: usize) -> Option<(&'a str, &'a Props)> {
 /// Whether a start or empty tag in `content` is of the text namespace (by the prefix `text_prefix`) and of a local name `wanted` says yes to: a walk of the
 /// tags that maps nothing (the bytes of a paragraph the writer does not map).
 ///
-/// A tag that is not in the bytes or is not text is a fault of the part read ([`WriteError::Mismatch`]), and never a tag that holds nothing (the
-/// The paragraph would be taken for one with no element in it, and its elements lost).
+/// A tag that is not in the bytes or is not text is a fault of the part read ([`WriteError::Mismatch`]), and never a tag that holds nothing (the paragraph would be taken for one with no element in it, and its elements lost).
 fn holds_tag(content: &[u8], text_prefix: &str, wanted: impl Fn(&str) -> bool) -> Result<bool, WriteError> {
     let mut at = 0usize;
     while let Some(lt) = content.get(at..).and_then(|c| c.iter().position(|b| *b == b'<')) {
@@ -2661,20 +2380,24 @@ fn local_name(local: &str) -> &'static str {
     }
 }
 
-/// Reads back the paragraphs the save rewrote: each is read again from the part made by the same tokens and must be the text the model has.
-/// `edited` are the shapes' places in the part made (the page's place in the part and the element's ordinal) with the paragraphs written there.
+/// Reads back the paragraphs the save rewrote: each is read again from the part made by the same tokens and must be the text the model has, with the
+/// zero-width elements put in it each at its offset and with its bytes. A paragraph put in must have the paragraph style the writer named for
+/// it, in the place its number gives it (so two paragraphs of one text put in the wrong order are told apart by their styles), and a `text:p` that is
+/// the child of a list is refused (the reader skips it). The styles made are read back by [`crate::write::check_styles`], and the package made is
+/// read again through the reader when a paragraph was put in, taken out or made a list's. `edited` are the shapes' places in the part made (the
+/// page's place in the part and the element's ordinal) with the paragraphs written there.
 pub(crate) fn check_paragraphs(
     part: &[u8],
     kind: PartKind,
-    (edited, inserted, zeros): (&[super::PagedParas], &[super::PagedStyles], &[super::PagedZero]),
+    (edited, inserted, zeros): (&[crate::write::PagedParas], &[crate::write::PagedStyles], &[crate::write::PagedZero]),
     limits: &Limits,
     work: &mut WriteWork,
 ) -> Result<(), WriteError> {
     let failed = |words: &str| WriteError::SelfCheck(words.to_owned());
     let ask = Ask { styles: false, inside: edited.iter().map(|(page, ord, _)| (*page, *ord)).collect(), ..Ask::default() };
     let scan = scan_part_asking(part, kind, &ask, limits, work).map_err(|e| WriteError::SelfCheck(format!("the part made does not scan: {e}")))?;
-    // The paragraph style each paragraph put in must name, by the shape (indexed once: a look through the list for each shape is quadratic).
-    let mut named: HashMap<(usize, u32), &super::StyleNames> = HashMap::new();
+    let named = check_steps::named_styles(inserted, work)?;
+    let expected_zero = check_steps::expected_zero_elements(zeros)?;
     for (page, ord, paras) in edited {
         let shape = scan.pages.get(*page).and_then(|p| p.shape(*ord)).ok_or_else(|| failed("a shape whose text was written is not in the part"))?;
         let kids: Vec<&Kid> = scan
@@ -2688,7 +2411,7 @@ pub(crate) fn check_paragraphs(
             let Some(Kid::Para { open, empty, close_start, item, list, .. }) = kids.get(*index).copied() else {
                 return Err(failed("a paragraph written is not in the part"));
             };
-            // A paragraph in a list that is not the child of one of its items is one the reader skips (the review).
+            // A paragraph in a list that is not the child of one of its items is one the reader skips.
             if list.is_some() && item.is_none() {
                 return Err(failed("a paragraph written is a child of a list and not of one of its items, and the reader does not read it"));
             }
@@ -2785,65 +2508,5 @@ fn check_zero(part: &[u8], kids: &[&Kid], expect: &zero::Expect, work: &mut Writ
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use diacraft_doc::{Text, TextPart};
-
-    /// The check of the paragraphs written, each by itself (parked 2): a `text:p` that is the child of a list and not of a list
-        // Security finding (MEDIUM): `text:c` was parsed up to a million and a string of that many characters built for each element.
-        let content =
-            "a <t:bookmark t:name=\"B\"/> b<t:title>T&amp;U</t:title><t:reference-mark t:name=\"r\"></t:reference-mark><t:soft-page-break/>";
-        for content in [
-            "<t:title><t:span>x</t:span></t:title>",
-            "<t:bookmark>x</t:bookmark>",
-            "</t:bookmark>",
-            "</t:title>",
-            "<t:bookmark t:name=\"a",
-            "<t:title>x",
-        ] {
-        assert_eq!(
-            try_edit(span, "Hello", "Jello"),
-            Some((8, 9, "J".to_owned())),
-            "an edit that stops before the last character leaves the line feed"
-        );
-        assert_eq!(
-            try_edit(spaced, "Hello ", "Hello"),
-            None,
-            "the space alone taken out puts nothing after the word: the paragraph is written whole"
-        );
-        for (bytes, name) in [
-            (&b"</t:a >"[..], "t:a"),
-            (b"</t:b>", "t:a"),
-            (b"xxt:a>", "t:a"),
-            (b"<t:a>", "t:a"),
-            (b"</t:a", "t:a"),
-            (b"</t:aa>", "t:a"),
-            (b"", "t:a"),
-        ] {
-    use diacraft_doc::{Cell, CellName, Row, Section, Value};
-
-            text_edit(&a, &same, &runs::no_palette, &mut 0, &mut runs::all_the_room()).unwrap().is_none(),
-        let edit = text_edit(&a, &other, &runs::no_palette, &mut 0, &mut runs::all_the_room()).unwrap().unwrap();
-        assert!(text_edit(&a, &b, &runs::no_palette, &mut 0, &mut runs::all_the_room()).unwrap_err().contains("no character"));
-        let renumbered = shape(vec![chars("ab")], &[(0, &[]), (9, BOLD)], &[]);
-        assert!(text_edit(&a, &renumbered, &runs::no_palette, &mut 0, &mut runs::all_the_room()).unwrap().is_none());
-        let fewer = shape(vec![chars("ab")], &[(0, &[])], &[]);
-        assert!(
-            text_edit(&a, &fewer, &runs::no_palette, &mut 0, &mut runs::all_the_room()).unwrap().is_none(),
-        let edit = text_edit(&old, &new, &runs::no_palette, &mut 0, &mut runs::all_the_room()).unwrap().unwrap();
-        let edit = text_edit(&old, &blank, &runs::no_palette, &mut 0, &mut runs::all_the_room()).unwrap().unwrap();
-        let edit = text_edit(&old, &more, &runs::no_palette, &mut 0, &mut runs::all_the_room()).unwrap().unwrap();
-        let edit = text_edit(&more, &old, &runs::no_palette, &mut 0, &mut runs::all_the_room()).unwrap().unwrap();
-            let (mut c, mut p) = (Rows::of(&s.sheet, false, &runs::no_palette, &mut 0), Rows::of(&s.sheet, true, &runs::no_palette, &mut 0));
-            let (mut c, mut p) = (Rows::of(&s.sheet, false, &runs::no_palette, &mut 0), Rows::of(&s.sheet, true, &runs::no_palette, &mut 0));
-            let (mut c, mut p) = (Rows::of(&plain.sheet, false, &runs::no_palette, &mut 0), Rows::of(&plain.sheet, true, &runs::no_palette, &mut 0));
-        let words = |new: Shape| text_edit(&ok, &new, &runs::no_palette, &mut 0, &mut runs::all_the_room()).unwrap_err();
-        let edit = text_edit(&ok, &formula, &runs::no_palette, &mut 0, &mut runs::all_the_room()).unwrap().unwrap();
-        assert!(text_edit(&ok, &big, &runs::no_palette, &mut 0, &mut runs::all_the_room()).unwrap_err().contains("16 MiB"));
-        let lines = shape(vec![TextPart::Chars(Arc::from("\n".repeat(runs::MOST_PARAGRAPHS)))], &[], &[]);
-        assert!(text_edit(&ok, &lines, &runs::no_palette, &mut 0, &mut runs::all_the_room()).unwrap_err().contains("2,000,000 paragraphs"));
-        let (mut c, mut p) = (Rows::of(&rich.sheet, false, &runs::no_palette, &mut 0), Rows::of(&rich.sheet, true, &runs::no_palette, &mut 0));
-    fn paragraph(chars: &str, runs: &[(usize, usize, &str)]) -> View {
-        let tokens =
-            vec![token(Some("T0")), chars_token(1), Token::SpanClose { end: 0 }, token(Some("T1")), chars_token(1), Token::SpanClose { end: 0 }];
-}
+#[path = "../../../../../unit-tests/crates/odg/src/write/paragraphs/text/tests.rs"]
+mod tests;

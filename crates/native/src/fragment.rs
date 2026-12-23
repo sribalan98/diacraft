@@ -1,48 +1,23 @@
-//! **The shapes format of the clipboard** (the public specification is the section "The clipboard fragment" of `docs/diacraft-format.md`): a selection
-//! of shapes with what they use, as a small `.diacraft` package behind a header that says how long it is.
+//! **The shapes format of the clipboard**: a selection of shapes with what they use, as a small `.diacraft` package behind a header that
+//! says how long it is.
 //!
-//! ```text
-//!  0  magic     8 bytes  "DCSHAPES"
-//!  8  version   u16      2
-//! 10  flags     u16      0, or 1 for a marker
-//! 12  meta      u32      length of the meta block, bytes
-//! 16  package   u32      length of the package, bytes
-//! 20  checksum  u32      CRC-32 of the meta block and then the package
-//! 24  meta block, then package
-//! ```
-//!
-//! Numbers are little-endian. **The header says where the fragment ends**: bytes after it are not part of it, since a system clipboard may hand back more than was put
-//! on it. The package is the `.diacraft` package of a document of one page (the page the shapes were copied from, cut to the shapes selected and the settings they
-//! need) with the masters, styles, colour entries and face names they use, and their pictures. The meta block says what a paste needs beside the model: the box that
-//! held the shapes, for each shape of the page the map that carries a member copied alone out of its groups, and for each master whether its ids told it apart in the
-//! drawing it came from.
-//!
-//! ```text
-//! bounds          4 f64: left, bottom, right, top
-//! entries         u32 n, then n times: u8 flags (0, or bit 0: lifted out of groups, then bit 1: the map flips x and bit 2: it flips y); when lifted 3 f64: the
-//!                 map's angle in radians and its move right and up; u16 k, k u32: the IDs of the groups it left
-//! masters         u32 m, then m times: u32 ID, u8 flags (bit 0: its UniqueID is on no other master there; bit 1: so is its BaseID)
-//! source          u32 k, then k bytes: the absolute path of the drawing's file the shapes were copied from, UTF-8 (k = 0: none)
-//! ```
-//!
-//! **The source** (owner ruling on 2026-11-29, as fragment version 2): a copy from a drawing that has a file names that file, so that Paste as
-//! Hyperlink can link back to it. The path goes only in DiaCraft's own format, never in the copy a web page can read ([`without_source`]); one longer than
-//! [`MAX_SOURCE_CHARS`] characters, or holding a NUL, is not recorded. A reader takes it as hostile: its length is checked against the bytes of the meta block,
-//! it must be text of at most [`MAX_SOURCE_CHARS`] characters with no NUL, and nothing here opens or resolves it. **Version 2 alone is read**: a higher one is a
-//! newer DiaCraft's and a lower one is not known, and each is refused, in words.
-//!
-//! **A marker** ([`marker`], flags 1) stands for a copy that stayed with the program that made it (too large, or holding what the format cannot carry): its meta
-//! block is a `u64` that tells copies apart and it has no package. A reader refuses to paste it, and says the copy did not leave.
-//!
-//! **Never crash.** Every byte is another program's. The lengths are checked against the bytes there are and against [`MAX_BYTES`] before anything is made; the counts
-//! against the bytes that are left of the meta block; the checksum before the package is read; the package is read within [`Limits`] as a file is; and what the
-//! package holds is held to what a selection can hold, so that nothing a copy never puts there reaches a paste. A refusal is in words and never partial.
+//! The format is section 9 of `docs/diacraft-format.md`, "The clipboard fragment": the header and where the fragment ends (9.2), the
+//! meta block and its source (9.3), the package (9.4) and the marker ([`marker`], 9.5). **Version 2 alone is read.** The source names
+//! the drawing's file so that Paste as Hyperlink can link back to it; it goes only in DiaCraft's own format, never in the copy a web page
+//! can read ([`without_source`]), and nothing here opens or resolves it. **Never crash**: every length is checked against the bytes there
+//! are and against [`MAX_BYTES`] before anything is made, the counts against what is left of the meta block, the checksum before the
+//! package is read, the package within [`Limits`] as a file is, and what it holds against what a selection can hold; a refusal is in
+//! words and never partial.
+
+mod take;
 
 use std::collections::HashSet;
 
 use diacraft_doc::{Document, MAX_SHAPE_DEPTH, Shape};
 
 use crate::{Kind, Limits, NativeError, State, WriteOptions, read, write};
+
+use take::Take;
 
 /// The first bytes of a fragment.
 pub const MAGIC: [u8; 8] = *b"DCSHAPES";
@@ -61,13 +36,13 @@ pub const HEADER_BYTES: usize = 24;
 /// The most bytes a fragment may be: what one format of the system clipboard holds, the cap on a picture.
 pub const MAX_BYTES: usize = 64 * 1024 * 1024;
 /// The most bytes of the meta block.
-pub const MAX_META_BYTES: usize = 8 * 1024 * 1024;
+pub(crate) const MAX_META_BYTES: usize = 8 * 1024 * 1024;
 /// The most shapes, members counted, a fragment holds: what a copy takes at most.
 pub const MAX_SHAPES: usize = 50_000;
 /// The most masters a fragment holds: far more than a selection of a drawing uses.
 pub const MAX_MASTERS: usize = 4_096;
 /// The most groups a shape copied alone can have left: no deeper than the model nests.
-pub const MAX_LEAVES: usize = MAX_SHAPE_DEPTH;
+pub(crate) const MAX_LEAVES: usize = MAX_SHAPE_DEPTH;
 /// The most entries of the container a fragment may have: the document, one page, the masters, the pictures and the state.
 const MAX_PARTS: usize = 20_000;
 /// A coordinate of the box beyond this is no coordinate of a drawing.
@@ -164,6 +139,8 @@ struct Meta {
     source: Option<String>,
     /// Where the source's length is in the block.
     source_at: usize,
+}
+
 impl std::fmt::Display for FragmentError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
@@ -191,6 +168,7 @@ pub fn limits() -> Limits {
 }
 
 /// The marker of a copy that stays with the program that made it: `nonce` tells one copy's marker from another's.
+#[expect(clippy::cast_possible_truncation, reason = "the marker's length is a constant of a few bytes")]
 pub fn marker(nonce: u64) -> Vec<u8> {
     let body = nonce.to_le_bytes();
     let mut out = Vec::with_capacity(HEADER_BYTES + MARKER_BYTES);
@@ -333,7 +311,7 @@ pub fn encode(fragment: &Fragment) -> Result<Vec<u8>, FragmentError> {
         kind: Kind::Drawing,
         written_by: "DiaCraft clipboard".to_owned(),
         preview: None,
-        limits: Limits { max_file_bytes: u64::try_from(room).unwrap_or(u64::MAX), ..Limits::default() },
+        limits: Limits { max_file_bytes: u64::try_from(room).unwrap_or(u64::MAX), ..limits() },
     };
     let package = write(&fragment.document, &State::default(), None, &options)
         .map_err(|e| match e {
@@ -358,29 +336,6 @@ pub fn encode(fragment: &Fragment) -> Result<Vec<u8>, FragmentError> {
 /// A length of the header as a `usize`: past what a `usize` holds is past every cap.
 fn length(n: u32) -> usize {
     usize::try_from(n).unwrap_or(usize::MAX)
-}
-struct Take<'a>(&'a [u8]);
-
-impl<'a> Take<'a> {
-    /// The next `n` bytes.
-    fn bytes(&mut self, n: usize) -> Option<&'a [u8]> {
-    fn u8(&mut self) -> Option<u8> {
-        self.array().map(u8::from_le_bytes)
-    }
-
-    fn u16(&mut self) -> Option<u16> {
-        self.array().map(u16::from_le_bytes)
-    }
-
-    fn u32(&mut self) -> Option<u32> {
-        self.array().map(u32::from_le_bytes)
-    }
-
-    fn f64(&mut self) -> Option<f64> {
-        self.array().map(f64::from_le_bytes)
-    }
-}
-
 }
 
 fn read_meta(bytes: &[u8]) -> Result<Meta, FragmentError> {

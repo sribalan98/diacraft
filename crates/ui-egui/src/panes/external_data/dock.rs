@@ -1,5 +1,5 @@
 //! The External Data window below the drawing: across the drawing area's width, under its page tabs and a ShapeSheet docked below, over the status bar, with its
-//! title running up its left edge and, at the top of that strip, its Close button (census) and its menu. The person drags its top edge to make it taller or shorter.
+//! title running up its left edge and, at the top of that strip, its Close button and its menu. The person drags its top edge to make it taller or shorter.
 
 use egui::{Frame, Panel, Rect, Sense, Stroke, Ui, WidgetInfo, pos2, vec2};
 use serde_json::json;
@@ -7,8 +7,8 @@ use serde_json::json;
 use super::{DataDock, HEADINGS_H, LINE_H, TITLE, tabs};
 use crate::app::DiacraftApp;
 use crate::help::ScreenTips as _;
-use crate::theme::{self, Tokens, size};
-use crate::widgets::{self, paint_button_bg};
+use crate::window::theme::{self, Tokens, size};
+use crate::window::widgets::{self, paint_button_bg};
 
 /// The width of the strip that holds the title and the menu.
 const STRIP_W: f32 = 24.0;
@@ -50,8 +50,8 @@ impl DiacraftApp {
         self.note("externaldata", rect, true);
     }
 
-    /// The strip at the left: the Close button, the menu button, and the title running up under them (census).
-    fn external_data_strip(&mut self, ui: &mut Ui, t: &Tokens, strip: Rect) {
+    /// The strip at the left: the Close button, the menu button, and the title running up under them.
+    fn external_data_strip(&mut self, ui: &Ui, t: &Tokens, strip: Rect) {
         ui.painter().rect_filled(strip, 0.0, t.panel_header_fill);
         ui.painter().vline(strip.right() - 0.5, strip.y_range(), Stroke::new(1.0, t.separator));
         let close = Rect::from_center_size(pos2(strip.center().x, strip.top() + 13.0), vec2(BUTTON, BUTTON));
@@ -121,9 +121,9 @@ fn title_fitting(ui: &Ui, t: &Tokens, room: f32) -> std::sync::Arc<egui::Galley>
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../../unit-tests/crates/ui-egui/src/panes/external_data/dock/tests.rs"]
+mod tests;
 
 #[cfg(kani)]
-mod kani_proofs {
-}
+#[path = "../../../../../kani-tests/crates/ui-egui/src/panes/external_data/dock/kani_proofs.rs"]
+mod kani_proofs;

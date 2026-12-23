@@ -5,6 +5,7 @@ use diacraft_metafile as mf;
 use super::outline::shows;
 
 /// The most path segments that are looked at to tell whether two clips are the same: every segment a picture can hold, once.
+#[expect(clippy::cast_possible_truncation, reason = "MAX_POINTS (4,000,000) fits usize on every target")]
 const MOST_COMPARED: usize = mf::limits::MAX_POINTS as usize;
 
 /// What one shape is made of.
@@ -81,4 +82,5 @@ pub(super) fn pieces(picture: &mf::Picture) -> Vec<Piece<'_>> {
 }
 
 #[cfg(test)]
+#[path = "../../../../../../../unit-tests/crates/engine/src/draw/group/convert_group/metafile/pieces/tests.rs"]
 mod tests;

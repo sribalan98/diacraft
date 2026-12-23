@@ -22,8 +22,8 @@ use crate::ext::fingerprint::{Key, SHADOW_CELLS, shadow_fp};
 use crate::ext::names::Gone;
 use crate::ext::native::Display;
 use crate::ext::payload::Tier2;
-use crate::read::names::Ns;
-use crate::read::units;
+use crate::read::values::names::Ns;
+use crate::read::values::units;
 
 /// Where the shapes of one page are, by `ID`: made by one walk of the page the first time a shape is asked for.
 #[derive(Default)]
@@ -48,8 +48,11 @@ impl Places {
             paths
         });
         paths.get(&id).map(|path| ShapeRef { owner: Owner::Page(page.id), path: path.clone() })
+    }
+}
 
 /// A rounded whole number of a cell's value, 0 for none and for a value that is no number a type could be.
+#[expect(clippy::cast_possible_truncation, reason = "a finite value below 1e9 rounds inside i64")]
 fn whole(value: Option<f64>) -> i64 {
     value.filter(|n| n.is_finite() && n.abs() < 1.0e9).map_or(0, |n| n.round() as i64)
 }
@@ -159,6 +162,7 @@ fn put(sheet: &mut Sheet, name: &str, value: Value) {
 }
 
 /// A colour cell's value as the colour the file writes, in lower case: its `#rrggbb` text, or the colour a number of the palette names. `None` for any other value.
+#[expect(clippy::cast_possible_truncation, reason = "a palette index is checked whole from 0 to 1,000,000")]
 fn colour_of(doc: &Document, value: &Value) -> Option<Value> {
     if super::stylemap::is_colour(value.text()) {
         return Some(Value::from_text(&value.text().to_ascii_lowercase()));
@@ -301,7 +305,5 @@ pub(crate) fn stamp(t: &mut Tier2, markup: &Sheet) {
         } else {
             t.fps.remove(&attr);
         }
-    }
-}
     }
 }

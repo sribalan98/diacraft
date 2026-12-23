@@ -5,8 +5,11 @@ use std::sync::Arc;
 
 use diacraft_desktop::fallback::{Climb, Rung, Step, climb, configure_rung, ladder, step_of};
 use diacraft_desktop::graphics::{Candidate, GraphicsEnv, Memory, Rules, Setup, System, choose, rung_order, selector_with};
-use eframe::egui_wgpu::{WgpuConfiguration, WgpuError, WgpuSetup, WgpuSetupCreateNew};
-use eframe::wgpu::{self, Backend, Backends, DeviceType, InstanceFlags, PowerPreference};
+use eframe::egui_wgpu::{SurfaceErrorAction, WgpuConfiguration, WgpuError, WgpuSetup, WgpuSetupCreateNew};
+use eframe::wgpu::{self, Backend, Backends, CurrentSurfaceTexture, DeviceType, InstanceFlags, PowerPreference};
+
+/// Every try there is.
+const RUNGS: [Rung; 5] = [Rung::Usual, Rung::Dx12, Rung::Software, Rung::Gl, Rung::Anyway];
 
 fn gpu(name: &str, backend: Backend, device_type: DeviceType) -> Candidate {
     Candidate { name: name.to_owned(), backend, device_type, presents: true }
@@ -198,16 +201,26 @@ fn each_windows_try_asks_wgpu_for_the_back_ends_it_means() {
 }
 
 #[test]
-fn the_usual_try_is_the_configuration_the_window_always_had() {
+fn the_usual_try_keeps_the_back_ends_eframe_and_the_environment_give() {
     let usual = configure_rung(base(), System::Windows, &GraphicsEnv::default(), Rung::Usual, Arc::default());
-    let before = diacraft_desktop::graphics::configure(base(), System::Windows, &GraphicsEnv::default());
+    let eframe = base();
     assert_eq!(
         create_new(&usual).instance_descriptor.backends,
-        create_new(&before).instance_descriptor.backends,
+        create_new(&eframe).instance_descriptor.backends,
         "the back ends are eframe's and the environment's"
     );
-    assert_eq!(create_new(&usual).instance_descriptor.flags, create_new(&before).instance_descriptor.flags);
-    assert_eq!(create_new(&usual).power_preference, create_new(&before).power_preference);
+    assert_eq!(create_new(&usual).instance_descriptor.flags, create_new(&eframe).instance_descriptor.flags);
+    assert_eq!(create_new(&usual).power_preference, PowerPreference::HighPerformance);
+
+    let mac = configure_rung(base(), System::MacOs, &GraphicsEnv::default(), Rung::Usual, Arc::default());
+    assert_eq!(create_new(&mac).instance_descriptor.backends, create_new(&eframe).instance_descriptor.backends, "the back ends are eframe's");
+    assert_eq!(
+        create_new(&mac).instance_descriptor.flags,
+        create_new(&eframe).instance_descriptor.flags.difference(InstanceFlags::VALIDATION_INDIRECT_CALL),
+        "macOS leaves out the check of indirect draws"
+    );
+    assert_eq!(create_new(&mac).power_preference, PowerPreference::LowPower);
+
     // Linux's usual try is eframe's own choice.
     let linux = configure_rung(base(), System::Other, &GraphicsEnv::default(), Rung::Usual, Arc::default());
     assert!(create_new(&linux).native_adapter_selector.is_none());
@@ -232,6 +245,46 @@ fn a_mac_leaves_out_the_check_of_indirect_draws_in_every_try() {
     for rung in [Rung::Usual, Rung::Anyway] {
         let config = configure_rung(base(), System::MacOs, &GraphicsEnv::default(), rung, Arc::default());
         assert_eq!(create_new(&config).instance_descriptor.flags, flags.difference(InstanceFlags::VALIDATION_INDIRECT_CALL), "{rung:?}");
+    }
+}
+
+// ---- a window the system gives no picture to draw on ----
+
+/// What the window does when the system answers `status` in place of a picture to draw on, as a word.
+fn answer(config: &WgpuConfiguration, status: &CurrentSurfaceTexture) -> &'static str {
+    match (*config.on_surface_status)(status) {
+        SurfaceErrorAction::SkipFrame => "skip the frame",
+        SurfaceErrorAction::Reconfigure => "configure and draw again",
+        SurfaceErrorAction::RecreateSurface => "make the surface again",
+    }
+}
+
+#[test]
+fn a_mac_draws_again_a_picture_that_the_system_did_not_take_in_time() {
+    for env in [GraphicsEnv::default(), asks_for("metal")] {
+        for rung in RUNGS {
+            let mac = configure_rung(base(), System::MacOs, &env, rung, Arc::default());
+            assert_eq!(answer(&mac, &CurrentSurfaceTexture::Timeout), "configure and draw again", "{rung:?}, {env:?}");
+        }
+    }
+}
+
+/// On Linux and Windows a hidden window can have no picture for as long as it is hidden, and each try for one holds the window: it waits for the next event.
+#[test]
+fn every_other_answer_of_the_system_is_met_as_eframe_meets_it() {
+    use CurrentSurfaceTexture::{Lost, Occluded, Outdated, Timeout, Validation};
+    let eframe = base();
+    assert_eq!(answer(&eframe, &Timeout), "skip the frame");
+    for system in [System::MacOs, System::Windows, System::Other] {
+        for rung in RUNGS {
+            let config = configure_rung(base(), system, &GraphicsEnv::default(), rung, Arc::default());
+            for status in [Timeout, Occluded, Outdated, Lost, Validation] {
+                if system == System::MacOs && matches!(status, Timeout) {
+                    continue;
+                }
+                assert_eq!(answer(&config, &status), answer(&eframe, &status), "{system:?}, {rung:?}, {status:?}");
+            }
+        }
     }
 }
 

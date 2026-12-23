@@ -16,7 +16,7 @@ You can also right-click a shape that has a data graphic and choose Data, then *
 
 ## The items {#items}
 
-The table lists the items in the order the data graphic holds them, with the field each shows, how it is displayed (Text, Data Bar, Icon Set or Color by Value) and where it stands. **Default** means the item stands where the default position says.
+The table lists the items in the order the data graphic holds them. Each row gives the field the item shows, how it is displayed and where it stands. It is displayed as Text, Data Bar, Icon Set or Color by Value. **Default** means the item stands where the default position says.
 
 - **New Item...** opens [Edit Item](topic:edit-data-graphic-item) for a new item. Its **OK** puts the item in the list, and nothing changes in the drawing until you choose OK or Apply here.
 - **Edit Item...**, or a double click on a row, opens Edit Item for the row. The field of an item that exists is changed in the **Data Field** list of its row.
@@ -32,7 +32,7 @@ The table lists the items in the order the data graphic holds them, with the fie
 **Apply changes to** is in Edit Data Graphic only.
 
 - **All shapes with this data graphic** changes the data graphic itself, and every shape that has it is drawn again.
-- **Only selected shapes** gives the shapes selected when the dialog opened a copy of the data graphic with your changes, under a new name, and leaves the others as they were. It is greyed when no shape was selected.
+- **Only selected shapes** makes a copy of the data graphic with your changes, under a new name. The shapes selected when the dialog opened get the copy, and the others stay as they were. It is greyed when no shape was selected.
 
 ## Finish {#finish}
 
@@ -40,8 +40,16 @@ The table lists the items in the order the data graphic holds them, with the fie
 - **Apply** makes the change and keeps the dialog open, as the Edit Data Graphic of what it made. It is greyed until something has changed.
 - **Cancel** and [Esc](key:Escape) change nothing.
 
-A change is one undo step. In **New Data Graphic**, OK and Apply wait until there is an item. With shapes selected they ask "Apply this data graphic to the selected shapes?". **Yes** makes the data graphic and gives it to the shapes, in place of any data graphic they have, in one undo step. **No** only makes it, and you can choose it in Available Data Graphics later. [Esc](key:Escape) goes back to the dialog and makes nothing.
+A change is one undo step.
+
+In **New Data Graphic**, OK and Apply wait until there is an item. With shapes selected they ask "Apply this data graphic to the selected shapes?".
+
+**Yes** makes the data graphic and gives it to the shapes, in place of any data graphic they have, in one undo step. **No** only makes it, and you can choose it in Available Data Graphics later. [Esc](key:Escape) goes back to the dialog and makes nothing.
 
 ## Apply after Linking Data to Shapes {#after-linking}
 
-[Apply after Linking Data to Shapes](cmd:data_graphic.after_link) is a check mark under the same menu. While it is on, a shape you link to a row of data gets a data graphic if it has none: the same one as a shape that is already linked to that row, or else the design you used last on the page. Shapes you make by dragging rows onto the page get a data graphic named after the data set. It is on in a new drawing, and each drawing keeps its own setting.
+[Apply after Linking Data to Shapes](cmd:data_graphic.after_link) is a check mark under the same menu. It is on in a new drawing, and each drawing keeps its own setting.
+
+While it is on, a shape you link to a row of data gets a data graphic if it has none. It gets the data graphic of a shape already linked to that row, or else the design you used last on the page.
+
+Shapes you make by dragging rows onto the page get a data graphic named after the data set.

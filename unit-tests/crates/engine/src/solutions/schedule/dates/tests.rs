@@ -32,3 +32,10 @@ fn today_reads_the_clock_in_utc() {
     assert_eq!(today(Some(1_827_619_200)), Some(Date::constant(2027, 12, 1)));
     assert_eq!(today(None), None);
 }
+
+#[test]
+fn a_clock_past_the_calendar_gives_no_date() {
+    for now in [99_999_999_999_999, i64::MAX, i64::MIN] {
+        assert_eq!(today(Some(now)), None, "{now} seconds");
+    }
+}

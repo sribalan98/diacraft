@@ -1,8 +1,40 @@
+//! Reading a file from disk into memory, bounded, and the file a document was opened from ([`OpenFile`]): the one place this crate meets the file
+//! system, for `file.open` and the CLI's `oracle`. A path is hostile as the file at its end is ([`read_file`]), and no message holds the path or the
+//! system's own text, which carries it.
+//!
+//! **With automation roots in force** ([`crate::file_access`]) every function here that is given a path asks first whether the roots let it be read
+//! or written, and reads and writes **the real path** that answer gives; with none in force the path is used as it is given (`docs/mcp.md` "Keeping
+//! files to the folders you grant"). **Where there is no file system (the browser) the file is in memory** ([`crate::memfs`]): every function that
+//! meets the disk meets the store instead, with the same answers and refusals (`docs/web-app.md` "Files in the browser").
+
+mod content_stamp;
+mod drawio_image;
+mod excalidraw_export;
+mod file_error;
+mod file_format;
+mod file_stamp;
+mod save_error;
+
+pub use drawio_image::DrawioImage;
+
+pub use excalidraw_export::ExcalidrawExport;
+
+pub use file_format::FileFormat;
+
+pub use content_stamp::ContentStamp;
+
+pub use save_error::{SaveError, save_file, save_target, write_target};
+
+pub use file_stamp::FileStamp;
+
+pub use file_error::FileError;
 
 use crate::memory::Hold;
 use std::fmt;
 use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
 use diacraft_doc::stamp::Stamp;
 use diacraft_mxfile::write_file::FileLimits;
 
@@ -34,6 +66,7 @@ pub const DRAWIO_SAVE_TYPES: [&str; 1] = ["drawio"];
 pub const DRAWIO_OTHER_TYPE: &str = "dio";
 
 /// The type of an Excalidraw scene, as a list of types names it: the one of the three forms of [`ExcalidrawExport`] that is a drawing's own file and not a copy.
+pub(crate) const EXCALIDRAW_SAVE_TYPE: &str = "excalidraw";
 
 /// Why a file of the program's own (a pre-built stencil file) was not read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -81,6 +114,9 @@ pub struct OpenFile {
     /// How the file looked on the disk when it was read or written, or `None` when that is not known.
     stamp: Option<FileStamp>,
     /// The file the path led to when the drawing was opened or saved, when the path is a link: a save writes that file, though the link may lead
+    /// elsewhere by then. `None` when the path is the file itself.
+    target: Option<PathBuf>,
+    /// Whether the file has a path of its own: `false` for bytes with no path ([`OpenFile::from_template`]: no command makes such a file, since a new drawing keeps no file's bytes, NP10),
     /// whose drawing is saved to no file but one it is given.
     named: bool,
     /// What a drawing that came from an `.odg` keeps beside the bytes: the index that maps each shape of the model to its element in them, and the
@@ -98,6 +134,7 @@ pub struct OpenFile {
     content_stamp: ContentStamp,
     /// The extension of the type the file was read as (or was last saved as), by what the package is and not by what the file is called: `vsdx`, `vssx`,
     /// `odg` and so on. `None` for a drawing that has no file of a type yet (a new drawing, one made from a template). What Save As offers and gives a name
+    /// typed with no extension (an `.odg` called `a.vsdx` is offered the `.odg` kinds, not the VSDX kinds, which the engine refuses for it).
     extension: Option<&'static str>,
     /// What the model of the drawing took of the memory when the file was read (`Stats::memory_bytes` of the reader, and for an `.odg` the read's own estimate of the model):
     /// what a read of another file must leave room for beside the bytes ([`OpenFile::held_bytes`]). What the drawing has grown by since is not in it.
@@ -158,6 +195,7 @@ impl OpenFile {
         self.hold.bytes()
     }
 
+    /// The bytes of a package that a drawing with no file yet stands on: they have no path, and `path()` is empty. **No command makes one**: a new drawing, from a
     /// template or not, keeps no file's bytes (NP10), and what it was made from is its model. It remains for the `.odg` drawings' tests of a first save.
     pub fn from_template(bytes: Vec<u8>) -> OpenFile {
         let hold = Arc::new(Hold::new(u64::try_from(bytes.len()).unwrap_or(u64::MAX)));
@@ -219,6 +257,7 @@ impl OpenFile {
 
     /// This file, an `.odg` whose shapes are where `state` says they are in its bytes.
     #[must_use]
+    pub(crate) fn with_odg(mut self, state: OdgState) -> OpenFile {
         self.odg = Some(state);
         self
     }
@@ -230,6 +269,7 @@ impl OpenFile {
 
     /// This file, a `.diacraft` package whose kind and copied-from state are `state`.
     #[must_use]
+    pub(crate) fn with_native(mut self, state: NativeState) -> OpenFile {
         self.native = Some(state);
         self
     }
@@ -241,6 +281,7 @@ impl OpenFile {
 
     /// This file, with the content stamp of its model as the file says it (a `.diacraft` file's `state.xml`): known, or none when the file has none ([`ContentStamp`]).
     #[must_use]
+    pub(crate) fn with_content_stamp(mut self, stamp: Option<Stamp>) -> OpenFile {
         self.content_stamp = ContentStamp::known(stamp);
         self
     }
@@ -248,17 +289,20 @@ impl OpenFile {
     /// This file, a VSDX file read as a foreign file, whose content stamp is **pending**: the fingerprint of the model as it was read is made when something needs it, from
     /// the document the drawing was read as (which the session gives the stamp to keep when it opens the file, [`ContentStamp::keep`]), and neither at the open nor at a save.
     #[must_use]
+    pub(crate) fn with_pending_content_stamp(mut self) -> OpenFile {
         self.content_stamp = ContentStamp::pending();
         self
     }
 
     /// This file, with the content stamp of the file it replaces (a save carries it: the stamp is the drawing's, not the file's).
     #[must_use]
+    pub(crate) fn with_content_stamp_cell(mut self, stamp: ContentStamp) -> OpenFile {
         self.content_stamp = stamp;
         self
     }
 
     /// The content stamp of the file, as it stands: pending, known or none. The session resolves a pending one (`Session::content_stamp`).
+    pub(crate) fn content_stamp_cell(&self) -> &ContentStamp {
         &self.content_stamp
     }
 
@@ -271,6 +315,7 @@ impl OpenFile {
 
     /// This file, a draw.io file that a Save As wrote in the form `state` says. The file keeps no bytes.
     #[must_use]
+    pub(crate) fn with_drawio(mut self, state: DrawioState) -> OpenFile {
         self.drawio = Some(state);
         self
     }
@@ -282,6 +327,7 @@ impl OpenFile {
 
     /// This file, an Excalidraw scene that a Save As wrote as `state` says. The file keeps no bytes.
     #[must_use]
+    pub(crate) fn with_scene(mut self, state: SceneState) -> OpenFile {
         self.scene = Some(state);
         self
     }
@@ -351,6 +397,7 @@ impl OpenFile {
     }
 
     /// Whether the drawing came from a **flat** OpenDocument file (`.fodg`: one XML document), told from the file's own bytes as `file.open` told
+    /// it, so that what the file is called decides nothing. A drawing opened from one is read like any other and is saved **by Save alone, back as a flat file**: not by Save As, and not as an `.odg` or another type (turning a flat document into a package is not written yet).
     pub fn is_flat(&self) -> bool {
         self.odg.is_some() && diacraft_odg::Form::of(&self.bytes) == diacraft_odg::Form::Flat
     }
@@ -362,6 +409,7 @@ impl OpenFile {
 
     /// This file, as it looked on the disk when it was read or written.
     #[must_use]
+    pub(crate) fn with_stamp(mut self, stamp: Option<FileStamp>) -> OpenFile {
         self.stamp = stamp;
         self
     }
@@ -435,10 +483,17 @@ pub fn package_file_cap(limits: &diacraft_vsdx::Limits) -> u64 {
 
 /// The bytes of the regular file at `path`, which must be at most `max_bytes`.
 ///
+/// The path is looked at first (`metadata`: a link is followed, so a link to a regular file is read and a link to a folder is not), and a folder, a
+/// device, a pipe and a file that is not there are refused before a byte is read. The file is opened without waiting (`O_NONBLOCK` where the system
+/// has it), and what was opened is looked at again, so that the answer is about the file that is read and not about the one the path named a moment
+/// before, and a path swapped for a pipe in between does not block the caller. A file larger than the cap is refused from its size and again from the
+/// bytes that really came (it may grow while it is read), and the buffer is reserved with `try_reserve`, so a size that cannot be had is an error and
+/// not an abort.
 pub fn read_file(path: &Path, max_bytes: u64) -> Result<Vec<u8>, FileError> {
     read_file_stamped(path, max_bytes).map(|(bytes, _)| bytes)
 }
 
+/// The first bytes, at most `most`, of the regular file at `path`: what a look at a file's kind reads ([`crate::drop_kind()`]). A file in memory stays, whatever it is read as.
 pub(crate) fn read_head(path: &Path, most: usize) -> Result<Vec<u8>, FileError> {
     if crate::memfs::active() {
         return crate::memfs::head(path, most);
@@ -472,6 +527,7 @@ pub fn file_len(path: &Path) -> Result<u64, FileError> {
 
 /// How the regular file at `path` looks now (its size and modified time), from a look at the path as [`file_len`] makes it: a link is followed, the automation roots are asked, and a path that
 /// names nothing, a folder or a device is refused, **without opening anything**. A stencil that was read from the file is taken again when this is what it looked like then.
+pub(crate) fn file_stamp(path: &Path) -> Result<FileStamp, FileError> {
     if crate::memfs::active() {
         return crate::memfs::stamp(path).ok_or(FileError::NotFound);
     }
@@ -513,6 +569,7 @@ fn read_stamped(path: &Path, max_bytes: u64, name: &str) -> Result<(Vec<u8>, Fil
     }
     read_opened_stamped(&real, max_bytes, name)
 }
+
 /// The bytes of the file `name` in `dir`, a folder of the program's own files, which must be exactly `bytes` long: the size is looked at before a byte is read, and again after.
 ///
 /// **No person names this path**, so the automation roots are not asked (they hold what a caller of the control channel names, and a caller names neither the folder nor the file). `name` is one
@@ -587,6 +644,8 @@ fn read_within(mut file: impl Read, size: u64, max_bytes: u64, name: &str) -> Re
     Ok(bytes)
 }
 
+/// Where the link at `path` leads, resolved now; `None` when `path` is not a link (or leads nowhere).
+pub(crate) fn resolved_link(path: &Path) -> Option<PathBuf> {
     // A file in memory is no link.
     if crate::memfs::active() {
         return None;
@@ -600,10 +659,12 @@ pub(crate) fn note_save_made() {
     SAVES_MADE.with(|made| made.set(made.get().saturating_add(1)));
 }
 
+/// The caps the draw.io writer is held to in the calling thread: its own, unless a test holds others (`seams::with_drawio_caps`).
 pub(crate) fn drawio_caps() -> FileLimits {
     DRAWIO_CAPS.with(std::cell::Cell::get).unwrap_or_default()
 }
 
+/// The budgets a scene is written within: those the scene reader opens a file within, unless a test holds others (`seams::with_scene_limits`).
 pub(crate) fn scene_limits() -> diacraft_scenejson::Limits {
     SCENE_LIMITS.with(|held| held.borrow().clone()).unwrap_or_default()
 }
@@ -613,3 +674,14 @@ pub(crate) fn drawio_extension(extension: &str) -> Option<&'static str> {
     DRAWIO_SAVE_TYPES.into_iter().chain([DRAWIO_OTHER_TYPE]).find(|name| name.eq_ignore_ascii_case(extension))
 }
 
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/io/disk/file/fixtures.rs"]
+mod fixtures;
+
+#[cfg(any(test, feature = "test-support"))]
+#[path = "../../../../../unit-tests/crates/engine/src/io/disk/file/seams.rs"]
+pub mod seams;
+
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/io/disk/file/tests.rs"]
+mod tests;

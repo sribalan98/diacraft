@@ -1,7 +1,7 @@
 //! What a double click on a shape does as far as its `EventDblClick` says (OPENGROUPWIN).
 //!
 //! No group window exists, so a group whose cell calls `OPENGROUPWIN()` is told so and a shape that is no group is left alone; every other cell is the default. The window's
-//! own tests (`crates/ui-egui/tests/it/group_text.rs`) hold what the person sees; these hold the reading of the cell.
+//! own tests (`integration-tests/crates/ui-egui/it/edit/group_text/group_text.rs`) hold what the person sees; these hold the reading of the cell.
 
 use diacraft_engine::doc::Document;
 use diacraft_engine::draw::double_click::{DoubleClick, NO_GROUP_WINDOWS, on_double_click};

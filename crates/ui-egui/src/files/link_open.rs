@@ -1,22 +1,13 @@
 //! Opening a web or mail address (vectors).
 //!
-//! **One place.** `DiacraftApp::open_address` is the only place of the window that hands an address to the system: the link a click follows (`insert_links.rs`), `window.followLink` of a
-//! program started with `--automation-open-links`, the licence names of the splash and About panel, and About's GitHub link (`splash.rs`). Every address passes the engine's last check first
-//! (`diacraft_engine::draw::links::check_opening`: an address of the one list, written as a follow writes it, with no backslash and no longer than the limit), whatever wrote it. The licence
-//! addresses and the repository's are constants of ours and pass it too.
-//!
-//! **Only a person's click opens one** (Q72 (a), Q73 (a)). A click the control channel sends (`ui.click` and the rest: the frame is handed synthetic input) opens nothing and says so in the
-//! status bar. `window.followLink` answers the address and opens nothing, unless the program was started with `--automation-open-links` (`DiacraftApp::with_automation_open_links`, which
-//! nothing but that start option calls: no command, no channel and no settings file sets it).
-//!
-//! **Who opens.** The desktop app gives the window an opener (`DiacraftApp::with_url_opener`, `apps/diacraft/src/open_link.rs`). It runs on a thread of its own, one address at a time, and its
-//! answer is told in the status bar: a click while one runs is answered in words and starts no second, and nothing waits for the thread when the program closes. A browser that could not be
-//! started is said with the address, and a person's click on those words copies it. With no opener (the browser version), egui's `OpenUrl` opens a new tab.
-//!
-//! **The activation token** (Linux). A Wayland compositor lets another program take the front only with a token of the window that was clicked (the xdg-activation
-//! protocol; on X11 it is a start-up notification id). So on a Linux window the address first waits: the window lets go of any token that came late, asks for a fresh one, and hands
-//! the address to the opener with it, or without one after [`TOKEN_WAIT`] (a compositor with no such protocol answers nothing). The opener puts it where the browser reads it. Elsewhere,
-//! and in a window with no window system behind it, the address is handed over at once and no word differs.
+//! **One place.** `DiacraftApp::open_address` is the only place of the window that hands an address to the system: a followed link
+//! (`insert/links.rs`), `window.followLink`, the licence names of the splash and About, and About's GitHub link (`splash.rs`). Every address
+//! passes the engine's last check first (`diacraft_engine::draw::links::check_opening`), whatever wrote it. **Only a person's click opens
+//! one**, and `window.followLink` only for a program started with `--automation-open-links` (`docs/commands/clipboard.md`, "Following a
+//! link"). The desktop app's opener ([`UrlOpener`], `apps/diacraft/src/open_link.rs`) runs on a thread of its own, one address at a time,
+//! and nothing waits for it when the program closes; the browser version opens a new tab with egui's `OpenUrl`. **On Linux** the address
+//! first waits up to [`TOKEN_WAIT`] for the click's activation token (the xdg-activation protocol; a start-up notification id on X11),
+//! so that the browser may take the front; elsewhere, and with no window system, it is handed over at once.
 
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
@@ -96,13 +87,12 @@ impl DiacraftApp {
         self
     }
 
-    /// Lets `window.followLink` open an address (`--automation-open-links`, Q73 (a)). Only the start of the program calls it.
+    /// Lets `window.followLink` open an address (`--automation-open-links`). Only the start of the program calls it.
     #[must_use]
     pub fn with_automation_open_links(mut self) -> DiacraftApp {
         self.automation_open_links = true;
         self
     }
-
 
     /// Whether `url` can be handed to the system now: it passes the last check, and none is being opened. → why not, in words.
     pub(crate) fn can_open_address(&self, url: &str) -> Result<(), String> {
@@ -254,6 +244,7 @@ impl DiacraftApp {
         self.ui.insert.links_out.failed.as_ref().filter(|(said, _)| said == words).map(|(_, url)| url.as_str())
     }
 }
+
 /// The window's own. On Linux eframe asks winit for the token and keeps the answer on the frame; elsewhere, and with no window (a test), none can come.
 impl ActivationTokens for eframe::Frame {
     fn request(&mut self) -> bool {
@@ -273,3 +264,6 @@ impl ActivationTokens for eframe::Frame {
     }
 }
 
+#[cfg(any(test, feature = "test-support"))]
+#[path = "../../../../unit-tests/crates/ui-egui/src/files/link_open/seams.rs"]
+mod seams;

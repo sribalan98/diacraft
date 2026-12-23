@@ -7,26 +7,30 @@
 //! The order the changes are sent in matters twice over, and [`changes`] holds to both: a column is moved after those that end before it, and where one column takes the name
 //! another is giving up (two swapping theirs), the names are changed first, in an order in which each is free when it is given.
 //!
-//! **Provisional** until census ask: the name of the undo step.
+//! **Provisional**: the name of the undo step is DiaCraft's own.
+
+mod line;
+
 use diacraft_engine::doc::{MAX_NAME_CHARS, lang, page_name_key};
 use diacraft_engine::{EngineError, MAX_BATCH_STEPS, Result};
 use egui::{Context, Id, Key, Modifiers, RichText, TextEdit, Ui, WidgetInfo, vec2};
 use serde_json::{Map, Value, json};
 
 use super::currency_names::currencies;
-use super::types_units::{Outcome, TypesUnits, Typing};
+use super::types_units::{Outcome, TypesUnits};
 use crate::app::DiacraftApp;
-use crate::insert_links::{heading, list_row};
-use crate::shape_data::words as refusal_words;
-use crate::theme::{self, Tokens, size};
+use crate::dialogs::shape_data::words as refusal_words;
+use crate::insert::links::{heading, list_row};
+use crate::window::theme::{self, Tokens, size};
+use line::Line;
 
 /// The window command that opens the dialog.
 const ID: &str = "window.columnSettings";
 /// The name of the dialog's one step of Undo.
 const STEP: &str = "Column Settings";
 const WIDTH_WORDS: &str = "Width in pixels is a whole number from 16 to 2,000.";
-
-type Seen = Vec<(String, egui::Rect, bool)>;
+/// The width of the dialog's column of action buttons, in points.
+const BUTTONS_W: f32 = 112.0;
 
 /// Why OK is refused: the line it is about, and the words.
 enum Refusal {
@@ -55,6 +59,13 @@ enum Press {
     Cancel,
 }
 
+/// What a frame of the dialog asked: the press, and whether a renamed line ended with its name kept.
+#[derive(Default)]
+struct Pressed {
+    press: Option<Press>,
+    rename_ended: Option<bool>,
+}
+
 /// The Column Settings dialog, while it is open.
 pub(super) struct ColumnSettings {
     set: u32,
@@ -68,6 +79,8 @@ pub(super) struct ColumnSettings {
     /// Types and Units, over this dialog.
     types: Option<TypesUnits>,
 }
+
+type Seen = Vec<(String, egui::Rect, bool)>;
 
 impl ColumnSettings {
     /// What the window state says of the dialog.
@@ -91,12 +104,11 @@ impl ColumnSettings {
         })
     }
 
-    /// One line: a box that shows or hides the column, and its name, which is a box to type in while it is renamed. → whether the typing of a name ended, and whether it is kept.
-    fn line_row(&mut self, ui: &mut Ui, t: &Tokens, at: usize, pressed: &mut Option<Press>, seen: &mut Seen) -> Option<bool> {
+    /// One line: a box that shows or hides the column, and its name, which is a box to type in while it is renamed.
+    fn line_row(&mut self, ui: &mut Ui, t: &Tokens, at: usize, pressed: &mut Pressed, seen: &mut Seen) {
         let chosen = self.chosen == at;
         let renaming = self.renaming.as_mut().filter(|r| r.line == at);
-        let line = self.lines.get_mut(at)?;
-        let mut ended = None;
+        let Some(line) = self.lines.get_mut(at) else { return };
         ui.horizontal(|ui| {
             let tick = ui.add(egui::Checkbox::without_text(&mut line.visible));
             let shown = line.visible;
@@ -104,11 +116,11 @@ impl ColumnSettings {
             tick.widget_info(|| WidgetInfo::selected(egui::Role::CheckBox, true, shown, format!("Show {name}")));
             seen.push((format!("columns.check.{at}"), tick.rect, true));
             if tick.clicked() {
-                *pressed = Some(Press::Choose(at));
+                pressed.press = Some(Press::Choose(at));
             }
             let Some(renaming) = renaming else {
                 if list_row(ui, t, &line.name, chosen, format!("columns.line.{at}"), seen) {
-                    *pressed = Some(Press::Choose(at));
+                    pressed.press = Some(Press::Choose(at));
                 }
                 return;
             };
@@ -127,10 +139,9 @@ impl ColumnSettings {
                 renaming.focus = false;
             } else if typed.lost_focus() {
                 // Escape puts the name back, and is not also the dialog's Cancel.
-                ended = Some(!ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)));
+                pressed.rename_ended = Some(!ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)));
             }
         });
-        ended
     }
 
     /// Ends the typing of a name, keeping it or putting back what the line held.
@@ -266,24 +277,50 @@ impl DiacraftApp {
     fn column_settings_card(&mut self, ctx: &Context, t: Tokens, d: &mut ColumnSettings) -> Option<Press> {
         let screen = ctx.content_rect();
         let width = (screen.width() - 60.0).clamp(340.0, 480.0);
-        let buttons_w = 112.0;
-        let list_w = width - buttons_w - 16.0;
+        let list_w = width - BUTTONS_W - 16.0;
         // The list is this tall from the first frame, so that the card does not grow into its place over several of them.
         let list_h = (screen.height() - 290.0).clamp(80.0, 230.0);
-        let mut pressed = None;
+        let mut pressed = Pressed::default();
         // Types and Units, over this dialog, has the keys while it is open.
         let covered = d.types.is_some();
         let list_open = egui::Popup::is_any_open(ctx);
+        column_settings_enter_key(ctx, d, covered, list_open, &mut pressed);
         let mut seen = Seen::new();
-        let mut ended = None;
         let modal = egui::Modal::new(Id::unique("column_settings_dialog")).backdrop_color(t.scrim).frame(Self::card_frame(&t)).show(ctx, |ui| {
             ui.set_width(width);
+            column_settings_title(ui, &t);
+            column_settings_columns(ui, &t, d, &mut pressed, &mut seen, list_w, list_h);
+            column_settings_width(ui, &t, d, &mut seen);
+            column_settings_error(ui, &t, d, &mut seen);
+            column_settings_buttons(ui, &mut pressed, &mut seen);
+        });
+        crate::dialogs::ask::keep_centred(ctx, modal.response.rect);
+        self.note_column_settings_seen(seen);
+        apply_column_settings_rename(d, &pressed);
+        column_settings_escape_key(ctx, covered, list_open, &mut pressed);
+        pressed.press
+    }
+
+    /// Notes the rects the dialog drew, for the control channel.
+    fn note_column_settings_seen(&mut self, seen: Seen) {
+        for (name, rect, enabled) in seen {
+            self.note(name, rect, enabled);
+        }
+    }
+}
+
+/// The dialog's title.
+fn column_settings_title(ui: &mut Ui, t: &Tokens) {
     ui.label(words(STEP).font(theme::font(size::TAB + 1.0)).color(t.text));
     ui.add_space(8.0);
+}
+
+/// The source columns list and the buttons that act on the chosen one.
+fn column_settings_columns(ui: &mut Ui, t: &Tokens, d: &mut ColumnSettings, pressed: &mut Pressed, seen: &mut Seen, list_w: f32, list_h: f32) {
     ui.horizontal_top(|ui| {
         ui.vertical(|ui| {
             ui.set_width(list_w);
-                    heading(ui, &t, "Source columns");
+            heading(ui, t, "Source columns");
             egui::ScrollArea::vertical()
                 .id_salt("column_settings_list")
                 .min_scrolled_height(list_h)
@@ -293,7 +330,7 @@ impl DiacraftApp {
                     ui.set_width(list_w - 8.0);
                     ui.spacing_mut().item_spacing.y = 2.0;
                     for at in 0..d.lines.len() {
-                                ended = d.line_row(ui, &t, at, &mut pressed, &mut seen).or(ended);
+                        d.line_row(ui, t, at, pressed, seen);
                     }
                 });
         });
@@ -308,14 +345,18 @@ impl DiacraftApp {
                 ("Reset Name", "columns.reset", at < count, Press::Reset),
                 ("Data Type...", "columns.type", at < count, Press::Type),
             ] {
-                        let button = ui.add_enabled(enabled, egui::Button::new(words(label)).min_size(vec2(buttons_w, 24.0)));
+                let button = ui.add_enabled(enabled, egui::Button::new(words(label)).min_size(vec2(BUTTONS_W, 24.0)));
                 seen.push((name.to_owned(), button.rect, enabled));
                 if button.clicked() {
-                            pressed = Some(press);
-                        }
-                    }
-                });
-            });
+                    pressed.press = Some(press);
+                }
+            }
+        });
+    });
+}
+
+/// The width box of the chosen column.
+fn column_settings_width(ui: &mut Ui, t: &Tokens, d: &mut ColumnSettings, seen: &mut Seen) {
     ui.add_space(6.0);
     ui.horizontal(|ui| {
         ui.label(words("Width in pixels").color(t.text));
@@ -333,64 +374,58 @@ impl DiacraftApp {
             seen.push(("columns.width".to_owned(), typed.rect, true));
         }
     });
+}
+
+/// The refusal of OK, when there is one.
+fn column_settings_error(ui: &mut Ui, t: &Tokens, d: &ColumnSettings, seen: &mut Seen) {
     if let Some(error) = &d.error {
         ui.add_space(4.0);
         let said = ui.add(egui::Label::new(words(error.as_str()).color(t.notice_text)).wrap());
         seen.push(("columns.error".to_owned(), said.rect, true));
     }
-            ui.add_space(8.0);
-            ui.horizontal(|ui| {
-                crate::widgets::dialog_help(ui, "column_settings", None);
+}
+
+/// Help, OK and Cancel.
+fn column_settings_buttons(ui: &mut Ui, pressed: &mut Pressed, seen: &mut Seen) {
+    ui.add_space(8.0);
+    ui.horizontal(|ui| {
+        crate::window::widgets::dialog_help(ui, "column_settings", None);
         for (label, name, press) in [("OK", "columns.ok", Press::Ok), ("Cancel", "columns.cancel", Press::Cancel)] {
             let button = ui.add(egui::Button::new(words(label)).min_size(vec2(84.0, 26.0)));
             seen.push((name.to_owned(), button.rect, true));
             if button.clicked() {
-                        pressed = Some(press);
-                    }
-                }
-            });
-        });
-        crate::ask::keep_centred(ctx, modal.response.rect);
-        for (name, rect, enabled) in seen {
-            self.note(name, rect, enabled);
+                pressed.press = Some(press);
+            }
         }
-        if let Some(keep) = ended {
+    });
+}
+
+/// Enter is OK while the dialog has the keys.
+fn column_settings_enter_key(ctx: &Context, d: &ColumnSettings, covered: bool, list_open: bool, pressed: &mut Pressed) {
     let idle = !covered && !list_open && d.renaming.is_none() && ctx.memory(|m| m.focused().is_none());
     if idle && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Enter)) {
-            pressed = Some(Press::Ok);
-        }
+        pressed.press = Some(Press::Ok);
+    }
+}
+
+/// Escape is Cancel while the dialog has the keys.
+fn column_settings_escape_key(ctx: &Context, covered: bool, list_open: bool, pressed: &mut Pressed) {
+    if !covered && !list_open && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
+        pressed.press = Some(Press::Cancel);
+    }
+}
+
+/// Keeps or puts back the name of a rename that ended.
+fn apply_column_settings_rename(d: &mut ColumnSettings, pressed: &Pressed) {
+    if let Some(keep) = pressed.rename_ended {
         d.end_rename(keep);
     }
-        if !covered && !list_open && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
-            pressed = Some(Press::Cancel);
-        }
-        pressed
-    }
+}
 
 fn words(text: impl Into<String>) -> RichText {
     RichText::new(text).font(theme::font(size::LABEL))
 }
 
-/// One column of the dialog.
-struct Line {
-    /// The column as the drawing held it when the dialog opened, which OK compares the draft with.
-    was: Column,
-    /// The place it had then.
-    place: usize,
-    name: String,
-    visible: bool,
-    /// The width as typed.
-    width: String,
-    /// What Types and Units shows of the column when it is first opened, and what its OK gave.
-    shown: Typing,
-    typing: Option<Typing>,
-}
-
-impl Line {
-    fn of(column: &Column, place: usize, drawing_language: &str, first_currency: &str) -> Line {
-    fn renamed(&self) -> bool {
-    fn width_changed(&self) -> bool {
-    fn width_typed(&self) -> Option<u32> {
 /// The first reason to refuse the draft, if there is one.
 fn refusal(lines: &[Line]) -> Option<Refusal> {
     for (at, line) in lines.iter().enumerate().filter(|(_, line)| line.renamed()) {
@@ -524,32 +559,10 @@ fn changes(set: u32, lines: &[Line]) -> Vec<Value> {
     calls
 }
 
-}
-
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../../unit-tests/crates/ui-egui/src/panes/external_data/column_settings/tests.rs"]
+mod tests;
 
 #[cfg(kani)]
-mod kani_proofs {
-    //! Kani harnesses of the moves Column Settings sends ([`moves`]).
-    //!
-    //! * `the_moves_of_any_places_stay_in_range_2`: for a dialog of two columns and any places at all (two lines of one place, places past the last), no move is out of
-    //!   range and each line moves at most once, in the order of the lines.
-    //!
-    //! A line is built with empty texts: [`moves`] reads only the lines' places. Called: `moves`, `Line`'s fields, `Column::new` and `Typing`'s fields.
-    //!
-    //! **Not proved here:**
-    //! * that the moves, applied in order as `DataSet::move_column` applies them, put the columns in the order of the lines: past 600 s at two lines (the data set's
-    //!   order as a fixed array), and out of memory at two lines with a `Vec` model. Three lines ran out of memory for the range law too: [`moves`] reads each line's
-    //!   place at a symbolic index of a `Vec` of large `Line`s, which the solver works over the whole buffer. The unit test `the_moves_sent_reach_every_order` checks
-    //!   all 24 orders of four columns against the data set;
-    //! * `Line::width_typed` (a width taken only from 16 to 2,000, as its digits write): over any part of a concrete text of eight characters it ran out of memory (it
-    //!   collects the characters but commas into a `String` and parses it: the symbolic-text shape). Its unit test
-    //!   `a_width_is_taken_in_its_range_and_a_name_must_be_the_columns_own` holds it;
-    //! * `rename_order` (each rename's name is free when it is given). Its state is names in a `Vec<String>` searched for a name and put in lower case, the shape that
-    //!   ran out of the solver's reach at two names; its loop is a `for` over a bounded range, so it ends. The unit tests
-    //!   `two_columns_that_swap_their_names_get_them` and `the_moves_sent_reach_every_order` hold it.
-    use super::{Line, Typing, moves};
-    moves_of!(the_moves_of_any_places_stay_in_range_2, 2);
-}
+#[path = "../../../../../kani-tests/crates/ui-egui/src/panes/external_data/column_settings/kani_proofs.rs"]
+mod kani_proofs;

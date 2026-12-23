@@ -3,8 +3,8 @@
 use egui::{Align2, CornerRadius, Id, Pos2, Rect, Response, Sense, Shape, Stroke, Ui, pos2, vec2};
 
 use super::tree::{Line, Node};
-use crate::theme::{self, Tokens, size};
-use crate::widgets::{self, paint_button_bg};
+use crate::window::theme::{self, Tokens, size};
+use crate::window::widgets::{self, paint_button_bg};
 
 /// The height of a row, in points.
 pub(super) const ROW_H: f32 = 22.0;

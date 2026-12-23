@@ -1,19 +1,11 @@
 //! Third-party licences: the window that shows `THIRD-PARTY-LICENSES.txt`, the libraries DiaCraft is built from and the licences they are under.
 //!
-//! **Why it is here.** The licences of the libraries ask that their notices travel with the programs. Every download carries the file beside the programs (and the
-//! install puts it under `share/doc/diacraft`), and the program carries it too: [`TEXT`] is the file, built into the window, so that About can show it whatever
-//! the program is next to, and whether the person moved the program out of the folder it came in. The web build has no folder to carry a file in: it shows the
-//! list of its own crates, `THIRD-PARTY-LICENSES-WEB.txt`, and the website links the same file. **The web build does not carry that file inside its module** (
-//! `asset_host.rs`): the page fetches it, from a hashed file of the site beside the app, when the window first opens, and the window says that it is loading, or why it could
-//! not be had, in the place of the list. The files are made by `cargo xtask licenses` and kept current by `cargo xtask licenses --check`; this module reads them as they are.
-//!
-//! **A command, not a button's own code.** `app.licenses` opens the window (and `app.licenses {close: true}` closes it), and the About panel's link, like a program on
-//! the control channel, runs that command. The window is a modal card over the shade (`ask.rs`): while it is up nothing under it takes the keys or the pointer. Escape,
-//! the Close button and the command close it.
-//!
-//! **The list.** The file is some 8,000 lines, and some of its lines are long paragraphs of a licence text. They are broken at [`COLUMNS`] columns, at a space where
-//! there is one, once ([`rows`]), and the window lists only the rows that are in view (`ScrollArea::show_rows`), so that a frame does not lay out the whole file. Page
-//! Up, Page Down, Home, End and the arrow keys scroll it, as the wheel and the bar do.
+//! The libraries' licences ask that their notices travel with the programs, so the desktop window carries the file built in ([`TEXT`]) and
+//! About can show it wherever the program was moved. The web build fetches its own list, `THIRD-PARTY-LICENSES-WEB.txt`, when the window first
+//! opens (`asset_host.rs`), and says in its place that it is loading or why it could not be had (`docs/architecture.md`, "The start-up splash
+//! and the build line"). `cargo xtask licenses` makes the files. The command `app.licenses` opens and closes the window, and About's link runs
+//! it too; the window is a modal card (`ask.rs`) that Escape and Close close. The file is some 8,000 lines: it is broken at [`COLUMNS`] once
+//! (`rows`), and only the rows in view are laid out (`ScrollArea::show_rows`); the paging and arrow keys scroll it as the wheel does.
 
 use std::sync::Arc;
 
@@ -21,13 +13,13 @@ use egui::{Context, FontId, Id, Key, Label, Modifiers, RichText, ScrollArea, Tex
 use serde_json::{Value, json};
 
 use crate::app::DiacraftApp;
-use crate::asset_host::{Asset, Fetch, Source};
-use crate::theme::{self, Tokens, size};
+use crate::host::asset_host::{Asset, Fetch, Source};
+use crate::window::theme::{self, Tokens, size};
 
 /// The notices of the desktop programs, as `cargo xtask licenses` made them: the file of the repository, and of every download. **Not in the web build**, which fetches its own list (the
 /// crates of `diacraft-web` alone; the website links the same file beside the app).
 #[cfg(not(target_arch = "wasm32"))]
-pub const TEXT: &str = include_str!("../../../THIRD-PARTY-LICENSES.txt");
+pub const TEXT: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../THIRD-PARTY-LICENSES.txt"));
 
 /// What the window says over the list. The desktop programs' file comes in every download; the web build's is the file of the repository that the website
 /// links beside the app (the web build is no download).
@@ -40,7 +32,7 @@ pub const INTRO: &str = if cfg!(target_arch = "wasm32") {
 /// The columns a row of the list is broken at.
 pub const COLUMNS: usize = 100;
 
-/// The most rows [`wrap_rows`] makes: a text that would make more is cut, with a row that says so. The file is far below it; the limit is for the function, which
+/// The most rows `wrap_rows` makes: a text that would make more is cut, with a row that says so. The file is far below it; the limit is for the function, which
 /// the tests give any text.
 const MOST_ROWS: usize = 200_000;
 
@@ -48,7 +40,7 @@ const MOST_ROWS: usize = 200_000;
 const FONT_SIZE: f32 = 11.0;
 
 /// What the window says in the place of the list while the list is on its way, and when it could not be had.
-pub const WAIT: &str = "Loading the list of licences\u{2026}";
+pub(crate) const WAIT: &str = "Loading the list of licences\u{2026}";
 
 /// The rows the window lists: waiting for the text, made from it, or why not.
 #[derive(Clone)]
@@ -66,7 +58,7 @@ pub(crate) struct Listing {
 
 /// The window while it is open.
 #[derive(Debug, Default)]
-pub struct LicensesWindow {
+pub(crate) struct LicensesWindow {
     /// Where the list is scrolled to, in points from the top, as the last frame left it.
     offset: f32,
     /// Where a key asks the list to go at the next frame.
@@ -133,12 +125,19 @@ impl DiacraftApp {
     /// Draws the window over the drawing area, and closes it on Escape or Close.
     pub(crate) fn licenses_window(&mut self, ctx: &Context, t: Tokens) {
         let Some(mut window) = self.ui.licenses.take() else { return };
+        let (rows, row_h, list_h, close) = self.licenses_card(ctx, t, &mut window);
+        scroll_licenses_with_keys(ctx, rows, row_h, list_h, &mut window);
         if close {
             // Gone: the frame that follows is drawn without it.
             ctx.request_repaint();
         } else {
             self.ui.licenses = Some(window);
         }
+    }
+
+    /// The card over the drawing area: its fixed size, the list or the notice in its place, the Close button and Escape. Returns the number of rows,
+    /// a row's height, the list's height and whether the window should close.
+    fn licenses_card(&mut self, ctx: &Context, t: Tokens, window: &mut LicensesWindow) -> (usize, f32, f32, bool) {
         let screen = ctx.content_rect();
         let width = (screen.width() - 60.0).clamp(280.0, 780.0);
         // A fixed height: a window that finds its size from its list takes frames to settle in the middle of the screen.
@@ -196,21 +195,26 @@ impl DiacraftApp {
             ui.spacing_mut().item_spacing.y = spacing;
             ui.add_space(8.0);
             ui.horizontal(|ui| {
-                crate::widgets::dialog_help(ui, "licenses_window", None);
+                crate::window::widgets::dialog_help(ui, "licenses_window", None);
                 let button = ui.add(egui::Button::new(RichText::new("Close").font(theme::font(size::LABEL))).min_size(vec2(84.0, 26.0)));
                 seen.push(("licenses.close", button.rect));
                 close = button.clicked();
             });
         });
-        crate::ask::keep_centred(ctx, modal.response.rect);
+        crate::dialogs::ask::keep_centred(ctx, modal.response.rect);
         for (name, rect) in seen {
             self.note(name, rect, true);
         }
         if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
             close = true;
         }
-        // The keys that move a list: a page, a line, and the ends. The next frame puts the list there.
-        let end = rows.len() as f32 * row_h;
+        (rows.len(), row_h, list_h, close)
+    }
+}
+
+/// The keys that move the list: a page, a line, and the ends. The next frame puts the list there.
+fn scroll_licenses_with_keys(ctx: &Context, rows: usize, row_h: f32, list_h: f32, window: &mut LicensesWindow) {
+    let end = rows as f32 * row_h;
     let at = window.offset;
     let to = ctx.input_mut(|i| {
         [
@@ -229,18 +233,20 @@ impl DiacraftApp {
         window.scroll_to = Some(to);
         ctx.request_repaint();
     }
+}
 
 /// What the window says in the place of the list when it could not be had: the reason (which names the list), a way to try again, and where else the text is.
-pub fn failed_words(reason: &str) -> String {
+pub(crate) fn failed_words(reason: &str) -> String {
     let mut chars = reason.trim().chars();
     let sentence: String = chars.next().map_or_else(String::new, |first| first.to_uppercase().chain(chars).collect());
     let sentence = if sentence.is_empty() { "The list of third-party licences could not be had".to_owned() } else { sentence };
     format!("{sentence}. Reload the page to try again; the same text is the file the website links beside the app.")
 }
+
 /// Breaks `text` into rows of at most `columns` characters (between 8 and 1,000): each line of the text is a row, or, when it is longer, a row for each piece of it,
 /// broken at the last space that fits (or at the width where there is none), the pieces after the first indented as the line is, up to a quarter of the width. Tabs
 /// become four spaces and other control characters are dropped. A text of more than [`MOST_ROWS`] rows is cut.
-pub fn wrap_rows(text: &str, columns: usize) -> Vec<String> {
+pub(crate) fn wrap_rows(text: &str, columns: usize) -> Vec<String> {
     let columns = columns.clamp(8, 1000);
     let mut rows = Vec::new();
     for line in text.lines() {
@@ -291,14 +297,6 @@ fn wrap_line(line: &str, columns: usize, rows: &mut Vec<String>) {
     }
 }
 
-    }
-}
-
 #[cfg(test)]
-mod tests {
-        assert!(
-            failed_words("").starts_with("The list of third-party licences could not be had."),
-            "a reason with nothing in it is still a sentence"
-        );
-        let rows = rows();
-}
+#[path = "../../../../unit-tests/crates/ui-egui/src/window/licenses/tests.rs"]
+mod tests;

@@ -1,6 +1,7 @@
-//! The concern 1: the style sheets of a drawing that came from a VSDX file are written by the model writer, or carried, and never refused for what the package it makes
-//! holds. A VSDX file's root style holds cells of its own where the package's root (made by the reader of its defaults) holds the file's, and its style sheets may name three different
-//! style sheets where an OpenDocument style names one parent: the splice path's rule ("a change of a style sheet the file holds") was applied to a package that holds none.
+//! The style sheets of a drawing that came from a VSDX file are written by the model writer, or carried, and never refused for what the package it
+//! makes holds. A VSDX file's root style holds cells of its own where the package's root (made by the reader of its defaults) holds the file's, and
+//! its style sheets may name three different style sheets where an OpenDocument style names one parent: the splice path's rule ("a change of a style
+//! sheet the file holds") was applied to a package that holds none.
 
 use std::sync::Arc;
 
@@ -8,7 +9,7 @@ use diacraft_doc::{Cell, CellName, Document, Links, RawAttrs, Sheet, Style, Valu
 use diacraft_odg::package::Package;
 use diacraft_odg::{Limits, WriteError, WriteOptions, read, write_with};
 
-use crate::model_write::blank;
+use crate::write::model::document::model_write::blank;
 
 /// The identity and the cells of each style sheet: what a read of the file must give back.
 /// What a style sheet shows: its `ID`, names, links and the values of its cells.

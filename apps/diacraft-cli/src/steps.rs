@@ -1,16 +1,12 @@
 //! The steps of `diacraft-cli run`: read, checked and counted before the first one runs.
 //!
-//! The steps come from the command line (`--cmd`) and from files or standard input (`--commands`), which are
-//! untrusted: a run takes at most [`MAX_STEPS`] steps and [`MAX_BYTES`] of `--commands` text in all, however many
-//! sources they come from. A `--commands` source is a JSON array of `{"command": ID, "params": {...}}` objects
-//! (`"id"` may stand for `"command"`, as in the MCP `command_batch` tool) or one such object per line (JSON Lines).
-//! Anything wrong in any source is an error naming the source and the step, and no step has run by then.
+//! The steps come from `--cmd` and from `--commands` files or standard input, which are untrusted: a run takes at most [`MAX_STEPS`] steps
+//! and [`MAX_BYTES`] of `--commands` text, all sources together. A source is a JSON array of `{"command": ID, "params": {...}}` objects
+//! (`"id"` may stand for `"command"`, as in the MCP `command_batch` tool) or one such object per line (JSON Lines). Anything wrong in any
+//! source is an error that names the source and the step, before any step has run.
 //!
-//! Parsing JSON costs far more memory than the text is long (a JSON value is some tens of times its text for small
-//! objects: about 1.1 to 1.5 GiB for a 16 MiB line, and about 2 GiB when the objects are nested deeply, measured), and an
-//! array is parsed whole before its steps can be counted. So the array form is limited to
-//! [`MAX_ARRAY_BYTES`] in all, and a line of JSON Lines to [`MAX_LINE_BYTES`], the size of one line of the MCP server;
-//! a larger input is written as JSON Lines, where only a line at a time is parsed.
+//! An array is parsed whole before its steps can be counted, and parsing takes far more memory than the text, so the arrays are held to
+//! [`MAX_ARRAY_BYTES`] and a line to [`MAX_LINE_BYTES`]. A larger input is written as JSON Lines, parsed a line at a time.
 
 use std::io::Read;
 
@@ -25,7 +21,8 @@ pub const MAX_STEPS: usize = sample::MAX_STEPS;
 /// Most bytes of `--commands` text in one run: 64 MiB.
 pub const MAX_BYTES: usize = sample::MAX_BYTES;
 
-/// Most bytes of JSON array text in one run, all the arrays together: 16 MiB.
+/// Most bytes of JSON array text in one run, all the arrays together: 16 MiB. A parsed JSON value is some tens of times its text for small
+/// objects (measured: about 1.1 to 1.5 GiB for 16 MiB, and about 2 GiB when the objects are nested deeply), and an array is parsed whole.
 pub const MAX_ARRAY_BYTES: usize = 16 * 1024 * 1024;
 
 /// Most bytes in one line of JSON Lines: 16 MiB.

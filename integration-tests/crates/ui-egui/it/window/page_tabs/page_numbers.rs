@@ -1,4 +1,4 @@
-//! public issue #19 in the window: a drawing whose file lists its background page first opens on its first foreground page, the tabs and "Page N of M" number the
+//! Public issue #19 in the window: a drawing whose file lists its background page first opens on its first foreground page, the tabs and "Page N of M" number the
 //! foreground pages first and the background page after them, and `document.inspect` lists the pages in that same order. The model keeps the file's order.
 //!
 //! The fixture is our own, built in code from the structure the issue describes. No file of the issue is used.
@@ -88,7 +88,7 @@ fn the_tabs_the_status_bar_and_document_inspect_number_the_foreground_pages_firs
 #[test]
 #[ignore = "writes a picture of the window to PAGEORDER_DUMP, for a person to look at"]
 fn a_look_at_the_page_tabs() {
-    use crate::stencils::{Textures, paint, save_png};
+    use crate::stencils::stencils::{Textures, paint, save_png};
     let out = std::path::PathBuf::from(std::env::var_os("PAGEORDER_DUMP").expect("PAGEORDER_DUMP names the folder to write to"));
     let dir = TempDir::new("page-numbers-look");
     let textures = Textures::default();

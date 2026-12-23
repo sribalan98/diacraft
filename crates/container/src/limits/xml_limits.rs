@@ -1,3 +1,5 @@
+//! What an XML tree may be.
+
 /// Element depth of an XML part (maximum seen 26). The depth of nested `Shape` elements (maximum seen 11, cap 200) is
 /// inside this one: an element in a `Shape` is deeper than the shape.
 pub const MAX_XML_DEPTH: usize = 200;
@@ -16,6 +18,7 @@ pub const MAX_XML_ATTR_BYTES: usize = 1024 * 1024;
 /// What an XML tree may be. [`XmlLimits::default`] holds the constants above.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct XmlLimits {
+    /// Deepest element nesting: [`MAX_XML_DEPTH`], and never more than [`XML_DEPTH_CEILING`](crate::limits::XML_DEPTH_CEILING) whatever this says.
     pub max_depth: usize,
     /// Most items in the tree: [`MAX_XML_NODES`] (labelled choice).
     pub max_nodes: usize,
@@ -26,3 +29,5 @@ pub struct XmlLimits {
 impl Default for XmlLimits {
     fn default() -> Self {
         XmlLimits { max_depth: MAX_XML_DEPTH, max_nodes: MAX_XML_NODES, max_attr_bytes: MAX_XML_ATTR_BYTES }
+    }
+}

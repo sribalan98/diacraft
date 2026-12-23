@@ -3,7 +3,7 @@
 //! (1 in, 2 in) to (7 in, 2 in), `Height` 0.25 in, with Connection rows 1 to 3 at 0, 0.5 and 1 times its `Width` on its centre line; the line 2, the shape 20, the shape 30
 //! and the shape 40. The page's `ID` is 1.
 
-use crate::package::{PageSpec, VsdxBuilder, cell, cell_f, shape};
+use crate::build::package::{PageSpec, VsdxBuilder, cell, cell_f, shape};
 
 /// Rectangle 1: rows 1 to 4 at the left, top, right and bottom midpoints.
 pub fn rectangle() -> String {

@@ -7,7 +7,7 @@ use std::path::Path;
 use std::process::{Command, Output};
 
 use crate::TempDir;
-use crate::packaging::{PACKS, names, pe, programs, say, stencil_files};
+use crate::ci::packaging::{PACKS, names, pe, programs, say, stencil_files};
 
 /// A stand-in for `wix`: it writes its arguments, one to a line, to `record`, keeps the icon it was given, and writes the installer it was asked for.
 const FAKE_WIX: &str = r#"#!/bin/sh

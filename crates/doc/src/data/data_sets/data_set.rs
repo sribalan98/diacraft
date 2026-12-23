@@ -1,3 +1,11 @@
+//! A data set: a table of a file, kept in the drawing, with its links.
+
+use super::{
+    Cell, Column, ColumnType, Conflict, DataSetError, DataSetParts, FileRecord, Key, KeyValue, Link, MAX_COLUMN_WIDTH, MAX_DATA_COLUMNS,
+    MAX_DATA_ROWS, MAX_LINK_RULES, MAX_ROW_LINKS, MIN_COLUMN_WIDTH, ReadOnly, Row, Settings, Source,
+};
+use crate::sheet::shared_vec::SharedVec;
+use crate::{check_text, page_name_key};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
@@ -23,13 +31,25 @@ pub struct LinkRule {
 /// A data set: a table of a file, kept in the drawing, with its links.
 #[derive(Clone, Debug, PartialEq)]
 pub struct DataSet {
+    pub(super) id: u32,
+    pub(super) name: Arc<str>,
     source: Option<Arc<Source>>,
     columns: Arc<Vec<Column>>,
+    pub(super) rows: SharedVec<Arc<Row>>,
     next_row_id: u32,
     key: Key,
     /// The row each linked shape is linked to, by `(page, shape)`.
+    pub(super) links: Arc<BTreeMap<(u32, u32), u32>>,
+    pub(super) conflicts: Arc<Vec<Conflict>>,
+    pub(super) settings: Settings,
     /// The pairs of the last Link Data run, none for a set that had none.
     link_rules: Arc<Vec<LinkRule>>,
+    pub(super) read_only: Option<ReadOnly>,
+    file: Option<Arc<FileRecord>>,
+}
+
+/// A row taken out of a data set, and the shapes `(page, shape)` that were linked to it.
+pub(crate) type RemovedRow = (Arc<Row>, Vec<(u32, u32)>);
 
 impl DataSet {
     /// The data set a file's reader makes of `parts`, held to the caps and to the model's rules: at least one column, no two columns of one identity or one field name, rows of one value for
@@ -265,6 +285,9 @@ impl DataSet {
     }
 
     /// Gives the column another field name, the row a shape linked from now on holds it in, which no other column of the set has, ignoring case (two data sets whose
+    /// headings repeat give a shape two fields). The shapes linked already keep their rows: a field is found by its label too. A rename keeps field names
+    /// unique by lower case, where [`DataSet::new`], the door of a set read from a file, keeps them unique by their exact text only, so such a set may hold two that
+    /// differ in case alone.
     pub fn set_column_field_name(&mut self, identity: &str, field_name: &str) -> Result<bool, DataSetError> {
         let at = self.column_at(identity)?;
         let wanted = field_name.to_lowercase();
@@ -427,24 +450,52 @@ impl DataSet {
         self.links.values().collect::<HashSet<_>>().len()
     }
 
-    /// Links the shape to the row, in place of the row of this set it was linked to, which it gives. Whether it may take that row's place is the caller's question (the set's
+    /// Links the shape to the row, in place of the row of this set it was linked to, which it gives, and ends its conflict. Whether it may take that row's place is the caller's question (the set's
     /// [`Settings::replace_links`]). A read-only data set takes no new link.
     pub fn link(&mut self, row: u32, page: u32, shape: u32) -> Result<Option<u32>, DataSetError> {
+        let before = self.row_of_shape(page, shape);
+        self.link_all(&[Link { row, page, shape }])?;
+        Ok(before)
+    }
+
+    /// [`DataSet::link`] for many links, made in the order given, with the ids of the rows and the links of each row read once for all of them. The conflicts of the shapes linked, and of those
+    /// linked to their row already, are ended. A link the set cannot take (a row that is not there, a row that links all the shapes it may) is passed over, and the first such failure is given
+    /// back when the others are made.
+    pub fn link_all(&mut self, links: &[Link]) -> Result<(), DataSetError> {
         if self.read_only.is_some() {
             return Err(DataSetError::ReadOnly(self.id));
         }
-        if self.row(row).is_none() {
-            return Err(DataSetError::NoSuchRow { set: self.id, row });
+        crate::work::link_read(self.rows.len() + self.links.len());
+        let rows: HashSet<u32> = self.rows.iter().map(|r| r.id).collect();
+        let mut held: HashMap<u32, usize> = HashMap::new();
+        for &row in self.links.values() {
+            *held.entry(row).or_default() += 1;
         }
-        let before = self.row_of_shape(page, shape);
-        if before == Some(row) {
-            return Ok(before);
+        let mut linked: HashSet<(u32, u32)> = HashSet::with_capacity(links.len());
+        let mut refused = None;
+        for &Link { row, page, shape } in links {
+            if !rows.contains(&row) {
+                refused.get_or_insert(DataSetError::NoSuchRow { set: self.id, row });
+                continue;
+            }
+            let before = self.row_of_shape(page, shape);
+            if before != Some(row) {
+                if held.get(&row).is_some_and(|&n| n >= MAX_ROW_LINKS) {
+                    refused.get_or_insert(DataSetError::TooManyLinks);
+                    continue;
+                }
+                *held.entry(row).or_default() += 1;
+                if let Some(n) = before.and_then(|other| held.get_mut(&other)) {
+                    *n -= 1;
+                }
+                Arc::make_mut(&mut self.links).insert((page, shape), row);
+            }
+            linked.insert((page, shape));
         }
-        if self.links.values().filter(|&&r| r == row).count() >= MAX_ROW_LINKS {
-            return Err(DataSetError::TooManyLinks);
+        if self.conflicts.iter().any(|c| linked.contains(&(c.page, c.shape))) {
+            Arc::make_mut(&mut self.conflicts).retain(|c| !linked.contains(&(c.page, c.shape)));
         }
-        Arc::make_mut(&mut self.links).insert((page, shape), row);
-        Ok(before)
+        refused.map_or(Ok(()), Err)
     }
 
     /// Takes the shape's link of this set away, and gives the row it was linked to.
@@ -456,6 +507,7 @@ impl DataSet {
     }
 
     /// Whether a link or a conflict is of a shape `(page, shape)` that `named` picks.
+    pub(super) fn names(&self, named: impl Fn(u32, u32) -> bool) -> bool {
         self.links.keys().any(|&(page, shape)| named(page, shape)) || self.conflicts.iter().any(|c| named(c.page, c.shape))
     }
 
@@ -510,6 +562,8 @@ impl DataSet {
     }
 }
 
+/// At least one column, at most the cap, identities and field names there and each once. Field names are unique here by their exact text, the rule of a set a
+/// file is read into (`Cost` and `cost` are two), where a rename ([`DataSet::set_column_field_name`]) keeps them unique by lower case.
 fn check_columns(columns: &[Column]) -> Result<(), DataSetError> {
     if columns.is_empty() {
         return Err(DataSetError::NoColumns);
@@ -529,4 +583,3 @@ fn check_columns(columns: &[Column]) -> Result<(), DataSetError> {
     }
     Ok(())
 }
-

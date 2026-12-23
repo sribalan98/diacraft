@@ -3,8 +3,8 @@
 //! The text of a piece keeps the line breaks the page has always had, written `\n`: they are the page as a pipe gets it. A terminal gets the same words joined and broken again at
 //! its width. A key names a piece (`mcp.headless`): the command description reads the sentences by key, and a catalogue of translations is looked up by the English.
 //!
-//! The list of types of `convert` below names the types of the VSDX family by their product, as the owner allowed on 2026-11-23: the line that holds the list is an exact text of
-//! `PRODUCT_USES` in `xtask/src/brands.rs`, and of the export allowlist, so it stays one line of this file.
+//! The list of types of `convert` below names the types of the VSDX family by their product: the line that holds the list is an exact text of
+//! `PRODUCT_USES` in `xtask/src/release/brands.rs`, and of the export allowlist, so it stays one line of this file.
 
 use super::{Entry, blank, heading, lead, para, row, synopsis, usage, variable};
 
@@ -80,7 +80,9 @@ pub const PAGE: &[Entry] = &[
     row("export.text", 8, "--text MODE", 24, "in an SVG, a PDF or a web page, text (the default: letters as text where the font allows, else outlines) or outlines; not for a presentation"),
     row("export.transparent", 8, "--transparent", 24, "no white paper under the drawing (a PDF is then written without the white rectangle; not for a web page or a presentation)"),
     row("export.bundled-fonts", 8, "--bundled-fonts", 24, "the bundled faces alone (see Fonts below)"),
-    para("export.note1", 6, "The file is opened and the page drawn as the window draws it; the grid, rulers and guides are not in the picture. A supported scene JSON file opens as a new drawing; its import notes appear in the imported field."),
+    para("export.note1", 6, "The file is opened and the page drawn as the window draws it; the grid, rulers and guides are not in the picture. A .drawio, scene JSON,\n\
+        legacy XML, DOT, GraphML, BPMN or Mermaid file opens as a new drawing, and an SVG may show as a placeholder: what the open drew plainly or\n\
+        left out is in the imported field, by class and count."),
     blank(),
     synopsis("diacraft-cli report FILE --list"),
     synopsis("diacraft-cli report FILE --report ID --out PATH [--all-pages | --page N] [--separator comma|semicolon|tab]"),
@@ -116,7 +118,10 @@ pub const PAGE: &[Entry] = &[
         engine's save result gives it: never a warning), checked (what the check after the save found, for a save through a model writer: the file is read\n\
         back and compared with the drawing, class by class, as {done, classes: [{class, words, count}], as_values, reason}, and null for a save into\n\
         the drawing's own file), warning_count and warnings (by class word, as roundtrip tells them). A .drawio file holds every page, and a\n\
-        scene the one --page names. After the line of either, the sentences of what the file could not keep go to standard error, one a line."),
+        scene the one --page names. After the line of either, the sentences of what the file could not keep go to standard error, one a line.\n\
+        A FILE that opens as a new drawing (a .drawio, scene JSON, legacy XML, DOT, GraphML, BPMN or Mermaid file), or an SVG shown as a\n\
+        placeholder, has in imported what its open drew plainly or left out, by class and count and with no text of the file, and each class is\n\
+        said in a sentence on standard error."),
     row("convert.drop-macros", 8, "--drop-macros", 24, "a drawing type: leave the macro project out of the file (without it, a type that cannot hold the project refuses the save)"),
     row("convert.drop-objects", 8, "--drop-objects", 24, "a drawing type: leave the embedded objects of the other format out of the file; each shape shows its picture"),
     row("convert.compressed", 8, "--compressed", 24, "a .drawio file: write its pages compressed (plain without it)"),
@@ -137,8 +142,9 @@ pub const PAGE: &[Entry] = &[
         relationships say the same; and expected, the time of the save, which every save to PATH writes), whether the file read back equals\n\
         the file read, and with --move the shapes and cells that differ. No\n\
         formula, no value, no text and no name a person made up. A file that does not open is a report with the class of the refusal, and the\n\
-        exit status is 0. An OpenDocument drawing (.odg, .otg) is, until its reader exists, copied entry by entry to PATH (which keeps its\n\
-        extension) and the line says whether every part is the same (parts_identical) and which elements differ, by path (element_diff).\n\
+        exit status is 0. An OpenDocument drawing (.odg, .otg) goes another way: its package is read and written again to PATH (which keeps\n\
+        its extension) with every entry copied as it is, and the line says whether every part is the same (parts_identical) and which\n\
+        elements differ, by path (element_diff).\n\
         A flat OpenDocument drawing (.fodg, one XML document, told by what the file is) is read, and written again unedited through the flat\n\
         writer, which is the file's own bytes: the line says form flat, what was read, saved and file_identical. PATH must be a .fodg (another\n\
         name is other_type and is not made), and --move is not supported."),

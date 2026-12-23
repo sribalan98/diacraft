@@ -2,6 +2,9 @@
 //! stands in for the page. What these tests hold is the window's part: a file chosen is opened, what is saved, exported or printed is handed over, a drop opens, a refusal is told in words and the drawing that
 //! was open stays, and no file touches the disk. The page's own code (a file input, a download, the File System Access API) is run in a browser (`apps/diacraft-web`).
 
+#[cfg(not(target_arch = "wasm32"))]
+mod pending_open;
+
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -18,16 +21,13 @@ use egui::{Context, Event, Key, Modifiers, ViewportId};
 use egui_kittest::kittest::Queryable;
 use serde_json::json;
 
-use crate::editing::{drag_tile_to, edit_window_with, key, key_without_waiting};
-use crate::fixture;
-use crate::saving::{ctrl, ctrl_shift};
+use crate::edit::text::editing::{drag_tile_to, edit_window_with, key, key_without_waiting};
+use crate::files::fixture;
+use crate::files::saving::{ctrl, ctrl_shift};
 use crate::support::{Rest, Window, click, fast_window, press, run_command};
 
-#[cfg(not(target_arch = "wasm32"))]
-mod pending_open;
 /// How long the window waits for the browser to say that a save was handed over (`SAVE_PATIENCE`).
 const SAVE_WAIT: Duration = Duration::from_secs(30);
-
 
 /// Memory files for this thread while a test runs, and nothing left in the store after it.
 pub(crate) struct Memory;
@@ -55,8 +55,8 @@ pub(crate) struct Page {
     /// A reason the next delivery fails with.
     fail: Mutex<Option<String>>,
     /// A test can separate starting a delivery from the browser's answer.
-    delay_delivery: bool,
-    delivery_answers: Mutex<VecDeque<Sender<Result<Delivered, String>>>>,
+    pub(crate) delay_delivery: bool,
+    pub(crate) delivery_answers: Mutex<VecDeque<Sender<Result<Delivered, String>>>>,
 }
 
 /// A file the person picks: its name and its bytes.
@@ -68,8 +68,6 @@ impl Memory {
         memfs::clear();
         Memory
     }
-}
-
 }
 
 impl Page {
@@ -89,7 +87,7 @@ impl Page {
         self.delivered.lock().unwrap().clone()
     }
 
-    fn delivered_names(&self) -> Vec<String> {
+    pub(crate) fn delivered_names(&self) -> Vec<String> {
         self.delivered.lock().unwrap().iter().map(|(n, _)| n.clone()).collect()
     }
 }
@@ -406,7 +404,7 @@ fn a_file_the_page_chose_is_opened_on_the_pages_thread_after_the_progress_card_w
     assert!(!w.state().is_dirty());
 }
 
-/// The owner's ruling of 2026-11-29: the browser version keeps no list. A file opened through the page's chooser (Ctrl+O, which is the chooser and not an
+/// The browser version keeps no list. A file opened through the page's chooser (Ctrl+O, which is the chooser and not an
 /// Open page there) puts no row on Home, whose Recent says why, with no Favorites tab; the File view has no Open page; and no key of the browser's storage holds the file's name.
 #[test]
 fn v12_the_browser_version_keeps_no_list_and_says_so_on_home() {
@@ -815,7 +813,7 @@ fn a_failed_browser_save_takes_away_the_card_about_the_file_it_did_not_hand_over
     let _memory = Memory::on();
     let page = Arc::new(Page { names_saves: true, delay_delivery: true, ..Page::default() });
     let mut w = window_with(&page);
-    page.will_pick("flow.drawio", crate::drawio_window::flow());
+    page.will_pick("flow.drawio", crate::files::drawio_window::flow());
     open_dialog(&mut w);
     page.save_names.lock().unwrap().push_back(Some("flow.drawio".to_owned()));
     key(&mut w, Key::S, ctrl());
@@ -1161,7 +1159,7 @@ fn a_diagram_chosen_or_dropped_on_the_page_opens_as_an_import_and_save_names_the
     let _memory = Memory::on();
     let page = Page::naming();
     let mut w = window_with(&page);
-    page.will_pick("flow.drawio", crate::drawio_window::flow());
+    page.will_pick("flow.drawio", crate::files::drawio_window::flow());
     open_dialog(&mut w);
     assert_eq!(*page.wants.lock().unwrap(), [Want::Drawing]);
     assert!(w.state().open_error().is_none(), "{:?}", w.state().open_error());
@@ -1181,7 +1179,7 @@ fn a_diagram_chosen_or_dropped_on_the_page_opens_as_an_import_and_save_names_the
     assert_eq!(asked[0].directory, None, "a browser has no folder to start in");
     assert_eq!(page.delivered_names(), ["flow.diacraft"], "the file the person named is handed over, and the diagram is not");
     // A `.dio` dropped on the page opens too, and its card replaces the last: one card at a time.
-    page.drops.lock().unwrap().push(("dropped.dio".to_owned(), crate::drawio_window::flow()));
+    page.drops.lock().unwrap().push(("dropped.dio".to_owned(), crate::files::drawio_window::flow()));
     w.step();
     w.rest();
     if w.state().prompt_open() {

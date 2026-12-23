@@ -1,3 +1,8 @@
+use serde_json::json;
+
+use super::super::{Kind, MAX_MASTERS, MAX_STENCILS, SEARCH_ID, parse, parse_search};
+use super::*;
+
 #[test]
 fn the_engines_list_is_read_as_it_is_given_and_nothing_in_it_is_trusted() {
     let list = json!({"stencils": [

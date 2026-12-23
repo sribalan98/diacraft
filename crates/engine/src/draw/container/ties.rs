@@ -1,16 +1,13 @@
-//! A shape's `Relationships` cell, read and written: **the one reader and writer of the ties of callouts, containers and lists**.
+//! A shape's `Relationships` cell, read and written: the one reader and writer of the ties of callouts, containers and lists
+//! (`docs/commands/containers.md` "Containers").
 //!
-//! The cell is a `SUM` of `DEPENDSON` calls, each a code and the shapes after it by `Sheet.<id>!SheetRef()`. Code 1 is a container's members and 4 the containers a shape is in, 7 to 10
-//! a shape on a container's left, right, top or bottom edge, 3 the callouts tied to a shape and 6 the shape a callout points at, and 2, 5 and 11 a list's. **A call that the code asking does not
-//! own is kept as it is, in its place** ("a writer must not sort it"), and a target that is not a `Sheet.<id>` of a shape (a lost one, `REF()`, a name) is kept as the text it was.
+//! The cell is a `SUM` of `DEPENDSON` calls, each a code and the shapes after it by `Sheet.<id>!SheetRef()`: 1 a container's members and 4
+//! the containers a shape is in, 7 to 10 a shape on a container's left, right, top or bottom edge, 3 the callouts tied to a shape and 6 the
+//! shape a callout points at, and 2, 5 and 11 a list's. A call of a code the caller does not own is kept in its place, and a target that is
+//! no `Sheet.<id>` of a shape is kept as its text.
 //!
-//! **Two readings of a formula.** [`Ties::from_expr`] walks the formula for its `DEPENDSON` calls wherever they are (a callout's reading, which never refuses a shape for a formula it
-//! does not understand); [`Ties::is_plain`] says whether the formula is **nothing but** a list of those calls (a `SUM` of them, or one), which a container's writer asks before it rewrites a cell
-//! A formula with anything else in it would lose it. [`Ties::check_rewritable`] refuses, in words, a formula that names more than [`MAX_TIE_MARKS`] shapes (the rest was not read,
-//! and a rewrite would drop it).
-//!
-//! **Cost.** Asking whether a shape is named under a code and adding one cost a step each after the first (an index of the shapes named, made once, on the first question), and a shape is
-//! taken out of a call by one pass over its marks ([`Ties::retain_sheets`], [`Ties::remove_many`], [`Ties::forget_many`]), whatever their number.
+//! [`Ties::from_expr`] finds the calls wherever they are (a callout's reading); [`Ties::is_plain`] says whether the formula is nothing but them,
+//! which a container's writer asks first; [`Ties::check_rewritable`] refuses one that names more than [`MAX_TIE_MARKS`] shapes.
 
 use std::cell::OnceCell;
 use std::collections::HashSet;
@@ -18,7 +15,7 @@ use std::collections::HashSet;
 use diacraft_doc::{Cell, CellAddr, CellEdit, FormulaSlot, Shape, SheetRef, Value};
 use diacraft_formula::{Expr, Qualifier};
 
-use super::read::Reader;
+use crate::draw::read::Reader;
 
 /// The code of a container's members.
 pub(crate) const MEMBERS: u32 = 1;
@@ -41,13 +38,6 @@ const MAX_TIE_STEPS: usize = 4_096;
 /// The most shapes a `Relationships` formula is read as naming, in all its calls. A formula that names more is read as far as that and is **not rewritten** (a rewrite would drop the rest), so a command
 /// that would change it is refused in words. The parser holds a formula to 131,072 nodes, so a formula names about 60,000 at most.
 pub const MAX_TIE_MARKS: usize = 20_000;
-
-// The reads of the cells of a shape's ties by this thread, and the marks of a call looked at while one is changed, for the tests that hold a move, a copy or a delete to a cost of its own.
-#[cfg(test)]
-thread_local! {
-    pub(crate) static TIES_READ: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-    pub(crate) static MARKS_SCANNED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-}
 
 /// What a `DEPENDSON` call names.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -77,8 +67,7 @@ pub(crate) struct Ties {
 impl Ties {
     /// The calls of the formula `root`, walked and not evaluated.
     pub(crate) fn from_expr(root: &Expr) -> Ties {
-        #[cfg(test)]
-        TIES_READ.with(|c| c.set(c.get().saturating_add(1)));
+        crate::tally::draw::tie_read();
         let mut calls = Vec::new();
         let mut kept = 0_usize;
         let mut truncated = false;
@@ -146,9 +135,9 @@ impl Ties {
     }
 
     /// Whether these ties are all of the formula's: refused in words when it named more shapes than were read, as what was not read could be a callout to follow, copy or delete, and a rewrite would drop it.
-    pub(crate) fn check_rewritable(&self, id: u32) -> Result<(), super::Problem> {
+    pub(crate) fn check_rewritable(&self, id: u32) -> Result<(), crate::draw::Problem> {
         if self.truncated {
-            return Err(super::Problem::failed(format!(
+            return Err(crate::draw::Problem::failed(format!(
                 "the Relationships of shape {id} names more than {MAX_TIE_MARKS} shapes, which is more than DiaCraft reads or rewrites: take some away first"
             )));
         }
@@ -160,8 +149,7 @@ impl Ties {
         let mut removed = false;
         for (place, (c, marks)) in self.calls.iter_mut().enumerate() {
             if *c == code {
-                #[cfg(test)]
-                MARKS_SCANNED.with(|n| n.set(n.get().saturating_add(marks.len())));
+                crate::tally::draw::mark_scanned(marks.len());
                 let before = marks.len();
                 marks.retain(|m| !matches!(m, Mark::Sheet(id) if !keep(*id)));
                 removed |= marks.len() != before;
@@ -384,13 +372,6 @@ impl Ties {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-        MARKS_SCANNED.with(|c| c.set(0));
-        assert_eq!(MARKS_SCANNED.with(std::cell::Cell::get), 20_000, "one pass over the marks, whatever the number taken out");
-}
 impl Default for Ties {
     fn default() -> Ties {
         Ties { calls: Vec::new(), truncated: false, plain: true, index: OnceCell::new(), emptied: HashSet::new() }
@@ -434,6 +415,7 @@ fn code_of(call: &diacraft_formula::Call) -> Option<u32> {
 }
 
 /// `code` as the code of a call: a whole number from 0 to 999,999, and no other number.
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "the number is checked whole from 0 to 999,999")]
 pub(crate) fn whole_code(code: f64) -> Option<u32> {
     ((0.0..1.0e6).contains(&code) && code.fract() == 0.0).then_some(code as u32)
 }
@@ -447,3 +429,6 @@ fn is_plain_list(root: &Expr) -> bool {
     }
 }
 
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/draw/container/ties/tests.rs"]
+mod tests;

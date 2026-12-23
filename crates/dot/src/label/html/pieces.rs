@@ -1,9 +1,15 @@
+//! Cuts a label into pieces.
+
+use super::Piece;
 
 /// Cuts a label into pieces. Each call looks at the bytes of its own piece and no other.
+pub(super) struct Pieces<'a> {
+    pub(super) rest: &'a str,
 }
 
 impl<'a> Pieces<'a> {
     /// The next piece: `Err` for a `<` that nothing closes.
+    pub(super) fn next(&mut self) -> Option<Result<Piece<'a>, ()>> {
         if self.rest.is_empty() {
             return None;
         }
@@ -34,4 +40,3 @@ fn tag_end(inside: &str) -> Option<usize> {
         quote.is_none() && byte == b'>'
     })
 }
-

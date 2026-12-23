@@ -1,3 +1,10 @@
+//! Counts of the work the writer does on a package of many parts and of the reader holding the parts the model has no field for, for the
+//! tests that hold a cost to a count: a count does not move with the load on the machine, as a time does, and a ratio of two timings (a save that keeps a macro
+//! project against one that drops it) is a measure of the machine as much as of the code.
+//!
+//! Compiled only with the `test-support` feature, which this crate's own tests turn on; shipped code carries no counter, and the calls that bump
+//! one compile to nothing. The counts are of the calling thread, and the writer works on the thread that calls it.
+
 use std::cell::Cell;
 use std::sync::atomic::AtomicU64;
 
@@ -48,11 +55,13 @@ thread_local! {
     static KEPT_COPIED: Cell<u64> = const { Cell::new(0) };
 }
 
+// The walk that makes the language cells of a drawing the tag alone (`plain_languages.rs`), counted on their own: a test reads them before and after the work it measures.
 thread_local! {
     static LANGUAGE_SHEETS: Cell<u64> = const { Cell::new(0) };
     static LANGUAGE_CELLS: Cell<u64> = const { Cell::new(0) };
 }
 
+// The walk that gives the text cells of a drawing their unit (`string_units.rs`), counted on its own: a test reads the counts before and after the work it measures.
 thread_local! {
     static STRING_SHEETS: Cell<u64> = const { Cell::new(0) };
     static STRING_FITTED: Cell<u64> = const { Cell::new(0) };
@@ -134,6 +143,13 @@ pub fn lookahead_violations() -> u64 {
 
 pub(crate) fn lookahead_violation() {
     LOOKAHEAD_VIOLATIONS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// A test checks the memory the work ahead holds against what the budget set aside for it: a change of the budget's door counts a violation when the work ahead holds more.
+pub(crate) fn lookahead_changed(ahead: &crate::ahead::Ahead, set_aside: u64) {
+    if ahead.live() > set_aside {
+        lookahead_violation();
+    }
 }
 
 /// For a test that needs a part parsed on a thread of the work ahead (one that makes the thread panic): **a read on this thread waits for the threads to parse every part
@@ -464,6 +480,14 @@ pub(crate) fn type_scan(n: usize) {
 }
 
 /// Parses `bytes` as XML within `limits` and counts the events the parser read ([`xml_events_read`]): **the reader parses a part of the document through this**, so that a part it does
+/// not parse (a macro project, an object, a part of DiaCraft's) is seen to cost none.
+pub(crate) fn parse(bytes: &[u8], limits: &diacraft_container::XmlLimits) -> Result<diacraft_container::xml::El, diacraft_container::XmlError> {
+    let mut work = diacraft_container::Work::default();
+    let out = diacraft_container::xml::parse_counted(bytes, limits, &mut work);
+    xml_events(work.xml_events);
+    out
+}
+
 /// The elements, attributes and declarations the walks of kept markup looked at, and the entries they put in maps.
 #[must_use]
 pub fn kept_steps() -> u64 {
@@ -483,6 +507,7 @@ pub(crate) fn kept_step(n: usize) {
 pub(crate) fn kept_copy(n: usize) {
     KEPT_COPIED.with(|c| c.set(c.get().saturating_add(n as u64)));
 }
+
 /// The sheets the walk for the language cells looked at: one for each sheet that is not the very allocation the baseline holds at its place.
 #[must_use]
 pub fn language_sheets_walked() -> u64 {
@@ -502,6 +527,7 @@ pub(crate) fn language_sheet() {
 pub(crate) fn language_cell() {
     LANGUAGE_CELLS.with(|c| c.set(c.get().saturating_add(1)));
 }
+
 /// The sheets the walk for the text cells looked at: one for each sheet of the drawing (the document's, the styles', the masters', the pages' and every shape's).
 #[must_use]
 pub fn string_sheets_walked() -> u64 {

@@ -35,3 +35,24 @@ fn a_ring_of_links_is_not_followed_round() {
     assert_eq!(dates(&chart)[0], (day(4, 4), day(4, 4)));
     assert_eq!(dates(&chart)[1], (day(4, 5), day(4, 5)), "the task after the one moved follows it");
 }
+
+/// A task that follows two others starts the day after the later of them ends, whichever link is made last, and an unlink moves nothing.
+#[test]
+fn a_task_with_two_predecessors_follows_the_later_one_in_either_order_of_linking() {
+    for (early_first, unlink) in [(true, true), (false, false)] {
+        let mut chart = new_chart(Options::defaults(day(4, 1)), 3).unwrap();
+        chart.tasks[1].finish = day(4, 9);
+        let (first, second) = if early_first { (0, 1) } else { (1, 0) };
+        apply(&mut chart, Action::Link, &[first, 2]).unwrap();
+        apply(&mut chart, Action::Link, &[second, 2]).unwrap();
+        assert_eq!(dates(&chart)[2], (day(4, 10), day(4, 10)), "early link first: {early_first}");
+        if unlink {
+            apply(&mut chart, Action::Unlink, &[1, 2]).unwrap();
+            assert_eq!(dates(&chart)[2], (day(4, 10), day(4, 10)), "an unlink moves no task");
+            assert_eq!(chart.links, [(0, 2)]);
+            // The link that is left says when the task may start: linking it again brings the task back to just after it.
+            apply(&mut chart, Action::Link, &[0, 2]).unwrap();
+            assert_eq!(dates(&chart)[2], (day(4, 2), day(4, 2)));
+        }
+    }
+}

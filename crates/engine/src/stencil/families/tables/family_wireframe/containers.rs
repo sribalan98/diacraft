@@ -13,6 +13,7 @@ const fn s(a: f64, b: f64) -> Span {
 }
 
 /// Draws the container or card master of `wf`.
+#[expect(clippy::too_many_lines, reason = "drawing table: one arm per figure")]
 pub(in crate::stencil) fn draw(wf: &Wf, k: &mut Kit) {
     match wf.kind() {
         "alert-box" => alert(k),
@@ -174,6 +175,7 @@ fn alert(k: &mut Kit) {
 }
 
 /// The contact details card: a title, labelled fields in two columns and a button.
+#[expect(clippy::cast_precision_loss, reason = "the contact form's ten hints fill five rows, numbered 0 to 4, exact in f64")]
 fn contact_details(k: &mut Kit) {
     card(k);
     k.text("Title", (Span::In(5.0, 5.0), s(0.84, 0.96)), "Contact", 16.0, Style::BOLD_LEFT);
@@ -199,6 +201,7 @@ fn dialog(k: &mut Kit) {
 }
 
 /// The footer (FN): a top bar, four columns of links, two social marks and the copyright line.
+#[expect(clippy::cast_precision_loss, reason = "the footer has four columns of five links, exact in f64")]
 fn footer(k: &mut Kit) {
     k.path(rect(0.0, 0.0, 1.0, 1.0));
     k.add(noline(fill(part("Top bar", (s(0.0, 1.0), s(0.92, 1.0)), vec![rect(0.0, 0.0, 1.0, 1.0)]), kit::DARK)));
@@ -261,6 +264,7 @@ fn login(k: &mut Kit, mobile: bool) {
 }
 
 /// The payment card: the amount and the order, the card fields and a button to pay.
+#[expect(clippy::cast_precision_loss, reason = "the payment card has three tabs, exact in f64")]
 fn payment(k: &mut Kit, mobile: bool) {
     card(k);
     if mobile {
@@ -298,6 +302,7 @@ fn payment(k: &mut Kit, mobile: bool) {
 }
 
 /// A post: a user picture and name, the text, a picture, reaction marks and a comment field.
+#[expect(clippy::cast_precision_loss, reason = "the post has two reaction marks, exact in f64")]
 fn social(k: &mut Kit, mobile: bool) {
     card(k);
     k.avatar("User picture", (Span::Start(4.0, 12.0), Span::End(4.0, 12.0)));
@@ -353,6 +358,7 @@ fn phone(k: &mut Kit) {
 }
 
 /// The contact information card: a title, a separator and rows of an icon and a text.
+#[expect(clippy::cast_precision_loss, reason = "the contact card has four rows, exact in f64")]
 fn contact_card(k: &mut Kit) {
     card(k);
     k.text("Title", (Span::In(6.0, 6.0), s(0.88, 0.96)), "Contact", 18.0, Style::BOLD_LEFT);

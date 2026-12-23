@@ -1,3 +1,6 @@
+use super::*;
+
+pub(super) fn zero(at: usize, len: usize, field: Option<&'static str>, seq: usize) -> Zero {
     Zero { bytes: (seq * 10, seq * 10 + 5), at, len, field, scope: 0, seq, between: false, shown: None }
 }
 
@@ -18,6 +21,7 @@ fn the_fields_are_listed_in_order_once_and_each_is_found() {
 
 #[test]
 fn the_names_places_are_the_marks_and_the_fields_and_nothing_else() {
+    for name in ["bookmark", "bookmark-start", "bookmark-end", "reference-mark", "reference-mark-start", "reference-mark-end", "soft-page-break"] {
         assert_eq!(mark_name(name), Some(name));
         assert_eq!(field_name(name), None, "a mark is no field");
     }
@@ -30,6 +34,8 @@ fn the_names_places_are_the_marks_and_the_fields_and_nothing_else() {
         assert_eq!((mark_name(name), field_name(name)), (None, None), "{name}");
     }
 }
+
+fn land_one(old: &[&str], new: &[&str], zeros: Vec<(usize, Zero)>, before: Option<usize>, after: Option<usize>) -> (Vec<Landed>, Vec<&'static str>) {
     let old_paras: Vec<(usize, &str)> = old.iter().enumerate().map(|(i, s)| (i, *s)).collect();
     let new_paras: Vec<(usize, &str)> = new.iter().enumerate().map(|(i, s)| (i, *s)).collect();
     let mut anchors: HashMap<usize, Vec<Zero>> = HashMap::new();
@@ -81,6 +87,7 @@ fn a_field_that_shows_nothing_is_carried_as_a_point() {
     let (landed, _) = land_one(&["abcd"], &["abXcd"], vec![(0, zero(1, 0, Some("title"), 0)), (0, zero(3, 0, Some("title"), 1))], None, None);
     assert_eq!(landed.iter().map(|l| l.zero.at).collect::<Vec<_>>(), [1, 4]);
 }
+
 #[test]
 fn a_field_whose_characters_changed_is_named_for_the_note_and_does_not_land_unless_the_text_went_with_its_paragraph() {
     // `by Ann today` to `by Bob today`: the field is dropped and named.

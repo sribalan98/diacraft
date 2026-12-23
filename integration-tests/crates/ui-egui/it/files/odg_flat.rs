@@ -1,6 +1,6 @@
 //! A flat OpenDocument drawing (`.fodg`) in the window. The Open dialog takes it and the engine reads it; Save writes a drawing
 //! that came from one back as a flat file, in place, and says in the banner, in words, what the flat writer refuses; Save As starts from an `.odg` name and never offers
-//! `.fodg`. Save As is usable for a drawing that came from a flat file, as for any other (it was greyed out with a note), and writes the types the
+//! `.fodg`. Save As is usable for a drawing that came from a flat file, as for any other, and writes the types the
 //! engine allows. The file is written by hand from the standard.
 
 use std::path::{Path, PathBuf};
@@ -11,8 +11,8 @@ use diacraft_ui_egui::{FilePicker, SavePicker};
 use egui::Key;
 use serde_json::json;
 
-use crate::editing::{drag_tile_to, edit_window_with, key, key_without_waiting, shape_ids};
-use crate::saving::{ctrl, ctrl_shift};
+use crate::edit::text::editing::{drag_tile_to, edit_window_with, key, key_without_waiting, shape_ids};
+use crate::files::saving::{ctrl, ctrl_shift};
 use crate::support::{Rest, TempDir, Window, press, run_command};
 
 /// A flat drawing of one rectangle, `A`: one `office:document` with the media type on its root and the children in the order the standard gives.
@@ -150,7 +150,7 @@ fn window_with_picker(file: &Path, picker: SavePicker) -> Window {
     w
 }
 
-/// Greyed it out with a note: Save As is usable for a drawing that came from a flat file, as for any other. The File view's entry is
+/// Save As is usable for a drawing that came from a flat file, as for any other. The File view's entry is
 /// enabled with no note, the key asks for a name with the `.odg` the drawing is saved as first and `.fodg` never among the kinds, and the answer writes an `.odg` package, with the flat
 /// file as it was; the window is the new file's.
 #[test]
@@ -219,7 +219,7 @@ fn odg_package_the_question_about_a_changed_flat_file_has_save_as_and_overwrite_
 }
 
 /// What `command_enabled` says no to is quiet at the key, in a drawing from a flat file as in any other: Ctrl+Z with nothing to undo says nothing, and so does every key of a
-/// command that cannot run. The key of Save As, which can run for it, opens the dialog and says nothing against it (item 5 had it say why it was out).
+/// command that cannot run. The key of Save As, which can run for it, opens the dialog and says nothing against it.
 #[test]
 fn odg_package_a_key_of_a_command_that_cannot_run_is_quiet_in_a_flat_drawing_and_save_as_asks_for_a_name() {
     let dir = TempDir::new("fodg-quiet-keys");
@@ -247,7 +247,7 @@ fn odg_package_a_second_save_as_key_while_the_dialog_is_open_asks_for_no_second_
     use std::time::Duration;
     let dir = TempDir::new("fodg-two-dialogs");
     let file = dir.file("plan.odg");
-    std::fs::write(&file, crate::saving::small_odg()).unwrap();
+    std::fs::write(&file, crate::files::saving::small_odg()).unwrap();
     let answer = dir.file("other.odg");
     let asked = Arc::new(Mutex::new(Vec::new()));
     let (release, gate) = channel::<()>();

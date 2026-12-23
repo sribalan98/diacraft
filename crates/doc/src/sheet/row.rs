@@ -1,3 +1,15 @@
+//! A row of a section.
+
+use super::{RowKey, put};
+use crate::DocError;
+use crate::catalogue::{Keying, keying};
+use crate::held::odf::OdfRow;
+use crate::parts::package::Ext;
+use crate::sheet::cell::Cell;
+use crate::sheet::name::CellName;
+use crate::sheet::order::{CellPlace, Cells};
+use crate::sheet::raw::{Passthrough, RawAttrs};
+use std::sync::Arc;
 
 /// A row of a section.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -17,8 +29,22 @@ pub struct Row {
     pub raw: RawAttrs,
     pub passthrough: Passthrough,
     /// The row's ODF data (a glue point held exactly, a paragraph or run's automatic style name) and the VSDX elements and unknown `.diacraft` content it
+    /// had no slot for. Filled by the `.odg`, VSDX and `.diacraft` readers.
+    pub ext: Ext<OdfRow>,
+}
+
+impl Row {
+    /// The row of the index `ix` that holds `cells`, of the row type `kind` when one is given. A name given twice keeps its last cell.
+    pub fn indexed(ix: u32, kind: Option<&str>, cells: Vec<(&str, Cell)>) -> Arc<Row> {
         let mut row = Row { ix: Some(ix), row_type: kind.map(Arc::from), ..Row::default() };
         for (name, cell) in cells {
+            row.cells.put(name, cell);
+        }
+        Arc::new(row)
+    }
+
+    /// Puts `cell` under `name` among the row's cells, and moves the nodes that stood among them: a new cell goes ahead of the nodes that stood after the cell before it. → the cell it
+    /// replaced. Refused past [`MAX_CELLS_PER_CONTAINER`](crate::sheet::MAX_CELLS_PER_CONTAINER).
     pub fn put_cell(&mut self, name: &CellName, cell: Cell) -> Result<Option<Cell>, DocError> {
         put(&mut self.cells, &mut self.passthrough, name, cell, CellPlace::Row(""))
     }
@@ -35,6 +61,7 @@ pub struct Row {
         }
     }
 
+    pub(super) fn has_key(&self, keying: Keying, key: &RowKey) -> bool {
         let by_name = |name: &str| self.name.as_deref() == Some(name);
         let by_index = |ix: u32| self.ix == Some(ix);
         match (keying, key) {
@@ -46,3 +73,6 @@ pub struct Row {
     }
 }
 
+#[cfg(test)]
+#[path = "../../../../unit-tests/crates/doc/src/sheet/row/tests.rs"]
+mod tests;

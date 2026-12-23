@@ -8,7 +8,7 @@ use diacraft_engine::Session;
 use diacraft_engine::draw::decor;
 use serde_json::{Value, json};
 
-use crate::native_common::Dir;
+use crate::support::native_common::Dir;
 use crate::{run, snapshot};
 
 const MM: f64 = 25.4;
@@ -161,7 +161,7 @@ fn the_galleries_list_diacrafts_designs_and_none() {
 }
 
 /// Backgrounds and S-R7, and V1 (None), with the first and the last design on a metric page (A4, 210 by 297 mm, the reference's blank page) and on a US one (the page's own
-/// size: the reference's US file dropped on an A4 page too, its Q3).
+/// size: the reference's US file dropped on an A4 page too).
 #[test]
 fn a_background_is_a_locked_page_sized_shape_on_a_new_background_page_and_none_takes_both_off() {
     for units in ["metric", "us"] {
@@ -217,15 +217,18 @@ fn a_background_does_not_move_size_or_turn() {
     let before = snapshot(&s);
     for (command, params) in [
         ("shape.move", json!({"ids": [id], "page": back, "dx": 0.25, "dy": 0.25})),
-        ("shape.resize", json!({"id": id, "page": back, "width": 9.0, "height": 12.0})),
         ("shape.rotate", json!({"ids": [id], "page": back, "angle": 15.0})),
     ] {
         let _ = s.execute(command, &params);
         assert_eq!(snapshot(&s).document, before.document, "{command} changes nothing");
     }
+    let sized = json!({"id": id, "page": back, "x": 0.5, "y": 0.5, "width": 9.0, "height": 12.0});
+    let refused = s.execute("shape.resize", &sized).expect_err("the locks of a background refuse a resize").to_string();
+    assert!(refused.contains("is locked against sizing"), "{refused}");
+    assert_eq!(snapshot(&s).document, before.document, "shape.resize changes nothing");
 }
 
-/// S-R7 (agrees): a person's own background is kept under the design, unchanged, and comes back when the design goes.
+/// S-R7: a person's own background is kept under the design, unchanged, and comes back when the design goes.
 #[test]
 fn a_persons_own_background_is_kept_under_a_design_and_comes_back_without_it() {
     let mut s = drawing("us");

@@ -1,3 +1,8 @@
+//! A section the reader would not rebuild as it is.
+
+use diacraft_doc::{Row, RowKey, Section};
+
+use super::CellDelta;
 
 /// A section the reader would not rebuild as it is.
 #[derive(Clone, Debug, PartialEq)]

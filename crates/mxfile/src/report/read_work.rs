@@ -1,3 +1,5 @@
+//! The work a read did, in the units each of its loops walks.
+
 /// The work a read did, in the units each of its loops walks. Every field only grows; [`ReadWork::default`] is all zeros.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct ReadWork {
@@ -42,6 +44,7 @@ pub struct ReadWork {
 }
 
 impl ReadWork {
+    /// The sum of every unit: what [`Limits::max_read_work`](crate::limits::Limits::max_read_work) holds a read to.
     pub fn total(&self) -> u64 {
         [
             self.sniff_bytes,
@@ -68,3 +71,6 @@ impl ReadWork {
     }
 }
 
+#[cfg(test)]
+#[path = "../../../../unit-tests/crates/mxfile/src/report/read_work/tests.rs"]
+mod tests;

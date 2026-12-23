@@ -1,21 +1,16 @@
 //! The seam between the walk of a page and what it draws on.
 //!
-//! The walk (`frame.rs`) reads a page's shapes and says what to draw in a few verbs: fill a path, stroke a path, clip, draw a picture, draw
-//! text. A [`Target`] is what those verbs are said to. The raster target (`canvas.rs`, on `vello_cpu`) is one, and an export is another: the
-//! SVG and PDF writers implement the same trait, so a page is read, placed, dashed, shaded and laid out once, in one place, and every output
-//! sees the same page.
-//!
-//! **Units.** Every path the walk hands over is in **paper inches, y up**. [`Target::to_px`] takes those to the target's own units (pixels
-//! for the raster, CSS pixels for SVG, points for PDF; y down) and [`Target::size`] is the target's size in them. Stroke widths, dashes and
-//! gradient geometry are in paper inches too.
-//!
-//! **What a target must keep true.** `fill` and `stroke` may be called with any path the walk has made after [`Target::check`] or
-//! [`Target::bring_in`] passed it (finite, within [`COORD_LIMIT_PX`] of the origin after `to_px`); a target never draws outside its size
-//! without being clipped to it. `push_clip` and `pop_clip` nest; [`Target::mark`] and [`Target::rewind`] close the clips and layers a
-//! drawing that was cut short (a panic the walk caught) left open.
-//!
-//! **Text.** A target that can write letters as text says so ([`Target::wants_text`]) and is offered each run ([`Target::text_run`]); it
-//! answers `false` for a run it cannot write that way (the walk then draws the glyph outlines), so text is never dropped.
+//! The walk (`frame.rs`) reads a page's shapes and says what to draw in a few verbs. A [`Target`] is what those verbs are said to: the raster
+//! target (`canvas.rs`, on `vello_cpu`) is one, and the SVG and PDF writers implement the same trait. So a page is read, placed, dashed,
+//! shaded and laid out once, in one place, and every output sees the same page. [`Target`] gives the units and what a target must keep true.
+
+mod layer;
+mod layer_pixels;
+mod text_source;
+
+pub use layer::Layer;
+pub use layer_pixels::LayerPixels;
+pub use text_source::TextSource;
 
 use std::cmp::Ordering;
 use std::sync::Arc;
@@ -26,10 +21,11 @@ use diacraft_text::PlacedGlyph;
 use kurbo::{Affine, BezPath, Point, Rect, Stroke};
 use vello_cpu::Pixmap;
 
-use crate::limits::{CLIP_MARGIN_PX, COORD_LIMIT_PX};
+use crate::frames::limits::{CLIP_MARGIN_PX, COORD_LIMIT_PX};
+use crate::painting::effects::gray::gray_pixmap;
 
 /// The side of a tile of the rasteriser, in pixels (`vello_common::tile::Tile::WIDTH`): a filter layer's pixmap is rounded out to whole tiles.
-const TILE_PX: f64 = 4.0;
+pub(crate) const TILE_PX: f64 = 4.0;
 
 /// One colour of a gradient, `offset` in 0 to 1 along it. Colours blend as the straight bytes and alpha, not premultiplied, and
 /// hold beyond the ends.
@@ -71,7 +67,6 @@ pub enum Refused {
     OutOfRange,
 }
 
-    /// The characters of the block's runs, in order, line feeds included: what [`PlacedGlyph::chars`] counts.
 /// Letters in one face, size and colour, to write as text if the target can.
 #[derive(Clone, Copy, Debug)]
 pub struct TextRun<'a> {
@@ -112,10 +107,16 @@ pub struct ShapeLabel<'a> {
     pub id: u32,
 }
 
-/// A masked layer ([`Target::push_mask`]): what a glow, soft edges, a reflection and an inner shadow are drawn in.
-/// What a page is drawn on. See the module documentation.
+/// What a page is drawn on: the verbs the walk says to it are fill a path, stroke a path, clip, draw a picture and draw text.
+///
+/// Every path the walk hands over is in **paper inches, y up**, and so are stroke widths, dashes and gradient geometry. `fill` and
+/// `stroke` may be called with any path the walk has made after [`Target::check`] or [`Target::bring_in`] passed it (finite, within
+/// [`COORD_LIMIT_PX`] of the origin after `to_px`), and a target never draws outside its size without being clipped to it. `push_clip` and
+/// `pop_clip` nest, and [`Target::mark`] and [`Target::rewind`] close the clips and layers that a drawing cut short (a panic the walk
+/// caught) left open. A run of text a target cannot write as text ([`Target::text_run`] answers `false`) is drawn as glyph outlines, so
+/// text is never dropped.
 pub trait Target {
-    /// Paper inches (y up) to the target's units (y down).
+    /// Paper inches (y up) to the target's units (y down): pixels for the raster, CSS pixels for SVG, points for PDF.
     fn to_px(&self) -> Affine;
 
     /// The target's width and height in its own units.
@@ -201,6 +202,12 @@ pub trait Target {
     /// Draws `image` (premultiplied RGBA, y down, its first row at the top) through `place`, which takes its pixel space to paper inches.
     /// The image is stretched, not tiled, and what is drawn is cut by the clip in force.
     fn image(&mut self, image: &Arc<Pixmap>, place: Affine);
+
+    /// [`Target::image`] in greys: what a sheet in black and white asks for. A target that keeps what it has made of a picture makes the grey copy once for the
+    /// picture, not once for each draw of it.
+    fn gray_image(&mut self, image: &Arc<Pixmap>, place: Affine) {
+        self.image(&Arc::new(gray_pixmap(image)), place);
+    }
 
     /// A mark to [`Target::rewind`] to: how many clips, layers and transforms are in force now.
     fn mark(&self) -> usize;
@@ -305,8 +312,9 @@ pub trait Target {
         let view = self.paper_view().ok_or(Refused::OutOfRange)?;
         let reach = (margin_px.max(0.0) + CLIP_MARGIN_PX) / ppi;
         let rect = view.inflate(reach, reach);
-        let cut = if stroke { crate::clip::polyline(&path, rect) } else { crate::clip::polygon(&path, rect) };
+        let cut = if stroke { crate::painting::clip::polyline(&path, rect) } else { crate::painting::clip::polygon(&path, rect) };
         match cut {
+            Some(p) if !p.is_finite() => Err(Refused::OutOfRange),
             Some(p) if p.is_empty() => Ok(None),
             Some(p) => Ok(Some((p, true))),
             None => Err(Refused::OutOfRange),

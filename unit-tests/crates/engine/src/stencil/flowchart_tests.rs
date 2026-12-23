@@ -1,7 +1,6 @@
 //! Basic Flowchart, dropped, drawn, resized and saved (tests first). The pixels are named in paper inches, as in
-//! `tests/it/edit_render.rs`; no reference image from another application is used. The page's paper is left transparent so that a pixel
+//! `integration-tests/crates/engine/it/draw/shapes/edit_render.rs`; no reference image from another application is used. The page's paper is left transparent so that a pixel
 //! outside a shape (alpha 0) differs from the white of its fill.
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -196,7 +195,6 @@ impl Drop for Dir {
     }
 }
 
-#[test]
 fn flowchart() -> &'static [MasterSpec] {
     stencils()[1].masters()
 }
@@ -206,6 +204,9 @@ pub(super) fn blank() -> Session {
 }
 
 pub(super) fn run(s: &mut Session, id: &str, params: Value) -> Value {
+    s.execute(id, &params).unwrap_or_else(|e| panic!("{id} {params}: {e}"))
+}
+
 pub(super) fn id_of(result: &Value) -> u32 {
     u32::try_from(result["id"].as_u64().unwrap()).unwrap()
 }
@@ -219,6 +220,11 @@ pub(super) fn render(s: &Session) -> Rendered {
 }
 
 /// The pixel at a place on the page, in inches from its left and bottom edges: premultiplied RGBA.
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "a pixel coordinate is clamped to the picture's width and height just after"
+)]
 pub(super) fn px(r: &Rendered, x: f64, y: f64) -> [u8; 4] {
     let (width, height) = (r.width as usize, r.height as usize);
     let col = ((x * PX_PER_INCH) as usize).min(width - 1);
@@ -360,7 +366,7 @@ fn every_masters_connection_points_are_on_its_drawn_outline() {
     // and so has a dashed stem (a lifeline's). The catalogue's invariants hold those masters to the points lying on the outline they draw.
     for spec in stencils().iter().filter(|s| s.default_open).flat_map(|s| s.masters()) {
         // The Arrow Shapes of the specification (ordinals 9 on, and Bent Arrow) hold the observed points, some on their axis inside the figure: their vectors check them.
-        // A Cross-Functional master's drop is a structure or part of one (`tests/it/stencil_xfunc.rs`).
+        // A Cross-Functional master's drop is a structure or part of one (`integration-tests/crates/engine/it/stencil/model/stencil_xfunc.rs`).
         if spec.identity.0 == 5 && spec.identity.1 >= 8 || spec.makes_structure() {
             continue;
         }
@@ -545,6 +551,8 @@ fn the_stencil_list_command_serves_both_stencils_and_shape_drop_takes_a_master_o
     }
 }
 
+#[test]
+#[expect(clippy::cast_precision_loss, reason = "the flowchart's symbols are a small count, exact in f64")]
 fn a_page_with_one_of_each_symbol_is_saved_and_read_back_the_same() {
     let mut s = blank();
     let mut placed = Vec::new();

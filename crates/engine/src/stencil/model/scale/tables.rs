@@ -1,6 +1,13 @@
+//! A table and its index by stencil id.
+
+use std::collections::HashMap;
+
+use super::master_scale::MasterScale;
+use super::stencil_scale::StencilScale;
 
 /// A table and its index by stencil id.
 pub(crate) struct Tables {
+    pub(super) index: HashMap<&'static str, &'static StencilScale>,
 }
 
 impl Tables {
@@ -12,6 +19,7 @@ impl Tables {
                 index.entry(id).or_insert(row);
             }
         }
+        Tables { index }
     }
 
     /// The row of the stencil `id`.

@@ -5,9 +5,9 @@ use egui::{Context, Painter, Pos2, Rect, Sense, Shape, Stroke, Ui, Vec2, pos2, v
 
 use super::{Open, place, strip_size};
 use crate::app::DiacraftApp;
+use crate::canvas::touch;
 use crate::edit::Cx;
-use crate::theme::Tokens;
-use crate::touch;
+use crate::window::theme::Tokens;
 
 /// The width of the down arrow at the end of the strip, in points.
 const MORE_WIDTH: f32 = 24.0;
@@ -30,7 +30,7 @@ impl DiacraftApp {
         let seen = self.mini_sees(cx);
         let size = strip_size(ctx, seen.table()) + vec2(MORE_WIDTH, 0.0);
         // The handles and the rotation handle are a finger's to reach: the strip stands clear of them.
-        let placed = place::place(ctx.content_rect(), shapes.expand(touch::REACH + crate::theme::select::ROTATE_CENTRE), size);
+        let placed = place::place(ctx.content_rect(), shapes.expand(touch::REACH + crate::window::theme::select::ROTATE_CENTRE), size);
         let open = Open {
             age: 1,
             last_pass: ctx.cumulative_pass_nr(),

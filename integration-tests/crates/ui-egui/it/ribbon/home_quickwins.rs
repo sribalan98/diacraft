@@ -8,7 +8,7 @@ use diacraft_ui_egui::ribbon::spec::{self, Ctl};
 use egui::{Key, Modifiers};
 use serde_json::{Value, json};
 
-use crate::editing::{click_at, click_with, edit_window, key, three_shapes};
+use crate::edit::text::editing::{click_at, click_with, edit_window, key, three_shapes};
 use crate::support::{Rest, Window, click, press, run_command};
 
 const WIDE: [f32; 2] = [1280.0, 900.0];
@@ -201,6 +201,21 @@ fn with_two_shapes_selected_the_first_is_copied_and_the_others_are_painted_at_on
     assert_eq!((look(&w, ids[0]), look(&w, ids[1])), before);
 }
 
+/// A shape locked against formatting is not painted with the others, and the status bar says so, as for a format chosen on the Home tab.
+#[test]
+fn painting_several_shapes_says_which_one_a_lock_kept_as_it_was() {
+    let (mut w, ids) = styled();
+    let page = page_id(&w);
+    run_command(&mut w, "sheet.set_cell", json!({"id": ids[0], "page": page, "cell": "LockFormat", "formula": "1"}));
+    let before = look(&w, ids[0]);
+    run_command(&mut w, "edit.select", json!({"ids": [ids[2], ids[0], ids[1]]}));
+    hit(&mut w, "ribbon.Home.FormatPainter");
+    assert_eq!(look(&w, ids[0]), before, "the locked shape keeps its look");
+    assert_eq!(look(&w, ids[1]).fill, look(&w, ids[2]).fill, "the other is painted");
+    let said = w.state().notice().unwrap_or_default().to_owned();
+    assert!(said.contains("locked against formatting"), "the status bar says why the first stayed as it was: {said:?}");
+}
+
 /// A shape in a group cannot be copied from, and a click on a group paints the whole group.
 #[test]
 fn a_member_of_a_group_is_not_copied_from_and_a_click_on_a_group_paints_all_of_it() {
@@ -274,7 +289,7 @@ fn fill_options_and_line_options_open_the_format_shape_pane() {
 }
 
 /// The rows act on the selection: with nothing selected the option rows wait, and the command says why. (The Fill and Line buttons are live with nothing selected since
-/// Their colours set the next shapes drawn, `next_shape.rs`.)
+/// their colours set the next shapes drawn, `next_shape.rs`.)
 #[test]
 fn the_option_rows_wait_for_a_selection() {
     let mut w = edit_window(WIDE);

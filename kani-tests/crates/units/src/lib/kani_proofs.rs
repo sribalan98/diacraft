@@ -1,18 +1,12 @@
 //! Kani proof harnesses for the unit conversions: `to_internal` and `from_internal` of a [`Unit`], and `from_shown`, `shown` and `value_in` of
-//! a [`Quantity`]. Run with `cargo xtask kani` (`docs/development.md`, Proofs).
+//! a [`Quantity`]. Run with `cargo xtask kani` (`docs/proofs.md`).
 //!
 //! Every `f64` from `kani::any()` ranges over all 2^64 bit patterns, NaN and both infinities included, unless a harness assumes otherwise.
 //!
-//! **What is not proved here, and why.**
-//! - Kani over-approximates `powi`: only `x.powi(0) == 1.0` is exact (`x.powi(1) == x` is not provable). Nothing can be proved through
-//!   `Quantity::scale` for a length, an angle, a duration, a percent or a date, whose scale is `base_per_unit().powi(dim)`: the harnesses for
-//!   `from_shown`, `shown` and `value_in` take the units whose scale is not a power, the acre, the hectare and no unit (`Measure::Area` and
-//!   `Measure::None`). A harness that went through `powi` would also fail Kani's NaN check at the division, since the scale it returns may be 0.
-//! - A round trip within a few units of the last place (`from_internal(to_internal(x))`, `shown(from_shown(x))`) does not finish: Kani
-//!   must show a chain of multiplications and divisions of a symbolic number to be within a bound, and a SAT solver cannot (the hectare's
-//!   alone ran past 120 s).
-//! - The scale of a unit to a power (`63360^-128` underflows to 0, `63360^127` overflows to infinity) is not proved, as its `powi` is not: what is
-//!   proved of `shown`, `value_in` and `from_shown` through it is that a zero and an infinity are themselves at any dimension, whatever `powi` gives.
+//! **Not proved here:** what goes through `Quantity::scale` for a unit whose scale is a power, `base_per_unit().powi(dim)` (Kani
+//! over-approximates `powi`: only `x.powi(0) == 1.0` is exact), so the scale of a unit to a power; and a round trip within a few units of
+//! the last place (`from_internal(to_internal(x))`, `shown(from_shown(x))`: a chain of products and quotients of a symbolic number is past a
+//! SAT solver, the hectare's alone past 120 s).
 
 use crate::{Measure, Quantity, Unit};
 
@@ -47,7 +41,9 @@ fn any_unit() -> Unit {
     Unit::ALL[i]
 }
 
-/// Any unit whose scale needs no `powi`.
+/// Any unit whose scale needs no `powi` (the acre, the hectare, no unit). Kani over-approximates `powi`, so nothing can be proved through
+/// `Quantity::scale` of a length, an angle, a duration, a percent or a date; and a harness through `powi` would fail Kani's NaN check at the
+/// division, since the scale it gives may be 0.
 fn any_unit_without_power() -> Unit {
     let unit = any_unit();
     kani::assume(matches!(unit.measure(), Measure::Area | Measure::None));
@@ -67,9 +63,9 @@ fn conversions_make_no_nan() {
 /// A finite number whose true value fits a double gives a finite result, in either direction. "Fits" is stated with a hundredth to spare for
 /// the rounding of the limit: `x` times the unit's factor, or over it, is at most 0.99 of the largest number, and the limit is a constant the compiler
 /// works out (a unit's factor is a constant: one harness for each unit of the list, as a symbolic choice of unit makes the multiplier symbolic, which a
-/// solver cannot do in time, and a loop over all 36 units timed out at 300 s). `to_internal` multiplied by the numerator before it divided, and
-/// `from_internal` the other way round, and lost the result to an infinity in the middle (`Hectare.to_internal(2.6e298)` was infinity, the value
-/// is 4.0e305). The list takes the factors of every kind: above and below 1, an exact one and one that is a quotient of two large numbers.
+/// solver cannot do in time, and a loop over all 36 units runs past 300 s). `to_internal` divides first where the product by the numerator would
+/// overflow, and `from_internal` the other way round, so no result is lost to an infinity in the middle (`Hectare.to_internal(2.6e298)` is
+/// 4.0e305). The list takes the factors of every kind: above and below 1, an exact one and one that is a quotient of two large numbers.
 fn conversions_stay_finite_when_the_true_value_fits(unit: Unit) {
     let x: f64 = kani::any();
     kani::assume(x.is_finite());
@@ -133,9 +129,9 @@ fn value_in_is_none_for_another_measure_and_finite_for_its_own() {
     }
 }
 
-/// A zero and an infinity are themselves, shown or stored, in any unit and at any dimension: the scale of a unit to a large power is 0 or
-/// infinity, and `0 / 0`, `0 * inf` and `inf / inf` are NaN. `powi` is Kani's over-approximation, so what is shown is whatever the scale is, and
-/// the proof says it does not matter.
+/// A zero and an infinity are themselves, shown or stored, in any unit and at any dimension: the scale of a unit to a
+/// large power is 0 or infinity (`63360^-128` underflows to 0, `63360^127` overflows), and `0 / 0`, `0 * inf` and `inf / inf` are NaN. `powi` is
+/// Kani's over-approximation, so what is shown is whatever the scale is, and the proof says it does not matter.
 #[kani::proof]
 fn zero_and_infinity_are_themselves_in_any_unit_at_any_dimension() {
     let (unit, target, dim): (Unit, Unit, i8) = (any_unit(), any_unit(), kani::any());

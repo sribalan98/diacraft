@@ -4,6 +4,7 @@ use diacraft_doc::{Cell, CellName, Document, Sheet, Value};
 
 use super::*;
 
+pub(super) fn sheet(cells: &[(&str, Cell)]) -> Sheet {
     let mut sheet = Sheet::default();
     for (name, cell) in cells {
         sheet.cells.insert(CellName::new(name), cell.clone());
@@ -11,11 +12,15 @@ use super::*;
     sheet
 }
 
+pub(super) fn number(n: f64) -> Cell {
     Cell::constant(Value::from_number(n).unwrap_or_else(|| Value::from_text("0")))
 }
 
+/// The page's fields besides its shapes and its connections.
 fn page_same(doc: &Page, base: &Page, steps: &mut u64) -> bool {
     page_fields_same(doc, base, &[], steps)
+}
+
 #[test]
 fn a_length_is_off_by_rounding_only_when_both_are_finite_and_near() {
     assert!(rounded(1.0, 1.0 + 5e-10));
@@ -44,6 +49,7 @@ fn the_page_unit_is_the_unit_its_width_cell_was_read_in() {
 
 #[test]
 fn a_recalculation_of_a_page_s_or_the_document_s_sheet_is_no_edit_and_a_changed_formula_or_constant_is() {
+    // A cell with a formula is the same whatever the calculation made of it (its cached value); one without is the same by value.
     let formula = |f: &str, v: &str| Cell::read(Some(f), Some(v), None, None, &mut 1_000);
     let page = |cell: Cell| {
         let mut page = Page::new(0, "p");
@@ -96,4 +102,13 @@ fn a_pose_is_the_same_by_value_or_by_number_and_by_every_cell() {
     let formula = |f: &str| Cell::read(Some(f), Some("1"), None, None, &mut 1_000);
     assert!(pose_cells_same(&sheet(&[("PinX", formula("Width*0.5"))]), &sheet(&[("PinX", formula("Width*0.5"))])));
     assert!(!pose_cells_same(&sheet(&[("PinX", formula("Width*0.5"))]), &sheet(&[("PinX", formula("Width*0.25"))])));
+}
+
+#[test]
+fn a_refusal_of_a_package_names_what_the_comparison_reads_though_the_title_changed_too() {
+    let base = Document::empty();
+    let mut doc = base.clone();
+    doc.title = Arc::from("Another");
+    doc.passthrough.push(0, diacraft_doc::RawNode::Text(Arc::from("x")));
+    assert_eq!(document_difference(&doc, &base, false), "a change of the document's own fields (the elements of its root)");
 }

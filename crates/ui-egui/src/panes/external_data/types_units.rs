@@ -4,9 +4,13 @@
 //! **Which fields are live** follows the type chosen, at once (the table). A greyed list says None, but Duration units says Days, and Calendar is empty while the type is a
 //! string. The Calendar and the Language boxes are the Define Shape Data dialog's.
 //!
-//! **The Type list follows the column** (census, 2026-12-13): the type the column has in the drawing comes first, marked "(default)", and the others follow in alphabetical order.
-//! Choosing another type moves nothing in the list while the dialog is open. The order of the units is the one the same census read. **Provisional** until their codes are read: the three
+//! **The Type list follows the column**: the type the column has in the drawing comes first, marked "(default)", and the others follow in alphabetical order.
+//! Choosing another type moves nothing in the list while the dialog is open. The order of the units is the reference's. **Provisional** until their codes are read: the three
 //! angle forms, which are listed greyed (`diacraft_engine::data_units`).
+
+mod typing;
+
+pub(super) use typing::Typing;
 
 use std::sync::Arc;
 
@@ -14,15 +18,15 @@ use diacraft_engine::data_units::{DEFAULT_DURATION_UNIT, DURATION_UNITS, DataUni
 use diacraft_engine::doc::data_sets::{Column, ColumnType};
 use diacraft_engine::draw::shapedata::offered_calendars;
 use egui::{Context, Id, Key, Modifiers, RichText, Ui, WidgetInfo, vec2};
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 
 use super::currency_names::currencies;
 use crate::app::DiacraftApp;
-use crate::language_list::{LanguageBox, language_box, languages};
-use crate::shape_data::{CalendarBox, calendar_combo, calendar_shown};
-use crate::theme::{self, Tokens, size};
+use crate::dialogs::shape_data::{CalendarBox, calendar_combo, calendar_shown};
+use crate::window::language_list::{LanguageBox, language_box, languages};
+use crate::window::theme::{self, Tokens, size};
 
-/// The types the Type list offers every column, in alphabetical order (census, 2026-12-13); the column's own comes before them ([`offered_types`]).
+/// The types the Type list offers every column, in alphabetical order; the column's own comes before them ([`offered_types`]).
 const TYPES: [ColumnType; 6] =
     [ColumnType::Boolean, ColumnType::Currency, ColumnType::Date, ColumnType::Duration, ColumnType::Number, ColumnType::String];
 
@@ -67,8 +71,6 @@ pub(super) enum Outcome {
     Cancelled,
 }
 
-type Seen = Vec<(String, egui::Rect, bool)>;
-
 /// A box that holds a list: its name among the elements and for assistive technology, what it says, whether it applies (one that does not is greyed) and its width.
 struct ListBox<'a> {
     name: &'static str,
@@ -78,6 +80,7 @@ struct ListBox<'a> {
     width: f32,
 }
 
+type Seen = Vec<(String, egui::Rect, bool)>;
 
 impl TypesUnits {
     /// The dialog for the column of line `line`, which Column Settings calls `name`, showing `draft`. `held` is the column as the drawing has it: its type is the one the Type list names
@@ -308,7 +311,7 @@ impl DiacraftApp {
             });
             ui.add_space(10.0);
             ui.horizontal(|ui| {
-                crate::widgets::dialog_help(ui, "types_and_units", None);
+                crate::window::widgets::dialog_help(ui, "types_and_units", None);
                 for (label, name, then) in [("OK", "types.ok", Outcome::Chosen), ("Cancel", "types.cancel", Outcome::Cancelled)] {
                     let button = ui.add(egui::Button::new(words(label)).min_size(vec2(84.0, 26.0)));
                     seen.push((name.to_owned(), button.rect, true));
@@ -318,7 +321,7 @@ impl DiacraftApp {
                 }
             });
         });
-        crate::ask::keep_centred(ctx, modal.response.rect);
+        crate::dialogs::ask::keep_centred(ctx, modal.response.rect);
         for (name, rect, enabled) in seen {
             self.note(name, rect, enabled);
         }
@@ -327,6 +330,8 @@ impl DiacraftApp {
         }
         outcome
     }
+}
+
 /// What the Type list and its box call `kind` for a column whose own type is `own`.
 fn type_words(kind: ColumnType, own: ColumnType) -> String {
     let name = match kind {
@@ -354,9 +359,6 @@ fn unit_name(list: &[DataUnit], code: &str) -> String {
     found.map_or_else(|| code.to_owned(), |u| u.name.to_owned())
 }
 
-pub(super) struct Typing {
-    pub(super) fn of(column: &Column, drawing_language: &str, first_currency: &str) -> Typing {
-    pub(super) fn write(&self, column: &Column, shown: &Typing, params: &mut Map<String, Value>) {
 fn live(kind: ColumnType) -> Live {
     Live {
         units: kind == ColumnType::Number,
@@ -393,5 +395,4 @@ fn entry(ui: &mut Ui, name: String, text: &str, chosen: bool, enabled: bool, see
     let row = ui.add_enabled(enabled, egui::Button::selectable(chosen, words(text)).min_size(vec2(160.0, 18.0)));
     seen.push((name, row.rect, enabled));
     row.clicked()
-}
 }

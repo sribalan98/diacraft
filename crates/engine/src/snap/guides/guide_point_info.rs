@@ -1,3 +1,7 @@
+//! A guide point, for the commands: its `ID` and its place in paper inches.
+
+use super::super::page::GuidePoint;
+
 /// A guide point, for the commands: its `ID` and its place in paper inches.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct GuidePointInfo {
@@ -11,4 +15,3 @@ impl From<GuidePoint> for GuidePointInfo {
         GuidePointInfo { id: p.id, x: p.at.0, y: p.at.1 }
     }
 }
-

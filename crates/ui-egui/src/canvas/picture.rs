@@ -1,20 +1,25 @@
 //! The picture of the page on view: what is asked of the render worker, what is kept, and what is shown meanwhile.
 //!
-//! The drawing area asks for the part of the page it shows, and a margin round it, as one image at the screen's pixel density. The
-//! image is kept with the part of the page (in inches) it covers, so it can be laid over the page again under any later view:
-//! while a new picture is being drawn the last one stays on the screen, moved and scaled to where the page is now. A pan or a zoom
-//! that leaves the part wanted inside the image asks for nothing. While the view is moving the worker draws within a short frame
-//! time ([`MOVING_FRAME_TIME`]), and once it has been still for [`REST_AFTER`] the picture is drawn again within the full limits.
-//!
-//! Which page, which revision of the document and which document (the **generation**: it changes whenever a file or a new drawing
-//! replaces the old one) an image was drawn for are kept with it, and an image is shown only for the page and the document it is of.
-//! The grid and the rulers are not in the image: neither is page content.
-//!
-//! **A picture at rest that left shapes or labels out for want of time** (the renderer's frame budget, or its budget for laying out text)
-//! is asked for again, a bounded number of times ([`MAX_REASKS`]) and with more time each: the text laid out the first time is kept by the
-//! renderer, so the next picture reaches further. It is asked again only while the picture before it left fewer out than the one before
-//! that, and only once the view is still. A newer request stops a picture in progress (`render_worker.rs`).
+//! The drawing area asks for the part of the page it shows and a margin round it ([`MARGIN`]), as one image at the screen's pixel
+//! density, kept with the part of the page it covers in inches: while a new picture is drawn the last one stays on the screen, moved and
+//! scaled to where the page is now, and a pan or a zoom that stays inside the image asks for nothing. While the view moves the worker
+//! draws within a short frame time (`MOVING_FRAME_TIME`); once the view has been still for [`REST_AFTER`] the picture is drawn again
+//! within the full limits. An image is kept with its page, its revision and its document (the generation, which changes whenever a file
+//! or a new drawing replaces the old one), and is shown only for the page and the document it is of. A picture at rest that left shapes
+//! or labels out for want of time is asked for again, at once (`MAX_REASKS`) and then after longer and longer waits (`LATE_REASKS`). The
+//! grid and the rulers are not in the image: neither is page content.
 
+mod coverage;
+mod page_image;
+mod pending;
+mod source;
+mod want;
+
+pub use coverage::Coverage;
+pub use page_image::PageImage;
+pub use want::{MAX_SIDE_PX, Want};
+
+use pending::Pending;
 use std::collections::VecDeque;
 use std::sync::Arc;
 use std::time::Duration;
@@ -22,13 +27,10 @@ use std::time::Duration;
 use diacraft_engine::Session;
 use diacraft_engine::doc::Document;
 use diacraft_render::{Limits, Rendered, SkipKind, Skipped, View};
-use egui::{Context, Rect, TextureHandle, TextureOptions, pos2, vec2};
+use egui::{Context, Rect, TextureOptions, vec2};
 use kurbo::Affine;
 
-use crate::render_worker::{Done, Job, MakeDrawer, RenderWorker, bundled_drawer};
-
-mod source;
-
+use crate::canvas::render_worker::{Done, Job, MakeDrawer, RenderWorker, bundled_drawer};
 pub(crate) use source::PictureSource;
 
 /// How far past the drawing area the image reaches on each side, as a share of the area: a small pan stays inside it.
@@ -42,13 +44,19 @@ pub const REST_AFTER: Duration = Duration::from_millis(150);
 
 /// The frame time and the text time of a picture drawn while the view moves. A project rule: a short frame draws what it can, and the
 /// picture at rest completes it.
-pub const MOVING_FRAME_TIME: Duration = Duration::from_millis(120);
-pub const MOVING_TEXT_TIME: Duration = Duration::from_millis(40);
+pub(crate) const MOVING_FRAME_TIME: Duration = Duration::from_millis(120);
+pub(crate) const MOVING_TEXT_TIME: Duration = Duration::from_millis(40);
 
-/// How many times a picture at rest that ran out of time is asked for again. Each asks for twice the time of the one before
+/// How many times a picture at rest that ran out of time is asked for again at once. Each asks for twice the time of the one before
 /// ([`limits_for`]), so the three pictures together take at most seven times the renderer's defaults (about 10 s of a worker thread that
-/// a newer request stops at once).
-pub const MAX_REASKS: u8 = 2;
+/// a newer request stops at once). The text laid out the first time is kept by the renderer, so the next picture reaches further; a
+/// picture is asked again only once the view is still, and at once only while the one before it left fewer out than the one before that.
+pub(crate) const MAX_REASKS: u8 = 2;
+
+/// How long after the last picture one that still lacks something for want of time is asked for once more while the view stands still, each
+/// with the time of the last of [`MAX_REASKS`]: a machine that was slow for a moment (short of memory, or its disk busy) is quick again by
+/// then. A page too heavy for all of them comes to rest after the last, and the status bar says what is left out.
+pub(crate) const LATE_REASKS: [Duration; 3] = [Duration::from_secs(1), Duration::from_secs(4), Duration::from_secs(15)];
 
 /// The frame time of a picture drawn on the window's own thread, where a slow frame is a frozen window (the web).
 const INLINE_FRAME_TIME: Duration = Duration::from_millis(200);
@@ -60,10 +68,9 @@ const FAILURE_BACKOFF: Duration = Duration::from_secs(1);
 const MAX_PENDING: usize = 8;
 
 /// What the page says when the drawing of it failed and no picture came: the renderer met a bug and the frame is lost.
-pub const LOST_FRAME: &str = "This page could not be drawn. DiaCraft met an internal problem while drawing it. \
+pub(crate) const LOST_FRAME: &str = "This page could not be drawn. DiaCraft met an internal problem while drawing it. \
     Your drawing is not changed. Please report this bug.";
 
-    pub fn side_limit(&self) -> f32 {
 /// The image to ask for and the part of the page it covers.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Plan {
@@ -119,8 +126,6 @@ struct Ask {
     attempt: u8,
     /// Whether it makes the pictures still being drawn pointless: no picture on its way serves the view it is for.
     supersedes: bool,
-}
-
 }
 
 impl Pictures {
@@ -211,7 +216,7 @@ impl Pictures {
 
     /// The caught panics (a frame lost whole, a shape lost) since the last call: the window adds them to the panics it reports, so that a
     /// check of `ui.inspect` sees a page that failed to draw.
-    pub fn take_panics(&mut self) -> u64 {
+    pub(crate) fn take_panics(&mut self) -> u64 {
         std::mem::take(&mut self.unreported)
     }
 
@@ -231,7 +236,7 @@ impl Pictures {
 
     /// [`Pictures::update`] for a document that is not the session's: the copy a theme preview draws (`theme_preview.rs`). `revision` says which version of it this is: a picture of
     /// another revision is drawn again, and one that arrives late for an older revision does not replace a newer one.
-    pub fn update_doc(&mut self, ctx: &Context, doc: &Document, revision: u64, want: &Want, now: Duration) -> Option<String> {
+    pub(crate) fn update_doc(&mut self, ctx: &Context, doc: &Document, revision: u64, want: &Want, now: Duration) -> Option<String> {
         self.now = now;
         let mut failure = self.receive(ctx);
         if !has_content(doc, want.page) {
@@ -263,10 +268,15 @@ impl Pictures {
         let wanted = (want.page, generation, revision, ppi);
         let from_image = self.image.as_ref().filter(|i| serves(i.page, i.generation, i.revision, i.px_per_inch, &i.covers, wanted, &plan.needed));
         let from_pending = self.pending.iter().rev().find(|p| p.serves(want.page, generation, revision, ppi, &plan.needed));
-        // A picture of full quality that ran out of time asks again, once the view is still, a bounded number of times (never on the web's
-        // own thread, where each asking would freeze the window).
-        let reasks = if self.drawn_on_the_ui_thread() { 0 } else { MAX_REASKS };
-        let again = from_image.filter(|i| !i.rough && i.short && i.attempt < reasks).map(|i| i.attempt.saturating_add(1));
+        // A picture of full quality that ran out of time asks again when it is time for it and the view is still, a bounded number of times
+        // (never on the web's own thread, where each asking would freeze the window). Until then it counts as whole.
+        let again = match from_image.filter(|_| !self.drawn_on_the_ui_thread()).and_then(|i| i.again) {
+            Some((_, due)) if due > now => {
+                ctx.request_repaint_after(due.saturating_sub(now));
+                None
+            }
+            asking => asking.map(|(attempt, _)| attempt),
+        };
         let image_full = from_image.is_some_and(|i| !i.rough) && again.is_none();
         let full = image_full || from_pending.is_some_and(|p| !p.rough);
         let rough_only = !full && (from_image.is_some() || from_pending.is_some());
@@ -414,6 +424,19 @@ impl Pictures {
         // The worker made the image and counted its lit pixels; the window's thread has only to upload it.
         let lit = done.lit;
         self.account(&rendered, pending.page, pending.generation, lit);
+        // Text past the characters a frame lays out counts too: the next picture reaches further, but a wait does not help it.
+        let for_time = rendered.count(SkipKind::FrameBudget).saturating_add(rendered.count(SkipKind::TextBudget));
+        let left_out = for_time.saturating_add(rendered.count(SkipKind::TextCharBudget));
+        let shown = self.image.as_mut().filter(|i| i.page == pending.page && i.generation == pending.generation);
+        let before = shown.as_ref().filter(|i| pending.attempt > 0 && i.revision == pending.revision).map(|i| i.left_out);
+        let next = next_asking(pending.attempt, before.is_none_or(|n| left_out < n), for_time > 0);
+        let again = next.filter(|_| !pending.rough && left_out > 0).map(|(attempt, wait)| (attempt, self.now.saturating_add(wait)));
+        if let Some(shown) = shown.filter(|_| before.is_some_and(|n| left_out > n)) {
+            // The machine was slower than for the picture on the screen: that one shows more of the page, and stays.
+            shown.again = again;
+            ctx.request_repaint();
+            return None;
+        }
         if !pending.rough {
             self.skipped = Some((pending.page, pending.generation, pending.revision, rendered.skipped.clone()));
         }
@@ -424,10 +447,6 @@ impl Pictures {
         if previous.is_some_and(|i| i.revision > pending.revision) {
             return None;
         }
-        // A picture at rest that ran out of time asks again, but only while each asking leaves fewer out than the one before it.
-        let left_out = [SkipKind::FrameBudget, SkipKind::TextBudget, SkipKind::TextCharBudget].iter().map(|k| rendered.count(*k)).sum::<usize>();
-        let progress = pending.attempt == 0 || previous.is_none_or(|i| i.revision != pending.revision || left_out < i.left_out);
-        let short = !pending.rough && left_out > 0 && progress;
         let texture = ctx.load_texture(format!("page-{}", pending.serial), image, TextureOptions::LINEAR);
         self.image = Some(PageImage {
             texture,
@@ -440,8 +459,7 @@ impl Pictures {
             size,
             lit,
             left_out,
-            short,
-            attempt: pending.attempt,
+            again,
         });
         ctx.request_repaint();
         None
@@ -479,6 +497,8 @@ impl Default for Pictures {
     fn default() -> Pictures {
         Pictures::new()
     }
+}
+
 fn finite_rect(r: Rect) -> bool {
     r.min.x.is_finite() && r.min.y.is_finite() && r.max.x.is_finite() && r.max.y.is_finite()
 }
@@ -528,21 +548,6 @@ pub fn plan(want: &Want) -> Option<Plan> {
     Some(Plan { width: width as u32, height: height as u32, to_px, covers, needed: needed_in })
 }
 
-    texture: TextureHandle,
-/// A request sent and not yet answered.
-struct Pending {
-    serial: u64,
-    page: u32,
-    revision: u64,
-    generation: u64,
-    px_per_inch: f64,
-    covers: Coverage,
-    rough: bool,
-    attempt: u8,
-}
-
-impl Pending {
-    fn serves(&self, page: u32, generation: u64, revision: u64, px_per_inch: f64, needed: &Coverage) -> bool {
 /// Whether a picture of `page`, `generation` and `revision` at `px_per_inch`, covering `covers`, serves what is wanted.
 fn serves(page: u32, generation: u64, revision: u64, ppi: f64, covers: &Coverage, wanted: (u32, u64, u64, f64), needed: &Coverage) -> bool {
     let (w_page, w_generation, w_revision, w_ppi) = wanted;
@@ -556,9 +561,20 @@ fn inline_limits_apply(is_inline: bool) -> bool {
     is_inline && cfg!(target_arch = "wasm32")
 }
 
+/// The asking after the `attempt`th of a picture at rest that left something out, and how long to wait for it: at once while there is
+/// `progress` (it left fewer out than the one before it), then after the waits of [`LATE_REASKS`] if some of it is missing `for_time`.
+fn next_asking(attempt: u8, progress: bool, for_time: bool) -> Option<(u8, Duration)> {
+    if progress && attempt < MAX_REASKS {
+        return Some((attempt.saturating_add(1), Duration::ZERO));
+    }
+    let last = attempt.max(MAX_REASKS);
+    let wait = LATE_REASKS.get(usize::from(last.saturating_sub(MAX_REASKS))).filter(|_| for_time)?;
+    Some((last.saturating_add(1), *wait))
+}
+
 /// The limits a picture is drawn within. The picture at rest has the renderer's defaults; one asked for again (`attempt` above 0) has twice
-/// the time for each asking before it, for the frame and for its text; one drawn on the window's own thread has [`INLINE_FRAME_TIME`] and
-/// is not given more.
+/// the time for each asking before it, up to [`MAX_REASKS`] of them, for the frame and for its text; one drawn on the window's own thread
+/// has [`INLINE_FRAME_TIME`] and is not given more.
 fn limits_for(rough: bool, on_the_ui_thread: bool, attempt: u8) -> Limits {
     let mut limits = Limits::default();
     if rough {
@@ -567,7 +583,7 @@ fn limits_for(rough: bool, on_the_ui_thread: bool, attempt: u8) -> Limits {
     } else if on_the_ui_thread {
         limits.frame_time = Some(INLINE_FRAME_TIME);
     } else if attempt > 0 {
-        let times = 1u32.checked_shl(u32::from(attempt)).unwrap_or(u32::MAX);
+        let times = 1u32.checked_shl(u32::from(attempt.min(MAX_REASKS))).unwrap_or(u32::MAX);
         limits.frame_time = limits.frame_time.map(|t| t.saturating_mul(times));
         limits.text_time = limits.text_time.map(|t| t.saturating_mul(times));
     }
@@ -580,9 +596,5 @@ pub fn has_content(doc: &Document, id: u32) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used)]
-            for (width, height, ppp) in
-                [(2200.0, 800.0, 1.0), (1000.0, 1000.0, 1.5), (3000.0, 3000.0, 1.0), (800.0, 600.0, 2.0), (1700.0, 700.0, 1.0)]
-            {
-}
+#[path = "../../../../unit-tests/crates/ui-egui/src/canvas/picture/tests.rs"]
+mod tests;

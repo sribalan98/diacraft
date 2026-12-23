@@ -1,30 +1,20 @@
-//! **The Planting Key** (design "The planting key"): a group that the rule builds, with no master, which holds one entry for each variety of its page and is built
-//! again after an edit that changes a plant of the page.
+//! **The Planting Key**: a group that the rule builds, with no master, which holds one
+//! entry for each variety of its page and is built again after an edit that changes a plant of the page.
 //!
-//! * **What it holds.** The group's first member is the frame, a white box with a line round it that covers the whole key (the `.odg` writer and reader take a group's box from its
-//!   members). Then, for each variety of the page in the page's order, an entry [`ENTRY_IN`] high: the picture ([`art`], 0.45 inch) and one text box with the variety's name in bold in
-//!   its tint and, under it, the spacing with "centers", the germination range with the sowing date, and the window. At most [`MAX_VARIETIES`] entries, then "and N more".
-//!   A page with no plant says so.
-//! * **Its words.** The months are English unless the group's `Language` Shape Data names one of the seven languages the calendars know, which also write the day first. All dates are
-//!   `jiff` dates ([`Variety`]); the other words are English.
-//! * **Its place.** The pin is the middle of the top edge, so a key that gains or loses a variety keeps its place and grows or shrinks downward. `LocPinY` is a number, written with
-//!   the height, and not the formula `Height*1`: an `.odg` holds the frame of a group as numbers but for a centred pin, so the formula would be lost. The `ID` of the group is kept.
-//!   While the key holds the same parts, each member keeps its `ID` and all that a file's reader kept with it, and only its words and its place are written anew; when the parts are
-//!   others (a variety came, went, changed its place in the page's order or its picture), every member is new and takes an `ID` no shape was ever given, so that nothing kept for an
-//!   old member is taken for a new one (the `.odg` writer then writes the group anew).
-//! * **When it is built.** A drop builds it. After an edit, a page's keys are built again when the edit added, changed, removed or reordered a plant of the page, or changed the
-//!   key's own `Language`, or added a key. A key that would say and show what it holds is left as it is, so an edit that moves a plant writes nothing in it.
-//! * **Locked.** `LockRotate` on the group and `LockTextEdit` on the group and its text. The rule writes with `WriteOrigin::AutomationForce`.
-//! * **Bounded.** At most [`MAX_KEYS_PER_PAGE`] keys of a page are built, and a key's pictures hold at most [`MAX_KEY_MEMBERS`] members and [`MAX_KEY_POINTS`] points: a variety past
-//!   them shows the ring.
+//! Its first member is the frame (`build`); then each variety of the page, in the page's order, has an entry `ENTRY_IN` high: its picture ([`art`])
+//! and one text box of its name, spacing, germination range and window (`lines`). Its pin is the middle of its top edge, so a key that gains or loses
+//! a variety keeps its place and grows or shrinks downward, and a key that would say and show what it holds is left as it is (`due`, `rebuild`), so
+//! an edit that moves a plant writes nothing in it. At most `MAX_KEYS_PER_PAGE` keys of a page are built, and a key's pictures hold at most
+//! `MAX_KEY_MEMBERS` members and `MAX_KEY_POINTS` points: a variety past them shows the ring.
+
+mod shapes;
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use diacraft_doc::cells_of;
 use diacraft_doc::{
-    Cell, CellAddr, CellName, Document, FormulaSlot, MAX_SHAPES_PER_PAGE, Owner, Resolver, Row, RowKey, Section, SectionKey, Shape, ShapeList,
-    ShapeRef, ShapeType, Sheet, SheetRef, TextPart, Value,
+    Cell, CellAddr, Document, FormulaSlot, MAX_SHAPES_PER_PAGE, Owner, Resolver, RowKey, Section, SectionKey, Shape, ShapeList, ShapeRef, ShapeType,
+    Sheet, SheetRef, TextPart,
 };
 use diacraft_units::{Measure, Unit};
 use jiff::civil::Date;
@@ -36,10 +26,12 @@ use crate::draw::{Problem, Reader, checked, page_mut, page_stats, require_page, 
 use crate::schedule::dates;
 use crate::schedule::parts::{Writes, length};
 use crate::session::Followed;
-use crate::stencil::{Built, BuiltGroup, number_text};
+use crate::stencil::{Built, BuiltGroup};
 
-/// The marker of the group (design, "Parts and the follow hooks").
-pub const PART_WORD: &str = "planting-key";
+use self::shapes::{entry_text, frame, group_sheet, note_text};
+
+/// The marker of the group.
+pub(super) const PART_WORD: &str = "planting-key";
 /// The `User` row that marks a part.
 const PART_ROW: &str = "DiaCraftPart";
 /// The Shape Data row of the key that names the language of its months.
@@ -60,14 +52,14 @@ const NAME_PT: f64 = 8.0;
 const BODY_PT: f64 = 7.0;
 /// The most characters of a variety's name the key shows, so that it takes one line.
 const MAX_NAME_SHOWN: usize = 28;
-/// The most keys of one page that are built, and the most members and points of the pictures of one key.
+/// The most keys of one page that are built, and the most members and points of the pictures of one key: a variety past them shows the ring.
 const MAX_KEYS_PER_PAGE: usize = 16;
 const MAX_KEY_MEMBERS: usize = 4_096;
 const MAX_KEY_POINTS: usize = 200_000;
-/// The widest spacing a variety may have, in inches (design, "Limits and hostile input").
+/// The widest spacing a variety may have, in inches.
 const MAX_SPACING_IN: f64 = 1_200.0;
 
-/// What a drop of the Planting Key tile places. **Declares it for the tile in `family_garden`.**
+/// What a drop of the Planting Key tile places. **The masters declare it for the tile in `family_garden`.**
 pub(crate) static PLANTING_KEY: BuiltGroup = BuiltGroup { id: PART_WORD, build };
 
 /// The cells that place a member in the key: written anew onto a member the key keeps.
@@ -100,6 +92,7 @@ struct Due {
 
 impl Content {
     /// The height of the key, in paper inches.
+    #[expect(clippy::cast_precision_loss, reason = "a key lists at most MAX_VARIETIES entries, exact in f64")]
     fn height(&self) -> f64 {
         let more = if self.more > 0 { MORE_IN } else { 0.0 };
         self.entries.len().max(1) as f64 * ENTRY_IN + more
@@ -145,14 +138,6 @@ impl Content {
     }
 }
 
-fn frame(id: u32, size: (f64, f64)) -> Shape {
-fn entry_text(id: u32, entry: &Entry, centre: (f64, f64), size: (f64, f64)) -> Shape {
-fn note_text(id: u32, words: &str, centre: (f64, f64), size: (f64, f64)) -> Shape {
-// ------------------------------------------------------------------------------------------------------------------------------ the drop
-
-/// The sheet of a new key of `size` drawing units with the marker and the `Language` Shape Data, its top middle at `pin`.
-fn group_sheet(pin: (f64, f64), (w, h): (f64, f64)) -> Sheet {
-/// Places a key of page `page` centred at (`x`, `y`) drawing units, `k` drawing units to a paper inch, every `ID` above `above` and every `ID` on the page.
 // ------------------------------------------------------------------------------------------------------------------------------ the words
 
 /// A number held to two decimals, with no trailing zeros (`0.##`).
@@ -291,6 +276,11 @@ fn compose(doc: &Document, page: u32, lang: usize) -> Content {
     Content { entries, more: found.more, notes }
 }
 
+/// Places a key of page `page` centred at (`x`, `y`) drawing units, `k` drawing units to a paper inch, every `ID` above `above` and every `ID` on the
+/// page. The group's first member is the frame, a white box with a line round it that covers the whole key (the `.odg` writer and reader take a
+/// group's box from its members). `LocPinY` is a number, written with the height, and not the formula `Height*1`: an `.odg` holds the frame of a
+/// group as numbers but for a centred pin, so the formula would be lost. `LockRotate` is on the group and `LockTextEdit` on the group and its text,
+/// and the rule writes with `WriteOrigin::AutomationForce`.
 fn build(doc: &mut Document, page: u32, (x, y): (f64, f64), k: f64, above: u32) -> Result<Built, Problem> {
     let (x, y) = (checked("x", x)?, checked("y", y)?);
     require_page(doc, page)?;
@@ -350,7 +340,8 @@ fn is_key(shape: &Shape) -> bool {
         })
 }
 
-/// The language the key's `Language` Shape Data names; English where it names none.
+/// The language the key's `Language` Shape Data names, one of the seven the calendars know, which also write the day first; English where it names
+/// none. All dates are `jiff` dates ([`Variety`]), and the words other than the months are English.
 fn language_of(shape: &Shape) -> usize {
     let name = shape
         .sheet
@@ -377,8 +368,9 @@ fn written<'a>(list: &'a ShapeList, other: Option<&ShapeList>) -> Vec<(usize, &'
     out
 }
 
-/// The keys of page `page` of `after` that the edit asks to be built again. It reads the shapes of the chunks the edit wrote, and the whole page only when a plant of them changed:
-/// a drop on a page with no plant among those shapes reads no more of a large page than of a small one.
+/// The keys of page `page` of `after` that the edit asks to be built again. It reads the shapes of the chunks the edit wrote, and the whole page only
+/// when a plant of them changed: a drop on a page with no plant among those shapes reads no more of a large page than of a small one. A key is due
+/// when the edit added, changed, removed or reordered a plant of the page, changed the key's own `Language`, or added the key (a drop builds it).
 fn due(after: &Document, before: &Document, page: u32) -> Vec<Due> {
     let Some(now) = after.page(page) else { return Vec::new() };
     let was = before.page(page);
@@ -516,7 +508,10 @@ fn updated(held: &ShapeList, made: &[Arc<Shape>]) -> Result<Option<Vec<Arc<Shape
     held.iter().zip(made).map(|(old, new)| written_onto(old, new)).collect::<Result<Vec<_>, _>>().map(Some)
 }
 
-/// Builds the key `asked` of page `page` again, if what it shows has changed.
+/// Builds the key `asked` of page `page` again, if what it shows has changed. The `ID` of the group is kept. While the key holds the same parts, each
+/// member keeps its `ID` and all that a file's reader kept with it, and only its words and its place are written anew; when the parts are others (a
+/// variety came, went, changed its place in the page's order or its picture), every member is new and takes an `ID` no shape was ever given, so that
+/// nothing kept for an old member is taken for a new one (the `.odg` writer then writes the group anew).
 fn rebuild(doc: &mut Document, page: u32, asked: &Due, floor: u32) -> Result<Followed, Problem> {
     let place = asked.place;
     let Some(key) = doc.page(page).and_then(|p| p.shapes.get(place)).cloned() else { return Ok(Followed::default()) };
@@ -596,5 +591,5 @@ pub(crate) fn follow(after: &mut Document, before: &Document, floor: &dyn Fn(u32
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../../unit-tests/crates/engine/src/solutions/garden/key/tests.rs"]
+mod tests;

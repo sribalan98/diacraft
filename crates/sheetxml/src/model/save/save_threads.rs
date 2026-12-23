@@ -1,3 +1,6 @@
+//! How [`save_parts_owned`](crate::model::save::save_parts_owned) may use threads and memory.
+
+/// How [`save_parts_owned`](crate::model::save::save_parts_owned) may use threads and memory. **The parts it hands over are the same bytes, in the same order, at any thread count.**
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SaveThreads {
     /// The most threads that make the parts: 1 makes none, and every part is made twice and held once (the module documentation).
@@ -11,4 +14,3 @@ impl SaveThreads {
     /// One thread and nothing held.
     pub const ONE: SaveThreads = SaveThreads { threads: 1, keep: 0 };
 }
-

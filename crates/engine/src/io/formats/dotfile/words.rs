@@ -1,4 +1,4 @@
-//! What the open of a graph tells the person: a sentence for each class of that applied.
+//! What the open of a graph tells the person: a sentence for each class of note that applied.
 
 use diacraft_dot::notes::class;
 
@@ -70,4 +70,5 @@ pub(crate) fn sentence(note: &Note) -> Option<String> {
 }
 
 #[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/engine/src/io/formats/dotfile/words/tests.rs"]
 mod tests;

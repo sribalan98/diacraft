@@ -1,0 +1,34 @@
+case	formula	result	number	unit	dim	text
+a_cell_the_catalogue_lists_is_named_in_any_letter_case	WIDTH	u	4.0	IN		
+a_cell_the_catalogue_lists_is_named_in_any_letter_case	width	u	4.0	IN		
+a_cell_the_catalogue_lists_is_named_in_any_letter_case	wIdTh*2	u	8.0	IN		
+a_cell_the_catalogue_lists_is_named_in_any_letter_case	HEIGHT+WIDTH	u	7.0	IN		
+a_cell_the_catalogue_lists_is_named_in_any_letter_case	pinx	u	2.0	IN		
+a_cell_the_catalogue_lists_is_named_in_any_letter_case	PINX*Height	d	6.0	IN	2	
+a_cell_the_catalogue_lists_is_named_in_any_letter_case	WIDTH/1 in*12	n	48.0			
+a_cell_the_catalogue_lists_is_named_in_any_letter_case	Width/1 in*12	n	48.0			
+a_cell_the_catalogue_lists_is_named_in_any_letter_case	SQRT(WIDTH^2+HEIGHT^2)	u	5.0	IN		
+a_cell_the_catalogue_lists_is_named_in_any_letter_case	Sheet.1!WIDTH	u	4.0	IN		
+a_cell_the_catalogue_lists_is_named_in_any_letter_case	Sheet.1!HEIGHT*2	u	6.0	IN		
+a_length_over_a_length_with_a_unit_is_a_plain_number_that_a_product_goes_on_with	Width/1 in	n	4.0			
+a_length_over_a_length_with_a_unit_is_a_plain_number_that_a_product_goes_on_with	Width/1 in*12	n	48.0			
+a_length_over_a_length_with_a_unit_is_a_plain_number_that_a_product_goes_on_with	WIDTH/1 in*12	n	48.0			
+a_length_over_a_length_with_a_unit_is_a_plain_number_that_a_product_goes_on_with	Width/1 in*12 in	u	48.0	IN		
+a_length_over_a_length_with_a_unit_is_a_plain_number_that_a_product_goes_on_with	Width/1 in/2	n	2.0			
+a_length_over_a_length_with_a_unit_is_a_plain_number_that_a_product_goes_on_with	Width/1 in*0	n	0.0			
+a_length_over_a_length_with_a_unit_is_a_plain_number_that_a_product_goes_on_with	Width/1in*12	n	48.0			
+a_length_over_a_length_with_a_unit_is_a_plain_number_that_a_product_goes_on_with	Width/1IN*12	n	48.0			
+a_length_over_a_length_with_a_unit_is_a_plain_number_that_a_product_goes_on_with	Width/1 cm	n	10.16			
+a_length_over_a_length_with_a_unit_is_a_plain_number_that_a_product_goes_on_with	Width/1 cm*12	n	121.92			
+a_length_over_a_length_with_a_unit_is_a_plain_number_that_a_product_goes_on_with	Width/1 ft*12	n	4.0			
+a_length_over_a_length_with_a_unit_is_a_plain_number_that_a_product_goes_on_with	Width*12/1 in	n	48.0			
+a_length_over_a_length_with_a_unit_is_a_plain_number_that_a_product_goes_on_with	Width*1 in	d	4.0	IN	2	
+a_length_over_a_length_with_a_unit_is_a_plain_number_that_a_product_goes_on_with	Width*1 in/1 in	u	4.0	IN		
+a_length_over_a_length_with_a_unit_is_a_plain_number_that_a_product_goes_on_with	Width*1 cm	d	1.574803149606299	IN	2	
+a_length_over_a_length_with_a_unit_is_a_plain_number_that_a_product_goes_on_with	Width/(1 in)*12	n	48.0			
+a_length_over_a_length_with_a_unit_is_a_plain_number_that_a_product_goes_on_with	Width/(1 in*1)*12	n	48.0			
+a_length_over_a_length_with_a_unit_is_a_plain_number_that_a_product_goes_on_with	(Width/1 in)*12	n	48.0			
+a_length_over_a_length_with_a_unit_is_a_plain_number_that_a_product_goes_on_with	Width/(1 in*12)	n	0.3333333333333333			
+a_length_over_a_length_with_a_unit_is_a_plain_number_that_a_product_goes_on_with	12*(Width/1 in)	n	48.0			
+a_length_over_a_length_with_a_unit_is_a_plain_number_that_a_product_goes_on_with	Width/1 ft*12 cm	u	1.574803149606299	CM		
+a_length_over_a_length_with_a_unit_is_a_plain_number_that_a_product_goes_on_with	Width/1 in*1 ft	u	48.0	FT		

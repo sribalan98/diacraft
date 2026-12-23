@@ -17,8 +17,8 @@ use egui::{Event, Key, Modifiers, PointerButton, Pos2};
 use egui_kittest::kittest::{By, NodeT, Queryable};
 use serde_json::{Value, json};
 
-use crate::editing::{key, type_text};
-use crate::saving::ctrl;
+use crate::edit::text::editing::{key, type_text};
+use crate::files::saving::ctrl;
 use crate::support::{Rest, Window, click, elements_named, fast_window, move_to, run_command};
 
 // ---- the menu ----------------------------------------------------------------------------------------------------------------------------
@@ -438,7 +438,7 @@ fn unlink_two_rows_one_undo_step_shapes_kept() {
 
 // ----: Linked Shapes --------------------------------------------------------------------------------------------------------------------
 
-/// The words the Linked Shapes entry of shape `shape` on page `page` has: the shape's name, a space and the page's name in round brackets, as census (2026-12-13) read them.
+/// The words the Linked Shapes entry of shape `shape` on page `page` has: the shape's name, a space and the page's name in round brackets.
 fn linked_words(w: &Window, page: u32, shape: u32) -> String {
     let doc = w.state().session().document().unwrap();
     let at = doc.find_shape(diacraft_engine::doc::Owner::Page(page), shape).unwrap();
@@ -469,7 +469,7 @@ fn linked_shapes_entry_goes_to_page_and_selects() {
 
 #[test]
 fn linked_shapes_entries_name_the_shape_then_its_page_in_page_order() {
-    // Census: a row linked to two shapes on two pages lists `Sheet.1 (Page-1)` then `Sheet.1 (Page-2)`, the pages in the drawing's order.
+    // A row linked to two shapes on two pages lists `Sheet.1 (Page-1)` then `Sheet.1 (Page-2)`, the pages in the drawing's order.
     let mut s = drawing(vec![parts()]);
     let second = add_page(&mut s);
     let (on_first, on_second) = (rect_on(&mut s, 1, 4.0), rect_on(&mut s, second, 4.0));
@@ -577,7 +577,7 @@ fn arrange_by_lists_the_columns_ticks_the_order_and_sends_the_sort() {
     assert!(state(&w)["sort"].is_null());
 }
 
-/// Census: Arrange by's check mark follows a click on a heading: after a click on Qty the entry of Qty carries it, and Original Order does not.
+/// Arrange by's check mark follows a click on a heading: after a click on Qty the entry of Qty carries it, and Original Order does not.
 #[test]
 fn arrange_bys_check_mark_follows_a_heading_click() {
     let mut w = shown_on(drawing(vec![parts()]));
@@ -591,7 +591,7 @@ fn arrange_bys_check_mark_follows_a_heading_click() {
     assert!(state(&w)["sort"].is_null(), "Original Order puts the rows back");
 }
 
-/// Census: Data Graphic Fields is a check item ticked while the pane shows. With the pane closed it is clear and choosing it opens the pane; with the pane open it is ticked and
+/// Data Graphic Fields is a check item ticked while the pane shows. With the pane closed it is clear and choosing it opens the pane; with the pane open it is ticked and
 /// choosing it closes the pane.
 #[test]
 fn data_graphic_fields_is_ticked_while_the_pane_shows_and_choosing_it_toggles_it() {
@@ -637,7 +637,7 @@ fn column_settings_help_and_data_graphic_fields_do_what_their_commands_do() {
 
 // ----: the heading menu and the blank area ----------------------------------------------------------------------------------------------
 
-/// Census: a right click on a column heading opens the same menu as a right click on blank grid space, the twelve entries in the same order and states, the entries that need a
+/// A right click on a column heading opens the same menu as a right click on blank grid space, the twelve entries in the same order and states, the entries that need a
 /// row greyed because a heading selects no row. The menu of Column Settings... alone, and its element names, have gone.
 #[test]
 fn a_heading_opens_the_menu_of_blank_grid_space() {
@@ -673,7 +673,7 @@ fn a_heading_opens_the_menu_of_blank_grid_space() {
     assert!(state(&w)["menu"].is_null());
 }
 
-/// Census: Column Settings... of the menu a heading opened opens the dialog of the tab, as the entry does from a row. Ours: the dialog opens as it does from a row, with its
+/// Column Settings... of the menu a heading opened opens the dialog of the tab, as the entry does from a row. Ours: the dialog opens as it does from a row, with its
 /// first column highlighted, whichever heading was clicked (the old heading menu did the same).
 #[test]
 fn column_settings_of_the_menu_a_heading_opened_opens_the_dialog_of_the_tab() {
@@ -685,7 +685,7 @@ fn column_settings_of_the_menu_a_heading_opened_opens_the_dialog_of_the_tab() {
     assert!(menu_names(&w).is_empty(), "and the menu closed");
 }
 
-/// Census: the four separators of the menu: after Select All, after Link Data..., after Configure Refresh... and after Data Source. The row menu has them as the blank
+/// The four separators of the menu: after Select All, after Link Data..., after Configure Refresh... and after Data Source. The row menu has them as the blank
 /// space and the heading do; a separator is the gap between two entries that is wider than the gap the others have.
 #[test]
 fn the_menu_has_four_separators_where_the_census_put_them() {
@@ -767,7 +767,7 @@ fn name_it(w: &mut Window, text: &str) {
     key(w, Key::Enter, Modifiers::NONE);
 }
 
-/// Census (2026-12-13): Rename opens a text editor holding the name in the strip of data set names, and no dialog. All of the name is selected, so that typing replaces it.
+/// Rename opens a text editor holding the name in the strip of data set names, and no dialog. All of the name is selected, so that typing replaces it.
 #[test]
 fn rename_types_the_name_in_the_tab() {
     let mut w = shown_on(drawing(vec![parts(), bins()]));
@@ -843,7 +843,7 @@ fn escape_puts_the_old_name_back_and_a_removed_name_may_be_used_again() {
     assert_eq!(set_name(&w, 1), "Bins");
 }
 
-/// A press elsewhere keeps a good name, as in a page tab; a name that is refused is dropped, and the status bar says why (ours: the census has not read it).
+/// A press elsewhere keeps a good name, as in a page tab; a name that is refused is dropped, and the status bar says why (ours: not observed).
 #[test]
 fn a_press_elsewhere_keeps_a_good_name_and_drops_a_refused_one() {
     let mut w = shown_on(drawing(vec![parts(), bins()]));
@@ -1102,7 +1102,7 @@ fn add_starts_custom_import() {
 #[test]
 #[ignore = "writes pictures of the row menu, Data Source and Source Properties to EXTDATA_DUMP, for a person to look at"]
 fn a_look_at_the_menus_and_dialogs() {
-    use crate::stencils::{Textures, paint, save_png};
+    use crate::stencils::stencils::{Textures, paint, save_png};
     let dir = std::path::PathBuf::from(std::env::var_os("EXTDATA_DUMP").expect("EXTDATA_DUMP names the folder to write to"));
     for (theme, width, height) in [("light", 1280.0_f32, 900.0_f32), ("dark", 1280.0, 900.0), ("light", 640.0, 480.0)] {
         let mut s = drawing(vec![parts_from_a_file(), bins()]);

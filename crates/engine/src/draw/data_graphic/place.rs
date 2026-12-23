@@ -7,26 +7,14 @@
 //! A Callout Offset of Left or Right moves its item 1/8 in that way from the place on a drawing in US units, and 3 mm on a metric one (`settings::offset_amount`), on
 //! whichever side of the shape the place is. A Heading's Horizontal Offset does the same, and its Vertical Offset moves it that far up or down.
 
+mod gap;
+
+pub(super) use gap::{Boxed, Gap, Written, across, border, callout_width, own_across, own_up, pins, raised, up};
+
 use std::collections::BTreeSet;
 
-use super::definition::{Horizontal, Position, Vertical};
+use super::definition::{Horizontal, Vertical};
 use super::saved::GAP_ROW;
-use crate::stencil::number_text;
-
-pub(super) struct Gap {
-    pub length: f64,
-    pub per_inch: f64,
-}
-    #[cfg(any(test, kani))]
-    pub(super) const NONE: Gap = Gap { length: 0.0, per_inch: 1.0 };
-}
-pub(super) fn across(h: Horizontal) -> (f64, f64) {
-pub(super) fn up(v: Vertical) -> (f64, f64) {
-pub(super) struct Boxed {
-pub(super) type Written = (String, f64);
-pub(super) fn pins(host: u32, shape: (f64, f64), position: Position, stack: &[Boxed], index: usize, gap: &Gap) -> Option<(Written, Written)> {
-pub(super) fn own_across(shape: &str, now: (f64, f64), h: Horizontal, offset: f64, gap: &Gap) -> Written {
-pub(super) fn own_up(shape: &str, now: (f64, f64), v: Vertical, lift: f64, gap: &Gap) -> Written {
 
 /// What a cell of a pin's formula is, as far as the list of an own place goes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -201,23 +189,6 @@ pub(super) fn read_up(formula: Option<&str>, value: f64, shape: u32, high: f64, 
     })
 }
 
-/// census read Left with Above Shape (census step 2a); Below Shape, Top Edge and Bottom Edge are DiaCraft's by the far and edge places across.
-pub(super) fn callout_width(shape: &str, now: f64, at: Position, least: f64) -> Written {
-/// The pin up `y` of an item moved `lift` drawing units up (down where below 0). The move stands before the end every pin up of ours has, which tells it from one a person set.
-pub(super) fn raised((formula, value): Written, lift: f64) -> Written {
-pub(super) fn border(host: u32, shape: (f64, f64), position: Position, stack: &[Boxed], pad: f64, outside: &Gap) -> Option<[Written; 4]> {
-#[cfg(kani)]
-mod kani_proofs {
-}
-
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-        assert!(
-            !ours_across(Some("Sheet.4!Width*1.5"), 3.0, 4, Horizontal::FarRight, 0.0),
-            "a person's formula over the shape alone is not Far Right's"
-        );
-    }
-
-}
+#[path = "../../../../../unit-tests/crates/engine/src/draw/data_graphic/place/tests.rs"]
+mod tests;

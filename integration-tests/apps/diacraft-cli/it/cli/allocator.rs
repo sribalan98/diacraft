@@ -1,4 +1,4 @@
-//! The command line's global allocator is mimalloc (owner 2026-11-21): the built binary says so when mimalloc is asked to be
+//! The command line's global allocator is mimalloc: the built binary says so when mimalloc is asked to be
 //! verbose, so a change that dropped the `#[global_allocator]` (or put it behind the wrong `cfg`) fails here.
 
 use std::process::Command;

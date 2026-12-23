@@ -4,35 +4,24 @@
 //! is why a line weight does not follow the drawing scale while geometry does (the shape's transform
 //! carries the page's scale into paper inches before it reaches here).
 
+mod surface;
+
 use std::sync::Arc;
 
 use diacraft_color::Rgba;
 use kurbo::{Affine, BezPath, Rect, Stroke};
 use vello_cpu::filter_effects::{EdgeMode, Filter, FilterPrimitive};
 use vello_cpu::peniko::{self, ColorStop, Extend, Fill};
-use vello_cpu::{Pixmap, PixmapMut, RenderContext, RenderSettings, Resources};
+use vello_cpu::{Pixmap, PixmapMut, Resources};
 
-use crate::target::{Gradient, GradientKind, Layer, LayerPixels, Paint, Target};
+use crate::painting::line::points;
+use crate::painting::target::{Gradient, GradientKind, Layer, LayerPixels, Paint, Target};
+use surface::Surface;
 
 /// The narrowest stroke the raster draws, in pixels (a project rule). A stroke under a pixel wide comes out as a grey
 /// as light as it is thin, so the walk draws one a pixel wide at the line's full colour. **Change it here** if a render disagrees.
 pub(crate) const MIN_STROKE_PX: f64 = 1.0;
 
-/// A drawing context of the rasteriser, and where it lies in the frame.
-struct Surface {
-    ctx: RenderContext,
-    /// Paper inches to this surface's pixels.
-    to_px: Affine,
-    /// The surface's left top corner in the frame's pixels.
-    origin: (i32, i32),
-    width: u16,
-    height: u16,
-}
-
-impl Surface {
-    fn new(width: u16, height: u16, view: Affine, origin: (i32, i32)) -> Surface {
-    fn through(&mut self, view: Affine) {
-    fn render(mut self) -> Pixmap {
 /// A clip, a layer or a transform pushed and not yet popped.
 enum Open {
     Clip,
@@ -181,8 +170,9 @@ impl Target for Canvas {
         let ctx = &mut self.surface.ctx;
         ctx.set_transform(self.surface.to_px);
         ctx.set_paint(to_vello(paint));
-        ctx.set_stroke(stroke.clone());
-        ctx.stroke_path(path);
+        let (path, stroke) = points::for_stroker(path, stroke);
+        ctx.set_stroke(stroke.into_owned());
+        ctx.stroke_path(&path);
     }
 
     fn blurred<F: FnOnce(&mut Canvas)>(&mut self, sigma: f64, draw: F) {
@@ -192,10 +182,10 @@ impl Target for Canvas {
     }
 
     fn push_blur(&mut self, sigma: f64) {
-        // The deviation is in the user units of the transform in force when the layer is pushed (a probe of `vello_cpu` 0.2 and again of 0.3
-        // shows it scaled by the transform: 0.2 inch at 100 pixels to the inch blurs as 20 pixels do at 1), and our user unit is the paper inch.
-        // In 0.4 each axis has its own deviation, scaled through the transform's linear part (a turned or sheared view blurs per axis, where 0.3
-        // used the average scale factor), and `gaussian_blur` gives both axes the one value. `a_blur_reaches_the_same_paper_inches_at_every_pixel_density` holds it.
+        // The deviation is in the user units of the transform in force when the layer is pushed, and our user unit is the paper inch: `vello_cpu`
+        // scales it by the transform (0.2 inch at 100 pixels to the inch blurs as 20 pixels do at 1), each axis through the transform's linear part
+        // (a turned or sheared view blurs per axis), and `gaussian_blur` gives both axes the one value.
+        // `a_blur_reaches_the_same_paper_inches_at_every_pixel_density` holds it.
         let filter = Filter::from_primitive(FilterPrimitive::gaussian_blur(sigma as f32, EdgeMode::None));
         self.surface.ctx.set_transform(self.surface.to_px);
         self.surface.ctx.push_filter_layer(filter);
@@ -277,7 +267,8 @@ impl Target for Canvas {
     }
 
     fn pop_clip(&mut self) {
-        if self.open.pop().is_some() {
+        if matches!(self.open.last(), Some(Open::Clip)) {
+            self.open.pop();
             self.surface.ctx.pop_clip();
         }
     }
@@ -293,6 +284,7 @@ impl Target for Canvas {
         ctx.fill_rect(&Rect::new(0.0, 0.0, f64::from(image.width()), f64::from(image.height())));
         ctx.set_transform(self.surface.to_px);
     }
+}
 
 fn to_vello(paint: &Paint) -> vello_cpu::PaintType {
     match paint {
@@ -317,6 +309,7 @@ fn gradient_of(g: &Gradient) -> peniko::Gradient {
     let stops: Vec<ColorStop> = g.stops.iter().map(|s| ColorStop::from((s.offset as f32, color_of(s.color)))).collect();
     out.with_stops(stops.as_slice())
 }
+
 /// Cuts the premultiplied pixels of a layer's content by what its mask covers (by what it does not, for `outside`), and by the layer's opacity.
 fn cut_by_mask(content: &mut Pixmap, mask: &Pixmap, outside: bool, opacity: f64) {
     // Between 0 and 255, so the cast keeps it.
@@ -333,6 +326,4 @@ fn cut_by_mask(content: &mut Pixmap, mask: &Pixmap, outside: bool, opacity: f64)
         }
     }
     content.set_may_have_transparency(true);
-}
-
 }

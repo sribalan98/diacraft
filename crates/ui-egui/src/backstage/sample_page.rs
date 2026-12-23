@@ -3,20 +3,21 @@
 //!
 //! The pictures are drawn once for the window, one in a frame, so that the page is never held up by the five scripts together.
 
-use std::collections::HashMap;
 use std::sync::Arc;
 
 use diacraft_engine::sample;
 use diacraft_engine::stencil::Units;
-use diacraft_render::{Renderer, View};
-use egui::{ColorImage, Context, CornerRadius, Painter, Rect, Sense, Stroke, StrokeKind, TextureHandle, TextureOptions, Ui, UiBuilder, pos2, vec2};
+use diacraft_render::Renderer;
+use egui::{Context, CornerRadius, Painter, Rect, Sense, Stroke, StrokeKind, TextureHandle, Ui, UiBuilder, pos2, vec2};
 use serde_json::{Value, json};
 
 use crate::app::DiacraftApp;
+use crate::backstage::new_page::Tile;
+use crate::files::save::Then;
 use crate::help::ScreenTips as _;
-use crate::save::Then;
-use crate::theme::{self, Tokens, folio, size};
-use crate::widgets::{self, tip};
+use crate::tile_pictures::{TilePictures, tile_picture};
+use crate::window::theme::{self, Tokens, folio, size};
+use crate::window::widgets::{self, tip};
 
 /// A tile's size and the gap between tiles, in points: those of the templates' tiles.
 const TILE_W: f32 = 156.0;
@@ -42,17 +43,16 @@ pub(crate) struct SampleCard {
 
 /// What the window remembers of the Sample Diagrams page.
 #[derive(Default)]
-pub struct SamplePageState {
+pub(crate) struct SamplePageState {
     cards: Option<Arc<Vec<SampleCard>>>,
     /// The id of the sample whose information pane is open.
     pub selected: Option<String>,
-    /// The tiles' pictures by sample, at the pixels they were drawn at: `None` for one that could not be drawn, which is not tried again.
-    pictures: HashMap<(String, u32), Option<TextureHandle>>,
+    /// The tiles' pictures by sample: `None` for one that could not be drawn, which is not tried again.
+    pictures: TilePictures<String, Option<TextureHandle>>,
     renderer: Option<Box<Renderer>>,
 }
 
 impl DiacraftApp {
-
     /// The samples the engine lists, read once for the window.
     pub(crate) fn sample_cards(&mut self) -> Arc<Vec<SampleCard>> {
         if let Some(cards) = &self.ui.new_page.samples.cards {
@@ -72,15 +72,14 @@ impl DiacraftApp {
 
     /// Draws the picture of the first sample that has none yet and asks for another frame while one is left.
     fn draw_next_sample(&mut self, ctx: &Context, cards: &[SampleCard], pixels: u32) {
-        let waiting =
-            |app: &Self| cards.iter().find(|c| !app.ui.new_page.samples.pictures.contains_key(&(c.id.clone(), pixels))).map(|c| c.id.clone());
+        let waiting = |app: &Self| cards.iter().find(|c| app.ui.new_page.samples.pictures.get(pixels, &c.id).is_none()).map(|c| c.id.clone());
         let Some(id) = waiting(self) else {
             self.ui.new_page.samples.renderer = None;
             return;
         };
         let mut renderer = self.ui.new_page.samples.renderer.take().unwrap_or_else(|| Box::new(Renderer::new()));
         let picture = draw_picture(self, ctx, &mut renderer, &id, pixels);
-        self.ui.new_page.samples.pictures.insert((id, pixels), picture);
+        self.ui.new_page.samples.pictures.keep(pixels, id, picture);
         if waiting(self).is_some() {
             self.ui.new_page.samples.renderer = Some(renderer);
             ctx.request_repaint();
@@ -132,9 +131,9 @@ impl DiacraftApp {
             let tile = Rect::from_min_size(at, vec2(TILE_W, TILE_H));
             let key = format!("sample.{}", card.id);
             let words = format!("{}: {}", card.name, card.description);
-            let picture = self.ui.new_page.samples.pictures.get(&(card.id.clone(), pixels)).cloned().flatten();
+            let picture = self.ui.new_page.samples.pictures.get(pixels, &card.id).cloned().flatten();
             let draw = |painter: &Painter, area: Rect, t: &Tokens| paint_picture(painter, area, t.picture_tint, picture.as_ref());
-            if self.tile(ui, t, tile, &key, &card.name, None, &words, enabled, draw) {
+            if self.tile(ui, t, Tile { r: tile, key: &key, title: &card.name, category: None, hover: &words, enabled, picture: draw }) {
                 self.ui.new_page.samples.selected = Some(card.id.clone());
             }
         }
@@ -201,7 +200,7 @@ impl DiacraftApp {
         let id = card.id.clone();
         self.close_wizard();
         self.ui.new_page.close_detail();
-        self.ui.new_page.tab = crate::new_page::NewTab::Samples;
+        self.ui.new_page.tab = crate::backstage::new_page::NewTab::Samples;
         self.ui.new_page.samples.selected = Some(id);
         self.ui.backstage = Some(crate::state::BackstagePage::New);
         Ok(())
@@ -226,18 +225,13 @@ fn draw_picture(app: &DiacraftApp, ctx: &Context, renderer: &mut Renderer, id: &
     let found = sample::find(id)?;
     let script = sample::parse(found.script).ok()?;
     let doc = sample::build(app.session().budget(), &script, Units::Us).ok()?;
-    let page = doc.first_foreground_page()?.id;
-    let (width, height) = diacraft_render::page_paper_size(&doc, page)?;
-    let across = f64::from(pixels) / width.max(0.01);
-    let down = f64::from(pixels) * f64::from(PICTURE.y / PICTURE.x) / height.max(0.01);
-    let view = View::fit_page(&doc, page, across.min(down))?;
-    let rendered = renderer.render(&doc, page, &view);
-    let size = [usize::try_from(rendered.width).ok()?, usize::try_from(rendered.height).ok()?];
-    if size[0] == 0 || size[1] == 0 || rendered.rgba_premul.len() != size[0].checked_mul(size[1])?.checked_mul(4)? {
-        return None;
-    }
-    let image = ColorImage::from_rgba_premultiplied(size, &rendered.rgba_premul);
-    Some(ctx.load_texture(format!("sample-tile-{id}-{pixels}"), image, TextureOptions::LINEAR))
+    let zoom = |page| {
+        let (width, height) = diacraft_render::page_paper_size(&doc, page)?;
+        let across = f64::from(pixels) / width.max(0.01);
+        let down = f64::from(pixels) * f64::from(PICTURE.y / PICTURE.x) / height.max(0.01);
+        Some(across.min(down))
+    };
+    tile_picture(ctx, renderer, &doc, zoom, format!("sample-tile-{id}-{pixels}"))
 }
 
 /// A sample's picture, fitted into `area`: the paper and the drawing on it, or the paper alone while it is being drawn.
@@ -252,5 +246,9 @@ fn paint_picture(painter: &Painter, area: Rect, tint: egui::Color32, picture: Op
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../unit-tests/crates/ui-egui/src/backstage/sample_page/tests.rs"]
+mod tests;
+
+#[cfg(any(test, feature = "test-support"))]
+#[path = "../../../../unit-tests/crates/ui-egui/src/backstage/sample_page/seams.rs"]
+mod seams;

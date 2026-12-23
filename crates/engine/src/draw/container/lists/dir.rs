@@ -1,3 +1,4 @@
+//! Which way the members of a list lie.
 
 /// Which way the members of a list lie.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -28,4 +29,3 @@ impl Dir {
         }
     }
 }
-

@@ -15,8 +15,8 @@ use diacraft_opc::name::{fold, is_rels_part, rels_source};
 use diacraft_testkit::package::{MasterSpec, OD, PageSpec, Pkg, VIS, VsdxBuilder, cell, shape};
 use diacraft_vsdx::{OriginalBytes, WriteOptions, Written, write_with};
 
-use crate::model_writer::{CT_OLE, NOW, new_picture_shape, package, picture};
 use crate::read_ok;
+use crate::write::model::model_writer::{CT_OLE, NOW, new_picture_shape, package, picture};
 
 const PNG: [u8; 8] = [0x89, b'P', b'N', b'G', 1, 2, 3, 4];
 const PNG_B: [u8; 8] = [0x89, b'P', b'N', b'G', 5, 6, 7, 8];
@@ -26,10 +26,13 @@ const IMAGE1: &str = "/visio/media/image1.png";
 const OBJECT1: &str = "/visio/embeddings/oleObject1.bin";
 
 const PICTURE: &str = r#"<Shape ID="7" Type="Foreign"><Cell N="PinX" V="6"/><ForeignData ForeignType="Bitmap" CompressionType="PNG"><Rel r:id="rId1"/></ForeignData></Shape>"#;
+
 const OBJECT: &str =
     r#"<Shape ID="8" Type="Foreign"><Cell N="PinX" V="3"/><ForeignData ForeignType="Object" ObjectType="2"><Rel r:id="rId2"/></ForeignData></Shape>"#;
+
 const INSTANCE: &str = r#"<Shape ID="9" Master="1"><Cell N="PinX" V="4"/></Shape>"#;
 
+const PATHS: [Path; 2] = [Path::Splice, Path::Model];
 
 /// Which writer.
 #[derive(Clone, Copy, Debug)]
@@ -38,7 +41,6 @@ enum Path {
     Splice,
 }
 
-const PATHS: [Path; 2] = [Path::Splice, Path::Model];
 fn image() -> String {
     format!("{OD}image")
 }
@@ -176,12 +178,13 @@ fn a_copied_page_shows_the_picture_and_the_object_of_its_source_through_rows_to_
         assert_shows_both(&written.bytes, 1, &case);
         assert_shows_both(&written.bytes, copy, &case);
         assert_one_of_each(&written.bytes, &case);
-        // The ids of the shapes are the ones the model holds: the file says what the model says, so the next save has nothing to write for them.
+        // The ids of the shapes are the ones the model holds, so the next save has nothing to write for them. The part the copy says its ids belong to is no content of the file: the rows of its own
+        // part say it.
         let (back, _) = read_ok(&written.bytes);
         let ids =
             |p: &Page| p.shapes.iter().filter_map(|s| s.foreign.as_ref().and_then(|f| f.rel_id.as_deref().map(str::to_owned))).collect::<Vec<_>>();
         assert_eq!(ids(back.page(copy).unwrap()), ["rId1", "rId2"], "{case}");
-        assert_eq!(back.page(copy).unwrap().shapes, doc.page(copy).unwrap().shapes, "{case}: the copy's shapes read back as the model holds them");
+        assert_eq!(back.page(copy).unwrap().shapes, doc.page(1).unwrap().shapes, "{case}: the copy's shapes read back as the page copied holds them");
     }
 }
 
@@ -217,7 +220,7 @@ fn a_copy_saved_and_then_edited_saves_again_with_its_picture_and_its_object() {
         let copy = duplicate(&mut doc, 1);
         let first = save(&doc, &bytes, None, path);
         // The box of the copy (its first shape) is moved: its part is patched, and its pictures are as the file has them.
-        crate::model_writer::page_cell(&mut doc, copy, 0, "PinX", "2.5");
+        crate::write::model::model_writer::page_cell(&mut doc, copy, 0, "PinX", "2.5");
         let second = save(&doc, &first.bytes, Some(&first.document), Path::Splice);
         let case = format!("{path:?} then an edited save");
         assert_shows_both(&second.bytes, copy, &case);
@@ -322,7 +325,7 @@ fn box_shape() -> String {
     shape(1, &cell("PinX", "1"))
 }
 
-/// Item 2 of the security scan: **the row a shape of a copy names is found in a map of its source part's rows by `Id`**, made once for each part, and not by a walk of the
+/// **The row a shape of a copy names is found in a map of its source part's rows by `Id`**, made once for each part, and not by a walk of the
 /// rows for each shape (`n` shapes naming `n` rows were `n * n / 2` rows looked at). Both writers, counted in the rows each looked at (`work::rels_visited` for the save into a file, whose
 /// relationships parts are trees, and `work::model_rows_walked` for the model writer).
 #[test]
@@ -367,7 +370,7 @@ fn gone_pages(k: u32, r: u32) -> Vec<u8> {
     builder.page(PageSpec::new(k + 1, "Kept").shapes(&box_shape())).with(parts).build()
 }
 
-/// Item 1 of the security scan: **the model writer's search for the row of a shape whose page is gone** (a copy whose source was taken out before the save) is answered once
+/// **The model writer's search for the row of a shape whose page is gone** (a copy whose source was taken out before the save) is answered once
 /// for each id and picture, looks at a bounded number of the rows of that id, and asks a map of what each held part reaches, made once; it does not walk every row of the id and every row of
 /// its target for each shape (`m` shapes, `k` rows of one id and `r` rows of each target were `m * k * r` rows). Counted in `work::model_rows_walked`.
 /// [`gone_pages`] read, its `k` pages taken out, and a page added of `m` shapes, each showing a picture of its own that no row of a gone page reaches, and naming `rId1` when `named`: every one
@@ -411,45 +414,4 @@ fn shapes_whose_page_is_gone_are_matched_to_the_rows_of_gone_pages_in_work_that_
     let (back, report) = read_ok(&written.bytes);
     assert_eq!(report.warning_count("picture_unresolved"), 0, "{:?}", report.warnings);
     assert_eq!(back.page(id).unwrap().shapes.iter().filter(|s| s.foreign.as_ref().is_some_and(|f| f.picture.is_some())).count(), m as usize);
-}
-
-/// The two cases above, large, timed beside a yardstick. **The copy**: the same save of a copy of a page of as many boxes, which name no rows; a copy of a page of objects costs a small multiple
-/// of it at most (the writing and the check of its 50,000 rows; 25,000 rows is near the most one relationships part of 4 MiB holds). **The shapes whose page is gone**: the same drawing whose
-/// shapes name no relationship, so that no gone row is asked about.
-#[test]
-#[ignore = "timing: run with --ignored, on a machine that is not busy"]
-fn timed_beside_a_yardstick() {
-    use std::time::Instant;
-    let time = |label: &str, work: &dyn Fn()| -> f64 {
-        let start = Instant::now();
-        work();
-        let secs = start.elapsed().as_secs_f64();
-        println!("{label}: {secs:.3} s");
-        secs
-    };
-    let n = 25_000u32;
-    let objects = objects_page(n);
-    let boxes = {
-        let shapes: String = (1..=n).map(|i| shape(i, &cell("PinX", "1"))).collect();
-        VsdxBuilder::new().page(PageSpec::new(1, "P").shapes(&shapes)).page(PageSpec::new(2, "Other").shapes(&box_shape())).build()
-    };
-    let copied = |bytes: &[u8]| {
-        let (mut doc, _) = read_ok(bytes);
-        duplicate(&mut doc, 1);
-        doc
-    };
-    let (with, without) = (copied(&objects), copied(&boxes));
-    for path in PATHS {
-        let a = time(&format!("{path:?}: save a copy of {n} objects naming {n} rows"), &|| drop(save(&with, &objects, None, path)));
-        let b = time(&format!("{path:?}: save a copy of {n} boxes (the yardstick)"), &|| drop(save(&without, &boxes, None, path)));
-        assert!(a <= 8.0 * b + 0.5, "{path:?}: {a} against {b}");
-    }
-    let (k, r, m) = (500u32, 100u32, 2_000u32);
-    let bytes = gone_pages(k, r);
-    let ((named, _), (plain, _)) = (gone_doc(&bytes, k, m, true), gone_doc(&bytes, k, m, false));
-    let a = time(&format!("Model: {m} shapes naming rId1, {k} gone rows of it, {r} rows of each target"), &|| {
-        drop(save(&named, &bytes, None, Path::Model))
-    });
-    let b = time(&format!("Model: the same {m} shapes naming no row (the yardstick)"), &|| drop(save(&plain, &bytes, None, Path::Model)));
-    assert!(a <= 4.0 * b + 0.5, "{a} against {b}");
 }

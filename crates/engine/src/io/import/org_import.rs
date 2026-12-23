@@ -1,4 +1,9 @@
 //! Employee-file selection and relationship validation shared by File > New and Org Chart > Import.
+mod preview;
+
+pub use preview::Preview;
+
+use crate::cmd::ReadHalf;
 use crate::draw::{
     self,
     relayout::{org, org_family, org_group},
@@ -15,11 +20,11 @@ use std::path::Path;
 
 const ID: &str = "orgchart.import";
 /// Each report creates a position and up to one routed connector. Bound the layout and data work.
-pub const MAX_EMPLOYEES: usize = 512;
-pub const MAX_PROPERTIES: usize = 32;
+const MAX_EMPLOYEES: usize = 512;
+const MAX_PROPERTIES: usize = 32;
 const MAX_PAGES: usize = 64;
 /// The most characters of the name or the title written into a member of a position whose words are its members' (Compact's).
-pub const MAX_MEMBER_WORDS: usize = 512;
+const MAX_MEMBER_WORDS: usize = 512;
 
 pub struct EmployeeSource {
     pub source: Source,
@@ -79,6 +84,15 @@ struct Forest {
     children: Vec<Vec<usize>>,
     missing: usize,
     unreachable: usize,
+}
+
+/// What `orgchart.import` read of the employee file: the positions it makes, before the page they go on is looked at.
+pub(crate) struct ChartRead {
+    mapping: Mapping,
+    table: Table,
+    forest: Forest,
+    /// The page the call names.
+    page: Option<u32>,
 }
 
 impl EmployeeSource {
@@ -237,7 +251,9 @@ fn write_fields(doc: &mut diacraft_doc::Document, page: u32, id: u32, table: &Ta
         field.label = Some(heading(n)?);
         fields.push(field);
     }
-    shapedata::apply(doc, page, id, &fields, true).map_err(|e| e.into_engine(ID))?;
+    let at = org_group::position_of(doc, page, id).map_err(|e| e.into_engine(ID))?.at;
+    // The fields and words are written and not worked out: the import settles each page once, when every card and link is on it.
+    shapedata::apply_at(doc, &at, &fields, true, false).map_err(|e| e.into_engine(ID))?;
     if shared_display {
         shared_title(doc, page, id)?;
     }
@@ -250,17 +266,11 @@ fn shared_title(doc: &mut diacraft_doc::Document, page: u32, id: u32) -> Result<
     let position = org_group::position_of(doc, page, id).map_err(|e| e.into_engine(ID))?;
     let home = org_group::text_homes(doc, &position.at).title.at;
     let Some((ix, formula)) = org_group::field_row(doc, &home, org_group::Role::Title) else { return Ok(()) };
-    let target = doc.shape(&home).map(|s| s.id).ok_or_else(|| failed(ID, "the position's title went away"))?;
     // The sheet the title's field read, kept: `Sheet.7!` for a member's tie to its group.
     let sheet = formula.trim().trim_start_matches('=').split_once('!').map(|(sheet, _)| format!("{}!", sheet.trim())).unwrap_or_default();
-    let write = draw::sheet::Write {
-        target: crate::sheetview::Target::Shape { id: target, page: Some(page), master: None },
-        addr: diacraft_doc::CellAddr::in_row("Field", None, diacraft_doc::RowKey::Ix(ix), "Value"),
-        text: format!("={sheet}Prop.Name"),
-        force: false,
-    };
-    draw::sheet::apply(doc, &[write], false).map_err(|e| e.into_engine(ID))?;
-    Ok(())
+    let cell = diacraft_doc::CellAddr::in_row("Field", None, diacraft_doc::RowKey::Ix(ix), "Value");
+    let shows = diacraft_doc::CellEdit::Cell(diacraft_doc::Cell::with_formula(&format!("{sheet}Prop.Name"), None));
+    draw::write_cells(doc, vec![(diacraft_doc::SheetRef::Shape(home), cell, shows)]).map_err(|e| e.into_engine(ID))
 }
 
 /// A home of a position's word that is a member and holds no field of that data row (Compact's `name` and `title` members, which hold no
@@ -281,12 +291,29 @@ fn write_member_words(doc: &mut diacraft_doc::Document, page: u32, id: u32, row:
             return Err(bad(ID, format!("a name or a title of position {id} is longer than the {MAX_MEMBER_WORDS} characters its card holds")));
         }
         let member = doc.shape(&home).map(|s| s.id).ok_or_else(|| failed(ID, "a member of the position went away"))?;
-        draw::set_text(doc, page, member, &words).map_err(|e| e.into_engine(ID))?;
+        draw::text_edit::write_text(doc, page, member, &words).map_err(|e| e.into_engine(ID))?;
     }
     Ok(())
 }
 
+/// Imports the chart of the employee file `params` names. The file is read here, or was read beside the session before the command ran ([`FileWork`](crate::FileWork)).
 pub(crate) fn import(s: &mut Session, params: &Value) -> Result<Value> {
+    let read = match s.data_files_mut().take_held(ID, params) {
+        Some(ReadHalf::Chart(read)) => read?,
+        _ => read_chart(params)?,
+    };
+    let Some(ChartRead { mapping, table, forest, page }) = read else {
+        return Ok(json!({"cancelled":true,"positions":0,"links":0}));
+    };
+    let doc = s.document().ok_or_else(|| failed(ID, "no drawing open"))?;
+    let base = page.or_else(|| doc.first_foreground_page().map(|p| p.id)).ok_or_else(|| bad(ID, "no foreground page"))?;
+    let first = doc.page(base).filter(|p| !p.background).ok_or_else(|| bad(ID, "choose a foreground page"))?;
+    let reuse = first.shapes.is_empty();
+    place_chart(s, base, reuse, &mapping, &table, &forest)
+}
+
+/// The half of `orgchart.import` that reads the file. It needs nothing of the session. `None` when the call says not to import a file with disconnected employees.
+pub(crate) fn read_chart(params: &Value) -> Result<Option<ChartRead>> {
     // Files travel through the bounded reader. Only a path, choices and column indices belong here.
     const PARAM_BYTES: usize = 64 * 1024;
     if crate::journal::entry_bytes(ID, params, PARAM_BYTES) > PARAM_BYTES {
@@ -314,20 +341,20 @@ pub(crate) fn import(s: &mut Session, params: &Value) -> Result<Value> {
                     ),
                 ));
             }
-            Disconnected::No | Disconnected::Cancel => return Ok(json!({"cancelled":true,"positions":0,"links":0})),
+            Disconnected::No | Disconnected::Cancel => return Ok(None),
             Disconnected::Yes => {}
         }
     }
     if forest.branches.is_empty() {
         return Err(bad(ID, "no executive or branch can be placed"));
     }
-    let doc = s.document().ok_or_else(|| failed(ID, "no drawing open"))?;
-    let base = input.page.or_else(|| doc.first_foreground_page().map(|p| p.id)).ok_or_else(|| bad(ID, "no foreground page"))?;
-    let first = doc.page(base).filter(|p| !p.background).ok_or_else(|| bad(ID, "choose a foreground page"))?;
-    let reuse = first.shapes.is_empty();
+    Ok(Some(ChartRead { mapping: input.mapping, table, forest, page: input.page }))
+}
+
+fn place_chart(s: &mut Session, base: u32, reuse: bool, mapping: &Mapping, table: &Table, forest: &Forest) -> Result<Value> {
     // add_page assigns consecutive IDs above the drawing’s highest page. Those pages can
     // have high-water marks from an earlier import which was undone.
-    let highest = doc.pages.iter().map(|p| p.id).max().unwrap_or(0);
+    let highest = s.document().and_then(|doc| doc.pages.iter().map(|p| p.id).max()).unwrap_or(0);
     let mut floors = HashMap::from([(base, s.id_floor(base))]);
     for offset in 1..=forest.branches.len() {
         if let Some(id) = u32::try_from(offset).ok().and_then(|n| highest.checked_add(n)) {
@@ -353,6 +380,8 @@ pub(crate) fn import(s: &mut Session, params: &Value) -> Result<Value> {
                 id
             };
             pages.push(page);
+            // Nothing is worked out until every card and link is on the page: the page is settled once for them all.
+            let start = doc.clone();
             let mut floor = floors.get(&page).copied().unwrap_or(0);
             let mut shape_ids = HashMap::new();
             for &i in branch {
@@ -370,18 +399,23 @@ pub(crate) fn import(s: &mut Session, params: &Value) -> Result<Value> {
                 let master = crate::stencil::find_master(role).ok_or_else(|| failed(ID, "organization position master is unavailable"))?;
                 let master = family.and_then(|look| org_family::in_family(master, look)).unwrap_or(master);
                 let k = draw::units_per_inch(doc, page);
-                let pos = draw::drop_shape_above(doc, page, master, 4.0 * k, 5.0 * k, floor).map_err(|e| e.into_engine(ID))?;
+                // Each card has a place of its own, further along than the one before it: the layout reads the order of a manager's reports from their places.
+                let n = f64::from(u32::try_from(shape_ids.len()).unwrap_or(u32::MAX));
+                let place = (4.0 * k + n, 5.0 * k - n);
+                let pos = draw::drop_shape_following(doc, page, master, place, floor, draw::Follow::Unsettled).map_err(|e| e.into_engine(ID))?;
                 floor = pos.id;
-                write_fields(doc, page, pos.id, &table, &input.mapping, i)?;
+                write_fields(doc, page, pos.id, table, mapping, i)?;
                 if let Some(p) = parent {
+                    // A link of a new position replaces none and closes no loop, so the chart is not read for it (`org::link` reads it).
                     let manager = shape_ids.get(&p).copied().ok_or_else(|| failed(ID, "missing manager position"))?;
-                    let linked = org::link(doc, page, pos.id, manager, floor).map_err(|e| e.into_engine(ID))?;
-                    floor = linked.connector;
+                    let [from, to] = [manager, pos.id].map(|id| draw::End::Shape { id, point: None });
+                    floor = draw::attach_connector_above(doc, page, &from, &to, floor).map_err(|e| e.into_engine(ID))?.id;
                     links += 1;
                 }
                 shape_ids.insert(i, pos.id);
                 rows.push(json!({"row":i,"page":page,"id":pos.id}));
             }
+            draw::settle(doc, &start, page, &[], &[]).map_err(|e| e.into_engine(ID))?;
             org::lay_out(doc, page, &org::ChartRequest { layout: Some(org::ChartLayout::TopToBottom), spacing: None })
                 .map_err(|e| e.into_engine(ID))?;
             marks.push((page, floor));
@@ -400,11 +434,5 @@ pub(crate) fn import(s: &mut Session, params: &Value) -> Result<Value> {
 }
 
 #[cfg(test)]
-mod tests {
-            shape.master_shape = Some(first + k as u32);
-            row.cells.insert(
-                CellName::new("Value"),
-                diacraft_doc::Cell::with_formula(formula, Some(diacraft_doc::Value::from_text("x"))).with_unit("STR"),
-            );
-                    vec![Cell::Number((i+1) as f64),supervisor]
-}
+#[path = "../../../../../unit-tests/crates/engine/src/io/import/org_import/tests.rs"]
+mod tests;

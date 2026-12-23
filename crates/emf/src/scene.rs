@@ -1,41 +1,42 @@
-//! What lies under a see-through fill (owner ruling, option (c); as amended): the scene the writer has drawn, in
-//! drawing order, so that a see-through fill is written as opaque pieces, each its colour mixed over what lies under it, and not as a clipped
-//! `EMR_ALPHABLEND`, which some programs drop.
+//! What lies under a see-through fill: the scene the writer has drawn, in drawing order, so that a see-through fill is written as opaque pieces, each its colour mixed over what lies under it, and not as a clipped `EMR_ALPHABLEND`, which some programs drop.
 //!
-//! **Layers.** Each opaque fill, line and picture the writer draws is kept as a layer: its area in twips, what it shows (a colour, an opaque
-//! gradient, or a picture) and the clips it was drawn under. A line's area is its outline, made only when a see-through fill first comes over
-//! it, and a layer's clips are laid on it then too, so a picture with no see-through fill pays only for the copies. Text is kept apart: it
-//! has no area to cut, and is drawn again over a see-through fill instead.
+//! **Layers.** Each opaque fill, line and picture is kept with its area in twips, what it shows and the clips it was drawn under. A line's area, its outline,
+//! is made only when a see-through fill first comes over it, so a picture with no see-through fill pays only for the copies. Text has no area to cut: it is
+//! drawn again over a see-through fill, unless the opaque layers the walk drew after it cover it (*Text a cover hides*; [`Written::bands`]).
 //!
-//! **Covers** (*Text a cover hides*). A layer the walk itself drew opaque (not a piece of a see-through fill, not a picture) is a
-//! cover of every run of text written before it. A run whose letters the covers after it hold together cannot show: it is not drawn again
-//! over a later see-through fill. Each piece of a run has a band that must be held ([`Written::bands`]).
-//!
-//! **Cutting.** A see-through fill is cut from the top layer down: its part over a layer is one piece, and what is left goes on down. What is
-//! left at the bottom lies over nothing, and is mixed over white (a page's paper is its bottom layer, so over a page it is mixed over the
-//! paper). The pieces do not overlap, and together they are the fill. The work is the path library's booleans (`craft-pathops`), within caps
-//! ([`crate::limits`]): the pieces of one fill, the booleans of one picture and the elements they read, and the elements of one boolean.
-//! Past a cap, or when the library refuses, the fill is its stopgap: one piece, its colour over white.
+//! **Cutting.** A see-through fill is cut from the top layer down: its part over a layer is one piece, and what is left goes on down, to be mixed over white at
+//! the bottom (over a page, its paper). The pieces do not overlap, and together they are the fill. The booleans are the path library's (`craft-pathops`),
+//! within the caps of [`crate::limits`]; past a cap, or when the library refuses, the fill is one piece, its colour over white.
+
+mod budget;
+mod clip_area;
+mod layer;
+mod text_layer;
+
+use budget::Budget;
+pub(crate) use budget::{PRECISION, path_limits};
+pub(crate) use clip_area::ClipArea;
+use layer::Layer;
+use text_layer::TextLayer;
 
 use std::sync::Arc;
 
-use craft_pathops::{BoolOp, FillRule, Limits, try_boolean, with_limits};
+use craft_geom::FillRule;
+use craft_pathops::BoolOp;
 use diacraft_color::Rgba;
 use diacraft_render::{Gradient, GradientStop};
-use crate::limits::{MAX_CUT_ELEMENTS, MAX_CUT_WORK, MAX_CUTS, MAX_PIECES, MAX_REDRAWN_RUNS, MAX_SCENE_ELEMENTS, MAX_SCENE_VISITS};
+use kurbo::{BezPath, PathEl, Point, Rect, Shape as _, Stroke};
+
+use crate::limits::{MAX_PIECES, MAX_REDRAWN_RUNS, MAX_SCENE_ELEMENTS};
 use crate::num::over;
 use crate::text::Written;
 
 /// A piece of less area than this, in square twips (a 225th of a pixel), is left out: no program would show it.
 const MIN_AREA: f64 = 1.0;
 
-/// The sweep one boolean may take, in the library's nanoseconds of sweep (about 4 ms), and the places where segments cross that it pays for:
-/// 3.5 microseconds each, the library's README's figure.
-const SWEEP_WORK: usize = 1 << 22;
-const CROSSING_NS: usize = 3_500;
-    path: BezPath,
-    even_odd: bool,
-    bbox: Rect,
+/// How finely a line's outline follows its curves, in twips.
+const OUTLINE_TOLERANCE: f64 = 0.25;
+
 /// What a layer shows.
 #[derive(Clone, Debug)]
 pub(crate) enum Under {
@@ -65,47 +66,9 @@ enum Area {
     Failed,
 }
 
-struct Layer {
-    area: Area,
-    under: Under,
-    clips: Vec<Arc<ClipArea>>,
-    bbox: Rect,
-}
-
-/// A run of text as written, kept to be drawn again over a see-through fill, and what tells whether covers hide it.
-struct TextLayer {
-    written: Arc<Written>,
-    bbox: Rect,
-    clips: Vec<Arc<ClipArea>>,
-    /// Each piece's band, its corners in twips.
-    bands: Vec<[Point; 4]>,
-    /// How many covers were kept before the run: those after them are its covers.
-    first_cover: usize,
-    /// How many covers had been kept when it was last found not covered: with no new one the answer is the same.
-    tested: usize,
-    /// Covered, and so for good: no cover is ever taken away.
-    hidden: bool,
-}
-struct Budget {
-    cuts: u32,
-    work: u64,
-    visits: u64,
-}
-
 /// Why a fill is not cut: a cap, or a refusal of the path library. The fill is then its stopgap.
 #[derive(Debug)]
 pub(crate) struct NotCut;
-
-    fn visit(&mut self) -> bool {
-    fn spent(&self) -> bool {
-    fn op(&mut self, a: &BezPath, ar: FillRule, b: &BezPath, br: FillRule, op: BoolOp) -> Result<BezPath, NotCut> {
-        with_limits(path_limits(), || try_boolean(a, ar, b, br, op, PRECISION)).map_err(|_| NotCut)
-    let mut limits = Limits::default();
-    limits.elements = MAX_CUT_ELEMENTS.saturating_mul(4);
-    limits.sweep_work = SWEEP_WORK;
-    limits.real_crossings = limits.real_crossings.min(SWEEP_WORK / CROSSING_NS);
-    limits
-}
 
 /// A piece of a see-through fill: its path in twips (`None` is the whole fill, as it came), and what lies under it (`None` is nothing).
 pub(crate) struct Piece {
@@ -288,7 +251,7 @@ impl Scene {
     }
 
     /// The runs of text drawn before now that may lie under `f` (twips), each drawn under clips all still in force and hidden by no cover; at
-    /// most what the picture has left of [`MAX_REDRAWN_RUNS`], and none once the picture's looks ([`MAX_SCENE_VISITS`]) are spent. A cap
+    /// most what the picture has left of [`MAX_REDRAWN_RUNS`], and none once the picture's looks ([`MAX_SCENE_VISITS`](crate::limits::MAX_SCENE_VISITS)) are spent. A cap
     /// spent while a run is tested for covers leaves it to be drawn again. A hidden run does not count as drawn again.
     pub(crate) fn texts_under(&mut self, f: &BezPath) -> Vec<Arc<Written>> {
         if self.lost || self.texts.is_empty() {
@@ -321,6 +284,13 @@ impl Scene {
         }
         out
     }
+}
+
+/// The tolerance a line's outline is made within, in twips: a quarter of a twip, or a ten-millionth of the line's extent on a line
+/// far larger than any picture, so that the work stays bounded (a round join or cap is made of more pieces the larger it is against the
+/// tolerance). The outline that is drawn and the one that is cut against it take the same. `None` for an extent that is not finite.
+pub(crate) fn outline_tolerance(extent: f64) -> Option<f64> {
+    extent.is_finite().then(|| OUTLINE_TOLERANCE.max(extent * 1.0e-7))
 }
 
 fn rule(even_odd: bool) -> FillRule {
@@ -371,9 +341,6 @@ fn contains(outer: Rect, inner: Rect) -> bool {
     outer.x0 <= inner.x0 && inner.x1 <= outer.x1 && outer.y0 <= inner.y0 && inner.y1 <= outer.y1
 }
 
-    fn covered(&mut self, layers: &mut [Layer], covers: &[usize], budget: &mut Budget) -> bool {
-                len += cur.distance(a) + a.distance(b) + b.distance(p);
-    fn area(&mut self, budget: &mut Budget) -> Result<Option<(&BezPath, FillRule)>, NotCut> {
 /// `g` (opaque) with `c` laid over each of its stops: what a see-through colour over an opaque gradient shows, exactly, since mixing is a
 /// straight line in each channel.
 pub(crate) fn over_gradient(c: Rgba, g: &Gradient) -> Gradient {
@@ -381,18 +348,5 @@ pub(crate) fn over_gradient(c: Rgba, g: &Gradient) -> Gradient {
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-    use super::*;
-
-    fn square(x0: f64, y0: f64, x1: f64, y1: f64) -> BezPath {
-    #[test]
-    fn a_run(s: &mut Scene) {
-    fn a_shape(s: &mut Scene, x0: f64, x1: f64) {
-    fn under_all(s: &mut Scene) -> usize {
-        s.texts_under(&square(0.0, 0.0, 2000.0, 2000.0)).len()
-    }
-
-    #[test]
-}
+#[path = "../../../unit-tests/crates/emf/src/scene/tests.rs"]
+mod tests;

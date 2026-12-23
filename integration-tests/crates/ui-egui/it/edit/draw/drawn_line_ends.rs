@@ -4,7 +4,7 @@
 use egui::Modifiers;
 use serde_json::{Value, json};
 
-use crate::editing::{at, drag_with, edit_window, frame_of, shape_ids};
+use crate::edit::text::editing::{at, drag_with, edit_window, frame_of, shape_ids};
 use crate::support::{Rest, Window, button, move_to, run_command};
 
 fn near(a: f64, b: f64) -> bool {

@@ -50,7 +50,14 @@ fn a_worker_thread_makes_the_preview_and_asks_the_window_for_a_frame() {
     let serial = worker.submit(align_work("left"));
     let done = answer_of(&mut worker, serial);
     assert!(done.made.is_ok());
-    assert!(woke.load(Ordering::SeqCst), "the window is asked for a frame when the preview is made");
+    // The answer is sent before the frame is asked for, so the call can come a moment later: polled with a bound, as in `answer_of`.
+    for _ in 0..30_000 {
+        if woke.load(Ordering::SeqCst) {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    panic!("the window was not asked for a frame when the preview was made");
 }
 
 #[test]

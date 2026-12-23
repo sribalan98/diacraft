@@ -9,10 +9,10 @@ use diacraft_engine::draw::pictures::{NO_VISIBLE_PIXELS_NOTE, no_visible_pixels_
 use diacraft_engine::external::{self, Content, Kind, Read};
 use serde_json::{Value, json};
 
-use crate::clip_picture::readback;
-use crate::edit::doc;
-use crate::edit_foreign::Dir;
-use crate::external_paste::pixels;
+use crate::draw::copy::clip_picture::readback;
+use crate::draw::shapes::edit::doc;
+use crate::draw::shapes::edit_foreign::Dir;
+use crate::io::clipboard::external_paste::pixels;
 use crate::{blank_session, run};
 
 /// 70 bytes.
@@ -45,6 +45,11 @@ fn with_picture(dir: &Dir, name: &str, bytes: &[u8]) -> (Session, u32, Value) {
 }
 
 /// The pixel of a PNG export at 96 to the inch where the paper point (`x`, `y`) inches is drawn, from the page's lower-left corner.
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "the test's paper points lie inside the picture, so its pixel counts are non-negative"
+)]
 fn exported_pixel(png: &[u8], x: f64, y: f64) -> [u8; 4] {
     let (w, h, px) = pixels(png);
     let (col, row) = ((x * 96.0) as u32, h - 1 - (y * 96.0) as u32);

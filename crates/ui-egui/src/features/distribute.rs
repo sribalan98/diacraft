@@ -20,8 +20,8 @@ use diacraft_i18n::{n_, tl};
 
 use crate::app::DiacraftApp;
 use crate::help::ScreenTips as _;
-use crate::theme::{self, Tokens, size};
-use crate::widgets;
+use crate::window::theme::{self, Tokens, size};
+use crate::window::widgets;
 
 /// What the dialog has when it opens: the word of the button pressed, and whether guides are made.
 pub(crate) const START: (&str, bool) = ("space_across", false);
@@ -38,6 +38,7 @@ const HORIZONTAL: [Button; 4] = [
     ("center", n_!("Center"), n_!("Centers across")),
     ("right", n_!("Right"), n_!("Right edges")),
 ];
+
 /// The buttons of the Vertical distribution group.
 const VERTICAL: [Button; 4] = [
     ("space_down", n_!("Space"), n_!("Equal gaps down")),
@@ -47,7 +48,7 @@ const VERTICAL: [Button; 4] = [
 ];
 
 /// The Distribute Shapes dialog while it is open.
-pub struct DistributeDialog {
+pub(crate) struct DistributeDialog {
     /// The word of the one button pressed, in whichever group it is: the eight buttons share one choice.
     pub(crate) how: &'static str,
     /// The box **Create guides and glue shapes to them**.
@@ -68,7 +69,7 @@ impl DistributeDialog {
 impl DiacraftApp {
     /// What the Distribute Shapes dialog has chosen (`None`: it is closed): the Vertical group's word, the Horizontal group's (one is `null` while the other is pressed) and the box. For the
     /// window state, tests and agents.
-    pub fn distribute_dialog_state(&self) -> Option<Value> {
+    pub(crate) fn distribute_dialog_state(&self) -> Option<Value> {
         self.ui.distribute.as_ref().map(|d| {
             let of = |list: &[Button; 4]| list.iter().find(|button| button.0 == d.how).map(|button| button.0);
             json!({"vertical": of(&VERTICAL), "horizontal": of(&HORIZONTAL), "guides": d.guides})
@@ -217,7 +218,7 @@ impl DiacraftApp {
                 }
             });
         });
-        crate::ask::keep_centred(ctx, modal.response.rect);
+        crate::dialogs::ask::keep_centred(ctx, modal.response.rect);
         for (name, rect, enabled) in seen {
             self.note(name, rect, enabled);
         }
@@ -225,7 +226,7 @@ impl DiacraftApp {
             if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
                 cancel = true;
             }
-            if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Enter)) {
+            if crate::window::widgets::take_default_enter(ctx) {
                 ok = true;
             }
         }
@@ -236,6 +237,8 @@ impl DiacraftApp {
             self.apply_distribute_dialog();
         }
     }
+}
+
 /// How many shapes are selected, in words.
 fn selected_words(n: usize) -> String {
     match n {
@@ -262,8 +265,6 @@ fn distribute_params(ids: &[u32], how: &str, guides: bool, page: u32, label: Opt
         map.insert("label".to_owned(), json!(label));
     }
     params
-}
-
 }
 
 /// The height the names of a group's buttons need at `width`: the tallest of them, since a name may wrap in a language with longer words.

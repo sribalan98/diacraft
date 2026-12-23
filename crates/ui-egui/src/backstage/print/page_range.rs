@@ -1,5 +1,8 @@
+//! What to print: the Print view's Print What.
+
 /// What to print: the Print view's Print What.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PageRange {
     /// Print All Pages: every page that prints, in file order.
     All,
     /// Print Current Page: the page on view.
@@ -8,6 +11,8 @@
     View,
     /// Print Selection: the shapes selected on the page on view.
     Selection,
+    /// Custom Print: the pages from [`PrintChoices::from`](crate::backstage::print::PrintChoices::from) to
+    /// [`PrintChoices::to`](crate::backstage::print::PrintChoices::to).
     Custom,
 }
 
@@ -47,7 +52,11 @@ impl PageRange {
         }
     }
 
+    pub(super) fn from_word(word: &str) -> Option<PageRange> {
         PageRange::ALL.into_iter().find(|r| r.word().eq_ignore_ascii_case(word))
     }
 }
 
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/ui-egui/src/backstage/print/page_range/tests.rs"]
+mod tests;

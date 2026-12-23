@@ -1,18 +1,12 @@
-//! Which display groups a sheet shows (design 5.4, settled).
+//! Which display groups a sheet shows (settled;  `docs/commands/sheet.md` lists the groups of each kind of sheet).
 //!
-//! | Sheet | Shows |
-//! |---|---|
-//! | A shape | Every display group of a shape, but **1-D Endpoints** only on a one-dimensional shape (its four end cells are there, own or inherited), **Alignment** only when one of its six cells is there, **Group Properties** only on a group, **Foreign Image Info** only on a foreign object, **Text Transform** only when one of its seven cells is there and **Layer Membership** only when the shape holds it. Glue Info shows on a 2-D shape too and Image Properties on every shape (a project rule) |
-//! | A page or a master's page sheet | Page Properties, Page Layout and Print Properties, and Ruler & Grid on a page's sheet only; every other group the sheet holds a cell of |
-//! | The document | Document Properties; every group it holds a cell of |
-//! | A style | Style Properties and Group Properties; every group the style holds a cell of |
-//!
-//! "Holds a cell of" is the sheet's **own** cells, found by one look at each of them; a cell of a master or a style that a shape inherits counts only for the three groups
-//! whose rule says "on the shape or inherited" (Alignment, Text Transform, Layer Membership), and for the one-dimensional shape. Those are the **probes** ([`Counts::probes`](super::Counts)):
-//! at most 18 cells looked up through the resolver whatever the sheet holds, so that listing the sections costs no cell of the rows.
-//!
-//! `all: true` shows the groups of the sheet's own kind that these rules leave out (a 1-D shape's end points on a box, Group Properties on a plain shape); a head of another
-//! kind of sheet (Page Properties on a shape) is shown only where the sheet holds one of its cells.
+//! A shape shows every group of a shape but **1-D Endpoints** only on a one-dimensional shape, **Alignment** and **Text Transform**
+//! only when one of their cells is there, **Group Properties** only on a group, **Foreign Image Info** only on a foreign object and
+//! **Layer Membership** only when the shape holds it; Glue Info and Image Properties show on every shape. A page's sheet adds Ruler &
+//! Grid, a style Style Properties and Group Properties. "Holds a cell of" is the sheet's **own** cells; an inherited cell counts only
+//! for Alignment, Text Transform, Layer Membership and the one-dimensional shape, the **probes** ([`Counts::probes`](super::Counts)): at most 18
+//! cells looked up whatever the sheet holds, so that listing the sections costs no cell of the rows. `all: true` shows the groups of the sheet's own
+//! kind that these rules leave out.
 
 use std::collections::HashSet;
 
@@ -100,7 +94,5 @@ pub(crate) fn group_shown(label: &str, f: &Facts, all: bool) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-}
+#[path = "../../../../unit-tests/crates/engine/src/sheetview/show/tests.rs"]
+mod tests;

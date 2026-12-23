@@ -7,8 +7,8 @@
 use diacraft_engine::Session;
 use serde_json::{Value, json};
 
-use crate::native_common::{Dir, PINNED};
-use crate::odg_build::{Drawing, rect};
+use crate::support::native_common::{Dir, PINNED};
+use crate::support::odg_build::{Drawing, rect};
 use crate::{check_session, run, snapshot};
 
 fn new_drawing() -> Session {
@@ -117,7 +117,7 @@ fn off_is_off_again_after_a_diacraft_save_and_a_vsdx_save() {
 #[test]
 fn a_vsdx_file_saved_into_itself_keeps_the_box_turned() {
     let dir = Dir::new();
-    let path = dir.write("own.vsdx", &crate::native_common::vsdx_drawing());
+    let path = dir.write("own.vsdx", &crate::support::native_common::vsdx_drawing());
     let mut s = opened(&path);
     assert!(on(&mut s), "a file that holds nothing shows it on");
     run(&mut s, "autoconnect.set", json!({ "on": false }));

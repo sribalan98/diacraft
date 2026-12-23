@@ -14,8 +14,8 @@ use egui::{Color32, Key, Modifiers, Pos2, Rect, vec2};
 use egui_kittest::kittest::{NodeT, Queryable};
 use serde_json::json;
 
-use crate::editing::{at, edit_window, frame_of, key, shape_ids};
-use crate::saving::ctrl;
+use crate::edit::text::editing::{at, edit_window, frame_of, key, shape_ids};
+use crate::files::saving::ctrl;
 use crate::support::{Rest, Window, button, click, move_to, run_command};
 
 fn page_id(w: &Window) -> u32 {
@@ -623,7 +623,7 @@ fn a_press_on_a_selection_handle_is_still_a_resize_while_the_arrows_are_up() {
 fn a_shape_with_no_connection_point_gets_arrows_like_any_other() {
     // The boxes of this file have no `Connection` section: the engine glues a connector to the whole of such a shape, so a click on an arrow is not refused.
     let dir = crate::support::TempDir::new("auto-no-points");
-    let path = crate::fixture::write(dir.path(), "plain.vsdx", &crate::fixture::crowded_vsdx(50));
+    let path = crate::files::fixture::write(dir.path(), "plain.vsdx", &crate::files::fixture::crowded_vsdx(50));
     let mut session = diacraft_engine::Session::new();
     session.execute("file.open", &json!({"path": path.to_str().unwrap()})).unwrap();
     let mut w = crate::support::fast_window(
@@ -643,10 +643,13 @@ fn a_shape_with_no_connection_point_gets_arrows_like_any_other() {
 
 /// A drawing of boxes with no `Connection` section: 2 by 1 inches, their lower left corners at (2, 4), (6, 4) and (6, 7).
 fn plain_boxes_window(dir: &crate::support::TempDir) -> Window {
-    let shapes =
-        [crate::fixture::boxed(1, 2.0, 4.0, 2.0, 1.0), crate::fixture::boxed(2, 6.0, 4.0, 2.0, 1.0), crate::fixture::boxed(3, 6.0, 7.0, 2.0, 1.0)]
+    let shapes = [
+        crate::files::fixture::boxed(1, 2.0, 4.0, 2.0, 1.0),
+        crate::files::fixture::boxed(2, 6.0, 4.0, 2.0, 1.0),
+        crate::files::fixture::boxed(3, 6.0, 7.0, 2.0, 1.0),
+    ]
     .concat();
-    let path = crate::fixture::write(dir.path(), "plain-boxes.vsdx", &crate::fixture::page_with(&shapes));
+    let path = crate::files::fixture::write(dir.path(), "plain-boxes.vsdx", &crate::files::fixture::page_with(&shapes));
     let mut session = diacraft_engine::Session::new();
     session.execute("file.open", &json!({"path": path.to_str().unwrap()})).unwrap();
     let mut w = crate::support::fast_window(
@@ -715,7 +718,7 @@ fn the_arrows_survive_the_least_and_the_most_zoom() {
 #[test]
 fn resting_on_a_shape_of_a_crowded_page_looks_its_points_up_once_and_a_frame_that_changes_nothing_looks_up_nothing() {
     let dir = crate::support::TempDir::new("auto-crowded");
-    let path = crate::fixture::write(dir.path(), "crowded.vsdx", &crate::fixture::crowded_vsdx(5_000));
+    let path = crate::files::fixture::write(dir.path(), "crowded.vsdx", &crate::files::fixture::crowded_vsdx(5_000));
     let mut session = diacraft_engine::Session::new();
     session.execute("file.open", &json!({"path": path.to_str().unwrap()})).unwrap();
     let mut w = crate::support::fast_window(
@@ -763,7 +766,7 @@ fn the_flyout_opened_by_the_keyboard_is_not_taken_over_by_the_pointer_resting_on
     assert_eq!(w.state().autoconnect_current(), Some(1), "and the keys still move in it");
 }
 
-// ----: the desktop's arrows (as corrected them): blue, no circle handle, no "Glue to Shape" tip
+// ---- the desktop's arrows: blue, no circle handle, no "Glue to Shape" tip
 
 #[test]
 fn the_arrows_are_four_blue_triangles_with_no_circle_handle_beside_them_in_either_theme() {
@@ -794,7 +797,7 @@ fn the_arrows_are_four_blue_triangles_with_no_circle_handle_beside_them_in_eithe
     }
 }
 
-// ----: a drag from an arrow let go on a line the Line tool drew, away from its connection points, joins the whole of that line
+// ---- a drag from an arrow let go on a line the Line tool drew, away from its connection points, joins the whole of that line
 
 /// A window with a rectangle centred at (3, 6) and a line the Line tool draws from `from` to `to`, a one-dimensional shape with no connection point. → the window, the
 /// rectangle and the line.

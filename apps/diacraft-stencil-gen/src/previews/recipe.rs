@@ -1,25 +1,15 @@
 //! The recipes of the templates' pictures (`crates/engine/src/template/previews.txt`): what each one is, read from its text.
 //!
-//! A recipe starts with `template <id>` and lists, one to a line, the steps that make the template's drawing. A line whose first word starts with `#` is a
-//! comment (a `#` later in a line is the line's: a colour of a formula), and blank lines are passed over. The steps:
-//!
-//! * `drop <name> <master> <x> <y>`: the master (an id or a name of a master of the template's own stencils) dropped with its centre at `x`, `y` inches
-//!   from the page's lower left corner (`shape.drop`); `<name>` is the recipe's own word for the shape, which the later steps use.
-//! * `size <name> <width> <height>`: the shape given that size in inches (`shape.size`); `-` keeps a side as it is.
-//! * `link <from> <to> [<master>]`: a connector glued from one shape to the other: the page's own (`connector.add`), or the one-dimensional master named, dropped
-//!   and glued at both ends (`connector.reconnect`).
-//! * `line <name> <master> <x1> <y1> <x2> <y2>`: a one-dimensional master dropped and its ends put at the two places (`shape.set_end`).
-//! * `cell <name> <cell> <formula>`: a cell of the shape written (`sheet.set_cell`); the formula is the rest of the line.
-//! * `name <name> <id>`: the recipe's name for a shape the template's drawing already holds (a seed, such as an org chart's first position), by its `ID`.
-//! * `run <command> <params>`: any engine command, its parameters as JSON on the rest of the line, where the text `"@name"` (with its quotes) stands for the
-//!   id of the shape the recipe calls `name`.
+//! A recipe starts with `template <id>` and lists, one to a line, the steps that make the template's drawing ([`Step`] says each in full). A
+//! line whose first word starts with `#` is a comment (a `#` later in a line is the line's: a colour of a formula), and blank lines are
+//! passed over.
 //!
 //! The text is the repository's, so a fault in it is the author's: every fault is an error that names its line, and nothing is guessed.
 
 use std::collections::HashSet;
 
 /// The most recipes the file may hold, and the most steps of one: far above the catalogue's, so that a runaway file is refused before anything is drawn.
-pub const MAX_RECIPES: usize = 512;
+const MAX_RECIPES: usize = 512;
 pub const MAX_STEPS: usize = 64;
 /// The most bytes of the recipes' file.
 pub const MAX_BYTES: usize = 1 << 20;
@@ -29,17 +19,26 @@ const MAX_INCHES: f64 = 10_000.0;
 /// One step of a recipe.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Step {
+    /// `drop <name> <master> <x> <y>`: the master (an id or a name of a master of the template's own stencils) dropped with its centre at
+    /// `x`, `y` inches from the page's lower left corner (`shape.drop`); `<name>` is the recipe's own word for the shape, which later steps use.
     Drop { name: String, master: String, x: f64, y: f64 },
+    /// `size <name> <width> <height>`: the shape given that size in inches (`shape.size`); `-` keeps a side as it is.
     Size { name: String, width: Option<f64>, height: Option<f64> },
+    /// `link <from> <to> [<master>]`: a connector glued from one shape to the other: the page's own (`connector.add`), or the
+    /// one-dimensional master named, dropped and glued at both ends (`connector.reconnect`).
     Link { from: String, to: String, master: Option<String> },
+    /// `line <name> <master> <x1> <y1> <x2> <y2>`: a one-dimensional master dropped and its ends put at the two places (`shape.set_end`).
     Line { name: String, master: String, from: (f64, f64), to: (f64, f64) },
+    /// `cell <name> <cell> <formula>`: a cell of the shape written (`sheet.set_cell`); the formula is the rest of the line.
     Cell { name: String, cell: String, formula: String },
+    /// `name <name> <id>`: the recipe's name for a shape the template's drawing already holds (a seed, such as an org chart's first
+    /// position), by its `ID`.
     Name { name: String, id: u32 },
+    /// `run <command> <params>`: any engine command, its parameters as JSON on the rest of the line, where the text `"@name"` (with its
+    /// quotes) stands for the id of the shape the recipe calls `name`.
     Run { command: String, params: String },
 }
 
-    #[cfg(test)]
-    pub fn master(&self) -> Option<&str> {
 /// A template's recipe: its id, its steps, and the text it was read from (its lines, without comments and with single spaces), of which the check keeps a digest.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Recipe {
@@ -157,7 +156,9 @@ pub fn parse(text: &str) -> Result<Vec<Recipe>, String> {
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used)]
+#[path = "../../../../unit-tests/apps/diacraft-stencil-gen/src/previews/recipe/tests.rs"]
+mod tests;
 
-}
+#[cfg(test)]
+#[path = "../../../../unit-tests/apps/diacraft-stencil-gen/src/previews/recipe/fixtures.rs"]
+mod fixtures;

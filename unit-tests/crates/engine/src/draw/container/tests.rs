@@ -1,14 +1,12 @@
 //! Unit tests of the container model: the work a command may do is one budget, a spent budget is an error and never an answer, and a listing of many members asks a set.
 
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
 use std::sync::Arc;
 
 use diacraft_doc::{Cell, CellName, ShapeType, Sheet, Value};
 use diacraft_testkit::fixtures::blank_document;
 
 use super::membership::{Graph, underlying};
-use super::page::{EditWork, PROBES, Page};
+use super::page::{EditWork, Page};
 use super::{Add, Document, Heading, add, arrive, page_mut, select_contents, set_heading, with_contents};
 
 /// A document with a container (the shape 1, the box 0 to 10 by 0 to 10) and a loose shape (the shape 2, the box 4 to 5 by 4 to 5) inside it that is not a member.
@@ -91,13 +89,13 @@ fn every_listing_of_many_members_asks_a_set_and_not_the_list() {
         );
     }
     let p = Page::read(&doc, 1).unwrap();
-    PROBES.with(|c| c.set(0));
+    crate::tally::draw::reset();
     let members = p.members_of(1).unwrap();
     let held = p.contents(&[1]).unwrap();
     let listed = select_contents(&doc, 1, &[1]).unwrap();
     let with = with_contents(&doc, 1, &[1]).unwrap();
     assert_eq!((members.len(), held.len(), listed.len(), with.len()), (N as usize, N as usize, N as usize, N as usize + 1));
-    let probes = PROBES.with(|c| c.get());
+    let probes = crate::tally::draw::unique_probes();
     assert!(
         probes <= 4 * N as usize + 16,
         "{probes} probes for {N} shapes listed a few times: one for each shape each time, not a search of the list"
@@ -220,11 +218,11 @@ fn asking_about_many_classes_reads_the_page_once() {
     );
 }
 
-// ---- the first CodeRabbit pass of 0.2.6 ----------------------------------------------------------------------------------------------------------
+// ---- container limits ----
 
 #[test]
 fn reading_a_long_category_row_is_charged_by_its_length() {
-    // s1-00 #6: the words are split and parsed by their bytes, so the budget pays by their bytes.
+    // The words are split and parsed by their bytes, so the budget pays by their bytes.
     const LEN: usize = 64 * 1024;
     let mut doc = container_and_a_shape();
     let row = "12345;".repeat(LEN / 6);
@@ -275,7 +273,7 @@ fn a_full_page_with_a_designed_container() -> (Document, u32) {
 
 #[test]
 fn turning_a_designed_heading_on_a_full_page_needs_no_more_shapes() {
-    // s1-00 #1: a design drawn again takes the places of the parts it had.
+    // A design drawn again takes the places of the parts it had.
     let (mut doc, id) = a_full_page_with_a_designed_container();
     set_heading(&mut doc, 1, &[id], Some(Heading::Left)).unwrap();
 }

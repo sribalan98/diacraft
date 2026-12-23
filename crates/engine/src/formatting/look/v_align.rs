@@ -1,3 +1,5 @@
+//! Where the stack of lines rests in the text block (`VerticalAlign`).
+
 /// Where the stack of lines rests in the text block (`VerticalAlign`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum VAlign {
@@ -28,6 +30,7 @@ impl VAlign {
     }
 
     /// From the number a cell holds: 3 and more is top as well.
+    #[expect(clippy::cast_possible_truncation, reason = "a vertical alignment cell is rounded to a whole number")]
     pub fn from_cell(n: f64) -> VAlign {
         match n.round() as i64 {
             1 => VAlign::Middle,
@@ -36,4 +39,3 @@ impl VAlign {
         }
     }
 }
-

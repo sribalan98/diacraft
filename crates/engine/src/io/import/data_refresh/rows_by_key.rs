@@ -1,3 +1,8 @@
+//! The rows of a data set that have each key, worked out once for a list of many shapes in conflict: the key of a row is read once, whatever the number of the conflicts, of which a file may hold many thousands.
+
+use diacraft_doc::data_sets::{DataSet, KeyValue};
+use std::collections::HashMap;
+
 /// The rows of a data set that have each key, worked out once for a list of many shapes in conflict: the key of a row is read once, whatever the number of the conflicts, of which a file may
 /// hold many thousands.
 #[derive(Debug, Default)]
@@ -24,8 +29,8 @@ impl RowsByKey {
         made
     }
 
+    /// The rows with the key of row `row`, which [`same_key`](super::same_key) gives for one row: none when the set has no such row.
     pub(crate) fn like(&self, row: u32) -> &[u32] {
         self.group_of.get(&row).and_then(|at| self.groups.get(*at)).map_or(&[], Vec::as_slice)
     }
 }
-

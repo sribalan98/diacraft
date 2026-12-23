@@ -1,23 +1,22 @@
-//! The content check at the sizes the limits allow, timed back to back with its yardstick (done-criterion D1). All `#[ignore]`: they take
-//! seconds and gigabytes, and no default-run test asserts a time (`canon.rs` holds the same inputs at a smaller size, counted).
-//!
-//! **The yardstick** is the check on plain content of the same number of nodes: the flat `<e>` elements of a real part (a shape of sixteen
-//! cells, say), compared with a copy of itself that differs in one value, which is what a round trip finds. A crafted input fails when it
-//! takes more than five times as long as that: the check is linear in the nodes and `n log n` in the siblings of a key set, and the factor
-//! is the log, the sort's own work and the cache (the plan says "slower than the yardstick"; the sort of 100,000 keys in a random order
-//! measures 2.3 times it, and of a million 3.2 to 3.5 on a loaded machine, and the rest 0.9 to 1.3). The yardstick is run in the same process
-//! and the same minute, so that the load of the machine is in both. A quadratic blow-up is a hundred times, and a million keys would be ten
-//! thousand, not five.
-//!
-//! Run with `cargo test -p diacraft-container --test it canon_scale -- --ignored --test-threads=1`, one at a time: the largest holds about
-//! 1.5 GB (the peaks are printed).
+//! The content check at the sizes the limits allow, timed back to back with its yardstick (done-criterion D1). All `#[ignore]`: they take seconds and
+//! gigabytes, and no default-run test asserts a time (`canon.rs` holds the same inputs at a smaller size, counted). **The yardstick** is the check on
+//! plain content of the same number of nodes: the flat `<e>` elements of a real part (a shape of sixteen cells, say), compared with a copy of itself
+//! that differs in one value, which is what a round trip finds. A crafted input fails when it takes more than five times as long as that: the check
+//! is linear in the nodes and `n log n` in the siblings of a key set, and the factor is the log, the sort's own work and the cache (the plan says
+//! "slower than the yardstick"; the sort of 100,000 keys in a random order measures 2.3 times it, and of a million 3.2 to 3.5 on a loaded machine,
+//! and the rest 0.9 to 1.3). The yardstick is run in the same process and the same minute, so that the load of the machine is in both. A quadratic
+//! blow-up is a hundred times, and a million keys would be ten thousand, not five. Run with
+//! `cargo test -p diacraft-container --test it canon_scale -- --ignored --test-threads=1`, one at a time: the largest holds about 1.5 GB (the peaks
+//! are printed).
 
 use std::time::{Duration, Instant};
 
 use diacraft_container::canon::{ContentDiff, Entry, KeyFold, Keyed, Name, Rules, compare_entries};
 use diacraft_container::{Work, XmlLimits};
+use diacraft_testkit_base::cost;
 
 const KEY: &[Name] = &[Name { ns: "", local: "n" }];
+
 const RULES: Rules = Rules {
     keyed: &[Keyed { child: Name { ns: "", local: "c" }, key: KEY, fold: KeyFold::Exact }],
     numbers: &[],
@@ -39,18 +38,8 @@ const RULES: Rules = Rules {
     doctype_parts: &[],
 };
 
-/// The peak resident memory of this process so far, in bytes.
-fn peak_rss() -> u64 {
-    let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
-    status
-        .lines()
-        .find_map(|l| l.strip_prefix("VmHWM:"))
-        .and_then(|v| v.trim().trim_end_matches("kB").trim().parse::<u64>().ok())
-        .map_or(0, |kb| kb * 1024)
-}
 /// [`RULES`], and the attribute `id` says which thing an element is.
 const IDENTIFIED: Rules = Rules { identified_by: &[Name { ns: "", local: "id" }], ..RULES };
-
 
 fn timed(a: &str, b: &str, limits: &XmlLimits) -> (Duration, ContentDiff, Work) {
     timed_with(&RULES, a, b, limits)
@@ -160,7 +149,7 @@ fn a_part_at_the_item_budget() {
         s
     };
     let (a, b) = (build(false), build(true));
-    let before = peak_rss();
+    let before = cost::peak_rss_bytes();
     let (time, d, work) = timed(&a, &b, &XmlLimits::default());
     assert_eq!(d.count, 1);
     eprintln!(
@@ -168,7 +157,7 @@ fn a_part_at_the_item_budget() {
         work.canon_steps,
         work.canon_steps as f64 / n as f64,
         work.canon_bytes,
-        peak_rss() >> 20,
+        cost::peak_rss_bytes() >> 20,
         before >> 20
     );
     assert!(work.canon_steps <= 15 * n as u64);
@@ -193,7 +182,7 @@ fn a_part_past_the_item_budget_is_refused_in_a_fraction_of_the_time_it_would_tak
     .unwrap_err();
     let refused = start.elapsed();
     assert_eq!(err.class(), "xml_too_complex");
-    eprintln!("6,000,001 items refused in {refused:?}, peak resident {} MB", peak_rss() >> 20);
+    eprintln!("6,000,001 items refused in {refused:?}, peak resident {} MB", cost::peak_rss_bytes() >> 20);
 }
 
 #[test]
@@ -214,14 +203,14 @@ fn distinct_keyed_siblings_at_the_item_budget() {
     };
     let (a, b) = (n * 618 / 1000, n * 414 / 1000);
     let (x, y) = (cells(false, a), cells(true, b));
-    let before = peak_rss();
+    let before = cost::peak_rss_bytes();
     let (time, d, work) = timed(&x, &y, &XmlLimits::default());
     assert_eq!(d.count, 2);
     eprintln!(
         "steps {} ({:.2} per n log2 n), peak resident {} MB (before {} MB)",
         work.canon_steps,
         work.canon_steps as f64 / (n as f64 * (n as f64).log2()),
-        peak_rss() >> 20,
+        cost::peak_rss_bytes() >> 20,
         before >> 20
     );
     within("distinct keyed siblings at the item budget", time, yardstick_time(1_950_000));
@@ -238,7 +227,7 @@ fn text_parts_at_the_byte_budget() {
     };
     let (a, b) = (doc("x"), doc("y"));
     let rules = Rules { paragraphs: &[Name { ns: diacraft_container::canon::ODF_TEXT_NAMESPACE, local: "p" }], ..Rules::NONE };
-    let before = peak_rss();
+    let before = cost::peak_rss_bytes();
     let start = Instant::now();
     let d = compare_entries(
         &[Entry { name: "/p.xml", xml: true, bytes: a.as_bytes() }],
@@ -254,7 +243,7 @@ fn text_parts_at_the_byte_budget() {
         "two paragraphs of {} MiB: {:?}, peak resident {} MB (before {} MB, the inputs)",
         a.len() >> 20,
         start.elapsed(),
-        peak_rss() >> 20,
+        cost::peak_rss_bytes() >> 20,
         before >> 20
     );
 }

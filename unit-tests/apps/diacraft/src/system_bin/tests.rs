@@ -1,18 +1,44 @@
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+
+use diacraft_ui_egui::system_bin::{SystemBin, Taken};
+
+use super::desktop_bin::{Verdict, no_recycle_bin};
+
+use super::*;
+
+pub(super) const BYTES: &[u8] = b"the person's drawing";
+
+/// Three paths, as measured on Windows (2026-12-03): the local path goes to the Recycle Bin, and the other two are deleted for good.
+pub(super) const PROBE_SHARE: &str = r"\\localhost\C$\Users\carlo\trash-probe-files\b.txt";
+pub(super) const PROBE_EXTENDED: &str = r"\\?\UNC\localhost\C$\Users\carlo\trash-probe-files\c.txt";
+pub(super) const PROBE_LOCAL_WHOLE: &str = r"\\?\C:\Users\carlo\trash-probe-files\a.txt";
+
+/// What the test's bin lists.
+#[derive(Clone, Default)]
+pub(super) struct Shelf(pub(super) Arc<Mutex<Vec<Listed>>>);
+
+impl Shelf {
+    pub(super) fn listing(&self) -> Listing {
         let items = self.0.clone();
         Box::new(move || Ok(items.lock().unwrap().clone()))
     }
 
     /// Lists `file` as deleted at `deleted`, under `id`.
+    pub(super) fn put(&self, id: &str, file: &Path, deleted: i64) {
         let folder = std::fs::canonicalize(file.parent().unwrap()).unwrap();
         self.0.lock().unwrap().push(Listed { id: id.into(), name: file.file_name().unwrap().to_owned(), folder, deleted });
     }
 }
 
+pub(super) fn scratch(what: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("diacraft-desktop-bin-{what}-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     dir
 }
 
+pub(super) fn failing(error: fn() -> trash::Error, calls: Arc<AtomicUsize>) -> DesktopBin {
     DesktopBin::with_mover(
         "Trash",
         Box::new(move |_| {
@@ -43,10 +69,14 @@ fn every_error_of_the_bin_is_a_refusal_and_the_file_stays() {
         assert_eq!(std::fs::read(&file).unwrap(), BYTES, "{said}");
     }
     assert_eq!(calls.load(Ordering::SeqCst), 6);
+    let said =
+        failing(|| trash::Error::Os { code: 1, description: "the drive has no Recycle Bin.".to_owned() }, calls).take(&file, &|_| {}).unwrap_err();
     assert_eq!(said, "the Trash could not take it (the drive has no Recycle Bin)");
     std::fs::remove_dir_all(&dir).ok();
 }
 
+/// A bin whose check answers `verdict` for every path, and whose mover counts its calls and moves nothing.
+pub(super) fn checked(verdict: Option<Verdict>, calls: Arc<AtomicUsize>) -> DesktopBin {
     DesktopBin::with_mover(
         "Recycle Bin",
         Box::new(move |_| {
@@ -73,10 +103,12 @@ fn a_file_the_bin_can_take_is_never_deleted_permanently() {
     std::fs::remove_dir_all(&dir).ok();
 }
 
+pub(super) fn now() -> i64 {
     jiff::Timestamp::now().as_second()
 }
 
 /// A bin with the safety net over `copies`, whose mover does `moves` and then answers Ok.
+pub(super) fn netted(copies: Option<PathBuf>, shelf: &Shelf, moves: impl Fn(&Path) + Send + Sync + 'static) -> DesktopBin {
     DesktopBin::with_mover(
         "Recycle Bin",
         Box::new(move |path| {
@@ -88,14 +120,17 @@ fn a_file_the_bin_can_take_is_never_deleted_permanently() {
 }
 
 /// The copies in `folder`: every file but the index and its lock.
+pub(super) fn copies_in(folder: &Path) -> Vec<PathBuf> {
     let Ok(read) = std::fs::read_dir(folder) else { return Vec::new() };
     read.map(|e| e.unwrap().path()).filter(|p| p.file_name().is_some_and(|n| n != "index.txt" && n != "index.txt.lock")).collect()
 }
 
+pub(super) fn index_of(folder: &Path) -> String {
     std::fs::read_to_string(folder.join("index.txt")).unwrap_or_default()
 }
 
 /// A drawing in a folder of its own, and the folder the copies go to.
+pub(super) fn drawing(what: &str) -> (PathBuf, PathBuf, PathBuf) {
     let dir = scratch(what);
     std::fs::remove_dir_all(&dir).ok();
     let work = dir.join("work");
@@ -211,11 +246,13 @@ fn a_link_is_moved_with_no_copy() {
 
 /// What Windows' check says of a file chosen as `chosen`, whose whole form is `whole`, on a machine whose drive roots `bins` hold a `$Recycle.Bin` and whose
 /// folders `mounts` lead to another volume.
+pub(super) fn judged(chosen: &str, whole: &str, bins: &[&str], mounts: &[&str]) -> Option<Verdict> {
     no_recycle_bin(chosen, || Some(whole.to_owned()), |root| bins.contains(&root), |folder| !mounts.contains(&folder), |_| None)
 }
 
 /// The words of a verdict that offers a permanent delete. They follow "It cannot be moved because " in the second question and are cut with the rest of a status
 /// line.
+pub(super) fn offered(verdict: Option<Verdict>) -> String {
     match verdict {
         Some(Verdict::NoBin(why)) => {
             assert!(!why.is_empty() && why.chars().count() <= 100 && !why.ends_with('.') && !why.chars().any(char::is_control), "{why}");
@@ -244,6 +281,7 @@ fn a_network_path_has_no_recycle_bin() {
     }
 }
 
+#[test]
 fn a_device_or_volume_path_has_no_recycle_bin() {
     let volume = r"\\?\Volume{01234567-89ab-cdef-0123-456789abcdef}\plan.vsdx";
     for (chosen, whole) in [
@@ -286,4 +324,3 @@ fn a_path_of_260_characters_is_too_long_for_the_recycle_bin() {
     let name = "\u{1F600}".repeat(130);
     assert_eq!(offered(judged(&format!(r"C:\{name}"), &format!(r"\\?\C:\{name}"), &[r"C:\"], &[])), "its path is longer than 259 characters");
 }
-

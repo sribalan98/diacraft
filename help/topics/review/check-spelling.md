@@ -40,7 +40,7 @@ When every word has been visited, the window says the check is complete. It name
 Choose **Custom Dictionaries...** on the **Proofing** page of [Options](topic:options#proofing). The window lists your dictionaries, the default one first.
 
 - **New** makes a dictionary. **Add...** takes a word list file, one word a line.
-- **Edit Word List** adds, deletes and clears words.
+- **Edit Word List** adds, deletes and clears words. A word that starts with `#` is refused, because such a line of a word list is a comment.
 - **Change Default** chooses where **Add** writes.
 - **Remove** takes a dictionary off the list and keeps its file.
 - **Dictionary language** limits a dictionary to text in one language.

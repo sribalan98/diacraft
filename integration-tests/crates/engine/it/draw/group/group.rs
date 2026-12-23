@@ -5,19 +5,21 @@
 //! are the same after a group and an ungroup.
 
 use diacraft_doc::{CellAddr, Document, Lookup, Owner, Resolver, ShapeRef, SheetRef};
-use diacraft_engine::draw::{Pose, shape_corners};
+use diacraft_engine::draw::{Pose, shape_corners, shapedata::type_number};
 use diacraft_engine::{EngineError, Session};
-use diacraft_render::{Rendered, Renderer, View};
+use diacraft_render::{Rendered, View};
 use serde_json::{Value as Json, json};
 
-use crate::edit::{doc, drop_shape, id_of, num};
-use crate::edit_foreign::{Dir, opened};
+use crate::draw::shapes::edit::{doc, drop_shape, id_of, num};
+use crate::draw::shapes::edit_foreign::{Dir, opened};
 use crate::{Snapshot, bad_params_msg, blank_session, check_session, run, snapshot};
-
-type P = (f64, f64);
 
 /// How near two numbers of a page, in inches, are the same: a cell holds nine places.
 const TOL: f64 = 1.0e-8;
+
+const PX_PER_INCH: f64 = 100.0;
+
+type P = (f64, f64);
 
 fn near(a: f64, b: f64) -> bool {
     (a - b).abs() < TOL
@@ -27,7 +29,7 @@ fn near_p(a: P, b: P) -> bool {
     near(a.0, b.0) && near(a.1, b.1)
 }
 
-fn at(d: &Document, id: u32) -> ShapeRef {
+pub(crate) fn at(d: &Document, id: u32) -> ShapeRef {
     d.find_shape(Owner::Page(1), id).unwrap_or_else(|| panic!("no shape {id} on page 1"))
 }
 
@@ -41,13 +43,13 @@ fn cell(d: &Document, place: &ShapeRef, name: &str) -> f64 {
     found.and_then(|f| f.value.cell.and_then(|c| c.value.as_ref()).and_then(|v| v.number())).unwrap_or(0.0)
 }
 
-fn pose(d: &Document, place: &ShapeRef) -> Pose {
+pub(crate) fn pose(d: &Document, place: &ShapeRef) -> Pose {
     let n = |name: &str| cell(d, place, name);
     Pose { pin: (n("PinX"), n("PinY")), loc: (n("LocPinX"), n("LocPinY")), angle: n("Angle"), flip_x: n("FlipX") != 0.0, flip_y: n("FlipY") != 0.0 }
 }
 
 /// A point of the frame of the shape's parent, on the page: through the poses of the groups the shape is in.
-fn parent_to_page(d: &Document, id: u32, p: P) -> P {
+pub(crate) fn parent_to_page(d: &Document, id: u32, p: P) -> P {
     let place = at(d, id);
     (1..place.path.len()).rev().fold(p, |p, k| {
         let group = ShapeRef { owner: place.owner, path: place.path[..k].to_vec() };
@@ -56,7 +58,7 @@ fn parent_to_page(d: &Document, id: u32, p: P) -> P {
 }
 
 /// Where an end of a connector is on the page: `"Begin"` or `"End"`.
-fn end_on_page(d: &Document, id: u32, which: &str) -> P {
+pub(crate) fn end_on_page(d: &Document, id: u32, which: &str) -> P {
     let place = at(d, id);
     parent_to_page(d, id, (cell(d, &place, &format!("{which}X")), cell(d, &place, &format!("{which}Y"))))
 }
@@ -108,15 +110,13 @@ fn assert_unchanged(s: &Session, before: &Snapshot, what: &str) {
     assert_eq!((now.undo_steps, now.redo_steps, now.revision), (before.undo_steps, before.redo_steps, before.revision), "{what}: no step");
 }
 
-const PX_PER_INCH: f64 = 100.0;
-
-fn render(s: &Session) -> Rendered {
+pub(crate) fn render(s: &Session) -> Rendered {
     let d = s.document().unwrap();
-    Renderer::new().render(d, 1, &View::fit_page(d, 1, PX_PER_INCH).unwrap())
+    crate::support::untimed::renderer().render(d, 1, &View::fit_page(d, 1, PX_PER_INCH).unwrap())
 }
 
 /// The page's pixels are the same as `before`'s.
-fn assert_same_picture(s: &Session, before: &Rendered, what: &str) {
+pub(crate) fn assert_same_picture(s: &Session, before: &Rendered, what: &str) {
     let now = render(s);
     assert!(now.skipped.is_empty(), "{what}: {:?}", now.skipped);
     assert_eq!((now.width, now.height), (before.width, before.height), "{what}");
@@ -133,7 +133,7 @@ fn three() -> Session {
     s
 }
 
-fn group(s: &mut Session, ids: &[u32]) -> u32 {
+pub(crate) fn group(s: &mut Session, ids: &[u32]) -> u32 {
     id_of(&run(s, "shape.group", json!({"ids": ids})))
 }
 
@@ -428,9 +428,9 @@ fn three_in_a_group() -> (Session, u32) {
 /// The color of the page's pixel at `(x, y)` inches from its lower left corner.
 fn pixel(s: &Session, (x, y): P) -> [u8; 4] {
     let picture = render(s);
-    let (column, row) = ((x * PX_PER_INCH) as usize, picture.height as usize - (y * PX_PER_INCH) as usize);
-    let start = (row * picture.width as usize + column) * 4;
-    picture.rgba_premul[start..start + 4].try_into().unwrap()
+    let column = usize::try_from(type_number((x * PX_PER_INCH).trunc()).unwrap()).unwrap();
+    let row = usize::try_from(picture.height).unwrap() - usize::try_from(type_number((y * PX_PER_INCH).trunc()).unwrap()).unwrap();
+    *picture.rgba_premul.as_chunks::<4>().0.get(row * picture.width as usize + column).unwrap()
 }
 
 /// The new group goes to the front of the page: a shape that covered the member is covered by it afterwards.
@@ -628,7 +628,7 @@ fn route_in_parent(d: &Document, id: u32) -> Vec<P> {
 }
 
 /// The rows of the first `Geometry` section of shape `id`, carried to the page: through the shape's own pose and its groups'.
-fn route_on_page(d: &Document, id: u32) -> Vec<P> {
+pub(crate) fn route_on_page(d: &Document, id: u32) -> Vec<P> {
     let place = at(d, id);
     let sheet = SheetRef::Shape(place.clone());
     let rows = Resolver::new(d).effective_rows(&sheet, &diacraft_doc::SectionKey::new("Geometry", Some(0))).unwrap_or_default();
@@ -1005,6 +1005,8 @@ fn a_file_with_a_group_is_saved_and_read_back_with_the_groups_it_was_given() {
         assert!(a.iter().zip(&b).all(|(p, q)| near_p(*p, *q)), "{id}");
     }
 }
+
+// ----------------------------------------------------------------------------------------------------------------------
 
 /// What a cell of shape `id` on page 1 holds: its formula, its cached value and its error, if it has the cell.
 fn cell_of(d: &Document, id: u32, name: &str) -> Option<(Option<String>, Option<String>, Option<String>)> {

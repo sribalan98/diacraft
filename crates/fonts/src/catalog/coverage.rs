@@ -1,10 +1,16 @@
+//! The code points a face maps, as sorted, disjoint, inclusive ranges: what a search for a fallback face reads without loading the face.
+
+use skrifa::Font;
+
 /// The most mappings read from one face's `cmap`, and the most ranges kept from them.
 const MAX_INDEXED_MAPPINGS: usize = 0x11_0000 + 4096;
 const MAX_COVERAGE_RANGES: usize = 16_384;
+
 /// The code points a face maps, as sorted, disjoint, inclusive ranges: what a search for a fallback face reads without loading the
 /// face. A font that maps more ranges than [`MAX_COVERAGE_RANGES`] has the rest left out.
 #[derive(Debug, Default)]
 pub(crate) struct Coverage {
+    pub(super) ranges: Vec<(u32, u32)>,
 }
 
 impl Coverage {
@@ -15,6 +21,7 @@ impl Coverage {
     }
 
     /// The ranges of the code points the font's `cmap` maps.
+    pub(super) fn of_font(font: &Font) -> Coverage {
         let mut cps: Vec<u32> = font.charmap().unicodes().take(MAX_INDEXED_MAPPINGS).map(|(cp, _)| cp).collect();
         cps.sort_unstable();
         cps.dedup();
@@ -33,4 +40,3 @@ impl Coverage {
         Coverage { ranges }
     }
 }
-

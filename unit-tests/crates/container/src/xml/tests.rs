@@ -1,3 +1,5 @@
+use super::*;
+
 /// The growth of the address space of a parse of a tag of `n` attributes under a cap of 1,000 items, which refuses it.
 #[test]
 #[ignore = "run by the test below in a process of its own"]
@@ -43,6 +45,7 @@ fn a_tag_of_stray_quotes_makes_a_list_of_the_attributes_it_has_and_not_of_the_qu
     assert_eq!((tree.attrs.len(), tree.attrs.capacity()), (1, 1));
 }
 
+#[test]
 fn text_references_and_cdata_that_follow_one_another_are_a_run_and_a_node_each_where_the_parser_says() {
     // Text and the references in it are one run; a CDATA section is a node of its own, and what follows it is a new run.
     let tree = parse_with(b"<a>x&amp;y&#65;z<![CDATA[c]]>w<!--k-->v</a>", &XmlLimits::default()).unwrap();
@@ -85,6 +88,8 @@ fn an_element_holds_no_room_beyond_what_it_needs_by_more_than_one_place_when_it_
 
 #[test]
 fn utf16_is_decoded_into_a_string_that_has_room_for_what_it_holds_and_no_more() {
+    let units =
+        |text: &str, little: bool| -> Vec<u8> { text.encode_utf16().flat_map(|u| if little { u.to_le_bytes() } else { u.to_be_bytes() }).collect() };
     // One byte, two, three and four bytes of UTF-8 (a surrogate pair is four in each), in both orders: the capacity is the length, never more.
     for text in ["", "abc", "caf\u{e9}", "\u{4E00}\u{4E01}x", "\u{1F600}\u{1F601}", "a\u{e9}\u{4E00}\u{1F600}"] {
         for little in [true, false] {
@@ -102,4 +107,3 @@ fn utf16_is_decoded_into_a_string_that_has_room_for_what_it_holds_and_no_more() 
     assert!(decode_utf16(&[0x61, 0x00, 0x00, 0xDC], true).is_err());
     assert!(decode_utf16(&[0x00, 0xD8, 0x61, 0x00], true).is_err());
 }
-

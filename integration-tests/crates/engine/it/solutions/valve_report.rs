@@ -1,22 +1,20 @@
-//! What a drop of a process-diagram component holds and what the four process lists say of it (the public issue about a valve list that read `0.0000` and `V-0`).
-//! The masters here are the shipped ones, not the reports' fixture family.
+//! What a drop of a process-diagram component holds and what the four process lists say of it, with the shipped masters (not the reports' fixture
+//! family). A string row the reference holds as the number 0 shows empty, and the masters hold it empty.
 //!
-//! * A string row the reference holds as the number 0 shows empty; the masters hold it empty.
-//! * A valve keeps the tag its master or its source gives it and takes no number on arrival; the other letters take one number to a letter in the drawing.
-//! * The Valve list's columns are the six the reference's list has, in its order and with its labels: Displayed Text, which is always
-//!   there, Description, Line Size, Valve Class, Manufacturer and Model; no Tag column and no Valve type column.
-//! * The census's other three lists (provisional): the Equipment list's columns are Displayed Text, Description, Manufacturer, Material and Model, the
-//!   Pipeline list's Displayed Text, Description, Line Size, Schedule, Design Pressure, Design Temperature and Quantity, the Instrument list's Displayed Text, Description, Connection Size, Service, Manufacturer and Model; their
-//!   Displayed Text is the shape's text, or its component tag where it has none.
-//! * The Valve list's Displayed Text is the same, and empty while the tag is `V-0`; the four lists' rows are
-//!   in the order of names of their Displayed Text, in the answer, the placed table and the CSV file.
+//! * A valve keeps the tag its master or its source gives it and takes no number on arrival; the other letters take
+//!   one number to a letter in the drawing.
+//! * The columns of the four lists are the reference's, in its order (the three other than the Valve list's
+//!   provisional).
+//! * Displayed Text is the shape's text, or its component tag where it has none, and empty while a valve's tag is `V-0`;
+//!   the rows are in the order of names of their Displayed Text, in the answer, the placed table and
+//!   the CSV file.
 
 use diacraft_doc::{CellAddr, Owner, Resolver, RowKey, SheetRef, TextPart};
 use diacraft_engine::Session;
 use serde_json::{Value, json};
 
-use crate::native_common::Dir;
 use crate::run;
+use crate::support::native_common::Dir;
 
 const GATE: &str = "pe-valves-fittings.gate-valve";
 const GLOBE: &str = "pe-valves-fittings.globe-valve";
@@ -174,7 +172,7 @@ fn give_tag(s: &mut Session, id: u32, text: &str, number: u32) {
     run(s, "sheet.set_cell", json!({"id": id, "page": 1, "cell": "User.PETagNumber.Value", "formula": number.to_string()}));
 }
 
-/// The valve letter, as the census read it: a valve that arrives keeps its master's tag and holds no number of its own. In one drawing, two Gate valves dropped, one pasted, one
+/// The valve letter: a valve that arrives keeps its master's tag and holds no number of its own. In one drawing, two Gate valves dropped, one pasted, one
 /// duplicated, a Globe valve and a Check valve each hold `V-0` and the number 0, and a drop on another page does too.
 #[test]
 fn a_valve_keeps_its_masters_tag_on_every_way_in() {
@@ -299,6 +297,7 @@ fn a_pipeline_split_by_a_valve_numbers_the_new_piece_and_not_the_valve() {
 
 /// The Valve list, read: on a US drawing with four Gate valves, a Globe valve and a Check valve the list's columns are Displayed Text, Description, Line Size, Valve Class,
 /// Manufacturer and Model, in that order, and its six rows hold an empty Displayed Text and empty data cells (no dash); there is no Tag column and no Valve type column.
+/// Displayed Text, Description, Line Size, Valve Class, Manufacturer and Model; no Tag column and no Valve type column.
 #[test]
 fn the_valve_list_has_the_six_columns_of_the_reference_in_its_order() {
     let mut s = us_drawing();
@@ -336,8 +335,10 @@ fn report_list_gives_the_valve_list_its_six_columns() {
     assert!(words.contains("displayed text") && !words.contains("tag") && !words.contains("valve type"), "{words}");
 }
 
-/// The census's other three lists: the Equipment list on a pump has Displayed Text, Description, Manufacturer, Material and Model, no Tag column, and the pump's tag in Displayed Text;
+/// The other three lists: the Equipment list on a pump has Displayed Text, Description, Manufacturer, Material and Model, no Tag column, and the pump's tag in Displayed Text;
 /// `report.list` gives the three lists' keys and labels as read (the Pipeline list's Quantity and the Instrument list's Connection Size and Service among them).
+/// Equipment: Displayed Text, Description, Manufacturer, Material and Model. Pipeline: Displayed Text, Description, Line Size, Schedule, Design
+/// Pressure, Design Temperature and Quantity. Instrument: Displayed Text, Description, Connection Size, Service, Manufacturer and Model.
 #[test]
 fn the_other_process_lists_have_the_columns_of_the_reference_in_its_order() {
     let mut s = us_drawing();

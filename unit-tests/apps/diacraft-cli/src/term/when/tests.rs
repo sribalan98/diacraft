@@ -1,8 +1,5 @@
-//! The rules of colour and the paint.
-
-use anstyle::Style;
-
-use super::{Palette, When, clamp_width, colours, message, paint};
+use super::super::colours;
+use super::When;
 
 /// The environment of a test: `pairs` are set, anything else is not.
 fn env(pairs: &'static [(&'static str, &'static str)]) -> impl Fn(&str) -> Option<String> {
@@ -69,5 +66,4 @@ fn the_choices_are_the_three_words_in_lower_case() {
         assert_eq!(When::of(word), None, "{word:?}");
     }
     assert_eq!(When::default(), When::Auto);
-}
 }

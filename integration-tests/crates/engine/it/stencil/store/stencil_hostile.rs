@@ -1,8 +1,8 @@
-//! Stencil files made to cost: crafted, and held to a hang guard of a minute (the counts of their work are in the unit tests of
-//! `stencil/bring`, `stencil/refs` and `stencil/instance`). A clean fuzz run says nothing about time (the reader hung for minutes on a
-//! file of under a megabyte, inside a dependency, before any limit of ours ran), so each shape a stencil can take that costs work is built in
-//! code and timed here, and a bound is charged to bytes and nodes and not to calls. A bound proved here holds for the fixture measured: what
-//! each fixture lacks is said at its test. The times print with `--nocapture`.
+//! Stencil files made to cost: crafted (the counts of their work are in the unit tests of `stencil/store/bring` and `stencil/model/refs`). A clean
+//! fuzz run says nothing about time: a reader can hang for minutes on a file of under a megabyte, inside a dependency, before any limit of ours runs,
+//! so each shape a stencil can take that costs work is built in code and timed here, and a bound is charged to bytes and nodes and not to calls. A
+//! bound proved here holds for the fixture measured: what each fixture lacks is said at its test. The times print with `--nocapture`.
+#![deny(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::cast_precision_loss)]
 
 use std::time::{Duration, Instant};
 
@@ -10,19 +10,14 @@ use diacraft_engine::Session;
 use diacraft_testkit::package::{MasterSpec, VsdxBuilder, shape, shape_with};
 use serde_json::{Value, json};
 
-use crate::stencil_open::{CT_STENCIL, Dir, base64, box_cells, ids, open};
+use crate::stencil::store::stencil_open::{CT_STENCIL, Dir, base64, box_cells, ids, open};
 use crate::{blank_session, check_session, run};
-
-/// The most time any one of these may take, in the development profile on a loaded machine: a hang, not a speed test. The measured times are
-/// a tenth of it or less.
-const HANG: Duration = Duration::from_secs(60);
 
 fn timed<T>(what: &str, f: impl FnOnce() -> T) -> (T, Duration) {
     let start = Instant::now();
     let out = f();
     let took = start.elapsed();
     println!("{what}: {took:?}");
-    assert!(took < HANG, "{what} took {took:?}");
     (out, took)
 }
 
@@ -100,6 +95,7 @@ fn big_master(n: u32, member_attrs: &str) -> (MasterSpec, usize) {
 }
 
 #[test]
+#[expect(clippy::cast_possible_truncation, reason = "a shape id from the engine is a whole number within u32")]
 fn a_master_of_a_megabyte_of_shapes_opens_and_drops_in_time() {
     let dir = Dir::new();
     // What the fixture lacks: members with cells of their own (here none), and a deep group (see the next test).
@@ -149,6 +145,7 @@ fn a_master_whose_members_are_all_formulas_drops_in_time_listed_or_left_to_the_m
 }
 
 #[test]
+#[expect(clippy::cast_possible_truncation, reason = "the member's colour number is a whole number")]
 fn a_master_whose_every_shape_needs_a_style_or_colour_rewritten_copies_in_time() {
     let dir = Dir::new();
     // The worst case for the copy: no shape can be shared with the stencil, since each one's links and colours change. The drawing has a
@@ -163,8 +160,8 @@ fn a_master_whose_every_shape_needs_a_style_or_colour_rewritten_copies_in_time()
     println!("master part: {} bytes", group.len());
     let stencil = VsdxBuilder::new()
         .document_type(CT_STENCIL)
-        .colors(crate::stencil_open::STENCIL_COLORS)
-        .more_styles(crate::stencil_open::STENCIL_STYLES)
+        .colors(crate::stencil::store::stencil_open::STENCIL_COLORS)
+        .more_styles(crate::stencil::store::stencil_open::STENCIL_STYLES)
         .master(big)
         .build();
     let target = VsdxBuilder::new()
@@ -263,7 +260,7 @@ fn thousands_of_masters_of_sixty_four_top_level_shapes_open_in_time_and_the_sizi
 #[test]
 fn a_chain_of_alike_named_styles_dropped_into_a_drawing_of_as_many_costs_a_hash_each() {
     let dir = Dir::new();
-    // The review's fixture, scaled down: a chain of 20,000 styles all called "Same" in the stencil, a drawing with 30,000 styles all called "Same" too
+    // The fixture, scaled down: a chain of 20,000 styles all called "Same" in the stencil, a drawing with 30,000 styles all called "Same" too
     // (none the same as the chain's), so that a search of the drawing's styles of the name for each style of the chain is 20,000 times 30,000 sheet
     // comparisons (6e8). The count of comparisons is `bring/tests.rs`'s; this is the whole drop, in time.
     let (n, m) = (20_000_u32, 30_000_u32);

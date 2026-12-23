@@ -1,11 +1,11 @@
 //! The ShapeSheet's side of the engine: `sheet.read`, `sheet.cell`, `sheet.sections` and `sheet.evaluate`, the queries of a sheet. They read the model through
-//! [`crate::sheetview`] and write nothing, so a call is no undo step and is not journaled. The design is the ShapeSheet window's (sections 7.1 to 7.3,
-//! 7.7 and 8) and the rules are named in `docs/editing-commands.md`, "The ShapeSheet (SHEETWIN)": the sheet, the cell, which sections, in which order,
+//! [`crate::sheetview`] and write nothing, so a call is no undo step and is not journaled. They are what the ShapeSheet window reads,
+//! and the rules are named in `docs/commands/sheet.md`: the sheet, the cell, which sections, in which order,
 //! the lines, the texts of a value.
 //!
-//! **Adds the writes**: `sheet.set_cell` and `sheet.set_cells` set any cell of any sheet the drawing holds, one undo step each and all or nothing, with their rules in
+//! **The writes**: `sheet.set_cell` and `sheet.set_cells` set any cell of any sheet the drawing holds, one undo step each and all or nothing, with their rules in
 //! [`crate::draw::sheet`] and the locked-layer rule in
-//! `cmd/locked.rs`.
+//! `cmd/shape/locked.rs`.
 
 use std::collections::HashSet;
 
@@ -14,6 +14,7 @@ use diacraft_calc::{EvalOptions, FileInfo, cell_address, clock_at};
 use diacraft_doc::{CellAddr, DISPLAY_ORDER, Document, Lookup, Resolver, SectionKind, SheetKind, SheetRef, Source, cell_info, section_spelling};
 use serde_json::{Map, Value, json};
 
+use super::params::{known_keys, optional_bool};
 use super::{CommandSpec, has_document, required_text};
 use crate::Session;
 use crate::draw::sheet::{self as writing, Recalculated, Write, WriteResult};
@@ -43,6 +44,7 @@ struct Offer {
     variant: Option<&'static str>,
 }
 
+#[expect(clippy::too_many_lines, reason = "command table")]
 pub(super) fn specs() -> Vec<CommandSpec> {
     vec![
         cmd!(
@@ -50,23 +52,23 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "Read ShapeSheet",
             ["Developer", "Shape Design"],
             None,
-            "id: whole number, the shape whose sheet is read (with page: on that page, else on the first page that holds it, a group's member too, and with master: the shape of that master). \
-             Give one sheet: id (with page), page, master (with id), style or document. \
-             Answers {sheet, name, sections, lines_total, from, lines, more}: sheet names the sheet back as {kind, page, master, style, id} with the keys that apply, name is its title (Process.4, Page-1), \
-             and sections lists what the sheet shows in the window's order, each {section, label, ix, kind, first_line, lines, rows, columns, can_add_rows, can_delete}, where section is the spelling a reference uses \
-             (Geometry2, Prop, User) for a section of rows and the label for a group of cells (Shape Transform), kind is cells or rows, and columns are the cell names of a section of rows. \
-             A line is a header, a cell, the column titles, a row or a note, each {line, section, kind, row, cells}, a row {key, label, type, origin} and a cell {ref, name, col, formula, value, unit, shown, error, origin, from, guarded, parsed, worked_out, truncated}: \
-             ref is the reference a formula names the cell by (send it back as cell), formula is the text the file holds or the value as a literal, value is the cached value in its unit, shown the text of the Values view (four decimals), \
-             origin local, inherited or default and from the master or style an inherited cell comes from, and a text longer than 4096 characters is cut with truncated true (sheet.cell gives it whole). \
-             Nothing is worked out and nothing is written; \
-             page: whole number, the page, whose sheet is read when it is alone; \
-             master: whole number, the master, whose page sheet is read when it is alone, and with id the master's shape; \
-             style: whole number, the style, whose sheet is read; \
-             document: true, the document's sheet is read; \
-             sections: array of text, optional, only the sections with these names (the section or the label of an answer, in any letter case, spaces ignored, at most 256), the lines then count over these only; \
-             from: whole number, optional (default 0), the first line to give, counted over the sections read; \
-             count: whole number, optional (default 200), from 1 to 2000, the most lines to give (the answer is cut at 8 MiB of text, and more says there are lines after it); \
-             all: true or false, optional (default false), also the groups of cells the rules of the window leave out for this kind of sheet (1-D Endpoints on a box, Group Properties on a plain shape)",
+            "id: whole number, the shape whose sheet is read (with page: on that page, else on the first page that holds it, a group's member too, and with master: \
+             the shape of that master). Give one sheet: id (with page), page, master (with id), style or document. Answers {sheet, name, sections, lines_total, from, \
+             lines, more}. Its sheet names the sheet back as {kind, page, master, style, id} with the keys that apply, and name is its title (Process.4, Page-1). Its \
+             sections lists what the sheet shows in the window's order, each {section, label, ix, kind, first_line, lines, rows, columns, can_add_rows, can_delete}. \
+             In each, section is the spelling a reference uses (Geometry2, Prop, User) for a section of rows and the label for a group of cells (Shape Transform). \
+             Its kind is cells or rows, and columns are the cell names of a section of rows. A line is a header, a cell, the column titles, a row or a note, each \
+             {line, section, kind, row, cells}. A row is {key, label, type, origin} and a cell {ref, name, col, formula, value, unit, shown, error, origin, from, \
+             guarded, parsed, worked_out, truncated}. Its ref is the reference a formula names the cell by (send it back as cell), formula is the text the file holds \
+             or the value as a literal, and value is the cached value in its unit. Its shown is the text of the Values view (four decimals), origin local, inherited \
+             or default and from the master or style an inherited cell comes from. A text longer than 4096 characters is cut with truncated true (sheet.cell gives it \
+             whole). Nothing is worked out and nothing is written; page: whole number, the page, whose sheet is read when it is alone; master: whole number, the \
+             master, whose page sheet is read when it is alone. With id it is the master's shape; style: whole number, the style, whose sheet is read; document: \
+             true, the document's sheet is read; sections: array of text, optional. Only the sections with these names (the section or the label of an answer, in any \
+             letter case, spaces ignored, at most 256), the lines then count over these only; from: whole number, optional (default 0). The first line to give, \
+             counted over the sections read; count: whole number, optional (default 200), from 1 to 2000. It is the most lines to give: the answer is cut at 8 MiB of \
+             text, and more says there are lines after it; all: true or false, optional (default false). With true it also lists the groups of cells the rules of the \
+             window leave out for this kind of sheet (1-D Endpoints on a box, Group Properties on a plain shape)",
             has_document,
             read
         ),
@@ -75,17 +77,17 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "Read a ShapeSheet cell",
             ["Developer", "Shape Design"],
             None,
-            "id: whole number, the shape whose sheet holds the cell (with page: on that page, else on the first page that holds it, and with master: the shape of that master). \
-             Give one sheet: id (with page), page, master (with id), style or document. \
-             Answers the cell whole, as sheet.read gives a cell but with no text cut: {sheet, ref, name, formula, value, unit, shown, error, origin, from, guarded, parsed, worked_out, truncated, kind, class, listed, default, chain}, \
-             where kind is what the cell holds (scalar, length, angle, days, color, text, font or point) and class which sheets it is looked for on (shape-only, style-any, fill-family, line-family, text-family, page-sheet, style-flag, style-local or unlisted), \
-             listed whether the catalogue lists it, default {value, shown, formula} what it reads when found nowhere, and chain the sheets it is looked for on, nearest first, each {source, id, name, holds}. \
-             A cell that is not in the sheet reads its default; \
-             page: whole number, the page, whose sheet is read when it is alone; \
-             master: whole number, the master, whose page sheet is read when it is alone, and with id the master's shape; \
-             style: whole number, the style, whose sheet is read; \
-             document: true, the document's sheet is read; \
-             cell: text, the reference a formula names the cell by with no sheet before it: Width, Geometry1.X2, Scratch.A1, Prop.Cost, Prop.Cost.Label, User.Total.Prompt (a cell directly under the sheet that the catalogue lists is read in any letter case, so WIDTH is Width. A name that is no reference, a leading = and a sheet such as Sheet.4! are refused in words)",
+            "id: whole number, the shape whose sheet holds the cell (with page: on that page, else on the first page that holds it, and with master: the shape of \
+             that master). Give one sheet: id (with page), page, master (with id), style or document. Answers the cell whole, as sheet.read gives a cell but with \
+             no text cut: {sheet, ref, name, formula, value, unit, shown, error, origin, from, guarded, parsed, worked_out, truncated, kind, class, listed, \
+             default, chain}. Its kind is what the cell holds (scalar, length, angle, days, color, text, font or point) and class which sheets it is looked for \
+             on (shape-only, style-any, fill-family, line-family, text-family, page-sheet, style-flag, style-local, local-only or unlisted). Its listed says whether the \
+             catalogue lists it, default {value, shown, formula} what it reads when found nowhere, and chain the sheets it is looked for on, nearest first, each \
+             {source, id, name, holds}. A cell that is not in the sheet reads its default; page: whole number, the page, whose sheet is read when it is alone; \
+             master: whole number, the master, whose page sheet is read when it is alone. With id it is the master's shape; style: whole number, the style, whose \
+             sheet is read; document: true, the document's sheet is read; cell: text, the reference a formula names the cell by with no sheet before it. Examples \
+             are Width, Geometry1.X2, Scratch.A1, Prop.Cost, Prop.Cost.Label and User.Total.Prompt (a cell directly under the sheet that the catalogue lists is \
+             read in any letter case, so WIDTH is Width. A name that is no reference, a leading = and a sheet such as Sheet.4! are refused in words)",
             has_document,
             cell
         ),
@@ -94,14 +96,14 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "ShapeSheet sections",
             ["Developer", "Shape Design"],
             None,
-            "id: whole number, the shape whose sections are listed (with page: on that page, else on the first page that holds it, and with master: the shape of that master). \
-             Give one sheet: id (with page), page, master (with id), style or document. \
-             Answers {sheet, name, present, can_add, can_delete}: what Insert Section and Delete Section offer. present is every section the sheet shows, each {section, label, ix, kind}, can_add the sections that can be inserted on this kind of sheet and that the sheet \
-             has not (a Geometry section can be added again, as Ellipse or InfiniteLine too, named in variant), each {section, label, variant}, and can_delete the sections that can be deleted, each {section, label, ix} (Shape Transform never); \
-             page: whole number, the page, whose sheet is read when it is alone; \
-             master: whole number, the master, whose page sheet is read when it is alone, and with id the master's shape; \
-             style: whole number, the style, whose sheet is read; \
-             document: true, the document's sheet is read",
+            "id: whole number, the shape whose sections are listed (with page: on that page, else on the first page that holds it, and with \
+             master: the shape of that master). Give one sheet: id (with page), page, master (with id), style or document. Answers {sheet, name, \
+             present, can_add, can_delete}: what Insert Section and Delete Section offer. Its present is every section the sheet shows, each \
+             {section, label, ix, kind}. Its can_add is the sections that can be inserted on this kind of sheet and that the sheet has not, each \
+             {section, label, variant}. A Geometry section can be added again, as Ellipse or InfiniteLine too, named in variant. Its can_delete \
+             is the sections that can be deleted, each {section, label, ix}. Shape Transform is never among them; page: whole number, the page, \
+             whose sheet is read when it is alone; master: whole number, the master, whose page sheet is read when it is alone. With id it is \
+             the master's shape; style: whole number, the style, whose sheet is read; document: true, the document's sheet is read",
             has_document,
             sections
         ),
@@ -110,16 +112,16 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "Try a ShapeSheet formula",
             ["Developer", "Shape Design"],
             None,
-            "id: whole number, the shape whose sheet the formula is worked out on (with page: on that page, else on the first page that holds it, and with master: the shape of that master). \
-             Give one sheet: id (with page), page, master (with id), style or document. \
-             Answers {sheet, value, unit, shown, error, parse_error, budget_exhausted, worked_out, steps} and writes nothing: value the number, text or true or false the formula works out to (in unit), shown its text as the Values view shows it, error the error it works out to (#DIV/0!), \
-             parse_error {kind, offset, words} when the text does not parse (offset is the byte in the text as given), budget_exhausted when the work passed 200000 steps of the evaluator, and worked_out false for a function the evaluator does not have; \
-             page: whole number, the page, whose sheet is read when it is alone; \
-             master: whole number, the master, whose page sheet is read when it is alone, and with id the master's shape; \
-             style: whole number, the style, whose sheet is read; \
-             document: true, the document's sheet is read; \
-             formula: text, the formula to try, at most 65536 bytes, cut of white space at its ends and of one leading = as a write cuts it; \
-             cell: text, optional, the reference of the cell the formula is for, so that a bare number takes the unit the cell holds (a text that names the cell is a loop, as its write would make it)",
+            "id: whole number, the shape whose sheet the formula is worked out on (with page: on that page, else on the first page that holds it, and with \
+             master: the shape of that master). Give one sheet: id (with page), page, master (with id), style or document. Answers {sheet, value, unit, \
+             shown, error, parse_error, budget_exhausted, worked_out, steps} and writes nothing. Its value is the number, text or true or false the formula \
+             works out to (in unit), shown its text as the Values view shows it, and error the error it works out to (#DIV/0!). Its parse_error is {kind, \
+             offset, words} when the text does not parse (offset is the byte in the text as given). It has budget_exhausted when the work passed 200000 \
+             steps of the evaluator. Its worked_out is false for a function the evaluator does not have; page: whole number, the page, whose sheet is read \
+             when it is alone; master: whole number, the master, whose page sheet is read when it is alone. With id it is the master's shape; style: whole \
+             number, the style, whose sheet is read; document: true, the document's sheet is read; formula: text, the formula to try, at most 65536 bytes. \
+             It is cut of white space at its ends and of one leading = as a write cuts it; cell: text, optional. The reference of the cell the formula is \
+             for, so that a bare number takes the unit the cell holds. A text that names the cell is a loop, as its write would make it",
             has_document,
             evaluate
         ),
@@ -128,23 +130,23 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "Set a ShapeSheet cell",
             ["Developer", "Shape Design"],
             None,
-            "id: whole number, the shape whose sheet holds the cell (with page: on that page, else on the first page that holds it, and with master: the shape of that master). \
-             Give one sheet: id (with page), page, master (with id), style or document. \
-             Writes the cell's formula as the window's formula bar does, and works out again what reads the cell and the connectors it moved, in one undo step (none when the cell already holds the text). \
-             Answers {sheet, cell, changed, formula, value, unit, shown, error, origin, worked_out, recalculated}: the cell as sheet.cell gives it after the write, and recalculated {cells, listed, more} the cells that changed besides this one \
-             (listed holds at most 256 of them, each {sheet, cell}, and more says there are others). \
-             The text is cut of white space at its ends and of one leading =, at most 65536 bytes. An empty text clears the cell's own formula (the cell inherits again, or reads No Formula where nothing is inherited). \
-             A text that does not parse is refused with the kind of fault, its byte and words. A number alone (3, 3 in, -0.25 mm, 25%) is a value with no formula, and a bare number is read in the unit the cell shows (3 in a cell showing 50 mm is 3 mm). \
-             In a cell that expects text, what is typed without a leading = is a string. A cell must be there: one the sheet holds or inherits, or the catalogue lists for this kind of sheet (a cell of a row that is not there is refused: add the row first). \
-             Quotes a shape's name does not need are dropped from a formula as it is entered: 'Step.3'!Width is kept as Step.3!Width where that reads the same shape, and a file's formulas are never rewritten. \
-             A guarded cell (GUARD) is refused unless force is true. A shape on a locked layer is refused; \
-             page: whole number, the page, whose sheet is written when it is alone; \
-             master: whole number, the master, whose page sheet is written when it is alone, and with id the master's shape; \
-             style: whole number, the style, whose sheet is written; \
-             document: true, the document's sheet is written; \
-             cell: text, the reference a formula names the cell by with no sheet before it: Width, Geometry1.X2, Scratch.A1, Prop.Cost.Value, User.Total.Prompt (a row's name matches in any letter case, and so does a cell directly under the sheet that the catalogue lists: WIDTH is Width); \
-             formula: text, the formula typed, or an empty text to clear the cell's own formula; \
-             force: true or false, optional (default false), true replaces a formula that GUARD protects",
+            "id: whole number, the shape whose sheet holds the cell (with page: on that page, else on the first page that holds it, and with master: the shape of \
+             that master). Give one sheet: id (with page), page, master (with id), style or document. Writes the cell's formula as the window's formula bar does, \
+             and works out again what reads the cell and the connectors it moved, in one undo step (none when the cell already holds the text). Answers {sheet, \
+             cell, changed, formula, value, unit, shown, error, origin, worked_out, recalculated}: the cell as sheet.cell gives it after the write. Its \
+             recalculated is {cells, listed, more}, the cells that changed besides this one (listed holds at most 256 of them, each {sheet, cell}, and more says \
+             there are others). The text is cut of white space at its ends and of one leading =, at most 65536 bytes. An empty text clears the cell's own formula \
+             (the cell inherits again, or reads No Formula where nothing is inherited). A text that does not parse is refused with the kind of fault, its byte and \
+             words. A number alone (3, 3 in, -0.25 mm, 25%) is a value with no formula, and a bare number is read in the unit the cell shows (3 in a cell showing \
+             50 mm is 3 mm). In a cell that expects text, what is typed without a leading = is a string. A cell must be there: one the sheet holds or inherits, or \
+             the catalogue lists for this kind of sheet (a cell of a row that is not there is refused: add the row first). Quotes a shape's name does not need are \
+             dropped from a formula as it is entered: 'Step.3'!Width is kept as Step.3!Width where that reads the same shape, and a file's formulas are never \
+             rewritten. A guarded cell (GUARD) is refused unless force is true. A shape on a locked layer is refused; page: whole number, the page, whose sheet is \
+             written when it is alone; master: whole number, the master, whose page sheet is written when it is alone. With id it is the master's shape; style: \
+             whole number, the style, whose sheet is written; document: true, the document's sheet is written; cell: text, the reference a formula names the cell \
+             by with no sheet before it. Examples are Width, Geometry1.X2, Scratch.A1, Prop.Cost.Value and User.Total.Prompt (a row's name matches in any letter \
+             case, and so does a cell directly under the sheet that the catalogue lists: WIDTH is Width); formula: text. The formula typed, or an empty text to \
+             clear the cell's own formula; force: true or false, optional (default false). True replaces a formula that GUARD protects",
             has_document,
             set_cell
         ),
@@ -153,18 +155,18 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "Set ShapeSheet cells",
             ["Developer", "Shape Design"],
             None,
-            "id: whole number, optional, the shape whose sheet the writes that name no sheet of their own use (with page: on that page, else on the first page that holds it, and with master: the shape of that master). \
-             Give one sheet: id (with page), page, master (with id), style or document. \
-             Writes up to 4096 cells in one undo step, all or nothing, and works out again each page it touched once, at the end. A write that is refused refuses the call and says which write it was (write 2: ...). \
-             At most 4194304 bytes of formula text and 262144 parts of formulas in all. \
-             Answers {written, unchanged, results, recalculated}: written the writes that changed a cell, unchanged those that left it as it was, results the first 256 writes' answers, each {sheet, cell, changed, formula, value, unit, shown, error, origin, worked_out}, \
-             and recalculated {cells, listed, more} as sheet.set_cell gives it. Each text is read as sheet.set_cell reads it; \
-             page: whole number, optional, the page whose sheet the writes that name none use when it is alone; \
-             master: whole number, optional, the master whose page sheet is used when it is alone, and with id the master's shape; \
-             style: whole number, optional, the style whose sheet is used; \
-             document: true, optional, the document's sheet is used; \
-             writes: array of objects {cell, formula, force}, from 1 to 4096, each a write as sheet.set_cell takes it: cell is the reference and formula the text, force is optional, \
-             and a write that gives any of id, page, master, style or document names its own sheet whole and does not take the call's",
+            "id: whole number, optional, the shape whose sheet the writes that name no sheet of their own use (with page: on that page, else on \
+             the first page that holds it, and with master: the shape of that master). Give one sheet: id (with page), page, master (with id), \
+             style or document. Writes up to 4096 cells in one undo step, all or nothing, and works out again each page it touched once, at the \
+             end. A write that is refused refuses the call and says which write it was (write 2: ...). At most 4194304 bytes of formula text and \
+             262144 parts of formulas in all. Answers {written, unchanged, results, recalculated}. Its written is the writes that changed a cell, \
+             unchanged those that left it as it was, and results the first 256 writes' answers, each {sheet, cell, changed, formula, value, unit, \
+             shown, error, origin, worked_out}. Its recalculated is {cells, listed, more} as sheet.set_cell gives it. Each text is read as \
+             sheet.set_cell reads it; page: whole number, optional. The page whose sheet the writes that name none use when it is alone; master: \
+             whole number, optional, the master whose page sheet is used when it is alone. With id it is the master's shape; style: whole number, \
+             optional, the style whose sheet is used; document: true, optional. The document's sheet is used; writes: array of objects {cell, \
+             formula, force}, from 1 to 4096, each a write as sheet.set_cell takes it. Its cell is the reference and formula the text, and force \
+             is optional. A write that gives any of id, page, master, style or document names its own sheet whole and does not take the call's",
             has_document,
             set_cells
         ),
@@ -243,7 +245,7 @@ fn set_cell(s: &mut Session, p: &Value) -> Result<Value> {
     if text.len() > writing::MAX_FORMULA_BYTES {
         return Err(bad(ID, format!("a formula is at most {} bytes long, and this one has {}", writing::MAX_FORMULA_BYTES, text.len())));
     }
-    let label = if cut_text(text).0.trim().is_empty() { "Clear formula" } else { undo_label::EDIT_FORMULA };
+    let label = formula_label([text]);
     let write = Write { target, addr, text: text.to_owned(), force };
     let done = s.edit_if(label, |doc| {
         let done = writing::apply_entered(doc, std::slice::from_ref(&write), false).map_err(|problem| problem.into_engine(ID))?;
@@ -257,6 +259,12 @@ fn set_cell(s: &mut Session, p: &Value) -> Result<Value> {
         map.insert("recalculated".into(), recalculated_json(&done.recalculated));
     }
     Ok(answer)
+}
+
+/// The name of the undo step of the texts entered: "Clear formula" when each is empty, else the label of a formula entered.
+fn formula_label<'a>(texts: impl IntoIterator<Item = &'a str>) -> &'static str {
+    let cleared = texts.into_iter().all(|text| cut_text(text).0.trim().is_empty());
+    if cleared { "Clear formula" } else { undo_label::ENTER_FORMULA }
 }
 
 /// `sheet.set_cells`.
@@ -279,20 +287,15 @@ fn set_cells(s: &mut Session, p: &Value) -> Result<Value> {
         let Value::Object(map) = item else {
             return Err(bad(ID, format!("write {n} must be an object")));
         };
-        if let Some(unknown) = map.keys().find(|k| !WRITE_KEYS.contains(&k.as_str())) {
-            let words = format!(
-                "write {n} has an unknown key `{}`; a write takes cell, formula, force, id, page, master, style and document",
-                crate::error::shown(unknown)
-            );
-            return Err(bad(ID, words));
-        }
+        let takes = "a write takes cell, formula, force, id, page, master, style and document";
+        known_keys(map, &WRITE_KEYS, format_args!("write {n}"), takes, ID)?;
         let target = Target::from_params(&sheet_keys_of(p, map)).map_err(|words| bad(ID, format!("write {n}: {words}")))?;
         let addr = cell_of(map.get("cell"), ID, Some(n))?;
         let text = formula_of(map.get("formula"), ID, Some(n))?;
         let force = force_of(map.get("force"), ID, Some(n))?;
         writes.push(Write { target, addr, text: text.to_owned(), force });
     }
-    let done = s.edit_if("Edit formulas", |doc| {
+    let done = s.edit_if(formula_label(writes.iter().map(|write| write.text.as_str())), |doc| {
         let done = writing::apply_entered(doc, &writes, true).map_err(|problem| problem.into_engine(ID))?;
         let changed = done.changed;
         Ok((done, changed))
@@ -307,7 +310,7 @@ fn set_cells(s: &mut Session, p: &Value) -> Result<Value> {
 
 /// The sheet a call names, with the document: the words of a refusal when it names none.
 fn target<'d>(s: &'d Session, p: &Value, cmd: &str) -> Result<(&'d Document, Place, SheetRef)> {
-    let doc = s.document().ok_or_else(|| failed(cmd, "no document open"))?;
+    let doc = s.document_or(cmd)?;
     let place = Place::from_params(doc, p).map_err(|words| bad(cmd, words))?;
     let sheet = place.sheet(doc).ok_or_else(|| failed(cmd, "the sheet is not in the drawing"))?;
     Ok((doc, place, sheet))
@@ -332,12 +335,6 @@ fn whole(p: &Value, key: &str, cmd: &str) -> Result<Option<u64>> {
             Some(n) if n <= u64::from(u32::MAX) => Ok(Some(n)),
             _ => Err(bad(cmd, format!("`{key}` must be a whole number from 0 to {}", u32::MAX))),
         },
-    }
-}
-
-fn flag(p: &Value, key: &str, cmd: &str) -> Result<bool> {
-    match p.get(key) {
-        Some(_) => Err(bad(cmd, format!("`{key}` must be true or false"))),
     }
 }
 
@@ -388,7 +385,7 @@ fn read(s: &mut Session, p: &Value) -> Result<Value> {
         Some(v) => v.as_u64().and_then(|n| read_count(Some(n))),
     }
     .ok_or_else(|| bad(ID, format!("`count` must be a whole number from 1 to {MAX_LINES_PER_READ}")))?;
-    let options = Options { all: flag(p, "all", ID)?, only: names_asked(p, ID)?, ..Options::default() };
+    let options = Options { all: optional_bool(p, "all", ID)?.unwrap_or(false), only: names_asked(p, ID)?, ..Options::default() };
     let res = Resolver::new(doc);
     let outline = Outline::build(&res, &sheet, &options).map_err(|e| match e {
         ViewError::NoSheet => failed(ID, e.to_string()),
@@ -409,8 +406,8 @@ fn read(s: &mut Session, p: &Value) -> Result<Value> {
     }))
 }
 
-/// A layer of a cell's chain as an answer lists it.
-fn layer_json(doc: &Document, source: &Source, holds: bool) -> Value {
+/// A layer of a cell's chain as an answer lists it. The resolver finds the master and the style by its maps: a chain may be as long as the drawing has styles.
+fn layer_json(res: &Resolver<'_>, source: &Source, holds: bool) -> Value {
     let named = |name: Option<&std::sync::Arc<str>>| name.map(|n| n.to_string());
     match source {
         Source::Local => json!({"source": "local", "holds": holds}),
@@ -418,11 +415,11 @@ fn layer_json(doc: &Document, source: &Source, holds: bool) -> Value {
             let id = match at.owner {
                 diacraft_doc::Owner::Master(id) | diacraft_doc::Owner::Page(id) => id,
             };
-            let name = named(doc.master(id).and_then(|m| m.name.as_ref().or(m.name_u.as_ref())));
-            json!({"source": "master", "id": id, "name": name, "shape": doc.shape(at).map(|shape| shape.id), "holds": holds})
+            let name = named(res.master(id).and_then(|m| m.name.as_ref().or(m.name_u.as_ref())));
+            json!({"source": "master", "id": id, "name": name, "shape": res.shape(at).map(|shape| shape.id), "holds": holds})
         }
         Source::Style { id, family } => {
-            let name = named(doc.style(*id).and_then(|st| st.name.as_ref().or(st.name_u.as_ref())));
+            let name = named(res.style(*id).and_then(|st| st.name.as_ref().or(st.name_u.as_ref())));
             let family = family.map(|f| match f {
                 diacraft_doc::Family::Line => "line",
                 diacraft_doc::Family::Fill => "fill",
@@ -452,7 +449,7 @@ fn cell(s: &mut Session, p: &Value) -> Result<Value> {
         .lookup_layers(&sheet, info.class)
         .unwrap_or_default()
         .iter()
-        .map(|(source, layer)| layer_json(doc, source, matches!(res.lookup(layer, &addr), Lookup::Found(_))))
+        .map(|(source, layer)| layer_json(&res, source, matches!(res.lookup(layer, &addr), Lookup::Found(_))))
         .collect();
     let mut out = match view.json() {
         Value::Object(map) => map,
@@ -556,10 +553,5 @@ fn evaluate(s: &mut Session, p: &Value) -> Result<Value> {
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-    use super::*;
-
-    /// Every key of a command's params doc is its own entry, and the sheet's five are on each (design 7.1).
-}
+#[path = "../../../../unit-tests/crates/engine/src/cmd/sheet/tests.rs"]
+mod tests;

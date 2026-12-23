@@ -1,13 +1,13 @@
 //! Draw.io diagrams inside `.drawio.svg` and `.drawio.png` images, opened and saved back in their form (W-R14).
 //! The reader's own vectors are `diacraft-mxfile`'s. Every file here is built in code.
 
-use diacraft_engine::file::with_drawio_caps;
+use diacraft_engine::file::seams::with_drawio_caps;
 use diacraft_engine::{DropKind, EngineError, OpenProblem, Session, drop_kind};
 use diacraft_mxfile::write_file::FileLimits;
 use diacraft_testkit::mxfile::{self as enc, mxfile, plain_page};
 use serde_json::{Value, json};
 
-use crate::native_common::{Dir, pinned};
+use crate::support::native_common::{Dir, pinned};
 use crate::{Snapshot, check_session, run, snapshot};
 
 const SIGNATURE: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];

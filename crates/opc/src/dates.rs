@@ -83,4 +83,5 @@ fn is_zone(text: &str) -> bool {
 }
 
 #[cfg(test)]
+#[path = "../../../unit-tests/crates/opc/src/dates/tests.rs"]
 mod tests;

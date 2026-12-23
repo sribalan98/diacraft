@@ -1,22 +1,18 @@
-//! The colours a new shape reads through the theme by formula.
+//! The colours a new shape reads through the theme by formula (`docs/commands/themes.md`).
 //!
-//! A built-in master whose fill is a formula of `THEMEVAL` (a C4 element's accent: `THEMEVAL("AccentColor", RGB(58,127,192))`) is built with no theme, so its cached colour is the default.
-//! A shape dropped from it into a drawing whose page has a theme inherits that colour, and **follows the theme** only once it is linked to the `Theme` style
-//! ([`super::apply::follow_page_theme`]): the theme then answers the formula, and the instance must be given what it answers or it shows the default until something recalculated it. So after the
-//! links are made, the cells of the shape's masters that ask the theme are worked out for the instance and the members it lists (and nothing else is), and each result that differs from the
-//! colour the instance reads is written to it as the result of an evaluation (`Inh`), as a recalculation writes it. A shape made while Apply Theme to New Shapes
-//! is off is worked out the same way and finds no theme, so the formula's default is what it reads.
+//! A built-in master whose fill is a formula of `THEMEVAL` (a C4 element's accent) is built with no theme, so its cached colour is the default, and
+//! an instance linked to the `Theme` style ([`super::apply::follow_page_theme`]) would show the default until something recalculated it. So once the
+//! links are made, [`settle`] works out the cells of the shape's masters that ask the theme, for the instance and the members it lists, and writes
+//! each result that differs as the result of an evaluation (`Inh`). A shape made while Apply Theme to New Shapes is off finds
+//! no theme and reads the formula's default; a cell that is no colour is the recalculation's.
 //!
-//! **What is not a colour** (a line pattern, a line weight: the UML classifier's parts) is worked out by the recalculation of the cells themselves, which writes a unit and leaves a `Themed` value
-//! as the file's, as it does after any edit. A cell that asks the theme by `THEMEPROP` alone (the Embellishment picks a branch) is worked out as one that calls `THEMEVAL`.
-//!
-//! **Bounded.** At most [`MAX_SHAPES`] shapes (the instance and its members) and [`MAX_CELLS`] cells of each master shape are looked at, one evaluator with the default budget does the work, and a
-//! budget that runs out refuses the drop in words and leaves the document as it was (the edit is rolled back by the command).
+//! **Bounded.** At most [`MAX_SHAPES`] shapes and [`MAX_CELLS`] cells of each master shape, one evaluator with the default budget; a budget that runs
+//! out refuses the drop in words.
 
 use diacraft_calc::{Budget, CellAddress, EvalCtx, Evaluator, Value as Calc};
 use diacraft_doc::{
-    Cell, CellAddr, CellEdit, CellWrite, Document, FormulaSlot, MAX_SHAPE_DEPTH, Resolver, RowKey, Shape, ShapeRef, Sheet, SheetRef, Value,
-    WriteOrigin,
+    CachedUnit, Cell, CellAddr, CellEdit, CellWrite, Document, FormulaSlot, MAX_SHAPE_DEPTH, Resolver, RowKey, Shape, ShapeRef, Sheet, SheetRef,
+    Value, WriteOrigin,
 };
 
 use crate::draw::Problem;
@@ -113,7 +109,7 @@ pub(super) fn settle(doc: &mut Document, page: u32, id: u32) -> Result<(), Probl
                 if held.is_some_and(|held| held.text().eq_ignore_ascii_case(&text)) {
                     continue;
                 }
-                let edit = CellEdit::Cached { value: Value::from_text(&text), error: None, unit: None };
+                let edit = CellEdit::Cached { value: Value::from_text(&text), error: None, unit: CachedUnit::Keep };
                 writes.push((SheetRef::Shape(at.clone()), CellWrite { addr, edit, origin: WriteOrigin::Evaluation }));
             }
         }
@@ -128,9 +124,5 @@ pub(super) fn settle(doc: &mut Document, page: u32, id: u32) -> Result<(), Probl
 }
 
 #[cfg(test)]
-mod tests {
-        assert!(
-            person.iter().any(|a| a.contains("Character") && a.contains("Color")),
-            "the text colour of a row of the Character section: {person:?}"
-        );
-}
+#[path = "../../../../unit-tests/crates/engine/src/theme/new_colours/tests.rs"]
+mod tests;

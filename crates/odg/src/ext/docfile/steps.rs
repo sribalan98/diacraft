@@ -1,3 +1,5 @@
+//! The steps a walk of the model for the document file may still take: charged **before** the work is done, and held to what the save's step cap has left, so that a walk stops at the cap and does not run on to the end of a hostile model (the cap is consulted by the caller, which refuses the save when [`Steps::over`]).
+
 /// The steps a walk of the model for the document file may still take: charged **before** the work is done, and held to what the save's step cap has left, so that a
 /// walk stops at the cap and does not run on to the end of a hostile model (the cap is consulted by the caller, which refuses the save when [`Steps::over`]).
 pub(crate) struct Steps {
@@ -39,3 +41,6 @@ impl Steps {
     }
 }
 
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/odg/src/ext/docfile/steps/tests.rs"]
+mod tests;

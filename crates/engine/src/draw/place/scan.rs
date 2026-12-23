@@ -1,14 +1,21 @@
+//! One walk of a page for the commands that take many shape `ID`s: the clipboard commands and group and ungroup, and every command that finds the shapes it names
+//! ([`find_named`] and [`Named`], the format, arrange, move, delete, snap, Change Shape and callout commands among them).
 //!
 //! **Why.** `Document::find_shape` walks the page from the top for each `ID` it is asked for, so a command that looks up N shapes on a page of M
 //! costs N times M node visits (4,096 ids on a page near the cap of a million shapes is about 4e9). The commands here walk the page once
 //! ([`scan`]), note the first shape in document order with each `ID` asked for (the one `find_shape` would give), the highest `ID` and the number of
 //! shapes, and work from that. The walk is charged one node budget for the call: [`MAX_SHAPES_PER_PAGE`] nodes and no more.
 
+mod named;
+
+pub(crate) use named::Named;
+
 use std::collections::{HashMap, HashSet};
 
 use diacraft_doc::{Document, MAX_SHAPE_DEPTH, MAX_SHAPES_PER_PAGE, Owner, ShapeList, ShapeRef};
 use diacraft_sort::SharedSort as _;
 
+use crate::draw::Problem;
 
 /// What one walk of a page found.
 #[derive(Debug, Default)]
@@ -23,6 +30,7 @@ pub(crate) struct Scan {
 
 /// Shapes of a page found by their `ID`s in walks of it ([`scan`]), and every `ID` looked for, found or not, so that an `ID` is looked for once: the
 /// settling of an edit looks up the shapes it changed, the connectors glued to them and the shapes those are glued to, in a walk or two of the page in
+/// all and not a search each (a guide that carries a thousand shapes would make a thousand searches of the page).
 #[derive(Debug, Default)]
 pub(crate) struct Located {
     paths: HashMap<u32, ShapeRef>,
@@ -57,6 +65,9 @@ pub(crate) fn scan(doc: &Document, page: u32, wanted: &HashSet<u32>) -> Result<S
 
 /// The first shape (document order, a group before its members) with each `ID` of `wanted`, found in **one walk of the page that stops at the last of them**: what a command that is
 /// given the `ID`s of many shapes asks for them once, where a search by `Document::find_shape` for each walks the page from the top for each (4,096 names on a page
+/// of 30,000 shapes would be 60 million visits). An `ID` not on the page is left out of the answer, and the walk then goes to the end of the page, no further than [`MAX_SHAPES_PER_PAGE`]
+/// nodes. Nothing is walked for no `ID` (the page is not even looked for). The highest `ID` and the count of a [`Scan`] are not asked for here, so the walk does not go on for them.
+pub fn find_named(doc: &Document, page: u32, wanted: &HashSet<u32>) -> Result<HashMap<u32, ShapeRef>, Problem> {
     if wanted.is_empty() {
         return Ok(HashMap::new());
     }
@@ -86,6 +97,7 @@ fn scan_where(doc: &Document, page: u32, wanted: impl Fn(u32) -> bool, stop_at: 
         };
         frame.1 = at.saturating_add(1);
         walked = walked.saturating_add(1);
+        crate::tally::draw::node_walked();
         if walked > MAX_SHAPES_PER_PAGE {
             return Err(Problem::failed(format!("a page holds at most {MAX_SHAPES_PER_PAGE} shapes")));
         }
@@ -150,6 +162,7 @@ pub(crate) fn named(doc: &Document, page: u32, ids: &[u32]) -> Result<(Scan, Vec
     Ok((scan, shapes))
 }
 
+/// The shapes of `shapes` (in document order, as [`named()`] gives them) that are not inside another of them. A group that is moved, copied or
 /// ungrouped takes its members with it, so a member named with its group is left to the group.
 pub(crate) fn outermost(shapes: Vec<(u32, ShapeRef)>) -> Vec<(u32, ShapeRef)> {
     let mut kept: Vec<(u32, ShapeRef)> = Vec::with_capacity(shapes.len());
@@ -164,3 +177,5 @@ pub(crate) fn outermost(shapes: Vec<(u32, ShapeRef)>) -> Vec<(u32, ShapeRef)> {
 }
 
 #[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/draw/place/scan/tests.rs"]
+mod tests;

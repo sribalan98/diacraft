@@ -50,6 +50,8 @@ impl Tag {
         }
         Some(Tag::Language { language, script, region })
     }
+}
+
 /// The index in `offered` (codes in lower case) of the language that fits the first of the `preferred` tags that any offered language fits, or `None` when none does. At
 /// most [`MAX_PREFERRED`] tags are looked at, and a tag past [`MAX_TAG_BYTES`] or with a character no tag has names no language.
 pub fn best_match(preferred: &[&str], offered: &[&str]) -> Option<usize> {
@@ -70,8 +72,6 @@ pub fn best_match(preferred: &[&str], offered: &[&str]) -> Option<usize> {
 
 fn position(offered: &[&str], code: &str) -> Option<usize> {
     offered.iter().position(|o| o.eq_ignore_ascii_case(code))
-}
-
 }
 
 /// The codes to look for, most wanted first.

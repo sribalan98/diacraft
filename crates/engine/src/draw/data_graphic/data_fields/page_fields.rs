@@ -1,3 +1,7 @@
+//! The data fields of a page.
+
+use super::{FieldNode, PageField, key_of};
+
 /// The data fields of a page.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PageFields {
@@ -14,4 +18,3 @@ impl PageFields {
         self.nodes.iter().flat_map(|n| &n.fields).find(|f| key_of(&f.label) == wanted)
     }
 }
-

@@ -1,4 +1,4 @@
-//! Item 1 of the full gate's sample-file report: **the font table of a document part that had none**. The model writer wrote an empty `FaceNames` for every model with no
+//! **The font table of a document part that had none**. The model writer wrote an empty `FaceNames` for every model with no
 //! face, and 26 sources of the sample files had no `FaceNames` at all: MS-VSDX asks a `FaceNames` for one `FaceName` at least, so the files written failed the schema
 //! where their sources passed (class `child_missing|FaceNames`), and the element was one more typed child for the unknown elements of the part to be put back after, so one of them that
 //! followed `DocumentSheet` came out before it. A file that had none is written with none while the model has no face, and so is one that had an empty one (no save writes an
@@ -13,8 +13,8 @@ use diacraft_opc::xml::{self, El};
 use diacraft_testkit::package::{MasterSpec, PageSpec, VsdxBuilder, cell, shape};
 use diacraft_vsdx::{Kind, Variant};
 
-use crate::model_writer::{DOC, model_write, model_write_as, parts, visit};
 use crate::read_ok;
+use crate::write::model::model_writer::{DOC, model_write, model_write_as, parts, visit};
 
 /// The children of `VisioDocument` a schema knows, in the order.
 const ORDER: [&str; 9] =
@@ -121,8 +121,8 @@ fn a_document_part_that_had_no_font_table_is_written_with_none_as_each_type_and_
 
 #[test]
 fn a_font_table_the_file_had_empty_is_not_written() {
-    // E3 of the document spec: a reader accepts an empty `FaceNames`. **No save writes one** (found 10 files of the VSDX direction with an empty table after a trip
-    // F1b): MS-VSDX wants one `FaceName` at least, and the content check counts an empty table as none, so a visit is the same content with no table.
+    // E3 of the document spec: a reader accepts an empty `FaceNames`. **No save writes one**:
+    // MS-VSDX wants one `FaceName` at least, and the content check counts an empty table as none, so a visit is the same content with no table.
     let bytes = VsdxBuilder::new().document_extra(NOTE).page(PageSpec::new(1, "P").shapes(&shape(1, &cell("PinX", "1")))).build();
     assert_eq!(children(&bytes), ["FaceNames", "StyleSheets", "DocumentSheet", "note"]);
     let written = visit("an empty table", &bytes);
@@ -167,7 +167,7 @@ fn a_face_the_model_gains_is_written_in_a_table_where_the_file_had_none() {
         .build();
     assert_eq!(children(&bytes), ["DocumentSettings", "Colors", "mid", "StyleSheets", "DocumentSheet", "note"]);
     let (mut doc, _) = read_ok(&bytes);
-    crate::model_writer::visit("no table, and the children around where it goes", &bytes);
+    crate::write::model::model_writer::visit("no table, and the children around where it goes", &bytes);
     doc.fonts = Arc::new(vec![face]);
     let written = model_write(&doc, false);
     assert_eq!(children(&written.bytes), ["DocumentSettings", "Colors", "mid", "FaceNames", "StyleSheets", "DocumentSheet", "note"]);

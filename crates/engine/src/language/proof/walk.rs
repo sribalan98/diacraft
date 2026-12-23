@@ -18,10 +18,13 @@ use super::shape_text;
 /// The most shapes one call visits.
 pub const MAX_SHAPES_PER_CALL: usize = 50_000;
 /// The bytes of text one call reads, when the caller names none.
-pub const DEFAULT_WALK_BYTES: u64 = 1 << 20;
+pub(crate) const DEFAULT_WALK_BYTES: u64 = 1 << 20;
 /// The fewest and the most bytes of text one call may read.
 pub const MIN_WALK_BYTES: u64 = 64 << 10;
 pub const MAX_WALK_BYTES: u64 = 16 << 20;
+
+/// The most findings one [`collect`] gives.
+pub(crate) const MAX_FINDINGS: usize = 10_000;
 
 /// A place in the walk.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -100,6 +103,8 @@ pub(crate) struct Collected {
     /// The call stopped at its budget or at the most findings asked: call again from `resume`.
     pub more: bool,
     pub resume: Option<Position>,
+}
+
 impl Pages<'_> {
     /// The shapes of the page at `index` of the order.
     fn shapes(&mut self, index: usize) -> &[Step] {
@@ -190,11 +195,6 @@ pub(crate) fn next(doc: &Document, document: &Tag, proofing: &mut Proofing, ask:
         }
         (shape, at) = (shape.saturating_add(1), 0);
     }
-}
-
-/// The most findings one [`collect`] gives.
-pub const MAX_FINDINGS: usize = 10_000;
-
 }
 
 /// Every finding of what `within` names, in the walk's order, from `from`: at most `max`, and at most `budget` bytes of text.

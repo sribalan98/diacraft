@@ -1,3 +1,6 @@
+use super::*;
+
+#[test]
 fn a_tangent_falls_back_to_the_next_control_point_and_a_point_has_none() {
     use diacraft_geom::kurbo::{CubicBez, QuadBez};
     let c = PathSeg::Cubic(CubicBez::new(Point::new(0.0, 0.0), Point::new(0.0, 0.0), Point::new(0.0, 1.0), Point::new(1.0, 1.0)));
@@ -38,6 +41,7 @@ fn a_walk_is_charged_a_fifth_over_what_it_reads_and_draws_and_the_arithmetic_sat
 }
 
 /// An edge of three pieces: the first two the segment 1 (lengths 1 and 1), then a piece of no length, then the segment 2 (length 2).
+pub(super) fn three_pieces() -> Edge {
     use diacraft_geom::kurbo::Line;
     let piece = |from: f64, len: f64, segment: u32| Piece {
         seg: PathSeg::Line(Line::new(Point::new(from, 0.0), Point::new(from + len, 0.0))),
@@ -75,4 +79,3 @@ fn a_place_along_an_edge_is_a_segment_and_a_share_of_that_segments_length() {
     assert_eq!(at(99.0), (2, 1.0), "past the end is the end");
     assert_eq!(at(f64::NAN), (1, 0.0), "no number is the start");
 }
-

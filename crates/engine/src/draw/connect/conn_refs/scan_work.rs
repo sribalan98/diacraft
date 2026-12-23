@@ -1,3 +1,7 @@
+//! The work of one call, counted as it is done, and its caps.
+
+use super::TOO_MANY;
+use crate::draw::Problem;
 
 /// The most formula cells one call looks at, over the page and its shapes.
 pub const MAX_SCAN_CELLS: usize = 4_000_000;
@@ -7,6 +11,7 @@ pub const MAX_SCAN_BYTES: usize = 64 * 1024 * 1024;
 
 /// The most `Connect` rows one call rewrites: the glued ends of one shape (as Change Shape's `MAX_RECONNECTED_ENDS`).
 pub const MAX_RENUMBERED_ENDS: usize = 4_096;
+
 /// The work of one call, counted as it is done, and its caps.
 #[derive(Clone, Debug)]
 pub struct ScanWork {
@@ -33,6 +38,7 @@ impl ScanWork {
     }
 
     /// Charges the look at one formula cell of `bytes` bytes: refused, with nothing charged, when the cell or its bytes are past the caps.
+    pub(super) fn charge_cell(&mut self, bytes: usize) -> Result<(), Problem> {
         if self.cells >= self.max_cells || bytes > self.bytes_left() {
             return Err(Problem::failed(TOO_MANY));
         }
@@ -41,10 +47,12 @@ impl ScanWork {
         Ok(())
     }
 
+    pub(super) fn bytes_left(&self) -> usize {
         self.max_bytes.saturating_sub(self.bytes)
     }
 
     /// Charges one `Connect` row to be rewritten for shape `shape`.
+    pub(super) fn charge_end(&mut self, shape: u32) -> Result<(), Problem> {
         if self.ends >= self.max_ends {
             return Err(Problem::failed(format!("more than {} connector ends are glued to the points of shape {shape}", self.max_ends)));
         }
@@ -58,4 +66,3 @@ impl Default for ScanWork {
         ScanWork::new()
     }
 }
-

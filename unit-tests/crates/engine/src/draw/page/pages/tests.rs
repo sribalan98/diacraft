@@ -133,6 +133,7 @@ fn a_spelling_a_file_kept_does_not_outlive_the_change_it_is_the_attribute_of() {
     Arc::make_mut(doc.pages.get_mut(0).unwrap()).raw.push("Background", "true");
     Arc::make_mut(doc.pages.get_mut(1).unwrap()).raw.push("ViewScale", "1.5");
     assert!(set_background(&mut doc, 1, None).unwrap());
+    assert_eq!(raw_of(&doc, 1), [("ViewScale".to_owned(), "1.5".to_owned())], "the spelling went with the assignment, the rest of the row stayed");
     // A page that stops being a background takes its `Background` spelling with it, and lets go of the pages that named it.
     Arc::make_mut(doc.pages.get_mut(2).unwrap()).back_page = Some(9);
     let done = set_page_type(&mut doc, 9, false).unwrap();
@@ -241,4 +242,35 @@ fn the_ids_of_pages_run_out_in_words() {
     assert_eq!(names(&doc), ["A"]);
     assert!(add_background_page(&mut doc, None).is_err());
     assert_eq!(names(&doc), ["A"], "nothing changed");
+}
+
+#[test]
+fn a_link_to_a_page_goes_to_that_page_after_a_move_that_numbers_the_pages_again() {
+    // Writes the link as a reference to the page's `NameU`, and finds a page by it. The move gives page 3 the
+    // `Name` "Page-2" and leaves the `NameU` of both pages alone.
+    let mut s = crate::Session::new();
+    s.execute("file.new", &serde_json::json!({"units": "us"})).unwrap();
+    for _ in 0..2 {
+        s.execute("page.add", &serde_json::json!({})).unwrap();
+    }
+    s.execute("shape.draw", &serde_json::json!({"page": 1, "tool": "rectangle", "points": [[1.0, 1.0], [2.0, 2.0]]})).unwrap();
+    s.execute("hyperlink.set", &serde_json::json!({"page": 1, "id": 1, "links": [{"sub_address": "Page-2"}]})).unwrap();
+    let target = |s: &mut crate::Session| s.execute("hyperlink.follow", &serde_json::json!({"page": 1, "id": 1})).unwrap()["target_page"].as_u64();
+    assert_eq!(target(&mut s), Some(2));
+    s.execute("page.move", &serde_json::json!({"id": 2, "to": 2, "renumber": true})).unwrap();
+    assert_eq!(target(&mut s), Some(2), "the page the link was made to");
+}
+
+#[test]
+fn a_background_sized_from_the_page_with_the_name_u_is_shared_by_a_copy_of_the_page_that_has_it_as_its_name() {
+    // Reads `Pages[X]` as page 2, whose `NameU` is X. Page 1 only has X as its `Name`.
+    let mut doc = doc_of(&[(1, "X", false, Some(9)), (2, "B", false, None), (9, "Back", true, None)]);
+    Arc::make_mut(doc.pages.get_mut(0).unwrap()).name_u = Some(Arc::from("A"));
+    Arc::make_mut(doc.pages.get_mut(1).unwrap()).name_u = Some(Arc::from("X"));
+    let sheet = Arc::make_mut(&mut Arc::make_mut(doc.pages.get_mut(2).unwrap()).sheet);
+    for key in ["PageWidth", "PageHeight"] {
+        sheet.cells.put(key, diacraft_doc::Cell::with_formula(&format!("Pages[X]!{key}"), None));
+    }
+    duplicate_page(&mut doc, 1).unwrap();
+    assert_eq!(doc.pages.len(), 4, "the background is shared");
 }

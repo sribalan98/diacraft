@@ -9,9 +9,9 @@ use diacraft_doc::{Master, RawAttrs};
 use diacraft_engine::{EngineError, Session};
 use serde_json::{Value, json};
 
-use crate::edit::{doc, drop_shape};
-use crate::native_common::Dir;
-use crate::stencil_open::with_stencil;
+use crate::draw::shapes::edit::{doc, drop_shape};
+use crate::stencil::store::stencil_open::with_stencil;
+use crate::support::native_common::Dir;
 use crate::{blank_session, check_session, run, snapshot};
 
 // ------------------------------------------------------------------------------------------------------------------------------- the drawing
@@ -94,9 +94,7 @@ fn master_parts(bytes: &[u8]) -> usize {
     archive.entries().iter().filter(|entry| is_part(&entry.name)).count()
 }
 
-// ------------------------------------------------------------------------------------------------------------------------------------ V-B1
-
-/// V-B1. A drawing with Box, Ring (hidden) and Star answers `stencil.list {document: true}` with a stencil `document` that lists Box and Star in that order; the list without the
+/// A drawing with Box, Ring (hidden) and Star answers `stencil.list {document: true}` with a stencil `document` that lists Box and Star in that order; the list without the
 /// parameter holds no such stencil. Catches a listing that shows the hidden master, one in another order, one that is always there and one that is gone with no drawing.
 #[test]
 fn the_document_stencil_lists_the_drawings_masters_that_are_not_hidden_in_the_drawings_order() {
@@ -159,7 +157,7 @@ fn a_hidden_master_a_cell_uses_as_a_pattern_is_listed() {
     assert_eq!(unused, ["Box", "Star"], "a hidden line end that nothing uses is not listed");
     let dropped = run(&mut s, "shape.drop", json!({"stencil": "document", "master": "Box", "page": 1, "x": 2, "y": 2}));
     let line = u32::try_from(dropped["id"].as_u64().unwrap()).unwrap();
-    crate::hyperlinks::edit_shape(&mut s, line, |shape| {
+    crate::draw::data::hyperlinks::edit_shape(&mut s, line, |shape| {
         let sheet = Arc::make_mut(&mut shape.sheet);
         let cell = diacraft_doc::Cell::with_formula("USE(\"Ring\")", diacraft_doc::Value::from_number(254.0));
         sheet.cells.insert("EndArrow".into(), cell);
@@ -168,9 +166,7 @@ fn a_hidden_master_a_cell_uses_as_a_pattern_is_listed() {
     assert_eq!(used, ["Box", "Ring", "Star"], "the line end a cell names is listed in the drawing's order");
 }
 
-// ------------------------------------------------------------------------------------------------------------------------------------ V-B2
-
-/// V-B2. `shape.drop {stencil: "document", master: "Star"}` adds one instance of the drawing's Star and no master. Catches a drop that brings in a second Star, one that names no
+/// `shape.drop {stencil: "document", master: "Star"}` adds one instance of the drawing's Star and no master. Catches a drop that brings in a second Star, one that names no
 /// instance, and one that does not find a master by its `ID`.
 #[test]
 fn a_drop_from_the_document_stencil_adds_an_instance_of_the_drawings_master_and_no_master() {
@@ -242,9 +238,7 @@ fn the_icon_of_a_document_master_is_read_from_the_drawing() {
     }
 }
 
-// ------------------------------------------------------------------------------------------------------------------------------------ V-B3
-
-/// V-B3. `master.rename {master: "Box", name: "Crate"}` writes `Name` and `NameU` (they were equal) and `IsCustomName` 1, in one undo step "Rename Master"; undo gives Box back. Catches
+/// `master.rename {master: "Box", name: "Crate"}` writes `Name` and `NameU` (they were equal) and `IsCustomName` 1, in one undo step "Rename Master"; undo gives Box back. Catches
 /// a rename that leaves `NameU`, one that records two steps or none, and one that changes another master.
 #[test]
 fn rename_master_writes_both_names_and_the_custom_name_marks_in_one_undo_step() {
@@ -320,9 +314,7 @@ fn rename_master_refuses_a_master_that_is_not_there_and_a_missing_param() {
     assert!(refused(&mut s, "master.rename", json!({"master": "Box", "name": 4})).contains("name"));
 }
 
-// ------------------------------------------------------------------------------------------------------------------------------------ V-B4
-
-/// V-B4. `master.delete {masters: ["Ring"]}` with no instance removes it in one step; undo brings it back with its `ID`, `UniqueID` and `BaseID`. Catches a delete that leaves the master,
+/// `master.delete {masters: ["Ring"]}` with no instance removes it in one step; undo brings it back with its `ID`, `UniqueID` and `BaseID`. Catches a delete that leaves the master,
 /// one that records no step or two, and an undo that gives another identity.
 #[test]
 fn delete_master_removes_an_unused_master_in_one_step_and_undo_brings_it_back() {
@@ -372,7 +364,7 @@ fn delete_master_takes_one_to_256_masters_and_nothing_else() {
     assert!(refused(&mut s, "master.delete", json!({})).contains("masters"));
 }
 
-/// V-B4, the files. A drawing saved as `.vsdx` and as `.diacraft` after the delete holds no part for the master.
+/// A drawing saved as `.vsdx` and as `.diacraft` after the delete holds no part for the master.
 #[test]
 fn a_deleted_master_has_no_part_in_the_saved_files() {
     let mut s = drawing();
@@ -413,9 +405,7 @@ fn a_rename_and_a_delete_are_saved_into_the_file_the_drawing_was_opened_from() {
     assert_eq!(names(&again), ["Crate", "Star"]);
 }
 
-// ------------------------------------------------------------------------------------------------------------------------------------ V-B5
-
-/// V-B5. Box with 12 instances, 3 of them members of groups, refuses `master.delete` in the words of the design, and a master that is used by one shape says one. Catches a delete that
+/// Box with 12 instances, 3 of them members of groups, refuses `master.delete` in the words of the design, and a master that is used by one shape says one. Catches a delete that
 /// counts only the top level of a page, one that deletes a used master and one that leaves a trace of its refusal.
 #[test]
 fn delete_master_refuses_a_master_in_use_and_counts_the_shapes_inside_groups() {
@@ -457,7 +447,7 @@ fn a_master_a_cell_names_or_a_shape_of_another_page_uses_is_in_use() {
     assert_eq!(refused(&mut s, "master.delete", json!({"masters": ["Star"]})), "Star is used by 1 shape in this drawing: delete them first");
 
     let line = drop_shape(&mut s, "rectangle", 2.0, 2.0);
-    crate::hyperlinks::edit_shape(&mut s, line, |shape| {
+    crate::draw::data::hyperlinks::edit_shape(&mut s, line, |shape| {
         let sheet = Arc::make_mut(&mut shape.sheet);
         let cell = diacraft_doc::Cell::with_formula("USE(\"Ring\")", diacraft_doc::Value::from_number(254.0));
         sheet.cells.insert("LinePattern".into(), cell);
@@ -465,9 +455,7 @@ fn a_master_a_cell_names_or_a_shape_of_another_page_uses_is_in_use() {
     assert_eq!(refused(&mut s, "master.delete", json!({"masters": ["Ring"]})), "Ring is used by 1 shape in this drawing: delete them first");
 }
 
-// ------------------------------------------------------------------------------------------------------------------------------------ V-B6
-
-/// V-B6. `master.rename` and `master.delete` of a built-in stencil, and of a stencil file that is not open for editing, are refused in the words, and nothing changes.
+/// `master.rename` and `master.delete` of a built-in stencil, and of a stencil file that is not open for editing, are refused in words, and nothing changes.
 #[test]
 fn a_built_in_stencil_and_a_read_only_stencil_file_are_refused_in_masterlist_words() {
     let (mut s, _dir) = with_stencil();

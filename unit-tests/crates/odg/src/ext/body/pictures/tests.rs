@@ -1,3 +1,6 @@
+use super::super::*;
+use crate::limits::Limits;
+use diacraft_doc::{Cell, CellName, Shape, ShapeList, ShapeType, Value};
 
 fn cell(text: &str) -> Cell {
     Cell::constant(Value::from_text(text))
@@ -27,4 +30,3 @@ fn a_master_read_is_counted_in_shapes_and_cells() {
     let tight = Limits { max_shapes: 1, ..Limits::default() };
     assert!(matches!(read_master(&mut Reader::new(&tight), &mut el, &Pictures::default()), Err(OdgError::Limit { kind: LimitKind::Shapes, .. })));
 }
-

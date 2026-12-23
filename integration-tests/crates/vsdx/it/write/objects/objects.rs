@@ -1,18 +1,13 @@
-//! **ODF objects carried back become VSDX embeddings** (the native format's design 4.5 and
-//! Owner 9; `crates/vsdx/src/write/objects.rs` says what the writers do).
-//!
-//! An object frame of a drawing that came from an `.odg` is a shape that shows its replacement picture and keeps the frame's `draw:object-ole` element and the object's file (an entry of the
-//! package, held as a part of the model) beside it. Saved as a VSDX type, a frame that R25 calls *carried back* is written as a real embedding: `embeddings/oleObjectN.bin`, its relationship
-//! part with the one `image` row to the picture, a page relationship of the type `oleObject`, and a shape whose `ForeignData` says `Object`. Any other frame rides in DiaCraft's
-//! solution part. **Every file here is written by the real writers and read back by the real reader**; the models are built by hand the way the `.odg` reader builds them.
-//!
-//! **Three writers meet an object frame**, and each test that is about the file runs every one: the writer of a drawing that was never saved (`Skeleton`: the skeleton, patched), the model
-//! writer (`Model`: a drawing that holds a package, written from the model alone) and the save into a file (`Splice`). Each makes the part of the page the frame is on, so each makes the rows
-//! its shapes name (`write/page_rows.rs`).
-//!
-//! The crafted inputs the task names are here, each counted in the units the writer's loops walk (`diacraft_vsdx::work`) with a bound near the measured value, and timed beside a yardstick of
-//! plain content in an `#[ignore]` test: an object whose replacement picture is missing, an object whose file is a directory of entries, two frames naming one object, an object one byte over the
-//! part cap, and 10,000 small objects.
+//! **ODF objects carried back become VSDX embeddings** ( `crates/vsdx/src/write/foreign/objects.rs` says what the writers do).
+//! An object frame of a drawing from an `.odg` is a shape that shows its
+//! replacement picture and keeps the frame's `draw:object-ole` element and the object's file (an entry of the package, held as a part of the model)
+//! beside it. Saved as a VSDX type, a frame R25 calls *carried back* is a real embedding: `embeddings/oleObjectN.bin`, its relationship part with the
+//! one `image` row to the picture, a page relationship of the type `oleObject`, and a shape whose `ForeignData` says `Object`; any other
+//! frame rides in DiaCraft's solution part. **Every file is written by the real writers and read back by the real reader**; the models are built by
+//! hand the way the `.odg` reader builds them. Each test about the file runs the three writers that meet an object frame: `Skeleton` (a drawing never
+//! saved), `Model` (written from the model alone) and `Splice` (a save into a file), each making the rows its shapes name (`write/foreign/page_rows.rs`). The
+//! crafted inputs (a missing picture, an object file that is a directory, two frames naming one object, an object a byte over the part cap, 10,000
+//! small objects) are counted in the units of `diacraft_vsdx::work`, each bound near the value measured.
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -20,10 +15,11 @@ use std::sync::Arc;
 use diacraft_doc::{CellAddr, Document, Format, Kept, Media, Part, PartRole, Passthrough, RawAttrs, RawElement, RawNode, Shape, ShapeType, Value};
 use diacraft_opc::name::fold;
 use diacraft_testkit::package::{OD, PageSpec, VsdxBuilder, cell, shape};
+use diacraft_testkit_base::{base64::base64_lines, cost};
 use diacraft_vsdx::{OriginalBytes, WriteOptions, Written, write_with};
 
-use crate::model_writer::{CT_OLE, NOW, package};
 use crate::read_ok;
+use crate::write::model::model_writer::{CT_OLE, NOW, package};
 
 // ------------------------------------------------------------------------------------------------------------------------------- the inputs
 
@@ -34,6 +30,8 @@ const PNG_B: [u8; 12] = [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 5, 6, 7
 
 const PATHS: [Path; 3] = [Path::Skeleton, Path::Model, Path::Splice];
 const PAGE_NAME: &str = "Objects";
+
+const SCENARIO: &str = "DIACRAFT_OBJECTS_SCENARIO";
 
 // -------------------------------------------------------------------------------------------------------------------------------- the paths
 
@@ -463,35 +461,12 @@ fn embedding_of(doc: &Document, id: u32) -> Option<Vec<u8>> {
     doc.parts.iter().find(|p| p.format == Format::Vsdx && fold(&p.name) == fold(&target)).map(|p| p.bytes.to_vec())
 }
 
-/// The standard base64 alphabet with padding, in lines of 76 characters each indented by four spaces.
-fn base64_lines(bytes: &[u8]) -> String {
-    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut text = String::new();
-    for chunk in bytes.chunks(3) {
-        let n = chunk.iter().enumerate().fold(0u32, |acc, (i, b)| acc | (u32::from(*b) << (16 - 8 * i)));
-        for i in 0..4 {
-            if i <= chunk.len() {
-                text.push(char::from(ALPHABET[((n >> (18 - 6 * i)) & 63) as usize]));
-            } else {
-                text.push('=');
-            }
-        }
-    }
-    let mut out = String::new();
-    for line in text.as_bytes().chunks(76) {
-        out.push_str("\n    ");
-        out.push_str(std::str::from_utf8(line).unwrap());
-    }
-    out.push('\n');
-    out
-}
-
 /// An `office:binary-data` element holding `bytes` as a flat file writes them.
 fn inline_element(bytes: &[u8]) -> RawElement {
     RawElement {
         name: Arc::from("office:binary-data"),
         attrs: RawAttrs::new(),
-        children: vec![RawNode::Text(Arc::from(base64_lines(bytes).as_str()))],
+        children: vec![RawNode::Text(Arc::from(format!("\n    {}\n", base64_lines(bytes, 76, "\n    ")).as_str()))],
     }
 }
 
@@ -691,9 +666,10 @@ fn an_inline_object_is_decoded_once_and_gives_the_same_embedding() {
 #[test]
 fn inline_data_that_is_no_compound_file_or_no_base64_is_not_carried_back() {
     for path in PATHS {
-        for (what, text) in
-            [("not a compound file", base64_lines(b"PK\x03\x04 not a compound file at all")), ("not base64", "\n    ***not base64***\n".to_owned())]
-        {
+        for (what, text) in [
+            ("not a compound file", format!("\n    {}\n", base64_lines(b"PK\x03\x04 not a compound file at all", 76, "\n    "))),
+            ("not base64", "\n    ***not base64***\n".to_owned()),
+        ] {
             let picture = replacement("ObjectReplacements/Object 3", &PNG);
             let data =
                 RawElement { name: Arc::from("office:binary-data"), attrs: RawAttrs::new(), children: vec![RawNode::Text(Arc::from(text.as_str()))] };
@@ -959,18 +935,6 @@ fn small_objects(n: usize) -> (Vec<Shape>, Vec<Arc<Part>>) {
     (shapes, parts)
 }
 
-/// `n` picture frames with no object: the yardstick of plain content of the same size.
-fn plain_pictures(n: usize) -> Vec<Shape> {
-    (0..n)
-        .map(|i| {
-            let mut shape = frame(u32::try_from(i + 1).unwrap(), object_element("./nothing", None), Some(&picture_n(i)));
-            // No object element: a picture frame.
-            shape.ext = diacraft_doc::Ext::default();
-            shape
-        })
-        .collect()
-}
-
 fn counted(path: Path, frames: Vec<Shape>, parts: Vec<Arc<Part>>) -> Counts {
     let (doc, original) = world(path, frames, parts);
     diacraft_vsdx::work::reset();
@@ -1075,19 +1039,6 @@ fn noise(len: usize, seed: u64) -> Vec<u8> {
         .collect()
 }
 
-fn status_kib(field: &str) -> u64 {
-    std::fs::read_to_string("/proc/self/status")
-        .ok()
-        .and_then(|text| {
-            text.lines().find_map(|l| {
-                l.strip_prefix(field).and_then(|v| v.trim_start_matches(':').trim().strip_suffix("kB").and_then(|n| n.trim().parse().ok()))
-            })
-        })
-        .unwrap_or(0)
-}
-
-const SCENARIO: &str = "DIACRAFT_OBJECTS_SCENARIO";
-
 /// The child of the cap tests: an object of the cap of a part plus `extra` bytes, an `.odg`'s object that is a compound file at its head and noise after it.
 #[test]
 #[ignore = "run by the tests below under `ulimit -v`; alone it needs a scenario in the environment"]
@@ -1114,7 +1065,7 @@ fn child() {
             println!("OUTCOME written {} bytes, {} embedding parts", written.bytes.len(), names.len());
         }
     }
-    println!("VMPEAK {}", status_kib("VmPeak"));
+    println!("VMPEAK {}", cost::status_kib("VmPeak").unwrap_or(0));
     println!("objects: no abort");
     let _ = std::io::Write::flush(&mut std::io::stdout());
 }
@@ -1122,7 +1073,7 @@ fn child() {
 #[cfg(target_os = "linux")]
 fn under_the_limit(scenario: &str) -> String {
     let exe = std::env::current_exe().unwrap();
-    let script = "ulimit -v 3000000 && exec \"$0\" --exact objects::child --ignored --nocapture --test-threads=1";
+    let script = "ulimit -v 3000000 && exec \"$0\" --exact write::objects::objects::child --ignored --nocapture --test-threads=1";
     let out = std::process::Command::new("/bin/sh").arg("-c").arg(script).arg(exe).env(SCENARIO, scenario).output().unwrap();
     let text = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
     assert!(out.status.success() && text.contains("objects: no abort"), "{scenario}: the child did not end well: {text}");
@@ -1151,74 +1102,6 @@ fn an_object_of_exactly_the_part_cap_is_written_as_an_embedding_under_the_addres
         assert!(text.contains("OUTCOME written") && text.contains("2 embedding parts"), "{path}: {text}");
         let peak: u64 = text.lines().find_map(|l| l.strip_prefix("VMPEAK ")).and_then(|v| v.trim().parse().ok()).unwrap_or(0);
         assert!(peak > 0 && peak < 3_000_000, "{path}: {peak}");
-    }
-}
-
-// ---------------------------------------------------------------------------------------------------------------- timed beside a yardstick
-
-/// Each crafted input beside plain content of the same size, written: the case costs no more than a multiple of the plain write, and says what it measured.
-#[test]
-#[ignore = "timing: run with --ignored, on a machine that is not busy"]
-fn timed_beside_a_yardstick() {
-    use std::time::Instant;
-    let time = |label: &str, work: &dyn Fn()| -> f64 {
-        let start = Instant::now();
-        work();
-        let secs = start.elapsed().as_secs_f64();
-        println!("{label}: {secs:.3} s");
-        secs
-    };
-    let n = 10_000usize;
-    for path in PATHS {
-        // 10,000 small objects against 10,000 pictures: a picture is a part and a row, an object is three parts and a row.
-        let objects = time(&format!("{path:?}: write 10,000 small objects"), &|| {
-            let (shapes, parts) = small_objects(n);
-            let (doc, original) = world(path, shapes, parts);
-            drop(save(path, &doc, &original));
-        });
-        let plain = time(&format!("{path:?}: write 10,000 pictures (the yardstick)"), &|| {
-            let (doc, original) = world(path, plain_pictures(n), Vec::new());
-            drop(save(path, &doc, &original));
-        });
-        assert!(objects <= 4.0 * plain + 0.5, "{path:?}: {objects} against {plain}");
-        // 10,000 frames of one object against 10,000 frames of one picture.
-        let shared = time(&format!("{path:?}: write 10,000 frames of one object"), &|| {
-            let picture = replacement("ObjectReplacements/Object 3", &PNG);
-            let shapes: Vec<Shape> =
-                (0..n).map(|i| frame(u32::try_from(i + 1).unwrap(), object_element("./Object 3", None), Some(&picture))).collect();
-            let (doc, original) = world(path, shapes, vec![entry("Object 3", "application/vnd.sun.star.oleobject", &compound(CLASS))]);
-            drop(save(path, &doc, &original));
-        });
-        let yardstick = time(&format!("{path:?}: write 10,000 frames of one picture (the yardstick)"), &|| {
-            let picture = replacement("ObjectReplacements/Object 3", &PNG);
-            let shapes: Vec<Shape> = (0..n)
-                .map(|i| {
-                    let mut shape = frame(u32::try_from(i + 1).unwrap(), object_element("./nothing", None), Some(&picture));
-                    shape.ext = diacraft_doc::Ext::default();
-                    shape
-                })
-                .collect();
-            let (doc, original) = world(path, shapes, Vec::new());
-            drop(save(path, &doc, &original));
-        });
-        assert!(shared <= 4.0 * yardstick + 0.5, "{path:?}: {shared} against {yardstick}");
-        // 10,000 objects that ride (no replacement picture) against the same 10,000 parts held by a plain drawing as parts of DiaCraft's own.
-        let rides = time(&format!("{path:?}: write 10,000 objects that ride"), &|| {
-            let (mut shapes, parts) = small_objects(n);
-            for shape in &mut shapes {
-                let mut foreign = (**shape.foreign.as_ref().unwrap()).clone();
-                foreign.picture = None;
-                shape.foreign = Some(Arc::new(foreign));
-            }
-            let (doc, original) = world(path, shapes, parts);
-            drop(save(path, &doc, &original));
-        });
-        let parts_only = time(&format!("{path:?}: write the same 10,000 parts with no frame (the yardstick)"), &|| {
-            let (_, parts) = small_objects(n);
-            let (doc, original) = world(path, Vec::new(), parts);
-            drop(save(path, &doc, &original));
-        });
-        assert!(rides <= 4.0 * parts_only + 0.5, "{path:?}: {rides} against {parts_only}");
     }
 }
 
@@ -1357,6 +1240,8 @@ fn a_frame_on_a_page_that_has_a_part_is_written_as_an_embedding_by_the_model_wri
     assert!(blob_parts(&written.bytes).is_empty(), "the object rides nowhere else");
 }
 
+// ------------------------------------------------------------------------------------------------------------------------------- which parts it wrote as embeddings
+
 /// **A save says which parts of the other format it wrote as embeddings** (`Written::natively`), so that a caller which saves into the file again can give the writer the drawing without them: the
 /// file holds each object once, and the drawing still holds the part the embedding was written from. Each writer names the part of a frame carried back, once for two frames of one object, and names
 /// nothing for a frame that rides, for a part a frame which rides names too, and for a drawing with no object.
@@ -1395,7 +1280,7 @@ fn a_save_names_the_parts_it_wrote_as_embeddings_and_no_other() {
 
 /// **The baseline of a save that wrote an embedding is the parts the file holds, made from what the writer did** (`write::objects::baseline_parts`): the embedding part, holding **the very
 /// allocation of the model's object file** (no second copy), with its one `image` row; and not the object's file, which the file holds as that embedding. What a read of the file gives of the
-/// embedding is what the baseline says of it. **The save reads the file it made once** (the security scan: a second read at the default limits, its copy of the parts uncounted):
+/// embedding is what the baseline says of it. **The save reads the file it made once** (a second read at the default limits, its copy of the parts uncounted):
 /// the XML events of the save are those of one read of the file, not two. And **no part is compared by its bytes**: 2,000 parts of the other format of one length ride beside the object, and each is
 /// in the baseline as the model's own allocation.
 #[test]

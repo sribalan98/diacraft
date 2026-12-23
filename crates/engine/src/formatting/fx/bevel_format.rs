@@ -1,6 +1,10 @@
+//! What `shape.bevel` writes.
+
+use super::super::Rgb;
 
 /// What `shape.bevel` writes. Widths, heights and sizes are points, the types, material and light are table numbers, the angle degrees.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct BevelFormat {
     pub top_type: Option<u8>,
     pub top_width: Option<f64>,
     pub top_height: Option<f64>,
@@ -18,6 +22,7 @@
 
 impl BevelFormat {
     /// 3-D Format's Reset: every cell of the section to 0, but the two colours, which go to the pane's own on a new shape (depth white, contour black).
+    pub(crate) const RESET: BevelFormat = BevelFormat {
         top_type: Some(0),
         top_width: Some(0.0),
         top_height: Some(0.0),
@@ -33,6 +38,11 @@ impl BevelFormat {
         lighting_angle: Some(0.0),
     };
 
+    pub(crate) fn is_empty(&self) -> bool {
+        *self == BevelFormat::default()
+    }
+
+    pub(crate) fn replaced_by(self, over: BevelFormat) -> BevelFormat {
         BevelFormat {
             top_type: over.top_type.or(self.top_type),
             top_width: over.top_width.or(self.top_width),
@@ -50,4 +60,3 @@ impl BevelFormat {
         }
     }
 }
-

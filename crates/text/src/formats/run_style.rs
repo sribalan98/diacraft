@@ -1,3 +1,8 @@
+//! One character format as the layout reads it.
+
+use crate::formats::Sanitizer;
+use crate::limits::{MAX_LENGTH, MAX_NAME_CHARS};
+use crate::model::{CharFormat, Rgba, style};
 
 /// The lines a character format asks for.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

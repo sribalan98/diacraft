@@ -2,7 +2,7 @@
 //! breaks a constraint of XML Namespaces 1.0 is compared as bytes, as one that does not parse is. Each rule that lets two spellings pass is paired with a planted difference it
 //! still catches. The lists are this file's own.
 //!
-//! The false sames found (its concern 1): a child that undeclares the default namespace (`xmlns=""`) was read, by the rules that read a child's name through its own
+//! The false sames the fuzzer found (its concern 1): a child that undeclares the default namespace (`xmlns=""`) was read, by the rules that read a child's name through its own
 //! declarations (the children that count as nothing, the children of an empty part's root, the container of the free names), as if it had no declaration at all, and so in
 //! the default namespace in force where it stands.
 
@@ -40,6 +40,9 @@ const EMPTY: Rules = Rules {
 const FREE_IN_NONE: Rules = Rules { free_names: &[free("")], ..Rules::NONE };
 const FREE_IN_Q: Rules = Rules { free_names: &[free(Q)], ..Rules::NONE };
 
+// ------------------------------------------------------------------------------------------------- a part that breaks a namespace constraint
+
+/// Pairs: a part that breaks a constraint of XML Namespaces 1.0, and a part the check reads as different, as a reader of ours does (or, where none does, the
 /// part written another way). Each is compared as bytes, so each pair differs; and the part against itself (the same bytes) is the same.
 const BROKEN: [(&str, &str, &str); 14] = [
     // No Prefix Undeclaring: a prefix bound to the empty URI. The sheet reader takes `p:Cell` for a cell in no namespace, and an unbound prefix for none.
@@ -72,6 +75,7 @@ const BROKEN: [(&str, &str, &str); 14] = [
     ("an element of two colons", r#"<a:b:c xmlns:a="urn:a"/>"#, r#"<z:b:c xmlns:z="urn:a"/>"#),
     ("an attribute of two colons", r#"<r xmlns:a="urn:a" a:b:c="1"/>"#, r#"<r xmlns:z="urn:a" z:b:c="1"/>"#),
 ];
+
 /// The comparison of two packages, each way round: the count is the same either way (no rule here orients the check, but for the one test that says so).
 fn diff_with(rules: &Rules, a: &[Entry<'_>], b: &[Entry<'_>]) -> ContentDiff {
     let ab = compare_entries(a, b, false, rules, &XmlLimits::default(), &mut Work::default()).unwrap();
@@ -122,8 +126,8 @@ fn an_empty_container_holds_a_child_that_undeclares_the_default_namespace() {
     assert_eq!(count(&IGNORED_IN_M, r#"<r xmlns="urn:q"><m xmlns:z="urn:q"><z:g/></m></r>"#, r#"<r xmlns="urn:q"/>"#), 0);
     assert_eq!(count(&IGNORED_IN_M, r#"<r xmlns="urn:q"><m><g xmlns="urn:w"/></m></r>"#, r#"<r xmlns="urn:q"/>"#), 1);
     // The parent undeclares the default namespace, under a prefix of its own: its child `g` is in none. Whether the parent holds anything is asked where the parent's declarations
-    // are no longer in force, so its own are read for it (they were read as none, and the child as the `g` of `urn:q` that counts as nothing: the parent was let go, while the
-    // walk that built it had kept `g`).
+    // are no longer in force, so its own are read for it (were they read as none, the child would be the `g` of `urn:q` that counts as nothing: the
+    // parent would be let go, while the walk that builds it keeps `g`).
     let d = diff_with(&IGNORED_IN_M, &one(r#"<r xmlns="urn:q" xmlns:z="urn:q"><z:m xmlns=""><g/></z:m></r>"#), &one(r#"<r xmlns="urn:q"/>"#));
     assert_eq!((d.count, kinds(&d)), (1, vec![Found::Element]), "{:?}", d.shown);
     assert_eq!(count(&IGNORED_IN_M, r#"<r xmlns="urn:q" xmlns:z="urn:q"><z:m xmlns=""><g xmlns="urn:q"/></z:m></r>"#, r#"<r xmlns="urn:q"/>"#), 0);
@@ -228,10 +232,6 @@ fn a_container_of_free_names_is_the_container_its_own_declarations_say() {
     assert_eq!(count(&FREE_IN_Q, &prefixed("x"), &prefixed("y")), 0);
     assert_eq!(count(&FREE_IN_NONE, &prefixed("x"), &prefixed("y")), 1);
 }
-
-// ------------------------------------------------------------------------------------------------- a part that breaks a namespace constraint
-
-/// Pairs: a part that breaks a constraint of XML Namespaces 1.0, and a part the check read as the same before a change while a reader of ours does not (or, where none does, the
 
 #[test]
 fn a_part_that_breaks_a_namespace_constraint_is_compared_as_bytes() {

@@ -1,19 +1,19 @@
 //! `document.sketch`, the hand-drawn switch on the drawing's styles,
-//! and the `SketchEnabled` 0 a background design's shapes hold. Everything goes through `Session::execute` as the control channel calls it, and "drawn
-//! sketched" is read from the drawing as it is exported to SVG: a sketched outline is no longer the path the plain one was.
+//! and how the shapes of a page design follow it. Everything goes through `Session::execute` as the control channel calls it, and "drawn
+//! sketched" is read from the drawing as it is exported to SVG: a sketched outline is not the path the plain one is.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use diacraft_doc::{Cell, CellAddr, CellEdit, Document, FormulaSlot, Owner, ShapeList, ShapeType, SheetRef, Value as CellValue, WriteOrigin};
+use diacraft_doc::{Cell, CellAddr, CellEdit, Document, FormulaSlot, Owner, Shape, ShapeList, ShapeType, SheetRef, Value as CellValue, WriteOrigin};
 use diacraft_engine::{EngineError, Session};
 use diacraft_render::Renderer;
 use diacraft_svg::SvgOptions;
 use serde_json::{Value, json};
 
-use crate::clip_shapes::{fragment_of, paste_from};
-use crate::edit::{doc, drop_shape, id_of};
-use crate::odg_build::Dir;
+use crate::draw::copy::clip_shapes::{fragment_of, paste_from};
+use crate::draw::shapes::edit::{doc, drop_shape, id_of};
+use crate::support::odg_build::Dir;
 use crate::{bad_params_msg, blank_session, check_session, run, snapshot};
 
 /// The four values the switch writes on the root beside `SketchEnabled`, DiaCraft's defaults.
@@ -510,23 +510,27 @@ fn a_shape_pasted_into_another_drawing_keeps_its_own_setting_and_takes_the_drawi
     assert_eq!(off(&mut dest)["kept_own"], 1);
 }
 
-// ----: design shapes stay plain ----------------------------------------------------------------------------------------------
+// ----: design shapes follow the switch ----------------------------------------------------------------------------------------
 
-/// The shapes of the page that a design made, members of its group too, each with the words of its mark.
-fn design_shapes(d: &Document, page: u32) -> Vec<(String, diacraft_doc::Sheet)> {
-    fn walk(list: &ShapeList, out: &mut Vec<(String, diacraft_doc::Sheet)>) {
+/// What `User.DiaCraftDecor` of a shape says.
+fn mark_of(shape: &Shape) -> Option<String> {
+    shape
+        .sheet
+        .sections
+        .iter()
+        .find(|s| s.name.as_str() == "User")
+        .and_then(|s| s.rows.iter().find(|r| r.name.as_deref() == Some("DiaCraftDecor")))
+        .and_then(|r| r.cells.get("Value"))
+        .and_then(|c| c.value.as_ref())
+        .map(|v| v.text().to_owned())
+}
+
+/// The shapes of the page that a design made, members of its group too, each with its `ID`, the words of its mark and its sheet.
+fn design_shapes(d: &Document, page: u32) -> Vec<(u32, String, diacraft_doc::Sheet)> {
+    fn walk(list: &ShapeList, out: &mut Vec<(u32, String, diacraft_doc::Sheet)>) {
         for shape in list.iter() {
-            let mark = shape
-                .sheet
-                .sections
-                .iter()
-                .find(|s| s.name.as_str() == "User")
-                .and_then(|s| s.rows.iter().find(|r| r.name.as_deref() == Some("DiaCraftDecor")))
-                .and_then(|r| r.cells.get("Value"))
-                .and_then(|c| c.value.as_ref())
-                .map(|v| v.text().to_owned());
-            if let Some(mark) = mark {
-                out.push((mark, (*shape.sheet).clone()));
+            if let Some(mark) = mark_of(shape) {
+                out.push((shape.id, mark, (*shape.sheet).clone()));
             }
             walk(&shape.children, out);
         }
@@ -538,8 +542,37 @@ fn design_shapes(d: &Document, page: u32) -> Vec<(String, diacraft_doc::Sheet)> 
     out
 }
 
-fn is_background(mark: &str) -> bool {
-    mark.starts_with("background:") || mark.starts_with("ground:")
+/// The grounds of a design among `list`, and the groups that hold one.
+fn grounds_of(list: &ShapeList) -> Vec<Arc<Shape>> {
+    let mut out = Vec::new();
+    for shape in list.iter() {
+        if mark_of(shape).is_some_and(|mark| mark.starts_with("ground:")) {
+            out.push(Arc::clone(shape));
+            continue;
+        }
+        let children = grounds_of(&shape.children);
+        if !children.is_empty() {
+            let mut group = (**shape).clone();
+            group.children = ShapeList::from_vec(children);
+            out.push(Arc::new(group));
+        }
+    }
+    out
+}
+
+/// The paths of the page as SVG with every shape but the grounds of a design taken out.
+fn ground_paths(d: &Document, page: u32) -> Vec<String> {
+    let mut only = d.clone();
+    let at = only.pages.iter().position(|p| p.id == page).unwrap();
+    Arc::make_mut(only.pages.get_mut(at).unwrap()).edit_shapes(|list| *list = ShapeList::from_vec(grounds_of(list)));
+    let found = paths(&only, page);
+    assert!(!found.is_empty(), "the design has a ground that draws");
+    found
+}
+
+/// The first of the page backgrounds `page.designs` lists.
+fn first_background(s: &mut Session) -> String {
+    run(s, "page.designs", json!({}))["backgrounds"][0]["id"].as_str().unwrap().to_owned()
 }
 
 fn enabled_of(sheet: &diacraft_doc::Sheet) -> Option<String> {
@@ -552,64 +585,137 @@ fn with_design(s: &mut Session, command: &str, design: &str) -> u32 {
     u32::try_from(answer["background_page"].as_u64().unwrap()).unwrap()
 }
 
-#[test]
-fn a_design_applied_holds_sketch_off_on_its_background_shapes_and_only_on_them() {
-    let mut s = blank_session();
-    let back = with_design(&mut s, "page.design_background", "brackish-lintel");
-    let made = design_shapes(doc(&s), back);
-    assert!(made.iter().any(|(m, _)| m.starts_with("background:")) && made.iter().any(|(m, _)| m.starts_with("ground:")), "{made:?}");
-    for (mark, sheet) in &made {
-        assert_eq!(enabled_of(sheet).as_deref(), Some("0"), "{mark}");
+/// Takes the `SketchEnabled` of every shape of a design on `page` away, or writes it `text`, a constant of the shape's own.
+fn design_cells(s: &mut Session, page: u32, text: Option<&str>) {
+    fn walk(list: &mut ShapeList, cell: Option<&Cell>) {
+        for i in 0..list.iter().count() {
+            let shape = Arc::make_mut(list.get_mut(i).unwrap());
+            if mark_of(shape).is_some() {
+                let enabled = CellAddr::direct("SketchEnabled");
+                let sheet = Arc::make_mut(&mut shape.sheet);
+                match cell {
+                    Some(cell) => drop(sheet.set_cell(&enabled, cell.clone()).unwrap()),
+                    None => drop(sheet.remove_cell(&enabled)),
+                }
+            }
+            walk(&mut shape.children, cell);
+        }
     }
-    // A border is no background design: it follows the switch.
-    with_design(&mut s, "page.design_border", "harbor-docket");
-    for (mark, sheet) in design_shapes(doc(&s), back) {
-        assert_eq!(enabled_of(&sheet).as_deref(), is_background(&mark).then_some("0"), "{mark}");
-    }
+    let cell = text.map(|text| constant(text).with_unit("BOOL"));
+    edit_doc(s, |d| {
+        let at = d.pages.iter().position(|p| p.id == page).unwrap();
+        Arc::make_mut(d.pages.get_mut(at).unwrap()).edit_shapes(|list| walk(list, cell.as_ref()));
+        Ok(())
+    });
+}
+
+/// The paths of `before` that `now` still draws.
+fn still_drawn(before: &[String], now: &[String]) -> Vec<String> {
+    before.iter().filter(|path| now.contains(path)).cloned().collect()
 }
 
 #[test]
-fn the_switch_leaves_design_shapes_plain_and_does_not_count_them() {
+fn a_design_applied_holds_no_sketch_cell_and_is_drawn_by_hand_in_a_hand_drawn_drawing() {
+    let mut plain = blank_session();
+    let design = first_background(&mut plain);
+    let back = with_design(&mut plain, "page.design_background", &design);
+    let flat = paths(doc(&plain), back);
+    let ground = ground_paths(doc(&plain), back);
+
     let mut s = blank_session();
-    let back = with_design(&mut s, "page.design_background", "brackish-lintel");
-    let drawn = paths(doc(&s), back);
+    on(&mut s);
+    let back = with_design(&mut s, "page.design_background", &design);
+
+    let made = design_shapes(doc(&s), back);
+    assert!(made.iter().any(|(_, m, _)| m.starts_with("background:")) && made.iter().any(|(_, m, _)| m.starts_with("ground:")), "{made:?}");
+    for (_, mark, sheet) in &made {
+        assert_eq!(enabled_of(sheet), None, "{mark}: a design applied writes no sketch cell");
+    }
+    assert_eq!(still_drawn(&flat, &paths(doc(&s), back)), ground, "only the ground is drawn as in a plain drawing");
+}
+
+#[test]
+fn the_switch_draws_the_shapes_of_a_design_by_hand_and_writes_none_of_their_cells() {
+    let mut s = blank_session();
+    let design = first_background(&mut s);
+    let back = with_design(&mut s, "page.design_background", &design);
+    let flat = paths(doc(&s), back);
+    let ground = ground_paths(doc(&s), back);
+    let made = design_shapes(doc(&s), back);
 
     let answer = on(&mut s);
 
     assert_eq!(answer["kept_own"], 0, "{answer}");
-    for (mark, sheet) in design_shapes(doc(&s), back) {
-        assert_eq!(enabled_of(&sheet).as_deref(), Some("0"), "{mark}");
-    }
-    assert_eq!(paths(doc(&s), back), drawn, "the design is drawn as it was");
+    assert_eq!(design_shapes(doc(&s), back), made, "no cell is written on a design shape");
+    assert_eq!(still_drawn(&flat, &paths(doc(&s), back)), ground, "every shape but the ground is drawn by hand");
+    off(&mut s);
+    assert_eq!(paths(doc(&s), back), flat, "and plain again");
 }
 
-/// A design applied before the design shapes held the cell: the switch writes the 0 on each that holds none, and not over a value that one holds.
+/// The `ID` of the first shape of `page` that the background design draws over its ground.
+fn background_shape(d: &Document, page: u32) -> u32 {
+    // The first marked shape is the group of the design, which holds its ground and its shapes.
+    design_shapes(d, page).iter().skip(1).find(|(_, mark, _)| mark.starts_with("background:")).map(|(id, ..)| *id).unwrap()
+}
+
 #[test]
-fn the_switch_gives_a_design_shape_that_holds_none_its_zero_and_leaves_one_that_holds_a_value() {
+fn a_design_shape_turned_off_by_itself_stays_plain_among_the_others_and_comes_back() {
     let mut s = blank_session();
-    let back = with_design(&mut s, "page.design_background", "brackish-lintel");
-    // What an earlier build left: the design's group and its pieces with no `SketchEnabled`, and the first piece with a 1.
-    edit_doc(&mut s, |d| {
-        let at = d.pages.iter().position(|p| p.id == back).unwrap();
-        let page = Arc::make_mut(d.pages.get_mut(at).unwrap());
-        let group = Arc::make_mut(page.shapes.get_mut(0).unwrap());
-        let enabled = CellAddr::direct("SketchEnabled");
-        Arc::make_mut(&mut group.sheet).remove_cell(&enabled);
-        for (i, piece) in group.children.iter().map(|p| p.id).collect::<Vec<_>>().into_iter().enumerate() {
-            let member = Arc::make_mut(group.children.get_mut(i).unwrap());
-            assert_eq!(member.id, piece);
-            Arc::make_mut(&mut member.sheet).remove_cell(&enabled);
-            if i == 0 {
-                Arc::make_mut(&mut member.sheet).set_cell(&enabled, constant("1")).unwrap();
-            }
-        }
-        Ok(())
-    });
-    assert!(design_shapes(doc(&s), back).iter().all(|(_, sheet)| enabled_of(sheet).as_deref() != Some("0")), "the setup holds no 0");
+    let design = first_background(&mut s);
+    let back = with_design(&mut s, "page.design_background", &design);
+    let flat = paths(doc(&s), back);
+    let ground = ground_paths(doc(&s), back);
+    on(&mut s);
+    let member = background_shape(doc(&s), back);
+
+    run(&mut s, "shape.sketch", json!({"ids": [member], "on": false, "page": back}));
+
+    let kept = still_drawn(&flat, &paths(doc(&s), back));
+    assert!(kept.len() > ground.len(), "the shape is drawn plain: {kept:?}");
+    assert!(kept.len() < flat.len(), "the others are drawn by hand: {kept:?}");
+
+    run(&mut s, "shape.sketch", json!({"ids": [member], "on": true, "page": back}));
+
+    assert_eq!(still_drawn(&flat, &paths(doc(&s), back)), ground, "and by hand again, with the seed the command gave it");
+}
+
+/// A design shape's 0 is its own setting, as on any shape. Applying the design again makes shapes that hold none.
+#[test]
+fn a_design_shape_that_holds_a_zero_stays_plain_until_the_design_is_applied_again() {
+    let mut s = blank_session();
+    let design = first_background(&mut s);
+    let back = with_design(&mut s, "page.design_background", &design);
+    design_cells(&mut s, back, Some("0"));
+    let flat = paths(doc(&s), back);
 
     on(&mut s);
 
-    let made = design_shapes(doc(&s), back);
-    assert_eq!(made.iter().filter(|(_, sheet)| enabled_of(sheet).as_deref() == Some("1")).count(), 1, "the value one holds stays");
-    assert_eq!(made.iter().filter(|(_, sheet)| enabled_of(sheet).as_deref() == Some("0")).count(), made.len() - 1, "{made:?}");
+    assert_eq!(paths(doc(&s), back), flat, "each shape keeps its own 0");
+    let member = background_shape(doc(&s), back);
+    let seen = run(&mut s, "shape.formatting", json!({"ids": [member], "page": back}))["shapes"][0].clone();
+    assert!(seen["sketch"].is_null(), "no sketch is reported: {seen}");
+
+    assert_eq!(with_design(&mut s, "page.design_background", &design), back, "the same design page");
+
+    let ground = ground_paths(doc(&s), back);
+    let drawn = paths(doc(&s), back);
+    off(&mut s);
+    assert_eq!(still_drawn(&paths(doc(&s), back), &drawn), ground, "every shape but the ground was drawn by hand");
+}
+
+/// A design that holds no sketch cell at all, in a hand-drawn drawing: the ground, and the paper under a border, are not wobbled.
+#[test]
+fn the_ground_of_a_design_fills_the_page_to_its_edges_in_a_hand_drawn_drawing() {
+    for (command, design) in [("page.design_background", None), ("page.design_border", Some("harbor-docket"))] {
+        let mut s = blank_session();
+        let design = design.map_or_else(|| first_background(&mut s), str::to_owned);
+        on(&mut s);
+        let back = with_design(&mut s, command, &design);
+        design_cells(&mut s, back, None);
+        let ground = ground_paths(doc(&s), back);
+        let drawn = paths(doc(&s), back);
+        off(&mut s);
+        assert_eq!(still_drawn(&ground, &drawn), ground, "{command}: the ground is drawn whole");
+        assert_eq!(still_drawn(&ground, &paths(doc(&s), back)), ground, "{command}: as it is in a plain drawing");
+    }
 }

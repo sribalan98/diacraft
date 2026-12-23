@@ -1,4 +1,4 @@
-//! What the engine's `.odg` save listed as lost on a new shape (`crates/engine/src/odgfile/flatten.rs`, the `KINDS` rows) survives a save from the model alone, through the real
+//! What the engine's `.odg` save listed as lost on a new shape (`crates/engine/src/io/formats/odgfile/flatten.rs`, the `KINDS` rows) survives a save from the model alone, through the real
 //! reader. Every shape is new to the model writer, so a loss here is a loss on every drawing that goes through `.diacraft`.
 
 use std::sync::Arc;
@@ -6,7 +6,7 @@ use std::sync::Arc;
 use diacraft_doc::{Cell, CellName, Document, Row, Section, Shape, Value};
 use diacraft_odg::{Limits, WriteOptions, read, write_with};
 
-use crate::model_write::blank;
+use crate::write::model::document::model_write::blank;
 
 /// The drawing `doc` written from the model alone and read again, with its notes.
 fn round(doc: &Document) -> (Document, Vec<&'static str>) {
@@ -119,8 +119,8 @@ fn another_cell_survives_a_model_save() {
 
 #[test]
 fn a_page_cell_no_attribute_of_the_file_holds_survives_a_model_save() {
-    // `DrawingSizeType` is the engine's own mark of how a page was sized (1 a preset size, 3 a custom one): no attribute of an .odg holds it, and the engine's save used to take it out
-    // of the copy it handed the writer, without a word.
+    // `DrawingSizeType` is the engine's own mark of how a page was sized (1 a preset size, 3 a custom one): no attribute of an .odg holds it, and the engine's save keeps it in
+    // the copy it hands the writer.
     let mut doc = blank(1);
     let page = Arc::make_mut(doc.pages.get_mut(0).unwrap());
     Arc::make_mut(&mut page.sheet).cells.insert(CellName::new("DrawingSizeType"), Cell::constant(Value::from_number(3.0).unwrap()));
@@ -133,11 +133,11 @@ fn a_page_cell_no_attribute_of_the_file_holds_survives_a_model_save() {
 fn the_label_cells_of_a_connector_with_no_label_survive_a_model_save() {
     // The place of a label on a connector (the engine writes it when it routes one): no attribute of an .odg holds it.
     let mut doc = blank(0);
-    let mut line = crate::write_new::connector(1, (4.0, 4.0, 8.0, 4.0));
+    let mut line = crate::write::shapes::write_new::connector(1, (4.0, 4.0, 8.0, 4.0));
     for (name, v) in [("TxtPinX", 2.0), ("TxtPinY", 0.0), ("TxtLocPinX", 0.5), ("TxtLocPinY", 0.25), ("TxtWidth", 1.0), ("TxtHeight", 0.5)] {
         constant(&mut line, name, v, Some("IN"));
     }
-    crate::write_new::push_shape(&mut doc, line);
+    crate::write::shapes::write_new::push_shape(&mut doc, line);
     let (back, _) = round(&doc);
     let shape = first(&back);
     for (name, v) in [("TxtPinX", 2.0), ("TxtWidth", 1.0), ("TxtHeight", 0.5)] {
@@ -154,7 +154,7 @@ fn the_layer_of_a_shape_survives_a_model_save() {
 
 #[test]
 fn text_formatting_survives_a_model_save() {
-    // A run's row and the text's background: what the engine's save used to replace with the text's characters.
+    // A run's row and the text's background are kept by the engine's save, not replaced with the text's characters.
     let (back, _) = round(&with(|s| {
         let sheet = Arc::make_mut(&mut s.sheet);
         let mut character = Section::new("Character", None);

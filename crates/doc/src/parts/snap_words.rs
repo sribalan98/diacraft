@@ -1,7 +1,7 @@
 //! The Snap & Glue words of `DocumentSettings`: where real files keep the document's snap and glue settings.
 //!
 //! `DocumentSettings` holds `GlueSettings`, `SnapSettings`, `SnapExtensions`, `SnapAngles` and `DynamicGridEnabled`, in
-//! that order, in every sample. The element is one the model has no typed field for, so it lives in [`Document::passthrough`] as the file had it
+//! that order, in every sample. The element is one the model has no typed field for, so it lives in [`Document::passthrough`] as the file had it.
 //! **There is no second copy of the words:** [`Document::snap_words`] reads them from that element, and
 //! [`Document::set_snap_words`] changes them in it, and changes nothing else in it: the attributes, an unknown child, a blank between two
 //! children and a word that is not changed stay as they were. What the words mean (which bit is which option) is the engine's business
@@ -9,8 +9,8 @@
 
 use std::sync::Arc;
 
-use crate::document::Document;
-use crate::raw::{Passthrough, Placed, RawAttrs, RawElement, RawNode};
+use crate::parts::document::Document;
+use crate::sheet::raw::{Passthrough, Placed, RawAttrs, RawElement, RawNode, local_name};
 
 /// The element that holds the words.
 const SETTINGS: &str = "DocumentSettings";
@@ -36,6 +36,7 @@ const NS_2011: &str = "http://schemas.microsoft.com/office/visio/2011/1/core"; /
 
 /// The namespace a new element of the document part is written in (the 2012 one).
 pub(crate) const MAIN_NAMESPACE: &str = NS_2012;
+
 /// The text of the Snap & Glue children of `DocumentSettings`, each as the file holds it (trimmed), or `None` for a child the file lacks.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SnapWords {
@@ -43,18 +44,13 @@ pub struct SnapWords {
     pub glue: Option<Arc<str>>,
     /// `SnapSettings`: the options of Snap to (a bit mask in files).
     pub snap: Option<Arc<str>>,
-    /// `SnapExtensions`: the options of the extension lines (a bit mask in files). Kept, not changed by any command yet.
+    /// `SnapExtensions`: the options of the extension lines (a bit mask in files).
     pub extensions: Option<Arc<str>>,
     /// `DynamicGridEnabled`: 0 or 1 in files.
     pub dynamic_grid: Option<Arc<str>>,
     /// `SnapAngles`: the text of each `SnapAngle` in it, in order, at most [`MAX_SNAP_ANGLES_READ`] (the isometric angles, in degrees). None for an empty list, for settings
     /// with no list, and for a list that holds something else than angles, which is never written over.
     pub angles: Vec<Arc<str>>,
-}
-
-/// An element name without its prefix.
-fn local(name: &str) -> &str {
-    name.rsplit_once(':').map_or(name, |(_, local)| local)
 }
 
 impl Document {
@@ -173,6 +169,13 @@ impl Document {
             kept.push(Placed { after: placed.after, node: RawNode::Element(rest) });
         }
         Passthrough::from_nodes(kept)
+    }
+}
+
+/// `name` with the prefix of `settings`'s element name, as a made child takes it.
+fn child_name(settings: &RawElement, name: &str) -> Arc<str> {
+    settings.name.rsplit_once(':').map_or_else(|| Arc::from(name), |(prefix, _)| Arc::from(format!("{prefix}:{name}")))
+}
 
 /// The name of the attribute that binds the prefix of an element name (`xmlns` for a name with none, `xmlns:p` for `p:name`).
 pub fn namespace_attribute(name: &str) -> String {
@@ -189,7 +192,7 @@ pub fn is_other_namespace(uri: &str) -> bool {
 
 /// Whether `el` is the element called `name`: that local name, and not a namespace of another application declared on the element itself.
 fn is_named(el: &RawElement, name: &str) -> bool {
-    local(&el.name) == name && !el.attrs.get(&namespace_attribute(&el.name)).is_some_and(is_other_namespace)
+    local_name(&el.name) == name && !el.attrs.get(&namespace_attribute(&el.name)).is_some_and(is_other_namespace)
 }
 
 fn is_settings(node: &RawNode) -> Option<&RawElement> {
@@ -199,21 +202,10 @@ fn is_settings(node: &RawNode) -> Option<&RawElement> {
     }
 }
 
-/// The text a word child holds: its text nodes together.
-fn text_of(el: &RawElement) -> String {
-    el.children
-        .iter()
-        .filter_map(|n| match n {
-            RawNode::Text(t) => Some(&**t),
-            _ => None,
-        })
-        .collect()
-}
-
 /// The first child element called `name` (by its local name) and its text, trimmed.
 fn word(settings: &RawElement, name: &str) -> Option<Arc<str>> {
     settings.children.iter().find_map(|c| match c {
-        RawNode::Element(el) if is_named(el, name) => Some(Arc::from(text_of(el).trim())),
+        RawNode::Element(el) if is_named(el, name) => Some(Arc::from(el.text().trim())),
         _ => None,
     })
 }
@@ -243,7 +235,7 @@ fn angles_at(settings: &RawElement) -> Option<(usize, &RawElement)> {
 /// The angles the settings list, as [`SnapWords::angles`] says.
 fn angles_of(settings: &RawElement) -> Vec<Arc<str>> {
     let Some((_, list)) = angles_at(settings).filter(|(_, el)| lists_angles(el)) else { return Vec::new() };
-    let texts = list.children.iter().filter_map(|c| if let RawNode::Element(a) = c { Some(Arc::from(text_of(a).trim())) } else { None });
+    let texts = list.children.iter().filter_map(|c| if let RawNode::Element(a) = c { Some(Arc::from(a.text().trim())) } else { None });
     texts.take(MAX_SNAP_ANGLES_READ).collect()
 }
 
@@ -252,8 +244,10 @@ fn put_angles(settings: &mut RawElement, angles: &[Arc<str>]) {
     if angles_of(settings) == angles {
         return;
     }
-    let element = |name: &str, children| RawNode::Element(RawElement { name: Arc::from(name), attrs: RawAttrs::new(), children });
-    let children: Vec<RawNode> = angles.iter().map(|a| element(ANGLE, vec![RawNode::Text(Arc::clone(a))])).collect();
+    let angle = child_name(settings, ANGLE);
+    let list = child_name(settings, ANGLES);
+    let element = |name: Arc<str>, children| RawNode::Element(RawElement { name, attrs: RawAttrs::new(), children });
+    let children: Vec<RawNode> = angles.iter().map(|a| element(Arc::clone(&angle), vec![RawNode::Text(Arc::clone(a))])).collect();
     match angles_at(settings).map(|(at, el)| (at, lists_angles(el))) {
         Some((at, true)) => {
             if let Some(RawNode::Element(el)) = settings.children.get_mut(at) {
@@ -263,7 +257,7 @@ fn put_angles(settings: &mut RawElement, angles: &[Arc<str>]) {
         Some((_, false)) => {}
         None => {
             let at = place_for(&settings.children, ANGLES);
-            settings.children.insert(at, element(ANGLES, children));
+            settings.children.insert(at, element(list, children));
         }
     }
 }
@@ -274,7 +268,7 @@ fn place_for(children: &[RawNode], name: &str) -> usize {
     let rank = |n: &str| ORDER.iter().position(|o| *o == n);
     let Some(mine) = rank(name) else { return children.len() };
     let known = |c: &RawNode| match c {
-        RawNode::Element(el) if !el.attrs.get(&namespace_attribute(&el.name)).is_some_and(is_other_namespace) => rank(local(&el.name)),
+        RawNode::Element(el) if !el.attrs.get(&namespace_attribute(&el.name)).is_some_and(is_other_namespace) => rank(local_name(&el.name)),
         _ => None,
     };
     if let Some(at) = children.iter().rposition(|c| known(c).is_some_and(|r| r < mine)) {
@@ -289,9 +283,13 @@ fn put_word(settings: &mut RawElement, name: &str, value: Option<&Arc<str>>) {
     match (at, value) {
         (Some(at), Some(v)) => {
             if let Some(RawNode::Element(el)) = settings.children.get_mut(at)
-                && text_of(el).trim() != &**v
+                && el.text().trim() != &**v
             {
-                el.children = vec![RawNode::Text(Arc::clone(v))];
+                let first = el.children.iter().position(|node| matches!(node, RawNode::Text(_))).unwrap_or(0);
+                el.children.retain(|node| !matches!(node, RawNode::Text(_)));
+                if !v.is_empty() {
+                    el.children.insert(first.min(el.children.len()), RawNode::Text(Arc::clone(v)));
+                }
             }
         }
         (Some(at), None) => {
@@ -299,7 +297,7 @@ fn put_word(settings: &mut RawElement, name: &str, value: Option<&Arc<str>>) {
         }
         (None, Some(v)) => {
             let at = place_for(&settings.children, name);
-            let child = RawElement { name: Arc::from(name), attrs: RawAttrs::new(), children: vec![RawNode::Text(Arc::clone(v))] };
+            let child = RawElement { name: child_name(settings, name), attrs: RawAttrs::new(), children: vec![RawNode::Text(Arc::clone(v))] };
             settings.children.insert(at, RawNode::Element(child));
         }
         (None, None) => {}
@@ -329,8 +327,5 @@ fn same_node(a: &RawNode, b: &RawNode) -> bool {
         }
         (None, None) => a == b,
         _ => false,
-    }
-}
-
     }
 }

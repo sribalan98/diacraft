@@ -1,3 +1,8 @@
+//! The limit of a call that was spent (see [`OutlineWork`](crate::draw::connect::conn_points::edges::OutlineWork)).
+
+use super::{MAX_ARC_CALLS, MAX_OUTLINE_ROWS, MAX_OUTLINE_STEPS, MAX_OUTLINE_WORK};
+
+/// The limit of a call that was spent (see [`OutlineWork`](crate::draw::connect::conn_points::edges::OutlineWork)).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Spent {
     Rows,
@@ -19,4 +24,3 @@ impl Spent {
         }
     }
 }
-

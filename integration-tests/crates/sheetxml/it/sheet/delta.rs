@@ -1,10 +1,10 @@
 //! The cells a writer that writes only what differs has to write: those a reader would not rebuild by itself.
 
 use diacraft_doc::{CellName, Cells};
-use diacraft_sheetxml::delta::fits_attributes;
+use diacraft_sheetxml::test_support::fits_attributes;
 use diacraft_sheetxml::{CellDelta, cells_delta};
 
-use super::{read, read_with};
+use crate::{read, read_with};
 
 fn cells(xml: &str) -> Cells {
     read(&format!("<PageSheet>{xml}</PageSheet>")).sheet.cells
@@ -63,7 +63,7 @@ fn the_delta_is_in_the_order_of_the_names_and_a_name_is_compared_exactly() {
 #[test]
 fn only_a_cell_with_no_content_fits_the_attributes_alone() {
     let r =
-        read_with::<super::Main>(r#"<PageSheet><Cell N="A" V="1"/><Cell N="B">text</Cell><Cell N="C"><x/></Cell></PageSheet>"#, super::BIG).unwrap();
+        read_with::<crate::Main>(r#"<PageSheet><Cell N="A" V="1"/><Cell N="B">text</Cell><Cell N="C"><x/></Cell></PageSheet>"#, crate::BIG).unwrap();
     assert!(fits_attributes(r.sheet.cell("A").unwrap()));
     assert!(!fits_attributes(r.sheet.cell("B").unwrap()));
     assert!(!fits_attributes(r.sheet.cell("C").unwrap()));

@@ -3,7 +3,7 @@
 //!
 //! `diacraft_calc::action_calls` holds the order of the writes and of the commands. Nothing here reaches outside the drawing, and nothing calls this but the choice of an item.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashSet};
 
 use diacraft_calc::rules::MAX_SETF_WRITES;
 use diacraft_calc::{ActionCalls, Budget, CellAddress, EvalOptions};
@@ -63,17 +63,30 @@ fn counted(calls: u64, what: &str) -> Option<String> {
     }
 }
 
-/// Takes out the writes to shapes of pages, other than the item's own, that are on a locked layer. → how many calls that was.
+/// Takes out the writes to shapes of pages, other than the item's own, that are on a locked layer. → how many calls that was. The shapes of a page are asked
+/// for their layers together, in one walk of it ([`layers::locked_of`]).
 fn leave_out_locked(doc: &Document, own: &SheetRef, calls: &mut ActionCalls) -> Result<u64, Problem> {
-    let mut locked: HashMap<SheetRef, bool> = HashMap::new();
+    // The sheets the calls write, by page and by the `ID` of the shape.
+    let mut wanted: BTreeMap<u32, BTreeMap<u32, Vec<SheetRef>>> = BTreeMap::new();
     for target in calls.targets() {
         let SheetRef::Shape(at) = &target.sheet else { continue };
         let Owner::Page(page) = at.owner else { continue };
-        if target.sheet == *own || locked.contains_key(&target.sheet) {
+        if target.sheet == *own {
             continue;
         }
         let Some(shape) = doc.shape(at) else { continue };
-        locked.insert(target.sheet.clone(), layers::first_locked(doc, page, &[shape.id])?.is_some());
+        wanted.entry(page).or_default().entry(shape.id).or_default().push(target.sheet.clone());
     }
-    Ok(calls.leave_out(|target| locked.get(&target.sheet).copied().unwrap_or(false)))
+    let mut locked: HashSet<SheetRef> = HashSet::new();
+    for (page, mut sheets) in wanted {
+        let ids: Vec<u32> = sheets.keys().copied().collect();
+        for (id, _) in layers::locked_of(doc, page, &ids, ids.len())? {
+            locked.extend(sheets.remove(&id).unwrap_or_default());
+        }
+    }
+    Ok(calls.leave_out(|target| locked.contains(&target.sheet)))
 }
+
+#[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/engine/src/draw/behavior/actions/set_cells/tests.rs"]
+mod tests;

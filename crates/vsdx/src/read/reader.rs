@@ -6,17 +6,23 @@
 //! minutes. A picture is copied into the model once however many shapes show it. A relationships part is parsed once and held as a map,
 //! since `Rels::get` is a scan and a masters index may hold 65,536 rows. Every one of these is bounded by the package's own size.
 
+mod media_cache;
+mod rel_map;
+
+pub(crate) use media_cache::MediaCache;
+pub(crate) use rel_map::RelMap;
+
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use diacraft_doc::{Connects, Media, Passthrough, ShapeList};
+use diacraft_doc::{Connects, Passthrough, ShapeList};
 use diacraft_opc::xml::{El, Node, XmlLimits};
-use diacraft_opc::{OpcError, Package, Rel, Rels, XmlError};
+use diacraft_opc::{OpcError, Package, XmlError};
 use diacraft_sheetxml::SheetReader;
 
-use crate::cost::{GROWTH_BYTES, TREE_ITEM_BYTES, parse_fixed_bytes};
 use crate::error::{LimitKind, VsdxError};
 use crate::limits::{Caps, Limits};
+use crate::read::cost::{GROWTH_BYTES, TREE_ITEM_BYTES, parse_fixed_bytes};
 use crate::report::Notes;
 
 /// What reading one page or master part gave: shared by every page or master that names it.
@@ -68,13 +74,17 @@ pub(crate) struct Reader<'p> {
     /// The largest `.rels` part read (bytes, rows) and the XML tree maxima, for `Stats`.
     pub max_rels_bytes: u64,
     pub max_rels_rows: usize,
-    pub xml: crate::unheld::XmlMetrics,
+    /// What the relationships of each source name, by the folded name of the source: read once however often a part is asked about.
+    pub named: HashMap<String, HashSet<String>>,
+    pub xml: crate::read::unheld::XmlMetrics,
     /// What the read holds beside the model's own fields: the parts, the relationships, the rest of the properties (`held.rs`).
-    pub held: crate::held::HeldState,
+    pub held: crate::read::held::HeldState,
     /// The part being read, for a refusal to say where it was (the section of a sheet being read is the sheet codec's: `sheets`).
     pub current_part: Option<Arc<str>>,
     /// The parts of the pages and masters being parsed ahead on other threads, when the read has any (`ahead.rs`).
     pub look: Option<crate::ahead::Lookahead<'p>>,
+    /// The drawing the file was written from, when it is read back to be checked (`twin.rs`).
+    pub twin: Option<crate::read::twin::Twin<'p>>,
 }
 
 impl<'p> Reader<'p> {
@@ -107,10 +117,12 @@ impl<'p> Reader<'p> {
             pages_read: 0,
             max_rels_bytes: 0,
             max_rels_rows: 0,
-            xml: crate::unheld::XmlMetrics::default(),
-            held: crate::held::HeldState::default(),
+            named: HashMap::new(),
+            xml: crate::read::unheld::XmlMetrics::default(),
+            held: crate::read::held::HeldState::default(),
             current_part: None,
             look: None,
+            twin: None,
         }
     }
 

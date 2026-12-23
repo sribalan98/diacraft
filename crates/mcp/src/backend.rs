@@ -1,24 +1,25 @@
 //! Where a tool call ends up: this process's own session, or a running DiaCraft app.
 //!
-//! Both answer the control channel's method names (`docs/control-protocol.md`), so a tool is written once:
+//! Both answer the control channel's method names (`docs/control-protocol.md`), so a tool is written once. [`Backend::Headless`] answers
+//! `engine.execute`, `engine.commands` and `document.inspect` itself, and has no window for the `ui.*` methods. [`Backend::Remote`] holds a
+//! [`ControlClient`], one connection to the app's loopback port.
 //!
-//! - [`Backend::Headless`] holds a [`Session`], boxed (it is far larger than the control client, and clippy's `large_enum_variant` refuses an enum
-//!   that holds it inline). It answers `engine.execute`, `engine.commands` and `document.inspect` itself. The `ui.*` methods need a window, and it has none.
-//! - [`Backend::Remote`] holds a [`ControlClient`], one connection to the app's loopback port.
-//!
-//! The one rule that matters about the app is who it is: another craft app may be listening on the port the
-//! documentation names, and a command meant for DiaCraft must never run in it. [`ControlClient`] asks `ui.inspect`
-//! before it sends anything else, on every connection it opens, and speaks only to a program that answers
+//! Another craft app may be listening on the port the documentation names, and a command meant for DiaCraft must never run in it. So
+//! [`ControlClient`] asks `ui.inspect` before anything else, on every connection it opens, and speaks only to a program that answers
 //! `{"app": "diacraft"}`.
 
-use std::io::{self, BufReader, Read, Write};
-use std::net::{TcpStream, ToSocketAddrs};
-use std::time::{Duration, Instant};
+mod client_config;
+mod clock;
+mod conn;
+mod control_client;
+mod deadline;
 
-use diacraft_engine::{Session, shown};
-use serde_json::{Map, Value, json};
+pub use client_config::ClientConfig;
+pub use clock::Clock;
+pub use control_client::ControlClient;
 
-use crate::protocol::{Next, read_line};
+use diacraft_engine::{ParamWords, Session, execute_args, only_keys, shown};
+use serde_json::{Map, Value};
 
 /// Where the app's control channel is, by the documentation: the loopback, port 7997.
 pub const DEFAULT_ADDR: &str = "127.0.0.1:7997";
@@ -26,10 +27,13 @@ pub const DEFAULT_ADDR: &str = "127.0.0.1:7997";
 /// The most characters of a name or an address a message repeats.
 const MOST_NAME: usize = 64;
 
+/// The words a headless session refuses params in.
+const WORDS: ParamWords = ParamWords { command_type: "text", takes_none: "takes: nothing" };
 
 /// What a tool call is run on.
 pub enum Backend {
-    /// This process's own session, with no window.
+    /// This process's own session, with no window. Boxed: a session is far larger than the control client, and clippy's `large_enum_variant`
+    /// refuses an enum that holds it inline.
     Headless(Box<Session>),
     /// A running DiaCraft app.
     Remote(ControlClient),
@@ -48,29 +52,6 @@ pub enum ConnectError {
     NotDiacraft { app: String },
 }
 
-struct Deadline {
-    stream: TcpStream,
-    until: Instant,
-            .checked_duration_since(Instant::now())
-/// A time `within` from now. A span too long to add is a day.
-fn after(within: Duration) -> Instant {
-    let now = Instant::now();
-fn write_by(stream: &mut TcpStream, bytes: &[u8], until: Instant) -> io::Result<()> {
-        let left = until.checked_duration_since(Instant::now()).filter(|left| !left.is_zero()).ok_or_else(too_slow)?;
-struct Conn {
-    reader: BufReader<Deadline>,
-    writer: TcpStream,
-    fn roundtrip(&mut self, request: &[u8], within: Duration, max: usize) -> io::Result<Value> {
-        let until = after(within);
-        write_by(&mut self.writer, request, until)?;
-    fn is_usable(&self) -> bool {
-fn open(addr: &str, config: &ClientConfig) -> Result<Conn, ConnectError> {
-    let mut conn = Conn { reader: BufReader::new(Deadline { stream, until: Instant::now() }), writer };
-    addr: String,
-        let conn = open(addr, &config)?;
-        // Request 1 was the question who answers.
-        Ok(ControlClient { addr: addr.to_owned(), config, conn: Some(conn), next_id: 2 })
-        self.conn = Some(open(&self.addr, &self.config)?);
 impl Backend {
     /// A headless backend with no document open.
     pub fn headless() -> Backend {
@@ -91,7 +72,7 @@ impl Backend {
         match self {
             Backend::Headless(_) => match diacraft_engine::file_access::current() {
                 Some(roots) => format!("headless (no window); files are kept to the folders granted: {}", roots.describe()),
-                None => "headless (no window); files are not limited to any folder".to_owned(),
+                None => "headless (no window); files are not limited to any folder, but network shares and device paths are refused".to_owned(),
             },
             Backend::Remote(client) => {
                 format!("the DiaCraft app at {} (the folders it may read and write are in ui_inspect, automation)", shown(client.addr(), MOST_NAME))
@@ -117,30 +98,13 @@ fn headless_call(session: &mut Session, method: &str, params: &Value) -> Result<
         Value::Object(map) => map,
         _ => return Err(format!("`{}`: params must be an object", shown(method, MOST_NAME))),
     };
-    let only = |allowed: &[&str]| match keys.keys().find(|k| !allowed.contains(&k.as_str())) {
-        None => Ok(()),
-        Some(key) => Err(format!(
-            "unknown key `{}`; `{method}` takes: {}",
-            shown(key, MOST_NAME),
-            if allowed.is_empty() { "nothing".to_owned() } else { allowed.join(", ") }
-        )),
-    };
     match method {
         "engine.execute" => {
-            only(&["command", "params"])?;
-            let Some(Value::String(command)) = keys.get("command") else {
-                return Err("`engine.execute` needs a text `command`: the id of the command to run".to_owned());
-            };
-            let no_params = Value::Object(Map::new());
-            let command_params = match keys.get("params") {
-                None | Some(Value::Null) => &no_params,
-                Some(object @ Value::Object(_)) => object,
-                Some(_) => return Err("`engine.execute`: `params` must be an object".to_owned()),
-            };
-            session.execute(command, command_params).map_err(|e| e.to_string())
+            let (command, command_params) = execute_args(keys, &WORDS)?;
+            session.execute(command, &command_params).map_err(|e| e.to_string())
         }
         "engine.commands" => {
-            only(&[])?;
+            only_keys(keys, method, &[], &WORDS)?;
             serde_json::to_value(session.commands()).map_err(|e| format!("cannot encode the command list: {e}"))
         }
         "document.inspect" => session.execute("document.inspect", params).map_err(|e| e.to_string()),
@@ -161,3 +125,6 @@ pub fn connect_or_headless(addr: &str) -> (Backend, Option<ConnectError>) {
     }
 }
 
+#[cfg(test)]
+#[path = "../../../unit-tests/crates/mcp/src/backend/tests.rs"]
+mod tests;

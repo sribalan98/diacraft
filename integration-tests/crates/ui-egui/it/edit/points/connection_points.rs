@@ -1,9 +1,9 @@
-//! In the window: Ctrl+Alt+K doubles and Ctrl+Alt+Shift+K halves the connection points of the edge under the pointer (of every edge of the shapes selected when the
+//! Ctrl+Alt+K doubles and Ctrl+Alt+Shift+K halves the connection points of the edge under the pointer (of every edge of the shapes selected when the
 //! pointer is on none), the Connection Points submenu of the shape's right-click menu and the menu of Home, Tools, Connection Point do the same, and each is greyed when it would
 //! do nothing. The pointer and the keyboard are given to egui as a person's would be; what is checked is the drawing the commands changed, what the window drew, and how often
 //! it asked the engine (the answers are counted, not timed).
 //!
-//! The rules are in and the design "Doubling and halving connection points" §10.
+//! The rules of the keys and the menus: `docs/commands/draw.md`.
 
 use std::path::Path;
 use std::sync::Arc;
@@ -17,7 +17,7 @@ use egui::{Event, Key, Modifiers, PointerButton, Pos2};
 use egui_kittest::kittest::{NodeT, Queryable};
 use serde_json::{Value, json};
 
-use crate::editing::{at, edit_window, edit_window_with, frame_of, key, legacy_drop, shape_ids, type_text};
+use crate::edit::text::editing::{at, edit_window, edit_window_with, frame_of, key, legacy_drop, shape_ids, type_text};
 use crate::support::{Rest, TempDir, Window, click, move_to, press, run_command};
 
 /// Ctrl+Alt and Ctrl+Alt+Shift, as egui reports them on Windows and Linux.
@@ -403,7 +403,7 @@ fn a_right_click_selects_the_shape_and_a_connectors_menu_has_no_rows() {
     assert!(w.state().element("menu.CanvasConnectionPoints").is_none(), "the connector's menu has no Connection Points rows");
 }
 
-/// The member of a group that is selected is the shape the rows act on (design §10.2), and the group itself has no outline of its own to put points on.
+/// The member of a group that is selected is the shape the rows act on, and the group itself has no outline of its own to put points on.
 #[test]
 fn a_member_selected_inside_a_group_is_doubled_and_the_group_itself_is_not() {
     let mut w = edit_window(WIDE);
@@ -529,7 +529,7 @@ fn past_the_cap_the_key_leaves_the_pick_to_the_engine() {
     assert_eq!(counts(&mut w, first), [1, 1, 1, 1], "and no other shape");
 }
 
-/// The engine picks the edge the window picks, for the window's place and reach (`at` and `reach`, design §10.2).
+/// The engine picks the edge the window picks, for the window's place and reach (`at` and `reach`).
 #[test]
 fn the_engine_picks_the_edge_the_window_picks() {
     let (mut w, id) = one_rectangle([1400.0, 900.0]);
@@ -661,7 +661,7 @@ fn the_options_row_sets_the_minimum_and_refuses_what_is_out_of_range() {
     assert_eq!(w.state().ui_panics(), 0);
 }
 
-// ---- the minimum distance is a setting -------------------------------------------------------------------------------------
+// ---- the minimum distance is a setting -------------------------------------------------------------------------------------------------------
 
 /// The distance the window holds, in paper inches, as its state says it.
 fn held(w: &Window) -> f64 {

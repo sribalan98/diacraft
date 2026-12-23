@@ -6,7 +6,7 @@ use diacraft_doc::{CellAddr, Document, Owner, Resolver, SheetRef};
 use egui::Modifiers;
 use serde_json::json;
 
-use crate::editing::{at, click_at, edit_window, shape_ids, three_shapes};
+use crate::edit::text::editing::{at, click_at, edit_window, shape_ids, three_shapes};
 use crate::support::{Rest, Window, click, move_to, press, run_command};
 
 const ROTATE_DIAGRAM_ROWS: [&str; 4] =
@@ -140,7 +140,7 @@ fn the_two_window_commands_say_why_they_cannot_run() {
         assert_eq!(w.state().command_enabled("arrange.remove_from_group"), want, "{selected:?}");
     }
     // Two groups selected: the one selected first, the primary, takes the other.
-    let f = crate::editing::legacy_drop(&mut w, "rectangle", 9.0, 3.0);
+    let f = crate::edit::text::editing::legacy_drop(&mut w, "rectangle", 9.0, 3.0);
     select(&mut w, &[e, f]);
     run_command(&mut w, "arrange.group", json!({}));
     let h = w.state().selection()[0];
@@ -152,16 +152,16 @@ fn the_two_window_commands_say_why_they_cannot_run() {
 /// Two groups and a rectangle on the page: `g` holds a Rectangle and a Diamond, `h` an Ellipse and a Rectangle, `loose` is a Rectangle of its own.
 fn two_groups_and_a_rectangle() -> (Window, u32, u32, u32) {
     let (mut w, g, [_, _, e]) = grouped();
-    let f = crate::editing::legacy_drop(&mut w, "rectangle", 9.0, 3.0);
+    let f = crate::edit::text::editing::legacy_drop(&mut w, "rectangle", 9.0, 3.0);
     select(&mut w, &[e, f]);
     run_command(&mut w, "arrange.group", json!({}));
     let h = w.state().selection()[0];
-    let loose = crate::editing::legacy_drop(&mut w, "rectangle", 9.0, 7.0);
+    let loose = crate::edit::text::editing::legacy_drop(&mut w, "rectangle", 9.0, 7.0);
     (w, g, h, loose)
 }
 
 /// With several groups among the shapes selected, Add to Group goes to the first group in the selection: it takes every other shape selected, the other groups too
-/// (census wave A: Add to Group was live with two groups and one rectangle selected).
+/// (Add to Group was live with two groups and one rectangle selected).
 #[test]
 fn add_to_group_with_several_groups_selected_goes_to_the_group_selected_first() {
     let (mut w, g, h, loose) = two_groups_and_a_rectangle();
@@ -230,7 +230,7 @@ fn add_to_group_with_a_loose_shape_selected_first_takes_the_first_group_selected
 #[test]
 #[ignore = "writes pictures of Add to Group to ARRANGE_SHOTS, for a person to look at"]
 fn a_look_at_add_to_group_with_two_groups() {
-    use crate::stencils::{Textures, paint, save_png};
+    use crate::stencils::stencils::{Textures, paint, save_png};
     let dir = std::path::PathBuf::from(std::env::var_os("ARRANGE_SHOTS").expect("ARRANGE_SHOTS names the folder to write to"));
     std::fs::create_dir_all(&dir).unwrap();
     let textures = Textures::default();
@@ -244,11 +244,11 @@ fn a_look_at_add_to_group_with_two_groups() {
     select(&mut w, &[r, d]);
     run_command(&mut w, "arrange.group", json!({}));
     let g = w.state().selection()[0];
-    let f = crate::editing::legacy_drop(&mut w, "rectangle", 9.0, 3.0);
+    let f = crate::edit::text::editing::legacy_drop(&mut w, "rectangle", 9.0, 3.0);
     select(&mut w, &[e, f]);
     run_command(&mut w, "arrange.group", json!({}));
     let h = w.state().selection()[0];
-    let loose = crate::editing::legacy_drop(&mut w, "rectangle", 9.0, 7.0);
+    let loose = crate::edit::text::editing::legacy_drop(&mut w, "rectangle", 9.0, 7.0);
     let shot = |w: &Window, name: &str| save_png(&dir.join(format!("{name}.png")), paint(w, &textures));
     select(&mut w, &[h, g, loose]);
     press(&mut w, "ribbon.Home.ObjectsGroupMenu");
@@ -282,7 +282,7 @@ fn assert_pins(w: &Window, ids: &[u32], want: &[(f64, f64)]) {
 /// Three rectangles 2 by 1 at (2, 7), (5, 7) and (5, 4), joined in a chain, and a loose one at (2, 2). → their `ID`s.
 fn joined_chain(w: &mut Window) -> [u32; 4] {
     let ids = [(2.0, 7.0), (5.0, 7.0), (5.0, 4.0), (2.0, 2.0)].map(|(x, y)| {
-        let id = crate::editing::legacy_drop(w, "rectangle", x, y);
+        let id = crate::edit::text::editing::legacy_drop(w, "rectangle", x, y);
         for (cell, formula) in [("Width", "2 in"), ("Height", "1 in")] {
             run_command(w, "sheet.set_cell", json!({"id": id, "cell": cell, "formula": formula}));
         }
@@ -340,7 +340,7 @@ fn rotate_diagram_has_four_rows_that_turn_the_joined_shapes_in_one_step_each() {
 fn rotate_diagram_makes_its_step_when_nothing_moves_and_is_greyed_in_an_empty_drawing() {
     let mut w = edit_window([1280.0, 900.0]);
     assert!(w.state().command_enabled("arrange.rotate_diagram").is_err(), "no shapes");
-    let alone = crate::editing::legacy_drop(&mut w, "rectangle", 3.0, 6.0);
+    let alone = crate::edit::text::editing::legacy_drop(&mut w, "rectangle", 3.0, 6.0);
     select(&mut w, &[alone]);
     let (was, steps) = (document(&w).clone(), undo_steps(&w));
     run_command(&mut w, "arrange.rotate_diagram", json!({"how": "rotate_left"}));
@@ -355,7 +355,7 @@ fn rotate_diagram_makes_its_step_when_nothing_moves_and_is_greyed_in_an_empty_dr
 #[test]
 #[ignore = "writes pictures of Rotate Diagram to ROTATE_DIAGRAM_SHOTS, for a person to look at"]
 fn a_look_at_rotate_diagram() {
-    use crate::stencils::{Textures, paint, save_png};
+    use crate::stencils::stencils::{Textures, paint, save_png};
     let dir = std::path::PathBuf::from(std::env::var_os("ROTATE_DIAGRAM_SHOTS").expect("ROTATE_DIAGRAM_SHOTS names the folder to write to"));
     std::fs::create_dir_all(&dir).unwrap();
     let textures = Textures::default();

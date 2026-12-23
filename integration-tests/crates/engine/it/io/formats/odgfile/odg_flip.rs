@@ -1,20 +1,20 @@
-//! Groups turned and flipped, made by the commands a person uses, saved to an `.odg`, read back as made, edited after the reopen as before it, and saved
+//! Groups turned and flipped: made by the commands a person uses, saved to an `.odg`, read back as made, edited after the reopen as before it, and saved
 //! again with no edit. The unit vectors with exact markup are in the `odg` crate (`write_groups_flip.rs`). `ODGFLIP_OUT` names a folder into which the files are written, for a look by LibreOffice.
 
 use diacraft_doc::Document;
 use diacraft_engine::Session;
-use diacraft_render::{Renderer, View};
+use diacraft_render::View;
 use serde_json::json;
 
-use crate::odg_build::{Dir, content_of, open_drawing};
-use crate::odg_file::{assert_saves_again_as_no_edit, four, frame_at, save};
+use crate::io::formats::odgfile::odg_file::{assert_saves_again_as_no_edit, four, frame_at, save};
 use crate::run;
+use crate::support::odg_build::{Dir, content_of, open_drawing};
 
 /// The first page drawn at 50 pixels to the inch, on white paper.
 fn drawn(doc: &Document) -> (u32, u32, Vec<u8>) {
     let page = doc.pages.get(0).unwrap().id;
     let view = View::fit_page(doc, page, 50.0).unwrap();
-    let mut renderer = Renderer::new();
+    let mut renderer = crate::support::untimed::renderer();
     renderer.set_paper(Some(diacraft_color::Rgba::WHITE));
     let frame = renderer.render(doc, page, &view);
     assert!(frame.skipped.is_empty(), "everything was drawn: {:?}", frame.skipped);
@@ -122,7 +122,7 @@ fn v118_a_flipped_group_with_a_word_saves_and_reads_back_flipped() {
     assert!(content.contains(r#"draw:text-rotate-angle="180""#), "{content}");
 }
 
-/// The edit after a reopen (the lesson): the flipped group resized to twice its width after the reopen comes to what the same edit comes to on a twin that was never saved.
+/// The edit after a reopen: the flipped group resized to twice its width after the reopen comes to what the same edit comes to on a twin that was never saved.
 #[test]
 fn a_flipped_group_resized_after_a_reopen_is_what_the_same_edit_makes_of_one_never_saved() {
     let dir = Dir::new();
@@ -166,7 +166,7 @@ fn a_quarter_turned_group_and_a_flipped_group_in_a_flipped_group_save_and_read_b
     assert_saved_as_made(&dir, &mut s, "v120-engine.odg");
 }
 
-/// A Down Ribbon built as its Up master flipped down (census), and the masters whose own group is turned.
+/// A Down Ribbon built as its Up master flipped down, and the masters whose own group is turned.
 #[test]
 fn v124_the_masters_that_turn_or_flip_their_group_save_and_read_back_as_made() {
     for (name, master, flip) in [
@@ -219,7 +219,7 @@ fn a_group_that_holds_a_flipped_line_saves_and_reads_back_with_the_line_still_fl
     let dir = Dir::new();
     let mut s = open_drawing(&dir, &four());
     let r = boxed(&mut s, "rectangle", (4.5, 5.0, 2.0, 1.0));
-    let line = crate::edit::id_of(&run(&mut s, "shape.draw", json!({ "page": 0, "tool": "line", "points": [[4.5, 3.5], [6.5, 4.5]] })));
+    let line = crate::draw::shapes::edit::id_of(&run(&mut s, "shape.draw", json!({ "page": 0, "tool": "line", "points": [[4.5, 3.5], [6.5, 4.5]] })));
     run(&mut s, "shape.flip", json!({ "ids": [line], "axis": "vertical" }));
     run(&mut s, "shape.group", json!({ "page": 0, "ids": [r, line] }));
     let flipped = frames(s.document().unwrap()).iter().filter(|f| f[6] == 1.0).count();

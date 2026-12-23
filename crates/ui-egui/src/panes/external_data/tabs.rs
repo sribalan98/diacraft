@@ -9,8 +9,8 @@ use egui::{CornerRadius, Layout, Rect, Sense, Stroke, Ui, UiBuilder, scroll_area
 use super::elided;
 use crate::app::DiacraftApp;
 use crate::help::ScreenTips as _;
-use crate::theme::Tokens;
-use crate::widgets;
+use crate::window::theme::Tokens;
+use crate::window::widgets;
 
 /// The height of the row of tabs, in points.
 pub(super) const TABS_H: f32 = 26.0;

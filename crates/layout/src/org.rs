@@ -1,19 +1,13 @@
-//! The org chart: a tree in which each manager says how its reports are set out (ours: the reference application publishes no placement
-//! algorithm).
+//! The org chart: a tree in which each manager says how its reports are set out (DiaCraft's own: the reference application publishes no
+//! placement algorithm).
 //!
-//! **A chart is a tree of boxes.** Each shape owns a *block*: its own box and, below it along the flow, the blocks of its reports. A block is a rectangle and the blocks of
-//! two shapes are never one in the other, so **no two boxes overlap by construction**. A manager's [`Spread`] decides how the blocks of its reports sit:
+//! **A chart is a tree of boxes.** Each shape owns a *block*: its own box and, below it along the flow, the blocks of its reports. A block is a rectangle and the
+//! blocks of two shapes are apart, or one holds the other and then not its box, so **no two boxes overlap by construction**. A manager's
+//! [`Spread`] decides how the blocks of its reports sit: in a row under it, or in a column hanging to one side of its middle.
 //!
-//! * [`Spread::Across`]: side by side in a row under the manager, a space apart, and the manager over the middle of the row (the first and last reports' middles). The shapes
-//!   of a row are on one line, each in the middle of the row's thickness, and the row under them starts after the thickest, so that the rows of one family line up;
-//! * [`Spread::After`] and [`Spread::Before`]: in a column under the manager, one under the other with the space along the flow between them, the left edges (right edges for
-//!   `Before`) of their shapes on one line a space to the right (left) of the manager's middle. A report may have reports of its own, set out as its own spread says, inside
-//!   the report's block.
-//!
-//! Reports keep the order they have on the page (across the flow for a row, along it for a column); the forest is the one of the other tree styles (`forest.rs`): a shape
-//! nothing points at is a root, each shape is taken once, and a connector back to a shape already reached is ignored, so a ring or a second manager is harmless. Roots are
-//! set in one row. Every walk is a loop over the forest's lists in order, so a chain of a hundred thousand shapes needs no more stack than a chain of two, and each pass
-//! is charged to the [`Work`] before it runs.
+//! The forest is the one of the other tree styles (`forest.rs`): a shape nothing points at is a root, each shape is taken once, and a connector back to a shape
+//! already reached is ignored, so a ring or a second manager is harmless. Every walk is a loop over the forest's lists, charged to the [`Work`] before it runs.
+//! `docs/commands/diagrams.md`, "The layout of a chart", gives the rules.
 
 use std::cmp::Ordering;
 

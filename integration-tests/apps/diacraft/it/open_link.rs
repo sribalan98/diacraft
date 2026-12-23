@@ -8,6 +8,7 @@ use diacraft_ui_egui::OpenError;
 
 /// What each hand-over held: the address as given, as `url` wrote it, and the token.
 type Handovers = Arc<Mutex<Vec<(String, String, Option<String>)>>>;
+
 #[test]
 fn an_address_of_the_list_is_handed_on_as_url_writes_it() {
     for (url, written) in [
@@ -121,7 +122,6 @@ fn the_opener_hands_on_only_what_it_checked_and_says_which_way_it_failed() {
         other => panic!("expected NotStarted, got {other:?}"),
     }
 }
-
 
 #[test]
 fn the_opener_hands_on_the_address_as_given_as_url_wrote_it_and_the_token() {

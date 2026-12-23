@@ -8,8 +8,9 @@ use std::sync::Arc;
 use diacraft_doc::{Cell, CellName, Document, Shape, Value};
 use diacraft_odg::{Limits, OriginalPackage, WriteError, WriteOptions, WriteWork, write_counted};
 
-use crate::drawing::Drawing;
-use crate::write_core::{Saver, compare, content_changes, echo, echo_says_edited, open, open_bytes, part, real, shape_mut};
+use crate::support::drawing::Drawing;
+use crate::write::plan::write_core::{Saver, compare, content_changes, echo, echo_says_edited, open, open_bytes, part, real, shape_mut};
+
 const CASES: [Case; 10] = [
     ("restyle_one_of_two_shapes_sharing_gr1_clones_the_style", restyle_case),
     ("a_style_one_shape_names_is_edited_in_place", a_style_one_shape_names_is_edited_in_place),
@@ -23,6 +24,7 @@ const CASES: [Case; 10] = [
     ("a_style_with_a_name_over_4096_bytes_is_counted_like_any_other", a_style_with_a_name_over_4096_bytes_is_counted_like_any_other),
 ];
 
+type Case = (&'static str, fn(&Saver));
 
 /// A rectangle named `name` on the automatic or common style `style`, laid out as a writer lays a page out.
 fn rect(name: &str, style: &str, x: &str) -> String {
@@ -218,7 +220,7 @@ fn two_shapes_of_a_shared_style_restyled_alike_clone_once(save: &Saver) {
     assert_eq!(cell_of(&back.doc, "c", "FillForegnd").as_deref(), Some("#00FF00"));
 }
 
-/// Security finding (MEDIUM): a style whose name is over 4,096 bytes is counted like any other. Two shapes share it: restyling one gives it a copy
+/// A style whose name is over 4,096 bytes is counted like any other. Two shapes share it: restyling one gives it a copy
 /// and leaves the original to the other; deleting one leaves the style; deleting both takes it out. A count that skipped long values saw no
 /// reference, edited the style where it stood while the other shape named it, and never took it out.
 fn a_style_with_a_name_over_4096_bytes_is_counted_like_any_other(save: &Saver) {
@@ -294,8 +296,6 @@ fn a_fill_turned_to_none_takes_the_gradient_names_out_and_the_margins_replace_fo
         "the four paddings replace it: {s}"
     );
 }
-
-type Case = (&'static str, fn(&Saver));
 
 #[test]
 fn a_restyle_writes_the_cached_padding_of_an_inherited_margin() {
@@ -551,7 +551,7 @@ fn the_attributes_a_restyle_writes_in_place_are_charged_to_the_cap() {
 #[test]
 fn a_length_that_is_the_one_the_attribute_has_is_left_as_written() {
     let autos = r##"<style:style style:name="gr1" style:family="graphic"><style:graphic-properties draw:fill="solid" draw:fill-color="#ff0000" svg:stroke-width="0.10cm"/></style:style><style:style style:name="gr2" style:family="graphic"/>"##;
-    let nearly = (crate::drawing::cm(0.1) + 1e-15).to_string();
+    let nearly = (crate::support::drawing::cm(0.1) + 1e-15).to_string();
     let (saved, _) = restyled_counted(autos, &[("FillForegnd", "#336699"), ("LineWeight", &nearly)], Limits::default());
     let after = part(&saved.unwrap().bytes, "content.xml");
     assert!(after.contains(r##"draw:fill-color="#336699" svg:stroke-width="0.10cm""##), "{after}");
@@ -612,7 +612,7 @@ fn a_style_with_no_graphic_properties_gets_them_in_place_or_in_its_copy() {
     }
 }
 
-/// Review LOW: a style named only by the parent attribute of a style that is taken out is an orphan of an orphan and goes in the same save, and so does
+/// A style named only by the parent attribute of a style that is taken out is an orphan of an orphan and goes in the same save, and so does
 /// its parent in turn, up the chain. `gr1` is the parent of `gr2`, which is the parent of `gr3`, which only shape `b` names: `b` deleted takes out all
 /// three; a style that is named by another style that stays, or by a shape, stays; and a style nothing named before the save stays.
 #[test]
@@ -684,4 +684,24 @@ fn a_namespace_declaration_that_holds_the_name_of_a_style_is_no_reference_to_it(
     let saved = real(&o.doc, &o.bytes, &o.index).unwrap();
     let after = part(&saved.bytes, "content.xml");
     assert!(after.contains(r##"draw:fill-color="#336699""##) && !after.contains("gr2"), "edited where it is: {after}");
+}
+
+/// The fill pattern 1 typed over the gradient of a shape whose fill the parent style calls solid: the pattern is 1 as it was read and the gradient is on, so the shape looks as it did, and the file
+/// keeps the gradient.
+#[test]
+fn a_fill_pattern_of_one_typed_over_a_gradient_of_the_file_keeps_the_gradient() {
+    let common = concat!(
+        r##"<draw:gradient draw:name="G1" draw:style="linear" draw:start-color="#ff0000" draw:end-color="#0000ff" draw:angle="30deg"/>"##,
+        r#"<style:style style:name="standard" style:family="graphic"><style:graphic-properties draw:fill="solid"/></style:style>"#
+    );
+    let auto = r#"<style:style style:name="gr1" style:family="graphic" style:parent-style-name="standard"><style:graphic-properties draw:fill="gradient" draw:fill-gradient-name="G1"/></style:style>"#;
+    let mut o = open(&Drawing::a4().common(common).auto(auto).page(&rect("a", "gr1", "1cm")));
+    let a = id_of(&o.doc, "a");
+    assert_eq!(cell_of(&o.doc, "a", "FillGradientEnabled").as_deref(), Some("1"));
+    set_text(shape_mut(&mut o.doc, 0, a), "FillPattern", "1");
+    let saved = real(&o.doc, &o.bytes, &o.index).unwrap_or_else(|e| panic!("the save is refused: {e}"));
+    let after = part(&saved.bytes, "content.xml");
+    let style = style_of(&after, "gr1").unwrap_or_else(|| panic!("no gr1: {after}"));
+    assert!(style.contains(r#"draw:fill="gradient""#) && style.contains(r#"draw:fill-gradient-name="G1""#), "{style}");
+    assert_eq!(cell_of(&open_bytes(saved.bytes).doc, "a", "FillGradientEnabled").as_deref(), Some("1"));
 }

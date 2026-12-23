@@ -1,10 +1,11 @@
 //! The vectors, the reader's side: what the root, the style sheets
 //! and a shape's local cells hold for each property, and the text's runs, white space, lists and fields. The writer's sides (
-//! and the writing halves of the others) are.
+//! and the writing halves of the others) are in the tests of the writer (`it/write/`).
 
 use diacraft_doc::{Document, Style, TextPart};
 
-use crate::drawing::{Drawing, cell, cell_at, close, cm, formula, num, only, page, row_cell, text, unit};
+use crate::support::drawing::{Drawing, cell, cell_at, close, cm, formula, num, only, page, row_cell, text, unit};
+
 trait Fonts {
     fn fonts_named(self) -> Self;
 }
@@ -17,7 +18,6 @@ impl Fonts for Drawing {
         self
     }
 }
-
 
 /// The style sheet named `name_u`.
 fn sheet<'a>(doc: &'a Document, name_u: &str) -> &'a Style {
@@ -154,11 +154,11 @@ fn odg_styles_fill_solid_colour_and_opacity() {
     assert_eq!(text(cell(s, "FillPattern")), "1");
     assert_eq!(text(cell(s, "FillForegnd")), "#FFCC00");
     close(num(cell(s, "FillForegndTrans")), 0.4);
-    // A solid fill has no ground to give the share to (the owner's ruling (a)): the cell stays the style's own.
+    // A solid fill has no ground to give the share to: the cell stays the style's own.
     assert!(cell(s, "FillBkgndTrans").is_none(), "a solid fill gets no FillBkgndTrans");
 }
 
-/// R13 (the owner's ruling (a)): one `draw:opacity` is the share of the marks, and the ground's too only where the fill draws a ground (a hatch over its colour); a solid, an empty and a
+/// One `draw:opacity` is the share of the marks, and the ground's too only where the fill draws a ground (a hatch over its colour); a solid, an empty and a
 /// gradient fill get `FillForegndTrans` alone.
 #[test]
 fn odg_styles_opacity_reaches_the_grounds_cell_only_where_the_fill_draws_a_ground() {
@@ -260,7 +260,7 @@ fn odg_styles_shadow_with_its_y_offset_sign_changed() {
         r#"<draw:rect draw:style-name="gr1" svg:width="4cm" svg:height="2.5cm" draw:transform="rotate (1.5707963267948966) translate (5cm 10cm)"/>"#;
     let (doc, _) = Drawing::a4().auto(&graphic("gr1", None, props)).page(&rect("gr1", "")).page(turned).read();
     for page_at in [0, 1] {
-        let s = crate::drawing::shape(&doc, page_at, 0);
+        let s = crate::support::drawing::shape(&doc, page_at, 0);
         assert_eq!(text(cell(s, "ShdwPattern")), "1");
         assert_eq!(text(cell(s, "ShapeShdwType")), "1");
         close(num(cell(s, "ShapeShdwOffsetX")), cm(0.3));
@@ -1020,7 +1020,7 @@ fn row_names(doc: &Document, section: &str, ix: u32) -> Vec<String> {
 
 #[test]
 fn odg_styles_a_row_past_row_0_holds_every_cell_its_chain_resolves() {
-    // The review's bold span under an 18 pt red graphic style. Row 1 inherits by `IX`, through a style row that does
+    // A bold span under an 18 pt red graphic style. Row 1 inherits by `IX`, through a style row that does
     // not exist, so it holds the size and the colour as well as the weight.
     let (doc, _) = Drawing::a4()
         .auto(
@@ -1130,8 +1130,8 @@ fn paragraph_text(doc: &Document, ix: u32, name: &str) -> Option<String> {
 
 #[test]
 fn odg_styles_two_lists_whose_bullets_have_equal_lengths_each_show_their_own() {
-    // 's MEDIUM: a text was found again by where it was held, and a list's bullet was held in a copy freed when
-    // its list ended, so the next list's copy of the same length took its place and showed the first list's bullet. Each pair is two
+    // A text is found again by where it is held, so the style set holds it as long as the cache lives: a list's bullet in a copy freed when
+    // its list ended would let the next list's copy of the same length take its place and show the first list's bullet. Each pair is two
     // bullets of equal byte length (two of 1 byte, two of 2, two of 6 as two three-byte characters, two of 4), and a pair of unequal ones
     // is read as before. The first list's paragraph is row 0 and the second's row 1.
     for (first, second) in

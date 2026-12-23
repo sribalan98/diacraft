@@ -3,7 +3,7 @@
 
 use diacraft_sheetxml::{Scope, UNBOUND};
 
-use super::{BIG, EXT, Ext, MAIN, Main, parse, read_in, read_with};
+use crate::{BIG, EXT, Ext, MAIN, Main, parse, read_in, read_with};
 
 fn keys(sheet: &diacraft_doc::Sheet) -> Vec<&str> {
     sheet.cells.keys().map(|k| k.as_str()).collect()

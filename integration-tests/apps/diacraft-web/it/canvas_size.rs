@@ -1,11 +1,11 @@
 //! The canvas's backing store and the device pixel ratio. eframe sizes the canvas from `ResizeObserverEntry.devicePixelContentBoxSize` and takes the window's size in points to be that
 //! many pixels over `devicePixelRatio`. A browser that reports the box in CSS pixels where the ratio is more than 1 (Chrome's device emulation does: DevTools' device mode, Lighthouse's mobile runs and the
 //! test tools' `deviceScaleFactor`) gives a canvas that is 1 / ratio of the width in pixels, and so a window laid out for 1 / ratio of the width of the page. [`diacraft_browser::canvas_size::correction`]
-//! says what the pixels of the canvas must be when they are not what the page's size and the ratio say; `web_canvas.rs` (compiled by `cargo xtask wasm`) applies it before every frame.
+//! says what the pixels of the canvas must be when they are not what the page's size and the ratio say; `canvas_size/web.rs` (compiled by `cargo xtask wasm`) applies it before every frame.
 
 use diacraft_browser::canvas_size::{MAX_SIDE, TOLERANCE, correction, wanted};
 
-use crate::read;
+use crate::module;
 
 /// The case that was reported: a 1200 by 700 page at a device scale factor of 2, 1.5 and 3, where the browser reported the canvas as 1200 by 700 pixels (its CSS size, not its size in device pixels).
 #[test]
@@ -106,12 +106,13 @@ fn a_tiny_size_is_one_pixel() {
 /// The shell applies it: `web.rs` installs the guard that calls [`correction`] before every frame, and the guard is the one place that writes the canvas's size.
 #[test]
 fn the_shell_installs_the_guard() {
-    let web = read("src/web.rs");
-    assert!(web.contains("crate::web_canvas::install(&cc.egui_ctx);"), "web.rs does not install the canvas guard");
-    let guard = read("src/web_canvas.rs");
-    assert!(guard.contains("canvas_size::correction("), "web_canvas.rs does not ask for a correction");
+    let web = module("src/web");
+    assert!(web.contains("crate::canvas_size::web::install(&cc.egui_ctx);"), "web.rs does not install the canvas guard");
+    let guard = module("src/canvas_size/web");
+    assert!(guard.contains("canvas_size::correction("), "canvas_size/web.rs does not ask for a correction");
     assert!(guard.contains("fn input_hook"), "the guard is not run before each frame's input is used");
     assert!(guard.contains("set_width(") && guard.contains("set_height("), "the guard does not set the canvas's size");
-    let lib = read("src/lib.rs");
-    assert!(lib.contains("pub mod canvas_size;") && lib.contains("mod web_canvas;"), "lib.rs does not name the two modules");
+    let lib = module("src/lib");
+    let canvas = module("src/canvas_size");
+    assert!(lib.contains("pub mod canvas_size;") && canvas.contains("pub(crate) mod web;"), "lib.rs does not name the two modules");
 }

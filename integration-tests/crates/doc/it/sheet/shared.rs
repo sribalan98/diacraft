@@ -1,5 +1,5 @@
 //! `SharedVec`: the persistent list that holds a page's shapes, so that editing one shape copies a few
-//! hundred reference counts and not the page (task 4's "10,000 shapes" case).
+//! hundred reference counts and not the page (the "10,000 shapes" case).
 
 use std::sync::Arc;
 

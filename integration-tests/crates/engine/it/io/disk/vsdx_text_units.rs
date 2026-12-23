@@ -1,7 +1,7 @@
 //! The text a cell holds says `STR`, and a text field has a picture.
 //!
 //! A program that reads the `U` of a cell takes a text with none for a number it cannot read:
-//! an org chart showed `0 0` for every name and title, and a text field with an empty `Format` shows nothing, since an empty picture gives empty text
+//! a text with no unit reads as a number the program cannot read, so an org chart shows `0 0` for every name and title, and a text field with an empty `Format` shows nothing, since an empty picture gives empty text.
 //! Every test here reads **the bytes a save wrote**, in both writers: Save As writes the model (`file.save_as`) and Save into the file splices (`file.save`).
 //!
 //! `problems` is the check: every cell of a text kind that says no `STR`, every `Value` of Shape Data, a user-defined cell or a field that holds a text with no unit, and every field row whose
@@ -14,9 +14,10 @@ use diacraft_opc::xml::{El, Node, parse};
 use diacraft_testkit::package::{PageSpec, VsdxBuilder, shape};
 use serde_json::json;
 
-use crate::edit::id_of;
-use crate::native_common::Dir;
+use crate::draw::shapes::edit::id_of;
 use crate::run;
+use crate::support::native_common::Dir;
+
 macro_rules! stencil_parts {
     ($($part:ident => $k:literal),* $(,)?) => {
         $(
@@ -45,7 +46,6 @@ stencil_parts! {
 /// The parts the sweep of the shipped stencils is cut into, each a test of its own that nextest runs side by side: a part holds every stencil whose place in the catalogue leaves its number
 /// when divided by this count, so that the parts together hold each stencil once.
 const STENCIL_PARTS: usize = 6;
-
 
 /// The cells of a text kind in the data sections: a string whatever it reads as, so that each says `STR`.
 fn is_text_cell(section: &str, name: &str) -> bool {
@@ -128,6 +128,7 @@ fn assert_clean(what: &str, bytes: &[u8]) {
 }
 
 /// The org chart template with three positions dropped and their names and titles filled in.
+#[expect(clippy::cast_precision_loss, reason = "the org chart's three positions are exact in f64")]
 fn org_chart() -> (Session, Vec<u32>) {
     let mut s = Session::isolated();
     run(&mut s, "file.new", json!({"template": "organization_chart"}));
@@ -222,7 +223,8 @@ fn an_unedited_save_is_the_file_it_read_and_a_files_own_cells_keep_what_they_had
     run(&mut s, "file.save", json!({}));
     let saved = std::fs::read(&path).unwrap();
     assert_eq!(block(&part(&saved, "/pages/page1.xml")), block(&before), "a file's own cells keep what they had");
-    // The save named DiaCraft as the writer of the file. A save of it again gives its `User` and `Field` rows no unit all the same: the cells the file holds stay as they are (owner, 2026-12-07).
+    // The save named DiaCraft as the writer of the file. A save of it again gives its `User` and `Field` rows no unit all the same: the cells the
+    // file holds stay as they are.
     let mut again = opened(&path);
     run(&mut again, "file.save", json!({}));
     let resaved = part(&std::fs::read(&path).unwrap(), "/pages/page1.xml");
@@ -372,6 +374,7 @@ fn a_blank_format_is_not_a_format_and_a_given_one_is_kept() {
 }
 
 /// The cells of the stencils' masters and the shapes dropped from them: every master of the stencil `id` dropped on a new page, and saved.
+#[expect(clippy::cast_precision_loss, reason = "a stencil's dropped masters are a small count, exact in f64")]
 fn dropped_from(stencil: &str, masters: &[&str]) -> Vec<u8> {
     let dir = Dir::new();
     let mut s = Session::isolated();
@@ -387,7 +390,7 @@ fn dropped_from(stencil: &str, masters: &[&str]) -> Vec<u8> {
 #[test]
 fn the_network_c4_and_uml_stencils_label_their_shapes_in_text_cells_that_say_str() {
     for (stencil, masters, label) in [
-        // DiaCraft's own network masters show their name through a field (gave the spec's masters no text on drop).
+        // DiaCraft's own network masters show their name through a field (the spec's masters have no text on drop).
         ("network", vec!["network.cloud", "network.load-balancer", "network.internet"], "Manufacturer"),
         ("c4", vec!["c4.person", "c4.container", "c4.component", "c4.boundary"], "Description"),
         (
@@ -419,6 +422,7 @@ fn stencils_of(part: usize) -> impl Iterator<Item = &'static diacraft_engine::st
 }
 
 /// Every master of each stencil of the part dropped on a new page, one drawing for each stencil, and saved: no text cell of the file lacks its `STR`.
+#[expect(clippy::cast_precision_loss, reason = "a stencil's masters are a small count, exact in f64")]
 fn every_master_says_str_on_its_text_cells(part: usize) {
     for stencil in stencils_of(part) {
         let masters: Vec<&str> = stencil.masters().iter().filter(|m| !m.is_hidden()).map(|m| m.id).collect();
@@ -547,8 +551,9 @@ fn a_drawing_made_with_the_commands_that_write_text_cells_says_str_on_each() {
     assert_clean("a save into the file", &saved);
 }
 
-/// Not a check: writes the files the LibreOffice comparison opens (`FIX_LO_DIR` names the folder), so that what LibreOffice Draw shows of their text can be put beside what an earlier build's
-/// files showed: `cargo test -p diacraft-engine --test it write_the_files_for_libreoffice -- --ignored` with the variable set.
+/// Not a check: writes the files the LibreOffice comparison opens (`FIX_LO_DIR` names the folder), so that what LibreOffice Draw shows of their text
+/// can be put beside what another build's files show: `cargo test -p diacraft-engine --test it write_the_files_for_libreoffice -- --ignored` with the
+/// variable set.
 #[test]
 #[ignore = "writes files for a black-box comparison; set FIX_LO_DIR"]
 fn write_the_files_for_libreoffice() {

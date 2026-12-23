@@ -9,9 +9,9 @@ use diacraft_engine::stencil::all_masters;
 use egui::{Key, Modifiers};
 use serde_json::json;
 
-use crate::editing::{edit_window, key, type_text};
+use crate::edit::group_text::uml_class_text::{command, editing, has_own_text, page_of, shown};
+use crate::edit::text::editing::{edit_window, key, type_text};
 use crate::support::{Window, run_command};
-use crate::uml_class_text::{command, editing, has_own_text, page_of, shown};
 
 /// The family of each master the sweep looks at: the notations of the 0.2.4 pictures that show text when they are dropped, and the class. (Chen's shapes are dropped with none: below.)
 const FAMILIES: [&str; 5] = ["uml-class", "uml-usecase", "bpmn", "c4", "crows-foot"];

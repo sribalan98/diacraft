@@ -1,5 +1,3 @@
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
 use diacraft_doc::PartRole;
 use diacraft_sheetxml::model::stamp_of_bytes;
 

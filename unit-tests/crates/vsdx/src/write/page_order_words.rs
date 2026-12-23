@@ -1,3 +1,4 @@
+use super::plan::pages_moved;
 
 #[test]
 fn pages_are_moved_when_the_places_they_had_do_not_rise() {

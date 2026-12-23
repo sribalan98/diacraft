@@ -19,6 +19,30 @@ fn a_sheet_reference_to_a_copied_shape_names_the_copy_and_the_rest_of_the_text_i
 }
 
 #[test]
+fn a_sheet_reference_after_a_degrees_literal_is_found_and_rewritten() {
+    let source = "10°15'+Sheet.5!Width";
+    assert_eq!(sheet_refs(source), [(14, 15, 5)]);
+    let map: HashMap<u32, u32> = [(5, 50)].into_iter().collect();
+    assert_eq!(rewrite_refs(source, &map).as_deref(), Some("10°15'+Sheet.50!Width"));
+    assert_eq!(rewrite_refs("10.25°15'+Sheet.5!Width", &map).as_deref(), Some("10.25°15'+Sheet.50!Width"));
+    let seconds = "10°15'30\"+Sheet.5!Width";
+    assert_eq!(sheet_refs(seconds), [(17, 18, 5)]);
+    assert_eq!(rewrite_refs(seconds, &map).as_deref(), Some("10°15'30\"+Sheet.50!Width"));
+    assert_eq!(rewrite_refs("10.25°15'30\"+Sheet.5!Width", &map).as_deref(), Some("10.25°15'30\"+Sheet.50!Width"));
+}
+
+#[test]
+fn a_sheet_reference_after_a_degrees_literal_that_follows_a_word_operator_is_found_and_rewritten() {
+    let map: HashMap<u32, u32> = [(2, 4)].into_iter().collect();
+    for operator in ["_GT_", "_lt_"] {
+        let source = format!("IF(Angle {operator}10°15',1,2)+Sheet.2!Width");
+        assert_eq!(rewrite_refs(&source, &map), Some(format!("IF(Angle {operator}10°15',1,2)+Sheet.4!Width")), "{source}");
+    }
+    let seconds = "IF(Angle _EQ_10°15'30\",1,2)+Sheet.2!Width";
+    assert_eq!(rewrite_refs(seconds, &map).as_deref(), Some("IF(Angle _EQ_10°15'30\",1,2)+Sheet.4!Width"));
+}
+
+#[test]
 fn a_reference_to_a_shape_that_was_not_copied_or_that_is_not_a_reference_is_left_alone() {
     let map = map();
     for kept in [
@@ -162,4 +186,41 @@ fn a_sheet_that_names_no_copy_is_the_same_sheet_and_one_that_does_is_a_new_one_w
     assert_eq!(next.cell("PinX"), with.cell("PinX"));
     // The original is untouched.
     assert_eq!(with.cell("BeginX").unwrap().formula.text(), Some("PAR(PNT(Sheet.4!Connections.X1,Sheet.4!Connections.Y1))"));
+}
+
+#[test]
+fn only_a_formula_that_may_name_a_shape_by_id_is_given_to_the_parser() {
+    use diacraft_doc::CellName;
+    let mut sheet = Sheet::default();
+    sheet.cells.insert(CellName::new("PinX"), Cell::with_formula("Width*0.5+SUM(Height,1)", None));
+    sheet.cells.insert(CellName::new("Width"), Cell::with_formula("ThePage!PageWidth*0.5", None));
+    sheet.cells.insert(CellName::new("PinY"), Cell::with_formula("Sheet.4!PinY", None));
+    let sheet = Arc::new(sheet);
+    crate::tally::draw::reset();
+    let next = remap_sheet(&sheet, &map(), false);
+    assert_eq!(crate::tally::draw::formulas_parsed(), 1, "one formula of three names a shape by ID");
+    assert_eq!(next.cell("PinY").unwrap().formula.text(), Some("Sheet.40!PinY"));
+}
+
+#[test]
+fn a_nameless_instance_read_by_its_master_is_renumbered_before_a_call_and_with_blanks_round_the_mark() {
+    let stems: HashMap<u32, Arc<str>> = [(7, Arc::from("Disc"))].into_iter().collect();
+    let map: HashMap<u32, u32> = [(7, 70)].into_iter().collect();
+    assert_eq!(instance_refs("Disc.7!SheetRef()+Disc.7 ! Width", &stems, &map).as_deref(), Some("Sheet.70!SheetRef()+Sheet.70 ! Width"));
+    assert_eq!(instance_refs("Big Disc.7!Width", &stems, &map), None, "the name of another master");
+}
+
+/// A shape may be named `Data Sheet.4`, and a formula reads it by that name with no quotes: the `Sheet.4` in it is no reference to shape 4.
+#[test]
+fn a_reference_by_a_name_that_ends_in_sheet_and_a_number_is_kept() {
+    for kept in ["Data Sheet.4!Width", "Width+Data Sheet.4!Width", "Pages[Site-2]! Sheet.4!EndY"] {
+        assert_eq!(rewrite_refs(kept, &map()), None, "{kept}");
+    }
+}
+
+/// The formula language takes blanks between a qualifier and its `!`.
+#[test]
+fn a_sheet_reference_with_a_blank_before_its_mark_names_the_copy() {
+    assert_eq!(rewrite_refs("Sheet.4 !Width", &map()).as_deref(), Some("Sheet.40 !Width"));
+    assert!(refers_outside("Sheet.5 !Width", &map()), "a shape not copied");
 }

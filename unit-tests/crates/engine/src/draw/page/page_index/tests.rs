@@ -1,6 +1,10 @@
 use std::sync::Arc;
 
 use diacraft_doc::{Document, Owner, Shape};
+use diacraft_sheetxml::model::cost::law_bytes;
+
+use super::*;
+use crate::draw::page_mut;
 
 /// A small repeatable generator (xorshift), so that a failure comes back with the same seed.
 struct Random(u64);
@@ -10,6 +14,9 @@ impl Random {
         self.0 ^= self.0 << 13;
         self.0 ^= self.0 >> 7;
         self.0 ^= self.0 << 17;
+        usize::try_from(self.0 % n.max(1) as u64).unwrap()
+    }
+}
 
 #[test]
 fn a_read_reserves_only_what_the_retained_page_index_leaves() {
@@ -19,6 +26,7 @@ fn a_read_reserves_only_what_the_retained_page_index_leaves() {
     const CHILD: &str = "DIACRAFT_PAGE_INDEX_BUDGET_CHILD";
     if std::env::var_os(CHILD).is_none() {
         let result = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "draw::page::page_index::tests::a_read_reserves_only_what_the_retained_page_index_leaves", "--nocapture"])
             .env(CHILD, "1")
             .output()
             .unwrap();

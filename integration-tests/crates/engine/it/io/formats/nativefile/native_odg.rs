@@ -1,15 +1,15 @@
 //! The `.odg` half of the native format in the engine: a `.diacraft` or new drawing saved as an `.odg` or `.otg` goes through the model writer
 //! (`diacraft_odg::write_with(doc, None, ..)`), the thumbnail and the generator follow the content stamp, an `.otg` is a format to open and save, and a drawing that visits
-//! `.diacraft` comes back as an `.odg` of the same content (the design's 4.1, 4.4 and 7).
+//! `.diacraft` comes back as an `.odg` of the same content.
 
 use diacraft_doc::Document;
 use diacraft_engine::{EngineError, Session};
 use serde_json::{Value, json};
 
-use crate::edit::drop_shape;
-use crate::native_common::{Dir, PINNED, made, opened, pinned, status};
-use crate::odg_build::{Drawing, TEMPLATE, part_bytes, part_of, rect};
+use crate::draw::shapes::edit::drop_shape;
 use crate::run;
+use crate::support::native_common::{Dir, PINNED, made, opened, pinned, status};
+use crate::support::odg_build::{Drawing, TEMPLATE, part_bytes, part_of, rect};
 
 /// A PNG that no rendering of ours makes: a thumbnail a file held, so that a save that kept it can be told from one that drew its own.
 fn held_png() -> Vec<u8> {
@@ -199,7 +199,7 @@ fn a_new_drawing_saved_as_odg_reopens_equal() {
 
 // -------------------------------------------------------------------------------------------------------------- the content stamp
 
-/// **The thumbnail and the generator follow the content stamp, never the dirty flag** (the design's 4.4): an `.odg` that visits `.diacraft` and comes back unedited has the thumbnail and
+/// **The thumbnail and the generator follow the content stamp, never the dirty flag**: an `.odg` that visits `.diacraft` and comes back unedited has the thumbnail and
 /// the generator it was read with; an edit, made before the `.diacraft` save or in the session that opened it, gives the thumbnail of an edited save and DiaCraft's generator; an edit and
 /// its undo is no edit; a drawing that was never read from a file has no stamp, and a thumbnail is rendered for it. (A hand mutant that takes `!s.is_dirty()` in place of the stamp
 /// comparison, or that renders a thumbnail at every save, must fail this.)
@@ -309,7 +309,7 @@ fn a_flat_drawing_saves_flat_and_reopens_equal_and_save_as_writes_it_by_the_name
 
 // ------------------------------------------------------------------------------------------------------------------------ `.otg`
 
-/// An `.otg` is a format to open and save, and no built-in template (design section 6 and 7): `file.open` makes a new unnamed drawing from it, `edit_template` opens the template itself,
+/// An `.otg` is a format to open and save, and no built-in template: `file.open` makes a new unnamed drawing from it, `edit_template` opens the template itself,
 /// and Save As writes an `.odg` (a drawing) or an `.otg` (a template) as the name says.
 #[test]
 fn an_otg_opens_as_a_new_drawing_and_saves_as_otg_when_asked() {
@@ -474,7 +474,7 @@ fn made_odg_vectors() -> Vec<(&'static str, bool, Vec<u8>)> {
 /// the lists: `compare --content`). The drawings are ones DiaCraft's model writer made, and the visit goes through a `.diacraft` file and a new session, as `roundtrip --via diacraft`
 /// does. (A hand-built `.odg` of another program differs where the writer's own rules say it does, `office:version` 1.4 on every part among them: `measure_the_visits_of_hand_built_odgs`.)
 ///
-/// **A drawing with shapes is the same content in all but the shapes' own markup until a later change**: the writer does not write a shape back as it was read yet, so the first save of
+/// **A drawing with shapes is the same content in all but the shapes' own markup**: the writer does not write a shape back as it was read yet, so the first save of
 /// an engine-made shape carries its cells in DiaCraft's data and the save of the model read from it does not (a second model save is not byte-stable for them).
 /// The package, the document level rows, `meta.xml`, `settings.xml`, the manifest, the thumbnail and the generator are the same for them already, and the shapes' elements are the only
 /// difference: this holds a visit of such a drawing to that, and holds it to the whole content when the shapes are written back as read.
@@ -519,9 +519,9 @@ fn master_order(bytes: &[u8]) -> (Vec<String>, Vec<String>) {
     )
 }
 
-/// **A second save keeps the master pages where the first wrote them**: a new drawing's package is made with the scaffold master page `Default`, and its first
-/// page, whose cells differ from that master page's layout, names a copy. The visit through `.diacraft` writes the kept master pages where the file held them, so the scaffold page the pages
-/// do not name stays ahead of the copy in the second save too, for two pages of one size and two of different sizes, in an `.odg` and an `.otg`.
+/// **A second save keeps the master pages where the first wrote them**: a new drawing's package is made with the master page `Default`, whose layout is the first
+/// page's, and a page with another layout names a copy, so no master page is left over. The visit through `.diacraft` writes the master pages where the file held them, for two pages of one
+/// size and two of different sizes, in an `.odg` and an `.otg`.
 #[test]
 fn a_second_save_keeps_the_master_pages_where_the_first_wrote_them() {
     for units in ["metric", "us"] {
@@ -545,7 +545,10 @@ fn a_second_save_keeps_the_master_pages_where_the_first_wrote_them() {
                 let what = format!("{units}, {} pages, .{extension}", if mixed { "two sizes" } else { "one size" });
                 let (first_masters, first_pages) = master_order(&dir.read(&first));
                 let (second_masters, second_pages) = master_order(&dir.read(&second));
-                assert!(first_masters.len() > 1, "{what}: the scaffold master page and a copy, in {first_masters:?}");
+                assert!(
+                    first_masters.iter().all(|m| first_pages.contains(m)),
+                    "{what}: a master page is left over, in {first_masters:?} for {first_pages:?}"
+                );
                 assert_eq!(first_masters, second_masters, "{what}: the master pages, in order");
                 assert_eq!(first_pages, second_pages, "{what}: the master page each page names");
             }
@@ -612,18 +615,20 @@ fn a_drawing_with_window_settings_is_saved_as_an_odg_or_refused_in_words() {
     }
 }
 
-/// What a person's VSDX file gave a drawing is not DiaCraft's own skeleton, and is not left out: a `.diacraft` drawing that came from a VSDX file (its package data held, with a part no
-/// field reads) is refused as an `.odg` in words, with the ways out, and nothing is written; a drawing started from a built-in template, whose VSDX data is exactly the skeleton's, is
-/// written, and so is one whose window settings were turned, or refused in words until a later change writes them (never in a way that drops them).
+/// A drawing started from a built-in template, whose VSDX data is exactly the skeleton's, is written as an `.odg` with its Snap & Glue words. A `.diacraft` drawing whose page has no size is
+/// written on letter paper, and the save tells it (`docs/commands/file.md`). The part of its VSDX file that no field reads crosses (`across.rs`, `vsdx_to_odg_to_vsdx_is_the_same_model`).
 #[test]
-fn only_the_skeletons_own_vsdx_data_is_left_out_and_a_persons_is_refused_in_words() {
+fn a_template_drawing_is_written_as_an_odg_and_one_whose_page_has_no_size_is_written_on_letter_paper() {
     let dir = Dir::new();
     let mut from_vsdx = pinned();
-    run(&mut from_vsdx, "file.open", json!({ "path": dir.write("v.vsdx", &crate::native_common::vsdx_drawing()) }));
+    run(&mut from_vsdx, "file.open", json!({ "path": dir.write("v.vsdx", &crate::support::native_common::vsdx_drawing()) }));
     run(&mut from_vsdx, "file.save_as", json!({ "path": dir.path("v.diacraft") }));
-    let words = refusal(&mut from_vsdx, "file.save_as", json!({ "path": dir.path("v.odg") }));
-    assert!(words.contains("Nothing was written") && words.contains(".diacraft") && words.contains(".vsdx"), "{words}");
-    assert!(!dir.files().contains(&"v.odg".to_owned()));
+    let saved = run(&mut from_vsdx, "file.save_as", json!({ "path": dir.path("v.odg") }));
+    assert!(saved["warnings"].to_string().contains("2 pages of the drawing have no width or no height"), "{saved}");
+    let written = opened(&dir.path("v.odg"));
+    let page = written.document().unwrap().pages.get(0).unwrap().clone();
+    let size = ["PageWidth", "PageHeight"].map(|name| page.sheet.cell(name).and_then(|c| c.value.as_ref()?.number()));
+    assert_eq!(size, [Some(8.5), Some(11.0)]);
     // A built-in template's drawing: the skeleton data goes, the Snap & Glue words stay, and the file reads back as the same picture.
     for id in ["c4_diagram", "basic_flowchart"] {
         let mut s = Session::isolated();

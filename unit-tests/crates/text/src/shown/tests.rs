@@ -29,7 +29,7 @@ fn characters_past_the_text_are_none() {
     let shown = ShownText::new(&[run("ab", 0)]);
     assert_eq!(shown.of(1..9), "b");
     assert_eq!(shown.of(7..9), "");
-    #[allow(clippy::reversed_empty_ranges, reason = "a hostile range")]
+    #[expect(clippy::reversed_empty_ranges, reason = "a hostile range")]
     {
         assert_eq!(shown.of(2..1), "");
     }

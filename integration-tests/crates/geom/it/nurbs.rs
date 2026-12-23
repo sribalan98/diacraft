@@ -312,6 +312,7 @@ fn degree_one_is_a_polyline_through_the_control_points() {
 /// A degree 3 spline of several pieces: each span is a cubic Bezier through the spline's own points at the knots, the path is continuous, and it is smooth
 /// (C1) at the joins, which a cubic B-spline with simple knots is.
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "the test's spans number four")]
 fn a_spline_of_many_pieces_is_continuous_and_smooth() {
     let pts: Vec<Point> = (0..7).map(|i| p(i as f64, ((i * 7) % 5) as f64)).collect();
     // Seven points, degree 3, clamped knots 0 0 0 0 1 2 3 4 (4 4 4 are implied): four spans.
@@ -380,6 +381,7 @@ fn gap(path: &BezPath, curve: &NurbsCurve) -> f64 {
 
 /// The row and the exact curve of a single span spline of `n` control points `(i, ys[i])` with the weights `weights`, of degree `n - 1`: one Bezier span, the
 /// worst case for a cubic that stands for it.
+#[expect(clippy::cast_precision_loss, reason = "the test's splines have at most 26 control points")]
 fn one_span(ys: &[f64], weights: &[f64]) -> (GeomRow, NurbsCurve) {
     let n = ys.len();
     let points: Vec<Point> = ys.iter().enumerate().map(|(i, y)| p(i as f64, *y)).collect();
@@ -393,8 +395,9 @@ fn one_span(ys: &[f64], weights: &[f64]) -> (GeomRow, NurbsCurve) {
     (row, NurbsCurve::new((n - 1) as f64, points, weights.to_vec(), &listed).unwrap())
 }
 
-/// The spline's curve is within the tolerance of the path (the curve is the textbook one; weights are honoured). Review finding 1: a Hermite
-/// cubic tested only at the middle of its span passes an error that is antisymmetric about it, and a degree 5 S curve came out as one flat cubic, 8.94 off.
+/// The spline's curve is within the tolerance of the path (the curve is the textbook one; weights are honoured). A Hermite cubic
+/// tested only at the middle of its span passes an error that is antisymmetric about it: a degree 5 S curve would come out as one flat cubic, 8.94
+/// off.
 #[test]
 fn a_degree_five_s_curve_is_drawn_within_the_tolerance() {
     let (row, exact) = one_span(&[0.0, 0.0, -50.0, 50.0, 0.0, 0.0], &[1.0; 6]);
@@ -406,6 +409,7 @@ fn a_degree_five_s_curve_is_drawn_within_the_tolerance() {
 }
 
 /// `n choose k`, as a number.
+#[expect(clippy::cast_precision_loss, reason = "the test's degree is at most 25")]
 fn binomial(n: usize, k: usize) -> f64 {
     (0..k).fold(1.0, |acc, i| acc * (n - i) as f64 / (i + 1) as f64)
 }
@@ -438,19 +442,21 @@ fn assert_within_or_warned(ys: &[f64], limit: f64, what: &str) {
     assert!(built.warnings.iter().all(|w| w.kind == WarningKind::CurveApproximate), "{what}: {:?}", built.warnings);
 }
 
-/// Review round 2, finding 2: x 0 to 7 and y controls 0, 0, 5, -13, 13, -5, 0, 0, degree 7, came out as one flat cubic, 0.39 off, with no warning: three checks (a quarter,
-/// a half, three quarters) leave a degree 7 error free to be 0 at all three. A polynomial curve of degree `d` has a Hermite error of the form `u^2 (1-u)^2 q(u)` with
-/// `q` of degree `d - 4`, so it takes `d - 3` interior checks to be sure it is not 0 at all of them (`d` for a rational curve, whose numerator has degree `d + 3`).
+/// x 0 to 7 and y controls 0, 0, 5, -13, 13, -5, 0, 0, degree 7, would come out as one flat cubic, 0.39 off, with no warning if only three checks (a
+/// quarter, a half, three quarters) are used: they leave a degree 7 error free to be 0 at all three. A polynomial curve of degree `d` has a Hermite
+/// error of the form `u^2 (1-u)^2 q(u)` with `q` of degree `d - 4`, so it takes `d - 3` interior checks to be sure it is not 0 at all of them (`d`
+/// for a rational curve, whose numerator has degree `d + 3`).
 #[test]
 fn a_degree_seven_curve_that_three_checks_miss_is_drawn_within_the_tolerance() {
-    assert_within_or_warned(&[0.0, 0.0, 5.0, -13.0, 13.0, -5.0, 0.0, 0.0], 2e-7, "the review's degree 7 curve");
+    assert_within_or_warned(&[0.0, 0.0, 5.0, -13.0, 13.0, -5.0, 0.0, 0.0], 2e-7, "a degree 7 curve");
 }
 
 /// Every check point matters: for each degree whose checks are exactly `d - 3` points (so the middle is one of them, and the degrees are even: 6, 10, 16), and for each of
 /// the points, a curve whose error is 0 at every other check point and nowhere else is drawn within the tolerance. Dropping any one of the points, or fewer than `d - 3`
-/// checks, lets one of these curves through as a flat cubic. At degree 6 the points are a quarter, a half and three quarters, and the curves are the review's, with the
+/// checks, lets one of these curves through as a flat cubic. At degree 6 the points are a quarter, a half and three quarters, and the curves have the
 /// error's roots at {1/2, 1/4} (caught only at 3/4) and {1/2, 3/4} (caught only at 1/4).
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "the test's degrees are at most 16")]
 fn every_check_point_is_needed_to_see_a_curve_whose_error_is_zero_at_the_others() {
     for degree in [6usize, 10, 16] {
         let checks = degree - 3;
@@ -467,8 +473,9 @@ fn every_check_point_is_needed_to_see_a_curve_whose_error_is_zero_at_the_others(
 }
 
 /// And degrees 7, 11 and 16 with the most roots a nonzero error can have (`d - 4`), among them the three points three checks would make (a quarter, a half, three
-/// quarters), so that a flat cubic is as good as the curve at every one of those three. Review round 2 names degrees 11 and 16 beside the degree 7 curve above.
+/// quarters), so that a flat cubic is as good as the curve at every one of those three.
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "the test's degrees are at most 16")]
 fn degrees_seven_eleven_and_sixteen_are_drawn_within_the_tolerance() {
     for degree in [7usize, 11, 16] {
         let mut roots = vec![0.25, 0.5, 0.75];
@@ -480,9 +487,10 @@ fn degrees_seven_eleven_and_sixteen_are_drawn_within_the_tolerance() {
     }
 }
 
-/// Review finding 1, the warning: higher degrees and wild controls are drawn within the tolerance of the curve, or the row says they are not. The cutting into cubics
+/// Higher degrees and wild controls are drawn within the tolerance of the curve, or the row says they are not. The cutting into cubics
 /// stops at a depth; a curve that needs more is drawn as near as it came, with `CurveApproximate`, and is not drawn flat with no word.
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "the test's degree is at most 25")]
 fn a_curve_is_within_the_tolerance_or_the_row_says_it_is_not() {
     for degree in [5usize, 9, 15, 25] {
         for amplitude in [1.0, 40.0, 1e6] {
@@ -509,9 +517,9 @@ fn a_curve_the_cutting_cannot_follow_is_warned() {
     assert!(!segments(&built.stroke).is_empty(), "and it is drawn");
 }
 
-/// The same for a rational cubic, which is not a polynomial and so not one cubic either: an S of control points with the weights 1, 4, 4, 1, which turns the curve
-/// about its middle, where the error of a cubic through the ends and their slopes is 0 (review: 0.598 off before). Weights are honoured, and the
-/// path is not the curve of equal weights either.
+/// The same for a rational cubic, which is not a polynomial and so not one cubic either: an S of control points with the weights 1, 4, 4, 1, which
+/// turns the curve about its middle, where the error of a cubic through the ends and their slopes is 0; a single cubic is 0.598 off. Weights are
+/// honoured, and the path is not the curve of equal weights either.
 #[test]
 fn a_rational_cubic_is_drawn_within_the_tolerance() {
     let (row, exact) = one_span(&[0.0, 3.0, -3.0, 0.0], &[1.0, 4.0, 4.0, 1.0]);

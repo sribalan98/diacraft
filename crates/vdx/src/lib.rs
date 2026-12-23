@@ -9,6 +9,14 @@
 
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 #![forbid(unsafe_code)]
+#![allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_precision_loss,
+    reason = "base64 sextets and accumulated bits are bounded, and sizes are checked against MAX_FILE_BYTES and the reader limits before the cast"
+)]
+
+pub mod report;
 
 mod base64;
 mod carried;
@@ -18,7 +26,6 @@ mod ns;
 mod picture;
 mod properties;
 mod reader;
-pub mod report;
 mod sections;
 mod shapes;
 mod sheet;
@@ -35,7 +42,6 @@ use std::borrow::Cow;
 
 use diacraft_container::xml::{ParseOptions, ParseSize, PullLimits, XmlError, XmlLimits, XmlText, parse_measured, parse_size};
 use diacraft_doc::Document;
-
 use limits::TREE_ITEM_BYTES;
 use reader::Reader;
 
@@ -138,7 +144,9 @@ fn missing_mark(bytes: &[u8]) -> Option<[u8; 2]> {
 }
 
 #[cfg(test)]
+#[path = "../../../unit-tests/crates/vdx/src/lib/tests.rs"]
 mod tests;
 
 #[cfg(kani)]
+#[path = "../../../kani-tests/crates/vdx/src/lib/kani_proofs.rs"]
 mod kani_proofs;

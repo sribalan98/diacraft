@@ -1,13 +1,13 @@
 //! **The text of the `User` and `Field` rows of a file another program wrote is written as it was read, on every route**.
 //!
-//! Gave the `Value` of a `User` or `Field` row that holds a text the unit `STR` in every file DiaCraft writes. The reference recheck of 0.2.4 found that the model route did it for a
-//! drawing that came out of the package of another program: a file whose extended properties name another program (any program that is not DiaCraft), with a `User` row whose `Value` is
-//! a text and says no unit, gained `U="STR"` on the trip through `.diacraft` (the content check of the trip counted one difference and its model check turned false, and one file of the corpus was
-//! changed so). A save into the file kept the cell as it was. **A save from the model states the units only in a drawing that came from no VSDX package, or from one whose extended properties name
-//! DiaCraft** (`diacraft_doc::units_are_ours_to_state`). A save into a file adds none to a cell the file holds, whatever it names (owner, 2026-12-07).
+//! The `Value` of a `User` or `Field` row that holds a text says the unit `STR` where the drawing is DiaCraft's own. A file whose extended properties
+//! name another program (any program that is not DiaCraft), with a `User` row whose `Value` is
+//! a text and says no unit, gains no `U="STR"` on a trip through `.diacraft`. A save into the file keeps the cell as it was. **A save from the model
+//! states the units only in a drawing that came from no VSDX package, or from one whose extended properties name DiaCraft**
+//! (`diacraft_doc::units_are_ours_to_state`). A save into a file adds none to a cell the file holds, whatever it names.
 //!
 //! **A date field** (a `Field` row whose `Type` is 5) is typed by its `Type`, and its cached value is a date's: a text that no date can be read from, in a drawing that holds no time, stays as it was
-//! read (it was given `STR` by the same pass, where the files hold `U` `DATE` and a date), and a text a date is read from is the date with `DATE`.
+//! read, and a text a date is read from is the date with `DATE`.
 //!
 //! Every test reads the bytes of the file a save wrote.
 
@@ -16,9 +16,9 @@ use diacraft_opc::xml::{El, Node, parse};
 use diacraft_testkit::package::{MasterSpec, PageSpec, VsdxBuilder, cell, shape, shape_with};
 use serde_json::json;
 
-use crate::native_common::Dir;
-use crate::odg_build::{DRAWING, Drawing, package, rect};
 use crate::run;
+use crate::support::native_common::Dir;
+use crate::support::odg_build::{DRAWING, Drawing, package, rect};
 
 /// `V`, `U` and `F` of a cell.
 type Said = (Option<String>, Option<String>, Option<String>);

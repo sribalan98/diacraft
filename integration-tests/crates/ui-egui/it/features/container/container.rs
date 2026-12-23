@@ -4,10 +4,13 @@
 
 mod designs;
 
+use diacraft_ui_egui::theme::Tokens;
+use egui::accesskit::{Role, Toggled};
+use egui_kittest::kittest::{NodeT, Queryable};
 use serde_json::{Value as Json, json};
 
-use crate::editing::edit_window;
-use crate::support::{Rest, Window, press, run_command};
+use crate::edit::text::editing::edit_window;
+use crate::support::{Rest, Window, colour_at, move_to, press, run_command};
 
 fn drop_at(w: &mut Window, master: &str, x: f64, y: f64) -> u32 {
     w.state_mut().execute("shape.drop", &json!({"master": master, "page": 1, "x": x, "y": y})).unwrap()["id"].as_u64().unwrap() as u32
@@ -56,9 +59,10 @@ fn the_container_gallery_puts_a_container_round_the_shapes_selected_and_selects_
     assert_eq!(all["containers"][0]["style"], "tint-strip");
     assert_eq!(all["containers"][0]["members"], json!([a, b]));
     assert!(tabs(&w).last().is_some_and(|t| t == "Container Format"), "the tab shows at the right end of the row: {:?}", tabs(&w));
-    // One undo step took it back.
+    // One undo step took it back: the page has no shape of its number, and the command says so.
     run_command(&mut w, "edit.undo", json!({}));
-    assert!(info(&mut w, &[c])["containers"].as_array().unwrap().is_empty());
+    let gone = w.state_mut().execute("container.info", &json!({"ids": [c]})).unwrap_err();
+    assert!(gone.to_string().contains(&format!("has no shape {c}")), "{gone}");
     assert_eq!(w.state().ui_panics(), 0);
 }
 
@@ -120,8 +124,48 @@ fn the_container_format_tab_sends_the_engines_commands_for_the_container_selecte
     assert_eq!(w.state().ui_panics(), 0);
 }
 
-/// (observed that the reference's frame offers no way to change its lock, census; owner ruling, 2026-12-06,
-/// Q-LOCKFRAME (a)): the window's Lock Container is refused for a cross-functional flowchart's frame in the engine's words and is greyed while the frame is selected beside a container of ours,
+#[test]
+fn lock_container_shows_whether_the_container_is_locked() {
+    let (mut w, _a, _b) = two_selected();
+    press(&mut w, "ribbon.Insert.ContainerGallery");
+    w.rest();
+    press(&mut w, "menu.container.strip");
+    w.rest();
+    run_command(&mut w, "window.tab", json!({"tab": "Container Format"}));
+    let lock = "ribbon.Container Format.ContainerLock";
+    let button = w.state().element(lock).unwrap_or_else(|| panic!("{lock} is not drawn")).rect;
+    let probe = button.left_top() + egui::vec2(6.0, 6.0);
+    let away = egui::pos2(button.center().x, button.bottom() + 200.0);
+    let toggled = |w: &Window| w.get_by_role_and_label(Role::Button, "Lock Container").accesskit_node().toggled();
+    move_to(&mut w, away);
+    w.rest();
+    let accent = Tokens::get(&w.ctx).accent_soft.to_array().map(|n| f32::from(n) / 255.0);
+    let off = colour_at(&w, probe);
+    assert_ne!(toggled(&w), Some(Toggled::True), "Lock Container reads off before the press");
+    press(&mut w, lock);
+    w.rest();
+    move_to(&mut w, away);
+    w.rest();
+    assert_eq!(toggled(&w), Some(Toggled::True), "Lock Container reads on while the container is locked");
+    let on = colour_at(&w, probe);
+    for k in 0..3 {
+        assert!((on[k] - accent[k]).abs() < 0.05, "the locked button is drawn pressed: {on:?} against {accent:?}");
+    }
+    assert!((0..3).any(|k| (on[k] - off[k]).abs() > 0.02), "the pressed background differs from the resting one: {off:?} against {on:?}");
+    press(&mut w, lock);
+    w.rest();
+    move_to(&mut w, away);
+    w.rest();
+    assert_ne!(toggled(&w), Some(Toggled::True), "Lock Container reads off after the second press");
+    let after = colour_at(&w, probe);
+    for k in 0..3 {
+        assert!((after[k] - off[k]).abs() < 0.02, "the background returns when the container is unlocked: {off:?} against {after:?}");
+    }
+    assert_eq!(w.state().ui_panics(), 0);
+}
+
+/// Observed that the reference's frame offers no way to change its lock: the window's Lock Container is refused for a cross-functional
+/// flowchart's frame in the engine's words and is greyed while the frame is selected beside a container of ours,
 /// which brings the tab (the frame brings none); it is live for a lane.
 #[test]
 fn lock_container_is_greyed_for_a_cross_functional_flowcharts_frame_and_live_for_a_lane() {
@@ -250,14 +294,14 @@ fn a_container_moved_by_a_key_leaves_a_member_a_guard_holds_and_the_status_bar_s
     };
     let (rect_x, begin_x) = (pin(&w, a, "PinX"), pin(&w, line, "BeginX"));
     select(&mut w, &[c]);
-    crate::editing::key(&mut w, egui::Key::ArrowRight, egui::Modifiers::SHIFT);
+    crate::edit::text::editing::key(&mut w, egui::Key::ArrowRight, egui::Modifiers::SHIFT);
     assert!(pin(&w, a, "PinX") > rect_x, "the free member went with its container");
     assert_eq!(pin(&w, line, "BeginX"), begin_x, "the guarded one stayed");
     let notice = w.state().notice().unwrap_or_default().to_owned();
     assert!(notice.contains(&format!("shape {line} ")) && notice.contains("GUARD") && notice.contains("left where it was"), "{notice}");
 }
 
-/// Seed, census: a legend's lists and its field container hold `User.msvSDContainerNoRibbon` TRUE and bring no
+/// A legend's lists and its field container hold `User.msvSDContainerNoRibbon` TRUE and bring no
 /// tab; a container of ours, which holds no such row, does.
 #[test]
 fn a_selected_legend_container_brings_no_container_format_tab_and_a_plain_container_does() {
@@ -277,7 +321,7 @@ fn a_selected_legend_container_brings_no_container_format_tab_and_a_plain_contai
     assert_eq!(w.state().ui_panics(), 0);
 }
 
-/// Census: a cross-functional flowchart's frame and lane, a BPMN pool and its lane bring no tab; the window's commands act on them all the same, and a container of ours
+/// A cross-functional flowchart's frame and lane, a BPMN pool and its lane bring no tab; the window's commands act on them all the same, and a container of ours
 /// brings the tab.
 #[test]
 fn a_selected_flowchart_frame_lane_and_bpmn_pool_bring_no_container_format_tab_and_the_commands_act() {
@@ -318,7 +362,7 @@ fn a_selected_flowchart_frame_lane_and_bpmn_pool_bring_no_container_format_tab_a
 #[test]
 #[ignore = "writes pictures of the Container Format tab to CFTAB_WINDOW_DUMP, for a person to look at"]
 fn a_look_at_the_container_format_tab() {
-    use crate::stencils::{Textures, paint, save_png};
+    use crate::stencils::stencils::{Textures, paint, save_png};
     let dir = std::path::PathBuf::from(std::env::var_os("CFTAB_WINDOW_DUMP").expect("CFTAB_WINDOW_DUMP names the folder to write to"));
     for theme in ["light", "dark"] {
         let textures = Textures::default();

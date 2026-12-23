@@ -4,8 +4,8 @@
 //! zone, or Never), Total Rows, and Linked Rows (the rows linked to at least one shape).
 //!
 //! **What OK sends** is a draft until then, and Cancel drops it. A new name is `data.set {rename}`, with the refusal of Rename (`data_source.rs`: not empty, no other data set's), and a
-//! new rule is `data.set {replace_links}`. When both changed they are sent as one step of Undo called Data Properties, which is what the census read after a change of the rule (
-//! 2026-12-13), and a change of one alone is the step its own command makes (Rename Data Set, or Data Properties). OK with nothing changed sends nothing.
+//! new rule is `data.set {replace_links}`. When both changed they are sent as one step of Undo called Data Properties, as the reference does after a change of the rule, and a
+//! change of one alone is the step its own command makes (Rename Data Set, or Data Properties). OK with nothing changed sends nothing.
 //!
 //! **Ours**, not read: that a name changed alone is Rename Data Set, and that Rename's refusal is the same in this box.
 
@@ -17,10 +17,8 @@ use serde_json::{Value, json};
 
 use super::data_source::{name_refusal, words};
 use crate::app::DiacraftApp;
-use crate::shape_data::words as refusal_words;
-use crate::theme::{self, Tokens, size};
-
-type Seen = Vec<(String, egui::Rect, bool)>;
+use crate::dialogs::shape_data::words as refusal_words;
+use crate::window::theme::{self, Tokens, size};
 
 /// The title of the dialog.
 const TITLE: &str = "Source Properties";
@@ -50,6 +48,8 @@ pub(super) struct SourceProperties {
     rule: LinkReplace,
     error: Option<String>,
 }
+
+type Seen = Vec<(String, egui::Rect, bool)>;
 
 impl SourceProperties {
     /// What the window state says of the dialog.
@@ -154,7 +154,7 @@ impl DiacraftApp {
             ui.add_space(10.0);
             pressed = buttons(ui, &mut seen).or(pressed);
         });
-        crate::ask::keep_centred(ctx, modal.response.rect);
+        crate::dialogs::ask::keep_centred(ctx, modal.response.rect);
         for (name, rect, enabled) in seen {
             self.note(name, rect, enabled);
         }
@@ -283,7 +283,7 @@ fn replace_choices(ui: &mut Ui, t: &Tokens, d: &mut SourceProperties, seen: &mut
 fn buttons(ui: &mut Ui, seen: &mut Seen) -> Option<Press> {
     let mut pressed = None;
     ui.horizontal(|ui| {
-        crate::widgets::dialog_help(ui, "source_properties", None);
+        crate::window::widgets::dialog_help(ui, "source_properties", None);
         for (label, name, press) in [("OK", "externaldata.source.ok", Press::Ok), ("Cancel", "externaldata.source.cancel", Press::Cancel)] {
             let button = ui.add(egui::Button::new(words(label)).min_size(vec2(84.0, 26.0)));
             seen.push((name.to_owned(), button.rect, true));
@@ -296,5 +296,5 @@ fn buttons(ui: &mut Ui, seen: &mut Seen) -> Option<Press> {
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../../unit-tests/crates/ui-egui/src/panes/external_data/source_properties/tests.rs"]
+mod tests;

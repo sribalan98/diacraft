@@ -1,3 +1,5 @@
+//! Kani harnesses of a box held to a guide point: [`point_holds`], for any finite box, point and shift on both
+//! axes, and for the box edges, shifts and points of a grid on one. Each harness says its law; what is not proved is the last section of this file.
 
 use super::{Anchor, Axis, Edges, ON_POINT, Rect, Subject, point_holds};
 
@@ -105,3 +107,8 @@ fn only_a_box_is_held_to_a_guide_point() {
     let holds = point_holds(kani::any(), (kani::any(), kani::any()), &subject, (kani::any(), kani::any()));
     assert!(holds[0].is_none() && holds[1].is_none());
 }
+
+// --- Not proved here ---
+
+// **Not proved here:** the part a hold names for any finite box, point and shift. With every number free, the law ran past 600 seconds (the checker
+// matches the sums of the law against those of the function as circuits), on both axes and on one; the grid takes its place.

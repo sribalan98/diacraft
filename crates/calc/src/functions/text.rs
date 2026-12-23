@@ -1,6 +1,6 @@
 //! Strings, formats and text measure: `LEN`, `LEFT`, `RIGHT`, `MID`, `FIND`, `REPLACE`, `SUBSTITUTE`, `TRIM`, `REPT`,
 //! `UPPER`, `LOWER`, `CHAR`, `UNICHAR`, `INDEX`, `LOOKUP`, `STRSAME`, `STRSAMEEX`, `FORMAT`, `FORMATEX`, `FIELDPICTURE`, `DECIMALSEP`,
-//! `LISTSEP`, `REWIDEN` and `SHAPETEXT`; `TEXTWIDTH` and `TEXTHEIGHT` check their argument and measure the text with `fn_measure.rs`.
+//! `LISTSEP`, `REWIDEN` and `SHAPETEXT`; `TEXTWIDTH` and `TEXTHEIGHT` check their argument and measure the text with `measure.rs`.
 //!
 //! **What a character is (project rule):** a UTF-16 code unit. A cut between the halves of a pair gives U+FFFD, and a string cannot
 //! hold a lone half, so `UNICHAR` of one is U+FFFD too. Every search is linear in the text, every result is capped at
@@ -12,17 +12,12 @@ use diacraft_doc::{CellAddr, ShapeRef, SheetRef, TextPart};
 use diacraft_formula::Expr;
 use diacraft_units::{Quantity, Unit};
 
-use crate::convert::{signed_int, signed_long, slot, unsigned_int};
+use crate::eval::calls::convert::{bad_argument, signed_int, signed_long, slot, unsigned_int};
+use crate::eval::calls::registry::{FnDef, Slots, eager, eager_seeing, lazy};
+use crate::eval::values::value::{CellError, Value};
 use crate::eval::{Env, Evaluator, Site};
-use crate::picture::{self, Cast, Dst, Locale, PictureFailure, Subject};
-use crate::registry::{FnDef, eager, eager_seeing, lazy};
-use crate::rules::{BAD_ARGUMENT_ERROR, LOOP_ERROR, MAX_TEXT_BYTES};
-use crate::value::{CellError, Value};
-
-type Slots<'a> = &'a [Option<Value>];
-
-fn bad() -> Value {
-    Value::Error(BAD_ARGUMENT_ERROR)
+use crate::functions::picture::{self, Cast, Dst, Locale, PictureFailure, Subject};
+use crate::rules::{LOOP_ERROR, MAX_TEXT_BYTES};
 
 pub(crate) static DEFS: &[FnDef] = &[
     eager("CHAR", 1, 1, char_fn),
@@ -64,8 +59,6 @@ impl Evaluator<'_, '_> {
             _ => Ok(None),
         }
     }
-}
-
 }
 
 fn text_value(s: String) -> Value {
@@ -116,7 +109,7 @@ fn flag_or(ev: &mut Evaluator<'_, '_>, site: &Site<'_>, slots: Slots<'_>, i: usi
 }
 
 /// The locale marks: an LCID if one is given, else the file's `Language`, else en-US.
-fn locale(ev: &Evaluator<'_, '_>, lcid: Option<u32>) -> Locale {
+pub(crate) fn locale(ev: &Evaluator<'_, '_>, lcid: Option<u32>) -> Locale {
     match lcid {
         Some(l) if l != 0 => Locale::of_lcid(l),
         _ => ev.doc.props.language.as_deref().map_or(Locale::EN_US, Locale::of_tag),
@@ -130,7 +123,7 @@ fn charge(ev: &mut Evaluator<'_, '_>, len: usize) -> Result<(), Value> {
 
 // ------------------------------------------------------------------------------------------------------------------------------
 // Length and cuts.
-
+#[expect(clippy::cast_precision_loss, reason = "a text is capped at MAX_TEXT_BYTES")]
 fn len(ev: &mut Evaluator<'_, '_>, _: &Site<'_>, slots: Slots<'_>) -> Value {
     match arg_str(ev, slots, 0) {
         Ok(t) => Value::num(t.encode_utf16().count() as f64),
@@ -138,6 +131,8 @@ fn len(ev: &mut Evaluator<'_, '_>, _: &Site<'_>, slots: Slots<'_>) -> Value {
     }
 }
 
+// Holds the count to the text length.
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "the count is non-negative and held to the text length")]
 fn left(ev: &mut Evaluator<'_, '_>, site: &Site<'_>, slots: Slots<'_>) -> Value {
     let t = match arg_str(ev, slots, 0) {
         Ok(t) => units(&t),
@@ -151,7 +146,7 @@ fn left(ev: &mut Evaluator<'_, '_>, site: &Site<'_>, slots: Slots<'_>) -> Value 
     let take = if n < 0 || n as usize > t.len() { t.len() } else { n as usize };
     text_value(from_units(t.get(..take).unwrap_or(&[])))
 }
-
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "the count is held to the text length")]
 fn right(ev: &mut Evaluator<'_, '_>, site: &Site<'_>, slots: Slots<'_>) -> Value {
     let t = match arg_str(ev, slots, 0) {
         Ok(t) => units(&t),
@@ -165,6 +160,8 @@ fn right(ev: &mut Evaluator<'_, '_>, site: &Site<'_>, slots: Slots<'_>) -> Value
     text_value(from_units(t.get(t.len() - take..).unwrap_or(&[])))
 }
 
+// Hold the start and count to the text length.
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "the start and count are held to the text length")]
 fn mid(ev: &mut Evaluator<'_, '_>, site: &Site<'_>, slots: Slots<'_>) -> Value {
     let t = match arg_str(ev, slots, 0) {
         Ok(t) => units(&t),
@@ -190,6 +187,8 @@ fn mid(ev: &mut Evaluator<'_, '_>, site: &Site<'_>, slots: Slots<'_>) -> Value {
     text_value(from_units(t.get(from..end).unwrap_or(&[])))
 }
 
+// Holds the start and count to the text length.
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "the start and count are held to the text length")]
 fn replace(ev: &mut Evaluator<'_, '_>, site: &Site<'_>, slots: Slots<'_>) -> Value {
     let t = match arg_str(ev, slots, 0) {
         Ok(t) => units(&t),
@@ -229,6 +228,8 @@ fn replace(ev: &mut Evaluator<'_, '_>, site: &Site<'_>, slots: Slots<'_>) -> Val
     text_value(result)
 }
 
+// Holds the count non-negative and the product to MAX_TEXT_BYTES.
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "the count is non-negative and the product is held")]
 fn rept(ev: &mut Evaluator<'_, '_>, site: &Site<'_>, slots: Slots<'_>) -> Value {
     let t = match arg_str(ev, slots, 0) {
         Ok(t) => t,
@@ -347,6 +348,8 @@ fn unit_of_char(chars: &[char], index: usize) -> usize {
     chars.iter().take(index).map(|c| c.len_utf16()).sum()
 }
 
+// Bounds the start and text length.
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::cast_precision_loss, reason = "the start and text length are bounded")]
 fn find(ev: &mut Evaluator<'_, '_>, site: &Site<'_>, slots: Slots<'_>) -> Value {
     let needle = match arg_str(ev, slots, 0) {
         Ok(t) => t,
@@ -434,6 +437,9 @@ fn substitute(ev: &mut Evaluator<'_, '_>, site: &Site<'_>, slots: Slots<'_>) -> 
         at = found + pin.len();
         if which.is_none() || which == Some(seen) {
             out.extend(original.get(copied..found).unwrap_or(&[]));
+            if let Err(e) = charge(ev, new.len()) {
+                return e;
+            }
             out.push_str(&new);
             copied = at;
             if which.is_some() {
@@ -464,6 +470,8 @@ fn delimiter(ev: &mut Evaluator<'_, '_>, slots: Slots<'_>, i: usize) -> Result<A
     }
 }
 
+// Cuts a non-negative position.
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "the position is non-negative and cut")]
 fn index(ev: &mut Evaluator<'_, '_>, site: &Site<'_>, slots: Slots<'_>) -> Value {
     // `errorvalue` may be an error that is the result: so this function sees the failures, and gives back those of the arguments it reads.
     for i in 0..3 {
@@ -478,7 +486,7 @@ fn index(ev: &mut Evaluator<'_, '_>, site: &Site<'_>, slots: Slots<'_>) -> Value
             Ok(n) => n,
             Err(e) => return e,
         },
-        None => return bad(),
+        None => return bad_argument(),
     };
     let list = match arg_str(ev, slots, 1) {
         Ok(t) => t,
@@ -511,7 +519,7 @@ fn index(ev: &mut Evaluator<'_, '_>, site: &Site<'_>, slots: Slots<'_>) -> Value
         },
     }
 }
-
+#[expect(clippy::cast_precision_loss, reason = "a list holds far fewer than 2^53 items")]
 fn lookup(ev: &mut Evaluator<'_, '_>, _: &Site<'_>, slots: Slots<'_>) -> Value {
     let key = match arg_str(ev, slots, 0) {
         Ok(t) => t,
@@ -606,7 +614,6 @@ fn cp1252(code: u16) -> char {
     let c = if (128..160).contains(&code) { HIGH.get(usize::from(code) - 128).copied().unwrap_or(u32::from(code)) } else { u32::from(code) };
     char::from_u32(c).unwrap_or('\u{fffd}')
 }
-
 fn char_fn(ev: &mut Evaluator<'_, '_>, site: &Site<'_>, slots: Slots<'_>) -> Value {
     let n = match slot(slots, 0).and_then(|v| ev.read_double(v, site.env)).and_then(unsigned_int) {
         Ok(n) => n,
@@ -618,7 +625,6 @@ fn char_fn(ev: &mut Evaluator<'_, '_>, site: &Site<'_>, slots: Slots<'_>) -> Val
     }
     text_value(cp1252(n).to_string())
 }
-
 fn unichar(ev: &mut Evaluator<'_, '_>, site: &Site<'_>, slots: Slots<'_>) -> Value {
     let n = match slot(slots, 0).and_then(|v| ev.read_double(v, site.env)).and_then(unsigned_int) {
         Ok(n) => n,
@@ -630,16 +636,13 @@ fn unichar(ev: &mut Evaluator<'_, '_>, site: &Site<'_>, slots: Slots<'_>) -> Val
     // A lone surrogate half cannot be held by a string: U+FFFD.
     text_value(char::from_u32(u32::from(n)).unwrap_or('\u{fffd}').to_string())
 }
-
 fn decimalsep(ev: &mut Evaluator<'_, '_>, _: &Site<'_>, _: Slots<'_>) -> Value {
     text_value(locale(ev, None).decimal.to_string())
 }
-
 fn listsep(_: &mut Evaluator<'_, '_>, _: &Site<'_>, _: Slots<'_>) -> Value {
     // Project rule: a comma, which parses in any locale.
     text_value(",".to_owned())
 }
-
 fn rewiden(ev: &mut Evaluator<'_, '_>, _: &Site<'_>, slots: Slots<'_>) -> Value {
     // Project rule: the text unchanged.
     if let Err(e) = arg_str(ev, slots, 0).and_then(|_| arg_str(ev, slots, 1)) {
@@ -667,14 +670,12 @@ fn subject(ev: &mut Evaluator<'_, '_>, v: &Value) -> Result<Subject, Value> {
         other => Subject::Text(read_str(ev, other)?.to_string()),
     })
 }
-
 fn failure(f: PictureFailure, name: &str) -> Value {
     match f {
         PictureFailure::Error(e) => Value::Error(e),
         PictureFailure::Unsupported => Value::unsupported(name),
     }
 }
-
 fn format_fn(ev: &mut Evaluator<'_, '_>, _: &Site<'_>, slots: Slots<'_>) -> Value {
     let value = match slot(slots, 0) {
         Ok(v) => v.clone(),
@@ -689,7 +690,7 @@ fn format_fn(ev: &mut Evaluator<'_, '_>, _: &Site<'_>, slots: Slots<'_>) -> Valu
         Err(e) => return e,
     };
     let marks = locale(ev, None);
-    match picture::format(&subject, &picture, Cast::NONE, marks) {
+    match picture::format(&subject, &picture, Cast::NONE, marks, &mut |_| true) {
         Ok(s) => match charge(ev, s.len() + picture.len()) {
             Ok(()) => text_value(s),
             Err(e) => e,
@@ -697,7 +698,6 @@ fn format_fn(ev: &mut Evaluator<'_, '_>, _: &Site<'_>, slots: Slots<'_>) -> Valu
         Err(f) => failure(f, "FORMAT"),
     }
 }
-
 fn formatex(ev: &mut Evaluator<'_, '_>, site: &Site<'_>, slots: Slots<'_>) -> Value {
     let value = match slot(slots, 0) {
         Ok(v) => v.clone(),
@@ -738,7 +738,7 @@ fn formatex(ev: &mut Evaluator<'_, '_>, site: &Site<'_>, slots: Slots<'_>) -> Va
     };
     let marks = locale(ev, u32::try_from(lcid).ok());
     let cast = Cast { src, dst: dst.map_or(Dst::Own, Dst::Unit) };
-    match picture::format(&subject, &picture, cast, marks) {
+    match picture::format(&subject, &picture, cast, marks, &mut |_| true) {
         Ok(s) => match charge(ev, s.len() + picture.len()) {
             Ok(()) => text_value(s),
             Err(e) => e,
@@ -747,6 +747,8 @@ fn formatex(ev: &mut Evaluator<'_, '_>, site: &Site<'_>, slots: Slots<'_>) -> Va
     }
 }
 
+// Reads the low 32 bits.
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "the non-negative code's low 32 bits are read")]
 fn fieldpicture(ev: &mut Evaluator<'_, '_>, site: &Site<'_>, slots: Slots<'_>) -> Value {
     match slot(slots, 0).and_then(|v| ev.read_double(v, site.env)).and_then(signed_long) {
         Ok(n) if n >= 0 => text_value(picture::field_picture(n as u32)),
@@ -755,8 +757,8 @@ fn fieldpicture(ev: &mut Evaluator<'_, '_>, site: &Site<'_>, slots: Slots<'_>) -
     }
 }
 /// The characters of the text a shape shows (`SHAPETEXT`, `EVALTEXT`): its own, or its master's when it has none, with each
-/// part charged a step and the size capped. One case is not worked, and the call is `Unsupported` so that the saved value stands (M2 Ruling
-/// 19's round, I5): a text that holds a field, whose expansion is the field row's own value through its picture (no corner case,
+/// part charged a step and the size capped. One case is not worked, and the call is `Unsupported` so that the saved value stands:
+/// a text that holds a field, whose expansion is the field row's own value through its picture (no corner case,
 /// and not done here), unless the caller leaves fields out (`SHAPETEXT` flag 2).
 pub(crate) fn own_text(ev: &mut Evaluator<'_, '_>, at: &ShapeRef, skip_fields: bool, name: &str) -> Result<String, Value> {
     let Some(shape) = ev.res.shape(at) else { return Ok(String::new()) };
@@ -786,9 +788,8 @@ pub(crate) fn own_text(ev: &mut Evaluator<'_, '_>, at: &ShapeRef, skip_fields: b
     charge(ev, raw.len())?;
     Ok(raw)
 }
-
 fn shapetext(ev: &mut Evaluator<'_, '_>, site: &Site<'_>) -> Value {
-    let Some(arg) = site.arg(0) else { return bad() };
+    let Some(arg) = site.arg(0) else { return bad_argument() };
     let target = match ev.target_of(arg, site.env) {
         Ok(t) => t,
         Err(e) => return e,
@@ -820,7 +821,6 @@ fn shapetext(ev: &mut Evaluator<'_, '_>, site: &Site<'_>) -> Value {
     }
     text_value(shown)
 }
-
 /// `SHAPETEXT`'s operations on the stored text.
 fn apply_flags(raw: &str, flags: u16) -> String {
     // The final line feed goes; a line end inside is a carriage return and a line feed, or a space under flag 16.
@@ -863,14 +863,13 @@ fn apply_flags(raw: &str, flags: u16) -> String {
     }
     out
 }
-
 /// `TEXTWIDTH` and `TEXTHEIGHT`: the argument must be a `TheText` cell; the text of the shape that holds it is
-/// then measured (`fn_measure.rs`), within `maximumWidth` when one is given.
-fn text_measure(ev: &mut Evaluator<'_, '_>, site: &Site<'_>, which: crate::fn_measure::Measure) -> Value {
+/// then measured (`measure.rs`), within `maximumWidth` when one is given.
+fn text_measure(ev: &mut Evaluator<'_, '_>, site: &Site<'_>, which: crate::functions::measure::Measure) -> Value {
     let Some(arg) = site.arg(0) else { return Value::Error(CellError::Value) };
-    // A text literal is accepted for TEXTWIDTH and reads 0, in the drawing default unit (a census reading, 2026-12-10); TEXTHEIGHT refuses it,
+    // A text literal is accepted for TEXTWIDTH and reads 0, in the drawing default unit; TEXTHEIGHT refuses it,
     // and a reference that is not a `TheText` cell is `#VALUE!` for both.
-    if which == crate::fn_measure::Measure::Width && matches!(arg, Expr::Str(_)) {
+    if which == crate::functions::measure::Measure::Width && matches!(arg, Expr::Str(_)) {
         return Value::Number(Quantity::new(0.0, Unit::DrawingDefault));
     }
     let sheet = match ev.target_of(arg, site.env) {
@@ -886,17 +885,15 @@ fn text_measure(ev: &mut Evaluator<'_, '_>, site: &Site<'_>, which: crate::fn_me
         }
         match ev.read_double(&v, site.env) {
             Ok(q) if q.stored.is_finite() => limit = Some(q.stored),
-            Ok(_) => return bad(),
+            Ok(_) => return bad_argument(),
             Err(e) => return e,
         }
     }
-    crate::fn_measure::measure(ev, &sheet, limit, which)
+    crate::functions::measure::measure(ev, &sheet, limit, which)
 }
-
 fn textwidth(ev: &mut Evaluator<'_, '_>, site: &Site<'_>) -> Value {
-    text_measure(ev, site, crate::fn_measure::Measure::Width)
+    text_measure(ev, site, crate::functions::measure::Measure::Width)
 }
-
 fn textheight(ev: &mut Evaluator<'_, '_>, site: &Site<'_>) -> Value {
-    text_measure(ev, site, crate::fn_measure::Measure::Height)
+    text_measure(ev, site, crate::functions::measure::Measure::Height)
 }

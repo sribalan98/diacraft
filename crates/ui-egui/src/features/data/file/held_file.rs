@@ -1,5 +1,9 @@
+//! A file the browser holds in memory that a box handed on to another dialog: the page lets it go when the last holder drops it.
+
+use super::Held;
 
 /// A file the browser holds in memory that a box handed on to another dialog: the page lets it go when the last holder drops it.
+pub(crate) struct HeldFile(pub(super) Held);
 
 impl std::fmt::Debug for HeldFile {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -12,4 +16,3 @@ impl Drop for HeldFile {
         self.0.0.release(&self.0.1);
     }
 }
-

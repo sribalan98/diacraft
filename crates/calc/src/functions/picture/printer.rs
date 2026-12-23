@@ -1,3 +1,15 @@
+//! The text a value prints as through a format picture: its locale, its unit, its sign and the holes the picture fills.
+
+use diacraft_units::Unit;
+
+use super::{Holes, Locale, Piece};
+
+pub(super) struct Printer<'a> {
+    pub(super) locale: Locale,
+    pub(super) unit: Option<Unit>,
+    pub(super) negative: bool,
+    pub(super) out: String,
+    pub(super) holes: &'a Holes,
 }
 
 impl Printer<'_> {
@@ -8,23 +20,32 @@ impl Printer<'_> {
         }
     }
 
-    /// The pieces in order, with `int` and `dec` as the digits to print. `mantissa_end` stops at an exponent piece.
+    /// The sign and the whole part, once.
+    fn whole(&mut self, int: &str, int_done: &mut bool) {
+        if !*int_done {
+            *int_done = true;
+            self.sign();
+            let text = if self.holes.grouped { group_digits(int, self.locale.group) } else { int.to_owned() };
+            self.out.push_str(&text);
+        }
+    }
+
+    /// The pieces in order, with `int` and `dec` as the digits to print.
+    pub(super) fn run(&mut self, pieces: &[Piece], int: &str, dec: &str, int_done: &mut bool, point_done: &mut bool) {
         for p in pieces {
             match p {
                 Piece::Lit(s) => self.out.push_str(s),
                 Piece::Space => self.out.push(' '),
-                Piece::Int(_) => {
-                    if !*int_done {
-                        *int_done = true;
-                        self.sign();
-                        let text = if self.holes.grouped { group_digits(int, self.locale.group) } else { int.to_owned() };
-                        self.out.push_str(&text);
-                    }
-                }
-                Piece::Group => {}
+                Piece::Int(_) => self.whole(int, int_done),
+                // Nothing prints for a group mark, for an exponent here or for a fraction placeholder, which has no mark of its own.
+                Piece::Group | Piece::Dec(_) | Piece::Exp { .. } => {}
                 Piece::Point => {
                     if !*point_done {
                         *point_done = true;
+                        // A picture that starts at the point has no place for the whole part: all its digits print before the mark all the same.
+                        if !int.is_empty() {
+                            self.whole(int, int_done);
+                        }
                         if !dec.is_empty() {
                             if !*int_done {
                                 self.sign();
@@ -33,12 +54,6 @@ impl Printer<'_> {
                         }
                     }
                 }
-                Piece::Dec(_) => {
-                    if !*point_done {
-                        // A fraction placeholder with no mark before it: no mark to print.
-                    }
-                }
-                Piece::Exp { .. } => {}
                 Piece::Label { upper, n } => self.label(*upper, *n),
             }
         }
@@ -107,4 +122,3 @@ fn group_digits(digits: &str, mark: char) -> String {
     }
     out
 }
-

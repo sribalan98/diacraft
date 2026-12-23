@@ -8,6 +8,7 @@ use std::collections::HashMap;
 use std::sync::LazyLock;
 
 /// The table: a stencil's id, a tab and its words with commas between them; a line that begins with `#` says what the table is.
+const TABLE: &str = include_str!("../subject_words.tsv");
 
 /// The lines of the table, in its order: each stencil's id and its words.
 fn rows() -> impl Iterator<Item = (&'static str, &'static str)> {
@@ -15,8 +16,11 @@ fn rows() -> impl Iterator<Item = (&'static str, &'static str)> {
 }
 
 /// The words of the stencil `stencil` (a built-in stencil's id, or a bundled one's); none for a stencil the table does not have.
+pub(in crate::stencil) fn of(stencil: &str) -> &'static str {
     static WORDS: LazyLock<HashMap<&'static str, &'static str>> = LazyLock::new(|| rows().collect());
     WORDS.get(stencil).copied().unwrap_or("")
 }
 
 #[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/stencil/catalogue/subject_words/tests.rs"]
+mod tests;

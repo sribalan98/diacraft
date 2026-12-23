@@ -1,3 +1,5 @@
+use crate::state::UiState;
+
 use super::*;
 
 fn parked(source: &Arc<PictureSource>) -> ParkedView {
@@ -66,7 +68,7 @@ fn closing_all_but_the_one_in_front_leaves_it_numbered_one() {
     assert!(!views.several());
 }
 
-/// V-A13: four hidden images of 8 million pixels leave the three hidden last.
+/// Four hidden images of 8 million pixels leave the three hidden last.
 #[test]
 fn the_view_hidden_longest_loses_its_image_first() {
     let eight = 8_000_000;

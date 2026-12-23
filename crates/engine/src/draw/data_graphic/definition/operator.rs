@@ -1,3 +1,4 @@
+//! How a rule of an icon set compares.
 
 /// How a rule of an icon set compares.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

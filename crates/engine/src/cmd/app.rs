@@ -1,5 +1,10 @@
 //! Application-level commands.
 
+pub(super) mod batch;
+pub(super) mod edit;
+pub(super) mod help;
+pub(super) mod window;
+
 use serde_json::{Value, json};
 
 use super::{CommandSpec, always};

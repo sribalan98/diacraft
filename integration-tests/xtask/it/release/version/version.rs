@@ -1,6 +1,6 @@
 //! `cargo xtask version`: the workspace version, edited in one place.
 
-use xtask::version::{read, replace, validate};
+use xtask::release::version::{read, replace, validate};
 
 const MANIFEST: &str = "[workspace]\nmembers = [\"a\"]\n\n[workspace.package]\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[workspace.dependencies]\nfoo = { version = \"1\" }\n";
 
@@ -175,7 +175,7 @@ fn said_versions(text: &str) -> Vec<String> {
 /// must not link a file of that release that does not exist. A pre-release of 0.2.4 builds the same files as the release, so it has them; every other download is in every release.
 #[test]
 fn a_download_that_came_with_a_later_release_is_not_in_the_releases_before_it() {
-    use xtask::version::{DOWNLOAD_SINCE, release_has};
+    use xtask::release::version::{DOWNLOAD_SINCE, release_has};
     assert_eq!(DOWNLOAD_SINCE, [("linux-x86_64-rpm", "0.2.4"), ("linux-arm64-rpm", "0.2.4")]);
     for id in ["linux-x86_64-rpm", "linux-arm64-rpm"] {
         for (version, has) in [

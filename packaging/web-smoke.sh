@@ -18,7 +18,7 @@
 # again); and (with the browser) the program starts and draws, and says no refusal in words.
 # The data (`manifest.json`, "assets": pictures, the licence list, the help topics, the translation catalogs `.tsv` and the English dictionaries `.aff` and `.dic`): each is of a kind the
 # check knows, has the size and the SHA-256 the manifest gives, and, for a catalog or a dictionary, is a file its reader takes. The dictionaries are all four pairs or none
-# (`assets::english_dictionaries`, as `cargo xtask site --web` holds it). The program reads each of them as bytes, whatever type the server sends (`web_assets.rs`); this server sends
+# (`assets::english_dictionaries`, as `cargo xtask site --web` holds it). The program reads each of them as bytes, whatever type the server sends (`assets/web.rs`); this server sends
 # `.tsv` as text/tab-separated-values, which a host with the system's type table does too, and `.aff` and `.dic` as text/plain, where such a host has no type and sends
 # application/octet-stream.
 # The stencil files: the zip's `stencils/` holds exactly the files the stencil index names, by count, size and SHA-256 (packaging/stencils.sh; the repository's
@@ -243,7 +243,7 @@ def text():
         refuse("it is not UTF-8 text")
 
 if kind == "tsv":
-    # The catalog reader (craft-i18n, `catalog::parse`): UTF-8 (`i18n/fetched.rs`); empty lines and `#` lines are no rows; a row is a context, a source text and a translation.
+    # The catalog reader (craft-i18n, `catalog::parse`): UTF-8 (`crates/ui-egui/src/window/i18n/fetched.rs`); empty lines and `#` lines are no rows; a row is a context, a source text and a translation.
     for line in text().split("\n"):
         line = line.removesuffix("\r")
         if not line or line.startswith("#"):

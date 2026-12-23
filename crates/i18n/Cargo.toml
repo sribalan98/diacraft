@@ -9,9 +9,14 @@ description = "The languages DiaCraft's window is offered in: the built-in catal
 publish = false
 # The build script reads `i18n/languages.toml` and the catalogs it names, and embeds them (`build.rs`).
 build = "build.rs"
+autotests = false
 
 [lints]
 workspace = true
+
+[features]
+# The share a language is offered at, for the tests that read it. Never part of a program.
+test-support = []
 
 # Standalone (layer 0): no workspace crate, and no window type in the API.
 [dependencies]
@@ -24,3 +29,11 @@ sys-locale = { workspace = true }
 [build-dependencies]
 # `i18n/languages.toml`, read at build time only.
 toml = { workspace = true }
+
+[dev-dependencies]
+# This crate's own tests read the offered share through `test-support`, so they turn it on, whichever package is tested.
+diacraft-i18n = { workspace = true, features = ["test-support"] }
+
+[[test]]
+name = "it"
+path = "../../integration-tests/crates/i18n/it/main.rs"

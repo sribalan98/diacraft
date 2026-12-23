@@ -9,7 +9,7 @@ use diacraft_engine::Session;
 use diacraft_engine::draw::shown_text_view;
 use serde_json::{Value, json};
 
-use crate::edit::{doc, drop_shape, id_of};
+use crate::draw::shapes::edit::{doc, drop_shape, id_of};
 use crate::{bad_params_msg, blank_session, check_session, run, snapshot};
 
 /// The words shape `id` of page 1 shows.

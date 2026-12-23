@@ -205,7 +205,7 @@ fn separate_builds_combine() {
     assert!(even_odd_contains(&both, p(2.5, 1.0)));
 }
 
-/// Review finding 2: a point that is not a number is in no ring, and a path that holds one fills nothing. Kurbo's `winding` asserts that its input is a number
+/// A point that is not a number is in no ring, and a path that holds one fills nothing. Kurbo's `winding` asserts that its input is a number
 /// in a debug build, so the test would panic there without the guard; WebAssembly has no guard to catch it.
 #[test]
 fn a_point_or_path_that_is_not_a_number_is_filled_by_nothing() {
@@ -261,8 +261,8 @@ fn noline_no_line_keeps_the_fill_and_a_path_with_neither_still_has_extents() {
     assert!(extents.width() == 2.0 && extents.height() == 3.0, "the path is still in the shape's extents: {extents:?}");
 }
 
-/// The first half: given `NoShow` 1 on a section and `NoShow` 0 on another, expect only the second drawn. (The second half, a formula
-/// `Width>3.17` and a write of 4 to `Width`, is Task 6's.)
+/// The first half: given `NoShow` 1 on a section and `NoShow` 0 on another, expect only the second drawn. (The second
+/// half, a formula `Width>3.17` and a write of 4 to `Width`, is the evaluator's: `geom` works no formula.)
 #[test]
 fn noshow_a_hidden_section_is_not_drawn_and_a_shown_one_is() {
     let hidden = flags(false, false, true).paint(false);

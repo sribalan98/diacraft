@@ -1,7 +1,7 @@
 //! The functions of the maths library that a formula asks for: the sine family, the angles, powers and logarithms.
 //!
 //! **A program asks the system's library**, as it always did. Each system's rounds the last digit its own way, which no one sees in a drawing, but a stencil file is known by its SHA-256,
-//! so one other digit is another file. So the code that works out the masters of the stencil files does it in [`portably`]: there the functions are those of the `libm`
+//! so one other digit is another file. So the code that works out the masters of the stencil files does it in `portably`: there the functions are those of the `libm`
 //! crate, whose plain arithmetic gives the same digits on every machine. Only a build that makes stencil files has it (the feature `portable-maths`); a shipped program does not.
 
 #[cfg(feature = "portable-maths")]
@@ -61,6 +61,22 @@ of_one_number! {
     log10: log10, log10;
 }
 
+pub(crate) fn sin_cos(x: f64) -> (f64, f64) {
+    #[cfg(feature = "portable-maths")]
+    if portable::on() {
+        return libm::sincos(x);
+    }
+    x.sin_cos()
+}
+
+pub(crate) fn hypot(x: f64, y: f64) -> f64 {
+    #[cfg(feature = "portable-maths")]
+    if portable::on() {
+        return libm::hypot(x, y);
+    }
+    x.hypot(y)
+}
+
 pub(crate) fn atan2(y: f64, x: f64) -> f64 {
     #[cfg(feature = "portable-maths")]
     if portable::on() {
@@ -79,5 +95,5 @@ pub(crate) fn pow(base: f64, exponent: f64) -> f64 {
 }
 
 #[cfg(all(test, feature = "portable-maths"))]
-mod tests {
-}
+#[path = "../../../unit-tests/crates/calc/src/maths/tests.rs"]
+mod tests;

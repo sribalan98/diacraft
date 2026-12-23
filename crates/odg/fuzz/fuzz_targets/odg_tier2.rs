@@ -1,16 +1,12 @@
-//! `cargo fuzz run odg_tier2`: DiaCraft's own data in a drawing, read and saved. A first byte of 0 makes the rest the text of `DiaCraft/document.xml` of an
-//! otherwise honest package; 1 makes the rest, split at its first line feed, the value of an attribute of DiaCraft's extension on a rectangle's own automatic
-//! style (the line before it names which: 0 `cells`, 1 a section `s-User`, 2 `text`, 3 `gone`, 4 `name`, 5 `master`, 6 `id`, 7 `version`, 8 to 12 the fingerprints
-//! `fp-text`, `fp-name`, `fp-master`, `fp-s-Geometry-0` and `fp-c-EndArrow`, any other byte a name of its own); 2 puts the rest in the document file's root as one more
-//! child, among masters the fuzzer cannot break; 3 gives the style one valid item of each kind tier 3 judges (a text, a name, a link to a master, a `Geometry` section,
-//! a cell `EndArrow`) and puts the rest, as above, in the fingerprint the line before it names (tier 3: a fingerprint of any length and any bytes, and the
-//! item it judges stale or fresh, read and saved); 4 puts the rest, split as 1 is, in the attribute the line names of the carrier of VSDX data on a shape (0 `vsdx`,
-//! 1 `foreign`, 2 `fp-vsdx`, 3 `fp-foreign`, 4 `fp-format`, with a valid text item beside it); 5 makes the rest the inside of the document file's `parts` item (records of parts,
-//! custom properties, blob rows), beside three honest `DiaCraft/` entries the manifest lists with the folder's row; any other first byte reads the bytes as they are. A read
-//! gives a document or an error of a known class, and what it gives holds the model's caps; **an unedited save of what was read is the file, byte for byte, where a
-//! copy keeps the archive whole, and the copy of it where it does not** (a local header that is not its row's, bytes no header announces,
-//! the copy's account says which), the baseline read the save makes reads the same model, whatever the extension held, and a model with one
-//! shape moved saves, or is refused in words, and reads again. Anything else is a crash the fuzzer reports.
+//! `cargo fuzz run odg_tier2`: DiaCraft's own data in a drawing, read and saved.
+//!
+//! The first byte picks where the rest goes in an otherwise honest package ([`package`]): the document file (0, and 2 for one more child of its
+//! root), an attribute of DiaCraft's extension on a rectangle's own automatic style (1, and 3 for a fingerprint beside one valid item of each kind
+//! tier 3 judges), the carrier of VSDX data on a shape (4), the document file's `parts` item (5) or the `ID`s of its style entries (6); any other
+//! first byte reads the bytes as they are. A read gives a document or an error of a known class, and what it gives holds the model's caps; **an
+//! unedited save of what was read is the file, byte for byte, where a copy keeps the archive whole, and the copy of it where it does not**; the
+//! baseline read the save makes reads the same model, whatever the extension held; and a model with one shape moved saves, or is refused in words,
+//! and reads again. Anything else is a crash the fuzzer reports.
 #![no_main]
 
 use diacraft_container::zip::{Archive, ArchiveWriter, Entry, Method};
@@ -120,7 +116,7 @@ const FILE_HEAD: &str = "<diacraft:document xmlns:diacraft=\"urn:app.diacraft:ex
 
 /// What an unedited save of `bytes` is, by the account of its copy: **the file byte for byte when the account is exact**, and
 /// otherwise the copy of it, which is the same entries under headers and a directory the rows give, is not the file, is itself exact, and holds every entry
-/// of the file in the bytes the archive holds. A twin of `unedited_save_is_the_file_or_its_copy` in `crates/odg/tests/it/local_name.rs`, which this crate
+/// of the file in the bytes the archive holds. A twin of `unedited_save_is_the_file_or_its_copy` in `integration-tests/crates/odg/it/package/local_name.rs`, which this crate
 /// cannot call: keep them as one.
 fn unedited_save_is_the_file_or_its_copy(bytes: &[u8], saved: &[u8], limits: &Limits) {
     // A flat drawing has no entries to copy: its unedited save is its bytes. A package that was read has an account.
@@ -158,10 +154,13 @@ fn unedited_save_is_the_file_or_its_copy(bytes: &[u8], saved: &[u8], limits: &Li
 fuzz_target!(|data: &[u8]| {
     let limits = Limits::default();
     let bytes = match data.split_first() {
+        // The rest is the text of `DiaCraft/document.xml`.
         Some((0, rest)) => match package("", Some(rest)) {
             Some(b) => b,
             None => return,
         },
+        // The rest, split at its first line feed, is the value of an attribute of DiaCraft's extension on the rectangles' own automatic style. The
+        // line before it names which: a byte of the table, or any other byte a name of its own.
         Some((1, rest)) => {
             let (head, value) = match rest.iter().position(|b| *b == b'\n') {
                 Some(at) => (&rest[..at], &rest[at + 1..]),
@@ -205,7 +204,9 @@ fuzz_target!(|data: &[u8]| {
                 4 => "fp-c-EndArrow",
                 _ => "fp-s-Geometry-1",
             };
-            // One valid item of each kind tier 3 judges, and a fingerprint of the fuzzer's making for one of them.
+            // One valid item of each kind tier 3 judges (a text, a name, a link to a master, a `Geometry` section, a cell `EndArrow`), and a
+            // fingerprint of the fuzzer's making for one of them, split from the rest as 1 is: a fingerprint of any length and any bytes, and the
+            // item it judges stale or fresh, read and saved.
             let items = concat!(
                 "diacraft:version=\"1\" diacraft:id=\"7\" diacraft:name=\"N\" diacraft:master=\"2\" ",
                 "diacraft:text=\"&lt;Text&gt;&lt;cp IX=&quot;0&quot;/&gt;hi&lt;/Text&gt;\" ",
@@ -231,7 +232,8 @@ fuzz_target!(|data: &[u8]| {
                 3 => "fp-foreign",
                 _ => "fp-format",
             };
-            // A text item to stamp, and a fragment of each carried kind the fuzzer may replace; the other attributes are honest.
+            // The rest, split as 1 is, goes in the attribute the line names of the carrier of VSDX data on a shape. A text item to stamp, and a
+            // fragment of each carried kind the fuzzer may replace; the other attributes are honest.
             let honest = concat!(
                 "diacraft:version=\"1\" diacraft:id=\"7\" diacraft:text=\"&lt;Text&gt;&lt;cp IX=&quot;0&quot;/&gt;hi&lt;/Text&gt;\" ",
                 "diacraft:vsdx=\"&lt;diacraft:shape xmlns:diacraft=&quot;urn:app.diacraft:extension&quot; id=&quot;7&quot; type=&quot;Shape&quot;&gt;&lt;diacraft:attr name=&quot;A&quot; value=&quot;b&quot;/&gt;&lt;/diacraft:shape&gt;\" ",
@@ -247,6 +249,8 @@ fuzz_target!(|data: &[u8]| {
                 None => return,
             }
         }
+        // The rest is the inside of the document file's `parts` item (records of parts, custom properties, blob rows), beside three honest
+        // `DiaCraft/` entries the manifest lists with the folder's row.
         Some((5, rest)) => {
             let file = format!(
                 "{FILE_HEAD}<diacraft:vsdx of=\"parts\"><diacraft:document xmlns:diacraft=\"urn:app.diacraft:extension\">{}</diacraft:document></diacraft:vsdx></diacraft:document>",
@@ -280,6 +284,7 @@ fuzz_target!(|data: &[u8]| {
                 None => return,
             }
         }
+        // The rest is one more child of the document file's root, among masters the fuzzer cannot break.
         Some((2, rest)) => {
             let file = format!("{FILE_HEAD}{}</diacraft:document>", String::from_utf8_lossy(rest));
             match package("", Some(file.as_bytes())) {
@@ -307,7 +312,8 @@ fuzz_target!(|data: &[u8]| {
             part.name
         );
     }
-    // An unedited save of what was read is the file, byte for byte, or where the copy does not keep the archive whole, the copy of it.
+    // An unedited save of what was read is the file, byte for byte, or where the copy does not keep the archive whole, the copy of it: a local header
+    // that is not its row's, or bytes no header announces, make a copy.
     let saved = match write_with(&doc, Some(&OriginalPackage { bytes: &bytes, index: &report.index }), &WriteOptions::default()) {
         Ok(saved) => saved,
         Err(e) => {

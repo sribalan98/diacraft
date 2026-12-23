@@ -1,4 +1,4 @@
-//! **Our own geometry of the 79 Web Site Map masters**, written from the words about each look in (M18): every node,
+//! **Our own geometry of the 79 Web Site Map masters**, written from the words about each look (M18): every node,
 //! shown or hidden, is the same group of five members: the tile, the pictogram of its kind in the icon's square at the left (`User.IconWidth` wide), the expander (shown
 //! while `User.HasSubpage`, a plus or a minus by `User.Button`), the error mark (while `User.Error`) and the duplicate mark (while `User.Duplicate`). The pictograms are DiaCraft's own
 //! drawings of each kind: no format's, language's or office suite's logo; the four markers are filled with DiaCraft's own gold, purple, blue and green.
@@ -104,6 +104,7 @@ fn scroll(x0: f64, y0: f64, x1: f64, y1: f64) -> Vec<Path> {
 }
 
 /// The pictogram of a node's kind, in shares of the icon's square, and the colour that fills it (a marker's).
+#[expect(clippy::too_many_lines, reason = "drawing table: one arm per figure")]
 fn pictogram(kind: &str) -> (Vec<Path>, Option<(u8, u8, u8)>) {
     let globe = |cx: f64, cy: f64, r: f64| vec![oval(cx, cy, r, r), oval(cx, cy, r * 0.42, r).open(), line(&[(cx - r, cy), (cx + r, cy)])];
     let paths = match kind {

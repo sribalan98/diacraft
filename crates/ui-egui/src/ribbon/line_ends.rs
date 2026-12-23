@@ -10,10 +10,6 @@
 use diacraft_i18n::n_;
 use egui::{Color32, Painter, Pos2, Rect, Shape, Stroke, pos2};
 
-/// The most a number is (`format.shape`'s own limit).
-#[cfg(test)]
-const MAX_NUMBER: u8 = 45;
-
 /// The caption of each line end, by its number. Ours.
 pub(crate) const NAMES: [&str; 46] = [
     // i18n: No mark at the end of a line.
@@ -100,8 +96,6 @@ impl Art {
     }
 }
 
-/// How many units of a mark's size the farthest of its points lies behind the tip: what a picture of it must leave room for.
-#[cfg(test)]
 fn triangle(len: f32) -> Form {
     Form::Poly(vec![(0.0, 0.0), (len, 1.0), (len, -1.0)])
 }
@@ -249,7 +243,5 @@ fn paint_form(painter: &Painter, form: &Form, at: &impl Fn(At) -> Pos2, unit: f3
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-}
+#[path = "../../../../unit-tests/crates/ui-egui/src/ribbon/line_ends/tests.rs"]
+mod tests;

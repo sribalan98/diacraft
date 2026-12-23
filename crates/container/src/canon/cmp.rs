@@ -1,7 +1,20 @@
+//! The comparison of two canonical trees, step by step, with the path of the place being compared.
+
+use std::cmp::Ordering;
+
+use crate::work::Work;
+
+use super::align;
+use super::{CAttr, Canon, Found, Hash, Item, KeyedEl, Mark, PathSeg, QName, QUIET, Rules, Sink};
+
 /// Most children of one element, between the start and the end that match, that are set side by side by what they are (`align.rs`), on either side: 262,144. A list of more is set side by side by
 /// place, as every list was before, and counted in [`Work::canon_by_place`]; the count is then not less than the changes, and may be more. The work of the alignment is `n log n`
+/// and what it holds is a few dozen bytes for each child on each side, so the cap keeps it small beside the trees; the part limits ([`MAX_COMPARE_ITEMS`](crate::canon::MAX_COMPARE_ITEMS)) are what bound a list in the end.
+pub const MAX_ALIGNED: usize = 1 << 18;
+
 /// Longest path a difference shows, in bytes: a deeper place ends in `/...`.
 const MAX_PATH_BYTES: usize = 1024;
+
 /// Most characters of one element or attribute name a path shows.
 const MAX_NAME_IN_PATH: usize = 48;
 
@@ -12,6 +25,16 @@ struct Place<'p, 't> {
     /// The place of the middle among its parent's children.
     base: usize,
     /// For each child of the first list, the place of its match in the second.
+    pub(super) a_partner: &'p [Option<usize>],
+    /// For each child of the second list, whether it is matched.
+    pub(super) b_matched: &'p [bool],
+}
+
+pub(super) struct Cmp<'t, 'w> {
+    pub(super) sink: &'w mut Sink,
+    pub(super) path: Vec<PathSeg<'t>>,
+    pub(super) work: &'w mut Work,
+    pub(super) rules: &'w Rules,
 }
 
 impl<'t> Cmp<'t, '_> {
@@ -24,6 +47,7 @@ impl<'t> Cmp<'t, '_> {
         self.sink.add(found, || render(path, tail));
     }
 
+    pub(super) fn element(&mut self, a: &Canon<'t>, b: &Canon<'t>, seg: PathSeg<'t>) {
         if a.name != b.name {
             self.record(Found::Element, Some(seg));
             return;

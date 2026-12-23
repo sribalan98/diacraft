@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 use super::{Key, Share, keys_of, listed, share, shares, text};
-use crate::i18n::extract;
+use crate::code::i18n::extract;
 
 fn key(context: &str, english: &str) -> Key {
     (context.to_owned(), english.to_owned())
@@ -66,7 +66,7 @@ fn the_report_names_each_language_and_its_rows() {
 #[test]
 fn the_tree_gives_a_share_for_every_offered_language() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().expect("xtask sits in the workspace");
-    let rows = extract::rows(&crate::i18n::read_sources(root).unwrap()).unwrap();
+    let rows = extract::rows(&crate::code::i18n::read_sources(root).unwrap()).unwrap();
     let found = shares(root, &rows).unwrap();
     let codes: Vec<&str> = found.iter().map(|share| share.code.as_str()).collect();
     assert_eq!(codes, diacraft_i18n::CATALOG_ASSETS.iter().map(|(code, _)| *code).collect::<Vec<_>>());

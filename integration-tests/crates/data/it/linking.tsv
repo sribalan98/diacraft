@@ -1,0 +1,45 @@
+case	text	result
+number_format	yyyy-mm-dd	true
+number_format	[$-409]d-mmm	true
+number_format	dd/mm/yyyy;@	true
+number_format	mm	true
+number_format	mmmm	true
+number_format	MM/YY	true
+number_format	[Red]m	true
+number_format	General	false
+number_format	0.00	false
+number_format	h:mm	false
+number_format	mm:ss	false
+number_format	[h]:mm:ss	false
+number_format	[mm]:ss	false
+number_format	h:mm AM/PM	false
+number_format	h:mm a/p	false
+number_format	[Red]0	false
+number_format	&quot;days&quot; 0	false
+number_format	0\\d	false
+number_format	0_m	false
+number_format	#,##0 [$&#x20AC;-407]	false
+column_type	0	Number
+column_type	0.5	Number
+column_type	+.5	Number
+column_type	5.	Number
+column_type	2E+3	Number
+column_type	0e1	Number
+column_type	0123	Words
+column_type	-007	Words
+column_type	1e999	Words
+column_type	inf	Words
+column_type	NaN	Words
+column_type	1,5	Words
+column_type	 12	Words
+column_type	.	Words
+column_type	1e	Words
+column_type	--1	Words
+column_type	2026-03-04T14:30	Date
+column_type	2026-03-04T14:30:15	Date
+column_type	2026-02-30	Words
+column_type	2026-03-04 14:30	Words
+column_type	3/4/2026	Words
+column_type	True	Boolean
+column_type	yes	Words
+column_type	""	Words

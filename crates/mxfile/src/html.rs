@@ -1,34 +1,24 @@
 //! Labels, plain and HTML, read into paragraphs of runs (S-R24 to S-R27).
 //!
-//! **DiaCraft never renders HTML, never hands a label to a browser engine, a web view or a script** (S-R25). A label with `html=1` is read by [`read_html`] with this crate's own
-//! bounded tokenizer into the text the model holds: plain characters, [`Run`]s whose [`RunFmt`] differs, and [`Para`]graphs; what the table of S-R25 does not name is dropped and
-//! keeps only its text, the elements that could reach anything active (`script`, `iframe`, `svg`, `form` and the rest) go with what is inside them, and an attribute is read only
-//! where the table says so. A label with no `html=1` is plain text, and [`read_plain`] reads it as it stands (S-R26).
+//! **No label is rendered or run** (S-R25): a label with `html=1` is read by [`read_html`] with this crate's own bounded tokenizer, and what the table of S-R25 does
+//! not name keeps only its text. A label without it is plain text ([`read_plain`], S-R26). `lexer` cuts the tags and the text, [`diacraft_container::entity`]
+//! decodes the references, `label` walks the tokens into [`Para`]graphs of [`Run`]s, and `css` reads the style attribute and the colours.
 //!
-//! * **The tokenizer** ([`lexer`]) is adapted from WordCraft's (`docs/provenance.md`): it cuts the text into tags, ends of tags and text, takes a tag's attributes as slices of the
-//!   label, and never allocates for a character. A tag with no `>` before the end is dropped, and so is everything a raw-text element (`script`, `style`) holds.
-//! * **The references** ([`diacraft_container::entity`]) are the six names the table of S-R25 reads (`&amp;` `&lt;` `&gt;` `&quot;` `&apos;` `&nbsp;`) and numeric references; any other name stays as
-//!   its literal text. A character XML cannot hold is removed (R11 step 4, design §4), and a reference to a number no character has is U+FFFD.
-//! * **The walk** ([`label`]) keeps a stack of at most [`MAX_LABEL_DEPTH`](crate::limits::MAX_LABEL_DEPTH) open elements, each with the format it gives its text, collapses white
-//!   space as HTML does, and merges the runs whose formats are equal. A line break (`br`) is U+2028 inside the paragraph and a block (`div`, `p`, `li` and the rest) ends it.
-//! * **The style attribute and the colours** ([`css`]) are read for the seven properties of S-R25 and no other.
-//!
-//! **The budget (design §7).** A label is cut at [`MAX_LABEL_BYTES`](crate::limits::MAX_LABEL_BYTES) with `drawio_label_too_long`. Every pass charges the read's work, as
-//! [`Unit::LabelSteps`](crate::report::Unit::LabelSteps), **before it runs**: the label's bytes before the tokenizer walks them, each token as it comes (an element is closed
-//! once however many tags close it, and the walk keeps a count of what is open, so that an end tag that closes nothing costs its token and no more), each piece of text and each
-//! attribute it reads for the bytes it decodes and for the 33 bytes a stray `&` may look ahead, a style attribute for the bytes it parses, and each paragraph and each run it builds
-//! for [`PARA_STEPS`] and [`RUN_STEPS`] when the token that built it is done. The refusal of a charge is `drawio_too_complex` and ends the open. Nothing here recurses and
-//! nothing indexes. A plain label is cut at the cap too, and charged for its bytes and what it builds.
+//! **The budget.** A label is cut at [`MAX_LABEL_BYTES`](crate::limits::MAX_LABEL_BYTES) with `drawio_label_too_long`. Every pass charges
+//! [`Unit::LabelSteps`](crate::report::Unit::LabelSteps) **before it runs**: the label's bytes, each token, the bytes each text or attribute decodes, and
+//! [`PARA_STEPS`] or [`RUN_STEPS`] for each paragraph or run it builds. A refused charge is `drawio_too_complex` and ends the open. Nothing recurses.
 
 mod css;
 mod label;
 mod lexer;
+mod options;
+mod rgb;
+
+pub use label::{read_html, read_plain};
+pub use options::Options;
+pub use rgb::Rgb;
 
 pub(crate) use css::{first_family, link_of};
-
-pub use css::{html_font_px, legacy_font_size};
-pub use label::{read_html, read_plain};
-
 use std::sync::Arc;
 
 /// The class words of the warnings of this reader (M-WARN).
@@ -42,12 +32,12 @@ pub mod warn {
     pub const MATH_SHOWN_AS_TEXT: &str = "drawio_math_shown_as_text";
 }
 
-/// A line break inside a paragraph: what `br` and, in a plain label, a line feed become. The model reads U+2028 as a break of the line that does not end the paragraph
-/// And a paragraph ends where the text has a line feed.
+/// A line break inside a paragraph: what `br` and, in a plain label, a line feed become. The model reads U+2028 as a break of the line that does not end the paragraph,
+/// and a paragraph ends where the text has a line feed.
 pub const LINE_BREAK: char = '\u{2028}';
 
 /// The steps a paragraph that is built costs, on top of the bytes it was made of: 16. A paragraph is a `Para` pushed, and the model will write a row for it; the number is what the
-/// timed twins of `tests/it/label_hostile.rs` measure it at, so that a label of a million paragraphs is counted as dear as it is.
+/// timed twins of `integration-tests/crates/mxfile/it/html/label_hostile.rs` measure it at, so that a label of a million paragraphs is counted as dear as it is.
 pub const PARA_STEPS: u64 = 16;
 
 /// The steps a run that is built costs, on top of the bytes it was made of: 8. A run is a new `Run` with a format cloned into it, and the model will write a row for it.
@@ -223,6 +213,4 @@ pub fn scan_document(text: &str) -> Scan<'_> {
 fn is_picture_data(address: &str) -> bool {
     let head = address.get(..address.find(',').unwrap_or(0)).unwrap_or_default().to_ascii_lowercase();
     head.starts_with("data:image/") && head.ends_with(";base64")
-}
-
 }

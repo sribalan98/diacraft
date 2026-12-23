@@ -10,8 +10,8 @@ use diacraft_doc::{
 };
 use diacraft_sheetxml::model::{BlobId, Budget, DecodeNote, MemBlobs, URN, decode, decode_page, encode, encode_page};
 
-use super::model_diff::first_difference;
-use super::model_util::*;
+use crate::model::model_diff::first_difference;
+use crate::model::model_util::*;
 
 fn parsed(xml: &str) -> El {
     parse_with(xml.as_bytes(), &native_limits()).unwrap()
@@ -262,6 +262,19 @@ fn what_both_formats_hold_beyond_the_cells_comes_back() {
         // The frame's value has no stamp, and a group may hold two values.
         Held { group: HeldGroup::Frame, stamp: None, attrs: RawAttrs::from_pairs([("draw:transform", "skewX(1)")]), kept: Passthrough::new() },
         Held { group: HeldGroup::Fill, stamp: Some(Stamp(0)), attrs: RawAttrs::new(), kept: Passthrough::new() },
+        // A hyperlink in a hyperlink, the outer one first.
+        Held {
+            group: HeldGroup::Link,
+            stamp: None,
+            attrs: RawAttrs::from_pairs([("xlink:href", "https://example.org/1")]),
+            kept: Passthrough::new(),
+        },
+        Held {
+            group: HeldGroup::Link,
+            stamp: None,
+            attrs: RawAttrs::from_pairs([("xlink:href", "https://example.org/2")]),
+            kept: Passthrough::new(),
+        },
     ];
     data.vsdx = VsdxRest(vec![(Arc::from("Trigger"), Kept { raw: RawAttrs::from_pairs([("N", "RecalcColor")]), kept: Passthrough::new() })]);
     shape.ext = ext;

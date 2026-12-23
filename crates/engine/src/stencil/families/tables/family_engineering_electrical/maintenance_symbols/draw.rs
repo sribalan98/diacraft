@@ -1,4 +1,4 @@
-//! Our own figures of the Maintenance Symbols masters, written from the words of each look in (M18) and the
+//! Our own figures of the Maintenance Symbols masters, written from the words of each look (M18) and the
 //! points it records (`facts.rs`): small signal marks on a line between their points.
 
 use super::super::kit::{Cv, P};

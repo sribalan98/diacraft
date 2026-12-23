@@ -3,7 +3,7 @@
 //!
 //! **Every place is a share of the figure's box**, so a resize (or a page of another drawing scale) moves every line with it. A figure has **one filled section, its outline**:
 //! the renderer fills the sections of a shape as one path, so a second filled one would cut a hole. The rest are strokes with no fill, a pen lifted and put down within a
-//! section, so that a shape stays within the eight sections a Shapes window tile draws.
+//! section, so that a shape keeps few sections.
 //!
 //! **An enclosure's spaces** (the places are one contract with the panel rules). With `sx = Width / 3.4` and `sy = Height / (1.2 + 0.52 * Spaces / 2)`: row `r` counts
 //! from 0 at the top; an odd space is in the left column, its middle `1.06 sx` from the left edge, an even one in the right column, `2.34 sx`; the middle of row `r` is
@@ -152,6 +152,7 @@ fn number_width(n: u32) -> f64 {
 }
 
 /// The runs of the number `n`, from `left`, its digits centred on `middle`.
+#[expect(clippy::cast_precision_loss, reason = "a u32 has at most ten digits, exact in f64")]
 fn number_runs(n: u32, left: f64, middle: f64) -> Vec<Run> {
     let mut digits = Vec::new();
     let mut rest = n;

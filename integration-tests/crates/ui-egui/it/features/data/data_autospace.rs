@@ -1,14 +1,13 @@
 //! Data > Data Graphics > Auto Space is Home > Arrange > Position > Auto Space. The pointer is given to egui as a
 //! person's would be; what is checked is the drawing the commands changed and what the window drew. A data graphic stays with its shape and keeps its place formulas.
-//! With nothing selected both controls space only the shapes joined by connectors (the owner's ruling of 2026-11-29 on Q10): loose shapes stay
-//! and no undo step is made, and a selection is spaced connected or not. Both measure each shape together with its data graphic (the owner's
-//! ruling of 2026-11-29 on Q14). With nothing selected a chain keeps its gaps wider than 4 x the spacing, and a part-selected chain is spaced around its
-//! selection (the owner's ruling of 2026-11-29 on Q30).
+//! With nothing selected both controls space only the shapes joined by connectors: loose shapes stay and no undo step is made, and a
+//! selection is spaced connected or not. Both measure each shape together with its data graphic. With nothing selected a chain keeps
+//! its gaps wider than 4 x the spacing, and a part-selected chain is spaced around its selection.
 
 use diacraft_doc::{CellAddr, Lookup, Owner};
 use serde_json::json;
 
-use crate::editing::edit_window;
+use crate::edit::text::editing::edit_window;
 use crate::support::{Rest, Window, click, press, run_command};
 
 fn undo_steps(w: &Window) -> usize {
@@ -215,7 +214,7 @@ fn both_controls_space_a_chain_joined_by_connectors_and_a_selection_of_loose_sha
     homes_auto_space(&mut w);
     assert!(near_all(&places(&w, &squares), &[2.0, 3.375, 6.375]), "Home's gives the same places: {:?}", places(&w, &squares));
     assert_eq!(undo_steps(&w), steps + 1);
-    // Three loose squares, all selected: both space them as before, connected or not.
+    // Three loose squares, all selected: both space them, connected or not.
     let (mut w, squares) = window_with_loose_squares();
     run_command(&mut w, "edit.select", json!({"ids": squares}));
     let steps = undo_steps(&w);

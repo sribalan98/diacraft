@@ -6,7 +6,7 @@ use diacraft_ui_egui::DiacraftApp;
 use egui::{Key, Modifiers, vec2};
 use serde_json::{Value, json};
 
-use crate::editing::{edit_window, key, type_text};
+use crate::edit::text::editing::{edit_window, key, type_text};
 use crate::support::{Rest, Window, click, press, run_command};
 
 /// A window with a drawing of three shapes on page 1 (`alpha one`, `beta`, `alpha two`) and one on page 2 (`alpha three`).
@@ -522,4 +522,24 @@ fn replace_all_says_the_matches_it_left_on_locked_layers() {
     w.rest();
     assert_eq!(line(&w), "Replaced 1 match. 1 match on locked layers left.");
     assert_eq!((text_of(&w, 0, ids[0]), text_of(&w, 0, ids[2])), ("alpha one".to_owned(), "omega two".to_owned()));
+}
+
+/// The match the dialog is at is a match of the words it was found by. With other words typed there is none, so Replace finds the first of them, as it does with no match to be at.
+#[test]
+fn replace_after_other_words_are_typed_finds_the_first_of_them() {
+    let (mut w, ids, _) = drawing();
+    open(&mut w, "replace");
+    type_into(&mut w, "find.what", "alpha");
+    type_into(&mut w, "find.with", "omega");
+    press(&mut w, "find.replace");
+    w.rest();
+    assert_eq!(selection(&w), [ids[0]]);
+    let at = w.state().element("find.what").unwrap().rect.center();
+    click(&mut w, at);
+    w.rest();
+    key(&mut w, Key::A, Modifiers::COMMAND);
+    type_text(&mut w, "beta");
+    press(&mut w, "find.replace");
+    w.rest();
+    assert_eq!(selection(&w), [ids[1]], "Replace did not go to the first beta: {}", line(&w));
 }

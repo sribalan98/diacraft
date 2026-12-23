@@ -1,22 +1,22 @@
 //! The numbers of a custom line end: the master's drawing sized and put on a line, as geometry.
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::sync::Arc;
 
 use diacraft_doc::{Cell, CellAddr, Document, RowKey, Value};
 use diacraft_testkit::build::{DocBuilder, MasterBuilder, PageBuilder, ShapeBuilder};
-use kurbo::{PathEl, Point};
+use kurbo::{PathEl, Point, Shape as _};
 
 use super::*;
-use crate::ends::{self, Request};
-use crate::read::{Cx, eval_ctx};
+use crate::cells::read::{Cx, eval_ctx};
+use crate::frames::limits::ELEMENTS_PER_ROW;
+use crate::painting::line::ends::{self, CustomEnd, Request};
 
 /// The side of the filled diamond's box in inches (`h`) and one point in inches.
-const H: f64 = 0.05;
-const POINT: f64 = 1.0 / 72.0;
+pub(super) const H: f64 = 0.05;
+pub(super) const POINT: f64 = 1.0 / 72.0;
 
 /// A master shape of `w` by `h` inches whose pin is at (`px`, `py`), with one closed section of `points` that draws a fill and no outline.
-fn master_shape(w: f64, h: f64, pin: (f64, f64), points: &[(f64, f64)]) -> ShapeBuilder {
+pub(super) fn master_shape(w: f64, h: f64, pin: (f64, f64), points: &[(f64, f64)]) -> ShapeBuilder {
     let mut shape = ShapeBuilder::new(5)
         .cell("PinX", &(w / 2.0).to_string())
         .cell("PinY", &(h / 2.0).to_string())
@@ -40,12 +40,12 @@ fn master_shape(w: f64, h: f64, pin: (f64, f64), points: &[(f64, f64)]) -> Shape
     shape
 }
 
-fn diamond_points() -> Vec<(f64, f64)> {
+pub(super) fn diamond_points() -> Vec<(f64, f64)> {
     vec![(H, H / 2.0), (-9.0 * H, 5.5 * H), (-19.0 * H, H / 2.0), (-9.0 * H, -4.5 * H)]
 }
 
 /// A document with the master `Filled Diamond` of `PatternFlags` `flags`.
-fn doc_with(flags: u32, shape: ShapeBuilder) -> Document {
+pub(super) fn doc_with(flags: u32, shape: ShapeBuilder) -> Document {
     let mut doc = DocBuilder::new()
         .root(|r| r.cell("FillPattern", "1").cell("FillForegnd", "0").cell("LinePattern", "1").cell("LineColor", "0").cell("LineWeight", "0.01"))
         .master(1, MasterBuilder::new().name("Filled Diamond").shape(shape))
@@ -58,7 +58,7 @@ fn doc_with(flags: u32, shape: ShapeBuilder) -> Document {
 }
 
 /// The form of the master of `doc`, counted and built.
-fn form_of(doc: &Document) -> Result<Form, Refusal> {
+pub(super) fn form_of(doc: &Document) -> Result<Form, Refusal> {
     let mut ctx = eval_ctx();
     let cx = Cx::new(doc, &mut ctx);
     let master = master_named(doc, "Filled Diamond").ok_or(Refusal::NotAnEnd)?;
@@ -135,7 +135,6 @@ fn an_upright_end_keeps_the_pages_orientation_and_leaves_the_line_untrimmed() {
     assert!(back.0.abs() < 1e-6 && (back.1 - 85.0).abs() < 1e-6, "{back:?}");
     assert!((turning.shaft.bounding_box().y1 / POINT - 85.0).abs() < 1e-6);
 }
-}
 
 #[test]
 fn a_master_is_counted_by_its_sections_and_rows_and_refused_before_anything_is_built() {
@@ -194,4 +193,31 @@ fn a_master_is_found_by_its_name_or_its_unique_id_and_a_use_names_one_or_none() 
     for not in ["THEMEVAL()", "254", "USE()", "USE(1)", "GUARD(254)"] {
         assert_eq!(line(not), None, "{not}");
     }
+}
+
+/// A row counts for the pieces of path it makes: a master of one `PolylineTo` row is past the caps of 256 rows by its points.
+#[test]
+fn a_master_whose_one_row_holds_thousands_of_points_is_past_the_caps() {
+    let of_points = |n: u32| {
+        let points: String = (0..n).map(|i| format!(",{},{}", f64::from(i) / f64::from(n), if i % 2 == 0 { 0.2 } else { 0.8 })).collect();
+        let row = RowKey::Ix;
+        let shape = ShapeBuilder::new(5)
+            .cell("Width", "0.05")
+            .cell("Height", "0.05")
+            .cell("LocPinX", "0.05")
+            .cell("LocPinY", "0.025")
+            .cell("LinePattern", "1")
+            .row_type("Geometry", Some(0), row(0), "MoveTo")
+            .row_cell("Geometry", Some(0), row(0), "X", "0")
+            .row_cell("Geometry", Some(0), row(0), "Y", "0")
+            .row_type("Geometry", Some(0), row(1), "PolylineTo")
+            .row_cell("Geometry", Some(0), row(1), "X", "0.05")
+            .row_cell("Geometry", Some(0), row(1), "Y", "0")
+            .row_cell("Geometry", Some(0), row(1), "A", &format!("POLYLINE(0,0{points})"));
+        form_of(&doc_with(2, shape)).map(|form| form.rows)
+    };
+    // The rows of 1,600 points, with those of the two ends and the section.
+    let rows = 1_600 / ELEMENTS_PER_ROW;
+    assert!(of_points(1_600).is_ok_and(|counted| (rows..=rows + 4).contains(&counted)), "{:?}", of_points(1_600));
+    assert_eq!(of_points(10_000), Err(Refusal::PastCaps));
 }

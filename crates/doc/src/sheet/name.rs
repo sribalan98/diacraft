@@ -109,12 +109,12 @@ name_type!(
     CellName,
     known_cell_name
 );
+
 #[derive(Clone)]
 enum Repr {
     Static(&'static str),
     Shared(Arc<str>),
 }
-
 
 fn known_section_name(text: &str) -> Option<&'static str> {
     SECTION_NAMES.iter().find(|name| **name == text).copied()

@@ -1,5 +1,6 @@
 //! The bits of `PatternFlags` and the copies a tile makes, as numbers.
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+use kurbo::{Point, Rect};
 
 use super::*;
 
@@ -32,7 +33,7 @@ fn a_lines_flags_are_read_by_their_bits() {
     }
 }
 
-fn tile(width: f64, height: f64) -> Tile {
+pub(super) fn tile(width: f64, height: f64) -> Tile {
     Tile { width, height, own_scale: 1.0, parts: Vec::new(), reach: Rect::new(0.0, 0.0, width, height), rows: 4 }
 }
 
@@ -49,7 +50,6 @@ fn repeated_copies_start_at_the_shapes_origin_and_cover_only_what_the_view_shows
     let seen = t.fill_copies((Tiling::Repeat, false), 1.0, Rect::new(0.0, 0.0, 200.0, 100.0), Some(Rect::new(0.0, 0.0, 1.0, 1.0))).unwrap();
     assert!(seen.len() <= 16, "only the copies the view shows: {}", seen.len());
     assert_eq!(t.fill_copies((Tiling::Repeat, false), 1.0, Rect::new(0.0, 0.0, 200.0, 100.0), None), Err(Why::TooMany));
-}
 }
 
 #[test]

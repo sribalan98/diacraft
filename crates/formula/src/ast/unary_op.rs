@@ -1,3 +1,5 @@
+//! The unary operators.
+
 /// The unary operators.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum UnaryOp {
@@ -24,4 +26,3 @@ impl UnaryOp {
         }
     }
 }
-

@@ -1,6 +1,8 @@
-use super::*;
-use crate::recovery::tests::Scratch;
 use std::io::Write;
+
+use super::super::{FILES, INFO, OTHER_DRAWING, OTHER_INFO, is_gone, lease, lease_within, list, list_within};
+use super::*;
+use crate::files::recovery::tests::Scratch;
 
 /// Removes every file of the slot's copy, as a damaged store would have lost them, and keeps its lock.
 fn clear(slot: &Slot) -> io::Result<()> {
@@ -307,7 +309,7 @@ fn a_drawing_that_cannot_be_looked_at_on_a_second_look_keeps_its_copy() {
     drop(slot);
     let scan = records(root, None, false, |_| Err(io::Error::other("the drawing could not be looked at")));
     assert!(scan.unwrap().is_empty(), "nothing is offered that could not be checked");
-    assert!(path.join(DRAWING).is_file(), "the copy is still there");
+    assert!(path.join(DRAWING).is_file(), "and the copy is still there");
     assert_eq!(fs::read(path.join(DRAWING)).unwrap(), b"copy");
     let later = list(root).unwrap();
     assert_eq!(later.len(), 1, "a later scan offers the copy");

@@ -1,5 +1,6 @@
 //! Kani proof harnesses for the byte code of the print in black and white: the luma of a colour ([`luma`]), the grey of a colour ([`Rgba::gray`]) and the
-//! grey of a picture's pixels ([`gray_pixels`]); and for the byte of a channel given as a share ([`Rgba::from_f64`]). Run with `cargo xtask kani` (`docs/development.md`, Proofs).
+//! grey of a picture's pixels ([`gray_pixels`]); and for the byte of a channel given as a share ([`Rgba::from_f64`]).
+//! Run with `cargo xtask kani` (`docs/proofs.md`, "Run them").
 
 use crate::{Rgba, gray_pixels, luma};
 

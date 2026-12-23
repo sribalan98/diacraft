@@ -1,3 +1,5 @@
+use serde_json::json;
+
 use super::*;
 
 fn doc() -> Arc<Document> {
@@ -6,6 +8,34 @@ fn doc() -> Arc<Document> {
 
 fn label() -> Arc<str> {
     Arc::from("edit")
+}
+
+#[test]
+fn the_redo_steps_let_go_of_hold_no_bytes_and_hand_over_their_documents() {
+    let mut h = History::default();
+    let current = doc();
+    h.record(label(), doc(), 10);
+    h.undo(Arc::clone(&current), 7).unwrap();
+    let gone = h.drop_redo();
+    assert!(matches!(gone.as_slice(), [held] if Arc::ptr_eq(held, &current)));
+    assert_eq!((h.redo_len(), h.redo_bytes(), h.undo_len()), (0, 0, 0));
+}
+
+#[test]
+fn the_redo_steps_a_session_lets_go_of_are_no_longer_held() {
+    let mut s = Session::new();
+    s.execute("file.new", &json!({})).unwrap();
+    s.execute("shape.drop", &json!({"master": "rectangle", "page": 1, "x": 3.0, "y": 3.0})).unwrap();
+    s.execute("shape.set_text", &json!({"id": 1, "text": "a".repeat(50_000)})).unwrap();
+    s.execute("edit.undo", &json!({})).unwrap();
+    let with_redo = s.model_held_exact().unwrap();
+    s.drop_redo_steps();
+    assert_eq!(s.history().map(|h| (h.redo_len(), h.redo_bytes())), Some((0, 0)));
+    let (held, exact) = (s.model_held().unwrap(), s.model_held_exact().unwrap());
+    assert!(exact + 40_000 < with_redo, "no document holds what the step held: {exact} against {with_redo}");
+    assert!(held >= exact, "the count is never under what is held: {held} against {exact}");
+    assert_eq!(s.model_held_drifted(), Some(true), "a cache may hold parts of the step, so the count says it may be over");
+    assert_eq!(s.published_held(), held, "the process is told");
 }
 
 #[test]

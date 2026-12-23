@@ -154,12 +154,6 @@ pub(crate) fn plan(doc: &Document, window: &Document, master: u32, caps: &Update
     Ok(Update { master, window: plain, sheet, shapes, connects, brings, instances, points, literals, unreadable })
 }
 
-/// **Where an Update draws the master's icon again** when `IconUpdate` is not 0. The command that draws it (`master.update_icon`) is a task of its own, and until it is built an Update leaves
-/// `Icon` and `IconUpdate` exactly as they were.
-fn redraw_icon(_doc: &mut Document, _master: u32) -> Result<(), Problem> {
-    Ok(())
-}
-
 /// Makes the connectors glued to the points of the shapes that stand for a shape of the master follow what became of the points. → the ends put on the whole shape.
 fn follow_points(doc: &mut Document, update: &Update) -> Result<usize, Problem> {
     if update.points.is_empty() {
@@ -214,6 +208,7 @@ fn refresh_held(doc: &mut Document, update: &Update) -> Result<(), Problem> {
 }
 
 /// Writes an Update into `doc`, which the caller edits as a copy and drops on an error: the master, the instances' members, the connectors, and every page that uses the master worked out again.
+/// The master's `Icon` and `IconUpdate` stay as they were: an Update draws no icon.
 pub(crate) fn apply(doc: &mut Document, mut update: Update) -> Result<Done, Problem> {
     let _shared = SharedSteps::enter(Budget::DEFAULT_STEPS);
     let before = doc.clone();
@@ -239,7 +234,6 @@ pub(crate) fn apply(doc: &mut Document, mut update: Update) -> Result<Done, Prob
     let taken = Taken::forget(doc, changes.list())?;
     refresh::write(doc, changes)?;
     let reglued = follow_points(doc, &update)?;
-    redraw_icon(doc, update.master)?;
     refresh_held(doc, &update)?;
     taken.take_out_extras(doc)?;
     for (page, ids) in &update.instances.touched {
@@ -261,4 +255,5 @@ pub(crate) fn apply(doc: &mut Document, mut update: Update) -> Result<Done, Prob
 }
 
 #[cfg(test)]
+#[path = "../../../../unit-tests/crates/engine/src/master_window/update/tests.rs"]
 mod tests;

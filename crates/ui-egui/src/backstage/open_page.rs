@@ -9,13 +9,12 @@
 use egui::{CornerRadius, Rect, Sense, Stroke, Ui, UiBuilder, pos2, vec2};
 
 use crate::app::DiacraftApp;
+use crate::backstage::recent::{ListTab, NO_RECENT};
 use crate::help::ScreenTips as _;
-use crate::icons::{self, Base, Icon};
-use crate::recent::{ListTab, NO_RECENT};
-use crate::recent_menu::RowList;
 use crate::state::OpenPlace;
-use crate::theme::{self, Tokens, size};
-use crate::widgets;
+use crate::window::icons::{self, Base, Icon};
+use crate::window::theme::{self, Tokens, size};
+use crate::window::widgets;
 
 /// The places column's width, and its least on a narrow window.
 const PLACES_W: f32 = 200.0;
@@ -100,7 +99,7 @@ impl DiacraftApp {
     }
 
     /// The Recent place: its Drawings tab, with the favourites under a heading of their own above the recent rows (DiaCraft until RQ7 answers), by file
-    /// name, and the recent rows newest first (caps them at the Options number), in a list that scrolls.
+    /// name, and the recent rows newest first (the Options number caps them), in a list that scrolls.
     fn open_recent_place(&mut self, ui: &mut Ui, t: &Tokens) {
         self.list_tabs(ui, t, "open", &[(ListTab::Recent, "Drawings")], ListTab::Recent);
         ui.add_space(6.0);
@@ -117,7 +116,7 @@ impl DiacraftApp {
             if !favorites.is_empty() {
                 let heading = ui.label(egui::RichText::new("Favorites").font(theme::font(size::TAB)).color(t.text_dim));
                 self.note("open.favorites.heading", heading.rect, false);
-                self.recent_list(ui, t, &favorites, "open.favorites", RowList::OpenFavorites, false);
+                self.recent_list(ui, t, &favorites, "open.favorites", false);
                 ui.add_space(10.0);
                 if !rows.is_empty() {
                     let heading = ui.label(egui::RichText::new("Recent").font(theme::font(size::TAB)).color(t.text_dim));
@@ -125,7 +124,7 @@ impl DiacraftApp {
                 }
             }
             // The first recent row takes the focus on Ctrl+O, the favourites above it or not.
-            self.recent_list(ui, t, &rows, "open.recent", RowList::OpenDrawings, focus_first);
+            self.recent_list(ui, t, &rows, "open.recent", focus_first);
         });
     }
 }

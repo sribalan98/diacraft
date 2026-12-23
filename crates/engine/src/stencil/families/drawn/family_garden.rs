@@ -9,10 +9,10 @@ mod bed;
 
 use diacraft_doc::Shape;
 
-use super::dress::{Dress, Role};
-use super::family::{BuiltGroup, Family};
-use super::meta::Catalog;
-use super::{Flag, MasterSpec, More, Outline, OwnedPath, Seg, StencilSpec, TextBox, Units, fh, fw, names, tree};
+use crate::stencil::dress::{Dress, Role};
+use crate::stencil::family::{BuiltGroup, Family};
+use crate::stencil::meta::Catalog;
+use crate::stencil::{Flag, MasterSpec, More, Outline, OwnedPath, Seg, StencilSpec, TextBox, Units, fh, fw, names, tree};
 
 const STENCIL: &str = "garden-planning";
 const BED: &str = crate::draw::garden::BED_MASTER;
@@ -56,6 +56,7 @@ static CATALOG: [((u16, u16), &Catalog); 1] = [((1060, 1), &bed::CATALOG)];
 /// The drop of the tile builds the key.
 static BUILT: [(&str, &BuiltGroup); 1] = [(KEY, &crate::draw::garden::key::PLANTING_KEY)];
 
+pub(in crate::stencil) static FAMILY: Family = Family {
     stencils: &STENCILS,
     stencil_names: &STENCIL_NAMES,
     master_names: &NAMES,
@@ -118,6 +119,6 @@ fn finish(spec: &MasterSpec, units: Units, shape: &mut Shape) {
     }
 }
 
-pub(super) static FAMILY: Family = Family {
 #[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/engine/src/stencil/families/drawn/family_garden/tests.rs"]
 mod tests;

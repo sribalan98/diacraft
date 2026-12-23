@@ -1,13 +1,13 @@
-//! The save note (design decision 8): an `.odg` save tells programs, in `notes`, when the drawing holds behaviour a LibreOffice save would drop
+//! An `.odg` save tells programs, in `notes`, when the drawing holds behaviour a LibreOffice save would drop
 //! (cross-shape formulas, shape data; a master link is no trigger), and says nothing otherwise. It is not a warning: `warnings` is what a save did not write.
 
 use diacraft_engine::Session;
 use serde_json::{Value, json};
 
-use crate::odg_build::{Dir, id_of, open_drawing, read_back};
-use crate::odg_file::{assert_saves_again_as_no_edit, four, save};
-use crate::odg_limits::drops_a_group;
+use crate::io::formats::odgfile::odg_file::{assert_saves_again_as_no_edit, four, save};
+use crate::io::formats::odgfile::odg_limits::drops_a_group;
 use crate::run;
+use crate::support::odg_build::{Dir, id_of, open_drawing, read_back};
 
 /// The notes of a save's answer.
 fn notes(saved: &Value) -> &[Value] {
@@ -37,8 +37,9 @@ fn give(s: &mut Session, name: &str, section: &str, row: &str, formula: Option<&
 
 /// A drawing of plain shapes, text, styles and connectors, edited in the ways that need nothing of DiaCraft's own markup (a text, a colour, a move, a connector,
 /// a line style), with a shape of each built-in stencil dropped on it, holds nothing a LibreOffice save would drop: the save has no note, and a save of the file as it
-/// is has none. (A dropped shape is linked to its master, which the file carries; that is no trigger, `note_is_absent_for_shapes_dropped...`.)
+/// is has none. (A dropped shape is linked to its master, which the file carries; that is no trigger: `note_is_absent_for_shapes_dropped...`.)
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "the stencils and their masters are small counts, exact in f64")]
 fn note_absent_for_tier1_only_drawing() {
     let dir = Dir::new();
     let mut s = open_drawing(&dir, &four());
@@ -68,6 +69,7 @@ fn note_absent_for_tier1_only_drawing() {
 /// no note, the file holds the five masters and the links all the same, and a session of its own that reads the file says nothing either; with a formula that reads
 /// another shape beside them, the note counts that formula and has no field for the links.
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "the stencils and their masters are small counts, exact in f64")]
 fn note_is_absent_for_shapes_dropped_from_the_stencils_and_for_the_file_that_holds_them() {
     let dir = Dir::new();
     let mut s = open_drawing(&dir, &four());
@@ -140,8 +142,7 @@ fn note_present_with_cross_shape_formula() {
     assert_eq!((third["edited"].as_bool(), notes(&third).len()), (Some(false), 1), "{third}");
 }
 
-/// A formula that reads another shape **by its name** (`B!Width`, `B.2!Width`) is behaviour a LibreOffice save would drop as much as `Sheet.2!Width` is (the review of
-/// The note looked for `Sheet.<ID>` only), and one that names the shape it is in is not.
+/// A formula that reads another shape **by its name** (`B!Width`, `B.2!Width`) is behaviour a LibreOffice save would drop as much as `Sheet.2!Width` is, and one that names the shape it is in is not.
 #[test]
 fn note_counts_a_formula_that_reads_another_shape_by_its_name() {
     for (formula, cross) in [
@@ -195,7 +196,7 @@ fn the_route_marker_of_a_connector_is_no_shape_data() {
 }
 
 /// The shape data of a shape as the VSDX reader builds it, read from a drawing that holds `<Section N="Property">` (the model keeps shape data in a section called
-/// `Property`: `calc` maps the formula prefix `Prop` to it): the review's finding that the save note and the loss audit matched `Prop`, which no model holds.
+/// `Property`: `calc` maps the formula prefix `Prop` to it).
 fn shape_data_as_the_vsdx_reader_builds_it(dir: &Dir) -> std::sync::Arc<diacraft_doc::Section> {
     use diacraft_testkit::package::{PageSpec, VsdxBuilder, shape};
     let data = r#"<Section N="Property"><Row N="Cost"><Cell N="Value" V="3"/><Cell N="Label" V="Cost"/></Row></Section>"#;
@@ -221,8 +222,7 @@ fn put_section(s: &mut Session, name: &str, id: u32, section: &std::sync::Arc<di
     .unwrap();
 }
 
-/// The review (the spec checker's finding): shape data built as the VSDX reader builds it, in a `Property` section, is shape data to the save note, which matched
-/// `Prop`; the same on the shape of a drawing that is saved again.
+/// Shape data built as the VSDX reader builds it, in a `Property` section, is shape data to the save note; the same on the shape of a drawing that is saved again.
 #[test]
 fn note_counts_the_shape_data_a_vsdx_reader_builds() {
     let dir = Dir::new();
@@ -237,7 +237,7 @@ fn note_counts_the_shape_data_a_vsdx_reader_builds() {
 }
 
 /// The shape data a VSDX reader builds is carried by a new shape that holds it (a drop given the section), and the save says nothing of it (the writer carries a
-/// `Property` or `User` section in DiaCraft's own data on the shape's style; the loss audit used to say it in the words of shape data).
+/// `Property` or `User` section in DiaCraft's own data on the shape's style).
 #[test]
 fn the_shape_data_a_vsdx_reader_builds_is_carried_by_a_new_shape_and_not_said() {
     let dir = Dir::new();

@@ -9,7 +9,7 @@ use diacraft_engine::Session;
 use diacraft_testkit::build::{DocBuilder, PageBuilder, ShapeBuilder};
 use serde_json::{Value, json};
 
-use crate::edit::{doc, drop_shape};
+use crate::draw::shapes::edit::{doc, drop_shape};
 use crate::{bad_params_msg, blank_session, check_session, run};
 
 /// A rectangle with the text "Hello" and nothing of its own formatted.
@@ -419,4 +419,58 @@ fn settings_with_start_read_the_run_that_holds_the_character() {
     assert!(near(settings(&mut s, id)["scale"].as_f64(), 100.0), "the first run is as it was");
     let at = run(&mut s, "text.settings", json!({ "ids": [id], "start": 2 }))["shapes"][0].clone();
     assert!(near(at["scale"].as_f64(), 50.0), "{at}");
+}
+
+/// The characters of a custom bullet are read back as they were given, also when they are digits, a truth value or the text of a colour.
+#[test]
+fn a_custom_bullet_of_any_characters_is_read_back_as_it_was_given() {
+    let (mut s, id) = labelled();
+    let given = ["*", "12)", "1", "true", "#ff0000"];
+    let read = given.map(|chars| {
+        run(&mut s, "text.format", json!({ "ids": [id], "bullet": 1, "bullet_chars": chars }));
+        settings(&mut s, id)["bullet_chars"].clone()
+    });
+    assert_eq!(read, given.map(|chars| json!(chars)), "the bullets as the settings give them");
+}
+
+/// The last `pp` marker before the end of a paragraph sets the whole paragraph, and it is drawn so. A letter typed at the start of a paragraph stands ahead of the paragraph's
+/// marker, and the paragraph reads as it did: one paragraph never has two alignments, and its indent is not that of the paragraph above.
+#[test]
+fn a_paragraph_reads_the_same_after_a_letter_is_typed_at_its_start() {
+    let (mut s, id) = labelled();
+    run(&mut s, "shape.set_text", json!({ "id": id, "text": "one\ntwo" }));
+    run(&mut s, "text.format", json!({ "ids": [id], "start": 0, "end": 2, "align": "right", "ind_left": 0.5, "space_before": 12.0, "bullet": 1 }));
+    let read = |s: &mut Session| {
+        let look = run(s, "shape.formatting", json!({ "ids": [id], "start": 4, "end": 5 }))["shapes"][0].clone();
+        let set = run(s, "text.settings", json!({ "ids": [id], "start": 4 }))["shapes"][0].clone();
+        json!({
+            "formatting": { "align": look["align"], "bullet": look["bullet"], "ind_left": look["ind_left"] },
+            "settings": { "bullet": set["bullet"], "ind_left": set["ind_left"], "space_before": set["space_before"] },
+        })
+    };
+    let before = read(&mut s);
+    run(&mut s, "text.insert", json!({ "id": id, "at": 4, "text": "X" }));
+    assert_eq!(read(&mut s), before, "the second paragraph after a letter is typed at its start");
+}
+
+/// A range over two paragraphs reads both, a point reads the paragraph it is in, the very end after a final line break reads the empty last one, and a text
+/// with no paragraph marker reads the defaults.
+#[test]
+fn each_place_of_a_text_reads_the_paragraph_it_is_in() {
+    let (mut s, id) = labelled();
+    run(&mut s, "shape.set_text", json!({ "id": id, "text": "one\ntwo\n" }));
+    let read = |s: &mut Session, start: usize, end: usize| {
+        let look = run(s, "shape.formatting", json!({ "ids": [id], "start": start, "end": end }))["shapes"][0].clone();
+        json!([look["align"], look["ind_left"], settings_at(s, id, start)["ind_left"]])
+    };
+    assert_eq!(read(&mut s, 0, 8), json!(["center", 0.0, 0.0]), "no marker at all");
+    run(&mut s, "text.format", json!({ "ids": [id], "start": 0, "end": 2, "align": "right", "ind_left": 0.5, "bullet": 1 }));
+    assert_eq!(read(&mut s, 3, 3), json!(["right", 0.5, 0.5]), "a point at the end of the first line");
+    assert_eq!(read(&mut s, 0, 6)[0], json!("mixed"), "a range over both lines");
+    assert_eq!(read(&mut s, 8, 8), json!(["center", 0.0, 0.0]), "the very end, after the last line break");
+}
+
+/// What `text.settings` gives for the character `start`.
+fn settings_at(s: &mut Session, id: u32, start: usize) -> Value {
+    run(s, "text.settings", json!({ "ids": [id], "start": start }))["shapes"][0].clone()
 }

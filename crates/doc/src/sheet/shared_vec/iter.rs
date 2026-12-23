@@ -1,6 +1,13 @@
+//! The elements of a [`SharedVec`], front to back or back to front.
+
+use super::SharedVec;
+
 /// The elements of a [`SharedVec`], front to back or back to front.
 #[derive(Debug, Clone)]
 pub struct Iter<'a, T> {
+    pub(super) list: &'a SharedVec<T>,
+    pub(super) front: usize,
+    pub(super) back: usize,
 }
 
 impl<'a, T> Iterator for Iter<'a, T> {
@@ -32,4 +39,3 @@ impl<T> DoubleEndedIterator for Iter<'_, T> {
 }
 
 impl<T> ExactSizeIterator for Iter<'_, T> {}
-

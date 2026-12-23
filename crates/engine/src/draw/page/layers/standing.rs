@@ -1,3 +1,6 @@
+//! What the layers make of one shape ([`page_standing`](crate::draw::page::layers::page_standing)).
+
+/// What the layers make of one shape ([`page_standing`](crate::draw::page::layers::page_standing)).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Standing {
     /// Every layer it is on is hidden: it is not drawn, and not selected.
@@ -16,3 +19,5 @@ impl Standing {
     /// Whether the shape is as a shape on no layer is: nothing in it differs.
     pub fn is_plain(&self) -> bool {
         *self == Standing::default()
+    }
+}

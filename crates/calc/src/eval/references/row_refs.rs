@@ -1,3 +1,25 @@
+//! The references to a section's rows in formula text, found and renumbered.
+//!
+//! A row of the `Connection` section is named in a formula by its number (`Connections.X5`: the row's `IX` plus one, or its place plus one among the rows with
+//! names), by no number (`Connections.X`: row 1), by a number in brackets (`Connections.DirX[7]`) or by its name
+//! (`Connections.Row_3.X`, matched in any letter case), on the formula's own sheet or after `Sheet.<id>!`. When a command removes a row, or one
+//! moves up to close the gap, every such reference has to follow it, and **only the number or the name changes**: [`renumber`] gives the text back character for
+//! character everywhere else, as `crates/engine/src/draw/copy/remap.rs` does for `Sheet.<id>!`, and as a program that keeps its formulas must see.
+//!
+//! The scan reads text as `remap.rs` does, in one pass ([`find`] says what it reads), and charges the caller's budget for every byte it passes over and every
+//! byte a renumbering writes; a spent budget and a row number past 4,294,967,295 are errors in words, and a refused renumbering gives no text.
+
+mod row_ref_error;
+mod row_target;
+mod scan;
+
+pub use row_ref_error::RowRefError;
+pub use row_target::RowTarget;
+pub use scan::digits_value;
+
+use scan::Scan;
+
+use diacraft_doc::MAX_NAME_BYTES;
 
 /// The spelling of the one section this scanner reads: `Connection` rows are named by `Connections` in a reference (the table).
 pub const CONNECTIONS: &str = "Connections";
@@ -58,6 +80,10 @@ pub fn mentions(text: &str, section: &str) -> bool {
 
 /// Every reference to a row of `section` in `text`, in the order they stand, whichever sheet they name (`RowRef::sheet`): the ones with no qualifier and those
 /// after `Sheet.<id>!`. `section` is its spelling in a reference, `Connections` ([`CONNECTIONS`]), in any letter case; another is refused and costs nothing.
+///
+/// A string (`"..."`) or a quoted name (`'...'`), a doubled quote inside either being a quote, holds no reference. A reference is a chain of dotted paths
+/// joined by `!`, the last the target: one after another qualifier (`Pages[P]!Sheet.5!Connections.X1`), a shape's name, `ThePage!`, `TheDoc!` or a call
+/// (`LISTSHEETREF()!`) names another shape or page and is left. The section's word and a row's name match in any letter case, a cell's name exactly.
 ///
 /// Every byte of the text costs one step of `budget`; when it holds fewer, the call stops with [`RowRefError::BudgetSpent`] and `budget` is 0. A row number
 /// that does not fit is [`RowRefError::NumberTooLarge`].
@@ -173,4 +199,3 @@ fn scan(text: &str, section: &str, budget: &mut usize) -> Result<Vec<Found>, Row
     scan.run()?;
     Ok(scan.found)
 }
-

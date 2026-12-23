@@ -1,178 +1,77 @@
-//! The content check: what "the same content" means for two packages, as one comparison that a format's crate configures with its lists
-//! (the native format's design, section 4.3).
+//! The content check: whether two packages say the same thing, not whether they are the same bytes, as one comparison that a format's
+//! crate configures with its lists ([`Rules`]).
 //!
-//! The question it answers is whether two packages say the same thing, not whether they are the same bytes. A program that writes a
-//! package again may change what has no meaning in the format (the spacing of its XML, the order of its attributes, the prefixes it
-//! gives its namespaces, how it compresses an entry) and must change nothing else. **The check never calls two different contents the
-//! same**: every rule below that lets two spellings pass has a planted difference in `tests/it/canon.rs` that it still catches, and a
-//! rule that cannot be shown to keep one is not here.
-//!
-//! # The rules
-//!
-//! **Package level** ([`compare_entries`]):
-//! * The same set of part names, folded by ASCII case when the format says so (OPC part names), exactly when it does not (OpenDocument
-//!   entry names). A name on one side only is [`Found::MissingPart`] or [`Found::ExtraPart`].
-//! * A part the caller says is XML is compared by the XML rules when it parses on both sides; every other part, and one meant as XML
-//!   that does not parse on either side, is compared byte for byte ([`Found::Bytes`]). A part too large or too deep for the XML limits is
-//!   an error, not a verdict: the check cannot say anything about it.
-//! * The order of the entries is ignored, and so is everything about how they are stored: that is not in the entries a caller gives.
-//! * A part on one side only that is of a kind [`Rules::parts_absent_when_empty`] names (an [`EmptyPart`]: OPC's relationships parts, by their name), whose
-//!   root is that kind's and holds nothing, is the same as no part. Any other part is a part whatever its root holds, and so is one that holds anything,
-//!   does not parse or is larger than [`MAX_EMPTY_PART_BYTES`]: the missing or extra part it is.
-//!
-//! **XML parts**:
-//! * Ignored: the XML declaration, anything outside the root element, comments anywhere (so that `a<!--x-->b` is `ab`), and every
-//!   namespace declaration. Compared: processing instructions inside the root, because a program may act on them.
-//! * Names are compared as (namespace URI, local name). An unprefixed element is in the default namespace and an unprefixed attribute
-//!   in none. A prefix nothing binds is itself the name: `a:x` is not `b:x`, and is not the `x` of any namespace. **The nearest declaration
-//!   decides, as XML Namespaces 1.0 says, wherever a rule reads a name** (an element, a child a rule lists, the root of an empty part and its
-//!   children, the container of the free names): `xmlns=""` puts the element and its unprefixed descendants in no namespace until a
-//!   declaration binds the default again (an element's own `xmlns=""` was read, where a rule read a child's name, as no declaration).
-//! * **A part that breaks a constraint of XML Namespaces 1.0 is compared as bytes**, as a part that does not parse is (`breaks_namespaces`): a
-//!   prefix declared empty, `xml` bound to another namespace or its namespace to another prefix or as the default, `xmlns` declared or its
-//!   namespace bound, an element of the prefix `xmlns`, and a name that is no qualified name (`:x`, `x:`, `a:b:c`). The readers of the formats
-//!   read each of these each its own way, so no reading of the check could be the same as all of them; such a part is the same content as
-//!   another only when it has the same bytes. A prefix that nothing binds is not one of these: it is the name as written (above).
-//! * Attributes are a set, by their names. Two that name one thing under different prefixes (which XML Namespaces 1.0 does not allow, and
-//!   the parser does not see) are compared **in the order written**: a reader takes the first, so another order is another reading
-//!   (they were compared as a list sorted by value, and two documents that swapped the values were the same).
-//! * Attribute values are text, as the parser gives them. **The exception is a number**, and only in an attribute [`Rules::numbers`]
-//!   lists: two values that each read whole as a decimal number and a unit are equal when the numbers are the same `f64` and the units the
-//!   same ([`same_number`]). Anywhere else `007` and `7` differ.
-//! * Text is compared after CDATA, references and entities are resolved, and adjacent runs (across a comment) are joined. Blank text
-//!   is ignored only in an element that has a child (an element or an instruction) and no text that is not blank, and that
-//!   [`Rules::exact_text`] does not name; `xml:space` is not read (every part of a package of one format may carry it on its root).
-//! * In an element [`Rules::paragraphs`] names, white space follows ODF's paragraph rules (odg-styles R24) as the drawing reader reads
-//!   them: a run of white space is one space, the first of the paragraph is dropped, and so is a run at its end that lays the file out (it
-//!   holds a tab, a line feed or a carriage return; a run of spaces alone there is a space of the text), and `text:s` with `text:c` stands
-//!   for that many spaces, counted and never written out. It is a stricter reading than ODF's: it does not collapse across a mark or an
-//!   element, so it never joins two paragraphs that differ, and may keep apart two that ODF joins.
-//! * Children are compared in order, except the siblings [`Rules::keyed`] names: those are compared as a set by their key, sorted
-//!   (`O(n log n)`), the order among them and against the rest ignored. Equal keys are compared in the order written.
-//! * **The children that are not keyed are set side by side by what they are, and not by the place they stand in**: see "What a difference is" below, and `align.rs`.
-//! * **A part named in [`Rules::doctype_parts`] may begin with one DOCTYPE that holds only an external id** (and no internal subset), which is read and left out: the manifest of an
-//!   OpenDocument package, as old OpenOffice.org writers wrote it. The DOCTYPE is no content, and a part that has one is read as one that has none. Any other DTD is refused as ever, and
-//!   the part is then compared as bytes.
-//! * A child that [`Rules::absent_when_empty`] names and that holds nothing (no attribute, no child element, no instruction, no text but white space)
-//!   is left out of its parent: an empty container is the same as an absent one. Every copy of the name among the siblings must be empty for any to
-//!   go, and the rule does not apply inside a paragraph element or to a keyed one. The blank text around it is read while it still stands, as spacing
-//!   between children: `<a> <e/> </a>` is `<a/>`, and is not `<a> </a>` (blank text with no child beside it is content). A format that lists none is as before.
-//!   [`Rules::absent_when_empty_under`] is the same rule for a child only under the parents its entries name ([`EmptyUnder`]): under any other element an empty
-//!   one is the element it is.
-//! * Under a parent [`Rules::unordered`] names, the children of its set are compared in the set's order, each name's copies in the order written, in the
-//!   places they had among the parent's items: `<s><t/><x/></s>` is `<s><x/><t/></s>` when `t` and `x` are the set, `<s><x/><x/></s>` keeps its two `x` in
-//!   their order, and a child outside the set keeps its place (`<s><t/><o/></s>` is not `<s><o/><t/></s>`).
-//! * A child that [`Rules::placed`] names (a [`Placed`]) and that has no attribute for its place is read as having it, with the count of the children of its
-//!   name before it: `<s><r/><r/></s>` is `<s><r i="0"/><r i="1"/></s>`. Which children are read so is the parent's kind's: all of them, none, or those with
-//!   no name; a place that is written is compared as written (`01` is not `1`). A format that lists none is as before.
-//!
-//! * Attributes and elements of the namespaces [`Rules::ignored_when_extra`] names **count as nothing when only the second document has them**: what the first document
-//!   holds of them must be in the second, with its value, and what only the second holds is no difference. **The comparison is oriented by it**: `count(a, b)` is not `count(b, a)` for a
-//!   document that has such markup, and the first is the one the second became. They are left out of the hash that aligns children, and set apart from the keyed ones (an element of such a
-//!   namespace is compared by the hash of its content, in order, apart from its siblings). A format that lists none is symmetric.
-//! * An attribute that [`Rules::twinned`] names ([`Twin`]) **counts as nothing when only the second document has it, while its element holds the attribute it is the twin of with an equal
-//!   value**: `xml:id="a"` beside `draw:id="a"` is ODF 1.2's way of saying what ODF 1.0 and 1.1 say by `draw:id` alone, so a program that writes the later version adds it.
-//!   **Oriented as the above**: what the first document holds is in the second, with its value; what only the second holds, beside an equal twin, is no difference; the twin alone, or a twin
-//!   of another value, is as any attribute. Such an attribute is left out of the hash that aligns children. A format that lists none is as before.
-//! * [`Rules::free_names`] ([`FreeNames`]): the definitions of a container and the references to them are compared by what the definition says, and not by its name:
-//!   a definition and the references to it that ask for its kind and family read as the content; **copies of one definition on one side count as one**, and **a reference from one
-//!   definition to another is resolved to the content at the end of the chain**, a circle and a chain of more than [`MAX_CHAIN`] compared as written. A definition
-//!   that has no match keeps its name and its references to what has none, and reads a reference to what has one as its content, so that a name that stands for a definition in one
-//!   document and for none in the other is a difference.
-//!
-//! # What a difference is, and what is counted
-//!
-//! One difference is one of [`Found`], at one place. A child on one side only is one difference, whatever it holds. Children are
-//! set side by side by what they are, so one added or taken-out child is one difference and not a shift of all the rest, and **every sibling after it is still compared, in
-//! depth, with its own** (set side by side by place, the first child after an element put in was compared with the element, the second with the first, and so on,
-//! and nothing inside them was looked at: a change planted deep in one of them was never seen). The common start and end of two lists of children, equal by a hash of each, are
-//! matched at once. Of what lies between, each child is matched by **what it holds** (the same hash), then by **which thing it is** (its name and the attributes
-//! [`Rules::identified_by`] lists), then by **what it is called** when its name is the only one of its kind in its list on each side (`align.rs`, which says why this is not an LCS: the count is
-//! the same whichever document is first). Where the pairs are not in the same order in both lists the same children stand in another order: **one** [`Found::Order`], however many
-//! cross. The children between two matched pairs that no key matched are set side by side by place (a replaced child is one difference), and what is left of one side is its own
-//! (extra, missing). The hash only aligns: every pair it matches is compared in full, so it can never make two different contents the same. `count` is exact, and symmetric (`count(a, b) == count(b, a)`) under every rule but the one that orients the check
-//! ([`Rules::ignored_when_extra`], above), which a format that lists nothing in it does not have; `shown` holds the first 200. The fuzz target `canon_compare` holds the
-//! check to that law: symmetric without the rule, the same count with it where neither document declares its namespace, and oriented where it is planted.
-//!
-//! **A path** is element names and positions and nothing else: no attribute value, no key, no text, so no name a person chose can come
-//! out of it (`/Pages[0]/Page[1]/Cell#3/@V`). `[i]` is the place among the element's items (its children that are not keyed, in order, and
-//! its text and instructions), `#i` the place among its keyed children in the sorted order, `@name` an attribute. A path ends in `/...` past
-//! 1,024 bytes, and a name in it is cut at 48 characters.
-//!
-//! # What it does not see
-//!
-//! Each is a reading of the design's section 4.3 that a person could want otherwise, kept and listed here so that none is a surprise:
-//! * **A prefix used inside a value that a format does not list.** Namespace declarations are ignored, and a prefix that a value or a text
-//!   names is the text it is, except in the attributes [`Rules::qnames`] lists: those are read through the namespaces in scope, so a
-//!   prefix renamed passes, and one declared again as another namespace or no longer declared is a difference. A format lists the
-//!   attributes whose values name prefixes (a schema `type`, the markup compatibility lists); one it has not listed is text.
-//! * **`xml:space`** is an attribute like any other. It is not read as a rule, since every part of a VSDX package says `preserve` on its root
-//!   and spacing between elements is not content there; the elements that do mix text with children are named in [`Rules::exact_text`].
-//! * **Part names that a row names.** The set of parts folds case; a value that names a part (an `Override`'s `PartName`) is compared as
-//!   written, so a part re-cased with a row for it is a difference there (never a false same).
-//! * **Number spelling** is only for the attributes a format lists (`numbers`), and `-0` is not `0`.
-//! * **A hash collision** cannot make two contents the same (see above); it can only name a difference otherwise (an `Order` for what is
-//!   two changes), which the tests check by cutting the hash to no bits.
-//! * **Blank text beside a child that counts as nothing** ([`Rules::ignored_children`], or of a namespace of [`Rules::ignored_when_extra`]) is
-//!   spacing, as it is beside an empty container: the child stands in the tree as written, so `<a> <g/></a>` holds no text, and is not
-//!   `<a> </a>` (blank text with no child beside it is content). A false difference, never a false same: reading such a child as absent would
-//!   make a source written with indents (`<m>` and a line break around its only child that counts as nothing) differ from the same document
-//!   written without them, which is the commoner case; only a rule that looks at both documents at once could have both.
-//!
-//! # What it costs, and the budget
-//!
-//! Linear in the parts' XML, `O(n log n)` in the siblings of one key set, in the children of one element that are set side by side (`align.rs`: two sorts of its children for each of
-//! the keys it tries, the one the format lists and the others) and in the parts; counted in [`Work::canon_steps`] and [`Work::canon_bytes`]. **A list of more than [`MAX_ALIGNED`]
-//! children between its matched start and end, on either side, is set side by side by place**, as every list was before, and counted in [`Work::canon_by_place`]: its count may then be
-//! higher than the changes (an element put in shifts what follows it), and never lower. Each tree is built into a canonical form that borrows from the parsed tree, one part against its partner at a time;
-//! the text of a paragraph is one string as long as the text. Recursion goes as deep as the parser's depth ceiling (512) and no deeper, on a
-//! stack of 2 MiB.
-//!
-//! **The budget** ([`MAX_COMPARE_ITEMS`], [`MAX_COMPARE_BYTES`]) keeps a whole comparison under 2 GiB resident. Without it a pair of parts under
-//! the parser's own limit (6 million items) held 3.4 to 3.9 GB, and a comparison of two packages held both inflated, up to 2 GiB, besides.
-//! The parts of both sides together may hold 384 MiB (the largest real package is 173 MB), and a part may hold 2 million items on each side
-//! (the largest real part has 1,481,648); a comparison past either is refused in words, before anything is read, with the part's name for
-//! the items. A format's package reader is held to half of the bytes for each package (`diacraft-vsdx` does so). Measured at the budget, the
-//! test profile at opt-level 1 (`tests/it/canon_scale.rs`, and `crates/vsdx/tests/it/canon.rs` for two whole packages): a part of
-//! 1,999,999 items against its twin **1,023 MB** resident (the inputs are 28 MB), 14 steps for each element; 999,983 distinct keyed siblings
-//! in two quasi-random orders **1,366 MB**, 2.6 steps for each `n log2 n`; two paragraphs of 190 MiB of text 1,333 MB with their strings;
-//! two `.vsdx` packages of 192 MiB inflated each, with a page of 1,998,000 items, **1,435 MB** for the whole comparison, and with a page
-//! of 180 MiB of text 771 MB. **The most measured is 1.44 GB**, so the figure to plan with is 1.5 GB, and 2 GiB holds at every limit.
-//! 100,000 keyed siblings in a random order take 2.3 times the time of plain content of as many nodes, a million 3.5 times.
-//!
-//! **Qualified values** ([`Rules::qnames`]) are the one place where the canonical form can be longer than what it was made from: each prefix is
-//! read as its namespace's URI. [`MAX_QUALIFIED_BYTES`] (16 MiB, on each side of a part) holds the expansion, charged token by token before it is
-//! built; a prefix bound to a URI of 500,000 bytes and used 100,000 times (a value of 200 KB) would be 50 GB, and is refused in words
-//! ([`CanonError::Values`]) at the 34th token, which `tests/it/canon_memory.rs` runs under `ulimit -v 3000000`.
-//!
-//! The trees and the canonical forms are built with ordinary allocation, as the parser's are, so on a machine with less than that an
-//! allocation can still fail and abort. What the limits and the budget refuse is refused in words, before anything is built for it: a part
-//! past a limit is refused before its partner is read, and `tests/it/canon_memory.rs` runs that under `ulimit -v 3000000`, with a
-//! paragraph of 32 MiB beside it.
+//! The rules are those of `docs/diacraft-format.md` section 4, "Same content", with each format's lists (4.4, 4.5); each list's own
+//! documentation is on its field of [`Rules`]. **The check never calls two different contents the same**: every rule that lets two
+//! spellings pass has a planted difference in `integration-tests/crates/container/it/canon/canon.rs` that it still catches, and a rule
+//! that cannot be shown to keep one is not here. [`compare_entries`] says what a comparison costs and the law the fuzz target holds it
+//! to; a difference is a [`Found`] at a [`Difference::path`]. `align.rs` sets the children that are not keyed side by side by what
+//! they are, and `names.rs` reads the free names.
+
+mod align;
+mod builder;
+mod cmp;
+mod content_diff;
+mod found;
+mod hash;
+mod item;
+mod names;
+mod para;
+mod qname;
+mod refusal;
+mod rules;
+mod sink;
+mod txt;
+mod val;
+
+pub use builder::ODF_TEXT_NAMESPACE;
+pub use cmp::MAX_ALIGNED;
+pub use content_diff::ContentDiff;
+pub use found::Found;
+pub use rules::{Definition, EmptyPart, EmptyUnder, FreeNames, IgnoredUnder, Qualified, Reference, Rules, Takes, Twin, Unordered};
+pub use sink::MAX_SHOWN;
 
 use std::borrow::Cow;
 use std::cmp::Ordering;
-use std::collections::HashMap;
 
-use crate::limits::{XML_DEPTH_CEILING, XmlLimits};
+use crate::limits::XmlLimits;
 use crate::work::Work;
 use crate::xml::{self, El, Node, ParseOptions, XmlError};
-
-mod align;
-mod names;
+use builder::{Builder, CAttr, Canon, seal};
+use cmp::Cmp;
+pub(crate) use hash::Hash;
+use item::Item;
+use para::Para;
+use qname::QName;
+use refusal::Refusal;
+use sink::Sink;
+use txt::Txt;
+pub(crate) use val::Val;
 
 /// The namespace `xml:` is bound to without a declaration.
 pub const XML_NAMESPACE: &str = "http://www.w3.org/XML/1998/namespace";
 /// The namespace of the declarations themselves (`xmlns`), which XML Namespaces 1.0 lets no declaration bind.
-pub const XMLNS_NAMESPACE: &str = "http://www.w3.org/2000/xmlns/";
-/// Most differences a [`ContentDiff`] lists; the count goes on past it.
-pub const MAX_SHOWN: usize = 200;
-/// and what it holds is a few dozen bytes for each child on each side, so the cap keeps it small beside the trees; the part limits ([`MAX_COMPARE_ITEMS`]) are what bound a list in the end.
-pub const MAX_ALIGNED: usize = 1 << 18;
+pub(crate) const XMLNS_NAMESPACE: &str = "http://www.w3.org/2000/xmlns/";
 /// Most items one part of a comparison may hold, on each side: elements, attributes, text runs and instructions, as the parser counts them. The
-/// parser itself allows 6 million, and a pair at that holds about 3.9 GB; this is the part of that which a whole comparison can afford
-/// (see "What it costs"). The largest real part measured is 1,481,648 items. A part past it is refused in words, naming it, before its pair
-/// is built; the limit `limits.max_nodes` is lowered to this when it is higher.
+/// parser itself allows 6 million, and a pair at that holds about 3.9 GB; this is the part of that which a whole comparison can afford. The
+/// largest real part measured is 1,481,648 items. A part past it is refused in words, naming it, before its pair is built; the limit
+/// `limits.max_nodes` is lowered to this when it is higher.
+///
+/// **The budget** (this and [`MAX_COMPARE_BYTES`]) keeps a whole comparison under 2 GiB resident. Without it a pair of parts under the parser's
+/// own limit held 3.4 to 3.9 GB, and a comparison of two packages held both inflated, up to 2 GiB, besides. A format's package reader is held
+/// to half of the bytes for each package (`diacraft-vsdx` does so). Measured at the budget, in the test profile at opt-level 1
+/// (`integration-tests/crates/container/it/canon/canon_scale.rs`, and `integration-tests/crates/vsdx/it/canon/canon.rs` for two whole
+/// packages): a part of 1,999,999 items against its twin **1,023 MB** resident (the inputs are 28 MB), 14 steps for each element; 999,983
+/// distinct keyed siblings in two quasi-random orders **1,366 MB**, 2.6 steps for each `n log2 n`; two paragraphs of 190 MiB of text
+/// 1,333 MB with their strings; two `.vsdx` packages of 192 MiB inflated each, with a page of 1,998,000 items, **1,435 MB** for the whole
+/// comparison, and with a page of 180 MiB of text 771 MB. **The most measured is 1.44 GB**, so the figure to plan with is 1.5 GB, and
+/// 2 GiB holds at every limit. 100,000 keyed siblings in a random order take 2.3 times the time of plain content of as many nodes, a
+/// million 3.5 times.
+///
+/// The trees and the canonical forms are built with ordinary allocation, as the parser's are, so on a machine with less than that an
+/// allocation can still fail and abort. What the limits and the budget refuse is refused in words before anything is built for it: a part
+/// past a limit is refused before its partner is read, which `integration-tests/crates/container/it/canon/canon_memory.rs` runs under
+/// `ulimit -v 3000000`, with a paragraph of 32 MiB beside it.
 pub const MAX_COMPARE_ITEMS: usize = 2_000_000;
 /// Most bytes the parts of a comparison may hold together, both sides: 384 MiB. The largest real package inflates to 173 MB, so two of
 /// those fit. Over it the comparison is refused before anything is read.
@@ -180,7 +79,9 @@ pub const MAX_COMPARE_BYTES: u64 = 384 * 1024 * 1024;
 /// Most bytes the values of the attributes [`Rules::qnames`] lists may expand to, in one part on one side: a value names prefixes, and each is read
 /// as its namespace's URI, so a prefix bound to a URI of a megabyte and used many times in a value of a few kilobytes would be built that many
 /// times over. 16 MiB; a real value (`Ignorable`, `Requires`, `xsi:type`) is a few dozen bytes. Charged token by token before each is built, and
-/// past it the comparison is refused in words ([`CanonError::Values`]).
+/// past it the comparison is refused in words ([`CanonError::Values`]). This is the one place where the canonical form can be longer than what
+/// it was made from: a prefix bound to a URI of 500,000 bytes and used 100,000 times (a value of 200 KB) would be 50 GB, and is refused at the
+/// 34th token, which `integration-tests/crates/container/it/canon/canon_memory.rs` runs under `ulimit -v 3000000`.
 pub const MAX_QUALIFIED_BYTES: u64 = 16 * 1024 * 1024;
 /// Most characters of a part name a difference shows.
 const MAX_PART_IN_DIFFERENCE: usize = 128;
@@ -193,7 +94,7 @@ pub const MAX_CHAIN: usize = 64;
 
 /// Most a side's container of definitions may weigh (a bound on what its content is written out as, counted before anything is built for it): 64 MiB. A container past it has every
 /// name of both documents compared as written, whichever document is first.
-pub const MAX_NAMED_BYTES: u64 = 64 * 1024 * 1024;
+pub(crate) const MAX_NAMED_BYTES: u64 = 64 * 1024 * 1024;
 
 /// The largest part [`Rules::parts_absent_when_empty`] reads to tell whether it holds nothing: 64 KiB, which a root with its declarations and a comment fits in
 /// many times over. A larger part is a part (never the same as no part), so a part padded past it with white space is a difference, and nothing large is parsed
@@ -203,34 +104,12 @@ pub const MAX_EMPTY_PART_BYTES: usize = 64 * 1024;
 /// The units a length or a percentage has in OpenDocument (odg-styles R17).
 const LENGTH_UNITS: [&str; 7] = ["cm", "mm", "in", "pt", "pc", "px", "%"];
 
+// ----------------------------------------------------------------------------------------------------------- the canonical form
 
 /// Opens a counted run of spaces in paragraph text, and `RUN_CLOSE` ends it: `RUN_OPEN`, the count in decimal, `RUN_CLOSE`. Neither can be in
 /// any text a parser gives (XML 1.0 allows neither character, and a reference to one is refused), so no text spells a run.
 const RUN_OPEN: char = '\u{1}';
 const RUN_CLOSE: char = '\u{2}';
-enum Txt<'a> {
-    Plain(Cow<'a, str>),
-    Para(String),
-}
-
-impl Txt<'_> {
-    fn hash(&self) -> u64 {
-    fn len(&self) -> usize {
-        match self {
-            Txt::Plain(s) => s.len(),
-            Txt::Para(s) => s.len(),
-        }
-    }
-}
-enum Item<'a> {
-    fn hash(&self) -> u64 {
-        match self {
-            Item::El(c) => c.hash,
-            Item::Text(_, h) | Item::Pi(_, _, h) => *h,
-        }
-    }
-}
-
 /// The class of the elements that count as nothing when only the second document has them ([`Rules::ignored_when_extra`]): kept with the keyed elements, after all of them, and not keyed.
 const QUIET: usize = usize::MAX;
 
@@ -276,16 +155,6 @@ pub enum QKind {
     Prefixes,
 }
 
-    /// ([`same_length`]: no `+`, no exponent, a unit of the length's list). An attribute in both this list and `numbers` is read as a length.
-    /// parent is listed in [`Rules::absent_when_empty_under`].
-    /// and one larger than [`MAX_EMPTY_PART_BYTES`] are compared as before (a missing or an extra part). A format lists a kind here only on a source that
-    /// its value is no fact about the document (ODF's `office:version`: a writer says the one version it writes). The name is read through the
-    /// here only on a ruling that says its text is no fact about the document (ODF's `meta:generator`: a writer says its own name). The same name under any other
-    /// parent is the element it is.
-    /// not keyed ([`MAX_ALIGNED`], `align.rs`), so that a page or a shape that changed, put in, taken out or written in another place is still matched with the page or the shape it is. A format
-/// * **What it costs.** The container is weighed before anything is built for it ([`MAX_NAMED_BYTES`]; past it every name is compared as written, which reports more and never calls
-    /// that is circular, or more than [`MAX_CHAIN`] definitions long, is compared as written, and so is every definition that reaches one.
-/// What a reference asks for: a definition of the kind `element`, with the family `family` (`""` for a kind with none, or [`SAME_FAMILY`] in [`FreeNames::definition_references`]: the
 /// A child whose place is an attribute that, when it is absent, is the count of the children of its name before it ([`Rules::placed`]; `IX` of a `Row`).
 ///
 /// Under an element named `parent`, a child named `child` that has no attribute `place` is read as having it, with the number of children named `child` before it
@@ -314,12 +183,14 @@ pub struct Placed {
 pub struct Difference {
     /// The part's name as the first package spells it (the second's for an extra part), cut to 128 characters.
     pub part: String,
-    /// Element names and positions, from the root, with no value and no name a person chose. Empty for a part as a whole.
+    /// Element names and positions, from the root, and nothing else: no attribute value, no key and no text, so no name a person chose can
+    /// come out of it (`/Pages[0]/Page[1]/Cell#3/@V`). `[i]` is the place among the element's items (its children that are not keyed, in
+    /// order, and its text and instructions), `#i` the place among its keyed children in the sorted order, `@name` an attribute. A path
+    /// ends in `/...` past 1,024 bytes, and a name in it is cut at 48 characters. Empty for a part as a whole.
     pub path: String,
     pub found: Found,
 }
 
-    /// The first [`MAX_SHOWN`] differences, in the order the parts (by name) and the documents give them.
 /// Why a comparison is refused: a part past the limits or the budget, or parts too large between them. A refusal is words and a class, never an
 /// abort; the check cannot say anything of what it did not read.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -342,7 +213,6 @@ pub struct Entry<'a> {
     pub bytes: &'a [u8],
 }
 
-/// Compares two sets of parts by the rules above. `fold_case` folds ASCII case in the part names. `limits` bound the XML of each part (and
 /// An element of a keyed set, with its key (the value of each key attribute, or none).
 #[derive(Debug)]
 struct KeyedEl<'a> {
@@ -352,104 +222,12 @@ struct KeyedEl<'a> {
     el: Canon<'a>,
 }
 
-struct Canon<'a> {
-    name: QName<'a>,
-    attrs: Vec<CAttr<'a>>,
-    items: Vec<Item<'a>>,
-    keyed: Vec<KeyedEl<'a>>,
-    hash: u64,
 /// What the builder knows while it goes down the tree.
 #[derive(Clone, Copy)]
 struct Ctx {
     in_para: bool,
 }
 
-struct Builder<'r, 'a, 'w> {
-    qualified: u64,
-    work: &'w mut Work,
-    breaks: bool,
-}
-    fn new(rules: &'r Rules, work: &'w mut Work) -> Builder<'r, 'a, 'w> {
-    fn with_naming(rules: &'r Rules, work: &'w mut Work, naming: Option<names::Naming<'a>>) -> Builder<'r, 'a, 'w> {
-    fn bind(&mut self, el: &'a El) -> Vec<&'a str> {
-    fn unbind(&mut self, bound: Vec<&'a str>) {
-    fn steps(&mut self, n: usize) {
-        Work::add(&mut self.work.canon_steps, n);
-    }
-
-    fn bytes(&mut self, n: usize) {
-    fn expand_with(&self, el: &'a El, name: &'a str) -> QName<'a> {
-    fn expand(&self, name: &'a str, attribute: bool) -> QName<'a> {
-            // An attribute the format says counts as nothing (the `office:version`) is no part of what the element is compared by.
-    fn build(&mut self, el: &'a El, ctx: Ctx, depth: usize) -> Result<Canon<'a>, Refusal> {
-    #[allow(clippy::type_complexity)] // the two lists a canonical element holds, named where they are made
-    fn children(&mut self, el: &'a El, name: QName<'a>, ctx: Ctx, depth: usize) -> Result<(Vec<Item<'a>>, Vec<KeyedEl<'a>>), Refusal> {
-    /// Children of an element that is not a paragraph: blank text between children is ignored when the element holds no other text.
-    fn plain(
-        let Parent { name, placing } = parent;
-        let drop_blank = has_child && !has_text && !exact;
-        // The children [`Rules::absent_when_empty`] names: where each empty one stands among the items (`voids`, a place each, in order), and the names of those that
-        // hold something (at most one for each name of the list).
-        let (mut voids, mut solid): (Vec<usize>, Vec<QName<'a>>) = (Vec::new(), Vec::new());
-        // The children of the name [`Rules::placed`] gives so far.
-        let mut rows = 0usize;
-                    self.bytes(t.len());
-                    let txt = Txt::Plain(t);
-                    let h = txt.hash();
-                    items.push(Item::Text(txt, h));
-                }
-                Seg::El(e) => {
-                    // The container's children were built, with the names of the definitions read, before the walk began ([`names::resolve`]).
-                    let prebuilt = if depth == 1 { self.naming.as_mut().and_then(|n| n.next_child(self.rules.free_names, name)) } else { None };
-                    // A child that counts as nothing under this parent (the generator) is not read, but for whether it breaks a constraint of XML Namespaces 1.0: a
-                    // part that does is bytes, wherever the break stands.
-                    if self.is_ignored_child(name, e) {
-                        self.steps(1);
-                        self.breaks |= breaks_namespaces(e, self.work);
-                        continue;
-                            self.steps(1);
-                            continue;
-                        }
-                        None => self.build(e, ctx, depth + 1)?,
-                    };
-                    if let Some(placing) = placing
-                        && c.name.is(&placing.rule.child)
-                    {
-                        c = self.place_in_order(c, placing, rows);
-                        rows += 1;
-                    let listed = !ctx.in_para
-                        && (self.rules.absent_when_empty.iter().any(|n| c.name.is(n))
-                            || self.rules.absent_when_empty_under.iter().any(|u| name.is(&u.parent) && u.children.iter().any(|n| c.name.is(n))));
-                    let (name, at) = (c.name, items.len());
-                    let void = listed && self.holds_nothing(e, name);
-                    self.place(c, items, keyed);
-                    if listed {
-                        if !void {
-                            if !solid.contains(&name) {
-                                solid.push(name);
-                            }
-                        } else if items.len() > at {
-                            voids.push(at);
-                        }
-                    }
-                }
-                Seg::Pi(target, data) => items.push(pi(target, data)),
-            }
-        }
-        // Left out once every copy of a name is known: an empty one beside a full one of its name stays.
-        voids.retain(|at| matches!(items.get(*at), Some(Item::El(c)) if !solid.contains(&c.name)));
-        if !voids.is_empty() {
-            self.steps(index);
-        }
-        if let Some(rule) = self.rules.unordered.iter().find(|u| name.is(&u.parent)) {
-            self.reorder(items, rule.children);
-        }
-        Ok(())
-    }
-
-    fn holds_nothing(&mut self, e: &'a El, name: QName<'a>) -> bool {
-                    // A child that counts as nothing under this parent holds nothing (the generator), read through the declarations of `e` and of the document.
-fn seal<'a>(name: QName<'a>, attrs: Vec<CAttr<'a>>, items: Vec<Item<'a>>, keyed: Vec<KeyedEl<'a>>) -> Canon<'a> {
 #[derive(Clone, Copy)]
 enum Mark {
     /// `local[i]`: the `i`th item of its parent.
@@ -467,17 +245,6 @@ struct PathSeg<'t> {
     index: usize,
 }
 
-    a_partner: &'p [Option<usize>],
-    /// For each child of the second list, whether it is matched.
-    b_matched: &'p [bool],
-}
-
-struct Cmp<'t, 'w> {
-    sink: &'w mut Sink,
-    path: Vec<PathSeg<'t>>,
-    work: &'w mut Work,
-    rules: &'w Rules,
-    fn element(&mut self, a: &Canon<'t>, b: &Canon<'t>, seg: PathSeg<'t>) {
 impl CanonError {
     /// The class word: the XML error's (`xml_too_complex`), or `package_too_large`.
     pub fn class(&self) -> &'static str {
@@ -512,9 +279,22 @@ impl std::error::Error for CanonError {
     }
 }
 
-enum Refusal {
+/// Compares two sets of parts by the rules of the module. `fold_case` folds ASCII case in the part names. `limits` bound the XML of each part (and
 /// its items are held to [`MAX_COMPARE_ITEMS`]). An error is a part the XML limits refuse on either side, named, or parts past the byte budget
 /// ([`MAX_COMPARE_BYTES`]); a part that does not parse is compared as bytes.
+///
+/// **The count is exact, and symmetric** (`count(a, b) == count(b, a)`) under every rule but those that orient the check
+/// ([`Rules::ignored_when_extra`] and [`Rules::twinned`]), which a format that lists nothing in them does not have; `shown` holds the first
+/// [`MAX_SHOWN`]. The fuzz target `canon_compare` holds the check to that law: symmetric without the orienting rule, the same count with it
+/// where neither document declares its namespace, and oriented where it is planted (`docs/testing.md`, "Fuzz targets").
+///
+/// **What it costs.** Linear in the parts' XML, and `O(n log n)` in the siblings of one key set, in the children of one element that are set
+/// side by side (`align.rs`: two sorts of its children for each key it tries) and in the parts; counted in [`Work::canon_steps`] and
+/// [`Work::canon_bytes`]. A list of more than [`MAX_ALIGNED`] children between its matched start and end, on either side, is set side by side
+/// by place, and counted in [`Work::canon_by_place`]: its count may then be higher than the changes (an element put in shifts what follows
+/// it), and never lower. Each tree is built into a canonical form that borrows from the parsed tree, one part against its partner at a time;
+/// the text of a paragraph is one string as long as the text. Recursion goes as deep as the parser's depth ceiling (512) and no deeper, on a
+/// stack of 2 MiB.
 pub fn compare_entries(
     a: &[Entry<'_>],
     b: &[Entry<'_>],
@@ -577,23 +357,18 @@ pub fn compare_entries(
 /// Decided, each with a test: `1.50` is `1.5` and `15E-1` is `1.5`; `2cm` is not `20mm`; `.5` and `5.` are not numbers, so they are text; a
 /// number that reads as infinity, or as zero though it has a digit that is not zero, is not read (it is text); `-0` is not `0`, since a
 /// sign is content until a writer is shown to respell it; and `007` is `7` here, so the caller must list only attributes that hold numbers.
-pub fn same_number(a: &str, b: &str) -> bool {
-    match (read_number(a, false), read_number(b, false)) {
-        (Some(x), Some(y)) => x == y,
-        _ => false,
-    }
+#[cfg_attr(not(test), expect(dead_code, reason = "the number and length rules are read by the tests of their module"))]
+pub(crate) fn same_number(a: &str, b: &str) -> bool {
+    matches!((read_number(a, false), read_number(b, false)), (Some(x), Some(y)) if x == y)
 }
-
 /// Whether `a` and `b` are the same length as OpenDocument reads one (odg-styles): a signed decimal number, **a `-` and no `+`**,
 /// digits and optionally a point and digits, **no exponent**, **directly followed by a unit** of `cm`, `mm`, `in`, `pt`, `pc`, `px` or `%`,
 /// in that case. What does not read so is text, and text is only the same as itself, so `+0.1cm` is not `0.1cm`, `1e-1cm` is not `0.1cm` and
 /// `2.5e0cm` is not `2.5cm`: the standard defines none of them, and a reader sends them to its default. The numbers are compared as
 /// [`same_number`] compares them (the same finite `f64`, `-0` not `0`) and the units must be the same.
-pub fn same_length(a: &str, b: &str) -> bool {
-    match (read_number(a, true), read_number(b, true)) {
-        (Some(x), Some(y)) => x == y,
-        _ => false,
-    }
+#[cfg_attr(not(test), expect(dead_code, reason = "the number and length rules are read by the tests of their module"))]
+pub(crate) fn same_length(a: &str, b: &str) -> bool {
+    matches!((read_number(a, true), read_number(b, true)), (Some(x), Some(y)) if x == y)
 }
 
 // ------------------------------------------------------------------------------------------------------------------------- numbers
@@ -638,63 +413,9 @@ fn read_number(s: &str, strict: bool) -> Option<(u64, &str)> {
     Some((value.to_bits(), unit))
 }
 
-// ------------------------------------------------------------------------------------------------------------------------ the hash
-
-/// A 64-bit hash that only aligns children: FNV-1a over bytes and lengths, mixed once at the end. Never evidence that two things are the same.
-    fn byte(&mut self, b: u8) {
-    fn u64(&mut self, v: u64) {
-        for b in v.to_le_bytes() {
-            self.byte(b);
-        }
-    }
-
-    fn str(&mut self, s: &str) {
-        (z ^ (z >> 31)) & test_support::mask()
-    }
-}
-
-/// What tests use to prove that the hash only aligns: it can be cut to a few bits, so that unrelated children collide.
-#[cfg(feature = "test-support")]
-pub mod test_support {
-    pub(super) fn mask() -> u64 {
-        MASK.with(Cell::get)
-    }
-}
-
-#[cfg(not(feature = "test-support"))]
-mod test_support {
-    pub(super) fn mask() -> u64 {
-        u64::MAX
-    }
-}
-
-// ----------------------------------------------------------------------------------------------------------- the canonical form
-struct QName<'a> {
-    ns: &'a str,
-    local: &'a str,
-}
-
-impl QName<'_> {
-    fn is(&self, n: &Name) -> bool {
-        self.ns == n.ns && self.local == n.local
-    }
-}
-impl Val<'_> {
-    fn len(&self) -> usize {
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
-struct CAttr<'a> {
-    name: QName<'a>,
-    val: Val<'a>,
-    /// Counts as nothing when only the second document has it ([`Rules::ignored_when_extra`]): not in the hash that aligns the children.
-    quiet: bool,
-}
 /// XML's white space.
 fn is_space(c: char) -> bool {
     matches!(c, ' ' | '\t' | '\r' | '\n')
-}
-
-fn is_blank(s: &str) -> bool {
-    s.chars().all(is_space)
 }
 
 // ----------------------------------------------------------------------------------------------------- the constraints of namespaces
@@ -767,34 +488,8 @@ fn cmp_counted(a: &str, b: &str, work: &mut Work) -> Ordering {
     a.cmp(b)
 }
 
-/// A paragraph's text as it is built (the white-space rules of ODF in the module documentation): one string, with the spaces of a run kept as a
-/// count until a character or the end comes, so that the text costs what it is long, and not a piece for each word and each run.
-struct Para {
-    out: String,
-    fn new(outermost: bool) -> Para {
-    fn text(&mut self, t: &str) {
-    fn explicit(&mut self, n: u128) {
-    fn barrier(&mut self) -> Option<String> {
-    fn finish(&mut self, outermost: bool) -> Option<String> {
-struct Placing<'r> {
-enum Mode {
-struct Parent<'r, 'a> {
-    name: QName<'a>,
-    placing: Option<Placing<'r>>,
-}
-
 // ------------------------------------------------------------------------------------------------------------------- the comparison
 
-#[derive(Default)]
-struct Sink {
-    shown: Vec<Difference>,
-    count: u64,
-    part: String,
-}
-
-impl Sink {
-    fn add(&mut self, found: Found, path: impl FnOnce() -> String) {
-    fn part_only(&mut self, found: Found, name: Option<&str>) {
 /// A part's name as a difference shows it: no control character, and not long.
 fn label(name: &str) -> String {
     name.chars().take(MAX_PART_IN_DIFFERENCE).map(|c| if c.is_control() { '?' } else { c }).collect()
@@ -940,3 +635,6 @@ fn compare_trees(a: &El, b: &El, rules: &Rules, work: &mut Work, sink: &mut Sink
     cmp.element(&ca, &cb, root);
     Ok(())
 }
+#[cfg(test)]
+#[path = "../../../unit-tests/crates/container/src/canon/tests.rs"]
+mod tests;

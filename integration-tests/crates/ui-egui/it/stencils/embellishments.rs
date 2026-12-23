@@ -5,7 +5,7 @@ use diacraft_engine::stencil::{builtin_stencil, work};
 use egui::{Key, Modifiers};
 use serde_json::json;
 
-use crate::editing::{at as page_point, drag_tile_to, edit_window, frame_of, key, type_text};
+use crate::edit::text::editing::{at as page_point, drag_tile_to, edit_window, frame_of, key, type_text};
 use crate::support::{Rest, Window, click, drag, elements_named, run_command};
 
 const SIZE: [f32; 2] = [1280.0, 900.0];

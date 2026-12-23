@@ -1,23 +1,12 @@
-//! What the engine's `.odg` save costs in memory: measured, not claimed, each case in a child process under an address-space limit, as the
-//! `odg` crate's `write_memory.rs` runs its children. A process that is out of memory *aborts*, and a child that aborts is a failure of the parent.
+//! What the engine's `.odg` save costs in memory: measured, not claimed, each case in a child process under an address-space limit, as the `odg`
+//! crate's `write_memory.rs` runs its children; a process out of memory *aborts*, and a child that aborts is a failure of the parent.
 //!
-//! **What the engine holds.** The writer's gate (`diacraft_odg::write`) counts the model it is given, the file as it is read again beside it, the
-//! package it makes and the model's growth since the read. The engine holds more than the writer is told of: the drawing and its undo history (which
-//! share what they do not change), the file's bytes (`OpenFile`), the index and the pages as the last save had them, and a copy of the new shapes
-//! flattened for the save (`odgfile/flatten.rs`), which the writer **does** count, since the copy is the model it is given. These cases are the
-//! ones that show that the gate still sees what the engine holds: a drawing of 300,000 shapes that is edited and saved, one with 150,000 new shapes
-//! and one whose cost is in text the reader's figures do not see, each at `ulimit -v 3000000`, end as a save or as a refusal in words, never as an abort.
-//!
-//! **Measured on beast on 2026-11-19, release build, each child on its own, one at a time, free and under `ulimit -v 3000000`** (both finish; the
-//! process's peak resident size, a GB is the kB it prints divided by a million; the child builds its input in the same process; a free run and a limited one differ
-//! by 0.3 percent at most). None of these inputs holds a part nothing names, so the read that inflates only what the drawing names left them as they were, and
-//! the refusal each ends in is the one its name says, which the `words` of the `RESULT` line show. `rects_300k`: saved, and the second save is no edit, 1.79 GB (
-//! 2026-11-22, the test profile: the case was 350,000 rectangles, 1.99 GB, until the `.odg` model was held at 64 bytes an item, and the gate refuses that save now).
-//! `rects_350k_all_edited`: refused by the engine's gate, naming the history ("the save would hold more than 2766 MiB of memory: the drawing and the file read again
-//! beside it, and about 4..."), 2.43 GB. `new_150k`: refused by the flattening ("more than 6000000 cells and rows to copy"), 1.40 GB. `new_50k`: saved, 2.20 GB.
-//! `heavy_250`: refused by the engine's gate ("the save would hold more than 2766 MiB of memory (the drawing and the file read again beside it)"), 1.46 GB. `heavy_100`:
-//! saved, 0.53 GB. The three children of `odg_hold.rs`, all refused in words for memory: `format_groups` (four rounds) 1.98 GB, `group` (six edits) 2.44 GB and
-//! `saved_pages` (four) 1.91 GB. A save that was made is read back through the reader once the session is gone, and reads.
+//! The writer's gate (`diacraft_odg::write`) counts the model it is given, the file as it is read again beside it, the package it makes and the
+//! model's growth since the read. The engine holds more: the drawing and its undo history (which share what they do not change), the file's bytes
+//! (`OpenFile`), the index and the pages as the last save had them, and a copy of the new shapes flattened for the save (`odgfile/flatten.rs`), which
+//! the writer counts, as it is the model it is given. These cases show that the gate still sees what the engine holds: a drawing of 300,000 shapes
+//! edited and saved, one with 150,000 new shapes and one whose cost is in text the reader's figures do not see, each at `ulimit -v 3000000`, end as a
+//! save or as a refusal in words, never as an abort. [`child`] holds the figures measured.
 
 #![cfg(target_os = "linux")]
 
@@ -28,7 +17,7 @@ use diacraft_container::zip::{ArchiveWriter, Method};
 use diacraft_engine::{EngineError, Session};
 use serde_json::json;
 
-use crate::odg_build::{DRAWING, Dir, Drawing};
+use crate::support::odg_build::{DRAWING, Dir, Drawing};
 
 const SCENARIO: &str = "ODG_ENGINE_MEMORY_SCENARIO";
 
@@ -103,7 +92,8 @@ fn how(result: &Result<serde_json::Value, EngineError>) -> String {
         Ok(v) => format!("saved(edited={})", v["edited"]),
         Err(e) => {
             let text = e.to_string();
-            if text.contains("past a limit") || text.contains("of memory") { "refused(limit)".to_owned() } else { format!("refused({text})") }
+            let limit = ["past a limit", "of memory", "work or memory than a save may take"].iter().any(|words| text.contains(words));
+            if limit { "refused(limit)".to_owned() } else { format!("refused({text})") }
         }
     }
 }
@@ -113,7 +103,7 @@ fn how(result: &Result<serde_json::Value, EngineError>) -> String {
 fn words(result: &Result<serde_json::Value, EngineError>) -> String {
     match result {
         Ok(_) => "-".to_owned(),
-        Err(e) => e.to_string().replace(['\n', '\r'], " ").chars().take(160).collect(),
+        Err(e) => e.to_string().replace(['\n', '\r'], " ").chars().take(400).collect(),
     }
 }
 
@@ -133,14 +123,31 @@ fn open(bytes: &[u8]) -> (Session, Dir) {
     (s, dir)
 }
 
+/// **Measured** with a release build, each child on its own, one at a time, free and under `ulimit -v 3000000` (both finish; the process's peak
+/// resident size, a GB being the kB it prints divided by a million; the child builds its input in the same process; a free run and a limited one
+/// differ by 0.3 percent at most). None of these inputs holds a part nothing names, which a read inflates and keeps, so none of the figures counts
+/// one. A refusal for the work or the memory of a save says one reason whichever gate made it, so the words of the `RESULT` line do not say which
+/// gate that was. `rects_300k`: saved, and the second save is no edit, 1.79 GB. `rects_350k_all_edited`: refused by the engine's gate, which counts
+/// the history, 2.43 GB. `new_150k`: refused by the flattening at its cap of steps, 1.40 GB. `new_50k`: saved, 2.20 GB. `heavy_250`: refused by the
+/// engine's gate, 1.46 GB. `heavy_100`: saved, 0.53 GB. The three children of `odg_hold.rs`, all
+/// refused in words for memory: `format_groups` (four rounds) 1.98 GB, `group` (six edits) 2.44 GB and `saved_pages` (four) 1.91 GB. A save that was
+/// made is read back through the reader once the session is gone, and reads.
 #[test]
 #[ignore = "run by the tests below under `ulimit -v`; alone it needs the scenario in the environment"]
 fn child() {
     let scenario = std::env::var(SCENARIO).expect("run by a parent test, with the scenario in the environment");
     println!("\nSTART VmSize={}KiB", status_kib("VmSize"));
     match scenario.as_str() {
-        // A drawing of 300,000 rectangles, near the most the save's gate admits of them (350,000 were saved at 54 bytes an item), opened by the engine, one moved, saved.
-        "rects_300k" => {
+        "rects_300k" => rects_300k(),
+        "rects_350k_all_edited" => rects_350k_all_edited(),
+        "new_150k" | "new_50k" => new_shapes(&scenario),
+        "heavy_250" | "heavy_100" => heavy_drawings(&scenario),
+        other => panic!("no scenario {other}"),
+    }
+}
+
+/// A drawing of 300,000 rectangles, near the most the save's gate admits, opened by the engine, one moved, saved.
+fn rects_300k() {
     let bytes = rects(300_000);
     let (mut s, dir) = open(&bytes);
     drop(bytes);
@@ -163,9 +170,10 @@ fn child() {
         assert_reads_back("rects_300k", &dir.read("a.odg"));
     }
 }
-        // The undo history holds the drawing as it was before an edit, and the engine holds it beside the one it saves: every shape of 350,000 is edited
-        // (as a select-all and a move is), so that the history holds a whole second drawing that shares nothing with the first, and the drawing is saved.
-        "rects_350k_all_edited" => {
+
+/// The undo history holds the drawing as it was before an edit, and the engine holds it beside the one it saves: every shape of 350,000 is edited
+/// (as a select-all and a move is), so that the history holds a whole second drawing that shares nothing with the first, and the drawing is saved.
+fn rects_350k_all_edited() {
     let bytes = rects(350_000);
     let (mut s, _dir) = open(&bytes);
     drop(bytes);
@@ -187,19 +195,19 @@ fn child() {
     }
     println!("\nEDITED {times} times: VmHWM={}KiB VmRSS={}KiB", status_kib("VmHWM"), status_kib("VmRSS"));
     let result = s.execute("file.save", &json!({}));
-    let history = result.as_ref().err().is_some_and(|e| e.to_string().contains("the engine keeps beside them"));
     println!(
-                "\nRESULT {scenario} class={} says_history={history} edits={times} VmHWM={}KiB VmPeak={}KiB words={}",
+        "\nRESULT rects_350k_all_edited class={} edits={times} VmHWM={}KiB VmPeak={}KiB words={}",
         how(&result),
         status_kib("VmHWM"),
         status_kib("VmPeak"),
         words(&result)
     );
 }
-        // A small drawing and many new shapes: each is an instance of a master that the save flattens (cells, sections and all) into a copy of the
-        // drawing, which the writer counts as the model it is given. 150,000 is past the engine's own cap on the flattening and refused by it; 50,000 is
-        // under it and held to what the writer's gate allows.
-        "new_150k" | "new_50k" => {
+
+/// A small drawing and many new shapes: each is an instance of a master that the save flattens (cells, sections and all) into a copy of the
+/// drawing, which the writer counts as the model it is given. 150,000 is past the engine's own cap on the flattening and refused by it; 50,000 is
+/// under it and held to what the writer's gate allows.
+fn new_shapes(scenario: &str) {
     let count: u32 = if scenario == "new_50k" { 50_000 } else { 150_000 };
     let (mut s, dir) = open(&rects(3));
     let params = json!({ "master": "legacy.rectangle", "page": 0, "x": 4.0, "y": 2.0 });
@@ -217,21 +225,17 @@ fn child() {
     .unwrap();
     let result = s.execute("file.save", &json!({}));
     let ended = how(&result);
-            println!(
-                "\nRESULT {scenario} class={ended} VmHWM={}KiB VmPeak={}KiB words={}",
-                status_kib("VmHWM"),
-                status_kib("VmPeak"),
-                words(&result)
-            );
-    assert!(ended.starts_with("saved") || ended == "refused(limit)" || ended.contains("too many to write"), "{ended}");
+    println!("\nRESULT {scenario} class={ended} VmHWM={}KiB VmPeak={}KiB words={}", status_kib("VmHWM"), status_kib("VmPeak"), words(&result));
+    assert!(ended.starts_with("saved") || ended == "refused(limit)", "{ended}");
     if result.is_ok() {
         drop(s);
-                assert_reads_back(&scenario, &dir.read("a.odg"));
-            }
-        }
-        // The file whose cost is in text: 250 attributes of 1 MB, and 175 shapes with long outlines, which put the reader's items near their cap. The
-        // reader reads it; the save that follows is refused in words. With 100 attributes and no outlines the save is made.
-        "heavy_250" | "heavy_100" => {
+        assert_reads_back(scenario, &dir.read("a.odg"));
+    }
+}
+
+/// The file whose cost is in text: 250 attributes of 1 MB, and 175 shapes with long outlines, which put the reader's items near their cap. The
+/// reader reads it; the save that follows is refused in words. With 100 attributes and no outlines the save is made.
+fn heavy_drawings(scenario: &str) {
     let bytes = if scenario == "heavy_250" { heavy(250, 175) } else { heavy(100, 0) };
     let (mut s, dir) = open(&bytes);
     drop(bytes);
@@ -239,19 +243,11 @@ fn child() {
     s.execute("shape.move", &json!({ "ids": [first], "dx": 1.0, "dy": 0.0 })).unwrap();
     let result = s.execute("file.save", &json!({}));
     let ended = how(&result);
-            println!(
-                "\nRESULT {scenario} class={ended} VmHWM={}KiB VmPeak={}KiB words={}",
-                status_kib("VmHWM"),
-                status_kib("VmPeak"),
-                words(&result)
-            );
+    println!("\nRESULT {scenario} class={ended} VmHWM={}KiB VmPeak={}KiB words={}", status_kib("VmHWM"), status_kib("VmPeak"), words(&result));
     assert!(ended.starts_with("saved") || ended == "refused(limit)", "{ended}");
     if result.is_ok() {
         drop(s);
-                assert_reads_back(&scenario, &dir.read("a.odg"));
-            }
-        }
-        other => panic!("no scenario {other}"),
+        assert_reads_back(scenario, &dir.read("a.odg"));
     }
 }
 
@@ -263,7 +259,8 @@ fn run_child(scenario: &str, limit_kib: u64) -> (bool, String) {
 /// [`run_child`] with `DIACRAFT_THREADS` set to `threads` in the child (else the child has the parent's environment).
 fn run_child_on(scenario: &str, limit_kib: u64, threads: Option<&str>) -> (bool, String) {
     let exe = std::env::current_exe().expect("the path of this test binary");
-    let script = format!("ulimit -v {limit_kib} && exec \"$0\" --exact odg_memory::child --ignored --nocapture --test-threads=1");
+    let script =
+        format!("ulimit -v {limit_kib} && exec \"$0\" --exact io::formats::odgfile::odg_memory::child --ignored --nocapture --test-threads=1");
     let mut child = Command::new("/bin/sh");
     child.arg("-c").arg(script).arg(exe).env(SCENARIO, scenario);
     if let Some(threads) = threads {
@@ -294,8 +291,7 @@ fn an_edit_and_a_save_of_300000_rectangles_through_the_engine_ends_as_a_save_or_
 #[test]
 fn a_save_after_every_shape_of_350000_was_edited_three_times_ends_as_a_save_or_a_refusal_in_words_and_does_not_abort() {
     // Three whole-drawing edits of a drawing of 1.4 GB: each is a copy of every shape, and the step before it holds the other. **The history is held beside the drawing and counted with
-    // it**: the engine lets the oldest undo steps go to make room for the edits, so that the save does not meet three earlier drawings (it aborted the process before
-    // the engine counted them; it was refused naming the history while the edits were made and kept). What is held is what a save ends as in words, and never an abort.
+    // it**: the engine lets the oldest undo steps go to make room for the edits, so that the save does not meet three earlier drawings. What is held is what a save ends as in words, and never an abort.
     let (ended_well, stdout) = run_child("rects_350k_all_edited", 3_000_000);
     assert!(ended_well, "the child aborted, or its assertion failed: {stdout}");
     let line = result_line(&stdout);
@@ -308,7 +304,7 @@ fn a_save_with_150000_new_shapes_is_refused_by_the_flattening_in_words_and_does_
     let (ended_well, stdout) = run_child("new_150k", 3_000_000);
     assert!(ended_well, "the child aborted, or its assertion failed: {stdout}");
     let line = result_line(&stdout);
-    assert!(line.contains("class=refused(") && line.contains("too many to write to an .odg in one save"), "{line}");
+    assert!(line.contains("class=refused(limit)") && line.contains("needs more work or memory than a save may take"), "{line}");
     eprintln!("{line}");
 }
 
@@ -320,8 +316,7 @@ fn a_save_with_50000_new_shapes_flattened_ends_as_a_save_or_a_refusal_and_does_n
 }
 
 /// The same save **asked for 31 threads**. The thumbnail of the page of 50,003 shapes is drawn on threads before the save, and an arena a thread made keeps its address space for
-/// the rest of the process; a frame that took the threads half of what the limit left allowed (eleven or more of 80 MiB) aborted the save that followed (12 threads and more aborted, 8 saved
-/// at a peak of 2,803,224 KiB of 3,000,000). The threads of a frame, a save and an open are held by one rule (`diacraft_container::spare::threads_fit`).
+/// the rest of the process; a frame that takes the threads half of what the limit leaves allowed (eleven or more of 80 MiB) would abort the save that follows. The threads of a frame, a save and an open are held by one rule (`diacraft_container::spare::threads_fit`).
 #[test]
 fn a_save_with_50000_new_shapes_flattened_on_31_threads_ends_as_a_save_or_a_refusal_and_does_not_abort() {
     let (ended_well, stdout) = run_child_on("new_50k", 3_000_000, Some("31"));

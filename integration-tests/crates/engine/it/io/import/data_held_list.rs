@@ -5,8 +5,8 @@ use diacraft_engine::Session;
 use diacraft_opc::{Limits, Package, PackageWriter};
 use serde_json::{Value, json};
 
-use crate::native_common::Dir;
-use crate::shapedata::refused;
+use crate::draw::data::shapedata::refused;
+use crate::support::native_common::Dir;
 use crate::{blank_session, run};
 
 /// The words.

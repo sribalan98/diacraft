@@ -1,26 +1,33 @@
-//! Linking the rows of a data set to shapes (parts C and D, `docs/editing-commands.md`, "Linking rows to shapes"): what a link writes to a
+//! Linking the rows of a data set to shapes (parts C and D, `docs/commands/data.md`, "Linking rows to shapes"): what a link writes to a
 //! shape's Shape Data, what Unlink leaves, what a column setting changes on the linked shapes, the matching of Link Data, what a copy carries and the data graphic a newly linked shape
-//! gets. The model of the links is [`diacraft_doc::data_sets`]; the cells are written by [`super::shapedata`].
+//! gets. The model of the links is [`diacraft_doc::data_sets`]; the cells are written by [`crate::draw::shapedata`].
 //!
 //! **Which field a column holds on a shape**: the row named as the column's field name, else a row whose label is the column's display name, and never a row another data
 //! set that links the shape holds. A shape whose field name is held that way gets a new row, with a number after the name, which the column keeps.
 
+mod auto;
+mod decorated;
+mod donors;
+mod dropped;
+mod target;
+mod write;
+
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
-use diacraft_doc::data_sets::{Column, DataSet, DataSetError, DataSets, LinkRule, LinkTarget, MAX_SHAPES_PER_DATA_COMMAND, Row as DataRow};
+use diacraft_doc::data_sets::{Column, DataSet, DataSetError, DataSets, Link, LinkRule, LinkTarget, MAX_SHAPES_PER_DATA_COMMAND, Row as DataRow};
 use diacraft_doc::{CellAddr, CellEdit, Document, ShapeRef, ShapeType, SheetRef, TextPart, Value, WriteOrigin};
 
-use super::data_graphic::definition::{self, Definition};
-use super::data_graphic::{self, Design, MAX_HOSTS, Request};
-use super::scan::Named;
-use super::shapedata::{self, Kind, LinkWrite, LinkedValue, NewField, SeenRow};
-use super::{Problem, layers, require_page, require_shape_indexed, shown_parts};
-
-mod auto;
-mod dropped;
-
+use crate::draw::data_graphic::definition::Definition;
+use crate::draw::data_graphic::{self, Design, MAX_HOSTS};
+use crate::draw::shapedata::{self, Kind, LinkedValue, SeenRow};
+use crate::draw::{Problem, layers, require_page, require_shape_indexed, shown_parts};
 pub(crate) use auto::{Auto, Quick, autolink, quick_link};
+pub(crate) use decorated::Decorated;
+use donors::Donors;
+use target::Target;
+use write::write_fields;
+pub(crate) use write::{follow_column, guarded_note, refresh_fields};
 
 /// The cell of the document sheet that holds "Apply after Linking Data to Shapes" (`features/data-graphics.md`).
 const AFTER_LINK_CELL: &str = "DataGraphicAfterLink";
@@ -32,15 +39,6 @@ pub(crate) struct Unlinked {
     pub page: u32,
     pub shape: u32,
     pub row: u32,
-}
-
-// ---------------------------------------------------------------------------------------------------------------------------- the fields a refresh writes
-
-/// What a refresh wrote on the linked shapes of one page.
-#[derive(Clone, Copy, Debug, Default)]
-pub(crate) struct Written {
-    /// How many shapes took a value.
-    pub updated: usize,
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------- Link Data
@@ -91,6 +89,8 @@ pub(crate) struct CarriedLink {
     set: u32,
     row: u32,
     columns: Arc<[Arc<str>]>,
+}
+
 /// The rows of shapes that a data set holds, by page and then shape.
 type Held = BTreeMap<u32, HashMap<u32, HashSet<String>>>;
 
@@ -215,100 +215,6 @@ fn held_by_others<'a>(sets: &DataSets, set: u32, page: u32, shape: u32, rows: &'
     held
 }
 
-/// A shape of a link write: where it is, its rows and the row of the data set it is linked to.
-struct Target {
-    shape: u32,
-    row: u32,
-    at: ShapeRef,
-    rows: Vec<SeenRow>,
-}
-
-impl Target {
-    fn read(doc: &Document, page: u32, shape: u32, row: u32) -> Result<Target, Problem> {
-/// Gives a column of `set_id` another field name where the one it has is taken on a shape that needs a new row for it: the name with `_2`, `_3` and so on that no row of
-/// those shapes and no column of the set has, ignoring case.
-fn free_field_names(doc: &mut Document, page: u32, set_id: u32, targets: &[Target], only: Option<&str>) -> Result<(), Problem> {
-    let set = data_set(doc, set_id)?;
-    let mut wanted: Vec<usize> = Vec::new();
-    for target in targets {
-        let held = held_by_others(&doc.data_sets, set_id, page, target.shape, &target.rows);
-        let found = fields_of(&set, &target.rows, &held);
-        for (at, (column, found)) in set.columns().iter().zip(found).enumerate() {
-            let asked = column.visible && only.is_none_or(|identity| &*column.identity == identity);
-            if asked && found.is_none() && !wanted.contains(&at) {
-                let name = column.field_name.to_lowercase();
-                if target.rows.iter().any(|r| r.name.to_lowercase() == name) {
-                    wanted.push(at);
-                }
-            }
-        }
-    }
-    if wanted.is_empty() {
-        return Ok(());
-    }
-    let mut taken: HashSet<String> = targets.iter().flat_map(|t| t.rows.iter().map(|r| r.name.to_lowercase())).collect();
-    taken.extend(set.columns().iter().map(|c| c.field_name.to_lowercase()));
-    for at in wanted {
-        let Some(column) = set.columns().get(at) else { continue };
-        let base: String = column.field_name.chars().take(shapedata::MAX_NAME_CHARS.saturating_sub(8)).collect();
-        // As many numbers as there are names taken and one: one is free.
-        let name = (2..=taken.len().saturating_add(2))
-            .map(|n| format!("{base}_{n}"))
-            .find(|name| !taken.contains(&name.to_lowercase()))
-            .ok_or_else(|| Problem::failed("no field name is left for the data"))?;
-        taken.insert(name.to_lowercase());
-        data_set_mut(doc, set_id)?.set_column_field_name(&column.identity, &name).map_err(refused)?;
-    }
-    Ok(())
-}
-
-/// Writes the fields of data set `set_id` to the shapes `(shape, row)` of page `page`, which are linked to those rows: for each shown column the field the shape has takes the row's
-/// value and `DataLinked` 1, and a shape that has none gets one. A hidden column writes nothing. `only` limits it to one column, by identity.
-fn write_fields(doc: &mut Document, page: u32, set_id: u32, pairs: &[(u32, u32)], only: Option<&str>) -> Result<(), Problem> {
-    let targets = pairs.iter().map(|&(shape, row)| Target::read(doc, page, shape, row)).collect::<Result<Vec<_>, _>>()?;
-    free_field_names(doc, page, set_id, &targets, only)?;
-    let set = data_set(doc, set_id)?;
-    let data = rows_by_id(&set);
-    let language = diacraft_doc::lang::document_language(doc, None).as_str().to_owned();
-    let mut shapes = Vec::with_capacity(targets.len());
-    for target in &targets {
-        // A link is always to a row the set holds.
-        let Some(&row) = data.get(&target.row) else { continue };
-        let held = held_by_others(&doc.data_sets, set_id, page, target.shape, &target.rows);
-        let mut writes = Vec::new();
-        for (column, found) in set.columns().iter().zip(fields_of(&set, &target.rows, &held)) {
-            if !column.visible || only.is_some_and(|identity| &*column.identity != identity) {
-                continue;
-            }
-            let value = value_of(&set, row, column);
-            let label = shapedata::held(&column.display_name);
-            match found {
-                Some(field) => {
-                    writes.push(LinkWrite::Fill { row: field.name.clone(), value, formula: field.formula.clone() });
-                    // A field linking made is kept in step with its column, and one the shape had keeps its own heading and type.
-                    if field.name == *column.field_name {
-                        if field.label != label {
-                            writes.push(LinkWrite::Label { row: field.name.clone(), label });
-                        }
-                        if field.kind != kind_of(column) {
-                            writes.push(LinkWrite::Type { row: field.name.clone(), kind: kind_of(column) });
-                        }
-                    }
-                }
-                None => writes.push(LinkWrite::Make(NewField {
-                    row: column.field_name.to_string(),
-                    label,
-                    kind: kind_of(column),
-                    value,
-                    calendar: column.calendar.unwrap_or(0),
-                })),
-            }
-        }
-        shapes.push((target.at.clone(), writes));
-    }
-    shapedata::write_linked(doc, page, &shapes, &language)
-}
-
 // ---------------------------------------------------------------------------------------------------------------------------- linking and unlinking
 
 /// Whether shape `shape` of page `page` may be linked: it is there, and it is no guide, which holds no data.
@@ -321,34 +227,29 @@ fn check_linkable(doc: &Document, page: u32, shape: u32) -> Result<(), Problem> 
 }
 
 /// Links each shape of `pairs` `(shape, row)` of page `page` to its row of data set `set_id`, in place of the row of the set it was linked to, and writes its fields. A shape linked to
-/// its row already is left as it is. → the shapes whose link changed, in the order given.
-pub(crate) fn link(doc: &mut Document, page: u32, set_id: u32, pairs: &[(u32, u32)]) -> Result<Vec<u32>, Problem> {
+/// its row already is left as it is. → the shapes whose link changed, in the order given, and how many values were left for a `GUARD`.
+pub(crate) fn link(doc: &mut Document, page: u32, set_id: u32, pairs: &[(u32, u32)]) -> Result<(Vec<u32>, usize), Problem> {
     require_page(doc, page)?;
     let set = data_set(doc, set_id)?;
     let changed: Vec<(u32, u32)> = pairs.iter().copied().filter(|&(shape, row)| set.row_of_shape(page, shape) != Some(row)).collect();
     if changed.is_empty() {
-        return Ok(Vec::new());
+        return Ok((Vec::new(), 0));
     }
     for &(shape, _) in &changed {
         check_linkable(doc, page, shape)?;
     }
-    let data = data_set_mut(doc, set_id)?;
-    for &(shape, row) in &changed {
-        data.link(row, page, shape).map_err(refused)?;
-        // A shape linked by hand is no longer a shape a refresh could not tell a row for.
-        data.end_conflict(page, shape);
-    }
-    write_fields(doc, page, set_id, &changed, None)?;
-    Ok(changed.into_iter().map(|(shape, _)| shape).collect())
+    let links: Vec<Link> = changed.iter().map(|&(shape, row)| Link { row, page, shape }).collect();
+    data_set_mut(doc, set_id)?.link_all(&links).map_err(refused)?;
+    let left = write_fields(doc, page, set_id, &changed, None)?;
+    Ok((changed.into_iter().map(|(shape, _)| shape).collect(), left))
 }
 
 /// Links shape `shape` of page `page` to row `row` of data set `set_id` and writes its fields, though it is linked to the row already: what Select Matching Row does, where
 /// the shape has not taken the row's values since the rows could no longer be told apart.
-pub(crate) fn relink(doc: &mut Document, set_id: u32, page: u32, shape: u32, row: u32) -> Result<(), Problem> {
+pub(crate) fn relink(doc: &mut Document, set_id: u32, page: u32, shape: u32, row: u32) -> Result<usize, Problem> {
     check_linkable(doc, page, shape)?;
     let data = data_set_mut(doc, set_id)?;
     data.link(row, page, shape).map_err(refused)?;
-    data.end_conflict(page, shape);
     write_fields(doc, page, set_id, &[(shape, row)], None)
 }
 
@@ -374,7 +275,7 @@ pub(crate) fn unlink(doc: &mut Document, set_id: u32, at: &[(u32, u32)]) -> Resu
 }
 
 /// Takes the conflicts of the shapes `at` `(page, shape)` away in one pass over the set's: a file may hold very many, and a pass for each shape would cost their number times the shapes'.
-pub(super) fn end_conflicts(data: &mut DataSet, at: &[(u32, u32)]) {
+pub(in crate::draw) fn end_conflicts(data: &mut DataSet, at: &[(u32, u32)]) {
     let ended: HashSet<(u32, u32)> = at.iter().copied().collect();
     let left: Vec<_> = data.conflicts().iter().filter(|c| !ended.contains(&(c.page, c.shape))).copied().collect();
     if left.len() != data.conflicts().len() {
@@ -406,116 +307,11 @@ fn unmark(doc: &mut Document, mine: &Held) -> Result<(), Problem> {
 
 /// Leaves the shapes `at` `(page, shape)` their fields of data set `set_id` and the values in them, no longer linked: what Keep Shape does to a shape whose row is gone.
 ///
-/// **Provisional (census ask 3):** the reference's result of Keep Shape is not read. Project rule: the fields stay, with `DataLinked` 0, as after Unlink.
+/// **Provisional:** the reference's result of Keep Shape is not read. Project rule: the fields stay, with `DataLinked` 0, as after Unlink.
 pub(crate) fn release_fields(doc: &mut Document, set_id: u32, at: &[(u32, u32)]) -> Result<(), Problem> {
     let set = data_set(doc, set_id)?;
     let mine = fields_held(doc, &set, at)?;
     unmark(doc, &mine)
-}
-
-/// Whether a refresh writes the field `found`: a field a person has typed over (`DataLinked` 0) only when the set overwrites, and never one a `GUARD` holds.
-///
-/// **Provisional (census ask 3):** what turns `DataLinked` off when a person types a value is not read. Project rule: typing does.
-fn refreshed(found: &SeenRow, overwrite: bool) -> bool {
-    (overwrite || found.linked) && !found.formula.as_deref().is_some_and(shapedata::guards)
-}
-
-/// Writes the values of the rows of data set `set_id` to the linked shapes `(shape, row)` of page `page`: each field the shape has of a shown column takes its row's value, when
-/// [`refreshed`] says so. A `SETATREF` field writes the cell it names. A refresh adds no field and takes none away. **A shape on a locked layer is written like any other** (census
-/// Owner's): no message and no count says otherwise.
-pub(crate) fn refresh_fields(doc: &mut Document, page: u32, set_id: u32, pairs: &[(u32, u32)]) -> Result<Written, Problem> {
-    let set = data_set(doc, set_id)?;
-    let overwrite = set.settings().overwrite;
-    let data = rows_by_id(&set);
-    let mut done = Written::default();
-    let mut shapes = Vec::with_capacity(pairs.len());
-    for &(shape, row) in pairs {
-        let Ok(at) = require_shape_indexed(doc, page, shape) else { continue };
-        let Some(&row) = data.get(&row) else { continue };
-        let rows = shapedata::seen_rows(doc, &at)?;
-        let held = held_by_others(&doc.data_sets, set_id, page, shape, &rows);
-        let mut writes = Vec::new();
-        for (column, found) in set.columns().iter().zip(fields_of(&set, &rows, &held)) {
-            if let Some(field) = found.filter(|f| column.visible && refreshed(f, overwrite)) {
-                writes.push(LinkWrite::Fill { row: field.name.clone(), value: value_of(&set, row, column), formula: field.formula.clone() });
-            }
-        }
-        if !writes.is_empty() {
-            done.updated = done.updated.saturating_add(1);
-            shapes.push((at, writes));
-        }
-    }
-    let language = diacraft_doc::lang::document_language(doc, None).as_str().to_owned();
-    shapedata::write_linked(doc, page, &shapes, &language)?;
-    Ok(done)
-}
-
-/// Brings the linked shapes to a setting of a column, in the edit that made it: `before` is the column as it was. A new heading relabels the field on every linked shape; hiding
-/// the column takes away the field linking made and leaves one the shape had; showing it again adds the fields back; a new type writes `Type` and, where the field is still linked, the
-/// value read as the new type, and a new unit or currency rewrites that value too (a value takes its column's unit).
-pub(crate) fn follow_column(doc: &mut Document, set_id: u32, before: &Column) -> Result<(), Problem> {
-    let set = data_set(doc, set_id)?;
-    let Some(after) = set.column(&before.identity).cloned() else { return Ok(()) };
-    let renamed = after.display_name != before.display_name;
-    let retyped = after.kind != before.kind;
-    let revalued = retyped || after.unit != before.unit || after.currency != before.currency;
-    let hidden = before.visible && !after.visible;
-    let shown = !before.visible && after.visible;
-    if !(renamed || revalued || hidden || shown) || set.link_count() == 0 {
-        return Ok(());
-    }
-    let mut pages: BTreeMap<u32, Vec<(u32, u32)>> = BTreeMap::new();
-    for link in set.links() {
-        pages.entry(link.page).or_default().push((link.shape, link.row));
-    }
-    let data = rows_by_id(&set);
-    for (page, pairs) in pages {
-        let mut writes = Vec::new();
-        for &(shape, row) in &pairs {
-            let Ok(at) = require_shape_indexed(doc, page, shape) else { continue };
-            let rows = shapedata::seen_rows(doc, &at)?;
-            let held = held_by_others(&doc.data_sets, set_id, page, shape, &rows);
-            // The field of the column as it was: the other columns' fields are theirs.
-            let others: HashSet<&str> = set
-                .columns()
-                .iter()
-                .zip(fields_of(&set, &rows, &held))
-                .filter(|(c, _)| c.identity != before.identity)
-                .filter_map(|(_, f)| f.map(|r| r.name.as_str()))
-                .chain(held.iter().copied())
-                .collect();
-            let field = rows
-                .iter()
-                .find(|r| !others.contains(r.name.as_str()) && r.name == *before.field_name)
-                .or_else(|| rows.iter().find(|r| !others.contains(r.name.as_str()) && r.label == *before.display_name));
-            let Some(field) = field else { continue };
-            if hidden && field.name == *before.field_name {
-                shapedata::take_rows(doc, page, &at, &HashSet::from([field.name.clone()]))?;
-                continue;
-            }
-            let mut wanted = Vec::new();
-            if renamed {
-                wanted.push(LinkWrite::Label { row: field.name.clone(), label: shapedata::held(&after.display_name) });
-            }
-            if revalued && after.visible {
-                if retyped {
-                    wanted.push(LinkWrite::Type { row: field.name.clone(), kind: kind_of(&after) });
-                }
-                if field.linked
-                    && let Some(&data_row) = data.get(&row)
-                {
-                    wanted.push(LinkWrite::Fill { row: field.name.clone(), value: value_of(&set, data_row, &after), formula: field.formula.clone() });
-                }
-            }
-            writes.push((at, wanted));
-        }
-        let language = diacraft_doc::lang::document_language(doc, None).as_str().to_owned();
-        shapedata::write_linked(doc, page, &writes, &language)?;
-        if shown {
-            write_fields(doc, page, set_id, &pairs, Some(&after.identity))?;
-        }
-    }
-    Ok(())
 }
 
 /// The shapes Link Data looks at when none are named: every top-level shape of the page that holds data of its own, so no guide and no data graphic; one on a locked layer is
@@ -639,7 +435,6 @@ pub(crate) fn set_graphic_after_link(doc: &mut Document, on: bool) -> Result<boo
     Ok(true)
 }
 
-    fn apply(&mut self, doc: &mut Document, page: u32, give: &Give, ids: &[u32], above: u32) -> bool {
 /// The graphic a newly linked shape gets from the design applied last on the page: that design, when the shape has the field it follows. `None` when the page has
 /// none or the shape lacks the field.
 fn last_design(rows: &[SeenRow], last: Option<&Choice>) -> Option<Choice> {
@@ -651,11 +446,6 @@ fn last_design(rows: &[SeenRow], last: Option<&Choice>) -> Option<Choice> {
     }
 }
 
-/// The graphics the shapes of a page show, and which shapes are linked to which row of a data set: what a shape newly linked to a row takes its graphic from.
-struct Donors {
-    fn read(doc: &Document, page: u32, set: &DataSet, graphics: &[data_graphic::Info]) -> Result<Donors, Problem> {
-    /// (**provisional**: the census read one such shape; which of several it would take is not read). `None` where no such shape shows one.
-    fn graphic_for(&self, set: &DataSet, page: u32, shape: u32, rows: &[SeenRow]) -> Option<Give> {
 /// The shapes of `shapes` that get a graphic: those that show none and have none of a definition, each with what `rule` gives a shape of its Shape Data rows.
 fn receivers(
     doc: &Document,
@@ -700,7 +490,7 @@ fn draw_groups(doc: &mut Document, page: u32, groups: Groups, mut spare: HashMap
     left
 }
 
-/// Gives each of `shapes` that has no data graphic one, when the drawing's "Apply after Linking Data" is on: the graphic a shape already linked to the same row shows, as the census read it,
+/// Gives each of `shapes` that has no data graphic one, when the drawing's "Apply after Linking Data" is on: the graphic a shape already linked to the same row shows, as observed,
 /// else what `how` the shapes were linked gives (see [`Linked`]). A shape whose field the graphic cannot show gets none, and a note says how many: a link never fails for its graphic. A graphic
 /// taken from a shape that cannot be drawn on the new one is passed over for the other. New `ID`s are above `above`. **This is the one place the build calls the graphics after a link.**
 pub(crate) fn graphics_after_link(doc: &mut Document, page: u32, set_id: u32, shapes: &[u32], above: u32, how: Linked) -> Result<Decorated, Problem> {
@@ -750,8 +540,6 @@ pub(crate) fn forget_shapes(doc: &mut Document, page: u32, gone: &BTreeSet<u32>)
     }
 }
 
-}
-
 /// The links of the shapes `copied` of page `page` that a copy carries: those of the data sets whose links are copied (option 16 off).
 pub(crate) fn links_of(doc: &Document, page: u32, copied: &HashSet<u32>) -> Vec<CarriedLink> {
     let mut carried = Vec::new();
@@ -765,30 +553,25 @@ pub(crate) fn links_of(doc: &Document, page: u32, copied: &HashSet<u32>) -> Vec<
     carried
 }
 
-/// Links the pasted shapes of page `page` to the rows their originals were linked to: `ids` maps the `ID` a shape was copied with to the one its copy has. A set that is gone or read only
-/// A row that is gone and a row that links as many shapes as it may are passed over.
+/// Links the pasted shapes of page `page` to the rows their originals were linked to: `ids` maps the `ID` a shape was copied with to the one its copy has. A set that is gone or read only,
+/// a row that is gone and a row that links as many shapes as it may are passed over.
 pub(crate) fn paste_links(doc: &mut Document, page: u32, carried: &[CarriedLink], ids: &HashMap<u32, u32>) {
-    let wanted: Vec<(u32, u32, u32)> = carried
-        .iter()
-        .filter_map(|link| {
-            let new = *ids.get(&link.shape)?;
-            let set = doc.data_sets.get(link.set)?;
-            let same = set.settings().copies_links()
-                && set.read_only().is_none()
-                && set.row(link.row).is_some()
-                && set.columns().len() == link.columns.len()
-                && set.columns().iter().zip(link.columns.iter()).all(|(c, identity)| c.identity == *identity);
-            same.then_some((link.set, link.row, new))
-        })
-        .collect();
-    if wanted.is_empty() {
-        return;
+    let mut wanted: BTreeMap<u32, Vec<Link>> = BTreeMap::new();
+    for link in carried {
+        let Some(&shape) = ids.get(&link.shape) else { continue };
+        let Some(set) = doc.data_sets.get(link.set) else { continue };
+        let same = set.settings().copies_links()
+            && set.read_only().is_none()
+            && set.columns().len() == link.columns.len()
+            && set.columns().iter().zip(link.columns.iter()).all(|(c, identity)| c.identity == *identity);
+        if same {
+            wanted.entry(link.set).or_default().push(Link { row: link.row, page, shape });
+        }
     }
-    let sets = Arc::make_mut(&mut doc.data_sets);
-    for (set, row, shape) in wanted {
-        if let Some(set) = sets.get_mut(set) {
-            // A row that links all the shapes it may takes no more, which is no failure of the paste.
-            let _ = set.link(row, page, shape);
+    for (id, links) in wanted {
+        if let Some(set) = Arc::make_mut(&mut doc.data_sets).get_mut(id) {
+            // A row that is gone and a row that links all the shapes it may take no link, which is no failure of the paste.
+            let _ = set.link_all(&links);
         }
     }
 }

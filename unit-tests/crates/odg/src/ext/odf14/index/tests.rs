@@ -1,3 +1,4 @@
+use super::super::*;
 
 fn el(name: &str, attrs: &[(&str, &str)], children: Vec<RawNode>) -> RawNode {
     RawNode::Element(RawElement { name: Arc::from(name), attrs: RawAttrs::from_pairs(attrs.iter().copied()), children })
@@ -6,6 +7,7 @@ fn el(name: &str, attrs: &[(&str, &str)], children: Vec<RawNode>) -> RawNode {
 /// A list style of two levels: `name` for the list style, and the widths of the two levels.
 fn list(name: Option<&str>, widths: [&str; 2]) -> RawNode {
     let level = |n: &str, w: &str| {
+        el("text:list-level-style-bullet", &[("text:level", n)], vec![el("style:list-level-properties", &[("text:min-label-width", w)], Vec::new())])
     };
     let attrs: Vec<(&str, &str)> = name.map(|n| vec![("style:name", n)]).unwrap_or_default();
     el("text:list-style", &attrs, vec![level("1", widths[0]), level("2", widths[1])])
@@ -66,7 +68,7 @@ fn the_forms_of_an_earlier_version_are_written_in_1_4_s_and_come_back() {
     assert_eq!((zero_of("-0.4cm"), zero_of("-5")), ("0cm".to_owned(), "0".to_owned()));
 }
 
-/// **The security scan of round 2, finding 1: a style of many unnamed list styles.** The names are a set, so a style of 4,096 unnamed list styles is named in steps of the order of its
+/// **A style of many unnamed list styles.** The names are a set, so a style of 4,096 unnamed list styles is named in steps of the order of its
 /// nodes; each walk is charged to the save before it is made, and a style of more records than [`MOST_RECORDS`] is refused in words, after the first walk's charge.
 #[test]
 fn many_unnamed_list_styles_are_named_in_charged_linear_steps_and_too_many_are_refused() {
@@ -87,7 +89,7 @@ fn many_unnamed_list_styles_are_named_in_charged_linear_steps_and_too_many_are_r
     assert!(matches!(of(&style(lists(MOST_RECORDS)), &mut tight), Err(WriteError::Limit { .. })));
 }
 
-/// **Finding 3, in the small: the restore is charged, finds by maps, and walks nothing when no list style is one a record names.**
+/// **In the small: the restore is charged, finds by maps, and walks nothing when no list style is one a record names.**
 #[test]
 fn a_restore_is_charged_and_walks_nothing_for_a_record_of_no_list_style_of_the_tree() {
     let tree = kept_of((0..100).map(|k| list(Some(&format!("L{k}")), ["0cm", "0cm"])).collect());
@@ -118,7 +120,7 @@ fn a_restore_is_charged_and_walks_nothing_for_a_record_of_no_list_style_of_the_t
     assert_eq!(restore(&mut odf, &other, |_| Err("no room")), Err("no room"));
 }
 
-/// **Finding 2, in the small: an index keeps only what 1.4 refuses, and the first record of each key.**
+/// **In the small: an index keeps only what 1.4 refuses, and the first record of each key.**
 #[test]
 fn an_index_keeps_the_first_of_each_record_and_only_properties_1_4_refuses() {
     let mut index = Index::default();
@@ -131,4 +133,3 @@ fn an_index_keeps_the_first_of_each_record_and_only_properties_1_4_refuses() {
     index.label("L".to_owned(), "1".to_owned(), "-2cm".to_owned());
     assert_eq!(index.labels.get(&("L".to_owned(), "1".to_owned())).map(String::as_str), Some("-1cm"));
 }
-

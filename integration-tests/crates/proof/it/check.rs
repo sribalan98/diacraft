@@ -1,4 +1,4 @@
-//! One paragraph checked (design 7.2): the filters over craft-proof, the offsets in characters, the languages of the runs.
+//! One paragraph checked: the filters over craft-proof, the offsets in characters, the languages of the runs.
 
 use diacraft_doc::lang::Effective;
 use diacraft_proof::dicts::{CustomDictionaries, Dictionary, IgnoreList, read};
@@ -64,7 +64,7 @@ fn overlapping_and_reversed_spans_take_the_first_and_never_leave_the_text() {
     let _held = held();
     let s = sources();
     let text = "zzqx wwqx";
-    #[allow(clippy::reversed_empty_ranges)]
+    #[expect(clippy::reversed_empty_ranges, reason = "a reversed range is the input under test")]
     let spans = [
         Span { range: 0..100, language: language("en-US") },
         Span { range: 5..9, language: Effective::None },

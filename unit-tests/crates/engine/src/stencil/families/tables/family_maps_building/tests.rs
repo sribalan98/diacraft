@@ -1,11 +1,11 @@
 //! The Building Plan stencils against their specifications, through the commands a person's program runs: SV1 (each stencil's masters, in order, by id and name), SV2
 //! (the units), every master's M20 vectors ([`vectors`], read from the vectors' sentences alone), the older files'
 //! stencils and the five report masters.
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 mod vectors;
 
 use std::collections::BTreeMap;
+use std::sync::LazyLock;
 
 use diacraft_doc::{CellAddr, Owner, Resolver, RowKey, SheetRef};
 use serde_json::{Value, json};
@@ -13,40 +13,30 @@ use vectors::{US_SIZES, VECTORS, Vector};
 
 use crate::Session;
 use crate::stencil::flowchart::b01_tests::{layers, menu, number, run};
+
 use crate::stencil::{Units, find_master};
 
+const TABLE: &str = include_str!("tests.tsv");
+
 /// The sixteen current stencils and their titles (each spec's R8).
-const STENCILS: [(&str, &str); 16] = [
-    ("space-plan-resources", "Resources"),
-    ("walls-doors-windows", "Walls, Doors and Windows"),
-    ("walls-shell-structure", "Walls, Shell and Structure"),
-    ("building-core", "Building Core"),
-    ("electrical-telecom", "Electrical and Telecom"),
-    ("office-furniture", "Office Furniture"),
-    ("office-accessories", "Office Accessories"),
-    ("office-equipment", "Office Equipment"),
-    ("cubicles", "Cubicles"),
-    ("furniture", "Furniture"),
-    ("appliances", "Appliances"),
-    ("bath-kitchen", "Bath and Kitchen Plan"),
-    ("cabinets", "Cabinets"),
-    ("crime-scene-evidence", "Evidence"),
-    ("crime-scene-indoor", "Indoor"),
-    ("crime-scene-outdoor", "Outdoor"),
-];
+static STENCILS: LazyLock<Vec<(&'static str, &'static str)>> =
+    LazyLock::new(|| rows("stencils", 16).iter().map(|row| (leak(row.get("stencil")), leak(row.get("title")))).collect());
 
 /// The older files (each spec's older-file row): the current stencil, its count of masters, and one namesake and one master of its own.
-const CLASSICS: [(&str, usize, &str, &str); 9] = [
-    ("building-core", 25, "Straight staircase", "Toilet stall"),
-    ("office-furniture", 35, "Table", "Swivel tilt chair"),
-    ("office-accessories", 11, "Marker board", "Paper tray"),
-    ("office-equipment", 24, "Printer", "Typewriter"),
-    ("cubicles", 18, "Pedestal", "L workstation"),
-    ("furniture", 25, "Sofa", "Adjustable bed"),
-    ("appliances", 24, "Range", "Tumble dryer"),
-    ("bath-kitchen", 22, "Shower", "Squat wc"),
-    ("cabinets", 27, "Base 1", "Utility cabinet 1"),
-];
+static CLASSICS: LazyLock<Vec<(&'static str, usize, &'static str, &'static str)>> = LazyLock::new(|| {
+    rows("classics", 9)
+        .iter()
+        .map(|row| (leak(row.get("current")), usize::try_from(row.i64("count")).unwrap(), leak(row.get("namesake")), leak(row.get("own"))))
+        .collect()
+});
+
+/// What DiaCraft does not do as a vector says, each by name: the master and the thing that differs, with the reason. A gap that closes fails the test until it is taken off.
+static GAPS: LazyLock<Vec<(&'static str, &'static str)>> =
+    LazyLock::new(|| rows("gaps", 18).iter().map(|row| (leak(row.get("master")), leak(row.get("what")))).collect());
+
+/// The eleven asset rows, in order, after the three hidden class rows: Belongs to is hidden.
+static ASSET_ROWS: LazyLock<Vec<(&'static str, bool)>> =
+    LazyLock::new(|| rows("asset_rows", 11).iter().map(|row| (leak(row.get("master")), row.bool("hidden"))).collect());
 
 /// The masters of the US file only that the scale table measures: hidden, dropped by id.
 const US_ONLY: [&str; 4] = [
@@ -56,30 +46,15 @@ const US_ONLY: [&str; 4] = [
     "electrical-telecom.surface-ceiling-light",
 ];
 
-/// What DiaCraft does not do as a vector says, each by name: the master and the thing that differs, with the reason. A gap that closes fails the test until it is taken off.
-const GAPS: [(&str, &str); 18] = [
-    // The vector names a row the master's observed rows (M10) do not hold, or labels a row otherwise: "Door type", "Window type", "Slab type", the opening's "Opening height" and
-    // "Opening width" (its rows are the door rows), and the garden window's "Window header height", which M10 holds and the vector leaves out. The rows are M10's.
-    ("walls-doors-windows.door", "shape data"),
-    ("walls-doors-windows.double-door", "shape data"),
-    ("walls-doors-windows.opening", "shape data"),
-    ("walls-doors-windows.window", "shape data"),
-    ("walls-shell-structure.door", "shape data"),
-    ("walls-shell-structure.double", "shape data"),
-    ("walls-shell-structure.double-hung", "shape data"),
-    ("walls-shell-structure.uneven", "shape data"),
-    ("walls-shell-structure.casement", "shape data"),
-    ("walls-shell-structure.garden-window", "shape data"),
-    ("walls-shell-structure.glider-window", "shape data"),
-    ("walls-shell-structure.opening", "shape data"),
-    ("walls-shell-structure.window", "shape data"),
-    ("walls-shell-structure.slab", "shape data"),
-    ("crime-scene-indoor.door", "shape data"),
-    ("crime-scene-indoor.double-door", "shape data"),
-    ("crime-scene-indoor.window", "shape data"),
-    // Right-Angle, Straight and Curved Connector and Reset Connector are the window's connector rows: the spec's line holds no Actions row for them, so `shape.actions` lists none.
-    ("electrical-telecom.wire-connecter", "menu"),
-];
+fn rows(case: &str, count: usize) -> Vec<diacraft_testkit_base::tsv::Row> {
+    let rows: Vec<_> = diacraft_testkit_base::tsv::rows(TABLE).into_iter().filter(|row| row.get("case") == case).collect();
+    assert_eq!(rows.len(), count, "{case}");
+    rows
+}
+
+fn leak(text: &str) -> &'static str {
+    Box::leak(text.to_owned().into_boxed_str())
+}
 
 /// A new drawing of `units` (`us` or `metric`) with `stencil` open.
 fn drawing(units: &str, stencil: &str) -> Session {
@@ -165,6 +140,8 @@ fn plain_label(label: &str) -> String {
 
 #[test]
 fn the_sixteen_stencils_and_the_nine_older_files_are_closed_in_a_new_drawing_and_stand_in_building_plan() {
+    assert_eq!(STENCILS.len(), 16);
+    assert_eq!(CLASSICS.len(), 9);
     let mut s = Session::new();
     run(&mut s, "file.new", json!({"units": "metric"}));
     let answer = run(&mut s, "stencil.list", json!({}));
@@ -361,6 +338,7 @@ fn differences(v: &Vector) -> Vec<String> {
 
 #[test]
 fn each_master_drops_as_its_m20_vectors_say() {
+    assert_eq!(GAPS.len(), 18);
     let mut wrong = Vec::new();
     let mut tested: BTreeMap<&str, (usize, usize)> = BTreeMap::new();
     let mut named = Vec::new();
@@ -374,7 +352,7 @@ fn each_master_drops_as_its_m20_vectors_say() {
         wrong.extend(found);
     }
     println!("vectors per stencil (masters, masters that agree): {tested:?}");
-    for (id, what) in GAPS {
+    for (id, what) in GAPS.iter() {
         assert!(named.iter().any(|line| line.starts_with(&format!("{id} {what}:"))), "{id}: its {what} now agree; take the gap off the list");
     }
     assert!(wrong.is_empty(), "{} differences\n{}", wrong.len(), wrong.join("\n"));
@@ -389,7 +367,7 @@ fn undo_steps(s: &mut Session) -> usize {
 fn each_menu_row_with_an_effect_runs_through_shape_run_action_in_one_undo_step() {
     let mut wrong = Vec::new();
     let mut ran = 0usize;
-    for spec in crate::stencil::all_masters().filter(|m| super::owns(m.id)) {
+    for spec in crate::stencil::all_masters().filter(|m| super::fixtures::owns(m.id)) {
         let Some(catalog) = spec.catalog() else { continue };
         let stencil = spec.id.split('.').next().unwrap();
         for row in catalog.actions.iter().filter(|a| a.does.is_some()) {
@@ -413,21 +391,6 @@ fn each_menu_row_with_an_effect_runs_through_shape_run_action_in_one_undo_step()
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
-/// The eleven asset rows, in order, after the three hidden class rows: Belongs to is hidden.
-const ASSET_ROWS: [(&str, bool); 11] = [
-    ("ID", false),
-    ("Name", false),
-    ("Department", false),
-    ("Belongs to", true),
-    ("Modified", false),
-    ("Asset number", false),
-    ("Serial number", false),
-    ("Product description", false),
-    ("Purchase date", false),
-    ("Product number", false),
-    ("Base elevation", false),
-];
-
 #[test]
 fn maps_common_v1_a_furniture_master_holds_the_class_rows_then_the_asset_rows_all_empty_on_drop() {
     let mut s = drawing("metric", "furniture");
@@ -439,12 +402,12 @@ fn maps_common_v1_a_furniture_master_holds_the_class_rows_then_the_asset_rows_al
         .iter()
         .map(|f| (f["label"].as_str().unwrap().to_owned(), f["invisible"].as_bool().unwrap_or(false), f["value"].to_string()))
         .collect();
-    assert_eq!(
-        got.iter().take(3).map(|(l, h, _)| (l.as_str(), *h)).collect::<Vec<_>>(),
-        [("Shape class", true), ("Shape type", true), ("Subshape type", true)]
-    );
+    assert_eq!(ASSET_ROWS.len(), 11);
+    let class_rows = rows("classes", 3);
+    let classes: Vec<(&str, bool)> = class_rows.iter().map(|row| (row.get("master"), row.bool("hidden"))).collect();
+    assert_eq!(got.iter().take(3).map(|(l, h, _)| (l.as_str(), *h)).collect::<Vec<_>>(), classes);
     let asset: Vec<(&str, bool)> = got.iter().skip(3).take(11).map(|(l, h, _)| (l.as_str(), *h)).collect();
-    assert_eq!(asset, ASSET_ROWS);
+    assert_eq!(asset, ASSET_ROWS.iter().copied().collect::<Vec<_>>());
     for (label, _, value) in got.iter().skip(3).take(10) {
         assert!(matches!(value.as_str(), "\"\"" | "null" | "0" | "\"0\""), "{label}: {value}");
     }
@@ -532,7 +495,8 @@ fn maps_scale_v5_a_resized_door_keeps_its_new_size_in_drawing_units() {
 
 #[test]
 fn maps_scale_v7_the_us_track_light_and_surface_ceiling_light_on_the_us_floor_plan_and_crime_scene_pages() {
-    for (denominator, ceiling) in [(48.0, 12.0), (50.0, 12.5)] {
+    for row in rows("scale", 2) {
+        let (denominator, ceiling) = (row.f64("denominator"), row.f64("ceiling"));
         let mut s = drawing("us", "electrical-telecom");
         run(&mut s, "page.scale", json!({"page": 1, "paper": 1.0, "drawing": denominator}));
         let track = drop(&mut s, "electrical-telecom", "electrical-telecom.track-light");
@@ -548,7 +512,8 @@ fn maps_scale_v7_the_us_track_light_and_surface_ceiling_light_on_the_us_floor_pl
 
 #[test]
 fn an_older_file_lists_its_own_masters_under_its_classic_title_and_its_namesakes_drop_at_the_older_size() {
-    for (current, count, namesake, own) in CLASSICS {
+    assert_eq!(CLASSICS.len(), 9);
+    for (current, count, namesake, own) in CLASSICS.iter().copied() {
         let id = format!("{current}-classic");
         let mut s = drawing("metric", &id);
         let (found, listed) = listing(&mut s, &id);
@@ -589,13 +554,8 @@ fn a_search_for_the_older_files_reference_title_finds_its_masters() {
 
 #[test]
 fn the_five_report_masters_run_their_report_and_place_no_shape() {
-    for (stencil, id) in [
-        ("walls-shell-structure", "walls-shell-structure.door-schedule"),
-        ("walls-shell-structure", "walls-shell-structure.window-schedule"),
-        ("space-plan-resources", "space-plan-resources.space-report"),
-        ("space-plan-resources", "space-plan-resources.asset-report"),
-        ("space-plan-resources", "space-plan-resources.move-report"),
-    ] {
+    for row in rows("reports", 5) {
+        let (stencil, id) = (row.get("stencil"), row.get("master"));
         assert!(find_master(id).unwrap().report().is_some(), "{id} declares its report");
         let mut s = drawing("metric", stencil);
         let answer = drop_on(&mut s, stencil, id);
@@ -643,7 +603,7 @@ fn an_evidence_markers_handle_let_go_on_a_reference_point_measures_it_and_follow
     assert!((handle(&s) - before).abs() < 1e-9);
 }
 
-/// CodeRabbit s8-29 #17: a handle holds to a Reference point only where it is let go on the shape, not up to its whole width and height from its middle.
+/// A handle holds to a Reference point only where it is let go on the shape, not up to its whole width and height from its middle.
 #[test]
 fn an_evidence_markers_handle_holds_to_a_reference_point_only_where_it_is_let_go_on_it() {
     // → whether a move of the reference point carries the handle, let go `shares` of the reference point's width from its middle.

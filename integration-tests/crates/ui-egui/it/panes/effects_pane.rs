@@ -6,14 +6,14 @@ use egui::{Key, Modifiers, Pos2, Rect, vec2};
 use egui_kittest::kittest::Queryable;
 use serde_json::{Value, json};
 
-use crate::editing::{drag_tile_to, edit_window, key, shape_ids, type_text};
-use crate::saving::ctrl;
+use crate::edit::text::editing::{drag_tile_to, edit_window, key, shape_ids, type_text};
+use crate::files::saving::ctrl;
 use crate::support::{Rest, Window, button, click, drag, elements_named, move_to, run_command};
 
 const WIDE: [f32; 2] = [1280.0, 900.0];
 
-/// The three sections this task adds: the section's number among the six, the pane's name of its controls, its heading, the item of its sub-menu that takes the effect away
-/// as the Presets button names it, and the engine's command.
+/// The Reflection, Glow and Soft Edges sections: the section's number among the six, the pane's name of its controls, its heading, the item of its
+/// sub-menu that takes the effect away as the Presets button names it, and the engine's command.
 const SECTIONS: [(usize, &str, &str, &str, &str); 3] = [
     (1, "reflection", "Reflection", "No Reflection", "shape.reflection"),
     (2, "glow", "Glow", "No Glow", "shape.glow"),
@@ -509,7 +509,7 @@ fn the_controls_are_quiet_with_nothing_selected() {
 #[test]
 #[ignore = "writes pictures of the Reflection, Glow and Soft Edges sections to EFFECTS_DUMP, for a person to look at"]
 fn a_look_at_the_three_effect_sections() {
-    use crate::stencils::{Textures, paint, save_png};
+    use crate::stencils::stencils::{Textures, paint, save_png};
     let dir = std::path::PathBuf::from(std::env::var_os("EFFECTS_DUMP").expect("EFFECTS_DUMP names the folder to write to"));
     for (ppp, scale) in [(1.0_f32, "100"), (1.5, "150")] {
         for (theme, width, height) in [("light", 1280.0_f32, 900.0_f32), ("dark", 1280.0, 900.0), ("light", 760.0, 560.0)] {

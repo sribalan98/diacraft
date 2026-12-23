@@ -1,3 +1,17 @@
+//! A text run as written.
+
+use diacraft_color::Rgba;
+use kurbo::{Point, Rect, Vec2};
+
+use crate::text::{FontKey, piece::Piece};
+
+/// A run as written: its font, its pieces, its units and its colour, kept to be drawn again over a see-through fill (as
+/// amended).
+pub(crate) struct Written {
+    pub(super) key: FontKey,
+    pub(super) pieces: Vec<Piece>,
+    /// The twips to a unit of the font's height and of the pieces, 1 for a run of 12 pt or less.
+    pub(super) unit: i32,
     pub(crate) color: Rgba,
 }
 
@@ -9,6 +23,7 @@ impl Written {
 
     /// A box in twips that holds every letter, however the run is turned: about each piece's reference point, its advances and an em on
     /// every side. The pieces and the height are in the run's units, which the box takes back to twips.
+    pub(super) fn bbox(&self) -> Rect {
         let unit = f64::from(self.unit);
         let em = f64::from(self.key.height.unsigned_abs()) * unit;
         let mut out: Option<Rect> = None;
@@ -25,6 +40,7 @@ impl Written {
     /// in the run's own frame. Along the baseline it runs from half an em before the reference point to half an em past the piece's end, or
     /// from a glyph's place that lies before the point or past the end; across it, one em on each side. It is far tighter than the box of the
     /// run ([`Self::bbox`]), which holds the run however it turns.
+    #[expect(clippy::cast_precision_loss, reason = "a piece's advance sum is far below 2^53")]
     pub(crate) fn bands(&self) -> Vec<[Point; 4]> {
         // The pieces and the height are in the run's units, the bands in twips.
         let unit = f64::from(self.unit);
@@ -51,3 +67,10 @@ impl Written {
     }
 }
 
+#[cfg(test)]
+#[path = "../../../../unit-tests/crates/emf/src/text/written/tests.rs"]
+mod tests;
+
+#[cfg(test)]
+#[path = "../../../../unit-tests/crates/emf/src/text/written/fixtures.rs"]
+mod fixtures;

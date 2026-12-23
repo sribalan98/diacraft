@@ -1,9 +1,16 @@
+//! An effect whose cells a theme can answer.
+
+use super::super::quick::SHADOW_CELLS;
+
 /// The glow's cells a theme answers.
 const GLOW_CELLS: [&str; 3] = ["GlowColor", "GlowColorTrans", "GlowSize"];
+
 /// The reflection's.
 const REFLECTION_CELLS: [&str; 4] = ["ReflectionBlur", "ReflectionDist", "ReflectionSize", "ReflectionTrans"];
+
 /// The soft edges'.
 const SOFT_EDGES_CELLS: [&str; 1] = ["SoftEdgesSize"];
+
 /// The top bevel's, with its contour, material and light. The bottom bevel and the depth have no theme entry.
 const BEVEL_CELLS: [&str; 8] = [
     "BevelTopType",
@@ -15,6 +22,7 @@ const BEVEL_CELLS: [&str; 8] = [
     "BevelLightingType",
     "BevelLightingAngle",
 ];
+
 /// The sketch's four amounts. `SketchEnabled` is a theme cell too and is painted as a constant, and so is `SketchSeed`.
 const SKETCH_CELLS: [&str; 4] = ["SketchAmount", "SketchLineChange", "SketchFillChange", "SketchLineWeight"];
 
@@ -33,6 +41,8 @@ impl ThemedEffect {
     /// The cells of the effect that are passed on as a link with the theme: **the one list** of what the Format Painter links.
     ///
     /// The shadow's, the top bevel's type and width and the sketch's are read from the reference application. The glow, the reflection, the soft edges and the bevel's
+    /// contour, material and light are linked by the same rule, until a reading of them says otherwise; leaving a cell out of this list
+    /// paints it as a constant.
     pub fn cells(self) -> &'static [&'static str] {
         match self {
             ThemedEffect::Shadow => &SHADOW_CELLS,
@@ -64,4 +74,3 @@ impl ThemedEffect {
         }
     }
 }
-

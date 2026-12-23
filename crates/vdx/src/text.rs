@@ -1,5 +1,8 @@
 //! A shape's text: its characters, the markers that name the rows its runs take, and its fields.
 
+mod made;
+mod marker;
+
 use std::sync::Arc;
 
 use diacraft_container::xml::{El, Node};
@@ -14,6 +17,8 @@ use crate::report::{ELEMENT_UNKNOWN, TEXT_CUT, TEXT_MARKER_INVALID};
 use crate::sheet::SheetRows;
 use crate::values::{text_of, whole};
 
+use made::Made;
+use marker::Marker;
 
 /// The rows a text's markers may name: its shape's own, and those of the master's shape it stands for.
 #[derive(Clone, Copy)]
@@ -22,16 +27,6 @@ pub(crate) struct TextRows<'r> {
     pub master: Option<&'r SheetRows>,
 }
 
-enum Marker {
-    Character,
-    Paragraph,
-    Tabs,
-}
-
-impl Marker {
-    fn of(local: &str) -> Option<Marker> {
-    fn part(self, ix: u32) -> TextPart {
-    fn rows(self, of: &SheetRows) -> &[u32] {
 impl TextRows<'_> {
     /// Whether the shape has the row `ix`. Row 0 is always there: a style gives it.
     fn has(&self, marker: Marker, ix: u32) -> bool {
@@ -45,21 +40,6 @@ impl TextRows<'_> {
 
     fn has_field(&self, ix: u32) -> bool {
         [Some(self.own), self.master].into_iter().flatten().any(|rows| rows.field.binary_search(&ix).is_ok())
-    }
-}
-
-/// A text being put together.
-struct Made {
-    parts: Vec<TextPart>,
-    /// The characters since the last marker.
-    run: String,
-    /// The characters so far, and the most.
-    characters: usize,
-    most: usize,
-    /// A paragraph starts here: at the start of the text and after each paragraph's end.
-    at_start: bool,
-    cut: bool,
-    fn add(&mut self, text: &str) {
     }
 }
 

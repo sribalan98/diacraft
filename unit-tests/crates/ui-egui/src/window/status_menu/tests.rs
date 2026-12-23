@@ -1,3 +1,5 @@
+use super::*;
+
 #[test]
 fn every_item_but_pan_and_zoom_is_ticked_at_first_and_set_reaches_each_alone() {
     let first = StatusBarPrefs::default();

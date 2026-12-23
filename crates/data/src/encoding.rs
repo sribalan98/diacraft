@@ -112,5 +112,5 @@ fn push(text: &mut String, ch: char) -> Result<(), Error> {
 }
 
 #[cfg(kani)]
-mod kani_proofs {
-}
+#[path = "../../../kani-tests/crates/data/src/encoding/kani_proofs.rs"]
+mod kani_proofs;

@@ -1,3 +1,17 @@
+//! The phases of opening the Text dialog: reading the selection's values and the page's settings.
+
+use diacraft_engine::EngineError;
+use diacraft_engine::formatting::text_settings;
+use diacraft_units::Unit;
+
+use super::{Start, fill_start, paper_unit};
+use crate::app::DiacraftApp;
+use crate::features::format::{Mix, Pressed};
+use crate::ribbon::spec::Press;
+
+impl DiacraftApp {
+    /// Reads what the selection has, when the dialog opens: what each control starts from.
+    pub(super) fn text_dialog_start(&self) -> Start {
         let rgb = match self.text_colour_mix() {
             Mix::One(c) => Some(c),
             _ => None,
@@ -26,6 +40,7 @@
             (Pressed::Off, Pressed::Off) => self.case_of_view(),
             _ => None,
         };
+        Start {
             font,
             size,
             colour: rgb,
@@ -55,6 +70,11 @@
             bullet_chars: None,
             bullet_size: None,
             text_position: None,
+        }
+    }
+
+    /// The page settings of the target: the unit the paper lengths show in, and the values the shapes read into the start state.
+    pub(super) fn text_page_settings(&mut self, start: &mut Start) -> diacraft_engine::Result<Unit> {
         let mut unit = Unit::Inch;
         if let Some((page, ids, at)) = self.text_dialog_target() {
             if let Some(settings) = self.page_settings_now(page) {
@@ -63,3 +83,10 @@
             let doc = self
                 .session
                 .document()
+                .ok_or_else(|| EngineError::Failed { cmd: "window.textDialog".to_owned(), msg: "no document open".to_owned() })?;
+            let read = text_settings(doc, page, &ids, at).map_err(|problem| problem.into_engine("window.textDialog"))?;
+            fill_start(start, &read);
+        }
+        Ok(unit)
+    }
+}

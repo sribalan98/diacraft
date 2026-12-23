@@ -9,26 +9,32 @@
 //!
 //! A path is closed by ending on its first point: no row closes a path. Rows are numbered from 1 and the sections from 0, as VSDX files number them.
 
+mod ctx;
+mod family;
+mod path;
+mod scale;
+
+pub(in crate::model) use ctx::Ctx;
+pub(in crate::model) use family::Family;
+pub(in crate::model) use path::{Free, Path};
+pub(in crate::model) use scale::Scale;
 use std::sync::Arc;
 
-use diacraft_doc::{Cell, Section};
+use diacraft_doc::{Cell, Row, Section, Value, round9};
 
-use super::kit::{self, Forms, plain, put, row};
 use crate::error::DrawioError;
-use crate::style::{Corners, Direction, Key, Radius, Style};
-pub(super) enum Family {
-    /// `shape=image`: a picture, which M-IMAGE makes; until then it is the box.
-    Image,
-    /// `shape=stencil(...)`: an inline stencil, which [`stencil`](super::stencil) draws (M-STENCIL); the box when it cannot.
-    pub(super) fn of(name: Option<&str>) -> Family {
-    pub(super) fn corners(self) -> Option<Corners> {
+use crate::model::passes::kit::Forms;
+use crate::style::{Direction, Key, Radius, Style};
+
+/// The box.
+const BOX: [(f64, f64); 4] = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)];
+
 /// The rows a quadratic curve is drawn as: 16 lines to its points.
 const CURVE_ROWS: u32 = 16;
 
-
 /// The disc a full ellipse row draws.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) enum Disc {
+pub(in crate::model) enum Disc {
     /// The ellipse that fills the box, less `inset` px on each side.
     Fill { inset: f64 },
     /// A disc of `radius` px about the centre.
@@ -37,7 +43,7 @@ pub(super) enum Disc {
 
 /// A piece of a path, in shares of the frame, y down.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) enum Seg {
+pub(in crate::model) enum Seg {
     Move(f64, f64),
     Line(f64, f64),
     /// An arc of an ellipse from the pen to `to` through `via`, whose half-axes along the frame's x and y are `rx` of its width and `ry` of its height.
@@ -50,33 +56,23 @@ pub(super) enum Seg {
     Ellipse(Disc),
 }
 
-pub(super) struct Scale {
-    pub(super) w: f64,
-    pub(super) h: f64,
-}
-
-impl Scale {
-    /// No scale: no coordinate counts in it.
-    pub(super) const NONE: Scale = Scale { w: 0.0, h: 0.0 };
-}
-
 /// A coordinate of a stencil's point along a side of the box: `k` of that side, and `u` of the section's [`Scale`]. A stencil may draw outside its box, so neither is held to it.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) struct Coord {
-    pub(super) k: f64,
-    pub(super) u: f64,
+pub(in crate::model) struct Coord {
+    pub(in crate::model) k: f64,
+    pub(in crate::model) u: f64,
 }
 
 /// A point of a stencil in the model's own frame: `x` from the left, `y` up from the bottom.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) struct Pnt {
-    pub(super) x: Coord,
-    pub(super) y: Coord,
+pub(in crate::model) struct Pnt {
+    pub(in crate::model) x: Coord,
+    pub(in crate::model) y: Coord,
 }
 
 /// The ratio `D` of a stencil's arc.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) enum Ratio {
+pub(in crate::model) enum Ratio {
     Constant(f64),
     /// Half-axes along the box's x and y that stretch with it, as shares of its width and height, with the value they give at the box's size: `(Width*x)/(Height*y)`.
     Sides(f64, f64, f64),
@@ -92,7 +88,7 @@ pub(super) enum Ratio {
 
 /// A row of a stencil's section.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) enum FreeRow {
+pub(in crate::model) enum FreeRow {
     Move(Pnt),
     Line(Pnt),
     /// A `RelQuadBezTo`: its control point and its end.
@@ -121,44 +117,20 @@ pub(super) enum FreeRow {
     },
 }
 
-pub(super) struct Free {
-    pub(super) scale: Scale,
-    pub(super) rows: Vec<FreeRow>,
-pub(super) struct Path {
-    pub(super) segs: Vec<Seg>,
-    fn new(fill: bool, line: bool, segs: Vec<Seg>) -> Path {
-    pub(super) fn free(fill: bool, line: bool, free: Free) -> Path {
-    fn polygon(points: &[(f64, f64)]) -> Path {
-    fn lines(lines: &[Line]) -> Path {
-/// The box.
-const BOX: [(f64, f64); 4] = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)];
-pub(super) struct Ctx<'a> {
-    pub(super) style: &'a Style,
-    /// The box in px.
-    pub(super) w: f64,
-    pub(super) h: f64,
-    pub(super) direction: Direction,
-    /// Whether a swimlane's body takes the fill (its colour is the header's).
-    pub(super) body_filled: bool,
-    pub(super) fn quarter(&self) -> bool {
-    fn frame(&self) -> (f64, f64) {
-        if self.quarter() { (self.h, self.w) } else { (self.w, self.h) }
-    }
-}
 /// What the sections of a shape are marked with: the shape's style takes the fill or the line away (`NoFill` and `NoLine`), and the cell is hidden (`NoShow`).
 #[derive(Clone, Copy, Debug, Default)]
-pub(super) struct Marks {
-    pub(super) no_fill: bool,
-    pub(super) no_line: bool,
-    pub(super) hidden: bool,
+pub(in crate::model) struct Marks {
+    pub(in crate::model) no_fill: bool,
+    pub(in crate::model) no_line: bool,
+    pub(in crate::model) hidden: bool,
 }
 
 /// The size of the box the rows are written for, in inches, and whether it was turned a quarter.
 #[derive(Clone, Copy, Debug)]
-pub(super) struct Box2 {
-    pub(super) w: f64,
-    pub(super) h: f64,
-    pub(super) quarter: bool,
+pub(in crate::model) struct Box2 {
+    pub(in crate::model) w: f64,
+    pub(in crate::model) h: f64,
+    pub(in crate::model) quarter: bool,
 }
 
 /// A point in shares of the frame, y down.
@@ -166,7 +138,6 @@ type Share = (f64, f64);
 
 /// A line from a point to a point.
 type Line = (Share, Share);
-
 
 /// `a` over `b` when `b` is above 0, else 0: a share of a side of no size is nothing.
 fn over(a: f64, b: f64) -> f64 {
@@ -226,23 +197,32 @@ fn cylinder(dh: f64) -> Vec<Path> {
     ]
 }
 
-/// A swimlane: the header, a box `startSize` px tall at the top (wide at the left with `horizontal=0`) with the fill, and the whole box as the body's outline, filled only when the
-/// body's colour is the header's. `swimlaneLine=0` drops the header's line.
+/// A swimlane: the header, a box `startSize` px tall at the top (wide at the left with `horizontal=0`) with the fill; the whole box with no fill, outlining the body; and, when the
+/// body's colour is the header's and the header leaves room, the body's fill past the header with no line. `swimlaneLine=0` drops the header's line.
 fn swimlane(cx: &Ctx<'_>, (w, h): (f64, f64)) -> Vec<Path> {
     let start = cx.style.header_size().max(0.0);
-    let header = if cx.style.flag(Key::Horizontal) {
-        let s = over(start, h).min(1.0);
+    let horizontal = cx.style.flag(Key::Horizontal);
+    let s = if horizontal { over(start, h).min(1.0) } else { over(start, w).min(1.0) };
+    let header = if horizontal {
         Path::polygon(&[(0.0, 0.0), (1.0, 0.0), (1.0, s), (0.0, s)])
     } else {
-        let s = over(start, w).min(1.0);
         Path::polygon(&[(0.0, 0.0), (s, 0.0), (s, 1.0), (0.0, 1.0)])
     };
     let header = Path { line: cx.style.flag(Key::SwimlaneLine), ..header };
-    let body = Path { fill: cx.body_filled, ..Path::polygon(&BOX) };
-    vec![header, body]
+    let outline = Path { fill: false, ..Path::polygon(&BOX) };
+    let mut paths = vec![header, outline];
+    if cx.body_filled && s < 1.0 {
+        let body = if horizontal {
+            Path::polygon(&[(0.0, s), (1.0, s), (1.0, 1.0), (0.0, 1.0)])
+        } else {
+            Path::polygon(&[(s, 0.0), (1.0, 0.0), (1.0, 1.0), (s, 1.0)])
+        };
+        paths.push(Path { line: false, ..body });
+    }
+    paths
 }
 
-/// The sides a `partialRectangle` keeps, each a line, in the order top, right, bottom, left.
+/// The sides a `partialRectangle` or a `tableRow` keeps, each a line, in the order top, right, bottom, left.
 fn sides(style: &Style) -> Option<Path> {
     let all = [
         (Key::Top, ((0.0, 0.0), (1.0, 0.0))),
@@ -322,7 +302,7 @@ fn paths_of(family: Family, cx: &Ctx<'_>) -> Vec<Path> {
 
 /// A point of a path turned by `direction` and mirrored by `flip`, in shares of the box: `south` is a quarter turn clockwise on the page, `west` a half and
 /// `north` three quarters, about the centre of the box; the mirror follows the turn.
-fn orient(p: (f64, f64), direction: Direction, flip: (bool, bool)) -> (f64, f64) {
+pub(in crate::model) fn orient(p: (f64, f64), direction: Direction, flip: (bool, bool)) -> (f64, f64) {
     let (u, v) = p;
     let (x, y) = match direction {
         Direction::East => (u, v),
@@ -334,7 +314,7 @@ fn orient(p: (f64, f64), direction: Direction, flip: (bool, bool)) -> (f64, f64)
 }
 
 /// The paths of a shape of `family`, turned and mirrored, in shares of the box.
-pub(super) fn paths(family: Family, cx: &Ctx<'_>, flip: (bool, bool)) -> Vec<Path> {
+pub(in crate::model) fn paths(family: Family, cx: &Ctx<'_>, flip: (bool, bool)) -> Vec<Path> {
     let mut paths = paths_of(family, cx);
     if cx.direction == Direction::East && flip == (false, false) {
         return paths;
@@ -361,7 +341,7 @@ pub(super) fn paths(family: Family, cx: &Ctx<'_>, flip: (bool, bool)) -> Vec<Pat
 
 /// The formula of a length of `inches` added to or taken off `base`.
 fn plus(base: &str, inches: f64) -> String {
-    if inches < 0.0 { format!("{base}-{}", kit::value(-inches).text()) } else { format!("{base}+{}", kit::value(inches).text()) }
+    if inches < 0.0 { format!("{base}-{}", Value::number9(-inches).text()) } else { format!("{base}+{}", Value::number9(inches).text()) }
 }
 
 /// The row of an ellipse: the centre and a point on the right and a point on top, as formulas of the box.
@@ -371,8 +351,8 @@ fn ellipse_row(forms: &mut Forms<'_>, ix: u32, disc: Disc, b: Box2) -> Result<Ar
         Disc::Fill { inset } => {
             let inset = inset / 100.0;
             (
-                forms.length(&format!("Width-{}", kit::value(inset).text()), b.w - inset)?,
-                forms.length(&format!("Height-{}", kit::value(inset).text()), b.h - inset)?,
+                forms.length(&format!("Width-{}", Value::number9(inset).text()), b.w - inset)?,
+                forms.length(&format!("Height-{}", Value::number9(inset).text()), b.h - inset)?,
             )
         }
         Disc::Dot { radius } => {
@@ -380,7 +360,7 @@ fn ellipse_row(forms: &mut Forms<'_>, ix: u32, disc: Disc, b: Box2) -> Result<Ar
             (forms.length(&plus("Width*0.5", r), b.w * 0.5 + r)?, forms.length(&plus("Height*0.5", r), b.h * 0.5 + r)?)
         }
     };
-    Ok(row(
+    Ok(Row::indexed(
         ix,
         Some("Ellipse"),
         vec![
@@ -401,9 +381,9 @@ fn ratio(forms: &mut Forms<'_>, rx: f64, ry: f64, b: Box2) -> Result<Cell, Drawi
     let (xs, ys) = if b.quarter { (ry, rx) } else { (rx, ry) };
     let (along_x, along_y) = (xs * b.w, ys * b.h);
     if along_y <= 0.0 || along_x <= 0.0 {
-        return Ok(plain(1.0));
+        return Ok(Cell::number(1.0));
     }
-    let source = format!("(Width*{})/(Height*{})", kit::value(xs).text(), kit::value(ys).text());
+    let source = format!("(Width*{})/(Height*{})", Value::number9(xs).text(), Value::number9(ys).text());
     forms.formula(&source, along_x / along_y, None)
 }
 
@@ -416,13 +396,13 @@ fn seg_row(forms: &mut Forms<'_>, ix: u32, seg: &Seg, b: Box2) -> Result<Arc<dia
     match *seg {
         Seg::Move(x, y) | Seg::Line(x, y) => {
             let (cx, cy) = at(forms, (x, y))?;
-            Ok(row(ix, Some(if matches!(seg, Seg::Move(..)) { "MoveTo" } else { "LineTo" }), vec![("X", cx), ("Y", cy)]))
+            Ok(Row::indexed(ix, Some(if matches!(seg, Seg::Move(..)) { "MoveTo" } else { "LineTo" }), vec![("X", cx), ("Y", cy)]))
         }
         Seg::Arc { to, via, rx, ry } => {
             let (x, y) = at(forms, to)?;
             let (a, bb) = at(forms, via)?;
             let d = ratio(forms, rx, ry, b)?;
-            Ok(row(ix, Some("EllipticalArcTo"), vec![("X", x), ("Y", y), ("A", a), ("B", bb), ("C", plain(0.0)), ("D", d)]))
+            Ok(Row::indexed(ix, Some("EllipticalArcTo"), vec![("X", x), ("Y", y), ("A", a), ("B", bb), ("C", Cell::number(0.0)), ("D", d)]))
         }
         Seg::Ellipse(disc) => ellipse_row(forms, ix, disc, b),
     }
@@ -430,26 +410,26 @@ fn seg_row(forms: &mut Forms<'_>, ix: u32, seg: &Seg, b: Box2) -> Result<Arc<dia
 
 /// The scale of a section as text and as the value it has in a box of `b`, both with the numbers the formula writes.
 fn scale_of(scale: Scale, b: Box2) -> (String, f64) {
-    let (w, h) = (kit::round9(scale.w), kit::round9(scale.h));
-    (format!("MIN(Width*{},Height*{})", kit::value(w).text(), kit::value(h).text()), (b.w * w).min(b.h * h))
+    let (w, h) = (round9(scale.w), round9(scale.h));
+    (format!("MIN(Width*{},Height*{})", Value::number9(w).text(), Value::number9(h).text()), (b.w * w).min(b.h * h))
 }
 
 /// The cell of a coordinate of a stencil's point along `side` (`Width` or `Height`) of a box `size` inches long.
 fn coord(forms: &mut Forms<'_>, side: &str, size: f64, c: Coord, scale: &(String, f64)) -> Result<Cell, DrawioError> {
-    let (k, u) = (kit::round9(c.k), kit::round9(c.u));
+    let (k, u) = (round9(c.k), round9(c.u));
     let base = if k == 0.0 {
         None
     } else if k == 1.0 {
         Some(side.to_owned())
     } else if k < 0.0 {
-        Some(format!("-{side}*{}", kit::value(-k).text()))
+        Some(format!("-{side}*{}", Value::number9(-k).text()))
     } else {
-        Some(format!("{side}*{}", kit::value(k).text()))
+        Some(format!("{side}*{}", Value::number9(k).text()))
     };
-    let term = (u != 0.0).then(|| if u.abs() == 1.0 { scale.0.clone() } else { format!("{}*{}", scale.0, kit::value(u.abs()).text()) });
+    let term = (u != 0.0).then(|| if u.abs() == 1.0 { scale.0.clone() } else { format!("{}*{}", scale.0, Value::number9(u.abs()).text()) });
     let total = k * size + u * scale.1;
     match (base, term) {
-        (None, None) => Ok(kit::length(0.0)),
+        (None, None) => Ok(Cell::inches(0.0)),
         (Some(base), None) => forms.length(&base, total),
         (None, Some(term)) => forms.length(&if u < 0.0 { format!("-{term}") } else { term }, total),
         (Some(base), Some(term)) => forms.length(&format!("{base}{}{term}", if u < 0.0 { '-' } else { '+' }), total),
@@ -460,17 +440,17 @@ fn coord(forms: &mut Forms<'_>, side: &str, size: f64, c: Coord, scale: &(String
 /// of no height give no formula.
 fn tilted(forms: &mut Forms<'_>, (aspect, cross, major): (f64, f64, bool), b: Box2) -> Result<Option<(Cell, Cell)>, DrawioError> {
     // The constants as the formulas write them, so that the cached values are what the formulas give.
-    let (aspect, twice, minor) = (kit::round9(aspect), kit::round9(2.0 * cross), kit::round9(2.0 * (1.0 - cross * cross).max(0.0).sqrt()));
+    let (aspect, twice, minor) = (round9(aspect), round9(2.0 * cross), round9(2.0 * (1.0 - cross * cross).max(0.0).sqrt()));
     let s = b.w / b.h * aspect;
     if !(s.is_finite() && s > 0.0 && twice != 0.0 && minor > 0.0) {
         return Ok(None);
     }
     let (lean, even) = (twice * s, s * s - 1.0);
     let sum = s * s + 1.0 + (even * even + lean * lean).sqrt();
-    let text = format!("(Width/Height*{})", kit::value(aspect).text());
-    let lean_text = format!("({}*{text})", kit::value(twice).text());
+    let text = format!("(Width/Height*{})", Value::number9(aspect).text());
+    let lean_text = format!("({}*{text})", Value::number9(twice).text());
     let sum_text = format!("({text}^2+1+SQRT(({text}^2-1)^2+{lean_text}^2))");
-    let minor_text = format!("({}*{text})", kit::value(minor).text());
+    let minor_text = format!("({}*{text})", Value::number9(minor).text());
     let (c, angle, d, ratio) = if major {
         (format!("ATAN2({lean_text},{text}^2-1)/2"), lean.atan2(even) / 2.0, format!("{sum_text}/{minor_text}"), sum / (minor * s))
     } else {
@@ -482,12 +462,12 @@ fn tilted(forms: &mut Forms<'_>, (aspect, cross, major): (f64, f64, bool), b: Bo
 /// The cell of a coordinate of a stencil's point as a share of `side`, `size` inches long, as the relative rows have it: a plain number, or for a stencil that keeps its ratio the
 /// formula that gives the share at any size. A side of no size gives the share of the box alone.
 fn rel(forms: &mut Forms<'_>, side: &str, size: f64, c: Coord, scale: &(String, f64)) -> Result<Cell, DrawioError> {
-    let (k, u) = (kit::round9(c.k), kit::round9(c.u));
+    let (k, u) = (round9(c.k), round9(c.u));
     if u == 0.0 || size <= 0.0 {
-        return Ok(plain(k));
+        return Ok(Cell::number(k));
     }
-    let term = if u.abs() == 1.0 { scale.0.clone() } else { format!("{}*{}", scale.0, kit::value(u.abs()).text()) };
-    let base = if k == 0.0 { None } else { Some(kit::value(k).text().to_owned()) };
+    let term = if u.abs() == 1.0 { scale.0.clone() } else { format!("{}*{}", scale.0, Value::number9(u.abs()).text()) };
+    let base = if k == 0.0 { None } else { Some(Value::number9(k).text().to_owned()) };
     let sign = match (&base, u < 0.0) {
         (_, true) => "-",
         (Some(_), false) => "+",
@@ -508,55 +488,57 @@ fn free_row(forms: &mut Forms<'_>, ix: u32, free: &FreeRow, scale: &(String, f64
     match *free {
         FreeRow::Move(p) | FreeRow::Line(p) => {
             let (x, y) = at(forms, p)?;
-            Ok(row(ix, Some(if matches!(free, FreeRow::Move(_)) { "MoveTo" } else { "LineTo" }), vec![("X", x), ("Y", y)]))
+            Ok(Row::indexed(ix, Some(if matches!(free, FreeRow::Move(_)) { "MoveTo" } else { "LineTo" }), vec![("X", x), ("Y", y)]))
         }
         FreeRow::Quad { c, to } => {
             let (x, y) = share(forms, to)?;
             let (a, bb) = share(forms, c)?;
-            Ok(row(ix, Some("RelQuadBezTo"), vec![("X", x), ("Y", y), ("A", a), ("B", bb)]))
+            Ok(Row::indexed(ix, Some("RelQuadBezTo"), vec![("X", x), ("Y", y), ("A", a), ("B", bb)]))
         }
         FreeRow::Cubic { c1, c2, to } => {
             let (x, y) = share(forms, to)?;
             let (a, bb) = share(forms, c1)?;
             let (c, d) = share(forms, c2)?;
-            Ok(row(ix, Some("RelCubBezTo"), vec![("X", x), ("Y", y), ("A", a), ("B", bb), ("C", c), ("D", d)]))
+            Ok(Row::indexed(ix, Some("RelCubBezTo"), vec![("X", x), ("Y", y), ("A", a), ("B", bb), ("C", c), ("D", d)]))
         }
         FreeRow::Arc { to, via, angle, ratio } => {
             let (x, y) = at(forms, to)?;
             let (a, bb) = at(forms, via)?;
-            let kept = if angle == 0.0 { plain(0.0) } else { kit::angle(angle) };
+            let kept = if angle == 0.0 { Cell::number(0.0) } else { Cell::angle(angle) };
             let (c, d) = match ratio {
-                Ratio::Constant(d) => (kept, plain(d)),
+                Ratio::Constant(d) => (kept, Cell::number(d)),
                 Ratio::Sides(xs, ys, d) => {
-                    let (xs, ys) = (kit::round9(xs), kit::round9(ys));
+                    let (xs, ys) = (round9(xs), round9(ys));
                     if xs > 0.0 && ys > 0.0 {
-                        let source = format!("(Width*{})/(Height*{})", kit::value(xs).text(), kit::value(ys).text());
+                        let source = format!("(Width*{})/(Height*{})", Value::number9(xs).text(), Value::number9(ys).text());
                         (kept, forms.formula(&source, (b.w * xs) / (b.h * ys), None)?)
                     } else {
-                        (kept, plain(d))
+                        (kept, Cell::number(d))
                     }
                 }
-                Ratio::Tilted { aspect, cross, major, ratio } => tilted(forms, (aspect, cross, major), b)?.unwrap_or_else(|| (kept, plain(ratio))),
+                Ratio::Tilted { aspect, cross, major, ratio } => {
+                    tilted(forms, (aspect, cross, major), b)?.unwrap_or_else(|| (kept, Cell::number(ratio)))
+                }
             };
-            Ok(row(ix, Some("EllipticalArcTo"), vec![("X", x), ("Y", y), ("A", a), ("B", bb), ("C", c), ("D", d)]))
+            Ok(Row::indexed(ix, Some("EllipticalArcTo"), vec![("X", x), ("Y", y), ("A", a), ("B", bb), ("C", c), ("D", d)]))
         }
         FreeRow::Ellipse { centre, a, b: top } => {
             let (x, y) = at(forms, centre)?;
             let (ax, ay) = at(forms, a)?;
             let (cx, cy) = at(forms, top)?;
-            Ok(row(ix, Some("Ellipse"), vec![("X", x), ("Y", y), ("A", ax), ("B", ay), ("C", cx), ("D", cy)]))
+            Ok(Row::indexed(ix, Some("Ellipse"), vec![("X", x), ("Y", y), ("A", ax), ("B", ay), ("C", cx), ("D", cy)]))
         }
     }
 }
 
 /// The `Geometry` sections of `paths`, `IX` from 0, each with its flags (written only when 1, as the `.odg` reader writes them) and its rows from 1.
-pub(super) fn sections(forms: &mut Forms<'_>, paths: &[Path], b: Box2, marks: Marks) -> Result<Vec<Arc<Section>>, DrawioError> {
+pub(in crate::model) fn sections(forms: &mut Forms<'_>, paths: &[Path], b: Box2, marks: Marks) -> Result<Vec<Arc<Section>>, DrawioError> {
     let mut out = Vec::with_capacity(paths.len());
     for (n, path) in paths.iter().enumerate() {
         let mut section = Section::new("Geometry", Some(u32::try_from(n).unwrap_or(u32::MAX)));
         for (flag, on) in [("NoFill", marks.no_fill || !path.fill), ("NoLine", marks.no_line || !path.line), ("NoShow", marks.hidden)] {
             if on {
-                put(&mut section.cells, flag, plain(1.0));
+                section.cells.put(flag, Cell::number(1.0));
             }
         }
         for (i, seg) in path.segs.iter().enumerate() {
@@ -575,17 +557,17 @@ pub(super) fn sections(forms: &mut Forms<'_>, paths: &[Path], b: Box2, marks: Ma
 
 /// The corner `Rounding` of a shape of `family` with `style`: for the box-shaped outlines a share of the shorter side as a formula, `MIN(Width,Height)*0.15`, or
 /// half the `arcSize` in px as a length with `absoluteArcSize=1`; for the polygons half the `arcSize` in px, 10 by default. `None` for no rounding.
-pub(super) fn rounding(forms: &mut Forms<'_>, family: Family, style: &Style, w: f64, h: f64) -> Result<Option<Cell>, DrawioError> {
+pub(in crate::model) fn rounding(forms: &mut Forms<'_>, family: Family, style: &Style, w: f64, h: f64) -> Result<Option<Cell>, DrawioError> {
     let Some(radius) = family.corners().and_then(|corners| style.corner(corners)) else { return Ok(None) };
     Ok(Some(match radius {
         Radius::Percent(p) => {
             let share = p / 100.0;
-            forms.length(&format!("MIN(Width,Height)*{}", kit::value(share).text()), w.min(h) * share)?
+            forms.length(&format!("MIN(Width,Height)*{}", Value::number9(share).text()), w.min(h) * share)?
         }
-        Radius::Px(px) => kit::length(px / 100.0),
+        Radius::Px(px) => Cell::inches(px / 100.0),
     }))
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../../unit-tests/crates/mxfile/src/model/figures/outlines/tests.rs"]
+mod tests;

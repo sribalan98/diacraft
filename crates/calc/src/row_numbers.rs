@@ -15,7 +15,7 @@ use diacraft_doc::{CellAddr, CellName, RowKey, SECTION_SPELLINGS, SectionKey, Sh
 use diacraft_formula::{Index, Segment};
 
 use crate::eval::Evaluator;
-use crate::refs::split_digits;
+use crate::eval::references::refs::split_digits;
 use crate::rules::{KEY_BYTES, NAME_ENTRY_BYTES};
 
 /// The sections whose rows a reference may number, by their names in the model.
@@ -78,6 +78,8 @@ impl Evaluator<'_, '_> {
         }
         Some(order)
     }
+}
+
 /// The name of a numbered section in the model, for a section as a reference spells it (`Controls`) or as the model does (`Control`).
 fn numbered_section(spelled: &str) -> Option<&'static str> {
     let element = SECTION_SPELLINGS.iter().find(|(spelling, _)| *spelling == spelled).map_or(spelled, |(_, element)| *element);
@@ -114,6 +116,4 @@ pub(crate) fn numbered_form(path: &[Segment]) -> Option<Numbered> {
         return None;
     }
     Some(Numbered { section, cell: cell_named(section, name)?, number })
-}
-
 }

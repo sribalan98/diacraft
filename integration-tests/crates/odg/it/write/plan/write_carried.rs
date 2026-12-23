@@ -1,16 +1,16 @@
-//! The writer's carried work: what the reviews of left for it: (a tag that holds `svg:x` and an `x` in the W3C's SVG
-//! namespace moves cleanly), the words of a page change, and the memory a save counts for what a caller did to the model after the read (L2, whose
+//! What a save does besides writing shapes: a tag that holds `svg:x` and an `x` in the W3C's SVG namespace moves cleanly, a page change has its words,
+//! an index of other pages than the file's is refused, and the save counts the memory for what a caller did to the model after the read (whose
 //! child-process case is in `write_memory.rs`).
 
 use diacraft_odg::WriteError;
 
-use crate::drawing::{Drawing, cm};
-use crate::write_core::{move_by, num_of, open, open_bytes, part, real, shape_mut};
+use crate::support::drawing::{Drawing, cm};
+use crate::write::plan::write_core::{move_by, num_of, open, open_bytes, part, real, shape_mut};
 
 #[test]
 fn a_tag_with_svg_x_and_an_x_in_the_w3c_namespace_moves_cleanly() {
-    // The two are two names in two namespaces (ODF's and the W3C's), though the reader folds both into `svg:x`. The check of the bytes made
-    // once called them one name written twice and refused the save of a file nothing was wrong with.
+    // The two are two names in two namespaces (ODF's and the W3C's), though the reader folds both into `svg:x`: the check of the bytes made must
+    // not call them one name written twice, which would refuse the save of a file nothing is wrong with.
     let mut d = Drawing::a4().page(
         r#"<draw:custom-shape draw:name="s" svg:x="2cm" w:x="9cm" svg:y="3cm" svg:width="4cm" svg:height="2.5cm"><text:p/><draw:enhanced-geometry svg:viewBox="0 0 21600 21600" draw:type="rectangle"/></draw:custom-shape>"#,
     );
@@ -100,7 +100,7 @@ fn what_a_model_has_grown_by_since_the_read_is_counted_from_the_model_itself() {
     assert!(work.grown_bytes >= 1_000 + 4 * 64 && work.grown_bytes < 1_000 + 4 * 64 + 100, "{}", work.grown_bytes);
 }
 
-/// Review LOW: the index a save gives carries the cost of the read with what the model grew by since taken in as items (the bytes it grew by over
+/// The index a save gives carries the cost of the read with what the model grew by since taken in as items (the bytes it grew by over
 /// what the reader charges for an item), so that the next save's gate counts the model as it is. Not the growth times the charge.
 #[test]
 fn the_index_a_save_gives_counts_the_growth_of_the_model_in_items_at_what_the_reader_charges_for_one() {
@@ -122,6 +122,6 @@ fn the_index_a_save_gives_counts_the_growth_of_the_model_in_items_at_what_the_re
     )
     .unwrap();
     assert!(work.grown_bytes >= 99_000, "{}", work.grown_bytes);
-    // 64 bytes an item (the reader's charge; 54 before a change).
+    // 64 bytes an item (the reader's charge).
     assert_eq!(saved.index.read_cost().items - o.index.read_cost().items, work.grown_bytes / 64);
 }

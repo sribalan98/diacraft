@@ -1,6 +1,6 @@
-//! Part B: **a decode and a save hold one part's tree at a time.** An open asks its source for a part, reads it, lets the tree go, and asks for the
-//! next ([`PartSource`]); a save makes a part, checks it as an open would read it, hands it over and lets it go ([`save_parts`]). The first figures of the open
-//! budget were sized for every part's tree held at once.
+//! **A decode and a save hold one part's tree at a time.** An open asks its source for a part, reads it, lets the tree go, and asks for the next
+//! ([`PartSource`]); a save makes a part, checks it as an open would read it, hands it over and lets it go ([`save_parts_owned`]). The first figures of the
+//! open budget were sized for every part's tree held at once.
 use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -9,8 +9,9 @@ use diacraft_container::Limits;
 use diacraft_container::xml::{El, XmlLimits, parse_with, to_bytes};
 use diacraft_doc::{Document, Master, Page, Shape, ShapeList};
 use diacraft_sheetxml::model::{
-    Budget, CodecError, MemBlobs, PartRole, PartSource, URN, check_decodes_from, decode, decode_from, encode_for_save, open_limits, save_parts,
+    Budget, CodecError, MemBlobs, PartRole, PartSource, SaveThreads, URN, decode, decode_from, open_limits, save_parts_owned,
 };
+use diacraft_sheetxml::test_support::{check_decodes_from, encode_for_save};
 use diacraft_testkit::model::{ModelSize, any_document};
 use proptest::prelude::*;
 
@@ -48,7 +49,7 @@ struct Pictures {
 
 /// What a save hands over, in order: the role and name of each part, and its tree.
 /// What a save handed over: how it ended, each part (its role, its name and its tree), and the blobs.
-type Saved = (Result<(), CodecError>, Vec<(PartRole, String, El)>, MemBlobs);
+type Saved = (Result<(), CodecError>, Vec<(PartRole, String, Vec<u8>)>, MemBlobs);
 
 impl Lazy {
     fn new(pages: Vec<El>, masters: Vec<El>) -> Lazy {
@@ -109,6 +110,9 @@ impl PartSource for Pictures {
 impl diacraft_sheetxml::model::BlobSource for Pictures {
     fn get(&self, _id: diacraft_sheetxml::model::BlobId) -> Option<Arc<[u8]>> {
         Some(Arc::clone(&self.blob))
+    }
+}
+
 fn malformed(part: &str, why: &'static str) -> CodecError {
     CodecError::Malformed { part: part.to_owned(), why }
 }
@@ -237,11 +241,16 @@ fn a_caller_that_holds_the_parts_is_told_when_the_lists_name_others_before_anyth
 fn saved(doc: &Document, limits: &Limits) -> Saved {
     let mut blobs = MemBlobs::new();
     let mut parts = Vec::new();
-    let out = save_parts(doc, &mut blobs, limits, &mut |p| {
-        parts.push((p.role, p.name.to_owned(), p.tree.clone()));
+    let out = save_parts_owned(doc, &mut blobs, limits, SaveThreads::ONE, &mut |p| {
+        parts.push((p.role, p.name.to_owned(), p.bytes));
         Ok(())
     });
-    (out, parts, blobs)
+    (out.map(drop), parts, blobs)
+}
+
+/// A tree as the bytes of a part.
+fn written(tree: &El) -> Vec<u8> {
+    to_bytes(tree, &[], &[], true).unwrap()
 }
 
 #[test]
@@ -269,12 +278,12 @@ fn what_a_save_hands_over_is_what_the_save_that_holds_every_part_returns() {
     let (out, parts, _) = saved(&doc, &open_limits());
     out.unwrap();
     let encoded = encode_for_save(&doc, &mut MemBlobs::new(), &open_limits()).unwrap();
-    assert_eq!(parts[0].2, encoded.document);
+    assert_eq!(parts[0].2, written(&encoded.document));
     for (i, (id, tree)) in encoded.pages.iter().enumerate() {
-        assert_eq!((parts[1 + i].0, &parts[1 + i].2), (PartRole::Page { id: *id }, tree));
+        assert_eq!((parts[1 + i].0, &parts[1 + i].2), (PartRole::Page { id: *id }, &written(tree)));
     }
     for (i, (id, tree)) in encoded.masters.iter().enumerate() {
-        assert_eq!((parts[1 + encoded.pages.len() + i].0, &parts[1 + encoded.pages.len() + i].2), (PartRole::Master { id: *id }, tree));
+        assert_eq!((parts[1 + encoded.pages.len() + i].0, &parts[1 + encoded.pages.len() + i].2), (PartRole::Master { id: *id }, &written(tree)));
     }
 }
 
@@ -286,8 +295,8 @@ fn a_package_made_a_part_at_a_time_is_opened_by_an_open_that_asks_for_a_part_at_
     // Each part written and read again as a package would hold it.
     let limits = open_limits().xml;
     let (mut document, mut pages, mut masters) = (None, Vec::new(), Vec::new());
-    for (role, _, tree) in &parts {
-        let reread = parse_with(&to_bytes(tree, &[], &[], true).unwrap(), &limits).unwrap();
+    for (role, _, bytes) in &parts {
+        let reread = parse_with(bytes, &limits).unwrap();
         match role {
             PartRole::Document => document = Some(reread),
             PartRole::Page { .. } => pages.push(reread),
@@ -321,7 +330,7 @@ fn a_drawing_past_a_cap_of_a_part_is_refused_before_the_first_part_is_handed_ove
     let doc = drawing(3, 0);
     let (out, parts, _) = saved(&doc, &open_limits());
     out.unwrap();
-    let sizes: Vec<u64> = parts.iter().map(|(_, _, t)| diacraft_sheetxml::model::written_len(t)).collect();
+    let sizes: Vec<u64> = parts.iter().map(|(_, _, bytes)| u64::try_from(bytes.len()).unwrap()).collect();
     let total: u64 = sizes.iter().sum();
     let largest = sizes.iter().copied().max().unwrap();
     let (out, parts, _) = saved(&doc, &Limits { max_package_bytes: total - 1, ..open_limits() });
@@ -341,12 +350,44 @@ fn a_drawing_past_a_cap_of_a_part_is_refused_before_the_first_part_is_handed_ove
     assert!(parts.is_empty());
 }
 
+/// A list of one shape that holds a chain of shapes, `n` in all, one in the next: `n + 1` levels in a part, its root being the first.
+fn nest(n: u32) -> ShapeList {
+    let mut deepest = Shape::new(1);
+    for id in 2..=n {
+        let mut outer = Shape::new(id);
+        outer.children = ShapeList::from_vec(vec![Arc::new(deepest)]);
+        deepest = outer;
+    }
+    ShapeList::from_vec(vec![Arc::new(deepest)])
+}
+
+#[test]
+fn a_page_and_a_master_are_saved_at_the_levels_the_reader_reads_and_refused_one_past_them() {
+    let limits = Limits { xml: XmlLimits { max_depth: 10, ..open_limits().xml }, ..open_limits() };
+    let with_page = |shapes: u32| {
+        let mut doc = Document::empty();
+        let mut p = Page::new(9, "deep");
+        p.shapes = nest(shapes);
+        doc.pages.push(Arc::new(p));
+        doc
+    };
+    let with_master = |shapes: u32| {
+        let mut doc = drawing(1, 0);
+        doc.masters.push(Arc::new(Master { id: 5, shapes: nest(shapes), ..Master::default() }));
+        doc
+    };
+    for (what, at, past) in [("a page", with_page(9), with_page(10)), ("a master", with_master(9), with_master(10))] {
+        assert_eq!(saved(&at, &limits).0, Ok(()), "{what} of 10 levels");
+        assert_eq!(saved(&past, &limits).0, Err(CodecError::Limit { what: "levels of nested elements in one part", max: 10 }), "{what} of 11 levels");
+    }
+}
+
 #[test]
 fn an_emit_that_fails_ends_the_save_with_its_error_and_no_part_after_it_is_made() {
     let doc = drawing(4, 1);
     let mut blobs = MemBlobs::new();
     let mut seen = 0;
-    let out = save_parts(&doc, &mut blobs, &open_limits(), &mut |_| {
+    let out = save_parts_owned(&doc, &mut blobs, &open_limits(), SaveThreads::ONE, &mut |_| {
         seen += 1;
         if seen == 3 { Err(malformed("document", "the package could not take the part")) } else { Ok(()) }
     });
@@ -357,7 +398,8 @@ fn an_emit_that_fails_ends_the_save_with_its_error_and_no_part_after_it_is_made(
 proptest! {
     #![proptest_config(ProptestConfig { cases: 24, ..ProptestConfig::default() })]
 
-    /// A save a part at a time is the save that holds every part: it hands over what that returns, or it is refused as that is.
+    /// A save a part at a time is the save that holds every part: it hands over what that returns as bytes, or it is refused as that is. It holds a page and a
+    /// master to the items of each child and not of the whole part, so a cap on the items of a tree can refuse the save that holds every part alone.
     #[test]
     fn a_save_a_part_at_a_time_is_the_save_that_holds_every_part(doc in any_document(ModelSize::Small), tight in 0u8..4) {
         let limits = match tight {
@@ -370,18 +412,19 @@ proptest! {
         let held = encode_for_save(&doc, &mut MemBlobs::new(), &limits);
         match (out, held) {
             (Ok(()), Ok(encoded)) => {
-                prop_assert_eq!(&parts[0].2, &encoded.document);
+                prop_assert_eq!(&parts[0].2, &written(&encoded.document));
                 prop_assert_eq!(parts.len(), 1 + encoded.pages.len() + encoded.masters.len());
                 for (i, (_, tree)) in encoded.pages.iter().chain(encoded.masters.iter()).enumerate() {
-                    prop_assert_eq!(&parts[1 + i].2, tree);
+                    prop_assert_eq!(&parts[1 + i].2, &written(tree));
                 }
+            }
+            (Ok(()), Err(CodecError::Limit { what: "XML items in one part", .. })) if tight == 3 => {}
+            (Err(a), Err(b)) if tight == 3 => {
+                prop_assert!(matches!((&a, &b), (CodecError::Limit { .. }, CodecError::Limit { .. })), "{a:?}, {b:?}");
             }
             (Err(a), Err(b)) => prop_assert_eq!(a, b),
             (a, b) => prop_assert!(false, "a part at a time says {a:?} and the save of every part says {:?}", b.map(|_| ())),
         }
-    }
-}
-
     }
 }
 

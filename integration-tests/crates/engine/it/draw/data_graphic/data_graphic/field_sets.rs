@@ -8,7 +8,7 @@ use diacraft_doc::{CellAddr, CellEdit, SheetRef, Value, WriteOrigin};
 use diacraft_engine::Session;
 use serde_json::{Value as Json, json};
 
-use crate::edit::drop_shape;
+use crate::draw::shapes::edit::drop_shape;
 use crate::{blank_session, run, snapshot};
 
 fn undo_steps(s: &Session) -> usize {

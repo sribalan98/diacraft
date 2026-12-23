@@ -6,11 +6,18 @@
 //! A new row is written as the last row is: the element's name and the names of its attributes as the file wrote them (so a manifest whose
 //! prefix is not `manifest` is added to in its own prefix), with the white space before the last row before it. Rows are found by namespace
 //! (the manifest's, whatever the prefix), as the package layer finds them.
+mod scan;
 
 use std::collections::{HashMap, HashSet};
 
 use diacraft_container::Work;
 use diacraft_container::xml::ParseOptions;
+use diacraft_container::xml_scan::scan_tags_with;
+
+use crate::limits::Limits;
+use crate::write::splice::{Splicer, escape_value};
+use crate::write::{WriteError, WriteWork};
+use scan::Scan;
 
 /// Where a row's `manifest:media-type` value lies (the bytes between its quotes, as written) and the quote the file wrote it in.
 #[derive(Clone, Copy)]
@@ -135,3 +142,5 @@ impl<'a> Manifest<'a> {
 }
 
 #[cfg(test)]
+#[path = "../../../../../unit-tests/crates/odg/src/write/bookkeeping/manifest/tests.rs"]
+mod tests;

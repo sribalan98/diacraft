@@ -3,6 +3,10 @@
 //! An id is at most 64 bytes of ASCII. A stencil's id is the one `stencil.list` gives the stencil, and a master window's number counts from 1 in the session and is never given
 //! twice. The parser never panics on any text and gives words for what it refuses.
 
+mod doc_kind;
+
+pub(crate) use doc_kind::DocKind;
+
 use std::fmt;
 
 use crate::error::shown;

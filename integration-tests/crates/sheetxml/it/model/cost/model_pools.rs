@@ -17,15 +17,13 @@ use diacraft_sheetxml::model::{
     PartSource, SAVE_WORST_BYTES, SECTION_STREAM_BYTES, URN, decode_from, open_limits, stamp_of_bytes,
 };
 
-use super::model_util::native_limits;
+use crate::model::model_util::native_limits;
+use crate::support::status_kib;
 
-/// A line of `/proc/self/status`, in kibibytes.
-fn status_kib(key: &str) -> u64 {
-    let text = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
-    text.lines()
-        .find_map(|l| l.strip_prefix(key))
-        .and_then(|r| r.trim_start_matches(':').split_whitespace().next().and_then(|x| x.parse().ok()))
-        .unwrap_or(0)
+// ------------------------------------------------------------------------------------------------------------------------------------- the trees
+
+const TREE: &str = "SHEETXML_POOLS_TREE";
+
 /// What the address space may grow by beyond what a tree's items cost, while a part is parsed: the allocator reserves its arenas in steps of 64 MiB for the thread
 /// that parses, and keeps a margin at the top of its heap. The figure the budget counts with for a process before it opens anything ([`BASE_BYTES`]) is for what a
 /// process has before; this is the step an arena makes while the work is done.
@@ -82,8 +80,6 @@ impl PartSource for Made<'_> {
         }
         Ok(Some(std::borrow::Cow::Owned((self.pages)(index).into_bytes())))
     }
-}
-
 }
 
 // ------------------------------------------------------------------------------------------------------------------------------------- the limits
@@ -160,10 +156,6 @@ fn the_limits_an_open_reads_at_are_the_package_a_part_and_the_one_tree_the_pools
     assert_eq!((b.items, b.bytes, b.blob_bytes), (OPEN_ITEMS, OPEN_MODEL_BYTES, OPEN_BLOB_BYTES));
     const { assert!(OPEN_ITEMS > OPEN_TREE_ITEMS, "a drawing is more than one tree") };
 }
-
-// ------------------------------------------------------------------------------------------------------------------------------------- the trees
-
-const TREE: &str = "SHEETXML_POOLS_TREE";
 
 /// The items of a tree, as the XML reader counts them.
 fn items_of(e: &El) -> usize {
@@ -273,7 +265,7 @@ fn a_tree_costs_no_more_an_item_than_the_figure_the_open_budget_counts_with_and_
             _ => 1_500_000,
         };
         let out = Command::new(&exe)
-            .args(["--exact", "model_pools::tree_child", "--ignored", "--nocapture", "--test-threads=1"])
+            .args(["--exact", "model::cost::model_pools::tree_child", "--ignored", "--nocapture", "--test-threads=1"])
             .env(TREE, format!("{kind}:{items}"))
             .output()
             .unwrap();
@@ -315,7 +307,8 @@ fn base_child() {
 #[cfg(target_os = "linux")]
 fn a_process_holds_no_more_before_it_opens_a_drawing_than_the_figure_the_open_budget_counts_with() {
     let exe = std::env::current_exe().unwrap();
-    let out = Command::new(exe).args(["--exact", "model_pools::base_child", "--ignored", "--nocapture", "--test-threads=1"]).output().unwrap();
+    let out =
+        Command::new(exe).args(["--exact", "model::cost::model_pools::base_child", "--ignored", "--nocapture", "--test-threads=1"]).output().unwrap();
     let text = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
     let peak: u64 =
         text.lines().find_map(|l| l.find("BASE vm_peak=").map(|at| l[at + 13..].trim().to_owned())).and_then(|v| v.parse().ok()).expect("a peak");
@@ -402,7 +395,7 @@ fn pools_child() {
 #[cfg(target_os = "linux")]
 fn every_pool_at_its_limit_at_once_beside_a_file_of_the_most_an_open_reads_ends_in_a_decode_or_a_refusal_and_not_an_abort_under_an_address_limit() {
     let exe = std::env::current_exe().unwrap();
-    let script = "ulimit -v 3000000 && exec \"$0\" --exact model_pools::pools_child --ignored --nocapture --test-threads=1";
+    let script = "ulimit -v 3000000 && exec \"$0\" --exact model::cost::model_pools::pools_child --ignored --nocapture --test-threads=1";
     let out = Command::new("/bin/sh").arg("-c").arg(script).arg(exe).env(SCENARIO, "pools_with_file").output().unwrap();
     let text = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
     assert!(out.status.success() && text.contains("pools at their limits: no abort"), "{text}");
@@ -420,7 +413,7 @@ fn every_pool_at_its_limit_at_once_beside_a_file_of_the_most_an_open_reads_ends_
 #[cfg(target_os = "linux")]
 fn every_pool_at_its_limit_at_once_with_the_worst_trees_ends_in_a_decode_or_a_refusal_and_not_an_abort_under_an_address_limit() {
     let exe = std::env::current_exe().unwrap();
-    let script = "ulimit -v 3000000 && exec \"$0\" --exact model_pools::pools_child --ignored --nocapture --test-threads=1";
+    let script = "ulimit -v 3000000 && exec \"$0\" --exact model::cost::model_pools::pools_child --ignored --nocapture --test-threads=1";
     let out = Command::new("/bin/sh").arg("-c").arg(script).arg(exe).env(SCENARIO, "pools").output().unwrap();
     let text = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
     assert!(out.status.success() && text.contains("pools at their limits: no abort"), "{text}");
@@ -503,7 +496,7 @@ fn sparse_child() {
 #[cfg(target_os = "linux")]
 fn run_sparse(kind: &str) -> String {
     let exe = std::env::current_exe().unwrap();
-    let script = "ulimit -v 3000000 && exec \"$0\" --exact model_pools::sparse_child --ignored --nocapture --test-threads=1";
+    let script = "ulimit -v 3000000 && exec \"$0\" --exact model::cost::model_pools::sparse_child --ignored --nocapture --test-threads=1";
     let out = Command::new("/bin/sh").arg("-c").arg(script).arg(exe).env(SCENARIO, kind).output().unwrap();
     let text = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
     assert!(out.status.success() && text.contains("no abort"), "{kind}: {text}");

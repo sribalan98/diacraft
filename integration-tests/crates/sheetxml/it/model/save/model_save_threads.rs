@@ -12,8 +12,8 @@ const MIB: u64 = 1 << 20;
 
 type Handed = (PartRole, String, Vec<u8>);
 
-/// What a save did: how it ended, what it handed over, and the blobs it numbered (media type and size of each, in the order of their numbers).
-type Done = (Result<(), CodecError>, Vec<Handed>, Vec<(String, usize)>);
+/// What a save did: how it ended (with what it leaves of the open's pool), what it handed over, and the blobs it numbered (media type and size of each, in the order of their numbers).
+type Done = (Result<u64, CodecError>, Vec<Handed>, Vec<(String, usize)>);
 
 fn cell(v: &str) -> Cell {
     Cell::constant(Value::from_text(v))

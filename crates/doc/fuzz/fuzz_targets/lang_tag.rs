@@ -1,21 +1,11 @@
-//! `cargo fuzz run lang_tag`: the text of a language tag, and what a run's `LangID` means. The input is any bytes, read as text by lossy UTF-8 (a byte
-//! that is no character becomes U+FFFD, so the fuzzer reaches every text and the properties stay about text).
+//! `cargo fuzz run lang_tag`: the text of a language tag, and what a run's `LangID` means, on any bytes read as text by lossy UTF-8.
 //!
-//! **`parse`** gives a tag or a refusal in words, never a panic, and **a tag it accepts reads again as itself**: the canonical text is as long as the text given, at most
-//! `MAX_TAG_BYTES`, the same letters in another case, its own canonical form, and its script and region are subtags of it of the shapes RFC 5646 gives them. A refusal
-//! is the same for the text in capitals as for the text in lower case (case is no part of the syntax), and a text past `MAX_TAG_BYTES` is refused as too long whatever
-//! it holds. **`is_no_language`** agrees with itself across case and across the canonical form.
+//! A byte that is no character becomes U+FFFD, so the fuzzer reaches every text and the properties stay about text. Nothing panics: `parse` gives a
+//! tag that reads again as itself, or a refusal in words that case does not change; the tables of names, quotation marks and LCID numbers answer for
+//! any tag and any number; `effective` reads the text as a `LangID` in a drawing whose language the first byte picks; and `document_language` always
+//! gives a usable tag. The comment above each check says what it holds.
 //!
-//! **`effective`** reads the same text as a `LangID` value, in a drawing whose language the first byte picks (a Turkish one, an English one and a Chinese one): it is
-//! a language that is no word for none, the language the table of LCID numbers pairs with a number it pairs, the document's own for a text that is no tag
-//! and no such number, and none for the words for none and for 0 in digits; and no value is ever turned into a language that is not well formed. **`document_language`**
-//! reads it as the document's `DocLangID` and as its core language, and gives a usable tag whatever they hold, `en-US` for neither.
-//!
-//! **The tables** are asked the same text as a tag and its first four bytes as an LCID number: a number gives a tag that reads as itself and has a number, a
-//! number past 16 bits gives none, and a tag has an English name (non-empty, a few dozen bytes for each subtag at most), four non-empty quotation marks and a number that
-//! fits 16 bits when it has one; nothing panics, whatever the tag.
-//!
-//! The recipe of a run by hand is in `docs/development.md` ("How a target is run by hand"); nothing here needs a corpus, and none is committed.
+//! The recipe of a run by hand is in `docs/testing.md` ("How a target is run by hand"); nothing here needs a corpus, and none is committed.
 #![no_main]
 
 use std::sync::Arc;
@@ -31,7 +21,10 @@ fuzz_target!(|data: &[u8]| {
     let text = String::from_utf8_lossy(rest);
     let all = String::from_utf8_lossy(data);
 
-    // The tag: read, and read again.
+    // The tag: `parse` gives a tag or a refusal in words. A tag it accepts reads again as itself: the canonical text is as long as the text given, at
+    // most `MAX_TAG_BYTES`, the same letters in another case, its own canonical form, and its script and region are subtags of it of the shapes RFC
+    // 5646 gives them. A refusal is the same for the text in capitals as in lower case (case is no part of the syntax), and a text past
+    // `MAX_TAG_BYTES` is refused as too long whatever it holds. `is_no_language` agrees with itself across case and across the canonical form.
     let upper = text.to_ascii_uppercase();
     match lang::parse(&text) {
         Ok(tag) => {
@@ -62,7 +55,9 @@ fuzz_target!(|data: &[u8]| {
     }
     assert_eq!(lang::is_no_language(&text), lang::is_no_language(&upper));
 
-    // The tables: the text as a tag, and four bytes as a number.
+    // The tables: the text as a tag, and its first four bytes as an LCID number. A number gives a tag that reads as itself and has a number, and a
+    // number past 16 bits gives none; a tag has an English name (non-empty, a few dozen bytes for each subtag at most), four non-empty quotation
+    // marks, and a number that fits 16 bits when it has one.
     if let Ok(tag) = lang::parse(&text) {
         let name = lang::english_name(&tag);
         assert!(!name.is_empty() && name.len() <= 64 * tag.as_str().len(), "`{tag}` is named `{name}`");
@@ -80,7 +75,9 @@ fuzz_target!(|data: &[u8]| {
         assert!(lang::to_lcid(&tag).is_some(), "{number} is `{tag}`, which has no number");
     }
 
-    // The value: what it means in a drawing in Turkish, in English or in Chinese.
+    // The value: what the text means as a run's `LangID` in a drawing in Turkish, in English or in Chinese. It is a language that is no word for
+    // none, the language the table of LCID numbers pairs with a number it pairs, the document's own for a text that is no tag and no such number, and
+    // none for the words for none and for 0 in digits; no value is ever turned into a language that is not well formed.
     let document = lang::parse(["tr-TR", "en-US", "zh-Hans-CN"][usize::from(pick & 3) % 3]).expect("a tag that is well formed");
     match lang::effective(Some(&text), &document) {
         Effective::None => assert!(lang::is_no_language(&text) || text.bytes().all(|b| b == b'0'), "`{text}` is no language"),
@@ -104,7 +101,8 @@ fuzz_target!(|data: &[u8]| {
     }
     assert_eq!(lang::effective(None, &document), Effective::Language(document.clone()));
 
-    // The document's language: the text as `DocLangID`, as the core language, and as both (the first byte's bits say which cells hold it).
+    // The document's language: the text as `DocLangID`, as the core language, and as both (the first byte's bits say which cells hold it). It is a
+    // usable tag whatever they hold, and `en-US` for neither when no language is preferred.
     let mut doc = Document::empty();
     if pick & 4 != 0 {
         // A cell that cannot be put leaves the document without it, which a fuzz run may meet and ignore.

@@ -1,7 +1,15 @@
+//! What the section shows for one selection at one revision.
+
+use serde_json::{Value, json};
+
+use super::{Side, Which};
+
 /// What the section shows for one selection at one revision.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct AltView {
     /// The drawing's generation and revision, the page and the shapes it was read for.
+    pub(super) key: Option<(u64, u64, u32)>,
+    pub(super) ids: Vec<u32>,
     pub shapes: usize,
     pub title: Side,
     pub description: Side,

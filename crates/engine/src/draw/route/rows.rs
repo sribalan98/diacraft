@@ -6,12 +6,17 @@
 //! constructor with plain numbers, `U` `NURBS`), except the last row's `X` of a route that was edited by hand, which follows `Width` as the last row of
 //! a file's fixed route does (`edit_foreign.rs`).
 
+pub(in crate::draw) mod cubic;
+
 use std::sync::Arc;
 
 use diacraft_doc::{Cell, CellName, Row, Value};
 
+use crate::draw::route::P;
+use crate::stencil::number_text;
 
 /// The unit of the cell `A` of an `ArcTo` jump row in the files (drawing units).
+pub(in crate::draw) const BOW_UNIT: &str = "DL";
 
 /// One segment of a path. The pen starts at the first, a [`Seg::Move`].
 #[derive(Clone, Debug, PartialEq)]
@@ -26,17 +31,24 @@ pub(crate) enum Seg {
     /// `PolylineTo`: the points on the way to `to`, which is `X` and `Y`; `via` is the constructor `POLYLINE` in `A`.
     Poly { to: P, via: Vec<P> },
     /// `NURBSTo`: a cubic spline, clamped, from the pen through the control points `via` (the pen is the first control point) to `to`, which is the
-    /// last. Needs at least two `via`; its knots are those of ([`cubic::knots`]).
+    /// last. Needs at least two `via`; its knots are those of a connector's cubic ([`cubic::knots`]).
     Spline { to: P, via: Vec<P> },
 }
 
+pub(in crate::draw) fn length(n: f64) -> Cell {
     Cell::constant(Value::from_text(&number_text(n))).with_unit("IN")
 }
 
+pub(in crate::draw) fn plain(n: f64) -> Cell {
+    Cell::constant(Value::from_text(&number_text(n)))
+}
+
+pub(in crate::draw) fn put(row: &mut Row, name: &str, cell: Cell) {
     row.cells.insert(CellName::new(name), cell);
 }
 
 /// The `POLYLINE(1, 1, x1, y1, ...)` text: lengths in the shape's own units and not shares of its box.
+pub(in crate::draw) fn polyline_text(via: &[P]) -> String {
     let mut text = String::from("POLYLINE(1,1");
     for p in via {
         text.push(',');
@@ -46,6 +58,27 @@ pub(crate) enum Seg {
     }
     text.push(')');
     text
+}
+
+/// A formula that adds `coefficient * reference` over `terms`, those whose coefficient is not 0; `None` when there are none.
+pub(in crate::draw) fn sum_of(terms: &[(f64, &str)]) -> Option<String> {
+    let mut formula = String::new();
+    for (k, reference) in terms {
+        let k_text = number_text(*k);
+        if k_text == "0" {
+            continue;
+        }
+        let (sign, size) = k_text.strip_prefix('-').map_or(("+", k_text.as_str()), |m| ("-", m));
+        if !formula.is_empty() || sign == "-" {
+            formula.push_str(sign);
+        }
+        formula.push_str(reference);
+        if size != "1" {
+            formula.push('*');
+            formula.push_str(size);
+        }
+    }
+    (!formula.is_empty()).then_some(formula)
 }
 
 /// The `NURBS(...)` constructor and the cells `A`, `B`, `C`, `D` of the cubic spline whose control points are `control` (the pen, the middle ones and the end): `A` the second-to-last
@@ -111,7 +144,7 @@ pub(crate) fn polyline(points: &[P]) -> Vec<Seg> {
     points.iter().enumerate().map(|(i, p)| if i == 0 { Seg::Move(*p) } else { Seg::Line(*p) }).collect()
 }
 
-/// The path of a curved connector along the right-angle `route`: the cubic of ([`cubic::control_points`]).
+/// The path of a curved connector along the right-angle `route`: the cubic along its corners ([`cubic::control_points`]).
 pub(crate) fn curve(route: &[P]) -> Vec<Seg> {
     curve_through(&cubic::control_points(route))
 }
@@ -127,3 +160,5 @@ pub(crate) fn curve_through(control: &[P]) -> Vec<Seg> {
 }
 
 #[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/draw/route/rows/tests.rs"]
+mod tests;

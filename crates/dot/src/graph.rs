@@ -1,6 +1,9 @@
 //! A graph as the file says it: its nodes and edges in the order they are first mentioned, each with its attributes.
 
-use std::collections::BTreeMap;
+mod attributes;
+
+pub use attributes::{Attributes, Map, Value};
+
 use std::sync::Arc;
 
 use crate::notes::Notes;

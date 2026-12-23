@@ -1,11 +1,12 @@
-//! Chained and hostile inputs for the ShapeSheet commands: the five cases of the design's section 11, "Chained and hostile", and the others the plan adds (long chains across
+//! Chained and hostile inputs for the ShapeSheet commands: five cases, and the others the plan adds (long chains across
 //! pages, loops of `SETF`, renumber storms, formulas at the caps, pages that pass the budget), each held to a **count**: the steps the evaluator took and the commits it made
 //! (`diacraft_calc::work`), never a time. A twin of each that is timed is `#[ignore]`d and run by hand (`--ignored --nocapture`).
 //!
-//! **The budget** (asked this task to settle it): the evaluator's steps are 20 million for the whole of a call, **shared by the pages it works out** (`calc_index::SharedSteps`):
-//! `sheet.set_cell` on the document's sheet or a style reaches every page, and a drawing of many pages each just under 20 million was worked out in as many budgets, which a file made for it
+//! **The budget**: the evaluator's steps are 20 million for the whole of a call, **shared by the pages it works out** (`calc_index::SharedSteps`):
+//! `sheet.set_cell` on the document's sheet or a style reaches every page, and a drawing of many pages each just under 20 million would be worked out in as many budgets, which a file made for it
 //! holds for hours. A page that passes what is left, or the pages together, make the call refuse in words with nothing changed. The drawings of the tests that follow are the largest the
 //! model holds in a command (64 pages of 2,000 shapes, 100,000 cells that read one, 2,048 writes read by 100 cells each) and stay far under it.
+#![deny(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::cast_precision_loss)]
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -54,6 +55,10 @@ const LOOPS: [(u32, &str, &str); 6] = [
     (10, "Height", "SETF(GetRef(Sheet.11!Height),\"Sheet.10!Height+1\")+Scratch.D1"),
     (11, "Height", "SETF(GetRef(Sheet.10!Height),\"Sheet.11!Height+1\")+Sheet.10!Scratch.D1"),
 ];
+
+// ---- renumber storms --------------------------------------------------------------------------------------------------------------------
+
+const ROWS: u32 = 200;
 
 /// What a call cost, as counts: the steps the evaluator took and the commits it made.
 #[derive(Clone, Copy, Debug)]
@@ -519,7 +524,7 @@ timed_twin!(a_chain_through_pages_that_passes_the_budget_is_timed, 60, a_chain_t
 // ---- a batch: 2,048 writes, each read by 100 cells ----------------------------------------------------------------------------------------
 
 /// Shape 10 holds 2,048 Scratch rows; 100 shapes each hold 2,048 rows that read the row of the same number: each of the 2,048 cells is read by 100 cells. (4,096 rows made 409,600
-/// readers, which the count of what the model holds, with the tree of each formula puts past the 1.5 GiB an edit may leave: they held 2.0 GB at the peak.)
+/// readers, which the count of what the model holds, with the tree of each formula, puts past the 1.5 GiB an edit may leave: they held 2.0 GB at the peak.)
 fn cells_read_by_a_hundred_each() -> Session {
     let mut targets = ShapeBuilder::new(10);
     for k in 0..2_048_u32 {
@@ -587,6 +592,7 @@ fn write_t(s: &mut Session, text: &str) -> (Result<Value, String>, Cost) {
 
 /// A formula of 65,536 bytes with its brackets nested to the parser's limit is written and worked out; one level more is refused in words, and so are a tree one level too deep and a
 /// text one byte too long. The formulas that fit are worked out in steps that are their parts (about 1.5 a byte) and no more.
+#[expect(clippy::cast_precision_loss, reason = "MAX_DEPTH is a small whole number, exact in f64")]
 fn formulas_at_the_caps() {
     let mut s = one_cell();
     let max = diacraft_formula::MAX_NESTING;
@@ -624,6 +630,7 @@ timed_twin!(formulas_at_the_caps_are_timed, 20, formulas_at_the_caps);
 
 /// A formula of 60,000 bytes that reads a text of half a mebibyte 3,000 times parses, and is then worked out by the page, which passes the budget: the call is refused whole (the
 /// formula is not written), in words. 1,000 reads are worked out.
+#[expect(clippy::cast_precision_loss, reason = "BIG is 524,288 bytes, exact in f64")]
 fn a_formula_at_the_cap_that_reads_a_big_text() {
     let mut s = session_of(DocBuilder::new().page(1, heavy_page(1).name("Page-1")).build());
     let sum = |reads: usize| format!("SUM({})", vec!["LEN(User.Big.Value)"; reads].join(","));
@@ -710,10 +717,6 @@ fn a_setf_in_an_action_cell_is_never_worked_out() {
     assert!(cost.steps <= 100, "no step of the evaluator is spent on an action cell: {cost:?}");
 }
 
-// ---- renumber storms --------------------------------------------------------------------------------------------------------------------
-
-const ROWS: u32 = 200;
-
 /// Shape 10 holds `ROWS` Scratch rows (row k holds `A` = 10k and `B` = the row before's A plus 1), and shape 11 `ROWS` rows that each read the `A` of the row of the same number.
 fn a_storm_drawing() -> Session {
     let mut rows = ShapeBuilder::new(10);
@@ -791,6 +794,14 @@ fn a_storm_of_inserts_and_deletes() {
 #[test]
 fn a_storm_of_inserts_and_deletes_over_600_formulas_follows_every_row_and_undo_takes_it_back() {
     a_storm_of_inserts_and_deletes();
+}
+
+#[test]
+fn a_long_section_name_is_refused_in_short_words() {
+    let doc: Document = DocBuilder::new().page(1, PageBuilder::new().name("Page-1").shape(ShapeBuilder::new(10))).build();
+    let mut s = session_of(doc);
+    let error = s.execute("sheet.add_section", &json!({"id": 10, "section": "x".repeat(70_000)})).unwrap_err().to_string();
+    assert!(error.len() < 400, "{} bytes: {error}", error.len());
 }
 
 timed_twin!(a_storm_of_inserts_and_deletes_is_timed, 60, a_storm_of_inserts_and_deletes);

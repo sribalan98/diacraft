@@ -1,3 +1,26 @@
+//! Runs the tasks given to it on worker threads and gives their results back in order.
+
+use std::sync::{Arc, PoisonError};
+use std::thread::{Builder, Scope};
+
+use super::{Closer, Failed, MAX_THREADS, Shared, Starter, run, work};
+
+/// Runs the tasks given to it on worker threads and gives their results back in order; made by [`lane`](crate::par::lane). **What a lane promises**,
+/// each of which a test reads back:
+///
+/// * **The results come in the order of the tasks**, so a caller that writes each result as it comes writes the same bytes at one worker as at thirty:
+///   the work of a task runs anywhere, and its place in the output is fixed by its place in the order.
+/// * **A task that panics is an error and not a panic** ([`Failed`]): the worker catches it, the lane goes on, and the caller says in its own words what
+///   failed. A panic that crosses a joined thread is not an error a caller can handle, and the web build aborts on any panic, so nothing here relies on one.
+/// * **The caller keeps the budget**: a task is given a *charge* (the bytes it holds while it is pending), the lane adds the charges of the tasks not yet
+///   taken ([`Lane::charged`]), and the caller, which knows its own budget, takes results (which gives their charge back) before it gives more work. The
+///   lane never waits for a charge itself, so no budget can make it wait on itself.
+/// * **No thread is made that is not needed**: a worker is started when a task is given and more tasks wait than there are workers free to take them
+///   (never more than the count asked for). A worker is free from when it is started until it takes a task, and again in the hold of the lock that makes
+///   its result seen, so **the workers are never more than the most tasks that were in flight at once**, whatever order the system runs the threads in.
+///   So a save of three parts makes three threads, not thirty-one: each thread costs its stack and its allocator's arena, address space that a process
+///   under a limit does not have to spare. A thread that the system will not make is not an error: the task runs where it was given, on the caller's thread.
+/// * **On the web nothing is spawned** (`target_arch = "wasm32"`): every task runs where it was given. So does a lane of no workers, the single-threaded path.
 pub struct Lane<'scope, 'env, T> {
     shared: Arc<Shared<'scope, T>>,
     /// The scope the workers are started in, or none for a lane that runs its tasks where they are given.
@@ -96,6 +119,8 @@ impl<'scope, T: Send + 'scope> Lane<'scope, '_, T> {
     }
 }
 
+/// [`lane`], with what each worker does as it starts.
+pub(super) fn lane_with<'env, T, R>(workers: usize, starter: Starter, body: impl for<'scope> FnOnce(&Lane<'scope, 'env, T>) -> R) -> R
 where
     T: Send + 'env,
 {
@@ -111,3 +136,10 @@ where
     })
 }
 
+#[cfg(test)]
+#[path = "../../../../unit-tests/crates/container/src/par/lane/probes.rs"]
+mod probes;
+
+#[cfg(test)]
+#[path = "../../../../unit-tests/crates/container/src/par/lane/tests.rs"]
+mod tests;

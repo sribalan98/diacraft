@@ -1,29 +1,19 @@
-//! The data graphic of the shapes made from rows dropped on the page, and of the shapes rows are linked to when no shape of the row shows one and no design was applied on the page.
+//! The data graphic of the shapes made from rows dropped on the page, and of the shapes rows are linked to when no shape of the row shows one and no
+//! design was applied on the page ( `docs/commands/data.md` "Linking rows to shapes").
 //!
-//! **What was read** (census, 2026-12-13): rows of a data set of the columns Part (text), Qty (number), Due (date) and Price (number), dropped on blank paper, made shapes
-//! that each showed a Progress bar for Price and Flags for Part, one row alone and three together alike: a red flag for Bolt, an orange one for Nut and a yellow one for Washer, the first
-//! three icons of the set for the first three values of Part in the order of the rows. The four shapes shared one data graphic, "Data - Parts", of two items in this order: the icon set at its
-//! own position, Right and Top, with the rules equals Bolt, equals Nut, equals Washer and twice [Not Used], and the data bar at the default
-//! position, from 0 to 2 for the prices 1.25, 0.75 and 0.10.
-//!
-//! **What DiaCraft makes of it** (the owner's ruling (a), 2026-12-13): the shapes of a data set share one data graphic of the drawing, called after it, "Data - Parts". Its items are
-//!
-//! 1. the icon set **Flags** on the last shown column of text, at Right and Top, a flag for each of the first five values the column has, in the order of the rows: red, orange, yellow, green
-//!    and blue. A row with another value shows no flag; and
-//! 2. a **Progress bar** of the last shown column of numbers or amounts of money, at the default position, from 0 to the column's greatest value rounded up to a whole number. A column with no
-//!    value above 0 has a bar to 100.
-//!
-//! A data set with neither column gives its shapes no data graphic. **Ours**, not read: the rule behind the bar's end (0 to 2 also fits the next step of 1, 2 or 5), what a data set with more
-//! than five values in the column shows, and which columns a data set of another make-up shows.
+//! The shapes of a data set share one data graphic of the drawing, called after it (`Data - <data set>`), of two items: the icon set Flags on the
+//! last shown column of text, at Right and Top, a flag for each of the column's first five values in the order of the rows (red, orange, yellow,
+//! green, blue), and a Progress bar of the last shown column of numbers or money at the default position, from 0 to the column's greatest value
+//! rounded up to a whole number (to 100 when no value is above 0). A data set with neither column gives its shapes no data graphic.
 
 use diacraft_doc::MAX_NAME_CHARS;
 use diacraft_doc::data_sets::{Column, ColumnType, DataSet};
 
-use super::super::data_graphic::data_fields::usable;
-use super::super::data_graphic::definition::{
+use crate::draw::data_graphic::data_fields::usable;
+use crate::draw::data_graphic::definition::{
     self, Definition, Horizontal, Item, ItemType, MAX_VALUE_CHARS, Operand, OperandKind, Operator, Position, RULES, Rule, Vertical,
 };
-use super::super::data_graphic::look::distinct;
+use crate::draw::data_graphic::look::distinct;
 
 /// The icon set of the first column of text.
 const FLAGS: &str = "Flags";
@@ -93,5 +83,5 @@ fn flags(set: &DataSet, column: &Column) -> Item {
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../../../unit-tests/crates/engine/src/draw/data/data_linking/dropped/tests.rs"]
+mod tests;

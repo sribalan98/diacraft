@@ -1,3 +1,7 @@
+//! Everything of the part that the theme functions read, in one place (see the module).
+
+use super::{FillToRect, ReflectionEntry};
+use diacraft_color::{ColorTransform, Rgba, SchemeSlot};
 
 /// What a theme colour starts from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -22,6 +26,7 @@ pub struct ThemeStop {
     pub pos: f64,
     pub colour: ThemeColour,
 }
+
 /// The shape of a gradient entry: `a:lin` (with its angle in degrees, clockwise as DrawingML measures it) or `a:path`. A path keeps its
 /// `a:fillToRect` (`None` where the part has none, which is the whole box and so the centre): its focus picks the origin, and a
 /// theme written again writes the rectangle it read.
@@ -109,6 +114,7 @@ pub struct GlowEntry {
     pub radius_emu: i64,
     pub colour: ThemeColour,
 }
+
 /// An `a:rot`: latitude, longitude and revolution, in 60000ths of a degree.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub struct Rotation3d {

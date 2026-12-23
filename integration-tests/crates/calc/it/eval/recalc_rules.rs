@@ -1,4 +1,4 @@
-//! The rules settled from the first recalculation score, one test group for each, at the specs' vectors and at the values and
+//! The rules that the saved values of real files settle, one test group for each, at the specs' vectors and at the values and
 //! counts real files hold.
 //!
 //! The rules: the theme function's group step, a row named in another letter case,
@@ -28,6 +28,7 @@ const EIGHT: [&str; 8] = [
     "EmbellishmentIndex",
 ];
 
+#[expect(clippy::cast_possible_truncation, reason = "the test's colour is six hex digits")]
 fn c(hex: &str) -> E {
     let n = u32::from_str_radix(hex.trim_start_matches('#'), 16).unwrap();
     E::Col((n >> 16) as u8, (n >> 8) as u8, n as u8)
@@ -66,7 +67,7 @@ fn evaluate_at(doc: &Document, owner: Owner, path: &[u32], addr: CellAddr) -> Va
     Evaluator::new(doc, &mut EvalCtx::default()).evaluate(&at)
 }
 
-// ---- item 1: the group step ----------------------------------------------------------------------------------------------------
+// ---- the group step ------------------------------------------------------------------------------------------------------------
 
 /// A style holding each of `names` at `n`.
 fn style_of(names: &[&str], n: &str) -> StyleBuilder {
@@ -261,7 +262,7 @@ fn a_member_whose_chain_gives_65534_in_a_group_the_oracle_scores_by_the_groups_v
     assert_eq!((r.agreed, r.differed.len()), (2, 0), "{r:?}");
 }
 
-// ---- item 2: a row named in another letter case --------------------------------------------------------------------------------------
+// ---- a row named in another letter case ----------------------------------------------------------------------------------------------
 
 fn shape(id: u32) -> ShapeBuilder {
     ShapeBuilder::new(id)
@@ -334,7 +335,7 @@ fn a_row_of_the_masters_shape_is_found_in_another_case_and_the_exact_spelling_is
 
 #[test]
 fn the_oracle_scores_a_row_in_another_case_as_the_file_saved_it() {
-    // 12,486 cells (128 files, 44 sources) took the `IFERROR` fallback and differed from the saved 7.
+    // A reading that is not case-blind would send 12,486 cells (128 files, 44 sources) to the `IFERROR` fallback, unlike their saved 7.
     let mut shapes = list_member(&[("Tally9", "7")]);
     let first = shapes.remove(0).set(user("T"), cell("IFERROR(LISTSHEETREF()!User.TALLY9,-1)", "7", None, None));
     shapes.insert(0, first);
@@ -367,8 +368,6 @@ fn a_case_blind_lookup_is_found_in_an_index_and_not_by_a_scan_of_the_rows() {
     assert!(each < 40, "{each} steps for a lookup after the first: the rows were scanned for each");
     assert!(first >= 6_000 / 64, "the index is charged by the rows it lists: {first} steps");
 }
-
-// ---- item 3: ---------------------------------------------------------------------------------------------------------------
 
 fn clipping(formula: &str) -> Value {
     let doc = doc_of(ShapeBuilder::new(1).formula("ClippingPath", formula, ""));
@@ -414,7 +413,7 @@ fn the_oracle_agrees_with_the_error_the_files_save_beside_an_empty_value() {
     assert_eq!((r.agreed, r.differed.len(), r.skipped.total()), (2, 0, 0), "{r:?}");
 }
 
-// ---- item 4: SETATREF before a colour ----------------------------------------------------------------------------------
+// ---- SETATREF before a colour ------------------------------------------------------------------------------------------
 
 fn prop_width(formula: &str) -> Value {
     crate::eval_on(|s| s.row_cell("Property", None, RowKey::name("Width"), "Value", "3"), formula)

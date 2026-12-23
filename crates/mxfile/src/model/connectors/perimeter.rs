@@ -8,10 +8,13 @@
 //!
 //! The nearest crossing on the ray wins. A deep notch can put the box centre outside the polygon. If the ray misses, use the nearest crossing behind the centre on the same line.
 
-use super::groups::turn;
-use super::outlines::{Ctx, Family, Seg, paths};
-use crate::geom::{Pt, clamp_px};
+mod outline;
+mod xf;
+use crate::model::figures::outlines::{Ctx, Family, Seg, paths};
+use crate::read::geom::Pt;
 use crate::style::Style;
+pub(in crate::model) use outline::Outline;
+pub(in crate::model) use xf::Xf;
 
 /// The steps an arc of an outline is flattened to.
 const ARC_STEPS: u32 = 16;
@@ -19,19 +22,8 @@ const ARC_STEPS: u32 = 16;
 /// The radius of a `waypoint`'s disc, in px.
 const WAYPOINT_RADIUS: f64 = 3.0;
 
-pub(super) struct Xf {
-    pub(super) centre: Pt,
-    pub(super) w: f64,
-    pub(super) h: f64,
-    pub(super) rotation: f64,
-    pub(super) flip: (bool, bool),
-    pub(super) fn to_page(self, local: Pt) -> Pt {
-    pub(super) fn to_local(self, page: Pt) -> Pt {
-    pub(super) fn dir_to_page(&self, dx: f64, dy: f64) -> (f64, f64) {
-pub(super) enum Outline {
-    pub(super) fn size(&self) -> usize {
 /// The outline of a shape of `family` with `style` in a box of `w` by `h` px; `flip` mirrors it (a group's outline is built mirrored, a shape's mirror is its cell's).
-pub(super) fn outline(family: Family, style: &Style, w: f64, h: f64, flip: (bool, bool)) -> Outline {
+pub(in crate::model) fn outline(family: Family, style: &Style, w: f64, h: f64, flip: (bool, bool)) -> Outline {
     match family {
         Family::Box | Family::Image | Family::Stencil | Family::Stand | Family::Swimlane | Family::Process | Family::PartialRect | Family::Line => {
             Outline::Rect
@@ -83,9 +75,45 @@ fn polygon(segs: &[Seg], w: f64, h: f64) -> Outline {
     if points.len() < 3 { Outline::Rect } else { Outline::Poly(points) }
 }
 
+/// Where the level line `y = at` (or, not `level`, the upright line `x = at`) crosses `outline` in a box of `w` by `h` px: the coordinate along the line of the crossing
+/// on the low side (left or top) when `low`, else on the high side. `None` when the line misses the outline.
+pub(in crate::model) fn on_line(outline: &Outline, w: f64, h: f64, level: bool, at: f64, low: bool) -> Option<f64> {
+    let (along, across) = if level { (w, h) } else { (h, w) };
+    match outline {
+        Outline::Rect => (0.0..=across).contains(&at).then_some(if low { 0.0 } else { along }),
+        Outline::Ellipse { rx, ry } => {
+            let (near, off) = if level { (*rx, *ry) } else { (*ry, *rx) };
+            let share = (at - across * 0.5) / off;
+            (share.abs() <= 1.0).then(|| {
+                let reach = near * (1.0 - share * share).sqrt();
+                if low { along * 0.5 - reach } else { along * 0.5 + reach }
+            })
+        }
+        Outline::Poly(points) => {
+            let turned = |p: Pt| if level { (p.x, p.y) } else { (p.y, p.x) };
+            let mut best: Option<f64> = None;
+            let mut keep = |v: f64| best = Some(best.map_or(v, |b| if low { b.min(v) } else { b.max(v) }));
+            for (i, p) in points.iter().enumerate() {
+                let Some(q) = points.get((i + 1) % points.len().max(1)) else { continue };
+                let ((pa, pb), (qa, qb)) = (turned(*p), turned(*q));
+                if (pb - at) * (qb - at) > 0.0 {
+                    continue;
+                }
+                if (qb - pb).abs() < 1.0e-12 {
+                    keep(pa);
+                    keep(qa);
+                } else {
+                    keep(pa + (at - pb) * (qa - pa) / (qb - pb));
+                }
+            }
+            best
+        }
+    }
+}
+
 /// Where the ray from the centre of a box of `w` by `h` px toward `toward` (a point of the box's own frame) leaves `outline`: the box's own frame again. The centre when the box has
 /// no size or `toward` is the centre.
-pub(super) fn crossing(outline: &Outline, w: f64, h: f64, toward: Pt) -> Pt {
+pub(in crate::model) fn crossing(outline: &Outline, w: f64, h: f64, toward: Pt) -> Pt {
     let c = Pt { x: w * 0.5, y: h * 0.5 };
     let (dx, dy) = (toward.x - c.x, toward.y - c.y);
     if !(dx.is_finite() && dy.is_finite()) || (dx.abs() < 1.0e-12 && dy.abs() < 1.0e-12) {
@@ -150,14 +178,5 @@ fn poly_t(points: &[Pt], c: Pt, dx: f64, dy: f64) -> Option<f64> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn pt(x: f64, y: f64) -> Pt {
-        Pt { x, y }
-    }
-
-    fn near(a: Pt, b: Pt) -> bool {
-        (a.x - b.x).abs() < 1e-9 && (a.y - b.y).abs() < 1e-9
-    }
-}
+#[path = "../../../../../unit-tests/crates/mxfile/src/model/connectors/perimeter/tests.rs"]
+mod tests;

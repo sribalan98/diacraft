@@ -1,4 +1,4 @@
-//! The shadow of a line with marks at its ends in an SVG file: the shortened shaft and the marks, in the shadow's colour (the owner's ruling of 2026-12-08). The pages
+//! The shadow of a line with marks at its ends in an SVG file: the shortened shaft and the marks, in the shadow's colour. The pages
 //! here are 4 by 4 inches at 96 pixels to the inch, so paper inch `(x, y)` (y up) is at pixel `(96 x, 384 - 96 y)`.
 
 use diacraft_opc::xml::El;

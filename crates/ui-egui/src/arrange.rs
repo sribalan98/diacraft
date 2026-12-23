@@ -1,18 +1,15 @@
 //! Arranging the selection from the window: rotate, flip, bring to front and send to back, align.
 //!
 //! The window's `arrange.*` commands name the selected shapes and the page on view and send the engine's `shape.rotate`, `shape.flip`,
-//! `shape.order` or `shape.align` (`docs/editing-commands.md`). The engine has no shortcut for any of them (one command with a parameter does
+//! `shape.order` or `shape.align` (`docs/commands/shapes.md`). The engine has no shortcut for any of them (one command with a parameter does
 //! the work of several keys), so the window maps the keys (`shortcuts.rs`): Rotate Left is a turn of 90 degrees counterclockwise and Rotate
 //! Right one of -90, which is the engine's convention (a positive angle is leftward). **The first shape selected is the one the others align
 //! to**, which is the order the window keeps its selection in.
 
 use diacraft_engine::{EngineError, Result};
-use serde_json::{Value, json};
+use serde_json::json;
 
 use crate::app::DiacraftApp;
-
-/// The most shapes one `connector.reverse_ends` call takes (its `ids`, as the other commands that take many).
-const REVERSE_CALL: usize = 4_096;
 
 impl DiacraftApp {
     /// `arrange.array_shapes` and `arrange.move_shapes`: open the dialog of the command `id`, or with `close` close it.
@@ -65,22 +62,10 @@ impl DiacraftApp {
         // A label being typed is sent first, as for Change Shape.
         self.commit_pending_text();
         let before = self.session.revision();
-        let calls = reverse_calls(&connectors, page);
-        let answers: Vec<Value> = match calls.as_slice() {
-            [only] => vec![self.execute("connector.reverse_ends", only)?],
-            many => {
-                let steps: Vec<Value> = many.iter().map(|params| json!({"command": "connector.reverse_ends", "params": params})).collect();
-                let done = self.execute("command.batch", &json!({"commands": steps, "label": "Swap Ends"}))?;
-                done["results"].as_array().cloned().unwrap_or_default()
-            }
-        };
+        // What the step left as it was is said by the window, as of any command (`app/execute.rs`).
+        self.execute("connector.reverse_ends", &json!({"ids": connectors, "page": page}))?;
         if self.session.revision() != before {
             self.keep_preview(page, &connectors);
-        }
-        // The engine's own words, when it left something as it was.
-        let left_alone = |answer: &&Value| ["locked", "skipped", "geometry_kept"].iter().any(|key| answer.get(*key).is_some());
-        if let Some(says) = answers.iter().find(left_alone).and_then(|answer| answer["says"].as_str()) {
-            self.set_notice(says);
         }
         Ok(())
     }
@@ -148,11 +133,6 @@ impl DiacraftApp {
     }
 }
 
-/// The calls of `connector.reverse_ends` a selection goes in: its shapes in order, [`REVERSE_CALL`] to a call, each naming the page.
-fn reverse_calls(ids: &[u32], page: u32) -> Vec<Value> {
-    ids.chunks(REVERSE_CALL).map(|chunk| json!({"ids": chunk, "page": page})).collect()
-}
-
 /// The selection `ids` once `shape.change` answered `answer`: each shape it changed by the `ID` it has now (`renumbered`, R31: the new shapes are selected), the others as they were, in the
 /// selection's order. `None` when no shape took a new `ID`.
 fn renumbered_selection(ids: &[u32], answer: &serde_json::Value) -> Option<Vec<u32>> {
@@ -165,8 +145,4 @@ fn renumbered_selection(ids: &[u32], answer: &serde_json::Value) -> Option<Vec<u
         return None;
     }
     Some(ids.iter().map(|id| pairs.get(id).copied().unwrap_or(*id)).collect())
-}
-
-#[cfg(test)]
-mod tests {
 }

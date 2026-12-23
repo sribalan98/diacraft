@@ -1,6 +1,10 @@
 //! The effects of DiaCraft's own that a built-in master declares for the rows of its shortcut menu, and the dialog it asks for when a person drops it (
 //! ours). The declarations are application code: no file names one, and no formula of a file is worked out or run to choose one.
 
+mod dialog;
+
+pub use dialog::Dialog;
+
 use diacraft_doc::{CellAddr, Document, Resolver, RowKey, SheetRef};
 
 use crate::draw::worked::Worked;
@@ -92,17 +96,6 @@ pub struct RowBehaviour {
     pub formula: Option<&'static str>,
 }
 
-/// Behaviours a test declares for a built-in master of a synthetic catalogue, on the calling thread. **Compiled only for tests**: no program declares one this way.
-#[cfg(any(test, feature = "test-support"))]
-pub mod testing {
-    use super::{Dialog, RowBehaviour};
-
-    type Entry = (&'static str, &'static [RowBehaviour], Option<Dialog>);
-    pub(super) fn of(master: &str) -> Option<(&'static [RowBehaviour], Option<Dialog>)> {
-}
-
-}
-
 impl Behaviour {
     /// The word `shape.actions` and `shape.run_action` answer for the effect.
     pub fn word(self) -> &'static str {
@@ -131,8 +124,7 @@ fn builtin_of(doc: &Document, page: u32, id: u32) -> Option<&'static MasterSpec>
 /// What the master `spec` declares: the rows of its menu that have an effect (each with the `Action` formula the master writes in the row) and the dialog of its drop. The stencil hooks
 /// hold them (`stencil::hooks::declaration`).
 fn declaration(spec: &MasterSpec) -> (Vec<RowBehaviour>, Option<Dialog>) {
-    #[cfg(any(test, feature = "test-support"))]
-    if let Some((rows, on_drop)) = testing::of(spec.id) {
+    if let Some((rows, on_drop)) = crate::test_support::actions::of(spec.id) {
         return (rows.to_vec(), on_drop);
     }
     crate::stencil::hooks::declaration(spec)
@@ -162,8 +154,6 @@ pub(crate) fn declared_rows_of(doc: &Document, page: u32, id: u32) -> Vec<RowBeh
     rows
 }
 
-/// The declaration of the row `row` (in any letter case) for the shape `id` of `page`.
-#[cfg(test)]
 /// The declaration among `rows` of the row `row`, in any letter case.
 pub(crate) fn row_of(rows: &[RowBehaviour], row: &str) -> Option<RowBehaviour> {
     rows.iter().find(|declared| declared.row.eq_ignore_ascii_case(row)).copied()
@@ -201,3 +191,7 @@ pub fn row_dialog(doc: &Document, page: u32, id: u32, row: &str) -> Option<Dialo
 pub fn drop_dialog(doc: &Document, page: u32, id: u32) -> Option<Dialog> {
     declaration(builtin_of(doc, page, id)?).1
 }
+
+#[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/engine/src/draw/behavior/actions/own/probes.rs"]
+pub(crate) mod probes;

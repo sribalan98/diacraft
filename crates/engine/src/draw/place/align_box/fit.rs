@@ -1,8 +1,8 @@
 //! The fit of one shape's frame to what it draws (for a shape with paths, for a group): the box, the cells written so that nothing moves, and the
 //! check that nothing did.
 //!
-//! The rows are written by the refit of Edit Points with no vertex moved (`pen/vertices`), a group's members are carried into the new frame as a group is refitted
-//! And the numbers that say where a connection point, a control handle or the text block is are moved with the frame's corner. A formula of its own
+//! The rows are written by the refit of Edit Points with no vertex moved (`pen/vertices`), a group's members are carried into the new frame as a group is refitted,
+//! and the numbers that say where a connection point, a control handle or the text block is are moved with the frame's corner. A formula of its own
 //! is never overwritten: the fit is made on a copy and kept only when every point lands where it must.
 
 use diacraft_doc::{CellAddr, Document, ShapeRef, ShapeType, SheetRef, WriteOrigin};
@@ -48,6 +48,8 @@ impl Ties {
         let own = parent_of(doc, at).map(|(parent, _)| ties_to(doc, parent, std::slice::from_ref(at))).unwrap_or_default();
         Ties { members: ties_to(doc, id, members), own }
     }
+}
+
 /// The members of the group at `at` that a fit reads and carries: those that are not deleted and not guides.
 fn members_of(doc: &Document, at: &ShapeRef) -> Vec<ShapeRef> {
     let Some(shape) = doc.shape(at) else { return Vec::new() };
@@ -178,8 +180,6 @@ fn parent_of(doc: &Document, at: &ShapeRef) -> Option<(u32, ShapeRef)> {
     }
     let parent = ShapeRef { owner: at.owner, path: up.to_vec() };
     doc.shape(&parent).map(|shape| (shape.id, parent))
-}
-
 }
 
 /// Writes the fit on `doc`, a copy: the places, the members, the rows, the frame and the pin. → why it cannot be, when it cannot.

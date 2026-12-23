@@ -1,5 +1,5 @@
-//! In the window: Org Chart > Shapes > Change Style, the gallery of the families of org chart shapes (the reference's label and control id, owner ruling Q39-B (a)), beside
-//! Card Styles (the twelve), and the Arrange Subordinates dialog of a position's right-click menu. Delta 3: the gallery's ten tiles in the
+//! In the window: Org Chart > Shapes > Change Style, the gallery of the families of org chart shapes (the reference's label and control id), beside
+//! Card Styles (twelve), and the Arrange Subordinates dialog of a position's right-click menu. Delta 3: the gallery's ten tiles in the
 //! reference's order, a family chosen on a page with no position, its stencil opened, and a position dragged from another family's stencil taking the page's family. The pointer is given to egui as a person's would be; what is checked is the chart the command changed.
 
 use egui::{Event, Modifiers, PointerButton, Pos2};
@@ -9,12 +9,13 @@ use serde_json::{Value as Json, json};
 use diacraft_ui_egui::DiacraftApp;
 use diacraft_ui_egui::render_worker::bundled_drawer;
 
-use crate::editing::{at, drag_tile_to, edit_window};
+use crate::edit::text::editing::{at, drag_tile_to, edit_window};
 use crate::support::{Rest, Window, click, elements_named, fast_window, move_to, press, run_command};
 
-/// The gallery's ten tiles, in the reference's Change Style order and with no Compact (Q38-C).
+/// The gallery's ten tiles, in the reference's Change Style order and with no Compact.
 const FAMILIES: [&str; 10] = ["outline", "tab", "side-bar", "split", "shaded", "round", "stack", "spacious", "underline", "raised"];
 
+// ---- Apply Automatic Layouts to Shape Styles -------------------------------------------------------------------------------------
 
 /// The check item's caption: the reference's words.
 const AUTO_LAYOUT: &str = "Apply Automatic Layouts to Shape Styles";
@@ -24,7 +25,7 @@ fn drop_at(w: &mut Window, master: &str, x: f64, y: f64) -> u32 {
 }
 
 /// A window with an executive and two managers dropped onto it, on the Org Chart tab.
-fn with_chart(size: [f32; 2]) -> (Window, [u32; 3]) {
+pub(crate) fn with_chart(size: [f32; 2]) -> (Window, [u32; 3]) {
     let mut w = edit_window(size);
     // At 5 in up the page the executive's middle is inside the canvas of a 1,400 by 900 window at 100% (at 8 in it was above the canvas's top, under the ribbon).
     let boss = drop_at(&mut w, "orgchart.executive", 4.0, 5.0);
@@ -63,7 +64,7 @@ fn master_guid(w: &Window, id: u32) -> String {
     master.raw.get("BaseID").unwrap_or_default().to_owned()
 }
 
-fn right_click(w: &mut Window, pos: Pos2) {
+pub(crate) fn right_click(w: &mut Window, pos: Pos2) {
     for _ in 0..3 {
         move_to(w, pos);
     }
@@ -94,7 +95,7 @@ fn info(w: &mut Window, ids: &[u32]) -> Json {
     w.state_mut().execute("orgchart.info", &json!({"ids": ids})).unwrap()
 }
 
-/// With Apply Automatic Layouts to Shape Styles checked, as it starts, a press is two undo steps: "Apply Style", then "Layout" (census).
+/// With Apply Automatic Layouts to Shape Styles checked, as it starts, a press is two undo steps: "Apply Style", then "Layout".
 #[test]
 fn the_change_style_gallery_lists_the_ten_families_and_a_press_moves_the_chart_to_one_and_lays_it_out() {
     let (mut w, [boss, ..]) = with_chart([1400.0, 900.0]);
@@ -154,6 +155,23 @@ fn arrange_subordinates_from_a_positions_menu_asks_how_the_reports_sit_and_ok_ar
     assert_eq!(info(&mut w, &[boss])["selected"][0]["arrangement"], "vertical_right");
 }
 
+/// A program's new drawing under the open Arrange Subordinates dialog closes it: its OK would arrange the position that has that number in the new drawing.
+#[test]
+fn another_drawing_closes_the_arrange_subordinates_dialog() {
+    let (mut w, [boss, ..]) = with_chart([1400.0, 900.0]);
+    run_command(&mut w, "edit.select", json!({"ids": [boss]}));
+    let doc = w.state().session().document().unwrap();
+    let corners = diacraft_engine::draw::shape_corners(doc, 1, boss).unwrap();
+    let (x, y) = (corners.iter().map(|p| p.0).sum::<f64>() / 4.0, corners.iter().map(|p| p.1).sum::<f64>() / 4.0);
+    let on_boss = at(&w, x, y);
+    right_click(&mut w, on_boss);
+    press(&mut w, "menu.ShapeAction.SubordinateOptions");
+    press(&mut w, "menu.ShapeAction.ArrangeSubs");
+    assert!(w.state().element("org_arrange.ok").is_some(), "the dialog is open");
+    run_command(&mut w, "file.new", json!({}));
+    assert!(w.state().element("org_arrange.ok").is_none(), "the dialog is about the drawing that was replaced");
+}
+
 /// Choosing a family in Change Style opens that family's stencil in the Shapes window, the one shown (provisional), and the page keeps the choice
 /// (`orgchart.info`'s `family` and `chosen`); the Org Chart tab stays.
 #[test]
@@ -205,7 +223,6 @@ fn a_round_position_dragged_onto_an_empty_page_shows_an_outline_card() {
     assert_eq!(w.state().ui_panics(), 0);
 }
 
-// ---- Apply Automatic Layouts to Shape Styles (census) -------------------------------------------------------------------------------------
 /// Whether the check item is marked, as the window tells assistive technology. The gallery is opened first when it is not open.
 fn auto_layout_marked(w: &mut Window) -> Option<egui::accesskit::Toggled> {
     if w.state().element("menu.LayoutApplyToShapeStyle").is_none() {
@@ -234,7 +251,7 @@ fn top_step(w: &Window) -> Option<String> {
     w.state().session().history().and_then(|h| h.next_undo_label()).map(str::to_owned)
 }
 
-/// Change Style's last row is **Apply Automatic Layouts to Shape Styles** (census), a check item, checked at the start. Cleared, a family chosen moves
+/// Change Style's last row is **Apply Automatic Layouts to Shape Styles**, a check item, checked at the start. Cleared, a family chosen moves
 /// every position to it and each keeps its centre, in one undo step, "Apply Style", the reporting lines kept; the window keeps the mark, and checked again the chart is
 /// laid out as a second step, "Layout", on top.
 #[test]
@@ -290,7 +307,7 @@ fn a_program_turns_the_mark_and_the_gallery_shows_it() {
 #[test]
 #[ignore = "writes pictures of the families' gallery to ORG_FAMILY_DUMP, for a person to look at"]
 fn a_look_at_the_change_style_gallery() {
-    use crate::stencils::{Textures, paint, save_png};
+    use crate::stencils::stencils::{Textures, paint, save_png};
     let dir = std::path::PathBuf::from(std::env::var_os("ORG_FAMILY_DUMP").expect("ORG_FAMILY_DUMP names the folder to write to"));
     let textures = Textures::default();
     let mut session = diacraft_engine::Session::new();

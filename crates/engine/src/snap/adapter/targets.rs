@@ -1,3 +1,14 @@
+//! Building the library's target set for a page: its guides and margins, and the shapes that do not move, kept for a query that asks again.
+
+use std::sync::Arc;
+
+use craft_snap as cs;
+use diacraft_doc::Document;
+use kurbo::{Point, Rect as KRect};
+
+use super::super::index::Item;
+use super::{Built, Cached, Policy, SnapPage, axis_of, frame_from, id_of};
+
 fn object_of(item: &Item, policy: Policy) -> (cs::Object, Option<cs::TurnedBox>) {
     let lines = policy.no_line_is_no_target;
     // A turned shape lines up by the box round its paths when it has one (row 14), else by the box round its corners.
@@ -84,11 +95,12 @@ fn build(doc: &Document, page: &SnapPage, moving: &[u32], objects: bool, slanted
     Built { targets: Arc::new(b.build()), by_corners_for_cost, no_glue: Arc::new(no_glue) }
 }
 
-/// The targets for a query: the page's last build when it was for the same moving shapes, else a new one (kept).
+/// The targets for a query: the page's last build of that kind, with its shapes or without, when it was for the same moving shapes, else a new one (kept).
 ///
 /// **The shapes that move are keyed by the ones the set leaves out**: those in the index, when shapes are read at all (a set with no shapes leaves none out). A shape that is not
 /// there (the new shape of a drop, which the page was read without; a guide) changes nothing in the set, and so must not make a set built again: the page the window made ready
 /// for a drop's preview, with nothing moving, is the page the command finds.
+pub(super) fn targets_for(doc: &Document, page: &SnapPage, moving: &[u32], objects: bool, slanted: bool, policy: Policy) -> Built {
     let mut key = moving.to_vec();
     key.sort_unstable();
     key.dedup();
@@ -99,7 +111,7 @@ fn build(doc: &Document, page: &SnapPage, moving: &[u32], objects: bool, slanted
         key.clear();
     }
     if let Ok(held) = page.targets.held.lock()
-        && let Some(c) = held.as_ref()
+        && let Some(c) = held.get(usize::from(objects)).and_then(Option::as_ref)
         && c.objects == objects
         && c.slanted == slanted
         && c.policy == policy
@@ -109,8 +121,11 @@ fn build(doc: &Document, page: &SnapPage, moving: &[u32], objects: bool, slanted
     }
     let built = build(doc, page, &key, objects, slanted, policy);
     page.targets.builds.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    if let Ok(mut held) = page.targets.held.lock() {
-        *held = Some(Cached { moving: key, objects, slanted, policy, built: built.clone() });
+    super::super::reads::count(|c| c.target_builds += 1);
+    if let Ok(mut held) = page.targets.held.lock()
+        && let Some(slot) = held.get_mut(usize::from(objects))
+    {
+        *slot = Some(Cached { moving: key, objects, slanted, policy, built: built.clone() });
     }
     built
 }

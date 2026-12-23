@@ -1,49 +1,27 @@
-//! The package's archive, read through the container crate with OPC's rules for its rows: which rows are parts, which is the content
-//! types stream, and whether their names are part names.
+//! The package's archive, read through the container crate with OPC's rules for its rows.
 //!
-//! The archive itself (the end record, the ZIP64 records, the rows, the count, encryption, the method, the ratio and the caps, the layout,
-//! and inflating within the limits) is `diacraft-container`'s, which asks this module's [`Opc`] judge about each row as it reads it and
-//! about the whole list after the last row, before the layout is read. So the order of the checks, and the error a file with several
-//! faults gives, is the order the reader always had:
-//!
-//! 1. **For each row, in order**: its name (refused as written and as a Unicode path field gives it, by the same rules), and a
-//!    folder's data (a folder has none); a part's name as a part name, duplicates (over the names as written as well),
-//!    the count of parts; then the container's encryption, method, ratio, cap and total. The content types stream is told by its
-//!    name as written and is no part: it has its own cap and is not counted.
-//! 2. **After the last row**: the directory is used up (the container's), folders past the first hundred are counted in one warning,
-//!    the stream is there (`missing_content_types`), and no name is the path prefix of another.
-//! 3. **Then the layout, then every entry inflated in order** (the container's).
-//!
-//! A folder is dropped, with a warning naming the first hundred: it is not a part, and its name, as an OPC folder name, is
-//! still judged. Since a folder is told by the name *as written* ending in a slash, a Unicode path field cannot make a file a
-//! folder and so drop it.
+//! The archive itself (the end and ZIP64 records, the rows, the count, encryption, the method, the ratio and the caps, the layout, and
+//! inflating within the limits) is `diacraft-container`'s. The container asks this module's judge about each row as it reads it, and
+//! about the whole list after the last row, before the layout is read; the judge's documentation gives the order of the checks, which
+//! decides the error a file with several faults gives.
+
+mod opc;
+
+pub(crate) use opc::{is_under, slash_first};
+
+use opc::Opc;
+
 use std::sync::Arc;
 
 use diacraft_container::Work;
-use diacraft_container::zip::{Archive, Entry, Judge, Verdict};
+use diacraft_container::zip::{Archive, Bytes};
 
 use crate::content_types::CONTENT_TYPES_ITEM;
 use crate::error::{OpcError, Warning};
 use crate::limits::Limits;
-use crate::name::{check_folder_name, fold, from_item_name, is_rels_part};
 
 /// The signature of a compound file (old Office files, and encrypted packages): R22 `ole_with_package_extension`.
 const OLE_SIGNATURE: [u8; 8] = [0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1];
-
-/// The bytes of a part: inflated by this read, or the caller's own, which the entry was checked to hold ([`read_archive`]'s `known`).
-pub(crate) enum PartData {
-    Own(Vec<u8>),
-    Shared(Arc<[u8]>),
-}
-
-impl PartData {
-    pub(crate) fn bytes(&self) -> &[u8] {
-        match self {
-            PartData::Own(bytes) => bytes,
-            PartData::Shared(bytes) => bytes,
-        }
-    }
-}
 
 /// The inflated bytes of an archive: the parts in archive order, and the content types stream.
 pub(crate) struct Raw {
@@ -59,7 +37,7 @@ pub(crate) struct Raw {
 pub(crate) type Known<'k> = &'k dyn Fn(&str) -> Option<Arc<[u8]>>;
 
 /// Part names with their bytes.
-pub(crate) type NamedParts = Vec<(String, PartData)>;
+pub(crate) type NamedParts = Vec<(String, Bytes)>;
 
 /// Reads `bytes` as the ZIP archive of a package within `limits`. **A part `known` gives bytes for is not inflated when its entry holds them** ([`Archive::holds`]: the row states their
 /// size and checksum, and the entry's data, read and kept nowhere, comes to both): the part is those bytes, shared with the caller. Any other part, and one whose entry holds other
@@ -89,11 +67,11 @@ pub(crate) fn read_archive(bytes: &[u8], limits: &Limits, known: Option<Known<'_
     // The table of names goes before a byte is inflated.
     warnings.extend(judge.into_warnings());
     let rows = archive.rows();
-    let mut data: Vec<PartData> = Vec::with_capacity(archive.entries().len());
+    let mut data: Vec<Bytes> = Vec::with_capacity(archive.entries().len());
     if known.is_none() && threads > 1 {
         // Every entry in the order of the directory, on threads: the same bytes, the same counts and the same first error as one at a time.
         let indices: Vec<usize> = (0..archive.entries().len()).collect();
-        data.extend(archive.inflate_many(&indices, threads, &mut work)?.into_iter().map(PartData::Own));
+        data.extend(archive.inflate_many(&indices, threads, &mut work)?.into_iter().map(Bytes::Owned));
     } else {
         for index in 0..archive.entries().len() {
             // Only a part is looked up (the content types stream is not counted, and is always read).
@@ -102,8 +80,8 @@ pub(crate) fn read_archive(bytes: &[u8], limits: &Limits, known: Option<Known<'_
                 _ => None,
             };
             let part = match shared {
-                Some(bytes) if archive.holds(index, &bytes, &mut work)? => PartData::Shared(bytes),
-                _ => PartData::Own(archive.inflate(index, &mut work)?),
+                Some(bytes) if archive.holds(index, &bytes, &mut work)? => Bytes::Shared(bytes),
+                _ => Bytes::Owned(archive.inflate(index, &mut work)?),
             };
             data.push(part);
         }
@@ -117,19 +95,10 @@ pub(crate) fn read_archive(bytes: &[u8], limits: &Limits, known: Option<Known<'_
             parts.push((entry.name, bytes));
         } else {
             content_types = match bytes {
-                PartData::Own(bytes) => bytes,
-                PartData::Shared(bytes) => bytes.to_vec(),
+                Bytes::Owned(bytes) => bytes,
+                Bytes::Shared(bytes) => bytes.to_vec(),
             };
         }
     }
     Ok(Raw { parts, content_types, warnings, rows })
-}
-
-/// OPC's rules for the rows of the archive. See the module documentation.
-struct Opc<'l> {
-    limits: &'l Limits,
-    fn new(limits: &'l Limits) -> Self {
-    fn into_warnings(self) -> Vec<Warning> {
-/// A row whose Unicode path field gives its name (I2, items 1 and 2 of round 3). The name as written still counts, because
-/// seconds that 50,000 such names took: review round 2, I3), and skips the bytes the two names share a block at a time, which a
 }

@@ -1,3 +1,7 @@
+//! What a check found.
+
+use super::{Cut, Finding, Rule, Severity};
+
 /// What a check found.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Report {
@@ -19,3 +23,7 @@ impl Report {
     }
 
     /// How many findings of a rule the list holds.
+    pub(crate) fn count_rule(&self, rule: Rule) -> usize {
+        self.findings.iter().filter(|f| f.rule == rule).count()
+    }
+}

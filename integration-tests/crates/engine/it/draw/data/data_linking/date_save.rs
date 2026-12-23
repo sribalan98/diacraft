@@ -4,8 +4,8 @@ use diacraft_engine::Session;
 use serde_json::json;
 
 use super::{link_row, rect};
-use crate::native_common::Dir;
-use crate::shapedata::{cell, set as type_value};
+use crate::draw::data::shapedata::{cell, set as type_value};
+use crate::support::native_common::Dir;
 use crate::{blank_session, run};
 
 const DUE: &str = "_VisDM_Due";

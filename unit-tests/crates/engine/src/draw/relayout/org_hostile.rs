@@ -3,21 +3,11 @@
 
 use std::sync::Arc;
 
-use diacraft_doc::{Cell, CellName, Connect, Connects, Document, Row, Section, Shape, ShapeList, Value};
+use diacraft_doc::{Cell, CellName, Connect, Document, Row, Section, Shape, Value};
 
+use super::glue_cost::{cells, doc_of, line};
 use super::org::{Arrangement, ChartRequest, arrange, chart, lay_out, link, positions};
-use crate::draw::page_mut;
-use crate::draw::read::FINDS;
-use crate::draw::scan::NODES_WALKED;
 use crate::stencil::orgchart::MARKER_ROW;
-
-fn cells(shape: &mut Shape, list: &[(&str, &str)]) {
-    let mut sheet = diacraft_doc::Sheet::default();
-    for (name, value) in list {
-        sheet.cells.insert(CellName::new(name), Cell::constant(Value::from_text(value)).with_unit("IN"));
-    }
-    shape.sheet = Arc::new(sheet);
-}
 
 /// A position 1 by 1 with its pin at its middle, at (`x`, `y`): the marker is its own row, as a shape dropped from the stencil has it.
 fn position(id: u32, x: f64, y: f64) -> Shape {
@@ -31,23 +21,8 @@ fn position(id: u32, x: f64, y: f64) -> Shape {
     shape
 }
 
-/// A line from (0, 0) to (2, 0): one-dimensional, so a connector when a `Connect` row glues an end of it.
-fn line(id: u32) -> Shape {
-    let mut line = Shape::new(id);
-    cells(&mut line, &[("BeginX", "0"), ("BeginY", "0"), ("EndX", "2"), ("EndY", "0"), ("PinX", "1"), ("PinY", "0")]);
-    line
-}
-
 fn glue(from: u32, cell: &str, to: u32) -> Connect {
     Connect { from_sheet: from, from_cell: Some(Arc::from(cell)), to_sheet: to, ..Connect::default() }
-}
-
-fn doc_of(shapes: Vec<Shape>, rows: Vec<Connect>) -> Document {
-    let mut doc = Document::new_blank();
-    let page = page_mut(&mut doc, 1).unwrap();
-    page.shapes = ShapeList::from_vec(shapes.into_iter().map(Arc::new).collect());
-    page.connects = Connects::from_vec(rows);
-    doc
 }
 
 /// A boss (shape 1) with `reports` positions under it, each joined by a connector: positions 1 to reports + 1, connectors after them.
@@ -83,12 +58,12 @@ fn a_page_of_a_hundred_thousand_positions_is_refused_before_any_is_read() {
     // 100,000 shapes at the top of the page. The refusal names the limit; the document is as it was and no shape was looked for by its `ID`.
     let mut doc = doc_of((1..=100_000).map(|id| position(id, f64::from(id % 300), f64::from(id / 300))).collect(), Vec::new());
     let before = doc.clone();
-    FINDS.with(|c| c.set(0));
+    crate::tally::draw::reset();
     let err = lay_out(&mut doc, 1, &ChartRequest::default()).unwrap_err();
     assert!(err.message.contains("more than the 60000") && err.message.contains("split the drawing"), "{}", err.message);
     assert!(positions(&doc, 1).is_err() && chart(&doc, 1).is_err());
     assert_eq!(doc, before);
-    assert_eq!(FINDS.with(std::cell::Cell::get), 0, "no search from the top of the page for a shape");
+    assert_eq!(crate::tally::draw::finds(), 0, "no search from the top of the page for a shape");
 }
 
 #[test]
@@ -105,20 +80,20 @@ fn a_manager_with_three_thousand_reports_is_laid_out_in_a_few_walks_of_the_page(
     // Counted, not timed: the page is walked a handful of times and no shape is looked up from its top. Catches a search for each report's place, and a quadratic read of the glue.
     let mut doc = boss_page(3_000);
     let total = doc.page(1).unwrap().shapes.len();
-    NODES_WALKED.with(|c| c.set(0));
-    FINDS.with(|c| c.set(0));
+    crate::tally::draw::reset();
+    crate::tally::draw::reset();
     let laid = lay_out(&mut doc, 1, &ChartRequest::default()).unwrap();
     assert_eq!((laid.positions, laid.done.joins), (3_001, 3_000));
     assert!(laid.done.moved > 0);
-    let walked = NODES_WALKED.with(std::cell::Cell::get);
+    let walked = crate::tally::draw::nodes_walked();
     assert!(walked <= 16 * total, "{walked} nodes walked for a page of {total} shapes");
-    assert!(FINDS.with(std::cell::Cell::get) <= 8, "searches from the top of the page: {}", FINDS.with(std::cell::Cell::get));
+    assert!(crate::tally::draw::finds() <= 8, "searches from the top of the page: {}", crate::tally::draw::finds());
     // The same boss hanging its reports in a column costs the same.
     arrange(&mut doc, 1, 1, Arrangement::VerticalRight).unwrap();
-    NODES_WALKED.with(|c| c.set(0));
+    crate::tally::draw::reset();
     let again = lay_out(&mut doc, 1, &ChartRequest::default()).unwrap();
     assert_eq!(again.done.joins, 3_000);
-    assert!(NODES_WALKED.with(std::cell::Cell::get) <= 16 * total);
+    assert!(crate::tally::draw::nodes_walked() <= 16 * total);
 }
 
 #[test]
@@ -127,14 +102,14 @@ fn a_chain_of_nine_thousand_managers_is_laid_out_and_a_link_that_closes_it_is_re
     // refused by one walk down the chain.
     let mut doc = chain_page(9_000, false);
     let total = doc.page(1).unwrap().shapes.len();
-    NODES_WALKED.with(|c| c.set(0));
+    crate::tally::draw::reset();
     let laid = lay_out(&mut doc, 1, &ChartRequest::default()).unwrap();
     assert_eq!(laid.positions, 9_000);
-    assert!(NODES_WALKED.with(std::cell::Cell::get) <= 16 * total);
-    NODES_WALKED.with(|c| c.set(0));
+    assert!(crate::tally::draw::nodes_walked() <= 16 * total);
+    crate::tally::draw::reset();
     let err = link(&mut doc, 1, 1, 9_000, 0).unwrap_err();
     assert!(err.message.contains("loop"), "{}", err.message);
-    assert!(NODES_WALKED.with(std::cell::Cell::get) <= 4 * total, "the refusal is a few reads of the page");
+    assert!(crate::tally::draw::nodes_walked() <= 4 * total, "the refusal is a few reads of the page");
 }
 
 #[test]
@@ -150,7 +125,7 @@ fn a_ring_of_positions_each_managing_the_next_is_laid_out_and_every_one_is_in_th
 fn with_points(mut shape: Shape) -> Shape {
     let mut section = Section::new("Connection", None);
     for (ix, (x, y)) in [(0.5, 1.0), (0.0, 0.5), (0.5, 0.0), (1.0, 0.5)].into_iter().enumerate() {
-        let mut row = Row { ix: Some(ix as u32), ..Row::default() };
+        let mut row = Row { ix: Some(u32::try_from(ix).unwrap()), ..Row::default() };
         for (name, value) in [("X", x), ("Y", y), ("DirX", 0.0), ("DirY", 0.0), ("Type", 0.0)] {
             row.cells.insert(CellName::new(name), Cell::constant(Value::from_text(&value.to_string())));
         }
@@ -188,19 +163,19 @@ fn a_link_to_a_manager_with_ten_thousand_reports_on_a_crowded_page_is_a_few_walk
     let mut doc = crowded_page(20_000);
     let total = doc.page(1).unwrap().shapes.len();
     assert_eq!(total, 40_002);
-    NODES_WALKED.with(|c| c.set(0));
-    FINDS.with(|c| c.set(0));
+    crate::tally::draw::reset();
+    crate::tally::draw::reset();
     diacraft_doc::work::reset();
     let linked = link(&mut doc, 1, 10_002, 1, 0).unwrap();
     assert!(linked.changed && linked.replaced.is_empty());
     let searched = diacraft_doc::work::finds_visited();
-    let walked = NODES_WALKED.with(std::cell::Cell::get);
+    let walked = crate::tally::draw::nodes_walked();
     assert!(
         searched <= 4 * total as u64,
         "{searched} nodes visited by searches from the top of a page of {total} shapes: a search for each of 10,000 reports"
     );
     assert!(walked <= 16 * total, "{walked} nodes walked for a page of {total} shapes");
-    assert!(FINDS.with(std::cell::Cell::get) <= 8, "searches from the top of the page: {}", FINDS.with(std::cell::Cell::get));
+    assert!(crate::tally::draw::finds() <= 8, "searches from the top of the page: {}", crate::tally::draw::finds());
     // The report is the manager's last: past every other in the layout's frame (down and to the right on a page that flows down).
     let doc_ref = &doc;
     let reader = crate::draw::read::Reader::new(doc_ref);
@@ -217,11 +192,11 @@ fn a_link_to_a_manager_with_ten_thousand_reports_on_a_crowded_page_is_a_few_walk
 fn a_page_of_a_hundred_thousand_shapes_refuses_a_link_in_words_before_any_search() {
     let mut doc = crowded_page(80_000);
     let before = doc.clone();
-    NODES_WALKED.with(|c| c.set(0));
+    crate::tally::draw::reset();
     diacraft_doc::work::reset();
     let err = link(&mut doc, 1, 10_002, 1, 0).unwrap_err();
     assert!(err.message.contains("more than the 60000") && err.message.contains("split the drawing"), "{}", err.message);
     assert_eq!(doc, before);
     assert_eq!(diacraft_doc::work::finds_visited(), 0, "no search");
-    assert_eq!(NODES_WALKED.with(std::cell::Cell::get), 0, "no walk");
+    assert_eq!(crate::tally::draw::nodes_walked(), 0, "no walk");
 }

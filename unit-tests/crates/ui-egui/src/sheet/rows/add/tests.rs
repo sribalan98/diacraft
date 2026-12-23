@@ -1,3 +1,4 @@
+use super::*;
 
 #[test]
 fn the_editing_groups_controls_name_their_section() {

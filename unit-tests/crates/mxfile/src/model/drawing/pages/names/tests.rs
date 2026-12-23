@@ -4,7 +4,7 @@ fn limits() -> crate::Limits {
     crate::Limits::default()
 }
 
-/// The security finding on `Names::unique`: names that differ only past the cut share the candidates `unique` makes, and a memo of each whole name made each new one walk the
+/// `Names::unique`: names that differ only past the cut share the candidates `unique` makes, and a memo of each whole name made each new one walk the
 /// numbers all the others had used. Each name is asked for twice, so that the second is taken and needs a candidate.
 #[test]
 fn names_that_share_a_cut_prefix_cost_a_try_each_and_not_the_ones_before_them() {
@@ -96,4 +96,3 @@ fn the_names_of_a_read_are_charged_to_its_work_and_refused_past_it() {
     assert_eq!(refused.map(|e| e.class), Some("drawio_too_complex"));
     assert!(reading.report.work.name_tries <= 10);
 }
-

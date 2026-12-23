@@ -1,3 +1,5 @@
+//! A branch of the tree.
+
 /// A branch of the tree.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Branch {
@@ -53,10 +55,12 @@ impl Branch {
     }
 
     /// Whether the branch is unfolded before the person has chosen: the pages are, the rest is not.
+    pub(super) const fn unfolded_at_first(self) -> bool {
         matches!(self, Branch::ForegroundPages | Branch::BackgroundPages)
     }
 
     /// The branch a master with these pattern flags is listed under.
+    pub(super) fn of_master(flags: Option<u32>) -> Branch {
         match flags {
             Some(1 | 65) => Branch::LinePatterns,
             Some(2 | 1026) => Branch::LineEnds,
@@ -68,3 +72,11 @@ impl Branch {
 
 impl Branch {
     /// Where the branch is in [`Branch::ALL`].
+    pub(super) fn at(self) -> usize {
+        Branch::ALL.iter().position(|b| *b == self).unwrap_or(0)
+    }
+}
+
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/ui-egui/src/panes/explorer/branch/tests.rs"]
+mod tests;

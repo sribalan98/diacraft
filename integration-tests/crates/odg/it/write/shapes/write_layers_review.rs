@@ -1,4 +1,4 @@
-//! The fixes of the full review. Each case runs with the real writer, and the echo control at the end fails every one.
+//! Cases of the writer, each pinned. Each case runs with the real writer, and the echo control at the end fails every one.
 //!
 //! * A new shape's layer is predicted from the layer set of the **markup** (what the reader resolves `draw:layer` against, before DiaCraft's document file puts
 //!   its own rows over it), and a name is written only when that row of the markup has the name the model's row has.
@@ -11,17 +11,17 @@ use std::sync::Arc;
 use diacraft_doc::{Cell, CellName, Document, Row, Section, SectionKey, TextPart, Value};
 use diacraft_odg::{Limits, OriginalPackage, WriteError, WriteOptions, WriteWork, read, write_counted};
 
-use crate::drawing::Drawing;
-use crate::write_core::{Open, Saver, echo, echo_says_edited, open, open_bytes, part, real};
-use crate::write_kept_dropped::{T1, cell_number, edit_cell, layer_attr, layered_drawing, row_of, shape_in, style_of};
-use crate::write_new::{push_shape, rectangle};
-use crate::write_page_ops::{new_page, page_mut};
-use crate::write_runs::{chars, set_parts, set_row};
+use crate::support::drawing::Drawing;
+use crate::write::package::write_kept_dropped::{T1, cell_number, edit_cell, layer_attr, layered_drawing, row_of, shape_in, style_of};
+use crate::write::plan::write_core::{Open, Saver, echo, echo_says_edited, open, open_bytes, part, real};
+use crate::write::shapes::write_new::{push_shape, rectangle};
+use crate::write::splice::write_page_ops::{new_page, page_mut};
+use crate::write::text::write_runs::{chars, set_parts, set_row};
+
 /// The steps 200 more runs add, as the writer counts them (ten for each run: its own, its tokens, its segments, the plan's and the check's; and one more for each of
 /// the runs whose row changed, every other one). It is a count of the writer's, and moves with it.
 const STEPS_FLOOR: u64 = 2_100;
 
-/// M08, M09, and the view box of the `draw:path` row: an edit of a path regenerates `svg:viewBox` **as the file's own box, re-spelled with its origin** (four numbers
 const CASES: [Case; 19] = [
     ("a_new_shape_on_a_layer_renamed_before_keeps_it_on_reopen", a_new_shape_on_a_layer_renamed_before_keeps_it_on_reopen),
     ("a_rename_and_a_new_shape_in_one_save_write_layout_and_carry_the_layer", a_rename_and_a_new_shape_in_one_save_write_layout_and_carry_the_layer),
@@ -74,6 +74,8 @@ const CASES: [Case; 19] = [
     ),
 ];
 
+type Case = (&'static str, fn(&Saver));
+
 /// The text a cell holds.
 fn text_of(cell: Option<&Cell>) -> Option<String> {
     cell.and_then(|c| c.value.as_ref()).map(|v| v.text().to_owned())
@@ -122,9 +124,9 @@ fn rectangle_on(id: u32, name: &str, member: &str) -> diacraft_doc::Shape {
     shape
 }
 
-/// The review's recipe: the layers are `Notes` and `Other`; row 0 is renamed `Comments` and saved (the document file carries it, `styles.xml` still says
+/// The layers are `Notes` and `Other`; row 0 is renamed `Comments` and saved (the document file carries it, `styles.xml` still says
 /// `Notes`); a rectangle is added on row 0 and saved. The reader resolves `draw:layer` against the markup's set, so a name written from the model's rows (`Comments`)
-/// names no layer of the markup: the shape lost its layer on reopening, with nothing in tier 2 and no read-back to say so. The layer is now written as the markup's row
+/// names no layer of the markup: the shape would lose its layer on reopening, with nothing in tier 2 and no read-back to say so. The layer is written as the markup's row
 /// has it only when its name is the model's, and `layout` with the cell in tier 2 otherwise: reopened, the shape is on row 0.
 fn a_new_shape_on_a_layer_renamed_before_keeps_it_on_reopen(save: &Saver) {
     let mut o = open(&layered_drawing());
@@ -264,7 +266,7 @@ fn many_runs_in(spans: usize, attrs: usize, limits: &Limits, flat: bool) -> Open
     let body: String = (0..spans).map(|_| r#"<text:span text:style-name="T1">x</text:span>"#).collect();
     let mut d = Drawing::a4().auto(&heavy_style(attrs)).page(&shape_in(&format!("<text:p>{body}</text:p>")));
     d.ns.push_str(r#" xmlns:xx="urn:example:foreign""#);
-    let mut o = if flat { open_bytes_with(crate::flat::Flat::of(&d).bytes(), limits) } else { open_with(&d, limits) };
+    let mut o = if flat { open_bytes_with(crate::package::flat::Flat::of(&d).bytes(), limits) } else { open_with(&d, limits) };
     let mut parts = Vec::new();
     for k in 1..=spans {
         let ix = u32::try_from(k).unwrap_or(u32::MAX);
@@ -276,7 +278,7 @@ fn many_runs_in(spans: usize, attrs: usize, limits: &Limits, flat: bool) -> Open
     o
 }
 
-/// The review's recipe, scaled to a tree limit of 60,000 items: a style of 100 unmapped attributes named by many spans, and each run given a size of its own. Each
+/// At a tree limit of 60,000 items: a style of 100 unmapped attributes named by many spans, and each run given a size of its own. Each
 /// distinct row of a run is a copy of the whole style (the other spans keep the old one; what no cell maps stays), so the part grows by the style's items for each
 /// run. A save that makes copies charges the items before it makes them against what the reader reads of one part, and refuses in words past it: **every file a save
 /// gives reads again with the limits it was saved with**, and a retext that would make one that does not is refused with nothing written.
@@ -311,9 +313,9 @@ fn a_retext_that_gives_many_runs_a_style_each_saves_a_file_that_reads_again_or_i
     }
 }
 
-/// The review's recipe at its own size: a text style of 400 unmapped attributes, 10,000 one-character spans that name it, each run given a size of its own. The writer
-/// before this round made a copy of the style for each run and saved a content part of 200 MB that the reader refuses (`xml_too_complex`); it is now refused in words,
-/// when the copies it would make no longer fit the reader's limit on one part (about 200 MB are held while it makes them). Run by hand:
+/// A text style of 400 unmapped attributes, 10,000 one-character spans that name it, each run given a size of its own. A copy of the style for each run
+/// would save a content part of 200 MB that the reader refuses (`xml_too_complex`), so it is refused in words
+/// when the copies it would make do not fit the reader's limit on one part (about 200 MB are held while it makes them). Run by hand:
 /// `cargo nextest run -p diacraft-odg --run-ignored only -E 'test(the_reviews_recipe)' --no-capture`.
 #[test]
 #[ignore = "the review's recipe at its own size (400 attributes, 10,000 spans): about 200 MB are held while it is refused; run by hand"]
@@ -333,12 +335,12 @@ fn the_reviews_recipe_at_its_own_size_is_refused_in_words_and_not_saved_as_a_fil
 
 /// Sets the text of the shape `id` of the first page.
 pub(crate) fn set_text_of(o: &mut Open, id: u32, parts: Vec<TextPart>) {
-    crate::write_core::shape_mut(&mut o.doc, 0, id).text = Some(Arc::new(diacraft_doc::Text { parts, ..Default::default() }));
+    crate::write::plan::write_core::shape_mut(&mut o.doc, 0, id).text = Some(Arc::new(diacraft_doc::Text { parts, ..Default::default() }));
 }
 
 /// Puts the row `ix` of `section` of the shape `id`, with `cells` (numbers), replacing the row of that `IX`.
 pub(crate) fn set_row_of(o: &mut Open, id: u32, section: &str, ix: u32, cells: &[(&str, f64)]) {
-    let sheet = Arc::make_mut(&mut crate::write_core::shape_mut(&mut o.doc, 0, id).sheet);
+    let sheet = Arc::make_mut(&mut crate::write::plan::write_core::shape_mut(&mut o.doc, 0, id).sheet);
     let at = match sheet.sections.iter().position(|s| s.name.as_str() == section) {
         Some(at) => at,
         None => {
@@ -359,7 +361,7 @@ pub(crate) fn set_row_of(o: &mut Open, id: u32, section: &str, ix: u32, cells: &
 
 /// Puts the row `to` of `section` of the shape `id` as a copy of its row `from` with the numbers of `cells` set.
 fn copy_row(o: &mut Open, id: u32, section: &str, (from, to): (u32, u32), cells: &[(&str, f64)]) {
-    let sheet = Arc::make_mut(&mut crate::write_core::shape_mut(&mut o.doc, 0, id).sheet);
+    let sheet = Arc::make_mut(&mut crate::write::plan::write_core::shape_mut(&mut o.doc, 0, id).sheet);
     let section = Arc::make_mut(sheet.sections.iter_mut().find(|s| s.name.as_str() == section).unwrap_or_else(|| panic!("no section")));
     let mut row = section.rows.iter().find(|r| r.ix == Some(from)).map(|r| (**r).clone()).unwrap_or_else(|| panic!("no row {from}"));
     row.ix = Some(to);
@@ -383,7 +385,7 @@ fn aligns(doc: &Document, name: &str) -> Vec<Option<f64>> {
             TextPart::Chars(c) => {
                 for ch in c.chars() {
                     if at_start {
-                        out.push(row.and_then(|ix| crate::write_runs::row_cell(shape, "Paragraph", ix, "HorzAlign")));
+                        out.push(row.and_then(|ix| crate::write::text::write_runs::row_cell(shape, "Paragraph", ix, "HorzAlign")));
                     }
                     at_start = ch == '\n';
                 }
@@ -400,9 +402,9 @@ fn three_shapes() -> Drawing {
     let style = r#"<style:style style:name="P1" style:family="paragraph"><style:paragraph-properties fo:text-align="center"/></style:style>"#;
     let body = format!(
         "{}{}{}",
-        crate::write_runs::shape("w", "1cm", "<text:p>w</text:p>"),
-        crate::write_runs::shape("x", "6cm", r#"<text:p text:style-name="P1">ab</text:p>"#),
-        crate::write_runs::shape("y", "11cm", "<text:p>zz</text:p>")
+        crate::write::text::write_runs::shape("w", "1cm", "<text:p>w</text:p>"),
+        crate::write::text::write_runs::shape("x", "6cm", r#"<text:p text:style-name="P1">ab</text:p>"#),
+        crate::write::text::write_runs::shape("y", "11cm", "<text:p>zz</text:p>")
     );
     Drawing::a4().auto(style).page(&body)
 }
@@ -460,8 +462,8 @@ fn the_style_of_a_paragraph_a_new_one_is_beside_is_copied_and_not_edited_where_i
 /// gives each a copy, and the style nothing names is taken out.
 fn a_run_split_in_two_keeps_the_style_for_the_half_that_is_as_it_was(save: &Saver) {
     // The first half sized, the second as it was: `T1` is needed as it is.
-    let mut o = open(&crate::write_kept_dropped::run_drawing());
-    let id = crate::write_runs::id_of(&o.doc);
+    let mut o = open(&crate::write::package::write_kept_dropped::run_drawing());
+    let id = crate::write::text::write_runs::id_of(&o.doc);
     let size = |points: f64| [("Size", points / 72.0)];
     copy_row(&mut o, id, "Character", (1, 2), &size(20.0));
     set_text_of(&mut o, id, vec![TextPart::Pp(0), chars("ab"), TextPart::Cp(2), chars("c"), TextPart::Cp(1), chars("d")]);
@@ -475,8 +477,8 @@ fn a_run_split_in_two_keeps_the_style_for_the_half_that_is_as_it_was(save: &Save
     let sizes: Vec<i64> = (0..4).filter_map(|ix| cell_number(&back.doc, "Character", ix, "Size")).map(|v| (v * 72.0).round() as i64).collect();
     assert!(sizes.contains(&20) && sizes.contains(&12), "the runs read back at 20 pt and 12 pt: {sizes:?}");
     // A new size for each half: two copies, and `T1` goes.
-    let mut o = open(&crate::write_kept_dropped::run_drawing());
-    let id = crate::write_runs::id_of(&o.doc);
+    let mut o = open(&crate::write::package::write_kept_dropped::run_drawing());
+    let id = crate::write::text::write_runs::id_of(&o.doc);
     copy_row(&mut o, id, "Character", (1, 2), &size(20.0));
     copy_row(&mut o, id, "Character", (1, 3), &size(30.0));
     set_text_of(&mut o, id, vec![TextPart::Pp(0), chars("ab"), TextPart::Cp(2), chars("c"), TextPart::Cp(3), chars("d")]);
@@ -490,15 +492,16 @@ fn a_run_split_in_two_keeps_the_style_for_the_half_that_is_as_it_was(save: &Save
     assert!(!again.edited && again.bytes == saved.bytes, "a second save is no edit");
 }
 
-// ---------------------------------------------------------------------------------------------------------------------------------------
-// Item 7 of for groups.
-
 /// A group of the file (`draw:g`, two shapes), whose frame cells are what the reader rebuilds from the box of its members: `LocPinX` and `LocPinY` the formulas
 /// `Width*0.5` and `Height*0.5`. The place of its pin set as a number with the pin compensating (the frame as it was), and a formula set on a frame cell, are carried by
-/// no entry of the document file (a group's entry never carries its frame), and the save said it had nothing to write and the pin was the box's centre on reopening:
+/// no entry of the document file (a group's entry never carries its frame):
 /// they are refused in words. A cell of the group that is no frame cell is the document file's, and a group that is not edited is not.
 fn a_groups_pin_changed_as_a_number_or_a_formula_is_refused_in_words(save: &Saver) {
-    let body = format!(r#"<draw:g draw:name="G">{}{}</draw:g>"#, crate::write_core::custom("A", "1cm"), crate::write_core::custom("B", "6cm"));
+    let body = format!(
+        r#"<draw:g draw:name="G">{}{}</draw:g>"#,
+        crate::write::plan::write_core::custom("A", "1cm"),
+        crate::write::plan::write_core::custom("B", "6cm")
+    );
     let o = open(&Drawing::a4().page(&body));
     let group = o.doc.pages.get(0).and_then(|p| p.shapes.get(0)).cloned().unwrap_or_else(|| panic!("no group"));
     assert_eq!(group.kind, diacraft_doc::ShapeType::Group);
@@ -506,7 +509,7 @@ fn a_groups_pin_changed_as_a_number_or_a_formula_is_refused_in_words(save: &Save
     assert!(group.sheet.cell("LocPinX").is_some_and(|c| c.formula.text() == Some("Width*0.5")), "the reader's group has the formula");
     let edited = |change: &dyn Fn(&mut diacraft_doc::Sheet)| {
         let mut doc = o.doc.clone();
-        change(Arc::make_mut(&mut crate::write_core::shape_mut(&mut doc, 0, group.id).sheet));
+        change(Arc::make_mut(&mut crate::write::plan::write_core::shape_mut(&mut doc, 0, group.id).sheet));
         save(&doc, &o.bytes, &o.index)
     };
     let constant = |v: f64| Cell::read(None, Some(&v.to_string()), Some("IN"), None, &mut 1_000);
@@ -567,21 +570,21 @@ fn a_copy_is_never_given_the_name_of_a_common_style(save: &Saver) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------------------
-// The counts and the guards the full review's hand deletions found no test for. Each pins a statement of the writer by what the save counted or wrote, and
-// each was shown to fail with that statement taken out (the report names the deletions).
+// The counts and the guards for statements of the writer that a hand deletion can take out. Each pins a statement of the writer by what the save
+// counted or wrote, and fails with that statement taken out.
 
 /// A save, counted, with the limits given (`Limits::default()` for none).
 fn counted(o: &Open, limits: &Limits) -> (Result<diacraft_odg::Written, WriteError>, WriteWork) {
     save_with(o, limits)
 }
 
-/// M01: the skew a route takes out is an attribute written like any other: a save that reroutes the connector of the file writes one attribute more than the same save
+/// The skew a route takes out is an attribute written like any other: a save that reroutes the connector of the file writes one attribute more than the same save
 /// where the connector has no skew, and the cap on attributes written counts it.
 #[test]
 fn the_skew_a_route_takes_out_is_charged_as_an_attribute_written() {
-    use crate::drawing::cm;
-    use crate::write_core::{move_by, num_of, set_num, shape_mut};
-    use crate::write_more::{connector_drawing, set_route_end};
+    use crate::support::drawing::cm;
+    use crate::write::plan::write_core::{move_by, num_of, set_num, shape_mut};
+    use crate::write::plan::write_more::{connector_drawing, set_route_end};
     let rerouted = |d: &Drawing| {
         let mut o = open(d);
         move_by(&mut o.doc, 0, 1, 1.0, 0.0);
@@ -592,13 +595,13 @@ fn the_skew_a_route_takes_out_is_charged_as_an_attribute_written() {
         let (saved, work) = counted(&o, &Limits::default());
         (saved.unwrap_or_else(|e| panic!("{e}")), work)
     };
-    let (with, with_work) = rerouted(&crate::write_kept_dropped::skewed_drawing());
+    let (with, with_work) = rerouted(&crate::write::package::write_kept_dropped::skewed_drawing());
     let (without, without_work) = rerouted(&connector_drawing());
     assert!(!part(&with.bytes, "content.xml").contains("line-skew"), "the skew went with the route");
     assert!(!part(&without.bytes, "content.xml").contains("line-skew"));
     assert_eq!(with_work.attributes_written, without_work.attributes_written + 1, "the skew taken out is one attribute written more");
     // The cap counts it: one attribute fewer than the save writes is refused.
-    let mut o = open(&crate::write_kept_dropped::skewed_drawing());
+    let mut o = open(&crate::write::package::write_kept_dropped::skewed_drawing());
     move_by(&mut o.doc, 0, 1, 1.0, 0.0);
     {
         let c = shape_mut(&mut o.doc, 0, 2);
@@ -614,7 +617,7 @@ fn the_skew_a_route_takes_out_is_charged_as_an_attribute_written() {
     );
 }
 
-/// M02, M03: **every byte of a style copied, and of the keys kept for the copies, is charged** to the bytes a save may copy. The save of a style two spans share makes one
+/// **Every byte of a style copied, and of the keys kept for the copies, is charged** to the bytes a save may copy. The save of a style two spans share makes one
 /// copy: the bytes charged for it are the bytes put in (the style as the file has it, with the size), and the keys of the styles made are charged too.
 #[test]
 fn a_save_that_copies_a_style_charges_the_bytes_of_the_copy_and_of_its_key() {
@@ -663,7 +666,7 @@ fn held_and_steps(n: usize) -> (u64, u64) {
     (room.saturating_sub(work.memory_room), work.order_steps)
 }
 
-/// M04, M05, M13: a paragraph written whole holds what its runs need and counts the steps of walking them. The style each run's span names costs the memory a save may
+/// A paragraph written whole holds what its runs need and counts the steps of walking them. The style each run's span names costs the memory a save may
 /// hold (`RUN_STYLE_BYTES` and the name's bytes, for each run of the file's paragraph), the spans kept cost theirs, and the steps are the runs, the tokens and the
 /// segments walked, and one more for each run whose row changed. Between 100 and 300 runs, each added run adds at least what it is charged: 34 bytes beside the 160 of a
 /// span kept (every other run is), and 13 steps for the pair of runs (the one that changed and the one kept: 4 for the paragraph's runs and tokens, 2 for the segments,
@@ -678,11 +681,12 @@ fn the_runs_of_a_paragraph_written_whole_are_charged_to_the_memory_a_save_holds_
     assert!(steps >= STEPS_FLOOR, "the steps the runs take: {steps}");
 }
 
+/// The view box of the `draw:path` row: an edit of a path regenerates `svg:viewBox` **as the file's own box, re-spelled with its origin** (four numbers
 /// and spaces, `10 20 1000 1000` for `10,20,1000,1000`), and not as `0 0 W H`; a box the new text could not say (a number of more places than the text writes) is left as
 /// the file has it; and the polygon's row says the opposite: its edit keeps the view box, as it is spelled.
 #[test]
 fn a_paths_view_box_is_the_files_own_re_spelled_with_its_origin_and_a_polygons_is_kept() {
-    let frame = crate::write_kept_dropped::FRAME;
+    let frame = crate::write::package::write_kept_dropped::FRAME;
     let path = |view_box: &str| {
         Drawing::a4().page(&format!(
             r#"<draw:path draw:name="p" {frame} svg:viewBox="{view_box}" svg:d="M 10 20 L 1010 20 L 1010 1020 L 10 1020 Z"><text:p/></draw:path>"#
@@ -690,8 +694,8 @@ fn a_paths_view_box_is_the_files_own_re_spelled_with_its_origin_and_a_polygons_i
     };
     let edited = |d: &Drawing| {
         let mut o = open(d);
-        let id = crate::write_kept_dropped::id_of(&o.doc, "p");
-        crate::write_kept_dropped::with_a_fifth_point(&mut o.doc, id);
+        let id = crate::write::package::write_kept_dropped::id_of(&o.doc, "p");
+        crate::write::package::write_kept_dropped::with_a_fifth_point(&mut o.doc, id);
         let saved = real(&o.doc, &o.bytes, &o.index).unwrap_or_else(|e| panic!("{e}"));
         let content = part(&saved.bytes, "content.xml");
         assert!(read(&saved.bytes, &Limits::default()).is_ok());
@@ -708,9 +712,9 @@ fn a_paths_view_box_is_the_files_own_re_spelled_with_its_origin_and_a_polygons_i
     let body =
         format!(r#"<draw:polygon draw:name="g" {frame} svg:viewBox="0,0,1000,1000" draw:points="0,0 1000,0 500,1000"><text:p/></draw:polygon>"#);
     let mut o = open(&Drawing::a4().page(&body));
-    let id = crate::write_kept_dropped::id_of(&o.doc, "g");
+    let id = crate::write::package::write_kept_dropped::id_of(&o.doc, "g");
     {
-        let sheet = Arc::make_mut(&mut crate::write_core::shape_mut(&mut o.doc, 0, id).sheet);
+        let sheet = Arc::make_mut(&mut crate::write::plan::write_core::shape_mut(&mut o.doc, 0, id).sheet);
         let section = Arc::make_mut(sheet.sections.iter_mut().find(|s| s.name.as_str() == "Geometry").unwrap_or_else(|| panic!("no geometry")));
         let row = Arc::make_mut(&mut section.rows[2]);
         for (cell, v) in [("X", 0.25), ("Y", 0.25)] {
@@ -723,7 +727,7 @@ fn a_paths_view_box_is_the_files_own_re_spelled_with_its_origin_and_a_polygons_i
     assert!(content.contains(r#"svg:viewBox="0,0,1000,1000""#), "the polygon's view box is as the file spells it: {content}");
 }
 
-/// M16: a style with no properties of the kind that an edit only takes attributes out of (a cell gone that the style's parent gives) makes no empty element and no copy:
+/// A style with no properties of the kind that an edit only takes attributes out of (a cell gone that the style's parent gives) makes no empty element and no copy:
 /// a style a single span names stays as it is, and so does one two spans share.
 fn an_edit_that_only_takes_attributes_out_of_a_style_with_no_properties_changes_no_style(save: &Saver) {
     let strong = r#"<style:style style:name="Strong" style:family="text"><style:text-properties fo:font-weight="bold" fo:text-transform="uppercase"/></style:style>"#;
@@ -735,7 +739,7 @@ fn an_edit_that_only_takes_attributes_out_of_a_style_with_no_properties_changes_
         let d = Drawing::a4().common(strong).auto(empty).page(&shape_in(spans));
         let mut o = open(&d);
         assert_eq!(cell_number(&o.doc, "Character", 1, "Case"), Some(1.0), "uppercase through the parent: {}", row_of(&o.doc, "Character", 1));
-        crate::write_kept_dropped::drop_cell(&mut o, "Character", 1, "Case");
+        crate::write::package::write_kept_dropped::drop_cell(&mut o, "Character", 1, "Case");
         let saved = save(&o.doc, &o.bytes, &o.index).unwrap_or_else(|e| panic!("shared {shared}: {e}"));
         assert!(
             saved.edited && saved.bytes != o.bytes,
@@ -755,8 +759,8 @@ fn an_edit_that_only_takes_attributes_out_of_a_style_with_no_properties_changes_
 /// looks at): the neighbour's style is therefore not edited where it stands, though nothing else names it. `ab` and a bold-underlined `cd` of 12 pt; `cd` is given 20 pt
 /// and a new paragraph `ef` is put in after it in the old row (12 pt): `cd` has a copy and `ef` has the style as it was.
 fn the_style_of_a_run_a_new_paragraph_is_beside_is_copied_and_not_edited_where_it_stands(save: &Saver) {
-    let mut o = open(&crate::write_kept_dropped::run_drawing());
-    let id = crate::write_runs::id_of(&o.doc);
+    let mut o = open(&crate::write::package::write_kept_dropped::run_drawing());
+    let id = crate::write::text::write_runs::id_of(&o.doc);
     copy_row(&mut o, id, "Character", (1, 2), &[("Size", 20.0 / 72.0)]);
     set_text_of(&mut o, id, vec![TextPart::Pp(0), chars("ab"), TextPart::Cp(2), chars("cd\n"), TextPart::Cp(1), chars("ef")]);
     let saved = save(&o.doc, &o.bytes, &o.index).unwrap_or_else(|e| panic!("{e}"));
@@ -779,8 +783,8 @@ fn the_index_made_after_an_edit_in_place_leaves_out_the_style_edited(save: &Save
     let style = r#"<style:style style:name="P1" style:family="paragraph"><style:paragraph-properties fo:text-align="center"/></style:style>"#;
     let body = format!(
         "{}{}",
-        crate::write_runs::shape("x", "6cm", r#"<text:p text:style-name="P1">ab</text:p>"#),
-        crate::write_runs::shape("y", "11cm", "<text:p>zz</text:p>")
+        crate::write::text::write_runs::shape("x", "6cm", r#"<text:p text:style-name="P1">ab</text:p>"#),
+        crate::write::text::write_runs::shape("y", "11cm", "<text:p>zz</text:p>")
     );
     let mut o = open(&Drawing::a4().auto(style).page(&body));
     let ids: Vec<u32> = o.doc.pages.get(0).unwrap().shapes.iter().map(|s| s.id).collect();
@@ -816,7 +820,7 @@ fn a_copy_that_changes_nothing_charges_no_items() {
 /// style a single span names is one attribute and the element's room.
 #[test]
 fn a_style_edited_where_it_stands_is_charged_what_the_edit_adds() {
-    let mut o = open(&crate::write_kept_dropped::run_drawing());
+    let mut o = open(&crate::write::package::write_kept_dropped::run_drawing());
     edit_cell(&mut o, "Character", 1, "Size", 14.0 / 72.0);
     let (saved, work) = save_with(&o, &Limits::default());
     let saved = saved.unwrap_or_else(|e| panic!("{e}"));
@@ -831,7 +835,7 @@ fn a_style_edited_where_it_stands_is_charged_what_the_edit_adds() {
     assert_eq!(work.copied_items, 0, "nothing was added, and what was charged is given back");
 }
 
-/// The review's recipe for the clone of a graphic style: many shapes share a style of 100 attributes no cell maps, and each is given a fill colour of its own. A clone is
+/// The clone of a graphic style: many shapes share a style of 100 attributes no cell maps, and each is given a fill colour of its own. A clone is
 /// the whole style, so its items are charged against what the reader reads of one part: the save is made and reads again, or it is refused in words.
 #[test]
 fn the_clone_of_a_shared_graphic_style_is_charged_against_what_the_reader_reads() {
@@ -853,7 +857,7 @@ fn the_clone_of_a_shared_graphic_style_is_charged_against_what_the_reader_reads(
         let mut o = open_with(&d, &limits);
         let ids: Vec<u32> = o.doc.pages.get(0).unwrap().shapes.iter().map(|s| s.id).collect();
         for (k, id) in ids.iter().enumerate() {
-            let sheet = Arc::make_mut(&mut crate::write_core::shape_mut(&mut o.doc, 0, *id).sheet);
+            let sheet = Arc::make_mut(&mut crate::write::plan::write_core::shape_mut(&mut o.doc, 0, *id).sheet);
             sheet.cells.insert(CellName::new("FillForegnd"), Cell::constant(Value::from_text(&format!("#{:06x}", 0x10_0000 + k))));
         }
         let (saved, work) = save_with(&o, &limits);
@@ -876,12 +880,12 @@ fn the_clone_of_a_shared_graphic_style_is_charged_against_what_the_reader_reads(
 /// A drawing of `layers` layers (`L0` to `L<n-1>`) on the page, whose first shape is moved; with `add` a rectangle is put on its row 0 as well. What the save counted
 /// of steps, and what it held of the memory a save may hold.
 fn layer_costs(layers: usize, add: bool) -> (u64, u64) {
-    let mut d = Drawing::a4().page(&crate::write_core::custom("s1", "1cm"));
+    let mut d = Drawing::a4().page(&crate::write::plan::write_core::custom("s1", "1cm"));
     let rows: String = (0..layers).map(|k| format!(r#"<draw:layer draw:name="L{k}"/>"#)).collect();
     d.masters = d.masters.replace(r#"<draw:layer draw:name="measurelines"/>"#, &format!(r#"<draw:layer draw:name="measurelines"/>{rows}"#));
     let limits = Limits::default();
     let mut o = open_with(&d, &limits);
-    crate::write_core::move_by(&mut o.doc, 0, 1, 1.0, 0.0);
+    crate::write::plan::write_core::move_by(&mut o.doc, 0, 1, 1.0, 0.0);
     if add {
         let id = o.index.next_id(0).unwrap_or(2);
         push_shape(&mut o.doc, rectangle_on(id, "R", "0"));
@@ -935,13 +939,13 @@ fn a_new_shape_on_a_page_whose_own_layer_set_is_empty_is_not_written_by_the_docu
 /// reads back as that row (the reader's rows of the pages are what the save predicts from; with none, as was the case in this round's first build, `layout` was written and
 /// the cell carried, and a shape on `Other` was on `layout` to every other program). A layer renamed in a flat drawing is refused as a change of the page's own layers.
 fn a_new_shape_in_a_flat_drawing_is_written_on_the_layer_the_markup_has_for_it(save: &Saver) {
-    let flat = || crate::flat::Flat::of(&layered_drawing()).bytes();
+    let flat = || crate::package::flat::Flat::of(&layered_drawing()).bytes();
     // Row 1 (`Other`) is the markup's too.
     let mut o = open_bytes(flat());
     let id = o.index.next_id(0).unwrap_or(2);
     push_shape(&mut o.doc, rectangle_on(id, "S", "1"));
     let saved = save(&o.doc, &o.bytes, &o.index).unwrap_or_else(|e| panic!("{e}"));
-    let text = crate::flat_write::text_of(&saved.bytes);
+    let text = crate::package::flat_write::text_of(&saved.bytes);
     assert_eq!(layer_attr(&text, "S").as_deref(), Some("Other"), "{text}");
     assert_eq!(layer_member(&open_bytes(saved.bytes.clone()).doc, 0, "S").as_deref(), Some("1"));
     let again = save(&o.doc, &saved.bytes, &saved.index).unwrap_or_else(|e| panic!("{e}"));
@@ -960,10 +964,10 @@ fn a_new_shape_in_a_flat_drawing_is_written_on_the_layer_the_markup_has_for_it(s
 fn a_copy_in_a_flat_drawing_is_never_given_the_name_of_a_common_style(save: &Saver) {
     let two = r#"<text:p>a<text:span text:style-name="T1">b</text:span></text:p><text:p>c<text:span text:style-name="T1">d</text:span></text:p>"#;
     let d = Drawing::a4().common(r#"<style:style style:name="T2" style:family="text"/>"#).auto(T1).page(&shape_in(two));
-    let mut o = open_bytes(crate::flat::Flat::of(&d).bytes());
+    let mut o = open_bytes(crate::package::flat::Flat::of(&d).bytes());
     edit_cell(&mut o, "Character", 1, "Size", 14.0 / 72.0);
     let saved = save(&o.doc, &o.bytes, &o.index).unwrap_or_else(|e| panic!("{e}"));
-    let text = crate::flat_write::text_of(&saved.bytes);
+    let text = crate::package::flat_write::text_of(&saved.bytes);
     assert!(style_of(&text, "T3").is_some_and(|s| s.contains("14pt")), "the copy is T3: {text}");
     assert_eq!(text.matches(r#"style:name="T2""#).count(), 1, "one style is named T2, the common one: {text}");
     assert_eq!(text.matches(r#"text:style-name="T3""#).count(), 2, "{text}");
@@ -976,7 +980,8 @@ fn a_copy_in_a_flat_drawing_is_never_given_the_name_of_a_common_style(save: &Sav
 /// (the part's own names are avoided by the scan of its bytes, so nothing of the other part's names is needed for it).
 fn a_copy_in_a_master_pages_shape_is_never_given_the_name_of_a_common_style(save: &Saver) {
     let two = r#"<text:p>a<text:span text:style-name="T1">b</text:span></text:p><text:p>c<text:span text:style-name="T1">d</text:span></text:p>"#;
-    let mut d = Drawing::a4().common(r#"<style:style style:name="T2" style:family="text"/>"#).page(&crate::write_core::custom("p", "1cm"));
+    let mut d =
+        Drawing::a4().common(r#"<style:style style:name="T2" style:family="text"/>"#).page(&crate::write::plan::write_core::custom("p", "1cm"));
     d.styles_auto.push_str(T1);
     d.masters = d.masters.replace(
         r#"<style:master-page style:name="Default" style:page-layout-name="PM1"/>"#,
@@ -990,7 +995,7 @@ fn a_copy_in_a_master_pages_shape_is_never_given_the_name_of_a_common_style(save
         .enumerate()
         .find_map(|(at, p)| p.shapes.iter().find(|s| s.name.as_deref() == Some("x")).map(|s| (at, s.id)))
         .unwrap_or_else(|| panic!("the master page's shape is in the model"));
-    let sheet = Arc::make_mut(&mut crate::write_core::shape_mut(&mut o.doc, at, id).sheet);
+    let sheet = Arc::make_mut(&mut crate::write::plan::write_core::shape_mut(&mut o.doc, at, id).sheet);
     let section = Arc::make_mut(sheet.sections.iter_mut().find(|s| s.name.as_str() == "Character").unwrap_or_else(|| panic!("no Character section")));
     let row = Arc::make_mut(section.rows.iter_mut().find(|r| r.ix == Some(1)).unwrap_or_else(|| panic!("no row 1")));
     row.cells.insert(CellName::new("Size"), Cell::constant(Value::from_number(14.0 / 72.0).unwrap_or_else(|| Value::from_text("0"))));
@@ -1009,8 +1014,8 @@ fn a_paragraph_style_that_two_paragraphs_name_is_copied_for_the_one_edited(save:
     let style = r#"<style:style style:name="P1" style:family="paragraph"><style:paragraph-properties fo:text-align="center"/></style:style>"#;
     let body = format!(
         "{}{}",
-        crate::write_runs::shape("w", "1cm", r#"<text:p text:style-name="P1">w</text:p>"#),
-        crate::write_runs::shape("x", "6cm", r#"<text:p text:style-name="P1">ab</text:p>"#)
+        crate::write::text::write_runs::shape("w", "1cm", r#"<text:p text:style-name="P1">w</text:p>"#),
+        crate::write::text::write_runs::shape("x", "6cm", r#"<text:p text:style-name="P1">ab</text:p>"#)
     );
     let mut o = open(&Drawing::a4().auto(style).page(&body));
     let ids: Vec<u32> = o.doc.pages.get(0).unwrap().shapes.iter().map(|s| s.id).collect();
@@ -1030,8 +1035,8 @@ fn a_paragraph_style_that_two_paragraphs_name_is_copied_for_the_one_edited(save:
 fn a_text_style_that_two_runs_name_is_copied_for_the_run_edited(save: &Saver) {
     let body = format!(
         "{}{}",
-        crate::write_runs::shape("p", "1cm", r#"<text:p>a<text:span text:style-name="T1">b</text:span></text:p>"#),
-        crate::write_runs::shape("q", "6cm", r#"<text:p>c<text:span text:style-name="T1">d</text:span></text:p>"#)
+        crate::write::text::write_runs::shape("p", "1cm", r#"<text:p>a<text:span text:style-name="T1">b</text:span></text:p>"#),
+        crate::write::text::write_runs::shape("q", "6cm", r#"<text:p>c<text:span text:style-name="T1">d</text:span></text:p>"#)
     );
     let mut o = open(&Drawing::a4().auto(T1).page(&body));
     let ids: Vec<u32> = o.doc.pages.get(0).unwrap().shapes.iter().map(|s| s.id).collect();
@@ -1052,12 +1057,16 @@ fn a_text_style_that_two_runs_name_is_copied_for_the_run_edited(save: &Saver) {
 /// cell, so the change is refused as the other changes of the pin are, and never dropped with the save saying it wrote nothing. (A frame cell taken out and nothing else
 /// is the frame's, as a move: a cell one sheet has and the other lacks is the frame's, `own::pose_extras_same`.)
 fn a_group_with_a_frame_cell_taken_out_beside_another_change_is_refused_in_words(save: &Saver) {
-    let body = format!(r#"<draw:g draw:name="G">{}{}</draw:g>"#, crate::write_core::custom("A", "1cm"), crate::write_core::custom("B", "6cm"));
+    let body = format!(
+        r#"<draw:g draw:name="G">{}{}</draw:g>"#,
+        crate::write::plan::write_core::custom("A", "1cm"),
+        crate::write::plan::write_core::custom("B", "6cm")
+    );
     let o = open(&Drawing::a4().page(&body));
     let id = o.doc.pages.get(0).and_then(|p| p.shapes.get(0)).map(|g| g.id).unwrap_or_else(|| panic!("no group"));
     for cell in ["LocPinX", "LocPinY"] {
         let mut doc = o.doc.clone();
-        let sheet = Arc::make_mut(&mut crate::write_core::shape_mut(&mut doc, 0, id).sheet);
+        let sheet = Arc::make_mut(&mut crate::write::plan::write_core::shape_mut(&mut doc, 0, id).sheet);
         assert!(sheet.cells.remove(cell).is_some(), "the group has {cell}");
         sheet.cells.insert(CellName::new("Comment"), Cell::constant(Value::from_text("hello")));
         match save(&doc, &o.bytes, &o.index) {
@@ -1067,7 +1076,7 @@ fn a_group_with_a_frame_cell_taken_out_beside_another_change_is_refused_in_words
     }
     // The comment alone is the document file's: saved.
     let mut doc = o.doc.clone();
-    Arc::make_mut(&mut crate::write_core::shape_mut(&mut doc, 0, id).sheet)
+    Arc::make_mut(&mut crate::write::plan::write_core::shape_mut(&mut doc, 0, id).sheet)
         .cells
         .insert(CellName::new("Comment"), Cell::constant(Value::from_text("hello")));
     assert!(save(&doc, &o.bytes, &o.index).is_ok_and(|w| w.edited), "a comment alone is saved");
@@ -1080,7 +1089,7 @@ fn a_retext_in_a_flat_drawing_that_gives_many_runs_a_style_each_saves_a_file_tha
     let limits = Limits { max_read_xml_nodes: 60_000, ..Limits::default() };
     for (spans, saves) in [(30usize, true), (1_000, false)] {
         let o = many_runs_in(spans, 100, &limits, true);
-        assert!(crate::flat_write::text_of(&o.bytes).starts_with("<?xml"), "a flat drawing");
+        assert!(crate::package::flat_write::text_of(&o.bytes).starts_with("<?xml"), "a flat drawing");
         let (saved, work) = save_with(&o, &limits);
         match saved {
             Ok(saved) => {
@@ -1100,8 +1109,8 @@ fn a_retext_in_a_flat_drawing_that_gives_many_runs_a_style_each_saves_a_file_tha
 // ---------------------------------------------------------------------------------------------------------------------------------------
 // A black-box check against LibreOffice (not part of the suite: both tests are ignored, and run by hand with `ODG_R8FIX_DIR` set to an empty folder).
 //
-// 1. `lo_write_1` writes `in/*.odg`: the saves of the layer cases of a layer renamed and a shape added; a new page with rows of its own, a file whose shape
-//    has a `draw:layer` that names no layer of the drawing (what a save wrote before the fix, made by hand), a flat drawing with a new shape on a layer, and the saves of the style cases of (a style edited
+// 1. `lo_write_1` writes `in/*.odg`: the saves of the layer cases (a layer renamed and a shape added; a new page with rows of its own), a file whose shape
+//    has a `draw:layer` that names no layer of the drawing, made by hand, a flat drawing with a new shape on a layer, and the saves of the style cases (a style edited
 //    where it stands, one copied for a run split in two).
 // 2. LibreOffice converts them as a black box: `soffice -env:UserInstallation=file://<folder>/profile --headless --convert-to odg --outdir out in/*.odg`, and
 //    `--convert-to pdf`; only a missing output file is a failure.
@@ -1134,7 +1143,7 @@ fn lo_write_1() {
     Arc::make_mut(&mut page.sheet).sections.push(layer_section(&["Fresh"]));
     o.doc.pages.push(Arc::new(page));
     put("new_page_own_rows.odg", &real(&o.doc, &o.bytes, &o.index).unwrap().bytes);
-    // What the writer wrote before the fix, made by hand: a shape on a layer the drawing does not have.
+    // A file with a shape on a layer the drawing does not have, made by hand.
     let d = layered_drawing();
     let stray = d.pages.replacen("<draw:custom-shape draw:name=\"s1\"", "<draw:custom-shape draw:layer=\"NoSuchLayer\" draw:name=\"s1\"", 1);
     assert_ne!(stray, d.pages);
@@ -1142,16 +1151,16 @@ fn lo_write_1() {
     d.pages = stray;
     put("stray_layer.odg", &d.bytes());
     // A style edited where it stands (a size), and a run split in two, the first half sized.
-    let mut o = open(&crate::write_kept_dropped::run_drawing());
+    let mut o = open(&crate::write::package::write_kept_dropped::run_drawing());
     edit_cell(&mut o, "Character", 1, "Size", 14.0 / 72.0);
     put("style_in_place.odg", &real(&o.doc, &o.bytes, &o.index).unwrap().bytes);
-    let mut o = open(&crate::write_kept_dropped::run_drawing());
-    let id = crate::write_runs::id_of(&o.doc);
+    let mut o = open(&crate::write::package::write_kept_dropped::run_drawing());
+    let id = crate::write::text::write_runs::id_of(&o.doc);
     copy_row(&mut o, id, "Character", (1, 2), &[("Size", 20.0 / 72.0)]);
     set_text_of(&mut o, id, vec![TextPart::Pp(0), chars("ab"), TextPart::Cp(2), chars("c"), TextPart::Cp(1), chars("d")]);
     put("style_copied.odg", &real(&o.doc, &o.bytes, &o.index).unwrap().bytes);
     // In a flat drawing: a new shape on the row `Other`, which the flat reader's rows (the markup's) say.
-    let mut o = open_bytes(crate::flat::Flat::of(&layered_drawing()).bytes());
+    let mut o = open_bytes(crate::package::flat::Flat::of(&layered_drawing()).bytes());
     let id = o.index.next_id(0).unwrap_or(2);
     push_shape(&mut o.doc, rectangle_on(id, "S", "1"));
     put("flat_layer.fodg", &real(&o.doc, &o.bytes, &o.index).unwrap().bytes);
@@ -1184,9 +1193,6 @@ fn lo_read_1() {
         println!("{name}: sizes {sizes:?}");
     }
 }
-
-type Case = (&'static str, fn(&Saver));
-
 
 #[test]
 fn a_new_shape_on_a_layer_renamed_before_keeps_it_on_reopen_test() {

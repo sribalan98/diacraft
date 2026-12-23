@@ -1,41 +1,17 @@
-//! Library shapes drawn as DiaCraft's own masters (S-R50 to S-R56): the step of the engine
-//! between the reader and the finish that makes each shape the reader marked an **instance of the master the key table names** (`diacraft_mxfile::library`).
+//! Library shapes drawn as DiaCraft's own masters (`docs/commands/file.md`; S-R50 to S-R56):
+//! the step between the reader and the finish that makes each shape the reader marked an
+//! instance of the master the key table names (`diacraft_mxfile::library`). A `figure` row's shape needs no master, and is left alone.
 //!
-//! A `figure` row's shape needs no master: the reader draws its outline itself, counts it as drawn and puts no mark on it, so this step leaves it alone.
-//!
-//! The reader makes a shape with a `master` row as S-R13's stand-in (a box, with the file's fill, line and text, and its draw.io name in `User` rows) and marks it with three more `User` rows
-//! ([`MARK_MASTER`] and the two after it), counted as drawn and not as a stand-in. [`swap_library_shapes`] reads the marks, in every path that reads a draw.io file (the window's open,
-//! the command line, the MCP server and a paste, which all go through [`super::open`], [`super::read_unattended`] and `external::drawio`), and for each marked shape:
-//!
-//! * brings the master into the drawing **once** as a drop does (`stencil::ensure_master_in`), charged to the room the open has: a master that does not fit, or does not
-//!   resolve, leaves its shapes as the stand-ins they were, and the count goes back to `drawio_shape_approximated` ([`back_to_stand_ins`]). **A master that is a group is charged with the
-//!   members of every instance of it and with the working out of their values** (`library/allowance.rs`), before any is made: a file says each in a few bytes. Alike members of instances
-//!   hold the sections they write the same once (`library/alike.rs`);
-//! * makes the sheet an instance of it: `Master` names it, its `Type` is the master shape's, the stand-in's own `Geometry` sections go so that the master's outline shows, and every other
-//!   local cell stays: the box and the pose, the fill, the line, `Rounding`, the text and its rows, the data, the locks, and the `User` rows `drawio_shape`, `drawio_icon` and
-//!   `drawio_icon_key`. The marks go;
-//! * **the text block**: a label in its box has the cells that place it (`TxtPinX` and the rest) and its margins (`LeftMargin` and the rest) taken off, so that the master's text block shows as the
-//!   master has it: a block that is not the box (a BPMN event's under it, a C4 person's body) is not moved again by the file's spacing, which a save writes from where the block is, so that a
-//!   label would slip down its shape with each save and reopen. A label outside the box or turned keeps them;
-//! * **a frame turned by `direction`**: the reader gave an annotation the turned frame and kept the word in `User.drawio_turned`; this step gives the instance the block that keeps its label
-//!   level there (`TxtAngle`, and for a quarter turn the master's two sizes of the block changed about), where the label is in its box;
-//! * **the connection points**: a shape with a `points` list keeps its rows as its own, in place of the master's (the master's other rows are deleted
-//!   here); a shape with the four standard rows loses them and has the master's, and a connector glued to one of the four is **glued to the master's row at the same place** (within 0.5 px, as
-//!   the page sees them), or, when the master has none there, the row stays as the shape's own beside the master's; a row the reader added for a fixed end is kept in the same way;
-//! * **the parts of a master that is a group** take neither the fill nor the line from their group, so each is given the file's, but for what its master shape sets itself: a face of
-//!   a cube keeps its shade of the group's fill, and the eyes of a smiling face stay filled with the line colour ([`paint_parts`]);
-//! * **a master that is a line** (the notched and the striped arrow) has its two ends put where the arrow's box has its tail and its tip, and is as high as the master draws it,
-//!   so that its box, its text block and its connection points are a box's ([`lay_as_line`]);
-//! * **the label is the shape's own**: a master that holds words of its own (a C4 shape's data) shows none of them on a shape with no label, and a master group whose name is on
-//!   a member (a BPMN shape) takes the typing itself (`IsTextEditTarget` 1), so that the file's label stays the one that is edited and saved.
-//!
-//! **What it costs**: one pass over the pages' shapes to find the marks (nothing at all for a file the reader marked none in), one trial of each distinct master in a drawing of its own, and
-//! for each mark a walk down its path to the shape. The members of the instances are listed with one index of the pages' shapes in use, so that a page is read a chunk at a time and not
-//! whole for each instance. The positions of a master's rows are worked out only for the shapes whose standard rows a connector is glued to, in one reader of the
-//! drawing for all of them.
+//! The reader makes a shape with a `master` row as the stand-in (S-R13) and marks it with three `User` rows ([`MARK_MASTER`] and the two after it).
+//! [`swap_library_shapes`] reads the marks in every path that reads a draw.io file ([`super::open`], [`super::read_unattended`], `external::drawio`)
+//! and brings each master in once, charged to the open's room (`library/allowance.rs`): one that does not fit or resolve leaves its shapes the
+//! stand-ins they were ([`back_to_stand_ins`]). Each marked sheet becomes an instance that keeps its own local cells, with its text block
+//! ([`TEXT_PLACE_CELLS`], [`level_block`]), its connection points ([`connection`], [`settle`]), its parts
+//! ([`paint_parts`]) and, for a line master, its ends ([`lay_as_line`]).
 
 mod alike;
 mod allowance;
+mod swap;
 
 use std::collections::hash_map::Entry;
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -51,7 +27,6 @@ use diacraft_mxfile::report::{NAME_CHARS, warn};
 use diacraft_mxfile::{OnConnector, Report};
 use diacraft_sheetxml::model::held_bytes_of;
 
-use crate::draw::page_index::{InUse, KeptPageIndex};
 use crate::draw::{Reader, line_frame_cells, line_thickness};
 use crate::stencil::{self, Units};
 use alike::Alike;
@@ -66,7 +41,9 @@ const STANDARD_ROWS: u32 = 4;
 /// The `ToPart` of a connect to the first row of a shape's connection points: row `ix` is `ToPart` 100 plus `ix`.
 const TO_PART_BASE: u32 = 100;
 
-/// The cells of the text block that place it in the box, and its margins, which a save writes with the block's place in the box.
+/// The cells of the text block that place it in the box, and its margins, which a save writes with the block's place in
+/// the box. They are taken off a label in its box, so that the master's text block shows as the master has it: a block that is not the box (a BPMN
+/// event's under it, a C4 person's body) kept them, and a label would slip down its shape with each save and reopen.
 const TEXT_PLACE_CELLS: [&str; 11] =
     ["TxtPinX", "TxtPinY", "TxtLocPinX", "TxtLocPinY", "TxtWidth", "TxtHeight", "TxtAngle", "LeftMargin", "RightMargin", "TopMargin", "BottomMargin"];
 
@@ -80,7 +57,6 @@ const PAINT_CELLS: [&str; 9] =
 
 /// The most cases a class names.
 const MOST_CASES: usize = 20;
-
 
 /// How many connection rows a shape has of its own, as the reader marked it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -110,6 +86,8 @@ struct Mark {
 struct Marks {
     list: Vec<Mark>,
     targets: Vec<String>,
+    /// Where each text of `targets` is, since a file may name as many masters as it has shapes.
+    target_at: HashMap<String, usize>,
     /// The table key of a shape and its draw.io name, which the counts of the report name them by.
     keys: Vec<(String, String)>,
     /// Where each pair of `keys` is, since a file may say as many names as it has shapes.
@@ -122,6 +100,8 @@ struct Prepared {
     kind: ShapeType,
     /// The `IX` of the rows of its shape's own `Connection` section.
     rows: Vec<u32>,
+    /// The `IX` of its shape's `Geometry` sections, in order.
+    geometry: Vec<Option<u32>>,
     /// Whether its shape has members, which an instance lists.
     grouped: bool,
     /// What each of them keeps of its own paint.
@@ -149,16 +129,17 @@ struct Pending {
 
 /// For each part of a master that is a group, by the `ID` of its shape in the master: the cells of [`PAINT_CELLS`] it does not take from the file.
 type KeptPaint = HashMap<u32, Vec<&'static str>>;
+
 /// What is decided of a pending shape: its mark's place, the rows of its own it keeps, and the glue that moves (old row to new).
 type Settled = (usize, Vec<Arc<Row>>, HashMap<u32, u32>);
 
 impl Marks {
-    fn intern(table: &mut Vec<String>, text: &str) -> usize {
-        match table.iter().position(|t| t == text) {
-            Some(at) => at,
-            None => {
-                table.push(text.to_owned());
-                table.len().saturating_sub(1)
+    fn intern(&mut self, text: &str) -> usize {
+        match self.target_at.entry(text.to_owned()) {
+            Entry::Occupied(at) => *at.get(),
+            Entry::Vacant(at) => {
+                self.targets.push(at.key().clone());
+                *at.insert(self.targets.len().saturating_sub(1))
             }
         }
     }
@@ -232,7 +213,7 @@ fn mark_of(shape: &Shape, page: usize, path: &[u32], marks: &mut Marks) -> Optio
     let row = library::find(&name, icon.as_deref())?;
     let points = if user_text(&shape.sheet, MARK_POINTS).as_deref() == Some(MARK_STANDARD_POINTS) { Points::Standard } else { Points::Listed };
     let inside = user_text(&shape.sheet, MARK_TEXT).as_deref() == Some(MARK_TEXT_INSIDE);
-    let target = Marks::intern(&mut marks.targets, &target);
+    let target = marks.intern(&target);
     let key = marks.key_of(row.key, name);
     Some(Mark { page, path: path.to_vec(), id: shape.id, target, key, points, inside })
 }
@@ -322,6 +303,7 @@ fn prepare(doc: &mut Document, target: &str, on: &BTreeMap<usize, u64>, units: U
         .section(&SectionKey::new("Connection", None))
         .map(|section| section.rows.iter().filter(|r| !r.del).filter_map(|r| r.ix).collect())
         .unwrap_or_default();
+    let geometry = shape.sheet.sections.iter().filter(|s| s.name.as_str() == "Geometry").map(|s| s.ix).collect();
     let (kind, grouped) = (shape.kind.clone(), shape.children.iter().any(|c| !c.del));
     let says = shape.text.is_some();
     let typing = shape.sheet.cell("IsTextEditTarget").and_then(|cell| cell.value.as_ref()).and_then(Value::number);
@@ -340,7 +322,7 @@ fn prepare(doc: &mut Document, target: &str, on: &BTreeMap<usize, u64>, units: U
         return None;
     }
     let id = stencil::ensure_master_in(doc, spec, units).ok()?;
-    Some(Prepared { id, kind, rows, grouped, parts, line, says, types_in_member })
+    Some(Prepared { id, kind, rows, geometry, grouped, parts, line, says, types_in_member })
 }
 
 /// The shape at `path` in `list`, to change: every `Arc` on the way is made unique first.
@@ -443,12 +425,6 @@ fn reglue(part: &mut Page, moves: &HashMap<u32, HashMap<u32, u32>>) {
     rewrite_connectors(&mut part.shapes, &renumbered, 0);
 }
 
-/// The text of the glue formula both cells of an end hold for row `ix` of the shape `id` (`PAR(PNT(...))`, as the reader writes it).
-fn glue_formula(id: u32, ix: u32) -> String {
-    let n = u64::from(ix) + 1;
-    format!("PAR(PNT(Sheet.{id}!Connections.X{n},Sheet.{id}!Connections.Y{n}))")
-}
-
 /// Rewrites the glue formulas of the connectors listed in `renumbered` (connector id to its (shape, old row, new row) entries), through the whole tree of `list`.
 fn rewrite_connectors(list: &mut ShapeList, renumbered: &HashMap<u32, Vec<(u32, u32, u32)>>, depth: usize) {
     if depth >= MAX_SHAPE_DEPTH {
@@ -468,9 +444,9 @@ fn rewrite_connectors(list: &mut ShapeList, renumbered: &HashMap<u32, Vec<(u32, 
                 let Some(cell) = sheet.cells.get(name) else { continue };
                 let FormulaSlot::Local(formula) = &cell.formula else { continue };
                 // The move that names the row the cell holds, once: a move to a row another move starts from is not moved again.
-                let moved = wants.iter().find(|(id, old, _)| &*formula.source == glue_formula(*id, *old).as_str());
+                let moved = wants.iter().find(|(id, old, _)| &*formula.source == diacraft_mxfile::glue_formula(*id, *old).as_str());
                 if let Some((id, _, new)) = moved {
-                    let mut changed: Cell = Cell::with_formula(&glue_formula(*id, *new), cell.value.clone());
+                    let mut changed: Cell = Cell::with_formula(&diacraft_mxfile::glue_formula(*id, *new), cell.value.clone());
                     changed.unit = cell.unit.clone();
                     // A cell the sheet cannot take (past a limit of the model) keeps the old glue, whose row the swap left where it was.
                     sheet.set_cell(&CellAddr::direct(name), changed).ok();
@@ -530,8 +506,23 @@ fn instance(old: &Shape, mark: &Mark, master: &Prepared) -> Option<(Shape, Vec<O
         shape.text = Some(Arc::new(Text::default()));
     }
     let sheet = Arc::make_mut(&mut shape.sheet);
-    // The master's outline shows.
+    // The master's outline shows, and a stand-in that was hidden stays hidden on it.
+    let hidden = {
+        let mut sections = sheet.sections.iter().filter(|s| s.name.as_str() == "Geometry");
+        let first = sections.next();
+        first.is_some()
+            && first
+                .into_iter()
+                .chain(sections)
+                .all(|s| s.cells.get("NoShow").and_then(|cell| cell.value.as_ref()).and_then(Value::number) == Some(1.0))
+    };
     sheet.remove_sections(|s| s.name.as_str() == "Geometry");
+    if hidden && let Some(one) = Value::from_number(1.0) {
+        for ix in &master.geometry {
+            // A sheet that has no room for the cell keeps the master's outline shown.
+            sheet.set_cell(&CellAddr::in_section("Geometry", *ix, "NoShow"), Cell::constant(one.clone())).ok();
+        }
+    }
     strip_marks(sheet);
     // The label is the shape's own, so typing on the shape writes it there and not into a member, where a save would no longer write the library shape.
     if master.types_in_member
@@ -740,8 +731,11 @@ fn follow_the_lines(doc: &Document, report: &mut Report, marks: &[Mark], masters
     report.on_connectors = first;
 }
 
-/// Makes each shape the reader marked an instance of its master (see the module documentation), within `room` bytes for the masters it brings in. Nothing for a file with no mark.
-/// The counts of `report` follow what was made: a shape that stays a stand-in is counted as one.
+/// Makes each shape the reader marked an instance of its master (see the module documentation), within `room` bytes for the masters it brings in.
+/// Nothing for a file with no mark. The counts of `report` follow what was made: a shape that stays a stand-in is counted as one. It costs one pass
+/// over the pages' shapes to find the marks, one trial of each distinct master in a drawing of its own, and for each mark a walk down its path; the
+/// members of the instances are listed with one index of the pages' shapes, and the places of a master's rows are worked out only for the shapes
+/// whose standard rows a connector is glued to, in one reader of the drawing for all of them.
 pub fn swap_library_shapes(doc: &mut Document, report: &mut Report, room: u64) {
     if report.warnings.get(warn::LIBRARY_SHAPE_DRAWN).is_none_or(|noted| noted.count == 0) {
         return;
@@ -752,34 +746,19 @@ pub fn swap_library_shapes(doc: &mut Document, report: &mut Report, room: u64) {
     }
     let units = Units::of_drawing(Some(doc));
     let mut room = Allowance::new(doc, room.saturating_sub(report.model_bytes));
+    let uses = swap::uses_by_target(&marks);
     // The masters, each brought in once.
     let masters: Vec<Option<Prepared>> = marks.targets.iter().zip(uses).map(|(target, on)| prepare(doc, target, &on, units, &mut room)).collect();
-    // The rows each marked shape of a page is glued to.
-    let mut glued: HashMap<(usize, u32), HashSet<u32>> = HashMap::new();
-    for page in 0..doc.pages.len() {
-        let ids: HashSet<u32> = marks.list.iter().filter(|m| m.page == page).map(|m| m.id).collect();
-        if ids.is_empty() {
-            continue;
-        }
-    let none = HashSet::new();
-    let mut failed: HashMap<usize, u64> = HashMap::new();
-    let mut pending: Vec<Pending> = Vec::new();
-    let mut moves: HashMap<usize, HashMap<u32, HashMap<u32, u32>>> = HashMap::new();
-    // The places of the master's rows, for the shapes whose standard rows are glued to or added for.
-    if !pending.is_empty() {
+    let glued = swap::glued_rows_by_page(doc, &marks.list);
+    let (failed, pending) = swap::swap_each(doc, &marks, &masters, &glued);
+    let mut moves = HashMap::new();
+    swap::settle_pending(doc, &marks, &masters, &glued, &pending, &mut moves);
+    swap::reglue_pages(doc, moves);
     follow_the_lines(doc, report, &marks.list, &masters);
-    // A shape that stayed a stand-in is counted as one.
-    // The members of an instance of a master of a group. Each asks the page's highest `ID` and where the instance is: an index answers for all of them, as a session's does for an edit.
+    swap::recount_stand_ins(report, &marks, failed);
+    swap::attach_members(doc, &marks, &masters);
 }
 
 #[cfg(test)]
-mod tests {
-        let cells: String = (0..n)
-            .map(|i| vertex(&format!("t{i}"), "shape=mxgraph.bpmn.task;html=1;", f64::from(i % 20) * 120.0, f64::from(i / 20) * 120.0))
-            .collect();
-        let before = crate::draw::page_index::SHAPES_READ.with(std::cell::Cell::get);
-        swap_library_shapes(&mut made.doc, &mut made.report, u64::MAX);
-        let read = crate::draw::page_index::SHAPES_READ.with(std::cell::Cell::get) - before;
-        assert_eq!(formula("BeginX"), Some(glue_formula(id, end)), "the begin follows the row it moved to");
-        assert_eq!(formula("EndX"), Some(glue_formula(id, end + 1)), "the end follows the row it moved to");
-}
+#[path = "../../../../../../unit-tests/crates/engine/src/io/formats/drawiofile/library/tests.rs"]
+mod tests;

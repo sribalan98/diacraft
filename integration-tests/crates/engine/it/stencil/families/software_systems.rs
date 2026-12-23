@@ -3,14 +3,14 @@
 //! `shape.run_action`, `shapedata.list`, `hyperlink.list` and the saves. Each spec's inventory (SV1), units (SV2) and every master's M20 vectors are checked against the numbers the
 //! specs give (`software_systems/vectors.rs`), never against DiaCraft's own tables.
 
+mod vectors;
+
 use std::collections::BTreeMap;
 
 use diacraft_doc::{Document, Owner};
 use diacraft_engine::Session;
 use diacraft_engine::draw::{connection_points, shape_frame, shown_text_view};
 use serde_json::{Value, json};
-
-mod vectors;
 use vectors::{VECTORS, Want};
 
 /// The stencils, their masters in DiaCraft's order as the specs' R4 tables give them (shown, then hidden), and their Quick Shapes.

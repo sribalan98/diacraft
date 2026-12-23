@@ -1,17 +1,34 @@
 //! Bounded scene JSON recognition, without a retained JSON value tree.
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 #![forbid(unsafe_code)]
+#![allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_precision_loss,
+    reason = "the writer's numbers, colour channels and seeds are bounded"
+)]
+
+pub mod write;
+
 mod error;
+mod geom;
 mod json;
+mod legacy;
 mod limits;
+mod model;
+mod paint;
+mod report;
+mod scene;
 mod setting;
+mod tables;
+mod work;
+
 pub use error::{ErrorKind, ImportError};
 pub use limits::Limits;
 pub use model::{KEPT_ID, KEPT_SEED};
 pub use report::{Noted, Report};
 pub use tables::Dash;
 pub use work::ReadWork;
-
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Form {
@@ -54,6 +71,7 @@ pub fn sniff(bytes: &[u8]) -> Option<Form> {
 pub fn inspect(bytes: &[u8], limits: &Limits) -> Result<Form, ImportError> {
     inspect_counted(bytes, limits, &mut ReadWork::default())
 }
+
 fn inspect_counted(bytes: &[u8], limits: &Limits, work: &mut ReadWork) -> Result<Form, ImportError> {
     if bytes.len() > limits.max_file_bytes.min(64 << 20) {
         return Err(ImportError::new(ErrorKind::TooLarge, "scenejson_too_large", "the scene exceeds the input byte limit"));
@@ -84,15 +102,6 @@ fn inspect_counted(bytes: &[u8], limits: &Limits, work: &mut ReadWork) -> Result
     Ok(form)
 }
 
-mod geom;
-mod legacy;
-mod model;
-mod paint;
-mod report;
-mod scene;
-mod tables;
-mod work;
-pub mod write;
 pub fn read(bytes: &[u8], limits: &Limits) -> Result<Read, ImportError> {
     read_counted(bytes, limits, &mut ReadWork::default())
 }
@@ -118,4 +127,5 @@ pub fn read_counted(bytes: &[u8], limits: &Limits, work: &mut ReadWork) -> Resul
 }
 
 #[cfg(kani)]
+#[path = "../../../kani-tests/crates/scenejson/src/lib/kani_proofs.rs"]
 mod kani_proofs;

@@ -1,17 +1,14 @@
-//! Putting a scene right: the walk of the page's top-level pointers, the reads of what differs, and the updates of the router's indexes (see the parent module's "How it stays right").
+//! Putting a scene right: the walk of the page's top-level pointers, the reads of what differs, and the updates of the router's indexes.
 //!
-//! **One pass, in four steps.** (A) every top-level pointer is compared with the allocation the scene read, which says what differs without reading a cell; (B) what is gone, and what
-//! differs, is taken out of the scene (the cells it gave are kept aside, to be found again by `ID` where a shape moved from one top-level shape to another by a group or an ungroup); (C) the
-//! top-level shapes are visited in page order, each kept as it is, if it is valid within what is left of the budgets, or read; (D) what a glue changed is put right, and what was kept aside and
-//! not found again is reported gone. A pass that reads the page **whole** (`fresh`) takes nothing from the scene but the boxes it was settled on, and builds the router's indexes in one go.
-//! **A pass that stops** (its work ran out, or it met a repeated `ID` while the scene was being put right by pointer, and is made again whole) puts the candidates back as it found them
-//! ([`Scene::restore_baseline`]: what it took out is kept to the end, whether it was found again or not, and what it put in is listed), so that the pass after it, and the one after that, compare
-//! with the boxes the last complete pass settled on. Work is charged **before** what it pays for is read: a pointer, a shape, a group's member, the rows of a route.
-//!
-//! **Three budgets, each in page order.** The two-dimensional shapes looked at (`Caps::shapes`: a group's members each count), the one-dimensional ones (`Caps::lines`), and the rows of routes
-//! read (`Caps::route_rows`, at least one for each connector: a connector of no rows costs the one). A shape is not read once its budget is spent, and **a shape that is not read is held
-//! all the same, as skipped, with its pointer**, so that one that has not changed costs the compare and no read, however far past the cap the page goes. What kind a shape is, when its own
-//! budget is spent, is told by the four cells that say it is one-dimensional, not by a read of its box.
+//! One pass, four steps: (A) each top-level pointer is compared with the allocation the scene read; (B) what is gone or differs is taken out, its
+//! cells kept aside to be found again by `ID` (a group or an ungroup moves a shape between top-level shapes); (C) the top-level shapes are visited in
+//! page order, each kept or read within the budgets; (D) what a glue changed is put right, and what was kept aside and not found is reported gone. A
+//! `fresh` pass reads the page whole. A pass that stops (its work ran out, or a repeated `ID`) puts the candidates back
+//! ([`Scene::restore_baseline`]), so that the next compares with the boxes of the last complete pass. Three budgets, in page order and charged before
+//! the read: `Caps::shapes` (a group's members each count), `Caps::lines` and `Caps::route_rows` (one at least for each connector). A shape past its
+//! budget is held as skipped with its pointer, its kind told by the four cells that say it is one-dimensional.
+
+mod phases;
 
 use std::collections::HashMap;
 
@@ -21,8 +18,8 @@ use diacraft_sort::SharedSort as _;
 
 use super::price::Parts;
 use super::{
-    Body, Cand, Changed, ChangedObstacle, Class, Cut, Glue, Inputs, LegsState, Line, Mark, PageCells, Scene, Top, clamp_spacing, obstacle_of,
-    rect_of, wire_of,
+    Body, Cand, Changed, ChangedObstacle, Class, Cut, Glue, LegsState, Line, Mark, PageCells, Scene, Top, clamp_spacing, obstacle_of, rect_of,
+    wire_of,
 };
 use crate::draw::hand::base_route_within;
 use crate::draw::obstacle::{HiddenLayers, NotObstacle, candidates_below, read_candidate};
@@ -125,7 +122,7 @@ impl Scene {
         let fresh = !inputs_same || self.collided || self.broken;
         let shapes_same = self.shapes.same(page.shapes.top_arc());
         let connects_same = self.connects.same(page.connects.shared_list());
-        if !fresh && shapes_same && connects_same && self.dirty.is_empty() {
+        if !fresh && shapes_same && connects_same {
             return Changed::default();
         }
         let result = match self.pass(doc, page, fresh, work) {
@@ -180,78 +177,27 @@ impl Scene {
 
     /// The body of [`Scene::pass`]: the four steps over the page.
     fn walk_page(&mut self, doc: &Document, page: &Page, pass: &mut Pass<'_>, work: &mut Work) -> Result<Changed, Stop> {
-        let (caps, fresh, epoch) = (self.caps, pass.fresh, self.epoch);
+        let fresh = pass.fresh;
         if fresh {
             self.reads.whole += 1;
             pass.removed = std::mem::take(&mut self.cands);
             self.tops.clear();
-            self.dirty.clear();
             self.obstacles = diacraft_route::Obstacles::new(Vec::new());
             self.wires = diacraft_route::Wires::new(Vec::new());
             self.cells = read_cells(doc, self.page);
         }
         // The glue, from one pass over the page's `Connect` rows.
-        let connects_same = self.connects.same(page.connects.shared_list());
-        let mut old_to = None;
-        if fresh || !connects_same {
-            let (glue, cut) = read_glue(page, caps.connect_rows, work, &mut self.reads)?;
-            old_to = Some(std::mem::replace(&mut self.glue, glue).to);
-            self.connects_cut = cut;
-        }
+        let old_to = phases::read_glue_rows(self, page, pass, work)?;
         // (A) What differs, by pointer.
-        let limit = caps.shapes.saturating_add(caps.lines);
-        for (i, shape) in page.shapes.iter().take(limit).enumerate() {
-            self.reads.walked += 1;
-            match self.tops.get_mut(&shape.id) {
-                    if !top.mark.same(Some(shape)) || (!self.dirty.is_empty() && self.dirty.contains(&shape.id)) {
-                        differs.push(i);
-                    }
-                }
-                None => differs.push(i),
-            }
-        }
-        if collision && !fresh {
-            return Err(Stop::Collision);
-        }
+        let (limit, differs, seen) = phases::find_differing(self, page, pass, work)?;
         // (B) What is gone, and what differs, is taken out.
-        if seen < self.tops.len() {
-            let gone: Vec<u32> = self.tops.iter().filter(|(_, top)| top.epoch != epoch).map(|(id, _)| *id).collect();
-            for id in gone {
-                self.drop_top(id, pass);
-            }
-        }
-        for i in &differs {
-            if let Some(shape) = page.shapes.get(*i) {
-                self.drop_top(shape.id, pass);
-            }
-        }
+        phases::remove_gone_and_differing(self, page, pass, seen, &differs);
         // (C) The shapes, in page order.
-            if !differs_here && self.keep_top(shape, pass) {
-            let at = ShapeRef { owner: Owner::Page(self.page), path: vec![u32::try_from(i).map_err(|_| Stop::Work)?] };
-            self.read_top(shape, &at, pass, work)?;
-        }
+        phases::read_in_page_order(self, page, pass, work, limit, &differs)?;
         // (D) What a glue changed, and what went.
-        if let Some(old) = old_to {
-            let flips: Vec<u32> = old.symmetric_difference(&self.glue.to).copied().collect();
-            for id in flips {
-                self.reevaluate(id, pass);
-            }
-        }
+        phases::reevaluate_changed_glue(self, pass, old_to);
         // What was taken out and is not in the scene now has gone: what was found again is in `cands`.
-        for (id, old) in &pass.removed {
-            if let (false, Some(base)) = (self.cands.contains_key(id), old.base) {
-        if fresh {
-            self.obstacles = diacraft_route::Obstacles::new(std::mem::take(&mut pass.bulk.obstacles));
-            self.wires = diacraft_route::Wires::new(std::mem::take(&mut pass.bulk.wires));
-        pass.cut.connects = self.connects_cut;
-        self.cut = pass.cut;
-        self.inputs = Some(Inputs::of(doc, page));
-        self.shapes = Mark::of(page.shapes.top_arc());
-        self.connects = Mark::of(page.connects.shared_list());
-        self.dirty.clear();
-        self.broken = false;
-        self.collided = pass.collided;
-        Ok(Changed { obstacles: std::mem::take(&mut pass.reports), incomplete: false })
+        Ok(phases::finish_walk(self, doc, page, pass, limit))
     }
 
     /// Takes the top-level shape `id` out of the scene: its candidates and its wire. What it gave is kept aside for the pass to find again.
@@ -419,7 +365,7 @@ impl Scene {
                         let limit = found.cut.then(|| u32::try_from(before).unwrap_or(u32::MAX));
                         let mut ids = Vec::new();
                         for member in found.obstacles {
-                            if self.add_cand(id, member, pass)? {
+                            if self.add_cand(member, pass)? {
                                 ids.push(member.id);
                             }
                         }
@@ -428,7 +374,7 @@ impl Scene {
                     }
                     Ok(facts) => {
                         pass.budgets.shapes = pass.budgets.shapes.saturating_sub(1);
-                        let body = if self.add_cand(id, facts, pass)? { Body::Own } else { Body::Nothing };
+                        let body = if self.add_cand(facts, pass)? { Body::Own } else { Body::Nothing };
                         self.tops.insert(id, Top { mark, epoch: self.epoch, body, cost: 1, limit: None });
                     }
                     Err(_) => {
@@ -465,9 +411,9 @@ impl Scene {
         Ok(())
     }
 
-    /// Puts a candidate of top-level shape `top` into the scene: its box settled by the glue now, the router told if it is an obstacle, and what changed reported (a setting is none: see the
+    /// Puts a candidate into the scene: its box settled by the glue now, the router told if it is an obstacle, and what changed reported (a setting is none: see the
     /// parent module's "What it reports"). → `false` when another shape holds the `ID` (the first holds it, and a pass that is not reading the page whole is made again).
-    fn add_cand(&mut self, top: u32, facts: crate::draw::obstacle::ObstacleFacts, pass: &mut Pass<'_>) -> Result<bool, Stop> {
+    fn add_cand(&mut self, facts: crate::draw::obstacle::ObstacleFacts, pass: &mut Pass<'_>) -> Result<bool, Stop> {
         if self.cands.contains_key(&facts.id) {
             pass.collided = true;
             return if pass.fresh { Ok(false) } else { Err(Stop::Collision) };
@@ -503,7 +449,7 @@ impl Scene {
                 self.obstacles.replace(facts.id, Some(o));
             }
         }
-        self.cands.insert(facts.id, Cand { top, facts, obstacle, base });
+        self.cands.insert(facts.id, Cand { facts, obstacle, base });
         pass.added.push(facts.id);
         Ok(true)
     }
@@ -572,24 +518,6 @@ impl Scene {
         self.tops.insert(id, Top { mark, epoch: self.epoch, body: Body::Line(Box::new(line)), cost: 1, limit: None });
         Ok(())
     }
-
-    /// Makes `legs` the legs of connector `id`: see [`Scene::set_legs`].
-    pub(super) fn set_legs_of(&mut self, id: u32, legs: Vec<(Point, Point)>) -> bool {
-        let Some(Top { body: Body::Line(line), .. }) = self.tops.get_mut(&id) else { return false };
-        if !line.wired {
-            return false;
-        }
-        line.legs = legs;
-        line.state = LegsState::Read;
-        let glue = line.glue;
-        if line.legs.is_empty() {
-            self.wires.replace(id, None);
-        } else {
-            self.wires.replace(id, Some(wire_of(id, &line.legs, glue)));
-        }
-        self.dirty.insert(id);
-        true
-    }
 }
 
 impl Top {
@@ -600,6 +528,9 @@ impl Top {
             Body::Skipped(class) => *class,
             Body::Nothing | Body::Own | Body::Members(_) => Class::TwoD,
         }
+    }
+}
+
 fn leg_count(parts: &mut Parts, body: &Body) {
     match body {
         Body::Members(ids) => parts.members += ids.len() as u64,
@@ -608,9 +539,6 @@ fn leg_count(parts: &mut Parts, body: &Body) {
             parts.legs += line.legs.len() as u64;
         }
         Body::Nothing | Body::Own | Body::Skipped(_) => {}
-    }
-}
-
     }
 }
 

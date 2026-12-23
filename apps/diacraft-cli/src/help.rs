@@ -1,28 +1,23 @@
 //! The help page of `diacraft-cli`: one table of what it says ([`text::PAGE`]) and the code that lays it out and paints it.
 //!
-//! **One table.** Every word the page says is an [`Entry`] of the table, with a key (`mcp.headless`) that names it. The page, the completion scripts and the manual pages all read
-//! the table: [`describe`] gives the sentence of a key to the command description (`cli.rs`), so an option is described once. A piece a person reads goes through [`message`], the
-//! one place where a catalogue of translations can stand in for the English: the entry's English is the key of its translation. What a program or a person types
-//! (the names of commands and options, the usage lines, the environment variables) is never translated, so those entries carry no key that is looked up.
+//! Every word of the page is an [`Entry`] with a key (`mcp.headless`). The page, the completion scripts and the manual pages all read the
+//! table, and [`describe`] gives a key's sentence to `cli.rs`, so an option is described once. A piece a person reads goes through
+//! [`message`], where a catalogue of translations can stand in for the English. What a person types (the names of commands and options, the
+//! usage lines, the environment variables) is never translated.
 //!
-//! **Three renderings of the same page** ([`render`]):
-//! * *as written*, for a pipe, a file and a script (and for every test): the line breaks of the table's text, byte for byte the page that `diacraft-cli --help` has always printed (a
-//!   test holds the page to its words, and `docs/cli.md` to its commands);
-//! * *wrapped*, when standard output is a terminal: the same words, joined and broken again at the terminal's width, each paragraph and each option's description keeping its indent;
-//! * *painted*, in either layout, when colour is on: headings, the names a person types, and the places they fill in, in the colours of [`crate::term::Palette`]. Stripping the colour
-//!   codes from the painted page gives the plain one, which a test checks.
-//!
-//! The paint is found from the words (an option is a word that begins with `--`; a name in backticks is a name), so a translated sentence is painted as it should be without markup.
+//! [`render`] gives the page as written (for a pipe, a file and every test, which hold it to its words), wrapped to a terminal's width, or
+//! painted in [`crate::term::Palette`]'s colours. The paint is found from the words (an option begins with `--`, a name is in backticks), so
+//! a translated sentence is painted right without markup.
+
+pub mod text;
+
+pub use text::PAGE;
 
 use std::borrow::Cow;
 
 use unicode_width::UnicodeWidthStr;
 
 use crate::term::Palette;
-
-pub mod text;
-
-pub use text::PAGE;
 
 /// One piece of the help page.
 #[derive(Clone, Copy, Debug)]
@@ -62,12 +57,12 @@ enum Role {
     Placeholder,
 }
 
-type Spans<'a> = Vec<(Role, &'a str)>;
-
 struct Out {
     text: String,
     look: Look,
 }
+
+type Spans<'a> = Vec<(Role, &'a str)>;
 
 impl Out {
     fn entry(&mut self, entry: &Entry) {
@@ -221,7 +216,7 @@ pub const fn variable(key: &'static str, indent: u8, label: &'static str, col: u
     Entry::Row { key, indent, label, col, text, names: true }
 }
 
-/// The words of a piece the person reads: `english`, or its translation once a catalogue is there (replaces this body with a lookup of `english` under `key`).
+/// The words of a piece the person reads: `english`, or its translation once a catalogue is there (the catalogue replaces this body with a lookup of `english` under `key`).
 pub fn message(key: &'static str, english: &'static str) -> Cow<'static, str> {
     let _ = key;
     Cow::Borrowed(english)
@@ -248,7 +243,7 @@ pub fn describe(key: &str) -> String {
 pub fn summary(key: &str) -> String {
     let full = describe(key);
     match full.find(". ") {
-        Some(end) => full[..end].to_owned(),
+        Some(end) => full.get(..end).unwrap_or_default().to_owned(),
         None => full.trim_end_matches('.').to_owned(),
     }
 }
@@ -335,7 +330,7 @@ fn words<'a>(spans: &[(Role, &'a str)], keep_groups: bool) -> Vec<Spans<'a>> {
             }
             if c.is_whitespace() && depth == 0 {
                 if start < at {
-                    unit.push((role, &text[start..at]));
+                    unit.push((role, text.get(start..at).unwrap_or_default()));
                 }
                 if !unit.is_empty() {
                     words.push(std::mem::take(&mut unit));
@@ -390,7 +385,7 @@ fn prose(text: &str) -> Spans<'_> {
 fn option_len(text: &str) -> Option<usize> {
     if let Some(name) = text.strip_prefix("--") {
         let len = name.find(|c: char| !(c.is_ascii_alphanumeric() || c == '-')).unwrap_or(name.len());
-        let name = name[..len].trim_end_matches('-');
+        let name = name.get(..len).unwrap_or_default().trim_end_matches('-');
         return name.starts_with(|c: char| c.is_ascii_alphabetic()).then_some(2 + name.len());
     }
     let letter = text.strip_prefix('-')?;
@@ -448,4 +443,5 @@ fn role_of_word(word: &str, program: bool) -> Role {
 }
 
 #[cfg(test)]
+#[path = "../../../unit-tests/apps/diacraft-cli/src/help/tests.rs"]
 mod tests;

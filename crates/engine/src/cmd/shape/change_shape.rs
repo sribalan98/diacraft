@@ -1,31 +1,31 @@
 //! Change Shape: `shape.change` swaps shapes for another master and keeps what they are. The rules are in `draw/change.rs` and
-//! `docs/editing-commands.md`.
+//! `docs/commands/shapes.md`.
 
 use serde_json::{Value, json};
 
-use super::params::{optional_whole, required_ids};
-use super::{CommandSpec, has_document, optional_text};
 use crate::Session;
+use crate::cmd::params::{optional_whole, required_ids};
+use crate::cmd::{CommandSpec, has_document, optional_text};
 use crate::draw::{self, Glued, Replacement};
-use crate::error::{Result, bad, failed, shown};
+use crate::error::{Result, bad, shown};
 use crate::stencil;
 use crate::undo_label;
 
-pub(super) fn specs() -> Vec<CommandSpec> {
+pub(in crate::cmd) fn specs() -> Vec<CommandSpec> {
     vec![cmd!(
         "shape.change",
         "Change Shape",
         ["Home", "Editing"],
         None,
-        "ids: array of whole numbers, the shapes to change, at most 512 (each changed shape takes a new ID, the next free on the page, in the order ids lists them, \
-         and what named it by its old ID (the connectors glued to it, the formulas of its page, containers, lists, callouts and comments) names the new one, a formula of another page becoming its value, and it keeps its place in the drawing order, \
-         its pin, its turn and its size, except that a shape at its old master's size takes the new master's, its text, its own formatting and its shape data, and takes the master's outline and connection points: a one-dimensional shape is changed only to a one-dimensional master \
-         and a two-dimensional shape only to a two-dimensional one, and a shape that cannot be changed is listed with its reason in `skipped` while the others are changed, a selection \
-         with nothing to change being refused); \
-         master: text, the id or the name of a master of a built-in stencil, or of the stencil named by `stencil` (for a stencil opened from a file the \
-         master's id, a whole number or its text, or its name: see stencil.list); \
-         stencil: text, optional, the id of a stencil in stencil.list, a closed bundled one too, as shape.drop takes it (the built-in stencils are searched when it is left out); \
-         page: whole number, optional, the id of the page (default: the first page holding all the shapes)",
+        "ids: array of whole numbers, the shapes to change, at most 512. Each changed shape takes another ID, the next free on the page, in the order ids lists them. \
+         What named it by its old ID (the connectors glued to it, the formulas of its page, containers, lists, callouts and comments) names the changed one, and a \
+         formula of another page becomes its value. It keeps its place in the drawing order, its pin, its turn and its size, except that a shape at its old master's \
+         size takes the size of the master it is changed to. It keeps its text, its own formatting and its shape data, and takes the master's outline and connection \
+         points. A one-dimensional shape is changed only to a one-dimensional master and a two-dimensional shape only to a two-dimensional one. A shape that cannot be \
+         changed is listed with its reason in `skipped` while the others are changed. A selection with nothing to change is refused; master: text, the id or the name \
+         of a master of a built-in stencil, or of the stencil named by `stencil`. For a stencil opened from a file it is the master's id, a whole number or its text, \
+         or its name (see stencil.list); stencil: text, optional. The id of a stencil in stencil.list, a closed bundled one too, as shape.drop takes it (the built-in \
+         stencils are searched when it is left out); page: whole number, optional. The id of the page (default: the first page holding all the shapes)",
         can_change,
         change
     )]
@@ -59,11 +59,11 @@ fn glue_json(g: &draw::Reglued) -> Value {
 fn change(s: &mut Session, p: &Value) -> Result<Value> {
     const ID: &str = "shape.change";
     let ids = required_ids(p, "ids", ID)?;
-    let key = super::stencils::master_key(p, ID)?;
+    let key = crate::cmd::stencils::master_key(p, ID)?;
     let from = optional_text(p, "stencil", ID)?;
     let named = optional_whole(p, "page", ID)?;
     let page = {
-        let doc = s.document().ok_or_else(|| failed(ID, "no document open"))?;
+        let doc = s.document_or(ID)?;
         draw::page_holding(doc, named, &ids).ok_or_else(|| bad(ID, "the document has no pages"))?
     };
     // The master, as `shape.drop` looks for it.
@@ -71,7 +71,7 @@ fn change(s: &mut Session, p: &Value) -> Result<Value> {
     let entry;
     let replacement = match from {
         Some(id) if stencil::named_stencil(id).is_none() => {
-            opened = super::stencils::stencil_for_use(s, id, ID)?
+            opened = crate::cmd::stencils::stencil_for_use(s, id, ID)?
                 .ok_or_else(|| bad(ID, format!("no stencil `{}` is open (see stencil.list; stencil.open opens a file)", shown(id))))?;
             entry = opened
                 .find(&key)

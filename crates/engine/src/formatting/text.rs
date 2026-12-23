@@ -1,119 +1,88 @@
 //! `text.format`: the Character and Paragraph rows of a shape's text and the text block's `VerticalAlign`.
 //!
-//! **What each parameter writes**, in a row of the shape's own `Character` or `Paragraph` section (a local row holds the
-//! cells it names, and the rest of the row is the master's and the styles'):
+//! A parameter writes a row of the shape's own `Character` or `Paragraph` section (a local row holds the cells it names, the
+//! rest is inherited); the fields of [`TextFormat`] name the cells and their rows, and
+//! `docs/commands/format.md` states the project's rules.
 //!
-//! | Parameter | Cell |
-//! |---|---|
-//! | `font` | `Character` `Font`: the face's `NameU`; a face the document's font table lacks is added to it |
-//! | `size` | `Size`, the points over 72 in inches on paper |
-//! | `bold`, `italic`, `underline` | bits 1, 2 and 4 of `Style`, one at a time, the others kept |
-//! | `strike` | `Strikethru` 1 or 0 |
-//! | `color` | `Color` as `RGB(r,g,b)` with its hex; a theme colour as `THEMEGUARD(THEMEVAL("AccentColor2"))` with the colour it works out to; default as the call `THEMEVAL()` |
-//! | `align` | `Paragraph` `HorzAlign`: left 0, center 1, right 2, justify 3, distributed 4 |
-//! | `valign` | the shape's `VerticalAlign`: top 0, middle 1, bottom 2 |
-//! | `bullet` | `Paragraph` `Bullet`: 0 none, 1 to 7 the marks of the table; a paragraph with no indent is given the hanging form a bulleted one has in files |
-//! | `indent` | `Paragraph` `IndLeft`: to the next multiple of a quarter inch up or down, from 0 to 100 inches |
-//! | `case` | `Character` `Case`: normal 0, all capitals 1, initial capitals 2, and small capitals as bit 8 of `Style`; the text is not rewritten |
-//! | `direction` | `Paragraph` `Flags`: left to right 0, right to left 1 |
-//! | `vertical` | the shape's `TextDirection`: across 0, down 1 |
-//! | `language` | `Character` `LangID`: a language tag in canonical case, or `x-none` for no language |
-//! | `no_proofing` | the shape's `NoProofing`: 1 for Do not check spelling, 0 when cleared, on the shape and never on its runs |
-//!
-//! Our rule, from the files' own form: a bullet put on a paragraph whose `IndLeft` and `IndFirst` are both 0 also
-//! writes `IndLeft` 0.25 and `IndFirst` -0.25 inch, so that the bullet stands at the margin and every line of the text at a quarter inch, as the bulleted
-//! paragraphs of files do; a bullet taken off a paragraph that has exactly that form takes it away again; a paragraph with any other indent keeps it.
-//!
-//! Our rule: no source gives the step: Increase Indent moves `IndLeft` to the next multiple of 0.25 inch above it,
-//! Decrease Indent to the next below it, no lower than 0; an indent of 100 inches or more is not increased. Each paragraph moves from its own.
-//!
-//! Change Case is the dialog's Case box: one of normal, all capitals, initial capitals and small capitals, so
-//! choosing one clears the others (`Case` and bit 8 of `Style`). It changes how the letters show and never the stored text.
-//!
-//! **Whole text or a range.** Without a range, every row the text names (every `cp` for the Character cells, every `pp` for the Paragraph cells),
-//! or row 0 when it names none or the shape has no text, is changed: a shape with no text is formatted for the text typed in it next. With a range
-//! `start..end` of the shape's characters (counted as `shape.set_text` counts them), only those characters change, and the runs and paragraphs
-//! they start or end in are split to give them rows of their own (`runs.rs`). A range holds characters only: a point formats
-//! no run, and a paragraph's `align` takes the paragraph the point is in.
-//!
-//! **A split writes the rows** (see `runs.rs` for the two cases of numbering): every row the text names is a local row of the shape
-//! afterwards, in text order when nothing a master or a style holds could be mistaken for it. A row that stays where it is, is not in the range
-//! and is local already is left as it is; a row in the range that stays is changed in place; every other row (new, moved, or one a style supplies)
-//! is written whole, as a copy of the cells its run's row resolves to with the change. **A row so written past the first holds every cell of
-//! ** (`diacraft_doc::root_text::row_cells`): a cell the copy lacks is given the value the renderer assumes, since a reader of
-//! the file takes nothing for a row of `IX` 1 or more from the styles.
-//!
-//! Our rule: a face is looked up in the font table by its name, exactly and then in any case, and the table's spelling is what `Font`
-//! holds; a face not in it is added with its name alone (`NameU` is the only attribute MS-VSDX requires). `AsianFont` and
-//! `ComplexScriptFont` are left alone: a letter of those scripts reads its own cell.
-//!
-//! Our rule: a bit that is already as asked, in a `Style` or `Strikethru` that holds a plain number, is not written. A `Style` that is
-//! the theme's marker (`THEMEVAL()`) and that the theme cannot answer reads as 0 for the bits kept, so that bold on it writes 1.
-//!
-//! **Cost.** A text of many runs is formatted in time that grows with the runs and not with their square: the rows of a section are found once for a
-//! command and held by `IX`, the cells planned for a shape are found by address, and the rows a split names are held in sets.
+//! **Whole text or a range.** Without a range, every row the text names (`cp` for Character, `pp` for Paragraph), or row 0 when it names none, is
+//! changed. With a range, the runs and paragraphs it starts or ends in are split to give its characters rows of their own (`runs.rs`);
+//! a row so written past the first holds every cell of `diacraft_doc::root_text::row_cells`: a reader
+//! takes nothing for a row of `IX` 1 or more from the styles.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+mod rows;
+mod tab_plan;
+mod text_paint;
+pub(super) mod work;
+
+pub use text_paint::TextPaint;
+
+use std::collections::HashSet;
 use std::sync::Arc;
+use tab_plan::TabPlan;
+use work::Work;
+pub(super) use work::{check_range, total_chars};
 
-use diacraft_doc::cells_of;
-use diacraft_doc::{
-    Cell, CellAddr, CellName, Document, EffectiveRow, FaceName, FormulaSlot, Reading, Resolver, RowKey, SectionKey, ShapeRef, SheetRef, Text,
-    TextPart, Value,
-};
-use diacraft_sort::SharedSort as _;
+use diacraft_doc::{Document, FaceName, ShapeRef, SheetRef, Text, TextPart};
 
-use super::look::{Align, Case, Direction, Indent, Reader, SMALL_CAPS_BIT, VAlign, Val, eval_ctx, row_addr, text_of};
+use super::look::{Align, Case, Direction, Indent, Reader, VAlign, eval_ctx};
 use super::quick::plan_scheme;
-use super::runs::{Alloc, Kind, MAX_NAMED_ROWS, number_rows_in_text_order, paragraph_bounds, plan as split, rows_named, too_many_rows};
+
 use super::settings::{
-    BulletSize, LineSpacing, MARGIN_CELLS, MAX_BULLET_CHARS, MAX_SCALE_PERCENT, MAX_SPACING_POINTS, MAX_TAB_STOPS, MAX_TEXT_INCHES,
-    MIN_SCALE_PERCENT, Position, TabSlots, TabStop, apply_slots, check_in, check_shares, own_tabs, read_row_stops, read_stops, same_place,
-    sorted_stops, tab_rows,
+    BulletSize, LineSpacing, MAX_BULLET_CHARS, MAX_SCALE_PERCENT, MAX_SPACING_POINTS, MAX_TEXT_INCHES, MIN_SCALE_PERCENT, Position, TabSlots,
+    TabStop, check_in, check_shares, sorted_stops,
 };
-use super::shape_cells::{Paint, parse_paint};
-use super::{Edits, MAX_FACE_NAMES, New, Rgb, holds_row, holds_words, tab_targets, text_targets};
-use crate::draw::{Problem, require_shape, shape_mut, shown_parts};
-use crate::theme::{ThemePick, follow_page_theme_refs, pick_colour, selection_of};
+
+use super::{Edits, MAX_FACE_NAMES, Rgb, holds_words, tab_targets, text_targets};
+use crate::draw::{Problem, require_shape, shape_mut};
+use crate::theme::{follow_page_theme_refs, pick_colour, selection_of};
 
 /// The most a size may be, in points.
 pub const MAX_SIZE_POINTS: f64 = 1_000.0;
 
 /// The highest `Bullet` there is a mark for.
-pub const MAX_BULLET: u8 = 7;
-    fn is_themed(self) -> bool {
-        !matches!(self, TextPaint::Colour(_))
-    }
-}
+pub(crate) const MAX_BULLET: u8 = 7;
 
 /// What `text.format` sets; a field left `None` is left alone.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct TextFormat {
+    /// `Character` `Font`: the face's `NameU`; a face the document's font table lacks is added with its name alone.
+    /// `AsianFont` and `ComplexScriptFont` are left alone: a letter of those scripts reads its own cell.
     pub font: Option<String>,
-    /// Points.
+    /// Points: `Size` holds the points over 72 in inches on paper.
     pub size: Option<f64>,
+    /// `bold`, `italic` and `underline` are bits 1, 2 and 4 of `Style`, one at a time, the others kept.
     pub bold: Option<bool>,
     pub italic: Option<bool>,
     pub underline: Option<bool>,
+    /// `Strikethru` 1 or 0.
     pub strike: Option<bool>,
+    /// `Color` as `RGB(r,g,b)` with its hex; a theme colour as `THEMEGUARD(THEMEVAL("AccentColor2"))` with the colour it works out to;
+    /// default as the call `THEMEVAL()`.
     pub color: Option<TextPaint>,
+    /// `Paragraph` `HorzAlign`: left 0, center 1, right 2, justify 3, distributed 4.
     pub align: Option<Align>,
+    /// The shape's `VerticalAlign`: top 0, middle 1, bottom 2.
     pub valign: Option<VAlign>,
-    /// The bullet of the paragraphs: 0 for none, 1 to 7 the marks of `Bullet`.
+    /// The bullet of the paragraphs: 0 for none, 1 to 7 the marks of `Bullet`. A paragraph whose indents are both 0 takes the
+    /// hanging form a bulleted paragraph has in files, and gives it back when the bullet goes.
     pub bullet: Option<u8>,
-    /// A step of Decrease Indent or Increase Indent on the paragraphs.
+    /// A step of Decrease Indent or Increase Indent on the paragraphs: `IndLeft` to the next multiple of a quarter inch, from 0 to 100 inches
+    /// (no source gives the step).
     pub indent: Option<Indent>,
-    /// How the letters are shown: Change Case.
+    /// How the letters are shown: Change Case, the dialog's Case box. `Case` normal 0, all
+    /// capitals 1, initial capitals 2, and small capitals as bit 8 of `Style`; choosing one clears the others, and the stored text
+    /// is never rewritten.
     pub case: Option<Case>,
-    /// The reading direction of the paragraphs (`Flags`).
+    /// The reading direction of the paragraphs (`Flags`): left to right 0, right to left 1.
     pub direction: Option<Direction>,
-    /// Whether the text runs down the block (`TextDirection`).
+    /// Whether the text runs down the block (`TextDirection`): across 0, down 1.
     pub vertical: Option<bool>,
     /// Where the runs sit against the baseline (`Pos`).
     pub position: Option<Position>,
-    /// The language of the runs (`LangID`): a well-formed tag, written in its canonical case.
+    /// The language of the runs (`LangID`): a well-formed tag, written in its canonical case, or `x-none` for no language.
     pub language: Option<String>,
-    /// Whether the shape's text is left unchecked (`NoProofing`, Do not check spelling): one cell of each shape, not of a run, so a range names its shape.
+    /// Whether the shape's text is left unchecked (`NoProofing`, Do not check spelling): one cell of each shape, not of a run, so a range names its
+    /// shape.
     pub no_proofing: Option<bool>,
     /// How see-through the runs' colour is (`ColorTrans`), in percent from 0 to 100.
     pub transparency: Option<f64>,
@@ -161,14 +130,6 @@ enum TabJob {
     Add(Arc<[TabStop]>),
     /// Take the changed slots of the dialog's list and keep its own stops in the others.
     Slots(Arc<TabSlots>),
-}
-
-/// The shapes a command with `tabs` or `tabs_add` gives stops to, besides the shapes it formats otherwise.
-struct TabPlan {
-    /// Every shape that takes stops, with the `ID` named that it was reached for and whether it is that shape itself, in the order of the walk (a group before its members).
-    nodes: Vec<(ShapeRef, u32, bool)>,
-    /// The shapes among them that [`text_targets`] does not name: a group with no words of its own, and the groups inside it.
-    extra: Vec<ShapeRef>,
 }
 
 impl TextFormat {
@@ -296,9 +257,11 @@ impl TextFormat {
     }
 }
 
-/// Sets what `format` names in the text of the shapes `ids` of a page (the shapes inside a group, for a group, and a group's own words when it shows
-/// any). `range` is `start`
-/// and `end`, in characters of the one shape named. → how many shapes were written to; the document is not touched when that is none.
+/// Sets what `format` names in the text of the shapes `ids` of a page (the shapes inside a group, for a group, and a group's own
+/// words when it shows any). `range` is `start` and `end`, in characters of the one shape named. → how many shapes were written to;
+/// the document is not touched when that is none. A text of many runs is formatted in time that grows with the runs and not with their square: the
+/// rows of a section are found once for a command and held by `IX`, the cells planned for a shape are found by address, and the rows a split names
+/// are held in sets.
 pub fn format_text(doc: &mut Document, page: u32, ids: &[u32], range: Option<(usize, usize)>, format: &TextFormat) -> Result<usize, Problem> {
     format.check()?;
     if format.is_empty() {
@@ -392,12 +355,6 @@ fn tab_jobs(
     Ok(Some(TabPlan { nodes, extra }))
 }
 
-impl TabPlan {
-    /// What each shape is to do, by its path. `tabs` goes to every shape as given. `tabs_add` goes to a shape named that holds no members as it always did, and to a **group named**
-    /// as a whole list, **the group's own stops with the ones given at the places given taking the place of its own** (ours: census question Q6 (c)), which goes to the group
-    /// and to every shape inside it. A list that would pass 60 stops refuses the command in words that name the group.
-    fn jobs(&self, reader: &Reader<'_, '_>, doc: &Document, format: &TextFormat) -> Result<HashMap<Vec<u32>, TabJob>, Problem> {
-pub(super) fn check_range(start: usize, end: usize, total: usize) -> Result<(), Problem> {
 /// The one shape a range is about: a shape, or a group that shows words of its own (an org chart position's). A group that shows none holds no
 /// characters of its own and is refused in words.
 pub(super) fn single(doc: &Document, page: u32, ids: &[u32]) -> Result<ShapeRef, Problem> {
@@ -418,42 +375,6 @@ fn face_in_table(doc: &Document, wanted: &str) -> (Arc<str>, bool) {
     (Arc::from(wanted), true)
 }
 
-/// How many characters a text holds.
-pub(super) fn total_chars(parts: &[TextPart]) -> usize {
-struct Rows<'d> {
-    own: HashMap<u32, EffectiveRow<'d>>,
-    root: HashMap<u32, EffectiveRow<'d>>,
-}
-
-impl<'d> Rows<'d> {
-    fn new(res: &Resolver<'d>, sheet: &SheetRef, kind: Kind) -> Rows<'d> {
-    fn next_free(&self, parts: &[TextPart], kind: Kind) -> u32 {
-    fn copy(&self, ix: u32) -> BTreeMap<CellName, Cell> {
-/// What a command works with: the document, the reader of its cells, the format and the face it names.
-struct Work<'w, 'd, 'c> {
-    doc: &'d Document,
-    reader: &'w Reader<'d, 'c>,
-    f: &'w TextFormat,
-    face: Option<&'w str>,
-    /// What a theme colour of the format comes to on the page, as the text its cell holds until the recalculation works it out on the shape.
-    picked: Option<&'w str>,
-    fn plan_shape(
-        let (reader, f) = (self.reader, self.f);
-        let mut out: Vec<(&'static str, New)> = Vec::new();
-        match kind {
-            Kind::Run => {
-                self.dialog_run_changes(sheet, base, &mut out);
-            }
-            Kind::Paragraph => {
-                    self.bullet_changes(sheet, base, bullet, &mut out);
-                self.dialog_paragraph_changes(sheet, base, &mut out);
-            }
-    /// (census answer; ours that there is no range of stops, which R6 says is the selected
-    /// Census answers (c): the shape's own stops, those of the first `Tabs` row its text names, take the slot
-    /// Census answer: each `Tabs` row the shape's text names keeps its stops and
-mod indent_tests {
-    use super::*;
-
-    /// An indent that a step of a quarter inch does not move stays where it is (a step up from -9E307 inches, or down from 9E307, made its count of quarter inches no
-    /// number and came to an infinity, which the write of the cell took for 0; one down from 1E300 gave the same indent back as a step).
-}
+#[cfg(kani)]
+#[path = "../../../../kani-tests/crates/engine/src/formatting/text/kani_proofs.rs"]
+mod kani_proofs;

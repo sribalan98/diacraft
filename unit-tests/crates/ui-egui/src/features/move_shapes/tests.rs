@@ -37,4 +37,3 @@ fn what_apply_made_is_what_the_fields_still_hold() {
     d.draft.duplicate = true;
     assert!(!d.made(), "a box ticked is a change");
 }
-

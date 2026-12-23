@@ -16,10 +16,14 @@ pub(in crate::stencil) const UNITS: &str =
 /// The unit DiaCraft adds for a foot page's own units: feet with decimal inches.
 pub(in crate::stencil) const FEET_DECIMAL_INCHES: u8 = 10;
 
+pub(in crate::stencil) const SET_PAGE_DEFAULT: Handler = Handler { key: "set_as_page_default", word: "set_as_page_default", run: set_page_default };
+
 pub(in crate::stencil) const REVERT_TO_PAGE_DEFAULT: Handler =
     Handler { key: "revert_to_page_default", word: "revert_to_page_default", run: revert_to_page_default };
+
 pub(in crate::stencil) const RESET_TEXT_POSITION: Handler =
     Handler { key: "reset_text_position", word: "reset_text_position", run: reset_text_position };
+
 fn number(n: f64) -> Cell {
     Cell::constant(Value::from_text(&number_text(n)))
 }
@@ -119,7 +123,13 @@ fn revert_to_page_default(doc: &mut Document, page: u32, id: u32) -> Result<(), 
     let precision = held(doc, &page_sheet, &row("Precision")).map(|v| v.text().to_owned()).unwrap_or_else(|| "0.00".to_owned());
     let show = reader.addr_number(&page_sheet, &row("ShowUnits"));
     let items: Vec<&str> = UNITS.split(';').collect();
-    let unit_item = items.get(unit as usize).filter(|_| unit >= 1.0 && unit < items.len() as f64).copied().unwrap_or(items[0]);
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        clippy::cast_precision_loss,
+        reason = "the UNITS row lists ten items, and the unit is checked from 1 below its length before it indexes them"
+    )]
+    let unit_item = if unit >= 1.0 && unit < items.len() as f64 { items.get(unit as usize).copied().unwrap_or(items[0]) } else { items[0] };
     let own_units = prop_text(doc, &sheet, "Units");
     if !own_units.is_empty() && own_units != items[0] && own_units != unit_item {
         // An explicit unit of its own: its text stays as it is.
@@ -164,5 +174,3 @@ fn reset_text_position(doc: &mut Document, page: u32, id: u32) -> Result<(), Pro
     }
     settle_pages(doc, &before)
 }
-
-pub(in crate::stencil) const SET_PAGE_DEFAULT: Handler = Handler { key: "set_as_page_default", word: "set_as_page_default", run: set_page_default };

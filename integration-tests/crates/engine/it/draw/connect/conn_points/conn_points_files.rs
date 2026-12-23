@@ -1,5 +1,5 @@
-//! Doubled and halved connection points and their marker, written to `.odg` and read back as written, and the same in VSDX and `.diacraft` (design §11; the spec's).
-//! Each case saves, reopens and holds §11.4's invariants: every `Connect` row's part names a row that exists, every
+//! Doubled and halved connection points and their marker, written to `.odg` and read back as written, and the same in VSDX and `.diacraft`
+//! (the spec's). Each case saves, reopens and holds the invariants: every `Connect` row's part names a row that exists, every
 //! `Connections` reference names a row that exists, the section is numbered from 0 with no gap, the marker names the same points with the same generations, the points of the edges that
 //! were not changed are where they were, every glued end is on its point, and **a halving after the reopen removes exactly the points it would have removed before the save**.
 //!
@@ -10,13 +10,15 @@ use diacraft_doc::{Cell, CellAddr, RowKey, Value as CellValue};
 use diacraft_engine::Session;
 use serde_json::json;
 
-use crate::conn_points::{
+use crate::draw::connect::conn_points::conn_points::{
     Pt, act, instance_page, marker, marker_text, own_connection_rows, params, points, put_cell, rect, refused, shape_at, user_cell,
 };
-use crate::edit::{doc, drop_shape};
-use crate::native_common::{opened, pinned};
-use crate::odg_build::{Dir, content_of};
+use crate::draw::shapes::edit::{doc, drop_shape};
 use crate::run;
+use crate::support::native_common::{opened, pinned};
+use crate::support::odg_build::{Dir, content_of};
+
+// ---- a Save As written by the model writer, and a shape that is turned or flipped ------------------------------------------------------
 
 /// How a drawing read from an `.odg` reaches its Save As to another `.odg`: **`splice`**, the session as it was opened (its Save As splices into a copy of the file), or **`model`**, the same
 /// drawing saved as a `.diacraft` file and opened again, which has no `.odg` to splice into, so that its Save As to an `.odg` is written by the model writer, every shape as the shape it
@@ -27,6 +29,10 @@ const ROUTES: [&str; 2] = ["splice", "model"];
 const POSES: [(f64, Option<&str>); 6] =
     [(30.0, None), (90.0, None), (180.0, None), (0.0, Some("horizontal")), (0.0, Some("vertical")), (30.0, Some("horizontal"))];
 
+// ---- a point in row form ------------------------------------------------------------------------------------------------------------------
+
+/// The formula of a point on the top of the Rectangle that reads the cells of the edge's two ends: the quarter of the way from the corner (2, 1) to (0, 1).
+const ROW_FORM: &str = "Geometry1.X3+(Geometry1.X4-Geometry1.X3)*0.25";
 
 // ---- helpers ---------------------------------------------------------------------------------------------------------------------------
 
@@ -60,7 +66,7 @@ fn connect_from(s: &mut Session, shape: u32, point: u32, to: (f64, f64)) -> u32 
 
 /// The place of the begin of connector `c`, on the page.
 fn begin_of(s: &Session, c: u32) -> (f64, f64) {
-    (crate::edit::num(doc(s), c, "BeginX"), crate::edit::num(doc(s), c, "BeginY"))
+    (crate::draw::shapes::edit::num(doc(s), c, "BeginX"), crate::draw::shapes::edit::num(doc(s), c, "BeginY"))
 }
 
 /// The rows of shape `id` as the reader sees them.
@@ -93,7 +99,7 @@ fn pairs(text: &str) -> usize {
     text.split_ascii_whitespace().count() / 2
 }
 
-/// §11.4's invariants of shape `id` in `s`: every glued end's part names a row the section has, the section is numbered from 0 with no gap, the marker's terms name rows the section has
+/// The invariants of shape `id` in `s`: every glued end's part names a row the section has, the section is numbered from 0 with no gap, the marker's terms name rows the section has
 /// with generations that are whole numbers from 1, and every glued end is on its point (within `tolerance` inches).
 #[track_caller]
 fn invariants(s: &Session, id: u32, tolerance: f64, what: &str) {
@@ -118,13 +124,13 @@ fn invariants(s: &Session, id: u32, tolerance: f64, what: &str) {
         let _ = frame;
         let end = begin_of(s, c.from_sheet);
         let end = if c.from_cell.as_deref().is_some_and(|f| f.starts_with("End")) {
-            (crate::edit::num(doc(s), c.from_sheet, "EndX"), crate::edit::num(doc(s), c.from_sheet, "EndY"))
+            (crate::draw::shapes::edit::num(doc(s), c.from_sheet, "EndX"), crate::draw::shapes::edit::num(doc(s), c.from_sheet, "EndY"))
         } else {
             end
         };
         let pin = (
-            crate::edit::num(doc(s), id, "PinX") - crate::edit::num(doc(s), id, "LocPinX"),
-            crate::edit::num(doc(s), id, "PinY") - crate::edit::num(doc(s), id, "LocPinY"),
+            crate::draw::shapes::edit::num(doc(s), id, "PinX") - crate::draw::shapes::edit::num(doc(s), id, "LocPinX"),
+            crate::draw::shapes::edit::num(doc(s), id, "PinY") - crate::draw::shapes::edit::num(doc(s), id, "LocPinY"),
         );
         let want = (pin.0 + at.0, pin.1 + at.1);
         assert!(
@@ -281,7 +287,7 @@ fn the_file_with_diacraft_s_attributes_stripped_from_its_styles_reopens_with_ori
     let dir = Dir::new();
     let bytes = save_as(&mut s, &dir, "doubled.odg");
     // A program that drops attributes it does not know leaves the glue points of the geometry, and none of DiaCraft's: the standard four, then the six listed.
-    let stripped = crate::conn_points_files::without_extension_attributes(&bytes);
+    let stripped = crate::draw::connect::conn_points::conn_points_files::without_extension_attributes(&bytes);
     let path = dir.write("stripped.odg", &stripped);
     let mut again = opened(&path);
     let b = the_shape(&again);
@@ -305,7 +311,7 @@ pub(crate) fn without_extension_attributes(bytes: &[u8]) -> Vec<u8> {
         rest = after.get(end..).unwrap_or("");
     }
     out.push_str(rest);
-    crate::conn_points_files::with_content(bytes, &out)
+    crate::draw::connect::conn_points::conn_points_files::with_content(bytes, &out)
 }
 
 /// The package `bytes` with its `content.xml` replaced by `content`.
@@ -435,8 +441,8 @@ fn a_file_shape_of_another_program_gets_a_glue_point_for_each_new_row_and_loses_
     // A `draw:rect` as another program writes it, with a glue point of its own (id 4: its left side's middle); a doubling of its top gives it two more points, and a halving takes them.
     let dir = Dir::new();
     let rect = r#"<draw:rect draw:style-name="gr1" draw:text-style-name="P1" draw:layer="layout" draw:name="D" xml:id="d" draw:id="d" svg:width="4cm" svg:height="2cm" svg:x="14cm" svg:y="10cm"><draw:glue-point draw:id="4" svg:x="-5cm" svg:y="0cm" draw:escape-direction="left"/><text:p/></draw:rect>"#;
-    let drawing = crate::odg_build::Drawing::new().page(rect);
-    let mut s = crate::odg_build::open_drawing(&dir, &drawing);
+    let drawing = crate::support::odg_build::Drawing::new().page(rect);
+    let mut s = crate::support::odg_build::open_drawing(&dir, &drawing);
     let d = the_shape(&s);
     assert_eq!(rows(&s, d).len(), 5, "the four standard points and the file's own");
     let top_before = rows(&s, d);
@@ -498,7 +504,6 @@ fn a_turned_shape_of_the_file_whose_rows_are_not_its_own_gets_its_glue_points_in
     assert_eq!(marker(&again, b), marker(&s, a));
 }
 
-// ----: a Save As written by the model writer, and a shape that is turned or flipped ------------------------------------------------------
 /// The session `s` (and its shape) as it reaches a Save As by `route` ([`ROUTES`]).
 fn by_route(route: &str, dir: &Dir, (mut s, id): (Session, u32)) -> (Session, u32) {
     if route != "model" {
@@ -580,11 +585,11 @@ fn a_rectangle_of_an_odg_file_doubled_and_saved_as_another_file_has_a_glue_point
 /// A drawing with a `draw:rect` as another program writes it, holding a glue point of its own (id 4, the left side's middle), opened by `route`: the `splice` route opens an `.odg`, and
 /// the `model` route a `.fodg`, which no Save As splices into.
 fn rect_of_another_program(route: &str, dir: &Dir, rect: &str) -> (Session, u32) {
-    let drawing = crate::odg_build::Drawing::new().page(rect);
+    let drawing = crate::support::odg_build::Drawing::new().page(rect);
     let s = if route == "model" {
-        crate::odg_build::open_bytes_in(dir, "a.fodg", &drawing.flat_bytes())
+        crate::support::odg_build::open_bytes_in(dir, "a.fodg", &drawing.flat_bytes())
     } else {
-        crate::odg_build::open_drawing(dir, &drawing)
+        crate::support::odg_build::open_drawing(dir, &drawing)
     };
     let id = the_shape(&s);
     (s, id)
@@ -792,11 +797,6 @@ fn a_shape_with_its_own_glue_points_doubled_again_and_saved_as_another_file_list
     }
 }
 
-// ---- a point in row form ------------------------------------------------------------------------------------------------------------------
-
-/// The formula of a point on the top of the Rectangle that reads the cells of the edge's two ends (design §4.1's row form): the quarter of the way from the corner (2, 1) to (0, 1).
-const ROW_FORM: &str = "Geometry1.X3+(Geometry1.X4-Geometry1.X3)*0.25";
-
 /// Writes row 4's `X` as the row form, with the value the share form had.
 fn put_row_form(s: &mut Session, id: u32) {
     put_cell(
@@ -869,7 +869,7 @@ fn a_whole_shape_end_on_a_shape_with_its_own_glue_points_lands_on_the_middle_of_
     // A move of the rectangle makes the session place the ends as LibreOffice will.
     run(&mut again, "shape.move", json!({"ids": [b], "dx": 0.5, "dy": 0.0}));
     let c = doc(&again).pages.get(0).expect("a page").shapes.iter().find(|x| x.sheet.cell("BeginX").is_some()).map_or(c, |x| x.id);
-    let end = (crate::edit::num(doc(&again), c, "EndX"), crate::edit::num(doc(&again), c, "EndY"));
+    let end = (crate::draw::shapes::edit::num(doc(&again), c, "EndX"), crate::draw::shapes::edit::num(doc(&again), c, "EndY"));
     // The triangle's frame is 2 by 1 inches at (0, 5): the middle of its right side is (2, 5.5).
     assert!((end.0 - 2.0).abs() < 0.01 && (end.1 - 5.5).abs() < 0.01, "the end is at {end:?}, the middle of the frame's right side is (2, 5.5)");
 }
@@ -887,11 +887,11 @@ fn the_shape_named(s: &Session, name: &str) -> u32 {
         .id
 }
 
-// ---- the same in the three formats: §11.4's invariants --------------------------------------------------------------------------------
+// ---- the same in the three formats: the invariants --------------------------------------------------------------------------------
 
 /// V21 (b) with a connector glued to row 14 (the left side's second new point): every edge doubled after the top.
 fn sequence() -> (Session, u32, u32) {
-    let (mut s, a) = crate::conn_points::v21_b();
+    let (mut s, a) = crate::draw::connect::conn_points::conn_points::v21_b();
     let c = connect_from(&mut s, a, 14, (5.0, 3.0));
     (s, a, c)
 }
@@ -1152,7 +1152,7 @@ fn write_the_files_for_libreoffice() {
     std::fs::write(out.join("expected.json"), serde_json::to_string_pretty(&expected).expect("json")).expect("a file");
 }
 
-/// Makes the files LibreOffice is asked to open for the check is a script outside the repository: `lo_check.py` and `lo_compare.py` in the run folder of the task: a Rectangle
+/// Makes the files LibreOffice is asked to open (the check is a script outside the repository: `lo_check.py` and `lo_compare.py` in the run folder of the task): a Rectangle
 /// of an `.odg` file, doubled and saved by each route (in place, and as another file by the model writer), in each pose (turned by 30, 90 and 180 degrees, flipped each way, a turn
 /// beside a flip, and no pose), a connector glued to each new point and to row 2, and the ends its connectors have in the session. And a `draw:rect` of another program, and a shape with
 /// its own glue points, doubled and saved as another file. Run with `CPODG2_LO_DIR` set to an empty folder:

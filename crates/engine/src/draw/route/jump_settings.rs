@@ -2,10 +2,10 @@
 
 use diacraft_doc::{CellAddr, CellEdit, Document, SheetRef, Value};
 
-use super::Problem;
-use super::jumps::{DEFAULT_FACTOR, Settings, refresh};
-use super::read::Reader;
-use super::scan;
+use crate::draw::Problem;
+use crate::draw::jumps::{DEFAULT_FACTOR, Settings, refresh};
+use crate::draw::read::Reader;
+use crate::draw::scan;
 use crate::stencil::number_text;
 
 /// What a page says of line jumps.
@@ -25,7 +25,7 @@ pub struct LineJumpSettings {
 }
 
 /// What a command changes of the jump settings: each field that is set. `show` is the Connectors menu's Show Line Jumps (our reading: on gives a page
-/// whose code is 0 the drawing's own code, [`drawing_code`], and leaves another code as it is; off makes it 0).
+/// whose code is 0 the drawing's own code, `drawing_code`, and leaves another code as it is; off makes it 0).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct JumpChange {
     pub show: Option<bool>,
@@ -54,6 +54,7 @@ fn drawing_code(reader: &Reader<'_>) -> u32 {
 
 /// What [`drawing_code`] makes of the root style's value: a code of jumps, a whole number from 1 to 5, as it is; anything else (no value, 0, a fraction, a number
 /// past 5, a value that is not finite) is 1.
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "the code is checked whole from 1 to 5")]
 pub(crate) fn restored_code(held: Option<f64>) -> u32 {
     match held {
         Some(v) if v.is_finite() && v.fract() == 0.0 && (1.0..=5.0).contains(&v) => v as u32,
@@ -69,11 +70,11 @@ fn check(name: &str, value: Option<u32>, most: u32) -> Result<(), Problem> {
 }
 
 /// Writes the jump settings of the page (with `ids` None) or the overrides of connectors `ids` (`ConLineJumpCode`, `ConLineJumpStyle`,
-/// `ConLineJumpDirX` and `ConLineJumpDirY`: `show` and the sizes are the page's alone), and rebuilds the jumps of every connector on the page
+/// `ConLineJumpDirX` and `ConLineJumpDirY`: `show` and the sizes are the page's alone), and rebuilds the jumps of every connector on the page.
 /// → whether the document changed.
-pub fn set_line_jumps(doc: &mut Document, page: u32, ids: Option<&[u32]>, change: &JumpChange) -> Result<bool, Problem> {
+pub(crate) fn set_line_jumps(doc: &mut Document, page: u32, ids: Option<&[u32]>, change: &JumpChange) -> Result<bool, Problem> {
     let before = doc.clone();
-    super::require_page(doc, page)?;
+    crate::draw::require_page(doc, page)?;
     check("code", change.code, 5)?;
     check("style", change.style, 9)?;
     check("dir_x", change.dir_x, 2)?;
@@ -140,11 +141,11 @@ pub fn set_line_jumps(doc: &mut Document, page: u32, ids: Option<&[u32]>, change
             }
         }
     }
-    super::write_cells(doc, writes)?;
+    crate::draw::write_cells(doc, writes)?;
     refresh(doc, &before, page, &[], true)?;
     Ok(*doc != before)
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../../unit-tests/crates/engine/src/draw/route/jump_settings/tests.rs"]
+mod tests;

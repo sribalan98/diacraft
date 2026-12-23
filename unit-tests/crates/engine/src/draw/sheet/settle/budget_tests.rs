@@ -1,9 +1,6 @@
 //! The evaluator's steps a routing takes are charged to the budget its call holds, and a budget is handed out only where one is used. Counted, in the steps of the evaluator
 //! (`calc::work`) and in the budgets handed out (`GRANTED`), and never timed.
 
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-use std::cell::Cell as Counter;
 use std::sync::Arc;
 
 use diacraft_calc::{Budget, work};
@@ -12,7 +9,7 @@ use diacraft_testkit::build::{DocBuilder, PageBuilder, ShapeBuilder};
 use serde_json::{Value as Json, json};
 
 use super::tests::{field_text, pages_with_fields, written_width};
-use super::{GRANTED, Problem, Routing, commit, route_after_within, route_recalculated_pages};
+use super::{Problem, Routing, commit, route_after_within, route_recalculated_pages};
 use crate::Session;
 use crate::error::EngineError;
 
@@ -120,7 +117,7 @@ fn a_strict_routing_that_runs_out_of_steps_is_refused_and_charges_them() {
     work::reset();
     // Strict: the caller is refused, and throws away the copy it routed.
     let refused = route_again(&mut drawing.clone(), wire, &mut steps, true).unwrap_err();
-    assert!(refused.message.contains("too large to recalculate"), "{}", refused.message);
+    assert!(refused.past_steps && refused.message.contains("too large to recalculate"), "{refused:?}");
     let first = work::steps();
     assert!(first > 0 && first <= budget, "{first} steps of {budget}");
     assert_eq!(budget - steps, first, "the refused routing is charged the steps it took");
@@ -165,12 +162,12 @@ fn jumped() -> Jumped {
     let mut doc = s.document().unwrap().clone();
     let plain = route_rows(&doc, level);
     let mut steps = Budget::DEFAULT_STEPS;
-    GRANTED.with(|c| c.set(0));
+    crate::tally::draw::reset();
     work::reset();
     assert_eq!(route_again(&mut doc, upright, &mut steps, false).unwrap(), 1);
     assert!(route_rows(&doc, level) > plain, "the level connector was given its jump, which wrote its route");
     assert_eq!(stale(&doc, reader), 0, "what reads that route is worked out");
-    Jumped { worked: work::steps(), charged: Budget::DEFAULT_STEPS - steps, granted: GRANTED.with(Counter::get) }
+    Jumped { worked: work::steps(), charged: Budget::DEFAULT_STEPS - steps, granted: crate::tally::draw::granted_steps() }
 }
 
 #[test]
@@ -204,17 +201,74 @@ fn a_refresh_of_a_reached_pages_fields_that_runs_out_of_steps_charges_them() {
     assert!(Budget::DEFAULT_STEPS - whole > 40, "the forty fields take more than forty steps");
     let mut steps = 40;
     let refused = refresh(&mut steps).unwrap_err();
-    assert!(refused.message.contains("too large to recalculate"), "{}", refused.message);
+    assert!(refused.past_steps && refused.message.contains("too large to recalculate"), "{refused:?}");
     assert!(steps < 40, "what the fields took before the budget was passed is charged: {steps} of 40 steps are left");
+}
+
+// ---- every maker of the refusal gives the same words, and they are told apart ----
+
+/// What a refusal of a recalculation past its steps is to a caller: the words, and the words of its own that a write of a cell says for it.
+fn told_as_past_the_steps(refused: Problem) {
+    assert_eq!((refused.bad_params, refused.message.as_str()), (false, "the page is too large to recalculate"));
+    assert!(refused.past_steps, "{refused:?}");
+    let said = crate::draw::sheet::too_large(refused, 1).message;
+    assert!(said.starts_with("the page 1 is too large to work out again after this edit"), "{said}");
+}
+
+/// Both refusals of a refresh of fields: the one of a budget already spent, and the one of a budget the fields pass.
+#[test]
+fn each_refusal_of_a_refresh_of_fields_is_told_as_past_the_steps() {
+    let doc = many_fields(40);
+    let cells = [(SheetRef::Shape(ShapeRef::top(Owner::Page(2), 0)), CellAddr::direct("TheText"))];
+    for mut steps in [0, 40] {
+        told_as_past_the_steps(crate::draw::fields::refresh_reached(&mut doc.clone(), 2, &cells, |want| want, &mut steps).unwrap_err());
+    }
+}
+
+/// Two rectangles joined by a connector that DiaCraft does not route, as a file's: the placing of glued ends works its end formulas out. → the drawing and the rectangles' `ID`s.
+fn joined_as_a_file_joins() -> (Document, [u32; 2]) {
+    let mut s = blank();
+    let ids = [drop_rectangle(&mut s, 2.0, 2.0), drop_rectangle(&mut s, 7.0, 4.0)];
+    let wire = id_of(&run(&mut s, "connector.add", json!({"from": {"id": ids[0]}, "to": {"id": ids[1]}})));
+    run(&mut s, "sheet.delete_row", json!({"id": wire, "section": "User", "row": "DiaCraftRoute"}));
+    (s.document().unwrap().clone(), ids)
+}
+
+#[test]
+fn the_refusal_of_a_strict_placing_of_glued_ends_is_told_as_past_the_steps() {
+    let (mut doc, ids) = joined_as_a_file_joins();
+    let reach = std::collections::BTreeSet::from(ids);
+    let mut located = crate::draw::scan::Located::default();
+    let mut steps = 0;
+    let refused = crate::draw::glue::place_ends_within(&mut doc, 1, &reach, &Default::default(), &mut located, &mut steps, true);
+    told_as_past_the_steps(refused.unwrap_err());
+}
+
+#[test]
+fn the_refusal_of_a_routing_that_has_no_steps_left_is_told_as_past_the_steps() {
+    let (was, ids) = joined_as_a_file_joins();
+    let mut moved = was.clone();
+    let at = moved.find_shape(Owner::Page(1), ids[0]).unwrap();
+    let shape = crate::draw::shape_mut(&mut moved, 1, &at.path).unwrap();
+    Arc::make_mut(&mut shape.sheet).set_cell(&CellAddr::direct("PinX"), Cell::constant(Value::from_text("3"))).unwrap();
+    let mut steps = 0;
+    told_as_past_the_steps(super::route_recalculated_within(&mut moved, &was, 1, &mut steps).unwrap_err());
+}
+
+/// The Page Setup window writes a refusal out whole in its error, so what is written stays as it was.
+#[test]
+fn a_refusal_that_is_no_past_steps_is_written_out_as_it_was() {
+    let written = format!("{:?}", Problem::bad("there is no page 5"));
+    assert_eq!(written, "Problem { bad_params: true, message: \"there is no page 5\", stencil_unavailable: None, not_loaded: None }");
 }
 
 // ---- a budget is handed out only where one is used ----
 
 /// The budgets of steps `call` handed to the routings of this thread, added up.
 fn granted_by(call: impl FnOnce()) -> u64 {
-    GRANTED.with(|c| c.set(0));
+    crate::tally::draw::reset();
     call();
-    GRANTED.with(Counter::get)
+    crate::tally::draw::granted_steps()
 }
 
 /// Two pages, where nothing on either reads the other.

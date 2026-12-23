@@ -1,62 +1,36 @@
 //! Which graphics adapter draws the window, on macOS and Windows.
 //!
-//! eframe asks wgpu for the high-performance GPU. On the dual-GPU MacBook Pro the project tested on (an AMD Radeon Pro 5500M
-//! beside an Intel UHD Graphics 630, macOS 26.7.3), that GPU took every command and ran none: Metal ended each command buffer
-//! with an internal error (`e00002bd`, the kernel driver could not allocate memory), wgpu counts a command buffer that ended in
-//! error as finished, and nothing reached the log. The window stayed black, and `ui.screenshot` read back a buffer the GPU never
-//! wrote: every pixel (0, 0, 0, 0). A plain Metal program with no wgpu in it failed the same way on that GPU, started from a
-//! terminal and from the desktop session, and drew on the Intel one; so did the window.
+//! eframe asks wgpu for the high-performance GPU, and on a tested dual-GPU MacBook Pro that GPU ran no command: Metal ended each command
+//! buffer with an error (`e00002bd`) that wgpu counts as finished, and the window stayed black with nothing in the log. So macOS prefers the
+//! power-saving GPU (the canvas is drawn on the CPU, and the GPU only composites it), and on macOS and Windows an adapter is tested before
+//! the window settles on it: [`probe`] clears a texture to [`PROBE_COLOUR`] and reads it back, and [`pick`] passes over one that fails.
+//! Every adapter and the choice are logged, since which GPU draws is the first question of a black window. Linux keeps eframe's choice.
 //!
-//! So on macOS the window does two things eframe does not:
-//! - It prefers the power-saving GPU, unless `WGPU_POWER_PREF` (`low`, `high`, `none`) says otherwise. That is the GPU that
-//!   drives the built-in display under automatic graphics switching, and all a diagram needs: the canvas is drawn on the CPU,
-//!   and the GPU only composites it and draws the interface.
-//! - Before it settles on an adapter it checks that the GPU runs commands ([`probe`]): a device made as the window will make
-//!   it clears a small texture to [`PROBE_COLOUR`] and reads it back. An adapter that reads back anything else is passed over,
-//!   with a warning in the log, and the next one is tried ([`pick`]). When none passes, the first is used, as before, with an
-//!   error in the log.
-//!
-//! The order ([`adapter_order`]): an adapter that cannot present to the window's surface never; the one `WGPU_ADAPTER_NAME`
-//! names (part of its name, any case) first; hardware before software; native back ends before OpenGL; then by the power
-//! preference; then, on Windows, DirectX 12 before Vulkan for the same kind of GPU (see below); keeping wgpu's order among equals.
-//! Every adapter and the choice are logged: which GPU draws is the first question of a black window.
-//!
-//! wgpu's check of indirect draw calls is off on macOS too: egui draws nothing indirectly, and the sibling craft apps found the
-//! check's compute shader failing to compile on older Intel Macs' Metal drivers, which lost the device before the window
-//! showed. `WGPU_VALIDATION_INDIRECT_CALL=1` turns it back on.
-//!
-//! **Windows** has the same risk on a laptop with two GPUs, so its adapters are probed and picked the same way, through
-//! DirectX 12, Vulkan and OpenGL alike: a GPU that fails its first commands is passed over for the next. It keeps eframe's
-//! high-performance preference. wgpu lists each GPU once for Vulkan and once for DirectX 12, Vulkan first; **the order puts DirectX 12 first for the same
-//! kind of GPU** ([`Rules::dx12_first`]), because Windows' own graphics stack is the one every machine has working, and a Vulkan driver that is installed and broken
-//! (the public report was Intel UHD Graphics through Vulkan, which ended the start with nothing in the log) is then tested last, and only when DirectX 12 did not
-//! pass. A back end the person names with `WGPU_BACKEND` is their choice: the order is wgpu's then. It keeps the check of indirect draws,
-//! which only the Mac's drivers were found to fail. None of this has run on a Windows machine yet.
-//!
-//! **A test that never returns**: a driver that crashes the process or blocks inside a call during the test ends a start that the tries of [`fallback`](crate::fallback)
-//! cannot save, because they only help when a try returns an error. So each test is logged first (`testing <adapter> (try …)`, flushed to the disk), is made on a thread of its own
-//! that the start gives up on after [`PROBE_GIVE_UP`] (the adapter is passed over and left out of every later try, and the start goes on to the next), and leaves a marker file in the
-//! settings folder while it runs ([`marker`](crate::marker)): the next start leaves out an adapter whose test ended its predecessor, until DiaCraft's version changes or the person
-//! starts `diacraft --reset-graphics`. `DIACRAFT_GPU_PROBE_FAIL` ([`FAULT_ENV`]) makes the test of an adapter abort or hang, so that all of this can be tried on a machine whose drivers work.
-//!
-//! Linux keeps eframe's choice: [`configuration`] changes nothing there. The probe makes a device
-//! of its own before the window's, which costs time at start, and no GPU there has been found to need it.
-//!
-//! **When no adapter passes** the window does not stop, and does not draw on one that failed: the start goes on to the next try of [`fallback`](crate::fallback)
-//! (DirectX 12 alone, the software adapter, OpenGL alone, and last an adapter that failed the test, used with no test). Each try chooses by [`Rules`], leaves out the adapters
-//! a window could not be made on before, those whose test did not return and those an earlier start left out ([`Memory`]), and says in words why it found none ([`choose`]).
+//! [`adapter_order`] and [`Rules`] give the order, [`choose`] a try's pick with what [`Memory`] leaves out, and [`PROBE_GIVE_UP`], [`FAULT_ENV`]
+//! and [`marker`] answer a test that never returns. `docs/architecture.md`, "The window's graphics adapter", tells all of it.
+
+mod candidate;
+mod memory;
+mod rules;
+mod system;
+mod within;
+
+pub use candidate::Candidate;
+pub use memory::Memory;
+pub use rules::Rules;
+pub use system::System;
+pub use within::{Ran, run_within};
+
+use within::{start_work, wait_for};
+
+use std::sync::mpsc::Receiver;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use eframe::egui_wgpu::{NativeAdapterSelectorMethod, WgpuConfiguration, WgpuSetup};
+use eframe::egui_wgpu::NativeAdapterSelectorMethod;
 use eframe::wgpu::{self, Backend, DeviceType, InstanceFlags, PowerPreference};
 
-use diacraft_engine::guard;
-
-use crate::marker::{self, Store};
-
-#[cfg(test)]
-use std::path::{Path, PathBuf};
+use crate::marker;
 
 /// wgpu's variable for choosing an adapter by (part of) its name, any case.
 pub const NAME_ENV: &str = "WGPU_ADAPTER_NAME";
@@ -86,13 +60,9 @@ pub const PROBE_GIVE_UP: Duration = Duration::from_secs(12);
 /// `<part of the adapter's name>:<abort|hang>` (`DIACRAFT_GPU_PROBE_FAIL=UHD:abort`). See [`fault_for`].
 pub const FAULT_ENV: &str = "DIACRAFT_GPU_PROBE_FAIL";
 
-/// What an adapter is, for [`adapter_order`]: read from wgpu, or written by a test.
-    /// What names the adapter in the [`Memory`] of a start: its name and back end (the same GPU through another back end is another adapter).
-    pub fn key(&self) -> Key {
-        key_of(&self.name, self.backend)
-    }
 /// The most characters of an adapter's name a [`Key`] keeps: the name is a driver's text, and goes into a file of the settings folder.
 const MOST_NAME_CHARS: usize = 160;
+
 /// What [`pick`] chose.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Pick {
@@ -143,8 +113,6 @@ pub struct GraphicsEnv {
     pub fault: Option<String>,
 }
 
-}
-
 /// An adapter as the [`Memory`] of a start, and the files of [`marker`], name it.
 pub type Key = (String, Backend);
 
@@ -172,70 +140,13 @@ impl GraphicsEnv {
     }
 }
 
-/// eframe's wgpu configuration `config` as the window uses it ([`configure`] for [`System::this`]): on macOS and Windows with
-/// the [`selector`], on macOS also with the [`instance_flags`]; elsewhere unchanged.
-pub fn configuration(config: WgpuConfiguration) -> WgpuConfiguration {
-    configure(config, System::this(), &GraphicsEnv::read())
-}
-
-/// [`configuration`] for a given system and environment, so every branch can be tested anywhere.
-pub fn configure(mut config: WgpuConfiguration, system: System, env: &GraphicsEnv) -> WgpuConfiguration {
-    if !system.probes() {
-        return config;
-    }
-    if let WgpuSetup::CreateNew(create_new) = &mut config.wgpu_setup {
-        let power = env.power.unwrap_or_else(|| default_power(system));
-        create_new.power_preference = power;
-        if system == System::MacOs {
-            create_new.instance_descriptor.flags = instance_flags(create_new.instance_descriptor.flags, env.indirect_set);
-        }
-        let setup = Setup {
-            label: "usual",
-            power,
-            named: env.named.clone(),
-            rules: Rules::USUAL.with_dx12_first(Rules::dx12_first_for(system, env)),
-            memory: Arc::default(),
-            device: Arc::clone(&create_new.device_descriptor),
-            fault: env.fault.clone(),
-            give_up: PROBE_GIVE_UP,
-        };
-        create_new.native_adapter_selector = Some(selector_with(setup));
-    }
-    config
-}
-#[cfg(test)]
-struct Dir(PathBuf);
-
-#[cfg(test)]
-#[cfg(test)]
-#[cfg(test)]
-#[cfg(test)]
-#[cfg(test)]
-#[test]
-#[allow(clippy::unwrap_used, clippy::panic)]
-fn the_selector_gives_up_on_an_adapter_whose_test_hangs_and_remembers_it() {
-    let store = Store::new(Some(dir.path().to_owned()), "0.2.4");
-    assert_eq!(Store::new(Some(dir.path().to_owned()), "0.2.4").open(), [hung.key()], "the next start reads the excluded back end from disk");
-}
-
-#[cfg(test)]
-#[test]
-#[allow(clippy::unwrap_used, clippy::panic)]
-
 /// The [`Key`] of an adapter called `name` through `backend`: the name with each control character (a line break, a NUL a driver ends it with) made a space, trimmed and cut to
-/// [`MOST_NAME_CHARS`]. Every place that names an adapter builds its key here, so that the same adapter is the same key in the log, in the memory of a start and in a file.
+/// `MOST_NAME_CHARS`. Every place that names an adapter builds its key here, so that the same adapter is the same key in the log, in the memory of a start and in a file.
 pub fn key_of(name: &str, backend: Backend) -> Key {
     let flat: String = name.chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
     (flat.trim().chars().take(MOST_NAME_CHARS).collect::<String>().trim_end().to_owned(), backend)
 }
 
-    /// Whether each adapter must pass the probe ([`probe`]) before the window draws on it. Without it the first adapter of the order is taken as it is.
-    pub probe: bool,
-    /// Whether DirectX 12 comes before Vulkan for the same kind of GPU ([`adapter_order`]): on Windows, unless the person named a back end.
-/// left-out ones out. **Left out** are the adapters an earlier start ended while testing ([`marker`], read when the start began), and those whose test did not return in this start
-    store: Store,
-    /// The test of `key` did not return in time: it is left out of every later try of this start, and of the next starts (the list file of [`marker`]).
-    /// Whether the window checks that a GPU runs commands before it draws on it ([`selector`]): on macOS and Windows.
 /// The power preference when `WGPU_POWER_PREF` sets none: the power-saving GPU on macOS, eframe's high-performance one elsewhere.
 pub fn default_power(system: System) -> PowerPreference {
     if system == System::MacOs { PowerPreference::LowPower } else { PowerPreference::HighPerformance }
@@ -470,12 +381,6 @@ fn act_on(fault: Fault, label: &str) -> ! {
     }
 }
 
-/// thread. A thread that is still running at the end of `limit` is left behind: it ends with the process, or whenever its call returns, and its answer is dropped.
-pub fn run_within<T: Send + 'static>(limit: Duration, work: impl FnOnce() -> T + Send + 'static) -> Ran<T> {
-    wait_for(start_work(work), limit)
-fn start_work<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> std::io::Result<Receiver<Result<T, String>>> {
-fn wait_for<T>(started: std::io::Result<Receiver<Result<T, String>>>, limit: Duration) -> Ran<T> {
-    match receiver.recv_timeout(limit) {
 /// Tests the candidate the way that survives a driver that does not answer. The log says which adapter is being tested and is flushed to the disk before
 /// the driver is called; the marker of the test is written in the settings folder ([`marker`]) and removed when the test returns; the test runs on a thread of its own
 /// ([`start_work`]), and a start that has waited [`Setup::give_up`] for it passes the adapter over: it is left out of every later try of this start and of the next starts
@@ -486,7 +391,7 @@ fn test_adapter(setup: &Setup, candidate: &Candidate, number: usize, start: impl
     // On the disk before the driver is called: a crash, or a machine that goes down, leaves this line as the last of the log.
     log::logger().flush();
     let marker = setup.memory.store().begin(&key);
-    let verdict = match wait_for(start(), setup.give_up) {
+    let verdict = match wait_for(start(), setup.give_up, Receiver::recv_timeout) {
         Ran::Done(verdict) => verdict,
         Ran::Failed(why) => Err(why),
         Ran::TimedOut => {
@@ -515,7 +420,7 @@ fn list_entry(candidate: &Candidate, excluded: &[Key]) -> String {
 }
 
 /// The function eframe gives the adapters to, for one try: ranks them ([`rung_order`]) for the power preference and the name, leaving out those a window could not be made on
-/// before and those left out ([`Memory::excluded`]), probes them in that order with the window's own device descriptor ([`choose`], [`test_adapter`]) when the rules say so, logs every adapter and the
+/// before and those left out ([`Memory::excluded`]), probes them in that order with the window's own device descriptor ([`choose`], `test_adapter`) when the rules say so, logs every adapter and the
 /// choice, records the choice in the memory and returns it. When there is none to choose, the error says why in words (eframe shows it, and the start goes on to the next try).
 pub fn selector_with(setup: Setup) -> NativeAdapterSelectorMethod {
     Arc::new(move |adapters, surface| {
@@ -566,15 +471,13 @@ fn select_candidate(
     Ok(picked)
 }
 
-/// [`selector_with`] for the usual try, with a memory of its own: the rules the window had before it had tries (each adapter checked), except that no adapter passing is an
-/// error and not a window on the first adapter (the start goes on to its other tries instead).
-pub fn selector(power: PowerPreference, named: Option<String>, device: DeviceFn) -> NativeAdapterSelectorMethod {
-    selector_with(Setup { label: "usual", power, named, rules: Rules::USUAL, memory: Arc::default(), device, fault: None, give_up: PROBE_GIVE_UP })
-}
-
 /// The instance flags the window starts wgpu with on macOS: `flags` without the check of indirect draw calls, unless
-/// [`INDIRECT_ENV`] is set (wgpu then reads it itself).
+/// [`INDIRECT_ENV`] is set (wgpu then reads it itself). egui draws nothing indirectly, and the sibling craft apps found the check's
+/// compute shader failing to compile on older Intel Macs' Metal drivers, which lost the device before the window showed.
 pub fn instance_flags(flags: InstanceFlags, indirect_env_set: bool) -> InstanceFlags {
     if indirect_env_set { flags } else { flags.difference(InstanceFlags::VALIDATION_INDIRECT_CALL) }
 }
 
+#[cfg(test)]
+#[path = "../../../unit-tests/apps/diacraft/src/graphics/tests.rs"]
+mod tests;

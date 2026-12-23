@@ -1,5 +1,5 @@
-//! The browser's side of the person's settings: `localStorage` as the [`Storage`] under the window's settings. It exists on `wasm32` only, and is, with `web.rs`,
-//! `web_files.rs` and `web_assets.rs`, a place that touches the browser. `prefs.rs` holds what does not need one (the keys, the budget, the host over any storage).
+//! The browser's side of the person's settings: `localStorage` as the [`Storage`] under the window's settings. It exists on `wasm32` only, and is, with the shell
+//! (`web.rs`) and the other modules' `web.rs`, a place that touches the browser. `prefs.rs` holds what does not need one (the keys, the budget, the host over any storage).
 //!
 //! **Nothing here may panic** (WebAssembly aborts on a panic): every browser call that can fail is matched, and a failure is the reason in words. `localStorage` is not there in a page
 //! the browser keeps it from (a private window of some browsers, a page with storage turned off) or full: reads then find nothing and writes fail, and the window says so once.
@@ -7,11 +7,8 @@
 
 use web_sys::Storage as BrowserStorage;
 
-use crate::prefs::Storage;
-use crate::web_files::describe;
-
-/// The most keys a listing walks: a page of another app on the same origin can have filled the storage with them.
-const MAX_KEYS: u32 = 10_000;
+use crate::prefs::{MAX_KEYS, Storage};
+use crate::web::describe;
 
 /// The page's `localStorage`.
 pub(crate) struct LocalStorage;
@@ -44,7 +41,8 @@ impl Storage for LocalStorage {
         let storage = Self::storage()?;
         let count = storage.length().map_err(|e| format!("the browser's storage could not be listed ({})", describe(&e)))?;
         let mut keys = Vec::new();
-        for index in 0..count.min(MAX_KEYS) {
+        let most = u32::try_from(MAX_KEYS).unwrap_or(u32::MAX);
+        for index in 0..count.min(most) {
             if let Ok(Some(key)) = storage.key(index) {
                 keys.push(key);
             }

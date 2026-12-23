@@ -1,3 +1,5 @@
+//! A cap of this crate's that a package passed.
+
 /// A cap of this crate's that a package passed. Each has a class word.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LimitKind {
@@ -9,7 +11,7 @@ pub enum LimitKind {
     Pages,
     /// Style sheets ([`crate::Limits::max_styles`]). The VSDX reader's class word.
     Styles,
-    /// Shapes on one page, those kept unmodelled included ([`crate::Limits::max_shapes_per_page`]).
+    /// Shapes on one page, those that stand for no shape of the drawing included ([`crate::Limits::max_shapes_per_page`]).
     ShapesInAPage,
     /// Shapes in the whole document ([`crate::Limits::max_shapes`]). The VSDX reader's class word.
     Shapes,
@@ -49,12 +51,11 @@ impl LimitKind {
             LimitKind::Cells => "cells",
             // A path point is a geometry row and its two cells, 29 items (`read::cost::ROW` and `ITEMS_PER_CELL`; a test holds the figure; it was 28
             // until the model's rows gained a slot for their extension data), so the default cap of 20,000,000 holds about 690,000 of
-            // them (`limits::MAX_ITEMS`).
+            // them at most (`limits::MAX_ITEMS`; a point with texts of its own takes up to 51).
             LimitKind::Items => {
-                "items kept in the document (shapes, cells and text count, and each path point counts as 29, so about 690000 path points fill the default limit)"
+                "items kept in the document (shapes, cells and text count, and each path point counts as 29 or more, so at most about 690000 path points fit the default limit)"
             }
             LimitKind::TextBytes => "bytes of text in the shapes",
         }
     }
 }
-

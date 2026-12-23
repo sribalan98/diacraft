@@ -10,11 +10,11 @@ use diacraft_doc::alt_text::{self, DESCRIPTION_ROW, TITLE_ROW, standard_row};
 use diacraft_doc::{Document, Master, Owner, Section, ShapeList, ShapeRef, SheetRef, Value};
 use diacraft_odg::{Limits, WriteOptions, read, write_with};
 
-use crate::drawing::Drawing;
-use crate::model_write::{blank, save};
-use crate::write_core::{open, part, real, shape_mut};
-use crate::write_kept_dropped::id_of;
-use crate::write_new::{push_shape, rectangle};
+use crate::support::drawing::Drawing;
+use crate::write::model::document::model_write::{blank, save};
+use crate::write::package::write_kept_dropped::id_of;
+use crate::write::plan::write_core::{open, part, real, shape_mut};
+use crate::write::shapes::write_new::{push_shape, rectangle};
 
 /// The title and the description of the `n`th top-level shape of the first page, as the document says them.
 fn texts(doc: &Document, n: u32) -> (String, String) {
@@ -110,7 +110,7 @@ fn the_elements_that_became_rows_are_not_kept_as_markup_and_the_others_are() {
     let (doc, _) = Drawing::a4().page(&rect("a", "<svg:title>One</svg:title><svg:title>Two</svg:title><svg:desc>Desc</svg:desc>")).read();
     assert_eq!(texts(&doc, 0).0, "One", "the first of a kind is the title");
     let shape = doc.pages.get(0).unwrap().shapes.get(0).unwrap();
-    let kept = crate::drawing::odf(shape);
+    let kept = crate::support::drawing::odf(shape);
     let held: Vec<String> = kept
         .kept
         .iter()
@@ -124,7 +124,7 @@ fn the_elements_that_became_rows_are_not_kept_as_markup_and_the_others_are() {
 
 // ----------------------------------------------------------------------------------------------------------------- a save into the file
 
-fn saved(o: &crate::write_core::Open) -> diacraft_odg::Written {
+fn saved(o: &crate::write::plan::write_core::Open) -> diacraft_odg::Written {
     real(&o.doc, &o.bytes, &o.index).unwrap_or_else(|e| panic!("{e}"))
 }
 
@@ -160,7 +160,7 @@ fn a_text_changed_is_written_in_its_element_and_the_next_save_is_no_edit() {
     let first = saved(&o);
     let after = part(&first.bytes, "content.xml");
     assert_eq!(after, part(&o.bytes, "content.xml").replace("<svg:title>Pump</svg:title>", "<svg:title>Valve &amp; &lt;co&gt;</svg:title>"));
-    let next = crate::write_core::open_bytes(first.bytes.clone());
+    let next = crate::write::plan::write_core::open_bytes(first.bytes.clone());
     assert_eq!(texts(&next.doc, 0), ("Valve & <co>".to_owned(), "Feeds".to_owned()));
     let again = saved(&next);
     assert!(!again.edited);
@@ -184,7 +184,7 @@ fn an_attribute_of_the_user_section_beside_an_unchanged_title_is_saved() {
     Arc::make_mut(&mut sheet.sections[at]).raw = diacraft_doc::RawAttrs::from_pairs([("Extra", "1")]);
     let first = saved(&o);
     assert!(first.edited, "the change of the section's attribute is an edit");
-    let next = crate::write_core::open_bytes(first.bytes.clone());
+    let next = crate::write::plan::write_core::open_bytes(first.bytes.clone());
     assert_eq!(texts(&next.doc, 0).0, "Pump", "the title is the element's, as it was");
     assert_eq!(user_of(&next.doc).raw, diacraft_doc::RawAttrs::from_pairs([("Extra", "1")]), "the attribute is in the file");
     let again = saved(&next);
@@ -217,7 +217,7 @@ fn a_new_title_goes_where_the_schema_puts_it_in_each_kind_of_element() {
     // A frame: after its content.
     assert!(content.contains("</draw:text-box><svg:title>T-f</svg:title><svg:desc>D-f</svg:desc></draw:frame>"), "{content}");
     // The file reads back as the model says, and a second save is no edit.
-    let next = crate::write_core::open_bytes(s.bytes.clone());
+    let next = crate::write::plan::write_core::open_bytes(s.bytes.clone());
     for (n, name) in ["r", "c", "e", "f"].iter().enumerate() {
         assert_eq!(texts(&next.doc, u32::try_from(n).unwrap()), (format!("T-{name}"), format!("D-{name}")), "{name}");
     }
@@ -445,7 +445,7 @@ fn another_programs_edit_of_an_element_stands_over_what_diacraft_carried() {
             (name.to_owned(), data)
         })
         .collect();
-    let bytes = crate::build::write(Some("application/vnd.oasis.opendocument.graphics"), &entries);
+    let bytes = crate::support::build::write(Some("application/vnd.oasis.opendocument.graphics"), &entries);
     let (back, _) = read(&bytes, &Limits::default()).unwrap();
     assert_eq!(texts(&back, 0), ("Edited elsewhere".to_owned(), String::new()), "the elements win: the edited title, and no description");
 }

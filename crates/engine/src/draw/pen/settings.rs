@@ -1,5 +1,8 @@
+//! How a tool reads a stroke.
+
 /// The farthest a stroke may stand from the lines and arcs, or the curve, that stand for it, when the caller gives no tolerance: a thirtieth of an inch, three screen points at the
 /// default zoom.
+pub(crate) const DEFAULT_TOLERANCE: f64 = 1.0 / 32.0;
 
 /// How much a Freeform stroke is smoothed when the caller gives none, from 0 (the curve fitted as it is) to 1.
 pub const DEFAULT_SMOOTHING: f64 = 0.5;
@@ -20,4 +23,3 @@ impl Default for Settings {
         Settings { shift: false, tolerance: DEFAULT_TOLERANCE, smoothing: DEFAULT_SMOOTHING }
     }
 }
-

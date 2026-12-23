@@ -1,5 +1,13 @@
+//! The egui visuals of the theme's tokens, and applying a theme to a context.
+
+use egui::Theme;
+
+use super::Tokens;
+
+impl Tokens {
     /// An egui `Visuals` for the widgets egui draws itself (menus, text fields, sliders, tooltips), so that they
     /// match the rest of the window: built from the tokens and from nothing else.
+    pub(crate) fn visuals(&self, theme: Theme) -> egui::Visuals {
         let mut v = match theme {
             Theme::Dark => egui::Visuals::dark(),
             Theme::Light => egui::Visuals::light(),

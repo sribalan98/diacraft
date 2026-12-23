@@ -2,6 +2,7 @@
 //! is given to [`show_in`] by each test: the gate runs with a metric locale, so a test that read the system's would see only one.
 
 use diacraft_doc::{CellAddr, Document, Resolver, SheetRef};
+use diacraft_mxfile::write_file::FileLimits;
 use diacraft_mxfile::{Limits, Read, Report};
 use serde_json::{Value as Json, json};
 
@@ -202,14 +203,14 @@ fn measuring_in(units: &[diacraft_units::Unit]) -> Document {
     doc
 }
 
-/// As the owner ruled on 2026-12-06 (Q-DRAWIOUNITS2): a page is written with its own code, whatever list it is in, and opens in it.
+/// A page is written with its own code, whatever list it is in, and opens in it.
 #[test]
 fn pages_in_units_outside_the_list_are_saved_with_their_own_code_and_reopen_in_it() {
     use diacraft_units::Unit;
     let units = [Unit::PicaPoints, Unit::CiceroDidot, Unit::NauticalMile, Unit::DrawingDefault];
     let codes = ["P_PT", "C_D", "NM", "DL"];
     let doc = measuring_in(&units);
-    let saved = crate::draw::save_drawio(&doc, &crate::draw::DrawioOptions::default()).expect("saved");
+    let saved = crate::draw::save_drawio_within(&doc, &crate::draw::DrawioOptions::default(), &FileLimits::default()).expect("saved");
     let text = String::from_utf8(saved.bytes.clone()).expect("UTF-8");
     for (page, code) in (1..).zip(codes) {
         let head = format!(r#"<diagram id="p{page}" name="Page-{page}" diacraftUnits="{code}">"#);
@@ -235,7 +236,7 @@ fn every_unit_a_page_measures_in_comes_back_as_itself() {
     use diacraft_units::Unit;
     for unit in Unit::ALL.into_iter().filter(|u| crate::lengths::shows_measurements(*u)) {
         let doc = measuring_in(&[unit]);
-        let saved = crate::draw::save_drawio(&doc, &crate::draw::DrawioOptions::default()).expect("saved");
+        let saved = crate::draw::save_drawio_within(&doc, &crate::draw::DrawioOptions::default(), &FileLimits::default()).expect("saved");
         let text = String::from_utf8(saved.bytes.clone()).expect("UTF-8");
         assert!(text.contains(&format!(r#"diacraftUnits="{}""#, unit.code())), "{}: {text}", unit.code());
         let (again, info) = read_unattended(&saved.bytes, "a.drawio").unwrap().expect("a drawing");
@@ -282,7 +283,7 @@ fn v42_every_page_is_written_with_its_units_and_reopens_in_them_in_either_region
     s.execute("page.add", &json!({})).unwrap();
     let mut doc = s.document().expect("a drawing").clone();
     unitless_scale(&mut doc, 3);
-    let saved = crate::draw::save_drawio(&doc, &crate::draw::DrawioOptions::default()).expect("saved");
+    let saved = crate::draw::save_drawio_within(&doc, &crate::draw::DrawioOptions::default(), &FileLimits::default()).expect("saved");
     let text = String::from_utf8(saved.bytes.clone()).expect("UTF-8");
     for (page, units) in [(1, "MM"), (2, "F_I"), (3, "IN")] {
         let head = format!(r#"<diagram id="p{page}" name="Page-{page}" diacraftUnits="{units}">"#);
@@ -307,7 +308,7 @@ fn v42_every_page_is_written_with_its_units_and_reopens_in_them_in_either_region
 fn v42_a_colour_page_writes_no_diagram_and_no_units() {
     let bytes = file_of(&[(r#"diacraftUnits="MM""#, &format!("{} background=\"#FFCC00\"", paper(A4, "1")))]);
     let (doc, _) = opened(&bytes, Units::Us);
-    let saved = crate::draw::save_drawio(&doc, &crate::draw::DrawioOptions::default()).expect("saved");
+    let saved = crate::draw::save_drawio_within(&doc, &crate::draw::DrawioOptions::default(), &FileLimits::default()).expect("saved");
     let text = String::from_utf8(saved.bytes).expect("UTF-8");
     assert_eq!((text.matches("<diagram ").count(), text.matches("diacraftUnits=").count()), (1, 1), "{text}");
     assert!(text.contains(r##"background="#FFCC00""##) && text.contains(r#"diacraftUnits="MM""#), "{text}");

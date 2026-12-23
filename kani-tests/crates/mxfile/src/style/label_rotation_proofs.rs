@@ -1,3 +1,8 @@
+//! Kani proofs of the rotation of a connector's labels, for **every** angle the style reader lets through (10,000,000 degrees either way):
+//! - `Style::connector_label_style`: the rotation is the child's own, or 0 without one, whichever of the edge and the child formats the text;
+//! - `Style::label_shape_rotation`: the rotation is the label's own, an explicit 0 too; without one it is 0 for a vertex and the parent's for a plain
+//!   label.
+
 use super::{Arc, Key, Style, Val};
 
 // The resolved style's two relevant keys, in Key order. The style reader bounds numbers to ±10,000,000 by default.

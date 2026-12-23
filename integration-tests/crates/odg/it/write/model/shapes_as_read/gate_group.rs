@@ -1,7 +1,7 @@
-//! A group's style name is checked as a shape's is (`write/shapes/asread.rs`, `AsRead::of_group`), found by the security scan.
+//! A group's style name is checked as a shape's is (`write/model/shapes_as_read/as_read.rs`, `AsRead::of_group`).
 //!
-//! The record of what a group of the file held was made by hand (`AsRead { style, ..default }`) and skipped the check `AsRead::of` makes of a shape's: a style name with a character XML 1.0 does
-//! not allow. The output was never malformed on the base (the splice refuses any text it inserts that holds such a character, with the same words), but the check belongs where the record is made.
+//! The record of what a group of the file held is checked as a shape's is: a style name with a character XML 1.0 does not allow is refused where the
+//! record is made, as the splice refuses any text it inserts that holds such a character, in the same words.
 //! Every read-back goes through the real reader, and every input is built in code from the ODF 1.4 Part 3 vocabulary.
 
 use std::sync::Arc;
@@ -9,8 +9,8 @@ use std::sync::Arc;
 use diacraft_doc::Document;
 use diacraft_odg::{Limits, WriteOptions, read, write_with};
 
-use crate::drawing::Drawing;
-use crate::visit_styles::{GR1, part, rect, source_of, through_codec};
+use crate::support::drawing::Drawing;
+use crate::write::model::shapes_as_read::visit_styles::{GR1, part, rect, source_of, through_codec};
 
 const GR3: &str =
     r##"<style:style style:name="gr3" style:family="graphic"><style:graphic-properties draw:fill="solid" draw:fill-color="#ff0000"/></style:style>"##;

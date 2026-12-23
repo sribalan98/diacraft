@@ -8,10 +8,10 @@ use egui::{Event, Key, Modifiers, PointerButton, vec2};
 use egui_kittest::kittest::{NodeT, Queryable};
 use serde_json::{Value, json};
 
-use crate::editing::{edit_window, key};
-use crate::page_setup_rest::{
+use crate::dialogs::page_setup::page_setup_rest::{
     choose_family, choose_size, drawing_in, is_enabled, ok, open_tab, page_inches, rect_of, setup, shown, size_tab, tab_scale, type_into, within,
 };
+use crate::edit::text::editing::{edit_window, key};
 use crate::support::{Rest, Window, input, move_to, press, run_command};
 
 /// The page on view in millimetres.
@@ -390,7 +390,7 @@ fn the_page_size_tab_can_be_looked_at_in_each_state() {
     let evidence = std::env::var_os("PAGESIZE_EVIDENCE").map(std::path::PathBuf::from);
     for units in ["metric", "us"] {
         for size in [[1280.0_f32, 900.0], [480.0, 520.0]] {
-            let textures = crate::stencils::Textures::default();
+            let textures = crate::stencils::stencils::Textures::default();
             let session = diacraft_testkit::fixtures::landscape_session();
             let app = diacraft_ui_egui::DiacraftApp::new(session, None).with_inline_pictures(diacraft_ui_egui::render_worker::bundled_drawer());
             let mut w = crate::support::fast_window_at_with(app, size, 1.0, textures.clone());
@@ -401,7 +401,7 @@ fn the_page_size_tab_can_be_looked_at_in_each_state() {
                 if let Some(dir) = &evidence {
                     std::fs::create_dir_all(dir).unwrap();
                     let file = format!("{units}-{}x{}-{name}.png", size[0], size[1]);
-                    crate::stencils::save_png(&dir.join(file), crate::stencils::paint(w, &textures));
+                    crate::stencils::stencils::save_png(&dir.join(file), crate::stencils::stencils::paint(w, &textures));
                 }
             };
             open_tab(&mut w, "Page Size");

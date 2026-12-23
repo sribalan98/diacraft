@@ -1,8 +1,33 @@
+//! A package written as a flat document: the parts become the children of one `office:document`, in the
+//! order, and the pictures go inline.
+//!
+//! Nothing is written again from a model: each child is a span of its part, copied as it was, and the model's edits are then spliced in as into
+//! any flat document ([`super::flat`]). `office:font-face-decls` and `office:automatic-styles` join both parts' contents, `styles.xml`'s first; the
+//! root declares every namespace the parts' roots declare and keeps the first `office:version` and the package's `office:mimetype`. A
+//! `draw:image` or `draw:fill-image` that names a picture of the package holds it as `office:binary-data`, base64 in lines of 72 characters.
+//!
+//! What a flat document has no place for is refused in words ([`flatten`]); the thumbnail, `Configurations2/`, `manifest.rdf`, the manifest and
+//! `mimetype` are left out, and a signature is left out with a note.
+
+mod flattening;
+mod look;
 
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 
 use diacraft_container::Work;
+use diacraft_container::xml_scan::{AttrSpan, scan_tags, tag_attributes};
+
+use super::super::super::markup::scan::{Ask, Fam, PartKind, scan_part_asking};
+use super::super::super::{SaveNote, WriteError, WriteWork};
+use super::super::escape_value;
+use crate::Variant;
+use crate::limits::Limits;
+use crate::package::{DRAWING_MEDIA_TYPE, Opened, TEMPLATE_MEDIA_TYPE};
+
+use crate::ns::DRAW;
+use crate::ns::OFFICE;
+const XLINK: &str = "http://www.w3.org/1999/xlink";
 
 /// The most pictures one conversion writes inline: each is a copy of a picture where an image names it, and the edits and the lists that hold them are kept.
 const MOST_PICTURES: usize = 200_000;
@@ -23,8 +48,10 @@ const META_CHILDREN: [&str; 1] = ["meta"];
 const SETTINGS_CHILDREN: [&str; 1] = ["settings"];
 
 const WORDS_ROOT_ATTRIBUTE: &str = "a package part whose root element has an attribute that is neither a namespace declaration nor office:version (a flat document's one root has no place for it)";
+
 const WORDS_ROOT_CHILD: &str =
     "a package part whose root has a child a flat document has no place for (a foreign element, or an office element that belongs to another part)";
+
 const WORDS_ROOT_REPEAT: &str =
     "a package part whose root has two children of one name (a flat document holds one of each, and the second would be dropped)";
 
@@ -77,10 +104,26 @@ struct ComposeInput<'a> {
     settings: Option<&'a [u8]>,
 }
 
+/// The parts, looked through again as they are now.
+struct PartsLook {
+    content: Look,
+    styles: Option<Look>,
+    meta: Option<Look>,
+    settings: Option<Look>,
+}
+
+/// The flat document's root: its declarations, its office prefix, its version and its media type.
+struct Root {
+    office: String,
+    decls: Vec<(String, String)>,
+    version: Option<String>,
+    media: &'static str,
+}
 
 fn refuse<T>(words: &'static str) -> Result<T, WriteError> {
     Err(WriteError::Unsupported(words))
 }
+
 /// Base64, RFC 4648's alphabet and padding, in lines of 72 characters separated by line feeds. The memory for it is asked for first: an error and not an abort
 /// when it is not had.
 pub(crate) fn base64_lines(bytes: &[u8]) -> Result<String, WriteError> {
@@ -104,6 +147,7 @@ pub(crate) fn base64_lines(bytes: &[u8]) -> Result<String, WriteError> {
     }
     Ok(out)
 }
+
 /// The text at `span` of a part the scan has read as UTF-8, or a fault of the conversion's own reading (`Mismatch`): an attribute name that cannot be read is never
 /// taken for an empty one. The scan reads a part whole as UTF-8 and the spans end at ASCII delimiters, so this is not met; the
 /// name is not guessed at if it is.
@@ -127,9 +171,13 @@ fn has_local(bytes: &[u8], attrs: &[AttrSpan], local: &str) -> Result<bool, Writ
 /// Looks through the part `bytes` once: its root, its children, its pictures and its references.
 fn look(bytes: &[u8], limits: &Limits, work: &mut WriteWork) -> Result<Look, WriteError> {
     work.charge_scan(bytes.len(), limits)?;
+    let mut scan = look::Scan::default();
+    let mut container = Work::default();
+    let result = scan_tags::<WriteError>(bytes, &limits.container.xml, &mut container, |tag| scan.tag(bytes, tag));
     work.package.scan_events = work.package.scan_events.saturating_add(container.xml_events);
     work.elements_walked = work.elements_walked.saturating_add(container.xml_events);
     match result {
+        Ok(()) => Ok(scan.found),
         Err(diacraft_container::xml_scan::ScanError::Visit(e)) => Err(e),
         Err(diacraft_container::xml_scan::ScanError::Xml(e)) => {
             Err(WriteError::Original(crate::OdgError::Xml { part: "a part of the package".to_owned(), error: e }))
@@ -143,6 +191,15 @@ fn left_out(name: &str) -> bool {
     matches!(name, "mimetype" | "META-INF/manifest.xml" | "manifest.rdf" | "Thumbnails/thumbnail.png") || name.starts_with("Configurations2/")
 }
 
+/// The flat document of the package `opened`, and what the save says of it, as the module says.
+///
+/// A `draw:image` gains `draw:mime-type` (the manifest's media type, else the picture's own signature), and a `draw:fill-image` does not (
+/// name it for `draw:image` only). Refused in words, as Q8 settles no rule for them: a part whose root holds what a flat document has no place for (a
+/// second child of one name, a foreign child or one of another part's kind, an attribute that is neither a namespace declaration nor
+/// `office:version`); an image with inline data beside an href that names a picture of the package; an automatic style name both parts use (the flat
+/// document holds one container, and renaming would rewrite every reference); two parts that bind one prefix to two namespaces; an embedded object or
+/// any other file a part's `xlink:href` names; `Basic/` or `Scripts/` (a flat document has no place for the code); a package part nothing here
+/// places; and a package with no `content.xml`.
 pub(crate) fn flatten(opened: &mut Opened<'_>, limits: &Limits, work: &mut WriteWork) -> Result<(Vec<u8>, Vec<SaveNote>), WriteError> {
     let names: Vec<(String, bool)> = opened.archive.entries().iter().map(|e| (e.name.clone(), e.folder)).collect();
     let index: HashMap<String, usize> = names.iter().enumerate().map(|(i, (n, _))| (n.clone(), i)).collect();
@@ -166,6 +223,9 @@ pub(crate) fn flatten(opened: &mut Opened<'_>, limits: &Limits, work: &mut Write
     let parts_bytes = [Some(&content), styles.as_ref(), meta.as_ref(), settings.as_ref()].into_iter().flatten().map(|b| b.len() as u64).sum::<u64>();
     let content_look = look_at(Some(&content), work)?.ok_or(WriteError::Mismatch("the content part is gone"))?;
     let styles_look = look_at(styles.as_ref(), work)?;
+    let (mut pictures, mut notes, part_looks) = flattening::beyond_parts(&content, &content_look, styles.as_ref(), styles_look.as_ref(), parts_bytes);
+    let made_parts = flattening::inline_pictures(opened, &index, &names, &part_looks, limits, work, &mut pictures)?;
+    flattening::check_others(&names, &index, &pictures.inlined, &mut notes)?;
     notes.dedup();
     let part_of = |name: &str| made_parts.iter().find(|(n, _)| *n == name).map(|(_, b)| b.as_slice());
     let content_made = part_of("content.xml").unwrap_or(&content);
@@ -181,6 +241,9 @@ pub(crate) fn flatten(opened: &mut Opened<'_>, limits: &Limits, work: &mut Write
 
 /// The media type a picture's own bytes say it is.
 fn signature_media(bytes: &[u8]) -> &'static str {
+    super::super::super::elements::picture::picture_type(bytes).map_or("application/octet-stream", |t| t.media)
+}
+
 /// Whether the root of the part `found` holds only what a flat document places: no attribute but namespace declarations and `office:version`, and each child an
 /// office element of `placed` (by local name) once; the words of the refusal if not. The work is at most `placed.len()` children and one more.
 fn root_is_placed(found: &Look, placed: &[&str]) -> Result<(), WriteError> {
@@ -201,11 +264,6 @@ fn root_is_placed(found: &Look, placed: &[&str]) -> Result<(), WriteError> {
     Ok(())
 }
 
-/// The children of a part by what they are, after the part was edited its places are looked for again.
-fn children_of(bytes: &[u8], limits: &Limits, work: &mut WriteWork) -> Result<Look, WriteError> {
-    look(bytes, limits, work)
-}
-
 /// One child's text: the element of the part as it is.
 fn text_of<'a>(bytes: &'a [u8], child: &Held) -> &'a str {
     std::str::from_utf8(bytes.get(child.start..child.end).unwrap_or_default()).unwrap_or_default()
@@ -223,15 +281,44 @@ fn compose(
     work: &mut WriteWork,
     notes: Vec<SaveNote>,
 ) -> Result<(Vec<u8>, Vec<SaveNote>), WriteError> {
-    let content = children_of(input.content, limits, work)?;
-    let styles = input.styles.map(|b| children_of(b, limits, work)).transpose()?;
-    let meta = input.meta.map(|b| children_of(b, limits, work)).transpose()?;
-    let settings = input.settings.map(|b| children_of(b, limits, work)).transpose()?;
+    let parts = look_parts(&input, limits, work)?;
+    check_roots(&parts)?;
+    names_are_disjoint(input.content, input.styles, limits, work)?;
+    let root = root_of(opened, &parts)?;
+    let (head, mut pieces) = root_start(&root, &parts, &input);
+    append_style_children(&mut pieces, &root, &parts, &input)?;
+    document_bytes(&head, &pieces, &root.office, notes, limits, work)
+}
+
+/// The parts as they are now, looked through again: the pictures went inline, so the places moved.
+fn look_parts(input: &ComposeInput<'_>, limits: &Limits, work: &mut WriteWork) -> Result<PartsLook, WriteError> {
+    let content = look(input.content, limits, work)?;
+    let styles = input.styles.map(|b| look(b, limits, work)).transpose()?;
+    let meta = input.meta.map(|b| look(b, limits, work)).transpose()?;
+    let settings = input.settings.map(|b| look(b, limits, work)).transpose()?;
+    Ok(PartsLook { content, styles, meta, settings })
+}
+
+/// What each part's root holds must have a place in the flat document: a child is taken once, by name, from its own part, and a root attribute has no place at
+/// all, so each is refused in words and not dropped.
+fn check_roots(parts: &PartsLook) -> Result<(), WriteError> {
+    for (found, placed) in [
+        (Some(&parts.content), &CONTENT_CHILDREN[..]),
+        (parts.styles.as_ref(), &STYLES_CHILDREN[..]),
+        (parts.meta.as_ref(), &META_CHILDREN[..]),
+        (parts.settings.as_ref(), &SETTINGS_CHILDREN[..]),
     ] {
         if let Some(found) = found {
             root_is_placed(found, placed)?;
         }
     }
+    Ok(())
+}
+
+/// The root: the declarations of every part's root, in the order they first appear, and the kind and the version the package states.
+fn root_of(opened: &Opened<'_>, parts: &PartsLook) -> Result<Root, WriteError> {
+    let mut decls: Vec<(String, String)> = Vec::new();
+    for found in [parts.styles.as_ref(), Some(&parts.content), parts.meta.as_ref(), parts.settings.as_ref()].into_iter().flatten() {
         for (prefix, uri) in &found.decls {
             match decls.iter().find(|(p, _)| p == prefix) {
                 Some((_, held)) if held != uri => {
@@ -244,6 +331,10 @@ fn compose(
     }
     let office = decls.iter().filter(|(p, u)| !p.is_empty() && u == OFFICE).map(|(p, _)| p.clone()).min();
     let Some(office) = office else { return refuse("a package whose parts bind no prefix to the office namespace") };
+    let version = [Some(&parts.content), parts.styles.as_ref(), parts.meta.as_ref(), parts.settings.as_ref()]
+        .into_iter()
+        .flatten()
+        .find_map(|l| l.version.clone());
     let variant = match opened.media_type.as_deref() {
         Some(TEMPLATE_MEDIA_TYPE) => Variant::Template,
         _ => Variant::Drawing,
@@ -252,16 +343,63 @@ fn compose(
         Variant::Drawing => DRAWING_MEDIA_TYPE,
         Variant::Template => TEMPLATE_MEDIA_TYPE,
     };
+    Ok(Root { office, decls, version, media })
+}
+
+/// The root's start tag, then the children in the order, each on a line of its own: every piece is a span of a part (borrowed), or the join of two; the
+/// document is made in one buffer whose memory is asked for first.
+fn root_start<'a>(root: &Root, parts: &PartsLook, input: &ComposeInput<'a>) -> (String, Vec<Cow<'a, str>>) {
+    let mut head = String::from("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
+    head.push_str(&format!("<{}:document", root.office));
+    for (prefix, uri) in &root.decls {
         let name = if prefix.is_empty() { "xmlns".to_owned() } else { format!("xmlns:{prefix}") };
         head.push_str(&format!(" {name}=\"{}\"", escape_value(uri, b'"')));
     }
+    if let Some(version) = &root.version {
+        head.push_str(&format!(" {}:version=\"{}\"", root.office, escape_value(version, b'"')));
+    }
+    head.push_str(&format!(" {}:mimetype=\"{}\">", root.office, root.media));
+    let mut pieces: Vec<Cow<'a, str>> = Vec::new();
+    for (look, bytes, local) in [
+        (parts.meta.as_ref(), input.meta, "meta"),
+        (parts.settings.as_ref(), input.settings, "settings"),
+        (Some(&parts.content), Some(input.content), "scripts"),
+    ] {
         if let Some((bytes, child)) = child(look, bytes, local) {
             pieces.push(Cow::Borrowed(text_of(bytes, &child)));
         }
     }
+    (head, pieces)
+}
+
+/// The faces and the automatic styles: the two parts' contents joined, `styles.xml`'s first, under the first start tag.
+fn append_style_children<'a>(pieces: &mut Vec<Cow<'a, str>>, root: &Root, parts: &PartsLook, input: &ComposeInput<'a>) -> Result<(), WriteError> {
+    let two = |local: &str| both(parts.styles.as_ref(), input.styles, &parts.content, input.content, local);
+    if let Some(joined) = join(&two("font-face-decls"), &root.office, "font-face-decls")? {
+        pieces.push(joined);
+    }
+    if let Some((bytes, child)) = child(parts.styles.as_ref(), input.styles, "styles") {
+        pieces.push(Cow::Borrowed(text_of(bytes, &child)));
+    }
+    if let Some(joined) = join(&two("automatic-styles"), &root.office, "automatic-styles")? {
+        pieces.push(joined);
+    }
+    if let Some((bytes, child)) = child(parts.styles.as_ref(), input.styles, "master-styles") {
+        pieces.push(Cow::Borrowed(text_of(bytes, &child)));
+    }
+    let Some((bytes, child)) = child(Some(&parts.content), Some(input.content), "body") else {
         return refuse("a package whose content part has no office:body");
     };
     pieces.push(Cow::Borrowed(text_of(bytes, &child)));
+    Ok(())
+}
+
+/// The estimate is the length made, to the byte (no growth, no waste).
+fn document_bytes(
+    head: &str,
+    pieces: &[Cow<'_, str>],
+    office: &str,
+    notes: Vec<SaveNote>,
     limits: &Limits,
     work: &mut WriteWork,
 ) -> Result<(Vec<u8>, Vec<SaveNote>), WriteError> {
@@ -270,6 +408,8 @@ fn compose(
     work.charge_copy(total, limits)?;
     let mut out = String::new();
     out.try_reserve_exact(total).map_err(|_| WriteError::Limit { what: "memory for the flat document", max: total as u64 })?;
+    out.push_str(head);
+    for piece in pieces {
         out.push_str("\n ");
         out.push_str(piece);
     }
@@ -349,3 +489,5 @@ fn names_are_disjoint(content: &[u8], styles: Option<&[u8]>, limits: &Limits, wo
 }
 
 #[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/odg/src/write/splice/package/convert/tests.rs"]
+mod tests;

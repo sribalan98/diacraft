@@ -1,7 +1,13 @@
+//! The box round what a page draws, in units of the diagram.
+
+use crate::model::Point;
+use crate::raw::Bounds;
+
 /// The box round what a page draws, in units of the diagram.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct Extent {
     /// The least and the greatest x and y. `None` when nothing is in it yet.
+    pub(super) held: Option<(Point, Point)>,
 }
 
 impl Extent {
@@ -21,4 +27,3 @@ impl Extent {
         (right > x && bottom > y).then_some(Bounds { x, y, width: right - x, height: bottom - y })
     }
 }
-

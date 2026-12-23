@@ -1,0 +1,154 @@
+case	formula	result	number	unit	dim	text
+all_vectors	DATE(7/0,1,1)	err				#DIV/0!
+all_vectors	YEAR(NA())	err				#N/A
+all_vectors	CY(7/0,"USD")	err				#DIV/0!
+all_vectors	DATE(2031,3,7)+1 ed	iso				2031-03-08T00:00:00
+all_vectors	DATE(2031,3,8)-DATE(2031,3,7)	u	1.0	DE		
+cy	CY(12.5,"EUR")	cy	12.5			EUR
+cy	CY(12.5,10)	cy	12.5			EUR
+cy	CY(5,"ZZZ")	err				#VALUE!
+cy	CY(5,2)	err				#VALUE!
+cy	CY(5,205)	err				#VALUE!
+cy	CY("goat","USD")	err				#VALUE!
+cy	CY(1E15,"USD")	err				#VALUE!
+cy	CY(922337203685477,"USD")	cy	922337203685477.0			USD
+cy	12.5EUR	cy	12.5			EUR
+cy	12.5DEG	u	0.2181661564992912	DEG		
+cy	CY(1,126)	cy	1.0			ERN
+cy	ABS(CY(-3,"EUR"))	n	3.0			
+cy	CY(5,"eur")	cy	5.0			EUR
+cy	CY()	err				#VALUE!
+currency_rows_of_the_operators	CY(5,"USD")+2	cy	7.0			USD
+currency_rows_of_the_operators	2+CY(5,"USD")	cy	7.0			USD
+currency_rows_of_the_operators	CY(5,1)+CY(2,"USD")	cy	7.0			USD
+currency_rows_of_the_operators	CY(5,"USD")+CY(2,1)	cy	7.0			USD
+currency_rows_of_the_operators	CY(5,"USD")+CY(2,"EUR")	err				#VALUE!
+currency_rows_of_the_operators	CY(5,"USD")-2	cy	3.0			USD
+currency_rows_of_the_operators	CY(5,"USD")-CY(2,"EUR")	err				#VALUE!
+currency_rows_of_the_operators	CY(5,"USD")*2	cy	10.0			USD
+currency_rows_of_the_operators	CY(5,"USD")*CY(2,"EUR")	err				#VALUE!
+currency_rows_of_the_operators	CY(5,"USD")/0	err				#DIV/0!
+currency_rows_of_the_operators	CY(6,"USD")/2	cy	3.0			USD
+currency_rows_of_the_operators	CY(6,"USD")/CY(2,"USD")	cy	3.0			USD
+currency_rows_of_the_operators	CY(6,"USD")/CY(2,"EUR")	err				#VALUE!
+currency_rows_of_the_operators	CY(5,"USD")=CY(5,"EUR")	b				true
+currency_rows_of_the_operators	NOT(DATE(2000,1,1))	b				false
+date_arithmetic_rows_of_the_operators	DATE(2000,1,1)+12 eh	date	36526.5			
+date_arithmetic_rows_of_the_operators	12 eh+DATE(2000,1,1)	date	36526.5			
+date_arithmetic_rows_of_the_operators	DATE(2000,1,2)+DATE(2000,1,1)	date	73053.0			
+date_arithmetic_rows_of_the_operators	DATE(2000,1,2)-DATE(2000,1,1)	u	1.0	DE		
+date_arithmetic_rows_of_the_operators	DATE(2000,1,2)-12 eh	date	36526.5			
+date_arithmetic_rows_of_the_operators	1 ed-DATE(2000,1,1)	u	-36525.0	ED		
+date_arithmetic_rows_of_the_operators	1 ed+12 eh	u	1.5	ED		
+date_arithmetic_rows_of_the_operators	DATE(1899,12,30)	date	0.0			
+date	DATE(2031,3,7)	iso				2031-03-07T00:00:00
+date	DATE(2031,3,7)	date	47914.0			
+date	DATE(1999,6,7)	date	36318.0			
+date	DATE(29,5,2)	iso				2029-05-02T00:00:00
+date	DATE(30,5,2)	iso				1930-05-02T00:00:00
+date	DATE(100,5,2)	iso				2000-05-02T00:00:00
+date	DATE(101,5,2)	err				#NUM!
+date	DATE(2031,0,5)	iso				2030-12-05T00:00:00
+date	DATE(2031,13,5)	iso				2032-01-05T00:00:00
+date	DATE(2031,-1,5)	iso				2030-11-05T00:00:00
+date	DATE(2031,3,0)	iso				2031-02-28T00:00:00
+date	DATE(2031,3,32)	iso				2031-04-01T00:00:00
+date	DATE(2031,3,-1)	iso				2031-02-27T00:00:00
+date	DATE(2028,2,29)	date	46812.0			
+date	DATE(2027,2,29)	iso				2027-03-01T00:00:00
+date	DATE(2200,2,29)	iso				2200-03-01T00:00:00
+date	DATE(1898,12,31)	err				#NUM!
+date	DATE(1899,1,1)	date	-363.0			
+date	DATE(2031,40000,1)	err				#VALUE!
+date	DATE(1900,6,15)	date	167.0			
+date	DATE(1900,2,10)	date	42.0			
+date	DATE(2031.9,3.9,7.9)	iso				2031-03-07T00:00:00
+date	DATE(1900,0,1)	date	-29.0			
+date	DATE(10000,1,1)	err				#NUM!
+date	DATE(1900,3,1)-DATE(1900,2,28)	u	1.0	DE		
+datetime_and_the_strings_it_reads	DATETIME(47914.5)	iso				2031-03-07T12:00:00
+datetime_and_the_strings_it_reads	DATETIME(35580.6337)	iso				1997-05-30T15:12:32
+datetime_and_the_strings_it_reads	DATETIME("3/7/2031 16:05")	iso				2031-03-07T16:05:00
+datetime_and_the_strings_it_reads	DATETIME("Mar 7, 2031")	iso				2031-03-07T00:00:00
+datetime_and_the_strings_it_reads	DATETIME("4:05 PM March 7, 2031")	iso				2031-03-07T16:05:00
+datetime_and_the_strings_it_reads	DATETIME("2031-03-07T16:05:09")	iso				2031-03-07T16:05:09
+datetime_and_the_strings_it_reads	DATETIME("goat")	err				#VALUE!
+datetime_and_the_strings_it_reads	DATETIME("")	err				#VALUE!
+datetime_and_the_strings_it_reads	DATETIME("3/7/31")	iso				1931-03-07T00:00:00
+datetime_and_the_strings_it_reads	DATETIME("3/7/29")	iso				2029-03-07T00:00:00
+datetime_and_the_strings_it_reads	DATETIME("30 May 1997")	iso				1997-05-30T00:00:00
+datetime_and_the_strings_it_reads	DATETIME("May 30, 1997 3:45:24 PM")	iso				1997-05-30T15:45:24
+datetime_and_the_strings_it_reads	DATETIME("May 1997")	iso				1997-05-01T00:00:00
+datetime_and_the_strings_it_reads	DATETIME("2-28/1999")	iso				1999-02-28T00:00:00
+datetime_and_the_strings_it_reads	DATETIME("2/30/2031")	err				#VALUE!
+datetime_and_the_strings_it_reads	DATEVALUE("3/7/2031 16:05")	iso				2031-03-07T00:00:00
+datetime_and_the_strings_it_reads	DATEVALUE(35580.6337)	iso				1997-05-30T00:00:00
+datetime_and_the_strings_it_reads	DATEVALUE(-1.25)	date	-1.0			
+datetime_and_the_strings_it_reads	DATEVALUE("May 33, 1997")	err				#VALUE!
+datetime_and_the_strings_it_reads	DATEVALUE("Feb 30, 2031")	err				#VALUE!
+the_parts_of_a_date	DAY("May 30, 1997 15:45:24")	n	30.0			
+the_parts_of_a_date	DAY(47914.99)	n	7.0			
+the_parts_of_a_date	DAY(-1.25)	n	29.0			
+the_parts_of_a_date	DAYOFYEAR(35580.6337)	n	150.0			
+the_parts_of_a_date	DAYOFYEAR(DATE(2028,12,31))	n	366.0			
+the_parts_of_a_date	DAYOFYEAR(DATE(2031,12,31))	n	365.0			
+the_parts_of_a_date	DAYOFYEAR("goat")	err				#VALUE!
+the_parts_of_a_date	HOUR("May 30, 1997 3:45:24 PM")	n	15.0			
+the_parts_of_a_date	HOUR("5/30/1997")	n	0.0			
+the_parts_of_a_date	HOUR(0.5)	n	12.0			
+the_parts_of_a_date	HOUR(-1.25)	n	6.0			
+the_parts_of_a_date	MINUTE("7/7/1999 13:45:24")	n	45.0			
+the_parts_of_a_date	MINUTE(0.575)	n	48.0			
+the_parts_of_a_date	MINUTE("7:89")	err				#VALUE!
+the_parts_of_a_date	MONTH("May 30, 1999 13:45:24")	n	5.0			
+the_parts_of_a_date	MONTH(35580.6337)	n	5.0			
+the_parts_of_a_date	MONTH("3/7/2031")	n	3.0			
+the_parts_of_a_date	SECOND("05/30/1997 13:45:32")	n	32.0			
+the_parts_of_a_date	SECOND(0.6337)	n	32.0			
+the_parts_of_a_date	SECOND(47914)	n	0.0			
+the_parts_of_a_date	WEEKDAY("May 30, 1999")	n	7.0			
+the_parts_of_a_date	WEEKDAY(35880.6337)	n	4.0			
+the_parts_of_a_date	WEEKDAY(DATE(2031,3,10))	n	1.0			
+the_parts_of_a_date	YEAR("10/27/2007 13:45:24")	n	2007.0			
+the_parts_of_a_date	YEAR(35580.6337)	n	1997.0			
+the_parts_of_a_date	YEAR(DATEVALUE("Dec 25, 2031")+7 ed)	n	2032.0			
+the_parts_of_a_date	YEAR(0)	n	1899.0			
+the_parts_of_a_date	YEAR(2)	n	1900.0			
+the_parts_of_a_date	YEAR(1E9)	err				#VALUE!
+the_parts_of_a_date	DAY(0.99999999)	n	31.0			
+time_and_timevalue	TIME(15,30,30)	date	0.6461805555555556			
+time_and_timevalue	TIME(15,30,30)+8 eh	date	0.979513888888889			
+time_and_timevalue	TIME(25,0,0)	date	0.041666666666666664			
+time_and_timevalue	TIME(1,90,90)	date	0.10520833333333333			
+time_and_timevalue	HOUR(TIME(1,2,3.9))	n	1.0			
+time_and_timevalue	SECOND(TIME(1,2,3.9))	n	3.0			
+time_and_timevalue	TIME(-1,0,0)	date	-0.041666666666666664			
+time_and_timevalue	TIMEVALUE("14:30")+4 eh+30 em	date	0.7916666666666666			
+time_and_timevalue	TIMEVALUE(0.6337)	date	0.6337			
+time_and_timevalue	TIMEVALUE("11 AM, July 1, 1997")	date	0.4583333333333333			
+time_and_timevalue	TIMEVALUE("7:89")	err				#VALUE!
+time_and_timevalue	TIMEVALUE(-1.25)	date	0.25			
+document_dates	DOCLASTSAVE()	clock	0			2031-03-07T20:05:09
+document_dates	DOCLASTSAVE()	clock	-14400			2031-03-07T16:05:09
+document_dates	DOCCREATION()	clock	0			2031-03-07T20:05:09
+document_dates	DOCCREATION()	clock	18000			2031-03-08T01:05:09
+document_dates	DOCLASTEDIT()	clock	0			2031-03-07T20:05:09
+document_dates	DOCLASTPRINT()	clock	0			2031-03-07T20:05:09
+document_dates	DOCLASTSAVE()	clock	19800			2031-03-08T01:35:09
+the_text_of_a_serial_at_the_ends_of_the_calendar_is_what_it_was	YEAR(2958465)	n	9999.0			
+the_text_of_a_serial_at_the_ends_of_the_calendar_is_what_it_was	MONTH(2958465)	n	12.0			
+the_text_of_a_serial_at_the_ends_of_the_calendar_is_what_it_was	DAY(2958465)	n	31.0			
+the_text_of_a_serial_at_the_ends_of_the_calendar_is_what_it_was	HOUR(2958465.99999)	n	23.0			
+the_text_of_a_serial_at_the_ends_of_the_calendar_is_what_it_was	MINUTE(2958465.99999)	n	59.0			
+the_text_of_a_serial_at_the_ends_of_the_calendar_is_what_it_was	SECOND(2958465.99999)	n	59.0			
+the_text_of_a_serial_at_the_ends_of_the_calendar_is_what_it_was	WEEKDAY(2958465)	n	5.0			
+the_text_of_a_serial_at_the_ends_of_the_calendar_is_what_it_was	DAYOFYEAR(2958465)	n	365.0			
+a_serial_past_the_end_of_9999_gives_no_part_and_no_text	YEAR(2958466)	err				#VALUE!
+a_serial_past_the_end_of_9999_gives_no_part_and_no_text	DAY(3000000)	err				#VALUE!
+a_serial_past_the_end_of_9999_gives_no_part_and_no_text	HOUR(2999999.5)	err				#VALUE!
+a_serial_past_the_end_of_9999_gives_no_part_and_no_text	WEEKDAY(2958466)	err				#VALUE!
+a_year_past_9999_is_no_date_in_an_argument_or_a_string	DATE(10088,-827,-11476)	err				#NUM!
+a_year_past_9999_is_no_date_in_an_argument_or_a_string	DATE(10173,-1681,-19377)	err				#NUM!
+a_year_past_9999_is_no_date_in_an_argument_or_a_string	DATEVALUE("1/1/10000")	err				#VALUE!
+a_year_past_9999_is_no_date_in_an_argument_or_a_string	DATETIME("12/31/10000 1:00 PM")	err				#VALUE!
+a_year_past_9999_is_no_date_in_an_argument_or_a_string	DATEVALUE("12/31/9999")	iso				9999-12-31T00:00:00

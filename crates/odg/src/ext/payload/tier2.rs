@@ -1,3 +1,11 @@
+//! A shape's tier 2.
+
+use super::names::Gone;
+use crate::ext::line_place::LinePlace;
+use crate::ext::payload::Glue;
+use diacraft_doc::{Cells, Section, ShapeType, Text};
+use std::sync::Arc;
+
 /// A shape's tier 2.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct Tier2 {
@@ -12,10 +20,16 @@ pub(crate) struct Tier2 {
     pub cells: Cells,
     /// Optional group-relative positions of the native output, kept verbatim when the style is refreshed.
     pub member_positions: Option<String>,
+    /// The pin and the turn of a line or a connector in a group, where its ends do not say them ([`crate::ext::line_place`]).
+    pub line_place: Option<LinePlace>,
     /// The sections that replace what the reader rebuilt, whole, in the order written.
     pub sections: Vec<Arc<Section>>,
     /// The shape's whole text, when it is not what the reader rebuilt.
     pub text: Option<Text>,
+    /// The shape is a picture whose text is in the `draw:image` of its frame.
+    pub image_words: bool,
+    /// The text ends in a line break that the markup has no paragraph for ([`crate::ext::last_break`]), whether or not the whole text is carried.
+    pub text_end: bool,
     /// The shell of the shape's VSDX data (`shell::shape_shell`): its attributes and elements, `Data1` to `Data3`, its deleted flag, its kind, and its slots.
     pub vsdx: Option<Arc<diacraft_doc::Shape>>,
     /// The foreign data of the shape beyond its picture (`shell::foreign_shell`).
@@ -42,6 +56,7 @@ impl Tier2 {
     /// characters whose formatting the markup cannot say whole, so its rows ride over what the markup gives. They are the text's formatting, and are judged by its fingerprint (`fp-format`).
     pub(crate) fn carries_text_rows(&self) -> bool {
         self.sections.iter().any(|s| Tier2::TEXT_ROWS.contains(&s.name.as_str()))
+            || self.gone.iter().any(|g| matches!(g, super::super::names::Gone::Section(k) if Tier2::TEXT_ROWS.contains(&k.name.as_str())))
     }
 
     /// Whether it carries nothing beside the id: no cell, section, text, name, master or removal.
@@ -59,6 +74,13 @@ impl Tier2 {
             && self.markup.is_none()
             && self.inherited_extrusion.is_none()
             && self.connects.is_empty()
+            && self.line_place.is_none()
+            && !self.image_words
+            && !self.text_end
             && self.gone.is_empty()
     }
 }
+
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/odg/src/ext/payload/tier2/tests.rs"]
+mod tests;

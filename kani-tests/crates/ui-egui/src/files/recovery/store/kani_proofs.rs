@@ -1,6 +1,6 @@
 //! Proofs of what the recovery store reads from disk: the byte of an `active` marker and the name of a slot's folder.
 
-use super::{Checkpoint, PREFIX, slot_name};
+use super::{PREFIX, slot_name};
 
 /// The longest name the harness tries: the prefix and four characters.
 const N: usize = 13;

@@ -1,17 +1,12 @@
 //! **The `Value` of a `User` or `Field` row that holds a text DiaCraft made says `U="STR"` in the files the VSDX writers write**.
-//! No `Type` cell in those rows says the value is a string, so the unit alone does: the program that opens the file
-//! takes a text with none for a value of the wrong type and says so for each cell ("an element in this file contains data that is invalid or inappropriate for the expected type of data").
-//! Gave the unit to the cells a build makes; these are the cells that pass through a writer as the drawing holds them. A text that a VSDX file holds with no unit is the file's,
-//! whatever the file names, and stays so (owner, 2026-12-07).
+//! No `Type` cell in those rows says
+//! the value is a string, so the unit alone does. A text that a VSDX file holds with no unit is the file's, whatever the file names, and stays so.
 //!
-//! * **The writers that write from the model** (a drawing never saved, and the model writer: a Save As from a `.diacraft` file or an `.odg`) say the unit on every such cell of a drawing whose units
-//!   are DiaCraft's to state: one that came from no VSDX package, or from one that names DiaCraft.
-//! * **A save into a file** says it only on a text the file does not hold.
-//! * **No other cell is touched.** A `Property` row's `Value` is typed by its `Type` (104,655 string rows of the sample files say no unit), and the cells of a text kind carry none in the files of the program
-//!   that opens them (`Prop.Format`, `User.Prompt`), so a file that went through the model is not changed there.
-//!
-//! Every input is built in code. `unitless_text_cells` is the check: every `Value` of a `User` or `Field` row of a page, a master or the document whose `V` is no number, colour, date or truth value and that
-//! says no unit.
+//! The writers that write from the model (a drawing never saved, and a Save As from a `.diacraft` file or an `.odg`) say the unit on every such cell
+//! of a drawing whose units are DiaCraft's to state (one from no VSDX package, or from one that names DiaCraft); a save into a file says it only on a
+//! text the file does not hold; no other cell is touched (a `Property` row's `Value` is typed by its `Type`: 104,655 string rows of the sample files
+//! say no unit; the cells of a text kind carry none: `Prop.Format`, `User.Prompt`). Every input is built in code; [`unitless_text_cells`] is
+//! the check.
 
 use std::sync::Arc;
 
@@ -22,8 +17,8 @@ use diacraft_testkit::build::{DocBuilder, MasterBuilder, PageBuilder, ShapeBuild
 use diacraft_testkit::package::{DIR, MasterSpec, PageSpec, VsdxBuilder, cell, shape_with};
 use diacraft_vsdx::{OriginalBytes, WriteOptions, Written, write_with};
 
-use crate::model_writer::{model_write, text_of};
 use crate::read_ok;
+use crate::write::model::model_writer::{model_write, text_of};
 
 const NOW: i64 = 1_700_000_000;
 
@@ -100,6 +95,8 @@ fn walk(el: &El, part: &str, section: &str, row: &str, out: &mut Vec<String>) {
 }
 
 /// Every `Value` of a `User` or `Field` row of the package `bytes` (pages, masters and the document) that holds a text and says no unit.
+/// The program that opens the file takes such a text for a value of the wrong type and says so for each cell ("an element in this file contains data
+/// that is invalid or inappropriate for the expected type of data").
 fn unitless_text_cells(bytes: &[u8]) -> Vec<String> {
     let package = Package::read(bytes, &Limits::default()).expect("a package");
     let mut names: Vec<String> = package.parts().filter(|name| name.ends_with(".xml")).map(str::to_owned).collect();
@@ -252,7 +249,7 @@ fn what_a_writer_wrote_reads_back_as_the_drawing_with_the_units() {
 
 // ---- a save into a file ------------------------------------------------------------------------------------------------------------------
 
-/// A save names `DiaCraft` in the file it writes, so the name cannot say whose a cell is. What the file holds with no unit stays so (owner, 2026-12-07).
+/// A save names `DiaCraft` in the file it writes, so the name cannot say whose a cell is. What the file holds with no unit stays so.
 #[test]
 fn a_save_into_a_file_gives_no_unit_to_a_cell_the_file_holds_without_one() {
     for app in [DIACRAFT_APP, OTHER_APP] {

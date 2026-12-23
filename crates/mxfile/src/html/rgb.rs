@@ -1,3 +1,5 @@
+//! A colour a label gives a run: red, green and blue, 0 to 255 each (what is transparent in a colour is not read).
+
 /// A colour a label gives a run: red, green and blue, 0 to 255 each (what is transparent in a colour is not read).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Rgb {
@@ -15,4 +17,3 @@ impl Rgb {
         Rgb { r, g, b }
     }
 }
-

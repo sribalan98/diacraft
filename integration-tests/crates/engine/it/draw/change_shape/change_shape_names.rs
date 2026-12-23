@@ -7,7 +7,7 @@ use diacraft_doc::{CellAddr, FormulaSlot, Owner, RowKey};
 use diacraft_engine::Session;
 use serde_json::json;
 
-use crate::edit::{doc, drop_shape, id_of, num};
+use crate::draw::shapes::edit::{doc, drop_shape, id_of, num};
 use crate::{blank_session, check_session, run};
 
 fn near(a: f64, b: f64) -> bool {
@@ -64,7 +64,7 @@ fn a_name_and_id_reference_follows_the_shape_it_reached() {
     // A name a person gave stays; the `ID` is the new one. `Door!` reaches the first Door, which did not change.
     assert_eq!(formula(&s, 1, diamond, "Width"), Some(format!("Door.{new}!Width")));
     assert_eq!(formula(&s, 1, diamond, "Height"), Some(format!("Pages[Page-1]!Door.{new}!Height+Door!Width*0")));
-    // A formula of another page becomes its value (census answer (c)).
+    // A formula of another page becomes its value.
     assert_eq!(formula(&s, 2, away, "Width"), None);
     set(&mut s, 1, new, "Width", "2.5");
     assert!(near(num(doc(&s), diamond, "Width"), 2.5), "the diamond follows the new shape: {}", num(doc(&s), diamond, "Width"));

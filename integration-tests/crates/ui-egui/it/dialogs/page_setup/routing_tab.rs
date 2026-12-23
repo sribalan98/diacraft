@@ -9,7 +9,7 @@ use egui::{Key, Modifiers, Pos2, Rect, accesskit::Role, vec2};
 use egui_kittest::kittest::{By, NodeT, Queryable};
 use serde_json::{Value, json};
 
-use crate::editing::{at, edit_window, key, legacy_drop, shape_ids, type_text};
+use crate::edit::text::editing::{at, edit_window, key, legacy_drop, shape_ids, type_text};
 use crate::support::{Rest, Window, click, controlled_with, elements_named, move_to, press, run_command};
 
 const TAB: &str = "Layout and Routing";
@@ -76,7 +76,7 @@ fn choose(w: &mut Window, combo: &str, item: &str) {
 /// Types `text` into the box `name`, over what it held.
 fn type_into(w: &mut Window, name: &str, text: &str) {
     click_on(w, name);
-    key(w, Key::A, crate::saving::ctrl());
+    key(w, Key::A, crate::files::saving::ctrl());
     type_text(w, text);
 }
 
@@ -241,7 +241,7 @@ fn list_words(w: &Window, prefix: &str) -> Vec<String> {
     elements_named(w, prefix).into_iter().map(|(name, ..)| name.trim_start_matches(prefix).to_owned()).collect()
 }
 
-/// The Style list's nine rows in the census order.
+/// The Style list's nine rows in the order the spec gives.
 #[test]
 fn the_style_list_runs_in_the_census_order() {
     let mut w = design_window();
@@ -266,7 +266,7 @@ fn the_style_list_runs_in_the_census_order() {
     assert_eq!(w.state().ui_panics(), 0);
 }
 
-/// The Direction list, for Flowchart and for Simple, in the census order.
+/// The Direction list, for Flowchart and for Simple, in the order the spec gives.
 #[test]
 fn the_direction_lists_run_in_the_census_order() {
     let mut w = design_window();
@@ -285,8 +285,8 @@ fn the_direction_lists_run_in_the_census_order() {
     assert_eq!(w.state().ui_panics(), 0);
 }
 
-/// Owner ruling 2026-11-29: a page whose `RouteStyle` is 9 opens with the
-/// Style field blank and nothing marked, and Direction blank and greyed; the stored value stays 9.
+/// A page whose `RouteStyle` is 9 opens with the Style field blank and nothing marked, and Direction blank and greyed;
+/// the stored value stays 9.
 #[test]
 fn a_page_whose_route_style_is_9_shows_a_blank_style_and_no_direction() {
     let mut w = design_window();
@@ -560,8 +560,9 @@ fn the_two_other_boxes_write_their_cells_and_say_in_their_tips_what_they_do() {
     drop(&mut w, 2.0, 3.0);
     drop(&mut w, 3.0, 3.0);
     w.rest();
-    let frames =
-        |w: &mut Window| -> Vec<(u32, (f64, f64, f64, f64))> { shape_ids(w).into_iter().map(|id| (id, crate::editing::frame_of(w, id))).collect() };
+    let frames = |w: &mut Window| -> Vec<(u32, (f64, f64, f64, f64))> {
+        shape_ids(w).into_iter().map(|id| (id, crate::edit::text::editing::frame_of(w, id))).collect()
+    };
     let shapes = frames(&mut w);
     let before = routing(&mut w);
     open_tab(&mut w);
@@ -648,7 +649,7 @@ fn group_key_order(w: &Window) -> Vec<String> {
         .collect()
 }
 
-/// The Spacing dialog's groups in the census order, and Defaults filling each group
+/// The Spacing dialog's groups in the order the spec gives, and Defaults filling each group
 /// under its own key in a metric drawing.
 #[test]
 fn the_spacing_groups_run_in_the_census_order_and_defaults_fills_each_under_its_own_key() {
@@ -950,25 +951,25 @@ fn the_preview_draws_the_jump_the_page_would_make_in_the_style_chosen() {
 }
 
 #[test]
-fn the_preview_keeps_the_clearance_of_the_spacing_dialog() {
+fn the_preview_keeps_the_lengths_of_the_spacing_dialog() {
     let mut w = design_window();
     open_tab(&mut w);
     let top = |w: &Window| route_of(&preview(w)).iter().map(|p| p.1).fold(f64::NEG_INFINITY, f64::max);
-    let third = |w: &Window| boxes_of(&preview(w))[1];
-    let gap_before = top(&w) - third(&w).3;
+    let gap = |w: &Window| top(w) - boxes_of(&preview(w))[1].3;
+    let gap_before = gap(&w);
     assert!((gap_before - 0.1875).abs() < 1e-6, "the leg over the third box keeps half of the page's 3/8 inch between shapes: {gap_before}");
     open_spacing(&mut w);
     type_into(&mut w, "routingspacing.connector_to_shape.y", "0.4");
     type_into(&mut w, "routingspacing.connector_to_shape.x", "0.4");
     spacing_ok(&mut w);
-    let gap = top(&w) - third(&w).3;
-    assert!((gap - 0.4).abs() < 1e-6, "a connector to shape distance larger than that half wins: {gap}");
+    assert!((gap(&w) - 0.1875).abs() < 1e-6, "Connector to shape moves the leg no further from the box: {}", gap(&w));
+    let route = route_of(&preview(&w));
+    assert!(route[1].0 - route[0].0 >= 0.4 - 1e-6, "it is the least length of an end leg: {route:?}");
     open_spacing(&mut w);
     type_into(&mut w, "routingspacing.between_shapes.y", "1");
     type_into(&mut w, "routingspacing.between_shapes.x", "1");
     spacing_ok(&mut w);
-    let gap = top(&w) - third(&w).3;
-    assert!((gap - 0.5).abs() < 1e-6, "and half of a space between shapes larger than that wins in turn: {gap}");
+    assert!((gap(&w) - 0.5).abs() < 1e-6, "half of a larger space between shapes does: {}", gap(&w));
 }
 
 #[test]

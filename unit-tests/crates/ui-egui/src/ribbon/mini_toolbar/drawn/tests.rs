@@ -1,3 +1,8 @@
+use egui::Rect;
+
+use crate::ribbon::mini_strip;
+use crate::ribbon::mini_toolbar::keys::{Way, step};
+use crate::ribbon::mini_toolbar::strip::layout;
 
 /// Left and Right stay in a band (Styles is in both), and Up and Down cross to the nearest control of the other band.
 #[test]
@@ -20,3 +25,4 @@ fn the_arrow_keys_move_between_neighbours() {
         assert_eq!(step(&rects, at(from), way), to.map(at), "{from} {way:?}");
     }
     assert_eq!(step(&rects, 99, Way::Down), None);
+}

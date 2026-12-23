@@ -4,7 +4,7 @@
 //! The reader makes the shape as S-R13's stand-in and marks it with the master the table names. An icon-carrying shape (`resourceIcon`, `productIcon`, `group`) is looked up by `shape|icon`, then
 //! by the icon alone when it is a library name, then by the shape; a cell with members is a group and no master's instance.
 //!
-//! Adds the rows of and the vector the last section: the Kubernetes palette's two shapes, each by its `prIcon`, and the other cloud libraries.
+//! The last section adds the Kubernetes palette's two shapes, each by its `prIcon`, and the other cloud libraries.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -15,49 +15,26 @@ use diacraft_mxfile::{Limits, Read, library, read};
 const MASTER: &str = "library_master";
 const TEXT: &str = "library_master_text";
 
+const VECTORS: &str = include_str!("library_cloud.tsv");
+
+fn leak(text: &str) -> &'static str {
+    Box::leak(text.to_owned().into_boxed_str())
+}
+
+fn pairs(case: &str) -> Vec<(&'static str, &'static str)> {
+    diacraft_testkit_base::tsv::rows(VECTORS)
+        .into_iter()
+        .filter(|r| r.get("case") == case)
+        .map(|r| (leak(r.get("name")), leak(r.get("value"))))
+        .collect()
+}
 
 /// The 39 values of the Kubernetes palette's `prIcon`, as the spec lists them.
-const KUBE_VALUES: [&str; 39] = [
-    "api",
-    "c_c_m",
-    "c_m",
-    "cm",
-    "control_plane",
-    "crb",
-    "crd",
-    "c_role",
-    "cronjob",
-    "deploy",
-    "ds",
-    "ep",
-    "etcd",
-    "group",
-    "hpa",
-    "ing",
-    "job",
-    "k_proxy",
-    "kubelet",
-    "limits",
-    "netpol",
-    "node",
-    "ns",
-    "pod",
-    "psp",
-    "pv",
-    "pvc",
-    "quota",
-    "rb",
-    "role",
-    "rs",
-    "sa",
-    "sc",
-    "sched",
-    "secret",
-    "sts",
-    "svc",
-    "user",
-    "vol",
-];
+fn kube_values() -> Vec<&'static str> {
+    diacraft_testkit_base::tsv::rows(VECTORS).into_iter().filter(|r| r.get("case") == "kube_values").map(|r| leak(r.get("value"))).collect()
+}
+
+// ------------------------------------------------------------------------------------------------------------------------------------------------ and the other icon sets
 
 fn model(cells: &str) -> String {
     format!(
@@ -190,12 +167,7 @@ fn dlib_r25_the_older_palettes_rows_are_marked_and_a_mark_of_a_company_is_not() 
         marked(&vtx("a", "1", "shape=mxgraph.aws3.dynamo_db;", "", 0.0, 0.0)).as_deref(),
         Some("cloud-databases.key-value-and-document-database")
     );
-    for (name, master) in [
-        ("ec2_compute_container", "cloud-containers.container-service"),
-        ("virtual_private_cloud", "cloud-networking.virtual-network"),
-        ("mysql_db_instance", "cloud-databases.relational-database-instance"),
-        ("sqs", "cloud-integration.message-queue-service"),
-    ] {
+    for (name, master) in pairs("dlib_r25_the_older_palettes_rows_are_marked_and_a_mark_of_a_company_is_not") {
         assert_eq!(marked(&vtx("a", "1", &format!("shape=mxgraph.aws3.{name};"), "", 0.0, 0.0)).as_deref(), Some(master), "{name}");
     }
     let read = read_cells(&vtx("a", "1", "shape=mxgraph.aws3.android;", "", 0.0, 0.0));
@@ -206,45 +178,7 @@ fn dlib_r25_the_older_palettes_rows_are_marked_and_a_mark_of_a_company_is_not() 
 /// The hand rows of the table name the masters the spec gives, whatever a join would say, and every group row is reached by its icon.
 #[test]
 fn dlib_r25_the_hand_rows_are_the_specs() {
-    let aws4 = [
-        ("s3", "cloud-storage.storage"),
-        ("addon", "cloud-security.add-on"),
-        ("instance2", "cloud-compute.instance"),
-        ("cloudwatch_2", "cloud-management.monitoring"),
-        ("sqs", "cloud-integration.message-queue-service"),
-        ("sns", "cloud-integration.notification-service"),
-        ("external_sdk", "cloud-devtools.sdk"),
-        ("internet", "cloud.internet"),
-        ("ecs", "cloud-containers.container-service"),
-        ("ecr", "cloud-containers.container-registry"),
-        ("organizations_account", "cloud-management.account"),
-        ("aws_backup_vault_lock", "cloud-storage.backup-vault"),
-        ("iot_thing_plc", "cloud-iot.generic-thing"),
-        ("transit_gateway_attachment", "cloud-networking.transit-gateway"),
-        ("quicksight", "cloud-analytics.business-intelligence-dashboards"),
-        ("simple_notification_service", "cloud-integration.notification-service"),
-        ("eks", "cloud-containers.managed-container-orchestration"),
-        ("rds_mysql_instance", "cloud-databases.relational-database-instance"),
-        ("vpc", "cloud-networking.virtual-network"),
-        ("group_aws_cloud", "cloud-groups.cloud"),
-        ("group_aws_cloud_alt", "cloud-groups.cloud-2"),
-        ("group_region", "cloud-groups.region"),
-        ("group_availability_zone", "cloud-groups.availability-zone"),
-        ("group_vpc", "cloud-groups.virtual-network"),
-        ("group_vpc2", "cloud-groups.virtual-network"),
-        ("group_security_group", "cloud-groups.security-group"),
-        ("group_subnet", "cloud-groups.subnet"),
-        ("group_public_subnet", "cloud-groups.public-subnet"),
-        ("group_private_subnet", "cloud-groups.private-subnet"),
-        ("group_account", "cloud-groups.generic-group"),
-        ("group_aws_step_functions_workflow", "cloud-groups.workflow"),
-        ("group_on_premise", "cloud-groups.corporate-data-center"),
-        ("group_corporate_data_center", "cloud-groups.corporate-data-center"),
-        ("group_auto_scaling_group", "cloud-groups.auto-scaling-group"),
-        ("group_spot_fleet", "cloud-groups.spot-instance-fleet"),
-        ("group_elastic_beanstalk", "cloud-groups.application-platform-environment"),
-        ("group_ec2_instance_contents", "cloud-groups.instance-contents"),
-    ];
+    let aws4 = pairs("dlib_r25_the_hand_rows_are_the_specs");
     for (name, master) in aws4 {
         let key = format!("mxgraph.aws4.{name}");
         let shape = if name.starts_with("group_") { "mxgraph.aws4.group" } else { "mxgraph.aws4.resourceIcon" };
@@ -269,18 +203,11 @@ fn dlib_r25_the_table_holds_the_joined_rows_and_the_hand_rows_of_each_palette() 
     assert_eq!(of("mxgraph.aws3."), 173);
     assert!(library::rows().iter().filter(|r| r.key.starts_with("mxgraph.aws")).all(|r| r.kind == library::Kind::Master && r.when.is_none()));
     // A few joined names, as the join made them.
-    for (key, master) in [
-        ("mxgraph.aws4.a1_instance", "cloud-compute.arm-instance"),
-        ("mxgraph.aws4.workspaces", "cloud-apps-media.virtual-desktops"),
-        ("mxgraph.aws4.z1d_instance", "cloud-compute.high-frequency-instance"),
-        ("mxgraph.aws3.api_gateway", "cloud-networking.api-gateway"),
-        ("mxgraph.aws3.x_ray", "cloud-devtools.distributed-tracing"),
-    ] {
+    for (key, master) in pairs("dlib_r25_the_table_holds_the_joined_rows_and_the_hand_rows_of_each_palette") {
         assert_eq!(library::find(key, None).map(|r| r.target), Some(master), "{key}");
     }
 }
 
-// ------------------------------------------------------------------------------------------------------------------------------------------------ and the other icon sets
 /// An icon of the Kubernetes palette is looked up by its shape and its `prIcon`, and the shape keeps both names and the key that held the icon; a value that is none of the 39, and a
 /// shape with no icon, is a stand-in.
 #[test]
@@ -312,7 +239,7 @@ fn dlib_v16_a_kubernetes_icon_is_marked_for_the_master_its_value_names() {
 /// The 39 values, each on the two shapes, with the master of the same name with `_` written `-`, and no other row of the palette.
 #[test]
 fn dlib_r27_the_kubernetes_palettes_rows_are_the_specs() {
-    for value in KUBE_VALUES {
+    for value in kube_values() {
         let master = format!("kubernetes.{}", value.replace('_', "-"));
         for shape in ["mxgraph.kubernetes.icon", "mxgraph.kubernetes.icon2"] {
             let row = library::find(shape, Some(value)).unwrap_or_else(|| panic!("no row {shape}|{value}"));
@@ -323,14 +250,9 @@ fn dlib_r27_the_kubernetes_palettes_rows_are_the_specs() {
             );
         }
     }
-    assert_eq!(KUBE_VALUES.len(), 39);
+    assert_eq!(kube_values().len(), 39);
     assert_eq!(library::rows().iter().filter(|r| r.key.starts_with("mxgraph.kubernetes.")).count(), 78, "no row but these");
-    for (value, master) in [
-        ("c_c_m", "kubernetes.c-c-m"),
-        ("c_role", "kubernetes.c-role"),
-        ("k_proxy", "kubernetes.k-proxy"),
-        ("control_plane", "kubernetes.control-plane"),
-    ] {
+    for (value, master) in pairs("dlib_r27_the_kubernetes_palettes_rows_are_the_specs") {
         assert_eq!(library::find("mxgraph.kubernetes.icon", Some(value)).map(|r| r.target), Some(master), "{value}");
     }
     assert_eq!(library::find("mxgraph.kubernetes.icon", None), None, "the shape has no row of its own");
@@ -349,34 +271,14 @@ fn dlib_r26_the_other_cloud_libraries_rows_are_the_specs() {
             .filter(|r| ["mxgraph.azure.", "mxgraph.gcp2.", "mxgraph.mscae."].iter().any(|b| r.key.starts_with(b)))
             .all(|r| r.kind == library::Kind::Master && r.when.is_none())
     );
-    for (name, master) in [
-        ("laptop", "computers.laptop"),
-        ("computer", "computers.pc"),
-        ("tablet", "computers.tablet-device"),
-        ("queue_generic", "cloud-integration.queue"),
-        ("storage_table", "cloud-storage.table-storage"),
-        ("user", "cloud.user"),
-        ("automation", "cloud-management.automation"),
-        ("azure_active_directory", "cloud-security.identity-directory"),
-        ("virtual_machine", "cloud-compute.virtual-machine"),
-        ("virtual_network", "cloud-networking.virtual-network"),
-    ] {
+    for (name, master) in pairs("dlib_r26_the_other_cloud_libraries_rows_are_the_specs") {
         let key = format!("mxgraph.azure.{name}");
         assert_eq!(library::find(&key, None).map(|r| (r.key, r.target)), Some((key.as_str(), master)), "{name}");
     }
     for none in ["git_repository", "cloud_services_configuration_file", "github_code", "script_file", "startup_task"] {
         assert_eq!(library::find(&format!("mxgraph.azure.{none}"), None), None, "{none} is a stand-in");
     }
-    for (icon, master) in [
-        ("compute_engine", "cloud-compute.virtual-machines"),
-        ("cloud_router", "cloud-networking.router"),
-        ("container_engine", "cloud-containers.managed-container-orchestration"),
-        ("cloud_run", "cloud-containers.serverless-containers"),
-        ("container_builder", "cloud-devtools.build-service"),
-        ("trace", "cloud-devtools.distributed-tracing"),
-        ("cloud_load_balancing", "cloud-networking.load-balancing"),
-        ("app_engine", "cloud-compute.application-platform"),
-    ] {
+    for (icon, master) in pairs("dlib_r26_the_other_cloud_libraries_rows_are_the_specs_icons") {
         let row = library::find("mxgraph.gcp2.hexIcon", Some(icon)).unwrap_or_else(|| panic!("no row {icon}"));
         assert_eq!((row.key, row.target), (format!("mxgraph.gcp2.hexIcon|{icon}").as_str(), master), "{icon}");
     }

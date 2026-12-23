@@ -1,3 +1,4 @@
+//! The reading direction of a paragraph (`Paragraph` `Flags`).
 
 /// The reading direction of a paragraph (`Paragraph` `Flags`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -27,6 +28,7 @@ impl Direction {
     }
 
     /// From the number `Flags` holds: 1 is right to left, and anything else reads left to right.
+    #[expect(clippy::cast_possible_truncation, reason = "a direction cell is rounded to a whole number")]
     pub fn from_cell(n: f64) -> Direction {
         if n.round() as i64 == 1 { Direction::RightToLeft } else { Direction::LeftToRight }
     }

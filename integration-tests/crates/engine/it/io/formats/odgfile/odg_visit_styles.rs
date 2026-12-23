@@ -1,24 +1,25 @@
-//! Through the engine (PL5's second leg): an `.odg` is opened, Save As `.diacraft`, a new session opens that file, Save As `.odg`, and the content check judges the file that
+//! Through the engine: an `.odg` is opened, Save As `.diacraft`, a new session opens that file, Save As `.odg`, and the content check judges the file that
 //! came back against the file that was opened, in the two parts that say what the drawing is (`content.xml` and `styles.xml`). A second visit of what came back is the same bytes (clock
-//! pinned). The crate-level tests of the same names are `crates/odg/tests/it/visit_styles.rs`.
+//! pinned). The crate-level tests of the same names are `integration-tests/crates/odg/it/write/model/shapes_as_read/visit_styles.rs`.
 
 use diacraft_container::xml::El;
 use diacraft_doc::{CellAddr, Document, Owner, Resolver, RowKey, ShapeRef, SheetRef, TextPart};
 use serde_json::json;
 
-use crate::native_common::{Dir, opened, pinned};
-use crate::odg_build::{Drawing, GR1, id_of, part_of, rect};
 use crate::run;
+use crate::support::native_common::{Dir, opened, pinned};
+use crate::support::odg_build::{Drawing, GR1, id_of, part_of, rect};
 
 /// The parts a visit is judged by.
 const DRAWING_PARTS: [&str; 2] = ["content.xml", "styles.xml"];
 
-/// A drawing as ODF 1.4, the version the model writer writes (the version is no class of this task), whose automatic styles are `auto` and whose common styles are `common`.
 const UNUSED: &str =
     r##"<style:style style:name="gr9" style:family="graphic"><style:graphic-properties draw:fill="solid" draw:fill-color="#00ff00"/></style:style>"##;
+
 const UNUSED_PARAGRAPH: &str =
     r#"<style:style style:name="P9" style:family="paragraph"><style:paragraph-properties fo:text-align="center"/></style:style>"#;
 
+// ------------------------------------------------------------------------------------------------------------------------------------------------ a size only the graphic style states
 
 /// An automatic graphic style whose only child is `style:text-properties` with a 14 pt size: no graphic properties.
 const SIZED: &str = r#"<style:style style:name="grSized" style:family="graphic"><style:text-properties fo:font-size="14pt"/></style:style>"#;
@@ -59,10 +60,11 @@ struct Sized {
     bare: Option<f64>,
 }
 
+/// A drawing as ODF 1.4, the version the model writer writes (the version is no class of the visit), whose automatic styles are `auto` and whose common styles are `common`.
 fn source(auto: &str, common: &str, shapes: &str) -> Vec<u8> {
     let mut drawing = Drawing::new().page(shapes);
     // The shapes the builder makes name the paragraph style `P1`.
-    drawing.auto = format!("{}{auto}", crate::odg_build::P1);
+    drawing.auto = format!("{}{auto}", crate::support::odg_build::P1);
     drawing.common = common.to_owned();
     let (content, styles) = (
         drawing.content_xml().replace("office:version=\"1.3\"", "office:version=\"1.4\""),
@@ -74,7 +76,7 @@ fn source(auto: &str, common: &str, shapes: &str) -> Vec<u8> {
         ("meta.xml".to_owned(), drawing.meta_xml().into_bytes()),
     ];
     files.extend(drawing.files.iter().cloned());
-    crate::odg_build::package(crate::odg_build::DRAWING, files)
+    crate::support::odg_build::package(crate::support::odg_build::DRAWING, files)
 }
 
 /// What the content check says of the drawing that went through `.diacraft` and came back, in the drawing's two parts, and the file that came back.
@@ -156,12 +158,12 @@ fn three_thousand_styles_nothing_names_come_back() {
     assert_eq!(part_of(&written, "content.xml").matches(r#"style:name="u"#).count(), 3_000);
 }
 
-// ------------------------------------------------------------------------------------------------------------------------------------------------: the forms of an earlier version
+// ------------------------------------------------------------------------------------------------------------------------------------------------ the forms of an earlier version
 
 /// [`source`] as the version `version` of ODF says it is.
 fn source_in(version: &str, auto: &str, common: &str, shapes: &str) -> Vec<u8> {
     let mut drawing = Drawing::new().page(shapes);
-    drawing.auto = format!("{}{auto}", crate::odg_build::P1);
+    drawing.auto = format!("{}{auto}", crate::support::odg_build::P1);
     drawing.common = common.to_owned();
     let label = format!("office:version=\"{version}\"");
     let (content, styles) =
@@ -171,7 +173,7 @@ fn source_in(version: &str, auto: &str, common: &str, shapes: &str) -> Vec<u8> {
         ("styles.xml".to_owned(), styles.into_bytes()),
         ("meta.xml".to_owned(), drawing.meta_xml().into_bytes()),
     ];
-    crate::odg_build::package(crate::odg_build::DRAWING, files)
+    crate::support::odg_build::package(crate::support::odg_build::DRAWING, files)
 }
 
 /// Every part of the package `odg` against the ODF 1.4 schema when `ODF_SCHEMA_RNG` names it (the OASIS RelaxNG file), DiaCraft's markup taken out: skipped where it is not set.
@@ -236,7 +238,6 @@ fn the_forms_of_an_earlier_version_are_written_valid_and_come_back_through_the_e
     assert_eq!(again, written, "a visit of what came back is the same bytes (clock pinned)");
 }
 
-// ------------------------------------------------------------------------------------------------------------------------------------------------: a size only the graphic style states
 fn sized_source() -> Vec<u8> {
     let shapes: String = SIZED_SHAPES
         .iter()
@@ -349,7 +350,7 @@ fn standard_only(odg: &[u8]) -> Vec<u8> {
             (part.to_owned(), diacraft_container::xml::to_bytes(&root, b"", b"\n", true).unwrap())
         })
         .collect();
-    crate::odg_build::package(crate::odg_build::DRAWING, files)
+    crate::support::odg_build::package(crate::support::odg_build::DRAWING, files)
 }
 
 /// Whether the file's resolved size `got` is the size `want`, where `None` is the default size `default`, which a file may state or leave to the program that reads it.

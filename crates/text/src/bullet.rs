@@ -24,6 +24,7 @@ const TABLE: [TableMark; 7] = [
     TableMark { code: 0xD8, face: "Wingdings", stand_in: '\u{27A2}' },
     TableMark { code: 0xFC, face: "Wingdings", stand_in: '\u{2713}' },
 ];
+
 /// What the table gives for one `Bullet` value: the code, the face it is in, and the character MS-VSDX shows, which is what is
 /// drawn where that face is missing.
 struct TableMark {
@@ -31,7 +32,6 @@ struct TableMark {
     face: &'static str,
     stand_in: char,
 }
-
 
 /// A resolved bullet: glyphs in a face at a size, with the width they take.
 #[derive(Clone, Debug)]
@@ -126,12 +126,11 @@ fn table_mark<'r>(sh: &mut Shaping<'_, 'r>, mark: &TableMark, named: &'r str, fi
         return (sh.entry_for(mark.face), "o".to_owned());
     }
     // The paragraph's face if it draws the mark ([`Face::draws`](diacraft_fonts::Face::draws): not a picture with no ink), as the search does.
+    // Otherwise the search the letters of the block take: it counts as one of the block's searches.
     let face = if sh.entries.get(first.face).is_some_and(|e| e.face.draws(mark.stand_in)) {
         first.face
-    } else if let Some(f) = sh.db.covering(&[mark.stand_in]) {
-        sh.entry_for_face(f)
     } else {
-        first.face
+        sh.covering_face(&[mark.stand_in], false, false).unwrap_or(first.face)
     };
     (face, mark.stand_in.to_string())
 }

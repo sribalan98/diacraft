@@ -4,7 +4,7 @@
 //! caps, that writes (or is refused for a limit) and reads back equal, source and all; the source alone (`source_of`) is what the whole read names; the copy a
 //! web page takes (`without_source`) names none and reads as the same shapes. Nothing panics, and nothing is read that the header does not name.
 //!
-//! The recipe of a run by hand is in `docs/development.md` ("How a target is run by hand"); no corpus is committed.
+//! The recipe of a run by hand is in `docs/testing.md` ("How a target is run by hand"); no corpus is committed.
 #![no_main]
 
 use std::sync::Arc;

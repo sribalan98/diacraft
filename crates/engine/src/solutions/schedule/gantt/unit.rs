@@ -1,3 +1,7 @@
+//! The units a timescale counts in, with the codes the frame's `User.PriScaleUnitsType` and `User.SecScaleUnitsType` hold (ours, after the frame's M12: 3 days, 5 weeks).
+
+use super::super::dates;
+use jiff::civil::Date;
 
 /// The units a timescale counts in, with the codes the frame's `User.PriScaleUnitsType` and `User.SecScaleUnitsType` hold (ours, after the frame's M12: 3 days, 5 weeks).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -36,6 +40,7 @@ impl Unit {
     }
 
     /// The first day of the unit that holds `date`.
+    pub(super) fn start_of(self, date: Date) -> Date {
         match self {
             Unit::Days => date,
             Unit::Weeks => dates::week_start(date, 0).unwrap_or(date),
@@ -45,6 +50,7 @@ impl Unit {
     }
 
     /// The first day of the next unit after the one that begins on `date`.
+    pub(super) fn next(self, date: Date) -> Option<Date> {
         match self {
             Unit::Days => dates::add_days(date, 1),
             Unit::Weeks => dates::add_days(date, 7),
@@ -54,6 +60,7 @@ impl Unit {
     }
 
     /// Its length in days, as a timescale lays it out.
+    pub(super) fn days(self) -> f64 {
         match self {
             Unit::Days => 1.0,
             Unit::Weeks => 7.0,

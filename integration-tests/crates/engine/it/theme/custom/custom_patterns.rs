@@ -9,8 +9,8 @@ use diacraft_engine::Session;
 use diacraft_engine::stencil::synthetic::patterns::{self, BADGE, BRICKS, DASHES, NAMES, PLAIN, SCALED, STENCIL, STRETCH, ZIGZAG};
 use serde_json::{Value, json};
 
-use crate::clip_shapes::{fragment_of, paste_from};
-use crate::odg_build::Dir;
+use crate::draw::copy::clip_shapes::{fragment_of, paste_from};
+use crate::support::odg_build::Dir;
 use crate::{bad_params_msg, blank_session, run, snapshot};
 
 /// A blank US drawing with the fixtures' stencil open.
@@ -48,6 +48,7 @@ fn cell_of(doc: &Document, id: u32, cell: &str) -> (Option<String>, Option<Strin
 }
 
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "the seven fixture patterns are exact in f64")]
 fn a_declared_pattern_master_is_listed_as_one_and_built_with_the_flags_of_its_bits() {
     let _installed = patterns::install();
     let mut s = session();
@@ -194,7 +195,7 @@ fn every_save_keeps_the_use_formulas_and_the_pattern_masters() {
         let back = saved_and_reopened(&mut s, &dir, name);
         if name.ends_with(".odg") {
             // Another program sees the tile, which the engine drew, as a bitmap fill repeated, and the line as a solid one.
-            let content = crate::odg_build::part_of(&std::fs::read(dir.path(name)).unwrap(), "content.xml");
+            let content = crate::support::odg_build::part_of(&std::fs::read(dir.path(name)).unwrap(), "content.xml");
             assert!(content.contains("draw:fill=\"bitmap\"") && content.contains("style:repeat=\"repeat\""), "{content}");
         }
         let doc = back.document().unwrap();
@@ -238,7 +239,7 @@ fn a_colour_edit_keeps_a_line_pattern_master() {
 fn a_use_with_no_such_master_keeps_its_formula_on_every_save() {
     // No such master: 254, no custom paint, and the formula kept on save.
     let mut s = blank_session();
-    let id = crate::edit::drop_shape(&mut s, "rectangle", 3.0, 3.0);
+    let id = crate::draw::shapes::edit::drop_shape(&mut s, "rectangle", 3.0, 3.0);
     run(&mut s, "sheet.set_cell", json!({ "id": id, "cell": "FillPattern", "formula": "USE(\"Gx1\")" }));
     let dir = Dir::new();
     for name in ["missing.vsdx", "missing.diacraft", "missing.odg"] {

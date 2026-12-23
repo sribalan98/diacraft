@@ -1,3 +1,7 @@
+use super::*;
+
+use crate::insert::links::Row;
+
 #[test]
 fn what_is_no_zoom_stays_until_a_zoom_is_chosen() {
     let pages = vec!["Page-1".to_owned()];

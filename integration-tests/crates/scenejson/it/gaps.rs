@@ -1,4 +1,4 @@
-//! Rules of about what the source editor draws: the spellings older files use, the roughness default, a part of an ellipse, wider dashes,
+//! Rules about what the source editor draws: the spellings older files use, the roughness default, a part of an ellipse, wider dashes,
 //! bar ends and a label found through its owner's list.
 use super::support::*;
 use diacraft_doc::{Row, Shape};

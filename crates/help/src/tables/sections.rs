@@ -1,3 +1,11 @@
+//! The sections.
+
+use std::collections::HashSet;
+
+use crate::inline::valid_id;
+use crate::{Code, MAX_TIPS_ROWS, Problem, report};
+
+use super::{rows, unescape};
 
 /// A section of the help home.
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -1,11 +1,11 @@
 //! The mechanical and process engineering stencils against their specifications, through the commands a person's program runs: SV1 (each stencil's masters, in order,
-//! by id and name), SV2 (the units), every master's M20 vectors ([`vectors`], read from the sentences alone), each declared menu row run through `shape.run_action`, the renames of
+//! by id and name), SV2 (the units), every master's M20 vectors ([`vectors`], read from the sentences alone), each declared menu row run through `shape.run_action`, the renames
 //! and the four report masters.
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 mod vectors;
 
 use std::collections::BTreeMap;
+use std::sync::LazyLock;
 
 use diacraft_doc::{CellAddr, Owner, Resolver, RowKey, SheetRef};
 use serde_json::{Value, json};
@@ -14,41 +14,48 @@ use vectors::{VECTORS, Vector};
 use crate::Session;
 use crate::stencil::flowchart::b01_tests::{layers, menu, number, run};
 
+const TABLE: &str = include_str!("tests.tsv");
+
 /// The sixteen stencils and their titles, in the family's order.
-const STENCILS: [(&str, &str); 16] = [
-    ("me-fluid-power-valve-assembly", "Fluid Power - Valve Assembly"),
-    ("me-fluid-power-equipment", "Fluid Power - Equipment"),
-    ("me-fluid-power-valves", "Fluid Power - Valves"),
-    ("me-fasteners-1", "Fasteners 1"),
-    ("me-fasteners-2", "Fasteners 2"),
-    ("me-springs-bearings", "Springs and Bearings"),
-    ("me-welding-symbols", "Welding Symbols"),
-    ("me-gdt", "Geometric Dimensioning and Tolerancing"),
-    ("pe-equipment-general", "Equipment - General"),
-    ("pe-heat-exchangers", "Equipment - Heat Exchangers"),
-    ("pe-pumps", "Equipment - Pumps"),
-    ("pe-vessels", "Equipment - Vessels"),
-    ("pe-instruments", "Instruments"),
-    ("pe-pipelines", "Pipelines"),
-    ("pe-valves-fittings", "Valves and Fittings"),
-    ("pe-annotations", "Process Annotations"),
-];
+static STENCILS: LazyLock<Vec<(&'static str, &'static str)>> =
+    LazyLock::new(|| rows("stencils", 16).iter().map(|row| (leak(row.get("stencil")), leak(row.get("title")))).collect());
+
+/// The masters whose US size a source records (the four of the part and assembly pages, and the census's copies): a US drawing drops them at that size.
+static US_SIZES: LazyLock<Vec<(&'static str, f64, f64)>> =
+    LazyLock::new(|| rows("us_sizes", 12).iter().map(|row| (leak(row.get("master")), row.f64("width"), row.f64("height"))).collect());
+
+fn rows(case: &str, count: usize) -> Vec<diacraft_testkit_base::tsv::Row> {
+    let rows: Vec<_> = diacraft_testkit_base::tsv::rows(TABLE).into_iter().filter(|row| row.get("case") == case).collect();
+    assert_eq!(rows.len(), count, "{case}");
+    rows
+}
+
+fn leak(text: &str) -> &'static str {
+    Box::leak(text.to_owned().into_boxed_str())
+}
+
+/// Every master of the family that is a shape, with its facts, in DiaCraft's order.
+pub(in crate::stencil) fn all() -> impl Iterator<Item = &'static super::look::Eng> {
+    super::FIGURES.iter().flat_map(|(facts, _)| facts.iter())
 }
 
 /// The figure of master `id` in the family's drawing words.
+pub(in crate::stencil) fn words_of(id: &str) -> &'static str {
+    super::figure_of(id).map_or("", |(_, draw)| draw(id))
+}
 
 /// What DiaCraft does not do as a vector says, each by name: the master and the thing that differs (`docs/gaps.md`).
 fn gap(id: &str, what: &str) -> bool {
     // Right-Angle, Straight and Curved Connector and Reset Connector are the window's connector rows: the routed lines hold no Actions row for them (M11), so `shape.actions`
     // lists only Hide Tag.
-    what == "menu" && super::all().any(|e| e.facts.id == id && e.look.frame == super::look::Frame::Routed)
+    what == "menu" && all().any(|e| e.facts.id == id && e.look.frame == super::look::Frame::Routed)
 }
 
 /// A new drawing of `units` (`us` or `metric`) with every stencil of the family open.
 fn drawing(units: &str) -> Session {
     let mut s = Session::new();
     run(&mut s, "file.new", json!({"units": units}));
-    for (id, _) in STENCILS {
+    for (id, _) in STENCILS.iter() {
         run(&mut s, "stencil.open", json!({"id": id}));
     }
     s
@@ -83,10 +90,11 @@ fn master_of(s: &Session, id: u32) -> Option<String> {
 
 #[test]
 fn the_sixteen_stencils_are_closed_in_a_new_drawing_and_stand_in_their_engineering_folders() {
+    assert_eq!(STENCILS.len(), 16);
     let mut s = Session::new();
     run(&mut s, "file.new", json!({"units": "metric"}));
     let answer = run(&mut s, "stencil.list", json!({}));
-    for (id, title) in STENCILS {
+    for (id, title) in STENCILS.iter().copied() {
         assert!(!answer["stencils"].as_array().unwrap().iter().any(|e| e["id"] == id), "{id}: closed in a new drawing");
         let found = answer["available"].as_array().unwrap().iter().find(|e| e["id"] == id).unwrap_or_else(|| panic!("{id} is not available"));
         assert_eq!(found["name"], title, "{id}");
@@ -130,27 +138,13 @@ fn sv1_each_stencil_lists_its_specs_masters_in_order_and_each_drops_by_its_name(
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
-/// The masters whose US size a source records (the four of the part and assembly pages, and the census's copies): a US drawing drops them at that size.
-const US_SIZES: [(&str, f64, f64); 12] = [
-    ("me-fasteners-1.hex-head", 0.75, 0.25),
-    ("me-springs-bearings.helical-spring", 1.0, 1.5),
-    ("me-welding-symbols.fillet", 1.0, 1.0),
-    ("me-gdt.1-datum-frame", 6.0, 1.0),
-    ("pe-equipment-general.mixer", 0.5, 0.75),
-    ("pe-heat-exchangers.heat-exchanger-1", 0.5, 0.5),
-    ("pe-heat-exchangers.kettle-reboiler", 1.25, 0.5),
-    ("pe-heat-exchangers.condenser", 1.25, 0.5),
-    ("pe-pumps.compressor-turbine", 0.5, 0.5),
-    ("pe-vessels.vessel", 0.5, 1.0),
-    ("pe-vessels.column", 0.5, 1.0),
-    ("pe-vessels.tray-column", 0.5, 1.0),
-];
-
 #[test]
 fn sv2_a_us_drawing_drops_the_recorded_us_sizes_and_the_metric_size_elsewhere() {
+    assert_eq!(STENCILS.len(), 16);
+    assert_eq!(US_SIZES.len(), 12);
     let mut s = drawing("us");
     let mut wrong = Vec::new();
-    for eng in super::all() {
+    for eng in all() {
         let id = eng.facts.id;
         if eng.facts.one_d() {
             continue;
@@ -278,8 +272,8 @@ fn each_master_drops_as_its_m20_vectors_say() {
 #[test]
 fn every_figure_reads_whole() {
     let mut wrong = Vec::new();
-    for eng in super::all() {
-        match super::kit::strict(super::words_of(eng.facts.id)) {
+    for eng in all() {
+        match super::kit::tests::strict(words_of(eng.facts.id)) {
             Err(why) => wrong.push(format!("{}: {why}", eng.facts.id)),
             // The Shapes window's tile draws eight sections of a master at most.
             Ok(paths) if paths.len() > 8 => wrong.push(format!("{}: {} sections", eng.facts.id, paths.len())),
@@ -295,7 +289,7 @@ fn each_declared_menu_row_runs_as_one_undo_step() {
     let mut s = drawing("metric");
     let mut wrong = Vec::new();
     let mut ran = 0;
-    for eng in super::all() {
+    for eng in all() {
         let Some(catalog) = crate::stencil::find_master(eng.facts.id).and_then(crate::stencil::MasterSpec::catalog) else { continue };
         let rows: Vec<&str> = catalog
             .actions
@@ -354,7 +348,7 @@ fn the_renamed_masters_are_found_by_the_reference_names_and_no_name_holds_the_ma
     ] {
         assert_eq!(crate::stencil::find_master(reference).map(|m| m.name), Some(name), "{reference:?}");
     }
-    // The position transmitter of the same ruling is Composite Assemblies' (ENG7), not this family's: no master here is named for it.
+    // The position transmitter is Composite Assemblies' (ENG7), not this family's: no master here is named for it.
 }
 
 /// The four report masters run their report and place no shape of their own.
@@ -451,7 +445,7 @@ fn elbowed(s: &mut Session, id: u32) {
     .unwrap();
 }
 
-/// CodeRabbit s8-28 #1: only a straight pipeline is split. A valve dropped in the corner of an elbowed pipeline, on the line from its begin to its end but away from the
+/// Only a straight pipeline is split. A valve dropped in the corner of an elbowed pipeline, on the line from its begin to its end but away from the
 /// pipeline itself, splits nothing.
 #[test]
 fn a_valve_in_the_corner_of_an_elbowed_pipeline_splits_nothing() {
@@ -574,19 +568,22 @@ fn sc_v9_and_v10_the_four_assembly_masters_hold_their_measured_extents() {
         match (master, units) {
             ("me-fasteners-1.hex-head", Units::Metric) => assert_eq!(prop("Thread").map(|v| v.text().to_owned()).as_deref(), Some("M5")),
             ("me-fasteners-1.hex-head", Units::Us) => {
-                for (row, inches) in [("Diameter", 0.25), ("Length", 0.75), ("ThreadLen", 0.625)] {
+                for row in rows("hex_head_us", 3) {
+                    let (row, inches) = (row.get("row"), row.f64("value"));
                     let got = prop(row).and_then(|v| v.number()).unwrap();
                     assert!((got - inches).abs() < 1e-9, "{row}: {got}");
                 }
             }
             ("me-springs-bearings.helical-spring", Units::Metric) => {
-                for (row, mm) in [("Diam", 30.0), ("Diam1", 20.0), ("Len", 40.0)] {
+                for row in rows("spring_metric", 3) {
+                    let (row, mm) = (row.get("row"), row.f64("value"));
                     let got = prop(row).and_then(|v| v.number()).unwrap() * 25.4;
                     assert!((got - mm).abs() < 1e-9, "{row}: {got}");
                 }
             }
             ("me-springs-bearings.helical-spring", Units::Us) => {
-                for (row, inches) in [("Diam", 1.0), ("Diam1", 0.75), ("Len", 1.5)] {
+                for row in rows("spring_us", 3) {
+                    let (row, inches) = (row.get("row"), row.f64("value"));
                     let got = prop(row).and_then(|v| v.number()).unwrap();
                     assert!((got - inches).abs() < 1e-9, "{row}: {got}");
                 }

@@ -5,8 +5,8 @@
 //! * **Data bar 3**: ten blocks, filled from the left to the value, rounded to the nearest block.
 //! * **Data bar 4**: a thin line with a marker that runs from its left end to its right.
 
-use super::super::build::{Part, Share, mark};
 use super::{Body, Grows, Pieces, Together};
+use crate::draw::data_graphic::build::{Part, Share, mark};
 use crate::draw::decor::Ink;
 
 /// The blocks of Data bar 3.

@@ -2,13 +2,13 @@
 
 use super::Outline;
 
-type P = (f64, f64);
-
 /// The radius of the corners of a rounded box, in the file's units.
 pub const CORNER_RADIUS: f64 = 5.0;
 
 /// How far outside an outline a point may be and still be on it, in the file's units.
 const ON_IT: f64 = 1.0e-6;
+
+type P = (f64, f64);
 
 impl Outline {
     /// Where the line from `from` to `to` leaves the outline of a box of `size`. Points are from the middle of the box, y up. `None` when `from` is outside the outline, and when the line ends
@@ -120,4 +120,5 @@ fn leave_rounded(size: P, from: P, way: P) -> Option<f64> {
 }
 
 #[cfg(test)]
+#[path = "../../../../unit-tests/crates/graphml/src/outline/leave/tests.rs"]
 mod tests;

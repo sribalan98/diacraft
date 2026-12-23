@@ -1,3 +1,11 @@
+use super::*;
+
+impl Pictures {
+    /// How many pictures are kept.
+    fn len(&self) -> usize {
+        self.map.len()
+    }
+}
 
 fn media(bytes: Vec<u8>) -> Arc<Media> {
     Arc::new(Media { part: Arc::from("/visio/media/image1"), content_type: Arc::from("image/png"), bytes: Arc::from(bytes) })
@@ -17,6 +25,8 @@ fn emf(n: usize) -> Vec<u8> {
 
 /// A PNG of 8 by 8 pixels.
 fn png() -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut encoder = png::Encoder::new(&mut out, 8, 8);
     encoder.set_color(png::ColorType::Rgba);
     encoder.set_depth(png::BitDepth::Eight);
     encoder.write_header().unwrap().write_image_data(&[200u8; 8 * 8 * 4]).unwrap();
@@ -32,10 +42,11 @@ fn a_picture_that_does_not_decode_and_a_metafile_count_their_raw_bytes() {
         cache.get(&parts[0], &mut DecodeRoom::unlimited());
         cache.get(&parts[1], &mut DecodeRoom::unlimited());
         assert_eq!((cache.len(), cache.held), (2, 800), "{what}: two parts of 400 bytes are 800 bytes held");
+        cache.begin_frame();
         cache.get(&parts[2], &mut DecodeRoom::unlimited());
-        // 1,200 would be past the limit: the cache is emptied, and the newest is the only one kept.
-        assert_eq!((cache.len(), cache.held), (1, 400), "{what}");
-        assert_eq!(Arc::strong_count(&parts[0]), 1, "{what}: the emptied entry no longer holds its part");
+        // 1,200 would be past the limit: the one unused the longest is let go, and the other two are kept.
+        assert_eq!((cache.len(), cache.held), (2, 800), "{what}");
+        assert_eq!(Arc::strong_count(&parts[0]), 1, "{what}: the entry let go no longer holds its part");
         assert_eq!(Arc::strong_count(&parts[2]), 2, "{what}: the newest is held by the cache");
     }
 }
@@ -76,9 +87,35 @@ fn the_count_of_pictures_is_limited_too() {
     let mut cache = Pictures::with_limits(2, 1 << 20);
     let parts: Vec<_> = (0..3).map(|i| media(noise(10 + i))).collect();
     for p in &parts {
+        cache.begin_frame();
         cache.get(p, &mut DecodeRoom::unlimited());
     }
-    assert_eq!((cache.len(), cache.held), (1, 12));
+    assert_eq!((cache.len(), cache.held), (2, 23));
+    assert_eq!(Arc::strong_count(&parts[0]), 1, "the first is the one unused the longest");
+}
+
+#[test]
+fn a_picture_past_what_this_frame_uses_is_drawn_and_not_kept() {
+    let mut cache = Pictures::with_limits(2, 1 << 20);
+    let parts: Vec<_> = (0..3).map(|i| media(noise(10 + i))).collect();
+    for p in &parts {
+        assert!(matches!(cache.get(p, &mut DecodeRoom::unlimited()), Decoded::Undecodable(_)), "each is answered");
+    }
+    assert_eq!((cache.len(), cache.held), (2, 21), "the two the frame used first stay");
+    assert_eq!(Arc::strong_count(&parts[2]), 1, "and the third is not held");
+}
+
+#[test]
+fn a_picture_the_frame_uses_is_not_let_go_to_make_room_that_would_not_be_enough() {
+    // The frame uses 600 of 1,000 bytes: 500 more do not fit whatever else is let go, so what an earlier frame left stays too.
+    let mut cache = Pictures::with_limits(64, 1_000);
+    let (old, used, big) = (media(noise(300)), media(noise(600)), media(noise(500)));
+    cache.get(&old, &mut DecodeRoom::unlimited());
+    cache.begin_frame();
+    cache.get(&used, &mut DecodeRoom::unlimited());
+    cache.get(&big, &mut DecodeRoom::unlimited());
+    assert_eq!((cache.len(), cache.held), (2, 900));
+    assert_eq!(Arc::strong_count(&big), 1);
 }
 
 #[test]
@@ -256,6 +293,7 @@ fn the_cache_stays_under_its_limit_while_pictures_are_decoded_over_several_frame
         let mut frames = 0;
         loop {
             frames += 1;
+            cache.begin_frame();
             let got = cache.get(part, &mut DecodeRoom::spent());
             assert!(cache.held <= limit, "{name} picture, frame {frames}: {} held, past {limit}", cache.held);
             let done = meta_of(&got).is_complete();
@@ -303,6 +341,7 @@ fn a_frame_with_no_time_forces_one_decode_for_all_its_pictures_and_not_one_for_e
     assert_eq!(decoded.first(), Some(&1));
     assert!(!room.force, "and it is used");
     // After the most frames of calls every picture is whole, whether or not it had its turn.
+    for _ in 0..crate::painting::picture::metafile::MAX_DECODING_FRAMES {
         let mut room = DecodeRoom::spent();
         for p in &parts {
             cache.get(p, &mut room);
@@ -345,4 +384,21 @@ fn the_count_of_images_decoded_does_not_go_back_when_the_cache_is_cleared_and_co
     assert_eq!(cache.decoded(), 1, "work done stays done");
     cache.get(&raster, &mut DecodeRoom::unlimited());
     assert_eq!(cache.decoded(), 2, "a picture let go is decoded again, and that is counted");
+}
+
+#[test]
+fn one_picture_more_than_the_cache_holds_does_not_have_every_picture_decoded_again() {
+    // A page of nine pictures over a cache of eight, drawn again and again: the ones that fit are kept, and only what does not fit is decoded in each frame.
+    let mut cache = Pictures::with_limits(8, 1 << 20);
+    let parts: Vec<_> = (0..9).map(|_| media(png())).collect();
+    let frame = |cache: &mut Pictures| {
+        let before = cache.decoded;
+        for part in &parts {
+            assert!(matches!(cache.get(part, &mut DecodeRoom::unlimited()), Decoded::Raster(_)));
+        }
+        cache.decoded - before
+    };
+    assert_eq!(frame(&mut cache), 9, "the first frame decodes them all");
+    let again = frame(&mut cache);
+    assert!(again <= 3, "a later frame decodes {again} of 9");
 }

@@ -6,7 +6,7 @@ use diacraft_doc::{FormulaSlot, Owner};
 use diacraft_engine::Session;
 use serde_json::{Value, json};
 
-use crate::odg_build::Dir;
+use crate::support::odg_build::Dir;
 use crate::{blank_session, run};
 
 const FILL: &str = r#"THEMEGUARD(MSOTINT(THEMEVAL("AccentColor2"),40))"#;
@@ -54,7 +54,9 @@ fn made() -> (Session, [u32; 2]) {
     let mut s = blank_session();
     let ids: Vec<u32> = [3.0, 6.0]
         .iter()
-        .map(|x| run(&mut s, "shape.drop", json!({"master": "rectangle", "page": 1, "x": *x, "y": 3.0}))["id"].as_u64().unwrap() as u32)
+        .map(|x| {
+            u32::try_from(run(&mut s, "shape.drop", json!({"master": "rectangle", "page": 1, "x": *x, "y": 3.0}))["id"].as_u64().unwrap()).unwrap()
+        })
         .collect();
     run(&mut s, "shape.set_text", json!({"id": ids[0], "text": "Colour"}));
     run(&mut s, "theme.apply", json!({"theme": "tidepool"}));
@@ -153,7 +155,7 @@ fn use_default_comes_back_from_each_format_as_the_themes_own_colour() {
 #[test]
 fn an_odg_made_from_a_new_drawing_loses_no_formula_of_a_theme_pick_or_of_a_fixed_colour() {
     let mut s = blank_session();
-    let id = run(&mut s, "shape.drop", json!({"master": "rectangle", "page": 1, "x": 3.0, "y": 3.0}))["id"].as_u64().unwrap() as u32;
+    let id = u32::try_from(run(&mut s, "shape.drop", json!({"master": "rectangle", "page": 1, "x": 3.0, "y": 3.0}))["id"].as_u64().unwrap()).unwrap();
     run(&mut s, "shape.set_text", json!({"id": id, "text": "Colour"}));
     run(&mut s, "theme.apply", json!({"theme": "tidepool"}));
     run(&mut s, "shape.format", json!({"ids": [id], "fill": "theme:accent2:40", "line": "theme:dark"}));
@@ -162,10 +164,9 @@ fn an_odg_made_from_a_new_drawing_loses_no_formula_of_a_theme_pick_or_of_a_fixed
     let saved = run(&mut s, "file.save_as", json!({ "path": dir.path("x.odg") }));
     let classes: Vec<&str> = saved["checked"]["classes"].as_array().unwrap().iter().map(|c| c["class"].as_str().unwrap()).collect();
     assert!(!classes.contains(&"formulas"), "no formula is lost: {classes:?}");
-    // The same drawing with a fixed colour loses none either: `RGB(r,g,b)` is carried beside the colour in the file's attribute, as a theme pick's formula is (it was written as the
-    // value alone, and the check named it lost).
+    // The same drawing with a fixed colour loses none either: `RGB(r,g,b)` is carried beside the colour in the file's attribute, as a theme pick's formula is.
     let mut s = blank_session();
-    let id = run(&mut s, "shape.drop", json!({"master": "rectangle", "page": 1, "x": 3.0, "y": 3.0}))["id"].as_u64().unwrap() as u32;
+    let id = u32::try_from(run(&mut s, "shape.drop", json!({"master": "rectangle", "page": 1, "x": 3.0, "y": 3.0}))["id"].as_u64().unwrap()).unwrap();
     run(&mut s, "shape.format", json!({"ids": [id], "fill": "#336699"}));
     let saved = run(&mut s, "file.save_as", json!({ "path": dir.path("y.odg") }));
     let classes: Vec<&str> = saved["checked"]["classes"].as_array().unwrap().iter().map(|c| c["class"].as_str().unwrap()).collect();
@@ -200,8 +201,7 @@ fn a_theme_text_colour_in_a_drawing_opened_from_an_odg_is_saved_into_it_and_save
     let mut s = reopened(&source);
     let (page, ids) = (page_id(&s), shape_ids(&s));
     run(&mut s, "text.format", json!({"ids": [ids[0]], "page": page, "color": "theme:accent3"}));
-    // A save into the file writes the colour the formula gives, and the formula rides in DiaCraft's data (it was refused in words, "a run's or a paragraph's cell that holds a
-    // formula").
+    // A save into the file writes the colour the formula gives, and the formula rides in DiaCraft's data.
     run(&mut s, "file.save", json!({}));
     let into = reopened(&source);
     let ids_into = shape_ids(&into);

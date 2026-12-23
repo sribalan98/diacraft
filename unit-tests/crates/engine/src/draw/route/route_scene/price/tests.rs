@@ -1,14 +1,17 @@
 //! What a scene holds, counted: each price pinned and the sum of a scene's parts, an ignored measurement of what a scene really holds, and a scene at its caps built in a child process under
-//! `ulimit -v 3000000`, which refuses nothing and aborts nothing (the lesson).
+//! `ulimit -v 3000000`, which refuses nothing and aborts nothing.
 
 use std::sync::Arc;
 
 use diacraft_doc::{Document, Shape};
 
-use super::build::{boxed, glue_both, line, ours, page, placeable};
-use super::plenty;
+use crate::draw::route_scene::caps::MAX_SCENE_LINES;
 use crate::draw::route_scene::price::{Parts, price};
-use crate::draw::route_scene::{MAX_SCENE_LINES, MAX_SCENE_SHAPES, Scene};
+use crate::draw::route_scene::tests::build::{self, boxed, glue_both, line, ours, page, placeable};
+use crate::draw::route_scene::tests::plenty;
+use crate::draw::route_scene::{MAX_SCENE_SHAPES, Scene};
+
+const SCENARIO: &str = "ROUTE_SCENE_MEMORY_SCENARIO";
 
 /// Each price on its own, and the sum: the numbers are measured (the ignored `measure_what_a_scene_holds`), and a change of one is a change of these.
 #[test]
@@ -103,6 +106,7 @@ fn crowd_of(boxes: u32, lines: u32, objtype: &str, wired: bool) -> Document {
 /// scenes made one after another in one process (the first leaves out the heap's own growth). Run with `--ignored --nocapture`; the prices of `price.rs` were set from it.
 #[test]
 #[ignore = "a measurement, not a test: SCENE_MEASURE_BOXES=<n> SCENE_MEASURE_LINES=<n> prints bytes a scene holds and is charged; run with --ignored --nocapture"]
+#[expect(clippy::cast_precision_loss, reason = "the resident-memory counts are small enough to be exact in f64")]
 fn measure_what_a_scene_holds() {
     let var = |name: &str, default: u32| std::env::var(name).ok().and_then(|v| v.parse().ok()).unwrap_or(default);
     let (boxes, lines) = (var("SCENE_MEASURE_BOXES", 10_000), var("SCENE_MEASURE_LINES", 10_000));
@@ -134,6 +138,7 @@ fn measure_what_a_scene_holds() {
 /// **The charge is over what a scene holds**, for the dearest page the caps allow of each kind. Run by hand (what a process holds depends on its allocator); see the measurement above.
 #[test]
 #[ignore = "resident-memory measurement; allocator-dependent"]
+#[expect(clippy::cast_precision_loss, reason = "the resident-memory counts are small enough to be exact in f64")]
 fn a_scene_is_charged_more_than_it_holds_in_memory() {
     for (boxes, lines, objtype, wired) in
         [(10_000, 0, "1", true), (10_000, 0, "4", true), (0, 20_000, "1", true), (0, 20_000, "1", false), (10_000, 10_000, "1", true)]
@@ -165,18 +170,17 @@ fn a_scene_is_charged_more_than_it_holds_in_memory() {
     }
 }
 
-const SCENARIO: &str = "ROUTE_SCENE_MEMORY_SCENARIO";
-
 /// What the child does: a scene at one of its caps, put right again after an edit.
 #[test]
 #[ignore = "run by the tests below under `ulimit -v`; alone it needs the scenario in the environment"]
+#[expect(clippy::cast_possible_truncation, reason = "MAX_SCENE_SHAPES and MAX_SCENE_LINES are the scene's caps of 10,000 and 100,000, below u32")]
 fn route_scene_memory_child() {
     match std::env::var(SCENARIO).unwrap_or_default().as_str() {
         // The shapes cap: 10,000 two-dimensional shapes, and 100 routes of 4,000 rows that share one sheet: the rows cap.
         "caps" => {
             let mut doc = crowd(MAX_SCENE_SHAPES as u32, 1);
             let long: Vec<(f64, f64)> = (0..4_000).map(|k| (f64::from(k) * 0.001, -10.0)).collect();
-            let seed = super::build::made(ours(line(900_000, &long)));
+            let seed = build::made(ours(line(900_000, &long)));
             let page = crate::draw::page_mut(&mut doc, 1).unwrap();
             for k in 0..100 {
                 page.shapes.push(Arc::new(Shape { id: 900_000 + k, ..Shape::clone(&seed) }));
@@ -186,7 +190,7 @@ fn route_scene_memory_child() {
             assert!(scene.is_complete() && scene.wires().len() >= 100);
             assert!(scene.held_bytes() < 256 * 1024 * 1024, "a scene at its caps is charged {} bytes", scene.held_bytes());
             let mut next = doc.clone();
-            super::build::shift(&mut next, 5, 0.0, 0.5);
+            build::shift(&mut next, 5, 0.0, 0.5);
             scene.put_right(&next, 1, &mut plenty());
             assert!(scene.is_complete());
         }
@@ -206,8 +210,7 @@ fn route_scene_memory_child() {
 #[cfg(target_os = "linux")]
 fn run(scenario: &str) -> String {
     let exe = std::env::current_exe().unwrap();
-    let script =
-        "ulimit -v 3000000 && exec \"$0\" --exact draw::route_scene::tests::memory::route_scene_memory_child --ignored --nocapture --test-threads=1";
+    let script = "ulimit -v 3000000 && exec \"$0\" --exact draw::route::route_scene::price::tests::route_scene_memory_child --ignored --nocapture --test-threads=1";
     let out = std::process::Command::new("/bin/sh").arg("-c").arg(script).arg(exe).env(SCENARIO, scenario).output().unwrap();
     let text = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
     assert!(out.status.success() && text.contains("scene: no abort"), "{scenario}: {text}");

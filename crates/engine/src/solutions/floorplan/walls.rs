@@ -1,22 +1,19 @@
 //! The walls' outlines and Flip Wall on Reference Line.
 //!
-//! **The band.** A wall is a one-dimensional shape: its frame's x runs along its line from its begin, and its band is the box `0..Width` by `0..Height` of its frame, the line at
-//! `LocPinY`. **A joint**: an end of a wall that lies in another wall's band (to a millionth of an inch, or a thousandth of the band's thickness) stretches its band, along its
-//! line, to where the line leaves that band, at most twice that band's thickness: at a corner both bands reach the outside corner, and at a T the stem reaches the far side.
-//! **The outline**: the stretched bands of the page's walls are united (`craft-pathops`, the library of the shape operations), and each wall draws the stretches of the
-//! union's outline that lie on its own band; a stretch that lies on two bands is the wall's of the lower `ID`. **An opening**: a door, a window or an opening whose pin lies in
-//! the band and whose frame runs along the wall leaves out what the wall draws across its width, and the wall closes its band at the two edges.
-//!
-//! **What is written.** One `Geometry` section of the wall's own after the master's, of `MoveTo` and `LineTo` rows that stroke and do not fill, in the wall's frame, and the
-//! master's sections hidden (`NoShow` 1: their rows and the values the wall holds in them are kept). A wall whose outline is its plain band keeps (or takes back) the master's
-//! drawing: its section goes and the master's are shown again. Nothing is written where the wall already holds what it would be given, so an edit elsewhere on the page writes
-//! no wall.
+//! **The band.** A wall is a one-dimensional shape: its frame's x runs along its line from its begin, and its band is the box `0..Width` by
+//! `0..Height` of its frame, the line at `LocPinY`. An end of a wall that lies in another wall's band stretches its band (`stretched`). **The
+//! outline**: the stretched bands of the page's walls are united (`craft-pathops`, the library of the shape operations), and each wall draws the
+//! stretches of the union's outline that lie on its own band; a stretch that lies on two bands is the wall's of the lower `ID`. **An opening**: a
+//! door, a window or an opening whose pin lies in the band and whose frame runs along the wall leaves out what the wall draws across its width, and
+//! the wall closes its band at the two edges (`gaps`). **What is written** is `write_outline`'s: nothing where the wall already holds what it would
+//! be given, so an edit elsewhere on the page writes no wall.
 
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
-use craft_pathops::{FillRule, try_unite_all_with};
-use diacraft_doc::{Cell, CellAddr, CellEdit, CellName, Document, Owner, Row, Section, ShapeRef, SheetRef, Value};
+use craft_geom::{FillRule, PathData};
+use craft_pathops::try_unite_all_with;
+use diacraft_doc::{Cell, CellAddr, CellEdit, CellName, Document, Row, Section, ShapeRef, SheetRef, Value};
 use kurbo::{BezPath, PathEl, Point};
 
 use super::Kind;
@@ -30,7 +27,7 @@ const PRECISION: f64 = 1.0e-5;
 /// The most walls one page's outlines are worked out for: past it the page's walls keep what they draw.
 pub(crate) const MAX_WALLS: usize = 4_096;
 
-/// The most stretches one wall draws: past it the wall keeps what it draws.
+/// The most stretches one wall draws: past it the wall draws its plain band, with no opening cut.
 const MAX_PIECES: usize = 2_048;
 
 /// Two lengths this close, in inches of the drawing, are one.
@@ -121,11 +118,10 @@ impl Band {
 pub(super) fn bands(doc: &Document, page: u32, masters: &HashMap<u32, Kind>) -> Vec<Band> {
     let reader = Reader::new(doc);
     let mut out = Vec::new();
-    for (shape, kind) in on_page(doc, page, masters) {
+    for (at, shape, kind) in on_page(doc, page, masters) {
         if kind != Kind::Wall || out.len() >= MAX_WALLS {
             continue;
         }
-        let Some(at) = doc.find_shape(Owner::Page(page), shape.id) else { continue };
         if let Some(band) = band_of(&reader, shape.id, at) {
             out.push(band);
         }
@@ -142,7 +138,9 @@ pub(super) fn band_of(reader: &Reader<'_>, id: u32, at: ShapeRef) -> Option<Band
     (finite && length > NEAR && thickness > NEAR).then_some(Band { id, at, pose, length, thickness, line_y, stretch: (0.0, 0.0) })
 }
 
-/// Stretches each band's ends that lie in another band (the module's joints).
+/// Stretches each band's ends that lie in another band (**a joint**): an end of a wall that lies in another wall's band (to a millionth of an inch,
+/// or a thousandth of the band's thickness) stretches its band, along its line, to where the line leaves that band, at most [`MOST_STRETCH`] times
+/// that band's thickness. At a corner both bands reach the outside corner, and at a T the stem reaches the far side.
 pub(super) fn stretched(bands: &mut [Band]) {
     let plain: Vec<Band> = bands.to_vec();
     for band in bands.iter_mut() {
@@ -385,22 +383,22 @@ pub(super) fn redraw(doc: &mut Document, page: u32, masters: &HashMap<u32, Kind>
     if bands.is_empty() {
         return Ok(());
     }
+    crate::tally::draw::walls_worked_out(bands.len());
     stretched(&mut bands);
     let reader = Reader::new(doc);
     let openings: Vec<(u32, Pose, f64)> = on_page(doc, page, masters)
         .into_iter()
-        .filter(|(_, kind)| *kind == Kind::Opening)
-        .filter_map(|(shape, _)| {
-            let at = doc.find_shape(Owner::Page(page), shape.id)?;
+        .filter(|(_, _, kind)| *kind == Kind::Opening)
+        .map(|(at, shape, _)| {
             let sheet = SheetRef::Shape(at);
-            Some((shape.id, reader.pose(&sheet), reader.number(&sheet, "Width")))
+            (shape.id, reader.pose(&sheet), reader.number(&sheet, "Width"))
         })
         .collect();
-    let paths: Vec<BezPath> = bands.iter().map(Band::path).collect();
-    let inputs: Vec<(&BezPath, FillRule)> = paths.iter().map(|p| (p, FillRule::NonZero)).collect();
+    let paths: Vec<PathData> = bands.iter().map(|band| PathData::from_bezpath(&band.path())).collect();
+    let inputs: Vec<(&PathData, FillRule)> = paths.iter().map(|p| (p, FillRule::NonZero)).collect();
     // A union the library refuses leaves the walls as they are drawn: the drawing is not wrong, only not cleaned up.
     let Ok(united) = try_unite_all_with(&inputs, PRECISION) else { return Ok(()) };
-    let union = segments(&united);
+    let union = segments(&united.to_bezpath());
     let outlines: Vec<(ShapeRef, Outline)> =
         bands.iter().map(|band| (band.at.clone(), outline(band, &bands, &union, &gaps(band, &openings)))).collect();
     for (at, pieces) in outlines {
@@ -437,7 +435,5 @@ pub(super) fn digits(n: f64) -> String {
 }
 
 #[cfg(test)]
-mod unit_tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-}
+#[path = "../../../../../unit-tests/crates/engine/src/solutions/floorplan/walls/unit_tests.rs"]
+mod unit_tests;

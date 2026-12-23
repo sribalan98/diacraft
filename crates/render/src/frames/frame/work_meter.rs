@@ -1,3 +1,6 @@
+//! The work a frame has done, in the units of `Limits::max_work`, each piece charged before it was done, and whether the budget has said no: **once it
+//! has, it says no to every charge after**, so the frame is cut at one point and no smaller piece of work slips in after it.
+
 /// The work a frame has done, in the units of `Limits::max_work`, each piece charged before it was done, and whether the budget has said no: **once it
 /// has, it says no to every charge after**, so the frame is cut at one point and no smaller piece of work slips in after it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -44,3 +47,4 @@ impl WorkMeter {
     pub(crate) fn add(&mut self, units: u64, max: u64) {
         self.done = self.done.saturating_add(units).min(max.max(self.done));
     }
+}

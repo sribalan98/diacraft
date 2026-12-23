@@ -16,20 +16,20 @@ use egui::{Context, Event, Id, Key};
 
 /// How the rows of a text are read in the editor.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) struct EditorLook {
+pub(in crate::edit) struct EditorLook {
     /// The base direction of every paragraph: from the cells where they agree, each paragraph's own first strong letter where they do not.
     pub direction: TextDirection,
 }
 
 /// Whether `c` belongs to a script written right to left or marks text as running that way: Hebrew, Arabic, Syriac, Thaana, N'Ko, Samaritan and Mandaic with their
 /// extensions and presentation forms, the scripts of the planes beyond, and the right-to-left mark and embeddings.
-pub(super) fn is_right_to_left(c: char) -> bool {
+pub(in crate::edit) fn is_right_to_left(c: char) -> bool {
     matches!(u32::from(c), 0x0590..=0x08FF | 0xFB1D..=0xFDFF | 0xFE70..=0xFEFF | 0x10800..=0x10FFF | 0x1E800..=0x1EFFF | 0x200F | 0x202B | 0x202E | 0x2067)
 }
 
 /// How the editor reads `text` when its paragraphs are `paragraphs` (as the engine reads them for the text being edited), or `None` for text that reads left to right: **only
 /// text with a paragraph that reads right to left, or a right-to-left letter, has a look.**
-pub(super) fn editor_look(paragraphs: &[EditorParagraph], text: &str) -> Option<EditorLook> {
+pub(in crate::edit) fn editor_look(paragraphs: &[EditorParagraph], text: &str) -> Option<EditorLook> {
     let flagged = paragraphs.iter().any(|p| p.direction == Direction::RightToLeft);
     if !flagged && !text.chars().any(is_right_to_left) {
         return None;
@@ -48,7 +48,7 @@ pub(super) fn editor_look(paragraphs: &[EditorParagraph], text: &str) -> Option<
 /// a stretch of the text however the row is ordered on the screen, so **the first is where the row's text starts and the last where it ends, whichever side of the
 /// row each is on** (the end of a left-to-right row that finishes in Hebrew is in the middle of it). The galley's own Home and End go to the row's edges on the
 /// screen, which are the same places only where the row reads one way.
-pub(super) fn row_ends(galley: &Galley, cursor: &CCursor) -> (CCursor, CCursor) {
+pub(in crate::edit) fn row_ends(galley: &Galley, cursor: &CCursor) -> (CCursor, CCursor) {
     let row = galley.layout_from_cursor(*cursor).row;
     let before: usize = galley.rows.iter().take(row).map(|placed| placed.char_count_including_newline().0).fold(0, usize::saturating_add);
     let length = galley.rows.get(row).map_or(0, |placed| placed.char_count_excluding_newline().0);
@@ -59,7 +59,7 @@ pub(super) fn row_ends(galley: &Galley, cursor: &CCursor) -> (CCursor, CCursor) 
 /// Home and End, as the box has them: with or without Shift, to [`row_ends`] of the caret, taken from the keys before the text edit sees them (Ctrl with either is the
 /// start and the end of the whole text, which are the galley's own, and so is any other chord). `galley` is the last frame's, which is the text's as long as the keys
 /// come in a frame of their own.
-pub(super) fn logical_home_and_end(ctx: &Context, field: Id, galley: &Galley) {
+pub(in crate::edit) fn logical_home_and_end(ctx: &Context, field: Id, galley: &Galley) {
     // Taken by hand: `consume_key` with no modifiers would take Shift with the key too (it matches logically).
     let mut taken: Vec<(Key, bool)> = Vec::new();
     ctx.input_mut(|input| {
@@ -85,5 +85,5 @@ pub(super) fn logical_home_and_end(ctx: &Context, field: Id, galley: &Galley) {
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../../unit-tests/crates/ui-egui/src/edit/typing/bidi_text/tests.rs"]
+mod tests;

@@ -1,3 +1,5 @@
+//! A drop a person made, as the window follows it once the shape is there: on which page, and what kind of drop.
+
 /// A drop a person made, as the window follows it once the shape is there: on which page, and what kind of drop.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum PersonDrop {
@@ -10,6 +12,7 @@ pub(crate) enum PersonDrop {
 }
 
 impl PersonDrop {
+    pub(super) fn page(self) -> u32 {
         match self {
             PersonDrop::One { page } | PersonDrop::Many { page } | PersonDrop::Arrow { page } => page,
         }

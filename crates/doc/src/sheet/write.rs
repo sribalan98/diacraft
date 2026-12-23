@@ -11,13 +11,14 @@ use diacraft_formula::Formula;
 
 use crate::DocError;
 use crate::catalogue::rows_inherit_type;
-use crate::cell::{Cell, FormulaSlot};
-use crate::document::Document;
-use crate::places::Counted;
-use crate::resolve::{Carried, Resolver};
+use crate::parts::document::Document;
+use crate::sheet::cached_unit::CachedUnit;
+use crate::sheet::cell::{Cell, FormulaSlot};
+use crate::sheet::places::Counted;
+use crate::sheet::resolve::{Carried, Resolver};
+use crate::sheet::sheet_ref::SheetRef;
+use crate::sheet::value::Value;
 use crate::sheet::{CellAddr, Lookup, RowKey, SectionKey};
-use crate::sheet_ref::SheetRef;
-use crate::value::Value;
 
 /// What a write puts in a cell.
 #[derive(Clone, Debug, PartialEq)]
@@ -35,9 +36,9 @@ pub enum CellEdit {
     /// write at all, for a result equal to the source's, is the committer's rule. Use it with [`WriteOrigin::Evaluation`], which a guard
     /// does not stop.
     ///
-    /// `unit` is the cell's `U` when the result's kind is one a unit carries (`DATE`, `CY`, `PNT`, `NURBS`, `POLYLINE`, `MULTIDIM`),
-    /// so that a second evaluation reads the value back as the kind it is; `None` leaves the unit the cell has.
-    Cached { value: Value, error: Option<Arc<str>>, unit: Option<Arc<str>> },
+    /// `unit` says what becomes of the cell's `U`: the unit of the result's kind is set where a unit carries it (`DATE`, `CY`, `PNT`, `NURBS`, `POLYLINE`, `MULTIDIM`), so
+    /// that a second evaluation reads the value back as the kind it is; a unit that said another kind is cleared; a unit that says how a number is shown is kept.
+    Cached { value: Value, error: Option<Arc<str>>, unit: CachedUnit },
     /// A whole cell, as a reader or a builder makes one.
     Cell(Cell),
 }
@@ -92,6 +93,8 @@ struct Judged {
     inheritable: bool,
     /// The type `T` the row the write reaches is to be given, when it has none and the master's row has one ([`type_to_give`]).
     row_type: Option<Arc<str>>,
+}
+
 impl WriteOrigin {
     /// Whether a guard lets this write through (the table: only the forced automation writes, `SETF`, and an evaluation).
     fn passes_a_guard(self) -> bool {
@@ -104,7 +107,7 @@ impl Document {
     ///
     /// **What it costs.** What is on the way to the cell is copied (the document's lists of pages, masters and styles are a few chunks
     /// each, the page's list of chunks, one chunk, the shape and its sheet: independent of the size of the document, see
-    /// `tests/it/sharing.rs`), and the write is judged by a [`Resolver`], which builds the lookups its walk needs: the page by `ID`
+    /// `integration-tests/crates/doc/it/sheet/sharing.rs`), and the write is judged by a [`Resolver`], which builds the lookups its walk needs: the page by `ID`
     /// always, the masters when the cell reaches the master step and the styles when it reaches a style. For a cell in a family on a
     /// document of 65,536 styles that is a map of them, built for this one write. Many writes belong in one
     /// [`Document::write_cells`] or [`Document::write_batch`], which build them once.
@@ -125,7 +128,7 @@ impl Document {
     ///
     /// **A batch is the same writes one by one.** Each write is judged (is the cell guarded, is there anything for a clear to go back to)
     /// against the document as the writes before it left it, exactly as [`Document::write_cell`] would. What is built once is what no write
-    /// of a cell changes (the maps of pages, masters, styles and shapes, [`Carried`]); what depends on the cells (the indexes of sections and
+    /// of a cell changes (the maps of pages, masters, styles and shapes, `Carried`); what depends on the cells (the indexes of sections and
     /// rows, whether a style takes part) is built again for a write that is judged. A write that is not (an evaluation's, which a guard does
     /// not stop, and is never a clear) is not judged at all.
     ///
@@ -159,6 +162,8 @@ impl Document {
     }
 }
 
+impl Document {
+    /// Gives the row `row` of `section` of the shape `sheet`, which it holds with no `T`, the type of the master's row (`type_to_give`): what a write to a cell of such a row
     /// does (`Document::write_batch`), for a writer that puts a cell in with the sheet's own methods. → whether a type was given: a row that is not there, one with a type of its own, a section
     /// whose rows take none, a shape with no master and a master with no such row are left as they are.
     pub fn give_row_type(&mut self, sheet: &SheetRef, section: &SectionKey, row: &RowKey) -> Result<bool, DocError> {
@@ -191,7 +196,7 @@ fn judge(resolver: &Resolver<'_>, sheet: &SheetRef, write: &CellWrite) -> Result
 }
 
 /// The type `T` a row of an instance is to be given: that of the master's row it overrides, when the section is one whose rows take it ([`rows_inherit_type`]), the row the
-/// sheet holds has none (it is not there yet, or an older build wrote it without), and the master's row has one. An instance holds a row of its own only where a cell differs from
+/// sheet holds has none (it is not there, or the file gives it without one), and the master's row has one. An instance holds a row of its own only where a cell differs from
 /// the master's, and **a row of a `Geometry` section with no `T` is no segment to a program that reads the row alone** (it draws one edge, or none), where the files of the sample-file run write the type on every
 /// such row. `None` for a row with a type of its own, one deleted here, a sheet that is no shape, no master or a master with no such row.
 fn type_to_give(resolver: &Resolver<'_>, sheet: &SheetRef, section: &SectionKey, row: &RowKey) -> Option<Arc<str>> {
@@ -214,10 +219,6 @@ fn give_type(target: &mut Counted<'_>, section: &SectionKey, row: &RowKey, t: Ar
     }
     target.row_mut(section, row)?.row_type = Some(t);
     Ok(true)
-}
-
-impl Document {
-    /// Gives the row `row` of `section` of the shape `sheet`, which it holds with no `T`, the type of the master's row ([`type_to_give`]): what a write to a cell of such a row
 }
 
 /// One write of a batch, on the sheet it is for.
@@ -265,8 +266,10 @@ fn apply(target: &mut Counted<'_>, write: CellWrite, judged: Judged) -> Result<W
             let mut cell = old.unwrap_or_else(|| Cell::inherited(None));
             cell.value = Some(value);
             cell.error = error;
-            if unit.is_some() {
-                cell.unit = unit;
+            match unit {
+                CachedUnit::Keep => {}
+                CachedUnit::Set(unit) => cell.unit = Some(unit),
+                CachedUnit::Clear => cell.unit = None,
             }
             cell
         }

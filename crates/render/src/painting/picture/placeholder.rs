@@ -1,32 +1,27 @@
 //! The placeholder of an object DiaCraft cannot draw.
 //!
-//! A reader that finds an object it cannot draw (a table, an embedded object, a 3-D scene, a dimension line, ...) and has no picture of it makes a `Foreign`
-//! shape on its frame with **no picture** and a `User` row `ODFObject` whose `Value` says in words what the object is. Such a shape is drawn here, as **its
-//! frame's outline, a pale fill, a cross, and the label**, and the frame notes [`SkipKind::ObjectPlaceholder`], so that a person is told the box is a stand-in
-//! and what for. A shape with a picture is the picture (`picture.rs`); a shape with no marker is as it was.
-//!
-//! * **The box** is the frame, `Width` by `Height` in the shape's own frame, so it moves, turns and flips with the shape. A frame of no size (both 0, or one
-//!   below 0, or not a number) draws nothing and says nothing. A frame of no height or no width (a dimension line) is the line it stands for.
-//! * **The label** is the marker's text, cut at [`MOST_LABEL_CHARS`] characters, centred in the frame in one size that fits ([`label_size`]): at most
-//!   [`LABEL_MAX_SIZE`], and a label that would be below [`LABEL_MIN_SIZE`] (a frame too small to read it in) is left off, the box standing alone. It is never
-//!   mirrored (the flips of the shape and of the groups above it are cancelled, as for text, `text.rs`). It is laid out through the cache and the budgets the
-//!   file's own text uses, once for each label and size, and **a label the page has no budget for is left off without a note**: it is no text of the file's.
-//!   Notes of its layout (a missing face) are not said, for the same reason; the box is the answer.
-//! * **Cost.** One look at a shape's kind for every shape, and for an object a bounded label (at most [`MOST_LABEL_CHARS`] characters) laid out once for
-//!   each distinct label and size.
+//! A reader that finds an object it cannot draw (a table, an embedded object, a 3-D scene, a dimension line, ...) and has no picture of it
+//! makes a `Foreign` shape on its frame with no picture and a `User` row `ODFObject` ([`MARKER_ROW`]) whose `Value` names the object. Such a
+//! shape is drawn as its frame's outline, a pale fill, a cross and the label, and the frame notes [`SkipKind::ObjectPlaceholder`], so that a
+//! person is told the box is a stand-in and what for. The box is the frame, `Width` by `Height`, moving, turning and flipping with the
+//! shape; a frame of no size draws nothing and says nothing, and one of no height or no width is the line it stands for. The
+//! label is cut at [`MOST_LABEL_CHARS`] characters and sized by [`label_size`], between [`LABEL_MIN_SIZE`] and [`LABEL_MAX_SIZE`].
 
 use std::sync::Arc;
 
 use diacraft_color::Rgba;
 use diacraft_doc::{CellAddr, RowKey, ShapeType};
 use diacraft_text::{BlockFormat, CharFormat, ParaFormat, Run};
-use kurbo::{Affine, Rect, Shape as _};
+use kurbo::{Affine, BezPath, Point, Rect, Shape as _};
 
-use crate::frame::{Flips, Frame, ShapeCtx};
-use crate::picture::{PLACEHOLDER_FILL, foreign_of};
-use crate::read::Cx;
-use crate::skips::SkipKind;
-use crate::target::{Refused, Target};
+use crate::cells::read::Cx;
+use crate::frames::frame::{Flips, Frame, ShapeCtx};
+use crate::frames::skips::SkipKind;
+use crate::painting::picture::foreign_of;
+use crate::painting::target::{Paint, Refused, Target};
+
+/// The pale grey a placeholder box is filled with (a picture that is not drawn, an object that cannot be).
+const PLACEHOLDER_FILL: Rgba = Rgba::rgb(232, 232, 232);
 
 /// The name of the `User` row that marks an object and names it.
 pub(crate) const MARKER_ROW: &str = "ODFObject";
@@ -81,11 +76,48 @@ impl<T: Target> Frame<'_, '_, '_, T> {
             }
         }
         cx.note(SkipKind::ObjectPlaceholder, || format!("{}: {label}", who()));
-        self.placeholder(sc, frame, &clip);
+        self.placeholder(sc, frame, &clip, who);
         self.draw_label(sc, &label, (w, h), scale, groups, who);
     }
 
-    /// The label, centred in the frame `(w, h)` (drawing units) in one size that fits it.
+    /// A picture or an object that is not drawn: a pale box with a cross in it, our own art, so that a viewer sees something is there. A
+    /// picture's box may be any size, so the box and the cross are brought within the coordinates the target takes, and cut by `clip`.
+    pub(crate) fn placeholder(&mut self, sc: &ShapeCtx<'_>, box_local: Rect, clip: &BezPath, who: &dyn Fn() -> String) {
+        let outline = sc.to_paper * box_local.to_path(0.1);
+        let mut cross = BezPath::new();
+        let corners = [(box_local.x0, box_local.y0), (box_local.x1, box_local.y1), (box_local.x0, box_local.y1), (box_local.x1, box_local.y0)];
+        for pair in corners.chunks(2) {
+            if let [a, b] = pair {
+                cross.move_to(sc.to_paper * Point::new(a.0, a.1));
+                cross.line_to(sc.to_paper * Point::new(b.0, b.1));
+            }
+        }
+        // A hundredth of an inch, and no less than the narrowest stroke the target draws.
+        let width = 0.01_f64.max(self.hairline());
+        let margin_px = width * self.px_per_inch / 2.0 + 1.0;
+        let within = |path: BezPath, stroke: bool| self.canvas.bring_in(path, stroke, margin_px).map(|found| found.map(|(path, _)| path));
+        let (Ok(fill), Ok(edge), Ok(cross)) = (within(outline.clone(), false), within(outline, true), within(cross, true)) else {
+            self.cx.note(SkipKind::OutOfRange, || format!("{}: the box of a picture", who()));
+            return;
+        };
+        let stroke = kurbo::Stroke::new(width);
+        self.canvas.push_clip(clip);
+        if let Some(path) = fill {
+            self.canvas.fill(&path, &Paint::Solid(PLACEHOLDER_FILL), false);
+        }
+        if let Some(path) = edge {
+            self.canvas.stroke(&path, &stroke, &Paint::Solid(Rgba::rgb(150, 150, 150)));
+        }
+        if let Some(path) = cross {
+            self.canvas.stroke(&path, &stroke, &Paint::Solid(Rgba::rgb(170, 170, 170)));
+        }
+        self.canvas.pop_clip();
+    }
+
+    /// The label, centred in the frame `(w, h)` (drawing units) in one size that fits it, never mirrored: the flips of the shape and of the
+    /// groups above it are cancelled, as for text (`text.rs`). It is laid out once for each label and size, through the cache and the budgets
+    /// the file's text uses. **A label the page has no budget for is left off without a note**, and so are the notes of its layout (a
+    /// missing face): it is no text of the file's, and the box is the answer.
     fn draw_label(&mut self, sc: &ShapeCtx<'_>, label: &str, frame: (f64, f64), scale: f64, groups: Flips, who: &dyn Fn() -> String) {
         let (w, h) = frame;
         let (bw, bh) = (w * scale, h * scale);
@@ -135,9 +167,5 @@ pub(crate) fn label_size(bw: f64, bh: f64, chars: usize) -> Option<f64> {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-mod tests {
-        for (w, h) in
-            [(-1.0, 1.0), (1.0, -1.0), (f64::NAN, 1.0), (1.0, f64::NAN), (f64::INFINITY, 1.0), (1.0, f64::INFINITY), (f64::NEG_INFINITY, 0.0)]
-        {
-}
+#[path = "../../../../../unit-tests/crates/render/src/painting/picture/placeholder/tests.rs"]
+mod tests;

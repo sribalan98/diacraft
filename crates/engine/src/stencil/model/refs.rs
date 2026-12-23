@@ -1,83 +1,44 @@
-//! Whether a kept attribute or element names a part of the stencil's package by a relationship (S5, S7, S8).
+//! Whether a kept attribute or element names a part of the stencil's package by a relationship (`docs/commands/stencils.md`).
 //!
-//! The model keeps what it has no field for as the file had it, and **names are kept as written, prefix and all** (`passthrough.rs` of
-//! `crates/vsdx`): `r:id` and `rel:id` are the same attribute when both prefixes are bound to the relationships namespace. A copy of a master
-//! must not carry such a reference to a drawing that does not have the part, so the namespace is judged by its URI and not by the letter `r`:
+//! The model keeps names as written, prefix and all (`passthrough.rs` of `crates/vsdx`), so a prefix is judged by the URI it is bound to ([`NS_REL`],
+//! [`NS_REL_STRICT`]), not by the letter `r`: a binding inside the kept text is believed ([`Scope::enter`]), an outer one only adds
+//! ([`Scope::enter_outer`]), and a prefix bound nowhere is judged closed ([`Scope::is_relationship`]).
 //!
-//! * a prefix bound by an `xmlns:` attribute on the element itself or on an element above it **inside the kept text** is judged by what it is
-//!   bound to: the relationships namespace ([`NS_REL`], and the Strict form of it, [`NS_REL_STRICT`]) makes every attribute under it a
-//!   relationship, and any other URI makes none;
-//! * **a declaration on an outer element only adds**: the typed element the kept text sits in (a shape, a section, a row, a cell, ...)
-//!   keeps its declarations as attributes, but nothing makes the writer give them back at the same element, and a kept `r:id` whose `r` was rebound
-//!   there would be written under the part's root, where `r` is the relationships namespace, and dangle. So a binding there to the relationships
-//!   namespace makes the attributes under it relationships, and a binding there to **any other namespace is not believed**: the prefix is judged
-//!   as if unbound, by the next item. Only a declaration on the kept element itself, or on one above it inside the kept text (both are copied
-//!   verbatim), lifts it ([`Scope::enter_outer`] and [`Scope::enter`]);
-//! * **a prefix bound nowhere in the kept text** was bound above it, by the part's root or by an element the model has a field for, and **the
-//!   reader keeps no such binding** (the model holds a part's shapes and not its root). It is judged **closed**: the prefix `r`, which every VSDX
-//!   part's root binds to the relationships namespace and which the part a copy is written into binds there too, makes **every** attribute under
-//!   it a relationship, whatever its local name; any other unbound prefix makes a relationship of each attribute whose local name is one the
-//!   namespace defines ([`REL_LOCALS`]). So an attribute bound out of sight to another namespace under one of those names is refused too: the
-//!   refusal is in words and costs one master.
-//!
-//! **The work is bounded by what the kept text holds, however it is shaped** (S7). The bindings in scope are **one stack for a whole walk**, each
-//! declaration pushed when its element is entered and taken back when it is left (so an element of K declarations and N children costs K and N,
-//! not K times N), looked up in a hash map by prefix (so an attribute costs one lookup, not a scan of the bindings), and **capped**: an element
-//! declares at most [`MAX_XMLNS_PER_ELEMENT`] prefixes and at most [`MAX_XMLNS_IN_SCOPE`] are in scope at once, which no real part comes near (a
-//! VSDX part declares one or two). Past either the master is refused ([`TooManyBindings`]), before anything is pushed.
-//!
-//! **The attributes of the relationships namespace** are the fourteen that `shared-relationshipReference` of ECMA-376 declares from its 2nd
-//! edition on: the ten of the 1st edition, `id`, `embed`, `link`, `dm`, `lo`, `qs`, `cs`, `blip`, `pict` and `href`, and four the 2nd added, `topLeft`,
-//! `topRight`, `bottomLeft` and `bottomRight`. Part 1 §22.8 says every attribute in the namespace names a relationship, whatever its local name.
-//! The namespace has two URIs: Transitional, `http://schemas.openxmlformats.org/officeDocument/2006/relationships` ([`NS_REL`]), the 1st edition's
-//! only one; and Strict, `http://purl.oclc.org/ooxml/officeDocument/relationships` ([`NS_REL_STRICT`]), which Part 1 uses from the 3rd edition on.
-//! **Cites each of these** (the editions read 2026-11-07: the prefix `r` is not always this
-//! namespace, so an attribute is judged by the URI its prefix is bound to). The ten of the 1st edition were first fetched from the Apache POI copy
-//! of the schema, <https://sources.debian.org/src/libapache-poi-java/4.0.1-4/ooxml-xsds/shared-relationshipReference.xsd>.
-//!
-//! **The four of the 2nd edition** ([`REL_LOCALS_PENDING`], a name kept from when they were not yet cited) are refused under an unbound prefix as
-//! the ten are. The list is no longer pending a check: R33 is the spec for it.
+//! The work is bounded by what the kept text holds, however it is shaped: one stack of bindings for a whole walk, one hash-map lookup per attribute,
+//! and caps of [`MAX_XMLNS_PER_ELEMENT`] and [`MAX_XMLNS_IN_SCOPE`], past which the master is refused ([`TooManyBindings`]) before anything is
+//! pushed.
 
 use std::collections::HashMap;
 
 use diacraft_doc::{Ext, Kept, Master, OdfPage, Page, Passthrough, RawAttrs, RawElement, RawNode};
 
 /// The namespace of `r:id` and its kin (ECMA-376 Part 1, relationships, Transitional).
-pub const NS_REL: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+pub(crate) const NS_REL: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 
 /// The same namespace in the Strict form of the standard, which Part 1 uses from the 3rd edition on.
-pub const NS_REL_STRICT: &str = "http://purl.oclc.org/ooxml/officeDocument/relationships";
+pub(crate) const NS_REL_STRICT: &str = "http://purl.oclc.org/ooxml/officeDocument/relationships";
 
 /// The local names of the attributes the relationships namespace declares in the 1st edition of ECMA-376.
-pub const REL_LOCALS: [&str; 10] = ["id", "embed", "link", "dm", "lo", "qs", "cs", "blip", "pict", "href"];
+pub(crate) const REL_LOCALS: [&str; 10] = ["id", "embed", "link", "dm", "lo", "qs", "cs", "blip", "pict", "href"];
 
 /// Four more local names the namespace declares from the 2nd edition on (WordprocessingML's art page borders use them), refused under an
-/// unbound prefix as [`REL_LOCALS`] are. The name is a leftover from when they were pending a check, which R33 now is. A false refusal costs one
+/// unbound prefix as [`REL_LOCALS`] are. R33 checks them, whatever the name says. A false refusal costs one
 /// master and a word of explanation, and a missed reference would be written into a drawing that does not have the part.
-pub const REL_LOCALS_PENDING: [&str; 4] = ["topLeft", "topRight", "bottomLeft", "bottomRight"];
+pub(crate) const REL_LOCALS_PENDING: [&str; 4] = ["topLeft", "topRight", "bottomLeft", "bottomRight"];
 
 /// The most prefixes one kept element may declare. Real parts declare one or two.
-pub const MAX_XMLNS_PER_ELEMENT: usize = 64;
+pub(crate) const MAX_XMLNS_PER_ELEMENT: usize = 64;
 
 /// The most prefixes in scope at once in kept text, the declarations of an element and of all above it counted.
-pub const MAX_XMLNS_IN_SCOPE: usize = 256;
+pub(crate) const MAX_XMLNS_IN_SCOPE: usize = 256;
+
 /// How deep a kept element is followed when what the slot keeps is made again without its references: deeper than any kept markup a file has, and the bound of the walk (a
 /// subtree past it, in an entry that holds a reference, is left out and counted with the references).
 const MAX_STRIP_DEPTH: usize = 256;
 
-/// **A master that leaves its package, made fit for another** (the second security review; the one step every caller takes: a master brought from a stencil, and a
-
 /// An element declared more prefixes than a copy reads, or the text nested more than it reads at once.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct TooManyBindings;
-
-// What the tests count of the work: bindings pushed on a scope, for this thread. A test states the work as a count, which does not move with the
-// load of the machine.
-#[cfg(test)]
-thread_local! {
-    pub(crate) static BINDINGS_PUSHED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-}
-
+pub(crate) struct TooManyBindings;
 
 /// What a prefix is bound to, and whether the copy carries the declaration with the kept text.
 #[derive(Clone, Copy, Debug)]
@@ -91,7 +52,7 @@ struct Binding<'a> {
 
 /// The prefixes bound at the place a walk has reached: **one stack and one map for the whole walk**.
 #[derive(Debug, Default)]
-pub struct Scope<'a> {
+pub(crate) struct Scope<'a> {
     /// What each prefix is bound to, the nearest last.
     by_prefix: HashMap<&'a str, Vec<Binding<'a>>>,
     /// The prefixes in the order they were bound, so that leaving an element takes back exactly what it declared.
@@ -99,17 +60,17 @@ pub struct Scope<'a> {
 }
 
 impl<'a> Scope<'a> {
-    pub fn new() -> Scope<'a> {
+    pub(crate) fn new() -> Scope<'a> {
         Scope::default()
     }
 
     /// A place to cut back to: leaving the element entered after this call takes back what it declared.
-    pub fn mark(&self) -> usize {
+    pub(crate) fn mark(&self) -> usize {
         self.log.len()
     }
 
     /// Takes back every binding made since `mark`.
-    pub fn cut_back(&mut self, mark: usize) {
+    pub(crate) fn cut_back(&mut self, mark: usize) {
         while self.log.len() > mark {
             let Some(prefix) = self.log.pop() else { break };
             if let Some(stack) = self.by_prefix.get_mut(prefix) {
@@ -129,7 +90,7 @@ impl<'a> Scope<'a> {
     /// Binds the prefixes `attrs` declares, on an element of the kept text or on the attributes being judged: the copy carries the declaration, so
     /// a binding to another namespace is believed. Past [`MAX_XMLNS_PER_ELEMENT`] on the element, or [`MAX_XMLNS_IN_SCOPE`] in scope with it,
     /// nothing is bound.
-    pub fn enter(&mut self, attrs: &'a RawAttrs) -> Result<(), TooManyBindings> {
+    pub(crate) fn enter(&mut self, attrs: &'a RawAttrs) -> Result<(), TooManyBindings> {
         self.push(attrs, true)
     }
 
@@ -137,7 +98,7 @@ impl<'a> Scope<'a> {
     /// writer give such a declaration back at the same element, so **it may add a relationship binding and never lift the closed default**: a prefix
     /// bound there to another namespace is judged as if unbound (`r`, and the names the namespace defines, stay relationships) unless a nearer
     /// binding of the kept text says otherwise.
-    pub fn enter_outer(&mut self, attrs: &'a RawAttrs) -> Result<(), TooManyBindings> {
+    pub(crate) fn enter_outer(&mut self, attrs: &'a RawAttrs) -> Result<(), TooManyBindings> {
         self.push(attrs, false)
     }
 
@@ -151,8 +112,7 @@ impl<'a> Scope<'a> {
         }
         for (name, value) in attrs.iter() {
             if let Some(prefix) = name.strip_prefix("xmlns:").filter(|p| !p.is_empty()) {
-                #[cfg(test)]
-                BINDINGS_PUSHED.with(|c| c.set(c.get().saturating_add(1)));
+                crate::tally::stencil::binding_pushed();
                 self.by_prefix.entry(prefix).or_default().push(Binding { uri: value, carried });
                 self.log.push(prefix);
             }
@@ -160,8 +120,11 @@ impl<'a> Scope<'a> {
         Ok(())
     }
 
-    /// Whether the attribute `name` is in the relationships namespace at this place (see the module documentation for the prefix bound nowhere).
-    pub fn is_relationship(&self, name: &str) -> bool {
+    /// Whether the attribute `name` is in the relationships namespace at this place. A prefix bound nowhere in the kept text was bound above it, by
+    /// the part's root or an element the model has a field for, and the reader keeps no such binding, so it is judged **closed**: `r`, which every
+    /// VSDX part's root binds to the namespace, makes every attribute a relationship, and any other prefix each attribute whose local name the
+    /// namespace defines ([`REL_LOCALS`], [`REL_LOCALS_PENDING`]).
+    pub(crate) fn is_relationship(&self, name: &str) -> bool {
         let Some((prefix, local)) = name.split_once(':') else {
             return false;
         };
@@ -179,7 +142,7 @@ impl<'a> Scope<'a> {
     }
 
     /// Whether any attribute of `attrs` is a relationship here (the element's own declarations are bound first by [`Scope::enter`]).
-    pub fn any_relationship(&self, attrs: &RawAttrs) -> bool {
+    pub(crate) fn any_relationship(&self, attrs: &RawAttrs) -> bool {
         attrs.iter().any(|(name, _)| self.is_relationship(name))
     }
 }
@@ -189,9 +152,10 @@ fn is_rel_namespace(uri: &str) -> bool {
     let uri = uri.trim();
     uri == NS_REL || uri == NS_REL_STRICT
 }
+
 /// Whether any of the attributes `attrs` of one element is a relationship, the element's own declarations counting. One pass to count the
 /// declarations, and past the caps nothing more: [`TooManyBindings`].
-pub fn attrs_refer(attrs: &RawAttrs) -> Result<bool, TooManyBindings> {
+pub(crate) fn attrs_refer(attrs: &RawAttrs) -> Result<bool, TooManyBindings> {
     if attrs.is_empty() {
         return Ok(false);
     }
@@ -200,13 +164,14 @@ pub fn attrs_refer(attrs: &RawAttrs) -> Result<bool, TooManyBindings> {
     Ok(scope.any_relationship(attrs))
 }
 
+/// **A master that leaves its package, made fit for another** (the one step every caller takes: a master brought from a stencil, and a
 /// master a paste puts back). It is `Master::leave_package`, which takes out what names a place in the package it was read from, and then **every attribute of the relationships namespace
 /// among what its slot keeps is taken out**: the nodes of its part's `Shapes` and `Connects`, the prefixes the root declared, its ODF data and unknown `.diacraft` content. Such an
 /// attribute names a row of the part the master had, which the package it is written into does not hold for it (the master is given a part of its own, with no rows), so it would dangle
 /// or lead to another part. It is judged as a copy judges kept text (the root's prefixes are in scope for the other entries, an element's own
 /// declarations for it and what it holds). **Taken out, not refused**: the rest of what the master keeps stays, and the caller says how many were taken out. An entry whose declarations
 /// are past the caps cannot be judged and is left out whole, counted as one. Nothing is copied when the slot holds no reference. → how many were taken out.
-pub fn leave_package_for_another(master: &mut Master) -> usize {
+pub(crate) fn leave_package_for_another(master: &mut Master) -> usize {
     master.leave_package();
     strip_slot(&mut master.ext, "MasterContents", |odf| odf, |odf| odf)
 }
@@ -215,7 +180,7 @@ pub fn leave_package_for_another(master: &mut Master) -> usize {
 /// `Page::leave_package`, and then **every attribute of the relationships namespace among what the page's slot keeps is taken out**: the nodes of its part's `Shapes` and `Connects`,
 /// the prefixes the root declared, its ODF markup and unknown `.diacraft` content. Such an attribute names a row of the part the page had, and the copy is given a part of its own with
 /// no rows, so it would dangle. **Taken out, not refused**, and judged as the master's are. → how many were taken out.
-pub fn leave_package_for_copy(page: &mut Page) -> usize {
+pub(crate) fn leave_package_for_copy(page: &mut Page) -> usize {
     page.leave_package();
     strip_slot(&mut page.ext, "PageContents", |odf: &OdfPage| &odf.kept, |odf: &mut OdfPage| &mut odf.kept)
 }
@@ -365,5 +330,5 @@ fn without_references(scope: &Scope<'_>, attrs: &RawAttrs, count: &mut usize) ->
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../../unit-tests/crates/engine/src/stencil/model/refs/tests.rs"]
+mod tests;

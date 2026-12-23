@@ -5,7 +5,9 @@ summary: Show the drawing's pages one at a time, full screen, move between them 
 keywords: presentation, presentation mode, present, slide show, full screen, fullscreen, F5, show pages, next page, previous page, go to page, page dialog, background page, audience, meeting
 site: no
 ---
-Presentation Mode shows your drawing to an audience: one page at a time, filling the screen, with nothing but the page. The ribbon, the Shapes window, the page tabs, the rulers, the grid and the status bar are hidden. Nothing in the drawing changes while you present, so presenting never marks it as changed and adds nothing to the undo list.
+Presentation Mode shows your drawing to an audience: one page at a time, filling the screen, with nothing but the page. The ribbon, the Shapes window, the page tabs, the rulers, the grid and the status bar are hidden.
+
+Nothing in the drawing changes while you present, so presenting never marks it as changed and adds nothing to the undo list.
 
 ## Start presenting {#start}
 
@@ -17,7 +19,9 @@ Do one of these:
 
 The mode starts on the page you are looking at, whether that is a page or a background page. Presentation Mode needs an open drawing, and it does not start from the File view or while a dialog is open. If you are typing a shape's text, F5 keeps what you typed and then starts the mode.
 
-The page is fitted whole to the screen and centred on a dark surround. It is drawn as it prints: the shapes of its background page are shown beneath its own shapes. Started on a page, the mode moves through the drawing's pages and never shows a background page alone. Started on a background page, it moves through the drawing's background pages instead.
+The page is fitted whole to the screen and centred on a dark surround. It is drawn as it prints: the shapes of its background page are shown beneath its own shapes.
+
+Started on a page, the mode moves through the drawing's pages and never shows a background page alone. Started on a background page, it moves through the drawing's background pages instead.
 
 ## Move between pages {#move}
 
@@ -41,13 +45,17 @@ In the right-click menu, Go To lists the pages and then the background pages, ea
 1. Click a page, or use [Up](key:Up), [Down](key:Down), [Home](key:Home) and [End](key:End) to select one. [End](key:End) selects the last page in the list. [Tab](key:Tab) goes through the dialog and takes the list as one stop.
 2. Choose OK or press [Enter](key:Enter) to show it. A double-click on a page shows it at once. With the keyboard on one of the buttons, [Enter](key:Enter) presses that button: on Cancel it closes the dialog.
 
-OK is quiet while the page selected is the one shown. Cancel and Esc close the dialog, and you keep presenting; press Esc again to stop. Its Help button is not available yet.
+OK is quiet while the page selected is the one shown. Cancel and Esc close the dialog, and you keep presenting; press Esc again to stop. Its Help button opens this topic, and the dialog stays open.
 
 After you show a background page, the mode moves through the background pages. The page shown last is the page on view when you stop.
 
 ## Follow a link {#links}
 
-Click a shape that has a link to follow it: you do not need to hold Ctrl as you do in the drawing window. The pointer turns into a hand over such a shape. A link to a page of this drawing shows that page and you keep presenting. A web or mail address opens in your web browser, and you keep presenting. Any other link ends Presentation Mode first and is then followed as it is in the drawing window. To give a shape a link, select it and choose [Link](ctl:HyperlinkInsert) on the Insert tab.
+Click a shape that has a link to follow it: you do not need to hold Ctrl as you do in the drawing window. The pointer turns into a hand over such a shape.
+
+A link to a page of this drawing shows that page and you keep presenting. A web or mail address opens in your web browser, and you keep presenting. Any other link ends Presentation Mode first and is then followed as it is in the drawing window.
+
+To give a shape a link, select it and choose [Link](ctl:HyperlinkInsert) on the Insert tab.
 
 ## Stop presenting {#stop}
 
@@ -57,4 +65,6 @@ Closing the window while you present ends Presentation Mode first, then asks abo
 
 ## In the browser {#browser}
 
-In DiaCraft in a browser, Presentation Mode works the same way and asks the browser for full screen as it starts. F5 starts Presentation Mode there too, and does not reload the page. When the browser leaves full screen by itself (for example when you hold Esc), Presentation Mode ends with it. Presentation Mode is not the View tab's Full Screen box: that box only puts the whole window in full screen, and Presentation Mode never turns it on or off.
+In DiaCraft in a browser, Presentation Mode works the same way and asks the browser for full screen as it starts. F5 starts Presentation Mode there too, and does not reload the page. When the browser leaves full screen by itself, for example when you hold Esc, Presentation Mode ends with it.
+
+Presentation Mode is not the View tab's Full Screen box. That box only puts the whole window in full screen, and Presentation Mode never turns it on or off.

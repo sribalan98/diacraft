@@ -1,0 +1,33 @@
+name	formula	value	unit
+ImgOffsetX		0	IN
+ImgWidth	Width*1	1.5	IN
+Brightness		0.5	
+FillPattern		1	
+FillPattern		2	
+FillForegnd		#aabbcc	
+FillForegnd		#AABBCC	
+FillForegnd	THEMEVAL("FillColor")	#112233	
+LineColor		#112233	
+LinePattern		1	
+LinePattern		3	
+LineWeight		0.02	IN
+LineWeight	THEMEVAL()	0.02	IN
+TopMargin		0.1	IN
+LeftMargin		0.2	IN
+BeginArrow		4	
+EndArrow		254	
+FillGradientEnabled		0	
+FillGradientEnabled		1	
+Comment		a note	
+LayerMember		0	
+ShdwPattern		1	
+BeginArrowSize		4	
+BeginArrowSize		0	
+EndArrowSize		3	
+EndArrowSize		0	
+BeginArrow		0	
+EndArrow		4	
+BeginArrow		1	
+Angle		0.5	DEG
+Angle		4.5	DEG
+FlipX		1	

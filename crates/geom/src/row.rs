@@ -4,6 +4,12 @@
 //! and a share for a cell of a relative row. The fields are named for what the spec says the cell means; the doc of each row
 //! gives the cell letters.
 
+mod nurbs;
+mod polyline;
+
+pub use nurbs::{Nurbs, NurbsPoint};
+pub use polyline::Polyline;
+
 use crate::error::GeomError;
 
 /// The most points a `POLYLINE` or `NURBS` constructor may hold. The most in files are 490 pairs and 773 tuples.
@@ -47,7 +53,6 @@ pub enum GeomRow {
     Ellipse { x: f64, y: f64, first_x: f64, first_y: f64, second_x: f64, second_y: f64 },
     /// `X`, `Y`: the first point; `A`, `B`: the second point. Alone in its section.
     InfiniteLine { x: f64, y: f64, other_x: f64, other_y: f64 },
-}
 }
 
 /// The numbers of a call `NAME(n1,n2,...)` in the text of a cell's value: the name in any case, white space anywhere between tokens,

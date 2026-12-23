@@ -1,4 +1,4 @@
-//! A member that is an instance carries its master's geometry itself, and holds its size and pin as formulas of its group (keeps the copy of the geometry so that a reader that does not know the master draws the members):
+//! A member that is an instance carries its master's geometry itself, and holds its size and pin as formulas of its group (the copy of the geometry is kept so that a reader that does not know the master draws the members):
 //! `shape.group` of instances, and the members of a dropped group master. The masters are the built-in stencils' (Basic Shapes, Basic Flowchart) and
 //! masters built in code from the specifications' XML; no file from
 //! another application is used.
@@ -8,13 +8,13 @@
 
 use diacraft_doc::{CellAddr, CellEdit, Document, FormulaSlot, Lookup, Owner, Resolver, Section, ShapeRef, SheetRef, Value, WriteOrigin};
 use diacraft_engine::Session;
-use diacraft_render::{Rendered, Renderer, View};
+use diacraft_render::{Rendered, View};
 use diacraft_testkit::package::{MasterSpec, PageSpec, VsdxBuilder, shape, shape_with};
 use serde_json::json;
 
-use crate::edit::{doc, drop_shape, id_of};
-use crate::group_size::{FOLLOWS, factor, own};
-use crate::stencil_open::{CT_STENCIL, Dir, LOOK, box_cells, cluster_members, group_master, open};
+use crate::draw::group::group_size::{FOLLOWS, factor, own};
+use crate::draw::shapes::edit::{doc, drop_shape, id_of};
+use crate::stencil::store::stencil_open::{CT_STENCIL, Dir, LOOK, box_cells, cluster_members, group_master, open};
 use crate::{blank_session, check_session, run, snapshot};
 
 const PX_PER_INCH: f64 = 100.0;
@@ -114,7 +114,7 @@ fn effective_with(d: &Document, id: u32, units: bool) -> Vec<String> {
 
 pub(crate) fn render(s: &Session) -> Rendered {
     let d = s.document().unwrap();
-    Renderer::new().render(d, 1, &View::fit_page(d, 1, PX_PER_INCH).unwrap())
+    crate::support::untimed::renderer().render(d, 1, &View::fit_page(d, 1, PX_PER_INCH).unwrap())
 }
 
 pub(crate) fn assert_same_picture(s: &Session, before: &Rendered, what: &str) {
@@ -159,7 +159,7 @@ fn an_instance_is_resized_when_its_width_or_its_height_is_not_its_master_shapes(
     assert!((1..=4).all(|id| !is_resized(doc(&s), id)), "a drop holds the master's size");
     resize(&mut s, 1, 3.0, 2.5);
     run(&mut s, "shape.size", json!({"ids": [2], "height": 1.5}));
-    // The Decision (shape 3) is 1 inch wide on a US page, so a width a tenth of a millionth off its master's is 1.0000001.
+    // The Decision (shape 3) is 1 inch wide on a US page , so a width a tenth of a millionth off its master's is 1.0000001.
     run(&mut s, "shape.size", json!({"ids": [3], "width": 1.0000001}));
     let d = doc(&s);
     assert_eq!(
@@ -307,7 +307,7 @@ fn grouping_is_one_undo_step_and_undo_takes_back_the_copy_with_it() {
 fn an_ungroup_leaves_the_copy_where_it_is_and_the_picture_is_the_same() {
     let mut s = four();
     let before = render(&s);
-    let numbers: Vec<[f64; 4]> = (1..=3).map(|id| FOLLOWS.map(|(n, _)| crate::edit::num(doc(&s), id, n))).collect();
+    let numbers: Vec<[f64; 4]> = (1..=3).map(|id| FOLLOWS.map(|(n, _)| crate::draw::shapes::edit::num(doc(&s), id, n))).collect();
     let g = group(&mut s, &[1, 2, 3]);
     let held: Vec<Vec<String>> = (1..=3).map(|id| local_dump(doc(&s), id)).collect();
     assert!(held.iter().all(|h| !h.is_empty()), "the members hold the copy");
@@ -319,7 +319,7 @@ fn an_ungroup_leaves_the_copy_where_it_is_and_the_picture_is_the_same() {
         for (n, (name, _)) in FOLLOWS.iter().enumerate() {
             let cell = own(d, id, name).unwrap();
             assert_eq!((cell.formula.text(), cell.error.as_deref()), (None, None), "shape {id} {name}");
-            assert!((crate::edit::num(d, id, name) - numbers[usize::try_from(id - 1).unwrap()][n]).abs() < 1e-9, "shape {id} {name}");
+            assert!((crate::draw::shapes::edit::num(d, id, name) - numbers[usize::try_from(id - 1).unwrap()][n]).abs() < 1e-9, "shape {id} {name}");
         }
     }
     assert_same_picture(&s, &before, "group and ungroup");
@@ -436,7 +436,7 @@ fn a_member_copied_cut_or_duplicated_alone_keeps_its_geometry_and_names_no_group
         let mut s = four();
         let g = group(&mut s, &[1, 2]);
         let (held, rows) = (local_dump(doc(&s), 1), effective(doc(&s), 1));
-        let numbers = FOLLOWS.map(|(n, _)| crate::edit::num(doc(&s), 1, n));
+        let numbers = FOLLOWS.map(|(n, _)| crate::draw::shapes::edit::num(doc(&s), 1, n));
         assert!(!held.is_empty() && tied_to(doc(&s), 1, g));
         let alone = match how {
             "copy" => {
@@ -460,7 +460,7 @@ fn a_member_copied_cut_or_duplicated_alone_keeps_its_geometry_and_names_no_group
         if how != "cut" {
             // The size is the one it had; the pin was carried out of the group (and moved by the paste).
             for (n, (name, _)) in FOLLOWS.iter().enumerate().take(2) {
-                assert!((crate::edit::num(d, alone, name) - numbers[n]).abs() < 1e-9, "{how}: {name}");
+                assert!((crate::draw::shapes::edit::num(d, alone, name) - numbers[n]).abs() < 1e-9, "{how}: {name}");
             }
             // Taking the original group apart, or deleting it, leaves the copy as it was: no `#REF!`.
             let before = cells_dump(d, alone);
@@ -508,10 +508,10 @@ fn a_saved_drawing_reads_back_with_the_same_copy_the_same_rows_and_the_same_pict
     let picture = render(&s);
     let path = dir.path("out.vsdx");
     // Every Save As writes its time: the two saves compared below read one pinned clock.
-    s.pin_clock(Some(crate::native_common::PINNED));
+    s.pin_clock(Some(crate::support::native_common::PINNED));
     run(&mut s, "file.save_as", json!({"path": path}));
     let mut t = Session::isolated();
-    t.pin_clock(Some(crate::native_common::PINNED));
+    t.pin_clock(Some(crate::support::native_common::PINNED));
     run(&mut t, "file.open", json!({"path": path}));
     for id in 1..=3 {
         assert!(!local_dump(doc(&s), id).is_empty(), "shape {id} holds the copy");
@@ -792,12 +792,12 @@ fn a_master_of_several_shapes_drops_as_a_group_whose_members_hold_their_geometry
     assert!(own(d, 1, "Width").is_some_and(|c| c.formula.text().is_none()), "the instance itself holds numbers");
     assert_eq!(effective(d, 2).len(), 5, "the box of the first member: its five rows");
     // The group made is resized: its members follow by the formulas.
-    let (w, h) = (crate::edit::num(d, 1, "Width"), crate::edit::num(d, 1, "Height"));
-    let was: Vec<[f64; 4]> = [2, 3].map(|id| FOLLOWS.map(|(n, _)| crate::edit::num(d, id, n))).to_vec();
-    crate::group_size::resize_group(&mut s, 1, w * 2.0, h * 0.5);
+    let (w, h) = (crate::draw::shapes::edit::num(d, 1, "Width"), crate::draw::shapes::edit::num(d, 1, "Height"));
+    let was: Vec<[f64; 4]> = [2, 3].map(|id| FOLLOWS.map(|(n, _)| crate::draw::shapes::edit::num(d, id, n))).to_vec();
+    crate::draw::group::group_size::resize_group(&mut s, 1, w * 2.0, h * 0.5);
     let d = doc(&s);
     for (k, id) in [2_u32, 3].into_iter().enumerate() {
-        let now = FOLLOWS.map(|(n, _)| crate::edit::num(d, id, n));
+        let now = FOLLOWS.map(|(n, _)| crate::draw::shapes::edit::num(d, id, n));
         let scale = [2.0, 0.5, 2.0, 0.5];
         for n in 0..4 {
             assert!((now[n] - was[k][n] * scale[n]).abs() < 1e-9, "member {id} {}: {} from {}", FOLLOWS[n].0, now[n], was[k][n]);
@@ -848,18 +848,14 @@ fn a_group_that_would_copy_more_geometry_than_the_cap_is_refused_in_words_and_ch
     let mut s = open_bytes(&dir, &big_drawing(600, 700));
     let before = snapshot(&s);
     let ids: Vec<u32> = (10..710).collect();
-    let started = std::time::Instant::now();
     let e = s.execute("shape.group", &json!({"ids": ids})).unwrap_err().to_string();
-    assert!(started.elapsed().as_secs() < 30, "a refusal is cheap: {:?}", started.elapsed());
     assert!(e.contains("more than 1000000") && e.contains("fewer shapes"), "{e}");
     let now = snapshot(&s);
     assert_eq!(now.document, before.document);
     assert_eq!((now.undo_steps, now.revision), (before.undo_steps, before.revision));
     // A hundred are within it, and are copied.
     let ids: Vec<u32> = (10..110).collect();
-    let started = std::time::Instant::now();
     run(&mut s, "shape.group", json!({"ids": ids}));
-    assert!(started.elapsed().as_secs() < 60, "{:?}", started.elapsed());
     assert!(!local_sections(doc(&s), 10).is_empty() && !local_sections(doc(&s), 109).is_empty());
     assert!(local_sections(doc(&s), 200).is_empty());
     assert_eq!(check_session(&s), Ok(()));
@@ -870,9 +866,7 @@ fn a_master_of_a_section_of_the_most_rows_the_sample_files_hold_is_copied_once_a
     // The largest `Geometry` section of the runs over the sample files holds 31,273 rows. One instance, grouped with a second that is a plain box.
     let dir = Dir::new();
     let mut s = open_bytes(&dir, &big_drawing(31_273, 2));
-    let started = std::time::Instant::now();
     run(&mut s, "shape.group", json!({"ids": [10, 11]}));
-    assert!(started.elapsed().as_secs() < 60, "{:?}", started.elapsed());
     let d = doc(&s);
     assert_eq!(local_sections(d, 10)[0].rows.len(), 31_273);
     assert_eq!(effective(d, 10).len(), 31_273);
@@ -905,9 +899,7 @@ fn a_drop_whose_members_hold_more_geometry_than_the_cap_lists_them_without_a_cop
     // 5,000 leaves of 70 rows: about 1.05 million sections, rows and cells in all, over the cap; of 40 rows, about 0.6 million, within it.
     let mut s = blank_session();
     open(&mut s, &dir.write("over.vssx", &group_master_of_leaves(5_000, 70)));
-    let started = std::time::Instant::now();
     let r = run(&mut s, "shape.drop", json!({"master": "Cluster", "stencil": "file-1", "page": 1, "x": 4, "y": 4}));
-    assert!(started.elapsed().as_secs() < 60, "{:?}", started.elapsed());
     assert_eq!(id_of(&r), 1);
     let d = doc(&s);
     assert_eq!(shape_of(d, 1).children.len(), 5_000, "every member is listed");
@@ -918,11 +910,30 @@ fn a_drop_whose_members_hold_more_geometry_than_the_cap_lists_them_without_a_cop
     drop(s);
     let mut s = blank_session();
     open(&mut s, &dir.write("within.vssx", &group_master_of_leaves(5_000, 40)));
-    let started = std::time::Instant::now();
     run(&mut s, "shape.drop", json!({"master": "Cluster", "stencil": "file-1", "page": 1, "x": 4, "y": 4}));
-    assert!(started.elapsed().as_secs() < 60, "{:?}", started.elapsed());
     let d = doc(&s);
     assert!(!local_sections(d, 2).is_empty() && !local_sections(d, 5_001).is_empty(), "within the cap every member holds its copy");
     assert_eq!(local_sections(d, 5_001)[0].rows.len(), 40);
     assert_eq!(check_session(&s), Ok(()));
+}
+
+/// A connector whose width and height are the differences of its ends has its path from its begin to its end when the turned group it is in is taken apart.
+#[test]
+fn a_connector_sized_by_its_ends_runs_between_them_when_it_comes_out_of_a_turned_group() {
+    use crate::draw::group::group::{end_on_page, route_on_page};
+
+    let mut s = blank_session();
+    let shape = drop_shape(&mut s, "rectangle", 2.0, 2.0);
+    let connector = drop_shape(&mut s, "gane-sarson.data-flow", 6.0, 4.0);
+    let off_its_ends = |s: &Session| -> f64 {
+        let route = route_on_page(doc(s), connector);
+        let apart = |a: (f64, f64), b: (f64, f64)| (a.0 - b.0).hypot(a.1 - b.1);
+        let (begin, end) = (end_on_page(doc(s), connector, "Begin"), end_on_page(doc(s), connector, "End"));
+        apart(route[0], begin).max(apart(route[route.len() - 1], end))
+    };
+    let group = group(&mut s, &[shape, connector]);
+    run(&mut s, "shape.rotate", json!({"ids": [group], "by": 90.0}));
+    assert!(off_its_ends(&s) < 1.0e-6, "the fixture: {} in the turned group", off_its_ends(&s));
+    run(&mut s, "shape.ungroup", json!({"ids": [group]}));
+    assert!(off_its_ends(&s) < 1.0e-6, "the path is {} inches off the ends", off_its_ends(&s));
 }

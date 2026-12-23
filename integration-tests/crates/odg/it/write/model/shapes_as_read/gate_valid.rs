@@ -1,6 +1,6 @@
 //! What a visit writes back of the styles of an ODF 1.0 file is valid ODF 1.4, and what it could not say there is carried.
 //!
-//! The full gate's schema check found two classes that the styles gave the output:
+//! A schema check found two classes that the styles gave the output:
 //!
 //! * **HELD-WEIGHT**: a common graphic style whose text properties say `fo:font-weight="250"`, written as spelled (ODF 1.4 takes `normal`, `bold` and 100 to 900 in steps of 100);
 //! * **HELD-NUMBERING**: an automatic paragraph style that nothing names, with `text:enable-numbering="false"`, written whole (no version of the schema names the attribute).
@@ -13,9 +13,10 @@ use diacraft_container::xml::{El, Node};
 use diacraft_doc::Document;
 use diacraft_odg::{Limits, WriteOptions, read, write_with};
 
-use crate::drawing::Drawing;
-use crate::model_safe::{model_same, schema_errors};
-use crate::visit_styles::{GR1, part, rect, source_of, through_codec, visit};
+use crate::support::drawing::Drawing;
+use crate::write::model::plan::model_safe::{model_same, schema_errors};
+use crate::write::model::shapes_as_read::visit_styles::{GR1, part, rect, source_of, through_codec, visit};
+
 // ------------------------------------------------------------------------------------------------------------------------------------------------ HELD-WEIGHT
 
 const LIGHT: &str = r#"<style:style style:name="Light" style:family="graphic"><style:text-properties fo:font-weight="250"/></style:style>"#;
@@ -25,7 +26,6 @@ const ON_LIGHT: &str = r#"<style:style style:name="gr1" style:family="graphic" s
 // ------------------------------------------------------------------------------------------------------------------------------------------------ HELD-NUMBERING
 
 const NUMBERED: &str = r#"<style:style style:name="P9" style:family="paragraph"><style:paragraph-properties fo:text-align="center" text:enable-numbering="false"/></style:style>"#;
-
 
 fn unedited() -> WriteOptions {
     WriteOptions { content_unchanged: true, ..WriteOptions::default() }
@@ -180,8 +180,8 @@ fn the_text_properties_of_a_paragraph_style_a_paragraph_names_are_written_in_the
     };
     assert_eq!(kept(&written), kept(&source));
     assert_eq!(kept(&source).len(), 1, "the style is kept: its weight is a property no cell reads");
-    // (A second visit of the file written is not asserted here: the text of a frame the first visit wrote rides in DiaCraft's data, and the second visit writes its paragraph's style anew, without
-    // the weight no cell reads, on the base as well; the text writer's.)
+    let (again, _) = visit(&written).unwrap();
+    assert_eq!(again, written, "a second visit is the same bytes");
 }
 
 /// A value ODF 1.4 takes is written as it is, with no carrier, and a weight that another program changed after the file was written is the program's: the carrier is used only while the
@@ -253,7 +253,7 @@ fn kept_props(doc: &Document, family: &str, name: &str, holder: &str) -> Option<
     })
 }
 
-/// **An automatic style that nothing names, kept whole, is written as a style a paragraph names is** (`write/text/model.rs`): the attribute the schemas of 1.2 and 1.4 have no place for on its
+/// **An automatic style that nothing names, kept whole, is written as a style a paragraph names is** (`write/model/text_model.rs`): the attribute the schemas of 1.2 and 1.4 have no place for on its
 /// paragraph properties moves into DiaCraft's own attribute, and the read of the file written gives it back where it stood.
 #[test]
 fn an_unused_style_with_text_enable_numbering_is_written_in_the_form_odf_1_4_takes_and_comes_back() {

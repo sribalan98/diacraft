@@ -1,4 +1,4 @@
-//! Our own figures of the Switches and Relays masters, written from the words of each look in (M18) and the
+//! Our own figures of the Switches and Relays masters, written from the words of each look (M18) and the
 //! points it records (`facts.rs`): contacts are a blade hinged at one fixed contact, and an operator is a dashed line from the blade to its mark.
 
 use super::super::kit::{Cv, F, P};

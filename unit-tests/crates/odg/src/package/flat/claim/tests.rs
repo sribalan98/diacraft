@@ -1,7 +1,12 @@
+use super::super::*;
+use crate::Variant;
+use crate::package::flat::tests::*;
 
 #[test]
 fn only_an_attribute_of_the_office_namespace_called_mimetype_is_the_media_type() {
     let media = "application/vnd.oasis.opendocument.graphics-template";
+    let root =
+        |attrs: &str| head(format!("<office:document xmlns:office=\"{O}\" xmlns:x=\"urn:x\"{attrs}></office:document>").as_bytes()).expect("a root");
     // In another namespace, unprefixed, or the declaration of a prefix called `mimetype`: none.
     for attrs in [
         format!(" x:mimetype=\"{media}\""),
@@ -33,4 +38,3 @@ fn what_the_root_says_is_sorted() {
     assert_eq!(Claim::Absent.variant(), Some(Variant::Drawing));
     assert_eq!(Claim::Other(String::new()).variant(), None);
 }
-

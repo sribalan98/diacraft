@@ -123,6 +123,7 @@ fn sv2_and_v1_to_v6_each_part_drops_at_its_units_size_with_no_point_or_handle_an
 
 /// S-R4 and M12: the structures carry the structure cells and the categories, and every part names its role.
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "PARTS holds six parts, exact in f64")]
 fn the_parts_carry_their_structure_cells_categories_and_roles() {
     let mut s = drawing("metric");
     let roles = ["OuterList", "Container", "InnerList", "CBVItem", "IconItem", "TextItem"];
@@ -179,6 +180,7 @@ fn the_outer_list_takes_only_legend_parts_and_the_field_container_and_inner_list
 
 /// The parts come back from a `.diacraft` and a `.vsdx` drawing with their cells, and an `.odg` save writes them or says in words what it does not.
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "PARTS holds six parts, exact in f64")]
 fn the_parts_come_back_from_a_saved_drawing() {
     let dir = std::env::temp_dir().join(format!("diacraft-legend-parts-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();

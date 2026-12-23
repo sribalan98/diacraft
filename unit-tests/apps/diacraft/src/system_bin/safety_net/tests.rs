@@ -1,3 +1,10 @@
+use std::fs::File;
+use std::path::Path;
+
+use super::super::tests::{BYTES, Shelf, drawing, index_of, netted};
+
+use super::*;
+
 /// The safety net of a window over the folder of copies `copies`.
 fn window_over(copies: &Path) -> SafetyNet {
     netted(Some(copies.to_owned()), &Shelf::default(), |_| {}).net.unwrap()
@@ -80,4 +87,3 @@ fn a_copys_name_says_when_what_and_where_from() {
     assert!(copy_name(stamp, &format!("{}.vsdx", "x".repeat(300)), "", 1).ends_with(".vsdx"));
     assert!(!copy_name(stamp, "a\u{7}\tb.vsdx", "", 1).chars().any(char::is_control));
 }
-

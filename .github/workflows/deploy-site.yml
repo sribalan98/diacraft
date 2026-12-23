@@ -1,4 +1,4 @@
-# Deploy the website, by hand (the owner, 2026-11-25). Run it (Actions, "Deploy the website", Run workflow) on `main` to put a fix of the pages or of the web app on the
+# Deploy the website, by hand. Run it (Actions, "Deploy the website", Run workflow) on `main` to put a fix of the pages or of the web app on the
 # live sites between releases, with no release made: it builds the two sites as the `site` job of release.yml does (`cargo xtask site --web`: the pages for diacraft.dev and the app for
 # diacraft.app) and deploys both to Cloudflare Pages as the `deploy` job of release.yml does. It never builds a download, and it does not touch a release.
 #

@@ -1,6 +1,6 @@
 //! The magnifier: with Ctrl and Shift held (Command and Shift on a Mac) the pointer over the drawing area is a
 //! magnifying glass. A left click zooms in and a right click zooms out to the next preset, keeping the point clicked still, as Ctrl with the
-//! wheel does (observed, run; `view::preset_step`); a left drag zooms to the rectangle dragged and a right drag moves the page
+//! wheel does (observed; `view::preset_step`); a left drag zooms to the rectangle dragged and a right drag moves the page
 //! (documented, not observed).
 //!
 //! A gesture starts only with a press while both keys are held, over the drawing area, with no drag of the drawing under way and no dialog open.
@@ -11,8 +11,8 @@ use egui::{CornerRadius, CursorIcon, Key, PointerButton, Pos2, Rect, Stroke, Str
 
 use super::view::{self, View};
 use crate::app::DiacraftApp;
-use crate::drawing_views::ViewId;
-use crate::theme::Tokens;
+use crate::window::drawing_views::ViewId;
+use crate::window::theme::Tokens;
 
 /// How far the pointer may move from its press, in points, for the gesture still to be a click.
 const CLICK_SLOP: f32 = 4.0;
@@ -117,10 +117,13 @@ impl DiacraftApp {
             // The rectangle being dragged, over the drawing, cut to the drawing area: drawn as the selection net is (its tokens).
             let r = Rect::from_two_pos(g.start, at).intersect(area);
             let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, id)).with_clip_rect(area);
-            painter.rect(r, CornerRadius::ZERO, t.net_fill, Stroke::new(crate::theme::select::NET_LINE, t.net_line), StrokeKind::Inside);
+            painter.rect(r, CornerRadius::ZERO, t.net_fill, Stroke::new(crate::window::theme::select::NET_LINE, t.net_line), StrokeKind::Inside);
             self.note("canvas.magnifier", r, true);
         }
         true
+    }
+}
+
 fn gesture_id() -> egui::Id {
     egui::Id::unique("canvas_magnifier_gesture")
 }
@@ -134,8 +137,5 @@ fn held(i: &egui::InputState) -> bool {
 pub(super) fn cursor(ui: &Ui, response: &egui::Response) {
     if response.hovered() && ui.input(held) {
         ui.ctx().set_cursor_icon(CursorIcon::ZoomIn);
-    }
-}
-
     }
 }

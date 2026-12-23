@@ -1,3 +1,8 @@
+use std::f64::consts::{FRAC_PI_2, FRAC_PI_4, PI};
+
+use super::*;
+
+pub(super) fn d(angle: f64) -> cs::Direction {
     cs::Direction::new(angle).unwrap()
 }
 
@@ -31,3 +36,4 @@ fn the_axis_nearer_to_a_direction_is_x_up_to_an_eighth_of_a_turn_and_from_three_
     assert_eq!(axis_back(d(3.0 * FRAC_PI_4 - 1.0e-6)), Axis::Y);
     assert_eq!(axis_back(d(3.0 * FRAC_PI_4)), Axis::X);
     assert_eq!(axis_back(d(PI - 0.1)), Axis::X);
+}

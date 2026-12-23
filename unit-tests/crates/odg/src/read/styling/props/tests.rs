@@ -3,6 +3,7 @@ use std::sync::Arc;
 use diacraft_doc::{Cell, FormulaSlot, Value};
 
 use super::{
+    BAND_SUFFIX, DIAMOND, MARKER_PREFIX, OwnMarker, Reader, SIZE_BASES, cells, diamond_width, own_marker, parse_marker, same_cell, size_class, spread,
 };
 use crate::limits::Limits;
 
@@ -93,6 +94,7 @@ fn diacraft_s_markers_by_their_exact_names() {
     assert_eq!(own_marker("DiaCraft_20_end_20_13"), Some(13));
     assert_eq!(own_marker("DiaCraft_20_end_20_1"), Some(1));
     assert_eq!(own_marker("DiaCraft_20_end_20_45"), Some(45));
+    for other in ["DiaCraft_20_end_20_013", "DiaCraft_20_end_20_+5", "DiaCraft_20_end_20_0", "DiaCraft_20_end_20_46", "DiaCraft_end_13", "Arrow"] {
         assert_eq!(own_marker(other), None, "{other}");
     }
 }

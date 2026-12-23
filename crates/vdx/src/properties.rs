@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use diacraft_container::xml::El;
-use diacraft_doc::{CustomProp, DocProps, Format, RawAttrs};
+use diacraft_doc::{CustomProp, DocProps, Format, PROGRAM_PROPERTIES, RawAttrs};
 use diacraft_sheetxml::price::{arc_str, block};
 
 use crate::error::Error;
@@ -15,8 +15,8 @@ use crate::values::text_of;
 /// The most custom properties that are read, a labelled choice: files hold a few.
 const MAX_CUSTOM: usize = 4_096;
 
-/// The children that tell of the writer's machine and history, or hold a picture of the drawing: ignored.
-const IGNORED: [&str; 6] = ["Template", "AlternateNames", "BuildNumberCreated", "BuildNumberEdited", "TimeEdited", "PreviewPicture"];
+/// The children that tell of the writer's machine, or hold a picture of the drawing: ignored, as are the writer's own properties ([`PROGRAM_PROPERTIES`]).
+const IGNORED: [&str; 3] = ["Template", "AlternateNames", "PreviewPicture"];
 
 impl Reader<'_> {
     /// Reads `DocumentProperties` into the drawing's title and properties.
@@ -44,7 +44,7 @@ impl Reader<'_> {
                     self.custom_properties(child, &inside, &mut props.custom)?;
                     continue;
                 }
-                ignored if IGNORED.contains(&ignored) => continue,
+                ignored if IGNORED.contains(&ignored) || PROGRAM_PROPERTIES.contains(&ignored) => continue,
                 _ => {
                     self.notes.note(ELEMENT_UNKNOWN, local);
                     continue;

@@ -1,10 +1,11 @@
 //! The notice after an update: the first start of a version newer than the one the person's settings last
 //! recorded says so once in the status bar, with a link to the topic What's New. Nothing opens by itself.
 //!
-//! The version recorded is `interface.last_seen_version` of the settings. **Settings that exist and record no version are an update from an older DiaCraft** (the owner's
-//! ruling): the older one recorded none. So is a recorded value that is no version, which the settings drop. A first start, where no settings existed, records
-//! its version and says nothing; in a browser's storage that record is the run's own and is written with the first setting the person changes, so that opening writes nothing and
-//! the next visit is no update. An older build says nothing and leaves the newer version recorded, so that going back and forth does not say it again.
+//! The version recorded is `interface.last_seen_version` of the settings. **Settings that exist and record no version are an update from an older
+//! DiaCraft**: the older one recorded none. So is a recorded value that is no version, which the settings drop. A first start, where no settings
+//! existed, records its version and says nothing; in a browser's storage that record is the run's own and is written with the first setting the
+//! person changes, so that opening writes nothing and the next visit is no update. A build older than the recorded version says nothing and leaves
+//! the newer version recorded, so that going back and forth does not say it again.
 
 use crate::app::DiacraftApp;
 
@@ -44,7 +45,7 @@ impl DiacraftApp {
         }
         if let Some(profile) = self.prefs.as_mut() {
             // Said, or a first start: a first start's record waits in a browser's storage for the first change that is the person's.
-            let write = |p: &mut crate::prefs_host::WindowPrefs| p.interface.last_seen_version = current.to_owned();
+            let write = |p: &mut crate::host::prefs_host::WindowPrefs| p.interface.last_seen_version = current.to_owned();
             match record {
                 Record::Saved => {
                     profile.update(write);
@@ -114,12 +115,10 @@ pub(crate) fn start_step(recorded: Option<(u32, u32, u32)>, running: Option<(u32
     (update, record)
 }
 
-#[cfg(kani)]
-mod kani_proofs;
-
 #[cfg(test)]
-mod tests {
-    use super::*;
+#[path = "../../../../unit-tests/crates/ui-egui/src/help/update/tests.rs"]
+mod tests;
 
-    #[test]
-}
+#[cfg(kani)]
+#[path = "../../../../kani-tests/crates/ui-egui/src/help/update/kani_proofs.rs"]
+mod kani_proofs;

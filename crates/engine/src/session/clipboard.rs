@@ -93,7 +93,6 @@ pub(super) struct Mark {
 /// The middle of what the last paste of another program's content made, in paper inches: `None` before the first.
 pub(crate) type LastPaste = Option<(f64, f64)>;
 
-
 impl Session {
     /// The session's copy in the shapes format, for a window to put on the system clipboard: `None` with nothing copied. A copy that cannot be written in it (it
     /// holds an embedded object only its drawing's file keeps, or it is too large) is given as the marker of that copy, with why, so that the system clipboard
@@ -143,7 +142,6 @@ impl Session {
         Ok(())
     }
 
-    /// Whether the session's copy is the very one the system clipboard took or gave, so that a window that finds there what it wrote last need not read it.
     /// The shapes a cut of `ids` on `page` would take off, each with all inside it, as they are now; refused as the cut would be. The drawing is not changed:
     /// a window that copies first asks this before and after the system clipboard takes the copy.
     pub fn cut_takes(&mut self, page: u32, ids: &[u32]) -> Result<Vec<Arc<Shape>>> {
@@ -162,6 +160,7 @@ impl Session {
         }
     }
 
+    /// Whether the session's copy is the very one the system clipboard took or gave, so that a window that finds there what it wrote last need not read it.
     pub fn holds_published_copy(&self) -> bool {
         self.clipboard().is_some() && self.mark.is_some_and(|mark| mark.current && mark.published)
     }
@@ -327,6 +326,8 @@ impl Session {
             mark.current = false;
         }
     }
+}
+
 /// A key of this process, which nothing outside it knows.
 fn key() -> &'static RandomState {
     static KEY: OnceLock<RandomState> = OnceLock::new();
@@ -347,5 +348,4 @@ fn fresh() -> u64 {
 /// The fragment of `bytes` without what follows it, or why they are not shapes.
 fn fragment_of(bytes: &[u8]) -> Result<&[u8]> {
     diacraft_native::fragment::delimited(bytes).map_err(|why| failed("edit.paste", why.to_string()))
-}
 }

@@ -1,14 +1,14 @@
 //! An automatic style that states an underline with a width or a colour beside it, which no cell reads, is kept with each of its attributes once, so the style written for a shape is XML.
 //! A drawing an earlier version kept holds the attribute twice and is written with it once, and a value XML 1.0 cannot hold is still refused. The engine's tests of the same loss are
-//! `crates/engine/tests/it/odg_visit_underline.rs`.
+//! `integration-tests/crates/engine/it/io/formats/odgfile/odg_visit_underline.rs`.
 
 use std::sync::Arc;
 
 use diacraft_doc::{Document, RawAttrs, RawElement, RawNode};
 use diacraft_odg::{Limits, WriteError, WriteOptions, read, write_with};
 
-use crate::drawing::Drawing;
-use crate::visit_styles::{part, source_of, through_codec};
+use crate::support::drawing::Drawing;
+use crate::write::model::shapes_as_read::visit_styles::{part, source_of, through_codec};
 
 /// The properties of a solid underline with an automatic width and a colour.
 const LINE: &str = r##"style:text-underline-style="solid" style:text-underline-width="auto" style:text-underline-color="#c9211e""##;

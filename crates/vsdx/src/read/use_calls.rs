@@ -6,7 +6,7 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
-use diacraft_doc::{Cells, Document, FormulaSlot, Master, Page, ShapeList, Sheet};
+use diacraft_doc::{Cells, Document, FormulaSlot, Master, Page, Sheet};
 
 /// The longest a name in braces is, in bytes, before it is not read as one: a GUID is 38.
 const MAX_BRACED: usize = 64;
@@ -111,14 +111,8 @@ pub fn sheet_use_names(sheet: &Sheet, found: &mut BTreeSet<String>) {
 pub(crate) fn named_by_page(doc: &Document, page: &Page) -> HashSet<u32> {
     let mut called = BTreeSet::new();
     sheet_use_names(&page.sheet, &mut called);
-    let mut stack: Vec<&ShapeList> = vec![&page.shapes];
-    while let Some(shapes) = stack.pop() {
-        for shape in shapes.iter() {
+    for (shape, _) in page.shapes.walk() {
         sheet_use_names(&shape.sheet, &mut called);
-            if !shape.children.is_empty() {
-                stack.push(&shape.children);
-            }
-        }
     }
     if called.is_empty() {
         return HashSet::new();
@@ -128,12 +122,5 @@ pub(crate) fn named_by_page(doc: &Document, page: &Page) -> HashSet<u32> {
 }
 
 #[cfg(test)]
-mod tests {
-        Arc::new(Master {
-            id,
-            name_u: Some(Arc::from(name_u)),
-            name: Some(Arc::from(name)),
-            unique_id: unique_id.map(Arc::from),
-            ..Master::default()
-        })
-}
+#[path = "../../../../unit-tests/crates/vsdx/src/read/use_calls/tests.rs"]
+mod tests;

@@ -19,12 +19,12 @@ diacraft-container = { path = "../../container" }
 diacraft-doc = { path = "../../doc" }
 
 # A workspace of its own: cargo-fuzz needs nightly and sanitizer flags, so this crate stays out of DiaCraft's workspace and its lockfile
-# (`xtask/src/stats.rs` skips a nested `fuzz` folder).
+# (`xtask/src/code/stats.rs` skips a nested `fuzz` folder).
 [workspace]
 
 # Independent workspaces must repeat the root patch used by diacraft-fonts.
 [patch.crates-io]
-epaint_default_fonts = { git = "https://github.com/intergrado/egui.git", rev = "f363305334d54b39a8064fe6b80d7e4d08be7e67" }
+epaint_default_fonts = { git = "https://github.com/intergrado/egui.git", rev = "c8792b019599fab7f71b9831e0cdbe869e3b9fae" }
 
 [[bin]]
 name = "odg_read"

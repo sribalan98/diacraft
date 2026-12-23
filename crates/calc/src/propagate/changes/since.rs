@@ -1,3 +1,10 @@
+//! The document an edit started from ([`Changes::since`](crate::propagate::changes::Changes)), shared.
+
+use std::sync::Arc;
+
+use diacraft_doc::Document;
+
+/// The document an edit started from ([`Changes::since`](crate::propagate::changes::Changes)), shared. Two are equal when both say none, or both hold equal documents: it says what the
 /// changes are measured from, and [`Debug`] does not print it.
 #[derive(Clone, Default)]
 pub struct Since(Option<Arc<Document>>);

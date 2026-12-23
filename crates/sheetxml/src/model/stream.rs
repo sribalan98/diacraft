@@ -1,26 +1,30 @@
-//! A page or a master part made as **a stream of the children of its root** (item 1).
+//! A page or a master part made as **a stream of the children of its root**, so that what is held is the child in hand, whatever the number of
+//! shapes.
 //!
-//! A part is its root and a list of children: the page's sheet, its shapes, its connects, and what it keeps. The encoder made the whole tree before it gave it away, so that a
-//! page of a hundred thousand shapes was held as a tree of millions of items beside the model it came from. Here the head of the root is made first (its attributes, and the
-//! fields too long for an attribute), then **each child is made, handed to a [`PartSink`] and let go**: what is held is the child in hand, whatever the number of shapes.
-//! The sink is what the part goes to: a tree ([`TreeSink`], what [`Encoder::page_part`] gives), or the bytes of the part ([`ByteSink`]), which is what a package stores and
-//! what the save's check reads as an open does.
-//!
-//! **The same part, either way.** The tree and the bytes are made by the same code, so the bytes are what the writer makes of the tree (a test holds them to it, over generated
-//! drawings). What a newer build wrote and this build keeps is put among the children by the number of known elements it followed, as the writer of the whole tree puts it, and
-//! the attributes of the root it keeps are on its head, which is written before the children.
-//!
-//! **What a child may have** ([`ChildCap`]): a part read as a stream is read a child at a time ([`super::OPEN_ELEMENT_ITEMS`]), so the encoder holds each child, the head and
-//! the tail (what the page keeps) to the items of one tree, and refuses the one that passes them in words, **while it is made**. A part made as a tree is held to its own cap as
-//! it always was.
+//! The head of the root is made first (its attributes, and the fields too long for an attribute), then each child (the page's sheet, a shape, a
+//! connect) and the tail (what the page keeps), each handed to a [`PartSink`] and let go. The sink is a tree ([`TreeSink`], what
+//! [`Encoder::page_part`] gives) or the bytes of the part ([`ByteSink`]: what a package stores, and what the save's check reads as an open does);
+//! one code makes both, so the bytes are what the writer makes of the tree. Kept unknown content goes among the children by the number of known
+//! elements it followed, and the root's kept attributes are on its head. An open reads such a part a child at a time
+//! ([`super::OPEN_ELEMENT_ITEMS`]), so each child, the head and the tail are held to the items of one tree ([`ChildCap`]), and the one that
+//! passes is refused in words while it is made.
 
-use diacraft_container::xml::{El, Node, RootWriter};
-use diacraft_doc::{Connect, Kept, Master, Page, RawNode};
-use diacraft_sort::SharedSort as _;
+mod byte_sink;
+mod interleave;
+mod part_body;
+mod tree_sink;
+
+use diacraft_container::xml::{El, Node};
+use diacraft_doc::{Connect, Master, Page};
 
 use super::CodecError;
 use super::encode::{Encoder, element_floor, is_default_sheet};
 use super::vocab::{at, el};
+
+pub(super) use byte_sink::ByteSink;
+use interleave::Interleave;
+use part_body::PartBody;
+pub(super) use tree_sink::TreeSink;
 
 /// Where the children of a part go as they are made.
 pub(super) trait PartSink {
@@ -30,17 +34,6 @@ pub(super) trait PartSink {
     fn child(&mut self, node: Node) -> Result<(), CodecError>;
 }
 
-/// A part collected as a tree, for a caller that holds every part ([`Encoder::page_part`]).
-#[derive(Default)]
-pub(super) struct TreeSink {
-    root: Option<El>,
-}
-
-impl TreeSink {
-    pub(super) fn into_tree(self) -> Result<El, CodecError> {
-pub(super) struct ByteSink {
-    pub(super) fn new(cap: u64, error: (&'static str, u64)) -> ByteSink {
-    pub(super) fn finish(self) -> Result<Vec<u8>, CodecError> {
 /// What one child of the root of a part may have, when the part is made as a stream: the items of a tree of the reader's, and the words it is refused in; and what the whole
 /// part may have, which is the format's limit of items in one part (the spec's 6.1: a writer does not write a part that passes it, however it is made).
 #[derive(Clone, Copy)]
@@ -52,13 +45,6 @@ pub(super) struct ChildCap {
     pub(super) part: u64,
 }
 
-/// The unknown nodes of an element that a newer build wrote, put among its children by the number of known elements they followed: as the writer of the whole tree does it
-/// ([`Encoder::native_nodes_end`]), a node is written before the known element that is the one after its count, and what is left is written last.
-struct Interleave<'k> {
-    fn new(native: Option<&'k Kept>) -> Interleave<'k> {
-                    .filter(|p| !matches!(&p.node, RawNode::Element(r) if super::ext::is_keyed(&r.name)))
-    fn push(&mut self, enc: &mut Encoder<'_>, sink: &mut dyn PartSink, cap: Option<ChildCap>, node: Node) -> Result<(), CodecError> {
-    fn finish(self, enc: &mut Encoder<'_>, sink: &mut dyn PartSink, cap: Option<ChildCap>) -> Result<(), CodecError> {
 impl Encoder<'_> {
     /// Runs `make` as one child of a part made as a stream: its items are counted from nothing against the cap of one child (`cap`), and added to the part's when it is done.
     /// A part made as a tree (`cap` is `None`) counts every item against its own cap.
@@ -86,8 +72,7 @@ impl Encoder<'_> {
         Ok(scratch.children)
     }
 
-    /// A page as a stream of the children of its root: the head, then each child, to `sink`. Gives the items of the part. With `cap` each child is held to the items of one
-    /// tree ([`ChildCap`]); without it the whole part is counted against the part's cap, as a tree is.
+    /// A page as a stream of the children of its root: the head, then each child, to `sink` ([`Encoder::part_stream`]). Gives the items of the part.
     pub(super) fn page_stream(&mut self, p: &Page, cap: Option<ChildCap>, sink: &mut dyn PartSink) -> Result<u64, CodecError> {
         let Page { id, name, name_u, background, back_page, rel_id, sheet, shapes, connects, raw, passthrough, ext, part_name } = p;
         self.begin_part();
@@ -106,36 +91,8 @@ impl Encoder<'_> {
             // A part made as a stream counts its root where it is made, before its children; a part made as a tree counts it last, when it is whole.
             if cap.is_some() { enc.count_head(&root) } else { Ok(()) }
         })?;
-        let longs = std::mem::take(&mut root.children);
-        sink.head(&root)?;
-        let mut among = Interleave::new(native);
-        for node in longs {
-            among.push(self, sink, cap, node)?;
-        }
-        if !is_default_sheet(sheet) {
-            let e = self.one_child(cap, |enc| enc.child_el(|enc| enc.sheet(sheet)))?;
-            among.push(self, sink, cap, Node::El(e))?;
-        }
-        for shape in shapes {
-            let e = self.one_child(cap, |enc| enc.child_el(|enc| enc.shape(shape, 1)))?;
-            among.push(self, sink, cap, Node::El(e))?;
-        }
-        self.connects_stream(connects, cap, &mut among, sink)?;
-        let tail = self.one_child(cap, |enc| {
-            enc.tail_children(|enc, e| {
-                enc.raw_attrs(e, raw)?;
-                enc.kept(e, passthrough)?;
-                enc.ext_slot(e, ext, |enc, o, el| enc.odf_page(o, el))
-            })
-        })?;
-        for node in tail {
-            among.push(self, sink, cap, node)?;
-        }
-        among.finish(self, sink, cap)?;
-        if cap.is_none() {
-            self.count_head(&root)?;
-        }
-        Ok(self.items)
+        let body = PartBody { native, sheet, shapes, connects, raw, passthrough };
+        self.part_stream(root, body, cap, sink, |enc, e| enc.ext_slot(e, ext, |enc, o, el| enc.odf_page(o, el)))
     }
 
     /// A master as a stream of the children of its root ([`Encoder::page_stream`]).
@@ -158,6 +115,22 @@ impl Encoder<'_> {
             // A part made as a stream counts its root where it is made, before its children; a part made as a tree counts it last, when it is whole.
             if cap.is_some() { enc.count_head(&root) } else { Ok(()) }
         })?;
+        let body = PartBody { native, sheet, shapes, connects, raw, passthrough };
+        self.part_stream(root, body, cap, sink, |enc, e| enc.ext_kept(e, ext))
+    }
+
+    /// What a page and a master do alike once the attributes of their root are put. The head (`root`, the long fields taken out of it as children of their own), the sheet, each shape and connect
+    /// and the tail (what the object keeps, `ext` last) go to `sink` in that order, which is the order the limits are met in. With `cap` each child is held to the items of one tree
+    /// ([`ChildCap`]); without it the whole part is counted against the part's cap, as a tree is, and the root last. Gives the items of the part.
+    fn part_stream(
+        &mut self,
+        mut root: El,
+        body: PartBody<'_>,
+        cap: Option<ChildCap>,
+        sink: &mut dyn PartSink,
+        ext: impl FnOnce(&mut Self, &mut El) -> Result<(), CodecError>,
+    ) -> Result<u64, CodecError> {
+        let PartBody { native, sheet, shapes, connects, raw, passthrough } = body;
         let longs = std::mem::take(&mut root.children);
         sink.head(&root)?;
         let mut among = Interleave::new(native);
@@ -177,7 +150,7 @@ impl Encoder<'_> {
             enc.tail_children(|enc, e| {
                 enc.raw_attrs(e, raw)?;
                 enc.kept(e, passthrough)?;
-                enc.ext_kept(e, ext)
+                ext(enc, e)
             })
         })?;
         for node in tail {
@@ -219,12 +192,12 @@ impl Encoder<'_> {
     }
 
     /// The items and the bytes an element adds to its parent: itself and each attribute.
-    fn count_child(&mut self, e: &El) -> Result<(), CodecError> {
+    pub(super) fn count_child(&mut self, e: &El) -> Result<(), CodecError> {
         self.count(1u64.saturating_add(u64::try_from(e.attrs.len()).unwrap_or(u64::MAX)))?;
         self.count_bytes(element_floor(e))
     }
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../unit-tests/crates/sheetxml/src/model/stream/tests.rs"]
+mod tests;

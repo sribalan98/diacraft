@@ -1,0 +1,46 @@
+case	text	name	kind	day
+language_name	en	English		
+language_name	en-US	English (United States)		
+language_name	en-GB	English (United Kingdom)		
+language_name	de-DE	German (Germany)		
+language_name	fr-BE	French (Belgium)		
+language_name	pt-BR	Portuguese (Brazil)		
+language_name	pt-PT	Portuguese (Portugal)		
+language_name	zh-CN	Chinese (China)		
+language_name	zh-Hans-CN	Chinese (Simplified, China)		
+language_name	zh-Hant	Chinese (Traditional)		
+language_name	sr-Latn-RS	Serbian (Latin, Serbia)		
+language_name	es-419	Spanish (Latin America)		
+language_name	ca-ES-valencia	Catalan (Spain, Valencian)		
+language_name	ja-JP	Japanese (Japan)		
+script	en		Latin	
+script	de-DE		Latin	
+script	ru		Latin	
+script	el		Latin	
+script	ja		Asian	
+script	ja-JP		Asian	
+script	ko		Asian	
+script	zh		Asian	
+script	zh-TW		Asian	
+script	yue		Asian	
+script	ar		Complex	
+script	ar-SA		Complex	
+script	he		Complex	
+script	fa		Complex	
+script	th		Complex	
+script	hi		Complex	
+script	ta		Complex	
+script	km		Complex	
+weekday_locale	en-US			Sunday
+weekday_locale	en-GB			Monday
+weekday_locale	ar-EG			Saturday
+weekday_locale	pt-PT			Sunday
+weekday_locale	dv-MV			Friday
+weekday_locale	fa-IR			Saturday
+weekday_keyword	mon			Monday
+weekday_keyword	tue			Tuesday
+weekday_keyword	wed			Wednesday
+weekday_keyword	thu			Thursday
+weekday_keyword	fri			Friday
+weekday_keyword	sat			Saturday
+weekday_keyword	sun			Sunday

@@ -1,3 +1,4 @@
+//! Two-sided printing.
 
 /// Two-sided printing.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -33,7 +34,11 @@ impl Duplex {
 
     pub const ALL: [Duplex; 4] = [Duplex::PrinterDefault, Duplex::OneSided, Duplex::LongEdge, Duplex::ShortEdge];
 
+    pub(super) fn from_word(word: &str) -> Option<Duplex> {
         Duplex::ALL.into_iter().find(|d| d.word().eq_ignore_ascii_case(word))
     }
 }
 
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/ui-egui/src/backstage/print/duplex/tests.rs"]
+mod tests;

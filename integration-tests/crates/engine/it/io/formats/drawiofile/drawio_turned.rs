@@ -9,8 +9,10 @@ use diacraft_engine::Session;
 use diacraft_engine::draw::{connection_points, shape_corners, text_block_place};
 use serde_json::json;
 
-use crate::drawio_library::{box_of, cell_of, close, counted, file_of, formula, lab, link, master_name, number, opened, own_points, shapes, user};
-use crate::drawio_save_shapes::{key_of, reopen, save, style_of};
+use crate::io::formats::drawiofile::drawio_library::{
+    box_of, cell_of, close, counted, file_of, formula, lab, link, master_name, number, opened, own_points, shapes, user,
+};
+use crate::io::formats::drawiofile::drawio_save_shapes::{key_of, reopen, save, style_of};
 use crate::{check_session, run};
 
 const A1: &str = "shape=mxgraph.flowchart.annotation_1;align=left;html=1;whiteSpace=wrap;";
@@ -97,7 +99,7 @@ fn same_ends(a: [(f64, f64); 2], b: [(f64, f64); 2], what: &str) {
 }
 
 /// The one shape of a file of one annotation with `style`, opened as the window opens it.
-fn annotation(style: &str, label: &str, w: f64, h: f64) -> (Session, crate::native_common::Dir, serde_json::Value) {
+fn annotation(style: &str, label: &str, w: f64, h: f64) -> (Session, crate::support::native_common::Dir, serde_json::Value) {
     opened("turned.drawio", &file_of(&lab("a", style, label, 100.0, 100.0, w, h)))
 }
 
@@ -138,7 +140,7 @@ fn dlib_v23_each_direction_opens_the_annotation_turned_in_the_cells_box() {
     }
 }
 
-/// Each drawing of saved with no edit holds the cell as it was, with the margins that leave the bracket's side the larger one, and opened again is the shape; saved
+/// Each drawing of a turned bracket saved with no edit holds the cell as it was, with the margins that leave the bracket's side the larger one, and opened again is the shape; saved
 /// and opened three times over, it is the same.
 #[test]
 fn dlib_v24_each_direction_is_saved_as_it_was_and_stays_so() {
@@ -496,7 +498,8 @@ fn dlib_v32_a_flipped_annotations_label_stays_where_the_file_has_it() {
     }
 }
 
-/// The cells of as a file of 100 by 60 px vertices (50 by 100 for the vertical ones), one under another, labelled by their number.
+/// The cells of both vectors as a file of 100 by 60 px vertices (50 by 100 for the vertical ones), one under another, labelled by their number.
+#[expect(clippy::cast_precision_loss, reason = "a test sheet's shapes are a small count, exact in f64")]
 fn sheet_of(styles: &[&str], w: f64, h: f64) -> String {
     styles
         .iter()
@@ -611,7 +614,7 @@ fn v67_a_label_that_does_not_wrap_starts_at_the_side_the_file_aligns_it_to_on_a_
     }
 }
 
-/// A guard, green before the fix of and after it: the label of a line, with and without `flipH`, reads from bottom to top on the page and is saved with `horizontal=0`.
+/// A guard: the label of a line, with and without `flipH`, reads from bottom to top on the page and is saved with `horizontal=0`.
 #[test]
 fn dlib_v34_the_label_of_a_line_reads_from_bottom_to_top_with_and_without_a_flip() {
     for flip in ["", "flipH=1;"] {
@@ -630,7 +633,7 @@ fn dlib_v34_the_label_of_a_line_reads_from_bottom_to_top_with_and_without_a_flip
 
 // ------------------------------------------------------------------------------------------------------------------------------------------------: Or and Summing Function
 
-/// The owner's ruling (a): draw.io's older `or` is DiaCraft's Summing Junction, its `summing_function` is DiaCraft's Or, and each is saved under its own name.
+/// Draw.io's older `or` is DiaCraft's Summing Junction, its `summing_function` is DiaCraft's Or, and each is saved under its own name.
 #[test]
 fn dlib_v33_or_and_summing_function_open_with_their_own_pictures_and_save_under_their_names() {
     for (name, master) in [("or", "Summing Junction"), ("summing_function", "Or"), ("or_2", "Or"), ("summing_junction", "Summing Junction")] {

@@ -596,20 +596,21 @@ fn what_a_small_file_is_charged_is_pinned_where_a_word_is_eight_bytes() {
     // types (`the_figures_the_prices_are_made_of_are_these...` says when one does): measure them again then.
     if cfg!(target_pointer_width = "64") {
         let bare = report_of(&VsdxBuilder::new().build()).stats.memory_bytes;
-        let seed = report_of(&crate::fuzz::seed_package().build()).stats.memory_bytes;
+        let seed = report_of(&crate::read::reader::fuzz::seed_package().build()).stats.memory_bytes;
         // 4,923 and 35,836 before a change. What the file holds beside the model now is in these: the package's three relationships and the document's two (the
         // rows no field says: 1.6 KB), the rest of the property parts (`Application`), the `xml:space` of the roots of the document and the two indexes (three slots), and
         // the `VsdxHeld` of the document; the seed adds a slot and a part name to each page and master, the rows of the shape and the master that have a relationship, and
         // the solutions index and its part, which another program wrote, so they are held as parts. The seed's part of DiaCraft's is rebuilt by the model and not held beside
         // it, and a shape that holds kept nodes in its own element and in its sheet's holds the order they came in (`KeptOrder`: the key, the entry and the slot's record).
-        // merged from main adds 540 to the seed: the reader's table of the sections and sheets it has met (4,923 and 36,376 on main).
-        // Prices every string and buffer at the law of the counted memory tests, 24 bytes over what is asked and not glibc's 8 (`price::block`), and a
+        // A change merged from main adds 540 to the seed: the reader's table of the sections and sheets it has met (4,923 and 36,376 on main).
+        // Every string and buffer is priced at the law of the counted memory tests, 24 bytes over what is asked and not glibc's 8 (`price::block`), and a
         // face's attributes as the list they are pushed into: 9,189 and 43,522 before it. A `Connect` says whether it is derived, 72 bytes to
         // 80, and the room of the seed's list of one `Connect` row grows by 36 (45,932 before it); the seed holds no glue formula, so nothing is derived.
         // A page is priced at what the engine's count gives it and its sheet (655, where it was 360), a node of cells at the law's figure, a cell of the first leaf and the
         // children of a kept element at what the count gives them: 9,819 and 45,968 before it.
         // Each order of cells a file holds is one list and its entry: 10,098 and 47,154 before it (the bare drawing's one is the root style's three).
-        assert_eq!((bare, seed), (10_350, 48_630));
+        // A shape says whether it came from the part of the styles (`OdfShape::in_styles`): the seed is 48,630 before it.
+        assert_eq!((bare, seed), (10_350, 48_648));
     }
 }
 
@@ -897,7 +898,7 @@ fn what_was_charged_for_the_diacraft_part_and_was_not_kept_is_given_back() {
     assert!(matches!(report.diacraft, Some(DiacraftPart::Unreadable("too many items to keep"))), "{:?}", report.diacraft);
     assert_eq!(report.warning_count("diacraft_not_kept"), 1);
     // What was charged for the part is given back, the tree and the copy; the index and the part are held as the bytes they are now, which the model does not rebuild
-    // And are charged for that.
+    // and are charged for that.
     assert_eq!(report.held_parts, 2);
     let held = report.stats.memory_bytes - (full.memory_bytes - copy);
     assert!((report.held_bytes..report.held_bytes + 3_000).contains(&held), "{held} for {} bytes", report.held_bytes);

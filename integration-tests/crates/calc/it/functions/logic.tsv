@@ -1,0 +1,119 @@
+case	formula	result	number	unit	dim	text	iserror	iserr	iserrna	iserrvalue
+all_vectors	NOT(-3)	b				false				
+all_vectors	NOT(0.25)	b				false				
+all_vectors	NOT(4E-12)	b				false				
+all_vectors	IF(4,5,7)	n	5.0							
+all_vectors	AND(2,3)	b				true				
+all_vectors	NOT(4 ft)	b				false				
+all_vectors	NOT(0 ft)	b				true				
+all_vectors	NOT("0")	b				true				
+all_vectors	NOT("1=0")	b				true				
+all_vectors	NOT("goat")	b				true				
+all_vectors	IF("goat",5,7)	n	7.0							
+all_vectors	NOT("")	b				true				
+all_vectors	IF(4>2,5,7/0)	n	5.0							
+all_vectors	IFERROR(4,7/0)	n	4.0							
+all_vectors	IF(7/0,5,7)	err				#DIV/0!				
+all_vectors	ISERROR(7/0)	b				true				
+failing_reference_rows	ISERROR(Scratch.A1)	b				true				
+failing_reference_rows	Scratch.A1*5	n	10.0							
+failing_reference_rows	ISERROR(Scratch.A1*2)	b				false				
+failing_reference_rows	IFERROR(Scratch.A1*2,9)	n	4.0							
+failing_reference_rows	ISERROR(Scratch.B1)	b				false				
+failing_reference_rows	IFERROR(Scratch.A1,9)	n	9.0							
+failing_reference_rows	Scratch.A1*5	n	10.0							
+failing_reference_rows	GUARD(Scratch.A1)	n	2.0							
+missing_cell_rows	DEPENDSON(Scratch.A3)	err				#REF!				
+and_or_not	AND(3>2,1>2,4>2)	b				false				
+and_or_not	AND(5)	b				true				
+and_or_not	AND(0)	b				false				
+and_or_not	AND(1>2,7/0)	err				#DIV/0!				
+and_or_not	AND(7/0,1>2)	err				#DIV/0!				
+and_or_not	AND(NA(),2>1)	err				#N/A				
+and_or_not	OR(4<2,3>2)	b				true				
+and_or_not	OR(7)	b				true				
+and_or_not	OR(0)	b				false				
+and_or_not	OR(4>2,7/0)	err				#DIV/0!				
+and_or_not	OR(7/0,4>2)	err				#DIV/0!				
+and_or_not	OR(4<2,,3<2)	b				false				
+and_or_not	OR(4<2,3>2,)	b				true				
+and_or_not	NOT(4>2)	b				false				
+and_or_not	NOT(0)	b				true				
+and_or_not	NOT(NA())	err				#N/A				
+and_or_not	NOT(0)*7	n	7.0							
+and_or_not	AND(4>2,,3>2)	b				true				
+if_vectors	IF(4>2,5,7/0)	n	5.0							
+if_vectors	IF(4<2,REF(),7)	n	7.0							
+if_vectors	IF(4>2,NA(),7)	err				#N/A				
+if_vectors	IF(7/0,5,7)	err				#DIV/0!				
+if_vectors	IF(NA(),5,5)	err				#N/A				
+if_vectors	IF(4>2,3 cm,2 in)	u	1.1811023622047243	CM						
+if_vectors	IF(4<2,3 cm,2 in)	u	2.0	IN						
+if_vectors	IF(4>2,"yes",7)	t				yes				
+if_vectors	IF(4>2,,7)	b				true				
+if_vectors	IF(4<2,5,)	b				false				
+if_vectors	IF("1=0",5,7)	n	7.0							
+if_vectors	IF(4>2)	err				#VALUE!				
+if_vectors	IF(4>2,5)	err				#VALUE!				
+if_vectors	IF(4>2,5,7,9)	err				#VALUE!				
+if_vectors	NOT()	err				#VALUE!				
+if_vectors	AND()	err				#VALUE!				
+if_vectors	IFERROR(4)	err				#VALUE!				
+if_vectors	NA(1)	err				#VALUE!				
+if_vectors	REF(1)	err				#VALUE!				
+iferror_vectors	IFERROR(7/0,5)	n	5.0							
+iferror_vectors	IFERROR(NA(),5)	n	5.0							
+iferror_vectors	IFERROR(SQRT(-4),5)	n	5.0							
+iferror_vectors	IFERROR(4,7/0)	n	4.0							
+iferror_vectors	IFERROR(3 in,0)	u	3.0	IN						
+iferror_vectors	IFERROR(NA(),7/0)	err				#DIV/0!				
+iferror_vectors	IFERROR(NOT(7/0),FALSE)	b				false				
+iferror_vectors	IFERROR(NOT(7/0),TRUE)	b				true				
+iferror_vectors	IFERROR(7/0,)	b				false				
+the_error_tests	ISERR(NA())	b				false				
+the_error_tests	ISERR(7/0)	b				true				
+the_error_tests	ISERR(REF())	b				true				
+the_error_tests	ISERR(SQRT(-4))	b				true				
+the_error_tests	ISERR(9)	b				false				
+the_error_tests	1+ISERR(7/0)	n	2.0							
+the_error_tests	ISERRNA(NA())	b				true				
+the_error_tests	ISERRNA(9)	b				false				
+the_error_tests	ISERRNA(7/0)	b				false				
+the_error_tests	ISERRNA(REF())	b				false				
+the_error_tests	ISERROR(NA())	b				true				
+the_error_tests	ISERROR(7/0)	b				true				
+the_error_tests	ISERROR(REF())	b				true				
+the_error_tests	ISERROR(SQRT(-4))	b				true				
+the_error_tests	ISERROR(9)	b				false				
+the_error_tests	ISERROR("goat")	b				false				
+the_error_tests	ISERROR(FALSE)	b				false				
+the_error_tests	ISERROR("")	b				false				
+the_error_tests	NOT(ISERROR(NA()))	b				false				
+the_error_tests	ISERRVALUE(4+"goat")	b				true				
+the_error_tests	ISERRVALUE(7/0)	b				false				
+the_error_tests	ISERRVALUE(NA())	b				false				
+the_error_tests	ISERRVALUE(REF())	b				false				
+the_error_tests	ISERRVALUE(9)	b				false				
+the_error_tests	ISERRVALUE("goat")	b				false				
+iserror_classes	7/0	flags					true	true	false	false
+iserror_classes	4+"goat"	flags					true	true	false	true
+iserror_classes	REF()	flags					true	true	false	false
+iserror_classes	SQRT(-4)	flags					true	true	false	false
+iserror_classes	NA()	flags					true	false	true	false
+iserror_classes	POW(2 in,1.5)	flags					true	true	false	false
+iserrvalue_with_a_cell_given_a_word_and_na_ref	NA()	err				#N/A				
+iserrvalue_with_a_cell_given_a_word_and_na_ref	ISERRNA(NA())	b				true				
+iserrvalue_with_a_cell_given_a_word_and_na_ref	NA()+1	err				#N/A				
+iserrvalue_with_a_cell_given_a_word_and_na_ref	MAX(NA(),3)	err				#N/A				
+iserrvalue_with_a_cell_given_a_word_and_na_ref	REF()	err				#REF!				
+iserrvalue_with_a_cell_given_a_word_and_na_ref	ISERROR(REF())	b				true				
+iserrvalue_with_a_cell_given_a_word_and_na_ref	REF()*7	err				#REF!				
+iserrvalue_with_a_cell_given_a_word_and_na_ref	REF()=4	err				#REF!				
+a_reference_to_a_row_that_is_not_there_is_ref	Prop.Nothing	err				#REF!				
+a_reference_to_a_row_that_is_not_there_is_ref	ISERROR(Prop.Nothing)	b				true				
+a_reference_to_a_row_that_is_not_there_is_ref	IFERROR(Prop.Nothing,3)	n	3.0							
+a_reference_to_a_row_that_is_not_there_is_ref	Scratch.C7	err				#REF!				
+a_string_that_is_not_a_formula_reads_false	NOT(")(")	b				true				
+a_string_that_is_not_a_formula_reads_false	NOT("1 +")	b				true				
+a_string_that_is_not_a_formula_reads_false	AND(TRUE,")(")	b				false				
+a_string_that_is_not_a_formula_reads_false	OR(FALSE,")(")	b				false				

@@ -1,4 +1,4 @@
-//! What the retext costs when many paragraphs are put beside one large paragraph (the security finding on `text.rs`: the paragraphs beside a new one
+//! What the retext costs when many paragraphs are put beside one large paragraph (of `text.rs`: the paragraphs beside a new one
 //! were tokenized again for each one added, so n added paragraphs beside a paragraph of 1 MB of runs cost n times the megabyte, and nothing charged it).
 //! The bytes of content the retext tokenizes are counted ([`diacraft_odg::WriteWork::tokenized_bytes`], charged before the tokens are made, and to the bytes a
 //! save may scan), and each scenario runs at n and 4n: the count must grow with the distinct paragraphs, and never with the edits times their neighbours.
@@ -8,8 +8,8 @@ use std::sync::Arc;
 use diacraft_doc::{Text, TextPart};
 use diacraft_odg::{OriginalPackage, WriteOptions, WriteWork, write_counted};
 
-use crate::drawing::Drawing;
-use crate::write_core::{Open, open, open_bytes, shape_mut};
+use crate::support::drawing::Drawing;
+use crate::write::plan::write_core::{Open, open, open_bytes, shape_mut};
 
 const STYLES: &str = r#"<style:style style:name="T1" style:family="text"><style:text-properties fo:font-weight="bold"/></style:style>"#;
 
@@ -253,22 +253,22 @@ fn a_text_of_n_and_4n_characters_is_written_in_linear_work() {
 }
 
 fn styles_text(bytes: &[u8]) -> String {
-    crate::write_core::part(bytes, "styles.xml")
+    crate::write::plan::write_core::part(bytes, "styles.xml")
 }
 
 /// `n` new connectors, each with an end of one of nine numbers and the begin of another: the markers are nine, however many connectors name them.
 fn many_connectors_with_ends(n: usize) -> WriteWork {
-    let mut o = open(&Drawing::a4().page(&crate::write_core::custom("s1", "1cm")));
+    let mut o = open(&Drawing::a4().page(&crate::write::plan::write_core::custom("s1", "1cm")));
     let first = o.index.next_id(0).unwrap();
     for (k, id) in (0..n).zip(first..) {
         let kinds = [2.0, 4.0, 5.0, 6.0, 10.0, 11.0, 13.0, 39.0, 42.0];
-        let mut c = crate::write_new::connector(id, (1.0, 10.0, 8.0, 12.0));
+        let mut c = crate::write::shapes::write_new::connector(id, (1.0, 10.0, 8.0, 12.0));
         for (cell, v) in [("BeginArrow", kinds[k % 9]), ("BeginArrowSize", (k % 6) as f64), ("EndArrow", kinds[(k + 4) % 9]), ("EndArrowSize", 2.0)] {
             Arc::make_mut(&mut c.sheet)
                 .cells
                 .insert(diacraft_doc::CellName::new(cell), diacraft_doc::Cell::constant(diacraft_doc::Value::from_number(v).unwrap()));
         }
-        crate::write_new::push_shape(&mut o.doc, c);
+        crate::write::shapes::write_new::push_shape(&mut o.doc, c);
     }
     let mut work = WriteWork::default();
     let saved = write_counted(&o.doc, Some(&OriginalPackage { bytes: &o.bytes, index: &o.index }), &WriteOptions::default(), &mut work);
@@ -295,15 +295,15 @@ fn n_and_4n_connectors_with_line_ends_share_nine_markers_in_linear_work() {
 fn file_with_markers(m: usize) -> WriteWork {
     let held: String =
         (0..m).map(|k| format!("<draw:marker draw:name=\"m{k}\" svg:viewBox=\"0 0 10 10\" svg:d=\"M 0 0 L 10 0 L 5 10 Z\"/>")).collect();
-    let mut o = open(&Drawing::a4().common(&held).page(&crate::write_core::custom("s1", "1cm")));
+    let mut o = open(&Drawing::a4().common(&held).page(&crate::write::plan::write_core::custom("s1", "1cm")));
     let id = o.index.next_id(0).unwrap();
-    let mut c = crate::write_new::connector(id, (1.0, 10.0, 8.0, 12.0));
+    let mut c = crate::write::shapes::write_new::connector(id, (1.0, 10.0, 8.0, 12.0));
     for (cell, v) in [("EndArrow", 4.0), ("EndArrowSize", 2.0)] {
         Arc::make_mut(&mut c.sheet)
             .cells
             .insert(diacraft_doc::CellName::new(cell), diacraft_doc::Cell::constant(diacraft_doc::Value::from_number(v).unwrap()));
     }
-    crate::write_new::push_shape(&mut o.doc, c);
+    crate::write::shapes::write_new::push_shape(&mut o.doc, c);
     let mut work = WriteWork::default();
     let saved = write_counted(&o.doc, Some(&OriginalPackage { bytes: &o.bytes, index: &o.index }), &WriteOptions::default(), &mut work);
     let saved = saved.unwrap_or_else(|e| panic!("the save was refused: {} ({e})", e.class()));
@@ -327,7 +327,7 @@ fn a_file_with_n_and_4n_markers_costs_linear_work_to_add_one() {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------------------
-// the style of a run whose row changed is made from the style of the span the file has: the spans of a paragraph are looked at once for the paragraph, and
+// The style of a run whose row changed is made from the style of the span the file has: the spans of a paragraph are looked at once for the paragraph, and
 // each run finds its span by the place it stands in, so a paragraph of n runs costs n and not n times n.
 
 /// A paragraph of `n` one-character spans, alternately bold (`T1`) and italic (`T2`), whose rows are two (rows 1 and 2): the `Size` of row 1 is edited, so that every

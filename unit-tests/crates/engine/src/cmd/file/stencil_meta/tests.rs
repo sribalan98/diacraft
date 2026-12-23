@@ -1,3 +1,4 @@
+use super::*;
 
 const NEW_FILE: Save<'static> = Save { new_file: true, rewrites: true, held: None };
 
@@ -12,6 +13,7 @@ fn drawing(masters: Vec<Master>) -> Document {
     }
     doc
 }
+
 fn prompts(doc: &Document) -> Vec<Option<String>> {
     doc.masters.iter().map(|m| m.raw.get(PROMPT).map(str::to_owned)).collect()
 }

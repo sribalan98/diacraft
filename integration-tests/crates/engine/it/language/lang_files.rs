@@ -8,9 +8,9 @@ use diacraft_odg::package::Package;
 use diacraft_testkit::package::{PageSpec, VsdxBuilder, shape_with};
 use serde_json::json;
 
-use crate::native_common::{Dir, pinned};
 use crate::run;
-use crate::stencil_open::box_cells;
+use crate::stencil::store::stencil_open::box_cells;
+use crate::support::native_common::{Dir, pinned};
 
 /// The core properties of a file whose language is German (Germany).
 const CORE: &str = concat!(

@@ -1,3 +1,9 @@
+//! One column of a data set.
+
+use super::ColumnType;
+use crate::sheet::raw::RawAttrs;
+use std::sync::Arc;
+
 /// The width a new column has in the window, in pixels.
 pub const DEFAULT_COLUMN_WIDTH: u32 = 100;
 
@@ -62,6 +68,7 @@ impl Column {
     }
 
     /// Puts `tag` in place of the column's `LangID`, or takes it away. The other attributes keep their order.
+    pub(super) fn set_language(&mut self, tag: Option<&str>) {
         if self.language() == tag {
             return;
         }
@@ -81,4 +88,3 @@ impl Column {
         self.raw = raw;
     }
 }
-

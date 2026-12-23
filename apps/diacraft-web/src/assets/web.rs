@@ -1,14 +1,13 @@
-//! The browser's side of the window's assets: fetching the splash picture, cover, window illustrations and licence list from the hashed files of the site beside the app. It exists on `wasm32` only, and
-//! is, with `web.rs` and `web_files.rs`, a place that touches the browser. `assets.rs` holds what does not need a browser (reading the manifest).
+//! The browser's side of the window's assets: fetching the splash picture, cover, window illustrations and licence list from the hashed files of
+//! the site beside the app. It exists on `wasm32` only; `assets.rs` holds what needs no browser (reading the manifest).
 //!
-//! **Same origin, and nothing else.** The files are named by the manifest the page's loader handed over (`diacraft_manifest`, set by `start.js` from `app/manifest.json`), each by a plain name under
-//! `assets/` ([`assets::is_asset_file`]) that is fetched relative to the page, so the page's content security policy keeps `connect-src 'self'`. **What is read is bounded and checked.** The size the
-//! manifest gives is at most the window's limit for that asset, the room for it is asked for with `try_reserve_exact` before the first byte is read, the body is read in the pieces the browser gives
-//! it and stops at that size (one more byte is a failure, and the rest is cancelled), and the whole is held to its SHA-256 where the browser has `crypto.subtle` (every page served over https, and
-//! `localhost`; elsewhere the length alone is checked, and the console says so).
+//! Same origin, and nothing else: each file is a plain name under `assets/` ([`assets::is_asset_file`]) from the manifest the loader handed
+//! over, fetched relative to the page, so the page's policy keeps `connect-src 'self'`. What is read is bounded and checked: the size is at
+//! most the window's limit for the asset, the room is reserved before the first byte, the body stops at that size, and the whole is held to
+//! its SHA-256 where the browser has `crypto.subtle` (over https and on `localhost`; elsewhere the length alone, and the console says so).
 //!
-//! A failure of any kind is the asset's: it is [`Fetch::Failed`] with words, and the window shows them where the asset would be and works without it. Nothing here may panic (WebAssembly aborts
-//! on a panic): every browser call that can fail is matched.
+//! A failure of any kind is the asset's ([`Fetch::Failed`], with words): the window shows them where the asset would be and works without it.
+//! Nothing here may panic (WebAssembly aborts on a panic): every browser call that can fail is matched.
 
 use std::cell::RefCell;
 use std::sync::Arc;
@@ -19,13 +18,16 @@ use wasm_bindgen::{JsCast as _, JsValue};
 use wasm_bindgen_futures::JsFuture;
 
 use crate::assets::{self, Entry, Table};
-use crate::web_files::{call, call_async, describe};
+use crate::files::web::call;
+use crate::web::{FetchError, describe, wake};
 
 /// The property of the window the loader (`start.js`) puts the manifest's text in.
 const MANIFEST_PROPERTY: &str = "diacraftManifest";
 
 thread_local! {
     static STATE: RefCell<State> = RefCell::new(State { slots: Asset::ALL.map(|asset| (asset, Slot::Idle)), table: None, ctx: None });
+}
+
 /// Where one asset stands in the page.
 enum Slot {
     /// Nobody has asked.
@@ -116,12 +118,8 @@ pub fn begin(asset: Asset) {
         }
         set_slot(asset, slot);
         // The window draws what it was waiting for (when it has asked for anything, it is known).
-        if let Some(Some(ctx)) = with(|s| s.ctx.clone()) {
-            ctx.request_repaint();
-        }
+        wake(with(|s| s.ctx.clone()).flatten());
     });
-}
-
 }
 
 /// What the manifest says of `asset`, or why it says nothing.
@@ -152,44 +150,8 @@ fn manifest_text() -> Result<String, String> {
 
 /// Fetches the file `entry` names, bounded and checked.
 async fn fetch(asset: Asset, entry: &Entry) -> Result<Arc<[u8]>, String> {
-    let window = web_sys::window().ok_or("the page has no window")?;
     // Relative to the page: the app's own folder. The name has been judged ([`assets::is_asset_file`]).
-    let url = format!("./{}", entry.file);
-    let response: web_sys::Response = JsFuture::from(window.fetch_with_str(&url))
-        .await
-        .map_err(|e| format!("{} could not be fetched ({})", asset.words(), describe(&e)))?
-        .dyn_into()
-        .map_err(|_| format!("{} could not be fetched (the browser gave no response)", asset.words()))?;
-    if !response.ok() {
-        return Err(format!("{} could not be fetched (the server answered {})", asset.words(), response.status()));
-    }
-    let body = response.body().ok_or_else(|| format!("{} could not be fetched (the response has no body)", asset.words()))?;
-    let reader = call(body.as_ref(), "getReader", &[]).map_err(|e| format!("{} could not be read ({})", asset.words(), describe(&e)))?;
-    let mut bytes: Vec<u8> = Vec::new();
-    bytes.try_reserve_exact(entry.bytes).map_err(|_| format!("there is no room in the page for {}", asset.words()))?;
-    loop {
-        let step = call_async(&reader, "read", &[]).await.map_err(|e| format!("{} could not be read ({})", asset.words(), describe(&e)))?;
-        let done = Reflect::get(&step, &JsValue::from_str("done")).ok().and_then(|d| d.as_bool()).unwrap_or(true);
-        if done {
-            break;
-        }
-        let piece: Uint8Array = Reflect::get(&step, &JsValue::from_str("value"))
-            .ok()
-            .and_then(|v| v.dyn_into().ok())
-            .ok_or_else(|| format!("{} could not be read (the browser gave a piece that is not bytes)", asset.words()))?;
-        let length = usize::try_from(piece.length()).map_err(|_| format!("{} could not be read", asset.words()))?;
-        let at = bytes.len();
-        let to = at.checked_add(length).filter(|to| *to <= entry.bytes);
-        let Some(to) = to else {
-            // More than the manifest says: the rest is not wanted. `Err` only when the stream is closed already.
-            let _ = call_async(&reader, "cancel", &[]).await;
-            return Err(assets::wrong_length(asset, entry.bytes, at.saturating_add(length)));
-        };
-        // Within what was reserved: no allocation.
-        bytes.resize(to, 0);
-        let Some(room) = bytes.get_mut(at..to) else { return Err(format!("{} could not be read", asset.words())) };
-        piece.copy_to(room);
-    }
+    let (window, bytes) = crate::web::fetch(&format!("./{}", entry.file), entry.bytes).await.map_err(|e| fetch_words(asset, entry, e))?;
     if bytes.len() != entry.bytes {
         return Err(assets::wrong_length(asset, entry.bytes, bytes.len()));
     }
@@ -204,6 +166,23 @@ async fn fetch(asset: Asset, entry: &Entry) -> Result<Arc<[u8]>, String> {
         Err(words) => return Err(format!("{} could not be checked ({words})", asset.words())),
     }
     Ok(Arc::from(bytes))
+}
+
+/// The words of a fetch failure for `asset`.
+fn fetch_words(asset: Asset, entry: &Entry, error: FetchError) -> String {
+    let words = asset.words();
+    match error {
+        FetchError::NoWindow => "the page has no window".to_owned(),
+        FetchError::Fetch(reason) => format!("{words} could not be fetched ({reason})"),
+        FetchError::NoResponse => format!("{words} could not be fetched (the browser gave no response)"),
+        FetchError::Status(status) => format!("{words} could not be fetched (the server answered {status})"),
+        FetchError::NoBody => format!("{words} could not be fetched (the response has no body)"),
+        FetchError::Reader(reason) | FetchError::Read(reason) => format!("{words} could not be read ({reason})"),
+        FetchError::NotBytes => format!("{words} could not be read (the browser gave a piece that is not bytes)"),
+        FetchError::BadLength | FetchError::OutOfRange => format!("{words} could not be read"),
+        FetchError::TooLong(length) => assets::wrong_length(asset, entry.bytes, length),
+        FetchError::NoRoom => format!("there is no room in the page for {words}"),
+    }
 }
 
 /// The SHA-256 of `bytes`, by the browser's own `crypto.subtle`. `Ok(None)` where the browser has none (a page that is not in a secure context); `Err` when it has and it fails.

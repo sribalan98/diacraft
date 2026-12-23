@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use diacraft_doc::{Shape, ShapeList};
 
+use super::super::page_mut;
 use super::*;
 
 /// A page of `n` bare shapes with the `ID`s 1 to `n`.
@@ -17,12 +18,17 @@ fn page_of(n: u32) -> Document {
 fn a_call_is_one_walk_of_the_page_whatever_the_number_of_shapes_it_names() {
     let mut doc = page_of(30_000);
     let ids: Vec<u32> = (0..4_096).map(|k| 1 + k * 7).collect();
+    crate::tally::draw::reset();
     diacraft_doc::work::reset();
     let change = BehaviorChange { route_through_x: Some(true), plow: Some(Plow::Always), ..BehaviorChange::default() };
     assert_eq!(set_behavior(&mut doc, 1, &ids, &change).unwrap(), 4_096);
+    assert!(crate::tally::draw::nodes_walked() <= 30_000, "one walk of the page to write the shapes");
+    assert_eq!(diacraft_doc::work::finds_visited(), 0, "no search for a shape by its ID");
+    crate::tally::draw::reset();
     let read = shape_behavior(&doc, 1, &ids).unwrap();
     assert_eq!(read.len(), 4_096);
     assert!(read.iter().all(|b| b.route_through_x && b.plow == Plow::Always && b.why_not.is_some()));
+    assert!(crate::tally::draw::nodes_walked() <= 30_000, "one walk of the page to read them");
     assert_eq!(diacraft_doc::work::finds_visited(), 0);
     // The same call again writes nothing.
     assert_eq!(set_behavior(&mut doc, 1, &ids, &change).unwrap(), 0);

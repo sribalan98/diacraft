@@ -1,4 +1,4 @@
-//! Join: `shape.join` through `Session::execute` as the control channel calls it. Each test is named for the vector or the rule of
+//! Join: `shape.join` through `Session::execute` as the control channel calls it. Each test is named for the vector or the rule
 //! it holds to. Numbers are inches on a page of the default scale, where
 //! they are the cells' own.
 
@@ -10,11 +10,11 @@ use diacraft_engine::draw::{Op, check_shape_ops};
 use kurbo::{ParamCurve, Point};
 use serde_json::json;
 
-use crate::shapeops::{
+use crate::draw::shapeops::shapeops::{
     Build, Pt, assert_near, assert_points, assert_unchanged, at, built, doc, error_of, flag_of, ids, line, local, local_points, made, near, num,
     pose_map, rect, row_types, section_count, session_with, top,
 };
-use crate::shapeops_cases::{Dir, cells_of, has_id, id_of, instance, text_of};
+use crate::draw::shapeops::shapeops_cases::{Dir, cells_of, has_id, id_of, instance, text_of};
 use crate::{blank_session, run, snapshot};
 
 /// The vertices of the shape's section number `k` on the page, in the order the rows pass through them (a closed path's start once).

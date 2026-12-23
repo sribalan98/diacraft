@@ -95,4 +95,5 @@ fn span(points: &[P], way: P) -> Option<(f64, f64)> {
 }
 
 #[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/engine/src/draw/connect/connector_split/place/tests.rs"]
 mod tests;

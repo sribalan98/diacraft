@@ -77,6 +77,7 @@ fn what_a_media_type_says_is_xml() {
         assert!(!media_is_xml(other), "{other}");
     }
 }
+
 #[test]
 fn the_length_list_names_each_attribute_under_both_uris_and_no_count_or_name() {
     assert_eq!(

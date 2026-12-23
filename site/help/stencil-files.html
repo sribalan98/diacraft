@@ -86,7 +86,7 @@
           <h2>Use its shapes</h2>
           <p>Drag a shape from the stencil onto the page, or select it and press Ctrl+Enter (⌘↩ on a Mac), as you do with the shapes of the built-in stencils. Each shape's picture is drawn from the stencil's own icon for it, or else from the shape's outline.</p>
           <p>The first time a drawing takes a shape of the stencil, DiaCraft copies its master into the drawing, with the styles and colours it needs. The drawing then keeps the master, so it does not need the stencil file afterwards.</p>
-          <p>DiaCraft cannot yet copy a master that holds a picture or another part of the file it cannot carry across. Then the status bar says why, and the drawing stays as it was.</p>
+          <p>DiaCraft does not copy a master that holds a picture or another part of the file it cannot carry across. Then the status bar says why, and the drawing stays as it was.</p>
         </section>
         <section id="close">
           <h2>Close a stencil</h2>
@@ -99,7 +99,7 @@
           <p>A stencil file opened with Open (Ctrl+F12, or ⌘F12 on a Mac) is opened as the stencil itself. Save writes it back as a stencil, and Save As offers only <code>.diacraft-stencil</code>, <code>.vssx</code> and <code>.vssm</code> for it.</p>
         </section>
         <section id="not-yet">
-          <h2>What is not available yet</h2>
+          <h2>Greyed controls</h2>
           <p>These are shown but greyed, and their tips say why:</p>
           <ul>
             <li><strong>New Stencil (Metric)</strong> and <strong>New Stencil (US Units)</strong> at the foot of More Shapes, and New Stencil (US Units) and New Stencil (Metric) on the Developer tab.</li>
@@ -107,7 +107,12 @@
             <li><strong>Edit Stencil</strong>, <strong>Save</strong>, <strong>Save As...</strong> and <strong>Properties...</strong> on a stencil title's menu.</li>
             <li><strong>My Shapes</strong> in More Shapes, and <strong>Add to My Shapes</strong> on a master's menu.</li>
           </ul>
-          <p>So you cannot change the masters of a stencil in the Shapes window, or make an empty stencil there: these controls come in DiaCraft 0.3.1. In DiaCraft 0.2.8 the commands behind them are there: New Stencil, Edit Stencil, Save Stencil, Save Stencil As and Close Stencil make, change, save and close a stencil from the command line, the control channel or an agent. My Shapes and Add to My Shapes work with the stencils you keep for yourself. The Document Stencil and master names says how a stencil is edited, and My Shapes where yours are kept.</p>
+          <p>So you cannot change the masters of a stencil in the Shapes window, or make an empty stencil there. The commands behind these controls work from the command line, the control channel or an agent:</p>
+          <ul>
+            <li>New Stencil, Edit Stencil, Save Stencil, Save Stencil As and Close Stencil make, change, save and close a stencil.</li>
+            <li>My Shapes and Add to My Shapes work with the stencils you keep for yourself.</li>
+          </ul>
+          <p>The Document Stencil and master names says how a stencil is edited, and My Shapes where yours are kept.</p>
         </section>
       </article>
       <aside class="rail">
@@ -118,7 +123,7 @@
             <li><a href="#use"><span>Use its shapes</span></a></li>
             <li><a href="#close"><span>Close a stencil</span></a></li>
             <li><a href="#save"><span>Save shapes as a stencil</span></a></li>
-            <li><a href="#not-yet"><span>What is not available yet</span></a></li>
+            <li><a href="#not-yet"><span>Greyed controls</span></a></li>
           </ol>
         </nav>
       </aside>

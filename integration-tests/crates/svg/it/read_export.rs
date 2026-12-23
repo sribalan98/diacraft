@@ -2,8 +2,10 @@
 //! an x for every letter, a group, and the names the writer puts in each shape's `<title>`. What a paste of the program's own picture gets.
 
 use diacraft_doc::{Document, RowKey, Shape, ShapeType};
+use diacraft_fonts::FontDb;
+use diacraft_fonts::synth::SynthFont;
 use diacraft_render::Renderer;
-use diacraft_svg::read::{Feature, ReadError};
+use diacraft_svg::read::{Feature, Limits, ReadError, read};
 use diacraft_svg::{SvgOptions, export_page};
 use diacraft_testkit::build::ShapeBuilder;
 
@@ -114,6 +116,29 @@ fn a_page_the_program_wrote_comes_back_with_the_paper_and_its_shapes_in_order() 
 }
 
 #[test]
+fn text_in_a_family_whose_name_holds_a_number_or_a_comma_comes_back_in_that_family() {
+    for name in ["Numbered 2", "Narrow, Tall", "It's 1", "A\\B"] {
+        let mut db = FontDb::bundled();
+        assert_eq!(db.add_font_data(SynthFont::new(name).ascii(500).build()).added, 1, "{name}");
+        let label = rect(1, 0.5, 1.0, 3.0, 1.0)
+            .named("Label", "Label")
+            .cell("FillPattern", "0")
+            .cell("LinePattern", "0")
+            .text("Hello")
+            .row_cell("Character", None, RowKey::Ix(0), "Size", "0.3")
+            .row_cell("Character", None, RowKey::Ix(0), "Font", name);
+        let out = export_page(&mut Renderer::with_fonts(db), &one_page(vec![label]), 1, &SvgOptions::default()).expect("exports");
+        let s = match read(&out.bytes, &Limits::default()) {
+            Ok(s) => s,
+            Err(e) => panic!("the program's own picture of text in `{name}` is refused: {e:?}"),
+        };
+        let shapes = top(&s);
+        let label = titled(&shapes, "Label");
+        assert_eq!(row_txt(&label.sheet, "Character", 0, "Font").as_deref(), Some(name));
+    }
+}
+
+#[test]
 fn the_shapes_keep_their_frames_paint_and_text() {
     let s = ok(&written(&drawn()));
     let shapes = top(&s);
@@ -179,4 +204,56 @@ fn what_the_export_draws_with_a_clip_that_cuts_is_refused_whole() {
     // From the middle the bands stay within the shape: the clip changes nothing, and the bands come back as shapes.
     let centred = ok(&written(&one_page(vec![square("10")])));
     assert!(all_shapes(&centred.document, centred.page).len() > 3, "the bands");
+}
+
+#[test]
+fn a_slanted_gradient_over_a_box_that_is_not_square_comes_back_with_its_own_angle_and_stops() {
+    // The gradient is laid out in the unit square and stretched to the box, so the angle and the places of the stops are the box's own and not the page's.
+    let slanted = |degrees: f64| {
+        stops(
+            rect(1, 0.5, 1.0, 3.0, 1.0)
+                .named("Slanted", "Slanted")
+                .cell("LinePattern", "0")
+                .cell("FillGradientEnabled", "1")
+                .cell("FillGradientDir", "0")
+                .cell("FillGradientAngle", &degrees.to_radians().to_string()),
+            &[("#FF0000", 0.0), ("#0000FF", 1.0)],
+        )
+    };
+    for degrees in [30.0, 45.0, 60.0] {
+        let s = ok(&written(&one_page(vec![slanted(degrees)])));
+        let shapes = top(&s);
+        let sheet = &titled(&shapes, "Slanted").sheet;
+        let angle = num(sheet, "FillGradientAngle").to_degrees();
+        assert!((angle - degrees).abs() < 0.1, "{degrees} degrees came back as {angle}");
+        let place = |ix| row_num(sheet, "FillGradient", ix, "GradientStopPosition").expect("a place");
+        assert!(place(0).abs() < 0.001 && (place(1) - 1.0).abs() < 0.001, "{degrees} degrees: stops at {} and {}", place(0), place(1));
+    }
+}
+
+#[test]
+fn a_gradient_on_boxes_of_every_shape_comes_back_with_its_angle_and_stops() {
+    for (width, height) in [(3.0, 1.0), (1.0, 3.0), (2.0, 2.0)] {
+        for degrees in [0.0f64, 30.0, 90.0, 135.0, 300.0] {
+            let shape = stops(
+                rect(1, 0.5, 0.5, width, height)
+                    .named("Slanted", "Slanted")
+                    .cell("LinePattern", "0")
+                    .cell("FillGradientEnabled", "1")
+                    .cell("FillGradientDir", "0")
+                    .cell("FillGradientAngle", &degrees.to_radians().to_string()),
+                &[("#FF0000", 0.0), ("#00FF00", 0.25), ("#0000FF", 1.0)],
+            );
+            let s = ok(&written(&one_page(vec![shape])));
+            let shapes = top(&s);
+            let sheet = &titled(&shapes, "Slanted").sheet;
+            let angle = num(sheet, "FillGradientAngle").to_degrees();
+            let turn = (angle - degrees).rem_euclid(360.0);
+            assert!(turn.min(360.0 - turn) < 0.1, "{degrees} degrees on {width} x {height} came back as {angle}");
+            for (ix, want) in [(0, 0.0), (1, 0.25), (2, 1.0)] {
+                let got = row_num(sheet, "FillGradient", ix, "GradientStopPosition").expect("a place");
+                assert!((got - want).abs() < 0.001, "{degrees} degrees on {width} x {height}: stop {ix} at {got}, wanted {want}");
+            }
+        }
+    }
 }

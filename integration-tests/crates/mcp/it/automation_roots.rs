@@ -26,8 +26,6 @@ struct Server<'w> {
     next: u64,
 }
 
-}
-
 impl World {
     fn new() -> World {
         static NEXT: AtomicUsize = AtomicUsize::new(0);
@@ -69,7 +67,7 @@ impl<'w> Server<'w> {
     /// One message through the loop, with the roots in force; the reply.
     fn send(&mut self, message: &Value) -> Value {
         let input = lines(std::slice::from_ref(message));
-        let replies = file_access::confine(Some(&self.world.roots), || talk_on(&mut self.backend, &input));
+        let replies = file_access::confine_automation(Some(&self.world.roots), || talk_on(&mut self.backend, &input));
         replies.into_iter().next().unwrap()
     }
 
@@ -97,6 +95,8 @@ fn png() -> Vec<u8> {
         encoder.write_header().unwrap().write_image_data(&[160u8; 8 * 8 * 4]).unwrap();
     }
     bytes
+}
+
 /// A refusal in words: the rule and the flag, and nothing of the path.
 fn rule(world: &World, words: &str, flag: &str) {
     assert!(words.contains("automation") && words.contains(flag), "{words}");
@@ -215,7 +215,7 @@ fn the_server_tells_the_client_where_it_may_read_and_write() {
     let words = reply["result"]["instructions"].as_str().unwrap();
     assert!(words.contains(&world.roots.read_roots()[0]) && words.contains(&world.roots.write_roots()[0]), "{words}");
     assert!(words.contains("read") && words.contains("write"), "{words}");
-    // With no roots the server says its files are not limited.
+    // With no roots the server says its files are not limited to a folder, and that network shares and device paths are refused.
     let mut free = Backend::Headless(Box::new(Session::new()));
     let reply = talk_on(
         &mut free,
@@ -226,7 +226,7 @@ fn the_server_tells_the_client_where_it_may_read_and_write() {
         )]),
     );
     let words = reply[0]["result"]["instructions"].as_str().unwrap();
-    assert!(words.contains("not limited"), "{words}");
+    assert!(words.contains("not limited to any folder") && words.contains("network shares and device paths are refused"), "{words}");
 }
 
 #[test]

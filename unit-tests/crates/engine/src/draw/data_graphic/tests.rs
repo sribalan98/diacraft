@@ -1,3 +1,5 @@
+use diacraft_doc::{Cell, CellAddr, RowKey, SectionKey, Shape, ShapeType, Value};
+
 use super::*;
 
 #[test]
@@ -26,4 +28,22 @@ fn a_range_that_is_no_range_gives_no_share() {
     ] {
         assert_eq!(share_of(value, min, max), None, "{value} {min} {max}");
     }
+}
+
+#[test]
+fn a_row_the_shape_marks_deleted_names_no_design_and_no_shape() {
+    let mut shape = Shape::new(2);
+    shape.kind = ShapeType::Group;
+    let sheet = std::sync::Arc::make_mut(&mut shape.sheet);
+    let cell = |row| CellAddr::in_row("User", None, RowKey::name(row), "Value");
+    sheet.set_cell(&cell(MARK_ROW), Cell::constant(Value::from_text("salt-horizon"))).unwrap();
+    sheet.set_cell(&cell(HOST_ROW), Cell::with_formula("Sheet.1!Width", None)).unwrap();
+    assert!(is_graphic(&shape));
+    assert_eq!(host_of(&shape), Some(1));
+    let sheet = std::sync::Arc::make_mut(&mut shape.sheet);
+    for row in [MARK_ROW, HOST_ROW] {
+        sheet.row_mut(&SectionKey::new("User", None), &RowKey::name(row)).unwrap().del = true;
+    }
+    assert!(!is_graphic(&shape));
+    assert_eq!(host_of(&shape), None);
 }

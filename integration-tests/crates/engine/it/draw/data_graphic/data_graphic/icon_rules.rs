@@ -1,4 +1,4 @@
-//! The rules of an Icon Set item in the saved form, the host's layout row and the border (the reference census case of 2026-12-11).
+//! The rules of an Icon Set item in the saved form, the host's layout row and the border.
 //! The commands are called through `Session::execute`; a master as a reference file holds it is built in the test.
 
 use std::sync::Arc;
@@ -9,8 +9,8 @@ use diacraft_engine::draw::data_graphic::definition::{self, ItemType, Operator};
 use serde_json::{Value as Json, json};
 
 use super::{doc, shape, user_of};
-use crate::edit::drop_shape;
-use crate::native_common::Dir;
+use crate::draw::shapes::edit::drop_shape;
+use crate::support::native_common::Dir;
 use crate::{blank_session, check_session, run};
 
 // ---- reading the rows ----------------------------------------------------------------------------------------------------------
@@ -110,7 +110,7 @@ fn an_icon_sets_rules_are_visdgfield_rows_and_one_formula_and_no_row_of_diacraft
         ("visDGDefaultPos", "0"),
         ("visDGCalloutItem", "19"),
         ("msvCalloutIconCount", "5"),
-        // The icon number is the style master's: the fourth icon of Traffic signal 1, as read.
+        // The icon number is the style master's: the fourth icon of Traffic signal 1.
         ("msvCalloutIconNumber", "3"),
     ] {
         assert_eq!(user(&member.sheet, row).as_deref(), Some(want), "{row}");
@@ -422,11 +422,11 @@ fn the_border_is_written_only_with_an_item_at_the_default_position() {
     check_session(&s).unwrap();
 }
 
-// ----: three items, the border and the page, as the 2024 build has them ---------------------------
+// ----: three items, the border and the page, as the 2024 build has them ------------------------------------------------------------
 
 /// Three items made in this order: Progress as an Icon Set of Traffic signal 1 at Right and Top, Status as an Icon Set of Flags, and Name as a Text callout; the last two at the default position
 /// or, with `own`, at their own.
-pub(super) fn mixed(own: bool) -> Json {
+pub(crate) fn mixed(own: bool) -> Json {
     let place = |mut item: Json| {
         if own {
             item["horizontal"] = json!("left");

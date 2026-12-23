@@ -1,36 +1,34 @@
-//! A container's size: the box that holds its members, Fit to Contents, the automatic resizing, and the shapes on its edges.
+//! A container's size: the box that holds its members, Fit to Contents, the automatic resizing and the shapes on its edges (`docs/commands/containers.md`).
+//! A design's box is made deep enough that its heading's share holds
+//! the strip.
 //!
-//! (ours where the specifications are silent: "Fit to Contents resizes the container to just enclose its shapes", Automatic Resize
-//! None, Expand as Needed or Always Fit to Contents). **The box a container needs** is the box that holds its members' boxes, grown by its margin on every side and by the
-//! heading's strip on the heading's side (the strip is part of the container, so a member never lies under it). A design's heading is a share of its box, so its box is made deep enough that the share
-//! holds the strip it is. Fit to Contents makes the container exactly that box; Always Fit
-//! to Contents does it after every change of a member; Expand as Needed makes the container the box that holds both what it is and what it needs, so it grows and never
-//! shrinks; None leaves its size alone. A container with no member is not resized (there is nothing to hold). A container that is turned or flipped, or is a group that is no design's, is not
-//! resized (the box of its members is not square to it): the command says so. A container that holds itself through its members (a cycle in a file) is left alone. A container on
-//! a locked layer is not resized either, and the command notes it; the ones above it are fitted round it as it is.
+//! Not resized: a container with no member, a turned or flipped one and a group that is no design's (the command says so), one that holds itself
+//! through a loop, and one on a locked layer, which is noted and round which the ones above it are fitted as it is.
 //!
-//! **One plan, one write.** A container's own change of size changes the box the container above it needs, so the fit goes up the nesting. It is **planned in memory, in one
-//! pass**: the containers a fit reaches (the ones named and every container above them) are put in order, each after the containers it holds, and each one's new box is worked out
-//! from its members' boxes with the boxes already planned for the containers among them. Nothing is read twice and nothing is written until the plan is whole; then every container
-//! is sized in one write (`draw::shapes::resize_cells`) and the page is recalculated once. **A command fits at most [`MAX_FITTED`] containers**: a plan that reaches more (a
-//! thousand containers that hold the same shapes) is refused in words before anything is written, and a thousand levels of nesting are a thousand containers, not a thousand
-//! passes (the security scan's third finding). The work is the edit's one budget (`page::Work`), and each container sized is charged in proportion to the page.
+//! One plan, one write: the containers a fit reaches (those named and every one above them) are ordered each after the ones it holds and planned in
+//! memory from their members' boxes, then sized in one write (`draw::shapes::resize_cells`), and the page is recalculated once. A plan past
+//! [`MAX_FITTED`] containers is refused in words before anything is written; the work is the edit's one budget (`page::Work`).
 
 use std::collections::{HashMap, HashSet};
 
-use diacraft_doc::Document;
+use diacraft_doc::{Document, SheetRef};
 
 use super::lists;
 use super::page::{Page, Rect, Unique, Work};
 use super::settings::{Resize, Settings};
+use crate::draw::move_lock::MoveLock;
 use crate::draw::shapes::{move_each, resize_cells};
 use crate::draw::ties::ON_EDGE;
-use crate::draw::{Problem, settle};
+use crate::draw::{Problem, protect, settle};
 use crate::stencil::container::{Side, StyleSpec, find_style};
 
 /// The most containers one command fits (the ones it is asked to fit and every one above them). A hundred levels of nesting is a drawing; thousands of containers that hold the same
 /// shapes are not, and the plan is refused before anything is written.
 pub const MAX_FITTED: usize = 4_096;
+
+/// How near the edge a shape has to lie on an axis a move lock holds to be attached there, in inches on paper. In the reference application one 0.05 inch off is attached and one 0.75 inch off is not;
+/// the number between is ours.
+const AT_EDGE_INCHES: f64 = 0.1;
 
 /// The smallest a container is made, in drawing units: a box of no width or height is not a box.
 const LEAST: f64 = 1.0e-3;
@@ -56,6 +54,8 @@ struct Plan {
     moves: Moves,
     /// Where the container is in the page's list and its style, for the outline to be made again for the new size, when it is one of the gallery's.
     outline: Option<(usize, &'static StyleSpec, Side, f64)>,
+}
+
 /// Shapes to move and the distance each goes by, in drawing units.
 pub(super) type Moves = Vec<(u32, (f64, f64))>;
 
@@ -92,8 +92,6 @@ pub(super) fn needed(page: &Page<'_>, id: u32, settings: &Settings, planned: &Ha
     let Some(r) = all else { return Ok(None) };
     let m = settings.margin;
     Ok(Some(Rect { x0: r.x0 - m, y0: r.y0 - m, x1: r.x1 + m, y1: r.y1 + m }))
-}
-
 }
 
 /// The containers a fit reaches, each after the containers it holds: `ids` and every container above them, in the order a plan can take them (a container's members that are
@@ -217,20 +215,48 @@ pub(super) fn edge_moves(page: &Page<'_>, id: u32, to: &Rect) -> Result<Moves, P
         let ties = page.ties(member)?;
         let Some(edge) = ON_EDGE.iter().position(|code| ties.contains(*code, id)) else { continue };
         let Some(b) = page.bounds(member)? else { continue };
-        let (cx, cy) = b.centre();
-        let (dx, dy) = match edge {
-            0 => (to.x0 - cx, 0.0),
-            1 => (to.x1 - cx, 0.0),
-            2 => (0.0, to.y1 - cy),
-            _ => (0.0, to.y0 - cy),
-        };
-        // Along the edge it keeps its place, within the box.
-        let (dx, dy) = if edge < 2 { (dx, (cy.clamp(to.y0, to.y1) - cy) + dy) } else { ((cx.clamp(to.x0, to.x1) - cx) + dx, dy) };
-        if dx != 0.0 || dy != 0.0 {
-            moves.push((member, (dx, dy)));
+        let by = onto_edge(&b, edge, to);
+        if by != (0.0, 0.0) {
+            moves.push((member, by));
         }
     }
     Ok(moves)
+}
+
+/// The distance that takes the middle of the box `b` to the edge `edge` of the box `to` (0 to 3: left, right, top, bottom). Along the edge it keeps its place, within the box.
+fn onto_edge(b: &Rect, edge: usize, to: &Rect) -> (f64, f64) {
+    let (cx, cy) = b.centre();
+    let along = (cx.clamp(to.x0, to.x1) - cx, cy.clamp(to.y0, to.y1) - cy);
+    match edge {
+        0 => (to.x0 - cx, along.1),
+        1 => (to.x1 - cx, along.1),
+        2 => (along.0, to.y1 - cy),
+        _ => (along.0, to.y0 - cy),
+    }
+}
+
+/// How the shape `id` moves when a person attaches it to the edge `edge` of the container `container`. **A move lock holds the shape on its axis**: a shape at the edge on that axis,
+/// within [`AT_EDGE_INCHES`], is attached and keeps its place there, and one farther off is refused in words that name the lock, as it cannot be put on the edge.
+pub(super) fn attach_move(page: &Page<'_>, id: u32, container: u32, edge: usize) -> Result<(f64, f64), Problem> {
+    let to = page.bounds(container)?.ok_or_else(|| Problem::failed("the container has no box"))?;
+    let (Some(b), Some(at)) = (page.bounds(id)?, page.shape_ref(id)) else { return Ok((0.0, 0.0)) };
+    let (dx, dy) = onto_edge(&b, edge, &to);
+    let lock = MoveLock::of(&page.reader, &SheetRef::Shape(at.clone()));
+    let off = |by: f64| by.abs() > AT_EDGE_INCHES * page.k;
+    let (cell, way, across) = if lock.x && off(dx) {
+        ("LockMoveX", "left and right", edge < 2)
+    } else if lock.y && off(dy) {
+        ("LockMoveY", "up and down", edge >= 2)
+    } else {
+        return Ok((dx, dy));
+    };
+    let side = ["left", "right", "top", "bottom"].get(edge).copied().unwrap_or("bottom");
+    let place = if across { format!("away from the {side} edge") } else { format!("past the end of the {side} edge") };
+    let name = protect::name_of(page.doc, &at, id);
+    Err(Problem::failed(format!(
+        "{name} is locked against moving {way} (`{cell}`) and lies {place} of container {container}, so it was not attached{}",
+        protect::CLEAR_LOCK
+    )))
 }
 
 /// Fits the containers `ids` and, in turn, the containers above each one that changes size: planned in one pass, written in one. `forced` is the Fit to Contents

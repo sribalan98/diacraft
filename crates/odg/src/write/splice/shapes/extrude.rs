@@ -2,34 +2,34 @@
 //! the attributes the cells make are written again on the shape's `draw:enhanced-geometry`, and what else the element says stays. A save into the file edits the element's start tag in
 //! place; a save of the model makes the element it writes back. Which attributes the cells make is [`crate::extrusion`]'s.
 //!
-//! **What a shape shows** is its own cells, or what its theme, master or style sheet give it, which the caller works out ([`super::WriteOptions::shown_effects`]). A shape never gets
-//! those cells into its own sheet or into DiaCraft's data; its fingerprints cover the cells it holds, and an extrusion made partly from inherited values gets a **record** in the data
-//! By which a read leaves the shape inheriting.
+//! **What a shape shows** is its own cells, or what its theme, master or style sheet give it, which the caller works out ([`super::super::super::WriteOptions::shown_effects`]). A shape never gets
+//! those cells into its own sheet or into DiaCraft's data; its fingerprints cover the cells it holds, and an extrusion made partly from inherited values gets a **record** in the data,
+//! by which a read leaves the shape inheriting.
 //!
-//! **A part whose cells say what they said** keeps the file's attributes (the light direction another program chose, a depth part way in front of the shape): the cells were read from them
-//! And writing them again from the cells would lose what no cell holds.
+//! **A part whose cells say what they said** keeps the file's attributes (the light direction another program chose, a depth part way in front of the shape): the cells were read from them,
+//! and writing them again from the cells would lose what no cell holds.
 
 use std::sync::Arc;
 
 use diacraft_doc::{RawAttrs, RawElement, Shape, Sheet};
 
-use super::WriteError;
-use super::attrs::TagEdit;
-use super::compare::NewShape;
-use super::emit::Pfx;
-use super::frame::Editor;
-use super::kept::Need;
-use super::own::{Tier2Delta, Tier2Edit};
-use super::scan::{DR3D_URI, DRAW_URI, Kid, ScanPage, ScanShape};
-use super::splice::escape_value;
+use super::super::super::WriteError;
+use super::super::super::changes::compare::NewShape;
+use super::super::super::elements::frame::Editor;
+use super::super::super::elements::own::{Tier2Delta, Tier2Edit};
+use super::super::super::markup::emit::Pfx;
+use super::super::super::markup::kept::Need;
+use super::super::super::markup::scan::{DR3D_URI, DRAW_URI, Kid, ScanPage, ScanShape};
+use super::super::attrs::TagEdit;
+use super::super::escape_value;
 use crate::ext::fingerprint::Key;
 use crate::ext::payload::Tier2;
 use crate::ext::tier3::Natives;
 use crate::extrusion::{self, Extrusion, Name, Part, Record, Stamped};
-use crate::read::names::Ns;
+use crate::read::values::names::Ns;
+
 const ON: Name = (Ns::Draw, "extrusion");
 const VIEWPOINT: Name = (Ns::Draw, "extrusion-viewpoint");
-
 
 /// What a save does to the extrusion of a shape of the file.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -76,7 +76,7 @@ pub(crate) struct Extruded {
 
 /// What [`Editor::held_extrusion`] gives.
 #[derive(Debug, Default)]
-pub(super) struct HeldExtrusion {
+pub(in crate::write) struct HeldExtrusion {
     pub element: Option<RawElement>,
     pub colour: Option<String>,
     pub stamped: Vec<Stamped>,
@@ -100,6 +100,9 @@ impl Of<'_> {
     }
 }
 
+impl Editor<'_, '_> {
+    /// What the shape of `n` shows of the effect cells that it does not hold itself, now and as the file was read or saved ([`super::super::super::WriteOptions::shown_effects`]).
+    pub(in crate::write) fn shown_effects(&self, n: &NewShape) -> (Option<Arc<Sheet>>, Option<Arc<Sheet>>) {
         let diacraft_doc::Owner::Page(page) = n.at.owner else { return (None, None) };
         let key = (page, n.shape.id);
         (self.work.shown.get(&key).map(Arc::clone), self.work.shown_before.get(&key).map(Arc::clone))
@@ -156,7 +159,7 @@ impl Of<'_> {
     /// What a save of the model writes of the extrusion of the file's geometry element `el` it writes back for the shape of `n` on `page`: the element as it is to be (`None`: as it is), the
     /// sides' colour for the style, and the fingerprints. `style` is the automatic style the shape named in its file, whose colour of the sides the fingerprints cover while the element
     /// is written as it was.
-    pub(super) fn held_extrusion(
+    pub(in crate::write) fn held_extrusion(
         &mut self,
         el: &RawElement,
         n: &NewShape,
@@ -168,13 +171,13 @@ impl Of<'_> {
         let shape = &*n.shape;
         let sheet = shown.as_deref().unwrap_or(&shape.sheet);
         let mut out = HeldExtrusion::default();
-        // A 1-D shape's effect cells are DiaCraft's data only.
-        if shape.sheet.cell("BeginX").is_some() {
+        if one_dimensional(shape) {
             return Ok(out);
         }
         self.work.charge_steps(el.attrs.len())?;
-        // The attributes of the element the cells may make, each by its place.
-        let mut held: Vec<(Name, usize, &str)> = Vec::new();
+        let held = self.held_extrusion_attributes(el, page, pfx);
+        let of = |name: Name| held.iter().find(|(n, _, _)| *n == name).map(|(_, _, v)| (*v).to_owned());
+        out.stamped = self.stamp_held_extrusion(style, &held)?;
         let edit = held_edit(shape, (shown.as_deref(), before.as_deref()), of(VIEWPOINT).as_deref());
         let read = held_attribute(shape, crate::read::EXTRUSION_PARTS_HELD);
         let unchanged = |part: Part| read.is_some_and(|read| extrusion::part_unchanged(read, part, sheet));
@@ -217,22 +220,30 @@ impl Of<'_> {
         out.element = Some(RawElement { name: el.name.clone(), attrs: RawAttrs::from_pairs(pairs), children: el.children.clone() });
         Ok(out)
     }
-}
 
+    /// The attributes of `el` that the extrusion cells may make, each by its place.
+    fn held_extrusion_attributes<'a>(&self, el: &'a RawElement, page: &ScanPage, pfx: &Pfx) -> Vec<(Name, usize, &'a str)> {
+        let mut held: Vec<(Name, usize, &'a str)> = Vec::new();
         for (at, (key, value)) in el.attrs.iter().enumerate() {
             let Some((prefix, local)) = key.split_once(':').filter(|(p, _)| *p != "xmlns") else { continue };
             let Some(name) = extrusion::made_names().find(|(_, l)| *l == local) else { continue };
-            let uri = match super::kept::own_binding(&el.attrs, prefix) {
+            let uri = match super::super::super::markup::kept::own_binding(&el.attrs, prefix) {
                 Some(uri) => Some(uri.to_owned()),
                 None => match self.need(page, prefix, pfx, (false, None)) {
+                    Need::Bound(uri) | Need::Declare(uri) => Some(uri),
+                    Need::Unknown => None,
                 },
             };
             if uri.as_deref() == Some(uri_of(name.0)) && !held.iter().any(|(n, _, _)| *n == name) {
                 held.push((name, at, value));
             }
         }
+        held
+    }
+
+    /// While nothing is written, the fingerprints are over what the file's element and style say.
+    fn stamp_held_extrusion(&mut self, style: Option<&str>, held: &[(Name, usize, &str)]) -> Result<Vec<Stamped>, WriteError> {
         let of = |name: Name| held.iter().find(|(n, _, _)| *n == name).map(|(_, _, v)| (*v).to_owned());
-        // While nothing is written, the fingerprints are over what the file's element and style say.
         if of(ON).is_some() {
             let secondary = match style.filter(|name| !name.is_empty()) {
                 Some(name) => self.remainder_of(name)?.and_then(|kept| {
@@ -240,8 +251,17 @@ impl Of<'_> {
                 }),
                 None => None,
             };
-            out.stamped = stamped_as_held(|n| if n.1 == extrusion::SECONDARY { secondary.clone() } else { of(n) });
+            return Ok(stamped_as_held(|n| if n.1 == extrusion::SECONDARY { secondary.clone() } else { of(n) }));
         }
+        Ok(Vec::new())
+    }
+}
+
+/// Whether the shape is one-dimensional, whose effect cells are DiaCraft's data only.
+fn one_dimensional(shape: &Shape) -> bool {
+    shape.sheet.cell("BeginX").is_some()
+}
+
 /// Whether the two sheets hold the same effect cells. (The cells are compared first: the stamps are made only where they differ.)
 fn same_effects(a: &Sheet, b: &Sheet) -> bool {
     extrusion::CELLS.iter().all(|name| a.cell(name) == b.cell(name)) || extrusion::stamp(a) == extrusion::stamp(b)
@@ -271,7 +291,7 @@ fn record_of(sheet: &Sheet, value: impl Fn(Name) -> Option<String>) -> String {
 /// or no perspective that is on to move the viewpoint of.
 fn planned(edit: ExtrusionEdit, sheet: &Sheet, was: Option<&Sheet>, held: &dyn Fn(Name) -> Option<String>, of: &Of<'_>) -> Option<Plan> {
     let says = held(ON);
-    let on = says.as_deref().and_then(crate::read::units::boolean) == Some(true);
+    let on = says.as_deref().and_then(crate::read::values::units::boolean) == Some(true);
     let viewpoint = held(VIEWPOINT);
     match edit {
         ExtrusionEdit::Off => {
@@ -329,18 +349,18 @@ fn sides_followed_the_fill(was: &Shape, now: &Shape) -> bool {
 }
 
 /// The fingerprints over everything the extrusion `made` says, for an element written from it whole.
-pub(super) fn stamped_of(made: &Extrusion) -> Vec<Stamped> {
+pub(in crate::write) fn stamped_of(made: &Extrusion) -> Vec<Stamped> {
     extrusion::stamped(|n| said_by(made, n))
 }
 
 /// The record of an element written whole from `made`, whose cells are `sheet`'s, when the shape takes some of them from elsewhere.
-pub(super) fn record_of_whole(made: &Extrusion, sheet: &Sheet) -> String {
+pub(in crate::write) fn record_of_whole(made: &Extrusion, sheet: &Sheet) -> String {
     record_of(sheet, |n| said_by(made, n))
 }
 
 /// The attributes of the extrusion `made` on the start tag of a geometry element the writer makes, put after `text`, with the declaration of their second namespace; each is noted in
 /// `wrote` for the check of the bytes made.
-pub(super) fn new_attributes(made: &Extrusion, pfx: &Pfx, text: &mut String, wrote: &mut Vec<(Ns, &'static str)>) {
+pub(in crate::write) fn new_attributes(made: &Extrusion, pfx: &Pfx, text: &mut String, wrote: &mut Vec<(Ns, &'static str)>) {
     // A prefix the element's own names do not use.
     let three_d = if pfx.draw == "dr3d" || pfx.svg == "dr3d" { "dr3d1" } else { "dr3d" };
     if made.attrs.iter().any(|((ns, _), _)| *ns == Ns::Dr3d) {
@@ -366,12 +386,12 @@ pub(crate) fn of_a_new_element(sheet: &Sheet, inherited: bool) -> Option<Extrude
 }
 
 /// Whether the edit gives a record of an inherited extrusion to data that may hold nothing else.
-pub(super) fn brings_a_record(edit: &Tier2Edit) -> bool {
+pub(in crate::write) fn brings_a_record(edit: &Tier2Edit) -> bool {
     edit.record.as_ref().is_some_and(Option::is_some)
 }
 
 /// Puts the record of an inherited extrusion on the data of a new shape `id`, which then has the shape's `ID` too.
-pub(super) fn give_record(t: &mut Tier2, record: Option<String>, id: u32) {
+pub(in crate::write) fn give_record(t: &mut Tier2, record: Option<String>, id: u32) {
     t.inherited_extrusion = record;
     if t.inherited_extrusion.is_some() && t.id.is_none() {
         t.id = Some(id);
@@ -380,20 +400,20 @@ pub(super) fn give_record(t: &mut Tier2, record: Option<String>, id: u32) {
 
 /// **The sides of an extrusion read with no colour of their own took the fill's**: where the fill changes and the sides' cell does not, the cell rides in the data, or a read of the
 /// file would give the sides the new fill's. Gives the edit's additions `delta` with it.
-pub(super) fn with_sides(delta: Option<Tier2Delta>, edit: Option<ExtrusionEdit>, was: &Shape, now: &Shape) -> Option<Tier2Delta> {
+pub(in crate::write) fn with_sides(delta: Option<Tier2Delta>, edit: Option<ExtrusionEdit>, was: &Shape, now: &Shape) -> Option<Tier2Delta> {
     if edit.is_some() || !sides_followed_the_fill(was, now) {
         return delta;
     }
     let mut carried = delta.unwrap_or_default();
     let key = diacraft_doc::CellName::new("BevelDepthColor");
-    super::own::carry(&mut carried, &key, now.sheet.cells.get(&key));
+    super::super::super::elements::own::carry(&mut carried, &key, now.sheet.cells.get(&key));
     Some(carried)
 }
 
 /// **What the data a style will carry says of an extrusion besides its fingerprints**. Once it speaks of one, it holds every cell of it that the shape holds, since a
 /// read takes from the markup only a shape whose data says nothing of one; a cell the read took from the markup is among them (the edit's `stale` keys: the data's own was left out). The
 /// record is as the save leaves the extrusion. Gives the cells added, for [`stamp_restated`] to stamp once the other fingerprints are made.
-pub(super) fn restate(t: &mut Tier2, edit: &Tier2Edit) -> Vec<&'static str> {
+pub(in crate::write) fn restate(t: &mut Tier2, edit: &Tier2Edit) -> Vec<&'static str> {
     let (model, stale) = (&*edit.model, &edit.stale);
     if let Some(record) = &edit.record {
         t.inherited_extrusion.clone_from(record);
@@ -419,7 +439,7 @@ pub(super) fn restate(t: &mut Tier2, edit: &Tier2Edit) -> Vec<&'static str> {
 }
 
 /// Stamps the cells [`restate`] added with the fingerprints the file's own attributes had when it was read.
-pub(super) fn stamp_restated(t: &mut Tier2, added: &[&'static str], natives: Option<&Natives>) {
+pub(in crate::write) fn stamp_restated(t: &mut Tier2, added: &[&'static str], natives: Option<&Natives>) {
     let Some(natives) = natives else { return };
     for name in added {
         if let Some(fp) = natives.cells.get(*name) {
@@ -428,13 +448,10 @@ pub(super) fn stamp_restated(t: &mut Tier2, added: &[&'static str], natives: Opt
     }
 }
 
-impl Editor<'_, '_> {
-    /// What the shape of `n` shows of the effect cells that it does not hold itself, now and as the file was read or saved ([`super::WriteOptions::shown_effects`]).
-    pub(super) fn shown_effects(&self, n: &NewShape) -> (Option<Arc<Sheet>>, Option<Arc<Sheet>>) {
 /// The fingerprints over an element written as the file held it, whose attributes are as `value` gives them. Over an extrusion that is off, only the bevel's types are judged: a cell stamped
 /// over one that is on says the solid was there.
 fn stamped_as_held(value: impl Fn(Name) -> Option<String>) -> Vec<Stamped> {
-    let on = value(ON).as_deref().and_then(crate::read::units::boolean) == Some(true);
+    let on = value(ON).as_deref().and_then(crate::read::values::units::boolean) == Some(true);
     let mut stamped = extrusion::stamped(value);
     stamped.retain(|(cell, _)| on || Part::On.cells().contains(cell));
     stamped
@@ -443,7 +460,7 @@ fn stamped_as_held(value: impl Fn(Name) -> Option<String>) -> Vec<Stamped> {
 /// What the held value of the extrusion of `shape`'s file element says under `name`.
 fn held_attribute<'a>(shape: &'a Shape, name: &str) -> Option<&'a str> {
     let slot = shape.ext.get()?;
-    slot.odf.held.iter().find(|h| super::is_extrusion_record(h))?.attrs.get(name)
+    slot.odf.held.iter().find(|h| super::super::super::is_extrusion_record(h))?.attrs.get(name)
 }
 
 /// Whether DiaCraft made the extrusion of the element the shape holds from values it took from its theme, master or style sheet.
@@ -464,7 +481,7 @@ fn three_d_prefix(el: &RawElement) -> (String, bool) {
     }
     let mut prefix = "dr3d".to_owned();
     let mut n = 0u32;
-    while super::kept::own_binding(&el.attrs, &prefix).is_some() && n < 1024 {
+    while super::super::super::markup::kept::own_binding(&el.attrs, &prefix).is_some() && n < 1024 {
         n += 1;
         prefix = format!("dr3d{n}");
     }
@@ -472,7 +489,7 @@ fn three_d_prefix(el: &RawElement) -> (String, bool) {
 }
 
 /// The edit a save of the model makes of the extrusion of the file's element it writes back, whose viewpoint is `viewpoint`. `shown` and `before` are what the shape shows that it does not hold,
-/// now and as the drawing was read or saved ([`super::WriteOptions::shown_effects`]).
+/// now and as the drawing was read or saved ([`super::super::super::WriteOptions::shown_effects`]).
 fn held_edit(shape: &Shape, (shown, before): (Option<&Sheet>, Option<&Sheet>), viewpoint: Option<&str>) -> Option<ExtrusionEdit> {
     // A bevel or a turn the shape takes from its theme, master or style sheet is written from what it shows: the element's own values are compared one by one ([`planned`]), so what is
     // the same stays.
@@ -489,7 +506,7 @@ fn held_edit(shape: &Shape, (shown, before): (Option<&Sheet>, Option<&Sheet>), v
     if before.is_some() && Extrusion::of(sheet, None).is_none() {
         return Some(ExtrusionEdit::Off);
     }
-    match super::held::extrusion_as_read(shape) {
+    match super::super::super::styling::held::extrusion_as_read(shape) {
         Some(true) => extrusion::viewpoint_stale(sheet, viewpoint).then_some(ExtrusionEdit::Viewpoint),
         read => {
             if Extrusion::of(sheet, None).is_some() {
@@ -506,7 +523,7 @@ fn held_edit(shape: &Shape, (shown, before): (Option<&Sheet>, Option<&Sheet>), v
 
 /// Whether a save of the model writes `shape`'s file geometry element with other extrusion attributes than it had: the element is written back with the edit the cells make
 /// ([`held_edit`]), or it is not written back and is made again from the rows and the cells ([`made_again`]).
-pub(super) fn remakes(shape: &Shape, shown: Option<&Sheet>, before: Option<&Sheet>) -> bool {
+pub(in crate::write) fn remakes(shape: &Shape, shown: Option<&Sheet>, before: Option<&Sheet>) -> bool {
     let viewpoint = shape.ext.get().and_then(|slot| {
         slot.odf.kept.kept.iter().find_map(|placed| match &placed.node {
             diacraft_doc::RawNode::Element(el) => el.attrs.get("draw:extrusion-viewpoint"),
@@ -517,13 +534,13 @@ pub(super) fn remakes(shape: &Shape, shown: Option<&Sheet>, before: Option<&Shee
 }
 
 /// Whether the geometry element the shape kept holds extrusion attributes and is not written back: its rows ride beside the path (a form the reader does not give back) or its outline was
-/// edited, so no element of the file has a stamp that matches ([`super::held::enhanced_geometry`]), and the save says the extrusion from the cells alone.
+/// edited, so no element of the file has a stamp that matches ([`super::super::super::styling::held::enhanced_geometry`]), and the save says the extrusion from the cells alone.
 fn made_again(shape: &Shape) -> bool {
     let is_geometry = |el: &RawElement| el.name.as_ref() == "draw:enhanced-geometry";
     let Some(slot) = shape.ext.get() else { return false };
     let holds_extrusion = slot.odf.kept.kept.iter().any(|placed| match &placed.node {
-        diacraft_doc::RawNode::Element(el) => is_geometry(el) && el.attrs.iter().any(|(name, _)| super::is_extrusion_attribute(name)),
+        diacraft_doc::RawNode::Element(el) => is_geometry(el) && el.attrs.iter().any(|(name, _)| super::super::super::is_extrusion_attribute(name)),
         _ => false,
     });
-    holds_extrusion && super::held::enhanced_geometry(shape, is_geometry).is_none()
+    holds_extrusion && super::super::super::styling::held::enhanced_geometry(shape, is_geometry).is_none()
 }

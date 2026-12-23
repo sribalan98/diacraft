@@ -8,10 +8,10 @@ use std::sync::Arc;
 use diacraft_doc::{Cell, CellName, Document, Row, Section, Shape, Value};
 use diacraft_odg::{Limits, SaveNote, WriteOptions, read, write_with};
 
-use crate::carry::repack;
-use crate::write_core::{Open, num_of, open, part, shape_mut};
-use crate::write_splice_flip::{drawing, id_of, keep_for_a_look, put, saved, shape_named};
-use crate::write_splice_flip2::{PLAIN_TRIANGLE, content, cubic_points, path_of, row, with_rows};
+use crate::ext::carry::repack;
+use crate::write::plan::write_core::{Open, num_of, open, part, shape_mut};
+use crate::write::plan::write_splice_flip::{drawing, id_of, keep_for_a_look, put, saved, shape_named};
+use crate::write::plan::write_splice_flip2::{PLAIN_TRIANGLE, content, cubic_points, path_of, row, with_rows};
 
 // ---- an ellipse whose axes are turned -------------------------------------------------------------------------------------------------------------------------
 

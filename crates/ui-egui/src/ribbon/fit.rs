@@ -9,9 +9,11 @@
 //! The plan is the one the sibling craft apps' ribbons use (`docs/provenance.md`); the widths here are measured from the
 //! layout each frame and are not remembered from earlier frames.
 
-/// The size of a group.
-    fn larger(self) -> Option<Level> {
-/// A group's width at each size, in points.
+mod level;
+mod widths;
+
+pub use level::Level;
+pub use widths::Widths;
 
 /// The size of each group so that the groups fit in `avail` points, if they can.
 pub fn plan(groups: &[Widths], avail: f32) -> Vec<Level> {
@@ -45,14 +47,6 @@ pub fn plan(groups: &[Widths], avail: f32) -> Vec<Level> {
     levels
 }
 
-/// Whether the row at `levels` is wider than `avail`: the case where even the smallest sizes do not fit and the row scrolls.
-pub fn overflows(groups: &[Widths], levels: &[Level], avail: f32) -> bool {
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn w(full: f32, compact: f32, folded: f32) -> Widths {
-        Widths { full, compact, folded }
-    }
-
-}
+#[path = "../../../../unit-tests/crates/ui-egui/src/ribbon/fit/tests.rs"]
+mod tests;

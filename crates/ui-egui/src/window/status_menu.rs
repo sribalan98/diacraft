@@ -1,9 +1,30 @@
+//! The Customize Status Bar menu: a right click anywhere on the status bar
+//! opens it, with fifteen items in the order, each ticked or clear, and a value at the right of some.
+//!
+//! `docs/commands/window.md` says what each item covers and how the choice is kept: one of the person's
+//! settings (`StatusBarPrefs`), never the drawing's. A click on an item turns it (`window.statusBar`) and the menu stays open;
+//! Escape or a click outside it closes it. Length takes the place of Width and Height while a 1-D shape is selected,
+//! Permissions and Upload Status show nothing on the bar, and View Shortcuts is the Presentation Mode
+//! button alone. The menu of the Switch Windows button is here too.
+
+mod status_bar_prefs;
+mod status_item;
+
+pub(crate) use status_bar_prefs::StatusBarPrefs;
+pub(crate) use status_item::StatusItem;
 
 use egui::{Align2, Rect, Response, Sense, Stroke, Ui, WidgetInfo, pos2, vec2};
+use serde_json::{Value, json};
+
+use crate::app::DiacraftApp;
+use crate::window::status_bar::page_position_of;
+use crate::window::theme::{self, Tokens, size};
+use crate::window::widgets::{self, label_colour, paint_button_bg};
 
 /// The title of the menu.
 pub const TITLE: &str = "Customize Status Bar";
 
+/// What the Macro Recording item says: DiaCraft records no macros.
 const NOT_RECORDING: &str = "Not Recording";
 
 /// What the Permissions item says: DiaCraft restricts no drawing.
@@ -38,11 +59,11 @@ impl DiacraftApp {
         }
     }
 
+    /// Which page of how many the drawing area shows, counting from 1 in the order of the tabs, without choosing the page as `DiacraftApp::page_position` does.
     fn page_of_pages(&self) -> Option<(usize, usize)> {
         let doc = self.session().document()?;
-        let current = self.ui.page.filter(|p| doc.page(*p).is_some()).or_else(|| order.first().map(|(id, _)| *id))?;
-        let n = order.iter().position(|(id, _)| *id == current).map_or(1, |i| i.saturating_add(1));
-        Some((n, order.len()))
+        let current = self.ui.page.filter(|p| doc.page(*p).is_some()).or_else(|| doc.numbered_pages().next().map(|p| p.id))?;
+        Some(page_position_of(doc, current))
     }
 
     /// The value the menu shows at the right of `item`: the page number, a selected 1-D shape's length, the language, the permissions, the
@@ -133,7 +154,7 @@ impl DiacraftApp {
         paint_button_bg(ui, rect, &resp, true, false, t, 3);
         let painter = ui.painter();
         if on {
-            paint_tick(painter, rect, t);
+            widgets::paint_tick(painter, pos2(rect.left() + MARK / 2.0, rect.center().y), 1.0, Stroke::new(1.5, t.accent));
         }
         let font = theme::font(size::LABEL);
         let ink = label_colour(t, true);
@@ -142,6 +163,7 @@ impl DiacraftApp {
         if let Some(value) = &value {
             // The value takes the room right of the name, and gives up its start before it would run over the name.
             let room = rect.right() - 10.0 - (rect.left() + MARK + name_w + 16.0);
+            let shown = crate::window::status_bar::elided(ui, value, &font, t.text_dim, room);
             let at = pos2(rect.right() - 10.0 - shown.size().x, rect.center().y - shown.size().y * 0.5);
             ui.painter().galley(at, shown, t.text_dim);
         }
@@ -175,8 +197,9 @@ impl DiacraftApp {
         resp.widget_info(|| WidgetInfo::selected(egui::Role::CheckBox, true, ticked, name));
         paint_button_bg(ui, rect, &resp, true, false, t, 3);
         if ticked {
-            paint_tick(ui.painter(), rect, t);
+            widgets::paint_tick(ui.painter(), pos2(rect.left() + MARK / 2.0, rect.center().y), 1.0, Stroke::new(1.5, t.accent));
         }
+        let shown = crate::window::status_bar::elided(ui, name, &font, label_colour(t, true), rect.right() - 10.0 - (rect.left() + MARK));
         let at = pos2(rect.left() + MARK, rect.center().y - shown.size().y * 0.5);
         ui.painter().galley(at, shown, label_colour(t, true));
         self.note(element.to_owned(), rect, true);
@@ -197,11 +220,6 @@ impl DiacraftApp {
     }
 }
 
-/// The check mark at the left of the menu's row `rect`.
-fn paint_tick(painter: &egui::Painter, rect: Rect, t: &Tokens) {
-    let c = pos2(rect.left() + MARK / 2.0, rect.center().y);
-    painter.line_segment([c + vec2(-4.0, 0.0), c + vec2(-1.0, 3.0)], Stroke::new(1.5, t.accent));
-    painter.line_segment([c + vec2(-1.0, 3.0), c + vec2(5.0, -4.0)], Stroke::new(1.5, t.accent));
-}
-
 #[cfg(test)]
+#[path = "../../../../unit-tests/crates/ui-egui/src/window/status_menu/tests.rs"]
+mod tests;

@@ -18,6 +18,7 @@ pub(super) const IDEF0: ConnectorLook = ConnectorLook {
 
 pub(in crate::stencil) const LINE: ConnectorLook = directed(0, 4);
 pub(in crate::stencil) const LINE_DOUBLE: ConnectorLook = directed(4, 4);
+
 /// Dotted Line: round dots (M13, pattern 23), no ends.
 pub(in crate::stencil) const DOTTED: ConnectorLook = ConnectorLook {
     begin: LineEnd::None,
@@ -28,8 +29,10 @@ pub(in crate::stencil) const DOTTED: ConnectorLook = ConnectorLook {
     weight_pt: None,
     compound: None,
 };
+
 /// A poly-line with a solid arrowhead at its end (Multi-Arrow).
 pub(in crate::stencil) const ARROWED: ConnectorLook = ConnectorLook::plain(LineEnd::None, LineEnd::Number(4));
+
 /// A solid arrowhead where `User.Direction` points (1 to the right, 2 to the left, 3 both ways): a line arrow's ends.
 const fn directed(begin: u8, end: u8) -> ConnectorLook {
     ConnectorLook::plain(
@@ -37,4 +40,3 @@ const fn directed(begin: u8, end: u8) -> ConnectorLook {
         LineEnd::Formula { formula: "IF(User.Direction=2,0,4)", value: end },
     )
 }
-

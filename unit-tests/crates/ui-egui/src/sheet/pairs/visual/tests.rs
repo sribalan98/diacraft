@@ -1,3 +1,5 @@
+use super::*;
+
 #[test]
 fn a_block_fills_down_each_column_in_turn_and_shape_transform_is_three_four_and_three() {
     assert_eq!(column_breaks("Shape Transform", 10, 3), [3, 4, 3], "The way the images lay Shape Transform out");

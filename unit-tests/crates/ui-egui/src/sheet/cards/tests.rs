@@ -35,6 +35,7 @@ fn a_box_is_on_offer_when_sheet_sections_offers_it_has_when_the_sheet_could_take
     let on_page = items_of(SheetKind::Page, &offers);
     let state = |label: &str| on_page.iter().find(|i| i.label == label).map(|i| (i.offer, i.section.clone(), i.variant.clone()));
     assert_eq!(state("Scratch"), Some((Offer::Offered, "Scratch".to_owned(), None)));
+    assert_eq!(state("Ellipse"), Some((Offer::Offered, "Geometry".to_owned(), Some("Ellipse".to_owned()))), "a Geometry kind carries its variant");
     assert_eq!(state("Hyperlinks").map(|s| s.0), Some(Offer::Has), "a page takes Hyperlinks and this one has them");
     assert_eq!(state("Connection Points").map(|s| s.0), Some(Offer::Elsewhere), "only a shape takes Connection Points");
     assert_eq!(state("Geometry").map(|s| s.0), Some(Offer::Elsewhere), "and Geometry");

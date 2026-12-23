@@ -1,15 +1,17 @@
 //! The engine's `.odg` path: `file.open` sniffs an OpenDocument drawing, `file.save` and `file.save_as` splice an edit into its bytes and
-//! write them, and the session keeps the file it wrote with the index the writer gave, so that a drawing saved twice is no edit the second time (Ruling
-//!). The drawings are built by hand from the standard (`odg_build.rs`); what is read back is read by the `odg` crate's reader.
+//! write them, and the session keeps the file it wrote with the index the writer gave, so that a drawing saved twice is no edit the second time. The drawings are built by hand from the standard (`odg_build.rs`); what is read back is read by the `odg` crate's reader.
 
 use diacraft_doc::Document;
 use diacraft_engine::{EngineError, Session};
 use serde_json::{Value, json};
 
-use crate::odg_build::{
+use crate::support::odg_build::{
     Dir, Drawing, content_of, frame_of, glued, id_of, names_of, open_drawing, part_bytes, part_of, read_back, rect, rect_on, same_frame,
 };
 use crate::{check_session, run};
+
+/// The cells that place the label of a line, which `connector.add` and each new route give a connector, as `diacraft:cells` lists them.
+const LABEL_CELLS: [&str; 7] = ["TextBkgnd", "TxtHeight", "TxtLocPinX", "TxtLocPinY", "TxtPinX", "TxtPinY", "TxtWidth"];
 
 /// What one case of `each_kind_of_edit_saves_as_the_edit_and_saves_again_as_no_edit` does to a session.
 pub type Edit = Box<dyn Fn(&mut Session, &Document)>;
@@ -38,8 +40,20 @@ pub fn shift(s: &mut Session, name: &str, dx: f64, dy: f64) {
 #[track_caller]
 pub fn save(s: &mut Session) -> Value {
     let saved = save_loose(s);
-    assert_clean(&saved, "a save into the file");
+    assert_clean(&saved, &format!("a save into the file{}", found_by_the_check(s, &saved)));
     saved
+}
+
+/// For the message of a save whose check found something: the first cells, sections and shapes that the file read again has another way.
+pub fn found_by_the_check(s: &Session, saved: &Value) -> String {
+    let nothing = saved["checked"]["classes"].as_array().is_none_or(Vec::is_empty);
+    let read = |path: &std::path::Path| diacraft_engine::odgfile::read_odg(&std::fs::read(path).ok()?, &diacraft_odg::Limits::default()).ok();
+    match s.path().filter(|_| !nothing).and_then(read) {
+        Some((after, _)) => {
+            format!(" ({:#?})", diacraft_engine::check::explain_odg(s.document().unwrap(), &after).iter().take(12).collect::<Vec<_>>())
+        }
+        None => String::new(),
+    }
 }
 
 /// `file.save`, which must succeed, whatever the check after it says.
@@ -61,9 +75,34 @@ pub fn assert_clean(saved: &Value, what: &str) {
     if saved.get("form").is_none() {
         return;
     }
-    if let Err(why) = crate::save_check_odg_splice::names_nothing(saved) {
+    if let Err(why) = crate::io::check::save_check_odg_splice::names_nothing(saved) {
         panic!("{what}: {why}");
     }
+}
+
+/// A Save As of a drawing of another type as a new `.odg`, whose check found no difference. (The file holds what a style sheet gave a shape as the shape's own, which the answer says in
+/// `as_values` and which is no loss.)
+#[track_caller]
+pub fn assert_new_file_clean(saved: &Value, what: &str) {
+    let checked = &saved["checked"];
+    assert_eq!((&checked["done"], &checked["classes"]), (&json!(true), &json!([])), "{what}: {checked}");
+}
+
+/// `content` without the styles that hold the label cells of a line, and how many there were: a connector of the file that the engine routed again has a style of its own, with these cells.
+pub fn without_label_styles(content: &str) -> (String, usize) {
+    let mut parts = content.split("<style:style ");
+    let mut kept = parts.next().unwrap_or_default().to_owned();
+    let mut gone = 0;
+    for part in parts {
+        let (style, rest) = part.split_once("</style:style>").unwrap_or((part, ""));
+        if style.contains("diacraft:cells=") && style.contains(";TxtPinX&quot;") {
+            kept += rest;
+            gone += 1;
+        } else {
+            kept = kept + "<style:style " + part;
+        }
+    }
+    (kept, gone)
 }
 
 /// `file.save`, which must be refused: the error's message.
@@ -453,7 +492,7 @@ fn a_connector_of_the_file_follows_a_shape_that_is_moved_and_saves_again_as_no_e
     let page = s.document().unwrap().pages.get(0).unwrap().clone();
     assert_eq!(page.connects.len(), 2, "the connector is glued at both ends: {:?}", page.connects);
     let before = dir.read("a.odg");
-    crate::odg_file::shift(&mut s, "A", 0.0, -1.0);
+    crate::io::formats::odgfile::odg_file::shift(&mut s, "A", 0.0, -1.0);
     assert_eq!(save(&mut s)["edited"], true);
     assert_ne!(dir.read("a.odg"), before);
     assert_reopens_as_saved(&dir, &mut s, "a.odg", 0);
@@ -464,8 +503,8 @@ fn a_connector_of_the_file_follows_a_shape_that_is_moved_and_saves_again_as_no_e
     assert_saves_again_as_no_edit(&dir, &mut s, "a.odg");
 }
 
-/// Every master of the built-in stencils of the first batches that drops as a shape of its own, dropped on its own and saved: all ninety-one are written (the six of the Organization Chart Shapes, among them) (ten of the original thirty natively, twenty by DiaCraft's
-/// extension, and the twenty of: a gate that refused them is gone), saved, read back and saved again with no edit; and the drop
+/// Every master of the built-in stencils of the first batches that drops as a shape of its own, dropped on its own and saved: all ninety-one are written (the six of the Organization Chart Shapes among them) (ten of the original thirty natively, twenty by DiaCraft's
+/// extension, and the twenty of the stencil libraries), saved, read back and saved again with no edit; and the drop
 /// warns of nothing. (`odg_stencils.rs` compares each with the session's by what it draws and where it connects.)
 #[test]
 fn each_master_of_the_built_in_stencils_is_saved_and_the_drop_of_none_warns() {
@@ -507,8 +546,9 @@ fn each_master_of_the_built_in_stencils_is_saved_and_the_drop_of_none_warns() {
 /// a shape whose cells are what the reader rebuilds from the markup carries no cell, section or removal, and a document file holds the masters it links
 /// to. (A master whose connection points or outline are not the plain ones is the other thing: the extension carries them.) **The connector carries one removal and its
 /// outline**: `connector.add` gives it no connection points, and the reader gives every shape four; and its outline holds `NoFill` 1, which the reader gives a
-/// segment's outline nowhere. **And its two cells that make it one the VSDX application routes** (`ObjType` 2 and `GlueType` 2, which an `.odg` cannot say), **and `ShapeSplittable` 1**
-/// (the owner's ruling of 2026-11-30: a connector DiaCraft makes may be split).
+/// segment's outline nowhere. **And its two cells that make it one the VSDX application routes** (`ObjType` 2 and `GlueType` 2, which an `.odg` cannot say), **`ShapeSplittable` 1**
+/// (a connector DiaCraft makes may be split), **the two cells of its route as 0**, for it follows its page and the reader takes its `draw:type` for a route of its own, **and the cells that place the
+/// label it does not have yet**.
 #[test]
 fn what_the_engine_drops_and_draws_is_saved_with_the_links_to_its_masters_and_nothing_else_in_diacrafts_namespace() {
     let dir = Dir::new();
@@ -519,16 +559,30 @@ fn what_the_engine_drops_and_draws_is_saved_with_the_links_to_its_masters_and_no
     let saved = save(&mut s);
     assert_eq!(saved["edited"], true, "{saved}");
     let content = content_of(&dir.read("a.odg"));
-    // What the connector's glue names keeps its `ID`, and nothing else is carried: no cell but the connector's two routable ones and its `ShapeSplittable`, no section but the connector's outline, and no
-    // removal but its connection points.
-    const ROUTABLE: &str = r#"diacraft:cells="&lt;Sheet>&lt;Cell N=&quot;GlueType&quot; V=&quot;2&quot;/>&lt;Cell N=&quot;ShapeSplittable&quot; V=&quot;1&quot;/>&lt;Cell N=&quot;ObjType&quot; V=&quot;2&quot;/>&lt;/Sheet>""#;
+    // What the connector's glue names keeps its `ID`, and nothing else is carried: no cell but the connector's two routable ones, its `ShapeSplittable`, the two of its route (0, the page's) and the place
+    // of its label, no section but the connector's outline, and no removal but its connection points.
+    const ROUTABLE: [&str; 5] = [
+        r#"&lt;Cell N=&quot;GlueType&quot; V=&quot;2&quot;/>"#,
+        r#"&lt;Cell N=&quot;ShapeSplittable&quot; V=&quot;1&quot;/>"#,
+        r#"&lt;Cell N=&quot;ObjType&quot; V=&quot;2&quot;/>"#,
+        r#"&lt;Cell N=&quot;ConLineRouteExt&quot; V=&quot;0&quot;/>"#,
+        r#"&lt;Cell N=&quot;ShapeRouteStyle&quot; V=&quot;0&quot;/>"#,
+    ];
     // A Basic Shapes master holds no `ObjType` (item 1), so a shape a connector is glued to holds the 1 the glue writes, its own.
     const PLACEABLE: &str = r#"&lt;Cell N=&quot;ObjType&quot; V=&quot;1&quot;/>"#;
     assert_eq!(
-        (content.matches("diacraft:cells=").count(), content.matches(ROUTABLE).count(), content.matches(PLACEABLE).count()),
-        (3, 1, 2),
-        "the connector's routable cells, and the `ObjType` 1 the glue gives each of the two shapes, and no other: {content}"
+        (content.matches("diacraft:cells=").count(), ROUTABLE.map(|cell| content.matches(cell).count()), content.matches(PLACEABLE).count()),
+        (3, [1; 5], 2),
+        "the connector's routable cells, and the `ObjType` 1 the glue gives each of the two shapes: {content}"
     );
+    let carried = content.split("diacraft:cells=\"").skip(1).filter_map(|rest| rest.split('"').next());
+    let mut names: Vec<&str> =
+        carried.flat_map(|cells| cells.split("&lt;Cell N=&quot;").skip(1)).filter_map(|cell| cell.split("&quot;").next()).collect();
+    names.sort_unstable();
+    let mut expected: Vec<&str> =
+        [&LABEL_CELLS[..], &["GlueType", "ShapeSplittable", "ConLineRouteExt", "ShapeRouteStyle", "ObjType", "ObjType", "ObjType"]].concat();
+    expected.sort_unstable();
+    assert_eq!(names, expected, "the cells of the three shapes, and no other: {content}");
     for carried in ["diacraft:name=", "diacraft:text="] {
         assert!(!content.contains(carried), "{carried}: {content}");
     }

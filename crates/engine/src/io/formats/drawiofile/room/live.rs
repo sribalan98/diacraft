@@ -1,5 +1,26 @@
+//! What a draw.io import's room holds while it is finished: the limit, the model and its routing snapshots, and the charges against them.
+
+use super::{CURRENT, scratch_room};
+use crate::draw::Problem;
+use diacraft_doc::Document;
 use diacraft_sheetxml::model::{Released, grown, held_bytes_of};
 
+#[derive(Debug)]
+pub(super) struct Live {
+    pub(super) limit: u64,
+    pub(super) current: Document,
+    pub(super) snapshots: Vec<Document>,
+    /// A fast upper estimate of the live versions. Only a count of distinct allocations can refuse a charge.
+    pub(super) model: u64,
+    pub(super) exact: bool,
+    pub(super) scratch: u64,
+    pub(super) refused: bool,
+}
+
+impl Live {
+    pub(super) fn admitted_scratch(&mut self, additional: u64) -> Option<u64> {
+        let (scratch, model_limit) = scratch_room(self.limit, self.scratch, additional)?;
+        crate::tally::io::room_finish_peaks(&self.snapshots, &self.current, self.model, scratch);
         if self.model > model_limit && !self.exact {
             self.model = held_bytes_of(self.snapshots.iter().chain([&self.current]), u64::MAX);
             self.exact = true;
@@ -8,6 +29,7 @@ use diacraft_sheetxml::model::{Released, grown, held_bytes_of};
     }
 
     /// Follow the changed chunks. The fast path never walks the unchanged parts of a large drawing for each page or each route.
+    pub(super) fn observe(&mut self, doc: &Document) {
         let old = std::mem::replace(&mut self.current, doc.clone());
         let added = grown(&old, doc, u64::MAX).bytes;
         let freed = Released::new().release(&old).bytes;
@@ -33,4 +55,3 @@ pub(crate) fn observe(doc: &Document) -> Result<(), Problem> {
         Ok(())
     })
 }
-

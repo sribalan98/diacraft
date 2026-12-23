@@ -1,3 +1,5 @@
+use super::super::tests::{grouped, stencils_master};
+use super::super::*;
 
 /// The master `name` of the bundled stencil that holds it, which is looked up in the table, and its figure.
 fn bundled_figure(name: &str) -> Figure {
@@ -89,6 +91,7 @@ fn a_figure_has_marks_on_its_open_paths_in_the_box_of_its_geometry_and_none_on_a
     assert_eq!(figure.pattern, 3);
     let (head, _) = &figure.fills[0];
     assert!(geom::distance(head[0], (0.3 / 0.45, 0.0)) < 1.0e-9, "the tip is on the last vertex: {head:?}");
+    assert!(head[1..3].iter().all(|p| (p.1 - 2.0 * tile_ends::UNIT).abs() < 1.0e-9), "and the head lies up the last leg, which runs down: {head:?}");
     // A closed path has no ends.
     let square = vec![(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0), (0.0, 0.0)];
     let figure = tile_figure(((0.0, 0.0), (1.0, 1.0)), &[square], Some(Ends { begin: 4, end: 4, pattern: 1 }), false).unwrap();
@@ -103,6 +106,7 @@ fn a_figure_has_marks_on_its_open_paths_in_the_box_of_its_geometry_and_none_on_a
 fn a_group_is_drawn_to_its_members_at_every_depth_in_the_box_of_them_all() {
     let (mut session, page, inner) = grouped(2);
     let outer = {
+        let third = session.execute("shape.drop", &json!({"master": "rectangle", "page": page, "x": 6.0, "y": 4.0})).unwrap()["id"].as_u64().unwrap();
         session.execute("shape.group", &json!({"ids": [inner, third], "page": page})).unwrap()["id"].as_u64().unwrap()
     };
     let scene = Scene::build_all(session.document().unwrap(), page, session.revision()).unwrap();
@@ -134,6 +138,7 @@ fn every_master_the_engine_has_can_be_drawn_and_a_round_end_is_round() {
                 _ => 0.01,
             };
             for (points, _) in &figure.areas {
+                assert!(points.iter().all(|p| p.0.is_finite() && p.1.is_finite() && p.0 > -out && p.0 < 1.0 + out), "{}: {points:?}", master.name);
             }
         }
     }
@@ -141,3 +146,21 @@ fn every_master_the_engine_has_can_be_drawn_and_a_round_end_is_round() {
     assert!(terminator.areas[0].0.len() > 16, "a stadium's ends are many small pieces: {}", terminator.areas[0].0.len());
 }
 
+/// Each hole of a sign cut from its plate is a section of its own, so the sign has many: its tile draws every one, the swimmer's head and arm above the waves among them.
+#[test]
+fn a_tile_draws_every_hole_of_a_sign_cut_from_its_plate() {
+    use diacraft_engine::doc::{Owner, Resolver, SheetRef};
+    let masters = render_agreement::every_builtin_master();
+    let master = masters.iter().find(|m| m.id == "recreation-shapes.swimming").unwrap();
+    let figure = figure_of(master).unwrap();
+    let mut session = Session::new();
+    session.execute("file.new", &json!({})).unwrap();
+    let page = session.document().unwrap().pages.iter().next().unwrap().id;
+    let drop = json!({"master": master.id, "page": page, "x": 4.0, "y": 5.0});
+    let id = u32::try_from(session.execute("shape.drop", &drop).unwrap()["id"].as_u64().unwrap()).unwrap();
+    let doc = session.document().unwrap();
+    let shape = doc.find_shape(Owner::Page(page), id).unwrap();
+    let sections = Resolver::new(doc).effective_sections(&SheetRef::Shape(shape), "Geometry").unwrap().len();
+    assert!(sections >= 10, "{sections}");
+    assert_eq!((figure.areas.len(), figure.lines.len()), (sections, 0));
+}

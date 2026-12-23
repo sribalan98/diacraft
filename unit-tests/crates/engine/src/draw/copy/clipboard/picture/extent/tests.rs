@@ -1,3 +1,5 @@
+use diacraft_color::Rgba;
+use kurbo::{Cap, Line};
 
 use super::*;
 
@@ -113,4 +115,21 @@ fn a_clip_cuts_the_box_and_a_blur_widens_it() {
     let mut e = Extent::new();
     e.fill(&square(f64::NAN, 0.0, 1.0), &black(), false);
     assert_eq!(e.whole_pixels(), None);
+}
+
+#[test]
+fn a_subpath_that_goes_nowhere_does_not_grow_the_picture() {
+    let pen = Stroke::new(0.5).with_caps(Cap::Round);
+    let mut path = BezPath::new();
+    path.move_to((1.0, 1.0));
+    path.line_to((2.0, 1.0));
+    let mut alone = Extent::new();
+    alone.stroke(&path, &pen, &black());
+    path.move_to((5.0, 5.0));
+    path.line_to((5.0, 5.0));
+    path.move_to((0.0, 4.0));
+    path.close_path();
+    let mut with = Extent::new();
+    with.stroke(&path, &pen, &black());
+    assert_eq!(with.whole_pixels(), alone.whole_pixels());
 }

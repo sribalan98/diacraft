@@ -1,8 +1,23 @@
+//! A section of a sheet.
+
+use super::{Row, RowKey, Rows, put};
+use crate::DocError;
+use crate::catalogue::keying;
+use crate::parts::package::{Ext, Kept};
+use crate::sheet::cell::Cell;
+use crate::sheet::name::{CellName, SectionName};
+use crate::sheet::order::{CellPlace, Cells};
+use crate::sheet::raw::{Passthrough, RawAttrs};
+use diacraft_sort::SharedSort as _;
+use std::sync::Arc;
+
 /// A section of this many rows or fewer is searched by a scan; a larger one has its lookup table.
 pub const ROW_SCAN_LIMIT: usize = 32;
+
 /// How many rows from the end a new row's place is looked for through ([`Section::place_for`]): past them the row goes at the end, so that a section whose rows are far out of order costs a write
 /// no more than one look through this many.
 const ORDER_SCAN: usize = 64;
+
 /// A section of a sheet.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Section {
@@ -21,6 +36,7 @@ pub struct Section {
     /// What the element holds that no field reads, tagged by format; see [`crate::package`].
     pub ext: Ext<Kept>,
 }
+
 impl Section {
     /// An empty section.
     pub fn new(name: &str, ix: Option<u32>) -> Section {
@@ -42,6 +58,7 @@ impl Section {
         self.row_position(key).and_then(|at| self.rows.get(at))
     }
 
+    pub(super) fn row_position(&self, key: &RowKey) -> Option<usize> {
         let keying = keying(self.name.as_str());
         if self.rows.len() <= ROW_SCAN_LIMIT {
             return self.rows.iter().position(|r| r.has_key(keying, key));
@@ -54,6 +71,7 @@ impl Section {
     /// is above all of them (the way a run of writes in order goes, at the cost of one look). **Only `Geometry`'s rows are placed**: the order of its rows is the order of its path, which a program
     /// that draws the rows as the file lists them draws (a row of an instance made by a resize after another resize's rows, `IX` 2 after 3 and 4, is the edge it draws last), where the rows of the other
     /// sections are found by their keys, and are put after the others as they always were.
+    pub(super) fn place_for(&self, key: &RowKey) -> usize {
         let RowKey::Ix(ix) = key else { return self.rows.len() };
         if self.name.as_str() != "Geometry" {
             return self.rows.len();
@@ -76,6 +94,7 @@ impl Section {
 
     /// Puts `row` after the others, keeping the lookup table (if one is held) as it goes, so that a run of writes that each make a row is
     /// not a run of rebuilds. The nodes that stood among the section's children move with it: **a row at the end goes ahead of a node that trailed the last row**.
+    pub(super) fn push_row(&mut self, row: Row) {
         let old_len = self.rows.len();
         self.rows.push_keeping_table(row, self.name.as_str());
         self.passthrough.children_inserted(self.cells.len(), old_len, &[old_len], true);
@@ -92,6 +111,7 @@ impl Section {
 
     /// Puts `row` at `at` as [`Section::insert_row`] does, and **keeps the lookup table of the rows** ([`Rows::insert_keeping_table`]): what a write that makes a row in the middle of a section
     /// uses, so that a run of them is not a run of rebuilds.
+    pub(super) fn insert_row_keeping_table(&mut self, at: usize, row: Row) {
         let old_len = self.rows.len();
         let at = at.min(old_len);
         self.rows.insert_keeping_table(at, row, self.name.as_str());
@@ -121,6 +141,7 @@ impl Section {
     }
 
     /// Puts `cell` under `name` among the section's own cells (the flags of a `Geometry` section), and moves the nodes that stood among them: a new cell goes ahead of the nodes that
+    /// stood after the cell before it. → the cell it replaced. Refused past [`MAX_CELLS_PER_CONTAINER`](crate::sheet::MAX_CELLS_PER_CONTAINER).
     pub fn put_cell(&mut self, name: &CellName, cell: Cell) -> Result<Option<Cell>, DocError> {
         put(&mut self.cells, &mut self.passthrough, name, cell, CellPlace::Section)
     }
@@ -157,4 +178,3 @@ impl Section {
         self.remove_rows(&gone);
     }
 }
-

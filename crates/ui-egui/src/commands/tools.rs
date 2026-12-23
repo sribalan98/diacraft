@@ -1,3 +1,16 @@
+//! The window commands of the drawing tools and of selecting and finding.
+
+use diacraft_engine::Result;
+use serde_json::{Map, Value};
+
+use super::{bad, flag, number};
+use crate::app::DiacraftApp;
+
+impl DiacraftApp {
+    /// Whether the tool or selection command `id` can run now, and if not why; `None` for an id of another area.
+    pub(super) fn tools_enabled(&self, id: &str) -> Option<std::result::Result<(), String>> {
+        Some(match id {
+            "window.find"
             | "tool.pointer"
             | "tool.connector"
             | "tool.text"
@@ -16,6 +29,16 @@
             | "edit.selectRegion"
             | "window.selectPartially"
             | "window.freeformSmoothing"
+            | "edit.select"
+            | "edit.selectAll" => self.drawing_verdict(),
+            _ => return None,
+        })
+    }
+
+    /// Runs the tool or selection command `id`; `None` for an id of another area.
+    pub(super) fn tools_command(&mut self, id: &str, p: &Map<String, Value>) -> Result<Option<Value>> {
+        match id {
+            "window.find" => self.find_command(p)?,
             "tool.pointer" => self.set_tool(crate::edit::Tool::Pointer),
             "tool.connector" => self.set_tool(crate::edit::Tool::Connector),
             "tool.area_select" => self.set_tool(crate::edit::Tool::AreaSelect),
@@ -60,3 +83,8 @@
             }
             "edit.select" => self.select_by_command(p)?,
             "edit.selectAll" => self.select_all(),
+            _ => return Ok(None),
+        }
+        Ok(Some(self.window_state()))
+    }
+}

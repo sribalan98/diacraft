@@ -1,3 +1,23 @@
+//! The ends and the length of a line or a connector, typed: what the Size & Position window's Begin X, Begin Y, End X, End Y and Length fields send
+//! (`docs/commands/shapes.md` "The ends and the length of a line").
+//!
+//! [`set_end`] puts one end at a place on the page ("Resize a 1-D shape by its
+//! endpoints"); [`set_length`] moves the free end along the line (as ROTATE-1D-1 turns it). Both are the move of `connector.reconnect` to a point
+//! ([`reconnect_unsettled`]): the end's cells become plain places, `Width`, `Angle` and the pin follow (a cell that holds a number only is written,
+//! [`follow_ends`]), the route and the label are made again, a hand edit is undone, and the place is carried
+//! into the groups' frame. A glued end is refused in words:
+//! a plain write would break its glue. **The locks** (`draw/protect.rs`): `LockBegin`, `LockEnd`, and `LockWidth` for either
+//! end, refuse in words. Both are for one shape, and Auto Size is the command's (`draw::fit_page`, in the same undo step).
+
+use diacraft_doc::{Document, SheetRef};
+
+use crate::draw::arrange::{SAME_PLACE, apply, glued_ends};
+use crate::draw::connectors::{End, Which, reconnect_unsettled};
+use crate::draw::pen::oned::follow_ends;
+use crate::draw::read::Reader;
+use crate::draw::route::P;
+use crate::draw::settle::settle;
+use crate::draw::{MAX_COORD, Problem, checked, require_shape};
 
 /// The words for an end that is glued.
 fn glued_words(id: u32, which: Which) -> String {
@@ -27,12 +47,13 @@ pub fn set_end(doc: &mut Document, page: u32, id: u32, which: Which, x: Option<f
         return Err(Problem::bad("give `x`, `y` or both"));
     }
     let wanted = (x.map(|v| checked("x", v)).transpose()?, y.map(|v| checked("y", v)).transpose()?);
-    let (_, at, begin, finish) = line_of(doc, page, id)?;
+    let (sheet, at, begin, finish) = line_of(doc, page, id)?;
     let (begin_glued, end_glued) = glued_ends(doc, page, id);
     if if which == Which::Begin { begin_glued } else { end_glued } {
         return Err(Problem::failed(glued_words(id, which)));
     }
     // `LockBegin`, `LockEnd`, and a line's `LockWidth`, leave the end where it is.
+    if let Some(refusal) = crate::draw::protect::end_refusal(doc, page, id, which == Which::Begin)? {
         return Err(refusal);
     }
     let (cells, to) = {
@@ -46,7 +67,7 @@ pub fn set_end(doc: &mut Document, page: u32, id: u32, which: Which, x: Option<f
     if (to.0 - cells.0).abs() <= SAME_PLACE && (to.1 - cells.1).abs() <= SAME_PLACE {
         return Ok(false);
     }
-    reconnect_connector(doc, page, id, which, &End::Point { x: to.0, y: to.1 })?;
+    move_end(doc, page, id, &sheet, which, to)?;
     Ok(true)
 }
 
@@ -81,10 +102,31 @@ pub fn set_length(doc: &mut Document, page: u32, id: u32, length: f64) -> Result
     };
     let to = (checked("length", to.0)?, checked("length", to.1)?);
     // The end that moves is held by its own lock, and a line's `LockWidth` keeps its length.
+    if let Some(refusal) = crate::draw::protect::end_refusal(doc, page, id, which == Which::Begin)? {
         return Err(refusal);
     }
-    reconnect_connector(doc, page, id, which, &End::Point { x: to.0, y: to.1 })?;
+    move_end(doc, page, id, &sheet, which, to)?;
     Ok(true)
 }
 
+/// Puts the end `which` of line `id` (at `sheet`) at `to`, in its parent's frame, with the cells of its frame that follow the ends, and settles the line.
+fn move_end(doc: &mut Document, page: u32, id: u32, sheet: &SheetRef, which: Which, to: P) -> Result<(), Problem> {
+    let before = doc.clone();
+    let mut frame = Vec::new();
+    {
+        let reader = Reader::new(doc);
+        let end = |x: &str, y: &str| (reader.number(sheet, x), reader.number(sheet, y));
+        let ends = match which {
+            Which::Begin => [to, end("EndX", "EndY")],
+            Which::End => [end("BeginX", "BeginY"), to],
+        };
+        follow_ends(&reader, sheet, ends, &mut frame);
+    }
+    apply(doc, frame)?;
+    reconnect_unsettled(doc, page, id, which, &End::Point { x: to.0, y: to.1 })?;
+    settle(doc, &before, page, &[id], &[])
+}
+
 #[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/draw/place/line_ends/tests.rs"]
+mod tests;

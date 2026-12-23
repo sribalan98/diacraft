@@ -10,9 +10,9 @@ use serde_json::json;
 
 use diacraft_ui_egui::ribbon::spec::{Body, Ctl, Kind, TabContext, visible_tabs};
 
-use crate::editing::key;
-use crate::submenu_sides::{click_row, rect_of, window_with_a_shape};
+use crate::edit::text::editing::key;
 use crate::support::{Rest, Window, elements_named, move_to, run_command};
+use crate::window::widgets::submenu_sides::{click_row, rect_of, window_with_a_shape};
 
 /// Windows too short for the Line menu, from the least the app takes: the size is the height that matters, in points.
 const SHORT: [[f32; 2]; 4] = [[480.0, 320.0], [900.0, 420.0], [1280.0, 500.0], [640.0, 480.0]];
@@ -109,7 +109,7 @@ pub fn bring_into_view(w: &mut Window, name: &str) -> Option<Rect> {
 }
 
 /// **The Line menu is inside the window whatever the window's height**: its rectangle is in the window, and a menu that fits is not cut (the room it was given is
-/// the window's, less a margin). Before a change the menu was as tall as its rows in a window of any height and its bottom was past the window's.
+/// the window's, less a margin). The menu was as tall as its rows in a window of any height and its bottom was past the window's.
 #[test]
 fn a_menu_taller_than_the_window_is_held_inside_the_window() {
     for size in SHORT {

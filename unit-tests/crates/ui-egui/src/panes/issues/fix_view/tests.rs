@@ -1,3 +1,4 @@
+use super::*;
 
 #[test]
 fn a_fix_has_the_words_of_its_button() {

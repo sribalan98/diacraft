@@ -1,3 +1,4 @@
+use super::super::super::package::convert::*;
 
 #[test]
 fn base64_is_rfc_4648_padded_in_lines_of_72() {

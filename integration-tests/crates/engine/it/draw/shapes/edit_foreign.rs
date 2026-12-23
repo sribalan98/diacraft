@@ -1,7 +1,6 @@
-//! A drawing from another application, edited: the connectors of a file follow a shape that is moved, whichever way it is glued.
-//!
-//! The package is built in code from the specifications' XML;
-//! no file from another application is used. It holds four shapes and four connectors the way a file holds them:
+//! A drawing from another application, edited: the connectors of a file follow a shape that is moved, whichever way it is glued. The package is built
+//! in code from the specifications' XML; no file from another
+//! application is used. It holds four shapes and four connectors the way a file holds them:
 //!
 //! * connector 20 is glued to connection points (`PAR(PNT(Sheet.n!Connections.Xk, ...))`), with a route of two rows and a label;
 //! * connector 21 is glued to the whole of shapes 12 and 13 (`ToPart` 3, `_WALKGLUE` in its end cells), with a label;
@@ -20,14 +19,15 @@ use diacraft_opc::{Limits, Package};
 use diacraft_testkit::package::{MasterSpec, PageSpec, VsdxBuilder, shape, shape_with};
 use serde_json::json;
 
-use crate::edit::{doc, drop_shape, geometry, id_of, num, route};
+use crate::draw::shapes::edit::{doc, drop_shape, geometry, id_of, num, route};
 use crate::{check_session, run};
-
-type P = (f64, f64);
 
 /// The line of a shape, which a file holds on the shape or on its style: black, a hundredth of an inch.
 const LINE: &str = r##"<Cell N="LinePattern" V="1"/><Cell N="LineColor" V="#000000"/><Cell N="LineWeight" V="0.01"/>"##;
 
+const SHAPES: [u32; 8] = [10, 11, 12, 13, 20, 21, 22, 23];
+
+const FOUR_WAYS: [(f64, f64); 4] = [(2.0, 0.0), (-2.0, 0.0), (0.0, 2.0), (0.0, -2.0)];
 
 /// How an end of a file's connector is glued.
 #[derive(Clone, Copy)]
@@ -40,6 +40,8 @@ enum Glue {
 
 /// A scratch folder under `TMPDIR`, removed on drop.
 pub(crate) struct Dir(std::path::PathBuf);
+
+type P = (f64, f64);
 
 impl Glue {
     fn formula(self) -> String {
@@ -119,6 +121,7 @@ fn blob_master() -> String {
 <Row T="LineTo" IX="5"><Cell N="X" V="0"/><Cell N="Y" V="0"/></Row></Section>"#,
     )
 }
+
 /// A connector as a file holds it: its ends at `b` and `e` (where the saved values say they are), the creation formulas of the one-dimensional
 /// frame, a route of two rows in that frame, and, with a `label`, text and the text-transform cells with the formulas a file writes. A `fixed`
 /// connector has `ConFixedCode` 1, and its last row is `Width*1`.
@@ -230,8 +233,6 @@ pub(crate) fn opened(dir: &Dir) -> Session {
     opened_with(dir, "")
 }
 
-const SHAPES: [u32; 8] = [10, 11, 12, 13, 20, 21, 22, 23];
-
 /// Every cell of every shape of the page as text: shape, section, row and cell, with `F`, `V`, `U` and `E`.
 fn dump(d: &Document) -> BTreeMap<String, String> {
     fn cell_text(c: &diacraft_doc::Cell) -> String {
@@ -341,8 +342,6 @@ fn assert_scope(before: &BTreeMap<String, String>, after: &BTreeMap<String, Stri
         }
     }
 }
-
-const FOUR_WAYS: [(f64, f64); 4] = [(2.0, 0.0), (-2.0, 0.0), (0.0, 2.0), (0.0, -2.0)];
 
 fn point(d: &Document, shape: u32, ix: u32) -> P {
     let p = connection_points(d, 1, shape).into_iter().find(|p| p.index == ix).unwrap();
@@ -503,7 +502,7 @@ fn imported_text_angles_follow_their_authored_frames_after_a_target_move_and_reo
 
 #[test]
 fn a_native_automatic_label_remains_upright_across_moves_and_a_native_reopen() {
-    let (mut session, _, target, edge) = crate::connect_style::z_pair();
+    let (mut session, _, target, edge) = crate::draw::connect::connectors::connect_style::z_pair();
     run(&mut session, "shape.set_text", json!({"id": edge, "text": "Automatic"}));
     let dir = Dir::new();
     let path = dir.path("automatic.diacraft");
@@ -766,7 +765,7 @@ pub(crate) fn middle_leg_centre(points: &[P]) -> P {
     ((leg.0.0 + leg.1.0) / 2.0, (leg.0.1 + leg.1.1) / 2.0)
 }
 
-/// Where the middle of the text block of connector `id` is on the page, and the turn of the block on the page: with for the
+/// Where the middle of the text block of connector `id` is on the page, and the turn of the block on the page: the place of a text block and the
 /// connector's pose, carried out here and not by the engine.
 pub(crate) fn label_on_page(d: &Document, id: u32) -> (P, f64) {
     let n = |name: &str| num(d, id, name);

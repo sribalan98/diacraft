@@ -1,32 +1,28 @@
-//! A master body in DiaCraft's document file, and the sheets of the file's entries: written and read by the whole-model codec (`diacraft_sheetxml::model`; the
-//! native-format design's 2.1). The shape layer this module held (a master, its shapes with their sheets, text, shape data, foreign data, children and kept
-//! data) is the codec's now, and so are the sheets of the entries (`docsheet`, `page`, `group`, `style`): one codec, one set of tests.
+//! A master body in DiaCraft's document file, and the sheets of the file's entries, written and read by the whole-model codec
+//! (`diacraft_sheetxml::model`; `docs/diacraft-format.md` section 3).
 //!
-//! **What an element is.** A `master` of the file is the codec's own master element (`encode_master`): it declares DiaCraft's namespace itself, as a part of a `.diacraft`
-//! does, holds its shapes directly (a group's members directly in the group, no `shapes` wrapper), and writes a kept element as data (an `el` element holding its name,
-//! never literal XML), so that nothing a master or a shape holds is left out: the slots an `.odg` and a newer build fill come back too. A `sheet` of an entry is the codec's
-//! sheet element (`encode_sheet`). The elements of the file's own (`words`, `page`, `colors`, ...) are elements of the same namespace, as they were.
+//! A `master` of the file is the codec's master element ([`master_el`]): it declares DiaCraft's namespace itself, holds its shapes directly and
+//! writes a kept element as data, so that nothing a master or a shape holds is left out. A `sheet` of an entry is the codec's sheet element
+//! ([`sheet_node`]). A picture a shape of a master shows is a `blob` of the file, once however many shapes show it ([`blob_els`], [`read_pictures`]).
 //!
-//! **Pictures are the file's own list.** A picture a shape of a master shows is a `blob` element of the file, which names it by a number and holds its bytes as base64 text, once
-//! however many shapes show it (the codec's `BlobSink` and `BlobSource`; the design's 1.5). Nothing of a master is in another part of the package. The reader takes the list
-//! first, whatever its place among the file's children, and charges each blob to the budget of pictures once, as the bytes it decodes to, before it is decoded.
-//!
-//! **Costs.** A decode is given the reader's whole room (its items, and the bytes those stand for at [`ITEM_BYTES`] each), is refused by the codec's own check before it builds
-//! what it cannot pay for, and is charged to the reader by what it spent, whether it ended or was refused as damaged: no file is read for less than it cost, and a damaged
-//! master is left out with a word and is no error. The shapes and the cells it built are counted against the document's shapes and cells afterwards. A write holds the memory
-//! of the trees it is going to make before it makes them (`tree_bytes`, counted from the models), and the depth of what it writes is the codec's (the shapes nested to the
-//! model's cap, and a kept element as deep as the codec writes one: at most 407 levels, which the reader parses the file at, `docfile::parse_limits`).
+//! **Costs.** A decode is given the reader's whole room and charged what it spent, whether it ended or was refused as damaged ([`decode_in`]): no
+//! file is read for less than it cost, and a damaged master is left out with a word and is no error. A write holds the memory of the trees it is
+//! going to make before it makes them ([`tree_bytes`]).
+
+mod no_blobs;
+mod ours;
+mod pictures;
 
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use diacraft_container::base64::sextet;
 use diacraft_container::xml::{El, Node};
 use diacraft_doc::{Master, Shape, Sheet};
 use diacraft_sheetxml::Scope;
 use diacraft_sheetxml::model::cost::TREE_ITEM_BYTES;
 use diacraft_sheetxml::model::{
-    BlobId, BlobSink, BlobSource, Budget, CodecError, DecodeNote, MemBlobs, decode_master, decode_shape, decode_sheet, encode_master, encode_shape,
-    encode_sheet,
+    BlobId, Budget, CodecError, DecodeNote, MemBlobs, decode_master, decode_shape, decode_sheet, encode_master, encode_shape, encode_sheet,
 };
 use diacraft_sheetxml::passthrough::canonical_u32;
 
@@ -34,6 +30,9 @@ use crate::error::{LimitKind, OdgError};
 use crate::figures::Figures;
 use crate::read::{ITEM_BYTES, Reader};
 use crate::write::WriteError;
+pub(crate) use no_blobs::NoBlobs;
+pub(crate) use ours::Ours;
+pub(crate) use pictures::Pictures;
 
 /// The prefix the document file's elements are written under.
 pub(crate) const P: &str = "diacraft";
@@ -58,6 +57,10 @@ const MASTER_ITEMS: u64 = 16;
 /// What the file made of an item of its tree takes in bytes: the name of an element or an attribute and the marks round them, at the least and the most a name is.
 const OUT_ITEM_BYTES: u64 = 48;
 
+// ------------------------------------------------------------------------------------------------------------------ reading
+
+pub(crate) type Sc = Scope<Ours>;
+
 /// Base64 of `bytes` (RFC 4648, with padding, no line breaks).
 pub(crate) fn base64_text(bytes: &[u8]) -> String {
     let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
@@ -78,19 +81,12 @@ pub(crate) fn base64_text(bytes: &[u8]) -> String {
 pub(crate) fn base64_decoded(text: &str) -> Option<Vec<u8>> {
     let mut out: Vec<u8> = Vec::with_capacity(text.len() / 4 * 3);
     let (mut acc, mut bits, mut pad) = (0u32, 0u32, 0usize);
-    for c in text.chars().filter(|c| !c.is_ascii_whitespace()) {
-        let v = match c {
-            'A'..='Z' => c as u32 - 'A' as u32,
-            'a'..='z' => c as u32 - 'a' as u32 + 26,
-            '0'..='9' => c as u32 - '0' as u32 + 52,
-            '+' => 62,
-            '/' => 63,
-            '=' => {
-                pad += 1;
-                continue;
-            }
-            _ => return None,
-        };
+    for c in text.bytes().filter(|c| !c.is_ascii_whitespace()) {
+        if c == b'=' {
+            pad += 1;
+            continue;
+        }
+        let v = u32::from(sextet(c)?);
         if pad > 0 {
             return None;
         }
@@ -165,9 +161,6 @@ pub(crate) fn tree_bytes(figures: &Figures, masters: u64) -> u64 {
         .saturating_add(figures.media_bytes.saturating_mul(3))
 }
 
-// ------------------------------------------------------------------------------------------------------------------ reading
-pub(crate) type Sc = Scope<Ours>;
-pub(crate) struct Pictures(HashMap<u32, Arc<[u8]>>);
 /// The bytes of the text of `el`, counted without copying it.
 fn text_bytes(el: &El) -> usize {
     el.children
@@ -181,7 +174,8 @@ fn text_bytes(el: &El) -> usize {
 
 /// The bytes of picture a blob whose text is `encoded` bytes long is charged before its text is decoded: **the most its text can decode to**, three bytes for four characters
 /// and the bytes the characters past the last four make (six bits each, a byte for each eight: `encoded * 3 / 4`), as the `.odg` reader charges an inline picture. A text with
-/// blanks or padding decodes to fewer. (Until a later change it was a quarter of the characters, three bytes each, which left out the one or two bytes of a text with no padding.)
+/// blanks or padding decodes to fewer. (A quarter of the characters, three bytes each, would leave out the one or two bytes of a text with no
+/// padding.)
 pub(crate) fn picture_bytes(encoded: usize) -> u64 {
     u64::try_from(encoded).unwrap_or(u64::MAX).saturating_mul(3) / 4
 }
@@ -245,7 +239,7 @@ fn refusal(r: &Reader<'_>, e: CodecError) -> Result<&'static str, OdgError> {
             Err(OdgError::Limit { kind: LimitKind::Items, max: r.limits.max_items as u64 })
         }
         // A cap of the model that the master or the sheet is past (a shape nested deeper than the model holds one, a kept element past its depth) makes that one element
-        // damaged, as a master the codec finds malformed is: **reading never fails the drawing for what the document file holds** (the design's 7.3), and the items and
+        // damaged, as a master the codec finds malformed is: **reading never fails the drawing for what the document file holds**, and the items and
         // the bytes of the reader's room are the only refusals.
         CodecError::Limit { .. } => Ok("it is past a limit of the model"),
         CodecError::Malformed { why, .. } => Ok(why),
@@ -386,10 +380,5 @@ pub(crate) fn read_sheet(r: &mut Reader<'_>, el: &El) -> Result<Option<Sheet>, O
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::limits::Limits;
-    use diacraft_doc::{Cell, CellName, ForeignData, Media, RawAttrs, Shape, ShapeList, ShapeType, Value};
-        let media =
-            |part: &str| Arc::new(Media { part: Arc::from(part), content_type: Arc::from("image/png"), bytes: Arc::from(vec![1u8, 2, 3, 4, 5]) });
-}
+#[path = "../../../../unit-tests/crates/odg/src/ext/body/tests.rs"]
+mod tests;

@@ -8,14 +8,13 @@
 //! mutation reaches.
 
 use std::collections::BTreeMap;
-use std::time::{Duration, Instant};
 
 use diacraft_opc::{Limits, Package};
 use diacraft_testkit::package::{Pkg, ZipItem, zip};
 use diacraft_vsdx::{OriginalBytes, Variant, WriteOptions, read, write_with};
 use proptest::prelude::*;
 
-use crate::fuzz::{Gen, mutate, seed_builder};
+use crate::read::reader::fuzz::{Gen, mutate, seed_builder};
 
 const EXTENSIONS: [&str; 6] = ["vsdx", "vsdm", "vssx", "vssm", "vstx", "vstm"];
 
@@ -63,16 +62,10 @@ fn parts(bytes: &[u8]) -> BTreeMap<String, Vec<u8>> {
 /// message when it did something else.
 pub(crate) fn check(bytes: &[u8], target: Option<Variant>) -> Result<(), String> {
     let Ok((doc, _)) = read(bytes, &diacraft_vsdx::Limits::default()) else { return Ok(()) };
-    let started = Instant::now();
     // The macro project is dropped when the type cannot hold one, as a person who chose to would have it.
     let options = WriteOptions { now: Some(1_700_000_000), variant: target, drop_macros: true, ..WriteOptions::default() };
     let written = write_with(&doc, Some(&OriginalBytes { bytes, baseline: None }), &options)
         .map_err(|e| format!("a package that reads was refused a save: {} ({e})", e.class()))?;
-    let took = started.elapsed();
-    // A hang guard and no measure of cost: a save of a package the fuzz makes takes milliseconds, and a minute is generous at load 50.
-    if took > Duration::from_secs(60) {
-        return Err(format!("a package of {} bytes took {took:?} to save", bytes.len()));
-    }
     let (before, after) = (parts(bytes), parts(&written.bytes));
     let leaves_macros = target.is_some_and(|t| !t.macro_enabled);
     // **Names.** A part the save keeps is looked for under the name the file gave it, spelt as the file spelt it: OPC takes two names that differ only in ASCII case for

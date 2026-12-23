@@ -1,3 +1,7 @@
+//! A name was refused.
+
+use std::fmt;
+
 /// What a refused name says.
 pub const NAME_WORDS: &str = "A My Shapes name is a plain file name of at most 128 bytes ending in .diacraft-stencil, .vssx or .vssm.";
 
@@ -12,4 +16,3 @@ impl fmt::Display for NameError {
 }
 
 impl std::error::Error for NameError {}
-

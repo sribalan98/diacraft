@@ -1,4 +1,4 @@
-//! **Our own geometry of the 19 Blocks With Perspective**, written from the words about each look in (M18) and from the
+//! **Our own geometry of the 19 Blocks With Perspective**, written from the words about each look (M18) and from the
 //! handles, shape data and menu rows it records (`facts.rs`). A figure in perspective is a front face with, for each edge of it, a face that runs toward the vanishing point its first handle
 //! holds: the far corner of a vertex is the vertex moved toward that point by the depth the `Depth` row chooses. A face shows while its edge faces the point. Nothing is traced from another
 //! application's drawing.
@@ -19,6 +19,7 @@ const ARROW_GROUPS: &[&[usize]] = &[&[0], &[1, 6], &[2, 5], &[3], &[4]];
 /// Six members for the ten edges of a double arrow.
 const DOUBLE_GROUPS: &[&[usize]] = &[&[0, 5], &[1, 6], &[2, 7], &[3, 8], &[4], &[9]];
 
+const FACE_NAMES: [&str; 6] = ["Face 1", "Face 2", "Face 3", "Face 4", "Face 5", "Face 6"];
 
 /// A vertex of a front face: its place as formulas of the group and its shares at the drop, which say whether an edge lies level (the shade of its face).
 #[derive(Clone)]
@@ -26,6 +27,8 @@ pub(super) struct Corner {
     x: String,
     y: String,
     share: (f64, f64),
+}
+
 /// Draws the Perspective master `id` (the ids of `facts.rs`).
 pub(in crate::stencil) fn draw(id: &str, p: &mut Pen) {
     p.line_points(0.75);
@@ -60,8 +63,7 @@ fn held(value: &str, least: &str, most: &str) -> String {
 }
 
 fn n9(v: f64) -> String {
-    super::super::super::number_text(v)
-}
+    crate::stencil::number_text(v)
 }
 
 fn corner(x: impl Into<String>, y: impl Into<String>, share: (f64, f64)) -> Corner {
@@ -179,8 +181,6 @@ fn shaded(name: &'static str, paths: Vec<Path>, level: bool) -> Member {
     let formula = format!("IF(Sheet.5!User.AutoShadow,{automatic},SHADE(Sheet.5!FillForegnd,Sheet.5!User.ManualShade))");
     Member::new(name, paths).cell("FillForegnd", Cell::with_formula(&formula, None))
 }
-
-const FACE_NAMES: [&str; 6] = ["Face 1", "Face 2", "Face 3", "Face 4", "Face 5", "Face 6"];
 
 /// A front face and the faces round it: `groups` says which edges each face member draws.
 fn solid(p: &mut Pen, outline: &[Corner], groups: &[&[usize]], degrees: f64) {
@@ -313,6 +313,11 @@ fn vanishing_point(p: &mut Pen) {
     p.set("LockDelete", Cell::with_formula("User.Locked", None));
     p.set("NonPrinting", Cell::constant(Value::from_text("1")));
     p.set("ObjType", Cell::constant(Value::from_text("4")));
+    // No dynamic glue to it (M12), and no margins (M6).
+    p.number("GlueType", 8.0);
+    for side in ["LeftMargin", "RightMargin", "TopMargin", "BottomMargin"] {
+        p.number(side, 0.0);
+    }
     for (name, value) in [("TxtPinX", mm(5.0)), ("TxtPinY", mm(2.0)), ("TxtWidth", mm(7.0)), ("TxtHeight", mm(4.0))] {
         p.length(name, value);
     }

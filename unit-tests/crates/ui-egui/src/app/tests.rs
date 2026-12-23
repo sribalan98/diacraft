@@ -35,6 +35,7 @@ fn with_fonts_shares_one_set_of_faces_with_everything_that_sets_text_and_does_no
     release.send(()).unwrap();
     // The renderer a print job builds draws in the database the scan found.
     let db = fonts.get();
+    crate::hold::join_font_workers().unwrap();
     app.watch_fonts(&egui::Context::default());
     assert!(app.interface_fonts.is_none(), "the completed answer was consumed once");
     let before = Arc::strong_count(&db);
@@ -76,6 +77,7 @@ fn interface_font_preparation_never_blocks_frames_after_metadata_is_ready() {
     assert!(prepared.try_recv().is_err(), "preparation has not been released");
     release.send(()).unwrap();
     prepared.recv_timeout(Duration::from_secs(5)).unwrap();
+    crate::hold::join_font_workers().unwrap();
     window.step();
     assert!(window.state().interface_fonts.is_none(), "the completed answer was consumed once");
     window.step();

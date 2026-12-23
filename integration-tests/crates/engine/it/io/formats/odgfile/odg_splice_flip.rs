@@ -6,9 +6,9 @@ use diacraft_doc::{Document, Shape};
 use diacraft_engine::Session;
 use serde_json::json;
 
-use crate::odg_build::{Dir, Drawing, content_of, id_of, open_drawing, read_back};
-use crate::odg_file::{assert_saves_again_as_no_edit, save};
+use crate::io::formats::odgfile::odg_file::{assert_saves_again_as_no_edit, save};
 use crate::run;
+use crate::support::odg_build::{Dir, Drawing, content_of, id_of, open_bytes_in, open_drawing, read_back};
 
 /// A graphic style that says nothing of `draw:auto-grow-height` (the builder's `gr1` does, and hides a frame fitted to its text).
 const GR9: &str = r##"<style:style style:name="gr9" style:family="graphic"><style:graphic-properties draw:fill="solid" draw:fill-color="#3465a4" draw:stroke="solid" svg:stroke-color="#000000"/></style:style>"##;
@@ -160,6 +160,22 @@ fn v125_a_flip_of_a_group_of_the_file_writes_its_members_mirrored_and_its_turn_i
             .is_some_and(|d| String::from_utf8_lossy(d).contains("turn=\"0 0 1\""))
     );
     assert_saves_again_as_no_edit(&dir, &mut s, "a.odg");
+}
+
+/// A rectangle flipped in a file that binds the drawing namespace to another prefix is saved into the file with no warning, as the file with the usual prefix is.
+#[test]
+fn a_flipped_rectangle_is_saved_whatever_prefix_the_file_uses() {
+    let body = r#"<draw:rect draw:style-name="gr9" draw:layer="layout" draw:name="R" svg:x="3cm" svg:y="3cm" svg:width="4cm" svg:height="2cm"/>"#;
+    let usual = String::from_utf8(drawing(body).flat_bytes()).unwrap();
+    let other = usual.replace("xmlns:draw=", "xmlns:d=").replace("<draw:", "<d:").replace("</draw:", "</d:").replace(" draw:", " d:");
+    for (what, text) in [("the usual prefix", usual), ("another prefix", other)] {
+        let dir = Dir::new();
+        let mut s = open_bytes_in(&dir, "a.fodg", text.as_bytes());
+        let r = id_of(s.document().unwrap(), 0, "R");
+        flip(&mut s, r, "horizontal");
+        let said = run(&mut s, "file.save", json!({ "force": true }));
+        assert_eq!(said["warning_count"], 0, "{what}: {said}");
+    }
 }
 
 #[test]

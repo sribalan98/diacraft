@@ -1,20 +1,12 @@
-//! **What a session holds of the model, counted once**: the open document, every undo and redo step, and the documents a save keeps
-//! (the one the file holds and the one it reads as), by the allocations they hold **between them**, each counted once, and the characters of the strings the cells and
-//! the texts hold. A drawing is held with its history, and the count that guards an edit is of both.
+//! **What a session holds of the model, counted once**: the open document, every undo and redo step, and the documents a save keeps (the one the file
+//! holds and the one it reads as), by the allocations they hold between them, each counted once, and the characters of the strings the cells and the
+//! texts hold. A drawing is held with its history, and the count that guards an edit is of both (`docs/diacraft-format.md` 6.4, "Editing").
 //!
-//! **The count is kept, not made.** Counting the documents whole is a walk of the drawing, and an edit of one shape of a hundred thousand must not cost one. So the session keeps a
-//! [`Held`]: the count at the least, from which each edit gives and takes only what it changed: it **adds** what the edit made ([`grown`](diacraft_sheetxml::model::grown):
-//! the allocations of the new document that are not the ones the old holds in the same places, found by pointer, so that the walk is of what the edit copied) and **takes
-//! away** what the documents let go of ([`Released`]: a document that is dropped frees the allocations that no other document holds, and nothing else). An undo or a redo moves a document from
-//! the history to the drawing and back, and the documents the session holds are the same, so it leaves the count as it is. Every allocation is charged the same price on
-//! the way in and on the way out, so that the kept count is the count of the documents whole whenever each allocation that was added was met once ([`Held::drifted`] says when
-//! one may have been met twice: a shape that moved to another place of its list is the same allocation in two places, and the walk meets it as new), and then the count is **at
-//! least** what is held. A count past the figure that may be more than what is held is made again, whole, before an edit is refused for it.
-//!
-//! **Past the figure, the history makes room.** The oldest undo steps are let go of, one after another, until the drawing and what is left of its history are within the
-//! figure; an edit is refused in words only when the drawing alone, as the edit leaves it, is past the figure and larger than it was. Nothing is changed by a refusal.
-//!
-//! **A drawing that saves as `.diacraft` has a second guard** ([`super::saveable`]): this figure is not what that save is held to.
+//! **The count is kept, not made** ([`Held`]): counting the documents whole is a walk of the drawing, so each edit **adds** what it made ([`grown`]:
+//! the allocations of the new document that are not the old one's in the same places, by pointer) and **takes away** what the documents let go of
+//! ([`Released`]); an undo or a redo leaves the count as it is. **Past the figure, the history makes room**: the oldest undo steps are let go until
+//! the drawing and what is left of its history fit, and an edit is refused in words only when the drawing alone, as the edit leaves it, is past the
+//! figure and larger than it was. A drawing that saves as `.diacraft` has a second guard ([`super::saveable`]).
 
 use std::sync::Arc;
 
@@ -24,7 +16,6 @@ use diacraft_sheetxml::model::{Added, Released, grown, held_bytes_of};
 use crate::error::{Result, failed, shown};
 use crate::history::History;
 
-/// The count a session keeps of the model it holds ([module](self)).
 /// How many bytes of characters an edit may add to a drawing that is past the figure beyond what it takes away, and still not make it larger (a hundredth of the figure): the strings of
 /// the cells change length (a number written with more digits, a unit that was one shared string and is now a string for each cell), and the drawing is not made larger by them. An edit
 /// that adds more than this is refused, as one that adds an element is, and a drawing that is edited by edits that each add this much has edits that add it for each: a thousand of
@@ -35,6 +26,9 @@ const CHAR_SLACK: u64 = 16 << 20;
 /// drawing counts that sheet, and the sheets of a drawing are some kilobytes).
 const DOUBT_MOST: u64 = 4 << 20;
 
+/// The count a session keeps of the model it holds ([module](self)). Every allocation is charged the same price on the way in and on the way out, so
+/// the kept count is the count of the documents whole whenever each allocation added was met once; [`Held::drifted`] says when one may have been met
+/// twice (a shape moved to another place of its list is the same allocation in two places, and the walk meets it as new).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Held {
     /// The bytes held, at the least, as far as the count is exact: the allocations the session's documents hold between them, once each, by [`held_bytes_of`]'s prices.
@@ -49,16 +43,13 @@ pub(crate) struct Held {
     pub slack: u64,
 }
 
-impl Held {
-    /// The count of `docs` whole.
-    pub fn of<'a>(docs: impl IntoIterator<Item = &'a Document>) -> Held {
 /// What an edit that is made is to do to the session beside putting its document in: the count to keep, and how many of the oldest undo steps to let go of.
 pub(crate) struct Plan {
     pub held: Held,
     /// What the edit added ([`grown`]): what the guard of a `.diacraft` drawing counts toward its next check ([`super::saveable`]).
     pub added: Added,
     pub drop_undo: usize,
-    /// How many of those the limit of steps forces (the rest make room for the model, and the history is then **cut**: it says so, [`crate::history::History::cut_for_memory`]).
+    /// How many of those the limit of steps forces (the rest make room for the model, and the history is then **cut**: it says so, [`crate::history::History::mark_drawing_cut`]).
     pub forced: usize,
 }
 
@@ -74,8 +65,8 @@ pub(crate) struct Edit<'a> {
     /// The documents the session holds besides these (the saved one and the one it reads as, and the one an undo group began from): never freed by what lets go of a step.
     pub kept: &'a [&'a Arc<Document>],
     /// The model a save reads its file as, which the session keeps beside the drawing (before a save of the drawing it is the document that was opened, which is `clean` as well, and then
-    /// held in the list of that). **A model that a save made shares nothing with the drawing**, so it is not let go of to see what an edit takes away (that was a walk of all of it for each
-    /// edit after a save): it is counted only when the count is made whole.
+    /// held in the list of that). **It shares what is equal with the drawing that was saved** (`diacraft_sheetxml::model::hold_once`), so it is let go of with the others to see what an edit takes away: a shape
+    /// that the edit replaces is held by it still, and the walk is of what it does not share.
     pub baseline: Option<&'a Arc<Document>>,
     /// The redo steps that the running command's snapshot holds (`Session::shadow`): held until the command ends, whatever the history does, so that what letting go of them frees is not
     /// taken from the count now, and the count is marked as one that may be more than what is held.
@@ -92,6 +83,15 @@ pub(super) enum Larger {
     Characters,
 }
 
+impl Held {
+    /// The count of `docs` whole.
+    pub(super) fn of<'a>(docs: impl IntoIterator<Item = &'a Document>) -> Held {
+        Held { bytes: held_bytes_with_stand_ins(docs), drifted: false, slack: 0 }
+    }
+}
+
+/// The bytes `docs` hold whole: their allocations once each ([`held_bytes_of`]) and the PNG stand-in cache of each picture once.
+pub(crate) fn held_bytes_with_stand_ins<'a>(docs: impl IntoIterator<Item = &'a Document>) -> u64 {
     // The PNG stand-ins of pictures are no content, and are held all the same: each cache is counted once.
     let (mut pngs, mut seen) = (0u64, Vec::new());
     let docs = docs.into_iter().inspect(|doc| {
@@ -102,9 +102,8 @@ pub(super) enum Larger {
             pngs = pngs.saturating_add(doc.stand_ins.bytes());
         }
     });
-        let bytes = held_bytes_of(docs, u64::MAX);
-        Held { bytes: bytes.saturating_add(pngs), drifted: false, slack: 0 }
-    }
+    held_bytes_of(docs, u64::MAX).saturating_add(pngs)
+}
 
 fn elsewhere(kept: &[&Arc<Document>], doc: &Arc<Document>) -> bool {
     kept.iter().any(|k| Arc::ptr_eq(k, doc))
@@ -164,14 +163,33 @@ pub(crate) fn after_group(held: Held, history: &History, kept: &[&Arc<Document>]
     (Held { bytes, drifted: held.drifted || held_by_another, slack: held.slack }, drop)
 }
 
+/// Whether the stand-in cache `address` is still held by a document that remains once the edit `e` is put in.
+fn cache_stays(e: &Edit<'_>, address: usize) -> bool {
+    let keeps_before = !e.grouped || elsewhere(e.kept, e.before);
+    if keeps_before && e.before.stand_ins.address() == Some(address) {
+        return true;
+    }
+    let others =
+        e.kept.iter().copied().chain(e.baseline).chain(e.command.iter().copied()).chain(e.history.undo_documents()).chain(e.history.redo_documents());
+    others.into_iter().any(|doc| doc.stand_ins.address() == Some(address))
+}
+
 /// What the figure `most` says of the edit `e`: the count to keep and the steps to let go of, or the refusal. Nothing is changed.
 pub(crate) fn plan(most: u64, e: &Edit<'_>) -> Result<Plan> {
     // What the edit added: only the allocations it copied.
     let added = grown(e.before, e.next, u64::MAX);
     let mut released = Released::new();
-    // The stand-ins an edit drew (a paste of SVG pictures) are held too.
-    let drawn = e.next.stand_ins.bytes().saturating_sub(e.before.stand_ins.bytes());
-    let mut bytes = e.held.bytes.saturating_add(added.bytes).saturating_add(drawn);
+    // The stand-ins an edit drew (a paste of SVG pictures) are held too. A cache the edit copied is a new allocation beside the old one, which stays held
+    // by the step that document became; when the old cache is let go of, its bytes leave the count.
+    let (was, now) = (e.before.stand_ins.address(), e.next.stand_ins.address());
+    let (drawn, freed) = if was == now {
+        (e.next.stand_ins.bytes().saturating_sub(e.before.stand_ins.bytes()), 0)
+    } else if was.is_some_and(|address| cache_stays(e, address)) {
+        (e.next.stand_ins.bytes(), 0)
+    } else {
+        (e.next.stand_ins.bytes(), e.before.stand_ins.bytes())
+    };
+    let mut bytes = e.held.bytes.saturating_sub(freed).saturating_add(added.bytes).saturating_add(drawn);
     let mut drifted = e.held.drifted;
     let mut slack = e.held.slack.saturating_add(added.doubt_bytes);
     let mut drop_undo = 0usize;
@@ -236,7 +254,7 @@ pub(crate) fn plan(most: u64, e: &Edit<'_>) -> Result<Plan> {
 
 /// Whether the edit makes the drawing **alone** larger than it was, and how: it adds structure (elements, nodes) that it does not take away, or characters beyond what it takes away and
 /// [`CHAR_SLACK`], the drawing being what `before` and `next` hold and no other document of the session. What it took away is what `before` holds that nothing else does once every
-/// other document that can share with it is let go of (a [`Released`] of the steps and the kept ones, then of `before`; **not the model a save made, which shares nothing with it**), so
+/// other document that can share with it is let go of (a [`Released`] of the steps, the kept ones and the model a save made, then of `before`), so
 /// that an allocation that the older steps and the saved drawing also hold is still counted as taken. What an edit counted that may have been counted already (a sheet that a new shape
 /// shares with one that is held) is taken from what it added; an edit that counted more than [`DOUBT_MOST`] of it is judged by the two drawings counted whole, which is a walk of the
 /// drawing only for a drawing past the figure and an edit that adds a great deal that is shared.
@@ -247,7 +265,7 @@ pub(super) fn enlarges(e: &Edit<'_>, added: Added) -> Option<Larger> {
     }
     let mut gone = Released::new();
     let mut seen: Vec<&Arc<Document>> = Vec::new();
-    for doc in e.history.undo_documents().chain(e.history.redo_documents()).chain(e.kept.iter().chain(e.command).copied()) {
+    for doc in e.history.undo_documents().chain(e.history.redo_documents()).chain(e.kept.iter().chain(e.command).copied()).chain(e.baseline) {
         if Arc::ptr_eq(doc, e.before) || seen.iter().any(|d| Arc::ptr_eq(d, doc)) {
             continue;
         }
@@ -264,3 +282,7 @@ pub(super) fn enlarges(e: &Edit<'_>, added: Added) -> Option<Larger> {
         None
     }
 }
+
+#[cfg(any(test, feature = "test-support"))]
+#[path = "../../../../unit-tests/crates/engine/src/session/held/probes.rs"]
+mod probes;

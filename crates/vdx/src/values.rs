@@ -216,4 +216,5 @@ fn colour_index(name: &str, value: &str) -> Option<u32> {
 }
 
 #[cfg(test)]
+#[path = "../../../unit-tests/crates/vdx/src/values/tests.rs"]
 mod tests;

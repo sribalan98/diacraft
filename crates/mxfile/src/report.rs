@@ -1,12 +1,23 @@
-//! What the reader says beside the drawing (design §1.2): the form of the file, how many pages it held, each warning class with a
+//! What the reader says beside the drawing: the form of the file, how many pages it held, each warning class with a
 //! count and up to [`MAX_CASES`](crate::limits::MAX_CASES) named cases, the connectors the engine is to route, and the work the read did, counted in the units each loop walks.
 //!
-//! **Every loop charges the read's work before it runs** (design §7): [`Reading::charge`] adds the units to a [`ReadWork`] and to one budget, [`Limits::max_read_work`], and
+//! **Every loop charges the read's work before it runs**: [`Reading::charge`] adds the units to a [`ReadWork`] and to one budget, [`Limits::max_read_work`](crate::limits::Limits::max_read_work), and
 //! refuses in words, as `drawio_too_complex`, the charge that would pass it. A unit is what the loop walks (a byte, a character, an event, a page), not a stand-in such as a
 //! call, and the counts are always on, so that a test holds a read to a count and not to a time, and a refusal says what it cost as a read does.
 
+mod cap;
+mod form;
+mod read_work;
+mod reading;
+
+pub use form::Form;
+pub use read_work::ReadWork;
+pub use reading::{Reading, Unit};
+
+pub(crate) use cap::Cap;
 use std::collections::BTreeMap;
 
+use crate::error::shown;
 
 /// The classes of warning the model's mapping notes (M-WARN); each task that maps a construct adds its own here. The classes of the file and the
 /// cells are in `decode::warn` and `cells::warn`, the style's in `style::warn` and the labels' in `html::warn`.
@@ -22,6 +33,8 @@ pub mod warn {
     pub const EFFECT_DROPPED: &str = "drawio_effect_dropped";
     /// A shape drawn from an inline stencil that sets colours, line styles, text, pictures or other shapes of its own inside, which are lost (M-STENCIL).
     pub const STENCIL_STYLE_DROPPED: &str = "drawio_stencil_style_dropped";
+    /// A shape drawn from an inline stencil whose filled figures lie partly over one another, which leaves the area they share unfilled (M-STENCIL).
+    pub const STENCIL_OVERLAP: &str = "drawio_stencil_overlap";
     /// A shape whose inline stencil is past the budget of its XML or of the model, drawn as a rectangle (S-R16).
     pub const STENCIL_TOO_LARGE: &str = "drawio_stencil_too_large";
     /// A collapsed container, opened expanded.
@@ -32,7 +45,7 @@ pub mod warn {
     pub const END_UNRESOLVED: &str = "drawio_end_unresolved";
     /// A connector with `jumpStyle`: the line jump is lost (Q-M7).
     pub const JUMP_DROPPED: &str = "drawio_jump_dropped";
-    /// A label of a connector placed at its anchor as plain values, since the page already has as many tied to a connector as it holds (design §1.6).
+    /// A label of a connector placed at its anchor as plain values, since the page already has as many tied to a connector as it holds.
     pub const LABEL_NOT_TIED: &str = "drawio_label_not_tied";
     /// A fixed end of a connector on a shape that holds as many connection points as a section holds rows, glued to the whole shape instead.
     pub const TOO_MANY_CONNECTIONS: &str = "drawio_too_many_connections";
@@ -56,7 +69,6 @@ pub const CASE_CHARS: usize = 120;
 /// The longest a page's name is in a sentence or a case, in characters.
 pub const NAME_CHARS: usize = 64;
 
-
 /// A warning class as the report holds it: how many times it happened, and the first named cases.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Noted {
@@ -69,7 +81,7 @@ pub struct Noted {
     pub parts: Vec<(String, u64)>,
 }
 
-/// Where the own label of a connector sits along its route, in inches, so that the engine puts it back there after it routes the connector (design §5.3).
+/// Where the own label of a connector sits along its route, in inches, so that the engine puts it back there after it routes the connector.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Anchor {
     /// The fraction of the route's length, 0 to 1.
@@ -80,7 +92,7 @@ pub struct Anchor {
     pub offset: (f64, f64),
 }
 
-/// A connector the engine is to route at import: a right-angle connector with no waypoints and both ends placed (design §5.3). Made, one for each such connector in the order of the page.
+/// A connector the engine is to route at import: a right-angle connector with no waypoints and both ends placed. Made by the connector pass, one for each such connector in the order of the page.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ToRoute {
     /// The page, by its position in the drawing (from 0, which is not the model's page `id`).
@@ -121,8 +133,6 @@ pub struct OnConnector {
     pub targets: [Option<u32>; 2],
 }
 
-    /// The sum of every unit: what [`Limits::max_read_work`] holds a read to.
-/// A unit of work: what a loop of the reader walks. A task that adds a loop adds its unit here and a field to [`ReadWork`].
 /// What a read tells beside the drawing it makes.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Report {
@@ -156,13 +166,6 @@ pub struct PageUnits {
     pub paper: Option<(f64, f64)>,
 }
 
-/// A budget: `charge` keeps what fits and refuses what does not. It never wraps, once it has refused it refuses everything after (even a charge of nothing), and the sum it
-/// keeps never passes the cap. Small enough to prove (design §9).
-    /// Charges `n` units of `unit` to the work of the read: kept, and counted in [`Report::work`], when the sum of every unit stays within [`Limits::max_read_work`];
-    /// and the first [`MAX_CASES`](crate::limits::MAX_CASES) cases. `case` gives the finished text, as [`page_case`] makes it.
-    pub(crate) fn note_step(&mut self, class: &'static str, page: &str, step: crate::decode::Step) {
-#[cfg(test)]
-mod tests {
 impl Report {
     fn new() -> Report {
         Report {
@@ -185,5 +188,4 @@ pub(crate) fn page_case(page: &str, subject: &str) -> String {
     let prefix = shown(page, NAME_CHARS);
     let room = CASE_CHARS.saturating_sub(prefix.chars().count() + 2);
     format!("{prefix}: {}", shown(subject, room))
-}
 }

@@ -1,0 +1,6 @@
+x_formula	x_value	y_formula	y_value
+Width*0.5	1	Height	2
+	0	Height*0.5	1
+Width*0.5	1		0
+Width	2	Height*0.5	1
+Width*0.25	0.5	Height*0.25	0.5

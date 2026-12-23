@@ -1,3 +1,14 @@
+use std::cell::Cell;
+
+use super::*;
+
+use diacraft_engine::draw::Op;
+
+use crate::features::operations::{OPERATIONS, Verdict, command_of, dialog_of, op_of_enabled_command};
+
+fn op_of_command(id: &str) -> Option<Op> {
+    OPERATIONS.into_iter().find(|op| command_of(*op) == id)
+}
 
 #[test]
 fn each_window_command_names_its_operation_and_its_engine_command() {
@@ -47,6 +58,7 @@ fn an_answer_is_kept_for_its_drawing_revision_page_and_selection_and_asked_again
         // **A new key's answer is kept in turn**: asked again it is not asked, and is the answer given (an entry that kept the new answers under the old key
         // would ask each time).
         assert_eq!(state.answer(other, &ids, Op::Union, || ask(Err("again".into()))), Err("new".to_owned()), "{other:?} {ids:?} again");
+        assert_eq!(state.answer(other, &ids, Op::Union, || ask(Err("and again".into()))), Err("new".to_owned()), "{other:?} {ids:?} a third time");
         assert_eq!(asked.get(), before + 1, "{other:?} {ids:?} was asked more than once");
     }
 }

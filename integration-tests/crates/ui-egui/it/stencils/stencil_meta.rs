@@ -1,10 +1,10 @@
-//! 0.2.6: the window's part of a master's catalogue data. A right click on a shape puts the items its Actions rows hold above the usual rows (item 1)
+//! The window's part of a master's catalogue data. A right click on a shape puts the items its Actions rows hold above the usual rows (item 1)
 //! and those whose text starts with a percent sign below them, the items whose effect is not known are greyed, Properties opens the Shape Data window, and the Shapes window lists the size a drop on the page on view would have.
 
 use egui::{Key, Modifiers, Pos2};
 use serde_json::json;
 
-use crate::editing::{at, drag_tile_to, edit_window, key, shape_ids};
+use crate::edit::text::editing::{at, drag_tile_to, edit_window, key, shape_ids};
 use crate::support::{Rest, Window, click, elements_named, move_to, run_command};
 
 const MM25: f64 = 25.0 / 25.4;

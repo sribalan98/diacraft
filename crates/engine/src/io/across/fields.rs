@@ -1,3 +1,12 @@
+//! The field rows a VSDX file is given (`docs/commands/clipboard.md` "Field rows in a VSDX save"):
+//! a save to a VSDX type gives a field row of an
+//! `.odg`, or of a file of DiaCraft's own that lacks them, the `Type`, the `Format` and the unit, which a program that reads the file needs (an empty
+//! `Format` shows nothing, and a text or a date with no `U` is a number it cannot read).
+//!
+//! Only what is empty or missing is given, and a row that inherits takes its `Type` and its `Format` from its master's row. In a drawing whose units
+//! are not DiaCraft's to state (`diacraft_doc::units_are_ours_to_state`: the package of another program) no row is given anything. It is the copy the
+//! writer is given that changes, never the drawing the person has (a save that adopts the model the file reads as, `super::adopts_by_working_file`,
+//! gives the drawing the rows).
 
 use std::sync::Arc;
 
@@ -42,6 +51,9 @@ fn time_only(shown: &str) -> bool {
     shown.contains(':') && !shown.contains(['/', '-', '.', ',']) && date_text(shown).is_none()
 }
 
+/// The date a field's text says, as `YYYY-MM-DDThh:mm:ss`: the text read as a date of the forms DiaCraft reads (`draw::shapedata`),
+/// or, for a time or a date in another language, the drawing's own time (its modification time, then its creation time: a saved `NOW()` is the moment
+/// of the save), so that the rows are the same whenever the save is made. `None` for a drawing that holds neither: the row keeps its text.
 fn date_of(shown: &str, times: &Times) -> Option<String> {
     let read = date_text(shown).and_then(|iso| diacraft_calc::iso_to_serial(&iso)).and_then(diacraft_calc::serial_to_iso);
     read.or_else(|| times.own.clone())
@@ -57,6 +69,8 @@ fn number_of(row: &Row, name: &str) -> Option<f64> {
     row.cells.get(name).and_then(|c| c.value.as_ref()).and_then(Value::number)
 }
 
+/// The row given what it lacks. → the row, when it changed. `inherits`: the shape takes rows from a master's shape, whose row gives the `Type` and
+/// the `Format`, so the row is given only the unit of a text its cell caches.
 fn fitted_row(row: &Row, inherits: bool, times: &Times) -> Option<Row> {
     if row.del {
         return None;
@@ -149,3 +163,5 @@ pub(crate) fn fit(doc: &Document, steps: &mut u64) -> Result<(u64, Option<Docume
 }
 
 #[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/io/across/fields/tests.rs"]
+mod tests;

@@ -1,3 +1,6 @@
+use super::*;
+
+use egui::{Context, Pos2, Rect, pos2, vec2};
 
 #[test]
 fn editor_crop_respects_the_adapter_before_rendering() {

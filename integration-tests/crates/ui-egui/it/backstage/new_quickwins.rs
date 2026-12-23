@@ -7,12 +7,12 @@ use egui::accesskit::{Role, Toggled};
 use egui_kittest::kittest::{NodeT, Queryable};
 use serde_json::json;
 
-use crate::editing::edit_window;
-use crate::stencil_files::rows;
+use crate::edit::text::editing::edit_window;
+use crate::stencils::stencil_files::rows;
 use crate::support::{Rest, Window, click, press, run_command};
 
 const WIDE: [f32; 2] = [1280.0, 900.0];
-/// The templates the engine lists: the four of the first batches, and the ones of the second stencil batch as their stencils ship (STENCIL2).
+
 // ---- the detail's units, and the variants of the cross-functional flowchart -------
 
 const CFF: &str = "cross_functional_flowchart";
@@ -25,6 +25,7 @@ const KINDS: [(&str, &str); 4] = [
     ("vertical", "Vertical Cross-Functional Flowchart"),
 ];
 
+/// The templates the engine lists: the four of the first batches, and the ones of the second stencil batch as their stencils ship.
 fn templates() -> Vec<&'static str> {
     diacraft_engine::template::templates().iter().map(|t| t.id).collect()
 }
@@ -48,7 +49,7 @@ fn rect_of(w: &Window, name: &str) -> Rect {
 
 #[test]
 fn a_template_query_filters_the_gallery_and_down_focuses_the_first_result() {
-    use crate::editing::{key, type_text};
+    use crate::edit::text::editing::{key, type_text};
     use egui::{Key, Modifiers};
 
     let mut w = new_page(WIDE);
@@ -81,7 +82,7 @@ fn a_template_query_filters_the_gallery_and_down_focuses_the_first_result() {
     assert!(w.state().element("backstage.tile.template.gantt_chart").is_none());
 }
 
-/// Ruling of 2026-12-12: "Search templates" is the box's own words and not a caption before it, and a magnifier button stands after the box, as the reference's New page
+/// "Search templates" is the box's own words and not a caption before it, and a magnifier button stands after the box, as the reference's New page
 /// has one ("Start searching").
 #[test]
 fn the_search_box_holds_its_words_and_a_magnifier_button_follows_it() {
@@ -126,11 +127,11 @@ fn the_magnifier_of_the_search_row_is_as_large_as_the_windows_other_magnifiers()
     assert!(ink.is_positive() && ink.width() >= 9.0 && ink.height() >= 9.0, "the magnifier's ink is {ink:?} in the button {button:?}");
 }
 
-/// Ruling of 2026-12-12: the magnifier starts the search. With no words it puts the keyboard in the box; with words it goes on to the first result, whose detail Enter
+/// The magnifier starts the search. With no words it puts the keyboard in the box; with words it goes on to the first result, whose detail Enter
 /// opens.
 #[test]
 fn the_magnifier_goes_to_the_first_result_or_puts_the_keyboard_in_the_box() {
-    use crate::editing::{key, type_text};
+    use crate::edit::text::editing::{key, type_text};
     use egui::{Key, Modifiers};
 
     let mut w = new_page(WIDE);
@@ -147,10 +148,10 @@ fn the_magnifier_goes_to_the_first_result_or_puts_the_keyboard_in_the_box() {
     assert!(w.state().element("backstage.detail.create").is_some(), "Enter opens the first result's detail");
 }
 
-/// Ruling of 2026-12-12: a search that finds nothing shows its words, and the magnifier then leaves the page as it is.
+/// A search that finds nothing shows its words, and the magnifier then leaves the page as it is.
 #[test]
 fn the_magnifier_on_a_search_that_finds_nothing_changes_nothing() {
-    use crate::editing::type_text;
+    use crate::edit::text::editing::type_text;
 
     let mut w = new_page(WIDE);
     w.rest();
@@ -169,7 +170,7 @@ fn the_magnifier_on_a_search_that_finds_nothing_changes_nothing() {
 /// Escape closes the sample's pane and then leaves the File view: it does not spend itself on words no one sees.
 #[test]
 fn escape_on_sample_diagrams_leaves_the_file_view_with_words_left_in_the_search_box() {
-    use crate::editing::{key, type_text};
+    use crate::edit::text::editing::{key, type_text};
     use egui::{Key, Modifiers};
 
     let mut w = new_page(WIDE);
@@ -190,7 +191,7 @@ fn escape_on_sample_diagrams_leaves_the_file_view_with_words_left_in_the_search_
 /// Escape steps back one thing at a time from the detail of a result: the detail, then the words of the search (the whole gallery is back), then the File view.
 #[test]
 fn escape_steps_back_from_a_results_detail_to_the_results_to_the_gallery_and_out() {
-    use crate::editing::{key, type_text};
+    use crate::edit::text::editing::{key, type_text};
     use egui::{Key, Modifiers};
 
     let mut w = new_page(WIDE);
@@ -216,7 +217,7 @@ fn escape_steps_back_from_a_results_detail_to_the_results_to_the_gallery_and_out
 /// clears them and brings back the category chosen.
 #[test]
 fn the_search_on_the_templates_heading_looks_through_every_category() {
-    use crate::editing::{key, type_text};
+    use crate::edit::text::editing::{key, type_text};
     use egui::{Key, Modifiers};
 
     let mut w = new_page(WIDE);
@@ -252,17 +253,17 @@ fn the_search_row_stays_inside_the_window_at_every_width() {
     }
 }
 
-/// Pictures of the search row when `TEMPLATE_SEARCH_SHOTS` names a folder, for a person to look at: empty, with words that find templates, with words that find
+/// Pictures of the search row written into the folder `TEMPLATE_SEARCH_SHOTS` names, for a person to look at: empty, with words that find templates, with words that find
 /// none and with the New page's KeyTips, in a wide and a narrow window. Not a test of anything.
 #[test]
+#[ignore = "writes pictures of the template search row to TEMPLATE_SEARCH_SHOTS, for a person to look at"]
 fn pictures_of_the_template_search_row() {
-    use crate::editing::type_text;
+    use crate::edit::text::editing::type_text;
     use egui::Key;
 
-    let Some(dir) = std::env::var_os("TEMPLATE_SEARCH_SHOTS") else { return };
-    let dir = std::path::PathBuf::from(dir);
+    let dir = std::path::PathBuf::from(std::env::var_os("TEMPLATE_SEARCH_SHOTS").expect("TEMPLATE_SEARCH_SHOTS names the folder to write to"));
     for (size, tag) in [(WIDE, "wide"), ([480.0, 700.0], "narrow")] {
-        let textures = crate::stencils::Textures::default();
+        let textures = crate::stencils::stencils::Textures::default();
         let session = diacraft_testkit::fixtures::landscape_session();
         let app = diacraft_ui_egui::DiacraftApp::new(session, None).with_inline_pictures(diacraft_ui_egui::render_worker::bundled_drawer());
         let mut w = crate::support::fast_window_with(app, size, textures.clone());
@@ -270,14 +271,16 @@ fn pictures_of_the_template_search_row() {
         w.rest();
         run_command(&mut w, "window.backstage", json!({"page": "New"}));
         w.rest();
-        let shot = |w: &Window, what: &str| crate::stencils::save_png(&dir.join(format!("{tag}-{what}.png")), crate::stencils::paint(w, &textures));
+        let shot = |w: &Window, what: &str| {
+            crate::stencils::stencils::save_png(&dir.join(format!("{tag}-{what}.png")), crate::stencils::stencils::paint(w, &textures))
+        };
         shot(&w, "1-empty");
-        crate::editing::key(&mut w, Key::Escape, egui::Modifiers::NONE);
-        crate::keytips::alt_tap(&mut w);
-        crate::keytips::typed(&mut w, Key::F, "f");
-        crate::keytips::typed(&mut w, Key::N, "n");
+        crate::edit::text::editing::key(&mut w, Key::Escape, egui::Modifiers::NONE);
+        crate::ribbon::keytips::alt_tap(&mut w);
+        crate::ribbon::keytips::typed(&mut w, Key::F, "f");
+        crate::ribbon::keytips::typed(&mut w, Key::N, "n");
         shot(&w, "2-keytips");
-        crate::keytips::typed(&mut w, Key::S, "s");
+        crate::ribbon::keytips::typed(&mut w, Key::S, "s");
         type_text(&mut w, "flow");
         shot(&w, "3-typed");
         type_text(&mut w, " unicorn");
@@ -372,7 +375,7 @@ fn wizard_host_cancel_keeps_a_start_whose_stencils_the_person_changed() {
 #[test]
 fn wizard_host_cancel_keeps_a_second_blank_drawing() {
     let mut w = start_window();
-    crate::editing::key(&mut w, egui::Key::N, crate::saving::ctrl());
+    crate::edit::text::editing::key(&mut w, egui::Key::N, crate::files::saving::ctrl());
     let before = w.state().session().document().unwrap().clone();
     cancel_the_org_chart_wizard(&mut w);
     assert_eq!(w.state().session().document(), Some(&before));
@@ -396,7 +399,7 @@ fn wizard_host_available_templates_finish_in_both_units_and_reopen() {
             continue;
         }
         for start in spec.variants() {
-            let textures = crate::stencils::Textures::default();
+            let textures = crate::stencils::stencils::Textures::default();
             let mut w = crate::support::fast_window_with(DiacraftApp::new(diacraft_engine::Session::new(), None), WIDE, textures.clone());
             w.rest();
             run_command(&mut w, "window.templateDetail", json!({"template":spec.id}));
@@ -406,9 +409,9 @@ fn wizard_host_available_templates_finish_in_both_units_and_reopen() {
             w.rest();
             w.get_by_label(spec.name);
             if let Some(dir) = std::env::var_os("WIZARD_HOST_EVIDENCE") {
-                crate::stencils::save_png(
+                crate::stencils::stencils::save_png(
                     &std::path::Path::new(&dir).join(format!("{}-{}.png", spec.id, start.units.word())),
-                    crate::stencils::paint(&w, &textures),
+                    crate::stencils::stencils::paint(&w, &textures),
                 );
             }
             press(&mut w, "wizard.cancel");
@@ -482,7 +485,7 @@ fn space_plan_start(w: &mut Window, units: diacraft_engine::stencil::Units) {
 fn wizard_host_saves_the_previous_drawing_only_after_finish_is_confirmed() {
     let dir = crate::support::TempDir::new("wizard-save");
     let saved = dir.file("old.diacraft");
-    let mut w = crate::saving::window_with_save(&saved, &Default::default());
+    let mut w = crate::files::saving::window_with_save(&saved, &Default::default());
     w.state_mut().execute("page.rename", &json!({"id":1,"name":"Original"})).unwrap();
     run_command(&mut w, "window.backstage", json!({"page":"New"}));
     press(&mut w, "backstage.heading.Templates");
@@ -671,9 +674,9 @@ fn a_template_tile_opens_its_detail_and_create_makes_the_drawing() {
     // Escape does the same, and a second Escape leaves the File view.
     press(&mut w, "backstage.tile.template.organization_chart");
     w.rest();
-    crate::editing::key(&mut w, egui::Key::Escape, egui::Modifiers::NONE);
+    crate::edit::text::editing::key(&mut w, egui::Key::Escape, egui::Modifiers::NONE);
     assert!(w.state().element("backstage.detail").is_none() && w.state().window_state()["backstage"] == "New", "Escape closes the detail first");
-    crate::editing::key(&mut w, egui::Key::Escape, egui::Modifiers::NONE);
+    crate::edit::text::editing::key(&mut w, egui::Key::Escape, egui::Modifiers::NONE);
     assert!(w.state().window_state()["backstage"].is_null(), "and then the File view");
     // The File view opened again shows the gallery, not the detail left behind.
     run_command(&mut w, "window.backstage", json!({"page": "New"}));
@@ -737,7 +740,7 @@ fn the_template_detail_command_opens_and_closes_the_detail_and_refuses_what_it_d
 #[test]
 fn choosing_each_unit_and_creating_from_featured_makes_the_expected_page() {
     for (unit, width, height) in [("metric", 297.0 / 25.4, 210.0 / 25.4), ("us", 11.0, 8.5)] {
-        let textures = crate::stencils::Textures::default();
+        let textures = crate::stencils::stencils::Textures::default();
         let mut session = diacraft_engine::Session::new();
         session.execute("file.new", &json!({})).unwrap();
         let app = diacraft_ui_egui::DiacraftApp::new(session, None);
@@ -749,7 +752,10 @@ fn choosing_each_unit_and_creating_from_featured_makes_the_expected_page() {
         w.rest();
         let capture = |w: &Window, name: &str| {
             if let Some(dir) = std::env::var_os("TPL_CATALOG_EVIDENCE") {
-                crate::stencils::save_png(&std::path::Path::new(&dir).join(format!("{name}.png")), crate::stencils::paint(w, &textures));
+                crate::stencils::stencils::save_png(
+                    &std::path::Path::new(&dir).join(format!("{name}.png")),
+                    crate::stencils::stencils::paint(w, &textures),
+                );
             }
         };
         capture(&w, "featured");
@@ -791,7 +797,7 @@ fn save_discard_and_cancel_keep_the_template_and_effective_units_from_new() {
         let dir = crate::support::TempDir::new("template-unit-confirmation");
         let saved = dir.file("original.diacraft");
         let requests = Arc::new(Mutex::new(Vec::new()));
-        let mut w = crate::saving::window_with_save(&saved, &requests);
+        let mut w = crate::files::saving::window_with_save(&saved, &requests);
         w.state_mut().execute("page.rename", &json!({"id":1,"name":"Original page"})).unwrap();
         let original = w.state().session().document().unwrap().clone();
         press(&mut w, "tab.File");
@@ -888,7 +894,7 @@ fn a_cancelled_create_keeps_the_units_the_detail_opened_on_before() {
     let (system, other) = system_and_other();
     let dir = crate::support::TempDir::new("detail-units-cancel");
     let requests = Arc::new(Mutex::new(Vec::new()));
-    let mut w = crate::saving::window_with_save(&dir.file("original.diacraft"), &requests);
+    let mut w = crate::files::saving::window_with_save(&dir.file("original.diacraft"), &requests);
     w.state_mut().execute("page.rename", &json!({"id":1,"name":"Unsaved"})).unwrap();
     open_detail(&mut w, "basic_flowchart");
     press(&mut w, &format!("backstage.detail.units.{other}"));
@@ -966,7 +972,7 @@ fn a_variant_survives_the_question_about_unsaved_changes() {
     use std::sync::{Arc, Mutex};
     let dir = crate::support::TempDir::new("variant-after-question");
     let requests = Arc::new(Mutex::new(Vec::new()));
-    let mut w = crate::saving::window_with_save(&dir.file("original.diacraft"), &requests);
+    let mut w = crate::files::saving::window_with_save(&dir.file("original.diacraft"), &requests);
     w.state_mut().execute("page.rename", &json!({"id":1,"name":"Unsaved"})).unwrap();
     open_detail(&mut w, CFF);
     press(&mut w, "backstage.detail.variant.vertical");
@@ -1004,22 +1010,22 @@ fn the_variants_fit_narrow_and_wide_windows() {
     }
 }
 
-/// Pictures of the detail with each variant marked and of each drawing it makes, when `CFF_EVIDENCE` names a folder: for a person to look at.
+/// Pictures of the detail with each variant marked and of each drawing it makes, written into the folder `CFF_EVIDENCE` names: for a person to look at.
 #[test]
+#[ignore = "writes pictures of the variants for evidence to CFF_EVIDENCE, for a person to look at"]
 fn pictures_of_the_variants_for_evidence() {
-    let Some(dir) = std::env::var_os("CFF_EVIDENCE") else { return };
-    let dir = std::path::PathBuf::from(dir);
-    let textures = crate::stencils::Textures::default();
+    let dir = std::path::PathBuf::from(std::env::var_os("CFF_EVIDENCE").expect("CFF_EVIDENCE names the folder to write to"));
+    let textures = crate::stencils::stencils::Textures::default();
     for (size, tag) in [(WIDE, "wide"), ([560.0, 800.0], "narrow")] {
         let mut session = diacraft_engine::Session::new();
         session.execute("file.new", &json!({})).unwrap();
         let mut w = crate::support::fast_window_with(diacraft_ui_egui::DiacraftApp::new(session, None), size, textures.clone());
         w.rest();
         open_detail(&mut w, CFF);
-        crate::stencils::save_png(&dir.join(format!("detail-{tag}.png")), crate::stencils::paint(&w, &textures));
+        crate::stencils::stencils::save_png(&dir.join(format!("detail-{tag}.png")), crate::stencils::stencils::paint(&w, &textures));
         press(&mut w, "backstage.detail.variant.shared_process");
         w.rest();
-        crate::stencils::save_png(&dir.join(format!("detail-{tag}-shared.png")), crate::stencils::paint(&w, &textures));
+        crate::stencils::stencils::save_png(&dir.join(format!("detail-{tag}-shared.png")), crate::stencils::stencils::paint(&w, &textures));
     }
     for (id, _) in KINDS.iter().skip(1) {
         for units in ["us", "metric"] {

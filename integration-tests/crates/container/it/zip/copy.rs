@@ -7,8 +7,8 @@ use diacraft_container::zip::{Archive, ArchiveWriter, Copied, CopyAccount, Dropp
 use diacraft_container::{ContainerError, Limits, Work};
 
 use crate::read_all;
-use crate::stream;
-use crate::zipbuild::{Item, Opts, build, build_with, extra_record};
+use crate::support::zipbuild::{Item, Opts, build, build_with, extra_record};
+use crate::zip::stream;
 
 const MEDIA_TYPE: &[u8] = b"application/vnd.oasis.opendocument.graphics";
 
@@ -20,6 +20,9 @@ impl Judge for Skipping {
 
     fn entry(&mut self, entry: &Entry, _kept: &[Entry]) -> Result<Verdict, ContainerError> {
         Ok(if entry.name == "skip.xml" { Verdict::Drop } else { Verdict::Keep { rename: None, cap: 1 << 20, counted: true } })
+    }
+}
+
 fn u16_at(b: &[u8], at: usize) -> u16 {
     u16::from_le_bytes([b[at], b[at + 1]])
 }
@@ -170,7 +173,7 @@ fn a_data_descriptor_is_kept_when_it_states_what_the_row_states_in_the_form_its_
             let (copy, how) = copy_all(&original);
             assert_eq!(how, [Copied::Exact, Copied::Rewritten, Copied::Exact], "{what}");
             let account = account(&original);
-            // A descriptor of another form than its local header announces has a reason of its own.
+            // The rule of the package: a descriptor of another form than its local header announces has a reason of its own.
             assert_eq!(
                 (account.rewritten, account.dropped.descriptor_form, account.dropped.unannounced, account.dropped.total()),
                 (1, described.len() as u64, 0, described.len() as u64)
@@ -340,7 +343,7 @@ fn a_rewritten_copy_keeps_the_extra_fields_and_the_comment_but_their_zip64_recor
 
 #[test]
 fn a_local_unicode_path_that_could_name_a_path_after_a_rewrite_is_dropped() {
-    // The review's input: the local header names `other.xml`, the row `content.xml`, and the local extra field holds a Unicode path record
+    // The input: the local header names `other.xml`, the row `content.xml`, and the local extra field holds a Unicode path record
     // whose checksum is of `content.xml` and which names `../../evil.xml`. Under the local name it applied to nothing; a copy that wrote the
     // row's name into the local header and kept the record would make it apply. The rewritten local header keeps its other records and
     // drops that one; the row's own extra field, with the record the reader checked, is kept.
@@ -416,7 +419,7 @@ fn a_copied_name_is_held_to_the_duplicate_rule_and_nothing_is_inflated() {
     assert_eq!(archive.inflate(1, &mut work).unwrap_err().class(), "zip_corrupt", "the bytes really are not deflate");
 }
 
-/// The harness's vector: a folder entry with flag bit 3, local sizes 0xFFFFFFFF, a ZIP64 record (0, 0) in its local
+/// The harness's vector (part (a)): a folder entry with flag bit 3, local sizes 0xFFFFFFFF, a ZIP64 record (0, 0) in its local
 /// header, and `after` as its descriptor.
 fn zip64_described_folder(after: Vec<u8>) -> Item {
     Item {
@@ -494,7 +497,7 @@ fn a_short_descriptor_after_a_local_header_with_no_zip64_record_is_kept() {
 
 #[test]
 fn bytes_no_header_announces_are_left_out_and_counted() {
-    // The harness's other finding: a writer that puts a 16-byte data descriptor after the data of entries whose flags
+    // Part (b), the harness's other finding: a writer that puts a 16-byte data descriptor after the data of entries whose flags
     // announce none (bit 3 clear, the checksum and sizes in the local header). No header announces those bytes, and a streaming reader meets
     // a descriptor's signature where it looks for the next local header. A copy writes a well-formed archive without them, says how many
     // it left out and why, and every part reads back the same.
@@ -656,9 +659,6 @@ fn sizes_left_to_a_zip64_record_are_kept_only_when_the_local_record_states_the_r
         let (copy, copied) = copy_all(&original);
         assert_eq!(copied, [Copied::Exact, how], "one size: {what}");
         assert_eq!(read_all(&copy).unwrap()[1].1, content, "one size: {what}");
-    }
-}
-
     }
 }
 

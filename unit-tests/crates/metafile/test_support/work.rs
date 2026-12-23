@@ -1,3 +1,13 @@
+//! Counts of the work the reader does on hostile input, for the tests that hold a cost to a count: a count does not move with the load on the
+//! machine, as a time does.
+//!
+//! The reader's own measure of work is its budget (`limits`): every cost that can grow with a record is charged to it before it is paid, and a
+//! cap that is reached is reported. These count what the budget does not see: the points of a record gathered into a vector, the slots of an
+//! object table passed over, the rectangles of a region gathered, which are the costs a test holds to "not at all" or "once for each".
+//!
+//! Compiled only with the `test-support` feature, which this crate's own tests turn on; shipped code carries no counter, and the calls that
+//! bump one compile to nothing. The counts are of the calling thread, and the reader works on the thread that calls it.
+
 use std::cell::Cell;
 
 thread_local! {
@@ -8,6 +18,8 @@ thread_local! {
     static CLIP_POINTS_TRANSFORMED: Cell<u64> = const { Cell::new(0) };
     static PEAK_BRACKET_POINTS: Cell<u64> = const { Cell::new(0) };
     static OBJECT_POINTS_MADE: Cell<u64> = const { Cell::new(0) };
+    static SWEEP_WORK_ALLOWED: Cell<u64> = const { Cell::new(0) };
+    static MOST_SWEEP_WORK_ALLOWED: Cell<u64> = const { Cell::new(0) };
 }
 
 /// Starts every count over.
@@ -19,6 +31,8 @@ pub fn reset() {
     CLIP_POINTS_TRANSFORMED.with(|c| c.set(0));
     PEAK_BRACKET_POINTS.with(|c| c.set(0));
     OBJECT_POINTS_MADE.with(|c| c.set(0));
+    SWEEP_WORK_ALLOWED.with(|c| c.set(0));
+    MOST_SWEEP_WORK_ALLOWED.with(|c| c.set(0));
 }
 
 /// The points of poly records that were gathered into a vector.
@@ -61,6 +75,23 @@ pub fn peak_bracket_points() -> u64 {
 #[must_use]
 pub fn object_points_made() -> u64 {
     OBJECT_POINTS_MADE.with(Cell::get)
+}
+
+/// The work the path library's sweeps were allowed, over every combination of clips: the library gives no count of what it did.
+#[must_use]
+pub fn sweep_work_allowed() -> u64 {
+    SWEEP_WORK_ALLOWED.with(Cell::get)
+}
+
+/// The work the sweeps of one combination were allowed, the most of any.
+#[must_use]
+pub fn most_sweep_work_allowed() -> u64 {
+    MOST_SWEEP_WORK_ALLOWED.with(Cell::get)
+}
+
+pub(crate) fn sweeps_allowed(n: u64) {
+    SWEEP_WORK_ALLOWED.with(|c| c.set(c.get().saturating_add(n)));
+    MOST_SWEEP_WORK_ALLOWED.with(|c| c.set(c.get().max(n)));
 }
 
 pub(crate) fn clip_parts(n: usize) {

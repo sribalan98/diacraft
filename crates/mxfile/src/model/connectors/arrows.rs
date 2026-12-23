@@ -17,7 +17,7 @@ const TIE: f64 = 1.0e-9;
 
 /// A mark, by the table.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Mark {
+pub(in crate::model) enum Mark {
     /// `none`, a name draw.io does not register, and no value: no mark.
     None,
     /// `classic`, `classicThin`.
@@ -54,7 +54,7 @@ pub(super) enum Mark {
 
 impl Mark {
     /// The mark a name is (S-R29's names; case counts). `None` for no name.
-    pub(super) fn of(name: Option<&str>) -> Mark {
+    pub(in crate::model) fn of(name: Option<&str>) -> Mark {
         match name {
             Some("classic" | "classicThin") => Mark::Classic,
             Some("block" | "blockThin") => Mark::Block,
@@ -76,7 +76,7 @@ impl Mark {
     }
 
     /// The model's line end for the mark, filled or hollow (`BeginArrow` and `EndArrow`): the table, 0 for none.
-    pub(super) fn code(self, filled: bool) -> u8 {
+    pub(in crate::model) fn code(self, filled: bool) -> u8 {
         match self {
             Mark::None => 0,
             Mark::Classic => {
@@ -126,7 +126,7 @@ impl Mark {
     }
 
     /// Whether the model draws something near the mark and not the mark: a filled diamond (the model's is hollow only), and the marks that are given the nearest (a dash, a cross and the rest).
-    pub(super) fn approximate(self, filled: bool) -> bool {
+    pub(in crate::model) fn approximate(self, filled: bool) -> bool {
         match self {
             Mark::Diamond => filled,
             Mark::Dash | Mark::Other => true,
@@ -137,7 +137,7 @@ impl Mark {
 
 /// The size class, 0 to 5, of a mark of `size` px on a line of `width` px: the class whose base is nearest `0.005 * (size + width) - 0.01 * width` inches, ties to the smaller
 /// class. A number that is not finite reads as its default (6 px, and a line of 1 px).
-pub(super) fn arrow_size(size: f64, width: f64) -> u8 {
+pub(in crate::model) fn arrow_size(size: f64, width: f64) -> u8 {
     let size = if size.is_finite() { size } else { 6.0 };
     let width = if width.is_finite() { width } else { 1.0 };
     nearest_end_size(0.005 * (size + width) - 0.01 * width)
@@ -157,12 +157,10 @@ pub fn nearest_end_size(wanted: f64) -> u8 {
     u8::try_from(best).unwrap_or(0)
 }
 
-#[cfg(kani)]
-mod kani_proofs;
-
 #[cfg(test)]
-mod tests {
-        assert!(
-            Mark::Diamond.approximate(true) && !Mark::Diamond.approximate(false) && Mark::Dash.approximate(false) && !Mark::Block.approximate(true)
-        );
-}
+#[path = "../../../../../unit-tests/crates/mxfile/src/model/connectors/arrows/tests.rs"]
+mod tests;
+
+#[cfg(kani)]
+#[path = "../../../../../kani-tests/crates/mxfile/src/model/connectors/arrows/kani_proofs.rs"]
+mod kani_proofs;

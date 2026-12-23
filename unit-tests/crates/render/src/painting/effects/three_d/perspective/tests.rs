@@ -1,3 +1,10 @@
+use diacraft_color::Rgba;
+
+use super::*;
+use crate::painting::effects::bevel::Shading;
+use crate::painting::effects::three_d::{rotation, view_of};
+
+pub(super) fn look(turn: [[f64; 3]; 3], (front, back, lift): (f64, f64, f64)) -> SolidLook {
     SolidLook {
         m: view_of(&turn, None),
         turn,
@@ -16,6 +23,7 @@
         turned: true,
     }
 }
+
 #[test]
 fn a_warped_path_has_its_points_where_the_plane_puts_them() {
     let look = look(rotation(0.5, 0.0, 0.0), (0.0, 0.0, 0.0));

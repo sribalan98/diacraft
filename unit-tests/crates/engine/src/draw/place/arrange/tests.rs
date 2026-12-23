@@ -1,3 +1,4 @@
+use super::order::restack;
 use super::*;
 
 fn flags(picked: &[usize], n: usize) -> Vec<bool> {
@@ -138,6 +139,7 @@ fn a_reorder_is_always_a_permutation() {
     for _ in 0..400 {
         let n = usize::try_from(next() % 12).unwrap();
         let selected: Vec<bool> = (0..n).map(|_| next() % 3 == 0).collect();
+        let bands: Vec<Option<i64>> = (0..n).map(|_| if next() % 5 == 0 { None } else { Some(i64::try_from(next() % 3).unwrap() * 10) }).collect();
         for to in [Stack::Front, Stack::Back, Stack::Forward, Stack::Backward] {
             let order = restack(&selected, &bands, to);
             let mut sorted = order.clone();

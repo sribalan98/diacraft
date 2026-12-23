@@ -1,15 +1,15 @@
-//! The shapes of a model written from nothing (`write_with(doc, None, ..)`): each refusal of the new-shape path that left, closed, and read back through the real reader.
+//! The shapes of a model written from nothing (`write_with(doc, None, ..)`): each refusal of the new-shape path that an earlier writer left, closed, and read back through the real reader.
 
 use std::sync::Arc;
 
 use diacraft_doc::{Cell, CellName, Document, Row, Section, Shape, Value};
 use diacraft_odg::{Limits, WriteOptions, read, write_with};
 
-use crate::model_write::blank;
-use crate::write_new::{connector, glue, push_shape};
+use crate::write::model::document::model_write::blank;
+use crate::write::shapes::write_new::{connector, glue, push_shape};
+
 /// A `Connection` row: its `IX`, and each cell's name, formula and number, in name order.
 type Point = (Option<u32>, Vec<(String, Option<String>, Option<f64>)>);
-
 
 /// The drawing `doc` written from the model alone and read again, with the bytes and the classes of the notes.
 fn round(doc: &Document) -> (Document, Vec<u8>, Vec<&'static str>) {
@@ -57,8 +57,13 @@ fn a_new_line_glued_to_a_shape_is_written_as_a_connector_glued_to_it() {
 
 /// A curved connector as the engine makes one: a `MoveTo` and one quadratic `NURBSTo` through a control point, in the connector's own frame.
 fn curved() -> Document {
+    curved_to((8.0, 6.0))
+}
+
+/// [`curved()`] with its end at `end`, inches from the page's bottom left.
+fn curved_to(end: (f64, f64)) -> Document {
     let mut doc = blank(2);
-    let mut curve = connector(3, (4.0, 4.0, 8.0, 6.0));
+    let mut curve = connector(3, (4.0, 4.0, end.0, end.1));
     let sheet = Arc::make_mut(&mut curve.sheet);
     sheet.cells.insert(CellName::new("ConLineRouteExt"), Cell::constant(Value::from_number(2.0).unwrap()));
     sheet.cells.insert(CellName::new("ShapeRouteStyle"), Cell::constant(Value::from_number(1.0).unwrap()));
@@ -126,6 +131,92 @@ fn a_new_connector_whose_route_is_a_curve_is_written_as_a_path_and_its_own_rows_
     assert!((number(was, "EndX") - number(now, "EndX")).abs() < 1e-3);
 }
 
+/// The path (`svg:d`) of the connector of `xml`.
+fn path_of(xml: &str) -> String {
+    let tag = xml.split("<draw:connector ").nth(1).and_then(|r| r.split('>').next()).expect("a connector");
+    tag.split("svg:d=\"").nth(1).and_then(|r| r.split('"').next()).expect("a path").to_owned()
+}
+
+/// The `NURBSTo` of the third shape of the first page: the model's own row is a quadratic (`NURBS(1,2,`), a read of a path makes a cubic (`NURBS(1,3,`).
+fn curve_of(doc: &Document) -> String {
+    let shape = doc.pages.get(0).unwrap().shapes.get(2).unwrap();
+    let section = shape.sheet.sections.iter().find(|s| s.name.as_str() == "Geometry").expect("an outline");
+    let row = section.rows.iter().find(|r| r.row_type.as_deref() == Some("NURBSTo")).expect("a curve");
+    let cell = row.cells.get("E").expect("the control points");
+    cell.formula.text().or_else(|| cell.value.as_ref().map(Value::text)).unwrap_or_default().to_owned()
+}
+
+/// `d` with the two control points of its curve a centimetre higher: another way between the same two ends, as another program that routes the connector anew writes one.
+fn bent(d: &str) -> String {
+    let mut parts: Vec<String> = d.split_whitespace().map(str::to_owned).collect();
+    let curve = parts.iter().position(|p| p == "c").expect("a cubic");
+    for at in [curve + 2, curve + 4] {
+        let y: i64 = parts[at].parse().expect("a number");
+        parts[at] = (y - 1000).to_string();
+    }
+    parts.join(" ")
+}
+
+#[test]
+fn a_curve_that_no_other_program_changed_comes_back_with_its_own_rows() {
+    let (back, ..) = round(&curved());
+    assert!(curve_of(&back).starts_with("NURBS(1,2,"), "{}", curve_of(&back));
+}
+
+#[test]
+fn a_curve_that_another_program_routed_anew_is_read_with_the_path_of_the_file() {
+    let written = write_with(&curved(), None, &WriteOptions::default()).unwrap_or_else(|e| panic!("the save is refused: {e}"));
+    let was = path_of(&content(&written.bytes));
+    let now = bent(&was);
+    let edited = crate::ext::tier3::edited(&written.bytes, |xml| xml.replacen(&format!("svg:d=\"{was}\""), &format!("svg:d=\"{now}\""), 1));
+    assert_eq!(path_of(&content(&edited)), now);
+    let (back, _) = read(&edited, &Limits::default()).unwrap_or_else(|e| panic!("the file does not read: {e}"));
+    assert!(curve_of(&back).starts_with("NURBS(1,3,"), "the curve of the path, not the one DiaCraft wrote: {}", curve_of(&back));
+}
+
+/// The curved connector of the file, routed anew to another end and saved into the file.
+fn routed_anew() -> (Vec<u8>, diacraft_odg::Written) {
+    let bytes = write_with(&curved(), None, &WriteOptions::default()).unwrap_or_else(|e| panic!("the save is refused: {e}")).bytes;
+    let mut opened = crate::write::plan::write_core::open_bytes(bytes);
+    let routed = curved_to((8.0, 7.5));
+    let from = Arc::clone(&routed.pages.get(0).unwrap().shapes.get(2).unwrap().sheet);
+    let shape = crate::write::plan::write_core::shape_mut(&mut opened.doc, 0, 3);
+    let sheet = Arc::make_mut(&mut shape.sheet);
+    for name in ["EndX", "EndY", "Width", "PinX", "PinY", "LocPinX", "Angle"] {
+        if let (Some(cell), Some(now)) = (from.cell(name), sheet.cells.get_mut(name)) {
+            now.value.clone_from(&cell.value);
+        }
+    }
+    sheet.sections.retain(|s| s.name.as_str() != "Geometry");
+    for section in from.sections.iter().filter(|s| s.name.as_str() == "Geometry") {
+        sheet.sections.push(Arc::clone(section));
+    }
+    let original = diacraft_odg::OriginalPackage { bytes: &opened.bytes, index: &opened.index };
+    let saved = write_with(&opened.doc, Some(&original), &WriteOptions::default()).unwrap_or_else(|e| panic!("the save is refused: {e}"));
+    (opened.bytes, saved)
+}
+
+/// A curved connector **of the file** that was routed anew, as one is when a shape it is glued to moves: the save into the file writes the new path beside the new end, as the save of a new
+/// curved connector does. The old path beside the new end leaves the curve in the air, in DiaCraft for a file another program made and in every other program.
+#[test]
+fn a_curved_connector_of_the_file_that_was_routed_anew_is_written_with_its_new_path() {
+    let (opened, saved) = routed_anew();
+    let kept = saved.notes.iter().any(|n| matches!(n, diacraft_odg::SaveNote::RouteNotWritten { .. }));
+    let after = path_of(&content(&saved.bytes));
+    assert!(
+        !kept && after != path_of(&content(&opened)),
+        "the path of the new route, and no word that the file's own is kept: {:?} {after}",
+        saved.notes
+    );
+}
+
+#[test]
+fn a_curve_that_dia_craft_routed_anew_comes_back_with_its_own_rows() {
+    let (_, saved) = routed_anew();
+    let (back, _) = read(&saved.bytes, &Limits::default()).unwrap_or_else(|e| panic!("the file does not read: {e}"));
+    assert!(curve_of(&back).starts_with("NURBS(1,2,"), "{}", curve_of(&back));
+}
+
 /// Each `Connection` row of `shape`.
 fn points_of(shape: &Shape) -> Vec<Point> {
     shape
@@ -146,12 +237,12 @@ fn points_of(shape: &Shape) -> Vec<Point> {
         .collect()
 }
 
-/// **The writer's half of **: a new line's own `Connection` rows (by formula and by number, with a way out and a type) and a rectangle's `Angle` formula that comes to 0
+/// **The writer's half**: a new line's own `Connection` rows (by formula and by number, with a way out and a type) and a rectangle's `Angle` formula that comes to 0
 /// ride in DiaCraft's data on the shapes' styles and come back as they were; the `draw:line` is still a line, with no glue point of its own for other programs.
 #[test]
 fn a_new_line_s_connection_rows_and_an_angle_formula_of_0_come_back_as_they_were() {
     let mut doc = blank(0);
-    let mut line = crate::write_new::a_line(5);
+    let mut line = crate::write::shapes::write_new::a_line(5);
     let c = |f: Option<&str>, v: &str| Cell::read(f, Some(v), None, None, &mut 1_000);
     let row = |ix: u32, cells: Vec<(&str, Cell)>| {
         let mut r = Row { ix: Some(ix), ..Row::default() };
@@ -174,7 +265,7 @@ fn a_new_line_s_connection_rows_and_an_angle_formula_of_0_come_back_as_they_were
     let points = points_of(&line);
     push_shape(&mut doc, line);
     let angle = "ANGLETOPAR(0 deg,Sheet.5!EventXFMod,EventXFMod)";
-    let mut turned = crate::write_new::rectangle(1, "Rectangle.1", (2.0, 3.0, 2.0, 2.0));
+    let mut turned = crate::write::shapes::write_new::rectangle(1, "Rectangle.1", (2.0, 3.0, 2.0, 2.0));
     Arc::make_mut(&mut turned.sheet).cells.insert(CellName::new("Angle"), c(Some(angle), "0"));
     push_shape(&mut doc, turned);
     let (back, bytes, _) = round(&doc);

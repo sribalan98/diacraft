@@ -10,6 +10,7 @@ use eframe::wgpu::Backend;
 // ---- what the tries of a start leave out (graphics::Memory) ----
 
 use diacraft_desktop::graphics::Memory;
+
 struct TempDir(PathBuf);
 
 impl TempDir {
@@ -297,7 +298,6 @@ fn a_run_with_no_settings_folder_keeps_nothing_on_the_disk() {
     assert!(store.reset().is_empty());
     assert_eq!(Store::new(None, "0.2.4").dir(), None);
 }
-
 
 #[test]
 fn a_start_leaves_out_what_earlier_starts_left_out_and_what_failed_in_it() {

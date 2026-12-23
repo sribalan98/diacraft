@@ -4,7 +4,7 @@
 //! content is read, as a picture is, and held with the drawing as a package part of format `native` that says the number ([`Part::of_kept_blob`]); the write numbers its
 //! own blobs around it. A blob that no record lists names nothing to keep, and one whose bytes are lost is a lost picture, counted as one.
 
-use diacraft_doc::{Part, RawElement, RawNode};
+use diacraft_doc::{Part, RawElement, RawNode, local_name};
 
 use super::decode::Dec;
 use super::escape::base64_string;
@@ -81,7 +81,7 @@ pub(super) fn blobs_named_by(root: &RawElement) -> Vec<u32> {
     let mut stack: Vec<&RawElement> = vec![root];
     while let Some(el) = stack.pop() {
         named.extend(el.attrs.iter().filter_map(|(k, v)| number_of_attr(k, v)));
-        if el.name.rsplit(':').next() == Some("s") && el.attrs.get("n") == Some("blob") {
+        if local_name(&el.name) == "s" && el.attrs.get("n") == Some("blob") {
             let text: String = el.children.iter().filter_map(|n| if let RawNode::Text(t) = n { Some(&**t) } else { None }).collect();
             let b64 = matches!(el.attrs.get("b64"), Some("1" | "true"));
             let number: Option<u32> = if b64 { base64_string(&text).and_then(|t| t.parse().ok()) } else { text.parse().ok() };
@@ -95,4 +95,5 @@ pub(super) fn blobs_named_by(root: &RawElement) -> Vec<u32> {
 }
 
 #[cfg(test)]
+#[path = "../../../../unit-tests/crates/sheetxml/src/model/kept_blobs/tests.rs"]
 mod tests;

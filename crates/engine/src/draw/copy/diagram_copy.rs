@@ -1,66 +1,52 @@
-//! Copy as a diagram (the separate command) and Save As draw.io: shapes mapped to the cells of
-//! another editor's model (`diacraft_mxfile`), the inverse of the reader's mapping (M-OUT), so that the reader reads them back as the same shapes. The
-//! drawing is not changed.
+//! Copy as draw.io Diagram and Save As draw.io: shapes mapped to the cells of
+//! another editor's model (`diacraft_mxfile`), the inverse of the reader's mapping (M-OUT), so that the reader
+//! reads them back. The drawing is not changed. The rules are in `docs/commands/clipboard.md` "Copy as draw.io Diagram".
 //!
-//! Our rule. *The mapping.* **Copy and Save share one mapping of a shape** (`shape.rs`, `edge.rs`, `outline.rs`, `picture.rs`). One px is 0.01 inch, y down from
-//! the page's top edge, so the cells keep the page's places.
-//! * **A shape** is a vertex: its unturned box (`Width` by `Height` about the middle of its frame on the page), `rotation` the negative of its turn on the page in degrees, `flipH` and `flipV`
-//!   its flips on the page. Its outline by its shown `Geometry` sections: one `Ellipse` row filling the box is `ellipse`; the box's four corners a rectangle (`rounded=1` with
-//!   `absoluteArcSize` for a `Rounding`); the middles of its sides `rhombus`; (0, 0), (1, ½), (0, 1) from the top left `triangle`; no section, or none shown, `text` (a text box).
-//!   **Any other outline is an inline stencil** of the path DiaCraft draws (S-W3), and a rectangle only where a stencil cannot hold it, counted in a note. A shape DiaCraft read from a
-//!   draw.io library goes back to its name while its outline is still the stand-in's. Its connection points are `points`, its protection, fill (colour, opacity, a gradient in four
-//!   directions), line (width, dashes), shadow and effects as and M-OUT-FILL give them; shares of a box have four decimals (S-W2).
-//! * **A picture** (PNG, JPEG, GIF, BMP, WebP or SVG) is `shape=image` with its bytes in the style as a data address (S-W5, SVG percent-encoded), stretched to the box; a picture of another
-//!   kind, or too large, is a rectangle, counted in a note.
-//! * **A group** is a vertex of style `group` (or its own outline, when it has one) whose members are its children, their boxes measured from its box's top left.
-//! * **A one-dimensional group** (a block arrow) glued at neither end is a group, as above; one glued at an end is an edge without its members, counted (`drawio_write_group_as_line`).
-//! * **A connector** (a one-dimensional shape) is an edge when it is glued, or draws straight lines only and does not close on itself, with its path's points on the page, the first and last its ends (`sourcePoint`,
-//!   `targetPoint`) and the others its waypoints; its ends' glue to shapes of the copy as `source` and `target`, glue to a connection point as `exitX`/`exitY` (`entryX`/`entryY`) of that
-//!   point in the box with no perimeter; `orthogonalEdgeStyle` for a route DiaCraft keeps at right angles, `curved=1` for a curved one; its arrows by the table read backwards, with
-//!   their sizes. Any other one-dimensional shape is a vertex of its path's box with its path as a stencil (a polygon filled as a two-dimensional shape is).
-//! * **A label tied to a connector's route** (a shape whose pin is `POINTALONGPATH` on that route, as a `.drawio` open makes of a connector's other label cells) is that connector's label cell,
-//!   at its share of the route, its distance to the side and its offset, when the connector is copied too (`tied.rs`).
-//! * **Text** is the label (`text.rs`). **A wrapper** (`data.rs`) holds what the cell says beside it: each `Prop` row as a property, the `Comment` as the tooltip, and one link, that of the
-//!   first `Hyperlink` row that leads anywhere: an `http`, `https` or `mailto` address as it is, or, for a row with no address, a page that the file writes (`data:page/id,p<ID>`). Save As
-//!   also puts the page's own `Prop` rows on the root cell and the drawing's custom properties in the file's `vars`; a copy writes no page, so it leaves a page link out.
-//!
-//! **Budgets.** At most [`MAX_COPY_SHAPES`](super::MAX_COPY_SHAPES) shapes, members counted; the XML and its encoding each at most
-//! [`MAX_DRAWIO_BYTES`](crate::external::MAX_DRAWIO_BYTES): past either, the copy is refused in words, and nothing past the cap is held.
+//! Copy and Save share one mapping of a shape: one px is 0.01 inch, y down from the page's top edge; a shape is a vertex
+//! (`shape.rs`) whose outline is a named one or an inline stencil of its path (`outline.rs`, S-W3), styled as the mapping says
+//! (M-OUT-FILL), with shares at four decimals (S-W2); a picture is `picture.rs`'s (S-W5), a group's children are measured from its
+//! box, a connector is an edge (`edge.rs`), a label tied to its route a label cell (`tied.rs`), and `text.rs` and
+//! `data.rs` write the label and the wrapper. At most [`MAX_COPY_SHAPES`] shapes, members counted, and an XML and its encoding of at most
+//! [`MAX_DRAWIO_BYTES`] each: past either, the copy is refused in words.
 
-
+mod arcs;
 mod data;
+mod drawn;
 mod edge;
+mod front;
+mod holes;
+mod lane;
 mod layers;
 mod outline;
 mod pages;
+mod paper;
 mod picture;
 mod save;
 mod scene;
 mod shape;
+mod stacking;
 mod text;
 mod tied;
 
+pub use save::{DrawingBudgets, DrawioOptions, DrawioSave, save_drawio_within, save_drawio_within_budgets};
+pub use scene::{SceneMade, SceneRequest, make_scene};
+
+pub(crate) use save::save_drawio_in_picture;
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 
 use diacraft_doc::{CellAddr, Connect, Document, Owner, ShapeRef, ShapeType, SheetRef};
-use diacraft_mxfile::write::{Shape as Kind, encode_component};
+use diacraft_mxfile::write::encode_component;
 use diacraft_mxfile::write_file::write_cells_model;
+use diacraft_sort::SharedSort as _;
 
-use self::shape::{Mapper, Node, parts_are_the_library_shapes};
-use super::read::Reader;
-use super::route::P;
-use super::{MAX_COPY_SHAPES, Problem};
+use self::shape::{Mapper, Node};
+use crate::draw::read::Reader;
+use crate::draw::{MAX_COPY_SHAPES, Problem};
 use crate::drawiofile::Written;
 use crate::external::MAX_DRAWIO_BYTES;
 pub(crate) use outline::line_thickness;
-
-pub use save::{
-    DrawingBudgets, DrawioOptions, DrawioSave, save_drawio, save_drawio_in_picture, save_drawio_within, save_drawio_within_budgets,
-    save_drawio_within_rows,
-};
-
 pub(crate) use scene::refused as scene_refused;
-pub use scene::{SceneMade, SceneRequest, make_scene};
 
 /// px to the inch.
 const PX: f64 = 100.0;
@@ -120,6 +106,7 @@ pub fn copy_diagram(doc: &Document, page: u32, ids: &[u32]) -> Result<DiagramCop
     // A shape inside another that is copied goes with it, and not twice: a look at each of its groups (at most the model's depth).
     let paths: HashSet<Vec<u32>> = tops.iter().map(|at| at.path.clone()).collect();
     tops.retain(|at| !(1..at.path.len()).any(|k| at.path.get(..k).is_some_and(|outer| paths.contains(outer))));
+    tops.shared_sort_by(|a, b| a.path.cmp(&b.path));
     if tops.is_empty() {
         return Err(Problem::failed("there are no shapes to copy"));
     }
@@ -134,55 +121,48 @@ pub fn copy_diagram(doc: &Document, page: u32, ids: &[u32]) -> Result<DiagramCop
         glue: HashMap::new(),
         glued_to: held.connects.iter().map(|connect| connect.to_sheet).collect(),
         boxes: HashMap::new(),
-        page_ids: data::PageIds::new(),
+        page_ids: data::PageIds::default(),
         pictures: picture::Pictures::new(MAX_DRAWIO_BYTES),
         written: Written::default(),
         rows: &rows,
         point_rows: &point_rows,
         data_rows: &data_rows,
+        hidden: RefCell::new(HashMap::new()),
     };
     // The `Connect` rows first: a one-dimensional group that is glued is an edge, whose members are not written.
     for connect in held.connects.iter() {
         mapper.glue.entry(connect.from_sheet).or_default().push(Connect::clone(connect));
     }
-    // Ids first, so that a connector names a shape written after it.
-    let mut order: Vec<(Node, String, Option<String>)> = Vec::new();
-    let mut stack: Vec<(Node, Option<String>)> = tops.into_iter().rev().map(|at| (Node::of(at), None)).collect();
-    while let Some((node, parent)) = stack.pop() {
+    // Ids first, so that a connector names a shape written after it. `None` is where the front cell of a group goes, after its members.
+    let mut entries = Vec::new();
+    let mut shapes = 0usize;
+    let mut fronts = front::Fronts::new();
+    let mut stack: Vec<Option<(Node, String)>> = tops.into_iter().rev().map(|at| Some((Node::of(at), "1".to_owned()))).collect();
+    while let Some(waiting) = stack.pop() {
+        let Some((node, parent)) = waiting else {
+            entries.push(front::Entry::Front);
+            continue;
+        };
         let Some(shape) = reader.resolver().shape(node.at()) else { continue };
         if shape.del || shape.kind == ShapeType::Guide {
             continue;
         }
-        if order.len() >= MAX_COPY_SHAPES {
+        if shapes >= MAX_COPY_SHAPES {
             return Err(Problem::failed(format!("a copy holds at most {MAX_COPY_SHAPES} shapes")));
         }
-        let id = (order.len() + 2).to_string();
+        shapes += 1;
+        let id = (shapes + 1).to_string();
         if node.left_out.is_empty() {
             mapper.ids.insert(shape.id, id.clone());
         }
-        if edge::group_way(&mapper, &node, shape) != Some(edge::GroupWay::Line)
-            && !parts_are_the_library_shapes(&reader, &node.sheet(), shape)
-            && let Some(members) = reader.resolver().effective_members(node.at())
-        {
-            for member in members.into_iter().rev() {
-                stack.push((node.child(member), Some(id.clone())));
-            }
+        let fronted = fronts.needed(&mapper, &node, shape);
+        if fronted {
+            stack.push(None);
         }
-        order.push((node, id, parent));
+        stack.extend(stacking::members_written(&mapper, &node, shape).into_iter().rev().map(|member| Some((member, id.clone()))));
+        entries.push(front::Entry::Shape { node, id, parent, fronted });
     }
-    // Only the rows of connectors that are written are kept.
-    mapper.glue.retain(|from, _| mapper.ids.contains_key(from));
-    let mut origins: HashMap<String, P> = HashMap::new();
-    let mut cells = tied::Cells::default();
-    for (node, id, parent) in order {
-        let origin = parent.as_ref().and_then(|p| origins.get(p)).copied().unwrap_or((0.0, 0.0));
-        let (cell, text_cell) = mapper.cell(&node, id, parent.unwrap_or_else(|| "1".to_owned()), origin)?;
-        if let Kind::Vertex { x, y, .. } = &cell.cell.shape {
-            origins.insert(cell.cell.id.clone(), (origin.0 + x, origin.1 + y));
-        }
-        cells.push(cell, text_cell);
-    }
-    let cells = cells.finish();
+    let cells = front::cells(&mut mapper, entries)?;
     let xml = write_cells_model(&cells, MAX_DRAWIO_BYTES).map_err(|e| Problem::failed(e.to_string()))?;
     let text = encode_component(&xml, MAX_DRAWIO_BYTES).map_err(|e| Problem::failed(e.to_string()))?;
     let notes = copy_notes(&mapper.written);
@@ -240,10 +220,11 @@ fn say(n: u64, one: &str, more: &str, what: &str) -> String {
 }
 
 /// The colour a cell holds, as `#RRGGBB`: `#RRGGBB` text, an index of the drawing's colour table, or what a formula with no saved value works out to.
+#[expect(clippy::cast_possible_truncation, reason = "the number is checked from 0 to 1e9 before rounding")]
 fn colour(reader: &Reader<'_>, sheet: &SheetRef, addr: &CellAddr) -> Option<String> {
     let found = reader.resolver().resolve(sheet, addr)?;
     if reader.worked().needs_working_out(sheet, addr, &found)
-        && let Some(super::worked::Answer::Colour(r, g, b)) = reader.worked().answer(sheet, addr)
+        && let Some(crate::draw::worked::Answer::Colour(r, g, b)) = reader.worked().answer(sheet, addr)
     {
         return Some(format!("#{r:02X}{g:02X}{b:02X}"));
     }
@@ -258,6 +239,7 @@ fn colour(reader: &Reader<'_>, sheet: &SheetRef, addr: &CellAddr) -> Option<Stri
 }
 
 /// The mark of a line end by the table read backwards, and whether it is filled: the mark the reader reads as that end, or `classic` for one it has none for.
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "the number is checked from 0 to 255 before rounding")]
 fn arrow(end: f64) -> (&'static str, bool) {
     let end = if end.is_finite() && (0.0..=255.0).contains(&end) { end.round() as u32 } else { 0 };
     match end {
@@ -291,5 +273,5 @@ fn has_mark(end: f64) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../../unit-tests/crates/engine/src/draw/copy/diagram_copy/tests.rs"]
+mod tests;

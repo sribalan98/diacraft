@@ -16,8 +16,8 @@ use diacraft_opc::{Limits as OpcLimits, Package};
 use diacraft_testkit::package::{CT_SOLUTION, CT_SOLUTIONS, NS_2012, NS_R, PageSpec, Pkg, VIS, VsdxBuilder, ZipItem, cell, shape, zip};
 use diacraft_vsdx::{DiacraftPart, Kind, OriginalBytes, Variant, WriteOptions, Written, write_with};
 
-use crate::model_writer::{DOC, macro_drawing, model_write, model_write_as, page_cell, parts};
 use crate::read_ok;
+use crate::write::model::model_writer::{DOC, macro_drawing, model_write, model_write_as, page_cell, parts};
 
 const SOLUTION: &str = "/visio/solutions/solution1.xml";
 const INDEX: &str = "/visio/solutions/solutions.xml";
@@ -105,7 +105,7 @@ fn the_model_writer_makes_the_part_with_no_declaration() {
 #[test]
 fn the_data_of_the_other_format_rides_in_a_part_with_no_declaration() {
     // The seed of the carrier's tests: a model of data that VSDX cannot say, written by the model writer.
-    let seed = crate::carry::carried_seed();
+    let seed = crate::carry::carry::carried_seed();
     assert_no_declaration(&part_bytes(&seed, SOLUTION), "model writer, carried data");
     let (doc, report) = read_ok(&seed);
     assert_eq!((report.carry.stale, report.carry.gone, report.carry.left_out), (0, 0, 0), "{:?}", report.carry);
@@ -348,7 +348,7 @@ fn items_of(bytes: &[u8]) -> Vec<(String, Vec<u8>)> {
 #[test]
 fn the_data_comes_back_through_a_part_that_starts_with_a_declaration() {
     // The seed with a declaration at the start of its solution part.
-    let seed = crate::carry::carried_seed();
+    let seed = crate::carry::carry::carried_seed();
     let items: Vec<ZipItem> = items_of(&seed)
         .into_iter()
         .map(|(name, mut bytes)| {

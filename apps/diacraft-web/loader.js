@@ -63,7 +63,7 @@ const isName = (text, folder, extension) => typeof text === 'string' && new RegE
 const isSize = (n, most) => Number.isInteger(n) && n > 0 && n <= most;
 const isDigest = (text) => typeof text === 'string' && /^[0-9a-f]{64}$/.test(text);
 
-/** A fetch that is given up when the connection says nothing for STALL_MS. `onBytes` is told how many bytes each piece has. Resolves to the pieces, in order. */
+/** A fetch that is given up when the connection says nothing for STALL_MS. `onPiece` is given each piece as it comes. Resolves to the pieces, in order. */
 async function download(url, onPiece) {
   const stop = new AbortController();
   let timer;

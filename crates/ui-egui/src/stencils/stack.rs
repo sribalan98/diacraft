@@ -17,7 +17,7 @@ pub fn movable(list: &[StencilInfo]) -> Vec<String> {
 }
 
 /// `list` in the order the rows stand: the Quick Shapes stencil, then the stencils as the list has them. **The search results have no row**: while they last they take the place
-/// of the title list (census, owner ruling (a)).
+/// of the title list.
 pub fn rows(list: &[StencilInfo]) -> impl Iterator<Item = &StencilInfo> {
     let kind = |k: Kind| list.iter().filter(move |s| s.kind == k);
     kind(Kind::Quick).chain(kind(Kind::Normal))
@@ -54,7 +54,5 @@ pub fn moved(order: &[String], id: &str, to: usize) -> Option<Vec<String>> {
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used)]
-
-}
+#[path = "../../../../unit-tests/crates/ui-egui/src/stencils/stack/tests.rs"]
+mod tests;

@@ -1,13 +1,10 @@
-//! What a save does with the content types and with the property parts of a package.
+//! What a save does with the content types and with the property parts of a package,
+//! with the packages built in code:
 //!
-//! The sample-file round trip found four things in the writer, and each has its tests here, with the packages built in code:
-//!
-//! 1. `[Content_Types].xml` was rewritten in the writer's own layout though the rows were the file's: it is now the file's bytes when no row
-//!    changes, and the file's layout when one does.
-//! 2. An extended properties part hung under another properties relationship was not found, so it kept the old writer's name.
-//! 3. Relationships parts with no content type got `application/octet-stream` by an `Override` each: they get the relationships type by the one
-//!    `Default` every sample has.
-//! 4. The names and ids of many new pages or masters were found by a scan for each: they are found by a walk up the numbers made once.
+//! 1. `[Content_Types].xml` is the file's bytes when no row changes, and the file's layout when one does.
+//! 2. An extended properties part hung under another properties relationship is found where it hangs.
+//! 3. A relationships part with no content type gets the relationships type by the one `Default` every sample has, not an `Override` each.
+//! 4. The names and ids of many new pages or masters are found by a walk up the numbers made once, not by a scan for each.
 
 use std::sync::Arc;
 
@@ -19,7 +16,7 @@ use diacraft_testkit::package::{CT_DRAWING, CT_PAGE, CT_RELS, MasterSpec, OD, PK
 use diacraft_vsdx::{OriginalBytes, Variant, WriteOptions, Written, write_with};
 
 use crate::read_ok;
-use crate::round_trip::{flat, zipped};
+use crate::write::patch::round_trip::{flat, zipped};
 
 const NOW: i64 = 1_700_000_000;
 const NOW_TEXT: &str = "2023-11-14T22:13:20Z";
@@ -584,7 +581,7 @@ proptest::proptest! {
     /// every row the file had, adds nothing for a part that has a type, and writes the file's bytes when no part lacked one.
     #[test]
     fn a_stream_with_rows_missing_is_completed_and_no_row_the_file_had_is_lost(seed in proptest::prelude::any::<u64>()) {
-        let mut g = crate::fuzz::Gen(seed | 1);
+        let mut g = crate::read::reader::fuzz::Gen(seed | 1);
         let items = items();
         let mut types = rows(&zipped(&items));
         types.0.retain(|_| g.below(3) != 0);
@@ -845,7 +842,7 @@ fn the_reader_finds_a_property_part_by_its_content_type_as_the_writer_does() {
     assert!(report.application.is_some());
 }
 
-// ------------------------------------------------------------------------------------------------------------: crafted shapes
+// ------------------------------------------------------------------------------------------------------------------------ crafted shapes
 
 /// `n` characters of `alphabet` in a fixed pseudo-random order, so that a gap of them does not compress to nothing.
 fn blanks(n: usize, alphabet: &[char]) -> String {

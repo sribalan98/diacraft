@@ -1,58 +1,51 @@
-//! The Shape Data of a shape: Data, Show/Hide, Shape Data Window and the Define Shape Data dialog (Shape Data
-//! window, Enter shape data values, Add and delete shape data fields, Shape data field types, Fixed and variable list fields, Field display format, Prompt text on a field, Hidden shape
-//! data fields, Shape data field order, Ask for data on drop, Field language and calendar).
+//! The Shape Data of a shape: Data, Show/Hide, Shape Data Window and the Define Shape Data dialog.
+//! The rules are in `docs/commands/data.md` "Shape Data".
 //!
-//! **What is kept in cells.** A field is a row of the shape's `Property` section, named by the author (`Prop.<name>`), with the cells `Label`, `Prompt`, `Type`, `Format`, `Value`, `SortKey`,
-//! `Invisible`, `Verify` (the cell the Ask on drop box is: `Prop.<name>.Verify`), `LangID` and `Calendar`. A shape takes the rows of its master. A value is a cell write, so a formula
-//! that reads `Prop.<name>` is worked out again (`settle_cells`), and a field of the shape's text that shows it follows.
+//! A field is a `Property` row (`Prop.<name>`) with `Label`, `Prompt`, `Type`, `Format`, `Value`, `SortKey`, `Invisible`, `Verify` (the Ask on drop
+//! box), `LangID` and `Calendar`; a shape takes its master's rows, and a value is a cell write (`settle_cells`).
 //!
-//! **Project rules** (ours; the specs leave them open, and the check list lists them):
-//!
-//! * The `Type` cell's numbers are 0 string, 1 fixed list, 2 number, 3 boolean, 4 variable list, 5 date, 6 duration and 7 currency (Learn
-//!   and MS-VSDX give the table, and the files use no other number). No cell, or an empty one, is 0. **A row whose cell holds another number, a fraction or a text is of an unknown type**
-//!   Its value is a string's, it is listed as `unknown` with the number it holds, and its `Type` cell is kept as written until a type is given to it.
-//! * An entered value is read **as its field's type** and stored as that type's value with that type's `U`: a string and a list item `STR`, a truth value `1` or `0` with `BOOL`, a date
-//!   `YYYY-MM-DDThh:mm:ss` with `DATE`, a currency `<amount>` at four places and its code with `CY`, a duration in days with the unit it was typed in (`ED` for none), a number with its own unit
-//!   (a number typed with none takes the unit the cell has). A text that is no value of the type is refused in words and nothing changes. An empty text clears the field. **The Value cell page says an
-//!   entered value replaces any formula there, even one under `GUARD`**: the write is the forced one. **A date never set is a plain 0 with no unit** (all 18,028
-//!   date rows of the files that hold a number and no unit hold 0, and the 199 that hold a date carry `DATE`), so a new or cleared date field is written so, and it shows nothing (ours).
-//! * A list's items are its `Format`, apart at the semicolons ("list items sit semicolon-separated in the field's Format cell"). A fixed list takes only its items
-//!   and the empty value. On a variable list a new value joins the `Format` **at its end** (the page says only that it joins the list), in the same undo step.
-//! * What a field shows is its value through its `Format` picture (`calc::field_text`), the text as it is for a string and a list item, `TRUE` or `FALSE` for a truth value, a date as
-//!   `M/d/yyyy` (and the time when it has one), a currency as `$1,234.50` (the system's regional setting is not read: ours is the US one) and a number in plain digits and its unit.
-//! * Fields are listed **by `SortKey`, then row order, the unkeyed last**: the keys are compared as text ignoring case (`str::to_lowercase`, not the
-//!   locale's collation), and equal keys keep the order of the rows (a master's rows first, the shape's own after: the order `Resolver::effective_rows` gives).
-//! * A new field's row name is `name`, else its label with each run of characters that are no letter, digit or `_` made one `_` and the ends trimmed (a name that starts with a digit gets a
-//!   `_` first), and the least `_2`, `_3` and so on that no row of the shape has, ignoring case. A new field with neither is `Property<n>` for the least `n` from 1 whose name is free, and its label is
-//!   its name. A row is **never renamed**: formulas read it by its name (a change of name is a change of label).
-//! * `shapedata.define` is the shape's whole list, as `hyperlink.set` is: a row it names is kept (the cells it gives change and the others stay, and a cell is written only when
-//!   it differs from what the row reads now), a field with no `row` is a new row, and **a row the list leaves out is taken away, hidden or not**. A change of **type** reads the value again as
-//!   the new type: it is kept as that type's value when it reads as one, and is **kept as it was**, with a note in the answer, when it does not (a change loses nothing).
-//! * The Ask on drop cell is `Verify` in a file and in a formula, kept and listed (`ask`); the window asks for the values when a master with such a field is dropped, and
-//!   `shapedata.list` is what it asks the engine. A cell spelled `Ask` is no cell of the section and is kept as it is.
-//! * `LangID` is a language tag such as `en-US` (every cell of the files that holds a value holds one), read as the text the cell holds and written as a tag
-//!   ([`is_language_tag`]); a number a file holds is listed as the text it is and kept, and changes nothing. A new field is given none unless the list gives one. **`Calendar`** is one of
-//!   the fourteen numbers MS-VSDX lists ([`CALENDARS`]), named; a new date field holds 0 unless one is given, as every file's does, and another new type holds none;
-//!   only a date reads it, and the build shows every date in the Western one.
-//!   A number past the table is kept as read and has no name.
-//!
-//! **Hostile input.** A shape that holds more than [`MAX_ROWS`] rows is refused before any is read, and one that holds more than [`MAX_FIELDS`] fields is refused as a whole (a list that left some
-//! out would take them away). The text a call reads is charged to a budget of [`MAX_READ_BYTES`] and each text cut at its cap when it is read ([`MAX_TEXT_CHARS`], [`MAX_VALUE_CHARS`]); the
-//! texts a call is given are checked before anything is built; a list has at most [`MAX_ITEMS`] items.
+//! A shape of more than [`MAX_ROWS`] rows is refused before any is read, and one of more than [`MAX_FIELDS`] fields as a whole. The text a call reads
+//! is charged to [`MAX_READ_BYTES`] and cut at [`MAX_TEXT_CHARS`] or [`MAX_VALUE_CHARS`]; a list has at most [`MAX_ITEMS`] items.
 
-use std::collections::{HashMap, HashSet};
+mod field;
+mod kind;
+mod link_write;
+mod linked_value;
+mod listed;
+mod plan;
+mod queue;
+mod rename_rows;
+mod written;
+
+pub use field::Field;
+pub use kind::{Kind, type_number};
+pub use listed::Listed;
+pub use plan::{MAX_LANG_CHARS, MAX_NAME_CHARS, is_language_tag, new_field_name};
+pub(crate) use written::{once, settle_written};
+
+use std::collections::HashSet;
 use std::sync::Arc;
 
-use diacraft_calc::{Value as Calc, decode, encode, field_text, format_number, iso_to_serial, parse_decimal, read_quantity};
+use diacraft_calc::{
+    SetatrefTarget, Value as Calc, decode, encode, field_text, format_number, iso_to_serial, parse_decimal, read_quantity, setatref_target,
+};
 use diacraft_doc::{
-    Cell, CellAddr, CellEdit, CellName, CellWrite, Document, FormulaSlot, Owner, Resolver, RowKey, SectionKey, Shape, ShapeRef, SheetRef, Value,
-    WriteOrigin, WriteOutcome,
+    Cell, CellAddr, CellEdit, CellName, CellWrite, Document, Owner, Resolver, RowKey, SectionKey, Shape, ShapeRef, SheetRef, Value, WriteOrigin,
+    WriteOutcome,
 };
 use diacraft_sort::SharedSort as _;
 use diacraft_units::{Measure, Quantity, Unit, parse_unit};
+pub(crate) use kind::whole;
+pub(crate) use link_write::{LinkWrite, NewField, write_linked};
+pub(crate) use linked_value::LinkedValue;
+use plan::Plan;
+pub(crate) use plan::{free_name, is_hidden, name_of, writable};
+use queue::Queue;
+pub(crate) use queue::flag_text;
+pub(crate) use rename_rows::rename_rows;
 
-use super::worked::{RowView, Worked};
-use super::{Problem, require_shape, require_shape_indexed};
+use crate::draw::worked::{RowView, Worked};
+use crate::draw::{Problem, require_shape, require_shape_indexed, row_names};
 
 /// The most fields one shape holds, listed or defined.
 pub const MAX_FIELDS: usize = 512;
@@ -90,7 +83,11 @@ pub const CALENDARS: [&str; 14] = [
 /// The name the Calendar box gives number 0, which MS-VSDX's table calls Western.
 const GREGORIAN: &str = "Gregorian";
 
-/// The calendars a date field's Calendar box offers (a project rule until census ask 2 reads the list of another language: the flip is that list): Gregorian, which writes
+/// What a language must be, in the words of a refusal.
+const LANG_WORDS: &str = "is not a language tag such as en-US: letters and digits apart at hyphens, the first part 2 to 8 letters and each other at most 8, at most 64 characters";
+/// What a calendar must be, in the words of a refusal.
+pub(crate) const CALENDAR_WORDS: &str = "a whole number from 0 to 13, as shapedata.types lists them (0 is Western)";
+
 // ----------------------------------------------------------------------------------------------------------------------------------------------- reading what is typed
 
 /// A value as a cell holds it: `V`, and `U` when the kind has one.
@@ -164,35 +161,10 @@ pub(crate) struct SeenRow {
     pub kind: Kind,
     /// What the field shows.
     pub shown: String,
-/// A field linking makes: the row `row` with the cells it writes.
-#[derive(Debug)]
-pub(crate) struct NewField {
-    pub row: String,
-    pub label: String,
-    pub kind: Kind,
-    pub value: LinkedValue,
-    pub calendar: u32,
-}
-
-/// What linking writes to one field of a shape.
-#[derive(Debug)]
-pub(crate) enum LinkWrite {
-    /// A field linking makes.
-    Make(NewField),
-    /// A field the shape has takes the value of the column and is marked as linked. `formula` is its `Value` cell's: a guarded one keeps its value and `SETATREF` writes the cell it
-    /// names.
-    Fill { row: String, value: LinkedValue, formula: Option<String> },
-    /// The heading of the column changed.
-    Label { row: String, label: String },
-    /// The type of the column changed.
-    Type { row: String, kind: Kind },
 }
 
 /// The cells one write changes: what to write and where.
 type Write = (SheetRef, CellWrite);
-
-/// The units to put on the `Value` cells of a shape after a batch of writes, as `(row, unit)`.
-type Units = Vec<(String, Option<String>)>;
 
 impl Stored {
     fn of(v: impl Into<String>, u: Option<&str>) -> Stored {
@@ -223,9 +195,7 @@ fn is_unset_date(kind: Kind, text: &str, unit: Option<&str>) -> bool {
     kind == Kind::Date && unit.is_none_or(|u| u.trim().is_empty()) && parse_decimal(text.trim()) == Some(0.0)
 }
 
-    pub const fn has_calendar(self) -> bool {
-            // The pictures of the reference's eight currency entries are unread (census ask 1), so the menu keeps the two forms the program has.
-    super::fields::SHAPE_DATE_PICTURES
+/// The calendars a date field's Calendar box offers (a project rule until the list of another language is read: the flip is that list): Gregorian, which writes
 /// 0, for every language, and the calendar the field holds when it is another of the table (1 to 13), so that OK keeps it. A number past the table has no name to show, and the
 /// field keeps it all the same. The whole table stays [`CALENDARS`].
 pub fn offered_calendars(held: Option<u32>) -> Vec<(u32, &'static str)> {
@@ -238,10 +208,6 @@ pub fn offered_calendars(held: Option<u32>) -> Vec<(u32, &'static str)> {
     offered
 }
 
-    pub fn type_word(&self) -> &'static str {
-        if self.known { self.kind.word() } else { "unknown" }
-    }
-}
 /// `text` quoted for a refusal.
 fn q(text: &str) -> String {
     format!("\"{}\"", crate::error::shown(text))
@@ -299,7 +265,6 @@ fn whole_of(row: &RowView<'_, '_>, name: &str) -> Option<u32> {
     number_of(row, name).and_then(whole)
 }
 
-/// A cell's number as the whole number of a `LangID` or a `Calendar` field: the number itself when it is a whole number of a `u32`, else none.
 /// The order the fields are listed in, by their sort keys as [`read_at`] lowers them: the keys as text, and a field with no key after every field that has one.
 pub(crate) fn listed_order(a: &str, b: &str) -> std::cmp::Ordering {
     match (a.is_empty(), b.is_empty()) {
@@ -352,7 +317,7 @@ pub(crate) fn read_sheet_with(doc: &Document, res: &Resolver<'_>, sheet: &SheetR
         let prompt = text_of(&row, "Prompt", MAX_TEXT_CHARS, &mut spent)?;
         let sort_key = text_of(&row, "SortKey", MAX_TEXT_CHARS, &mut spent)?;
         let unit = row.unit("Value").map(str::to_owned);
-        let formula = row.found("Value").and_then(|r| r.formula.cell?.formula.text().map(str::to_owned));
+        let formula = row.found("Value").and_then(|found| crate::draw::remap::shown_formula(res, found));
         let shown = shown_of(kind, &value, unit.as_deref(), &format);
         let field = Field {
             row: name.to_string(),
@@ -387,7 +352,7 @@ pub fn read_fields(doc: &Document, page: u32, id: u32) -> Result<Listed, Problem
 }
 
 /// The name a shape is shown by in the Shape Data window's title: its name, else its `NameU`, else `Sheet.<id>`, cut at 256 characters.
-pub fn shape_title(doc: &Document, page: u32, id: u32) -> Result<String, Problem> {
+pub(crate) fn shape_title(doc: &Document, page: u32, id: u32) -> Result<String, Problem> {
     let at = require_shape(doc, page, id)?;
     let shape = doc.shape(&at).ok_or_else(|| Problem::failed("the shape went away"))?;
     let named = shape.name.as_deref().filter(|n| !n.is_empty()).or_else(|| shape.name_u.as_deref().filter(|n| !n.is_empty()));
@@ -645,32 +610,14 @@ pub(crate) fn guards(formula: &str) -> bool {
     Cell::with_formula(formula, None).is_guarded()
 }
 
-/// The cell a `SETATREF(<cell>)` formula names when it is a cell of the same sheet (a name of letters and digits, `Height`, `Width`): `None` for any other formula.
-fn setatref_target(formula: &str) -> Option<&str> {
-    let inner = formula.trim().strip_prefix("SETATREF(")?.strip_suffix(')')?.trim();
-    (!inner.is_empty()
-        && inner.len() <= 32
-        && inner.bytes().all(|b| b.is_ascii_alphanumeric())
-        && inner.bytes().next().is_some_and(|b| b.is_ascii_alphabetic()))
-    .then_some(inner)
+/// Where a value written to the field `row` goes when its `Value` formula (`formula`) is a `SETATREF` call: the four commands that write a value ask it.
+fn value_end(doc: &Document, sheet: &SheetRef, row: &str, formula: Option<&str>) -> SetatrefTarget {
+    match formula {
+        Some(_) => setatref_target(doc, sheet, &CellAddr::in_row("Property", None, RowKey::name(row), "Value")),
+        None => SetatrefTarget::Not,
+    }
 }
 
-fn flag_text(on: bool) -> &'static str {
-    if on { "1" } else { "0" }
-}
-struct Plan<'a> {
-    current: &'a Listed,
-    by_row: HashMap<&'a str, &'a Field>,
-    /// The names of the rows (lower case) that are taken, the shape's own and those the call makes.
-    taken: HashSet<String>,
-    /// The rows the list names.
-    seen: HashSet<String>,
-    /// Whether the list is the shape's whole list.
-    whole: bool,
-    notes: Vec<String>,
-    fn made(&mut self, spec: &FieldSpec, n: usize) -> Result<Field, Problem> {
-    fn field(&mut self, spec: &FieldSpec, n: usize) -> Result<Final, Problem> {
-    fn value(&mut self, field: &Field, spec: &FieldSpec, is_new: bool, was_kind: Kind, n: usize) -> Result<Option<Stored>, Problem> {
 /// What `specs` make of the list `current` as `shapedata.define` reads them, without a shape: a shape data set's fields are defined so too. A row the list leaves out is
 /// gone from the answer. → the fields, and the notes of a change of type.
 pub(crate) fn planned(current: &Listed, specs: &[FieldSpec]) -> Result<(Vec<PlannedField>, Vec<String>), Problem> {
@@ -744,27 +691,10 @@ pub(crate) fn shown_typed(kind: Kind, typed: &str, format: &str) -> String {
     }
 }
 
-/// What a language must be, in the words of a refusal.
-pub const LANG_WORDS: &str = "is not a language tag such as en-US: letters and digits apart at hyphens, the first part 2 to 8 letters and each other at most 8, at most 64 characters";
-/// What a calendar must be, in the words of a refusal.
-pub const CALENDAR_WORDS: &str = "a whole number from 0 to 13, as shapedata.types lists them (0 is Western)";
-
-/// What a call writes: the cell writes, the units to put on the `Value` cells after, and how many values are written.
-#[derive(Default)]
-struct Queue {
-    writes: Vec<Write>,
-    unit_patches: Vec<(String, Option<String>)>,
-    values: usize,
-}
-
-impl Queue {
-    /// The cells of a new row.
-    fn made(&mut self, sheet: &SheetRef, f: &Final) {
-    fn changed(&mut self, sheet: &SheetRef, f: &Final, now: &Field, linked: bool) {
 /// The shape at `at`, to change, on a page or in a master: every `Arc` on the way is made unique first, so older copies of the document keep what they had.
 pub(crate) fn shape_at_mut<'a>(doc: &'a mut Document, at: &ShapeRef) -> Option<&'a mut Shape> {
     match at.owner {
-        Owner::Page(page) => super::shape_mut(doc, page, &at.path),
+        Owner::Page(page) => crate::draw::shape_mut(doc, page, &at.path),
         Owner::Master(master) => {
             let k = doc.masters.iter().position(|m| m.id == master)?;
             let master = Arc::make_mut(doc.masters.get_mut(k)?);
@@ -820,15 +750,13 @@ fn finish_cells(doc: &mut Document, at: &ShapeRef, patches: Vec<(String, Option<
 /// Refused, with the document as it was, for a row the shape lacks, a row named twice, text a field may not hold, a value that is no value of its type, more than [`MAX_FIELDS`] fields and a cell a guard
 /// protects (a `Value` cell is written as an entered value is, past a guard).
 pub fn apply(doc: &mut Document, page: u32, id: u32, specs: &[FieldSpec], whole: bool) -> Result<Applied, Problem> {
-    if specs.len() > MAX_FIELDS {
-        return Err(Problem::bad(format!("a shape holds at most {MAX_FIELDS} shape data fields")));
-    }
     let at = require_shape(doc, page, id)?;
-    apply_at(doc, &at, specs, whole)
+    apply_at(doc, &at, specs, whole, true)
 }
 
 /// [`apply`] to the shape at `at`, on a page or in a master (a shape data set is applied to a master's shape too).
-pub(crate) fn apply_at(doc: &mut Document, at: &ShapeRef, specs: &[FieldSpec], whole: bool) -> Result<Applied, Problem> {
+/// With `settle` false nothing that reads the values is worked out: the caller settles once for all it writes.
+pub(crate) fn apply_at(doc: &mut Document, at: &ShapeRef, specs: &[FieldSpec], whole: bool, settle: bool) -> Result<Applied, Problem> {
     if specs.len() > MAX_FIELDS {
         return Err(Problem::bad(format!("a shape holds at most {MAX_FIELDS} shape data fields")));
     }
@@ -836,7 +764,7 @@ pub(crate) fn apply_at(doc: &mut Document, at: &ShapeRef, specs: &[FieldSpec], w
     let mut plan = Plan {
         current: &current,
         by_row: current.fields.iter().map(|f| (f.row.as_str(), f)).collect(),
-        taken: current.fields.iter().map(|f| f.row.to_lowercase()).collect(),
+        taken: row_names::taken(doc, at, "Property", current.fields.iter().map(|f| f.row.as_str())),
         seen: HashSet::new(),
         whole,
         notes: Vec::new(),
@@ -858,7 +786,10 @@ pub(crate) fn apply_at(doc: &mut Document, at: &ShapeRef, specs: &[FieldSpec], w
     for f in &finals {
         match (f.is_new, plan.by_row.get(f.field.row.as_str())) {
             (true, _) => queue.made(&sheet, f),
-            (false, Some(now)) => queue.changed(&sheet, f, now, linked.contains(&f.field.row)),
+            (false, Some(now)) => {
+                let end = value_end(doc, &sheet, &f.field.row, now.formula.as_deref());
+                queue.changed(&sheet, f, now, linked.contains(&f.field.row), end);
+            }
             (false, None) => {}
         }
     }
@@ -883,22 +814,10 @@ pub(crate) fn apply_at(doc: &mut Document, at: &ShapeRef, specs: &[FieldSpec], w
         return Err(Problem::failed("a cell of the field is protected by GUARD and cannot be changed here"));
     }
     finish_cells(doc, at, unit_patches)?;
-    settle_written(doc, &before, at, touched)?;
-    Ok(Applied { changed: true, values, notes })
-}
-
-/// Works out what reads the cells `touched` of the shape at `at`: on its page, or, for a master's shape, on the sheets no page works out and on every page that holds an instance of the master.
-pub(crate) fn settle_written(doc: &mut Document, before: &Document, at: &ShapeRef, touched: Vec<(SheetRef, CellAddr)>) -> Result<(), Problem> {
-    match at.owner {
-        Owner::Page(page) => super::settle::settle_cells(doc, page, touched),
-        Owner::Master(master) => {
-            super::unpaged::work_out_written(doc, before, &touched)?;
-            for page in super::sheet::pages_using_master(doc, master) {
-                super::settle::settle(doc, before, page, &[], &[])?;
-            }
-            Ok(())
-        }
+    if settle {
+        settle_written(doc, &before, at, touched)?;
     }
+    Ok(Applied { changed: true, values, notes })
 }
 
 /// Sets `DataLinked` 0 on the linked fields of the shapes `shapes` of the page `page` that `claimed` picks (given the shape's `ID`, the field's row name and its label): what removing a data set leaves
@@ -934,10 +853,8 @@ pub(crate) fn unmark_linked(doc: &mut Document, page: u32, shapes: &[u32], claim
     }
     let touched: Vec<(SheetRef, CellAddr)> = writes.iter().map(|(s, w)| (s.clone(), w.addr.clone())).collect();
     doc.write_batch(writes).map_err(Problem::from)?;
-    super::settle::settle_cells(doc, page, touched)?;
+    crate::draw::settle::settle_cells(doc, page, touched)?;
     Ok(())
-}
-
 }
 
 /// The rows of the shape at `at`, hidden ones too, in the order they are listed.
@@ -974,95 +891,9 @@ pub(crate) fn seen_rows(doc: &Document, at: &ShapeRef) -> Result<Vec<SeenRow>, P
         .collect())
 }
 
-pub(crate) struct LinkedValue(Stored);
 /// `text` as a cell can hold it: no control characters but a line break and a tab, nor the two XML cannot, cut at [`MAX_VALUE_CHARS`].
 pub(crate) fn held(text: &str) -> String {
     text.chars().filter(|&c| !(c.is_control() && !matches!(c, '\n' | '\t')) && !matches!(c, '\u{fffe}' | '\u{ffff}')).take(MAX_VALUE_CHARS).collect()
-}
-
-/// Writes what linking asks for to the shapes of page `page`, each given by where it is, as one batch: the new rows with the language `language`, the values with their units, and the cells
-/// that read them worked out again.
-pub(crate) fn write_linked(doc: &mut Document, page: u32, shapes: &[(ShapeRef, Vec<LinkWrite>)], language: &str) -> Result<(), Problem> {
-    let mut writes: Vec<Write> = Vec::new();
-    let mut patches: Vec<(&ShapeRef, Units)> = Vec::new();
-    for (at, wanted) in shapes {
-        let sheet = SheetRef::Shape(at.clone());
-        let mut units = Units::new();
-        for write in wanted {
-            match write {
-                LinkWrite::Make(field) => made_row(&mut writes, &sheet, field, language),
-                LinkWrite::Fill { row, value, formula } => {
-                    let held_by_formula = formula.as_deref().is_some_and(guards);
-                    if !held_by_formula {
-                        match formula.as_deref().and_then(setatref_target) {
-                            Some(target) => writes.push((
-                                sheet.clone(),
-                                CellWrite { addr: CellAddr::direct(target), edit: CellEdit::Cell(value_cell(value)), origin: WriteOrigin::Drawing },
-                            )),
-                            None => {
-                                writes.push(cell_write(
-                                    &sheet,
-                                    row,
-                                    "Value",
-                                    CellEdit::Value(Value::from_text(&value.0.v)),
-                                    WriteOrigin::AutomationForce,
-                                ));
-                                units.push((row.clone(), value.0.u.clone()));
-                            }
-                        }
-                    }
-                    writes.push(cell_write(&sheet, row, "DataLinked", CellEdit::Value(Value::from_text("1")), WriteOrigin::AutomationForce));
-                }
-                LinkWrite::Label { row, label } => {
-                    writes.push(cell_write(&sheet, row, "Label", CellEdit::Value(Value::from_text(label)), WriteOrigin::Drawing));
-                }
-                LinkWrite::Type { row, kind } => {
-                    let code = kind.code().to_string();
-                    writes.push(cell_write(&sheet, row, "Type", CellEdit::Value(Value::from_text(&code)), WriteOrigin::Drawing));
-                }
-            }
-        }
-        if !units.is_empty() {
-            patches.push((at, units));
-        }
-    }
-    if writes.is_empty() {
-        return Ok(());
-    }
-    let touched: Vec<(SheetRef, CellAddr)> = writes.iter().map(|(s, w)| (s.clone(), w.addr.clone())).collect();
-    let outcomes = doc.write_batch(writes).map_err(Problem::from)?;
-    if outcomes.contains(&WriteOutcome::KeptGuarded) {
-        return Err(Problem::failed("a cell of a linked field is protected by GUARD and cannot be changed here"));
-    }
-    for (at, units) in patches {
-        finish_cells(doc, at, units)?;
-    }
-    super::settle::settle_cells(doc, page, touched)
-}
-
-fn value_cell(value: &LinkedValue) -> Cell {
-    let cell = Cell::constant(Value::from_text(&value.0.v));
-    match &value.0.u {
-        Some(unit) => cell.with_unit(unit),
-        None => cell,
-    }
-}
-
-/// The cells of a row linking makes: the value with its type's unit, the heading, the type, `DataLinked` 1 and the language, and six cells that say `No Formula`, so the row takes
-/// nothing from a master's row of the same name.
-fn made_row(writes: &mut Vec<Write>, sheet: &SheetRef, field: &NewField, language: &str) {
-    let text = |t: &str| Cell::constant(Value::from_text(t));
-    let blocked = |t: &str| Cell { formula: FormulaSlot::NoFormula, value: Some(Value::from_text(t)), ..Cell::default() };
-    let mut put = |cell: &str, c: Cell| writes.push(cell_write(sheet, &field.row, cell, CellEdit::Cell(c), WriteOrigin::AutomationForce));
-    put("Value", value_cell(&field.value));
-    put("Label", text(&field.label));
-    put("Type", text(&field.kind.code().to_string()));
-    put("DataLinked", text("1"));
-    put("LangID", text(language));
-    for (cell, t) in [("Prompt", ""), ("Format", ""), ("SortKey", ""), ("Invisible", "0"), ("Verify", "0")] {
-        put(cell, blocked(t));
-    }
-    put("Calendar", blocked(&field.calendar.to_string()));
 }
 
 /// Takes the rows `names` of the shape at `at` away: what hiding a column does to the fields linking made.
@@ -1077,23 +908,9 @@ pub(crate) fn take_rows(doc: &mut Document, page: u32, at: &ShapeRef, names: &Ha
         gone.iter().map(|f| (sheet.clone(), CellAddr::in_row("Property", None, RowKey::name(&f.row), "Value"))).collect();
     take_away(doc, at, &gone)?;
     finish_cells(doc, at, Vec::new())?;
-    super::settle::settle_cells(doc, page, touched)
+    crate::draw::settle::settle_cells(doc, page, touched)
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-        for bad in [
-            "",
-            "3/4/26",
-            "2026-3",
-            "2026-03-04-05",
-            "3/4/2026 25:00",
-            "3/4/2026 13:00 pm",
-            "3/4/2026 1:61",
-            "a/b/cccc",
-            "2026/03/04 x",
-            "99999-01-01",
-        ] {
-}
+#[path = "../../../../../unit-tests/crates/engine/src/draw/data/shapedata/tests.rs"]
+mod tests;

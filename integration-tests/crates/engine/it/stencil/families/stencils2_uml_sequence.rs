@@ -1,9 +1,9 @@
-//! The five per-stencil checks of the second stencil batch, for UML Sequence (`uml-sequence`; made this file and makes the stencil).
+//! The five per-stencil checks of the second stencil batch, for UML Sequence (`uml-sequence`).
 //!
 //! Each test loops over the masters of `builtin_stencil("uml-sequence")` (`stencils2_support.rs`). **While the stencil has no masters each passes on nothing; the day it ships, each runs on every master and
 //! fails, naming the master, where a check does not hold.** Nothing here changes when the stencil is filled.
 
-use crate::stencils2_support as support;
+use crate::stencil::families::stencils2_support as support;
 
 #[test]
 fn every_master_of_uml_sequence_is_dropped_labelled_resized_turned_copied_undone_and_redone() {
@@ -18,7 +18,7 @@ fn every_master_of_uml_sequence_draws_with_nothing_skipped_and_its_ink_inside_it
 
 #[test]
 fn every_master_of_uml_sequence_round_trips_through_vsdx_odg_and_diacraft_and_saves_again_as_no_edit() {
-    // The masters an `.odg` shows other programs as a rectangle are the family's to report (writes most outlines as they are drawn).
+    // The masters an `.odg` shows other programs as a rectangle are the family's to report: most outlines are written as they are drawn.
     let approximated = support::round_trips("uml-sequence");
     eprintln!("uml-sequence: written as a rectangle for other programs in an .odg: {approximated:?}");
 }

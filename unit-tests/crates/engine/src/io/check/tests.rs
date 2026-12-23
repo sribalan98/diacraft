@@ -1,8 +1,11 @@
 //! Tests of the check after a save, class by class: a drawing, and the drawing the file reads back as, with one class damaged.
 //!
 //! **Each class is tested by planting its loss** in the model read back, and the check must name that class and no other, with the count of the items that differ. The same losses are planted in a
-//! real save in `tests/it/save_check.rs`, where the hook of [`super::with_tamper`] is the way in; here the two drawings are given directly.
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+//! real save in `integration-tests/crates/engine/it/io/check/save_check.rs`, where the hook of [`super::seams::with_tamper`] is the way in; here the two drawings are given directly.
+
+mod base_parts;
+mod held_once;
+mod unsaid;
 
 use std::sync::Arc;
 
@@ -15,12 +18,12 @@ use diacraft_testkit::build::{DocBuilder, MasterBuilder, PageBuilder, ShapeBuild
 use super::*;
 
 // ----------------------------------------------------------------------------------------------------------------------------- the security scan's five findings: a hostile file is walked in linear steps or refused
-
 /// How many of a thing the hostile drawings hold: a hundred thousand, the figure a scan of the code for a loop that is not linear is judged by.
 const HOSTILE: usize = 100_000;
 
 /// The markup a shape of an `.odg` keeps that no cell says.
 const MARK: &str = "draw:z-index";
+
 // ----------------------------------------------------------------------------------------------------------------------------- a save into the drawing's own file
 
 /// What each class counted, the classes that counted none left out.
@@ -55,16 +58,8 @@ fn object() -> ForeignData {
 
 /// The drawing every test damages: two pages, a style sheet, a master, shapes that hold what each class counts, and the document's own data.
 fn base() -> Document {
-    let rect = ShapeBuilder::new(1)
-        ]);
-    let group = ShapeBuilder::new(2)
-        .kind(ShapeType::Group)
-        .cell_u("PinX", "6", "IN")
-        .child(ShapeBuilder::new(3).kind(ShapeType::Shape).cell_u("PinX", "1", "IN").text("inner"));
-    let style = StyleBuilder::new()
-        .row_cell("Character", None, RowKey::Ix(0), "Size", "0.17");
     let mut doc = DocBuilder::new()
-        .style(1, style)
+        .style(1, base_parts::base_style())
         .master(1, MasterBuilder::new().name("Rect").shape(ShapeBuilder::new(5).cell("Width", "1")))
         .page(
             1,
@@ -73,15 +68,16 @@ fn base() -> Document {
                 .cell("PageWidth", "11")
                 .cell("PageHeight", "8.5")
                 .row_cell("Layer", None, RowKey::Ix(0), "Name", "Connector")
-                .shape(rect)
-                .shape(group)
+                .shape(base_parts::base_rect())
+                .shape(base_parts::base_group())
                 .shape(ShapeBuilder::new(4).foreign(picture(&[1, 2, 3])))
                 .shape(ShapeBuilder::new(5).foreign(object()))
                 .shape(ShapeBuilder::new(6).kind(ShapeType::Shape).master(1).cell("PinX", "4")),
         )
         .page(2, PageBuilder::new().name("Page-2").cell("PageWidth", "11").cell("PageHeight", "8.5"))
         .build();
-    {
+    base_parts::add_base_connection(&mut doc);
+    base_parts::add_base_document_data(&mut doc);
     doc
 }
 
@@ -183,7 +179,6 @@ fn set_text_parts(shape: &mut Shape, parts: Vec<TextPart>) {
 }
 
 // ----------------------------------------------------------------------------------------------------------------------------- a clean trip
-
 #[test]
 fn a_drawing_read_back_as_it_was_names_nothing() {
     let before = base();
@@ -208,10 +203,9 @@ fn what_the_file_holds_beyond_the_drawing_is_no_loss() {
     assert_eq!(said(&before, &after), (vec![], false));
 }
 
-/// **The comparison goes both ways** (an item): a cell the file holds that the drawing holds nothing for, not even from a style sheet or its master,
-/// draws the shape otherwise than the drawing did when its value is not the one nothing gives (the number 0, black, nothing): it is a difference, in the class of its place. (It was told as a
-/// value of the file's own: with the writer change taken out, the reader added a `FillGradientAngle` reading the file back, and the check named nothing.) A value the drawing's sheets
-/// give, written on the shape, and a value nothing gives, are the same as before.
+/// **The comparison goes both ways**: a cell the file holds that the drawing holds nothing for, not even from a style sheet or its master, draws the
+/// shape otherwise than the drawing does when its value is not the one nothing gives (the number 0, black, nothing): it is a difference, in the class
+/// of its place. A value the drawing's sheets give, written on the shape, and a value nothing gives, are the same content.
 #[test]
 fn a_value_the_file_gives_a_cell_the_drawing_held_nothing_for_is_a_difference() {
     // The drawing says nothing of the line pattern of the shape, and no style sheet gives it one; the file says 5: the line is drawn otherwise.
@@ -270,7 +264,7 @@ fn marked_with_no_page_sheet(doc: &mut Document) {
     Arc::make_mut(doc.masters.get_mut(0).unwrap()).ext.make_mut().vsdx.0.push((Arc::from("NoPageSheet"), diacraft_doc::Kept::default()));
 }
 
-/// **A master that was given cells has a `PageSheet`**: the mark that the file's row had none is no content of it then. A master with nothing in its sheet keeps the mark.
+/// **A master that is given cells has a `PageSheet`**: the mark that the file's row had none is no content of it then. A master with nothing in its sheet keeps the mark.
 #[test]
 fn the_mark_of_a_master_row_with_no_page_sheet_is_no_content_once_the_sheet_holds_something() {
     let mut before = base();
@@ -308,8 +302,8 @@ fn root_paragraph(doc: &mut Document, name: &str, value: &str) {
     Arc::make_mut(&mut root.sheet).set_cell(&addr, Cell::constant(Value::from_text(value))).unwrap();
 }
 
-/// **What the root of a drawing of DiaCraft's own states where nothing says is no difference**: a file may hold the cells a writer gave the root while the drawing
-/// that was saved holds the root as it was. Another value than the assumed one is a difference, and so is a cell added to the root of a drawing that came from a VSDX package.
+/// **What the root of a drawing of DiaCraft's own states where nothing says is no difference**: a file may hold the cells a writer gives the root while the drawing
+/// that is saved holds the root as it is. Another value than the assumed one is a difference, and so is a cell added to the root of a drawing that comes from a VSDX package.
 #[test]
 fn what_a_writer_states_for_a_root_of_diacrafts_own_is_no_difference() {
     let before = with_a_sparse_root();
@@ -368,12 +362,10 @@ fn rows_and_sections_the_file_adds_are_differences_in_their_class() {
     assert_eq!(said(&before, &add_section(3, section_of("Character", RowKey::Ix(0), "Size", "0.3"))).0, vec![(Class::TextFormatting, 1)]);
 }
 
-/// **The route a file writes on a connector is the route the drawing draws it in**: a connector whose `ShapeRouteStyle` and `ConLineRouteExt` are 0 or none takes its route
-/// from the page's `RouteStyle` and `LineRouteExt`, and the `.odg` writer writes the route it is drawn in on the connector (`draw:type`, which reads back as the two cells). The
-/// same route said on the connector is the same content, as values; another route is a difference of the shape. Before, a connector of a VSDX drawing that held no route cells was named as a
-/// shape that differs after every save as an `.odg`.
+/// **A route the file says on a connector that says none is a difference**: a connector whose `ShapeRouteStyle` and `ConLineRouteExt` are 0 or none takes its route from the page's, also when
+/// the page is given another, and one with a route of its own does not. A 0 said on the connector is the same as none.
 #[test]
-fn a_route_the_file_writes_on_a_connector_is_the_route_the_drawing_draws_it_in() {
+fn a_route_the_file_says_on_a_connector_that_follows_its_page_is_a_difference() {
     let route = |before: &Document, style: &str, ext: &str| {
         damaged(before, |doc| {
             let shape = shape_mut(doc, 1);
@@ -381,29 +373,22 @@ fn a_route_the_file_writes_on_a_connector_is_the_route_the_drawing_draws_it_in()
             set_cell_anywhere(shape, "ConLineRouteExt", ext);
         })
     };
-    // The page says nothing: the drawing draws the connector with right angles, which the file says as 1 and 1.
     let before = base();
-    assert_eq!(said(&before, &route(&before, "1", "1")), (vec![], true));
-    // Straight and curved are other routes.
-    assert_eq!(said(&before, &route(&before, "2", "1")).0, vec![(Class::ShapeAttributes, 1)]);
-    assert_eq!(said(&before, &route(&before, "1", "2")).0, vec![(Class::ShapeAttributes, 1)]);
-    // A page of straight lines: the file's 2 and 1 on the connector are its route, and right angles are not.
-    let straight = damaged(&before, |doc| {
-        Arc::make_mut(&mut page_mut(doc, 0).sheet).cells.insert(CellName::new("RouteStyle"), Cell::constant(Value::from_text("2")));
-    });
-    assert_eq!(said(&straight, &route(&straight, "2", "1")), (vec![], true));
-    assert_eq!(said(&straight, &route(&straight, "1", "1")).0, vec![(Class::ShapeAttributes, 1)]);
-    // A connector that says 0 (the page's) is drawn as the page says, and a file that writes that route on it is the same.
-    let zero = route(&straight, "0", "0");
-    assert_eq!(said(&zero, &route(&zero, "2", "1")), (vec![], true));
-    assert_eq!(said(&zero, &route(&zero, "1", "2")).0, vec![(Class::ShapeAttributes, 1)]);
-    // Another cell the file adds is judged as before.
-    assert_eq!(said(&before, &damaged(&before, |doc| set_cell_anywhere(shape_mut(doc, 1), "ExtraCell", "5"))).0, vec![(Class::ShapeAttributes, 1)]);
+    let zero = route(&before, "0", "0");
+    assert_eq!(said(&before, &zero), (vec![], false));
+    for drawing in [&before, &zero] {
+        for (style, ext) in [("1", "1"), ("2", "1"), ("0", "2")] {
+            assert_eq!(said(drawing, &route(drawing, style, ext)).0, vec![(Class::ShapeAttributes, 1)], "{style} {ext}");
+        }
+    }
+    let own = route(&before, "2", "1");
+    assert_eq!(said(&own, &own.clone()), (vec![], false));
+    assert_eq!(said(&own, &zero).0, vec![(Class::ShapeAttributes, 1)]);
 }
 
-/// **A cell a style gives through `THEMEVAL()` has no value of its own to differ from** (issue 10 of the demo video: a drawing made in DiaCraft, saved as an `.odg`, was told "6 line ends
-/// differ" and "13 items differ"): the engine's `Theme` style holds `THEMEVAL()` in the cells a theme gives (a line end's size, a connector's rounding) with the placeholder `Themed` as their value, and a
-/// file writes the value the cell draws with, as a number. The placeholder is no number, so what the file writes is the same content, as values; the same cells holding real values are judged as before.
+/// **A cell a style gives through `THEMEVAL()` has no value of its own to differ from**: the engine's `Theme` style holds `THEMEVAL()` in the cells a theme gives (a line end's size, a connector's rounding)
+/// with the placeholder `Themed` as their value, and a file writes the value the cell draws with, as a number. The placeholder is no number, so what the file writes is the same content, as values;
+/// the same cells holding real values are judged by their values.
 #[test]
 fn a_cell_a_style_gives_through_themeval_is_the_same_content_as_the_value_a_file_writes_for_it() {
     let themed = damaged(&base(), |doc| {
@@ -418,15 +403,14 @@ fn a_cell_a_style_gives_through_themeval_is_the_same_content_as_the_value_a_file
         set_cell_anywhere(shape_mut(doc, 1), "Rounding", "0.0833");
     });
     assert_eq!(said(&themed, &written), (vec![], true), "the placeholder is no value to differ from");
-    // A cell that holds a real number is judged as before: the line end that is 2 in the drawing and 4 in the file is a difference.
+    // A cell that holds a real number is judged by it: the line end that is 2 in the drawing and 4 in the file is a difference.
     let real = damaged(&base(), |doc| set_cell_anywhere(shape_mut(doc, 1), "EndArrowSize", "2"));
     assert_eq!(said(&real, &damaged(&real, |doc| set_cell(shape_mut(doc, 1), "EndArrowSize", "4"))).0, vec![(Class::LineEnds, 1)]);
 }
 
 /// **What a shape is drawn with where no sheet gives a cell**: a line end whose size no sheet gives is drawn medium, 2 (the default), so a file that writes
 /// 2 on the shape, or a drawing that holds 2 read back from a file that holds none, is the same content, as values; and a cell of the text block that the file does not hold reads its default
-/// formula (`TxtPinX` reads `Width*0.5`), so a drawing's cell that holds that formula comes back as it. Before, every connector `connector.add` made was named for its line end and
-/// for the six formulas of its text block after a save as an `.odg`.
+/// formula (`TxtPinX` reads `Width*0.5`), so a drawing's cell that holds that formula comes back as it.
 #[test]
 fn a_line_ends_drawn_size_and_a_text_blocks_default_formula_are_the_same_content() {
     let before = base();
@@ -448,11 +432,10 @@ fn a_line_ends_drawn_size_and_a_text_blocks_default_formula_are_the_same_content
     assert_eq!(said(&block("Width*0.25", "0.5"), &before).0, vec![(Class::TextFormatting, 1), (Class::Formulas, 1)]);
 }
 
-/// **The label of a line or a connector with no text is the engine's**: the engine writes its text block's place and a white background whenever it routes a
-/// connector it made, a text block with no text draws nothing, and the `.odg` writer leaves them out of the copy of such a shape, so a file that holds none of them is no difference. A
-/// background of another colour is a person's, and a shape with text keeps its label.
+/// The place and the background of the label of a line or a connector are judged whether it holds a text or not: the engine writes them when it routes a connector, and a label typed
+/// after the file is opened again stands by them, so a file that holds none of them has lost them.
 #[test]
-fn the_label_of_a_connector_with_no_text_is_the_engines() {
+fn the_label_cells_of_a_connector_with_no_text_are_text_formatting_when_the_file_lost_them() {
     let segment = |text: bool, background: &str| {
         damaged(&base(), |doc| {
             let shape = shape_mut(doc, 1);
@@ -472,7 +455,7 @@ fn the_label_of_a_connector_with_no_text_is_the_engines() {
         })
     };
     let plain = segment(false, "#FFFFFF");
-    assert_eq!(said(&plain, &without(&plain)).0, vec![]);
+    assert_eq!(said(&plain, &without(&plain)).0, vec![(Class::TextFormatting, 1)], "the place and the background the engine gave it");
     let red = segment(false, "#FF0000");
     assert_eq!(said(&red, &without(&red)).0, vec![(Class::TextFormatting, 1)], "a background a person chose");
     let labelled = segment(true, "#FFFFFF");
@@ -480,7 +463,6 @@ fn the_label_of_a_connector_with_no_text_is_the_engines() {
 }
 
 // ----------------------------------------------------------------------------------------------------------------------------- the classes
-
 #[test]
 fn pages_that_are_missing_added_renamed_or_resized_are_pages() {
     assert_eq!(classes(|doc| drop(doc.pages.remove(1))), vec![(Class::Pages, 1)], "a page missing");
@@ -874,7 +856,7 @@ fn the_outcome_is_the_field_a_program_reads_and_the_words_a_person_reads() {
     assert_eq!(
         json["classes"],
         serde_json::json!([
-            { "class": "shapes", "words": "1 shape is missing, added or of another kind", "count": 1 },
+            { "class": "shapes", "words": "1 shape is missing, added, of another kind or in another order", "count": 1 },
             { "class": "geometry", "words": "1 shape differs in position, size or outline", "count": 1 },
         ])
     );
@@ -882,7 +864,7 @@ fn the_outcome_is_the_field_a_program_reads_and_the_words_a_person_reads() {
     let said = words(&outcome);
     assert_eq!(said.len(), 4, "{said:?}");
     assert!(said[0].starts_with("DiaCraft read the file back and compared it with the drawing, and the file differs in 2 ways."), "{}", said[0]);
-    assert_eq!(said[1], "shapes: 1 shape is missing, added or of another kind");
+    assert_eq!(said[1], "shapes: 1 shape is missing, added, of another kind or in another order");
     assert_eq!(said[2], "geometry: 1 shape differs in position, size or outline");
     assert!(said[3].starts_with("Written as values the file format holds:"), "{}", said[3]);
 }
@@ -903,12 +885,12 @@ fn a_check_that_cannot_finish_says_so_with_the_reason() {
 
 #[test]
 fn a_file_that_does_not_read_back_is_a_check_that_could_not_finish() {
-    let outcome = check_odg(&base(), b"this is no package", false, (&Default::default(), &Default::default()));
+    let outcome = check_odg(&base(), b"this is no package", false, (&Default::default(), &Default::default(), &Default::default()));
     match outcome {
         Outcome::Unchecked(why) => assert!(why.starts_with("the file does not read back (") && !why.contains("no package"), "{why}"),
         other => panic!("{other:?}"),
     }
-    assert!(matches!(check_native(&base(), b"this is no package", false), Outcome::Unchecked(_)));
+    assert!(matches!(check_native(&base(), (&base(), None), b"this is no package", false), Outcome::Unchecked(_)));
 }
 
 // ----------------------------------------------------------------------------------------------------------------------------- the cost
@@ -1025,7 +1007,7 @@ fn page_of(shapes: usize, id: impl Fn(usize) -> u32) -> Document {
     DocBuilder::new().page(1, page).build()
 }
 
-/// **Finding 2.** A hundred thousand shapes of one `ID`, paired against a hundred thousand of which one has another: the pairing was a scan from the first of the `ID` for the first not yet taken, for
+/// A hundred thousand shapes of one `ID`, paired against a hundred thousand of which one has another: the pairing was a scan from the first of the `ID` for the first not yet taken, for
 /// each shape. It is a cursor for each `ID` now, and the steps are the shapes and no more.
 #[test]
 fn a_hundred_thousand_shapes_of_one_id_are_paired_in_linear_steps() {
@@ -1037,7 +1019,7 @@ fn a_hundred_thousand_shapes_of_one_id_are_paired_in_linear_steps() {
     assert!(steps >= HOSTILE as u64 && steps <= 12 * HOSTILE as u64, "{steps} steps");
 }
 
-/// **Finding 3.** A hundred thousand custom properties, each looked for among the file's by a scan: a set now.
+/// A hundred thousand custom properties, each looked for among the file's by a scan: a set now.
 #[test]
 fn a_hundred_thousand_custom_properties_are_matched_in_linear_steps() {
     let prop = |at: usize| CustomProp {
@@ -1058,7 +1040,7 @@ fn a_hundred_thousand_custom_properties_are_matched_in_linear_steps() {
     assert!(steps <= 12 * HOSTILE as u64, "{steps} steps");
 }
 
-/// **Finding 3, the themes.** Themes are matched by their bytes in a set.
+/// **The themes.** Themes are matched by their bytes in a set.
 #[test]
 fn themes_are_matched_by_their_bytes_in_one_pass() {
     let theme = |at: usize| diacraft_doc::Theme {
@@ -1075,7 +1057,7 @@ fn themes_are_matched_by_their_bytes_in_one_pass() {
     assert_eq!(counted, vec![(Class::StyleContent, 1)]);
 }
 
-/// **Finding 4.** A hundred thousand parts of the same bytes: each was looked for in a bucket by a scan for the first not yet given. A count of each kind in the bucket now.
+/// A hundred thousand parts of the same bytes: each was looked for in a bucket by a scan for the first not yet given. A count of each kind in the bucket now.
 #[test]
 fn a_hundred_thousand_parts_of_the_same_bytes_are_matched_in_linear_steps() {
     let mut before = Document::new_blank();
@@ -1104,7 +1086,7 @@ fn defined(count: usize, element: impl Fn(usize) -> Arc<RawElement>) -> Document
     doc
 }
 
-/// **Finding 5.** A hundred thousand definitions of one name: each was looked for among the file's of that name by a scan. The one of its place is compared first now, and a scan of the group is charged
+/// A hundred thousand definitions of one name: each was looked for among the file's of that name by a scan. The one of its place is compared first now, and a scan of the group is charged
 /// before it is made, so a faithful list is linear and a list that is not in its places is refused in words rather than walked.
 #[test]
 fn a_hundred_thousand_definitions_of_one_name_are_matched_in_linear_steps_or_refused() {
@@ -1152,29 +1134,29 @@ fn faces_named_by_number(faces: usize, shapes: usize, style_names_it: bool) -> (
     (before, after)
 }
 
-/// **The security scan's finding: the faces the cells name are found in steps linear in the faces and the cells, each one paid for.** When a face that is its name alone is missing,
-/// the cells that name faces are read for it ([`compare::Compare::faces_named`]); a cell that names a face by a number found it by a walk of the table, unpaid, so 2,000 faces and 2,000 such
-/// cells were 4,000,000 faces looked at for a few thousand steps. Every face looked at is paid for now, and they are about one for each face and each cell. **Once every face looked for is
-/// named, no more cells are read**: a style sheet that names it (style sheets are read first) ends the reading before a shape is looked at. Red before the fix: 4,000,000 faces looked at.
+/// **The faces the cells name are found in steps linear in the faces and the cells, each one paid for.** When a face that is its name alone is
+/// missing, the cells that name faces are read for it ([`compare::Compare::faces_named`]); a cell that names a face by a number finds it in a table
+/// made once (a walk for each would look at 4,000,000 for 2,000 of both): about one is looked at for each face and each cell. **Once every face looked
+/// for is named, no more cells are read**: a style sheet that names it (style sheets are read first) ends the reading before a shape is looked at.
 #[test]
 fn the_faces_cells_name_are_found_in_steps_linear_in_the_faces_and_the_cells() {
     const FACES: usize = 2_000;
     const SHAPES: usize = 2_000;
     let (before, after) = faces_named_by_number(FACES, SHAPES, false);
-    cells::FACE_PROBES.with(|probes| probes.set(0));
+    crate::tally::io::reset();
     let mut walk = compare::Compare::new(&before, &after, false, u64::MAX);
     assert_eq!(walk.run(), Ok(()));
-    let probes = cells::FACE_PROBES.with(std::cell::Cell::get);
+    let probes = crate::tally::io::faces_probed();
     assert_eq!(walk.tally.count(Class::Fonts), 0, "no cell names the face the file lacks");
     assert!(probes <= walk.steps(), "{probes} faces looked at, {} steps paid", walk.steps());
     assert!(probes <= 2 * (FACES + SHAPES) as u64, "{probes} faces looked at for {FACES} faces and {SHAPES} cells");
     // The face named by a style sheet: a missing font, and no shape's cell is read for it.
     let (before, after) = faces_named_by_number(FACES, SHAPES, true);
-    cells::FACE_PROBES.with(|probes| probes.set(0));
+    crate::tally::io::reset();
     let mut named = compare::Compare::new(&before, &after, false, u64::MAX);
     assert_eq!(named.run(), Ok(()));
     assert_eq!(named.tally.count(Class::Fonts), 1, "a style sheet names it");
-    assert_eq!(cells::FACE_PROBES.with(std::cell::Cell::get), 0, "no cell that names a face by its number was read");
+    assert_eq!(crate::tally::io::faces_probed(), 0, "no cell that names a face by its number was read");
     assert!(
         named.steps() + SHAPES as u64 <= walk.steps(),
         "the shapes were not read for it: {} steps, and {} without the style sheet",
@@ -1205,33 +1187,32 @@ fn font_cells_that_name_faces_by_number(faces: usize, shapes: usize) -> (Documen
     (drawing(faces), drawing(1))
 }
 
-/// **The security scan's finding: the faces a `Font` cell names, compared as two cells' values, are found in steps that are paid for.** Each cell whose text differs from the file's
-/// looked its face up in both drawings by a walk of the whole table, and the walk was charged nothing but the cell's own step: 2,000 faces and 2,000 such cells were 2,000,000
-/// faces looked at for a few thousand steps. The tables of the faces by `ID` are made once for each drawing, **charged a step a face before they are made**, and a cell is a probe. Red before the
-/// fix: 2,000,000 faces looked at.
+/// **The faces a `Font` cell names, compared as two cells' values, are found in steps that are paid for.** Each cell whose text differs from the
+/// file's looks its face up in both drawings; a walk of the table for each, charged one step, would look at 2,000,000 for 2,000 faces and 2,000
+/// cells. The tables of the faces by `ID` are made once for each drawing, **charged a step a face before they are made**, and a cell is a probe.
 #[test]
 fn the_faces_font_cells_name_are_compared_in_steps_linear_in_the_faces_and_the_cells_and_each_is_paid_for() {
     const FACES: usize = 2_000;
     const SHAPES: usize = 2_000;
     let (before, after) = font_cells_that_name_faces_by_number(FACES, SHAPES);
-    cells::FACE_PROBES.with(|probes| probes.set(0));
+    crate::tally::io::reset();
     let mut walk = compare::Compare::new(&before, &after, false, u64::MAX);
     assert_eq!(walk.run(), Ok(()));
-    let probes = cells::FACE_PROBES.with(std::cell::Cell::get);
+    let probes = crate::tally::io::faces_probed();
     assert_eq!(walk.tally.count(Class::TextFormatting), SHAPES as u64, "every cell names another face, and each is told");
     assert!(probes >= 2 * FACES as u64, "the two tables were made: {probes} faces looked at");
     assert!(probes <= walk.steps(), "{probes} faces looked at, {} steps paid", walk.steps());
     assert!(probes <= 2 * (FACES + SHAPES) as u64, "{probes} faces looked at for {FACES} faces and {SHAPES} cells");
     // A drawing with no cell that differs reads no table: nothing is made, and nothing is paid for it.
-    cells::FACE_PROBES.with(|probes| probes.set(0));
+    crate::tally::io::reset();
     let mut same = compare::Compare::new(&before, &before, false, u64::MAX);
     assert_eq!(same.run(), Ok(()));
-    assert_eq!(cells::FACE_PROBES.with(std::cell::Cell::get), 0, "cells that are the same text name no face to look for");
+    assert_eq!(crate::tally::io::faces_probed(), 0, "cells that are the same text name no face to look for");
     // A budget the first table does not fit (a thousand steps for a table of two thousand faces) stops the walk before the table is made.
-    cells::FACE_PROBES.with(|probes| probes.set(0));
+    crate::tally::io::reset();
     let mut stopped = compare::Compare::new(&before, &after, false, 1_000);
     assert_eq!(stopped.run(), Err(super::meter::Stop), "past its budget the comparison ends");
-    assert_eq!(cells::FACE_PROBES.with(std::cell::Cell::get), 0, "a table past the budget was not made");
+    assert_eq!(crate::tally::io::faces_probed(), 0, "a table past the budget was not made");
     assert!(stopped.steps() >= FACES as u64, "the table was charged before it was made: {} steps", stopped.steps());
 }
 
@@ -1254,48 +1235,48 @@ fn colour_cells_that_name_colours_by_index(colours: usize, shapes: usize) -> (Do
     (drawing(24 + colours - 1), drawing(24))
 }
 
-/// **The same pattern in the colours** (the neighbour of the faces): a `FillForegnd` that names a colour by its index past the fixed palette looked it up by a walk of the document's
-/// colour table (`Document::color`), for each cell and each drawing, charged nothing. The tables of the colours by `IX` are made once, charged a step a colour before they are made.
-/// Red before the fix: 4,000,000 colours looked at for 2,000 cells and 2,000 colours.
+/// **The same pattern in the colours** (the neighbour of the faces): a `FillForegnd` that names a colour by its index past the fixed palette would be
+/// looked up by a walk of the document's colour table (`Document::color`) for each cell and each drawing, charged nothing. The tables of the colours
+/// by `IX` are made once instead, charged a step a colour before they are made.
 #[test]
 fn the_colours_cells_name_by_index_are_compared_in_steps_linear_in_the_colours_and_the_cells_and_each_is_paid_for() {
     const COLOURS: usize = 2_000;
     const SHAPES: usize = 2_000;
     let (before, after) = colour_cells_that_name_colours_by_index(COLOURS, SHAPES);
-    cells::COLOUR_PROBES.with(|probes| probes.set(0));
+    crate::tally::io::reset();
     let mut walk = compare::Compare::new(&before, &after, false, u64::MAX);
     assert_eq!(walk.run(), Ok(()));
-    let probes = cells::COLOUR_PROBES.with(std::cell::Cell::get);
+    let probes = crate::tally::io::colours_probed();
     assert_eq!(walk.tally.count(Class::StyleContent), SHAPES as u64, "every cell names another colour, and each is told");
     assert!(probes >= 2 * COLOURS as u64, "the two tables were made: {probes} colours looked at");
     assert!(probes <= walk.steps(), "{probes} colours looked at, {} steps paid", walk.steps());
     assert!(probes <= 2 * (COLOURS + SHAPES) as u64, "{probes} colours looked at for {COLOURS} colours and {SHAPES} cells");
     // A colour of the fixed palette (0 to 23) and a colour written out need no table.
     let fixed = damaged(&before, |doc| {
-        for id in 1..=SHAPES as u32 {
+        for id in 1..=u32::try_from(SHAPES).unwrap() {
             set_cell(shape_mut(doc, id), "FillForegnd", "2");
         }
     });
     let other = damaged(&before, |doc| {
-        for id in 1..=SHAPES as u32 {
+        for id in 1..=u32::try_from(SHAPES).unwrap() {
             set_cell(shape_mut(doc, id), "FillForegnd", "#00ff00");
         }
     });
-    cells::COLOUR_PROBES.with(|probes| probes.set(0));
+    crate::tally::io::reset();
     let mut table_free = compare::Compare::new(&fixed, &other, false, u64::MAX);
     assert_eq!(table_free.run(), Ok(()));
-    assert_eq!(cells::COLOUR_PROBES.with(std::cell::Cell::get), 0, "the palette and a written colour are looked up in no table");
+    assert_eq!(crate::tally::io::colours_probed(), 0, "the palette and a written colour are looked up in no table");
     // A budget the first table does not fit stops the walk before the table is made.
-    cells::COLOUR_PROBES.with(|probes| probes.set(0));
+    crate::tally::io::reset();
     let mut stopped = compare::Compare::new(&before, &after, false, 1_000);
     assert_eq!(stopped.run(), Err(super::meter::Stop), "past its budget the comparison ends");
-    assert_eq!(cells::COLOUR_PROBES.with(std::cell::Cell::get), 0, "a table past the budget was not made");
+    assert_eq!(crate::tally::io::colours_probed(), 0, "a table past the budget was not made");
     assert!(stopped.steps() >= COLOURS as u64, "the table was charged before it was made: {} steps", stopped.steps());
 }
 
 /// **The timed twin of the two counted tests above** (the counted tests are the check; this one measures the same walks on the largest tables a reader allows, and is run by hand with `--ignored`): 65,536
-/// faces (the most the `.odg` reader keeps) and 20,000 cells that name one by its number, then 4,096 colours (the most a colour table holds) and 20,000 cells that name one. Before the fix the faces alone
-/// were 2.6 billion faces looked at; now each table is made once.
+/// faces (the most the `.odg` reader keeps) and 20,000 cells that name one by its number, then 4,096 colours (the most a colour table holds) and
+/// 20,000 cells that name one. Made again for each cell, the faces alone would be 2.6 billion looked at; each table is made once.
 #[test]
 #[ignore = "timed: run by hand with --ignored"]
 fn the_largest_tables_the_readers_allow_are_compared_in_seconds() {
@@ -1311,7 +1292,7 @@ fn the_largest_tables_the_readers_allow_are_compared_in_seconds() {
     assert!(started.elapsed() < std::time::Duration::from_secs(30), "took {:?}", started.elapsed());
 }
 
-/// **Finding 1.** The nodes a shape kept, in another order than the file's, are matched one by one, and the product of the two lengths is charged before the matching is made, over all the shapes: two
+/// The nodes a shape kept, in another order than the file's, are matched one by one, and the product of the two lengths is charged before the matching is made, over all the shapes: two
 /// hundred shapes of two thousand nodes each, each under the cap of one call, were eight hundred million comparisons that no budget saw.
 #[test]
 fn nodes_matched_one_by_one_are_charged_over_all_the_shapes_and_the_budget_stops_them() {
@@ -1360,7 +1341,7 @@ fn nodes_matched_one_by_one_are_charged_over_all_the_shapes_and_the_budget_stops
     assert!(steps <= 200 * 2 * 2_000 + 200 * 20, "{steps} steps");
 }
 
-// ----------------------------------------------------------------------------------------------------------------------------- the security scan's sixth finding: the trace
+// ----------------------------------------------------------------------------------------------------------------------------- the trace
 
 /// A shape of `cells` cells that all hold the one text `text` (a model shares what its cells hold), on one page.
 fn page_of_cells(cells: usize, text: &Value) -> Document {
@@ -1386,7 +1367,7 @@ fn trace_bytes(walk: &compare::Compare) -> usize {
     walk.trace.iter().map(String::len).sum()
 }
 
-/// **Finding 6.** The places that differ were put in words with the whole of each value, for any comparison: ten thousand cells of a megabyte of text that all differ made a trace of sixty-four entries of
+/// The places that differ were put in words with the whole of each value, for any comparison: ten thousand cells of a megabyte of text that all differ made a trace of sixty-four entries of
 /// two megabytes each, with no charge. The trace is built only for [`explain`], and with it on, each value is cut and the whole is held to a budget.
 #[test]
 fn the_trace_is_built_only_when_it_is_asked_for() {
@@ -1413,7 +1394,8 @@ fn the_trace_is_built_only_when_it_is_asked_for() {
     assert!(!said.is_empty() && said.iter().map(String::len).sum::<usize>() <= compare::TRACE_BYTES);
 }
 
-/// **Item 11: every class is explained.** `explain` traced cell values and formulas only, so a card that named a class by any other way (a shape gone, a picture, a held value, a property, a part)
+// ---- the check's classes ----
+/// **Every class is explained.** `explain` traced cell values and formulas only, so a card that named a class by any other way (a shape gone, a picture, a held value, a property, a part)
 /// could not be followed to the place it counted. Each class planted alone is now said in the trace, under its id, where it was counted.
 #[test]
 fn every_class_is_said_in_the_trace_where_it_was_counted() {
@@ -1448,13 +1430,15 @@ fn every_class_is_said_in_the_trace_where_it_was_counted() {
         (Class::ShapeAttributes, Box::new(|doc| set_cell(shape_mut(doc, 1), "Mystery", "8"))),
         (Class::Properties, Box::new(|doc| Arc::make_mut(&mut doc.props).creator = None)),
         (Class::KeptData, Box::new(|doc| drop_parts(doc, PartRole::CustomXml))),
+        (Class::DataSets, Box::new(|doc| doc.data_sets = Arc::default())),
     ];
     assert_eq!(cases.len() + 1, ALL.len(), "a case for every class, and the comments below");
     // The comments, of a drawing that has some.
     let with = commented();
     let without = damaged(&with, |doc| with_comments(doc, |list, _| list.truncate(1)));
     assert!(explain(&with, &without).iter().any(|line| line.contains("comments: ")), "{:?}", explain(&with, &without));
-    let before = base();
+    let mut before = base();
+    base_parts::add_base_data_set(&mut before);
     for (class, damage) in cases {
         let after = damaged(&before, |doc| damage(doc));
         assert!(said(&before, &after).0.iter().any(|(c, _)| *c == class), "{class:?} is named");
@@ -1469,7 +1453,7 @@ fn every_class_is_said_in_the_trace_where_it_was_counted() {
     assert!(explain(&before, &after).iter().any(|line| line.starts_with("page 1: connections: ")), "{:?}", explain(&before, &after));
 }
 
-/// **Item 7: a glued end's formula is the glue's.** The reader of each format makes a glued end's `BeginX`, `BeginY`, `EndX` and `EndY` from the glue, so they are no formulas of the person's:
+/// **a glued end's formula is the glue's.** The reader of each format makes a glued end's `BeginX`, `BeginY`, `EndX` and `EndY` from the glue, so they are no formulas of the person's:
 /// 179 `.odg` files with no formula of their own were told "formulas are lost". The end is judged as the connection it is: kept, nothing is said; lost, it is one connection, and no formula.
 #[test]
 fn a_glued_end_s_formula_is_judged_as_its_glue() {
@@ -1504,7 +1488,7 @@ fn a_glued_end_s_formula_is_judged_as_its_glue() {
     assert_eq!(said(&before, &other).0, vec![(Class::Formulas, 1)]);
 }
 
-/// **Item 7: a connection is the same between the shapes paired with its own.** A file that numbers its shapes anew holds the drawing's connections under the new numbers: that is told once for
+/// **a connection is the same between the shapes paired with its own.** A file that numbers its shapes anew holds the drawing's connections under the new numbers: that is told once for
 /// each shape ("has another number"), and no connection differs.
 #[test]
 fn a_connection_between_shapes_the_file_numbered_anew_is_the_same_connection() {
@@ -1556,10 +1540,10 @@ fn stamped(shapes: usize, cells: u32) -> (Document, Document) {
     (page_of(&one), page_of(&bare))
 }
 
-/// **Item 10: a large drawing is compared in proportion to its size** (the budget follows the drawing). Two saves of the sample files were "too big to compare in one step": the comparison had
+/// **A large drawing is compared in proportion to its size** (the budget follows the drawing). Two saves of the sample files were "too big to compare in one step": the comparison had
 /// one budget, sixty million steps, for any drawing, and a walk of every cell of a large one is past it though it is no dearer for each cell than a small drawing's. The budget is now that, or
 /// [`compare::budget`]'s figure for what the drawings hold, whichever is more. A page of 36,000 shapes of 100 cells each, which the file gives by its style sheets (each cell a step and a lookup), is
-/// checked; a hostile scan (every definition against every other) is still refused, in words. Red on `e6020b3b`: the page is not checked.
+/// checked; a hostile scan (every definition against every other) is refused, in words.
 #[test]
 fn a_large_drawing_is_compared_within_a_budget_that_follows_its_size() {
     let (before, after) = stamped(36_000, 100);
@@ -1581,8 +1565,8 @@ fn a_large_drawing_is_compared_within_a_budget_that_follows_its_size() {
     assert_eq!(compare(&before, &after, false), Outcome::Unchecked("the drawing is too big to compare with the file in one step".to_owned()));
 }
 
-/// **A mark or a drawing object a text holds where it stands is told when it does not come back** (items 2 to 4): the check compared the characters of a text paragraph by
-/// paragraph and passed over what a text holds whole between them, so a picture anchored as a character that the `.odg` model writer took apart was not named. It is a picture now when it shows one,
+/// **A mark or a drawing object a text holds where it stands is told when it does not come back**: the check compares the characters of a text paragraph by
+/// paragraph and must not pass over what a text holds whole between them, so a picture anchored as a character that the `.odg` model writer takes apart is named. It is a picture when it shows one,
 /// and kept data otherwise.
 #[test]
 fn a_picture_or_a_mark_a_text_holds_where_it_stands_is_told_when_it_is_not_in_the_file() {
@@ -1623,9 +1607,9 @@ fn kept_tree(depth: usize, wide: usize, last: &str) -> diacraft_doc::RawNode {
     node
 }
 
-/// **The security scan's finding on this task**: the marks of a text were matched one comparison a step, and a comparison of two trees of kept markup walks both trees, so 300 marks of a thousand
-/// nodes each that differ at their last leaf from 300 of the file's walked ninety million nodes for ninety thousand steps. Each comparison is charged now by the smaller tree, before it is made; the
-/// walk is counted, and past its budget it stops, in words. Red on `701faa02`: about 90,000 steps for the walk, and the check finished.
+/// **The marks of a text are matched in steps charged by their size**: a comparison of two trees of kept markup walks both trees, so at a step for
+/// each, 300 marks of a thousand nodes that differ at their last leaf from 300 of the file's would walk ninety million nodes for ninety thousand
+/// steps. Each comparison is charged by the smaller tree, before it is made; the walk is counted, and past its budget it stops, in words.
 #[test]
 fn marks_of_large_trees_compared_many_times_are_charged_by_their_size() {
     const MARKS: usize = 300;
@@ -1643,8 +1627,8 @@ fn marks_of_large_trees_compared_many_times_are_charged_by_their_size() {
     assert_eq!(compare(&before, &after, false), Outcome::Unchecked("the drawing is too big to compare with the file in one step".to_owned()));
 }
 
-/// **The security scan's second finding on this task**: [`compare::node_cost`] charged a text node by its bytes and a comment or a processing instruction by none, so marks that differ only in the end
-/// of a megabyte comment (or instruction) were compared for a step each. Their bytes are charged now as a text's are. Red on `a3be0794`: under three steps a comparison.
+/// **A comment or a processing instruction in a text node is charged by its bytes**: [`compare::node_cost`] charges it as it charges a text; charged
+/// none, marks that differ only in the end of a megabyte comment (or instruction) would be compared for a step each.
 #[test]
 fn marks_that_differ_in_a_large_comment_or_instruction_are_charged_by_their_bytes() {
     const MARKS: usize = 40;
@@ -1701,6 +1685,23 @@ fn commented() -> Document {
     doc
 }
 
+/// The drawing with one comment on the first shape of page 1 and no replies.
+fn one_comment() -> Document {
+    let mut doc = base();
+    let ada = doc.comments.author_for("Ada", "AL").unwrap();
+    doc.comments
+        .add(diacraft_doc::NewComment {
+            parent: None,
+            page: 1,
+            shape: Some(1),
+            author: ada,
+            text: Arc::from("on the rectangle"),
+            date: Arc::from("2031-03-07T20:05:09Z"),
+        })
+        .unwrap();
+    doc
+}
+
 /// The comments of a drawing changed by `edit`, made again through the door a file enters by.
 fn with_comments(doc: &mut Document, edit: impl FnOnce(&mut Vec<diacraft_doc::Comment>, &mut Vec<diacraft_doc::CommentAuthor>)) {
     let mut list: Vec<diacraft_doc::Comment> = doc.comments.iter().map(|c| (**c).clone()).collect();
@@ -1709,11 +1710,17 @@ fn with_comments(doc: &mut Document, edit: impl FnOnce(&mut Vec<diacraft_doc::Co
     doc.comments = diacraft_doc::Comments::from_parts(doc.comments.show_tags, RawAttrs::new(), authors, list).unwrap();
 }
 
+fn comment_classes_from(
+    before: &Document,
+    damage: impl FnOnce(&mut Vec<diacraft_doc::Comment>, &mut Vec<diacraft_doc::CommentAuthor>),
+) -> Vec<(Class, u64)> {
     let mut after = before.clone();
     with_comments(&mut after, damage);
-    said(&before, &after).0
+    said(before, &after).0
+}
+
 fn comment_classes(damage: impl FnOnce(&mut Vec<diacraft_doc::Comment>, &mut Vec<diacraft_doc::CommentAuthor>)) -> Vec<(Class, u64)> {
-    let before = commented();
+    comment_classes_from(&commented(), damage)
 }
 
 #[test]
@@ -1750,8 +1757,14 @@ fn each_part_of_a_comment_that_does_not_come_back_is_told_in_the_class_comments(
     one("another author", &|_, a| a[1].name = Arc::from("Eve"));
     one("other initials", &|_, a| a[1].initials = Arc::from("XX"));
     one("a comment on another page", &|l, _| l[2].page = 1);
-    one("a comment that lost its shape", &|l, _| l[0].shape = None);
-    one("a comment on another shape", &|l, _| l[0].shape = Some(2));
+    let one_in = |what: &str, before: &Document, damage: &dyn Fn(&mut Vec<diacraft_doc::Comment>, &mut Vec<diacraft_doc::CommentAuthor>)| {
+        let found = comment_classes_from(before, |l, a| damage(l, a));
+        assert_eq!(found, vec![(Class::Comments, 1)], "{what}");
+    };
+    one_in("a comment that lost its shape", &one_comment(), &|l, _| l[0].shape = None);
+    one_in("a comment on another shape", &one_comment(), &|l, _| l[0].shape = Some(2));
+    // A reply stays in its thread when its root is on another shape.
+    assert_eq!(comment_classes(|l, _| l[0].shape = None), vec![(Class::Comments, 1)], "a reply stays in its thread, its root on another shape");
 }
 
 #[test]
@@ -1858,7 +1871,7 @@ fn runs_said(before: Vec<diacraft_doc::OdfRun>, after: Vec<diacraft_doc::OdfRun>
 }
 
 /// **Runs are told by the characters they cover, not by where one ends and the next begins**: three neighbouring runs of one style, which the writer joins into one, are the same text
-/// and formatting (the check counted the runs, and said the formatting differed).
+/// and formatting: the check counts the characters they cover, not the runs.
 #[test]
 fn neighbouring_runs_of_one_style_joined_into_one_name_nothing() {
     assert_eq!(runs_said(vec![plain_run(0, 2), plain_run(2, 4), plain_run(4, 5)], vec![plain_run(0, 5)]), vec![]);
@@ -1925,8 +1938,8 @@ fn run_with_many_values(from: u32, to: u32, n: usize, tag: &str) -> diacraft_doc
     diacraft_doc::OdfRun { style: diacraft_doc::OdfTextStyle { held, ..Default::default() }, ..plain_run(from, to) }
 }
 
-/// **The comparison of the held values of a paragraph's runs is charged before it is made** (the security scan's finding on the first commit): each stretch compared every value the
-/// runs over it hold with every value of the file's, uncharged, so a paragraph whose runs hold thousands of values each was a walk of millions of comparisons past the budget. A run of 3,000
+/// **The comparison of the held values of a paragraph's runs is charged before it is made**: each stretch would compare every value the
+/// runs over it hold with every value of the file's, uncharged, so a paragraph whose runs hold thousands of values each would be a walk of millions of comparisons past the budget. A run of 3,000
 /// values against a run of 3,000 others (none of one is the other's) is 9 million comparisons: a budget of 100,000 steps stops the walk (the check says it did not finish, in words), and the walk
 /// that has the room finds the values that do not come back.
 #[test]
@@ -1967,7 +1980,6 @@ fn spliced(
 fn counted_of(counted: &[(Class, u64)], class: Class) -> u64 {
     counted.iter().find(|(c, _)| *c == class).map_or(0, |(_, n)| *n)
 }
-
 
 /// Two pages that each hold a shape of `ID` 1 (a shape's `ID` is its page's own): the shape of the second page keeps markup of its own.
 fn pages_that_share_an_id() -> Document {

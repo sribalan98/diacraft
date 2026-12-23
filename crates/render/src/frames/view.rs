@@ -1,3 +1,11 @@
+//! How a frame is seen: where paper goes on the screen, and how big the screen is.
+
+use diacraft_doc::{Document, SheetRef};
+use kurbo::Affine;
+
+use crate::cells::read::{Cx, eval_ctx};
+use crate::frames::limits::{MAX_VIEW_PIXELS, MAX_VIEW_SIDE};
+use crate::{PageId, Rendered};
 
 /// How a frame is seen: where paper goes on the screen, and how big the screen is.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -9,6 +17,7 @@ pub struct View {
 }
 
 impl View {
+    pub(crate) fn raster_size(&self) -> Result<(u16, u16), Rendered> {
         let pixels = u64::from(self.width) * u64::from(self.height);
         if self.width == 0 || self.height == 0 || self.width > MAX_VIEW_SIDE || self.height > MAX_VIEW_SIDE || pixels > MAX_VIEW_PIXELS {
             return Err(Rendered::refused(format!("a view of {} by {} pixels", self.width, self.height)));

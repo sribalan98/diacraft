@@ -1,67 +1,52 @@
-//! The data parts read into the model (the forms are `crate::data_parts`'s). The document's relationship
-//! of the type `recordsets` names the list of data sets, the one of the type `connections` the list of connections, and each `DataRecordSet`'s `Rel` names the part of its rows.
+//! The data parts read into the model (the forms are `parts/data_parts.rs`'s).
 //!
-//! **Opening a file never connects to, queries or reads what a connection names**: the source is only what the connection's text says.
-//!
-//! **A data set DiaCraft cannot read in full is read only**: one with no rows part, rows that do not read, a column of a type that is none, a connection of another form or none,
-//! or a command DiaCraft does not run. Its rows' bytes are kept, and a save writes them as they were.
-//!
-//! **What a record holds that the model has no field for is kept with it** (`markup.rs`): attributes, nodes and numbers that are no numbers. A rows part that several data sets name is
-//! parsed once (`shared_rows.rs`).
-//!
-//! **What cannot be a data set of the model is held as bytes**, as before, with a note: a list that does not read, more data sets, columns or links than the model holds, two sets or
-//! columns of one name, or more memory than the read has. A link or a conflict that names a shape the drawing does not have, a link that names a row the rows do not hold, and a row that repeats
-//! another's number are left out with a note.
+//! The document's relationship of the type `recordsets` names the list of data sets, the one of the type `connections` the list of connections, and each
+//! `DataRecordSet`'s `Rel` names the part of its rows. **Opening a file never connects to, queries or reads what a connection names**:
+//! the source is only what the connection's text says. **A data set DiaCraft cannot read in full is read only**: one with no rows part, rows that
+//! do not read, a column of a type that is none, a connection of another form or none, or a command DiaCraft does not run; its rows' bytes are kept,
+//! and a save writes them as they were. What a record holds that the model has no field for is kept with it (`markup.rs`), and a rows part that
+//! several data sets name is parsed once (`shared_rows.rs`). What cannot be a data set of the model is held as bytes, with a note: a list that does not read,
+//! more data sets, columns or links than the model holds, two sets or columns of one name, or more memory than the read has.
+
+mod element;
+mod held;
+mod markup;
+mod present;
+mod shared_rows;
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use diacraft_doc::data_sets::{
     Cell, Column, ColumnType, Conflict, ConflictKind, Connection, DEFAULT_COLUMN_WIDTH, DataRecord, DataSet, DataSetParts, DataSets, FileRecord, Key,
-    Link, LinkReplace, LinkRule, LinkTarget, MAX_DATA_COLUMNS, MAX_DATA_SETS, MAX_LINK_RULES, MAX_ROW_LINKS, ReadOnly, Row, SetsRecord, Sort,
-    WindowState,
+    Link, LinkRule, LinkTarget, MAX_DATA_COLUMNS, MAX_DATA_CONNECTIONS, MAX_DATA_SETS, MAX_ROW_LINKS, ReadOnly, Row, SetsRecord, Sort, WindowState,
 };
-use diacraft_doc::{Document, Passthrough, RawAttrs, RawNode, ShapeList};
+use diacraft_doc::{Document, Passthrough, RawAttrs, RawNode, digits};
 use diacraft_formula::currency_by_id;
 use diacraft_opc::xml::{El, Node};
 use diacraft_sheetxml::passthrough::{element_bytes, element_cost, keep, raw_element};
 
-use crate::data_parts::{MAX_DATA_PART_BYTES, Rowset, connections_type, recordsets_type, source_of};
 use crate::error::VsdxError;
 use crate::ns::{NS_2012, NS_REL, Scope, ScopeExt};
-use crate::reader::Reader;
-
-mod markup;
-mod shared_rows;
-
+use crate::parts::data_parts::{MAX_DATA_PART_BYTES, Rowset, connections_type, recordsets_type, source_of};
+use crate::read::reader::Reader;
+use element::{set_attrs, set_primary_key};
+use held::Held;
 use markup::{Extras, keep_next_row_text};
+use present::Present;
 use shared_rows::SharedRows;
 
 /// The most attributes the model keeps beside the fields of one record, and the most elements beside them in a part.
 const MAX_RAW_ATTRS: usize = 64;
 const MAX_KEPT_ELEMENTS: usize = 1_000;
 
-/// The most connections a part holds.
-const MAX_CONNECTIONS: usize = 1_024;
-
-/// The most links and conflicts of a data set.
-const MAX_LINKS_PER_SET: usize = 1 << 20;
-
 /// What the model keeps of each, beside its text.
 const SET_BYTES: u64 = 1_024;
 const COLUMN_BYTES: u64 = 384;
 const ROW_BYTES: u64 = 192;
 const CELL_BYTES: u64 = 48;
-const LINK_BYTES: u64 = 128;
 const KEPT_ITEM_BYTES: u64 = 128;
 
-/// Why the parts stay parts held as bytes: `None` for parts that are another writer's.
-struct Held(Option<&'static str>);
-
-impl Held {
-    fn because(why: &'static str) -> Held {
-        Held(Some(why))
-    }
 /// The connections of the connections part.
 #[derive(Default)]
 struct ConnectionList {
@@ -69,24 +54,6 @@ struct ConnectionList {
     attrs: RawAttrs,
     kept: Passthrough,
     next: u32,
-}
-
-struct Present(Option<HashSet<(u32, u32)>>);
-
-impl Present {
-    fn holds(&mut self, doc: &Document, at: (u32, u32)) -> bool {
-                    let mut lists: Vec<&ShapeList> = vec![&page.shapes];
-                            out.insert((page.id, shape.id));
-                            if !shape.children.is_empty() {
-                                lists.push(&shape.children);
-                            }
-                        }
-                    }
-                }
-                out
-            })
-            .contains(&at)
-    }
 }
 
 /// What a `DataRecordSet` element says, before its rows are read.
@@ -131,7 +98,8 @@ struct One {
 }
 
 impl Reader<'_> {
-    /// The data parts, found by the document's relationships, into [`Document::data_sets`]: see the module documentation.
+    /// The data parts, found by the document's relationships, into [`Document::data_sets`]. A link or a conflict that names a shape the drawing does not have, a
+    /// link that names a row the rows do not hold, and a row that repeats another's number are left out with a note.
     pub(crate) fn read_data_sets(&mut self, doc_rels: &diacraft_opc::Rels, doc: &mut Document) -> Result<(), VsdxError> {
         let Some(recordsets) = self.target_of(doc_rels, &recordsets_type()) else { return Ok(()) };
         if self.bytes_of(&recordsets).is_none() {
@@ -176,7 +144,7 @@ impl Reader<'_> {
     fn data_tree(&mut self, name: &str) -> Result<Option<(El, u64)>, Held> {
         let Some(bytes) = self.bytes_of(name).filter(|bytes| bytes.len() as u64 <= MAX_DATA_PART_BYTES) else { return Ok(None) };
         self.take_xml_bytes(bytes.len()).map_err(|_| Held::because("more XML than the read takes"))?;
-        self.current_part = Some(crate::unheld::part_label("a data part", name));
+        self.current_part = Some(crate::read::unheld::part_label("a data part", name));
         let Ok(limits) = self.xml_limits(bytes) else { return Ok(None) };
         let Ok(root) = crate::work::parse(bytes, &limits) else { return Ok(None) };
         let held = self.xml.note(&root);
@@ -214,7 +182,7 @@ impl Reader<'_> {
         let mut out = ConnectionList::default();
         for (k, v) in &root.attrs {
             match k.as_str() {
-                "NextID" => out.next = number(v).unwrap_or(0),
+                "NextID" => out.next = digits::<u32>(v).unwrap_or(0),
                 _ if declaration(k, v) => {}
                 _ => keep_attr(&mut out.attrs, k, v)?,
             }
@@ -229,10 +197,10 @@ impl Reader<'_> {
                 self.keep_child(&mut out.kept, typed, child)?;
                 continue;
             }
-            if out.list.len() >= MAX_CONNECTIONS {
+            if out.list.len() >= MAX_DATA_CONNECTIONS {
                 return Err(Held::because("more connections than the model holds"));
             }
-            let id = child.attr("ID").and_then(number).ok_or(Held::because("a connection with no ID"))?;
+            let id = child.attr("ID").and_then(digits::<u32>).ok_or(Held::because("a connection with no ID"))?;
             let mut attrs = RawAttrs::new();
             for (k, v) in child.attrs.iter().filter(|(k, _)| k != "ID") {
                 self.pay((k.len() as u64).saturating_add(v.len() as u64).saturating_add(64))?;
@@ -298,9 +266,9 @@ impl Reader<'_> {
         let (mut next_id, mut active, mut order) = (1_u32, None, Vec::new());
         for (k, v) in &root.attrs {
             match k.as_str() {
-                "NextID" => next_id = number(v).unwrap_or(1),
-                "ActiveRecordsetID" => active = number(v),
-                "DataWindowOrder" => order = v.split(';').filter_map(number).take(MAX_DATA_SETS).collect(),
+                "NextID" => next_id = digits::<u32>(v).unwrap_or(1),
+                "ActiveRecordsetID" => active = digits::<u32>(v),
+                "DataWindowOrder" => order = v.split(';').filter_map(digits::<u32>).take(MAX_DATA_SETS).collect(),
                 _ if declaration(k, v) => {}
                 _ => keep_attr(&mut record.attrs, k, v)?,
             }
@@ -350,6 +318,7 @@ impl Reader<'_> {
         let text: usize = e.attrs.iter().map(|(k, v)| k.len().saturating_add(v.len())).sum();
         self.pay(SET_BYTES.saturating_add(text as u64))?;
         let mut out = Element::default();
+        set_attrs(e, &mut out)?;
         let mut typed = 0_usize;
         for node in &e.children {
             let Node::El(child) = node else {
@@ -359,25 +328,14 @@ impl Reader<'_> {
             let csc = sc.enter(child);
             let ours = csc.ns_of(child).is_ours();
             match child.local() {
-                "Rel" if ours && out.rel_id.is_none() && csc.rel_id(child).is_some() => {
-                    out.rel_id = csc.rel_id(child).map(str::to_owned);
-                    let extras = self.extras(child, &csc, &[], |_| false)?;
-                    out.record.records.extend(extras.of(DataRecord::Rel));
-                }
-                "DataColumns" if ours && out.columns.is_empty() => self.data_columns(child, &mut out)?,
-                "PrimaryKey" if ours => {
-                    out.key_elements.push((typed, child, csc));
-                }
-                "RowMap" if ours => {
-                    match self.place(child, &csc)? {
-                }
-                "RefreshConflict" if ours => {
-                    match self.place(child, &csc)? {
-                }
+                "Rel" if ours && out.rel_id.is_none() && csc.rel_id(child).is_some() => self.set_rel(child, &csc, &mut out)?,
+                "DataColumns" if ours && out.columns.is_empty() => self.set_data_columns(child, &mut out)?,
+                "PrimaryKey" if ours => set_primary_key(child, sc, &mut out, typed)?,
+                "RowMap" if ours => self.set_row_map(child, &csc, &mut out)?,
+                "RefreshConflict" if ours => self.set_refresh_conflict(child, &csc, &mut out)?,
                 "AutoLinkComparison" if ours => {
-                            let extras = self.extras(child, &csc, &["ColumnName", "ContextType", "ContextTypeLabel"], |_| false)?;
-                            continue;
-                        }
+                    if !self.set_auto_link_comparison(child, &csc, &mut out, typed)? {
+                        continue;
                     }
                 }
                 _ => {
@@ -392,7 +350,7 @@ impl Reader<'_> {
 
     /// A `RowMap` or a `RefreshConflict` and what it holds beside its three numbers; `None` for one that lacks a number.
     fn place(&mut self, e: &El, sc: &Scope) -> Result<Option<Place>, Held> {
-        let read = |name: &str| e.attr(name).and_then(number);
+        let read = |name: &str| e.attr(name).and_then(digits::<u32>);
         let (Some(row), Some(page), Some(shape)) = (read("RowID"), read("PageID"), read("ShapeID")) else { return Ok(None) };
         let extras = self.extras(e, sc, &["RowID", "PageID", "ShapeID"], |_| false)?;
         Ok(Some(Place { row, page, shape, extras }))
@@ -529,7 +487,7 @@ impl Reader<'_> {
                 element.attr("ColumnNameID").and_then(|name| e.columns.iter().find(|c| &*c.identity == name)).map(|c| Arc::clone(&c.identity));
             match known.filter(|name| rows_read && !seen.contains(name)) {
                 Some(column) => {
-                    self.key_markup(&mut e.record, &column, element, &sc)?;
+                    self.key_markup(&mut e.record, &column, element, &sc.enter(element))?;
                     seen.push(column);
                 }
                 None => self.keep_child(&mut e.record.kept, after, element)?,
@@ -543,7 +501,7 @@ impl Reader<'_> {
 
     /// What one `PrimaryKey` and each of its `RowKeyValue`s hold beside the model's.
     fn key_markup(&mut self, record: &mut FileRecord, column: &Arc<str>, element: &El, sc: &Scope) -> Result<(), Held> {
-        let row_of = |child: &El| (child.local() == "RowKeyValue").then(|| child.attr("RowID").and_then(number)).flatten();
+        let row_of = |child: &El| (child.local() == "RowKeyValue").then(|| child.attr("RowID").and_then(digits::<u32>)).flatten();
         let extras = self.extras(element, sc, &["ColumnNameID"], |child| row_of(child).is_some())?;
         record.records.extend(extras.of(DataRecord::Key(Arc::clone(column))));
         for child in element.elements() {
@@ -654,11 +612,6 @@ impl Reader<'_> {
     }
 }
 
-/// A number as the format writes it.
-fn number(text: &str) -> Option<u32> {
-    crate::comments::number(text)
-}
-
 fn flag(text: &str) -> bool {
     matches!(text, "1" | "true")
 }
@@ -681,7 +634,7 @@ fn keep_attr(raw: &mut RawAttrs, name: &str, value: &str) -> Result<(), Held> {
 fn link_rule(e: &El, columns: &[Column]) -> Option<LinkRule> {
     let named = e.attr("ColumnName")?;
     let column = columns.iter().find(|c| &*c.identity == named)?;
-    let target = match e.attr("ContextType").and_then(number)? {
+    let target = match e.attr("ContextType").and_then(digits::<u32>)? {
         1 => LinkTarget::Text,
         2 => LinkTarget::Field(Arc::from(e.attr("ContextTypeLabel").unwrap_or_default())),
         _ => return None,
@@ -699,7 +652,7 @@ fn column(e: &El, at: usize) -> Result<(Column, bool, Extras), Held> {
     let mut bad_type = false;
     let mut numbers = Extras::default();
     if let Some(read) = e.attr("DataType") {
-        match number(read).and_then(ColumnType::from_code) {
+        match digits::<u32>(read).and_then(ColumnType::from_code) {
             Some(kind) => column.kind = kind,
             None => bad_type = true,
         }
@@ -709,11 +662,11 @@ fn column(e: &El, at: usize) -> Result<(Column, bool, Extras), Held> {
         match k.as_str() {
             "ColumnNameID" | "Name" => {}
             "Label" => column.display_name = Arc::from(v),
-            "DisplayOrder" => match number(v) {
+            "DisplayOrder" => match digits::<u32>(v) {
                 Some(n) => column.order = n,
                 None => numbers.number_is_none(k, v, column.order),
             },
-            "DisplayWidth" => match number(v) {
+            "DisplayWidth" => match digits::<u32>(v) {
                 Some(n) => column.width = n,
                 None => numbers.number_is_none(k, v, column.width),
             },
@@ -729,13 +682,13 @@ fn column(e: &El, at: usize) -> Result<(Column, bool, Extras), Held> {
             "Mapped" if v == "0" || v == "false" => column.visible = false,
             "Hyperlink" if flag(v) => column.hyperlink = true,
             "Currency" => {
-                let code = number(v).and_then(|n| i32::try_from(n).ok()).and_then(currency_by_id);
+                let code = digits::<u32>(v).and_then(|n| i32::try_from(n).ok()).and_then(currency_by_id);
                 match code.filter(|_| column.kind == ColumnType::Currency) {
                     Some(c) => column.currency = Some(Arc::from(c.code)),
                     None => keep_attr(&mut column.raw, k, v)?,
                 }
             }
-            "Calendar" => match number(v).filter(|n| *n != 0) {
+            "Calendar" => match digits::<u32>(v).filter(|n| *n != 0) {
                 Some(n) => column.calendar = Some(n),
                 None => keep_attr(&mut column.raw, k, v)?,
             },
@@ -743,6 +696,4 @@ fn column(e: &El, at: usize) -> Result<(Column, bool, Extras), Held> {
         }
     }
     Ok((column, bad_type, numbers))
-}
-
 }

@@ -1,37 +1,35 @@
-//! Exporting from the window: a page as a picture, the drawing as a draw.io diagram, or its pages as one web page or one presentation, with Export in the File view and in the View tab's Export group.
+//! Exporting from the window: a page as a picture, the drawing as a draw.io diagram, or its pages as one web page or one presentation, with
+//! Export in the File view and in the View tab's Export group.
 //!
-//! The person chooses a file with the app's native Save dialog (`ExportPicker`, filtered to the kinds the engine writes: PNG, SVG, PDF, a web page, a presentation, a
-//! draw.io diagram and a diagram inside an SVG or a PNG), and the window runs the engine's `file.export {path, page}` for the page on view. A diagram holds every page, so no `page` is passed for it (`/
-//! `), and what it could not keep is shown in the save note's card, in the engine's words (`save_note.rs`). **A web page** is asked about first, on the Save as Web Page card
-//! (`web_export.rs`): which pages, the title, the shape data, the text, and on the desktop whether to show it in the browser, which the window does after a good write. **The export is made off the UI thread**: it
-//! scans the machine's fonts and draws the whole page, which can take seconds on a crowded one. The thread works in a session of its own
-//! that holds a copy of the document (cheap: pages are shared), so the drawing in the window is never touched, locked or waited for; the
-//! command changes nothing in a drawing in any case ("an export is not an undo step, does not mark the drawing saved").
-//!
-//! Failures are told in words for a person, with the file's name and no command id, class or path ([`export_failure_text`]).
-//!
-//! As Open and Save do, the dialog runs on a thread of its own; the browser has none, so there the page's host (or the window's card) names the file, and the export is made on the page's thread
-//! a frame after the work notice is drawn (`file_host.rs`).
+//! The person chooses a file with the app's native Save dialog (`ExportPicker`, filtered to `EXPORT_EXTENSIONS`), on a thread of its own as
+//! Open's and Save's are, and the window runs the engine's `file.export` (`docs/commands/file.md`); a web page is asked about first on the
+//! Save as Web Page card (`web_export.rs`), and what a diagram could not keep is shown in the save note's card (`save_note.rs`). **The export
+//! is made off the UI thread**, since it scans the machine's fonts and draws the whole page, which can take seconds: in a session of its own
+//! that holds a copy of the document (cheap, as pages are shared), so the drawing in the window is never touched, locked or waited for.
+//! Failures are told in words for a person, with no command id, class or path (`export_failure_text`). The browser has no dialog: the page's
+//! host (or the window's card) names the file, and the export runs on the page's thread a frame after the work notice (`file_host.rs`).
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 
+use diacraft_engine::file_access::{Access, allow};
 use diacraft_engine::{EngineError, Session, guard, shown};
 use egui::Context;
 use serde_json::{Value, json};
 
 use crate::app::DiacraftApp;
-use crate::data_file::chooser_closed;
-use crate::save_kinds::{is_drawio, stem_of};
-
+use crate::features::data::file::chooser_closed;
+use crate::files::chooser::{self, Answer, Chooser};
+use crate::files::file_dialog::FileDialog;
+use crate::files::save_kinds::{is_drawio, stem_of};
 
 /// The kinds of file the engine writes an export as, by extension: the pictures of a page, a web page of the drawing (`.htm` is its other name), a presentation of its pages and a diagram of the drawing. The Save
 /// dialog's filters and the window's check of a chosen name are these (a diagram called `.dio` is taken too).
-pub const EXPORT_EXTENSIONS: [&str; 8] = ["png", "svg", "pdf", "html", "htm", "pptx", "drawio", "excalidraw"];
+pub(crate) const EXPORT_EXTENSIONS: [&str; 8] = ["png", "svg", "pdf", "html", "htm", "pptx", "drawio", "excalidraw"];
 
 /// The extension a name chosen without one gets: a picture of the page the people can open anywhere.
-pub const DEFAULT_EXTENSION: &str = "png";
+pub(crate) const DEFAULT_EXTENSION: &str = "png";
 
 /// An export under way: the file's name for the words that tell its end, the path it writes (a host hands that file over when it is done, `file_host.rs`), and the answer to come.
 struct ExportJob {
@@ -40,6 +38,8 @@ struct ExportJob {
     rx: Receiver<Result<Value, EngineError>>,
     /// Whether to show the file in the browser once it is written (a web page, with the card's tick on and the app able to).
     open: bool,
+    /// A sentence the window's notice of the export ends with, after what it says of the file.
+    note: Option<&'static str>,
 }
 
 /// What the window keeps of exporting.
@@ -49,12 +49,13 @@ pub(crate) struct Exporting {
     /// The Save dialog of the Run Report step, filtered to CSV (`reports_run.rs`).
     pub(crate) csv_picker: Option<ExportPicker>,
     /// The Save dialog, running on its thread.
-    pick: Option<Receiver<Option<PathBuf>>>,
+    pick: Option<Chooser>,
     /// The export, running on its thread: the file's name, and the answer to come.
     job: Option<ExportJob>,
     /// What a web page adds: its card, what it keeps for the session and the opener of the browser (`web_export.rs`).
-    pub(crate) web: crate::web_export::WebExport,
+    pub(crate) web: crate::files::web_export::WebExport,
 }
+
 /// What the name the person chose ends in.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Chosen {
@@ -89,7 +90,7 @@ impl DiacraftApp {
     pub(crate) fn export_dialog_available(&self) -> bool {
         (self.exporting.picker.is_some() || self.has_file_host())
             && !self.export_dialog_open()
-            && !self.name_card_for(crate::file_host::Purpose::Export)
+            && !self.name_card_for(crate::host::file_host::Purpose::Export)
             && !self.exporting_now()
             && self.file_dialog().is_none()
     }
@@ -111,7 +112,7 @@ impl DiacraftApp {
 
     /// Export: asks for a file with the dialog, then writes the page on view there.
     pub fn export_dialog(&mut self, ctx: &Context) {
-        // The picture is of the drawing with the label being typed in it (M1).
+        // The picture is of the drawing with the label being typed in it.
         self.commit_pending_text();
         if !self.can_export() {
             return;
@@ -120,24 +121,15 @@ impl DiacraftApp {
         // With a host (the browser) the page names the file, or the window's own card does (`file_host.rs`).
         if self.has_file_host() {
             if self.export_dialog_available() {
-                let request = crate::save_kinds::SaveRequest { name: suggestion, kinds: self.export_kinds(), directory: None };
-                self.exporting.pick = self.ask_for_name(ctx, crate::file_host::Purpose::Export, request);
+                let request = crate::files::save_kinds::SaveRequest { name: suggestion, kinds: self.export_kinds(), directory: None };
+                self.exporting.pick = self.ask_for_name(ctx, crate::host::file_host::Purpose::Export, request);
             }
             return;
         }
         let Some(picker) = self.exporting.picker.clone() else { return };
-        let (tx, rx) = channel();
-        let wake = ctx.clone();
-        let spawned = std::thread::Builder::new().name("diacraft-export-dialog".into()).spawn(move || {
-            // A chooser that failed answers nothing, so that the window says it closed: an answer of no file would look like Cancel.
-            if let Ok(chosen) = guard::catch_panic(|| picker(suggestion)) {
-                let _ = tx.send(chosen);
-            }
-            wake.request_repaint();
-        });
-        match spawned {
-            Ok(_) => self.exporting.pick = Some(rx),
-            Err(e) => self.set_notice(&format!("The file dialog could not be started: {e}")),
+        match self.start_chooser(ctx, FileDialog::Export, "diacraft-export-dialog", move || picker(suggestion)) {
+            Ok(chooser) => self.exporting.pick = Some(chooser),
+            Err(words) => self.set_notice(&words),
         }
     }
 
@@ -150,21 +142,12 @@ impl DiacraftApp {
     /// Takes the dialog's answer and the export's when they come. Runs before every frame.
     pub(crate) fn advance_export(&mut self, ctx: &Context) {
         self.advance_web_page_opening(ctx);
-        if let Some(rx) = &self.exporting.pick {
-            match rx.try_recv() {
-                Ok(Some(path)) => {
-                    self.exporting.pick = None;
-                    self.export_to(ctx, path);
-                }
-                Ok(None) => self.exporting.pick = None,
-                Err(TryRecvError::Disconnected) => {
-                    self.exporting.pick = None;
-                    self.set_notice(chooser_closed());
-                }
-                Err(TryRecvError::Empty) => ctx.request_repaint_after(std::time::Duration::from_millis(250)),
-            }
+        match chooser::answered(&mut self.exporting.pick, ctx) {
+            Some(Answer::Chosen(path)) => self.export_to(ctx, path),
+            Some(Answer::Failed) => self.set_notice(chooser_closed()),
+            Some(Answer::Nothing) | None => {}
         }
-        let Some(ExportJob { name, path, rx, open }) = &self.exporting.job else { return };
+        let Some(ExportJob { name, path, rx, open, note }) = &self.exporting.job else { return };
         let outcome = match rx.try_recv() {
             Ok(outcome) => outcome,
             Err(TryRecvError::Empty) => {
@@ -175,12 +158,15 @@ impl DiacraftApp {
                 Err(EngineError::Internal { cmd: "file.export".to_owned(), msg: "the export stopped without an answer".to_owned() })
             }
         };
-        let (name, path, open) = (name.clone(), path.clone(), *open);
+        let (name, path, open, note) = (name.clone(), path.clone(), *open, *note);
         self.exporting.job = None;
         match outcome {
             Ok(done) => {
                 self.opening.banner = None;
-                let said = exported_text(&name, &done);
+                let mut said = exported_text(&name, &done);
+                if let Some(note) = note {
+                    said = format!("{said} {note}");
+                }
                 self.set_notice(&said);
                 // What a diagram could not keep, in the engine's words. A picture's export leaves the card of a save as it is.
                 self.set_export_note(&done, &name);
@@ -201,7 +187,7 @@ impl DiacraftApp {
     }
 
     /// Starts writing the page on view to `path`, on a thread. **A name with no file type gets `.png` here**: the dialog gives a name the extension of the kind chosen, so this is the
-    /// fallback for one that did not. It comes after the dialog's own check of the name it was given, so when that file is there the person is asked before it is replaced (M2 of the M3 review).
+    /// fallback for one that did not. It comes after the dialog's own check of the name it was given, so when that file is there the person is asked before it is replaced.
     pub(crate) fn export_to(&mut self, ctx: &Context, path: PathBuf) {
         let name_of = |path: &Path| path.file_name().map_or_else(|| "the picture".to_owned(), |n| shown(&n.to_string_lossy(), 64));
         let Some(text) = path.to_str() else {
@@ -220,17 +206,17 @@ impl DiacraftApp {
         let name = name_of(Path::new(&text));
         // The export runs on a copy of the drawing in a session that has no file, so the engine cannot know which file is the drawing's own:
         // the window does, and never writes over it (the engine's rule: "an export never writes the drawing's own file").
-        if is_own_file(Path::new(&text), self.session().path()) {
+        if is_own_file(Path::new(&text), self.session().drawing_path()) {
             self.opening.banner = Some(own_file_text(&name));
             return;
         }
         // A web page is asked about first: which pages, the title, the shape data, the text and whether to open it (`web_export.rs`).
-        if crate::web_export::is_web_page(Path::new(&text)) {
+        if crate::files::web_export::is_web_page(Path::new(&text)) {
             self.open_web_page_card(ctx, PathBuf::from(text));
             return;
         }
-        if typed && crate::ask::is_there(&text) {
-            self.saving.replacing = Some(crate::ask::Replacing::Export(PathBuf::from(text)));
+        if typed && matches!(crate::dialogs::ask::is_there(&text), Ok(true)) {
+            self.saving.replacing = Some(crate::dialogs::ask::Replacing::Export(PathBuf::from(text)));
             self.saving.replacing_scope = diacraft_engine::file_access::ScopeHandle::capture();
             ctx.request_repaint();
             return;
@@ -249,7 +235,7 @@ impl DiacraftApp {
             ctx.request_repaint();
             return;
         }
-        // The picture is of the drawing with the label being typed in it (M1).
+        // The picture is of the drawing with the label being typed in it.
         self.commit_pending_text();
         let Some(params) = export_params(text, self.current_page()) else { return };
         self.export_run(ctx, text, params, false);
@@ -258,13 +244,13 @@ impl DiacraftApp {
     /// Runs `file.export` with `params` to `text` on a thread, and shows the file in the browser afterwards when `open`.
     pub(crate) fn export_run(&mut self, ctx: &Context, text: &str, params: Value, open: bool) {
         let name = shown(&Path::new(text).file_name().map_or_else(|| "the picture".to_owned(), |n| n.to_string_lossy().into_owned()), 64);
-        // The page is of the drawing with the label being typed in it (M1).
+        // The page is of the drawing with the label being typed in it.
         self.commit_pending_text();
         let Some(document) = self.session().document().cloned() else { return };
         let (tx, rx) = channel();
         let wake = ctx.clone();
         let spawned = self.run_in_background("diacraft-export", move || {
-            let outcome = guard::catch_panic(|| export_in_new_session(document, &params))
+            let outcome = guard::catch_panic(|| run_in_working_copy(document, "file.export", &params))
                 .unwrap_or_else(|msg| Err(EngineError::Internal { cmd: "file.export".to_owned(), msg }));
             // The window may have been closed meanwhile; there is nobody to tell.
             let _ = tx.send(outcome);
@@ -275,8 +261,15 @@ impl DiacraftApp {
             return;
         }
         self.set_work_notice(&format!("Exporting {name}..."));
-        self.exporting.job = Some(ExportJob { name, path: PathBuf::from(text), rx, open });
+        self.exporting.job = Some(ExportJob { name, path: PathBuf::from(text), rx, open, note: None });
         ctx.request_repaint();
+    }
+
+    /// Ends what the window will say of the export under way with `words`, when it is done.
+    pub(crate) fn end_export_notice_with(&mut self, words: &'static str) {
+        if let Some(job) = &mut self.exporting.job {
+            job.note = Some(words);
+        }
     }
 }
 
@@ -288,9 +281,9 @@ fn export_params(text: &str, page: Option<u32>) -> Option<Value> {
     page.map(|page| json!({ "path": text, "page": page }))
 }
 
-/// Runs `file.export` with `params` on a copy of the drawing, in a session of its own: the engine's command, and nothing else, makes the
-/// file. The session has no file of its own, so a link named like a picture that leads to the drawing's file is refused as any link is.
-fn export_in_new_session(document: diacraft_engine::doc::Document, params: &Value) -> Result<Value, EngineError> {
+/// Runs `command` with `params` on a copy of the drawing, in a session of its own: the engine's command, and nothing else, does it.
+/// The session has no file of its own, so a link named like a picture that leads to the drawing's file is refused as any link is.
+pub(crate) fn run_in_working_copy(document: diacraft_engine::doc::Document, command: &str, params: &Value) -> Result<Value, EngineError> {
     // A copy that nobody saves: it is not held to what a save of the drawing writes.
     let mut session = Session::working_copy();
     session.execute("file.new", &json!({}))?;
@@ -298,14 +291,19 @@ fn export_in_new_session(document: diacraft_engine::doc::Document, params: &Valu
         *doc = document;
         Ok(())
     })?;
-    session.execute("file.export", params)
+    session.execute(command, params)
 }
 
 /// Whether writing to `target` would replace the drawing that is open: it is the file the drawing came from or was last saved to, by its path
-/// or by where the paths lead (a link, a `..`, another spelling). The engine's own rule, which a session with no file cannot apply.
+/// or by where the paths lead (a link, a `..`, another spelling). The engine's own rule, which a session with no file cannot apply. **A program's
+/// path outside the folders granted is not followed** to find that out: the write that comes after refuses it.
 pub(crate) fn is_own_file(target: &Path, own: Option<&Path>) -> bool {
     let Some(own) = own else { return false };
-    target == own || matches!((std::fs::canonicalize(target), std::fs::canonicalize(own)), (Ok(a), Ok(b)) if a == b)
+    if target == own {
+        return true;
+    }
+    let Ok(real) = allow(target, Access::Write) else { return false };
+    matches!((std::fs::canonicalize(real), std::fs::canonicalize(own)), (Ok(a), Ok(b)) if a == b)
 }
 
 /// What a person is told when the file they chose is the drawing's own.
@@ -374,13 +372,13 @@ fn skipped_kinds(done: &Value) -> usize {
 }
 
 /// What a person is told when an export did not work: the engine's own words (they hold no path and no class), as a sentence.
-pub fn export_failure_text(name: &str, error: &EngineError) -> String {
+pub(crate) fn export_failure_text(name: &str, error: &EngineError) -> String {
     let sentence = |msg: &str| {
         let mut chars = msg.trim().chars();
         let text = chars.next().map_or_else(String::new, |c| c.to_uppercase().chain(chars).collect());
         if text.ends_with('.') { text } else { format!("{text}.") }
     };
-    match error {
+    match &error.clone().without_past_steps() {
         EngineError::Failed { msg, .. }
         | EngineError::BadParams { msg, .. }
         | EngineError::StencilUnavailable { msg, .. }
@@ -397,12 +395,5 @@ pub fn export_failure_text(name: &str, error: &EngineError) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used)]
-
-        assert_eq!(
-            exported_text("deck.pptx", &approximate),
-            "Exported deck.pptx. One kind of thing on the pages was left out or drawn approximately."
-        );
-    }
-}
+#[path = "../../../../unit-tests/crates/ui-egui/src/files/export/tests.rs"]
+mod tests;

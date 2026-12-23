@@ -50,9 +50,6 @@ pub(super) fn measures(id: &str) -> bool {
     id.strip_prefix(STENCIL).is_some_and(|local| MEASURING.contains(&local))
 }
 
-/// The bytes the evidence markers' hook data takes in the program.
-#[cfg(test)]
-pub(super) fn table_bytes() -> usize {
 /// The writes of a drag of an evidence marker's measuring handle that ends on a Reference point; `None` for any other drag.
 pub(super) fn control_drag_writes(master: &str, doc: &Document, page: u32, id: u32, row: &str, delta: (f64, f64)) -> Option<serde_json::Value> {
     if row != HANDLE || !measures(master) {
@@ -92,3 +89,7 @@ pub(super) fn control_drag_writes(master: &str, doc: &Document, page: u32, id: u
         {"page": page, "id": id, "cell": format!("Controls.{HANDLE}.Y"), "formula": format!("Sheet.{n}!PinY-PinY+LocPinY")}
     ]}))
 }
+
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/stencil/hooks/evidence/tests.rs"]
+pub(super) mod tests;

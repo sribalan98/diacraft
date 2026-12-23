@@ -1,4 +1,4 @@
-//! The cells that read the sheets no page holds, and what a style's formula gives a shape (the last of gap F40): **a cell of the document's sheet, of a style or of a master that a write
+//! The cells that read the sheets no page holds, and what a style's formula gives a shape: **a cell of the document's sheet, of a style or of a master that a write
 //! worked out is read by the cells of every page that name it** (`TheDoc!`, `Styles!`, `Masters[..]!`), within the one commit of the call, and **a formula a shape inherits from a style** is listed
 //! for the shape as one it inherits from a master is.
 //!
@@ -13,8 +13,8 @@ use diacraft_engine::Session;
 use diacraft_testkit::build::{DocBuilder, MasterBuilder, PageBuilder, ShapeBuilder, StyleBuilder};
 use serde_json::json;
 
-use crate::page_readers::{Cost, PAGES, counted, error, exact, timed_twin, value};
-use crate::sheet_cross_pages::{session_of, settled};
+use crate::draw::page::page_readers::{Cost, PAGES, counted, error, exact, timed_twin, value};
+use crate::sheetview::sheet_cross_pages::{session_of, settled};
 use crate::{check_session, run};
 
 fn total() -> CellAddr {

@@ -8,8 +8,6 @@ use crate::graphpage::parted::parted_end;
 use crate::graphpage::path::{self, Frame, SAME, append, follow_width, half_way, next_ix};
 use crate::stencil::{length, number_text, plain, row};
 
-type P = (f64, f64);
-
 /// A path on the page, in inches: where the connector starts and ends, and the curves between.
 pub(super) struct PagePath {
     pub(super) begin: P,
@@ -17,6 +15,8 @@ pub(super) struct PagePath {
     /// The start of the first curve, then the two control points and the end of each.
     curves: Vec<P>,
 }
+
+type P = (f64, f64);
 
 impl PagePath {
     /// The point half way along the path.

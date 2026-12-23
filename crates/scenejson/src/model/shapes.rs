@@ -1,5 +1,8 @@
 //! Native box-relative outlines; no source geometry is retained beside cells.
-use super::cells::{formula, put};
+use super::{
+    cells::{formula, put},
+    price::{ROW, SECTION, SHAPE, TEXT},
+};
 use crate::{
     ImportError,
     geom::{PageTransform, Point},
@@ -14,7 +17,7 @@ use std::sync::Arc;
 const FRAME_NAME_HEIGHT_IN: f64 = 0.2;
 
 pub(super) fn build(e: &Element, id: u32, place: &PageTransform, budget: &mut Budget<'_>) -> Result<Shape, ImportError> {
-    budget.model(8192)?;
+    budget.model(SHAPE)?;
     let mut shape = Shape::new(id);
     shape.kind = ShapeType::Shape;
     let mut sheet = Sheet { links: Links { line: Some(0), fill: Some(0), text: Some(0) }, ..Default::default() };
@@ -27,6 +30,7 @@ pub(super) fn build(e: &Element, id: u32, place: &PageTransform, budget: &mut Bu
     put(&mut sheet.cells, "Angle", -e.angle, Some("DEG"), budget)?;
     formula(&mut sheet.cells, "LocPinX", "Width*0.5", w * 0.5, budget)?;
     formula(&mut sheet.cells, "LocPinY", "Height*0.5", h * 0.5, budget)?;
+    let section = geometry_of(e, w, h, budget)?;
     sheet.push_section(Arc::new(section));
     if let Some(radius) = crate::paint::corner_radius(e) {
         // A circular arc of the editor's radius, where the editor draws a quadratic curve.
@@ -34,13 +38,14 @@ pub(super) fn build(e: &Element, id: u32, place: &PageTransform, budget: &mut Bu
         budget.note("corner_approximated", &e.id)?;
     }
     if crate::paint::is_frame(&e.kind) {
+        frame_cells(e, &mut shape, &mut sheet, budget)?;
     } else if e.kind == "stickynote" {
         // A sticky note is drawn as the filled rectangle it is saved as; its label is a text of its own and stays free.
         budget.note("sticky_approximated", &e.id)?;
     } else if !matches!(e.kind.as_str(), "rectangle" | "ellipse" | "diamond" | "text" | "freedraw" | "line" | "image") {
         budget.note("element_approximated", &e.kind)?;
         let source = e.text.as_deref().or(e.original_text.as_deref()).unwrap_or("");
-        budget.model(8192 + u64::try_from(source.len()).map_err(|_| ImportError::limit())?.saturating_mul(8))?;
+        budget.model(TEXT + u64::try_from(source.len()).map_err(|_| ImportError::limit())?.saturating_mul(8))?;
         let clean = super::text::sanitize(source);
         if clean != source {
             budget.note("text_sanitized", &e.id)?;
@@ -59,8 +64,10 @@ pub(super) fn build(e: &Element, id: u32, place: &PageTransform, budget: &mut Bu
     shape.sheet = Arc::new(sheet);
     super::text::apply(&mut shape, e, budget)?;
     Ok(shape)
+}
+fn geometry_of(e: &Element, w: f64, h: f64, budget: &mut Budget<'_>) -> Result<Section, ImportError> {
     let mut section = Section::new("Geometry", Some(0));
-    budget.model(2048)?;
+    budget.model(SECTION)?;
     put(&mut section.cells, "NoFill", 1.0, None, budget)?;
     match e.kind.as_str() {
         "ellipse" => match e.arc {
@@ -74,11 +81,14 @@ pub(super) fn build(e: &Element, id: u32, place: &PageTransform, budget: &mut Bu
         "diamond" => polygon(&mut section, &[(0.5, 0.0), (1.0, 0.5), (0.5, 1.0), (0.0, 0.5), (0.5, 0.0)], w, h, budget)?,
         _ => polygon(&mut section, &[(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0), (0.0, 0.0)], w, h, budget)?,
     }
+    Ok(section)
+}
+fn frame_cells(e: &Element, shape: &mut Shape, sheet: &mut Sheet, budget: &mut Budget<'_>) -> Result<(), ImportError> {
     // The fixed frame style: corners of radius 8 px, whatever the element's own roundness field says.
     put(&mut sheet.cells, "Rounding", crate::paint::FRAME_RADIUS_PX / 96.0, Some("IN"), budget)?;
     let unnamed = if e.kind == "magicframe" { "AI Frame" } else { "Frame" };
     let original = e.name.as_deref().unwrap_or(unnamed);
-    budget.model(8192 + u64::try_from(original.len()).map_err(|_| ImportError::limit())?.saturating_mul(8))?;
+    budget.model(TEXT + u64::try_from(original.len()).map_err(|_| ImportError::limit())?.saturating_mul(8))?;
     let clean = super::text::sanitize(original);
     if clean != original {
         budget.note("text_sanitized", &e.id)?;
@@ -88,17 +98,20 @@ pub(super) fn build(e: &Element, id: u32, place: &PageTransform, budget: &mut Bu
     put(&mut sheet.cells, "TxtPinX", 0., Some("IN"), budget)?;
     put(&mut sheet.cells, "TxtLocPinX", 0., Some("IN"), budget)?;
     put(&mut sheet.cells, "TxtHeight", FRAME_NAME_HEIGHT_IN, Some("IN"), budget)?;
+    let h = e.height / 96.0;
     formula(&mut sheet.cells, "TxtPinY", "Height+TxtHeight", h + FRAME_NAME_HEIGHT_IN, budget)?;
     formula(&mut sheet.cells, "TxtLocPinY", "TxtHeight", FRAME_NAME_HEIGHT_IN, budget)?;
+    budget.model(SECTION + ROW)?;
     let mut paras = Section::new("Paragraph", None);
     let mut r = Row { ix: Some(0), ..Default::default() };
     put(&mut r.cells, "HorzAlign", 0., None, budget)?;
     paras.rows.push(Arc::new(r));
     sheet.push_section(Arc::new(paras));
+    Ok(())
 }
 fn polygon(section: &mut Section, points: &[(f64, f64)], w: f64, h: f64, budget: &mut Budget<'_>) -> Result<(), ImportError> {
     for (at, &(x, y)) in points.iter().enumerate() {
-        budget.model(2048)?;
+        budget.model(ROW)?;
         let mut row = Row {
             ix: Some(u32::try_from(at).map_err(|_| ImportError::limit())?),
             row_type: Some(Arc::from(if at == 0 { "MoveTo" } else { "LineTo" })),
@@ -128,7 +141,7 @@ fn wedge(section: &mut Section, w: f64, h: f64, [start, sweep]: [f64; 2], budget
     }
     rows.push(("LineTo", centre, None));
     for (at, (kind, [x, y], through)) in rows.into_iter().enumerate() {
-        budget.model(2048)?;
+        budget.model(ROW)?;
         let mut row = Row { ix: Some(u32::try_from(at).map_err(|_| ImportError::limit())?), row_type: Some(Arc::from(kind)), ..Default::default() };
         formula(&mut row.cells, "X", &format!("Width*{x:.17}"), w * x, budget)?;
         formula(&mut row.cells, "Y", &format!("Height*{y:.17}"), h * y, budget)?;
@@ -150,7 +163,7 @@ fn parameter(angle: f64, w: f64, h: f64) -> f64 {
     angle + (t - angle + PI).rem_euclid(TAU) - PI
 }
 pub(super) fn ellipse(section: &mut Section, w: f64, h: f64, budget: &mut Budget<'_>) -> Result<(), ImportError> {
-    budget.model(2048)?;
+    budget.model(ROW)?;
     let mut row = Row { ix: Some(0), row_type: Some(Arc::from("Ellipse")), ..Default::default() };
     for (name, source, n) in [
         ("X", "Width*0.5", w * 0.5),

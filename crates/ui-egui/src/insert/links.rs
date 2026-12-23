@@ -1,37 +1,37 @@
-//! Insert, Links, Link: the Hyperlinks dialog and following a link.
+//! Insert, Links, Link: the Hyperlinks dialog, and following a link.
 //!
-//! **The dialog** (the image): the shape's hyperlinks in a list, the boxes **Address**, **Sub-address** and **Description** of the one chosen, the buttons **New**, **Delete** and **Default**, and
-//! **OK** and **Cancel**. Beside Address and beside Sub-address is a **Browse...** button, and under Address the box **Use relative path for hyperlink**. It is opened with Ctrl+K or Insert, Links, Link, for the shapes selected (Link is greyed out with none). It works on a draft, as the other dialogs do: nothing is sent
-//! until OK, and then, for **one shape**, **one `hyperlink.set`** (one undo step, "Insert Hyperlinks") with the whole list: a row kept by its name, a row made here with none, and a row left out is taken away.
-//!
-//! **Several shapes** (census F379; the brief's provisional rule while is open): the dialog opens on one new row, whatever
-//! links the shapes hold, and OK sends **one `hyperlink.add`** with the rows typed (one undo step, "Insert Hyperlinks"): every shape keeps its links and gains these after them. A shape on a
-//! locked layer is passed over, and one notice says how many were (the window keeps such a shape out of a selection, so this is a layer locked while the dialog was open).
-//! A link with neither an address nor a sub-address is no link and is left out (the engine would refuse it). A refusal of the engine is said in the dialog, which stays open.
-//!
-//! **The two Browse buttons**. Sub-address's opens the **Hyperlink** picker (`insert_link_target.rs`): a page, a shape and a zoom. Address's opens a menu of **Internet Address...**,
-//! greyed until what it opens has been read, and **Local File...**, which shows the system's file picker titled Link to File on a thread of its own, writes the path chosen into the
-//! row's Address and **opens nothing**. The browser version has no path to give, so Local File is greyed there. A link to a file is never followed by a click.
-//!
-//! **Following a link**: a **Ctrl+click** on a shape that holds links, with **no shape selected** (with another shape selected the click only adds to the selection), follows the one marked
-//! default, else the first that is not hidden. A link of this drawing goes to its page (and selects its shape), at the zoom its `ExtraInfo` asks for if it asks for one (R24 (b)); a web, FTP or mail address is handed to the system (`link_open.rs`), which the
-//! window does on its next frame, **for a person's click only**: a click the control channel sends opens nothing and says so. Only those are followed: `hyperlink.follow` refuses a file or
-//! another program in words and the refusal is the notice. The window command is `window.followLink {id}`, which answers an address and opens it only when the program was
-//! started with `--automation-open-links`.
+//! The dialog lists the links of the shapes selected with their Address, Sub-address and Description, and works on a draft. For one shape OK
+//! sends one `hyperlink.set` with the whole list, and for several one `hyperlink.add` of the rows typed, each one undo step,
+//! "Insert Hyperlinks"; a refusal is said in the dialog, which stays open. Browse... beside the Sub-address opens the Hyperlink picker
+//! (`link_target.rs`), and beside the Address a menu whose Local File... writes the path chosen and opens nothing. A Ctrl+click on a shape with
+//! links, with nothing selected, follows the default link, else the first that is not hidden: a link of this drawing shows its page, and a web,
+//! FTP or mail address goes to the system for a person's click only (`files/link_open.rs`).
+//! `docs/commands/clipboard.md`, "Links" and "The Insert tab in the window", gives the rules.
+
+mod dialog_phases;
+mod links_dialog;
+mod row;
+
+pub(crate) use links_dialog::LinksDialog;
+
+pub(crate) use row::Row;
 
 use std::path::PathBuf;
-use std::sync::mpsc::{TryRecvError, channel};
-use std::time::Duration;
+
+use dialog_phases::{links_error_and_buttons, links_fields, links_heading, links_keys_after, links_keys_before, links_list};
 
 use diacraft_engine::snap::bounds_of;
-use diacraft_engine::{EngineError, Result, guard, undo_label};
-use egui::{Context, CornerRadius, Id, Key, Modifiers, RichText, Sense, Stroke, StrokeKind, TextEdit, Ui, vec2};
-use serde_json::{Map, Value, json};
+use diacraft_engine::{Result, undo_label};
+use egui::{Context, CornerRadius, Id, RichText, Sense, Stroke, StrokeKind, TextEdit, Ui, vec2};
+use serde_json::{Value, json};
 
 use crate::app::DiacraftApp;
-use crate::data_file::chooser_closed;
-use crate::insert_link_target::{TargetPicker, zoom_of};
-use crate::theme::{self, Tokens, size};
+use crate::commands::bad;
+use crate::features::data::file::chooser_closed;
+use crate::files::chooser::{self, Answer};
+use crate::files::file_dialog::FileDialog;
+use crate::insert::link_target::zoom_of;
+use crate::window::theme::{self, Tokens, size};
 
 /// The height of a row of a list, in points.
 pub(crate) const ROW_H: f32 = 24.0;
@@ -39,16 +39,13 @@ pub(crate) const ROW_H: f32 = 24.0;
 /// The most characters each box takes (the engine's own cap).
 pub(crate) const MAX_CHARS: usize = 4_096;
 
-/// How often the window looks again at the file picker's thread if the thread has not woken it.
-const POLL: Duration = Duration::from_millis(250);
-
 /// The width of a Browse... button beside a box, in points.
 const BROWSE_W: f32 = 84.0;
 
-/// Whether the Address menu's **Internet Address...** is built. **Provisional** (census ask 4): what it opens has not been read, so it is listed greyed.
+/// Whether the Address menu's **Internet Address...** is built. **Provisional**: what it opens has not been read, so it is listed greyed.
 const INTERNET_ADDRESS_BUILT: bool = false;
 
-/// Whether the box **Use relative path for hyperlink** is live on a drawing that has a file. **Provisional** (census ask 3): what the reference app writes ticked and clear there has not
+/// Whether the box **Use relative path for hyperlink** is live on a drawing that has a file. **Provisional**: what the reference app writes ticked and clear there has not
 /// been read, so it is greyed there too. On a drawing never saved it is greyed, as observed.
 const RELATIVE_PATH_ON_A_SAVED_DRAWING: bool = false;
 
@@ -64,10 +61,6 @@ struct Pressed {
     browse_place: bool,
     /// Local File... of the Address's Browse... menu.
     local_file: bool,
-}
-
-fn bad(cmd: &str, msg: impl Into<String>) -> EngineError {
-    EngineError::BadParams { cmd: cmd.to_owned(), msg: msg.into() }
 }
 
 impl DiacraftApp {
@@ -105,7 +98,7 @@ impl DiacraftApp {
     pub(crate) fn shapes_selected(&self) -> Option<(u32, Vec<u32>)> {
         let doc = self.session().document()?;
         let chosen = self.ui.page.filter(|p| doc.page(*p).is_some());
-        let page = chosen.or_else(|| crate::page_tabs::tab_order(doc).first().map(|(id, _)| *id))?;
+        let page = chosen.or_else(|| crate::window::page_tabs::tab_order(doc).first().map(|(id, _)| *id))?;
         let ids = self.ui.edit.selection();
         (!ids.is_empty()).then(|| (page, ids.to_vec()))
     }
@@ -199,6 +192,7 @@ impl DiacraftApp {
         let screen = ctx.content_rect();
         let width = (screen.width() - 60.0).clamp(300.0, 560.0);
         let mut pressed = Pressed::default();
+        let (own_keys, waiting) = links_keys_before(ctx, &dialog, &mut pressed);
         let local_file_live = self.can_pick_link_file();
         let relative_live = relative_path_live(self.session().path().is_some());
         let mut seen: Vec<(String, egui::Rect, bool)> = Vec::new();
@@ -206,25 +200,19 @@ impl DiacraftApp {
             ui.set_width(width);
             ui.label(RichText::new("Hyperlinks").font(theme::font(size::TAB + 1.0)).color(t.text));
             ui.add_space(8.0);
+            links_heading(ui, &t, &dialog, &mut seen);
             ui.add_enabled_ui(!waiting, |ui| {
-                        if list_row(ui, &t, &row.caption(at), at == dialog.selected, format!("links.row.{at}"), &mut seen) {
+                links_list(ui, &t, &mut dialog, &mut seen, &mut pressed);
                 ui.add_space(8.0);
-                    let browse = edit_with_browse(ui, &t, "Address", &mut row.address, "links.address", &mut seen);
-                    address_menu(&t, &browse, local_file_live, &mut pressed, &mut seen);
-                    relative_path_box(ui, &t, relative_live, &mut seen);
-                    let browse = edit_with_browse(ui, &t, "Sub-address", &mut row.sub_address, "links.sub_address", &mut seen);
-                    pressed.browse_place = browse.clicked();
-                    edit_row(ui, &t, "Description", &mut row.description, "links.description", &mut seen);
-                }
+                links_fields(ui, &t, &mut dialog, &mut seen, &mut pressed, local_file_live, relative_live);
             });
-                crate::widgets::dialog_help(ui, "hyperlinks", None);
-                    let b =
-                        ui.add_enabled(enabled, egui::Button::new(RichText::new(label).font(theme::font(size::LABEL))).min_size(vec2(84.0, 26.0)));
+            links_error_and_buttons(ui, &t, &dialog, &mut seen, waiting, &mut pressed);
         });
-        crate::ask::keep_centred(ctx, modal.response.rect);
-        for (name, rect, enabled) in seen {
-            self.note(name, rect, enabled);
-        }
+        crate::dialogs::ask::keep_centred(ctx, modal.response.rect);
+        self.links_note_seen(seen);
+        links_keys_after(ctx, own_keys, &mut pressed);
+        self.links_apply_pressed(&mut dialog, &pressed, local_file_live);
+        self.links_finish(dialog, pressed);
         // The Hyperlink picker is drawn last, over the dialog that holds it.
         self.link_target_dialog(ctx, t);
     }
@@ -244,20 +232,15 @@ impl DiacraftApp {
         if std::mem::take(&mut self.ui.insert.want_link_file) {
             self.start_link_file_picker(ctx);
         }
-        let Some(rx) = &self.ui.insert.link_pick else { return };
-        let (chosen, failed) = match rx.try_recv() {
-            Ok(chosen) => (chosen, false),
-            Err(TryRecvError::Empty) => {
-                ctx.request_repaint_after(POLL);
-                return;
-            }
-            Err(TryRecvError::Disconnected) => (None, true),
-        };
-        self.ui.insert.link_pick = None;
-        self.take_link_file(chosen);
-        if failed {
+        let Some(answer) = chooser::answered(&mut self.ui.insert.link_pick, ctx) else { return };
+        match answer {
+            Answer::Chosen(path) => self.take_link_file(Some(path)),
+            Answer::Nothing => self.take_link_file(None),
+            Answer::Failed => {
+                self.take_link_file(None);
                 self.set_notice(chooser_closed());
             }
+        }
         ctx.request_repaint();
     }
 
@@ -267,21 +250,11 @@ impl DiacraftApp {
             self.take_link_file(None);
             return;
         };
-        let (tx, rx) = channel();
-        let wake = ctx.clone();
-        let spawned = std::thread::Builder::new().name("diacraft-link-file-dialog".into()).spawn(move || {
-            // A chooser that failed answers nothing, so that the window says it closed: an answer of no file would look like Cancel.
-            if let Ok(chosen) = guard::catch_panic(|| picker()) {
-                // A picker whose window was closed has nobody to answer: the send fails and nothing is lost.
-                let _ = tx.send(chosen);
-            }
-            wake.request_repaint();
-        });
-        match spawned {
-            Ok(_) => self.ui.insert.link_pick = Some(rx),
-            Err(e) => {
+        match self.start_chooser(ctx, FileDialog::LinkFile, "diacraft-link-file-dialog", move || picker()) {
+            Ok(chooser) => self.ui.insert.link_pick = Some(chooser),
+            Err(words) => {
                 self.take_link_file(None);
-                self.set_notice(&format!("The file dialog could not be started: {e}"));
+                self.set_notice(&words);
             }
         }
     }
@@ -341,7 +314,7 @@ impl DiacraftApp {
                     self.show_at_links_zoom(go, page, None);
                     // A shape's name that the page does not hold (R24 (a)).
                     if let Some(note) = go.get("note").and_then(Value::as_str) {
-                        self.set_notice(&crate::insert_picture::capitalised(note));
+                        self.set_notice(&crate::insert::picture::capitalised(note));
                     }
                 }
                 Err(e) => self.set_notice(&e.to_string()),
@@ -419,23 +392,11 @@ impl DiacraftApp {
         }
         Ok(go)
     }
+}
+
 /// Whether the box **Use relative path for hyperlink** can be ticked, for a drawing that has a file or not.
 fn relative_path_live(saved: bool) -> bool {
     saved && RELATIVE_PATH_ON_A_SAVED_DRAWING
-}
-    fn caption(&self, place: usize) -> String {
-    fn goes_somewhere(&self) -> bool {
-pub struct LinksDialog {
-    page: u32,
-    /// The shapes it is for, in the order they were selected: one, whose list the draft is, or several, which the draft's rows are added to.
-    ids: Vec<u32>,
-    awaiting_file: Option<usize>,
-}
-
-impl LinksDialog {
-    fn new(page: u32, ids: Vec<u32>, rows: Vec<Row>, pages: Vec<String>) -> LinksDialog {
-    fn adding(&self) -> bool {
-    fn links(&self) -> Vec<Value> {
 }
 
 /// The notice an add gives when it passed over shapes (`hyperlink.add`'s `skipped`): how many, on locked layers. `None` when it passed over none.

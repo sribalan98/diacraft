@@ -1,3 +1,8 @@
+//! Why a compressed page gave no model.
+
+use super::Step;
+use crate::error::DrawioError;
+
 /// Why a compressed page gave no model.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Fail {
@@ -16,3 +21,4 @@ impl From<DrawioError> for Fail {
     fn from(e: DrawioError) -> Fail {
         Fail::Refused(e)
     }
+}

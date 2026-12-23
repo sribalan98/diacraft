@@ -4,24 +4,24 @@ use diacraft_doc::{Cell, Document, Master, Page, Shape, ShapeList, Style, Value}
 
 use super::*;
 
-fn master(id: u32, name: &str) -> Master {
+pub(super) fn master(id: u32, name: &str) -> Master {
     Master { id, name: Some(Arc::from(name)), name_u: Some(Arc::from(name)), ..Master::default() }
 }
 
-fn instance(id: u32, of: u32) -> Shape {
+pub(super) fn instance(id: u32, of: u32) -> Shape {
     let mut shape = Shape::new(id);
     shape.master = Some(of);
     shape
 }
 
 /// A shape whose cell `cell` is `USE("name")`.
-fn naming(id: u32, cell: &str, name: &str) -> Shape {
+pub(super) fn naming(id: u32, cell: &str, name: &str) -> Shape {
     let mut shape = Shape::new(id);
     Arc::make_mut(&mut shape.sheet).cells.insert(cell.into(), Cell::with_formula(&format!("USE(\"{name}\")"), Value::from_number(254.0)));
     shape
 }
 
-fn drawing(masters: Vec<Master>, shapes: Vec<Shape>) -> Document {
+pub(super) fn drawing(masters: Vec<Master>, shapes: Vec<Shape>) -> Document {
     let mut doc = Document::empty();
     for m in masters {
         doc.add_master(m).unwrap();
@@ -83,8 +83,6 @@ fn a_style_and_a_shape_of_a_master_are_users_too() {
     Arc::make_mut(doc.masters.get_mut(1).unwrap()).shapes = ShapeList::from_vec(vec![Arc::new(naming(5, "EndArrow", "Dash"))]);
     assert_eq!(Uses::scan(&doc).of(1), Some(Use { shapes: 1, styles: 1, by_universal_name: true, ..Use::default() }));
 }
-#[test]
-}
 
 #[test]
 fn the_listing_leaves_out_hidden_masters_and_keeps_the_drawings_order() {
@@ -100,4 +98,15 @@ fn the_listing_leaves_out_hidden_masters_and_keeps_the_drawings_order() {
     assert_eq!(listed["masters_total"], 2);
     assert_eq!(listed["id"], ID);
     assert_eq!(listed["document"], true);
+}
+
+/// A call reads an instance with no name of its own as a reference to a cell does, so a rename of its master must leave the `NameU` it is read by.
+#[test]
+fn a_call_that_reads_an_instance_by_its_master_keeps_the_stem_of_that_master() {
+    let mut reader = Shape::new(2);
+    let call = Cell::with_formula("LEN(Door.1!SHAPETEXT(TheText))", Value::from_number(3.0));
+    Arc::make_mut(&mut reader.sheet).cells.insert("Width".into(), call);
+    let doc = drawing(vec![master(1, "Door"), master(2, "Gate")], vec![instance(1, 1), reader]);
+    let uses = Uses::scan(&doc);
+    assert_eq!([1, 2].map(|id| doc.master(id).map(|m| uses.is_read_by_stem(m))), [Some(true), Some(false)]);
 }

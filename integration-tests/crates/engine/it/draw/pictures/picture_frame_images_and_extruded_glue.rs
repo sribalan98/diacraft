@@ -1,4 +1,4 @@
-//! The two regressions of the gate on `44f9d1ae`, each built in code from the structure of its composed vector, by the OASIS ODF standard. Each test is the plain visit a
+//! Two regressions of the file checks, each built in code from the structure of its composed vector, by the OASIS ODF standard. Each test is the plain visit a
 //! person can make (`file.open`, then `file.save_as` to `.diacraft`, then from it to the file's own format, one leg a session), or the direct convert (one leg).
 //!
 //! - **A flat drawing lost its pictures** (13 corpus files): a frame of two images, whose first the reader does not draw (an SVG or a PDF, linked or inline) and whose second is a PNG, was written as the
@@ -6,12 +6,12 @@
 //!   it does not have (LibreOffice 26.8.2 then said a load error).
 //! - **An extruded custom shape that lists glue points was written as if its rows were its own** (`own-*-3d`): the file's `draw:enhanced-geometry` says `draw:extrusion="true"`, which the reader did not
 //!   draw and read no glue point of, so the shape had the four standard rows and the glue points it lists counted as the rows it had; the writer took them for the rows of a shape numbered from 0 and wrote
-//!   the marker and the connector's end 4 more (4 became 8, and came back as 4 on the next visit). The reader reads an extrusion whole so its listed points
+//!   the marker and the connector's end 4 more (4 became 8, and came back as 4 on the next visit). The reader reads an extrusion whole, so its listed points
 //!   are rows; the ends and the absent marker stay as they were (now the case). A fontwork, whose points make no rows, keeps the old rule.
 
-use crate::native_common::Dir;
-use crate::odg_build::Drawing;
-use crate::save_check_misses::{all, leg, named, parse};
+use crate::io::check::save_check_misses::{all, leg, named, parse};
+use crate::support::native_common::Dir;
+use crate::support::odg_build::Drawing;
 
 // ------------------------------------------------------------------------------------------------------------------ the pictures
 
@@ -68,7 +68,7 @@ fn flat(page: &str, with_loext: bool) -> Vec<u8> {
 
 /// The `draw:image` children of the first `draw:frame` of a package's `content.xml`, in order.
 fn images_of(bytes: &[u8]) -> Vec<Image> {
-    let root = parse(&crate::odg_build::part_of(bytes, "content.xml"));
+    let root = parse(&crate::support::odg_build::part_of(bytes, "content.xml"));
     let mut list = Vec::new();
     all(&root, &mut list);
     let Some(frame) = list.iter().find(|el| el.name == "draw:frame") else { return Vec::new() };
@@ -95,7 +95,7 @@ fn dangling_links(bytes: &[u8]) -> Vec<String> {
     let package = diacraft_odg::Package::read(bytes, &diacraft_odg::Limits::default()).unwrap();
     let mut out = Vec::new();
     for part in ["content.xml", "styles.xml"] {
-        let root = parse(&crate::odg_build::part_of(bytes, part));
+        let root = parse(&crate::support::odg_build::part_of(bytes, part));
         let mut list = Vec::new();
         all(&root, &mut list);
         for el in list {
@@ -164,7 +164,7 @@ fn assert_svg_shown(written: &[u8], said: &[String], what: &str) {
 
 /// The bytes of the inline data of the second `draw:image` of the first frame of a package.
 fn second_inline(bytes: &[u8]) -> Vec<u8> {
-    let root = parse(&crate::odg_build::part_of(bytes, "content.xml"));
+    let root = parse(&crate::support::odg_build::part_of(bytes, "content.xml"));
     let mut list = Vec::new();
     all(&root, &mut list);
     let frame = list.iter().find(|el| el.name == "draw:frame").expect("a frame");
@@ -289,7 +289,7 @@ fn a_kept_link_to_the_picture_another_frame_shows_is_a_link_to_an_entry_of_the_p
     );
     let source = Drawing::new().page(&page).file("Pictures/p2.png", &a).file("Pictures/p3.png", &b).bytes();
     let (said, written) = plain_visit(&source, "odg");
-    let content = crate::odg_build::part_of(&written, "content.xml");
+    let content = crate::support::odg_build::part_of(&written, "content.xml");
     assert!(!content.contains("../Pictures"), "no link of a picture the package has is made a link out of it: {content}");
     assert_eq!(dangling_links(&written), Vec::<String>::new());
     assert!(!said.iter().any(|c| c == "pictures"), "the check names {said:?}");
@@ -297,7 +297,7 @@ fn a_kept_link_to_the_picture_another_frame_shows_is_a_link_to_an_entry_of_the_p
 
 /// The picture the first shape of the first page of a package shows, by its bytes.
 fn shown_picture(bytes: &[u8]) -> Vec<u8> {
-    let (doc, _) = crate::odg_build::read_back(bytes);
+    let (doc, _) = crate::support::odg_build::read_back(bytes);
     let page = doc.pages.get(0).expect("a page");
     let shape = page.shapes.get(0).expect("a shape");
     shape.foreign.as_ref().and_then(|f| f.picture.as_ref()).map(|m| m.bytes.to_vec()).expect("the frame shows a picture")
@@ -367,7 +367,7 @@ fn base64_bytes(text: &str) -> Vec<u8> {
         bits += 6;
         if bits >= 8 {
             bits -= 8;
-            out.push((acc >> bits) as u8);
+            out.push(u8::try_from(acc >> bits).unwrap());
             acc &= (1 << bits) - 1;
         }
     }
@@ -417,7 +417,7 @@ fn shapes_in(geometry_attrs: &str, view_box: &str, end: Option<u32>, style: &str
 
 /// The `draw:end-glue-point` of each `draw:connector` of a package's `content.xml`.
 fn ends(bytes: &[u8]) -> Vec<String> {
-    let root = parse(&crate::odg_build::part_of(bytes, "content.xml"));
+    let root = parse(&crate::support::odg_build::part_of(bytes, "content.xml"));
     let mut list = Vec::new();
     all(&root, &mut list);
     list.iter().filter(|el| el.name == "draw:connector").map(|el| el.attr("draw:end-glue-point").unwrap_or_default().to_owned()).collect()
@@ -426,7 +426,7 @@ fn ends(bytes: &[u8]) -> Vec<String> {
 /// Whether the package's `content.xml` holds a style that says `diacraft:glue="own"` **beyond the one the vector holds itself** (`gr3`, which no shape names: a visit keeps a style nothing names
 /// so that one comes back and is no marker the file did not have).
 fn wrote_a_marker(bytes: &[u8]) -> bool {
-    crate::odg_build::part_of(bytes, "content.xml").matches(r#"diacraft:glue="own""#).count() > 1
+    crate::support::odg_build::part_of(bytes, "content.xml").matches(r#"diacraft:glue="own""#).count() > 1
 }
 
 /// `visits` plain visits of `source`, an `.odg` called `v0.odg`: what each leg named, and the directory that holds `v0.odg`, `v1.odg`, ... and the `.diacraft` files between them.
@@ -441,7 +441,7 @@ fn visits(source: &[u8], visits: usize) -> (Vec<Vec<String>>, Dir) {
     (legs, dir)
 }
 
-/// The classes a leg named that this task is about: a connection that differs, a formula that is lost.
+/// The classes a leg named: a connection that differs, a formula that is lost.
 fn about_glue(legs: &[Vec<String>]) -> Vec<&str> {
     legs.iter().flatten().map(String::as_str).filter(|c| matches!(*c, "connections" | "formulas")).collect()
 }
@@ -517,15 +517,15 @@ fn the_flat_twin_of_the_extruded_shape_keeps_its_index() {
     }
 }
 
-/// V106 as noted: the listed points of an extruded shape are rows now (the four standard rows and the four listed), where they made none; the shape of a fontwork still has the four.
+/// The listed points of an extruded shape are rows now (the four standard rows and the four listed), where they made none; the shape of a fontwork still has the four.
 #[test]
 fn the_listed_glue_points_of_an_extruded_shape_are_rows_when_it_is_opened() {
     for (attrs, rows) in [(r#" draw:extrusion="true""#, 8), (r#" draw:text-path="true""#, 4), ("", 8)] {
         let dir = Dir::new();
         dir.write("v0.odg", &shapes(attrs, None, "gr1", false));
-        let s = crate::native_common::opened(&dir.path("v0.odg"));
+        let s = crate::support::native_common::opened(&dir.path("v0.odg"));
         let page = s.document().expect("a document").pages.get(0).expect("a page");
         let id = page.shapes.iter().nth(1).expect("the custom shape").id;
-        assert_eq!(crate::conn_points::points(&s, id).len(), rows, "{attrs}");
+        assert_eq!(crate::draw::connect::conn_points::conn_points::points(&s, id).len(), rows, "{attrs}");
     }
 }

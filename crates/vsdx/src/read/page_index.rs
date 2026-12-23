@@ -1,3 +1,28 @@
+//! The rows of the pages index: their attributes and children.
+
+use std::collections::HashSet;
+use std::mem::size_of;
+use std::sync::Arc;
+
+use diacraft_doc::{Kept, Page};
+use diacraft_opc::xml::{El, Node};
+use diacraft_sheetxml::model::cost::push_bytes;
+use diacraft_sheetxml::price::{self, arc_str};
+
+use crate::error::{LimitKind, VsdxError};
+use crate::ns::{Scope, ScopeExt, VIS, rel_type};
+use crate::passthrough::{read_flag, read_u32};
+use crate::read::index_part::IndexPart;
+use crate::read::part_open::OpenedPart;
+use crate::read::reader::Reader;
+
+type PageRows = (Vec<Arc<Page>>, HashSet<u32>, Vec<usize>);
+
+impl Reader<'_> {
+    /// The child loop of the pages index: every `Page` row read and its part parsed, with the rows that are no page kept in place.
+    pub(super) fn page_row(&mut self, index: &mut IndexPart) -> Result<PageRows, VsdxError> {
+        let IndexPart { part, opened, rels, derived, .. } = index;
+        let OpenedPart { root, sc, kept, .. } = opened;
         let mut pages: Vec<Arc<Page>> = Vec::new();
         let mut ids: HashSet<u32> = HashSet::new();
         let mut shapes_per_page = Vec::new();
@@ -14,6 +39,7 @@
             if pages.len() >= self.caps.pages {
                 return Err(VsdxError::Limit { kind: LimitKind::Pages, max: self.caps.pages as u64 });
             }
+            let Some(mut page) = self.read_page_row(child, &csc, part)? else {
                 self.pass_element(&mut kept.kept, pages.len(), child)?;
                 continue;
             };
@@ -25,7 +51,8 @@
                 // A page row with no part is a page with a sheet and no shapes.
                 None => {}
                 Some(id) => {
-                        && let Some(parsed) = self.parse_content_part(&target, false)?
+                    if let Some((target, whole)) = self.row_part(rels, id, &rel_type(VIS, "page"), "page", page.id, part)
+                        && let Some(parsed) = self.parse_content_part(&target, false, page.id)?
                     {
                         page.shapes = parsed.shapes.clone();
                         page.connects = parsed.connects.clone();
@@ -34,6 +61,7 @@
                         self.take_bytes(arc_str(target.len()))?;
                         page.part_name = Some(Arc::from(target.as_str()));
                         if whole {
+                            self.derive(derived, id)?;
                         }
                         self.attach_rest(&mut page.ext, &parsed.ext)?;
                     }
@@ -44,6 +72,12 @@
             self.pages_read += 1;
             pages.push(Arc::new(page));
         }
+        Ok((pages, ids, shapes_per_page))
+    }
+
+    /// The background check of the pages and the shapes-per-page figures written to the report.
+    pub(super) fn page_figures(&mut self, pages: &[Arc<Page>], ids: &HashSet<u32>, shapes_per_page: Vec<usize>) {
+        for page in pages {
             if let Some(back) = page.back_page
                 && !ids.contains(&back)
             {
@@ -52,6 +86,10 @@
         }
         self.notes.report.stats.max_shapes_in_a_page = shapes_per_page.iter().copied().max().unwrap_or(0);
         self.notes.report.stats.shapes_per_page = shapes_per_page;
+    }
+
+    /// The children of a `Page` row: its `PageSheet`, its `Rel` and what it keeps.
+    pub(super) fn page_children(&mut self, el: &El, sc: &Scope, part: &str, page: &mut Page) -> Result<(), VsdxError> {
         let mut sheet_seen = false;
         let mut typed = 0usize;
         for node in &el.children {
@@ -83,6 +121,12 @@
         if !sheet_seen {
             self.put_mark(&mut page.ext, "NoPageSheet", Kept::default())?;
         }
+        Ok(())
+    }
+}
+
+/// The attributes of a `Page` row, and whether it has an `ID` and a `Name`.
+pub(super) fn page_attrs(el: &El, page: &mut Page) -> (bool, bool) {
     let mut has_id = false;
     let mut has_name = false;
     for (k, v) in &el.attrs {
@@ -119,3 +163,5 @@
             _ => page.raw.push(k, v),
         }
     }
+    (has_id, has_name)
+}

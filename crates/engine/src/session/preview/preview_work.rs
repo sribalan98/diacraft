@@ -1,3 +1,11 @@
+//! A preview made ready by [`Session::prepare_preview`](crate::Session::prepare_preview).
+
+use super::{CommandPreview, Work};
+use diacraft_doc::Document;
+
+/// A preview made ready by [`Session::prepare_preview`](crate::Session::prepare_preview). It holds nothing of the session, so it can be sent to a thread.
+pub struct PreviewWork(pub(super) Work);
+
 impl PreviewWork {
     /// The drawing that shows what was asked, or why there is none: words for the person, **empty for a command that a press would refuse too**. The work that costs: run it off the
     /// window's thread.
@@ -12,4 +20,3 @@ impl PreviewWork {
         }
     }
 }
-

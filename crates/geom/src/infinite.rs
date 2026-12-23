@@ -35,13 +35,13 @@ impl InfiniteLine {
     ///
     /// - The direction is the difference of the points, or half of it if the difference passes the largest number, and is then scaled by a power of two, which does not round,
     ///   so that its larger part is in [1, 2), or higher where that would turn the smaller part to a subnormal number or to 0 (a line leaves an axis by that little, and a window
-    ///   off the axis is still crossed: [`scaled_to_unit`]). A distance over a step of at least 1 does not pass the largest number, and the smaller part's, which can, is then
+    ///   off the axis is still crossed: `scaled_to_unit`). A distance over a step of at least 1 does not pass the largest number, and the smaller part's, which can, is then
     ///   infinite, far past anything the larger part reaches in the window, which orders it right.
     /// - How far along the direction an edge of the window is, from the point the line is worked from, is the difference of the two at full size where that is a number, divided
-    ///   by the direction ([`along`]): a position of a few of the smallest numbers (5E-324 each) is not turned to 0 by a scale, which lost the line or cut it to a wrong segment in
-    ///   the first version of the fix. Only where the difference passes the largest number are the two taken at a quarter of their size, which is when any of the numbers is over a
-    ///   quarter of the largest, so that no distance between two of them passes it. An end's other coordinate is carried at that scale too, to within the rounding of a few of the
-    ///   smallest numbers.
+    ///   by the direction (`along`): a position of a few of the smallest numbers (5E-324 each) is not turned to 0 by a scale, which would lose the
+    ///   line or cut it to a wrong segment. Only where the difference passes the largest number are the two taken at a quarter of their size, which
+    ///   is when any of the numbers is over a quarter of the largest, so that no distance between two of them passes it. An end's other coordinate is
+    ///   carried at that scale too, to within the rounding of a few of the smallest numbers.
     /// - The line is worked from whichever of the two points is nearer the window (the first when they are as near), so that a point in the window is on the answer whatever
     ///   the other is, and a far point gives only the direction. A window's edge is an end's own coordinate, and the other is carried along the direction from that point.
     pub fn clip(self, rect: Rect) -> Option<Line> {
@@ -163,10 +163,11 @@ pub(crate) fn exponent(x: f64) -> i32 {
 }
 
 /// 2^`power` for the powers a normal number holds, and `None` for the others.
+#[expect(clippy::cast_sign_loss, reason = "the power is -1022 to 1023, so the biased field is 1 to 2046")]
 pub(crate) fn power_of_two(power: i32) -> Option<f64> {
     (-1022..=1023).contains(&power).then(|| f64::from_bits(((power + 1023) as u64) << 52))
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../unit-tests/crates/geom/src/infinite/tests.rs"]
+mod tests;

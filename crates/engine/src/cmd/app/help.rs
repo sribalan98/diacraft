@@ -1,4 +1,4 @@
-//! The help queries agents use (in-app help design section 10): `help.search`, `help.topic` and `help.topics`. They read the help tree this engine was built with
+//! The help queries agents use: `help.search`, `help.topic` and `help.topics`. They read the help tree this engine was built with
 //! (`diacraft_help::embedded()`): the desktop programs hold it whole, so the command line and the MCP server answer with no network. On `wasm32` only the three tables are
 //! embedded, so the browser finds commands and no topics.
 //!
@@ -14,13 +14,10 @@ use diacraft_help::tables::Tip;
 use diacraft_help::{Block, Bundle, CodeLang, List, Target, Text, Topic, embedded, host};
 use serde_json::{Value, json};
 
-use super::params::optional_bool;
-use super::{CommandInfo, CommandSpec, always, command_specs, optional_text, required_text};
 use crate::Session;
+use crate::cmd::params::optional_bool;
+use crate::cmd::{CommandInfo, CommandSpec, always, command_specs, optional_text, required_text};
 use crate::error::{Result, bad, shown};
-
-#[cfg(test)]
-mod tests;
 
 /// The commands and topics `help.search` answers each when no `limit` is given.
 const DEFAULT_LIMIT: usize = 10;
@@ -31,17 +28,17 @@ const MOST_LANG: usize = 35;
 /// The language of the help as it is written.
 const ENGLISH: &str = "en";
 
-pub(super) fn specs() -> Vec<CommandSpec> {
+pub(in crate::cmd) fn specs() -> Vec<CommandSpec> {
     vec![
         cmd!(
             query "help.search",
             "Search Help",
             [],
             None,
-            "query: text, the words to look for, each of which must start a word of a command's label, menu or keywords, or of a help topic (the first 255 characters and 16 words are read); \
-             limit: whole number from 1 to 50, optional (default 10), the most commands and the most topics answered; \
-             topics: true or false, optional (default true), whether to search the help topics too; \
-             lang: text, optional, a language tag such as de, the language of the topics where the help has it (default en, English)",
+            "query: text, the words to look for. Each must start a word of a command's label, menu or keywords, or of a help topic. The \
+             first 255 characters and 16 words are read; limit: whole number from 1 to 50, optional (default 10). It is the most commands \
+             and the most topics answered; topics: true or false, optional (default true), whether to search the help topics too; lang: \
+             text, optional, a language tag such as de. The topics are in that language where the help has it (default en, English)",
             always,
             search
         ),
@@ -217,8 +214,9 @@ fn topic_answer(help: &Bundle, id: &str, lang: &str) -> Result<Value> {
     };
     // The English topic is answered as it is written, without its header. A translated one is written again from its blocks.
     let markdown = if help.catalog(lang, id).is_some() { write_markdown(&topic) } else { topic.body.clone() };
+    // The topic's own id: `id` may be one of its aliases.
     let mut answer = json!({
-        "id": id,
+        "id": topic.header.id,
         "title": topic.header.title,
         "summary": topic.header.summary,
         "markdown": markdown,
@@ -308,3 +306,7 @@ fn write_list(list: &List, indent: &str, lines: &mut Vec<String>) {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/cmd/app/help/tests.rs"]
+mod tests;

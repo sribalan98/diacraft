@@ -20,6 +20,8 @@ const SETTINGS: &str = concat!(
     r#"<DynamicGridEnabled>0</DynamicGridEnabled><ProtectStyles>0</ProtectStyles></DocumentSettings>"#
 );
 
+// --------------------------------------------------------------------------------------------------------------------------------
+
 const FOREIGN_FIRST: &str = concat!(
     r#"<DocumentSettings TopPage="0"><GlueSettings>9</GlueSettings><SnapSettings xmlns="urn:x">5</SnapSettings><SnapSettings>773</SnapSettings>"#,
     r#"<SnapExtensions>34</SnapExtensions><SnapAngles/><DynamicGridEnabled>0</DynamicGridEnabled></DocumentSettings>"#
@@ -316,8 +318,8 @@ fn a_word_taken_out_and_a_word_that_does_not_change_are_not_patched_in_the_bytes
 
 #[test]
 fn a_word_in_another_namespace_is_neither_read_nor_written_and_the_real_word_is() {
-    // The model read the foreign 5 and the writer wrote 7 over the real 773 (guides, outlines and the alignment box lost, and it read
-    // back as 5). Both take the real word now.
+    // The model and the writer take the real word, 773: a model that read the foreign 5 would have the writer put 7 over it (guides, outlines and the
+    // alignment box lost), and the next read would give 5 again.
     let original = drawing(FOREIGN_FIRST);
     let (mut doc, _) = read_ok(&original);
     let baseline = doc.clone();
@@ -369,8 +371,8 @@ fn words_the_model_and_the_writer_would_not_both_take_are_left_alone_with_a_warn
 
 #[test]
 fn the_read_back_check_catches_a_word_whose_blanks_the_bytes_would_lose() {
-    // The tree keeps the blanks round a word's text, Unicode ones too; the bytes were patched with ASCII ones only, so a no-break
-    // space before the number was replaced with the number. The check reads the bytes back and finds they are not the tree, and the tree is written. With the
+    // The tree keeps the blanks round a word's text, Unicode ones too; patching the bytes with ASCII ones only would replace a no-break
+    // space before the number with the number. The check reads the bytes back and finds they are not the tree, and the tree is written. With the
     // check taken out (`Some(out)`) the space is lost and this test fails.
     let settings = SETTINGS.replace("<SnapSettings>3<", "<SnapSettings>\u{a0}773<");
     let original = drawing(&settings);

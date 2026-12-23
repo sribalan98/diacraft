@@ -8,15 +8,24 @@
 //! **Formulas and lengths.** A path, handle, point or text cell is a formula as text, with no value: the build of the master settles it. A fixed length is written `{n}`, millimetres, and
 //! becomes `n mm*IF(DropOnPageScale>0,DropOnPageScale,1)`, so that a length stays as long on paper when a drop is beyond the range of eight of the page's drawing scale.
 
+#[path = "plan/handle.rs"]
+mod handle;
+#[path = "plan/item.rs"]
+mod item;
+#[path = "plan/phases.rs"]
+mod phases;
+
+pub(super) use handle::Handle;
+pub(crate) use item::Item;
+pub(crate) use item::{Effect, High, Straight};
+
 use std::sync::Arc;
 
 use diacraft_doc::{Cell, CellName, Row, Section, Shape, Text, TextPart, Value};
 
-use super::super::meta::exact_length;
-use super::super::{Units, flagged_section, length, plain, put, row};
-use crate::draw::callout_fields::MARK_ROW;
 use crate::formatting::Rgb;
-use crate::stencil::maths::SameMaths;
+use crate::stencil::meta::exact_length;
+use crate::stencil::{Units, flagged_section, length, plain, put, row};
 
 /// A block over the whole frame, centred.
 pub(super) const WHOLE: Block = Block {
@@ -51,6 +60,9 @@ pub(super) const PLAIN: Plan = Plan {
     measure: false,
     filled_body: false,
 };
+
+/// The base of a plan whose shape may glue dynamically (M12).
+pub(super) const GLUING: Plan = Plan { glue: 3, ..PLAIN };
 
 /// The factor a drop beyond the range of eight writes, as a shape of one piece reads it.
 const FACTOR: &str = "IF(DropOnPageScale>0,DropOnPageScale,1)";
@@ -191,7 +203,6 @@ impl Path {
     }
 }
 
-pub(super) struct Handle {
 /// A path that only draws its line.
 pub(super) const fn line(segs: &'static [Seg]) -> Path {
     Path { fill: false, line: true, hide: None, segs }
@@ -212,22 +223,9 @@ pub(super) const fn handle(row: F, x: F, y: F, con: (u8, u8), tip: F) -> Handle 
     Handle { row, x, y, con, glue: false, tip }
 }
 
-impl Handle {
-    /// The handle glues to shapes.
-    pub(super) const fn glues(mut self) -> Handle {
-        self.glue = true;
-        self
-    }
-}
 /// A shown item with an effect.
 pub(super) const fn item(row: &'static str, menu: &'static str, effect: Effect) -> Item {
     Item { row, menu, effect: Some(effect), checked: false, hidden: false }
-}
-
-    pub(super) const fn marked(mut self) -> Item {
-        self.checked = true;
-        self
-    }
 }
 
 /// A line between items.
@@ -244,7 +242,6 @@ pub(super) const fn hidden_row(row: &'static str) -> Item {
 pub(super) const fn label(pin: Xy) -> Block {
     Block { pin, size: ("{14.11}", "{6.21}"), ..WHOLE }
 }
-
 
 /// `text` with every `{n}` made `n mm*<factor>`.
 pub(super) fn expand(text: &str) -> String {
@@ -540,22 +537,15 @@ pub(super) fn dress(plan: &Plan, units: Units, vector: Option<(f64, f64)>, shape
     for (name, cell) in frame_cells(plan.frame, ends) {
         put(cells, name, cell);
     }
-    // The routed connector's frame is the connector tool's; its master's ends span the vector a drop gives it.
-    if let (Frame::Routed, Some((x, y))) = (plan.frame, vector) {
-        put(cells, "EndX", exact_length(x));
-        put(cells, "EndY", exact_length(y));
-    }
+    phases::routed_ends(plan, vector, sheet);
     for (name, cell) in block_cells(&plan.block) {
-        put(cells, name, cell);
+        put(&mut sheet.cells, name, cell);
     }
     let look = plan.look;
-    put(cells, "LineWeight", Cell::constant(Value::from_text(&crate::stencil::number_text(look.weight_pt / 72.0))).with_unit("PT"));
-    // A one-dimensional shape DiaCraft makes has No Fill, the owner's ruling of a hollow line end stays see-through; a link is one. A link with a closed filled body is the
-    // exception the owner ruled.
+    put(&mut sheet.cells, "LineWeight", Cell::constant(Value::from_text(&crate::stencil::number_text(look.weight_pt / 72.0))).with_unit("PT"));
+    phases::finish_dress(plan, units, vector, shape);
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used)]
-
-}
+#[path = "../../../../../../../unit-tests/crates/engine/src/stencil/families/tables/extras/plan/tests.rs"]
+mod tests;

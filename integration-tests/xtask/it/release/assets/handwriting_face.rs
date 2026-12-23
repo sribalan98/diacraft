@@ -3,7 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
-use xtask::assets::{attributed, is_asset};
+use xtask::release::assets::{attributed, is_asset};
 use xtask::sha256;
 
 const FACE: &str = "crates/fonts/faces/handwriting/Caveat-Regular.ttf";

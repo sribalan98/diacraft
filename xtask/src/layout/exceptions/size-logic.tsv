@@ -1,0 +1,217 @@
+# The findings of `cargo xtask sizes` (check `size-logic`) that the tree may still hold: a path, a tab, the most lines the file may have, a tab and the reason it may stay.
+# The list only shrinks: `cargo xtask sizes --shrink` drops or lowers the entries that no longer apply and keeps their reasons.
+# `cargo xtask sizes --deny` fails on a row with no reason.
+apps/diacraft-cli/src/args.rs	808	one grammar: the whole command line, its options and their errors
+apps/diacraft-cli/src/oracle/names.rs	774	four sorted name tables made by a script, no logic
+crates/calc/src/eval/references/refs.rs	738	one reader of references: qualifiers and dotted paths
+crates/calc/src/functions/color.rs	1058	the 28 colour and theme functions of one batch, with their table
+crates/calc/src/functions/math.rs	621	the 26 arithmetic and bit functions of one batch, with their table
+crates/calc/src/functions/measure.rs	650	the two text-measure functions and the layout they share
+crates/calc/src/functions/path.rs	662	the path-walking and box functions, sharing one path model
+crates/calc/src/functions/picture/dec.rs	950	one decimal number type and the picture formats built on it
+crates/calc/src/functions/text.rs	899	the string and format functions of one batch, with their table
+crates/calc/src/propagate/affected.rs	695	one search for the cells an edit can have changed
+crates/calc/src/propagate/commit.rs	1012	one write-back of a recalculation: plan, walk and write
+crates/calc/src/recalc.rs	1355	one oracle: a walk of every formula cell and its scoring
+crates/calc/src/theme/eval.rs	963	what a theme part answers: scheme numbers and Quick Style picks
+crates/clipboard/src/x11/owner.rs	621	the X11 selection protocol: owning, serving and asking
+crates/color/src/x11_names/table.rs	682	one sorted table of the 676 X11 colour names
+crates/container/src/canon.rs	640	one configurable comparison of what two packages say
+crates/container/src/canon/builder.rs	685	the builder of one side's canonical tree
+crates/container/src/zip/read.rs	984	one bounded reader of a ZIP archive
+crates/container/src/zip/write.rs	770	one writer of a ZIP archive, entry by entry
+crates/doc/src/catalogue/display.rs	780	the sections of a sheet as data: order, rules and spellings
+crates/doc/src/catalogue/table.rs	770	the catalogue's cells as one data table
+crates/doc/src/sheet/resolve.rs	1230	one walk that finds where a cell's formula and value come from
+crates/emf/src/target.rs	1374	the EMF writer: one target with its drawing state
+crates/engine/src/cmd/data/data_link.rs	663	the data-set commands that read a file into a set
+crates/engine/src/cmd/data/data_refresh.rs	692	one refresh of linked data, from reading to resolving conflicts
+crates/engine/src/cmd/file.rs	2103	the commands on a document as a whole: make, open, save, export
+crates/engine/src/cmd/shape.rs	687	the shape commands: drop, move, resize, delete and label
+crates/engine/src/cmd/stencils.rs	632	the stencil commands: open, close and icon, one read path
+crates/engine/src/cmd/theme.rs	815	the theme commands of the Design tab and their JSON answers
+crates/engine/src/diff/walk.rs	1013	one walk of two drawings: pages, shapes, masters and styles
+crates/engine/src/draw/callouts.rs	629	callouts: ties, adding, leader moves and what a delete takes
+crates/engine/src/draw/change.rs	956	one Change Shape: a master swapped for another
+crates/engine/src/draw/connect/conn_points/edges.rs	608	the edges of a shape's outline and the points on each
+crates/engine/src/draw/connect/conn_points/edit.rs	916	one edit that doubles or halves connection points
+crates/engine/src/draw/connect/connectors.rs	1223	connectors: glued one-dimensional shapes with a right-angle route
+crates/engine/src/draw/connect/glue.rs	691	glue to the whole of a shape, put in one place
+crates/engine/src/draw/container.rs	1386	containers: a frame that holds shapes, with its heading
+crates/engine/src/draw/container/items.rs	1566	the classifier lists whose items are top-level shapes
+crates/engine/src/draw/container/lists.rs	960	lists of lanes and phases and the layout that keeps them
+crates/engine/src/draw/container/swimlane.rs	938	the cross-functional flowchart frame: make, add, reorder, resize
+crates/engine/src/draw/copy/clipboard.rs	1039	copy, cut, paste and duplicate on one session clipboard
+crates/engine/src/draw/copy/diagram_copy/shape/mapper.rs	762	the state one page walk keeps while it maps shapes
+crates/engine/src/draw/copy/diagram_copy/text.rs	652	a shape's label as a draw.io cell holds it
+crates/engine/src/draw/data/fields.rs	971	fields in a shape's text: choose, insert and refresh
+crates/engine/src/draw/data/links.rs	910	the hyperlinks of a shape: read, set, add and follow
+crates/engine/src/draw/data/shapedata.rs	916	the Shape Data of a shape: define, read and write rows
+crates/engine/src/draw/data/shapedata_sets.rs	694	the named sets of shape data and the commands on them
+crates/engine/src/draw/data_graphic.rs	767	the sixteen data graphic designs and their commands
+crates/engine/src/draw/data_graphic/host.rs	1273	a data graphic drawn on shapes: apply, redraw and remove
+crates/engine/src/draw/data_graphic/legend.rs	623	the legend of the data graphics a page shows
+crates/engine/src/draw/data_graphic/saved.rs	1344	a data graphic definition in its saved form, read and written
+crates/engine/src/draw/decor.rs	662	the 25 page backgrounds and 24 borders put on a page
+crates/engine/src/draw/page/layers.rs	1061	a page's layers: the table, shape membership and the edits
+crates/engine/src/draw/protect.rs	1151	the Protection locks and where an edit meets them
+crates/engine/src/draw/relayout/org.rs	742	the organization chart: positions, links and chart layout
+crates/engine/src/draw/relayout/org_group.rs	657	org chart positions as real groups and how a command finds one
+crates/engine/src/draw/relayout/org_style.rs	1927	the org chart style families, applied to the cards of a page
+crates/engine/src/draw/relayout/scope.rs	631	the shapes one layout works on, every count checked first
+crates/engine/src/draw/route/route_scene/put.rs	619	one pass that puts a routing scene right, in four steps
+crates/engine/src/draw/shapeops/apply.rs	741	one shape operation's work on the document, from check to put
+crates/engine/src/draw/shapes.rs	811	shapes: drop, move, resize and delete
+crates/engine/src/draw/sheet.rs	841	the commands that set ShapeSheet cells and the recalculation after
+crates/engine/src/draw/sheet/settle.rs	875	the settling after an edit: recalculate, then route moved connectors
+crates/engine/src/draw/sheet/sheet_rows.rs	1405	the commands that add and delete ShapeSheet rows and sections
+crates/engine/src/draw/text/label.rs	643	the label of a connector: place, angle and wrap
+crates/engine/src/formatting/text/work.rs	661	what a text command works with: document, cell reader, format and face
+crates/engine/src/io/check/compare.rs	2125	one comparison of a drawing with what its saved file reads back as
+crates/engine/src/io/disk/file.rs	687	the one bounded place where the engine reads a file from disk
+crates/engine/src/io/formats/drawiofile/library.rs	764	the step that swaps marked library shapes for DiaCraft masters
+crates/engine/src/io/formats/odgfile/flatten/flattener.rs	1131	the flattening of one page's shapes for an .odg save
+crates/engine/src/session.rs	1632	the session: the one entry point every command passes through
+crates/engine/src/snap/hold.rs	1066	glue to guides: shapes held to a guide and following it
+crates/engine/src/solutions/schedule/gantt.rs	714	the Gantt chart and task commands, a chart rebuilt whole from its model
+crates/engine/src/stencil.rs	1227	the one list of built-in stencils and their masters
+crates/engine/src/stencil/catalogue/index/format.rs	853	the text format of the stencil index, read and written
+crates/engine/src/stencil/families/drawn/basic/draw.rs	668	the geometry of the 58 Basic Shapes
+crates/engine/src/stencil/families/drawn/bpmn.rs	991	the nineteen BPMN masters, drawn in code
+crates/engine/src/stencil/families/drawn/bpmn/tables.rs	2242	the tables of the BPMN masters: sizes, points, data, menus, text
+crates/engine/src/stencil/families/drawn/callout.rs	651	the shapes of the callout gallery, drawn in code
+crates/engine/src/stencil/families/drawn/callout/decor.rs	926	the eighteen decorative callouts, one recipe each
+crates/engine/src/stencil/families/drawn/container/designs.rs	761	the fifteen decorative container designs, one recipe each
+crates/engine/src/stencil/families/drawn/embellishments.rs	840	the 41 ornaments of the Embellishments stencil, one recipe each
+crates/engine/src/stencil/families/drawn/family_workflow/build.rs	697	the finisher of the workflow stencils' masters
+crates/engine/src/stencil/families/drawn/family_workflow/masters.rs	1355	the descriptors of the 290 workflow masters: names, words, aliases
+crates/engine/src/stencil/families/tables/extras/callouts.rs	780	the 38 masters of the Callouts stencil, one table
+crates/engine/src/stencil/families/tables/extras/connectors.rs	1498	the 69 masters of the Connectors stencil, one table
+crates/engine/src/stencil/families/tables/family_business_org/build.rs	807	the one builder of the eleven org chart families
+crates/engine/src/stencil/families/tables/family_engineering_electrical/fundamental_items/draw.rs	611	the figures of the Fundamental Items masters
+crates/engine/src/stencil/families/tables/family_network/pictures.rs	646	the pictures of the classic Network masters
+crates/engine/src/stencil/families/tables/family_software_notation/draw.rs	876	the figures of the UML, database and notation masters
+crates/engine/src/stencil/families/tables/family_wireframe/kit.rs	673	the drawing words of the wireframe family
+crates/engine/src/stencil/model/scale/table.rs	852	one row per stencil: the scales of maps, plans and racks
+crates/engine/src/stencil/store/bring.rs	799	master matching and bringing a master into another document
+crates/engine/src/stencil/store/own_frames.rs	628	the size rules of the one-dimensional masters that have frames of their own
+crates/engine/src/template/catalogue/maps_floor_plans.rs	821	one table of the Maps and Floor Plans template variants
+crates/engine/src/theme/apply.rs	971	applying a theme, variant or colour set to pages, as one plan
+crates/fonts/src/face.rs	678	one font face: names, table numbers, outlines and shaping
+crates/geom/src/build.rs	606	rows to paths: the pen, the stroke and the fill ring
+crates/help/src/block/parser.rs	607	the block parser of one Help text
+crates/metafile/src/emf.rs	846	EMF: header, frame, record walk and the GDI records
+crates/metafile/src/gdi.rs	842	the GDI drawing state that EMF, EMF+ and WMF share
+crates/metafile/src/plus.rs	1084	EMF+ drawing records: one player of the comment records
+crates/mxfile/src/html/label/builder.rs	626	one builder of the label made from HTML
+crates/mxfile/src/model/connectors/edges.rs	836	draw.io connectors: ends, route, line ends and labels, made together
+crates/mxfile/src/model/figures/images.rs	786	pictures, background pages and page colours of a draw.io file
+crates/mxfile/src/read/cells.rs	679	the cells of a draw.io page read into one graph
+crates/mxfile/src/read/file.rs	772	the draw.io file and its pages, handed on one at a time
+crates/native/src/write/emitter.rs	817	one writer of a model as a package, a part at a time
+crates/odg/src/compare/canon.rs	1119	the rule lists that the content check of .odg packages is given
+crates/odg/src/compare/diff.rs	652	the element-level comparison of two .odg packages
+crates/odg/src/ext/docfile.rs	1643	DiaCraft's document file inside an .odg, read and written
+crates/odg/src/ext/items.rs	681	a VSDX file's data and bytes carried inside an .odg
+crates/odg/src/ext/native.rs	701	what the reader rebuilds from the native markup of a shape
+crates/odg/src/package.rs	979	the .odg package: archive, mimetype, manifest and entries
+crates/odg/src/read.rs	716	reading a drawing into the model, with the reader its steps share
+crates/odg/src/read/document/pages.rs	748	pages, master pages and layers read from an .odg
+crates/odg/src/read/elements/connectors.rs	640	.odg connectors and glue: ends, glue formulas and route
+crates/odg/src/read/elements/custom.rs	785	.odg custom shapes read into Geometry sections and formulas
+crates/odg/src/read/elements/custom/preset/build.rs	908	the geometry of each preset shape by its ECMA-376 name
+crates/odg/src/read/elements/shapes.rs	901	the shapes of an .odg page, read in document order
+crates/odg/src/read/elements/shapes/frame_shows.rs	2315	what an .odg frame shows: its first supported child or a kept object
+crates/odg/src/read/elements/text/run.rs	635	the pieces of a paragraph as they are read, and its white space state
+crates/odg/src/read/kept/held.rs	818	the held values of a shape that cells can only approximate
+crates/odg/src/read/styling/styles/style_set.rs	1100	every style and common element of an .odg drawing
+crates/odg/src/write.rs	1959	saving an .odg: only what an edit touched, spliced into the package
+crates/odg/src/write/changes/compare.rs	1418	what the model changed since it was read, page by page
+crates/odg/src/write/changes/plan.rs	1158	a page's changes turned into edits of the bytes of its part
+crates/odg/src/write/elements/geometry.rs	1517	a shape's outline written back as its file attribute
+crates/odg/src/write/elements/own.rs	1107	the ownership table in code: attributes, cells and arithmetic
+crates/odg/src/write/elements/shapes.rs	2378	new shapes and connectors: markup that rebuilds them and DiaCraft's data
+crates/odg/src/write/markup/scan.rs	1235	where the elements a save may change lie in a part's bytes
+crates/odg/src/write/model/shapes_as_read.rs	760	a shape of the model written back as it was read
+crates/odg/src/write/model/text_model.rs	1407	a shape's text written from the model as .odg markup
+crates/odg/src/write/paragraphs/text.rs	2512	a shape's text: only the paragraphs an edit changed are written
+crates/odg/src/write/splice/styles/marker_art.rs	771	the art of DiaCraft's own line-end markers
+crates/odg/src/write/styling/styles.rs	889	the automatic styles of a save: cloned, new and taken out
+crates/pdf/src/target.rs	619	the PDF writer: one target that writes a page walk as PDF operators
+crates/prefs/src/recent.rs	705	the list of recent drawings: parse, render and store
+crates/render/src/frames/frame.rs	1680	one frame: a page's shapes walked in drawing order and drawn
+crates/render/src/lettering/text.rs	667	a shape's text: runs read, laid out and drawn as outlines
+crates/render/src/painting/effects/three_d.rs	854	the solid of a 3-D turn or a bevel
+crates/render/src/painting/line/ends.rs	608	the line ends: DiaCraft's own marks and their plans
+crates/route/src/search.rs	665	the route search: A* on the Hanan grid, with its limits
+crates/scenejson/src/scene.rs	634	the typed source records read while the cells are built
+crates/sheetxml/src/model/data_sets.rs	639	the data sets of a document as elements, read and written
+crates/sheetxml/src/model/decode/dec.rs	1595	one decode of the vocabulary's trees into the model
+crates/sheetxml/src/model/encode.rs	1042	encoding the model as trees of the vocabulary
+crates/sheetxml/src/model/ext.rs	1412	what the model holds beyond its own fields, read and written
+crates/sheetxml/src/model/vocab.rs	1214	the vocabulary: every element and attribute in one table
+crates/sheetxml/src/model/weigh.rs	985	one walk that counts what a model holds in memory
+crates/sheetxml/src/sheet/read.rs	931	reading sheet elements: cells, sections, rows and triggers
+crates/svg/src/read/walk.rs	764	the walk of an SVG drawing into items in pixels
+crates/svg/src/target.rs	648	the SVG writer: one target that writes a page walk as SVG
+crates/ui-egui/src/app.rs	953	the window: title bar, ribbon, panes, page tabs and status bar
+crates/ui-egui/src/backstage/new_page.rs	610	File > New: the catalogue, Featured links and template choice
+crates/ui-egui/src/backstage/options_dialog.rs	675	the Options dialog and the pages behind its sections
+crates/ui-egui/src/backstage/print.rs	818	printing from the window: view, settings and the job
+crates/ui-egui/src/canvas/presentation.rs	810	Presentation Mode: pages one at a time, full screen
+crates/ui-egui/src/commands.rs	2678	the window's own commands, which change what the window shows
+crates/ui-egui/src/commands/shortcuts.rs	686	keyboard shortcuts mapped to this platform's keys
+crates/ui-egui/src/dialogs/colors.rs	618	the Colors dialog: standard and custom tabs
+crates/ui-egui/src/dialogs/page_setup.rs	1293	Page Setup from the window: the group and the dialog
+crates/ui-egui/src/dialogs/page_setup/routing.rs	628	the Layout and Routing tab of the Page Setup dialog
+crates/ui-egui/src/dialogs/shape_data.rs	739	the Define Shape Data dialog and the card a drop asks for
+crates/ui-egui/src/dialogs/text.rs	1008	the Text dialog: six tabs over one draft
+crates/ui-egui/src/edit.rs	990	drawing with mouse and keyboard: tools, selection, handles, text
+crates/ui-egui/src/edit/connectors/autoconnect.rs	703	AutoConnect in the window: arrows, flyout and their gestures
+crates/ui-egui/src/edit/drags/gesture.rs	1499	one drag with the pointer, from press to release
+crates/ui-egui/src/edit/drags/guides.rs	614	guides in the window: drawn, dragged out, moved and deleted
+crates/ui-egui/src/edit/drawing/points.rs	659	Edit Points in the window: vertices, segments and reshaping
+crates/ui-egui/src/edit/scene.rs	835	the page as the pointer sees it: boxes, outlines and ends
+crates/ui-egui/src/edit/typing/text.rs	774	text edited in place in the shape's own formatting
+crates/ui-egui/src/features/comments.rs	835	comments in the window: pane, markers and review steps
+crates/ui-egui/src/features/data/graphic.rs	886	the Data Graphics gallery in the window: tiles, probe and apply
+crates/ui-egui/src/features/data/graphic_item.rs	1303	Edit Item and New Item of a data graphic definition
+crates/ui-egui/src/features/data/link_wizard.rs	632	the Automatic Link wizard and the question before a link
+crates/ui-egui/src/features/data/refresh.rs	744	Refresh in the window: Refresh All, its question and the Refresh Data box
+crates/ui-egui/src/features/data/selector.rs	1134	the Data Selector of Custom Import: its pages and preview
+crates/ui-egui/src/features/relayout.rs	863	Re-Layout Page, Auto Space and page breaks in the window
+crates/ui-egui/src/files/file_open.rs	694	opening a file from the window, read off the UI thread
+crates/ui-egui/src/files/save.rs	757	Save and Save As from the window, and asking before changes are lost
+crates/ui-egui/src/help/search.rs	790	the title bar search box: commands and help in one list
+crates/ui-egui/src/host/system_bin.rs	659	the system's bin as a host gives it to the window
+crates/ui-egui/src/host/system_clipboard/window.rs	720	the window's copy and paste through a host's system clipboard
+crates/ui-egui/src/panes.rs	621	the docking panes at the right of the drawing area
+crates/ui-egui/src/panes/format_fx.rs	735	the Format Shape pane's transparency, gradient, pattern, line and shadow controls
+crates/ui-egui/src/ribbon/controls.rs	1290	drawing one ribbon group: its layout at each size and each kind of control
+crates/ui-egui/src/ribbon/design.rs	724	the Design tab's own controls: themes, variants and the connectors menu
+crates/ui-egui/src/ribbon/keytips.rs	1102	KeyTips: the letter boxes over the ribbon, and their data
+crates/ui-egui/src/ribbon/spec.rs	2944	the ribbon's tabs, groups and controls as tables
+crates/ui-egui/src/sheet.rs	904	the ShapeSheet window: sections, rows, cells and their values
+crates/ui-egui/src/sheet/grid.rs	716	the lines of a sheet: a list that paints only what is on view
+crates/ui-egui/src/stencils/shapes_window.rs	1347	the Shapes window: search, stencil titles and master tiles
+crates/ui-egui/src/window/icons.rs	685	the icons, drawn in code on a unit square
+crates/ui-egui/src/window/page_tabs.rs	652	the row of page tabs: the tabs, the All menu and the add button
+crates/vsdx/src/carry/read.rs	1079	reading the items of the carrier and judging them
+crates/vsdx/src/parts/comments.rs	649	the comments part, read and written by every writer
+crates/vsdx/src/parts/data_parts.rs	643	the forms of a package's data parts: connections and recordsets
+crates/vsdx/src/read.rs	1312	reading a package into a document, part by part
+crates/vsdx/src/read/data_sets.rs	699	the data parts read into the model
+crates/vsdx/src/read/held.rs	743	what the reader holds beside the model's own fields
+crates/vsdx/src/write/beside_pages/props.rs	900	the document property parts: app, core and custom
+crates/vsdx/src/write/foreign/objects.rs	632	ODF object frames carried back as embeddings by all the writers
+crates/vsdx/src/write/from_model/held/book.rs	1114	the model and what the writer has made of it so far
+crates/vsdx/src/write/from_model/model.rs	1109	the model writer's trees and its package
+crates/vsdx/src/write/plan.rs	1318	the plan of a save to a package: parts, order, relationships
+xtask/src/generators/icons.rs	792	the icon importer: pinned sets read into engine data
+xtask/src/generators/icons/filled/reader.rs	714	what the walk of a filled icon has read so far
+xtask/src/generators/langdata.rs	940	the language data tables generated from two public sources
+xtask/src/pages/help/site.rs	705	the website pages made from the help tree
+xtask/src/release/brands.rs	785	the brands check: its name lists and the scan of the tree
+xtask/src/site/app.rs	1008	the web app's folder: build, assemble and check
+xtask/src/site/compare.rs	613	the feature comparison page: its table and its checks
+xtask/src/site/seo.rs	672	what the pages give search engines and social cards

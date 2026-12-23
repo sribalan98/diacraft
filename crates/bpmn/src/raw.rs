@@ -212,6 +212,8 @@ pub(crate) struct Raw<'a> {
     pub(crate) diagrams: Vec<RawDiagram<'a>>,
     pub(crate) drawn: HashMap<&'a str, Drawn>,
     pub(crate) notes: Notes,
+}
+
 impl RawBounds {
     pub(crate) fn valid(&self) -> Option<Bounds> {
         let (x, y, width, height) = (self.x?, self.y?, self.width?, self.height?);
@@ -221,6 +223,4 @@ impl RawBounds {
     pub(crate) fn corner(&self) -> Option<Point> {
         self.x.zip(self.y)
     }
-}
-
 }

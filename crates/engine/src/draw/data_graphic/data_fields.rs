@@ -1,33 +1,28 @@
-//! The data fields of a page, which the Data Graphic Fields pane lists, and the two
-//! changes the pane makes to the data graphics of shapes: showing or hiding a field ([`show`]) and moving the items of a field ([`place`]). The commands are
-//! `cmd/data_graphic_fields.rs`.
+//! The data fields of a page, which the Data Graphic Fields pane lists ( `link-data.md`),
+//! and the two changes the pane makes: showing or hiding a field ([`show`]) and moving the items of a field
+//! ([`place`]). The commands are `cmd/data/data_graphic_fields.rs`.
 //!
-//! * The owner's ruling of 2026-12-10. The pane's nodes are the drawing's data sets (`link-data.md`), in the order of the External Data
-//!   window's tabs, each with its columns that show, by display name and in display order, and then **Shape Data**: the Shape Data fields that the page's shapes hold and no listed column
-//!   names, each by its label (the row's name where the label is empty), hidden fields left out, in the order they are first met on the page. A data set that a file keeps out of its
-//!   window has no node. A name with a brace is not listed, because an item names its field in braces.
-//! * Our rule. Showing a field gives each shape an item of it: of the type the drawing's last item of that field has, else a Data Bar when every shape holds the field
-//!   as a number (where none holds it, when its data sets' columns are numbers or currency), else Text. Hiding a field takes every item of it from the shape, and the shape and its
-//!   data stay.
-//! * Our rule. A shape has one data graphic and shapes may share one. A change meant for some of them leaves the others as they are: the shapes meant get a data graphic
-//!   of their own, one the drawing has with the same content, or else a new one named Data Graphic.<n> (`definition::next_name`). When every shape that has a data graphic is meant, it is changed in place. A shape
-//!   whose last item goes has no data graphic, and the definition is left as it was.
-//! * Our rule until the reference's rule has been read. A position goes on the item itself, with Use default position cleared, or ticked again when it is the
-//!   default. A Color by Value item has no position.
-//! * A change that names no shapes passes over those on a locked layer, and the ticks and the item of a page with none named are those of the
-//!   others. A shape on a locked layer that a call names is refused by the command registry, as for every command that changes the drawing.
-//! * Our rule. A guide and a picture can have no data graphic. Their fields are not listed, and a tick or a move passes over those a call names; a tick that names
-//!   nothing else is refused in words.
-//! * Our rule (as `host.rs` reads an item). A field is one name in any letter case: an item reads it, a tick and a move reach it, and a column names it.
-//!
-//! What a data graphic draws on a shape is `host.rs`'s: the changes here give shapes a definition ([`apply_definition`]), draw the shapes of a changed one again
-//! ([`redraw`]) and take a data graphic off ([`remove`]).
+//! The rules are in `docs/commands/data.md` "Data Graphic Fields and the gallery". A field is one
+//! name in any letter case, as `host.rs` reads an item. A change meant for some of the shapes that share a definition gives them one of their own
+//! (`definition::next_name`). What a data graphic draws is `host.rs`'s: the changes here give shapes a definition (`apply_definition`),
+//! draw the shapes of a changed one again (`redraw`) and take one off ([`remove`]).
+
+mod held;
+mod listing;
+mod page_fields;
+mod tick;
+
+pub use listing::SHAPE_DATA;
+pub use page_fields::PageFields;
+pub use tick::Tick;
 
 use std::collections::{HashMap, HashSet};
 
 use diacraft_doc::data_sets::{Column, ColumnType, DataSet};
 use diacraft_doc::{Document, MAX_SHAPE_DEPTH, MAX_SHAPES_PER_PAGE, Owner, Resolver, Shape, ShapeRef, ShapeType, SheetRef};
 
+use self::held::Held;
+use self::listing::Listing;
 use super::definition::{self, Definition, Horizontal, Item, ItemType, MAX_ITEMS, Position, Vertical};
 use super::host::braced;
 use super::look::{Look, distinct};
@@ -37,12 +32,6 @@ use crate::draw::shapedata::{self, Kind};
 use crate::draw::worked::Worked;
 use crate::draw::{Problem, require_page};
 use crate::error::shown;
-
-/// The most fields that are listed, over all the nodes.
-pub const MAX_PAGE_FIELDS: usize = 512;
-
-/// The title of the node of the Shape Data fields that no data set names (the owner's ruling (a)).
-pub const SHAPE_DATA: &str = "Shape Data";
 
 /// An item of a field on a shape: the one Configure edits.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -64,7 +53,7 @@ pub struct PageField {
     pub shapes: usize,
     /// Whether the shapes asked about (those named, else those that hold the field) have an item of it.
     pub tick: Tick,
-    /// The first of those shapes that has an item of it (of any shape of the page when none is named), and where the item is.
+    /// The first of those shapes that has an item of it (of any shape of the page that is not on a locked layer, when none is named), and where the item is.
     pub item: Option<ItemAt>,
 }
 
@@ -97,19 +86,6 @@ struct ShapeField {
     number: bool,
     /// What it holds, as the sheet has it (the values a Color by Value tile starts its rows from).
     value: String,
-}
-
-/// A shape of the page, as the pane needs it.
-struct Held {
-    id: u32,
-    /// Its fields, each name once.
-    fields: Vec<ShapeField>,
-    /// The name, in lower case, of the data graphic it names, when the drawing has one by that name.
-    graphic: Option<String>,
-    /// It is on a locked layer, so a change that names no shapes passes over it.
-    locked: bool,
-    /// It can have a data graphic: it is no guide and no picture.
-    takes: bool,
 }
 
 /// The shapes of a page and the drawing's data graphics.
@@ -182,11 +158,6 @@ impl PageRead {
     }
 }
 
-impl Held {
-    /// Its field that is compared as `key`.
-    fn field(&self, key: &str) -> Option<&ShapeField> {
-        self.fields.iter().find(|f| f.key == key)
-    }
 /// A field's name as it is compared: in any letter case, as a data graphic reads it.
 fn key_of(label: &str) -> String {
     label.to_lowercase()
@@ -220,8 +191,6 @@ fn listed_columns(set: &DataSet) -> impl Iterator<Item = &Column> {
 /// Whether `item` reads the field called `label`, in any letter case.
 pub fn reads(item: &Item, label: &str) -> bool {
     braced(&item.field).is_some_and(|field| same_field(field, label))
-}
-
 }
 
 /// The shape's fields that are shown, each name once, with what each holds. A shape whose data cannot be read has none.
@@ -289,44 +258,6 @@ fn read_page(doc: &Document, page: u32) -> Result<PageRead, Problem> {
     Ok(PageRead { shapes, by_id, graphics, read_by })
 }
 
-/// A field being counted, however many nodes list it.
-struct Tally {
-    /// Whether every shape that holds it holds it as a number.
-    number: bool,
-    /// Whether the columns that name it hold numbers: what the field holds where no shape holds it.
-    column_number: bool,
-    holders: usize,
-    /// How many of the holders a change that names no shapes reaches: those not on a locked layer.
-    reached: usize,
-    with: usize,
-    item: Option<ItemAt>,
-}
-
-/// A node being listed.
-struct Listed {
-    source: Source,
-    title: String,
-    /// Each field's name, as its node spells it, and the place of the field it counts in `Listing::tallies`.
-    entries: Vec<(String, usize)>,
-}
-
-/// The nodes being listed.
-#[derive(Default)]
-struct Listing {
-    tallies: Vec<Tally>,
-    /// By the name as it is compared, the place of a field in `tallies`.
-    places: HashMap<String, usize>,
-    nodes: Vec<Listed>,
-    /// How many rows the nodes have.
-    rows: usize,
-    /// The names that data sets' columns name, listed or not: Shape Data has none of them.
-    named: HashSet<String>,
-    /// How many columns are past the limit.
-    columns_left_out: usize,
-    /// The names of Shape Data past the limit.
-    fields_left_out: HashSet<String>,
-    fn data_set(&mut self, set: &DataSet) {
-    fn held(&mut self, field: &ShapeField) -> Option<&mut Tally> {
 /// The data fields of a page. `ids` names the shapes the ticks and the item are about; without it each tick is about the shapes that hold its field.
 pub fn page_fields(doc: &Document, page: u32, ids: Option<&[u32]>) -> Result<PageFields, Problem> {
     let read = read_page(doc, page)?;
@@ -638,8 +569,4 @@ fn graphic_for(doc: &mut Document, base: Option<&Definition>, items: Vec<Item>, 
     let name = wanted.name.clone();
     definition::put(doc, wanted)?;
     Ok(Graphic { name, in_place: false })
-}
-
-#[cfg(kani)]
-mod kani_proofs {
 }

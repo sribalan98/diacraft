@@ -37,13 +37,15 @@ An empty box clears the field.
 
 ## Add or change fields {#define}
 
-Choose **Define Shape Data...** on the window's button or right-click menu, or on the shape's own menu. The Define Shape Data dialog lists every field of the shape, hidden ones too. Choose **New** to add a field, give it a label and a type, and choose OK. There you can also give a field a format, a prompt, a sort key, and the boxes **Hidden** and **Ask on drop**. The changes are one step.
+Choose **Define Shape Data...** on the window's button or right-click menu, or on the shape's own menu. The Define Shape Data dialog lists every field of the shape, hidden ones too. Choose **New** to add a field, give it a label and a type, and choose OK.
+
+There you can also give a field a format, a prompt, a sort key, and the boxes **Hidden** and **Ask on drop**. The changes are one step.
 
 - A **hidden** field keeps its value and leaves the window.
 - The fields are listed by their sort keys, then in the order they were made.
 - When you drop a shape whose fields have **Ask on drop** ticked, DiaCraft asks for their values in a card at once.
 
-A shape protected against changes to its data keeps its fields, though you can still type their values. See [Protect shapes from changes](topic:protect-shapes).
+A shape protected against changes to its data keeps its fields, though you can still type their values. See [Lock and protect shapes](topic:locked-shapes#dialog).
 
 To give the same fields to many shapes at once, keep them as a shape data set. When you change the set, the shapes that have it change too. See [Shape data sets](topic:shape-data-sets).
 
@@ -51,6 +53,6 @@ To give the same fields to many shapes at once, keep them as a shape data set. W
 
 [Data Graphics](ctl:DataGraphicCalloutsGallery) on the Data tab puts a graphic under the shape that shows a field. See [Show a shape's data as a graphic](topic:data-graphics). The fields of flowchart shapes are described in [Use a shape's own menu and data](topic:shape-menu-and-data).
 
-## What is not available yet {#not-yet}
+## Limits {#not-yet}
 
-The page's own data is not available yet. A paste or a duplicate of a shape does not ask for its values. A date shows in the Western calendar whatever calendar the field names.
+The window does not show the page's own data. A paste or a duplicate of a shape does not ask for its values. A date shows in the Western calendar whatever calendar the field names.

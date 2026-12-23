@@ -1,6 +1,14 @@
+//! A font file on disk that several faces may share: read whole the first time any of them is wanted, and the bytes then held once.
+
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, PoisonError};
+
+use super::{Budgets, FileRead, MAX_FONT_FILE};
+
 /// A font file on disk that several faces may share: read whole the first time any of them is wanted, and the bytes then held once.
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) struct FileCell {
+    pub(super) path: PathBuf,
     size: u64,
     state: Mutex<FileState>,
 }
@@ -55,6 +63,8 @@ impl FileCell {
             }
         }
     }
+}
+
 /// A font file read whole, if it is a regular file of a size a font can have.
 #[cfg(not(target_arch = "wasm32"))]
 fn read_font_file(path: &std::path::Path) -> Option<Vec<u8>> {
@@ -64,4 +74,3 @@ fn read_font_file(path: &std::path::Path) -> Option<Vec<u8>> {
     }
     std::fs::read(path).ok()
 }
-

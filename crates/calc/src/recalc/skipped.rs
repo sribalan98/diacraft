@@ -1,3 +1,5 @@
+//! What was left out of the score, and why.
+
 /// What was left out of the score, and why. Each cell counted here was not compared.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Skipped {
@@ -11,10 +13,13 @@ pub struct Skipped {
     pub themed: u64,
     /// A cell with no `V` and no `E` to compare.
     pub nothing_saved: u64,
+    /// An `Inh` cell whose chain holds no formula (or only the default one a page prints), so there is nothing to work out, and comparing
+    /// its saved value with itself would score nothing.
     pub inherited_no_formula: u64,
     /// A saved date past the year 9999 that saved no error.
     pub far_year: u64,
     /// A colour that `THEMEVAL` gives under a scheme the file no longer selects, **and whose saved value is the reading under the file's first theme
+    /// part and not the sheet's own reading** (as narrowed). The cells under the rule's condition that
     /// are scored are in `agreed` and `differed`; this is the number the harness leaves out, which no scan of the files could count.
     pub stale_theme_colour: u64,
     /// A font cell (`Font`, `AsianFont`, `ComplexScriptFont`) whose evaluation gives a number other than 0: the number is a font number of the
@@ -31,6 +36,8 @@ pub struct Skipped {
     /// reference to a cell its section can never hold (a project rule of the oracle). A `#REF!` from a
     /// row, shape, page or master the file lacks is not this: it stays scored.
     pub formula_must_fail: u64,
+    /// A cell that reads an operand saved as `Themed`: the operand is no value, so the cell cannot be worked out. It is counted here and
+    /// not as `unsupported_unlisted`, since it names no function.
     pub themed_operand: u64,
     /// A cell that reads an operand saved as a date past the year 9999: as [`Skipped::themed_operand`].
     pub far_year_operand: u64,

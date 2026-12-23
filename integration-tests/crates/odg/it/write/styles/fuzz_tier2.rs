@@ -4,15 +4,15 @@
 //! The model after the edits is not one the engine makes: **`Width` was set and `LocPinX`, which is the formula `Width*0.5`, kept the value it had** (the fuzz target sets a cell
 //! and does not calculate). The shape's pin is then not the centre of the frame its size and place give, and the writer carried the pin as tier 2 and wrote the frame; the
 //! reader keeps a carried pin only where it puts the frame's edge where the markup has it, takes this one out, and the file read back had the frame's centre as the
-//! pin: the check of the bytes made refused the save with `SelfCheck`, a class that says the writer wrote what it cannot read. The writer refuses such a shape in words now.
+//! pin: the check of the bytes made refused the save with `SelfCheck`, a class that says the writer wrote what it cannot read. The writer carries the place of such a pin with the size it stands beside,
+//! and the shape reads back with the numbers it holds.
 
 use std::sync::Arc;
 
 use diacraft_doc::{Cell, Document, Page, Shape, Value};
-use diacraft_odg::WriteError;
 
-use crate::drawing::Drawing;
-use crate::write_core::{Open, open_bytes, real};
+use crate::support::drawing::Drawing;
+use crate::write::plan::write_core::{Open, open_bytes, real};
 
 /// The body of the artifact: a custom shape that says no width (`swidth` is no attribute of the format), 2 cm high, at 5 cm.
 const BODY: &str = r#"<draw:custom-shape draw:name="b" svg:x="5cm" svg:y="1cm" swidth="2cm" svg:height="2cm"><draw:enhanced-geometry svg:viewBox="0 0 21600 21600" draw:type="rectangle"/></draw:custom-shape>"#;
@@ -47,9 +47,9 @@ fn set_width_only(doc: &mut Document, extra: f64) {
 
 /// The artifact, in code. A page is added with a copy of the shape (op 247), the width of the first shape is set (op 112), and the model is saved; then, from the saved bytes
 /// and the index of the save, another page is added with a copy of the first shape of the first page, the one whose width was set (the second round of the fuzz target).
-/// The first save is made; the second is **refused in words** (`write_unsupported`) and not by the check of the bytes (`write_self_check`: red on main).
+/// Both saves are made, and the copy reads back with its own numbers.
 #[test]
-fn a_shape_whose_width_was_set_and_whose_pin_place_was_not_calculated_again_is_refused_in_words_when_it_is_written_new() {
+fn a_shape_whose_width_was_set_and_whose_pin_place_was_not_calculated_again_is_written_new_with_its_own_numbers() {
     let (bytes, mut open) = artifact();
     let first = Arc::clone(open.doc.pages.get(0).unwrap());
     let shape = Arc::clone(first.shapes.get(0).unwrap());
@@ -63,24 +63,35 @@ fn a_shape_whose_width_was_set_and_whose_pin_place_was_not_calculated_again_is_r
     let first = Arc::clone(next.pages.get(0).unwrap());
     let added = page_with_copy_of(&next, 3, "p", first.shapes.get(0).unwrap());
     next.pages.push(added);
-    let error = real(&next, &saved.bytes, &saved.index).expect_err("a new shape whose cells disagree");
-    assert_eq!(error.class(), "write_unsupported", "{error}");
-    let WriteError::Unsupported(words) = &error else { panic!("{error:?}") };
-    assert!(words.contains("pin") && words.contains("LocPinX"), "{words}");
+    let second = real(&next, &saved.bytes, &saved.index).unwrap_or_else(|e| panic!("a new shape whose cells disagree: {e}"));
+    reads_back(&second.bytes, &next, 2);
+}
+
+/// The one shape of the page `page` of the file has the pin, the place of the pin and the size it has in `doc`.
+fn reads_back(bytes: &[u8], doc: &Document, page: usize) {
+    let (back, _) = diacraft_odg::read(bytes, &diacraft_odg::Limits::default()).expect("the bytes read");
+    for name in ["PinX", "PinY", "LocPinX", "LocPinY", "Width", "Height"] {
+        let number = |doc: &Document| {
+            let shape = Arc::clone(doc.pages.get(page).unwrap().shapes.get(0).unwrap());
+            shape.sheet.cell(name).and_then(|c: &Cell| c.value.as_ref()?.number()).unwrap_or_else(|| panic!("no {name}"))
+        };
+        let (read, held) = (number(&back), number(doc));
+        assert!((read - held).abs() < 1e-6, "{name} reads back as {read}, and the model has {held}");
+    }
 }
 
 /// **The input minimised:** one save. The width of the shape is set and nothing calculated again, a page is added with a copy of the shape, and the model is saved: the copy is
-/// a new shape whose cells disagree, and it is refused in words (the artifact needed a first save and a second round only because the fuzz target made the copy before it set
+/// a new shape whose cells disagree, and it reads back with them (the artifact needed a first save and a second round only because the fuzz target made the copy before it set
 /// the width).
 #[test]
-fn the_minimal_model_one_page_added_with_a_copy_of_a_shape_whose_width_was_set_alone_is_refused_in_words() {
+fn the_minimal_model_one_page_added_with_a_copy_of_a_shape_whose_width_was_set_alone_reads_back() {
     let (bytes, mut open) = artifact();
     set_width_only(&mut open.doc, 1.0);
     let shape = Arc::clone(open.doc.pages.get(0).unwrap().shapes.get(0).unwrap());
     let added = page_with_copy_of(&open.doc, 2, "a", &shape);
     open.doc.pages.push(added);
-    let error = real(&open.doc, &bytes, &open.index).expect_err("a new shape whose cells disagree");
-    assert_eq!(error.class(), "write_unsupported", "{error}");
+    let saved = real(&open.doc, &bytes, &open.index).unwrap_or_else(|e| panic!("a new shape whose cells disagree: {e}"));
+    reads_back(&saved.bytes, &open.doc, 1);
     // The same page with a copy of the shape as it was read is written.
     let (bytes, mut open) = artifact();
     let shape = Arc::clone(open.doc.pages.get(0).unwrap().shapes.get(0).unwrap());

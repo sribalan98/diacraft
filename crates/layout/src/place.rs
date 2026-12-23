@@ -64,4 +64,5 @@ pub(crate) fn place_between(want: &[f64], weight: &[f64], sep: &[f64], (low, hig
 }
 
 #[cfg(test)]
+#[path = "../../../unit-tests/crates/layout/src/place/tests.rs"]
 mod tests;

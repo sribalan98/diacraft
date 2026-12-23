@@ -42,6 +42,7 @@ impl Spots {
     }
 
     /// The squares box `b` covers, as the first and the last along x and along y; `None` for a box over too many of them, or at a place that is no square.
+    #[expect(clippy::cast_possible_truncation, reason = "the square is floored and its magnitude is kept below 4.5e15, a whole number i64 holds")]
     fn squares_of(&self, b: Rect) -> Option<(i64, i64, i64, i64)> {
         // Past 2^52 squares from the origin a square has no neighbour in a 64-bit number.
         let square = |v: f64| Some((v / self.side).floor()).filter(|n| n.abs() < 4.5e15).map(|n| n as i64);

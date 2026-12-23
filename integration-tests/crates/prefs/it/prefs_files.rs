@@ -1,12 +1,78 @@
 //! The files beside `config.toml`: the names a word list or an AutoCorrect list may have, the text format of a word list, and a profile that lives in a host that has no
-//! file system (the browser's `localStorage`, here a memory host).
+//! file system (the browser's `localStorage`, here a memory host). A file written in place whose folder could not be flushed counts as written.
 
+use std::fs::File;
+use std::io;
+use std::path::Path;
 use std::sync::Arc;
 
+use craft_atomic::{AtomicFs, NewFilePermissions, RealFs, RenameRetry};
 use diacraft_prefs::{
     Edit, EnginePrefs, FileHost, FileKind, FileName, LocaleSource, MAX_CONFIG_BYTES, MAX_DICT_FILE_BYTES, MAX_WORD_CHARS, MAX_WORDS, MemoryHost,
-    PrefsError, PrefsHost, Profile, WordError, WordFile, words,
+    PrefsError, PrefsHost, Profile, WordError, WordFile, words, written,
 };
+
+/// The real file system, except that a folder can never be flushed (as on some network shares).
+struct FolderFlushFails;
+
+/// A host that takes the settings and the word lists but no copy of a text.
+#[derive(Default)]
+struct NoCopy(MemoryHost);
+
+impl AtomicFs for FolderFlushFails {
+    fn create_new(&self, path: &Path, permissions: NewFilePermissions) -> io::Result<File> {
+        RealFs.create_new(path, permissions)
+    }
+    fn sync(&self, file: &File) -> io::Result<()> {
+        RealFs.sync(file)
+    }
+    fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
+        RealFs.rename(from, to)
+    }
+    fn hard_link(&self, from: &Path, to: &Path) -> io::Result<()> {
+        RealFs.hard_link(from, to)
+    }
+    fn remove(&self, path: &Path) -> io::Result<()> {
+        RealFs.remove(path)
+    }
+    fn sync_dir(&self, _dir: &Path) -> io::Result<()> {
+        Err(io::Error::other("the folder could not be flushed"))
+    }
+    fn set_permissions(&self, file: &File, perms: std::fs::Permissions) -> io::Result<()> {
+        RealFs.set_permissions(file, perms)
+    }
+    #[cfg(unix)]
+    fn set_group(&self, file: &File, gid: u32) -> io::Result<()> {
+        RealFs.set_group(file, gid)
+    }
+}
+
+impl FileHost for NoCopy {
+    fn read(&self, file: &FileName, limit: usize) -> Result<Option<Vec<u8>>, PrefsError> {
+        self.0.read(file, limit)
+    }
+    fn write(&self, file: &FileName, bytes: &[u8]) -> Result<(), PrefsError> {
+        self.0.write(file, bytes)
+    }
+    fn remove(&self, file: &FileName) -> Result<bool, PrefsError> {
+        self.0.remove(file)
+    }
+    fn list(&self, kind: FileKind) -> Result<Vec<FileName>, PrefsError> {
+        self.0.list(kind)
+    }
+}
+
+impl PrefsHost for NoCopy {
+    fn read_config(&self) -> Result<Option<String>, PrefsError> {
+        self.0.read_config()
+    }
+    fn write_config(&self, text: &str) -> Result<(), PrefsError> {
+        self.0.write_config(text)
+    }
+    fn keep_broken(&self, _text: &str) -> Result<String, PrefsError> {
+        Err(PrefsError::Io("the storage is full".to_owned()))
+    }
+}
 
 fn fixed(locale: &str) -> LocaleSource {
     LocaleSource::Fixed(Some(locale.to_owned()))
@@ -242,6 +308,29 @@ fn a_word_is_added_once_and_removed_by_any_case() {
     assert!(fat.render().len() <= MAX_DICT_FILE_BYTES);
 }
 
+/// A line that starts with `#` is a comment of the file, so a word the list takes and writes on a line of its own must not read back as one.
+#[test]
+fn a_word_the_list_takes_is_a_word_of_the_list_read_again() {
+    for word in ["C#", "naïve", "#tag", "##"] {
+        let mut list = WordFile::default();
+        if list.add(word).is_err() {
+            assert!(word.starts_with('#'), "{word} is a word");
+            continue;
+        }
+        let again = words::read(&list.render()).unwrap();
+        assert!(again.contains(word), "{word} was taken, and the list read again does not hold it");
+    }
+}
+
+#[test]
+fn a_word_that_starts_with_a_number_sign_is_refused_in_words() {
+    for word in ["#tag", "##", "  #x  "] {
+        let err = words::check_word(word).unwrap_err().to_string();
+        assert!(err.contains("starts with `#`") && err.contains("comment"), "{word:?}: {err}");
+    }
+    assert_eq!(words::check_word("C#"), Ok("C#"));
+}
+
 #[test]
 fn a_memory_host_keeps_the_text_and_the_files() {
     let host = MemoryHost::default();
@@ -339,6 +428,74 @@ fn a_host_profile_sees_what_another_tab_wrote() {
 }
 
 #[test]
+fn two_tabs_that_change_different_options_keep_both_changes() {
+    let host = Arc::new(MemoryHost::default());
+    let (mut first, _) = host_profile(&host);
+    first.flush().unwrap();
+    let (mut second, _) = host_profile(&host);
+    second.update(|e| e.proofing.grammar = true);
+    second.flush().unwrap();
+    first.update(|e| e.proofing.hide_errors = true);
+    first.flush().unwrap();
+    let (next, _) = host_profile(&host);
+    assert!(next.get().proofing.hide_errors, "the option this tab changed");
+    assert!(next.get().proofing.grammar, "the option the other tab changed, which this tab never touched");
+}
+
+#[test]
+fn what_opening_takes_from_the_system_is_no_change_against_another_tab() {
+    // A host that holds nothing, and a text with no editing language: both tabs take the system's.
+    for stored in [None, Some("schema_version = 1\n[proofing]\ngrammar = false\n")] {
+        let host = Arc::new(MemoryHost::default());
+        if let Some(text) = stored {
+            host.set_config(text);
+        }
+        let (mut first, _) = host_profile(&host);
+        let (mut second, _) = host_profile(&host);
+        second.update(|e| e.language.editing = vec!["de-DE".to_owned()]);
+        second.flush().unwrap();
+        first.flush().unwrap();
+        let text = host.config_text().unwrap();
+        assert!(text.contains("editing = [\"de-DE\"]"), "a save with no change of its own, from {stored:?}:\n{text}");
+        first.update(|e| e.proofing.hide_errors = true);
+        first.flush().unwrap();
+        let (next, _) = host_profile(&host);
+        assert_eq!(next.get().language.editing, vec!["de-DE".to_owned()], "the other tab's language, from {stored:?}");
+        assert!(next.get().proofing.hide_errors);
+    }
+}
+
+#[test]
+fn an_option_both_tabs_changed_takes_the_value_of_the_tab_that_saves() {
+    let host = Arc::new(MemoryHost::default());
+    let (mut first, _) = host_profile(&host);
+    first.flush().unwrap();
+    let (mut second, _) = host_profile(&host);
+    second.update(|e| e.language.editing = vec!["de-DE".to_owned()]);
+    second.flush().unwrap();
+    first.update(|e| e.language.editing = vec!["it-IT".to_owned()]);
+    first.flush().unwrap();
+    let (next, _) = host_profile(&host);
+    assert_eq!(next.get().language.editing, vec!["it-IT".to_owned()]);
+}
+
+#[test]
+fn values_another_tab_wrote_are_in_range_once_a_save_has_taken_them_in() {
+    let host = Arc::new(MemoryHost::default());
+    let (mut p, _) = host_profile(&host);
+    p.flush().unwrap();
+    host.set_config(
+        "schema_version = 1\n[proofing]\ndictionaries = [{ name = \"Bad\", file = \"../evil.dic\", language = \"all\", default = true }]\n",
+    );
+    p.update(|e| e.proofing.hide_errors = true);
+    p.flush().unwrap();
+    assert!(p.get().proofing.hide_errors, "the change this tab made");
+    assert!(p.get().proofing.dictionaries.is_empty(), "{:?}", p.get().proofing.dictionaries);
+    let notes = p.take_notes().join("; ");
+    assert!(notes.contains("dictionaries dropped"), "the person is told: {notes}");
+}
+
+#[test]
 fn a_broken_text_in_a_host_is_kept_aside_and_the_defaults_used() {
     let host = Arc::new(MemoryHost::default());
     host.set_config("not [[ toml");
@@ -360,6 +517,83 @@ fn a_text_in_a_host_that_is_too_big_is_not_read() {
     assert!(p.get().proofing.ignore_uppercase, "never read");
     let note = report.notes.join("; ");
     assert!(note.contains("more than") && note.contains(&big.len().to_string()), "{note}");
+}
+
+#[test]
+fn a_text_in_a_host_that_is_not_read_is_kept_aside_before_a_save_writes_over_it() {
+    let host = Arc::new(MemoryHost::default());
+    let many: String = (0..300).map(|n| format!("key{n} = {n}\n")).collect();
+    host.set_config(&many);
+    let (mut p, report) = host_profile(&host);
+    assert!(report.has_problems(), "{report:?}");
+    p.update(|e| e.proofing.hide_errors = true);
+    p.flush().unwrap();
+    assert!(host.config_text().unwrap().contains("hide_errors = true"));
+    assert_eq!(host.broken(), vec![many], "the text that was written over is kept");
+}
+
+/// Texts a host holds that are not read: too big, too many top-level keys, and not TOML.
+fn texts_that_are_not_read() -> [String; 3] {
+    let big = format!("schema_version = 1\n# {}\n", "x".repeat(MAX_CONFIG_BYTES));
+    let many = (0..300).map(|n| format!("key{n} = {n}\n")).collect();
+    [big, many, "not [[ toml".to_owned()]
+}
+
+#[test]
+fn a_text_that_was_there_at_opening_and_is_written_over_is_kept_once() {
+    for stored in texts_that_are_not_read() {
+        let host = Arc::new(MemoryHost::default());
+        host.set_config(&stored);
+        let (mut p, _) = host_profile(&host);
+        p.update(|e| e.proofing.hide_errors = true);
+        p.flush().unwrap();
+        assert!(host.broken() == [stored.clone()], "{} copies of a text of {} bytes", host.broken().len(), stored.len());
+    }
+}
+
+#[test]
+fn a_text_another_tab_wrote_that_is_not_read_is_kept_aside_before_it_is_written_over() {
+    for written in texts_that_are_not_read() {
+        let host = Arc::new(MemoryHost::default());
+        let (mut p, _) = host_profile(&host);
+        p.flush().unwrap();
+        host.set_config(&written);
+        p.update(|e| e.proofing.hide_errors = true);
+        p.flush().unwrap();
+        assert!(host.broken() == [written.clone()], "{} copies of a text of {} bytes", host.broken().len(), written.len());
+        assert!(host.config_text().unwrap().contains("hide_errors = true"));
+    }
+}
+
+#[test]
+fn a_text_there_at_opening_that_cannot_be_kept_is_left_as_it_is_for_the_run() {
+    for stored in texts_that_are_not_read() {
+        let host = Arc::new(NoCopy::default());
+        host.0.set_config(&stored);
+        let (mut p, report) = Profile::<EnginePrefs>::open_host(host.clone(), fixed("fr_FR.UTF-8"));
+        let note = report.notes.join("; ");
+        assert!(note.contains("could not be kept") && note.contains("the storage is full") && note.contains("kept in memory only"), "{note}");
+        assert!(report.read_only.is_some(), "{report:?}");
+        p.update(|e| e.proofing.hide_errors = true);
+        assert!(!p.tick().saved);
+        assert!(matches!(p.flush(), Err(PrefsError::ReadOnly(_))));
+        assert!(host.0.config_text().as_ref() == Some(&stored), "the text of {} bytes is not the same", stored.len());
+    }
+}
+
+#[test]
+fn a_text_another_tab_wrote_that_cannot_be_kept_is_not_written_over() {
+    for written in texts_that_are_not_read() {
+        let host = Arc::new(NoCopy::default());
+        let (mut p, _) = Profile::<EnginePrefs>::open_host(host.clone(), fixed("fr_FR.UTF-8"));
+        p.flush().unwrap();
+        host.0.set_config(&written);
+        p.update(|e| e.proofing.hide_errors = true);
+        let tick = p.tick();
+        assert!(!tick.saved && tick.failed.as_deref().is_some_and(|f| f.contains("kept in memory only")), "{tick:?}");
+        assert!(matches!(p.flush(), Err(PrefsError::ReadOnly(_))));
+        assert!(host.0.config_text().as_ref() == Some(&written), "the text of {} bytes is not the same", written.len());
+    }
 }
 
 #[test]
@@ -460,4 +694,27 @@ fn a_host_profile_knows_what_the_host_held_and_an_unsaved_change_waits_for_the_n
     assert!(again.was_stored(), "the host holds settings now");
     host.set_config("not toml at all [[[");
     assert!(host_profile(&host).0.was_stored(), "text that is no settings is still what the host held");
+}
+
+#[test]
+fn a_file_in_place_whose_folder_was_not_flushed_is_written() {
+    let dir = std::env::temp_dir().join(format!("diacraft-prefs-written-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("drawing.vsdx");
+    std::fs::write(&path, b"old").unwrap();
+    let result = craft_atomic::atomic_write_custom(&FolderFlushFails, RenameRetry::platform(), &path, b"new");
+    let flush_failed = result.as_ref().err().is_some_and(craft_atomic::written_but_not_flushed);
+    let taken = written(result);
+    let bytes = std::fs::read(&path).unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert!(flush_failed, "craft-atomic reports the failed folder flush as its own error");
+    assert!(taken.is_ok(), "{taken:?}");
+    assert_eq!(bytes, b"new", "the new bytes are in place");
+}
+
+#[test]
+fn other_write_errors_stay_errors() {
+    assert!(written(Ok(())).is_ok());
+    let refused = written(Err(io::Error::new(io::ErrorKind::PermissionDenied, "refused")));
+    assert_eq!(refused.map_err(|e| e.kind()), Err(io::ErrorKind::PermissionDenied));
 }

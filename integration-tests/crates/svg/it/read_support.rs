@@ -23,6 +23,8 @@ impl Pose {
         let (s, c) = self.angle.sin_cos();
         (self.pin.0 + c * dx - s * dy, self.pin.1 + s * dx + c * dy)
     }
+}
+
 /// Reads an SVG that must read.
 pub fn ok(svg: &str) -> Selection {
     match read(svg.as_bytes(), &Limits::default()) {
@@ -72,8 +74,6 @@ pub fn near(a: f64, b: f64) -> bool {
 #[track_caller]
 pub fn close(got: f64, want: f64, what: &str) {
     assert!((got - want).abs() < 1e-6, "{what}: {got}, wanted {want}");
-}
-
 }
 
 /// One row of one Geometry section as its type and the points it names, taken to the shape's frame (a relative row's shares times the

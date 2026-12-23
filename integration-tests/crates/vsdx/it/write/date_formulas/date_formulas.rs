@@ -6,8 +6,8 @@ use diacraft_doc::{Cell, Document, Row};
 use diacraft_testkit::package::{PageSpec, VsdxBuilder, shape};
 use diacraft_vsdx::{OriginalBytes, WriteOptions, Written, write_with};
 
-use crate::model_writer::{model_write, parts};
 use crate::read_ok;
+use crate::write::model::model_writer::{model_write, parts};
 
 const PAGE: &str = "/visio/pages/page1.xml"; // brand-ok: a part name the format defines
 

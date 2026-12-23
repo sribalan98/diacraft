@@ -9,9 +9,9 @@ use diacraft_ui_egui::work;
 use egui::{Key, Modifiers, Pos2, vec2};
 use serde_json::json;
 
-use crate::editing::{at, click_at, edit_window, hold, key, shape_ids};
-use crate::fixture;
-use crate::guides::{add_guide, bounds, element_center, guides, held_to, near, page_id, press_and_drag, rectangle_and_guide};
+use crate::edit::guides::guides::{add_guide, bounds, element_center, guides, held_to, near, page_id, press_and_drag, rectangle_and_guide};
+use crate::edit::text::editing::{at, click_at, edit_window, hold, key, shape_ids};
+use crate::files::fixture;
 use crate::support::{Rest, TempDir, Window, button, fast_window, move_to, run_command};
 
 /// A window on the drawing `bytes` (read from a file in `dir`), at 100%.
@@ -19,9 +19,14 @@ fn file_window(dir: &TempDir, bytes: &[u8]) -> Window {
     let path = fixture::write(dir.path(), "drawing.vsdx", bytes);
     let mut session = Session::new();
     session.execute("file.open", &json!({"path": path.to_str().unwrap()})).unwrap();
+    let mut w = window_of_session(session);
+    run_command(&mut w, "view.zoom", json!({"percent": 100}));
+    w
+}
+
+fn window_of_session(session: Session) -> Window {
     let mut w = fast_window(DiacraftApp::new(session, None).with_inline_pictures(bundled_drawer()), [1280.0, 900.0]);
     w.rest();
-    run_command(&mut w, "view.zoom", json!({"percent": 100}));
     w
 }
 
@@ -45,8 +50,8 @@ fn release(w: &mut Window, at: Pos2) {
     w.rest();
 }
 
-/// Of the review: a move of one shape on a page of 5,000 read the page and looked up the shapes at every move of the pointer (36 ms a move). Now
-/// the page is read and the shapes looked up once for the drag: a move after the first reads no page, looks up no shape, and asks the snap once.
+/// A move of one shape on a page of 5,000 does not read the page and look up the shapes at every move of the pointer, which would take 36 ms a move:
+/// the page is read and the shapes looked up once for the drag, so a move after the first reads no page, looks up no shape, and asks the snap once.
 #[test]
 fn a_move_on_a_crowded_page_reads_the_page_and_looks_up_its_shapes_once_for_the_drag() {
     let dir = TempDir::new("crowded-move");
@@ -128,6 +133,79 @@ fn a_move_of_six_hundred_shapes_goes_without_snap_and_is_made() {
     assert!(near(after.0 - before.0, delta.0, 1e-9) && near(after.1 - before.1, delta.1, 1e-9), "by the distance the preview showed");
     assert_eq!(w.state().last_snap(), None);
     assert_eq!(w.state().notice(), None, "nothing was refused");
+}
+
+/// Select All takes more shapes than one command does (4,096): an arrow key still moves all of them and Delete takes all of them out, with one undo step each and nothing refused.
+#[test]
+fn a_selection_of_more_shapes_than_one_command_takes_is_moved_and_deleted() {
+    let dir = TempDir::new("past-one-command");
+    let mut w = file_window(&dir, &fixture::crowded_vsdx(4_200));
+    run_command(&mut w, "edit.selectAll", json!({}));
+    assert_eq!(w.state().selection().len(), 4_200);
+    let undo_steps = |w: &Window| w.state().session().history().map_or(0, |h| h.undo_len());
+    let (before, steps) = (bounds(&w, 4_200), undo_steps(&w));
+    key(&mut w, Key::ArrowRight, Modifiers::NONE);
+    let (moved, nudge) = (bounds(&w, 4_200).0 > before.0, w.state().notice().map(str::to_owned));
+    key(&mut w, Key::Delete, Modifiers::NONE);
+    let (left, delete) = (shape_ids(&w).len(), w.state().notice().map(str::to_owned));
+    assert!(moved && left == 0, "moved: {moved} ({nudge:?}); shapes left after Delete: {left} ({delete:?})");
+    assert_eq!(undo_steps(&w), steps + 2);
+}
+
+/// Where each shape of page 1 is: its `ID` and the begin of a connector or the pin of any other shape.
+fn places(w: &Window) -> Vec<(u32, f64, f64)> {
+    let page = w.state().session().document().unwrap().page(1).unwrap();
+    page.shapes
+        .iter()
+        .map(|shape| {
+            let number = |name: &str| shape.sheet.cell(name).and_then(|c| c.value.as_ref()).and_then(|v| v.number());
+            let at = number("BeginX").zip(number("BeginY")).or_else(|| number("PinX").zip(number("PinY"))).unwrap();
+            (shape.id, at.0, at.1)
+        })
+        .collect()
+}
+
+/// Whether every shape of `after` is the shape of `before` moved by `by`, in the order they were.
+fn all_moved(before: &[(u32, f64, f64)], after: &[(u32, f64, f64)], by: (f64, f64)) -> bool {
+    before.len() == after.len() && before.iter().zip(after).all(|(b, a)| a.0 == b.0 && near(a.1 - b.1, by.0, 1e-6) && near(a.2 - b.2, by.1, 1e-6))
+}
+
+/// 5,000 top-level shapes are the most the window reads of a page and the most one command takes. Select All holds them all, an arrow key and a drag move every one,
+/// Delete takes them all out and one Undo brings them back, the connectors glued between the first hundred and the last still glued.
+#[test]
+fn a_selection_of_as_many_shapes_as_the_window_reads_is_moved_dragged_deleted_and_brought_back() {
+    let dir = TempDir::new("as-many-as-read");
+    let path = fixture::write(dir.path(), "drawing.vsdx", &fixture::crowded_vsdx(4_950));
+    let mut session = Session::new();
+    session.execute("file.open", &json!({"path": path.to_str().unwrap()})).unwrap();
+    let glued = (1..=50).map(|k| json!({"command": "connector.add", "params": {"from": {"id": k}, "to": {"id": 4_900 + k}, "page": 1}}));
+    session.execute("command.batch", &json!({"commands": glued.collect::<Vec<_>>()})).unwrap();
+    let mut w = window_of_session(session);
+    run_command(&mut w, "view.fitPage", json!({}));
+    run_command(&mut w, "edit.selectAll", json!({}));
+    assert_eq!(w.state().selection().len(), 5_000);
+    let glue_of = |w: &Window| w.state().session().document().unwrap().page(1).unwrap().connects.len();
+    let start = places(&w);
+    assert_eq!((start.len(), glue_of(&w)), (5_000, 100));
+
+    key(&mut w, Key::ArrowRight, Modifiers::NONE);
+    let nudged = places(&w);
+    let step = (nudged[0].1 - start[0].1, nudged[0].2 - start[0].2);
+    assert!(step.0 > 0.0 && all_moved(&start, &nudged, step), "the arrow key moves all of them by {step:?}: {:?}", w.state().notice());
+
+    let from = at(&w, start[0].1 + step.0, start[0].2);
+    press_and_drag(&mut w, from, from + vec2(60.0, -40.0));
+    release(&mut w, from + vec2(60.0, -40.0));
+    let dragged = places(&w);
+    let by = (dragged[0].1 - nudged[0].1, dragged[0].2 - nudged[0].2);
+    assert!(by.0 > 0.1 && all_moved(&nudged, &dragged, by), "the drag moves all of them by {by:?}: {:?}", w.state().notice());
+    assert_eq!(glue_of(&w), 100);
+
+    key(&mut w, Key::Delete, Modifiers::NONE);
+    assert_eq!((places(&w).len(), glue_of(&w)), (0, 0), "{:?}", w.state().notice());
+    key(&mut w, Key::Z, Modifiers::COMMAND);
+    assert!(all_moved(&dragged, &places(&w), (0.0, 0.0)), "one Undo brings every shape back where it was");
+    assert_eq!(glue_of(&w), 100);
 }
 
 /// Shift is the engine's `lock`: the move keeps to the page axis the whole drag has gone farther along, the axis it keeps off does not move at all, to
@@ -337,7 +415,7 @@ fn a_guides_drag_carries_the_shapes_held_to_it_and_no_other_row() {
     release(&mut w, to);
 }
 
-/// Of the review: a guide selected, the Text Block tool, a click on a shape: the shape is selected and the guide no longer, and Delete deletes
+/// A guide selected, the Text Block tool, a click on a shape: the shape is selected and the guide no longer, and Delete deletes
 /// the shape and leaves the guide.
 #[test]
 fn a_guide_and_a_shape_are_never_selected_together() {
@@ -363,7 +441,7 @@ fn a_guide_and_a_shape_are_never_selected_together() {
     key(&mut w, Key::Escape, Modifiers::NONE);
 }
 
-/// Of the review: a tile dragged over the page asks the snap once for each place of the pointer, and nothing in a frame with the pointer still.
+/// A tile dragged over the page asks the snap once for each place of the pointer, and nothing in a frame with the pointer still.
 #[test]
 fn a_tile_held_still_over_the_page_asks_the_snap_nothing() {
     let mut w = edit_window([1280.0, 900.0]);
@@ -387,7 +465,7 @@ fn a_tile_held_still_over_the_page_asks_the_snap_nothing() {
     assert_eq!(shape_ids(&w).len(), 1, "and the release drops it");
 }
 
-/// Of the review: a zoom about the pointer in the middle of a drag (the page point under it stays) lands the drag again at the new zoom, where the
+/// A zoom about the pointer in the middle of a drag (the page point under it stays) lands the drag again at the new zoom, where the
 /// release, sent with that zoom, puts it.
 #[test]
 fn a_zoom_in_the_middle_of_a_drag_lands_it_again() {
@@ -425,4 +503,24 @@ fn a_moves_own_connection_points_are_pulled_as_the_command_pulls_them() {
     let after = bounds(&w, 1);
     assert!(near(after.0, 5.4, 1e-9) && near(after.1, 6.0, 1e-9), "box 1's point is on box 2's: {after:?}");
     assert!(near(after.0 - 2.0, delta.0, 1e-9) && near(after.1 - 2.0, delta.1, 1e-9), "the preview showed it there: {delta:?}");
+}
+
+/// The dashed line a drag of a connector's end shows is painted where the window shows it: a far end 20,000 inches away (a place a command and a file can give) adds no dash for every
+/// eight points of the way there. Farther out the count would only grow, and past 134 million points a dash is less than the next place that a coordinate can hold.
+#[test]
+fn a_drag_of_a_connectors_end_paints_only_the_part_of_its_line_that_is_in_view() {
+    let mut w = edit_window([1280.0, 900.0]);
+    let page = page_id(&w);
+    let answer =
+        w.state_mut().execute("connector.add", &json!({"from": {"x": 4.0, "y": 3.0}, "to": {"x": 20_000.0, "y": 3.0}, "page": page})).unwrap();
+    let connector = u32::try_from(answer["id"].as_u64().unwrap()).unwrap();
+    w.state_mut().select(&[connector]);
+    w.rest();
+    let at_rest = w.output().shapes.len();
+    assert!(at_rest < 10_000, "selected and at rest: {at_rest} shapes");
+    let from = w.state().connector_end_point(connector, false).expect("the connector has a begin");
+    press_and_drag(&mut w, from, from + vec2(0.0, 40.0));
+    let dragged = w.output().shapes.len();
+    assert!(dragged < 10_000, "while its begin is dragged a frame paints {dragged} shapes");
+    release(&mut w, from + vec2(0.0, 40.0));
 }

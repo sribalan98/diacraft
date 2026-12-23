@@ -4,7 +4,7 @@
 //! machine. **What the fixture lacks** (so the numbers are not claimed for it): its shapes follow no style before the first application, it holds no
 //! groups, no master whose shapes hold theme formulas and no number cached under one, so the recalculation writes nothing. A theme asks for the whole
 //! page to be worked out (`theme/apply.rs`: what `THEMEVAL` reads of the sheet's cells is not followed), once, with the cells of the masters its shapes
-//! use, in the drawing now and as the command found it (a master's cell the theme changed is worked out, and an instance is given a cell it
+//! use, in the drawing now and as the command found it: a master's cell the theme changed is worked out, and an instance is given a cell it
 //! inherits only where the theme changed it); the first application also links every shape (three families each) and so copies each shape once, and the
 //! next ones change the page's seven cells.
 
@@ -12,7 +12,7 @@ use diacraft_calc::{Budget, EvalOptions, Scope, commit_in};
 use diacraft_engine::Session;
 use serde_json::{Value, json};
 
-use crate::edit_cost::{CONNECTORS, big_page, steps_of_the_whole_page};
+use crate::draw::shapes::edit_cost::{CONNECTORS, big_page, steps_of_the_whole_page};
 use crate::{check_session, run};
 
 /// Runs a command and gives its answer, the commits the recalculation made for it and the steps they took.

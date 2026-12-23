@@ -1,3 +1,5 @@
+use super::super::catalog::{CATALOG, info};
+use super::super::{FillMode, Geometry, build};
 use kurbo::{BezPath, PathEl, Point, Shape};
 
 const NEW: [&str; 38] = [
@@ -41,6 +43,16 @@ const NEW: [&str; 38] = [
     "chartPlus",
 ];
 
+fn geometry_outline(g: &Geometry) -> BezPath {
+    let mut p = BezPath::new();
+    for s in &g.paths {
+        p.extend(s.path.iter());
+    }
+    p
+}
+
+fn outline(name: &str, w: f64, h: f64, adj: &[f64]) -> BezPath {
+    build(name, w, h, adj).map(|g| geometry_outline(&g)).unwrap_or_default()
 }
 
 /// Distance from `p` to the nearest point of the (flattened) outline.
@@ -80,6 +92,7 @@ fn on(name: &str, w: f64, h: f64, adj: &[f64], pts: &[(f64, f64)]) {
 fn new_presets_are_in_the_catalog() {
     for n in NEW {
         let i = info(n).unwrap_or_else(|| panic!("{n} missing from the catalog"));
+        assert_eq!(i.name, n);
     }
     assert!(CATALOG.len() >= 183);
 }
@@ -112,6 +125,13 @@ fn new_presets_build_within_bounds_at_many_sizes_and_adjusts() {
                         // inner edge on from the head, as the reference does, so may spill.
                         let spill = if n.contains("ircular") { 0.5 } else { 0.01 };
                         let tol = 0.5 + w.max(h) * spill;
+                        assert!(bb.x0 >= -tol && bb.y0 >= -tol && bb.x1 <= w + tol && bb.y1 <= h + tol, "{n} {w}x{h} {adj:?} out of bounds: {bb:?}");
+                    }
+                }
+            }
+        }
+        let g = build(n, 480.0, 300.0, &[]).unwrap_or_else(|| panic!("{n}"));
+        assert!(geometry_outline(&g).elements().len() >= 2, "{n} default outline is empty");
     }
 }
 
@@ -184,6 +204,7 @@ fn swoosh_matches_reference_points() {
 
 #[test]
 fn ribbons_match_reference_points() {
+    on("ellipseRibbon", 480.0, 300.0, &[], &[(0.0, 0.0), (120.0, 28.1), (60.0, 128.9), (240.0, 300.0), (120.0, 66.1), (180.0, 72.2), (180.0, 35.2)]);
     on("ellipseRibbon", 480.0, 300.0, &[30000.0, 60000.0, 20000.0], &[(120.0, 45.0), (240.0, 300.0), (96.0, 68.4)]);
     on("ellipseRibbon", 480.0, 300.0, &[80000.0, 20000.0, 60000.0], &[(240.0, 240.0), (1.0, 61.75)]);
     on("ellipseRibbon2", 480.0, 300.0, &[], &[(0.0, 300.0), (240.0, 0.0)]);
@@ -205,6 +226,7 @@ fn gears_and_funnel_match_reference_points() {
     on("gear6", 480.0, 300.0, &[], &[(240.0, 3.5), (201.0, 3.5)]);
     on("funnel", 480.0, 300.0, &[], &[(240.0, 0.0), (0.0, 75.0), (240.0, 15.0), (15.0, 75.0), (240.0, 300.0), (60.5, 150.0)]);
     let g = build("funnel", 480.0, 300.0, &[]).unwrap_or_else(|| panic!("funnel"));
+    assert_eq!(g.paths.len(), 1);
 }
 
 #[test]

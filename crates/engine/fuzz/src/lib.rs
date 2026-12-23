@@ -78,6 +78,7 @@ pub fn paste_diagram(input: &[u8]) {
     check(read);
 }
 
+#[expect(clippy::cast_precision_loss, reason = "MAX_PICTURE_PIXELS is 64 MiB (2^26), exact in f64")]
 fn check(read: Result<Read, String>) {
     let Ok(Read::Content(external)) = read else { return };
     match external.content {

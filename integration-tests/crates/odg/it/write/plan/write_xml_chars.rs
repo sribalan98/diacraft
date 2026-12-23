@@ -8,9 +8,9 @@ use std::sync::Arc;
 use diacraft_doc::{Cell, CellName, Document, Shape, Text, TextPart};
 use diacraft_odg::{Limits, WriteError, read};
 
-use crate::drawing::Drawing;
-use crate::write_core::{custom, open, open_bytes, part, real, shape_mut};
-use crate::write_new::{push_shape, rectangle};
+use crate::support::drawing::Drawing;
+use crate::write::plan::write_core::{custom, open, open_bytes, part, real, shape_mut};
+use crate::write::shapes::write_new::{push_shape, rectangle};
 
 /// The characters that go through the tests: the controls, the edges of the ranges XML 1.0 allows, the noncharacters and the ends of the planes.
 fn characters() -> Vec<char> {

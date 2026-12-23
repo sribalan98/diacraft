@@ -83,24 +83,30 @@
         </section>
         <section id="group">
           <h2>Group shapes</h2>
-          <p>Select the shapes and choose Group, then Group (Ctrl+Shift+G, or ⌥⌘G on a Mac). The group is a new shape the size of the box round them, in the place of the one that was in front. Its shapes keep their look and their text. One shape on its own can be made a group too, but not a group selected on its own. A shape inside a group, selected on its own, moves out of that group into a new group of its own, in front of the other shapes.</p>
+          <p>Select the shapes and choose Group, then Group (Ctrl+Shift+G, or ⌥⌘G on a Mac). The group is a new shape the size of the box round them, in the place of the one that was in front. Its shapes keep their look and their text.</p>
+          <p>One shape on its own can be made a group too, but not a group selected on its own. A shape inside a group, selected on its own, moves out of that group into a new group of its own, in front of the other shapes.</p>
           <ul>
             <li>Click the group to select it, and click it again to select the shape inside it under the pointer.</li>
             <li>Drag a handle of the group to size all its shapes together.</li>
             <li>Group shapes that are already in a group to make a group inside it.</li>
+            <li>A container or a class goes into the group with the shapes it holds. Take the group apart, and it holds them again.</li>
+            <li>A script lists the shapes inside a group with List Group Members, which also says which of them are groups.</li>
           </ul>
           <p>Ctrl+Shift+G or Ctrl+G groups too; on a Mac it is Option+Command+G.</p>
         </section>
         <section id="ungroup">
           <h2>Take a group apart</h2>
           <p>Ungroup (Ctrl+Shift+U, or ⇧⌘U on a Mac), or Ctrl+Shift+U (⇧⌘U on a Mac), takes the groups selected apart, one level: their shapes take their place and stay where they were. A shape that is no group is left as it is, and a group with no shapes inside it has nothing to take apart.</p>
-          <p>A group locked against being taken apart, and a group inside it, stay whole, and the status bar says why. See Shapes locked against changes.</p>
+          <p>A group locked against being taken apart, and a group inside it, stay whole, and the status bar says why. See Lock and protect shapes.</p>
         </section>
         <section id="more">
           <h2>The other rows</h2>
           <ul>
-            <li>Convert to Group turns an SVG, EMF or WMF picture into a group of shapes you can edit. See Add pictures and SVG drawings. It also turns each plain shape you drew yourself, such as a rectangle or a line, into a group that looks the same and has no shapes inside it. A shape from a stencil is converted too, but converting it breaks its link to the stencil's master, so DiaCraft asks first; choose OK to convert it or Cancel to leave it as it is. A connector and a shape inside a group are not converted, and the status bar says why. A saved <code>.odg</code> file holds such a group as a plain shape.</li>
-            <li>Add to Group puts a shape into a group, and Remove from Group takes one out, without ungrouping it. See Add shapes to a group, or take them out.</li>
+            <li>Convert to Group turns an SVG, EMF or WMF picture into a group of shapes you can edit. See Add pictures and SVG drawings.</li>
+            <li>Convert to Group also turns each plain shape you drew yourself, such as a rectangle or a line, into a group. The group looks the same and has no shapes inside it. A saved <code>.odg</code> file holds such a group as a plain shape.</li>
+            <li>A shape from a stencil is converted too, but converting it breaks its link to the stencil's master. So DiaCraft asks first; choose OK to convert it or Cancel to leave it as it is.</li>
+            <li>A connector and a shape inside a group are not converted, and the status bar says why.</li>
+            <li>Add to Group puts a shape into a group, and Remove from Group takes one out, without ungrouping it. See Change a group's members and behavior.</li>
           </ul>
           <p>The right-click menu of a shape has the same Group rows.</p>
         </section>

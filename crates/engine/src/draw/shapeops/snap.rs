@@ -1,17 +1,9 @@
-//! Trim's touching: the end of an open path within [`MERGE`] of another path touches it.
+//! Trim's touching: the end of an open path within [`MERGE`], the closure tolerance, of another path touches it.
 //!
-//! The path library cuts a path where another meets it exactly (to the digits of the arithmetic and a millionth of a unit or so of its own reach), not where the end of a line
-//! stops 5E-6 short of one. The specification says the closure tolerance, 1E-5, decides what touches, so before the library is asked each end of an open path that
-//! lies within [`MERGE`] of a segment of another path (or of its own, farther along) is moved onto the nearest point of that segment, and the library then finds a touch.
-//!
-//! * **Only the ends of open paths move**, and only onto a segment they are not already the end of. An end within [`MERGE`] of the *end of another open path* is two ends that
-//!   meet, which cuts nothing (Join chains such paths), and it stays. An end near a vertex that is not the end of an open path (a corner of a ring, a joint of a polyline)
-//!   goes to the vertex itself.
-//! * Two paths whose middles pass within [`MERGE`] of each other without crossing, and the vertex of a ring near a path, are not moved: a touch of those is the library's own.
-//!
-//! **The work is counted.** The segments are put in a grid of at most 128 cells across the drawing, a segment in each cell its box (grown by [`MERGE`]) covers, or in a list
-//! every end looks through when it would take more than [`MAX_CELLS`] of them. Every registration, every segment an end is tried against and the nearest-point search of the
-//! few that survive are charged a step, and the command is refused in words past [`STEPS`].
+//! The library cuts only where paths meet exactly, so each end of an open path within [`MERGE`] of a segment of another path, or of its own farther
+//! along, is moved first onto the nearest point of that segment, or onto a vertex near it. An end near the end of another open path stays (Join
+//! chains those), and middles that pass close without crossing are [`super::touch`]'s. The segments go in a grid of at most 128 cells across, or a list
+//! past [`MAX_CELLS`]; every registration, try and nearest-point search is charged a step, and the command is refused past [`STEPS`].
 
 use std::collections::HashMap;
 
@@ -49,8 +41,8 @@ enum End {
     Finish,
 }
 
-/// The grid: the origin and size of a cell, the items by cell, and the items too big for it.
-struct Grid {
+/// The grid: the origin and size of a cell, the boxes by cell, and the boxes too big for it. A box is known by its place in the list the grid was built from.
+pub(super) struct Grid {
     origin: Point,
     size: f64,
     cells: HashMap<(i64, i64), Vec<usize>>,
@@ -58,17 +50,18 @@ struct Grid {
 }
 
 impl Grid {
+    #[expect(clippy::cast_possible_truncation, reason = "the cell is floored and clamped from 0 to 4 * ACROSS (512)")]
     fn cell(&self, p: Point) -> (i64, i64) {
         let at = |v: f64, o: f64| ((v - o) / self.size).floor().clamp(0.0, 4.0 * ACROSS) as i64;
         (at(p.x, self.origin.x), at(p.y, self.origin.y))
     }
 
-    fn build(items: &[Item], steps: &mut u64) -> Result<Grid, Problem> {
-        let everything = items.iter().map(|i| i.rect).reduce(|a, b| a.union(b)).unwrap_or(Rect::ZERO);
+    pub(super) fn build(rects: &[Rect], steps: &mut u64) -> Result<Grid, Problem> {
+        let everything = rects.iter().copied().reduce(|a, b| a.union(b)).unwrap_or(Rect::ZERO);
         let size = (everything.width().max(everything.height()) / ACROSS).max(8.0 * MERGE);
         let mut grid = Grid { origin: Point::new(everything.x0, everything.y0), size, cells: HashMap::new(), big: Vec::new() };
-        for (n, item) in items.iter().enumerate() {
-            let ((x0, y0), (x1, y1)) = (grid.cell(Point::new(item.rect.x0, item.rect.y0)), grid.cell(Point::new(item.rect.x1, item.rect.y1)));
+        for (n, rect) in rects.iter().enumerate() {
+            let ((x0, y0), (x1, y1)) = (grid.cell(Point::new(rect.x0, rect.y0)), grid.cell(Point::new(rect.x1, rect.y1)));
             charge(steps, 1)?;
             if (x1 - x0 + 1).saturating_mul(y1 - y0 + 1) > MAX_CELLS {
                 grid.big.push(n);
@@ -83,9 +76,52 @@ impl Grid {
         }
         Ok(grid)
     }
+
+    /// The boxes that may hold `p`: the ones too big for the grid and the ones registered in its cell.
+    pub(super) fn at(&self, p: Point) -> impl Iterator<Item = usize> + '_ {
+        self.big.iter().chain(self.cells.get(&self.cell(p)).into_iter().flatten()).copied()
+    }
+
+    /// The boxes that meet the box `m`, each once and `m` with them, handed to `look`: the ones in the cells it covers, or all of them for one too big for the grid.
+    pub(super) fn meeting(
+        &self,
+        rects: &[Rect],
+        m: usize,
+        steps: &mut u64,
+        mut look: impl FnMut(usize, &mut u64) -> Result<(), Problem>,
+    ) -> Result<(), Problem> {
+        let Some(own) = rects.get(m) else { return Ok(()) };
+        let meets = |n: usize| rects.get(n).filter(|other| own.overlaps(**other));
+        if self.big.binary_search(&m).is_ok() {
+            for n in 0..rects.len() {
+                charge(steps, 1)?;
+                if meets(n).is_some() {
+                    look(n, steps)?;
+                }
+            }
+            return Ok(());
+        }
+        for &n in &self.big {
+            charge(steps, 1)?;
+            if meets(n).is_some() {
+                look(n, steps)?;
+            }
+        }
+        let ((x0, y0), (x1, y1)) = (self.cell(Point::new(own.x0, own.y0)), self.cell(Point::new(own.x1, own.y1)));
+        for at in (x0..=x1).flat_map(|x| (y0..=y1).map(move |y| (x, y))) {
+            for &n in self.cells.get(&at).into_iter().flatten() {
+                charge(steps, 1)?;
+                // Two boxes can share many cells: the one with the lower corner of what they share has the pair.
+                if meets(n).is_some_and(|other| self.cell(Point::new(own.x0.max(other.x0), own.y0.max(other.y0))) == at) {
+                    look(n, steps)?;
+                }
+            }
+        }
+        Ok(())
+    }
 }
 
-fn charge(steps: &mut u64, n: u64) -> Result<(), Problem> {
+pub(super) fn charge(steps: &mut u64, n: u64) -> Result<(), Problem> {
     *steps = steps.checked_sub(n).ok_or_else(|| {
         Problem::failed(format!(
             "Trim would take more than {STEPS} steps to find which paths touch: too many paths end close to others, and the command is refused"
@@ -148,13 +184,8 @@ fn target(runs: &[Run], items: &[Item], grid: &Grid, run: usize, own: usize, at:
         }
         Ok(())
     };
-    for &n in &grid.big {
+    for n in grid.at(at) {
         look(n, steps)?;
-    }
-    if let Some(cell) = grid.cells.get(&grid.cell(at)) {
-        for &n in cell {
-            look(n, steps)?;
-        }
     }
     Ok(best.map(|(_, p)| p))
 }
@@ -167,7 +198,8 @@ pub(super) fn snap_ends(runs: &mut [Run], steps: &mut u64) -> Result<usize, Prob
         return Ok(0);
     }
     let items = items_of(runs);
-    let grid = Grid::build(&items, steps)?;
+    let rects: Vec<Rect> = items.iter().map(|item| item.rect).collect();
+    let grid = Grid::build(&rects, steps)?;
     let mut moves: Vec<(usize, End, Point)> = Vec::new();
     for (run, end, at) in ends {
         let own = match end {
@@ -194,13 +226,5 @@ pub(super) fn snap_ends(runs: &mut [Run], steps: &mut u64) -> Result<usize, Prob
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-        let ring =
-            Run { start: p(0.0, 0.0), segs: vec![Seg::Line(p(2.0, 0.0)), Seg::Line(p(2.0, 2.0)), Seg::Line(p(0.0, 2.0)), Seg::Line(p(0.0, 0.0))] };
-        let six = Run {
-            start: p(0.0, 0.0),
-            segs: vec![Seg::Line(p(4.0, 0.0)), Seg::Line(p(4.0, 4.0)), Seg::Line(p(1.0, 4.0)), Seg::Line(p(1.0, 0.000_004))],
-        };
-}
+#[path = "../../../../../unit-tests/crates/engine/src/draw/shapeops/snap/tests.rs"]
+mod tests;

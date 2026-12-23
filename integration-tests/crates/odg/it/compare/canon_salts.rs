@@ -1,4 +1,4 @@
-//! The content check sees every change planted in a drawing our writers wrote. The gate planted changes ("salts") in `.odg` files written by the
+//! The content check sees every change planted in a drawing our writers wrote. A check planted changes ("salts") in `.odg` files written by the
 //! trip and asked `compare --content` whether each was seen. Here a drawing written by hand (shapes, a connector, a group, a text box with a span, automatic and
 //! common styles, a marker, a picture, `meta.xml` fields and `settings.xml` items) is read and written again by the model writer, as a package and as a flat file, and
 //! one change of each kind is planted in each part of what was written: an attribute's value, an attribute added and one taken out, an element added and one taken out, a
@@ -9,9 +9,9 @@
 
 use diacraft_odg::{Form, Limits, OriginalPackage, WriteOptions, compare_content, write_with};
 
-use crate::build::DRAWING;
-use crate::drawing::{Drawing, meta_with, settings};
-use crate::write_core::{move_by, open_bytes};
+use crate::support::build::DRAWING;
+use crate::support::drawing::{Drawing, meta_with, settings};
+use crate::write::plan::write_core::{move_by, open_bytes};
 
 /// A picture's bytes: a PNG header and a few bytes, enough for an entry the check compares byte for byte.
 const PICTURE: &[u8] = b"\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR\x00\x00\x00\x02\x00\x00\x00\x02\x08\x02\x00\x00\x00salt";
@@ -60,6 +60,8 @@ struct Seen {
     before: u64,
     after: u64,
     already: bool,
+}
+
 /// A salt: a change to the text of one part, or `None` where the part has no place for it.
 type Salt = fn(&str) -> Option<String>;
 
@@ -70,7 +72,7 @@ fn custom(name: &str, (x, y, w, h): (f64, f64, f64, f64), text: &str, style: &st
     )
 }
 
-/// The source drawing: what the trips of the gate held, written by hand.
+/// The source drawing: what the trips of that check held, written by hand.
 fn source() -> Drawing {
     let auto = concat!(
         r##"<style:style style:name="gr1" style:family="graphic" style:parent-style-name="standard"><style:graphic-properties draw:fill="solid" draw:fill-color="#3465a4" svg:stroke-width="0.05cm" svg:stroke-color="#000000" fo:padding-left="0.25cm" fo:padding-right="0.25cm"/></style:style>"##,
@@ -198,8 +200,6 @@ fn plant_in_package(bytes: &[u8], name: &str, salt: Salt) -> Option<Vec<u8>> {
     Some(raw_package(&parts))
 }
 
-}
-
 /// Whether every difference the salt makes against the written file is at a place the source and the written file already differ at, or inside one: the path of each
 /// (what follows the kind) is one of theirs or lies under one.
 fn already_counted(own: &[String], against_source: &[String]) -> bool {
@@ -263,7 +263,7 @@ fn every_salt_in_a_package_the_model_writer_wrote_is_a_difference_against_it_and
             seen.push(Seen { what: what.to_owned(), own, before, after, already: already_counted(&own_list, &listed) });
         }
     }
-    // Every length of `content.xml`, from the last back (the gate's salt).
+    // Every length of `content.xml`, from the last back (a salt).
     let content = String::from_utf8(parts_of(&written).into_iter().find(|(n, _)| n == "content.xml").unwrap().1).unwrap();
     let (before, listed) = check(&source, &written);
     for (k, (start, end)) in lengths(&content).into_iter().rev().enumerate() {

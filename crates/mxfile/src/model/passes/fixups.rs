@@ -5,23 +5,22 @@
 //!   is counted with the links that were refused (`drawio_link_dropped`). A link to a page already read is made at once and is never in the list.
 //! * **A page count** is the text of the `fld` of a `PAGECOUNT()` field and the value its `Field` row caches.
 //!
-//! **The work is one walk of each page that waits for something**, in the order the fixups were made (a page's are together): the shapes of the page are walked once, by an explicit stack
-//! of lists and the places in them, each charged as a cell of the model, to find the path of each shape a fixup names; then each shape is changed once, by its path, with all that waits in it.
-//! A shape that holds a thousand page counts has its text walked once, not a thousand times. Nothing recurses and nothing is indexed by a number the file gave: a path is made of the
-//! places of the walk.
+//! **The work is one walk of each page that waits for something**, in the order the fixups were made: the shapes of the page are walked once, by an explicit stack, each charged as a
+//! cell of the model, to find the path of each shape a fixup names; then each shape is changed once, by its path, with all that waits in it, so that a shape that holds a thousand page
+//! counts has its text walked once. Nothing recurses, and a path is made of the places of the walk, never of a number the file gave.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use diacraft_doc::{Cell, CellName, Document, MAX_SHAPE_DEPTH, Shape, ShapeList, TextPart};
+use diacraft_doc::{Cell, CellName, Document, MAX_SHAPE_DEPTH, Page, Shape, ShapeList, TextPart, Value};
 
-use super::kit::{put, value};
 use crate::error::DrawioError;
+use crate::model::contents;
 use crate::report::{Reading, Unit};
 
 /// What a shape is waiting for.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) enum What {
+pub(in crate::model) enum What {
     /// The `SubAddress` of its `Hyperlink` row: a reference to the page that has this id.
     Link(Box<str>),
     /// The page count that its field of this `IX` shows.
@@ -32,16 +31,16 @@ pub(super) enum What {
 
 /// A shape of a page, and what it waits for.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct Fixup {
+pub(in crate::model) struct Fixup {
     /// The `id` of the page in the drawing.
-    pub(super) page: u32,
+    pub(in crate::model) page: u32,
     /// The `ID` of the shape on that page.
-    pub(super) shape: u32,
-    pub(super) what: What,
+    pub(in crate::model) shape: u32,
+    pub(in crate::model) what: What,
 }
 
 /// What a fixup in the list holds, in bytes: the record, and the id of a link's page.
-pub(super) fn bytes(what: &What) -> usize {
+pub(in crate::model) fn bytes(what: &What) -> usize {
     let held = match what {
         What::Link(id) => id.len(),
         What::PageCount(_) | What::LabelCutReported => 0,
@@ -49,12 +48,15 @@ pub(super) fn bytes(what: &What) -> usize {
     std::mem::size_of::<Fixup>().saturating_add(held)
 }
 
-/// The path of each shape of the page at `at` whose `ID` is a key of `wanted`, by one walk: `(ID, path)`, the first shape of each `ID` in the order of the page.
-fn paths(doc: &Document, at: usize, wanted: &HashMap<u32, Vec<usize>>, reading: &mut Reading<'_>) -> Result<Vec<(u32, Vec<u32>)>, DrawioError> {
-    let Some(page) = doc.pages.get(at) else { return Ok(Vec::new()) };
-    let mut found: Vec<(u32, Vec<u32>)> = Vec::new();
-    // The `ID`s not found yet: a shape is looked for in a set, once, and not in the list of what was found (a list that is walked for each shape found is the square of them).
-    let mut left: HashSet<u32> = wanted.keys().copied().collect();
+/// The `ID` and the path (the places in the lists from the page's down) of each shape of `page` that `wanted` takes, by one walk in the order of the page, each shape charged as a
+/// cell of the model. The walk stops after `most` of them. Nothing recurses, and no list past the model's depth is entered.
+pub(in crate::model) fn paths(
+    page: &Page,
+    reading: &mut Reading<'_>,
+    most: usize,
+    mut wanted: impl FnMut(&Shape) -> bool,
+) -> Result<Vec<(u32, Vec<usize>)>, DrawioError> {
+    let mut found = Vec::new();
     let mut frames: Vec<(&ShapeList, usize)> = vec![(&page.shapes, 0)];
     while let Some(&(list, next)) = frames.last() {
         let Some(shape) = list.get(next) else {
@@ -65,9 +67,9 @@ fn paths(doc: &Document, at: usize, wanted: &HashMap<u32, Vec<usize>>, reading: 
             top.1 = next.saturating_add(1);
         }
         reading.charge(Unit::ModelCells, 1)?;
-        if left.remove(&shape.id) {
-            found.push((shape.id, frames.iter().map(|(_, n)| u32::try_from(n.saturating_sub(1)).unwrap_or(0)).collect()));
-            if left.is_empty() {
+        if wanted(shape) {
+            found.push((shape.id, frames.iter().map(|(_, n)| n.saturating_sub(1)).collect()));
+            if found.len() >= most {
                 break;
             }
         }
@@ -78,13 +80,12 @@ fn paths(doc: &Document, at: usize, wanted: &HashMap<u32, Vec<usize>>, reading: 
     Ok(found)
 }
 
-/// The shape at `path` of the page at `at`, to change: each step made unique where it is shared.
-fn shape_at<'a>(doc: &'a mut Document, at: usize, path: &[u32]) -> Option<&'a mut Shape> {
-    let page = Arc::make_mut(doc.pages.get_mut(at)?);
+/// The shape of `page` at the places `path`, to change: each step made unique where it is shared.
+pub(in crate::model) fn shape_at<'a>(page: &'a mut Page, path: &[usize]) -> Option<&'a mut Shape> {
     let (first, rest) = path.split_first()?;
-    let mut shape = Arc::make_mut(page.shapes.get_mut(usize::try_from(*first).ok()?)?);
+    let mut shape = Arc::make_mut(page.shapes.get_mut(*first)?);
     for step in rest {
-        shape = Arc::make_mut(shape.children.get_mut(usize::try_from(*step).ok()?)?);
+        shape = Arc::make_mut(shape.children.get_mut(*step)?);
     }
     Some(shape)
 }
@@ -100,7 +101,7 @@ fn set_link(shape: &mut Shape, sub_address: Option<&Cell>) -> bool {
     if let Some(section) = sheet.sections.get_mut(at)
         && let Some(row) = Arc::make_mut(section).rows.first_mut()
     {
-        put(&mut Arc::make_mut(row).cells, "SubAddress", sub_address.clone());
+        Arc::make_mut(row).cells.put("SubAddress", sub_address.clone());
     }
     true
 }
@@ -109,30 +110,18 @@ fn set_link(shape: &mut Shape, sub_address: Option<&Cell>) -> bool {
 /// part: a thousand fields in a text of a thousand are a million looks). One pass over the parts, one over the rows. Returns whether the final display was cut.
 fn set_count(shape: &mut Shape, ixs: &HashSet<u32>, count: usize, reading: &mut Reading<'_>) -> Result<bool, DrawioError> {
     let shown: Arc<str> = Arc::from(count.to_string());
-    let mut room = reading.limits.max_label_bytes;
     let mut cut = false;
     if let Some(parts) = shape.text.as_mut() {
         let parts = &mut Arc::make_mut(parts).parts;
         reading.charge(Unit::ModelItems, u64::try_from(parts.len()).unwrap_or(u64::MAX))?;
         for part in parts.iter_mut() {
-            let text = match part {
-                TextPart::Fld { ix, text } => {
-                    if ixs.contains(ix) {
-                        *text = Arc::clone(&shown);
-                    }
-                    text
-                }
-                TextPart::Chars(text) => text,
-                _ => continue,
-            };
-            let kept = super::lookup::cut(text, room);
-            room -= kept.len();
-            if kept.len() < text.len() {
-                reading.charge(Unit::LabelSteps, u64::try_from(kept.len()).unwrap_or(u64::MAX))?;
-                *text = Arc::from(kept);
-                cut = true;
+            if let TextPart::Fld { ix, text } = part
+                && ixs.contains(ix)
+            {
+                *text = Arc::clone(&shown);
             }
         }
+        cut = cut_label(parts, reading)?;
     }
     let sheet = Arc::make_mut(&mut shape.sheet);
     for section in sheet.sections.iter_mut().filter(|s| s.name.as_str() == "Field") {
@@ -142,8 +131,25 @@ fn set_count(shape: &mut Shape, ixs: &HashSet<u32>, count: usize, reading: &mut 
             if row.ix.is_some_and(|ix| ixs.contains(&ix))
                 && let Some(cell) = Arc::make_mut(row).cells.get_mut(&CellName::new("Value"))
             {
-                cell.value = Some(value(f64::from(u32::try_from(count).unwrap_or(u32::MAX))));
+                cell.value = Some(Value::number9(f64::from(u32::try_from(count).unwrap_or(u32::MAX))));
             }
+        }
+    }
+    Ok(cut)
+}
+
+/// Cuts a label whose fields a late value made longer to the read's cap of a label, and says whether it cut any of it.
+pub(in crate::model) fn cut_label(parts: &mut [TextPart], reading: &mut Reading<'_>) -> Result<bool, DrawioError> {
+    let mut room = reading.limits.max_label_bytes;
+    let mut cut = false;
+    for part in parts {
+        let (TextPart::Fld { text, .. } | TextPart::Chars(text)) = part else { continue };
+        let kept = contents::lookup::cut(text, room);
+        room -= kept.len();
+        if kept.len() < text.len() {
+            reading.charge(Unit::LabelSteps, u64::try_from(kept.len()).unwrap_or(u64::MAX))?;
+            *text = Arc::from(kept);
+            cut = true;
         }
     }
     Ok(cut)
@@ -164,11 +170,15 @@ fn page(
     for (k, fixup) in group.iter().enumerate() {
         wanted.entry(fixup.shape).or_default().push(k);
     }
-    let page_name = doc.pages.get(at).map(|p| p.name.to_string()).unwrap_or_default();
-    for (id, path) in paths(doc, at, &wanted, reading)? {
+    let Some(here) = doc.pages.get(at) else { return Ok(()) };
+    let page_name = here.name.to_string();
+    // The `ID`s not found yet: a shape is looked for in a set, once, and not in the list of what was found (a list that is walked for each shape found is the square of them).
+    let mut left: HashSet<u32> = wanted.keys().copied().collect();
+    let found = paths(here, reading, left.len(), |shape| left.remove(&shape.id))?;
+    for (id, path) in found {
         let Some(places) = wanted.get(&id) else { continue };
         reading.charge(Unit::ModelItems, u64::try_from(places.len()).unwrap_or(u64::MAX))?;
-        let Some(shape) = shape_at(doc, at, &path) else { continue };
+        let Some(shape) = doc.pages.get_mut(at).and_then(|page| shape_at(Arc::make_mut(page), &path)) else { continue };
         let mut counts = HashSet::new();
         let mut cut_reported = false;
         for fixup in places.iter().filter_map(|k| group.get(*k)) {
@@ -179,9 +189,9 @@ fn page(
                 What::LabelCutReported => cut_reported = true,
                 What::Link(target) => {
                     let sub_address =
-                        names.get(&**target).map(|name| refs.entry(Arc::clone(name)).or_insert_with(|| super::data::page_ref_cell(name)).clone());
+                        names.get(&**target).map(|name| refs.entry(Arc::clone(name)).or_insert_with(|| contents::data::page_ref_cell(name)).clone());
                     if !set_link(shape, sub_address.as_ref()) {
-                        reading.note_lazy(super::data::warn::LINK_DROPPED, || crate::report::page_case(&page_name, &id.to_string()));
+                        reading.note_lazy(contents::data::warn::LINK_DROPPED, || crate::report::page_case(&page_name, &id.to_string()));
                     }
                 }
             }
@@ -197,7 +207,12 @@ fn page(
 ///
 /// # Errors
 /// The work of a walk is past the read's budget.
-pub(super) fn apply(doc: &mut Document, list: &[Fixup], names: &HashMap<String, Arc<str>>, reading: &mut Reading<'_>) -> Result<(), DrawioError> {
+pub(in crate::model) fn apply(
+    doc: &mut Document,
+    list: &[Fixup],
+    names: &HashMap<String, Arc<str>>,
+    reading: &mut Reading<'_>,
+) -> Result<(), DrawioError> {
     let count = doc.pages.len();
     let mut refs: HashMap<Arc<str>, Cell> = HashMap::new();
     let mut start = 0;
@@ -213,12 +228,5 @@ pub(super) fn apply(doc: &mut Document, list: &[Fixup], names: &HashMap<String, 
 }
 
 #[cfg(test)]
-mod tests {
-            section.rows.push(super::super::kit::row(ix, None, vec![("Value", super::super::kit::plain(1.0))]));
-        eprintln!(
-            "set_count of 1,000 fields in 1,000 shapes: {} ms, {:?} ms cpu",
-            start.elapsed().as_millis(),
-            cpu.zip(cpu_ms()).map(|(a, b)| b - a)
-        );
-    }
-}
+#[path = "../../../../../unit-tests/crates/mxfile/src/model/passes/fixups/tests.rs"]
+mod tests;

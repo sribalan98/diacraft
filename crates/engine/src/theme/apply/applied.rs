@@ -1,3 +1,5 @@
+//! What an application did.
+
 /// What an application did.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Applied {
@@ -25,4 +27,3 @@ impl Applied {
         !self.changed_pages.is_empty() || self.part_added || self.style_added
     }
 }
-

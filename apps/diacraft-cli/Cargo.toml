@@ -6,6 +6,7 @@ license.workspace = true
 rust-version.workspace = true
 description = "DiaCraft command line: an MCP server on stdio, and headless runs of commands"
 publish = false
+autotests = false
 
 [lints]
 workspace = true
@@ -37,6 +38,7 @@ diacraft-svg = { workspace = true }
 diacraft-vsdx = { workspace = true }
 log = { workspace = true }
 serde_json = { workspace = true }
+sha2 = { version = "0.11.2", default-features = false }
 terminal_size = { workspace = true }
 unicode-width = { workspace = true }
 
@@ -53,8 +55,13 @@ mimalloc = { workspace = true }
 # The tests open BPMN models, whose shapes come from a stencil that is a file beside an installed program; here the tables make them, as in the app's tests.
 diacraft-engine = { workspace = true, features = ["stencil-tables"] }
 diacraft-testkit = { workspace = true }
+diacraft-testkit-base = { workspace = true }
 proptest = { workspace = true }
 
 # The tests of the colours and the width run the program in a pseudo-terminal (Unix only).
 [target.'cfg(unix)'.dev-dependencies]
 rustix = { workspace = true }
+
+[[test]]
+name = "it"
+path = "../../integration-tests/apps/diacraft-cli/it/main.rs"

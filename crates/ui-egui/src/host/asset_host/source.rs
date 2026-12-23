@@ -1,6 +1,14 @@
+//! Where the window gets its assets from: its host, or, with none, the program.
+
+use std::sync::Arc;
+
+use egui::Context;
+
+use super::{Asset, AssetHost, EnglishDictionaries, Fetch, embedded};
 
 /// Where the window gets its assets from: its host, or, with none, the program. A copy of the window's own, so that a window can ask for an asset while it holds another part of itself.
 #[derive(Clone, Default)]
+pub(crate) struct Source(pub(super) Option<Arc<dyn AssetHost>>);
 
 impl Source {
     /// Where `asset` stands: asked of the host when there is one (and asked again every frame the window needs the asset, which costs the host a look at a table), else the program's own
@@ -36,4 +44,3 @@ impl Source {
         }
     }
 }
-

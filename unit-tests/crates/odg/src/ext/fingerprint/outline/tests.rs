@@ -1,3 +1,4 @@
+use crate::ext::fingerprint::tests::custom;
 
 #[test]
 fn the_bytes_an_outline_reads_are_those_of_every_part_of_it() {
@@ -10,4 +11,3 @@ fn the_bytes_an_outline_reads_are_those_of_every_part_of_it() {
     o.handles = vec![vec![("a", "bcd")], vec![("ef", "g")]];
     assert_eq!(o.bytes(), "M 0 0".len() + 15 + 13 + 2 + (3 + 4 + 1 + 2) + (1 + 3 + 2 + 1));
 }
-

@@ -1,4 +1,4 @@
-//! **Our own geometry of the 28 Blocks DiaCraft's General batch draws**, written from the words about each look in (M18) and from the
+//! **Our own geometry of the 28 Blocks DiaCraft's General batch draws**, written from the words about each look (M18) and from the
 //! connection points, handles, locks and menu rows it records (`facts.rs`). The thirteen connectors and lines the stencil shares with Connectors (its places 29 to 41) are that stencil's masters
 //! and are not drawn here. Nothing is traced from, or measured on, another application's drawing.
 
@@ -30,7 +30,11 @@ pub(in crate::stencil) fn draw(id: &str, p: &mut Pen) {
         "blocks.double-arrow-box" => double_arrow_box(p),
         "blocks.quad-arrow-box" => quad_arrow_box(p),
         "blocks.1d-single" => block_arrow(p, false),
-        "blocks.1d-double" => double_arrow(p),
+        "blocks.1d-double" => {
+            double_arrow(p);
+            // It may glue dynamically (M12).
+            p.number("GlueType", 3.0);
+        }
         "blocks.1d-single-open" => block_arrow(p, true),
         "blocks.2d-single" => block_arrow(p, false),
         "blocks.2d-double" => double_arrow(p),
@@ -52,10 +56,11 @@ fn held(value: &str, least: &str, most: &str) -> String {
 }
 
 fn n9(v: f64) -> String {
-    super::super::super::number_text(v)
+    crate::stencil::number_text(v)
 }
 
 /// Three equal rectangles, each a step to the right and down behind the one before; the front one takes the text.
+#[expect(clippy::cast_possible_truncation, reason = "step is 0, 1 or 2, a whole number, so the cast is exact")]
 fn layered_box(p: &mut Pen) {
     // The front face is at the top left; the spec's text block is centred at 0.43 across and 0.596 up, 0.861 wide and 0.809 high.
     let (front_w, front_h) = (0.861, 0.809);

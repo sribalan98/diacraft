@@ -5,19 +5,20 @@
 //! As wrote is the drawing's own from then on, and a later Save writes the same page into it, the first when that page is gone. While the drawing has a page that its file does not hold, it
 //! stays unsaved, so that closing it asks ([`SceneState::lacks_pages`]).
 //!
-//! **What is written is read back** before any file is, within the budgets that the reader opens a file with: a page that DiaCraft could not open again is refused in words.
+//! **What is written is read back** by the scene before it gives its text, within the budgets that the reader opens a file with: a page that DiaCraft could not open again is
+//! refused in words, and no file is written.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use diacraft_doc::{Document, Page};
-use diacraft_scenejson::write::{WriteError, carrier};
+use diacraft_scenejson::write::carrier;
 use serde_json::{Value, json};
 
-use super::{Drawing, Made, Picture, Settle, Why, Writer, draw_page, export_renderer, refused_save, skipped_json};
+use super::{Drawing, Made, Picture, Settle, Why, Writer, draw_page, export_renderer, skipped_json};
 use crate::across::{Carried, Options};
 use crate::draw::{SceneMade, SceneRequest, make_scene, scene_refused};
-use crate::error::{bad, failed, macros_not_allowed};
+use crate::error::{NotMade, bad, failed, macros_not_allowed};
 use crate::file::{EXCALIDRAW_SAVE_TYPE, ExcalidrawExport, FileFormat, OpenFile, SceneState, scene_limits, write_target};
 use crate::session::Restamp;
 use crate::{Result, Session};
@@ -52,13 +53,13 @@ pub(in crate::cmd) struct SceneCopy {
 }
 
 /// **The first half of a save as a scene**, as the other makers of `make_save` are: the file made in memory, which writes no file and changes no session.
-pub(super) fn make(s: &Session, cmd: &str, path: &Path, target: PathBuf, asked: Asked) -> Result<Made> {
+pub(super) fn make(s: &Session, cmd: &str, path: &Path, target: PathBuf, asked: Asked) -> std::result::Result<Made, NotMade> {
     let crate::session::SaveInputs { doc, source, .. } = s.save_inputs().ok_or_else(|| failed(cmd, "no document open"))?;
     let own = source.as_ref().filter(|file| !asked.by_extension && file.format() == Some(FileFormat::Excalidraw));
     let left_out = own.map(OpenFile::asked).unwrap_or_default().union(asked.options);
     let macros = super::drawio::macro_parts(&doc);
     if macros > 0 && !left_out.drop_macros {
-        return Err(macros_not_allowed(cmd, format!("the drawing could not be saved: {NO_MACROS}")));
+        return Err(macros_not_allowed(cmd, format!("the drawing could not be saved: {NO_MACROS}")).into());
     }
     let wanted = own.and_then(OpenFile::scene).map(|state| state.page).filter(|page| doc.page(*page).is_some()).or(asked.page);
     let page = page_of(cmd, &doc, wanted)?;
@@ -102,8 +103,8 @@ pub(super) fn export(
     drawing: &Drawing,
 ) -> Result<Value> {
     check_choices(cmd, p, form)?;
-    refuse_a_stencil(s, cmd)?;
-    let doc = s.document().ok_or_else(|| failed(cmd, "no document open"))?;
+    super::drawio::refuse_a_stencil(s, cmd, Why::StencilToExcalidraw)?;
+    let doc = s.document_or(cmd)?;
     let page = page_of(cmd, doc, page)?;
     let mut made = scene_of(s, cmd, doc, page)?;
     made.written.name = super::drawio::name_of(path);
@@ -156,11 +157,6 @@ fn check_choices(cmd: &str, p: &Value, form: ExcalidrawExport) -> Result<()> {
     }
 }
 
-/// A stencil is not saved as a scene, in a picture or not.
-fn refuse_a_stencil(s: &Session, cmd: &str) -> Result<()> {
-    if s.is_stencil() { Err(refused_save(cmd, Why::StencilToExcalidraw, true)) } else { Ok(()) }
-}
-
 /// The page `page` of the drawing, the first that is not a background when `None`.
 fn page_of<'d>(cmd: &str, doc: &'d Document, page: Option<u32>) -> Result<&'d Page> {
     match page {
@@ -170,39 +166,28 @@ fn page_of<'d>(cmd: &str, doc: &'d Document, page: Option<u32>) -> Result<&'d Pa
 }
 
 /// The file of one page, in memory, or the refusal in words: nothing is written either way.
-fn scene_of(s: &Session, cmd: &str, doc: &Document, page: &Page) -> Result<SceneText> {
-    let (made, limits) = scene(s, cmd, doc, page.id, None)?;
-    let bytes = made.scene.file(made.paper).map_err(|e| scene_refused(e).into_engine(cmd))?;
-    reads_back(cmd, &bytes, &limits)?;
+fn scene_of(s: &Session, cmd: &str, doc: &Document, page: &Page) -> std::result::Result<SceneText, NotMade> {
+    let made = scene(s, cmd, doc, page.id, None)?;
+    let bytes = made.scene.file(made.paper).map_err(|e| scene_refused(e).into_not_made(cmd))?;
     Ok(SceneText { bytes, elements: made.scene.len(), written: made.written })
 }
 
 /// The clipboard text of the shapes `only` of a page, or of the whole page.
 pub(in crate::cmd) fn scene_copy(s: &Session, cmd: &str, page: u32, only: Option<&[u32]>) -> Result<SceneCopy> {
-    let doc = s.document().ok_or_else(|| failed(cmd, "no document open"))?;
-    let (mut made, limits) = scene(s, cmd, doc, page, only)?;
+    let doc = s.document_or(cmd)?;
+    let mut made = scene(s, cmd, doc, page, only)?;
     let bytes = made.scene.clipboard().map_err(|e| scene_refused(e).into_engine(cmd))?;
-    reads_back(cmd, &bytes, &limits)?;
     let text = String::from_utf8(bytes).map_err(|_| crate::error::internal(cmd, "the scene is not UTF-8"))?;
     // A copy is of one page by its name.
     made.written.notes.retain(|note| note.class != PAGES_LEFT_OUT);
     Ok(SceneCopy { text, elements: made.scene.len(), written: made.written })
 }
 
-fn scene(s: &Session, cmd: &str, doc: &Document, page: u32, only: Option<&[u32]>) -> Result<(SceneMade, diacraft_scenejson::Limits)> {
+fn scene(s: &Session, cmd: &str, doc: &Document, page: u32, only: Option<&[u32]>) -> std::result::Result<SceneMade, NotMade> {
     let limits = scene_limits();
     let now = s.now().unwrap_or(0).saturating_mul(1000);
     let request = SceneRequest { page, only, limits: &limits, now };
-    let made = make_scene(doc, &mut export_renderer(), &request).map_err(|problem| problem.into_engine(cmd))?;
-    Ok((made, limits))
-}
-
-/// Refuses a scene that DiaCraft's own reader would not open.
-fn reads_back(cmd: &str, bytes: &[u8], limits: &diacraft_scenejson::Limits) -> Result<()> {
-    match diacraft_scenejson::read(bytes, limits) {
-        Ok(_) => Ok(()),
-        Err(e) => Err(scene_refused(WriteError { class: e.class, words: e.words }).into_engine(cmd)),
-    }
+    make_scene(doc, &mut export_renderer(), &request).map_err(|problem| problem.into_not_made(cmd))
 }
 
 /// The word an answer says for the form: the extension, with no dot in it.

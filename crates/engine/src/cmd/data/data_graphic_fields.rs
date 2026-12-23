@@ -2,33 +2,31 @@
 //! `data_graphic.field`, its tick, and `data_graphic.position`, which moves the items of a field. The rules are named in `draw/data_graphic/data_fields.rs`. The two that change a drawing are
 //! one undo step each, and a call that changes nothing is no step.
 
-use std::collections::HashMap;
-
 use serde_json::{Map, Value, json};
 
-use super::data_graphic_json as json_of;
-use super::params::{optional_bool, optional_whole, page_for};
-use super::{CommandSpec, has_document, optional_text, required_text};
 use crate::Session;
-use crate::draw::data_graphic::MAX_HOSTS;
+use crate::cmd::data_graphic::floors;
+use crate::cmd::data_graphic_json as json_of;
+use crate::cmd::params::{optional_bool, target_page};
+use crate::cmd::{CommandSpec, has_document, optional_text, required_text};
 use crate::draw::data_graphic::data_fields::{self, Changed, FieldNode, PageField, Source};
 use crate::draw::data_graphic::definition::{ColoringMethod, ItemType, MAX_FIELD_CHARS, Position};
 use crate::draw::data_graphic::look::Look;
-use crate::error::{Result, bad, failed, shown};
+use crate::error::{Result, bad, shown};
 use crate::undo_label;
 
-pub(super) fn specs() -> Vec<CommandSpec> {
+pub(in crate::cmd) fn specs() -> Vec<CommandSpec> {
     vec![
         cmd!(
             query "data_graphic.fields",
             "Data Graphic Fields",
             ["Data", "Show/Hide"],
             None,
-            "page: whole number, optional, the id of the page (default: the first page holding all the shapes of ids, else the first page that is not a background); \
-             ids: array of 1 to 256 whole numbers, optional, the shapes the ticks are about (default: for each field, the shapes of the page that hold it). \
-             It answers nodes, what the Data Graphic Fields pane lists: a node of kind data_set for each data set of the drawing, with its id set, its name as title and its \
-             columns that show, in the order of the External Data window's tabs, then a node of kind shape_data, titled Shape Data, with the fields of the shapes that no column \
-             names. Each field says whether it holds a number, how many shapes hold it, whether none, some or all of the shapes asked about show it, and the item Configure opens",
+            "page: whole number, optional. The id of the page (default: the first page holding all the shapes of ids, else the first page that is not a background); ids: array \
+             of 1 to 256 whole numbers, optional. The shapes the ticks are about (default: for each field, the shapes of the page that hold it). It answers nodes, what the \
+             Data Graphic Fields pane lists. There is a node of kind data_set for each data set of the drawing, with its id set, its name as title and its columns that show, \
+             in the order of the External Data window's tabs. Then comes a node of kind shape_data, titled Shape Data, with the fields of the shapes that no column names. Each \
+             field says whether it holds a number, how many shapes hold it, whether none, some or all of the shapes asked about show it, and the item Configure opens",
             has_document,
             list_fields
         ),
@@ -37,16 +35,16 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "Data Graphic Field",
             ["Data", "Show/Hide"],
             None,
-            "field: text, the name of a field, in any letter case, with or without braces around it: the heading a data set's column shows or the label of a Shape Data field; \
-             on: boolean, true shows the field and false hides it; \
-             type: text, optional, with on true, text, data_bar, icon_set or color_by_value, the type of item to give (default: the type of the drawing's last item of the field); \
-             style: text, optional, with on true, a style of the type as data_graphic.item names them, such as Text callout, Progress bar or Traffic signal 1 (a style alone names its type, and a type alone takes its default style); \
-             coloring_method: text, optional, with type color_by_value, unique or range, how the colours are picked (default: ranges for a field of numbers, else unique values); \
-             ids: array of 1 to 256 whole numbers, optional, the shapes (default: the shapes of the page that hold the field, or when hiding the shapes that show it); \
-             page: whole number, optional, the id of the page (default: the first page holding all the shapes of ids, else the first page that is not a background). \
-             Showing a field gives each shape an item of it, and shapes that share a data graphic with shapes not named get one of their own. \
-             With type or style a shape that has an item of that type on the field gets the style in its place, and the others get a new item (the Data Graphics gallery's tiles). \
-             Showing a field a shape shows already, giving a shape the style it has, or hiding a field it does not show, is no undo step",
+            "field: text, the name of a field, in any letter case, with or without braces around it. It is the heading a data set's column shows or the label of a Shape \
+             Data field; on: boolean, true shows the field and false hides it; type: text, optional, with on true. It is text, data_bar, icon_set or color_by_value, the \
+             type of item to give (default: the type of the drawing's last item of the field); style: text, optional, with on true. It is a style of the type as \
+             data_graphic.item names them, such as Text callout, Progress bar or Traffic signal 1. A style alone names its type, and a type alone takes its default \
+             style; coloring_method: text, optional, with type color_by_value. It is unique or range, how the colours are picked (default: ranges for a field of \
+             numbers, else unique values); ids: array of 1 to 256 whole numbers, optional. The shapes (default: the shapes of the page that hold the field, or when \
+             hiding the shapes that show it); page: whole number, optional. The id of the page (default: the first page holding all the shapes of ids, else the first \
+             page that is not a background). Showing a field gives each shape an item of it, and shapes that share a data graphic with shapes not named get one of their \
+             own. With type or style a shape that has an item of that type on the field gets the style in its place, and the others get an item of their own (the Data \
+             Graphics gallery's tiles). Showing a field a shape shows already, giving a shape the style it has, or hiding a field it does not show, is no undo step",
             has_document,
             field
         ),
@@ -55,12 +53,12 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "Data Graphic Position",
             ["Data", "Data Graphics"],
             None,
-            "field: text, the name of a field, in any letter case, with or without braces around it: the heading a data set's column shows or the label of a Shape Data field; \
-             horizontal: number from 0 to 6 or far_left, left_edge, left, center, right, right_edge or far_right, optional; \
-             vertical: number from 0 to 6 or below, bottom_edge, bottom, middle, top, top_edge or above, optional; \
-             ids: array of 1 to 256 whole numbers, optional, the shapes (default: the shapes of the page that show the field); \
-             page: whole number, optional, the id of the page (default: the first page holding all the shapes of ids, else the first page that is not a background). \
-             It needs horizontal, vertical or both, and moves only the items of that field",
+            "field: text, the name of a field, in any letter case, with or without braces around it. It is the heading a data set's \
+             column shows or the label of a Shape Data field; horizontal: optional. A number from 0 to 6 or far_left, left_edge, left, \
+             center, right, right_edge or far_right; vertical: optional. A number from 0 to 6 or below, bottom_edge, bottom, middle, top, \
+             top_edge or above; ids: array of 1 to 256 whole numbers, optional. The shapes (default: the shapes of the page that show the \
+             field); page: whole number, optional. The id of the page (default: the first page holding all the shapes of ids, else the \
+             first page that is not a background). It needs horizontal, vertical or both, and moves only the items of that field",
             has_document,
             position
         ),
@@ -69,20 +67,10 @@ pub(super) fn specs() -> Vec<CommandSpec> {
 
 /// The shapes a call names, when it names any.
 fn named(p: &Value, cmd: &str) -> Result<Option<Vec<u32>>> {
-    let words = || bad(cmd, format!("`ids` must be an array of 1 to {MAX_HOSTS} shape ids"));
     match p.get("ids") {
         None | Some(Value::Null) => Ok(None),
-        Some(Value::Array(items)) if !items.is_empty() && items.len() <= MAX_HOSTS => {
-            items.iter().map(|v| v.as_u64().and_then(|n| u32::try_from(n).ok()).ok_or_else(words)).collect::<Result<Vec<_>>>().map(Some)
-        }
-        Some(_) => Err(words()),
+        Some(_) => crate::cmd::data_graphic::named(p, cmd).map(Some),
     }
-}
-
-fn page_of(s: &Session, p: &Value, ids: &[u32], cmd: &str) -> Result<u32> {
-    let named = optional_whole(p, "page", cmd)?;
-    let doc = s.document().ok_or_else(|| failed(cmd, "no document open"))?;
-    page_for(doc, named, ids, cmd)
 }
 
 /// The label `field` names, without the braces an item writes it in.
@@ -93,11 +81,6 @@ fn label_of(p: &Value, cmd: &str) -> Result<String> {
         return Err(bad(cmd, format!("`field` is the label of a Shape Data field, like Cost; not `{}`", shown(text))));
     }
     Ok(label.to_owned())
-}
-
-/// The highest shape id the session has given on each page: a new id is above it.
-fn floors(s: &Session) -> HashMap<u32, u32> {
-    s.document().map(|doc| doc.pages.iter().map(|p| (p.id, s.id_floor(p.id))).collect()).unwrap_or_default()
 }
 
 /// Keeps the ids a change gave, so that none is given again.
@@ -130,8 +113,8 @@ fn node_json(node: &FieldNode) -> Value {
 fn list_fields(s: &mut Session, p: &Value) -> Result<Value> {
     const ID: &str = "data_graphic.fields";
     let ids = named(p, ID)?;
-    let page = page_of(s, p, ids.as_deref().unwrap_or_default(), ID)?;
-    let doc = s.document().ok_or_else(|| failed(ID, "no document open"))?;
+    let page = target_page(s, p, ids.as_deref().unwrap_or_default(), ID)?;
+    let doc = s.document_or(ID)?;
     let found = data_fields::page_fields(doc, page, ids.as_deref()).map_err(|e| e.into_engine(ID))?;
     let nodes: Vec<Value> = found.nodes.iter().map(node_json).collect();
     Ok(json!({"page": page, "nodes": nodes, "left_out": found.left_out}))
@@ -167,7 +150,7 @@ fn field(s: &mut Session, p: &Value) -> Result<Value> {
         return Err(bad(ID, "`type` and `style` go with `on` true: hiding a field takes every item of it away"));
     }
     let ids = named(p, ID)?;
-    let page = page_of(s, p, ids.as_deref().unwrap_or_default(), ID)?;
+    let page = target_page(s, p, ids.as_deref().unwrap_or_default(), ID)?;
     let given = floors(s);
     let step = match (&look, on) {
         (Some(_), _) => undo_label::APPLY_CALLOUT,
@@ -205,7 +188,7 @@ fn position(s: &mut Session, p: &Value) -> Result<Value> {
     let read = json_of::default_position(&Value::Object(given), Position::default(), ID)?;
     let to = (across.then_some(read.horizontal), up.then_some(read.vertical));
     let ids = named(p, ID)?;
-    let page = page_of(s, p, ids.as_deref().unwrap_or_default(), ID)?;
+    let page = target_page(s, p, ids.as_deref().unwrap_or_default(), ID)?;
     let given = floors(s);
     let changed = s.edit_if("Position data graphic", |doc| {
         let changed = data_fields::place(doc, page, ids.as_deref(), &label, to, given).map_err(|e| e.into_engine(ID))?;

@@ -27,4 +27,3 @@ fn the_size_locks_keep_an_axis_or_the_proportions_or_the_whole_size() {
     assert_eq!(both.size((2.0, 1.0), (Some(2.0), Some(1.0))), to(2.0, 1.0, false), "no change is no refusal");
     assert_eq!(SizeLocks { width: true, height: false, aspect: true }.size((2.0, 1.0), (None, Some(3.0))), Sizes::Refused);
 }
-

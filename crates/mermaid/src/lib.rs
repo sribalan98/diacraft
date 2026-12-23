@@ -8,6 +8,8 @@
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 #![forbid(unsafe_code)]
 
+pub mod notes;
+
 mod arrow;
 mod chart;
 mod cursor;
@@ -15,12 +17,9 @@ mod draft;
 mod error;
 mod header;
 mod ident;
-#[cfg(kani)]
-mod kani_proofs;
 mod label;
 mod limits;
 mod metadata;
-pub mod notes;
 mod outline;
 mod parse;
 mod preface;
@@ -83,4 +82,9 @@ pub fn read(bytes: &[u8]) -> Result<Flowchart, Error> {
 }
 
 #[cfg(test)]
+#[path = "../../../unit-tests/crates/mermaid/src/lib/tests.rs"]
 mod tests;
+
+#[cfg(kani)]
+#[path = "../../../kani-tests/crates/mermaid/src/lib/kani_proofs.rs"]
+mod kani_proofs;

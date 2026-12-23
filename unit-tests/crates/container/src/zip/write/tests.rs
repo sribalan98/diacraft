@@ -1,6 +1,7 @@
 use super::*;
 
 /// Bytes that deflate to about their own size.
+pub(super) fn noise(len: usize) -> Vec<u8> {
     let mut state = 0x9E37_79B9_7F4A_7C15u64;
     (0..len)
         .map(|_| {
@@ -60,9 +61,11 @@ fn a_worker_that_panics_is_an_error_in_the_place_of_its_entry_and_nothing_after_
     let big = noise(200_000);
     let items = [
         Add { name: "a.bin", data: &big, how: Pack::Smallest },
+        Add { name: "b.bin", data: &big, how: Pack::Smallest },
         Add { name: "c.bin", data: &big, how: Pack::Smallest },
         Add { name: "d.bin", data: &big, how: Pack::Smallest },
     ];
+    crate::fault::arm_pack_panic(Some("b.bin"));
     for threads in [2, 7, 31] {
         let mut writer = ArchiveWriter::new();
         let error = writer.add_many(&items, Workers::new(threads)).err();
@@ -72,3 +75,5 @@ fn a_worker_that_panics_is_an_error_in_the_place_of_its_entry_and_nothing_after_
         );
         assert_eq!(writer.len(), 1, "{threads} threads: the entry before it is written and none after it");
     }
+    crate::fault::arm_pack_panic(None);
+}

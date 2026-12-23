@@ -1,5 +1,5 @@
 //! Org Chart > Shapes > Card Styles: the gallery of the default and the twelve style families. Its label
-//! and its control id (`OrgChartCardStyles`) are DiaCraft's own: the reference's Change Style is the gallery of the families (owner ruling Q39-B (a), `org_family_ui.rs`).
+//! and its control id (`OrgChartCardStyles`) are DiaCraft's own: the reference's Change Style is the gallery of the families (`features/org/family.rs`).
 //!
 //! The window is thin: a tile sends `window.orgChartDo {op: "style", value: id}`, which runs `orgchart.change_style` on the page on view. The list and the names are the engine's
 //! (`orgchart.styles`), and **a tile's picture is the family itself**, drawn by the renderer from `org_style::sample`: a chart of three cards put through the very command, so a tile cannot
@@ -8,23 +8,19 @@
 //! The tile of the family the page wears has the accent's ring and a tint; the tile the keyboard is on has a second ring outside it in the text colour, so that the two are told apart when they
 //! are the same tile and when they are not. The menu scrolls and follows the focus in a short window (`widgets::menu_scroll`).
 
-use std::collections::HashMap;
-
 use diacraft_engine::draw::relayout::org_style;
 use diacraft_i18n::{nc_, tc};
-use diacraft_render::{Renderer, View};
-use egui::{
-    ColorImage, Context, CornerRadius, EventFilter, Id, Key, Modifiers, Rect, RichText, Sense, Stroke, StrokeKind, TextureHandle, TextureOptions, Ui,
-    pos2, vec2,
-};
+use diacraft_render::Renderer;
+use egui::{Context, CornerRadius, EventFilter, Id, Key, Modifiers, Rect, RichText, Sense, Stroke, StrokeKind, TextureHandle, Ui, pos2, vec2};
 use serde_json::{Value, json};
 
 use crate::app::DiacraftApp;
 use crate::help::ScreenTips as _;
-use crate::i18n::ribbon_label;
 use crate::ribbon::controls::{Cx, chosen};
-use crate::theme::{self, size};
-use crate::widgets;
+use crate::tile_pictures::{TilePictures, tile_picture};
+use crate::window::i18n::ribbon_label;
+use crate::window::theme::{self, size};
+use crate::window::widgets;
 
 /// The tiles in a row of the gallery, a tile's size in points, and the height of the picture in it.
 const COLUMNS: usize = 4;
@@ -42,7 +38,7 @@ pub struct Gallery {
     list: Vec<(String, String)>,
     /// Why the list could not be read: the next opening asks again and the menu says why meanwhile.
     error: Option<String>,
-    pictures: HashMap<(String, u32), TextureHandle>,
+    pictures: TilePictures<String>,
 }
 
 /// One tile.
@@ -51,6 +47,8 @@ struct Tile<'a> {
     name: &'a str,
     picture: Option<TextureHandle>,
     current: bool,
+}
+
 impl Gallery {
     /// The menu closed after a failed list: the next opening asks the engine again.
     pub(crate) fn forget_failure(&mut self) {
@@ -84,15 +82,7 @@ impl DiacraftApp {
 
     /// The picture of the tile of family `id` at `width` pixels, drawn when it is not kept.
     fn org_style_picture(&mut self, ctx: &Context, renderer: &mut Option<Renderer>, id: &str, width: u32) -> Option<TextureHandle> {
-        let key = (id.to_owned(), width);
-        if let Some(kept) = self.ui.org_styles.pictures.get(&key) {
-            return Some(kept.clone());
-        }
-        // A zoom or a screen of another scale asks for another width: the pictures of the width before are let go, so that the cache holds one set.
-        self.ui.org_styles.pictures.retain(|(_, kept), _| *kept == width);
-        let made = draw_picture(ctx, renderer.get_or_insert_with(Renderer::new), id, width)?;
-        self.ui.org_styles.pictures.insert(key, made.clone());
-        Some(made)
+        self.ui.org_styles.pictures.kept_or(width, id.to_owned(), || draw_picture(ctx, renderer.get_or_insert_with(Renderer::new), id, width))
     }
 }
 
@@ -105,17 +95,8 @@ impl std::fmt::Debug for Gallery {
 /// The picture of the family `id`, `width` pixels wide, or `None` when it could not be drawn.
 fn draw_picture(ctx: &Context, renderer: &mut Renderer, id: &str, width: u32) -> Option<TextureHandle> {
     let doc = org_style::sample(id).ok()?;
-    let page = doc.first_foreground_page()?.id;
-    let view = View::fit_page(&doc, page, f64::from(width) / org_style::SAMPLE_WIDTH)?;
-    let rendered = renderer.render(&doc, page, &view);
-    let size = [usize::try_from(rendered.width).ok()?, usize::try_from(rendered.height).ok()?];
-    if rendered.rgba_premul.len() != size[0].checked_mul(size[1])?.checked_mul(4)? {
-        return None;
-    }
-    let image = ColorImage::from_rgba_premultiplied(size, &rendered.rgba_premul);
-    Some(ctx.load_texture(format!("org-style-tile-{id}-{width}"), image, TextureOptions::LINEAR))
-}
-
+    let zoom = f64::from(width) / org_style::SAMPLE_WIDTH;
+    tile_picture(ctx, renderer, &doc, |_| Some(zoom), format!("org-style-tile-{id}-{width}"))
 }
 
 fn tile(app: &mut DiacraftApp, ui: &mut Ui, cx: Cx, enabled: bool, spec: &Tile<'_>) -> Id {
@@ -222,6 +203,5 @@ pub(crate) fn gallery_menu(app: &mut DiacraftApp, ui: &mut Ui, cx: Cx) {
 }
 
 #[cfg(test)]
-mod tests {
-    /// CodeRabbit s5-13 #7: a zoom draws the pictures at a new width. The set of the width before is let go, so the cache holds one set.
-}
+#[path = "../../../../../unit-tests/crates/ui-egui/src/features/org/style/tests.rs"]
+mod tests;

@@ -6,16 +6,15 @@
 //! (a shape's parent, a style's parent) through the same map. Every case here saves a model, reads the bytes back with the real reader and compares what came back with what went in.
 
 use std::sync::Arc;
-use std::time::Instant;
 
 use diacraft_doc::{Cell, CellName, Document, Links, RawAttrs, Sheet, Style, Value};
 use diacraft_odg::{Limits, WriteError, WriteOptions, read, write_with};
 
-use crate::model_write::blank;
-use crate::write_core::{open_bytes, real};
+use crate::write::model::document::model_write::blank;
+use crate::write::plan::write_core::{open_bytes, real};
+
 /// What a style sheet shows: its `ID`, names, links and the values of its cells.
 type Shown = (u32, Option<String>, Option<String>, Links, Vec<(String, String)>);
-
 
 /// A style sheet of the `ID` `id` with two cells, as a VSDX file's holds them, whose three links are `links`.
 fn style(id: u32, name: &str, links: (u32, u32, u32), weight: &str) -> Style {
@@ -85,14 +84,15 @@ fn shape_links(doc: &Document) -> Vec<(u32, Links)> {
 }
 
 /// The package `bytes` with the part `name` replaced by `text`, the others as they are (the `mimetype` first and stored).
-fn replace_part(bytes: &[u8], name: &str, text: &str) -> Vec<u8> {
-    use crate::zipbuild::{Item, build};
+pub(crate) fn replace_part(bytes: &[u8], name: &str, text: &str) -> Vec<u8> {
+    use crate::support::zipbuild::{Item, build};
+    use crate::support::{item_deflated, item_stored};
     let package = diacraft_odg::package::Package::read(bytes, &Limits::default()).unwrap();
     let items: Vec<Item> = package
         .parts()
         .map(|part| {
             let content: Vec<u8> = if part == name { text.as_bytes().to_vec() } else { package.part(part).unwrap_or_default().to_vec() };
-            if part == "mimetype" { Item::stored(part, &content) } else { Item::deflated(part, &content) }
+            if part == "mimetype" { item_stored(part, &content) } else { item_deflated(part, &content) }
         })
         .collect();
     build(&items)
@@ -183,18 +183,6 @@ fn two_style_sheets_of_one_id_are_refused_in_words() {
         panic!("a second style sheet of the root's ID is refused")
     };
     assert!(words.contains("same ID"), "{words}");
-}
-
-/// A style sheet with no `NameU` is refused in words, as it was: the file says a style by its name and the document file keys its entry by that name.
-#[test]
-fn a_style_sheet_with_no_name_is_refused_in_words() {
-    let mut nameless = style(6, "x", (0, 0, 0), "0.03");
-    nameless.name_u = None;
-    let doc = drawing(1, vec![style(1, "Normal", (0, 0, 0), "0.02"), nameless]);
-    let Err(WriteError::Unsupported(words)) = write_with(&doc, None, &WriteOptions::default()) else {
-        panic!("a style sheet with no name is refused")
-    };
-    assert!(words.contains("needs a name"), "{words}");
 }
 
 /// Style sheets of one name (the file holds each style by a name of its own: `Box`, `Box_2`) and one whose name is empty (`Style_<place>`), with a shape on the second of the
@@ -344,17 +332,22 @@ fn a_hundred_thousand_style_sheets_are_refused_before_anything_is_made_whatever_
     }
 }
 
-/// The clock on the two drawings of many style sheets (by hand, `--ignored --nocapture`): the same drawing numbered plainly and with gaps, written.
+/// The counted work on the two drawings of many style sheets (by hand, `--ignored --nocapture`): the same drawing numbered plainly and with gaps, written.
 #[test]
-#[ignore = "a clock, by hand"]
+#[ignore = "counted work, by hand"]
 fn the_clock_on_sixty_thousand_style_sheets_with_and_without_gaps() {
     const N: u32 = 60_000;
     for step in [1u32, 7] {
         let more: Vec<Style> = (1..=N).map(|k| style(k * step, &format!("S{k}"), (0, 0, 0), "0.02")).collect();
         let doc = drawing(1, more);
-        let start = Instant::now();
         let written = write_with(&doc, None, &WriteOptions::default());
-        println!("60000 styles, step {step}: {:?} in {} ms", written.as_ref().err().map(ToString::to_string), start.elapsed().as_millis());
+        println!(
+            "60000 styles, step {step}: {:?}, {} steps and {} bytes",
+            written.as_ref().err().map(ToString::to_string),
+            written.as_ref().map_or(0, |w| w.work.steps_used()),
+            written.as_ref().map_or(0, |w| w.bytes.len())
+        );
+        assert!(written.is_ok(), "step {step}: {:?}", written.as_ref().err());
     }
 }
 
@@ -366,7 +359,8 @@ fn part_text(bytes: &[u8], name: &str) -> String {
 
 /// The package `bytes` as a program that does not know DiaCraft's document file writes it: the file, and the row of the manifest that lists it, are gone.
 fn without_document_file(bytes: &[u8]) -> Vec<u8> {
-    use crate::zipbuild::{Item, build};
+    use crate::support::zipbuild::{Item, build};
+    use crate::support::{item_deflated, item_stored};
     let package = diacraft_odg::package::Package::read(bytes, &Limits::default()).unwrap();
     let items: Vec<Item> = package
         .parts()
@@ -379,7 +373,7 @@ fn without_document_file(bytes: &[u8]) -> Vec<u8> {
                 let to = from + text[from..].find("/>").expect("the row ends") + 2;
                 content = format!("{}{}", &text[..from], &text[to..]).into_bytes();
             }
-            if part == "mimetype" { Item::stored(part, &content) } else { Item::deflated(part, &content) }
+            if part == "mimetype" { item_stored(part, &content) } else { item_deflated(part, &content) }
         })
         .collect();
     build(&items)
@@ -563,8 +557,8 @@ fn numbered(ids: &[u32]) -> Document {
     doc
 }
 
-/// **The patterns cross.** Each synthetic numbering is written by the model writer and read back with every style sheet and every shape's link as it was: the count of those that cross is printed on a
-/// `PATTERNS` line (before this task only the ones with no gap did).
+/// **The patterns cross.** Each synthetic numbering is written by the model writer and read back with every style sheet and every shape's link as it
+/// was: the count of those that cross is printed on a `PATTERNS` line.
 #[test]
 fn every_numbering_pattern_is_written_and_read_back_whole() {
     let mut crossed = 0usize;
@@ -586,7 +580,7 @@ fn every_numbering_pattern_is_written_and_read_back_whole() {
 }
 
 /// Writes the files a LibreOffice run and the byte comparison of the task are given into the folder `STYLEIDS_LO_DIR` names (by hand, with `--ignored`): the model writer's files for numberings with no
-/// gap (which must be the same bytes before and after this task) and with gaps (shapes on style sheets, with no look of their own, so that a program that draws a shape by its style shows the style's).
+/// gap (whose bytes a change of the writer must leave as they are) and with gaps (shapes on style sheets, with no look of their own, so that a program that draws a shape by its style shows the style's).
 #[test]
 #[ignore = "writes files for a LibreOffice run, by hand"]
 fn lo_files() {

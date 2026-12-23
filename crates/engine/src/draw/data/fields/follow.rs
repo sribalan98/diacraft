@@ -6,16 +6,17 @@
 //! whose text does not show what those rows hold**, have their texts worked out again, in the edit's own undo step. A row the edit did not change shows what it showed, and its shape is not
 //! looked at.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use diacraft_calc::{Budget, saved_field_text};
+use diacraft_calc::{Budget, saved_field_text_within};
 use diacraft_doc::{Document, MAX_SHAPE_DEPTH, Owner, Resolver, SectionKey, Shape, ShapeList, ShapeRef, TextPart};
 
-use super::super::Problem;
-use super::super::settle::{CallScope, route_recalculated_on_within};
-use super::super::sheet::changed_pages;
+use super::refresh_phases::text_room::TextRoom;
 use super::{Env, MAX_FIELDS, MAX_FIELDS_PER_CALL, Scope, fld_count, refresh_within};
+use crate::draw::Problem;
+use crate::draw::settle::{CallScope, route_recalculated_on_within};
+use crate::draw::sheet::changed_pages;
 
 /// The most shapes whose fields one edit works out again when it ends, on all its pages. The fields of the others keep the text they had, for `text.update_fields`.
 const MAX_FOLLOWED: usize = 10_000;
@@ -92,10 +93,18 @@ fn left_behind(before: &Document, doc: &Document) -> Vec<(u32, Vec<ShapeRef>)> {
 }
 
 /// Whether a field of the shape's own text shows other characters than its row holds: the row's `Value` as the edit left it, through the row's `Format`. A text the shape has from its master is
-/// read from the rows and is never behind them, and a field whose value has no text keeps the one it has.
+/// read from the rows and is never behind them, and a field whose value has no text keeps the one it has. Each row is read once, in the room a refresh gives it ([`TextRoom`]), so
+/// that a field a refresh leaves as it is for its length is not behind.
 fn is_behind(res: &Resolver<'_>, at: &ShapeRef, shape: &Shape, language: Option<&str>) -> bool {
-    shape.text.iter().flat_map(|text| text.parts.iter()).any(|part| match part {
-        TextPart::Fld { ix, text: shown } => saved_field_text(res, at, *ix, language).is_some_and(|now| now != shown.as_ref()),
+    let parts = shape.text.as_ref().map_or(&[][..], |text| text.parts.as_slice());
+    let mut room = TextRoom::of(parts);
+    let mut read = HashSet::new();
+    parts.iter().any(|part| match part {
+        TextPart::Fld { ix, .. } if read.insert(*ix) => {
+            let Some(now) = saved_field_text_within(res, at, *ix, language, room.most(*ix)) else { return false };
+            room.take(*ix, now.len());
+            room.shown(*ix) != Some(now.as_str())
+        }
         _ => false,
     })
 }
@@ -159,10 +168,5 @@ fn rows_differ(was: &Shape, now: &Shape, fields: &SectionKey) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-    use diacraft_doc::{Cell, Row, Section, Text, TextPart, Value};
-    use super::*;
-
-}
+#[path = "../../../../../../unit-tests/crates/engine/src/draw/data/fields/follow/tests.rs"]
+mod tests;

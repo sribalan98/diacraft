@@ -5,7 +5,7 @@ use egui::Context;
 use serde_json::{Value, json};
 
 use crate::app::DiacraftApp;
-use crate::format::Mix;
+use crate::features::format::Mix;
 use crate::ribbon::mini_strip;
 use crate::ribbon::palette::default_swatch;
 use crate::ribbon::spec::{Ctl, Kind};

@@ -1,30 +1,30 @@
 //! The General batch through the commands a person and a program use (the specs' M20): the catalogue's names, sizes and order against the specs' own, drops on a US and a
 //! metric page, the Quick Shapes against a saved choice, the moved and renamed masters, a perspective solid's handle and depth, the Venn groups, and saves in every format.
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+mod menu_effects;
+
+use std::sync::LazyLock;
 
 use diacraft_doc::{Document, FormulaSlot, Owner, Resolver, ShapeRef, SheetRef, TextPart};
 use serde_json::{Value, json};
 
 use super::{FAMILIES, mine};
 use crate::Session;
-use crate::draw::actions::{Behaviour, Dialog, Literal, Local};
 use crate::stencil::family_general::figure::{Facts, Kind};
 use crate::stencil::flowchart::b01_tests::every_item;
 use crate::stencil::flowchart_tests::{ink_near, render};
 use crate::stencil::hooks::blocks::{FILLED, SHARED_WITH_BLOCKS};
-use crate::stencil::look::Flag;
 use crate::stencil::{Units, catalogue, find_master, find_master_in, find_stencil};
 
+const TABLE: &str = include_str!("product.tsv");
+
+static STENCIL_OF_ROWS: LazyLock<Vec<StencilRow>> = LazyLock::new(|| {
+    rows("stencils", 7).iter().map(|row| (leak(row.get("family")), leak(row.get("stencil")), usize::try_from(row.i64("quick")).unwrap())).collect()
+});
+
 /// The stencil each family's figures are listed in, and how many Quick Shapes the reference shows above its divider.
-const STENCIL_OF: [(&str, &str, usize); 7] = [
-    ("Basic", "basic", 8),
-    ("Decorative", "decorative", 2),
-    ("Blocks", "blocks", 8),
-    ("Blocks Raised", "blocks-raised", 10),
-    ("Blocks With Perspective", "blocks-perspective", 12),
-    ("Graph and Math", "graph-math", 2),
-    ("Venn", "venn", 4),
-];
+static STENCIL_OF: StencilOf = StencilOf(&STENCIL_OF_ROWS);
+
 /// The groups whose drop turns the group (spec M8): an `.odg` save writes them.
 const TURNED_GROUPS: [&str; 11] = [
     "decorative.horizontal-scroll",
@@ -54,13 +54,44 @@ const FRAMES_KEPT: [&str; 5] = [
 /// The perspective stencil's Vanishing point has no size, and an `.odg` outline needs one.
 const NO_SIZE: &str = "blocks-perspective.vanishing-point";
 
-/// The one-dimensional figures drawn as groups, which an `.odg` save does not write yet (`docs/gaps.md`).
+/// The one-dimensional figures drawn as groups, whose ends an `.odg` holds in DiaCraft's data alone, as its save says.
 const LINE_GROUPS: [&str; 4] =
     ["blocks.1d-single", "blocks.1d-single-open", "blocks-perspective.1d-left-right-arrow", "blocks-perspective.1d-up-down-arrow"];
+
+#[derive(Clone, Copy)]
+pub(super) struct StencilOf(&'static LazyLock<Vec<StencilRow>>);
+
+type StencilRow = (&'static str, &'static str, usize);
 
 /// What a save keeps of one dropped figure: its master's name, every vertex it draws (a kind and two coordinates rounded to a ten-thousandth) and its count of members.
 type Kept = (String, Vec<(usize, i64, i64)>, usize);
 
+impl std::ops::Deref for StencilOf {
+    type Target = Vec<StencilRow>;
+
+    fn deref(&self) -> &Self::Target {
+        std::ops::Deref::deref(&self.0)
+    }
+}
+
+impl IntoIterator for StencilOf {
+    type Item = StencilRow;
+    type IntoIter = std::iter::Copied<std::slice::Iter<'static, StencilRow>>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.0.iter().copied()
+    }
+}
+
+fn rows(case: &str, count: usize) -> Vec<diacraft_testkit_base::tsv::Row> {
+    let rows: Vec<_> = diacraft_testkit_base::tsv::rows(TABLE).into_iter().filter(|row| row.get("case") == case).collect();
+    assert_eq!(rows.len(), count, "{case}");
+    rows
+}
+
+fn leak(text: &str) -> &'static str {
+    Box::leak(text.to_owned().into_boxed_str())
+}
 
 fn facts_of(family: &str) -> &'static [Facts] {
     FAMILIES.iter().find(|(name, _)| *name == family).map(|(_, facts)| *facts).unwrap()
@@ -145,8 +176,9 @@ fn resize(s: &mut Session, id: u32, width: f64, height: f64) {
 
 #[test]
 fn the_catalogue_lists_each_master_with_the_name_the_order_and_the_sizes_its_spec_records() {
+    assert_eq!(STENCIL_OF.len(), 7);
     let mut bad = Vec::new();
-    for (family, stencil, quick) in STENCIL_OF {
+    for (family, stencil, quick) in STENCIL_OF.iter().copied() {
         let spec = find_stencil(stencil).unwrap_or_else(|| panic!("{stencil} ships"));
         let mut facts: Vec<&Facts> = facts_of(family).iter().filter(|f| mine(f)).collect();
         facts.sort_by_key(|f| f.place);
@@ -198,13 +230,15 @@ fn the_catalogue_lists_each_master_with_the_name_the_order_and_the_sizes_its_spe
 }
 
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "a family's figure list is small, exact in f64")]
 fn every_master_drops_by_its_name_on_a_us_page_and_a_metric_page_at_its_size_there() {
+    assert_eq!(STENCIL_OF.len(), 7);
     for units in [Units::Us, Units::Metric] {
         let mut s = session();
         if units == Units::Metric {
             metric(&mut s);
         }
-        for (family, stencil, _) in STENCIL_OF {
+        for (family, stencil, _) in STENCIL_OF.iter().copied() {
             for (n, f) in facts_of(family).iter().filter(|f| mine(f)).enumerate() {
                 let (x, y) = ((n % 6) as f64 * 1.3 + 1.0, (n / 6) as f64 * 0.9 + 1.0);
                 let answer = drop_in(&mut s, stencil, f.name, x, y);
@@ -255,26 +289,13 @@ fn a_saved_choice_of_basic_shapes_quick_shapes_wins_over_the_reference_eight_thr
 #[test]
 fn the_moved_stars_and_cross_and_the_ribbon_are_found_by_their_former_ids_and_names() {
     let (basic, decorative) = (find_stencil("basic").unwrap(), find_stencil("decorative").unwrap());
-    for (key, id) in [
-        ("decorative.star-5", "decorative.star-5"),
-        ("5-Point Star", "decorative.star-5"),
-        ("decorative.star-6", "decorative.star-6"),
-        ("6-Point Star", "decorative.star-6"),
-        ("decorative.cross", "decorative.cross"),
-        ("Cross", "decorative.cross"),
-    ] {
+    for row in rows("stars", 6) {
+        let (key, id) = (row.get("key"), row.get("master"));
         assert_eq!(find_master_in(decorative, key).map(|m| m.id), Some(id), "decorative: {key}");
         assert_eq!(find_master_in(basic, key).map(|m| m.id), Some(id), "basic: {key}");
     }
-    for (key, id) in [
-        ("star_5", "decorative.star-5"),
-        ("star_6", "decorative.star-6"),
-        ("cross", "decorative.cross"),
-        ("Ribbon", "decorative.ribbon"),
-        ("Up Ribbon", "decorative.ribbon"),
-        ("decorative.up-ribbon", "decorative.ribbon"),
-        ("decorative.ribbon", "decorative.ribbon"),
-    ] {
+    for row in rows("former", 7) {
+        let (key, id) = (row.get("key"), row.get("master"));
         assert_eq!(find_master(key).map(|m| m.id), Some(id), "{key}");
     }
     // Its series stays, with the ordinal it writes as a Basic Shapes master that holds no `ObjType` (item 1, `meta/renewed.rs`).
@@ -337,6 +358,7 @@ fn a_venn_set_diagram_is_a_group_whose_regions_each_take_text() {
 }
 
 /// What a save must keep of each dropped figure: its box, its members, its connection points and handles, and every vertex it draws.
+#[expect(clippy::cast_possible_truncation, reason = "a figure's coordinates are a few inches, so their ten-thousandths fit i64")]
 fn kept(s: &Session) -> Vec<Kept> {
     let doc = s.document().unwrap();
     let page = doc.pages.iter().next().unwrap();
@@ -353,10 +375,12 @@ fn kept(s: &Session) -> Vec<Kept> {
 
 /// The specs' M20, through the commands: each master's drop lists the shown right-click items its spec records, in order, and holds the protection cells it records.
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "a family's figure list is small, exact in f64")]
 fn each_dropped_master_lists_the_shown_menu_items_of_its_spec_in_order_and_holds_its_locks() {
+    assert_eq!(STENCIL_OF.len(), 7);
     let mut bad = Vec::new();
     let mut s = session();
-    for (family, stencil, _) in STENCIL_OF {
+    for (family, stencil, _) in STENCIL_OF.iter().copied() {
         for (n, f) in facts_of(family).iter().filter(|f| mine(f)).enumerate() {
             let (x, y) = ((n % 6) as f64 * 1.3 + 1.0, (n / 6) as f64 * 0.9 + 1.0);
             let id = id_of(&drop_in(&mut s, stencil, f.name, x, y));
@@ -431,63 +455,20 @@ fn menu_item(s: &mut Session, id: u32, row: &str) -> Option<Value> {
 /// ticked as the cell says, a change is one undo step, a dialog names its Shape Data rows and writes nothing, and a formula of the figure reads each cell an effect writes.
 #[test]
 fn every_declared_menu_effect_runs_from_the_shortcut_menu_of_the_dropped_figure() {
-    let (mut declared, mut hidden) = (0, 0);
-    let mut bad = Vec::new();
-                continue;
-                let Some(does) = row.does else { continue };
-                declared += 1;
-                        bad.push(format!("{said}: a hidden row answers {refused:?}"));
-                    }
-                    hidden += 1;
-                    continue;
-                }
-                let Some(item) = menu_item(&mut s, id, row.row) else {
-                    bad.push(format!("{said}: not on the menu"));
-                    continue;
-                };
-                if item["enabled"] != true {
-                    bad.push(format!("{said}: {}", item["why"]));
-                    continue;
-                        let answer = run(&mut s, "shape.run_action", json!({"id": id, "page": page, "row": row.row}));
-                        if answer["opens"] != "ask_shape_data" || answer["rows"] != json!(fields) || s.revision() != revision {
-                            bad.push(format!("{said}: {answer}"));
-                        }
-                        continue;
-                    }
-                    other => {
-                        bad.push(format!("{said}: {other:?}"));
-                        continue;
-                    bad.push(format!("{said}: no formula reads User.{name}"));
-                }
-                let before = held(&mut s, id, name);
-                let was_ticked = item["checked"] == true;
-                let answer = run(&mut s, "shape.run_action", json!({"id": id, "page": page, "row": row.row}));
-                let after = held(&mut s, id, name);
-                    bad.push(format!("{said}: {name} {before} to {after}, answered {answer}"));
-                }
-                let ticked = menu_item(&mut s, id, row.row).is_some_and(|item| item["checked"] == true);
-                    bad.push(format!("{said}: {name} {before} to {after}, ticked {ticked}"));
-                }
-                if changed {
-                    run(&mut s, "edit.undo", json!({}));
-                    if (held(&mut s, id, name) - before).abs() > 1e-9 {
-                        bad.push(format!("{said}: undo leaves {name} changed"));
-                    }
-                    run(&mut s, "edit.redo", json!({}));
-                }
-            }
-        }
-    }
-    nothing_lost(&bad);
+    let checked = menu_effects::every_declared_effect();
+    let (declared, hidden) = (checked.declared, checked.hidden);
+    nothing_lost(&checked.bad);
     assert_eq!(declared, 212, "the rows the catalogue declares");
     assert!(hidden > 0 && hidden < declared, "declared rows the menu hides: {hidden} of {declared}");
 }
 
 /// A metric drawing with every figure of the batch dropped but those of `leave_out`, every third one resized.
+#[expect(clippy::cast_precision_loss, reason = "a family's figure list is small, exact in f64")]
 fn dropped_figures(leave_out: &[&str]) -> Session {
+    assert_eq!(STENCIL_OF.len(), 7);
     let mut s = session();
     metric(&mut s);
-    for (family, stencil, _) in STENCIL_OF {
+    for (family, stencil, _) in STENCIL_OF.iter().copied() {
         for (n, f) in facts_of(family).iter().filter(|f| mine(f) && !leave_out.contains(&f.id)).enumerate() {
             let (x, y) = ((n % 6) as f64 * 1.3 + 1.0, (n / 6) as f64 * 0.9 + 1.0);
             let id = id_of(&drop_in(&mut s, stencil, f.name, x, y));
@@ -558,7 +539,7 @@ fn odg_warnings(id: &str, folder: &str) -> String {
 }
 
 /// Each group whose members do not fill it, dropped alone and resized or not, saved as `.odg`, says nothing and reads back as it was: what it draws, its members, and
-/// its frame (until a later change the save said the frame was not kept, and the faces read back in the box of their eyes).
+/// its frame.
 #[test]
 fn a_group_whose_members_do_not_fill_it_saved_as_odg_keeps_its_frame_and_is_read_back_as_it_was() {
     for id in FRAMES_KEPT {
@@ -600,25 +581,15 @@ fn the_vanishing_points_mark_of_no_size_is_written_as_a_rectangle_in_odg_and_rea
 }
 
 #[test]
-fn a_one_dimensional_group_is_refused_by_an_odg_save_in_words_with_nothing_written() {
-    let dir = std::env::temp_dir().join(format!("diacraft-b02-line-groups-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+fn a_one_dimensional_group_is_saved_as_odg_and_read_back_as_it_was_and_the_save_says_what_its_file_does_not() {
     for id in LINE_GROUPS {
-        let spec = find_master(id).unwrap();
-        let stencil = STENCIL_OF.iter().find(|(family, ..)| facts_of(family).iter().any(|f| f.id == id)).unwrap().1;
-        let mut s = session();
-        drop_in(&mut s, stencil, spec.name, 4.0, 4.0);
-        let path = dir.join("lines.odg");
-        let refused = s.execute("file.save_as", &json!({"path": path.to_str().unwrap()})).expect_err(id).to_string();
-        assert!(refused.contains("a new line or connector that is a group"), "{id}: {refused}");
-        assert!(!path.exists(), "{id}: nothing is written");
-        assert_eq!(s.history().unwrap().undo_len(), 1, "{id}: the drop is still the one step");
+        let warnings = odg_warnings(id, &format!("line-group-{}", id.replace('.', "-")));
+        assert_eq!(warnings.matches("not its two ends").count(), 1, "{id}: {warnings}");
     }
-    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 /// Each figure whose drop turns its group is saved as `.odg` with no warning, read back with the group's frame, turn and flips as made and drawing what it
-/// drew, and saved again with no edit. (Before, each was refused in words: "a group that is turned or flipped".)
+/// drew, and saved again with no edit.
 #[test]
 fn each_figure_whose_drop_turns_its_group_is_saved_as_odg_and_read_back_as_made() {
     let dir = std::env::temp_dir().join(format!("diacraft-b02-turned-{}", std::process::id()));
@@ -710,17 +681,10 @@ fn the_vanishing_point_keeps_its_identity_and_its_size_of_nothing_and_drops_and_
 /// and a metric one, the width that length and the height the figure's; the root drops with No Fill, a perspective arrow's faces keep their fills, and an end moved turns and stretches it.
 #[test]
 fn the_one_dimensional_figures_with_frames_of_their_own_drop_between_their_ends_with_no_fill_on_the_root() {
-    let framed = [
-        ("Blocks", "blocks", "blocks.1d-single"),
-        ("Blocks", "blocks", "blocks.1d-double"),
-        ("Blocks", "blocks", "blocks.1d-single-open"),
-        ("Blocks With Perspective", "blocks-perspective", "blocks-perspective.1d-left-right-arrow"),
-        ("Blocks With Perspective", "blocks-perspective", "blocks-perspective.1d-up-down-arrow"),
-        ("Graph and Math", "graph-math", "graph-math.multi-line"),
-    ];
     let mut bad = Vec::new();
     for units in [Units::Us, Units::Metric] {
-        for (family, stencil, id) in framed {
+        for row in rows("framed", 6) {
+            let (family, stencil, id) = (row.get("family"), row.get("stencil"), row.get("master"));
             let f = facts_of(family).iter().find(|f| f.id == id).unwrap();
             let mut s = session();
             if units == Units::Metric {
@@ -768,6 +732,7 @@ fn fill_of(s: &mut Session, id: u32) -> (Value, Value) {
 /// The thirteen connectors Blocks shares with Connectors, dropped from both stencils into one drawing in either order, on a US page and a metric one: one master with one
 /// identity, Blocks' cells on the drop from Blocks and Connectors' own on the drop from Connectors.
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "the thirteen shared connectors and two stencils are small indices, exact in f64")]
 fn a_shared_connector_dropped_from_blocks_holds_blocks_cells_and_from_connectors_its_own() {
     let mut bad = Vec::new();
     for units in [Units::Us, Units::Metric] {
@@ -861,19 +826,12 @@ fn a_shared_connector_from_blocks_has_blocks_handle_point_menu_and_length_and_ke
 /// undo and redo and kept by a save. 1-D double and Multi-Line are the figures of one shape.
 #[test]
 fn a_one_dimensional_group_figure_drops_with_its_members_which_follow_its_ends() {
-    let figures = [
-        ("blocks", "blocks.1d-single", 3),
-        ("blocks", "blocks.1d-single-open", 3),
-        ("blocks-perspective", "blocks-perspective.1d-left-right-arrow", 7),
-        ("blocks-perspective", "blocks-perspective.1d-up-down-arrow", 7),
-        ("blocks", "blocks.1d-double", 0),
-        ("graph-math", "graph-math.multi-line", 0),
-    ];
     let dir = std::env::temp_dir().join(format!("diacraft-b02-lines-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let mut bad = Vec::new();
     for units in [Units::Us, Units::Metric] {
-        for (stencil, id, count) in figures {
+        for row in rows("figures", 6) {
+            let (stencil, id, count) = (row.get("stencil"), row.get("master"), usize::try_from(row.i64("count")).unwrap());
             let said = format!("{id} {units:?}");
             let spec = find_master(id).unwrap();
             let mut s = session();

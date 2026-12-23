@@ -2,10 +2,18 @@
 //! saved as a VSDX file, opened again, taken through `.diacraft` and `.odg`, and saved as a VSDX file with the same part.
 
 use diacraft_engine::Session;
+use diacraft_testkit::package::{PageSpec, VsdxBuilder};
 use serde_json::{Value as Json, json};
 
-use crate::native_common::Dir;
+use crate::support::native_common::Dir;
 use crate::{blank_session, run};
+
+/// A sets part whose root alone declares the prefixes its element uses: `t` for a cell, `u` for an attribute and `v` for an element the model has no field for. `w` is used by nothing.
+const ROOT_PREFIXES: &str = concat!(
+    r#"<SolutionXML Name="CustomPropertySets" xmlns:t="urn:t" xmlns:u="urn:u" xmlns:v="urn:v" xmlns:w="urn:w"><Custom_Property_Sets Version="11.0">"#,
+    r#"<Set_Defns><Set name="Asset" u:note="n"><CustProp rowname="Owner"><t:Label result="Owner"/></CustProp></Set></Set_Defns>"#,
+    r#"<v:Extra/></Custom_Property_Sets></SolutionXML>"#
+);
 
 fn sets(s: &mut Session) -> Json {
     run(s, "shapedata.sets", json!({}))["sets"].clone()
@@ -126,20 +134,20 @@ fn a_set_made_in_an_opened_file_is_saved_into_it_and_a_deleted_one_leaves_it() {
 /// Each field of shape `id` as its row, its label and its value.
 fn shown(s: &mut Session, id: u32) -> Vec<(String, String, String)> {
     let text = |f: &Json, key: &str| f[key].as_str().unwrap_or_default().to_owned();
-    crate::shapedata::fields(s, id).iter().map(|f| (text(f, "row"), text(f, "label"), text(f, "value"))).collect()
+    crate::draw::data::shapedata::fields(s, id).iter().map(|f| (text(f, "row"), text(f, "label"), text(f, "value"))).collect()
 }
 
 /// Two sets with a field in a row of one name, both on one shape: the fields are there after a save and an open, and each set still knows its own.
 #[test]
 fn two_fields_of_one_row_name_are_kept_by_every_file() {
     let mut s = blank_session();
-    let id = crate::shapedata::shape(&mut s);
+    let id = crate::draw::data::shapedata::shape(&mut s);
     for (set, label) in [("Asset2", "Owner name"), ("RoomSet", "Room")] {
         run(&mut s, "shapedata.set_add", json!({"name": set}));
         run(&mut s, "shapedata.set_define", json!({"name": set, "fields": [{"label": label, "name": "Row_1"}]}));
     }
     run(&mut s, "shapedata.set_apply", json!({"sets": ["Asset2"], "ids": [id]}));
-    crate::shapedata::set(&mut s, id, "Row_1", "Ann");
+    crate::draw::data::shapedata::set(&mut s, id, "Row_1", "Ann");
     run(&mut s, "shapedata.set_apply", json!({"sets": ["RoomSet"], "ids": [id]}));
     let field = |row: &str, label: &str, value: &str| (row.to_owned(), label.to_owned(), value.to_owned());
     let both = vec![field("Row_1", "Owner name", "Ann"), field("Row_1_2", "Room", "")];
@@ -156,5 +164,36 @@ fn two_fields_of_one_row_name_are_kept_by_every_file() {
         assert_eq!(shown(&mut opened, id), [field("Row_1", "Owner name", "Ann"), field("Row_1_2", "Space", "")], "{file}");
         run(&mut opened, "shapedata.set_delete", json!({"name": "RoomSet"}));
         assert_eq!(shown(&mut opened, id), [field("Row_1", "Owner name", "Ann")], "{file}");
+    }
+}
+
+/// **The element of the sets declares each prefix it uses that only the root of its part declared**: the declarations go with it into the other files, so that a part written from
+/// the sets alone has them.
+#[test]
+fn the_declarations_of_a_sets_part_root_go_with_its_element_into_a_diacraft_file_and_an_odg() {
+    let dir = Dir::new();
+    // A page of a size, which the save as `.odg` asks for.
+    let page = PageSpec::new(1, "P").sheet(r#"<Cell N="PageWidth" V="8.5"/><Cell N="PageHeight" V="11"/>"#);
+    dir.write("a.vsdx", &VsdxBuilder::new().page(page).solution("CustomPropertySets", ROOT_PREFIXES).build());
+    let mut s = open(&dir.path("a.vsdx"));
+    let made = sets(&mut s);
+    assert_eq!(made[0]["fields"][0]["label"], "Owner", "{made}");
+    save_as(&mut s, &dir.path("b.diacraft"));
+    let mut again = open(&dir.path("a.vsdx"));
+    save_as(&mut again, &dir.path("c.odg"));
+    // A `.vsdx` saved from either file keeps the file's own part, byte for byte.
+    save_as(&mut open(&dir.path("b.diacraft")), &dir.path("d.vsdx"));
+    save_as(&mut open(&dir.path("c.odg")), &dir.path("e.vsdx"));
+    for file in ["d.vsdx", "e.vsdx"] {
+        assert_eq!(sets_part(&dir.read(file)), ROOT_PREFIXES, "{file}");
+    }
+
+    let copies = [("b.diacraft", entry(&dir.read("b.diacraft"), "document.xml")), ("c.odg", entry(&dir.read("c.odg"), "DiaCraft/document.xml"))];
+    for (file, xml) in &copies {
+        assert!(["urn:t", "urn:u", "urn:v"].iter().all(|uri| xml.contains(uri)), "{file}: {xml}");
+        assert!(!xml.contains("urn:w"), "{file}: a prefix nothing uses is not declared: {xml}");
+    }
+    for file in ["b.diacraft", "c.odg", "d.vsdx", "e.vsdx"] {
+        assert_eq!(sets(&mut open(&dir.path(file))), made, "{file}: opened again, the set and its cell");
     }
 }

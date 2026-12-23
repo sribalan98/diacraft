@@ -12,6 +12,7 @@ use diacraft_pdf::{PdfOptions, TextMode, export_page};
 use diacraft_render::{Renderer, SkipKind};
 use diacraft_testkit::build::ShapeBuilder;
 
+use crate::readback::read;
 use crate::support::*;
 
 fn red_box() -> ShapeBuilder {
@@ -453,8 +454,6 @@ fn compressed_content_is_smaller_and_reads_the_same() {
     assert_eq!(read(&small.bytes).with_colour([255, 0, 0]).len(), 200);
 }
 
-use crate::readback::read;
-
 /// An EMF of the shape the metafile spec's V3 describes, in its plain form: a blue brush, the null pen, and a rectangle over the left half
 /// of a frame of 80 by 40 device pixels.
 fn blue_left_half_emf() -> Vec<u8> {
@@ -519,4 +518,28 @@ fn a_line_pattern_outside_the_table_is_written_solid_and_the_file_says_so() {
     let (out, seen) = export(&one_page(vec![line_with_pattern_text("2")]), &plain());
     assert!(!seen.with_colour([0, 128, 0])[0].dashes.is_empty());
     assert!(out.skipped.iter().all(|s| s.kind != SkipKind::PatternOutsideTable), "{:?}", out.skipped);
+}
+
+#[test]
+fn a_page_whose_drawing_passes_the_bytes_a_file_may_hold_is_refused_in_words() {
+    let doc = one_page(vec![red_box()]);
+    let tight = export_page(&mut Renderer::new(), &doc, 1, &PdfOptions { max_bytes: 100, ..plain() });
+    assert!(matches!(&tight, Err(diacraft_pdf::ExportError::TooLarge(why)) if why.contains("the file would pass 100 bytes")), "{tight:?}");
+    let roomy = export_page(&mut Renderer::new(), &doc, 1, &plain());
+    assert!(roomy.is_ok(), "{:?}", roomy.err());
+}
+
+#[test]
+fn a_picture_shown_many_times_on_a_page_is_counted_once_against_the_bytes_of_the_export() {
+    let photo = crate::print::noise_png(200);
+    let size = photo.len();
+    let shown = (0..16).map(|i| {
+        let x = f64::from(i % 4) * 1.0;
+        let y = f64::from(i / 4) * 1.0;
+        let square = geometry_of(shape_at(i as u32 + 1, x, y, 0.8, 0.8), rect_rows(0.8, 0.8)).cell("FillPattern", "0").cell("LinePattern", "0");
+        square.foreign(foreign("image/png", photo.clone()))
+    });
+    let doc = one_page(shown.collect());
+    let out = export_page(&mut Renderer::new(), &doc, 1, &PdfOptions { max_bytes: 3 * size, ..plain() });
+    assert!(out.is_ok(), "a file that holds the picture once is refused: {:?}", out.err());
 }

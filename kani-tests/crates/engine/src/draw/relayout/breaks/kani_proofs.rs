@@ -1,9 +1,12 @@
+//! Kani harnesses of a move off a page break.
+
 /// `relayout::off_breaks` (how far a shape's extent along an axis moves off a page break) for **every** extent of finite ends in order, on a page of
 /// three sheets (breaks at 10 and 20, the sheets from 0 to 30, half a unit of margin): no move exactly when no break runs across it; a move puts it across no break and on the sheets;
 /// an extent a sheet holds beside the break with its margin is always moved, and one longer than a sheet never is.
 #[kani::proof]
 #[kani::unwind(4)]
 fn a_shape_moved_off_a_page_break_lies_on_one_sheet_and_one_that_fits_on_a_sheet_is_moved() {
+    use super::{TOUCH, off_breaks};
     const BREAKS: [f64; 2] = [10.0, 20.0];
     let (lo, hi): (f64, f64) = (kani::any(), kani::any());
     kani::assume(lo.is_finite() && hi.is_finite() && lo <= hi);
@@ -28,4 +31,3 @@ fn a_shape_moved_off_a_page_break_lies_on_one_sheet_and_one_that_fits_on_a_sheet
     kani::cover!(on, "moved on");
     kani::cover!(got.is_none() & was_across, "too long for a sheet");
 }
-

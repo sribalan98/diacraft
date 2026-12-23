@@ -9,7 +9,7 @@ use diacraft_engine::draw::shown_text_view;
 use serde_json::json;
 
 use super::{blank, drop, page, run};
-use crate::native_common::Dir;
+use crate::support::native_common::Dir;
 
 fn shape(doc: &Document, page: u32, id: u32) -> &Shape {
     doc.find_shape(Owner::Page(page), id).and_then(|at| doc.shape(&at)).unwrap()

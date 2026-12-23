@@ -4,8 +4,16 @@
 //! * Our rule, each spec's M9: a part that stretches with the control (a field, a track, a bar) is placed by shares of the group's box; a part of a fixed size (an icon, a knob, an
 //!   arrow button) keeps its size in millimetres and its distance from the nearer edge, so a resize stretches the field and leaves the icons as they are. Every fixed length follows the
 //!   page's drop scale.
-//! * Our rule, of the docs: the toolbar icons and the glyphs inside controls (a close cross, a magnifier, a calendar, a clock, a play mark, a star, a person) are
+//! * **Glyphs** (ours): the toolbar icons and the glyphs inside controls (a close cross, a magnifier, a calendar, a clock, a play mark, a star, a person) are
 //!   simple figures of lines, rectangles and circles drawn in code; the adopted icon set's files are not used here.
+
+mod bx;
+mod charts;
+mod style;
+
+pub(in crate::stencil) use bx::Bx;
+pub(in crate::stencil) use charts::bar_chart;
+pub(in crate::stencil) use style::Style;
 
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 
@@ -37,7 +45,6 @@ pub(in crate::stencil) const NOTE: &str = "RGB(255,244,186)";
 
 /// The group's whole box.
 pub(in crate::stencil) const WHOLE: (Span, Span) = (Span::S(0.0, 1.0), Span::S(0.0, 1.0));
-
 
 /// Where a part lies along one side of the group's box.
 #[derive(Clone, Copy, Debug)]
@@ -217,6 +224,8 @@ impl Kit {
         ];
         self.fields(tag, parts, Style::LEFT);
     }
+}
+
 /// The group's own cell `name`, as a member's formula reads it.
 pub(in crate::stencil) fn g(name: &str) -> String {
     format!("Sheet.{MASTER_SHAPE_ID}!{name}")
@@ -226,6 +235,7 @@ pub(in crate::stencil) fn g(name: &str) -> String {
 fn mmg(mm: f64) -> String {
     if mm == 0.0 { "0".to_owned() } else { mm_member(mm) }
 }
+
 /// The pin and the length of a span along the group's side `side` (`Width` or `Height`), as formulas.
 fn span(s: Span, side: &str) -> (String, String) {
     let n = number_text;
@@ -650,7 +660,6 @@ pub(in crate::stencil) fn phone(b: Bx) -> Path {
 /// A house.
 pub(in crate::stencil) fn house(b: Bx) -> Path {
     b.poly(&[(0.15, 0.1), (0.15, 0.55), (0.05, 0.55), (0.5, 0.92), (0.95, 0.55), (0.85, 0.55), (0.85, 0.1)])
-}
 }
 
 /// A part's line weight, in points on paper.

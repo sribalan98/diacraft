@@ -7,7 +7,7 @@ use std::path::Path;
 use std::process::{Command, Output};
 
 use crate::TempDir;
-use crate::packaging::{elf, index_of, names, program, programs, say, stand_in_cli, stencil_files, write_script};
+use crate::ci::packaging::{elf, index_of, names, program, programs, say, stand_in_cli, stencil_files, window_elf, write_script};
 
 /// The libraries the programs load by name when they start. The names are the ones the crates that load them hold (`x11rb` loads `libxcb.so.1`, `ash` `libvulkan.so.1`, `winit`'s
 /// `x11-dl` the X libraries, `wayland-sys` the Wayland ones, and so on). Whether a program's build shows its names to a scan of its bytes is up to the compiler: a short name can be
@@ -117,7 +117,7 @@ fn an_rpm_is_named_for_the_version_and_the_cpu_with_no_rpm_on_the_machine() {
     };
     for (name, said) in [("0.2.1", "0.2.1"), ("v0.2.1", "0.2.1"), ("v0.3.0-rc.1", "0.3.0-rc.1"), ("dev-1a2b3c4", "dev-1a2b3c4")] {
         let dir = TempDir::new("make-rpm-name");
-        programs(&dir, &elf(other), &elf(other), "");
+        programs(&dir, &window_elf(other), &window_elf(other), "");
         let out = make_rpm_listing(&dir, name, &[]);
         assert!(out.status.success(), "{name}: {}", say(&out));
         let file = format!("diacraft-{said}-linux-{in_names}.rpm");
@@ -170,7 +170,7 @@ fn an_rpm_puts_the_programs_the_entry_the_icon_and_the_licences_where_fedora_loo
     let (dir, rpm) = built("0.2.0");
     let listing = query(&rpm, &["-l"]);
     let paths: Vec<&str> = listing.lines().collect();
-    crate::packaging::assert_document_files(&paths, "/usr/share");
+    crate::ci::packaging::assert_document_files(&paths, "/usr/share");
     for path in [
         "/usr/bin/diacraft",
         "/usr/bin/diacraft-cli",
@@ -321,7 +321,7 @@ fn a_command_line_that_runs_has_its_completions_in_the_package_and_the_other_cpu
     assert!(!say(&out).contains("without"), "{}", say(&out));
     // Programs of the other CPU cannot be asked.
     let dir = TempDir::new("make-rpm-listing-other");
-    programs(&dir, &elf(other), &elf(other), "");
+    programs(&dir, &window_elf(other), &window_elf(other), "");
     let out = make_rpm_listing(&dir, "0.2.0", &[]);
     assert!(out.status.success(), "{}", say(&out));
     assert!(
@@ -332,7 +332,7 @@ fn a_command_line_that_runs_has_its_completions_in_the_package_and_the_other_cpu
     let files = std::fs::read_to_string(dir.path().join("out").join(format!("diacraft-0.2.0-linux-{other_names}.rpm"))).unwrap();
     assert!(files.contains("./usr/bin/diacraft-cli") && !files.contains("completion") && !files.contains("/man/"), "{files}");
     // The programs of this machine's CPU as the other tests write them: a file with no right to run, and a copy of `true` that may run and prints nothing.
-    if program(own) == elf(own) {
+    if program(own) == window_elf(own) {
         return;
     }
     for mode in [0o644, 0o755] {
@@ -347,7 +347,7 @@ fn a_command_line_that_runs_has_its_completions_in_the_package_and_the_other_cpu
     }
 }
 
-/// A build of the command line from before a change answers `completions` with an error: the package is made without them, and the script says so. (The real programs of the tests,
+/// A build of the command line from before completions answers `completions` with an error: the package is made without them, and the script says so. (The real programs of the tests,
 /// copies of `true`, are written with no right to run, which the script counts as the same: a command line with no completions to write. The test above, which lists the package,
 /// also tries a copy that may run and answers with nothing.)
 #[test]
@@ -370,9 +370,9 @@ fn an_rpm_is_refused_for_programs_that_name_a_library_it_does_not_cover() {
         _ => 0x3e,
     };
     let dir = TempDir::new("make-rpm-library");
-    let mut program = elf(other);
+    let mut program = window_elf(other);
     program.extend(b"libnotknown.so.9\0");
-    programs(&dir, &program, &elf(other), "");
+    programs(&dir, &program, &window_elf(other), "");
     stand_in_rpmbuild(&dir);
     let out = Command::new("bash")
         .env("PATH", format!("{}:/usr/bin:/bin", dir.path().join("tools").display()))
@@ -405,7 +405,7 @@ fn every_library_the_programs_load_by_name_is_known_and_a_build_on_fedora_that_r
     cases.push(b"lib64libXi.so.6\0lib64libX11.so.6\0".to_vec());
     for case in cases {
         let dir = TempDir::new("make-rpm-libraries");
-        let mut named = elf(other);
+        let mut named = window_elf(other);
         named.extend(case.iter());
         programs(&dir, &named, &named, "");
         stand_in_rpmbuild(&dir);
@@ -463,7 +463,8 @@ fn a_library_the_spec_names_is_found_however_long_the_list_of_names_is() {
         _ => 0x3e,
     };
     let arch = if other == 0xb7 { "aarch64" } else { "x86_64" };
-    let mut spec = String::from("Name: diacraft\nRequires: libEGL.so.1()(64bit)\n");
+    let mut spec =
+        String::from("Name: diacraft\nRequires: libEGL.so.1()(64bit)\nRequires: libxkbcommon.so.0()(64bit) libwayland-client.so.0()(64bit)\n");
     for line in 0..600 {
         let names: Vec<String> = (0..50).map(|k| format!("libz{:05}.so.1()(64bit)", line * 50 + k)).collect();
         spec.push_str(&format!("Recommends: {}\n", names.join(" ")));
@@ -472,7 +473,7 @@ fn a_library_the_spec_names_is_found_however_long_the_list_of_names_is() {
     assert!(spec.len() > 4 * 65_536, "{}", spec.len());
     let dir = TempDir::new("make-rpm-long-spec");
     let script = script_with_spec(&dir, &spec);
-    let mut named = elf(other);
+    let mut named = window_elf(other);
     named.extend(b"libEGL.so.1\0");
     programs(&dir, &named, &named, "");
     stand_in_rpmbuild(&dir);
@@ -489,7 +490,7 @@ fn a_library_the_spec_names_is_found_however_long_the_list_of_names_is() {
     assert!(out.status.success(), "{}", say(&out));
     assert!(dir.path().join("out").join(format!("diacraft-0.2.0-linux-{arch}.rpm")).is_file());
     // And a library the spec does not name is still refused, with the long list or not.
-    let mut unknown = elf(other);
+    let mut unknown = window_elf(other);
     unknown.extend(b"libEGL.so.1\0libnotnamed.so.4\0");
     programs(&dir, &unknown, &unknown, "");
     let out = Command::new("bash")
@@ -593,7 +594,7 @@ fn an_rpm_made_with_no_rpm_on_the_machine_holds_the_stencil_files_and_refuses_fi
     };
     let arch = if other == 0xb7 { "aarch64" } else { "x86_64" };
     let dir = TempDir::new("make-rpm-stencils");
-    programs(&dir, &elf(other), &elf(other), "");
+    programs(&dir, &window_elf(other), &window_elf(other), "");
     let out = make_rpm_listing(&dir, "0.2.0", &[]);
     assert!(out.status.success(), "{}", say(&out));
     let files = std::fs::read_to_string(dir.path().join(format!("out/diacraft-0.2.0-linux-{arch}.rpm"))).unwrap();
@@ -604,7 +605,7 @@ fn an_rpm_made_with_no_rpm_on_the_machine_holds_the_stencil_files_and_refuses_fi
         [("changed", "another size or SHA-256 than the index says"), ("extra", "1 that the index does not name"), ("none", "has no stencil files")]
     {
         let dir = TempDir::new("make-rpm-stencils-refused");
-        programs(&dir, &elf(other), &elf(other), "");
+        programs(&dir, &window_elf(other), &window_elf(other), "");
         let folder = dir.path().join("bin/stencils");
         match case {
             "changed" => std::fs::write(folder.join(&stencil_files()[0].0), b"changed").unwrap(),
@@ -621,4 +622,34 @@ fn an_rpm_made_with_no_rpm_on_the_machine_holds_the_stencil_files_and_refuses_fi
 fn the_spec_lists_the_stencil_folder() {
     let spec = std::fs::read_to_string(xtask::root().join("packaging/linux/diacraft.spec")).unwrap();
     assert!(spec.lines().any(|l| l.trim() == "%{_datadir}/diacraft"), "the %files section names %{{_datadir}}/diacraft");
+}
+
+/// A scan of the program that finds none of the libraries every build names has read nothing of use: the spec's lines would be checked against no name, so the script
+/// stops.
+#[test]
+fn an_rpm_is_refused_when_the_scan_of_the_window_program_finds_no_library_every_build_names() {
+    let other = match std::env::consts::ARCH {
+        "x86_64" => 0xb7,
+        _ => 0x3e,
+    };
+    for (held, said) in [
+        ("", "diacraft names no libxkbcommon"),
+        ("libc.so.6\0libwayland-client.so.0\0libX11.so.6\0", "diacraft names no libxkbcommon"),
+        ("libxkbcommon.so.0\0libxkbcommon-x11.so.0\0libvulkan.so.1\0", "diacraft names neither libwayland-client nor libX11"),
+    ] {
+        let dir = TempDir::new("make-rpm-no-library");
+        let mut program = elf(other);
+        program.extend(held.bytes());
+        programs(&dir, &program, &window_elf(other), "");
+        let out = make_rpm_listing(&dir, "0.2.0", &[]);
+        assert!(!out.status.success() && say(&out).contains(said), "{held:?}: {}", say(&out));
+        assert!(!dir.path().join("out").exists() || names(&dir.path().join("out")).is_empty(), "{held:?}: no package is written");
+    }
+    // A build for X11 alone is one too, and the command line opens no window: it need name neither.
+    let dir = TempDir::new("make-rpm-x11-only");
+    let mut program = elf(other);
+    program.extend(b"libxkbcommon.so.0\0libX11.so.6\0");
+    programs(&dir, &program, &elf(other), "");
+    let out = make_rpm_listing(&dir, "0.2.0", &[]);
+    assert!(out.status.success(), "{}", say(&out));
 }

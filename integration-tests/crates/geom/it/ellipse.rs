@@ -215,7 +215,7 @@ fn inf_line_a_difference_tiny_next_to_the_window_still_draws_the_line() {
     assert!(clip((0.0, 1.5), (1e-9, 1.5), ((-2e299, 0.0), (2e299, 1.0))).is_none());
 }
 
-/// Given the points of and a window from (-1E299, 0) to (1E299, 1), expect the segment from (-1E299, 0.5) to (1E299, 0.5).
+/// Given the same points and a window from (-1E299, 0) to (1E299, 1), expect the segment from (-1E299, 0.5) to (1E299, 0.5).
 /// Here the quotient is 1E308 and fits, so this one passes whether or not the case is handled; it pins the boundary, and a fix that loses it is wrong.
 #[test]
 fn inf_line_the_boundary_before_the_quotient_overflows_still_draws_the_line() {
@@ -233,8 +233,8 @@ fn inf_line_a_far_point_only_gives_the_direction() {
     assert_pt(b, 0.55, 0.0, 1e-12, "exit");
 }
 
-/// A point in the window is on the answer, whatever the other point is and however the rounding of the numbers falls. Found by the property test of `hostile.rs` on 2026-11-20: the
-/// first has a point 1E299 away, which the line was once worked from and lost the window by (the end came out at (0, 0), outside it); the second has a point 5E-324 outside the
+/// A point in the window is on the answer, whatever the other point is and however the rounding of the numbers falls. The
+/// first has a point 1E299 away; a line worked from that point would lose the window by (the end would come out at (0, 0), outside it); the second has a point 5E-324 outside the
 /// window, whose direction to a point inside rounds to straight, so that a line worked from the first never reaches it.
 #[test]
 fn inf_line_a_point_in_the_window_is_on_the_answer() {
@@ -246,7 +246,7 @@ fn inf_line_a_point_in_the_window_is_on_the_answer() {
     assert!(a.x <= 0.0 && a.x >= -28.908492524965116 && b.x <= 0.0 && b.x >= -28.908492524965116, "in the window: {a:?} {b:?}");
 }
 
-/// The review's: a direction whose smaller part is under 2^-1074 of the larger part (5E-324 over 4) is not along an axis, and a window that is off that axis
+/// A direction whose smaller part is under 2^-1074 of the larger part (5E-324 over 4) is not along an axis, and a window that is off that axis
 /// is still crossed: the line leaves the axis by 1E-24 over 1E300. Scaling the larger part to [1, 2) turned the smaller part to 0 and lost the line, where main kept it. The ends
 /// are the exact ones (worked in rationals) to 1E-9, and each has its edge's own coordinate.
 #[test]
@@ -278,8 +278,8 @@ fn inf_line_a_direction_with_a_part_under_the_smallest_number_still_crosses_the_
     assert!(clip((0.0, 0.0), (5e-324, 4.0), ((1e-10, 0.0), (1.0, 1e300))).is_none(), "x never reaches 1E-10 inside the window's y");
 }
 
-/// F2: where a number passes a quarter of the largest the positions are carried at a quarter of their size, and a position of one or two of the smallest
-/// numbers (5E-324 each) was turned to 0 by that. A line was lost, or cut to one point, where main kept its chord. The three inputs the re-review gave: a window edge of one unit and the
+/// Where a number passes a quarter of the largest the positions are carried at a quarter of their size, and a position of one or two of the smallest
+/// numbers (5E-324 each) must not be turned to 0 by that, which would lose a line or cut it to one point. The three inputs: a window edge of one unit and the
 /// points 0 and 1E308; a point of two units and a window from one end of the line to the other; and a window whose x edge is one unit, with a point at the end of the range.
 #[test]
 fn inf_line_a_quartered_scale_keeps_a_position_of_a_few_subnormal_units() {
@@ -324,7 +324,7 @@ fn inf_line_a_window_wider_than_the_points_sets_the_scale() {
     assert_eq!((a, b), (p(0.5, f64::MIN), p(0.5, f64::MAX)));
 }
 
-/// Found by the property test of `hostile.rs` at 4.8 million cases, on the way: the part of the direction that is the smaller (here the x, 0.9999999999999999 beside a y of
+/// Found by the property test of `hostile.rs` at 4.8 million cases: the part of the direction that is the smaller (here the x, 0.9999999999999999 beside a y of
 /// 1.225) may have a distance over it that passes the largest number at full size where it does not at a quarter (-1.8E308 over 0.9999999999999999 is -1.8E308 and a bit, a quarter of
 /// that is -4.5E307), and the larger part's distances are up to half the largest number at the quarter. Divided at full size and then scaled, the x edge was infinite, which put it
 /// after the y edge and the end on the wrong edge: (-MAX, -MAX) for (-MAX, -1.75E308). The window is the quarter of the plane under and left of the origin.
@@ -355,7 +355,7 @@ fn inf_line_an_ordinary_line_at_a_subnormal_height_keeps_its_height() {
     assert!((b.x - 1e-323 / 1.5).abs() <= 5e-324, "the exit is at x = y / 1.5: {b:?}");
 }
 
-/// Q6 is open and the behaviour is not changed: points that differ by rounding noise give the line at the noise's angle, as they did.
+/// Does not cover points that differ only by rounding noise, which the spec leaves open: they give the line at the noise's angle.
 #[test]
 fn inf_line_points_that_differ_by_noise_still_give_the_line_at_the_noise_angle() {
     let (a, b) = clip((0.0, 0.5), (1e-300, 0.5), ((-1.0, 0.0), (1.0, 1.0))).expect("a horizontal line");
@@ -367,8 +367,8 @@ fn inf_line_points_that_differ_by_noise_still_give_the_line_at_the_noise_angle()
     assert!(a.x < 0.0 && b.x > 0.0);
 }
 
-/// Review round 2, finding 3 and 4: an `Ellipse` whose arithmetic overflows (a half-diameter whose length is not a number, or control points that pass the largest number) says
-/// so, with `Overflow`, and draws nothing: unlike an arc it has no chord to fall back to, and the warning's text says which. Deleting that warning passed every test.
+/// An `Ellipse` whose arithmetic overflows (a half-diameter whose length is not a number, or control points that pass the largest number) says
+/// so, with `Overflow`, and draws nothing: unlike an arc it has no chord to fall back to, and the warning's text says which. Deleting that warning fails the tests.
 #[test]
 fn an_ellipse_whose_arithmetic_overflows_is_skipped_with_a_warning_that_says_so() {
     let big = f64::MAX / 2.0 * 1.5;
@@ -393,7 +393,7 @@ fn an_ellipse_whose_arithmetic_overflows_is_skipped_with_a_warning_that_says_so(
     assert!(infinite_difference.stroke.elements().is_empty());
 }
 
-/// Review round 2, finding 4: `Overflow` is not always "drawn as a straight line": an arc is, an ellipse row is skipped. The text says both.
+/// `Overflow` is not always "drawn as a straight line": an arc is, an ellipse row is skipped. The text says both.
 #[test]
 fn the_overflow_warning_says_what_happened_to_an_arc_and_to_an_ellipse() {
     let text = WarningKind::Overflow.to_string();

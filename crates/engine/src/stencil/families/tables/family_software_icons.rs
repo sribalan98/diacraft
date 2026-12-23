@@ -1,34 +1,11 @@
-//! **The software icon and cursor stencils** (0.2.6): Cursors, Common Icons and Web and Media Icons in Software and Database >
-//! Software, and Common Icons, Web and Media Icons and Cursors and Gestures in Software and Database > Wireframe: 203 masters in six stencils, series
-//! 820 to 825, closed in a new session (`/`).
+//! The software icon and cursor stencils: Cursors, Common Icons and Web and Media Icons in Software and Database > Software, and Common Icons, Web
+//! and Media Icons and Cursors and Gestures in Software and Database > Wireframe: 203 masters in six stencils, series 820 to 825
 //!
-//! * (ours, each spec's R6 and M18): 188 masters draw a Tabler Icons outline icon (MIT; `stencil::icon_data`, imported by
-//!   `cargo xtask icons` from the pinned files of `assets/icons/tabler/`): one icon, two set together (Background), or one with a mark of
-//!   DiaCraft's own (Date, Unread message). 15 draw DiaCraft's own picture in the set's stroke style (`own.rs`), where no Tabler icon fits.
-//!   No icon of an operating system, no application art and no brand mark. A master that shows the same icon as another refers to the one
-//!   published definition, with its own id, name, size and GUID.
-//! * (ours, each spec's R9, the light form): each master has its observed size (M5, the same in both units), its
-//!   picture's aspect locked (`LockAspect`), the connection points the spec counts (one in the middle of an icon of the Software folder, none on the
-//!   others, M7), no Shape Data (M10), the `User` rows the spec reads that DiaCraft gives a meaning, and the layer a drop of a Wireframe master joins
-//!   (M14). An icon of the Software folder is one shape, as the reference's is; a cursor and a master of the Wireframe folder are
-//!   groups of DiaCraft's own parts (`group.rs`, the owner's rulings of 2026-11-30), never the reference's layout of members.
-//!   Every picture is editable geometry in every format.
-//! * Our rule, M13: the picture is an outline in the line, whose colour follows the drawing's theme (`THEMEVAL("LineColor")`, the
-//!   observed colour with no theme) and whose weight is the set's stroke at the drop size; no part of a Software folder icon is filled, so it shows
-//!   the page under it, and a group's body alone is filled, with the theme's light colour.
-//! * Our rule, M6: a cursor's text is the whole shape, locked as observed but the Tooltip's; an icon of the Software folder takes a
-//!   label to its right (the observed pin at the right side's middle, left aligned, 8 pt, with a block 1 in wide on the master's paper in place of
-//!   the observed block of a third of the icon's width); a Wireframe master hangs a caption below it on its **Reposition Text** handle (M8: the
-//!   handle and the text's pin at the observed place under the picture, the block 0.2 in tall and 1 in wide, the words at its top, level when the
-//!   shape turns).
-//! * Our rule, and M11: a cursor's menu is the observed one: Cursor Type, whose submenu lists the fifteen kinds of pointer
-//!   with the master's own ticked, and Reset Cursor Size, which sets the shape back to its size on drop; the kinds' items are greyed, since what
-//!   they do is not known. Back's Style 1 and Style 2 and Emoticon's Smile and Frown are shown greyed, the observed one ticked.
-//! * Our rule, each spec's: DiaCraft's names and orders; Wi-Fi is Wireless, and the misspelt Permision and Fast foward
-//!   are Permission and Fast forward, the reference names being import keys and search words only.
-//!
-//! [`masters`] is generated from the specs by the task's `work/gen.txt`; [`art`] says what each master draws; [`own`] holds DiaCraft's own
-//! drawings; [`build`] is the finisher and [`group`] makes a cursor's parts.
+//! The rules are (each spec's R6 and M18: 188 masters draw a Tabler Icons outline icon, MIT, from
+//! `stencil::icon_data`, which `cargo xtask icons` imports from `assets/icons/tabler/`, and 15 DiaCraft's own picture in the set's stroke style,
+//! [`own`]; no icon of an operating system, no application art and no brand mark), ([`group`]),
+//! (M13), (M6), (M11). [`masters`] is written from the specs,
+//! [`art`] says what each master draws and [`build`] is the finisher.
 
 mod art;
 mod build;
@@ -38,9 +15,9 @@ mod own;
 
 use diacraft_doc::Shape;
 
-use super::family::Family;
-use super::meta::{ActionRow, Catalog, Points, Sizes, UserRow, UserValue, mm};
-use super::{MasterSpec, More, Outline, Point, StencilSpec, Units, names, pt, tree};
+use crate::stencil::family::Family;
+use crate::stencil::meta::{ActionRow, Catalog, Points, Sizes, UserRow, UserValue, mm};
+use crate::stencil::{MasterSpec, More, Outline, Point, StencilSpec, Units, names, pt, tree};
 use art::Pic;
 
 /// The series of the first stencil: the family holds 820 to 825 of its band, 820 to 839.
@@ -50,9 +27,9 @@ const FIRST_SERIES: u16 = 820;
 static PLAIN: More = More { dress: None, hidden: false, brings: &[] };
 
 /// The one connection point of an icon of the Software folder, in its middle, with no direction.
-pub(super) static MIDDLE: [Point; 1] = [pt(0.5, 0.5, 0.0, 0.0)];
+pub(in crate::stencil) static MIDDLE: [Point; 1] = [pt(0.5, 0.5, 0.0, 0.0)];
 /// No connection point: the cursors and the Wireframe masters.
-pub(super) static NONE: [Point; 0] = [];
+pub(in crate::stencil) static NONE: [Point; 0] = [];
 
 /// The placeholder outline of a picture, its box: the finisher writes its geometry in its place.
 const PICTURE: Outline = Outline::Polygon(&[(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)]);
@@ -121,14 +98,16 @@ static STENCILS: [StencilSpec; 6] = [
 
 /// What the finisher needs of each stencil, in the order of [`STENCILS`].
 static HELD: [Held; 6] = [
-    Held { kind: Kind::Cursor, grouped: true, art: &masters::CURSORS_ART, below: &[] },
-    Held { kind: Kind::Icon, grouped: false, art: &masters::COMMON_ART, below: &[] },
-    Held { kind: Kind::Icon, grouped: false, art: &masters::WEB_MEDIA_ART, below: &[] },
-    Held { kind: Kind::Wireframe, grouped: true, art: &masters::WIRE_COMMON_ART, below: &masters::WIRE_COMMON_BELOW },
-    Held { kind: Kind::Wireframe, grouped: true, art: &masters::WIRE_WEB_MEDIA_ART, below: &masters::WIRE_WEB_MEDIA_BELOW },
-    Held { kind: Kind::Wireframe, grouped: true, art: &masters::WIRE_CURSORS_ART, below: &masters::WIRE_CURSORS_BELOW },
+    Held { kind: Kind::Cursor, grouped: true, art: &masters::CURSORS_ART, below: &[], obj_types: &masters::CURSORS_OBJ_TYPE },
+    Held { kind: Kind::Icon, grouped: false, art: &masters::COMMON_ART, below: &[], obj_types: &[] },
+    Held { kind: Kind::Icon, grouped: false, art: &masters::WEB_MEDIA_ART, below: &[], obj_types: &[] },
+    Held { kind: Kind::Wireframe, grouped: true, art: &masters::WIRE_COMMON_ART, below: &masters::WIRE_COMMON_BELOW, obj_types: &[] },
+    Held { kind: Kind::Wireframe, grouped: true, art: &masters::WIRE_WEB_MEDIA_ART, below: &masters::WIRE_WEB_MEDIA_BELOW, obj_types: &[] },
+    Held { kind: Kind::Wireframe, grouped: true, art: &masters::WIRE_CURSORS_ART, below: &masters::WIRE_CURSORS_BELOW, obj_types: &[] },
 ];
 
+/// The registration of the family: its stencils follow the earlier ones in More Shapes, in Software and Database's folders Software and Wireframe.
+pub(in crate::stencil) static FAMILY: Family = Family {
     stencils: &STENCILS,
     stencil_names: &masters::STENCIL_NAMES,
     master_names: &masters::MASTER_NAMES,
@@ -142,7 +121,7 @@ static HELD: [Held; 6] = [
 
 /// How the finisher dresses the masters of a stencil.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) enum Kind {
+pub(in crate::stencil) enum Kind {
     /// A cursor of the Software folder.
     Cursor,
     /// An icon of the Software folder.
@@ -159,6 +138,8 @@ struct Held {
     art: &'static [Pic],
     /// Where a Wireframe master's text and its handle sit below it, as a share of its height, by master; empty for the Software folder.
     below: &'static [f64],
+    /// `ObjType` by master, 0 where none is written; empty where no master of the stencil states one.
+    obj_types: &'static [u8],
 }
 
 /// The descriptor of one master: its id, identity, size on drop in millimetres and points.
@@ -235,6 +216,9 @@ fn finish(spec: &MasterSpec, units: Units, shape: &mut Shape) {
     let Some(pic) = held.art.get(place) else { return };
     let below = held.below.get(place).copied();
     build::finish(&pic.glyph(), held.kind, below, held.grouped, spec.size_in(units), shape);
+    if let Some(&value) = held.obj_types.get(place).filter(|o| **o != 0) {
+        build::object_type(shape, value);
+    }
 }
 
 /// The search words of a master of this family (M1, the specs' own), by its id.
@@ -242,7 +226,6 @@ fn keywords(id: &str) -> &'static str {
     masters::WORDS.iter().find(|(known, _)| *known == id).map_or("", |(_, words)| words)
 }
 
-/// The registration of the family: its stencils follow the earlier ones in More Shapes, in Software and Database's folders Software and Wireframe.
-pub(super) static FAMILY: Family = Family {
 #[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/engine/src/stencil/families/tables/family_software_icons/tests.rs"]
 mod tests;

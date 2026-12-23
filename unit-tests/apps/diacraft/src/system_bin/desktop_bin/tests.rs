@@ -1,6 +1,14 @@
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
+use super::super::tests::{
+    BYTES, PROBE_EXTENDED, PROBE_LOCAL_WHOLE, PROBE_SHARE, Shelf, checked, copies_in, drawing, index_of, judged, netted, now, offered, scratch,
+};
+
+use super::*;
+
+const PROBE_LOCAL: &str = r"C:\Users\carlo\trash-probe-files\a.txt";
 
 /// The tester's over-limit drawing (Trash 3, 2026-12-04): 21,135,488 bytes, on a C: whose Recycle Bin was set to 16 MB.
 const OVERSIZE: u64 = 21_135_488;
@@ -254,6 +262,7 @@ fn a_file_made_again_where_the_moved_one_was_keeps_its_copy() {
     std::fs::remove_dir_all(&dir).ok();
 }
 
+/// macOS and Linux have no check of their own: their bins are asked.
 #[cfg(not(windows))]
 #[test]
 fn only_windows_has_a_check_of_its_own() {
@@ -349,6 +358,7 @@ fn a_folder_that_cannot_be_made_whole_is_a_plain_refusal() {
     let verdict = no_recycle_bin(PROBE_LOCAL, || None, |_| true, |_| true, |_| None);
     assert_eq!(verdict, Some(Verdict::Refused("its folder could not be reached".to_owned())));
 }
+
 /// The shell skips an item it would destroy, and the crate answers with the item's reason (`COPYENGINE_E_RECYCLE_SIZE_TOO_BIG`, `0x80270037`, and
 /// `COPYENGINE_E_RECYCLE_FORCE_NUKE`, `0x80270036`, in the crate's words). With the file still in its folder that is a refusal in words, and the new copy and its
 /// line go. A crate that answers is handled as designed: the tester's copy, left with no words, came from a call that did not answer.
@@ -380,7 +390,7 @@ fn a_move_the_shell_skips_is_a_refusal_and_its_copy_goes() {
     }
 }
 
-/// The tester's over-limit case on beast. The crate asks the shell with `FOF_WANTNUKEWARNING`, which "partially overrides FOF_NOCONFIRMATION"
+/// The case of a file over the bin's limit. The crate asks the shell with `FOF_WANTNUKEWARNING`, which "partially overrides FOF_NOCONFIRMATION"
 /// (Microsoft's words for `IFileOperation::SetOperationFlags`): for a file it would destroy, the shell asks a question of its own, and the call waits for its answer.
 /// A move that does not answer leaves exactly what the tester found: the file in its folder and not in the bin, a byte-identical copy, and one copy counted when the
 /// window starts again. Once the call answers, with the file still there, the copy goes.

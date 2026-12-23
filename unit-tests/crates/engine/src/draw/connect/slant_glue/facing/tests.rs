@@ -4,6 +4,7 @@ use super::*;
 const PRINT: (f64, f64) = (3.0, 6.5);
 const PUBLISH: (f64, f64) = (3.0, 5.25);
 const GATEWAY: (f64, f64) = (4.5, 5.875);
+
 /// A box `w` by `h` whose middle is at (`x`, `y`).
 fn boxed(x: f64, y: f64, w: f64, h: f64) -> Box2 {
     ((x - w / 2.0, y - h / 2.0), (x + w / 2.0, y + h / 2.0))
@@ -34,7 +35,6 @@ fn corner_points(((x0, y0), (x1, y1)): Box2) -> Vec<P> {
     let (cx, cy) = ((x0 + x1) / 2.0, (y0 + y1) / 2.0);
     vec![(cx, y1), (x1, cy), (cx, y0), (x0, cy)]
 }
-
 
 #[test]
 fn a_task_beside_a_gateway_meets_it_from_the_nearest_point_of_its_side_that_faces_the_gateway_either_way() {

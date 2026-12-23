@@ -1,0 +1,40 @@
+case	picture	label	value	want	type	language	calendar	list_formats
+date_menu	{{M/d/yyyy}}	10/3/1993						
+date_menu	{{dddd, MMMM d, yyyy}}	Sunday, October 3, 1993						
+date_menu	{{MMMM d, yyyy}}	October 3, 1993						
+date_menu	{{M/d/yy}}	10/3/93						
+date_menu	{{yyyy-MM-dd}}	1993-10-03						
+date_menu	{{d-MMM-yy}}	3-Oct-93						
+date_menu	{{M.d.yyyy}}	10.3.1993						
+date_menu	{{MMM. d, yy}}	Oct. 3, 93						
+date_menu	{{d MMMM yyyy}}	3 October 1993						
+date_menu	{{MMMM yy}}	October 93						
+date_menu	{{MMM-yy}}	Oct-93						
+date_menu	{{M/d/yyyy h:mm am/pm}}	10/3/1993 5:00 PM						
+date_menu	{{M/d/yyyy h:mm:ss am/pm}}	10/3/1993 5:00:00 PM						
+date_menu	{{h:mm am/pm}}	5:00 PM						
+date_menu	{{h:mm:ss am/pm}}	5:00:00 PM						
+date_menu	{{HH:mm}}	17:00						
+date_menu	{{HH:mm:ss}}	17:00:00						
+duration_menu	[w] 'ew.'	Weeks						
+duration_menu	[d] 'ed.'	Days						
+duration_menu	[h] 'eh.'	Hours						
+duration_menu	[m] 'em.'	Minutes						
+duration_menu	[s] 'es.'	Seconds						
+duration_menu	[h]:[mm]	Hours and minutes (1:23)						
+duration_menu	[m]:[ss]	Minutes and seconds (0:12)						
+duration_cases	[w] 'ew.'		3 weeks	3 ew.				
+duration_cases	[d] 'ed.'		3 weeks	21 ed.				
+duration_cases	[h] 'eh.'		36 hours	36 eh.				
+duration_cases	[m] 'em.'		1.5 hours	90 em.				
+duration_cases	[s] 'es.'		2 min	120 es.				
+duration_cases	[h]:[mm]		83 min	1:23				
+duration_cases	[m]:[ss]		12 seconds	0:12				
+live_controls					string	true	false	true
+live_controls					number	false	false	true
+live_controls					currency	false	false	true
+live_controls					date	true	true	true
+live_controls					duration	false	false	true
+live_controls					boolean	false	false	false
+live_controls					fixed_list	true	false	false
+live_controls					variable_list	true	false	false

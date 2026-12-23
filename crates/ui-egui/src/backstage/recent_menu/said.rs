@@ -1,3 +1,5 @@
+//! What a menu action did to the list, in words for the person.
+
 /// What a menu action did to the list, in words for the person.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Said {
@@ -15,4 +17,3 @@ impl Said {
         }
     }
 }
-

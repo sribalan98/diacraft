@@ -14,6 +14,7 @@ pub const ENGLISH_CODE: &str = "en";
 
 /// English, which every list starts with.
 pub const ENGLISH: LangInfo = LangInfo { code: ENGLISH_CODE, name: "English", rtl: false, scripts: &["Latn"], ai: false };
+
 /// A language the window is offered in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LangInfo {
@@ -28,7 +29,6 @@ pub struct LangInfo {
     /// Whether an AI model wrote the translation, which the page says in a line of its own.
     pub ai: bool,
 }
-
 
 impl LangInfo {
     /// Whether the language is offered below the share the design asks for ([`OFFERED_BELOW_THE_SHARE`]): most of the window is still English in it.

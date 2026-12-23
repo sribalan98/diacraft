@@ -1,98 +1,17 @@
-//! The content check for VSDX packages: what "the same content" means for two `.vsdx` files, as the lists the container's check
-//! ([`diacraft_container::canon`]) is given (design section 4.3).
+//! The content check for VSDX packages: the lists ([`CANON_RULES`]) that the container's check ([`diacraft_container::canon`]) is given.
 //!
-//! The rules are the container's: the same set of parts, the part names folded by ASCII case as OPC folds them; XML parts compared with
-//! spacing, attribute order, prefixes, namespace declarations and comments ignored; every other part byte for byte. What this module adds is
-//! what only the format can say, and each entry below has its source.
-//!
-//! # The lists
-//!
-//! **Siblings whose order has no meaning** ([`CANON_RULES`]`.keyed`):
-//! * **`Cell` by `N`**, in each of the namespaces a part can be written in (`2012/main`, `2011/1/core`, and none, `ns.rs`). Source: measured.
-//!   A sheet's cells are kept by name in the model, so the model writer writes them in the order of their names and not the file's
-//!   (`crates/sheetxml/src/build.rs`, "Order"); and a cell is found by its `N` (R9 of the pages and shapes spec), never by its place. Every
-//!   other child of a shape, section or row is in order: shapes are the drawing's z-order, and rows are rows.
-//! * **`Default` rows of `[Content_Types].xml` by `Extension`**, and **`Override` rows by `PartName`**, each key **folded as OPC's reader folds
-//!   it** (`crates/opc/src/content_types.rs`): an extension by ASCII case, a part name by ASCII case, the `%` escapes that decode and a slash
-//!   in front. Source: OPC says the order of the rows has no meaning, and its schema makes the root a repeated choice of the two
-//!   Rows the reader takes for one (`/a.xml` and `/A.XML`) are one key, and the reader
-//!   takes the first, so those are compared in the order written: two rows for one part in another order are another type for the part.
-//! * **`Relationship` rows by `Id`**. Source: OPC, as for the rows above (ignores their order).
-//!
-//! **What says which thing an element is** ([`CANON_RULES`]`.identified_by`): `ID`, `N`, `IX`, `NameU` and `Name`. The children of an element that are not keyed (the shapes
-//! of a page, a shape's sections, text and child shapes, the rows of a section) are set side by side by what they are, and not by the place they stand in: a shape put in or taken out is one
-//! difference and the shapes after it are still compared with their own; **a shape's children written in another order are one [`Found::Order`](diacraft_container::canon::Found::Order)**, and what is inside them is still found (set
-//! by place, each was compared with the child in its place, counted as an element, and nothing inside was looked at). Every pair is compared in full: the attributes only choose what is
-//! set beside what. See `diacraft_container::canon` for the three keys and what each matches.
-//!
-//! `Section` is not keyed. The model keeps a sheet's sections in a `Vec`, in the order the reader found them (`Sheet::sections` in
-//! `crates/doc/src/sheet.rs`), and writes them in that order, so a section's place survives a trip; the design's "by `N` and `IX`, where the
-//! model does not keep their order" does not apply. (If a writer is ever shown to reorder them, the entry is `Section` by `N` and `IX`,
-//! with the measured case as its source.)
-//!
-//! **Attributes whose value names a prefix** (`Rules::qnames`), compared by the namespace the prefix is bound to: `xsi:type` (a name, as
-//! `dcterms:W3CDTF` in `docProps/core.xml`, which `write/props.rs` emits), the markup compatibility `Ignorable` and `MustUnderstand` (prefixes)
-//! and `ProcessContent` (names), and `Requires` of `mc:Choice` (prefixes). Source: the markup compatibility and schema instance specifications
-//! (a `Choice` is read only if the namespaces it requires are understood), so a prefix declared again
-//! changes what the part says.
-//!
-//! **Number-typed attributes: none** (NP8). The model keeps every VSDX value as the string the file gave, so no
-//! writer of ours respells one, and an attribute is listed only with the measured case that needs it. `V`, `F`, `U`, `E`, `IX`, `ID` and `N`
-//! hold text and are never listed: if `V` were, `007` changed to `7` would pass as the same content (Review Focus 3).
-//!
-//! **Paragraphs: none** (there is no ODF text in a VSDX package). **Mixed content: `Text`**, the one element that holds both text and
-//! children (the `cp`, `pp`, `tp` and `fld` markers): the text of a shape may be a space beside a marker, which is content and not spacing.
-//!
-//! **What is no content.** The project ruled that three things a writer may do
-//! differently say nothing, and the check counts them as the same; each has a control test that real content in the same place still differs
-//! (`tests/it/canon_empty_parts.rs`):
-//! * **An empty container is the same as an absent one** ([`CANON_RULES`]`.absent_when_empty_under`): `Colors`, `FaceNames`, `StyleSheets` and `DocumentSheet`
-//!   as children of the document part's root (`VisioDocument`), `Connects` and `Shapes` as children of a page's or a master's root (`PageContents`,
-//!   `MasterContents`), and a group's `Shapes` as a child of its `Shape`, in each of the three namespaces, when they hold no attribute, no child, no
-//!   instruction and no text but white space (the container's rule, `diacraft_container::canon`). The model holds no colour, face, style, cell, row or shape
-//!   for either, and a container that holds one is compared as before. **Only under those parents**: the same name, empty, anywhere else
-//!   (a `Shapes` inside an element the reader does not know, a `Colors` in a page) is an element of the part, which a save keeps.
-//! * **An empty relationships part is the same as none** ([`CANON_RULES`]`.parts_absent_when_empty`): a part on one side only that is a relationships part by
-//!   its name (`diacraft_opc::name::is_rels_part`: `.rels` in a folder `_rels`, ASCII case folded), whose root is OPC's `Relationships` and holds no row
-//!   (ECMA-376 Part 2, 9.3: a part's relationships are the rows of its relationships part, and a part with none needs none). A part with a row, an attribute
-//!   or anything else in it is the part it is, and **so is a part of any other name, whatever its root holds**: a part the reader does not
-//!   know is kept by a save, so dropping one is a difference.
-//! * **The order of a shape's `Section`, `Text` and `ForeignData` among themselves** ([`CANON_RULES`]`.unordered`): the writer writes the sections, then
-//!   the text, then the foreign data, and files have the text first, or the foreign data before the text. Each is read by its name and once (`shape.rs`),
-//!   so their order says nothing; **the sections keep their order among themselves** (a sheet's sections are a list, `Section` is not keyed), and every other
-//!   child of a shape (`Shapes`, `Data1` to `Data3`, a foreign element) keeps its place.
-//!
-//! **What else is no content.** The project ruled that three more things say nothing
-//! (`tests/it/canon_implied_rows.rs`, each with controls that a real difference in the same place still differs):
-//! * **A `Row` with no `IX`** ([`CANON_RULES`]`.placed`) is the same as one whose `IX` is the count of the rows before it, in the
-//!   sections the reader keys rows by `IX` and, in any other section, for a row with no `N`; the rows of a section keyed by name keep an absent `IX` absent. The
-//!   lists are those of `diacraft_doc::keying`, and a test holds the two together.
-//! * **A relationship row that a page's own parts imply** and the other package lacks, and **a part's content type given where it had none**, are not
-//!   questions that one part can answer, so they are taken out of the package's copy before the comparison (`implied`): see that module for what each is and what
-//!   it will not read. Nothing is added; a row that is not shown to be implied stays, and is compared as ever.
-//!
-//! The rules of are each as narrow as their definition: none of them lets go an unknown part with an empty root, or any other row.
-//!
-//! # Part names fold, and so do the keys of rows, but values are as written
-//!
-//! The set of parts is compared with ASCII case folded, as OPC compares part names, and non-ASCII letters do not fold. The rows that name a
-//! part (`Override`'s `PartName`) are matched by a key folded as OPC's reader folds it, but their values are compared as written (and a
-//! relationship's `Target` is a value): a part named in another case with a row for it is the same part with a row whose `PartName` differs,
-//! one difference in the content types. The check may call a re-cased part different, and never calls different content the same.
-//!
-//! # What is XML
-//!
-//! A part whose content type (its `Override`, else its `Default` by extension) ends in `xml`, which covers `+xml`, is XML, with two
-//! exceptions: a type that starts `image/` (a picture is bytes, and `image/svg+xml` stays one: the same bytes for every picture), and a
-//! part with no content type, which is XML only if its name ends in `.rels`. The content types stream, which is not a part, is XML. Every
-//! other part is bytes. A part meant as XML that does not parse is compared as bytes (the container's rule).
+//! The rules and each entry's source are `docs/diacraft-format.md` section 4: 4.2 (which parts exist, and which are XML), 4.3 (XML parts),
+//! 4.4 (the lists for VSDX packages) and 4.8 (what the check does not see); each list's own documentation is on its field of [`Rules`]. The
+//! lists hold no numbers, lengths or paragraphs, and `Text` is the one mixed element. Two kinds of row that other parts already say, a
+//! content type given where a part had none and a page's `master` and `page` rows, are taken out before the comparison (`implied`). **The
+//! check may call a re-cased part different, and never calls different content the same**: each rule that lets two spellings pass has
+//! controls in `integration-tests/crates/vsdx/it/canon/` that real content in its place still differs.
 
 mod implied;
 
 use crate::error::{LimitKind, VsdxError};
 use crate::limits::Limits;
-use crate::ns::{NS_2011, NS_2012, NS_MC};
-
+use crate::ns::{NS_2011, NS_2012, NS_MC, NS_RELS};
 use diacraft_container::canon::{
     CanonError, ContentDiff, EmptyPart, EmptyUnder, Entry, KeyFold, Keyed, MAX_COMPARE_BYTES, MAX_COMPARE_ITEMS, Name, Placed, QKind, Qualified,
     Rules, Unordered, compare_entries,
@@ -103,8 +22,6 @@ use diacraft_opc::{CONTENT_TYPES_ITEM, Package};
 
 /// The namespace of `[Content_Types].xml` (ECMA-376 Part 2, 10.1.2).
 const NS_TYPES: &str = "http://schemas.openxmlformats.org/package/2006/content-types";
-/// The namespace of a relationships part (ECMA-376 Part 2, 9.3).
-const NS_RELS: &str = "http://schemas.openxmlformats.org/package/2006/relationships";
 
 const CELL_KEY: &[Name] = &[attr("N")];
 const EXTENSION: &[Name] = &[attr("Extension")];
@@ -119,7 +36,9 @@ const NS_XSI: &str = "http://www.w3.org/2001/XMLSchema-instance";
 /// depth (`R13` of the pages and shapes spec: shapes are the drawing's order, so an order is still a difference); every pair is compared in full.
 const IDENTIFIED_BY: &[Name] = &[attr("ID"), attr("N"), attr("IX"), attr("NameU"), attr("Name")];
 
-/// The lists of the content check for VSDX: see the [module documentation](self) for each entry and its source.
+/// The lists of the content check for VSDX: `docs/diacraft-format.md` 4.4 gives each entry and its source. `Section` is not keyed: a sheet's sections
+/// are a list in the order the reader found them (`Sheet::sections`), which the model writers keep, so a section's place survives a trip; a writer shown
+/// to reorder them would make the entry `Section` by `N` and `IX`, with that case as its source.
 pub const CANON_RULES: Rules = Rules {
     keyed: &[
         Keyed { child: Name { ns: NS_2012, local: "Cell" }, key: CELL_KEY, fold: KeyFold::Exact },
@@ -140,7 +59,7 @@ pub const CANON_RULES: Rules = Rules {
     ],
     paragraphs: &[],
     exact_text: &[Name { ns: NS_2012, local: "Text" }, Name { ns: NS_2011, local: "Text" }, Name { ns: "", local: "Text" }],
-    // See the module documentation: these containers, empty, are the same as absent, and only under their parents.
+    // `docs/diacraft-format.md` 4.4 and 4.7: these containers, empty, are the same as absent, and only under their parents.
     absent_when_empty: &[],
     absent_when_empty_under: EMPTY_CONTAINERS,
     unordered: &[
@@ -168,6 +87,7 @@ pub const CANON_RULES: Rules = Rules {
 /// The sections whose rows are keyed by `IX`, and the ones keyed by `N` (`diacraft_doc::keying`, which the reader finds a row by: a test holds the two together).
 const INDEXED_SECTIONS: &[&str] =
     &["Character", "Field", "FillGradient", "Geometry", "Layer", "LineGradient", "Paragraph", "Reviewer", "Scratch", "Tabs"];
+
 const NAMED_SECTIONS: &[&str] = &["User", "Property", "Actions", "Control", "Hyperlink", "ActionTag"];
 
 /// The containers of the document part's root that are the same as absent when empty, in the namespaces a part can be written in: the reader
@@ -186,6 +106,7 @@ const DOCUMENT_CONTAINERS: &[Name] = &[
     Name { ns: "", local: "StyleSheets" },
     Name { ns: "", local: "DocumentSheet" },
 ];
+
 /// The containers of a page's or a master's root.
 const PART_CONTAINERS: &[Name] = &[
     Name { ns: NS_2012, local: "Connects" },
@@ -195,6 +116,7 @@ const PART_CONTAINERS: &[Name] = &[
     Name { ns: "", local: "Connects" },
     Name { ns: "", local: "Shapes" },
 ];
+
 /// The container of a group's `Shape`.
 const GROUP_CONTAINERS: &[Name] = &[Name { ns: NS_2012, local: "Shapes" }, Name { ns: NS_2011, local: "Shapes" }, Name { ns: "", local: "Shapes" }];
 
@@ -218,7 +140,6 @@ const SHAPE_CHILDREN_2012: [Name; 3] = shape_children(NS_2012);
 const SHAPE_CHILDREN_2011: [Name; 3] = shape_children(NS_2011);
 const SHAPE_CHILDREN_NONE: [Name; 3] = shape_children("");
 
-/// Whether a part is XML by its content type (or its name, when it has none): see the [module documentation](self).
 /// An attribute of no namespace.
 const fn attr(local: &'static str) -> Name {
     Name { ns: "", local }
@@ -242,6 +163,8 @@ const fn shape_children(ns: &'static str) -> [Name; 3] {
     [Name { ns, local: "Section" }, Name { ns, local: "Text" }, Name { ns, local: "ForeignData" }]
 }
 
+/// Whether a part is XML by its content type (or its name, when it has none), as `docs/diacraft-format.md` 4.2 says: a type that ends in `xml` and
+/// does not start with `image/` (a picture is bytes, `image/svg+xml` too), or, with no type, a name that ends in `.rels`.
 fn is_xml(package: &Package, name: &str) -> bool {
     match package.content_type(name) {
         Some(content_type) => {

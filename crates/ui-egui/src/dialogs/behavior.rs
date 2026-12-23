@@ -1,14 +1,12 @@
 //! The Behavior dialog: Developer › Shape Design › Behavior.
 //!
-//! **What it holds.** Two tabs. The **Behavior** tab has the boxes the census saw: Interaction style (greyed: DiaCraft does not turn a line into a box), Selection highlighting,
-//! Resize behavior, Connector splitting, Miscellaneous and Group behavior. The **Double-Click** tab is greyed, with a tip. Every box is a cell of the shape's own; the commands
-//! are `shape.behavior` (what each shape reads, and the boxes that fit it) and `shape.set_behavior`.
-//!
-//! **What a box says.** It opens on the selection: a box is ticked when every shape it fits has the value, clear when none has, and **mixed** (a dash) when they differ; a
-//! choice shows no mark when the shapes differ. A box that fits none of the shapes selected is greyed, with a tip that says what it is for.
-//!
-//! **What OK does.** It writes each box the person changed to the shapes that box fits and that do not hold the value already, and nothing else: one `shape.set_behavior`, or
-//! when the boxes fit different shapes one `command.batch` of them, in one undo step named Shape behavior; none when nothing changed. Cancel and Escape write nothing.
+//! Two tabs. The Behavior tab has the boxes: Interaction style (greyed: DiaCraft does not turn a line into a box), Selection highlighting, Resize
+//! behavior, Connector splitting, Miscellaneous and Group behavior. The Double-Click tab is greyed, with a tip. Every box is a cell of the shape's
+//! own, read by `shape.behavior` (what each shape holds, and the boxes that fit it) and written by `shape.set_behavior`. It opens on the selection: a
+//! box is ticked when every shape it fits has the value, clear when none has and mixed when they differ, and a choice shows no mark when the shapes
+//! differ; a box that fits none of the shapes is greyed, with a tip that says what it is for. OK writes each box the person changed to the shapes it
+//! fits that do not hold the value already: one `shape.set_behavior`, or one `command.batch` of them when the boxes fit different shapes, in one undo
+//! step, "Shape behavior", and none when nothing changed. Cancel and Escape write nothing.
 
 use std::collections::BTreeMap;
 
@@ -17,8 +15,10 @@ use egui::{Context, CornerRadius, Id, Key, Modifiers, RichText, Sense, Stroke, S
 use serde_json::{Map, Value, json};
 
 use crate::app::DiacraftApp;
-use crate::format::Pressed;
-use crate::theme::{self, Tokens, size};
+use crate::commands::bad;
+use crate::features::format::Pressed;
+use crate::window::theme::{self, Tokens, size};
+use crate::window::widgets::{BoxMark, paint_check_box};
 
 /// The height of a box's row, in points.
 const ROW_H: f32 = 24.0;
@@ -28,11 +28,13 @@ const DOUBLE_CLICK_TIP: &str = "The Double-Click tab is not available yet.";
 
 const SELECTION_HIGHLIGHTING: [Tick; 3] =
     [("show_handles", "Show shape handles"), ("show_control_handles", "Show control handles"), ("show_box", "Show alignment box")];
+
 const RESIZE_BEHAVIOR: [Pick; 3] = [("group", "Use group's setting"), ("reposition", "Reposition only"), ("scale", "Scale with group")];
 const CONNECTOR_SPLITTING: [Tick; 2] = [("can_be_split", "Connector can be split by shapes"), ("splits", "Shape can split connectors")];
 const MISCELLANEOUS: [Tick; 2] = [("non_printing", "Non-printing shape"), ("joins_groups", "Add shape to groups on drop")];
 const SELECTION: [Pick; 3] = [("group_only", "Group only"), ("group_first", "Group first"), ("members_first", "Members first")];
 const GROUP_DATA: [Pick; 3] = [("hide", "Hide"), ("behind", "Behind member shapes"), ("front", "In front of member shapes")];
+
 const GROUP_TICKS: [Tick; 3] =
     [("edit_group_text", "Edit text of group"), ("snap_to_members", "Snap to member shapes"), ("takes_drops", "Accept dropped shapes")];
 
@@ -55,7 +57,7 @@ const KEYS: [&str; 13] = [
 
 /// The Behavior dialog while it is open.
 #[derive(Clone, Debug)]
-pub struct BehaviorDialog {
+pub(crate) struct BehaviorDialog {
     /// The shapes it was opened on, and their page.
     ids: Vec<u32>,
     page: u32,
@@ -74,8 +76,6 @@ struct Press {
     cancel: bool,
 }
 
-fn bad(cmd: &str, msg: impl Into<String>) -> EngineError {
-    EngineError::BadParams { cmd: cmd.to_owned(), msg: msg.into() }
 /// A box that ticks: its key and its caption.
 type Tick = (&'static str, &'static str);
 
@@ -164,8 +164,6 @@ impl BehaviorDialog {
     }
 }
 
-}
-
 impl DiacraftApp {
     /// The dialog for the window state and tests: `null` when it is closed, else the shapes, what each box shows (`true`, `false` or `"mixed"`), what each list shows (its word,
     /// or `null` when the shapes differ) and which boxes are live.
@@ -252,7 +250,7 @@ impl DiacraftApp {
         let content_h = (screen.height() - 160.0).clamp(140.0, 760.0);
         let mut pressed = Press::default();
         // Enter is OK while no control has the keyboard; one that has it (reached by Tab) takes Enter as a press of its own.
-        if !egui::Popup::is_any_open(ctx) && ctx.memory(|m| m.focused().is_none()) && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Enter)) {
+        if crate::window::widgets::take_default_enter(ctx) {
             pressed.ok = true;
         }
         let mut seen: Vec<(String, egui::Rect, bool)> = Vec::new();
@@ -280,7 +278,7 @@ impl DiacraftApp {
             }
             ui.add_space(8.0);
             ui.horizontal(|ui| {
-                crate::widgets::dialog_help(ui, "behavior", None);
+                crate::window::widgets::dialog_help(ui, "behavior", None);
                 for (label, key, ok) in [("OK", "behavior.ok", true), ("Cancel", "behavior.cancel", false)] {
                     let b = ui.add(egui::Button::new(RichText::new(label).font(theme::font(size::LABEL))).min_size(vec2(84.0, 26.0)));
                     seen.push((key.to_owned(), b.rect, true));
@@ -290,7 +288,7 @@ impl DiacraftApp {
                 }
             });
         });
-        crate::ask::keep_centred(ctx, modal.response.rect);
+        crate::dialogs::ask::keep_centred(ctx, modal.response.rect);
         for (name, rect, enabled) in seen {
             self.note(name, rect, enabled);
         }
@@ -418,19 +416,12 @@ fn tick_row(
     }
     let b = egui::Rect::from_center_size(egui::pos2(rect.left() + 11.0, rect.center().y), vec2(14.0, 14.0));
     let fill = if state == Pressed::On && enabled { t.accent } else { t.input_fill };
-    painter.rect(b, CornerRadius::same(2), fill, Stroke::new(1.0, t.input_border), StrokeKind::Inside);
-    let ink = if enabled { t.accent_text } else { t.text_dim };
-    match state {
-        Pressed::On => {
-            let (p, m, q) = (b.left_top() + vec2(3.0, 7.0), b.left_top() + vec2(6.0, 10.0), b.left_top() + vec2(11.0, 4.0));
-            painter.line_segment([p, m], Stroke::new(1.6, ink));
-            painter.line_segment([m, q], Stroke::new(1.6, ink));
-        }
-        Pressed::Part => {
-            painter.line_segment([b.left_center() + vec2(3.0, 0.0), b.right_center() - vec2(3.0, 0.0)], Stroke::new(2.0, t.text_dim));
-        }
-        Pressed::Off => {}
-    }
+    let mark = match state {
+        Pressed::On => BoxMark::Tick(if enabled { t.accent_text } else { t.text_dim }),
+        Pressed::Part => BoxMark::Dash(Stroke::new(2.0, t.text_dim)),
+        Pressed::Off => BoxMark::Clear,
+    };
+    paint_check_box(&painter, b, fill, t.input_border, mark);
     let colour = if enabled { t.text } else { t.text_dim };
     painter.text(egui::pos2(rect.left() + 26.0, rect.center().y), egui::Align2::LEFT_CENTER, label, theme::font(size::LABEL), colour);
     seen.push((key, rect, enabled));
@@ -470,4 +461,5 @@ fn radio_row(ui: &mut Ui, t: &Tokens, label: &str, on: bool, tip: Option<&str>, 
 }
 
 #[cfg(test)]
+#[path = "../../../../unit-tests/crates/ui-egui/src/dialogs/behavior/tests.rs"]
 mod tests;

@@ -389,7 +389,7 @@ fn boxes(s: &Session) -> Vec<(u32, String, f64, f64)> {
 }
 
 /// UML Class on a blank page. On a US page the Class is its own US master, 2.5 x 1.0313 in, and the items a drop makes are 2.4375 in wide, the Members 0.25 in tall and the
-/// Separator 0.0313 in. On a metric page it is 65 x 26.7785 mm, as before.
+/// Separator 0.0313 in. On a metric page it is 65 x 26.7785 mm.
 #[test]
 fn a_class_drops_at_its_us_size_with_its_items() {
     let cases: [ClassCase; 2] = [

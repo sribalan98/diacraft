@@ -1,44 +1,37 @@
-//! A bounded XML tree that keeps what a later save needs to write back unchanged: attribute order, prefixes and `xmlns` declarations
-//! (as ordinary attributes, in their place), the whitespace between elements, text, CDATA, comments and processing instructions
-//! Values are the strings the file gave: nothing is read as a number.
+//! A bounded XML tree that keeps what a later save needs to write back unchanged: attribute
+//! order, prefixes and `xmlns` declarations as ordinary attributes in their place, the white space between elements, text, CDATA,
+//! comments and instructions. Values are the strings the file gave: nothing is read as a number. Names are not resolved to
+//! namespaces but kept as written (`x:note`), which is how VSDX parts are best read.
 //!
-//! **What the parser refuses**: a DTD of any kind, an entity declaration, and a reference to any entity but the five
-//! predefined ones, as `xml_entity_refused`, before anything is expanded: no entity is ever expanded, so there is nothing to
-//! blow up, and nothing is fetched, since no external identifier is ever followed. One exception, off unless a caller asks for it
-//! ([`ParseOptions::allow_external_doctype`], which the ODF package layer asks for in its manifest alone): a DOCTYPE that holds a name and
-//! an external id and no internal subset is read and ignored; it declares nothing, so every other refusal holds after it. A declared encoding that is not UTF-8 or UTF-16
-//! is an error, except `US-ASCII` on an all-ASCII document when a caller asks for it ([`ParseOptions::allow_us_ascii`]), as is a document that is not well-formed: a mismatched or missing end tag, a second root, text outside the
-//! root, a duplicate attribute, a bad character reference, a character XML 1.0 does not allow (a literal control character or NUL, in
-//! text, an attribute, CDATA, a comment or an instruction), `]]>` in text, `--` in a comment, and attributes not separated by white
-//! space. The sibling this module was copied from folded unclosed elements up and dropped unknown entities silently; both are errors
-//! here, because a damaged part must be heard.
-//!
-//! **What it bounds** ([`XmlLimits`]): depth, items (elements, text runs, comments, instructions and attributes, each one), and the
-//! size of an attribute name or value. The tree is built with an explicit stack, so no input makes the parser recurse; the tree itself
-//! is never deeper than [`XML_DEPTH_CEILING`], so the recursion of dropping or cloning one is bounded too.
-//!
-//! **What it does not do**: resolve namespaces. Names are as written (`x:note`, `draw:custom-shape`), and matching is by the name as
-//! written or by its local part, which is how VSDX parts are best read (the namespace a part states is not the
-//! one the samples use). The XML declaration, and any comment or instruction before or after the root, are not in the tree: the raw bytes
-//! of the part have them ([`split_document`] finds the root in them), and a save that edits a part patches those bytes.
-//!
-//! **What it costs** is counted in [`Work::xml_events`] by [`parse_counted`]: one for each event the pull parser gives, so that a test can
-//! hold a parse to the size of its input and not to a time.
-//!
-//! The tree and the way it is read come from DeckCraft's `pptx` crate (`docs/provenance.md`); the limits, the refusals and everything
-//! else about hostile input are this crate's.
+//! [`parse_with`] says what a parse refuses and bounds; [`XmlText`] and [`Pull`] read a document of any number of children as a stream,
+//! and [`RootWriter`] writes one child by child. The XML declaration and anything before or after the root are not in the tree:
+//! [`split_document`] finds the root in the part's bytes, and a save that edits a part patches those bytes. `docs/provenance.md` says
+//! what came from DeckCraft's `pptx` crate; the limits and every refusal of hostile input are this crate's.
 
+pub mod escape;
+pub mod scan;
+
+mod el;
+pub(crate) mod out;
+mod parser;
+mod pull;
+mod xml_text;
+
+pub use crate::limits::XmlLimits;
+pub use crate::xml::out::{ChildSpans, RootWriter, SpanKind, XmlWriteError, child_spans, split_document, to_bytes, write_element};
+pub use el::{El, Tree};
+pub use parser::{is_name, xml_char};
+pub use pull::Pull;
+pub use xml_text::{PullLimits, XmlText};
+
+use crate::work::Work;
+use parser::Parser;
+pub(crate) use parser::external_id_only;
 use std::borrow::Cow;
 use std::fmt;
 
-use quick_xml::events::{BytesStart, Event};
-
-use crate::limits::XML_DEPTH_CEILING;
-pub use crate::limits::XmlLimits;
-use crate::work::Work;
-pub use crate::xml_out::{ChildSpans, RootWriter, SpanKind, XmlWriteError, child_spans, split_document, to_bytes, write_element};
-
 /// Why an XML part could not be read. The class words are those, which keeps for ODF.
+/// An `offset` counts the bytes of the part from its first one, a byte order mark among them; in a UTF-16 part it counts the bytes of its text as UTF-8.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum XmlError {
     /// Not well-formed XML, or in an encoding R24 does not allow. Class `xml_malformed`.
@@ -70,15 +63,13 @@ pub enum Node {
     Pi { target: String, data: String },
 }
 
-}
-
 /// What a parse accepts beyond the default, each off by default.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct ParseOptions {
     /// Accept, before the root, one DOCTYPE that carries only an external id (`<!DOCTYPE name PUBLIC "pubid" "system">` or
     /// `<!DOCTYPE name SYSTEM "system">`) and no internal subset, and ignore it: nothing is fetched and nothing is declared, so a reference
     /// to any entity but the five predefined ones is refused as it always is. Old OpenDocument writers put one in a package's manifest
-    /// (the census); every other DTD stays `xml_entity_refused`.
+    /// (the ODF plan's ruling; the census); every other DTD stays `xml_entity_refused`.
     pub allow_external_doctype: bool,
     /// Accept a declaration of the encoding `US-ASCII` (in any case) on a document that is UTF-8 with every byte of its text below 0x80, and read it as UTF-8 (a draw.io file from a tool that writes it).
     /// Off by default: the declaration is refused, as every encoding but UTF-8 and UTF-16 is. A document
@@ -91,6 +82,8 @@ pub struct ParseOptions {
 enum Encoding {
     Utf8,
     Utf16,
+}
+
 /// How the bytes of a document are to be read, from their first bytes: the encoding, and the body that follows the byte order mark if there is one.
 enum Form<'b> {
     Utf32,
@@ -108,7 +101,24 @@ pub struct ParseSize {
     /// The bytes of a copy of the text that the parse makes and holds until it has done: none for UTF-8, which is read where it is, and all of the text for UTF-16,
     /// which is decoded into a string of its own.
     pub copy_bytes: u64,
+}
+
+/// Why a DOCTYPE is refused: its spelling after `<!DOCTYPE`, or its form.
+pub(crate) enum DoctypeRefusal {
+    Spelling,
+    Dtd,
+}
+
 impl XmlError {
+    /// The error with its place `bytes` further on: the bytes of a mark that stands before the text.
+    pub(crate) fn moved(self, bytes: usize) -> XmlError {
+        match self {
+            XmlError::Malformed { offset, message } => XmlError::Malformed { offset: offset.saturating_add(bytes), message },
+            XmlError::EntityRefused { offset, what } => XmlError::EntityRefused { offset: offset.saturating_add(bytes), what },
+            other => other,
+        }
+    }
+
     /// The class word: `xml_malformed`, `xml_entity_refused` (both R22) or `xml_too_complex` (this crate's).
     pub fn class(&self) -> &'static str {
         match self {
@@ -133,14 +143,26 @@ impl fmt::Display for XmlError {
 
 impl std::error::Error for XmlError {}
 
-/// A parsed document: its root element, which holds the rest. [`parse`] gives one, and [`to_bytes`] writes one back.
-pub type Tree = El;
 /// Parses `bytes` with the default limits ([`XmlLimits::default`]). Gives the root element.
 pub fn parse(bytes: &[u8]) -> Result<El, XmlError> {
     parse_with(bytes, &XmlLimits::default())
 }
 
 /// Parses `bytes` as one XML document with `limits`. Gives the root element.
+///
+/// **What it refuses**: a DTD of any kind, an entity declaration, and a reference to any entity but the
+/// five predefined ones, as `xml_entity_refused`, before anything is expanded: no entity is ever expanded, and nothing is fetched, since
+/// no external identifier is followed (the one exception is [`ParseOptions::allow_external_doctype`]). A declared encoding that is not
+/// UTF-8 or UTF-16 is an error (see [`ParseOptions::allow_us_ascii`]), as is a document that is not well-formed: a mismatched or
+/// missing end tag, a second root, text outside the root, a duplicate attribute, a bad character reference, a character XML 1.0 does not
+/// allow (a literal control character or NUL, in text, an attribute, CDATA, a comment or an instruction), `]]>` in text, `--` in a
+/// comment, and attributes not separated by white space. Unclosed elements and unknown entities are errors, never folded up or dropped
+/// silently, because a damaged part must be heard.
+///
+/// **What it bounds** ([`XmlLimits`]): depth, items (elements, text runs, comments, instructions and attributes, each one), and the size
+/// of an attribute name or value. The tree is built with an explicit stack, so no input makes the parser recurse, and it is never deeper
+/// than [`XML_DEPTH_CEILING`](crate::limits::XML_DEPTH_CEILING), so dropping or cloning one recurses a bounded depth too. What a parse
+/// costs is counted by [`parse_counted`] in [`Work::xml_events`], one for each event the pull parser gives.
 pub fn parse_with(bytes: &[u8], limits: &XmlLimits) -> Result<El, XmlError> {
     parse_counted(bytes, limits, &mut Work::default())
 }
@@ -152,11 +174,11 @@ pub fn parse_counted(bytes: &[u8], limits: &XmlLimits, work: &mut Work) -> Resul
 }
 
 /// [`parse_counted`], and the items the parse counted against `limits.max_nodes`, which are the items of the tree it made (the elements, the attributes and the other nodes, as the limit
-/// counts them): for a caller that parses ahead of its turn with a limit that is not the one it will hold the tree to, and keeps the tree when its items are within that one
+/// counts them): for a caller that parses ahead of its turn with a limit that is not the one it will hold the tree to, and keeps the tree when its items are within that one.
 /// **A tree of `n` items parsed within `limits` is the tree that a parse within any limit of `n` or more makes**, the same events and the same bytes, since a limit only ever ends a parse.
 pub fn parse_measured(bytes: &[u8], limits: &XmlLimits, work: &mut Work) -> Result<(El, usize), XmlError> {
-    let (text, encoding) = decode(bytes)?;
-    let mut parser = Parser::new(&text, encoding, limits, ParseOptions::default());
+    let (text, encoding, mark) = decode(bytes)?;
+    let mut parser = Parser::new(&text, encoding, mark, limits, ParseOptions::default());
     let out = parser.run();
     work.xml_events = work.xml_events.saturating_add(parser.events);
     out.map(|root| (root, parser.nodes))
@@ -164,17 +186,37 @@ pub fn parse_measured(bytes: &[u8], limits: &XmlLimits, work: &mut Work) -> Resu
 
 /// [`parse_counted`], with `options`.
 pub fn parse_with_options(bytes: &[u8], limits: &XmlLimits, options: ParseOptions, work: &mut Work) -> Result<El, XmlError> {
-    let (text, encoding) = decode(bytes)?;
-    let mut parser = Parser::new(&text, encoding, limits, options);
+    let (text, encoding, mark) = decode(bytes)?;
+    let mut parser = Parser::new(&text, encoding, mark, limits, options);
     let out = parser.run();
     work.xml_events = work.xml_events.saturating_add(parser.events);
     out
 }
 
-}
-
 fn malformed(offset: usize, message: impl Into<String>) -> XmlError {
     XmlError::Malformed { offset, message: message.into() }
+}
+
+/// Whether a DOCTYPE of `content` is accepted: the caller asks for one, it is written `<!DOCTYPE` and a space (the pull parser takes the keyword in
+/// any case and with no space after it, which XML 1.0 production 28 does not), it stands before the root and none was seen, and it holds a name
+/// and an external id and no internal subset. It is read and ignored.
+pub(crate) fn doctype_accepted(
+    allow_external_doctype: bool,
+    spelled: bool,
+    in_prolog: bool,
+    doctype_seen: bool,
+    content: &str,
+) -> Result<(), DoctypeRefusal> {
+    if !allow_external_doctype {
+        return Err(DoctypeRefusal::Dtd);
+    }
+    if !spelled {
+        return Err(DoctypeRefusal::Spelling);
+    }
+    if !in_prolog || doctype_seen || !external_id_only(content) {
+        return Err(DoctypeRefusal::Dtd);
+    }
+    Ok(())
 }
 
 /// UTF-16 to text. An unpaired surrogate, or half a unit at the end, is an error and not a replacement character. **The text is made at the size it ends with**:
@@ -219,15 +261,16 @@ fn form_of(bytes: &[u8]) -> Form<'_> {
     }
 }
 
-/// The text of the document, and the encoding it was in.
-fn decode(bytes: &[u8]) -> Result<(Cow<'_, str>, Encoding), XmlError> {
+/// The text of the document, the encoding it was in, and the bytes of the UTF-8 byte order mark before it.
+fn decode(bytes: &[u8]) -> Result<(Cow<'_, str>, Encoding, usize), XmlError> {
     match form_of(bytes) {
         Form::Utf32 => Err(malformed(0, "UTF-32 is not an encoding of this reader")),
-        Form::Utf8(body) => decode_utf8(body).map(|s| (Cow::Borrowed(s), Encoding::Utf8)),
-        Form::Utf16 { body, little } => decode_utf16(body, little).map(|text| (Cow::Owned(text), Encoding::Utf16)),
+        Form::Utf8(body) => {
+            let mark = bytes.len().saturating_sub(body.len());
+            decode_utf8(body).map(|s| (Cow::Borrowed(s), Encoding::Utf8, mark)).map_err(|e| e.moved(mark))
+        }
+        Form::Utf16 { body, little } => decode_utf16(body, little).map(|text| (Cow::Owned(text), Encoding::Utf16, 0)),
     }
-}
-
 }
 
 /// What a parse of `bytes` holds besides the tree ([`ParseSize`]). Bytes that are not text of this reader's encodings (UTF-32) are refused by the parse before
@@ -257,67 +300,11 @@ pub fn first_bad_char(text: &str) -> Option<(usize, char)> {
     None
 }
 
-    match s.chars().find(|c| !xml_char(*c)) {
-        Some(c) => Err(malformed(offset, format!("the character U+{:04X} is not allowed in XML", u32::from(c)))),
-struct Parser<'t> {
-    limits: XmlLimits,
-    nodes: usize,
-    max_total: usize,
-    events: u64,
-    text: &'t str,
-    encoding: Encoding,
-    reader: quick_xml::Reader<&'t [u8]>,
-    stream: bool,
-    last_child_nodes: usize,
-    fn new(text: &'t str, encoding: Encoding, limits: &XmlLimits, options: ParseOptions) -> Parser<'t> {
-    fn run(&mut self) -> Result<El, XmlError> {
-        while !self.step()? {}
-        self.close()
-            return Err(malformed(self.text.len(), format!("the element <{}> is never closed", open.name)));
-        }
-        self.root.take().ok_or_else(|| malformed(self.text.len(), "no root element"))
-    fn step(&mut self) -> Result<bool, XmlError> {
-            Event::Decl(decl) => {
-            }
-            Event::DocType(doctype) => {
-                // Only the external-id form, when the caller allows it, before the root and once; it is read and ignored. The pull
-                // parser takes the keyword in any case and with no space after it, which XML 1.0 (production 28) does not: a caller
-                // that asks for a DOCTYPE is given only one written `<!DOCTYPE` and a space, and any other is not well-formed.
-                let spelled =
-                    text.get(offset..).and_then(|at| at.strip_prefix("<!DOCTYPE")).is_some_and(|after| after.starts_with([' ', '\t', '\r', '\n']));
-                if self.options.allow_external_doctype && !spelled {
-                    return Err(malformed(offset, "a DOCTYPE not written `<!DOCTYPE` and a space"));
-                }
-                let content = doctype.into_inner();
-                let accepted = self.options.allow_external_doctype && in_prolog && !self.doctype_seen && external_id_only(&content);
-                if !accepted {
-                    return Err(XmlError::EntityRefused { offset, what: "a DTD".to_owned() });
-            }
-    fn root_head(&mut self) -> Result<El, XmlError> {
-                return Err(malformed(self.text.len(), "no root element"));
-    fn next_child(&mut self) -> Result<Option<El>, XmlError> {
-                    Some(open) => Err(malformed(self.text.len(), format!("the element <{}> is never closed", open.name))),
-    fn finish(&mut self) -> Result<(), XmlError> {
-/// as long as this is ([`ParseSize::copy_bytes`] says how much).
-}
-
-impl<'b> XmlText<'b> {
-    /// Decodes `bytes` (UTF-8 or UTF-16, with or without a byte order mark), refusing what [`parse`] refuses of the bytes' encoding.
-    pub fn new(bytes: &'b [u8]) -> Result<XmlText<'b>, XmlError> {
-        let (text, encoding) = decode(bytes)?;
-        Ok(XmlText { text, encoding })
-        let mut parser = Parser::new(&self.text, self.encoding, &limits.xml, options);
-/// The children of the root of a document, read one at a time ([`XmlText::pull`]).
-pub struct Pull<'t> {
-    parser: Parser<'t>,
-    /// The events read so far, in the units of [`Work::xml_events`].
+/// The place in the text of `bytes` that the `offset` of an [`XmlError`] names: the text begins after a UTF-8 byte order mark, which the offset counts.
+pub fn offset_in_text(bytes: &[u8], offset: usize) -> usize {
+    if bytes.starts_with(&[0xEF, 0xBB, 0xBF]) { offset.saturating_sub(3) } else { offset }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-        let units = |text: &str, little: bool| -> Vec<u8> {
-            text.encode_utf16().flat_map(|u| if little { u.to_le_bytes() } else { u.to_be_bytes() }).collect()
-        };
-    #[test]
-}
+#[path = "../../../unit-tests/crates/container/src/xml/tests.rs"]
+mod tests;

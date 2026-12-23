@@ -1,6 +1,4 @@
-//! Kani proofs of group K7 of the 0.2.6-code Kani survey (task), beside the functions of the parent module; written by that group.
-//!
-//! The rows a stencil's figure makes, as the reader counts them before it makes them:
+//! Kani proofs of the rows a stencil's figure makes, as the reader counts them before it makes them:
 //! - **`Figure::rows`** of a path is one row for each command and [`ARC_ROWS`] for each `arc`, the count `write_stencil`'s own harness holds its writer's `rows` to (the
 //!   writer's segments and these commands are the same six kinds), so the writer and the reader count the same rows for the same commands; a rectangle is five rows, a
 //!   rounded one nine and an ellipse one.

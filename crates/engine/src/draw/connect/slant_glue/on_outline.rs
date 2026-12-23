@@ -1,21 +1,27 @@
-//! Our rule: where the straight leg of ends on the outlines of its two shapes.
+//! Where the straight leg between two boxes side by side ends on the outlines of its two shapes (on;
+//!`docs/commands/connectors.md`, "On a slant or side by side").
 //!
-//! Each end goes along the leg's line from its box side onto its shape's outline: the first place of the outline that the line meets coming from the other shape. The outline is
-//! what the `Geometry` sections of the shape and of its members draw, as `snap::geometry` reads them for selection and for glue to a line, less the members that paint nothing
-//! (a group's name box). An outline that fills its box gives the box's place to the last digit. A shape whose `ShapeFixedCode` holds 128 keeps its box, and so
-//! does a shape that draws no path, or one whose outline is too large to read.
-//!
-//! An end is near its box side when it lies within [`NEAR_SHARE`] of the box's extent along the leg. The line through the middle of the shared stretch is kept when both
-//! ends are near. Otherwise the leg takes, of the lines through the corners of the outlines inside the stretch, the one whose deeper end is least deep, when both its
-//! ends are near. With none, the boxes take the rules of boxes that overlap.
-//!
-//! The same outline is the place of an end glued to the whole of a shape that has no connection point, whatever its other end is glued to ([`Edge::nearest`]).
-use kurbo::{BezPath, Line, ParamCurve, ParamCurveNearest, Point};
+//! Each end goes along the leg's line from its box side to the first place where the line meets its shape's outline: what the `Geometry` sections of
+//! the shape and its members draw, as `snap::geometry` reads them, less the members that paint nothing. An outline that fills its box gives the box's
+//! place to the last digit; a shape whose `ShapeFixedCode` holds 128, one that draws no path and one whose outline is too large to read keep their
+//! box. An end is near its box side within [`NEAR_SHARE`] of the box's extent along the leg: the line through the middle of the stretch is kept when
+//! both ends are near, else the one through a corner of the outlines whose deeper end is least deep, when both its ends are near, and with none the
+//! boxes take the rules of boxes that overlap. The same outline places an end on a shape with no point ([`Edge::nearest`]).
+
+mod edge;
+mod outlines;
+mod work;
+
+pub(crate) use edge::Edge;
+pub(crate) use outlines::Outlines;
+pub(crate) use work::Work;
+
+use kurbo::{BezPath, Line, ParamCurve, Point};
 
 use super::{Box2, P, apart, shared};
 
 /// How deep into its box an end of the leg may lie and still be near the box side that faces the other shape: this share of the box's extent along the leg. It bounds how far
-/// a leg may run into a shape's box before it ends on a sloping or curved outline; a census reading of a diamond or a circle side by side with a box would settle it.
+/// a leg may run into a shape's box before it ends on a sloping or curved outline; no reading of the reference settles it for a diamond or a circle side by side with a box.
 pub(crate) const NEAR_SHARE: f64 = 0.25;
 
 /// The most pieces of path (counted as the path elements of the outline) a shape may have for its outline to be read: a shape of more keeps its box.
@@ -27,8 +33,6 @@ pub(crate) const MAX_LINES: usize = 32;
 /// The most pieces of outline one leg looks at: each line tried against both outlines, and both outlines read once more for their corners.
 const MAX_TRIED: usize = (MAX_LINES + 2) * 2 * MAX_PIECES;
 
-    pieces: usize,
-    fn charge(&mut self) -> bool {
 /// Two boxes side by side, seen along the leg from the first to the second: the axis of the leg, the stretch they share across it, and their sides along it.
 #[derive(Clone, Copy, Debug)]
 struct Share {
@@ -168,4 +172,5 @@ pub(crate) fn on_outlines(a: Box2, b: Box2, edges: [Edge<'_>; 2], work: &mut Wor
 }
 
 #[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/engine/src/draw/connect/slant_glue/on_outline/tests.rs"]
 mod tests;

@@ -1,6 +1,8 @@
 //! Rotate Diagram and Flip Diagram: `shape.rotate_diagram`, through `Session::execute` as the control
-//! channel calls it. The first vectors are the census's readings of the reference application, in words and numbers: rectangles 2 by 1 inches, A (2, 8), B (5, 8), C (5, 5) and a
+//! channel calls it. The first vectors are in words and numbers: rectangles 2 by 1 inches, A (2, 8), B (5, 8), C (5, 5) and a
 //! loose D (2, 3), connectors glued from A to B and from B to C. Numbers are inches of the page, of the default scale; a place is a shape's pin.
+
+mod diagonal;
 
 use diacraft_doc::{CellAddr, Document, Owner, Resolver, SheetRef};
 use diacraft_engine::Session;
@@ -8,26 +10,24 @@ use diacraft_engine::draw::connection_points;
 use diacraft_testkit::package::{MasterSpec, PageSpec, VsdxBuilder, shape, shape_with};
 use serde_json::{Value, json};
 
-use crate::connect_whole::reopened;
-use crate::edit::{doc, id_of, num, route};
-use crate::edit_foreign::{Dir, box_master};
-use crate::protect::box_at;
+use crate::draw::connect::connectors::connect_whole::reopened;
+use crate::draw::protect::protect::box_at;
+use crate::draw::shapes::edit::{doc, id_of, num, route};
+use crate::draw::shapes::edit_foreign::{Dir, box_master};
 use crate::{blank_session, check_session, run, snapshot};
 
-mod diagonal;
+const WAYS: [&str; 4] = ["rotate_right", "rotate_left", "flip_vertical", "flip_horizontal"];
+
 // ---- the connectors: no turn and no flip glues an end again, with or without a selection --------------------------------
 
 const SIDES: [&str; 4] = ["left", "right", "top", "bottom"];
 
-
 type P = (f64, f64);
 
-const WAYS: [&str; 4] = ["rotate_right", "rotate_left", "flip_vertical", "flip_horizontal"];
 // ---- glue to a whole shape stays so ---------------------------------------------------------------------------------
 
 /// How an end of a file's connector is glued: the shape, and the number of its connection point, or none for the whole of the shape.
 type Glue = (u32, Option<u32>);
-
 
 fn pin(d: &Document, id: u32) -> P {
     (num(d, id, "PinX"), num(d, id, "PinY"))
@@ -64,7 +64,7 @@ fn join(s: &mut Session, from: u32, to: u32) -> u32 {
     id_of(&run(s, "connector.add", json!({"from": {"id": from}, "to": {"id": to}})))
 }
 
-/// The census's drawing: A, B, C and the loose D, 2 by 1.
+/// The drawing: A, B, C and the loose D, 2 by 1.
 fn drawing() -> (Session, [u32; 4]) {
     let mut s = blank_session();
     let ids = [box_at(&mut s, 2.0, 8.0), box_at(&mut s, 5.0, 8.0), box_at(&mut s, 5.0, 5.0), box_at(&mut s, 2.0, 3.0)];
@@ -719,7 +719,7 @@ fn rotate_left_with_nothing_selected_keeps_the_points_too() {
 
 #[test]
 fn a_selections_turn_of_a_file_keeps_all_four_ends_on_their_points_and_pushes_the_part_off_the_loose_box() {
-    // As the census read it (fixture J, A and B selected, Rotate Right, both connectors glued to points): A (2, 6.875), B (2, 4.875), C (2, 1.875), and every end on its point.
+    // Fixture J, A and B selected, Rotate Right, both connectors glued to points: A (2, 6.875), B (2, 4.875), C (2, 1.875), and every end on its point.
     let (mut s, _dir) = j_of_a_file([(1, Some(0)), (2, Some(1))], [(2, Some(3)), (3, Some(2))]);
     let glue = ([(1, 100), (2, 101)], [(2, 103), (3, 102)]);
     turned_in_one_step(&mut s, "rotate_right", &[1, 2]);

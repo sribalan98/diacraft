@@ -1,3 +1,12 @@
+//! What a save of a drawing with background pages does to `styles.xml` and to the pages' master page names.
+
+use super::super::super::super::styling::stylemap::Op;
+use crate::read::values::units::LenUnit;
+use crate::write::Entries;
+use crate::write::splice::styles::backgrounds::NewLayout;
+use crate::write::splice::styles::backgrounds::NewMaster;
+use std::collections::{HashMap, HashSet};
+
 /// What a save of a drawing with background pages does to `styles.xml` and to the pages' master page names.
 #[derive(Debug, Default)]
 pub(crate) struct BackPlan {
@@ -36,4 +45,3 @@ impl BackPlan {
             || !self.pages.is_empty()
     }
 }
-

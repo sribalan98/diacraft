@@ -1,52 +1,33 @@
-//! **The generic cloud family** (0.2.6; `-*.md`): 743 masters in 18 stencils of the Network category, which
-//! stand for a cloud provider's sets without naming one. Cloud General is the stencil of the first batches registered as `cloud` (series 19, its masters in
-//! `cloud.rs`); the 17 others are this family's, series 540 to 556, closed in a new session.
+//! The generic cloud family: 743 masters in 18 stencils of the Network category, which
+//! stand for a cloud provider's sets without naming one. Cloud General is the first batches' stencil `cloud` (series 19, its masters in `cloud.rs`);
+//! the 17 others are this family's, series 540 to 556, closed in a new session.
 //!
-//! * Our rule, each spec's: every name is DiaCraft's generic one, the tooltip is the name, and the search words are the words of the
-//!   master's purpose that its name does not hold, with its stencil's subject ([`masters::WORDS`]). No provider, product or mark is named in a name, a tooltip,
-//!   a search word, a label or a stencil's title.
-//! * (ours, each spec's R5): a service master drops at the family's size (0.5 in, a status glyph 0.8 in), shows its name below the picture as
-//!   its text, holds no Shape Data, and has four inward points: at the middles of the top, left and right sides and one at the middle under the name's last line,
-//!   0.15 in below the bottom edge for each line the name takes (one line up to 18 characters, two up to 33, three beyond). Its one handle is DiaCraft's icon
-//!   default, Reposition Text, which carries the name's block; it has no menu item of its own ([`build`]).
-//! * (ours, each spec's R6 and the owner's ruling of 2026-11-29 on the glyphs): a rounded square tile in one hue of DiaCraft's per stencil
-//!   ([`HUES`], chosen so that no stencil takes the hue a provider gives the same kind of service), with a white line glyph of the subject on the icon grid.
-//!   Each glyph is written in words beside its master first ([`Glyph::words`] (a)), and drawn from them with a Tabler outline icon (MIT, the
-//!   published definitions of `stencil::icon_data`); every master found one that fits, so the family draws no picture of its own.
-//! * Our rule: a status glyph whose name ends in "outline" is the tile's outline and the glyph in the hue, unfilled; "Success, blue" is the one
-//!   master whose tile takes another hue, the blue its name says.
-//! * Our rule: the masters of Cloud Groups are containers in DiaCraft's container style: a frame, a heading band along the top that
-//!   holds the name, and a badge of the subject at its left; twelve inward points at a quarter, a half and three quarters of each side, in the order of each
-//!   master's first import key; the two plain group containers have no badge, no point and drop on the layer Container. A drop makes an empty container that
-//!   takes a shape put in it as a member (`Role::Container`); no Shape Data, no handle and no menu item.
-//! * The owner's ruling of 2026-11-29 on the import keys; README: the reference's 1,542 master names are import keys in one data
-//!   file read only when a drawing is read ([`import`]); none of them is a name, an alias or a search word.
+//! Generic names, and search words of each master's purpose ([`masters::WORDS`]); no provider, product or mark is named.
+//! a service master's size, text, points and handle ([`build`]). A tile in one hue a stencil ([`HUES`]) with a glyph written in words
+//! first ([`Glyph::words`]) and drawn with a published Tabler outline icon (`stencil::icon_data`). The outline status glyphs.
+//! Cloud Groups' containers. The reference's master names are import keys in one data file, read only when a drawing is
+//! read ([`import`]).
+
+mod build;
+mod masters;
 
 use diacraft_doc::Shape;
 
-use super::container::Side;
-use super::dress::{Dress, Role};
-use super::family::Family;
-use super::meta::{Catalog, Points, Sizes, Units, mm};
-use super::{MasterSpec, More, Outline, Point, StencilSpec, fk, fw, names, pc, pt, tree};
 use crate::iconset::IconDef;
-
-mod build;
-#[cfg(test)]
-pub(in crate::stencil) use crate::stencil::cloud_import as import;
-mod masters;
-#[cfg(test)]
-mod tests;
-
+use crate::stencil::container::Side;
+use crate::stencil::dress::{Dress, Role};
+use crate::stencil::family::Family;
+use crate::stencil::meta::{Catalog, Points, Sizes, Units, mm};
+use crate::stencil::{MasterSpec, More, Outline, Point, StencilSpec, fk, fw, names, pc, pt, tree};
 pub(in crate::stencil) use masters::GENERAL;
 
 const MM_PER_INCH: f64 = 25.4;
 /// How far below the bottom edge the last point sits for each line of the name, in inches on the master's paper.
-pub(super) const LINE_IN: f64 = 0.15;
+pub(in crate::stencil) const LINE_IN: f64 = 0.15;
 
 /// The hue of each stencil's tiles, as red, green and blue: DiaCraft's own, one per stencil, of one lightness so that the white glyph reads on
 /// each. The two neutral ones are the general pieces' and the containers'.
-pub(super) const HUES: [(&str, (u8, u8, u8)); 18] = [
+pub(in crate::stencil) const HUES: [(&str, (u8, u8, u8)); 18] = [
     ("cloud", (84, 96, 112)),
     ("cloud-ai", (44, 79, 150)),
     ("cloud-analytics", (79, 150, 44)),
@@ -71,7 +52,7 @@ pub(super) const HUES: [(&str, (u8, u8, u8)); 18] = [
 const NEUTRAL: (u8, u8, u8) = (84, 96, 112);
 
 /// The blue of "Success, blue".
-pub(super) const BLUE: (u8, u8, u8) = (37, 99, 235);
+pub(in crate::stencil) const BLUE: (u8, u8, u8) = (37, 99, 235);
 
 /// Every master wears nothing of the generic dress: the finisher writes what it holds.
 static PLAIN: More = More { dress: None, hidden: false, brings: &[] };
@@ -203,7 +184,7 @@ static STENCILS: [StencilSpec; 17] = [
 
 /// The registration of the family: its stencils follow the earlier ones in More Shapes, in the Network category. Cloud General's former title, Cloud
 /// Services, still names it in a command.
-pub(super) static FAMILY: Family = Family {
+pub(in crate::stencil) static FAMILY: Family = Family {
     stencils: &STENCILS,
     stencil_names: &masters::STENCIL_NAMES,
     master_names: &masters::MASTER_NAMES,
@@ -217,11 +198,12 @@ pub(super) static FAMILY: Family = Family {
 
 /// What a master draws: its glyph in words, written from its purpose before it was drawn, and the published outline drawn from them.
 #[derive(Clone, Copy, Debug)]
-pub(super) struct Glyph {
-    #[allow(dead_code, reason = "the glyph in words is the record each picture was drawn from, which the family's tests read")]
+pub(in crate::stencil) struct Glyph {
+    #[cfg_attr(not(test), expect(dead_code, reason = "the glyph in words is the record each picture was drawn from, which the family's tests read"))]
     pub words: &'static str,
     pub icon: &'static IconDef,
 }
+
 /// The point under a name of `lines` lines: a fixed length below the bottom edge, which follows the drop scale.
 const fn under(lines: f64) -> Point {
     pc(fw(0.5), fk(-LINE_IN * lines), 0.0, 0.0)
@@ -264,7 +246,7 @@ const fn stencil(id: &'static str, held: &'static [MasterSpec]) -> StencilSpec {
 }
 
 /// The glyph of a master of this family, by its identity; `None` for any other master.
-pub(super) fn glyph_of(spec: &MasterSpec) -> Option<&'static Glyph> {
+pub(in crate::stencil) fn glyph_of(spec: &MasterSpec) -> Option<&'static Glyph> {
     let (series, at) = spec.identity;
     let (_, held, glyphs) = masters::BY_SERIES.iter().find(|(s, _, _)| *s == series)?;
     let place = usize::from(at.checked_sub(1)?);
@@ -273,12 +255,12 @@ pub(super) fn glyph_of(spec: &MasterSpec) -> Option<&'static Glyph> {
 }
 
 /// The stencil a master of the family is in: the part of its id before the dot.
-pub(super) fn stencil_of(spec: &MasterSpec) -> &'static str {
+pub(in crate::stencil) fn stencil_of(spec: &MasterSpec) -> &'static str {
     spec.id.split_once('.').map_or(spec.id, |(stencil, _)| stencil)
 }
 
 /// The hue of a master's tile.
-pub(super) fn hue_of(spec: &MasterSpec) -> (u8, u8, u8) {
+pub(in crate::stencil) fn hue_of(spec: &MasterSpec) -> (u8, u8, u8) {
     if spec.id == "cloud-status.success-blue" {
         return BLUE;
     }
@@ -301,3 +283,6 @@ fn keywords(id: &str) -> &'static str {
     masters::WORDS.binary_search_by(|(known, _)| (*known).cmp(id)).ok().and_then(|at| masters::WORDS.get(at)).map_or("", |(_, words)| words)
 }
 
+#[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/engine/src/stencil/families/tables/family_cloud/tests.rs"]
+mod tests;

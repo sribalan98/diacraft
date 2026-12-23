@@ -83,9 +83,12 @@ fn a_chain_of_a_hundred_thousand_shapes_is_laid_out_with_no_stack() {
     // Catches a recursive walk. 100,000 shapes in a chain, a layer each.
     let n = 100_000;
     let nodes = vec![node(2.0, 1.0, 0.0, 0.0); n];
+    #[expect(clippy::cast_possible_truncation, reason = "the test's chain holds 100,000 shapes")]
     let edges: Vec<(u32, u32)> = (0..n as u32 - 1).map(|i| (i, i + 1)).collect();
     let g = graph(nodes, &edges);
     let at = layout(&g, &settings(tree(Direction::TopToBottom, Align::Center), 1.0, 1.0)).unwrap();
-    assert!(near(at[0].1 - at[n - 1].1, 2.0 * (n as f64 - 1.0)));
+    #[expect(clippy::cast_precision_loss, reason = "the test's chain holds 100,000 shapes")]
+    let expected = 2.0 * (n as f64 - 1.0);
+    assert!(near(at[0].1 - at[n - 1].1, expected));
     assert!(near(at[0].0, at[n - 1].0));
 }

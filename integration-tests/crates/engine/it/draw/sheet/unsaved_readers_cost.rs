@@ -1,4 +1,4 @@
-//! What reading a cell that holds a formula and no saved value costs in the readers moved to the picture's reading, counted: a page of 30,000 shapes whose
+//! What reading a cell that holds a formula and no saved value costs in the readers of the picture's reading, counted: a page of 30,000 shapes whose
 //! `LayerMember` list or container type is such a formula is worked out once per cell with one evaluator, a page that runs its steps out is read as saved from there on, and a hostile
 //! row (a cycle of cells, a text too long to keep) falls back and never hangs.
 //!

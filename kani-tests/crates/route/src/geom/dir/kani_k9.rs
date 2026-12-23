@@ -1,3 +1,9 @@
+//! Kani proofs of the four ways ([`Dir`]), for **every** way and index: a way and its index give each other back, the opposite way is two quarters
+//! round and its own inverse, and a turn costs 0 straight on, 1 for a quarter and is never a reversal ([`turn_cost`]).
+
+use super::super::kani_k9::any_dir;
+use super::super::turn_cost;
+use super::{DIRS, Dir};
 
 /// Every way is its index and back, and every index is a way by its last two bits.
 #[kani::proof]
@@ -40,4 +46,3 @@ fn a_turn_costs_nothing_straight_on_one_for_a_quarter_and_is_never_a_reversal() 
     assert!((cost == Some(1)) == (from.is_level() != to.is_level()));
     assert!(turn_cost(to, from) == cost);
 }
-

@@ -46,6 +46,8 @@ pub struct Raw {
     pub offset: Option<u32>,
     /// False for an entry the central directory does not list.
     pub listed: bool,
+}
+
 /// What surrounds the entries: junk before the first header, the end record's fields when they are not the true ones, its comment and junk after it.
 #[derive(Clone, Debug, Default)]
 pub struct Tail {
@@ -135,8 +137,6 @@ fn deflate(data: &[u8]) -> Vec<u8> {
     // Writing into memory cannot fail.
     let _ = enc.write_all(data);
     enc.finish().unwrap_or_default()
-}
-
 }
 
 fn len32(n: usize) -> u32 {
@@ -250,5 +250,5 @@ pub fn write_raw(raws: &[Raw], tail: &Tail) -> Vec<u8> {
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../unit-tests/crates/testkit/src/door/zipfile/tests.rs"]
+mod tests;

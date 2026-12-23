@@ -5,6 +5,15 @@
 //! change at once, or takes the waiting changes ([`Proofing::take_changes`]). A session that is given nothing checks with the options all at their defaults, no words of the
 //! person's, and keeps what a command changes for its own run.
 
+mod proofing;
+mod proofing_setup;
+
+pub use proofing::{Counts, ProfileSink, Proofing};
+
+pub use proofing_setup::ProofingSetup;
+
+use diacraft_proof::Unchecked;
+
 /// The most languages an answer names as not checked.
 const MAX_UNCHECKED: usize = 2 * diacraft_proof::MAX_DOC_LANGUAGES;
 
@@ -25,4 +34,3 @@ impl Notes {
         }
     }
 }
-

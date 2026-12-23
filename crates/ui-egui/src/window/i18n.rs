@@ -5,12 +5,12 @@
 //! that frame is in it. The two window commands are `window.displayLanguage` and `window.regionalFormat`; the Options dialog's Language page sends them
 //! (`options_dialog/language.rs`).
 
+mod fetched;
+
 use diacraft_i18n::limits::MAX_TAG_BYTES;
 use diacraft_i18n::{AUTO, Catalogs, DEFAULT_SETTING, Lang, catalogs, context_text, current, set_language};
 
 use crate::app::DiacraftApp;
-
-mod fetched;
 
 /// The context of the ribbon's rows in a catalog.
 pub(crate) const RIBBON: &str = "ribbon";
@@ -52,6 +52,8 @@ pub(crate) struct LanguageState {
 
 impl RegionalFormat {
     /// The word a settings file and the command use.
+    pub(crate) const fn word(self) -> &'static str {
+        match self {
             RegionalFormat::System => "system",
             RegionalFormat::DisplayLanguage => "language",
         }
@@ -60,8 +62,6 @@ impl RegionalFormat {
     pub(crate) fn from_word(word: &str) -> Option<RegionalFormat> {
         [RegionalFormat::System, RegionalFormat::DisplayLanguage].into_iter().find(|f| f.word() == word)
     }
-}
-
 }
 
 impl DiacraftApp {
@@ -96,7 +96,7 @@ impl DiacraftApp {
     }
 
     /// The language the window is shown in.
-    pub fn display_language(&self) -> Lang {
+    pub(crate) fn display_language(&self) -> Lang {
         self.ui.language.now.unwrap_or(Lang::EN)
     }
 
@@ -205,8 +205,12 @@ fn language_for(catalogs: &Catalogs, choice: &str, system: &[String]) -> Lang {
         return catalogs.negotiate(&preferred);
     }
     catalogs.lang(choice).unwrap_or_else(|| catalogs.negotiate(&[choice]))
+}
+
 #[cfg(test)]
+#[path = "../../../../unit-tests/crates/ui-egui/src/window/i18n/tests.rs"]
 mod tests;
 
 #[cfg(kani)]
+#[path = "../../../../kani-tests/crates/ui-egui/src/window/i18n/kani_proofs.rs"]
 mod kani_proofs;

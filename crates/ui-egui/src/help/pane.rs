@@ -1,4 +1,4 @@
-//! The Help pane as drawn (design §4.1): a bar with **Back**, **Forward**, **Home**, the box **Search help** and **Open on diacraft.dev**,
+//! The Help pane as drawn: a bar with **Back**, **Forward**, **Home**, the box **Search help** and **Open on diacraft.dev**,
 //! then the topic, the help home or the results of a search, scrolling.
 
 use diacraft_help::{MAX_QUERY_CHARS, Topic, host};
@@ -8,8 +8,8 @@ use super::blocks::{Action, Out, Page};
 use super::{HOME, Place, Read, Scroll, Standing, Topics};
 use crate::app::DiacraftApp;
 use crate::help::ScreenTips as _;
-use crate::theme::{self, Tokens, size};
-use crate::widgets::{self, paint_button_bg};
+use crate::window::theme::{self, Tokens, size};
+use crate::window::widgets::{self, paint_button_bg};
 
 /// The id of the pane's search box.
 pub(super) const SEARCH_ID: &str = "help.search";
@@ -36,6 +36,15 @@ enum Prepared {
     Failed(String),
     Topic { topics: Topics, made: Vec<std::sync::Arc<Topic>>, id: String },
     Results { topics: Topics, made: Vec<std::sync::Arc<Topic>>, found: Vec<String> },
+}
+
+/// A button of the help bar: its place, glyph, words, test name and whether it works.
+struct HelpButton<'a> {
+    rect: Rect,
+    glyph: Glyph,
+    words: &'a str,
+    name: &'a str,
+    enabled: bool,
 }
 
 impl Prepared {
@@ -173,16 +182,17 @@ impl DiacraftApp {
         let forward = at(left + BUTTON + 2.0);
         let home = at(left + 2.0 * (BUTTON + 2.0));
         let (can_back, can_forward) = (self.ui.help.history.can_back(), self.ui.help.history.can_forward());
-        if self.help_button(ui, t, back, Glyph::Back, "Back", "help.back", can_back, out) {
+        if help_button(ui, t, HelpButton { rect: back, glyph: Glyph::Back, words: "Back", name: "help.back", enabled: can_back }, out) {
             self.help_back();
         }
-        if self.help_button(ui, t, forward, Glyph::Forward, "Forward", "help.forward", can_forward, out) {
+        if help_button(ui, t, HelpButton { rect: forward, glyph: Glyph::Forward, words: "Forward", name: "help.forward", enabled: can_forward }, out)
+        {
             self.help_forward();
         }
-        if self.help_button(ui, t, home, Glyph::Home, "Home", "help.home", true, out) {
+        if help_button(ui, t, HelpButton { rect: home, glyph: Glyph::Home, words: "Home", name: "help.home", enabled: true }, out) {
             self.help_go(Place::Topic { id: HOME.to_owned(), anchor: None });
         }
-        let url = self.help_site_url(standing, place);
+        let url = help_site_url(standing, place);
         let right = if url.is_some() { bar.right() - 6.0 - BUTTON - 4.0 } else { bar.right() - 6.0 };
         let field = Rect::from_min_max(pos2(home.right() + 6.0, y - 11.0), pos2(right.max(home.right() + 20.0), y + 11.0));
         let mut words = self.ui.help.query.clone();
@@ -203,7 +213,12 @@ impl DiacraftApp {
         }
         if let Some(url) = url {
             let open = Rect::from_min_size(pos2(bar.right() - 6.0 - BUTTON, y - BUTTON / 2.0), vec2(BUTTON, BUTTON));
-            if self.help_button(ui, t, open, Glyph::Open, "Open on diacraft.dev", "help.open_site", true, out) {
+            if help_button(
+                ui,
+                t,
+                HelpButton { rect: open, glyph: Glyph::Open, words: "Open on diacraft.dev", name: "help.open_site", enabled: true },
+                out,
+            ) {
                 let ctx = ui.ctx().clone();
                 self.click_opens(&ctx, &url);
             }
@@ -220,33 +235,35 @@ impl DiacraftApp {
             self.help_go(Place::Topic { id, anchor: None });
         }
     }
+}
 
-    /// The page of the topic on the website, for a topic that is published.
-    fn help_site_url(&self, standing: &Standing, place: &Place) -> Option<String> {
-        let (Standing::Ready(topics), Place::Topic { id, .. }) = (standing, place) else { return None };
-        let Read::Topic(topic) = topics.read(id) else { return None };
-        if !topic.header.site.publish {
-            return None;
-        }
-        let path = if id == HOME { "help/".to_owned() } else { topic.header.site.path_or_default(id) };
-        let site = host::WEB_PREFIXES.first()?;
-        let url = format!("{site}/{path}");
-        diacraft_help::url::allowed(&url).then_some(url)
+/// The page of the topic on the website, for a topic that is published.
+fn help_site_url(standing: &Standing, place: &Place) -> Option<String> {
+    let (Standing::Ready(topics), Place::Topic { id, .. }) = (standing, place) else { return None };
+    let Read::Topic(topic) = topics.read(id) else { return None };
+    if !topic.header.site.publish {
+        return None;
     }
+    // The page is the topic's: `id` may be one of its aliases.
+    let id = topic.header.id.as_str();
+    let path = if id == HOME { "help/".to_owned() } else { topic.header.site.path_or_default(id) };
+    let site = host::WEB_PREFIXES.first()?;
+    let url = format!("{site}/{path}");
+    diacraft_help::url::allowed(&url).then_some(url)
+}
 
-    #[allow(clippy::too_many_arguments)]
-    fn help_button(&mut self, ui: &mut Ui, t: &Tokens, rect: Rect, glyph: Glyph, words: &str, name: &str, enabled: bool, out: &mut Out) -> bool {
-        let sense = if enabled { Sense::click() } else { Sense::hover() };
-        let response = ui.interact(rect, ui.scope_id().with(name), sense);
-        widgets::name_button(&response, enabled, words);
-        paint_button_bg(ui, rect, &response, enabled, false, t, 3);
-        paint_glyph(ui, rect, glyph, if enabled { t.text } else { t.text_disabled });
-        out.notes.push((name.to_owned(), rect, enabled));
-        if enabled {
-            out.focus.push(response.id);
-        }
-        response.screen_tip(words).clicked() && enabled
+fn help_button(ui: &Ui, t: &Tokens, button: HelpButton<'_>, out: &mut Out) -> bool {
+    let HelpButton { rect, glyph, words, name, enabled } = button;
+    let sense = if enabled { Sense::click() } else { Sense::hover() };
+    let response = ui.interact(rect, ui.scope_id().with(name), sense);
+    widgets::name_button(&response, enabled, words);
+    paint_button_bg(ui, rect, &response, enabled, false, t, 3);
+    paint_glyph(ui, rect, glyph, if enabled { t.text } else { t.text_disabled });
+    out.notes.push((name.to_owned(), rect, enabled));
+    if enabled {
+        out.focus.push(response.id);
     }
+    response.screen_tip(words).clicked() && enabled
 }
 
 /// The buttons' pictures, drawn in code.
@@ -297,14 +314,15 @@ fn topic(ui: &mut Ui, page: &mut Page<'_>, topics: &Topics, made: &[std::sync::A
         Read::Topic(found) => {
             page.topic = found.header.id.clone();
             // The help home starts with the program that is running.
-            if id == HOME {
+            let home = found.header.id == HOME;
+            if home {
                 this_program(ui, page);
                 ui.add_space(8.0);
             }
             page.master_help_line(ui);
             page.heading(ui, &found.header.title, 1, "");
             page.blocks(ui, found);
-            if id == HOME {
+            if home {
                 sections(ui, page, topics, made);
             }
         }

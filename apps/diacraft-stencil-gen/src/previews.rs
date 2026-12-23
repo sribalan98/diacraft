@@ -1,16 +1,9 @@
-//! `diacraft-stencil-gen previews ...`: the pictures of the templates on the New screen, drawn once when they are made and kept as
-//! files, from the recipes of `crates/engine/src/template/previews.txt`. Run by `cargo xtask previews`, which names the folders.
+//! `diacraft-stencil-gen previews ...`: the pictures of the templates on the New screen, drawn once when they are made and kept as files,
+//! from the recipes of `crates/engine/src/template/previews.txt`. Run by `cargo xtask previews`, which names the folders.
 //!
-//! * `previews --recipes <FILE> --out <DIR> --table <FILE>`: draws every recipe ([`draw`]), writes each template's picture as `<DIR>/<template>.png`
-//!   ([`picture`]), takes away the other `.png` files of `DIR`, and writes the table the window reads them from (`<FILE>`, Rust: the template, the digest of
-//!   its recipe and the file). Refuses, writing nothing, when the files together pass [`MAX_TOTAL_BYTES`].
-//! * `... --only <id>[,<id>...]` draws only those recipes and writes only their pictures (no table, nothing taken away): for the author of a recipe.
-//! * `... --sheet <FILE>` also writes the pictures drawn side by side into one PNG, to look at; `... --pages <DIR>` writes, for each recipe drawn, the page
-//!   whole with its words and a line every inch (`<template>-page.png`), `document.inspect` of it (`<template>-inspect.json`) and the masters of the
-//!   template's stencils (`<template>-masters.txt`): what the author of a recipe works from.
-//! * `previews --recipes <FILE> --check <DIR> --table <FILE>` writes nothing and fails, naming each, on a picture that is missing, one that is not the picture
-//!   its recipe draws (within a shade: `picture::same_picture`), a `.png` of `DIR` that is no recipe's, a table that is not the one the recipes make (a recipe
-//!   whose text changed has another digest), and files past the cap.
+//! [`USAGE`] gives the arguments. [`Mode::Write`] draws the pictures and writes them with the table the window reads them from, and
+//! [`Mode::Check`] writes nothing and fails on any picture, file or table the recipes would not make. `docs/development.md` ("Template
+//! pictures") says how the author of a recipe works.
 
 mod draw;
 mod picture;
@@ -38,7 +31,16 @@ const DIGEST_DIGITS: usize = 16;
 /// What the arguments ask for.
 #[derive(Debug, PartialEq, Eq)]
 enum Mode {
+    /// Draws every recipe ([`draw`]), writes each template's picture as `<out>/<template>.png` ([`picture`]), takes away the other `.png`
+    /// files of `out`, and writes the table the window reads them from (Rust: the template, the digest of its recipe and the file). Refuses,
+    /// writing nothing, when the files together pass [`MAX_TOTAL_BYTES`]. `only` draws only those recipes and writes only their pictures (no
+    /// table, nothing taken away), for the author of a recipe. `sheet` also writes the pictures drawn side by side into one PNG, to look at.
+    /// `pages` writes, for each recipe drawn, the page whole with its words and a line every inch (`<template>-page.png`), `document.inspect`
+    /// of it (`<template>-inspect.json`) and the masters of the template's stencils (`<template>-masters.txt`): what the author works from.
     Write { out: PathBuf, only: Option<Vec<String>>, sheet: Option<PathBuf>, pages: Option<PathBuf> },
+    /// Writes nothing and fails, naming each, on a picture that is missing, one that is not the picture its recipe draws (within a shade:
+    /// `picture::same_picture`), a `.png` of `dir` that is no recipe's, a table that is not the one the recipes make (a recipe whose text
+    /// changed has another digest), and files past the cap.
     Check { dir: PathBuf },
 }
 
@@ -113,13 +115,23 @@ fn table_text(made: &[Made], folder: &str) -> String {
          pub(super) const PREVIEWS: &[(&str, &str, &[u8])] = &[\n",
     );
     for m in made {
-        text.push_str(&format!("    (\"{0}\", \"{1}\", include_bytes!(\"{folder}/{0}.png\")),\n", m.template, m.digest));
+        let picture = format!("include_bytes!(concat!(env!(\"CARGO_MANIFEST_DIR\"), \"/{folder}/{}.png\"))", m.template);
+        text.push_str(&format!("    (\"{}\", \"{}\", {picture}),\n", m.template, m.digest));
     }
     text.push_str("];\n");
     text
 }
 
-/// How the table's folder names the pictures' folder: the path from one to the other, through their nearest common folder.
+/// How the table names the pictures' folder: its path from the folder of the crate that holds the table, which a move of the table within its crate does not change.
+fn pictures_from_crate(table: &Path, pictures: &Path) -> Result<String, String> {
+    let absolute = |p: &Path| std::path::absolute(p).map_err(|e| format!("{}: {e}", p.display()));
+    let table = absolute(table)?;
+    let holds = |folder: &&Path| folder.join("Cargo.toml").is_file();
+    let crate_folder = table.ancestors().skip(1).find(holds).ok_or_else(|| format!("{}: no crate holds it", table.display()))?;
+    relative(crate_folder, pictures)
+}
+
+/// The path from one folder to another, through their nearest common folder.
 fn relative(from_folder: &Path, to: &Path) -> Result<String, String> {
     let absolute = |p: &Path| std::path::absolute(p).map_err(|e| format!("{}: {e}", p.display()));
     let (from, to) = (absolute(from_folder)?, absolute(to)?);
@@ -138,7 +150,7 @@ fn write(path: &Path, bytes: &[u8]) -> Result<(), String> {
     if fs::read(path).ok().as_deref() == Some(bytes) {
         return Ok(());
     }
-    craft_atomic::atomic_write(path, bytes).map_err(|e| format!("writing {}: {e}", path.display()))
+    diacraft_engine::prefs::written(craft_atomic::atomic_write(path, bytes)).map_err(|e| format!("writing {}: {e}", path.display()))
 }
 
 /// The names of the `.png` files of `dir`, sorted; none where there is no such folder.
@@ -237,7 +249,6 @@ pub fn run(args: &[OsString]) -> Result<String, String> {
     let args = parse_args(args)?;
     let text = String::from_utf8(read(&args.recipes)?).map_err(|_| format!("{} is not UTF-8", args.recipes.display()))?;
     let recipes = recipe::parse(&text).map_err(|e| format!("{}: {e}", args.recipes.display()))?;
-    let table_folder = args.table.parent().unwrap_or(Path::new("."));
     match args.mode {
         Mode::Write { out, only, sheet: sheet_path, pages } => {
             let chosen: Vec<&recipe::Recipe> = match &only {
@@ -273,7 +284,7 @@ pub fn run(args: &[OsString]) -> Result<String, String> {
                 write(&out.join(format!("{}.png", m.template)), &m.png)?;
             }
             if only.is_none() {
-                write(&args.table, table_text(&made, &relative(table_folder, &out)?).as_bytes())?;
+                write(&args.table, table_text(&made, &pictures_from_crate(&args.table, &out)?).as_bytes())?;
             }
             if let Some(path) = sheet_path {
                 write(&path, &sheet(&made)?)?;
@@ -284,7 +295,7 @@ pub fn run(args: &[OsString]) -> Result<String, String> {
         Mode::Check { dir } => {
             let made = recipes.iter().map(make).collect::<Result<Vec<_>, _>>()?;
             let table = fs::read_to_string(&args.table).unwrap_or_default();
-            let wanted = table_text(&made, &relative(table_folder, &dir)?);
+            let wanted = table_text(&made, &pictures_from_crate(&args.table, &dir)?);
             let faults = faults(&made, &dir, &table, &wanted)?;
             if faults.is_empty() {
                 return Ok(format!("previews: the {} pictures ({} bytes) and their table are what the recipes draw", made.len(), total(&made)));
@@ -298,20 +309,5 @@ pub fn run(args: &[OsString]) -> Result<String, String> {
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used)]
-
-        let some = parse_args(&os(&["--recipes", "r.txt", "--out", "p", "--table", "t.rs", "--only", "a,b", "--sheet", "s.png", "--pages", "look"]))
-            .unwrap();
-            let masters = draw::masters_of(r);
-    fn the_table_names_each_picture_from_its_own_folder() {
-        let made = vec![Made { template: "basic_flowchart".into(), digest: "0123456789abcdef".into(), png: Vec::new() }];
-        let text = table_text(&made, "../../previews");
-        assert!(
-            text.contains("    (\"basic_flowchart\", \"0123456789abcdef\", include_bytes!(\"../../previews/basic_flowchart.png\")),\n"),
-            "{text}"
-        );
-        assert!(text.contains("#[rustfmt::skip]") && text.ends_with("];\n"));
-        let root = scratch("relative");
-        assert_eq!(relative(&root.join("crates/ui-egui/src/template_previews"), &root.join("crates/ui-egui/previews")).unwrap(), "../../previews");
-}
+#[path = "../../../unit-tests/apps/diacraft-stencil-gen/src/previews/tests.rs"]
+mod tests;

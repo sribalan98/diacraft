@@ -1,5 +1,7 @@
+//! What a template drops on its first page when it opens: swimlanes, or an organization chart's first shape.
 
 /// The master an organization chart's template drops on its page: the Executive.
+pub(crate) const ORG_CHART_SEED: &str = "orgchart.executive";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Seed {
@@ -17,4 +19,3 @@ impl Seed {
         }
     }
 }
-

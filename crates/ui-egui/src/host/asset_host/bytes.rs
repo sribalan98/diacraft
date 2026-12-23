@@ -1,3 +1,7 @@
+//! The bytes of an asset: the program's own (a `static`, not copied) or what a host fetched (shared, so that asking again copies nothing).
+
+use std::sync::Arc;
+
 /// The bytes of an asset: the program's own (a `static`, not copied) or what a host fetched (shared, so that asking again copies nothing).
 #[derive(Clone, Debug)]
 pub enum Bytes {
@@ -23,3 +27,6 @@ impl PartialEq for Bytes {
 
 impl Eq for Bytes {}
 
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/ui-egui/src/host/asset_host/bytes/tests.rs"]
+mod tests;

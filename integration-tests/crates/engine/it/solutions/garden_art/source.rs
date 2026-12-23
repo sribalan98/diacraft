@@ -7,10 +7,7 @@ use std::path::{Path, PathBuf};
 use diacraft_container::Work;
 use diacraft_container::zip::Archive;
 use diacraft_doc::Document;
-
-/// The SHA-256 of the program's own oracle harness (FIPS 180-4), included by path so that no dependency is added.
-#[path = "../../../../../apps/diacraft-cli/src/oracle/sha256.rs"]
-mod sha256;
+use sha2::{Digest, Sha256};
 
 /// The archive, from the repository's root.
 const ARCHIVE: &str = "site/downloads/0.2.6/garden-panel-collections.zip";
@@ -43,7 +40,7 @@ pub fn repo_root() -> PathBuf {
 }
 
 fn check(bytes: &[u8], pinned: &str, what: &str) -> Result<(), String> {
-    let found = sha256::sha256_hex(bytes);
+    let found = digest(bytes);
     if found == pinned { Ok(()) } else { Err(format!("{what}: SHA-256 {found} is not the pinned {pinned}")) }
 }
 
@@ -59,7 +56,7 @@ fn stencil(bytes: &[u8], what: &str) -> Result<Document, String> {
 
 /// The SHA-256 of `bytes`, in hex.
 pub fn digest(bytes: &[u8]) -> String {
-    sha256::sha256_hex(bytes)
+    Sha256::digest(bytes).iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
 /// Reads the source, digests first.

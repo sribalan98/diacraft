@@ -1,7 +1,6 @@
-//! UML Sequence (tests first): the fourteen masters, a lifeline's head and stem points, the messages' ends and patterns (the design's section 6.1), a self message's loop, a combined
+//! UML Sequence (tests first): the fourteen masters, a lifeline's head and stem points, the messages' ends and patterns, a self message's loop, a combined
 //! fragment's tag and its place as a container, the activation's fill (DD2 of the batch's notation spec), the lifelines' locked width and the search words. The catalogue's invariants
-//! (`stencil/catalogue_tests.rs`) and the five per-stencil checks (`tests/it/stencils2_uml_sequence.rs`) run on every master beside these.
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+//! and the five per-stencil checks (`integration-tests/crates/engine/it/stencil/families/stencils2_uml_sequence.rs`) run on every master beside these.
 
 use diacraft_doc::{CellAddr, Document, FormulaSlot, Owner, Resolver, SheetRef, TextPart};
 use serde_json::{Value, json};
@@ -11,7 +10,7 @@ use crate::{Session, draw};
 
 // ---- what the design lists ------------------------------------------------------------------------------------------------------------
 
-/// The fourteen masters of UML Sequence as the design's section 6.1 gives them, in the order of the Shapes window (the Quick Shapes are its first four that are not lines): id, name, width and height
+/// The fourteen masters of UML Sequence in the order of the Shapes window (the Quick Shapes are its first four that are not lines): id, name, width and height
 /// in inches, how many connection points, and whether the master is a line.
 const MASTERS: [(&str, &str, f64, f64, usize, bool); 14] = [
     ("uml-sequence.lifeline", "Lifeline", 1.2, 3.0, 43, false),
@@ -97,8 +96,9 @@ fn label(doc: &Document, page: u32, id: u32) -> (Vec<String>, String) {
 // ---- lifelines ------------------------------------------------------------------------------------------------------------------------
 
 #[test]
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "the line ends, pattern and route are whole numbers from 0 to 30")]
 fn each_message_has_the_end_and_pattern_of_6_1() {
-    // The design's section 6.1 and V2: the synchronous call a solid head (4), the asynchronous one and the reply and the create message an open one (3), the reply and the create message dashed (2),
+    // The synchronous call a solid head (4), the asynchronous one and the reply and the create message an open one (3), the reply and the create message dashed (2),
     // every begin plain; the note link a dashed line with no end; the messages straight, and the self message not routed.
     let table: [(&str, (u8, u8, u8)); 6] = [
         ("uml-sequence.message", (0, 4, 1)),

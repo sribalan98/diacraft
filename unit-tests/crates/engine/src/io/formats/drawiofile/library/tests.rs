@@ -201,6 +201,8 @@ fn a_turned_frames_block_is_level_by_txt_angle_and_the_swapped_sizes() {
 
 /// The reader's drawing of `n` BPMN tasks, each of which the key table draws as an instance of a master that is a group.
 fn tasks(n: u32) -> Read {
+    let cells: String =
+        (0..n).map(|i| vertex(&format!("t{i}"), "shape=mxgraph.bpmn.task;html=1;", f64::from(i % 20) * 120.0, f64::from(i / 20) * 120.0)).collect();
     read(page(&cells).as_bytes(), &Limits::default()).expect("the file reads")
 }
 
@@ -218,6 +220,9 @@ fn shapes_and_groups(doc: &Document) -> (usize, usize) {
 fn the_members_of_many_instances_are_made_without_a_read_of_the_page_for_each() {
     const TASKS: usize = 400;
     let mut made = tasks(400);
+    let before = crate::tally::draw::shapes_read();
+    swap_library_shapes(&mut made.doc, &mut made.report, u64::MAX);
+    let read = crate::tally::draw::shapes_read() - before;
     let (shapes, groups) = shapes_and_groups(&made.doc);
     assert_eq!(groups, TASKS, "every task lists its members");
     let most = 2 * (TASKS * diacraft_doc::CHUNK + shapes);
@@ -347,6 +352,8 @@ fn dlib_v7_a_loop_whose_two_ends_move_rows_keeps_them_apart() {
     assert_eq!(part_of("EndX"), Some(TO_PART_BASE + end + 1));
     let loop_shape = part.shapes.iter().find(|s| s.sheet.cell("BeginX").is_some()).expect("the connector");
     let formula = |name: &str| loop_shape.sheet.cell(name).and_then(|c| c.formula.text()).map(str::to_owned);
+    assert_eq!(formula("BeginX"), Some(diacraft_mxfile::glue_formula(id, end)), "the begin follows the row it moved to");
+    assert_eq!(formula("EndX"), Some(diacraft_mxfile::glue_formula(id, end + 1)), "the end follows the row it moved to");
 }
 
 /// A file may name one icon by many shape names (S-R50): each name is counted as its own, and a name said again as the one it was.

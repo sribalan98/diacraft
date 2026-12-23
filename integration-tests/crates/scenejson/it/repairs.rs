@@ -159,6 +159,22 @@ fn negative_sizes_are_turned_positive() {
 }
 
 #[test]
+fn a_negative_size_does_not_move_the_points_of_a_line() {
+    // The points of a line or arrow are measured from `x` and `y`, and its size is worked out from them: a size of the wrong sign moves nothing.
+    for kind in ["line", "arrow"] {
+        let drawn = |width: f64, height: f64| {
+            let mut e = rect("l", 300., 200., width, height);
+            e["type"] = json!(kind);
+            e["points"] = json!([[0, 0], [-100, -50]]);
+            let r = opened(&[rect("a", 0., 0., 96., 48.), e]);
+            let line = r.doc.pages.get(0).unwrap().shapes.get(1).unwrap().sheet.clone();
+            ["BeginX", "BeginY", "EndX", "EndY"].map(|name| cell(&line, name))
+        };
+        assert_eq!(drawn(-100., -50.), drawn(100., 50.), "{kind}");
+    }
+}
+
+#[test]
 fn a_line_with_fewer_than_two_points_gets_two_default_points() {
     let with_points = |kind: &str, points: Value| {
         let mut e = rect("l", 0., 0., 96., 48.);
@@ -306,4 +322,30 @@ fn the_repairs_and_the_refusals_are_distinct() {
     let ids: BTreeSet<u32> =
         opened(&[rect("a", 0., 0., 1., 1.), rect("a", 0., 0., 1., 1.)]).doc.pages.get(0).unwrap().shapes.iter().map(|s| s.id).collect();
     assert_eq!(ids.len(), 2);
+}
+
+#[test]
+fn a_path_with_points_or_an_attach_place_that_is_not_a_number_counts_one_repair_for_each_element() {
+    let mut line = rect("l", 0., 0., 96., 48.);
+    line["type"] = json!("line");
+    line["points"] = json!([[0, 0], [null, 4], [96, 0], null]);
+    let mut arrow = rect("a", 0., 100., 96., 48.);
+    arrow["type"] = json!("arrow");
+    arrow["points"] = json!([[0, 0], [96, 0]]);
+    arrow["startBinding"] = json!({"elementId":"elsewhere","fixedPoint":[null, 0.5]});
+    let r = opened(&[line, arrow]);
+    assert_eq!(counted(&r, "path_repaired"), 2);
+}
+
+#[test]
+fn a_pressure_or_a_flip_that_is_not_a_number_does_not_refuse_the_scene() {
+    let mut stroke = rect("s", 0., 100., 96., 48.);
+    stroke["type"] = json!("freedraw");
+    stroke["points"] = json!([[0, 0], [48, 24]]);
+    stroke["pressures"] = json!([null, 0.5]);
+    let mut picture = rect("p", 0., 0., 96., 48.);
+    picture["type"] = json!("image");
+    picture["scale"] = json!([null, -1]);
+    let r = opened(&[stroke, picture]);
+    assert_eq!(shapes(&r), 2);
 }

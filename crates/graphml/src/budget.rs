@@ -8,6 +8,7 @@ const VALUE_BYTES: usize = 48;
 
 /// What a control point holds, and a list that grows over it.
 const POINT_BYTES: usize = 32;
+
 pub(crate) struct Budget {
     /// Bytes of memory.
     bytes: usize,
@@ -16,7 +17,6 @@ pub(crate) struct Budget {
     values: usize,
     points: usize,
 }
-
 
 impl Budget {
     pub(crate) fn new(bytes: usize) -> Budget {

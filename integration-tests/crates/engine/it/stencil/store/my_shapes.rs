@@ -13,8 +13,11 @@ use diacraft_engine::prefs::{DesktopStore, MemoryStore, MyShapesError, MyShapesF
 use diacraft_testkit::package::Pkg;
 use serde_json::{Value, json};
 
-use crate::stencil_open::{Dir, open, refusal, stencil_builder, stencil_bytes};
+use crate::stencil::store::stencil_open::{Dir, open, refusal, stencil_builder, stencil_bytes};
 use crate::{blank_session, run};
+
+/// A store that cannot do anything.
+struct Failing;
 
 /// A store that reads and refuses every write.
 struct ReadOnly(Arc<MemoryStore>);
@@ -133,9 +136,7 @@ fn basic_two() -> [(String, String); 2] {
     [first, second]
 }
 
-// ------------------------------------------------------------------------------------------------------------------------------------ V-H3
-
-/// V-H3. A store that holds `Pipes.vssx`, `Favorites.diacraft-stencil` and `Arrows.vssm` is listed Favorites first, then by name, with each file's title, type and size, and where the files
+/// A store that holds `Pipes.vssx`, `Favorites.diacraft-stencil` and `Arrows.vssm` is listed Favorites first, then by name, with each file's title, type and size, and where the files
 /// are. Catches a list in the store's own order, a Favorites that sorts with the others, and an answer with no size.
 #[test]
 fn v_h3_stencil_my_shapes_lists_favorites_first_and_then_by_name() {
@@ -156,7 +157,7 @@ fn v_h3_stencil_my_shapes_lists_favorites_first_and_then_by_name() {
     assert_eq!((answer["count"].as_u64(), answer["more"].as_u64()), (Some(3), Some(0)));
 }
 
-/// V-H3. The listing says which file is open as a stencil and whether it is open for editing. Catches a list that cannot tell the window to close a stencil rather than open it again.
+/// The listing says which file is open as a stencil and whether it is open for editing. Catches a list that cannot tell the window to close a stencil rather than open it again.
 #[test]
 fn v_h3_the_listing_says_which_file_is_open_and_whether_it_is_edited() {
     let (mut s, _) = session_with(&[("Pipes.vssx", stencil_bytes())]);
@@ -169,7 +170,7 @@ fn v_h3_the_listing_says_which_file_is_open_and_whether_it_is_edited() {
     assert_eq!((file["open"].as_str(), file["editable"].as_bool()), (Some(id.as_str()), Some(true)));
 }
 
-/// V-H3. A store with more than 256 files lists 256 and counts the rest. Catches an answer that grows with the folder.
+/// A store with more than 256 files lists 256 and counts the rest. Catches an answer that grows with the folder.
 #[test]
 fn v_h3_at_most_256_files_are_listed_and_the_rest_is_counted() {
     let store = Arc::new(MemoryStore::new());
@@ -182,7 +183,7 @@ fn v_h3_at_most_256_files_are_listed_and_the_rest_is_counted() {
     assert_eq!((answer["files"].as_array().unwrap().len(), answer["count"].as_u64(), answer["more"].as_u64()), (256, Some(300), Some(44)));
 }
 
-/// V-H3. A store that cannot be looked at is refused in words, and the answer names no path. Catches a failure that panics or is passed for an empty folder.
+/// A store that cannot be looked at is refused in words, and the answer names no path. Catches a failure that panics or is passed for an empty folder.
 #[test]
 fn v_h3_a_store_that_cannot_be_listed_is_said_in_words() {
     let mut s = blank_session();
@@ -191,12 +192,7 @@ fn v_h3_a_store_that_cannot_be_listed_is_said_in_words() {
     assert!(words.contains("My Shapes could not be listed") && words.contains("the storage is not there"), "{words}");
 }
 
-/// A store that cannot do anything.
-struct Failing;
-
-// ------------------------------------------------------------------------------------------------------------------------------------ V-H4
-
-/// V-H4. With an empty store, Star of Basic Shapes added to `favorites` makes `Favorites.diacraft-stencil` holding Star; again, it adds `Star.1`; `{new: "Mine"}` makes `Mine.diacraft-stencil`.
+/// With an empty store, Star of Basic Shapes added to `favorites` makes `Favorites.diacraft-stencil` holding Star; again, it adds `Star.1`; `{new: "Mine"}` makes `Mine.diacraft-stencil`.
 /// Catches a copy that is matched with the master that is there, a name that does not count, and a new stencil that is not written.
 #[test]
 fn v_h4_add_to_favorites_makes_the_stencil_and_a_second_copy_is_star_dot_one() {
@@ -220,7 +216,7 @@ fn v_h4_add_to_favorites_makes_the_stencil_and_a_second_copy_is_star_dot_one() {
     assert!(store.read(&name("Mine.diacraft-stencil"), u64::MAX).unwrap().is_some());
 }
 
-/// V-H4. A Favorites that is there, of any type, is the one `favorites` means. Catches a second `Favorites.diacraft-stencil` made beside a `Favorites.vssx`.
+/// A Favorites that is there, of any type, is the one `favorites` means. Catches a second `Favorites.diacraft-stencil` made beside a `Favorites.vssx`.
 #[test]
 fn v_h4_favorites_is_the_favorites_stencil_there_is_of_any_type() {
     let [(star, star_name), _] = basic_two();
@@ -231,7 +227,7 @@ fn v_h4_favorites_is_the_favorites_stencil_there_is_of_any_type() {
     assert_eq!(masters_in(&store, "Favorites.vssx"), ["Process", "Decision", "Link", star_name.as_str()]);
 }
 
-/// V-H4. Masters of the Document Stencil are added when no `stencil` is named, and of an open stencil file when it is. Catches a source that is always a built-in stencil.
+/// Masters of the Document Stencil are added when no `stencil` is named, and of an open stencil file when it is. Catches a source that is always a built-in stencil.
 #[test]
 fn v_h4_the_masters_come_from_the_drawing_or_from_an_open_stencil_file() {
     let dir = Dir::new();
@@ -249,7 +245,7 @@ fn v_h4_the_masters_come_from_the_drawing_or_from_an_open_stencil_file() {
     assert_eq!(masters_in(&store, "Taken.vssx"), ["Process", "Link", "Decision"]);
 }
 
-/// V-H4. Refusals change nothing: a name that is no name, a file that is not there, a new name that is taken, a master that is not in the stencil, and none of the three forms of `to`.
+/// Refusals change nothing: a name that is no name, a file that is not there, a new name that is taken, a master that is not in the stencil, and none of the three forms of `to`.
 /// Catches a refusal that has already written a file or left a document behind.
 #[test]
 fn v_h4_what_is_refused_changes_nothing_and_says_why() {
@@ -276,7 +272,7 @@ fn v_h4_what_is_refused_changes_nothing_and_says_why() {
     assert_eq!(documents(&mut s), ["drawing"], "no document is left behind");
 }
 
-/// V-H4. A write the store refuses is refused in the store's words, nothing is written, and the document the file was held as is gone. Catches a temporary document that stays open.
+/// A write the store refuses is refused in the store's words, nothing is written, and the document the file was held as is gone. Catches a temporary document that stays open.
 #[test]
 fn v_h4_a_write_that_the_store_refuses_leaves_nothing_behind() {
     let inner = Arc::new(MemoryStore::new());
@@ -294,7 +290,7 @@ fn v_h4_a_write_that_the_store_refuses_leaves_nothing_behind() {
     assert_eq!(inner.list().unwrap().len(), 1);
 }
 
-/// V-H4. Masters added to a file that is not open are written at once, and a stencil that is open from it to read only is listed again with them. Catches a tile list that stays as it was.
+/// Masters added to a file that is not open are written at once, and a stencil that is open from it to read only is listed again with them. Catches a tile list that stays as it was.
 #[test]
 fn v_h4_a_file_that_is_open_to_read_only_is_written_at_once_and_listed_again() {
     let [(star, star_name), _] = basic_two();
@@ -313,9 +309,7 @@ fn v_h4_a_file_that_is_open_to_read_only_is_written_at_once_and_listed_again() {
     assert!(archive.position("foo/bar.dat").is_some(), "the vendor part was dropped");
 }
 
-// ------------------------------------------------------------------------------------------------------------------------------------ V-H5
-
-/// V-H5. A stencil open for editing as `Pipes.vssx` takes the masters unsaved, in one step; the store's file is as it was until `stencil.save`, which writes the masters. Catches an add that
+/// A stencil open for editing as `Pipes.vssx` takes the masters unsaved, in one step; the store's file is as it was until `stencil.save`, which writes the masters. Catches an add that
 /// writes the file at once, one that adds a step for each master, and a save that does not write through the store.
 #[test]
 fn v_h5_a_stencil_open_for_editing_takes_the_masters_unsaved_in_one_step_and_the_file_waits_for_save() {
@@ -343,9 +337,7 @@ fn v_h5_a_stencil_open_for_editing_takes_the_masters_unsaved_in_one_step_and_the
     assert_eq!(masters_in(&store, "Pipes.vssx"), all);
 }
 
-// ------------------------------------------------------------------------------------------------------------------------------------ V-H6
-
-/// V-H6. `stencil.open {my_shapes}` opens the file through the store; the same file again is the stencil that is open; `stencil.edit`, a rename and `stencil.save` write back through the store and
+/// `stencil.open {my_shapes}` opens the file through the store; the same file again is the stencil that is open; `stencil.edit`, a rename and `stencil.save` write back through the store and
 /// keep the part nothing models. Catches an open that reads the disk, a second stencil for one file, and a save that writes nowhere.
 #[test]
 fn v_h6_open_edit_rename_and_save_go_through_the_store() {
@@ -367,7 +359,7 @@ fn v_h6_open_edit_rename_and_save_go_through_the_store() {
     assert!(!unsaved(&mut s, &id));
 }
 
-/// V-H6. A save into a file of My Shapes that something else wrote since it was opened is refused, as a save over a changed file is, and `force` writes it. Catches a store file that is
+/// A save into a file of My Shapes that something else wrote since it was opened is refused, as a save over a changed file is, and `force` writes it. Catches a store file that is
 /// replaced in silence.
 #[test]
 fn v_h6_a_file_changed_in_the_store_is_not_replaced_without_force() {
@@ -385,7 +377,7 @@ fn v_h6_a_file_changed_in_the_store_is_not_replaced_without_force() {
     run(&mut s, "stencil.save", json!({"stencil": id}));
 }
 
-/// V-H6. A new stencil saved to My Shapes by `stencil.save_as {my_shapes}` is a file of the store, titled by its name; a later `stencil.save` writes through the store again; the type is
+/// A new stencil saved to My Shapes by `stencil.save_as {my_shapes}` is a file of the store, titled by its name; a later `stencil.save` writes through the store again; the type is
 /// DiaCraft's own when the name says none. Catches a Save As that needs a path, and a stencil that does not stay on the file it was given.
 #[test]
 fn v_h6_save_as_to_my_shapes_gives_the_stencil_its_file_and_its_title() {
@@ -409,7 +401,7 @@ fn v_h6_save_as_to_my_shapes_gives_the_stencil_its_file_and_its_title() {
     assert_eq!((reopened["already_open"].as_bool(), reopened["id"].as_str()), (Some(true), Some(id.as_str())));
 }
 
-/// V-H6. A stencil that comes with DiaCraft is copied into My Shapes by Save As, and the copy opens as a stencil file; a name that is no name and a call that gives both a path and a name are
+/// A stencil that comes with DiaCraft is copied into My Shapes by Save As, and the copy opens as a stencil file; a name that is no name and a call that gives both a path and a name are
 /// refused. Catches a copy that is written to the disk and not the store.
 #[test]
 fn v_h6_a_copy_of_a_built_in_stencil_is_written_to_my_shapes_and_bad_calls_are_refused() {
@@ -434,7 +426,7 @@ fn v_h6_a_copy_of_a_built_in_stencil_is_written_to_my_shapes_and_bad_calls_are_r
     assert!(words.contains("no such file"), "{words}");
 }
 
-/// V-H6. A file that is not a stencil, or is more than the reader may take, is refused as `stencil.open {path}` refuses it; a store that fails is said in words. Catches a store file that is
+/// A file that is not a stencil, or is more than the reader may take, is refused as `stencil.open {path}` refuses it; a store that fails is said in words. Catches a store file that is
 /// trusted and read unchecked.
 #[test]
 fn v_h6_a_damaged_file_and_a_store_that_fails_are_refused_in_words() {
@@ -449,7 +441,7 @@ fn v_h6_a_damaged_file_and_a_store_that_fails_are_refused_in_words() {
     assert!(words.contains("the storage is not there"), "{words}");
 }
 
-/// V-H6. The same flow over the desktop store, in a folder of the test's own: the folder is made by the first save, and the file is a real file there. Catches a store that works only in memory.
+/// The same flow over the desktop store, in a folder of the test's own: the folder is made by the first save, and the file is a real file there. Catches a store that works only in memory.
 #[test]
 fn v_h6_the_flow_works_over_a_folder() {
     let scratch = Dir::new();
@@ -492,7 +484,7 @@ fn a_folder_store_is_kept_to_the_folders_automation_may_reach() {
     ];
     let before = std::fs::read(outside.join("Pipes.vssx")).unwrap();
     for (id, params) in &calls {
-        let words = file_access::confine(Some(&roots), || s.execute(id, params)).unwrap_err().to_string();
+        let words = file_access::confine_automation(Some(&roots), || s.execute(id, params)).unwrap_err().to_string();
         assert!(words.contains("automation"), "{id} {params}: {words}");
     }
     assert_eq!(std::fs::read(outside.join("Pipes.vssx")).unwrap(), before, "the file is as it was");
@@ -505,15 +497,15 @@ fn a_folder_store_is_kept_to_the_folders_automation_may_reach() {
     let inside = granted.join("My Shapes");
     let mut inner = blank_session();
     inner.set_my_shapes_store(Arc::new(DesktopStore::new(inside.clone())));
-    let made = file_access::confine(Some(&roots), || {
+    let made = file_access::confine_automation(Some(&roots), || {
         inner.execute("master.add_to_my_shapes", &json!({"stencil": "basic", "masters": [star], "to": "favorites"}))
     })
     .unwrap();
     assert_eq!(made["to"], "Favorites.diacraft-stencil");
     assert!(inside.join("Favorites.diacraft-stencil").is_file());
-    assert!(file_access::confine(Some(&roots), || inner.execute("stencil.my_shapes", &json!({}))).is_ok());
+    assert!(file_access::confine_automation(Some(&roots), || inner.execute("stencil.my_shapes", &json!({}))).is_ok());
     let (mut memory, _) = session_with(&[]);
-    let kept = file_access::confine(Some(&roots), || {
+    let kept = file_access::confine_automation(Some(&roots), || {
         memory.execute("master.add_to_my_shapes", &json!({"stencil": "basic", "masters": [star], "to": "favorites"}))
     });
     assert!(kept.is_ok(), "{kept:?}");

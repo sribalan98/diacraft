@@ -1,7 +1,7 @@
-//! **The repeated block** (owner's ruling Q52 (b)): a block number in `User.Block`, with the plant's row and column, is the only record of a block. A plant moved by hand, renamed
+//! **The repeated block**: a block number in `User.Block`, with the plant's row and column, is the only record of a block. A plant moved by hand, renamed
 //! or copied alone leaves it, and a change of the variety's spacing lays the block out again on its own origin, unless it would no longer fit the bed that holds it.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use diacraft_units::{Quantity, Unit};
 
@@ -44,7 +44,7 @@ pub(super) fn membership(now: &PageParts, was: &PageParts, notes: &mut Vec<Strin
         let Some(first) = members.first().map(delta) else { continue };
         // The whole block moved by one distance: the block stays. Otherwise each plant that moved leaves it.
         let block_moved = moved(first) && members.iter().all(|m| (delta(m).0 - first.0).abs() <= SAME && (delta(m).1 - first.1).abs() <= SAME);
-        let renamed: Vec<u32> = members.iter().filter(|(old, new)| old.key != new.key).map(|(_, new)| new.id).collect();
+        let renamed: HashSet<u32> = members.iter().filter(|(old, new)| old.key != new.key).map(|(_, new)| new.id).collect();
         // Every plant of the block renamed to one name: the block stays, with the new variety.
         let block_renamed = renamed.len() == members.len() && members.iter().all(|(_, new)| Some(&new.key) == members.first().map(|(_, n)| &n.key));
         for pair in members {
@@ -187,5 +187,5 @@ pub(super) fn relayout(now: &PageParts, was: &PageParts, notes: &mut Vec<String>
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../../unit-tests/crates/engine/src/solutions/garden/blocks/tests.rs"]
+mod tests;

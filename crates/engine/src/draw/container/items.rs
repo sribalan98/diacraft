@@ -1,18 +1,27 @@
-//! Classifier lists: a UML Class, Interface or Enumeration, a list whose items are top-level shapes of the page. The rules are in
-//! `docs/editing-commands.md` ("Classifier lists").
+//! Classifier lists: a UML Class, Interface or Enumeration, a Crow's Foot entity or a UML Sequence fragment, whose items are top-level shapes of the
+//! page.
+//! No row of DiaCraft's is written on one: its direction, alignment, spacing, margin and header are read from the reference's cells
+//! (`Classifier`).
 //!
-//! **A classifier list is told by its cells**: a top-level shape typed `List` by `User.msvStructureType` whose `User.msvSDListRequiredCategories` names `Member` or
-//! `Separator`, or names `DbListItem` while the list holds `User.HdrHgt` and `User.TypeWidth` (an entity with a header and a type column: Crow's Foot's), or names
-//! `Interaction operand` while it holds `User.HdrHgt` (UML Sequence's alternative fragment), that is no list of lanes or phases, and whose `Relationships` is a plain list of ties. Its items are the shapes it names under code 2, in that order, and each names it
-//! under code 5. DiaCraft's own and a file's are the same to every step here. **No row of DiaCraft's is written on one**: its direction, alignment, spacing, margin and header are read
-//! from the reference's cells ([`Classifier`]).
-//!
-//! * [`lay_out_classifier`] lays one out. It finds its shapes by `ID` ([`Lens`]), never by a walk of the page's list.
-//! * [`arrive`] is what a drop, a move or a paste does: join at the place the middle gives, leave, reorder. The middle is in a list's zone when its box holds it, or the band below
-//!   it does ([`hold_of`]), but for a paste, which joins by the box alone ([`Zone`]).
-//! * [`follow_containers`] keeps the items in the containers their classifier is in.
-//! * [`follow_edit`] lays out the classifiers whose size, header or items' heights an edit changed.
-//! * [`list_drag`] says which shapes of a drag may join, and [`list_place`] where a shape of those categories would; [`insert_items`] and [`reorder_items`] are the commands'.
+//! * [`lay_out_classifier`] lays one out, finding its shapes by `ID` ([`Lens`]), never by a walk of the page's list.
+//! * [`arrive`] is a drop's, a move's or a paste's step: the middle is in a list's zone when its box or the band below holds it
+//!   ([`hold_of`]), but a paste joins by the box alone ([`Zone`]).
+//! * [`follow_containers`] keeps the items in their classifier's containers, [`follow_edit`] lays out the classifiers an edit
+//!   changed, and `list_drag`, [`list_place`], [`insert_items`] and [`reorder_items`] serve a drag and the commands.
+
+mod classifiers;
+mod hold;
+mod list_drag;
+mod list_kind;
+mod list_mover;
+mod rules;
+mod way;
+
+pub use list_drag::ListDrag;
+pub use list_kind::ListKind;
+pub use list_mover::ListMover;
+
+pub(super) use classifiers::{Classifiers, lists_of_items};
 
 use std::collections::{HashMap, HashSet};
 
@@ -35,12 +44,15 @@ use crate::draw::move_lock::MoveLock;
 use crate::draw::ties::{IN_CONTAINER, IN_LIST, LIST_MEMBERS, Ties};
 use crate::draw::worked::Worked;
 use crate::draw::{Reader, page_index, settle, shape_mut, units_per_inch};
+use hold::Hold;
+use rules::Rules;
+use way::Way;
 
 /// Boxes and lengths that differ by less than this (in drawing units) are the same.
 const EPS: f64 = 1.0e-9;
 
-/// The depth of the band below a classifier whose items run down that joins a shape, in inches on paper: the reference joined one let go 9.152 mm below the bottom edge, the deepest read (census
-/// answer), and 10 mm is DiaCraft's choice, the least round length past it.
+/// The depth of the band below a classifier whose items run down that joins a shape, in inches on paper: the reference joined one let go 9.152 mm below the bottom edge, the deepest read,
+/// and 10 mm is DiaCraft's choice, the least round length past it.
 const BAND_IN: f64 = 10.0 / 25.4;
 
 /// The most classifiers one edit lays out in the step after it.
@@ -56,7 +68,7 @@ const TEXT_PER_STEP: usize = 16;
 
 // ---- a drag of shapes on the page: which may join, and where its locks let each go ------------------------------------------------------------------------------
 
-/// The most shapes of one drag that [`list_drag`] looks at.
+/// The most shapes of one drag that [`list_drag()`] looks at.
 pub const MAX_DRAGGED: usize = 512;
 
 /// What a layout and the steps after an edit read of a page: **the shapes they are asked about alone**, found by `ID` in the session's index of the page, never by a walk of the page's
@@ -126,9 +138,6 @@ pub struct ListPlace {
     pub bar: Bar,
 }
 
-/// The two ends of a bar.
-type Bar = ((f64, f64), (f64, f64));
-
 /// A shape a Lock Container holds: its middle must stay in the box of that container (a classifier's, in the band below it too), or the move is refused whole.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Pen {
@@ -139,12 +148,13 @@ struct Pen {
     lock: MoveLock,
 }
 
-    pens: Vec<Pen>,
-    guarded: bool,
 // ---- the layout ------------------------------------------------------------------------------------------------------------------------------------------------
 
 /// A cell to write: the shape, the cell and the number.
 type Write = (u32, &'static str, f64);
+
+/// The two ends of a bar.
+type Bar = ((f64, f64), (f64, f64));
 
 impl<'a> Lens<'a> {
     fn new(doc: &'a Document, page: u32) -> Lens<'a> {
@@ -272,7 +282,7 @@ pub fn list_kind(doc: &Document, page: u32, id: u32) -> Result<Option<ListKind>,
     kind_in(&Page::read(doc, page)?, id)
 }
 
-/// [`list_kind`] for a page that is read already.
+/// [`list_kind()`] for a page that is read already.
 pub(super) fn kind_in(page: &Page<'_>, id: u32) -> Result<Option<ListKind>, Problem> {
     if page.typed(id) != Some("List") {
         return Ok(None);
@@ -294,7 +304,7 @@ pub(super) fn is_classifier(page: &Page<'_>, id: u32) -> Result<bool, Problem> {
     classifier_cells(&page.reader, &page.work, &sheet, |item| page.sheet(item))
 }
 
-/// The conditions of for a shape typed `List` at `sheet`: no `User.DiaCraftSwimlane` row, ties that are a plain list, required categories that name `Member`
+/// What makes a shape typed `List` at `sheet` a classifier: no `User.DiaCraftSwimlane` row, ties that are a plain list, required categories that name `Member`
 /// or `Separator` (or `DbListItem`, for a list that holds the header's height and a type column; or `Interaction operand`, for a list that holds the header's height),
 /// and no item that is a container. `sheet_of` finds an item's sheet.
 fn classifier_cells(reader: &Reader<'_>, work: &Work, sheet: &SheetRef, sheet_of: impl Fn(u32) -> Option<SheetRef>) -> Result<bool, Problem> {
@@ -351,6 +361,7 @@ fn box_of(reader: &Reader<'_>, work: &Work, at: &ShapeRef) -> Result<Option<Rect
     let start = Rect { x0: first.0, y0: first.1, x1: first.0, y1: first.1 };
     Ok(Some(corners.iter().fold(start, |r, (x, y)| r.union(Rect { x0: *x, y0: *y, x1: *x, y1: *y }))))
 }
+
 /// The items of the list `list`, tied both ways, as the layout reads them: the shapes it names under code 2 that name it back under code 5, each once, none the list itself, in the order it
 /// names them. This is the one reading of a list's items: [`Lens::items`] (the layout), [`Classifiers::read`], `list.info`, `list.insert`, `list.reorder` and a move call it. The cap the layout holds a
 /// list to is not applied here, so that a command may still refuse it in its own words.
@@ -362,50 +373,10 @@ fn too_many(list: u32, n: usize) -> Problem {
     Problem::failed(format!("the list {list} holds {n} items, more than the {MAX_LIST_MEMBERS} that DiaCraft lays out: take some away first"))
 }
 
-enum Way {
-    Right,
-    Left,
-    Down,
-    Up,
-}
-
-impl Way {
-    fn of(n: Option<f64>) -> Way {
-    fn number(self) -> f64 {
-        match self {
-            Way::Right => 0.0,
-            Way::Left => 1.0,
-            Way::Down => 2.0,
-            Way::Up => 3.0,
-        }
-    }
-
-    fn vertical(self) -> bool {
-    fn along(self, (x, y): (f64, f64)) -> f64 {
-        match self {
-            Way::Right => x,
-            Way::Left => -x,
-            Way::Down => -y,
-            Way::Up => y,
-        }
-    }
-}
-struct Rules {
-    way: Way,
-    /// `User.msvSDListAlignment`: 0 against the left or top side, 1 centred, 2 against the right or bottom.
-    alignment: f64,
-    spacing: f64,
-    margin: f64,
-    /// `User.HdrHgt`; `None` where the list has none.
-    header: Option<f64>,
-}
-
 fn length(n: Option<f64>) -> f64 {
     n.filter(|v| v.is_finite()).map_or(0.0, |v| v.max(0.0))
 }
 
-impl Rules {
-    fn read(lens: &Lens<'_>, list: u32) -> Rules {
 /// What the list `id` is: `None` for a shape that is no list.
 pub fn list_info(doc: &Document, page: u32, id: u32) -> Result<Option<ListInfo>, Problem> {
     let p = Page::read(doc, page)?;
@@ -489,7 +460,7 @@ fn work_out(doc: &mut Document, before: &Document, page: u32, changed: Vec<(Shee
     Ok(())
 }
 
-/// Gives each of `ids`, items a move took out of a classifier, its master's width again, around its pin (census answer): the width the layout wrote over it goes, so that it inherits
+/// Gives each of `ids`, items a move took out of a classifier, its master's width again, around its pin: the width the layout wrote over it goes, so that it inherits
 /// the master's and its local pin and text follow. **What is not the layout's stays**: a width the item holds as a formula (the person's own, a `GUARD` among them, which the layout keeps too) and the
 /// width of a shape with no master to take one from. An item dropped beyond the range of its drawing scale (`DropOnPageScale`) takes the master's width times that factor, as its drop did.
 pub(super) fn restore_widths(doc: &mut Document, page: u32, ids: &[u32]) -> Result<(), Problem> {
@@ -807,28 +778,6 @@ fn admits_categories(page: &Page<'_>, list: u32, categories: &[&str]) -> Result<
     Ok(!named(&page.categories(list, "msvSDListExcludedCategories")?))
 }
 
-/// The classifiers of a page that is read, with the items each holds, and the list that lays each item out (the first in page order).
-pub(super) struct Classifiers {
-    /// In page order: `ID`, items.
-    lists: Vec<(u32, Vec<u32>)>,
-    holder: HashMap<u32, u32>,
-}
-
-impl Classifiers {
-    pub(super) fn read(page: &Page<'_>) -> Result<Classifiers, Problem> {
-    pub(super) fn is_empty(&self) -> bool {
-    pub(super) fn holder_of(&self, item: u32) -> Option<u32> {
-        self.holder.get(&item).copied()
-    }
-
-    pub(super) fn contains(&self, list: u32) -> bool {
-    pub(super) fn items_of(&self, list: u32) -> Option<&[u32]> {
-    fn frozen(page: &Page<'_>, list: u32) -> Result<(bool, bool), Problem> {
-struct Hold {
-    band: bool,
-    /// The area of the box, or how far below the bottom edge the point is.
-    measure: f64,
-    fn beats(self, other: Hold) -> bool {
 /// The depth of the band in the drawing units of a page that has `k` of them to a paper inch.
 fn band_depth(k: f64) -> f64 {
     if k.is_finite() && k > 0.0 { BAND_IN * k } else { BAND_IN }
@@ -917,7 +866,7 @@ fn index_of_place(at: usize, others: usize) -> usize {
 /// joins it at the place its middle gives, or takes that place in the one it is in; an item whose middle left the zone leaves; a shape that is moved with its classifier is left alone; a locked
 /// classifier (Lock Container) loses no item (an item moved out of it is refused in words) and takes none, and one on a locked layer is passed over. The ties are written to `graph`.
 /// `copies` names, for a duplicate, the shape each of `ids` was copied from: a copy of an item of a list joins that list right after its source, wherever its step put it, and takes no
-/// zone test (census answer).
+/// zone test.
 pub(super) fn arrive(
     page: &Page<'_>,
     classifiers: &Classifiers,
@@ -1267,8 +1216,8 @@ pub(crate) fn follow_edit(before: &Document, doc: &mut Document) -> Result<(), P
     Ok(())
 }
 
-/// Where the layout after an edit puts the top edge of the alternative fragment `list` when the edit changed its height and no operand's: where the edge was before the edit (the
-/// owner's ruling (a)). The fragment is as tall as its header and operands, so a drag of its top or bottom edge snaps back, and a drag of the top edge does not move it. `None` for any
+/// Where the layout after an edit puts the top edge of the alternative fragment `list` when the edit changed its height and no operand's: where the edge was before the edit.
+/// The fragment is as tall as its header and operands, so a drag of its top or bottom edge snaps back, and a drag of the top edge does not move it. `None` for any
 /// other list and any other edit: the layout keeps the top edge it finds.
 fn top_to_keep(before: &Document, doc: &Document, page: u32, list: u32) -> Result<Option<f64>, Problem> {
     let now = Lens::new(doc, page);
@@ -1354,7 +1303,7 @@ fn move_guarded(reader: &Reader<'_>, sheet: &SheetRef, lock: MoveLock) -> bool {
 }
 
 /// What the drag of the shapes `ids` of `page` asks of its classifier lists (the first [`MAX_DRAGGED`] are looked at); with `copy` (a Ctrl-drag) the originals stay, and no lock and no
-/// list they are in counts. A shape moves with its classifier stays an item of it, an item of a locked list stays too, and a shape of (a list, a callout, a line, a pin a formula
+/// list they are in counts. A shape moves with its classifier stays an item of it, an item of a locked list stays too, and a shape that is no item of a list (a list, a callout, a line, a pin a formula
 /// holds) or whose ties cannot be read joins none; so does a shape both of its move locks hold. A page with no classifier list gives nothing.
 pub fn list_drag(doc: &Document, page: u32, ids: &[u32], copy: bool) -> Result<ListDrag, Problem> {
     let mut out = ListDrag::default();
@@ -1594,8 +1543,6 @@ pub(super) fn sync_items(doc: &mut Document, page: u32, ids: &[u32]) -> Result<(
     Ok(())
 }
 
-/// The items of the classifiers among `lists` given, and the containers those lists are in, for the steps that run after a change that took items out.
-pub(super) fn lists_of_items(page: &Page<'_>, classifiers: &Classifiers, ids: &[u32]) -> Vec<u32> {
 /// Gives the members that were just put in a classifier by [`super::fill_list`] the containers the classifier is in.
 pub(super) fn after_fill(doc: &mut Document, page: u32, list: u32, members: &[u32]) -> Result<(), Problem> {
     // The lists other masters fill (wireframe bars, task lists) are no classifiers, and cost no read of the page.
@@ -1615,8 +1562,5 @@ pub(super) fn after_fill(doc: &mut Document, page: u32, list: u32, members: &[u3
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-    /// The security review: one item that names thousands of lists made the step after an edit collect every one of them, past the cap of an edit's lists.
-}
+#[path = "../../../../../unit-tests/crates/engine/src/draw/container/items/tests.rs"]
+mod tests;

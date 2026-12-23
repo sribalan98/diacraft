@@ -1,3 +1,7 @@
+//! The eight handles of a 2-D shape's box, going round it from the upper left.
+
+use super::P;
+
 /// The eight handles of a 2-D shape's box, going round it from the upper left.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Handle {
@@ -10,6 +14,7 @@ pub enum Handle {
     SouthWest,
     West,
 }
+
 impl Handle {
     /// Where the handle is on the box `lo` to `hi`.
     pub fn at(self, lo: P, hi: P) -> P {
@@ -41,3 +46,12 @@ impl Handle {
     }
 
     /// Whether the handle is at a corner.
+    pub(crate) fn is_corner(self) -> bool {
+        let (x, y) = self.edges();
+        x != 0 && y != 0
+    }
+}
+
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/ui-egui/src/edit/geom/handle/tests.rs"]
+mod tests;

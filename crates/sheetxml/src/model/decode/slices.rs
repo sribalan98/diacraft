@@ -1,3 +1,13 @@
+//! The parts of a document that a caller already holds, as references: what [`decode`](crate::model::decode::decode) gives [`decode_from`](crate::model::decode::decode_from).
+
+use diacraft_container::xml::El;
+
+use super::super::{CodecError, PartSource};
+
+/// The parts of a document that a caller already holds, as references: what [`decode`](crate::model::decode::decode) gives [`decode_from`](crate::model::decode::decode_from).
+pub(super) struct Slices<'a> {
+    pub(super) pages: &'a [&'a El],
+    pub(super) masters: &'a [&'a El],
 }
 
 impl<'a> PartSource for Slices<'a> {
@@ -15,4 +25,3 @@ impl<'a> PartSource for Slices<'a> {
         Some((self.pages.len(), self.masters.len()))
     }
 }
-

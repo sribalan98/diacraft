@@ -4,6 +4,7 @@ use diacraft_color::Rgba;
 use serde_json::{Value, json};
 
 const NOW: i64 = 1_765_700_000_000;
+const FIELDS: &str = include_str!("tests.tsv");
 
 fn ink(colour: Rgba, transparency: f64) -> Option<Ink> {
     Some(Ink { colour, transparency })
@@ -66,32 +67,9 @@ fn a_rectangle_has_every_field_of_an_element() {
     w.shape(BoxKind::Rectangle, at(96., 48., 192., 96.), &plain(), None, of(1)).unwrap();
     let all = elements(w);
     let e = &all[0];
-    for (name, wanted) in [
-        ("type", json!("rectangle")),
-        ("x", json!(96)),
-        ("y", json!(48)),
-        ("width", json!(192)),
-        ("height", json!(96)),
-        ("angle", json!(0)),
-        ("strokeColor", json!("#000000")),
-        ("backgroundColor", json!("#a5d8ff")),
-        ("strokeWidth", json!(2)),
-        ("strokeStyle", json!("solid")),
-        ("fillStyle", json!("solid")),
-        ("roughness", json!(0)),
-        ("opacity", json!(100)),
-        ("roundness", json!(null)),
-        ("index", json!("a0")),
-        ("version", json!(1)),
-        ("isDeleted", json!(false)),
-        ("groupIds", json!([])),
-        ("frameId", json!(null)),
-        ("boundElements", json!([])),
-        ("updated", json!(NOW)),
-        ("created", json!(null)),
-        ("link", json!(null)),
-        ("locked", json!(false)),
-    ] {
+    for row in diacraft_testkit_base::tsv::rows(FIELDS).iter().filter(|row| row.get("case") == "rectangle") {
+        let name = row.get("name");
+        let wanted: Value = serde_json::from_str(row.get("wanted")).unwrap();
         assert_eq!(e[name], wanted, "{name}");
     }
 }
@@ -266,25 +244,9 @@ fn a_text_stands_in_its_container() {
     w.text_in(shape, &words("Hi", "Excalifont", 20.), of(1)).unwrap();
     let all = elements(w);
     let text = &all[1];
-    for (name, wanted) in [
-        ("type", json!("text")),
-        ("containerId", all[0]["id"].clone()),
-        ("fontSize", json!(20)),
-        ("fontFamily", json!(5)),
-        ("lineHeight", json!(1.25)),
-        ("textAlign", json!("center")),
-        ("verticalAlign", json!("middle")),
-        ("width", json!(20)),
-        ("height", json!(25)),
-        ("x", json!(90)),
-        ("y", json!(37.5)),
-        ("angle", json!(0)),
-        ("autoResize", json!(false)),
-        ("text", json!("Hi")),
-        ("originalText", json!("Hi")),
-        ("strokeColor", json!("#000000")),
-        ("backgroundColor", json!("transparent")),
-    ] {
+    for row in diacraft_testkit_base::tsv::rows(FIELDS).iter().filter(|row| row.get("case") == "text") {
+        let name = row.get("name");
+        let wanted: Value = row.option("wanted").map_or_else(|| all[0]["id"].clone(), |text| serde_json::from_str(text).unwrap());
         assert_eq!(text[name], wanted, "{name}");
     }
     assert!(!text.as_object().unwrap().contains_key("labelPosition"));

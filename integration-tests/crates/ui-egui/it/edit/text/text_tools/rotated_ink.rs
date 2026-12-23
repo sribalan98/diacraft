@@ -8,18 +8,20 @@ use diacraft_ui_egui::render_worker::bundled_drawer;
 use egui::{Key, Modifiers, Rect};
 use serde_json::json;
 
-use crate::editing::{at, key, type_text};
-use crate::stencils::{Textures, paint};
+use crate::edit::text::editing::{at, key, type_text};
+use crate::stencils::stencils::{Textures, paint};
 use crate::support::{Rest, Window, fast_window_with, run_command};
 
 const LABEL: &str = "Vega 427\nfjord";
 const PLUM: [u8; 3] = [128, 56, 101];
 const BLUE: [u8; 3] = [34, 79, 124];
 
+type Frame = (usize, usize, Vec<[f32; 4]>);
+
 fn window(ppp: f32, label: &str) -> (Window, Textures) {
     let mut s = Session::new();
     for (cmd, params) in [
-        // US units: a blank drawing takes the system's measurement region and the places below are inches.
+        // US units: a blank drawing takes the system's measurement region, and the places below are inches.
         ("file.new", json!({"units": "us"})),
         ("page.size", json!({"width":11,"height":8.5})),
         ("shape.draw", json!({"page":1,"tool":"rectangle","points":[[2.20,5.00],[6.30,6.60]]})),
@@ -44,8 +46,6 @@ fn window(ppp: f32, label: &str) -> (Window, Textures) {
     (w, textures)
 }
 
-type Frame = (usize, usize, Vec<[f32; 4]>);
-
 fn frame(w: &mut Window, textures: &Textures, name: &str) -> Frame {
     w.advance(Duration::from_secs(1));
     w.rest();
@@ -55,7 +55,7 @@ fn frame(w: &mut Window, textures: &Textures, name: &str) -> Frame {
     let frame = paint(w, textures);
     if let Some(dir) = std::env::var_os("ROTATED_INK_FRAMES") {
         let path = std::path::PathBuf::from(dir).join(format!("{}-{name}.png", w.ctx.pixels_per_point()));
-        crate::stencils::save_png(&path, frame.clone());
+        crate::stencils::stencils::save_png(&path, frame.clone());
     }
     frame
 }

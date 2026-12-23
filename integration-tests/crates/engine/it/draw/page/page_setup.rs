@@ -1,14 +1,14 @@
 //! Page setup: a page's size, orientation, drawing scale, printer paper and Auto Size, and deleting and reordering pages.
 //!
 //! The pages are the ones real files hold: US Letter (8.5 by 11 inches) and A4 (210 by 297 mm) and their landscape forms, with drawing scales like
-//! 1:1, 1:100 and 1/4 in = 1 ft. A new drawing's page is Letter landscape, 11 by 8.5.
+//! 1:1, 1:100 and 1/4 in = 1 ft. A new drawing's page is Letter landscape, 11 by 8.5; a test of whole sheets of paper uses a page with no margins (`borderless_session`).
 
 use diacraft_doc::{Cell, CellAddr, CellEdit, Owner, SheetRef, Value, WriteOrigin};
 use diacraft_engine::draw::{connection_points, shape_frame};
 use diacraft_engine::{EngineError, Session};
 use serde_json::{Value as Json, json};
 
-use crate::{blank_session, check_session, page_names, run, snapshot};
+use crate::{blank_session, borderless_session, check_session, page_names, run, snapshot};
 
 fn near(a: f64, b: f64) -> bool {
     (a - b).abs() < 1e-6
@@ -477,7 +477,7 @@ fn a_page_that_defers_to_its_size_type_keeps_its_auto_size_when_the_size_is_set(
 
 #[test]
 fn the_page_grows_by_a_sheet_when_a_shape_is_dropped_past_its_right_edge() {
-    let mut s = blank_session();
+    let mut s = borderless_session();
     let kept = drop_at(&mut s, 3.0, 4.0);
     auto_size_on(&mut s);
     let before = snapshot(&s);
@@ -495,7 +495,7 @@ fn the_page_grows_by_a_sheet_when_a_shape_is_dropped_past_its_right_edge() {
 
 #[test]
 fn the_page_grows_by_as_many_whole_sheets_as_take_the_shape_in() {
-    let mut s = blank_session();
+    let mut s = borderless_session();
     auto_size_on(&mut s);
     // 25 centred: the box reaches 25.75, 14.75 past the edge: two sheets, 33 wide.
     drop_at(&mut s, 25.0, 4.0);
@@ -512,10 +512,10 @@ fn the_page_grows_by_as_many_whole_sheets_as_take_the_shape_in() {
 
 #[test]
 fn a_shape_dropped_past_the_left_or_bottom_edge_carries_the_drawing_to_the_right_or_up() {
-    let mut s = blank_session();
+    let mut s = borderless_session();
     let a = drop_at(&mut s, 3.0, 4.0);
     let b = drop_at(&mut s, 7.0, 4.0);
-    let joiner = run(&mut s, "connector.add", json!({"from": {"id": a}, "to": {"id": b}}))["id"].as_u64().unwrap() as u32;
+    let joiner = u32::try_from(run(&mut s, "connector.add", json!({"from": {"id": a}, "to": {"id": b}}))["id"].as_u64().unwrap()).unwrap();
     auto_size_on(&mut s);
     let ends_before = {
         let d = s.document().unwrap();
@@ -563,7 +563,7 @@ fn a_page_with_auto_size_off_does_not_grow() {
 
 #[test]
 fn a_page_of_a4_grows_by_sheets_of_a4_held_the_way_the_paper_is() {
-    let mut s = blank_session();
+    let mut s = borderless_session();
     run(&mut s, "page.orientation", json!({"orientation": "portrait"}));
     run(&mut s, "page.size", json!({"preset": "a4"}));
     auto_size_on(&mut s);
@@ -579,7 +579,7 @@ fn a_page_of_a4_grows_by_sheets_of_a4_held_the_way_the_paper_is() {
 
 #[test]
 fn a_page_of_a_drawing_scale_grows_by_the_sheet_in_drawing_units() {
-    let mut s = blank_session();
+    let mut s = borderless_session();
     run(&mut s, "page.scale", json!({"preset": "arch_1_4"}));
     auto_size_on(&mut s);
     // The page is 528 by 408 drawing units, a sheet of Letter landscape. x is in paper inches: 11.5 is 552 drawing units, and the box (1.5 wide in
@@ -594,7 +594,7 @@ fn a_page_of_a_drawing_scale_grows_by_the_sheet_in_drawing_units() {
 
 #[test]
 fn every_command_that_puts_or_moves_a_shape_grows_the_page() {
-    let mut s = blank_session();
+    let mut s = borderless_session();
     let a = drop_at(&mut s, 3.0, 4.0);
     let wide = drop_at(&mut s, 5.0, 7.9);
     run(&mut s, "shape.resize", json!({"id": wide, "x": 3.0, "y": 7.4, "width": 4.0, "height": 1.0}));
@@ -646,7 +646,7 @@ fn a_shape_off_the_page_is_not_the_reason_the_page_grows_for_another() {
 
 #[test]
 fn a_page_does_not_grow_past_its_limits_and_the_drop_still_works() {
-    let mut s = blank_session();
+    let mut s = borderless_session();
     auto_size_on(&mut s);
     // 100,000 inches is more than the 10,000 a page may be: the shape is off the page.
     let b = drop_at(&mut s, 100_000.0, 4.0);
@@ -684,7 +684,7 @@ fn a_page_whose_size_is_protected_stays_and_the_drop_goes_on() {
 
 #[test]
 fn a_page_with_too_many_shapes_to_carry_grows_only_where_nothing_is_carried() {
-    let mut s = blank_session();
+    let mut s = borderless_session();
     let a = drop_at(&mut s, 3.0, 4.0);
     // Pad the page with shapes that are nowhere in particular, to one more than a shift carries.
     s.edit("test: a full page", |doc| {
@@ -716,10 +716,10 @@ fn a_new_page_can_copy_the_setup_of_the_page_on_view() {
     run(&mut s, "page.size", json!({"preset": "a4"}));
     run(&mut s, "page.orientation", json!({"orientation": "portrait"}));
     run(&mut s, "page.scale", json!({"preset": "metric_1_20"}));
-    let plain = run(&mut s, "page.add", json!({}));
-    assert_eq!(cell(&s, plain["id"].as_u64().unwrap() as u32, "PageWidth").as_deref(), Some("11"), "without `like` the page is the default one");
+    let plain = u32::try_from(run(&mut s, "page.add", json!({}))["id"].as_u64().unwrap()).unwrap();
+    assert_eq!(cell(&s, plain, "PageWidth").as_deref(), Some("11"), "without `like` the page is the default one");
     let r = run(&mut s, "page.add", json!({"name": "Plan", "like": 1}));
-    let id = r["id"].as_u64().unwrap() as u32;
+    let id = u32::try_from(r["id"].as_u64().unwrap()).unwrap();
     let setup = run(&mut s, "page.setup", json!({"page": id}));
     assert_eq!(
         (setup["orientation"].as_str(), setup["size"]["id"].as_str(), setup["scale"]["preset"].as_str()),
@@ -901,7 +901,7 @@ fn the_jis_sizes_are_listed_in_their_own_group() {
     assert_eq!((index("b4_jis"), index("b5_jis")), (index("a6") + 1, index("a6") + 2));
 }
 
-// ----: B4 (JIS) and B5 (JIS) take the printer paper codes 12 and 13 ---------------
+// ---- B4 (JIS) and B5 (JIS) take the printer paper codes 12 and 13 ---------------
 
 /// `page.presets` gives each JIS size the printer table's paper: B4 (JIS) code 12, B5 (JIS) code 13.
 #[test]
@@ -973,7 +973,7 @@ fn a_member_of_a_turned_group_grows_the_page_by_where_its_box_is_on_the_page() {
     let mut s = blank_session();
     let a = drop_at(&mut s, 3.0, 4.0);
     let b = drop_at(&mut s, 5.0, 4.0);
-    let group = run(&mut s, "shape.group", json!({"ids": [a, b]}))["id"].as_u64().unwrap() as u32;
+    let group = u32::try_from(run(&mut s, "shape.group", json!({"ids": [a, b]}))["id"].as_u64().unwrap()).unwrap();
     run(&mut s, "shape.rotate", json!({"ids": [group], "by": 90}));
     auto_size_on(&mut s);
     // The group moved 12 inches right: both boxes, which the group's turn carries, pass the edge at 11.
@@ -993,7 +993,7 @@ fn only_the_page_a_shape_is_put_on_grows() {
     run(&mut s, "page.add", json!({}));
     run(&mut s, "page.auto_size", json!({"on": true, "page": 2}));
     run(&mut s, "shape.drop", json!({"master": "rectangle", "page": 2, "x": 12.0, "y": 4.0}));
-    assert_eq!((cell(&s, 2, "PageWidth").as_deref(), cell(&s, 1, "PageWidth").as_deref()), (Some("22"), Some("11")));
+    assert_eq!((cell(&s, 2, "PageWidth").as_deref(), cell(&s, 1, "PageWidth").as_deref()), (Some("21.5"), Some("11")));
     // Page 1 has Auto Size off, so a drop past its edge leaves it.
     run(&mut s, "shape.drop", json!({"master": "rectangle", "page": 1, "x": 12.0, "y": 4.0}));
     assert_eq!(cell(&s, 1, "PageWidth").as_deref(), Some("11"));
@@ -1004,7 +1004,7 @@ fn only_the_page_a_shape_is_put_on_grows() {
 
 #[test]
 fn a_batch_that_grows_the_page_twice_is_one_undo_step() {
-    let mut s = blank_session();
+    let mut s = borderless_session();
     let first = drop_at(&mut s, 3.0, 4.0);
     auto_size_on(&mut s);
     let before = snapshot(&s);
@@ -1049,7 +1049,7 @@ fn a_shape_with_an_endless_size_does_not_grow_the_page_or_stop_the_command() {
 fn the_sheets_do_not_turn_when_the_page_grows_taller_than_wide() {
     // A new drawing's page holds no orientation for its paper, so the paper is held the way the page is (landscape, 11 by 8.5). The page grows upward
     // to 11 by 17, which is taller than wide: the sheet must stay 11 by 8.5, and the next growth to the right is 11 inches, not 8.5.
-    let mut s = blank_session();
+    let mut s = borderless_session();
     auto_size_on(&mut s);
     drop_at(&mut s, 5.0, 8.9);
     assert_eq!((cell(&s, 1, "PageWidth").as_deref(), cell(&s, 1, "PageHeight").as_deref()), (Some("11"), Some("17")));
@@ -1064,9 +1064,9 @@ fn the_sheets_do_not_turn_when_the_page_grows_taller_than_wide() {
     assert_eq!((r["sheets"]["across"].as_u64(), r["sheets"]["down"].as_u64()), (Some(2), Some(3)));
 }
 
-// ----: the Page Size families' names ------------------------------
+// ---- The Page Size families' names ------------------------------
 
-/// The families are the census's four, in the census's order, with the JIS group added between Metric and ANSI Engineering.
+/// The four families, in their order, with the JIS group added between Metric and ANSI Engineering.
 #[test]
 fn the_page_size_families_are_named_as_the_census_names_them() {
     let mut s = Session::isolated();
@@ -1082,7 +1082,7 @@ fn the_page_size_families_are_named_as_the_census_names_them() {
     assert_eq!(groups, ["Standard", "Metric (ISO)", "JIS", "ANSI Engineering", "ANSI Architectural"]);
 }
 
-// ----: four sizes the census lists -------------------------------
+// ---- Four sizes the spec lists -------------------------------
 
 /// Folio, ANSI A and ANSI B, and 30 by 42 inches, with their families, their sizes and the papers they print on.
 #[test]
@@ -1104,9 +1104,9 @@ fn the_presets_hold_the_four_sizes_the_census_lists() {
     }
 }
 
-// ----: the Drawing Scale families' missing scales ------------------
+// ---- The Drawing Scale families' missing scales ------------------
 
-/// The census's lists: 11 architectural (1/16 in gone), 11 civil, 15 metric and 11 mechanical, with the added ids; and 1 : 25
+/// The lists: 11 architectural (1/16 in gone), 11 civil, 15 metric and 11 mechanical, with the added ids; and 1 : 25
 /// on a page 297 mm wide gives a drawing 7425 mm wide.
 #[test]
 fn the_drawing_scales_hold_the_families_the_census_lists() {
@@ -1144,7 +1144,7 @@ fn the_drawing_scales_hold_the_families_the_census_lists() {
     close(&json!(r["drawing"]["height"].as_f64().unwrap() * 25.4), 5250.0);
 }
 
-// ----: Architectural 1/16" leaves the list -------------------------
+// ---- Architectural 1/16" leaves the list -------------------------
 
 /// The 1/16 in = 1 ft architectural scale is gone, and a page already at that scale names no preset (the window opens it on Custom scale).
 #[test]
@@ -1171,7 +1171,7 @@ fn resizing_paper_left_and_bottom_carries_the_page_on_a_scale_in_one_undo_step()
     let before = s.document().unwrap().clone();
     let steps = undo_steps(&s);
     let start = pin(&s, 1, a);
-    let path = crate::edit::route(&before, connector);
+    let path = crate::draw::shapes::edit::route(&before, connector);
 
     run(
         &mut s,
@@ -1189,7 +1189,7 @@ fn resizing_paper_left_and_bottom_carries_the_page_on_a_scale_in_one_undo_step()
     assert_eq!(setup["auto_size"], false);
     let pin = pin(&s, 1, a);
     assert!(near(pin.0 - start.0, 2.0) && near(pin.1 - start.1, -2.0), "{pin:?}, from {start:?}");
-    let after_path = crate::edit::route(s.document().unwrap(), connector);
+    let after_path = crate::draw::shapes::edit::route(s.document().unwrap(), connector);
     assert_eq!(path.len(), after_path.len(), "a change of origin is not a new route");
     for (old, new) in path.iter().zip(after_path) {
         assert!(near(new.0 - old.0, 2.0) && near(new.1 - old.1, -2.0), "{old:?} -> {new:?}");

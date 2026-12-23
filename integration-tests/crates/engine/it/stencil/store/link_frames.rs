@@ -7,7 +7,7 @@ use diacraft_doc::{CellAddr, Owner, Resolver, RowKey, SheetRef};
 use diacraft_engine::Session;
 use serde_json::json;
 
-use crate::edit::{doc, drop_shape, id_of, num, route};
+use crate::draw::shapes::edit::{doc, drop_shape, id_of, num, route};
 use crate::{check_session, run};
 
 const MM: f64 = 25.4;

@@ -1,4 +1,4 @@
-//! The cells of other pages that read a written cell (gap F40): a commit for an edit of page 1 works out the cells of page 2 that name a cell of page 1 through
+//! The cells of other pages that read a written cell: a commit for an edit of page 1 works out the cells of page 2 that name a cell of page 1 through
 //! `Pages[..]`, and what reads those in turn, on any page, in the same commit and on the same evaluator, so that the cached values are the ones a full evaluation gives. The pages that
 //! read are found by a listing of the formulas that name a page, kept in the [`ReaderIndex`] from one edit to the next and put right by what each edit replaced.
 
@@ -21,6 +21,8 @@ macro_rules! timed_twin {
             assert!(took < std::time::Duration::from_secs($seconds), "took {took:?}, more than {} s", $seconds);
         }
     };
+}
+
 fn width_addr() -> CellAddr {
     CellAddr::direct("Width")
 }
@@ -71,8 +73,6 @@ fn write_width(doc: &mut Document, page: u32, text: &str) -> (Document, Changes)
 
 fn commit(index: &mut ReaderIndex, doc: &mut Document, page: u32, changes: &Changes) -> CommitReport {
     commit_changed_across(index, doc, &Budget::default(), EvalOptions::default(), page, changes)
-}
-
 }
 
 /// The document as a full evaluation gives it: no cell of a page differs from its cached value.
@@ -349,7 +349,7 @@ fn a_setf_that_reads_another_page() -> Document {
 }
 
 /// What a `SETF` of another page that the commit of an edit reaches writes is worked out as the write of any call is: the value of the cell it wrote is the formula's, not the 0 it held
-/// (the pass of the write was for the page of the edit, and took a cell of another page for a reason to work that page out whole).
+/// (a pass of the write for the page of the edit alone would take a cell of another page for a reason to work that page out whole).
 #[test]
 fn a_setf_of_another_page_that_an_edit_reaches_has_its_write_worked_out() {
     let mut doc = a_setf_that_reads_another_page();
@@ -361,7 +361,7 @@ fn a_setf_of_another_page_that_an_edit_reaches_has_its_write_worked_out() {
 }
 
 /// A `SETF` on another page that reads the page worked out whole writes in the second commit, and its writes are in the report (the engine's note of what
-/// the calls did is made from it). The two fixes were made apart, and the second commit's report was added by hand, which left the counts of the `SETF` writes out.
+/// the calls did is made from it). The report of the second commit is added to the first's, with its counts of the `SETF` writes.
 #[test]
 fn a_setf_of_another_page_that_the_second_commit_works_out_is_counted_in_the_report() {
     let mut doc = a_setf_that_reads_another_page();
@@ -372,4 +372,36 @@ fn a_setf_of_another_page_that_the_second_commit_works_out_is_counted_in_the_rep
     let target = CellAddr::in_row("Scratch", None, RowKey::Ix(0), "A");
     assert_eq!(saved(&doc, 2, 0, &target).as_deref(), Some("20"), "the call wrote its target: {report:?}");
     assert_eq!(report.setf_written, 1, "and the report says so: {report:?}");
+}
+
+/// The pass over a whole page and the commit of its readers on other pages are one commit of one edit: what the first made, and the drawing holds, is not there
+/// for the second.
+#[test]
+fn the_commit_of_the_readers_on_other_pages_shares_the_memory_of_the_pass_over_the_page() {
+    let long = |cell: &str| format!(r#"IF({cell}=1,REPT("x",200000),"")"#);
+    let shape = || ShapeBuilder::new(10);
+    let build = || {
+        DocBuilder::new()
+            .page(1, PageBuilder::new().shape(shape().cell("Width", "0").row_formula("User", None, RowKey::name("L"), "Value", &long("Width"), "")))
+            .page(
+                2,
+                PageBuilder::new().shape(shape().row_formula("User", None, RowKey::name("L"), "Value", &long("Pages[Page-1]!Sheet.10!Width"), "")),
+            )
+            .build()
+    };
+    let run = |bytes: u64| {
+        let mut doc = build();
+        let before = doc.clone();
+        doc.write_cell(&shape_sheet(1, 0), &width_addr(), CellEdit::Value(DocValue::from_text("1")), WriteOrigin::Drawing).expect("a write");
+        let changes = Changes { whole_page: true, since: Since::of(&before), ..Changes::default() };
+        let budget = Budget { steps: Budget::DEFAULT_STEPS, bytes };
+        let report = commit_changed_across(&mut ReaderIndex::new(), &mut doc, &budget, EvalOptions::default(), 1, &changes);
+        let long = CellAddr::in_row("User", None, RowKey::name("L"), "Value");
+        let kept: usize = (1..=2).map(|page| saved(&doc, page, 0, &long).map_or(0, |v| v.len())).sum();
+        (report, kept)
+    };
+    let (report, kept) = run(Budget::DEFAULT_BYTES);
+    assert!(!report.memory_exhausted && kept == 400_000, "with room, both pages are worked out, {kept}: {report:?}");
+    let (report, kept) = run(500_000);
+    assert!(report.budget_exhausted && report.memory_exhausted, "{kept} bytes of values were kept of 500000: {report:?}");
 }

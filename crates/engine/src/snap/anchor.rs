@@ -1,3 +1,4 @@
+//! Which part of the subject was pulled: a point, or on a box the low edge (left, bottom), the middle, or the high edge (right, top).
 
 /// Which part of the subject was pulled: a point, or on a box the low edge (left, bottom), the middle, or the high edge (right, top).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -19,4 +20,3 @@ impl Anchor {
         }
     }
 }
-

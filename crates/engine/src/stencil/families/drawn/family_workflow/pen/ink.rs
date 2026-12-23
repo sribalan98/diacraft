@@ -1,3 +1,5 @@
+//! A colour of the palette.
+
 /// A colour of the palette.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::stencil) enum Ink {

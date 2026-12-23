@@ -1,4 +1,4 @@
-//! Our own figures of the Composite Assemblies masters, written from the words of each look in (M18) and the
+//! Our own figures of the Composite Assemblies masters, written from the words of each look (M18) and the
 //! points it records (`facts.rs`): amplifier triangles, the repeaters' and converters' squares, rectifiers, and the position and fire parts.
 
 use super::super::kit::{Cv, P, polar};

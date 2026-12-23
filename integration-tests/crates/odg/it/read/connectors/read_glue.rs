@@ -3,7 +3,7 @@
 
 use diacraft_doc::{CellAddr, Document, RowKey, Shape, ShapeType};
 
-use crate::drawing::{Drawing, cell, cell_at, close, cm, formula, num, odf, only, page, row_cell, row_type, rows, shape as nth};
+use crate::support::drawing::{Drawing, cell, cell_at, close, cm, formula, num, odf, only, page, row_cell, row_type, rows, shape as nth};
 
 fn read(shapes: &str) -> (Document, diacraft_odg::ReadReport) {
     Drawing::a4().page(shapes).read()
@@ -459,7 +459,7 @@ fn odg_shapes_a_group_with_no_members_a_title_and_members_on_layers() {
     assert_eq!(g.kind, ShapeType::Group);
     assert_eq!(odf(g).kept.len(), 1);
     assert_eq!(report.kept("title"), 1);
-    assert_eq!(crate::drawing::text(cell(g.children.get(0).unwrap(), "LayerMember")), "0");
+    assert_eq!(crate::support::drawing::text(cell(g.children.get(0).unwrap(), "LayerMember")), "0");
     assert!(cell(g.children.get(1).unwrap(), "LayerMember").is_none());
 }
 
@@ -573,18 +573,21 @@ fn odg_reader_defaults_the_arithmetic_of_a_glue_point_s_position_and_its_four_di
 }
 
 #[test]
-fn odg_shapes_a_shape_inside_a_kept_wrapper_is_not_one_a_connector_can_name() {
-    // The wrapper is kept whole, so neither it nor the shape it holds is a shape of the model: an end that names either is free.
+fn odg_shapes_a_connector_can_name_a_shape_inside_a_hyperlink_and_not_the_hyperlink() {
+    // The shapes in the hyperlink are shapes of the page, and an end that names one is glued to it. The hyperlink is no shape: an end that names it is free.
     let (doc, report) = read(concat!(
         r#"<draw:a xml:id="w" xlink:href="u"><draw:rect xml:id="inside" svg:width="1cm" svg:height="1cm"/><draw:measure/></draw:a>"#,
         r#"<draw:rect xml:id="out" svg:width="1cm" svg:height="1cm"/>"#,
         r#"<draw:connector svg:x1="0cm" svg:y1="0cm" svg:x2="1cm" svg:y2="1cm" draw:start-shape="inside" draw:end-shape="w"/>"#,
         r#"<draw:connector svg:x1="0cm" svg:y1="0cm" svg:x2="1cm" svg:y2="1cm" draw:start-shape="out"/>"#
     ));
-    assert_eq!(report.warned("glue_target_missing"), 2);
-    assert_eq!(page(&doc, 0).connects.len(), 1, "only the end on the shape the page models");
-    // What the wrapper holds is counted by its kind, once each.
-    assert_eq!((report.kept("hyperlink_wrapper"), report.kept("nested_shape"), report.kept("measure")), (1, 1, 1));
+    assert_eq!(report.warned("glue_target_missing"), 1);
+    let ids: Vec<u32> = page(&doc, 0).shapes.iter().map(|s| s.id).collect();
+    assert_eq!(ids, [1, 2, 3, 4, 5], "the two in the hyperlink, the one beside it and the connectors");
+    let glued: Vec<(u32, u32)> = page(&doc, 0).connects.iter().map(|c| (c.from_sheet, c.to_sheet)).collect();
+    assert_eq!(glued, [(4, 1), (5, 3)]);
+    // The hyperlink is counted once: its attributes are kept, and no cell says them.
+    assert_eq!((report.kept("hyperlink_wrapper"), report.kept("nested_shape"), report.kept("measure")), (1, 0, 1));
 }
 
 #[test]

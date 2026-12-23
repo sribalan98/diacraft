@@ -1,17 +1,10 @@
-//! Find and Replace (and "Replace text").
+//! Find and Replace (and "Replace text"). [`find`] lists
+//! the matches of a pattern in a scope in document order, from a place if one is given and round to the start at the end ([`Outcome::wrapped`]);
+//! [`replace()`] replaces every match, or the one it is given, as one edit of the document.
 //!
-//! * [`find`] lists the matches of a pattern in a scope (the shapes selected, one page, or every page) in document order, the first after a place if one is given, and
-//!   goes round to the start when it reaches the end ([`Outcome::wrapped`]): Find Next is `find` with the place of the match it is at and a limit of one.
-//! * [`replace`] replaces every match, or the one match it is given, in the same places, as one edit of the document.
-//!
-//! **Where it looks** ([`Within`]): shape text (what a text block shows, a field's result included), shape names, the values of shape data rows and the values of
-//! user-defined cells ([`source`]). **What matches** is [`pattern`]'s: whole words, match case and the four special characters. The specification also lists Match
-//! character width and Match Kana type, which are for Japanese text and appear only when the Regional option for Kana is on; this build has neither (the window
-//! has no such option), and says so in its documentation.
-//!
-//! **Hostile drawings.** Every walk is charged to one [`Work`] of [`MAX_FIND_STEPS`] steps before it is done (8 steps for each shape, one for each character and 400 for each row of shape data read) and refused
-//! in words past it; a listing is at most [`MAX_LISTED`] matches; a replacement is at most [`MAX_REPLACEMENTS`] matches; and a replacement in a text is made in one
-//! pass over the text, so a Replace All of a hundred thousand matches in one text is not a hundred thousand edits. The cost is counted in `tests/it/find_cost.rs`.
+//! Where it looks ([`Within`]), what matches, the scope and the work are in `docs/commands/text.md`, "Find and Replace". Every walk is charged to one
+//! [`Work`] of [`MAX_FIND_STEPS`] steps before it is done, and refused in words past it; a listing is at most [`MAX_LISTED`] matches and a
+//! replacement at most [`MAX_REPLACEMENTS`]. The cost is counted in `integration-tests/crates/engine/it/draw/find/find_cost.rs`.
 
 mod pattern;
 mod replace;
@@ -19,11 +12,8 @@ mod source;
 mod walk;
 
 pub use pattern::{MAX_PATTERN_CHARS, Pattern, Refused, Work};
-/// For the Kani harnesses of the crate (`crate::kani_proofs`).
-#[cfg(kani)]
-pub(crate) use replace::touches_field;
 pub use replace::{Replaced, Skipped, replace};
-pub use source::{CellHow, Kind, MAX_ROWS_PER_SHAPE, ROW_STEPS, Why, Within};
+pub use source::{Kind, MAX_ROWS_PER_SHAPE, ROW_STEPS, Why, Within};
 pub use walk::Scope;
 
 use diacraft_doc::Document;
@@ -112,6 +102,18 @@ struct Ask<'p> {
     within: Within,
     /// The most matches the whole search may collect (one more than is listed).
     room: usize,
+}
+
+/// What [`run`] reads and writes: the document, the scope, the search, the cursor and whether it wraps, the worked reader, the work and the matches.
+struct RunRequest<'a, 'b, 'p> {
+    doc: &'a Document,
+    scope: &'b Scope,
+    ask: &'b Ask<'p>,
+    cursor: Option<&'b Cursor>,
+    wrap: bool,
+    worked: &'b Worked<'a>,
+    work: &'b mut Work,
+    found: &'b mut Vec<Found>,
 }
 
 /// The words for a search that passed its budget.
@@ -248,7 +250,8 @@ pub fn find(
     let worked = Worked::new(doc);
     let mut work = Work::new(MAX_FIND_STEPS);
     let mut found: Vec<Found> = Vec::new();
-    let (shapes, first_pass) = run(doc, scope, &ask, cursor, wrap, &worked, &mut work, &mut found).map_err(|Refused| too_big())?;
+    let (shapes, first_pass) =
+        run(RunRequest { doc, scope, ask: &ask, cursor, wrap, worked: &worked, work: &mut work, found: &mut found }).map_err(|Refused| too_big())?;
     let truncated = found.len() > limit;
     found.truncate(limit);
     // The list went round when what it lists holds a match from the second pass, which is whatever comes after the first pass's.
@@ -257,17 +260,8 @@ pub fn find(
 }
 
 /// The passes of [`find`]. → the shapes looked at, and how many matches the first pass found when there was a second one (`None`: there was not).
-#[allow(clippy::too_many_arguments)]
-fn run<'a>(
-    doc: &'a Document,
-    scope: &Scope,
-    ask: &Ask<'_>,
-    cursor: Option<&Cursor>,
-    wrap: bool,
-    worked: &Worked<'a>,
-    work: &mut Work,
-    found: &mut Vec<Found>,
-) -> Result<(u64, Option<usize>), Refused> {
+fn run(request: RunRequest<'_, '_, '_>) -> Result<(u64, Option<usize>), Refused> {
+    let RunRequest { doc, scope, ask, cursor, wrap, worked, work, found } = request;
     let mut shapes = 0_u64;
     let all = |found: &mut Vec<Found>, work: &mut Work| -> Result<u64, Refused> {
         walk(doc, scope, work, &mut |visit, work| {

@@ -1,10 +1,12 @@
 //! `<name>.<id>!`: a shape whose own `NameU` is `<name>.<id>`, whatever its `ID` (read first), and a shape whose name repeats at its level, by that
 //! name and its `ID`. The second and later instances of a master are named so (which calls that `NameU` the `<name>.<id>` form).
 
+use std::sync::Arc;
+
 use diacraft_calc::CellError::Ref;
 use diacraft_calc::{Budget, CellAddress, EvalCtx, EvalOptions, Evaluator, OperandMode};
 use diacraft_doc::{Owner, RowKey, ShapeRef, SheetRef};
-use diacraft_testkit::build::{DocBuilder, PageBuilder, ShapeBuilder};
+use diacraft_testkit::build::{DocBuilder, MasterBuilder, PageBuilder, ShapeBuilder};
 
 use crate::{E, eval_page, evaluate_at_probe, mismatch, probe_addr};
 
@@ -50,7 +52,7 @@ fn a_name_and_an_id_reach_a_shape_of_that_name_as_before() {
 
 #[test]
 fn a_shapes_whole_name_is_read_before_a_name_and_an_id() {
-    // R67 (census answer): the shape named "Door.7" wins over "Door" of `ID` 7, whatever its own `ID`.
+    // The shape named "Door.7" wins over "Door" of `ID` 7, whatever its own `ID`.
     check(&|| vec![named(7, "Door", "4"), named(12, "Door.7", "6")], &[("Door.7!Width", E::Any(6.0)), ("'Door.7'!Width", E::Any(6.0))]);
 }
 
@@ -118,6 +120,32 @@ fn a_page_qualifier_reads_a_whole_name_whose_number_is_not_the_id() {
     let doc = DocBuilder::new()
         .page(1, PageBuilder::new().name("Here").shape(probe))
         .page(2, PageBuilder::new().name("There").shape(named(8, "Step.3", "7")).shape(named(3, "Step", "5")))
+        .build();
+    assert_eq!(mismatch(&evaluate_at_probe(&doc), &E::Any(7.0)), None);
+}
+
+#[test]
+fn a_page_qualifier_reads_the_page_by_its_name_u_before_an_earlier_pages_name() {
+    // `Pages[There]!` is the page whose `NameU` is "There". The page before it in the list has "There" as its `Name` alone.
+    let probe = named(9, "Probe", "1").row_formula("User", None, RowKey::name("Probe"), "Value", "Pages[There]!Sheet.1!Width", "0");
+    let mut doc = DocBuilder::new()
+        .page(1, PageBuilder::new().name("Here").shape(probe))
+        .page(2, PageBuilder::new().name("There").shape(named(1, "Box", "3")))
+        .page(3, PageBuilder::new().name("Other").shape(named(1, "Box", "7")))
+        .build();
+    Arc::make_mut(doc.pages.get_mut(1).unwrap()).name_u = Some(Arc::from("Site-2"));
+    Arc::make_mut(doc.pages.get_mut(2).unwrap()).name_u = Some(Arc::from("There"));
+    assert_eq!(mismatch(&evaluate_at_probe(&doc), &E::Any(7.0)), None);
+}
+
+#[test]
+fn a_master_qualifier_reads_the_master_by_its_name_u_before_an_earlier_masters_name() {
+    // `Masters[Door]!` is the master whose `NameU` is "Door". The master before it in the list has "Door" as its `Name` alone.
+    let probe = named(9, "Probe", "1").row_formula("User", None, RowKey::name("Probe"), "Value", "Masters[Door]!Sheet.5!Width", "0");
+    let doc = DocBuilder::new()
+        .master(1, MasterBuilder::new().named("Door", "Gate").shape(ShapeBuilder::new(5).cell("Width", "3")))
+        .master(2, MasterBuilder::new().named("Leaf", "Door").shape(ShapeBuilder::new(5).cell("Width", "7")))
+        .page(1, PageBuilder::new().shape(probe))
         .build();
     assert_eq!(mismatch(&evaluate_at_probe(&doc), &E::Any(7.0)), None);
 }

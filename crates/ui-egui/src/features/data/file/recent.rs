@@ -1,6 +1,10 @@
+//! The files imported before, newest first, offered by the arrow of a path box.
+
+use super::{PATH_MAX, Wanted};
 
 /// The most files kept to offer again.
 pub(crate) const MOST_RECENT: usize = 10;
+
 /// The most entries of a list read from the settings that are looked at: the list is brought to [`MOST_RECENT`], so a file that holds more costs no more.
 const MOST_SCANNED: usize = 64;
 
@@ -22,6 +26,7 @@ impl Recent {
         &self.0
     }
 
+    pub(super) fn remember(&mut self, path: &str) {
         if path.is_empty() {
             return;
         }
@@ -35,6 +40,7 @@ impl Recent {
         self.0.iter().filter(|path| wanted.takes(path)).cloned().collect()
     }
 }
+
 /// The files of `list` a box can offer again, as the settings may hold them: trimmed, none empty, none with a control character, none longer than a box takes, each once (its first place, the
 /// newest, stands) and at most [`MOST_RECENT`].
 pub(crate) fn tidy_files(list: &[String]) -> Vec<String> {
@@ -53,3 +59,6 @@ pub(crate) fn tidy_files(list: &[String]) -> Vec<String> {
     kept
 }
 
+#[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/ui-egui/src/features/data/file/recent/tests.rs"]
+mod tests;

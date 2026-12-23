@@ -5,7 +5,7 @@ summary: See what changed between the drawing on view and another drawing file: 
 keywords: compare, compare drawings, compare files, diff, difference, changes, what changed, versions, older, newer, review, compare organization data, compare org chart, csv, results
 site: no
 ---
-Compare Drawings lists what is different between the drawing you are looking at and another drawing file: shapes added or removed, shapes moved or resized, a changed text, a changed Shape Data value, a glue that was cut, a page that was renamed. Neither drawing is changed, and nothing is saved.
+Compare Drawings lists what is different between the drawing you are looking at and another drawing file. It lists shapes added or removed, shapes moved or resized, a changed text, a changed Shape Data value, a glue that was cut, and a page that was renamed. Neither drawing is changed, and nothing is saved.
 
 ## Compare two drawings {#compare}
 
@@ -27,11 +27,18 @@ The top of the pane names both drawings, says which is the newer and counts the 
 
 Choose a line to go to its page and select its shape. For a shape that only the other drawing has, the page is shown and nothing is selected, because the shape is not in the drawing on view.
 
-**Compare Again** compares again after you have edited the drawing. **Save Results** writes the list as a CSV file that opens in a spreadsheet. **Close** closes the pane. The Compare pane docks like the other panes, and can share a space with one.
+**Compare Again** compares again after you have edited the drawing. **Close** closes the pane, and ends a comparison that is still running. The Compare pane docks like the other panes, and can share a space with one.
+
+**Save Results** writes the list as a CSV file that opens in a spreadsheet. If you choose a name without `.csv`, DiaCraft adds it. When a file with that name is there, DiaCraft asks: **Replace** or **Cancel**.
 
 ## The outlines on the page {#outlines}
 
-While the pane is open, the page shows an outline round each shape that changed. A solid outline in the colour of *Added* is a shape only the newer drawing has, and one in the colour of *Removed* is a shape only the older drawing has. An outline in the colour of *Changed* is a shape that is in both and differs. A dashed outline shows where a shape stood that is only in the other drawing.
+While the pane is open, the page shows an outline round each shape that changed.
+
+- A solid outline in the colour of *Added* is a shape only the newer drawing has.
+- A solid outline in the colour of *Removed* is a shape only the older drawing has.
+- An outline in the colour of *Changed* is a shape that is in both and differs.
+- A dashed outline shows where a shape stood that is only in the other drawing.
 
 The outlines are only on the screen. They are never printed, exported or saved, and they go when you close the pane.
 
@@ -42,13 +49,18 @@ The outlines are only on the screen. They are never printed, exported or saved, 
 - Values are compared as values: one inch is the same as 25.4 millimetres, and a colour is the same colour in any spelling. A formula that gives the same value is not a change.
 - A cell that follows from another cell is not listed on its own: when a shape is resized, its width is listed, not every point that moves with it.
 - A group that moved is one change, and its members are not listed.
-- The date a file was saved, the view and the selection are not part of the drawing.
+- The layers of a shape are compared by their names. A renamed layer gives one line, and the shapes on it are not listed for it.
+- What the drawing holds beside its pages is compared too: the printed header and footer, the shape data sets and the rule sets of Check Diagram. So are the imported data sets and the themes. So are Protect Document, the Snap & Glue options, the Dynamic Grid and the default styles. Each of these that changed gives one line.
+- A cell of the document's own sheet that changed is listed under its own name.
+- The date a file was saved, the selection, the zoom and Show Markup only change how the drawing is looked at or kept, and are not listed.
 
 A comparison is held to the same limits as saving a drawing, and the list holds at most 10,000 lines. When it stops at a limit, the pane says so and the counts are still exact for what was walked.
 
 ## Compare the positions of an organization chart {#org}
 
-On the Org Chart tab, **Compare** in the Organization Data group opens the same dialog, titled *Compare Organization Data*. It compares only the positions: the ones added or removed, a changed name or title, another Shape Data value, another manager, and another kind of position. The connectors themselves are not listed; a changed manager is told on the position that reports to it.
+On the Org Chart tab, **Compare** in the Organization Data group opens the same dialog, titled *Compare Organization Data*. It compares only the positions: the ones added or removed, a changed name or title, another Shape Data value, another manager, and another kind of position.
+
+The connectors themselves are not listed; a changed manager is told on the position that reports to it.
 
 ## From a program or a script {#commands}
 

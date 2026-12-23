@@ -3,10 +3,10 @@
 use std::sync::Arc;
 
 use diacraft_color::Rgba;
-use diacraft_doc::{Section, Sheet};
+use diacraft_doc::{Cell, Row, Section, Sheet};
 use kurbo::{Point, Vec2};
 
-use super::cells::{angle, colour, length, number, put, row};
+use super::cells::colour;
 use super::{Builder, Pose};
 use crate::read::error::NoteKind;
 use crate::read::scene::{Colour, Ink, Paint};
@@ -45,8 +45,8 @@ fn at(stops: &[(f64, Colour)], t: f64) -> Colour {
     before.1
 }
 
-/// A linear gradient of the viewport laid over the frame `pose`. The shape's gradient runs from 0 to 1 over the box's extent in its
-/// direction, so the stops move to where they fall in it, and those past its ends are cut there.
+/// A linear gradient of the viewport laid over the frame `pose`. A shape's gradient is laid out in the unit box of the shape, which is then
+/// stretched to the frame, so the direction and the places of the stops are those the picture's gradient has in that box; stops past 0 and 1 are cut there.
 fn linear(builder: &mut Builder<'_>, normal: Vec2, offset: f64, stops: &[(f64, Colour)], pose: Pose) -> Option<Laid> {
     // The direction of growth on the page, in inches: the share is n · P + k there too.
     let n = Vec2::new(normal.x * PX_PER_IN, -normal.y * PX_PER_IN);
@@ -57,26 +57,27 @@ fn linear(builder: &mut Builder<'_>, normal: Vec2, offset: f64, stops: &[(f64, C
     let inverse = builder.to_page.inverse();
     let middle: Point = inverse * pose.pin;
     let at_middle = normal.dot(middle.to_vec2()) + offset;
-    let direction = n / steep;
     let (s, c) = (-pose.angle).sin_cos();
-    let local = Vec2::new(c * direction.x - s * direction.y, s * direction.x + c * direction.y);
-    // The shape's angle grows clockwise: its direction is (cos a, -sin a).
-    let a = (-local.y).atan2(local.x);
-    let extent = pose.width * a.cos().abs() + pose.height * a.sin().abs();
-    if !(extent.is_finite() && extent > 0.0) {
+    let local = Vec2::new(c * n.x - s * n.y, s * n.x + c * n.y);
+    // What the share grows by over the box's width and over its height.
+    let across = Vec2::new(pose.width * local.x, pose.height * local.y);
+    let span = across.hypot();
+    if !(span.is_finite() && span > 0.0) {
         return None;
     }
+    // The shape's angle grows clockwise: its direction is (cos a, -sin a).
+    let a = (-across.y).atan2(across.x);
     // A stop that is at an end but for rounding is at that end, so that it is not kept beside the end's own stop.
     let snap = |t: f64| {
-        if t.abs() < 1.0e-9 {
+        if t.abs() < 1.0e-6 {
             0.0
-        } else if (t - 1.0).abs() < 1.0e-9 {
+        } else if (t - 1.0).abs() < 1.0e-6 {
             1.0
         } else {
             t
         }
     };
-    let moved: Vec<(f64, Colour)> = stops.iter().map(|&(p, col)| (snap((p - at_middle) / (steep * extent) + 0.5), col)).collect();
+    let moved: Vec<(f64, Colour)> = stops.iter().map(|&(p, col)| (snap((p - at_middle) / span + 0.5), col)).collect();
     let mut inside: Vec<(f64, Colour)> = moved.iter().copied().filter(|s| s.0 > 0.0 && s.0 < 1.0).collect();
     if inside.len() + 2 > SHAPE_STOPS {
         builder.note(NoteKind::GradientStops);
@@ -116,10 +117,14 @@ fn flat(ink: &Ink) -> Colour {
 fn gradient_rows(sheet: &mut Sheet, name: &str, stops: &[(f64, Colour)]) {
     let mut section = Section::new(name, None);
     for (ix, (position, c)) in (0u32..).zip(stops.iter()) {
-        section.rows.push(row(
+        section.rows.push(Row::indexed(
             ix,
             None,
-            vec![("GradientStopColor", colour(c.rgb)), ("GradientStopColorTrans", number(c.trans)), ("GradientStopPosition", number(*position))],
+            vec![
+                ("GradientStopColor", colour(c.rgb)),
+                ("GradientStopColorTrans", Cell::number(c.trans)),
+                ("GradientStopPosition", Cell::number(*position)),
+            ],
         ));
     }
     sheet.sections.push(Arc::new(section));
@@ -128,46 +133,46 @@ fn gradient_rows(sheet: &mut Sheet, name: &str, stops: &[(f64, Colour)]) {
 /// The cells of the fill, with a gradient when there is one.
 fn fill(builder: &mut Builder<'_>, sheet: &mut Sheet, ink: Option<&Ink>, pose: Pose) {
     let Some(ink) = ink else {
-        put(&mut sheet.cells, "FillPattern", number(0.0));
-        put(&mut sheet.cells, "FillGradientEnabled", number(0.0));
+        sheet.cells.put("FillPattern", Cell::number(0.0));
+        sheet.cells.put("FillGradientEnabled", Cell::number(0.0));
         return;
     };
     let laid = lay(builder, ink, pose);
     let first = flat(ink);
-    put(&mut sheet.cells, "FillPattern", number(1.0));
-    put(&mut sheet.cells, "FillForegnd", colour(first.rgb));
-    put(&mut sheet.cells, "FillForegndTrans", number(first.trans));
-    put(&mut sheet.cells, "FillBkgnd", colour(Rgba::WHITE));
-    put(&mut sheet.cells, "FillBkgndTrans", number(0.0));
-    put(&mut sheet.cells, "FillGradientEnabled", number(if laid.is_some() { 1.0 } else { 0.0 }));
+    sheet.cells.put("FillPattern", Cell::number(1.0));
+    sheet.cells.put("FillForegnd", colour(first.rgb));
+    sheet.cells.put("FillForegndTrans", Cell::number(first.trans));
+    sheet.cells.put("FillBkgnd", colour(Rgba::WHITE));
+    sheet.cells.put("FillBkgndTrans", Cell::number(0.0));
+    sheet.cells.put("FillGradientEnabled", Cell::number(if laid.is_some() { 1.0 } else { 0.0 }));
     if let Some(laid) = laid {
-        put(&mut sheet.cells, "FillGradientDir", number(f64::from(laid.dir)));
-        put(&mut sheet.cells, "FillGradientAngle", angle(laid.angle));
-        put(&mut sheet.cells, "RotateGradientWithShape", number(1.0));
+        sheet.cells.put("FillGradientDir", Cell::number(f64::from(laid.dir)));
+        sheet.cells.put("FillGradientAngle", Cell::angle(laid.angle));
+        sheet.cells.put("RotateGradientWithShape", Cell::number(1.0));
         gradient_rows(sheet, "FillGradient", &laid.stops);
     }
 }
 
 /// The cells of the line.
 fn line(builder: &mut Builder<'_>, sheet: &mut Sheet, paint: &Paint, pose: Pose) {
-    put(&mut sheet.cells, "LineGradientEnabled", number(0.0));
-    put(&mut sheet.cells, "BeginArrow", number(0.0));
-    put(&mut sheet.cells, "EndArrow", number(0.0));
-    put(&mut sheet.cells, "Rounding", length(0.0));
+    sheet.cells.put("LineGradientEnabled", Cell::number(0.0));
+    sheet.cells.put("BeginArrow", Cell::number(0.0));
+    sheet.cells.put("EndArrow", Cell::number(0.0));
+    sheet.cells.put("Rounding", Cell::inches(0.0));
     let Some(line) = &paint.line else {
-        put(&mut sheet.cells, "LinePattern", number(0.0));
+        sheet.cells.put("LinePattern", Cell::number(0.0));
         return;
     };
     let first = flat(&line.ink);
-    put(&mut sheet.cells, "LinePattern", number(f64::from(line.pattern)));
-    put(&mut sheet.cells, "LineColor", colour(first.rgb));
-    put(&mut sheet.cells, "LineColorTrans", number(first.trans));
-    put(&mut sheet.cells, "LineWeight", length(line.width / PX_PER_IN));
-    put(&mut sheet.cells, "LineCap", number(f64::from(line.cap)));
+    sheet.cells.put("LinePattern", Cell::number(f64::from(line.pattern)));
+    sheet.cells.put("LineColor", colour(first.rgb));
+    sheet.cells.put("LineColorTrans", Cell::number(first.trans));
+    sheet.cells.put("LineWeight", Cell::inches(line.width / PX_PER_IN));
+    sheet.cells.put("LineCap", Cell::number(f64::from(line.cap)));
     if let Some(laid) = lay(builder, &line.ink, pose) {
-        put(&mut sheet.cells, "LineGradientEnabled", number(1.0));
-        put(&mut sheet.cells, "LineGradientDir", number(f64::from(laid.dir)));
-        put(&mut sheet.cells, "LineGradientAngle", angle(laid.angle));
+        sheet.cells.put("LineGradientEnabled", Cell::number(1.0));
+        sheet.cells.put("LineGradientDir", Cell::number(f64::from(laid.dir)));
+        sheet.cells.put("LineGradientAngle", Cell::angle(laid.angle));
         gradient_rows(sheet, "LineGradient", &laid.stops);
     }
 }
@@ -176,5 +181,5 @@ fn line(builder: &mut Builder<'_>, sheet: &mut Sheet, paint: &Paint, pose: Pose)
 pub(super) fn write(builder: &mut Builder<'_>, sheet: &mut Sheet, paint: &Paint, pose: Pose) {
     fill(builder, sheet, paint.fill.as_ref(), pose);
     line(builder, sheet, paint, pose);
-    put(&mut sheet.cells, "ShdwPattern", number(0.0));
+    sheet.cells.put("ShdwPattern", Cell::number(0.0));
 }

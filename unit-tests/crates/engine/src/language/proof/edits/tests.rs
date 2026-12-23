@@ -1,6 +1,7 @@
 //! The case a replacement takes and the one-pass rewrite of a text's parts.
 
 use diacraft_doc::lang;
+use diacraft_proof::Span;
 use diacraft_testkit::build::{DocBuilder, PageBuilder, ShapeBuilder};
 
 use super::*;
@@ -103,4 +104,25 @@ fn a_change_all_past_a_cap_is_refused_whole() {
     let cases = Cases::new("the");
     let all = plan(&doc, &lang::fallback_language(), Caps::default(), &|p| matches(p, "teh", &cases, None), &mut []);
     assert!(all.is_ok_and(|(_, done)| done.occurrences == 6 && done.shapes == 3));
+}
+
+/// The words and the language runs of a paragraph are walked together: a run is looked at again for no word that lies past it.
+#[test]
+fn the_languages_of_words_are_read_in_one_walk_of_the_runs() {
+    let spans: Vec<Span> = (0..1_000).map(|n| Span { range: n * 4..n * 4 + 4, language: Effective::None }).collect();
+    let mut runs = Runs::of(&spans);
+    for word in 0..1_000 {
+        assert_eq!(runs.at(word * 4), Some(&Effective::None));
+    }
+    assert_eq!(runs.at(4_000), None);
+    assert!(runs.looked <= 2 * spans.len(), "{} runs looked at", runs.looked);
+}
+
+#[test]
+fn a_change_with_a_language_takes_the_words_of_the_runs_in_it() {
+    let (english, french) = (lang::parse("en-US").unwrap(), lang::parse("fr-FR").unwrap());
+    let span = |range, tag: &Tag| Span { range, language: Effective::Language(tag.clone()) };
+    let text = shape_text::from_spans("teh teh teh teh", &[span(0..4, &english), span(4..8, &french), span(12..15, &english)]);
+    let found = matches(&text.paragraphs[0], "teh", &Cases::new("the"), Some(&english));
+    assert_eq!(found.iter().map(|(start, end, _)| (*start, *end)).collect::<Vec<_>>(), [(0, 3), (12, 15)]);
 }

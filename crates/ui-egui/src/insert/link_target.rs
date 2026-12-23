@@ -8,6 +8,20 @@
 //! The picker opens on the page and shape the Sub-address names, else on the first page, and on the zoom the row's `ExtraInfo` asks for. An `ExtraInfo` that is no zoom is kept unless the
 //! person chooses from the Zoom list: Default Zoom then takes a `zoom=` away.
 
+mod target_picker;
+mod zoom;
+
+pub(crate) use target_picker::{TargetPicker, zoom_of};
+
+use zoom::Zoom;
+
+use egui::{Context, Id, Key, Modifiers, RichText, TextEdit, Ui, vec2};
+
+use crate::app::DiacraftApp;
+use crate::insert::links::{MAX_CHARS, heading};
+use crate::window::theme::{self, Tokens, size};
+
+/// The Zoom list, in the order it is shown (R24 (b)). **Provisional**: the order on screen was not read, and what Page and Width write is unknown, so DiaCraft lists them greyed.
 /// Both are decided here and nowhere else.
 const ZOOM_LIST: [Zoom; 9] = [
     Zoom::Default,
@@ -72,6 +86,7 @@ impl DiacraftApp {
             zoom_list(ui, &t, picker, &mut seen);
             ui.add_space(8.0);
             ui.horizontal(|ui| {
+                crate::window::widgets::dialog_help(ui, "hyperlink_target", None);
                 for (label, key) in [("OK", "link_target.ok"), ("Cancel", "link_target.cancel")] {
                     let b = ui.add(egui::Button::new(RichText::new(label).font(theme::font(size::LABEL))).min_size(vec2(84.0, 26.0)));
                     seen.push((key.to_owned(), b.rect, true));
@@ -81,12 +96,14 @@ impl DiacraftApp {
                 }
             });
         });
+        crate::dialogs::ask::keep_centred(ctx, modal.response.rect);
         for (name, rect, enabled) in seen {
             self.note(name, rect, enabled);
         }
         if !list_open && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
             cancel = true;
         }
+        if !typing && !list_open && crate::window::widgets::take_default_enter(ctx) {
             ok = true;
         }
         if cancel {
@@ -154,3 +171,9 @@ fn zoom_list(ui: &mut Ui, t: &Tokens, picker: &mut TargetPicker, seen: &mut Vec<
 }
 
 #[cfg(test)]
+#[path = "../../../../unit-tests/crates/ui-egui/src/insert/link_target/tests.rs"]
+mod tests;
+
+#[cfg(kani)]
+#[path = "../../../../kani-tests/crates/ui-egui/src/insert/link_target/kani_proofs.rs"]
+mod kani_proofs;

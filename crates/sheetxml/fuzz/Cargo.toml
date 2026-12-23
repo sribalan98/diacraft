@@ -14,12 +14,13 @@ cargo-fuzz = true
 # every fuzz crate (a test in xtask checks that they agree).
 libfuzzer-sys = "=0.4.13"
 arbitrary = "=1.5.0"
-diacraft-sheetxml = { path = ".." }
+# The targets call the helpers the program does not have (`cell_attrs`, `encode_for_save`), which are behind `test-support`.
+diacraft-sheetxml = { path = "..", features = ["test-support"] }
 diacraft-container = { path = "../../container" }
 diacraft-doc = { path = "../../doc" }
 
 # A workspace of its own: cargo-fuzz needs nightly and sanitizer flags, so this crate stays out of DiaCraft's workspace and its lockfile
-# (`xtask/src/stats.rs` skips a nested `fuzz` folder).
+# (`xtask/src/code/stats.rs` skips a nested `fuzz` folder).
 [workspace]
 
 [[bin]]

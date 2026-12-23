@@ -5,6 +5,7 @@
 //! a clipping path around what it clips. **A blur and a masked layer** (the effects of a shape) are written down as they are told, and then
 //! as PDF can say them: soft masks, with pictures of the blurs (`soft`).
 
+mod pictures;
 mod soft;
 
 use std::borrow::Cow;
@@ -13,16 +14,17 @@ use std::sync::Arc;
 
 use craft_pdf::write::backend as krilla;
 use diacraft_color::Rgba;
-use diacraft_render::export::{ExportError, TextMode, pixmap_png};
+use diacraft_render::export::{ExportError, MAX_EXPORT_BYTES, TextMode};
 use diacraft_render::{Face, Gradient, GradientKind, Layer, Paint, Pixmap, Recorder, Target, TextRun};
 use krilla::color::rgb;
-use krilla::geom::{Path, PathBuilder, Size, Transform};
-use krilla::image::Image;
+use krilla::geom::{Path, PathBuilder, Transform};
 use krilla::num::NormalizedF32;
 use krilla::paint::{Fill, FillRule, LineCap, LineJoin, LinearGradient, RadialGradient, SpreadMethod, Stop, Stroke, StrokeDash};
 use krilla::surface::Surface;
 use krilla::text::Font;
 use kurbo::{Affine, BezPath, Cap, Join, PathEl, Rect};
+
+pub(crate) use pictures::Pictures;
 
 /// The largest magnitude a coordinate or a matrix entry may have in a content stream. A PDF/A file may hold only integers up to
 /// 2,147,483,647, and the writer panics on a whole number at the end of the range; art past this is left out.
@@ -37,7 +39,7 @@ const BYTES_PER_PAINT: u64 = 96;
 /// What a glyph costs, in bytes. (Public to `text.rs`.)
 pub(crate) const BYTES_PER_GLYPH: u64 = 48;
 
-/// A straight-sided path of more elements than this is cut to the sheet's printable part before it is written (see
+/// A straight-sided path of more elements than this is cut to the sheet before it is written (see
 /// [`PdfTarget::with_print_limits`]): a polyline of thousands of points across thirty tiles would otherwise be written whole on each.
 const CUT_ABOVE_ELEMENTS: usize = 64;
 
@@ -70,28 +72,22 @@ pub(crate) struct PdfTarget<'a> {
     fonts: HashMap<u64, Option<Font>>,
     /// The first thing that could not be written: the file would lack it, so the export fails and says so.
     pub(crate) failed: Option<ExportError>,
-    /// A print's sheet: what ink may land on, in paper inches, and what the page's content may cost in all (`None`: an export, which is
-    /// bounded by its one page).
-    print: Option<PrintLimits>,
+    /// A print's sheet: what it is clipped to, in paper inches, which is all that is written (`None`: an export, which is cut to nothing).
+    print: Option<Rect>,
     /// What the content written so far is counted as costing, in bytes.
     written: u64,
+    /// The bytes the content may cost: an export's [`MAX_EXPORT_BYTES`], or what a print has left.
+    budget: u64,
+    /// The budget is spent: nothing more is written, and the page fails.
+    spent: bool,
     /// What is drawn inside a blur or a masked layer, written down until the outermost of them is closed.
     capture: Option<Box<Recorder>>,
-}
-
-/// What a sheet of a print is held to.
-#[derive(Clone, Copy)]
-struct PrintLimits {
-    /// The sheet's printable part, in paper inches: what is written is cut to it.
-    clip: Rect,
-    /// The bytes the sheet may cost: what the print may still spend.
-    budget: u64,
-    /// The budget is spent: nothing more is written, and the sheet fails.
-    spent: bool,
+    /// The pictures of the file, held by the print or the export so that each is made once.
+    pictures: &'a mut Pictures,
 }
 
 impl<'a> PdfTarget<'a> {
-    pub(crate) fn new(surface: Surface<'a>, to_px: Affine, size: (f64, f64), text: TextMode) -> PdfTarget<'a> {
+    pub(crate) fn new(surface: Surface<'a>, to_px: Affine, size: (f64, f64), text: TextMode, pictures: &'a mut Pictures) -> PdfTarget<'a> {
         let scale = to_px.determinant().abs().sqrt();
         PdfTarget {
             surface,
@@ -107,16 +103,26 @@ impl<'a> PdfTarget<'a> {
             failed: None,
             print: None,
             written: 0,
+            budget: MAX_EXPORT_BYTES as u64,
+            spent: false,
             capture: None,
+            pictures,
         }
     }
 
     /// Makes this the target of a print's sheet. **What lies outside `clip` (paper inches) is not written**: a path whose box (and stroke) misses
     /// it is left out, a straight-sided path of many elements is cut to it, and a picture that misses it is left out. And **what is written is
-    /// counted** (a path costs by its elements, a picture by its bytes, a glyph by a constant): once it passes `budget` bytes nothing more is
-    /// written and [`PdfTarget::finish`] fails, so a drawing of many sheets cannot fill the memory before the print is refused.
+    /// counted** (a path costs by its elements, a picture by its bytes at its first draw and a constant after, a glyph by a constant): once it passes
+    /// `budget` bytes nothing more is written and [`PdfTarget::finish`] fails, so a drawing of many sheets cannot fill the memory before the print is refused.
     pub(crate) fn with_print_limits(mut self, clip: Rect, budget: u64) -> PdfTarget<'a> {
-        self.print = Some(PrintLimits { clip, budget, spent: false });
+        self.print = Some(clip);
+        self.budget = budget;
+        self
+    }
+
+    /// Holds an export to `bytes` of content, at most [`MAX_EXPORT_BYTES`], counted as a print's is.
+    pub(crate) fn with_max_bytes(mut self, bytes: usize) -> PdfTarget<'a> {
+        self.budget = bytes.min(MAX_EXPORT_BYTES) as u64;
         self
     }
 
@@ -128,24 +134,24 @@ impl<'a> PdfTarget<'a> {
     /// Counts `bytes` more written. `false`: the budget is spent (now or before), and nothing is to be written.
     pub(crate) fn charge(&mut self, bytes: u64) -> bool {
         self.written = self.written.saturating_add(bytes);
-        let Some(limits) = &mut self.print else { return true };
-        if self.written > limits.budget {
-            limits.spent = true;
+        self.spent |= self.written > self.budget;
+        if self.spent && self.failed.is_none() {
+            self.failed = Some(ExportError::TooLarge(match self.print {
+                Some(_) => "the drawing on the sheet passed the bytes a print may hold".to_owned(),
+                None => format!("the file would pass {} bytes", self.budget),
+            }));
         }
-        if limits.spent {
-            self.failed.get_or_insert(ExportError::TooLarge("the drawing on the sheet passed the bytes a print may hold".to_owned()));
-        }
-        !limits.spent
+        !self.spent
     }
 
-    /// The path as it is to be written on a print's sheet: `None` when none of it can show (it, with the stroke's reach, misses the sheet's
-    /// printable part), cut to the part when it is straight-sided and long, else as it is. An export writes every path as it is, and so does a
+    /// The path as it is to be written on a print's sheet: `None` when none of it can show (it, with the stroke's reach, misses what the
+    /// sheet is clipped to), cut to it when it is straight-sided and long, else as it is. An export writes every path as it is, and so does a
     /// print inside a transform (a reflection's mirror), where a path's own inches are not the sheet's.
     fn fitted<'p>(&self, path: &'p BezPath, stroke: Option<&kurbo::Stroke>) -> Option<Cow<'p, BezPath>> {
-        let Some(limits) = self.print.as_ref().filter(|_| self.moved == 0) else { return Some(Cow::Borrowed(path)) };
+        let Some(clip) = self.print.filter(|_| self.moved == 0) else { return Some(Cow::Borrowed(path)) };
         // A stroke reaches past its path by half its width, and a mitre by up to its limit times that: ten times the width is more than any line's.
         let reach = stroke.map_or(0.0, |s| s.width * s.miter_limit.clamp(1.0, 10.0) + 0.05);
-        let area = limits.clip.inflate(reach, reach);
+        let area = clip.inflate(reach, reach);
         let bounds = path.control_box();
         if !(bounds.x0.is_finite() && bounds.y0.is_finite() && bounds.x1.is_finite() && bounds.y1.is_finite()) {
             return Some(Cow::Borrowed(path));
@@ -175,9 +181,9 @@ impl<'a> PdfTarget<'a> {
         &mut self.surface
     }
 
-    /// Whether anything can be seen: not inside a clip that leaves nothing, and not after a print's budget is spent.
+    /// Whether anything can be seen: not inside a clip that leaves nothing, and not after the budget is spent.
     pub(crate) fn visible(&self) -> bool {
-        self.nothing == 0 && !self.print.is_some_and(|p| p.spent)
+        self.nothing == 0 && !self.spent
     }
 
     /// The font to write a face in: made once, and `None` for a face that cannot be embedded (its licence says no, or the writer could not
@@ -296,10 +302,10 @@ impl<'a> PdfTarget<'a> {
 
     /// Clips what follows to `path`, until the scope is popped.
     fn clip(&mut self, path: &BezPath) {
-        // A print's sheet writes nothing once its budget is spent, a clip no more than a fill: the clip is pushed as one that leaves nothing, so
-        // that its pop balances it and nothing reaches the surface for it. (Inside a clip that leaves nothing nothing can show, and the clip is
-        // not written either.)
-        if self.print.is_some() && !(self.visible() && self.charge(BYTES_PER_PAINT + BYTES_PER_ELEMENT * path.elements().len() as u64)) {
+        // Nothing is written once the budget is spent, a clip no more than a fill: the clip is pushed as one that leaves nothing, so that its pop
+        // balances it and nothing reaches the surface for it. (A print does not write a clip inside one that leaves nothing either.)
+        let blind = self.print.is_some() && !self.visible();
+        if blind || !self.charge(BYTES_PER_PAINT + BYTES_PER_ELEMENT * path.elements().len() as u64) {
             self.nothing += 1;
             self.scopes.push(Scope::Nothing);
             return;
@@ -346,38 +352,6 @@ impl<'a> PdfTarget<'a> {
         }
     }
 
-    /// Draws a picture (premultiplied RGBA, y down) through `place`, its pixel space to paper inches.
-    fn picture(&mut self, image: &Arc<Pixmap>, place: Affine) {
-        if !self.visible() {
-            return;
-        }
-        let png = match pixmap_png(image) {
-            Ok(png) => png,
-            Err(e) => {
-                self.failed.get_or_insert(e);
-                return;
-            }
-        };
-        // A picture's bytes are written into the file whole each time it is drawn, so they are counted each time.
-        if !self.charge(BYTES_PER_PAINT + png.len() as u64) {
-            return;
-        }
-        let m = self.to_px * place;
-        let (Some(size), true) = (Size::from_wh(f32::from(image.width()), f32::from(image.height())), in_range(&m.as_coeffs())) else {
-            return;
-        };
-        match Image::from_png(png.into(), true) {
-            Ok(img) => {
-                self.surface.push_transform(&xf(m));
-                self.surface.draw_image(img, size);
-                self.surface.pop();
-            }
-            Err(why) => {
-                self.failed.get_or_insert(ExportError::Encode(format!("a picture could not be written: {why}")));
-            }
-        }
-    }
-
     /// Closes what the walk left open and finishes the page's surface; the first failure, if there was one.
     pub(crate) fn finish(mut self) -> Result<(), ExportError> {
         self.rewind(0);
@@ -399,8 +373,8 @@ impl Target for PdfTarget<'_> {
     }
 
     fn print_ink_bounds(&mut self, bounds: Rect) {
-        if let Some(limits) = &mut self.print {
-            limits.clip = bounds;
+        if let Some(clip) = &mut self.print {
+            *clip = bounds;
         }
     }
 
@@ -512,7 +486,14 @@ impl Target for PdfTarget<'_> {
     fn image(&mut self, image: &Arc<Pixmap>, place: Affine) {
         match &mut self.capture {
             Some(c) => c.image(image, place),
-            None => self.picture(image, place),
+            None => self.picture(image, place, false),
+        }
+    }
+
+    fn gray_image(&mut self, image: &Arc<Pixmap>, place: Affine) {
+        match &mut self.capture {
+            Some(c) => c.gray_image(image, place),
+            None => self.picture(image, place, true),
         }
     }
 
@@ -634,7 +615,5 @@ fn dash_of(stroke: &kurbo::Stroke, k: f64) -> Option<StrokeDash> {
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-}
+#[path = "../../../unit-tests/crates/pdf/src/target/tests.rs"]
+mod tests;

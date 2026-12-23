@@ -1,11 +1,13 @@
 //! Whether a section of a one-dimensional group is a polygon.
+use diacraft_geom::kurbo::Vec2;
+
 use super::*;
 
 macro_rules! polygon_harnesses {
     ($($name:ident: $n:literal),* $(,)?) => {
         $(
-            /// `has_polygon` for **every** section of this many steps, each a move, a line, a close or a curve: true exactly when a close comes after two lines or more
-            /// since the last move (a curve between them neither counts nor starts again), so never for a section with no close.
+            /// `has_polygon` for **every** section of this many steps, each a move, a line, a close, a curve of either kind or an arc: true exactly when a close comes after two lines
+            /// or more since the last move (a curve or an arc between them neither counts nor starts again), so never for a section with no close.
             #[kani::proof]
             #[kani::unwind(7)]
             fn $name() {
@@ -27,13 +29,16 @@ polygon_harnesses! {
     a_section_of_four_steps_is_a_polygon_when_a_close_follows_two_lines_since_the_last_move: 4,
     a_section_of_five_steps_is_a_polygon_when_a_close_follows_two_lines_since_the_last_move: 5,
 }
-/// A step of four kinds: a move, a line, a close and a curve.
+
+/// A step of each kind: a move, a line, a close, the two curves and an arc.
 fn step(kind: u8) -> Step {
     match kind {
         0 => Step::Move(Point::ORIGIN),
         1 => Step::Line(Point::ORIGIN),
         2 => Step::Close,
-        _ => Step::Quad(Point::ORIGIN, Point::ORIGIN),
+        3 => Step::Quad(Point::ORIGIN, Point::ORIGIN),
+        4 => Step::Cubic(Point::ORIGIN, Point::ORIGIN, Point::ORIGIN),
+        _ => Step::Arc { to: Point::ORIGIN, radii: Vec2::ZERO, rotation: 0.0, sweep: 0.0 },
     }
 }
 
@@ -46,4 +51,3 @@ fn closes_after_two_lines(kinds: &[u8]) -> bool {
         }
     })
 }
-

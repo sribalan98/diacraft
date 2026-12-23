@@ -1,27 +1,26 @@
-//! The Data Bar styles of the reference: the thirteen names, the Details each lists, as a measurement read them
-//! (2026-12-11), and DiaCraft's drawing of the twelve that are not the Progress bar (`progress`): the Data bars (`bars`), the dials and thermometers (`dials`), the ratings (`ratings`)
-//! and the graphs of several values (`columns`). Where a label and a value stand round a drawing is `layout`'s.
+//! The Data Bar styles of the reference, the thirteen names and the Details each lists, and DiaCraft's drawing of the twelve that are not the
+//! Progress bar (`progress`): the Data bars (`bars`), the dials and thermometers (`dials`), the ratings (`ratings`) and the graphs of several values
+//! (`columns`). Where a label and a value stand round a drawing is `layout`'s.
 //!
-//! * Our rule. People rating, Thermometer, Multi-bar graph, Stacked bar 1 and Stacked bar 2 draw several values: the item's own field first, then the fields Field 2 to
-//!   Field 5 name, each with its own label (Label 1 to Label 5, `Default` its field's name). A Field that is \[Not used\] or that a shape does not have draws nothing. The values of
-//!   Multi-bar graph lie between its Minimum Value and Maximum Value; the other four have no such rows, so theirs lie between 0 and 100.
-//! * Our rule. A Callout Width that is not 0 is how wide the item stands, in inches, or points with `pt`; on the Progress circle, the Thermometer, Multi-bar graph and
-//!   Stacked bar 2 a Callout Height is how high. The bars that lie grow sideways only, Multi-bar graph and Stacked bar 2 upward only, and the dials, the ratings and the thermometers
-//!   keep their proportions. 0 is the style's own size.
-//! * Our rule: the reference's drawings are not described, and DiaCraft's looks are its own. One drawing for each name, inside the item's box, at the item's place.
+//! The values of several fields and the size an item takes are in `docs/commands/data.md`, "Data bar styles".
+//!
+//! The drawings are ours: the reference's are not described, and DiaCraft's looks are its own. One drawing for each name, inside the item's
+//! box, at the item's place.
 
 mod bars;
+mod body;
 mod columns;
 mod dials;
 mod layout;
 mod ratings;
 
+use self::body::Body;
 use self::layout::{Cell, Side, Word, arrange};
-use super::board::{Board, label_of, words};
-use super::build::{Part, Share, UNITS_PER_INCH, slot};
-use super::definition::Item;
-use super::settings;
-use super::{FIELD_PART, Linked, TAG_PART};
+use crate::draw::data_graphic::board::{Board, label_of, words};
+use crate::draw::data_graphic::build::{Part, Share, UNITS_PER_INCH, slot};
+use crate::draw::data_graphic::definition::Item;
+use crate::draw::data_graphic::settings;
+use crate::draw::data_graphic::{FIELD_PART, Linked, TAG_PART};
 
 /// What Field 2 to Field 5 say where they name no field.
 pub const NOT_USED: &str = "[Not used]";
@@ -39,10 +38,9 @@ const TAG_PARTS: [&str; 5] = [TAG_PART, "tag2", "tag3", "tag4", "tag5"];
 const BESIDE: f64 = 4.0;
 const UNDER: f64 = 3.0;
 
-
 /// How a drawing takes a width or a height of its own.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Grows {
+pub(in crate::draw::data_graphic) enum Grows {
     /// Wider or narrower, as high as it was.
     Wide,
     /// Higher or lower, as wide as it was.
@@ -52,7 +50,7 @@ pub(super) enum Grows {
 }
 
 /// A value a data bar draws.
-pub(super) struct Reading {
+pub(in crate::draw::data_graphic) struct Reading {
     /// Which value of the item it is: 1 for its own field, 2 to 5 for the fields Field 2 to Field 5 name.
     pub number: usize,
     /// What its field is called, which a label that says `Default` shows.
@@ -89,19 +87,6 @@ struct Letting {
     value: Side,
     label_points: f64,
     value_points: f64,
-}
-
-/// The size of one value's drawing, its words apart, and where words said to be Interior stand in it (left, top, width, height): the whole of it where none.
-struct Body {
-    size: (f64, f64),
-    interior: Option<(f64, f64, f64, f64)>,
-}
-
-impl Body {
-    /// A drawing whose words stand over it.
-    fn whole(width: f64, height: f64) -> Body {
-        Body { size: (width, height), interior: None }
-    }
 }
 
 /// How the values of a style stand together.
@@ -162,7 +147,7 @@ pub fn field_number(name: &str) -> Option<usize> {
 }
 
 /// Whether a style draws the fields that Field 2 to Field 5 name beside the item's own.
-pub fn takes_fields(style: &str) -> bool {
+pub(crate) fn takes_fields(style: &str) -> bool {
     matches!(style, "People rating" | "Thermometer" | "Multi-bar graph" | "Stacked bar 1" | "Stacked bar 2")
 }
 
@@ -182,9 +167,10 @@ pub fn shown_detail<'a>(name: &str, value: &'a str) -> &'a str {
     let label = name.eq_ignore_ascii_case("Label") || LABEL_ROWS.iter().any(|row| row.eq_ignore_ascii_case(name));
     if label && value.eq_ignore_ascii_case("Default") { "[Default]" } else { value }
 }
+
 /// How many times as wide and as high as its drawing, of `size` units, an item stands for the length its setting `name` says: `Callout Height` is a height and any other a width, in
 /// inches, or points with `pt`. 0, and a setting that is no length, are the drawing's own size.
-pub(super) fn stretch(item: &Item, name: &str, size: (f64, f64), grows: Grows) -> (f64, f64) {
+pub(in crate::draw::data_graphic) fn stretch(item: &Item, name: &str, size: (f64, f64), grows: Grows) -> (f64, f64) {
     let asked = settings::inches(item, name, 0.0, (0.0, 20.0));
     if asked <= 0.0 {
         return (1.0, 1.0);
@@ -226,7 +212,7 @@ fn drawing(style: &str) -> Option<Drawing> {
 }
 
 /// Whether the style `style` is drawn here.
-pub(super) fn draws(style: &str) -> bool {
+pub(in crate::draw::data_graphic) fn draws(style: &str) -> bool {
     drawing(style).is_some()
 }
 
@@ -262,7 +248,7 @@ fn each(made: &mut Composed, pieces: &Pieces, values: &[Shown<'_>], letting: Let
 }
 
 /// The data bar of `item` that shows `readings`, the first the item's own field; `None` for a style that is not drawn here and for no value.
-pub(super) fn draw(item: &Item, readings: Vec<Reading>) -> Option<Board> {
+pub(in crate::draw::data_graphic) fn draw(item: &Item, readings: Vec<Reading>) -> Option<Board> {
     let style = item.style.as_str();
     let drawing = drawing(style)?;
     let side = |name: &str| settings::text(item, name).and_then(Side::named).or_else(|| Side::named(default_of(style, name))).unwrap_or(Side::Hidden);
@@ -321,27 +307,9 @@ pub(super) fn draw(item: &Item, readings: Vec<Reading>) -> Option<Board> {
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-}
+#[path = "../../../../../../unit-tests/crates/engine/src/draw/data_graphic/styles/bar_styles/tests.rs"]
+mod tests;
 
 #[cfg(kani)]
-mod kani_proofs {
-    //! Kani harnesses of the Data Bar styles:
-    //!
-    //! * `a_field_row_is_field_2_to_field_5_in_any_letter_case` ([`field_number`]): for every ASCII name of up to eight characters, the number is 2 to 5, and given
-    //!   exactly for `Field 2` to `Field 5` in any letter case. A name with a character past ASCII is none of them by reading (`eq_ignore_ascii_case` compares bytes);
-    //! * `an_item_stands_a_finite_positive_number_of_times_its_size` ([`stretch`]): for any length the setting gives, each size of the drawing at the edges of `f64`
-    //!   (none, a negative zero, the least, 1e-300, 1, 13.3, 60, 1e300, the most and -1), any way it grows and either setting, both factors are finite and above 0.
-    //!   With both sizes any `f64` it ran past 600 s. NaN and the infinities are left out (see [`SIZES`]): Kani's check of NaN on division reports both, the second
-    //!   wrongly; by reading `stretch` gives 1 and 1 for each, as the quotient is NaN or 0, which its `is_finite` and `> 0.0` test turns away. `settings::inches` is
-    //!   put out of the way by [`any_inches`], which gives any number
-    //!   from the least to the most asked, as `inches` does (it clamps a finite number, and `parse_decimal` reads only finite numbers).
-    //!
-    //! Called: `field_number(&str) -> Option<usize>`, `stretch(&Item, &str, (f64, f64), Grows) -> (f64, f64)`, the fields of `Item`, `Grows`, `WIDTH` and `HEIGHT`.
-
-    use super::super::definition::{ColoringMethod, Item, ItemType, Position};
-    use super::{Grows, HEIGHT, WIDTH, field_number, stretch};
-
-}
+#[path = "../../../../../../kani-tests/crates/engine/src/draw/data_graphic/styles/bar_styles/kani_proofs.rs"]
+mod kani_proofs;

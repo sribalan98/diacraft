@@ -1,5 +1,5 @@
 //! Insert, Diagram Parts, Callout in the window. The gallery has fourteen tiles in rows of four, four, four and two, and under them the eighteen
-//! decorative designs of three to a row; a press on one adds a callout tied to the shape selected, or one tied to nothing at the middle of the view; a callout selected shows a yellow
+//! decorative designs, three to a row; a press on one adds a callout tied to the shape selected, or one tied to nothing at the middle of the view; a callout selected shows a yellow
 //! handle at the end of its leader, and a drag of it onto a shape ties it and onto bare page unties it. The pointer and the keyboard are given to egui as a person's would be; what is checked is the
 //! drawing the commands changed and what the window drew.
 
@@ -7,9 +7,9 @@ use egui::{Key, Modifiers, Pos2, Rect};
 use egui_kittest::kittest::{By, NodeT, Queryable};
 use serde_json::{Value as Json, json};
 
-use crate::editing::{at, edit_window, key, type_text};
+use crate::edit::text::editing::{at, edit_window, key, type_text};
 use crate::support::{Rest, Window, button, click, move_to, press, run_command};
-use crate::tall_menus::bring_into_view;
+use crate::window::widgets::tall_menus::bring_into_view;
 
 /// The decorative designs, in the order of the two boards (`docs/design/decorative-sets/0.2.6/MANIFEST.md`): id and name.
 const DECORATIVE: [(&str, &str); 18] = [
@@ -308,7 +308,7 @@ fn the_gallery_and_the_handle_are_drawn_in_the_light_and_the_dark_theme() {
     }
 }
 
-// ----: the decorative designs ------------------------------------------------------------------------------------------
+// ---- the decorative designs ------------------------------------------------------------------------------------------
 
 #[test]
 fn the_decorative_designs_stand_under_the_basic_tiles_three_to_a_row_each_with_its_name() {

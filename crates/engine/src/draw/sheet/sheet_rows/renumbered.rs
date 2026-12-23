@@ -1,3 +1,7 @@
+//! What a call numbered again, as counts.
+
+use super::{CopyPlan, Followed, Work};
+
 /// What a call numbered again, as counts.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Renumbered {
@@ -16,11 +20,12 @@ pub struct Renumbered {
 }
 
 impl Renumbered {
+    pub(super) fn of(followed: &Followed, rows: usize, sections: usize) -> Renumbered {
         Renumbered { rows, sections, formulas: followed.formulas, connects: followed.connects, work: followed.work, ..Renumbered::default() }
     }
 
     /// The same with the copy an insert took first.
+    pub(super) fn copying(self, copy: Option<&CopyPlan>) -> Renumbered {
         Renumbered { copied_rows: copy.map_or(0, |c| c.rows.len()), copied_cells: copy.map_or(0, |c| c.cells), ..self }
     }
 }
-

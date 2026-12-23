@@ -9,9 +9,9 @@ use diacraft_engine::draw::{copy_diagram, move_shapes, text_block_place};
 use diacraft_testkit::mxfile::{ROOT_CELLS, mxfile};
 use serde_json::json;
 
-use crate::drawio_save_shapes::{attr, cell, key_of, reopen, save, style_of};
-use crate::native_common::Dir;
+use crate::io::formats::drawiofile::drawio_save_shapes::{attr, cell, key_of, reopen, save, style_of};
 use crate::run;
+use crate::support::native_common::Dir;
 
 // ------------------------------------------------------------------------------------------------------------------------------------------------ the files
 
@@ -446,4 +446,105 @@ fn a_label_border_of_a_diagram_is_a_box_round_its_words() {
     assert!((number_at(&second, "Width") - number_at(&boxed, "Width")).abs() < 1e-6);
     assert_eq!(text_at(&second, "LineColor"), "#00FF00");
     near(place(&again, second.id), place(doc, boxed.id), 0.005);
+}
+
+// ------------------------------------------------------------------------------------------------------------------------------------------------ cells of a connector that are no label of it
+
+/// A straight connector `e` with no label, from (100, 100) to (500, 100), and `children` in it.
+fn line_with(children: &str) -> Document {
+    let edge = "<mxCell id=\"e\" style=\"\" edge=\"1\" parent=\"1\"><mxGeometry relative=\"1\" as=\"geometry\"><mxPoint x=\"100\" y=\"100\" as=\"sourcePoint\"/><mxPoint x=\"500\" y=\"100\" as=\"targetPoint\"/></mxGeometry></mxCell>";
+    reopen(&String::from_utf8(file_on(&format!("{edge}{children}"))).expect("UTF-8"))
+}
+
+/// Saves `doc` and opens it, three times over, handing each file and the drawing it was saved from to `check`.
+fn three_saves(mut doc: Document, mut check: impl FnMut(u32, &str, &Document)) {
+    for round in 1..=3 {
+        let (xml, _) = save(&doc);
+        check(round, &xml, &doc);
+        doc = reopen(&xml);
+    }
+}
+
+#[test]
+fn figures_on_a_connector_are_written_again_as_cells_of_it_with_their_size_and_fill() {
+    let figure = |id: &str, value: &str, style: &str, x: f64| {
+        format!(
+            "<mxCell id=\"{id}\" value=\"{value}\" style=\"{style}\" vertex=\"1\" parent=\"e\"><mxGeometry x=\"{x}\" width=\"30\" height=\"30\" relative=\"1\" as=\"geometry\"><mxPoint x=\"-15\" y=\"-15\" as=\"offset\"/></mxGeometry></mxCell>"
+        )
+    };
+    let doc = line_with(
+        &[
+            figure("a", "1", "shape=ellipse;fillColor=#ff0000;", 0.0),
+            figure("b", "2", "ellipse;html=1;fillColor=#00ff00;", 0.5),
+            figure("c", "", "shape=ellipse;fillColor=#0000ff;", -0.5),
+        ]
+        .concat(),
+    );
+    three_saves(doc, |round, xml, from| {
+        let edge = format!("s{}", connector(from).id);
+        let children = children_of(xml, &edge);
+        assert_eq!(children.len(), 3, "round {round}: {xml}");
+        let mut got: Vec<(String, String, String, String)> = children
+            .iter()
+            .map(|id| {
+                let element = cell(xml, id);
+                let style = style_of(xml, id);
+                assert!(
+                    style.starts_with("ellipse;") && !style.contains("edgeLabel") && !style.contains("labelBorderColor"),
+                    "round {round}: {style}"
+                );
+                let g = geometry(xml, id);
+                let size = (attr(g, "width").unwrap_or_default(), attr(g, "height").unwrap_or_default());
+                let offset = &g[g.find("<mxPoint").unwrap_or_else(|| panic!("no offset: {element}"))..];
+                assert_eq!((attr(offset, "x").as_deref(), attr(offset, "y").as_deref()), (Some("-15"), Some("-15")), "round {round}: {element}");
+                (attr(g, "x").unwrap_or_else(|| "0".to_owned()), size.0, size.1, key_of(xml, id, "fillColor").unwrap_or_default())
+            })
+            .collect();
+        got.sort();
+        let want = [("-0.5", "#0000FF"), ("0", "#FF0000"), ("0.5", "#00FF00")]
+            .map(|(x, fill)| (x.to_owned(), "30".to_owned(), "30".to_owned(), fill.to_owned()));
+        assert_eq!(got, want, "round {round}");
+    });
+}
+
+#[test]
+fn a_figure_on_a_connector_that_ends_on_the_edge_of_the_page_adds_no_page() {
+    // The middle of the connector is at (300, 100), so the figure ends at 850.01 on a page 850 wide: the paper is written as wide as that.
+    let figure = "<mxCell id=\"f\" value=\"\" style=\"shape=ellipse;\" vertex=\"1\" parent=\"e\"><mxGeometry width=\"30\" height=\"30\" relative=\"1\" as=\"geometry\"><mxPoint x=\"520.01\" y=\"-15\" as=\"offset\"/></mxGeometry></mxCell>";
+    three_saves(line_with(figure), |round, xml, from| {
+        let edge = format!("s{}", connector(from).id);
+        assert_eq!(children_of(xml, &edge).len(), 1, "round {round}: {xml}");
+        assert!(xml.contains(r#"pageWidth="850.01" pageHeight="1100""#), "round {round}: {xml}");
+    });
+}
+
+#[test]
+fn a_hidden_label_cell_is_written_again_as_a_hidden_label_cell() {
+    let cells = format!(
+        "{}{}",
+        label("a", "A", "", -0.5, 0.0, (0.0, 0.0)).replace("vertex=\"1\"", "vertex=\"1\" visible=\"0\""),
+        label("b", "B", "", 0.5, 0.0, (0.0, 0.0))
+    );
+    three_saves(line_with(&cells), |round, xml, from| {
+        let edge = format!("s{}", connector(from).id);
+        let hidden = saying(from, "A");
+        let id = format!("s{}", hidden.id);
+        assert!(children_of(xml, &edge).contains(&id), "round {round}: {xml}");
+        assert!(cell(xml, &id).contains(" visible=\"0\""), "round {round}: {}", cell(xml, &id));
+    });
+}
+
+#[test]
+fn a_label_cell_with_data_is_written_again_with_its_wrapper() {
+    let wrapped = format!(
+        "<UserObject label=\"with data\" cost=\"12\" tooltip=\"tip\" link=\"https://example.com/\" id=\"15\">{}</UserObject>",
+        label("x", "", "", 0.0, 0.0, (0.0, 0.0)).replacen(" id=\"x\" value=\"\"", "", 1)
+    );
+    three_saves(line_with(&wrapped), |round, xml, from| {
+        let id = format!("s{}", saying(from, "with data").id);
+        let element = cell(xml, &id);
+        for held in ["<UserObject", "cost=\"12\"", "tooltip=\"tip\"", "link=\"https://example.com/\""] {
+            assert!(element.contains(held), "round {round}: no {held} in {element}");
+        }
+    });
 }

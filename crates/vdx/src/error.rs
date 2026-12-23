@@ -1,8 +1,12 @@
 //! Why a file is not opened.
 
+mod place;
+
+pub use place::Place;
+
 use std::fmt;
 
-use diacraft_container::xml::{XmlError, XmlText};
+use diacraft_container::xml::XmlError;
 use diacraft_doc::DocError;
 use diacraft_sheetxml::{LimitError, LimitKind};
 
@@ -21,9 +25,6 @@ pub enum Error {
     Model(DocError),
 }
 
-    /// The place `offset` bytes into the text of `bytes`. The parser counts from the text it decoded, so a byte-order mark is no part of it.
-    pub(crate) fn of(bytes: &[u8], offset: usize) -> Place {
-            // Bytes that are not text in their encoding: the parser's offset counts them as they are, after the mark.
 impl Error {
     /// What the parser said of `bytes`.
     pub(crate) fn of_xml(error: XmlError, bytes: &[u8]) -> Error {
@@ -70,6 +71,3 @@ impl From<DocError> for Error {
         Error::Model(error)
     }
 }
-
-#[cfg(test)]
-mod tests;

@@ -1,3 +1,6 @@
+//! What an item of a data graphic is.
+
+use super::super::settings;
 
 /// The 24 Text styles of the reference, and DiaCraft's Sail Tag.
 const TEXT_STYLES: [&str; 25] = [
@@ -91,6 +94,7 @@ impl ItemType {
         match self {
             ItemType::Text => &TEXT_STYLES,
             ItemType::DataBar => &BAR_STYLES,
+            ItemType::IconSet => &super::ICON_STYLES,
             ItemType::ColorByValue => &[],
         }
     }
@@ -105,6 +109,7 @@ impl ItemType {
         }
     }
 }
+
 /// The choices of the setting called `name` of an item of `kind`; none for one that takes what is typed.
 pub fn detail_choices(kind: ItemType, name: &str) -> &'static [&'static str] {
     settings::of_caption(kind, name).map_or(&[], |d| d.choices)

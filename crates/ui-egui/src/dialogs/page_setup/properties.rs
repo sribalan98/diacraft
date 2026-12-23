@@ -1,3 +1,14 @@
+//! The sections of the Page Properties tab of the Page Setup dialog.
+
+use diacraft_engine::lengths::MEASURE_UNITS;
+use egui::{RichText, Ui};
+
+use super::{Dialog, NAME_CHARS, UNITS_LIST_HEIGHT, combo_info, draft_units, label, units_words};
+use crate::help::ScreenTips as _;
+use crate::window::theme::{self, Tokens, size};
+
+/// The Name row.
+pub(super) fn properties_name(ui: &mut Ui, t: &Tokens, dialog: &mut Dialog, seen: &mut Vec<(String, egui::Rect, bool)>) {
     ui.horizontal(|ui| {
         label(ui, t, "Name");
         let response =
@@ -6,6 +17,12 @@
         seen.push(("pagesetup.name".to_owned(), response.rect, true));
     });
     ui.add_space(4.0);
+}
+
+/// The Type row: Foreground or Background.
+pub(super) fn properties_type(ui: &mut Ui, t: &Tokens, dialog: &mut Dialog, seen: &mut Vec<(String, egui::Rect, bool)>) {
+    // Type: Foreground or Background. A drawing keeps a page that is not a background, so the only one may not be made one. Switching the
+    // Type changes no name: a page not made yet keeps the name the dialog offered when it opened.
     ui.horizontal(|ui| {
         label(ui, t, "Type");
         let foreground = ui.radio(!dialog.draft.background, RichText::new("Foreground").font(theme::font(size::LABEL)).color(t.text));
@@ -30,6 +47,10 @@
         }
     });
     ui.add_space(4.0);
+}
+
+/// The Background row: None, or one of the drawing's background pages.
+pub(super) fn properties_background(ui: &mut Ui, t: &Tokens, dialog: &mut Dialog, seen: &mut Vec<(String, egui::Rect, bool)>) {
     // Background: None, or one of the drawing's background pages, shown behind this page's shapes. With no background page the only item is None.
     ui.horizontal(|ui| {
         label(ui, t, "Background");
@@ -47,6 +68,10 @@
         seen.push(("pagesetup.background".to_owned(), combo.response.rect, true));
     });
     ui.add_space(4.0);
+}
+
+/// The Measurement units row: the twenty of the list.
+pub(super) fn properties_measure_units(ui: &mut Ui, t: &Tokens, dialog: &mut Dialog, seen: &mut Vec<(String, egui::Rect, bool)>) {
     // Measurement units: the twenty of the list, live. The box shows the units the page will have; a choice is sent on OK as `page.units`.
     ui.horizontal(|ui| {
         label(ui, t, "Measurement units");
@@ -76,6 +101,11 @@
             dialog.draft.units = Some(unit);
         }
     });
+}
+
+/// Open page in new window for a page not made yet, and the note under the tab.
+pub(super) fn properties_new_page(ui: &mut Ui, t: &Tokens, dialog: &mut Dialog, seen: &mut Vec<(String, egui::Rect, bool)>) {
+    // A page not made yet: "Open page in new window", quiet and clear, since DiaCraft shows a drawing in one window.
     if dialog.fresh.is_some() {
         ui.add_space(4.0);
         ui.add_enabled_ui(false, |ui| {
@@ -95,4 +125,3 @@
         .wrap(),
     );
 }
-

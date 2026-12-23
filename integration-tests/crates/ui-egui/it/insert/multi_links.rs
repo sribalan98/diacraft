@@ -1,7 +1,7 @@
-//! Link with several shapes selected (census F379). The pointer and the
+//! Link with several shapes selected. The pointer and the
 //! keyboard are given to egui as a person's would be; what is checked is the drawing, the history, the dialog's state and the notice.
 //!
-//! The brief's provisional rule; is still open at the census: with several shapes the dialog opens on one new row, whatever links they hold, and OK
+//! Provisional: with several shapes the dialog opens on one new row, whatever links they hold, and OK
 //! **adds** the rows typed to every shape (`hyperlink.add`), each keeping the links it holds. One shape works as before (`hyperlink.set`, the shape's own list).
 //! The window is the testkit's fixed landscape page, so its inches are the same on every system.
 
@@ -9,7 +9,7 @@ use serde_json::{Value as Json, json};
 
 use egui_kittest::kittest::Queryable;
 
-use crate::editing::{edit_window, type_text};
+use crate::edit::text::editing::{edit_window, type_text};
 use crate::support::{Rest, Window, press, run_command};
 
 const WEB: &str = "https://example.org/start";
@@ -184,7 +184,7 @@ fn a_look_at_link_with_several_shapes() {
     use diacraft_ui_egui::DiacraftApp;
     use diacraft_ui_egui::render_worker::bundled_drawer;
 
-    use crate::stencils::{Textures, paint, save_png};
+    use crate::stencils::stencils::{Textures, paint, save_png};
     let dir = std::path::PathBuf::from(std::env::var_os("MULTI_LINK_DUMP").expect("MULTI_LINK_DUMP names the folder to write to"));
     for (size, width) in [([640.0_f32, 480.0_f32], "narrow"), ([1280.0, 860.0], "wide")] {
         for (ppp, scale) in [(1.0_f32, "100"), (1.25, "125")] {

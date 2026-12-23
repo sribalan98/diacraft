@@ -1,10 +1,16 @@
+//! Where a path has got to, and the points that bound it so far.
 
 /// Where a path has got to, and the points that bound it so far.
 #[derive(Default)]
+pub(super) struct PathWalk {
+    pub(super) out: Vec<(f64, f64)>,
+    pub(super) cur: (f64, f64),
+    pub(super) start: (f64, f64),
 }
 
 impl PathWalk {
     /// One segment: the command `c` (an upper-case one is absolute) with its numbers.
+    pub(super) fn segment(&mut self, c: char, args: &[f64]) {
         let rel = c.is_ascii_lowercase();
         let from = self.cur;
         let at = |k: usize| {

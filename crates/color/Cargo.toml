@@ -6,9 +6,14 @@ license.workspace = true
 rust-version.workspace = true
 description = "DiaCraft colour: RGBA, theme colour slots and DrawingML-style colour transforms"
 publish = false
+autotests = false
 
 [lints]
 workspace = true
 
 [dependencies]
 serde = { workspace = true }
+
+[[test]]
+name = "it"
+path = "../../integration-tests/crates/color/it/main.rs"

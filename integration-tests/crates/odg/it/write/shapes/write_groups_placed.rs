@@ -5,9 +5,9 @@ use std::sync::Arc;
 
 use diacraft_doc::{Cell, CellName, Document, Shape, ShapeList, ShapeType};
 
-use crate::drawing::{Drawing, cm};
-use crate::write_core::{custom, move_by, open, open_bytes, part, real, set_num};
-use crate::write_new::{push_shape, rectangle};
+use crate::support::drawing::{Drawing, cm};
+use crate::write::plan::write_core::{custom, move_by, open, open_bytes, part, real, set_num};
+use crate::write::shapes::write_new::{push_shape, rectangle};
 
 fn cell(formula: Option<&str>, value: f64) -> Cell {
     Cell::read(formula, Some(&value.to_string()), Some("IN"), None, &mut 1_000)
@@ -181,7 +181,7 @@ fn a_group_of_the_file_with_no_name_that_is_given_data_is_refused_in_words() {
     assert!(said.contains("a group with no name that is unique among the page's groups"), "{said}");
 }
 
-/// The review: an angle set on a group of the file is written (its members turned, its entry's `turn`), a flip
+/// An angle set on a group of the file is written (its members turned, its entry's `turn`), a flip
 /// is written too (its members mirrored), and one that is the same number is not a change.
 #[test]
 fn an_angle_and_a_flip_on_a_group_of_the_file_are_written() {
@@ -208,7 +208,7 @@ fn an_angle_and_a_flip_on_a_group_of_the_file_are_written() {
     assert!(set("Angle", 1e-8).unwrap().edited, "and this is a turn, which is written");
 }
 
-/// The survivors of the mutation run of the fix round: a turn a group already holds (its entry in the document file says so) is not a change, so a move of the group is
+/// The survivors of the mutation run: a turn a group already holds (its entry in the document file says so) is not a change, so a move of the group is
 /// saved; a flip or an angle that is a rounding (1e-9, the least that is a change is more) is none either; and a text with nothing in it set on a group of the file is
 /// refused as a text edit of the group is (the retext of a `draw:g` is not written).
 #[test]
@@ -216,7 +216,7 @@ fn a_group_that_holds_a_turn_already_is_moved_and_an_empty_text_on_a_group_of_th
     let mut drawing = Drawing::a4()
         .page(r#"<draw:g draw:name="Box"><draw:rect svg:x="1cm" svg:y="1cm" svg:width="2cm" svg:height="1cm"><text:p/></draw:rect></draw:g>"#);
     let entry = r#"<diacraft:group page="page1" name="Box"><diacraft:sheet><diacraft:Cell N="Angle" V="0.5"/></diacraft:sheet></diacraft:group>"#;
-    drawing.files.push(("DiaCraft/document.xml".to_owned(), crate::docfile_cost::file_of(entry).into_bytes()));
+    drawing.files.push(("DiaCraft/document.xml".to_owned(), crate::ext::docfile_cost::file_of(entry).into_bytes()));
     let bytes = drawing.bytes();
     let mut o = open_bytes(bytes.clone());
     let id = o.doc.pages.get(0).unwrap().shapes.get(0).unwrap().id;
@@ -260,8 +260,8 @@ fn a_group_that_holds_a_turn_already_is_moved_and_an_empty_text_on_a_group_of_th
     }
 }
 
-/// The review, on a group of the file, and the mutation run's O2. **A text on a group of the file is written in a face** (one more member),
-/// a text that holds only a marker (a character format on no characters) as well, alone and beside another edit (the group moved): the save is made, and the file reads back with the group's
+/// **A text on a group of the file is written in a face** (one more member), a text that holds only a marker (a character format
+/// on no characters) as well, alone and beside another edit (the group moved): the save is made, and the file reads back with the group's
 /// text as the model has it. A text with nothing in it is no text: nothing to save, and the move alone is saved.
 #[test]
 fn a_marker_text_on_a_group_of_the_file_is_written_in_its_face_alone_and_beside_another_edit() {

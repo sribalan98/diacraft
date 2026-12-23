@@ -44,6 +44,7 @@ Install it
   ./install.sh            copies the programs to ~/.local/bin, the entry and the icon to ~/.local/share, the stencils to
                           ~/.local/share/diacraft/stencils and the dictionaries to ~/.local/share/diacraft/language-packs
                           (where a program in ~/.local/bin looks for them)
+                          An install over an older version works while DiaCraft runs: close and open it to use the new one.
   ./install.sh --uninstall
 
 What it needs

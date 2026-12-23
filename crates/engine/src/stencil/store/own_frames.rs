@@ -1,19 +1,27 @@
-//! The one-dimensional masters whose `Width` and `Height` are neither the run of their ends nor a fixed thickness (the owner's (a)).
+//! The one-dimensional masters whose `Width` and `Height` are neither the run of their ends nor a fixed thickness.
 //! Each holds a size rule of its own: the frame that gives the cells its spec reads (M5, M6, M8), and DiaCraft's figure (M18) drawn on that frame, so that it looks
 //! the same at the drop and stays on the line's ends when they move. The family's finisher has put the facts, the look, the handles and the words on the master; this takes over its ends,
 //! frame, figure, text block and the places of its handles and connection points. A family whose figures are a table that must name every master keeps its entry there; this takes its place.
 //!
-//! * Our rule: the callouts and captions the specs read turned 90 degrees keep a box that stays level on the page: its width is the text block's, its height the text's, and
+//! * **Level box** (ours): the callouts and captions the specs read turned 90 degrees keep a box that stays level on the page: its width is the text block's, its height the text's, and
 //!   the text is turned back. The box stands beside one end, on the side away from the other end, and the figure runs from that end to the other one.
-//! * Our rule: a callout whose size is 0 by 0 draws its frame round its begin, and its handles set the frame's half width and half height.
-//! * Our rule: a mark of no length draws at a fixed size round the middle of its ends.
+//! * **Round frame** (ours): a callout whose size is 0 by 0 draws its frame round its begin, and its handles set the frame's half width and half height.
+//! * **Fixed size** (ours): a mark of no length draws at a fixed size round the middle of its ends.
+
+mod block;
+mod drawing;
+mod end;
 
 use std::sync::Arc;
 
 use diacraft_doc::{Cell, CellAddr, RowKey, Shape, Sheet, Value};
 
-use super::family_general::figure::{self, Path, f};
-use super::{MasterSpec, Units};
+use crate::stencil::family_general::figure::{self, Path, f};
+use crate::stencil::{MasterSpec, Units};
+
+use block::Block;
+use drawing::Drawing;
+use end::End;
 
 const MM_PER_INCH: f64 = 25.4;
 
@@ -102,34 +110,6 @@ impl Paper {
     }
 }
 
-enum End {
-    Begin,
-    End,
-}
-
-impl End {
-    fn x(self) -> &'static str {
-        match self {
-            End::Begin => "BeginX",
-            End::End => "EndX",
-        }
-    }
-
-    fn y(self) -> &'static str {
-        match self {
-            End::Begin => "BeginY",
-            End::End => "EndY",
-        }
-    }
-
-    fn other(self) -> End {
-        match self {
-            End::Begin => End::End,
-            End::End => End::Begin,
-        }
-    }
-}
-
 fn point(x: impl Into<String>, y: impl Into<String>) -> Point {
     (x.into(), y.into())
 }
@@ -176,42 +156,11 @@ fn arrow(from: &Point, tip: &Point, p: Paper) -> Path {
     line(&[wing("-", "+"), tip.clone(), wing("+", "-")])
 }
 
-/// The text block: its pin, its size and its angle; the local pin is its middle.
-struct Block {
-    pin: Point,
-    size: Point,
-    angle: Option<&'static str>,
-    /// Whether the block has no margins; else it keeps the ones the family made.
-    bare: bool,
-}
-
-impl Block {
-    fn new(pin: Point, size: Point) -> Block {
-        Block { pin, size, angle: None, bare: false }
-    }
-}
-
 /// A width of at least `least`, and of the words on one line where they need more: a number in a label never breaks.
 fn on_one_line(least: String) -> String {
     format!("MAX({least},TEXTWIDTH(TheText))")
 }
 
-/// What a master's rule writes on it.
-struct Drawing {
-    /// The vector of its ends, in millimetres.
-    ends: (f64, f64),
-    /// `PinX`, `PinY`, `Width`, `Height`, `LocPinX`, `LocPinY` and `Angle`, as formulas.
-    frame: [String; 7],
-    paths: Vec<Path>,
-    block: Option<Block>,
-    /// The places of handles, by row name.
-    handles: Vec<(&'static str, Point)>,
-    /// The places of the connection points, in their order.
-    points: Vec<Point>,
-}
-
-impl Drawing {
-    fn new(ends: (f64, f64), frame: [String; 7]) -> Drawing {
 /// The frame about the middle of the ends, `width` by `height`, with its local pin in the middle, turned by `angle`.
 fn middle_frame(width: String, height: String, angle: &str) -> [String; 7] {
     [
@@ -587,7 +536,6 @@ fn drawing(id: &str, p: Paper) -> Option<Drawing> {
         "dimensioning-engineering.aligned-out-uneven" => uneven((3.54, 3.54), 0.3937, point(format!("-{}", p.inch(0.3133)), "Height"), p),
         "drawing-tools.horizontal-measure" => measure(false, p),
         "drawing-tools.vertical-measure" => measure(true, p),
-        "tqm.result" => upright_line((0.0, -20.828), false, p),
         "uml-sequence.self-message" => upright_line((0.0, -11.998_96), true, p),
         "ee-telecom.marking-stage" => mark(Mark::Marking, p),
         "ee-telecom.switching-stage" => mark(Mark::Switching, p),
@@ -628,14 +576,14 @@ fn angle(formula: &str) -> Cell {
 }
 
 /// Takes over the frame, the figure and the places of the master of `spec`, as built for `units`, where it is one of these; every other master is left as it is.
-pub(super) fn apply(spec: &MasterSpec, units: Units, shape: &mut Shape) {
+pub(in crate::stencil) fn apply(spec: &MasterSpec, units: Units, shape: &mut Shape) {
     // A scaled master holds its lengths in drawing units: the denominator of its scale, 1 for every other (`scale.rs`).
-    let paper = Paper(super::scale::drawing_size(spec, units, (1.0, 1.0)).0);
+    let paper = Paper(crate::stencil::scale::drawing_size(spec, units, (1.0, 1.0)).0);
     let Some(made) = drawing(spec.id, paper) else { return };
     let sheet = Arc::make_mut(&mut shape.sheet);
     // The ends keep every digit of the vector, which a drop reads from these cells.
     for (name, value) in [("BeginX", 0.0), ("BeginY", 0.0), ("EndX", made.ends.0), ("EndY", made.ends.1)] {
-        put(sheet, &CellAddr::direct(name), super::meta::exact_length(value * paper.0 / MM_PER_INCH));
+        put(sheet, &CellAddr::direct(name), crate::stencil::meta::exact_length(value * paper.0 / MM_PER_INCH));
     }
     for (name, formula) in FRAME.into_iter().zip(&made.frame) {
         put(sheet, &CellAddr::direct(name), if name == "Angle" { angle(formula) } else { length(formula) });
@@ -676,5 +624,5 @@ pub(super) fn apply(spec: &MasterSpec, units: Units, shape: &mut Shape) {
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../../unit-tests/crates/engine/src/stencil/store/own_frames/tests.rs"]
+mod tests;

@@ -1,10 +1,10 @@
-//! **Our own geometry of the 17 Decorative Shapes**, written from the words about each look in (M18) and from the connection points
+//! **Our own geometry of the 17 Decorative Shapes**, written from the words about each look (M18) and from the connection points
 //! and handles it records (`facts.rs`). Nothing is traced from, or measured on, another application's drawing. DiaCraft's own 8-Point Star and Burst, which have no counterpart, are drawn
 //! where they were.
 
 use std::f64::consts::PI;
 
-use super::super::family_general::figure::{E, Member, Path, Pen, UserValue, Z, f, h, w};
+use crate::stencil::family_general::figure::{E, Member, Path, Pen, UserValue, Z, f, h, w};
 use crate::stencil::maths::SameMaths;
 use diacraft_doc::Cell;
 
@@ -51,7 +51,7 @@ fn held(value: &str, least: &str, most: &str) -> String {
 }
 
 fn n9(v: f64) -> String {
-    super::super::number_text(v)
+    crate::stencil::number_text(v)
 }
 
 /// A square sheet with the bottom right corner turned up as a darker triangle.
@@ -78,7 +78,7 @@ fn face(p: &mut Pen) {
     let mouth = Path::from(w(0.28), h(0.3)).arc((w(0.72), h(0.3)), (w(0.5), f("User.Mouth")), f("Width/Height*0.8")).open();
     p.path(mouth);
     // The words stand below the face, as M6 gives: centred and middle, the block's middle at -0.118 of the height and 0.235 of it high (one line of 10 pt). As wide as the face
-    // (30 mm at the drop size), DiaCraft's own rule: the spec's 0.094 of the box is the width of an empty block (Q-FLOWSWEEP3).
+    // (30 mm at the drop size), DiaCraft's own rule: the spec's 0.094 of the box is the width of an empty block.
     for (name, value) in [("TxtPinX", "Width*0.5"), ("TxtPinY", "Height*-0.118"), ("TxtWidth", "Width*1"), ("TxtHeight", "Height*0.235")] {
         p.length(name, value);
     }

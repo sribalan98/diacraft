@@ -1,7 +1,7 @@
 //! The fuzz target's law (`crates/svg/fuzz/src/lib.rs`) on a fixed stream of inputs in every test run, so that the properties the target
 //! holds are held without a fuzzer.
 
-#[path = "../../fuzz/src/lib.rs"]
+#[path = "../../../../crates/svg/fuzz/src/lib.rs"]
 mod law;
 
 /// A xorshift stream, the same every run.
@@ -48,4 +48,25 @@ fn the_law_holds_on_documents_made_of_pieces() {
         }
         law::check(&data);
     }
+}
+
+fn fnv(bytes: &[u8]) -> u64 {
+    let mut h = 0xcbf2_9ce4_8422_2325u64;
+    for &b in bytes {
+        h ^= u64::from(b);
+        h = h.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    h
+}
+
+#[test]
+fn the_recipe_is_the_same_on_the_corpus_seeds() {
+    let mut s = Stream(0x5eed_c11b);
+    let mut written = Vec::new();
+    for _ in 0..4_000 {
+        let len = (s.next() % 120) as usize;
+        let data: Vec<u8> = (0..len).map(|_| s.next() as u8).collect();
+        written.extend_from_slice(law::recipe(&data).as_bytes());
+    }
+    assert_eq!(fnv(&written), 17_556_046_089_432_055_384, "hash of the recipe texts");
 }

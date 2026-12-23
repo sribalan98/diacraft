@@ -16,7 +16,7 @@ use diacraft_fonts::FontDb;
 use diacraft_fonts::synth::SynthFont;
 use serde_json::json;
 
-use crate::edit::{doc, drop_shape, id_of, num, route};
+use crate::draw::shapes::edit::{doc, drop_shape, id_of, num, route};
 use crate::{blank_session, check_session, run};
 
 /// Two inches or a hair of tolerance, in the page's units: the legs of a route are level or upright to this.
@@ -348,7 +348,7 @@ fn a_theme_that_changes_no_size_leaves_the_routes_as_they_are() {
 #[test]
 fn opening_a_drawing_whose_cached_sizes_are_stale_changes_no_route_and_the_next_recalculation_routes_to_the_new_sizes() {
     let mut d = diagram();
-    let dir = crate::edit_foreign::Dir::new();
+    let dir = crate::draw::shapes::edit_foreign::Dir::new();
     let path = dir.path("stale.diacraft");
     run(&mut d.s, "file.save_as", json!({"path": path}));
     let saved: Vec<Vec<(f64, f64)>> = d.wires.iter().map(|w| route(doc(&d.s), *w)).collect();

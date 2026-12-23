@@ -1,6 +1,6 @@
 //! Change Shape on drawings and stencils from files: shape data, the cells of the new master that say what a swap keeps, glue to points the new
-//! master lacks, a group master, and a one-dimensional instance whose frame the old master supplied. Every package is built in code from the specifications' XML
-//! No file from another application is used.
+//! master lacks, a group master, and a one-dimensional instance whose frame the old master supplied. Every package is built in code from the specifications' XML;
+//! no file from another application is used.
 
 use diacraft_doc::{CellAddr, Document, Lookup, Owner, Resolver, RowKey, SectionKey, SheetRef};
 use diacraft_engine::Session;
@@ -8,8 +8,8 @@ use diacraft_engine::draw::{connection_points, shape_corners};
 use diacraft_testkit::package::{MasterSpec, PageSpec, VsdxBuilder, shape, shape_with};
 use serde_json::{Value as Json, json};
 
-use crate::edit::{doc, num};
-use crate::stencil_open::{CT_STENCIL, Dir, LOOK, box_cells, ids, open};
+use crate::draw::shapes::edit::{doc, num};
+use crate::stencil::store::stencil_open::{CT_STENCIL, Dir, LOOK, box_cells, ids, open};
 use crate::{check_session, run, snapshot};
 
 const TOL: f64 = 1.0e-6;
@@ -17,10 +17,10 @@ const TOL: f64 = 1.0e-6;
 /// The line and fill pattern cells that make a page draw a shape, without a colour of the fill: the masters of this file add their own.
 const LOOK_NO_COLOUR: &str =
     r##"<Cell N="LinePattern" V="1"/><Cell N="LineColor" V="0"/><Cell N="LineWeight" V="0.01"/><Cell N="FillPattern" V="1"/>"##;
+
 fn near(a: f64, b: f64) -> bool {
     (a - b).abs() < TOL
 }
-
 
 /// The shape of a master, with a `Type`.
 fn sh(id: u32, inner: &str) -> String {

@@ -1,5 +1,50 @@
+//! The transparency box and slider and the drop-down list of the Format Shape pane.
+
+use egui::{Align2, CornerRadius, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
+use serde_json::{Value, json};
+
+use crate::app::DiacraftApp;
+use crate::features::format::Mix;
+use crate::panes::fields::{Field, LABEL_W, Target, label_column};
+use crate::panes::measure::number_text;
+use crate::panes::step_buttons::{room, stepped};
+use crate::window::theme::{self, Tokens, size};
+use crate::window::widgets::{self, label_colour};
+
+/// A transparency box and slider: its label, name, value, whether it works and the parameter it sends.
+pub(super) struct TransparencyRow<'a> {
+    pub(super) label: &'a str,
+    pub(super) name: &'a str,
+    pub(super) mix: Mix<i64>,
+    pub(super) enabled: bool,
+    pub(super) key: &'static str,
+}
+
+/// A percentage slider: its name, value, whether it works, the command it sends and its parameter and extra fields.
+pub(in crate::panes) struct PercentSlider<'a> {
+    pub(in crate::panes) name: &'a str,
+    pub(in crate::panes) value: &'a mut f64,
+    pub(in crate::panes) enabled: bool,
+    pub(in crate::panes) command: &'a str,
+    pub(in crate::panes) param: &'a str,
+    pub(in crate::panes) extra: &'a str,
+}
+
+/// A drop-down list of the pane: its label, name, shown row, items, command and whether it works.
+pub(in crate::panes) struct ChoiceList<'a> {
+    pub(in crate::panes) label: &'a str,
+    pub(in crate::panes) name: &'a str,
+    pub(in crate::panes) shown: Option<String>,
+    pub(in crate::panes) items: &'a [(String, Value)],
+    pub(in crate::panes) command: &'static str,
+    pub(in crate::panes) enabled: bool,
+}
+
+impl DiacraftApp {
     /// A labelled number box in percent over a slider, which sends `key` of `format.shape` (the fill's or the line's transparency). The box sends on Enter, and the slider
     /// shows its value on the page as it is dragged, in one undo step.
+    pub(super) fn transparency_row(&mut self, ui: &mut Ui, t: &Tokens, row: TransparencyRow<'_>) {
+        let TransparencyRow { label, name, mix, enabled, key } = row;
         let shown = match mix {
             Mix::One(h) => Some(percent_text(h)),
             _ => None,
@@ -18,10 +63,17 @@
             Mix::One(h) => h as f64 / 100.0,
             _ => 0.0,
         };
+        self.percent_slider(
+            ui,
+            t,
+            PercentSlider { name: &format!("{name}.slider"), value: &mut value, enabled, command: "format.shape", param: key, extra: "" },
+        );
     }
 
     /// A slider from 0 to 100 percent under a field: `command` is sent with `{param: value}` while it is dragged (`live_send`). `extra` is a JSON object of other parameters
     /// the command is sent with, `""` for none.
+    pub(in crate::panes) fn percent_slider(&mut self, ui: &mut Ui, t: &Tokens, slider: PercentSlider<'_>) {
+        let PercentSlider { name, value, enabled, command, param, extra } = slider;
         ui.horizontal(|ui| {
             ui.add_space(LABEL_W + ui.spacing().item_spacing.x);
             ui.spacing_mut().slider_width = (ui.available_width() - 12.0).clamp(60.0, 170.0);
@@ -40,6 +92,9 @@
         });
     }
 
+    /// A labelled box with a drop-down arrow that opens a list of choices: the row the shapes have is marked, and a press sends `command` with the row's parameters.
+    pub(in crate::panes) fn choice_list(&mut self, ui: &mut Ui, t: &Tokens, list: ChoiceList<'_>) {
+        let ChoiceList { label, name, shown, items, command, enabled } = list;
         // What the box shows is kept with what the fields show, for `pane_field_text` and `ui.inspect`.
         self.note_shown(name, shown.as_deref().unwrap_or(""));
         ui.horizontal(|ui| {
@@ -56,6 +111,7 @@
                 theme::font(size::LABEL),
                 label_colour(t, enabled),
             );
+            crate::window::icons::chevron(ui.painter(), pos2(rect.right() - 8.0, rect.center().y), 2.5, label_colour(t, enabled));
             self.note(name.to_owned(), rect, enabled);
             if enabled {
                 egui::Popup::menu(&resp).close_behavior(egui::PopupCloseBehavior::CloseOnClick).show(|ui| {
@@ -74,6 +130,9 @@
             }
         });
     }
+}
+
 /// A percentage a field shows: `35%`.
 fn percent_text(hundredths: i64) -> String {
     format!("{}%", number_text(hundredths as f64 / 100.0))
+}

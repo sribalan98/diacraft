@@ -1,5 +1,6 @@
 use diacraft_container::zip::{ArchiveWriter, Method};
 
+use super::super::super::package::first::*;
 use crate::package::DRAWING_MEDIA_TYPE;
 
 const PNG: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];

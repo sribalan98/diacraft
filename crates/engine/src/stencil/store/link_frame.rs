@@ -1,25 +1,17 @@
-//! The one-dimensional masters whose drop differs from the one a master's family builds: their `Width` and `Height` hold something else than a length and
-//! a 0, or their ends lie another way than level to the right. [`LINKS`] is the one table of them, and the master's shape takes its row's frame from it ([`apply`]). A drop gives the instance what
-//! the row needs besides (`draw/shapes.rs`).
+//! The one-dimensional masters whose drop differs from the one their family builds: their `Width` and
+//! `Height` hold something else than a length and a 0, or their ends lie another way than level to the right.
 //!
-//! * **The run** ([`Frame::Run`]): `Width` and `Height` are the run of the ends, signed (`GUARD(EndX-BeginX)`, `GUARD(EndY-BeginY)`), and the shape does not turn. This is the frame the Connectors
-//!   stencil's drawn links already hold (`extras/plan.rs`). A routed instance holds no frame cell of its own and reads the master's.
-//! * **A thickness** ([`Frame::Thick`]): the Connector tool's frame, turned along the line, with a height of its own in place of 0.
-//! * **Level** ([`Frame::Level`]): `Width` is the signed run across, `Height` a thickness, and the shape does not turn.
-//! * **Raised** ([`Frame::Raised`]): a figure drawn along its line, turned with it, with a height of its own. Its pin stays on the line of its ends, so it draws where it drew.
-//! * **Turned ends** ([`Frame::Aimed`]): the frame the master has, its ends laid another way, their distance kept.
-//! * **A drawn run** ([`Frame::Drawn`]): the frame of the run, for a figure whose family draws it in that box from its begin ([`on_line`] lays a mark along the line of the ends).
-//! * **The rise** ([`Frame::Rise`]): `Width` is a length of its own, which follows the page's drop scale, `Height` is the signed rise of the ends (`GUARD(EndY-BeginY)`), and the shape does
-//!   not turn: the upright lines of a constant width.
-//!
-//! A line the Connector tool makes, and a master not listed here, keep the frame they had. A master listed here writes a new identity ([`super::meta`]).
+//! [`LINKS`] is the one table of them, and the master's shape takes its row's [`Frame`] from it ([`apply`]); a drop gives the instance what the row
+//! needs besides (`draw/shapes.rs`). The run frame is the one the Connectors stencil's drawn links hold (`extras/plan.rs`), and a routed instance
+//! reads it from the master. A line the Connector tool makes, and a master not listed here, keep the frame they had; a master listed here writes a
+//! new identity ([`crate::stencil::meta`]).
 
 use diacraft_doc::{Cell, CellAddr, CellName, RowKey, Shape, Sheet, Value};
 
-use super::family_general::figure;
-use super::{MasterSpec, length_formula, number_text, put};
 use crate::draw::drop_scale::exact_length;
+use crate::stencil::family_general::figure;
 use crate::stencil::maths::SameMaths;
+use crate::stencil::{MasterSpec, length_formula, number_text, put};
 
 const MM_PER_INCH: f64 = 25.4;
 
@@ -199,6 +191,8 @@ pub(crate) const LINKS: &[(&str, Link)] = &[
     ("servers-3d.dynamic-connector", run(25.3993, -25.3993)),
     ("timeline.dynamic-connector", run(26.0, -26.0)),
     ("tqm.dynamic-connector", run(30.0, -30.0)),
+    ("tqm.no-result", Link { frame: Frame::Level(5.001_26), run_mm: Some((28.499, 0.0)) }),
+    ("tqm.result", Link { frame: Frame::Rise(5.0), run_mm: Some((0.0, -20.828)) }),
     ("uml-class.aggregation", HELD),
     ("uml-class.association", HELD),
     ("uml-class.composition", HELD),
@@ -331,7 +325,7 @@ fn zero() -> Cell {
 
 /// Gives the shape of the master `spec` the ends and the frame of its row, after its family's own work. A master with no row is left as it is. → whether the master's formulas are to be
 /// worked out again, since what the family wrote beside them read the frame it had.
-pub(super) fn apply(spec: &MasterSpec, shape: &mut Shape) -> bool {
+pub(in crate::stencil) fn apply(spec: &MasterSpec, shape: &mut Shape) -> bool {
     let Some(link) = of(spec.id) else { return false };
     let sheet = std::sync::Arc::make_mut(&mut shape.sheet);
     if let Some((across, up)) = link.run_mm {
@@ -515,5 +509,5 @@ fn run_text_size(long: f64) -> [(&'static str, Cell); 2] {
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../../unit-tests/crates/engine/src/stencil/store/link_frame/tests.rs"]
+mod tests;

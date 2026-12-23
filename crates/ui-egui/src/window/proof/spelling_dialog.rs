@@ -1,14 +1,17 @@
-//! The Spelling window: F7 and Review, Spelling walk the drawing's misspelled and repeated words one by one (design 9.4).
+//! The Spelling window: F7 and Review, Spelling walk the drawing's misspelled and repeated words one by one.
 //!
 //! The window is thin: the walk is `spelling.next`, and every button is one command (`spelling.change`, `change_all`, `delete`, `delete_all`, `ignore_all` and
 //! `dictionary.add_word`, and `spelling.ignore`), each of which is one undo step or none. Ignore passes on to the next word and changes nothing, and the check does not stop
 //! at that place again while the drawing is open. While a word is
-//! shown its page is on view and its shape's text is open for reading only, with the word selected (`edit/text/review.rs`); the card stands on
+//! shown its page is on view and its shape's text is open for reading only, with the word selected (`edit/typing/text/review.rs`); the card stands on
 //! the side away from the shape (`place.rs`).
 
+mod act;
 mod answer;
 mod card;
 mod place;
+
+pub(crate) use act::Act;
 
 use diacraft_engine::EngineError;
 use egui::Vec2;
@@ -133,7 +136,6 @@ impl DiacraftApp {
     pub fn spelling_dialog_open(&self) -> bool {
         self.ui.proof.spelling.is_some()
     }
-
 
     /// Opens the window, after what is typed in an open text is sent. The check starts at `from`: a place `{page, id, at}`, else the first shape selected on the
     /// page on view, else its first shape. A window that is open stays.
@@ -365,7 +367,7 @@ impl DiacraftApp {
     }
 
     /// One frame of the window: the walk when it has more to read, the view of the word it is at, and the card with what a press on it chose.
-    pub(crate) fn spelling_dialog(&mut self, ctx: &egui::Context, t: crate::theme::Tokens) {
+    pub(crate) fn spelling_dialog(&mut self, ctx: &egui::Context, t: crate::window::theme::Tokens) {
         let Some(mut dialog) = self.ui.proof.spelling.take() else { return };
         // Its places are of the drawing it opened on.
         if dialog.drawing != self.ui.generation {
@@ -404,4 +406,9 @@ impl DiacraftApp {
 }
 
 #[cfg(test)]
+#[path = "../../../../../unit-tests/crates/ui-egui/src/window/proof/spelling_dialog/tests.rs"]
 mod tests;
+
+#[cfg(any(test, feature = "test-support"))]
+#[path = "../../../../../unit-tests/crates/ui-egui/src/window/proof/spelling_dialog/seams.rs"]
+mod seams;

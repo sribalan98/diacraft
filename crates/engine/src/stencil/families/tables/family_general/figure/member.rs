@@ -1,3 +1,10 @@
+//! A member of a group figure: what it draws and how it differs from the group.
+
+use diacraft_doc::Cell;
+
+use crate::stencil::MASTER_SHAPE_ID;
+
+use super::Path;
 
 /// A member of a group figure: what it draws and how it differs from the group. Its frame is the group's whole box unless it says otherwise.
 #[derive(Clone, Debug)]
@@ -41,4 +48,3 @@ impl Member {
         self
     }
 }
-

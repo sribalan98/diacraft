@@ -1,3 +1,12 @@
+//! What a delete or a cut reads of the containers and the lists of a page (`draw::protect::deletable_with`, which holds the rule): one read of the page, its work charged.
+
+use diacraft_doc::{Document, ShapeRef};
+
+use super::page::Page;
+use super::settings::Settings;
+use super::{flowchart_of, is_flowchart_frame, is_flowchart_part, is_pool_frame, lists, lock_holds};
+use crate::draw::{Problem, require_page};
+
 /// What a delete or a cut reads of the containers and the lists of a page (`draw::protect::deletable_with`, which holds the rule): one read of the page, its work charged.
 pub(crate) struct Holders<'a>(Page<'a>);
 
@@ -26,6 +35,11 @@ impl<'a> Holders<'a> {
     /// Whether the shape is the frame of a Cross-Functional Flowchart or of a BPMN pool, with its lists or without them.
     pub(crate) fn is_frame(&self, id: u32) -> Result<bool, Problem> {
         Ok(lists::role(&self.0, id)? == lists::Role::Frame || is_pool_frame(&self.0, id)?)
+    }
+
+    /// Whether the shape is one of a flowchart's or a pool's own parts: a list of lanes or of phases, a lane or a phase.
+    pub(crate) fn is_flowchart_part(&self, id: u32) -> Result<bool, Problem> {
+        is_flowchart_part(&self.0, id)
     }
 
     /// The items of the list `id` alone, in the order it names them (code 2 of its `Relationships`): the lanes of a list of lanes. [`Holders::parts`] gives its members as a container
@@ -74,4 +88,3 @@ impl<'a> Holders<'a> {
         Ok(!self.0.containers_of(id)?.is_empty() || self.0.list_of(id)?.is_some())
     }
 }
-

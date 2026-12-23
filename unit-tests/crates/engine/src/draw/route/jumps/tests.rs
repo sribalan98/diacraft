@@ -28,6 +28,7 @@ fn row(kind: &str) -> Arc<Row> {
     Arc::new(Row { row_type: Some(Arc::from(kind)), ..Row::default() })
 }
 
+/// A connector that no command routed is rewritten by a rebuild only when a hop is made or taken away, and the test is what it has and
 /// what it would be given: a path of a start and straight legs, and rows of a `MoveTo` and `LineTo` rows.
 #[test]
 fn a_route_has_a_hop_when_it_is_not_a_start_and_straight_legs_and_its_rows_when_they_are_not_a_move_and_lines() {
@@ -73,6 +74,7 @@ fn the_rows_of_a_connector_s_route_are_counted_from_its_route_section_and_no_oth
     assert_eq!(route_row_count(&document(&[("Geometry", Some(0), 5)]), &at), 5);
     assert_eq!(route_row_count(&document(&[("Geometry", Some(1), 3), ("Geometry", Some(0), 5)]), &at), 5, "the route is the section of index 0");
     assert_eq!(route_row_count(&document(&[("User", Some(0), 4), ("Geometry", Some(0), 2)]), &at), 2, "and a section of that name");
+    assert_eq!(route_row_count(&document(&[("Geometry", Some(1), 3), ("User", Some(0), 4)]), &at), 0, "a shape with no route holds no row of one");
     assert_eq!(route_row_count(&document(&[]), &at), 0);
     let elsewhere = ShapeRef { owner: Owner::Page(1), path: vec![3] };
     assert_eq!(route_row_count(&document(&[("Geometry", Some(0), 5)]), &elsewhere), 0, "a shape that is not there");
@@ -83,6 +85,7 @@ fn the_rows_of_a_connector_s_route_are_counted_from_its_route_section_and_no_oth
 /// the route is read) costs the pairs of legs of `B` without them and one more for each row, and `B` is as it was.
 #[test]
 fn the_look_at_the_rows_of_a_neighbour_kept_as_it_is_is_charged_a_step_a_row() {
+    use crate::draw::connectors::{End, attach_connector, write_route};
     let run = |extra: u32| -> (u64, Document) {
         let mut doc = Document::new_blank();
         let a = attach_connector(&mut doc, 1, &End::Point { x: 1.0, y: 2.0 }, &End::Point { x: 5.0, y: 2.0 }).unwrap().id;
@@ -97,9 +100,12 @@ fn the_look_at_the_rows_of_a_neighbour_kept_as_it_is_is_charged_a_step_a_row() {
             write_route(&mut doc, 1, &[u32::try_from(stack).unwrap()], rows::rows(&local(&rows::polyline(route), &pose), false), &None).unwrap();
         }
         let before = doc.clone();
+        crate::tally::draw::reset();
         refresh(&mut doc, &before, 1, &[a], false).unwrap();
         let neighbour = ShapeRef { owner: Owner::Page(1), path: vec![1] };
         assert_eq!(doc.shape(&neighbour), before.shape(&neighbour), "{extra} points on the leg: the neighbour is as it was");
+        assert_eq!(route_row_count(&doc, &neighbour), 2 + usize::try_from(extra).unwrap(), "{extra} points on the leg: and holds the rows it held");
+        (crate::tally::draw::pairs_tested(), doc)
     };
     let (none, _) = run(0);
     assert!(none > 0, "the rebuild tested the crossing of the two");
@@ -216,6 +222,7 @@ fn the_work_of_a_rebuild_is_bounded_and_a_spent_budget_gives_nothing() {
 
 #[test]
 fn a_rebuild_of_connectors_that_all_overlap_tests_no_more_pairs_than_its_budget_and_writes_nothing() {
+    use crate::draw::connectors::{End, attach_connector, write_route};
     // 300 connectors of ours with free ends, each given a zigzag of 200 slanted legs across one box: 60,000 legs and 3.6e9 pairs of them.
     let mut doc = Document::new_blank();
     for _ in 0..300 {
@@ -226,6 +233,9 @@ fn a_rebuild_of_connectors_that_all_overlap_tests_no_more_pairs_than_its_budget_
         write_route(&mut doc, 1, &[i], rows::rows(&rows::polyline(&zigzag), false), &None).unwrap();
     }
     let before = doc.clone();
+    crate::tally::draw::reset();
+    refresh(&mut doc, &before, 1, &[], true).unwrap();
+    let pairs = crate::tally::draw::pairs_tested();
     assert!(pairs <= MAX_WORK, "{pairs} pairs of legs tested, the budget is {MAX_WORK}");
     assert!(pairs > MAX_WORK / 2, "the budget is what stopped it: {pairs}");
     assert_eq!(doc, before, "a rebuild that is given up writes nothing");
@@ -238,9 +248,11 @@ fn a_rebuild_of_connectors_that_all_overlap_tests_no_more_pairs_than_its_budget_
         write_route(&mut small, 1, &[i], rows::rows(&rows::polyline(&zigzag), false), &None).unwrap();
     }
     let before = small.clone();
+    crate::tally::draw::reset();
     refresh(&mut small, &before, 1, &[], true).unwrap();
     // The two cross nothing, so each keeps its rows, and the look at them is a step a row (the 201 rows each holds) beside the pairs.
     assert_eq!(
+        crate::tally::draw::pairs_tested(),
         2 * 200 * 201 + 2 * 201,
         "each of the two connectors tests the 200 legs it has against the 201 points of the other, and is looked at for its 201 rows"
     );
@@ -249,6 +261,7 @@ fn a_rebuild_of_connectors_that_all_overlap_tests_no_more_pairs_than_its_budget_
 
 /// The routes of `n` connectors of ours with free ends, each in a band of the page of its own so that none crosses another: right angles that go round, as the router writes them.
 fn bands(n: u32) -> (Document, Vec<u32>) {
+    use crate::draw::connectors::{End, attach_connector};
     let mut doc = Document::new_blank();
     let mut ids = Vec::new();
     for k in 0..n {
@@ -283,6 +296,9 @@ fn with_text(row: &Arc<Row>, name: &str, text: &str) -> Arc<Row> {
 fn same_numbers(a: &[Arc<Row>], b: &[Arc<Row>]) -> bool {
     let same = |x: &str, y: &str| x == y || x.parse::<f64>().ok().zip(y.parse::<f64>().ok()).is_some_and(|(p, q)| p == q);
     a.len() == b.len()
+        && a.iter()
+            .zip(b)
+            .all(|(x, y)| x.cells.len() == y.cells.len() && x.cells.keys().all(|name| same(&text_of(x, name.as_str()), &text_of(y, name.as_str()))))
 }
 
 /// A route as the router wrote it is not written again by the rebuild after it for the sign of a zero. The rows of a route are in the connector's own frame, where a point on its
@@ -292,6 +308,7 @@ fn same_numbers(a: &[Arc<Row>], b: &[Arc<Row>]) -> bool {
 fn a_route_just_written_is_not_written_again_by_the_pass_for_the_sign_of_a_zero() {
     let (mut doc, ids) = bands(48);
     let before = doc.clone();
+    crate::draw::settle::settle_forced(&mut doc, &before, 1, &[], &ids, &ids).unwrap();
     for id in &ids {
         let rows = held(&doc, *id);
         assert!(rows.len() >= 2, "connector {id} was routed");
@@ -317,10 +334,14 @@ fn a_route_just_written_is_not_written_again_by_the_pass_for_the_sign_of_a_zero(
 fn a_page_of_connectors_that_cross_nothing_has_no_route_written_by_the_pass() {
     let (mut doc, ids) = bands(48);
     let before = doc.clone();
+    crate::tally::draw::reset();
+    crate::draw::settle::settle_forced(&mut doc, &before, 1, &[], &ids, &ids).unwrap();
+    assert_eq!(crate::tally::draw::jump_routes_written(), 0, "the pass wrote routes after the router of a page where no connector crosses another");
     // A rebuild of every one of them, with the page as the router left it, and a second.
     for round in 1..=2 {
         let left = doc.clone();
         refresh(&mut doc, &left, 1, &ids, false).unwrap();
+        assert_eq!(crate::tally::draw::jump_routes_written(), 0, "rebuild {round} wrote routes of connectors that need no hop");
         assert!(doc == left, "rebuild {round} changed the page");
     }
     // The page's jump cells changed rebuilds every connector: a connector that needs no hop keeps its rows there too, so a rebuild of every one writes nothing, and nor
@@ -328,6 +349,7 @@ fn a_page_of_connectors_that_cross_nothing_has_no_route_written_by_the_pass() {
     for round in 1..=2 {
         let left = doc.clone();
         refresh(&mut doc, &left, 1, &[], true).unwrap();
+        assert_eq!(crate::tally::draw::jump_routes_written(), 0, "rebuild {round} of every connector wrote routes of connectors that need no hop");
         assert!(doc == left, "rebuild {round} of every connector changed the page");
     }
 }
@@ -335,6 +357,7 @@ fn a_page_of_connectors_that_cross_nothing_has_no_route_written_by_the_pass() {
 /// A route a file holds with a `-0` where the pass works out a `0` is the route it is: nothing is written, and the file's own text stays.
 #[test]
 fn a_route_that_holds_a_negative_zero_where_the_pass_has_a_zero_is_not_written_again() {
+    use crate::draw::connectors::{End, add_connector};
     let mut doc = Document::new_blank();
     let id = add_connector(&mut doc, 1, &End::Point { x: 1.0, y: 1.0 }, &End::Point { x: 5.0, y: 3.0 }).unwrap().id;
     let mut rows = held(&doc, id);
@@ -342,6 +365,9 @@ fn a_route_that_holds_a_negative_zero_where_the_pass_has_a_zero_is_not_written_a
     rows[0] = with_text(&rows[0], "X", "-0");
     write_route(&mut doc, 1, &[0], rows, &None).unwrap();
     let before = doc.clone();
+    crate::tally::draw::reset();
+    refresh(&mut doc, &before, 1, &[id], false).unwrap();
+    assert_eq!(crate::tally::draw::jump_routes_written(), 0, "a `-0` and a `0` are one number");
     assert!(doc == before);
     assert_eq!(text_of(&held(&doc, id)[0], "X"), "-0", "the text the file has is the text it keeps");
 }
@@ -349,6 +375,7 @@ fn a_route_that_holds_a_negative_zero_where_the_pass_has_a_zero_is_not_written_a
 /// The control of the two above: a hop whose bow is a thousandth off the one the pass works out is a number that differs, and the route is written again with the bow it has.
 #[test]
 fn a_route_whose_hop_differs_by_a_number_is_written_again() {
+    use crate::draw::connectors::{End, add_connector};
     let mut doc = Document::new_blank();
     let level = add_connector(&mut doc, 1, &End::Point { x: 2.0, y: 4.0 }, &End::Point { x: 8.0, y: 4.0 }).unwrap().id;
     add_connector(&mut doc, 1, &End::Point { x: 5.0, y: 1.0 }, &End::Point { x: 5.0, y: 7.0 }).unwrap();
@@ -363,6 +390,9 @@ fn a_route_whose_hop_differs_by_a_number_is_written_again() {
     rows[2] = with_text(&rows[2], "A", &(bow - 0.001).to_string());
     write_route(&mut doc, 1, &[0], rows, &None).unwrap();
     let before = doc.clone();
+    crate::tally::draw::reset();
+    refresh(&mut doc, &before, 1, &[level], false).unwrap();
+    assert_eq!(crate::tally::draw::jump_routes_written(), 1, "a number that differs is a route to write");
     assert_eq!(held(&doc, level), right, "the rows are the ones the pass works out");
 }
 
@@ -370,6 +400,7 @@ fn a_route_whose_hop_differs_by_a_number_is_written_again() {
 /// when the crossing goes (the other connector routed away), and made again, each of them one route written and no other.
 #[test]
 fn a_routed_connector_is_written_where_a_hop_is_made_or_taken_away_and_nowhere_else() {
+    use crate::draw::connectors::{End, add_connector};
     let mut doc = Document::new_blank();
     let level = add_connector(&mut doc, 1, &End::Point { x: 2.0, y: 4.0 }, &End::Point { x: 8.0, y: 4.0 }).unwrap().id;
     let upright = add_connector(&mut doc, 1, &End::Point { x: 5.0, y: 1.0 }, &End::Point { x: 5.0, y: 7.0 }).unwrap().id;
@@ -381,8 +412,10 @@ fn a_routed_connector_is_written_where_a_hop_is_made_or_taken_away_and_nowhere_e
     let pose = Reader::new(&doc).pose(&SheetRef::Shape(at.clone()));
     let before = doc.clone();
     write_route(&mut doc, 1, &at.path, rows::rows(&local(&rows::polyline(&[(5.0, 1.0), (5.0, 3.0)]), &pose), false), &None).unwrap();
+    crate::tally::draw::reset();
     refresh(&mut doc, &before, 1, &[level, upright], false).unwrap();
     assert_eq!(
+        crate::tally::draw::jump_routes_written(),
         1,
         "the level connector's route, which had a hop that is not needed: the upright one is as the router wrote it"
     );
@@ -390,11 +423,16 @@ fn a_routed_connector_is_written_where_a_hop_is_made_or_taken_away_and_nowhere_e
     // The upright one is routed back across it: the level one has the hop again, and the upright one is not written.
     let before = doc.clone();
     write_route(&mut doc, 1, &at.path, rows::rows(&local(&rows::polyline(&[(5.0, 1.0), (5.0, 7.0)]), &pose), false), &None).unwrap();
+    crate::tally::draw::reset();
+    refresh(&mut doc, &before, 1, &[upright], false).unwrap();
+    assert_eq!(crate::tally::draw::jump_routes_written(), 1, "the level connector, a neighbour that has a hop to make");
     assert_eq!(kinds(&doc, level), ["MoveTo", "LineTo", "ArcTo", "LineTo"], "the hop is made again");
     // Nothing else to do: a rebuild of both, routed or not, writes nothing.
     let left = doc.clone();
+    crate::tally::draw::reset();
     refresh(&mut doc, &left, 1, &[level, upright], false).unwrap();
     refresh(&mut doc, &left, 1, &[], true).unwrap();
+    assert_eq!(crate::tally::draw::jump_routes_written(), 0);
     assert!(doc == left);
 }
 

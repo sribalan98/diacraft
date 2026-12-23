@@ -1,4 +1,4 @@
-//! The two `.odg` losses of the gate on `29a46bbf`, each from the structure of its vector, by the OASIS ODF standard. Each test is the plain visit a person
+//! The two `.odg` losses, each from the structure of its vector, by the OASIS ODF standard. Each test is the plain visit a person
 //! can make (`file.open`, then `file.save_as` to `.diacraft`, then from it to the file's own format, one leg a session).
 //!
 //! - **A connector end's glue index grew by 4 on every visit** (a custom shape whose `draw:enhanced-geometry` lists glue points): the model writer wrote the geometry element the file held, which
@@ -6,9 +6,9 @@
 //! - **A flat drawing lost every in-text link**: the root of a flat file is both parts' root, and its namespace declarations (`xlink` among them) were not held, so the package made from it bound
 //!   no prefix for a link's `xlink:href` and the writer left the link out.
 
-use crate::native_common::Dir;
-use crate::odg_build::Drawing;
-use crate::save_check_misses::{all, leg, named, parse};
+use crate::io::check::save_check_misses::{all, leg, named, parse};
+use crate::support::native_common::Dir;
+use crate::support::odg_build::Drawing;
 
 /// The vector's four listed glue points on a custom shape (`draw:glue-points`, 8 numbers), no `draw:glue-point` of its own: the middles of the top, the left side, the bottom and the right side.
 const LISTED: &str = "10800 0 0 10800 10800 21600 21600 10800";
@@ -82,7 +82,7 @@ fn connector_drawing(points: Option<&str>, style: &str, end: u32) -> Vec<u8> {
 
 /// The `(start, end)` glue points of each `draw:connector` of a package's `content.xml`, in document order.
 fn glue_ends(bytes: &[u8]) -> Vec<(String, String)> {
-    let root = parse(&crate::odg_build::part_of(bytes, "content.xml"));
+    let root = parse(&crate::support::odg_build::part_of(bytes, "content.xml"));
     let mut list = Vec::new();
     all(&root, &mut list);
     list.iter()
@@ -93,7 +93,7 @@ fn glue_ends(bytes: &[u8]) -> Vec<(String, String)> {
 
 /// Whether the package's `content.xml` holds a style that says `diacraft:glue="own"`.
 fn says_own(bytes: &[u8]) -> bool {
-    crate::odg_build::part_of(bytes, "content.xml").contains(r#"diacraft:glue="own""#)
+    crate::support::odg_build::part_of(bytes, "content.xml").contains(r#"diacraft:glue="own""#)
 }
 
 /// `visits` plain visits of `source`, an `.odg` called `v0.odg`: each is a leg to `.diacraft` and a leg back, the next starting from the file the last made. Gives what each leg named, and
@@ -109,7 +109,7 @@ fn visits(source: &[u8], visits: usize) -> (Vec<Vec<String>>, Dir) {
     (legs, dir)
 }
 
-/// Whether any leg named a connection that differs. (A shape's `draw:id` beside its `xml:id` is `kept-data` on any leg, as the gate's note of `odg-custom-shape-geometry-glue-and-own` says: another task's.)
+/// Whether any leg named a connection that differs. (A shape's `draw:id` beside its `xml:id` is `kept-data` on any leg, as the note of `odg-custom-shape-geometry-glue-and-own` says.)
 fn connections(legs: &[Vec<String>]) -> bool {
     legs.iter().flatten().any(|class| class == "connections")
 }
@@ -117,8 +117,7 @@ fn connections(legs: &[Vec<String>]) -> bool {
 // ---------------------------------------------------------------------------------------------------------------- bug 1: the glue index
 
 /// **A connector end on a custom shape whose geometry lists glue points keeps its index on the plain visit** (`odg-connector-on-geometry-glue-4`, `-5` and `odg-connector-on-default-glue-2`). The
-/// ends 4 and 5 are the first and the second listed point; the end 2 is a standard point (the middle of the bottom side). Each came back 4 more (8, 9 and 6, past the shape's last glue point, 7).
-/// Red on `29a46bbf`.
+/// ends 4 and 5 are the first and the second listed point; the end 2 is a standard point (the middle of the bottom side). Each keeps its own index (not 4 more: 8, 9 and 6, past the shape's last glue point, 7).
 #[test]
 fn a_connector_end_on_a_custom_shape_that_lists_glue_points_keeps_its_index_on_the_plain_visit() {
     for end in [4, 5, 6, 7, 2, 0, 1, 3] {
@@ -147,7 +146,7 @@ fn three_visits_in_a_row_keep_the_index_of_a_connector_end_on_a_shape_that_lists
 fn a_connector_that_stands_before_its_shape_keeps_its_index_too() {
     for end in [5, 2] {
         let source = Vector { points: Some(LISTED), style: "gr1", end, own_point: false, connector_first: true }.bytes();
-        let content = crate::odg_build::part_of(&source, "content.xml");
+        let content = crate::support::odg_build::part_of(&source, "content.xml");
         assert!(content.find("<draw:connector ") < content.find("<draw:rect "), "the vector has the connector first");
         let (legs, dir) = visits(&source, 3);
         for k in 1..=3 {
@@ -200,8 +199,8 @@ fn a_shape_whose_rows_start_at_0_keeps_its_marker_and_its_connector_end_through_
 }
 
 /// **A flat drawing keeps the geometry of a shape that lists glue points, and the index of its connector's end**: the geometry names an attribute of another vocabulary (`ext:note`) that only
-/// the root of the file binds, and the package made from the model bound nothing for it, so the geometry was made again from the rows (written with the points from row 0, the end named
-/// 4 more). Red on `29a46bbf`.
+/// the root of the file binds, so the package made from the model binds it for the geometry to stay as it was (not made again from the rows, written with the points from row 0 and the end named
+/// 4 more).
 #[test]
 fn a_flat_drawing_keeps_the_geometry_of_a_shape_that_lists_glue_points_and_the_index_of_its_connector() {
     for end in [4, 5] {
@@ -212,7 +211,10 @@ fn a_flat_drawing_keeps_the_geometry_of_a_shape_that_lists_glue_points_and_the_i
         let second = named(&leg(&dir, "b.diacraft", "c.odg"));
         let written = dir.read("c.odg");
         assert_eq!(glue_ends(&written), vec![("1".to_owned(), end.to_string())], "the end {end}");
-        assert!(crate::odg_build::part_of(&written, "content.xml").contains(r#"ext:note="kept""#), "the geometry the file held is written back");
+        assert!(
+            crate::support::odg_build::part_of(&written, "content.xml").contains(r#"ext:note="kept""#),
+            "the geometry the file held is written back"
+        );
         assert!(!connections(&[first, second]), "the end {end}");
     }
 }
@@ -227,7 +229,7 @@ fn linked_drawing(flat: bool) -> Vec<u8> {
 
 /// The in-text links of a file's `content.xml` (a package's) or of the whole document (a flat drawing's): the address and the words of each, in document order.
 fn links(bytes: &[u8], flat: bool) -> Vec<(String, String)> {
-    let text = if flat { String::from_utf8(bytes.to_vec()).unwrap() } else { crate::odg_build::part_of(bytes, "content.xml") };
+    let text = if flat { String::from_utf8(bytes.to_vec()).unwrap() } else { crate::support::odg_build::part_of(bytes, "content.xml") };
     let root = parse(&text);
     let mut list = Vec::new();
     all(&root, &mut list);
@@ -241,8 +243,8 @@ fn links(bytes: &[u8], flat: bool) -> Vec<(String, String)> {
         .collect()
 }
 
-/// **A flat drawing keeps its in-text links on the plain visit** (`fodg-links`): the two links were left out of the package made from the model, and the check named `hyperlinks` (2). The control is
-/// the same drawing as a package. Red on `29a46bbf`.
+/// **A flat drawing keeps its in-text links on the plain visit** (`fodg-links`): the two links stay in the package made from the model, and the check names no `hyperlinks`. The control is
+/// the same drawing as a package.
 #[test]
 fn a_flat_drawing_keeps_its_in_text_links_on_the_plain_visit() {
     let source = linked_drawing(true);

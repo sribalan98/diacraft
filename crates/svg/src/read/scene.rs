@@ -1,11 +1,15 @@
 //! What the walk of a drawing finds, in the pixels of the root viewport (y down), before it becomes shapes.
 
+mod item;
+mod line;
+
+pub use item::{Alt, Axes, GroupItem, Item, Letters, Measured, Paint, Run, ShapeItem, TextItem, TextLine};
+pub use line::Line;
+
 use std::rc::Rc;
 
 use diacraft_color::Rgba;
-use kurbo::{BezPath, Point, Rect, Vec2};
-
-use super::style::Anchor;
+use kurbo::Vec2;
 
 /// A colour with the share of it that is see-through.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -28,5 +32,4 @@ pub enum Ink {
     Radial {
         stops: Rc<[(f64, Colour)]>,
     },
-}
 }

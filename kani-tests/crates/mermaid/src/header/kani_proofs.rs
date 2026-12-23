@@ -46,7 +46,7 @@ fn what_stands_after_the_word_decides() {
     let line = [b'g', b'r', b'a', b'p', b'h', after[0], after[1], after[2], after[3], after[4]];
     let found = flowchart(&line);
     assert_eq!(found, wanted(&after));
-    // Every condition is worked out before the first cover, which a branch would split (`docs/development.md`, "A cover that short-circuits").
+    // Every condition is worked out before the first cover, which a branch would split (`docs/proofs.md`, "Traps": a cover that short-circuits).
     let (to_the_end, before_statements, none) =
         (found == Some((Direction::LeftToRight, 10)), found == Some((Direction::RightToLeft, 9)), found.is_none());
     kani::cover!(to_the_end, "a direction up to the end");

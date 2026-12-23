@@ -4,10 +4,12 @@
 use diacraft_engine::Session;
 use serde_json::json;
 
-use crate::connect_style::drawn;
-use crate::edit::{doc, drop_shape, id_of, num, route};
-use crate::relayout::{bounds, centres, join, same_places, us_page};
+use crate::draw::connect::connectors::connect_style::drawn;
+use crate::draw::relayout::relayout::{bounds, centres, join, same_places, us_page};
+use crate::draw::shapes::edit::{doc, drop_shape, id_of, num, route};
 use crate::run;
+
+const DOWN: [P; 3] = [(5.5, 8.5), (5.5, 6.0), (5.5, 3.5)];
 
 /// V11, the column: A where it was, B and C below it on one line, a space of 0.5 in between.
 const COLUMN: [P; 3] = [(5.5, 8.5), (5.5, 7.25), (5.5, 6.0)];
@@ -29,8 +31,6 @@ fn three(from: [P; 3]) -> (Session, Vec<u32>, u32) {
     }
     (s, shapes, skipping)
 }
-
-const DOWN: [P; 3] = [(5.5, 8.5), (5.5, 6.0), (5.5, 3.5)];
 
 fn lay_out(s: &mut Session, direction: &str, connector_style: &str, appearance: &str) {
     run(
@@ -58,12 +58,12 @@ fn a_straight_connector_that_skips_a_layer_leaves_the_shapes_in_one_column_and_g
 #[test]
 fn a_right_angle_connector_that_skips_a_layer_goes_round_the_shape_between() {
     let (mut s, shapes, skipping) = three(DOWN);
-    crate::route_settings::put_page(&mut s, "LineToNodeX", "0.25");
-    crate::route_settings::put_page(&mut s, "LineToNodeY", "0.25");
+    crate::draw::route::route_settings::put_page(&mut s, "LineToNodeX", "0.25");
+    crate::draw::route::route_settings::put_page(&mut s, "LineToNodeY", "0.25");
     lay_out(&mut s, "top_to_bottom", "right_angle", "straight");
     let d = doc(&s);
     assert!(same_places(&centres(d, &shapes), &COLUMN), "{:?}", centres(d, &shapes));
-    // Round one side of B at 0.25 in, the level legs in the middle of the gaps: the left one as the census saw it, or its mirror image on the right.
+    // Round one side of B at 0.25 in, the level legs in the middle of the gaps: the left one, or its mirror image on the right.
     let round = |x: f64| [(5.5, 8.125), (5.5, 7.875), (x, 7.875), (x, 6.625), (5.5, 6.625), (5.5, 6.375)];
     let got = route(d, skipping);
     assert!(same_places(&got, &round(4.75)) || same_places(&got, &round(6.25)), "{got:?}");
@@ -75,7 +75,7 @@ fn a_curved_connector_that_skips_a_layer_curves_round_the_shape_between() {
     lay_out(&mut s, "top_to_bottom", "right_angle", "curved");
     let d = doc(&s);
     assert!(same_places(&centres(d, &shapes), &COLUMN), "{:?}", centres(d, &shapes));
-    let kinds: Vec<String> = crate::edit::geometry(d, skipping).into_iter().map(|r| r.0).collect();
+    let kinds: Vec<String> = crate::draw::shapes::edit::geometry(d, skipping).into_iter().map(|r| r.0).collect();
     assert_eq!(kinds, ["MoveTo", "NURBSTo"]);
     let curve = drawn(d, skipping);
     let (first, last) = (curve[0], *curve.last().unwrap());

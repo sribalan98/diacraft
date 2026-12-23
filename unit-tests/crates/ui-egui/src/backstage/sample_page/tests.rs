@@ -28,3 +28,17 @@ fn every_sample_draws_a_picture() {
     }
     assert!(draw_picture(&app, &ctx, &mut renderer, "nothing", 132).is_none());
 }
+
+#[test]
+fn sample_pictures_of_another_width_are_let_go() {
+    let mut app = DiacraftApp::new(diacraft_engine::Session::new(), None);
+    let ctx = Context::default();
+    let cards = app.sample_cards();
+    for pixels in [132, 200] {
+        for _ in cards.iter() {
+            app.draw_next_sample(&ctx, &cards, pixels);
+        }
+    }
+    assert!(!cards.is_empty());
+    assert_eq!(app.ui.new_page.samples.pictures.len(), cards.len(), "one set of pictures is kept");
+}

@@ -1,22 +1,12 @@
-//! The sheets and sections of a part that are equal **by value** (item 2; the vocabulary's 3.19, format 1.1).
+//! The sheets and sections of a part that are equal **by value**, so that the file says each class of them once (a `def`) and each repeat as a
+//! `same` (`docs/diacraft-format.md` 3.19), however the model came to hold them.
 //!
-//! A drawing that comes from a reader that shares nothing holds each equal sheet and section as an allocation of its own: the `.vsdx` reader's does (a path of five rows is
-//! five rows in every shape of a thousand), and so does a model after a paste or an edit that happened to make two units alike. The encoder shares by the address of the
-//! allocation ([`super::encode`]'s `Units`); this finds the units that are equal and are not one allocation, and gives each **class** of them one name, so that the file says a
-//! unit once (a `def`) and each repeat as a `same`, whichever way the model came to hold them.
-//!
-//! **No hash is the proof of equality**. The key of a unit is a hash of what it holds that tells units apart (the names, the values, the formulas and the units of its
-//! cells, its links, and the class of each section it holds), and it **only finds candidates**: a unit that has the key of one met before is compared with it, in full, by the
-//! model's own `==`, and is in its class when that says so and in a class of its own when it does not. A key holds at most [`BUCKET_MAX`] different units, so a part made of
-//! units that all have one key costs a few comparisons for each unit and not as many as there are units; the units beyond are each their own class (never wrongly one: a unit is
-//! put in a class only when it is equal to the one that names it). The classes are therefore sound and not complete: two equal units may be two classes, and two classes are
-//! never one unit.
-//!
-//! A sheet is equal to another when its links, cells, raw attributes, kept nodes and slot are equal and its sections are, one by one, in the same classes (which is equal sections,
-//! and costs a comparison of the classes and not of the rows again).
-//!
-//! The classes are made once for each part, by a walk of its shapes with a stack of its own, before the part is made, and the allocations are visited once each (the address of a
-//! unit that many shapes hold is looked up and not hashed again).
+//! The encoder shares by the address of the allocation (`Units` in `encode.rs`); a reader that shares nothing, or a paste or an edit that
+//! made two units alike, leaves equal units in allocations of their own, and this finds them. **No hash is the proof of equality**: a unit's key
+//! hashes what tells units apart and only finds candidates, each compared in full by the model's own `==`. A key holds at most [`BUCKET_MAX`]
+//! units, so a part of colliding keys costs a few comparisons a unit, and each unit beyond is a class of its own: the classes are sound and not
+//! complete. A sheet's sections are compared by their classes, not row by row again. The classes are made once for each part, by a walk of its
+//! shapes with a stack of its own, before the part is made, and each allocation is visited once.
 
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -41,9 +31,8 @@ pub(super) struct Classifier<'a> {
     sections: HashMap<u64, Vec<(usize, &'a Section)>>,
     /// The places that hold each class.
     counts: HashMap<usize, u32>,
-    /// Every key is the same, so that the comparison is all that tells units apart (the tests).
-    #[cfg(test)]
-    collide: bool,
+    /// For the tests: every key is the same, so that the comparison is all that tells units apart.
+    collide: crate::fault::Collide,
 }
 
 /// What a part's units come to: the class of each allocation that is not the first of its class, and the classes held in more than one place.
@@ -61,22 +50,12 @@ impl<'a> Classifier<'a> {
             sheets: HashMap::new(),
             sections: HashMap::new(),
             counts: HashMap::new(),
-            #[cfg(test)]
-            collide: false,
+            collide: crate::fault::Collide::default(),
         }
-    }
-
-    #[cfg(test)]
-    pub(super) fn colliding() -> Classifier<'a> {
-        Classifier { collide: true, ..Classifier::new() }
     }
 
     fn key(&self, hash: u64) -> u64 {
-        #[cfg(test)]
-        if self.collide {
-            return 0;
-        }
-        hash
+        crate::fault::key(self.collide, hash)
     }
 
     /// Notes a place that holds the sheet `s`, and each of its sections.
@@ -231,8 +210,5 @@ pub(super) fn sheet_floor_key(s: &Sheet) -> u64 {
 }
 
 #[cfg(test)]
-mod tests {
-    use diacraft_doc::{Cell, Value};
-
-    use super::*;
-}
+#[path = "../../../../unit-tests/crates/sheetxml/src/model/byvalue/tests.rs"]
+mod tests;

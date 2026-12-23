@@ -1,23 +1,12 @@
-//! The Data Graphic Fields pane, which Data, Show/Hide, Data Graphic Fields opens,
-//! and what the Data tab's gallery, Position and Configure ask of it.
+//! The Data Graphic Fields pane, which Data, Show/Hide,
+//! Data Graphic Fields opens, and what the Data tab's gallery, Position and Configure ask of it.
 //!
-//! **What it shows**: the line "Choose column fields to apply data graphics", then a node for each data set of the drawing, under its name, with its columns, in the order of the
-//! External Data window's tabs, and then the node **Shape Data** with the fields of the page's shapes that no column names (the rules are the engine's
-//! and -7). Each field has a check box and its name.
-//!
-//! **A check box** is ticked when every shape asked about shows the field, and holds a dash when some do. The shapes asked about are those selected, or with none selected the shapes
-//! that hold the field. A press sends `data_graphic.field`: it shows the field on them, or hides it when every one shows it.
-//!
-//! **A press on a name** highlights the field (`window.dataField`). The Data Graphics gallery, Position and Configure act on the highlighted field, and it stays highlighted when the
-//! pane is closed. A field is one name in any letter case, as a data graphic reads it, so two nodes that list it are highlighted together.
-//!
-//! **Position** (`window.dataGraphicPosition`) sends `data_graphic.position` for the highlighted field, on the shapes selected: a preset or a place of Horizontal or Vertical is one call
-//! ([`DiacraftApp::data_position_command`] is the one place that decides what a choice writes). **Configure** (`window.dataGraphicConfigure`) opens Edit Item
-//! (`window.dataGraphicItem`) on the item of the first shape selected that has one of the field, and is quiet when there is none. Both are greyed with nothing selected;
-//! the engine's `data_graphic.position`, with no `ids`, still acts on the whole page.
-//!
-//! The window reads the page with the engine's `draw::data_graphic::data_fields::page_fields`, which is what `data_graphic.fields` answers, and reads it again only when the drawing, its
-//! revision, the page, the selection or the order of the data sets' tabs is not the last answer's.
+//! It lists a node for each data set, in the order of the External Data window's tabs, then the node Shape Data (the engine's and
+//! -7), read with the engine's `page_fields`, which `data_graphic.fields` answers, and read again only when what `Key` holds changes. A check box
+//! is ticked when every shape asked about shows its field and holds a dash when some do: the shapes selected, or with none selected those that
+//! hold the field. A press shows the field on them, or hides it when every one shows it. A press on a name highlights the field
+//! (`window.dataField`) for the gallery, Position and Configure; the highlight outlives the closed pane, and a field is one name in any letter
+//! case, so two nodes that list it light up together.
 
 use std::cell::RefCell;
 use std::sync::Arc;
@@ -29,8 +18,8 @@ use serde_json::{Map, Value, json};
 
 use crate::app::DiacraftApp;
 use crate::help::ScreenTips as _;
-use crate::theme::{self, Tokens, size};
-use crate::widgets::{self, label_colour, paint_button_bg};
+use crate::window::theme::{self, Tokens, size};
+use crate::window::widgets::{self, label_colour, paint_button_bg};
 
 /// The pane's first line.
 const HEADING: &str = "Choose column fields to apply data graphics";
@@ -65,6 +54,7 @@ pub(crate) struct FieldsState {
 
 /// What the engine answered, or its words when it refused.
 type Listed = Result<PageFields, String>;
+
 impl DiacraftApp {
     /// The page on view and the shapes selected on it.
     fn data_field_targets(&self) -> Option<(u32, Vec<u32>)> {
@@ -91,7 +81,7 @@ impl DiacraftApp {
     }
 
     /// The label of the field highlighted in Data Graphic Fields, when the page on view has it: the one the gallery, Position and Configure act on.
-    pub fn highlighted_data_field(&self) -> Option<String> {
+    pub(crate) fn highlighted_data_field(&self) -> Option<String> {
         self.highlighted_field().map(|f| f.label)
     }
 
@@ -244,7 +234,7 @@ impl DiacraftApp {
         let tick = ui.interact(boxed.expand(4.0), ui.scope_id().with(("data_field_tick", salt, &field.label)), Sense::click());
         let words = format!("Show {}", field.label);
         widgets::name_check(&tick, enabled, field.tick == Tick::On, &words);
-        paint_tick(ui, t, boxed, field.tick, enabled, tick.hovered(), tick.has_focus());
+        paint_field_box(ui, t, boxed, field.tick, enabled, tick.hovered(), tick.has_focus());
         self.note(format!("{}.tick.{}", row_prefix(source), field.label), boxed, enabled);
         if tick.screen_tip(words).clicked() && enabled {
             self.send_data_field(ui.ctx(), &field.label, field.tick != Tick::On);
@@ -294,7 +284,7 @@ fn say(ui: &mut Ui, t: &Tokens, text: &str) {
 }
 
 /// The check box of a field: empty, a tick, or a dash for some shapes of those asked about.
-fn paint_tick(ui: &Ui, t: &Tokens, boxed: Rect, tick: Tick, enabled: bool, hovered: bool, focused: bool) {
+fn paint_field_box(ui: &Ui, t: &Tokens, boxed: Rect, tick: Tick, enabled: bool, hovered: bool, focused: bool) {
     let painter = ui.painter();
     let round = CornerRadius::same(3);
     let filled = enabled && tick != Tick::Off;
@@ -302,15 +292,9 @@ fn paint_tick(ui: &Ui, t: &Tokens, boxed: Rect, tick: Tick, enabled: bool, hover
     let edge = if focused || (hovered && enabled) { t.accent_hover } else { t.input_border };
     painter.rect_stroke(boxed, round, Stroke::new(if focused { 2.0 } else { 1.0 }, edge), StrokeKind::Inside);
     let ink = Stroke::new(2.0, if filled { t.accent_text } else { t.text_disabled });
-    let at = |x: f32, y: f32| pos2(boxed.left() + boxed.width() * x, boxed.top() + boxed.height() * y);
     match tick {
         Tick::Off => {}
-        Tick::Mixed => {
-            painter.line_segment([at(0.25, 0.5), at(0.75, 0.5)], ink);
-        }
-        Tick::On => {
-            painter.line_segment([at(0.2, 0.52), at(0.42, 0.74)], ink);
-            painter.line_segment([at(0.42, 0.74), at(0.8, 0.28)], ink);
-        }
+        Tick::Mixed => widgets::paint_dash(painter, boxed.center(), ink),
+        Tick::On => widgets::paint_tick(painter, boxed.center(), 1.05, ink),
     }
 }

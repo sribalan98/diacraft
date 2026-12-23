@@ -1,4 +1,4 @@
-//! Remove Theme (`docs/editing-commands.md`): `shape.remove_theme {ids, page?}` takes the theme off the shapes selected. On each it writes eight cells as plain 0, with no
+//! Remove Theme (`docs/commands/themes.md`): `shape.remove_theme {ids, page?}` takes the theme off the shapes selected. On each it writes eight cells as plain 0, with no
 //! unit and no formula, and writes nothing else, so the shape's own `LineWeight` stays, in one undo step "Remove Theme". A later theme, variant, effects or connectors of the page takes the
 //! eight cells away again, so the shape follows its page once more; a colour set takes `ColorSchemeIndex` alone. Everything goes through `Session::execute` as the control channel calls it.
 //! The drawings are made in code.
@@ -8,8 +8,8 @@ use diacraft_engine::formatting::look_of;
 use diacraft_engine::{Session, theme};
 use serde_json::{Value, json};
 
-use crate::edit::{doc, drop_shape};
-use crate::odg_build::Dir;
+use crate::draw::shapes::edit::{doc, drop_shape};
+use crate::support::odg_build::Dir;
 use crate::{blank_session, check_session, run, snapshot};
 
 /// The eight cells Remove Theme writes.
@@ -26,7 +26,7 @@ const REMOVED: [&str; 8] = [
 
 // ---- helpers ----------------------------------------------------------------------------------------------------------------------------
 
-/// A drawing with two rectangles P1 and P2 and Tidepool applied, as the census fixture had Ion.
+/// A drawing with two rectangles P1 and P2 and Tidepool applied.
 fn themed_pair() -> (Session, u32, u32) {
     let mut s = blank_session();
     let p1 = drop_shape(&mut s, "rectangle", 3.0, 6.0);
@@ -323,7 +323,7 @@ fn remove_theme_can_take_off_again_what_a_colour_set_gave_back() {
 fn a_colour_set_takes_the_colour_scheme_from_the_members_of_a_group() {
     let (mut s, p1, p2) = themed_pair();
     let third = drop_shape(&mut s, "rectangle", 3.0, 2.0);
-    let group = run(&mut s, "shape.group", json!({"ids": [p1, third], "page": 1}))["id"].as_u64().unwrap() as u32;
+    let group = u32::try_from(run(&mut s, "shape.group", json!({"ids": [p1, third], "page": 1}))["id"].as_u64().unwrap()).unwrap();
     remove(&mut s, &[group]);
     a_colour_set_choice(&mut s, false);
     for id in [p1, third] {
@@ -441,7 +441,7 @@ fn a_shape_locked_against_formatting_is_passed_over_and_several_shapes_are_one_s
 fn a_group_and_its_members_lose_the_theme_and_a_theme_brings_them_back() {
     let (mut s, p1, p2) = themed_pair();
     let third = drop_shape(&mut s, "rectangle", 3.0, 2.0);
-    let group = run(&mut s, "shape.group", json!({"ids": [p1, third], "page": 1}))["id"].as_u64().unwrap() as u32;
+    let group = u32::try_from(run(&mut s, "shape.group", json!({"ids": [p1, third], "page": 1}))["id"].as_u64().unwrap()).unwrap();
     let r = remove(&mut s, &[group]);
     assert_eq!(r["changed"], 1, "{r}");
     for id in [p1, third] {
@@ -455,6 +455,20 @@ fn a_group_and_its_members_lose_the_theme_and_a_theme_brings_them_back() {
     }
     assert_eq!(colours(&s, p1), colours(&s, p2));
     assert_eq!(check_session(&s), Ok(()));
+}
+
+/// A group with a member on a locked layer is refused as a shape on a locked layer is, and the member keeps its cells.
+#[test]
+fn a_group_with_a_member_on_a_locked_layer_keeps_its_theme() {
+    let (mut s, p1, _) = themed_pair();
+    let third = drop_shape(&mut s, "rectangle", 3.0, 2.0);
+    let group = run(&mut s, "shape.group", json!({"ids": [p1, third], "page": 1}))["id"].clone();
+    run(&mut s, "layer.add", json!({"name": "Held"}));
+    run(&mut s, "layer.assign", json!({"ids": [p1], "layers": ["Held"]}));
+    run(&mut s, "layer.set", json!({"layer": "Held", "lock": true}));
+    let before = own_cells(&s, p1);
+    let answer = s.execute("shape.remove_theme", &json!({"ids": [group], "page": 1}));
+    assert_eq!(own_cells(&s, p1), before, "the member is on a locked layer: {answer:?}");
 }
 
 // ---- parameters and what can ask -------------------------------------------------------------------------------------------------------------
@@ -494,6 +508,18 @@ fn the_window_is_told_whether_there_is_a_theme_to_remove() {
     assert!(!theme::can_remove_theme(doc(&bare), 1, &[q]), "a page with no theme");
     assert!(!theme::can_remove_theme(doc(&bare), 9, &[q]), "no such page");
     assert!(!theme::can_remove_theme(doc(&bare), 1, &[]), "nothing named");
+}
+
+#[test]
+fn whether_a_theme_can_be_removed_is_answered_without_a_search_for_each_shape_named() {
+    let (mut s, p1, p2) = themed_pair();
+    let mut ids = vec![p1, p2];
+    ids.extend((0..200_u32).map(|n| drop_shape(&mut s, "rectangle", 1.0 + f64::from(n % 10) * 0.5, 2.0)));
+    diacraft_doc::work::reset();
+    assert!(theme::can_remove_theme(doc(&s), 1, &ids));
+    assert!(theme::themes_allowed(doc(&s), 1, &ids));
+    let visits = diacraft_doc::work::finds_visited();
+    assert!(visits <= u64::try_from(ids.len()).unwrap(), "{visits} shapes gone past in searches by number for {} shapes named", ids.len());
 }
 
 // ---- files -------------------------------------------------------------------------------------------------------------------------------------

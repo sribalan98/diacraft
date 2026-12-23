@@ -7,9 +7,14 @@ rust-version.workspace = true
 description = "DiaCraft desktop app"
 publish = false
 default-run = "diacraft"
+autotests = false
 
 [lints]
 workspace = true
+
+[features]
+# The command line's default port and the log folder without a program's folder, for the tests of the desktop program. Never part of the app.
+test-support = []
 
 # The command line, the control server and the logger are a library so the integration tests can reach them;
 # `main.rs` only wires them to the window. Named apart from the binary so the two never share an output name.
@@ -24,6 +29,8 @@ path = "src/main.rs"
 [dependencies]
 # The system clipboard (`src/system_clipboard.rs`): one item in several formats, which egui does not carry.
 diacraft-clipboard = { workspace = true }
+# The bounded reader of one line of the control channel (`line_read`), which the MCP server shares.
+diacraft-container = { workspace = true }
 diacraft-engine = { workspace = true }
 diacraft-fonts = { workspace = true }
 # The languages the window is offered in: `--lang` is checked against them, and the system's preferences are read for the window.
@@ -56,8 +63,8 @@ jiff = { workspace = true }
 # The global allocator (`main.rs`): mimalloc, a C library, for every target but the browser's.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 mimalloc = { workspace = true }
-# The system's bin (`src/system_bin.rs`): Delete file on a recent drawing's row moves the file there (the owner's choice of 2026-11-29: "Also delete the
-# file itself, with a confirmation, moving it to the system bin."; where the bin cannot take it, "Warn, then allow permanent delete", ruled 2026-12-03). The browser keeps
+# The system's bin (`src/system_bin.rs`): Delete file on a recent drawing's row moves the file itself to the system bin, with a confirmation; where the bin cannot
+# take it, it warns and then allows permanent delete. The browser keeps
 # no list of recent drawings, so it has no bin.
 trash = { workspace = true }
 # Opening web and mail addresses (`src/open_link.rs`): the browser version keeps egui's own way.
@@ -77,11 +84,19 @@ winit = { workspace = true }
 objc2-foundation = { version = "0.3.2", default-features = false, features = ["NSString", "NSUserDefaults", "std"] }
 
 [dev-dependencies]
+# This crate's own tests read the helpers behind `test-support`, so they turn it on, whichever package is tested.
+diacraft = { path = ".", features = ["test-support"] }
 # The tests drop masters of every stencil; the tables are there for them and not for the app, which reads the stencil files.
-diacraft-engine = { workspace = true, features = ["stencil-tables"] }
-# The live window test (`tests/it/window.rs`) reads the screenshot it asks for.
+diacraft-engine = { workspace = true, features = ["stencil-tables", "test-support"] }
+# The live window test (`integration-tests/apps/diacraft/it/window.rs`) reads the screenshot it asks for.
 png = { workspace = true }
-# The control protocol is fuzzed over TCP (tests/it/control_props.rs).
+# The control protocol is fuzzed over TCP (integration-tests/apps/diacraft/it/control_props.rs).
 proptest = { workspace = true }
-# Two windows through the desktop's clipboard adapter (tests/it/system_clipboard.rs): the harness renders nothing.
+# Two windows through the desktop's clipboard adapter (integration-tests/apps/diacraft/it/system_clipboard.rs): the harness renders nothing.
 egui_kittest = { workspace = true, features = ["eframe"] }
+# The window's builders for a test (`DiacraftApp::with_inline_pictures`, which the clipboard test above draws with), behind its `test-support` feature.
+diacraft-ui-egui = { workspace = true, features = ["test-support"] }
+
+[[test]]
+name = "it"
+path = "../../integration-tests/apps/diacraft/it/main.rs"

@@ -7,6 +7,7 @@ fn date(y: i16, m: i8, d: i8) -> Date {
 /// The calendar opens at the month of the value, with the day it holds and the time a pick keeps.
 #[test]
 fn a_value_opens_its_month_and_keeps_its_time() {
+    assert_eq!(held("2026-11-29T00:00:00", Some("DATE")), Held { month: date(2026, 11, 1), day: Some(date(2026, 11, 29)), time: Time::midnight() });
     assert_eq!(held("2026-03-10T14:30:00", Some("DATE")).time, Time::constant(14, 30, 0, 0));
     // A time of day alone is day 0.
     let time_alone = held("1899-12-30T08:00:00", Some("DATE"));
@@ -58,11 +59,11 @@ fn the_grid_is_six_weeks_from_the_first_day_of_the_week() {
 
 #[test]
 fn the_calendar_goes_from_december_1899_to_december_9999() {
-    assert_eq!(month_before(FIRST_MONTH), None);
-    assert_eq!(month_before(date(1900, 1, 1)), Some(FIRST_MONTH));
-    assert_eq!(month_after(LAST_MONTH), None);
-    assert_eq!(month_after(date(2026, 12, 1)), Some(date(2027, 1, 1)));
-    assert_eq!(month_before(date(2027, 1, 1)), Some(date(2026, 12, 1)));
+    assert_eq!(month_turned(FIRST_MONTH, -1), None);
+    assert_eq!(month_turned(date(1900, 1, 1), -1), Some(FIRST_MONTH));
+    assert_eq!(month_turned(LAST_MONTH, 1), None);
+    assert_eq!(month_turned(date(2026, 12, 1), 1), Some(date(2027, 1, 1)));
+    assert_eq!(month_turned(date(2027, 1, 1), -1), Some(date(2026, 12, 1)));
 }
 
 /// Dates are said in words, and the headers follow the first day of the week.

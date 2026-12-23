@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use diacraft_clipboard::{Backend, Capabilities, ClipboardError, Format, Item, Persistence, Written};
 use diacraft_ui_egui::system_clipboard::{
-    MAX_MAP_BYTES, MAX_WEB_COPY, OfferRead, Platform, ShapesOffer, Want, read_offer, shapes_format, shapes_item, web_data_format, web_map,
+    MAX_MAP_BYTES, MAX_WEB_COPY, OfferRead, Platform, ShapesOffer, Want, copy_item, read_offer, shapes_format, web_data_format, web_map,
     web_map_find, web_map_format,
 };
 
@@ -52,6 +52,8 @@ impl Backend for Holding {
             None => Ok(self.owned),
         }
     }
+}
+
 fn names(format: &Format) -> (String, String, String) {
     let Format::Custom(custom) = format else { panic!("{format:?}") };
     (custom.windows().to_owned(), custom.mac().to_owned(), custom.mime().to_owned())
@@ -81,7 +83,7 @@ fn a_copy_offers_the_shapes_and_the_web_map_and_no_plain_text() {
     ] {
         // The bytes of a copy are the shapes format's: the web page's copy is the fragment without the path of its drawing, which a marker never has.
         let fragment = diacraft_engine::native_fragment::marker(7);
-        let (mut item, notes) = shapes_item(Some(&fragment), "Alpha\nÜnïcødé ✓", platform);
+        let (mut item, notes) = copy_item(Some(&fragment), "Alpha\nÜnïcødé ✓", None, platform);
         assert!(notes.is_empty(), "{notes:?}");
         let formats = item.formats();
         assert_eq!(formats, [shapes_format().unwrap(), web_map_format().unwrap(), web_data_format(0).unwrap()]);
@@ -94,22 +96,22 @@ fn a_copy_offers_the_shapes_and_the_web_map_and_no_plain_text() {
     }
 }
 
-/// Bytes that are not the shapes format cannot be cut of a drawing's path, so they go under the shapes' own names only and never to the web page's copy
-/// And a note says the web page cannot read them.
+/// Bytes that are not the shapes format cannot be cut of a drawing's path, so they go under the shapes' own names only and never to the web page's copy,
+/// and a note says the web page cannot read them.
 #[test]
 fn bytes_that_are_no_fragment_never_reach_the_web_page_s_copy() {
-    let (item, notes) = shapes_item(Some(b"0123456789"), "", Platform::Unix);
+    let (item, notes) = copy_item(Some(b"0123456789"), "", None, Platform::Unix);
     assert_eq!(item.formats(), [shapes_format().unwrap()]);
     assert!(notes.iter().any(|n| n.contains("a web page cannot read")), "{notes:?}");
 }
 
-/// A copy that holds shapes offers no plain text (item 6, the owner's ruling of 2026-11-29): the labels travel in the shapes' format and in
+/// A copy that holds shapes offers no plain text (item 6): the labels travel in the shapes' format and in
 /// the HTML, and a program that prefers text does not take them in place of the picture.
 #[test]
 fn a_copy_of_shapes_offers_no_plain_text() {
     // A shapes-format marker, so the web page's copy goes too (sends only fragments there).
     let fragment = diacraft_engine::native_fragment::marker(7);
-    let (item, notes) = shapes_item(Some(&fragment), "Alpha\nÜnïcødé ✓", Platform::Unix);
+    let (item, notes) = copy_item(Some(&fragment), "Alpha\nÜnïcødé ✓", None, Platform::Unix);
     assert!(notes.is_empty(), "{notes:?}");
     assert_eq!(item.formats(), [shapes_format().unwrap(), web_map_format().unwrap(), web_data_format(0).unwrap()]);
     assert!(!item.formats().contains(&Format::Text), "{:?}", item.formats());
@@ -118,27 +120,27 @@ fn a_copy_of_shapes_offers_no_plain_text() {
 /// A copy of text alone still offers plain text: a text box's copy is text, not shapes.
 #[test]
 fn a_copy_of_text_alone_offers_plain_text() {
-    assert_eq!(shapes_item(None, "Beta", Platform::Unix).0.formats(), [Format::Text]);
+    assert_eq!(copy_item(None, "Beta", None, Platform::Unix).0.formats(), [Format::Text]);
 }
 
 /// Shapes with no label put no text there: none is made up.
 #[test]
 fn shapes_with_no_label_put_no_text() {
-    let (item, notes) = shapes_item(Some(&diacraft_engine::native_fragment::marker(3)), "", Platform::Unix);
+    let (item, notes) = copy_item(Some(&diacraft_engine::native_fragment::marker(3)), "", None, Platform::Unix);
     assert!(notes.is_empty(), "{notes:?}");
     assert!(!item.formats().contains(&Format::Text), "{:?}", item.formats());
     assert_eq!(item.formats().len(), 3);
     // With no shapes either there is nothing to put.
-    assert!(shapes_item(None, "", Platform::Unix).0.is_empty());
-    assert_eq!(shapes_item(None, "Beta", Platform::Unix).0.formats(), [Format::Text]);
+    assert!(copy_item(None, "", None, Platform::Unix).0.is_empty());
+    assert_eq!(copy_item(None, "Beta", None, Platform::Unix).0.formats(), [Format::Text]);
 }
 
 #[test]
 fn a_large_fragment_goes_without_the_web_copy_and_a_fragment_past_the_cap_leaves_no_text_either() {
-    let (item, notes) = shapes_item(Some(&vec![7_u8; MAX_WEB_COPY + 1]), "x", Platform::Unix);
+    let (item, notes) = copy_item(Some(&vec![7_u8; MAX_WEB_COPY + 1]), "x", None, Platform::Unix);
     assert_eq!(item.formats(), [shapes_format().unwrap()]);
     assert_eq!(notes.len(), 1, "{notes:?}");
-    let (item, notes) = shapes_item(Some(&vec![7_u8; diacraft_clipboard::MAX_OFFER_BYTES + 1]), "x", Platform::Unix);
+    let (item, notes) = copy_item(Some(&vec![7_u8; diacraft_clipboard::MAX_OFFER_BYTES + 1]), "x", None, Platform::Unix);
     assert!(item.is_empty(), "a copy that holds shapes offers no plain text when its shapes cannot go: {:?}", item.formats());
     assert!(!notes.is_empty());
 }
@@ -178,8 +180,6 @@ fn a_web_map_is_read_only_for_the_numbered_names_and_hostile_maps_find_nothing()
 
 fn key(format: &Format) -> String {
     format.mime_names()[0].to_owned()
-}
-
 }
 
 fn read(holding: &mut Holding, trust_own: bool) -> ShapesOffer {

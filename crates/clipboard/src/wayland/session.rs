@@ -1,3 +1,13 @@
+//! The compositor of the session.
+
+use std::os::fd::OwnedFd;
+
+use wl_clipboard_rs::paste::{self, ClipboardType, MimeType as PasteType, Seat};
+
+use super::Compositor;
+
+/// The compositor of the session.
+pub(super) struct Session;
 
 impl Compositor for Session {
     fn mime_types(&self) -> Result<Vec<String>, paste::Error> {

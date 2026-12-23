@@ -54,4 +54,5 @@ pub(super) fn marks(raw: &str) -> Vec<bool> {
 }
 
 #[cfg(test)]
+#[path = "../../../../unit-tests/crates/mermaid/src/label/markdown/tests.rs"]
 mod tests;

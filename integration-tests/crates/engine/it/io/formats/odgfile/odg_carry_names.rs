@@ -1,4 +1,4 @@
-//! Item 2: an `.odg` drawing whose `meta.xml` and `settings.xml` the model holds as bytes (a `meta.xml` that is not of the shape the fields hold,
+//! An `.odg` drawing whose `meta.xml` and `settings.xml` the model holds as bytes (a `meta.xml` that is not of the shape the fields hold,
 //! a `settings.xml` past the cap of a small part) goes to VSDX through `.diacraft` and back. The VSDX carrier refused both names, as entries the `.odg` package makes itself, so the
 //! save failed; they are the names the `.odg` model writer writes such bytes under, in place of the part it would make from fields, and they ride.
 
@@ -8,9 +8,9 @@ use diacraft_doc::{Format, Part};
 use diacraft_engine::Session;
 use serde_json::json;
 
-use crate::native_common::{Dir, opened};
-use crate::odg_build::{DRAWING, Drawing, package, rect};
 use crate::run;
+use crate::support::native_common::{Dir, opened};
+use crate::support::odg_build::{DRAWING, Drawing, package, rect};
 
 /// A `meta.xml` the reader keeps as bytes: its `office:meta` holds an attribute of its own, which no field of the model could keep.
 fn odd_meta() -> Vec<u8> {
@@ -61,18 +61,18 @@ fn gatef1_a_meta_and_settings_part_held_as_bytes_go_odg_to_diacraft_to_vsdx_to_d
     run(&mut s, "file.save_as", json!({ "path": dir.path("b.diacraft") }));
     let mut native = opened(&dir.path("b.diacraft"));
     assert_eq!(held(&native), first, "the .diacraft holds them as the .odg did");
-    // The save the gate found refused: a carried part named `meta.xml`.
+    // The save: a carried part named `meta.xml`.
     run(&mut native, "file.save_as", json!({ "path": dir.path("c.vsdx") }));
     let mut vsdx = opened(&dir.path("c.vsdx"));
     assert_eq!(held(&vsdx), first, "the VSDX file carries them and its read gives them back");
     run(&mut vsdx, "file.save_as", json!({ "path": dir.path("d.diacraft") }));
     let back = opened(&dir.path("d.diacraft"));
     assert_eq!(held(&back), first, "both come back equal");
-    // The `.odg` the `.diacraft` is saved as holds them under their own names, the bytes as they were: the names the carrier now lets ride are the ones the model writer writes
-    // such parts under. (The drawing that visited VSDX holds that format's package data too, which the `.odg` carrier is not yet written to hold.)
+    // The `.odg` the `.diacraft` is saved as holds them under their own names, the bytes as they were: the names are the ones the model writer writes such parts under.
+    // (The drawing that visited VSDX holds that format's package data too, which the `.odg` carrier is not yet written to hold.)
     let mut again = opened(&dir.path("b.diacraft"));
     run(&mut again, "file.save_as", json!({ "path": dir.path("e.odg") }));
     let written = dir.read("e.odg");
-    assert_eq!(crate::odg_build::part_bytes(&written, "meta.xml").as_deref(), Some(odd_meta().as_slice()));
-    assert_eq!(crate::odg_build::part_bytes(&written, "settings.xml").as_deref(), Some(big_settings().as_slice()));
+    assert_eq!(crate::support::odg_build::part_bytes(&written, "meta.xml").as_deref(), Some(odd_meta().as_slice()));
+    assert_eq!(crate::support::odg_build::part_bytes(&written, "settings.xml").as_deref(), Some(big_settings().as_slice()));
 }

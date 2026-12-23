@@ -1,4 +1,4 @@
-//! Copy Page as Picture in the window (`docs/editing-commands.md`): the page tab's
+//! Copy Page as Picture in the window (`docs/commands/clipboard.md`): the page tab's
 //! menu row and the window command `window.copyPagePicture`, the picture-only item of each system, and what a paste of it makes. The system clipboard is a host of the
 //! tests' own; no test reaches a real one.
 
@@ -15,7 +15,7 @@ use diacraft_ui_egui::{DiacraftApp, SystemClipboard};
 use egui::{Event, Modifiers, PointerButton, Pos2};
 use serde_json::json;
 
-use crate::clipboard_external_read::{Clip, read};
+use crate::host::clipboard_external_read::{Clip, read};
 use crate::support::{Rest, Window, click, elements_named, fast_window, input, move_to, run_command};
 
 /// A host that keeps every item it is handed, so that a test reads the formats whenever it likes.
@@ -24,9 +24,9 @@ struct Held {
     items: Vec<Item>,
 }
 
-type Shared = Arc<Mutex<Held>>;
-
 struct Recorder(Shared);
+
+type Shared = Arc<Mutex<Held>>;
 
 impl SystemClipboard for Recorder {
     fn put(&mut self, item: Item, _wake: Wake) -> Put {
@@ -295,11 +295,11 @@ fn the_page_tab_menu_has_copy_page_as_picture_after_duplicate_and_it_copies_the_
     let after = names.iter().position(|n| *n == "Duplicate").map(|at| names.get(at + 1).copied());
     assert_eq!(after, Some(Some("Copy Page as Picture")), "{names:?}");
     assert!(is_enabled(&w, "page-menu.Copy Page as Picture"));
-    crate::editing::key(&mut w, egui::Key::Escape, Modifiers::NONE);
+    crate::edit::text::editing::key(&mut w, egui::Key::Escape, Modifiers::NONE);
     for tab in [background, empty] {
         right_click_on(&mut w, &format!("page-tab.{tab}"));
         assert!(is_enabled(&w, "page-menu.Copy Page as Picture"), "the row is enabled on page {tab}");
-        crate::editing::key(&mut w, egui::Key::Escape, Modifiers::NONE);
+        crate::edit::text::editing::key(&mut w, egui::Key::Escape, Modifiers::NONE);
     }
     // A click copies the page of the tab: the background page.
     right_click_on(&mut w, &format!("page-tab.{background}"));
@@ -378,7 +378,7 @@ fn a_look_at_copy_page_as_picture() {
     bundled();
     let dir = std::path::PathBuf::from(std::env::var_os("COPYPAGEPIC_SHOTS").expect("COPYPAGEPIC_SHOTS names the folder to write to"));
     for (size, name) in [([1280.0_f32, 900.0_f32], "wide"), ([820.0, 640.0], "narrow")] {
-        let textures = crate::stencils::Textures::default();
+        let textures = crate::stencils::stencils::Textures::default();
         let (session, background) = fixture();
         let held = Shared::default();
         let app = DiacraftApp::new(session, None)
@@ -387,7 +387,9 @@ fn a_look_at_copy_page_as_picture() {
             .with_copy_platform(Platform::Windows);
         let mut w = crate::support::fast_window_with(app, size, textures.clone());
         w.rest();
-        let shot = |w: &Window, what: &str| crate::stencils::save_png(&dir.join(format!("{name}-{what}.png")), crate::stencils::paint(w, &textures));
+        let shot = |w: &Window, what: &str| {
+            crate::stencils::stencils::save_png(&dir.join(format!("{name}-{what}.png")), crate::stencils::stencils::paint(w, &textures))
+        };
         right_click_on(&mut w, &format!("page-tab.{background}"));
         shot(&w, "1-menu");
         click_on(&mut w, "page-menu.Copy Page as Picture");

@@ -75,6 +75,7 @@ fn close_asked(app: &mut DiacraftApp, ctx: &Context) {
 /// replaced by a close card that takes the roots of the frame the person closed in.
 #[test]
 fn a_close_is_not_raised_over_the_question_about_unsaved_changes_and_keeps_the_roots_it_was_raised_under() {
+    use diacraft_engine::file_access::{AutomationRoots, confine_automation, current};
     let dir = std::env::temp_dir().join(format!("diacraft-save-close-{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("a folder for the root");
     let roots = AutomationRoots::new(&[], &[dir.as_path()]).expect("a root").expect("roots");
@@ -83,6 +84,7 @@ fn a_close_is_not_raised_over_the_question_about_unsaved_changes_and_keeps_the_r
     app.execute("file.new", &json!({})).expect("a drawing");
     app.execute("page.add", &json!({})).expect("an edit, so that the drawing has unsaved changes");
     // A request asks (File > New, by a key it sent), under its roots.
+    confine_automation(Some(&roots), || app.ask_then(&ctx, Then::New));
     let under_roots = |app: &DiacraftApp| app.saving.asking_scope.clone().run(|| current().is_some());
     assert_eq!(app.saving.asking, Some(Then::New));
     assert!(under_roots(&app), "the question was raised under the request's roots");
@@ -107,6 +109,7 @@ fn a_close_with_no_card_up_asks_and_one_with_a_card_up_does_not() {
     let mut app = dirty();
     close_asked(&mut app, &ctx);
     assert_eq!(app.saving.asking, Some(Then::Close), "no card was up: the close asks");
+    for raise in [|s: &mut Saving| s.changed = Some(SaveAgain::InPlace), |s: &mut Saving| s.replacing = Some(Replacing::Save("a.vsdx".to_owned()))] {
         let mut app = dirty();
         raise(&mut app.saving);
         close_asked(&mut app, &ctx);
@@ -171,4 +174,16 @@ fn a_save_chooser_that_fails_is_said_and_still_clears_what_waited_on_the_save() 
     assert!(!app.save_dialog_open(), "no dialog is left waiting");
     assert_eq!(app.saving.after, None, "a close that waited on the save stays called off");
     assert!(!app.saving.may_close, "and nothing closed");
+}
+
+#[test]
+fn a_refusal_past_the_steps_is_said_as_any_other_refusal_is() {
+    let words = "the page is too large to recalculate".to_owned();
+    let past = EngineError::PastSteps { cmd: "shapedata.set".to_owned(), msg: words.clone() };
+    let failed = EngineError::Failed { cmd: "shapedata.set".to_owned(), msg: words };
+    assert_eq!(save_failure_text("Plan.vsdx", &past), save_failure_text("Plan.vsdx", &failed));
+    let exported = |e: &EngineError| crate::files::export::export_failure_text("Plan.pdf", e);
+    assert_eq!(exported(&past), exported(&failed));
+    assert_eq!(crate::features::data::file::words(&past), crate::features::data::file::words(&failed));
+    assert_eq!(crate::dialogs::shape_data::words(&past), crate::dialogs::shape_data::words(&failed));
 }

@@ -1,3 +1,4 @@
+//! The cells of a document that are not candidates, because there is no formula to work out.
 
 /// The cells of a document that are not candidates, because there is no formula to work out. Counted so that every cell is in one place.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -19,4 +20,3 @@ impl NotFormulas {
         self.value_only + self.no_formula + self.deleted
     }
 }
-

@@ -2,12 +2,12 @@ use diacraft_graphml::Graph;
 
 use super::{Levels, place};
 
+const GROUPS: &str = r#"<node id="g" yfiles.foldertype="group"><graph><node id="a"/><node id="h" yfiles.foldertype="group"><graph><node id="b"/></graph></node></graph></node><node id="c"/>"#;
+
 fn graph(body: &str) -> Graph {
     let text = format!("<graphml><graph>{body}</graph></graphml>");
     diacraft_graphml::read(text.as_bytes(), 1 << 30).unwrap().graphs.remove(0)
 }
-
-const GROUPS: &str = r#"<node id="g" yfiles.foldertype="group"><graph><node id="a"/><node id="h" yfiles.foldertype="group"><graph><node id="b"/></graph></node></graph></node><node id="c"/>"#;
 
 /// An edge is laid out among the nodes beside each other that hold its two ends.
 #[test]

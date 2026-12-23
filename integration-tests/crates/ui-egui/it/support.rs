@@ -10,6 +10,7 @@ use diacraft_ui_egui::clock::Clock;
 use diacraft_ui_egui::render_worker::bundled_drawer;
 use diacraft_ui_egui::snap_reader::SnapReader;
 use diacraft_ui_egui::{ControlRequest, DiacraftApp};
+use egui::epaint::{ClippedPrimitive, Primitive, Vertex};
 use egui::{Vec2, ViewportCommand, ViewportId};
 use egui_kittest::Harness;
 use serde_json::Value;
@@ -121,6 +122,8 @@ impl Rest for Window {
     fn advance(&mut self, by: Duration) {
         self.state().clock().advance(by);
     }
+}
+
 /// The app with a clock that stands still until the test advances it ([`Rest::advance`]), unless the test gave it a clock of its own. **Every window of the
 /// tests has one**: the window's timed work (a picture drawn again at rest, a failed drawing asked for again, an edit's outline kept while the picture
 /// catches up) then happens when the test lets time pass and not when the machine is slow (`clock.rs`).
@@ -130,8 +133,10 @@ fn with_test_clock(app: DiacraftApp) -> DiacraftApp {
 
 /// The app with the index of a page's shapes made ready for a drag on the test's thread, inside the frame that asks (`snap_reader.rs`): a thread would answer in whatever
 /// frame the machine got to it, and a drag's first frames would snap or not by the load. A test of the reader's thread gives its own ([`DiacraftApp::with_snap_reader`]).
+/// So are the data files read, unless the test gave the reader ([`DiacraftApp::with_data_reader`]).
 fn with_inline_reads(app: DiacraftApp) -> DiacraftApp {
     let app = app.with_inline_dictionaries();
+    let app = if app.data_reader_is_set() { app } else { app.with_inline_data_reads() };
     if app.snap_reader_is_set() { app } else { app.with_snap_reader(SnapReader::inline()) }
 }
 
@@ -153,7 +158,7 @@ fn test_clock() -> Clock {
 /// Lays the window's text out as the shipped window does. **A test window is stricter than the app**: `egui_kittest` turns on egui's `MissingGlyphPolicy::Panic`, so that
 /// a character no face draws (a label of ours with an arrow the bundled faces lack) is a failing test and not a box nobody sees. The shipped window never sets it, and
 /// egui's own default, which eframe keeps on the desktop and in the browser, is `Tofu`: a box, no panic. A test that puts a person's text in front of the window (a name
-/// typed, pasted or read from a file, in any script) calls this first, or it fails on the harness and not on the window (`tests/it/glyphs.rs`).
+/// typed, pasted or read from a file, in any script) calls this first, or it fails on the harness and not on the window (`integration-tests/crates/ui-egui/it/window/fonts/glyphs.rs`).
 pub fn as_shipped(window: &Window) {
     window.ctx.set_missing_glyph_policy(egui::MissingGlyphPolicy::Tofu);
 }
@@ -329,9 +334,8 @@ pub fn working(window: &Window) -> bool {
         || app.opening_address()
         || app.opening_web_page()
         || app.previewing_now()
+        || app.data_graphic_pictures_waiting(&window.ctx)
         || app.picture_state()["busy"].as_bool().unwrap_or(false)
-}
-
 }
 
 /// Clicks the button named `name`, and gives the two frames its answer needs. Not [`Rest::rest`]: the click may start a dialog or a file
@@ -346,4 +350,41 @@ pub fn press(w: &mut Window, name: &str) {
 /// The controls the last frame drew whose names start with `prefix`: name, where, and whether each can be used.
 pub fn elements_named(window: &Window, prefix: &str) -> Vec<(String, egui::Rect, bool)> {
     window.state().elements().iter().filter(|e| e.name.starts_with(prefix)).map(|e| (e.name.clone(), e.rect, e.enabled)).collect()
+}
+
+/// What the window's last frame drew at `pos`, in software: the flat-coloured triangles of the frame, in the order they were painted, each only inside its own clip rectangle (text and
+/// pictures take their colours from a texture, and are left out). Colours are premultiplied, as the frame's are.
+pub fn colour_at(window: &Window, pos: egui::Pos2) -> [f32; 4] {
+    let output = window.output();
+    let mut seen = [0.0_f32; 4];
+    for ClippedPrimitive { clip_rect, primitive } in window.ctx.tessellate(output.shapes.clone(), output.pixels_per_point) {
+        let Primitive::Mesh(mesh) = primitive else { continue };
+        if !clip_rect.contains(pos) {
+            continue;
+        }
+        for corners in mesh.indices.as_chunks::<3>().0 {
+            let v: Vec<Vertex> = corners.iter().filter_map(|i| mesh.vertices.get(*i as usize).copied()).collect();
+            if v.len() != 3 || v[0].uv != v[1].uv || v[1].uv != v[2].uv {
+                continue;
+            }
+            let (a, b, c) = (v[0].pos, v[1].pos, v[2].pos);
+            let det = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+            if det.abs() < 1.0e-9 {
+                continue;
+            }
+            let wa = ((b.x - pos.x) * (c.y - pos.y) - (b.y - pos.y) * (c.x - pos.x)) / det;
+            let wb = ((c.x - pos.x) * (a.y - pos.y) - (c.y - pos.y) * (a.x - pos.x)) / det;
+            let wc = 1.0 - wa - wb;
+            if wa < -1.0e-4 || wb < -1.0e-4 || wc < -1.0e-4 {
+                continue;
+            }
+            let colour = |k: usize| v[k].color.to_array().map(|n| f32::from(n) / 255.0);
+            let (ca, cb, cc) = (colour(0), colour(1), colour(2));
+            let src: Vec<f32> = (0..4).map(|k| wa * ca[k] + wb * cb[k] + wc * cc[k]).collect();
+            for k in 0..4 {
+                seen[k] = src[k] + seen[k] * (1.0 - src[3]);
+            }
+        }
+    }
+    seen
 }

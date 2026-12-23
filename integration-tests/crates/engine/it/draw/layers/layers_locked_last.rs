@@ -1,4 +1,4 @@
-//! The last layer gaps left, and (Lock "stops shapes on the layer from being selected, moved or edited").
+//! The layer rules (Lock "stops shapes on the layer from being selected, moved or edited").
 //!
 //! 1. In both `.odg` writers a layer's flags come from the row the person changed; with none changed the first page decides; of two changed rows, the later page's.
 //! 2. A group with a member on a locked layer refuses a delete, a cut and an ungroup, and a container with one refuses a disband; a copy of such a group is made, and
@@ -12,12 +12,13 @@ use diacraft_doc::{Owner, SectionKey};
 use diacraft_engine::{EngineError, Session};
 use serde_json::{Value as Json, json};
 
-use crate::container::{boxed, members};
-use crate::edit::{doc, drop_shape, id_of};
+use crate::draw::container::container::{boxed, members};
+use crate::draw::shapes::edit::{doc, drop_shape, id_of};
 use crate::{blank_session, check_session, run, snapshot};
 
 /// The layers of the drawings below: after LibreOffice's five, `Notes` (shown on paper only), `Pins` (written unprotected) and `Plain` (no flag written).
 const LAYERS: &str = "<draw:layer draw:name=\"Notes\" draw:display=\"printer\"/><draw:layer draw:name=\"Pins\" draw:protected=\"false\"/><draw:layer draw:name=\"Plain\"/>";
+
 /// The shape `id` of page `page` as it is (a copy), or `None` when the page holds none.
 fn shape_on(s: &Session, page: u32, id: u32) -> Option<diacraft_doc::Shape> {
     let doc = s.document()?;
@@ -44,7 +45,7 @@ fn says_left(answer: &Json, id: u32) -> bool {
     n.contains(&format!("container {id} is on layer")) && n.contains("\"Frozen\"") && n.contains("left as it was")
 }
 
-// ---------- 2. A group with a member on a locked layer ----------
+// ---------- 2. a group with a member on a locked layer ----------
 
 /// A group `g` on no layer of a rectangle `a` (on no layer) and a rectangle `b` on `Frozen` (locked), and a rectangle `c` beside it.
 fn group_page() -> (Session, [u32; 4]) {
@@ -57,7 +58,7 @@ fn group_page() -> (Session, [u32; 4]) {
     (s, [a, b, c, g])
 }
 
-/// Whether `e` is the refusal of for the member `member` of the group `group`.
+/// Whether `e` is the refusal for the member `member` of the group `group`.
 fn is_group_refusal(e: &EngineError, member: u32, group: u32, what: &str) -> bool {
     let w = words(e);
     w.contains(&format!("shape {member} in group {group} is on layer")) && w.contains("\"Frozen\"") && w.contains(&format!("is not {what}"))
@@ -299,7 +300,7 @@ fn a_theme_writes_no_cell_into_a_shape_on_a_locked_layer_and_counts_them() {
     // The master the shapes on the locked layer stand for is not linked, which would change them: the others link the style themselves.
     let style = links(&s, a).1;
     assert!(style.is_some_and(|id| id != 0), "a shape on no layer follows the theme");
-    assert_eq!(crate::theme_master_links::follows(doc(&s), 1, b), (Some(0), Some(0), Some(0)), "the master is on the root, as it was");
+    assert_eq!(crate::theme::style::theme_master_links::follows(doc(&s), 1, b), (Some(0), Some(0), Some(0)), "the master is on the root, as it was");
     assert_eq!(links(&s, m1), (style, style, style), "a member on no layer follows it");
     assert_eq!(shape_on(&s, 1, b).unwrap().sheet.links, b_was.sheet.links, "no link is written into the shape on the locked layer");
     assert_eq!(shape_on(&s, 1, m2).unwrap().sheet.links, m2_was.sheet.links, "nor into the member on it");
@@ -310,7 +311,7 @@ fn a_theme_writes_no_cell_into_a_shape_on_a_locked_layer_and_counts_them() {
     assert_eq!(out["locked"], json!(0), "{out}");
     // Unlocked, it follows the theme, through its master's shape: no instance of the master is held any more, so the master takes the links, and the shapes that linked
     // the style themselves give theirs up.
-    assert_eq!(crate::theme_master_links::follows(doc(&s), 1, b), (style, style, style), "unlocked, it follows the theme");
+    assert_eq!(crate::theme::style::theme_master_links::follows(doc(&s), 1, b), (style, style, style), "unlocked, it follows the theme");
     for id in [a, b, m1, m2] {
         assert_eq!(links(&s, id), (None, None, None), "shape {id} holds no link of its own");
     }
@@ -342,21 +343,21 @@ fn rows_of(doc: &diacraft_doc::Document, page: usize) -> Vec<(String, f64, f64, 
 
 /// The package without DiaCraft's document file and its folder: what a program that drops DiaCraft's data reads.
 fn without_diacraft(bytes: &[u8]) -> Vec<u8> {
-    let parts = ["content.xml", "styles.xml", "meta.xml"].map(|name| (name.to_owned(), crate::odg_build::part_of(bytes, name).into_bytes()));
-    crate::odg_build::package(crate::odg_build::DRAWING, parts.to_vec())
+    let parts = ["content.xml", "styles.xml", "meta.xml"].map(|name| (name.to_owned(), crate::support::odg_build::part_of(bytes, name).into_bytes()));
+    crate::support::odg_build::package(crate::support::odg_build::DRAWING, parts.to_vec())
 }
-
 
 /// A drawing of `pages` pages, each with a rectangle (`A`, `B`, `C`), whose document's layer set declares [`LAYERS`]; with `own`, the first page has a layer set of its own
 /// that declares them too, and the document's set none of them.
+#[expect(clippy::cast_precision_loss, reason = "the three pages are indexed below three, exact in f64")]
 fn layered(pages: usize, own: bool) -> Vec<u8> {
-    let mut drawing = crate::odg_build::Drawing::new();
+    let mut drawing = crate::support::odg_build::Drawing::new();
     for (k, name) in ["A", "B", "C"].iter().take(pages).enumerate() {
-        drawing = drawing.page(&crate::odg_build::rect(name, (2.0 + k as f64, 2.0, 4.0, 2.0), ""));
+        drawing = drawing.page(&crate::support::odg_build::rect(name, (2.0 + k as f64, 2.0, 4.0, 2.0), ""));
     }
     let bytes = drawing.bytes();
-    let mut styles = crate::odg_build::part_of(&bytes, "styles.xml");
-    let mut content = crate::odg_build::part_of(&bytes, "content.xml");
+    let mut styles = crate::support::odg_build::part_of(&bytes, "styles.xml");
+    let mut content = crate::support::odg_build::part_of(&bytes, "content.xml");
     if own {
         let at = content.find("<draw:page ").unwrap();
         let open = at + content[at..].find('>').unwrap() + 1;
@@ -364,23 +365,23 @@ fn layered(pages: usize, own: bool) -> Vec<u8> {
     } else {
         styles = styles.replace("</draw:layer-set>", &format!("{LAYERS}</draw:layer-set>"));
     }
-    crate::odg_build::package(
-        crate::odg_build::DRAWING,
+    crate::support::odg_build::package(
+        crate::support::odg_build::DRAWING,
         vec![
             ("content.xml".to_owned(), content.into_bytes()),
             ("styles.xml".to_owned(), styles.into_bytes()),
-            ("meta.xml".to_owned(), crate::odg_build::part_of(&bytes, "meta.xml").into_bytes()),
+            ("meta.xml".to_owned(), crate::support::odg_build::part_of(&bytes, "meta.xml").into_bytes()),
         ],
     )
 }
 
 /// The layer tags of the document's set of a saved package.
 fn doc_tags(bytes: &[u8]) -> Vec<String> {
-    layer_tags(&crate::odg_build::part_of(bytes, "styles.xml"))
+    layer_tags(&crate::support::odg_build::part_of(bytes, "styles.xml"))
 }
 
 /// Opens `name` in `dir` again and checks that each page has the layers `want` says and that a second save writes the same bytes.
-fn reopens_as(dir: &crate::odg_build::Dir, name: &str, pages: &[u32], want: &[Json]) {
+fn reopens_as(dir: &crate::support::odg_build::Dir, name: &str, pages: &[u32], want: &[Json]) {
     let bytes = std::fs::read(dir.path(name)).unwrap();
     let mut back = Session::isolated();
     run(&mut back, "file.open", json!({"path": dir.path(name)}));
@@ -395,8 +396,8 @@ fn reopens_as(dir: &crate::odg_build::Dir, name: &str, pages: &[u32], want: &[Js
 /// the later decides. Reopened, each page has its layers, and a second save writes the same bytes.
 #[test]
 fn an_odg_layers_flags_come_from_the_row_that_changed_and_of_two_from_the_later_page() {
-    let dir = crate::odg_build::Dir::new();
-    let mut s = crate::odg_build::open_bytes_in(&dir, "a.odg", &layered(3, false));
+    let dir = crate::support::odg_build::Dir::new();
+    let mut s = crate::support::odg_build::open_bytes_in(&dir, "a.odg", &layered(3, false));
     let pages: Vec<u32> = s.document().unwrap().pages.iter().map(|p| p.id).collect();
     run(&mut s, "layer.set", json!({"layer": "Pins", "lock": true, "page": pages[0]}));
     run(&mut s, "layer.set", json!({"layer": "Notes", "visible": true, "page": pages[1]}));
@@ -411,25 +412,25 @@ fn an_odg_layers_flags_come_from_the_row_that_changed_and_of_two_from_the_later_
     assert!(tag_named(&tags, "Plain").contains("draw:display=\"printer\""), "of pages 2 and 3, which both changed Plain, page 3: {tags:?}");
     assert_eq!(tags.len(), 8, "no layer is added or lost: {tags:?}");
     // Another program reads the markup alone: every page has the set's flags.
-    let (bare, _) = crate::odg_build::read_back(&without_diacraft(&bytes));
+    let (bare, _) = crate::support::odg_build::read_back(&without_diacraft(&bytes));
     assert_eq!(rows_of(&bare, 0), [("Notes".into(), 1.0, 1.0, 0.0), ("Pins".into(), 1.0, 1.0, 1.0), ("Plain".into(), 0.0, 1.0, 0.0)]);
     reopens_as(&dir, "a.odg", &pages, &want);
     // No row changed: the file's flags stay, bytes and all.
-    let mut s = crate::odg_build::open_bytes_in(&dir, "b.odg", &layered(2, false));
-    let a = crate::odg_build::id_of(s.document().unwrap(), 0, "A");
+    let mut s = crate::support::odg_build::open_bytes_in(&dir, "b.odg", &layered(2, false));
+    let a = crate::support::odg_build::id_of(s.document().unwrap(), 0, "A");
     run(&mut s, "shape.move", json!({"ids": [a], "dx": 0.5, "dy": 0.0, "page": pages[0]}));
     run(&mut s, "file.save", json!({}));
     let tags = doc_tags(&std::fs::read(dir.path("b.odg")).unwrap());
     assert_eq!(tags, doc_tags(&layered(2, false)), "an edit that changes no layer leaves the set as the file had it");
 }
 
-/// The model writer: a drawing with no `.odg` file has no row that changed (no layer set says what the rows were), so the first page that has a layer decides its flags,
-/// as before; a page whose rows differ keeps them in DiaCraft's document file. Reopened, each page has its layers.
+/// The model writer: a drawing with no `.odg` file has no row that changed (no layer set says what the rows were), so the first page that has a layer decides its flags;
+/// a page whose rows differ keeps them in DiaCraft's document file. Reopened, each page has its layers.
 #[test]
 fn a_drawing_with_no_odg_file_gives_each_layer_the_first_pages_flags() {
-    let dir = crate::odg_build::Dir::new();
+    let dir = crate::support::odg_build::Dir::new();
     let mut s = blank_session();
-    let second = run(&mut s, "page.add", json!({"name": "Second"}))["id"].as_u64().unwrap() as u32;
+    let second = u32::try_from(run(&mut s, "page.add", json!({"name": "Second"}))["id"].as_u64().unwrap()).unwrap();
     run(&mut s, "layer.add", json!({"name": "Notes", "print": false, "page": 1}));
     run(&mut s, "layer.add", json!({"name": "Notes", "visible": false, "lock": true, "page": second}));
     let want: Vec<Json> = [1, second].iter().map(|p| run(&mut s, "layer.list", json!({"page": p}))["layers"].clone()).collect();
@@ -440,14 +441,14 @@ fn a_drawing_with_no_odg_file_gives_each_layer_the_first_pages_flags() {
     reopens_as(&dir, "m.odg", &[1, second], &want);
 }
 
-/// Gap 5: a page with a layer set of its own (a `draw:layer-set` in its `draw:page`) has a changed `Visible`, `Print` or `Lock` written in that set, in place or added, as the
-/// document's set has; the document's set is left as it was. Another program reads the new flags from the markup alone; reopened, the page has its layers, and a
+/// A page with a layer set of its own (a `draw:layer-set` in its `draw:page`) has a changed `Visible`, `Print` or `Lock` written in that set, in place or added, as the
+/// document's set has; the document's set is left unchanged. Another program reads the new flags from the markup alone; reopened, the page has its layers, and a
 /// second save writes the same bytes.
 #[test]
 fn a_pages_own_layer_set_has_its_new_flags_written() {
-    let dir = crate::odg_build::Dir::new();
+    let dir = crate::support::odg_build::Dir::new();
     let file = layered(2, true);
-    let mut s = crate::odg_build::open_bytes_in(&dir, "a.odg", &file);
+    let mut s = crate::support::odg_build::open_bytes_in(&dir, "a.odg", &file);
     let pages: Vec<u32> = s.document().unwrap().pages.iter().map(|p| p.id).collect();
     assert_eq!(rows_of(s.document().unwrap(), 0), [("Notes".into(), 0.0, 1.0, 0.0), ("Pins".into(), 1.0, 1.0, 0.0), ("Plain".into(), 1.0, 1.0, 0.0)]);
     run(&mut s, "layer.set", json!({"layer": "Notes", "visible": true, "page": pages[0]}));
@@ -456,13 +457,48 @@ fn a_pages_own_layer_set_has_its_new_flags_written() {
     let want: Vec<Json> = pages.iter().map(|p| run(&mut s, "layer.list", json!({"page": p}))["layers"].clone()).collect();
     run(&mut s, "file.save", json!({}));
     let bytes = std::fs::read(dir.path("a.odg")).unwrap();
-    let own = layer_tags(&crate::odg_build::content_of(&bytes));
+    let own = layer_tags(&crate::support::odg_build::content_of(&bytes));
     assert!(tag_named(&own, "Notes").contains("draw:display=\"always\""), "{own:?}");
     assert!(tag_named(&own, "Pins").contains("draw:protected=\"true\"") && !tag_named(&own, "Pins").contains("display"), "{own:?}");
     assert!(tag_named(&own, "Plain").contains("draw:display=\"none\"") && !tag_named(&own, "Plain").contains("protected"), "{own:?}");
     assert_eq!(own.len(), 3, "no layer is added or lost: {own:?}");
     assert_eq!(doc_tags(&bytes), doc_tags(&file), "the document's set is left as it was");
-    let (bare, _) = crate::odg_build::read_back(&without_diacraft(&bytes));
+    let (bare, _) = crate::support::odg_build::read_back(&without_diacraft(&bytes));
     assert_eq!(rows_of(&bare, 0), [("Notes".into(), 1.0, 1.0, 0.0), ("Pins".into(), 1.0, 1.0, 1.0), ("Plain".into(), 0.0, 0.0, 0.0)]);
     reopens_as(&dir, "a.odg", &pages, &want);
+}
+
+/// Change Shape takes the members of a group master's instance away as a delete does, so one on a locked layer refuses it.
+#[test]
+fn a_shape_with_a_member_on_a_locked_layer_is_not_changed_for_another_master() {
+    let mut s = blank_session();
+    let class = id_of(&run(&mut s, "shape.drop", json!({"master": "uml-class.class", "stencil": "uml-class", "page": 1, "x": 3, "y": 5})));
+    let member = id_of(&run(&mut s, "shape.members", json!({"id": class}))["members"][0]);
+    run(&mut s, "layer.add", json!({"name": "Frozen"}));
+    run(&mut s, "layer.assign", json!({"ids": [member], "layers": ["Frozen"]}));
+    run(&mut s, "layer.set", json!({"layer": "Frozen", "lock": true}));
+    let before = snapshot(&s);
+    for (command, params) in [("shape.delete", json!({"ids": [class]})), ("shape.change", json!({"ids": [class], "master": "ellipse"}))] {
+        let answer = s.execute(command, &params);
+        assert!(answer.is_err(), "{command} took a shape on a locked layer away: {answer:?}");
+        assert_eq!(snapshot(&s), before, "{command}: a refusal changes nothing");
+    }
+}
+
+/// A callout that is a group goes with the shape it is tied to, so a member of it on a locked layer refuses that delete as it refuses the callout's own.
+#[test]
+fn a_callout_that_holds_a_shape_on_a_locked_layer_is_not_deleted_with_the_shape_it_is_tied_to() {
+    let mut s = blank_session();
+    let target = drop_shape(&mut s, "rectangle", 4.0, 5.0);
+    let callout = id_of(&run(&mut s, "callout.insert", json!({"style": "cove_brace", "ids": [target], "text": "hi"})));
+    let member = id_of(&run(&mut s, "shape.members", json!({"id": callout}))["members"][0]);
+    run(&mut s, "layer.add", json!({"name": "Frozen"}));
+    run(&mut s, "layer.assign", json!({"ids": [member], "layers": ["Frozen"]}));
+    run(&mut s, "layer.set", json!({"layer": "Frozen", "lock": true}));
+    let before = snapshot(&s);
+    for (command, id) in [("shape.delete", callout), ("edit.cut", target), ("shape.delete", target)] {
+        let answer = s.execute(command, &json!({"ids": [id]}));
+        assert!(answer.is_err(), "{command} of shape {id} took a shape on a locked layer away: {answer:?}");
+        assert_eq!(snapshot(&s), before, "{command} of shape {id}: a refusal changes nothing");
+    }
 }

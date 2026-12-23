@@ -107,4 +107,5 @@ fn number_in_name(name: &str) -> Option<u32> {
 }
 
 #[cfg(test)]
+#[path = "../../../unit-tests/crates/native/src/numbering/tests.rs"]
 mod tests;

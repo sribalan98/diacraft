@@ -1,3 +1,5 @@
+//! Kani proof that the first seed of a sketch is a whole number from 1 to 65,535 for every key ([`seed_from`]).
+
 use super::*;
 
 /// `seed_from` (`1 + (splitmix64(key) mod 65535)`) for **every** key: a whole number from 1 to 65,535, never 0, so a seed written is never the 0 that asks for

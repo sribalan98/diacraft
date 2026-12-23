@@ -6,10 +6,11 @@
 //!
 //! **The built-in values of S-R9** are part of the type: a number or a flag that no style sets reads as its [`Ty`] says, so that no consumer decides a default of its own.
 
+/// The longest text read as a number, in bytes: the read's one cap. A decimal number past it is far past any range of a style, and is a bad value.
+pub use crate::limits::MAX_NUMBER_BYTES;
 use std::fmt;
 
-use crate::decode::trim_js;
-
+use crate::read::decode::trim_js;
 
 /// Declares [`Key`]: its variants, their names in a style, and how each is read.
 macro_rules! keys {
@@ -89,6 +90,8 @@ keys! {
     ImageAspect = "imageAspect" => Ty::Flag(true),
     /// `horizontal`: the label runs along the shape; off turns it a quarter (S-R20).
     Horizontal = "horizontal" => Ty::Flag(true),
+    /// `nl2Br`: each line feed of an HTML label breaks the line (S-R26).
+    Nl2Br = "nl2Br" => Ty::Flag(true),
     /// `connectable`: connectors may be attached.
     Connectable = "connectable" => Ty::Flag(true),
     /// `movable` (S-R21, M-PROTECT).
@@ -232,7 +235,7 @@ keys! {
     DashPattern = "dashPattern" => Ty::Text,
     /// `jumpStyle`: the jump where a connector crosses another (S-R32).
     JumpStyle = "jumpStyle" => Ty::Text,
-    /// `defaultLabelBackgroundColor`: `page` and others.
+    /// `defaultLabelBackgroundColor`: known, and it changes nothing.
     DefaultLabelBackgroundColor = "defaultLabelBackgroundColor" => Ty::Text,
     /// `portConstraint`: the sides a floating end may use (S-R30).
     PortConstraint = "portConstraint" => Ty::Text,
@@ -240,6 +243,12 @@ keys! {
     SourcePortConstraint = "sourcePortConstraint" => Ty::Text,
     /// `targetPortConstraint` (S-R30).
     TargetPortConstraint = "targetPortConstraint" => Ty::Text,
+    /// `portConstraintRotation=1`: the shape's own `rotation` turns the sides its end may use (S-R30).
+    PortConstraintRotation = "portConstraintRotation" => Ty::Flag(false),
+    /// `routingCenterX`: how far right of its centre, by this share of its width, a right-angle connector's end is in line with a shape (S-R58).
+    RoutingCenterX = "routingCenterX" => Ty::Num(Some(0.0)),
+    /// `routingCenterY`: how far below its centre, by this share of its height, a right-angle connector's end is level with a shape (S-R58).
+    RoutingCenterY = "routingCenterY" => Ty::Num(Some(0.0)),
     /// `resIcon`: the icon a library shape names (M-KEEP).
     ResIcon = "resIcon" => Ty::Text,
     /// `prIcon`: the icon a library shape names (M-KEEP).
@@ -256,10 +265,8 @@ const VERTICAL: &[&str] = &["top", "middle", "bottom"];
 const COMPASS: &[&str] = &["east", "south", "west", "north"];
 /// `horizontal` and `vertical`: `elbow`.
 const ELBOW: &[&str] = &["horizontal", "vertical"];
-// ------------------------------------------------------------------------------------------------------------------------------------------------------------ numbers
 
-/// The longest text read as a number, in bytes. A decimal number past it is far past any range of a style, and is a bad value.
-pub const MAX_NUMBER_BYTES: usize = 64;
+// ------------------------------------------------------------------------------------------------------------------------------------------------------------ numbers
 
 /// How the value of a key is read. A value that does not read this way is a bad value (S-R5, S-R17): the key is dropped, so that the built-in value of S-R9 applies, and one
 /// `drawio_style_bad_value` names the key.
@@ -281,7 +288,6 @@ pub enum Ty {
 impl Key {
     /// How many keys there are: the size of the table a style is resolved in.
     pub const COUNT: usize = Key::ALL.len();
-
 }
 
 impl fmt::Display for Key {
@@ -304,8 +310,8 @@ pub fn parse_decimal(text: &str) -> Option<f64> {
     if n.is_finite() { Some(if n == 0.0 { 0.0 } else { n }) } else { None }
 }
 
-/// Whether `t` is a decimal literal: `[+-]? (digits [. digits?]? | . digits) ([eE] [+-]? digits)?`.
-fn is_decimal(t: &[u8]) -> bool {
+/// Whether `t` is a decimal literal: `[+-]? (digits [. digits?]? | . digits) ([eE] [+-]? digits)?`, and nothing else. It trims nothing: each caller takes off its own white space.
+pub(crate) fn is_decimal(t: &[u8]) -> bool {
     let mut i = 0;
     if matches!(t.first(), Some(b'+' | b'-')) {
         i += 1;
@@ -352,7 +358,7 @@ pub fn parse_flag(text: &str) -> bool {
 // ------------------------------------------------------------------------------------------------------------------------------------------------------------ names that stand for text
 
 /// The `n` of a value that is `def(n)` (S-R3): only digits are accepted, and a number too large to name a `def` names none. The consumer looks the `def` up and
-/// takes its text in place of the value; **a style's text is never expanded**, so a picture shared by a thousand shapes is held once (design, "Style compression by reference").
+/// takes its text in place of the value; **a style's text is never expanded**, so a picture shared by a thousand shapes is held once.
 pub fn def_ref(value: &str) -> Option<usize> {
     let digits = value.strip_prefix("def(")?.strip_suffix(')')?;
     if digits.is_empty() || digits.len() > 18 || !digits.bytes().all(|c| c.is_ascii_digit()) {

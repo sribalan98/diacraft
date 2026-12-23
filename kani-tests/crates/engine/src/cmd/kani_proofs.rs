@@ -1,113 +1,141 @@
+//! Kani harnesses of `cmd::file`: the path a save takes from its working file and its target name, and the OpenDocument type an extension names.
 
-/// A working file of a drawing from a number below 4: none (a new drawing), `.diacraft`, VSDX, `.odg`.
-fn working_of(n: u8) -> Option<crate::file::FileFormat> {
-    use crate::file::FileFormat;
-    match n {
-        0 => None,
-        1 => Some(FileFormat::Diacraft),
-        2 => Some(FileFormat::Vsdx),
-        _ => Some(FileFormat::Odg),
-    }
+use super::file::{SavePath, Target, Why, save_path};
+use crate::file::{DrawioImage, FileFormat};
+
+/// Any one of the values listed, each beside the variant it is of. The variants are the arms of a `match` with none for the rest: a new variant does not compile until it is listed, and
+/// every value listed is drawn.
+macro_rules! any_of {
+    ($type:ty: $($variant:pat => $value:expr),+ $(,)?) => {{
+        let _listed: fn($type) = |value| match value {
+            $($variant => (),)+
+        };
+        let values = [$($value),+];
+        let at: usize = kani::any();
+        kani::assume(at < values.len());
+        values[at]
+    }};
 }
 
-/// A kind of `.diacraft` file from a number below 3.
-fn kind_of(n: u8) -> diacraft_native::Kind {
-    match n {
-        0 => diacraft_native::Kind::Drawing,
-        1 => diacraft_native::Kind::Stencil,
-        _ => diacraft_native::Kind::Template,
-    }
+/// Any working file of a drawing: none (a new drawing), or a file of any format.
+fn any_working() -> Option<FileFormat> {
+    any_of!(Option<FileFormat>:
+        None => None,
+        Some(FileFormat::Diacraft) => Some(FileFormat::Diacraft),
+        Some(FileFormat::Vsdx) => Some(FileFormat::Vsdx),
+        Some(FileFormat::Odg) => Some(FileFormat::Odg),
+        Some(FileFormat::Drawio) => Some(FileFormat::Drawio),
+        Some(FileFormat::Excalidraw) => Some(FileFormat::Excalidraw),
+    )
 }
 
-/// One of the six VSDX types from a number below 3 and whether it allows macros.
-fn variant_of(n: u8, macro_enabled: bool) -> diacraft_vsdx::Variant {
-    let kind = match n {
-        0 => diacraft_vsdx::Kind::Drawing,
-        1 => diacraft_vsdx::Kind::Stencil,
-        _ => diacraft_vsdx::Kind::Template,
-    };
-    diacraft_vsdx::Variant { kind, macro_enabled }
+/// Any target of a save: every variant, with any kind, type or picture it can name.
+fn any_target() -> Target {
+    any_of!(Target:
+        Target::Diacraft(_) => Target::Diacraft(any_native_kind()),
+        Target::Vsdx(_) => Target::Vsdx(any_vsdx_type()),
+        Target::Odg(_) => Target::Odg(any_opendocument_type()),
+        Target::Drawio => Target::Drawio,
+        Target::DrawioImage(_) => Target::DrawioImage(any_drawio_image()),
+        Target::Excalidraw => Target::Excalidraw,
+        Target::Other => Target::Other,
+    )
 }
 
-/// or not, and every target (each of the three `.diacraft` kinds, each of the six VSDX types, `.odg` and `.otg`, a name of no type). The laws of the table of its documentation, each
-/// two-sided: a stencil as an OpenDocument file is refused exactly for such a target and a stencil; a name of no type is refused with the working file it was asked for; `.diacraft` of a
-/// kind is that kind whatever the drawing is; a VSDX type splices exactly for a VSDX drawing, into that type, is written from the model exactly for a `.diacraft` drawing and a new one,
-/// and is written from the model for an `.odg` drawing too (a save across); an `.odg` or `.otg` is spliced exactly for an `.odg` drawing that is no stencil, written from the model exactly for a
-/// `.diacraft` drawing, a new one and a VSDX drawing that are no stencil (a save across), each in the kind the name says; no OpenDocument target gives a VSDX path and no VSDX target an
-/// OpenDocument one, and the only refusals are a stencil as an OpenDocument file and a name of no type. It never panics.
+/// Any of the three kinds of `.diacraft` file.
+fn any_native_kind() -> diacraft_native::Kind {
+    use diacraft_native::Kind;
+    any_of!(Kind: Kind::Drawing => Kind::Drawing, Kind::Stencil => Kind::Stencil, Kind::Template => Kind::Template)
+}
+
+/// Any of the six VSDX types.
+fn any_vsdx_type() -> diacraft_vsdx::Variant {
+    use diacraft_vsdx::Kind;
+    let kind = any_of!(Kind: Kind::Drawing => Kind::Drawing, Kind::Stencil => Kind::Stencil, Kind::Template => Kind::Template);
+    diacraft_vsdx::Variant { kind, macro_enabled: kani::any() }
+}
+
+/// `.odg` or `.otg`.
+fn any_opendocument_type() -> diacraft_odg::Variant {
+    use diacraft_odg::Variant;
+    any_of!(Variant: Variant::Drawing => Variant::Drawing, Variant::Template => Variant::Template)
+}
+
+/// `.drawio.svg` or `.drawio.png`.
+fn any_drawio_image() -> DrawioImage {
+    any_of!(DrawioImage: DrawioImage::Svg => DrawioImage::Svg, DrawioImage::Png => DrawioImage::Png)
+}
+
+/// `save_path` over its whole product space: **every** working file (none, and each [`FileFormat`]), stencil or not, and **every** target (each variant of [`Target`], with each of the three
+/// `.diacraft` kinds, the six VSDX types, the two OpenDocument types and the two draw.io pictures). The path is exactly this:
+/// - `.diacraft` of a kind is that kind, whatever the drawing is;
+/// - a VSDX type is spliced into, as that type, for a VSDX drawing, and written from the model for every other;
+/// - an `.odg` or `.otg` is refused for a stencil. For any other drawing it is of the kind the name says, spliced for an `.odg` drawing and written from the model for every other;
+/// - a draw.io file, in a picture or not, and an Excalidraw scene are each refused for a stencil, in a refusal of their own, and written from the model for any other drawing;
+/// - a name of no type is refused with the working file it was asked for.
+///
+/// Each path and each refusal is reached, and `save_path` never panics.
 #[kani::proof]
 fn a_save_takes_the_path_its_working_file_and_its_target_name() {
-    use crate::file::FileFormat;
-    let (w, t, k, v): (u8, u8, u8, u8) = (kani::any(), kani::any(), kani::any(), kani::any());
-    kani::assume(w < 4 && t < 4 && k < 3 && v < 3);
-    let (stencil, macro_enabled, template): (bool, bool, bool) = (kani::any(), kani::any(), kani::any());
-    let working = working_of(w);
-    let odg_kind = if template { diacraft_odg::Variant::Template } else { diacraft_odg::Variant::Drawing };
-    let target = match t {
-        0 => Target::Diacraft(kind_of(k)),
-        1 => Target::Vsdx(variant_of(v, macro_enabled)),
-        2 => Target::Odg(odg_kind),
-        _ => Target::Other,
-    };
+    let (working, stencil, target): (Option<FileFormat>, bool, Target) = (any_working(), kani::any(), any_target());
     let path = save_path(working, stencil, target);
-    let odg = matches!(target, Target::Odg(_));
-    let vsdx_target = matches!(target, Target::Vsdx(_));
-    // A VSDX target is written from the model for a drawing with no VSDX file: a new drawing, a `.diacraft` drawing and an `.odg` drawing (a save across). An OpenDocument
-    // target is written from the model for a new drawing, a `.diacraft` drawing and a VSDX drawing.
-    let vsdx_from_model = matches!(working, None | Some(FileFormat::Diacraft | FileFormat::Odg));
-    let odg_from_model = matches!(working, None | Some(FileFormat::Diacraft | FileFormat::Vsdx));
-    assert!((path == SavePath::Refused(Why::StencilToOdg)) == (odg && stencil));
-    assert!(matches!(path, SavePath::Refused(Why::NoType(_))) == (target == Target::Other));
-    if let SavePath::Refused(Why::NoType(asked)) = path {
-        assert!(asked == working);
-    }
-    assert!(matches!(path, SavePath::Native(_)) == matches!(target, Target::Diacraft(_)));
-    if let (SavePath::Native(kind), Target::Diacraft(named)) = (path, target) {
-        assert!(kind == named);
-    }
-    assert!(matches!(path, SavePath::VsdxSplice(_)) == (vsdx_target && working == Some(FileFormat::Vsdx)));
-    if let (SavePath::VsdxSplice(into), Target::Vsdx(named)) = (path, target) {
-        assert!(into == named);
-    }
-    assert!((path == SavePath::VsdxModel) == (vsdx_target && vsdx_from_model));
-    assert!((path == SavePath::OdgSplice(odg_kind)) == (odg && !stencil && working == Some(FileFormat::Odg)));
-    assert!((path == SavePath::OdgModel(odg_kind)) == (odg && !stencil && odg_from_model));
-    // No save is refused for the format the drawing came from but a stencil as an OpenDocument file and a name of no type.
-    assert!(matches!(path, SavePath::Refused(_)) == ((odg && stencil) || target == Target::Other));
-    if odg {
-        assert!(!matches!(path, SavePath::VsdxSplice(_) | SavePath::VsdxModel));
-    }
-    if vsdx_target {
-        assert!(!matches!(path, SavePath::OdgSplice(_) | SavePath::OdgModel(_)));
-    }
-    kani::cover!(matches!(path, SavePath::VsdxSplice(_)) & macro_enabled, "a macro-enabled VSDX type spliced");
-    kani::cover!((path == SavePath::VsdxModel) & working.is_none(), "a new drawing written as a VSDX type from its model");
-    kani::cover!(
-        (path == SavePath::OdgModel(diacraft_odg::Variant::Template)) & working.is_none(),
-        "a new drawing written as an .otg from its model"
-    );
-}
-/// `save_peak`, the arithmetic of `check_save_peak`, for **every** hold of the session and copy: the peak is exactly the two together and
-/// 350 MiB, or the largest number where that passes it, so it is never less than the two (the count holds the trees of the formulas, so the sum is the estimate with no factor);
-/// a save is given what the peak leaves beside the hold, never more than the peak, exactly when the peak is within the address space less its sixty-fourth, and is refused with
-/// the figures the words give otherwise.
-#[kani::proof]
-fn a_save_is_given_what_its_peak_leaves_beside_the_hold_or_is_refused_past_the_address_space() {
-    let (held, copy): (u64, u64) = (kani::any(), kani::any());
-    let need = (u128::from(held) + u128::from(copy)).min(u128::from(u64::MAX));
-    let space = u128::from(diacraft_sheetxml::model::ADDRESS_SPACE_BYTES);
-    let most = space - space / 64;
-    let fixed: u128 = 350 << 20;
-    let peak_law = |p: u128| p == (need + fixed).min(u128::from(u64::MAX));
-    match save_peak(held, copy) {
-        Ok(beside) => {
-            let peak = u128::from(beside) + u128::from(held);
-            assert!(peak <= most && peak_law(peak) && peak >= need);
-            kani::cover!(peak == most, "a save at the edge of what a save may hold");
+    // Only a VSDX file and an OpenDocument drawing are spliced into, each by a save of its own format.
+    let (on_vsdx, on_odg) = match working {
+        Some(FileFormat::Vsdx) => (true, false),
+        Some(FileFormat::Odg) => (false, true),
+        None | Some(FileFormat::Diacraft | FileFormat::Drawio | FileFormat::Excalidraw) => (false, false),
+    };
+    let due = match target {
+        Target::Diacraft(kind) => SavePath::Native(kind),
+        Target::Vsdx(variant) if on_vsdx => SavePath::VsdxSplice(variant),
+        Target::Vsdx(_) => SavePath::VsdxModel,
+        Target::Odg(_) if stencil => SavePath::Refused(Why::StencilToOdg),
+        Target::Odg(variant) if on_odg => SavePath::OdgSplice(variant),
+        Target::Odg(variant) => SavePath::OdgModel(variant),
+        Target::Drawio | Target::DrawioImage(_) if stencil => SavePath::Refused(Why::StencilToDrawio),
+        Target::Drawio | Target::DrawioImage(_) => SavePath::DrawioModel,
+        Target::Excalidraw if stencil => SavePath::Refused(Why::StencilToExcalidraw),
+        Target::Excalidraw => SavePath::ExcalidrawModel,
+        Target::Other => SavePath::Refused(Why::NoType(working)),
+    };
+    assert!(path == due);
+    // No arm for the rest: a new path or refusal is placed here with an input that reaches it.
+    match path {
+        SavePath::Native(_) => {
+            kani::cover!(stencil, "a stencil written as a `.diacraft` file");
         }
-        Err((n, p, m)) => {
-            assert!(u128::from(n) == need && u128::from(m) == most && u128::from(p) > most && peak_law(u128::from(p)) && u128::from(p) >= need);
-            kani::cover!(p == u64::MAX, "a peak past the largest number");
+        SavePath::VsdxSplice(variant) => {
+            kani::cover!(variant.macro_enabled, "a macro-enabled VSDX type spliced");
+        }
+        SavePath::VsdxModel => {
+            kani::cover!(working.is_none(), "a new drawing written as a VSDX type from its model");
+            kani::cover!(working == Some(FileFormat::Drawio), "a draw.io drawing written as a VSDX type from its model");
+        }
+        SavePath::OdgSplice(_) => {
+            kani::cover!(true, "an OpenDocument drawing spliced");
+        }
+        SavePath::OdgModel(variant) => {
+            kani::cover!((variant == diacraft_odg::Variant::Template) & working.is_none(), "a new drawing written as an .otg from its model");
+            kani::cover!(working == Some(FileFormat::Excalidraw), "a drawing that stands on a scene written as an OpenDocument type from its model");
+        }
+        SavePath::DrawioModel => {
+            kani::cover!(target == Target::Drawio, "a draw.io file");
+            kani::cover!(target == Target::DrawioImage(DrawioImage::Png), "a draw.io file in a PNG picture");
+        }
+        SavePath::ExcalidrawModel => {
+            kani::cover!(working == Some(FileFormat::Excalidraw), "a drawing that stands on a scene saved as one");
+        }
+        SavePath::Refused(Why::StencilToOdg) => {
+            kani::cover!(true, "a stencil refused as an OpenDocument file");
+        }
+        SavePath::Refused(Why::StencilToDrawio) => {
+            kani::cover!(target == Target::DrawioImage(DrawioImage::Svg), "a stencil refused as a draw.io file in an SVG picture");
+        }
+        SavePath::Refused(Why::StencilToExcalidraw) => {
+            kani::cover!(true, "a stencil refused as a scene");
+        }
+        SavePath::Refused(Why::NoType(asked)) => {
+            kani::cover!(asked.is_none(), "a name of no type for a new drawing");
         }
     }
 }
@@ -115,6 +143,7 @@ fn a_save_is_given_what_its_peak_leaves_beside_the_hold_or_is_refused_past_the_a
 /// `cmd::file::odg_variant_of_extension` for **every** extension of `N` bytes that is text: a drawing exactly for `odg` and a template exactly for `otg`, each in any
 /// ASCII case, and nothing for every other text (`odg ` and `.odg` among those of four bytes). → what it gave.
 fn odg_kind_law<const N: usize>() -> Option<diacraft_odg::Variant> {
+    use super::file::odg_variant_of_extension;
     let raw: [u8; N] = kani::any();
     let Ok(text) = std::str::from_utf8(&raw) else { return None };
     let got = odg_variant_of_extension(text);
@@ -138,4 +167,3 @@ fn an_extension_of_three_bytes_names_an_opendocument_drawing_or_template_exactly
 fn an_extension_of_four_bytes_names_no_opendocument_type() {
     assert!(odg_kind_law::<4>().is_none());
 }
-

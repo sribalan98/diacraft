@@ -1,4 +1,4 @@
-//! A dictionary added from a file: an `.aff`/`.dic` pair, or the pairs of an archive, a `.zip` or a LibreOffice extension (design 11.3).
+//! A dictionary added from a file: an `.aff`/`.dic` pair, or the pairs of an archive, a `.zip` or a LibreOffice extension.
 //!
 //! The archive is hostile input: it is read by the bounded ZIP reader, its entries and their sizes are capped, a name that would leave the folder is refused, and a
 //! pair's name is held to plain file characters, since it becomes the name of a file in the person's folder. The licence files beside a pair come with it.
@@ -63,6 +63,8 @@ pub enum ImportError {
 struct Found {
     aff: Option<usize>,
     dic: Option<usize>,
+}
+
 impl From<ContainerError> for ImportError {
     fn from(error: ContainerError) -> ImportError {
         ImportError::Archive(error.to_string())
@@ -136,8 +138,6 @@ fn split_name(name: &str) -> (&str, &str) {
 fn is_licence(file: &str) -> bool {
     let start = |word: &str| file.get(..word.len()).is_some_and(|head| head.eq_ignore_ascii_case(word));
     ["readme", "copying", "license", "licence"].iter().any(|word| start(word))
-}
-
 }
 
 /// The pairs an archive holds, with the licence files beside each, in the order of their names. Where two folders hold a pair of one name, the first is taken.

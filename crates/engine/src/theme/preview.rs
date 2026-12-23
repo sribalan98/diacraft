@@ -1,9 +1,9 @@
 //! A theme shown on a page without being applied ("pointing at a tile previews it on the page", R19 for the layouts).
 //!
-//! **A preview is not an edit.** [`preview`] takes the drawing as it is and gives back **a copy** with the theme or the variant applied to it, by the same code [`apply`]
-//! and [`set_variants`] run, so what it shows is what a press on the tile would make. The session's drawing is not touched: no command is run, so there is no undo step, no new
+//! **A preview is not an edit.** [`preview`] takes the drawing as it is and gives back **a copy** with the theme or the variant applied to it, by the same code [`apply`](super::apply::apply)
+//! and [`set_variants`](super::apply::set_variants) run, so what it shows is what a press on the tile would make. The session's drawing is not touched: no command is run, so there is no undo step, no new
 //! revision and no unsaved mark, and the redo stack is as it was (a theme applied for real is an edit, and an edit clears it). A drawing is a handful of shared lists, so the copy
-//! costs a handful of pointers, and applying the theme copies only the shapes it links and the cells it writes (the cost test is `tests/it/theme_color_cost.rs`).
+//! costs a handful of pointers, and applying the theme copies only the shapes it links and the cells it writes (the cost test is `integration-tests/crates/engine/it/theme/apply/theme_color_cost.rs`).
 //!
 //! **Bounded** (ours): the copy is made only for pages that hold at most [`MAX_PREVIEW_SHAPES`] shapes in all, counted (stopping at the cap) **before anything is
 //! copied**, and its recalculation is held to [`PREVIEW_STEPS`] steps (`apply` has a hundred times that). A page past either is refused in words, and the window shows no preview for
@@ -12,7 +12,8 @@
 use diacraft_calc::Budget;
 use diacraft_doc::Document;
 
-use super::apply::{Applied, Choice, apply_within, set_scheme_within, set_variants_within};
+use super::apply::{Applied, Choice, set_scheme_within, set_variants_within};
+use super::apply_within;
 use super::composite::ListKind;
 use super::custom::{CUSTOM_PREFIX, find_custom_set};
 use super::schemes::{OfferedScheme, find_scheme};
@@ -25,7 +26,7 @@ pub const MAX_PREVIEW_SHAPES: usize = 5_000;
 /// The steps `calc` may take to work the previewed pages out: a tenth of [`Budget::DEFAULT_STEPS`]. A rectangle takes about 180 steps and a page of [`MAX_PREVIEW_SHAPES`] of them 900,000, so a
 /// page of the shapes that have more cells still comes within it. The copy is made on a thread of the window's own at each tile the pointer enters, and the page shows nothing new until it is made,
 /// so the budget is what a person may wait for before the preview shows (about a fifth of a second for this many steps); a page past it is refused in words ([`preview`]).
-pub const PREVIEW_STEPS: u64 = Budget::DEFAULT_STEPS / 10;
+pub(crate) const PREVIEW_STEPS: u64 = Budget::DEFAULT_STEPS / 10;
 
 /// What a preview shows.
 #[derive(Clone, Copy)]
@@ -142,7 +143,7 @@ pub(crate) fn made(doc: &Document, pages: &[u32], choice: PreviewChoice, base: B
     }
     // The recalculation ran out of its budget: the same refusal, in the words of a preview.
     .map_err(|problem| {
-        if problem.message.contains("too large to recalculate") {
+        if problem.past_steps {
             Problem::failed("the pages are too large to preview in the time a preview may take: apply the theme to see it")
         } else {
             problem

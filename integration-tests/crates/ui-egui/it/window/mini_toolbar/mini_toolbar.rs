@@ -8,7 +8,7 @@ use egui::{Event, Key, Modifiers, Pos2, Rect};
 use egui_kittest::kittest::{By, NodeT, Queryable};
 use serde_json::json;
 
-use crate::editing::{at, click_at, drag_tile_to, edit_window, frame_of, key, shape_ids};
+use crate::edit::text::editing::{at, click_at, drag_tile_to, edit_window, frame_of, key, shape_ids};
 use crate::support::{Rest, Window, click, move_to, press, run_command};
 
 const WIDE: [f32; 2] = [1280.0, 900.0];
@@ -318,7 +318,7 @@ fn on_a_blank_part_of_the_page_four_controls_are_greyed_and_bold_is_the_next_sha
     w.rest();
     assert!(!look(&w, a).bold, "the first rectangle is unchanged");
     run_command(&mut w, "tool.rectangle", json!({}));
-    crate::editing::drag_with(&mut w, (6.0, 2.0), (8.0, 3.0), Modifiers::NONE);
+    crate::edit::text::editing::drag_with(&mut w, (6.0, 2.0), (8.0, 3.0), Modifiers::NONE);
     let made = *shape_ids(&w).last().unwrap();
     run_command(&mut w, "shape.set_text", json!({"id": made, "text": "A"}));
     assert!(look(&w, made).bold, "the rectangle drawn next takes Bold");
@@ -524,7 +524,7 @@ fn with_the_menu_gone_the_arrows_still_move_the_shape_and_a_text_box_closes_the_
 #[test]
 #[ignore = "writes pictures of the mini toolbar to MINI_TOOLBAR_DUMP, for a person to look at"]
 fn a_look_at_the_mini_toolbar() {
-    use crate::stencils::{Textures, paint, save_png};
+    use crate::stencils::stencils::{Textures, paint, save_png};
     let dir = std::path::PathBuf::from(std::env::var_os("MINI_TOOLBAR_DUMP").expect("MINI_TOOLBAR_DUMP names the folder to write to"));
     for theme in ["light", "dark"] {
         let textures = Textures::default();

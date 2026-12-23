@@ -1,6 +1,6 @@
 //! Page setup: the commands behind the Design tab's Page Setup group (Orientation, Size, Auto Size) and the Page Setup dialog's page tabs, and the
-//! page-list commands that were not there (delete a page, reorder pages). The rules are in `draw/page_setup.rs`, `draw/page_fit.rs` and
-//! `draw/pages.rs` and in `docs/editing-commands.md`, "Page setup".
+//! page-list commands (delete a page, reorder pages). The rules are in `draw/page/page_setup.rs`, `draw/page/page_fit.rs` and
+//! `draw/page/pages.rs` and in `docs/commands/page.md`, "Page setup".
 //!
 //! Every length is in **paper inches**, as in the other editing commands. A page is named by `page`; left out, it is the first page that is
 //! not a background (a file lists its backgrounds first).
@@ -8,14 +8,15 @@
 use diacraft_units::Unit;
 use serde_json::{Value, json};
 
-use super::params::{optional_number, optional_whole};
-use super::{CommandSpec, always, has_document, optional_text, required_text, required_u32};
 use crate::Session;
+use crate::cmd::params::{optional_bool, optional_number, optional_whole, page_or_first};
+use crate::cmd::{CommandSpec, always, has_document, optional_text, required_text, required_u32};
 use crate::draw::paper::{self, Orientation};
 use crate::draw::{self, PageSetup, PaperChoice, ScaleChoice, SizeChoice};
-use crate::error::{Result, bad, failed, shown};
+use crate::error::{Result, bad, shown};
 
-pub(super) fn specs() -> Vec<CommandSpec> {
+#[expect(clippy::too_many_lines, reason = "command table")]
+pub(in crate::cmd) fn specs() -> Vec<CommandSpec> {
     vec![
         cmd!(
             query "page.presets",
@@ -40,12 +41,12 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "Page Size",
             ["Design", "Page Setup"],
             None,
-            "preset: text, optional, the id of a size in page.presets (letter, a4, ...): the page takes that size in the orientation it has, and when the size is a paper \
-             the printer paper follows; \
-             width: number, optional, with height a custom size in inches on paper (give a preset, or both width and height); \
-             height: number, optional, see width; \
-             origin_x: number, optional, with a custom size moves the origin horizontally in inches on paper, positive to the right, and carries the shapes by the opposite amount; \
-             origin_y: number, optional, with a custom size moves the origin up in inches on paper, and carries the shapes by the opposite amount; \
+            "preset: text, optional, the id of a size in page.presets (letter, a4, ...). The page takes that size in the \
+             orientation it has, and when the size is a paper the printer paper follows; width: number, optional. With \
+             height it is a custom size in inches on paper (give a preset, or both width and height); height: number, \
+             optional, see width; origin_x: number, optional, with a custom size. It moves the origin horizontally in inches \
+             on paper, positive to the right, and carries the shapes by the opposite amount; origin_y: number, optional, \
+             with a custom size. It moves the origin up in inches on paper, and carries the shapes by the opposite amount; \
              page: whole number, optional, the id of the page (default: the first page that is not a background)",
             has_document,
             size
@@ -67,9 +68,9 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             None,
             "preset: text, optional, the id of a scale in page.presets (none, arch_1_4, metric_1_100, ...); \
              paper: number, optional, with drawing a custom scale: a length on paper (give a preset, or paper and drawing); \
-             paper_unit: text, optional, the unit of paper: in, ft, yd, mi, mm, cm, m or km (default: the page's present unit); \
+             paper_unit: text, optional. The unit of paper: in, ft, yd, mi, mm, cm, m or km (default: the page's present unit); \
              drawing: number, optional, the length in the drawing that paper stands for; \
-             drawing_unit: text, optional, the unit of drawing, as paper_unit (default: the page's present unit); \
+             drawing_unit: text, optional. The unit of drawing, as paper_unit (default: the page's present unit); \
              page: whole number, optional, the id of the page (default: the first page that is not a background)",
             has_document,
             scale
@@ -79,10 +80,10 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "Measurement Units",
             ["Design", "Page Setup"],
             None,
-            "units: text, the units the page measures in, one of the twenty of page.presets' units by its code or its name, in any case \
-             (IN_F Inches, F_I Feet and Inches, YD, MI_F Miles, IN Inches (decimal), FT, MI, MM, CM, M, KM, P Picas, PT Points, C Ciceros, D Didots, EW Weeks, ED Days, EH Hours, EM Minutes, ES Seconds): \
-             the rulers, Size & Position and the labels show lengths in them, and the drawing scale and every length are unchanged (DrawingScale keeps its number and takes the unit); \
-             page: whole number, optional, the id of the page (default: the first page that is not a background)",
+            "units: text, the units the page measures in: one of the twenty of page.presets' units by its code or its name, in any case. They are IN_F Inches, F_I \
+             Feet and Inches, YD, MI_F Miles, IN Inches (decimal), FT, MI, MM, CM, M, KM, P Picas, PT Points, C Ciceros, D Didots, EW Weeks, ED Days, EH Hours, EM \
+             Minutes and ES Seconds. The rulers, Size & Position and the labels show lengths in them, and the drawing scale and every length are unchanged \
+             (DrawingScale keeps its number and takes the unit); page: whole number, optional. The id of the page (default: the first page that is not a background)",
             has_document,
             units
         ),
@@ -92,9 +93,9 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             ["Design", "Page Setup"],
             None,
             "preset: text, optional, the id of a size in page.presets that is a paper; \
-             kind: whole number, optional, a paper kind from page.presets (give a preset or a kind, or neither); \
+             kind: whole number, optional. A paper kind from page.presets (give a preset or a kind, or neither); \
              orientation: text, optional, portrait or landscape, the way the paper is held; \
-             page: whole number, optional, the id of the page (default: the first page that is not a background)",
+             page: whole number, optional. The id of the page (default: the first page that is not a background)",
             has_document,
             paper_command
         ),
@@ -103,8 +104,8 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "Auto Size",
             ["Design", "Page Setup"],
             None,
-            "on: true or false, whether the page grows by whole sheets of its printer paper when a shape is put or moved past its edge; \
-             page: whole number, optional, the id of the page (default: the first page that is not a background)",
+            "on: true or false, whether the page grows by whole sheets of its printer paper (each the paper less its two margins) when a shape is put or moved past its edge; \
+             page: whole number, optional. The id of the page (default: the first page that is not a background)",
             has_document,
             auto_size
         ),
@@ -113,9 +114,9 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "Fit to Drawing",
             ["Design", "Page Setup"],
             None,
-            "page: whole number, optional, the id of the page (default: the first page that is not a background): the page takes the size of the box round the shapes it \
-             shows (not its guides, nor the shapes of hidden layers, their lines' widths in) with its print margins round it, its shapes are carried so that the box sits \
-             inside the margins, and Auto Size goes off (a page that shows no shape is left as it is, and the answer says so)",
+            "page: whole number, optional, the id of the page (default: the first page that is not a background). The page takes the size of the box round the shapes it \
+             shows (not its guides, nor the shapes of hidden layers, their lines' widths in) with its print margins round it. Its shapes are carried so that the box sits \
+             inside the margins, and Auto Size goes off. A page that shows no shape is left as it is, and the answer says so",
             has_document,
             fit_to_drawing
         ),
@@ -124,9 +125,9 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "Page Type",
             ["Design", "Page Setup"],
             None,
-            "type: text, foreground or background: the page is made a background page (put with the background pages, and the pages that are not backgrounds can name it) or a page that is not one \
-             (the pages that named it name none, the answer says how many, and it goes after the other pages), and a drawing keeps one page that is not a background; \
-             page: whole number, optional, the id of the page (default: the first page that is not a background)",
+            "type: text, foreground or background. The page is made a background page (put with the background pages, and the pages that are not backgrounds can name \
+             it) or a page that is not one. Made one that is not, the pages that named it name none, the answer says how many, and it goes after the other pages. A \
+             drawing keeps one page that is not a background; page: whole number, optional, the id of the page (default: the first page that is not a background)",
             has_document,
             page_type
         ),
@@ -135,9 +136,9 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "Page Background",
             ["Design", "Page Setup"],
             None,
-            "background: whole number, the id of a background page the page is shown over, or null or the text none for no background (a page names at most one, never itself and never a page that names it back, and a background page may have one of its own); \
-             page: whole number, optional, the id of the page (default: the first page that is not a background)",
-            super::documents::can_edit_pages,
+            "background: whole number, the id of a background page the page is shown over, or null or the text none for no background. A page names at most one, never itself and never a \
+             page that names it back, and a background page may have one of its own; page: whole number, optional. The id of the page (default: the first page that is not a background)",
+            crate::cmd::documents::can_edit_pages,
             background
         ),
         cmd!(
@@ -154,9 +155,9 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "Reorder Pages",
             ["Page"],
             None,
-            "id: whole number, the id of the page to move (not a background page); \
-             to: whole number, the place it takes among the pages that are not backgrounds, counted from 0; \
-             renumber: true or false, optional, name the pages with a default name (Page-1, Page-2, ...) for the places they now have, refused when a name it would give is another page's (default false)",
+            "id: whole number, the id of the page to move (not a background page); to: whole number, the place it takes among the pages \
+             that are not backgrounds, counted from 0; renumber: true or false, optional. It names the pages with a default name (Page-1, \
+             Page-2, ...) for the places they come to, and is refused when a name it would give is another page's (default false)",
             has_two_pages,
             move_page
         ),
@@ -165,19 +166,8 @@ pub(super) fn specs() -> Vec<CommandSpec> {
 
 /// A drawing with at least two pages: one page cannot be deleted (a drawing keeps one) or put in another place.
 fn has_two_pages(s: &Session) -> std::result::Result<(), String> {
-    super::documents::can_edit_pages(s)?;
+    crate::cmd::documents::can_edit_pages(s)?;
     if s.document().is_some_and(|doc| doc.pages.len() >= 2) { Ok(()) } else { Err("the drawing has one page".to_owned()) }
-}
-
-/// The page the command works on (see the module documentation).
-pub(super) fn target_page(s: &Session, p: &Value, cmd: &str) -> Result<u32> {
-    let doc = s.document().ok_or_else(|| failed(cmd, "no document open"))?;
-fn optional_bool(p: &Value, key: &str, cmd: &str) -> Result<Option<bool>> {
-    match p.get(key) {
-        None | Some(Value::Null) => Ok(None),
-        Some(Value::Bool(b)) => Ok(Some(*b)),
-        Some(_) => Err(bad(cmd, format!("`{key}` must be true or false"))),
-    }
 }
 
 fn round(v: f64) -> f64 {
@@ -282,8 +272,8 @@ fn presets(_: &mut Session, _: &Value) -> Result<Value> {
 /// not hold); `auto_size`; and `sheets` how many sheets of the paper the page covers across and down.
 fn setup(s: &mut Session, p: &Value) -> Result<Value> {
     const ID: &str = "page.setup";
-    let page = target_page(s, p, ID)?;
-    let doc = s.document().ok_or_else(|| failed(ID, "no document open"))?;
+    let page = page_or_first(s, p, ID)?;
+    let doc = s.document_or(ID)?;
     answer(doc, page, ID)
 }
 
@@ -306,7 +296,7 @@ fn size_choice(p: &Value, cmd: &str) -> Result<SizeChoice> {
 /// Gives a page a size → the page's setup. A size it has already is no undo step.
 fn size(s: &mut Session, p: &Value) -> Result<Value> {
     const ID: &str = "page.size";
-    let page = target_page(s, p, ID)?;
+    let page = page_or_first(s, p, ID)?;
     let choice = size_choice(p, ID)?;
     let (x, y) = (optional_number(p, "origin_x", ID)?, optional_number(p, "origin_y", ID)?);
     if matches!(choice, SizeChoice::Preset(_)) && (x.is_some() || y.is_some()) {
@@ -321,7 +311,7 @@ fn size(s: &mut Session, p: &Value) -> Result<Value> {
 /// Turns a page and its paper → the page's setup. A page that has the orientation, on paper that has it, is no undo step.
 fn orientation(s: &mut Session, p: &Value) -> Result<Value> {
     const ID: &str = "page.orientation";
-    let page = target_page(s, p, ID)?;
+    let page = page_or_first(s, p, ID)?;
     let word = required_text(p, "orientation", ID)?;
     let target = Orientation::parse(word).ok_or_else(|| bad(ID, "`orientation` must be `portrait` or `landscape`"))?;
     s.edit_if("Page orientation", |doc| {
@@ -367,10 +357,10 @@ fn scale_choice(p: &Value, cmd: &str, defaults: (Unit, Unit)) -> Result<ScaleCho
 /// Gives a page a drawing scale and keeps its size on paper → the page's setup.
 fn scale(s: &mut Session, p: &Value) -> Result<Value> {
     const ID: &str = "page.scale";
-    let page = target_page(s, p, ID)?;
+    let page = page_or_first(s, p, ID)?;
     // A unit left out keeps the unit the page's own scale has now: its paper length the unit of `PageScale`, its drawing length the unit of `DrawingScale`.
     let (paper_unit, drawing_unit) = {
-        let doc = s.document().ok_or_else(|| failed(ID, "no document open"))?;
+        let doc = s.document_or(ID)?;
         let present = draw::read_setup(doc, page).map_err(|e| e.into_engine(ID))?;
         (crate::lengths::page_unit(&present.scale.paper_unit), crate::lengths::page_unit(&present.scale.drawing_unit))
     };
@@ -388,7 +378,7 @@ fn scale(s: &mut Session, p: &Value) -> Result<Value> {
 /// Gives a page the units its measurements show in, keeping its scale → the page's setup. Units the page has already are no undo step.
 fn units(s: &mut Session, p: &Value) -> Result<Value> {
     const ID: &str = "page.units";
-    let page = target_page(s, p, ID)?;
+    let page = page_or_first(s, p, ID)?;
     let word = required_text(p, "units", ID)?;
     let unit = crate::lengths::measure_unit_named(word)
         .ok_or_else(|| {
@@ -432,7 +422,7 @@ fn paper_choice(p: &Value, cmd: &str) -> Result<PaperChoice> {
 /// Gives a page its printer paper and the way round it is held; the page's own size is not touched → the page's setup.
 fn paper_command(s: &mut Session, p: &Value) -> Result<Value> {
     const ID: &str = "page.paper";
-    let page = target_page(s, p, ID)?;
+    let page = page_or_first(s, p, ID)?;
     let choice = paper_choice(p, ID)?;
     s.edit_if("Printer paper", |doc| {
         let changed = draw::set_paper(doc, page, choice).map_err(|e| e.into_engine(ID))?;
@@ -443,7 +433,7 @@ fn paper_command(s: &mut Session, p: &Value) -> Result<Value> {
 /// Turns Auto Size on or off → the page's setup. A page that is in the state asked for is no undo step.
 fn auto_size(s: &mut Session, p: &Value) -> Result<Value> {
     const ID: &str = "page.auto_size";
-    let page = target_page(s, p, ID)?;
+    let page = page_or_first(s, p, ID)?;
     let on = optional_bool(p, "on", ID)?.ok_or_else(|| bad(ID, "missing `on`"))?;
     s.edit_if(if on { "Auto Size on" } else { "Auto Size off" }, |doc| {
         let changed = draw::set_auto_size(doc, page, on).map_err(|e| e.into_engine(ID))?;
@@ -451,12 +441,12 @@ fn auto_size(s: &mut Session, p: &Value) -> Result<Value> {
     })
 }
 
-/// Fits a page to its drawing (`draw/fit_drawing.rs`) → the page's setup, with `fitted` (whether the page shows a shape to fit to), `moved` (how
+/// Fits a page to its drawing (`draw/page/fit_drawing.rs`) → the page's setup, with `fitted` (whether the page shows a shape to fit to), `moved` (how
 /// far the shapes were carried, `x` and `y` in paper inches) and `margins` (the white space kept round them, in paper inches), or, for a page that shows no shape,
 /// `fitted` false and `says`, the words for it. A page that fits its drawing already, and a page with nothing to fit to, are no undo step.
 fn fit_to_drawing(s: &mut Session, p: &Value) -> Result<Value> {
     const ID: &str = "page.fit_to_drawing";
-    let page = target_page(s, p, ID)?;
+    let page = page_or_first(s, p, ID)?;
     s.edit_if("Fit to Drawing", |doc| {
         let fitted = draw::fit_to_drawing(doc, page).map_err(|e| e.into_engine(ID))?;
         let mut said = answer(doc, page, ID)?;
@@ -499,7 +489,7 @@ fn delete(s: &mut Session, p: &Value) -> Result<Value> {
 /// of the type already is no undo step.
 fn page_type(s: &mut Session, p: &Value) -> Result<Value> {
     const ID: &str = "page.type";
-    let page = target_page(s, p, ID)?;
+    let page = page_or_first(s, p, ID)?;
     let background = match required_text(p, "type", ID)? {
         "background" => true,
         "foreground" => false,
@@ -521,7 +511,7 @@ fn page_type(s: &mut Session, p: &Value) -> Result<Value> {
 /// Gives a page a background page, or none → the page's setup. A page that has the background is no undo step.
 fn background(s: &mut Session, p: &Value) -> Result<Value> {
     const ID: &str = "page.background";
-    let page = target_page(s, p, ID)?;
+    let page = page_or_first(s, p, ID)?;
     let back = match p.get("background") {
         None => return Err(bad(ID, "missing `background`: the id of a background page, or null or none")),
         Some(Value::Null) => None,

@@ -5,7 +5,7 @@
 //!
 //! * [`Outcome::Refused`]: the reader or a later step said no, in words that name the trouble and not the file's path or its text;
 //! * [`Outcome::Passed`]: the file opened, a page was drawn, and every save that was made reads again as the same kind of file;
-//! * [`Outcome::Failed`]: a bug. A panic that the engine's guard caught (an `Internal` error), a frame that met a bug (the renderer's `Recovered`), a refusal with no words, or a
+//! * [`Outcome::Failed`]: a bug. A panic that the engine's guard caught (an `Internal` error), a frame or a shape that met a bug (the renderer's `Recovered` and `ShapeFailed`), a refusal with no words, or a
 //!   file the engine wrote that the engine will not read.
 
 use std::path::{Path, PathBuf};
@@ -130,15 +130,26 @@ fn step(passed: &mut Passed, label: &str, run: impl FnOnce() -> Result<Value, En
     }
 }
 
+/// The bug the skips of an export's answer report, in words: a frame that was recovered from one, or a shape whose own drawing met one.
+fn bug_left_out(answer: &Value) -> Option<String> {
+    let skipped = answer.get("skipped")?.as_array()?;
+    skipped.iter().find_map(|skip| {
+        let what = match skip.get("kind").and_then(Value::as_str)? {
+            "Recovered" => "a frame that met a bug",
+            "ShapeFailed" => "a shape whose drawing met a bug",
+            _ => return None,
+        };
+        Some(format!("{what}: {}", skip.get("first").and_then(Value::as_str).unwrap_or("")))
+    })
+}
+
 /// The frame of `session`'s first page as a PNG at a small size: a bug in drawing is a failure, a page too large to draw is a refusal.
 fn draw(session: &mut Session, passed: &mut Passed) -> Result<(), String> {
     let path = place("frame.png");
     let answer = step(passed, "file.export", || session.execute("file.export", &json!({ "path": path.to_string_lossy(), "dpi": 24 })))?;
     let Some(answer) = answer else { return Ok(()) };
-    if let Some(Value::Array(skipped)) = answer.get("skipped")
-        && let Some(bug) = skipped.iter().find(|s| s.get("kind").and_then(Value::as_str) == Some("Recovered"))
-    {
-        return Err(format!("file.export: a frame that met a bug: {}", bug.get("first").and_then(Value::as_str).unwrap_or("")));
+    if let Some(bug) = bug_left_out(&answer) {
+        return Err(format!("file.export: {bug}"));
     }
     let png = memfs::take(&path).ok_or("file.export wrote no file")?;
     if !png.starts_with(&[0x89, b'P', b'N', b'G']) {
@@ -225,7 +236,7 @@ pub fn engine_door(bytes: &[u8], extension: &str, round: usize) -> Outcome {
 }
 
 /// The file the engine's `file.save` writes after the first shape of the first page is moved (as the sweep's own edit is): the bytes, to look into. `Err` is the words of the step that
-/// failed, a refusal included: the save of a drawing the reader let in is made, or refused in words, and never made damaged (looks at what it made).
+/// failed, a refusal included: the save of a drawing the reader let in is made, or refused in words, and never made damaged.
 pub fn engine_move_and_save(bytes: &[u8], extension: &str) -> Result<Vec<u8>, String> {
     let _memory = Memory::on();
     let mut session = open_in_new_session(bytes, extension).map_err(|o| format!("the file does not open: {o:?}"))?;
@@ -236,7 +247,7 @@ pub fn engine_move_and_save(bytes: &[u8], extension: &str) -> Result<Vec<u8>, St
     memfs::take(&own).ok_or_else(|| "it said it wrote the file and no file is there".to_owned())
 }
 
-/// The door of a reader the engine does not open yet: `parse` is the reader; the drawing it makes is written as a `.diacraft` file and that goes through [`engine_door`].
+/// The door of a reader the engine does not open: `parse` is the reader; the drawing it makes is written as a `.diacraft` file and that goes through [`engine_door`].
 pub fn document_door(parse: &dyn Fn(&[u8]) -> Result<Document, String>, bytes: &[u8], round: usize) -> Outcome {
     let doc = match parse(bytes) {
         Ok(doc) => doc,
@@ -267,3 +278,7 @@ pub fn engine_convert(bytes: &[u8], from_extension: &str, to_extension: &str) ->
         .map_err(|e| format!("the seed does not save as .{to_extension}: {e}"))?;
     memfs::take(&out).ok_or_else(|| "the save wrote no file".to_owned())
 }
+
+#[cfg(test)]
+#[path = "../../../../unit-tests/crates/testkit/src/door/pipeline/tests.rs"]
+mod tests;

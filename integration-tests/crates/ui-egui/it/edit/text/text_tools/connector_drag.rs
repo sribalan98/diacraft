@@ -9,8 +9,8 @@ use diacraft_ui_egui::render_worker::bundled_drawer;
 use egui::{CursorIcon, Pos2, pos2, vec2};
 use serde_json::json;
 
-use crate::editing::{at, click_at};
-use crate::stencils::{Textures, paint, save_png};
+use crate::edit::text::editing::{at, click_at};
+use crate::stencils::stencils::{Textures, paint, save_png};
 use crate::support::{Rest, TempDir, Window, button, fast_window_with, move_to, run_command};
 
 const LABEL: &str = "Route label";

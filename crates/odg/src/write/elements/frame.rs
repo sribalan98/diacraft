@@ -1,39 +1,34 @@
-//! What the writer does to one shape element for each change of the family *Transform*:
-//! the attributes of its frame, written from the cells.
+//! What the writer does to one shape element for each change of the family *Transform*: the attributes of its frame, written from the cells.
 //!
-//! * **A translation** (the frame moved, the same size and turn): an element with a `draw:transform` has the last translation of the list moved
-//!   and every other term kept; a circle or an ellipse given by its centre has `svg:cx` and `svg:cy` moved; any other has `svg:x` and
-//!   `svg:y` moved. An attribute the move does not change keeps its bytes.
-//! * **A reshape** (its size or turn changed): the frame written whole in the canonical form. Unturned: `svg:x`, `svg:y`, `svg:width` and
-//!   `svg:height`, with no `draw:transform`. Turned: `svg:width`, `svg:height` and `draw:transform="rotate (<a>) translate (<x> <y>)"`, with no
-//!   `svg:x` or `svg:y`. A circle or an ellipse given by its centre is written in that form again (a turn is refused). A transform that held a
-//!   shear, a scale or a matrix is dropped with it, and the save says so.
-//! * **The ends of a segment** (`draw:line`, `draw:connector`, `draw:measure`): `svg:x1` to `svg:y2` written from the ends on the page, and
-//!   `draw:transform` taken out, the ends being written already transformed.
-//!
-//! Every length keeps the unit its attribute was written in; one the element lacks takes the page's unit. Every write is counted
-//! ([`WriteWork::attributes_written`]) and charged before it is made.
+//! **A translation** moves the last translation of a `draw:transform` and keeps every other term, moves `svg:cx` and `svg:cy` of a circle or an
+//! ellipse given by its centre, and else `svg:x` and `svg:y`; an attribute the move does not change keeps its bytes. **A reshape** writes
+//! the frame whole in the canonical form (a circle or an ellipse given by its centre in that form again, and a turn of one refused), dropping a
+//! transform that held a shear, a scale or a matrix, and the save says so. **The ends of a segment** (`draw:line`, `draw:connector`, `draw:measure`)
+//! are `svg:x1` to `svg:y2` from the ends on the page, with `draw:transform` taken out. Every length keeps the unit its attribute was written
+//! in, and one the element lacks takes the page's. Every write is counted ([`WriteWork::attributes_written`]) and charged before it is made.
 
-use super::attrs::TagEdit;
-use super::compare::{Flip, FrameChange};
-use super::lengths::{length_text, same};
+use super::geometry::plain_form::circle_form;
 use super::own::Pose;
-use super::route;
-use super::scan::{Kind, ScanShape, Scopes};
-use super::scene_turn::{Now, SceneIn, Was, turned_scene};
-use super::splice::Splicer;
 use super::transform::{flips_the_frame, has_more_than_a_turn, has_more_than_a_turn_and_mirrors, parse_terms, placing, translated};
-use super::{SaveNote, WriteError, WriteWork};
 use crate::limits::Limits;
-use crate::read::names::Ns;
-use crate::read::units::{LenUnit, length};
+use crate::read::values::names::Ns;
+use crate::read::values::units::{LenUnit, length};
+use crate::write::changes::compare::{Flip, FrameChange};
+use crate::write::markup::lengths::{length_text, same};
+use crate::write::markup::scan::{Kind, ScanShape, Scopes};
+use crate::write::splice::attrs::TagEdit;
+use crate::write::splice::shapes::route;
+use crate::write::splice::shapes::scene_turn::{Now, SceneIn, Was, turned_scene};
+use crate::write::{SaveNote, WriteError, WriteWork};
+use crate::write::{markup, model, paragraphs, splice, splice::Splicer, styling};
+use diacraft_doc::Sheet;
+
 /// The words of the refusal of an outline that is not of the kind of element the file holds a segment as.
 pub(crate) const WORDS_POLY_KIND: &str = "a one-dimensional shape the file holds as a polyline or a path whose outline now needs the other (a curve where the file has a polyline, none where it has a path): a save does not change the element";
 
 /// The words of the refusal of a line the model glued to a shape: ODF's `draw:line` has no attribute to name a shape in.
 pub(crate) const WORDS_GLUED_LINE: &str =
     "a line glued to a shape (only a connector of an .odg can be: a draw:line has no attribute to say what it is glued to)";
-
 
 /// What a frame written whole does with a term of the element's `draw:transform` that flips it (the reader's `FlipY`; the bullet on flips).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -60,17 +55,19 @@ pub(crate) struct Editor<'a, 'w> {
     pub height: f64,
     pub unit: LenUnit,
     /// The automatic styles of the part, when the save edits styles or takes shapes out (their styles may be left with no one to name them).
-    pub book: Option<super::styles::StyleBook>,
+    pub book: Option<styling::styles::StyleBook>,
     /// What the scan found inside the shapes it was asked to look inside: their paragraphs and enhanced geometry.
-    pub kids: Vec<super::scan::Kid>,
+    pub kids: Vec<markup::scan::Kid>,
     /// The attributes written on the geometry element of a custom shape, by the element's ordinal before the save: what the check of the bytes made reads
     /// back (`outline.rs`).
     pub kid_edits: Vec<(u32, Vec<(Ns, &'static str)>)>,
+    /// The name this save gave the start tag of each element it renames, by where that tag stands: the name of the end tag of one written empty ([`Editor::end_name`]).
+    pub renamed: std::collections::BTreeMap<usize, String>,
     /// The paragraph style written for each paragraph a retext put in, by the paragraph's number in the model's text, and the shape's element ordinal before the
     /// save: what the check of the bytes made looks for (`text.rs`).
-    pub inserted: Vec<(u32, super::StyleNames)>,
+    pub inserted: Vec<(u32, crate::write::StyleNames)>,
     /// What a retext expects of the zero-width elements put in the paragraphs of a shape, by the shape's element ordinal before the save (`zero.rs`).
-    pub zero: Vec<(u32, Vec<super::zero::Expect>)>,
+    pub zero: Vec<(u32, Vec<paragraphs::zero::Expect>)>,
     /// What DiaCraft's extension was written to carry of each shape an edit gave a tier 2, by the shape's element ordinal before the save: the check of
     /// the bytes made reads the file back and compares each, as it does the new shapes' (`check_tier2`).
     pub tier2_edited: Vec<(u32, std::sync::Arc<crate::ext::payload::Tier2>)>,
@@ -80,13 +77,15 @@ pub(crate) struct Editor<'a, 'w> {
     pub legacy: bool,
     /// The markers (a number and a band class) of the line ends whose styles this save wrote: their `draw:marker` elements are the save's to add to
     /// `office:styles` of `styles.xml` (`markers.rs`).
-    pub markers: std::collections::BTreeSet<super::markers::Def>,
+    pub markers: std::collections::BTreeSet<splice::styles::markers::Def>,
     /// The faces the part declares and the text styles this save has made or found (`text.rs`).
-    pub texts: super::text::TextStyles,
+    pub texts: paragraphs::text::TextStyles,
     /// `office:font-face-decls` of the part, when it has one and the scan was asked for the styles: where a declaration the save adds goes.
-    pub fonts: Option<super::scan::FaceDecls>,
+    pub fonts: Option<markup::scan::FaceDecls>,
     /// A flat drawing with no `office:font-face-decls`: where the save makes the element, before the first of the children R30 puts after it. `None` for a package.
     pub fonts_at: Option<usize>,
+    /// The part being written: which of the model's kept styles its names find (`model/kept_styles.rs`).
+    pub part: markup::scan::PartKind,
     /// The part is a flat drawing's: a new picture is written inline.
     pub flat: bool,
     /// The prefix of the office namespace the root's children are written under, in a flat drawing: where a new picture's `office:binary-data` is written.
@@ -96,9 +95,11 @@ pub(crate) struct Editor<'a, 'w> {
     pub pictures: Option<&'w mut super::picture::PictureBook>,
     /// The `style:name` of each style sheet by its ID, for the parent of an automatic style a shape's links change (`newstyles.rs`).
     pub style_names: &'w std::collections::HashMap<u32, String>,
+    /// The IDs of the style sheets the file holds as paragraph styles, which a new shape's paragraph style can name as its parent (`parents.rs`).
+    pub paragraph_sheets: &'w std::collections::HashSet<u32>,
     /// What this save adds to `office:styles` of `styles.xml`, in the order it is added (the markers, then the new style sheets), put in by [`Editor::flush_common_styles`] **in one
-    /// edit**: an `office:styles` that is an empty element (`<office:styles/>`) is rewritten whole to hold them, and two edits of the same bytes are refused, so that a save
-    /// that adds a marker and a style sheet at once (a connector with an end drawn after a theme) was refused (found by the test of a connector after a theme).
+    /// edit**: an `office:styles` that is an empty element (`<office:styles/>`) is rewritten whole to hold them, and two edits of the same bytes are
+    /// refused, which would refuse a save that adds a marker and a style sheet at once (a connector with an end drawn after a theme).
     pub common_text: String,
     /// The markup of the file a new shape of the model path keeps, for the element being written: the attributes for its start tag, the children for its end and a custom shape's own
     /// geometry ([`Editor::kept_markup`]). Set before each new shape is written and taken by the function that writes its element.
@@ -107,19 +108,21 @@ pub(crate) struct Editor<'a, 'w> {
     pub doc: &'w diacraft_doc::Document,
     /// The document's resolver, for the alt text a new shape takes from its master: its maps are built once for the save.
     pub resolver: diacraft_doc::Resolver<'w>,
-    /// The names of the common styles of the package (the other part's): a paragraph or run of the model path that names one names it by reference, and no automatic style is made under it.
+    /// The layer names the file's own layer set declares, made once when a shape is first put on another layer ([`Editor::read_layer`]).
+    pub declared_layers: Option<std::collections::HashSet<String>>,
+    /// The names of the common styles of the package (the other part's and this one's own): a paragraph or run of the model path that names one names it by reference, and no automatic style is made under it.
     pub commons: std::collections::HashSet<String>,
     /// The text of the shape being written, made by the model writer before its element and taken by the function that writes it ([`Editor::rich_text`]).
-    pub rich: Option<super::text::model::Rich>,
+    pub rich: Option<model::text_model::Rich>,
     /// The entries the model holds (`Document::parts`) by name, as an `href` of the markup a shape kept finds them (`package::href_entry`); made at the first kept `draw:image` that asks
     /// ([`Editor::is_the_frames_picture`]) and taken from the save's memory room for good.
     pub part_names: Option<std::collections::HashMap<String, usize>>,
     /// The names of the entries the model's pictures were read from (`Media::part`), shared with the model; made at the first kept `draw:image` link that the package has no entry of, to tell a link
     /// to the picture another frame shows (an entry the save has yet to write) from a link that names no entry ([`Editor::link_out_of_the_package`]).
     pub picture_names: Option<std::collections::HashSet<std::sync::Arc<str>>>,
-    /// The `ID`s of the new shapes an end of a connector of the file may be glued to as to a connector (`Editor::connector_targets`), found for a page whose connectors of the file are glued to
+    /// The `ID`s of the new shapes an end of a connector of the file may be glued to as to a connector, each with whether that is to the whole of it (`Editor::connector_targets`), found for a page whose connectors of the file are glued to
     /// one; empty for any other.
-    pub onto_targets: std::collections::HashSet<u32>,
+    pub onto_targets: std::collections::HashSet<(u32, bool)>,
 }
 
 /// A length attribute of a tag: where it is, what it reads as and the unit it was written in.
@@ -147,10 +150,9 @@ impl<'a> Editor<'a, '_> {
         Some(Held { at, inches: l.inches, unit: l.unit })
     }
 
-    /// Writes the length attribute `local` as `inches`: in its place and its unit when it is there (and not at all when it already reads as
-    /// that, unless `force`), added in `fallback` when it is not. **An attribute that is there and reads as no length** (`svg:y="8(cmm"`, which the
-    /// reader reads as absent) is replaced in its place, in `fallback`: adding another would make the tag name it twice, which is not XML (found
-    /// by the fuzz target, once the check of the bytes made was a scan of tags and no longer a read, which refuses a repeated attribute).
+    /// Writes the length attribute `local` as `inches`: in its place and its unit when it is there (and not when it already reads as that, unless
+    /// `force`), added in `fallback` when it is not. **An attribute that is there and reads as no length** (`svg:y="8(cmm"`, which the reader reads
+    /// as absent) is replaced in its place, in `fallback`: adding another would make the tag name it twice, which is not XML and no read takes.
     fn put(&mut self, tag: &mut TagEdit<'_>, local: &str, inches: f64, fallback: LenUnit, force: bool) -> Result<(), WriteError> {
         let words = WriteError::Unsupported("a length too large to write");
         match self.held(tag, Ns::Svg, local) {
@@ -306,8 +308,8 @@ impl<'a> Editor<'a, '_> {
         Ok(())
     }
 
-    /// **A 3-D scene written for the flips and the turn it has now** (the bullet on objects written again, items 5 and 6; Q38 (b)): `dr3d:transform` without the terms DiaCraft
-    /// added for the turn the file had, with the mirrors of the flips that changed and the terms of the fit for the turn it has now, and the box ([`super::scene_turn::turned_scene`]). ODF gives
+    /// **A 3-D scene written for the flips and the turn it has now** (the bullet on objects written again, items 5 and 6): `dr3d:transform` without the terms DiaCraft
+    /// added for the turn the file had, with the mirrors of the flips that changed and the terms of the fit for the turn it has now, and the box ([`crate::write::splice::shapes::scene_turn::turned_scene`]). ODF gives
     /// `dr3d:scene` no `draw:transform`; any the element has goes with the frame written whole. `now` is the frame the scene has on the page (its flips undone).
     pub(crate) fn turn_scene(&mut self, shape: &ScanShape, flip: &Flip, now: &Pose, who: (usize, u32)) -> Result<(), WriteError> {
         let mut tag = self.tag(shape)?;
@@ -321,8 +323,7 @@ impl<'a> Editor<'a, '_> {
             "dr3d:vup" => said(&vup),
             _ => None,
         };
-        let doc = self.doc;
-        let styles = doc.ext.get().map(|data| data.odf.styles.as_slice()).unwrap_or_default();
+        let styles = self.kept_styles();
         let words = WriteError::Unsupported("a flip or a turn of a 3-D scene whose camera gives no axis to mirror it or turn it across");
         let scene = SceneIn::of(&attr, &flip.scene_children, styles).ok_or(words.clone())?;
         let was = held.as_ref().map_or("", |(_, text)| text.as_str());
@@ -347,6 +348,15 @@ impl<'a> Editor<'a, '_> {
             self.reshape(shape, &boxed, 0.0, who, TransformFlip::SaidElsewhere)?;
         }
         Ok(())
+    }
+
+    /// **A circle that no longer draws a circle is an ellipse**: the two sides of a `draw:circle` are read as the smaller one, so an element whose outline
+    /// has left that square is renamed. One whose sides differed already, and whose outline is round still, stays a circle.
+    pub(crate) fn stretch_circle(&mut self, shape: &ScanShape, sheet: &Sheet, pose: &Pose) {
+        let (w, h) = pose.size;
+        if shape.kind == Kind::Circle && !same(w, h) && !circle_form(sheet) {
+            self.rename(shape, "ellipse");
+        }
     }
 
     /// A circle or an ellipse given by its centre, resized or moved: written in that form again (a turn has no such form).
@@ -390,14 +400,14 @@ impl<'a> Editor<'a, '_> {
     /// Writes the outline of a segment the file holds as a polyline or a path from `placed`: the box on the page as `svg:x`, `svg:y`, `svg:width` and `svg:height` (each in
     /// the unit its attribute has, the page's where it has none), the view box, and the data (`draw:points` of a polyline, `svg:d` of a path). The element is not changed: a polyline whose outline
     /// has a curve now, or a path whose outline has none, is refused in words.
-    pub(crate) fn set_poly(&mut self, shape: &ScanShape, placed: &super::poly::Placed) -> Result<(), WriteError> {
+    pub(crate) fn set_poly(&mut self, shape: &ScanShape, placed: &splice::shapes::poly::Placed) -> Result<(), WriteError> {
         if (shape.kind == Kind::Path) != placed.path {
             return Err(WriteError::Unsupported(WORDS_POLY_KIND));
         }
         let mut tag = self.tag(shape)?;
         let unit = ["x", "y", "width", "height"].iter().find_map(|l| self.held(&tag, Ns::Svg, l)).map_or(self.unit, |h| h.unit);
         for (local, hundredths) in [("x", placed.left), ("y", placed.top), ("width", placed.width), ("height", placed.height)] {
-            self.put(&mut tag, local, super::poly::inches(hundredths), unit, false)?;
+            self.put(&mut tag, local, splice::shapes::poly::inches(hundredths), unit, false)?;
         }
         let (data_ns, data_local) = if placed.path { (Ns::Svg, "d") } else { (Ns::Draw, "points") };
         for (ns, local, text) in [(Ns::Svg, "viewBox", placed.view_box.as_str()), (data_ns, data_local, placed.data.as_str())] {
@@ -431,6 +441,19 @@ impl<'a> Editor<'a, '_> {
         }
     }
 
+    /// Writes `draw:name` as `name`, the name a person gave the shape: in its place when the element has one, added when it has not.
+    pub(crate) fn set_name(&mut self, shape: &ScanShape, name: &str) -> Result<(), WriteError> {
+        if crate::write::splice::has_bad_char(name) {
+            return Err(WriteError::Unsupported(crate::write::splice::WORDS_XML_CHAR));
+        }
+        let mut tag = self.tag(shape)?;
+        self.charge()?;
+        match tag.find(&mut self.scopes, Ns::Draw, "name", self.work) {
+            Some(at) => tag.set(&mut self.splicer, at, name),
+            None => tag.add(&mut self.splicer, &mut self.scopes, self.work, Ns::Draw, "name", name),
+        }
+    }
+
     /// Writes a connector's path and its view box: `svg:d` and `svg:viewBox`, in place, added where the element has none.
     ///
     /// **In a part of ODF 1.0 or 1.1** a connector has neither: the route is its ends, which the frame's write has made, and the schemas
@@ -442,7 +465,7 @@ impl<'a> Editor<'a, '_> {
     /// whichever version the part is, since a route has been written (or, in ODF 1.0 and 1.1, the ends say it).
     ///
     /// **In a part of ODF 1.0 or 1.1 the save says so** ([`SaveNote::RouteDroppedForVersion`], naming the connector at `who`, its page and `ID`): the route the model has is
-    /// not in the file, which draws the connector as its reader routes it from the ends (the save used to say nothing).
+    /// not in the file, which draws the connector as its reader routes it from the ends.
     pub(crate) fn set_route(&mut self, shape: &ScanShape, path: &str, view_box: &str, who: (usize, u32)) -> Result<(), WriteError> {
         let mut tag = self.tag(shape)?;
         if let Some(at) = tag.find(&mut self.scopes, Ns::Draw, "line-skew", self.work) {
@@ -469,7 +492,13 @@ impl<'a> Editor<'a, '_> {
         Ok(())
     }
 
-    /// Moves the path of a connector the save keeps `by` hundredths of a millimetre down the page: the connector no edit touched, through a change of the page's height
+    /// Whether the connector's element holds a path (`svg:d`).
+    pub(crate) fn holds_path(&mut self, shape: &ScanShape) -> Result<bool, WriteError> {
+        let tag = self.tag(shape)?;
+        Ok(tag.find(&mut self.scopes, Ns::Svg, "d", self.work).is_some())
+    }
+
+    /// Moves the path of a connector the save keeps `by` hundredths of a millimetre down the page: the connector no edit touched, through a change of the page's height.
     /// The page's height edit keeps `PinY`, so every end moves down the page by what the page grew, and the file's
     /// path, which is a fixed distance from the page's top, goes with them: **`svg:d` is shifted** ([`route::shifted`]: the first absolute `M` moves and the relative steps do not,
     /// in a path of absolute points every point moves), **`svg:viewBox` and `draw:line-skew` stay as they were**, and a connector with no `svg:d` has nothing to shift.

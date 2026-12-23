@@ -147,5 +147,5 @@ pub(super) fn share(now: &PageParts, was: &PageParts, cells: &mut Cells) -> bool
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../../unit-tests/crates/engine/src/solutions/garden/varieties/tests.rs"]
+mod tests;

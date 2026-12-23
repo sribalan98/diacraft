@@ -7,8 +7,8 @@ use diacraft_fonts::{FontDb, HANDWRITING_FAMILY, MatchKind};
 use crate::{BOLD, REGULAR, bundled, only};
 
 /// The committed file, the upstream one (the xtask test of holds its size and digest).
-const UPSTREAM: &[u8] = include_bytes!("../../faces/handwriting/Caveat-Regular.ttf");
-/// A currency sign Caveat has (DejaVu Sans has it too bundled that face).
+const UPSTREAM: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/faces/handwriting/Caveat-Regular.ttf"));
+/// A currency sign Caveat has (DejaVu Sans has it too).
 const LIRA: char = '\u{20BA}';
 /// A letter Caveat has and the other built-in faces (Ubuntu Light, Hack, DejaVu Sans and DejaVu Sans Bold) lack: Cyrillic capital shha
 /// with descender.

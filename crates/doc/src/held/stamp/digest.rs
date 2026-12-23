@@ -1,3 +1,11 @@
+//! FNV-1a over 64 bits, fed whole fields.
+
+use super::Stamp;
+
+const OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
+
+const PRIME: u64 = 0x0000_0100_0000_01b3;
+
 /// FNV-1a over 64 bits, fed whole fields.
 #[derive(Clone, Debug)]
 pub struct Digest(u64);
@@ -27,6 +35,7 @@ impl Digest {
     }
 
     /// Bytes with no length before them: pieces of one text, which the caller writes out in order (`stamp_text_row`).
+    pub(super) fn raw(&mut self, bytes: &[u8]) -> &mut Digest {
         for b in bytes {
             self.byte(*b);
         }
@@ -43,4 +52,3 @@ impl Digest {
         Stamp(self.0)
     }
 }
-

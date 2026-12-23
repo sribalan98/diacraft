@@ -1,13 +1,18 @@
 //! **What each icon master draws** (M18): a published Tabler definition, two of them set together, or DiaCraft's own drawing, all made into one
 //! [`Glyph`]: runs of lines and Bezier curves in shares of a square (x right, y up) and the width of their stroke, in the same shares.
 //!
-//! * Our rule, S-R7: a mapped master draws its Tabler icon's own runs, unchanged; it refers to the one published definition of the
+//! * **One icon** (ours, S-R7): a mapped master draws its Tabler icon's own runs, unchanged; it refers to the one published definition of the
 //!   icon's file (`stencil::icon_data`), which other masters that show the icon refer to as well.
-//! * Our rule, S-R7: "where two names join with 'with', DiaCraft sets the two icons together in one master": a pair draws its first icon
+//! * **Two icons** (ours, S-R7: "where two names join with 'with', DiaCraft sets the two icons together in one master"): a pair draws its first icon
 //!   at a share of the square and its second, smaller, at a place of its own ([`Pair`]); both keep the one stroke of the set.
-//! * Our rule: DiaCraft's own drawing is made on a 24 by 24 grid, y down as a person draws it, with the set's stroke
+//! * **Own drawing** (ours): DiaCraft's own drawing is made on a 24 by 24 grid, y down as a person draws it, with the set's stroke
 //!   of 2 units, round ends and joins, and turned into the same shares ([`Pen`]).
 
+mod pen;
+
+pub(in crate::stencil) use pen::Pen;
+
+use crate::iconset::{IconDef, IconPath, IconSeg};
 
 /// The side of the grid DiaCraft's own drawings are made on, and the width of their stroke on it: the Tabler set's.
 pub(in crate::stencil) const GRID: f64 = 24.0;
@@ -142,3 +147,6 @@ fn share((x, y): (f64, f64)) -> (f64, f64) {
     (x / GRID, 1.0 - y / GRID)
 }
 
+#[cfg(test)]
+#[path = "../../../../../../../unit-tests/crates/engine/src/stencil/families/tables/family_icons/art/tests.rs"]
+mod tests;

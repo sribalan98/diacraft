@@ -1,8 +1,8 @@
 //! Our own drawing of Marketing Diagrams (M18): matrices, step charts, cycles, bands, curves, nested scopes and
 //! blocks in our depth effect.
 //!
-//! * M10: the circle-spoke diagram draws as many outer circles as its `Number of Circles` row says, evenly round the centre, each joined to it by a spoke.
-//! * M10: the triangle and the 3-D pyramid draw as many bands as their `Number of Levels` row says.
+//! * **Spokes** (M10): the circle-spoke diagram draws as many outer circles as its `Number of Circles` row says, evenly round the centre, each joined to it by a spoke.
+//! * **Levels** (M10): the triangle and the 3-D pyramid draw as many bands as their `Number of Levels` row says.
 //! * Each arrow of Circular arrows holds its words on itself: its text block is pinned at the middle of the arrow's band at the count the group holds,
 //!   upright, as wide as the arrow from its start to the tip of its head. No block is wider than its arrow, and no two overlap.
 
@@ -96,6 +96,7 @@ fn count_row(fig: &mut Figure, row: &str, from: usize, to: usize) {
     fig.pen.user("Count", UserValue::Number(f(format!("LOOKUP(Prop.{row},\"{items}\")+{from}"))));
 }
 
+#[expect(clippy::too_many_lines, reason = "drawing table: one arm per figure")]
 pub(super) fn draw(facts: &'static Facts, _extra: &'static Extra, fig: &mut Figure) {
     let id = facts.id;
     match id {
@@ -173,7 +174,7 @@ pub(super) fn draw(facts: &'static Facts, _extra: &'static Extra, fig: &mut Figu
         }
         "marketing.step-chart" => {
             for (k, name) in ["Step 1", "Step 2", "Step 3"].into_iter().enumerate() {
-                #[allow(clippy::cast_precision_loss, reason = "three steps")]
+                #[expect(clippy::cast_precision_loss, reason = "three steps")]
                 let (x0, top) = (k as f64 / 3.0, (k as f64 + 1.0) / 3.0);
                 fig.pen.member(words(
                     filled(part(LEVELS[k], (tidy(x0), 0.0, tidy(x0 + 1.0 / 3.0), tidy(top)), vec![rect(0.0, 0.0, 1.0, 1.0)]), &tint(k + 1, 40)),
@@ -193,7 +194,7 @@ pub(super) fn draw(facts: &'static Facts, _extra: &'static Extra, fig: &mut Figu
                 // arrow whose head points clockwise (the way the arrows are numbered), so that they chase each other round the circle (M18).
                 let paths = (k.max(3)..=6)
                     .map(|count| {
-                        #[allow(clippy::cast_precision_loss, reason = "six arrows")]
+                        #[expect(clippy::cast_precision_loss, reason = "six arrows")]
                         let (step, place) = (360.0 / count as f64, k as f64 - 1.0);
                         let from = 90.0 - place * step;
                         arrow_band(ARROW_INNER, ARROW_OUTER, 0.1, from - step * ARROW_START / 60.0, from - step * ARROW_END / 60.0, ARROW_HEAD)
@@ -211,7 +212,7 @@ pub(super) fn draw(facts: &'static Facts, _extra: &'static Extra, fig: &mut Figu
         "marketing.scope-1" | "marketing.scope-2" => {
             let round = id == "marketing.scope-1";
             for (k, name) in ["Product", "Promotion", "Price", "Place", "Target market"].into_iter().enumerate() {
-                #[allow(clippy::cast_precision_loss, reason = "five rings")]
+                #[expect(clippy::cast_precision_loss, reason = "five rings")]
                 let inset = k as f64 * 0.1;
                 let outline = if round { oval(0.0, 0.0, 1.0, 1.0) } else { rounded(0.0, 0.0, 1.0, 1.0, 0.12) };
                 let text = ["product", "promotion", "price", "place", "target market"][k];

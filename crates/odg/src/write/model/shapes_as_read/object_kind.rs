@@ -1,3 +1,5 @@
+//! Which element a callout, a dimension line or a 3-D scene of the model path was read from (the bullet on objects written again, item 1).
+
 /// Which element a callout, a dimension line or a 3-D scene of the model path was read from (the bullet on objects written again, item 1).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ObjectKind {
@@ -20,4 +22,3 @@ impl ObjectKind {
         }
     }
 }
-

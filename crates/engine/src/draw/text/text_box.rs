@@ -7,14 +7,14 @@ use std::sync::Arc;
 
 use diacraft_doc::{Document, MAX_SHAPES_PER_PAGE};
 
-use super::shapes::page_stats;
-use super::text_edit::check_text;
-use super::{Problem, checked, page_mut, require_page};
+use crate::draw::shapes::page_stats;
+use crate::draw::text_edit::check_text;
+use crate::draw::{Problem, checked, page_mut, require_page};
 use crate::stencil::text_box_shape;
 
 /// What a text box made.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct TextBoxInfo {
+pub(crate) struct TextBoxInfo {
     /// The new shape's `ID` on the page.
     pub id: u32,
     /// Its size in the page's drawing units.
@@ -25,9 +25,9 @@ pub struct TextBoxInfo {
 /// Adds a text box centred at (`x`, `y`) on a page, `width` by `height` (all in drawing units), holding `text` (empty for none), with its words
 /// running down it when `vertical`. Its `ID` is
 /// above `above` as well as above every `ID` on the page: the session's high-water mark (`Session::id_floor`), so that an `ID` that was a
-/// shape's is never a new shape's. A size that is not more than 0, a place or size past [`super::MAX_COORD`], text a shape cannot hold and a full
+/// shape's is never a new shape's. A size that is not more than 0, a place or size past [`crate::draw::MAX_COORD`], text a shape cannot hold and a full
 /// page are refused, and the document is as it was.
-pub fn add_text_box_above(
+pub(crate) fn add_text_box_above(
     doc: &mut Document,
     page: u32,
     (x, y): (f64, f64),

@@ -1,9 +1,49 @@
 //! The engine's integration tests: one binary, each file a module (AGENTS.md: one test binary per crate).
 //!
 //! Tests may unwrap and panic: a failing assertion is the point of a test.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "the helper functions of an integration test are not cfg(test) code")]
+#![forbid(unsafe_code)]
+#![allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_precision_loss,
+    reason = "the tests cast bounded counts, sizes and byte values"
+)]
+#![expect(clippy::module_inception, reason = "a test module may share its area's name")]
+
+mod cmd;
+mod diff;
+mod draw;
+/// The metafiles, composed in code by the metafile crate's own tests.
+#[expect(dead_code, reason = "this crate's tests use some of the builders")]
+#[path = "../../metafile/it/build.rs"]
+mod emf_build;
+mod formatting;
+mod guard;
+mod history;
+mod io;
+mod journal;
+mod language;
+mod lengths;
+mod master_window;
+mod measure;
+mod proof;
+mod session;
+mod sheetview;
+mod snap;
+mod solutions;
+mod stencil;
+mod support;
+mod template;
+mod theme;
+mod threads;
+mod validate;
+mod view;
+
 // Editing fixtures have a fixed US landscape coordinate system. Tests of New execute the command itself.
 pub use diacraft_testkit::fixtures::blank_document;
 
+use diacraft_doc::Document;
 use diacraft_engine::{EngineError, Session};
 use serde_json::{Value, json};
 
@@ -26,6 +66,35 @@ pub struct Snapshot {
 /// be charged to the others).
 pub fn blank_session() -> Session {
     diacraft_testkit::fixtures::landscape_session_on(diacraft_engine::memory::Budget::private())
+}
+
+/// [`blank_session`] with no print margins, so that a sheet of Auto Size's growth is the whole paper.
+pub fn borderless_session() -> Session {
+    diacraft_testkit::fixtures::borderless_session_on(diacraft_engine::memory::Budget::private())
+}
+
+/// `s`, ready for a sweep that saves a drawing for each master of the catalogue: this thread's files are in memory from here on (`diacraft_engine::memfs`, the store the web build uses, which
+/// takes the same bytes, checks them and gives them to an open the same way), and the bundled faces are shared once for the process (nextest gives each test a process of its own). On the disk a
+/// save syncs its file and its folder, and the save of a drawing that no file holds renders its thumbnail in the machine's faces, read again each time when none are shared: with hundreds of saves
+/// in one test that is much of its time, and none of it is what the test says. A commit measures text in the bundled faces when none are shared, so no cell of a drawing is different.
+pub fn for_a_sweep(s: &mut Session) -> &mut Session {
+    static FACES: std::sync::Once = std::sync::Once::new();
+    FACES.call_once(|| drop(diacraft_engine::measure::use_bundled_fonts()));
+    diacraft_engine::memfs::use_on_this_thread(true);
+    s
+}
+
+/// The bytes a save wrote at `path` in the files in memory, taken out of them.
+pub fn taken_bytes(path: &str) -> Vec<u8> {
+    diacraft_engine::memfs::take(std::path::Path::new(path)).unwrap_or_else(|| panic!("no file was saved at {path}"))
+}
+
+/// The bytes a save wrote at `path` in the files in memory, which stay for the open that follows.
+pub fn kept_bytes(path: &str) -> Vec<u8> {
+    let bytes = taken_bytes(path);
+    diacraft_engine::memfs::put_copy(std::path::Path::new(path), &bytes, diacraft_engine::memfs::Keep::Once)
+        .unwrap_or_else(|e| panic!("{path}: {e:?}"));
+    bytes
 }
 
 pub fn snapshot(s: &Session) -> Snapshot {

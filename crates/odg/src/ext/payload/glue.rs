@@ -1,3 +1,13 @@
+//! One end glued to a connector or a line: the markup cannot say such glue, so the end is written free and its `Connect` row is carried in DiaCraft's data.
+
+use super::names::{self};
+use diacraft_sheetxml::passthrough::canonical_u32;
+use std::sync::Arc;
+
+/// A carried place is below this many millionths of an inch, so that the float a reader compares it as holds it exactly.
+const MOST_AT: u64 = 1_000_000_000_000_000;
+
+/// One end glued to a connector or a line: the markup cannot say such glue, so the end is written free and its `Connect` row is carried in DiaCraft's data. The row is
 /// the form the engine makes for an end glued to a connection point (`from_cell` `BeginX` or `EndX`, `to_cell` `Connections.X<n>`), with the parts its two cells have.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Glue {
@@ -30,6 +40,7 @@ impl Glue {
         }
     }
 
+    pub(crate) fn token(&self) -> String {
         let part = |p: Option<u32>| p.map_or_else(|| "_".to_owned(), |p| p.to_string());
         let (x, y) = self.at;
         format!(
@@ -42,6 +53,7 @@ impl Glue {
         )
     }
 
+    pub(crate) fn parse(token: &str) -> Option<Glue> {
         let (begin, rest) = match token.split_at_checked(1)? {
             ("b", rest) => (true, rest),
             ("e", rest) => (false, rest),
@@ -49,7 +61,8 @@ impl Glue {
         };
         let mut parts = rest.split(':');
         let (to_sheet, to_part, from_part, to_cell) = (parts.next()?, parts.next()?, parts.next()?, parts.next()?);
-        let at = (parts.next()?.parse::<i64>().ok()?, parts.next()?.parse::<i64>().ok()?);
+        let place = |p: &str| p.parse::<i64>().ok().filter(|v| v.unsigned_abs() < MOST_AT);
+        let at = (place(parts.next()?)?, place(parts.next()?)?);
         if parts.next().is_some() {
             return None;
         }
@@ -65,3 +78,6 @@ impl Glue {
     }
 }
 
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/odg/src/ext/payload/glue/tests.rs"]
+mod tests;

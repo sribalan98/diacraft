@@ -1,4 +1,4 @@
-//! The copy in the shapes format of the clipboard (`diacraft_native::fragment`): what `draw/clipboard.rs` took, as a fragment that holds the shapes
+//! The copy in the shapes format of the clipboard (`diacraft_native::fragment`): what `draw/copy/clipboard.rs` took, as a fragment that holds the shapes
 //! and what they use, and nothing else of their drawing; and the copy a fragment read from another drawing is.
 //!
 //! Our rule. *What goes*: the shapes copied with everything inside them, the `Connect` rows between two of them (an end glued to a shape left behind
@@ -51,8 +51,8 @@ impl Identities {
     }
 }
 
-/// The masters a fragment carries: the ones the shapes are instances of, the masters their formulas (and those masters') name by `USE()`, by name or by `UniqueID` and in any letter case
-/// And the data graphic definitions the shapes name, in the order the drawing lists them.
+/// The masters a fragment carries: the ones the shapes are instances of, the masters their formulas (and those masters') name by `USE()`, by name or by `UniqueID` and in any letter case,
+/// and the data graphic definitions the shapes name, in the order the drawing lists them.
 fn masters_of(from: &Document, shapes: &[Arc<Shape>]) -> Result<Vec<Arc<Master>>, Problem> {
     let mut wanted: HashSet<u32> = HashSet::new();
     let mut names: BTreeSet<String> = BTreeSet::new();

@@ -1,3 +1,11 @@
+use super::*;
+
+impl Asset {
+    /// The asset the manifest names `key`, if it names one.
+    fn from_key(key: &str) -> Option<Asset> {
+        Asset::ALL.into_iter().find(|asset| asset.key() == key)
+    }
+}
 
 #[test]
 fn the_keys_name_the_assets_and_only_them() {
@@ -59,6 +67,7 @@ fn each_limit_is_above_its_file_and_a_picture_limit_is_not_a_text_limit() {
         assert!(size * 2 > asset.limit() as u64 / 8, "{file}: a limit more than sixteen times the file is no limit");
     }
 }
+
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn a_window_with_no_host_has_every_file_from_the_program_and_fetches_no_dictionary_or_catalog() {

@@ -30,7 +30,11 @@ Move the pointer over a row. The page shows what a press would make, and goes ba
 
 ## What stays as you set it
 
-A colour that you chose from the standard colours, or as a fixed colour, stays. A colour picked from the theme's colours follows the set. On a themed page, a shape that does not follow the theme keeps its look. A shape from a master that you made with [Apply Theme to New Shapes](topic:theme-new-shapes) off does take the set. A shape on a locked layer is not changed. When the locks leave a change nothing to do, DiaCraft refuses it and the status bar says why. A shape that holds a colour scheme of its own takes the page's, unless its theme colour lock is on.
+A colour that you chose from the standard colours, or as a fixed colour, stays. A colour picked from the theme's colours follows the set. On a themed page, a shape that does not follow the theme keeps its look.
+
+A shape from a master that you made with [Apply Theme to New Shapes](topic:theme-effects#new-shapes) off does take the set. A shape that holds a colour scheme of its own takes the page's, unless its theme colour lock is on.
+
+A shape on a locked layer is not changed. When the locks leave a change nothing to do, DiaCraft refuses it and the status bar says why.
 
 ## Go back to the theme's colours
 
@@ -66,10 +70,10 @@ Press a set under **Custom** to give it to the page. The pointer on it shows it 
 
 The commands do the same work: [New Theme Colors](cmd:theme.colors_new), [Edit Theme Colors](cmd:theme.colors_edit), [Duplicate Theme Colors](cmd:theme.colors_duplicate), [Delete Theme Colors](cmd:theme.colors_delete), and [Theme Color Set](cmd:theme.color_set) with `custom:` and the set's name. The [Create New Theme Colors](cmd:window.themeColors) window command opens the dialog. A drawing that names a set it does not hold opens with a warning and shows the theme's own colours.
 
-## What is not available yet
+## Limits
 
-- Choosing one of the 24 built-in sets for every page at once from the window is not available yet. The [Theme Color Set](cmd:theme.color_set) command takes a scope for all pages.
+- The window does not choose one of the 24 built-in sets for every page at once. The [Theme Color Set](cmd:theme.color_set) command takes a scope for all pages.
 - A set of your own belongs to the drawing that holds it. DiaCraft does not offer it in other drawings.
-- The dark background and its text colour of a built-in set are held in the drawing. Switching a page to the dark pair is not available yet.
+- The dark background and its text colour of a built-in set are held in the drawing. DiaCraft does not switch a page to the dark pair.
 
 A saved drawing keeps the set: its colours and the page's choice, in a DiaCraft, VSDX or OpenDocument drawing.

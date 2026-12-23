@@ -1,3 +1,9 @@
+//! The lines of the picture for one revision of the drawing.
+
+use crate::edit::geom::P;
+use crate::edit::scene::Scene;
+use crate::work;
+
 /// The most points one path of a shape keeps in the picture, the most paths a shape keeps, and the most points the whole picture holds.
 pub(crate) const PATH_POINTS: usize = 32;
 pub(crate) const PATHS_PER_SHAPE: usize = 8;
@@ -9,6 +15,8 @@ const BOX_POINTS: usize = 5;
 #[derive(Debug, Default)]
 pub(crate) struct Thumb {
     /// The drawing's generation, the page, the revision of the scene it was made from and how many shapes the scene held.
+    pub(super) key: (u64, u32, u64, usize),
+    pub(super) lines: Vec<Line>,
     /// How many points the lines hold; how many shapes are drawn in less detail than they have (thinned, or only their box); and how many were left out
     /// because even their boxes did not fit the budget.
     pub points: usize,
@@ -18,6 +26,9 @@ pub(crate) struct Thumb {
 
 /// One line of the picture: a shape's path, in inches of the page.
 #[derive(Clone, Debug)]
+pub(super) struct Line {
+    pub(super) id: u32,
+    pub(super) points: Vec<P>,
 }
 
 impl Thumb {
@@ -62,6 +73,7 @@ impl Thumb {
     }
 
     /// What the picture says under it when it is not the whole of the drawing, or nothing.
+    pub(super) fn words(&self) -> Option<String> {
         let shapes = |n: usize| if n == 1 { "1 shape is".to_owned() } else { format!("{n} shapes are") };
         match (self.simplified, self.left_out) {
             (0, 0) => None,
@@ -71,6 +83,7 @@ impl Thumb {
         }
     }
 }
+
 /// The points of a path thinned to at most `max`, the first and the last kept.
 fn thin(path: &[P], max: usize) -> Vec<P> {
     if path.len() <= max || max < 2 {
@@ -94,3 +107,8 @@ fn box_of(corners: &[P; 4]) -> Vec<P> {
     let mut line: Vec<P> = corners.to_vec();
     line.push(corners[0]);
     line
+}
+
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/ui-egui/src/panes/pan_zoom/thumb/tests.rs"]
+mod tests;

@@ -1,15 +1,67 @@
+//! The Edit Item dialog while it is open.
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use diacraft_engine::draw::data_graphic::definition::{
+    ColoringMethod, Horizontal, Item, ItemType, MAX_ASSIGNMENTS, Matches, Operand, OperandKind, Position, Rule, Vertical, default_details,
+    initial_rules,
+};
+use diacraft_engine::formatting::Rgb;
+use jiff::civil::Date;
+
+use super::{Editing, Icons, PageField, Route, braced, label_in, new_row, place_of, range_rows, starting_tables, unique_rows};
+
 /// Counts the openings, so that each has a card of its own.
 static OPENINGS: AtomicU64 = AtomicU64::new(0);
 
+/// The draft of one type.
+#[derive(Clone, Debug)]
+pub(super) struct Draft {
+    /// The item; a Color by Value item holds the rows of the coloring method that is not shown as its other table, so that choosing that method again shows them.
+    pub(super) item: Item,
 }
 
 /// The Edit Item dialog while it is open.
 #[derive(Clone, Debug)]
+pub(crate) struct DataGraphicItemDialog {
+    /// Which opening this is. egui keeps the size and the scroll of a card by its id: with one id for each opening, the card is sized for what it holds and starts at its top.
+    pub(super) opening: u64,
+    /// The definition the item is in, as the drawing spells it.
+    pub(super) name: String,
+    /// The page the dialog was opened on, and the shape selected there then, whose rows More Fields... lists.
+    pub(super) page: u32,
+    pub(super) shape: Option<u32>,
+    /// The item's number, from 1; `None` while it is a new item.
+    pub(super) index: Option<usize>,
+    /// The definition's default position, which Use default position shows.
+    pub(super) default: Position,
+    /// A Shape Data label in braces, or a formula; empty while none is chosen.
+    pub(super) field: String,
+    pub(super) fields: Arc<Vec<PageField>>,
+    /// The type shown.
+    pub(super) kind: ItemType,
+    /// One draft for each type, in the order of [`ItemType::ALL`].
+    pub(super) drafts: Vec<Draft>,
+    /// The row of Color assignments last used: what Delete takes out and Insert follows.
+    pub(super) row: Option<usize>,
+    pub(super) editing: Option<Editing>,
+    /// The edit box that opens takes the keyboard in the next frame.
+    pub(super) focus: bool,
     /// The day it is, where the calendar starts.
     today: Date,
     /// What a range row with no fill shows, for the first, second, third and later rows: the drawing theme's fill colour mixed with white.
+    pub(super) open_fills: [Option<Rgb>; 4],
+    pub(super) icons: Icons,
+    /// What the engine said when OK failed.
+    pub(super) error: Option<String>,
+    /// Whether the dialog changes an item of the draft that Edit Data Graphic holds, and not one of the drawing's own definition: OK gives the item to that dialog and sends nothing.
+    pub(super) for_draft: bool,
+}
+
 impl DataGraphicItemDialog {
     /// A dialog on item `held` of the definition `name`, or on a new item, opened on `page` with `shape` selected.
+    pub(super) fn new(
         name: &str,
         held: Option<(usize, Item)>,
         default: Position,
@@ -64,6 +116,7 @@ impl DataGraphicItemDialog {
         dialog
     }
 
+    pub(super) fn title(&self) -> &'static str {
         if self.index.is_some() { "Edit Item" } else { "New Item" }
     }
 
@@ -72,10 +125,16 @@ impl DataGraphicItemDialog {
         self.for_draft
     }
 
+    pub(super) fn draft(&self) -> Option<&Draft> {
+        self.drafts.get(place_of(self.kind))
+    }
+
+    pub(super) fn item_mut(&mut self) -> Option<&mut Item> {
         self.drafts.get_mut(place_of(self.kind)).map(|d| &mut d.item)
     }
 
     /// The item as OK sends it: the draft of the type shown, on the field chosen.
+    pub(super) fn item(&self) -> Option<Item> {
         let mut item = self.draft()?.item.clone();
         item.field = self.field.clone();
         Some(item)
@@ -88,12 +147,14 @@ impl DataGraphicItemDialog {
     }
 
     /// The coloring methods offered: a unique value for any field, and a range for a number field, or where the item has it.
+    pub(super) fn methods(&self) -> Vec<ColoringMethod> {
         let held = self.drafts.get(place_of(ItemType::ColorByValue)).map_or(ColoringMethod::Unique, |d| d.item.coloring);
         let numeric = self.page_field().is_some_and(|f| f.numeric);
         if numeric || held == ColoringMethod::Range { vec![ColoringMethod::Unique, ColoringMethod::Range] } else { vec![ColoringMethod::Unique] }
     }
 
     /// Why OK is quiet.
+    pub(super) fn why(&self) -> Option<&'static str> {
         self.field.trim().is_empty().then_some("Choose a data field.")
     }
 
@@ -111,6 +172,7 @@ impl DataGraphicItemDialog {
     }
 
     /// The item reads `field`, a label in braces or an expression.
+    pub(super) fn set_field(&mut self, field: String) {
         if field != self.field {
             self.field = field;
             self.field_changed();
@@ -129,12 +191,14 @@ impl DataGraphicItemDialog {
         self.fill_colours();
     }
 
+    pub(super) fn set_kind(&mut self, kind: ItemType) {
         self.commit_editing();
         self.kind = kind;
         self.row = None;
         self.error = None;
     }
 
+    pub(super) fn set_style(&mut self, style: &str) {
         self.commit_editing();
         let kind = self.kind;
         if let Some(item) = self.item_mut() {
@@ -148,6 +212,7 @@ impl DataGraphicItemDialog {
         self.error = None;
     }
 
+    pub(super) fn set_method(&mut self, method: ColoringMethod) {
         let values = self.page_field().map(|f| f.values.clone()).unwrap_or_default();
         let Some(draft) = self.drafts.get_mut(place_of(ItemType::ColorByValue)) else { return };
         if draft.item.coloring == method {
@@ -167,12 +232,16 @@ impl DataGraphicItemDialog {
     }
 
     /// Insert: a blank row after the row last used, or at the end.
+    pub(super) fn insert_row(&mut self) {
         let after = self.row;
         let Some(item) = self.item_mut() else { return };
         let len = item.assignments.len();
         if len >= MAX_ASSIGNMENTS {
             return;
         }
+        // With no row used the new row goes after the first (three Inserts after the editor opened put three rows between the first two); the new row becomes the active one.
+        let at = after.map_or(1.min(len), |r| r.saturating_add(1).min(len));
+        // A new value takes the next colour of the generator; a new range is 0 to 0 with no colour, which shows white as the fifth row (Insert added 0, 0 and 255, 255, 255 at the bottom).
         let row = match item.coloring {
             ColoringMethod::Unique => new_row(Matches::Value(String::new()), len),
             ColoringMethod::Range => new_row(Matches::Range { from: "0".to_owned(), to: "0".to_owned() }, len),
@@ -183,6 +252,7 @@ impl DataGraphicItemDialog {
     }
 
     /// Delete: the row last used goes.
+    pub(super) fn delete_row(&mut self) {
         let Some(at) = self.row else { return };
         if let Some(item) = self.item_mut()
             && at < item.assignments.len()
@@ -193,19 +263,23 @@ impl DataGraphicItemDialog {
         }
     }
 
+    pub(super) fn rule_mut(&mut self, rule: usize) -> Option<&mut Rule> {
         self.item_mut()?.rules.get_mut(rule)
     }
 
     /// The operand `which` (0 or 1) of rule `rule`.
+    pub(super) fn operand_mut(&mut self, rule: usize, which: usize) -> Option<&mut Option<Operand>> {
         let rule = self.rule_mut(rule)?;
         Some(if which == 0 { &mut rule.first } else { &mut rule.second })
     }
 
+    pub(super) fn operand(&self, rule: usize, which: usize) -> Option<&Operand> {
         let rule = self.draft()?.item.rules.get(rule)?;
         if which == 0 { rule.first.as_ref() } else { rule.second.as_ref() }
     }
 
     /// Keeps what was typed: an operand left blank is none.
+    pub(super) fn commit_editing(&mut self) {
         if let Some(Editing::Operand { rule, which, .. }) = self.editing.take()
             && let Some(operand) = self.operand_mut(rule, which)
             && operand.as_ref().is_some_and(|o| o.text.trim().is_empty())
@@ -215,6 +289,7 @@ impl DataGraphicItemDialog {
     }
 
     /// Escape: what was there before comes back.
+    pub(super) fn cancel_editing(&mut self) {
         match self.editing.take() {
             Some(Editing::Detail { at, before }) => {
                 if let Some(detail) = self.item_mut().and_then(|i| i.details.get_mut(at)) {
@@ -231,6 +306,7 @@ impl DataGraphicItemDialog {
     }
 
     /// The route a person chose in a Value list.
+    pub(super) fn take_route(&mut self, rule: usize, which: usize, route: Route) {
         self.commit_editing();
         let before = self.operand(rule, which).cloned();
         match route {
@@ -276,3 +352,6 @@ fn offered_icon_set(field: &str, tag: &str) -> Item {
     item
 }
 
+#[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/ui-egui/src/features/data/graphic_item/data_graphic_item_dialog/tests.rs"]
+mod tests;

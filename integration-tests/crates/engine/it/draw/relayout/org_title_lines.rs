@@ -1,5 +1,5 @@
 //! A title (or a name) of more than one line, typed on a position, goes with it through a change of family: no family's data holds a text of two lines, so the words
-//! travel as typed, to the title's home in the new family (of `docs/editing-commands.md`).
+//! travel as typed, to the title's home in the new family.
 
 use std::sync::Arc;
 
@@ -8,8 +8,8 @@ use diacraft_engine::Session;
 use diacraft_engine::draw::shown_parts_with;
 use serde_json::json;
 
+use crate::draw::shapeops::shapeops_cases::edit_shape;
 use crate::run;
-use crate::shapeops_cases::edit_shape;
 
 /// The ten families the Change Style gallery lists, by the id `orgchart.change_family` takes.
 const TEN: [&str; 10] = ["outline", "tab", "side-bar", "split", "shaded", "round", "stack", "spacious", "underline", "raised"];
@@ -230,6 +230,7 @@ fn group_text(s: &Session, id: u32) -> Vec<TextPart> {
 
 /// The characters shape `id` shows, with the results of its fields, in runs of one weight: each run's words and whether it is bold. A run is what a `Cp` mark names: the `Character` row,
 /// the shape's own or its master's.
+#[expect(clippy::cast_possible_truncation, reason = "a Character Style cell is a small non-negative whole number")]
 fn runs(s: &Session, id: u32) -> Vec<(String, bool)> {
     let doc = s.document().unwrap();
     let at = doc.find_shape(Owner::Page(1), id).unwrap();

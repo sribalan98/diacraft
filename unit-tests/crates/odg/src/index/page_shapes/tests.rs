@@ -1,3 +1,4 @@
+use super::super::*;
 
 /// The natives of a shape are kept in the map of their own, or, when they are no more than the fingerprint of `draw:name`, as that fingerprint alone (eight bytes for
 /// each shape of a drawing); either way the shape's natives are what was noted, the first of an `ID` wins, and a shape with none has none.
@@ -50,8 +51,8 @@ fn shape_colour_records_follow_the_sheet_and_surviving_shapes() {
     };
     let charge = |_: usize| Ok::<(), ()>(());
     let mut original = PageShapes::new(PageSource::Page(0));
-    original.note(1, 7, true);
-    original.note(2, 11, true);
+    original.note(1, 7);
+    original.note(2, 11);
     original.note_shape_colour_formulas(7, &sheet(local(LITERAL), local(EXPRESSION)), charge).unwrap();
     original.note_shape_colour_formulas(11, &sheet(local(EXPRESSION), local(LITERAL)), charge).unwrap();
     check(&original, 7, LINE, Some(LITERAL));
@@ -71,10 +72,10 @@ fn shape_colour_records_follow_the_sheet_and_surviving_shapes() {
         for (keep_first, keep_second) in [(false, false), (true, false), (false, true), (true, true)] {
             let mut next = PageShapes::new(PageSource::Page(0));
             if keep_second {
-                next.note(1, 11, true);
+                next.note(1, 11);
             }
             if keep_first {
-                next.note(1 + u32::from(keep_second), 7, true);
+                next.note(1 + u32::from(keep_second), 7);
             }
             next.keep_shape_colour_formulas(&old, charge).unwrap();
             check(&next, 7, LINE, None);
@@ -88,6 +89,8 @@ fn shape_colour_records_follow_the_sheet_and_surviving_shapes() {
 /// Exercise two simultaneously recorded shapes with different rows and a third, unrecorded ID.
 #[test]
 fn run_colour_lookup_separates_two_recorded_shapes() {
+    use std::sync::Arc;
+
     let mut page = PageShapes::new(PageSource::Page(0));
     page.run_colour_rows.insert(7, Arc::from([(None, Some(3)), (Some(0), None)]));
     page.run_colour_rows.insert(11, Arc::from([(None, Some(0))]));
@@ -100,4 +103,13 @@ fn run_colour_lookup_separates_two_recorded_shapes() {
             }
         }
     }
+}
+
+#[test]
+fn the_parts_a_save_works_out_make_the_index_that_noting_them_makes() {
+    let made = PageShapes::from_parts(PageSource::Page(0), [(7, 1)].into(), vec![2], 2, 7);
+    let mut noted = PageShapes::new(PageSource::Page(0));
+    noted.note(1, 7);
+    noted.note_marker(2);
+    assert_eq!(made, noted);
 }

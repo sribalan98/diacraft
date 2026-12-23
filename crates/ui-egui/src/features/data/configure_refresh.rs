@@ -3,7 +3,8 @@
 //! links and then opens the Data Selector on the file page; the file chosen is kept in the box and read by no one until the next refresh. **Automatic Refresh** has **Refresh every**, ticked
 //! or not, and **Interval in minutes** (1 to 1,440, greyed until the box is ticked; 60 when it is first ticked). **Unique Identifier** has **Match by selected column values** with a list of the
 //! columns to tick, or **Match by row order**. **Options** has **Overwrite user changes to shape data**. **OK** sends one `data.configure_refresh` with all of it (one undo step, Configure Data
-//! Refresh, none when nothing changed), **Cancel** changes nothing.
+//! Refresh, none when nothing changed), **Cancel** changes nothing. A new source or key makes OK read the file: it is read beside the window's thread (`reads.rs`), the box says so and stays,
+//! and Cancel lets go of the read.
 //!
 //! A data set whose file says its key and its overwrite box cannot change (option bit 4) shows them greyed. In the browser Refresh every is greyed: nothing refreshes by the clock
 //! there.
@@ -16,17 +17,21 @@ use egui::{Context, Id, Key, Modifiers, RichText, TextEdit, Ui, vec2};
 use serde_json::{Map, Value, json};
 
 use crate::app::DiacraftApp;
-use crate::ask::Card;
-use crate::data_file::{FileKind, HeldFile, Seen};
-use crate::insert_links::heading;
-use crate::refresh_data::{bad, id_of, truth, whole};
-use crate::shape_data::words;
-use crate::theme::{self, Tokens, size};
+use crate::commands::{bad, flag, optional_whole};
+use crate::dialogs::ask::Card;
+use crate::dialogs::shape_data::words;
+use crate::features::data::file::{FileKind, HeldFile, Seen, reading_words};
+use crate::features::data::reads::DataRead;
+use crate::features::data::refresh::id_of;
+use crate::insert::links::heading;
+use crate::window::theme::{self, Tokens, size};
 
 /// The longest interval of an automatic refresh, in minutes: a day.
 const MOST_INTERVAL: u32 = 1_440;
 /// What the interval is when the box is first ticked.
 const FIRST_INTERVAL: u32 = 60;
+/// The command of OK.
+const COMMAND: &str = "data.configure_refresh";
 /// The most characters of a value a readout repeats.
 const SHOWN_CHARS: usize = 120;
 const NAME_CHARS: usize = 40;
@@ -60,9 +65,11 @@ struct Configure {
 
 /// Configure Refresh and the warning before Change Data Source, while they are open.
 #[derive(Default)]
-pub struct ConfigureState {
+pub(crate) struct ConfigureState {
     dialog: Option<Configure>,
     warning: bool,
+    /// OK was chosen and waits for the file: what `data.configure_refresh` is given, and the read.
+    reading: Option<(Value, DataRead)>,
 }
 
 /// What a press in the box asks for.
@@ -76,24 +83,27 @@ impl ConfigureState {
     pub(crate) fn is_open(&self) -> bool {
         self.dialog.is_some() || self.warning
     }
-}
 
+    /// Whether OK waits for the file: the box takes nothing but Cancel meanwhile.
+    pub(crate) fn reading(&self) -> bool {
+        self.reading.is_some()
+    }
 }
 
 impl DiacraftApp {
     /// Whether Configure Refresh can open: the drawing holds a data set.
     pub(crate) fn configure_refresh_enabled(&self) -> std::result::Result<(), String> {
-        self.command_enabled("data.configure_refresh")
+        self.command_enabled(COMMAND)
     }
 
     /// `window.configureRefresh {set?, close?}`: opens Configure Refresh for the data set `set`, or the one whose tab is in front. An open box stays as it is.
     pub(crate) fn configure_refresh_command(&mut self, p: &Map<String, Value>) -> Result<()> {
         const ID: &str = "window.configureRefresh";
-        if truth(p, "close", ID)?.unwrap_or(false) {
+        if flag(ID, p, "close")?.unwrap_or(false) {
             self.ui.refresh.configure = ConfigureState::default();
             return Ok(());
         }
-        let set = whole(p, "set", ID)?;
+        let set = optional_whole(ID, p, "set")?;
         if self.ui.refresh.configure.dialog.is_some() {
             return Ok(());
         }
@@ -115,7 +125,7 @@ impl DiacraftApp {
     pub(crate) fn chose_new_source(&mut self, source: Value, path: &str, selection: Option<&str>, held: Option<Arc<HeldFile>>) {
         if let Some(c) = self.ui.refresh.configure.dialog.as_mut() {
             // The browser's file is known by its name only.
-            c.location = if held.is_some() { crate::data_file::name_of(path) } else { path.to_owned() };
+            c.location = if held.is_some() { crate::features::data::file::name_of(path) } else { path.to_owned() };
             c.held = held;
             c.range = selection.filter(|s| !s.is_empty()).map_or_else(|| "Whole file".to_owned(), str::to_owned);
             c.kind = FileKind::of_path(path);
@@ -142,6 +152,7 @@ impl DiacraftApp {
                 "source": c.source,
                 "error": c.error,
                 "warning": self.ui.refresh.configure.warning,
+                "reading": self.ui.refresh.configure.reading(),
             })
         })
     }
@@ -169,7 +180,7 @@ impl DiacraftApp {
                 self.ui.refresh.configure.warning = false;
                 let kind = self.ui.refresh.configure.dialog.as_ref().map_or(FileKind::Workbook, |c| c.kind);
                 self.ui.data.quick = None;
-                self.ui.data.selector = Some(Box::new(crate::data_selector::Selector::changing(kind)));
+                self.ui.data.selector = Some(Box::new(crate::features::data::selector::Selector::changing(kind)));
             }
             Some(_) => self.ui.refresh.configure.warning = false,
             None => {}
@@ -177,6 +188,8 @@ impl DiacraftApp {
     }
 
     fn configure_refresh_dialog(&mut self, ctx: &Context, t: Tokens) {
+        self.take_configured();
+        let free = !self.ui.refresh.configure.reading();
         let Some(mut c) = self.ui.refresh.configure.dialog.take() else { return };
         let web = self.hosting.host.is_some();
         // The warning and the Data Selector are drawn over this box and take the keys first.
@@ -190,49 +203,45 @@ impl DiacraftApp {
             let title = format!("Configure Refresh - {}", shown(&c.name, NAME_CHARS));
             ui.add(egui::Label::new(RichText::new(title).font(theme::font(size::TAB + 1.0)).color(t.text)).wrap());
             ui.add_space(8.0);
-            source_part(ui, &t, &c, &mut press, &mut seen);
-            ui.add_space(6.0);
-            refresh_part(ui, &t, &mut c, web, &mut seen);
-            ui.add_space(6.0);
-            key_part(ui, &t, &mut c, screen.height(), &mut seen);
-            ui.add_space(6.0);
-            heading(ui, &t, "Options");
-            let overwrite = ui.add_enabled(
-                !c.locked,
-                egui::Checkbox::new(&mut c.overwrite, RichText::new("Overwrite user changes to shape data").font(theme::font(size::LABEL))),
-            );
-            seen.push(("configure.overwrite".to_owned(), overwrite.rect, !c.locked));
-            if let Some(error) = &c.error {
-                ui.add_space(4.0);
-                let said = ui.add(egui::Label::new(RichText::new(error.as_str()).font(theme::font(size::LABEL)).color(t.notice_text)).wrap());
-                seen.push(("configure.error".to_owned(), said.rect, true));
-            }
+            ui.add_enabled_ui(free, |ui| {
+                source_part(ui, &t, &c, &mut press, &mut seen);
+                ui.add_space(6.0);
+                refresh_part(ui, &t, &mut c, web, &mut seen);
+                ui.add_space(6.0);
+                key_part(ui, &t, &mut c, screen.height(), &mut seen);
+                ui.add_space(6.0);
+                options_part(ui, &t, &mut c, &mut seen);
+            });
+            seen.iter_mut().for_each(|(_, _, enabled)| *enabled &= free);
+            line_under_the_parts(ui, &t, &c, free, &mut seen);
             ui.add_space(10.0);
             ui.horizontal(|ui| {
-                crate::widgets::dialog_help(ui, "configure_refresh", None);
+                crate::window::widgets::dialog_help(ui, "configure_refresh", None);
                 for (label, name, action) in [("OK", "configure.ok", Press::Ok), ("Cancel", "configure.cancel", Press::Cancel)] {
-                    let b = ui.add(egui::Button::new(RichText::new(label).font(theme::font(size::LABEL))).min_size(vec2(76.0, 26.0)));
-                    seen.push((name.to_owned(), b.rect, true));
+                    let enabled = free || matches!(action, Press::Cancel);
+                    let b =
+                        ui.add_enabled(enabled, egui::Button::new(RichText::new(label).font(theme::font(size::LABEL))).min_size(vec2(76.0, 26.0)));
+                    seen.push((name.to_owned(), b.rect, enabled));
                     if b.clicked() {
                         press = Some(action);
                     }
                 }
             });
         });
-        crate::ask::keep_centred(ctx, modal.response.rect);
+        crate::dialogs::ask::keep_centred(ctx, modal.response.rect);
         for (name, rect, enabled) in seen {
             self.note(name, rect, enabled);
         }
         if !covered {
             if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
                 press = Some(Press::Cancel);
-            } else if ctx.memory(|m| m.focused().is_none()) && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Enter)) {
+            } else if free && ctx.memory(|m| m.focused().is_none()) && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Enter)) {
                 press = Some(Press::Ok);
             }
         }
         match press {
-            // The box is not put back: it is closed.
-            Some(Press::Cancel) => {}
+            // The box is not put back: it is closed, and a file it waited for is let go of.
+            Some(Press::Cancel) => self.ui.refresh.configure.reading = None,
             Some(Press::Ok) => {
                 self.ui.refresh.configure.dialog = Some(c);
                 self.configure_ok();
@@ -287,14 +296,44 @@ impl DiacraftApp {
         if let Some(source) = &c.source {
             params["source"] = source.clone();
         }
-        match self.execute("data.configure_refresh", &params) {
+        match self.read_for_command(COMMAND, &params) {
+            Ok(Some(read)) => {
+                if let Some(open) = self.ui.refresh.configure.dialog.as_mut() {
+                    open.error = None;
+                }
+                self.ui.refresh.configure.reading = Some((params, read));
+                self.take_configured();
+            }
+            Ok(None) => {
+                let answer = self.execute(COMMAND, &params);
+                self.configured(answer);
+            }
+            Err(e) => said(self, words(&e)),
+        }
+    }
+
+    /// Changes the data set once the file that OK waits for has been read.
+    fn take_configured(&mut self) {
+        let Some(read) = self.ui.refresh.configure.reading.as_ref().and_then(|(_, read)| read.take()) else { return };
+        let Some((params, _)) = self.ui.refresh.configure.reading.take() else { return };
+        let answer = read.and_then(|read| self.execute_read(COMMAND, &params, read));
+        self.configured(answer);
+    }
+
+    /// What `data.configure_refresh` did: the box closes, or says why nothing changed and stays.
+    fn configured(&mut self, answer: Result<Value>) {
+        match answer {
             Ok(answer) => {
-                self.ui.refresh.configure.dialog = None;
+                let Some(c) = self.ui.refresh.configure.dialog.take() else { return };
                 if answer.get("changed").and_then(Value::as_bool) == Some(true) {
                     self.set_drawing_notice(&format!("Changed how {} refreshes.", shown(&c.name, NAME_CHARS)));
                 }
             }
-            Err(e) => said(self, words(&e)),
+            Err(e) => {
+                if let Some(open) = self.ui.refresh.configure.dialog.as_mut() {
+                    open.error = Some(words(&e));
+                }
+            }
         }
     }
 }
@@ -351,6 +390,8 @@ fn configure_of(entry: &Value) -> Option<Configure> {
         held: None,
         error: None,
     })
+}
+
 /// The interval one press of the spinner gives: a minute more or less, kept from 1 to [`MOST_INTERVAL`] whatever was typed.
 fn stepped(now: u32, up: bool) -> u32 {
     if up { now.saturating_add(1).min(MOST_INTERVAL) } else { now.saturating_sub(1).clamp(1, MOST_INTERVAL) }
@@ -389,9 +430,9 @@ fn refresh_part(ui: &mut Ui, t: &Tokens, c: &mut Configure, web: bool, seen: &mu
     }
     let on = c.every && !web;
     ui.horizontal(|ui| {
-        ui.label(RichText::new("Interval in minutes").font(theme::font(size::LABEL)).color(crate::widgets::label_colour(t, on)));
+        ui.label(RichText::new("Interval in minutes").font(theme::font(size::LABEL)).color(crate::window::widgets::label_colour(t, on)));
         let edit = ui.add_enabled(on, TextEdit::singleline(&mut c.interval).desired_width(56.0).char_limit(4).font(theme::font(size::LABEL)));
-        crate::widgets::name_button(&edit, on, "Interval in minutes");
+        crate::window::widgets::name_text_box(&edit, on, "Interval in minutes");
         seen.push(("configure.interval".to_owned(), edit.rect, on));
         let now = c.interval.trim().parse::<u32>().unwrap_or(FIRST_INTERVAL);
         for (label, name, up) in [("-", "configure.interval.down", false), ("+", "configure.interval.up", true)] {
@@ -430,10 +471,30 @@ fn key_part(ui: &mut Ui, t: &Tokens, c: &mut Configure, screen_height: f32, seen
     }
 }
 
-#[cfg(test)]
-mod tests {
+/// Options: Overwrite user changes to shape data.
+fn options_part(ui: &mut Ui, t: &Tokens, c: &mut Configure, seen: &mut Seen) {
+    heading(ui, t, "Options");
+    let words = RichText::new("Overwrite user changes to shape data").font(theme::font(size::LABEL));
+    let overwrite = ui.add_enabled(!c.locked, egui::Checkbox::new(&mut c.overwrite, words));
+    seen.push(("configure.overwrite".to_owned(), overwrite.rect, !c.locked));
 }
 
-#[cfg(kani)]
-mod kani_proofs {
+/// That the file is being read, else why OK changed nothing.
+fn line_under_the_parts(ui: &mut Ui, t: &Tokens, c: &Configure, free: bool, seen: &mut Seen) {
+    let (name, words, colour) = match &c.error {
+        _ if !free => ("configure.reading", reading_words(&c.location), t.text_dim),
+        Some(error) => ("configure.error", error.clone(), t.notice_text),
+        None => return,
+    };
+    ui.add_space(4.0);
+    let said = ui.add(egui::Label::new(RichText::new(words).font(theme::font(size::LABEL)).color(colour)).wrap());
+    seen.push((name.to_owned(), said.rect, true));
 }
+
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/ui-egui/src/features/data/configure_refresh/tests.rs"]
+mod tests;
+
+#[cfg(kani)]
+#[path = "../../../../../kani-tests/crates/ui-egui/src/features/data/configure_refresh/kani_proofs.rs"]
+mod kani_proofs;

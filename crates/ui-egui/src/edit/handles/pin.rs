@@ -11,16 +11,16 @@ use diacraft_engine::draw::Place;
 use egui::{Color32, Painter, Pos2, Stroke, vec2};
 use serde_json::json;
 
-use super::geom::{self, Basis, P};
-use super::gesture::{Gesture, Landing, Mode, NO_CHANGE, rotation_handle};
-use super::select_look::{MIN_JOINT, glyph_of, joint_box};
-use super::snapping::Mark;
-use super::{Cx, HANDLE_REACH, Tool, inch};
 use crate::app::DiacraftApp;
-use crate::theme::{Tokens, select};
+use crate::edit::drags::gesture::{Gesture, Landing, Mode, NO_CHANGE, rotation_handle};
+use crate::edit::drags::snapping::Mark;
+use crate::edit::geom::{self, Basis, P};
+use crate::edit::overlay::select_look::{MIN_JOINT, glyph_of, joint_box};
+use crate::edit::{Cx, HANDLE_REACH, Tool, inch};
+use crate::window::theme::{Tokens, select};
 
 /// How long the pin stays once the pointer has left the handle, the pin and the box.
-pub(super) const LINGER: Duration = Duration::from_millis(500);
+pub(in crate::edit) const LINGER: Duration = Duration::from_millis(500);
 
 /// How far along a box each of the nine places is, as fractions of its width and of its height, in the order of `Place::ALL`.
 const FRACTIONS: [(f64, f64); 9] = [(0.0, 1.0), (0.5, 1.0), (1.0, 1.0), (0.0, 0.5), (0.5, 0.5), (1.0, 0.5), (0.0, 0.0), (0.5, 0.0), (1.0, 0.0)];
@@ -30,7 +30,7 @@ const PLACE_TOLERANCE: f64 = 1.0e-6;
 
 /// Where the pointer is, as the pin sees it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Zone {
+pub(in crate::edit) enum Zone {
     /// Away from the handle, the pin and the box.
     Away,
     /// Inside the box.
@@ -43,7 +43,7 @@ pub(super) enum Zone {
 
 /// What the gesture in progress does to the pin.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Drag {
+pub(in crate::edit) enum Drag {
     /// No drag.
     None,
     /// A drag of the rotation handle or of the pin: the pin stays.
@@ -54,7 +54,7 @@ pub(super) enum Drag {
 
 /// A press of this frame: whether it was one at all, and whether a finger made it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(super) struct Touch {
+pub(in crate::edit) struct Touch {
     pub pressed: bool,
     pub finger: bool,
 }
@@ -69,7 +69,7 @@ struct Of {
 
 /// What is read of several shapes once for each revision: their joint box on the page, and whether their next turn can be about a pin.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) struct Read {
+pub(in crate::edit) struct Read {
     revision: u64,
     pub joint: (P, P),
     turns: bool,
@@ -77,7 +77,7 @@ pub(super) struct Read {
 
 /// The pin of the selection, and whether it shows.
 #[derive(Debug, Default)]
-pub(super) struct PinState {
+pub(in crate::edit) struct PinState {
     of: Option<Of>,
     shown: bool,
     /// When the pointer left the handle, the pin and the box; the pin goes [`LINGER`] after.
@@ -102,7 +102,7 @@ struct Spot {
 
 /// Where a pin let go has landed.
 #[derive(Clone, Debug, PartialEq)]
-pub(super) struct Landed {
+pub(in crate::edit) struct Landed {
     /// The place on the page.
     pub at: P,
     /// The place in the one shape's own frame, in inches; none for several shapes.
@@ -113,12 +113,12 @@ pub(super) struct Landed {
 
 impl PinState {
     /// Forgets everything: the pin is not shown and the selection it was for is not known.
-    pub(super) fn reset(&mut self) {
+    pub(in crate::edit) fn reset(&mut self) {
         *self = PinState::default();
     }
 
     /// Takes the pin away, and keeps what it is for.
-    pub(super) fn hide(&mut self) {
+    pub(in crate::edit) fn hide(&mut self) {
         self.shown = false;
         self.left = None;
         self.held = false;
@@ -131,7 +131,7 @@ impl PinState {
 
     /// One frame of the pin's showing: `zone` is where the pointer is, `drag` what the gesture is and `touch` the press of this frame. → how long until it
     /// must be looked at again, while it waits to go.
-    pub(super) fn step(&mut self, now: Duration, zone: Zone, drag: Drag, touch: Touch) -> Option<Duration> {
+    pub(in crate::edit) fn step(&mut self, now: Duration, zone: Zone, drag: Drag, touch: Touch) -> Option<Duration> {
         match drag {
             Drag::Other => {
                 self.hide();
@@ -238,9 +238,8 @@ impl DiacraftApp {
         pin.shown && pin.is_for(self.ui.generation, cx.page, &self.ui.edit.selection) && self.pin_eligible(cx)
     }
 
-
     /// Once a frame, with the pointer where it is (`over`): whether the pin shows.
-    pub(super) fn pin_update(&mut self, ctx: &egui::Context, cx: &Cx, over: Option<Pos2>, touch: Touch) {
+    pub(in crate::edit) fn pin_update(&mut self, ctx: &egui::Context, cx: &Cx, over: Option<Pos2>, touch: Touch) {
         if !self.pin_eligible(cx) {
             self.ui.edit.pin.reset();
             return;
@@ -287,12 +286,12 @@ impl DiacraftApp {
     }
 
     /// Whether the pointer at `p` is on the pin, which shows: it takes the press and has the grab cursor.
-    pub(super) fn pin_under(&self, cx: &Cx, p: P) -> bool {
+    pub(in crate::edit) fn pin_under(&self, cx: &Cx, p: P) -> bool {
         self.pin_live(cx) && self.pin_spot(cx).is_some_and(|spot| geom::distance(spot.at, p) <= cx.reach(HANDLE_REACH))
     }
 
     /// A press on the pin that shows: the drag of the pin of the one shape selected, or of several.
-    pub(super) fn press_on_pin(&self, cx: &Cx, p: P) -> Option<Mode> {
+    pub(in crate::edit) fn press_on_pin(&self, cx: &Cx, p: P) -> Option<Mode> {
         if !self.pin_under(cx, p) {
             return None;
         }
@@ -305,7 +304,7 @@ impl DiacraftApp {
 
     /// Where the pin of the drag `g` lands. With snap on and Alt up: on the nearest of the nine places of the box within the Points strength, else where a moved point
     /// lands (guides, connection points, vertices, the grid, by their strengths). Shift keeps it level with or above where it was.
-    pub(super) fn land_pin(&mut self, cx: &Cx, g: &Gesture, out: &mut Landing) {
+    pub(in crate::edit) fn land_pin(&mut self, cx: &Cx, g: &Gesture, out: &mut Landing) {
         let (basis, joint, from) = match &g.mode {
             Mode::Pin { basis, from, .. } => (Some(*basis), None, *from),
             Mode::PinSet { joint, from } => (None, Some(*joint), *from),
@@ -337,7 +336,7 @@ impl DiacraftApp {
 
     /// The pin of one shape was let go: `shape.pin` with the place in the shape's own frame (its name when it is on one of the nine, so that the pin keeps its place on the box when
     /// the shape is sized, as Pin Pos does). A pin let go where it was sends nothing, and makes no undo step.
-    pub(super) fn finish_pin(&mut self, cx: &Cx, gesture: &Gesture, (id, from): (u32, P)) {
+    pub(in crate::edit) fn finish_pin(&mut self, cx: &Cx, gesture: &Gesture, (id, from): (u32, P)) {
         let Some(landed) = gesture.landing.pin.as_ref().filter(|_| gesture.landing.worked_out()) else { return };
         let Some(local) = landed.local else { return };
         if geom::distance(landed.at, from) < NO_CHANGE {
@@ -351,20 +350,20 @@ impl DiacraftApp {
     }
 
     /// The pin of several shapes was let go: it is the centre of their next turns, and no cell and no undo step holds it.
-    pub(super) fn finish_pin_set(&mut self, gesture: &Gesture, joint: (P, P)) {
+    pub(in crate::edit) fn finish_pin_set(&mut self, gesture: &Gesture, joint: (P, P)) {
         let Some(landed) = gesture.landing.pin.as_ref().filter(|_| gesture.landing.worked_out()) else { return };
         let middle = ((joint.0.0 + joint.1.0) / 2.0, (joint.0.1 + joint.1.1) / 2.0);
         self.ui.edit.pin.set_at = (geom::distance(landed.at, middle) >= NO_CHANGE).then_some(landed.at);
     }
 
     /// Where the pin of the selection is for a turn of several shapes: the place it was moved to, or `None` for the middle of their joint box.
-    pub(super) fn pin_of_set(&self) -> Option<P> {
+    pub(in crate::edit) fn pin_of_set(&self) -> Option<P> {
         let pin = &self.ui.edit.pin;
         pin.set_at.filter(|_| pin.of.as_ref().is_some_and(|of| of.generation == self.ui.generation && of.ids == self.ui.edit.selection))
     }
 
     /// The pin as it shows when no drag is on: a ring with a plus, filled when the pointer is on it.
-    pub(super) fn paint_pin(&self, painter: &Painter, t: &Tokens, cx: &Cx) {
+    pub(in crate::edit) fn paint_pin(&self, painter: &Painter, t: &Tokens, cx: &Cx) {
         if !self.pin_live(cx) || self.ui.edit.gesture.as_ref().is_some_and(|g| g.active) {
             return;
         }
@@ -374,7 +373,7 @@ impl DiacraftApp {
     }
 
     /// What the status bar says while a pin is dragged: where it would land, in the page's units.
-    pub(super) fn pin_words(&self) -> Option<String> {
+    pub(in crate::edit) fn pin_words(&self) -> Option<String> {
         let gesture = self.ui.edit.gesture.as_ref().filter(|g| g.active && matches!(g.mode, Mode::Pin { .. } | Mode::PinSet { .. }))?;
         let landed = gesture.landing.pin.as_ref()?;
         Some(format!("Pin X: {}   Y: {}", self.size_words(landed.at.0), self.size_words(landed.at.1)))
@@ -427,7 +426,7 @@ fn inside_box(corners: &[P; 4], p: P) -> bool {
 
 /// The pin's mark: a ring with a plus in it, `select::PIN` across, its lines `select::PIN_LINE`, drawn in `line`, and filled with `fill` when it is pointed at or being
 /// dragged. The Text Block tool draws its own pin the same way.
-pub(super) fn paint_mark(painter: &Painter, line: Color32, fill: Option<Color32>, at: Pos2) {
+pub(in crate::edit) fn paint_mark(painter: &Painter, line: Color32, fill: Option<Color32>, at: Pos2) {
     if !(at.x.is_finite() && at.y.is_finite()) {
         return;
     }
@@ -443,4 +442,9 @@ pub(super) fn paint_mark(painter: &Painter, line: Color32, fill: Option<Color32>
 }
 
 #[cfg(test)]
+#[path = "../../../../../unit-tests/crates/ui-egui/src/edit/handles/pin/tests.rs"]
 mod tests;
+
+#[cfg(any(test, feature = "test-support"))]
+#[path = "../../../../../unit-tests/crates/ui-egui/src/edit/handles/pin/seams.rs"]
+mod seams;

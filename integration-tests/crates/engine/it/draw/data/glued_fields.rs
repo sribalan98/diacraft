@@ -10,8 +10,8 @@ use diacraft_engine::stencil::find_master;
 use diacraft_engine::{EngineError, Session};
 use serde_json::json;
 
-use crate::edit::{doc, drop_shape, id_of, num};
-use crate::stencil_open::Dir;
+use crate::draw::shapes::edit::{doc, drop_shape, id_of, num};
+use crate::stencil::store::stencil_open::Dir;
 use crate::{blank_session, check_session, run};
 
 /// What shape `id` of page 1 shows: the characters of its own text and what its fields show, in order.

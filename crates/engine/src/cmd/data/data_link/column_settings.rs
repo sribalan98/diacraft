@@ -1,3 +1,20 @@
+//! The parameters and changes of `data.columns`, the Column Settings of a data set.
+
+use std::sync::Arc;
+
+use diacraft_doc::data_sets::ColumnType;
+use diacraft_formula::currency_by_code;
+use serde_json::{Value, json};
+
+use super::{COLUMN_STEP, ColumnChange, changed_answer, data_set, no_set, refused};
+use crate::Session;
+use crate::cmd::params::{optional_bool, optional_whole};
+use crate::cmd::{optional_text, required_text, required_u32};
+use crate::data_units::{DURATION_UNITS, DataUnit, NUMBER_UNITS, unit_code, unit_codes};
+use crate::draw::data_linking::guarded_note;
+use crate::draw::shapedata;
+use crate::error::{Result, bad};
+
 /// The text of `key`, or the null that says there is none (a plain number, no language). `None` when the call does not give it.
 fn nullable_text<'a>(p: &'a Value, key: &str, cmd: &str) -> Result<Option<Option<&'a str>>> {
     match p.get(key) {
@@ -103,13 +120,14 @@ fn column_changes<'a>(p: &'a Value, cmd: &str) -> Result<Vec<ColumnChange<'a>>> 
     Ok(changes)
 }
 
+pub(super) fn columns(s: &mut Session, p: &Value) -> Result<Value> {
     const ID: &str = "data.columns";
     let id = required_u32(p, "set", ID)?;
     let column = required_text(p, "column", ID)?;
     // The window's Column Settings changes several things of a column in one call.
     let mut changes = column_changes(p, ID)?;
     // The fields of the linked shapes follow a column's change, in the same step.
-    let changed = s.edit_if(COLUMN_STEP, |doc| {
+    let (changed, left) = s.edit_if(COLUMN_STEP, |doc| {
         let before = data_set(&doc.data_sets, id, ID)?.column(column).cloned();
         // The keys of Types and Units are checked against the type the column will have, before anything changes.
         let asked = changes.iter().find_map(|c| match c {
@@ -137,13 +155,17 @@ fn column_changes<'a>(p: &'a Value, cmd: &str) -> Result<Vec<ColumnChange<'a>>> 
             };
             changed |= done.map_err(|e| refused(ID, &e))?;
         }
-        if changed && let Some(before) = before {
-            data_linking::follow_column(doc, id, &before).map_err(|e| e.into_engine(ID))?;
-        }
-        Ok((changed, changed))
+        let left = match before {
+            Some(before) if changed => crate::cmd::data_linking::follow_column_unlocked(doc, id, &before, ID)?,
+            _ => 0,
+        };
+        Ok(((changed, left), changed))
     })?;
-    changed_answer(s, id, changed, ID)
+    let mut answer = changed_answer(s, id, changed, ID)?;
+    if let Some(note) = guarded_note(left) {
+        answer["notes"] = json!([note]);
+    }
+    Ok(answer)
 }
 
 // ------------------------------------------------------------------------------------------------------------ data.view
-

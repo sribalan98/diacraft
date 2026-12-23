@@ -1,66 +1,56 @@
-//! The Define Shape Data dialog and the question a drop asks: Data, Show/Hide, Shape Data Window, and the shape's right-click menu, Data, Define Shape Data
-//! ("Fields are added with right-click, Data, **Define Shape Data** (dialog: New, then Label, Type, Format, Prompt, and OK; the Format choices follow the chosen type; the
-//! Prompt shows when the pointer rests on a field)").
+//! The Define Shape Data dialog and the Shape Data card a drop asks for.
 //!
-//! **The same dialog defines a shape data set**: the Define... button of the Shape Data Sets window opens it on the chosen set's fields, titled with the set's
-//! name, and OK sends one `shapedata.set_define`. The shapes the set was applied to follow it in the same step; when one of them is protected the engine refuses the change and the window shows the
-//! message of that (`data_set_dialogs.rs`), as Delete does.
-//!
-//! **The dialog works on a draft**, as the Hyperlinks and Layer Properties dialogs do: nothing is sent until OK, and then **one `shapedata.define`** (one undo step, "Define Shape Data") with the
-//! whole list: a field kept by its row name, a field made here with none, and a field left out taken away. The list on the left holds every field of the one shape selected, **hidden ones too**
-//! (the dialog is where a hidden field is shown again), in the order the Shape Data window lists them; **New** and **Delete** change it. The boxes at the right are the chosen field's, in this order:
-//! **Label**, **Type** (the engine's eight types; a row whose `Type` cell holds another number says **Unknown (n)**), **Language**, **Format** with the **List formats** button beside it (a list's
-//! `Format` is its items, apart at semicolons), **Calendar**, **Value**, **Prompt** and the boxes **Hidden** and **Ask on drop** (the `Verify` cell). A refusal of the engine is said in the
-//! dialog, which stays open. **A box that is not changed sends nothing**, and **a box that is greyed sends nothing**, save the language of a new field, which is written whatever its
-//! type: a type, a value, a language and a calendar the person leaves are kept as the file wrote them, so a `Type` the dialog does not know or a language a file holds as a number
-//! survives an OK.
-//!
-//! * **Developer mode** (the setting of File, Options, Advanced) shows the **Name** box (the row's name, formulas read it as `Prop.<name>`: typed for a
-//!   field made here, and read-only for one the shape has, since a row is never renamed), the **Sort key** box, the list's **Name** and **Sort Key** columns and the buttons **Move Up** and
-//!   **Move Down**. With it off none of them is there, and a field made here is named from its label.
-//! * **What is live for a type** is the engine's answer (`shapedata.types`): a control that does not apply is shown greyed, and a type the dialog does not know has a string's. The
-//!   dialog asks each time it opens, because a number's examples in the List formats menu are in the unit of the shape's page and a date field's Calendar list holds the calendar it has.
-//! * **Language** is a list of every language by its English name; a text a file holds that the list does not (such as 1033) has an
-//!   entry of its own. A field made here shows the drawing's language, and OK writes it for every new field, whatever its type. **Calendar** is a list of Gregorian and the calendar the field holds
-//!   Only a new date field is given one.
-//! * **Move Up and Move Down** change the order by the sort key ("fields with a SortKey list first in that order... Rows themselves cannot be moved"): the two fields change places
-//!   in the list, and **every field's sort key is written as its place, `0001`, `0002` and so on** (ours: the keys are compared as text, so they are padded to four digits; a list of more than 9,999
-//!   fields cannot be held, and the engine holds at most 512).
-//!
-//! **Ask on drop** ("with Ask on drop set on a field, creating, duplicating or copying the shape prompts for its value"): after a master is dropped by the Shapes window, the
-//! window asks `shapedata.list` for the new shape, and when a field has the box ticked a small **Shape Data** card lists those fields with an editor of their type. **OK** sends one `shapedata.set`
-//! of the values changed (its own undo step, after the drop's), and **Cancel** leaves the shape as it was dropped. Creating by a paste or a duplicate does not ask yet: the specifications
-//! name them, and the window has no place yet where they end.
+//! The dialog lists every field of the one shape selected, hidden ones too, and works on a draft: OK sends one `shapedata.define`, one undo step,
+//! with the whole list, and a refusal is said in the dialog, which stays open. A box that is not changed or is greyed sends nothing, save the
+//! language of a new field, so a `Type` the dialog does not know and a language a file holds as a number survive an OK. Developer
+//! mode adds the Name and Sort key boxes and Move Up and Move Down; what is live for a type is `shapedata.types`.
+//! Language lists every language by its English name, and Calendar Gregorian and the calendar the field holds.
+//! The Define... button of the Shape Data Sets window opens the same dialog on a set's fields, and its OK sends `shapedata.set_define`.
+//! After a drop by the Shapes window, the fields with Ask on drop open the card, whose OK sends one `shapedata.set`.
+//! `docs/commands/data.md`, "Shape Data", gives the rules of the boxes, the types and the sort keys.
+
+mod dialog_phases;
+mod draft;
+mod offered;
+
+use dialog_phases::{
+    ask_error_and_buttons, ask_keys, ask_rows, define_apply_pressed, define_boxes, define_buttons, define_error, define_fields_buttons,
+    define_fields_list, define_keys_after, define_keys_before, define_title,
+};
+pub(crate) use draft::Draft;
+use offered::Offered;
+
+use std::collections::{BTreeSet, HashSet};
 use std::sync::Arc;
 
 use diacraft_engine::doc::lang;
-use diacraft_engine::draw::shapedata::{MAX_FIELDS, MAX_NAME_CHARS, calendar_name};
+use diacraft_engine::draw::shapedata::{calendar_name, new_field_name};
 use diacraft_engine::draw::shapedata_sets::delete_is_protected;
 use diacraft_engine::{EngineError, Result};
-use egui::{Align2, Context, CornerRadius, Id, Key, Modifiers, RichText, Sense, Stroke, StrokeKind, TextEdit, Ui, vec2};
+use egui::{Align2, Context, CornerRadius, Id, RichText, Sense, Stroke, StrokeKind, TextEdit, Ui, vec2};
 use serde_json::{Value, json};
 
 use crate::app::DiacraftApp;
-use crate::edit::keyboard_menu::MenuAgain;
-use crate::help::ScreenTips as _;
-use crate::insert_links::{MAX_CHARS, ROW_H, edit_row, heading, list_row};
-use crate::language_list::{LanguageBox, language_box, languages};
-use crate::theme::{self, Tokens, size};
+use crate::commands::bad;
+use crate::edit::keyboard::keyboard_menu::MenuAgain;
+use crate::insert::links::{MAX_CHARS, ROW_H, edit_row, heading, list_row};
+use crate::window::language_list::{LanguageBox, language_box, languages};
+use crate::window::theme::{self, Tokens, size};
+
 /// The parts of the list's width its columns take in developer mode, with their headings.
 static COLUMNS: [(&str, &str, f32); 3] =
     [("data.column.label", "Label", 0.42), ("data.column.name", "Name", 0.34), ("data.column.sort_key", "Sort Key", 0.24)];
 
-
 /// What the dialogs of Shape Data keep.
 #[derive(Default)]
-pub struct DataState {
+pub(crate) struct DataState {
     pub define: Option<DefineDialog>,
     pub ask: Option<AskDialog>,
-    /// The Add Shape Data Set dialog (`data_set_dialogs.rs`).
-    pub add_set: Option<crate::data_set_dialogs::AddSetDialog>,
+    /// The Add Shape Data Set dialog (`dialogs/data_set.rs`).
+    pub add_set: Option<crate::dialogs::data_set::AddSetDialog>,
     /// The set the Delete question asks about.
     pub delete_set: Option<String>,
-    /// The message that a shape's Shape Data definitions are protected is up (`data_set_dialogs.rs`): Delete or Apply was refused by `LockCustProp`.
+    /// The message that a shape's Shape Data definitions are protected is up (`dialogs/data_set.rs`): Delete or Apply was refused by `LockCustProp`.
     pub set_protected: bool,
     /// The Shape Data pane's menu a second right click asked for again.
     pub(crate) pane_menu: Option<MenuAgain>,
@@ -85,15 +75,6 @@ pub(crate) struct Live {
     list_formats: bool,
 }
 
-/// What `shapedata.types` offered a dialog when it opened.
-#[derive(Clone, Debug, Default)]
-struct Offered {
-    /// The eight types, whose number examples are in the unit of the shape's page.
-    types: Vec<TypeInfo>,
-    /// The Calendar list of a date field by the calendar the field holds ([`calendar_key`]), `(number, name)`.
-    calendars: BTreeMap<u32, Vec<(u32, String)>>,
-    fn type_of(&self, kind: &str) -> Option<&TypeInfo> {
-    fn live(&self, kind: &str) -> Live {
 /// What a Define dialog works on: the fields of one shape, or those of a shape data set.
 #[derive(Clone, Debug, PartialEq)]
 enum Defines {
@@ -103,7 +84,7 @@ enum Defines {
 
 /// The Define Shape Data dialog while it is open.
 #[derive(Clone, Debug)]
-pub struct DefineDialog {
+pub(crate) struct DefineDialog {
     /// The page of the shape, or for a set the page on view: a number's examples in the List formats menu are in its unit.
     page: u32,
     of: Defines,
@@ -135,9 +116,10 @@ struct AskRow {
     start: String,
 }
 
-/// The question a drop asks, while it is open.
+/// The question a drop asks, while it is open. A paste or a duplicate asks nothing, though names them for Ask on drop: the window
+/// has no hook at the end of those commands to ask from.
 #[derive(Clone, Debug)]
-pub struct AskDialog {
+pub(crate) struct AskDialog {
     page: u32,
     id: u32,
     /// Remaining shapes in this insertion, discarded with the card if the drawing changes.
@@ -179,8 +161,6 @@ pub(crate) struct CalendarBox<'a> {
     /// A box that does not apply is shown greyed.
     pub enabled: bool,
     pub width: f32,
-}
-
 }
 
 impl DiacraftApp {
@@ -336,7 +316,7 @@ impl DiacraftApp {
             Err(e) => {
                 // A shape the set was applied to whose `LockCustProp` is on refused the whole change: the message of that, as Delete shows it, in place of a line in the dialog.
                 // The engine refuses a field with `BadParams` before it looks at the lock, so only a `Failed` refusal can be the lock's.
-                let protected = matches!(&e, EngineError::Failed { .. })
+                let protected = crate::features::data::file::is_failed(&e)
                     && match &dialog.of {
                         Defines::Set(name) => self.session.document().is_some_and(|doc| delete_is_protected(doc, name).unwrap_or(false)),
                         Defines::Shape(_) => false,
@@ -363,60 +343,32 @@ impl DiacraftApp {
         let mut pressed = Pressed::default();
         // A list that is open closes on Escape in the frame it is pressed, before the dialog could see it: whether one is open is asked before the dialog is drawn.
         let list_open = egui::Popup::is_any_open(ctx);
+        define_keys_before(ctx, list_open, &mut pressed);
         let mut seen: Vec<(String, egui::Rect, bool)> = Vec::new();
         let modal = egui::Modal::new(Id::unique("define_shape_data_dialog")).backdrop_color(t.scrim).frame(Self::card_frame(&t)).show(ctx, |ui| {
             ui.set_width(width);
-            let title = if d.name.is_empty() {
-                "Define Shape Data".to_owned()
-            } else {
-                format!("Define Shape Data - {}", diacraft_engine::shown(&d.name, 40))
-            };
+            define_title(ui, &t, &d);
             ui.horizontal_top(|ui| {
                 ui.vertical(|ui| {
                     ui.set_width(list_w);
-                    heading(ui, &t, "Fields");
-                    if developer {
-                        column_header(ui, &t, list_w - 8.0, &mut seen);
-                    egui::ScrollArea::vertical()
-                        .id_salt("define_data_list")
-                        .min_scrolled_height(list_h)
-                        .max_height(list_h)
-                        .auto_shrink([false, false])
-                        .show(ui, |ui| {
-                                    column_row(ui, &t, [&draft.caption(), draft.name.trim(), draft.sort_key.trim()], chosen, key, &mut seen)
-                                } else {
-                                    list_row(ui, &t, &draft.caption(), chosen, key, &mut seen)
-                                };
-                                if hit {
-                                    d.selected = at;
-                                }
-                            }
-                        });
+                    define_fields_list(ui, &t, &mut d, developer, list_w, boxes_h, &mut seen);
                     ui.add_space(6.0);
-                                    1 => at_least_one(&d),
-                                    2 => d.selected > 0,
-                                    _ => d.selected + 1 < d.drafts.len(),
-                                };
-                                let b = ui.add_enabled(
-                                    enabled,
-                                    egui::Button::new(RichText::new(label).font(theme::font(size::LABEL))).min_size(vec2(each, 24.0)),
-                                );
+                    define_fields_buttons(ui, &d, developer, list_w, &mut pressed, &mut seen);
                 });
                 ui.add_space(10.0);
                 ui.vertical(|ui| {
                     ui.set_width(width - list_w - 24.0);
-                    let none = match d.of {
-                            Some(draft) => field_boxes(ui, &t, draft, &boxes, &mut d.language_filter, &mut seen),
+                    define_boxes(ui, &t, &mut d, developer, boxes_h, &mut seen);
                 });
             });
-            ui.add_space(8.0);
-            ui.horizontal(|ui| {
-                crate::widgets::dialog_help(ui, "define_shape_data", None);
+            define_error(ui, &t, &d, &mut seen);
+            define_buttons(ui, &mut pressed, &mut seen);
         });
-        crate::ask::keep_centred(ctx, modal.response.rect);
-        for (name, rect, enabled) in seen {
-            self.note(name, rect, enabled);
-        }
+        crate::dialogs::ask::keep_centred(ctx, modal.response.rect);
+        self.note_define_seen(seen);
+        define_keys_after(ctx, list_open, &mut pressed);
+        define_apply_pressed(&mut d, &pressed);
+        self.finish_define_dialog(d, pressed);
     }
 
     /// Asks for the values of the fields of shape `id` that have Ask on drop, when it has any (`shapedata.list`): the card opens over the window.
@@ -506,7 +458,7 @@ impl DiacraftApp {
         let Some(mut d) = self.ui.shape_data.ask.take() else { return };
         let screen = ctx.content_rect();
         let width = (screen.width() - 60.0).clamp(280.0, 420.0);
-        let (mut ok, mut cancel) = (false, false);
+        let mut pressed = Pressed::default();
         let typing = ctx.text_edit_focused();
         // A list that is open closes on Escape in the frame it is pressed, before the card could see it: whether one is open is asked before the card is drawn.
         let list_open = egui::Popup::is_any_open(ctx);
@@ -516,29 +468,13 @@ impl DiacraftApp {
             let title = if d.shape.is_empty() { "Shape Data".to_owned() } else { format!("Shape Data - {}", diacraft_engine::shown(&d.shape, 40)) };
             ui.label(RichText::new(title).font(theme::font(size::TAB + 1.0)).color(t.text));
             ui.add_space(8.0);
-                    heading(ui, &t, &row.label);
-                crate::widgets::dialog_help(ui, "ask_shape_data", None);
-                        if is_ok { ok = true } else { cancel = true }
-                    }
-                }
-            });
+            ask_rows(ui, &t, &mut d, &mut seen);
+            ask_error_and_buttons(ui, &t, &d, &mut pressed, &mut seen);
         });
-        crate::ask::keep_centred(ctx, modal.response.rect);
-        for (name, rect, enabled) in seen {
-            self.note(name, rect, enabled);
-        }
-        if !list_open && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
-            cancel = true;
-        }
-        if !typing && !list_open && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Enter)) {
-            ok = true;
-        }
-        self.ui.shape_data.ask = Some(d);
-        if cancel {
-            self.close_ask_data();
-        } else if ok {
-            self.apply_ask_data();
-        }
+        crate::dialogs::ask::keep_centred(ctx, modal.response.rect);
+        self.note_ask_seen(seen);
+        ask_keys(ctx, typing, list_open, &mut pressed);
+        self.finish_ask_dialog(d, pressed);
     }
 
     /// The dialogs of Shape Data over the window.
@@ -560,83 +496,16 @@ fn calendar_key(held: Option<u32>) -> u32 {
     held.filter(|n| calendar_name(*n).is_some()).unwrap_or(0)
 }
 
-    fn made(language: &str) -> Draft {
-    fn of(field: &Value) -> Draft {
-            invisible: field.get("invisible").and_then(Value::as_bool).unwrap_or(false),
-            ask: field.get("ask").and_then(Value::as_bool).unwrap_or(false),
-    fn caption(&self) -> String {
-    fn json(&self, live: Live) -> Value {
-        if !self.label.trim().is_empty() || self.row.is_some() {
-        map.insert("format".to_owned(), json!(self.format));
-        map.insert("prompt".to_owned(), json!(self.prompt));
-        map.insert("sort_key".to_owned(), json!(self.sort_key));
-        map.insert("invisible".to_owned(), json!(self.invisible));
-        map.insert("ask".to_owned(), json!(self.ask));
-/// A row name made of a label.
-fn name_of(label: &str) -> String {
-    let mut out = String::new();
-    let mut gap = false;
-    for c in label.trim().chars() {
-        if c.is_alphanumeric() || c == '_' {
-            if gap && !out.is_empty() {
-                out.push('_');
-            }
-            gap = false;
-            out.push(c);
-        } else {
-            gap = true;
-        }
-    }
-    if out.starts_with(|c: char| c.is_ascii_digit()) {
-        out.insert(0, '_');
-    }
-    out.chars().take(MAX_NAME_CHARS).collect()
-}
-
-/// The first of `base`, `base_2`, `base_3`... that `taken` (lower case) does not hold.
-fn free_name(base: &str, taken: &HashSet<String>) -> String {
-    if !taken.contains(&base.to_lowercase()) {
-        return base.to_owned();
-    }
-    let room = MAX_NAME_CHARS.saturating_sub(12);
-    let base: String = base.chars().take(room).collect();
-    let mut n = 2u64;
-    loop {
-        let name = format!("{base}_{n}");
-        if !taken.contains(&name.to_lowercase()) {
-            return name;
-        }
-        n += 1;
-    }
-}
-
-/// The first of `base1`, `base2`... that `taken` (lower case) does not hold.
-fn free_numbered_name(base: &str, taken: &HashSet<String>) -> String {
-    let mut k = 1u64;
-    loop {
-        let name = format!("{base}{k}");
-        if !taken.contains(&name.to_lowercase()) {
-            return name;
-        }
-        k += 1;
-    }
-}
-
 /// The name `shapedata.define` gives the field `draft`, which is added to the names `taken` (lower case).
 fn given_name(draft: &Draft, taken: &mut HashSet<String>) -> String {
-    let name = if !draft.name.trim().is_empty() {
-        draft.name.trim().to_owned()
-    } else {
-        let base = name_of(&draft.label);
-        if base.is_empty() { free_numbered_name("Property", taken) } else { free_name(&base, taken) }
-    };
+    let name = if draft.name.trim().is_empty() { new_field_name(&draft.label, taken) } else { draft.name.trim().to_owned() };
     taken.insert(name.to_lowercase());
     name
 }
 
 /// What a refusal says, without the name of the command that gave it: the words the person reads in the pane and the dialogs.
 pub(crate) fn words(error: &EngineError) -> String {
-    match error {
+    match &error.clone().without_past_steps() {
         EngineError::BadParams { msg, .. }
         | EngineError::Failed { msg, .. }
         | EngineError::StencilUnavailable { msg, .. }
@@ -645,8 +514,6 @@ pub(crate) fn words(error: &EngineError) -> String {
     }
 }
 
-fn bad(cmd: &str, msg: impl Into<String>) -> EngineError {
-    EngineError::BadParams { cmd: cmd.to_owned(), msg: msg.into() }
 /// The fields of a draft, from the `fields` of what `shapedata.list` says of a shape or `shapedata.sets` of a set.
 fn drafts_of(answer: &Value) -> Vec<Draft> {
     answer.get("fields").and_then(Value::as_array).map(|list| list.iter().map(Draft::of).collect()).unwrap_or_default()
@@ -868,8 +735,5 @@ fn calendar_box(ui: &mut Ui, t: &Tokens, draft: &mut Draft, offered: &Offered, s
 }
 
 #[cfg(kani)]
-mod kani_proofs {
-    //! **Found:** the last column of a row can end past the row's right edge by rounding, also for a row whose edges are whole or half points (the
-    //! three parts, 0.42, 0.34 and 0.24, are each rounded, and so is each sum): a row from x = -61,440 to 3,840 gives a last right edge of 3,840.002. The harness of the
-    //! bound without rounding, `the_columns_of_a_row_at_half_points_end_inside_it`, is on the branch. Out of reach: the bound up to rounding (three
-}
+#[path = "../../../../kani-tests/crates/ui-egui/src/dialogs/shape_data/kani_proofs.rs"]
+mod kani_proofs;

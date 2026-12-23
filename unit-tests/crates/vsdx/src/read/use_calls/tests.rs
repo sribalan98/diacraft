@@ -34,6 +34,7 @@ fn a_formula_that_is_cut_short_or_hostile_is_read_once() {
 }
 
 fn master(id: u32, name_u: &str, name: &str, unique_id: Option<&str>) -> Arc<Master> {
+    Arc::new(Master { id, name_u: Some(Arc::from(name_u)), name: Some(Arc::from(name)), unique_id: unique_id.map(Arc::from), ..Master::default() })
 }
 
 #[test]

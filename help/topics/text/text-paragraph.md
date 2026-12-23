@@ -5,9 +5,11 @@ summary: The Paragraph group of the Home tab: align text across and up and down,
 keywords: paragraph, align, alignment, left, center, centre, right, justify, top, middle, bottom, indent, bullets, list, rotate text, turn text, vertical text, right to left, rtl, direction
 description: Align text across and up and down in DiaCraft, indent it, give it bullets, turn it a quarter turn, or run it right to left or down the shape.
 ---
-The Paragraph group of the Home tab places the text inside a shape: where it lines up, how far it is indented, whether its paragraphs have bullets, and which way it runs.
+The Paragraph group of the Home tab places the text inside a shape. It sets where the text lines up, how far it is indented, whether its paragraphs have bullets, and which way it runs.
 
-Like the Font group, it works on the shapes you select, in one step of Undo, or, while you type in a shape, on the paragraphs your selection is in. With nothing selected, it sets the text of the next shapes you draw (see [Format the next shapes you draw](topic:next-shape-formatting)). A button is pressed when all the text has its setting, half pressed when only some has it, and not pressed when none has it.
+Like the Font group, it works on the shapes you select, in one step of Undo. While you type in a shape, it works on the paragraphs your selection is in. With nothing selected, it sets the text of the next shapes you draw: see [Format the next shapes you draw](topic:next-shape-formatting).
+
+A button is pressed when all the text has its setting, half pressed when only some has it, and not pressed when none has it.
 
 ## Align across {#align}
 
@@ -19,11 +21,13 @@ Like the Font group, it works on the shapes you select, in one step of Undo, or,
 
 ## Indent {#indent}
 
-[Increase Indent](ctl:IndentIncreaseWord) moves the paragraphs to the next quarter inch in from the left, and [Decrease Indent](ctl:IndentDecreaseWord) to the quarter inch before, never further out than the edge of the text area. The first line and the right side keep their own indents: set those in the Text dialog.
+[Increase Indent](ctl:IndentIncreaseWord) moves the paragraphs to the next quarter inch in from the left. [Decrease Indent](ctl:IndentDecreaseWord) moves them to the quarter inch before, never further out than the edge of the text area. The first line and the right side keep their own indents: set those in the Text dialog.
 
 ## Bullets {#bullets}
 
-[Bullets](ctl:Bullets) gives each paragraph a round bullet, or takes the bullets away when every paragraph has one. The arrow beside it lists the marks: **None**, **Round Bullet**, **Circle**, **Square**, **Hollow Square**, **Diamond**, **Arrow** and **Check Mark**. The mark the paragraphs have is marked. For the characters of a bullet, its size and where the text after it starts, use the Text dialog's Bullets tab.
+[Bullets](ctl:Bullets) gives each paragraph a round bullet, or takes the bullets away when every paragraph has one. The arrow beside it lists the marks: **None**, **Round Bullet**, **Circle**, **Square**, **Hollow Square**, **Diamond**, **Arrow** and **Check Mark**. The mark the paragraphs have is marked.
+
+For the characters of a bullet, its size and where the text after it starts, use the Text dialog's Bullets tab.
 
 ## Turn the text {#rotate}
 
@@ -36,6 +40,6 @@ Like the Font group, it works on the shapes you select, in one step of Undo, or,
 
 ## More settings {#dialog}
 
-The small button in the corner of the group, [Paragraph](ctl:ParagraphDialog), opens the Text dialog on its Paragraph tab: the indents before and after the text and of the first line, the space around each paragraph and the spacing of its lines. See [Format text with the Text dialog](topic:format-text).
+The small button in the corner of the group, [Paragraph](ctl:ParagraphDialog), opens the Text dialog on its Paragraph tab. The tab sets the indents before and after the text and of the first line, the space around each paragraph and the spacing of its lines. See [Format text with the Text dialog](topic:format-text).
 
 For the font, size and colour of text, see [Change the font, size and style of text](topic:text-font).

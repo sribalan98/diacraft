@@ -1,32 +1,25 @@
-//! Org Chart > Shapes > Change Style (owner rulings of 2026-11-29 on Q9 and of 2026-11-30 on Q39-B (a), which gave the reference's label and control id,
-//! `OrgChartChangeStyle`, to this gallery): the ten families of org chart shapes in the reference's Change Style order, no Compact (owner ruling 2026-11-30, Q38-C (a);  `org_family::families`),
-//! beside Card Styles. A tile sends `window.orgChartDo {op: "family", value: id}`, which runs `orgchart.change_family` on the page on view: every position
-//! moves to the same kind's master of that family, a style the page wears is put on again over it, and the page keeps the choice, so the next position dropped takes it
-//! It works on a page with no position too, and **opens the family's stencil in the Shapes window** (provisional). The list is the engine's
-//! (`org_family::families`), and **a tile's picture is the family itself**: three positions dropped from its own stencil
-//! (`org_family::sample`), drawn by the renderer the first time the menu opens at a screen's scale and kept until a screen of another scale asks for others.
+//! Org Chart > Shapes > Change Style: the ten families of org chart
+//! shapes in the reference's Change Style order, no Compact, beside Card Styles.
 //!
-//! **Under the tiles** is the reference's check item **Apply Automatic Layouts to Shape Styles** (census; `spec.rs` `ORG_FAMILY_ITEMS`), checked when the window
-//! opens: a tile sends its mark as `orgchart.change_family`'s `layout`, so checked the change is two undo steps, "Apply Style" and "Layout", and cleared one, "Apply Style", every
-//! position keeping its centre. The window keeps the mark (`UiState::org_auto_layout`, provisional).
-//!
-//! Two dialogs of a position's right-click menu are here too (`drop_dialogs.rs`): **Arrange Subordinates...** asks how the position's reports sit and runs `orgchart.arrange`, and
-//! **Change Picture...** opens the picture chooser of `orgchart.picture_set` for the position.
-
-use std::collections::HashMap;
+//! A tile sends `window.orgChartDo {op: "family", value: id}`, which runs `orgchart.change_family` on the page on view, with
+//! the mark of Apply Automatic Layouts to Shape Styles under the tiles (`spec.rs` `ORG_FAMILY_ITEMS`) as its `layout`, and
+//! opens the family's stencil in the Shapes window; `docs/commands/window.md` gives both window commands. The list is the engine's
+//! (`org_family::families`), and a tile's picture is the family itself: three positions dropped from its own stencil (`org_family::sample`),
+//! drawn by the renderer the first time the menu opens at a screen's scale. Two dialogs of a position's right-click menu are here too
+//! (listed in `dialogs::drop::OWN`): Arrange Subordinates..., which runs `orgchart.arrange`, and Change Picture..., which opens the
+//! picture chooser of `orgchart.picture_set`.
 
 use diacraft_engine::draw::relayout::{org_family, org_style};
 use diacraft_i18n::tc;
-use diacraft_render::{Renderer, View};
-use egui::{
-    ColorImage, Context, CornerRadius, Id, Key, Modifiers, Rect, RichText, Sense, Stroke, StrokeKind, TextureHandle, TextureOptions, Ui, pos2, vec2,
-};
+use diacraft_render::Renderer;
+use egui::{Context, CornerRadius, Id, Key, Modifiers, Rect, RichText, Sense, Stroke, StrokeKind, TextureHandle, Ui, pos2, vec2};
 use serde_json::json;
 
 use crate::app::DiacraftApp;
 use crate::help::ScreenTips as _;
 use crate::ribbon::controls::{Cx, chosen};
-use crate::theme::{self, Tokens, size};
+use crate::tile_pictures::{TilePictures, tile_picture};
+use crate::window::theme::{self, Tokens, size};
 
 /// The tiles in a row of the gallery, a tile's size in points, and the height of the picture in it (as the styles' gallery).
 const COLUMNS: usize = 4;
@@ -48,12 +41,12 @@ const ARRANGEMENTS: [(&str, &str); 4] = [
 /// What the window keeps of the gallery: the pictures of the tiles, by id and by the pixels they were drawn at (one set of pixels at a time).
 #[derive(Default)]
 pub struct Gallery {
-    pictures: HashMap<(String, u32), TextureHandle>,
+    pictures: TilePictures<String>,
 }
 
 /// The Arrange Subordinates dialog of a position: the page, the position, the arrangement chosen, and why it could not be read.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ArrangeDialog {
+pub(crate) struct ArrangeDialog {
     page: u32,
     id: u32,
     chosen: &'static str,
@@ -63,15 +56,7 @@ pub struct ArrangeDialog {
 impl DiacraftApp {
     /// The picture of the tile of family `id` at `width` pixels, drawn when it is not kept.
     fn org_family_picture(&mut self, ctx: &Context, renderer: &mut Option<Renderer>, id: &str, width: u32) -> Option<TextureHandle> {
-        let key = (id.to_owned(), width);
-        if let Some(kept) = self.ui.org_families.pictures.get(&key) {
-            return Some(kept.clone());
-        }
-        // A zoom or a screen of another scale asks for another width: the pictures of the width before are let go, so that the cache holds one set.
-        self.ui.org_families.pictures.retain(|(_, kept), _| *kept == width);
-        let made = draw_picture(ctx, renderer.get_or_insert_with(Renderer::new), id, width)?;
-        self.ui.org_families.pictures.insert(key, made.clone());
-        Some(made)
+        self.ui.org_families.pictures.kept_or(width, id.to_owned(), || draw_picture(ctx, renderer.get_or_insert_with(Renderer::new), id, width))
     }
 
     /// The family the tile marks: the page's own choice, else the family its positions are of (none when they are of several), else, on a page with no
@@ -84,7 +69,7 @@ impl DiacraftApp {
         org_family::family_of_page(self.session.document()?, page).or_else(|| self.ui.org.family.clone())
     }
 
-    /// Opens Arrange Subordinates for the position `id` of `page` (its right-click menu, `drop_dialogs.rs`).
+    /// Opens Arrange Subordinates for the position `id` of `page` (its right-click menu, listed in `dialogs::drop::OWN`).
     pub(crate) fn open_org_arrange(&mut self, page: u32, id: u32) {
         let (chosen, error) = match self.session.execute("orgchart.info", &json!({"page": page, "ids": [id]})) {
             Ok(answer) => {
@@ -94,18 +79,17 @@ impl DiacraftApp {
                     .unwrap_or("inherit");
                 (chosen, None)
             }
-            Err(e) => ("inherit", Some(crate::shape_data::words(&e))),
+            Err(e) => ("inherit", Some(crate::dialogs::shape_data::words(&e))),
         };
         self.ui.org_arrange = Some(ArrangeDialog { page, id, chosen, error });
     }
 
-    /// Opens the picture chooser for the position `id` of `page` (Change Picture... of its right-click menu).
-    pub(crate) fn open_org_picture(&mut self, page: u32, id: u32) {
+    /// Opens the picture chooser for the position `id` (Change Picture... of its right-click menu).
+    pub(crate) fn open_org_picture(&mut self, id: u32) {
         self.select(&[id]);
         if let Err(e) = self.command_insert_picture_for(Some(id), None) {
             self.set_notice(&e.to_string());
         }
-        let _ = page;
     }
 
     /// The Arrange Subordinates dialog: four choices, OK and Cancel. OK runs `orgchart.arrange`, one undo step; Cancel writes nothing.
@@ -128,7 +112,7 @@ impl DiacraftApp {
             }
             ui.add_space(8.0);
             ui.horizontal(|ui| {
-                crate::widgets::dialog_help(ui, "org_arrange", None);
+                crate::window::widgets::dialog_help(ui, "org_arrange", None);
                 for (label, key, is_ok) in [("OK", "org_arrange.ok", true), ("Cancel", "org_arrange.cancel", false)] {
                     let b = ui.add(egui::Button::new(RichText::new(label).font(theme::font(size::LABEL))).min_size(vec2(84.0, 26.0)));
                     seen.push((key.to_owned(), b.rect));
@@ -138,7 +122,7 @@ impl DiacraftApp {
                 }
             });
         });
-        crate::ask::keep_centred(ctx, modal.response.rect);
+        crate::dialogs::ask::keep_centred(ctx, modal.response.rect);
         for (name, rect) in seen {
             self.note(name, rect, true);
         }
@@ -165,22 +149,15 @@ impl std::fmt::Debug for Gallery {
 /// The picture of the family `id`, `width` pixels wide, or `None` when it could not be drawn.
 fn draw_picture(ctx: &Context, renderer: &mut Renderer, id: &str, width: u32) -> Option<TextureHandle> {
     let doc = org_family::sample(id).ok()?;
-    let page = doc.first_foreground_page()?.id;
-    let view = View::fit_page(&doc, page, f64::from(width) / org_style::SAMPLE_WIDTH)?;
-    let rendered = renderer.render(&doc, page, &view);
-    let size = [usize::try_from(rendered.width).ok()?, usize::try_from(rendered.height).ok()?];
-    if rendered.rgba_premul.len() != size[0].checked_mul(size[1])?.checked_mul(4)? {
-        return None;
-    }
-    let image = ColorImage::from_rgba_premultiplied(size, &rendered.rgba_premul);
-    Some(ctx.load_texture(format!("org-family-tile-{id}-{width}"), image, TextureOptions::LINEAR))
+    let zoom = f64::from(width) / org_style::SAMPLE_WIDTH;
+    tile_picture(ctx, renderer, &doc, |_| Some(zoom), format!("org-family-tile-{id}-{width}"))
 }
 
 /// One tile of the gallery: `refusal` is why it cannot be chosen (the engine's words for `orgchart.change_family`), `None` when it can.
 fn tile(app: &mut DiacraftApp, ui: &mut Ui, cx: Cx, refusal: Option<&str>, (id, name): (&str, &str), picture: Option<&TextureHandle>, current: bool) {
     let enabled = refusal.is_none();
     let (rect, resp) = ui.allocate_exact_size(TILE, if enabled { Sense::click() } else { Sense::hover() });
-    crate::widgets::name_toggle(&resp, enabled, current, name);
+    crate::window::widgets::name_toggle(&resp, enabled, current, name);
     let t = &cx.t;
     let painter = ui.painter();
     painter.rect_filled(rect, CornerRadius::same(3), if current { t.accent_soft } else { t.input_fill });
@@ -238,6 +215,5 @@ pub(crate) fn gallery_menu(app: &mut DiacraftApp, ui: &mut Ui, cx: Cx) {
 }
 
 #[cfg(test)]
-mod tests {
-    /// CodeRabbit s5-13 #5: as the Card Styles cache (`org_style_ui.rs`), the family pictures are kept for one width.
-}
+#[path = "../../../../../unit-tests/crates/ui-egui/src/features/org/family/tests.rs"]
+mod tests;

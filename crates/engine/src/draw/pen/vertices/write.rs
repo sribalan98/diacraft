@@ -1,6 +1,6 @@
 //! Writing an edit of points back as cells: the rows that changed (or every row, when the frame is refitted) as the shares of the box, local to the shape, the
-//! frame and the pin written so that nothing else moves on the page, and the document settled. **A drawn line** (1-D, `draw/pen/oned.rs`) is written in its own way
-//! One segment keeps it 1-D, its ends, `Height` and `LocPinY` taking the new path; a second segment makes it 2-D first.
+//! frame and the pin written so that nothing else moves on the page, and the document settled. **A drawn line** (1-D, `draw/pen/oned.rs`) is written in its own way:
+//! one segment keeps it 1-D, its ends, `Height` and `LocPinY` taking the new path; a second segment makes it 2-D first.
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -8,14 +8,13 @@ use std::sync::Arc;
 use diacraft_doc::{CellName, Cells, Document, Row, Rows, Section, Shape, ShapeRef, SheetRef};
 use kurbo::{Point, Rect};
 
-use super::read::{Model, Vr};
+use super::read::{Model, Vr, WRITTEN};
 use crate::draw::pen::bounds::bounds;
 use crate::draw::pen::oned::{self, OneD, is_one_segment};
+use crate::draw::pen::renumber::{follow_rows, settle_followed};
+use crate::draw::protect::end_refusal;
 use crate::draw::shapeops::{CRow, Frame, drawn_row_of, rel_row_of, tie_to_first};
 use crate::draw::{Problem, Reader, checked, settle, shape_mut, write_length};
-
-/// The cells of a row an edit writes.
-const WRITTEN: [&str; 6] = ["X", "Y", "A", "B", "C", "D"];
 
 /// What an edit of one section is: its rows as they are to be (in the order of the path, each with its `IX`), and the `IX` of the rows that went.
 pub(super) struct Change {
@@ -23,6 +22,8 @@ pub(super) struct Change {
     pub section: usize,
     pub rows: Vec<Vr>,
     pub removed: Vec<u32>,
+    /// The rows whose number changes, each with its old and new `IX`: the formulas that name them follow.
+    pub renumbered: Vec<(u32, u32)>,
 }
 
 /// What a committed edit made, in drawing units.
@@ -41,6 +42,7 @@ pub struct Done {
 
 /// What `rows_to_write` gives: the section's place in the model, its `IX` and its rows.
 type Puts = Vec<(usize, u32, Vec<Arc<Row>>)>;
+
 /// The box round the paths of the sections, each given as its rows; `None` when they draw nothing.
 fn box_of(sections: &[Vec<CRow>]) -> Option<Rect> {
     sections.iter().filter(|rows| !rows.is_empty()).filter_map(|rows| bounds(rows)).reduce(|a, b| a.union(b))
@@ -147,7 +149,6 @@ fn require_free(model: &Model, section: usize, vr: &Vr) -> Result<(), Problem> {
     model.require_free(section, vr, &WRITTEN)
 }
 
-
 /// The rows each section is written with: the changed rows of the section edited, or every row of every section when the frame is refitted. Each is (section, its `IX`, rows).
 fn rows_to_write(model: &Model, change: &Change, refit: bool, frame: &Frame) -> Result<Puts, Problem> {
     let mut out = Vec::new();
@@ -172,6 +173,25 @@ fn rows_to_write(model: &Model, change: &Change, refit: bool, frame: &Frame) -> 
         }
     }
     Ok(out)
+}
+
+/// Refuses an edit of a drawn line that would move an end a lock holds, as `rows` are to be. An end that stays where it is, to 1e-9 inch, is not moved. An edit that takes
+/// the ends away is refused where they are taken ([`oned::make_two_d`]).
+pub(super) fn require_ends_free(doc: &Document, model: &Model, rows: &[Vr]) -> Result<(), Problem> {
+    let reader = Reader::new(doc);
+    let sheet = SheetRef::Shape(model.at.clone());
+    let ends = [(true, rows.first(), "BeginX", "BeginY"), (false, rows.last(), "EndX", "EndY")];
+    for (begin, row, x, y) in ends {
+        let Some(vertex) = row.and_then(Vr::end) else { continue };
+        let to = model.up(vertex);
+        if (to.0 - reader.number(&sheet, x)).hypot(to.1 - reader.number(&sheet, y)) <= 1.0e-9 * model.k {
+            continue;
+        }
+        if let Some(locked) = end_refusal(doc, model.page, model.id, begin)? {
+            return Err(locked);
+        }
+    }
+    Ok(())
 }
 
 /// Commits an edit that leaves a drawn line one segment: its begin and end take the first and the last vertex on the page, `Height` and `LocPinY` the segment's extent
@@ -248,6 +268,17 @@ pub(crate) fn move_pin(doc: &mut Document, model: &Model, frame: &Frame) -> Resu
     settle(doc, &before, model.page, &[model.id], &[])
 }
 
+/// The box of a shape that stays as it is, for the paths `path` in its own frame: refused when the box has no width or no height and the paths leave it.
+pub(crate) fn held_frame(id: u32, (width, height): (f64, f64), path: Rect) -> Result<Frame, Problem> {
+    let flat = |size: f64, lo: f64, hi: f64| size <= 0.0 && (lo.abs() > 1.0e-9 || hi.abs() > 1.0e-9);
+    if flat(width, path.x0, path.x1) || flat(height, path.y0, path.y1) {
+        return Err(Problem::failed(format!(
+            "shape {id} has a box with no width or no height and its size is held (`LockCalcWH`), so a point cannot be put off it"
+        )));
+    }
+    Ok(Frame { min: Point::ORIGIN, width, height })
+}
+
 /// Commits an edit of one section to the document: the box is refitted to the path when it changed and the shape's size is not locked (`LockCalcWH`), and every row of every
 /// section is then written again as the shares of the new box (as `continue` writes them); otherwise only the rows that changed are written, as the shares of the kept box.
 pub(super) fn commit(doc: &mut Document, model: &Model, change: Change) -> Result<Done, Problem> {
@@ -260,6 +291,9 @@ pub(super) fn commit(doc: &mut Document, model: &Model, change: Change) -> Resul
     // A drawn line of one section: it stays 1-D while it has one segment, and is made 2-D by a second one. With its size held (`LockCalcWH`) an edit of one segment keeps it as it is.
     let drawn_line = model.sections.len() == 1 && oned::is_drawn_line_at(&Reader::new(doc), &model.at);
     let one_segment = is_one_segment(&change.rows.iter().map(|v| v.row.clone()).collect::<Vec<_>>());
+    if drawn_line && one_segment {
+        require_ends_free(doc, model, &change.rows)?;
+    }
     if drawn_line && one_segment && !model.keep_frame {
         return commit_line(doc, model, &change, section);
     }
@@ -275,16 +309,7 @@ pub(super) fn commit(doc: &mut Document, model: &Model, change: Change) -> Resul
     }
     // A drawn line made 2-D takes the box of its path in its own axes: its local pin changes with the cells, so its frame is written whatever the box.
     let refit = !model.keep_frame && (converting || old_box.is_none_or(|old| !same_box(old, new_box)));
-    let frame = if refit { Frame::of(new_box) } else { Frame { min: Point::ORIGIN, width: model.size.0, height: model.size.1 } };
-    if !refit {
-        let flat = |size: f64, lo: f64, hi: f64| size <= 0.0 && (lo.abs() > 1.0e-9 || hi.abs() > 1.0e-9);
-        if flat(frame.width, new_box.x0, new_box.x1) || flat(frame.height, new_box.y0, new_box.y1) {
-            return Err(Problem::failed(format!(
-                "shape {} has a box with no width or no height and its size is held (`LockCalcWH`), so a point cannot be put off it",
-                model.id
-            )));
-        }
-    }
+    let frame = if refit { Frame::of(new_box) } else { held_frame(model.id, model.size, new_box)? };
     let puts = rows_to_write(model, &change, refit, &frame)?;
     // The rows that go are not overwritten either: a `GUARD` in one of them keeps it.
     for gone in &change.removed {
@@ -293,6 +318,7 @@ pub(super) fn commit(doc: &mut Document, model: &Model, change: Change) -> Resul
         }
     }
     let before = doc.clone();
+    let followed = follow_rows(doc, &model.at, Some(section), &change.renumbered)?;
     if converting {
         oned::make_two_d(doc, model.page, &model.at)?;
     }
@@ -309,7 +335,7 @@ pub(super) fn commit(doc: &mut Document, model: &Model, change: Change) -> Resul
         write_length(doc, &sheet, "Width", frame.width)?;
         write_length(doc, &sheet, "Height", frame.height)?;
     }
-    settle(doc, &before, model.page, &[model.id], &[])?;
+    settle_followed(doc, &before, model.page, model.id, &followed)?;
     if refit || converting {
         move_pin(doc, model, &frame)?;
     }

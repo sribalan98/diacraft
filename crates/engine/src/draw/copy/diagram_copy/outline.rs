@@ -7,6 +7,7 @@
 use std::cell::Cell;
 use std::f64::consts::PI;
 
+use craft_pathops::{Limits, MAX_SWEEP_WORK};
 use diacraft_doc::{CellAddr, SheetRef};
 use diacraft_geom::kurbo::{Affine, BezPath, PathEl, Point, Rect, Shape as _, Size, Vec2};
 use diacraft_geom::{Bound, DrawStep, GeomRow, build_paths, build_row_draws, circular_arc, elliptical_arc, is_closed};
@@ -15,6 +16,7 @@ use diacraft_mxfile::write_stencil::{Figure, Paint, Part, Segment, Stencil};
 
 use super::PX;
 use crate::draw::read::Reader;
+use crate::draw::shapeops::sweep_limits;
 
 /// The most `Geometry` sections of a shape that are read, and the most rows of all of them together, its master's with its own: an outline of that many steps is past
 /// [`MAX_STEPS`] anyway.
@@ -34,14 +36,28 @@ pub(super) const DRAWING_POINT_ROWS: usize = 4_000_000;
 /// words, since no shape data is left out with no word.
 pub(super) const DRAWING_DATA_ROWS: usize = 4_000_000;
 
+/// The most elements of paths built for the filled sections of all the shapes of one write together, and pairs of their outlines looked at, to find which of them share area and
+/// which lie inside one another. A shape past what is left is written as a box (counted).
+const DRAWING_PATH_WORK: usize = 8_000_000;
+
+/// What the path library may sweep for all the shapes of one write together, in its own measure: four times its limit for one operation, about 25 seconds. A call is given work
+/// in proportion to its elements, and a least for itself. A shape past what is left is written as a box (counted).
+const DRAWING_SWEEP_WORK: u64 = 4 * MAX_SWEEP_WORK;
+const SWEEP_PER_ELEMENT: u64 = 390;
+const LEAST_SWEEP: u64 = 6_250;
+
 /// The most steps the outline of one shape holds, all its sections together: past the stencil's own budget (S-R16) it is written as its box.
 const MAX_STEPS: usize = 100_000;
 
 /// Shares of a box this far apart are the same.
 const SHARE_EPS: f64 = 5.0e-5;
 
-/// The rows left to read in one write.
-pub(super) struct RowBudget(Cell<usize>);
+/// The rows left to read in one write, the path work left, and what the path library may still sweep for it.
+pub(super) struct RowBudget {
+    rows: Cell<usize>,
+    path: Cell<usize>,
+    sweep: Cell<u64>,
+}
 
 /// A shown `Geometry` section.
 pub(super) struct Section {
@@ -71,15 +87,28 @@ pub(super) enum Step {
 
 impl RowBudget {
     pub(super) fn new(rows: usize) -> RowBudget {
-        RowBudget(Cell::new(rows))
+        RowBudget { rows: Cell::new(rows), path: Cell::new(DRAWING_PATH_WORK), sweep: Cell::new(DRAWING_SWEEP_WORK) }
     }
 
     pub(super) fn left(&self) -> usize {
-        self.0.get()
+        self.rows.get()
     }
 
     pub(super) fn take(&self, rows: usize) {
-        self.0.set(self.0.get().saturating_sub(rows));
+        self.rows.set(self.rows.get().saturating_sub(rows));
+    }
+
+    /// Takes `n` of the path work; `None` when less is left.
+    pub(super) fn take_path(&self, n: usize) -> Option<()> {
+        self.path.set(self.path.get().checked_sub(n)?);
+        Some(())
+    }
+
+    /// The limits of a call of the path library over paths of `elements` elements, its work taken from the write's; `None` when less is left.
+    pub(super) fn sweep(&self, elements: usize) -> Option<Limits> {
+        let ask = u64::try_from(elements).unwrap_or(u64::MAX).saturating_mul(SWEEP_PER_ELEMENT).max(LEAST_SWEEP);
+        self.sweep.set(self.sweep.get().checked_sub(ask)?);
+        Some(sweep_limits(ask))
     }
 }
 
@@ -230,20 +259,13 @@ fn arcs(center: Point, radii: Vec2, rotation: f64, start: f64, sweep: f64, to: P
     vec![Step::Arc { to: middle, radii, rotation, sweep: half }, Step::Arc { to, radii, rotation, sweep: half }]
 }
 
-fn end_point(step: &Step) -> Option<Point> {
-    match *step {
-        Step::Move(p) | Step::Line(p) | Step::Quad(_, p) | Step::Cubic(_, _, p) | Step::Arc { to: p, .. } => Some(p),
-        Step::Close => None,
-    }
-}
-
 /// Closes each run that ends where it began: its last line back to the start becomes the close.
 fn close_runs(steps: Vec<Step>) -> Vec<Step> {
     let mut out: Vec<Step> = Vec::with_capacity(steps.len());
     let mut start: Option<(Point, usize)> = None;
     let close = |out: &mut Vec<Step>, start: Option<(Point, usize)>| {
         let Some((from, at)) = start else { return };
-        let Some(end) = out.last().and_then(end_point) else { return };
+        let Some(end) = out.last().and_then(super::scene::path::end_of) else { return };
         if out.len() > at + 1 && is_closed(from, end) {
             if matches!(out.last(), Some(Step::Line(_))) {
                 out.pop();

@@ -1,7 +1,27 @@
+//! ODF formatting properties as cells: what each property gives, given what the chain of styles it is read through
+//! resolves. Each property's value is read strictly (`units.rs`); a value the standard does not define is ignored and the attribute kept.
+//!
+//! A conversion has two inputs: a [`View`], the chains of styles in the order R3 walks them (a shape's paragraph style, then its graphic style, then
+//! the default styles), and the set of properties that are the converted sheet's *own* (`own`): a style sheet's are those its style sets itself, and
+//! a shape's are those of its automatic styles and those of the graphic chain its text link cannot reach. A cell is written when one of the
+//! properties that feed it is own; its value is computed from what the view resolves, so a property that needs another to mean anything (a dash needs
+//! the stroke width and the cap) reads the others along the same chain. A property the chain says nothing of takes the root's value.
+mod hit;
+mod line_fill_cells;
+mod out;
+mod view;
 
 use diacraft_doc::Cell;
 use diacraft_fonts::script::FontSlot;
 
+use super::styles::{Dash, Kind, P, Run, Tab};
+use super::typed::{Marker, Name, Typed};
+use crate::read::Reader;
+use crate::read::values::cells;
+use crate::read::values::units;
+pub(crate) use hit::Hit;
+pub(crate) use out::{CharacterInput, Out, bold, character, paragraph, right_to_left};
+pub(crate) use view::{Serves, View};
 
 /// The marks and gaps of each `LinePattern` from 2 to 23, in weights, for a round or projecting cap.
 pub(crate) const PATTERNS: [(u8, &[f64]); 22] = [
@@ -41,7 +61,7 @@ pub(crate) const FLAT_SUFFIX: &str = "_20_flat";
 /// The base of each size class, in points: the 0 to 5, and class 6 at the 18 points (DiaCraft's own rule).
 pub(crate) const SIZE_BASES: [f64; 7] = [1.44, 1.8, 2.52, 3.24, 3.96, 9.0, 18.0];
 
-/// The number of DiaCraft's filled diamond, the custom end of UML composition: its marker is `DiaCraft_20_end_20_254`, the one marker whose number is not a line end of (the
+/// The number of DiaCraft's filled diamond, the custom end of UML composition: its marker is `DiaCraft_20_end_20_254`, the one marker whose number is not in the table of line ends (the
 /// cell it stands for is 254, the master).
 pub(crate) const DIAMOND: u32 = 254;
 
@@ -86,6 +106,9 @@ pub(crate) fn is_text_block(p: P) -> bool {
 
 /// The fill, line and shadow cells.
 pub(crate) fn line_fill(r: &mut Reader, view: &View<'_>, own: Own<'_>, base: &Base, out: &mut Out) {
+    line_fill_cells::fill_cells(r, view, own, out);
+    line_fill_cells::line_cells(r, view, own, base, out);
+    line_fill_cells::shadow_cells(r, view, own, out);
 }
 
 /// `svg:stroke-linecap` as `LineCap`: `round` 0, `butt` 1, `square` 2.
@@ -143,6 +166,8 @@ fn fill_pattern(r: &mut Reader, view: &View<'_>, out: &mut Out) {
             r.keep("hatch");
             let solid = view.value(r, g, P::FillHatchSolid).and_then(units::boolean).unwrap_or(false);
             out.direct.push(("FillPattern", cells::plain(if solid { 1.0 } else { 0.0 })));
+            // A hatch draws no gradient, whatever the style it takes after fills with.
+            out.direct.push(("FillGradientEnabled", cells::plain(0.0)));
         }
         Some("bitmap") => {
             r.keep("bitmap_fill");
@@ -152,6 +177,7 @@ fn fill_pattern(r: &mut Reader, view: &View<'_>, out: &mut Out) {
         None => {}
     }
 }
+
 /// The `LinePattern` of a `draw:stroke="dash"`: the dash's runs, in weights, matched to the table within 0.01 weight, after the flat
 /// cap's form is taken back to the table's (with `LineCap` 1, each mark one weight longer and each gap one shorter). No match, a
 /// dash that is not there or a run that cannot be read gives the stand-in 2, and the dash is kept.
@@ -313,6 +339,7 @@ pub(crate) fn own_marker(name: &str) -> Option<u32> {
 }
 
 /// A line end's two cells.
+#[expect(clippy::cast_precision_loss, reason = "the size class is a place in SIZE_BASES (0 to 6), exact in f64")]
 fn line_end(r: &mut Reader, view: &View<'_>, base: &Base, props: (P, P), cells_named: (&'static str, &'static str), out: &mut Out) {
     let g = Kind::Graphic;
     let (end, width) = props;
@@ -420,6 +447,7 @@ pub(crate) fn script_type_of<'t>(r: &mut Reader, text: impl Iterator<Item = &'t 
 /// `Reader::shared_value`): two cells that show equal long texts show one value, at one address, and two cells that show different long
 /// texts show different values. So two long texts are the same when they are the same bytes in memory, and not the same otherwise, and no
 /// byte is read, whatever their length: a million-character family shown by thousands of shape-style pairs is compared by an address each
+/// time. A short text is compared as it is, at most [`cells::SHORT_TEXT`] bytes, and counted
 /// ([`crate::ReadWork::compared_bytes`]); texts of different lengths are different without a byte read.
 ///
 /// **A formula text is told the same way,** and none of a conversion's cells holds one: the cells it makes come from `cells::plain`,
@@ -464,3 +492,5 @@ pub(crate) fn tab_cells(tabs: &[Tab]) -> Vec<(String, Cell)> {
 }
 
 #[cfg(test)]
+#[path = "../../../../../unit-tests/crates/odg/src/read/styling/props/tests.rs"]
+mod tests;

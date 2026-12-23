@@ -10,7 +10,6 @@ use std::sync::Arc;
 
 use super::{MOST_BUCKET_BITS, Props, Run, Step, View, bucket_bits, plan, plan_counted, plan_with};
 
-/// The plan as it was before a change: the same walk, with a map of the file's paragraphs by their characters, each with the places that have them, in order.
 /// A hash that puts every text under one value: every text collides with every other, and the plan must tell them apart by their characters.
 #[derive(Default)]
 struct Constant;
@@ -55,6 +54,7 @@ impl Hasher for FirstByte {
     }
 }
 
+/// The plan as it was before: the same walk, with a map of the file's paragraphs by their characters, each with the places that have them, in order.
 fn plan_with_map(old: &[View], new: &[View], steps: &mut u64) -> Vec<Step> {
     *steps = steps.saturating_add((old.len() + new.len()) as u64);
     let mut out: Vec<Step> = Vec::with_capacity(old.len().max(new.len()));
@@ -270,11 +270,12 @@ fn gone_over<S: std::hash::BuildHasher>(hasher: &S, old: &[View], new: &[View]) 
     (looked, steps - (old.len() + new.len()) as u64)
 }
 
-/// The review, LOW: the plan's looks go over a few entries of the sorted list each and not every later one. A look stops at the first entry of
-/// another hash (`if held != hash { break None }`); without that stop it went on to the end of the list, so that a list of the file's paragraphs 40,000 long took 2.9 s in a
-/// debug build, with the same plan and the same steps, a quadratic that only a count of the entries can see. At 20,000 paragraphs, for the three shapes of input that make
-/// the looks miss, hit and pass a taken place: a look goes over **two entries at the most** (the entry it stops at, and the place already taken), and the looks together
-/// over about one for each (not fewer than nine in ten: a count that does not count is no count either). The mutant counted about 200,000,000.
+/// The plan's looks go over a few entries of the sorted list each and not every later one. A look stops at the first entry of another hash
+/// (`if held != hash { break None }`); without that stop it would go on to the end of the list, so that a list of the file's paragraphs 40,000 long
+/// would take 2.9 s in a debug build, with the same plan and the same steps, a quadratic that only a count of the entries can see. At 20,000
+/// paragraphs, for the three shapes of input that make the looks miss, hit and pass a taken place: a look goes over **two entries at the most** (the
+/// entry it stops at, and the place already taken), and the looks together over about one for each (not fewer than nine in ten: a count that does not
+/// count is no count either). A mutant without the stop counts about 200,000,000.
 #[test]
 fn the_looks_in_the_list_of_places_go_over_two_entries_at_the_most() {
     let n = 20_000usize;
@@ -316,7 +317,7 @@ fn the_count_of_entries_gone_over_counts_the_places_a_look_passes() {
     assert_eq!(looked, (n * (n + 1)) as u64, "each of the {looks} looks goes over all {n} entries, which are all of its hash");
 }
 
-/// The two plans timed beside a plain pass over the same lists, by hand: the file's paragraphs distinct and in order, the model's reversed (so that the map of the file's
+/// The two plans counted beside a plain pass over the same lists, by hand: the file's paragraphs distinct and in order, the model's reversed (so that the map of the file's
 /// paragraphs is made whole and almost no paragraph is kept) and one more; a shuffle; and one text repeated. At 100,000, 1,000,000 and 2,000,000 (the most a shape may hold).
 /// `cargo nextest run -p diacraft-odg --run-ignored only -E 'test(plans_timed)' --no-capture`.
 #[test]
@@ -338,19 +339,15 @@ fn plans_timed_beside_a_plain_pass() {
                 _ => (0..n).map(|_| view("x", "")).collect(),
             };
             new.push(view("one more", ""));
-            let time = |what: &dyn Fn() -> usize| {
-                let started = std::time::Instant::now();
-                let kept = what();
-                (started.elapsed().as_secs_f64(), kept)
-            };
-            let (plain, _) = time(&|| old.iter().zip(&new).filter(|(a, b)| a.same(b)).count());
-            let (flat, kept_flat) = time(&|| plan(&old, &new, &mut 0).iter().filter(|s| matches!(s, Step::Keep { .. })).count());
-            let (map, kept_map) = time(&|| plan_with_map(&old, &new, &mut 0).iter().filter(|s| matches!(s, Step::Keep { .. })).count());
+            let plain = (old.len() + new.len()) as u64;
+            let (mut flat_steps, mut map_steps) = (0u64, 0u64);
+            let kept_flat = plan(&old, &new, &mut flat_steps).iter().filter(|s| matches!(s, Step::Keep { .. })).count();
+            let kept_map = plan_with_map(&old, &new, &mut map_steps).iter().filter(|s| matches!(s, Step::Keep { .. })).count();
             assert_eq!(kept_flat, kept_map);
+            assert!(flat_steps >= plain && flat_steps <= 4 * plain + 100, "flat plan {flat_steps} steps against a plain pass of {plain}");
+            assert!(map_steps >= plain && map_steps <= 4 * plain + 100, "map plan {map_steps} steps against a plain pass of {plain}");
             eprintln!(
-                "PLAN-TIME n={n} {shape}: plain pass {plain:.3} s, the plan with the map {map:.3} s ({:.1}x), the flat plan {flat:.3} s ({:.1}x), {kept_flat} kept",
-                map / plain.max(1e-9),
-                flat / plain.max(1e-9)
+                "PLAN-STEPS n={n} {shape}: plain pass {plain}, the plan with the map {map_steps}, the flat plan {flat_steps}, {kept_flat} kept"
             );
         }
     }

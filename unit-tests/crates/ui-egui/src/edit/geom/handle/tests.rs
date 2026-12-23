@@ -1,3 +1,5 @@
+use super::*;
+use crate::edit::geom::{resized, resized_in_proportion, visible_handles};
 
 #[test]
 fn a_corner_handle_moves_two_edges_and_an_edge_handle_one() {
@@ -57,4 +59,3 @@ fn shift_on_a_corner_keeps_the_proportions() {
     // An edge handle ignores it.
     assert_eq!(resized(lo, hi, Handle::East, (4.0, 7.0), true, 0.1), ((0.0, 0.0), (4.0, 1.0)));
 }
-

@@ -1,3 +1,17 @@
+//! What writing the attributes of a properties element needs of the editor, borrowed field by field so that the part's own splicer can be the one written to.
+
+use super::super::stylemap::{Op, Val};
+use crate::limits::Limits;
+use crate::read::values::names::Ns;
+use crate::read::values::units::{LenUnit, length};
+use crate::write::markup::emit::Pfx;
+use crate::write::markup::lengths::{length_text, same};
+use crate::write::markup::scan::Scopes;
+use crate::write::splice::Splicer;
+use crate::write::splice::attrs::TagEdit;
+use crate::write::styling::styles::loext_declaration;
+use crate::write::{WriteError, WriteWork};
+
 /// What writing the attributes of a properties element needs of the editor, borrowed field by field so that the part's own splicer can be the
 /// one written to.
 pub(crate) struct Ctx<'x> {
@@ -8,6 +22,7 @@ pub(crate) struct Ctx<'x> {
 }
 
 impl Ctx<'_> {
+    pub(super) fn charge_one(&mut self) -> Result<(), WriteError> {
         self.work.charge_attribute(self.limits)
     }
 
@@ -85,6 +100,13 @@ impl Ctx<'_> {
 
     /// The text of a new `style:graphic-properties` element holding what `ops` write and the attributes of the extension in `ext` (its declaration, if the place
     /// binds no prefix to it, and the attributes), put where `scope`'s namespaces are in force.
+    pub(super) fn props_element(
+        &mut self,
+        scope: u32,
+        ops: &[Op],
+        ext: &(String, String),
+        wrote: &mut Vec<(Ns, &'static str)>,
+    ) -> Result<String, WriteError> {
         let pfx = Pfx::of(self.scopes, scope, self.work);
         let attrs = self.attributes(&pfx, ops, wrote)?;
         let loext = loext_declaration(ops);
@@ -98,6 +120,7 @@ impl Ctx<'_> {
         use std::collections::{HashMap, HashSet};
         let held = tag.in_namespace(self.scopes, Ns::Diacraft, self.work);
         // The wanted attributes by name and the names the tag holds, each made once (the first of a name is the one a search finds), so that neither list is
+        // searched for each of the other's: the work is the two lists, charged before it is done.
         self.work.charge_steps(held.len().saturating_add(attrs.len()))?;
         let mut wanted: HashMap<&str, &String> = HashMap::new();
         for (l, v) in attrs {
@@ -147,4 +170,3 @@ impl Ctx<'_> {
         Ok(())
     }
 }
-

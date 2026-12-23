@@ -88,3 +88,17 @@ fn the_pairs_of_a_triplet_are_the_attributes_of_its_script_type() {
     let names: Vec<_> = pairs(&rfc, FontSlot::Complex).into_iter().map(|(_, local, value)| format!("{local}={value}")).collect();
     assert_eq!(names, ["language-complex=de", "country-complex=CH", "rfc-language-tag-complex=de-CH-1996"]);
 }
+
+#[test]
+fn a_text_of_letters_of_two_script_types_may_be_read_as_several_rows() {
+    for (text, several) in [
+        ("", false),
+        ("one 1\ntwo", false),
+        ("\u{5C71}\u{5DDD} 1", false),
+        ("one\n\u{5C71}", true),
+        ("\u{5E9}\u{5DC} \u{5C71}", true),
+        ("\u{0441}\u{0432}one", false),
+    ] {
+        assert_eq!(may_be_read_as_several_rows(text), several, "{text:?}");
+    }
+}

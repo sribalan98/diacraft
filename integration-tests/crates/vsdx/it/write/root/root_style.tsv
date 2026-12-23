@@ -1,0 +1,39 @@
+case	section	name	value
+old_root		EnableLineProps	1
+old_root		EnableFillProps	1
+old_root		EnableTextProps	1
+old_root		FillPattern	1
+old_root		LinePattern	1
+old_root		LineWeight	0.01
+old_root		VerticalAlign	1
+old_root		LeftMargin	0.05555556
+old_root		RightMargin	0.05555556
+old_root		TopMargin	0.05555556
+old_root		BottomMargin	0.05555556
+paragraph		Bullet	0
+paragraph		BulletFont	0
+paragraph		BulletFontSize	-1
+paragraph		BulletStr	
+paragraph		Flags	0
+paragraph		HorzAlign	1
+paragraph		IndFirst	0
+paragraph		IndLeft	0
+paragraph		IndRight	0
+paragraph		SpAfter	0
+paragraph		SpBefore	0
+paragraph		SpLine	-1.2
+reading	Paragraph	HorzAlign	1
+reading	Paragraph	SpLine	-1.2
+reading	Paragraph	BulletFontSize	-1
+reading	Character	FontScale	1
+reading	Character	ComplexScriptSize	-1
+reading		DefaultTabStop	0.5
+block		LeftMargin	0.05555556
+block		RightMargin	0.05555556
+block		TopMargin	0.05555556
+block		BottomMargin	0.05555556
+block		VerticalAlign	1
+block		DefaultTabStop	0.5
+block		TextBkgnd	0
+block		TextBkgndTrans	0
+block		TextDirection	0

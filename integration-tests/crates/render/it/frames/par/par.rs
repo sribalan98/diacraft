@@ -4,14 +4,14 @@
 //! out too, and says the frames are the same **and** that the many-thread frames were drawn on many threads (`Renderer::par_stats`): a test
 //! that drew on one thread every time would pass for ever.
 
-use diacraft_doc::{Document, RowKey};
+use diacraft_doc::{Cell, CellAddr, Document, RowKey};
 use diacraft_render::print::{PrintColor, plan_job};
 use diacraft_render::{Cancel, Limits, ParStats, Parallel, Rendered, Renderer, SkipKind, View};
 use diacraft_testkit::build::{PageBuilder, ShapeBuilder};
 use kurbo::Affine;
 
-use crate::frame_time::{diagram, diagram_on};
-use crate::pictures::{foreign, png_of};
+use crate::frames::frame::frame_time::{diagram, diagram_on};
+use crate::painting::picture::pictures::{foreign, png_of};
 use crate::support::*;
 
 /// The thread counts every scene is drawn at besides one: an even count, an odd prime and the machine's biggest.
@@ -42,9 +42,16 @@ impl Lcg {
     fn unit(&mut self) -> f64 {
         (self.next() % 10_000) as f64 / 10_000.0
     }
-/// A renderer that shares every frame out over `threads` threads, however small.
+}
+
+/// A renderer on one thread with no time limit and a clock of its own: for a test that compares pictures or counts what a frame drew, whatever the machine's speed.
+fn unlimited_renderer() -> Renderer {
+    untimed()
+}
+
+/// A renderer that shares every frame out over `threads` threads, however small, with no time limit.
 fn renderer_on(threads: usize) -> Renderer {
-    let mut renderer = Renderer::new();
+    let mut renderer = unlimited_renderer();
     renderer.set_parallel(Parallel::eager(threads));
     renderer
 }
@@ -65,7 +72,7 @@ fn differ(one: &Rendered, many: &Rendered) -> String {
 
 /// Draws `doc` at one thread and at each of [`COUNTS`] and says the frames are the same, and drawn the way `way` says.
 fn assert_same_at_every_count(what: &str, doc: &Document, view: &View, way: Way) -> Rendered {
-    let one = Renderer::new().render(doc, 1, view);
+    let one = unlimited_renderer().render(doc, 1, view);
     assert_eq!(one.rgba_premul.len(), view.width as usize * view.height as usize * 4, "{what}: the frame has its pixels");
     for threads in COUNTS {
         let mut renderer = renderer_on(threads);
@@ -92,8 +99,6 @@ fn counts_of(renderer: &Renderer) -> (u64, u64, u64) {
 
 fn view_of(width: u32, height: u32, scale: f64) -> View {
     View { to_px: Affine::new([scale, 0.0, 0.0, -scale, 0.0, f64::from(height)]), width, height }
-}
-
 }
 
 /// A gradient fill of two stops on a shape, `dir` the layout (0 linear, 3 and others radial and the like), turned by `angle`.
@@ -306,11 +311,11 @@ fn a_frame_that_reaches_a_count_is_the_same_at_every_thread_count() {
     let doc = scene(21, 12, 9, false);
     let view = view_of(1200, 900, 60.0);
     for (what, limits) in [
-        ("shapes", Limits { max_shapes: 40, ..Limits::default() }),
-        ("rows", Limits { max_rows: 300, ..Limits::default() }),
-        ("characters", Limits { max_text_chars: 60, ..Limits::default() }),
+        ("shapes", Limits { max_shapes: 40, ..Limits::unlimited_time() }),
+        ("rows", Limits { max_rows: 300, ..Limits::unlimited_time() }),
+        ("characters", Limits { max_text_chars: 60, ..Limits::unlimited_time() }),
     ] {
-        let mut one = Renderer::new();
+        let mut one = unlimited_renderer();
         one.set_limits(limits);
         let a = one.render(&doc, 1, &view);
         assert!(!a.skipped.is_empty(), "{what}: the scene reaches the limit");
@@ -368,7 +373,7 @@ fn the_same_renderer_draws_the_same_frame_again_and_after_the_page_changes() {
     assert_eq!(counts_of(&renderer).0, 2);
     let other = diagram_on(21, 14, false, 40.0, 20.0);
     let a = renderer.render(&other, 1, &view);
-    assert!(a.rgba_premul == Renderer::new().render(&other, 1, &view).rgba_premul);
+    assert!(a.rgba_premul == unlimited_renderer().render(&other, 1, &view).rgba_premul);
 }
 
 #[test]
@@ -382,12 +387,12 @@ fn the_shares_of_a_page_that_passes_a_budget_stop_together_and_do_not_each_walk_
     let shapes = plain.page(1).map_or(0, |p| p.shapes.len());
     assert_eq!(shapes, 2130);
     for (what, doc, limits) in [
-        ("shapes", &plain, Limits { max_shapes: 300, ..Limits::default() }),
-        ("rows", &plain, Limits { max_rows: 300, ..Limits::default() }),
-        ("characters", &plain, Limits { max_text_chars: 60, ..Limits::default() }),
-        ("blurred shadows", &shadowed, Limits::default()),
+        ("shapes", &plain, Limits { max_shapes: 300, ..Limits::unlimited_time() }),
+        ("rows", &plain, Limits { max_rows: 300, ..Limits::unlimited_time() }),
+        ("characters", &plain, Limits { max_text_chars: 60, ..Limits::unlimited_time() }),
+        ("blurred shadows", &shadowed, Limits::unlimited_time()),
     ] {
-        let mut one = Renderer::new();
+        let mut one = unlimited_renderer();
         one.set_limits(limits);
         let a = one.render(doc, 1, &view);
         for threads in COUNTS {
@@ -407,6 +412,34 @@ fn the_shares_of_a_page_that_passes_a_budget_stop_together_and_do_not_each_walk_
     }
 }
 
+/// Each share has a part of the steps for the cells that are worked out. The first that has too few sends the page to the walk in order, and the others stop with it: that walk has the time they leave.
+#[test]
+fn the_shares_of_a_page_stop_together_when_one_has_too_few_steps_for_its_cells() {
+    const SHAPES: u32 = 2_000;
+    let unsaved = |i: u32| {
+        let cell = Cell::with_formula(&format!("RGB({},20,30)", i % 200), None);
+        rect(i + 1, 0.05 * f64::from(i % 80), 0.05 * f64::from(i / 80), 0.04, 0.04).set(CellAddr::direct("FillForegnd"), cell)
+    };
+    let doc = one_page((0..SHAPES).map(unsaved).collect());
+    let view = view_of(1000, 1000, 200.0);
+    let limits = Limits { max_unsaved_steps: 2_000, ..Limits::unlimited_time() };
+    let mut one = Renderer::new();
+    one.set_limits(limits);
+    let a = one.render(&doc, 1, &view);
+    let left = a.count(SkipKind::UnsavedUnanswered);
+    assert!((1..SHAPES as usize).contains(&left), "the steps are for some of the cells: {left} are left");
+    for threads in COUNTS {
+        let mut many = renderer_on(threads);
+        many.set_limits(limits);
+        let b = many.render(&doc, 1, &view);
+        assert!(a.rgba_premul == b.rgba_premul, "at {threads} threads {}", differ(&a, &b));
+        assert_eq!(a.skipped, b.skipped, "at {threads} threads what was left out differs");
+        let stats = many.par_stats();
+        assert_eq!(stats.walks_in_order, 1, "at {threads} threads the page was walked in order");
+        assert!(stats.share_shapes < u64::from(SHAPES / 3), "at {threads} threads the shares walked {} of {SHAPES} shapes", stats.share_shapes);
+    }
+}
+
 #[test]
 fn the_threads_of_a_frames_bands_are_held_to_the_budgets_of_pixels_and_layers() {
     let view = view_of(1800, 1200, 30.0);
@@ -414,12 +447,12 @@ fn the_threads_of_a_frames_bands_are_held_to_the_budgets_of_pixels_and_layers() 
     let shadowed = diagram(12, 12, true);
     let frame_bytes = 1800 * 1200 * 4;
     let drawn = |doc: &Document, par: Parallel| {
-        let mut renderer = Renderer::new();
+        let mut renderer = unlimited_renderer();
         renderer.set_parallel(par);
         let r = renderer.render(doc, 1, &view);
         (r, renderer.par_stats())
     };
-    let one = Renderer::new().render(&plain, 1, &view);
+    let one = unlimited_renderer().render(&plain, 1, &view);
     // Pixels of the threads' contexts: a budget of two frames' worth is two threads, of less than one frame is one thread (the frame is drawn
     // whole, not in bands), and the budget the frame is given (256 MiB) is every thread.
     let (r, stats) = drawn(&plain, Parallel { scratch_bytes: 2 * frame_bytes, ..Parallel::eager(31) });
@@ -431,7 +464,7 @@ fn the_threads_of_a_frames_bands_are_held_to_the_budgets_of_pixels_and_layers() 
     let (_, stats) = drawn(&plain, Parallel::eager(31));
     assert!(stats.most_band_threads > 8, "with the frame's budget the bands are drawn by many threads: {}", stats.most_band_threads);
     // Pixels of the blur layers: no room for any is one thread, room for all of them every thread.
-    let one = Renderer::new().render(&shadowed, 1, &view);
+    let one = unlimited_renderer().render(&shadowed, 1, &view);
     let (r, stats) = drawn(&shadowed, Parallel { blur_pixels: 1, ..Parallel::eager(31) });
     assert!(r.rgba_premul == one.rgba_premul, "{}", differ(&one, &r));
     assert_eq!(
@@ -451,9 +484,9 @@ fn a_frame_with_more_steps_than_the_recordings_hold_is_walked_once_and_is_the_sa
     let doc = diagram(36, 30, false);
     let view = view_of(1800, 1200, 30.0);
     let shapes = doc.page(1).map_or(0, |p| p.shapes.len()) as u64;
-    let one = Renderer::new().render(&doc, 1, &view);
+    let one = unlimited_renderer().render(&doc, 1, &view);
     for threads in COUNTS {
-        let mut renderer = Renderer::new();
+        let mut renderer = unlimited_renderer();
         renderer.set_parallel(Parallel { max_steps: 500, ..Parallel::eager(threads) });
         let r = renderer.render(&doc, 1, &view);
         assert!(r.rgba_premul == one.rgba_premul, "at {threads} threads {}", differ(&one, &r));
@@ -466,6 +499,34 @@ fn a_frame_with_more_steps_than_the_recordings_hold_is_walked_once_and_is_the_sa
             "at {threads} threads the shares walked {} of {shapes} shapes before they stopped",
             stats.share_shapes
         );
+    }
+}
+
+/// A shape with a long text is a step or two and the outlines of all its letters, so the recordings are held by what they hold and not by their steps alone.
+#[test]
+fn the_shares_of_a_page_of_long_texts_stop_before_they_hold_the_outlines_of_all_of_them() {
+    const SHAPES: u32 = 300;
+    let words = "plan and section ".repeat(60);
+    let shapes = (0..SHAPES).map(|i| {
+        let (x, y) = (0.5 * f64::from(i % 20), 0.5 * f64::from(i / 20));
+        rect(i + 1, x, y, 0.45, 0.45).text(&words).row_cell("Character", None, RowKey::Ix(0), "Size", "0.02")
+    });
+    let doc = one_page(shapes.collect());
+    let view = view_of(1000, 800, 100.0);
+    let mut one = Renderer::new();
+    one.set_limits(Limits::unlimited_time());
+    let one = one.render(&doc, 1, &view);
+    for threads in COUNTS {
+        let mut many = Renderer::new();
+        many.set_limits(Limits::unlimited_time());
+        // Room for the outlines of some five of the texts, and for the steps of all of them.
+        many.set_parallel(Parallel { max_steps: 5_000, ..Parallel::eager(threads) });
+        let r = many.render(&doc, 1, &view);
+        assert!(r.rgba_premul == one.rgba_premul, "at {threads} threads {}", differ(&one, &r));
+        assert_eq!(r.skipped, one.skipped);
+        let stats = many.par_stats();
+        assert_eq!((stats.walks_shared, stats.walks_in_order), (0, 1), "at {threads} threads: {stats:?}");
+        assert!(stats.share_shapes < u64::from(SHAPES / 3), "at {threads} threads the shares walked {} of {SHAPES} shapes", stats.share_shapes);
     }
 }
 
@@ -488,7 +549,7 @@ fn a_sheet_of_a_print_is_the_same_at_every_thread_count_in_colour_and_in_greys()
     let doc = scene(13, 5, 6, false);
     let sheet = plan_job(&doc, &[1]).expect("plans").sheet(0).map(|(_, s)| s.clone()).expect("a sheet");
     for color in [PrintColor::Color, PrintColor::Grayscale] {
-        let mut one = Renderer::new();
+        let mut one = unlimited_renderer();
         one.set_print_color(color);
         let a = one.render_sheet(&doc, &sheet, 100.0);
         assert!(a.rgba_premul.chunks(4).any(|p| p[3] > 0), "the sheet has ink");

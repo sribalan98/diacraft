@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 
 use crate::app::DiacraftApp;
 use crate::edit::{Cx, HIT_REACH};
-use crate::theme::{self, Tokens, size};
+use crate::window::theme::{self, Tokens, size};
 
 pub(crate) struct ScreenTipDialog {
     generation: u64,
@@ -118,7 +118,7 @@ impl DiacraftApp {
             }
             ui.add_space(6.0);
             ui.horizontal(|ui| {
-                crate::widgets::dialog_help(ui, "screen_tip", None);
+                crate::window::widgets::dialog_help(ui, "screen_tip", None);
                 let button = |words| egui::Button::new(RichText::new(words).font(theme::font(size::LABEL))).min_size(vec2(84.0, 26.0));
                 let save = ui.add_enabled(fits, button("OK"));
                 let close = ui.add(button("Cancel"));
@@ -128,7 +128,7 @@ impl DiacraftApp {
                 cancel = close.clicked();
             });
         });
-        crate::ask::keep_centred(ctx, modal.response.rect);
+        crate::dialogs::ask::keep_centred(ctx, modal.response.rect);
         for (name, rect, enabled) in seen {
             self.note(name, rect, enabled);
         }

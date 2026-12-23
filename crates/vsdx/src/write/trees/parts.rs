@@ -4,9 +4,28 @@
 //! order it had, an `Id` is never renumbered, and a row for no part is kept. Only the rows an edit adds or takes out change. The content types stream
 //! is edited at its rows too, and keeps the bytes of the rows it does not touch (`types.rs`).
 
-}
+mod id_walk;
+mod rels_tree;
+mod tree;
+
+pub(in crate::write) use id_walk::{IdWalk, least_free_rid};
+pub(in crate::write) use rels_tree::{RelRow, RelsTree};
+pub(in crate::write) use tree::Tree;
+
+use diacraft_opc::name::rels_part_name;
+
+pub(in crate::write) const NS_TYPES: &str = "http://schemas.openxmlformats.org/package/2006/content-types";
+/// The content type of a relationships part: what the `Default` row for `rels`, which every package has, gives (ECMA-376 Part 2, 10.1.2.2).
+pub(crate) const CT_RELS: &str = "application/vnd.openxmlformats-package.relationships+xml";
+/// The content type that a `Default` row for `xml` gives.
+pub(crate) const CT_XML: &str = "application/xml";
+pub(in crate::write) const CT_PAGES: &str = "application/vnd.ms-visio.pages+xml"; // brand-ok: a content type the format defines
+pub(in crate::write) const CT_WINDOWS: &str = "application/vnd.ms-visio.windows+xml"; // brand-ok: a content type the format defines
+pub(in crate::write) const CT_SOLUTIONS: &str = "application/vnd.ms-visio.solutions+xml"; // brand-ok: a content type the format defines
+pub(in crate::write) const CT_SOLUTION: &str = "application/vnd.ms-visio.solution+xml"; // brand-ok: a content type the format defines
 
 /// The folder of a part name, with its trailing slash: `/visio/pages/pages.xml` is `/visio/pages/`.
+pub(in crate::write) fn folder_of(part: &str) -> &str {
     part.rfind('/').map_or("/", |i| part.get(..=i).unwrap_or("/"))
 }
 
@@ -25,3 +44,7 @@ pub(crate) fn relative_target(source: &str, target: &str) -> String {
 
 // -------------------------------------------------------------------------------------------------------------- relationships
 
+/// The name of the relationships part of `source` (`/` for the package).
+pub(in crate::write) fn rels_name(source: &str) -> String {
+    rels_part_name(source)
+}

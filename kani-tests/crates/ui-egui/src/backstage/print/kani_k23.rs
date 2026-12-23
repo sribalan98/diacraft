@@ -1,8 +1,8 @@
-//! Kani proofs of group K23 of the 0.2.6-code Kani survey (task), beside the functions of the parent module; written by that group.
+//! Kani proofs of Custom Print's page spinners.
 //!
-//! Custom Print's spinners (`spin`), for **every** Pages, to and count a `u32` holds, either spinner and either button: the `clamp`s in it never panic (the count is held to one
-//! page at least first), the range that comes back runs forwards within the pages, and from a range that did, a press moves the turned number one page its way, or leaves it at
-//! the end it is at, and moves the other number only as far as keeps the range running forwards.
+//! The spinners (`spin`), for **every** Pages, to and count a `u32` holds, either spinner and either button: the `clamp`s in it never panic (the
+//! count is held to one page at least first), the range that comes back runs forwards within the pages, and from a range that did, a press moves the
+//! turned number one page its way, or leaves it at the end it is at, and moves the other number only as far as keeps the range running forwards.
 
 use super::{Spinner, spin};
 

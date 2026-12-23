@@ -1,51 +1,34 @@
-//! The Colors dialog: the **More Colors...** row of the Fill, Line and Font Color menus and of the Format Shape pane's colour buttons.
+//! The Colors dialog: More Colors... of the Fill, Line and Font Color menus, of the Format Shape pane's colour buttons and of Background Color.
 //!
-//! **What the specification gives** (`pictured` for the layout, `documented` for the use): a dialog titled Colors with two tabs, **Standard**, a palette of colour cells, and **Custom**, a
-//! colour field with a brightness bar, a **Color model** list, the three numbers of the model (Red, Green and Blue in the image), a **Hex** box, a **New** and a **Current** swatch, and OK and
-//! Cancel; a colour may be named by its hexadecimal code, by its RGB value or by a pick on the colour field. Whether the list holds more than RGB is not shown (Q), so **ours has two models, RGB and
-//! HSL**; the grid of the Standard tab, 12 hues in six lightnesses and a row of greys, is made in code and is ours too, as the Custom tab's field is: its
-//! horizontal is the hue, its vertical the saturation, and the bar at its right the lightness.
-//!
-//! **What OK does**: one `format.shape` (`fill` or `line`), `format.text` (`color`), or `format.gradient`, `format.shadow`, `format.glow`, `format.bevel` for the pane's other colour buttons, or
-//! `format.backgroundColor` for Design › Backgrounds › Background Color, with the colour as `#rrggbb`: **a fixed colour**,
-//! which no theme changes, and it enters the Recent Colors. Cancel and Escape change nothing; Enter is OK while no box has the keyboard. A hex text that is no colour is refused in words and
-//! the dialog stays. The dialog opens on the colour the selection has (the **Current** swatch), and on **New**, the same, until something is picked.
-//!
-//! **For Edit Item** (`data_graphic_item_ui.rs`) the targets `data_graphic_fill` and `data_graphic_text` open it for the row of Color assignments last used: OK gives the row the colour and sends
-//! nothing.
-//!
-//! The window command is `window.colorsDialog {target, close?}`; `target` is the palette's key (`fill`, `line`, `color`, `stop_color`, `line_stop_color`, `fill_background`, `shadow_color`,
-//! `glow_colour`, `depth_colour`, `contour_colour`, `background_color`). It opens only when the command its target sends can run now (a selection for a shape's colours, a ground on the page on view for Background Color), and is refused
-//! with that command's reason otherwise.
-//!
-//! **A colour of New Theme Colors** has the targets `theme_accent1` to `theme_accent6`, `theme_dark`, `theme_light` and `theme_background`, which open only over that dialog
-//! (`theme_colours_dialog.rs`): OK gives the colour to its button there and sends nothing, and the colour enters the Recent Colors all the same.
+//! A Standard tab of colour cells, and a Custom tab with a colour field, a lightness bar, the RGB and HSL models and a Hex box: the two models
+//! and the grid are ours. It opens on the colour the selection has, and OK sends the command of its target
+//! (`command_for`) with the colour as `#rrggbb`: a fixed colour, which no theme changes, and the newest of the Recent Colors. A refusal
+//! is said in the dialog, which stays open, and Cancel and Escape change nothing. Over New Theme Colors (`theme_colours.rs`) and Edit Item, OK
+//! gives the colour to the dialog under it and sends nothing. `window.colorsDialog` and its targets are in `docs/commands/window.md`, and the
+//! rules are in `docs/commands/themes.md`.
 
+mod hex_text;
+mod open;
+
+use diacraft_engine::Result;
 use diacraft_engine::formatting::Rgb;
-use diacraft_engine::{EngineError, Result};
 use egui::{Context, CornerRadius, Id, Key, Modifiers, Rect, RichText, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 use serde_json::{Value, json};
 
 use crate::app::DiacraftApp;
-use crate::format::Mix;
+use crate::commands::bad;
 use crate::help::ScreenTips as _;
-use crate::theme::{self, Tokens, size};
+use crate::window::theme::{self, Tokens, size};
 
 /// The cells of the Standard tab, row by row: a row of greys from white to black, then six lightnesses of twelve hues.
-pub const STANDARD_COLUMNS: usize = 12;
+pub(crate) const STANDARD_COLUMNS: usize = 12;
 const STANDARD_LIGHTNESS: [f64; 6] = [0.86, 0.72, 0.58, 0.46, 0.34, 0.22];
 
-/// The colours of the Standard tab, row by row.
-pub fn standard_cells() -> Vec<Rgb> {
 const CELL: f32 = 20.0;
 const CELL_GAP: f32 = 2.0;
 const FIELD_W: f32 = 200.0;
 const FIELD_H: f32 = 150.0;
 const BAR_W: f32 = 22.0;
-
-fn bad(cmd: &str, msg: impl Into<String>) -> EngineError {
-    EngineError::BadParams { cmd: cmd.to_owned(), msg: msg.into() }
-}
 
 /// The tabs of the dialog.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -63,7 +46,7 @@ pub enum Model {
 
 /// The Colors dialog while it is open.
 #[derive(Clone, Debug)]
-pub struct ColorsDialog {
+pub(crate) struct ColorsDialog {
     /// The key of the palette it was opened from.
     target: &'static str,
     /// The command OK runs, with the colour under `target`.
@@ -88,6 +71,14 @@ pub struct ColorsDialog {
     data_graphic: Option<bool>,
 }
 
+/// A number box of the colour model: its label, element name, value, range and step.
+struct NumberRow<'a> {
+    label: &'a str,
+    key: &'a str,
+    value: &'a mut f64,
+    range: std::ops::RangeInclusive<f64>,
+    speed: f64,
+}
 
 /// The text box that was open: the page, the shape and the characters selected in it.
 type TextTarget = (u32, u32, Option<(usize, usize)>);
@@ -113,7 +104,7 @@ impl DiacraftApp {
         if self.ui.colors_dialog.is_some() {
             return Ok(());
         }
-        if let Some((slot, key)) = crate::theme_colours_dialog::slot_of_target(target) {
+        if let Some((slot, key)) = crate::dialogs::theme_colours::slot_of_target(target) {
             let held = self.theme_colour(slot).ok_or_else(|| {
                 bad(ID, "the `theme_` targets are for a colour of the New Theme Colors dialog, which is not open (window.themeColors)")
             })?;
@@ -168,9 +159,8 @@ impl DiacraftApp {
                 ),
             )
         })?;
-        // What the target sends must be able to run now: the dialog is no way round a quiet control.
-        self.command_enabled(command).map_err(|reason| EngineError::Disabled { cmd: ID.to_owned(), reason })?;
-        let new = current.unwrap_or(Rgb(0x1E, 0x6F, 0xD9));
+        let (current, new) = self.colours_target_start(ID, command, key)?;
+        let text = self.take_colour_text_target(key);
         self.ui.colors_dialog = Some(ColorsDialog {
             target: key,
             command,
@@ -211,6 +201,10 @@ impl DiacraftApp {
 
     /// OK: the command with the colour, as a fixed colour, and the colour is the newest of the Recent Colors. A refusal stays in the dialog, in words.
     fn apply_colors_dialog(&mut self, ctx: &Context) {
+        // The Hex box is read before anything is sent: OK gives the colour it holds, or nothing.
+        if !self.ui.colors_dialog.as_mut().is_none_or(hex_text::take) {
+            return;
+        }
         if let Some((slot, new)) = self.ui.colors_dialog.as_ref().and_then(|d| d.theme_slot.map(|slot| (slot, d.new))) {
             self.set_theme_colour(slot, new);
             self.remember_colour(new);
@@ -293,7 +287,7 @@ impl DiacraftApp {
             }
             ui.add_space(6.0);
             ui.horizontal(|ui| {
-                crate::widgets::dialog_help(ui, "colors", Some(if dialog.tab == Tab::Standard { "Standard" } else { "Custom" }));
+                crate::window::widgets::dialog_help(ui, "colors", Some(if dialog.tab == Tab::Standard { "Standard" } else { "Custom" }));
                 for (label, key, primary) in [("OK", "colors.ok", true), ("Cancel", "colors.cancel", false)] {
                     let b = ui.add(egui::Button::new(RichText::new(label).font(theme::font(size::LABEL))).min_size(vec2(84.0, 26.0)));
                     seen.push((key.to_owned(), b.rect, true));
@@ -303,7 +297,7 @@ impl DiacraftApp {
                 }
             });
         });
-        crate::ask::keep_centred(ctx, modal.response.rect);
+        crate::dialogs::ask::keep_centred(ctx, modal.response.rect);
         for (name, rect, enabled) in seen {
             self.note(name, rect, enabled);
         }
@@ -311,7 +305,7 @@ impl DiacraftApp {
             if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
                 cancel = true;
             }
-            if !typing && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Enter)) {
+            if !typing && crate::window::widgets::take_default_enter(ctx) {
                 ok = true;
             }
         }
@@ -362,7 +356,7 @@ pub fn hsl_to_rgb(h: f64, s: f64, l: f64) -> Rgb {
 }
 
 /// A colour's hue (0 to 360), saturation and lightness (0 to 1).
-pub fn rgb_to_hsl(Rgb(r, g, b): Rgb) -> (f64, f64, f64) {
+pub(crate) fn rgb_to_hsl(Rgb(r, g, b): Rgb) -> (f64, f64, f64) {
     let (r, g, b) = (f64::from(r) / 255.0, f64::from(g) / 255.0, f64::from(b) / 255.0);
     let (max, min) = (r.max(g).max(b), r.min(g).min(b));
     let (l, d) = ((max + min) / 2.0, max - min);
@@ -379,6 +373,9 @@ pub fn rgb_to_hsl(Rgb(r, g, b): Rgb) -> (f64, f64, f64) {
     };
     (h, s.clamp(0.0, 1.0), l)
 }
+
+/// The colours of the Standard tab, row by row.
+pub(crate) fn standard_cells() -> Vec<Rgb> {
     let mut out: Vec<Rgb> = (0..STANDARD_COLUMNS)
         .map(|i| {
             let v = (255.0 * (1.0 - i as f64 / (STANDARD_COLUMNS - 1) as f64)).round() as u8;
@@ -494,7 +491,7 @@ fn custom_tab(ui: &mut Ui, t: &Tokens, dialog: &mut ColorsDialog, seen: &mut Vec
                     let mut values = [f64::from(r), f64::from(g), f64::from(b)];
                     let mut changed = false;
                     for (n, (label, key)) in [("Red", "colors.red"), ("Green", "colors.green"), ("Blue", "colors.blue")].into_iter().enumerate() {
-                        changed |= number_row(ui, t, label, key, &mut values[n], 0.0..=255.0, 1.0, seen);
+                        changed |= number_row(ui, t, NumberRow { label, key, value: &mut values[n], range: 0.0..=255.0, speed: 1.0 }, seen);
                     }
                     if changed {
                         set_new(dialog, Rgb(values[0].round() as u8, values[1].round() as u8, values[2].round() as u8));
@@ -508,7 +505,7 @@ fn custom_tab(ui: &mut Ui, t: &Tokens, dialog: &mut ColorsDialog, seen: &mut Vec
                     for (n, (label, key)) in
                         [("Hue", "colors.hue"), ("Saturation", "colors.saturation"), ("Lightness", "colors.lightness")].into_iter().enumerate()
                     {
-                        changed |= number_row(ui, t, label, key, &mut values[n], ranges[n].clone(), 1.0, seen);
+                        changed |= number_row(ui, t, NumberRow { label, key, value: &mut values[n], range: ranges[n].clone(), speed: 1.0 }, seen);
                     }
                     if changed {
                         set_hsl(dialog, (values[0], values[1] / 100.0, values[2] / 100.0));
@@ -521,26 +518,17 @@ fn custom_tab(ui: &mut Ui, t: &Tokens, dialog: &mut ColorsDialog, seen: &mut Vec
 }
 
 /// A labelled number box: a drag value with its arrows. → whether the person changed it.
-#[allow(clippy::too_many_arguments)]
-fn number_row(
-    ui: &mut Ui,
-    t: &Tokens,
-    label: &str,
-    key: &str,
-    value: &mut f64,
-    range: std::ops::RangeInclusive<f64>,
-    speed: f64,
-    seen: &mut Vec<(String, Rect, bool)>,
-) -> bool {
-    let mut changed = false;
+fn number_row(ui: &mut Ui, t: &Tokens, row: NumberRow<'_>, seen: &mut Vec<(String, Rect, bool)>) -> bool {
+    let NumberRow { label, key, value, range, speed } = row;
+    let (before, mut held, shown) = (*value, (*value).clamp(*range.start(), *range.end()), (*value).round().clamp(*range.start(), *range.end()));
     ui.horizontal(|ui| {
         ui.add_sized([70.0, 22.0], egui::Label::new(RichText::new(label).font(theme::font(size::LABEL)).color(t.text)));
-        let r = ui.add(egui::DragValue::new(value).range(range).speed(speed).max_decimals(0));
+        let r = ui.add(egui::DragValue::new(&mut held).range(range).clamp_existing_to_range(false).speed(speed).max_decimals(0));
         r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::SpinButton, true, label));
         seen.push((key.to_owned(), r.rect, true));
-        changed = r.changed();
+        *value = if r.changed() && (held != shown || r.dragged()) { held } else { *value };
     });
-    changed
+    *value != before
 }
 
 /// The Hex box: a colour as `#rrggbb`, taken when the box loses the keyboard or Enter is pressed. What is not a colour is told in words.
@@ -557,13 +545,8 @@ fn hex_row(ui: &mut Ui, t: &Tokens, dialog: &mut ColorsDialog, seen: &mut Vec<(S
         let edit = out.response;
         edit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, "Hex"));
         seen.push(("colors.hex".to_owned(), edit.rect, true));
-        if edit.lost_focus() && dialog.hex.trim() != dialog.new.hex() {
-            match Rgb::parse(dialog.hex.trim()) {
-                Some(rgb) => set_new(dialog, rgb),
-                None => {
-                    dialog.error = Some("That is not a colour. Write it as #RRGGBB, three pairs of hexadecimal digits (like #3C78D8).".to_owned())
-                }
-            }
+        if edit.lost_focus() {
+            hex_text::take(dialog);
         }
     });
 }
@@ -631,5 +614,5 @@ fn paint_bar(painter: &egui::Painter, rect: Rect, h: f64, s: f64, t: &Tokens) {
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../unit-tests/crates/ui-egui/src/dialogs/colors/tests.rs"]
+mod tests;

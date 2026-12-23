@@ -1,51 +1,48 @@
-//! Decoding: the trees of the vocabulary (`vocab.rs`) back to the model, within a [`Budget`].
+//! Decoding: the trees of the vocabulary (`vocab.rs`) back to the model, within a [`Budget`], so that a hostile part is refused before it is built.
 //!
-//! **Charged before it is stored.** Every element costs one item and each attribute one; a text, a name or a kept string costs its bytes; a
-//! formula costs [`FORMULA_NODE_BYTES`] a node of its parse, which is limited to what is left; a picture costs the size its record states, before it is
-//! fetched; each shape counts against the model's shape cap and its depth against the depth cap before anything is built for it. A cap of the model is
-//! checked where the thing it counts is made, so that a model past one is never built, and the finished document is checked once more
-//! ([`Document::check_limits`]), as the readers of both formats do.
-//!
-//! **Unknown content** (the design's 1.4). An attribute or an element that the vocabulary does not have, or that is in another namespace, is what a newer
-//! build wrote. It is kept on the object it sat in, in that object's `native` slot (`ext.native`), as the attributes as written and the elements as kept
-//! elements, each with the namespace declarations its names use, and each node with the number of known child elements that came before it: so that
-//! it is written back, at the same place, by the same codec ([`Encoder::native_end`](super::encode::Encoder)). A record that has no slot (a colour
-//! entry, a part, a relationship, a content-type row, a custom property, a definition, a held value) keeps its unknown content in the native slot of the
-//! nearest object that has one, under the record's kind and key (NP7). Content that has no place at all (an attribute of a text marker, a long field of a
-//! name this build does not know) is counted, and one note, [`DecodeNote::Unknown`], says how many.
-//!
-//! **Not recursive but for shapes.** A kept element is copied with a stack of its own (`kept.rs`), and so is an unknown one. The shape tree recurses one
-//! small frame a level, to the model's cap of 200, and the depth is checked before the frame is made.
+//! Every element costs one item and each attribute one; a text, a name or a kept string costs its bytes; a formula costs
+//! [`FORMULA_NODE_BYTES`](super::FORMULA_NODE_BYTES) a node of its parse, which is limited to what is left; a picture costs the size its record
+//! states, before it is fetched. A cap of the model is checked where the thing it counts is made, and the finished document once more
+//! ([`Document::check_limits`]), as both formats' readers do. What a newer build wrote is kept on the object it sat in (`ext.native`), or for a
+//! record with no slot in its owner's slot under the record's kind and key, and is written back where it was (`docs/diacraft-format.md` 5.3;
+//! `ext.rs`); content with no place at all is counted in one [`DecodeNote::Unknown`]. A kept or unknown element is copied with a stack of its
+//! own (`kept.rs`); only the shape tree recurses, one small frame a level to the model's cap of 200, and the depth is checked before the frame
+//! is made.
 
-use std::borrow::{Borrow, Cow};
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+mod check;
+mod child_loop;
+mod dec;
+mod keyed_list;
+mod ours;
+mod part_context;
+mod shape_fields;
+mod slices;
+
+pub use dec::DEF_ENTRY_BYTES;
+pub use part_context::PartContext;
+
+use std::borrow::Borrow;
+use std::collections::HashSet;
 use std::sync::Arc;
 
-    Cell, CellExtra, CellName, Cells, ColorEntry, Connect, Connects, DocProps, Document, Ext, FaceName, ForeignData, FormulaSlot, INHERIT_MARKER,
-    Kept, Links, MAX_CELLS_PER_CONTAINER, MAX_COLOR_ENTRIES, MAX_MASTERS, MAX_NAME_BYTES, MAX_PAGES, MAX_PARTS, MAX_ROWS_PER_SECTION,
-    MAX_SECTIONS_PER_SHEET, MAX_SHAPE_DEPTH, MAX_SHAPES_PER_PAGE, MAX_STYLES, Master, Media, NO_FORMULA_MARKER, Page, Part, Passthrough, RawAttrs,
-    RawElement, RawNode, Row, Rows, Section, SectionName, Shape, ShapeList, ShapeType, Sheet, Style, Text, TextPart, Theme, Value, VsdxHeld,
-};
+use diacraft_container::xml::{El, Node};
+use diacraft_doc::{Document, MAX_MASTERS, MAX_PAGES, Master, Page, Section, Shape, Sheet, Style};
 use diacraft_sort::SharedSort as _;
 
-use super::cost::{
-    ATTR_BYTES, ATTR_PAIR_BYTES, PLACED_BYTES, RAW_NODE_BYTES, TEXT_PART_BYTES, UNKNOWN_ATTR_BYTES, UNKNOWN_COMMENT_BYTES, UNKNOWN_ELEMENT_BYTES,
-    UNKNOWN_PI_BYTES, UNKNOWN_TEXT_BYTES, cells_bytes, element_bytes, order_bytes, push_bytes, text_bytes, tree_text_bytes, vec_bytes,
-};
-use super::encode::MAX_KEPT_DEPTH;
-use super::escape::{ATTR_WRITTEN_MAX, attr_written_len, base64_string, comment_writable, pi_writable};
-use super::kept::Rest;
-use super::share::{Def, Defs, Made, SHARE_ENTRY_BYTES, SHARED_REF_BYTES, Share, Sharing, Unit};
-use super::stamp::{Stamp, stamp_of_bytes};
-use super::unitfp::fingerprint;
+use super::escape::base64_string;
+use super::share::Sharing;
+use super::stamp::Stamp;
 use super::vocab::{at, el};
-use super::{
-    BlobId, BlobRecord, BlobSource, Budget, CodecError, DecodeNote, FORMAT_PART_ITEMS, FORMULA_NODE_BYTES, OPEN_ELEMENT_ITEMS, OPEN_PART_BYTES,
-    PREFIX, PartLists, PartSource, URN,
-};
-use crate::ns::{MAX_PREFIXES_PER_ELEMENT, Scope, Vocabulary, frame_bytes};
-use crate::orders::Orders;
-use crate::price::ORDER_ENTRY_BYTES;
+use super::{BlobId, BlobRecord, BlobSource, Budget, CodecError, DecodeNote, PartLists, PartSource, URN};
+use crate::sheet::ns::{MAX_PREFIXES_PER_ELEMENT, Scope, frame_bytes};
+
+pub(super) use check::Check;
+pub(super) use child_loop::ChildLoop;
+pub(crate) use dec::Dec;
+pub(super) use keyed_list::KeyedList;
+pub(crate) use ours::Ours;
+use shape_fields::{ShapeFields, with_rel_source};
+use slices::Slices;
 
 macro_rules! fragment {
     ($(#[$doc:meta])* $name:ident, $method:ident, $ret:ty) => {
@@ -66,13 +63,13 @@ fragment!(
     style,
     Style
 );
+
 fragment!(
     /// A sheet, from the element [`encode_sheet`](super::encode_sheet) made, within `budget`.
     decode_sheet,
     sheet,
     Sheet
 );
-
 
 /// The children of which an element holds at most one, by local name: a second is not read (see [`Dec::children`]).
 const ONCE: [&str; 19] = [
@@ -97,42 +94,6 @@ const ONCE: [&str; 19] = [
     el::UNMAPPED,
 ];
 
-
-pub(super) type NextChild<'k> = dyn FnMut(&mut Dec<'_>) -> Result<Option<Cow<'k, El>>, CodecError> + 'k;
-
-/// What reads the fields an `s` child of an element holds, for a part read as a stream: the child, and the scope inside it.
-pub(super) type LongField<'a> = dyn FnMut(&mut Dec<'_>, &El, &Scope<Ours>) -> Result<(), CodecError> + 'a;
-pub(super) struct ChildLoop {
-    known: u32,
-    seen: [bool; ONCE.len()],
-}
-
-impl ChildLoop {
-    pub(super) fn new() -> ChildLoop {
-        ChildLoop { known: 0, seen: [false; ONCE.len()] }
-    }
-}
-    notes: usize,
-    blobs: u64,
-    keyed: (usize, usize),
-}
-
-pub(crate) struct Dec<'b> {
-    pub(super) budget: &'b mut Budget,
-    pub(super) records: Option<Arc<HashMap<u32, BlobRecord>>>,
-    pub(super) kept_blobs: BTreeMap<u32, (String, Arc<[u8]>)>,
-    unknown: u64,
-    /// (NP7). The owner (the document, a shape, a row) takes them into its native slot when it is done.
-    pub(super) keyed: KeyedList,
-    /// The sheets and sections read so far, so that an equal one is the copy of the first ([`super::share`]).
-    share: Share,
-pub(super) struct KeyedList {
-    /// The kept elements, named by kind and key (NP7).
-    pub(super) entries: Vec<RawElement>,
-    pub(super) fn mark(&self) -> (usize, usize) {
-    pub(super) fn rollback(&mut self, mark: (usize, usize)) {
-    pub(super) fn first(&mut self, kind: &str, key: &str) -> bool {
-        let h = super::stamp::Digest::new("keyed").text(kind).text(key).finish().0;
 /// A unit of a sheet that the decoder can read: a sheet or a section.
 pub(super) trait DecodeUnit: Sized {
     fn decode(dec: &mut Dec<'_>, e: &El, sc: &Scope<Ours>) -> Result<Self, CodecError>;
@@ -150,198 +111,10 @@ impl DecodeUnit for Section {
     }
 }
 
-    }
-}
-
 pub(super) fn limit(what: &'static str, max: usize) -> CodecError {
     CodecError::Limit { what, max: u64::try_from(max).unwrap_or(u64::MAX) }
 }
 
-pub(super) fn set_native<T: Default + Clone + PartialEq>(slot: &mut Ext<T>, native: Kept) {
-    pub(super) fn part(&self) -> &'static str {
-        self.part
-    }
-
-    fn begin_part(&mut self, part: &'static str) {
-    pub(super) fn saw_unknown(&mut self) {
-        self.unknown = self.unknown.saturating_add(1);
-    }
-
-    pub(super) fn bad(&self, why: &'static str) -> CodecError {
-    pub(super) fn push_kept(&mut self, list: &mut Passthrough, after: u32, node: RawNode) -> Result<(), CodecError> {
-    pub(super) fn push_attr(&mut self, raw: &mut RawAttrs, name: &str, value: &str) -> Result<(), CodecError> {
-    pub(super) fn charge_children(&mut self, n: usize) -> Result<(), CodecError> {
-    /// prefixes than [`MAX_PREFIXES_PER_ELEMENT`] is refused before anything is made of them: a frame is a table of the prefixes,
-    /// and a part of millions of them was 337 bytes each of memory that no charge had paid for.
-    pub(super) fn enter(&mut self, sc: &Scope<Ours>, e: &El) -> Result<Scope<Ours>, CodecError> {
-    pub(super) fn unknown_el(&mut self, e: &El) -> Result<(), CodecError> {
-    fn flush_pending(&mut self) {
-    pub(super) fn fields<F>(&mut self, e: &El, sc: &Scope<Ours>, mut apply: F) -> Result<(), CodecError>
-    pub(super) fn element_text(&mut self, e: &El) -> Result<String, CodecError> {
-    pub(super) fn u32(&self, text: &str) -> Result<u32, CodecError> {
-    pub(super) fn flag(&self, text: &str) -> Result<bool, CodecError> {
-    pub(super) fn arc(text: &str) -> Arc<str> {
-    pub(super) fn native_attrs(&mut self, sc: &Scope<Ours>) -> Result<RawAttrs, CodecError> {
-    pub(super) fn children<F>(&mut self, e: &El, sc: &Scope<Ours>, mut native: Option<&mut Passthrough>, mut each: F) -> Result<(), CodecError>
-    /// [`MAX_KEPT_DEPTH`] levels deep, and every element and string is charged before it is stored.
-    pub(super) fn unknown_element(&mut self, root: &El, sc: &Scope<Ours>) -> Result<RawElement, CodecError> {
-        let mut used: BTreeSet<String> = BTreeSet::new();
-        let mut open = |this: &mut Self, e: &'_ El| -> Result<(String, RawAttrs), CodecError> {
-            let attrs = u64::try_from(e.attrs.len()).unwrap_or(u64::MAX);
-            this.budget.charge_items(1u64.saturating_add(attrs))?;
-            this.budget.charge_bytes(UNKNOWN_ELEMENT_BYTES.saturating_add(attrs.saturating_mul(UNKNOWN_ATTR_BYTES + ATTR_BYTES)))?;
-            this.budget.charge_text(e.name.len())?;
-            this.charge_children(e.children.len())?;
-                this.budget.charge_text(k.len().saturating_add(v.len()))?;
-                this.push_attr(&mut attrs, k, v)?;
-            }
-            Ok((e.name.clone(), attrs))
-        };
-        let (name, attrs) = open(self, root)?;
-        let mut stack: Vec<Frame<'_>> = vec![Frame { name, attrs, children: Vec::new(), text: String::new(), rest: root.children.iter() }];
-        let mut done = loop {
-                    let (name, attrs) = open(self, c)?;
-                        None => break raw,
-                    }
-                }
-            }
-        };
-        // The declarations its names use that it does not make itself: the prefixes in the order of their names, and the default namespace for a name with
-        // no prefix.
-        for prefix in &used {
-        self.hold_named_by_element(&done)?;
-    pub(super) fn blob(&mut self, id: u32) -> Result<Option<Arc<[u8]>>, CodecError> {
-    pub(super) fn lost_picture(&mut self, id: u32) -> Result<(), CodecError> {
-    pub(super) fn lost_part(&mut self, name: &str) -> Result<(), CodecError> {
-    fn document(&mut self, root: &El, sc: &Scope<Ours>) -> Result<Document, CodecError> {
-        let mut props = DocProps::default();
-        let mut colors: Vec<ColorEntry> = Vec::new();
-        let mut fonts: Vec<FaceName> = Vec::new();
-        let mut sheet: Option<Arc<Sheet>> = None;
-        let mut styles: Vec<Arc<Style>> = Vec::new();
-        let mut themes: Vec<Arc<Theme>> = Vec::new();
-        let mut diacraft = None;
-        let mut comments = diacraft_doc::Comments::new();
-        let mut validation = diacraft_doc::Validation::new();
-        let mut saw_validation = false;
-        let mut shape_data_sets = diacraft_doc::ShapeDataSets::default();
-        let mut data_sets: Option<diacraft_doc::data_sets::DataSets> = None;
-        let mut parts: Vec<Arc<Part>> = Vec::new();
-        let mut vsdx: Option<Arc<VsdxHeld>> = None;
-        let mut ext = Ext::default();
-        let mut rest = Rest::default();
-        self.children(root, sc, Some(&mut native.kept), |d, child, local, csc| {
-            match local {
-                el::PROPS => props = d.props(child, csc)?,
-                el::COLOR => {
-                    if colors.len() >= MAX_COLOR_ENTRIES {
-                    colors.push(d.color(child, csc)?);
-                }
-                el::FONT => fonts.push(d.font(child, csc)?),
-                    if sheet.is_some() {
-                        d.unknown_el(child)?;
-                    } else if local == el::SHEET {
-                        sheet = d.shared::<Sheet>(child, csc)?;
-                    } else {
-                        sheet = d.same::<Sheet>(child, csc)?;
-                    }
-                }
-                el::STYLE => {
-                    if styles.len() >= MAX_STYLES {
-                        return Err(limit("styles", MAX_STYLES));
-                    }
-                    styles.push(Arc::new(d.style(child, csc)?));
-                }
-                el::THEME => {
-                    if let Some(t) = d.theme(child, csc)? {
-                        themes.push(Arc::new(t));
-                    }
-                }
-                el::SOLUTION => diacraft = d.solution(child, csc)?.map(Arc::new),
-                el::SHAPE_DATA_SETS => {
-                    if let Some(raw) = d.solution(child, csc)? {
-                        shape_data_sets = shape_data_sets_of(&raw)?;
-                el::COMMENT_LIST if !comments.is_empty() => d.unknown_el(child)?,
-                el::COMMENT_LIST => comments = d.comment_list(child, csc)?,
-                // A document holds one validation: the first, and a second is not read and is counted.
-                el::VALIDATION if saw_validation => d.unknown_el(child)?,
-                // One list of data sets, as one validation.
-                el::DATA_RECORDSETS if data_sets.is_some() => d.unknown_el(child)?,
-                el::DATA_RECORDSETS => data_sets = Some(d.data_sets(child, csc)?),
-                el::VALIDATION => {
-                    saw_validation = true;
-                    validation = d.validation(child, csc)?;
-                }
-                el::EXT => d.ext_child(child, csc, &mut ext, |d, o, osc, odf| d.odf_doc(o, osc, odf))?,
-                el::PART => {
-                    if parts.len() >= MAX_PARTS {
-                        return Err(limit("parts", MAX_PARTS));
-                    }
-                    if let Some(p) = d.package_part(child, csc)? {
-                        parts.push(Arc::new(p));
-                    }
-                }
-                el::VSDX_HELD => vsdx = Some(Arc::new(d.vsdx_held(child, csc)?)),
-                    let known: &[&str] =
-                        if local == el::BLOB { &[at::ID, at::PATH, at::MEDIA_TYPE, at::SIZE, at::STAMP] } else { &[at::ID, at::PART] };
-                    d.fields(child, csc, |_, n, _| Ok(known.contains(&n)))?;
-                    d.children(child, csc, None, |_, _, _, _| Ok(false))?;
-                }
-                el::KEPT => {
-                    d.rest_child(&mut rest, child, csc)?;
-                }
-                _ => return Ok(false),
-            }
-            Ok(true)
-        })?;
-        set_native(&mut ext, native);
-        Ok(Document {
-            version,
-            title,
-            props: Arc::new(props),
-            styles: styles.into_iter().collect(),
-            themes: themes.into_iter().collect(),
-            colors: Arc::new(colors),
-            fonts: Arc::new(fonts),
-            sheet: sheet.unwrap_or_else(|| self.share.default_sheet()),
-            passthrough: rest.kept,
-            diacraft,
-            ext,
-            parts: parts.into_iter().collect(),
-            vsdx,
-            comments,
-            validation: Arc::new(validation),
-            shape_data_sets: Arc::new(shape_data_sets),
-            data_sets: Arc::new(data_sets.unwrap_or_default()),
-    /// it gives none: the elements of a tree, or the children a stream of the part reads as they come ([`PartSource::page_bytes`]), each let go before the next is asked for.
-    pub(super) fn read_page(&mut self, tree: &El, id: u32) -> Result<Page, CodecError> {
-    pub(super) fn read_page_bytes(&mut self, bytes: &[u8], id: u32) -> Result<Page, CodecError> {
-    pub(super) fn read_master(&mut self, tree: &El, id: u32) -> Result<Master, CodecError> {
-    pub(super) fn read_master_bytes(&mut self, bytes: &[u8], id: u32) -> Result<Master, CodecError> {
-    fn section(&mut self, e: &El, sc: &Scope<Ours>) -> Result<Section, CodecError> {
-    /// A unit (a sheet or a section) as a shared copy ([`super::share`]): a unit that is the same as one read before (its key is known **and its stream is the
-    /// same**, byte for byte: the key only finds the candidate) is not decoded again, and costs what it cost the items (the comparison is as long as the unit and
-    /// that is what the items stand for), a reference in bytes, and its unknown content; the first of a stream is decoded as it always was and kept for the next, at the
-    /// A unit read as a copy that an equal one read before shares ([`super::share`]).
-    /// unknown child elements, as one kept element named by the record's `kind` and `key` (NP7), for the nearest owner to take into its native slot. A record
-    /// with nothing unknown keeps nothing. `sc` is the scope inside the record.
-    pub(super) fn record_unknowns(&mut self, e: &El, sc: &Scope<Ours>, kind: &str, key: &str) -> Result<(), CodecError> {
-/// What a shape's attributes hold, gathered as they are read.
-struct ShapeFields {
-    id: u32,
-    name: Option<Arc<str>>,
-    name_u: Option<Arc<str>>,
-    kind: ShapeType,
-    master: Option<u32>,
-    master_shape: Option<u32>,
-    del: bool,
-    data1: Option<Arc<str>>,
-    data2: Option<Arc<str>>,
-    data3: Option<Arc<str>>,
-}
-
-impl ShapeFields {
-    fn apply(&mut self, d: &mut Dec<'_>, name: &str, value: &str) -> Result<bool, CodecError> {
 // ---------------------------------------------------------------------------------------------------------------------- the public functions
 
 /// The scope of a fragment's root: the root is the codec's own, under whatever prefix (or none) it was written, and declares what it declares.
@@ -390,9 +163,6 @@ fn part_scope(dec: &mut Dec<'_>, root: &El, local: &'static str, part: &'static 
     Ok(sc)
 }
 
-pub(super) fn stream_limits() -> PullLimits {
-/// damage. A caller that wants the XML reader's own class words reads the part itself ([`PartSource::page`]).
-pub(super) fn xml_error(part: &str, e: &XmlError) -> CodecError {
 fn finish(mut dec: Dec<'_>) -> Result<(), CodecError> {
     dec.flush_pending();
     if dec.unknown > 0 {
@@ -409,18 +179,24 @@ pub fn part_lists(document: &El) -> Result<PartLists, CodecError> {
     if !sc.is(document, el::DOCUMENT) {
         return Err(CodecError::malformed("document", "the root element is not the one this part holds"));
     }
-    let mut pages: Vec<(u32, String)> = Vec::new();
-    let mut masters: Vec<(u32, String)> = Vec::new();
-    let mut blobs: Vec<BlobRecord> = Vec::new();
+    let mut lists = PartLists { pages: Vec::new(), masters: Vec::new(), blobs: Vec::new() };
     let mut seen: HashSet<u32> = HashSet::new();
     for child in document.elements() {
-        let csc = enter_checked(&sc, child)?;
-        if !csc.is_ours(child) {
-            continue;
+        part_list_entry(child, &sc, &mut lists, &mut seen)?;
+    }
+    lists.blobs.shared_sort_by_key(|r| r.id);
+    Ok(lists)
+}
+
+/// One page, master or blob element of the document part, added to `lists`.
+fn part_list_entry(child: &El, sc: &Scope<Ours>, lists: &mut PartLists, seen: &mut HashSet<u32>) -> Result<(), CodecError> {
+    let csc = enter_checked(sc, child)?;
+    if !csc.is_ours(child) {
+        return Ok(());
     }
     let local = child.local();
     if local != el::PAGE_REF && local != el::MASTER_REF && local != el::BLOB {
-            continue;
+        return Ok(());
     }
     let mut id = 0u32;
     let mut part = String::new();
@@ -461,36 +237,29 @@ pub fn part_lists(document: &El) -> Result<PartLists, CodecError> {
     }
     match local {
         l if l == el::PAGE_REF => {
-                if pages.len() >= MAX_PAGES {
+            if lists.pages.len() >= MAX_PAGES {
                 return Err(limit("pages", MAX_PAGES));
             }
-                pages.push((id, part));
+            lists.pages.push((id, part));
         }
         l if l == el::MASTER_REF => {
-                if masters.len() >= MAX_MASTERS {
+            if lists.masters.len() >= MAX_MASTERS {
                 return Err(limit("masters", MAX_MASTERS));
             }
-                masters.push((id, part));
+            lists.masters.push((id, part));
         }
         _ => {
-                if blobs.len() >= diacraft_container::limits::MAX_PARTS {
+            if lists.blobs.len() >= diacraft_container::limits::MAX_PARTS {
                 return Err(limit("blobs", diacraft_container::limits::MAX_PARTS));
             }
             if !seen.insert(id) {
                 return Err(bad("a blob number used twice"));
             }
             let Some(stamp) = stamp else { return Err(bad("a blob with no stamp")) };
-                blobs.push(BlobRecord { id: BlobId(id), path, media_type, size, stamp });
-            }
+            lists.blobs.push(BlobRecord { id: BlobId(id), path, media_type, size, stamp });
         }
     }
-    blobs.shared_sort_by_key(|r| r.id);
-    Ok(PartLists { pages, masters, blobs })
-}
-/// later read of one part ([`decode_master_part`], [`decode_page_part`]).
-#[derive(Clone, Debug)]
-pub struct PartContext {
-    records: Arc<HashMap<u32, BlobRecord>>,
+    Ok(())
 }
 
 /// The document part alone: the document with **no pages and no masters**, for a reader that reads those parts one at a time when they are asked for. What
@@ -547,10 +316,6 @@ pub fn decode_page_part(
     Ok(page)
 }
 
-/// The parts of a document that a caller already holds, as references: what [`decode`] and [`check_decodes`] give [`decode_from`].
-struct Slices<'a> {
-    pages: &'a [&'a El],
-    masters: &'a [&'a El],
 /// A document from its parts: the document part, the pages' parts and the masters' parts, in the order `part_lists` names them, with the blobs from `blobs`.
 /// A lost blob is a note and not a refusal; anything else the vocabulary does not allow, and anything past `budget`, is an error and builds nothing that
 /// is kept.
@@ -575,31 +340,6 @@ pub fn decode_from<S: PartSource>(
     notes: &mut Vec<DecodeNote>,
 ) -> Result<Document, CodecError> {
     decode_parts(document, parts, blobs, budget, notes, true)
-}
-
-/// A decode that keeps nothing of the pages and masters it reads: each is read, charged to `budget`, and let go before the next, so that what it holds at the
-/// most is the document and one part. What it says is what [`decode`] would say of the same parts and the same budget: the save's pre-flight, which refuses a
-/// model that an open would refuse (`crate::model::preflight`).
-pub fn check_decodes(
-    document: &El,
-    pages: &[&El],
-    masters: &[&El],
-    blobs: &dyn BlobSource,
-    budget: &mut Budget,
-    notes: &mut Vec<DecodeNote>,
-) -> Result<(), CodecError> {
-    check_decodes_from(document, &mut Slices { pages, masters }, blobs, budget, notes)
-}
-
-/// [`check_decodes`], with the parts asked for one at a time from `parts`.
-pub fn check_decodes_from<S: PartSource>(
-    document: &El,
-    parts: &mut S,
-    blobs: &dyn BlobSource,
-    budget: &mut Budget,
-    notes: &mut Vec<DecodeNote>,
-) -> Result<(), CodecError> {
-    decode_parts(document, parts, blobs, budget, notes, false).map(drop)
 }
 
 /// How a decode shares what it reads: it keeps the copy of each unit when it makes the document (an open), and the cost of each and nothing more when it only
@@ -672,33 +412,6 @@ fn decode_parts<S: PartSource>(
     Ok(doc)
 }
 
-/// A decode that keeps nothing, run a part at a time as the parts are made: the save's check ([`super::save_parts`]). It spends the budget by the steps
-/// [`decode_from`] does, in the same order (the document part first, then each page, then each master), and keeps no unit of what it reads ([`Sharing::Count`]).
-pub(super) struct Check<'b> {
-    dec: Dec<'b>,
-    lists: PartLists,
-    /// What the document part's tree takes of the model's pool beyond what is free, held back for as long as the pages and masters are read ([`Budget::reserve_tree`]), as an
-    pub(super) fn begin(
-        let held_back = dec.budget.reserve_tree(super::save::items_and_depth(document).0)?;
-    pub(super) fn lists(&self) -> &PartLists {
-    pub(super) fn page(&mut self, tree: &El, id: u32) -> Result<(), CodecError> {
-    pub(super) fn master(&mut self, tree: &El, id: u32) -> Result<(), CodecError> {
-    pub(super) fn page_bytes(&mut self, bytes: &[u8], id: u32) -> Result<(), CodecError> {
-    pub(super) fn master_bytes(&mut self, bytes: &[u8], id: u32) -> Result<(), CodecError> {
-    pub(super) fn finish(self) -> Result<(), CodecError> {
-/// A held value, from the element [`encode_held`](super::encode_held) made, within `budget`. What the value's record kept unknown has no owner here to be
-/// kept in, so it is counted as unknown.
-pub fn decode_held(el: &El, blobs: &dyn BlobSource, budget: &mut Budget, notes: &mut Vec<DecodeNote>) -> Result<diacraft_doc::Held, CodecError> {
-    let mut dec = Dec::new(budget, notes, blobs);
-    dec.begin_part("held");
-    let sc = fragment_scope(&mut dec, el)?;
-    let out = dec.held(el, &sc, &mut super::ext::Ordinals::default())?;
-    let lost = u64::try_from(dec.keyed.entries.len()).unwrap_or(u64::MAX);
-    dec.unknown = dec.unknown.saturating_add(lost);
-    finish(dec)?;
-    Ok(out)
-}
-
 /// A shape and what is under it, from the element [`encode_shape`](super::encode_shape) made, within `budget`. The depth is counted from this shape as the
 /// first level.
 pub fn decode_shape(el: &El, blobs: &dyn BlobSource, budget: &mut Budget, notes: &mut Vec<DecodeNote>) -> Result<Shape, CodecError> {
@@ -743,22 +456,9 @@ pub fn decode_master(el: &El, blobs: &dyn BlobSource, budget: &mut Budget, notes
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::model::MemBlobs;
+#[path = "../../../../unit-tests/crates/sheetxml/src/model/decode/tests.rs"]
+mod tests;
 
-    const HUGE: u64 = u64::MAX / 4;
-        let long =
-            |text: &str| El { name: "d:s".to_owned(), attrs: vec![("n".to_owned(), "x".to_owned())], children: vec![Node::Text(text.to_owned())] };
-        let e =
-            El { name: "d:shape".to_owned(), attrs: Vec::new(), children: vec![Node::El(long("ab")), Node::El(long("cd")), Node::El(long("ef"))] };
-    fn page_of_kinds(kinds: usize, shapes: usize) -> El {
-    fn read_with(share: Share, tree: &El) -> (Page, u64, u64) {
-    fn document_of(page_ids: &[u32], master_ids: &[u32]) -> El {
-    fn part(kind: &str, id: u32, inner: &str) -> El {
-        assert_eq!(
-            check.page(&part("page", 9, ""), 1).err(),
-            Some(CodecError::malformed("page", "a page part whose ID is not the one the list gives"))
-        );
-    #[test]
-}
+#[cfg(any(test, feature = "test-support"))]
+#[path = "../../../../unit-tests/crates/sheetxml/src/model/decode/seams.rs"]
+pub(crate) mod seams;

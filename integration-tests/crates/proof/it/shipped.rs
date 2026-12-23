@@ -1,13 +1,17 @@
-//! The language packs of a real build, read by the same code a program reads them with. The test is ignored: it needs the folder the packs were laid out in
-//! (`bash packaging/language-packs.sh fetch FOLDER`), named by `DIACRAFT_LANGUAGE_PACKS_DIR`. Run it with `--run-ignored all`.
+//! Where a program reads its language packs, and the packs of a real build read by the same code. The test of a real build is ignored: it needs the folder the packs
+//! were laid out in (`bash packaging/language-packs.sh fetch FOLDER`), named by `DIACRAFT_LANGUAGE_PACKS_DIR`. Run it with `--run-ignored all`.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::process::Command;
 
-use diacraft_proof::{Load, Source, Sources, State};
+use diacraft_proof::{Load, Source, Sources, State, installed_packs_dir};
 
 use crate::support::{held, tag};
 
 const TABLE: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../packaging/language-packs.txt"));
+
+/// What the child test below prints before the folder.
+const SAID: &str = "the packs of this program: ";
 
 /// The locales of the table.
 fn locales() -> Vec<&'static str> {
@@ -36,4 +40,24 @@ fn every_pack_of_the_table_is_read_from_the_folder() {
     }
     println!("packs not read by their own locale: {not_their_own:?}");
     sources.set_folders(None, None);
+}
+
+#[test]
+fn a_program_reads_the_packs_from_the_folder_the_variable_names() {
+    let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join("proof-shipped").join("named");
+    std::fs::create_dir_all(&folder).expect("a folder");
+    let exe = std::env::current_exe().expect("the path of this test binary");
+    let out = Command::new(exe)
+        .args(["--exact", "shipped::says_where_the_packs_of_this_program_are", "--ignored", "--nocapture"])
+        .env("DIACRAFT_LANGUAGE_PACKS_DIR", &folder)
+        .output()
+        .expect("run this test binary");
+    let said = String::from_utf8_lossy(&out.stdout);
+    assert!(out.status.success() && said.contains(&format!("{SAID}{:?}", Some(&folder))), "{said}");
+}
+
+#[test]
+#[ignore = "a child of the test above, which gives it the variable"]
+fn says_where_the_packs_of_this_program_are() {
+    println!("{SAID}{:?}", installed_packs_dir());
 }

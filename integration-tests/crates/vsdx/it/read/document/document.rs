@@ -15,6 +15,7 @@ const THEME: &str = r#"<a:theme xmlns:a="http://schemas.openxmlformats.org/drawi
 
 const DIACRAFT: &str =
     r#"<SolutionXML Name="DiaCraft"><dc:Data xmlns:dc="urn:app.diacraft:extension" dc:version="1"><dc:Item/><dc:Item/></dc:Data></SolutionXML>"#;
+
 fn doc(b: VsdxBuilder) -> (diacraft_doc::Document, diacraft_vsdx::ReadReport) {
     read_ok(&b.build())
 }
@@ -39,13 +40,13 @@ fn a_document_with_no_colors_element_has_no_table() {
 fn a_color_entry_that_cannot_be_modelled_is_skipped_and_the_rest_are_read_and_a_foreign_attribute_keeps_the_row() {
     let (d, report) = doc(VsdxBuilder::new().colors(r##"<ColorEntry IX="x" RGB="#000000"/><ColorEntry RGB="#111111"/><ColorEntry IX="26"/><ColorEntry IX="27" RGB="#222222" Foo="1"/><ColorEntry IX="28" RGB="#333333"/><Other/>"##));
     // An entry with no number or no colour, and an element that is no entry, are not in the table; an entry that carries an attribute the
-    // model has no slot for stays in it (and the first review: it took the colour out of the table), and the attribute is counted.
+    // model has no slot for stays in it, and the attribute is counted.
     assert_eq!(d.colors.iter().map(|e| e.ix).collect::<Vec<_>>(), [27, 28]);
     assert_eq!(d.color(27), Some(Rgba { r: 0x22, g: 0x22, b: 0x22, a: 255 }));
     // Nothing is skipped: the four children that are no entries are held in place (each after the entries before it), and the attribute is held under its entry.
     assert_eq!(report.skipped_counts.len(), 0);
     let ext = &d.ext.get().expect("the document's slot").vsdx;
-    let colors = crate::held::dump(crate::held::rest(ext, "Colors")[0]);
+    let colors = crate::read::held::held::dump(crate::read::held::held::rest(ext, "Colors")[0]);
     for held in [
         "[after 0] <n><ColorEntry IX=\"x\" RGB=\"#000000\"/></n>",
         "[after 0] <n><ColorEntry RGB=\"#111111\"/></n>",
@@ -54,7 +55,7 @@ fn a_color_entry_that_cannot_be_modelled_is_skipped_and_the_rest_are_read_and_a_
     ] {
         assert!(colors.contains(held), "{held} in {colors}");
     }
-    assert_eq!(crate::held::dump(crate::held::rest(ext, "ColorEntry/27")[0]), " Foo=\"1\"");
+    assert_eq!(crate::read::held::held::dump(crate::read::held::held::rest(ext, "ColorEntry/27")[0]), " Foo=\"1\"");
 }
 
 #[test]
@@ -69,7 +70,7 @@ fn the_panose_of_a_face_name_is_two_and_its_attributes_keep_their_order() {
     assert_eq!(raw, [("Panos", "1"), ("Panose", "2")]);
     // The face with no `NameU` is held in place, after the face before it.
     assert_eq!(report.skipped_counts.len(), 0);
-    let faces = crate::held::dump(crate::held::rest(&d.ext.get().expect("the document's slot").vsdx, "FaceNames")[0]);
+    let faces = crate::read::held::held::dump(crate::read::held::held::rest(&d.ext.get().expect("the document's slot").vsdx, "FaceNames")[0]);
     assert!(faces.contains("[after 1] <n><FaceName UnicodeRanges=\"1\"/></n>"), "{faces}");
 }
 
@@ -99,7 +100,7 @@ fn a_style_with_no_id_is_skipped_and_a_style_id_used_twice_keeps_both() {
     assert_eq!(d.style(3).unwrap().name_u.as_deref(), Some("A"));
     // The style with no `ID` is held in place, after the root style, which came before it.
     assert_eq!(report.skipped_counts.len(), 0);
-    let styles = crate::held::dump(crate::held::rest(&d.ext.get().expect("the document's slot").vsdx, "StyleSheets")[0]);
+    let styles = crate::read::held::held::dump(crate::read::held::held::rest(&d.ext.get().expect("the document's slot").vsdx, "StyleSheets")[0]);
     assert!(styles.contains("[after 1] <n><StyleSheet NameU=\"Nameless\"/></n>"), "{styles}");
     assert_eq!(report.warning_count("duplicate_style_id"), 1);
 }
@@ -243,7 +244,6 @@ fn themes_past_the_count_or_the_byte_budget_are_left_out_and_warned_of() {
     assert_eq!(d.themes.len(), 0);
     assert_eq!(report.warning_count("themes_over_budget"), 2);
 }
-
 
 #[test]
 fn the_diacraft_solution_is_read_when_present() {

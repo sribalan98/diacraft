@@ -1,3 +1,4 @@
+//! The kinds of calendar the masters build.
 
 /// The kinds of calendar the masters build.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

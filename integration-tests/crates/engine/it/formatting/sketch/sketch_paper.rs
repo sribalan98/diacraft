@@ -1,13 +1,14 @@
-//! The Sketch Paper background design (and the paper's half; `docs/editing-commands.md`, "Page designs"). A warm
+//! The Sketch Paper background design (and the paper's half; `docs/commands/themes.md`, "Page designs"). A warm
 //! off-white sheet with 140 faint fibres and 160 fine specks, drawn by code from a fixed seed, in three shapes. Its shapes hold `SketchEnabled` 0 of their own, so neither a theme nor the
 //! drawing's styles sketch the texture. Through `Session::execute`, as the control channel, the CLI and MCP call it.
+#![deny(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::cast_precision_loss)]
 
 use diacraft_doc::{Cell, CellAddr, CellEdit, Document, Owner, Resolver, Shape, ShapeType, SheetRef, Value, WriteOrigin};
 use diacraft_engine::{EngineError, Session};
-use diacraft_render::{Renderer, View};
+use diacraft_render::View;
 use serde_json::json;
 
-use crate::native_common::Dir;
+use crate::support::native_common::Dir;
 use crate::{blank_session, run, snapshot};
 
 const ID: &str = "sketch-paper";
@@ -155,6 +156,7 @@ fn hd_v12_the_paper_is_a_ground_140_fibres_in_one_section_and_160_specks() {
 }
 
 #[test]
+#[expect(clippy::cast_possible_truncation, reason = "a place on the page is within a few inches, so its millionths fit i64")]
 fn the_fibres_are_3_to_9_units_long_curve_by_a_fifth_at_most_and_lie_all_over_the_page() {
     let mut s = blank_session();
     let back = apply(&mut s, ID, 1);
@@ -281,14 +283,14 @@ fn sketch_the_root_style(s: &mut Session) {
 fn pixels(s: &Session, page: u32) -> Vec<u8> {
     let d = doc(s);
     let view = View::fit_page(d, page, PPI).unwrap();
-    let mut renderer = Renderer::new();
+    let mut renderer = crate::support::untimed::renderer();
     renderer.render(d, page, &view).rgba_premul
 }
 
 #[test]
 fn hd_v6_every_shape_of_the_paper_holds_sketch_enabled_0_and_the_styles_leave_it_plain() {
     let mut s = blank_session();
-    crate::edit::drop_shape(&mut s, "rectangle", 3.0, 3.0);
+    crate::draw::shapes::edit::drop_shape(&mut s, "rectangle", 3.0, 3.0);
     let back = apply(&mut s, ID, 1);
     let (group, members) = group_of(&s, back);
     for shape in std::iter::once(&group).chain(&members) {

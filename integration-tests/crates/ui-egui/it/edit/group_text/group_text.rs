@@ -15,7 +15,7 @@ use diacraft_ui_egui::render_worker::bundled_drawer;
 use egui::{Key, Modifiers};
 use serde_json::{Value, json};
 
-use crate::editing::{at, click_at, edit_window, key, type_text};
+use crate::edit::text::editing::{at, click_at, edit_window, key, type_text};
 use crate::support::{Rest, Window, fast_window};
 
 /// A group of three boxes one over the other, and the `ID`s of its members in document order.

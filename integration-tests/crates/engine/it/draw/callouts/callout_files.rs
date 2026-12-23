@@ -8,7 +8,7 @@ use diacraft_doc::{SectionKey, Shape};
 use diacraft_engine::Session;
 use serde_json::{Value as Json, json};
 
-use crate::odg_build::Dir;
+use crate::support::odg_build::Dir;
 use crate::{blank_session, run};
 
 fn reopened(path: &str) -> Session {
@@ -84,7 +84,7 @@ fn target_and_callout(s: &mut Session) -> (u32, u32) {
     for shape in shapes_of(s) {
         let info = run(s, "callout.list", json!({"id": shape.id, "page": page}));
         if let Some(c) = info["callouts"].as_array().and_then(|c| c.first()) {
-            return (shape.id, c.as_u64().unwrap() as u32);
+            return (shape.id, u32::try_from(c.as_u64().unwrap()).unwrap());
         }
     }
     panic!("no shape has a callout");

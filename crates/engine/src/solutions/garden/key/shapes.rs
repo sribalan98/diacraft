@@ -1,3 +1,17 @@
+//! The cells and shapes of a Planting Key: its frame, its text boxes and entries, and the sheet of its group.
+
+use std::sync::Arc;
+
+use diacraft_doc::cells_of;
+use diacraft_doc::{Cell, CellName, Row, Section, Shape, Sheet, TextPart, Value};
+
+use crate::schedule::dates;
+use crate::schedule::parts::length;
+use crate::stencil::number_text;
+
+use super::super::art;
+use super::{BODY_PT, Entry, LANGUAGE_ROW, NAME_PT, PART_ROW, PART_WORD};
+
 fn constant(text: &str) -> Cell {
     Cell::constant(Value::from_text(text))
 }
@@ -11,6 +25,7 @@ fn text_cell(text: &str) -> Cell {
 }
 
 /// The white box with a line round it that covers the whole key.
+pub(super) fn frame(id: u32, size: (f64, f64)) -> Shape {
     let mut own = art::placed_cells((size.0 * 0.5, size.1 * 0.5), size);
     own.extend([
         ("FillPattern", plain(1.0)),
@@ -46,6 +61,7 @@ fn ix_row(ix: u32, cells: Vec<(&str, Cell)>) -> Arc<Row> {
 }
 
 /// The text of a variety's entry: its name in bold in its tint, and the lines under it.
+pub(super) fn entry_text(id: u32, entry: &Entry, centre: (f64, f64), size: (f64, f64)) -> Shape {
     let (cells, mut sections) = text_box(centre, size, 0.0);
     let mut character = Section::new("Character", None);
     character.append_row(ix_row(0, vec![("Size", art::points(NAME_PT)), ("Style", plain(1.0)), ("Color", constant(&entry.tint))]));
@@ -62,6 +78,7 @@ fn ix_row(ix: u32, cells: Vec<(&str, Cell)>) -> Arc<Row> {
 }
 
 /// A line of the key's own words ("and 6 more"), centred.
+pub(super) fn note_text(id: u32, words: &str, centre: (f64, f64), size: (f64, f64)) -> Shape {
     let (cells, mut sections) = text_box(centre, size, 1.0);
     let mut character = Section::new("Character", None);
     character.append_row(ix_row(0, vec![("Size", art::points(BODY_PT)), ("Style", plain(0.0)), ("Color", constant("#000000"))]));
@@ -69,6 +86,8 @@ fn ix_row(ix: u32, cells: Vec<(&str, Cell)>) -> Arc<Row> {
     art::shape(id, cells, sections, Some(vec![TextPart::Chars(Arc::from(words))]))
 }
 
+/// The sheet of a new key of `size` drawing units with the marker and the `Language` Shape Data, its top middle at `pin`.
+pub(super) fn group_sheet(pin: (f64, f64), (w, h): (f64, f64)) -> Sheet {
     let share = |formula: &str, n: f64| Cell::with_formula(formula, Some(Value::from_text(&number_text(n)))).with_unit("IN");
     let cells: Vec<(&str, Cell)> = vec![
         ("PinX", length(pin.0)),
@@ -111,4 +130,3 @@ fn ix_row(ix: u32, cells: Vec<(&str, Cell)>) -> Arc<Row> {
         ..Sheet::default()
     }
 }
-

@@ -1,3 +1,8 @@
+//! The fingerprints of the outputs the file's markup has now, made once for a shape.
+
+use super::super::fingerprint::{Fp, OutlineFp};
+
+use std::collections::HashMap;
 
 /// The fingerprints of the outputs the file's markup has now, made once for a shape.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -20,3 +25,6 @@ impl Natives {
     }
 }
 
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/odg/src/ext/tier3/natives/tests.rs"]
+mod tests;

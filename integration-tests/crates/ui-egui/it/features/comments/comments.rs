@@ -7,9 +7,9 @@ use egui::{Key, Modifiers, Rect, Shape, vec2};
 use egui_kittest::kittest::{NodeT, Queryable};
 use serde_json::{Value, json};
 
-use crate::editing::{at, drag_tile_to, edit_window, edit_window_on, key, shape_ids, type_text};
-use crate::saving::ctrl;
-use crate::support::{Rest, TempDir, Window, click, elements_named, run_command};
+use crate::edit::text::editing::{at, drag_tile_to, edit_window, edit_window_on, key, shape_ids, type_text};
+use crate::files::saving::ctrl;
+use crate::support::{Rest, TempDir, Window, click, elements_named, move_to, run_command};
 
 /// The clock the session of [`two_pages_of_comments`] stands at while Thread A, the page's comment and the replies are written: 2027-01-15 08:00:59 UTC, one second
 /// before a minute ends — the second in which a run on the machine's clock fails, because the replies, at least a whole second after Thread A, fall into the next minute.
@@ -20,6 +20,7 @@ const THREAD_C_SECOND: i64 = FIRST_SECOND + 60;
 
 /// What the pane lists of [`two_pages_of_comments`] when it lists everything: page by page, a page's own comment before the comments on its shapes, replies under their comment.
 const EVERY_COMMENT: [&str; 5] = ["Page comment B", "Thread A", "Reply one", "Reply two", "Thread C"];
+
 fn rect_of(w: &Window, name: &str) -> Rect {
     w.state().element(name).unwrap_or_else(|| panic!("{name} is not drawn")).rect
 }
@@ -279,7 +280,6 @@ fn two_pages_of_comments() -> Window {
     w
 }
 
-
 /// The order of the list.
 #[test]
 fn the_pane_lists_a_pages_own_comment_before_the_comments_on_its_shapes_page_by_page() {
@@ -436,6 +436,37 @@ fn what_is_typed_into_the_chosen_cards_box_is_saved_as_an_edit_or_dropped() {
     assert_eq!((comments(&w)[0].3.as_str(), undo_steps(&w)), ("Thread A, changed", steps + 1), "Save is one undo step");
 }
 
+/// The person opens the drawing at `path` in the window, as Open does.
+fn open_another(w: &mut Window, path: std::path::PathBuf) {
+    let ctx = w.ctx.clone();
+    w.state_mut().open_path(&ctx, path.clone());
+    w.rest();
+    assert_eq!(w.state().session().path(), Some(path.as_path()), "{:?}", w.state().open_error());
+}
+
+/// What is typed about a comment is about the drawing it is in: another drawing opened meanwhile has no box with that text, though it has a comment of the same number.
+#[test]
+fn a_comment_being_changed_is_forgotten_when_another_drawing_opens() {
+    let dir = TempDir::new("comments-open");
+    let other = dir.file("other.diacraft");
+    let mut session = diacraft_testkit::fixtures::landscape_session();
+    session.execute("comment.author", &json!({"name": "Ada Lovelace", "initials": "AL"})).unwrap();
+    session.execute("comment.add", &json!({"text": "of the other drawing"})).unwrap();
+    session.execute("file.save_as", &json!({"path": other.to_str().unwrap()})).unwrap();
+    let mut w = two_pages_of_comments();
+    run_command(&mut w, "file.save_as", json!({"path": dir.file("first.diacraft").to_str().unwrap()}));
+    click_on(&mut w, "comments.edit.1");
+    key(&mut w, Key::A, ctrl());
+    write(&mut w, "typed for the first drawing");
+    open_another(&mut w, other);
+    run_command(&mut w, "window.pane", json!({"pane": "comments", "shown": true}));
+    if drawn(&w, "comments.save") {
+        click_on(&mut w, "comments.save");
+    }
+    let texts: Vec<String> = comments(&w).into_iter().map(|c| c.3).collect();
+    assert_eq!(texts, ["of the other drawing"], "the text typed for the first drawing was written into the other");
+}
+
 /// Whether the menu's row `name` has its tick.
 fn tick(w: &Window, name: &'static str) -> Option<Toggled> {
     w.get_by_role_and_label(Role::CheckBox, name).accesskit_node().toggled()
@@ -572,4 +603,208 @@ fn escape_cancels_a_reply_and_an_edit_being_typed() {
     w.rest();
     assert!(!drawn(&w, "comments.editbox.1"), "the edit box is gone");
     assert_eq!(comments(&w)[0].3, "first", "the text is as it was");
+}
+
+/// A window with the pane open on Page-1 and the two threads Thread A (comment 1) and Thread B (comment 2) of the page.
+fn two_threads() -> Window {
+    let mut w = edit_window([1280.0, 900.0]);
+    run_command(&mut w, "comment.author", json!({"name": "Ada Lovelace", "initials": "AL"}));
+    run_command(&mut w, "comment.add", json!({"page": 1, "text": "Thread A"}));
+    run_command(&mut w, "comment.add", json!({"page": 1, "text": "Thread B"}));
+    run_command(&mut w, "window.pane", json!({"pane": "comments", "shown": true}));
+    w
+}
+
+/// The text of each comment and reply, with the comment it answers.
+fn said(w: &Window) -> Vec<(Option<u32>, String)> {
+    comments(w).into_iter().map(|c| (c.1, c.3)).collect()
+}
+
+fn owned(rows: &[(Option<u32>, &str)]) -> Vec<(Option<u32>, String)> {
+    rows.iter().map(|(to, text)| (*to, (*text).to_owned())).collect()
+}
+
+/// What is typed is not dropped by New Comment: its box stays, comes into view and takes the keyboard.
+#[test]
+fn new_comment_keeps_a_box_that_holds_text_and_types_on_into_it() {
+    let (mut w, _) = window_with_a_shape();
+    run_command(&mut w, "window.newComment", json!({}));
+    write(&mut w, "first thought");
+    click_on(&mut w, "comments.new");
+    write(&mut w, " and more");
+    click_on(&mut w, "comments.post");
+    assert_eq!(said(&w), owned(&[(None, "first thought and more")]));
+
+    let mut w = two_threads();
+    click_on(&mut w, "comments.reply.1");
+    write(&mut w, "half");
+    run_command(&mut w, "window.newComment", json!({}));
+    assert!(!drawn(&w, "comments.compose"), "no other box opens");
+    write(&mut w, " and done");
+    click_on(&mut w, "comments.reply_post");
+    assert_eq!(said(&w), owned(&[(None, "Thread A"), (None, "Thread B"), (Some(1), "half and done")]));
+}
+
+/// Reply on another card brings the box with text back, whether that box is a reply or a change to a comment.
+#[test]
+fn reply_on_another_card_keeps_a_box_that_holds_text() {
+    let mut w = two_threads();
+    click_on(&mut w, "comments.reply.1");
+    write(&mut w, "half");
+    click_on(&mut w, "comments.reply.2");
+    assert!(!drawn(&w, "comments.replybox.2"), "no other box opens");
+    write(&mut w, " and done");
+    click_on(&mut w, "comments.reply_post");
+    assert_eq!(said(&w), owned(&[(None, "Thread A"), (None, "Thread B"), (Some(1), "half and done")]));
+
+    let mut w = two_threads();
+    click_on(&mut w, "comments.edit.1");
+    key(&mut w, Key::A, ctrl());
+    write(&mut w, "A changed");
+    click_on(&mut w, "comments.reply.2");
+    assert!(!drawn(&w, "comments.replybox.2"), "no other box opens");
+    write(&mut w, "!");
+    click_on(&mut w, "comments.save");
+    assert_eq!(said(&w), owned(&[(None, "A changed!"), (None, "Thread B")]));
+}
+
+/// Edit on another card brings the box with text back.
+#[test]
+fn edit_on_another_card_keeps_a_box_that_holds_text() {
+    let mut w = two_threads();
+    click_on(&mut w, "comments.reply.1");
+    write(&mut w, "half");
+    click_on(&mut w, "comments.edit.2");
+    assert!(!drawn(&w, "comments.editbox.2"), "no other box opens");
+    write(&mut w, " done");
+    click_on(&mut w, "comments.reply_post");
+    assert_eq!(said(&w), owned(&[(None, "Thread A"), (None, "Thread B"), (Some(1), "half done")]));
+}
+
+/// A blank box, and a change that changes nothing, give way to the box that is asked for.
+#[test]
+fn a_box_that_holds_nothing_gives_way_to_another() {
+    let mut w = two_threads();
+    click_on(&mut w, "comments.reply.1");
+    write(&mut w, "   ");
+    click_on(&mut w, "comments.reply.2");
+    assert!(drawn(&w, "comments.replybox.2") && !drawn(&w, "comments.replybox.1"));
+    click_on(&mut w, "comments.edit.1");
+    click_on(&mut w, "comments.reply.2");
+    assert!(drawn(&w, "comments.replybox.2") && !drawn(&w, "comments.editbox.1"), "an edit that changes nothing gives way");
+}
+
+/// The chosen card's comment is in a box to type in, but not while a change to another comment is typed; a reply typed elsewhere stays.
+#[test]
+fn the_chosen_cards_box_drops_nothing_that_is_typed() {
+    let mut w = two_threads();
+    click_on(&mut w, "comments.edit.1");
+    key(&mut w, Key::A, ctrl());
+    write(&mut w, "A changed");
+    click_on(&mut w, "comments.head.2");
+    assert!(!drawn(&w, "comments.textbox.2"), "the change to Thread A keeps the one box");
+    click_on(&mut w, "comments.edit.2");
+    assert!(!drawn(&w, "comments.editbox.2"), "Edit brings the change back");
+    write(&mut w, "?");
+    click_on(&mut w, "comments.save");
+    assert_eq!(said(&w), owned(&[(None, "A changed?"), (None, "Thread B")]));
+
+    let mut w = two_threads();
+    click_on(&mut w, "comments.reply.1");
+    write(&mut w, "half");
+    click_on(&mut w, "comments.head.2");
+    click_on(&mut w, "comments.textbox.2");
+    write(&mut w, "!");
+    assert!(drawn(&w, "comments.editbox.2") && drawn(&w, "comments.replybox.1"));
+    click_on(&mut w, "comments.reply_post");
+    assert!(said(&w).contains(&(Some(1), "half".to_owned())), "{:?}", said(&w));
+}
+
+/// A box of a comment that was deleted holds nothing back.
+#[test]
+fn the_box_of_a_deleted_comment_does_not_keep_other_boxes_shut() {
+    let mut w = two_threads();
+    click_on(&mut w, "comments.reply.1");
+    write(&mut w, "half");
+    click_on(&mut w, "comments.delete.1");
+    click_on(&mut w, "comments.reply.2");
+    assert!(drawn(&w, "comments.replybox.2"));
+}
+
+/// The box with text is brought into view though Filter by hid its card.
+#[test]
+fn a_box_with_text_that_the_filter_hides_is_listed_again() {
+    let mut w = two_pages_of_comments();
+    click_on(&mut w, "comments.reply.1");
+    write(&mut w, "half");
+    run_command(&mut w, "page.select", json!({"id": 2}));
+    choose_filter(&mut w, "page");
+    assert!(!drawn(&w, "comments.replybox.1"), "the card is of the other page");
+    click_on(&mut w, "comments.new");
+    assert_eq!(filter_shows(&w).as_deref(), Some("All"));
+    write(&mut w, " done");
+    click_on(&mut w, "comments.reply_post");
+    assert!(said(&w).contains(&(Some(1), "half done".to_owned())), "{:?}", said(&w));
+}
+
+/// Turns the wheel over the Comments pane by `points` (down is negative), and waits for the scroll to end.
+fn wheel_pane(w: &mut Window, points: f32) {
+    let at = rect_of(w, "pane.comments").center();
+    move_to(w, at);
+    w.input_mut().events.push(egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: vec2(0.0, points),
+        phase: egui::TouchPhase::Move,
+        modifiers: Modifiers::NONE,
+        source: egui::MouseWheelSource::Unknown,
+    });
+    w.run_steps(40);
+    w.rest();
+}
+
+/// A drawing with 120 comments on its page, the pane open.
+fn many_comments() -> Window {
+    let mut session = diacraft_testkit::fixtures::landscape_session();
+    for n in 1..=120 {
+        session.execute("comment.add", &json!({"page": 1, "text": format!("Note {n}")})).unwrap();
+    }
+    let mut w = edit_window_on(session, [1280.0, 900.0]);
+    run_command(&mut w, "window.pane", json!({"pane": "comments", "shown": true}));
+    w
+}
+
+#[test]
+fn a_frame_draws_in_full_only_the_cards_near_the_view() {
+    let mut w = many_comments();
+    diacraft_ui_egui::work::reset();
+    w.step();
+    let drawn_in_full = diacraft_ui_egui::work::work().comment_cards_laid;
+    assert!((1..=30).contains(&drawn_in_full), "{drawn_in_full} cards of 120 drawn in a frame");
+    assert!(!drawn(&w, "comments.card.120"), "the last card is far below the view");
+    // Scrolled to the end, the last cards are there, and the author line under them.
+    wheel_pane(&mut w, -100_000.0);
+    assert!(drawn(&w, "comments.card.120"), "the last card came into view");
+    assert!(!drawn(&w, "comments.card.1"), "the first card is far above the view");
+    let pane = rect_of(&w, "pane.comments");
+    let author = rect_of(&w, "comments.author");
+    assert!(pane.contains(author.center()), "the list ends where it did: {author:?} in {pane:?}");
+    wheel_pane(&mut w, 100_000.0);
+    assert!(drawn(&w, "comments.card.1"), "and back at the top");
+}
+
+#[test]
+fn the_box_with_text_is_brought_into_view_from_far_below() {
+    let mut w = many_comments();
+    click_on(&mut w, "comments.reply.1");
+    write(&mut w, "half");
+    wheel_pane(&mut w, -100_000.0);
+    run_command(&mut w, "window.newComment", json!({}));
+    w.run_steps(40);
+    w.rest();
+    let pane = rect_of(&w, "pane.comments");
+    let reply = rect_of(&w, "comments.replybox.1");
+    assert!(pane.contains(reply.center()), "the box is in view: {reply:?} in {pane:?}");
+    write(&mut w, " done");
+    click_on(&mut w, "comments.reply_post");
+    assert!(said(&w).contains(&(Some(1), "half done".to_owned())), "{:?}", said(&w));
 }

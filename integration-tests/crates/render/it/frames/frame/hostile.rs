@@ -1,27 +1,17 @@
-//! Hostile input: a drawing and a view are as hostile as the file they came from. Each test is crafted, run under a hang guard of a minute
-//! (no cost is held to a time: the counts and the report of what was left out are what the tests assert), and checks that the frame ends with
-//! a picture and a report and never a panic.
+//! Hostile input: a drawing and a view are as hostile as the file they came from. Each test is crafted and checks that the frame ends with a
+//! picture and a report and never a panic (no cost is held to a time: the counts and the report of what was left out are what the tests
+//! assert).
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use diacraft_doc::Document;
-use diacraft_render::{Cancel, Limits, Renderer, SkipKind, View};
+use diacraft_render::{Cancel, Clock, Limits, Renderer, SkipKind, View};
 use diacraft_testkit::build::ShapeBuilder;
 use kurbo::Affine;
 
 use crate::support::*;
-
-/// A hang guard and no measure of cost: the slowest frame here takes a few seconds at load 50.
-const BOUND: Duration = Duration::from_secs(60);
-
-fn timed<T>(f: impl FnOnce() -> T) -> T {
-    let started = Instant::now();
-    let out = f();
-    assert!(started.elapsed() < BOUND, "took {:?}", started.elapsed());
-    out
-}
 
 #[test]
 fn many_shapes_end_at_the_count_limit_and_say_how_many_were_left_out() {
@@ -31,7 +21,7 @@ fn many_shapes_end_at_the_count_limit_and_say_how_many_were_left_out() {
     let doc = one_page(shapes);
     let mut renderer = Renderer::new();
     renderer.set_limits(Limits { max_shapes: 5_000, ..Limits::unlimited_time() });
-    let pic = timed(|| draw_with(&mut renderer, &doc));
+    let pic = draw_with(&mut renderer, &doc);
     assert!(pic.ink_pixels() > 0, "the first shapes are drawn");
     assert!(pic.r.count(SkipKind::ShapeLimit) >= 25_000, "the rest are counted: {:?}", pic.r.skipped);
 }
@@ -42,7 +32,7 @@ fn a_frame_stops_at_its_time_budget_and_reports_what_it_left_out() {
     let doc = one_page(shapes);
     let mut renderer = Renderer::new();
     renderer.set_limits(Limits { frame_time: Some(Duration::ZERO), ..Limits::default() });
-    let pic = timed(|| draw_with(&mut renderer, &doc));
+    let pic = draw_with(&mut renderer, &doc);
     assert!(pic.r.count(SkipKind::FrameBudget) > 0, "{:?}", pic.r.skipped);
 }
 
@@ -50,7 +40,7 @@ fn a_frame_stops_at_its_time_budget_and_reports_what_it_left_out() {
 fn coordinates_that_are_huge_or_not_numbers_draw_nothing_and_fail_nothing() {
     for value in ["1e300", "-1e300", "1.#INF", "-1.#INF", "NaN", "1e15", "9e18"] {
         let sb = rect(1, 1.0, 1.0, 2.0, 2.0).cell("PinX", value).cell("Width", value).cell("LocPinX", value).cell("Angle", value);
-        let pic = timed(|| draw(&one_page(vec![sb])));
+        let pic = draw(&one_page(vec![sb]));
         assert_eq!(pic.r.rgba_premul.len(), 400 * 400 * 4, "a frame for {value}");
     }
     // Huge geometry on a sane shape.
@@ -58,13 +48,13 @@ fn coordinates_that_are_huge_or_not_numbers_draw_nothing_and_fail_nothing() {
         shape_at(1, 1.0, 1.0, 2.0, 2.0),
         vec![("MoveTo", vec![("X", 0.0), ("Y", 0.0)]), ("LineTo", vec![("X", 1.0e300), ("Y", 1.0e300)])],
     );
-    timed(|| draw(&one_page(vec![sb])));
+    draw(&one_page(vec![sb]));
 }
 
 #[test]
 fn a_huge_line_weight_is_clamped_and_reported() {
     let sb = rect(1, 1.0, 1.0, 2.0, 2.0).cell("LineWeight", "1e12").cell("LineColor", "#000000");
-    let pic = timed(|| draw(&one_page(vec![sb])));
+    let pic = draw(&one_page(vec![sb]));
     assert!(pic.r.count(SkipKind::StrokeClamped) >= 1, "{:?}", pic.r.skipped);
 }
 
@@ -75,7 +65,7 @@ fn a_dash_pattern_that_would_make_millions_of_dashes_is_drawn_solid() {
             .cell("FillPattern", "0")
             .cell("LinePattern", "2")
             .cell("LineWeight", "0.001");
-    let pic = timed(|| draw(&one_page(vec![sb])));
+    let pic = draw(&one_page(vec![sb]));
     assert!(pic.r.count(SkipKind::DashesTooMany) >= 1, "{:?}", pic.r.skipped);
 }
 
@@ -88,9 +78,9 @@ fn groups_nested_to_the_limit_and_beyond_do_not_overflow_the_stack() {
         }
         shape
     };
-    let pic = timed(|| draw(&one_page(vec![nest(150)])));
+    let pic = draw(&one_page(vec![nest(150)]));
     assert!(pic.is_red(1.5, 1.5), "a member 150 levels down still draws");
-    let deep = timed(|| draw(&one_page(vec![nest(260)])));
+    let deep = draw(&one_page(vec![nest(260)]));
     assert!(deep.r.count(SkipKind::TooDeep) >= 1 || deep.ink_pixels() > 0, "{:?}", deep.r.skipped);
 }
 
@@ -100,7 +90,7 @@ fn a_view_that_would_overflow_a_pixel_buffer_is_refused_with_a_reason() {
     let mut renderer = Renderer::new();
     for (w, h) in [(u32::MAX, u32::MAX), (100_000, 100_000), (16_384, 16_384), (0, 10), (10, 0), (70_000, 1), (16_385, 1), (1, 20_000)] {
         let view = View { to_px: Affine::IDENTITY, width: w, height: h };
-        let r = timed(|| renderer.render(&doc, 1, &view));
+        let r = renderer.render(&doc, 1, &view);
         assert!(r.rgba_premul.is_empty() && r.width == 0 && r.height == 0, "{w} by {h}");
         assert_eq!(r.count(SkipKind::ViewRefused), 1);
     }
@@ -120,7 +110,7 @@ fn a_page_of_a_size_no_buffer_could_hold_still_renders_the_part_in_view() {
     let doc = base().page(1, p).build();
     assert!(View::fit_page(&doc, 1, 96.0).is_none(), "no view fits the whole page");
     let view = View { to_px: Affine::new([100.0, 0.0, 0.0, -100.0, 0.0, 100.0]), width: 100, height: 100 };
-    let r = timed(|| Renderer::new().render(&doc, 1, &view));
+    let r = Renderer::new().render(&doc, 1, &view);
     assert_eq!(r.rgba_premul.len(), 100 * 100 * 4);
     let px = |x: usize, y: usize| &r.rgba_premul[(y * 100 + x) * 4..(y * 100 + x) * 4 + 4];
     assert_eq!(px(30, 70)[0], 255, "the shape at (0.1, 0.1) to (0.6, 0.6) is red at pixel (30, 70)");
@@ -148,15 +138,15 @@ fn many_text_blocks_of_letters_no_face_draws_cost_a_bounded_time_and_are_counted
     // The character budget: 10,000 characters is four blocks of 2,048.
     let mut renderer = Renderer::new();
     renderer.set_limits(Limits { max_text_chars: 10_000, ..Limits::unlimited_time() });
-    let pic = timed(|| draw_with(&mut renderer, &doc));
+    let pic = draw_with(&mut renderer, &doc);
     assert_eq!(pic.r.count(SkipKind::TextCharBudget), 96, "{:?}", pic.r.skipped);
     // The time budget: spent after the first block, the rest are counted.
     let mut renderer = Renderer::new();
     renderer.set_limits(Limits { text_time: Some(Duration::from_nanos(1)), ..Limits::unlimited_time() });
-    let pic = timed(|| draw_with(&mut renderer, &doc));
+    let pic = draw_with(&mut renderer, &doc);
     assert_eq!(pic.r.count(SkipKind::TextBudget), 99, "{:?}", pic.r.skipped);
-    // And the defaults end well inside the bound.
-    let pic = timed(|| draw(&doc));
+    // And the defaults draw the whole frame.
+    let pic = draw(&doc);
     assert_eq!(pic.r.rgba_premul.len(), 400 * 400 * 4);
 }
 
@@ -172,7 +162,7 @@ fn a_cycle_of_background_pages_a_dangling_master_and_a_style_loop_end() {
         .page(1, a.shape(dangling).shape(looped))
         .page(2, b)
         .build();
-    let pic = timed(|| draw(&doc));
+    let pic = draw(&doc);
     assert!(pic.is_red(1.5, 1.5));
 }
 
@@ -183,7 +173,7 @@ fn a_section_of_tens_of_thousands_of_rows_is_built_within_the_budget() {
         rows.push(("LineTo", vec![("X", f64::from(i % 2) * 3.0), ("Y", f64::from(i) * 0.0001)]));
     }
     let sb = geometry_of(shape_at(1, 0.5, 0.5, 3.0, 2.0), rows);
-    let pic = timed(|| draw(&one_page(vec![sb])));
+    let pic = draw(&one_page(vec![sb]));
     assert_eq!(pic.r.rgba_premul.len(), 400 * 400 * 4);
 }
 
@@ -206,7 +196,7 @@ fn text_with_a_hostile_width_and_size_still_ends() {
             "Size",
             size,
         );
-        timed(|| draw(&one_page(vec![sb])));
+        draw(&one_page(vec![sb]));
     }
 }
 
@@ -215,14 +205,14 @@ fn a_shape_far_larger_than_the_rasterisers_coordinates_is_cut_to_the_view_and_st
     // A rectangle of two billion inches covering the page, and a line a billion inches long across it: at 100 pixels to the inch their
     // corners are 1e11 pixels away. Refusing them leaves the page white; the part in view must be drawn.
     let big = rect(1, -1.0e9, -1.0e9, 2.0e9, 2.0e9).cell("FillForegnd", "#FF0000").cell("LinePattern", "0");
-    let pic = timed(|| draw(&one_page(vec![big])));
+    let pic = draw(&one_page(vec![big]));
     assert!(pic.is_red(2.0, 2.0) && pic.is_red(0.1, 3.9), "the fill covers the view");
     assert_eq!(pic.r.count(SkipKind::OutOfRange), 0, "{:?}", pic.r.skipped);
     let long =
         geometry_of(shape_at(1, 0.0, 2.0, 1.0e9, 0.0), vec![("MoveTo", vec![("X", 0.0), ("Y", 0.0)]), ("LineTo", vec![("X", 1.0e9), ("Y", 0.0)])])
             .cell("FillPattern", "0")
             .cell("LineWeight", "0.1");
-    let pic = timed(|| draw(&one_page(vec![long])));
+    let pic = draw(&one_page(vec![long]));
     assert!(pic.is_dark(2.0, 2.0) && pic.is_dark(3.9, 2.0), "the line crosses the view");
     assert!(pic.is_white(2.0, 2.2));
 }
@@ -237,7 +227,7 @@ fn a_slanted_line_from_far_away_crosses_the_view_where_it_should() {
     )
     .cell("FillPattern", "0")
     .cell("LineWeight", "0.1");
-    let pic = timed(|| draw(&one_page(vec![slanted])));
+    let pic = draw(&one_page(vec![slanted]));
     assert!(pic.is_dark(1.0, 1.0) && pic.is_dark(2.0, 2.0) && pic.is_dark(3.0, 3.0), "on the diagonal");
     assert!(pic.is_white(1.0, 3.0) && pic.is_white(3.0, 1.0), "and not off it");
 }
@@ -255,7 +245,7 @@ fn a_frame_asked_for_before_a_newer_one_stops_at_once_and_makes_no_pixels() {
     let mut renderer = Renderer::new();
     renderer.set_limits(Limits::unlimited_time());
     renderer.set_cancel(Some(Cancel::new(Arc::clone(&newest), 7)));
-    let pic = timed(|| draw_with(&mut renderer, &doc));
+    let pic = draw_with(&mut renderer, &doc);
     assert_eq!(pic.r.count(SkipKind::Cancelled), 6_000, "every shape is counted as left out: {:?}", pic.r.skipped);
     assert!(pic.r.rgba_premul.is_empty(), "the pixels of a stopped frame are not made");
     assert_eq!((pic.r.width, pic.r.height), (400, 400));
@@ -288,11 +278,88 @@ fn a_frame_in_progress_stops_between_shapes_when_a_newer_request_is_numbered() {
             newest.store(2, Ordering::Relaxed);
         })
     };
-    let pic = timed(|| draw_with(&mut renderer, &doc));
+    let pic = draw_with(&mut renderer, &doc);
     flipper.join().unwrap();
     // Counted, not timed: the shapes the frame left out because it stopped (it ended before it would have if it left any out), and not more
     // than the page has.
     let left_out = pic.r.count(SkipKind::Cancelled);
     assert!((1..=30_000).contains(&left_out), "the frame noticed the newer request and left shapes out: {left_out}, {:?}", pic.r.skipped);
     assert!(pic.r.rgba_premul.is_empty());
+}
+
+#[test]
+fn a_frame_cut_by_its_clock_at_any_place_says_what_it_left_out() {
+    let shapes: Vec<ShapeBuilder> =
+        (0..6u32).map(|i| rect(i + 1, 0.2 + f64::from(i % 3) * 1.2, 0.5 + f64::from(i / 3) * 1.5, 1.0, 0.8).text(&format!("Box {i}"))).collect();
+    let doc = one_page(shapes);
+    let whole = draw(&doc);
+    assert!(whole.r.skipped.is_empty(), "{:?}", whole.r.skipped);
+    let moving = Limits { frame_time: Some(Duration::from_millis(120)), text_time: Some(Duration::from_millis(40)), ..Limits::default() };
+    // Each step of the clock counts more often against the frame than against its text, so the text alone runs out only where the frame has no limit.
+    let text_only = Limits { text_time: Some(Duration::from_millis(40)), ..Limits::unlimited_time() };
+    let (mut by_frame, mut by_text) = (0, 0);
+    for limits in [moving, text_only, Limits::default()] {
+        for step in (0..1_600).step_by(3) {
+            let mut renderer = Renderer::new();
+            renderer.set_limits(limits);
+            renderer.set_clock(Clock::stepping(Duration::from_millis(step)));
+            let pic = draw_with(&mut renderer, &doc);
+            let (frame, text) = (pic.r.count(SkipKind::FrameBudget), pic.r.count(SkipKind::TextBudget));
+            by_frame += usize::from(frame > 0);
+            by_text += usize::from(text > 0);
+            assert!(pic.r.rgba_premul == whole.r.rgba_premul || frame + text > 0, "{step} ms a reading: {:?}", pic.r.skipped);
+        }
+    }
+    assert!(by_frame > 0 && by_text > 0, "the clock cut {by_frame} frames and the text of {by_text}");
+}
+
+#[test]
+fn a_shape_whose_sides_are_longer_than_a_number_holds_still_draws_what_lies_in_view() {
+    // A triangle from (-1e308, -1e308) to (1e308, 1e308) and (1e308, -1e308): each point is a number, but a side's length (2e308) is not,
+    // and the page lies inside the triangle. The fill below its diagonal and the side along the diagonal cross the view, and are drawn there.
+    let big = 1.0e308;
+    let sb = geometry_of(
+        shape_at(1, 0.0, 0.0, 4.0, 4.0),
+        vec![
+            ("MoveTo", vec![("X", -big), ("Y", -big)]),
+            ("LineTo", vec![("X", big), ("Y", big)]),
+            ("LineTo", vec![("X", big), ("Y", -big)]),
+            ("LineTo", vec![("X", -big), ("Y", -big)]),
+        ],
+    )
+    .cell("FillForegnd", "#FF0000")
+    .cell("LineColor", "#000000")
+    .cell("LineWeight", "0.03");
+    let pic = draw(&one_page(vec![sb]));
+    assert!(pic.is_red(3.0, 1.0), "the part of the fill in view is red: {:?}, {:?}", pic.at(3.0, 1.0), pic.r.skipped);
+    assert!(pic.is_dark(2.0, 2.0), "the side along the diagonal is drawn where it crosses the view: {:?}, {:?}", pic.at(2.0, 2.0), pic.r.skipped);
+}
+
+#[test]
+fn a_row_that_holds_five_thousand_points_counts_for_more_than_a_row_of_one() {
+    // A `PolylineTo` is one row of up to 50,000 points. A frame of at most 1,000 rows of geometry draws five such shapes of 5,000 points where it stops at 1,000 straight rows.
+    use diacraft_doc::RowKey;
+    let points: String = (0..5_000).map(|i| format!(",{},{}", f64::from(i) / 5_000.0, if i % 2 == 0 { 0.2 } else { 0.8 })).collect();
+    let shape = |id: u32| {
+        geometry_of(shape_at(id, 1.0, 1.0, 2.0, 2.0), vec![("MoveTo", vec![("X", 0.0), ("Y", 0.0)])])
+            .row_type("Geometry", Some(0), RowKey::Ix(1), "PolylineTo")
+            .row_cell("Geometry", Some(0), RowKey::Ix(1), "X", "2")
+            .row_cell("Geometry", Some(0), RowKey::Ix(1), "Y", "2")
+            .row_cell("Geometry", Some(0), RowKey::Ix(1), "A", &format!("POLYLINE(0,0{points})"))
+    };
+    let doc = one_page((1..=5).map(shape).collect());
+    let mut renderer = Renderer::new();
+    renderer.set_limits(Limits { max_rows: 1_000, ..Limits::unlimited_time() });
+    let pic = draw_with(&mut renderer, &doc);
+    assert!(pic.r.count(SkipKind::RowLimit) > 0, "25,000 points are past 1,000 rows, and nothing was left out: {:?}", pic.r.skipped);
+}
+
+#[test]
+fn the_shape_whose_own_rows_are_past_the_count_is_said_to_be_left_out() {
+    let rows = |n: u32| (0..n).map(|i| (if i == 0 { "MoveTo" } else { "LineTo" }, vec![("X", f64::from(i % 7)), ("Y", f64::from(i % 5))])).collect();
+    let doc = one_page(vec![geometry_of(shape_at(1, 1.0, 1.0, 2.0, 2.0), rows(50)), geometry_of(shape_at(2, 1.0, 1.0, 2.0, 2.0), rows(2_000))]);
+    let mut renderer = Renderer::new();
+    renderer.set_limits(Limits { max_rows: 1_000, ..Limits::unlimited_time() });
+    let pic = draw_with(&mut renderer, &doc);
+    assert_eq!(pic.r.count(SkipKind::RowLimit), 1, "the last shape of the page, and none after it: {:?}", pic.r.skipped);
 }

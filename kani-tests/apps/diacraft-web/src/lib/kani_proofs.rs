@@ -1,9 +1,9 @@
 //! Kani proof harnesses for the web build's stencil fetches: the check of a download against the index (`stencils::verdict`).
-//! Run with `cargo xtask kani` (`docs/development.md`, Proofs).
+//! Run with `cargo xtask kani` (`docs/proofs.md`, "Run them").
 //!
-//! **Not proved here:** `stencils::is_stencil_file` (`str::contains("..")`, the two-way searcher, ran past 300 s for every text of three bytes in an earlier batch); `address`
+//! **Not proved here:** `stencils::is_stencil_file` (`str::contains("..")`, the two-way searcher, runs past 300 s for every text of three bytes); `address`
 //! (`format!`); `assets::hex32`, which the harness takes by a model of the two texts it gives it; `stencils::Queue` (eight calls of `want`, `start` and `done` on
-//! any of five stencils ran past 600 s, and so did one call from any queue of up to five stencils that keeps its rules). Their unit tests hold them.
+//! any of five stencils run past 600 s, and so does one call from any queue of up to five stencils that keeps its rules). Their unit tests hold them.
 
 use diacraft_engine::stencil::store::{Want, Why};
 
@@ -17,10 +17,10 @@ const EXPECTED: [u8; 32] = [
     0x00, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88, 0x99, 0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff, 0x00, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77,
     0x88, 0x99, 0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff,
 ];
+
 fn want(id: &'static str, bytes: u64, sha256: &'static str) -> Want {
     Want { id, title: id, name: id, bytes, sha256 }
 }
-
 
 /// `assets::hex32` for the two texts the harness below gives it, by what its unit tests hold: [`SHA`] is [`EXPECTED`], and a text that is not 64 hexadecimal digits
 /// is none. Any other text fails the harness, so the stub is sound where it is used. The real `hex32`, which runs `str::from_utf8` and `u8::from_str_radix` on

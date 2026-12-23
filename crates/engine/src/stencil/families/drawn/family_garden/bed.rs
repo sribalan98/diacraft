@@ -1,19 +1,19 @@
 //! **Raised Bed**: its dress, its catalogue entry and what the finisher writes on the master.
 //!
-//! * Our rule: `Width` is `GUARD(IF(Prop.BedLength>0,Prop.BedLength,<starting length>))` and `Height` the same of `BedWidth`, so the bed is as long and as wide as its data say, in
+//! * **Size** (ours): `Width` is `GUARD(IF(Prop.BedLength>0,Prop.BedLength,<starting length>))` and `Height` the same of `BedWidth`, so the bed is as long and as wide as its data say, in
 //!   drawing units, whatever the page's scale, and a handle does not resize it. A length that is cleared, zero or negative leaves the bed at its starting size, which is 6 by 3 feet or 1.8 by
 //!   0.9 metres.
-//! * Our rule: the words are two fields, the length and the width with an x between ("8 ft x 4 ft"), below the bed, where no plant stands on them. They follow the data.
-//! * Our rule: a pale soil colour, so that the dark words of the plants on it can be read, a brown edge, and the inner edge of boards 1.5 inches thick.
+//! * **Words** (ours): the words are two fields, the length and the width with an x between ("8 ft x 4 ft"), below the bed, where no plant stands on them. They follow the data.
+//! * **Look** (ours): a pale soil colour, so that the dark words of the plants on it can be read, a brown edge, and the inner edge of boards 1.5 inches thick.
 
 use std::sync::Arc;
 
 use diacraft_doc::{Cell, CellAddr, Row, RowKey, Section, Shape, Sheet, Text, TextPart, Value};
 
-use super::super::dress::{Dress, FieldDef, FieldKind, Role};
-use super::super::meta::{Catalog, Size, Sizes, mm};
-use super::super::{MasterSpec, Units, flagged_section, number_text, put, row};
 use crate::draw::actions::Dialog;
+use crate::stencil::dress::{Dress, FieldDef, FieldKind, Role};
+use crate::stencil::meta::{Catalog, Size, Sizes, mm};
+use crate::stencil::{MasterSpec, Units, flagged_section, number_text, put, row};
 
 /// The starting size of a bed, in inches: 6 by 3 feet.
 pub(super) const US_SIZE: (f64, f64) = (72.0, 36.0);

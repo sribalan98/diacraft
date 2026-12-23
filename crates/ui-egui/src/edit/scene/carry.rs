@@ -1,17 +1,17 @@
 //! What a scene keeps for the one built after it.
 //!
-//! The page's scene is built again after every change of the drawing, and a page of 400 crops holds 5,000 shapes whose cells each build read, nearly all of them the cells the build before
-//! had read. **A top-level shape and everything below it is read once for as long as it is the very shape the document holds**: the document shares what an edit did not write
-//! (`SharedVec`, `Arc<Shape>`), so a shape whose `Arc` is the one the last build read has the cells it had, and so have its members, which it holds. The scene keeps that `Arc` (so the
-//! address names this one shape for as long as the scene lives, and a write to the shape copies it), and the items the shape gave, by place; the next build copies them where it would
-//! have read them. A shape that an edit wrote is another `Arc` and is read again, and so is a group with a member that was written.
-//!
-//! **What a read depends on, and what makes the copy the same as the read.** The cells a read looks at are the shape's own, the master's it inherits from and the styles': the
-//! document's masters and styles, which the scene keeps as the lists it read, and the unit of the page. A cell that holds a formula and no saved value is worked out in one reader for
-//! the whole page ([`Worked`]), and what it gives depends on any cell of the document and on the steps left, so **a shape that asked for such a cell is never kept**. Four numbers are
-//! shared by the whole page and run down as it is read ([`Room`]): the members, the vertices and bytes of `PolylineTo` constructors and the looks into text blocks. A copy takes the
-//! same from them, so that what comes after reads as it did. A read that the room did not bind (the room it left was more than any shape could ask for) is the same read at any room
-//! that is as big; one that the room did bind is copied only where the room was the same to the unit.
+//! The scene is built again after every change of the drawing, and nearly all the cells a build reads are the ones the build before read (a
+//! page of 400 crops holds 5,000 shapes). **A top-level shape and everything below it is read once for as long as it is the very shape the
+//! document holds**: the document shares what an edit did not write (`SharedVec`, `Arc<Shape>`), so a shape whose `Arc` is the one the last
+//! build read has the cells it had, and so have its members; a shape an edit wrote is another `Arc`, and is read again. A read also depends on
+//! the masters, the styles and the page's unit ([`Stamp`]). **A shape that asked for a cell that holds a formula and no saved value is never
+//! kept**, since what such a cell gives depends on any cell of the document (`Worked`). Four numbers shared by the whole page run down as it
+//! is read ([`Room`]): a copy takes from them what the read took, and is made only where the room left does not change what the read gives
+//! ([`Carry::find`]).
+
+mod room;
+
+pub(super) use room::Room;
 
 use std::collections::HashMap;
 use std::ops::Range;
@@ -19,8 +19,7 @@ use std::sync::Arc;
 
 use diacraft_engine::doc::{Master, Shape, SharedVec, Style};
 
-use super::{Item, MAX_MEMBERS, MAX_SHAPE_VERTICES, Reading, VERTEX_BYTES};
-pub(super) struct Room {
+use super::{Item, Reading};
 
 /// What reading one top-level shape and its members took of the [`Room`].
 #[derive(Clone, Copy, Debug)]
@@ -31,13 +30,6 @@ struct Spent {
     visits: usize,
 }
 
-    pub(super) fn of(reading: &Reading<'_>, members: usize) -> Room {
-    fn spent_to(self, end: Room) -> Spent {
-    /// Whether the room that is left after a read that [`Span::ample`] says no limit of the page bound is still more than any limit could bind in a read of the same shape: the very read,
-    /// then, whatever the room at its start.
-    fn spares(self, spent: &Spent) -> bool {
-    /// Whether what the page shares is as much as a read that left `self` could have been bound by none of: the room at the end of a read, for [`Span::ample`].
-    fn is_ample(self) -> bool {
 /// One top-level shape of a page as the scene read it: the shape, the room it was read at and what it took, and where its item and its members are in the scene.
 #[derive(Clone, Debug)]
 pub(super) struct Span {
@@ -123,8 +115,4 @@ impl Reading<'_> {
 /// A copy of an item of the scene before, as a read would have given it: the glue of a connector is the page's `Connect` rows, which the build reads again.
 pub(super) fn copy_of(item: &Item) -> Item {
     Item { glue: [None, None], ..item.clone() }
-}
-
-#[cfg(test)]
-mod tests {
 }

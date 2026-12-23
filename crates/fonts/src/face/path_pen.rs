@@ -1,3 +1,8 @@
+//! Collects a glyph's outline into a `kurbo` path, y up, as the font has it, and stops collecting when the glyph is more than [`MAX_PATH_ELEMENTS`] elements or has a point that is not a number or is past [`MAX_COORD`]: the glyph is then `spoiled`, what was collected is let go, and the draw is left to finish without keeping anything.
+
+use kurbo::BezPath;
+use skrifa::PathSink;
+
 /// The most path elements one glyph may make. One simple outline has at most 65,535 points and so at most three elements a point (a move,
 /// a segment and a close, if every point were a contour of its own), 196,605; a composite of the `glyf` table is held to 65,536 points
 /// by the reader. A variable composite is held only to 2,048 references, each of which can draw a whole outline of its own into the pen:
@@ -13,6 +18,13 @@ const MAX_COORD: f32 = 1_048_576.0;
 /// Collects a glyph's outline into a `kurbo` path, y up, as the font has it, and stops collecting when the glyph is more than
 /// [`MAX_PATH_ELEMENTS`] elements or has a point that is not a number or is past [`MAX_COORD`]: the glyph is then `spoiled`, what was
 /// collected is let go, and the draw is left to finish without keeping anything.
+pub(super) struct PathPen {
+    pub(super) path: BezPath,
+    pub(super) spoiled: bool,
+}
+
+impl PathPen {
+    pub(super) fn new() -> PathPen {
         PathPen { path: BezPath::new(), spoiled: false }
     }
 

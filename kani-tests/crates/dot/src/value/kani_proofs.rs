@@ -15,7 +15,9 @@ fn a_number_stays_inside_the_text_and_takes_every_digit() {
             b'0'..=b'9' => digits += 1,
             b'.' => points += 1,
             b'e' | b'E' => marks += 1,
-            b'+' | b'-' => assert!(at == 0 || matches!(bytes[at - 1], b'e' | b'E')),
+            b'+' | b'-' => {
+                assert!(at == 0 || matches!(bytes[at - 1], b'e' | b'E'));
+            }
             _ => panic!("no character of a number"),
         }
         at += 1;

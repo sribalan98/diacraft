@@ -1,16 +1,14 @@
-//! The class of a warning a save gives, and the words told with it (issue 10 of the demo video: a convert to `.odg` answered eight warnings that all said `other`).
+//! The class of a warning a save gives, and the words told with it.
 //!
-//! **A warning is told by a class, a fixed word that a program can read** (`field_as_text`, `macro_project_dropped`): the first row of [`ROWS`] whose phrases are all in the warning decides, and
-//! a warning that no row knows is [`OTHER`]. The phrases are chosen so that no part's name can spell them: a part's name is told as a `part_label` and holds no space, and every phrase has one.
-//! Every producer of a warning is in the table: the VSDX writer's (`crates/vsdx/src/write`), the `.odg` writer's notes (`diacraft_odg::SaveNote`, every variant, which a test holds to an
-//! exhaustive `match` so that a variant added is noticed here), what the engine adds to a save (the flattening of a shape, the objects left out, the style links, the new fields, the comments,
-//! the picture of the first page, the stencil list) and what the `.diacraft` writer says. A test looks for every phrase in the source of the producer, so that a warning reworded there is noticed
-//! here, and the tests of `convert` hold that none of the fixtures' saves is told `other`.
+//! A warning is told by a class, a fixed word a program can read (`field_as_text`): the first row of [`ROWS`] whose phrases are all in the
+//! warning decides, and a warning no row knows is [`OTHER`]. No part's name can spell a phrase: a part is told by its `part_label`, which
+//! holds no space, and every phrase has one. The one sentence that names a page or a master has the first row.
+//! Every producer is in the table (the VSDX writer, each `diacraft_odg::SaveNote`, the engine's
+//! save, the `.diacraft` writer). Tests find each phrase in its producer's source, match `SaveNote` exhaustively and hold that no fixture's
+//! save is told `other`, so a reworded or added warning is noticed here.
 //!
-//! **The words** are what a person reads beside the class: for a warning whose sentence holds only words and numbers (the `.odg` writer's notes, which "never hold a name from the file"; the
-//! engine's own sentences, which count shapes and name them by their numbers) they are **the engine's own sentence**, which says what changed and where (`2 fields of shape 3 on page 1 ...`); for
-//! a warning that may name a part, or that holds the words of an error, they are **a sentence of the class** that holds no word of the warning. `roundtrip` tells only the class: its report may
-//! cross to a person who must not see the file.
+//! The words beside the class are the engine's own sentence when the warning holds only words and numbers, and a sentence of the class when
+//! it may name a part or hold an error's words. `roundtrip` tells only the class: its report may cross to a person who must not see the file.
 
 use diacraft_engine::shown;
 
@@ -24,7 +22,15 @@ const OTHER_WORDS: &str = "a warning this command line has no class for; the win
 const MOST_WORDS: usize = 800;
 
 /// Where a producer's sentences are cut by a name (`{n} parts ...`), the phrases are the fixed text between.
-const ROWS: [Row; 50] = [
+const ROWS: [Row; 60] = [
+    // ---- the one sentence that names a page or a master (`crates/vsdx/src/write/foreign`), first because a name may spell the phrases of another row
+    (
+        &[" saved without ", ": more than one object fits "],
+        "object_unclear",
+        Words::Fixed(
+            "shapes were saved without their embedded objects: more than one object fits them, and the drawing does not say which is the right one",
+        ),
+    ),
     // ---- the VSDX writer (`crates/vsdx/src/write`): its sentences may name a part, so each class is told in words of its own
     (
         &["saved as a stencil"],
@@ -42,11 +48,6 @@ const ROWS: [Row; 50] = [
         &["the macro project was left out"],
         "macro_project_dropped",
         Words::Fixed("the macro project was left out of the new file, because the type written cannot hold one"),
-    ),
-    (
-        &["a page or master was removed"],
-        "page_or_master_removed",
-        Words::Fixed("a page or master was removed: comments and published-page lists that name it are not edited"),
     ),
     (
         &["a data set holds a character a file cannot hold"],
@@ -112,19 +113,26 @@ const ROWS: [Row; 50] = [
     (&["could not be given an id"], "relationship_without_id", Words::Fixed("a relationship of the package could not be given an id")),
     // ---- the `.odg` writer's notes (`diacraft_odg::SaveNote`, one row for each variant): words and numbers, never a name from the file
     (&["was sheared or scaled by its transform"], "shear_dropped", Words::Own),
-    (&["could not be written, and the file's own is kept"], "route_not_written", Words::Own),
+    (&["the route of connector", "could not be written"], "route_not_written", Words::Own),
     (&["has no place for a connector's path"], "route_dropped_for_version", Words::Own),
+    (&["does not draw one line, so the file has no path for it"], "path_not_written", Words::Own),
     (&["meta part could not be changed"], "meta_not_updated", Words::Own),
     (&["the document holds", "that this save does not write"], "document_data_unwritten", Words::Own),
     (&["new shape", " held ", "that this save does not write"], "new_shape_unwritten", Words::Own),
     (&["has an outline that is written as a rectangle"], "outline_approximated", Words::Own),
     (&["is written as a custom shape in place of its own element"], "object_stand_in", Words::Own),
     (&["may draw this turned 3-D scene stretched"], "scene_turn_approximate", Words::Own),
-    (&["could not be read back with every outline as a path"], "outlines_over_budget", Words::Own),
+    (&["with every outline as a path, the file takes more memory"], "outlines_over_budget", Words::Own),
+    (&["the places of the parts of grouped shapes were not recorded"], "member_places_not_recorded", Words::Own),
     (&["has a line drawn with a pattern from a stencil"], "line_pattern_solid", Words::Own),
     (&["a DiaCraft id that an earlier shape holds"], "duplicate_ids", Words::Own),
     (&["so the save wrote them as plain text, and the field's element is not in the file"], "field_written", Words::Own),
     (&["is not kept: it is not the box of the group's members"], "group_frame_not_kept", Words::Own),
+    (&["other programs show what", "reads them from its own data in the file"], "line_groups", Words::Own),
+    (&["the words on the embedded object of shape"], "object_words", Words::Own),
+    (&["the ID of another shape of the page and"], "shape_ids_given", Words::Own),
+    (&["other programs show each shape where it is and do not hold it there"], "glue_by_data", Words::Own),
+    (&["each shape is where it was, and nothing holds it there when the file is opened again"], "glue_left_out", Words::Own),
     (&["no element in an .odg that is read back as a field"], "field_as_text", Words::Own),
     (&["round runs of the text of shape"], "text_elements_not_written", Words::Own),
     (&["a namespace prefix that nothing binds where"], "text_markup_unbound", Words::Own),
@@ -132,7 +140,7 @@ const ROWS: [Row; 50] = [
     (&["the macro project of the other format was left out of the file at your choice"], "macro_project_left_out", Words::Own),
     (&["has data an OpenDocument drawing has no place for"], "carried", Words::Own),
     (&["the drawing is signed and was changed"], "signature_stale", Words::Own),
-    // ---- what the engine adds to a save (`crates/engine/src/odgfile`, `across`, `draw`, `view`, `nativefile`, `cmd/file.rs`)
+    // ---- what the engine adds to a save (`crates/engine/src/io/formats/odgfile`, `io/across`, `draw`, `view`, `io/formats/nativefile`, `cmd/file.rs`)
     (
         &["text formatting (the character and paragraph settings", "not written to the file, which will be missing when it is opened again"],
         "text_format_not_written",
@@ -143,6 +151,9 @@ const ROWS: [Row; 50] = [
         "theme_link_not_written",
         Words::Own,
     ),
+    (&["no width or no height, which a page of an .odg file has"], "page_size_given", Words::Own),
+    (&["a background page that the drawing does not have"], "background_page_missing", Words::Own),
+    (&["the drawing has no page that is not a background page"], "page_added", Words::Own),
     (&["left out of the file, as asked"], "objects_left_out", Words::Own),
     (&["own values and not the links"], "style_links_not_written", Words::Own),
     (&["an OpenDocument drawing saved in place holds a field only where the file had one"], "new_fields_as_text", Words::Own),
@@ -205,34 +216,5 @@ pub(crate) fn told(warning: &str) -> Told {
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-    use diacraft_odg::SaveNote;
-
-    use super::*;
-
-    /// The sources that give warnings: each phrase of the table is in one of them.
-    const PRODUCERS: [&str; 17] = [
-        include_str!("../../../crates/vsdx/src/write/mod.rs"),
-        include_str!("../../../crates/vsdx/src/write/model.rs"),
-        include_str!("../../../crates/vsdx/src/write/held.rs"),
-        include_str!("../../../crates/vsdx/src/write/diacraft.rs"),
-        include_str!("../../../crates/vsdx/src/write/settings.rs"),
-        include_str!("../../../crates/vsdx/src/write/props.rs"),
-        include_str!("../../../crates/vsdx/src/write/data_sets.rs"),
-        include_str!("../../../crates/odg/src/write/mod.rs"),
-        include_str!("../../../crates/engine/src/odgfile/flatten.rs"),
-        include_str!("../../../crates/engine/src/odgfile/save.rs"),
-        include_str!("../../../crates/engine/src/across/onto.rs"),
-        include_str!("../../../crates/engine/src/across/mod.rs"),
-        include_str!("../../../crates/engine/src/draw/fields.rs"),
-        include_str!("../../../crates/engine/src/draw/comments.rs"),
-        include_str!("../../../crates/engine/src/view.rs"),
-        include_str!("../../../crates/engine/src/nativefile/save.rs"),
-        include_str!("../../../crates/engine/src/cmd/file.rs"),
-    ];
-                    PRODUCERS.iter().any(|source| source.contains(phrase)),
-        let source = include_str!("../../../crates/odg/src/write/mod.rs");
-        let start = source.find("pub fn class(&self) -> &'static str").expect("the writer's `class`");
-}
+#[path = "../../../unit-tests/apps/diacraft-cli/src/warning_class/tests.rs"]
+mod tests;

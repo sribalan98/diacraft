@@ -47,6 +47,7 @@ pub(super) fn pages_with_fields(pages: u32) -> Document {
 pub(super) fn written_width(doc: &mut Document) -> Changes {
     use diacraft_doc::{CellEdit, Value, WriteOrigin};
     let at = ShapeRef::top(Owner::Page(1), 0);
+    doc.write_cell(&SheetRef::Shape(at.clone()), &CellAddr::direct("Width"), CellEdit::Value(Value::from_text("7")), WriteOrigin::Drawing).unwrap();
     Changes { cells: vec![(SheetRef::Shape(at), CellAddr::direct("Width"))], ..Changes::default() }
 }
 
@@ -68,7 +69,7 @@ pub(super) fn field_text(doc: &Document, page: u32) -> String {
         .unwrap_or_default()
 }
 
-/// **The commits that work the text of a reached page's fields out are charged to the budget the routing shares** (the security scan's finding): the steps `commit_within` reports are every
+/// **The commits that work the text of a reached page's fields out are charged to the budget the routing shares**: the steps `commit_within` reports are every
 /// step the commits took, the commit of the write and the one for the text of each field, and not the first commit's alone.
 #[test]
 fn the_commits_of_the_fields_of_reached_pages_are_charged_to_the_budget_of_the_commit() {
@@ -98,6 +99,7 @@ fn a_budget_the_fields_of_reached_pages_pass_is_refused_in_words_and_not_passed(
     diacraft_calc::work::reset();
     let mut left = budget;
     let refused = commit_within(&mut doc, 1, &changes, &mut left).unwrap_err();
+    assert!(refused.past_steps && refused.message.contains("too large to recalculate"), "{refused:?}");
     let (charged, committed) = (budget - left, diacraft_calc::work::steps());
     assert!(committed <= budget, "the commits took {committed} steps of {budget}");
     assert!(charged >= committed, "a refused call is charged ({charged}) what its commits took ({committed})");
@@ -108,10 +110,16 @@ fn a_budget_the_fields_of_reached_pages_pass_is_refused_in_words_and_not_passed(
 fn a_call_inside_a_call_does_not_give_the_allowance_for_fields_again() {
     FIELD_SHAPES.with(|left| left.set(0));
     let outer = CallScope::enter();
+    assert_eq!(FIELD_SHAPES.with(std::cell::Cell::get), crate::draw::fields::MAX_AUTO_SHAPES, "the call is given its allowance");
     assert_eq!(take_field_shapes(10), 10);
     {
         let _inner = CallScope::enter();
         let _routing = ReachDepth::enter();
+        assert_eq!(FIELD_SHAPES.with(std::cell::Cell::get), crate::draw::fields::MAX_AUTO_SHAPES - 10, "what the call took is not given back");
+    }
+    drop(outer);
+    let _next = CallScope::enter();
+    assert_eq!(FIELD_SHAPES.with(std::cell::Cell::get), crate::draw::fields::MAX_AUTO_SHAPES, "the next call is given its own");
 }
 
 /// A routing of reached pages inside another, to [`MAX_REACH_DEPTH`] deep, and no deeper: the next is refused, and one that ends makes room for the next.
@@ -201,6 +209,7 @@ fn a_page_with_no_glue_and_a_page_that_is_not_there_list_no_shape() {
     assert_eq!(recalculated_shapes(&was, &now, 1), Vec::<u32>::new(), "no glue");
     assert_eq!(recalculated_shapes(&was, &now, 9), Vec::<u32>::new(), "no page 9");
 }
+
 /// A session with boxes A at (3, 4) and B at (9, 4) and a placeable box W between them, A and B joined by connector K glued to the whole of each: K goes round W.
 fn walled() -> (crate::Session, u32, u32) {
     let mut s = crate::Session::new();
@@ -254,10 +263,12 @@ fn drag(n: u32) -> Vec<u64> {
             .cell("BeginY", &(y + 0.4).to_string())
             .cell("EndX", &(x + 0.3).to_string())
             .cell("EndY", &(y + 0.4).to_string())
+            .set(crate::draw::read::route_marker(), diacraft_doc::Cell::constant(Value::from_text("1")));
         page = page.shape(line);
     }
     let more = DocBuilder::new().page(1, page).build();
     s.edit("a crowded page", |doc| {
+        let held = crate::draw::page_mut(doc, 1).unwrap();
         for shape in more.pages.iter().next().unwrap().shapes.iter() {
             held.shapes.push(std::sync::Arc::clone(shape));
         }
@@ -282,4 +293,13 @@ fn a_drag_on_a_large_page_walks_it_each_move_and_reads_only_what_changed() {
         assert!(more - later <= 2 * 2_000 + 500, "the walk of the 2,000 more shapes and little else: {small:?} {large:?}");
         assert!(*later <= small[0] + 500 && *more <= large[0] + 500, "no move reads the page whole: {small:?} {large:?}");
     }
+}
+
+/// A layout that panics puts the lanes the thread held back, so the next layout on the thread does not see them.
+#[test]
+fn lanes_are_put_back_when_a_layout_panics() {
+    assert!(lanes_of(1).is_none());
+    let panicked = std::panic::catch_unwind(|| with_lanes(1, Lanes::default(), || panic!("layout panicked")));
+    assert!(panicked.is_err(), "the layout panicked");
+    assert!(lanes_of(1).is_none(), "the lanes of a layout that panicked are put back");
 }

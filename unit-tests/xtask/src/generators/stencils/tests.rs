@@ -6,11 +6,17 @@ use super::*;
 /// An empty folder of the test's own under the temporary folder.
 fn scratch(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("xtask-stencils-{}-{name}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
     dir
 }
 
 fn put(dir: &Path, rel: &str, text: &str) {
     let path = dir.join(rel);
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, text).unwrap();
+}
+
 fn names(dir: &Path) -> BTreeSet<String> {
     fs::read_dir(dir).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect()
 }
@@ -18,8 +24,10 @@ fn names(dir: &Path) -> BTreeSet<String> {
 #[test]
 fn the_arguments_ask_for_a_write_or_a_check() {
     assert_eq!(parse(&[]), Ok(Mode::Write(None)));
+    assert_eq!(parse(&["--write"]), Ok(Mode::Write(None)));
     assert_eq!(parse(&["--out", "dist/stencils"]), Ok(Mode::Write(Some(PathBuf::from("dist/stencils")))));
     assert_eq!(parse(&["--check"]), Ok(Mode::Check));
+    for wrong in [&["--out"][..], &["--out", ""], &["--check", "--out", "a"], &["--out", "a", "--check"], &["--write", "--check"], &["dir"]] {
         assert_eq!(parse(wrong), Err(USAGE.into()), "{wrong:?}");
     }
 }
@@ -174,6 +182,9 @@ fn an_index_with_a_line_that_is_no_file_a_name_that_is_not_the_stencils_or_no_fi
 
 #[test]
 fn a_stencil_file_name_is_the_generators_shape_and_nothing_that_could_leave_a_folder() {
+    for good in
+        ["arrows.0123456789abcdef.diacraft-stencil", "crops-flowers.0123456789abcdef.diacraft-stencil", "uml_class.0123456789abcdef.diacraft-stencil"]
+    {
         assert!(is_file_name(good), "{good}");
     }
     for bad in [

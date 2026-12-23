@@ -1,0 +1,41 @@
+case	stencil	title	text	master	key
+titles	network	Network and Peripherals			
+titles	network-3d	Network and Peripherals - 3D			
+titles	computers	Computers and Monitors			
+titles	computers-3d	Computers and Monitors - 3D			
+titles	network-symbols	Network Symbols			
+titles	network-symbols-3d	Network Symbols - 3D			
+titles	network-locations	Network Locations			
+titles	network-locations-3d	Network Locations - 3D			
+titles	servers	Servers			
+titles	servers-3d	Servers - 3D			
+titles	detailed-network	Detailed Network Diagram			
+titles	detailed-network-3d	Detailed Network Diagram - 3D			
+titles	rack-servers	Rack Mounted Servers			
+titles	rack-servers-3d	Rack Mounted Servers - 3D			
+titles	rack-equipment	Rack-mounted Equipment			
+titles	free-standing-equipment	Free-standing Rack Equipment			
+titles	network-room	Network Room Elements			
+titles	ldap	LDAP Objects			
+search			Mainframe	network.mainframe	
+search			Multi-function device	network.multi-function-device	
+search			Wavelength-division Multiplexer	computers.wdm	
+search			CDDI/FDDI concentrator	network-symbols.cddi-fddi-concentrator	
+search			Government Building	network-locations.government-building	
+search			Streaming media server	servers.streaming-media-server	
+search			Biometric reader	detailed-network.biometric-reader	
+search			Cable tray/spacer	rack-equipment.cable-tray-spacer	
+search			Organizational unit	ldap.organizational-unit	
+search			datacenter	network-locations.data-center	
+names				office-equipment.tablet	Tablet
+names				network.server	Server
+names				servers.database-server	Database Server
+names				servers.web-server	Web Server
+names				network.ring-network	Ring Network
+names				network.wireless-access-point	Wireless Access Point
+names				network.router	network.router
+names				network.comm-link	network.comm-link
+names				network.link	network.link
+names				network.cloud	network.cloud
+names				computers.laptop	computers.laptop
+names				computers.storage	computers.storage

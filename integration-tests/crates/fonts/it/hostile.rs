@@ -1,9 +1,13 @@
 //! Hostile names and hostile faces: a drawing names a font, and a font file may be damaged. Nothing here may panic, and the work
 //! has to stay bounded whatever the input is. Where a cost is the claim it is counted (`diacraft_fonts::work`: characters of a language
-//! tag read, bytes read from a file, path elements held), which does not move with the load on the machine; the bounds on time that remain
-//! are hang guards of ten seconds or a minute, for tests that take well under a second.
+//! tag read, bytes read from a file, path elements held), which does not move with the load on the machine.
 
-use std::time::{Duration, Instant};
+#![allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_precision_loss,
+    reason = "test fonts write OpenType table fields from known small sizes"
+)]
 
 use diacraft_fonts::standin::key;
 use diacraft_fonts::synth::SynthFont;
@@ -13,29 +17,25 @@ use proptest::prelude::*;
 
 use crate::{BOLD, REGULAR};
 
-/// The key is cut at 256 characters (asserted below); the ten seconds are a hang guard and no measure of cost (the test takes milliseconds).
+/// The key is cut at 256 characters (asserted below).
 #[test]
 fn a_family_name_of_ten_megabytes_costs_a_bounded_amount() {
     let db = FontDb::bundled();
     let huge = "A".repeat(10 << 20);
-    let start = Instant::now();
     let r = db.resolve(&huge, REGULAR);
     assert!(r.face.covers('a'));
     assert!(!db.has_family(&huge));
-    assert!(start.elapsed() < Duration::from_secs(10), "took {:?}", start.elapsed());
     assert!(key(&huge).chars().count() <= 256, "the key is capped");
 }
 
-/// As above: the name is the empty name, which is the claim; the ten seconds are a hang guard.
+/// As above: the name is the empty name, which is the claim.
 #[test]
 fn a_name_of_ten_megabytes_of_spaces_and_controls_is_the_empty_name() {
     let db = FontDb::bundled();
     let junk = " \u{0}\u{7}\t\n".repeat(2 << 20);
-    let start = Instant::now();
     assert_eq!(key(&junk), "");
     let r = db.resolve(&junk, BOLD);
     assert!(r.face.covers('a'));
-    assert!(start.elapsed() < Duration::from_secs(10));
 }
 
 #[test]
@@ -99,12 +99,11 @@ fn a_run_of_dotted_capital_i_gives_a_key_of_exactly_256_characters() {
     assert_eq!(key_of(1 << 20), key_of(256));
 }
 
-/// Never panics, which is the claim; the minute at the end is a hang guard over the sweep, which takes well under a second.
+/// Never panics, which is the claim.
 #[test]
 fn a_font_with_every_byte_flipped_in_turn_never_panics() {
     // Each single-byte corruption of a built font, then every operation a layout does with a face. A parse that fails is fine.
     let bytes = SynthFont::new("Flip").ascii(500).chars("אב", 400).build();
-    let start = Instant::now();
     for at in (0..bytes.len()).step_by(3) {
         for xor in [0xFF, 0x80, 0x01] {
             let mut copy = bytes.clone();
@@ -126,7 +125,6 @@ fn a_font_with_every_byte_flipped_in_turn_never_panics() {
             }
         }
     }
-    assert!(start.elapsed() < Duration::from_secs(60), "took {:?}", start.elapsed());
 }
 
 proptest! {

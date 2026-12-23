@@ -9,6 +9,8 @@ use diacraft_testkit::build::{DocBuilder, MasterBuilder, PageBuilder, ShapeBuild
 
 use crate::{E, mismatch, probe_addr};
 
+const TABLE: &str = include_str!("nameless_shapes.tsv");
+
 /// Where the probe of V63 sits.
 #[derive(Clone, Copy)]
 enum On {
@@ -16,6 +18,26 @@ enum On {
     Plain,
     /// Shape 22, a plain member of group 20.
     Member,
+}
+
+fn leak(s: &str) -> &'static str {
+    Box::leak(s.to_owned().into_boxed_str())
+}
+
+fn vectors(case: &str, count: usize) -> Vec<(&'static str, &'static str, E)> {
+    let rows: Vec<_> = diacraft_testkit_base::tsv::rows(TABLE).into_iter().filter(|r| r.get("case") == case).collect();
+    assert_eq!(rows.len(), count, "{case}");
+    rows.into_iter()
+        .map(|r| {
+            let formula = leak(r.get("formula"));
+            let expected = match r.get("result") {
+                "any" => E::Any(r.f64("number")),
+                "err" => E::Err(diacraft_calc::CellError::from_text(r.get("text")).unwrap()),
+                other => panic!("nameless_shapes.tsv: unknown result {other:?}"),
+            };
+            (leak(r.id()), formula, expected)
+        })
+        .collect()
 }
 
 /// A shape as many inches wide as its `ID`.
@@ -74,36 +96,14 @@ fn check_v63(on: On, rows: &[(&str, &str, E)]) {
 
 #[test]
 fn a_shape_with_no_name_is_reached_by_its_masters_name_a_point_and_its_id() {
-    check_v63(
-        On::Plain,
-        &[
-            ("V63", "Disc.7!Width", E::Any(7.0)),
-            ("V63", "Disc.9!Width", E::Any(8.0)),
-            ("V63", "Ring.10!Width", E::Any(10.0)),
-            ("V63", "Sheet.11!Width", E::Any(11.0)),
-            ("V63", "'Disc.7'!Width", E::Any(7.0)),
-            ("V63", "'Ring.10'!Width", E::Any(10.0)),
-        ],
-    );
+    check_v63(On::Plain, &vectors("a_shape_with_no_name_is_reached_by_its_masters_name_a_point_and_its_id", 6));
 }
 
 #[test]
 fn a_name_that_is_no_shapes_stays_a_lost_reference() {
     // The master's name alone, the master's `Name` where it has a `NameU`, a shape with only a `Name` (it has one), a plain shape, a shape of another level, and the master's whole name
     // where it ends in its own `ID`.
-    check_v63(
-        On::Plain,
-        &[
-            ("V63", "Disc!Width", E::Err(Ref)),
-            ("V63", "Scheibe.7!Width", E::Err(Ref)),
-            ("V63", "Disc.11!Width", E::Err(Ref)),
-            ("V63", "Disc.12!Width", E::Err(Ref)),
-            ("V63", "Disc.21!Width", E::Err(Ref)),
-            ("V63", "'Ring.4.10'!Width", E::Err(Ref)),
-            ("V63", "Ring.4!Width", E::Err(Ref)),
-            ("V63", "Disc.8!Width", E::Err(Ref)),
-        ],
-    );
+    check_v63(On::Plain, &vectors("a_name_that_is_no_shapes_stays_a_lost_reference", 8));
 }
 
 #[test]
@@ -156,14 +156,7 @@ fn a_name_with_a_slash_or_spaces_is_found_by_its_masters_name_and_its_id() {
         ]
     };
     let shapes = || vec![wide(ShapeBuilder::new(7).master(1), 7), wide(ShapeBuilder::new(8).master(2), 8), ShapeBuilder::new(9)];
-    let rows = [
-        ("V64", "'On/Off.7'!Width", E::Any(7.0)),
-        ("V64", "Big disc.8!Width", E::Any(8.0)),
-        ("V64", "'Big disc.8'!Width", E::Any(8.0)),
-        ("V64", "Big disc.8!Width*2", E::Any(16.0)),
-        ("V64", "Big disc.9!Width", E::Err(Ref)),
-        ("V64", "'On/Off.8'!Width", E::Err(Ref)),
-    ];
+    let rows = vectors("a_name_with_a_slash_or_spaces_is_found_by_its_masters_name_and_its_id", 6);
     let failures: Vec<String> =
         rows.iter().filter_map(|(v, f, e)| mismatch(&on_page(&masters, shapes(), 2, f), e).map(|why| format!("{v}: `{f}`: {why}"))).collect();
     assert!(failures.is_empty(), "{}", failures.join("\n"));
@@ -180,19 +173,7 @@ fn a_name_with_spaces_needs_no_quotes_in_a_formula() {
             wide(ShapeBuilder::new(1), 1),
         ]
     };
-    let rows = [
-        ("V64", "Big disc!Width*2", E::Any(6.0)),
-        ("V64", "Width+Big disc!Width", E::Any(4.0)),
-        ("V64", "'Big disc'!Width*2", E::Any(6.0)),
-        ("V64", "a@b!Width", E::Any(5.0)),
-        ("V64", "x$y.z!Width", E::Any(6.0)),
-        ("V64", "SUM(Big disc!Width,a@b!Width)", E::Any(8.0)),
-        ("V64", "IF(Width>0,Big disc!Width,0)", E::Any(3.0)),
-        ("V64", "  Big disc!Width", E::Any(3.0)),
-        ("V64", "Big disc!Width + Big disc!Width", E::Any(6.0)),
-        ("V64", "Big  disc!Width", E::Err(Ref)),
-        ("V64", "Big discs!Width", E::Err(Ref)),
-    ];
+    let rows = vectors("a_name_with_spaces_needs_no_quotes_in_a_formula", 11);
     let failures: Vec<String> =
         rows.iter().filter_map(|(v, f, e)| mismatch(&on_page(&no_masters, shapes(), 3, f), e).map(|why| format!("{v}: `{f}`: {why}"))).collect();
     assert!(failures.is_empty(), "{}", failures.join("\n"));
@@ -218,11 +199,7 @@ fn a_whole_name_with_spaces_and_points_is_read_before_a_name_and_an_id() {
 fn a_word_operator_between_names_that_read_without_the_second_reading_is_still_the_operator() {
     // The first reading is the one made before bare names with spaces were read: `GT` between two names is the operator.
     let shapes = || vec![wide(ShapeBuilder::new(3).named("Big disc", "Big disc"), 3), wide(ShapeBuilder::new(1), 1)];
-    let rows = [
-        ("R69", "IF(Width GT 0,1,0)", E::Any(1.0)),
-        ("R69", "IF(Width GT Big disc!Width,1,0)", E::Err(Ref)),
-        ("R69", "Width GT Height!Width", E::Err(Ref)),
-    ];
+    let rows = vectors("a_word_operator_between_names_that_read_without_the_second_reading_is_still_the_operator", 3);
     let failures: Vec<String> =
         rows.iter().filter_map(|(v, f, e)| mismatch(&on_page(&no_masters, shapes(), 1, f), e).map(|why| format!("{v}: `{f}`: {why}"))).collect();
     assert!(failures.is_empty(), "{}", failures.join("\n"));

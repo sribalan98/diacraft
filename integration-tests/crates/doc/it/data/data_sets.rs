@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use diacraft_doc::data_sets::{
     Column, ColumnType, DataSet, DataSetError, DataSetParts, DataSets, Key, KeyValue, Link, MAX_DATA_COLUMNS, MAX_DATA_ROWS, MAX_ROW_LINKS,
-    NewDataSet, Row, Settings, WindowState,
+    NewDataSet, ReadOnly, Row, Settings, WindowState,
 };
 
 fn cells(texts: &[&str]) -> Vec<Option<Box<str>>> {
@@ -151,4 +151,43 @@ fn the_window_state_names_only_the_sets_that_are_there() {
     assert_eq!((sets.active(), sets.tab_order()), (Some(a), vec![a]));
     sets.remove(a).unwrap();
     assert_eq!(sets.active(), None);
+}
+
+#[test]
+fn a_copy_of_a_page_links_its_shapes_with_one_pass_over_the_rows_and_not_one_for_each_shape() {
+    // A page of 2,000 shapes, each linked to a row of its own, is copied (Duplicate Page): the copy's links are made by looking each row up in a map
+    // built once, not by a scan of the rows (and of every link) for each shape, which is the square of the page on a drawing of many linked shapes.
+    let n = 2_000_u32;
+    let rows: Vec<Row> = (1..=n).map(|id| row(id, "x")).collect();
+    let links: Vec<Link> = (1..=n).map(|id| Link { row: id, page: 1, shape: id }).collect();
+    let set = DataSet::new(parts(rows, links)).unwrap();
+    let mut sets = DataSets::from_parts(vec![set], 5, WindowState::default()).unwrap();
+    diacraft_doc::work::reset();
+    assert!(sets.copy_page_links(1, 2));
+    let reads = diacraft_doc::work::list_reads();
+    assert_eq!(sets.get(4).unwrap().links_on_page(2).count(), n as usize, "every shape of the copy is linked");
+    assert!(reads <= 8 * u64::from(n), "{reads} rows were read to copy the links of {n} shapes");
+}
+
+#[test]
+fn a_removed_tab_in_front_leaves_the_next_tab_the_window_shows_in_front_and_not_a_hidden_set() {
+    // `DataSets::remove`: "the tab to its right comes to the front". A data set the window does not show (`Options` bit 1) has no tab, so the tab to the right
+    // of A, of the order A, B (hidden), C, is C's.
+    let mut sets = DataSets::default();
+    let (a, b, c) = (sets.add(people("a")).unwrap(), sets.add(people("b")).unwrap(), sets.add(people("c")).unwrap());
+    sets.get_mut(b).unwrap().settings_mut().options = diacraft_doc::data_sets::OPTION_NOT_IN_WINDOW;
+    sets.set_window(WindowState { order: vec![a, b, c], active: Some(a), ..WindowState::default() });
+    sets.remove(a).unwrap();
+    assert_eq!(sets.active(), Some(c), "the hidden set {b} has no tab to come to the front");
+}
+
+#[test]
+fn a_read_only_set_shared_with_an_older_drawing_is_not_copied_when_a_page_is_copied() {
+    // The set has a link on the page that is copied, so only that it is read only keeps the copy of the page from changing it.
+    let read_only =
+        DataSet::new(DataSetParts { read_only: Some(ReadOnly::Query), ..parts(vec![row(1, "x")], vec![Link { row: 1, page: 1, shape: 9 }]) });
+    let mut sets = DataSets::from_parts(vec![read_only.unwrap()], 5, WindowState::default()).unwrap();
+    let older = sets.clone();
+    assert!(!sets.copy_page_links(1, 2), "a set that cannot change gains no link");
+    assert!(Arc::ptr_eq(older.get(4).unwrap(), sets.get(4).unwrap()), "and the set is not copied for nothing");
 }

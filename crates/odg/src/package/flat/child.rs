@@ -1,3 +1,5 @@
+//! The eight children of `office:document`, in the order.
+
 /// The eight children of `office:document`, in the order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum Child {
@@ -31,3 +33,8 @@ impl Child {
     pub(crate) fn rank(self) -> usize {
         self as usize
     }
+}
+
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/odg/src/package/flat/child/tests.rs"]
+mod tests;

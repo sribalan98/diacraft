@@ -8,19 +8,24 @@
 //! but the nesting of subgraphs, which has a limit, and each byte is looked at a bounded number of times.
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 #![forbid(unsafe_code)]
+#![allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_precision_loss,
+    reason = "colour channels are clamped and colour sectors are whole"
+)]
+
+pub mod look;
+pub mod notes;
 
 mod arrow;
 mod colour;
 mod error;
 mod font;
 mod graph;
-#[cfg(kani)]
-mod kani_proofs;
 mod label;
 mod lex;
 mod limits;
-pub mod look;
-pub mod notes;
 mod parse;
 mod port;
 mod spline;
@@ -93,4 +98,9 @@ fn named_charset(name: &str) -> Option<Charset> {
 }
 
 #[cfg(test)]
+#[path = "../../../unit-tests/crates/dot/src/lib/tests.rs"]
 mod tests;
+
+#[cfg(kani)]
+#[path = "../../../kani-tests/crates/dot/src/lib/kani_proofs.rs"]
+mod kani_proofs;

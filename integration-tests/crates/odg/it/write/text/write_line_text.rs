@@ -6,9 +6,9 @@ use std::sync::Arc;
 
 use diacraft_doc::{CellName, Shape, Text, TextPart};
 
-use crate::drawing::Drawing;
-use crate::write_core::{custom, num_of, open, open_bytes, part, real, set_num, shape_mut};
-use crate::write_new::{connector, push_shape};
+use crate::support::drawing::Drawing;
+use crate::write::plan::write_core::{custom, num_of, open, open_bytes, part, real, set_num, shape_mut};
+use crate::write::shapes::write_new::{connector, push_shape};
 
 /// The text of a shape as one string.
 fn words(shape: &Shape) -> String {

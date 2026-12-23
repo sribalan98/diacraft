@@ -1,0 +1,59 @@
+{"command":"file.new","params":{"template":"basic_flowchart","units":"us"}}
+{"command":"page.size","params":{"width":10,"height":6.5}}
+{"command":"page.auto_size","params":{"on":false}}
+{"command":"page.add","params":{"name":"Title block","background":true,"like":1}}
+{"command":"page.rename","params":{"id":1,"name":"Review"}}
+{"command":"shape.drop","params":{"master":"terminator","stencil":"flowchart","page":1,"x":1.5,"y":5.3}}
+{"command":"shape.drop","params":{"master":"process","stencil":"flowchart","page":1,"x":3.9,"y":5.3}}
+{"command":"shape.drop","params":{"master":"process","stencil":"flowchart","page":1,"x":6.3,"y":5.3}}
+{"command":"shape.drop","params":{"master":"decision","stencil":"flowchart","page":1,"x":6.3,"y":3.5}}
+{"command":"shape.drop","params":{"master":"process","stencil":"flowchart","page":1,"x":8.6,"y":3.5}}
+{"command":"shape.drop","params":{"master":"document","stencil":"flowchart","page":1,"x":6.3,"y":1.65}}
+{"command":"shape.drop","params":{"master":"terminator","stencil":"flowchart","page":1,"x":3.9,"y":1.65}}
+{"command":"shape.drop","params":{"master":"subprocess","stencil":"flowchart","page":1,"x":3.9,"y":3.5}}
+{"command":"shape.resize","params":{"id":1,"x":0.75,"y":4.99,"width":1.5,"height":0.62}}
+{"command":"shape.resize","params":{"id":2,"x":3.15,"y":4.9,"width":1.5,"height":0.8}}
+{"command":"shape.resize","params":{"id":3,"x":5.55,"y":4.9,"width":1.5,"height":0.8}}
+{"command":"shape.resize","params":{"id":4,"x":5.55,"y":3.0,"width":1.5,"height":1.0}}
+{"command":"shape.resize","params":{"id":5,"x":7.85,"y":3.1,"width":1.5,"height":0.8}}
+{"command":"shape.resize","params":{"id":6,"x":5.55,"y":1.25,"width":1.5,"height":0.8}}
+{"command":"shape.resize","params":{"id":7,"x":3.15,"y":1.34,"width":1.5,"height":0.62}}
+{"command":"shape.resize","params":{"id":8,"x":3.15,"y":3.1,"width":1.5,"height":0.8}}
+{"command":"shape.set_text","params":{"id":1,"text":"Start"}}
+{"command":"shape.set_text","params":{"id":2,"text":"Gather the requirements"}}
+{"command":"shape.set_text","params":{"id":3,"text":"Draw the flow"}}
+{"command":"shape.set_text","params":{"id":4,"text":"Ready?"}}
+{"command":"shape.set_text","params":{"id":5,"text":"Revise"}}
+{"command":"shape.set_text","params":{"id":6,"text":"Export a PDF"}}
+{"command":"shape.set_text","params":{"id":7,"text":"Share"}}
+{"command":"shape.set_text","params":{"id":8,"text":"Team review"}}
+{"command":"connector.add","params":{"from":{"id":1},"to":{"id":2},"context":"flowchart"}}
+{"command":"connector.add","params":{"from":{"id":2},"to":{"id":3},"context":"flowchart"}}
+{"command":"connector.add","params":{"from":{"id":3},"to":{"id":4},"context":"flowchart"}}
+{"command":"connector.add","params":{"from":{"id":4},"to":{"id":5},"context":"flowchart"}}
+{"command":"connector.add","params":{"from":{"id":5,"point":3},"to":{"id":3,"point":1},"context":"flowchart"}}
+{"command":"connector.add","params":{"from":{"id":4},"to":{"id":6},"context":"flowchart"}}
+{"command":"connector.add","params":{"from":{"id":6},"to":{"id":7},"context":"flowchart"}}
+{"command":"connector.add","params":{"from":{"id":8},"to":{"id":4},"context":"flowchart"}}
+{"command":"shape.set_text","params":{"id":12,"text":"No"}}
+{"command":"shape.set_text","params":{"id":14,"text":"Yes"}}
+{"command":"shape.draw","params":{"page":2,"tool":"rectangle","points":[[0.25,0.25],[9.75,6.25]]}}
+{"command":"shape.draw","params":{"page":2,"tool":"rectangle","points":[[7.35,0.25],[9.75,0.9]]}}
+{"command":"page.background","params":{"background":2,"page":1}}
+{"command":"theme.apply","params":{"theme":"cinderglow","scope":"all"}}
+{"command":"shape.quick_style","params":{"ids":[1,7],"row":5,"column":1}}
+{"command":"shape.quick_style","params":{"ids":[2,3,5],"row":2,"column":2}}
+{"command":"shape.quick_style","params":{"ids":[4],"row":5,"column":4}}
+{"command":"shape.quick_style","params":{"ids":[6],"row":2,"column":4}}
+{"command":"shape.quick_style","params":{"ids":[8],"row":2,"column":6}}
+{"command":"text.format","params":{"ids":[1,7],"color":"#ffffff"}}
+{"command":"text.format","params":{"ids":[2,3,4,5,6,8],"color":"#3a1d14"}}
+{"command":"text.format","params":{"ids":[1,2,3,4,5,6,7,8],"size":12}}
+{"command":"text.format","params":{"ids":[12,14],"size":10}}
+{"command":"shape.format","params":{"ids":[1],"page":2,"fill":"none","line":"#5a2e22","weight":1}}
+{"command":"shape.format","params":{"ids":[2],"page":2,"fill":"#fbf5f0","line":"#5a2e22","weight":1}}
+{"command":"shape.shadow","params":{"ids":[1,2],"page":2,"on":false}}
+{"command":"shape.set_text","params":{"id":2,"page":2,"text":"Review process\nSheet 1 of 1"}}
+{"command":"text.format","params":{"ids":[2],"page":2,"size":8,"color":"#5a2e22"}}
+{"command":"text.format","params":{"ids":[2],"page":2,"start":0,"end":14,"size":12,"bold":true}}
+{"command":"file.save_as","params":{"path":"review-process.diacraft"}}

@@ -4,33 +4,43 @@ use diacraft_doc::{Section, Shape};
 use diacraft_scenejson::{Form, Limits, Read, read, sniff};
 use serde_json::{Value, json};
 
+const LOOP_FILL: &str = "#a5d8ff";
+
 fn opened(elements: &[Value]) -> Read {
     read(&encoded(elements), &Limits::default()).unwrap()
 }
+
 fn counted(r: &Read, class: &str) -> u64 {
     r.report.notes.get(&format!("scenejson_{class}")).map_or(0, |n| n.count)
 }
+
 fn shape(r: &Read, id: u32) -> &Shape {
     r.doc.pages.get(0).unwrap().shapes.iter().find(|s| s.id == id).unwrap()
 }
+
 /// The text of a cell of shape `id`.
 fn word(r: &Read, id: u32, name: &str) -> String {
     shape(r, id).sheet.cells.get(name).unwrap().value.as_ref().unwrap().text().to_owned()
 }
+
 fn near(got: f64, want: f64) {
     assert!((got - want).abs() < 1e-8, "{got} is not {want}");
 }
+
 fn geometry(s: &Shape) -> &Section {
     s.sheet.sections.iter().find(|g| g.name.as_str() == "Geometry").unwrap()
 }
+
 fn geometry_cell(s: &Shape, name: &str) -> f64 {
     geometry(s).cells.get(name).unwrap().value.as_ref().unwrap().number().unwrap()
 }
+
 /// A cell of the first row of a section of shape `id`.
 fn row_cell<'a>(r: &'a Read, id: u32, section: &str, name: &str) -> &'a diacraft_doc::Value {
     let s = shape(r, id).sheet.sections.iter().find(|s| s.name.as_str() == section).unwrap();
     s.rows.first().unwrap().cells.get(name).unwrap().value.as_ref().unwrap()
 }
+
 fn rect_with(fields: Value) -> Value {
     let mut e = rect("a", 0., 0., 96., 48.);
     for (key, value) in fields.as_object().unwrap() {
@@ -110,6 +120,7 @@ fn paged(colour: &str) -> Read {
     let scene = json!({"type":"excalidraw","version":2,"elements":[rect("a",0.,0.,96.,48.)],"appState":{"viewBackgroundColor":colour}});
     read(&serde_json::to_vec(&scene).unwrap(), &Limits::default()).unwrap()
 }
+
 fn back_fill(r: &Read) -> (String, f64) {
     let page = r.doc.pages.get(0).unwrap();
     let back = r.doc.background_chain(page.id)[0];
@@ -206,6 +217,7 @@ fn label_in(owner: &str, x: f64, y: f64) -> Value {
     t["containerId"] = json!(owner);
     t
 }
+
 fn long_path(kind: &str) -> Value {
     let mut a = rect("owner", 0., 0., 200., 0.);
     a["type"] = json!(kind);
@@ -213,9 +225,11 @@ fn long_path(kind: &str) -> Value {
     a["boundElements"] = json!([{"id":"label","type":"text"}]);
     a
 }
+
 fn pin_formula(r: &Read, id: u32) -> Option<String> {
     shape(r, id).sheet.cells.get("PinX").unwrap().formula.text().map(str::to_owned)
 }
+
 /// The share of the path the label's pin follows. The pin itself lies at the saved place whatever the share is.
 fn share_along(r: &Read, id: u32) -> f64 {
     let formula = pin_formula(r, id).unwrap();
@@ -322,8 +336,6 @@ fn a_pen_tap_is_a_disc_of_the_stroke_diameter() {
     assert_eq!(number(&r.doc, 1, "FillPattern"), 1.);
     near(page_number(&r.doc, "PageWidth"), (17. + 48.) / 96.);
 }
-
-const LOOP_FILL: &str = "#a5d8ff";
 
 #[test]
 fn v11_a_stroke_ending_near_its_start_is_closed_and_filled() {

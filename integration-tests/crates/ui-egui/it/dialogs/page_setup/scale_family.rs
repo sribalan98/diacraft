@@ -1,6 +1,6 @@
 //! The Drawing Scale tab of Page Setup laid out as describe it. Three choices, **No scale
 //! (1:1)**, **Pre-defined scale** with a family box (Architectural, Civil Engineering, Metric, Mechanical Engineering) and a scale box of that
-//! family, and **Custom scale**; choosing a family fills the scale box with the family's first scale (census answer CM3: the same on a Letter
+//! family, and **Custom scale**; choosing a family fills the scale box with the family's first scale (the same on a Letter
 //! page and an A4 page). The tab works on the dialog's draft, and OK sends one `page.scale`, one undo step.
 //!
 //! What a test checks is what the window reports of the tab (`pageSetupScale`, `ui.elements`, the accessible names) and the document OK changed.
@@ -13,7 +13,7 @@ use egui::{Pos2, Rect, vec2};
 use egui_kittest::kittest::{NodeT, Queryable};
 use serde_json::{Value, json};
 
-use crate::editing::edit_window;
+use crate::edit::text::editing::edit_window;
 use crate::support::{Rest, Window, click, elements_named, press, run_command};
 
 /// The four families in the order of the family box, each with its first scale and the units that scale writes (`PageScale`, `DrawingScale`).
@@ -88,7 +88,7 @@ fn shown(w: &Window, label: &str) -> String {
     w.get_by_label(label).accesskit_node().value().unwrap_or_else(|| panic!("{label} shows no value"))
 }
 
-/// Each family opens on its first scale, in a US drawing and in an A4 drawing alike, whatever scale the page had (census answer CM3): the
+/// Each family opens on its first scale, in a US drawing and in an A4 drawing alike, whatever scale the page had: the
 /// scale box shows it at once, and OK writes it with the units it is given in.
 #[test]
 fn each_family_opens_on_its_first_scale_in_a_us_drawing_and_an_a4_drawing() {
@@ -183,7 +183,7 @@ fn the_tab_has_three_choices_and_a_family_box_over_a_scale_box() {
     assert_eq!(tab(&w)["choice"], "predefined");
     assert!(is_enabled(&w, "pagesetup.scale.family") && is_enabled(&w, "pagesetup.scale.preset"));
     assert!(!is_enabled(&w, "pagesetup.scale.paper") && !is_enabled(&w, "pagesetup.scale.drawing"), "the custom boxes are greyed");
-    // A US page with no scale chooses Metric, 1 : 1000, as every page does (census answer).
+    // A US page with no scale chooses Metric, 1 : 1000, as every page does.
     assert_eq!(tab(&w)["family"], "metric");
     assert_eq!(tab(&w)["preset"], "metric_1_1000");
     // The family box lists the four families, in order.
@@ -222,8 +222,8 @@ fn the_tab_has_three_choices_and_a_family_box_over_a_scale_box() {
     assert_eq!(w.state().ui_panics(), 0);
 }
 
-/// An A4 drawing with no scale chooses Metric when Pre-defined scale is first chosen (census answer), on its first scale; a page at a
-/// listed scale opens on its own family and scale (ours: the census read no such page).
+/// An A4 drawing with no scale chooses Metric when Pre-defined scale is first chosen, on its first scale; a page at a
+/// listed scale opens on its own family and scale (ours: no such page was observed).
 #[test]
 fn a_metric_page_with_no_scale_chooses_metric_and_a_scaled_page_opens_on_its_own_family() {
     let mut w = drawing_in("metric");
@@ -307,7 +307,7 @@ fn cancel_after_a_family_is_chosen_sends_nothing() {
 fn the_tab_fits_narrow_and_wide_windows_and_can_be_looked_at() {
     let evidence = std::env::var_os("SCALEFAMILY_EVIDENCE").map(std::path::PathBuf::from);
     for size in [[480.0_f32, 420.0], [1280.0, 900.0]] {
-        let textures = crate::stencils::Textures::default();
+        let textures = crate::stencils::stencils::Textures::default();
         let session = diacraft_testkit::fixtures::landscape_session();
         let app = DiacraftApp::new(session, None).with_inline_pictures(bundled_drawer());
         let mut w = crate::support::fast_window_with(app, size, textures.clone());
@@ -329,27 +329,27 @@ fn the_tab_fits_narrow_and_wide_windows_and_can_be_looked_at() {
         if let Some(dir) = &evidence {
             std::fs::create_dir_all(dir).unwrap();
             let tag = format!("{}x{}", size[0], size[1]);
-            crate::stencils::save_png(&dir.join(format!("scale-tab-{tag}.png")), crate::stencils::paint(&w, &textures));
+            crate::stencils::stencils::save_png(&dir.join(format!("scale-tab-{tag}.png")), crate::stencils::stencils::paint(&w, &textures));
             press(&mut w, "pagesetup.scale.family");
             w.rest();
-            crate::stencils::save_png(&dir.join(format!("scale-tab-{tag}-families.png")), crate::stencils::paint(&w, &textures));
+            crate::stencils::stencils::save_png(&dir.join(format!("scale-tab-{tag}-families.png")), crate::stencils::stencils::paint(&w, &textures));
             press(&mut w, "pagesetup.scale.family.metric");
             w.rest();
             press(&mut w, "pagesetup.scale.preset");
             w.rest();
-            crate::stencils::save_png(&dir.join(format!("scale-tab-{tag}-metric.png")), crate::stencils::paint(&w, &textures));
+            crate::stencils::stencils::save_png(&dir.join(format!("scale-tab-{tag}-metric.png")), crate::stencils::stencils::paint(&w, &textures));
             let at = rect_of(&w, "pagesetup.scale.metric_1_1000").center();
             click(&mut w, at);
             w.rest();
             press(&mut w, "pagesetup.scale.custom");
             w.rest();
-            crate::stencils::save_png(&dir.join(format!("scale-tab-{tag}-custom.png")), crate::stencils::paint(&w, &textures));
+            crate::stencils::stencils::save_png(&dir.join(format!("scale-tab-{tag}-custom.png")), crate::stencils::stencils::paint(&w, &textures));
         }
         assert_eq!(w.state().ui_panics(), 0);
     }
 }
 
-// ----: Pre-defined scale opens on Metric, 1 : 1000 (census answer) -------------------------
+// ---- Pre-defined scale opens on Metric, 1 : 1000 -------------------------------------
 
 /// The custom scale's boxes as the window reports them: the two lengths and their units.
 fn custom(w: &Window) -> Value {

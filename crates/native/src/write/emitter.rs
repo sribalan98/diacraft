@@ -1,23 +1,35 @@
+//! A model written, a part at a time, as a package: the writer holds what the codec hands over, and keeps what the later steps need.
+
+mod start;
+
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
 
 use diacraft_container::par::{self, Failed, Lane};
+use diacraft_container::zip::{Archive, ArchiveWriter, Bytes, Method, Pack, Packed, pack};
+use diacraft_container::{ContainerError, Work};
+use diacraft_doc::{Document, Part, PartRole};
+use diacraft_sheetxml::model::{CodecError, PartLists, PartRole as SavedRole, SaveThreads, SavedOwned, Stamp, save_parts_owned, stamp_of_bytes};
 
 use crate::blobs::stored;
 use crate::decoded::{BlobRecord, Decoded, EntryRecord, ExtraRecord, PartRecord, Print, blobs_named_bytes};
 use crate::error::NativeError;
+use crate::kind::{DEFLATE_LEVEL, format_of};
 use crate::limits::{Limits, directory_bytes, part_cap};
 use crate::manifest::{self, Row};
 use crate::names::{DOCUMENT, MANIFEST, MIMETYPE, NativeJudge, PREVIEW, STATE, role, valid_entry_name};
 use crate::numbering::Numbering;
 use crate::state::{self, State, highest_ids};
 
+use super::{Input, Meter, Prior, SharedTable, Wanted, WriteOptions, written_by};
+use start::{Starting, check_preview, split_natives};
+
 /// The most bytes of a preview picture: it is at most 256 pixels on its longer side, and this is a few times the largest such picture.
-const PREVIEW_MAX: usize = 4 << 20;
+pub(super) const PREVIEW_MAX: usize = 4 << 20;
 /// The first bytes of every PNG picture.
-const PNG_SIGNATURE: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
+pub(super) const PNG_SIGNATURE: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
 /// The most bytes of a word in a manifest row (a role, a media type): what a reader accepts.
 const WORD_MAX: usize = crate::manifest::WORD_MAX;
 
@@ -45,10 +57,14 @@ pub struct Written {
     pub decoded: Decoded,
     /// How many entries were copied as they were: pages, masters, blobs, parts of unknown roles and the preview.
     pub copied: usize,
+    /// What the open of the package leaves of the pool of the model, at the limits of the write: bytes that an edit of the drawing may still add before a save refuses it.
+    pub room: u64,
 }
 
 /// What a write has of an entry in the lane, to be written in its place: an entry compressed (or checksummed) apart, or one of the previous package copied as it is.
 enum Done {
+    Packed { name: String, data: Bytes, how: Pack, packed: Result<Packed, ContainerError>, charged: u64 },
+    Copy { index: usize, name: String, charged: u64 },
 }
 
 /// A part of an unknown role, as the package writes it: its row and its bytes, as held in the model.
@@ -57,6 +73,15 @@ struct Native {
     bytes: Arc<[u8]>,
 }
 
+/// The copy, the count and the blobs of one kind of part: the pages or the masters.
+#[derive(Default)]
+struct Parts {
+    /// For each part of the kind, in order, the entry of the previous package to copy it from, or `None` to write it.
+    copy: Vec<Option<usize>>,
+    /// How many of them were handed over.
+    done: usize,
+    /// The blob numbers each one names.
+    blobs: Named,
 }
 
 /// A model written, a part at a time, as a package: the writer holds what the codec hands over, and keeps what the later steps need.
@@ -69,6 +94,12 @@ struct Emitter<'a, 'p, 'l, 's, 'e> {
     doc: &'a Document,
     table: SharedTable,
     natives: Vec<Native>,
+    pub(super) state: Vec<u8>,
+    prior: Option<Prior<'p>>,
+    lists: Option<PartLists>,
+    /// The pages and masters of the package, in the order the codec hands them over.
+    pages: Parts,
+    masters: Parts,
     preview: Preview,
     /// The bytes of the previous package's preview when it is written again ([`Preview::Reread`]): read before the manifest is made, since the manifest lists the entry.
     kept_preview: Vec<u8>,
@@ -174,12 +205,16 @@ impl Emitter<'_, '_, '_, '_, '_> {
                 }
             }
             let data = match data {
+                Input::Lent(bytes) => Bytes::Owned(bytes.to_vec()),
+                Input::Owned(bytes) => Bytes::Owned(bytes),
+                Input::Shared(bytes) => Bytes::Shared(bytes),
             };
             let name = name.to_owned();
             let make = move || {
                 let packed = pack(&name, data.bytes(), how);
                 // The bytes of an entry that was deflated are no use any more: they are let go here and not when the entry is written.
                 let data = match &packed {
+                    Ok(p) if p.method() == Method::Deflated => Bytes::Owned(Vec::new()),
                     _ => data,
                 };
                 Done::Packed { name, data, how, packed, charged: charge }
@@ -200,6 +235,7 @@ impl Emitter<'_, '_, '_, '_, '_> {
         let before = self.writer.written_bytes();
         match how {
             Pack::Stored => self.writer.add(name, bytes, Method::Stored)?,
+            _ => self.writer.add_at_level(name, bytes, DEFLATE_LEVEL).map(drop)?,
         }
         self.grew(before, name, worst)
     }
@@ -248,6 +284,7 @@ impl Emitter<'_, '_, '_, '_, '_> {
 
     /// An entry of `len` inflated bytes is about to be written: `ahead` says it is one the lists gave before (and is no more than they said, so the total does not
     /// move), and the total, written and still to come, is held to the package cap.
+    pub(super) fn written(&mut self, len: u64, ahead: bool) -> Result<(), NativeError> {
         if ahead {
             self.ahead = self.ahead.saturating_sub(len);
         }
@@ -325,7 +362,7 @@ impl Emitter<'_, '_, '_, '_, '_> {
         self.decide(&lists, document, stamp);
         // The manifest lists every entry, in the order they are written.
         let rows = self.rows(&lists);
-        let manifest = manifest::write(self.options.kind, &written_by(&self.options.written_by), &rows)?;
+        let manifest = manifest::write(format_of(self.doc), self.options.kind, &written_by(&self.options.written_by), &rows)?;
         let kind = self.options.kind.media_type();
         self.add_stored(MIMETYPE, kind.as_bytes(), false)?;
         self.add_xml(MANIFEST, &manifest, false)?;
@@ -390,9 +427,12 @@ impl Emitter<'_, '_, '_, '_, '_> {
         } else {
             Preview::None
         };
+        self.pages.copy = pages;
+        self.masters.copy = masters;
     }
 
     /// What is done about the preview of the previous package for a write whose drawing is what it read (2.8: "copies the preview as it was"): the entry is **copied** when it is one to
+    /// copy; and when another tool zipped it (its headers are not this writer's, so nothing of that package is copied) its bytes are **read and written again**, stored, so that a
     /// file does not lose its picture to its first save. A preview that is no PNG, is larger than a preview may be, or does not inflate to what its entry states is left out, as a
     /// writer MAY (2.8): the save is made without it.
     fn previous_preview(&mut self) -> Preview {
@@ -402,30 +442,12 @@ impl Emitter<'_, '_, '_, '_, '_> {
         if let Some(index) = prior.copyable(record, Wanted::Stored) {
             return Preview::Copy(index);
         }
-        let Some(index) = prior.verified(record) else { return Preview::None };
-        let size = prior.archive.entries().get(index).map_or(u64::MAX, |e| e.size);
-        // A preview is a few kilobytes: when the memory cannot spare it either, the save goes on without one.
-        if size > big(PREVIEW_MAX) || self.meter.take(size).is_err() {
-            return Preview::None;
-        }
-        // **Into a buffer of the size that was charged**, made once and fallibly: a stream that holds more than the entry states (a crafted entry states 1 KB and inflates to what the
-        // container's own limits allow) fails at the first byte past the buffer, and nothing is allocated that the meter did not see.
-        let len = usize::try_from(size).unwrap_or(usize::MAX);
-        let mut bytes: Vec<u8> = Vec::new();
-        let filled = bytes.try_reserve_exact(len).is_ok() && {
-            bytes.resize(len, 0);
-            prior.archive.inflate_into(index, &mut bytes, &mut self.work).is_ok()
-        };
-        match filled {
-            true if bytes.starts_with(&PNG_SIGNATURE) => {
+        match prior.preview(&mut self.meter, &mut self.work) {
+            Some(bytes) => {
                 self.kept_preview = bytes;
                 Preview::Reread
             }
-            // Not a PNG, or bytes that do not inflate to what the entry states (a checksum that fails): the preview is left out, which 2.8 allows, and the save is made.
-            _ => {
-                self.meter.give(size);
-                Preview::None
-            }
+            None => Preview::None,
         }
     }
 
@@ -445,14 +467,40 @@ impl Emitter<'_, '_, '_, '_, '_> {
     }
 
     fn page(&mut self, name: &str, bytes: Vec<u8>) -> Result<(), NativeError> {
+        let at = self.pages.done;
+        self.pages.done += 1;
+        let page = self.doc.pages.get(at).map(|p| Arc::as_ptr(p).addr());
+        let copy = self.pages.copy.get(at).copied().flatten().map(|index| {
+            (index, self.prior.as_ref().zip(page).and_then(|(prior, address)| prior_blobs(address, &prior.pages, &prior.decoded.pages)))
+        });
+        let blobs = self.part(name, bytes, copy)?;
+        self.pages.blobs.push(blobs);
         Ok(())
     }
 
     fn master(&mut self, name: &str, bytes: Vec<u8>) -> Result<(), NativeError> {
+        let at = self.masters.done;
+        self.masters.done += 1;
+        let master = self.doc.masters.get(at).map(|m| Arc::as_ptr(m).addr());
+        let copy = self.masters.copy.get(at).copied().flatten().map(|index| {
+            (index, self.prior.as_ref().zip(master).and_then(|(prior, address)| prior_blobs(address, &prior.masters, &prior.decoded.masters)))
+        });
+        let blobs = self.part(name, bytes, copy)?;
+        self.masters.blobs.push(blobs);
+        Ok(())
+    }
+
+    fn part(&mut self, name: &str, bytes: Vec<u8>, copy: Option<(usize, Option<Vec<u32>>)>) -> Result<Option<Vec<u32>>, NativeError> {
+        match copy {
+            Some((index, blobs)) => {
+                self.copy(index, false)?;
+                Ok(blobs)
             }
             None => {
                 let blobs = blobs_named_bytes(&bytes);
                 self.add_entry(name, Input::Owned(bytes), Pack::Level(DEFLATE_LEVEL), false)?;
+                Ok(blobs)
+            }
         }
     }
 
@@ -514,11 +562,20 @@ impl Emitter<'_, '_, '_, '_, '_> {
     }
 }
 
+pub(super) fn big(n: usize) -> u64 {
+    u64::try_from(n).unwrap_or(u64::MAX)
 }
 
 /// The addresses of the objects of a list, each with the index it stands at.
 fn addresses<T>(records: &[PartRecord<T>]) -> HashMap<usize, usize> {
     records.iter().enumerate().map(|(i, r)| (Arc::as_ptr(&r.object).addr(), i)).collect()
+}
+
+/// The blobs the part whose model object is at `address` names, as remembered in `records`.
+fn prior_blobs<T>(address: usize, by_address: &HashMap<usize, usize>, records: &[PartRecord<T>]) -> Option<Vec<u32>> {
+    by_address.get(&address).and_then(|at| records.get(*at)).and_then(|record| record.blobs.clone())
+}
+
 /// The record of the page or master at `address` that is written under `name`, **when it is as it was read**: its model object is the one decoded, it was held in an entry of that
 /// name that the previous package still holds as it was read, its root `id` is the one the list gives, and every blob it names is still the very allocation it was, at the same
 /// number. Whoever zipped the package, and in whatever method: that is a question of the entry's bytes and not of its headers, which only a copy as it is asks of ([`Prior::copyable`]).
@@ -553,6 +610,7 @@ fn row_media_type(media_type: &str) -> &str {
         media_type
     } else {
         "application/octet-stream"
+    }
 }
 
 /// The default role word of a part that holds none of its own (a part made by a reader of another format): the spec's word for the role.
@@ -602,12 +660,15 @@ fn native_of(part: &Part, limits: &Limits) -> Result<Native, NativeError> {
     Ok(Native { row: Row { path: name.to_owned(), role: word.to_owned(), required: false, media_type, extra }, bytes: Arc::clone(&part.bytes) })
 }
 
+/// Writes `doc` as a `.diacraft` package. The module documentation of `crates/native/src/write.rs` says what is written, in what order, and what is copied from `previous`.
 ///
 /// `state` is the ledger and content stamp the drawing's session holds (2.7): the ledger is written raised to the highest shape `id` of each page, and no row for a page
+/// the drawing lacks. A drawing that holds parts of a newer version's roles (parts of [`Format::Native`](diacraft_doc::Format::Native)) writes each at its own path with its manifest row (5.2).
 pub fn write(doc: &Document, state: &State, previous: Option<&Previous<'_>>, options: &WriteOptions) -> Result<Written, NativeError> {
     write_threads(doc, state, previous, options, 1)
 }
 
+/// [`write`](fn@write) **on up to `threads` threads**: the entries are deflated on workers while the next part is made, and written in the order they were given; the codec makes the
 /// parts of its first pass together and holds the ones that fit for its second. **The package is the same bytes at any number of threads**, and so is every refusal. 1 is the
 /// single-threaded write, which makes no thread.
 pub fn write_threads(
@@ -639,19 +700,52 @@ fn write_in<'s, 'e>(
     threads: usize,
 ) -> Result<Written, NativeError> {
     let limits = &options.limits;
+    check_preview(options.preview.as_deref())?;
+    let (natives, working) = split_natives(doc, limits)?;
     let mut meter = Meter { left: limits.max_memory };
     let mut work = Work::default();
     let prior = open_prior(previous, limits, &mut meter, &mut work)?;
     let page_ids: Vec<u32> = doc.pages.iter().map(|p| p.id).collect();
     let state_bytes = state::write(state, &page_ids, &highest_ids(doc))?;
     let table = SharedTable(Rc::new(RefCell::new(Numbering::new(doc.parts.iter()))));
+    let mut emitter = Emitter::new(options, &working, pipe, table.clone(), natives, state_bytes, Starting { meter, work, prior });
+    let mut sink = table;
+    let room = save_codec(&mut emitter, &working, &mut sink, limits, threads)?;
+    finish_write(emitter, &working, &sink, limits, room)
+}
+
+/// The codec's save of the parts, the room for its first pass given back, its refusal, the entries after the parts and the lane's drain.
+fn save_codec(
+    emitter: &mut Emitter<'_, '_, '_, '_, '_>,
+    working: &Document,
+    sink: &mut SharedTable,
+    limits: &Limits,
+    threads: usize,
+) -> Result<u64, NativeError> {
+    // What the codec may hold of parts beside the one in hand is taken from the meter for as long as it holds it.
+    let keep = if emitter.pipe.is_some() { keep_of(emitter.meter.left) } else { 0 };
+    let keep = if keep > 0 && emitter.meter.take(keep).is_ok() { keep } else { 0 };
+    let saved = save_parts_owned(working, sink, &limits.container, SaveThreads { threads, keep }, &mut |part| emitter.emit(part));
     emitter.meter.give(keep);
     if let Some(failure) = emitter.failure.take() {
         return Err(failure);
     }
-    saved?;
+    let room = saved?;
     emitter.finish()?;
     emitter.drain()?;
+    Ok(room)
+}
+
+/// What the emitter made of the package, its size checked against the file's cap, and what a write remembers of it.
+fn finish_write(
+    mut emitter: Emitter<'_, '_, '_, '_, '_>,
+    working: &Document,
+    sink: &SharedTable,
+    limits: &Limits,
+    room: u64,
+) -> Result<Written, NativeError> {
+    let (copied, lists, page_blobs, master_blobs) =
+        (emitter.copied, emitter.lists.clone(), std::mem::take(&mut emitter.pages.blobs), std::mem::take(&mut emitter.masters.blobs));
     let natives = std::mem::take(&mut emitter.natives);
     let preview = emitter.preview;
     let document_stamp = emitter.document_stamp;
@@ -661,11 +755,17 @@ fn write_in<'s, 'e>(
     }
     let lists = lists.ok_or(NativeError::Unwritable("the codec handed over no document part"))?;
     let made = Made { document_stamp, lists: &lists, named: (page_blobs, master_blobs), natives: &natives, preview: preview != Preview::None };
-    Ok(Written { bytes, decoded, copied })
+    let decoded = remember(&bytes, working, &sink.0.borrow(), made, limits)?;
+    Ok(Written { bytes, decoded, copied, room })
 }
 
 /// The previous package's directory, when there is one that is whole: a package that cannot be read is no package to copy from, and the write goes on without it.
-fn open_prior<'p>(previous: Option<&Previous<'p>>, limits: &Limits, meter: &mut Meter, work: &mut Work) -> Result<Option<Prior<'p>>, NativeError> {
+pub(super) fn open_prior<'p>(
+    previous: Option<&Previous<'p>>,
+    limits: &Limits,
+    meter: &mut Meter,
+    work: &mut Work,
+) -> Result<Option<Prior<'p>>, NativeError> {
     let Some(previous) = previous else { return Ok(None) };
     let len = big(previous.bytes.len());
     if len > limits.max_file_bytes {
@@ -686,6 +786,7 @@ fn open_prior<'p>(previous: Option<&Previous<'p>>, limits: &Limits, meter: &mut 
         archive,
     }))
 }
+
 /// What the package just written says of itself, for the next write to copy from: read from its own directory.
 fn remember(bytes: &[u8], doc: &Document, table: &Numbering, made: Made<'_>, limits: &Limits) -> Result<Decoded, NativeError> {
     let Made { document_stamp, lists, named, natives, preview } = made;
@@ -713,3 +814,4 @@ fn remember(bytes: &[u8], doc: &Document, table: &Numbering, made: Made<'_>, lim
         out.preview = Some(entry(PREVIEW)?);
     }
     Ok(out)
+}

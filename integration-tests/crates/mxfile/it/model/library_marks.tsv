@@ -1,0 +1,47 @@
+case	first	second	third
+the_marks_say_how_many_rows_the_style_gave_the_shape_and_where_its_label_is	shape=mxgraph.flowchart.annotation_1;points=[[0,0.5],[1,0.5]];	2	inside
+the_marks_say_how_many_rows_the_style_gave_the_shape_and_where_its_label_is	shape=mxgraph.flowchart.annotation_1;points=[];	0	inside
+the_marks_say_how_many_rows_the_style_gave_the_shape_and_where_its_label_is	shape=mxgraph.flowchart.annotation_1;connectable=0;	0	inside
+the_marks_say_how_many_rows_the_style_gave_the_shape_and_where_its_label_is	shape=mxgraph.flowchart.annotation_2;labelPosition=right;	standard	own
+the_marks_say_how_many_rows_the_style_gave_the_shape_and_where_its_label_is	shape=mxgraph.flowchart.annotation_2;verticalLabelPosition=bottom;	standard	own
+the_marks_say_how_many_rows_the_style_gave_the_shape_and_where_its_label_is	shape=mxgraph.flowchart.annotation_1;horizontal=0;	standard	own
+the_marks_say_how_many_rows_the_style_gave_the_shape_and_where_its_label_is	shape=mxgraph.flowchart.annotation_1;labelPosition=center;verticalLabelPosition=middle;	standard	inside
+dlib_v11_the_reader_marks_a_block_arrow_for_the_master_its_values_choose	shape=mxgraph.arrows2.arrow;dy=0.6;dx=40;notch=0;direction=north;	arrows.up	
+dlib_v11_the_reader_marks_a_block_arrow_for_the_master_its_values_choose	shape=mxgraph.arrows2.arrow;dy=0.6;dx=40;notch=0;flipH=1;	arrows.right	
+dlib_v11_the_reader_marks_a_block_arrow_for_the_master_its_values_choose	shape=mxgraph.arrows2.arrow;dy=0.6;dx=40;notch=0;direction=west;	arrows.left	
+dlib_v11_the_reader_marks_a_block_arrow_for_the_master_its_values_choose	shape=mxgraph.arrows2.arrow;dy=0.6;dx=40;notch=15;direction=south;		
+dlib_v11_the_reader_marks_a_block_arrow_for_the_master_its_values_choose	shape=mxgraph.arrows2.arrow;dy=0;dx=30;notch=30;	chevron	
+dlib_v11_the_reader_marks_a_block_arrow_for_the_master_its_values_choose	shape=mxgraph.arrows2.arrow;dy=0;dx=10;notch=0;		
+dlib_v11_the_reader_marks_a_block_arrow_for_the_master_its_values_choose	shape=mxgraph.arrows2.calloutArrow;		
+dlib_v11_the_reader_marks_a_block_arrow_for_the_master_its_values_choose	shape=mxgraph.arrows2.arrow;	arrows.right	
+dlib_v11_the_reader_marks_a_block_arrow_for_the_master_its_values_choose	shape=mxgraph.arrows2.arrow;notch=30;notch=0;	arrows.right	
+dlib_v11_the_reader_marks_a_block_arrow_for_the_master_its_values_choose	shape=mxgraph.arrows2.arrow;dy=0;notch=30;dy=none;	arrows.notched	
+dlib_v11_the_reader_marks_a_block_arrow_for_the_master_its_values_choose	shape=mxgraph.arrows2.twoWayArrow;direction=south;	arrows.up-down	
+dlib_v11_the_reader_marks_a_block_arrow_for_the_master_its_values_choose	shape=mxgraph.arrows2.quadArrow;direction=west;	arrows.four-way	
+dlib_v11_the_reader_marks_a_block_arrow_for_the_master_its_values_choose	shape=mxgraph.arrows2.stripedArrow;direction=north;		
+dlib_v11_the_reader_marks_a_block_arrow_for_the_master_its_values_choose	shape=mxgraph.basic.star;	decorative.star-5	
+dlib_v11_the_reader_marks_a_block_arrow_for_the_master_its_values_choose	shape=mxgraph.basic.document;		
+dlib_v11_the_reader_marks_a_block_arrow_for_the_master_its_values_choose	shape=mxgraph.basic.rect;direction=south;		
+a_block_arrow_that_stays_a_box_keeps_its_direction_shaft_and_notch	shape=mxgraph.arrows2.arrow;dy=0;dx=10;notch=0;	dy=0;notch=0	
+a_block_arrow_that_stays_a_box_keeps_its_direction_shaft_and_notch	shape=mxgraph.arrows2.arrow;notch=15;dy=0.6;direction=south;	direction=south;dy=0.6;notch=15	
+a_block_arrow_that_stays_a_box_keeps_its_direction_shaft_and_notch	shape=mxgraph.arrows2.calloutArrow;direction=west;	direction=west	
+a_block_arrow_that_stays_a_box_keeps_its_direction_shaft_and_notch	shape=mxgraph.arrows2.calloutArrow;		
+a_block_arrow_that_stays_a_box_keeps_its_direction_shaft_and_notch	shape=mxgraph.arrows2.arrow;dy=deep;notch=1e999;direction=up;		
+a_block_arrow_that_stays_a_box_keeps_its_direction_shaft_and_notch	shape=mxgraph.arrows2.arrow;direction=north;		
+a_block_arrow_that_stays_a_box_keeps_its_direction_shaft_and_notch	shape=mxgraph.basic.document;direction=south;dy=3;		
+dlib_v12_the_reader_marks_bpmn_and_c4_cells_for_their_masters	shape=mxgraph.bpmn.event;outline=end;symbol=terminate2;	bpmn.end-event	
+dlib_v12_the_reader_marks_bpmn_and_c4_cells_for_their_masters	shape=mxgraph.bpmn.event;outline=catching;symbol=timer;	bpmn.intermediate-event	outline=catching
+dlib_v12_the_reader_marks_bpmn_and_c4_cells_for_their_masters	shape=mxgraph.bpmn.gateway2;outline=none;symbol=none;gwType=exclusive;	bpmn.gateway	
+dlib_v12_the_reader_marks_bpmn_and_c4_cells_for_their_masters	shape=mxgraph.bpmn.shape;outline=none;symbol=parallelGw;	bpmn.gateway	symbol=parallelGw
+dlib_v12_the_reader_marks_bpmn_and_c4_cells_for_their_masters	shape=mxgraph.bpmn.task2;	bpmn.task	
+dlib_v12_the_reader_marks_bpmn_and_c4_cells_for_their_masters	shape=mxgraph.bpmn.task;bpmnShapeType=none;	bpmn.task	
+dlib_v12_the_reader_marks_bpmn_and_c4_cells_for_their_masters	shape=mxgraph.bpmn.task;bpmnShapeType=subprocess;	bpmn.sub-process	
+dlib_v12_the_reader_marks_bpmn_and_c4_cells_for_their_masters	shape=mxgraph.bpmn.data2;	bpmn.data-object	
+dlib_v12_the_reader_marks_bpmn_and_c4_cells_for_their_masters	shape=mxgraph.c4.person2;	c4.person	
+a_bpmn_or_c4_box_keeps_the_values_that_drew_it	shape=mxgraph.bpmn.task;bpmnShapeType=transaction;taskMarker=user;	bpmnShapeType=transaction;taskMarker=user	
+a_bpmn_or_c4_box_keeps_the_values_that_drew_it	shape=mxgraph.bpmn.shape;symbol=message;outline=none;	outline=none;symbol=message	
+a_bpmn_or_c4_box_keeps_the_values_that_drew_it	shape=mxgraph.bpmn.gateway2;gwType=parallel;direction=south;	direction=south;gwType=parallel	
+a_bpmn_or_c4_box_keeps_the_values_that_drew_it	shape=mxgraph.c4.person2;direction=north;	direction=north	
+a_bpmn_or_c4_box_keeps_the_values_that_drew_it	shape=mxgraph.bpmn.conversation2;		
+a_bpmn_or_c4_box_keeps_the_values_that_drew_it	shape=mxgraph.bpmn.event;outline=a b;direction=up;		
+a_bpmn_or_c4_box_keeps_the_values_that_drew_it	shape=mxgraph.office.thing;outline=end;direction=north;		

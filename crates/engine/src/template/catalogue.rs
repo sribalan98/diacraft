@@ -6,17 +6,25 @@ mod engineering;
 mod flowchart;
 mod general;
 mod maps_floor_plans;
+mod measure;
 mod network;
 mod schedule;
+mod seed;
 mod software_database;
+mod start;
+pub(crate) mod template_spec;
 
-pub const ORG_CHART_SEED: &str = "orgchart.executive";
-pub(super) const KEYWORDS: &[(&str, &str)] =
-    pub(super) fn keywords(&self) -> &'static str {
+pub use seed::Seed;
+pub use start::Start;
+
+pub use template_spec::{TemplateSpec, system_units};
+
 use crate::stencil::Units;
 use diacraft_units::Unit;
+pub(crate) use measure::Measure;
+use measure::{cm, foot, metre, pt};
+pub(crate) use seed::ORG_CHART_SEED;
 use std::sync::LazyLock;
-
 
 const US_PAGE: PageSpec = PageSpec {
     name: "Page-1",
@@ -34,9 +42,13 @@ const US_PAGE: PageSpec = PageSpec {
     layers: &[],
     theme: None,
 };
+
 const METRIC_PAGE: PageSpec =
     PageSpec { size: "a4", extent: (mm(297.0), mm(210.0)), scale: (mm(1.0), mm(1.0)), margin: mm(6.35), avenue: (mm(7.5), mm(7.5)), ..US_PAGE };
 
+/// The built-in stencils a blank drawing opens, in the Shapes window's order: Basic Shapes, where the reference application opens none.
+/// It is the drawing's own list, as a template's is: it makes `basic` the default of
+/// nothing else.
 const BLANK_STENCILS: &[&str] = &["basic"];
 
 pub const BLANK: TemplateSpec = TemplateSpec {
@@ -129,10 +141,10 @@ pub struct PageSpec {
 }
 
 impl PageSpec {
-    /// A scale cell as a start in `units` writes it (owner ruling 2026-11-30): on a US page a length in inches is in fractional inches
+    /// A scale cell as a start in `units` writes it: on a US page a length in inches is in fractional inches
     /// (`IN_F`), as the reference's US templates hold their scale, so the page measures in Inches; a length in feet, and every metric page, are as
     /// the template gives them.
-    pub fn scale_cell(&self, cell: Measure, units: Units) -> Measure {
+    pub(super) fn scale_cell(&self, cell: Measure, units: Units) -> Measure {
         match cell.1 {
             Some(Unit::Inch) if units == Units::Us => Measure(cell.0, Some(Unit::InchFine)),
             _ => cell,
@@ -148,21 +160,11 @@ impl PageSpec {
 const fn mm(n: f64) -> Measure {
     Measure(n, Some(Unit::Millimetre))
 }
+
 const fn inch(n: f64) -> Measure {
     Measure(n, Some(Unit::Inch))
 }
-const fn foot(n: f64) -> Measure {
-    Measure(n, Some(Unit::Foot))
-}
-const fn metre(n: f64) -> Measure {
-    Measure(n, Some(Unit::Metre))
-}
-const fn cm(n: f64) -> Measure {
-    Measure(n, Some(Unit::Centimetre))
-}
-const fn pt(n: f64) -> Measure {
-    Measure(n, Some(Unit::Point))
-}
+
 const fn scalar(n: f64) -> Measure {
     Measure(n, None)
 }
@@ -179,8 +181,6 @@ const fn metric(import_key: &'static str, stencils: &'static [&'static str], pag
     Start { units: Units::Metric, ..us(import_key, stencils, page) }
 }
 
-/// The built-in stencils a blank drawing opens, in the Shapes window's order: Basic Shapes, by the owner's ruling of 2026-12-03, where the reference application opens none.
-/// It is the drawing's own list, as a template's is: it makes `basic` the default of nothing else.
 pub fn registered() -> &'static [TemplateSpec] {
     static ALL: LazyLock<Vec<TemplateSpec>> = LazyLock::new(|| {
         [
@@ -221,7 +221,7 @@ pub fn is_path(key: &str) -> bool {
 }
 
 /// Looks up an extended-properties template filename without accessing a filesystem.
-pub fn from_import_name(key: &str) -> Option<(&'static TemplateSpec, Units)> {
+pub(crate) fn from_import_name(key: &str) -> Option<(&'static TemplateSpec, Units)> {
     if key.is_empty() || key.len() > 128 {
         return None;
     }
@@ -256,7 +256,4 @@ pub fn origin(doc: &diacraft_doc::Document) -> Option<(&'static TemplateSpec, Un
         let [RawNode::Text(name)] = el.children.as_slice() else { return None };
         from_import_name(name)
     })
-}
-
-pub(super) fn measurement_units(locale: &str) -> Units {
 }

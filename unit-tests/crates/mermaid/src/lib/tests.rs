@@ -1,4 +1,4 @@
-//! The reader held to whole texts: the test vectors of as far as they are the reader's, and its limits. The engine's tests hold the drawings.
+//! The reader held to whole texts: the test vectors as far as they are the reader's, and its limits. The engine's tests hold the drawings.
 
 mod limits;
 mod links;
@@ -110,6 +110,14 @@ fn a_click_is_counted_and_nothing_of_it_is_kept() {
     assert_eq!(noted(&chart, "mermaid_click_ignored"), (2, vec!["A".to_owned(), "B".to_owned()]));
     assert_eq!(chart.nodes.len(), 2);
     assert!(!format!("{chart:?}").contains("example"));
+}
+
+/// The `;` of an entity code ends no statement, in what a click would call as anywhere else.
+#[test]
+fn an_entity_code_in_a_click_does_not_end_the_line() {
+    let chart = chart("flowchart LR\nA-->B\nclick A call cb(#35;x) \"tip\"\nclick B call cb(x); C");
+    assert_eq!(noted(&chart, "mermaid_click_ignored"), (2, vec!["A".to_owned(), "B".to_owned()]));
+    assert_eq!(chart.nodes.len(), 3);
 }
 
 /// A header alone is a flowchart with nothing in it.

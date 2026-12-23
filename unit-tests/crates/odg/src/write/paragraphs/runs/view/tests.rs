@@ -1,3 +1,7 @@
+use super::super::*;
+use super::*;
+use crate::write::paragraphs::runs::tests::*;
+
 #[test]
 fn the_plan_is_linear_in_the_paragraphs() {
     let make = |n: usize| -> (Vec<View>, Vec<View>) {
@@ -40,3 +44,4 @@ fn the_runs_of_a_paragraph_join_where_the_rows_are_alike_and_are_never_empty() {
     // A row that is not in the sheet, or has no cell, is a run with no style, and a text with no run that has a style has no runs.
     let (out, _) = viewed(&both, vec![TextPart::Cp(9), plain("ab")]);
     assert!(out.unwrap()[0].runs.is_empty());
+}

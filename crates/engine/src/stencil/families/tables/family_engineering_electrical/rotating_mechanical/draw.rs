@@ -1,4 +1,4 @@
-//! Our own figures of the Rotating Equipment and Mechanical Functions masters, written from the words of each look in
+//! Our own figures of the Rotating Equipment and Mechanical Functions masters, written from the words of each look
 //! (M18) and the points it records (`facts.rs`).
 
 use super::super::kit::{Cv, P, polar};

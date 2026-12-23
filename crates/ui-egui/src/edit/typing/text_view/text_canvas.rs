@@ -1,21 +1,7 @@
-//! How the open text editor looks (the 0.2.5 plan's G8): **the text is edited where the shape shows it, as the shape shows it.**
-//!
-//! **What is drawn.** The renderer lays the text out and draws it ([`Renderer::shape_text`], [`Renderer::render_text`]) with the code that draws the page, in the shape's own faces,
-//! sizes, colours, alignment, margins and bullets, in the shape's text block. So what is typed stands where, and looks as, the label that is committed from it. The characters
-//! shown while typing are those of the drawing as it will be once they are sent, made on a copy (`preview`), so that a block sized from its text is that size while typing. Under
-//! the editor the page is drawn again across both the committed label and the upright edit, with that shape's text left out.
-//!
-//! **The text edit is egui's** (the caret, selection and keys, Left and Right by the screen for right-to-left text, an input method's composition), given a galley whose rows and
-//! characters stand where the renderer put them (`galley`), with letters that are never seen. A caret in it is where the drawn text has the character.
-//!
-//! **Look** (owner, 2026-11-27: DiaCraft's colours): the selection is pale blue behind the text, the caret teal, and the text block has a dotted teal outline. The window draws no
-//! box over the shape. A shape or block turned on the page is edited upright over its middle.
-//!
-//! **After the edit ends** the page's new picture comes from a thread of its own, so the committed text is drawn over the block until that picture is on the screen (`Linger`): the
-//! first frame after Escape or a click on the page already shows the new text.
+//! What the editor draws with, and what it drew.
 
 use std::borrow::Cow;
-use std::ops::{Range, RangeInclusive};
+use std::ops::Range;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -23,38 +9,29 @@ use diacraft_engine::Session;
 use diacraft_engine::doc::Document;
 use diacraft_engine::draw::{set_text_range, shown_text_view};
 use diacraft_engine::measure::SharedFonts;
-use diacraft_render::{Laid, Limits, Renderer, ShapeText, View};
+use diacraft_render::{Laid, Limits, Renderer, View};
 use egui::text::{LayoutJob, TextFormat};
-use egui::{Color32, ColorImage, Context, Galley, Painter, Pos2, Rect, Shape, Stroke, TextureHandle, TextureOptions, Ui, pos2, vec2};
-use kurbo::{Affine, Point, Rect as PaperRect};
+use egui::{Color32, Galley, Pos2, Rect, Shape, Ui, pos2, vec2};
+use kurbo::{Affine, Rect as PaperRect};
 
-use super::Cx;
-use super::bidi_text::{self, EditorLook};
-use super::text::{NewBox, changed_range, is_storable, storable};
-use crate::canvas::page_drawing::PageFrame;
-use crate::proof::squiggles;
-use crate::theme::Tokens;
+use super::{Board, Drawn, Key, PagePatch, Placed, Target, Under, extent, texture_pixels, upload, upright};
+use crate::edit::typing::bidi_text::{self, EditorLook};
+use crate::edit::typing::text::{changed_range, is_storable, storable};
+use crate::window::proof::squiggles;
+
 /// The time the page under the editor is drawn in, on the window's own thread: a page too large for it is drawn as far as it gets, and a window is never held for long.
 const UNDER_TIME: Duration = Duration::from_millis(200);
+
 /// The distance between the dots of the text block's outline and a dot's radius, in points.
 const DOT_SPACING: f32 = 4.0;
+
 const DOT_RADIUS: f32 = 1.0;
+
 /// At four points per dot this covers a 16K-point visible perimeter.
 const MAX_OUTLINE_DOTS: usize = 4096;
+
 /// A run lighter than this (relative luminance, 0 to 1) is drawn dark where it is selected, so that it reads on the pale blue.
 const LIGHT: f32 = 0.55;
-
-pub(super) enum Target {
-    fn page(&self) -> u32 {
-pub(super) struct Placed {
-    extent: PaperRect,
-    /// The ink and block already in the page picture, before this edit, in paper inches.
-    original: Option<PaperRect>,
-    fn covered(&self) -> PaperRect {
-struct PagePatch {
-    under: Option<Drawn>,
-    foreground: Option<Drawn>,
-}
 
 /// The committed text, drawn over its block until the page's picture of it is on the screen.
 struct Linger {
@@ -72,7 +49,7 @@ struct Linger {
 
 /// What the editor draws with, and what it drew.
 #[derive(Default)]
-pub(super) struct TextCanvas {
+pub(in crate::edit) struct TextCanvas {
     /// The renderer, and whether it has the faces the window shares (else the bundled ones, for as long as the shared ones are being read).
     renderer: Option<(bool, Box<Renderer>)>,
     /// The layout of what the editor holds, or why there is none (a block that is not a number).
@@ -85,7 +62,7 @@ pub(super) struct TextCanvas {
 }
 
 /// What the editor needs of the window to draw: the faces, the drawing and which drawing it is.
-pub(super) struct Source<'a> {
+pub(in crate::edit) struct Source<'a> {
     pub session: &'a Session,
     pub fonts: Option<&'a SharedFonts>,
     pub generation: u64,
@@ -102,13 +79,21 @@ struct RowSpec {
 /// What draws one laid character: the cluster of glyphs it is part of, from `left` to `right` along the block, the cluster's characters, and whether the glyphs are light.
 #[derive(Clone, Copy)]
 struct Drawing {
-    left: f64,
-    right: f64,
+    pub(super) left: f64,
+    pub(super) right: f64,
     first: usize,
     count: usize,
     light: bool,
 }
 
+/// What the galley of the editor holds besides egui's: which of its characters are drawn light.
+pub(in crate::edit) struct Layout {
+    pub galley: Arc<Galley>,
+    pub light: Arc<[bool]>,
+}
+
+/// What the editor shows besides the text: its selection, and the galley the selection is read from.
+pub(in crate::edit) struct Marks<'a> {
     pub galley: &'a Galley,
     /// Where the galley's frame starts on the screen.
     pub at: Pos2,
@@ -118,12 +103,9 @@ struct Drawing {
     pub spelling: &'a [Range<usize>],
 }
 
-/// What the editor paints onto: the drawing area's painter, the window's colours, the view of the page, the page on the screen, and how its grid is painted.
-pub(super) struct Board<'a> {
-    fn paint(&mut self, board: &Board, under: &Under, renderer: &mut Renderer) {
 impl TextCanvas {
     /// The renderer, with the shared faces once they are read. It is made when first needed and never waits for the faces.
-    pub(super) fn renderer(&mut self, fonts: Option<&SharedFonts>) -> &mut Renderer {
+    pub(in crate::edit) fn renderer(&mut self, fonts: Option<&SharedFonts>) -> &mut Renderer {
         let shared = fonts.and_then(SharedFonts::try_get);
         let fresh = match &self.renderer {
             Some((has_shared, _)) => !*has_shared && shared.is_some(),
@@ -181,7 +163,7 @@ impl TextCanvas {
     }
 
     /// Whether the text of an editor just closed is still drawn over its block.
-    pub fn lingers(&self) -> bool {
+    pub(crate) fn lingers(&self) -> bool {
         self.linger.is_some()
     }
 
@@ -191,7 +173,7 @@ impl TextCanvas {
     }
 
     /// Discards the active layout and its pictures while preserving any committed ink waiting for the page.
-    pub fn forget_open(&mut self) {
+    pub(crate) fn forget_open(&mut self) {
         (self.placed, self.layer, self.background, self.patch) = (None, None, None, PagePatch::default());
     }
 
@@ -219,7 +201,7 @@ impl TextCanvas {
 
 impl TextCanvas {
     /// Paints the open editor's picture: the page under it, the selection, the text and the dotted outline of the block.
-    pub fn paint_open(&mut self, board: &Board, marks: &Marks) {
+    pub(crate) fn paint_open(&mut self, board: &Board, marks: &Marks) {
         let Board { painter, t, cx, .. } = board;
         let ctx = painter.ctx();
         let Some((key, Some(placed))) = self.placed.clone() else { return };
@@ -288,7 +270,7 @@ impl TextCanvas {
     }
 
     /// Paints the committed text over its block while the page's picture does not have it yet (`arrived` is the revision of the picture on the screen).
-    pub fn paint_lingering(&mut self, board: &Board, source: &Source, arrived: Option<u64>) {
+    pub(crate) fn paint_lingering(&mut self, board: &Board, source: &Source, arrived: Option<u64>) {
         let Some(linger) = &self.linger else { return };
         if linger.generation != source.generation || linger.page != board.cx.page || arrived.is_some_and(|revision| revision >= linger.revision) {
             self.linger = None;
@@ -453,14 +435,8 @@ fn boxes(line: &diacraft_render::Line, row: &[char], laid: &dyn Fn(usize) -> usi
     out
 }
 
-/// What the galley of the editor holds besides egui's: which of its characters are drawn light.
-pub(super) struct Layout {
-    pub galley: Arc<Galley>,
-    pub light: Arc<[bool]>,
-}
-
 /// The galley of the editor's text `text`: rows and characters where `placed` has them, in points from the block's top left corner, `ppi` points to a paper inch.
-pub(super) fn galley(ui: &Ui, text: &str, placed: &Placed, look: Option<&EditorLook>, ppi: f32, unseen: Color32) -> Layout {
+pub(in crate::edit) fn galley(ui: &Ui, text: &str, placed: &Placed, look: Option<&EditorLook>, ppi: f32, unseen: Color32) -> Layout {
     let chars: Vec<char> = text.chars().collect();
     // The laid characters are those of the text that is sent (`storable`): a character it leaves out stands where the next one does.
     let mut sent = Vec::with_capacity(chars.len() + 1);
@@ -553,8 +529,6 @@ fn selected(galley: &Galley, light: &[bool], (from, to): (usize, usize)) -> Vec<
     out
 }
 
-/// What the editor shows besides the text: its selection, and the galley the selection is read from.
-pub(super) struct Marks<'a> {
 /// The visible dots of the clockwise perimeter. Carry the spacing past clipped edges so panning keeps the dots anchored to the block.
 fn outline_dots(block: Rect, clip: Rect, color: Color32, limit: usize) -> Vec<Shape> {
     let mut dots = Vec::new();
@@ -595,13 +569,6 @@ fn outline_dots(block: Rect, clip: Rect, color: Color32, limit: usize) -> Vec<Sh
     dots
 }
 
-/// The stroke of the caret: teal once the person has pressed a key or clicked in the editor, and none before.
-pub(super) fn caret_stroke(t: &Tokens, shown: bool) -> Stroke {
 #[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-}
-
-#[cfg(kani)]
-mod kani_proofs;
+#[path = "../../../../../../unit-tests/crates/ui-egui/src/edit/typing/text_view/text_canvas/tests.rs"]
+mod tests;

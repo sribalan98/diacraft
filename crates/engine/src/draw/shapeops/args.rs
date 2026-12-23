@@ -1,5 +1,10 @@
+//! What a command is given besides the shapes: the distance of Offset, and the tolerance and flags of Fit Curve.
+
+use super::Op;
+
 /// The nearest an Offset's copy may be (SHAPEOPS-PRECISION): curved edges of a result are within 1E-4 of the exact one, so a copy nearer than that cannot be told from
 /// the shape it copies. In the cells' own units. Ours, not the reference app's.
+const MIN_OFFSET: f64 = 1.0e-4;
 
 /// The farthest a coordinate, a distance or a tolerance may be from nothing, in the cells' own units: the path library's sweep takes coordinates up to about 7E13, and the
 /// work near the origin that a command does (the middle of what is worked on moved to it) leaves this much to the shapes' size and to the arguments.
@@ -12,6 +17,8 @@ pub(crate) const MAX_REACH: f64 = 5.0e13;
 pub(crate) const MAX_WORK_EXTENT: f64 = 7.0e8;
 
 /// The farthest an Offset's copy may be, the same limit seen from the distance: a stroke of twice the distance has to be inside [`MAX_WORK_EXTENT`].
+const MAX_OFFSET: f64 = MAX_WORK_EXTENT / 2.0;
+
 /// What a command is given besides the shapes: the distance of Offset, and the tolerance and flags of Fit Curve. The others read none of it.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Args {
@@ -31,6 +38,7 @@ impl Args {
     /// `visSplineAbrupt`: a spline is broken wherever the direction changes abruptly.
     pub const ABRUPT: u32 = 4;
     /// The three together: the flags are a sum of some of them, so they are at most this.
+    const ALL: u32 = 7;
 
     /// Whether the arguments are ones `op` can run with, and if not why not in words: Offset's distance is positive, finite and no smaller than [`MIN_OFFSET`] and no larger
     /// than [`MAX_OFFSET`], Fit Curve's tolerance is not negative, finite and no larger than [`MAX_REACH`], and its flags a sum of the three. The other operations
@@ -71,4 +79,3 @@ impl Args {
         Ok(())
     }
 }
-

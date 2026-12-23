@@ -12,6 +12,13 @@ use kurbo::Point;
 
 use crate::support::*;
 
+/// Letter held sideways, the root's quarter inch margins.
+const SIDEWAYS: [(&str, &str); 2] = [("PaperKind", "1"), ("PrintPageOrientation", "2")];
+
+// ---- drawing a sheet --------------------------------------------------------------------------------------------------------------
+
+const SHEET_PPI: f64 = 40.0;
+
 // ---- the part in view and the shapes selected -------------------------------------
 
 const NO_MARGINS: [(&str, &str); 4] = [("PageLeftMargin", "0"), ("PageRightMargin", "0"), ("PageTopMargin", "0"), ("PageBottomMargin", "0")];
@@ -36,7 +43,7 @@ fn close(a: f64, b: f64) -> bool {
 }
 
 #[test]
-fn a_page_with_no_print_cells_prints_on_one_letter_sheet_inside_quarter_inch_margins() {
+fn a_page_with_no_print_cells_prints_on_one_letter_sheet_at_the_papers_corner() {
     // And the others: no local cell reads 0.25; 1 upright.
     let plan = plan(page(8.0, 10.0));
     assert_eq!((plan.paper.name, plan.paper_known), ("Letter", true));
@@ -47,9 +54,9 @@ fn a_page_with_no_print_cells_prints_on_one_letter_sheet_inside_quarter_inch_mar
     assert!(close(plan.scale, 1.0));
     let sheet = &plan.sheets[0];
     assert_eq!((sheet.printable.x0, sheet.printable.y0, sheet.printable.x1, sheet.printable.y1), (0.25, 0.25, 8.25, 10.75));
-    // The page's top left corner (0, 10) is the printable part's top left corner.
+    // The page's top left corner (0, 10) is the paper's: the margins only set the band that sheets share.
     let (x, y) = on_sheet(sheet, 0.0, 10.0);
-    assert!(close(x, 0.25) && close(y, 0.25), "({x}, {y})");
+    assert!(close(x, 0.0) && close(y, 0.0), "({x}, {y})");
 }
 
 #[test]
@@ -104,12 +111,26 @@ fn paper_kind_names_the_sheet_and_orientation_turns_it() {
         assert_eq!(plan(printed(10.0, 8.0, &[("PrintPageOrientation", code)])).orientation, Orientation::Landscape, "{code}");
     }
     // A page that holds no such cell (a new drawing's) is held the way its size is: a landscape page prints on one landscape sheet.
-    let new_page = &[("PageLeftMargin", "0"), ("PageRightMargin", "0"), ("PageTopMargin", "0"), ("PageBottomMargin", "0")];
+    let new_page = &[("PageLeftMargin", "0.25"), ("PageRightMargin", "0.25"), ("PageTopMargin", "0.25"), ("PageBottomMargin", "0.25")];
     let wide = plan(printed(11.0, 8.5, new_page));
     assert_eq!((wide.orientation, wide.sheets.len()), (Orientation::Landscape, 1));
     assert_eq!(wide.sheet_size, (11.0, 8.5));
     assert_eq!(plan(page(8.0, 10.0)).orientation, Orientation::Portrait);
     assert_eq!(plan(page(8.0, 8.0)).orientation, Orientation::Portrait, "a square is upright");
+}
+
+#[test]
+fn a_page_on_a_paper_of_the_windows_list_prints_on_a_sheet_of_that_size() {
+    // The size of a code is looked up in the list of the Windows papers, which holds A2, A6 and the envelopes.
+    for (code, width, height) in [("66", 420.0, 594.0), ("70", 105.0, 148.0), ("34", 176.0, 250.0), ("27", 110.0, 220.0), ("20", 104.775, 241.3)] {
+        let plan = plan(printed(4.0, 5.0, &[("PaperKind", code), ("PrintPageOrientation", "1")]));
+        let (w, h) = (plan.sheet_size.0 * 25.4, plan.sheet_size.1 * 25.4);
+        assert!(
+            plan.paper_known && (w - width).abs() < 0.01 && (h - height).abs() < 0.01,
+            "code {code} is {width} by {height} mm: {} of {w} by {h}",
+            plan.paper.name
+        );
+    }
 }
 
 #[test]
@@ -123,24 +144,24 @@ fn a_code_with_no_known_size_prints_on_letter_and_says_so() {
 
 #[test]
 fn a_landscape_page_on_upright_paper_takes_two_sheets_across_and_is_never_turned() {
-    // 264 files hold a page wider than tall and read the root's upright (1). A page of 11 by 8.5 on Letter portrait (8 by
-    // 10.5 printable): 11 / 8 is two sheets across, and 8.5 / 10.5 fits one down.
+    // 264 files hold a page wider than tall and read the root's upright (1). A page of 11 by 8.5 on Letter portrait (quarter inch
+    // margins, so a sheet starts 8 inches after the one before): 11 is past the sheet's 8.5 across, so two, and 8.5 fits one down.
     let plan = plan(printed(11.0, 8.5, &[("PrintPageOrientation", "1")]));
     assert_eq!((plan.across, plan.down), (2, 1));
     assert_eq!(plan.sheets.len(), 2);
     let (first, second) = (&plan.sheets[0], &plan.sheets[1]);
-    // The page's top left corner is at the first sheet's printable top left; the second sheet starts 8 inches further along the page.
+    // The page's top left corner is at the first sheet's; the second sheet starts 8 inches further along the page, half an inch of it shared.
     let (x, y) = on_sheet(first, 0.0, 8.5);
-    assert!(close(x, 0.25) && close(y, 0.25));
+    assert!(close(x, 0.0) && close(y, 0.0));
     let (x, y) = on_sheet(second, 8.0, 8.5);
-    assert!(close(x, 0.25) && close(y, 0.25), "({x}, {y}): the second sheet starts where the first one's printable part ends");
+    assert!(close(x, 0.0) && close(y, 0.0), "({x}, {y}): the second sheet starts both margins before the first one's end");
     // Both sheets show the same strip down the page.
     assert!(close(second.to_sheet.as_coeffs()[5], first.to_sheet.as_coeffs()[5]));
 }
 
 #[test]
 fn tiles_run_left_to_right_and_then_down() {
-    // A 17 by 22 inch page on Letter portrait: 17 / 8 is 3 across (2.125), 22 / 10.5 is 3 down (2.095).
+    // A 17 by 22 inch page on Letter portrait: sheets start 8 inches apart across and 10.5 down, and 17 takes 3 across, 22 takes 3 down.
     let plan = plan(page(17.0, 22.0));
     assert_eq!((plan.across, plan.down, plan.sheets.len()), (3, 3, 9));
     let order: Vec<(u32, u32)> = plan.sheets.iter().map(|s| (s.col, s.row)).collect();
@@ -148,16 +169,16 @@ fn tiles_run_left_to_right_and_then_down() {
     for (i, s) in plan.sheets.iter().enumerate() {
         assert_eq!((s.index, s.number), (i, i));
     }
-    // Row 1 starts a printable height (10.5) lower down the page: the page point 22 - 10.5 is at the top of its sheet.
+    // Row 1 starts 10.5 inches (the paper less both margins) lower down the page: the page point 22 - 10.5 is at the top of its sheet.
     let (x, y) = on_sheet(&plan.sheets[3], 0.0, 22.0 - 10.5);
-    assert!(close(x, 0.25) && close(y, 0.25), "({x}, {y})");
+    assert!(close(x, 0.0) && close(y, 0.0), "({x}, {y})");
 }
 
 #[test]
 fn a_page_that_just_fits_takes_one_sheet_and_one_that_just_does_not_takes_two() {
-    assert_eq!(plan(page(8.0, 10.5)).sheets.len(), 1, "exactly the printable part");
-    assert_eq!(plan(page(8.0 + 1.0e-9, 10.5)).sheets.len(), 1, "float noise");
-    assert_eq!(plan(page(8.01, 10.5)).sheets.len(), 2);
+    assert_eq!(plan(page(8.5, 11.0)).sheets.len(), 1, "exactly the paper");
+    assert_eq!(plan(page(8.5 + 1.0e-9, 11.0)).sheets.len(), 1, "float noise");
+    assert_eq!(plan(page(8.51, 11.0)).sheets.len(), 2);
 }
 
 #[test]
@@ -168,7 +189,7 @@ fn scale_x_prints_the_page_at_that_share_and_the_page_keeps_its_size() {
     assert_eq!(plan.sheets.len(), 1, "PagesX is unused while OnPage is off");
     assert_eq!(plan.page_size, (10.0, 10.0), "the page's own size does not change");
     let (x, y) = on_sheet(&plan.sheets[0], 10.0, 0.0);
-    assert!(close(x, 0.25 + 7.0) && close(y, 0.25 + 7.0), "the page's lower right corner lands 7 inches from the corner: ({x}, {y})");
+    assert!(close(x, 7.0) && close(y, 7.0), "the page's lower right corner lands 7 inches from the corner: ({x}, {y})");
     // ScaleX 2 doubles a 6 inch page across 12 inches: two sheets.
     assert_eq!(plan_scaled(6.0, 2.0).sheets.len(), 2);
 }
@@ -179,8 +200,8 @@ fn plan_scaled(w: f64, scale: f64) -> diacraft_render::print::PagePlan {
 
 #[test]
 fn fit_to_sheets_ignores_the_scale_and_uses_only_the_sheets_the_proportions_need() {
-    // OnPage 1, PagesX 2 and ScaleX 0.5: two sheets across, with the 0.5 unused. A 10.5 by 1 page on Letter sideways
-    // (10.5 by 8 printable) fills two sheets across at scale 2.
+    // OnPage 1, PagesX 2 and ScaleX 0.5: two sheets across, with the 0.5 unused. A 10.5 by 1 page on Letter sideways fills the 21
+    // inches inside the margins of two sheets.
     let two = plan(printed(10.5, 1.0, &[("PrintPageOrientation", "2"), ("OnPage", "1"), ("PagesX", "2"), ("PagesY", "1"), ("ScaleX", "0.5")]));
     assert!(close(two.scale, 2.0), "{}", two.scale);
     assert_eq!((two.across, two.down), (2, 1));
@@ -195,42 +216,42 @@ fn fit_to_sheets_ignores_the_scale_and_uses_only_the_sheets_the_proportions_need
 }
 
 #[test]
-fn centring_puts_the_scaled_page_in_the_middle_of_the_printable_part() {
+fn centring_puts_the_scaled_page_in_the_middle_of_the_paper() {
     // A sheet 11 wide and a page 8 wide: the left edge at 1.5. A sheet 8.5 tall and a page 6.5 tall: the top edge
     // 1 below the sheet's top. Letter sideways, quarter inch margins on every side.
     let both = plan(printed(8.0, 6.5, &[("PrintPageOrientation", "2"), ("CenterX", "1"), ("CenterY", "1")]));
     let (x, y) = on_sheet(&both.sheets[0], 0.0, 6.5);
     assert!(close(x, 1.5) && close(y, 1.0), "({x}, {y})");
-    // Off, the page is at the printable part's top left: 0.25 each way.
+    // Off, the page is at the paper's top left corner.
     let none = plan(printed(8.0, 6.5, &[("PrintPageOrientation", "2")]));
     let (x, y) = on_sheet(&none.sheets[0], 0.0, 6.5);
-    assert!(close(x, 0.25) && close(y, 0.25), "({x}, {y})");
+    assert!(close(x, 0.0) && close(y, 0.0), "({x}, {y})");
     // Only across.
     let across = plan(printed(8.0, 6.5, &[("PrintPageOrientation", "2"), ("CenterX", "1")]));
     let (x, y) = on_sheet(&across.sheets[0], 0.0, 6.5);
-    assert!(close(x, 1.5) && close(y, 0.25));
+    assert!(close(x, 1.5) && close(y, 0.0));
 }
 
 #[test]
 fn a_tiled_page_is_centred_across_the_sheets_it_covers() {
-    // 11 by 8.5 on Letter upright is two sheets across (16 inches of printable width, 5 more than the page): centred, 2.5 each side.
+    // 11 by 8.5 on Letter upright is two sheets across, which hold 16.5 inches together, 5.5 more than the page: centred, 2.75 each side.
     let plan = plan(printed(11.0, 8.5, &[("CenterX", "1"), ("PrintPageOrientation", "1")]));
     assert_eq!(plan.across, 2);
     let (x, _) = on_sheet(&plan.sheets[0], 0.0, 8.5);
-    assert!(close(x, 0.25 + 2.5), "{x}");
+    assert!(close(x, 2.75), "{x}");
     let (x, _) = on_sheet(&plan.sheets[1], 11.0, 8.5);
-    assert!(close(x, 0.25 + 11.0 - 8.0 + 2.5), "the page's right edge on the second sheet: {x}");
+    assert!(close(x, 11.0 - 8.0 + 2.75), "the page's right edge on the second sheet: {x}");
 }
 
 #[test]
 fn margins_are_inches_on_the_sheet_whatever_the_drawing_scale() {
     // V 0.25 and s 1/48 is 0.25 inch on the sheet, not 0.0052. A drawing at 1 inch to 4 feet: 408 by 528 units is 8.5 by 11
-    // inches, which does not fit inside the quarter inch margins: 2 sheets across and 2 down.
+    // inches, the paper's own size, which takes one sheet whatever the margins.
     let p = page(408.0, 528.0).cell("DrawingScale", "48").cell("PageLeftMargin", "0.5");
     let plan = plan(p);
     assert_eq!(plan.page_size, (8.5, 11.0));
     assert_eq!((plan.sheets[0].printable.x0, plan.sheets[0].printable.x1), (0.5, 8.25));
-    assert_eq!(plan.sheets.len(), 4);
+    assert_eq!(plan.sheets.len(), 1);
 }
 
 #[test]
@@ -301,10 +322,6 @@ fn all_pages_are_the_foreground_pages_in_file_order_without_the_hidden_ones() {
     assert_eq!(printable_pages(&doc), [10, 13]);
 }
 
-// ---- drawing a sheet --------------------------------------------------------------------------------------------------------------
-
-const SHEET_PPI: f64 = 40.0;
-
 /// The straight RGBA at sheet inches `(x, y)` from the sheet's top left.
 fn pixel(r: &Rendered, x: f64, y: f64) -> [u8; 4] {
     let (px, py) = ((x * SHEET_PPI).floor() as usize, (y * SHEET_PPI).floor() as usize);
@@ -327,54 +344,52 @@ fn sheet_of(doc: &diacraft_doc::Document, n: usize) -> Sheet {
 }
 
 #[test]
-fn a_sheet_is_the_papers_size_and_ink_stops_at_the_margins() {
-    // A page of 8.5 by 11 inches covered by a red rectangle: the sheet is 8.5 by 11 and the margins (0.25) stay clear.
+fn a_sheet_is_the_papers_size_and_ink_reaches_its_edges() {
+    // A page of 8.5 by 11 inches covered by a red rectangle: the sheet is 8.5 by 11 and the ink reaches the paper's edges, past the margins (0.25).
     let doc = base().page(1, page(8.5, 11.0).shape(rect(2, 0.0, 0.0, 8.5, 11.0).cell("FillForegnd", "#FF0000"))).build();
     let sheet = sheet_of(&doc, 0);
     let r = Renderer::new().render_sheet(&doc, &sheet, SHEET_PPI);
     assert_eq!((r.width, r.height), (340, 440), "8.5 by 11 inches at 40 to the inch");
-    // The page is 0.25 + 8.5 + ... wider than the printable part (8 by 10.5): the sheet shows the part that fits, edge to edge of it.
     assert!(is_red(&r, 4.0, 5.0), "the middle");
-    assert!(is_clear(&r, 0.1, 5.0), "the left margin");
-    assert!(is_clear(&r, 8.4, 5.0), "the right margin");
-    assert!(is_clear(&r, 4.0, 0.1), "the top margin");
-    assert!(is_clear(&r, 4.0, 10.9), "the bottom margin");
-    assert!(is_red(&r, 0.3, 0.3) && is_red(&r, 8.2, 10.7), "up to the printable part's corners");
+    assert!(is_red(&r, 0.1, 5.0), "the left margin");
+    assert!(is_red(&r, 8.4, 5.0), "the right margin");
+    assert!(is_red(&r, 4.0, 0.1), "the top margin");
+    assert!(is_red(&r, 4.0, 10.9), "the bottom margin");
 }
 
 #[test]
-fn each_tile_shows_its_part_of_the_page_and_no_ink_is_drawn_twice() {
-    // 17 by 11 on Letter upright: 3 across, 2 down. A red bar 4 inches wide at x 6 to 10, the page's full height, is cut at the tile edge at
-    // page x 8 (printable width 8): the first column holds 6 to 8, the second 8 to 10.
+fn each_tile_shows_its_part_of_the_page_and_the_shared_band_is_on_both() {
+    // 17 by 11.5 on Letter upright: 3 across, 2 down. A red bar 4 inches wide at x 6 to 10, the page's full height: the first sheet holds page x 0 to
+    // 8.5 and the second 8 to 16.5, so page x 8 to 8.5 is on both.
     let doc = base()
-        .page(1, printed(17.0, 11.0, &[("PrintPageOrientation", "1")]).shape(rect(2, 6.0, 0.0, 4.0, 11.0).cell("FillForegnd", "#FF0000")))
+        .page(1, printed(17.0, 11.5, &[("PrintPageOrientation", "1")]).shape(rect(2, 6.0, 0.0, 4.0, 11.5).cell("FillForegnd", "#FF0000")))
         .build();
     let (first, second, third) = (sheet_of(&doc, 0), sheet_of(&doc, 1), sheet_of(&doc, 2));
     let mut renderer = Renderer::new();
     let a = renderer.render_sheet(&doc, &first, SHEET_PPI);
     let b = renderer.render_sheet(&doc, &second, SHEET_PPI);
     let c = renderer.render_sheet(&doc, &third, SHEET_PPI);
-    // Sheet 0 shows page x 0 to 8 at sheet x 0.25 to 8.25: the bar from page x 6 is at sheet x 6.25 to 8.25.
-    assert!(is_clear(&a, 5.9, 3.0) && is_red(&a, 6.4, 3.0) && is_red(&a, 8.1, 3.0), "the first column holds the start of the bar");
-    // Sheet 1 shows page x 8 to 16 at sheet x 0.25 to 8.25: the bar to page x 10 is at sheet x 0.25 to 2.25.
-    assert!(is_red(&b, 0.4, 3.0) && is_red(&b, 2.1, 3.0) && is_clear(&b, 2.5, 3.0), "the second column holds the rest of it");
+    // Sheet 0 shows page x 0 to 8.5 at sheet x 0 to 8.5: the bar from page x 6 runs to the paper's edge.
+    assert!(is_clear(&a, 5.9, 3.0) && is_red(&a, 6.4, 3.0) && is_red(&a, 8.4, 3.0), "the first column holds the start of the bar");
+    // Sheet 1 shows page x 8 to 16.5: the bar to page x 10 is at sheet x 0 to 2.
+    assert!(is_red(&b, 0.1, 3.0) && is_red(&b, 1.9, 3.0) && is_clear(&b, 2.5, 3.0), "the second column holds the rest of it");
     // Sheet 2 shows page x 16 and 17 only.
     assert!(is_clear(&c, 0.4, 3.0) && is_clear(&c, 0.9, 3.0));
-    // The page is 11 high and a sheet takes 10.5: the second row (sheets 3 to 5) holds the last half inch, which the bar covers too.
+    // The page is 11.5 high and a sheet starts 10.5 after the one above: the second row (sheets 3 to 5) holds the last inch, which the bar covers too.
     let below = renderer.render_sheet(&doc, &sheet_of(&doc, 4), SHEET_PPI);
-    assert!(is_red(&below, 0.4, 0.3) && is_red(&below, 2.1, 0.5), "the bar continues on the next row");
-    assert!(is_clear(&below, 0.4, 1.5), "and stops where the page does (11 inches is 0.5 past the first row)");
+    assert!(is_red(&below, 0.4, 0.3) && is_red(&below, 1.9, 0.9), "the bar continues on the next row");
+    assert!(is_clear(&below, 0.4, 1.5), "and stops where the page does (11.5 inches is 1 past the first row's start)");
 }
 
 #[test]
 fn printing_scale_enlarges_what_is_drawn() {
-    // A 2 inch red square on a page printed at 2 times is 4 inches on the sheet, from the printable corner.
+    // A 2 inch red square on a page printed at 2 times is 4 inches on the sheet, from the paper's corner.
     let doc = base()
         .page(1, printed(4.0, 4.0, &[("ScaleX", "2"), ("ScaleY", "2")]).shape(rect(2, 0.0, 2.0, 2.0, 2.0).cell("FillForegnd", "#FF0000")))
         .build();
     let r = Renderer::new().render_sheet(&doc, &sheet_of(&doc, 0), SHEET_PPI);
-    assert!(is_red(&r, 0.3, 0.3) && is_red(&r, 4.2, 4.2), "the square, doubled, from the corner of the printable part");
-    assert!(is_clear(&r, 4.5, 4.5) && is_clear(&r, 0.3, 5.0));
+    assert!(is_red(&r, 0.1, 0.1) && is_red(&r, 3.9, 3.9), "the square, doubled, from the corner of the paper");
+    assert!(is_clear(&r, 4.25, 4.25) && is_clear(&r, 0.3, 5.0));
 }
 
 #[test]
@@ -391,10 +406,10 @@ fn a_non_printing_shape_and_a_group_of_them_are_left_off_the_sheet_and_drawn_on_
     let doc = base().page(1, page(8.0, 4.0).shape(off).shape(on).shape(group)).build();
     let mut renderer = Renderer::new();
     let r = renderer.render_sheet(&doc, &sheet_of(&doc, 0), SHEET_PPI);
-    // The page's lower edge is at sheet y 4.25 (page 4 high at the top margin): a shape on the page's row 0 to 1 is at sheet y 3.25 to 4.25.
-    assert!(is_clear(&r, 0.25 + 0.5, 3.75), "the non-printing shape");
-    assert!(is_red(&r, 0.25 + 2.5, 3.75), "the printing shape");
-    assert!(is_clear(&r, 0.25 + 4.5, 3.75) && is_clear(&r, 0.25 + 5.5, 3.75), "a group with NonPrinting 1, and its members, even one that says 0");
+    // The page's lower edge is at sheet y 4 (the page is 4 high from the paper's top): a shape on the page's row 0 to 1 is at sheet y 3 to 4.
+    assert!(is_clear(&r, 0.5, 3.5), "the non-printing shape");
+    assert!(is_red(&r, 2.5, 3.5), "the printing shape");
+    assert!(is_clear(&r, 4.5, 3.5) && is_clear(&r, 5.5, 3.5), "a group with NonPrinting 1, and its members, even one that says 0");
     // The same walk on the screen draws all of them, and the flag was put back.
     let screen = draw_with(&mut renderer, &doc);
     assert!(screen.is_red(0.5, 0.5) && screen.is_red(2.5, 0.5) && screen.is_red(4.5, 0.5) && screen.is_red(5.5, 0.5), "on screen all are drawn");
@@ -421,7 +436,7 @@ fn paper_goes_by_a_layers_print_and_the_screen_by_its_visible() {
     let doc = base().page(1, p).build();
     let mut renderer = Renderer::new();
     let r = renderer.render_sheet(&doc, &sheet_of(&doc, 0), SHEET_PPI);
-    let at = |x: f64| (0.25 + x + 0.4, 3.25 + 0.4);
+    let at = |x: f64| (x + 0.4, 3.0 + 0.6);
     let (x, y) = at(0.0);
     assert!(is_clear(&r, x, y), "Print 0: not on paper");
     let (x, y) = at(2.0);
@@ -504,21 +519,21 @@ fn a_sheet_of_a_selection_draws_those_shapes_with_their_members_and_nothing_else
     let doc = base().page(1, front).page(2, back).build();
     let mut sheet = sheet_of(&doc, 0);
     let whole = Renderer::new().render_sheet(&doc, &sheet, SHEET_PPI);
-    // The page's lower edge is at sheet y 4.25: a box on the page's row 0 to 1 is at sheet y 3.25 to 4.25.
-    assert!(is_red(&whole, 0.75, 3.75) && is_red(&whole, 2.75, 3.75) && is_red(&whole, 4.75, 3.75) && is_red(&whole, 3.0, 0.75));
+    // The page's lower edge is at sheet y 4: a box on the page's row 0 to 1 is at sheet y 3 to 4.
+    assert!(is_red(&whole, 0.5, 3.5) && is_red(&whole, 2.5, 3.5) && is_red(&whole, 4.5, 3.5) && is_red(&whole, 3.0, 0.5));
     sheet.shapes = Some(std::sync::Arc::from(vec![4, 2]));
     let mut renderer = Renderer::new();
     let only = renderer.render_sheet(&doc, &sheet, SHEET_PPI);
-    assert!(is_red(&only, 0.75, 3.75), "box 2 is selected");
-    assert!(is_clear(&only, 2.75, 3.75), "box 3 is not");
-    assert!(is_red(&only, 4.75, 3.75) && is_red(&only, 4.4, 4.1), "box 4 with its member");
-    assert!(is_clear(&only, 3.0, 0.75), "the background page is left off");
+    assert!(is_red(&only, 0.5, 3.5), "box 2 is selected");
+    assert!(is_clear(&only, 2.5, 3.5), "box 3 is not");
+    assert!(is_red(&only, 4.5, 3.5) && is_red(&only, 4.25, 3.9), "box 4 with its member");
+    assert!(is_clear(&only, 3.0, 0.5), "the background page is left off");
     // The renderer draws the next sheet as it was set: the whole page again.
     let again = renderer.render_sheet(&doc, &sheet_of(&doc, 0), SHEET_PPI);
-    assert!(is_red(&again, 2.75, 3.75) && is_red(&again, 3.0, 0.75));
+    assert!(is_red(&again, 2.5, 3.5) && is_red(&again, 3.0, 0.5));
 }
 
-/// CodeRabbit s5-11 #9: a selected shape is printed wherever it stands in the page's order, past the count of shapes a frame draws too.
+/// A selected shape is printed wherever it stands in the page's order, past the count of shapes a frame draws too.
 #[test]
 fn a_selected_shape_past_the_count_a_frame_draws_is_printed() {
     let front = page(8.0, 4.0)
@@ -531,17 +546,17 @@ fn a_selected_shape_past_the_count_a_frame_draws_is_printed() {
     let mut renderer = Renderer::new();
     renderer.set_limits(Limits { max_shapes: 2, ..Limits::unlimited_time() });
     let only = renderer.render_sheet(&doc, &sheet, SHEET_PPI);
-    assert!(is_red(&only, 4.75, 3.75), "the third shape of the page is the one selected: {:?}", only.skipped);
-    assert!(is_clear(&only, 0.75, 3.75) && is_clear(&only, 2.75, 3.75), "and the others are not");
+    assert!(is_red(&only, 4.5, 3.5), "the third shape of the page is the one selected: {:?}", only.skipped);
+    assert!(is_clear(&only, 0.5, 3.5) && is_clear(&only, 2.5, 3.5), "and the others are not");
     assert!(!only.skipped.iter().any(|s| s.kind == diacraft_render::SkipKind::ShapeLimit), "nothing selected was left out: {:?}", only.skipped);
 }
 
-/// CodeRabbit s5-11 #10: a view of a page too large to print whole prints the part in view.
+/// A view of a page too large to print whole prints the part in view.
 #[test]
 fn a_view_of_a_page_too_large_to_print_whole_prints_on_the_sheets_the_view_needs() {
     let doc = base().page(1, page(400.0, 400.0)).build();
     assert!(matches!(plan_page(&doc, 1), Err(PrintError::TooManySheets { .. })), "the control: the whole page is refused");
-    // 8 by 10 inches in view, inside Letter's printable 8 by 10.5.
+    // 8 by 10 inches in view, inside Letter's 8.5 by 11.
     let plan = plan_view(&doc, 1, kurbo::Rect::new(100.0, 100.0, 108.0, 110.0)).expect("the view plans");
     assert_eq!((plan.across, plan.down, plan.sheets.len()), (1, 1, 1));
 }
@@ -600,7 +615,7 @@ fn print_header_and_footer_are_ink_in_the_paper_margins_on_each_tile() {
 }
 
 #[test]
-fn the_print_plan_reserves_room_and_never_lets_large_labels_cover_the_drawing() {
+fn a_large_header_prints_over_the_drawing_and_moves_neither_the_margins_nor_the_page() {
     use diacraft_doc::print_header_footer::HeaderFooterEdit;
     use diacraft_render::print::PrintFields;
     let mut doc = base().page(1, printed(6.0, 7.0, &[("PageTopMargin", "0")])).build();
@@ -615,7 +630,10 @@ fn the_print_plan_reserves_room_and_never_lets_large_labels_cover_the_drawing() 
     let mut plan = plan_job(&doc, &[1]).unwrap();
     plan.prepare_header_footer(&doc, PrintFields::default());
     let (_, sheet) = plan.sheet(0).unwrap();
-    assert!(sheet.printable.y0 >= 2.0, "a large header gets room on paper");
+    // The header reserves no room. The margin stays 0 and the page's top left corner stays at the paper's.
+    assert_eq!(sheet.printable.y0, 0.0);
+    let (x, y) = on_sheet(sheet, 0.0, 7.0);
+    assert!(close(x, 0.0) && close(y, 0.0), "({x}, {y})");
     assert_eq!(doc.page(1).unwrap().sheet.cell("PageTopMargin"), before.as_ref());
     let rendered = Renderer::new().render_sheet(&doc, sheet, SHEET_PPI);
     let mut seen = 0;
@@ -623,7 +641,8 @@ fn the_print_plan_reserves_room_and_never_lets_large_labels_cover_the_drawing() 
         if rgba[3] != 0 {
             seen += 1;
             let y = (i / rendered.width as usize) as f64 / SHEET_PPI;
-            assert!(y < sheet.printable.y0, "ink entered drawing area at {y}");
+            // Its own box: the header's margin of 0.1 and a line and a half of 96 points, 2.1 inches.
+            assert!(y < 2.1, "ink past the header's box at {y}");
         }
     }
     assert!(seen > 0, "large header was not rendered: {:?}", rendered.skipped);
@@ -662,4 +681,153 @@ fn a_header_the_budgets_leave_out_is_named_and_its_time_is_the_renderers_clock()
     );
     let no_chars = Limits { max_label_chars: 0, ..Limits::unlimited_time() };
     assert_eq!(drawn(no_chars, Clock::system()), (0, 2, false), "both texts are left out for their characters, and named");
+}
+
+// ---- how a page is cut into sheets -------------------------------------------------------
+
+fn sideways(w: f64, h: f64) -> PageBuilder {
+    printed(w, h, &SIDEWAYS)
+}
+
+fn red_rect(id: u32, x: f64, y: f64, w: f64, h: f64) -> diacraft_testkit::build::ShapeBuilder {
+    rect(id, x, y, w, h).cell("FillForegnd", "#FF0000")
+}
+
+#[test]
+fn a_page_of_its_papers_size_prints_on_one_sheet_at_the_papers_corner_and_nothing_is_cut_at_the_margins() {
+    // 11 by 8.5 on Letter held sideways, margins 0.25. A rectangle 0.1 inch from each page edge is drawn whole.
+    let doc = base().page(1, sideways(11.0, 8.5).shape(red_rect(2, 0.1, 0.1, 10.8, 8.3))).build();
+    let plan = plan_page(&doc, 1).expect("the page plans");
+    assert_eq!((plan.across, plan.down, plan.sheets.len()), (1, 1, 1));
+    assert_eq!(plan.sheet_size, (11.0, 8.5));
+    let sheet = &plan.sheets[0];
+    let (x, y) = on_sheet(sheet, 0.0, 8.5);
+    assert!(close(x, 0.0) && close(y, 0.0), "the page's top left corner is the paper's: ({x}, {y})");
+    let (x, y) = on_sheet(sheet, 11.0, 0.0);
+    assert!(close(x, 11.0) && close(y, 8.5), "({x}, {y})");
+    let r = Renderer::new().render_sheet(&doc, sheet, SHEET_PPI);
+    assert!(is_red(&r, 0.15, 4.0) && is_red(&r, 10.85, 4.0), "0.1 inch from the sides, inside the margins' strips");
+    assert!(is_red(&r, 5.0, 0.15) && is_red(&r, 5.0, 8.35), "0.1 inch from the top and bottom");
+    assert!(is_clear(&r, 0.05, 4.0) && is_clear(&r, 10.95, 4.0), "outside the rectangle");
+}
+
+#[test]
+fn a_page_of_a4_prints_on_one_sheet_whatever_its_margins() {
+    // 210 by 297 mm on A4 upright, margins 0.25 and 10 mm.
+    for margin in ["0.25", "0.3937"] {
+        let cells = [("PaperKind", "9"), ("PrintPageOrientation", "1"), ("PageLeftMargin", margin), ("PageRightMargin", margin)];
+        let cells = [cells.as_slice(), &[("PageTopMargin", margin), ("PageBottomMargin", margin)]].concat();
+        let plan = plan(printed(8.2677, 11.6929, &cells));
+        assert_eq!((plan.across, plan.down), (1, 1), "margins {margin}");
+    }
+}
+
+#[test]
+fn a_wider_page_is_cut_into_sheets_that_share_a_band_as_wide_as_both_margins() {
+    // 21.5 by 8.5 is two Letter sheets sideways: the first holds 0 to 11 inches and the second 10.5 to 21.5.
+    let doc = base().page(1, sideways(21.5, 8.5).shape(red_rect(2, 10.6, 3.0, 0.3, 1.0))).build();
+    let plan = plan_page(&doc, 1).expect("the page plans");
+    assert_eq!((plan.across, plan.down), (2, 1));
+    let (first, second) = (&plan.sheets[0], &plan.sheets[1]);
+    let (a, b) = (first.clip_rect_in_page(), second.clip_rect_in_page());
+    assert!(close(a.x0, 0.0) && close(a.x1, 11.0), "{a:?}");
+    assert!(close(b.x0, 10.5) && close(b.x1, 21.5), "{b:?}");
+    let (x, _) = on_sheet(first, 10.6, 3.0);
+    assert!(close(x, 10.6), "{x}");
+    let (x, _) = on_sheet(second, 10.6, 3.0);
+    assert!(close(x, 0.1), "{x}");
+    // The shape in the band prints on both sheets.
+    let mut renderer = Renderer::new();
+    let one = renderer.render_sheet(&doc, first, SHEET_PPI);
+    let two = renderer.render_sheet(&doc, second, SHEET_PPI);
+    assert!(is_red(&one, 10.75, 5.0), "on the first sheet, past the margin");
+    assert!(is_red(&two, 0.25, 5.0) && is_clear(&two, 0.6, 5.0), "and on the second");
+}
+
+#[test]
+fn a_page_a_hair_past_two_sheets_takes_a_third() {
+    // 22 inches is past the two sheets' 21.5, so a third holds 21 to 22 inches. It is sent blank when nothing reaches past 21.
+    let doc = base().page(1, sideways(22.0, 8.5).shape(red_rect(2, 1.0, 1.0, 19.0, 6.0))).build();
+    let plan = plan_page(&doc, 1).expect("the page plans");
+    assert_eq!((plan.across, plan.down), (3, 1));
+    let (x, y) = on_sheet(&plan.sheets[2], 21.0, 8.5);
+    assert!(close(x, 0.0) && close(y, 0.0), "({x}, {y})");
+    let r = Renderer::new().render_sheet(&doc, &plan.sheets[2], SHEET_PPI);
+    assert!(r.rgba_premul.iter().all(|b| *b == 0), "nothing reaches the third sheet");
+}
+
+#[test]
+fn an_empty_sheet_of_a_page_is_sent() {
+    // 11 by 8.5 on A4 sideways takes a second sheet for 0.73 inch of the page no shape reaches.
+    let cells = [("PaperKind", "9"), ("PrintPageOrientation", "2")];
+    let doc = base().page(1, printed(11.0, 8.5, &cells).shape(red_rect(2, 1.0, 1.0, 9.0, 7.0))).build();
+    let plan = plan_page(&doc, 1).expect("the page plans");
+    assert_eq!((plan.across, plan.down, plan.sheets.len()), (1, 2, 2));
+    let (x, y) = on_sheet(&plan.sheets[1], 0.0, 8.5 - (210.0 / 25.4 - 0.5));
+    assert!(close(x, 0.0) && close(y, 0.0), "the second sheet starts a step down the page: ({x}, {y})");
+    let r = Renderer::new().render_sheet(&doc, &plan.sheets[1], SHEET_PPI);
+    assert!(r.rgba_premul.iter().all(|b| *b == 0), "nothing reaches it");
+}
+
+#[test]
+fn fit_to_sheets_fills_the_inside_of_the_margins_of_its_sheets() {
+    // One sheet by one of the V8 page and paper is the sheet inside its margins over the page: 7.7677 high over 8.5.
+    let cells = [("PaperKind", "9"), ("PrintPageOrientation", "2"), ("OnPage", "1"), ("PagesX", "1"), ("PagesY", "1")];
+    let one = plan(printed(11.0, 8.5, &cells));
+    assert!((one.scale - (210.0 / 25.4 - 0.5) / 8.5).abs() < 1.0e-9, "{}", one.scale);
+    assert!((one.scale - 0.913849).abs() < 1.0e-6, "{}", one.scale);
+    assert_eq!((one.across, one.down), (1, 1));
+    // 30 inches fitted to two Letter sheets sideways is the 21 inches inside their margins over 30.
+    let cells = [SIDEWAYS.as_slice(), &[("OnPage", "1"), ("PagesX", "2"), ("PagesY", "1")]].concat();
+    let two = plan(printed(30.0, 8.5, &cells));
+    assert!((two.scale - 21.0 / 30.0).abs() < 1.0e-9, "{}", two.scale);
+    assert!((30.0 * two.scale - 21.0).abs() < 1.0e-9 && (8.5 * two.scale - 5.95).abs() < 1.0e-9);
+    assert_eq!((two.across, two.down), (2, 1));
+}
+
+/// The inches of red on the sheet's row at `y` sheet inches from its top, at 200 pixels to the inch: what shows of a shape's fill inside its line.
+fn red_across(r: &Rendered, y: f64) -> f64 {
+    let row = (y * 200.0).floor() as usize * r.width as usize * 4;
+    let red = |p: &[u8; 4]| p[3] > 250 && p[0] > 127 && p[1] < 128;
+    r.rgba_premul[row..row + r.width as usize * 4].as_chunks::<4>().0.iter().filter(|p| red(p)).count() as f64 / 200.0
+}
+
+#[test]
+fn a_ten_inch_shape_fitted_to_one_sheet_is_smaller_by_the_margins() {
+    // A 10 inch wide shape on an 11 by 8.5 page, Letter sideways, fitted to 1 by 1: the printed width is 9.40 inches with quarter inch margins and
+    // 7.64 with 1 inch margins. The shape's line is 0.01 inch, and the fill inside it is what is measured.
+    for (margin, scale, width) in [("0.25", 8.0 / 8.5, 9.40), ("1", 6.5 / 8.5, 7.64)] {
+        let fit = [("OnPage", "1"), ("PagesX", "1"), ("PagesY", "1")];
+        let margins = [("PageLeftMargin", margin), ("PageRightMargin", margin), ("PageTopMargin", margin), ("PageBottomMargin", margin)];
+        let cells = [SIDEWAYS.as_slice(), &fit, &margins].concat();
+        let doc = base().page(1, printed(11.0, 8.5, &cells).shape(red_rect(2, 0.5, 3.0, 10.0, 2.0))).build();
+        let plan = plan_page(&doc, 1).expect("the page plans");
+        assert!((plan.scale - scale).abs() < 1.0e-9, "margins {margin}: {}", plan.scale);
+        assert_eq!((plan.across, plan.down), (1, 1), "margins {margin}");
+        let r = Renderer::new().render_sheet(&doc, &plan.sheets[0], 200.0);
+        let seen = red_across(&r, (8.5 - 4.0) * scale);
+        assert!((seen - width).abs() <= 0.01, "margins {margin}: {seen} inches, not {width}");
+    }
+}
+
+#[test]
+fn centring_is_between_the_papers_edges_and_without_it_the_page_is_at_the_papers_corner() {
+    // 6 by 4 on Letter upright with a 1 inch left and a quarter inch right margin.
+    let cells = [("PrintPageOrientation", "1"), ("PageLeftMargin", "1"), ("PageRightMargin", "0.25")];
+    let centred = plan(printed(6.0, 4.0, &[cells.as_slice(), &[("CenterX", "1")]].concat()));
+    let (x, y) = on_sheet(&centred.sheets[0], 0.0, 4.0);
+    assert!(close(x, 1.25) && close(y, 0.0), "({x}, {y})");
+    let plain = plan(printed(6.0, 4.0, &cells));
+    let (x, y) = on_sheet(&plain.sheets[0], 0.0, 4.0);
+    assert!(close(x, 0.0) && close(y, 0.0), "({x}, {y})");
+}
+
+#[test]
+fn a_page_and_paper_held_differently_take_two_sheets_with_a_shared_band() {
+    // 11 by 8.5 on Letter upright: two upright sheets, the second holding 8 to 11 inches. A landscape page on upright paper is no error.
+    let plan = plan(printed(11.0, 8.5, &[("PaperKind", "1"), ("PrintPageOrientation", "1")]));
+    assert_eq!((plan.across, plan.down), (2, 1));
+    assert_eq!((plan.orientation, plan.sheet_size), (Orientation::Portrait, (8.5, 11.0)));
+    let (x, y) = on_sheet(&plan.sheets[1], 8.0, 8.5);
+    assert!(close(x, 0.0) && close(y, 0.0), "({x}, {y})");
 }

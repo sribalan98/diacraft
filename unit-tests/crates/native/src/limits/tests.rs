@@ -12,6 +12,7 @@ fn archive(entries: usize, comment: usize) -> Vec<u8> {
     if comment > 0 {
         // The comment's length is the last two bytes of the end record, which stood at the end of the file.
         let at = bytes.len() - 2;
+        bytes[at..].copy_from_slice(&u16::try_from(comment).unwrap().to_le_bytes());
         bytes.extend(std::iter::repeat_n(b'c', comment));
     }
     bytes
@@ -97,6 +98,11 @@ fn the_pools_are_the_opens_own_until_the_memory_is_short_and_then_each_is_shrunk
     assert_eq!((pools_small.tree_items, pools_small.part_bytes), (1_000, 10_000));
 }
 
+/// [`MAX_MEMORY`] counts the document part's tree beside the four pools ([`OPEN_WORST_BYTES`]), so `pools` takes the tree out of the room before it
+/// shares the rest. With the whole room shared out among the four, a read short of memory would hold the tree (41 MB) **beside** a budget already
+/// spent: up to `max_memory` and 41 MB more. What a read holds is counted here from the pools themselves (the file, the directory, the four pools and
+/// the tree the pool of items allows), at the crate's default and at every budget below it that leaves any room, and is never more than the memory
+/// the read was given.
 #[test]
 fn a_read_holds_no_more_than_the_memory_it_is_given_the_document_parts_tree_beside_the_pools_included() {
     let bytes = archive(3, 0);
@@ -151,6 +157,7 @@ fn the_save_budget_is_what_the_process_leaves_less_the_codecs_room() {
     let almost = MAX_MEMORY - 1_000;
     assert!(Limits::for_save(almost).is_err());
 }
+
 /// A package of `entries` stored entries of one byte each.
 fn many(entries: usize) -> Vec<u8> {
     let mut w = ArchiveWriter::new();
@@ -162,7 +169,7 @@ fn many(entries: usize) -> Vec<u8> {
 
 #[test]
 fn a_second_end_record_in_the_comment_does_not_lower_the_charge_of_a_directory_of_fifty_thousand_rows() {
-    // The automated scan's finding: a rule for where the end record stands that is not the container's can be given a signature in the comment, ahead of the real directory, that
+    // A rule for where the end record stands that is not the container's can be given a signature in the comment, ahead of the real directory, that
     // counts three rows. The charge is made from the count the container reads the file by, and covers all 50,000.
     let container = diacraft_container::Limits::default();
     let clean = many(50_000);
@@ -173,6 +180,9 @@ fn a_second_end_record_in_the_comment_does_not_lower_the_charge_of_a_directory_o
     fake.extend_from_slice(b" the rest of the comment");
     let mut with_comment = clean.clone();
     let at = with_comment.len() - 2;
+    with_comment[at..].copy_from_slice(&u16::try_from(fake.len()).unwrap().to_le_bytes());
+    with_comment.extend_from_slice(&fake);
+    assert_eq!(diacraft_container::zip::Archive::read(&with_comment, &container).unwrap().entries().len(), 50_000, "the container reads all of them");
     let covered = |bytes: &[u8]| {
         let got = directory_bytes(bytes, &container);
         // The file is longer by the comment, and the names are in the file: the charge is the clean file's and a little more, never a charge for three rows.
@@ -183,6 +193,7 @@ fn a_second_end_record_in_the_comment_does_not_lower_the_charge_of_a_directory_o
     let mut crowded = clean.clone();
     let at = crowded.len() - 2;
     let comment: Vec<u8> = fake.iter().copied().cycle().take(60_000).collect();
+    crowded[at..].copy_from_slice(&u16::try_from(comment.len()).unwrap().to_le_bytes());
     crowded.extend_from_slice(&comment);
     covered(&crowded);
     // A read of such a file through `pools` takes the directory out of the room as the container counts it: 5 MB beside the file is not room for the directory of 50,000 rows.

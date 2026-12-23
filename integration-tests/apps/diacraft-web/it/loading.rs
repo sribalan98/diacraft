@@ -8,9 +8,11 @@ use std::sync::{Arc, Mutex};
 
 use diacraft_browser::assets::{self, ASSET_DIR};
 use diacraft_browser::page::{new_app, new_app_in_browser};
+use diacraft_testkit::sources::module_text;
 use diacraft_ui_egui::{Asset, AssetHost, Delivered, DroppedFile, EnglishDictionaries, FileHost, Want};
 
-use crate::read;
+use crate::{module, read};
+
 // ------------------------------------------------------------------------------------------------------------------------------ the window
 
 #[derive(Default)]
@@ -120,7 +122,6 @@ impl diacraft_ui_egui::PageHost for Leaving {
     }
 }
 
-/// And -12: with its four hosts, the page's window starts on a drawing named `Drawing1` with no File view, and in its first three frames it asks
 impl AssetHost for Asked {
     fn want(&self, _: &egui::Context, asset: Asset) {
         self.0.lock().unwrap().push(asset);
@@ -129,9 +130,10 @@ impl AssetHost for Asked {
     fn state(&self, _: Asset) -> diacraft_ui_egui::Fetch {
         diacraft_ui_egui::Fetch::Waiting
     }
+}
 
 fn xtask_parts() -> String {
-    std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../xtask/src/site/parts.rs")).expect("the build tool is in the repository")
+    module_text(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../xtask/src/site/parts"), 1)
 }
 
 /// The loader and the build tool say the same limits: a part the tool makes is one the loader takes.
@@ -146,16 +148,16 @@ fn the_loader_and_the_build_tool_agree_on_the_limits() {
         ("const MAX_MANIFEST_BYTES = 64 * 1024;", "pub(super) const MAX_MANIFEST: u64 = 64 * 1024;"),
     ] {
         assert!(loader.contains(loader_line), "loader.js has no `{loader_line}`");
-        assert!(tool.contains(tool_line), "xtask/src/site/parts.rs has no `{tool_line}`");
+        assert!(tool.contains(tool_line), "the build tool (xtask/src/site/parts) has no `{tool_line}`");
     }
     // The program reads the same manifest: the same bound on its text, and the same folder for the assets.
     assert_eq!(assets::MAX_MANIFEST_BYTES, 64 * 1024);
     assert_eq!(ASSET_DIR, "assets/");
     assert!(tool.contains("pub(super) const ASSETS_DIR: &str = \"assets\";"));
     assert!(loader.contains("manifest.json") && tool.contains("pub(super) const MANIFEST: &str = \"manifest.json\";"));
-    // The property the loader leaves the manifest in is the one the program reads it from (`web_assets.rs`).
+    // The property the loader leaves the manifest in is the one the program reads it from (`assets/web.rs`).
     assert!(loader.contains("window.diacraftManifest = text;"));
-    assert!(read("src/web_assets.rs").contains("const MANIFEST_PROPERTY: &str = \"diacraftManifest\";"));
+    assert!(module("src/assets/web").contains("const MANIFEST_PROPERTY: &str = \"diacraftManifest\";"));
 }
 
 /// The build tool's table of assets is the window's: the same keys, and for each the same most bytes, so that a file the tool puts in the site is a file the window takes.
@@ -292,6 +294,7 @@ fn the_loader_reaches_nothing_but_its_own_folder_and_evaluates_nothing() {
     assert!(loader.lines().count() < 300, "{} lines", loader.lines().count());
 }
 
+/// V17 (and -12): with its four hosts, the page's window starts on a drawing named `Drawing1` with no File view, and in its first three frames it asks
 /// the browser nothing about leaving the page, since nothing has been changed.
 #[test]
 fn the_window_the_browser_gets_starts_on_a_blank_drawing_and_asks_nothing_about_leaving() {
@@ -346,8 +349,6 @@ fn the_browser_start_gives_way_to_the_template_when_a_startup_wizard_is_cancelle
     click_on(&mut window, "wizard.cancel");
     assert_eq!(window.state().session().stencils().open_builtins(), ["orgchart"]);
     assert!(window.state().session().document().unwrap().page(1).unwrap().shapes.is_empty());
-}
-
 }
 
 /// The window the shell makes in the browser has its four hosts (files, assets, the page, the stencil files), starts with the splash waiting for its picture, and asks for the picture and nothing else at its first frame.

@@ -3,6 +3,7 @@
 //!
 //! The key reads the plants of its page through the garden rules (`draw::garden::varieties_of`), and the rules run on the same edits. The plants are synthetic: DiaCraft's own artwork
 //! test files hold one crop each, and what is tested here is what the key does with any plant.
+#![deny(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::cast_precision_loss)]
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -45,6 +46,8 @@ struct Plant {
     tint: [u8; 3],
     art: Vec<Area>,
 }
+
+struct Dir(PathBuf);
 
 /// An outline in shares of the shape's box: the points, closed by going back to the first.
 type Ring = Vec<(f64, f64)>;
@@ -467,7 +470,7 @@ fn an_edit_that_leaves_what_the_key_says_writes_nothing_in_it() {
 fn a_plant_brought_to_the_front_moves_its_entry() {
     let mut s = radish_and_lettuce();
     let id = drop_key(&mut s, 8.0, 6.0);
-    // The first radish (100) goes in front of the lettuce and the other radish: the lettuce is now the first plant of the page.
+    // The first radish (100) goes in front of the lettuce and the other radish: the lettuce is the first plant of the page.
     run(&mut s, "shape.order", json!({"ids": [100], "to": "front"}));
     let said: Vec<String> = entries(&page_shape(&s, id)).iter().map(|m| words(m)).collect();
     assert!(said[0].starts_with("Bibb Lettuce") && said[1].starts_with("Cherry Bell Radish"), "{said:?}");
@@ -547,8 +550,6 @@ fn plant_stencil(p: &Plant) -> Vec<u8> {
         diacraft_native::WriteOptions { kind: diacraft_native::Kind::Stencil, written_by: "DiaCraft test".to_owned(), ..Default::default() };
     diacraft_native::write(&doc, &diacraft_native::State::default(), None, &options).unwrap().bytes
 }
-
-struct Dir(PathBuf);
 
 #[test]
 fn the_picture_comes_from_the_plant_when_the_master_is_missing() {
@@ -713,6 +714,7 @@ fn a_colour_that_is_a_formula_is_the_colour_it_works_out_to() {
 }
 
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "MAX_VARIETIES is 64, so the height is exact in f64")]
 fn a_key_of_64_varieties_stays_within_its_limits() {
     let plants: Vec<Plant> = (1..=70)
         .map(|k| {

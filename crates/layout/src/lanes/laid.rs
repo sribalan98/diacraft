@@ -1,3 +1,7 @@
+//! One part of the diagram laid out: the middle of each shape, and the lane of each connector.
+
+use super::{Lane, P};
+
 /// One part of the diagram laid out: the middle of each shape, and the lane of each connector.
 pub(crate) struct Laid {
     pub at: Vec<P>,
@@ -20,4 +24,3 @@ impl Laid {
         self.lanes.iter().flat_map(Lane::points)
     }
 }
-

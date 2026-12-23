@@ -1,39 +1,33 @@
-//! The drawing tools: Rectangle, Ellipse, Line, Freeform, Arc and Pencil (
-//! "Drawing tools and geometry"). A tool turns the points of a drag into the `Geometry` rows of a new shape, or of a shape that is carried on from its end vertex.
+//! The drawing tools: Rectangle, Ellipse, Line, Freeform, Arc and Pencil (`docs/commands/draw.md` "The drawing tools").
+//! **The pure part is here, and the
+//! edit of the document is in `edit`.** A tool takes the points of a drag, in **paper inches on the page**, and gives `Drawn`: the rows of one path
+//! as `CRow`s (in absolute coordinates), whether it is closed, and its box. `edit` makes a shape of it (`shape.draw`) or carries a shape's path on
+//! from its end vertex (`continue`), each row written as the shares of the shape's box (`Width*0.25`).
 //!
-//! **The pure part is here, and the edit of the document is in [`edit`].** A tool takes the points the pointer went through, in **paper inches on the page**, and gives [`Drawn`]: the
-//! rows of one path as [`CRow`]s (the rows `shape.combine` carries, in absolute coordinates), whether the path is closed, and the box round what it draws. [`edit`] makes a shape of
-//! it (`shape.draw`), or adds it to a shape's path (`continue`), writing each row as the shares of the shape's box (`Width*0.25`).
-//!
-//! **What each tool makes** (the rows are the specification's):
-//!
-//! * **Rectangle**: `RelMoveTo` and four `RelLineTo` rows back to the first corner, plain numbers, closed. Shift makes a square.
-//! * **Ellipse**: one `Ellipse` row in a box, closed. Shift makes a circle.
-//! * **Line**: `MoveTo` and `LineTo`. Shift holds the line to a step of 45 degrees.
-//! * **Arc**: `MoveTo` and one `ArcTo`, a quarter of a circle between the two points, bowed to the left of the way the pointer went. Shift holds the chord to a step of 45
-//!   degrees.
-//! * **Pencil** ([`pencil`]): the stroke becomes lines and arcs: `LineTo` for each straight run and `ArcTo` for each run that is part of a circle, split where the stroke turns.
-//! * **Freeform** ([`freeform`]): the stroke becomes one smooth curve: a single `NURBSTo` row (degree 3, the knots of a composite Bezier), fitted by the path
-//!   library the Craft apps share (`craft-pathops`' simplify, as VectorCraft's pencil and brush use it), within a tolerance and a smoothing.
-//!
-//! **Shift on the Line, Arc, Pencil and Freeform tools holds the stroke to a straight segment** in steps of 45 degrees, and on the Rectangle and Ellipse tools makes a square and a circle.
-//! Only the Rectangle's tooltip names it; the other keys are ours and are on the check list.
-//!
-//! **Every length is bounded before work is done** ([`MAX_STROKE_POINTS`], [`MAX_PIECES`]), and a refusal says in words what was wrong.
+//! The rows are the specification's: an `Ellipse` row, an `ArcTo`, the Pencil's lines and arcs
+//! (`pencil`) and the Freeform's one `NURBSTo` row (`freeform`). Only the Rectangle's tooltip names Shift;
+//! the other keys are ours. **Every length is bounded before work is done** ([`MAX_STROKE_POINTS`],
+//! [`MAX_PIECES`]), and a refusal says in words what was wrong.
+
+pub mod vertices;
 
 pub(crate) mod bounds;
 pub(crate) mod edit;
 mod freeform;
 pub(crate) mod oned;
 mod pencil;
+mod renumber;
 mod reverse;
+mod settings;
 mod shapes;
-pub mod vertices;
 
-#[cfg(test)]
-mod tests;
+pub use edit::{Vertices, continuable};
+pub use oned::is_drawn_line;
+pub use settings::{DEFAULT_SMOOTHING, Settings};
+pub use shapes::{square_corner, step_end};
 
 use kurbo::Rect;
+pub(crate) use settings::DEFAULT_TOLERANCE;
 
 use super::shapeops::CRow;
 use super::{MAX_COORD, Problem};
@@ -47,7 +41,6 @@ pub const MAX_PIECES: usize = 256;
 /// The least a side of a rectangle or ellipse, and the least a line, an arc or a stroke is long, in inches: under it nothing is drawn (the press and release of a click).
 pub const LEAST_SIDE: f64 = 1.0e-3;
 
-pub const DEFAULT_TOLERANCE: f64 = 1.0 / 32.0;
 /// A tool of Home, Tools, Drawing Tools.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Tool {
@@ -171,9 +164,6 @@ pub fn draws_a_line(tool: Tool, points: &[P], settings: &Settings) -> bool {
     draw(tool, points, settings).is_ok_and(|drawn| edit::one_d_of(&drawn).is_some())
 }
 
-pub use edit::{Vertices, continuable};
-/// For the Kani harnesses of the crate (`crate::kani_proofs`).
-#[cfg(kani)]
-pub(crate) use freeform::{MAX_CUBICS, knot};
-pub use oned::is_drawn_line;
-pub use shapes::{square_corner, step_end};
+#[cfg(test)]
+#[path = "../../../../unit-tests/crates/engine/src/draw/pen/tests.rs"]
+mod tests;

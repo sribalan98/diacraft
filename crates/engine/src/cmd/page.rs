@@ -1,9 +1,15 @@
 //! Pages: add, copy and rename. Deleting and reordering pages, a page's type and background, and the page setup commands are in `page_setup.rs`.
 
+pub(super) mod layer;
+pub(super) mod page_setup;
+pub(super) mod ruler_grid;
+pub(super) mod snap_params;
+pub(super) mod snapping;
+
 use diacraft_doc::check_given_page_name;
 use serde_json::{Value, json};
 
-use super::params::optional_whole;
+use super::params::{optional_bool, optional_whole};
 use super::{CommandSpec, from_doc, has_document, optional_text, required_text, required_u32};
 use crate::error::{bad, internal};
 use crate::undo_label;
@@ -16,10 +22,10 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "Add Page",
             ["Page"],
             None,
-            "name: text, the new page's name (optional, at most 31 characters, not \"page\" and digits in any case, and not the name of another page, compared without regard to case, and without it the page is called \"Page-N\" for its id N, or for the next N no page is called by, and a background page \"VBackground-N\" for the first N no page is called by); \
-             like: whole number, optional, the id of a page whose setup (size, orientation, scale, units, shadow, ruler and grid) the new page copies, and, when that page is a foreground page, whose background page the new page takes; \
-             after: whole number, optional, the id of a page that is not a background, which the new page is put right after (default: after the last page that is not a background), and a background page has no place among them, so `after` with `background` is refused; \
-             background: true or false, optional (default false), the new page is a background page, kept with the background pages before the pages that are not backgrounds, and the pages that are not backgrounds name it in Page Setup",
+            "name: text, the name of the page added (optional, at most 31 characters, not \"page\" and digits in any case, and not the name of another page, compared without regard to case). Without it the page is called \"Page-N\" for its id N, or for the next N no page is called \
+             by, and a background page \"VBackground-N\" for the first N no page is called by); like: whole number, optional. The id of a page whose setup (size, orientation, scale, units, shadow, ruler and grid) the page added copies. When that page is a foreground page, the page \
+             added also takes its background page; after: whole number, optional. The id of a page that is not a background, which the page added is put right after (default: after the last page that is not a background). A background page has no place among them, so `after` with \
+             `background` is refused; background: true or false, optional (default false). With true the page added is a background page, kept with the background pages before the pages that are not backgrounds, and the pages that are not backgrounds name it in Page Setup",
             super::documents::can_edit_pages,
             add
         ),
@@ -28,7 +34,7 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "Rename Page",
             ["Page"],
             None,
-            "id: whole number, the id of the page to rename; name: text, the new name, at most 31 characters, not \"page\" and digits in any case, and not the name of another page, compared without regard to case",
+            "id: whole number, the id of the page to rename; name: text, the name it takes, at most 31 characters, not \"page\" and digits in any case, and not the name of another page, compared without regard to case",
             has_document,
             rename
         ),
@@ -37,7 +43,7 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "Duplicate Page",
             ["Page"],
             None,
-            "id: whole number, optional, the id of the page to copy (default: the first page that is not a background): the copy has its shapes, connections, layers and page cells, and is a background page when the source is. A copy of a page that is not a background is named as a new page is (\"Page-N\") and put right after it. A copy of a background page is named \"Background-N\" (the number of background pages plus one, or the next no page is called by) and put after the last background page",
+            "id: whole number, optional, the id of the page to copy (default: the first page that is not a background): the copy has its shapes, connections, layers and page cells, and is a background page when the source is. A copy of a page that is not a background is named as an added page is (\"Page-N\") and put right after it. A copy of a background page is named \"Background-N\" (the number of background pages plus one, or the next no page is called by) and put after the last background page",
             super::documents::can_edit_pages,
             duplicate
         ),
@@ -47,8 +53,8 @@ pub(super) fn specs() -> Vec<CommandSpec> {
 /// Adds a page after the others → `{id, name}` of the new page. With `like` the page has the page setup of that page,
 /// "Add a page from the page tabs" has it (the new page copies size, orientation, scale, units, shadow offset, ruler and grid from the page on view), and,
 /// when that page is a foreground page, its background page. With `after` it is put right after that page, a page that is not a background
-/// (a page tab's Insert), and not after the last one. With `background` it is a background page (`draw/pages.rs`), put
-/// before the pages that are not backgrounds, and it takes no background of its own. The step is "New Page" (census), and a background
+/// (a page tab's Insert), and not after the last one. With `background` it is a background page (`draw/page/pages.rs`), put
+/// before the pages that are not backgrounds, and it takes no background of its own. The step is "New Page", and a background
 /// page's stays "Add background page" (not read).
 fn add(s: &mut Session, p: &Value) -> Result<Value> {
     const ID: &str = "page.add";
@@ -59,11 +65,7 @@ fn add(s: &mut Session, p: &Value) -> Result<Value> {
     }
     let like = optional_whole(p, "like", ID)?;
     let after = optional_whole(p, "after", ID)?;
-    let background = match p.get("background") {
-        None | Some(Value::Null) => false,
-        Some(Value::Bool(on)) => *on,
-        Some(_) => return Err(bad(ID, "`background` must be true or false")),
-    };
+    let background = optional_bool(p, "background", ID)?.unwrap_or(false);
     if after.is_some() && background {
         return Err(bad(ID, "`after` names a place among the pages that are not backgrounds, and a background page has none"));
     }
@@ -115,7 +117,7 @@ fn add(s: &mut Session, p: &Value) -> Result<Value> {
 }
 
 /// Puts a copy of a page after it → `{id, name, from}`: the new page's `ID` and name (which also says where the copy goes), and the `ID` of the page it is a copy of.
-/// One undo step, "Duplicate Page" (census).
+/// One undo step, "Duplicate Page".
 fn duplicate(s: &mut Session, p: &Value) -> Result<Value> {
     const ID: &str = "page.duplicate";
     let named = optional_whole(p, "id", ID)?;

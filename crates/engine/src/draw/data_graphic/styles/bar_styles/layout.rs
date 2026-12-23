@@ -1,6 +1,7 @@
 //! Where the label and the value of a data bar stand round its drawing: above or under it on lines of their own, beside it in columns, or inside it. On one side the label stands
 //! outermost; two words inside share the place, the label at its left.
 
+use crate::draw::data_graphic::board::line_of;
 
 /// The room between a column of words and the drawing, in units.
 const BETWEEN: f64 = 3.0;
@@ -137,3 +138,9 @@ pub(super) fn arrange(
 }
 
 #[cfg(test)]
+#[path = "../../../../../../../unit-tests/crates/engine/src/draw/data_graphic/styles/bar_styles/layout/tests.rs"]
+mod tests;
+
+#[cfg(kani)]
+#[path = "../../../../../../../kani-tests/crates/engine/src/draw/data_graphic/styles/bar_styles/layout/kani_proofs.rs"]
+mod kani_proofs;

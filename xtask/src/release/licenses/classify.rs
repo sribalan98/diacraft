@@ -113,7 +113,7 @@ pub fn standard_text(class: &str, holders: &str) -> Option<String> {
         "Zlib" => include_str!("texts/Zlib.txt"),
         "BSL-1.0" => include_str!("texts/BSL-1.0.txt"),
         // The Apache text has no copyright line: the project's own copy is the standard one.
-        "Apache-2.0" => return Some(include_str!("../../../LICENSE-APACHE").trim().to_owned()),
+        "Apache-2.0" => return Some(include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../LICENSE-APACHE")).trim().to_owned()),
         _ => return None,
     };
     Some(template.replace("@HOLDERS@", holders).trim().to_owned())

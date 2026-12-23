@@ -1,4 +1,4 @@
-//! Owner ruling of 2026-12-09: every build carries DejaVu Sans, Regular and Bold, the face DiaCraft's own themes
+//! Every build carries DejaVu Sans, Regular and Bold, the face DiaCraft's own themes
 //! name for a drawing's words (Inkstone, Fernwood), so those words are measured and broken into lines alike on every machine and in
 //! the browser. The files are the upstream ones of release 2.37, unchanged (the xtask test holds their sizes and digests).
 
@@ -8,8 +8,8 @@ use diacraft_fonts::{FontDb, MatchKind};
 use crate::{BOLD, REGULAR, bundled};
 
 /// The committed files.
-const REGULAR_FILE: &[u8] = include_bytes!("../../faces/dejavu/DejaVuSans.ttf");
-const BOLD_FILE: &[u8] = include_bytes!("../../faces/dejavu/DejaVuSans-Bold.ttf");
+const REGULAR_FILE: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/faces/dejavu/DejaVuSans.ttf"));
+const BOLD_FILE: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/faces/dejavu/DejaVuSans-Bold.ttf"));
 
 #[test]
 fn the_bundled_faces_draw_dejavu_sans_in_its_own_regular_and_bold() {

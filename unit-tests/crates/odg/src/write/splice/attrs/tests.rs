@@ -151,3 +151,17 @@ fn only_an_attribute_the_table_owns_is_replaced_or_taken_out() {
     assert!(matches!(tag.set(&mut splicer, 99, "9"), Err(WriteError::Mismatch(_))), "an attribute the tag does not have");
     assert!(matches!(tag.remove(&mut splicer, 99), Err(WriteError::Mismatch(_))));
 }
+
+/// The rest of the tag is as the file writes it, whatever a value holds; the attributes may be named in any order, and none at all is the tag.
+#[test]
+fn a_tag_without_some_of_its_attributes_keeps_the_rest_as_the_file_writes_it() {
+    let (_, scope) = scoped();
+    let mut work = WriteWork::default();
+    let made = edit(br#"<d:e  svg:x="1" other:x='a > "b"'  draw:x="3" >"#, scope, &mut work);
+    assert_eq!(made.without(&[]).as_deref(), Some(r#"<d:e  svg:x="1" other:x='a > "b"'  draw:x="3" >"#));
+    assert_eq!(made.without(&[2, 0]).as_deref(), Some(r#"<d:e other:x='a > "b"' >"#));
+    assert_eq!(made.without(&[0, 1, 2]).as_deref(), Some("<d:e >"));
+    let last = edit(br#"<d:e other:x="a>b"/>"#, scope, &mut work);
+    assert_eq!(last.without(&[]).as_deref(), Some(r#"<d:e other:x="a>b"/>"#));
+    assert_eq!(last.without(&[0]).as_deref(), Some("<d:e/>"));
+}

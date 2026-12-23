@@ -1,0 +1,29 @@
+//! The integration tests of `draw`.
+
+pub(crate) mod actions;
+pub(crate) mod alt_text;
+pub(crate) mod callouts;
+pub(crate) mod change_shape;
+pub(crate) mod comments;
+pub(crate) mod connect;
+pub(crate) mod container;
+pub(crate) mod controls;
+pub(crate) mod copy;
+pub(crate) mod data;
+pub(crate) mod data_graphic;
+pub(crate) mod decor;
+pub(crate) mod find;
+pub(crate) mod group;
+pub(crate) mod layers;
+pub(crate) mod page;
+pub(crate) mod pen;
+pub(crate) mod pictures;
+pub(crate) mod place;
+pub(crate) mod protect;
+pub(crate) mod relayout;
+pub(crate) mod reverse;
+pub(crate) mod route;
+pub(crate) mod shapeops;
+pub(crate) mod shapes;
+pub(crate) mod sheet;
+pub(crate) mod text;

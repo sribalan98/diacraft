@@ -1,3 +1,10 @@
+//! The lines of a text, each ended by LF, CR LF or a CR alone.
+
+/// The lines of a text, each ended by LF, CR LF or a CR alone.
+pub(super) struct Lines<'a> {
+    pub(super) rest: Option<&'a str>,
+    /// The number of the line given last.
+    pub(super) number: u32,
 }
 
 impl<'a> Iterator for Lines<'a> {

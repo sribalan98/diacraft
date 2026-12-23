@@ -3,6 +3,7 @@ use diacraft_doc::{CellName, RawAttrs, Sheet};
 use super::*;
 use crate::draw::{delete_shapes, move_shapes};
 use crate::snap::guides::{guide_shape, move_guide};
+use crate::tally::snap::{self, CELLS_WRITTEN, FOLLOWERS_READ, ROWS_READ, SHAPES_READ};
 
 fn length(n: f64) -> Cell {
     Cell::constant(Value::from_text(&number_text(n))).with_unit("IN")
@@ -64,16 +65,22 @@ fn holding_shapes_looks_at_each_shape_and_reads_the_rows_once_and_writes_eight_c
     for n in [256_u32, 512] {
         let mut doc = on_one_guide(n, n);
         let ids: Vec<u32> = (2..n + 2).collect();
+        snap::reset();
         let holding = hold_shapes(&mut doc, 1, &ids, &[upright(3.0)]).unwrap();
         let n = n as usize;
         assert_eq!((holding.held.len(), holding.written.len()), (n, n));
+        assert_eq!(snap::get(&SHAPES_READ), n + 1, "each shape of the page is looked at once");
+        assert_eq!(snap::get(&CELLS_WRITTEN), 8 * n, "six alignment cells and two pins for each");
         // The rows: one pass for the shapes' own (the `n` others), one to replace them, and one by the release of the recalculation (the others and the
         // `n` new ones), which finds every hold whole and releases nothing.
+        assert_eq!(snap::get(&ROWS_READ), 2 * n + 2 * n);
         assert_eq!(doc.page(1).unwrap().connects.len(), 2 * n);
         // Held again where they are, nothing is written: the same passes over the shapes and the rows, and no cell.
         let before = doc.clone();
+        snap::reset();
         let again = hold_shapes(&mut doc, 1, &ids, &[upright(3.0)]).unwrap();
         assert_eq!((again.held.len(), again.written.len()), (n, 0));
+        assert_eq!((snap::get(&SHAPES_READ), snap::get(&ROWS_READ), snap::get(&CELLS_WRITTEN)), (n + 1, 2 * n, 0));
         assert_eq!(doc, before);
     }
 }
@@ -86,22 +93,29 @@ fn moving_a_guide_with_a_thousand_shapes_held_to_it_is_linear() {
         let mut doc = on_one_guide(n, 0);
         let ids: Vec<u32> = (2..n + 2).collect();
         assert_eq!(hold_shapes(&mut doc, 1, &ids, &[upright(3.0)]).unwrap().held.len(), n as usize);
+        snap::reset();
         diacraft_calc::work::reset();
         diacraft_doc::work::reset();
+        crate::tally::draw::reset();
         assert!(move_guide(&mut doc, 1, 1, 5.0).unwrap());
         // The shapes visited to find shapes by their `ID`: the searches of `find_shape` and the walks that note many shapes at once (the shapes the guide
         // carries are in the edit's `touched`, and are looked for by every step of the settling).
+        lookups.push(diacraft_doc::work::finds_visited() + crate::tally::draw::nodes_walked() as u64);
         for id in [2, n / 2, n + 1] {
             assert!((pin(&doc, id).0 - 6.0).abs() < 1e-9, "{id}: {:?}", pin(&doc, id));
         }
         // The guide's pin was written: the shapes it carries are found (one walk of the page) so that their connectors are routed again, and the
         // release reads the rows once and releases nothing.
+        assert_eq!(snap::get(&ROWS_READ), n as usize);
+        assert_eq!(snap::get(&SHAPES_READ), n as usize + 1);
+        assert_eq!(snap::get(&CELLS_WRITTEN), 0);
         assert_eq!(diacraft_calc::work::commits(), 1, "one recalculation");
         steps.push(diacraft_calc::work::steps());
     }
     // Twice the shapes, twice the steps (to 10%), and at most 250 steps for each shape (205 measured: two calls of six arguments, two pins).
     assert!(steps[1] * 10 <= steps[0] * 22, "{steps:?}");
     assert!(steps[1] <= 250 * 1_000, "{steps:?}");
+    // The lookups too: not one walk of the page for each shape the guide carries (1,003,003 visits for 1,000 shapes; the walk that finds
     // them is `SHAPES_READ` above).
     assert!(lookups[1] * 10 <= lookups[0] * 22, "{lookups:?}");
     // One walk of the page of 1,001 shapes, for the settling, and the search for the guide (1,002 measured): a shape looked up once is not looked for
@@ -135,9 +149,12 @@ fn a_move_that_breaks_a_thousand_holds_reads_the_rows_twice_and_writes_two_cells
     let mut doc = on_one_guide(n, 0);
     let ids: Vec<u32> = (2..n + 2).collect();
     hold_shapes(&mut doc, 1, &ids, &[upright(3.0)]).unwrap();
+    snap::reset();
     assert_eq!(move_shapes(&mut doc, 1, &ids, 1.0, 0.0).unwrap(), n as usize);
     let n = n as usize;
     // One pass to find the rows of the shapes whose pins were written, one to take them out.
+    assert_eq!(snap::get(&ROWS_READ), 2 * n);
+    assert_eq!(snap::get(&CELLS_WRITTEN), 2 * n, "the two guide cells of each");
     assert!(doc.page(1).unwrap().connects.is_empty());
     assert!(!held_to(&doc, 1, 1), "nothing names the guide");
 }
@@ -148,6 +165,13 @@ fn the_refusal_reads_the_rows_and_walks_each_shape_once() {
     let n = 2_000_u32;
     let mut doc = on_one_guide(n, 0);
     hold_shapes(&mut doc, 1, &[2], &[upright(3.0)]).unwrap();
+    snap::reset();
+    assert!(held_to(&doc, 1, 1));
+    assert_eq!(snap::get(&SHAPES_READ), 0);
+    let doc = on_one_guide(n, n);
+    snap::reset();
+    assert!(!held_to(&doc, 1, 1));
+    assert_eq!(snap::get(&SHAPES_READ), n as usize + 1);
 }
 
 #[test]
@@ -162,8 +186,11 @@ fn deleting_five_hundred_guides_at_once_walks_the_page_once() {
         assert_eq!(hold_shapes(&mut doc, 1, &[n + 1 + i], &[hold]).unwrap().held, vec![n + 1 + i]);
     }
     let guides: Vec<u32> = (1..=n).collect();
+    snap::reset();
     assert_eq!(delete_shapes(&mut doc, 1, &guides).unwrap(), n as usize);
     let n = n as usize;
+    assert_eq!(snap::get(&SHAPES_READ), 2 * n, "the page's shapes, once");
+    assert_eq!(snap::get(&CELLS_WRITTEN), 2 * n);
     assert!(doc.page(1).unwrap().connects.is_empty());
     for id in [501_u32, 750, 1_000] {
         let shape = doc.shape(&doc.find_shape(Owner::Page(1), id).unwrap()).unwrap().clone();
@@ -232,6 +259,9 @@ fn a_shape_with_a_flood_of_rows_from_its_cells_is_read_for_six_holds_at_most() {
     // The three x cells of the first six rows are held to the upright guide 1.
     assert_eq!(holds_of(&doc, 1, 5_000).len(), 3);
     // Moved, the shape is released, its names read once each however many rows hold them.
+    snap::reset();
+    move_shapes(&mut doc, 1, &[5_000], 0.5, 0.0).unwrap();
+    assert_eq!(snap::get(&ROWS_READ), 2 * 100_000, "a pass to find the rows and one to take them out");
     assert!(doc.page(1).unwrap().connects.is_empty());
 }
 
@@ -275,4 +305,41 @@ fn a_guide_whose_line_misses_its_pin_is_held_to_by_nothing() {
     // Through its pin, the same guide holds the shape.
     let mut doc = page_with(vec![Arc::new(guide_shape(1, Axis::X, 3.5)), box_shape(2, (4.5, 2.0))], Vec::new());
     assert_eq!(hold_shapes(&mut doc, 1, &[2], &[upright(3.5)]).unwrap().held, vec![2]);
+}
+
+#[test]
+fn a_placing_holds_as_many_shapes_as_a_command_names() {
+    let most = u32::try_from(crate::draw::MAX_SHAPES_NAMED).unwrap();
+    let mut doc = on_one_guide(most, 0);
+    let ids: Vec<u32> = (2..2 + most).collect();
+    let holding = hold_shapes(&mut doc, 1, &ids, &[upright(3.0)]).unwrap();
+    assert_eq!(holding.held.len(), ids.len());
+}
+
+/// A chain of `n` guides: each names the guide after it in the list, and the last names none.
+fn chain_of_guides(n: u32) -> Document {
+    let shapes: Vec<Arc<Shape>> = (1..=n)
+        .map(|id| {
+            let mut guide = guide_shape(id, Axis::X, f64::from(id));
+            if let Some(next) = id.checked_add(1).filter(|next| *next <= n) {
+                let formula = format!("Sheet.{next}!PinX");
+                Arc::make_mut(&mut guide.sheet)
+                    .cells
+                    .insert(CellName::new("PinX"), Cell::with_formula(&formula, Some(Value::from_text(&number_text(f64::from(id))))).with_unit("IN"));
+            }
+            Arc::new(guide)
+        })
+        .collect();
+    page_with(shapes, Vec::new())
+}
+
+#[test]
+fn following_guides_are_each_looked_at_once_from_the_last() {
+    for n in [50_u32, 100] {
+        let doc = chain_of_guides(n);
+        snap::reset();
+        let found = with_following_guides(&doc, 1, HashSet::from([n]));
+        assert_eq!(found.len(), n as usize, "all {n} guides follow the last");
+        assert_eq!(snap::get(&FOLLOWERS_READ), n as usize - 1, "each guide but the last is looked at once");
+    }
 }

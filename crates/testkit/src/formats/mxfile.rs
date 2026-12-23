@@ -1,18 +1,15 @@
-//! draw.io files built in code: the tests' own encoder, written, so that a reader can be tested from the
-//! bytes in and a hostile file can be made as easily as an honest one. Nothing here comes from a file made by another program: the XML is the text a test writes
-//! (the spec's vectors are XML fragments), and the builders only supply what each vector leaves out (the root cell and the first layer, the wrapper of a page).
+//! draw.io files built in code, so that a reader can be tested from the bytes in and a hostile file made as
+//! easily as an honest one.
 //!
-//! * [`encode`] is the three forward steps, [`uri_encode`] (as JavaScript's `encodeURIComponent` does), [`deflate_raw`] (at level 9, the one the reference snippet
-//!   uses) and [`base64`] (standard, padded, no line breaks). A test compares the XML a stream decodes to, never the compressed bytes: different DEFLATE encoders give
-//!   different bytes.
-//! * [`bare_model`], [`plain_page`], [`compressed_page`] and [`mxfile`] make the document: a model of the cells a test gives (with the root cell `0` and the layer
-//!   `1` in front of them), a page holding it as an element or as compressed text, and a file of pages.
-//! * [`bomb`] makes the stream that no honest writer makes: `n` copies of one byte as raw DEFLATE, a hundred megabytes of them in about a hundred kilobytes, written a
-//!   megabyte at a time so that the test never holds what it makes.
+//! Nothing here comes from a file made by another program: the XML is the text a test writes, and the builders only supply what that leaves out (the
+//! root cell and the first layer, the wrapper of a page). [`encode`] is the forward steps, [`bare_model`], [`plain_page`], [`compressed_page`] and
+//! [`mxfile`] make the document, and [`bomb`] makes the stream that no honest writer makes.
 
 // A fixture that cannot be built must fail its test, like an assertion; the shipped-code ban on panicking (AGENTS.md, Never crash) is for
 // code that runs for users.
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test support: a broken fixture must fail the test that builds it")]
+
+pub use diacraft_testkit_base::base64::base64;
 
 use std::io::Write;
 
@@ -22,6 +19,8 @@ use flate2::write::{DeflateEncoder, ZlibEncoder};
 /// The root cell and the first layer: what every model starts with.
 pub const ROOT_CELLS: &str = r#"<mxCell id="0"/><mxCell id="1" parent="0"/>"#;
 
+/// The kinds of drawing the counted-memory tests of the draw.io reader read: the things a drawing can repeat that the reader builds in different ways.
+/// The first thirteen are the kinds the readback measured; the rest hold what those thirteen leave out. `pages` repeats a page of one box, not a cell.
 pub const COUNTED_KINDS: [&str; 21] = [
     "rect",
     "label",
@@ -45,6 +44,7 @@ pub const COUNTED_KINDS: [&str; 21] = [
     "onto",
     "pages",
 ];
+
 /// `text` as JavaScript's `encodeURIComponent` writes it: every byte of its UTF-8 as `%XX` (upper case) but those of `A-Z a-z 0-9 - _ . ! ~ * ' ( )`.
 pub fn uri_encode(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
@@ -72,12 +72,9 @@ pub fn deflate_zlib(data: &[u8], level: u32) -> Vec<u8> {
     enc.finish().unwrap()
 }
 
-/// `data` as standard Base64: the alphabet `A-Z a-z 0-9 + /`, padded with `=`, in one line.
-pub fn base64(data: &[u8]) -> String {
-    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut out = String::with_capacity(data.len().div_ceil(3) * 4);
-    for group in data.chunks(3) {
-/// The forward steps on the XML of a model: URI-encoded, deflated at level 9 (raw), and written in Base64. This is the text of a compressed page.
+/// The forward steps on the XML of a model: URI-encoded, deflated at level 9 (raw), the one the reference snippet uses, and written in Base64. This
+/// is the text of a compressed page. A test compares the XML a stream decodes to, never the compressed bytes: different DEFLATE encoders give
+/// different bytes.
 pub fn encode(xml: &str) -> String {
     base64(&deflate_raw(uri_encode(xml).as_bytes(), 9))
 }
@@ -132,9 +129,6 @@ pub fn bomb(byte: u8, n: u64) -> Vec<u8> {
     }
     enc.finish().unwrap()
 }
-
-/// The kinds of drawing the counted-memory tests of the draw.io reader read: the things a drawing can repeat that the reader builds in different ways.
-/// The first thirteen are the kinds measured; the rest hold what those thirteen leave out. `pages` repeats a page of one box, not a cell.
 
 /// The units `i` of a drawing of [`COUNTED_KINDS`]' `kind`: the cells it adds to a page (a page of one box for `pages`).
 fn counted_unit(kind: &str, i: usize) -> String {

@@ -1,7 +1,10 @@
 //! The model holds both formats' data, each tagged (`package.rs`, `odf.rs`, `stamp.rs` and the `ext` slots).
 //!
 //! The plan's tests come first, then the ones that kill each `Ext` and stamp mutant: a slot holding one field alone, every family past its cap, the
-//! order the caps are checked in, and the stamps' bytes pinned to an encoding written out apart from the code (`stamp.rs`'s module docs).
+//! order the caps are checked in, and the stamps' bytes pinned to an encoding written out apart from the code (the docs of `stamp.rs`'s functions).
+
+mod stamp_coverage;
+mod stamp_encoding;
 
 use std::mem::size_of;
 use std::sync::Arc;
@@ -11,11 +14,15 @@ use diacraft_doc::odf::{
     OdfStyle, OdfText, OdfTextStyle, TextGroup,
 };
 use diacraft_doc::package::{ContentTypeRow, CustomProp, Ext, ExtData, Format, Kept, MAX_PARTS, Part, PartRole, Rel, VsdxHeld, VsdxRest};
-use diacraft_doc::stamp::{Digest, Stamp, stamp_cells, stamp_row, stamp_rows_named, stamp_section, stamp_sections, stamp_text_group, stamp_text_row};
+use diacraft_doc::stamp::{Digest, Stamp, stamp_cells, stamp_row, stamp_rows_named, stamp_sections, stamp_text_group, stamp_text_row};
 use diacraft_doc::{
     Cell, CellExtra, CellName, Connect, DocError, DocProps, Document, FaceName, ForeignData, Master, Page, Passthrough, RawAttrs, RawElement,
-    RawNode, Row, Section, Shape, Sheet, Style, TextPart, Value, listed_cells,
+    RawNode, Row, Section, Shape, Sheet, Style, TextPart, Value, listed_cells, test_support::stamp_section,
 };
+
+// ---------------------------------------------------------------------------------------------------------------- crafted inputs
+
+use diacraft_doc::work;
 
 // Measured at 7f65afe, where `crates/doc` is unchanged since ae19066 (the plan's base). The slot of a cell is inside `CellExtra`, and a shape's is one
 // pointer, so a cell costs nothing and a shape 8 bytes.
@@ -34,6 +41,7 @@ const FAMILIES: [(DefFamily, &str); 6] = [
     (DefFamily::FillImage, "fill image definitions"),
 ];
 
+/// The fields of an encoding, written out one by one in the test's own words (the docs of `stamp.rs` and its functions say what each is).
 #[derive(Default)]
 struct Fields(Vec<Vec<u8>>);
 
@@ -626,7 +634,7 @@ fn a_text_rows_stamp_is_the_hash_of_the_splice_writers_key() {
 #[test]
 fn a_text_rows_stamp_tells_what_the_key_tells_and_nothing_more() {
     let stamp = |cells: &[(&str, &str, &str)]| stamp_text_row(&row_of(cells));
-    // The reviewer's pairs: each is two rows to the splice writer's key, and `stamp_cells` would take each for one value.
+    // The pairs: each is two rows to the splice writer's key, and `stamp_cells` would take each for one value.
     assert_ne!(stamp(&[("Size", "0.2", "")]), stamp(&[("Size", "0.20", "")]));
     assert_ne!(stamp(&[("Size", "0.2", "")]), stamp(&[("Size", "0.2", "PT")]));
     assert_ne!(stamp(&[("Style", "1", "")]), stamp(&[("Style", "1.0", "")]));
@@ -948,7 +956,7 @@ fn same_stamp(a: Cell, b: Cell) -> bool {
 
 #[test]
 fn stamp_cells_says_what_the_splice_writers_cell_same_says() {
-    // `own::cell_same` (`crates/odg/src/write/own.rs`), case by case: two cells are the same when their formula slots are, and then a formula or an
+    // `own::cell_same` (`crates/odg/src/write/elements/own.rs`), case by case: two cells are the same when their formula slots are, and then a formula or an
     // inherited formula is the same whatever it calculated, and a constant is the same when its text is or when both are numbers that are equal.
     use diacraft_doc::FormulaSlot;
     let formula = |source: &str, v: Option<&str>| Cell::with_formula(source, v.map(Value::from_text));
@@ -1143,27 +1151,13 @@ fn fnv(fields: &[&[u8]]) -> u64 {
     h
 }
 
-/// The fields of an encoding, written out one by one in the test's own words (`stamp.rs`'s module docs say what each is).
 #[test]
 fn the_stamps_bytes_are_the_documented_encoding() {
-    // `cells`: the domain, the number of names, then for each name (sorted, once) the name and the cell: a presence byte, then the formula's tag byte
-    // (0 none, 1 a formula of its own, 2 `Inh`, 3 `No Formula`), and after it for tags 0 and 3 the value as an option (0 none, 1 a number and its 8
-    // bytes, 2 any other text and the text), for tag 1 the formula's text, and for tag 2 nothing; then the cell's other attributes (their number, and each
-    // name and value) and what it keeps inside it (a presence byte, then the text as an option, the nodes, the extension slot). No unit, no error and no
-    // cached result is hashed.
-    let expected = Fields::of("cells")
-        .stamp();
-    assert_eq!(stamp_cells(&sheet, &["I", "H", "G", "F", "E", "D", "C", "B", "A"]), expected);
-    // `row`: the domain, a Del byte, T as an option, the number of cells, then name and cell for each, in the cells' order.
-    // `sections`: the domain, the number of names, each name, then for each section that matches, in the sheet's order: its name, its IX as an
-    // option (4 bytes, little-endian), Del, its other attributes and its kept nodes, the number of cells and the cells, the number of rows, and each row (IX, N
-    // and LocalName as options, T, Del, its other attributes and kept nodes, cells).
-    // `section`: the domain, the name asked for, the `IX` asked for as an option, and then, if there is such a section, it as `sections` has it (the fields after the
-    // domain, the number of names and the name above). None found is the three fields alone.
-    assert_eq!(stamp_section(&sheet, "Geometry", Some(2)), one.stamp());
-    assert_eq!(stamp_section(&sheet, "Geometry", Some(9)), Fields::of("section").text("Geometry").flag(true).bytes(&9_u32.to_le_bytes()).stamp());
-    assert_eq!(stamp_section(&sheet, "Scratch", None), Fields::of("section").text("Scratch").flag(false).stamp());
-    // `rows`: the domain, the section's name, the prefix, each row that matches as a row of a section, then their number.
+    stamp_encoding::stamp_cells_encoding();
+    stamp_encoding::stamp_row_encoding();
+    let (sheet, fields) = stamp_encoding::stamp_sections_encoding();
+    stamp_encoding::stamp_section_encoding(&sheet, &fields);
+    stamp_encoding::stamp_rows_encoding();
 }
 
 #[test]
@@ -1171,27 +1165,13 @@ fn a_stamp_covers_the_attributes_and_the_content_a_cell_keeps_beside_its_value_a
     // "and either by the attributes and content the cell keeps beside them (`raw`, `extra`), as `cell_same` is".
     let cells = [constant("1"), Cell::with_formula("Width*2", Some(Value::from_text("2"))), Cell::inherited(None)];
     for (n, base) in cells.iter().enumerate() {
-        assert_ne!(
-            before,
-            edited(&|c| c.extra = Some(Arc::new(CellExtra { text: Some(text("t")), ..CellExtra::default() }))),
-            "text inside, cell {n}"
-        );
-        // The slot: native data, ODF data and VSDX elements are three things, and an empty slot is none.
+        stamp_coverage::stamp_covers(base, n);
     }
 }
 
 #[test]
 fn a_group_is_only_a_grouping_and_each_held_value_has_a_stamp_of_its_own() {
-    let groups = [
-        HeldGroup::Fill,
-        HeldGroup::Line,
-        HeldGroup::LineEnds,
-        HeldGroup::Shadow,
-        HeldGroup::Text,
-        HeldGroup::Frame,
-        HeldGroup::Glue,
-        HeldGroup::Geometry,
-    ];
+    let groups = HeldGroup::ALL;
     for (i, a) in groups.iter().enumerate() {
         for (j, b) in groups.iter().enumerate() {
             assert_eq!(a == b, i == j);
@@ -1222,12 +1202,12 @@ fn a_group_is_only_a_grouping_and_each_held_value_has_a_stamp_of_its_own() {
     let mut with_zero = with_none.clone();
     with_zero.ext.make_mut().odf.held[0].stamp = Some(Stamp(0));
     assert_ne!(with_none, with_zero);
-    // What a group's values rest on, in all: every group but the frame's rests on some cells or rows; the frame's is judged by the pose, so it stamps
-    // none, and the geometry's is rows and no cell.
+    // What a group's values rest on, in all: every group but two rests on some cells or rows; the frame's is judged by the pose, so it stamps none, and
+    // no cell says the hyperlink round a shape. The geometry's is rows and no cell.
     for group in groups {
         let stamps_something =
             !group.cells().is_empty() || !group.sections().is_empty() || !group.row_prefixes().is_empty() || !group.whole_rows().is_empty();
-        assert_eq!(stamps_something, group != HeldGroup::Frame, "{group:?}");
+        assert_eq!(stamps_something, !matches!(group, HeldGroup::Frame | HeldGroup::Link), "{group:?}");
         let mut sorted: Vec<&str> = group.cells().to_vec();
         sorted.sort_unstable();
         sorted.dedup();
@@ -1426,10 +1406,6 @@ fn the_roles_are_distinct_values() {
         }
     }
 }
-
-// ---------------------------------------------------------------------------------------------------------------- crafted inputs
-
-use diacraft_doc::work;
 
 #[test]
 fn fifty_thousand_parts_of_nothing_cost_the_check_no_walk_of_them() {
@@ -1641,22 +1617,21 @@ fn stamp_rows_named_counts_every_row_it_looks_at() {
 
 // ---------------------------------------------------------------------------------------------------------------- the timed yardstick
 
-/// The crafted cases, each timed beside the same check of a million plain shapes: none may cost more than it. Run alone:
+/// The crafted cases, each checked in units of work beside the same check of a million plain shapes: none may do more work than it. Run alone:
 /// `cargo test -p diacraft-doc --test it timed -- --ignored --nocapture --test-threads=1`.
 #[test]
 #[ignore = "timing: a million shapes; run alone with --test-threads=1"]
 fn timed_crafted_inputs_cost_no_more_than_a_million_plain_shapes() {
-    use std::time::Instant;
     let sheet = Arc::new(Sheet::default());
     let plain = Arc::new(Shape { sheet: Arc::clone(&sheet), ..Shape::new(1) });
     let mut page = Page::new(1, "p");
     page.shapes = std::iter::repeat_n(Arc::clone(&plain), 1_000_000).collect();
     let mut yardstick = Document::new_blank();
     yardstick.pages = std::iter::once(Arc::new(page)).collect();
-    let start = Instant::now();
+    work::reset();
     assert_eq!(yardstick.check_limits(), Ok(()));
-    let yard = start.elapsed();
-    eprintln!("yardstick, a million plain shapes: {yard:?}");
+    let yard = work::list_reads().saturating_add(work::limit_items());
+    assert!(yard >= 1_000_000, "the yardstick reads each of its million shapes once: {yard}");
 
     let element = an_element();
     let mut cases: Vec<(&str, Document)> = Vec::new();
@@ -1676,11 +1651,10 @@ fn timed_crafted_inputs_cost_no_more_than_a_million_plain_shapes() {
     held_doc.pages = std::iter::once(Arc::new(page)).collect();
     cases.push(("a shape of 100,000 held items", held_doc));
     for (what, doc) in &cases {
-        let start = Instant::now();
+        work::reset();
         let _ = doc.check_limits();
-        let took = start.elapsed();
-        eprintln!("{what}: {took:?}");
-        assert!(took <= yard, "{what} took {took:?}, the yardstick {yard:?}");
+        let done = work::list_reads().saturating_add(work::limit_items());
+        assert!(done <= yard, "{what} did {done} units of work, the yardstick {yard}");
     }
 
     // The stamp has a yardstick of its own: 200,000 names, all of them cells, in order and each once (plain content of the same size). The crafted input is
@@ -1695,19 +1669,19 @@ fn timed_crafted_inputs_cost_no_more_than_a_million_plain_shapes() {
     };
     let (plain_sheet, plain_names) = cells_named(200_000);
     let plain: Vec<&str> = plain_names.iter().map(String::as_str).collect();
-    let start = Instant::now();
+    work::reset();
     let _ = stamp_cells(&plain_sheet, &plain);
-    let stamp_yard = start.elapsed();
+    let stamp_yard = work::stamp_items();
+    assert_eq!(stamp_yard, 200_000, "the yardstick stamps each of its 200,000 names once");
     let (sheet, names) = cells_named(100_000);
     let mut crafted: Vec<&str> = names.iter().rev().map(String::as_str).collect();
     crafted.extend(names.iter().map(String::as_str));
-    let start = Instant::now();
+    work::reset();
     let _ = stamp_cells(&sheet, &crafted);
-    let took = start.elapsed();
-    eprintln!("stamp_cells, 200,000 names in order (yardstick): {stamp_yard:?}; 100,000 names twice and reversed: {took:?}");
-    // The same input size, so about the same cost: twice the yardstick is the allowance for the jitter of two runs, and a pass over the sheet for each
-    // name would be a thousand times it.
-    assert!(took <= stamp_yard * 2, "stamp_cells took {took:?}, the yardstick {stamp_yard:?}");
+    let done = work::stamp_items();
+    // The same input size, so about the same work: the crafted stamp may do no more than the yardstick, and a pass over the sheet for each name would be
+    // a thousand times it.
+    assert!(done <= stamp_yard, "stamp_cells did {done} units of work, the yardstick {stamp_yard}");
 }
 
 #[test]

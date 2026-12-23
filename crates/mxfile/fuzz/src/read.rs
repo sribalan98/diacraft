@@ -1,10 +1,6 @@
 //! The law of the fuzz target `mxfile_read`: bytes become a draw.io file, or the cells of a page, or a recipe of cells that collide on purpose (ids, parents, flags,
 //! geometry), and the reader of the file, the pages and the cells is held to its contract on them, with the real limits and with small ones that reach each cap.
 //!
-//! **The input.** The first byte picks what the rest is: 0, the bytes as a file; 1, the bytes as what stands inside the `root` of a plain page; 2, a recipe (four bytes make a cell:
-//! its id and its parent out of a handful of ids, so that parents repeat, cycle and dangle, its flags, and a geometry out of a handful of numbers that includes the bad ones); 3, the
-//! same recipe in a page that is compressed, behind a model whose settings the bytes choose.
-//!
 //! **The properties.** The reader never panics and never hangs; the work it counts never passes the budget, whether it reads or refuses; what it gives is the same the second time;
 //! the drawing it gives holds the model's caps; and every graph of cells it gives holds [`tree_holds`]: one root, layers that are the root's children, every cell reached from the
 //! root once and nothing else (the others left out, and no list of children holds them), depths that are the parent's plus one and within the cap, ids that are unique and found,
@@ -283,7 +279,10 @@ fn whole(bytes: &[u8], limits: &Limits) {
     }
 }
 
-/// The contract of the reader of the file, the pages and the cells on `data`; panics when it breaks it.
+/// The contract of the reader of the file, the pages and the cells on `data`; panics when it breaks it. The first byte picks what the rest is: 0, the bytes as
+/// a file; 1, the bytes as what stands inside the `root` of a plain page; 2, a recipe (four bytes make a cell: its id and its parent out of a handful of ids, so
+/// that parents repeat, cycle and dangle, its flags, and a geometry out of a handful of numbers that includes the bad ones); 3, the same recipe in a page that is
+/// compressed, behind a model whose settings the bytes choose.
 pub fn check(data: &[u8]) {
     let (mode, body) = data.split_first().map_or((0, &[][..]), |(m, b)| (*m, b));
     let limits = [Limits::default(), small()];

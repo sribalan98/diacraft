@@ -1,3 +1,5 @@
+//! The type a key gives its values.
+
 /// The type a key gives its values.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Kind {
@@ -20,3 +22,7 @@ impl Kind {
         })
     }
 }
+
+#[cfg(test)]
+#[path = "../../../../unit-tests/crates/graphml/src/value/kind/tests.rs"]
+mod tests;

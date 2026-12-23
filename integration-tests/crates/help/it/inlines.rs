@@ -1,4 +1,4 @@
-//! The inlines of Help Markdown and the link targets (design section 2.3): each one parsed, and each refusal with its line.
+//! The inlines of Help Markdown and the link targets: each one parsed, and each refusal with its line.
 
 use diacraft_help::md::{parse_inlines, slug};
 use diacraft_help::{Block, Code, Span, Target};

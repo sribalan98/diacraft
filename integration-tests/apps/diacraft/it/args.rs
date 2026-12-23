@@ -2,7 +2,8 @@
 
 use std::ffi::OsString;
 
-use diacraft_desktop::args::{Action, DEFAULT_CONTROL_PORT, Options, USAGE, parse, splash_enabled_with};
+use diacraft_desktop::args::{Action, Options, USAGE, parse, splash_enabled_with};
+use diacraft_desktop::test_support::DEFAULT_CONTROL_PORT;
 
 // ---- the automation roots (gaps A2 and A5) ------------------------------------------------------------------------------------------------------
 
@@ -407,4 +408,43 @@ fn lang_after_the_two_dashes_is_a_file() {
     for needle in ["--lang <code>", "DIACRAFT_LANG", "DIACRAFT_I18N_DIR"] {
         assert!(USAGE.contains(needle), "{needle} missing from the usage text");
     }
+}
+
+// ---- names that are not valid Unicode -----------------------------------------------------------------------------------------------------------
+
+/// Words of a command line, one of which may hold a byte that is no part of a UTF-8 character. Linux and macOS give a program such an argument as it is.
+#[cfg(unix)]
+fn raw(words: &[&[u8]]) -> Vec<OsString> {
+    use std::os::unix::ffi::OsStringExt;
+    words.iter().map(|word| OsString::from_vec(word.to_vec())).collect()
+}
+
+/// A FILE whose name is not Unicode is not read as another name: the start goes on, and the window is given the name as it is, to say that it cannot open it.
+#[cfg(unix)]
+#[test]
+fn a_file_whose_name_is_not_unicode_is_kept_as_it_is_for_the_window_to_refuse() {
+    for words in [raw(&[b"bad\xffname.vsdx"]), raw(&[b"--", b"bad\xffname.vsdx"]), raw(&[b"--reset-graphics", b"bad\xffname.vsdx"])] {
+        let name = words.last().cloned();
+        match parse_with(words, Environment::default()) {
+            Ok(Action::Run(Options { path, non_unicode_file, .. })) => assert_eq!((path, non_unicode_file), (None, name)),
+            other => panic!("expected to run, got {other:?}"),
+        }
+    }
+}
+
+/// An option's value that is not Unicode is a mistake in the command line, as any value the option cannot take is: nothing is read as another folder, port or language.
+#[cfg(unix)]
+#[test]
+fn an_option_value_that_is_not_unicode_is_a_mistake() {
+    for words in [
+        raw(&[b"--automation-read-root", b"bad\xff", b"--control", b"7997"]),
+        raw(&[b"--automation-write-root=bad\xff", b"--control", b"7997"]),
+        raw(&[b"--control", b"7997\xff"]),
+        raw(&[b"--lang", b"de\xff"]),
+    ] {
+        let said = parse_with(words.clone(), Environment::default()).unwrap_err();
+        assert!(said.contains("is not valid Unicode") || said.contains("is not a"), "{words:?}: {said}");
+    }
+    let said = parse_with(raw(&[b"--automation-read-root", b"bad\xff", b"--control", b"7997"]), Environment::default()).unwrap_err();
+    assert!(said.contains("is not valid Unicode"), "{said}");
 }

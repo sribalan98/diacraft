@@ -1,4 +1,4 @@
-//! The face a shape's text is shown in (gap U21): `shape.formatting` names the face the renderer draws the text in, as the
+//! The face a shape's text is shown in: `shape.formatting` names the face the renderer draws the text in, as the
 //! document or the theme gives its name, and the same function reads it for both. Each test asks the query and then draws the page with a renderer
 //! given the same faces, and checks that the face the query names is the face the renderer drew with.
 //!
@@ -19,7 +19,7 @@ use diacraft_testkit::theme::ThemeXml;
 use kurbo::{Affine, BezPath, Stroke};
 use serde_json::json;
 
-use crate::native_common::{Dir, opened};
+use crate::support::native_common::{Dir, opened};
 use crate::{blank_session, run};
 
 const REGULAR: FontStyle = FontStyle { bold: false, italic: false };
@@ -274,7 +274,7 @@ fn the_marker_with_no_theme_reads_the_root_styles_face() {
 fn a_shape_with_no_face_of_its_own_under_a_theme_is_shown_in_the_themes_font() {
     // A theme applied to a shape with text: the shape follows the `Theme` style, whose `Font` is the theme's call, and holds no face itself.
     let mut s = blank_session();
-    let id = crate::edit::drop_shape(&mut s, "rectangle", 3.0, 4.0);
+    let id = crate::draw::shapes::edit::drop_shape(&mut s, "rectangle", 3.0, 4.0);
     run(&mut s, "shape.set_text", json!({"id": id, "text": "Hello"}));
     run(&mut s, "theme.apply", json!({"theme": "tidepool"}));
     let theme_font = diacraft_engine::theme::catalogue().iter().find(|t| t.id == "tidepool").unwrap().def.minor_font.clone();
@@ -413,7 +413,7 @@ fn runs_that_differ_in_face_are_mixed_and_runs_that_draw_alike_are_not() {
 #[test]
 fn the_command_answers_a_name_for_every_shape_and_never_null() {
     let mut s = blank_session();
-    let id = crate::edit::drop_shape(&mut s, "rectangle", 3.0, 4.0);
+    let id = crate::draw::shapes::edit::drop_shape(&mut s, "rectangle", 3.0, 4.0);
     let said = run(&mut s, "shape.formatting", json!({"ids": [id]}))["shapes"][0]["font"].clone();
     // The shape has no text and names no face; the default's name is a string.
     assert_eq!(said, json!(shown_default()));
@@ -421,4 +421,37 @@ fn the_command_answers_a_name_for_every_shape_and_never_null() {
     run(&mut s, "text.format", json!({"ids": [id], "font": "Arial"}));
     assert_eq!(run(&mut s, "shape.formatting", json!({"ids": [id]}))["shapes"][0]["font"], "Arial");
     assert_eq!(run(&mut s, "shape.formatting", json!({"ids": [id], "start": 0, "end": 0}))["shapes"][0]["font"], "Arial");
+}
+
+/// For, a number other than 0: the `Font` formula works out to 23, which is the number another machine's table gave the face. The table
+/// lists `Some Face` at place 23 and `Third Face` at place 24, and the saved name is `Other Face`: the run is drawn in the saved name's face, a save keeps
+/// the name and the formula, and the recalculation leaves the cell out of its score.
+#[test]
+fn a_font_formula_that_works_out_to_a_number_draws_and_keeps_the_saved_name() {
+    let names: String = (0..30)
+        .map(|place| match place {
+            23 => r#"<FaceName NameU="Some Face"/>"#.to_owned(),
+            24 => r#"<FaceName NameU="Third Face"/>"#.to_owned(),
+            other => format!(r#"<FaceName NameU="Filler {other}"/>"#),
+        })
+        .collect();
+    let shape = concat!(
+        r#"<Shape ID="1" Type="Shape"><Cell N="PinX" V="2" U="IN"/><Cell N="PinY" V="2" U="IN"/><Cell N="Width" V="4" U="IN"/>"#,
+        r#"<Cell N="Height" V="1" U="IN"/><Section N="Character"><Row IX="0"><Cell N="Font" V="Other Face" F="20+3"/></Row></Section>"#,
+        r#"<Text>Hello</Text></Shape>"#
+    );
+    let bytes = VsdxBuilder::new().face_names(&names).page(PageSpec::new(1, "Page-1").shapes(shape)).build();
+    let dir = Dir::new();
+    let mut s = opened(&dir.write("card.vsdx", &bytes));
+    let families = ["Some Face", "Third Face", "Other Face", "Carlito"];
+    agree(s.document().unwrap(), &families, "Other Face");
+    let report = diacraft_calc::recalc_all(s.document().unwrap(), &diacraft_calc::Budget::default());
+    assert_eq!(report.skipped.machine_font_number, 1, "{report:?}");
+    assert!(report.differed.is_empty(), "{:?}", report.differed);
+    run(&mut s, "shape.set_text", json!({"id": 1, "text": "Hello again"}));
+    run(&mut s, "file.save_as", json!({"path": dir.path("again.vsdx")}));
+    let saved = Package::read(&dir.read("again.vsdx"), &Limits::default()).unwrap();
+    let page_part = saved.part(concat!("/vi", "sio", "/pages/page1.xml")).expect("the page part");
+    let page_xml = String::from_utf8_lossy(page_part);
+    assert!(page_xml.contains(r#"<Cell N="Font" V="Other Face" F="20+3"/>"#), "{page_xml}");
 }

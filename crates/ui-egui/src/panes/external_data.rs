@@ -1,24 +1,16 @@
-//! The External Data window (and A2): the rows of the data sets the drawing holds, one tab a
-//! data set.
+//! The External Data window: the rows of the data sets the drawing holds, one
+//! tab a data set.
 //!
-//! **Where it docks** (the owner's ruling): below the drawing area, across its width, with its title running up its left edge (`dock.rs`, the default), or as
-//! [`Pane::ExternalData`] of the right-hand dock (`panes.rs`), where it stacks and shares a space as the other panes do. Its header menu moves it from one to the other
-//! (`menu.rs`). Whether it shows and how tall it is are the window's, not the drawing's. Where it docks is kept with the person's settings too, so that a new window uses
-//! the place chosen last.
-//!
-//! **The drawing holds its view** (`data.view`): the order of the tabs, the tab in front and the order each data set's rows are arranged in. The window reads them
-//! every frame and keeps no copy of them: `data.view` moves no revision, so a copy kept for a revision would go stale.
-//!
-//! **An import opens it**. No command of the window is part of an import: the window sees that the drawing has a data set it did not have, whatever
-//! made it (a dialog, a script, an agent, a Redo of an import), shows itself and brings that set's tab to the front ([`DiacraftApp::external_data_follow_imports`]).
-//!
-//! The tab in front shows its rows as a grid (`grid.rs`), which marks the rows linked to shapes and holds the selection. Arrange by is `sort.rs`, and Show Linked Row, which
-//! goes from a shape to its row, `linked.rs`. **A row is dragged out of the grid** onto a shape, which links it, or onto blank space of the page, which makes shapes from the rows
-//! (`drag.rs`). Column Settings (`column_settings.rs`) shows, orders, renames and sizes the columns, and Types and Units (`types_units.rs`)
-//! says how a column's values become shape data.
+//! It docks below the drawing area (`dock.rs`) or as [`Pane::ExternalData`] of the right-hand dock, and its header menu (`menu.rs`)
+//! moves it. The drawing holds its view (`data.view`): the tabs' order, the tab in front and each data set's arrangement. The window
+//! reads them every frame and keeps no copy, since `data.view` moves no revision and a copy kept for a revision would go stale. Any import opens
+//! it ([`DiacraftApp::external_data_follow_imports`]). Its parts: the grid (`grid.rs`), Arrange by (`sort.rs`), Show
+//! Linked Row (`linked.rs`), dragging rows out (`drag.rs`), Column Settings (`column_settings.rs`) and Types and Units
+//! (`types_units.rs`).
 
 mod column_settings;
 mod currency_names;
+mod data_dock;
 mod data_source;
 mod dock;
 mod drag;
@@ -31,16 +23,20 @@ mod source_properties;
 mod tabs;
 mod types_units;
 
+use std::sync::Arc;
+
+use diacraft_engine::doc::Document;
 use diacraft_engine::doc::data_sets::DataSet;
 use egui::text::LayoutJob;
 use egui::{Color32, Context, Galley, Rect, Ui, UiBuilder, pos2, vec2};
 use serde_json::{Value, json};
 
 use crate::app::DiacraftApp;
-use crate::comments_ui;
+use crate::features::comments as comments_ui;
 use crate::panes::Pane;
-use crate::theme::{self, Tokens, size};
-use crate::widgets;
+use crate::window::theme::{self, Tokens, size};
+use crate::window::widgets;
+pub(crate) use data_dock::DataDock;
 pub(crate) use linked::LinkedRow;
 
 /// The height of a line of the grid, and of the headings over it, in points.
@@ -51,7 +47,7 @@ const SHOWN_CHARS: usize = 512;
 
 /// The window's title.
 const TITLE: &str = "External Data";
-/// The one button the window shows for a drawing with no data set (census). It sends `window.quickImport`: what the reference's button opens was not read.
+/// The one button the window shows for a drawing with no data set. It sends `window.quickImport`: what the reference's button opens was not read.
 const QUICK_LINK_WORDS: &str = "Quick Link Data to Shapes...";
 
 /// What the window keeps of the External Data window.
@@ -129,7 +125,7 @@ impl DiacraftApp {
         if moves {
             self.set_external_data_shown(false);
             // A window moved to another dock is docked, and does not float again by itself when it is opened.
-            self.ui.panes.floats.dock(crate::inner_window::Window::Pane(Pane::ExternalData));
+            self.ui.panes.floats.dock(crate::window::inner_window::Window::Pane(Pane::ExternalData));
         }
         self.ui.external_data.dock = Some(to);
         if let Some(profile) = self.prefs_mut() {
@@ -283,7 +279,7 @@ impl DiacraftApp {
         }
     }
 
-    /// The window of a drawing with no data set (census): one button, Quick Link Data to Shapes..., in the middle of the area. It is live while Quick Import is,
+    /// The window of a drawing with no data set: one button, Quick Link Data to Shapes..., in the middle of the area. It is live while Quick Import is,
     /// and it sends `window.quickImport`.
     fn external_data_empty(&mut self, ui: &mut Ui, t: &Tokens, area: Rect) {
         let live = self.command_enabled("window.quickImport").is_ok();
@@ -291,7 +287,7 @@ impl DiacraftApp {
         let room = Rect::from_center_size(area.center(), vec2(width, 24.0));
         let mut inner = ui.new_child(UiBuilder::new().max_rect(room));
         inner.set_clip_rect(area);
-        let resp = comments_ui::text_button(&mut inner, t, QUICK_LINK_WORDS, live, "externaldata.empty.quick_link");
+        let resp = comments_ui::text_button(&mut inner, t, QUICK_LINK_WORDS, live);
         self.note("externaldata.empty.quick_link", resp.rect, live);
         if live
             && resp.clicked()
@@ -300,6 +296,8 @@ impl DiacraftApp {
             self.set_notice(&e.to_string());
         }
     }
+}
+
 /// The data sets that have a tab, in the order of the tabs, and the one in front. A data set a file marks as not shown has no tab, an id of the stored order that
 /// names no data set is skipped, and a data set the order does not name comes after the others (`DataSets::tab_order`). The tab in front is the one the drawing says,
 /// and the first when it says none that has a tab.
@@ -319,6 +317,4 @@ fn elided(ui: &Ui, text: &str, colour: Color32, width: f32) -> Arc<Galley> {
     job.wrap.break_anywhere = true;
     job.wrap.overflow_character = Some('\u{2026}');
     ui.fonts_mut(|f| f.layout_job(job))
-}
-
 }

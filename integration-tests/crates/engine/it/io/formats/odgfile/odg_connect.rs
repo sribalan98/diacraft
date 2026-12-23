@@ -3,9 +3,9 @@
 
 use serde_json::{Value, json};
 
-use crate::odg_build::{Dir, Drawing, content_of, id_of, open_drawing, read_back, rect_with_extras};
-use crate::odg_file::{assert_reopens_as_saved, assert_saves_again_as_no_edit, four, save};
+use crate::io::formats::odgfile::odg_file::{assert_reopens_as_saved, assert_saves_again_as_no_edit, four, save};
 use crate::run;
+use crate::support::odg_build::{Dir, Drawing, content_of, id_of, open_drawing, read_back, rect_with_extras};
 
 /// The text of the first element called `tag` (from its `<` to its end tag), or the empty text.
 fn element(content: &str, tag: &str) -> String {
@@ -20,7 +20,7 @@ fn attribute(text: &str, name: &str) -> Option<String> {
     Some(text[at..].split('"').next()?.to_owned())
 }
 
-/// The first parked item of the fix round's re-review: `connector.add` writes neither `ShapeRouteStyle` nor `ConLineRouteExt`, so the
+/// `connector.add` writes neither `ShapeRouteStyle` nor `ConLineRouteExt`, so the
 /// writer took every connector of the engine's for a `draw:line` and refused it when glued. The copy the save hands the writer gives a connector the route
 /// cells, and the model's connector (what `.vsdx` writes) is unchanged.
 #[test]
@@ -71,7 +71,10 @@ fn connector_add_between_two_new_shapes_saves_as_a_glued_draw_connector_and_save
     let content = content_of(&file);
     assert!(content.contains("draw:marker-end=\"DiaCraft_20_end_20_4\"") && content.contains("draw:marker-end-width="), "{content}");
     assert!(!content.contains("draw:marker-start"), "no begin: {content}");
-    assert!(crate::odg_build::part_of(&file, "styles.xml").contains("<draw:marker draw:name=\"DiaCraft_20_end_20_4\""), "the marker is held");
+    assert!(
+        crate::support::odg_build::part_of(&file, "styles.xml").contains("<draw:marker draw:name=\"DiaCraft_20_end_20_4\""),
+        "the marker is held"
+    );
     let shape = read.pages.get(0).unwrap().shapes.iter().find(|x| x.sheet.cell("BeginX").is_some()).unwrap();
     assert_eq!(shape.sheet.cell("EndArrow").and_then(|c| c.value.as_ref()?.number()), Some(4.0));
     assert_saves_again_as_no_edit(&dir, &mut s, "a.odg");
@@ -79,7 +82,7 @@ fn connector_add_between_two_new_shapes_saves_as_a_glued_draw_connector_and_save
 
 /// A connector from a shape of the file to a new one, in each style a connector draws in; and one with free ends. A right-angle or a straight one is a
 /// `draw:connector` whose type is the style it has, and saves again as no edit. **A curved one is written as the cubics it is** (the engine draws it as a
-/// quadratic B-spline, `NURBSTo` rows of degree 2, and the writer writes each piece raised to a cubic, `route.rs`; it was refused in words before), and its rows are carried.
+/// quadratic B-spline, `NURBSTo` rows of degree 2, and the writer writes each piece raised to a cubic, `route.rs`), and its rows are carried.
 #[test]
 fn connectors_of_each_style_and_with_free_ends_save_as_draw_connectors_and_a_curved_one_is_written_as_cubics() {
     for (style, kind) in [("right_angle", None), ("straight", Some("line"))] {
@@ -120,7 +123,7 @@ fn connectors_of_each_style_and_with_free_ends_save_as_draw_connectors_and_a_cur
     assert_saves_again_as_no_edit(&dir, &mut s, "a.odg");
 }
 
-/// The other parked item: a new shape copied from a shape the reader read carries attributes and elements of the file's own that a new
+/// A new shape copied from a shape the reader read carries attributes and elements of the file's own that a new
 /// shape cannot, and the save says what it left out instead of dropping it in silence, and does not refuse (copying a shape is common). **No id of the
 /// file's is copied** to the new shape.
 #[test]

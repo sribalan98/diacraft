@@ -1,10 +1,13 @@
-//! The drawing of as the files hold it.
+//! A drawing with a data graphic of two items, as the files hold it.
 //!
 //! A `.vsdx` the engine saves is read here by the format's reader alone (`diacraft_vsdx::read`), which knows nothing of data graphics, and what it finds is compared with the vector's names and
 //! values, not with formula text. A package in the reference's form is written by the test (`diacraft_testkit`'s builder) with the rows list and none of DiaCraft's own, and opened.
 //! The relationships are read from the saved package. The `.odg` is read as the files it holds: the document file's entries and the layer set. No file of the reference application is used.
 //!
 //! The model's half of each vector is in `saved_form.rs` (A) and `page.rs` (B); the checks of the first two are used here on what a file holds.
+
+mod forms;
+mod reader_rules;
 
 use std::sync::Arc;
 
@@ -20,16 +23,13 @@ use super::saved_form::{
     its_text_callout_has_the_references_shape_data, its_top_group_holds_a_member_for_each_item, members, named, the_style_masters_are_the_references,
 };
 use super::{doc, shape_of, user_of};
-use crate::clip_shapes::{fragment_of, paste_from};
-use crate::native_common::{Dir, opened};
-use crate::odg_build::part_of;
-use crate::save_check_misses::{all, parse};
+use crate::draw::copy::clip_shapes::{fragment_of, paste_from};
+use crate::io::check::save_check_misses::{all, parse};
+use crate::support::native_common::{Dir, opened};
+use crate::support::odg_build::part_of;
 use crate::{blank_session, check_session, run};
 
-mod forms;
-mod reader_rules;
-
-/// The name of the definition of and of the page's layer.
+/// The name of the definition and of the page's layer.
 const NAME: &str = "Data Graphic";
 
 // ----: a package in the reference's form ----------------------------------------------------------------------------------
@@ -157,7 +157,7 @@ fn check_the_layer(d: &Document, visible: &str) {
     }
 }
 
-/// What the page holds of relationships to masters: a row for each master a shape names, none for the definition master a `USE` alone names (provisional until census part 51),
+/// What the page holds of relationships to masters: a row for each master a shape names, none for the definition master a `USE` alone names (provisional),
 /// and a part for every row of the page and of the masters.
 fn check_the_relationships(bytes: &[u8], page_rows: usize) {
     let package = diacraft_opc::Package::read(bytes, &diacraft_opc::Limits::default()).expect("the file is a package");
@@ -175,7 +175,7 @@ fn check_the_relationships(bytes: &[u8], page_rows: usize) {
     }
 }
 
-/// Writes the drawing of as `dg-two-items.vsdx` into the folder `DIACRAFT_DG_CHECK_FILES` names, for the tester who opens it in the reference application; nothing when it names none.
+/// Writes the drawing as `dg-two-items.vsdx` into the folder `DIACRAFT_DG_CHECK_FILES` names, for the tester who opens it in the reference application; nothing when it names none.
 fn keep_for_tester(bytes: &[u8]) {
     let Some(dir) = std::env::var_os("DIACRAFT_DG_CHECK_FILES") else { return };
     let dir = std::path::PathBuf::from(dir);
@@ -210,7 +210,7 @@ fn base_package() -> Vec<u8> {
     VsdxBuilder::new().page(PageSpec::new(1, "Page-1").shapes(&square)).build()
 }
 
-/// The package opened, its square given Name Alpha and Progress 21, the definition of made and applied. → the session, the path and the square.
+/// The package opened, its square given Name Alpha and Progress 21, the definition made and applied. → the session, the path and the square.
 fn given_a_graphic(dir: &Dir) -> (Session, String, u32) {
     let path = dir.write("base.vsdx", &base_package());
     let mut s = opened(&path);
@@ -347,7 +347,7 @@ fn text_callout_xml() -> String {
     )
 }
 
-/// The data graphic master of with its two members and the next item number 3.
+/// The master of a data graphic with its two members and the next item number 3.
 fn definition_master() -> MasterSpec {
     let user = section("User", &[row("visDGDefaultPos", &[cell_f("Value", "PNT(6,3)", "PNT(6,3)")])]);
     let top = shape_with(5, " Type=\"Group\"", &format!("{user}<Shapes>{}{}</Shapes>", progress_bar_xml(), text_callout_xml()));
@@ -618,7 +618,7 @@ fn without_document_file(bytes: &[u8]) -> Vec<u8> {
         .filter(|n| !n.starts_with("DiaCraft/") && *n != "mimetype" && *n != "META-INF/manifest.xml")
         .map(|n| (n.to_owned(), package.part(n).unwrap().to_vec()))
         .collect();
-    crate::odg_build::package(crate::odg_build::DRAWING, files)
+    crate::support::odg_build::package(crate::support::odg_build::DRAWING, files)
 }
 
 /// How a shape and what is inside it stand, in drawing order: each one's kind and shown text, and how deep it is. Coordinates are left out: a group of a file with no entry for it takes its

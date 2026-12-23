@@ -53,6 +53,7 @@ fn records_pad_to_words_and_frames_round() {
 
 /// The count of each of `n` stretches of a run of `total` points cut into records of at most `max`: how many records, and the points of the
 /// last. `max` is never 0 (the callers pass [`crate::limits::MAX_LINE_POINTS`] or [`crate::limits::MAX_CURVE_POINTS`]).
+fn split(total: usize, max: usize) -> Vec<usize> {
     let mut out = Vec::new();
     let mut left = total;
     while left > 0 && max > 0 {
@@ -230,6 +231,7 @@ fn a_cell_whose_shares_overflow_is_still_a_box() {
 }
 
 #[test]
+#[expect(clippy::cast_possible_truncation, reason = "the test's rounded places are small whole numbers")]
 fn advances_come_from_rounded_places() {
     // Ten glyphs 14.4 twips apart, the last advance 14.4: the places round, not the steps.
     let places: Vec<i32> = (0..10).map(|i| (f64::from(i) * 14.4).round() as i32).collect();

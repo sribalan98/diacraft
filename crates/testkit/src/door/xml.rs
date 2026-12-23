@@ -8,6 +8,7 @@ use super::rng::Rng;
 
 /// The most tags [`scan`] gives, so that a part of millions of tags costs the sweep no more than the reader.
 const MAX_TAGS: usize = 400_000;
+
 /// What a format's XML calls the things the mutators work on.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Profile {
@@ -76,7 +77,6 @@ pub struct Edit {
     pub end: usize,
     pub with: String,
 }
-
 
 fn skip_to(bytes: &[u8], from: usize, end: &[u8]) -> usize {
     let mut i = from;
@@ -690,8 +690,5 @@ pub fn chain(text: &str, profile: &Profile, rng: &mut Rng) -> Option<(String, St
 }
 
 #[cfg(test)]
-mod tests {
-            formula(SAMPLE, &none, &mut rng).is_none()
-                && chain(SAMPLE, &none, &mut rng).is_none()
-                && reference_loop(SAMPLE, &none, &mut rng).is_none()
-}
+#[path = "../../../../unit-tests/crates/testkit/src/door/xml/tests.rs"]
+mod tests;

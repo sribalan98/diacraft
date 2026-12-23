@@ -1,8 +1,14 @@
-//! The law of the GraphML reader for any bytes, and the files the fuzzer's bytes stand for. The crate's tests include this file (`crates/graphml/tests/it/fuzz.rs`). The engine's fuzz target of the
+//! The law of the GraphML reader for any bytes, and the files the fuzzer's bytes stand for. The crate's tests include this file (`integration-tests/crates/graphml/it/fuzz.rs`). The engine's fuzz target of the
 //! format makes its files with the same recipe.
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 #![forbid(unsafe_code)]
 #![allow(clippy::panic, reason = "a broken law must fail the run")]
+#![allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_precision_loss,
+    reason = "the case count is bounded and fits in a u64"
+)]
 
 mod recipe;
 

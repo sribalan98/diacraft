@@ -1,4 +1,4 @@
-//! Marks while a text is edited (design 9.1 and 9.2): the wavy line under a misspelled word of the text
+//! Marks while a text is edited: the wavy line under a misspelled word of the text
 //! open for editing and nowhere else, the word being typed left alone until the caret leaves it, a dictionary that is on its way, and a right-to-left text.
 //!
 //! The dictionaries are made here and given to the spelling engine as bytes, for the whole process (nextest runs each test in its own): no test reads the system's.
@@ -20,12 +20,12 @@ use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 use serde_json::json;
 
-use crate::editing::{click_at, drag_tile_to, edit_window, edit_window_with, key, shape_ids, type_text};
-use crate::fixture;
-use crate::mini_toolbar::right_click;
-use crate::saving::ctrl;
-use crate::stencils::{Textures, paint, save_png};
+use crate::edit::text::editing::{click_at, drag_tile_to, edit_window, edit_window_with, key, shape_ids, type_text};
+use crate::files::fixture;
+use crate::files::saving::ctrl;
+use crate::stencils::stencils::{Textures, paint, save_png};
 use crate::support::{Rest, TempDir, Window, as_shipped, fast_window_with, run_command};
+use crate::window::mini_toolbar::mini_toolbar::right_click;
 
 const ENGLISH: &[&str] = &["the", "cat", "dog", "a", "this", "is", "and", "one", "two", "of", "sat", "on", "mat"];
 const HEBREW: &[&str] = &["שלום", "עולם", "חתול"];

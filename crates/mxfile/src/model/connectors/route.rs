@@ -1,35 +1,32 @@
-//! The route of a connector (S-R28): draw.io stores a connector's waypoints and not the route its `edgeStyle` computes
-//! from them, and its routers are not documented, so the route here is **approximate** and honours every waypoint exactly.
+//! The route of a connector (S-R28): **approximate**, and through every waypoint exactly, but for an elbow
+//! connector with waypoints, whose route is draw.io's own bends ([`ends`](super::ends)), and an entity-relation one, whose waypoints draw.io never reads.
 //!
-//! * **No `edgeStyle`** (or `none`, or a name that no style has): straight segments through the waypoints in order.
-//! * **A right-angle style** (`orthogonalEdgeStyle`, `segmentEdgeStyle`, `elbowEdgeStyle`, `entityRelationEdgeStyle`, `isometricEdgeStyle`, `sideToSideEdgeStyle`, `topToBottomEdgeStyle`):
-//!   the points joined two by two by a level leg and an upright one (no bend where two points are on one line), the waypoints kept as points of the route. **Which leg comes first**
-//!   in a pair: a pair that begins at a source fixed on a left or right side begins level, on a top or bottom side upright (the way out of the shape); a pair that ends at a target fixed on a
-//!   top or bottom side ends upright, on a left or right side level (the way in); any other pair begins with the turn after the leg before it (level after an upright leg, upright after a level
-//!   one: "horizontal first when the preceding segment was vertical"); and the first pair of a connector with nothing fixed is level, or upright with `elbow=vertical`. With no waypoint the
-//!   same rules make the provisional route that the engine replaces by its own (design §5.3).
-//! * **`curved=1`**: the cubic: the route's vertices with a quarter point on each leg of a route of one or two legs and the midpoint of each long leg of a route
-//!   of more, as a `MoveTo` and one `NURBSTo` of degree 3.
-//! * **`loopEdgeStyle`, and a connector whose two ends are one shape**: out of the shape's right side by 20 px, along it and back in, three legs.
+//! draw.io stores a connector's waypoints and not the route its `edgeStyle` computes from them, and its routers are not documented.
+//!
+//! * **No `edgeStyle`** (or `none`, or a name no style has): straight segments through the waypoints in order.
+//! * **A right-angle style** ([`is_right_angle`]): the points joined two by two by a level leg and an upright one. The side a fixed end is on says which comes
+//!   first, else the turn after the leg before ("horizontal first when the preceding segment was vertical"), else level, or upright with `elbow=vertical`
+//!   ([`lead_of`]). With no waypoint, the same rules make the provisional route that the engine replaces by its own.
+//! * **`curved=1`**: the cubic, a `MoveTo` and one `NURBSTo` of degree 3.
+//! * **`loopEdgeStyle`, and a connector whose two ends are one shape**: out of the shape's right side by [`LOOP_OUT`] px, along it and back in.
 
-use super::kit::{Forms, length, plain, row, value};
+use diacraft_doc::{Cell, Row, Value};
+use diacraft_geom::cubic::{control_points, knots};
+
 use crate::error::DrawioError;
-use crate::geom::Pt;
+use crate::model::passes::kit::Forms;
+use crate::read::geom::Pt;
 use crate::style::{Key, Style};
 
 /// Two numbers are one when they are this near, in px.
 const SAME: f64 = 1.0e-6;
 
-
-/// Lengths that differ by less than this are the same in the connector's frame: the rounding of a route carried into it and of cells rounded to nine places.
-const FRAME_SAME: f64 = 1.0e-6;
-
-/// A leg of a route of three legs or more takes its midpoint when it is more than this many times as long as the shorter of the legs beside it.
-const LONG_LEG: f64 = 5.0;
+/// How far a loop reaches out of the shape's side, in px.
+pub(in crate::model) const LOOP_OUT: f64 = 20.0;
 
 /// A leg's direction on the page.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Axis {
+pub(in crate::model) enum Axis {
     /// Level: along x.
     Level,
     /// Upright: along y.
@@ -38,7 +35,7 @@ pub(super) enum Axis {
 
 /// What kind of route a connector's style asks for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Kind {
+pub(in crate::model) enum Kind {
     /// Straight segments through the waypoints.
     Straight,
     /// Level and upright legs.
@@ -51,6 +48,7 @@ pub(super) enum Kind {
 
 /// A point in the connector's own frame, in inches.
 type Local = (f64, f64);
+
 impl Axis {
     fn other(self) -> Axis {
         match self {
@@ -74,10 +72,25 @@ fn is_right_angle(name: &str) -> bool {
     )
 }
 
+/// Whether draw.io draws no line for a connector of `style` from a shape to itself (`same_shape`) with no waypoint. With `orthogonalLoop=1` and a fixed end it keeps the connector's own
+/// edge style in place of the loop, and with `orthogonalEdgeStyle` or none, and the source alone fixed, the floating end lies on the fixed point.
+pub(in crate::model) fn draws_nothing(style: &Style, same_shape: bool, waypoints: usize) -> bool {
+    let fixed = |x, y| style.num(x).is_some() && style.num(y).is_some();
+    same_shape
+        && waypoints == 0
+        && style.own_value("orthogonalLoop") == Some("1")
+        && matches!(style.text(Key::EdgeStyle), None | Some("none" | "orthogonalEdgeStyle"))
+        && fixed(Key::ExitX, Key::ExitY)
+        && !fixed(Key::EntryX, Key::EntryY)
+}
+
 /// The kind of route of a connector of `style`: a loop for `loopEdgeStyle`, and for a connector whose ends are one shape (`same_shape`) that has no waypoint (a person's own route round
 /// it is kept); else by `edgeStyle` and `curved`.
-pub(super) fn kind_of(style: &Style, same_shape: bool, waypoints: usize) -> Kind {
+pub(in crate::model) fn kind_of(style: &Style, same_shape: bool, waypoints: usize) -> Kind {
     let name = style.text(Key::EdgeStyle);
+    if draws_nothing(style, same_shape, waypoints) {
+        return Kind::Straight;
+    }
     if name == Some("loopEdgeStyle") || (same_shape && waypoints == 0) {
         return Kind::Loop;
     }
@@ -89,8 +102,13 @@ pub(super) fn kind_of(style: &Style, same_shape: bool, waypoints: usize) -> Kind
     }
 }
 
-/// Whether the engine routes the connector at import (design §5.3): a right-angle route, or a curve over one, with no waypoint.
-pub(super) fn is_routed_by_engine(kind: Kind, waypoints: usize) -> bool {
+/// Whether draw.io reads the waypoints of a connector of `style`: never those of an entity-relation one.
+pub(in crate::model) fn reads_waypoints(style: &Style) -> bool {
+    style.text(Key::EdgeStyle) != Some("entityRelationEdgeStyle")
+}
+
+/// Whether the engine routes the connector at import: a right-angle route, or a curve over one, with no waypoint.
+pub(in crate::model) fn is_routed_by_engine(kind: Kind, waypoints: usize) -> bool {
     waypoints == 0 && matches!(kind, Kind::RightAngle | Kind::Curved { right_angle: true })
 }
 
@@ -109,7 +127,7 @@ fn lead_of(first: bool, last: bool, depart: Option<Axis>, arrive: Option<Axis>, 
 
 /// The route through `points` (the begin, the waypoints and the end) by right angles: see the module's rules. `depart` is the axis the first leg must start along when the source is
 /// fixed on a side, `arrive` the axis the last leg must end along when the target is, and `upright_first` is `elbow=vertical`.
-pub(super) fn right_angle(points: &[Pt], depart: Option<Axis>, arrive: Option<Axis>, upright_first: bool) -> Vec<Pt> {
+pub(in crate::model) fn right_angle(points: &[Pt], depart: Option<Axis>, arrive: Option<Axis>, upright_first: bool) -> Vec<Pt> {
     let mut out = Vec::with_capacity(points.len().saturating_mul(2));
     let Some(first) = points.first() else { return out };
     out.push(*first);
@@ -137,100 +155,16 @@ pub(super) fn right_angle(points: &[Pt], depart: Option<Axis>, arrive: Option<Ax
     out
 }
 
-/// How far a loop reaches out of the shape's side, in px.
-pub(super) const LOOP_OUT: f64 = 20.0;
-
 /// The loop from `begin` to `end`: out to the right of both by [`LOOP_OUT`] px, along, and back.
-pub(super) fn loop_route(begin: Pt, end: Pt) -> Vec<Pt> {
+pub(in crate::model) fn loop_route(begin: Pt, end: Pt) -> Vec<Pt> {
     let x = begin.x.max(end.x) + LOOP_OUT;
     vec![begin, Pt { x, y: begin.y }, Pt { x, y: end.y }, end]
-}
-
-fn distance(a: Local, b: Local) -> f64 {
-    (b.0 - a.0).hypot(b.1 - a.1)
-}
-
-/// The point `share` of the way from `a` to `b`.
-fn between(a: Local, b: Local, share: f64) -> Local {
-    (a.0 + (b.0 - a.0) * share, a.1 + (b.1 - a.1) * share)
-}
-
-/// The control points of the cubic a curved connector draws along `route`. A route of no length is its two ends.
-fn control_points(route: &[Local]) -> Vec<Local> {
-    let vertices = vertices(route);
-    match *vertices.as_slice() {
-        [a, b] => vec![a, between(a, b, 0.25), between(a, b, 0.75), b],
-        [a, corner, b] => vec![a, between(a, corner, 0.25), corner, between(corner, b, 0.75), b],
-        _ if vertices.len() >= 4 => with_midpoints(&vertices),
-        _ => route.first().into_iter().chain(route.get(1..).and_then(<[Local]>::last)).copied().collect(),
-    }
-}
-
-/// The begin, every corner and the end of the route `vertices`, with the midpoint of each long leg.
-fn with_midpoints(vertices: &[Local]) -> Vec<Local> {
-    let lengths: Vec<f64> = vertices.windows(2).map(|leg| leg.first().zip(leg.last()).map_or(0.0, |(a, b)| distance(*a, *b))).collect();
-    let mut out: Vec<Local> = vertices.first().copied().into_iter().collect();
-    for (at, (leg, &length)) in vertices.windows(2).zip(&lengths).enumerate() {
-        let &[a, b] = leg else { continue };
-        let before = at.checked_sub(1).and_then(|i| lengths.get(i));
-        let shortest = before.into_iter().chain(lengths.get(at + 1)).copied().fold(f64::INFINITY, f64::min);
-        if length - LONG_LEG * shortest > FRAME_SAME {
-            out.push(between(a, b, 0.5));
-        }
-        out.push(b);
-    }
-    out
-}
-
-/// `points` without the repeats and the points that lie between their neighbours (item 9), to the tolerance of cells rounded to nine places.
-fn vertices(points: &[Local]) -> Vec<Local> {
-    let mut out: Vec<Local> = Vec::with_capacity(points.len());
-    for &p in points {
-        if out.last().is_some_and(|&last| distance(last, p) < FRAME_SAME) {
-            continue;
-        }
-        while let [.., a, b] = out[..] {
-            if on_leg(a, p, b) {
-                out.pop();
-            } else {
-                break;
-            }
-        }
-        out.push(p);
-    }
-    out
-}
-
-/// Whether `p` lies on the leg from `a` to `b`.
-fn on_leg(a: Local, b: Local, p: Local) -> bool {
-    let length = distance(a, b);
-    if length < FRAME_SAME {
-        return distance(a, p) < FRAME_SAME;
-    }
-    let (ux, uy) = ((b.0 - a.0) / length, (b.1 - a.1) / length);
-    let (x, y) = (p.0 - a.0, p.1 - a.1);
-    let along = x * ux + y * uy;
-    (x * uy - y * ux).abs() < FRAME_SAME && along > -FRAME_SAME && along < length + FRAME_SAME
-}
-
-/// The listed knots of the clamped cubic on `control`: four 0s, then one for each control point past the fourth, each the one before plus a third of the distance between two
-/// control points three places apart. The last is then implied three more times.
-fn knots(control: &[Local]) -> Vec<f64> {
-    let mut out = vec![0.0; 4];
-    let mut last = 0.0;
-    for four in control.windows(4) {
-        if let &[a, _, _, b] = four {
-            last += distance(a, b) / 3.0;
-            out.push(last);
-        }
-    }
-    out
 }
 
 /// A route of points in the connector's own frame (inches), as the rows of its `Geometry` section, numbered from 1. `Straight` and `RightAngle` routes are a `MoveTo` and a `LineTo` for
 /// each point after the first; a curve is the cubic, a `MoveTo` and one `NURBSTo` of degree 3; a route that gives fewer than three control points is a line either way.
 /// `follow_width` makes the last row's `X` the formula `Width*1`, as a route set by hand has it, so that its end stays on the connector's end when the ends move.
-pub(super) fn rows(
+pub(in crate::model) fn rows(
     forms: &mut Forms<'_>,
     local: &[Local],
     curved: bool,
@@ -249,8 +183,8 @@ fn line_rows(forms: &mut Forms<'_>, points: &[Local], follow_width: bool) -> Res
     let last = points.len().saturating_sub(1);
     for (i, p) in points.iter().enumerate() {
         let ix = u32::try_from(i + 1).unwrap_or(u32::MAX);
-        let x = if follow_width && i == last && i > 0 { forms.length("Width*1", p.0)? } else { length(p.0) };
-        out.push(row(ix, Some(if i == 0 { "MoveTo" } else { "LineTo" }), vec![("X", x), ("Y", length(p.1))]));
+        let x = if follow_width && i == last && i > 0 { forms.length("Width*1", p.0)? } else { Cell::inches(p.0) };
+        out.push(Row::indexed(ix, Some(if i == 0 { "MoveTo" } else { "LineTo" }), vec![("X", x), ("Y", Cell::inches(p.1))]));
     }
     Ok(out)
 }
@@ -260,27 +194,27 @@ fn line_rows(forms: &mut Forms<'_>, points: &[Local], follow_width: bool) -> Res
 fn spline_rows(forms: &mut Forms<'_>, control: &[Local], follow_width: bool) -> Result<Vec<std::sync::Arc<diacraft_doc::Row>>, DrawioError> {
     let mut out = Vec::with_capacity(2);
     let (Some(first), Some(to)) = (control.first(), control.last()) else { return Ok(out) };
-    out.push(row(1, Some("MoveTo"), vec![("X", length(first.0)), ("Y", length(first.1))]));
+    out.push(Row::indexed(1, Some("MoveTo"), vec![("X", Cell::inches(first.0)), ("Y", Cell::inches(first.1))]));
     let knots = knots(control);
     let knot = |place: usize| knots.get(place).copied().unwrap_or(0.0);
     let n = control.len();
-    let mut text = format!("NURBS({},3,1,1", value(knot(n)).text());
+    let mut text = format!("NURBS({},3,1,1", Value::number9(knot(n)).text());
     for (place, p) in control.iter().enumerate().skip(1).take(n.saturating_sub(2)) {
-        text.push_str(&format!(",{},{},{},1", value(p.0).text(), value(p.1).text(), value(knot(place)).text()));
+        text.push_str(&format!(",{},{},{},1", Value::number9(p.0).text(), Value::number9(p.1).text(), Value::number9(knot(place)).text()));
     }
     text.push(')');
     let e = diacraft_doc::Cell::constant(diacraft_doc::Value::from_text(&text)).with_unit("NURBS");
-    let x = if follow_width { forms.length("Width*1", to.0)? } else { length(to.0) };
-    out.push(row(
+    let x = if follow_width { forms.length("Width*1", to.0)? } else { Cell::inches(to.0) };
+    out.push(Row::indexed(
         2,
         Some("NURBSTo"),
         vec![
             ("X", x),
-            ("Y", length(to.1)),
-            ("A", plain(knot(n.saturating_sub(1)))),
-            ("B", plain(1.0)),
-            ("C", plain(knot(0))),
-            ("D", plain(1.0)),
+            ("Y", Cell::inches(to.1)),
+            ("A", Cell::number(knot(n.saturating_sub(1)))),
+            ("B", Cell::number(1.0)),
+            ("C", Cell::number(knot(0))),
+            ("D", Cell::number(1.0)),
             ("E", e),
         ],
     ));
@@ -288,5 +222,5 @@ fn spline_rows(forms: &mut Forms<'_>, control: &[Local], follow_width: bool) -> 
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../../unit-tests/crates/mxfile/src/model/connectors/route/tests.rs"]
+mod tests;

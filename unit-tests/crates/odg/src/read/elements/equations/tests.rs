@@ -1,3 +1,8 @@
+use super::*;
+
+const TABLE: &str = include_str!("tests.tsv");
+
+pub(super) fn env() -> Env<'static> {
     Env {
         vb: ViewBox { left: 0.0, top: 0.0, width: 21600.0, height: 21600.0 },
         stretch: (0.0, 0.0),
@@ -9,6 +14,8 @@
 }
 
 /// The translation and the value of `source`, against equations `named`.
+pub(super) fn read(source: &str, named: &[(&str, &str)]) -> (String, Eval) {
+    let env = env();
     let names: ByName<'_> = named.iter().enumerate().map(|(i, (n, _))| (*n, i as u32)).collect();
     let compiled: Vec<Compiled> = named.iter().map(|(_, f)| compile(f, &names, &env)).collect();
     let mut work = Work::default();
@@ -17,6 +24,8 @@
     let value = evaluate_one(&one, &env, &values, &mut work);
     (one.text, value)
 }
+
+#[test]
 fn a_compound_translation_after_a_slash_is_in_brackets() {
     let (text, v) = read("1000/logwidth", &[]);
     assert_eq!(text, "1000/(Width/(1 in)*2540)");
@@ -106,6 +115,7 @@ fn a_cycle_is_ref_on_each_member_and_reaches_what_reads_it_and_nothing_else() {
     assert_eq!(values.first().and_then(|v| v.error), Some("#REF!"));
     let _ = named;
 }
+
 #[test]
 fn deep_nesting_is_refused_and_a_long_flat_formula_is_read() {
     let env = env();
@@ -131,6 +141,10 @@ fn parses_in_brackets(text: &str, extra: usize) -> bool {
 /// `nesting` counts what the formula crate counts: a text of nesting `n` parses in `MOST_NESTING - n` more brackets and not in one more.
 #[test]
 fn nesting_is_what_the_formula_crate_counts() {
+    let samples = diacraft_testkit_base::tsv::rows(TABLE);
+    assert_eq!(samples.len(), 25);
+    for row in &samples {
+        let (text, want) = (row.get("text"), usize::try_from(row.i64("want")).unwrap());
         assert_eq!(nesting(text), want, "{text}");
         // Against the parser itself.
         assert!(parses_in_brackets(text, MOST_NESTING - want), "{text} parses in {} brackets", MOST_NESTING - want);
@@ -175,6 +189,7 @@ fn a_formula_whose_translation_nests_past_the_limit_is_not_read_and_one_within_i
     assert_eq!(read(&format!("{}(1)", "-".repeat(100))).error, Some("#NAME?"));
 }
 
+#[test]
 fn names_run_to_the_end_of_their_word_and_modifier_numbers_to_the_end_of_their_digits() {
     let (text, v) = read("?my_eq.1+?a2+$10+$2", &[("a2", "1"), ("my_eq.1", "2")]);
     assert_eq!(text, "User.ODFEq1+User.ODFEq0+User.ODFMod10+User.ODFMod2");

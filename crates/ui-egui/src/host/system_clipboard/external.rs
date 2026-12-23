@@ -3,7 +3,7 @@
 //! Our rule. *Order*: SVG; EMF, under a registered or MIME name, else Windows' metafile handle (`CF_ENHMETAFILE`, read as the EMF it holds);
 //! WMF, under a registered or MIME name (the old Windows metafile handle, `CF_METAFILEPICT`, is not read); PNG; a device-independent bitmap (Windows' `CF_DIB` or `CF_DIBV5`, whichever the program put there: the one listed first, since the system lists the
 //! formats it makes of the other after it); a BMP; TIFF; JPEG; GIF (below every picture that is drawn, since a GIF shows as a placeholder); HTML; rich text; plain text; and a list of files. Only the format taken is read. **A list of
-//! files that holds a picture is tried before the plain text and the pictures** (the ruling on Q8, 2026-11-29), and a list that holds none keeps
+//! files that holds a picture is tried before the plain text and the pictures**, and a list that holds none keeps
 //! the place above (`offer.rs`).
 
 use diacraft_clipboard::{CustomFormat, Format, PNG_WINDOWS_NAME, TEXT_MIME_NAMES};

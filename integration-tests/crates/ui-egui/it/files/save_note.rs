@@ -1,4 +1,4 @@
-//! The window shows the save note (the native-format design's 5.6).
+//! The window shows the save note.
 //!
 //! The note is **the engine's words** for the save result's `carried` field (`diacraft_engine::across::words`): the window keeps no copy of them and never reads a warning. Each
 //! test saves a real file made in code, and the oracle is a second session that makes the same saves and gives the `carried` field the engine answered; the note on the screen is
@@ -17,9 +17,9 @@ use egui::Key;
 use egui_kittest::kittest::Queryable;
 use serde_json::{Value, json};
 
-use crate::editing::key;
-use crate::fixture;
-use crate::saving::{ctrl, ctrl_shift};
+use crate::edit::text::editing::key;
+use crate::files::fixture;
+use crate::files::saving::{ctrl, ctrl_shift};
 use crate::support::{Rest, TempDir, Window, fast_window, press};
 
 const VBA_REL: &str = "http://schemas.microsoft.com/office/2006/relationships/vbaProject";
@@ -31,6 +31,7 @@ const DRAWING_WITH_MACROS: &str = "application/vnd.ms-visio.drawing.macroEnabled
 // ------------------------------------------------------------------------------------------------------------------------------- the files
 
 const ODG: &str = "application/vnd.oasis.opendocument.graphics";
+
 const NS: &str = concat!(
     r#"xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" "#,
     r#"xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0" "#,
@@ -38,6 +39,7 @@ const NS: &str = concat!(
     r#"xmlns:xlink="http://www.w3.org/1999/xlink" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:meta="urn:oasis:names:tc:opendocument:xmlns:meta:1.0" "#,
     r#"xmlns:script="urn:oasis:names:tc:opendocument:xmlns:script:1.0""#
 );
+
 const LAYERS: &str = r#"<draw:layer draw:name="layout"/><draw:layer draw:name="background"/><draw:layer draw:name="backgroundobjects"/><draw:layer draw:name="controls"/><draw:layer draw:name="measurelines"/>"#;
 const GR1: &str = r##"<style:style style:name="gr1" style:family="graphic"><style:graphic-properties draw:fill="solid" draw:fill-color="#3465a4" draw:stroke="solid" svg:stroke-width="0.05cm" svg:stroke-color="#000000"/></style:style>"##;
 const RECT: &str = r#"<draw:rect draw:style-name="gr1" draw:layer="layout" draw:name="R" svg:x="2cm" svg:y="2cm" svg:width="4cm" svg:height="2cm"/>"#;
@@ -531,9 +533,9 @@ fn a_note_taller_than_the_window_scrolls_and_the_last_part_can_be_reached() {
     assert_eq!(w.state().element("save-note").unwrap().rect, card, "the card is as it was, and only its words moved");
 }
 
-/// **The whole note at the scale of a real screen**: the window's own `ui.screenshot` of the first version showed four lines of a note of three parts, and the harness at a scale of 1 did not
-/// (the card sized by a scroll area that is in a row has a height of its own to find). A window at 1.15 points to the pixel, which is a common screen, shows each part whole, one under the
-/// other, inside the card.
+/// **The whole note at the scale of a real screen**: a card sized by a scroll area that is in a row has a height of its own to find, and could show
+/// four lines of a note of three parts where the harness at a scale of 1 shows it whole. A window at 1.15 points to the pixel, which is a common
+/// screen, shows each part whole, one under the other, inside the card.
 #[test]
 fn the_whole_note_is_on_the_screen_on_a_scaled_screen() {
     for scale in [1.0_f32, 1.15, 1.5, 2.0] {
@@ -680,7 +682,7 @@ fn the_card_names_what_the_file_read_back_differs_in_after_the_notes_sentences()
     let dir = TempDir::new("note-checked");
     let out = dir.file("out.odg");
     let mut w = window_of(&dir, "plan.vsdx", &vsdx_with_formulas(), vec![out.clone()], [1280.0, 900.0]);
-    let expected = diacraft_engine::check::with_tamper(a_members_place_as_a_constant, || {
+    let expected = diacraft_engine::check::seams::with_tamper(a_members_place_as_a_constant, || {
         save_as(&mut w);
         engine_check_words(&dir.file("plan.vsdx"), &dir.file("oracle.odg"))
     });
@@ -699,7 +701,7 @@ fn a_diacraft_file_that_differs_has_a_card_of_the_check_alone_and_one_that_does_
     let dir = TempDir::new("note-checked-native");
     let out = dir.file("out.diacraft");
     let mut w = window_of(&dir, "plan.vsdx", &fixture::labelled_vsdx(), vec![out.clone(), dir.file("clean.diacraft")], [1280.0, 900.0]);
-    diacraft_engine::check::with_tamper(
+    diacraft_engine::check::seams::with_tamper(
         |doc| {
             let page = Arc::make_mut(doc.pages.get_mut(0).unwrap());
             page.name = Arc::from("Renamed");
@@ -718,13 +720,14 @@ fn a_diacraft_file_that_differs_has_a_card_of_the_check_alone_and_one_that_does_
 
 // ------------------------------------------------------------------------------------------------------------------------------- a save into the drawing's own VSDX file
 
-/// **A save into the drawing's own VSDX file is checked after writing** and the card says what the file lacks, in the engine's words: Ctrl+S on a VSDX drawing that loses nothing
+/// **a save into the drawing's own VSDX file is checked after writing** and the card says what the file lacks, in the engine's words: Ctrl+S on a VSDX drawing that loses nothing
 /// leaves no card, and one that loses something (planted in the file read back) shows the card, once. The picture of the card is written when `OWNVSDXCHECK_EVIDENCE` names a folder.
 #[test]
 fn a_save_into_the_drawings_own_vsdx_file_says_what_the_file_lacks_on_the_card() {
-    use diacraft_engine::check::{Checked, Class, Differs, Outcome, with_tamper, words as check_words};
+    use diacraft_engine::check::seams::with_tamper;
+    use diacraft_engine::check::{Checked, Class, Differs, Outcome, words as check_words};
     let dir = TempDir::new("note-own-vsdx");
-    let textures = crate::stencils::Textures::default();
+    let textures = crate::stencils::stencils::Textures::default();
     let path = fixture::write(dir.path(), "plan.vsdx", &fixture::labelled_vsdx());
     let mut session = Session::new();
     session.execute("file.open", &json!({"path": path.to_str().unwrap()})).unwrap();
@@ -752,7 +755,7 @@ fn a_save_into_the_drawings_own_vsdx_file_says_what_the_file_lacks_on_the_card()
     }
     if let Some(evidence) = std::env::var_os("OWNVSDXCHECK_EVIDENCE").map(PathBuf::from) {
         std::fs::create_dir_all(&evidence).unwrap();
-        crate::stencils::save_png(&evidence.join("own-vsdx-save-card.png"), crate::stencils::paint(&w, &textures));
+        crate::stencils::stencils::save_png(&evidence.join("own-vsdx-save-card.png"), crate::stencils::stencils::paint(&w, &textures));
     }
     press(&mut w, "save-note.dismiss");
     assert!(w.state().save_note().is_none(), "dismissed");
@@ -761,14 +764,15 @@ fn a_save_into_the_drawings_own_vsdx_file_says_what_the_file_lacks_on_the_card()
 
 // ------------------------------------------------------------------------------------------------------------------------------- a save into the drawing's own .odg file
 
-/// **A save into the drawing's own `.odg` file is checked after writing** and the card says what the file lacks, in the engine's words, as it does for a VSDX file: Ctrl+S on an
+/// **a save into the drawing's own `.odg` file is checked after writing** and the card says what the file lacks, in the engine's words, as it does for a VSDX file: Ctrl+S on an
 /// `.odg` drawing that loses nothing leaves no card, and one that loses something (planted in the file read back) shows the card, once. The picture of the card is written when
 /// `OWNODGCHECK_EVIDENCE` names a folder.
 #[test]
 fn a_save_into_the_drawings_own_odg_file_says_what_the_file_lacks_on_the_card() {
-    use diacraft_engine::check::{Checked, Class, Differs, Outcome, with_tamper, words as check_words};
+    use diacraft_engine::check::seams::with_tamper;
+    use diacraft_engine::check::{Checked, Class, Differs, Outcome, words as check_words};
     let dir = TempDir::new("note-own-odg");
-    let textures = crate::stencils::Textures::default();
+    let textures = crate::stencils::stencils::Textures::default();
     let path = fixture::write(dir.path(), "plan.odg", &odg("", "", &[]));
     let mut session = Session::new();
     session.execute("file.open", &json!({"path": path.to_str().unwrap()})).unwrap();
@@ -798,7 +802,7 @@ fn a_save_into_the_drawings_own_odg_file_says_what_the_file_lacks_on_the_card() 
     }
     if let Some(evidence) = std::env::var_os("OWNODGCHECK_EVIDENCE").map(PathBuf::from) {
         std::fs::create_dir_all(&evidence).unwrap();
-        crate::stencils::save_png(&evidence.join("own-odg-save-card.png"), crate::stencils::paint(&w, &textures));
+        crate::stencils::stencils::save_png(&evidence.join("own-odg-save-card.png"), crate::stencils::stencils::paint(&w, &textures));
     }
     press(&mut w, "save-note.dismiss");
     assert!(w.state().save_note().is_none(), "dismissed");

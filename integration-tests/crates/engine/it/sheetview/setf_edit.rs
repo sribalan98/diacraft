@@ -1,6 +1,6 @@
-//! A `SETF` in a cell that an edit works out again writes its target, in the edit's own undo step (`docs/editing-commands.md`).
+//! A `SETF` in a cell that an edit works out again writes its target, in the edit's own undo step (`docs/commands/sheet.md`).
 //!
-//! The calculator makes the writes (`crates/calc/tests/it/setf_effects.rs` holds the vectors and the caps); what these tests hold is the engine's part: the recalculation
+//! The calculator makes the writes (`integration-tests/crates/calc/it/eval/setf_effects.rs` holds the vectors and the caps); what these tests hold is the engine's part: the recalculation
 //! of an editing command is the commit that makes them, the answer of the dry run writes nothing, and undo takes the write back with the edit.
 
 use diacraft_doc::{Document, RowKey};

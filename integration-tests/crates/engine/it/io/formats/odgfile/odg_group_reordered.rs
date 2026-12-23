@@ -1,13 +1,12 @@
-//! The user's path to the refusal the `odg_write` fuzz target found ("a second save of a saved model", `FlatGroup`). A drawing that has a group with no name, whose data is
-//! what its markup gives it (its own graphic style and a glue point of its own), has a shape put last in the window and is saved; the next save, with another change, was refused in
-//! words that tell the person to put the group's data on a shape beside it or to save a `.diacraft` file, though the person never gave the group any data. The file the first save wrote
-//! numbers its shapes in their new order, so the group has another `ID` when the file is read again, and the writer looked for the group's entry in the file by the `ID` the session had.
+//! A drawing that has a group with no name, whose data is what its markup gives it (its own graphic style and a glue point of its own), has a shape
+//! put last in the window and is saved; the next save, with another change, is written too. The file the first save wrote numbers its shapes in their
+//! new order, so the group has another `ID` when the file is read again.
 
 use serde_json::json;
 
-use crate::odg_build::{Dir, Drawing, id_of, open_bytes_in};
-use crate::odg_file::{save, shift};
+use crate::io::formats::odgfile::odg_file::{save, shift};
 use crate::run;
+use crate::support::odg_build::{Dir, Drawing, id_of, open_bytes_in};
 
 /// A rectangle named R, then a group with no name, no `draw:id`, its own style and its own glue point, holding two rectangles.
 fn with_a_group() -> Drawing {
@@ -24,7 +23,7 @@ fn forms() -> [(&'static str, Vec<u8>); 2] {
     [("a.odg", with_a_group().bytes()), ("a.fodg", with_a_group().flat_bytes())]
 }
 
-/// R put last in the drawing order: the group is the first shape of the page now, as the file the next save writes has it.
+/// R put last in the drawing order: the group is the first shape of the page, as the file the next save writes has it.
 fn put_last(s: &mut diacraft_engine::Session) {
     let id = id_of(s.document().expect("a document"), 0, "R");
     run(s, "shape.order", json!({ "ids": [id], "to": "front" }));

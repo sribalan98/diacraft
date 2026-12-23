@@ -6,6 +6,7 @@ license.workspace = true
 rust-version.workspace = true
 description = "DiaCraft EMF: a part of a page written as an Enhanced Metafile of plain EMF records (paths, pens, brushes, clips, pictures and text), within caps"
 publish = false
+autotests = false
 
 [lints]
 workspace = true
@@ -17,8 +18,8 @@ diacraft-doc = { workspace = true }
 diacraft-render = { workspace = true }
 # Stroke expansion and dashing, for the lines a GDI pen cannot draw.
 kurbo = { workspace = true }
-# The intersections and differences that cut a see-through fill into opaque pieces over what lies under it (as amends
-# it): the engine's path library, already in the lock.
+# The intersections and differences that cut a see-through fill into opaque pieces over what lies under it: the engine's path library on craft-geom's paths, both already in the lock.
+craft-geom = { workspace = true }
 craft-pathops = { workspace = true }
 
 [dev-dependencies]
@@ -26,3 +27,7 @@ craft-pathops = { workspace = true }
 diacraft-metafile = { workspace = true }
 diacraft-fonts = { workspace = true, features = ["test-support"] }
 diacraft-text = { workspace = true }
+
+[[test]]
+name = "it"
+path = "../../integration-tests/crates/emf/it/main.rs"

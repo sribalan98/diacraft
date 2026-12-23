@@ -1,3 +1,5 @@
+//! What a scale or a size in the table rests on, strongest first.
+
 /// What a scale or a size in the table rests on, strongest first.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Grade {
@@ -14,4 +16,3 @@ pub(crate) enum Grade {
     /// No source gives it: DiaCraft's provisional choice (and the like), said as `unknown`.
     Unknown,
 }
-

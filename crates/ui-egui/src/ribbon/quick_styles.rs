@@ -16,8 +16,8 @@ use serde_json::json;
 use super::controls::{Cx, chosen};
 use crate::app::DiacraftApp;
 use crate::help::ScreenTips as _;
-use crate::theme::{self, Tokens, size};
-use crate::widgets;
+use crate::window::theme::{self, Tokens, size};
+use crate::window::widgets;
 
 /// The tiles in a row of the Theme Styles: the seven colours of the page's colour variant.
 pub const COLUMNS: usize = 7;
@@ -28,6 +28,15 @@ const GAP: f32 = 4.0;
 
 /// The width the menu has for its tiles, in points.
 pub(super) const WIDTH: f32 = COLUMNS as f32 * TILE.x + (COLUMNS as f32 - 1.0) * GAP + 16.0;
+
+/// A tile of the gallery: the style it shows, its element name, label, mark and whether it can be pressed.
+struct TileCall<'a> {
+    tile: &'a QuickTile,
+    element: &'a str,
+    label: &'a str,
+    marked: bool,
+    enabled: bool,
+}
 
 /// The inside of the Quick Styles menu: the Variant Styles and the Theme Styles.
 pub(super) fn gallery_menu(app: &mut DiacraftApp, ui: &mut Ui, cx: Cx) {
@@ -45,18 +54,18 @@ pub(super) fn gallery_menu(app: &mut DiacraftApp, ui: &mut Ui, cx: Cx) {
         return;
     };
     let current = look.current;
-    heading(ui, &cx.t, tc!("ribbon", "Variant Styles"));
+    widgets::dim_heading(ui, &cx.t, tc!("ribbon", "Variant Styles"));
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = GAP;
         for (n, tile) in look.variants.iter().enumerate() {
             let element = format!("menu.quickstyle.variant.{n}");
             let label = tc!("ribbon", "Variant Style {number}").replace("{number}", &(n + 1).to_string());
-            let resp = draw_tile(app, ui, &cx.t, tile, &element, &label, current == tile.style, enabled);
+            let resp = draw_tile(app, ui, &cx.t, TileCall { tile, element: &element, label: &label, marked: current == tile.style, enabled });
             choose(app, ui, &resp, enabled, json!({"variant": n}));
         }
     });
     ui.add_space(6.0);
-    heading(ui, &cx.t, tc!("ribbon", "Theme Styles"));
+    widgets::dim_heading(ui, &cx.t, tc!("ribbon", "Theme Styles"));
     for (row, tiles) in look.styles.chunks(COLUMNS).enumerate() {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = GAP;
@@ -65,7 +74,7 @@ pub(super) fn gallery_menu(app: &mut DiacraftApp, ui: &mut Ui, cx: Cx) {
                 let label = tc!("ribbon", "Theme Style, row {row} column {column}")
                     .replace("{row}", &(row + 1).to_string())
                     .replace("{column}", &(column + 1).to_string());
-                let resp = draw_tile(app, ui, &cx.t, tile, &element, &label, current == tile.style, enabled);
+                let resp = draw_tile(app, ui, &cx.t, TileCall { tile, element: &element, label: &label, marked: current == tile.style, enabled });
                 choose(app, ui, &resp, enabled, json!({"row": row + 1, "column": column + 1}));
             }
         });
@@ -82,35 +91,21 @@ fn choose(app: &mut DiacraftApp, ui: &mut Ui, resp: &egui::Response, enabled: bo
     }
 }
 
-fn heading(ui: &mut Ui, t: &Tokens, words: &str) {
-    ui.label(egui::RichText::new(words).font(theme::font(size::LABEL)).color(t.text_dim));
-}
-
 /// Draws a tile and senses the pointer on it. → its response.
-#[allow(clippy::too_many_arguments)]
-fn draw_tile(
-    app: &mut DiacraftApp,
-    ui: &mut Ui,
-    t: &Tokens,
-    tile: &QuickTile,
-    element: &str,
-    label: &str,
-    marked: bool,
-    enabled: bool,
-) -> egui::Response {
-    let (rect, resp) = ui.allocate_exact_size(TILE, if enabled { Sense::click() } else { Sense::hover() });
-    widgets::name_toggle(&resp, enabled, marked, label);
-    paint_tile(ui.painter(), rect, tile, t, enabled);
+fn draw_tile(app: &mut DiacraftApp, ui: &mut Ui, t: &Tokens, call: TileCall<'_>) -> egui::Response {
+    let (rect, resp) = ui.allocate_exact_size(TILE, if call.enabled { Sense::click() } else { Sense::hover() });
+    widgets::name_toggle(&resp, call.enabled, call.marked, call.label);
+    paint_tile(ui.painter(), rect, call.tile, t, call.enabled);
     let painter = ui.painter();
-    if marked {
+    if call.marked {
         painter.rect_stroke(rect, CornerRadius::same(3), Stroke::new(2.0, t.accent), StrokeKind::Inside);
-    } else if resp.hovered() && enabled {
+    } else if resp.hovered() && call.enabled {
         painter.rect_stroke(rect, CornerRadius::same(3), Stroke::new(1.5, t.accent_hover), StrokeKind::Inside);
     } else {
         painter.rect_stroke(rect, CornerRadius::same(3), Stroke::new(1.0, t.input_border), StrokeKind::Inside);
     }
-    app.note(element.to_owned(), rect, enabled);
-    resp.clone().menu_tip(label.to_owned());
+    app.note(call.element.to_owned(), rect, call.enabled);
+    resp.clone().menu_tip(call.label.to_owned());
     resp
 }
 
@@ -130,14 +125,19 @@ fn paint_tile(painter: &Painter, rect: Rect, tile: &QuickTile, t: &Tokens, enabl
         painter.rect_filled(
             away,
             CornerRadius::same(4),
-            theme::document_colour_alpha(shadow.colour.0, shadow.colour.1, shadow.colour.2, crate::format_fx::alpha_of(shadow.transparency)),
+            theme::document_colour_alpha(
+                shadow.colour.0,
+                shadow.colour.1,
+                shadow.colour.2,
+                crate::features::format_fx::alpha_of(shadow.transparency),
+            ),
         );
     }
     let round = CornerRadius::same(4);
     match (&tile.fx.gradient, tile.fill) {
         (Some(g), _) => paint_gradient(painter, body, g),
         (None, Some(Rgb(r, g, b))) => {
-            painter.rect_filled(body, round, theme::document_colour_alpha(r, g, b, crate::format_fx::alpha_of(tile.fx.fill_transparency)));
+            painter.rect_filled(body, round, theme::document_colour_alpha(r, g, b, crate::features::format_fx::alpha_of(tile.fx.fill_transparency)));
         }
         (None, None) => {}
     }
@@ -161,7 +161,7 @@ fn paint_gradient(painter: &Painter, rect: Rect, g: &GradientLook) {
     let steps = 24_usize;
     let mut mesh = Mesh::default();
     let colour = |at: f64| {
-        let (r, gc, b, a) = crate::format_fx::gradient_colour_at(g, at);
+        let (r, gc, b, a) = crate::features::format_fx::gradient_colour_at(g, at);
         theme::document_colour_alpha(r, gc, b, a)
     };
     let rad = g.angle.to_radians();

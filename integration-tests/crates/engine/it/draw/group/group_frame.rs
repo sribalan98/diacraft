@@ -6,18 +6,17 @@
 //! pin), and holds it to two things that do not read the code under test: the union of the corners of the members on the page, and what the file says
 //! when the drawing is saved to a `.odg` and read again (a group has no frame in that file: the reader makes it from the members).
 
-use diacraft_doc::Document;
 #[cfg(target_os = "linux")]
-use diacraft_engine::History;
+mod child_scenarios;
+
+use diacraft_doc::Document;
 use diacraft_engine::Session;
 use diacraft_engine::draw::shape_corners;
 use serde_json::{Value, json};
 
-use crate::odg_build::{Dir, open_drawing};
-use crate::odg_file::{assert_saves_again_as_no_edit, four, save_loose as save};
+use crate::io::formats::odgfile::odg_file::{assert_saves_again_as_no_edit, four, save_loose as save};
 use crate::run;
-
-type P = (f64, f64);
+use crate::support::odg_build::{Dir, open_drawing};
 
 /// The first page of a drawing read from a `.odg`: the reader numbers pages from 0.
 const PAGE: u32 = 0;
@@ -34,7 +33,7 @@ const SCENARIO: &str = "GROUP_FRAME_SCENARIO";
 
 // ---- the children of the findings, under `ulimit -v 3000000` ------------------------------------------------------------------------------
 
-/// Scenarios the children of the fix round run, named in the environment.
+/// Scenarios the children run, named in the environment.
 #[cfg(target_os = "linux")]
 const F1_SCENARIO: &str = "GROUP_FRAME_F1_SCENARIO";
 
@@ -46,6 +45,8 @@ struct Frame {
     width: f64,
     height: f64,
 }
+
+type P = (f64, f64);
 
 impl Frame {
     /// The corners of the box on the page (an unturned group).
@@ -493,10 +494,10 @@ fn id_named(doc: &Document, name: &str) -> u32 {
     panic!("no shape called {name}")
 }
 
-/// `draw:g` of two rectangles and a rectangle beside it, in an `.odg` that no DiaCraft wrote: the group is the kind the review of the first milestone found
-/// with a frame that stayed as the file made it once a member was edited.
-fn drawing_with_a_group() -> crate::odg_build::Drawing {
-    use crate::odg_build::{Drawing, rect};
+/// `draw:g` of two rectangles and a rectangle beside it, in an `.odg` that no DiaCraft wrote: a group whose frame has to be the box of its members
+/// again after each edit of one.
+fn drawing_with_a_group() -> crate::support::odg_build::Drawing {
+    use crate::support::odg_build::{Drawing, rect};
     let members = [rect("M1", (2.0, 3.0, 4.0, 2.0), ""), rect("M2", (8.0, 3.0, 4.0, 2.0), "")].concat();
     Drawing::new().page(&format!("<draw:g draw:name=\"G\">{members}</draw:g>{}", rect("Z", (2.0, 12.0, 4.0, 2.0), "")))
 }
@@ -510,14 +511,14 @@ fn a_group_of_a_file_is_the_box_of_its_members_after_each_edit_of_one_and_the_sa
     let (m1, m2, z) = (id_named(doc, "M1"), id_named(doc, "M2"), id_named(doc, "Z"));
     assert_framed_by(&mut s, group, &[m1, m2], "as the file has it");
     let z_was = shape_corners(s.document().unwrap(), PAGE, z).unwrap();
-    let original = crate::odg_build::content_of(&dir.read("a.odg"));
+    let original = crate::support::odg_build::content_of(&dir.read("a.odg"));
     // M1 goes out to the left and up, then is made small, then M2 is moved in below it.
     run(&mut s, "shape.move", json!({ "ids": [m1], "dx": -1.0, "dy": 2.0, "page": PAGE }));
     assert_framed_by(&mut s, group, &[m1, m2], "after m1 is moved");
     let saved = assert_file_agrees(&dir, &mut s, group, 0, "after the move");
     assert_eq!(saved["edited"], true, "{saved}");
     // What the move did not touch is as the file had it: M2's element, byte for byte, and Z's.
-    let content = crate::odg_build::content_of(&dir.read("a.odg"));
+    let content = crate::support::odg_build::content_of(&dir.read("a.odg"));
     for name in ["M2", "Z"] {
         let start = original.find(&format!("draw:name=\"{name}\"")).unwrap();
         let element =
@@ -540,7 +541,7 @@ fn a_group_of_a_file_is_the_box_of_its_members_after_each_edit_of_one_and_the_sa
 /// connectors that join a leaf of one sibling group to a leaf of the next (glued at both ends, so that every group has glued connectors round its members).
 #[cfg(target_os = "linux")]
 fn crowded_drawing(levels: usize, siblings: usize, wires: usize) -> Vec<u8> {
-    use crate::odg_build::{Drawing, glued, rect};
+    use crate::support::odg_build::{Drawing, glued, rect};
     let named = |name: &str, frame: (f64, f64, f64, f64)| {
         rect(name, frame, "").replacen("<draw:custom-shape ", &format!("<draw:custom-shape xml:id=\"{name}\" draw:id=\"{name}\" "), 1)
     };
@@ -552,7 +553,7 @@ fn crowded_drawing(levels: usize, siblings: usize, wires: usize) -> Vec<u8> {
     body.push_str(&named("chain_b", (4.0, 3.0, 1.0, 1.0)));
     body.push_str(&"</draw:g>".repeat(levels));
     for j in 0..siblings {
-        let (x, y) = ((j % 40) as f64 * 0.5, 6.0 + (j / 40) as f64 * 0.8);
+        let (x, y) = (u32::try_from(j % 40).unwrap() as f64 * 0.5, 6.0 + u32::try_from(j / 40).unwrap() as f64 * 0.8);
         body.push_str(&format!(
             "<draw:g draw:name=\"S{j}\">{}{}</draw:g>",
             named(&format!("sa{j}"), (x, y, 0.3, 0.3)),
@@ -626,7 +627,7 @@ fn child() {
 fn run_child(scenario: &str) -> String {
     use std::process::Command;
     let exe = std::env::current_exe().expect("the path of this test binary");
-    let script = "ulimit -v 3000000 && exec \"$0\" --exact group_frame::child --ignored --nocapture --test-threads=1";
+    let script = "ulimit -v 3000000 && exec \"$0\" --exact draw::group::group_frame::child --ignored --nocapture --test-threads=1";
     let out = Command::new("/bin/sh").arg("-c").arg(script).arg(exe).env(SCENARIO, scenario).output().expect("run /bin/sh");
     let (stdout, stderr) = (String::from_utf8_lossy(&out.stdout).into_owned(), String::from_utf8_lossy(&out.stderr).into_owned());
     assert!(out.status.success(), "the child `{scenario}` aborted, or its assertion failed: {:?}\nstdout:\n{stdout}\nstderr:\n{stderr}", out.status);
@@ -637,7 +638,7 @@ fn run_child(scenario: &str) -> String {
 
 /// **The worst case ends as a move or as a refusal in words, and does not abort** at 3 GB of address space: a member nested 180 deep (the file reader's
 /// own depth is 190) and the first leaf of each of a thousand sibling groups moved in one command, with 1,500 connectors glued to their members, beside the
-/// yardstick of one leaf of one group. The counted cost of the same page is in `draw/refit.rs` (the work, the `Connect` rows passed over, the commits and the
+/// yardstick of one leaf of one group. The counted cost of the same page is in `draw/group/refit.rs` (the work, the `Connect` rows passed over, the commits and the
 /// evaluator's steps); the line each child prints carries its time and memory for a person to read.
 #[cfg(target_os = "linux")]
 #[test]
@@ -652,10 +653,10 @@ fn a_member_nested_180_deep_and_a_thousand_sibling_groups_with_glued_connectors_
 
 /// An `.odg` of one group `G` of `n` small rectangles in a grid, and one rectangle far off.
 fn big_group_drawing(n: usize) -> Vec<u8> {
-    use crate::odg_build::{Drawing, rect};
+    use crate::support::odg_build::{Drawing, rect};
     let mut body = String::from("<draw:g draw:name=\"G\">");
     for k in 0..n {
-        let (x, y) = (2.0 + (k % 100) as f64 * 0.15, 3.0 + (k / 100) as f64 * 0.1);
+        let (x, y) = (2.0 + u32::try_from(k % 100).unwrap() as f64 * 0.15, 3.0 + u32::try_from(k / 100).unwrap() as f64 * 0.1);
         body.push_str(&rect(&format!("m{k}"), (x, y, 0.1, 0.05), ""));
     }
     body.push_str("</draw:g>");
@@ -682,14 +683,14 @@ fn a_move_of_a_member_of_a_big_group_takes_about_what_the_members_cost() {
     for k in 0..moves {
         let id = if k % 2 == 0 { first } else { second };
         let t = std::time::Instant::now();
-        run(&mut s, "shape.move", json!({ "ids": [id], "dx": -0.5 - k as f64, "dy": 0.0, "page": PAGE }));
+        run(&mut s, "shape.move", json!({ "ids": [id], "dx": -0.5 - u32::try_from(k).unwrap() as f64, "dy": 0.0, "page": PAGE }));
         eprintln!("PROBE member move {k} in a group of {n}: {:?}", t.elapsed());
     }
 }
 
-// ----: the box rule, the routing, what is said, and the history ------------------------------------------------------------
+// ---- the box rule, the routing and what is said ------------------------------------------------------------
 
-/// The review's input: three shapes, a connector between two of them, the three grouped. A one-dimensional member counts by its two ends and nothing
+/// Three shapes, a connector between two of them, the three grouped. A one-dimensional member counts by its two ends and nothing
 /// else, so the group is the box of the two rectangles whatever the route does, and the session's frame is the one a reopen of the saved file gives.
 #[test]
 fn a_group_holding_a_connector_is_the_box_of_its_ends_and_the_session_is_the_reopen() {
@@ -731,7 +732,7 @@ fn give_a_connection_point(s: &mut Session, group: u32) {
     });
 }
 
-/// The review's input for the connectors: a connector glued to a group is routed again when a member's move refits the group, and what it is routed to is what
+/// A connector glued to a group is routed again when a member's move refits the group, and what it is routed to is what
 /// Reset Connector gives.
 #[test]
 fn a_connector_glued_to_a_refitted_group_is_routed_again_as_a_reset_routes_it() {
@@ -786,9 +787,9 @@ fn a_group_left_as_it_was_is_in_the_answer_and_a_group_that_fits_is_not() {
     assert!(answer.get("groups_left").is_none(), "{answer}");
 }
 
-/// An edit that leaves a group the file does not hold as it was **is made**, and the group is listed in the answer as any group left is. It was
-/// refused, because the `.odg` writer refused such a group at every save; the writer writes a group whose frame is not the box of its members as its members and says so in
-/// a note, so the refusal's reason is gone and it only stopped the edit.
+/// An edit that leaves a group the file does not hold as it was **is made**, and the group is listed in the answer as any group left is.
+/// The `.odg` writer writes a group whose frame is not the box of its members as its members and says so in
+/// a note.
 #[test]
 fn an_edit_that_leaves_a_group_the_file_does_not_hold_is_made_and_the_group_is_listed() {
     // The group the file holds takes the whole of the edit's allowance (10,000 members); the group the session made is then left, and the file does not hold it.
@@ -854,10 +855,10 @@ fn the_history_is_cut_by_its_bytes_and_an_undo_past_what_is_left_is_refused_in_w
 
 /// `n` groups of two rectangles each (`a{k}` and `b{k}`) in an `.odg`.
 fn groups_drawing(n: usize) -> Vec<u8> {
-    use crate::odg_build::{Drawing, rect};
+    use crate::support::odg_build::{Drawing, rect};
     let mut body = String::new();
     for k in 0..n {
-        let (x, y) = (1.0 + (k % 20) as f64 * 0.5, 1.0 + (k / 20) as f64 * 0.5);
+        let (x, y) = (1.0 + u32::try_from(k % 20).unwrap() as f64 * 0.5, 1.0 + u32::try_from(k / 20).unwrap() as f64 * 0.5);
         body.push_str("<draw:g>");
         body.push_str(&rect(&format!("a{k}"), (x, y, 0.1, 0.1), ""));
         body.push_str(&rect(&format!("b{k}"), (x + 0.2, y, 0.1, 0.1), ""));
@@ -899,10 +900,10 @@ fn the_groups_left_by_the_edits_of_a_batch_are_said_up_to_the_list_and_the_rest_
 /// `chains` chains of three groups one in the other, round two rectangles each (`a{k}` and `b{k}`), in an `.odg`.
 #[cfg(target_os = "linux")]
 fn chains_drawing(chains: usize) -> Vec<u8> {
-    use crate::odg_build::{Drawing, rect};
+    use crate::support::odg_build::{Drawing, rect};
     let mut body = String::new();
     for k in 0..chains {
-        let (x, y) = (1.0 + (k % 64) as f64 * 0.4, 1.0 + (k / 64) as f64 * 0.4);
+        let (x, y) = (1.0 + u32::try_from(k % 64).unwrap() as f64 * 0.4, 1.0 + u32::try_from(k / 64).unwrap() as f64 * 0.4);
         body.push_str("<draw:g><draw:g><draw:g>");
         body.push_str(&rect(&format!("a{k}"), (x, y, 0.1, 0.1), ""));
         body.push_str(&rect(&format!("b{k}"), (x + 0.2, y, 0.1, 0.1), ""));
@@ -931,21 +932,10 @@ fn child_1() {
     println!("\nSTART VmSize={}KiB", status_kib("VmSize"));
     let started = std::time::Instant::now();
     let line = match scenario.as_str() {
-        // The review's blocker: a group of 5,000 rectangles, one member moved past the group's left edge again and again, each move rewriting every member. The
-        // history holds what its budget says and no more, and the undo past it is refused in words.
-        "history" | "unbounded" => {
-        // The scan's first finding: a group with 100,000 rows of its own geometry and a member moved out. The group is left before a row is read, and said.
-        "own_rows" => {
-        // The scan's second finding: a page of thousands of groups, three deep, a member of each moved in one command: some are refitted, the rest are said.
-        "many_groups" => {
-        // The scan's third finding: 5,000 connectors glued to one group whose frame a member's move changes: the most are routed again, the others are said.
-        "connectors" => {
-            let (_dir, mut s) = open_big_group(2);
-            let (m0, group, far) =
-                (id_named(s.document().unwrap(), "m0"), id_named(s.document().unwrap(), "G"), id_named(s.document().unwrap(), "far"));
-            give_a_connection_point(&mut s, group);
-            let wire =
-                made(&run(&mut s, "connector.add", json!({ "from": { "id": far, "point": 1 }, "to": { "id": group, "point": 0 }, "page": PAGE })));
+        "history" | "unbounded" => child_scenarios::history_or_unbounded(&scenario, moves),
+        "own_rows" => child_scenarios::own_rows(),
+        "many_groups" => child_scenarios::many_groups(),
+        "connectors" => child_scenarios::connectors(),
         other => panic!("no scenario {other}"),
     };
     println!("\nRESULT {scenario} {line} ms={} VmHWM={}KiB VmPeak={}KiB", started.elapsed().as_millis(), status_kib("VmHWM"), status_kib("VmPeak"));
@@ -956,7 +946,7 @@ fn child_1() {
 fn run_child_1(scenario: &str, moves: usize) -> Result<String, String> {
     use std::process::Command;
     let exe = std::env::current_exe().expect("the path of this test binary");
-    let script = "ulimit -v 3000000 && exec \"$0\" --exact group_frame::child_1 --ignored --nocapture --test-threads=1";
+    let script = "ulimit -v 3000000 && exec \"$0\" --exact draw::group::group_frame::child_1 --ignored --nocapture --test-threads=1";
     let out = Command::new("/bin/sh")
         .arg("-c")
         .arg(script)
@@ -974,8 +964,8 @@ fn run_child_1(scenario: &str, moves: usize) -> Result<String, String> {
     Ok(line)
 }
 
-/// **The blocker of the review.** A group of 5,000 rectangles, one member moved past the group's left edge 40 times (each move rewrites the 5,000 members and
-/// leaves a step of about 20 MB: the history of 1,000 steps aborted after about 137 moves under 3 GB). The history is held to its bytes, and the undo past the
+/// A group of 5,000 rectangles, one member moved past the group's left edge 40 times (each move rewrites the 5,000 members and
+/// leaves a step of about 20 MB: the history of 1,000 steps would abort after about 137 moves under 3 GB). The history is held to its bytes, and the undo past the
 /// steps left is refused in words.
 #[cfg(target_os = "linux")]
 #[test]
@@ -984,7 +974,7 @@ fn forty_moves_of_a_member_of_a_group_of_5000_end_within_the_budget_of_the_histo
     assert!(line.contains("moves=40") && line.contains("steps_kept="), "{line}");
 }
 
-/// The same moves with no byte budget, for a person to see the abort the review found (about 137 moves under 3 GB): not run by the gate.
+/// The same moves with no byte budget, for a person to see the abort (about 137 moves under 3 GB): not run by the gate.
 #[cfg(target_os = "linux")]
 #[test]
 #[ignore = "aborts by design (the old behaviour, with the byte budget taken off): run by hand with --ignored"]

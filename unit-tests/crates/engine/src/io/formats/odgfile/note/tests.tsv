@@ -1,0 +1,46 @@
+case	formula	own	name	names	another
+names_another_shape	Sheet.2!Width	1		true	
+names_another_shape	sheet.2!Width*2	1		true	
+names_another_shape	SHEET.17!PinX+Sheet.1!PinX	1		true	
+names_another_shape	Sheet.1!Width	1		false	
+names_another_shape	Sheet.1!Width+Sheet.1!Height	1		false	
+names_another_shape	Width*0.5	1		false	
+names_another_shape	Sheet.!Width	1		false	
+names_another_shape	Sheet.x!Width	1		false	
+names_another_shape	Sheet.99999999999!Width	1		false	
+names_another_shape	Sheet.	1		false	
+names_another_shape	Sheet.2	1		true	
+names_another_shape	Sheet.2	2		false	
+names_another_shape	Sheets.2!Width	1		false	
+names_another_shape		1		false	
+names_another_shape	Sheet.Sheet.3!X	1		true	
+parsed_formula	Sheet.2!Width	1	A		true
+parsed_formula	Sheet.1!Width	1	A		false
+parsed_formula	sheet.1!Width	1			false
+parsed_formula	B!Width	1	A		true
+parsed_formula	b!Width	1	B		false
+parsed_formula	B!Width	1			true
+parsed_formula	B.2!Width	2	B		false
+parsed_formula	B.2!Width	3	B		true
+parsed_formula	B.2!Width	2	A		true
+parsed_formula	A.1!Width	1	A		false
+parsed_formula	ThePage!PageWidth	1	A		false
+parsed_formula	TheDoc!Width	1	A		false
+parsed_formula	Styles!Normal!LineColor	1	A		false
+parsed_formula	Pages[1]!A!Width	1	A		true
+parsed_formula	Masters[1]!Sheet.1!Width	1	A		true
+parsed_formula	LISTSHEETREF(2)!Width	1	A		true
+parsed_formula	Width*2	1	A		false
+parsed_formula	Prop.Cost	1	A		false
+parsed_formula	1+B!Width	1	A		true
+parsed_formula	-B!Width	1	A		true
+parsed_formula	B!Width%	1	A		true
+parsed_formula	IF(1,2,B!Width)	1	A		true
+parsed_formula	MAX(1,MIN(2,Sheet.9!X))	1	A		true
+parsed_formula	MAX(1,MIN(2,Width))	1	A		false
+parsed_formula	LISTSHEETREF(Sheet.9!X)!Width	1	A		true
+parsed_formula	Foo[1]!B!Width	1	B		false
+parsed_formula	Styles!Normal.3!LineColor	1	A		false
+parsed_formula	Foo[1].5!Width	1	A		false
+parsed_formula	Foo.5[2]!Width	1	A		false
+parsed_formula	Styles!Normal!LineColor	1	A		false

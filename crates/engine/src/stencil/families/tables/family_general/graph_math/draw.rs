@@ -1,4 +1,4 @@
-//! **Our own geometry of the 10 Graph and Math Shapes**, written from the words about each look in (M18) and from the connection
+//! **Our own geometry of the 10 Graph and Math Shapes**, written from the words about each look (M18) and from the connection
 //! points, handles and menu rows it records (`facts.rs`). The fixed signs are unions of bars whose corners are worked out here. Nothing is traced from another application's drawing.
 
 use std::f64::consts::{PI, SQRT_2};
@@ -13,6 +13,7 @@ pub(in crate::stencil) const MARK: &str = "THEMEVAL(\"AccentColor\",RGB(122,110,
 
 /// The most vertices between the ends of a Multi-Line: the master has eight handles for them.
 const INNER_VERTICES: usize = 8;
+
 /// Draws the Graph and Math master `id` (the ids of `facts.rs`).
 pub(in crate::stencil) fn draw(id: &str, p: &mut Pen) {
     p.line_points(0.75);
@@ -33,7 +34,7 @@ pub(in crate::stencil) fn draw(id: &str, p: &mut Pen) {
 }
 
 fn n9(v: f64) -> String {
-    super::super::super::number_text(v)
+    crate::stencil::number_text(v)
 }
 
 fn round6(v: f64) -> f64 {
@@ -90,7 +91,6 @@ fn pie(p: &mut Pen) {
     p.length("TxtLocPinX", "TxtWidth*0.5");
     p.length("TxtLocPinY", "TxtHeight*0.5");
 }
-
 
 /// A line of straight segments through its handles: a vertex is a handle while the count of vertices reaches it, and the end after that.
 fn multi_line(p: &mut Pen) {

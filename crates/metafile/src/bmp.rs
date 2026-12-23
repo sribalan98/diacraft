@@ -40,7 +40,9 @@ fn pixels_at(dib: &[u8]) -> Option<usize> {
 }
 
 #[cfg(test)]
+#[path = "../../../unit-tests/crates/metafile/src/bmp/tests.rs"]
 mod tests;
 
 #[cfg(kani)]
+#[path = "../../../kani-tests/crates/metafile/src/bmp/kani_proofs.rs"]
 mod kani_proofs;

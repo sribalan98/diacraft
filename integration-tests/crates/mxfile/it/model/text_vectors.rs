@@ -8,7 +8,10 @@ use std::sync::Arc;
 use diacraft_doc::{CellAddr, Owner, Resolver, Row, RowKey, Shape, Sheet, SheetRef, TextPart, Value};
 use diacraft_mxfile::Read;
 
-use crate::mapping_vectors::shapes_model::{S, close, only, read_cells, read_with, read_xml, top, vtx, warning};
+use crate::model::mapping_vectors::shapes_model::{S, close, only, read_cells, read_with, read_xml, top, vtx, warning};
+
+const LINE_BREAK: char = '\u{2028}';
+
 // ------------------------------------------------------------------------------------------------------------------------------------------------ what a shape holds
 
 /// One piece of a shape's text, as the tests see it.
@@ -29,7 +32,6 @@ pub(crate) struct C {
     pub(crate) formula: Option<String>,
 }
 
-
 // ------------------------------------------------------------------------------------------------------------------------------------------------ builders
 
 /// A vertex `id` on the first layer with `style`, the label `value` (already escaped for an attribute) and the box.
@@ -40,7 +42,7 @@ pub(crate) fn labelled(id: &str, style: &str, value: &str, x: f64, y: f64, w: f6
 }
 
 /// A wrapper `id` with `attrs` (its label, its properties, its link), the inner cell in `parent` with `style` and the box.
-#[allow(clippy::too_many_arguments)] // a builder of test input: the box is four numbers, and each call names them
+#[expect(clippy::too_many_arguments, reason = "a builder of test input: the box is four numbers, and each call names them")]
 pub(crate) fn object(id: &str, attrs: &str, style: &str, parent: &str, x: f64, y: f64, w: f64, h: f64) -> String {
     format!(
         "<object id=\"{id}\" {attrs}><mxCell style=\"{style}\" vertex=\"1\" parent=\"{parent}\"><mxGeometry x=\"{x}\" y=\"{y}\" width=\"{w}\" height=\"{h}\" as=\"geometry\"/></mxCell></object>"
@@ -166,7 +168,7 @@ fn data_of(sheet: &Sheet) -> Vec<(String, String, String)> {
 }
 
 /// A full evaluation of the drawing against the values it holds: the formula cells whose value is not what the evaluator gives, and the functions it does not have. `TxtWidth`
-/// and `TxtLocPinX` follow `TEXTWIDTH(TheText)`, which the reader does not measure and the engine's finish works out (design §1.9), and are left out of the comparison.
+/// and `TxtLocPinX` follow `TEXTWIDTH(TheText)`, which the reader does not measure and the engine's finish works out, and are left out of the comparison.
 pub(crate) fn oracle(doc: &diacraft_doc::Document) -> (Vec<String>, Vec<String>) {
     oracle_with_budget(doc, &diacraft_calc::Budget::default())
 }
@@ -204,8 +206,6 @@ fn the_text_oracle_rejects_an_exhausted_memory_budget() {
     let read = read_cells(&labelled("a", "", "A", 0.0, 0.0, 10.0, 10.0));
     oracle_with_budget(&read.doc, &diacraft_calc::Budget { bytes: 1, ..Default::default() });
 }
-
-const LINE_BREAK: char = '\u{2028}';
 
 #[test]
 fn v14_the_look_of_a_label_is_row_0_of_character_and_of_paragraph_and_the_margins_and_alignment_of_the_block() {
@@ -792,6 +792,20 @@ fn m_data_r6_tags_are_one_prop_row_holding_the_tags_as_written() {
         rows.iter().any(|(n, l, v)| n != "drawio_tags" && l == "drawio_tags" && v == "mine"),
         "the property is kept under a name that is free: {rows:?}"
     );
+}
+
+#[test]
+fn m_data_r2_a_page_root_wrappers_tags_are_the_page_sheets_drawio_tags_row() {
+    let root = r#"<UserObject label="" tags="draft review" Owner="Ann" id="0"><mxCell/></UserObject>"#;
+    let xml = format!(
+        "<mxfile><diagram id=\"p\" name=\"P\"><mxGraphModel pageWidth=\"850\" pageHeight=\"1100\"><root>{root}<mxCell id=\"1\" parent=\"0\"/></root></mxGraphModel></diagram></mxfile>"
+    );
+    let read = read_xml(&xml);
+    let page = read.doc.pages.get(0).unwrap();
+    let rows = data_of(&page.sheet);
+    assert!(rows.iter().any(|(name, label, value)| name == "drawio_tags" && label == "tags" && value == "draft review"), "{rows:?}");
+    assert!(rows.iter().any(|(name, label, value)| name == "Owner" && label == "Owner" && value == "Ann"), "{rows:?}");
+    assert!(rows.iter().all(|(name, ..)| name != "tags"), "{rows:?}");
 }
 
 #[test]

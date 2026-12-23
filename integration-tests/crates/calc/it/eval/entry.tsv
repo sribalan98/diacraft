@@ -1,0 +1,79 @@
+case	reference	section	geometry	row_kind	row	cell	error	words	label
+a_reference_names_the_cell_the_specs_vectors_give	Height			none		Height			
+a_reference_names_the_cell_the_specs_vectors_give	Char.Size[2]	Character		ix	1	Size			
+a_reference_names_the_cell_the_specs_vectors_give	Char.Size	Character		ix	0	Size			
+a_reference_names_the_cell_the_specs_vectors_give	Scratch.B3	Scratch		ix	2	B			
+a_reference_names_the_cell_the_specs_vectors_give	Geometry2.X4	Geometry	1	ix	4	X			
+a_reference_names_the_cell_the_specs_vectors_give	User.Count	User		name	Count	Value			
+a_reference_names_the_cell_the_specs_vectors_give	Actions.Go	Actions		name	Go	Menu			
+a_reference_names_the_cell_the_specs_vectors_give	Controls.Handle	Control		name	Handle	X			
+a_reference_names_the_cell_the_specs_vectors_give	Hyperlink.Site	Hyperlink		name	Site	Description			
+a_reference_names_the_cell_the_specs_vectors_give	Prop.Cost.Label	Property		name	Cost	Label			
+a_reference_names_the_cell_the_specs_vectors_give	Geometry1.X2	Geometry	0	ix	2	X			
+a_reference_names_the_cell_the_specs_vectors_give	Prop.Cost	Property		name	Cost	Value			
+a_reference_names_the_cell_the_specs_vectors_give	Geometry1.NoFill	Geometry	0	none		NoFill			
+a_reference_names_the_cell_the_specs_vectors_give	Geometry3.NoShow	Geometry	2	none		NoShow			
+a_reference_names_the_cell_the_specs_vectors_give	SmartTags.Tag1	ActionTag		name	Tag1	X			
+a_reference_names_the_cell_the_specs_vectors_give	Fields.A[1]	Field		ix	0	A			
+a_reference_names_the_cell_the_specs_vectors_give	FillGradientStops.GradientStopColor[3]	FillGradient		ix	2	GradientStopColor			
+a_reference_names_the_cell_the_specs_vectors_give	Layers.Visible[2]	Layer		ix	1	Visible			
+a_reference_names_the_cell_the_specs_vectors_give	Para.IndFirst[1]	Paragraph		ix	0	IndFirst			
+a_reference_names_the_cell_the_specs_vectors_give	Connections.X3	Connection		ix	2	X			
+a_reference_names_the_cell_the_specs_vectors_give	Character.Size[2]	Character		ix	1	Size			
+a_reference_names_the_cell_the_specs_vectors_give	Extra.Cell	Extra		name	Cell	Value			
+a_reference_names_the_cell_the_specs_vectors_give	'Width'			none		Width			
+a_reference_names_the_cell_the_specs_vectors_give	'My cell'			none		My cell			
+a_reference_names_the_cell_the_specs_vectors_give	  Width  			none		Width			
+a_reference_names_the_cell_the_specs_vectors_give	Prop.'Unit price'.Value	Property		name	Unit price	Value			
+a_form_no_cell_has_is_refused_with_the_reason	Width[2]			none			CellTakesNoRow	a cell directly under the sheet takes no [row]	
+a_form_no_cell_has_is_refused_with_the_reason	Char[2].Size			none			SectionTakesNoRow	a section's name takes no [row]: the row goes after the cell, as in Char.Size[2]	
+a_form_no_cell_has_is_refused_with_the_reason	Geometry.X1			none			GeometryNumber	a Geometry section is named with its number, from 1: Geometry1	
+a_form_no_cell_has_is_refused_with_the_reason	Geometry0.X1			none			GeometryNumber	a Geometry section is named with its number, from 1: Geometry1	
+a_form_no_cell_has_is_refused_with_the_reason	GeometryFoo.X1			none			GeometryNumber	a Geometry section is named with its number, from 1: Geometry1	
+a_form_no_cell_has_is_refused_with_the_reason	Scratch.A0			none			RowZero	row numbers start at 1	
+a_form_no_cell_has_is_refused_with_the_reason	Char.Size[0]			none			RowZero	row numbers start at 1	
+a_form_no_cell_has_is_refused_with_the_reason	Scratch.A[x]			none			RowNotANumber	a row of an indexed section is a whole number: Scratch.A3 or Char.Size[2]	
+a_form_no_cell_has_is_refused_with_the_reason	Prop.Cost[2]			none			NamedRowTakesNoRow	a named row takes no [index]: Prop.Cost.Label	
+a_form_no_cell_has_is_refused_with_the_reason	Prop.Cost.Label[2]			none			NamedRowTakesNoRow	a named row takes no [index]: Prop.Cost.Label	
+a_form_no_cell_has_is_refused_with_the_reason	Prop.Cost.Label.More			none			TooManyParts	a reference has at most a section, a row and a cell: Prop.Cost.Label	
+a_form_no_cell_has_is_refused_with_the_reason	Scratch.A4294967296			none			NumberTooLarge	a number in the reference is larger than 4294967295	
+a_form_no_cell_has_is_refused_with_the_reason	Geometry4294967296.X1			none			NumberTooLarge	a number in the reference is larger than 4294967295	
+a_cell_is_spelled_as_a_formula_names_it	PinX			none		PinX			
+a_cell_is_spelled_as_a_formula_names_it	Geometry1.X2	Geometry	0	ix	2	X			
+a_cell_is_spelled_as_a_formula_names_it	Geometry5.B17	Geometry	4	ix	17	B			
+a_cell_is_spelled_as_a_formula_names_it	Geometry1.NoFill	Geometry	0	none		NoFill			
+a_cell_is_spelled_as_a_formula_names_it	Scratch.A1	Scratch		ix	0	A			
+a_cell_is_spelled_as_a_formula_names_it	Scratch.B3	Scratch		ix	2	B			
+a_cell_is_spelled_as_a_formula_names_it	Char.Size[2]	Character		ix	1	Size			
+a_cell_is_spelled_as_a_formula_names_it	Char.Size[1]	Character		ix	0	Size			
+a_cell_is_spelled_as_a_formula_names_it	Connections.X3	Connection		ix	2	X			
+a_cell_is_spelled_as_a_formula_names_it	Para.IndFirst[1]	Paragraph		ix	0	IndFirst			
+a_cell_is_spelled_as_a_formula_names_it	FillGradientStops.GradientStopColor[3]	FillGradient		ix	2	GradientStopColor			
+a_cell_is_spelled_as_a_formula_names_it	Prop.Cost.Value	Property		name	Cost	Value			
+a_cell_is_spelled_as_a_formula_names_it	Prop.Cost.Label	Property		name	Cost	Label			
+a_cell_is_spelled_as_a_formula_names_it	User.Total.Prompt	User		name	Total	Prompt			
+a_cell_is_spelled_as_a_formula_names_it	Actions.Go.Menu	Actions		name	Go	Menu			
+a_cell_is_spelled_as_a_formula_names_it	Controls.Handle.X	Control		name	Handle	X			
+a_cell_is_spelled_as_a_formula_names_it	SmartTags.Tag1.X	ActionTag		name	Tag1	X			
+a_cell_is_spelled_as_a_formula_names_it	Hyperlink.Site.Description	Hyperlink		name	Site	Description			
+a_cell_is_spelled_as_a_formula_names_it	Extra.Cell.Value	Extra		name	Cell	Value			
+a_cell_is_spelled_as_a_formula_names_it	'My cell'			none		My cell			
+a_cell_is_spelled_as_a_formula_names_it	'it''s'			none		it's			
+a_cell_is_spelled_as_a_formula_names_it	'3'			none		3			
+a_cell_is_spelled_as_a_formula_names_it	'TRUE'			none		TRUE			
+a_cell_is_spelled_as_a_formula_names_it	Prop.'Unit price'.Value	Property		name	Unit price	Value			
+a_cell_is_spelled_as_a_formula_names_it	Scratch.'A b'[1]	Scratch		ix	0	A b			
+a_cell_with_no_reference_form_has_no_reference				none					no name
+a_cell_with_no_reference_form_has_no_reference				none		aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa			a name of 1,025 bytes
+a_cell_with_no_reference_form_has_no_reference		User		ix	0	Value			an unnamed row of a named section
+a_cell_with_no_reference_form_has_no_reference		Property		ix	3	Label			an unnamed row of a Prop section
+a_cell_with_no_reference_form_has_no_reference		Geometry		none		NoFill			a Geometry section with no number
+a_cell_with_no_reference_form_has_no_reference		Geometry		ix	2	X			a Geometry row with no section number
+a_cell_with_no_reference_form_has_no_reference		Scratch		none		A			a flag of a section that is not Geometry
+a_cell_with_no_reference_form_has_no_reference				ix	1	X			a row with no section
+a_cell_with_no_reference_form_has_no_reference		Geometry	4294967295	ix	1	X			a section number past what a reference holds
+a_cell_with_no_reference_form_has_no_reference		Scratch		ix	4294967295	A			a row number past what a reference holds
+a_cell_with_no_reference_form_has_no_reference		Scratch	3	ix	1	A			a number on a section that has none
+a_cell_with_no_reference_form_has_no_reference		Prop		name	Cost	Value			a section another spelling takes
+a_cell_with_no_reference_form_has_no_reference		User		name		Value			an empty row name
+a_cell_with_no_reference_form_has_no_reference				name	Cost	Value			a section of no name

@@ -14,7 +14,7 @@ fn legs(p: &mut Pen, left: &[[(f64, f64); 3]; 3]) {
 }
 
 /// An ant from above: head, thorax and abdomen, six legs and two feelers.
-pub(in crate::stencil::family_icons) fn ant(p: &mut Pen) {
+pub(in crate::stencil::families::tables::family_icons) fn ant(p: &mut Pen) {
     p.circle(12.0, 5.0, 2.0);
     p.ellipse(12.0, 10.0, 1.6, 2.2);
     p.ellipse(12.0, 17.0, 3.0, 4.2);
@@ -24,7 +24,7 @@ pub(in crate::stencil::family_icons) fn ant(p: &mut Pen) {
 }
 
 /// A bee from the side: the striped body, the head with its feeler, two wings and the sting.
-pub(in crate::stencil::family_icons) fn bee(p: &mut Pen) {
+pub(in crate::stencil::families::tables::family_icons) fn bee(p: &mut Pen) {
     p.ellipse(13.0, 14.0, 7.0, 4.5);
     p.circle(5.0, 12.5, 2.5);
     p.line(11.0, 9.7, 11.0, 18.3);
@@ -37,7 +37,7 @@ pub(in crate::stencil::family_icons) fn bee(p: &mut Pen) {
 }
 
 /// A beehive of the woven kind: its dome in bands, the door and the ground it stands on.
-pub(in crate::stencil::family_icons) fn beehive(p: &mut Pen) {
+pub(in crate::stencil::families::tables::family_icons) fn beehive(p: &mut Pen) {
     p.m(4.0, 20.0)
         .c(3.0, 17.0, 3.5, 14.0, 5.0, 12.0)
         .c(5.5, 6.0, 8.5, 3.0, 12.0, 3.0)
@@ -53,7 +53,7 @@ pub(in crate::stencil::family_icons) fn beehive(p: &mut Pen) {
 }
 
 /// A beetle from above: the round back split by its wing cases, the head with two pincers, and six legs.
-pub(in crate::stencil::family_icons) fn beetle(p: &mut Pen) {
+pub(in crate::stencil::families::tables::family_icons) fn beetle(p: &mut Pen) {
     p.ellipse(12.0, 14.0, 5.5, 7.0);
     p.line(12.0, 8.5, 12.0, 21.0);
     p.ellipse(12.0, 6.0, 3.0, 2.0);
@@ -63,7 +63,7 @@ pub(in crate::stencil::family_icons) fn beetle(p: &mut Pen) {
 }
 
 /// A caterpillar: four round segments in a hump, the head with two feelers, and a leg under each segment.
-pub(in crate::stencil::family_icons) fn caterpillar(p: &mut Pen) {
+pub(in crate::stencil::families::tables::family_icons) fn caterpillar(p: &mut Pen) {
     for (x, y) in [(4.0, 16.0), (8.0, 13.0), (12.0, 12.0), (16.0, 13.5)] {
         p.circle(x, y, 2.6);
         p.line(x, y + 2.6, x, y + 4.0);
@@ -75,7 +75,7 @@ pub(in crate::stencil::family_icons) fn caterpillar(p: &mut Pen) {
 }
 
 /// A grasshopper from the side: the long body with its eye, the folded hind leg, two front legs and the long feeler.
-pub(in crate::stencil::family_icons) fn grasshopper(p: &mut Pen) {
+pub(in crate::stencil::families::tables::family_icons) fn grasshopper(p: &mut Pen) {
     p.m(5.0, 9.0)
         .c(5.0, 7.0, 7.0, 6.5, 9.0, 7.5)
         .l(19.0, 11.0)
@@ -91,7 +91,7 @@ pub(in crate::stencil::family_icons) fn grasshopper(p: &mut Pen) {
 }
 
 /// A ladybird from above: the round back split down the middle, four spots, the head and its feelers.
-pub(in crate::stencil::family_icons) fn ladybug(p: &mut Pen) {
+pub(in crate::stencil::families::tables::family_icons) fn ladybug(p: &mut Pen) {
     p.circle(12.0, 14.0, 8.0);
     p.line(12.0, 6.0, 12.0, 22.0);
     p.m(8.0, 7.2).c(8.0, 3.5, 16.0, 3.5, 16.0, 7.2);
@@ -103,7 +103,7 @@ pub(in crate::stencil::family_icons) fn ladybug(p: &mut Pen) {
 }
 
 /// A mosquito from the side: the slim body, the head with its long beak, a wing and three long legs.
-pub(in crate::stencil::family_icons) fn mosquito(p: &mut Pen) {
+pub(in crate::stencil::families::tables::family_icons) fn mosquito(p: &mut Pen) {
     p.ellipse(14.0, 11.0, 5.0, 1.6);
     p.circle(8.0, 10.0, 2.0);
     p.circle(4.8, 9.0, 1.2);
@@ -115,7 +115,8 @@ pub(in crate::stencil::family_icons) fn mosquito(p: &mut Pen) {
 }
 
 /// A whole spider web: eight spokes from the middle and two rings of threads between them.
-pub(in crate::stencil::family_icons) fn spider_web(p: &mut Pen) {
+#[expect(clippy::cast_precision_loss, reason = "the web has eight spokes, numbered 0 to 7, exact in f64")]
+pub(in crate::stencil::families::tables::family_icons) fn spider_web(p: &mut Pen) {
     let at = |r: f64, k: usize| {
         let a = (k as f64 * 45.0).to_radians();
         (12.0 + r * a.same_cos(), 12.0 + r * a.same_sin())
@@ -131,7 +132,7 @@ pub(in crate::stencil::family_icons) fn spider_web(p: &mut Pen) {
 }
 
 /// A worm: its winding body, round at the head, with an eye and the rings of its body.
-pub(in crate::stencil::family_icons) fn worm(p: &mut Pen) {
+pub(in crate::stencil::families::tables::family_icons) fn worm(p: &mut Pen) {
     p.m(2.0, 12.0)
         .c(5.0, 7.0, 9.0, 7.0, 12.0, 10.0)
         .c(15.0, 13.0, 18.0, 13.0, 20.0, 9.5)

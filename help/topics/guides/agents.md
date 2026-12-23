@@ -31,11 +31,13 @@ Give the agent a destination you can find again. For example, replace the path i
 
 ![Two rectangles side by side, labelled Draft and Review, joined by a straight connector with an arrowhead at Review.](site:sheet-two-steps)
 
-*The drawing that request describes. This one was made with the commands an agent runs through `command_run` (`file.new`, `shape.drop`, `shape.set_text` and `connector.add`), and the picture is the part of the page with the shapes, from `diacraft-cli export`.*
+*The drawing that request describes. It was made with the commands an agent runs through `command_run`: `file.new`, `shape.drop`, `shape.set_text` and `connector.add`. The picture is the part of the page with the shapes, from `diacraft-cli export`.*
 
 The agent can use `command_list` to find commands and their parameters, and `command_run` to run them. A headless session ends with the server, so have the agent save the file before you close the client.
 
-To keep the agent’s files to a folder of your choice, add `"--automation-read-root"` and `"--automation-write-root"` to the arguments, each followed by the folder. The agent’s commands then open files only from the first and save, export and print only into the second, a path outside is refused, and the server tells the client which folders it keeps to. Without them, the agent reaches any file you can.
+To keep the agent’s files to a folder of your choice, add `"--automation-read-root"` and `"--automation-write-root"` to the arguments, each followed by the folder. The agent’s commands then open files only from the first, and save, export and print only into the second. A path outside is refused, and the server tells the client which folders it keeps to.
+
+Without them, the agent reaches any file you can, except one on a network share or a device path, which it never reaches without a folder on that share.
 
 ## Work in the visible window {#visible-window}
 

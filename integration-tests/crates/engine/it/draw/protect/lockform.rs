@@ -1,13 +1,14 @@
-//! **The answer form** (owner ruling, 2026-12-05 12:13 UTC: "Error only if nothing changed"): a command a lock refuses whole, so
+//! **The answer form**: a command a lock refuses whole, so
 //! that nothing changed, answers an error in the lock's words and changes nothing; one refused in part, the rest done, answers `Ok` with `locked`; a Cut of shapes `LockDelete`
-//! keeps answers `Ok` because it still copies. The locks: the Protection locks, a locked layer and the theme locks.
+//! keeps answers `Ok` because it still copies. The locks: the Protection locks, a locked layer and
+//! the theme locks.
 
 use diacraft_doc::{CellAddr, CellEdit, CellWrite, Owner, SheetRef, Value as Cell, WriteOrigin};
 use diacraft_engine::{EngineError, Session};
 use serde_json::{Value, json};
 
-use crate::edit::{doc, drop_shape};
-use crate::protect::{lock, set};
+use crate::draw::protect::protect::{lock, set};
+use crate::draw::shapes::edit::{doc, drop_shape};
 use crate::{blank_session, run, snapshot};
 
 const TAIL: &str = "a lock is cleared in the Protection dialog or the ShapeSheet";

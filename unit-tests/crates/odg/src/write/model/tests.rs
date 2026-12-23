@@ -3,6 +3,9 @@ use std::sync::Arc;
 use super::*;
 
 fn el(name: &str, children: Vec<RawNode>) -> RawNode {
+    RawNode::Element(RawElement { name: Arc::from(name), attrs: RawAttrs::new(), children })
+}
+
 fn nested(depth: usize) -> RawNode {
     let mut node = RawNode::Text(Arc::from("x"));
     for _ in 0..depth {

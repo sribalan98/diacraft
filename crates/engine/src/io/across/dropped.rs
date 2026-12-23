@@ -1,11 +1,18 @@
+//! What a Save As left out stays out of every save into the file it wrote (`docs/commands/file.md`). A Save As asked to leave the
+//! embedded objects or the macro project out (`drop_objects`, `drop_macros`) writes a file that does not hold them, and **the drawing keeps them**,
+//! so a `.diacraft` saved from it holds all.
+//!
+//! Every save into that file leaves them out again, as the Save As did, and **compares the file with the drawing as it was given to the writer, never
+//! with the drawing whole**: an unedited Save is then no edit, and a real edit after the Save As is written with what was left out still out.
+//! [`given`] makes that drawing, and [`restore`] makes the drawing what the file reads as after such a write, with what was left out put back on it.
 
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use diacraft_doc::{Document, Format, MAX_SHAPE_DEPTH, Master, Page, Part, Shape, ShapeList, SharedVec};
+use diacraft_doc::{Document, Format, MAX_SHAPE_DEPTH, Master, Page, Part, Shape, ShapeList, SharedVec, is_macro_part, is_object_part};
 
-use super::hold::{Left, is_macro_part, is_object_part, is_odf_object, rewrite_list};
+use super::hold::{Left, is_odf_object, rewrite_list};
 use super::{MAX_STEPS, Options, TOO_BIG, onto};
 
 /// The drawing as the writer of a VSDX file is given it for a file that lacks what `asked` leaves out: the objects of an `.odg` as the pictures they show when `asked.drop_objects`, and the parts of a
@@ -67,6 +74,7 @@ pub(crate) fn keep_parts(doc: &mut Document, before: &SharedVec<Arc<Part>>, aske
 /// drawing is then not told apart by it).
 fn frames_of(list: &ShapeList, steps: &mut u64) -> Result<HashMap<u32, Arc<Shape>>, &'static str> {
     let mut found: HashMap<u32, Arc<Shape>> = HashMap::new();
+    for (shape, depth) in list.walk() {
         *steps = steps.saturating_add(1);
         if *steps > MAX_STEPS {
             return Err(TOO_BIG);
@@ -74,6 +82,8 @@ fn frames_of(list: &ShapeList, steps: &mut u64) -> Result<HashMap<u32, Arc<Shape
         if is_odf_object(shape) && found.insert(shape.id, Arc::clone(shape)).is_some() {
             return Err("two shapes of a page have one ID");
         }
+        if !shape.children.is_empty() && depth.saturating_add(1) >= MAX_SHAPE_DEPTH {
+            return Err(TOO_BIG);
         }
     }
     Ok(found)
@@ -90,10 +100,21 @@ fn put_back(list: &ShapeList, frames: &HashMap<u32, Arc<Shape>>, restored: &mut 
             })
         },
         steps,
-        0,
     )
 }
 
+/// What a read of the file written from `original` says (`back`), with what was left out put back on it: the shapes that showed an object of an
+/// `.odg` (the file reads them as the pictures they were written as) and the parts the file lacks (a macro project, the files of objects). The
+/// drawing then has the identity of its pages and its shapes in the file's own parts, which the splice writer finds the file's elements by, and holds
+/// everything it held. **The baseline the next save compares with is [`given`] of it**, which the file's own reading is not: a shape [`given`]
+/// changed is a picture with no relationship in the one and the file's own in the other, and the splice writer refuses a change to a picture. A save
+/// into the file gives the writer [`given`] of the drawing, so what the two say of an unedited shape is the same by the same rule. `left` is what
+/// [`given`] left out of the shapes of `original`.
+///
+/// `natively` names the parts of `original` the save wrote as embeddings (`diacraft_vsdx::Written::natively`): the file holds each as the embedding
+/// made from it, which `back` holds, so it is not put back (put back, the drawing would hold the object twice, and every later file written from it
+/// would hold it twice). `None` when the drawing cannot be told apart from the file by its pages' and shapes' `ID`s (a shape that was left out is not
+/// found in the file, or two have one `ID`): the drawing is then kept as it is.
 pub(crate) fn restore(mut back: Document, original: &Document, left: Left, natively: &[Arc<str>]) -> Option<Document> {
     let (mut steps, mut restored) = (0u64, 0u64);
     if left.shapes > 0 {
@@ -149,3 +170,5 @@ pub(crate) fn restore(mut back: Document, original: &Document, left: Left, nativ
 }
 
 #[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/io/across/dropped/tests.rs"]
+mod tests;

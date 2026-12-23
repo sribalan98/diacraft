@@ -22,7 +22,7 @@ fn nested(depth: usize) -> ShapeList {
 
 #[test]
 fn the_caps_are_the_ones_the_rulings_name() {
-    // Each is a project rule that Task 5's sample-file run confirms against real files; the depth is.
+    // Each is a project rule that a sample-file run confirms against real files; the depth is.
     assert_eq!(MAX_STYLES, 65_536);
     assert_eq!(MAX_MASTERS, 65_536);
     assert_eq!(MAX_SHAPES_PER_PAGE, 1_000_000);

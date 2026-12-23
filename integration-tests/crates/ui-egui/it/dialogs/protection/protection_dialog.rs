@@ -1,15 +1,15 @@
-//! Developer › Shape Design › Protection (owner ruling 2026-11-30: a person can set the Protection locks).
-//! The dialog opens on the selection with a box for each of the 19 locks the census saw, ticked, clear or mixed; OK
+//! Developer › Shape Design › Protection: a person can set the Protection locks.
+//! The dialog opens on the selection with a box for each of the 19 locks, ticked, clear or mixed; OK
 //! sends one `shape.protect` with what changed, one undo step; All and None tick and clear the 19, and Cancel and Escape write nothing.
 
 use diacraft_doc::{CellAddr, Owner, Resolver, SheetRef};
 use egui::{Key, Modifiers};
 use serde_json::{Value as Json, json};
 
-use crate::editing::{edit_window, key};
+use crate::edit::text::editing::{edit_window, key};
 use crate::support::{Rest, Window, press, run_command};
 
-/// The words of the 19 boxes, in the dialog's order (census: the reference's left column, then its right), and their cells.
+/// The words of the 19 boxes, in the dialog's order (the reference's left column, then its right), and their cells.
 const BOXES: [(&str, &str); 19] = [
     ("width", "LockWidth"),
     ("height", "LockHeight"),
@@ -32,7 +32,7 @@ const BOXES: [(&str, &str); 19] = [
     ("theme_index", "LockThemeIndex"),
 ];
 
-/// The reference's left column (9) and right column (10), top to bottom (census).
+/// The reference's left column (9) and right column (10), top to bottom.
 const LEFT: [&str; 9] = ["width", "height", "aspect", "move_x", "move_y", "rotate", "begin", "end", "replace"];
 const RIGHT: [&str; 10] = [
     "text_edit",
@@ -75,7 +75,7 @@ fn steps(w: &Window) -> usize {
     w.state().session().history().map_or(0, |h| h.undo_len())
 }
 
-/// The ribbon's Protection button opens the dialog on the selection, with the 19 boxes in the census's order, All, None, OK and Cancel; it is greyed with nothing selected.
+/// The ribbon's Protection button opens the dialog on the selection, with the 19 boxes in their order, All, None, OK and Cancel; it is greyed with nothing selected.
 #[test]
 fn the_ribbon_button_opens_the_dialog_with_the_nineteen_boxes_in_order() {
     let (mut w, _, _) = two_shapes();
@@ -104,7 +104,7 @@ fn the_ribbon_button_opens_the_dialog_with_the_nineteen_boxes_in_order() {
     assert_eq!(w.state().ui_panics(), 0);
 }
 
-/// The brief's kittest (census): opened wide, the boxes stand in the reference's two columns. Read from their bounds, the left column is Width to From
+/// Opened wide, the boxes stand in the reference's two columns. Read from their bounds, the left column is Width to From
 /// replacement, top to bottom, and the right is Text to From theme index: From replacement ninth on the left, Text first on the right, and From theme connectors above
 /// From theme fonts.
 #[test]
@@ -140,7 +140,7 @@ fn the_boxes_stand_in_the_reference_two_columns() {
     assert_eq!(w.state().ui_panics(), 0);
 }
 
-/// The brief's kittest: open the dialog on a shape, tick Width and X position, press OK, and read the cells: one undo step, "Protection", and nothing else written.
+/// Open the dialog on a shape, tick Width and X position, press OK, and read the cells: one undo step, "Protection", and nothing else written.
 #[test]
 fn ticking_width_and_x_position_and_ok_sets_those_two_locks_in_one_undo_step() {
     let (mut w, a, b) = two_shapes();
@@ -255,7 +255,7 @@ fn cancel_and_escape_write_nothing_and_enter_is_ok() {
 #[test]
 #[ignore = "writes pictures of the window to PROTECTION_DUMP, for a person to look at"]
 fn a_look_at_the_protection_dialog() {
-    use crate::stencils::{Textures, paint, save_png};
+    use crate::stencils::stencils::{Textures, paint, save_png};
     let dir = std::path::PathBuf::from(std::env::var_os("PROTECTION_DUMP").expect("PROTECTION_DUMP names the folder to write to"));
     let look = |size: [f32; 2]| {
         let textures = Textures::default();

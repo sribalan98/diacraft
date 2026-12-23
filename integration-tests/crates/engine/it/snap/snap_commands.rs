@@ -160,7 +160,7 @@ fn a_fresh_blank_saves_the_skeletons_settings_and_opens_on_its_first_page() {
             ),
             "{name}: the words and the empty SnapAngles: {xml}"
         );
-        // The defaults put no switch in DiaCraft's own part: a part the template's stencil list made holds no snap setting (the no-part assertion is).
+        // The defaults put no switch in DiaCraft's own part: a part the template's stencil list made holds no snap setting.
         let bytes = std::fs::read(&path).unwrap();
         let pkg = diacraft_opc::Package::read(&bytes, &diacraft_opc::Limits::default()).unwrap();
         for part in pkg.parts().filter(|part| part.contains("solution")) {
@@ -669,7 +669,7 @@ fn the_snap_parameter_is_checked() {
 }
 
 /// A zoom so small that the strongest pull, 999 points, is more inches than the largest number (below about 5.6E-306 points to an inch) is refused in words by `snap.at` and by the
-/// `snap` parameter of a command: at such a zoom the reach of an alignment, which is at least a pull, was no number, and nothing lined up. A zoom just above it is taken.
+/// `snap` parameter of a command: at such a zoom the reach of an alignment, which is at least a pull, would be no number, and nothing would line up. A zoom just above it is taken.
 #[test]
 fn a_zoom_at_which_the_strongest_pull_passes_the_largest_number_is_refused() {
     let mut s = blank_session();
@@ -810,7 +810,7 @@ fn a_page_in_a_scaled_drawing_keeps_its_guides_in_drawing_units() {
 
 #[test]
 fn a_guide_that_shapes_are_glued_to_moves_with_its_pin_and_is_deleted_with_the_rows_that_name_it() {
-    // A file's guide with a `Connect` row naming it holds shapes whose formulas follow it; deleting it releases them (census: nothing is refused) and takes the row.
+    // A file's guide with a `Connect` row naming it holds shapes whose formulas follow it; deleting it releases them and takes the row.
     let mut s = blank_session();
     let guide = run(&mut s, "guide.add", json!({"page": 1, "orientation": "vertical", "at": 3.0}));
     let id = u32::try_from(guide["id"].as_u64().unwrap()).unwrap();
@@ -849,8 +849,8 @@ fn snap_at_leaves_the_shapes_that_move_out_of_the_targets() {
     let id = r["id"].as_u64().unwrap();
     let w = r["width"].as_f64().unwrap();
     // A place whose right edge is 0.03 inch off the shape's right edge, level with its middle: its own edge pulls it unless it is the one moving.
-    // (row 13, R43: a side lines up with the same side only, so the box's right edge is the one off the shape's right edge; its left edge
-    // was the one before, which met the right edge.)
+    // (row 13, R43: a side lines up with the same side only, so the box's right edge is the one off the shape's right edge, not its left edge,
+    // which would meet the right edge.)
     let p = json!({"page": 1, "left": 3.0 + w / 2.0 + 0.03 - 1.0, "right": 3.0 + w / 2.0 + 0.03, "bottom": 4.0, "top": 4.5});
     let pulled = run(&mut s, "snap.at", p.clone());
     assert!(near(&pulled["dx"], -0.03), "{pulled}");
@@ -862,7 +862,7 @@ fn snap_at_leaves_the_shapes_that_move_out_of_the_targets() {
 
 #[test]
 fn a_guide_is_no_obstacle_to_where_autoconnect_puts_a_shape() {
-    // The AutoConnect keeps a new shape off the boxes of the page's other shapes; a guide (which holds `ShapePermeable*` 1) is not one,
+    // AutoConnect keeps a new shape off the boxes of the page's other shapes; a guide (which holds `ShapePermeable*` 1) is not one,
     // whatever box a file gave it. The guide here is made 2 inches square over the place the copy would go (centre 5.25, 4).
     let mut s = blank_session();
     let a = run(&mut s, "shape.drop", json!({"master": "rectangle", "page": 1, "x": 3.0, "y": 4.0}));
@@ -888,7 +888,7 @@ fn a_guide_is_no_obstacle_to_where_autoconnect_puts_a_shape() {
     assert!(near(&r["x"], 5.25) && near(&r["y"], 4.0), "the copy is where it would be with no guide: {r}");
 }
 
-// -----------------------------------------------------------------------------------------------: the shapes' own points (M4), cost (H1)
+// ----------------------------------------------------------------------------------------------- the shapes' own points, cost
 
 fn session_with(built: Document) -> Session {
     let mut s = blank_session();
@@ -971,7 +971,7 @@ fn a_dropped_shape_lands_with_its_connection_point_on_another_shapes() {
 #[test]
 fn moving_one_of_64_stacked_instances_of_a_big_master_merges_no_row_for_the_snap() {
     // At the command: the rows a move merges are the same with the snap and without it.
-    let mut s = session_with(crate::snap::instances_of_a_big_master(64, 100_000, ShapeType::Shape));
+    let mut s = session_with(crate::snap::snap::instances_of_a_big_master(64, 100_000, ShapeType::Shape));
     run(
         &mut s,
         "snap.set",

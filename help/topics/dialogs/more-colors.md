@@ -9,7 +9,14 @@ The colour menus of the ribbon offer the theme's colours, the standard colours a
 
 ## Where it opens from {#open}
 
-**More Colors...** is in the Fill, Line and Font Color menus of the Home tab, in the colour buttons of the Format Shape pane (a gradient's stops, a shadow, a glow, a 3-D bevel), in Background Color on the Design tab, and in the colour buttons of the New Theme Colors dialog. It opens only when the colour can be set now: a shape's colours need a selection, and Background Color needs a background on the page on view.
+**More Colors...** is in these places:
+
+- the Fill, Line and Font Color menus of the Home tab;
+- the colour buttons of the Format Shape pane: a gradient's stops, a shadow, a glow, a 3-D bevel;
+- Background Color on the Design tab;
+- the colour buttons of the New Theme Colors dialog.
+
+It opens only when the colour can be set now. A shape's colours need a selection, and Background Color needs a background on the page on view.
 
 ## Standard {#standard}
 
@@ -28,7 +35,7 @@ Two swatches show the colour you are making, **New**, beside the colour the sele
 
 ## OK and Cancel {#ok}
 
-**OK** gives the colour to what the menu was for, as one step that [Undo](cmd:edit.undo) takes back. [Enter](key:Enter) is OK while no box has the keyboard. **Cancel** or [Esc](key:Escape) changes nothing.
+**OK** gives the colour to what the menu was for, as one step that [Undo](cmd:edit.undo) takes back. [Enter](key:Enter) is OK while nothing in the dialog has the keyboard. On a button that [Tab](key:Tab) reached, it presses that button only. **Cancel** or [Esc](key:Escape) changes nothing.
 
 The colour you choose here is a fixed colour: changing the theme or its colours does not change it. It also becomes the first of the **Recent Colors** in the colour menus, so it is one click away the next time.
 

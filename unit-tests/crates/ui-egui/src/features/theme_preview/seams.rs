@@ -1,3 +1,12 @@
+//! The gate a test puts before the theme preview's worker, behind the `test-support` feature.
+
+use std::sync::Arc;
+
+use crate::canvas::preview_worker::PreviewHold;
+
+use super::ThemePreview;
+
+impl ThemePreview {
     /// Makes the copies on the calling thread, at once.
     pub(crate) fn make_inline(&mut self) {
         self.inline = true;
@@ -12,3 +21,4 @@
         self.pending = None;
         self.hold = Some(hold);
     }
+}

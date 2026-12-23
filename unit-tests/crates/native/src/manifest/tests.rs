@@ -17,9 +17,9 @@ fn a_parse_is_held_to_the_items_a_tree_may_have_and_to_the_containers_depth_and_
 #[test]
 fn a_flag_is_one_or_true_zero_or_false_and_nothing_else() {
     for (text, want) in [("1", Some(true)), ("true", Some(true)), ("0", Some(false)), ("false", Some(false))] {
-        assert_eq!(parse_flag(text), want, "{text}");
+        assert_eq!(setting(text), want, "{text}");
     }
     for text in ["", "2", "yes", "True", "FALSE", " 1", "1 ", "01", "-1"] {
-        assert_eq!(parse_flag(text), None, "{text:?}");
+        assert_eq!(setting(text), None, "{text:?}");
     }
 }

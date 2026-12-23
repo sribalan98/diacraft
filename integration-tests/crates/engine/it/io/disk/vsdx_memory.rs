@@ -14,7 +14,7 @@ use diacraft_engine::{EngineError, HeldMemory, Session};
 use diacraft_testkit::package::{PageSpec, Pkg, VsdxBuilder, typical_drawing, typical_shape};
 use serde_json::json;
 
-use crate::odg_build::Dir;
+use crate::support::odg_build::Dir;
 
 const SCENARIO: &str = "VSDX_ENGINE_MEMORY_SCENARIO";
 const FIRST: &str = "VSDX_ENGINE_MEMORY_FIRST";
@@ -54,6 +54,7 @@ fn small(document_type: Option<&str>) -> Vec<u8> {
 }
 
 /// `n` bytes that do not compress.
+#[expect(clippy::cast_possible_truncation, reason = "a byte is the low bits of the noise generator's state")]
 fn noise(n: usize, mut seed: u64) -> Vec<u8> {
     (0..n)
         .map(|_| {
@@ -75,7 +76,7 @@ fn foreign(k: u32) -> String {
 fn shapes_then_pictures(pages: u32, per_page: u32, pictures: u32, mib: usize) -> Vec<u8> {
     let mut builder = VsdxBuilder::new();
     // Every shape of every page has an `ID` of its own, and with it a sheet and a path of its own: pages of equal shapes would be one page to a reader that shares what is equal
-    // And the file is meant to be the most that XML costs.
+    // and the file is meant to be the most that XML costs.
     for page in 1..=pages {
         let shapes: String = (0..per_page).map(|i| typical_shape((page - 1) * per_page + i)).collect();
         builder = builder.page(PageSpec::new(page, "P").shapes(&shapes));
@@ -134,68 +135,91 @@ fn result(scenario: &str, read: &Result<serde_json::Value, EngineError>, s: &Ses
 fn child() {
     let scenario = std::env::var(SCENARIO).expect("run by a parent test, with the scenario in the environment");
     let (first, second) = (std::env::var(FIRST).expect("the first file"), std::env::var(SECOND).expect("the second file"));
-    let open =
-        |s: &mut Session, path: &str| s.execute("file.open", &json!({ "path": path })).unwrap_or_else(|e| panic!("the first file did not open: {e}"));
     let mut s = Session::new();
     match scenario.as_str() {
+        "drawing_then_drawing" => drawing_then_drawing(&mut s, &first, &second),
+        "drawing_then_stencil" => drawing_then_stencil(&mut s, &first, &second),
+        "stencil_then_drawing" => stencil_then_drawing(&mut s, &first, &second),
+        "two_sessions_drawing" | "two_sessions_stencil" => two_sessions(&scenario, &mut s, &first, &second),
+        "scratch" => scratch(&mut s, &first),
         // Two reads at the same moment, each in a session of its own (a cancelled read that is still parsing, and the next Open; a control script that sends two): the first to
         // take the budget reads, and the other is refused in words. Both were given the whole budget when nothing was held while a read ran.
         "race" => race(&first),
+        "in_flight" => in_flight(&mut s, &first),
+        "waits_for_the_read" => waits_for_the_read(&mut s, &first),
+        "edit_beside_a_read" => edit_beside_a_read(&mut s),
+        "beside_then_alone" => beside_then_alone(s, &first, &second),
+        "partial_room" => partial_room(&mut s, &first, &second),
+        "template_waits" => template_waits(&mut s, &first),
+        "stencil_beside_a_read" => stencil_beside_a_read(&first, &second),
+        "no_room" => no_room(&mut s, &first),
         // The ledger in a process of its own, where nothing else holds: exact figures.
         "ledger" => ledger(&first, &second),
         other => panic!("no scenario {other}"),
     }
+}
+
+fn open(s: &mut Session, path: &str) {
+    s.execute("file.open", &json!({ "path": path })).unwrap_or_else(|e| panic!("the first file did not open: {e}"));
+}
+
 // One session holds a drawing and reads a second file, a drawing or a stencil.
-        "drawing_then_drawing" => {
-            open(&mut s, &first);
-            let read = s.execute("file.open", &json!({ "path": second }));
-            println!("\n{}", result(&scenario, &read, &s));
-        }
-        "drawing_then_stencil" => {
-            open(&mut s, &first);
+fn drawing_then_drawing(s: &mut Session, first: &str, second: &str) {
+    open(s, first);
+    let read = s.execute("file.open", &json!({ "path": second }));
+    println!("\n{}", result("drawing_then_drawing", &read, s));
+}
+
+fn drawing_then_stencil(s: &mut Session, first: &str, second: &str) {
+    open(s, first);
     let read = s.execute("stencil.open", &json!({ "path": second }));
-            println!("\n{}", result(&scenario, &read, &s));
-        }
-        "stencil_then_drawing" => {
+    println!("\n{}", result("drawing_then_stencil", &read, s));
+}
+
+fn stencil_then_drawing(s: &mut Session, first: &str, second: &str) {
     s.execute("stencil.open", &json!({ "path": first })).unwrap_or_else(|e| panic!("the stencil did not open: {e}"));
     let read = s.execute("file.open", &json!({ "path": second }));
-            println!("\n{}", result(&scenario, &read, &s));
-        }
+    println!("\n{}", result("stencil_then_drawing", &read, s));
+}
+
 // The window's cases: a session holds the drawing, and a second session, new, reads (File > Open, `diacraft FILE`, the control channel's `file.open`: a session of its
 // own on a worker thread; and `Scratch`, which reads an open stencil again in a session it keeps).
-        "two_sessions_drawing" | "two_sessions_stencil" => {
-            open(&mut s, &first);
+fn two_sessions(scenario: &str, s: &mut Session, first: &str, second: &str) {
+    open(s, first);
     let mut other = Session::new();
     let read = if scenario == "two_sessions_drawing" {
         other.execute("file.open", &json!({ "path": second }))
     } else {
         other.execute("stencil.open", &json!({ "path": second }))
     };
-            println!("\n{}", result(&scenario, &read, &other));
+    println!("\n{}", result(scenario, &read, &other));
     println!("\nWINDOW pages={} held_process={}", s.document().map_or(0, |d| d.pages.len()), s.held_memory().process);
 }
-        "scratch" => {
+
+fn scratch(s: &mut Session, first: &str) {
     s.execute("file.new", &json!({})).expect("a drawing to open the stencil beside");
     s.execute("stencil.open", &json!({ "path": first })).unwrap_or_else(|e| panic!("the stencil did not open in the window's session: {e}"));
     let mut scratch = Session::new();
     let read = scratch.execute("stencil.open", &json!({ "path": first }));
-            println!("\n{}", result(&scenario, &read, &scratch));
-        }
+    println!("\n{}", result("scratch", &read, &scratch));
+}
+
 // A read that is running holds the budget, so a read made beside it is refused in words that say a file is being read, and is read when that one has ended.
-        "in_flight" => {
+fn in_flight(s: &mut Session, first: &str) {
     // A read waits for the one that runs, as long as the wait it is given: none here, so that it is refused where it stands.
-            memory::set_read_wait(std::time::Duration::ZERO);
+    memory::seams::set_read_wait(std::time::Duration::ZERO);
     let reservation = memory::reserve_read();
     let read = s.execute("file.open", &json!({ "path": first }));
-            println!("\n{}", result(&scenario, &read, &s));
+    println!("\n{}", result("in_flight", &read, s));
     assert_eq!(memory::reserved(), reservation.bytes(), "the read that is running holds, and the refused read held nothing");
     drop(reservation);
     assert_eq!((memory::reserved(), memory::held()), (0, 0), "a reservation that is dropped gives back all it held");
     let again = s.execute("file.open", &json!({ "path": first }));
     println!("AGAIN {}", how(&again));
 }
+
 // A read made while another is running waits for it, and is read when it has ended (the next Open after a Cancel, while the cancelled thread still parses).
-        "waits_for_the_read" => {
+fn waits_for_the_read(s: &mut Session, first: &str) {
     let reservation = memory::reserve_read();
     // The read that runs ends when the one made after it is waiting: nothing here depends on how long either takes. **And when that read has been answered, whether it waited
     // or not**: a read that does not wait (a wait that was taken out) is refused, and the child ends there, where the holder would otherwise wait for it for ever.
@@ -210,48 +234,45 @@ fn child() {
     let read = s.execute("file.open", &json!({ "path": first }));
     answered.store(true, std::sync::atomic::Ordering::SeqCst);
     holder.join().expect("the thread that held the budget");
-            println!("\n{}", result(&scenario, &read, &s));
+    println!("\n{}", result("waits_for_the_read", &read, s));
     println!("WAITED waiting={} reserved={}", memory::waiting_reads(), memory::reserved());
 }
+
 // An edit made while a read is running (the person cancels an Open and goes on, and the cancelled thread still parses): the read holds the budget, and takes nothing from the
 // edit's room, whose steps are kept.
-        "edit_beside_a_read" => {
+fn edit_beside_a_read(s: &mut Session) {
     s.execute("file.new", &json!({})).expect("a drawing");
     let page = s.document().and_then(|d| d.pages.get(0).map(|p| p.id)).expect("a page");
     let mut ids = Vec::new();
     for n in 0..5 {
-                let dropped =
-                    s.execute("shape.drop", &json!({"master": "rectangle", "page": page, "x": 2.0 + f64::from(n), "y": 3.0})).expect("a shape");
+        let dropped = s.execute("shape.drop", &json!({"master": "rectangle", "page": page, "x": 2.0 + f64::from(n), "y": 3.0})).expect("a shape");
         ids.push(dropped["id"].as_u64().expect("an id"));
     }
     let before = s.history().map_or(0, |h| h.undo_len());
     let reading = memory::reserve_read();
     let moved = s.execute("shape.move", &json!({"ids": [ids[0]], "dx": 1.0, "dy": 0.0}));
     let after = s.history().map_or(0, |h| h.undo_len());
-            println!(
-                "\nEDIT ok={} undo_before={before} undo_after={after} reserved={} words={}",
-                moved.is_ok(),
-                memory::reserved() > 0,
-                words(&moved)
-            );
+    println!("\nEDIT ok={} undo_before={before} undo_after={after} reserved={} words={}", moved.is_ok(), memory::reserved() > 0, words(&moved));
     drop(reading);
 }
+
 // `first` is held by one session and `second` is read in another: beside it, and then alone.
-        "beside_then_alone" => {
-            open(&mut s, &first);
+fn beside_then_alone(mut s: Session, first: &str, second: &str) {
+    open(&mut s, first);
     let mut other = Session::new();
     let beside = other.execute("file.open", &json!({ "path": second }));
-            println!("\n{}", result(&scenario, &beside, &other));
+    println!("\n{}", result("beside_then_alone", &beside, &other));
     drop(s);
     let alone = other.execute("file.open", &json!({ "path": second }));
     println!("ALONE {} pages={}", how(&alone), other.document().map_or(0, |d| d.pages.len()));
 }
+
 // A read waits for the read that holds the budget, and **takes no part of what a drawing gives back meanwhile**: the drawing a session holds is closed while the read waits, and
 // the read that holds the rest has not ended.
-        "partial_room" => {
-            open(&mut s, &first);
-            let reservation = memory::reserve_read();
-            let path = second.clone();
+fn partial_room(s: &mut Session, first: &str, second: &str) {
+    open(s, first);
+    let reservation = memory::reserve_read();
+    let path = second.to_owned();
     let reader = std::thread::spawn(move || Session::new().execute("file.open", &json!({ "path": path })).map(|_| ()));
     while memory::waiting_reads() == 0 {
         std::thread::yield_now();
@@ -266,8 +287,9 @@ fn child() {
     let read = reader.join().expect("the reading thread");
     println!("PARTIAL read={}", if read.is_ok() { "ok" } else { "refused" });
 }
+
 // A template read (`file.new {template}`) waits as `file.open` does.
-        "template_waits" => {
+fn template_waits(s: &mut Session, first: &str) {
     let reservation = memory::reserve_read();
     let answered = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let seen = std::sync::Arc::clone(&answered);
@@ -280,12 +302,13 @@ fn child() {
     let read = s.execute("file.new", &json!({ "template": first }));
     answered.store(true, std::sync::atomic::Ordering::SeqCst);
     holder.join().expect("the thread that held the budget");
-            println!("\n{}", result(&scenario, &read, &s));
+    println!("\n{}", result("template_waits", &read, s));
     println!("WAITED waiting={} reserved={}", memory::waiting_reads(), memory::reserved());
 }
+
 // A stencil is read on the window's thread, which must not wait: it is read beside a drawing that is being read, where the two fit (a stencil is small).
-        "stencil_beside_a_read" => {
-            let path = first.clone();
+fn stencil_beside_a_read(first: &str, second: &str) {
+    let path = first.to_owned();
     let reading = std::thread::spawn(move || {
         let mut a = Session::new();
         let read = a.execute("file.open", &json!({ "path": path }));
@@ -296,17 +319,17 @@ fn child() {
     }
     let mut w = Session::new();
     let read = w.execute("stencil.open", &json!({ "path": second }));
-            println!("\n{}", result(&scenario, &read, &w));
+    println!("\n{}", result("stencil_beside_a_read", &read, &w));
     let (ok, a) = reading.join().expect("the reading thread");
     println!("BIG ok={ok} VmPeak={}KiB", status_kib("VmPeak"));
     drop(a);
 }
+
 // Nothing is left of the budget for a file this size: it is refused before the package is inflated (a file that is no package at all is told as no room, and not as no package).
-        "no_room" => {
+fn no_room(s: &mut Session, first: &str) {
     let _all = memory::Hold::new(diacraft_vsdx::MAX_MEMORY - 10);
     let read = s.execute("file.open", &json!({ "path": first }));
-            println!("\n{}", result(&scenario, &read, &s));
-        }
+    println!("\n{}", result("no_room", &read, s));
 }
 
 /// Two sessions on two threads open the same drawing of 80,000 shapes at the same moment.
@@ -402,7 +425,7 @@ fn ledger(first: &str, second: &str) {
 /// Runs the child's `scenario` on the two files under `ulimit -v 3000000`: whether it ended well, and what it printed.
 fn run_child(scenario: &str, first: &str, second: &str) -> (bool, String) {
     let exe = std::env::current_exe().expect("the path of this test binary");
-    let script = format!("ulimit -v {LIMIT_KIB} && exec \"$0\" --exact vsdx_memory::child --ignored --nocapture --test-threads=1");
+    let script = format!("ulimit -v {LIMIT_KIB} && exec \"$0\" --exact io::disk::vsdx_memory::child --ignored --nocapture --test-threads=1");
     let out = Command::new("/bin/sh")
         .arg("-c")
         .arg(script)
@@ -510,7 +533,7 @@ fn a_stencil_read_in_a_session_of_its_own_beside_the_drawing_of_another_is_refus
 #[test]
 fn a_stencil_read_again_in_a_session_of_its_own_beside_the_one_another_holds_is_refused_in_words_and_does_not_abort() {
     // The same stencil file read twice, by path, by two sessions at once: beside the stencil the first session holds, a stencil of 80,000 shapes does not fit twice, and the second read is
-    // refused in words where it aborted. (The window no longer reads a stencil file again for its tiles: it takes the model it holds, `stencil_shared.rs`; the refusal
+    // refused in words where it aborted. (The window reads a stencil file once for its tiles: it takes the model it holds, `stencil_shared.rs`; the refusal
     // of a read that does not fit is what this checks, and it is as it was.)
     let dir = Dir::new();
     let stencil = heavy(Some(STENCIL_TYPE));
@@ -521,8 +544,9 @@ fn a_stencil_read_again_in_a_session_of_its_own_beside_the_one_another_holds_is_
 
 #[test]
 fn two_files_read_at_the_same_moment_are_one_read_and_one_refusal_in_words_and_neither_aborts() {
-    // A read held nothing until it ended, so two reads of 80,000 shapes that ran at the same moment were each given the whole budget, and a process under
-    // `ulimit -v 3000000` aborted ("memory allocation of 1256 bytes failed"). The window can do it (Cancel, then Open, while the cancelled thread still parses) and so can a script.
+    // A read holds its place in the budget from the start: without it, two reads of 80,000 shapes at the same moment would each be given the whole
+    // budget, and a process under `ulimit -v 3000000` would abort ("memory allocation of 1256 bytes failed"). The window can do it (Cancel, then
+    // Open, while the cancelled thread still parses) and so can a script.
     let dir = Dir::new();
     let bytes = heavy(None);
     let path = dir.write("a.vsdx", &bytes);
@@ -622,8 +646,8 @@ fn a_file_too_big_on_its_own_is_told_so_beside_a_drawing_and_one_that_would_fit_
 
 #[test]
 fn a_file_whose_last_page_shows_big_pictures_is_not_enough_memory_beside_a_drawing_and_opens_alone() {
-    // The pictures are the last of the file and the refused read has taken in none of them: the figures of the XML that were taken in were scaled to the whole package, pictures included,
-    // and a file that opens alone was told too big beside a drawing (the review). Only the XML is scaled.
+    // The pictures are the last of the file and the refused read has taken in none of them: scaled to the whole package, pictures included, the
+    // figures of the XML taken in would call a file that opens alone too big. Only the XML is scaled.
     let dir = Dir::new();
     let held = typical_drawing(15, 4_000, None);
     let (first, second) = (dir.write("held.vsdx", &held), dir.write("photos.vsdx", &shapes_then_pictures(10, 4_000, 2, 50)));
@@ -639,8 +663,8 @@ fn a_file_whose_last_page_shows_big_pictures_is_not_enough_memory_beside_a_drawi
 
 #[test]
 fn a_read_waits_for_the_read_that_holds_the_budget_and_takes_no_part_of_what_a_drawing_gives_back_meanwhile() {
-    // A drawing is closed while a read waits for the one that holds the budget: a part of the budget is free, and a read that took it was given too little and refused at once
-    // (the review: a small file opened after a cancelled big one, then a new drawing, was refused where main opens it).
+    // A drawing is closed while a read waits for the one that holds the budget: a part of the budget is free, and a read that took it would be given
+    // too little and refused at once (a small file opened after a cancelled big one, then a new drawing).
     let dir = Dir::new();
     let (first, second) = (dir.write("a.vsdx", &small(None)), dir.write("b.vsdx", &small(None)));
     let (ended_well, stdout) = run_child("partial_room", &first, &second);
@@ -663,7 +687,7 @@ fn a_template_read_waits_for_the_read_that_holds_the_budget_as_file_open_does() 
 #[test]
 fn a_stencil_is_read_beside_a_drawing_of_80000_shapes_that_is_being_read_and_neither_aborts() {
     // `stencil.open` runs on the window's thread and must not wait for a read: while a drawing is read (the open thread's, or one a Cancel left running) a stencil of some masters is
-    // opened beside it, as it was before reads held the budget (the review: MEDIUM).
+    // opened beside it without waiting for the read.
     let dir = Dir::new();
     let heavy_drawing = heavy(None);
     let (first, second) = (dir.write("a.vsdx", &heavy_drawing), dir.write("s.vssx", &small(Some(STENCIL_TYPE))));

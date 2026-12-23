@@ -37,7 +37,7 @@ fn a_label_of_several_lines_is_inside_a_decision_a_circle_and_a_triangle() {
             found.value.cell.and_then(|cell| cell.value.as_ref()).and_then(diacraft_doc::Value::number).unwrap()
         };
         let letters = crate::graphpage::lettering::Letters { size: points, ..crate::graphpage::lettering::Letters::USUAL };
-        let size = crate::graphpage::lettering::Ruler::new().size(&nodes::paragraphs(label), &letters);
+        let size = crate::graphpage::lettering::Ruler::new().size(&crate::graphpage::lettering::paragraphs(label), &letters);
         let (x, y) = (size.0 / number("Width"), size.1 / number("Height"));
         let reach = if holds == 0.0 { x.hypot(y) } else { holds * x + y };
         assert!((0.6..=1.0 + 1e-6).contains(&reach), "{name}: {reach}, {size:?}");

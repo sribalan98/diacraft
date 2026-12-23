@@ -1,3 +1,8 @@
+use super::super::super::scene_turn::*;
+use super::*;
+use crate::write::splice::shapes::scene_turn::tests::*;
+use diacraft_doc::{KeptStyle, RawAttrs};
+use std::sync::Arc;
 
 #[test]
 fn a_path_of_curves_is_boxed_by_its_true_extent() {

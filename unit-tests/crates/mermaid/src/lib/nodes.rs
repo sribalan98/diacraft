@@ -121,3 +121,15 @@ fn what_a_subgraph_asks_for_is_counted() {
     let node = super::chart("graph\ndirection --> A");
     assert_eq!(pairs(&node).len(), 1);
 }
+
+/// The `;` of an entity code ends no statement.
+#[test]
+fn an_entity_code_in_the_title_of_a_subgraph_does_not_end_the_line() {
+    for (title, case) in
+        [("Sales #amp; Costs", "Sales & Costs"), ("Part #35;2 of 3", "Part #2 of 3"), ("s1 [Sales #amp; Costs]", "s1 (Sales & Costs)")]
+    {
+        let chart = chart(&format!("flowchart LR\nsubgraph {title}\nA\nend"));
+        assert_eq!(labels(&chart), [("A", "A")], "{title}");
+        assert_eq!(noted(&chart, "mermaid_subgraphs_unframed"), (1, vec![case.to_owned()]), "{title}");
+    }
+}

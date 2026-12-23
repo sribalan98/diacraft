@@ -8,9 +8,13 @@
 //! Where a thread cannot be had (the web) or a test wants the order of events to be fixed, the work runs inline: on the calling thread, inside [`PreviewWorker::submit`], and
 //! the answer is waiting for the next [`PreviewWorker::poll`].
 
+mod preview_hold;
+
+pub use preview_hold::PreviewHold;
+
 use std::collections::VecDeque;
+use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
-use std::sync::{Arc, Condvar, Mutex, PoisonError};
 
 use diacraft_engine::PreviewWork;
 use diacraft_engine::doc::Document;
@@ -28,10 +32,6 @@ pub(crate) struct Done {
     pub(crate) made: Made,
 }
 
-/// A gate in front of the worker thread, for a test that wants to say when a preview is made: while it is closed the thread holds each job it has taken, and runs it when the gate
-/// opens. A window without one makes its previews as soon as it can.
-
-    fn wait_open(&self) {
 enum Mode {
     Thread { jobs: Sender<Job>, done: Receiver<Done> },
     Inline { done: VecDeque<Done> },
@@ -116,4 +116,5 @@ fn answer(serial: u64, work: impl FnOnce() -> Made) -> Done {
 }
 
 #[cfg(test)]
+#[path = "../../../../unit-tests/crates/ui-egui/src/canvas/preview_worker/tests.rs"]
 mod tests;

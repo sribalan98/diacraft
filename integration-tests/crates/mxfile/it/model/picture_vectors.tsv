@@ -1,0 +1,22 @@
+case	id	name	settings	cells
+a_chain_that_loops_gets_no_back_page_and_a_page_naming_itself_neither	a	A	backgroundImage="{&quot;src&quot;:&quot;data:page/id,b&quot;}"	
+a_chain_that_loops_gets_no_back_page_and_a_page_naming_itself_neither	b	B	backgroundImage="{&quot;src&quot;:&quot;data:page/id,a&quot;}"	
+a_chain_that_loops_gets_no_back_page_and_a_page_naming_itself_neither	c	C	backgroundImage="{&quot;src&quot;:&quot;data:page/id,c&quot;}"	
+a_chain_that_loops_gets_no_back_page_and_a_page_naming_itself_neither	d	D	backgroundImage="{&quot;src&quot;:&quot;data:page/id,a&quot;}"	
+a_chain_of_backgrounds_is_kept_and_a_link_to_no_page_or_to_a_picture_is_lost_and_counted	a	A	backgroundImage="{&quot;src&quot;:&quot;data:page/id,b&quot;}"	
+a_chain_of_backgrounds_is_kept_and_a_link_to_no_page_or_to_a_picture_is_lost_and_counted	b	B	backgroundImage="{&quot;src&quot;:&quot;data:page/id,c&quot;}"	
+a_chain_of_backgrounds_is_kept_and_a_link_to_no_page_or_to_a_picture_is_lost_and_counted	c	C		
+a_chain_of_backgrounds_is_kept_and_a_link_to_no_page_or_to_a_picture_is_lost_and_counted	d	D	backgroundImage="{&quot;src&quot;:&quot;data:page/id,nowhere&quot;}"	
+a_chain_of_backgrounds_is_kept_and_a_link_to_no_page_or_to_a_picture_is_lost_and_counted	e	E	backgroundImage="{&quot;src&quot;:&quot;https://example.com/paper.png&quot;}"	
+a_chain_of_backgrounds_is_kept_and_a_link_to_no_page_or_to_a_picture_is_lost_and_counted	f	F	backgroundImage="{&quot;src&quot;:&quot;data:image/png,iVBORw0KGgo=&quot;}"	
+white_and_none_are_no_colour_and_a_page_with_a_background_page_keeps_it_and_drops_the_colour	a	A	background="#ffffff"	
+white_and_none_are_no_colour_and_a_page_with_a_background_page_keeps_it_and_drops_the_colour	b	B	background="none"	
+white_and_none_are_no_colour_and_a_page_with_a_background_page_keeps_it_and_drops_the_colour	c	C	background="default"	
+white_and_none_are_no_colour_and_a_page_with_a_background_page_keeps_it_and_drops_the_colour	d	D	background="#123456" backgroundImage="{&quot;src&quot;:&quot;data:page/id,e&quot;}"	
+white_and_none_are_no_colour_and_a_page_with_a_background_page_keeps_it_and_drops_the_colour	e	E		
+white_and_none_are_no_colour_and_a_page_with_a_background_page_keeps_it_and_drops_the_colour	f	F	background="not a colour"	
+mapping_v22_two_pages_of_a_colour_share_one_background_page_and_a_page_with_its_own_keeps_it	a	A	pageWidth="850" pageHeight="1100" pageScale="1" background="#FFCC00"	
+mapping_v22_two_pages_of_a_colour_share_one_background_page_and_a_page_with_its_own_keeps_it	b	B	pageWidth="850" pageHeight="1100" pageScale="1"	
+mapping_v22_two_pages_of_a_colour_share_one_background_page_and_a_page_with_its_own_keeps_it	c	C	pageWidth="850" pageHeight="1100" pageScale="1" background="#ffffff"	
+mapping_v22_two_pages_of_a_colour_share_one_background_page_and_a_page_with_its_own_keeps_it	d	D	pageWidth="850" pageHeight="1100" pageScale="1" background="#00FF00" backgroundImage="{&quot;src&quot;:&quot;data:page/id,b&quot;}"	
+mapping_v22_two_pages_of_a_colour_share_one_background_page_and_a_page_with_its_own_keeps_it	e	E	pageWidth="850" pageHeight="1100" pageScale="1" background="#FFCC00"	

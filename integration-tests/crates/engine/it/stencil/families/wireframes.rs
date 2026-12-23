@@ -2,15 +2,15 @@
 //! person and a program use: `stencil.list`, `stencil.open`, `stencil.search`, `stencil.quick`, `shape.drop`, `shape.actions`, `shape.run_action`, `shapedata.list` and the saves. Each spec's
 //! inventory (SV1), units (SV2) and every master's M20 vectors are checked against the numbers the specs give (`wireframes/vectors.rs`), never against DiaCraft's own tables.
 
+mod behaviour;
+mod vectors;
+
 use std::collections::BTreeMap;
 
 use diacraft_doc::{Document, Owner};
 use diacraft_engine::Session;
 use diacraft_engine::draw::{connection_points, shape_frame, shown_text_view};
 use serde_json::{Value, json};
-
-mod behaviour;
-mod vectors;
 use vectors::{VECTORS, Want};
 
 /// The stencils, their title, folder and count of masters (each spec's).
@@ -33,6 +33,7 @@ pub(crate) const STENCILS: [(&str, &str, &str, usize); 13] = [
 /// The vectors DiaCraft holds to something else, each with what it does instead (the report's gaps): the Alert Box's two menu rows have no label (M11), so no item of its menu stands for
 /// them where the vector names two empty items.
 const DIFFERS: [(&str, Want); 1] = [("WC", Want::Menu(&[]))];
+
 pub(crate) fn run(s: &mut Session, command: &str, params: Value) -> Value {
     s.execute(command, &params).unwrap_or_else(|e| panic!("{command} {params}: {e}"))
 }
@@ -284,7 +285,6 @@ fn check(vector: &str, master: &str, want: Want) -> Option<String> {
     }
     .map(|bad| format!("{vector} ({master}): {bad}"))
 }
-
 
 /// Runs every vector of one kind and gathers what is wrong: a vector of [`DIFFERS`] is held to what DiaCraft does instead.
 fn vectors_of(kind: fn(&Want) -> bool) {

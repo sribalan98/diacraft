@@ -1,14 +1,17 @@
 //! The ids and seeds of a scene's elements: those kept from the scene a drawing was opened from, and new ones.
-use std::collections::{HashMap, HashSet};
+mod stream;
+mod streams;
 
-use diacraft_doc::splitmix64;
+pub use stream::Stream;
+use streams::Streams;
+
+use std::collections::{HashMap, HashSet};
 
 use super::Draft;
 
 /// The largest seed, and the largest `versionNonce`.
 const MOST: u64 = (1 << 31) - 1;
 
-pub struct Stream(u64);
 /// A group of a [`super::Writer`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Group(pub(super) usize);
@@ -41,11 +44,6 @@ pub(super) fn kept_seed(seed: f64) -> Option<u64> {
     ((1.0..=MOST as f64).contains(&seed) && seed.fract() == 0.).then_some(seed as u64)
 }
 
-/// The series of every shape, each going on where it was left: two shapes of one number, as instances of a master repeat the numbers of its members, take one after the other.
-struct Streams(HashMap<Stream, u64>);
-impl Streams {
-    fn draw(&mut self, stream: Stream) -> u64 {
-    fn new_id(&mut self, stream: Stream, taken: &mut HashSet<String>) -> String {
 /// Every element and group named. A kept id of 1 to `most` bytes is given back to the first element in the order of the array that holds it. Every such id is known before a new one is drawn: a
 /// new shape can draw the very id that an earlier save gave another shape, since both come from the same series.
 pub(super) fn name(drafts: &[Draft], groups: &[Stream], most: usize) -> Named {
@@ -70,4 +68,5 @@ pub(super) fn name(drafts: &[Draft], groups: &[Stream], most: usize) -> Named {
 }
 
 #[cfg(kani)]
+#[path = "../../../../kani-tests/crates/scenejson/src/write/identity/kani_proofs.rs"]
 mod kani_proofs;

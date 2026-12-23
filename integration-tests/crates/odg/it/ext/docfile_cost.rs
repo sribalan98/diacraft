@@ -1,4 +1,4 @@
-//! The review: what a crafted document file costs the reader.
+//! What a crafted document file costs the reader.
 //!
 //! The reader puts each `page` and `docsheet` entry of the document file over the sheet it names (`payload::overlay`), and an overlay walks the sheet's sections (it
 //! takes the gone ones out in one pass and indexes the keys of the rest). A page named by many entries is walked once for each: with one entry of 8,192 sections and
@@ -9,8 +9,8 @@
 
 use diacraft_odg::{Limits, ReadReport, read};
 
-use crate::drawing::Drawing;
-use crate::write_core::custom;
+use crate::support::drawing::Drawing;
+use crate::write::plan::write_core::custom;
 
 const PATH: &str = "DiaCraft/document.xml";
 const NS: &str = "urn:app.diacraft:extension";
@@ -38,7 +38,7 @@ fn entry(element: &str, sections: usize) -> String {
     format!("<diacraft:{element}{name}><diacraft:sheet>{inner}</diacraft:sheet></diacraft:{element}>")
 }
 
-/// A file of the reviewer's shape: one entry of [`SECTIONS`] sections, then `tiny` entries of one section each (named `S0`, which the first holds).
+/// A file of the same shape: one entry of [`SECTIONS`] sections, then `tiny` entries of one section each (named `S0`, which the first holds).
 fn shaped(element: &str, tiny: usize) -> String {
     let mut body = entry(element, SECTIONS);
     for _ in 0..tiny {
@@ -55,7 +55,7 @@ pub fn items(file: &str) -> u64 {
     read_items(file, Limits::default().max_items).unwrap_or_else(|e| panic!("the file does not read: {e}")).work.items
 }
 
-/// The shape the review found: each tiny entry of a page that holds 8,192 sections is charged what the walk of those sections costs, so that the items grow with
+/// The shape: each tiny entry of a page that holds 8,192 sections is charged what the walk of those sections costs, so that the items grow with
 /// the number of entries in proportion to the sections they walk (and not by the few items an entry holds), and are linear in it.
 #[test]
 fn an_entry_of_a_page_with_many_sections_is_charged_the_sections_it_walks_and_the_cost_is_linear() {
@@ -70,7 +70,7 @@ fn an_entry_of_a_page_with_many_sections_is_charged_the_sections_it_walks_and_th
     }
 }
 
-/// The charge holds the file to the budget: the file of the review's shape reads in a budget of a million items with the first entry alone, and is refused as too
+/// The charge holds the file to the budget: the file of that shape reads in a budget of a million items with the first entry alone, and is refused as too
 /// many items with 300 tiny ones after it (they walk 2.4 million sections, which the charge takes before the walk).
 #[test]
 fn many_entries_over_a_page_with_many_sections_are_refused_by_the_budget_of_items() {

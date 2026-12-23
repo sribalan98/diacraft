@@ -36,6 +36,7 @@ const ORDER: &[&str] = &[
     "page_background_approximated",
     "image_opacity_approximated",
     "image_crop_approximated",
+    "image_corners_approximated",
     "freehand_approximated",
     "pressure_approximated",
     "label_approximated",
@@ -69,6 +70,7 @@ pub(super) fn from_report(name: &str, r: &Report) -> Imported {
     notes.truncate(MAX_NOTES);
     Imported { name: crate::shown(name, 64), notes, routed: 0, left_unrouted: 0 }
 }
+#[expect(clippy::too_many_lines, reason = "message table: one arm per message")]
 pub(crate) fn sentence(n: &Note) -> Option<String> {
     // What follows a count of one, and what follows any other count.
     let (one, more) = match n.class.strip_prefix("scenejson_")? {
@@ -113,6 +115,9 @@ pub(crate) fn sentence(n: &Note) -> Option<String> {
             "embedded images identified by their actual bytes instead of their MIME label",
         ),
         "image_crop_approximated" => ("cropped image shown whole inside its saved frame", "cropped images shown whole inside their saved frame"),
+        "image_corners_approximated" => {
+            ("picture with rounded corners drawn with square ones", "pictures with rounded corners drawn with square ones")
+        }
         "freehand_approximated" => ("freehand stroke drawn as an editable clean path", "freehand strokes drawn as editable clean paths"),
         "pressure_approximated" => ("pressure-sensitive stroke drawn at a fixed width", "pressure-sensitive strokes drawn at a fixed width"),
         "label_approximated" => (
@@ -154,8 +159,8 @@ pub(crate) fn sentence(n: &Note) -> Option<String> {
         "geometry_defaulted" => ("element with a missing position or size set to 0", "elements with a missing position or size set to 0"),
         "size_repaired" => ("element with a negative size turned positive", "elements with a negative size turned positive"),
         "path_repaired" => (
-            "line or arrow with fewer than two points given two default points",
-            "lines and arrows with fewer than two points given two default points",
+            "path mended: unusable points or attach places left out, or two default points given",
+            "paths mended: unusable points or attach places left out, or two default points given",
         ),
         "stroke_dropped" => ("freehand stroke with no points left out", "freehand strokes with no points left out"),
         "label_position_clamped" => ("label position held within 0 to 1", "label positions held within 0 to 1"),

@@ -6,8 +6,8 @@ use serde_json::{Value, json};
 
 use super::DataDock;
 use crate::app::DiacraftApp;
-use crate::theme::{self, Tokens, size};
-use crate::widgets::{self, paint_button_bg};
+use crate::window::theme::{self, Tokens, size};
+use crate::window::widgets::{self, paint_button_bg};
 
 impl DiacraftApp {
     /// The menu of the title strip.
@@ -59,10 +59,7 @@ impl DiacraftApp {
         }
         paint_button_bg(ui, rect, &resp, true, false, t, 3);
         if checked == Some(true) {
-            let c = pos2(rect.left() + 11.0, rect.center().y);
-            let stroke = Stroke::new(1.6, t.text);
-            ui.painter().line_segment([c + vec2(-4.0, 0.0), c + vec2(-1.0, 3.5)], stroke);
-            ui.painter().line_segment([c + vec2(-1.0, 3.5), c + vec2(5.0, -3.5)], stroke);
+            widgets::paint_tick(ui.painter(), pos2(rect.left() + 11.0, rect.center().y), 1.0, Stroke::new(1.6, t.text));
         }
         ui.painter().text(pos2(rect.left() + 24.0, rect.center().y), Align2::LEFT_CENTER, label, theme::font(size::LABEL), t.text);
         self.note(name.to_owned(), rect, true);

@@ -12,9 +12,9 @@ fn bits(seed: u64) -> impl FnMut() -> u64 {
     }
 }
 
-/// A finite angle of any size, from the smallest subnormal to the largest number, lands from 0 up to but not including a turn. The old
-/// reduction left the range at sizes where its product rounds (`-9.3E-10` for `-6691341.02`, `-2.3E18` for `2E34`) and the `fmod`-based
-/// `rem_euclid` of `GRAVITY` gave a whole turn for a hair below 0.
+/// A finite angle of any size, from the smallest subnormal to the largest number, lands from 0 up to but not including a turn. A reduction by
+/// `x - turn * floor(x / turn)` leaves the range at sizes where its product rounds (`-9.3E-10` for `-6691341.02`, `-2.3E18` for `2E34`), and
+/// `rem_euclid` alone gives a whole turn for a hair below 0.
 #[test]
 fn wrap_turn_lands_in_a_turn_for_every_finite_angle() {
     let mut next = bits(0x9e37_79b9_7f4a_7c15);
@@ -48,6 +48,7 @@ fn wrap_turn_lands_in_a_turn_for_every_finite_angle() {
 /// The angle is the same angle: for sizes where `f64` still has room for a turn's worth of digits, the result differs from the angle by a
 /// whole number of turns, to the precision of the angle.
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "the test's number is below 20,000,000")]
 fn wrap_turn_keeps_the_angle() {
     let mut next = bits(0x2545_f491_4f6c_dd1d);
     for _ in 0..100_000 {
@@ -70,7 +71,9 @@ fn wrap_turn_has_no_answer_for_what_is_not_finite() {
     }
 }
 
-/// `BOUND` today (the Kani harnesses of `fn_math/kani_k12.rs` prove that the sweep ends for any numbers).
+/// `BOUND`'s sweep ends on a range that holds NaN, which is equal to no range, itself included, and so a group of its own. A sweep that compared a
+/// group's first range with itself would never move on, and this test would not end (nextest would stop it). No file brings NaN to
+/// `BOUND` today (the Kani harnesses of `functions/math/kani_k12.rs` prove that the sweep ends for any numbers).
 #[test]
 fn bound_ends_on_a_range_that_holds_nan() {
     assert_eq!(nested_flags(&[(f64::NAN, 1.0)]), vec![false]);
@@ -81,7 +84,8 @@ fn bound_ends_on_a_range_that_holds_nan() {
 }
 
 /// A range from a negative zero is inside one from zero that holds it, as the same range from zero is; and a range that ends at minus
-/// infinity is inside nothing when no range holds it. The sweep sorted -0 ahead of 0, so it had not seen the holder yet, and its largest
+/// infinity is inside nothing when no range holds it. A sweep that sorts -0 ahead of 0 has not seen the holder yet, with its largest
+/// end at minus infinity (the formula's side is `integration-tests/crates/calc/it/functions/math.rs`).
 #[test]
 fn bound_sweep_reads_a_negative_zero_as_zero_and_holds_nothing_inside_no_range() {
     assert_eq!(nested_flags(&[(-0.0, 1.0), (0.0, 2.0)]), vec![true, false]);

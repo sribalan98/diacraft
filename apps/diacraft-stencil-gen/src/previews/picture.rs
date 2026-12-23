@@ -2,14 +2,21 @@
 //!
 //! **The file.** The picture at twice the tile's size ([`TWICE`]) is on top, and the one at the tile's size ([`ONCE`]) under it at the left; the rest is the
 //! paper. Both share one palette of at most [`MAX_COLOURS`] colours, which is what keeps the files small: a diagram is a few flat colours and the soft edges
-//! between them. The window reads the same layout (`crates/ui-egui/src/template_previews.rs`).
+//! between them. The window reads the same layout (`crates/ui-egui/src/backstage/template_previews.rs`).
 //!
 //! **The palette.** The colours are cut down by a median cut over the colours the pixels use, each box of colours standing for its most used colour, so that a
 //! flat fill keeps its colour exactly and only the soft edges move to a near one. Everything is whole numbers and sorted orders: the same pixels give the same
 //! bytes.
 
+mod bin;
+mod rgb;
+
+pub use rgb::Rgb;
+
 use std::collections::BTreeMap;
 use std::io::Cursor;
+
+use bin::Bin;
 
 /// The picture at the tile's size, and at twice it, in pixels.
 pub const ONCE: (u32, u32) = (112, 70);
@@ -19,18 +26,11 @@ pub const FILE: (u32, u32) = (TWICE.0, TWICE.1 + ONCE.1);
 /// The most colours of a file's palette.
 pub const MAX_COLOURS: usize = 64;
 
-struct Bin(Vec<([u8; 3], u32)>);
-
-impl Bin {
-    fn count(&self) -> u64 {
-    fn most_used(&self) -> [u8; 3] {
-    fn split(mut self) -> Result<(Bin, Bin), Bin> {
 /// How far apart two channels may be for a pixel to count as the same, and the share of pixels (in thousandths) that may be further apart, before two
 /// pictures are not the same picture: the renderer's soft edges may come out a shade apart on another machine's processor, and a moved shape, another colour
 /// or another master is far past both.
 pub const SAME_CHANNEL: u8 = 40;
 pub const SAME_SHARE_PER_MILLE: usize = 5;
-
 
 /// The palette of `pixels`: every colour when there are at most `most`, else `most` colours a median cut finds. Sorted, so that the same colours give the
 /// same palette.
@@ -134,9 +134,5 @@ pub fn same_picture(held: &[u8], made: &[u8]) -> Result<(), String> {
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used)]
-
-    use super::*;
-    #[test]
-}
+#[path = "../../../../unit-tests/apps/diacraft-stencil-gen/src/previews/picture/tests.rs"]
+mod tests;

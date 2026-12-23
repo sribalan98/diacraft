@@ -4,7 +4,6 @@
 use super::draw::{BOX, OVAL, bow, curve, line, on, open, poly, shown_when_false, solid, to};
 /// The four forms of the menu, as the Basic Flowchart's off-page reference has them (`flowchart::figures::OFF_PAGE_PATHS`).
 pub(super) use crate::stencil::flowchart::figures::OFF_PAGE_PATHS as OFF_PAGE_CONNECTOR;
-
 use crate::stencil::{PathSpec, Seg, fh, mix};
 
 /// A pill: round ends of half the height.
@@ -77,10 +76,11 @@ pub(super) static DISK_STORAGE: [PathSpec; 2] = [
 /// A line with one middle handle that bends it into a curve.
 pub(super) static LINE_CURVE: [PathSpec; 1] = [open(&[to(0.0, 0.0), bow((1.0, 0.0), (0.5, 0.315))])];
 
-// The three sheets of Multi document and the two members of the divided shapes are groups (`sdl.rs`); their member outlines are here.
+// The three sheets of Multi document and the two members of the divided shapes are groups (`groups.rs`); their member outlines are here.
 
 /// One wavy sheet, a member of Multi document.
 pub(super) static SHEET: [PathSpec; 1] = DOCUMENT_MEMBER;
+
 const DOCUMENT_MEMBER: [PathSpec; 1] =
     [solid(&[to(0.0, 0.125), on(0.0, 1.0), on(1.0, 1.0), on(1.0, 0.125), bow((0.5, 0.125), (0.75, 0.0)), bow((0.0, 0.125), (0.25, 0.25))])];
 

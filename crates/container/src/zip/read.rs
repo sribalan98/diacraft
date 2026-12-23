@@ -1,35 +1,20 @@
 //! The container: a ZIP archive read into entries, bounded by what it really holds and not by what its headers say.
 //!
-//! `zipdir.rs` finds the central directory and walks its rows; this module asks the caller's [`Judge`] about each row, lays the entries
-//! out, and inflates them itself (`flate2`), so that every limit (which applies
-//! to ODF packages too) holds for the bytes that come out and a header that lies cannot move it:
-//!
-//! 1. **Names and headers first, for every entry, before a byte is inflated.** The judge says, row by row in the order of the directory,
-//!    whether the row is kept, under what name, with what cap, and whether it counts as a part; then this module checks the part count,
-//!    encryption and method, the ratio of each entry by its header, its size against its cap, and the running total of the sizes.
-//!    The first entry that breaks a rule ends the read. The count itself was checked before a row was read, and what it leaves of the
-//!    directory after the last row is checked (it must not be another row): both in `zipdir.rs`. Then the judge sees the whole list.
-//! 2. **Then the layout**: every entry's local header is found where its row says, and no two entries, and no entry and the directory,
-//!    share a byte. That is one sort of at most as many ranges as there are rows, dropped rows included.
-//! 3. **Then each entry inflated through a reader that stops at a limit**, when the caller asks ([`Archive::inflate`]). The limit for an
-//!    entry is the least of its cap, what its ratio allows (`max_ratio` times its compressed size), and what is left of the package total,
-//!    computed from the bytes inflated so far. An entry that reaches it is refused as what it is (`zip_ratio_exceeded`, `part_too_large`
-//!    or `package_too_large`, in that order when two are the same number), from the bytes, not the header. An entry the judge does
-//!    not count (OPC's content types stream) is held to its cap and its ratio and not to the package total, and the cap is the judge's:
-//!    this crate does not clamp it to the part limit, so a judge that gives an uncounted entry a cap bounds it by that cap alone.
-//! 4. **Then the entry's own claims are checked against what came out**: the size the row states, and the checksum.
-//!
-//! So the most that is ever inflated is the package limit, and that bound holds however the headers lie; one more entry is read only as
-//! far as the limit and then dropped. The total of the compressed sizes cannot be more than the file (entries that overlap are refused),
-//! so the output is also at most `max_ratio` times the file. Every buffer for inflated bytes is grown with `try_reserve`, so memory that
-//! runs out is [`ContainerError::OutOfMemory`] and not an abort.
-//!
-//! **A labelled deviation from R2: the central directory wins.** R2 says local and central headers must agree. This
-//! reader does not refuse a disagreement. The central row decides the name, the flags, the method, the sizes and the checksum; the
-//! local header is read for one thing, the lengths of its own name and extra field, which say where the data starts (and the second of
-//! them is given, [`Entry::local_extra_len`], since an ODF package's first entry must have none); a data descriptor (flag bit 3) is never
-//! read; a local name such as `../evil.xml` is never used for anything. That is safe because every byte an entry yields is bounded by the
-//! central row's own sizes and checked against its checksum, and because no name from a local header exists to reach a file system.
+//! `dir.rs` finds the central directory and walks its rows; this module asks the caller's [`Judge`] about each row, lays the entries
+//! out, and inflates them itself (`flate2`), so that every limit (which
+//! applies to ODF packages too) holds for the bytes that come out and a header that lies cannot move it. [`Archive`] says in what
+//! order the checks run, and why the central directory wins over a local header.
+
+mod detached;
+mod each;
+mod entry;
+mod method;
+mod plain;
+
+pub use detached::Detached;
+pub use entry::Entry;
+pub use method::Method;
+pub use plain::Plain;
 
 use std::io::{ErrorKind, Read};
 use std::sync::Arc;
@@ -37,7 +22,7 @@ use std::sync::Arc;
 use crate::ContainerError;
 use crate::limits::Limits;
 use crate::work::Work;
-use crate::zipdir::{self, Plan, Rows, corrupt};
+use crate::zip::dir::{self as zipdir, Plan, Rows, corrupt};
 
 /// General purpose flag bits that make an entry encrypted (R2 says encryption is illegal): bit 0 (encrypted), bit 6 (strong
 /// encryption) and bit 13 (the local header values are masked, which only the encryption of the directory does).
@@ -46,14 +31,14 @@ const FLAGS_ENCRYPTED: u16 = 0x0001 | 0x0040 | 0x2000;
 /// The size of the buffer every entry is read through.
 const SCRATCH_BYTES: usize = 64 * 1024;
 
-/// One row of the central directory: what a [`Judge`] is shown, and, for a row it keeps, what the [`Archive`] holds.
+/// The smallest deflated entry (by the size its row states) that is worth a thread of its own: below this, inflating takes less than starting a thread.
+pub(crate) const PARALLEL_MIN_BYTES: u64 = 64 * 1024;
 
 /// About how many bytes of entries one task of [`Archive::inflate_many`] inflates, so that a package of many small entries is a few tasks.
 const RUN_BYTES: u64 = 1024 * 1024;
 
 /// The most bytes that the runs of [`Archive::inflate_many`] that are in flight and not yet taken may state for their entries: a quarter of a gigabyte. A run larger than this is read alone.
 const INFLATE_WINDOW_BYTES: usize = 256 * 1024 * 1024;
-
 
 /// What a [`Judge`] makes of one row.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -85,10 +70,35 @@ pub trait Judge {
     }
 }
 
-/// The judge [`Archive::read`] uses, for a package whose names are plain names compared exactly. Every row is kept,
 /// A ZIP archive whose rows are read and judged, whose layout is checked, and whose entries are inflated one by one when asked.
 ///
-/// It borrows the bytes of the file: nothing is copied until an entry is inflated.
+/// It borrows the bytes of the file: nothing is copied until an entry is inflated. The checks run in this order:
+///
+/// 1. **Names and headers first, for every entry, before a byte is inflated.** The judge says, row by row in the order of the directory,
+///    whether the row is kept, under what name, with what cap, and whether it counts as a part; then this crate checks the part count,
+///    encryption (every flag that means it) and method, the ratio of each entry by its header, its size against its cap, and the
+///    running total of the sizes. The first entry that breaks a rule ends the read. The count was checked before a row was read, and
+///    what it leaves of the directory after the last row is checked too (`dir.rs`). Then the judge sees the whole list.
+/// 2. **Then the layout**: every entry's local header is found where its row says, and no two entries, and no entry and the directory,
+///    share a byte. That is one sort of at most as many ranges as there are rows, dropped rows included.
+/// 3. **Then each entry inflated through a reader that stops at a limit**, when the caller asks ([`Archive::inflate`]). The limit is the
+///    least of the entry's cap, what its ratio allows (`max_ratio` times its compressed size), and what is left of the package total
+///    after the bytes inflated so far. An entry that reaches it is refused as what it is (`zip_ratio_exceeded`, `part_too_large` or
+///    `package_too_large`, in that order when two are the same number), from the bytes and not the header. An entry the judge does
+///    not count (OPC's content types stream) is held to its cap and its ratio and not to the package total, and its cap is the judge's,
+///    not clamped to the part limit.
+/// 4. **Then the entry's own claims are checked against what came out**: the size the row states, and the checksum.
+///
+/// So the most ever inflated is the package limit, however the headers lie; one more entry is read only as far as the limit and then
+/// dropped. Entries that overlap are refused, so the compressed sizes add up to at most the file, and the output to at most `max_ratio`
+/// times the file. Every buffer for inflated bytes grows with `try_reserve`, so memory that runs out is [`ContainerError::OutOfMemory`].
+///
+/// **A labelled deviation from R2: the central directory wins.** R2 says local and central headers must agree; this reader does not
+/// refuse a disagreement. The central row decides the name, the flags, the method, the sizes and the checksum. The local header is read
+/// for the lengths of its own name and extra field, which say where the data starts (the second is given, [`Entry::local_extra_len`],
+/// since an ODF package's first entry must have none); a data descriptor (flag bit 3) is never read; a local name such as `../evil.xml`
+/// is never used. That is safe because every byte an entry yields is bounded by the central row's sizes and checked against its
+/// checksum, and no name from a local header exists to reach a file system.
 pub struct Archive<'a> {
     bytes: &'a [u8],
     entries: Vec<Entry>,
@@ -100,7 +110,7 @@ pub struct Archive<'a> {
     directory_start: usize,
     /// Where every row's local header is, kept or dropped, in the order of the file: no data descriptor a copy keeps reaches the next one.
     starts: Vec<usize>,
-    /// What lies after the entries, for an account of what a copy leaves out (`zipwrite.rs`).
+    /// What lies after the entries, for an account of what a copy leaves out (`write.rs`).
     tail: Tail,
     max_ratio: u64,
     max_package_bytes: u64,
@@ -109,17 +119,6 @@ pub struct Archive<'a> {
     scratch: Vec<u8>,
 }
 
-    len: usize,
-    entries: Vec<Entry>,
-    read: Vec<bool>,
-    rows: usize,
-    after: usize,
-    directory_start: usize,
-    starts: Vec<usize>,
-    tail: Tail,
-    max_ratio: u64,
-    max_package_bytes: u64,
-    total: u64,
 /// A buffer for [`Archive::inflate_into_many`] to fill with an entry, of exactly the size the entry states and held by no one else.
 pub struct IntoJob {
     pub index: usize,
@@ -161,16 +160,15 @@ enum Stop {
     Overrun,
 }
 
-/// The smallest deflated entry (by the size its row states) that is worth a thread of its own: below this, inflating takes less than starting a thread.
-pub const PARALLEL_MIN_BYTES: u64 = 64 * 1024;
+/// What lies in an archive after its entries, from byte 0: what a copy of every entry (`write.rs`) writes anew or leaves out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Tail {
     /// Where the last row the count allows ends; the directory's own bytes run on to `directory_end`.
     pub rows_end: usize,
-    pub directory_end: usize,
+    pub(crate) directory_end: usize,
     /// The ZIP64 end record, when it was read; its locator follows it, and the plain end record follows that.
-    pub zip64_record: Option<usize>,
-    pub end_record: usize,
+    pub(crate) zip64_record: Option<usize>,
+    pub(crate) end_record: usize,
     /// The bytes of the end record's comment.
     pub comment: usize,
 }
@@ -188,7 +186,6 @@ type Filled = (Result<(), ContainerError>, Arc<[u8]>, Work);
 
 /// What a worker made of a run of entries, in order, up to the first that was not read.
 type Piece = Vec<Probed>;
-
 
 impl<'a> Archive<'a> {
     /// Reads the archive in `bytes` within `limits`, with the [`Plain`] judge. Nothing is inflated yet.
@@ -274,7 +271,7 @@ impl<'a> Archive<'a> {
         self.after
     }
 
-    /// The bytes of the file, for a copy of an entry as it is (`zipwrite.rs`).
+    /// The bytes of the file, for a copy of an entry as it is (`write.rs`).
     pub(crate) fn source(&self) -> &'a [u8] {
         self.bytes
     }
@@ -296,8 +293,8 @@ impl<'a> Archive<'a> {
         &self.tail
     }
 
-    /// The bytes of the entry at `index`, inflated within its limit and checked against its row's size and checksum (see the module
-    /// documentation), and what that cost added to `work`. A folder's are none. A counted entry is added to the package total the first
+    /// The bytes of the entry at `index`, inflated within its limit and checked against its row's size and checksum (see [`Archive`]), and
+    /// what that cost added to `work`. A folder's are none. A counted entry is added to the package total the first
     /// time it is inflated, and each inflate of it is held to what was left of the total before that. An index past the entries is
     /// `zip_corrupt`.
     pub fn inflate(&mut self, index: usize, work: &mut Work) -> Result<Vec<u8>, ContainerError> {
@@ -306,11 +303,7 @@ impl<'a> Archive<'a> {
             return Ok(Vec::new());
         }
         let first_read = !self.read.get(index).copied().unwrap_or(false);
-        let left = match (entry.counted, first_read) {
-            (true, true) => self.max_package_bytes.saturating_sub(self.total),
-            (true, false) => self.max_package_bytes.saturating_sub(self.total).saturating_add(entry.size),
-            (false, _) => u64::MAX,
-        };
+        let left = self.left_for(entry, first_read);
         let data = inflate_entry(self.bytes, entry, (self.max_ratio, self.max_package_bytes), left, &mut self.scratch, work)?;
         if entry.counted && first_read {
             self.total = self.total.saturating_add(data.len() as u64);
@@ -328,13 +321,13 @@ impl<'a> Archive<'a> {
     /// one-at-a-time read, and their bytes are let go.
     ///
     /// **A thread reads an entry no further than the size its row states** (or its limit, when that is less): the directory was checked against the ratio, the part cap and the package total by
-    /// those sizes, so what the threads hold between them is at most what a read of the package holds, and **an entry that says less than it holds cannot make every thread hold the limit's worth**
-    ///. An entry that holds more than it says is read again in its turn, on the calling thread, as [`Archive::inflate`] reads
+    /// those sizes, so what the threads hold between them is at most what a read of the package holds, and **an entry that says less than it holds cannot make every thread hold the limit's worth**.
+    /// An entry that holds more than it says is read again in its turn, on the calling thread, as [`Archive::inflate`] reads
     /// it, to find the error it is (past a limit, and which, or only not the size it says) and what that costs: the error and the counts are the one-at-a-time read's. The runs that are in flight
     /// and not yet taken are held to a quarter of a gigabyte of the sizes their rows state, and each worker inflates through a buffer of its own (the same `try_reserve`s as the
     /// one-at-a-time read: memory that runs out is [`ContainerError::OutOfMemory`]).
     ///
-    /// The entries are read one at a time (no thread is made) when `threads` is 1, when `indices` hold fewer than two deflated files that are worth a thread ([`PARALLEL_MIN_BYTES`]) or an entry that
+    /// The entries are read one at a time (no thread is made) when `threads` is 1, when `indices` hold fewer than two deflated files that are worth a thread (`PARALLEL_MIN_BYTES`) or an entry that
     /// was inflated before, and on the web.
     pub fn inflate_many(&mut self, indices: &[usize], threads: usize, work: &mut Work) -> Result<Vec<Vec<u8>>, ContainerError> {
         self.inflate_each(indices, threads, &|_| false, work).into_iter().collect()
@@ -357,11 +350,12 @@ impl<'a> Archive<'a> {
         }
         let (jobs, worth) = self.plan_inflate(indices);
         let Some(jobs) = jobs.filter(|_| threads > 1 && !cfg!(target_arch = "wasm32") && worth >= 2) else {
-            return out;
+            return self.inflate_each_serial(indices, tolerate, work, out);
         };
         let (bytes, max_ratio, max_package) = (self.bytes, self.max_ratio, self.max_package_bytes);
         let entries = &self.entries;
         // Entries are given to the workers in runs of about a megabyte, in order, each run with one buffer: a package of thousands of small entries is a few tasks and not thousands.
+        let runs = each::runs_of(&jobs);
         // Whether a piece ends the read: an error that is not tolerated, or a thread that failed. An entry that holds more than its row says is read again in its turn, and may be tolerated.
         let ends =
             |piece: &Option<Piece>| piece.as_ref().is_none_or(|p| p.iter().any(|read| matches!(read, Probed::Read(Err(e), _) if !tolerate(e))));
@@ -384,8 +378,7 @@ impl<'a> Archive<'a> {
                 if ended {
                     break;
                 }
-                lane.submit(charge, move || {
-                });
+                lane.submit(charge, move || each::inflate_run(run, entries, bytes, max_ratio, max_package, tolerate));
             }
             while !ended {
                 ended = take(&mut pieces).is_none_or(|stop| stop);
@@ -604,11 +597,7 @@ impl Archive<'_> {
         }
         let first_read = !self.read.get(index).copied().unwrap_or(false);
         let name = entry.name.as_str();
-        let left = match (entry.counted, first_read) {
-            (true, true) => self.max_package_bytes.saturating_sub(self.total),
-            (true, false) => self.max_package_bytes.saturating_sub(self.total).saturating_add(entry.size),
-            (false, _) => u64::MAX,
-        };
+        let left = self.left_for(entry, first_read);
         let ratio_limit = self.max_ratio.saturating_mul(entry.compressed);
         let limit = entry.cap.min(ratio_limit).min(left);
         let (length, crc) = if entry.size == 0 && entry.compressed == 0 {
@@ -849,7 +838,6 @@ pub fn directory_rows(bytes: &[u8]) -> Result<u64, ContainerError> {
     zipdir::locate(bytes, &mut Work::default()).map(|plan| plan.count)
 }
 
-/// What lies in an archive after its entries, from byte 0: what a copy of every entry (`zipwrite.rs`) writes anew or leaves out.
 /// Pass 1: every row's name and headers, judged before anything is inflated. Gives the entries kept and where every row's entry is.
 fn list_entries<J: Judge>(bytes: &[u8], plan: &Plan, limits: &Limits, judge: &mut J, work: &mut Work) -> Result<Listing, J::Error> {
     let mut entries: Vec<Entry> = Vec::new();
@@ -885,7 +873,7 @@ fn list_entries<J: Judge>(bytes: &[u8], plan: &Plan, limits: &Limits, judge: &mu
         let verdict = judge.entry(&entry, &entries)?;
         if entry.folder {
             // A folder has no data. A flipped bit turns `logo` into `log/`, and its data would be dropped; an empty deflate stream (two
-            // bytes) is no data, so it is the uncompressed size that says.
+            // bytes) is no data, so it is the uncompressed size that says. Whether a real writer stores a folder with bytes is not known.
             if entry.size != 0 {
                 return Err(
                     corrupt(format!("the folder {} holds {} bytes of data, and a folder has none", entry.name.escape_debug(), entry.size)).into()
@@ -992,5 +980,5 @@ fn read_bounded(
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../unit-tests/crates/container/src/zip/read/tests.rs"]
+mod tests;

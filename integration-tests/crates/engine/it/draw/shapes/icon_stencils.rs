@@ -3,6 +3,8 @@
 //! `shape.actions`, `shape.run_action`, `edit.undo` and the saves. Each spec's inventory (SV1), units (SV2) and every master's M20 vector are checked
 //! against the numbers the specs give (`icon_stencils/vectors.rs`), never against DiaCraft's own tables.
 
+mod vectors;
+
 use diacraft_doc::{CellAddr, Document, Owner, Resolver, SectionKey, SheetRef};
 use diacraft_engine::Session;
 use diacraft_engine::draw::{connection_points, shape_frame, shown_text_view};
@@ -10,9 +12,7 @@ use diacraft_engine::stencil::work;
 use serde_json::{Value, json};
 
 use crate::snapshot;
-use crate::stencil_open::Dir;
-
-mod vectors;
+use crate::stencil::store::stencil_open::Dir;
 use vectors::{FIRST_WORDS, KEYS, STENCILS, VECTORS};
 
 const MM: f64 = 25.4;
@@ -205,6 +205,7 @@ fn sv1_search_finds_each_master_by_its_name_its_first_word_and_its_import_key_wh
 }
 
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "the icon table's fixture index is below 160, exact in f64")]
 fn sv1_a_drawing_that_names_the_reference_master_drops_diacrafts() {
     let mut s = blank("metric");
     for (n, (reference, id, name)) in KEYS.iter().enumerate() {
@@ -219,6 +220,7 @@ fn sv1_a_drawing_that_names_the_reference_master_drops_diacrafts() {
 // ---- SV2: the units --------------------------------------------------------------------------------------------------------------------
 
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "the icon table's fixture index is below 160, exact in f64")]
 fn sv2_with_no_us_size_known_each_master_drops_at_its_metric_size_in_a_us_drawing_too() {
     for units in ["us", "metric"] {
         let mut s = blank(units);
@@ -279,6 +281,7 @@ fn m20_each_master_drops_at_its_box_with_four_points_the_first_at_the_middle_of_
 // ---- the picture: editable geometry, the drawing mode, the caption ----------------------------------------------------------------------
 
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "the icon table's fixture index is below 160, exact in f64")]
 fn each_master_draws_its_picture_as_editable_relative_rows_inside_its_box_with_no_text_on_drop() {
     let mut s = blank("metric");
     for (n, (_, _, master, _, _)) in VECTORS.iter().enumerate() {
@@ -322,7 +325,7 @@ fn each_master_draws_its_picture_as_editable_relative_rows_inside_its_box_with_n
     }
 }
 
-/// **Typing on a dropped icon puts the words on the group** (owner rulings 2026-11-30): the group is the text edit target, so `shape.set_text`
+/// **Typing on a dropped icon puts the words on the group** : the group is the text edit target, so `shape.set_text`
 /// on it keeps the words there, and no member holds them.
 #[test]
 fn typing_on_a_dropped_icon_puts_the_words_on_the_group() {
@@ -346,7 +349,7 @@ fn the_caption_block_hangs_under_the_picture_an_inch_wide_and_the_group_holds_th
     let mut s = blank("metric");
     let id = drop(&mut s, "icons-bugs", "icons-bugs.bee", 3.0, 3.0);
     let (doc, p) = (s.document().unwrap(), page(&s));
-    // The words are the group's (owner rulings 2026-11-30): the group is the text edit target, and no member holds a block.
+    // The words are the group's : the group is the text edit target, and no member holds a block.
     let group = doc.shape(&doc.find_shape(Owner::Page(p), id).unwrap()).unwrap().clone();
     assert!(group.sheet.cell("IsTextEditTarget").is_none(), "the group takes typing by default");
     assert_eq!(direct(doc, p, id, "IsTextEditTarget"), 1.0, "typing on the group stays on the group");
@@ -436,6 +439,7 @@ fn listing_and_searching_the_icons_build_no_geometry_and_a_drop_builds_one_maste
 // ---- files -----------------------------------------------------------------------------------------------------------------------------
 
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "the icon table's fixture index is below 160, exact in f64")]
 fn each_sample_reopens_from_diacraft_vsdx_and_odg_as_its_group_of_two_with_its_strokes_as_editable_geometry_and_its_caption() {
     for ext in ["diacraft", "vsdx", "odg"] {
         let mut s = blank("metric");
@@ -476,7 +480,7 @@ fn each_sample_reopens_from_diacraft_vsdx_and_odg_as_its_group_of_two_with_its_s
     }
 }
 
-/// **An icon's caption on the group rides through an `.odg` on both writer paths** (owner rulings 2026-11-30): the model writer (Save As
+/// **An icon's caption on the group rides through an `.odg` on both writer paths** : the model writer (Save As
 /// to an `.odg`) and a save into an opened `.odg` each keep the group's words on the group, in its face and nowhwere else.
 #[test]
 fn an_icons_caption_on_the_group_rides_through_an_odg_on_both_writer_paths() {
@@ -507,7 +511,7 @@ fn an_icons_caption_on_the_group_rides_through_an_odg_on_both_writer_paths() {
     );
 }
 
-/// **An icon's caption on the group rides through `.vsdx` and `.diacraft`** (owner rulings 2026-11-30).
+/// **An icon's caption on the group rides through `.vsdx` and `.diacraft`** .
 #[test]
 fn an_icons_caption_on_the_group_rides_through_vsdx_and_diacraft() {
     for ext in ["diacraft", "vsdx"] {

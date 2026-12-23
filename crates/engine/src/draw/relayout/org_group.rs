@@ -1,28 +1,18 @@
-//! Org chart positions as real groups (owner ruling 2026-11-29; `docs/editing-commands.md`, "The Organization Chart"): what a position group is
-//! made of, and how a command finds the position a shape belongs to. Every rule is **ours** unless it names a source; the design lists them.
+//! Org chart positions as real groups: what a position group is made of, and how a command finds a shape's position (`docs/commands/diagrams.md`
+//! "What a position is", ours).
 //!
-//! * **The two forms.** A position is of the **group form** when its `Type` is `Group` and it has at least one member, and of the **single form** otherwise (the
-//!   six 0.2.5 masters, a `Foreign` shape with a picture, a group with no members). [`form`] reads it from the shape each time: there is no stamp and no flag.
-//! * **The parts** (revised 2026-11-30, census CM9). Each member of a DiaCraft position master holds the user row [`PART_ROW`], whose value names its
-//!   [`Part`]: `frame` (where the picture is drawn), `name` and `title` (a member whose own text holds the name or the title) and `look` (anything else drawn). [`parts`] reads
-//!   them on the position's tree, **to [`MAX_PART_DEPTH`] levels below the group, in pre-order, at most [`MAX_PART_SHAPES`] shapes in all and [`MAX_MEMBERS`] direct members**
-//!   (the reference's Belt nests its name three levels down), of each shape's own sheet or through the master shape it stands for. **The `frame` is a direct member**: a
-//!   `frame` row deeper is a `look`. A member with no part row is a `look`, except that in a group with no `frame` the first direct member holding a picture (`ForeignData`
-//!   with a picture) is the frame: a reference drawing's position with a picture. An unknown value, a value longer than [`MAX_PART_CHARS`] characters, and a second `frame`,
-//!   `name` or `title` are `look`s. Code finds a member by its part, never by its place in the list or its name.
-//! * **The words.** [`text_homes`] gives a position's two homes, the name's and the title's: the `name` member if the tree has one, else the position; the `title`
-//!   member if the tree has one, else the position (Belt's: the title on the group, the name on a nested member; Compact's: both on members; a single shape's: both on it), and
-//!   whether each holds its word as a field (found by the formula of its `Field` row, [`field_role`]). An edit that writes a position group's Shape Data brings the shown form of
-//!   the fields of its tree up to date in the same step ([`refresh_fields_after_edit`], provisional).
-//! * **The name's two places are one** (ours; census: the reference's name typed into a position is its Shape Data `Name`, and a `Name` edit shows in the position). The words
-//!   typed into a position's name are its `Name` data in the step of the edit ([`typed_to_data`]), and a name given in Shape Data is the characters of a name that is no field
-//!   ([`data_to_words`]), whichever the position's family, so a change of family or style shows the same name in every family, Compact's line included.
-//! * **The title's two places are one** (ours, the rule for the title: the same code, the `Title` row). A title typed on a position's title is its `Title` data, and a `Title`
-//!   edit is the characters of a title that is no field, in every family. A title that stands in a text with a field that is not its own (Spacious's department) is left as typed.
-//! * **Finding.** [`position_of`] takes the `ID` of a position or of any of its members at any depth, looks it up by the page's index, and gives the position at the
-//!   top of the page that holds it, or refuses in words when that is no position.
-//! * **Limits.** Parts are read on at most [`MAX_MEMBERS`] direct members, [`MAX_PART_SHAPES`] shapes and [`MAX_PART_DEPTH`] levels, with a bounded stack;
-//!   a part value is read to [`MAX_PART_CHARS`] characters; [`position_of`] goes up a path that the index never makes longer than [`MAX_SHAPE_DEPTH`]. Nothing here recurses.
+//! * [`form`]: a group with members is of the group form, any other position of the single form. [`parts()`]: each member names its
+//!   [`Part`] in the user row [`PART_ROW`], read in pre-order to [`MAX_PART_DEPTH`] levels, [`MAX_PART_SHAPES`] shapes and
+//!   [`MAX_MEMBERS`] direct members, a value to [`MAX_PART_CHARS`] characters: a member is found by its part, never by its place or name.
+//! * [`text_homes()`]: the name's and the title's homes, each with whether it shows a field ([`field_role`]); words typed in a home are
+//!   the `Name` or `Title` data. [`position_of`]: the position at the top of the page that holds a shape, by the page's
+//!   index. Nothing here recurses.
+
+mod parts;
+mod text_homes;
+
+pub use parts::Parts;
+pub use text_homes::TextHomes;
 
 use std::sync::Arc;
 
@@ -47,6 +37,9 @@ pub const MAX_PART_SHAPES: usize = 64;
 /// The longest a part's value is read as, in characters: a longer value is a `look`.
 pub const MAX_PART_CHARS: usize = 32;
 
+/// The parts, in the order of [`Part::name`]'s words.
+const PARTS: [Part; 4] = [Part::Frame, Part::Name, Part::Title, Part::Look];
+
 /// The most parts of a home's text looked through for its field.
 pub(super) const MAX_TEXT_PARTS: usize = 1_024;
 
@@ -55,7 +48,6 @@ pub(super) const MAX_TEXT_PARTS: usize = 1_024;
 /// The most shapes whose fields one edit refreshes through their positions' data.
 const MAX_REFRESHED: usize = 1_024;
 
-/// **The fields follow the data** (provisional): after an edit, the positions of the group form whose Shape Data (`Property` rows of their own) the edit
 /// The most shapes of a position's tree whose texts one edit compares ([`texts_differ`]).
 const MAX_COMPARED: usize = MAX_PART_SHAPES;
 
@@ -81,8 +73,6 @@ pub enum Part {
     Look,
 }
 
-/// The parts, in the order of [`Part::name`]'s words.
-pub const PARTS: [Part; 4] = [Part::Frame, Part::Name, Part::Title, Part::Look];
 /// A shape of a position group's tree whose part was read.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Member {
@@ -95,8 +85,6 @@ pub struct Member {
     pub depth: usize,
 }
 
-    /// Whether the tree holds more shapes than [`MAX_PART_SHAPES`], or shapes deeper than [`MAX_PART_DEPTH`] levels: those are drawing only.
-    /// Whether the group holds more direct members than [`MAX_MEMBERS`], more shapes than [`MAX_PART_SHAPES`] or shapes deeper than [`MAX_PART_DEPTH`] levels: a style
 /// Which word a field of a position's text shows, told by the formula of its `Field` row.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Role {
@@ -133,10 +121,11 @@ pub enum Carry {
     Held,
     /// Nowhere: the position has no `frame` (Compact's), so the picture is not kept.
     Dropped,
+}
 
 impl Part {
     /// The value of [`PART_ROW`] that names the part.
-    pub fn name(self) -> &'static str {
+    pub(super) fn name(self) -> &'static str {
         match self {
             Part::Frame => "frame",
             Part::Name => "name",
@@ -147,7 +136,7 @@ impl Part {
 
     /// The part a value of [`PART_ROW`] names: the word, blanks around it and the case of its letters aside. `None` for any other value and for one longer than
     /// [`MAX_PART_CHARS`] characters.
-    pub fn parse(value: &str) -> Option<Part> {
+    fn parse(value: &str) -> Option<Part> {
         if value.chars().nth(MAX_PART_CHARS).is_some() {
             return None;
         }
@@ -177,8 +166,6 @@ pub fn form(doc: &Document, at: &ShapeRef) -> Form {
 
 fn is_group(shape: &Shape) -> bool {
     shape.kind == ShapeType::Group && !shape.children.is_empty()
-}
-
 }
 
 fn part_addr() -> CellAddr {
@@ -313,13 +300,13 @@ pub fn field_role(formula: &str) -> Option<Role> {
 }
 
 /// The role of field `ix` of the shape `sheet`: its `Field` row's `Value` formula, its own or inherited.
-pub fn field_role_at(resolver: &Resolver<'_>, sheet: &SheetRef, ix: u32) -> Option<Role> {
+pub(super) fn field_role_at(resolver: &Resolver<'_>, sheet: &SheetRef, ix: u32) -> Option<Role> {
     let found = resolver.resolve(sheet, &CellAddr::in_row("Field", None, RowKey::Ix(ix), "Value"))?;
     field_role(found.formula.cell?.formula.text()?)
 }
 
 /// The `Field` row of the shape `at` (its own or inherited) whose formula gives it `role`, at most [`MAX_TEXT_PARTS`] rows looked at: its `IX` and its formula.
-pub fn field_row(doc: &Document, at: &ShapeRef, role: Role) -> Option<(u32, String)> {
+pub(crate) fn field_row(doc: &Document, at: &ShapeRef, role: Role) -> Option<(u32, String)> {
     let resolver = Resolver::new(doc);
     let rows = resolver.effective_rows(&SheetRef::Shape(at.clone()), &diacraft_doc::SectionKey::new("Field", None))?;
     rows.iter().take(MAX_TEXT_PARTS).find_map(|row| {
@@ -350,9 +337,10 @@ pub fn text_homes(doc: &Document, at: &ShapeRef) -> TextHomes {
     TextHomes { name: home(parts.name(), Role::Name), title: home(parts.title(), Role::Title) }
 }
 
+/// **The fields follow the data** (DiaCraft's reading): after an edit, the positions of the group form whose Shape Data (`Property` rows of their own) the edit
 /// changed have the shown form of every field of their trees' shapes worked out again, in the same edit and undo step: a `name` member's field `Sheet.<group>!Prop.Name` shows
 /// the name a Shape Data edit gave the group (refreshes a shape's own fields only). The pages and the shapes the edit did not touch are passed by their shared
-/// allocations; at most [`MAX_REFRESHED`] shapes are refreshed for one edit, the rest keeping their texts until `text.update_fields`. A refresh that cannot be made leaves the
+/// allocations; at most `MAX_REFRESHED` shapes are refreshed for one edit, the rest keeping their texts until `text.update_fields`. A refresh that cannot be made leaves the
 /// texts as they were. A shape that moved in the page's list is looked at as changed.
 pub fn refresh_fields_after_edit(before: &Document, doc: &mut Document) {
     let mut work: Vec<(u32, Vec<ShapeRef>)> = Vec::new();
@@ -365,7 +353,7 @@ pub fn refresh_fields_after_edit(before: &Document, doc: &mut Document) {
             continue;
         }
         // Only the chunks of the page's list that the edit did not share are looked into, each beside the chunk in the same place before: a drop on a page of
-        // 20,000 shapes looks at the one chunk it wrote, not at every shape (DROP-PAGE-SCAN's count of the list's reads).
+        // 20,000 shapes looks at the one chunk it wrote, not at every shape (the reads of the list are counted).
         let (now, old) = (page.shapes.chunk_arcs(), was.shapes.chunk_arcs());
         let mut refs: Vec<ShapeRef> = Vec::new();
         let mut place = 0_usize;
@@ -533,7 +521,7 @@ pub(super) fn data_words(doc: &Document, at: &ShapeRef, role: Role) -> String {
 }
 
 /// **Typing**: the words typed into the name (or the title) of the position `at` are its `Name` (or `Title`) Shape Data too, so that the two never differ. The
-/// word is where [`text_homes`] puts it. A text that holds both words of a position (a position of the single form, a group with no member for either) is not told apart: a name is taken
+/// word is where [`text_homes()`] puts it. A text that holds both words of a position (a position of the single form, a group with no member for either) is not told apart: a name is taken
 /// from it only when it is the name's field that the text held (`was` says so: the text the home held before the edit, when it held that field; the text of the Staff card's one line),
 /// and the title's it did not, and a title from it never. A text that also holds a field that shows another word (Spacious's department over its title) is not told apart either. A home that
 /// holds the word's field now has the typed characters taken out and keeps the field, which shows the data; one that held it and was typed over whole gets the text it had back. Any other
@@ -648,8 +636,6 @@ fn follow_words(before: &Document, doc: &mut Document, page: u32, at: &ShapeRef)
 fn same_data(a: &Shape, b: &Shape) -> bool {
     let data = |s: &Shape| s.sheet.sections.iter().filter(|x| x.name.as_str() == "Property").cloned().collect::<Vec<_>>();
     Arc::ptr_eq(&a.sheet, &b.sheet) || data(a) == data(b)
-}
-
 }
 
 /// Takes the picture off the position `at` of `page` before a change of master makes its members again (Change Position Type and Change Family): the

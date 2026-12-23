@@ -1,3 +1,5 @@
+//! What a design that follows a field draws of it.
+
 /// What a design that follows a field draws of it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Follows {
@@ -16,4 +18,3 @@ impl Follows {
         }
     }
 }
-

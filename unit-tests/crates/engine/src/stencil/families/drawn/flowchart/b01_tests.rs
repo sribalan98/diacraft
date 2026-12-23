@@ -1,6 +1,5 @@
-//! Basic Flowchart against: the test vectors BF-nn.V1 to and the facts of each master's M5, M7, M10, M11, M13 and M14,
+//! Basic Flowchart against its specification: its test vectors (BF-nn.V1) and the facts it gives of each master (M5, M7, M10, M11, M13, M14),
 //! held through the commands a person's program runs. The expected values are written out here from the spec.
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use serde_json::{Value, json};
 
@@ -362,7 +361,7 @@ fn connector(s: &mut Session, answer: &Value) -> Connector {
 
 /// On the connector's own path: the Dynamic connector the reference hides in the stencil is DiaCraft's connector, asked for with the flowchart context. A start and no end
 /// gives the diagonal of 35.92 mm; no connection point; no `Actions` row (the window's connector menu holds Right-Angle, Straight, Curved and Reset Connector); 8 pt centred text;
-/// V5: the layer Connector; M12: `ObjType` 2 and `GlueType` 2. The window's Connector tool sends the context `tool` (`ui-egui/tests/it/connector_flowchart.rs`).
+/// V5: the layer Connector; M12: `ObjType` 2 and `GlueType` 2. The window's Connector tool sends the context `tool` (`integration-tests/crates/ui-egui/it/stencils/connector_flowchart.rs`).
 #[test]
 fn bf_15_a_flowchart_connector_is_the_reference_dynamic_connector() {
     let mut s = blank();

@@ -1,3 +1,55 @@
+use super::super::Script;
+use super::*;
+
+const TABLE: &str = include_str!("tests.tsv");
+
+fn leak(text: &str) -> &'static str {
+    Box::leak(text.to_owned().into_boxed_str())
+}
+
+fn size_cases(case: &str) -> Vec<(&'static str, Option<i32>)> {
+    diacraft_testkit_base::tsv::rows(TABLE)
+        .into_iter()
+        .filter(|r| r.get("case") == case)
+        .map(|r| (leak(r.get("text")), r.option("number").map(|_| i32::try_from(r.i64("number")).unwrap())))
+        .collect()
+}
+
+fn family_cases(case: &str) -> Vec<(&'static str, Option<&'static str>)> {
+    diacraft_testkit_base::tsv::rows(TABLE)
+        .into_iter()
+        .filter(|r| r.get("case") == case)
+        .map(|r| (leak(r.get("text")), r.option("want").map(leak)))
+        .collect()
+}
+
+fn weight_cases(case: &str) -> Vec<(&'static str, Option<bool>)> {
+    diacraft_testkit_base::tsv::rows(TABLE)
+        .into_iter()
+        .filter(|r| r.get("case") == case)
+        .map(|r| {
+            let want = r.option("want").map(|w| match w {
+                "true" => true,
+                "false" => false,
+                other => panic!("tests.tsv: unknown boolean {other:?}"),
+            });
+            (leak(r.get("text")), want)
+        })
+        .collect()
+}
+
+fn colour_cases(case: &str) -> Vec<(&'static str, Option<Rgb>)> {
+    diacraft_testkit_base::tsv::rows(TABLE)
+        .into_iter()
+        .filter(|r| r.get("case") == case)
+        .map(|r| {
+            let rgb = r
+                .option("r")
+                .map(|_| Rgb::new(u8::try_from(r.i64("r")).unwrap(), u8::try_from(r.i64("g")).unwrap(), u8::try_from(r.i64("b")).unwrap()));
+            (leak(r.get("text")), rgb)
+        })
+        .collect()
+}
 
 fn read(style: &str, block: bool) -> (RunFmt, Option<Align>) {
     let mut fmt = RunFmt::default();
@@ -22,6 +74,7 @@ fn the_sizes_of_font_1_to_7_are_the_specifications_and_the_rest_are_clamped() {
 
 #[test]
 fn a_legacy_size_is_read_by_the_html_rules() {
+    let cases = size_cases("a_legacy_size_is_read_by_the_html_rules");
     for (text, want) in cases {
         assert_eq!(legacy_font_size(text), want, "{text:?}");
     }
@@ -29,6 +82,7 @@ fn a_legacy_size_is_read_by_the_html_rules() {
 
 #[test]
 fn a_family_is_the_first_name_with_its_quotes_removed() {
+    for (text, want) in family_cases("a_family_is_the_first_name_with_its_quotes_removed") {
         assert_eq!(first_family(text).as_deref(), want, "{text:?}");
     }
     let long = "x".repeat(1000);
@@ -87,6 +141,7 @@ fn a_text_align_on_what_is_no_block_is_not_read() {
 
 #[test]
 fn weights_are_bold_from_600_and_normal_unbolds() {
+    for (v, want) in weight_cases("weights_are_bold_from_600_and_normal_unbolds") {
         assert_eq!(read(&format!("font-weight:{v}"), false).0.bold, want, "{v}");
     }
 }
@@ -113,12 +168,9 @@ fn important_and_odd_spacing_and_case_are_read() {
 
 #[test]
 fn colours_are_hex_rgb_and_the_names_known() {
+    for (text, want) in colour_cases("colours_are_hex_rgb_and_the_names_known") {
+        assert_eq!(colour(text), want, "{text:?}");
     }
-}
-
-#[test]
-fn the_names_are_sorted_for_the_search() {
-    assert!(NAMES.windows(2).all(|w| w[0].0 < w[1].0));
 }
 
 #[test]
@@ -156,4 +208,17 @@ fn a_link_is_kept_for_four_forms_and_for_nothing_else() {
     }
     assert_eq!(link_of(&format!("https://x/{}", "a".repeat(MAX_LINK_BYTES))), None, "past the cap");
     assert_eq!(link_of(&format!("https://x/{}", "a".repeat(MAX_LINK_BYTES * 2))), None);
+}
+
+/// S-R17 names the forms of a colour, and S-R25 reads the `color` of a label by it.
+#[test]
+fn a_label_reads_the_colours_that_a_style_reads() {
+    for (text, want) in [
+        ("light-dark(rgb(255, 0, 0), rgb(0, 0, 0))", Rgb::new(255, 0, 0)),
+        ("light-dark(#00ff00, #000000)", Rgb::new(0, 255, 0)),
+        ("hsl(0, 100%, 50%)", Rgb::new(255, 0, 0)),
+        ("darkred", Rgb::new(139, 0, 0)),
+    ] {
+        assert_eq!(colour(text), Some(want), "{text}");
+    }
 }

@@ -1,23 +1,24 @@
 //! The hand-drawn look of a whole drawing: `document.sketch`.
 //!
 //! The switch writes **styles**: `SketchEnabled` on the root style and on every style that holds one, and on the root the four values a sketch reads. Every shape that holds no setting
-//! of its own follows, one added later too, so there is no mark and nothing to do when a shape is added. Only two kinds of cell of a shape are written: a background design's shape
-//! that holds no `SketchEnabled` gets the 0 that keeps it plain, and what a shape caches of a style's value (`F="Inh"`) follows the style, since a drawing reads the cache
-//! first. A shape that holds a setting of its own keeps it and is counted ((d), until it is known what the reference application does).
+//! of its own follows, one added later too, so there is no mark and nothing to do when a shape is added. Only one kind of cell of a shape is written: what a shape caches of a style's value
+//! (`F="Inh"`) follows the style, since a drawing reads the cache first. A shape that holds a setting of its own keeps it and is counted (until it is known what the reference
+//! application does). The shapes of a page design follow the styles as any other, but for the ground (`diacraft_render::is_plain_ground`) and the
+//! Sketch Paper, which holds a 0 of its own.
 
 use diacraft_calc::Since;
 use diacraft_doc::{
-    Cell, CellAddr, CellEdit, CellWrite, Document, FormulaSlot, MAX_SHAPE_DEPTH, Member, Owner, Resolver, Shape, ShapeRef, SheetRef, Source,
-    Value as CellValue, WriteOrigin, WriteOutcome,
+    CachedUnit, Cell, CellAddr, CellEdit, CellWrite, Document, FormulaSlot, MAX_SHAPE_DEPTH, Member, Owner, Resolver, Shape, ShapeRef, SheetRef,
+    Source, Value as CellValue, WriteOrigin, WriteOutcome,
 };
 use serde_json::{Value, json};
 
-use super::params::{optional_bool, optional_number};
-use super::{CommandSpec, has_document};
 use crate::Session;
-use crate::draw::decor::{is_background_design, sketch_off_cell};
+use crate::cmd::params::{optional_bool, optional_number};
+use crate::cmd::{CommandSpec, has_document};
+use crate::draw::decor::is_background_design;
 use crate::error::{Result, bad, failed};
-use crate::formatting::{LookReader, look_eval_ctx};
+use crate::formatting::{LookReader, look_eval_ctx, number_text};
 
 const ID: &str = "document.sketch";
 /// The root style, which every chain of styles ends on.
@@ -43,19 +44,19 @@ struct Asked {
 /// One write of a cell.
 type Write = (SheetRef, CellWrite);
 
-pub(super) fn specs() -> Vec<CommandSpec> {
+pub(in crate::cmd) fn specs() -> Vec<CommandSpec> {
     vec![cmd!(
         "document.sketch",
         "Hand-Drawn",
         ["Design", "Hand-Drawn"],
         None,
-        "on: boolean, true draws the whole drawing as if by hand and false draws it plain again. Writes SketchEnabled on the root style and on every style that holds one, in one undo step (none when nothing changes). \
-         No shape's own SketchEnabled is written, deleted or overridden, a shape added later follows the styles, and the shapes of a background design stay plain. \
-         Answers {on, styles_changed, kept_own} and, when kept_own is above 0, says, the words of the status bar: styles_changed counts the styles written and kept_own the shapes, members of groups included and design shapes not, whose own SketchEnabled (theirs or their master shape's) says other than on; \
-         amount: whole number, optional, from 0 to 25 (a number outside is held to the range), the curve of the sketch, written on the root style when on is true (5 where the root holds no value of its own but a file's); \
-         line: number, optional, from 0 to 100, the percent the sketched line changes, written when on is true (20); \
-         fill: number, optional, from 0 to 100, the percent the sketched fill changes, written when on is true (20); \
-         weight: number, optional, from 0 to 50, points added to the weight of a sketched line, written when on is true (0)",
+        "on: boolean, true draws the whole drawing as if by hand and false draws it plain again. Writes SketchEnabled on the root style and on every style that holds one, in one undo step \
+         (none when nothing changes). No shape's own SketchEnabled is written, deleted or overridden, a shape added later follows the styles, and so do the shapes of a page design. \
+         The ground of a design and the Sketch Paper stay plain. Answers {on, styles_changed, kept_own} and, when kept_own is above 0, says, the words of the status bar. Its styles_changed counts the styles written. Its kept_own counts \
+         the shapes, members of groups included and design shapes not, whose own SketchEnabled (theirs or their master shape's) says other than on; amount: whole number, optional. It runs \
+         from 0 to 25 (a number outside is held to the range). It is the curve of the sketch, written on the root style when on is true (5 where the root holds no value of its own but a \
+         file's); line: number, optional, from 0 to 100 (a number outside is held to the range). It is the percent the sketched line changes, written when on is true (20); fill: number, optional, from 0 to 100 (a number outside is held to the range), the percent the \
+         sketched fill changes, written when on is true (20); weight: number, optional, from 0 to 50 (a number outside is held to the range). It is the points added to the weight of a sketched line, written when on is true (0)",
         has_document,
         document_sketch
     )]
@@ -93,10 +94,6 @@ fn style_cell(old: Option<&Cell>, text: &str, unit: Option<&str>) -> Cell {
     }
     cell.value = Some(CellValue::from_text(text));
     cell
-}
-
-fn number_text(n: f64) -> String {
-    CellValue::from_number(n).map_or_else(|| "0".to_owned(), |v| v.text().to_owned())
 }
 
 /// The write that leaves the style `id` with `text` in `name`, when that is not what it holds.
@@ -171,28 +168,23 @@ fn cache_write(res: &Resolver<'_>, sheet: &SheetRef, shape: &Shape, name: &str) 
     if held.value.as_ref() == Some(&value) {
         return None;
     }
-    let edit = CellEdit::Cached { value, error: None, unit: held.unit.clone() };
+    let edit = CellEdit::Cached { value, error: None, unit: CachedUnit::Keep };
     Some((sheet.clone(), CellWrite { addr, edit, origin: WriteOrigin::Evaluation }))
 }
 
-/// What the switch writes on shapes, read from the drawing with its styles written: the 0 of a background design's shape that holds none, and the caches of the styles' values.
+/// What the switch writes on shapes, read from the drawing with its styles written: the caches of the styles' values.
 fn shape_writes(doc: &Document) -> Vec<Write> {
     let res = Resolver::new(doc);
     let mut writes: Vec<Write> = Vec::new();
     for (at, shape) in every_shape(doc) {
-        let on_a_page = matches!(at.owner, Owner::Page(_));
         let sheet = SheetRef::Shape(at);
-        if on_a_page && is_background_design(shape) && !holds_its_own(&res, &sheet) {
-            let edit = CellEdit::Cell(sketch_off_cell());
-            writes.push((sheet.clone(), CellWrite { addr: CellAddr::direct(ENABLED), edit, origin: WriteOrigin::Drawing }));
-            continue;
-        }
         writes.extend(std::iter::once(ENABLED).chain(VALUES.iter().map(|v| v.0)).filter_map(|name| cache_write(&res, &sheet, shape, name)));
     }
     writes
 }
 
-/// The shapes of the pages, members of groups too, whose own `SketchEnabled` says other than the switch `on` ((d)). A background design's shapes are not counted.
+/// The shapes of the pages, group members too, whose own `SketchEnabled` says other than the switch `on`.
+/// A background design's shapes are not counted.
 fn kept_own(doc: &Document, on: bool) -> usize {
     let mut ctx = look_eval_ctx();
     let reader = LookReader::new(doc, &mut ctx);

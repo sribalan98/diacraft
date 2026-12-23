@@ -1,5 +1,14 @@
+//! A picture of a page, drawn and uploaded.
+
+use std::time::Duration;
+
+use egui::{Rect, TextureHandle, pos2};
+
+use super::Coverage;
+
 /// A picture of a page, drawn and uploaded.
 pub struct PageImage {
+    pub(super) texture: TextureHandle,
     pub page: u32,
     pub revision: u64,
     pub generation: u64,
@@ -13,10 +22,9 @@ pub struct PageImage {
     pub lit: usize,
     /// How many shapes and text blocks it left out for want of time (the frame's time, the text's time, or the characters of text).
     pub left_out: usize,
-    /// It was drawn at rest and left something out for want of time, and asking again may reach further.
-    pub short: bool,
-    /// Which asking it was: 0 for the first, then the times it was asked for again.
-    pub attempt: u8,
+    /// Which asking for it comes next and when, by the window's clock: only for a picture drawn at rest that left something out, while asking
+    /// again may reach further.
+    pub again: Option<(u8, Duration)>,
 }
 
 impl PageImage {
@@ -31,4 +39,3 @@ impl PageImage {
         Rect::from_min_max(at(self.covers.x0, self.covers.y1), at(self.covers.x1, self.covers.y0))
     }
 }
-

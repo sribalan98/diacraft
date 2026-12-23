@@ -17,7 +17,7 @@ use diacraft_engine::{EngineError, Session};
 use diacraft_native::{Kind, State, WriteOptions};
 use serde_json::json;
 
-use crate::native_common::Dir;
+use crate::support::native_common::Dir;
 
 const SCENARIO: &str = "NATIVE_ENGINE_MEMORY_SCENARIO";
 
@@ -120,15 +120,19 @@ fn child() {
     let dir = Dir::new();
     println!("\nSTART VmSize={}KiB", status_kib("VmSize"));
     match scenario.as_str() {
+        "alone" => alone(&dir),
+        "beside" => beside(&dir),
+        "save_beside" => save_beside(&dir),
+        "two_sessions" => two_sessions(&dir),
+        "stamp_no_room" => stamp_no_room(&dir),
         "kept_read" => kept_read(&dir),
         "template_beside" => template_beside(&dir),
         other => panic!("no scenario {other}"),
     }
 }
 
-/// The blocker of the re-review: a VSDX drawing is opened and **everything in it is edited** (a move of every shape, enough times that the history's own limit of bytes lets go of
 // A file of 340 MB of two parts that nothing models: the package is within the file cap, and a session alone opens it and gives its part back as bytes.
-        "alone" => {
+fn alone(dir: &Dir) {
     let path = dir.write("big.diacraft", &big_package(2, 170 << 20));
     let mut s = Session::new();
     let result = s.execute("file.open", &json!({ "path": path }));
@@ -137,9 +141,10 @@ fn child() {
     assert_eq!(s.document().unwrap().parts.len(), 2);
     assert_eq!(result.unwrap()["file"]["skipped_count"], 2);
 }
+
 // The same file beside what the rest of the process holds (another session's drawing and its history, as a hold of 1.9 GB): the read is given what is left of the budget, and a
 // file that needs more is refused in words that say what is held. The open drawing is as it was.
-        "beside" => {
+fn beside(dir: &Dir) {
     let path = dir.write("big.diacraft", &big_package(2, 170 << 20));
     let mut s = Session::new();
     s.execute("file.new", &json!({})).unwrap();
@@ -164,8 +169,9 @@ fn child() {
     let opened = s.execute("file.open", &json!({ "path": path }));
     assert!(opened.is_ok(), "{}", how(&opened));
 }
+
 // A save beside what the rest of the process holds, of a drawing that is not small: it is refused in words and writes nothing, and the same drawing saves once the hold is given back.
-        "save_beside" => {
+fn save_beside(dir: &Dir) {
     let mut s = Session::new();
     s.execute("file.new", &json!({})).unwrap();
     let doc = heavy_document(1, 120 << 20);
@@ -193,16 +199,14 @@ fn child() {
     assert!(saved.is_ok(), "alone it saves: {}", how(&saved));
     assert!(diacraft_native::sniff(&dir.read("out.diacraft")).is_some());
 }
+
 // Two sessions, each with a drawing; the one opens a file of 200 MB beside the other, in a process that holds both: opened, or refused in words, and the other session is untouched.
-        "two_sessions" => {
+fn two_sessions(dir: &Dir) {
     let path = dir.write("big.diacraft", &big_package(1, 200 << 20));
     let mut a = Session::new();
     a.execute("file.new", &json!({})).unwrap();
     for k in 0..200 {
-                a.execute(
-                    "shape.drop",
-                    &json!({"master": "rectangle", "page": 1, "x": 1.0 + f64::from(k % 40) * 0.2, "y": 1.0 + f64::from(k / 40) * 0.5}),
-                )
+        a.execute("shape.drop", &json!({"master": "rectangle", "page": 1, "x": 1.0 + f64::from(k % 40) * 0.2, "y": 1.0 + f64::from(k / 40) * 0.5}))
             .unwrap();
     }
     let others = Hold::new(1_500_000_000);
@@ -210,12 +214,7 @@ fn child() {
     b.execute("file.new", &json!({})).unwrap();
     let held_before = diacraft_engine::memory::held();
     let result = b.execute("file.open", &json!({ "path": path }));
-            println!(
-                "\nRESULT two_sessions class={} VmHWM={}KiB VmPeak={}KiB held={held_before}",
-                how(&result),
-                status_kib("VmHWM"),
-                status_kib("VmPeak")
-            );
+    println!("\nRESULT two_sessions class={} VmHWM={}KiB VmPeak={}KiB held={held_before}", how(&result), status_kib("VmHWM"), status_kib("VmPeak"));
     // Asserted: beside the other session's drawing and a hold of 1.5 GB the file of 200 MB is refused for memory, in words, and the other session is untouched.
     match &result {
         Err(EngineError::CannotOpen { problem, .. }) => assert_eq!(problem.word(), "out_of_memory", "{}", how(&result)),
@@ -228,10 +227,11 @@ fn child() {
     assert!(opened.is_ok(), "{}", how(&opened));
     assert_eq!(a.document().unwrap().pages.iter().next().unwrap().shapes.len(), 200);
 }
+
 // (c): the pass that makes the content stamp is made only when it fits beside what the process holds. A VSDX file is opened, and the rest of the process holds 1.7 GB, which
 // leaves no room for the tree of a part (the room is 1,622,855,680 bytes): the stamp is none, no pass is made, and the drawing reads as edited. The answer is kept, not asked again.
-        "stamp_no_room" => {
-            let path = dir.write("a.vsdx", &crate::native_common::vsdx_drawing());
+fn stamp_no_room(dir: &Dir) {
+    let path = dir.write("a.vsdx", &crate::support::native_common::vsdx_drawing());
     let mut s = Session::new();
     s.execute("file.open", &json!({ "path": path })).unwrap();
     assert!(s.content_stamp_pending());
@@ -249,6 +249,8 @@ fn child() {
     assert_eq!(t.stamp_work().passes, 1);
     println!("\nRESULT stamp_no_room class=ok VmHWM={}KiB VmPeak={}KiB", status_kib("VmHWM"), status_kib("VmPeak"));
 }
+
+/// A VSDX drawing is opened and **everything in it is edited** (a move of every shape, enough times that the history's own limit of bytes lets go of
 /// the step that held the document the drawing was read as, so that **only the pending stamp holds it**), and saved; a second file is then opened beside it. The document the stamp keeps
 /// is memory the process holds, and is counted: the read is given what is left of the budget beside it, which holds a file of 150 MB, so it **opens, and the child does not abort**. The save made no pass, and the
 /// drawing still reads as edited when it is asked.
@@ -318,7 +320,8 @@ fn template_beside(dir: &Dir) {
 /// Runs the child's `scenario` under `ulimit -v limit_kib`: whether it ended well, and what it printed.
 fn run_child(scenario: &str, limit_kib: u64) -> (bool, String) {
     let exe = std::env::current_exe().expect("the path of this test binary");
-    let script = format!("ulimit -v {limit_kib} && exec \"$0\" --exact native_memory::child --ignored --nocapture --test-threads=1");
+    let script =
+        format!("ulimit -v {limit_kib} && exec \"$0\" --exact io::formats::nativefile::native_memory::child --ignored --nocapture --test-threads=1");
     let out = Command::new("/bin/sh").arg("-c").arg(script).arg(exe).env(SCENARIO, scenario).output().expect("run /bin/sh");
     let (stdout, stderr) = (String::from_utf8_lossy(&out.stdout).into_owned(), String::from_utf8_lossy(&out.stderr).into_owned());
     if !out.status.success() {

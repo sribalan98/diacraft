@@ -1,16 +1,32 @@
 //! The test vectors, as data: each builds the bytes the spec composes and asserts what it expects.
 //! The assertions are on the display list in frame coordinates (device pixels from the frame's top-left corner).
 
+#![allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_precision_loss,
+    reason = "test vectors write fixed-width record fields (metafile R24) and use known small sizes"
+)]
+
 use diacraft_metafile::{Detail, Error, Format, Paint, Placement, parse, sniff};
 
 use crate::build::*;
 use crate::inspect::*;
 
+const V38_BLUE_STORED: [u8; 4] = [0xFF, 0x00, 0x00, 0xFF];
+const V38_RED_STORED: [u8; 4] = [0x00, 0x00, 0xFF, 0xFF];
 
 // A picture of 100 by 100 units whose path-gradient brush has the boundary rectangle (20, 10) to (60, 30).
 const LIGHT: [u8; 4] = [0x30, 0xC0, 0x30, 255];
 const DARK: [u8; 4] = [0x08, 0x1F, 0x0E, 255];
 const BOUNDARY: [[f32; 2]; 4] = [[20.0, 10.0], [60.0, 10.0], [60.0, 30.0], [20.0, 30.0]];
+
+/// A bitmap record builder: the DIB and the record's `ySrc`, giving the record's bytes.
+type RecordBuilder = fn(&(Vec<u8>, Vec<u8>), i32) -> Vec<u8>;
+
+/// One bitmap record of V38: its name, its builder, and whether its source is the DIB itself.
+type BitmapRecordCase = (&'static str, RecordBuilder, bool);
+
 /// `H`, `HP`, a blue square in EMF+, then the GDI half (a red brush on the right half).
 fn records_3(extra_before_fill: Option<Vec<u8>>) -> Vec<Vec<u8>> {
     let blue = argb(0, 0, 255, 255);
@@ -135,6 +151,18 @@ fn a_type_no_reader_knows_makes_a_dual_file_play_its_emf_half() {
 }
 
 #[test]
+fn the_emf_half_of_a_dual_file_is_played_without_a_word_about_a_misplaced_header() {
+    // `BeginContainer` with rectangles is not played, so the file's EMF records draw it; its EMF+ header is where it belongs.
+    let unplayed = c(&[p(0x4027, 0, &f32s(&[0.0, 0.0, 10.0, 10.0, 0.0, 0.0, 10.0, 10.0]))]);
+    let mut recs = vec![hp(), unplayed];
+    recs.extend(gdi_red_right_half());
+    let pic = parse(&emf(&recs)).unwrap();
+    assert_eq!(fills(&pic).len(), 1, "{:?}", pic.report);
+    assert_eq!(pic.report.first(), Some(Detail::GdiFallback));
+    assert!(!pic.report.entries().iter().any(|e| e.0 == Detail::EmfPlusMisplaced), "{:?}", pic.report);
+}
+
+#[test]
 fn the_same_in_an_emf_plus_only_file_draws_what_it_can_and_reports_it() {
     let mut recs = records_3(Some(c(&[p(0x40F0, 0, &[])])));
     recs[0] = hp_flags(0x0000);
@@ -184,6 +212,18 @@ fn a_matrix_put_first_by_modify_world_transform_mode_2() {
         let pic = parse(&emf(&recs)).unwrap();
         let pt = inks(&pic)[0].points[0];
         assert!(near(pt[0], want), "mode {mode}: {pt:?}");
+    }
+}
+
+#[test]
+fn a_reset_of_the_world_transform_ignores_the_matrix_the_record_carries() {
+    let moved = r(35, &f32s(&[1.0, 0.0, 0.0, 1.0, 30.0, 20.0]));
+    for unused in [[0.0f32; 6], [f32::NAN; 6]] {
+        let reset = r(36, &[f32s(&unused), u32s(&[1])].concat());
+        let pic = parse(&emf(&[moved.clone(), reset, r(27, &i32s(&[0, 0])), r(54, &i32s(&[10, 0]))])).unwrap();
+        let ink = inks(&pic);
+        assert_eq!(ink.len(), 1, "{ink:?}");
+        assert!(near(ink[0].points[0][0], 0.0) && near(ink[0].points[0][1], 0.0), "matrix {unused:?}: the line starts at (0, 0): {ink:?}");
     }
 }
 
@@ -270,7 +310,7 @@ fn pen_object(id: u16, flags: u32, style: Option<u32>) -> Vec<u8> {
 
 #[test]
 fn a_dashed_pen_reads_its_dash_lengths_with_or_without_a_line_style() {
-    // The reference app's dashed pen (flags 0x198) carries the lengths and no LineStyle; before the fix it read as solid.
+    // The reference app's dashed pen (flags 0x198) carries the lengths and no LineStyle; it reads as dashed.
     for (flags, style) in [(0x198u32, None), (0x1B8, Some(5))] {
         let draw = p(0x4015, 0x0001, &u32s(&[0]));
         let recs = vec![hp(), c(&[line_path_object(1), pen_object(0, flags, style)]), c(&[draw])];
@@ -288,6 +328,48 @@ fn a_dashed_pen_reads_its_dash_lengths_with_or_without_a_line_style() {
         assert!(near(stroke.miter_limit, 2.0), "flags {flags:#x}: miter limit {}", stroke.miter_limit);
         assert!(near(stroke.dash_offset, 0.0), "flags {flags:#x}: offset {}", stroke.dash_offset);
     }
+}
+
+/// A dashed pen of `id`, 1 px wide, with dash lengths 8 and 4: the cap of its two ends, and the cap of its dashes (`DashedLineCapType`), if the pen
+/// carries one.
+fn capped_dashed_pen(id: u16, cap: u32, dash_cap: Option<u32>) -> Vec<u8> {
+    let flags = 0x1AE | if dash_cap.is_some() { 0x40 } else { 0 };
+    let mut d = u32s(&[0xDBC0_1002, 0, flags, 0]);
+    d.extend(f32s(&[1.0]));
+    d.extend(u32s(&[cap, cap, 2, 5]));
+    d.extend(u32s(dash_cap.as_slice()));
+    d.extend(f32s(&[0.0]));
+    d.extend(u32s(&[2]));
+    d.extend(f32s(&[8.0, 4.0]));
+    d.extend(u32s(&[0xDBC0_1002, 0, argb(0, 0, 0, 255)]));
+    p(0x4008, 0x0200 | id, &d)
+}
+
+/// A pen's dash is as long as its entry whatever the caps are: a round dash cap is drawn inside it, and the caps of the line's ends are not the
+/// dashes'.
+#[test]
+fn a_dash_is_seen_as_long_as_its_entry_under_every_cap() {
+    let mut wrong = Vec::new();
+    for (cap, dash_cap) in [(0, None), (0, Some(0)), (0, Some(2)), (2, None), (2, Some(0)), (2, Some(2))] {
+        let draw = p(0x4015, 0x0001, &u32s(&[0]));
+        let recs = vec![hp(), c(&[line_path_object(1), capped_dashed_pen(0, cap, dash_cap)]), c(&[draw])];
+        let pic = parse(&emf(&recs)).unwrap();
+        let stroke = pic
+            .items
+            .iter()
+            .find_map(|i| match &i.drawn {
+                diacraft_metafile::Drawn::Path(p) => p.stroke.clone(),
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("caps {cap} and {dash_cap:?}: the path is stroked"));
+        // A cap that is not flat adds half the line's width at each end of a dash.
+        let caps = if stroke.cap == diacraft_metafile::Cap::Butt { 0.0 } else { stroke.width };
+        let seen = [stroke.dashes[0] + caps, stroke.dashes[1] - caps];
+        if !near(seen[0], 8.0) || !near(seen[1], 4.0) {
+            wrong.push(format!("caps {cap}, dash cap {dash_cap:?}: a dash of {} and a gap of {}", seen[0], seen[1]));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
 /// An EMF+ image object of a metafile (`kind` 5 for a Dual one) holding `data`.
@@ -312,6 +394,22 @@ fn a_metafile_inside_the_image_object_maps_its_pixels_one_to_one_into_the_source
     let f = fills(&pic);
     assert_eq!(f.len(), 1, "{f:?}");
     assert!(near(f[0].0[0], 60.0) && near(f[0].0[1], 35.0), "the nested pixel (50, 25) lands at (60, 35): {f:?}");
+}
+
+#[test]
+fn a_nested_metafile_whose_frame_starts_away_from_the_corner_fills_the_parallelogram() {
+    // The nested frame is the pixels (40, 20) to (140, 70), and the source rectangle is that frame.
+    let inner_head = Head { frame: [1000, 500, 3500, 1750], bounds: [40, 20, 139, 69], ..Head::default() };
+    let inner = emf_with(&inner_head, &[r(43, &i32s(&[90, 45, 91, 46]))]);
+    let draw = p(
+        0x401B,
+        0x0001,
+        &[u32s(&[0xFFFF_FFFF, 2]), f32s(&[40.0, 20.0, 100.0, 50.0]), u32s(&[3]), f32s(&[10.0, 10.0, 110.0, 10.0, 10.0, 60.0])].concat(),
+    );
+    let pic = parse(&emf(&[hp(), c(&[metafile_image(1, 4, &inner)]), c(&[draw])])).unwrap();
+    let f = fills(&pic);
+    assert_eq!(f.len(), 1, "{f:?}");
+    assert!(near(f[0].0[0], 60.0) && near(f[0].0[1], 35.0), "the middle of the nested frame lands at (60, 35): {f:?}");
 }
 
 #[test]
@@ -480,6 +578,201 @@ fn the_gradient_of_the_emf_plus_half_is_drawn_and_the_masks_of_the_gdi_half_are_
     assert!(pic.report.is_empty(), "{:?}", pic.report);
 }
 
+/// The 10 by 10 32-bit DIB with header height `height`: bottom-up at 10, top-down at -10. Stored rows 0 to 4 are blue and 5 to 9 red.
+fn dib_10_by_10(height: i32) -> (Vec<u8>, Vec<u8>) {
+    let mut info = u32s(&[40]);
+    info.extend(i32s(&[10, height]));
+    info.extend(u16s(&[1, 32]));
+    info.extend(u32s(&[0, 400, 0, 0, 0, 0]));
+    let mut bits = Vec::new();
+    for row in 0..10 {
+        let px = if row < 5 { V38_BLUE_STORED } else { V38_RED_STORED };
+        for _ in 0..10 {
+            bits.extend_from_slice(&px);
+        }
+    }
+    (info, bits)
+}
+
+/// The `EMR_BITBLT`: destination (0, 0, 10, 5), source (0, `y_src`, 10, 5), `SRCCOPY`.
+fn bit_blt_record(dib: &(Vec<u8>, Vec<u8>), y_src: i32) -> Vec<u8> {
+    let (info, bits) = dib;
+    let mut f = i32s(&[0, 0, 10, 5]);
+    f.extend(i32s(&[0, 0, 10, 5]));
+    f.extend(u32s(&[0x00CC_0020]));
+    f.extend(i32s(&[0, y_src]));
+    f.extend(f32s(&[1.0, 0.0, 0.0, 1.0, 0.0, 0.0]));
+    f.extend(u32s(&[0, 0]));
+    f.extend(u32s(&[100, info.len() as u32, 100 + info.len() as u32, bits.len() as u32]));
+    f.extend(info);
+    f.extend(bits);
+    r(76, &f)
+}
+
+/// The `EMR_STRETCHBLT`: as `EMR_BITBLT`, with the source size (10, 5).
+fn stretch_blt_record(dib: &(Vec<u8>, Vec<u8>), y_src: i32) -> Vec<u8> {
+    let (info, bits) = dib;
+    let mut f = i32s(&[0, 0, 10, 5]);
+    f.extend(i32s(&[0, 0, 10, 5]));
+    f.extend(u32s(&[0x00CC_0020]));
+    f.extend(i32s(&[0, y_src]));
+    f.extend(f32s(&[1.0, 0.0, 0.0, 1.0, 0.0, 0.0]));
+    f.extend(u32s(&[0, 0]));
+    f.extend(u32s(&[108, info.len() as u32, 108 + info.len() as u32, bits.len() as u32]));
+    f.extend(i32s(&[10, 5]));
+    f.extend(info);
+    f.extend(bits);
+    r(77, &f)
+}
+
+/// The `EMR_ALPHABLEND`: as `EMR_STRETCHBLT`, with constant alpha 255 and no per-pixel alpha.
+fn alpha_blend_record(dib: &(Vec<u8>, Vec<u8>), y_src: i32) -> Vec<u8> {
+    let (info, bits) = dib;
+    let mut f = i32s(&[0, 0, 10, 5]);
+    f.extend(i32s(&[0, 0, 10, 5]));
+    f.extend([0x00, 0x00, 0xFF, 0x00]);
+    f.extend(i32s(&[0, y_src]));
+    f.extend(f32s(&[1.0, 0.0, 0.0, 1.0, 0.0, 0.0]));
+    f.extend(u32s(&[0, 0]));
+    f.extend(u32s(&[108, info.len() as u32, 108 + info.len() as u32, bits.len() as u32]));
+    f.extend(i32s(&[10, 5]));
+    f.extend(info);
+    f.extend(bits);
+    r(114, &f)
+}
+
+/// The `EMR_STRETCHDIBITS`: destination (0, 0, 10, 5), source (0, `y_src`, 10, 5), `SRCCOPY`.
+fn stretch_dibits_record(dib: &(Vec<u8>, Vec<u8>), y_src: i32) -> Vec<u8> {
+    let (info, bits) = dib;
+    let mut f = i32s(&[0, 0, 10, 5]);
+    f.extend(i32s(&[0, 0, 0, y_src, 10, 5]));
+    f.extend(u32s(&[80, info.len() as u32, 80 + info.len() as u32, bits.len() as u32]));
+    f.extend(u32s(&[0, 0x00CC_0020]));
+    f.extend(i32s(&[10, 5]));
+    f.extend(info);
+    f.extend(bits);
+    r(81, &f)
+}
+
+/// The colour of every image row the bitmap item's source rectangle takes; the two halves are each one colour.
+fn bitmap_source_colour(pic: &diacraft_metafile::Picture) -> [u8; 4] {
+    assert!(pic.report.is_empty(), "{:?}", pic.report);
+    let item = pic
+        .items
+        .iter()
+        .find_map(|i| match &i.drawn {
+            diacraft_metafile::Drawn::Bitmap(b) => Some(b),
+            _ => None,
+        })
+        .expect("a bitmap item");
+    let diacraft_metafile::Image::Rgba { width, data, .. } = &item.image else { panic!("decoded pixels") };
+    let src = item.src.expect("a source rectangle");
+    assert!(near(src[0], 0.0) && near(src[2], 10.0) && near(src[3], 5.0), "source rectangle {src:?}");
+    let stride = usize::try_from(*width).unwrap() * 4;
+    let top = src[1].round() as usize;
+    let colour = [data[top * stride], data[top * stride + 1], data[top * stride + 2], data[top * stride + 3]];
+    for row in 1..5 {
+        let at = (top + row) * stride;
+        assert_eq!([data[at], data[at + 1], data[at + 2], data[at + 3]], colour, "row {row} of the source rectangle: {src:?}");
+    }
+    colour
+}
+
+/// The bitmap records the crate draws: the device-source ones, and the DIB-source `EMR_STRETCHDIBITS`.
+fn drawn_bitmap_records() -> [BitmapRecordCase; 4] {
+    [
+        ("EMR_BITBLT", bit_blt_record, false),
+        ("EMR_STRETCHBLT", stretch_blt_record, false),
+        ("EMR_ALPHABLEND", alpha_blend_record, false),
+        ("EMR_STRETCHDIBITS", stretch_dibits_record, true),
+    ]
+}
+
+/// The records that carry a `DIBBITBLT` or `DIBSTRETCHBLT` of `dib`: the source (0, `y_src`, 10, 5) to (0, 0, 10, 5), `SRCCOPY`.
+fn wmf_device_blits(dib: &(Vec<u8>, Vec<u8>), y_src: i16) -> [(&'static str, Vec<u8>); 2] {
+    let (info, bits) = dib;
+    let rop = u32s(&[0x00CC_0020]);
+    let bit_blt = w(0x0940, &[rop.clone(), i16s(&[y_src, 0, 5, 10, 0, 0]), info.clone(), bits.clone()].concat());
+    let stretch_blt = w(0x0B41, &[rop, i16s(&[5, 10, y_src, 0, 5, 10, 0, 0]), info.clone(), bits.clone()].concat());
+    [("META_DIBBITBLT", bit_blt), ("META_DIBSTRETCHBLT", stretch_blt)]
+}
+
+/// A WMF's device-source records count the source's rows from the picture's top, whether the DIB is bottom-up (red above
+/// blue) or top-down (blue above red).
+#[test]
+fn a_wmf_blit_counts_its_source_rows_from_the_pictures_top_in_both_row_orders() {
+    let window = [w(0x020B, &i16s(&[0, 0])), w(0x020C, &i16s(&[10, 10]))];
+    for (height, top, bottom) in [(10, RED, BLUE), (-10, BLUE, RED)] {
+        for (y_src, want) in [(0, top), (5, bottom)] {
+            for (name, record) in wmf_device_blits(&dib_10_by_10(height), y_src) {
+                let pic = parse(&wmf(&[&window[..], &[record]].concat())).unwrap();
+                assert_eq!(bitmap_source_colour(&pic), want, "{name}, height {height}, YSrc {y_src}");
+            }
+        }
+    }
+}
+
+/// A bottom-up 10 by 10 DIB is red above blue, source rectangle (0, 0, 10, 5). Device-source records count `ySrc` from
+/// the picture's top and draw red; `EMR_STRETCHDIBITS` counts from the DIB's lower-left corner and draws blue. `ySrc` 5 swaps them.
+#[test]
+fn a_bottom_up_source_rectangle_counts_from_the_pictures_top_only_for_device_source_records() {
+    let dib = dib_10_by_10(10);
+    for (name, record, dib_source) in drawn_bitmap_records() {
+        for (y_src, want) in [(0, if dib_source { BLUE } else { RED }), (5, if dib_source { RED } else { BLUE })] {
+            let pic = parse(&emf(&[record(&dib, y_src)])).unwrap();
+            assert_eq!(bitmap_source_colour(&pic), want, "{name}, ySrc {y_src}");
+        }
+    }
+}
+
+/// The same bytes with header height -10, top-down, so the picture is blue above red. Every record counts `ySrc` from the
+/// picture's top and draws blue; `ySrc` 5 draws red.
+#[test]
+fn a_top_down_source_rectangle_starts_at_the_pictures_top_for_every_bitmap_record() {
+    let dib = dib_10_by_10(-10);
+    for (name, record, _) in drawn_bitmap_records() {
+        for (y_src, want) in [(0, BLUE), (5, RED)] {
+            let pic = parse(&emf(&[record(&dib, y_src)])).unwrap();
+            assert_eq!(bitmap_source_colour(&pic), want, "{name}, ySrc {y_src}");
+        }
+    }
+}
+
+/// A device-source record names its source rectangle in the source's own logical units, and `XformSrc` takes those to its pixels. Moved
+/// down by 5, the rectangle at `ySrc` 0 takes the rows that `ySrc` 5 takes without a move.
+#[test]
+fn the_source_transform_of_a_device_source_record_moves_its_source_rectangle() {
+    let dib = dib_10_by_10(10);
+    for (name, record, dib_source) in drawn_bitmap_records() {
+        if dib_source {
+            continue;
+        }
+        let mut moved = record(&dib, 0);
+        moved[72..76].copy_from_slice(&5.0f32.to_le_bytes());
+        let pic = parse(&emf(&[moved])).unwrap();
+        assert_eq!(bitmap_source_colour(&pic), BLUE, "{name}");
+    }
+}
+
+#[test]
+fn a_source_transform_that_turns_or_slants_is_told_and_leaves_the_source_rectangle() {
+    let dib = dib_10_by_10(10);
+    for (name, record, dib_source) in drawn_bitmap_records() {
+        if dib_source {
+            continue;
+        }
+        let mut slanted = record(&dib, 0);
+        slanted[56..60].copy_from_slice(&1.0f32.to_le_bytes());
+        let pic = parse(&emf(&[slanted])).unwrap();
+        assert!(pic.report.entries().iter().any(|e| e.0 == Detail::RecordSkipped), "{name}: {:?}", pic.report);
+        let src = pic.items.iter().find_map(|i| match &i.drawn {
+            diacraft_metafile::Drawn::Bitmap(b) => b.src,
+            _ => None,
+        });
+        assert_eq!(src, Some([0.0, 0.0, 10.0, 5.0]), "{name}");
+    }
+}
+
 /// MS-EMFPLUS's `RegionNodeCount` (§2.2.1.8) counts the child nodes, so a region of one node, an infinite leaf, has
 /// count 0: the 24-byte region the reference app's copies end with, and DiaCraft's Dual files. It is read, and `SetClipRegion` of it keeps
 /// the EMF+ half: no fallback to the GDI half. A count of 1 for the same node is read as before.
@@ -566,4 +859,28 @@ fn a_boundary_without_a_finite_point_keeps_the_centre_the_file_names() {
         assert_eq!(r[0].center, [40.0, 20.0], "{boundary:?}");
         assert!(r[0].basis.iter().all(|v| v.is_finite()), "{boundary:?}: {:?}", r[0].basis);
     }
+}
+
+/// Object 1: a path gradient of (20, 10) to (60, 30), red in the middle and blue around, with preset colours (flag 0x4): blue at the edge,
+/// green half way, red in the middle.
+fn preset_path_gradient() -> Vec<u8> {
+    let edge = argb(0, 0, 255, 255);
+    let middle = argb(255, 0, 0, 255);
+    let mut d = u32s(&[0xDBC0_1002, 3, 0x4, 0, middle]);
+    d.extend(f32s(&[40.0, 20.0]));
+    d.extend(u32s(&[1, edge, 4]));
+    d.extend(f32s(&[20.0, 10.0, 60.0, 10.0, 60.0, 30.0, 20.0, 30.0]));
+    d.extend(u32s(&[3]));
+    d.extend(f32s(&[0.0, 0.5, 1.0]));
+    d.extend(u32s(&[edge, argb(0, 255, 0, 255), middle]));
+    p(0x4008, 0x0101, &d)
+}
+
+#[test]
+fn a_path_gradient_with_preset_colours_draws_them_or_says_so() {
+    let pic = parse(&emf(&[hp(), c(&[preset_path_gradient(), plus_fill_with(1, [20.0, 10.0, 40.0, 20.0])])])).unwrap();
+    let r = radials(&pic);
+    assert_eq!(r.len(), 1, "{:?}", pic.report);
+    let green = r[0].stops.iter().any(|s| s.1 == GREEN);
+    assert!(green || !pic.report.is_empty(), "the green band is neither drawn nor reported: {:?}", r[0].stops);
 }

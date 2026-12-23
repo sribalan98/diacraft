@@ -7,8 +7,14 @@
 use std::collections::HashMap;
 use std::sync::LazyLock;
 
+use crate::stencil::dress::{FieldDef, FieldKind, More};
+use crate::stencil::family::Member;
+use crate::stencil::meta::{Size, Sizes};
+use crate::stencil::store::BASIC_SET;
+use crate::stencil::{MasterSpec, Outline, StencilSpec, index, shipped_stencils, tree};
 
 /// The stencils of the index that a listing shows, in its order; `None` for a build whose index cannot be read (the generator's own, after a conflict).
+pub(in crate::stencil) fn stencils() -> Option<&'static [StencilSpec]> {
     static MADE: LazyLock<Option<Vec<StencilSpec>>> =
         LazyLock::new(|| Some(index::records()?.iter().filter(|record| !record.bundled).filter_map(stencil_of).collect()));
     MADE.as_deref()
@@ -48,11 +54,13 @@ fn master_of(record: &'static index::Master) -> MasterSpec {
 }
 
 /// The sizes a source gives that make no variant, as the record holds them; `None` for none.
+pub(in crate::stencil) fn observed(us: Option<index::Size>, metric: Option<index::Size>) -> Option<Sizes> {
     let size = |(width, height): index::Size| Size { width, height };
     (us.is_some() || metric.is_some()).then(|| Sizes::Observed { us: us.map(size), metric: metric.map(size) })
 }
 
 /// The Shape Data rows a drop of the master of `record` puts on the page.
+pub(in crate::stencil) fn page_data(record: &'static index::Master) -> &'static [FieldDef] {
     static ROWS: LazyLock<HashMap<&'static str, Vec<FieldDef>>> = LazyLock::new(|| {
         let masters = index::records().unwrap_or_default().iter().flat_map(|stencil| stencil.masters.iter());
         let mut rows = HashMap::new();
@@ -78,3 +86,5 @@ fn field_of(field: &'static index::Field) -> FieldDef {
 }
 
 #[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/stencil/catalogue/records/tests.rs"]
+mod tests;

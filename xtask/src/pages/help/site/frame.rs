@@ -1,7 +1,25 @@
+//! The parts of the template page that every page takes.
+
+use super::read_page;
+use crate::pages::help::site_html::{attribute, escape};
+use std::path::Path;
+
 /// The page whose frame every generated page takes.
 const TEMPLATE_PAGE: &str = "site/browser.html";
 
 /// The parts of the template page that every page takes.
+pub(super) struct Frame {
+    /// The lines of its head.
+    pub(super) head: Vec<String>,
+    /// From `<body>` to the masthead: the link that skips to the content.
+    pub(super) opening: String,
+    pub(super) masthead: String,
+    pub(super) closing: String,
+    pub(super) footer: String,
+}
+
+impl Frame {
+    pub(super) fn read(root: &Path) -> Result<Frame, String> {
         let html = read_page(&root.join(TEMPLATE_PAGE))?.ok_or_else(|| format!("help: the template page {TEMPLATE_PAGE} is missing"))?;
         let head = region(&html, "<head>", "</head>")?;
         let head: Vec<String> = head.lines().map(str::to_owned).filter(|l| !matches!(l.trim(), "<head>" | "</head>")).collect();
@@ -20,6 +38,7 @@ const TEMPLATE_PAGE: &str = "site/browser.html";
 
     /// The head of a page: the template's, with the page's own title, description, social words and preloads, and no social card or data of the template's (the site's
     /// finishing makes the page's own).
+    pub(super) fn head(&self, title: &str, description: &str, preloads: &str) -> String {
         let (title, description) = (escape(title), attribute(description));
         let title_attr = title.replace('"', "&quot;");
         let mut out = String::new();
@@ -78,4 +97,3 @@ fn region<'a>(html: &'a str, open: &str, close: &str) -> Result<&'a str, String>
     let end = html.get(end..).and_then(|rest| rest.find('\n')).map_or(html.len(), |n| end + n + 1);
     html.get(start..end).ok_or_else(missing)
 }
-

@@ -2,83 +2,67 @@
 
 use diacraft_units::{Unit, parse_unit};
 
+const TABLE: &str = include_str!("parse.tsv");
+
 /// (text, unit): every suffix of the table in capitals, its `U` where that differs, and the extra spellings.
-const SPELLINGS: &[(&str, Unit)] = &[
-    ("IN", Unit::Inch),
-    ("IN_F", Unit::InchFine),
-    ("FT", Unit::Foot),
-    ("YD", Unit::Yard),
-    ("MI", Unit::Mile),
-    ("MI_F", Unit::MileFine),
-    ("NM", Unit::NauticalMile),
-    ("MM", Unit::Millimetre),
-    ("CM", Unit::Centimetre),
-    ("M", Unit::Metre),
-    ("KM", Unit::Kilometre),
-    ("DL", Unit::DrawingDefault),
-    ("DP", Unit::PageDefault),
-    ("PT", Unit::Point),
-    ("DT", Unit::TypeDefault),
-    ("P", Unit::Pica),
-    ("D", Unit::Didot),
-    ("C", Unit::Cicero),
-    ("DEG", Unit::Degree),
-    ("RAD", Unit::Radian),
-    ("DA", Unit::AngleDefault),
-    ("ED", Unit::ElapsedDay),
-    ("EH", Unit::ElapsedHour),
-    ("EM", Unit::ElapsedMinute),
-    ("ES", Unit::ElapsedSecond),
-    ("EW", Unit::ElapsedWeek),
-    ("DE", Unit::DurationDefault),
-    ("%", Unit::Percent),
-    ("PER", Unit::Percent),
-    // Acres and hectares, `U` being AC and HA, and the longer spellings the units page accepts.
-    ("ACRE", Unit::Acre),
-    ("AC", Unit::Acre),
-    ("ACRES", Unit::Acre),
-    ("HA", Unit::Hectare),
-    ("HA.", Unit::Hectare),
-    ("HECTARE", Unit::Hectare),
-    ("HECTARES", Unit::Hectare),
-    // The compound units, as `U` writes them, and the degree sign of a literal.
-    ("F_I", Unit::FeetInches),
-    ("AD", Unit::DegreesMinutesSeconds),
-    ("\u{b0}", Unit::DegreesMinutesSeconds),
-    ("C_D", Unit::CiceroDidot),
-    ("P_PT", Unit::PicaPoints),
-    // R29, the same sentence: "the reference page names these display units FEET/INCH, the degree sign, CICERO/DIDOT and PICAPOINTS", and the parser accepts the union
-    // of the spellings the sources show (How to read this file).
-    ("FEET/INCH", Unit::FeetInches),
-    ("CICERO/DIDOT", Unit::CiceroDidot),
-    ("PICAPOINTS", Unit::PicaPoints),
-    // DATE is a base of a multidimensional value, and the `U` of a date.
-    ("DATE", Unit::Date),
-    // The longer duration names and their short forms with a dot.
-    ("EWEEK", Unit::ElapsedWeek),
-    ("EDAY", Unit::ElapsedDay),
-    ("EHOUR", Unit::ElapsedHour),
-    ("EMINUTE", Unit::ElapsedMinute),
-    ("ESECOND", Unit::ElapsedSecond),
-    ("EW.", Unit::ElapsedWeek),
-    ("ED.", Unit::ElapsedDay),
-    ("EH.", Unit::ElapsedHour),
-    ("EM.", Unit::ElapsedMinute),
-    ("ES.", Unit::ElapsedSecond),
-];
+fn spellings() -> Vec<(String, Unit)> {
+    diacraft_testkit_base::tsv::rows(TABLE).into_iter().map(|row| (row.get("src").to_owned(), unit(row.get("unit")))).collect()
+}
+
+fn unit(name: &str) -> Unit {
+    match name {
+        "Unitless" => Unit::Unitless,
+        "Inch" => Unit::Inch,
+        "InchFine" => Unit::InchFine,
+        "Foot" => Unit::Foot,
+        "Yard" => Unit::Yard,
+        "Mile" => Unit::Mile,
+        "MileFine" => Unit::MileFine,
+        "NauticalMile" => Unit::NauticalMile,
+        "Millimetre" => Unit::Millimetre,
+        "Centimetre" => Unit::Centimetre,
+        "Metre" => Unit::Metre,
+        "Kilometre" => Unit::Kilometre,
+        "DrawingDefault" => Unit::DrawingDefault,
+        "PageDefault" => Unit::PageDefault,
+        "Point" => Unit::Point,
+        "TypeDefault" => Unit::TypeDefault,
+        "Pica" => Unit::Pica,
+        "Didot" => Unit::Didot,
+        "Cicero" => Unit::Cicero,
+        "Degree" => Unit::Degree,
+        "Radian" => Unit::Radian,
+        "AngleDefault" => Unit::AngleDefault,
+        "ElapsedDay" => Unit::ElapsedDay,
+        "ElapsedHour" => Unit::ElapsedHour,
+        "ElapsedMinute" => Unit::ElapsedMinute,
+        "ElapsedSecond" => Unit::ElapsedSecond,
+        "ElapsedWeek" => Unit::ElapsedWeek,
+        "DurationDefault" => Unit::DurationDefault,
+        "Percent" => Unit::Percent,
+        "Acre" => Unit::Acre,
+        "Hectare" => Unit::Hectare,
+        "FeetInches" => Unit::FeetInches,
+        "DegreesMinutesSeconds" => Unit::DegreesMinutesSeconds,
+        "CiceroDidot" => Unit::CiceroDidot,
+        "PicaPoints" => Unit::PicaPoints,
+        "Date" => Unit::Date,
+        other => panic!("parse.tsv: unknown unit {other:?}"),
+    }
+}
 
 #[test]
 fn every_spelling_of_the_spec_parses_to_its_unit() {
-    for (text, unit) in SPELLINGS {
-        assert_eq!(parse_unit(text), Some(*unit), "{text:?}");
+    for (text, unit) in spellings() {
+        assert_eq!(parse_unit(&text), Some(unit), "{text:?}");
     }
 }
 
 /// ABNF strings ignore letter case, so a suffix matches in any case (`13 in`, `Min(Width, Height)` style).
 #[test]
 fn a_suffix_matches_in_any_case() {
-    for (text, unit) in SPELLINGS {
-        assert_eq!(parse_unit(&text.to_lowercase()), Some(*unit), "{text:?} in lower case");
+    for (text, unit) in spellings() {
+        assert_eq!(parse_unit(&text.to_lowercase()), Some(unit), "{text:?} in lower case");
     }
     assert_eq!(parse_unit("In"), Some(Unit::Inch));
     assert_eq!(parse_unit("eWeek"), Some(Unit::ElapsedWeek));
@@ -182,7 +166,7 @@ fn all_lists_each_unit_once_and_the_spelling_table_reaches_every_unit() {
     }
     for unit in Unit::ALL {
         if unit != Unit::Unitless {
-            assert!(SPELLINGS.iter().any(|(_, u)| *u == unit), "no spelling in the table parses to {unit:?}");
+            assert!(spellings().into_iter().any(|(_, u)| u == unit), "no spelling in the table parses to {unit:?}");
         }
     }
 }

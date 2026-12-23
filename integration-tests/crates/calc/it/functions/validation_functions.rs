@@ -6,7 +6,7 @@
 
 use diacraft_calc::{Budget, CellError, EvalOptions, EvalResult, Value, evaluate_text, evaluate_text_with};
 use diacraft_doc::{CellAddr, CellEdit, Connect, Document, Owner, RowKey, SheetRef, WriteOrigin};
-use diacraft_testkit::build::{DocBuilder, PageBuilder, ShapeBuilder};
+use diacraft_testkit::build::{DocBuilder, MasterBuilder, PageBuilder, ShapeBuilder};
 
 use crate::relationships;
 
@@ -156,6 +156,18 @@ fn a_shape_is_on_a_layer_by_its_layer_member_list_and_a_page_has_the_layer_by_it
     assert_eq!(on(&doc, &shape(&doc, 1), "ONLAYER(\"Other\")"), Value::Bool(false));
     assert_eq!(on(&doc, &SheetRef::Page(1), "ONLAYER(\"Flowchart\")"), Value::Bool(true));
     assert_eq!(on(&doc, &SheetRef::Document, "ONLAYER(\"Flowchart\")"), Value::Error(CellError::Ref));
+}
+
+#[test]
+fn a_shape_is_on_no_layer_that_only_its_master_lists() {
+    let master = MasterBuilder::new().shape(ShapeBuilder::new(5).cell("LayerMember", "0"));
+    let page = PageBuilder::new()
+        .row_cell("Layer", None, RowKey::Ix(0), "Name", "Flowchart")
+        .row_cell("Layer", None, RowKey::Ix(0), "NameUniv", "Flowchart")
+        .shape(ShapeBuilder::new(1).master(1));
+    let doc = DocBuilder::new().master(1, master).page(1, page).build();
+    assert_eq!(on(&doc, &shape(&doc, 1), "ONLAYER(\"Flowchart\")"), Value::Bool(false));
+    assert_eq!(on(&doc, &SheetRef::Page(1), "ONLAYER(\"Flowchart\")"), Value::Bool(true), "the page has the layer");
 }
 
 #[test]

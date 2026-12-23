@@ -60,6 +60,7 @@ static FIELDS: [FieldDef; 2] = [
     FieldDef { row: "Cost", label: "Cost", kind: FieldKind::Currency, value: "", prompt: "" },
     FieldDef { row: "Owner", label: "Owner", kind: FieldKind::String, value: "", prompt: "" },
 ];
+
 static DRESS: Dress = Dress { obj_type: Some(1), data: &FIELDS, ..Dress::NONE };
 static DRESSED: More = More { dress: Some(&DRESS), hidden: false, brings: &[] };
 static HIDDEN_MORE: More = More { hidden: true, ..More::NONE };
@@ -71,6 +72,7 @@ static ACTIONS: [ActionRow; 5] = [
     ActionRow::new("Restore", "Restore size").runs("DOCMD(1312)").hidden_when("Width=User.DefaultWidth"),
     ActionRow::new("Ticked", "Ticked item").checked().hidden().does(Behaviour::Toggle { cell: Local::User("Note") }),
 ];
+
 static USERS: [UserRow; 4] = [
     UserRow { name: "DefaultWidth", value: UserValue::Width },
     UserRow { name: "DefaultHeight", value: UserValue::Height },
@@ -88,11 +90,14 @@ static OBSERVED_CATALOG: Catalog = Catalog {
     on_drop: Some(Dialog::LineEnds),
     ..Catalog::NONE
 };
+
 static VARIANT_CATALOG: Catalog =
     Catalog { sizes: Sizes::Variants { us: Size { width: 1.5, height: 1.0 }, metric: mm(30.0, 20.0) }, ..Catalog::NONE };
+
 /// The default size rows alone, for the masters whose drop takes another path (a connector, a group).
 static DEFAULT_SIZE: [UserRow; 2] =
     [UserRow { name: "DefaultWidth", value: UserValue::Width }, UserRow { name: "DefaultHeight", value: UserValue::Height }];
+
 static LINE_CATALOG: Catalog = Catalog {
     sizes: Sizes::Variants { us: Size { width: 1.0, height: 0.0 }, metric: mm(40.0, 0.0) },
     user: &DEFAULT_SIZE,
@@ -100,20 +105,18 @@ static LINE_CATALOG: Catalog = Catalog {
     points: Points::Observed(0),
     ..Catalog::NONE
 };
+
 static GROUP_CATALOG: Catalog =
     Catalog { sizes: Sizes::Variants { us: Size { width: 2.0, height: 1.0 }, metric: mm(60.0, 30.0) }, user: &DEFAULT_SIZE, ..Catalog::NONE };
 
 /// What the second stencil says of the connector: its own layer and observed length, and the cells a drop from it writes.
-static LINE_CONTEXT: Context = Context {
-    layers: Some(&["Connector"]),
-    sizes: Some(Sizes::Observed { us: None, metric: Some(mm(19.0, 0.0)) }),
-    instance: Some(line_instance),
-    ..Context::NONE
-};
+static LINE_CONTEXT: Context =
+    Context { layers: Some(&["Connector"]), sizes: Some(Sizes::Observed { us: None, metric: Some(mm(19.0, 0.0)) }), instance: Some(line_instance) };
 
 static QUICK_ONE: [&str; 5] = [VARIANTS, OBSERVED, LINE, HIDDEN, "syn-reg.none"];
 static ALSO_TWO: [&super::super::Folder; 1] = [&tree::BUSINESS_PROCESS];
 static MEMBERS_TWO: [Member; 3] = [Member::with(LINE, &LINE_CONTEXT), Member::of(OWN), Member::of(OBSERVED)];
+
 /// An id of the first stencil of exactly `bytes` bytes (past the 64 the lookups once took), which ends in the number of its length.
 pub fn long_id(bytes: usize) -> String {
     let tail = format!("-{bytes}");
@@ -121,7 +124,6 @@ pub fn long_id(bytes: usize) -> String {
     let fill = "x".repeat(bytes.saturating_sub(head.len() + tail.len()));
     format!("{head}{fill}{tail}")
 }
-
 
 /// The instance of the connector dropped from the second stencil: a heavier line, and a length of 19 mm.
 fn line_instance(_: &MasterSpec, units: Units, shape: &mut Shape) {

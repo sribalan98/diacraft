@@ -1,4 +1,4 @@
-//! DiaCraft's data in `.odg` files (the native format's design, 5.1, 5.3, 5.4 and 5.6; `docs/diacraft-format.md` 7.3). A drawing that holds VSDX data and is written as an `.odg`
+//! DiaCraft's data in `.odg` files (`docs/diacraft-format.md` 7.3). A drawing that holds VSDX data and is written as an `.odg`
 //! carries that data inside the file, so that it comes back when the file is read again: on a shape's own automatic style (tier 2), in DiaCraft's document file, and in the `DiaCraft/`
 //! entries. **Every read-back goes through the real reader (`read`) and every file through the real writer (`write_with`)**; a file another program edited is the written one changed by hand at
 //! the text of one part and packed again, so that the reader meets what such an edit leaves.
@@ -8,8 +8,8 @@ use diacraft_doc::{Document, Shape, TextPart};
 use diacraft_odg::package::Package;
 use diacraft_odg::{Limits, WriteOptions, read, write_with};
 
-use crate::carry_model::{assert_same_data, vsdx_data_of, vsdx_model};
-use crate::model_text::{chars, content_of, doc_with, first_shape, row, section};
+use crate::support::carry_model::{assert_same_data, vsdx_data_of, vsdx_model};
+use crate::write::model::text_model::model_text::{chars, content_of, doc_with, first_shape, row, section};
 
 pub(crate) fn written(doc: &Document) -> Vec<u8> {
     write_with(doc, None, &WriteOptions::default()).unwrap_or_else(|e| panic!("the writer refused: {e} ({})", e.class())).bytes
@@ -61,7 +61,9 @@ fn run_style(doc: &Document, starts: &str) -> Option<f64> {
     None
 }
 
-/// 2026-11-22: a carried item stands only while its stamp holds (the design's 5.4), and the stamp of a carried text covers its formatting as the markup says it,
+// ------------------------------------------------------------------------------------------------------------------------------ the stamp of a carried text
+
+/// **A carried item stands only while its stamp holds**, and the stamp of a carried text covers its formatting as the markup says it,
 /// not only its characters. A text DiaCraft made is carried with its rows, and written natively as spans of automatic text styles; a formatting edit made in another program changes the markup
 /// and not the characters, and the file wins.
 #[test]

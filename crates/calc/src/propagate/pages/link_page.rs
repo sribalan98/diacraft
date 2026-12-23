@@ -1,7 +1,31 @@
+//! What one page holds of the listing: the page it was made for (held, so that a pointer to it is none other's), and its sheets that name a page, in the order of a walk.
+
+use std::collections::HashSet;
+use std::sync::Arc;
+
+use diacraft_doc::{Document, Owner, Page, Sheet, SheetRef};
+
+use crate::eval::Evaluator;
+use crate::propagate::changes::SectionFormulas;
+use crate::propagate::index::{Replaced, replaced_in, same_formulas};
+use crate::recalc::walk_page;
+
+use super::{Entry, MasterShapes, Update, entry_of};
+
 /// What one page holds of the listing: the page it was made for (held, so that a pointer to it is none other's), and its sheets that name a page, in the order of a walk.
 #[derive(Debug)]
+pub(super) struct LinkPage {
+    pub(super) page: Arc<Page>,
+    pub(super) sheets: Vec<Entry>,
+    /// What the entries are charged, as accounted.
+    pub(super) bytes: u64,
+    /// The listing of the master shapes the instances were looked at under ([`LinkGlobal::epoch`](super::link_global::LinkGlobal::epoch)).
+    pub(super) epoch: u64,
+}
+
 impl LinkPage {
     /// The listing of `page`, made by a walk of its sheets. `None` when the budget ran out on the way.
+    pub(super) fn make(ev: &mut Evaluator<'_, '_>, doc: &Document, page: &Arc<Page>, masters: &MasterShapes, epoch: u64) -> Option<LinkPage> {
         let mut found = LinkPage { page: Arc::clone(page), sheets: Vec::new(), bytes: 0, epoch };
         let mut memo = SectionFormulas::default();
         let mut over = false;
@@ -23,6 +47,7 @@ impl LinkPage {
 
     /// Puts the listing right for `page`, which is another allocation than the one it was made for: only the sheets the edits since replaced are looked at again. [`Update::Remake`]
     /// when it is to be made again whole (the shapes are not the same shapes in the same places) or the budget ran out.
+    pub(super) fn bring_up_to_date(&mut self, ev: &mut Evaluator<'_, '_>, page: &Arc<Page>, masters: &MasterShapes) -> Update {
         let owner = Owner::Page(page.id);
         let mut replaced: Vec<Replaced> = Vec::new();
         if !Arc::ptr_eq(&self.page.sheet, &page.sheet) {
@@ -85,4 +110,3 @@ fn walk_order(sheet: &SheetRef) -> (u8, &[u32]) {
         _ => (2, &[]),
     }
 }
-

@@ -7,11 +7,15 @@ use std::collections::{BTreeMap, BTreeSet};
 use diacraft_engine::Session;
 use serde_json::{Value as Json, json};
 
-use crate::container::{assert_box, boxed, members};
-use crate::edit::{doc, drop_shape, route};
-use crate::odg_build::Dir;
-use crate::swimlane::{structure, user_text};
+use crate::draw::container::container::{assert_box, boxed, members};
+use crate::draw::container::swimlane::{structure, user_text};
+use crate::draw::shapes::edit::{doc, drop_shape, route};
+use crate::support::odg_build::Dir;
 use crate::{blank_session, check_session, run, snapshot};
+
+// ---- the kinds of the template --------------------------------------------------------------------
+
+const MM: f64 = 1.0 / 25.4;
 
 fn ids_of(list: &Json, key: &str) -> Vec<String> {
     list[key].as_array().unwrap().iter().map(|s| s["id"].as_str().unwrap().to_owned()).collect()
@@ -53,7 +57,7 @@ fn the_template_is_listed_with_its_page_and_its_stencils_and_a_drawing_started_f
     assert_eq!(st["phases"].as_array().unwrap().len(), 3);
     let (frame, lanes) = (u32::try_from(st["frame"].as_u64().unwrap()).unwrap(), lane_ids(&mut s));
     // As wide as the page less an inch, from half an inch in, 2 inches thick under the phase band.
-    // New structures start on Style No Fill 1 (owner ruling 2026-11-30): the frame keeps its title bar, as thick as its heading height (0.5 in), above its lists and its edge band, a third of it, to their left.
+    // New structures start on Style No Fill 1: the frame keeps its title bar, as thick as its heading height (0.5 in), above its lists and its edge band, a third of it, to their left.
     assert_box("the frame", boxed(doc(&s), frame), (0.5 - 0.5 / 3.0, 1.65, 10.5, 8.0 + 0.5));
     assert_box("lane 1", boxed(doc(&s), lanes[0]), (0.5, 5.65, 10.5, 7.65));
     assert_eq!(st["lanes"][0]["text"], "Function");
@@ -178,11 +182,11 @@ fn a_fourth_lane_inserted_in_the_template_is_on_the_page_because_the_page_grew_b
     assert_eq!(r["index"], 3);
     assert_eq!(lane_boxes(&mut s).len(), 4);
     assert_lanes_on_the_page(&mut s, "a fourth lane");
-    // Whole sheets of the printer paper (Letter, landscape: 11 by 8.5), as Auto Size grows any page.
-    assert_eq!(page_size(&mut s), (11.0, 17.0));
+    // By whole sheets of the printer paper (Letter, landscape: 11 by 8.5 less a quarter inch margin on each side, 8 up the page), as Auto Size grows any page.
+    assert_eq!(page_size(&mut s), (11.0, 16.5));
     // The structure was carried with the page's origin: the lanes keep their order and thickness, and the first lane is still 0.5 inch below the top of the page.
     let boxes = lane_boxes(&mut s);
-    assert!((boxes[0][3] - (17.0 - 0.5 - 0.35)).abs() < 1e-6, "the first lane's top: {boxes:?}");
+    assert!((boxes[0][3] - (16.5 - 0.5 - 0.35)).abs() < 1e-6, "the first lane's top: {boxes:?}");
     for lane in &boxes {
         assert!((lane[3] - lane[1] - 2.0).abs() < 1e-6, "every lane is 2 inches thick: {boxes:?}");
     }
@@ -197,7 +201,7 @@ fn a_lane_inserted_before_the_first_pushes_the_others_down_and_the_page_grows_fo
     run(&mut s, "swimlane.insert", json!({"lane": lanes[0], "where": "before"}));
     assert_eq!(lane_boxes(&mut s).len(), 4);
     assert_lanes_on_the_page(&mut s, "a lane before the first");
-    assert_eq!(page_size(&mut s), (11.0, 17.0));
+    assert_eq!(page_size(&mut s), (11.0, 16.5));
     check_session(&s).unwrap();
 }
 
@@ -220,7 +224,7 @@ fn a_lane_made_thicker_and_lanes_turned_over_their_diagonal_take_the_page_with_t
     let mut t = started();
     run(&mut t, "swimlane.orientation", json!({"orientation": "vertical"}));
     assert_lanes_on_the_page(&mut t, "vertical lanes");
-    assert_eq!(page_size(&mut t), (11.0, 17.0), "ten inches of lanes under the top margin: one more sheet");
+    assert_eq!(page_size(&mut t), (11.0, 16.5), "ten inches of lanes under the top margin: one more sheet");
 }
 
 #[test]
@@ -242,7 +246,8 @@ fn lanes_inserted_up_to_the_most_a_list_takes_all_stay_on_the_page_and_the_page_
     assert_lanes_on_the_page(&mut s, "256 lanes");
     let (w, h) = page_size(&mut s);
     assert_eq!(w, 11.0);
-    assert!((h / 8.5 - (h / 8.5).round()).abs() < 1e-9, "a whole number of sheets of 8.5 inches: {h}");
+    let more = (h - 8.5) / 8.0;
+    assert!((more - more.round()).abs() < 1e-9, "the sheet the page had and whole sheets of 8 inches more: {h}");
     check_session(&s).unwrap();
 }
 
@@ -256,10 +261,6 @@ fn a_page_with_auto_size_off_does_not_grow_for_a_lane_as_the_rule_says() {
     let boxes = lane_boxes(&mut s);
     assert!(boxes[3][1] < 0.0, "the fourth lane is past the bottom edge: {boxes:?}");
 }
-
-// ---- the kinds of the template --------------------------------------------------------------------
-
-const MM: f64 = 1.0 / 25.4;
 
 fn kind(variant: &str, units: &str) -> Session {
     let mut s = Session::isolated();
@@ -388,6 +389,7 @@ fn shared_process_in_us_units_is_three_lanes_of_10_5_by_1_25_inches_with_a_sampl
 }
 
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "the four lanes are indexed below four, exact in f64")]
 fn vertical_in_us_units_is_four_lanes_side_by_side_with_a_sample_of_eleven_shapes_and_twelve_connectors() {
     let mut s = kind("vertical", "us");
     assert_eq!(page_size(&mut s), (11.0, 8.5), "landscape, and no sheet was added");

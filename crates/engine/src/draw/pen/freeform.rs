@@ -1,15 +1,15 @@
-//! The Freeform tool: a stroke becomes one smooth curve, a `NURBSTo` row ("an irregular line"; the brief: "a smoothed spline (NURBS)").
+//! The Freeform tool: a stroke becomes one smooth curve, a `NURBSTo` row (`docs/commands/draw.md`).
 //!
-//! **The fit is the sibling apps'.** VectorCraft's pencil and brush fit a freehand stroke by simplifying it with the path library the Craft apps share, `craft-pathops`
-//! (`simplify_with`: a least-squares Bezier refit that keeps the corners sharper than a threshold and, with a smoothing, takes the jitter out first). The stroke is made a polyline
-//! and handed to it; what comes back is a chain of cubics. **What is ours is the row:** the chain is written as one `NURBSTo` row, degree 3, whose knots are those of a composite
-//! Bezier (each join is a whole number repeated three times, the form `Page.DrawBezier` stores), with every weight 1. The geometry crate reads it back as the
-//! chain it was made of, so the shape draws as the fit says, and a person can move its vertices.
+//! **The fit is the sibling apps'.** The stroke is made a polyline and handed to `simplify_with` of `craft-pathops`, the path library the Craft apps
+//! share and VectorCraft's pencil and brush fit with: a least-squares Bezier refit that keeps the corners sharper than a threshold and, with a
+//! smoothing, takes the jitter out first. **What is ours is the row:** the chain of cubics that comes back is one `NURBSTo` row, degree 3, whose
+//! knots are those of a composite Bezier (each join a whole number repeated three times, the form `Page.DrawBezier` stores), with every
+//! weight 1. The geometry crate reads it back as the chain it was made of, so the shape draws as the fit says and a person can move its
+//! vertices.
 //!
-//! **The smoothing** (0 to 1) is the spread of a Gaussian along the stroke, [`SMOOTH_SPREAD`] inches at 1, applied before the refit; **the tolerance** is how far the curve may stand
-//! from the (smoothed) stroke. The corner threshold is 60 degrees: a turn sharper than that stays a corner of the curve (a joint of the composite with no tangent in common).
-//! The specifications give no setting for either; they are ours (`docs/editing-commands.md`).
+//! The smoothing, the tolerance and the corner threshold are ours: the specifications give no setting for them.
 
+use craft_geom::PathData;
 use craft_pathops::{SimplifyOptions, simplify_with};
 use kurbo::{BezPath, PathEl, Point};
 
@@ -26,6 +26,8 @@ const CORNER_DEGREES: f64 = 60.0;
 
 /// The most cubics one stroke's curve may have (3 control points each): a bound on the row the curve is written as.
 pub(crate) const MAX_CUBICS: usize = 2_000;
+
+type Cubic = [Point; 4];
 
 /// The points of a stroke kept for the fit: the first, the last, and each point at least `gap` from the one kept before it. The hand's jitter between two samples a hair apart
 /// would otherwise be a turn of any angle at each, and every one a corner.
@@ -44,8 +46,6 @@ fn thinned(points: &[P], gap: f64) -> Vec<P> {
     }
     out
 }
-
-type Cubic = [Point; 4];
 
 fn lerp(a: Point, b: Point, t: f64) -> Point {
     Point::new(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t)
@@ -89,6 +89,7 @@ fn cubics_of(path: &BezPath) -> Option<Vec<Cubic>> {
 
 /// The knot at place `i` of the list a composite of `pieces` cubics writes: 0 four times, then each whole number up to `pieces` - 1 three times, then `pieces` once (the other
 /// three copies of the last knot are implied).
+#[expect(clippy::cast_precision_loss, reason = "a stroke holds at most MAX_CUBICS (2,000) pieces, exact in f64")]
 pub(crate) fn knot(i: usize, pieces: usize) -> f64 {
     if i < 4 {
         0.0
@@ -147,8 +148,8 @@ pub(super) fn draw(points: &[P], tolerance: f64, smoothing: f64) -> Result<Drawn
             polyline.line_to((q.0, q.1));
         }
     }
-    let options = SimplifyOptions::default().tolerance(tolerance).corner_angle_deg(CORNER_DEGREES).smooth(smoothing * SMOOTH_SPREAD);
-    let fitted = simplify_with(&polyline, &options);
+    let options = SimplifyOptions { tolerance, corner_angle_deg: CORNER_DEGREES, smooth: smoothing * SMOOTH_SPREAD, ..SimplifyOptions::default() };
+    let fitted = simplify_with(&PathData::from_bezpath(&polyline), &options).to_bezpath();
     let mut cubics = cubics_of(&fitted).ok_or_else(|| {
         Problem::bad(format!(
             "the stroke has too many corners to fit with one curve (more than {MAX_CUBICS} pieces): draw it in parts, or give a larger `tolerance`"
@@ -172,3 +173,7 @@ pub(super) fn draw(points: &[P], tolerance: f64, smoothing: f64) -> Result<Drawn
     let rect = bounds::bounds(&rows).ok_or_else(|| Problem::failed("the curve has no extent"))?;
     Ok(Drawn { rows, closed, rect })
 }
+
+#[cfg(kani)]
+#[path = "../../../../../kani-tests/crates/engine/src/draw/pen/freeform/kani_proofs.rs"]
+mod kani_proofs;

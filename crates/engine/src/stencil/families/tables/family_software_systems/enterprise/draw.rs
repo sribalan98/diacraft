@@ -1,4 +1,4 @@
-//! **Our own geometry of the 19 Enterprise Application masters**, written from the words about each look in
+//! **Our own geometry of the 19 Enterprise Application masters**, written from the words about each look
 //! (M18) and the points and handles it records (`facts.rs`). The devices are DiaCraft's own generic machines, no maker's model; a
 //! group of machines draws the single device three times.
 

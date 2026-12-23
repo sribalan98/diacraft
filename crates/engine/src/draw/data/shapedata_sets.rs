@@ -1,47 +1,21 @@
-//! Shape data sets: the named lists of field
-//! definitions a drawing keeps, and what the commands do with them.
+//! Shape data sets: the named lists of field definitions a drawing keeps, and what the commands do with them.
+//! The rules are in `docs/commands/data.md` "Shape data
+//! sets".
 //!
-//! **Where a set lives.** In the drawing's own [`diacraft_doc::ShapeDataSets`], since a set is no sheet. A set's field holds one text for each of ten cells; the text of its `LangID` is an LCID
-//! number where a shape's is a language tag, its Ask cell is called `Ask` where a shape's is `Verify`, and an empty `Type` is a string. A set read from a file keeps every text
-//! as written; a field made or changed here is written with its cells' values as text.
-//!
-//! **Apply** writes ordinary `Property` rows through the shape data writer ([`super::shapedata`]) and records the sets on the shape in `User.CPMSetList`, and the rows it put their fields in
-//! in `User.DiaCraftSetRows`. **Delete** takes away, from each shape whose marker names the set, the rows the set's fields are in and the set's name from the two records, and leaves the shape's
-//! other rows. **Define** brings the shapes the set was applied to in line with it (`reach.rs`).
-//!
-//! **Project rules** (ours; census part 29, ask 4, reads what the reference does, and each line says what would change):
-//!
-//! * The marker's `Value` is the names of the sets applied, apart at semicolons in the order applied, and its `Prompt` is `[CPM11]` and the labels of those sets' fields in that
-//!   order, apart at commas (flip: the form the census reads for two sets). A marker that is a set's name whole is read as that one set, so a file's name that holds a semicolon still
-//!   counts. A name DiaCraft makes holds none. Delete leaves the row, with an empty `Value` and an empty `Prompt`, and a marker with no name is no set.
-//! * The owner's rule for two labels, 2026-12-13. A set's field goes to the shape's row that is the set's own: the row the set put it in before, or the row of its name that has its
-//!   label, in any case. The set's cells are written over that row and the shape's value is kept when it had one. **A row of that name that holds a field of another label is not the set's: it stays as
-//!   it is, and the set's field gets a new row**, its own name with the first of `_2`, `_3` and so on that no row of the shape and no field applied with it has, a new field of a
-//!   shape. So the name says which field of the set it is, it cannot take the name of the set's next field (`Row_2`), and the same shape and sets always give the same name. Two sets that are
-//!   applied together with a row of one name give one field when the labels are the same, with the cells of the set the drawing lists first, and else a field each. The reference
-//!   application keeps the shape's field too, but leaves the set's in a new row with an empty label and the value 0 (census, 2026-12-13): that is not copied.
-//! * A shape records in `User.DiaCraftSetRows` which of its rows each field of its sets is in, as a JSON object: the set's name, the field's row name in the set, the shape's row. So a set
-//!   whose label is changed still finds the field it gave, and a field of the shape's own that has the row name of a set is never taken for the set's. A shape with no such record (a file another program
-//!   saved) is read by row name and label, and the record is written before a set's labels change. A record past [`rows::MAX_RECORD_BYTES`] is not written.
-//! * Remove existing data sets takes away the rows the fields of the sets the shape's marker names are in, but those that are fields of the sets now applied too, which are written over
-//!   as above; the shape's own rows stay (flip: census ask 4). A row name that comes free so is free for the new sets.
-//! * Define changes the set and, in the same step, the shapes and masters that hold its marker: each cell the change made to a field goes to the field the set gave
-//!   them, but the value, which stays unless the field has none; a field the set gained is added as Apply adds it; a field the set lost stays as the shape's own. The marker's `Prompt` and the record
-//!   of rows follow. A shape or master with `LockCustProp` on refuses the whole change.
-//! * A row that is also a field of another set still applied to the shape stays.
-//! * Census part 34 read it; the mixed case is ours. A shape whose `LockCustProp` is on, or a master whose first shape has it on, refuses the action as a whole: **delete** is refused when any
-//!   shape or master the set was applied to has it on, **define** likewise, and **apply** when any shape or master named has it on. A refused call changes nothing and makes no undo step, and the
-//!   three say the same words ([`protected_words`]). The census deleted a set applied to two shapes, one of them protected, and applied a set to one protected shape that had no Shape Data: each time the window showed a message with
-//!   only an OK and no question, left the set listed, left every field and record as it was and added no undo step. Apply to a selection of free and protected shapes was not read: its message says "one or more
-//!   shapes", so the whole call is refused (flip: that reading).
-//!
-//! **Hostile input.** A drawing holds at most [`diacraft_doc::MAX_SHAPE_DATA_SETS`] sets of [`diacraft_doc::MAX_SET_FIELDS`] fields; the texts of a set that a shape's field may not hold (control
-//! characters, invisible marks) are left out of what is written to the shape, and a value the field's type does not take is not written.
+//! A set lives in the drawing's own [`diacraft_doc::ShapeDataSets`], since a set is no sheet: one text for each of ten cells of a field, its `LangID`
+//! an LCID number, its Ask cell `Ask` and an empty `Type` a string. Apply writes `Property` rows through [`crate::draw::shapedata`] and
+//! records the sets in `User.CPMSetList` and their rows in `User.DiaCraftSetRows`; Delete takes those rows away; Define brings the shapes the set was
+//! applied to in line with it (`reach.rs`). A drawing holds at most [`diacraft_doc::MAX_SHAPE_DATA_SETS`] sets of [`diacraft_doc::MAX_SET_FIELDS`]
+//! fields, and a text a shape's field may not hold is left out of what is written.
 
+mod applying;
+mod locked;
 mod reach;
 mod rows;
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use applying::{Applying, clean, has_value, spec_of, value_of};
+
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use diacraft_doc::{
@@ -49,15 +23,14 @@ use diacraft_doc::{
     Resolver, RowKey, SectionKey, SetField, ShapeDataSet, ShapeList, ShapeRef, SheetRef, Value, WriteOrigin, WriteOutcome, lang,
 };
 
-use super::Problem;
-use super::protect::{Lock, is_on};
-use super::read::Reader;
-use super::shapedata::{
-    self, Field, FieldSpec, Kind, Listed, MAX_FIELDS, MAX_TEXT_CHARS, MAX_VALUE_CHARS, apply_at, calendar_name, is_hidden, is_language_tag, items_of,
-    read_at, reads_as, shown_typed, type_number, typed_value,
+use crate::draw::protect::{Lock, is_on};
+use crate::draw::row_names;
+use crate::draw::shapedata::{
+    self, Field, FieldSpec, Kind, Listed, apply_at, flag_text, is_hidden, is_language_tag, items_of, read_at, shown_typed, type_number, typed_value,
 };
-use super::worked::Worked;
-use rows::{Given, Held, MAX_RECORD_BYTES, Record, given_by, name_new, places};
+use crate::draw::worked::Worked;
+use crate::draw::{Problem, read::Reader};
+use rows::{Given, Held, MAX_RECORD_BYTES, Record, given_by};
 
 /// What the marker's `Prompt` begins with, before the labels of the fields of the sets it names.
 const MARKER_PROMPT_TAG: &str = "[CPM11]";
@@ -65,7 +38,7 @@ const MARKER_PROMPT_TAG: &str = "[CPM11]";
 /// The row of the `User` section that says which sets were applied to a shape.
 pub const MARKER_ROW: &str = "CPMSetList";
 /// The row of the `User` section that says which rows of the shape the fields of those sets are in.
-pub const ROWS_ROW: &str = "DiaCraftSetRows";
+pub(crate) const ROWS_ROW: &str = "DiaCraftSetRows";
 /// The longest marker that is read, in bytes.
 const MAX_MARKER_BYTES: usize = 64 * 1024;
 /// The most shapes of a drawing one command looks through for markers.
@@ -152,7 +125,7 @@ fn q(text: &str) -> String {
 }
 
 /// The name a set is given by a command: trimmed, not blank, at most [`MAX_SET_NAME_CHARS`] characters, with no control character and no semicolon (the marker lists names apart at them).
-pub fn checked_name(text: &str) -> Result<String, Problem> {
+pub(crate) fn checked_name(text: &str) -> Result<String, Problem> {
     let name = text.trim();
     if name.is_empty() {
         return Err(Problem::bad("a shape data set needs a name"));
@@ -208,14 +181,12 @@ pub fn delete_is_protected(doc: &Document, name: &str) -> Result<bool, Problem> 
 
 /// Whether applying sets to the shapes `ids` of the page `page` would be refused: some shape named has `LockCustProp` on.
 pub fn apply_is_protected(doc: &Document, page: u32, ids: &[u32]) -> Result<bool, Problem> {
-    let (_, passed) = super::protect::split_own(doc, page, ids, Lock::CustProp)?;
+    let (_, passed) = crate::draw::protect::split_own(doc, page, ids, Lock::CustProp)?;
     Ok(!passed.is_empty())
 }
 
 // ----------------------------------------------------------------------------------------------------------------------------------------------- a set's field and a shape's
 
-/// A text of a set's cell as a shape's field holds it: no control characters or invisible marks (`lines` keeps line breaks and tabs), and cut at `most` characters.
-fn clean(text: &str, most: usize, lines: bool) -> String {
 /// The language tag a set's `LangID` stands for: the tag of an LCID number, or the text when it is a tag already. A number no tag is paired with is none.
 fn tag_of(cell: &str) -> Option<String> {
     let text = cell.trim();
@@ -270,10 +241,6 @@ pub fn field_of(field: &SetField) -> Field {
         lang_id: tag_of(lang_cell).or_else(|| (!lang_cell.is_empty()).then(|| lang_cell.to_owned())),
         calendar: field.cell("Calendar").trim().parse().ok(),
     }
-}
-
-fn flag_text(on: bool) -> &'static str {
-    if on { "1" } else { "0" }
 }
 
 /// The texts of the ten cells of a field made here: `value` is the typed text.
@@ -351,8 +318,8 @@ pub fn add(doc: &mut Document, name: &str, source: &Source) -> Result<(), Proble
     sets.check().map_err(|e| Problem::bad(e.to_string()))
 }
 
-/// Gives the set `from` the name `to`, and writes the new name into the marker of every shape that names it, so that Delete still finds them (flip: census ask 4). → whether anything
-/// changed.
+/// Gives the set `from` the name `to`, and writes the new name into the marker of every shape that names it, so that Delete still finds them
+/// (observed). → whether anything changed.
 pub fn rename(doc: &mut Document, from: &str, to: &str) -> Result<bool, Problem> {
     let at = found(doc, from)?;
     let to = checked_name(to)?;
@@ -363,7 +330,7 @@ pub fn rename(doc: &mut Document, from: &str, to: &str) -> Result<bool, Problem>
         return Err(taken(&to));
     }
     // Found before the set has its new name, which the markers are written with: a shape that takes its marker from a master would not name the set by then.
-    let holders: Vec<(ShapeRef, Vec<String>)> = marked(doc, from, false)?;
+    let holders: Vec<(ShapeRef, Vec<String>)> = locked::marked_unlocked(doc, from, &[ROWS_ROW, MARKER_ROW])?;
     let sets = Arc::make_mut(&mut doc.shape_data_sets);
     let set = sets.sets.get_mut(at).ok_or_else(|| Problem::failed("the set went away"))?;
     Arc::make_mut(set).name = Arc::from(to.as_str());
@@ -383,7 +350,7 @@ pub fn rename(doc: &mut Document, from: &str, to: &str) -> Result<bool, Problem>
     Ok(true)
 }
 
-/// Defines the whole list of fields of the set `name`, as `shapedata.define` defines a shape's, and brings the shapes the set was applied to in line with it, in the same step
+/// Defines the whole list of fields of the set `name`, as `shapedata.define` defines a shape's, and brings the shapes the set was applied to in line with it, in the same step.
 /// A shape or master it was applied to that has `LockCustProp` on refuses the whole change, before anything is changed. → whether anything changed, and the
 /// notes of a change of type, the shapes' too.
 pub fn define(doc: &mut Document, name: &str, specs: &[FieldSpec]) -> Result<(bool, Vec<String>), Problem> {
@@ -434,7 +401,7 @@ pub fn define(doc: &mut Document, name: &str, specs: &[FieldSpec]) -> Result<(bo
     if fields == set.fields {
         return Ok((false, notes));
     }
-    let holders = marked(doc, name, false)?;
+    let holders = locked::marked_unlocked(doc, name, &[MARKER_ROW])?;
     refuse_when_protected(doc, &holders)?;
     let sets = Arc::make_mut(&mut doc.shape_data_sets);
     let held = sets.sets.get_mut(at).ok_or_else(|| Problem::failed("the set went away"))?;
@@ -490,22 +457,6 @@ fn on_shape(doc: &Document, at: &ShapeRef) -> (Vec<String>, Record) {
     let worked = Worked::new(doc);
     let record = user_text(&res, &worked, at, ROWS_ROW, "Value", MAX_RECORD_BYTES).map(|text| Record::read(&text)).unwrap_or_default();
     (marker_of(doc, &res, &worked, at), record)
-}
-
-/// Brings back the rows of the shape's section `section` that it has marked deleted (rows of its master it took away) and whose names `wanted` takes. → whether there was one.
-fn revive(doc: &mut Document, at: &ShapeRef, section: &str, wanted: impl Fn(&str) -> bool) -> Result<bool, Problem> {
-    let key = SectionKey::new(section, None);
-    let deleted: Vec<Arc<str>> = doc
-        .shape(at)
-        .and_then(|s| s.sheet.section(&key))
-        .map(|s| s.rows.iter().filter(|r| r.del).filter_map(|r| r.name.clone()).filter(|n| wanted(n)).take(MAX_FIELDS).collect())
-        .unwrap_or_default();
-    for name in &deleted {
-        let shape = shapedata::shape_at_mut(doc, at).ok_or_else(|| Problem::failed("the shape went away"))?;
-        let mut counted = shape.counted_sheet();
-        counted.row_mut(&key, &RowKey::name(name)).map_err(|e| Problem::failed(e.to_string()))?.del = false;
-    }
-    Ok(!deleted.is_empty())
 }
 
 /// Whether the shape has a `User` row `name` of its own (not only its master's).
@@ -619,7 +570,7 @@ fn write_user_row(doc: &mut Document, at: &ShapeRef, name: &str, value: Option<&
         }
         return shapedata::settle_written(doc, &before, at, vec![(sheet, addr("Value"))]);
     };
-    revive(doc, at, "User", |n| n.eq_ignore_ascii_case(name))?;
+    row_names::revive(doc, at, "User", |n| n.eq_ignore_ascii_case(name))?;
     let text = Cell::constant(Value::from_text(value)).with_unit("STR");
     let mut writes = vec![(sheet.clone(), CellWrite { addr: addr("Value"), edit: CellEdit::Cell(text), origin: WriteOrigin::AutomationForce })];
     // A new row has its prompt, and a row whose prompt is another gets this one.
@@ -643,10 +594,6 @@ fn write_user_row(doc: &mut Document, at: &ShapeRef, name: &str, value: Option<&
 
 // ----------------------------------------------------------------------------------------------------------------------------------------------- apply
 
-/// What a set's field gives a shape's, all but the row and the value.
-fn spec_of(given: &Given) -> FieldSpec {
-fn value_of(field: &Field, notes: &mut Vec<String>) -> Option<String> {
-fn has_value(field: &Field) -> bool {
 /// Applies the sets named to each shape:. With `remove_existing` the sets the shapes had are replaced by these.
 pub fn apply(doc: &mut Document, targets: &[ShapeRef], names: &[String], remove_existing: bool) -> Result<Outcome, Problem> {
     if names.is_empty() {
@@ -699,20 +646,8 @@ fn take_rows(doc: &mut Document, at: &ShapeRef, gone: &HashSet<String>) -> Resul
     if keep.len() == current.fields.len() {
         return Ok(false);
     }
-    apply_at(doc, at, &keep, true)?;
+    apply_at(doc, at, &keep, true, true)?;
     Ok(true)
-}
-
-/// The names of the rows of its master that the shape has marked deleted in its `Property` section.
-fn deleted_fields(doc: &Document, at: &ShapeRef) -> Vec<String> {
-/// The sets one call applies.
-struct Applying {
-    /// Their names, in the order the drawing lists them.
-    ticked: Vec<String>,
-    /// Their fields, in that order.
-    given: Vec<Given>,
-    remove_existing: bool,
-    fn to_shape(&self, doc: &mut Document, target: &ShapeRef, known: &mut Known, notes: &mut Vec<String>) -> Result<bool, Problem> {
 }
 
 // ----------------------------------------------------------------------------------------------------------------------------------------------- delete
@@ -723,7 +658,7 @@ struct Applying {
 pub fn delete(doc: &mut Document, name: &str) -> Result<Outcome, Problem> {
     let at = found(doc, name)?;
     // Found before any is changed: a shape that takes the marker from its master would not show it once the master's is gone.
-    let holders = marked(doc, name, false)?;
+    let holders = locked::marked_unlocked(doc, name, &[])?;
     refuse_when_protected(doc, &holders)?;
     // What each is to lose is worked out before any is changed too: a shape whose master has lost the set's field would show only the field that stays.
     let mut known = Known::default();

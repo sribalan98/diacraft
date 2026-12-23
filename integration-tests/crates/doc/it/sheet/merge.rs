@@ -59,8 +59,8 @@ fn sections_merge_by_name_and_exact_geometry_ix() {
 
 #[test]
 fn a_key_with_no_ix_is_not_the_first_geometry_section() {
-    // The review found a key `Geometry` with no `IX` merged the local `IX` 3 with the master's `IX` 0. A key names a section by name and
-    // exact `IX`: with none, it names no `Geometry` section at all.
+    // A key `Geometry` with no `IX` does not merge the local `IX` 3 with the master's `IX` 0: a key names a section by name and
+    // exact `IX`, so with none it names no `Geometry` section at all.
     let doc = geometry_pair();
     let resolver = Resolver::new(&doc);
     assert!(resolver.effective_rows(&sheet(&[0]), &SectionKey::new("Geometry", None)).unwrap().is_empty());
@@ -128,8 +128,7 @@ fn other_sections_are_one_each_and_their_names_are_listed() {
 
 #[test]
 fn a_section_of_a_family_comes_from_the_style_chain_for_a_shape_and_for_a_style() {
-    // `effective_rows` on a style used to skip the style's own chain, and on a shape the root for an unlisted section, where `resolve`
-    // reads both.
+    // `effective_rows` on a style reads the style's own chain, and on a shape the root for an unlisted section, as `resolve` does.
     let doc = DocBuilder::new()
         .root(|r| r.row_cell("User", None, RowKey::name("x"), "Value", "root"))
         .style(3, StyleBuilder::new().links(None, None, Some(4)))
@@ -250,8 +249,8 @@ fn a_member_deleted_locally_removes_the_master_shape_it_stands_for() {
 
 #[test]
 fn an_instance_that_lists_every_member_has_no_omitted_ones_and_keeps_its_own_order() {
-    // The census: every one of 21,355 instances of a grouped master lists all of its descendants. The page's order is the display order
-    // Whatever order the master has: the file's [43, 99, 41, 42] comes back as it was written.
+    // The census: every one of 21,355 instances of a grouped master lists all of its descendants. The page's order is the display order,
+    // whatever order the master has: the file's [43, 99, 41, 42] comes back as it was written.
     let doc = grouped(vec![
         ShapeBuilder::new(43).master_shape(8),
         ShapeBuilder::new(99),
@@ -389,7 +388,7 @@ fn a_resolved_cell_says_whether_the_catalogue_lists_it() {
 #[test]
 fn a_missing_layer_list_reads_as_a_string_and_not_as_a_plain_number() {
     // `LayerMember` is a text list: found nowhere, it is the empty string,
-    // where an unlisted cell would read 0. A list of the shape's own, or one a master holds, is found as for any cell.
+    // where an unlisted cell would read 0. A list of the shape's own is found; one its master holds is not taken.
     let master = MasterBuilder::new().shape(ShapeBuilder::new(5).cell("LayerMember", "3;4"));
     let doc = DocBuilder::new()
         .master(1, master)
@@ -410,9 +409,7 @@ fn a_missing_layer_list_reads_as_a_string_and_not_as_a_plain_number() {
     let bare = resolver.resolve(&sheet(&[0]), &list).unwrap();
     assert_eq!((bare.formula.source.clone(), bare.default.kind, bare.listed), (Source::Default, ValueKind::Text, true));
     assert_eq!(text_of(&sheet(&[0])), (Source::Default, None));
-    let (source, text) = text_of(&sheet(&[1]));
-    assert!(matches!(source, Source::Master(_)), "{source:?}");
-    assert_eq!(text.as_deref(), Some("3;4"));
+    assert_eq!(text_of(&sheet(&[1])), (Source::Default, None), "its master lists `3;4`");
     assert_eq!(text_of(&sheet(&[2])), (Source::Local, Some("0;2".to_owned())));
 }
 
@@ -420,7 +417,7 @@ fn a_missing_layer_list_reads_as_a_string_and_not_as_a_plain_number() {
 
 #[test]
 fn a_member_removed_with_del_is_not_what_a_sheet_n_names() {
-    // The doc said `None` for a member removed with `Del`; the review's probe got the path to the deleted member, and to one under it.
+    // A member removed with `Del`, and a member under it, have no path: `rebind` returns `None`.
     let master = MasterBuilder::new().shape(
         ShapeBuilder::new(12)
             .group()
@@ -480,8 +477,8 @@ fn geometry_sections_are_listed_in_ix_order_whatever_step_each_came_from() {
 
 #[test]
 fn a_local_inh_cell_keeps_its_value_when_a_later_step_deleted_the_row_or_the_section() {
-    // A local cell that holds a `V` has the last word, `Inh` or not. The review: a `Del` at a later step returned `None` and hid it,
-    // so a cached result written into a row the master deleted was reported written and read as gone (the lost edit).
+    // A local cell that holds a `V` has the last word, `Inh` or not. A `Del` at a later step does not hide it:
+    // a cached result written into a row the master deleted is read with its value.
     let addr = CellAddr::in_row("Geometry", Some(0), RowKey::Ix(1), "X");
     let by_master = |master_shape: ShapeBuilder| {
         let instance = ShapeBuilder::new(10).master(1).row_inh("Geometry", Some(0), RowKey::Ix(1), "X", Some("7"));
@@ -528,7 +525,7 @@ fn a_cached_result_written_into_a_row_the_master_deleted_is_read_back() {
     let master = MasterBuilder::new().shape(ShapeBuilder::new(5).del_row("Geometry", Some(0), RowKey::Ix(1)));
     let mut doc = DocBuilder::new().master(1, master).page(1, PageBuilder::new().shape(ShapeBuilder::new(10).master(1))).build();
     let addr = CellAddr::in_row("Geometry", Some(0), RowKey::Ix(1), "X");
-    let edit = diacraft_doc::CellEdit::Cached { value: diacraft_doc::Value::from_text("4"), error: None, unit: None };
+    let edit = diacraft_doc::CellEdit::Cached { value: diacraft_doc::Value::from_text("4"), error: None, unit: diacraft_doc::CachedUnit::Keep };
     let out = doc.write_cell(&sheet(&[0]), &addr, edit, diacraft_doc::WriteOrigin::Evaluation);
     assert_eq!(out, Ok(diacraft_doc::WriteOutcome::Written));
     let r = Resolver::new(&doc).resolve(&sheet(&[0]), &addr).expect("the value written is not lost");

@@ -1,7 +1,6 @@
-# CodeQL code scanning, as GitHub's advanced setup (the owner, 2026-11-26). It replaces the repository's default setup, which scanned the test and fuzz code too and
-# flagged 34 alerts there (25 cleartext logging, 7 hard-coded cryptographic values, 2 unsafe deserialization), each dismissed as used in tests. The shipped code is scanned in full;
-# .github/codeql/codeql-config.yml lists what is left out (the `tests` and `fuzz` folders, the in-source test modules named by convention, the test-support crate). The rules of this
-# file and that one are held by xtask/tests/it/codeql.rs, and docs/development.md ("CI") says what is skipped and why.
+# CodeQL code scanning, as GitHub's advanced setup. The repository's default setup scans the test and fuzz code too and
+# flags 34 alerts there (25 cleartext logging, 7 hard-coded cryptographic values, 2 unsafe deserialization), each dismissed as used in tests. The shipped code is scanned in full.
+# .github/codeql/codeql-config.yml says what is left out and why. The rules of this file and that one are held by integration-tests/xtask/it/ci/codeql.rs.
 #
 # One job for each language, as CodeQL advises, and none of them builds anything (`build-mode: none`): CodeQL reads the sources. Rust needs `rustup` and `cargo` on the runner, which the
 # image has; CodeQL runs rust-analyzer, which runs the build scripts, over the workspace, so the run is long (90 minutes at most). `actions` scans the workflows, and
@@ -76,7 +75,7 @@ jobs:
           cargo --version
 
       - name: Initialize CodeQL
-        uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           languages: ${{ matrix.language }}
           build-mode: ${{ matrix.build-mode }}
@@ -84,6 +83,6 @@ jobs:
 
       # The category the default setup used (`/language:<language>`), so that the results of both setups are one series.
       - name: Perform CodeQL analysis
-        uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           category: "/language:${{ matrix.language }}"

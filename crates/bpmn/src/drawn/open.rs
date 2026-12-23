@@ -127,6 +127,8 @@ impl Build<'_, '_> {
         }
         Ok(())
     }
+}
+
 pub(super) fn page(model: &mut Model<'_>, shown: &mut Shown) -> Result<Page, Error> {
     hide_contents(model, shown);
     let mut by_process: HashMap<Option<usize>, Vec<usize>> = HashMap::new();
@@ -208,8 +210,6 @@ fn flows_by_process(model: &Model<'_>, drawn: &HashMap<Option<usize>, Vec<usize>
         }
     }
     found
-}
-
 }
 
 /// Whether a side of a flow is another flow.

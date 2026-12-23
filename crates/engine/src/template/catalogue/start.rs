@@ -1,3 +1,8 @@
+//! How a template starts in one unit system: its units, reference file, stencils, pages and grid.
+
+use super::PageSpec;
+use crate::stencil::Units;
+
 #[derive(Clone, Copy, Debug)]
 pub struct Start {
     pub units: Units,

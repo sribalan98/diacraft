@@ -1,0 +1,129 @@
+case	stencil	master	series	was	given	ordinal
+cat_r16	flowchart	terminator	2	3	{D1AC0002-0000-4000-8000-000000000018}	
+cat_r16	flowchart	data	2	4	{D1AC0002-0000-4000-8000-000000000019}	
+cat_r16	flowchart	document	2	5	{D1AC0002-0000-4000-8000-00000000001A}	
+cat_r16	flowchart	predefined_process	2	7	{D1AC0002-0000-4000-8000-00000000001B}	
+cat_r16	flowchart	on_page_reference	2	11	{D1AC0002-0000-4000-8000-00000000001C}	
+cat_r16	flowchart	off_page_reference	2	12	{D1AC0002-0000-4000-8000-00000000001D}	
+cat_r16	flowchart	database	2	13	{D1AC0002-0000-4000-8000-00000000001E}	
+cat_r16	arrows	arrows.bent	5	8	{D1AC0005-0000-4000-8000-000000000024}	
+cat_r16	gane-sarson	gane-sarson.interface	6	1	{D1AC0006-0000-4000-8000-000000000005}	
+cat_r16	gane-sarson	gane-sarson.process	6	2	{D1AC0006-0000-4000-8000-000000000006}	
+cat_r16	gane-sarson	gane-sarson.data-store	6	3	{D1AC0006-0000-4000-8000-000000000007}	
+cat_r16	gane-sarson	gane-sarson.data-flow	6	4	{D1AC0006-0000-4000-8000-000000000008}	
+cat_r16	cross-functional	xfunc.swimlane	7	1	{D1AC0007-0000-4000-8000-000000000008}	
+cat_r16	cross-functional	xfunc.separator	7	2	{D1AC0007-0000-4000-8000-000000000009}	
+cat_r16	uml-class	uml-class.package	9	4	{D1AC0009-0000-4000-8000-000000000017}	
+cat_r16	uml-class	uml-class.note	9	7	{D1AC0009-0000-4000-8000-000000000018}	
+cat_r16	uml-class	uml-class.association	9	8	{D1AC0009-0000-4000-8000-000000000019}	
+cat_r16	uml-class	uml-class.directed-association	9	9	{D1AC0009-0000-4000-8000-00000000001A}	
+cat_r16	uml-class	uml-class.aggregation	9	10	{D1AC0009-0000-4000-8000-00000000001B}	
+cat_r16	uml-class	uml-class.composition	9	11	{D1AC0009-0000-4000-8000-00000000001C}	
+cat_r16	uml-class	uml-class.generalization	9	12	{D1AC0009-0000-4000-8000-00000000001D}	
+cat_r16	uml-class	uml-class.realization	9	13	{D1AC0009-0000-4000-8000-00000000001E}	
+cat_r16	uml-class	uml-class.dependency	9	14	{D1AC0009-0000-4000-8000-00000000001F}	
+cat_r16	uml-usecase	uml-usecase.actor	10	1	{D1AC000A-0000-4000-8000-00000000000B}	
+cat_r16	uml-usecase	uml-usecase.use-case	10	2	{D1AC000A-0000-4000-8000-00000000000C}	
+cat_r16	uml-usecase	uml-usecase.subject	10	3	{D1AC000A-0000-4000-8000-00000000000D}	
+cat_r16	uml-usecase	uml-usecase.association	10	5	{D1AC000A-0000-4000-8000-00000000000E}	
+cat_r16	uml-usecase	uml-usecase.include	10	6	{D1AC000A-0000-4000-8000-00000000000F}	
+cat_r16	uml-usecase	uml-usecase.extend	10	7	{D1AC000A-0000-4000-8000-000000000010}	
+cat_r16	uml-usecase	uml-usecase.generalization	10	8	{D1AC000A-0000-4000-8000-000000000011}	
+cat_r16	uml-sequence	uml-sequence.lifeline	11	1	{D1AC000B-0000-4000-8000-000000000014}	
+cat_r16	uml-sequence	uml-sequence.actor-lifeline	11	2	{D1AC000B-0000-4000-8000-000000000015}	
+cat_r16	uml-sequence	uml-sequence.activation	11	3	{D1AC000B-0000-4000-8000-000000000016}	
+cat_r16	uml-sequence	uml-sequence.message	11	9	{D1AC000B-0000-4000-8000-000000000017}	
+cat_r16	uml-sequence	uml-sequence.async-message	11	10	{D1AC000B-0000-4000-8000-000000000018}	
+cat_r16	uml-sequence	uml-sequence.reply-message	11	11	{D1AC000B-0000-4000-8000-000000000019}	
+cat_r16	uml-sequence	uml-sequence.self-message	11	13	{D1AC000B-0000-4000-8000-00000000001A}	
+cat_r16	network	network.modem	17	7	{D1AC0011-0000-4000-8000-000000000025}	
+cat_r16	network	network.comm-link	17	11	{D1AC0011-0000-4000-8000-000000000026}	
+cat_r16	crows-foot	crows-foot.entity	20	1	{D1AC0014-0000-4000-8000-00000000000D}	
+cat_r16	crows-foot	crows-foot.relationship	20	4	{D1AC0014-0000-4000-8000-00000000000E}	
+cat_r16	chen	chen.entity	21	1	{D1AC0015-0000-4000-8000-00000000000C}	
+cat_r16	chen	chen.relationship	21	2	{D1AC0015-0000-4000-8000-00000000000D}	
+cat_r16	chen	chen.attribute	21	3	{D1AC0015-0000-4000-8000-00000000000E}	
+cat_r16	chen	chen.key-attribute	21	4	{D1AC0015-0000-4000-8000-00000000000F}	
+cat_r16	chen	chen.weak-entity	21	5	{D1AC0015-0000-4000-8000-000000000010}	
+cat_r16	chen	chen.associative-entity	21	6	{D1AC0015-0000-4000-8000-000000000011}	
+cat_r16	chen	chen.identifying-relationship	21	7	{D1AC0015-0000-4000-8000-000000000012}	
+cat_r16	chen	chen.multivalued-attribute	21	8	{D1AC0015-0000-4000-8000-000000000013}	
+cat_r16	chen	chen.derived-attribute	21	9	{D1AC0015-0000-4000-8000-000000000014}	
+cat_r16	chen	chen.link	21	10	{D1AC0015-0000-4000-8000-000000000015}	
+cat_r16	flowchart	multiple_documents	2	6	{D1AC0002-0000-4000-8000-00000000001F}	
+cat_r16	flowchart	manual_input	2	8	{D1AC0002-0000-4000-8000-000000000020}	
+cat_r16	flowchart	manual_operation	2	9	{D1AC0002-0000-4000-8000-000000000021}	
+cat_r16	flowchart	preparation	2	10	{D1AC0002-0000-4000-8000-000000000022}	
+cat_r16	flowchart	internal_storage	2	14	{D1AC0002-0000-4000-8000-000000000023}	
+cat_r16	flowchart	delay	2	15	{D1AC0002-0000-4000-8000-000000000024}	
+cat_r16	flowchart	display	2	16	{D1AC0002-0000-4000-8000-000000000025}	
+cat_r16	flowchart	summing_junction	2	17	{D1AC0002-0000-4000-8000-000000000026}	
+cat_r16	flowchart	or	2	18	{D1AC0002-0000-4000-8000-000000000027}	
+cat_r16	decorative	decorative.star-8	4	3	{D1AC0004-0000-4000-8000-00000000001B}	
+cat_r16	decorative	decorative.burst	4	4	{D1AC0004-0000-4000-8000-00000000001C}	
+cat_r16	arrows	arrows.right	5	1	{D1AC0005-0000-4000-8000-000000000025}	
+cat_r16	arrows	arrows.left	5	2	{D1AC0005-0000-4000-8000-000000000026}	
+cat_r16	arrows	arrows.up	5	3	{D1AC0005-0000-4000-8000-000000000027}	
+cat_r16	arrows	arrows.down	5	4	{D1AC0005-0000-4000-8000-000000000028}	
+cat_r16	arrows	arrows.left-right	5	5	{D1AC0005-0000-4000-8000-000000000029}	
+cat_r16	arrows	arrows.up-down	5	6	{D1AC0005-0000-4000-8000-00000000002A}	
+cat_r16	arrows	arrows.four-way	5	7	{D1AC0005-0000-4000-8000-00000000002B}	
+cat_r16	uml-class	uml-class.data-type	9	5	{D1AC0009-0000-4000-8000-000000000020}	
+cat_r16	uml-class	uml-class.object	9	6	{D1AC0009-0000-4000-8000-000000000021}	
+cat_r16	uml-class	uml-class.note-link	9	15	{D1AC0009-0000-4000-8000-000000000022}	
+cat_r16	uml-usecase	uml-usecase.note	10	4	{D1AC000A-0000-4000-8000-000000000012}	
+cat_r16	uml-usecase	uml-usecase.note-link	10	9	{D1AC000A-0000-4000-8000-000000000013}	
+cat_r16	uml-sequence	uml-sequence.fragment	11	4	{D1AC000B-0000-4000-8000-00000000001B}	
+cat_r16	uml-sequence	uml-sequence.destruction	11	5	{D1AC000B-0000-4000-8000-00000000001C}	
+cat_r16	uml-sequence	uml-sequence.operand-separator	11	6	{D1AC000B-0000-4000-8000-00000000001D}	
+cat_r16	uml-sequence	uml-sequence.interaction-use	11	7	{D1AC000B-0000-4000-8000-00000000001E}	
+cat_r16	uml-sequence	uml-sequence.note	11	8	{D1AC000B-0000-4000-8000-00000000001F}	
+cat_r16	uml-sequence	uml-sequence.create-message	11	12	{D1AC000B-0000-4000-8000-000000000020}	
+cat_r16	uml-sequence	uml-sequence.note-link	11	14	{D1AC000B-0000-4000-8000-000000000021}	
+cat_r16	c4	c4.person	16	1	{D1AC0010-0000-4000-8000-00000000000D}	
+cat_r16	c4	c4.software-system	16	2	{D1AC0010-0000-4000-8000-00000000000E}	
+cat_r16	c4	c4.container	16	3	{D1AC0010-0000-4000-8000-00000000000F}	
+cat_r16	c4	c4.component	16	4	{D1AC0010-0000-4000-8000-000000000010}	
+cat_r16	c4	c4.database-container	16	5	{D1AC0010-0000-4000-8000-000000000011}	
+cat_r16	c4	c4.queue-container	16	6	{D1AC0010-0000-4000-8000-000000000012}	
+cat_r16	c4	c4.boundary	16	7	{D1AC0010-0000-4000-8000-000000000013}	
+cat_r16	c4	c4.deployment-node	16	8	{D1AC0010-0000-4000-8000-000000000014}	
+cat_r16	c4	c4.infrastructure-node	16	9	{D1AC0010-0000-4000-8000-000000000015}	
+cat_r16	c4	c4.title	16	10	{D1AC0010-0000-4000-8000-000000000016}	
+cat_r16	c4	c4.key	16	11	{D1AC0010-0000-4000-8000-000000000017}	
+cat_r16	c4	c4.relationship	16	12	{D1AC0010-0000-4000-8000-000000000018}	
+cat_r16	network	network.cloud	17	4	{D1AC0011-0000-4000-8000-000000000027}	
+cat_r16	network	network.load-balancer	17	6	{D1AC0011-0000-4000-8000-000000000028}	
+cat_r16	network	network.internet	17	8	{D1AC0011-0000-4000-8000-000000000029}	
+cat_r16	network	network.link	17	12	{D1AC0011-0000-4000-8000-00000000002A}	
+cat_r16	computers	computers.storage	18	15	{D1AC0012-0000-4000-8000-000000000029}	
+cat_r16	crows-foot	crows-foot.entity-with-keys	20	2	{D1AC0014-0000-4000-8000-00000000000F}	
+cat_r16	crows-foot	crows-foot.note	20	3	{D1AC0014-0000-4000-8000-000000000010}	
+cat_r16	crows-foot	crows-foot.one-to-one	20	5	{D1AC0014-0000-4000-8000-000000000011}	
+cat_r16	crows-foot	crows-foot.one-to-many	20	6	{D1AC0014-0000-4000-8000-000000000012}	
+cat_r16	crows-foot	crows-foot.many-to-many	20	7	{D1AC0014-0000-4000-8000-000000000013}	
+cat_r16	crows-foot	crows-foot.note-link	20	8	{D1AC0014-0000-4000-8000-000000000014}	
+cat_r16	chen	chen.total-participation	21	11	{D1AC0015-0000-4000-8000-000000000016}	
+changed		chen.link				23
+changed		crows-foot.entity				23
+changed		crows-foot.relationship				21
+changed		gane-sarson.data-flow				9
+changed		uml-class.aggregation				35
+changed		uml-class.association				36
+changed		uml-class.composition				37
+changed		uml-class.dependency				38
+changed		uml-class.directed-association				39
+changed		uml-class.generalization				40
+changed		uml-class.package				47
+changed		uml-class.realization				41
+changed		uml-sequence.actor-lifeline				38
+changed		uml-sequence.async-message				35
+changed		uml-sequence.message				36
+changed		uml-sequence.reply-message				37
+changed		uml-sequence.self-message				34
+changed		uml-usecase.actor				25
+changed		uml-usecase.association				20
+changed		uml-usecase.extend				22
+changed		uml-usecase.generalization				23
+changed		uml-usecase.include				24
+changed		uml-usecase.subject				26

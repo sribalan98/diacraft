@@ -1,6 +1,25 @@
+//! `curl`, against one site.
+
+use super::{Fetch, MAX_BODY, USAGE};
+use crate::site::live::response::Response;
+use std::io::Read;
+use std::process::{Command, Stdio};
+
+const MAX_HEAD: u64 = 256 * 1024;
 
 /// The place `curl` puts a body nobody wants.
 const SINK: &str = if cfg!(windows) { "NUL" } else { "/dev/null" };
+
+/// `curl`, against one site.
+pub(in crate::site) struct Curl {
+    pub(super) base: String,
+}
+
+impl Curl {
+    pub(in crate::site) fn new(base: &str) -> Result<Curl, String> {
+        Ok(Curl { base: parse_base(base)? })
+    }
+}
 
 impl Fetch for Curl {
     fn origin(&self) -> Option<&str> {
@@ -68,6 +87,8 @@ impl Fetch for Curl {
     }
 }
 
+/// `https://host` or `http://host:port`, with no path and nothing that could pass as an option or a second address.
+pub(in crate::site) fn parse_base(text: &str) -> Result<String, String> {
     let (scheme, rest) = if let Some(rest) = text.strip_prefix("https://") {
         ("https", rest)
     } else if let Some(rest) = text.strip_prefix("http://") {
@@ -98,6 +119,7 @@ fn head_end(bytes: &[u8]) -> Option<(usize, usize)> {
 }
 
 /// What `curl -D - -w "\n@@size=%{size_download}\n"` printed: the head of each response (informational ones too), the body of the last, and the size.
+pub(in crate::site) fn parse_response(raw: &[u8]) -> Result<Response, String> {
     const MARK: &[u8] = b"\n@@size=";
     let at = rfind(raw, MARK).ok_or("curl printed no size line")?;
     let after = raw.get(at + MARK.len()..).ok_or("curl printed no size")?;
@@ -131,4 +153,3 @@ fn head_end(bytes: &[u8]) -> Option<(usize, usize)> {
         return Ok(Response { status, headers, size, body: after_head.to_vec() });
     }
 }
-

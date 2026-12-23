@@ -1,3 +1,4 @@
+use super::*;
 
 #[test]
 fn a_style_chosen_keeps_the_values_changed_of_the_details_it_shares_with_the_one_before() {
@@ -22,4 +23,3 @@ fn a_style_chosen_keeps_the_values_changed_of_the_details_it_shares_with_the_one
     assert_eq!(value("Value Font Size"), Some("14 pt"));
     assert_eq!(value("Value Position"), Some("Left"));
 }
-

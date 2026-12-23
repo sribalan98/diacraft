@@ -1,18 +1,16 @@
-//! Findings 5 and 6: **no file is written that an open refuses.** The save's pre-flight ([`encode_for_save`]) makes the check an open will
+//! **No file is written that an open refuses.** The save's pre-flight ([`encode_for_save`]) makes the check an open will
 //! make, with the limits and the budget it will have, before anything is written: two pages of 50,000 shapes were written by the encoder and refused by the
 //! budget of the open, and a model of a namespace of 300 KB on a thousand kept elements was 0.9 MB of input and a part of 295 MiB.
 use diacraft_container::Limits;
 use diacraft_container::xml::{El, Node, parse_with, to_bytes};
 use diacraft_doc::{Document, Passthrough, Placed, RawAttrs, RawElement, RawNode, Shape, ShapeList};
-use diacraft_sheetxml::model::{
-    Budget, CodecError, DecodeNote, MemBlobs, OPEN_ITEMS, URN, check_decodes, decode, decode_page, encode, encode_for_save, open_limits, preflight,
-    written_len,
-};
+use diacraft_sheetxml::model::{Budget, CodecError, DecodeNote, MemBlobs, OPEN_ITEMS, URN, decode, decode_page, encode, open_limits, written_len};
+use diacraft_sheetxml::test_support::{check_decodes, encode_for_save, preflight};
 use diacraft_testkit::model::{ModelSize, any_document};
 use proptest::prelude::*;
 use std::sync::Arc;
 
-use super::model_util::native_limits;
+use crate::model::model_util::native_limits;
 
 const HUGE: u64 = 1 << 40;
 
@@ -62,7 +60,7 @@ proptest! {
 // ------------------------------------------------------------------------------------------------------------------------------------- a save is what an open takes
 
 /// A shape of the kind a drawing has, as the codec writes it: eight cells, two with formulas, a text and a path of five rows of two cells.
-pub(super) fn typical_shape_xml(id: u32) -> String {
+pub(crate) fn typical_shape_xml(id: u32) -> String {
     let d = "diacraft";
     let cells = format!(
         "<{d}:Cell N=\"PinX\" V=\"{}\"/><{d}:Cell N=\"PinY\" V=\"{}\"/><{d}:Cell N=\"Width\" V=\"1\"/><{d}:Cell N=\"Height\" V=\"0.75\"/><{d}:Cell N=\"LocPinX\" V=\"0.5\" F=\"Width*0.5\"/><{d}:Cell N=\"LocPinY\" V=\"0.375\" F=\"Height*0.5\"/><{d}:Cell N=\"Angle\" V=\"0\"/>",
@@ -191,7 +189,7 @@ fn a_save_that_passes_is_a_package_an_open_reads() {
 
 /// Every part of a drawing as a save a part at a time makes it, written as a package would hold it, and what an open that asks for a part at a time makes of them.
 fn saved_and_opened(doc: &Document, limits: &Limits) -> Result<(Document, u64), CodecError> {
-    use diacraft_sheetxml::model::{PartRole, PartSource, decode_from, save_parts};
+    use diacraft_sheetxml::model::{PartRole, PartSource, SaveThreads, decode_from, save_parts_owned};
     struct Bytes<'a> {
         pages: &'a [Vec<u8>],
         limits: &'a Limits,
@@ -208,8 +206,8 @@ fn saved_and_opened(doc: &Document, limits: &Limits) -> Result<(Document, u64), 
     }
     let mut blobs = MemBlobs::new();
     let (mut document, mut pages) = (Vec::new(), Vec::new());
-    save_parts(doc, &mut blobs, limits, &mut |p| {
-        let bytes = to_bytes(p.tree, &[], &[], true)?;
+    save_parts_owned(doc, &mut blobs, limits, SaveThreads::ONE, &mut |p| {
+        let bytes = p.bytes;
         match p.role {
             PartRole::Document => document = bytes,
             PartRole::Page { .. } => pages.push(bytes),
@@ -224,7 +222,7 @@ fn saved_and_opened(doc: &Document, limits: &Limits) -> Result<(Document, u64), 
 
 #[test]
 fn two_pages_of_50000_shapes_are_saved_a_part_at_a_time_and_the_open_takes_them() {
-    // The review's drawing: two pages of 50,000 shapes, 8.6 million items if each shape's sheet is written out. A drawing that shares says each
+    // The drawing: two pages of 50,000 shapes, 8.6 million items if each shape's sheet is written out. A drawing that shares says each
     // page's sheet once, and a page of it is the shapes and what is each its own: saved, as a part at a time and as every part held at once, and read back as it was.
     let doc = drawing(2, 50_000);
     let (back, items) = saved_and_opened(&doc, &open_limits()).expect("a drawing the open budget takes");
@@ -253,12 +251,13 @@ fn a_drawing_of_more_shapes_than_a_pool_can_hold_unshared_is_refused_at_save_in_
     let held = diacraft_sheetxml::model::held_bytes_of([&doc], u64::MAX);
     assert!(held > most, "40,000 shapes: {held} against {most}");
     let mut handed = 0usize;
-    let out = diacraft_sheetxml::model::save_parts(&doc, &mut MemBlobs::new(), &limits, &mut |_| {
-        handed += 1;
-        Ok(())
-    });
+    let out =
+        diacraft_sheetxml::model::save_parts_owned(&doc, &mut MemBlobs::new(), &limits, diacraft_sheetxml::model::SaveThreads::ONE, &mut |_| {
+            handed += 1;
+            Ok(())
+        });
     match out {
-        Ok(()) => panic!("40,000 shapes that each have a sheet of their own are more model than the open budget takes"),
+        Ok(_) => panic!("40,000 shapes that each have a sheet of their own are more model than the open budget takes"),
         Err(e) => {
             assert!(matches!(&e, CodecError::Limit { what: "bytes of the model in memory", max } if *max == most), "{e:?}");
             assert_eq!(e.class(), "model_too_complex");
@@ -442,15 +441,22 @@ fn a_drawing_that_spends_the_pool_of_the_models_bytes_before_the_items_is_refuse
     // A page is a stream, so that its items are not what is spent first.
     let limits = open_limits();
     let two = plain_drawing(2, 800_000);
-    let saved = diacraft_sheetxml::model::save_parts_bytes(&two, &mut MemBlobs::new(), &limits, &mut |_| Ok(()));
+    let saved =
+        diacraft_sheetxml::model::save_parts_owned(&two, &mut MemBlobs::new(), &limits, diacraft_sheetxml::model::SaveThreads::ONE, &mut |_| Ok(()));
     assert!(saved.is_ok(), "two pages: {:?}", saved.err());
     let three = plain_drawing(4, 800_000);
-    let out = diacraft_sheetxml::model::save_parts_bytes(&three, &mut MemBlobs::new(), &limits, &mut |_| Ok(()));
+    let out = diacraft_sheetxml::model::save_parts_owned(
+        &three,
+        &mut MemBlobs::new(),
+        &limits,
+        diacraft_sheetxml::model::SaveThreads::ONE,
+        &mut |_| Ok(()),
+    );
     assert!(matches!(&out, Err(CodecError::Limit { what: "bytes of the model in memory", .. })), "four pages: {:?}", out.err());
 }
 
 #[test]
-#[ignore = "a measurement, by hand: `cargo test -p diacraft-sheetxml --test it model_save::capacity -- --ignored --nocapture`"]
+#[ignore = "a measurement, by hand: `cargo test -p diacraft-sheetxml --test it model::save::model_save::capacity -- --ignored --nocapture`"]
 fn capacity_in_typical_shapes() {
     // What one shape of the kind a drawing has costs the open: its items, and the model the budget is charged for it.
     let one = drawing(1, 1_000);

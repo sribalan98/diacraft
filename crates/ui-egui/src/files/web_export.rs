@@ -1,18 +1,13 @@
-//! The Save as Web Page card: what Export asks, after the name of a `.html` file is chosen, before the engine's `file.export`
-//! writes the drawing as one web page.
+//! The Save as Web Page card: what Export asks, after the name of a `.html` file is chosen, before
+//! the engine's `file.export` writes the drawing as one web page.
 //!
-//! **The card** is a modal over the window, as the Zoom dialog is. It offers **Pages to publish** (All, the default; Current page; From and To, the numbers the page tabs show), **Page
-//! title** (the drawing's name without its type), **Include shape data** (ticked), **Text** (As text, the default; As outlines) and, on the desktop, **Open in browser after saving**
-//! (ticked, as the reference's Automatically open Web page in browser), then OK and Cancel. Escape is Cancel and Enter is OK while no box has the keyboard. The choices but the title
-//! are kept for the session ([`WebPageOptions`]).
-//!
-//! **The window only asks.** OK sends `file.export` the parameters the card made ([`params_for`]): `pages` as `all` or a list of ids, `page` for the one on view, `title`, `details`
-//! and `text`. The export runs off the window's thread with the work notice and says "Exported <file name>." as every export does (`export.rs`); the drawing is never changed.
-//!
-//! **Open in browser** is the desktop's: after a good write the window hands the file it wrote to the opener the app gave it ([`FileOpener`], `with_file_opener`), on a thread of its own.
-//! The opener is given a path DiaCraft made and wrote, **never an address from the drawing** (`link_open.rs`'s opener is for the addresses a drawing holds and follows only the schemes a
-//! click follows). A browser that could not be started is said in words, and the file stays. The browser version has no opener, so the card has no such tick and the file is handed over
-//! as every export is.
+//! The rules are `docs/commands/file.md`. **The card** is a modal over the window, as the Zoom dialog is, with Pages to publish,
+//! Page title, Include shape data, Text and, on the desktop, Open in browser after saving; Escape is Cancel and Enter is OK while no box has
+//! the keyboard, and the choices but the title are kept for the session ([`WebPageOptions`]). **The window only asks**: OK sends
+//! `file.export` the parameters the card made ([`params_for`]), and the export runs as every export does (`export.rs`). **Open in browser**
+//! hands the file written to the opener the app gave ([`FileOpener`], `with_file_opener`), on a thread of its own: a path DiaCraft made and
+//! wrote, **never an address from the drawing**, so it is not `link_open.rs`'s opener, which follows only the schemes a click follows. The
+//! browser version has no opener, and so no such tick.
 
 use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
@@ -24,10 +19,9 @@ use egui::{Context, Id, Key, Modifiers, RichText, vec2};
 use serde_json::{Value, json};
 
 use crate::app::DiacraftApp;
-use crate::link_open::OpenError;
-use crate::save_kinds::stem_of;
-use crate::theme::{self, Tokens, size};
-
+use crate::files::link_open::OpenError;
+use crate::files::save_kinds::stem_of;
+use crate::window::theme::{self, Tokens, size};
 
 /// The most characters the Page title box takes.
 const TITLE_CHARS: usize = 200;
@@ -95,6 +89,7 @@ pub(crate) enum Which {
 /// What shows a file the window wrote in the browser (the desktop app's is `webbrowser`, with a `file:` address made from the path): it is given the path DiaCraft wrote, may block, and
 /// is called on a thread of its own.
 pub type FileOpener = Arc<dyn Fn(&Path) -> Result<(), OpenError> + Send + Sync>;
+
 /// What the card names for the tests and the help: each control's name, where it is and whether it can be used.
 type Seen = Vec<(String, egui::Rect, bool)>;
 
@@ -110,7 +105,6 @@ impl DiacraftApp {
     pub fn web_page_card_open(&self) -> bool {
         self.exporting.web.card.is_some()
     }
-
 
     /// Opens the card for the web page to be written at `path`: the choices of the last card, the drawing's name as the title, and every page from 1 to the last.
     pub(crate) fn open_web_page_card(&mut self, ctx: &Context, path: PathBuf) {
@@ -163,11 +157,15 @@ impl DiacraftApp {
             return fail(self, "That file name is not text DiaCraft can use.".to_owned());
         };
         let params = params_for(&text, &options, &title, &which);
-        // The tick is the desktop's: with no opener the choice is kept and nothing opens.
-        let open = options.open && self.exporting.web.opener.is_some();
+        // The tick is the desktop's: with no opener the choice is kept and nothing opens. It is the person's: OK that a program pressed starts no browser.
+        let asked = options.open && self.exporting.web.opener.is_some();
+        let open = asked && !self.automated();
         self.exporting.web.kept = options;
         self.close_web_page_card();
         self.export_run(ctx, &text, params, open);
+        if asked && !open {
+            self.end_export_notice_with("Only a person's click opens the browser.");
+        }
     }
 
     /// Shows the file just written in the browser, on a thread of its own: the opener's answer is taken by [`DiacraftApp::advance_web_page_opening`].
@@ -249,13 +247,13 @@ impl DiacraftApp {
             }
             (ok, cancel) = buttons(ui, &mut seen);
         });
-        crate::ask::keep_centred(ctx, modal.response.rect);
+        crate::dialogs::ask::keep_centred(ctx, modal.response.rect);
         for (name, rect, enabled) in seen {
             self.note(name, rect, enabled);
         }
         if !egui::Popup::is_any_open(ctx) {
             cancel |= ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape));
-            ok |= !typing && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Enter));
+            ok |= !typing && crate::window::widgets::take_default_enter(ctx);
         }
         self.exporting.web.card = Some(card);
         if cancel {
@@ -380,7 +378,7 @@ fn buttons(ui: &mut egui::Ui, seen: &mut Seen) -> (bool, bool) {
     let (mut ok, mut cancel) = (false, false);
     ui.horizontal(|ui| {
         // The card's help button and F1 open the topic's section on the card (`help/context.rs`).
-        crate::widgets::dialog_help(ui, "web_page", None);
+        crate::window::widgets::dialog_help(ui, "web_page", None);
         for (caption, key) in [("OK", "webpage.ok"), ("Cancel", "webpage.cancel")] {
             let button = ui.add(egui::Button::new(RichText::new(caption).font(theme::font(size::LABEL))).min_size(vec2(84.0, 26.0)));
             seen.push((key.to_owned(), button.rect, true));
@@ -393,5 +391,9 @@ fn buttons(ui: &mut egui::Ui, seen: &mut Seen) -> (bool, bool) {
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../unit-tests/crates/ui-egui/src/files/web_export/tests.rs"]
+mod tests;
+
+#[cfg(any(test, feature = "test-support"))]
+#[path = "../../../../unit-tests/crates/ui-egui/src/files/web_export/seams.rs"]
+mod seams;

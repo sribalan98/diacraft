@@ -1,20 +1,9 @@
 //! Blobs: every byte string the model holds, stored once (the public spec's 2.6 and 3.16).
 //!
-//! **Numbering.** A blob has a number, the order of its first use while the parts are written: the document part, then the pages in order, then the masters in order
-//! (2.9). The same model always gets the same numbers, and a part is named by model ID, so that deleting one page renames no other page's part.
-//!
-//! **Equal bytes are one blob.** A writer finds equal byte strings by **size, then stamp, then the bytes themselves**, so that a stamp that happens to be equal never
-//! joins two different strings (FNV over 64 bits is easy to collide on purpose). The media type takes no part in this: a byte string used under two media types is one
-//! blob, and its record carries the media type of its first use. [`BlobTable::with_hash`] is the seam a test uses to make every stamp equal.
-//!
-//! **A bucket is capped.** A new byte string is compared with at most [`BUCKET_MAX`](diacraft_sheetxml::model::BUCKET_MAX) byte strings of its size and stamp
-//! ([`StampBucket`]), so that a model made of collisions costs a few comparisons for a byte string and not as many as there are blobs. A byte string past a full bucket
-//! that is equal to none in it is a blob of its own, and a later copy of it is another blob. An honest model never has more than a few byte strings with one stamp, so
-//! nothing it holds is stored twice.
-//!
-//! **Storing.** A blob whose first bytes are a PNG, JPEG or GIF signature or `PK\x03\x04` is stored (method 0), since these are compressed already; any other blob is
-//! deflated at the package's one level ([`stored`]). **A blob is never parsed, opened as a package or run** (1.3, 2.6): a macro project or an embedded object that a
-//! drawing holds is copied as bytes and nothing else.
+//! A blob's number is the order of its first use while the parts are written (2.9), so the same model always gets the same numbers; a
+//! part is named by model ID, so deleting one page renames no other page's part. Whether a blob is stored or deflated is [`stored`]'s
+//! (2.6), and **a blob is never parsed, opened as a package or run** (1.3, 2.6): a macro project or an embedded object is copied as
+//! bytes and nothing else. [`BlobTable`] says how equal byte strings are found.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -24,6 +13,13 @@ use diacraft_sheetxml::model::{BlobId, BlobSink, BlobSource, CodecError, Stamp, 
 
 /// The blobs of a model being written: each distinct byte string once, in the order of first use, and the numbers the codec names them by. Both the sink the codec
 /// puts byte strings into and the source its check of the save reads them from.
+///
+/// **Equal bytes are one blob.** Equal byte strings are found by **size, then stamp, then the bytes themselves**, so that a stamp that happens to be equal never joins
+/// two different strings (FNV over 64 bits is easy to collide on purpose). The media type takes no part in this: a byte string used under two media types is one blob,
+/// and its record carries the media type of its first use. **A bucket is capped**: a new byte string is compared with at most
+/// [`BUCKET_MAX`](diacraft_sheetxml::model::BUCKET_MAX) byte strings of its size and stamp ([`StampBucket`]), so a model made of collisions costs a few comparisons
+/// for a byte string and not as many as there are blobs. A byte string past a full bucket that is equal to none in it is a blob of its own, and a later copy of it is
+/// another blob; an honest model never has more than a few byte strings with one stamp, so nothing it holds is stored twice.
 pub struct BlobTable {
     entries: Vec<(Arc<[u8]>, String)>,
     by_stamp: HashMap<(usize, Stamp), StampBucket>,
@@ -59,7 +55,7 @@ impl BlobTable {
         self.entries.get(at).map(|(bytes, media)| (bytes, media.as_str()))
     }
 
-    /// The very allocation held for blob `id`: what a part that names it must have named when it was read, for it to be copied as it is (Review Focus 1).
+    /// The very allocation held for blob `id`: what a part that names it must have named when it was read, for it to be copied as it is (`decoded.rs` says why).
     pub fn arc(&self, id: u32) -> Option<&Arc<[u8]>> {
         self.entry(BlobId(id)).map(|(bytes, _)| bytes)
     }
@@ -124,4 +120,5 @@ fn pointer_key(bytes: &Arc<[u8]>) -> (usize, usize) {
 }
 
 #[cfg(test)]
+#[path = "../../../unit-tests/crates/native/src/blobs/tests.rs"]
 mod tests;

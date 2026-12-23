@@ -8,27 +8,32 @@
 
 use std::sync::Arc;
 
-use diacraft_doc::{CustomProp, DocProps, Format, Kept, RawAttrs, RawElement, RawNode};
+use diacraft_doc::{CustomProp, DocProps, Format, Kept, RawAttrs, RawElement, RawNode, is_program_property};
 use diacraft_opc::dates::{is_date_time, is_w3cdtf};
 use diacraft_opc::xml::{El, Node};
 use diacraft_sheetxml::build::weave;
 
-use super::WriteError;
-use super::build::{charge_kept, element, take_kept_for, with_kept_attrs};
-use super::parts::Tree;
-use crate::props::{Bindings, NS_DC, core_title};
+use crate::parts::props::{Bindings, NS_DC, core_title};
+use crate::write::WriteError;
+use crate::write::trees::build::{self, charge_kept, element, take_kept_for, with_kept_attrs};
+use crate::write::trees::parts::Tree;
 
-pub(super) const NS_APP: &str = "http://schemas.openxmlformats.org/officeDocument/2006/extended-properties";
-pub(super) const NS_CUSTOM: &str = "http://schemas.openxmlformats.org/officeDocument/2006/custom-properties";
-pub(super) const NS_VT: &str = "http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes";
-pub(super) const NS_CORE: &str = "http://schemas.openxmlformats.org/package/2006/metadata/core-properties";
+// ------------------------------------------------------------------------------------------------------------------ the model's own
+
+use crate::parts::props::{APP_ORDER, CORE_ORDER};
+
+pub(in crate::write) const NS_APP: &str = "http://schemas.openxmlformats.org/officeDocument/2006/extended-properties";
+pub(in crate::write) const NS_CUSTOM: &str = "http://schemas.openxmlformats.org/officeDocument/2006/custom-properties";
+pub(in crate::write) const NS_VT: &str = "http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes";
+pub(in crate::write) const NS_CORE: &str = "http://schemas.openxmlformats.org/package/2006/metadata/core-properties";
 const NS_TERMS: &str = "http://purl.org/dc/terms/";
 const NS_XSI: &str = "http://www.w3.org/2001/XMLSchema-instance";
+
 const CORE_BINDINGS: [(&str, &str, &str); 4] =
     [("cp", "xmlns:cp", NS_CORE), ("dc", "xmlns:dc", NS_DC), ("dcterms", "xmlns:dcterms", NS_TERMS), ("xsi", "xmlns:xsi", NS_XSI)];
 
 /// The name DiaCraft states as the application that wrote a file: never `the reference app`.
-pub(super) const APPLICATION: &str = diacraft_doc::DIACRAFT_APPLICATION;
+pub(in crate::write) const APPLICATION: &str = diacraft_doc::DIACRAFT_APPLICATION;
 
 /// The format id of a user-defined property (ECMA-376 Part 1 section 22.3), and of `RecalcDocument`.
 const USER_PROPERTY_FMTID: &str = "{D5CDD505-2E9C-101B-9397-08002B2CF9AE}";
@@ -38,13 +43,9 @@ const USER_PROPERTY_FMTID: &str = "{D5CDD505-2E9C-101B-9397-08002B2CF9AE}";
 /// high half, and 4229 in the low.
 const BUILD_NUMBER_EDITED: i32 = (16 * 1024) << 16 | 4229;
 
-/// The names of the custom properties a writer gives a file of its own accord: the build number and the unit system of a new drawing's first save ([`new_custom`]), and the
-/// request for a recalculation.
-const WRITERS_OWN: [&str; 3] = ["BuildNumberEdited", "IsMetric", "RecalcDocument"];
-
 /// What `docProps/core.xml` is made from: the title and the fields of the properties, the two times (which are the writer's to choose, `created` and `modified` of the model or the save's),
 /// and what the part held beside them.
-pub(super) struct CoreWrite<'a> {
+pub(in crate::write) struct CoreWrite<'a> {
     pub title: &'a str,
     /// The type written is a stencil.
     pub stencil: bool,
@@ -56,6 +57,8 @@ pub(super) struct CoreWrite<'a> {
     pub modified: Option<&'a str>,
 }
 
+/// What `docProps/app.xml` is made from.
+pub(in crate::write) struct AppWrite<'a> {
     pub props: &'a DocProps,
     pub rest: Option<&'a Kept>,
     /// What each field's element held beside its text (`VsdxHeld::props_rest`, the entries named `Properties/{field}`).
@@ -66,10 +69,16 @@ pub(super) struct CoreWrite<'a> {
     pub lists: Option<(Vec<String>, Vec<String>)>,
 }
 
+/// What `docProps/custom.xml` is made from: a new drawing with none gets the build number and the unit system, and `recalc` asks for `RecalcDocument`.
+pub(in crate::write) struct CustomWrite {
+    pub new_drawing: bool,
+    pub recalc: bool,
+}
+
 // ------------------------------------------------------------------------------------------------------------------ the page names
 
 /// What an edited save does with the lists of names `docProps/app.xml` holds (`HeadingPairs` and `TitlesOfParts`).
-pub(super) enum Titles {
+pub(in crate::write) enum Titles {
     /// The page group lists the names the model's pages have: nothing changes.
     Same,
     /// The page group is given the model's names: the rest, with the lists changed.
@@ -80,7 +89,7 @@ pub(super) enum Titles {
 
 /// A time as W3CDTF text (`2031-03-07T20:05:09Z`), from seconds since 1970. `None` for a time jiff cannot hold: its civil dates run from -9999 to 9999, and no W3CDTF text has a year
 /// past 9999.
-pub(super) fn format_time(seconds: i64) -> Option<String> {
+pub(in crate::write) fn format_time(seconds: i64) -> Option<String> {
     // A civil date and time, so the whole of the year 9999 is held (a jiff `Timestamp` stops at 22:00 on 30 December of it). A duration of more days than the Unix epoch's range is
     // refused whatever it is added to, and every time of -9999 to 9999 is within that range of 1970.
     let at = jiff::civil::DateTime::constant(1970, 1, 1, 0, 0, 0, 0).checked_add(jiff::SignedDuration::from_secs(seconds)).ok()?;
@@ -123,7 +132,7 @@ fn lists(groups: &[(&str, Vec<String>)]) -> Vec<Node> {
 }
 
 /// A new `docProps/app.xml`: the fields of `props` it says (`Manager`, `Company`, `HyperlinkBase`), the writer's name and the lists of page and master names.
-pub(super) fn new_app(props: &DocProps, pages: Vec<String>, masters: Vec<String>) -> Tree {
+pub(in crate::write) fn new_app(props: &DocProps, pages: Vec<String>, masters: Vec<String>) -> Tree {
     let mut children: Vec<Node> = [("Manager", &props.manager), ("Company", &props.company), ("HyperlinkBase", &props.hyperlink_base)]
         .into_iter()
         .filter_map(|(name, text)| text.as_deref().map(|text| leaf(name, vec![], text)))
@@ -135,9 +144,9 @@ pub(super) fn new_app(props: &DocProps, pages: Vec<String>, masters: Vec<String>
 }
 
 /// A new `docProps/core.xml`: the title (`None`: a stencil with none, which has no element), **the fields of `props` it says** and the two times, in the order the model writer makes them (`CORE_ORDER`). The fields are the drawing's own: a drawing
-/// that was never a VSDX file (one read from an `.odg`, or made here) keeps its subject, creator, keywords, description, category and language in the first VSDX file it is saved as (
-/// the save across from an `.odg` named "document properties" in what it carried, and the file had only the title, so they did not come back; the times are the save's).
-pub(super) fn new_core(title: Option<&str>, props: &DocProps, created: Option<&str>, modified: Option<&str>) -> Tree {
+/// that was never a VSDX file (one read from an `.odg`, or made here) keeps its subject, creator, keywords, description, category and language in the first VSDX file it is saved as (the save across
+/// from an `.odg` named "document properties" in what it carried, and the file had only the title, so they did not come back; the times are the save's).
+pub(in crate::write) fn new_core(title: Option<&str>, props: &DocProps, created: Option<&str>, modified: Option<&str>) -> Tree {
     let mut children: Vec<Node> = title.map(|title| leaf("dc:title", vec![], title)).into_iter().collect();
     let mut field = |name: &str, text: Option<&str>| {
         if let Some(text) = text {
@@ -174,7 +183,7 @@ fn property(pid: u32, name: &str, vt: Node) -> Node {
 }
 
 /// A new `docProps/custom.xml`: the build number and the unit system, and `RecalcDocument` when the caller asks.
-pub(super) fn new_custom(recalc: bool) -> Tree {
+pub(in crate::write) fn new_custom(recalc: bool) -> Tree {
     let mut children = vec![
         property(2, "BuildNumberEdited", leaf("vt:i4", vec![], &BUILD_NUMBER_EDITED.to_string())),
         property(3, "IsMetric", leaf("vt:bool", vec![], "false")),
@@ -184,10 +193,6 @@ pub(super) fn new_custom(recalc: bool) -> Tree {
     }
     Tree::new(element("Properties", vec![("xmlns".to_owned(), NS_CUSTOM.to_owned()), ("xmlns:vt".to_owned(), NS_VT.to_owned())], children))
 }
-
-// ------------------------------------------------------------------------------------------------------------------ the model's own
-
-use crate::props::{APP_ORDER, CORE_ORDER};
 
 /// The fields of a property part in the order the part had them (`{root}/-order`, held when it is not the order the model writer makes them in: `CORE_ORDER`, `APP_ORDER`), and the ones it did
 /// not have after them, in the writer's.
@@ -248,7 +253,7 @@ fn core_element(field: &str, text: &str, w: &CoreWrite<'_>, title_name: Option<&
 /// A `docProps/core.xml` made from the model: each field that is there as the element it is, in a fixed order, and the rest of the part (its attributes, comments and elements) put back after as
 /// many of the field elements as came before it. **The title is written whether or not it is empty**, except in a stencil: the model holds it as text and cannot tell an empty
 /// element from none.
-pub(super) fn model_core(w: &CoreWrite<'_>) -> Result<Tree, WriteError> {
+pub(in crate::write) fn model_core(w: &CoreWrite<'_>) -> Result<Tree, WriteError> {
     let p = w.props;
     let names = field_entry(w.fields, "coreProperties", "-names");
     if let Some(names) = names {
@@ -292,11 +297,9 @@ pub(super) fn model_core(w: &CoreWrite<'_>) -> Result<Tree, WriteError> {
     Ok(Tree::new(element(root_name, attrs, children)))
 }
 
-/// What `docProps/app.xml` is made from.
-pub(super) struct AppWrite<'a> {
 /// A `docProps/app.xml` made from the model: the fields (`Manager`, `Company`, `HyperlinkBase`, `AppVersion`), the rest of the part put back after as many of them as came before it, and
 /// the writer's name: `Application` is the one element of the rest that the save sets, when it is an edited one, and is made when there is none.
-pub(super) fn model_app(w: &AppWrite<'_>) -> Result<Tree, WriteError> {
+pub(in crate::write) fn model_app(w: &AppWrite<'_>) -> Result<Tree, WriteError> {
     let p = w.props;
     let mut typed = Vec::new();
     for name in fields_in_order(&APP_ORDER, w.fields, "Properties") {
@@ -334,25 +337,43 @@ pub(super) fn model_app(w: &AppWrite<'_>) -> Result<Tree, WriteError> {
     Ok(Tree::new(element("Properties", attrs, children)))
 }
 
-/// One property of the custom properties part, as the list holds it: its attributes (the name last), and its value in an element named as the type was written.
-fn custom_property(prop: &CustomProp) -> Node {
-    let mut attrs: Vec<(String, String)> = prop.raw.iter().map(|(k, v)| (k.to_owned(), v.to_owned())).collect();
+/// One property of the custom properties part, as the list holds it: its attributes (the name last), the standard `fmtid` when it has none, the `pid` `new_pid` gives when it has none, and its
+/// value in an element named as the type was written.
+fn custom_property(prop: &CustomProp, new_pid: Option<u32>) -> Node {
+    let old = prop.raw.iter().filter(|(k, _)| new_pid.is_none() || *k != "pid");
+    let mut attrs: Vec<(String, String)> = old.map(|(k, v)| (k.to_owned(), v.to_owned())).collect();
+    if prop.raw.get("fmtid").is_none() {
+        attrs.insert(0, ("fmtid".to_owned(), USER_PROPERTY_FMTID.to_owned()));
+    }
+    if let Some(pid) = new_pid {
+        let at = attrs.iter().position(|(k, _)| k == "fmtid").map_or(0, |at| at + 1);
+        attrs.insert(at, ("pid".to_owned(), pid.to_string()));
+    }
     attrs.push(("name".to_owned(), prop.name.to_string()));
     Node::El(element("property", attrs, vec![leaf(&prop.value_type, vec![], &prop.value)]))
 }
 
-/// A `docProps/custom.xml` of the properties the VSDX side of the model lists (an ODF property is the `.odg` carrier's), and, for a drawing that has none and was made new, the build number and the
-/// unit system a new drawing has. `recalc` asks for `RecalcDocument`.
-pub(super) fn model_custom(list: &[&CustomProp], new_drawing: bool, recalc: bool) -> Result<Tree, WriteError> {
+/// A `docProps/custom.xml` of the properties the VSDX side of the model lists (an ODF property is the `.odg` carrier's), as `CustomWrite` says.
+/// A property without a `pid` takes a number by E5. A new drawing's list begins with the writer's own ([`new_custom`]), but for one the model names itself.
+pub(in crate::write) fn model_custom(list: &[&CustomProp], w: &CustomWrite) -> Result<Tree, WriteError> {
     // What the list makes is taken from the room of the part before any of it is made: a model that lists more than a part may hold is refused in words.
-    super::build::take_properties(list)?;
-    let mut tree = if list.is_empty() && new_drawing {
-        new_custom(false)
-    } else {
-        let children = list.iter().filter(|c| c.format == Format::Vsdx).map(|c| custom_property(c)).collect();
-        Tree::new(element("Properties", vec![("xmlns".to_owned(), NS_CUSTOM.to_owned()), ("xmlns:vt".to_owned(), NS_VT.to_owned())], children))
-    };
-    if recalc {
+    build::take_properties(list)?;
+    let props: Vec<&CustomProp> = list.iter().copied().filter(|c| c.format == Format::Vsdx).collect();
+    let mut children = if w.new_drawing { new_custom(false).root.children } else { Vec::new() };
+    children.retain(|own| !matches!(own, Node::El(e) if props.iter().any(|p| e.attr("name").is_some_and(|name| p.name.eq_ignore_ascii_case(name)))));
+    let mut taken: Vec<u32> = children.iter().filter_map(|own| if let Node::El(e) = own { e.attr("pid")?.parse().ok() } else { None }).collect();
+    let own = taken.len();
+    taken.extend(props.iter().filter_map(|c| pid_of(c)));
+    for prop in props {
+        // A property keeps its number unless one of the writer's has it.
+        let keeps = prop.raw.get("pid").is_some() && pid_of(prop).is_none_or(|id| !taken.iter().take(own).any(|n| *n == id));
+        let new_pid = if keeps { None } else { Some(next_number(&taken).ok_or(WriteError::Limit("no number is left for a custom property"))?) };
+        taken.extend(new_pid);
+        children.push(custom_property(prop, new_pid));
+    }
+    let attrs = vec![("xmlns".to_owned(), NS_CUSTOM.to_owned()), ("xmlns:vt".to_owned(), NS_VT.to_owned())];
+    let mut tree = Tree::new(element("Properties", attrs, children));
+    if w.recalc {
         ensure_recalc(&mut tree);
     }
     Ok(tree)
@@ -361,19 +382,19 @@ pub(super) fn model_custom(list: &[&CustomProp], new_drawing: bool, recalc: bool
 /// The VSDX custom properties `docProps/custom.xml` is to hold when they are not the file's (`base`'s), or `None` when the file's list stands.
 ///
 /// **A model that came from a VSDX package lists what its file listed** (with a person's edits), so its list is written as it is, an empty one too: a person who took the last property away
-/// has made it. **A model written as a new drawing** (one made here, read from an `.odg` or a `.diacraft` file: [`super::held::written_new`]) cannot list the properties a writer gave its file of
-/// its own accord ([`WRITERS_OWN`]), so those of them that the model does not name stay, and the model's own follow them, as the model lists them: a model with none is no change, a person's first
+/// has made it. **A model written as a new drawing** (one made here, read from an `.odg` or a `.diacraft` file: [`crate::write::from_model::held::written_new`]) cannot list the properties a writer gave its file of
+/// its own accord ([`is_program_property`]), so those of them that the model does not name stay, and the model's own follow them, as the model lists them: a model with none is no change, a person's first
 /// property added after the first save does not take the build number out, and a property renamed or taken away is so in the file. A property of the model whose number is taken is
 /// numbered again ([`numbers`]); a file with no number left refuses the save in words.
-pub(super) fn custom_to_write(base: &DocProps, doc: &diacraft_doc::Document) -> Result<Option<Vec<CustomProp>>, WriteError> {
+pub(in crate::write) fn custom_to_write(base: &DocProps, doc: &diacraft_doc::Document) -> Result<Option<Vec<CustomProp>>, WriteError> {
     let vsdx = |p: &DocProps| -> Vec<CustomProp> { p.custom.iter().filter(|c| c.format == Format::Vsdx).cloned().collect() };
-    if !super::held::written_new(doc) {
+    if !crate::write::from_model::held::written_new(doc) {
         let (file, model) = (base.custom.iter().filter(|c| c.format == Format::Vsdx), doc.props.custom.iter().filter(|c| c.format == Format::Vsdx));
         return Ok((!file.eq(model)).then(|| vsdx(&doc.props)));
     }
     let (file, model) = (vsdx(base), vsdx(&doc.props));
-    let mut list: Vec<CustomProp> =
-        file.iter().filter(|f| WRITERS_OWN.contains(&&*f.name) && !model.iter().any(|m| m.name == f.name)).cloned().collect();
+    let own = |f: &&CustomProp| is_program_property(&f.name) && !model.iter().any(|m| m.name.eq_ignore_ascii_case(&f.name));
+    let mut list: Vec<CustomProp> = file.iter().filter(own).cloned().collect();
     let kept: Vec<u32> = list.iter().filter_map(pid_of).collect();
     let wanted: Vec<Option<u32>> = model.iter().map(pid_of).collect();
     let numbers = numbers(&kept, &wanted).ok_or(WriteError::Limit("no number is left for a custom property"))?;
@@ -397,16 +418,19 @@ fn numbers(kept: &[u32], wanted: &[Option<u32>]) -> Option<Vec<Option<u32>>> {
     let mut out = Vec::with_capacity(wanted.len());
     for want in wanted {
         let number = match *want {
-            Some(id) if taken.contains(&id) => {
-                let largest = taken.iter().copied().max().unwrap_or(1);
-                Some(largest.checked_add(1).filter(|n| i32::try_from(*n).is_ok())?)
-            }
+            Some(id) if taken.contains(&id) => Some(next_number(&taken)?),
             other => other,
         };
         taken.extend(number);
         out.push(number);
     }
     Some(out)
+}
+
+/// The number a new custom property takes: one above the largest in `taken`, and at least 2, and no more than the largest `xsd:int`.
+fn next_number(taken: &[u32]) -> Option<u32> {
+    let largest = taken.iter().copied().max().unwrap_or(1).max(1);
+    largest.checked_add(1).filter(|n| i32::try_from(*n).is_ok())
 }
 
 /// The number a custom property has in its part (`pid`).
@@ -423,16 +447,6 @@ fn element_of<'a>(node: &'a RawNode, name: &str) -> Option<&'a RawElement> {
         RawNode::Element(e) if local(&e.name) == name => Some(e),
         _ => None,
     }
-}
-
-fn text_of(e: &RawElement) -> String {
-    e.children
-        .iter()
-        .filter_map(|n| match n {
-            RawNode::Text(t) => Some(&**t),
-            _ => None,
-        })
-        .collect()
 }
 
 fn text_element(name: &str, text: &str) -> RawNode {
@@ -454,20 +468,20 @@ fn group_counts(heading: &RawElement) -> Option<Vec<usize>> {
     let mut counts = Vec::new();
     for variant in vector.children.iter().filter_map(|n| element_of(n, "variant")) {
         if let Some(count) = count_of(variant) {
-            counts.push(text_of(count).trim().parse().ok()?);
+            counts.push(count.text().trim().parse().ok()?);
         }
     }
     Some(counts)
 }
 
 /// Whether the rest of `docProps/app.xml` holds either of its two lists (`HeadingPairs`, `TitlesOfParts`).
-pub(super) fn has_lists(rest: &Kept) -> bool {
+pub(in crate::write) fn has_lists(rest: &Kept) -> bool {
     rest.kept.iter().any(|p| element_of(&p.node, "HeadingPairs").is_some() || element_of(&p.node, "TitlesOfParts").is_some())
 }
 
 /// The rest of `docProps/app.xml` without its two lists: for **a new document**, whose lists name its own pages and masters and are made from the model (the template's name the template's
 /// pages, which are no longer the drawing's), where [`update_page_names`] could not tell which of the template's names are the pages'.
-pub(super) fn without_lists(rest: &Kept) -> Kept {
+pub(in crate::write) fn without_lists(rest: &Kept) -> Kept {
     let mut out = rest.clone();
     out.kept.nodes_mut().retain(|p| element_of(&p.node, "HeadingPairs").is_none() && element_of(&p.node, "TitlesOfParts").is_none());
     out
@@ -477,7 +491,7 @@ pub(super) fn without_lists(rest: &Kept) -> Kept {
 /// language) and only when that is certain**: with two groups, exactly one is the model's masters (and not its pages as well), and the other is the pages'; with one group,
 /// it is the pages' only when the model has no masters. The page group is given `pages` when it lists others, **so the lists change when a page is added, renamed or deleted and not otherwise**
 /// (the model holds no earlier names to tell a page that was renamed from a list that never named the pages); a list that cannot be told is left as it is.
-pub(super) fn update_page_names(rest: &Kept, pages: &[String], masters: &[String]) -> Titles {
+pub(in crate::write) fn update_page_names(rest: &Kept, pages: &[String], masters: &[String]) -> Titles {
     let nodes: Vec<&RawNode> = rest.kept.iter().map(|p| &p.node).collect();
     let (Some(heading), Some(titles)) =
         (nodes.iter().find_map(|n| element_of(n, "HeadingPairs")), nodes.iter().find_map(|n| element_of(n, "TitlesOfParts")))
@@ -486,7 +500,7 @@ pub(super) fn update_page_names(rest: &Kept, pages: &[String], masters: &[String
     };
     let Some(counts) = group_counts(heading) else { return Titles::Left };
     let Some(vector) = titles.children.iter().find_map(|n| element_of(n, "vector")) else { return Titles::Left };
-    let names: Vec<String> = vector.children.iter().filter_map(|n| element_of(n, "lpstr")).map(text_of).collect();
+    let names: Vec<String> = vector.children.iter().filter_map(|n| element_of(n, "lpstr")).map(|e| e.text()).collect();
     // (A count a hostile part states may be any number: the sum is checked.)
     if counts.iter().try_fold(0usize, |sum, count| sum.checked_add(*count)) != Some(names.len()) {
         return Titles::Left;
@@ -645,7 +659,7 @@ fn patch_field(root: &mut El, local: &str, qualified: &str, old: Option<&str>, n
     if old == new {
         return false;
     }
-    match (crate::props::owned_field(root, local).map(|(index, _)| index), new) {
+    match (crate::parts::props::owned_field(root, local).map(|(index, _)| index), new) {
         (Some(at), Some(text)) => match root.children.get_mut(at) {
             Some(Node::El(e)) => set_text(e, text),
             _ => false,
@@ -668,7 +682,7 @@ fn patch_field(root: &mut El, local: &str, qualified: &str, old: Option<&str>, n
 }
 
 /// The fields of the properties that the file's core part says, changed from `old` to `new`.
-pub(super) fn patch_core_fields(tree: &mut Tree, old: &DocProps, new: &DocProps) -> bool {
+pub(in crate::write) fn patch_core_fields(tree: &mut Tree, old: &DocProps, new: &DocProps) -> bool {
     let root = &mut tree.root;
     if !root.is("coreProperties") {
         return false;
@@ -690,7 +704,7 @@ pub(super) fn patch_core_fields(tree: &mut Tree, old: &DocProps, new: &DocProps)
 }
 
 /// The fields of the properties that the file's extended part says, changed from `old` to `new`.
-pub(super) fn patch_app_fields(tree: &mut Tree, old: &DocProps, new: &DocProps) -> bool {
+pub(in crate::write) fn patch_app_fields(tree: &mut Tree, old: &DocProps, new: &DocProps) -> bool {
     let root = &mut tree.root;
     if !root.is("Properties") {
         return false;
@@ -709,7 +723,7 @@ pub(super) fn patch_app_fields(tree: &mut Tree, old: &DocProps, new: &DocProps) 
 
 /// Edits `docProps/app.xml`: `Application` is `DiaCraft`, and when the pages changed their names replace the old ones in the group that holds
 /// them. `None` when nothing changes. A warning for a list that could not be found.
-pub(super) fn patch_app(tree: &mut Tree, old_pages: &[String], new_pages: &[String], warnings: &mut Vec<String>) -> bool {
+pub(in crate::write) fn patch_app(tree: &mut Tree, old_pages: &[String], new_pages: &[String], warnings: &mut Vec<String>) -> bool {
     let mut changed = false;
     let root = &mut tree.root;
     if !root.is("Properties") {
@@ -719,7 +733,7 @@ pub(super) fn patch_app(tree: &mut Tree, old_pages: &[String], new_pages: &[Stri
         Some(app) => changed |= set_text(app, APPLICATION),
         None => {
             let mut made = child_el(leaf("Application", vec![], APPLICATION));
-            super::build::with_prefix(&mut made, root.prefix().to_owned().as_str());
+            build::with_prefix(&mut made, root.prefix().to_owned().as_str());
             root.children.insert(0, Node::El(made));
             changed = true;
         }
@@ -784,7 +798,7 @@ fn replace_page_group(root: &mut El, old: &[String], new: &[String]) -> Option<(
     }
     let total = titles.len() - (end - start) + new.len();
     vector.children = out;
-    super::patch::set_attr(vector, "size", &total.to_string());
+    crate::write::trees::patch::set_attr(vector, "size", &total.to_string());
     // HeadingPairs: the count of the group.
     let heading = child_mut(child_mut(root, "HeadingPairs")?, "vector")?;
     let mut number = 0usize;
@@ -805,7 +819,7 @@ fn replace_page_group(root: &mut El, old: &[String], new: &[String]) -> Option<(
 }
 
 /// Removes the Dublin Core title from `docProps/core.xml` and reports whether it was present.
-pub(super) fn remove_title(tree: &mut Tree) -> bool {
+pub(in crate::write) fn remove_title(tree: &mut Tree) -> bool {
     let root = &mut tree.root;
     if !root.is("coreProperties") {
         return false;
@@ -818,7 +832,7 @@ pub(super) fn remove_title(tree: &mut Tree) -> bool {
 
 /// Sets `title`, `created` and `modified` of `docProps/core.xml`. Elements that are not there are made, with the namespaces they need declared on
 /// them.
-pub(super) fn patch_core(tree: &mut Tree, title: Option<&str>, created: Option<&str>, modified: Option<&str>) -> bool {
+pub(in crate::write) fn patch_core(tree: &mut Tree, title: Option<&str>, created: Option<&str>, modified: Option<&str>) -> bool {
     let root = &mut tree.root;
     if !root.is("coreProperties") {
         return false;
@@ -849,7 +863,7 @@ pub(super) fn patch_core(tree: &mut Tree, title: Option<&str>, created: Option<&
 
 /// Makes sure `docProps/custom.xml` holds `RecalcDocument` as true, once: found by name first; a new one takes a `pid` above the
 /// largest there, and at least 2.
-pub(super) fn ensure_recalc(tree: &mut Tree) -> bool {
+pub(in crate::write) fn ensure_recalc(tree: &mut Tree) -> bool {
     let root = &mut tree.root;
     if !root.is("Properties") {
         return false;
@@ -882,8 +896,5 @@ pub(super) fn ensure_recalc(tree: &mut Tree) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
-        vector.children.iter().filter_map(|n| element_of(n, "lpstr")).map(text_of).collect()
-            .map(text_of)
-    /// Chrono to jiff: the text of a time at the ends of the calendar, pinned before the change (what chrono wrote) and unchanged by it. A year before 1 is a minus
-}
+#[path = "../../../../../unit-tests/crates/vsdx/src/write/beside_pages/props/tests.rs"]
+mod tests;

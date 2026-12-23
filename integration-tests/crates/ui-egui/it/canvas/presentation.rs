@@ -183,7 +183,7 @@ fn pres_v1_f5_shows_the_page_alone_full_screen_the_page_keys_move_and_esc_brings
     assert_eq!(shown(&w), Some(1), "and Up back");
     assert!(w.state().presenting(), "the page keys never leave");
 
-    // The keys the census saw do nothing, and the wheel with them: the page stays.
+    // The keys do nothing, and the wheel with them: the page stays.
     for key in [Key::Space, Key::Backspace, Key::Enter, Key::Home, Key::End] {
         tap(&mut w, key, Modifiers::NONE);
         assert_eq!(shown(&w), Some(1), "{key:?} stays on the page");
@@ -331,7 +331,7 @@ fn the_observed_keys_move_between_pages_and_the_others_do_nothing() {
     assert_eq!(w.state().ui_panics(), 0);
 }
 
-/// The F5 trap of the brief: egui's own match lets an extra Shift stand, and Shift+F5 is another command's key (Page Setup's). Shift+F5 never starts the mode.
+/// The F5 trap: egui's own match lets an extra Shift stand, and Shift+F5 is another command's key (Page Setup's). Shift+F5 never starts the mode.
 #[test]
 fn shift_f5_does_not_start_the_mode_and_f5_does() {
     let mut w = three_pages(RESTORED);
@@ -660,7 +660,7 @@ fn double_click_at(w: &mut Window, at: Pos2) {
     w.rest();
 }
 
-/// The drawing of the census's Go To (msg_8a74e5c0597d, msg_79823897f81c): three foreground pages and one background page, page 4, with the window on page 2.
+/// The Go To drawing: three foreground pages and one background page, page 4, with the window on page 2.
 fn three_pages_and_a_background() -> Window {
     let mut session = Session::new();
     session.execute("file.new", &json!({})).unwrap();
@@ -674,7 +674,7 @@ fn three_pages_and_a_background() -> Window {
     w
 }
 
-/// The drawing (census msg_ce52fee898ae): three foreground pages, Page-1 to Page-3, and two background pages, Background-1 and
+/// The drawing: three foreground pages, Page-1 to Page-3, and two background pages, Background-1 and
 /// Background-2, with the window on page 2.
 fn three_pages_and_two_backgrounds() -> Window {
     let mut session = Session::new();
@@ -782,7 +782,7 @@ fn the_page_dialog_opens_on(w: &Window, pages: &[&str], selected: u32) {
 }
 
 /// The dialog from page 2 of three, part one: the first row selected and OK active, since page 1 is not on show; End selects the last row and Enter shows it; the
-/// dialog opened again selects its first row again (the census saw the first row on every opening it sampled), with OK active because that row is not the page shown; End
+/// dialog opened again selects its first row again, with OK active because that row is not the page shown; End
 /// selects the page shown and leaves OK inactive, so Enter does nothing; Home makes OK active; Cancel keeps the page shown and the mode on.
 fn the_dialog_opens_on_the_first_row_and_ok_is_inactive_on_the_page_shown(w: &mut Window) {
     open_page_dialog(w);
@@ -881,7 +881,7 @@ fn the_page_dialog_opens_on_the_first_row_with_ok_inactive_on_page_1() {
     assert!(w.state().presenting(), "and the mode stays on");
 }
 
-/// The census's drawing, from page 2: Go To lists the three pages and then the background page, numbered on through them; choosing the background page
+/// The drawing, from page 2: Go To lists the three pages and then the background page, numbered on through them ; choosing the background page
 /// shows it at once, and Page Down then stays on it; choosing page 1 goes back to the foreground pages.
 fn go_to_reaches_the_background_page(w: &mut Window) {
     let background = page_name(w, 4);
@@ -938,7 +938,7 @@ fn pres_v6_end_in_the_page_dialog_shows_the_background_page_which_stays_current_
     assert_eq!(w.state().ui_panics(), 0);
 }
 
-/// Observed, census msg_ce52fee898ae, F387: in a drawing of three foreground and two background pages, Go To numbers the pages on
+/// Observed: in a drawing of three foreground and two background pages, Go To numbers the pages on
 /// through the background pages: "1 Page-1", "2 Page-2", "3 Page-3", "4 Background-1", "5 Background-2". The shown background page stays ticked under its number.
 #[test]
 fn go_to_numbers_on_through_the_background_pages() {
@@ -962,7 +962,7 @@ fn go_to_numbers_on_through_the_background_pages() {
     assert_eq!(w.state().ui_panics(), 0);
 }
 
-/// Observed, census msg_ce52fee898ae, F387: the Page dialog's Tab order is the list, Help, OK and Cancel, and back to the list; with OK
+/// Observed: the Page dialog's Tab order is the list, Help, OK and Cancel, and back to the list; with OK
 /// disabled it is the list, Help, Cancel, and back to the list.
 #[test]
 fn the_page_dialog_takes_its_controls_in_the_census_tab_order() {
@@ -1019,7 +1019,7 @@ fn a_close_leaves_the_mode_and_then_asks_about_unsaved_changes() {
 #[test]
 #[ignore = "writes pictures of Presentation Mode to PRESENTATION_DUMP, for a person to look at"]
 fn a_look_at_presentation_mode() {
-    use crate::stencils::{Textures, paint, save_png};
+    use crate::stencils::stencils::{Textures, paint, save_png};
     let dir = std::path::PathBuf::from(std::env::var_os("PRESENTATION_DUMP").expect("PRESENTATION_DUMP names the folder to write to"));
     for theme in ["light", "dark"] {
         let textures = Textures::default();
@@ -1109,7 +1109,7 @@ fn tab_to(w: &mut Window, label: &str) {
     panic!("Tab did not reach {label}: the focus is on {:?}", focused_label(w));
 }
 
-/// CodeRabbit s5-13 #14: Enter presses the button that has the focus. On Cancel it closes the dialog and takes nothing; on Help, which is quiet, it does
+/// Enter presses the button that has the focus. On Cancel it closes the dialog and takes nothing; on Help, which is quiet, it does
 /// nothing; on OK it takes the page selected.
 #[test]
 fn enter_on_a_button_of_the_page_dialog_presses_that_button() {
@@ -1141,7 +1141,7 @@ fn enter_on_a_button_of_the_page_dialog_presses_that_button() {
     assert_eq!(w.state().ui_panics(), 0);
 }
 
-/// CodeRabbit s5-13 #9: the list of the Page dialog is one Tab stop, and the arrows move the selection inside it.
+/// The list of the Page dialog is one Tab stop, and the arrows move the selection inside it.
 #[test]
 fn the_page_dialogs_list_is_one_tab_stop_and_the_arrows_move_inside_it() {
     let mut w = three_pages(RESTORED);
@@ -1161,7 +1161,7 @@ fn the_page_dialogs_list_is_one_tab_stop_and_the_arrows_move_inside_it() {
     assert_eq!(w.state().ui_panics(), 0);
 }
 
-/// CodeRabbit s5-14 #3: the answer of the state, asked before the next frame, gives the rect of the page it names.
+/// The answer of the state, asked before the next frame, gives the rect of the page it names.
 #[test]
 fn the_mode_gives_the_rect_of_the_page_it_names_before_the_next_frame() {
     let mut w = three_pages(RESTORED);

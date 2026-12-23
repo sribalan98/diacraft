@@ -1,3 +1,15 @@
+//! Kani harnesses of how Arrange by compares two rows' keys ([`compare`]). A sort needs a total order: were it not one, `sort_by` could put
+//! the rows in an order that depends on where they started, or panic.
+//!
+//! **Not proved here:** that the keys compare as a total order (reflexive, antisymmetric, transitive). Kani 0.68 compares a `Key::Text` with itself
+//! wrongly (the real code answers Equal, and `String`'s own comparison of the same texts passes): a modelling fault. The unit tests hold the order.
+
+use std::cmp::Ordering;
+
+use super::{Key, compare};
+
+/// Any key: a blank, any number (`f64`, NaN and -0 included, `total_cmp`), or one of three texts in lower case, two of which share a beginning,
+/// picked by a symbolic index: texts of symbolic characters run out of the solver's reach, and `String`'s order is the standard library's.
 fn any_key() -> Key {
     match kani::any::<u8>() {
         0 => Key::Blank,
@@ -8,6 +20,7 @@ fn any_key() -> Key {
     }
 }
 
+/// A blank key is after every other key, ascending or descending, and equal to a blank.
 #[kani::proof]
 #[kani::unwind(4)]
 fn a_blank_cell_comes_last_whichever_way() {
@@ -22,6 +35,7 @@ fn a_blank_cell_comes_last_whichever_way() {
     kani::cover!(matches!(key, Key::Text(_)) & ascending, "a text before a blank, ascending");
 }
 
+/// Between two keys that are not blank, descending is the reverse of ascending.
 #[kani::proof]
 #[kani::unwind(4)]
 fn the_other_way_reverses_the_order_of_values() {

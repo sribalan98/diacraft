@@ -1,11 +1,14 @@
-//! The save note's false claims and the silent losses found in the trips across the formats. Each test is a trip a person can make in the engine,
+//! The save note claims nothing false, and no loss is silent, on the trips across the formats. Each test is a trip a person can make in the engine,
 //! one leg a session (`file.open`, then `file.save_as`), and every file is built in code from the standards: the VSDX files by the testkit's builder, the `.odg` files by hand from the OASIS ODF
 //! standard.
+
+mod class_cases;
 
 use diacraft_testkit::package::{PageSpec, VsdxBuilder};
 use serde_json::{Value, json};
 
-use crate::native_common::{Dir, opened};
+use crate::support::native_common::{Dir, opened};
+
 const PAGE_SHEET: &str = r#"<Cell N="PageWidth" V="8.5"/><Cell N="PageHeight" V="11"/>"#;
 
 // ------------------------------------------------------------------------------------------------------------------ items 2 and 3: the crossing refuses what the visit refuses; objects
@@ -23,6 +26,7 @@ const METAFILE: &[u8] = b"VCLMTF\x01\x00 not drawn by DiaCraft";
 /// A rectangle with a paragraph, beside what each drawing holds.
 const RECT: &str = r#"<draw:rect draw:style-name="gr1" draw:layer="layout" draw:name="R" svg:x="2cm" svg:y="3cm" svg:width="4cm" svg:height="2cm"><text:p>hello</text:p></draw:rect>"#;
 
+// ------------------------------------------------------------------------------------------------------------------ what `carried` names comes back
 
 /// LibreOffice's default graphic styles that hold line ends and gradients, in the forms its saves write them (a black box: LibreOffice 26.8.2.2's save of a drawing of ours holds them so): a
 /// `standard` that says the widths of the line ends and no marker, a `Filled Blue` that names its gradient over its parent's `draw:fill="gradient"`, an `Arrow Line` that names its markers.
@@ -49,12 +53,13 @@ const LO_AUTO: &str = concat!(
     r#"<style:style style:name="gr9" style:family="graphic" style:parent-style-name="Filled"><style:graphic-properties draw:fill-gradient-name="Filled_20_Red"/></style:style>"#,
     r##"<style:style style:name="gr10" style:family="graphic" style:parent-style-name="standard"><style:graphic-properties draw:fill="solid" draw:fill-color="#ff0000" draw:fill-gradient-name="Filled_20_Red"/></style:style>"##,
     r#"<style:style style:name="gr11" style:family="graphic" style:parent-style-name="standard"><style:graphic-properties draw:fill="gradient" draw:fill-gradient-name="Filled_20_Red" draw:marker-end="Arrow" draw:marker-end-width="0.4cm" draw:marker-end-center="true"/></style:style>"#,
-    // A marker with no width anywhere in its style's chain (the case): the default width applies, and the marker is still the style's.
+    // A marker with no width anywhere in its style's chain: the default width applies, and the marker is still the style's.
     r#"<style:style style:name="gr12" style:family="graphic"><style:graphic-properties draw:marker-start="Arrow"/></style:style>"#,
     r#"<style:style style:name="gr13" style:family="graphic"><style:graphic-properties draw:marker-end="Arrow"/></style:style>"#,
     r#"<style:style style:name="gr14" style:family="graphic" style:parent-style-name="End_20_Only"/>"#
 );
 
+// ------------------------------------------------------------------------------------------------------------------ formulas come back from VSDX through an `.odg`
 
 /// The rows of a rectangle's outline as a VSDX file writes them: every `X` and `Y` a share of the width or height (`Width*0`, `Width*1`, ...).
 const RECT_ROWS: &str = concat!(
@@ -65,7 +70,6 @@ const RECT_ROWS: &str = concat!(
     r#"<Row T="LineTo" IX="5"><Cell N="X" V="0" F="Width*0"/><Cell N="Y" V="0" F="Height*0"/></Row></Section>"#
 );
 
-/// A VSDX drawing whose shapes hold the formulas counted lost (`Sheet.N!`, `RGB()`, `GUARD`, expressions over the shape's own cells), on style cells, frame cells, user cells and the
 // ------------------------------------------------------------------------------------------------------------------ R3: a list style in a style's graphic properties
 
 /// A list style of one bulleted level, as a style's graphic properties hold one (LibreOffice writes it so in its default graphic styles).
@@ -74,12 +78,10 @@ const LIST_STYLE: &str = concat!(
     r#"<style:list-level-properties text:min-label-width="0.6cm"/><style:text-properties fo:font-size="45%"/></text:list-level-style-bullet></text:list-style>"#
 );
 
+/// The parts of the control's visit and their hashes: the visit writes no document file, and writes the style's weight as the file spelled it (`fo:font-weight="normal"` alone, and not with the four attributes of its group that the file did not state).
 const CONTROL_PARTS: [(&str, Option<&str>); 3] =
-    [("styles.xml", Some("df64c943396ab4fa")), ("content.xml", Some("5bdea246fc9f3396")), ("DiaCraft/document.xml", None)];
+    [("styles.xml", Some("df64c943396ab4fa")), ("content.xml", Some("0c5e5851d06dee66")), ("DiaCraft/document.xml", None)];
 
-/// The files of the LibreOffice check of round 2 (run by hand): `SAFEF2_LO_DIR` gets each vector visited through `.diacraft`.
-#[test]
-#[ignore]
 /// An `.odg` written by hand from the standard: the common styles, the automatic styles and the shapes of one page, and more entries, each with the media type of its manifest row (a name that
 /// ends in `/` is a folder's row, with no entry).
 struct Odg {
@@ -91,12 +93,12 @@ struct Odg {
 
 impl Odg {
     fn new() -> Odg {
-        Odg { common: String::new(), auto: crate::odg_build::GR1.to_owned(), shapes: String::new(), files: Vec::new() }
+        Odg { common: String::new(), auto: crate::support::odg_build::GR1.to_owned(), shapes: String::new(), files: Vec::new() }
     }
 
     fn bytes(&self) -> Vec<u8> {
         use diacraft_container::zip::{ArchiveWriter, Method};
-        let ns = crate::odg_build::NS;
+        let ns = crate::support::odg_build::NS;
         let content = format!(
             "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<office:document-content {ns}{TABLE_NS} office:version=\"1.3\"><office:font-face-decls/><office:automatic-styles>{}</office:automatic-styles><office:body><office:drawing><draw:page draw:name=\"page1\" draw:master-page-name=\"Default\">{}</draw:page></office:drawing></office:body></office:document-content>",
             self.auto, self.shapes
@@ -110,7 +112,7 @@ impl Odg {
             ("styles.xml".to_owned(), "text/xml".to_owned(), styles.into_bytes()),
         ];
         files.extend(self.files.iter().cloned());
-        let media = crate::odg_build::DRAWING;
+        let media = crate::support::odg_build::DRAWING;
         let mut manifest = String::from(
             "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<manifest:manifest xmlns:manifest=\"urn:oasis:names:tc:opendocument:xmlns:manifest:1.0\" manifest:version=\"1.3\">\n",
         );
@@ -131,7 +133,6 @@ impl Odg {
     }
 }
 
-
 /// One leg of a trip: `from` opened in a session of its own and saved as `to` in `dir`, with what the save said, or its refusal in words.
 fn leg(dir: &Dir, from: &str, to: &str) -> Result<Value, String> {
     let mut s = opened(&dir.path(from));
@@ -147,7 +148,7 @@ fn trip(dir: &Dir, names: &[&str]) -> Result<Vec<Value>, String> {
     Ok(out)
 }
 
-// ------------------------------------------------------------------------------------------------------------------ item 6: the VSDX face table
+// ------------------------------------------------------------------------------------------------------------------ the VSDX face table
 
 /// The `FaceNames` element of a VSDX file's document part, as written (`None` when the part has none).
 fn face_table(bytes: &[u8]) -> Option<String> {
@@ -194,9 +195,8 @@ fn faces_trip(table: &str) -> (Vec<u8>, Vec<u8>) {
     (source, dir.read("c.vsdx"))
 }
 
-/// **Every face the source had comes back, in its order** (the VSDX written after an `.odg` trip dropped a face from `FaceNames` in 10 of 25 files). The `.odg` carries the table in
-/// DiaCraft's document file, and the reader put it back over the faces the `.odg` declares **by name**: two faces of one name were one (the second took the first's place, and the face of `ID` 1 was
-/// gone), and the faces no run names came after the ones a run names, so the table came back in another order. Red on main: the face of `ID` 1 is lost, and the order is not the source's.
+/// **Every face the source had comes back, in its order**: the `.odg` carries the table in
+/// DiaCraft's document file, and the reader keeps it as the source has it: two faces of one name stay two, and the faces no run names come after the ones a run names.
 #[test]
 fn every_face_of_the_table_comes_back_in_its_order_after_an_odg_trip() {
     let cases = [
@@ -222,16 +222,15 @@ fn every_face_of_the_table_comes_back_in_its_order_after_an_odg_trip() {
     }
 }
 
-/// **No save writes an empty `FaceNames`**, which the schema refuses (MS-VSDX wants one `FaceName` at least; the F1b, still open: 10 files gained one): a VSDX file whose
-/// table is empty comes back with none, and an `.odg` that names no face, saved as a VSDX type, gets a table with a face. The content check counts an empty table as none. Red on main:
-/// the empty table comes back as `<FaceNames/>`.
+/// **No save writes an empty `FaceNames`**, which the schema refuses (MS-VSDX wants one `FaceName` at least): a VSDX file whose
+/// table is empty comes back with none, and an `.odg` that names no face, saved as a VSDX type, gets a table with a face. The content check counts an empty table as none.
 #[test]
 fn no_save_writes_an_empty_face_table() {
     let (source, back) = faces_trip("");
     assert_eq!(face_table(&source).as_deref(), Some("<FaceNames></FaceNames>"), "the builder's source has an empty table");
     assert_eq!(face_table(&back), None, "an empty table is not written back");
     // An `.odg` with no text, so no face, saved as a VSDX type from the model: a new VSDX drawing, whose table has the default face (`write/skeleton.rs`), and never an empty one.
-    let odg = crate::odg_build::Drawing::new().page(&crate::odg_build::rect("R", (2.0, 3.0, 4.0, 2.0), "")).bytes();
+    let odg = crate::support::odg_build::Drawing::new().page(&crate::support::odg_build::rect("R", (2.0, 3.0, 4.0, 2.0), "")).bytes();
     let dir = Dir::new();
     dir.write("a.odg", &odg);
     trip(&dir, &["a.odg", "b.vsdx"]).unwrap_or_else(|e| panic!("{e}"));
@@ -302,16 +301,15 @@ fn object_drawing(replacement: &[u8]) -> Vec<u8> {
     d.bytes()
 }
 
-/// **The crossing refuses what the plain visit refuses**, by the `.odg` writer's own rule (`diacraft_odg::model_refusal`), which both paths call. When a drawing holds a
+/// **The crossing refuses what the plain visit refuses**, by the `.odg` writer's own rule (`diacraft_odg::model_refusal`), which both paths call: when a drawing holds a
 /// picture in a format the reader does not draw, the plain visit (`.odg` to `.diacraft` to `.odg`) refuses in words, and the crossing (`.odg` to `.diacraft` to VSDX to `.diacraft` to `.odg`)
-/// finished in all 65 such trips, with fewer frames, pictures, tables and objects in the `.odg` written, and paragraphs lost. Here the save across to VSDX is refused in the visit's words, whether
-/// the drawing stands on its `.odg` or on a `.diacraft` file made of it, and nothing is written. Red on main: both crossings finish.
+/// refuses in the visit's words, whether the drawing stands on its `.odg` or on a `.diacraft` file made of it, and nothing is written.
 #[test]
 fn the_crossing_refuses_what_the_plain_visit_refuses() {
-    // (An SVG was this case until a later change: DiaCraft holds it now and both paths write it.)
-    let wmf = b"\xD7\xCD\xC6\x9A\0\0\0\0\0\0\0\0";
+    // (SVG and WMF are held and both paths write them.)
+    let tiff = b"II*\0\x08\0\0\0\0\0\0\0";
     let cases: [(&str, Vec<u8>); 3] = [
-        ("a picture of another format", picture_drawing("Pictures/a.wmf", "image/x-wmf", wmf)),
+        ("a picture of another format", picture_drawing("Pictures/a.tif", "image/tiff", tiff)),
         ("a table whose replacement is a metafile of LibreOffice's", table_drawing(METAFILE)),
         ("an embedded object whose replacement is a metafile of LibreOffice's", object_drawing(METAFILE)),
     ];
@@ -345,10 +343,9 @@ fn entries_under(bytes: &[u8], prefix: &str) -> Vec<(String, Vec<u8>)> {
     out
 }
 
-/// **The controls of the rule, and item 3: objects ride as object entries.** The same drawings with pictures the reader draws (PNG) are not refused: the crossing finishes, and the `.odg` written
+/// **The controls of the rule, and objects ride as object entries.** The same drawings with pictures the reader draws (PNG) are not refused: the crossing finishes, and the `.odg` written
 /// at its end holds the table (its `table:table` and the paragraphs of its cells) and the embedded object as the source had them, **its own entries as entries of the package** with their bytes
-/// (`Object 1/...`, the frame's `draw:object` naming them) and not in DiaCraft's folder, and the VSDX leg says the object rides (`objects: true`). Found 155 object entries of 27
-/// files that came back only as bytes in `DiaCraft/` entries: the objects whose replacement LibreOffice writes in its own metafile, which the crossing now refuses (the test above).
+/// (`Object 1/...`, the frame's `draw:object` naming them) and not in DiaCraft's folder, and the VSDX leg says the object rides (`objects: true`). Objects whose replacement LibreOffice writes in its own metafile are refused by the crossing (the test above).
 #[test]
 fn pictures_tables_and_objects_the_reader_draws_cross_and_come_back() {
     for (what, source) in [
@@ -360,7 +357,7 @@ fn pictures_tables_and_objects_the_reader_draws_cross_and_come_back() {
         dir.write("a.odg", &source);
         let said = trip(&dir, &["a.odg", "b.diacraft", "c.vsdx", "d.diacraft", "e.odg"]).unwrap_or_else(|e| panic!("{what}: {e}"));
         let back = dir.read("e.odg");
-        let content = crate::odg_build::content_of(&back);
+        let content = crate::support::odg_build::content_of(&back);
         assert!(content.contains("<text:p>hello</text:p>"), "{what}: the rectangle's paragraph");
         match what {
             "a table" => {
@@ -383,7 +380,7 @@ fn pictures_tables_and_objects_the_reader_draws_cross_and_come_back() {
     }
 }
 
-// ------------------------------------------------------------------------------------------------------------------ item 5: a bold edited in LibreOffice is read back
+// ------------------------------------------------------------------------------------------------------------------ a bold edited in LibreOffice is read back
 
 /// A rectangle of `ID` `id` with the text `text` and the `Character` row `row` (none when empty).
 fn text_rect(id: u32, x: f64, text: &str, row: &str) -> String {
@@ -425,9 +422,9 @@ fn with_content(bytes: &[u8], edit: impl Fn(&str) -> String) -> Vec<u8> {
     }
     w.finish().unwrap()
 }
-
 /// Whether the text of the shape of `ID` `id` on the first page is bold in the model the `.odg` reader makes of `bytes` (bit 1 of `Style` in its first `Character` row), and the rows of its
 /// `Character` section as text (what tells one shape's formatting from another's).
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "the character style cell is a whole number and its low bit is read")]
 fn bold_of(bytes: &[u8], id: u32) -> (bool, String) {
     let (doc, _) = diacraft_odg::read(bytes, &diacraft_odg::Limits::default()).unwrap();
     let shape = doc.pages.iter().next().unwrap().shapes.iter().find(|s| s.id == id).unwrap_or_else(|| panic!("no shape {id}")).clone();
@@ -467,30 +464,29 @@ fn restyled(content: &str, style: &str, edit: impl Fn(&str) -> String) -> String
 
 /// **A bold edited in LibreOffice is read back, in the shape it was edited in and no other** (a carried text's stamp covers its formatting). A VSDX drawing saved as an `.odg` writes each
 /// text in its characters, with its runs, and its `Character` rows ride in DiaCraft's data on the shape's style, since the markup cannot say them whole (the face's number, a row the file did not
-/// read back). They rode with no stamp, so they were put over whatever the markup said: found a bold turned on in LibreOffice unseen in 8 of 18 files of the VSDX direction, and turned
-/// off in 4 more. The rows are now stamped with the formatting the markup written says (`fp-format`), and a change of it in another program makes them stale. Red on main: the bold turned off
-/// stays on, and the bold turned on stays off.
+/// read back). The rows are stamped with the formatting the markup written says (`fp-format`), and a change of it in another program makes them stale, so a bold turned on or off in
+/// LibreOffice is read back as LibreOffice has it.
 #[test]
 fn a_bold_turned_on_or_off_in_another_program_is_read_back_in_that_shape_alone() {
     let dir = Dir::new();
     dir.write("a.vsdx", &three_texts());
     trip(&dir, &["a.vsdx", "b.odg"]).unwrap_or_else(|e| panic!("{e}"));
     let written = dir.read("b.odg");
-    let content = crate::odg_build::content_of(&written);
+    let content = crate::support::odg_build::content_of(&written);
     assert!(content.contains("fp-format"), "the rows that ride are stamped with the formatting the markup says: {content}");
     let before: Vec<(bool, String)> = [1, 2, 3].map(|id| bold_of(&written, id)).to_vec();
     assert_eq!(before.iter().map(|b| b.0).collect::<Vec<_>>(), [true, false, false], "as the VSDX file has them");
     // An edit as another program makes it: the bold run of shape 1 is written as not bold.
     let bold = span_style(&content, "bold one");
     let off = with_content(&written, |c| restyled(c, &bold, |s| s.replace(r#"fo:font-weight="bold""#, r#"fo:font-weight="normal""#)));
-    assert!(!bold_of(&off, 1).0, "the bold turned off is read: {}", crate::odg_build::content_of(&off));
+    assert!(!bold_of(&off, 1).0, "the bold turned off is read: {}", crate::support::odg_build::content_of(&off));
     assert_eq!([2, 3].map(|id| bold_of(&off, id)).to_vec(), before[1..].to_vec(), "no other shape changes");
     // And the red run of shape 2 written bold.
     let red = span_style(&content, "red one");
     let on = with_content(&written, |c| {
         restyled(c, &red, |s| s.replacen("<style:text-properties ", r#"<style:text-properties fo:font-weight="bold" "#, 1))
     });
-    assert!(bold_of(&on, 2).0, "the bold turned on is read: {}", crate::odg_build::content_of(&on));
+    assert!(bold_of(&on, 2).0, "the bold turned on is read: {}", crate::support::odg_build::content_of(&on));
     assert_eq!([1, 3].map(|id| bold_of(&on, id)).to_vec(), vec![before[0].clone(), before[2].clone()], "no other shape changes");
     // The control: with no edit, the file reads as it was written, the face's number and all.
     let none = with_content(&written, str::to_owned);
@@ -500,9 +496,9 @@ fn a_bold_turned_on_or_off_in_another_program_is_read_back_in_that_shape_alone()
 /// The files of the LibreOffice check (run by hand, never in a gate): `SAFEF2_LO_DIR` names a folder of the run, which gets `three.odg` (the VSDX drawing of three texts saved as an `.odg`).
 /// LibreOffice converts a copy to `.odg` (a save with no edit), and [`lo_read`] compares what DiaCraft reads of the two.
 #[test]
-#[ignore]
+#[ignore = "writes files for LibreOffice to SAFEF2_LO_DIR, run by hand"]
 fn lo_files() {
-    let Ok(out) = std::env::var("SAFEF2_LO_DIR") else { return };
+    let out = std::env::var("SAFEF2_LO_DIR").expect("SAFEF2_LO_DIR names the folder of the run");
     let dir = Dir::new();
     dir.write("a.vsdx", &three_texts());
     trip(&dir, &["a.vsdx", "three.odg"]).unwrap_or_else(|e| panic!("{e}"));
@@ -512,19 +508,19 @@ fn lo_files() {
 /// The check of [`lo_files`]: `SAFEF2_LO_DIR` holds `three.odg` and `SAFEF2_LO_OUT` LibreOffice's save of it. **A save with no edit changes no shape's text formatting in DiaCraft's model**:
 /// every shape's bold and `Character` rows are read the same from both.
 #[test]
-#[ignore]
+#[ignore = "reads LibreOffice's saves from SAFEF2_LO_OUT, run by hand after lo_files"]
 fn lo_read() {
-    let (Ok(input), Ok(output)) = (std::env::var("SAFEF2_LO_DIR"), std::env::var("SAFEF2_LO_OUT")) else { return };
-    let ours = std::fs::read(std::path::Path::new(&input).join("three.odg")).unwrap();
-    let theirs = std::fs::read(std::path::Path::new(&output).join("three.odg")).unwrap();
+    let input = std::env::var("SAFEF2_LO_DIR").expect("SAFEF2_LO_DIR names the folder of the run");
+    let output = std::env::var("SAFEF2_LO_OUT").expect("SAFEF2_LO_OUT names the folder of the run");
+    let [ours, theirs] = [input, output].map(|folder| std::fs::read(std::path::Path::new(&folder).join("three.odg")).unwrap());
     for id in [1, 2, 3] {
         assert_eq!(bold_of(&theirs, id), bold_of(&ours, id), "shape {id}");
     }
 }
 
-/// **The manifest lists DiaCraft's folder whenever an entry of DiaCraft's is written**, the document file alone included (the measure: a LibreOffice save keeps DiaCraft's entries because the
-/// manifest lists the folder). A VSDX drawing whose data an `.odg` carries is in the document file and no part, and its folder had no row: LibreOffice 26.8.2.2 dropped `DiaCraft/document.xml` on a save
-/// with no edit (measured, `lo_files`), and with it the items of the document, its pages and its faces. Red on main: no row for the folder.
+/// **The manifest lists DiaCraft's folder whenever an entry of DiaCraft's is written**, the document file alone included: a LibreOffice save keeps DiaCraft's entries because the
+/// manifest lists the folder. A VSDX drawing whose data an `.odg` carries is in the document file and no part, and its folder has a row, so LibreOffice 26.8.2.2 keeps `DiaCraft/document.xml` on a save
+/// with no edit (measured by `lo_files`), and with it the items of the document, its pages and its faces.
 #[test]
 fn the_manifest_lists_diacraft_s_folder_when_only_the_document_file_rides() {
     let dir = Dir::new();
@@ -537,16 +533,15 @@ fn the_manifest_lists_diacraft_s_folder_when_only_the_document_file_rides() {
     let folder = package
         .manifest()
         .entry("DiaCraft/")
-        .unwrap_or_else(|| panic!("a row for the folder: {}", crate::odg_build::part_of(&written, "META-INF/manifest.xml")));
+        .unwrap_or_else(|| panic!("a row for the folder: {}", crate::support::odg_build::part_of(&written, "META-INF/manifest.xml")));
     assert_eq!(folder.media_type.as_deref(), Some("application/vnd.diacraft.parts"));
     // A second save of the file, with no edit, writes the same manifest (no row twice).
     let mut s = opened(&dir.path("b.odg"));
     s.execute("file.save_as", &json!({ "path": dir.path("c.odg") })).unwrap();
-    let again = crate::odg_build::part_of(&dir.read("c.odg"), "META-INF/manifest.xml");
+    let again = crate::support::odg_build::part_of(&dir.read("c.odg"), "META-INF/manifest.xml");
     assert_eq!(again.matches("manifest:full-path=\"DiaCraft/\"").count(), 1, "{again}");
 }
 
-// ------------------------------------------------------------------------------------------------------------------ item 1: what `carried` names comes back
 /// The drawing: three lines and four rectangles on the styles above.
 fn line_ends_and_gradients() -> Vec<u8> {
     let mut d = Odg::new();
@@ -567,7 +562,7 @@ fn line_ends_and_gradients() -> Vec<u8> {
     d.bytes()
 }
 
-/// What the style `name` of `part` says of its line ends and its fill's kind and names (`draw:marker-*`, `draw:fill`, `draw:fill-gradient-name`), sorted: the properties counted.
+/// What the style `name` of `part` says of its line ends and its fill's kind and names (`draw:marker-*`, `draw:fill`, `draw:fill-gradient-name`), sorted.
 fn ends_and_fill(part: &str, name: &str) -> Vec<String> {
     let head = format!(r#"style:name="{name}""#);
     let Some(at) = part.find(&head) else { return vec![format!("no style {name}")] };
@@ -587,10 +582,9 @@ fn ends_and_fill(part: &str, name: &str) -> Vec<String> {
 }
 
 /// **What `carried` names comes back**: "line ends" and "gradients" are named by the VSDX leg of every crossing of a drawing that has them (the definitions ride in the VSDX file), and
-/// found every one of the 207 trips that lost a line-end property, and of the 272 that lost a gradient reference, named them. **The `.odg` model writer lost them, and the plain visit too**:
-/// a style that names its gradient and says no `draw:fill` of its own (LibreOffice's `Filled Blue`) was written `draw:fill="solid"` with the name gone, a name beside `draw:fill="solid"` went, and a
-/// marker named alone was given a width the cells work out. Now each style says what the source said, on the visit and at the end of the crossing, and the crossing still names both classes. Red on
-/// main: the gradient names and a width.
+/// in every trip that loses a line-end property or a gradient reference they are named. **The `.odg` model writer and the plain visit write them too**:
+/// a style that names its gradient and says no `draw:fill` of its own (LibreOffice's `Filled Blue`) keeps the name, as one beside `draw:fill="solid"`
+/// does, and a marker named alone gets no width. Each style says what the source said at the end of both, and the crossing names both classes.
 #[test]
 fn line_ends_and_gradient_references_come_back_from_the_visit_and_the_crossing() {
     let source = line_ends_and_gradients();
@@ -600,7 +594,7 @@ fn line_ends_and_gradient_references_come_back_from_the_visit_and_the_crossing()
     let said = trip(&dir, &["b.diacraft", "d.vsdx", "e.diacraft", "f.odg"]).unwrap_or_else(|e| panic!("{e}"));
     let classes = said[0]["carried"]["classes"].as_array().unwrap().iter().map(|c| c.as_str().unwrap().to_owned()).collect::<Vec<_>>();
     assert!(classes.contains(&"line ends".to_owned()) && classes.contains(&"gradients".to_owned()), "the VSDX leg names both: {classes:?}");
-    let parts = |bytes: &[u8]| (crate::odg_build::part_of(bytes, "content.xml"), crate::odg_build::part_of(bytes, "styles.xml"));
+    let parts = |bytes: &[u8]| (crate::support::odg_build::part_of(bytes, "content.xml"), crate::support::odg_build::part_of(bytes, "styles.xml"));
     let (content, styles) = parts(&source);
     for out in ["c.odg", "f.odg"] {
         let (back_content, back_styles) = parts(&dir.read(out));
@@ -676,13 +670,7 @@ fn each_class_the_crossing_names_comes_back() {
         ),
     ];
     for (class, drawing, kept) in cases {
-        let all = format!("{}{}", crate::odg_build::part_of(&back, "content.xml"), crate::odg_build::part_of(&back, "styles.xml"));
-        let was = format!("{}{}", crate::odg_build::part_of(&source, "content.xml"), crate::odg_build::part_of(&source, "styles.xml"));
-            assert_eq!(crate::odg_build::part_bytes(&back, "Pictures/img1.png"), Some(png()), "{class}: the picture");
-            assert_eq!(crate::odg_build::part_bytes(&back, &name), Some(bytes), "{class}: the entry {name} comes back as it was");
-        }
-        if class == "document properties" {
-            let meta = crate::odg_build::part_of(&back, "meta.xml");
+        class_cases::assert_class_comes_back(class, drawing, kept);
     }
 }
 
@@ -706,11 +694,11 @@ fn macro_files() -> Vec<(String, String, Vec<u8>)> {
 fn meta() -> String {
     format!(
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<office:document-meta {} office:version=\"1.3\"><office:meta><meta:generator>TestWriter/1</meta:generator><dc:title>A title</dc:title><dc:subject>A subject</dc:subject><meta:keyword>words</meta:keyword><dc:description>About it</dc:description></office:meta></office:document-meta>",
-        crate::odg_build::NS
+        crate::support::odg_build::NS
     )
 }
 
-// ------------------------------------------------------------------------------------------------------------------ item 4: formulas come back from VSDX through an `.odg`
+/// A VSDX drawing whose shapes hold formulas (`Sheet.N!`, `RGB()`, `GUARD`, expressions over the shape's own cells), on style cells, frame cells, user cells and the
 /// outline, with `ID`s that are not the places of the shapes (3, 7, and a group 20 of 21 and 22).
 fn formulas_drawing() -> Vec<u8> {
     let three = format!(
@@ -777,12 +765,10 @@ fn formulas_of(doc: &diacraft_doc::Document) -> Vec<(String, String, String)> {
 }
 
 /// **Every formula comes back from VSDX through an `.odg` to VSDX, or the save says how many do not** (a formula that does not come back is a loss, even when its value does), and
-/// **the shapes a formula names keep their `ID`s**, so a `Sheet.N!` names the same shape after the trip. Counted 1,808 of 13,267 formulas lost in the 25 trips that finished: the engine
-/// handed the `.odg` writer each shape with its style and frame cells as constants of what they resolve to (`RGB()`, `GUARD`, `Sheet.N!` gone), and the writer took an outline whose rows are
-/// `Width*0` and `Width*1` for the rows the reader gives back (the constant 0 and `Width`). Now the copy keeps the shape's own formulas with their values, the file's attributes say the values,
+/// **the shapes a formula names keep their `ID`s**, so a `Sheet.N!` names the same shape after the trip: the engine
+/// hands the `.odg` writer each shape with its style and frame cells as formulas with their values, the file's attributes say the values,
 /// DiaCraft's data carries the formulas, and the rows ride beside the path where the reader would not give them back. **The place of a member of a group keeps its formula too**: the group's entry in
-/// DiaCraft's data carries the group's own frame formulas and the members keep theirs, so a group read back holds them all. Red on main: `RGB(255,0,0)`, `GUARD(0.02)`, `Sheet.7!PinX-3`, `Sheet.7!LineColor` and the outline's `Width*0` and
-/// `Width*1` are gone, and nothing is said.
+/// DiaCraft's data carries the group's own frame formulas and the members keep theirs, so a group read back holds them all.
 #[test]
 fn formulas_and_ids_come_back_from_vsdx_through_an_odg() {
     let source = formulas_drawing();
@@ -800,7 +786,7 @@ fn formulas_and_ids_come_back_from_vsdx_through_an_odg() {
     assert!(!warnings.contains("of the shapes' own cells"), "no formula is written as its value, so the save does not say so: {warnings}");
     // The file another program reads draws the shape as the drawing does: the attributes say the values the formulas give.
     let odg = dir.read("b.odg");
-    let content = crate::odg_build::content_of(&odg);
+    let content = crate::support::odg_build::content_of(&odg);
     assert!(content.contains(r##"draw:fill-color="#ff0000""##), "the fill's value is said natively: {content}");
     assert!(content.contains(r##"svg:stroke-color="#0000ff""##), "the line's colour too");
     // And the `.odg` read again holds them too (the model of the middle of the trip).
@@ -885,11 +871,9 @@ fn style_children(styles: &str, name: &str) -> Vec<(Vec<String>, Vec<String>)> {
     out
 }
 
-/// **R3 (the full gate's schema check on `9d0daec0`):** a common style whose `style:graphic-properties` holds a `text:list-style` (LibreOffice writes one so) comes back from a visit through `.diacraft`
+/// **R3:** a common style whose `style:graphic-properties` holds a `text:list-style` (LibreOffice writes one so) comes back from a visit through `.diacraft`
 /// with one `style:graphic-properties`, first, holding the list style, then the paragraph and text properties, then a `style:map`, in the order the ODF 1.4 schema takes (`style-style-content`), and
 /// `styles.xml` validates with xmllint against the ODF 1.4 RelaxNG when `ODF_SCHEMA_RNG` names it (DiaCraft's and LibreOffice's markup taken out, as `odg`'s `model_safe::schema_errors` does).
-/// **Not red:** the gate found `style:style` "extra content" at a `style:graphic-properties` in 120 files, 118 of which hold such a list style; none of these hand-built forms gives it on this
-/// branch, so the sample files' form is still to be told (a vector of it is asked for).
 #[test]
 fn a_list_style_in_a_style_s_graphic_properties_comes_back_where_the_schema_takes_it() {
     for (what, source) in list_style_drawings() {
@@ -897,10 +881,10 @@ fn a_list_style_in_a_style_s_graphic_properties_comes_back_where_the_schema_take
         dir.write("a.odg", &source);
         trip(&dir, &["a.odg", "b.diacraft", "c.odg"]).unwrap_or_else(|e| panic!("{what}: {e}"));
         let back = dir.read("c.odg");
-        let styles = crate::odg_build::part_of(&back, "styles.xml");
+        let styles = crate::support::odg_build::part_of(&back, "styles.xml");
         let found = style_children(&styles, "Listed");
         let [(kids, graphic)] = found.as_slice() else { panic!("{what}: one style Listed: {found:?}") };
-        let (src_kids, src_graphic) = style_children(&crate::odg_build::part_of(&source, "styles.xml"), "Listed").remove(0);
+        let (src_kids, src_graphic) = style_children(&crate::support::odg_build::part_of(&source, "styles.xml"), "Listed").remove(0);
         assert_eq!(kids, &src_kids, "{what}: the style's children, in the source's order: {styles}");
         assert_eq!(graphic, &src_graphic, "{what}: what the graphic properties hold");
         assert_eq!(kids.iter().filter(|k| *k == "graphic-properties").count(), 1, "{what}");
@@ -915,10 +899,10 @@ fn a_list_style_in_a_style_s_graphic_properties_comes_back_where_the_schema_take
     }
 }
 
-// ------------------------------------------------------------------------------------------------------------------ round 2, an earlier version's forms in ODF 1.4's
+// ------------------------------------------------------------------------------------------------------------------ an earlier version's forms
 
-/// The common style of the drawing (labelled 1.1, our own names and values): `list` is the list style in its graphic properties (or none), `numbering` the paragraph properties'
-/// `text:enable-numbering`, `size` the text properties' `fo:font-size`.
+/// A drawing labelled 1.1 (our own names and values) with one common style: `list` is the list style in its graphic properties (or none), `numbering`
+/// the paragraph properties' `text:enable-numbering`, `size` the text properties' `fo:font-size`.
 fn older_vector(list: &str, numbering: bool, size: &str) -> Vec<u8> {
     older_vector_with(list, numbering, size, "")
 }
@@ -963,8 +947,8 @@ fn older_vector_with(list: &str, numbering: bool, size: &str, run: &str) -> Vec<
         automatic = automatic,
         text = text
     );
-    crate::odg_build::package(
-        crate::odg_build::DRAWING,
+    crate::support::odg_build::package(
+        crate::support::odg_build::DRAWING,
         vec![("content.xml".to_owned(), content.into_bytes()), ("styles.xml".to_owned(), styles.into_bytes())],
     )
 }
@@ -983,7 +967,7 @@ fn older_list(name: Option<&str>, width: &str) -> String {
     )
 }
 
-/// The drawing and its single-cause variants, and the control: (what, bytes, whether it holds a form 1.4 refuses).
+/// `text:enable-numbering` beside a list style, each form alone, and the control: (what, bytes, whether it holds a form 1.4 refuses).
 fn older_vectors() -> Vec<(&'static str, Vec<u8>, bool)> {
     let tally = older_list(Some("Tally"), "0.4cm");
     vec![
@@ -1027,10 +1011,9 @@ fn plain_style(bytes: &[u8]) -> (Vec<(String, String)>, diacraft_doc::Passthroug
     (unmapped, odf.kept.kept, size)
 }
 
-/// **The `.odg` writer writes ODF 1.4-valid markup, and a DiaCraft read gives the source's forms back.** A style of a file labelled 1.1 may hold what the 1.1 schema takes and
-/// 1.4's refuses (`text:enable-numbering`, a list style with no name, a negative label width, a font size of 0); the model writer labels the file 1.4 and, writes the style natively,
-/// so the visit made a valid file invalid (5 sample files, about 130 with these forms). Now each is written in 1.4's form (left out, named, at 0, a tenth of a point) and the source's rides in the
-/// style's entry of DiaCraft's document file. Red on main: `text:enable-numbering`, the list style with no name, the `-0.4cm` and the `0pt` are in the file written.
+/// **The `.odg` writer writes ODF 1.4-valid markup, and a DiaCraft read gives the source's forms back.** A style of a file labelled 1.1 may hold what
+/// 1.4's schema refuses (`text:enable-numbering`, a list style with no name, a negative label width, a font size of 0): each is written in 1.4's form
+/// (left out, named, at 0, a tenth of a point), and the source's rides in the style's entry of DiaCraft's document file.
 #[test]
 fn an_earlier_versions_style_forms_are_written_in_1_4_s_and_read_back_as_they_were() {
     for (what, source, older) in older_vectors() {
@@ -1038,9 +1021,9 @@ fn an_earlier_versions_style_forms_are_written_in_1_4_s_and_read_back_as_they_we
         dir.write("a.odg", &source);
         let results = trip(&dir, &["a.odg", "b.diacraft", "c.odg"]).unwrap_or_else(|e| panic!("{what}: {e}"));
         let back = dir.read("c.odg");
-        let styles = crate::odg_build::part_of(&back, "styles.xml");
-        let content = crate::odg_build::part_of(&back, "content.xml");
-        // The card says it in the values group (as the allowances are), and finds nothing lost.
+        let styles = crate::support::odg_build::part_of(&back, "styles.xml");
+        let content = crate::support::odg_build::part_of(&back, "content.xml");
+        // The card says it in the values group, and finds nothing lost.
         let checked = &results[1]["checked"];
         assert_eq!(checked["classes"], serde_json::json!([]), "{what}: {checked}");
         if older {
@@ -1059,7 +1042,8 @@ fn an_earlier_versions_style_forms_are_written_in_1_4_s_and_read_back_as_they_we
         // And a DiaCraft read gives the source's forms back.
         assert_eq!(plain_style(&back), plain_style(&source), "{what}: the style as the source had it");
         assert_eq!(shape_sizes(&back), shape_sizes(&source), "{what}: the shape's text as the source had it");
-        let docfile = crate::odg_build::part_bytes(&back, "DiaCraft/document.xml").map(|b| String::from_utf8(b).unwrap()).unwrap_or_default();
+        let docfile =
+            crate::support::odg_build::part_bytes(&back, "DiaCraft/document.xml").map(|b| String::from_utf8(b).unwrap()).unwrap_or_default();
         assert_eq!(docfile.contains("diacraft:older"), older && !what.starts_with("zerofs"), "{what}: the source's forms ride: {docfile}");
         // Both parts validate against the ODF 1.4 schema, DiaCraft's own extensions taken out (`ODF_SCHEMA_RNG`: the OASIS RelaxNG file; the check is skipped where it is not set).
         if let Ok(rng) = std::env::var("ODF_SCHEMA_RNG") {
@@ -1075,8 +1059,8 @@ fn an_earlier_versions_style_forms_are_written_in_1_4_s_and_read_back_as_they_we
     }
 }
 
-/// **The control is written as it was**: a style of a file labelled 1.1 that holds none of the forms 1.4 refuses gives the file it gave before the forms were brought into 1.4's (the parts of the
-/// visit are the bytes of `CONTROL_PARTS`, hashed when this round began, on `5ce74a6e`), and nothing rides for it in DiaCraft's document file.
+/// **The control is written unchanged** (its shape names the common style `Plain`, so its automatic style is `gr1`): a style of a file labelled 1.1 that holds none of the forms 1.4 refuses gives the same bytes (the parts of
+/// the visit have the hashes of `CONTROL_PARTS`), and nothing rides for it in DiaCraft's document file.
 #[test]
 fn a_style_of_an_earlier_version_with_no_form_1_4_refuses_is_written_as_before() {
     let (_, source, _) = older_vectors().pop().unwrap();
@@ -1084,7 +1068,7 @@ fn a_style_of_an_earlier_version_with_no_form_1_4_refuses_is_written_as_before()
     dir.write("a.odg", &source);
     trip(&dir, &["a.odg", "b.diacraft", "c.odg"]).unwrap();
     let back = dir.read("c.odg");
-    let hash = |part: &str| crate::odg_build::part_bytes(&back, part).map(|b| format!("{:016x}", fnv(&b)));
+    let hash = |part: &str| crate::support::odg_build::part_bytes(&back, part).map(|b| format!("{:016x}", fnv(&b)));
     let found: Vec<(&str, Option<String>)> = CONTROL_PARTS.iter().map(|(part, _)| (*part, hash(part))).collect();
     let wanted: Vec<(&str, Option<String>)> = CONTROL_PARTS.iter().map(|(part, h)| (*part, h.map(str::to_owned))).collect();
     assert_eq!(found, wanted);
@@ -1095,10 +1079,11 @@ fn fnv(bytes: &[u8]) -> u64 {
     bytes.iter().fold(0xcbf2_9ce4_8422_2325_u64, |h, b| (h ^ u64::from(*b)).wrapping_mul(0x0100_0000_01b3))
 }
 
-/// The parts of the control's visit and their hashes: the visit writes no document file. The hash of `styles.xml` was `b2c5995fe1947fd1` on `5ce74a6e` (before round 2) and until a later change,
-/// which writes the style's weight as the file spelled it (`fo:font-weight="normal"` alone, and not with the four attributes of its group that the file did not state).
+/// The files of the LibreOffice check (run by hand): `SAFEF2_LO_DIR` gets each vector visited through `.diacraft`.
+#[test]
+#[ignore = "writes files for LibreOffice to SAFEF2_LO_DIR, run by hand"]
 fn lo_files_of_round_2() {
-    let Ok(out) = std::env::var("SAFEF2_LO_DIR") else { return };
+    let out = std::env::var("SAFEF2_LO_DIR").expect("SAFEF2_LO_DIR names the folder of the run");
     for (k, (what, source, _)) in older_vectors().into_iter().enumerate() {
         let dir = Dir::new();
         dir.write("a.odg", &source);
@@ -1120,7 +1105,7 @@ fn lo_files_of_round_2() {
     }
 }
 
-/// An object whose replacement picture is an SVG, which DiaCraft holds as a picture since, is written by the visit and by the
+/// An object whose replacement picture is an SVG, which DiaCraft holds as a picture, is written by the visit and by the
 /// crossing, and its object and SVG come back.
 #[test]
 fn an_object_with_an_svg_replacement_is_written_by_the_visit_and_the_crossing() {

@@ -4,8 +4,6 @@
 //! **Tokens.** A formula writes `{c}` for the middle line (`Height*0.5`), `{1x}` and `{1y}` for `Controls.Row_1` (its `X`) and `Controls.Row_1.Y` (and so on for each row), and `{1x0}` and `{1y0}` for the
 //! place the handle has before anyone moves it, so that `{1x}-{1x0}` is how far it has been moved. **Fixed lengths follow the drop scale** like every other built-in length.
 
-#![allow(dead_code, reason = "the vocabulary the core Flowchart families are written in: a part of it is used when the family that needs it lands")]
-
 use std::sync::Arc;
 
 use diacraft_doc::{Cell, Row as DocRow, Section, Shape, Value};
@@ -56,6 +54,8 @@ pub(crate) struct Outline {
     /// The `NoShow` formula, or empty for a section always shown.
     pub no_show: &'static str,
     pub rows: &'static [Row],
+}
+
 impl Axis {
     pub(crate) const fn share(share: f64, code: u8) -> Axis {
         Axis { share, inches: None, code }
@@ -123,8 +123,6 @@ pub(crate) fn controls_section(handles: &[Handle], (width, height): (f64, f64)) 
         section.append_row(Arc::new(row));
     }
     section
-}
-
 }
 
 /// `text` with its tokens written out for the handles of a master whose drop size is `size`.

@@ -23,6 +23,10 @@ impl Plugin for CanvasGuard {
         "diacraft-web canvas size"
     }
 
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "a device pixel ratio is a small positive number whose f32 approximation is enough for a point size"
+    )]
     fn input_hook(&mut self, ctx: &Context, input: &mut RawInput) {
         let Some(canvas) = crate::web::canvas() else { return };
         let Some(window) = web_sys::window() else { return };
@@ -48,9 +52,9 @@ impl Plugin for CanvasGuard {
             input.screen_rect = Some(Rect::from_min_size(Pos2::ZERO, vec2(width as f32 / per_point, height as f32 / per_point)));
         }
     }
+}
+
 /// Puts the guard on the window's context. Called once, when the runner makes the window.
 pub fn install(ctx: &Context) {
     ctx.add_plugin(CanvasGuard::default());
-}
-
 }

@@ -7,8 +7,8 @@ use diacraft_doc::{Document, Owner, Shape};
 use diacraft_engine::Session;
 use serde_json::{Value as Json, json};
 
-use crate::edit::{doc, id_of};
-use crate::odg_build::Dir;
+use crate::draw::shapes::edit::{doc, id_of};
+use crate::support::odg_build::Dir;
 use crate::{blank_session, check_session, run};
 
 /// A drop of `master` on page `page` → the new shape's `ID`.
@@ -117,7 +117,7 @@ fn each_page_has_its_own_first_instance() {
     assert_eq!(name_on(&s, page, there), "Rectangle");
 }
 
-/// A renamed first instance no longer holds the name, and `Rectangle.2` never did.
+/// A renamed first instance holds no name, and `Rectangle.2` holds none either.
 #[test]
 fn a_renamed_first_instance_frees_the_name() {
     let mut s = blank_session();

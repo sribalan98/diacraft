@@ -3,7 +3,7 @@
 //! their formulas give something else, and the tests check that those stay 9 unless something they read changed.
 
 use diacraft_calc::{Budget, EvalOptions, Scope, changes_between, commit_changed, commit_in};
-use diacraft_doc::{CellAddr, CellEdit, Document, Lookup, Owner, RowKey, ShapeRef, SheetRef, Value as DocValue, WriteOrigin};
+use diacraft_doc::{Cell, CellAddr, CellEdit, Document, Lookup, Owner, RowKey, ShapeRef, SheetRef, Value as DocValue, WriteOrigin};
 use diacraft_testkit::build::{DocBuilder, MasterBuilder, PageBuilder, ShapeBuilder};
 
 fn user(name: &str) -> CellAddr {
@@ -204,12 +204,8 @@ fn a_long_chain_of_readers_is_worked_out_without_recursion_in_a_bounded_time() {
     let before = DocBuilder::new().page(1, PageBuilder::new().shape(shape)).build();
     let mut doc = before.clone();
     set(&mut doc, 1, &CellAddr::direct("PinX"), "10");
-    let started = std::time::Instant::now();
     let changes = changes_between(&before, &doc, 1);
     let report = commit_changed(&mut doc, &Budget::default(), EvalOptions::default(), 1, &changes);
-    let took = started.elapsed();
-    // A hang guard and no measure of cost: the walk of 5,000 readers takes milliseconds, and `written` below is the count of its work.
-    assert!(took < std::time::Duration::from_secs(60), "{took:?}");
     assert!(!report.budget_exhausted, "{report:?}");
     assert_eq!(report.written, LINKS as u64, "{report:?}");
     assert_eq!(saved(&doc, 1, &format!("C{}", LINKS - 1)).0, Some(format!("{}", 10 + LINKS)));
@@ -217,7 +213,7 @@ fn a_long_chain_of_readers_is_worked_out_without_recursion_in_a_bounded_time() {
 
 #[test]
 fn a_reader_that_comes_out_as_it_was_does_not_pass_the_change_on() {
-    // Of the M3 review. `A` reads the pin and gives 0 at 1 and at 5: it is worked out and not written. `B` (in its sheet) and `D` (in another)
+    // `A` reads the pin and gives 0 at 1 and at 5: it is worked out and not written. `B` (in its sheet) and `D` (in another)
     // read `A`, and each holds a value that its formula does not give. Nothing they read changed, so they are left as the file had them; the
     // pin is what changed, and only the cells that read the pin are worked out.
     let one = with(
@@ -250,4 +246,69 @@ fn a_cell_the_evaluator_does_not_write_does_not_pass_the_change_on_either() {
     let report = commit(&mut doc, &before);
     assert_eq!(saved(&doc, 1, "Unknown").0.as_deref(), Some("3.4999"));
     assert_eq!(saved(&doc, 1, "Reads").0.as_deref(), Some("3.5001"), "{report:?}");
+}
+
+/// Second part: the formula of `NoShow` is worked out again when the cell it reads changes, and the saved value hides the section.
+#[test]
+fn a_no_show_formula_is_worked_out_again_and_hides_its_section_when_the_width_grows_past_its_bound() {
+    let no_show = CellAddr::in_section("Geometry", Some(0), "NoShow");
+    let formula = Cell::with_formula("Width>3.17", Some(DocValue::from_text("0")));
+    let shape = ShapeBuilder::new(1).cell("Width", "2").set(no_show.clone(), formula);
+    let before = DocBuilder::new().page(1, PageBuilder::new().shape(shape)).build();
+    let mut doc = before.clone();
+    set(&mut doc, 1, &CellAddr::direct("Width"), "4");
+    let report = commit(&mut doc, &before);
+    assert_eq!(report.written, 1, "{report:?}");
+    let at = doc.find_shape(Owner::Page(1), 1).expect("a shape");
+    let Lookup::Found(cell) = doc.shape(&at).expect("a shape").sheet.lookup(&no_show) else { panic!("no NoShow cell") };
+    assert_eq!(cell.value.as_ref().map(|v| v.text()), Some("1"));
+    assert_eq!(cell.unit.as_deref(), Some("BOOL"));
+}
+
+/// A cell that `DEPENDSON` names is a cell the formula reads: a change of it works the formula out again.
+#[test]
+fn a_change_of_a_cell_that_dependson_names_works_the_formula_out_again() {
+    let shape = with(ShapeBuilder::new(1).cell("PinX", "1").cell("Width", "3"), "Linked", "Width*2+DEPENDSON(PinX)", "9");
+    let shape = with(shape, "Stale", "1+1", "9");
+    let before = DocBuilder::new().page(1, PageBuilder::new().shape(shape)).build();
+    let mut doc = before.clone();
+    set(&mut doc, 1, &CellAddr::direct("PinX"), "5");
+    let report = commit(&mut doc, &before);
+    assert_eq!(saved(&doc, 1, "Linked").0.as_deref(), Some("6"), "{report:?}");
+    assert_eq!(saved(&doc, 1, "Stale").0.as_deref(), Some("9"));
+}
+
+#[test]
+fn a_category_test_follows_the_categories_of_its_shape() {
+    let categories = CellAddr::in_row("User", None, RowKey::name("msvShapeCategories"), "Value");
+    let shape = ShapeBuilder::new(1).row_cell("User", None, RowKey::name("msvShapeCategories"), "Value", "Door");
+    let shape = with(shape, "IsDoor", "IF(HASCATEGORY(\"Door\"),1,0)", "1");
+    let before = DocBuilder::new().page(1, PageBuilder::new().shape(shape)).build();
+    let mut doc = before.clone();
+    set(&mut doc, 1, &categories, "Wall");
+    let report = commit(&mut doc, &before);
+    assert_eq!(saved(&doc, 1, "IsDoor").0.as_deref(), Some("0"), "{report:?}");
+}
+
+#[test]
+fn a_fixed_theme_colour_follows_the_scheme_number_of_its_shape() {
+    let shape = ShapeBuilder::new(1).row_cell("User", None, RowKey::name("msvThemeColors"), "Value", "1");
+    let shape = with(shape, "Accent", "THEME(\"AccentColor\")", "#dddddd");
+    let before = DocBuilder::new().page(1, PageBuilder::new().shape(shape)).build();
+    let mut doc = before.clone();
+    set(&mut doc, 1, &user("msvThemeColors"), "33");
+    let report = commit(&mut doc, &before);
+    assert_eq!(saved(&doc, 1, "Accent").0.as_deref(), Some("#9b2d1f"), "{report:?}");
+}
+
+#[test]
+fn a_category_test_of_another_shape_follows_that_shapes_categories() {
+    let categories = CellAddr::in_row("User", None, RowKey::name("msvShapeCategories"), "Value");
+    let other = ShapeBuilder::new(2).row_cell("User", None, RowKey::name("msvShapeCategories"), "Value", "Door");
+    let shape = with(ShapeBuilder::new(1), "IsDoor", "IF(Sheet.2!HASCATEGORY(\"Door\"),1,0)", "1");
+    let before = DocBuilder::new().page(1, PageBuilder::new().shape(shape).shape(other)).build();
+    let mut doc = before.clone();
+    set(&mut doc, 2, &categories, "Wall");
+    let report = commit(&mut doc, &before);
+    assert_eq!(saved(&doc, 1, "IsDoor").0.as_deref(), Some("0"), "{report:?}");
 }

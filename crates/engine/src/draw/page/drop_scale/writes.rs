@@ -1,3 +1,10 @@
+//! What a drop writes on the instance's top-level shape, besides its pin.
+
+use diacraft_doc::{Cell, CellAddr, CellName, Document, FormulaSlot, Owner, ShapeRef, Sheet, SheetRef, Value};
+
+use crate::draw::worked::Worked;
+
+use super::Scaling;
 
 /// What a drop writes on the instance's top-level shape, besides its pin.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -11,11 +18,13 @@ pub(crate) struct Writes {
 }
 
 /// Whether a drop follows the page's drawing scale. Every drop of a master does ([`Follow::Page`]); the trial instance Change Shape makes of the master it swaps to
-/// ([`Follow::Never`]) is not a drop on a page: the shape it changes is already there and keeps the size it has.
+/// ([`Follow::Never`]) is not a drop on a page: the shape it changes is already there and keeps the size it has. A command that drops many shapes follows the page too and leaves what reads
+/// their cells to the one settle it makes for them all ([`Follow::Unsettled`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Follow {
     Page,
     Never,
+    Unsettled,
 }
 
 impl Writes {
@@ -96,3 +105,7 @@ pub(crate) fn exact_length(value: f64) -> Cell {
 pub(crate) fn factor_cell(ratio: f64) -> Cell {
     Cell::constant(Value::from_number(ratio).unwrap_or_else(|| Value::from_text("1")))
 }
+
+#[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/engine/src/draw/page/drop_scale/writes/tests.rs"]
+mod tests;

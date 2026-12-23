@@ -9,7 +9,7 @@ use diacraft_render::print::{PrintColor, plan_job};
 use diacraft_render::{Limits, Parallel, Rendered, Renderer, SkipKind, View};
 use diacraft_testkit::build::{DocBuilder, ShapeBuilder};
 
-use crate::pictures::{foreign, picture, png_of};
+use crate::painting::picture::pictures::{foreign, picture, png_of};
 use crate::support::*;
 
 /// Ten pixels to the point: fine enough that a sample is within a twentieth of a point of the place named.
@@ -461,10 +461,43 @@ fn a_picture_whose_clipping_path_has_too_many_pieces_gets_no_glow_and_says_so() 
 
 #[test]
 fn a_layer_of_more_than_half_of_what_a_frames_soft_layers_hold_is_left_out_and_said_so() {
-    // A masked layer holds its mask and its blur beside what is kept while it is made, so one layer is held to half of the frame's budget.
+    // What a masked layer keeps is held to half of the frame's budget.
     // A square that fills a page of 2 by 2 inches is 17.6 million pixels at 2,100 pixels to the inch.
     let big = rect(1, 0.0, 0.0, 2.0, 2.0).cell("FillForegnd", "#000000").cell("LinePattern", "0");
     let pic = bare(&doc(vec![soft(big, 4.0)]), 2100.0);
     assert_eq!(rows(&pic), [(SkipKind::SoftEdges, 1)]);
     assert!(alpha_at(&pic, 0.001, 1.0) > 0.99, "drawn with a hard edge");
+}
+
+/// A black square of 1.96 inches on a page of 2 by 2: its effects show in the margin and on its edges, and their layers are about the size of
+/// the view.
+pub(crate) fn near_page_square() -> ShapeBuilder {
+    rect(1, 0.02, 0.02, 1.96, 1.96).cell("FillForegnd", "#000000").cell("LinePattern", "0")
+}
+
+/// `with` draws its effect at 1,500 pixels to the inch and is left out at 1,700, which is the plain drawing `without` and a row of `kind`.
+///
+/// At 1,500 the layer of the effect is about 10 million pixels and the rasteriser holds 31 million while it makes it. At 1,700 the layer is
+/// 13 million, still within the cap on one layer, and it holds about 40 million: the mask, the blur's layer padded past it and a scratch as
+/// large, past the 33.5 million of `MAX_BLUR_PIXELS_PER_FRAME`.
+#[track_caller]
+pub(crate) fn drawn_at_1500_and_left_out_at_1700(with: impl Fn() -> ShapeBuilder, without: impl Fn() -> ShapeBuilder, kind: SkipKind) {
+    let at = |shape: ShapeBuilder, ppi: f64| bare(&doc(vec![shape]), ppi);
+    let drawn = at(with(), 1500.0);
+    assert_eq!(rows(&drawn), []);
+    assert!(drawn.r.rgba_premul != at(without(), 1500.0).r.rgba_premul, "the effect is drawn");
+    let left = at(with(), 1700.0);
+    assert_eq!(rows(&left), [(kind, 1)], "{:?}", left.r.skipped);
+    assert!(left.r.skipped[0].first.contains("making its layer"), "{:?}", left.r.skipped);
+    same_pixels(&left, &at(without(), 1700.0), "drawn without the effect");
+}
+
+#[test]
+fn a_glow_whose_making_holds_more_than_a_frames_soft_layers_is_left_out_and_said_so() {
+    drawn_at_1500_and_left_out_at_1700(|| glow(near_page_square(), 6.0, "#FF0000", "0"), near_page_square, SkipKind::Glow);
+}
+
+#[test]
+fn soft_edges_whose_making_holds_more_than_a_frames_soft_layers_are_left_out_and_said_so() {
+    drawn_at_1500_and_left_out_at_1700(|| soft(near_page_square(), 6.0), near_page_square, SkipKind::SoftEdges);
 }

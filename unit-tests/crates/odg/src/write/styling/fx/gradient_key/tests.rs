@@ -1,3 +1,5 @@
+use super::super::*;
+use crate::write::styling::fx::tests::*;
 
 #[test]
 fn the_element_of_a_gradient_has_two_colours_and_the_stops_only_where_they_say_more() {
@@ -22,6 +24,7 @@ fn the_element_of_a_gradient_has_two_colours_and_the_stops_only_where_they_say_m
     // A layout with no form writes nothing; the path gradient is written as the rectangular one from the centre.
     let none = GradientKey { dir: 14, ..gradient(0, 0, &[(0, 0), (1, 1000)]) };
     assert_eq!(none.element("draw", "svg", ""), "");
+    assert!(gradient(13, 0, &[(0, 0), (1, 1000)]).element("draw", "svg", "").contains("draw:style=\"rectangular\" draw:cx=\"50%\" draw:cy=\"50%\""));
 }
 
 /// A layout with a centre that LibreOffice ends sooner (measured) has its stops put at that many times their places, with DiaCraft's colour where the file's ramp ends.
@@ -48,4 +51,3 @@ fn a_gradient_from_a_corner_has_its_stops_at_twice_their_places_and_the_colour_w
     // A linear gradient is not remapped.
     assert_eq!(gradient(0, 0, &[(0xff0000, 0), (0x0000ff, 1000)]).ramp(), vec![(0, 0xff0000), (1000, 0x0000ff)]);
 }
-

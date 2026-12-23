@@ -1,25 +1,18 @@
 //! Trim's pieces (SHAPEOPS-TRIM): every path cut where it crosses, touches or meets itself, and which pieces stay closed.
 //!
-//! **The cutting is the library's** ([`ops::trim_pieces`]: Pathfinder Outline on a planar map of all the paths, with its own counted limits); this file reads what it
-//! gives. Its pieces are in the order of R35 (the paths in the order they were named, each one's pieces in path order from its first cut), and a stretch two paths run
-//! along is kept once, in the place of the earlier.
-//!
-//! **Open and closed pieces** (of the first plan: every piece that cutting made is open). A path that nothing crosses comes back whole, and a closed one
-//! stays closed with `NoFill` 0. Every other piece is open, `NoFill` 1, even where its ends meet: a ring cut at one place is one open piece starting and ending there, and the
-//! lobes of a figure of eight are two. The library gives an uncut ring and a ring cut at one place the same way (one piece that starts and ends at a point), so the two are told
-//! apart by the place: **a closed piece is whole when no other piece has an end at the place it starts**. A ring that was cut was cut by something that meets it there: another
-//! path ends or crosses at the place (its pieces end there), or the ring meets itself there (its other lobe ends there).
-//!
-//! **What this is charged.** The pieces are counted when the library gives them: a command makes at most [`MAX_PRODUCED`] shapes, and a Trim that would make more is refused in
-//! words, which is the library's own answer too for a drawing it cannot cut in bounded work. Looking for the ends at a place goes through a hash of cells [`MERGE`] wide, every
-//! entry looked at charged a step and the command refused past [`STEPS`].
+//! The cutting is the library's ([`ops::trim_pieces`]), in order, a stretch two paths share kept once in the earlier's place. Where paths touch
+//! and do not cross, the place is found first and cut by [`touch`]. Every cut piece is open with `NoFill` 1, and a closed path nothing cuts stays
+//! closed with `NoFill` 0. The two come back alike, so they are told apart by the place: a closed piece is whole when no touch cuts it and no other
+//! piece has an end where it starts. At most [`MAX_PRODUCED`] shapes are made, refused in words past it; the ends at a place are found by a hash of
+//! cells [`MERGE`] wide, each entry looked at charged a step and the command refused past [`STEPS`].
 
 use std::collections::HashMap;
 
 use kurbo::Point;
 
 use super::runs::Run;
-use super::{MAX_PRODUCED, MERGE, ops, snap};
+use super::touch::Track;
+use super::{MAX_PRODUCED, MERGE, cell_of, ops, snap, touch};
 use crate::draw::Problem;
 
 /// The most entries of the hash of ends that a Trim looks at: each is a few nanoseconds.
@@ -33,10 +26,8 @@ pub(super) struct Cut {
     pub whole: bool,
 }
 
-fn cell_of(p: Point) -> (i64, i64) {
-    // The casts saturate: a point so far out that its cell is the last one is looked at with the others there, and the test of the distance is exact.
-    ((p.x / MERGE).floor() as i64, (p.y / MERGE).floor() as i64)
-}
+/// The ends of pieces, in a hash of cells [`MERGE`] wide: which piece, and where.
+pub(super) type Ends = HashMap<(i64, i64), Vec<(usize, Point)>>;
 
 fn too_many() -> Problem {
     Problem::failed(format!(
@@ -44,9 +35,9 @@ fn too_many() -> Problem {
     ))
 }
 
-/// The ends of the pieces, in a hash of cells [`MERGE`] wide: which piece, and where.
-fn ends_of(pieces: &[Run]) -> HashMap<(i64, i64), Vec<(usize, Point)>> {
-    let mut grid: HashMap<(i64, i64), Vec<(usize, Point)>> = HashMap::new();
+/// The ends of the pieces.
+pub(super) fn ends_of(pieces: &[Run]) -> Ends {
+    let mut grid = Ends::new();
     for (k, piece) in pieces.iter().enumerate() {
         for p in [piece.start, piece.end()] {
             grid.entry(cell_of(p)).or_default().push((k, p));
@@ -55,18 +46,28 @@ fn ends_of(pieces: &[Run]) -> HashMap<(i64, i64), Vec<(usize, Point)>> {
     grid
 }
 
-/// Whether some piece other than `k` has an end within [`MERGE`] of `at`: a place where something meets the piece `k`. Every entry looked at is charged to `steps`.
-fn met_at(grid: &HashMap<(i64, i64), Vec<(usize, Point)>>, k: usize, at: Point, steps: &mut u64) -> Result<bool, Problem> {
+/// The cells that hold every end within [`MERGE`] of `at`, and others beside it.
+pub(super) fn ends_about(grid: &Ends, at: Point) -> impl Iterator<Item = &[(usize, Point)]> {
     let (cx, cy) = cell_of(at);
-    for dx in -1..=1_i64 {
-        for dy in -1..=1_i64 {
-            let Some(entries) = grid.get(&(cx.saturating_add(dx), cy.saturating_add(dy))) else { continue };
-            *steps = steps.checked_sub(entries.len() as u64).ok_or_else(|| {
-                Problem::failed(format!("Trim would take more than {STEPS} steps to find which cut paths meet: too many paths end close together, and the command is refused"))
-            })?;
-            if entries.iter().any(|(other, p)| *other != k && p.distance(at) <= MERGE) {
-                return Ok(true);
-            }
+    let cells = (-1..=1_i64).flat_map(move |dx| (-1..=1_i64).map(move |dy| (cx.saturating_add(dx), cy.saturating_add(dy))));
+    cells.filter_map(move |cell| grid.get(&cell).map(Vec::as_slice))
+}
+
+fn charge(steps: &mut u64, n: u64) -> Result<(), Problem> {
+    *steps = steps.checked_sub(n).ok_or_else(|| {
+        Problem::failed(format!(
+            "Trim would take more than {STEPS} steps to find which cut paths meet: too many paths end close together, and the command is refused"
+        ))
+    })?;
+    Ok(())
+}
+
+/// Whether some piece other than `k` has an end within [`MERGE`] of `at`: a place where something meets the piece `k`. Every entry looked at is charged to `steps`.
+pub(super) fn met_at(grid: &Ends, k: usize, at: Point, steps: &mut u64) -> Result<bool, Problem> {
+    for entries in ends_about(grid, at) {
+        charge(steps, entries.len() as u64)?;
+        if entries.iter().any(|(other, p)| *other != k && p.distance(at) <= MERGE) {
+            return Ok(true);
         }
     }
     Ok(false)
@@ -83,7 +84,15 @@ pub(super) fn cuts(runs: &mut [Run]) -> Result<Vec<Cut>, Problem> {
     // The end of an open path within the tolerance of another path touches it: it is moved onto it, and the library then finds the touch.
     let mut snap_steps = snap::STEPS;
     snap::snap_ends(runs, &mut snap_steps)?;
-    let pieces = ops::trim_pieces(runs)?;
+    let runs = touch::distinct(runs)?;
+    // Where two paths touch and do not cross the library may see no place, one or two: the touches are found from the curves, and cut each path once.
+    let tracks: Vec<Track> = runs.iter().map(Track::of).collect();
+    let touches = touch::find(&tracks)?;
+    let woven = if touches.is_empty() { None } else { touch::cut(&runs, &tracks, &touches)? };
+    let (pieces, touched): (Vec<Run>, Vec<bool>) = match woven {
+        Some(pieces) => pieces.into_iter().unzip(),
+        None => ops::trim_pieces(&runs)?.into_iter().map(|piece| (piece, false)).unzip(),
+    };
     if pieces.is_empty() {
         return Err(Problem::failed("the path library found nothing to cut in the shapes' paths"));
     }
@@ -93,8 +102,8 @@ pub(super) fn cuts(runs: &mut [Run]) -> Result<Vec<Cut>, Problem> {
     let grid = ends_of(&pieces);
     let mut steps = STEPS;
     let mut wholes = Vec::with_capacity(pieces.len());
-    for (k, run) in pieces.iter().enumerate() {
-        wholes.push(run.closed() && !met_at(&grid, k, run.start, &mut steps)?);
+    for (k, (run, touched)) in pieces.iter().zip(touched).enumerate() {
+        wholes.push(run.closed() && !touched && !met_at(&grid, k, run.start, &mut steps)?);
     }
     Ok(pieces.into_iter().zip(wholes).map(|(run, whole)| Cut { run, whole }).collect())
 }

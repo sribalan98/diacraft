@@ -1,12 +1,13 @@
 //! A measurement, not a check: which of the drawings DiaCraft makes itself change their look when the inside of a hollow line end takes the shape's fill.
 //!
-//! Two ignored tests, run by hand on two commits:
+//! Two ignored tests, run by hand:
 //!
 //! * `DIACRAFT_ENDFILL_FIXTURES=/absolute/dir cargo test -p diacraft-engine --test it endfill_fixtures::write -- --ignored` renders the fixtures to PNG files under the folder:
 //!   `masters/` (every master of every built-in stencil, dropped on a blank page), `templates/` (a connector between two boxes in each template, with each hollow end), `connectors/`
 //!   (the same on a blank drawing, over a coloured box) and `site/` (the two scripts that make the website's pictures).
 //! * `DIACRAFT_ENDFILL_DIFF=/absolute/before:/absolute/after cargo test -p diacraft-engine --test it endfill_fixtures::diff -- --ignored --nocapture` compares two such folders
 //!   file by file and prints the files whose pixels differ, with the count of pixels.
+#![deny(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::cast_precision_loss)]
 
 use std::path::{Path, PathBuf};
 
@@ -55,6 +56,7 @@ fn connected(s: &mut Session, end: Option<i64>) -> u32 {
 
 #[test]
 #[ignore = "a measurement: set DIACRAFT_ENDFILL_FIXTURES to a folder"]
+#[expect(clippy::cast_possible_truncation, reason = "an arrow number is a whole number within the arrow tables' range")]
 fn write() {
     let root = PathBuf::from(std::env::var("DIACRAFT_ENDFILL_FIXTURES").expect("DIACRAFT_ENDFILL_FIXTURES"));
     // Every master of every built-in stencil, dropped on a blank page. A master that is one-dimensional with a hollow end is listed with the fill it resolves to.

@@ -1,3 +1,8 @@
+//! A key column's value as keys compare it (project rule): text with case, numbers as numbers.
+
+use super::{Cell, ColumnType};
+
+/// A key column's value as keys compare it (project rule): text with case, numbers as numbers.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum KeyValue {
     Blank,
@@ -20,4 +25,3 @@ impl KeyValue {
         KeyValue::Text(text.clone())
     }
 }
-

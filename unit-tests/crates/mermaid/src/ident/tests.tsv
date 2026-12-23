@@ -1,0 +1,29 @@
+case	text	id
+ident	A	A
+ident	A-->B	A
+ident	A---oB	A
+ident	A==>B	A
+ident	A-.->B	A
+ident	A~~~B	A
+ident	A<-->B	A
+ident	a-b --> c	a-b
+ident	a=b	a=b
+ident	a- b	a-
+ident	node_1.2/x?!#$%&'*+`\\[t]	node_1.2/x?!#$%&'*+`\\
+ident	A[text]	A
+ident	A(text)	A
+ident	A{text}	A
+ident	A>text]	A
+ident	A@{ shape: db }	A
+ident	A:::hot	A
+ident	A;	A
+ident	A,B	A
+ident	A"	A
+ident	A|	A
+ident	größe[x]	größe
+ident	節点 --> x	節点
+ident	हिन्दी-->x	हिन्दी
+ident		
+ident	 A	
+ident	--> B	
+ident	‮A	

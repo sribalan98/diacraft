@@ -5,19 +5,19 @@ use std::sync::{Arc, OnceLock};
 
 use diacraft_color::{Rgba, fixed_color};
 
-use crate::comments::Comments;
-use crate::data_sets::DataSets;
-use crate::odf::{DefFamily, MAX_DEFINITIONS, OdfDoc};
-use crate::package::{CustomProp, Ext, Kept, MAX_PARTS, Part, VsdxHeld};
-use crate::part::{Master, Page, Style, Theme};
-use crate::raw::{Passthrough, RawAttrs, RawElement};
-use crate::shape::{MAX_SHAPE_DEPTH, ShapeList};
-use crate::shape_data_sets::{MAX_SHAPE_DATA_SETS, ShapeDataSets};
-use crate::shared::SharedVec;
+use crate::data::comments::Comments;
+use crate::data::data_sets::DataSets;
+use crate::data::shape_data_sets::{MAX_SHAPE_DATA_SETS, ShapeDataSets};
+use crate::data::validation::Validation;
+use crate::held::odf::{DefFamily, MAX_DEFINITIONS, OdfDoc};
+use crate::held::standin::StandIns;
+use crate::parts::package::{CustomProp, Ext, Kept, MAX_PARTS, Part, VsdxHeld};
+use crate::parts::part::{Master, Page, Style, Theme};
+use crate::parts::shape::{MAX_SHAPE_DEPTH, ShapeList};
 use crate::sheet::Sheet;
-use crate::sheet_ref::{Visit, walk};
-use crate::standin::StandIns;
-use crate::validation::Validation;
+use crate::sheet::raw::{Passthrough, RawAttrs, RawElement};
+use crate::sheet::shared_vec::SharedVec;
+use crate::sheet::sheet_ref::{Visit, walk};
 use crate::{
     Cell, CellName, DocError, MAX_COLOR_ENTRIES, MAX_MASTERS, MAX_PAGES, MAX_SHAPES_PER_PAGE, MAX_STYLES, Value, check_given_page_name,
     check_page_name, page_name_key,
@@ -40,7 +40,7 @@ pub struct FaceName {
     /// `UnicodeRanges`, `CharSets`, `Panos`, `Panose`, `Flags` and any other attribute, verbatim.
     pub raw: RawAttrs,
     /// What this declaration holds beyond its name: an `.odg` face's attributes exactly (family, generic family, pitch, sources), and what a newer
-    /// `.diacraft` added. Filled by the `.odg` reader; the VSDX writer writes the face from `name_u` and `raw`.
+    /// `.diacraft` added. Filled by the `.odg` and `.diacraft` readers; the VSDX writer writes the face from `name_u` and `raw`.
     pub ext: Ext<Kept>,
 }
 
@@ -75,7 +75,7 @@ pub struct DocProps {
 ///
 /// Every list is a [`SharedVec`] of `Arc`s (the color and font tables are one `Arc` each), and a `SharedVec` is one pointer to its chunks:
 /// a clone takes one reference count for each list and each text, a handful in all, and an edit copies the one chunk of the one list it
-/// writes to. A document of 65,536 styles and 65,536 masters is cloned for those few counts, not for 131,072 (`lib.rs`, Sharing). The
+/// writes to. A document of 65,536 styles and 65,536 masters is cloned for those few counts, not for 131,072 (the crate's documentation). The
 /// text (the title, a page's names) is an `Arc<str>` too: a reader may hand over 16 MiB of it, and no edit may copy that.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Document {
@@ -105,10 +105,10 @@ pub struct Document {
     /// with no such part, which gets none until something is set. See [`Document::diacraft_child`].
     pub diacraft: Option<Arc<RawElement>>,
     /// The document's ODF data, and the VSDX elements and unknown `.diacraft` content the document element had no slot for. Empty for a drawing that
-    /// came from neither. Filled by the `.odg` reader, the VSDX reader; see [`crate::package`].
+    /// came from neither. Filled by the `.odg`, VSDX and `.diacraft` readers; see [`crate::package`].
     pub ext: Ext<OdfDoc>,
     /// The parts of the package that no model field reads, each tagged by its format: macro projects and embeddings as bytes, custom XML, the thumbnail,
-    /// and the unknown-role parts of a newer `.diacraft` (tagged [`crate::package::Format::Native`]). At most [`MAX_PARTS`] at a door.
+    /// and the unknown-role parts of a newer `.diacraft` (tagged [`crate::parts::package::Format::Native`]). At most [`MAX_PARTS`] at a door.
     pub parts: SharedVec<Arc<Part>>,
     /// What a VSDX package holds at the document level that nothing else here does (relationships, content-type rows, the rest of the properties
     /// parts, `windows.xml`). `None` for a document that came from no VSDX file, until its window settings are set: it then holds the windows part alone
@@ -126,7 +126,7 @@ pub struct Document {
     pub shape_data_sets: Arc<ShapeDataSets>,
     /// The data sets the drawing imported from local files and linked to its shapes, with the External Data window's state. Behind an `Arc`: a clone takes one count.
     pub data_sets: Arc<DataSets>,
-    /// The PNGs shown for pictures that are not drawn from their own bytes, SVG and WebP ([`crate::standin`]). A cache and no content:
+    /// The PNGs shown for pictures that are not drawn from their own bytes, SVG and WebP ([`crate::held::standin`]). A cache and no content:
     /// two documents are equal whatever it holds, and `.diacraft` stores none (the engine draws them again).
     pub stand_ins: StandIns,
 }
@@ -192,7 +192,7 @@ impl Document {
         self.styles.iter().find(|s| s.id == id)
     }
 
-    /// The color `index` names: the fixed palette for 0 to 23, else the color table's entry with that `IX`
+    /// The color `index` names: the fixed palette for 0 to 23, else the color table's entry with that `IX`.
     /// `None` for an index the table does not hold, or an `RGB` that is not a color: no color is
     /// invented, and what a missing one draws as is the caller's rule.
     pub fn color(&self, index: i64) -> Option<Rgba> {
@@ -248,6 +248,12 @@ impl Document {
             .unwrap_or_else(|| format!("Page-{id}"))
     }
 
+    /// The page a formula's `Pages[name]` reads: the first page of the list whose `NameU` is `name`, else the first whose `Name` is. The names are compared as they are written.
+    pub fn page_a_formula_names(&self, name: &str) -> Option<&Arc<Page>> {
+        let universal = self.pages.iter().find(|p| p.name_u.as_deref() == Some(name));
+        universal.or_else(|| self.pages.iter().find(|p| &*p.name == name))
+    }
+
     /// The page, other than the one with the id `except`, whose name is `name` **compared without regard to case** ([`crate::page_name_key`]): the first of them.
     pub fn page_named(&self, name: &str, except: Option<u32>) -> Option<&Arc<Page>> {
         let key = page_name_key(name);
@@ -284,7 +290,7 @@ impl Document {
         self.numbered_pages().next()
     }
 
-    /// The pages **in the order they are numbered** (public issue #19): **the foreground pages first, in the order the file lists them, then the background
+    /// The pages **in the order they are numbered**: **the foreground pages first, in the order the file lists them, then the background
     /// pages, in theirs**, as the page tabs show them and "Page N of M" counts them (the ruling "Tab order"). Every route that numbers the pages, or walks
     /// them in a person's order, asks this one function. A file lists its background pages first, so this is not the order of [`Document::pages`], which keeps
     /// the file's: **numbering moves no page**, and a save writes the file's order. Page N is the N-th of these, from 1 ([`Document::page_numbered`]).
@@ -375,7 +381,7 @@ impl Document {
     /// Checks the document against the caps ([`MAX_PAGES`], [`MAX_STYLES`], [`MAX_MASTERS`], [`MAX_SHAPES_PER_PAGE`] a part,
     /// [`MAX_SHAPE_DEPTH`], and the limits of each sheet: [`Sheet::check_limits`]). It is the check at the door a file enters by: the
     /// reader runs it once on what it built, and refuses a file that fails. It costs a pass over every shape and cell, bounded by the caps
-    /// themselves, so **no edit runs it** (gaps F2). A document built in memory by a test may be past a cap; this says so.
+    /// themselves, so **no edit runs it**. A document built in memory by a test may be past a cap; this says so.
     pub fn check_limits(&self) -> Result<(), DocError> {
         // The held data first, before anything walks a page: the parts are a length, and the definitions are counted by family in one pass that ends at the
         // first item past a cap, so a hostile list costs at most 6 caps and one however long it is (and nothing when the document holds no ODF data).
@@ -481,15 +487,15 @@ fn new_page(id: u32, name: &str) -> Page {
     Page { sheet: Arc::clone(default_page_sheet()), ..Page::new(id, name) }
 }
 
-/// The sheet every new page starts from: US Letter landscape, drawn one to one, with no margins on the paper it prints on. The values are
+/// The sheet every new page starts from: US Letter landscape, drawn one to one, with quarter inch margins on the paper it prints on. The values are
 /// ours to choose, and one `Arc` is shared by all pages made from it until one is written to.
 ///
-/// **Our rule.** The four print margins are 0, where a file's root style holds a quarter of an inch: a margin is a blank
-/// strip of the sheet, so a page of 11 by 8.5 inches inside quarter-inch margins would not fit the
-/// 11 by 8.5 inch sheet it is held on and would print on four, and the page a new drawing starts with must print on one.
+/// The four print margins are a quarter of an inch, as a file's root style holds them and as a new drawing in the reference does.
+/// A margin sets the band that neighbouring sheets share and the scale of a fit to sheets; a page of its paper's
+/// size prints on one sheet whatever its margins.
 ///
-/// **Owner ruling, 2026-11-30.** The two scale cells are in fractional inches (`IN_F`), as the reference's US drawings hold them
-/// So the page measures in Inches; the other lengths are in inches.
+/// The two scale cells are in fractional inches (`IN_F`), as the reference's US drawings hold them,
+/// so the page measures in Inches; the other lengths are in inches.
 fn default_page_sheet() -> &'static Arc<Sheet> {
     static SHEET: OnceLock<Arc<Sheet>> = OnceLock::new();
     SHEET.get_or_init(|| {
@@ -499,10 +505,10 @@ fn default_page_sheet() -> &'static Arc<Sheet> {
             ("PageHeight", "8.5"),
             ("PageScale", "1"),
             ("DrawingScale", "1"),
-            ("PageLeftMargin", "0"),
-            ("PageRightMargin", "0"),
-            ("PageTopMargin", "0"),
-            ("PageBottomMargin", "0"),
+            ("PageLeftMargin", "0.25"),
+            ("PageRightMargin", "0.25"),
+            ("PageTopMargin", "0.25"),
+            ("PageBottomMargin", "0.25"),
         ] {
             let unit = if matches!(name, "PageScale" | "DrawingScale") { "IN_F" } else { "IN" };
             sheet.cells.insert(CellName::new(name), Cell::constant(Value::from_text(value)).with_unit(unit));
@@ -514,8 +520,8 @@ fn default_page_sheet() -> &'static Arc<Sheet> {
 /// The root style of a new document, `No Style`: the three flags, the group and glue cells whose roots
 /// reads off real files, and a basic line, fill and text look: a solid white fill, a black solid line one hundredth
 /// of an inch wide, and 12 point black text in the middle of its block with a margin of 4 points. The values are ours to choose and are
-/// not taken from a sample or a template. **`DropOnPageScale` is 1** (the ruling on F40), as the root holds it in every file of the corpus
-/// A shape no drop scaled reads 1, and a formula of a master that names the cell is the master's own size
+/// not taken from a sample or a template. **`DropOnPageScale` is 1**, as the root holds it in every file of the corpus:
+/// a shape no drop scaled reads 1, and a formula of a master that names the cell is the master's own size.
 /// The root of a drawing read from a file is the file's, and is never given the cell.
 ///
 /// **The root states every text cell the program assumes** ([`crate::root_text`]): the whole `Paragraph` row 0 (a paragraph with no `HorzAlign` on its way is
@@ -546,5 +552,5 @@ fn root_style() -> Style {
     }
     let bare = Style { id: 0, name: Some(Arc::from("No Style")), name_u: Some(Arc::from("No Style")), sheet: Arc::new(sheet), ..Style::default() };
     // The vertical alignment, the rest of the text block, the first run (row 0 of `Character`) and the first paragraph (row 0 of `Paragraph`).
-    crate::root_text::complete(&bare, crate::root_text::Scope::Whole).unwrap_or(bare)
+    crate::sheet::root_text::complete(&bare, crate::sheet::root_text::Scope::Whole).unwrap_or(bare)
 }

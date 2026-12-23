@@ -14,9 +14,9 @@ use diacraft_ui_egui::{DiacraftApp, DocumentOpens, start_session};
 use serde_json::json;
 
 use super::{page_names, step_until};
-use crate::editing::{frame_of, key, type_text};
-use crate::fixture;
-use crate::saving::ctrl;
+use crate::edit::text::editing::{frame_of, key, type_text};
+use crate::files::fixture;
+use crate::files::saving::ctrl;
 use crate::support::{Rest, TempDir, Window, press, run_command};
 
 /// The native integration supplies this interface in RawInput. The window should use the
@@ -32,6 +32,8 @@ impl egui::DroppedFile for DroppedPath {
     fn bytes(&self) -> Result<Vec<u8>, String> {
         panic!("a native drop should only hand the path to File Open")
     }
+}
+
 /// Two files with different page names verify the document that reached the engine as well as its path.
 fn desktop_drawing(dir: &TempDir, name: &str, page: &str) -> PathBuf {
     let path = dir.file(name);
@@ -49,8 +51,6 @@ fn desktop_window(opens: DocumentOpens, app: DiacraftApp) -> Window {
             .with_snap_reader(SnapReader::inline())
             .with_document_opens(opens, &cc.egui_ctx)
     })
-}
-
 }
 
 fn drop_path(w: &mut Window, path: &Path) {
@@ -138,6 +138,22 @@ fn desktop_open_retains_cold_and_warm_files_and_waits_for_a_failed_open_to_be_ac
     press(&mut w, "open-error.dismiss");
     step_until(&mut w, 10, "second file open", |w| w.state().session().path() == Some(second.as_path()));
     assert_eq!(page_names(&w), ["The second drawing"]);
+}
+
+/// A launch name that is not Unicode is refused in words, as a missing file is told, and no drawing of another name is opened.
+#[cfg(unix)]
+#[test]
+fn a_launch_file_whose_name_is_not_unicode_is_refused_in_words() {
+    use std::os::unix::ffi::OsStringExt;
+
+    let dir = TempDir::new("desktop-not-text");
+    let odd = dir.file("x").with_file_name(std::ffi::OsString::from_vec(b"bad\xffname.vsdx".to_vec()));
+    let app = DiacraftApp::new(Session::new(), None).opening_at_start(odd);
+    let mut w = desktop_window(DocumentOpens::default(), app);
+    step_until(&mut w, 10, "the refusal", |w| w.state().open_error().is_some());
+    let said = w.state().open_error().unwrap();
+    assert!(said.contains("could not be opened: its name is not text DiaCraft can use"), "{said}");
+    assert!(w.state().session().path().is_none());
 }
 
 #[test]

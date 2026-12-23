@@ -1,48 +1,31 @@
-//! Rotate Diagram and Flip Diagram (Home, Arrange, Position).
+//! Rotate Diagram and Flip Diagram (`docs/commands/diagrams.md` "Rotate Diagram and Flip
+//! Diagram"). The four ways turn the **places** of the shapes that connectors join; no shape turns, flips or changes size.
 //!
-//! The four ways turn the **places** of the shapes that connectors join; no shape turns, flips or changes size.
-//!
-//! * **what moves**: only the shapes that a connector joins to another shape (`scope::read_diagram`). A loose shape never moves, selected or not, and neither does a
-//!   connector or a line with a free end. With nothing selected every joined set of the page turns. With a selection the shapes selected turn, a shape that is not selected and
-//!   hangs further down the chain from one of them goes along without turning (it keeps its offset from the shape it hangs from), and a shape upstream of the selection stays.
-//!   One shape selected that hangs from another turns about that one, and takes along what hangs from it, unturned; one with nothing upstream of it moves nothing, and the call is
-//!   still a step;
-//! * **upstream and downstream** follow the connectors from their begin to their end. A shape hangs from the shape that reaches it first in a walk that starts at the
-//!   shapes nothing leads into; a ring of shapes starts at the first of them in the drawing;
-//! * **the pivot**. With nothing selected, each joined set turns about the middle of the box that holds its shapes, which stays. A selection turns about the shape it
-//!   hangs from, which stays; a selection that holds its own first shape (nothing upstream of it) keeps that shape's place;
-//! * **a link** turns the way of the gesture and **turns the gaps between the edges of its two shapes**, across the page and up and down it, and keeps
-//!   the offset of their middles where the two overlap ([`link_after`]); a flip mirrors it, which keeps every distance;
-//! * **a covered shape**: where a turned part of a selection, or a turned joined set with nothing selected, would cover a shape that stays, the whole part goes on, the
-//!   way its first turned link now runs, until its edges are [`CLEARANCE_INCHES`] clear of it. The shapes that stay are those the gesture does not move (a loose shape, one on a
-//!   locked layer); a set is not pushed off another set that turns in the same gesture, and a shape the part overlapped before the gesture is none it comes to cover. A set that
-//!   is pushed no longer keeps the middle of its box;
-//! * **the glue of a connector**. **No turn and no flip glues an end again**, with or without a selection (the reference application's readings of Rotate Right and Rotate
-//!   Left with nothing selected, and the owner's ruling of 2026-12-12 for the flips and a selection's turn): an end glued to a connection point stays
-//!   on the same point of the same shape, though the shape may now face the other way, and an end glued to the whole of a shape stays so and is placed on the side that faces the
-//!   other shape, as after any move. A connector whose two shapes turned about each other, so that the way from one to the other is not the way it was ([`turned_about`]), is
-//!   routed again by the settling of the edit, and a hand edit of its route is taken off; the others follow their shapes as they do after any move. Re-Layout Page's own
-//!   re-glue is not part of this;
-//! * what moves goes with its callouts and a container's members, a group is one shape, a shape on a locked layer is left and listed, a move lock is not read (as the other
-//!   layouts read none, `draw/move_lock.rs`), and the glued connectors are routed again.
-//!
-//! The command records one undo step even when nothing moves (`cmd/relayout.rs`).
-//!
-//! **What it costs.** One read of the scope, one walk of its links (each once from each end), one pass over the page's top list for the shapes that stay and at most
-//! [`MAX_PUSH_PAIRS`] pairs of a moving and a staying shape for each part; a part with more is not pushed. Then one pass over the connectors for those to route again.
+//! Only joined shapes move (`scope::read_diagram`), up and down the chains the connectors make from their begin to their end,
+//! about the pivot. A link turns the gaps between the edges of its two shapes ([`link_after`]), and a flip mirrors
+//! it. A turned part that would cover a shape that stays goes on until it is [`CLEARANCE_INCHES`] clear. **No turn and no
+//! flip glues an end again** (after a change; unlike Re-Layout Page's): a connector whose shapes turned
+//! about each other ([`turned_about`]) is routed again. No move lock is read, and the command is one undo step even when nothing moves
+//! (`cmd/diagrams/relayout.rs`). **Cost.** One read of the scope, one walk of its links, one pass over the page's top list for the shapes that stay,
+//! at most [`MAX_PUSH_PAIRS`] pairs for each part (a part with more is not pushed), then one pass over the connectors.
+
+mod way;
+
+pub use way::Way;
 
 use std::collections::{HashSet, VecDeque};
 
 use diacraft_doc::Document;
 use diacraft_sort::SharedSort as _;
 
+use super::moving::move_all;
 use super::scope::{self, Diagram, Piece, Scope, Wire};
-use super::{Problem, move_all, write_connectors};
+use super::{Problem, left, write_connectors};
 use crate::draw::route::P;
 use crate::draw::settle::settle_forced;
 use crate::draw::{MAX_COORD, units_per_inch};
 
-/// The room left between the edges of a part that was pushed clear of a shape and that shape, in paper inches (the census's one gesture left 0.125 in).
+/// The room left between the edges of a part that was pushed clear of a shape and that shape, in paper inches (the one gesture left 0.125 in).
 const CLEARANCE_INCHES: f64 = 0.125;
 
 /// The most pairs of a moving shape and a staying one that the push looks at.
@@ -63,6 +46,8 @@ pub struct DiagramTurned {
     pub moved: usize,
     /// The joined shapes on a locked layer that were left (the first of them).
     pub locked: Vec<u32>,
+    /// How many connectors of the scope are on a locked layer and were left as they were.
+    pub locked_connectors: usize,
     /// How many shapes named are inside a group, and so are left to it.
     pub inside_groups: usize,
     /// How many shapes go along with another and so have no place of their own turned.
@@ -87,7 +72,6 @@ struct Turned {
 /// A box as `(x0, y0, x1, y1)`.
 pub(super) type Rect = (f64, f64, f64, f64);
 
-    fn turned(self, (x, y): P) -> P {
 impl Graph {
     fn new(shapes: usize, links: &[(usize, usize)]) -> Graph {
         let mut g = Graph { down: vec![Vec::new(); shapes], up: vec![Vec::new(); shapes] };
@@ -140,9 +124,9 @@ impl Graph {
 
 /// Where the middle of a link's second shape is from the middle of its first after the gesture, given where it is before (`offset`) and the sizes of the two boxes.
 /// The boxes keep their sizes and do not turn. A flip mirrors the offset, which keeps every distance. A quarter turn turns **the gap between the edges of
-/// the two boxes on each axis** (census): the gap across the page becomes the gap up or down it and the other way round, each with the sign the gesture gives it, and
+/// the two boxes on each axis**: the gap across the page becomes the gap up or down it and the other way round, each with the sign the gesture gives it, and
 /// each new distance between the middles is that gap and half of each box along its new axis ([`moved_to_axis`]). On an axis where the boxes overlap, the offset of their middles
-/// is kept as it is and turns with the gesture (census). So shapes in line stay in line and square boxes turn as their middles do. A quarter turn and the opposite
+/// is kept as it is and turns with the gesture. So shapes in line stay in line and square boxes turn as their middles do. A quarter turn and the opposite
 /// one, and four quarter turns the same way, give the offset back unless a coordinate on which the boxes overlap is at least half the sizes added up on the other axis: there
 /// the boxes come apart after the turn, and the next turn keeps that gap (a limit of the rule as read, [`moved_to_axis`]).
 fn link_after(way: Way, offset: P, first: P, second: P) -> P {
@@ -156,8 +140,8 @@ fn link_after(way: Way, offset: P, first: P, second: P) -> P {
 }
 
 /// A coordinate `v` of the offset between the middles of two boxes, on an axis where half of their sizes add up to `from`, as it is on an axis where they add up to `to`, its sign
-/// kept. Where the boxes are apart or touch (`|v| >= from`), the **gap between their edges**, `|v| - from`, is kept (census), so boxes that touch keep touching.
-/// Where they overlap, the distance between the middles is kept (census), so middles in line stay in line. Moving the result back from `to` to `from` gives `v`
+/// kept. Where the boxes are apart or touch (`|v| >= from`), the **gap between their edges**, `|v| - from`, is kept, so boxes that touch keep touching.
+/// Where they overlap, the distance between the middles is kept, so middles in line stay in line. Moving the result back from `to` to `from` gives `v`
 /// again, but for rounding, when the boxes are apart or touch on the first axis or `|v|` is less than `to`; a `|v|` at least `to` but less than `from` is a gap on the second
 /// axis, and so does not come back. Touching counts as apart because a gap is never negative: a gap too small to add to `to` is lost to rounding, and the result is `to`
 /// exactly, which must read as a gap of 0 on the way back and not as an offset of the middles (that would put the boxes `from - to` further out).
@@ -367,11 +351,10 @@ fn turned_about(was: P, is: P) -> bool {
     dot < 0.0 || cross.abs() > SAME_WAY * lengths
 }
 
-/// The connectors to route again by the sides that face each other: those that join two shapes of the scope that turned about each other, now that the shapes are to go to `places`.
-fn turned_wires(scope: &Scope, places: &[P]) -> Vec<Wire> {
+/// The connectors to route again by the sides that face each other: those of `wires` that join two shapes of the scope that turned about each other, now that the shapes are to go to `places`.
+fn turned_wires(scope: &Scope, wires: &[Wire], places: &[P]) -> Vec<Wire> {
     let between = |a: P, b: P| (b.0 - a.0, b.1 - a.1);
-    scope
-        .wires
+    wires
         .iter()
         .filter(|wire| {
             let [Some(a), Some(b)] = wire.ends else { return false };
@@ -384,7 +367,7 @@ fn turned_wires(scope: &Scope, places: &[P]) -> Vec<Wire> {
         .collect()
 }
 
-/// Turns or mirrors the places of the joined shapes of page `page` as one edit (see the module documentation). `ids` are the shapes selected, `None` for every joined set.
+/// Turns or mirrors the places of the joined shapes of page `page` as one edit. `ids` are the shapes selected, `None` for every joined set.
 pub fn rotate_diagram(doc: &mut Document, page: u32, ids: Option<&[u32]>, way: Way) -> Result<DiagramTurned, Problem> {
     let before = doc.clone();
     let Diagram { scope, links, selected } = scope::read_diagram(doc, page, ids)?;
@@ -416,7 +399,10 @@ pub fn rotate_diagram(doc: &mut Document, page: u32, ids: Option<&[u32]>, way: W
             paths.push((node.id, node.at.clone(), d));
         }
     }
+    // A line that is no connector, and a connector on a locked layer, are not written (`left.rs`).
+    let (written, locked_connectors) = left::written(doc, page, &scope.wires)?;
     let mut out = DiagramTurned {
+        locked_connectors,
         shapes: nodes.len(),
         moved: paths.len(),
         locked: scope.locked.clone(),
@@ -424,9 +410,9 @@ pub fn rotate_diagram(doc: &mut Document, page: u32, ids: Option<&[u32]>, way: W
         followers: scope.followers,
         changed: false,
     };
-    let touched = move_all(doc, page, &paths)?;
+    let touched = move_all(doc, page, &paths, false)?;
     if !touched.is_empty() {
-        let again = turned_wires(&scope, &places);
+        let again = turned_wires(&scope, &written, &places);
         // No end is glued again: the connectors only lose a hand edit of their route, and are routed again by the settling below.
         write_connectors(doc, page, &again, None, None, None)?;
         // The connectors glued to the shapes that moved are routed again, and those whose shapes turned about each other are forced to choose their sides again.
@@ -437,46 +423,10 @@ pub fn rotate_diagram(doc: &mut Document, page: u32, ids: Option<&[u32]>, way: W
     Ok(out)
 }
 
-#[cfg(kani)]
-mod kani_proofs {
-    //! Kani harnesses of the arithmetic of Rotate Diagram and Flip Diagram: the four ways a vector goes ([`Way::turned`]) and whether two shapes turned about
-    //! each other ([`turned_about`]).
-    //!
-    //! * `four_right_turns_are_no_turn`, `a_left_turn_undoes_a_right_turn_and_a_right_turn_a_left` and `each_flip_applied_twice_is_no_flip`: bit for bit, for every vector;
-    //! * `a_way_of_no_length_or_of_no_number_has_not_turned` and `a_way_and_its_opposite_have_turned`. `f64::hypot` is a function of the C library, which Kani does not
-    //!   model: these harnesses put in its place [`any_length_of`], which gives any length within bounds every C library keeps, so what they prove holds for the real one;
-    //! * `four_right_turns_bring_back_any_link_between_two_boxes_of_2_by_1` and `..._between_boxes_of_2_by_1_and_1_by_1`: four quarter turns of `link_after` give back the
-    //!   offset of any link whose boxes are apart along it, diagonal links included, where each coordinate of the offset is one on which the boxes are
-    //!   apart or touch, or is less than the smaller of the two half-size sums. Before a change the diagonal links failed: each turn read the link along
-    //!   the axis on which the boxes were further apart and kept the offset across it as a distance between middles, so two 2 by 1 boxes whose middles were 8.25 apart
-    //!   across the page and 7.9375 down it came back 10.25 across and 9.9375 down. Now each axis's gap goes to the other axis and back (census), and an offset
-    //!   where the boxes overlap is kept as it is (census);
-    //! * `a_coordinate_moved_to_the_other_axis_and_back_twice_comes_back_*`: what four quarter turns do to one coordinate of an offset, [`moved_to_axis`] there and back twice,
-    //!   for each pair of half sizes of those boxes. A turn moves each coordinate alone, and the sign only goes along, so these are the four-turn law one axis at a time. Their
-    //!   first run found boxes that touch read as overlapping: a gap of a part in 2^52 of an inch above boxes whose half heights add up to 1 was lost to rounding on the axis
-    //!   where the widths add up to 2, and read there as an offset of the middles of 2, so four turns put the boxes 1 inch further out. Touching now counts as apart.
-    //!
-    //! **The limit of the rule as read** (not a harness): a coordinate on which the boxes overlap but which is at least the other axis's half-size sum does not come back.
-    //! Between two 2 by 1 boxes, (1.5, -5) comes back as (2.5, -5): after the first turn the 1.5 lies up and down, past the 1 half the heights add up to, and the next turns
-    //! keep that gap of 0.5 (unit test `an_offset_across_a_link_is_kept_as_a_distance_between_the_middles`).
-    //!
-    //! **Not proved here:**
-    //! * that the same way twice, or a way and a positive multiple of it, have not turned: the cross product `x * y - y * x` is 0 only because a product does not depend on the
-    //!   order of its factors, which the solver must prove of two different multiplier circuits. Both ran past 600 s, also with one coordinate from a list of four numbers.
-    /// A vector of any two numbers: NaN, the infinities and both zeros included.
-    fn any_vector() -> P {
-        (kani::any(), kani::any())
-    }
-    fn back(d: P, offset: P) -> bool {
-    /// coordinate where the boxes overlap is less than the smaller half-size sum). Before a change it failed:
-    /// between two 2 by 1 boxes the offset (8.25, -7.9375) came back as (10.25, -9.9375), and between a 2 by 1 box and a 1 by 1 box (-256, -255.749...) as
-}
-
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#[path = "../../../../../unit-tests/crates/engine/src/draw/relayout/turn/tests.rs"]
+mod tests;
 
-        // The census's gesture: a 2 by 1 box at (2, 3) lies on another there, and goes down 1.125 with 0.125 between the edges.
-        let sizes =
-            [((2.0, 1.0), (2.0, 1.0)), ((2.0, 1.0), (1.0, 1.0)), ((1.5, 1.0), (1.0, 2.0)), ((0.25, 3.0), (5.0, 0.5)), ((1.0, 1.0), (1.0, 1.0))];
-}
+#[cfg(kani)]
+#[path = "../../../../../kani-tests/crates/engine/src/draw/relayout/turn/kani_proofs.rs"]
+mod kani_proofs;

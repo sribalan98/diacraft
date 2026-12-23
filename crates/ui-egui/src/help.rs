@@ -1,15 +1,13 @@
-//! The in-app help: the Help pane
-//! of the right dock, the places it has been, its keys, the window command `window.help` and where its topics come from.
+//! The in-app help: the Help pane of the right dock, the places it has been, its keys, the
+//! window command `window.help` and where its topics come from.
 //!
-//! **Where the topics come from.** A desktop window reads the help tree the program was built with (`diacraft_help::embedded`): help works with no network. A
-//! window with an [`crate::asset_host::AssetHost`] (the browser version, whose module carries no topic) asks the host for [`Asset::Help`] the first time the
-//! pane draws, reads the packed file it gets, and keeps it. Until it comes the pane says it is loading; a file that does not come, comes late, is damaged or is
-//! the wrong size is said in words with **Try again**, and the window works on.
-//!
-//! **What is in the modules.** `pane.rs` draws the pane's bar, the topic and the search results, `blocks.rs` the blocks and the inlines of a topic, `links.rs`
-//! what a link to a control or a command says and where the control is, `generated.rs` the topics the program makes (the keys, all commands), `context.rs`
-//! what F1 and the dialogs' help buttons open, `over_dialog.rs` the pane above a dialog, `feedback.rs` the window command `app.feedback`, and `update.rs` the
-//! notice after an update. The title bar's search box is `search.rs`, and `candidates.rs` is what it can list.
+//! A desktop window reads the help tree the program was built with (`diacraft_help::embedded`), so help works with no network. A window
+//! with an [`crate::AssetHost`] (the browser version, whose module carries no topic) asks the host for [`crate::Asset::Help`] the first
+//! time the pane draws and keeps the packed file; until it comes the pane says it is loading, and a file that does not come, comes late,
+//! is damaged or is the wrong size is said in words with Try again. The modules: `pane.rs` draws the pane, `blocks.rs` a topic's
+//! blocks, `links.rs` what a link to a control or a command says, `generated.rs` the topics the program makes, `context.rs` what F1 and
+//! the dialogs' help buttons open, `over_dialog.rs` the pane above a dialog, `feedback.rs` `app.feedback`, `update.rs` the notice after
+//! an update, `search.rs` the title bar's search box and `candidates.rs` what it can list.
 
 mod blocks;
 mod candidates;
@@ -19,33 +17,39 @@ mod generated;
 mod links;
 mod over_dialog;
 mod pane;
+mod place;
 mod search;
 pub(crate) mod tips;
+mod topics;
 pub(crate) mod update;
 
-pub use search::SearchState;
-
 pub use context::{DIALOGS, Dialog, Need, places_there, places_to_cover};
+
+pub(crate) use search::{SearchState, push_recent};
+pub(crate) use tips::ScreenTipStyle;
+
 pub(crate) use context::{DrawnDialog, record as record_dialog};
 
 use std::sync::Arc;
 use std::time::Duration;
 
-use diacraft_engine::{EngineError, Result, shown};
+use diacraft_engine::{Result, shown};
 use diacraft_help::fold::{Casing, cut_query};
 use diacraft_help::index::{IndexTopic, TopicIndex};
 use diacraft_help::nav::History;
-use diacraft_help::{Bundle, Code, MAX_BUNDLE_BYTES, MAX_QUERY_CHARS, Parts, Topic, catalog, from_parts};
+use diacraft_help::{Bundle, MAX_BUNDLE_BYTES, MAX_QUERY_CHARS, Parts, Topic, catalog, from_parts};
 use egui::os::OperatingSystem;
 use egui::{Id, Pos2, Rect};
 use serde_json::{Map, Value, json};
 
 use crate::app::DiacraftApp;
-use crate::asset_host::{Asset, Fetch};
+use crate::commands::bad;
+use crate::host::asset_host::{Asset, Fetch};
 use crate::panes::Pane;
-
-pub use tips::ScreenTipStyle;
 pub(crate) use tips::ScreenTips;
+
+pub(crate) use place::Place;
+pub(crate) use topics::Topics;
 
 /// The id of the help home.
 pub(crate) const HOME: &str = "home";
@@ -59,10 +63,8 @@ const LATE: Duration = Duration::from_secs(30);
 /// How long a control that a link of a topic points at stays outlined.
 const OUTLINE: Duration = Duration::from_secs(2);
 
-    fn home() -> Place {
-        Place::Topic { id: HOME.to_owned(), anchor: None }
-    }
-}
+/// The window command whose parameter failures these are.
+const HELP_ID: &str = "window.help";
 
 /// Where the next frame scrolls the pane to.
 #[derive(Clone, Debug, PartialEq)]
@@ -114,7 +116,7 @@ pub(crate) enum Read<'a> {
 
 /// What the window keeps for the Help pane.
 #[derive(Default)]
-pub struct HelpState {
+pub(crate) struct HelpState {
     history: History<Place>,
     /// What the pane's search box holds.
     query: String,
@@ -156,19 +158,17 @@ pub struct HelpState {
     update_words: Option<String>,
 }
 
-fn bad(msg: impl Into<String>) -> EngineError {
-    EngineError::BadParams { cmd: "window.help".to_owned(), msg: msg.into() }
 impl DiacraftApp {
-    /// `window.help` (design §10): the Help pane at the home, a topic, a heading of it or a search, back or forward, or closed. A search of nothing is the home.
+    /// `window.help`: the Help pane at the home, a topic, a heading of it or a search, back or forward, or closed. A search of nothing is the home.
     pub(crate) fn help_command(&mut self, p: &Map<String, Value>) -> Result<Value> {
         let (topic, anchor, search) = (text_of(p, "topic")?, text_of(p, "anchor")?, text_of(p, "search")?);
         let (back, forward, close) = (flag_of(p, "back")?, flag_of(p, "forward")?, flag_of(p, "close")?);
         let asked = [topic.is_some(), search.is_some(), back, forward, close].into_iter().filter(|b| *b).count();
         if asked > 1 {
-            return Err(bad("give one of `topic`, `search`, `back`, `forward` and `close`"));
+            return Err(bad(HELP_ID, "give one of `topic`, `search`, `back`, `forward` and `close`"));
         }
         if anchor.is_some() && topic.is_none() {
-            return Err(bad("`anchor` is a heading of the `topic` it is given with"));
+            return Err(bad(HELP_ID, "`anchor` is a heading of the `topic` it is given with"));
         }
         if close {
             self.ui.panes.close(Pane::Help);
@@ -410,7 +410,7 @@ impl DiacraftApp {
         let typing = ctx.memory(|m| m.focused()) == Some(Id::unique(pane::SEARCH_ID));
         let (home, scroll, escape) = ctx.input_mut(|i| {
             use egui::{Key, Modifiers};
-            let mut consume = |modifiers, key| crate::shortcuts::consume_exact(i, modifiers, key);
+            let mut consume = |modifiers, key| crate::commands::shortcuts::consume_exact(i, modifiers, key);
             let home = consume(Modifiers::ALT, Key::ArrowLeft);
             let mut scroll = None;
             if !typing {
@@ -486,7 +486,8 @@ impl DiacraftApp {
             Place::Search(words) => (Value::Null, Value::Null, json!(words), Value::Null, Value::Null),
             Place::Topic { id, anchor } => {
                 let missing = generated::title(id).is_none() && matches!(topics.as_ref().map(|t| t.read(id)), Some(Read::Missing));
-                let shown_id = if missing { HOME } else { id.as_str() };
+                // The topic's own id: the place may name one of its aliases.
+                let shown_id = if missing { HOME } else { topics.as_ref().map_or(id.as_str(), |t| t.bundle().resolve(id)) };
                 let anchor = if missing { Value::Null } else { json!(anchor) };
                 let not_found = if missing { json!(shown(id, MAX_ID_CHARS)) } else { Value::Null };
                 (json!(shown_id), anchor, Value::Null, not_found, json!(title_of(shown_id)))
@@ -510,6 +511,7 @@ impl DiacraftApp {
             "context": help.context,
             "masterHelp": help.master_help,
         })
+    }
 }
 
 /// A text parameter that may be left out.
@@ -517,7 +519,7 @@ fn text_of<'a>(p: &'a Map<String, Value>, key: &str) -> Result<Option<&'a str>> 
     match p.get(key) {
         None | Some(Value::Null) => Ok(None),
         Some(Value::String(s)) => Ok(Some(s)),
-        Some(_) => Err(bad(format!("`{key}` must be text"))),
+        Some(_) => Err(bad(HELP_ID, format!("`{key}` must be text"))),
     }
 }
 
@@ -525,10 +527,7 @@ fn flag_of(p: &Map<String, Value>, key: &str) -> Result<bool> {
     match p.get(key) {
         None | Some(Value::Null) => Ok(false),
         Some(Value::Bool(b)) => Ok(*b),
-        Some(_) => Err(bad(format!("`{key}` must be true or false"))),
-    }
-}
-
+        Some(_) => Err(bad(HELP_ID, format!("`{key}` must be true or false"))),
     }
 }
 

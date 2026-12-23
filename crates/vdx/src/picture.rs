@@ -173,4 +173,5 @@ fn misnamed(kind: Kind, foreign_type: Option<&str>, compression: Option<&str>) -
 }
 
 #[cfg(test)]
+#[path = "../../../unit-tests/crates/vdx/src/picture/tests.rs"]
 mod tests;

@@ -1,3 +1,12 @@
+//! An edge of a shape's outline, in the shape's own frame.
+
+use diacraft_geom::kurbo::{ParamCurve, ParamCurveArclen, ParamCurveDeriv, ParamCurveNearest, PathSeg, Point, Rect, Vec2};
+
+use super::{EdgeKind, LENGTH_ACCURACY, OutlineWork, Piece, Skip, TIE, is_line, piece_len, seg_box, tangent};
+
+/// The most points a `Edge::sample` gives, for a window to pick and draw an edge by.
+pub const MAX_PATH_POINTS: usize = 32;
+
 /// A tangent shorter than this share of the section's extent has no direction (the derivative of a cubic that stops at an end).
 const NO_DIRECTION: f64 = 1.0e-12;
 
@@ -21,6 +30,11 @@ pub(crate) struct Edge {
     pub step: u32,
     /// The signed area of the run the edge is in when the run ends where it began (positive when it turns counterclockwise), `None` for an open run: which side is outside.
     pub run_area: Option<f64>,
+    pub(super) pieces: Vec<Piece>,
+    /// The box round every piece's control points.
+    pub(super) bounds: Rect,
+    /// The accuracy lengths and places are worked out to: a tiny share of the section's extent.
+    pub(super) accuracy: f64,
 }
 
 /// A place on an edge: where, and which way the edge runs there (a unit vector, where it has a direction).
@@ -77,7 +91,7 @@ impl Edge {
         self.place_at(along, work).map(|place| place.point)
     }
 
-    /// Where `along` the edge falls as a path function counts it: the segment (the drawn row, from 1, moves left out) and the share of that row's length, by arc length
+    /// Where `along` the edge falls as a path function counts it: the segment (the drawn row, from 1, moves left out) and the share of that row's length, by arc length:
     /// `POINTALONGPATH(Geometry<s>.Path, <share>, 0, <segment>)`. A place on the join of two rows is the end of the earlier. `None` for a
     /// segment of no length.
     pub(crate) fn segment_place(&self, along: f64) -> Option<(u32, f64)> {
@@ -98,6 +112,7 @@ impl Edge {
 
     /// `count` places along the edge at equal lengths, for a window to pick and draw the edge by: both ends of an open edge, and the places `i / count` of a closed
     /// one (which the window joins to the first). A straight edge gives its two ends.
+    #[expect(clippy::cast_precision_loss, reason = "count is clamped to 2 to MAX_PATH_POINTS (32), exact in f64")]
     pub(crate) fn sample(&self, count: usize, work: &mut OutlineWork) -> Result<Vec<Point>, Skip> {
         let count = count.clamp(2, MAX_PATH_POINTS);
         if self.kind == EdgeKind::Straight {
@@ -190,3 +205,10 @@ pub(crate) fn smallest_new_gap(edge: &Edge, alongs: &[f64]) -> f64 {
     least_portion(edge.length, edge.is_closed(), alongs) / 2.0
 }
 
+#[cfg(test)]
+#[path = "../../../../../../../unit-tests/crates/engine/src/draw/connect/conn_points/edges/edge/tests.rs"]
+mod tests;
+
+#[cfg(kani)]
+#[path = "../../../../../../../kani-tests/crates/engine/src/draw/connect/conn_points/edges/edge/kani_proofs.rs"]
+mod kani_proofs;

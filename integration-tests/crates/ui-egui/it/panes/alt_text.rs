@@ -1,4 +1,4 @@
-//! The window's alt-text controls (`docs/editing-commands.md`, "Alt text and the accessibility check"): the Format Shape
+//! The window's alt-text controls (`docs/commands/review.md`, "Alt text and the accessibility check"): the Format Shape
 //! pane's Alt Text tab, Page Setup's Alt Text tab, the shape menu's Edit Alt Text row, the Accessibility pane that Review, Accessibility, Check Accessibility opens, and the way a keyboard
 //! and a screen reader meet them. The pointer and the keyboard are given to egui as a person's would be, and what is checked is the document the commands changed and what the window drew.
 
@@ -13,8 +13,8 @@ use egui::{Event, Key, Modifiers, Pos2, Rect};
 use egui_kittest::kittest::{By, NodeT, Queryable};
 use serde_json::{Value, json};
 
-use crate::editing::{at, drag_tile_to, edit_window, key, shape_ids, type_text};
-use crate::saving::ctrl;
+use crate::edit::text::editing::{at, drag_tile_to, edit_window, key, shape_ids, type_text};
+use crate::files::saving::ctrl;
 use crate::support::{Rest, Window, click, fast_window, move_to, press, run_command};
 
 const TITLE: &str = "pane.alttext.title";
@@ -391,7 +391,7 @@ fn an_inherited_text_is_ghost_text_and_use_masters_text_goes_back_to_inheriting(
     assert_eq!(alt_of(&mut w, id)["title_from"], "master");
 }
 
-/// R24 (the brief of over the specification's greyed boxes): with several shapes selected a box shows "(multiple values)" where they differ, shows the text where
+/// R24 (over the specification's greyed boxes): with several shapes selected a box shows "(multiple values)" where they differ, shows the text where
 /// they agree, and an edit writes all of them in one undo step.
 #[test]
 fn several_shapes_show_multiple_values_where_they_differ_and_an_edit_writes_all_in_one_undo_step() {

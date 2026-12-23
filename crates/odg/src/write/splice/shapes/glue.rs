@@ -1,34 +1,22 @@
 //! The glue points of a shape of the file, written when the model changed its connection points.
 //!
-//! A shape DiaCraft writes new writes every connection point it has as its own glue point ([`super::geometry::glue_points_text`]). A shape **of the file** keeps the element it has, and
-//! the splice used to write none of the points an edit added: the rows rode in DiaCraft's data alone, so a program that does not read it (LibreOffice) had no point to attach a connector
-//! to, though the connector's end named the point's number. A doubling or a halving of the points of a shape of the file changes the rows; this writes them as the file says
-//! a glue point:
-//!
-//! * **A custom shape whose style says its rows are its own** (`diacraft:glue="own"`: a shape DiaCraft wrote with points beyond the four standard ones) lists every row in the
-//!   `draw:glue-points` of its geometry, from row 0, with `draw:glue-point-leaving-directions` when every row has a way out; glue id *r* + 4 is row *r*. The attributes are written again
-//!   from the rows, and a `draw:glue-point` element the shape has is taken out (the reader would make a row of it).
-//! * **A line whose style says its rows are its own** (`diacraft:glue="own"`: a line DiaCraft drew) has one `draw:glue-point` child for each row, with the id *r* + 4 for row *r*.
-//! * **Any other shape of a kind whose standard points LibreOffice numbers on its frame** (a custom shape, a rectangle, an ellipse, a circle), and a line of another program, has the four
-//!   standard points, the points its geometry lists (*k* of them, rows 4 on) and, for each row past those, a `draw:glue-point` child with the row's number as its id, as lengths in centimetres from the frame's centre in
-//!   LibreOffice's own form with an escape direction. The elements the file has are kept while their row is as it was, and the others are taken out; a row the file has no element for
-//!   gets one. **A shape turned or flipped in the model has its elements in the page's axes**: LibreOffice places such an element there, from the box the shape takes up on
-//!   the page, so the element is written at the place the reader's own mapping takes back to the row ([`super::geometry::GlueFrame`], [`crate::read::Place::page_share`]).
-//!
-//! **The model writer writes the same elements** ([`ModelPoints`]): a shape the `.odg` reader made, written again from the model with no file to splice into, keeps the elements and the
-//! geometry its file held, and a row the session added had none.
-//!
-//! The marker of the style (`diacraft:glue`) is the file's and stays as it is. Nothing is written for a section the elements cannot say (rows not numbered from 0 with none missing, a place
-//! that is no number, more rows than [`super::geometry::MOST_GLUE_POINTS`]): the rows ride in DiaCraft's data as before.
+//! A new shape writes each connection point as its own glue point ([`super::super::super::elements::geometry::glue_points_text`]). A shape of the
+//! file keeps its element, and an edit of its rows is written as the file says a glue point ([`Editor::glue_edit`]): a shape whose style says
+//! `diacraft:glue="own"` lists every row, and any other keeps LibreOffice's four standard points and its geometry's own, with a `draw:glue-point`
+//! child for each row past those. A turned or flipped shape has its elements in the page's axes
+//! ([`super::super::super::elements::geometry::GlueFrame`]); the model writer writes the same elements ([`ModelPoints`]). A section the elements
+//! cannot say (rows not numbered from 0 with none missing, a place that is no number, more rows than
+//! [`super::super::super::elements::geometry::MOST_GLUE_POINTS`]) rides in DiaCraft's data alone.
 
-use super::WriteError;
-use super::attrs::TagEdit;
-use super::compare::PointsEdit;
-use super::frame::Editor;
-use super::geometry::{GlueFrame, GluePoint, glue_point_attributes, glue_points_listed, glue_points_of};
-use super::scan::{Kid, Kind, ScanPage, ScanShape};
-use crate::read::names::Ns;
+use super::super::super::WriteError;
+use super::super::super::changes::compare::PointsEdit;
+use super::super::super::elements::frame::Editor;
+use super::super::super::elements::geometry::{GlueFrame, GluePoint, glue_point_attributes, glue_points_listed, glue_points_of};
+use super::super::super::markup::scan::{Kid, Kind, ScanPage, ScanShape};
+use super::super::attrs::TagEdit;
+use crate::read::values::names::Ns;
 use crate::read::{Kindof, glue_box};
+use crate::write::markup;
 use diacraft_doc::{Row, Sheet};
 
 /// A `draw:glue-point` element the shape has: where it is in the part, and the id it names.
@@ -36,6 +24,15 @@ struct Placed {
     lead: usize,
     end: usize,
     id: Option<usize>,
+}
+
+/// What a glue edit leaves for its caller.
+#[derive(Default)]
+pub(crate) struct GlueWrote {
+    /// The attributes written on the geometry element, for the check of the bytes made.
+    pub attributes: Vec<(Ns, &'static str)>,
+    /// The `draw:glue-point` elements of a shape written empty, which has no place for one until it is opened.
+    pub unplaced: String,
 }
 
 /// **What the model writer writes of the `draw:glue-point` elements of a shape the `.odg` reader made**: the shape is written again from the model, with the elements its file
@@ -51,13 +48,13 @@ pub(crate) struct ModelPoints {
 
 impl ModelPoints {
     /// The elements of a shape whose `Connection` rows are `sheet`'s, for the rows from `first` on: `None` when the rows are not a list the elements can say (not numbered from 0 with none
-    /// missing, a place that is no number, past [`super::geometry::MOST_GLUE_POINTS`], fewer than `first`) or a place is out of range, and then the shape's elements are written as the
+    /// missing, a place that is no number, past [`super::super::super::elements::geometry::MOST_GLUE_POINTS`], fewer than `first`) or a place is out of range, and then the shape's elements are written as the
     /// file had them, its rows riding in DiaCraft's data as before.
     ///
-    /// **`moved` is whether the shape is turned or flipped other than it was when the file was read** ([`super::shapes::asread::place_as_read`]): an element of the file is in the page's
+    /// **`moved` is whether the shape is turned or flipped other than it was when the file was read** (`shapes_as_read::place_as_read`): an element of the file is in the page's
     /// axes, so it is the row it made only in the turn and the flips it was read in, and a turn or a flip made in the session leaves it where it was, to be read back as another place
     /// than the row's. Then no element is kept, and every row from `first` on is written its own, for the frame the shape has now.
-    pub(crate) fn of(sheet: &Sheet, first: usize, frame: &GlueFrame, moved: bool, pfx: &super::emit::Pfx) -> Option<ModelPoints> {
+    pub(crate) fn of(sheet: &Sheet, first: usize, frame: &GlueFrame, moved: bool, pfx: &markup::emit::Pfx) -> Option<ModelPoints> {
         let points = glue_points_of(sheet)?;
         if points.len() < first {
             return None;
@@ -82,18 +79,25 @@ impl ModelPoints {
             _ => true,
         }
     }
+}
+
 impl Editor<'_, '_> {
-    /// Writes the glue points of the shape of the file whose element is `shape` (ordinal `ord`) for the edit `edit` of its connection rows (see the module documentation). Gives the
+    /// Writes the glue points of the shape of the file whose element is `shape` (ordinal `ord`) for the edit `edit` of its connection rows. Gives the
     /// attributes written on the shape's geometry element, for the check of the bytes made; none when nothing was written there.
-    pub(crate) fn glue_edit(
-        &mut self,
-        scan: &ScanPage,
-        shape: &ScanShape,
-        ord: u32,
-        edit: &PointsEdit,
-    ) -> Result<Vec<(Ns, &'static str)>, WriteError> {
-        if !matches!(shape.kind, Kind::Custom | Kind::Rect | Kind::Ellipse | Kind::Circle | Kind::Line) {
-            return Ok(Vec::new());
+    ///
+    /// A custom shape whose style says its rows are its own (`diacraft:glue="own"`: a shape DiaCraft wrote with points beyond the four standard ones)
+    /// lists every row in the `draw:glue-points` of its geometry, from row 0, with `draw:glue-point-leaving-directions` when every row has a way out;
+    /// glue id *r* + 4 is row *r*, and a `draw:glue-point` element the shape has is taken out (the reader would make a row of it). A line or a picture whose
+    /// style says so (one DiaCraft wrote) has one `draw:glue-point` child for each row, with the id *r* + 4 for row *r*. Any other shape of a kind whose
+    /// standard points LibreOffice numbers on its frame (a custom shape, a rectangle, an ellipse, a circle), and a line of another program, has the
+    /// four standard points, the points its geometry lists (rows 4 on) and, for each row past those, a `draw:glue-point` child with the row's number
+    /// as its id, in centimetres from the frame's centre in LibreOffice's form, with an escape direction. The elements the file has are kept
+    /// while their row is as it was, the others are taken out, and a row the file has no element for gets one; a shape turned or flipped in the model
+    /// has its elements where the reader's own mapping takes them back to the row ([`crate::read::Place::page_share`]).
+    pub(crate) fn glue_edit(&mut self, scan: &ScanPage, shape: &ScanShape, ord: u32, edit: &PointsEdit) -> Result<GlueWrote, WriteError> {
+        let own = matches!(shape.kind, Kind::Custom | Kind::Line | Kind::Frame) && self.file_glue_own(scan, ord)?;
+        if !own && !matches!(shape.kind, Kind::Custom | Kind::Rect | Kind::Ellipse | Kind::Circle | Kind::Line) {
+            return Ok(GlueWrote::default());
         }
         self.work.charge_steps(edit.now.len().saturating_add(edit.was.len()))?;
         let kids: Vec<Kid> = self.kids.get(shape.kids.0 as usize..shape.kids.1 as usize).unwrap_or_default().to_vec();
@@ -106,25 +110,24 @@ impl Editor<'_, '_> {
                 placed.push(Placed { lead: *lead, end: *end, id });
             }
         }
-        let own = matches!(shape.kind, Kind::Custom | Kind::Line) && self.file_glue_own(scan, ord)?;
         if own && shape.kind == Kind::Custom {
-            return self.glue_listed(geometry, &placed, edit);
+            return Ok(GlueWrote { attributes: self.glue_listed(geometry, &placed, edit)?, unplaced: String::new() });
         }
         // Where LibreOffice measures the points of this kind of shape (a whole ellipse's own extent, a frame's box, an arc's own frame), at the shape's turn and mirrors in the model.
-        let Some(frame) = self.glue_frame(shape, edit)? else { return Ok(Vec::new()) };
+        let Some(frame) = self.glue_frame(shape, edit)? else { return Ok(GlueWrote::default()) };
         // The points the geometry lists are rows 4 on: only a custom shape lists any.
         let listed = match (shape.kind, geometry) {
             (Kind::Custom, Some(geometry)) => match self.listed_points(geometry)? {
                 Some(pairs) => pairs,
-                None => return unwritten(edit).map(|()| Vec::new()),
+                None => return unwritten(edit).map(|()| GlueWrote::default()),
             },
             _ => 0,
         };
         // The first row that is an element, and what its id is over its row's number: a line whose rows are its own has the element r + 4 for row r, and any other shape's rows past the
         // standard and the listed points have the elements of their own numbers.
         let (first, offset) = if own { (0, 4) } else { (listed.saturating_add(4), 0) };
-        self.glue_elements(shape, &kids, placed, (first, offset), edit, &frame)?;
-        Ok(Vec::new())
+        let unplaced = self.glue_elements(shape, &kids, placed, (first, offset), edit, &frame)?;
+        Ok(GlueWrote { attributes: Vec::new(), unplaced })
     }
 
     /// The frame the glue points of the shape of the file are written in: the edit's size, turn and mirrors, with the box LibreOffice measures this kind of shape's points in
@@ -135,6 +138,7 @@ impl Editor<'_, '_> {
             Kind::Custom => (Kindof::Custom, false),
             Kind::Line => (Kindof::Line, false),
             Kind::Rect => (Kindof::Rect, false),
+            Kind::Frame => (Kindof::Frame, false),
             Kind::Ellipse => (Kindof::Ellipse, true),
             _ => (Kindof::Circle, true),
         };
@@ -196,7 +200,8 @@ impl Editor<'_, '_> {
     }
 
     /// The `draw:glue-point` elements of a shape whose rows 0 to `first` - 1 are no elements (the four standard points and the geometry's own; see the module documentation), the element of
-    /// row r having the id r + `offset`: the ones the file has whose row is as it was stay, the others go, and each row from `first` on that has none gets one.
+    /// row r having the id r + `offset`: the ones the file has whose row is as it was stay, the others go, and each row from `first` on that has none gets one. A shape written empty has no place
+    /// for them: their text is given back, for the caller to open the element with.
     fn glue_elements(
         &mut self,
         shape: &ScanShape,
@@ -205,9 +210,9 @@ impl Editor<'_, '_> {
         (first, offset): (usize, usize),
         edit: &PointsEdit,
         frame: &GlueFrame,
-    ) -> Result<(), WriteError> {
+    ) -> Result<String, WriteError> {
         if edit.now.len() < first {
-            return unwritten(edit);
+            return unwritten(edit).map(|()| String::new());
         }
         let mut kept: Vec<usize> = Vec::new();
         let (mut keep_end, mut taken): (Option<usize>, Vec<&Placed>) = (None, Vec::new());
@@ -225,13 +230,15 @@ impl Editor<'_, '_> {
                 _ => taken.push(element),
             }
         }
-        let pfx = super::emit::Pfx::of(&mut self.scopes, shape.scope, self.work);
+        let pfx = super::super::super::markup::emit::Pfx::of(&mut self.scopes, shape.scope, self.work);
         let mut made = String::new();
         for (row, point) in edit.now.iter().enumerate().skip(first) {
             if kept.contains(&row) {
                 continue;
             }
-            let Some(element) = element_text(&pfx, true, row.saturating_add(offset), point, frame) else { return unwritten(edit) };
+            let Some(element) = element_text(&pfx, true, row.saturating_add(offset), point, frame) else {
+                return unwritten(edit).map(|()| String::new());
+            };
             self.work.charge_attribute(self.limits)?;
             made.push_str(&element);
         }
@@ -242,18 +249,24 @@ impl Editor<'_, '_> {
             for element in rest {
                 self.splicer.remove(element.lead, element.end);
             }
-            return Ok(());
+            return Ok(String::new());
         }
+        // A frame puts them after its picture and before its title: LibreOffice reads none that stands before the picture.
+        let frame_end = (shape.kind == Kind::Frame).then(|| {
+            let alt = kids.iter().filter_map(|k| if let Kid::Alt { lead, .. } = k { Some(*lead) } else { None }).min();
+            alt.unwrap_or(shape.close_start)
+        });
         let after_alt = kids.iter().filter_map(|k| if let Kid::Alt { end, .. } = k { Some(*end) } else { None }).max();
-        if shape.end == shape.open.1 && shape.close_start == shape.open.1 {
-            self.open_with(shape, &[(false, made)]);
-            return Ok(());
+        if self.is_empty_element(shape) {
+            return Ok(made);
         }
         if let Some(end) = keep_end {
             self.splicer.insert(end, made);
         } else if let Some(first_taken) = rest.next() {
             // The first element taken out is where the new ones stand: one edit of that range, so that no insertion meets a removal.
             self.splicer.replace(first_taken.lead, first_taken.end, made);
+        } else if let Some(at) = frame_end {
+            self.splicer.insert(at, made);
         } else if let Some(end) = after_alt {
             self.splicer.insert(end, made);
         } else {
@@ -262,11 +275,11 @@ impl Editor<'_, '_> {
         for element in rest {
             self.splicer.remove(element.lead, element.end);
         }
-        Ok(())
+        Ok(String::new())
     }
 }
 
-/// Whether two glue points are the same place and way out: places within a millionth of the frame.
+/// Whether two glue points are the same place and way out: places within a thousand-millionth of the frame.
 fn same_point(a: &GluePoint, b: &GluePoint) -> bool {
     let near = |p: f64, q: f64| (p - q).abs() <= 1e-9;
     near(a.x, b.x)
@@ -281,12 +294,12 @@ fn same_point(a: &GluePoint, b: &GluePoint) -> bool {
 /// What an edit of the points that cannot be written does: nothing, as before, **but for a turn the elements were to be written again for**: the shape's plan has gone on as if they would be
 /// (it does not refuse the turn), so the save is refused in words.
 fn unwritten(edit: &PointsEdit) -> Result<(), WriteError> {
-    if edit.moved { Err(WriteError::Unsupported(super::compare::WORDS_TURNED_GLUE)) } else { Ok(()) }
+    if edit.moved { Err(WriteError::Unsupported(super::super::super::changes::compare::WORDS_TURNED_GLUE)) } else { Ok(()) }
 }
 
 /// The text of a `draw:glue-point` element with the id `id` for a point of a shape in `frame`, under the prefixes `pfx` ([`glue_point_attributes`]): the declarations the prefixes need go on it when
 /// `declare` (an element put where the shape's own tag does not carry them). `None` when the place is out of range.
-pub(crate) fn element_text(pfx: &super::emit::Pfx, declare: bool, id: usize, point: &GluePoint, frame: &GlueFrame) -> Option<String> {
+pub(crate) fn element_text(pfx: &markup::emit::Pfx, declare: bool, id: usize, point: &GluePoint, frame: &GlueFrame) -> Option<String> {
     let attrs = glue_point_attributes(id, point, frame)?;
     let mut text = format!("<{}:glue-point{}", pfx.draw, if declare { pfx.declare.as_str() } else { "" });
     for (local, value) in &attrs {
@@ -311,8 +324,6 @@ fn row_as_read(row: &Row, ix: usize) -> bool {
     row.ext.get().and_then(|e| e.odf.held.as_ref()).is_some_and(|h| {
         h.group == diacraft_doc::HeldGroup::Glue && h.stamp == Some(diacraft_doc::stamp_row(row)) && element_id(&h.attrs) == Some(ix)
     })
-}
-
 }
 
 /// The numbers of an attribute that lists them (`draw:glue-points`, `draw:glue-point-leaving-directions`): `None` when any is no finite number.

@@ -1,3 +1,8 @@
+//! One item of a data graphic.
+
+use super::super::settings;
+use super::{ColoringMethod, ItemType, Operator, Position, Rule};
+
 /// The rules an Icon Set item holds: exactly five.
 pub const RULES: usize = 5;
 
@@ -26,6 +31,10 @@ pub struct Item {
     pub position: Position,
     /// Text the application does not use.
     pub tag: String,
+    /// The item's number in its definition (`visDGItemID`), 1 and up; 0 for an item that is in no definition yet. [`put`](crate::draw::data_graphic::definition::put) gives it.
+    pub number: u32,
+}
+
 /// What a colour assignment is for: a value, or the values from a bottom to a top. A range whose bottom is above its top is kept as typed.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Matches {
@@ -91,6 +100,7 @@ impl Item {
     }
 
     /// An item whose own position equals the default takes the default, and the position of an item that uses it is the default.
+    pub(super) fn follow_default(&mut self, default: Position) {
         if self.kind == ItemType::ColorByValue || self.position == default {
             self.use_default_position = true;
         }
@@ -121,4 +131,3 @@ pub fn initial_rules(style: &str) -> Vec<Rule> {
     let rows = rule_rows(style);
     (0..RULES).map(|n| Rule { operator: if n < rows { Operator::Equals } else { Operator::NotUsed }, first: None, second: None }).collect()
 }
-

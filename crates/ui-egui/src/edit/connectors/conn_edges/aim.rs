@@ -1,3 +1,4 @@
+//! Where the edge to change is looked for.
 
 /// Where the edge to change is looked for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -11,6 +12,7 @@ pub(crate) enum Aim {
 }
 
 impl Aim {
+    pub(super) fn from_word(word: &str) -> Option<Aim> {
         match word {
             "pointer" => Some(Aim::Pointer),
             "all" => Some(Aim::All),
@@ -19,4 +21,3 @@ impl Aim {
         }
     }
 }
-

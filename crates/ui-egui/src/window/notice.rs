@@ -1,21 +1,16 @@
 //! The status bar's notice: what the window tells a person in words, in the room the language takes (`status_bar.rs`).
 //!
-//! **A notice has a lifetime**. The status bar's specification says nothing of notices, so the rule is ours: a notice goes
-//! [`LIFETIME`] after the window first shows it, by the window's clock (`clock.rs`), or when the next command that changes something succeeds, whichever is
-//! first. A query (`document.inspect`, a program polling) is not something done and leaves it; so does a command that fails, whose caller says why in a
-//! notice of its own. So a notice hides the language for [`LIFETIME`] at most. Before a change a refusal stayed through `file.new` and every later action.
-//!
-//! The time runs from the first frame whose status bar draws the notice, and not from when it was set: a notice set before the window is up (a busy
-//! control port), or while the File view covers the status bar, is shown for its whole time. The frame that draws it asks for one more at the moment it
-//! ends, and no frame before that: the window does not repaint while it waits, and `Harness::run`, which fails on a window that repaints for ever, settles.
-//!
-//! **A notice of work under way** ("Exporting plan.png...", "Saving Drawing1...", "Sending Drawing1 to Office laser...") has no lifetime: it stays while the
-//! export or the print runs (the status bar shows the state of a print in the background), and goes when the work ends, unless the
-//! work's own answer ("Exported plan.png.") has taken its place. A command does not take it away either: the work still goes.
+//! The status bar's specification says nothing of notices, so the rule is ours (`docs/control-protocol.md`): a notice goes
+//! [`LIFETIME`] after the window first shows it, by the window's clock, or when the next command that changes something succeeds
+//! (`ends_a_notice`); a query or a failed command leaves it. The time runs from the first frame whose status bar draws the notice, so one set
+//! before the window is up, or while the File view covers the bar, is shown for its whole time, and the window asks for one frame when it ends
+//! and none before. A notice of work under way (an export, a print, a comparison, a command that waits for a stencil's file) has no lifetime: it stays while
+//! the work runs, unless the work's own answer has taken its place.
 
 use std::time::Duration;
 
 use diacraft_engine::shown;
+use serde_json::Value;
 
 use crate::app::DiacraftApp;
 
@@ -41,7 +36,7 @@ enum Kind {
     Window,
     /// About the drawing open (it was saved): a new or opened drawing takes it away as well.
     Drawing,
-    /// Work under way (an export, a print): it stays while the work runs.
+    /// Work under way (an export, a print, a comparison, the files of a refresh being read): it stays while the work runs.
     Work,
     /// A command waits for a stencil's file (`stencil_host.rs`): it stays while the command waits.
     Loading,
@@ -59,12 +54,19 @@ impl DiacraftApp {
         self.put_notice(text, Kind::Window);
     }
 
+    /// Runs the command `id` for a press that takes no answer: a refusal is said in the status bar.
+    pub(crate) fn execute_or_say(&mut self, id: &str, params: &Value) {
+        if let Err(e) = self.execute(id, params) {
+            self.set_notice(&e.to_string());
+        }
+    }
+
     /// As `set_notice`, for a notice that is about the drawing, and goes when another drawing replaces it.
     pub(crate) fn set_drawing_notice(&mut self, text: &str) {
         self.put_notice(text, Kind::Drawing);
     }
 
-    /// As `set_notice`, for a notice of work under way (an export, a print): it stays while the work runs, and goes when it ends.
+    /// As `set_notice`, for a notice of work under way (an export, a print, a comparison): it stays while the work runs, and goes when it ends.
     pub(crate) fn set_work_notice(&mut self, text: &str) {
         self.put_notice(text, Kind::Work);
     }
@@ -99,9 +101,9 @@ impl DiacraftApp {
         }
     }
 
-    /// Whether an export or a print is under way: what a notice of work stays for.
+    /// Whether an export, a print, a comparison or the reading of a refresh is under way: what a notice of work stays for.
     fn work_under_way(&self) -> bool {
-        self.exporting_now() || self.printing_now()
+        self.exporting_now() || self.printing_now() || self.comparison_running() || self.refreshing_now()
     }
 
     /// Before a frame is drawn: the notice goes if its time is up, or if it told of work that has ended.
@@ -157,5 +159,5 @@ pub(crate) fn ends_at(shown_at: Duration) -> Duration {
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../unit-tests/crates/ui-egui/src/window/notice/tests.rs"]
+mod tests;

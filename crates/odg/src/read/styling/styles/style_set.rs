@@ -1,30 +1,31 @@
-//! The styles of a drawing as ODF holds them: every `style:style` and `style:default-style` of the
-//! families the model maps (`graphic`, `paragraph`, `text`), by family and name, with the properties of each that the model has a cell for,
-//! and the common elements those properties name (dashes, markers, gradients, list styles, font faces), the page layouts, and the layer
-//! set. What the model has no cell for is counted (`kept`), and its bytes stay in the file.
-//!
-//! **Lookup**: a reference from `content.xml` is looked for in its automatic styles and then in `office:styles`; one from `styles.xml`
-//! in its own automatic styles and then in `office:styles`. A parent (`style:parent-style-name`) is looked for in `office:styles`, and then,
-//! breaking the standard, in the automatic styles of the style's own file, with a warning. A name that finds no style resolves as if
-//! absent, with one warning per name.
-//!
-//! **Chains** ([`StyleSet::chain`]): a style, its parent, the parent's parent, ..., at most [`MAX_CHAIN`] steps and never round a cycle,
-//! which ends the chain where it would repeat, with a warning. Each step is counted.
+//! Every style and common element of a drawing.
 
-use std::collections::{HashMap, HashSet};
-use std::rc::Rc;
+mod add_read;
+mod found;
+mod props_read;
+mod remainder;
+mod whole;
 
+use super::super::typed::{Marker, Name, Prop, Size, Typed};
+use crate::error::OdgError;
+use crate::read::Reader;
+use crate::read::styling::styles::Collect;
+use crate::read::styling::styles::Dia;
+use crate::read::styling::styles::Family;
+use crate::read::styling::styles::File;
+use crate::read::styling::styles::ListLevel;
+use crate::read::styling::styles::MAX_CHAIN;
+use crate::read::styling::styles::OdfStyle;
+use crate::read::styling::styles::P;
+use crate::read::styling::styles::PARAGRAPH;
+use crate::read::styling::styles::Spelled;
+use crate::read::styling::styles::TEXT;
+use crate::read::values::names::{Names, Ns};
+use crate::read::values::units::{self, Length};
+use crate::read::{Tab, cost, document, elements, kept, values};
 use diacraft_container::xml::El;
 use diacraft_doc::{Kept, RawAttrs, RawElement, RawNode};
-use diacraft_sort::SharedSort as _;
-
-use super::Reader;
-use super::names::{Names, Ns};
-use super::typed::{Marker, Name, Prop, Size, Typed};
-use super::units::{self, Length};
-use crate::error::OdgError;
-    fn of(word: &str) -> Option<Family> {
-    fn at(self) -> usize {
+use std::collections::{HashMap, HashSet};
 
 /// The properties of `style:graphic-properties` the model maps, by namespace and name.
 const GRAPHIC: &[(Ns, &str, P)] = &[
@@ -57,27 +58,12 @@ const GRAPHIC: &[(Ns, &str, P)] = &[
     (Ns::Style, "writing-mode", P::WritingMode),
 ];
 
-/// The attribute of `style:text-properties` the property `p` is, by namespace and local name, when the model maps it: what a held spelling names ([`super::held`]).
-    pub face: Option<crate::write::groups::FaceMark>,
-    /// `diacraft:box`, `diacraft:frame` and `diacraft:turn`, as the attributes have them: the frame a flat drawing keeps for a group on the group's own style, read as an
-    /// entry's attributes are. Each at most [`MOST_FRAME_TEXT`] bytes; a longer one reads as none.
-    pub group_frame: [Option<String>; 3],
-}
-
 /// The longest text of a kept frame's attribute on a group's own style: eight numbers of the longest decimals a save writes are far shorter.
 const MOST_FRAME_TEXT: usize = 256;
 
-    props: [Vec<(P, Prop)>; 3],
-    pub templates: Vec<super::held::Template>,
-    /// The held values an automatic paragraph or text style gives each paragraph or run that names it (`held.rs`); empty for any other style.
-    pub text_templates: Vec<super::held::TextTemplate>,
-    /// the sheet holds the spelling when the cells would write another ([`super::sheets`]).
-    pub spelled: Vec<Spelled>,
-/// The tab stops of a `style:tab-stops`.
 /// The most tab stops one style holds: two cells each, in one row, which holds `MAX_CELLS_PER_CONTAINER` cells. More are refused here,
 /// before any is stored, and not by the model's own check afterwards.
 const MOST_TABS: usize = diacraft_doc::MAX_CELLS_PER_CONTAINER / 2;
-
 
 /// A length or a share of the stroke width: a run of a dash.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -98,9 +84,6 @@ pub(crate) struct Dash {
     pub distance: Option<Run>,
 }
 
-/// A `draw:gradient`, as the cells that stand in for it: made once, when the definition is read (`gradient.rs`).
-pub(crate) type Gradient = super::gradient::StandIn;
-
 /// A page layout's properties.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct PageLayout {
@@ -114,18 +97,6 @@ pub(crate) struct PageLayout {
     pub units: RawAttrs,
 }
 
-/// What the walk of [`StyleSet::hold_unused`] keeps from one container of automatic styles to the next in a part.
-#[derive(Default)]
-struct Walk<'t> {
-    /// The pairs of family and name met (the names borrowed from the tree, none copied): the first of each is the style a reference finds.
-    seen: HashSet<(Family, &'t str)>,
-    /// How many repeats of each pair were met.
-    repeated: HashMap<(Family, &'t str), usize>,
-    /// The next number each name gives its repeats: it only grows, so a repeat looks for a free name from where the last of its name stopped, and the names of a container are looked at
-    /// once for all its repeats.
-    cursor: HashMap<(Family, &'t str), u64>,
-}
-
 /// Every style and common element of a drawing.
 #[derive(Default)]
 pub(crate) struct StyleSet {
@@ -137,6 +108,8 @@ pub(crate) struct StyleSet {
     /// The places in `list` of the automatic styles that repeat a name their container already holds (the first of a name is the one a reference finds), by part, family and name, in the order
     /// read: no reference ever finds them, so they are held whole as unused styles ([`StyleSet::hold_unused`]).
     repeats: HashMap<(File, Family, String), Vec<usize>>,
+    /// The styles a reference found: [`StyleSet::let_go`] takes back those of a text that is held as markup.
+    found: found::Found,
     pub page_layouts: HashMap<String, PageLayout>,
     /// The dashes and gradients in the order read, and the index of each by name (the first of a name wins): a style finds one by name
     /// once, when its part is read ([`StyleSet::resolve`]), and keeps the index.
@@ -153,28 +126,13 @@ pub(crate) struct StyleSet {
     fonts_styles: HashMap<String, String>,
     fonts_content: HashMap<String, String>,
     /// `draw:layer-set` of `office:master-styles`.
-    pub layers: Option<Vec<super::layers::Layer>>,
+    pub layers: Option<Vec<document::layers::Layer>>,
     /// The document's own ODF data as it is gathered: the definitions, the layer set and the style elements kept whole (`odfdoc.rs`).
-    pub doc: super::odfdoc::DocData,
+    pub doc: kept::odfdoc::DocData,
 }
-struct Collect<'t> {
-    unmapped: Vec<(&'t str, &'t str, &'t str)>,
-    /// The properties element's name and the attribute's, of each attribute of `unmapped`.
-    held: HashSet<(&'t str, &'t str)>,
-    /// The names of the mapped length attributes written in `px`, which no cell has a unit for.
-    px: Vec<&'t str>,
-    /// The children of a properties element that nothing reads: the properties element and the child.
-    children: Vec<(&'t El, &'t El)>,
-    /// Unknown children identified in their own namespace scope by the same walk that read the properties.
-    other: Vec<&'t El>,
-    /// Depth of the style's bindings. A property can shadow the style by restoring the document's binding.
-    style_depth: usize,
-    /// Local declarations used by each properties element's name and retained attributes, in encounter order.
-    declared: HashMap<&'t str, Vec<(&'t str, &'t str)>>,
-    fn hold(&mut self, holder: &'t str, attribute: &'t str, value: &'t str) -> bool {
-    fn unmapped(&mut self, names: &Names<'t>, holder: &'t str, attribute: &'t str, value: &'t str) {
-    fn declare(&mut self, names: &Names<'t>, holder: &'t str, prefix: &'t str) {
-            && crate::write::kept::declaration_ok(prefix, uri)
+
+/// A `draw:gradient`, as the cells that stand in for it: made once, when the definition is read (`gradient.rs`).
+pub(crate) type Gradient = super::super::gradient::StandIn;
 
 /// The `style:graphic-properties`, `style:paragraph-properties` and `style:text-properties` elements of a style, in that order.
 type Properties<'t> = (Option<&'t El>, Option<&'t El>, Option<&'t El>);
@@ -184,7 +142,7 @@ impl StyleSet {
     fn add_style<'t>(&mut self, r: &mut Reader, names: &mut Names<'t>, el: &'t El, file: File, common: bool, default: bool) -> Result<(), OdgError> {
         let attrs = names.attrs(el);
         r.saw_attrs(attrs.len());
-        let container = super::odfdoc::Container::of(file, common);
+        let container = kept::odfdoc::Container::of(file, common);
         let Some(family) = attrs.peek(Ns::Style, "family").and_then(Family::of) else {
             r.keep("style_other_family");
             // A style of a family the model has no cells for (a drawing page's, a presentation's, a table's): held whole.
@@ -200,7 +158,7 @@ impl StyleSet {
                     Family::Paragraph => "paragraph",
                     Family::Text => "text",
                 };
-                return self.doc.keep_unused(r, names, file, kind, "", el, None);
+                return self.doc.keep_unused(r, kept::odfdoc::StylePieces { names, file, kind, name: "", el, replace: None, repeat: false });
             }
             return self.doc.keep_style(r, names, container, el);
         }
@@ -208,8 +166,8 @@ impl StyleSet {
         // graphic, paragraph and text families is kept as what no cell reads (the cells and the held values say the rest); every other style is kept whole.
         let is_sheet = common && !default && matches!(family, Family::Graphic | Family::Paragraph);
         let automatic = !common && !default;
-        let mut collect = Collect { style_depth: names.depth(), ..Collect::default() };
-        let mut style = OdfStyle {
+        let gather = Collect { style_depth: names.depth(), ..Collect::default() };
+        let style = OdfStyle {
             name,
             display: attrs.peek(Ns::Style, "display-name").map(str::to_owned),
             family,
@@ -230,100 +188,36 @@ impl StyleSet {
             mirror: None,
             secondary: None,
         };
-        let mut tabs: Option<Vec<Tab>> = None;
-        let (mut graphic_el, mut paragraph_el, mut text_el): (Option<&'t El>, Option<&'t El>, Option<&'t El>) = (None, None, None);
-                    graphic_el.get_or_insert(child);
-                    style.props[0] = props_of(r, names, child, GRAPHIC, Some(&mut style.dia), (is_sheet || automatic).then_some(&mut collect));
-                    style.mirror = style.mirror.or_else(|| names.attrs(child).peek(Ns::Style, "mirror").map(mirrors_said));
-                    style.secondary = style.secondary.take().or_else(|| names.attrs(child).peek(Ns::Draw, "secondary-fill-color").map(Box::from));
-                    if is_sheet || automatic {
-                        collect.children.extend(child.elements().map(|inner| (child, inner)));
-                    }
-                }
-                (Ns::Style, "paragraph-properties") => {
-                    paragraph_el.get_or_insert(child);
-                    style.props[1] = props_of(r, names, child, PARAGRAPH, None, (is_sheet || automatic).then_some(&mut collect));
-                            tabs = Some(tabs_of(r, names, inner)?);
-                            if automatic && family != Family::Graphic && !tab_stops_exact(r, names, inner) {
-                                collect.children.push((child, inner));
-                            }
-                        } else {
-                            r.keep("style_element");
-                            if is_sheet || automatic {
-                                collect.children.push((child, inner));
-                    text_el.get_or_insert(child);
-                    style.props[2] = props_of(r, names, child, TEXT, None, (is_sheet || automatic).then_some(&mut collect));
-                    if is_sheet || automatic {
-                        collect.children.extend(child.elements().map(|inner| (child, inner)));
-                    }
-                    if is_sheet {
-                        style.spelled = spelled_style_group(names, child);
-                    }
-                }
-                _ => {
-                    r.keep("style_element");
-                    if is_sheet || automatic {
-                        collect.other.push(child);
-                    }
-                }
-            }
-            names.leave(mark);
-        }
+        let mut build = add_read::StyleBuild {
+            style,
+            collect: gather,
+            tabs: None,
+            is_sheet,
+            automatic,
+            graphic_el: None,
+            paragraph_el: None,
+            text_el: None,
+            container,
+        };
+        add_read::read_properties(r, names, el, &mut build)?;
         // A default tab distance is read into `DefaultTabStop`, which no copy written from the model writes: the open names it. A default style is kept whole,
         // and comes back with it.
-        if !default && style.props[1].iter().any(|(p, _)| *p == P::TabStopDistance) {
-            r.not_kept("style_property", 1);
-        }
+        add_read::default_tab_stop(r, &build, default);
         // The values an automatic graphic or paragraph style's own properties give the text that the cells only approximate have no paragraph or run to be held with (a paragraph
         // style's paragraph properties are held for each paragraph, `held::text_templates`): they stay with the style, as written.
-        if automatic {
-            keep_text_values(names, family, (paragraph_el, text_el), &mut collect);
-        if automatic && family == Family::Graphic {
-            keep_graphic_text(names, (paragraph_el, text_el), &mut collect);
-        }
+        add_read::keep_text_values(names, &mut build);
         // One item, one for each property and tab stop, and the bytes of its names and values.
-        let cost = 1 + style.props.iter().map(Vec::len).sum::<usize>() + tabs.as_ref().map_or(0, Vec::len) + style.spelled.len().saturating_mul(2);
-        let bytes = style.name.len()
-            + style.display.as_ref().map_or(0, String::len)
-            + style.parent.as_ref().map_or(0, String::len)
-            + style.props.iter().flatten().map(|(_, v)| v.text.len()).sum::<usize>()
-            + style.dia.tier2.iter().map(|(k, v)| k.len() + v.len()).sum::<usize>()
-            + style.secondary.as_ref().map_or(0, |s| s.len())
-            + style.spelled.iter().map(|s| s.name.len() + s.value.len()).sum::<usize>();
-        style.tabs = tabs.map(|stops| r.shared_tabs(stops));
+        add_read::charge_style(r, &mut build)?;
         // The values a shape's own automatic style gives: made here once, for every shape that names the style.
-        let elements = (graphic_el, paragraph_el, text_el);
-        make_templates(r, names, &mut style, elements, (is_sheet, automatic))?;
-        if is_sheet {
-            let word = if family == Family::Graphic { "graphic" } else { "paragraph" };
-            style.odf = Some(odf_style(r, &attrs, word, collect)?);
-        } else if automatic {
-            let word = match family {
-            if let Some(element) = remainder_style(r, names, el, &attrs, word, collect)? {
-                style.remainder_at = Some(self.doc.push_style(container, word, &style.name, element));
-            }
-        } else {
-            self.doc.keep_style(r, names, container, el)?;
-        }
-        let at = self.list.len();
-            self.defaults.entry(family).or_insert(at);
-            None
-        } else if common {
-            Some(&mut self.common)
-        } else {
-            Some(match file {
-                File::Styles => &mut self.auto_styles,
-                File::Content => &mut self.auto_content,
-                        self.repeats.entry((file, family, style.name.clone())).or_default().push(at);
-                                crate::report::shown(&style.name).escape_debug()
-        self.list.push(style);
+        add_read::templates_and_rest(r, names, el, &attrs, self, &mut build)?;
+        add_read::record_style(r, self, build.style, (default, common, automatic))?;
         Ok(())
     }
 
     /// Holds `child`, a child of `office:styles` of a definition's kind, as a named definition; one with no `draw:name` is no definition and is held whole as a style element.
     fn hold_definition<'t>(&mut self, r: &mut Reader, names: &mut Names<'t>, child: &'t El) -> Result<(), OdgError> {
         if !self.doc.definition(r, names, child)? {
-            self.doc.keep_style(r, names, super::odfdoc::Container::Common, child)?;
+            self.doc.keep_style(r, names, kept::odfdoc::Container::Common, child)?;
         }
         Ok(())
     }
@@ -340,7 +234,7 @@ impl StyleSet {
             |text: Option<&str>| text.and_then(|t| units::percent(t).map(Run::Percent).or_else(|| units::length(t).map(|l| Run::Inches(l.inches))));
         let count = |text: Option<&str>| text.and_then(units::integer).and_then(|n| u32::try_from(n).ok());
         let dash = Dash {
-            own: super::props::own_dash(name),
+            own: super::super::props::own_dash(name),
             dots1: count(attrs.peek(Ns::Draw, "dots1")),
             dots1_length: run(attrs.peek(Ns::Draw, "dots1-length")),
             dots2: count(attrs.peek(Ns::Draw, "dots2")),
@@ -356,7 +250,7 @@ impl StyleSet {
 
     /// Reads a `draw:gradient`, and makes its stand-in (`gradient.rs`).
     fn add_gradient<'t>(&mut self, r: &mut Reader, names: &mut Names<'t>, el: &'t El) -> Result<(), OdgError> {
-        use super::gradient::{Definition, Layout};
+        use super::super::gradient::{Definition, Layout};
         let attrs = names.attrs(el);
         r.saw_attrs(attrs.len());
         let Some(name) = attrs.peek(Ns::Draw, "name") else { return Ok(()) };
@@ -380,8 +274,8 @@ impl StyleSet {
             cy: percent("cy", 0.0),
             stops: Vec::new(),
         };
-        definition.stops = super::gradient::read_stops(r, names, el)?;
-        let gradient = super::gradient::stand_in(&definition);
+        definition.stops = super::super::gradient::read_stops(r, names, el)?;
+        let gradient = super::super::gradient::stand_in(&definition);
         if let std::collections::hash_map::Entry::Vacant(slot) = self.gradients.entry(name.to_owned()) {
             // The rows it stands in with, each charged as the sheets that show it will be.
             r.take_items(gradient.stops.len())?;
@@ -460,7 +354,9 @@ impl StyleSet {
                     map.entry(name.to_owned()).or_insert(family);
                 }
                 // The declaration is held as a face of the font table, exactly as written.
-                super::keep::face(r, names, face, file)?;
+                kept::keep::face(r, names, face, file)?;
+            } else {
+                r.not_kept("container_markup", 1);
             }
             names.leave(mark);
         }
@@ -495,7 +391,7 @@ impl StyleSet {
                 }
                 (Ns::Text, "list-style") => {
                     self.add_list_style(r, names, child, File::Styles)?;
-                    self.doc.keep_style(r, names, super::odfdoc::Container::Common, child)?;
+                    self.doc.keep_style(r, names, kept::odfdoc::Container::Common, child)?;
                 }
                 (Ns::Draw, "hatch" | "opacity" | "fill-image") => {
                     r.keep("styles_element");
@@ -503,7 +399,7 @@ impl StyleSet {
                 }
                 _ => {
                     r.keep("styles_element");
-                    self.doc.keep_style(r, names, super::odfdoc::Container::Common, child)?;
+                    self.doc.keep_style(r, names, kept::odfdoc::Container::Common, child)?;
                 }
             }
             names.leave(mark);
@@ -530,124 +426,21 @@ impl StyleSet {
                 (Ns::Style, "style") => self.add_style(r, names, child, file, false, false)?,
                 (Ns::Style, "page-layout") => {
                     self.add_page_layout(r, names, child)?;
-                    self.doc.keep_style(r, names, super::odfdoc::Container::of(file, false), child)?;
+                    // Only `styles.xml` has page layouts: their word says no part.
+                    self.doc.keep_style(r, names, kept::odfdoc::Container::Auto, child)?;
                 }
                 (Ns::Text, "list-style") => {
                     self.add_list_style(r, names, child, file)?;
-                    self.doc.keep_style(r, names, super::odfdoc::Container::of(file, false), child)?;
+                    self.doc.keep_style(r, names, kept::odfdoc::Container::of(file, false), child)?;
                 }
                 _ => {
                     r.keep("styles_element");
-                    self.doc.keep_style(r, names, super::odfdoc::Container::of(file, false), child)?;
+                    self.doc.keep_style(r, names, kept::odfdoc::Container::of(file, false), child)?;
                 }
             }
             names.leave(mark);
         }
         Ok(())
-    }
-
-    /// **Holds whole the automatic styles of the part `root` that nothing names** (the residual class: a writer dropped an automatic style that
-    /// nothing named, which the source held, and the content check counts it). Run once the part's shapes, paragraphs and runs are read, since a style no reference found is the one to hold:
-    /// each style of the graphic, paragraph and text families of the part's `office:automatic-styles` whose `named` flag no reference set, and each that repeats a name its container holds (a
-    /// reference finds the first of a name and never the others). The part's tree is walked once more, each style a step; a style is held whole and charged before it is copied
-    /// ([`super::odfdoc::DocData::keep_unused`]), and **replaces the remainder it was given when it was read** (the style is held once). A style with no name was held when it was read.
-    /// `only` is the one container a flat drawing reads (its first); `None` reads every `office:automatic-styles` the root holds, as the reader of a package does.
-    pub(crate) fn hold_unused<'t>(
-        &mut self,
-        r: &mut Reader,
-        names: &mut Names<'t>,
-        root: &'t El,
-        file: File,
-        only: Option<&El>,
-    ) -> Result<(), OdgError> {
-        // The same walk the reader made: the places of what it read are the places of this walk.
-        let mut walk = Walk::default();
-        for container in root.elements() {
-            let mark = names.enter(container);
-            if names.is(container, Ns::Office, "automatic-styles") && only.is_none_or(|first| std::ptr::eq(first, container)) {
-                r.saw_element();
-                // The declarations down to this container are the model's own, a style's own are local, as when the container was read.
-                let held = names.hold();
-                let done = self.hold_unused_in(r, names, container, file, &mut walk);
-                if held {
-                    names.release();
-                }
-                if let Err(error) = done {
-                    names.leave(mark);
-                    return Err(error);
-                }
-            }
-            names.leave(mark);
-        }
-        Ok(())
-    }
-
-    /// The styles of one `office:automatic-styles` that [`StyleSet::hold_unused`] holds.
-    fn hold_unused_in<'t>(
-        &mut self,
-        r: &mut Reader,
-        names: &mut Names<'t>,
-        container: &'t El,
-        file: File,
-        walk: &mut Walk<'t>,
-    ) -> Result<(), OdgError> {
-        for child in container.elements() {
-            r.saw_element();
-            let mark = names.enter(child);
-            let attrs = names.attrs(child);
-            let family = if names.is(child, Ns::Style, "style") { attrs.peek(Ns::Style, "family").and_then(Family::of) } else { None };
-            let name = attrs.peek(Ns::Style, "name").unwrap_or_default();
-            let (Some(family), false) = (family, name.is_empty()) else {
-                names.leave(mark);
-                continue;
-            };
-            let kind = match family {
-                Family::Graphic => "graphic",
-                Family::Paragraph => "paragraph",
-                Family::Text => "text",
-            };
-            let outcome = if walk.seen.insert((family, name)) {
-                // The first of its name: the one a reference finds, unused when none did.
-                let map = if file == File::Styles { &self.auto_styles } else { &self.auto_content };
-                match map.get(&(family, name.to_owned())).and_then(|&at| self.list.get(at)) {
-                    Some(style) if !style.named.get() => {
-                        let replace = style.remainder_at;
-                        self.doc.keep_unused(r, names, file, kind, name, child, replace)
-                    }
-                    _ => Ok(()),
-                }
-            } else {
-                // A repeat of a name: found by no reference. It is given a name of its own, so that the part it is written in holds each name once.
-                let taken = walk.repeated.entry((family, name)).or_insert(0);
-                let replace = self
-                    .repeats
-                    .get(&(file, family, name.to_owned()))
-                    .and_then(|list| list.get(*taken))
-                    .and_then(|&at| self.list.get(at))
-                    .and_then(|s| s.remainder_at);
-                *taken = taken.saturating_add(1);
-                let free = self.free_name(r, file, family, name, &mut walk.cursor);
-                self.doc.keep_unused(r, names, file, kind, &free, child, replace)
-            };
-            names.leave(mark);
-            outcome?;
-        }
-        Ok(())
-    }
-
-    /// A name for the repeat of `name` among the automatic styles of `family` of `file`: `name`, `_`, and the least number from `cursor` on that no automatic style of the family has in the
-    /// part. The cursor of a name only grows, so the repeats of one name cost one look at each number, whatever their count. Each look is a step.
-    fn free_name<'t>(&self, r: &mut Reader, file: File, family: Family, name: &'t str, cursor: &mut HashMap<(Family, &'t str), u64>) -> String {
-        let map = if file == File::Styles { &self.auto_styles } else { &self.auto_content };
-        let next = cursor.entry((family, name)).or_insert(2);
-        loop {
-            let candidate = format!("{name}_{next}");
-            *next = next.saturating_add(1);
-            r.style_step();
-            if !map.contains_key(&(family, candidate.clone())) {
-                return candidate;
-            }
-        }
     }
 
     /// Reads `office:font-face-decls` of `file`.
@@ -677,7 +470,7 @@ impl StyleSet {
                 r.take_bytes(orientation.map_or(0, str::len))?;
                 layout.orientation = orientation.map(str::to_owned);
                 // What no page cell reads is held as written, and a length in `px` (no cell spells it) keeps its unit; both are charged before they are made.
-                let mapped = |a: &super::names::Attr<'_>| {
+                let mapped = |a: &values::names::Attr<'_>| {
                     (a.ns == Ns::Fo
                         && matches!(a.local, "page-width" | "page-height" | "margin-left" | "margin-right" | "margin-top" | "margin-bottom"))
                         || (a.ns == Ns::Style && a.local == "print-orientation")
@@ -722,14 +515,29 @@ impl StyleSet {
             r.warn("style_not_found", || "a reference names a style the drawing does not have; it reads as no style".to_owned());
         }
         // A style a reference found is named: the ones none finds are held whole once the part is read.
-        if let Some(style) = found.and_then(|at| self.list.get(at)) {
-            style.named.set(true);
+        if let Some((at, style)) = found.and_then(|at| Some((at, self.list.get(at)?)))
+            && !style.named.replace(true)
+        {
+            self.found.note(at);
         }
         found
     }
 
+    /// How many styles a reference has found so far.
+    pub(crate) fn found_so_far(&self) -> usize {
+        self.found.count()
+    }
+
+    /// Takes back every reference that was the first to find its style after the first `from` were found: the element they are in is held whole as markup, no part of the model names the styles, and
+    /// they are held whole with it ([`StyleSet::hold_unused`]).
+    pub(crate) fn let_go(&self, from: usize) {
+        for style in self.found.take_after(from).into_iter().filter_map(|at| self.list.get(at)) {
+            style.named.set(false);
+        }
+    }
+
     /// The parent of the style at `at`.
-    fn parent(&self, r: &mut Reader, at: usize) -> Option<usize> {
+    pub(super) fn parent(&self, r: &mut Reader, at: usize) -> Option<usize> {
         let style = self.list.get(at)?;
         let parent = style.parent.as_deref()?;
         let key = (style.family, parent.to_owned());
@@ -852,7 +660,7 @@ impl StyleSet {
                         } else if !self.markers.contains(name) {
                             Marker::Missing
                         } else {
-                            super::props::own_marker(name).map_or(Marker::Other, Marker::Own)
+                            super::super::props::own_marker(name).map_or(Marker::Other, Marker::Own)
                         }),
                         _ => continue,
                     };
@@ -918,15 +726,18 @@ fn spelled_style_group<'t>(names: &Names<'t>, el: &'t El) -> Vec<Spelled> {
         }
     }
     out
+}
+
 /// What a `style:mirror` value says as (`FlipX`, `FlipY`) (ODF 1.4 Part 3 §20.321): `horizontal` and `vertical`, alone or together; `none`, `horizontal-on-odd` and
 /// `horizontal-on-even` are no flip.
 pub(crate) fn mirrors_said(value: &str) -> (bool, bool) {
     let has = |word: &str| value.split_ascii_whitespace().any(|t| t == word);
     (has("horizontal"), has("vertical"))
 }
+
 /// Whether a value read as a length was written in `px`.
 fn is_px(typed: &Typed) -> bool {
-    use super::typed::{LineHeight, Size, Spacing};
+    use super::super::typed::{LineHeight, Size, Spacing};
     let length = match typed {
         Typed::Length(l) => *l,
         Typed::Size(Size::Length(l)) | Typed::LineHeight(LineHeight::Length(l)) | Typed::Spacing(Spacing::Length(l)) => Some(*l),
@@ -939,7 +750,7 @@ fn is_px(typed: &Typed) -> bool {
 /// percentage, a colour or a share that does not read, a keyword the property does not take. **Such an attribute is held with the ones no cell reads**, since
 /// the cell of a property it does not set has nothing to say of it. The keywords are those `props.rs` reads (`property_value` there counts the same ones).
 fn unread_value(p: P, prop: &Prop) -> bool {
-    use super::typed::{LineHeight, Spacing};
+    use super::super::typed::{LineHeight, Spacing};
     // **The languages are read into a cell and held all the same**: a run's `LangID` is made of one of three triplets, so the
     // other two have no cell, a tag the three cannot say rides beside them, and a file writes back as it was read while the cell is unchanged.
     if p.is_language() {
@@ -965,7 +776,7 @@ fn unread_value(p: P, prop: &Prop) -> bool {
                 P::TextAlign => !matches!(text, "left" | "start" | "center" | "right" | "end" | "justify"),
                 P::TextTransform => !matches!(text, "uppercase" | "capitalize" | "none" | "lowercase"),
                 P::FillHatchSolid => units::boolean(text).is_none(),
-                P::FontWeight | P::FontWeightComplex => super::props::bold(text).is_none(),
+                P::FontWeight | P::FontWeightComplex => super::super::props::bold(text).is_none(),
                 _ => false,
             }
         }
@@ -974,9 +785,9 @@ fn unread_value(p: P, prop: &Prop) -> bool {
 }
 
 /// **The exact value of the attribute `a` of the properties element `holder`** whose attributes are `attrs`: the value the file's writer carried in an attribute of DiaCraft's own beside it
-/// When `a` is one of the five attributes of the group `Style` of a text's properties and the carrier is still the value `a` stands for (`ext::odf14`: the writer wrote the value
+/// when `a` is one of the five attributes of the group `Style` of a text's properties and the carrier is still the value `a` stands for (`ext::odf14`: the writer wrote the value
 /// ODF 1.4 lists nearest to the exact one, and a file whose attribute another program changed is the program's); else the value written.
-fn exact_value<'t>(attrs: &super::names::Attrs<'t>, holder: &str, a: &super::names::Attr<'t>) -> &'t str {
+fn exact_value<'t>(attrs: &values::names::Attrs<'t>, holder: &str, a: &values::names::Attr<'t>) -> &'t str {
     use crate::ext::odf14::{Space, carried_still, listed};
     let space = match a.ns {
         Ns::Fo => Space::Fo,
@@ -999,78 +810,41 @@ fn props_of<'t>(
     dia: Option<&mut Dia>,
     mut collect: Option<&mut Collect<'t>>,
 ) -> Vec<(P, Prop)> {
-    if let Some(c) = collect.as_deref_mut() {
+    props_read::collect_into(names, el, collect.as_deref_mut());
     let attrs = names.attrs(el);
     r.saw_attrs(attrs.len());
     let holder = el.name.rsplit(':').next().unwrap_or_default();
-    let mut out = Vec::new();
-    let mut dia = dia;
     // **A size DiaCraft wrote as the size of a text that states none**: the size is no row's, so it is held as written and no cell is made of it.
     let default_size = holder == "text-properties"
         && attrs.iter().any(|a| a.ns == Ns::Diacraft && a.local == crate::ext::names::DEFAULT_SIZE_ATTR && a.value == "true");
+    let mut walk = props_read::Walk { r, names, el, attrs: &attrs, holder, out: Vec::new(), collect, dia };
     for a in attrs.iter() {
         if default_size && a.ns == Ns::Fo && a.local == "font-size" {
-            if let Some(c) = collect.as_deref_mut() {
-                c.unmapped(names, el.name.as_str(), a.name, a.value);
-            }
+            props_read::default_size_skip(&mut walk, *a);
             continue;
         }
         if let Some((_, _, p)) = table.iter().find(|(ns, local, _)| *ns == a.ns && *local == a.local) {
-            if !out.iter().any(|(q, _)| q == p) {
-                // The value the file's writer carried for a value ODF 1.4 lists no such value for, while the attribute is the one it wrote for it.
-                let value = exact_value(&attrs, holder, a);
-                let prop = Prop::read(r, *p, value);
-                if let Some(c) = collect.as_deref_mut() {
-                    if unread_value(*p, &prop) {
-                        c.unmapped(names, el.name.as_str(), a.name, value);
-                    }
-                }
-                out.push((*p, prop));
-            } else if let Some(c) = collect.as_deref_mut() {
-                // A second attribute of a mapped name: the first is the one read, so the repeat is held with the attributes no cell reads.
-                c.unmapped(names, el.name.as_str(), a.name, a.value);
-            }
+            props_read::mapped(&mut walk, *a, *p);
         } else if a.ns == Ns::Diacraft
-            && let Some((original, uri)) = crate::ext::odf14::carried_on_properties(el.name.rsplit(':').next().unwrap_or_default(), a.local)
+            && let Some((original, uri)) = crate::ext::odf14::carried_on_properties(holder, a.local)
             && names.uri_of(original) == Some(uri)
-            && let Some(c) = collect.as_deref_mut()
+            && walk.collect.is_some()
         {
-            // The form of an earlier version that this file's writer carried in an attribute of its own (`text:enable-numbering`, which ODF 1.2 and 1.4 have no place for): read back as the
-            // attribute it stood for, so that the style is the one that was read from the file written first.
-            r.keep("property");
-            c.unmapped(names, el.name.as_str(), original, a.value);
+            // The form of an earlier ODF that this file's writer carried in an attribute of its own (`text:enable-numbering`, which ODF 1.2 and 1.4
+            // have no place for): read back as the attribute it names, so that the style is the one that was read from the file written first.
+            props_read::earlier_form(&mut walk, *a, original);
         } else if a.ns == Ns::Diacraft && holder == "text-properties" && a.local == crate::ext::names::DEFAULT_SIZE_ATTR {
-            // The mark of the size above: held with the attributes no cell reads, so that a style written again says it as it did.
-            if let Some(c) = collect.as_deref_mut() {
-                c.unmapped(names, el.name.as_str(), a.name, a.value);
-            }
+            // The mark of the size above: held with the attributes no cell reads, so that a style written again says it as the file had it.
+            props_read::default_size_mark(&mut walk, *a);
         } else if a.ns == Ns::Diacraft && holder == "text-properties" && crate::ext::odf14::is_value_carrier(a.local) {
             // The exact value of the attribute it stands for, read with that attribute above: no attribute of the style, and no mark of a carrier another program outdated.
         } else if a.ns == Ns::Diacraft {
-            match (a.local, dia.as_deref_mut()) {
-                ("version", Some(d)) => d.version = Some(a.value.to_owned()),
-                ("id", Some(d)) => d.id = units::integer(a.value).and_then(|n| u32::try_from(n).ok()),
-                (local @ (crate::write::groups::ATTR_MEMBERS_BOX | crate::write::groups::ATTR_FRAME | crate::write::groups::ATTR_TURN), Some(d))
-                    if a.value.len() <= MOST_FRAME_TEXT =>
-                {
-                    let at = match local {
-                        crate::write::groups::ATTR_MEMBERS_BOX => 0,
-                        crate::write::groups::ATTR_FRAME => 1,
-                (crate::write::groups::FACE_ATTR, Some(d)) if crate::write::groups::FaceMark::of(a.value).is_some() => {
-                    d.face = crate::write::groups::FaceMark::of(a.value);
-                        r.keep("diacraft_attribute");
-                    }
-                }
-                _ => r.keep("diacraft_attribute"),
-            }
+            props_read::dia_attribute(&mut walk, *a);
         } else {
-            r.keep("property");
-            if let Some(c) = collect.as_deref_mut() {
-                c.unmapped(names, el.name.as_str(), a.name, a.value);
-            }
+            props_read::other_attribute(&mut walk, *a);
         }
     }
-    out
+    walk.out
 }
 
 /// What an **automatic** style of the graphic, paragraph or text family holds that no cell reads, as an element: the style's own attributes, then, for each
@@ -1078,32 +852,21 @@ fn props_of<'t>(
 /// element. The attributes a cell reads are in the cells, and the ones the held values keep (a hatch's name, a paragraph's alignment spelled `start`) are in the shapes'
 /// and the paragraphs' own values: the style is **not** kept whole, which would charge every shape that has a style of its own the style's every attribute twice (but for a graphic style's
 /// paragraph and text properties, whose attributes the cells read are kept too: [`keep_graphic_text`]). `None` when the style holds nothing of the kind and its element holds no attribute but
-/// its names. Charged before it is made.
+/// its names and, for a graphic style, its parent (the shape's link to a style sheet; the parent of the others is in no cell). Charged before it is made.
 fn remainder_style<'t>(
     r: &mut Reader,
     names: &mut Names<'t>,
     el: &'t El,
-    attrs: &super::names::Attrs<'t>,
-    _kind: &str,
+    attrs: &values::names::Attrs<'t>,
+    kind: &str,
     collect: Collect<'t>,
 ) -> Result<Option<RawElement>, OdgError> {
-    let identity = |a: &super::names::Attr<'_>| a.ns == Ns::Style && matches!(a.local, "name" | "display-name" | "parent-style-name" | "family");
-    let extra = attrs.iter().filter(|a| !identity(a)).count();
-    if collect.unmapped.is_empty() && collect.children.is_empty() && collect.other.is_empty() && extra == 0 {
+    if collect.unmapped.is_empty() && collect.children.is_empty() && collect.other.is_empty() && !remainder::states_more(attrs, kind) {
         return Ok(None);
     }
     // The properties elements that hold something, in the order they were met, each with the attributes and children it holds.
-    type Holder<'t> = (&'t str, Vec<(&'t str, &'t str)>, Vec<(&'t El, &'t El)>);
-    let (mut items, mut bytes) = (2usize.saturating_add(3).saturating_add(attrs.len().saturating_mul(2)), el.name.len());
-            items = items.saturating_add(super::shapes::element_cost(child));
-        }
-    }
-    for child in &collect.other {
-        items = items.saturating_add(super::shapes::element_cost(child));
-                        inner.push(RawNode::Element(super::shapes::raw_element_in(r, names, child)?));
-    for child in collect.other {
-        children.push(RawNode::Element(super::shapes::raw_element(child)));
-    super::shapes::bind_locals(r, names, &mut kept)?;
+    let (holders, items, bytes) = remainder::gather_holders(&collect, attrs, el);
+    let kept = remainder::write_holders(r, names, el, attrs, &collect, holders, (items, bytes))?;
     Ok(Some(kept))
 }
 
@@ -1113,7 +876,7 @@ fn remainder_style<'t>(
 /// Charged before any of it is made.
 fn odf_style<'t>(
     r: &mut Reader,
-    attrs: &super::names::Attrs<'t>,
+    attrs: &values::names::Attrs<'t>,
     family: &'static str,
     collect: Collect<'t>,
 ) -> Result<Box<diacraft_doc::OdfStyle>, OdgError> {
@@ -1136,9 +899,9 @@ fn odf_style<'t>(
         raw_items = raw_items.saturating_add(2);
         bytes = bytes.saturating_add(attribute.len() + 2);
     }
-    let mut cost = raw_items.saturating_add(super::cost::EXT_STYLE);
+    let mut cost = raw_items.saturating_add(cost::EXT_STYLE);
     for child in &collect.other {
-        cost = cost.saturating_add(super::shapes::element_cost(child));
+        cost = cost.saturating_add(elements::shapes::element_cost(child));
     }
     let mut remainders: Vec<(&'t El, Vec<&'t El>)> = Vec::new();
     for (holder, child) in &collect.children {
@@ -1146,7 +909,7 @@ fn odf_style<'t>(
             Some((last, list)) if std::ptr::eq(*last, *holder) => list.push(child),
             _ => remainders.push((holder, vec![child])),
         }
-        cost = cost.saturating_add(super::shapes::element_cost(child));
+        cost = cost.saturating_add(elements::shapes::element_cost(child));
     }
     cost = cost.saturating_add(remainders.len().saturating_mul(3));
     r.take_items(cost)?;
@@ -1158,7 +921,7 @@ fn odf_style<'t>(
         kept.raw.push(a.name, a.value);
     }
     for child in collect.other {
-        kept.kept.push(0, RawNode::Element(super::shapes::raw_element(child)));
+        kept.kept.push(0, RawNode::Element(diacraft_sheetxml::passthrough::raw_element(child)));
     }
     let mut unmapped = RawAttrs::new();
     for (properties, attribute, value) in &collect.unmapped {
@@ -1169,7 +932,7 @@ fn odf_style<'t>(
         units.push(attribute, "px");
     }
     for (holder, list) in remainders {
-        let children: Vec<RawNode> = list.into_iter().map(|c| RawNode::Element(super::shapes::raw_element(c))).collect();
+        let children: Vec<RawNode> = list.into_iter().map(|c| RawNode::Element(diacraft_sheetxml::passthrough::raw_element(c))).collect();
         kept.kept.push(0, RawNode::Element(RawElement { name: std::sync::Arc::from(holder.name.as_str()), attrs: RawAttrs::new(), children }));
     }
     Ok(Box::new(diacraft_doc::OdfStyle {
@@ -1185,6 +948,7 @@ fn odf_style<'t>(
         text_held: Vec::new(),
     }))
 }
+
 /// Makes the values the style gives that its cells only approximate (`held.rs`), once, charged: for an automatic graphic style the values of a shape that names it, for an automatic
 /// paragraph or text style the values of a paragraph or a run that names it, and for a common style of a style sheet (`sheet`) both, held in the style's own slot once the sheet's
 /// cells are made (`sheets::build`). `(is_sheet, automatic)` says which the style is.
@@ -1196,14 +960,14 @@ fn make_templates<'t>(
     (is_sheet, automatic): (bool, bool),
 ) -> Result<(), OdgError> {
     if automatic && style.family == Family::Graphic {
-        style.templates = super::held::style_templates(r, names, graphic_el, paragraph_el)?;
+        style.templates = kept::held::style_templates(r, names, graphic_el, paragraph_el)?;
     } else if automatic {
         // A paragraph style gives each paragraph its paragraph properties' values, a text style each run its text properties'.
         let (paragraph, text) = if style.family == Family::Paragraph { (paragraph_el, None) } else { (None, text_el) };
-        style.text_templates = super::held::text_templates(r, names, paragraph, text)?;
+        style.text_templates = kept::held::text_templates(r, names, paragraph, text)?;
     } else if is_sheet {
-        style.templates = super::held::style_templates(r, names, graphic_el, paragraph_el)?;
-        style.text_templates = super::held::text_templates(r, names, paragraph_el, text_el)?;
+        style.templates = kept::held::style_templates(r, names, graphic_el, paragraph_el)?;
+        style.text_templates = kept::held::text_templates(r, names, paragraph_el, text_el)?;
     }
     Ok(())
 }
@@ -1215,7 +979,7 @@ fn keep_text_values<'t>(names: &mut Names<'t>, family: Family, (paragraph_el, te
         return;
     }
     let paragraph = if family == Family::Graphic { paragraph_el } else { None };
-    for (group, pairs) in super::held::found_text(names, paragraph, text_el) {
+    for (group, pairs) in kept::held::found_text(names, paragraph, text_el) {
         if let Some(holder) = if group.is_paragraph() { paragraph_el } else { text_el } {
             for (n, v) in pairs {
                 collect.hold(holder.name.as_str(), n, v);
@@ -1333,10 +1097,4 @@ fn read_level_children<'t>(r: &mut Reader, names: &mut Names<'t>, el: &'t El, le
         }
         names.leave(mark);
     }
-}
-
-    entries: Vec<(Key, Found)>,
-    /// The nearest style that holds tab stops.
-    tabs: Option<Found>,
-    /// long chain costs its length once and not once for each style in it; a value further than [`MAX_CHAIN`] - 1 steps away is dropped
 }

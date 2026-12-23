@@ -6,14 +6,14 @@ use egui::{Event, Key, Modifiers, MouseWheelSource, MouseWheelUnit, PointerButto
 use egui_kittest::kittest::{By, NodeT, Queryable};
 use serde_json::{Value, json};
 
-use crate::editing::{edit_window, key};
+use crate::edit::text::editing::{edit_window, key};
 use crate::support::{Rest, TempDir, Window, click, move_to, run_command};
 
 const SIZE: [f32; 2] = [1280.0, 720.0];
 
 /// Selects the shapes of the page, as a click on them would.
 fn select_all_shapes(w: &mut Window) {
-    let ids = crate::editing::shape_ids(w);
+    let ids = crate::edit::text::editing::shape_ids(w);
     run_command(w, "edit.select", json!({ "ids": ids }));
 }
 
@@ -161,7 +161,7 @@ fn valve_stencil(dir: &TempDir) -> std::path::PathBuf {
 <Section N="Geometry" IX="0"><Row T="MoveTo" IX="1"><Cell N="X" V="0"/><Cell N="Y" V="0"/></Row>
 <Row T="LineTo" IX="2"><Cell N="X" V="2"/><Cell N="Y" V="0"/></Row><Row T="LineTo" IX="3"><Cell N="X" V="2"/><Cell N="Y" V="1"/></Row>
 <Row T="LineTo" IX="4"><Cell N="X" V="0"/><Cell N="Y" V="0"/></Row></Section>"#;
-    crate::stencil_files::write_one_master(dir, "Valves.vssx", "Valve", cells)
+    crate::stencils::stencil_files::write_one_master(dir, "Valves.vssx", "Valve", cells)
 }
 
 /// The `HelpTopic` of the first shape of the first master of the drawing in the window.
@@ -177,8 +177,8 @@ fn kept_help_topic(w: &Window) -> Option<String> {
 #[test]
 fn a_masters_help_names_the_help_file_and_does_not_open_it() {
     let dir = TempDir::new("help-master");
-    let mut w = crate::stencil_files::window(valve_stencil(&dir));
-    crate::stencil_files::open_from_the_flyout(&mut w);
+    let mut w = crate::stencils::stencil_files::window(valve_stencil(&dir));
+    crate::stencils::stencil_files::open_from_the_flyout(&mut w);
     let tile = rect_of(&w, "shapes.tile.Valve");
     // A right-click opens the tile's menu.
     for _ in 0..3 {
@@ -315,7 +315,7 @@ fn f1_over_a_row_of_the_grid_submenu_opens_the_help_of_that_row() {
         ("CanvasGridMenu", "use-the-grid", Some("grid-menu")),
         ("CanvasShowGrid", "use-the-grid", Some("grid-menu")),
         ("CanvasSnapToGrid", "use-the-grid", Some("grid-menu")),
-        ("CanvasGridSettings", "ruler-and-grid", None),
+        ("CanvasGridSettings", "use-the-grid", Some("ruler-grid")),
     ] {
         let mut w = edit_window(SIZE);
         let blank = rect_of(&w, "canvas").center();

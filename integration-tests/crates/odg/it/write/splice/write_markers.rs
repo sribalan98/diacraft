@@ -8,10 +8,11 @@ use std::sync::Arc;
 use diacraft_doc::{Cell, CellName, Shape, Value};
 use diacraft_odg::WriteError;
 
-use crate::build::{DRAWING, package};
-use crate::drawing::{Drawing, cm};
-use crate::write_core::{Case, Open, Saver, compare, content_changes, echo_control, num_of, open, open_bytes, part, real, shape_mut};
-use crate::write_new::{connector, push_shape, rectangle};
+use crate::support::build::{DRAWING, package};
+use crate::support::drawing::{Drawing, cm};
+use crate::write::plan::write_core::{Case, Open, Saver, compare, content_changes, echo_control, num_of, open, open_bytes, part, real, shape_mut};
+use crate::write::shapes::write_new::{connector, push_shape, rectangle};
+
 const WITH_MARKER: &str = r#"<draw:marker draw:name="DiaCraft_20_end_20_4" draw:display-name="DiaCraft end 4" svg:viewBox="0 0 200 200" svg:d="M 100 0 L 200 200 L 0 200 Z"/>"#;
 const OTHER_MARKER: &str = r#"<draw:marker draw:name="DiaCraft_20_end_20_4" svg:viewBox="0 0 20 30" svg:d="m10 0-10 30h20z"/>"#;
 
@@ -19,6 +20,7 @@ const OTHER_MARKER: &str = r#"<draw:marker draw:name="DiaCraft_20_end_20_4" svg:
 /// disc's curves rounded to whole numbers.
 const LO_4: &str =
     r#"<draw:marker draw:name="DiaCraft_20_end_20_4" draw:display-name="DiaCraft end 4" svg:viewBox="0 0 200 200" svg:d="M100 0l100 200h-200z"/>"#;
+
 const LO_10: &str = r#"<draw:marker draw:name="DiaCraft_20_end_20_10" draw:display-name="DiaCraft end 10" svg:viewBox="0 0 150 150" svg:d="M75 0c41 0 75 34 75 75s-34 75-75 75-75-34-75-75 34-75 75-75z"/>"#;
 
 const CASES: [Case; 4] = [
@@ -31,10 +33,11 @@ const CASES: [Case; 4] = [
 const FILE_STYLES: &str = r#"<style:style style:name="gr1" style:family="graphic"><style:graphic-properties draw:marker-end="Arrow" draw:marker-end-width="0.3cm" svg:stroke-width="0.05cm" draw:stroke="solid"/></style:style>"#;
 const FOREIGN: &str = r#"<draw:marker draw:name="Arrow" svg:viewBox="0 0 20 30" svg:d="m10 0-10 30h20z"/>"#;
 
+const OWN_STYLES: &str = r#"<style:style style:name="gr1" style:family="graphic"><style:graphic-properties draw:marker-start="DiaCraft_20_end_20_10" draw:marker-start-width="3.825pt" draw:marker-start-center="true" draw:marker-end="DiaCraft_20_end_20_4" draw:marker-end-width="6.54pt" svg:stroke-width="0.75pt" draw:stroke="solid"/></style:style>"#;
 
 /// The page is A4 and `office:styles` is there, empty.
 pub(crate) fn base() -> Drawing {
-    Drawing::a4().page(&crate::write_core::custom("s1", "1cm"))
+    Drawing::a4().page(&crate::write::plan::write_core::custom("s1", "1cm"))
 }
 
 pub(crate) fn set(shape: &mut Shape, name: &str, value: f64) {
@@ -176,8 +179,7 @@ fn reuse_from_the_file_case(save: &Saver) {
     let saved = save(&o.doc, &o.bytes, &o.index).unwrap();
     assert_eq!(part(&saved.bytes, "styles.xml"), part(&o.bytes, "styles.xml"), "nothing was added to `office:styles`");
     assert!(part(&saved.bytes, "content.xml").contains("draw:marker-end=\"DiaCraft_20_end_20_4\""));
-    // The file holds a marker of that name that draws another form (a path and a box of another program's, a twin): it is DiaCraft's by its name alone (Ruling
-    //), and is used as it is. Nothing is added to `office:styles`, and the end names it with the width the save works out.
+    // The file holds a marker of that name that draws another form (a path and a box of another program's, a twin): it is DiaCraft's by its name alone, and is used as it is. Nothing is added to `office:styles`, and the end names it with the width the save works out.
     for held in [
         OTHER_MARKER.to_owned(),
         WITH_MARKER.replace("L 200 200", "L 100 100"),
@@ -195,7 +197,7 @@ fn reuse_from_the_file_case(save: &Saver) {
 }
 
 /// A file that LibreOffice saved holds our markers in its own form; a line end of number 4 or 10 added to it, or changed on a connector of it, is written, and
-/// its `styles.xml` is as it was (the review: the save refused it as "a marker that draws another form").
+/// its `styles.xml` is as it was: the save does not refuse it as "a marker that draws another form".
 #[test]
 fn line_ends_in_a_file_another_program_saved_are_written_and_the_markers_it_holds_are_used_as_they_are() {
     let held = format!("{LO_4}{LO_10}");
@@ -307,7 +309,7 @@ fn a_package_with_no_place_for_the_marker_is_refused_in_words() {
                 }
             })
             .collect();
-    let mut o = crate::write_core::open_bytes(package(DRAWING, files));
+    let mut o = crate::write::plan::write_core::open_bytes(package(DRAWING, files));
     let id = o.index.next_id(0).unwrap();
     push_shape(&mut o.doc, arrowed(id, None, Some((4.0, 2.0)), 0.75));
     assert!(matches!(real(&o.doc, &o.bytes, &o.index), Err(WriteError::Unsupported(what)) if what.contains("office:styles")));
@@ -328,7 +330,7 @@ fn the_marker_goes_into_an_empty_office_styles_and_under_the_prefixes_the_part_b
             }
         })
         .collect();
-    let mut o = crate::write_core::open_bytes(package(DRAWING, files));
+    let mut o = crate::write::plan::write_core::open_bytes(package(DRAWING, files));
     let id = o.index.next_id(0).unwrap();
     push_shape(&mut o.doc, arrowed(id, None, Some((4.0, 2.0)), 0.75));
     let saved = real(&o.doc, &o.bytes, &o.index).unwrap();
@@ -349,7 +351,7 @@ fn the_marker_goes_into_an_empty_office_styles_and_under_the_prefixes_the_part_b
             }
         })
         .collect();
-    let mut o = crate::write_core::open_bytes(package(DRAWING, renamed));
+    let mut o = crate::write::plan::write_core::open_bytes(package(DRAWING, renamed));
     let id = o.index.next_id(0).unwrap();
     push_shape(&mut o.doc, arrowed(id, None, Some((4.0, 2.0)), 0.75));
     let saved = real(&o.doc, &o.bytes, &o.index).unwrap();
@@ -471,8 +473,6 @@ fn many_new_connectors_share_the_markers_of_their_numbers() {
     push_shape(&mut o.doc, rectangle(id, "R", (2.0, 3.0, 4.0, 2.0)));
     assert_eq!(markers(&real(&o.doc, &o.bytes, &o.index).unwrap().bytes).len(), 0);
 }
-
-const OWN_STYLES: &str = r#"<style:style style:name="gr1" style:family="graphic"><style:graphic-properties draw:marker-start="DiaCraft_20_end_20_10" draw:marker-start-width="3.825pt" draw:marker-start-center="true" draw:marker-end="DiaCraft_20_end_20_4" draw:marker-end-width="6.54pt" svg:stroke-width="0.75pt" draw:stroke="solid"/></style:style>"#;
 
 /// The line's weight changed on a connector whose style names markers of DiaCraft's own: each width is written again for the new weight (the weight feeds the
 /// width), so that the size class read back is the class the model has; a style two connectors name is cloned for the one edited and the other keeps its widths.

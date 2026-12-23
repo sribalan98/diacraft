@@ -8,31 +8,28 @@
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 #![forbid(unsafe_code)]
 
+pub mod model;
+pub mod notes;
+
 mod drawn;
 mod error;
 mod geometry;
-#[cfg(kani)]
-mod kani_proofs;
 mod limits;
-pub mod model;
 mod names;
-pub mod notes;
 mod rank;
 mod raw;
 mod read;
 mod resolve;
-#[cfg(test)]
-mod tests;
 mod text;
-
-use diacraft_container::Work;
-use diacraft_container::xml::{XmlError, XmlLimits, parse_counted, parse_size};
 
 pub use error::{Error, ErrorKind};
 pub use limits::{MAX_COORDINATE, MAX_FILE_BYTES, MAX_LANES, MAX_LINKS, MAX_NODES, MAX_PAGES, MAX_POOLS, MAX_TEXT_CHARS, MAX_WAYPOINTS_EACH};
 pub use model::Drawing;
 pub use notes::{CASES_KEPT, Noted, Notes};
 
+use diacraft_container::Work;
+use diacraft_container::text::line_of;
+use diacraft_container::xml::{XmlError, XmlLimits, parse_counted, parse_size};
 use limits::{ITEM_BYTES, MAX_ATTRIBUTE_BYTES, MAX_XML_DEPTH, MAX_XML_ITEMS};
 use names::{Space, Survey};
 
@@ -71,7 +68,7 @@ fn refusal(error: XmlError, bytes: &[u8], room: usize) -> Error {
     match error {
         XmlError::Malformed { offset, message } => {
             let words: String = message.chars().flat_map(char::escape_debug).take(200).collect();
-            Error { kind: ErrorKind::NotXml, line: Some(error::line_of(bytes, offset)), words }
+            Error { kind: ErrorKind::NotXml, line: Some(line_of(bytes, offset)), words }
         }
         XmlError::EntityRefused { .. } => Error::new(ErrorKind::DocumentType, "it holds a document type or an entity declaration"),
         XmlError::TooManyNodes { .. } if room < MAX_XML_ITEMS => Error::new(ErrorKind::OutOfMemory, "the model needs more memory than is left"),
@@ -80,3 +77,11 @@ fn refusal(error: XmlError, bytes: &[u8], room: usize) -> Error {
         XmlError::AttributeTooLarge { .. } => Error::too_large(format!("an attribute holds more than {MAX_ATTRIBUTE_BYTES} bytes")),
     }
 }
+
+#[cfg(test)]
+#[path = "../../../unit-tests/crates/bpmn/src/lib/tests.rs"]
+mod tests;
+
+#[cfg(kani)]
+#[path = "../../../kani-tests/crates/bpmn/src/lib/kani_proofs.rs"]
+mod kani_proofs;

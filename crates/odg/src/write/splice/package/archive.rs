@@ -11,8 +11,8 @@ use std::collections::{HashMap, HashSet};
 use diacraft_container::zip::{ArchiveWriter, Method};
 use diacraft_sort::SharedSort as _;
 
+use super::super::super::{WriteError, WriteWork};
 use super::media::Retype;
-use super::{WriteError, WriteWork};
 use crate::limits::Limits;
 use crate::package::Opened;
 
@@ -45,10 +45,10 @@ fn check_names(changes: &Changes, limits: &Limits, work: &mut WriteWork) -> Resu
     let mut replaced: Vec<(&String, &Vec<u8>)> = changes.replace.iter().filter(|(name, _)| is_xml(name)).collect();
     replaced.shared_sort_by(|a, b| a.0.cmp(b.0));
     for (name, bytes) in replaced {
-        super::unique::check_part(name, bytes, limits, work)?;
+        super::super::unique::check_part(name, bytes, limits, work)?;
     }
     for (name, bytes, _) in changes.add.iter().filter(|(name, _, _)| is_xml(name)) {
-        super::unique::check_part(name, bytes, limits, work)?;
+        super::super::unique::check_part(name, bytes, limits, work)?;
     }
     Ok(())
 }
@@ -109,6 +109,5 @@ pub(crate) fn copy_all(opened: &Opened<'_>, limits: &Limits, work: &mut WriteWor
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-}
+#[path = "../../../../../../unit-tests/crates/odg/src/write/splice/package/archive/tests.rs"]
+mod tests;

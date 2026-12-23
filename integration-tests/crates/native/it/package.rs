@@ -1,4 +1,4 @@
-//! The package: the entries, their order and names, what is listed, and what a save copies as it is (the public spec's section 2, the plan's NP4 and Review Focus 1).
+//! The package: the entries, their order and names, what is listed, and what a save copies as it is (the public spec's section 2).
 use std::sync::Arc;
 
 use diacraft_container::xml::{Node, parse};
@@ -12,6 +12,7 @@ use crate::zipbuild::Item;
 
 /// The built-in masters' drawings are taken in this many groups, one test each, which nextest runs side by side: together they take every drawing once.
 const MASTER_GROUPS: usize = 6;
+
 fn with_previous(doc: &Document, state: &State, bytes: &[u8], decoded: &diacraft_native::Decoded) -> diacraft_native::Written {
     write(doc, state, Some(&Previous { bytes, decoded }), &WriteOptions::default()).unwrap()
 }
@@ -48,7 +49,7 @@ fn a_blank_drawing_round_trips() {
 
 #[test]
 fn entries_are_in_the_fixed_order_and_listed_once() {
-    // NP4: `mimetype`, `manifest.xml`, `document.xml`, the pages in page order, the masters in master order, the blobs by number, `state.xml`, `preview.png`.
+    // `mimetype`, `manifest.xml`, `document.xml`, the pages in page order, the masters in master order, the blobs by number, `state.xml`, `preview.png`.
     let (p, q) = (png(1, 40), png(2, 40));
     let mut doc = drawing_of(vec![page_showing(7, &[&p]), page_showing(3, &[&q, &p])]);
     doc.masters = diacraft_doc::SharedVec::from_vec(vec![Arc::new(master(5, "M")), Arc::new(master(2, "N"))]);
@@ -319,7 +320,7 @@ fn a_save_that_changed_one_page_rewrites_that_page_and_no_other() {
 
 #[test]
 fn raw_copied_page_keeps_its_pictures_after_renumbering() {
-    // Review Focus 1. Blobs are numbered by first use, so a part copied as it is can name the wrong picture. Pages 1 to 3, the picture P only on page 3.
+    // Blobs are numbered by first use, so a part copied as it is can name the wrong picture. Pages 1 to 3, the picture P only on page 3.
     let (p, q) = (png(7, 60), png(9, 90));
     let doc = drawing_of(vec![Page::new(1, "One"), Page::new(2, "Two"), page_showing(3, &[&p])]);
     let first = write(&doc, &State::default(), None, &WriteOptions::default()).unwrap();
@@ -346,7 +347,7 @@ fn raw_copied_page_keeps_its_pictures_after_renumbering() {
 
 #[test]
 fn raw_copied_page_keeps_its_pictures_after_the_last_shape_that_showed_an_earlier_blob_is_deleted() {
-    // Review Focus 1, the other way: delete the last shape that showed a blob numbered before P's. Page 1 shows R (blob 0), page 3 shows P (blob 1).
+    // The other way: delete the last shape that showed a blob numbered before P's. Page 1 shows R (blob 0), page 3 shows P (blob 1).
     let (r, p) = (png(3, 30), png(4, 50));
     let doc = drawing_of(vec![page_showing(1, &[&r]), Page::new(2, "Two"), page_showing(3, &[&p])]);
     let first = write(&doc, &State::default(), None, &WriteOptions::default()).unwrap();
@@ -414,6 +415,11 @@ fn the_models_the_repository_makes_come_back_from_their_package() {
     come_back_from_their_packages(fixture_documents_without_masters());
 }
 
+#[test]
+fn the_drawing_a_session_made_holds_the_two_shapes_it_dropped() {
+    let (_, doc) = fixture_documents_without_masters().into_iter().find(|(name, _)| name == "a session's drawing").unwrap();
+    assert_eq!(doc.pages.iter().map(|page| page.shapes.len()).sum::<usize>(), 2, "a rectangle and an ellipse");
+}
 
 #[test]
 fn the_built_in_masters_come_back_from_their_package_group_1() {

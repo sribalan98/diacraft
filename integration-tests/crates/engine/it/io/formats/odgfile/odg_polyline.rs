@@ -8,13 +8,12 @@ use diacraft_testkit::package::{MasterSpec, PageSpec, VsdxBuilder, shape, shape_
 use proptest::prelude::*;
 use serde_json::json;
 
-use crate::odg_build::{Dir, content_of};
-use crate::odg_file::{assert_saves_again_as_no_edit, save};
-use crate::odg_poly1d_arcs::assert_markup_draws_as_the_session;
+use crate::io::formats::odgfile::odg_file::{assert_saves_again_as_no_edit, save};
+use crate::io::formats::odgfile::odg_poly1d_arcs::assert_markup_draws_as_the_session;
 use crate::run;
-use crate::stencil_open::{CT_STENCIL, LOOK, ids, open};
-use crate::stencils2_support::{PIXEL_SLACK, drawn, reopened};
-
+use crate::stencil::families::stencils2_support::{PIXEL_SLACK, drawn, reopened};
+use crate::stencil::store::stencil_open::{CT_STENCIL, LOOK, ids, open};
+use crate::support::odg_build::{Dir, content_of};
 
 /// A square outline with a square hole in it and a square in the hole, from the outside in.
 const NESTED: [Polygon; 3] = [
@@ -33,6 +32,7 @@ const PETALS: [Polygon; 2] = [&[(0.1, 0.5), (0.3, 0.3), (0.5, 0.5), (0.3, 0.7)],
 
 /// A polygon of art in shares of its member's frame: the points in order, the last of which goes back to the first.
 type Polygon = &'static [(f64, f64)];
+
 /// What a `Geometry` row says: its type and, for each cell, its name, formula, value text and unit.
 type RowSays = (String, Vec<(String, Option<String>, String, Option<String>)>);
 
@@ -284,8 +284,7 @@ proptest! {
     }
 }
 
-/// The four crops of the garden stencil save to an `.odg` with no rectangle in place of their art and with no note, and another program draws what DiaCraft draws. Until the stencil of the
-/// crops is there, a synthetic plant stands for them, four times.
+/// The four crops of the garden stencil save to an `.odg` with no rectangle in place of their art and with no note, and another program draws what DiaCraft draws. A synthetic plant stands for them, four times.
 #[test]
 fn the_crops_save_as_odg_with_no_rectangle() {
     let dir = Dir::new();
@@ -309,7 +308,7 @@ fn the_crops_save_as_odg_with_no_rectangle() {
     assert_saves_again_as_no_edit(&dir, &mut s, "a.odg");
 }
 
-/// A polyline whose path would be longer than a file's reader takes in one attribute is written as it was before this task: a rectangle for other programs, one note, and a file that DiaCraft
+/// A polyline whose path would be longer than a file's reader takes in one attribute is written as a rectangle for other programs, one note, and a file that DiaCraft
 /// reads back with its rows.
 #[test]
 fn a_polyline_too_long_for_one_attribute_is_a_rectangle_and_the_file_opens() {
@@ -341,6 +340,7 @@ fn a_polyline_too_long_for_one_attribute_is_a_rectangle_and_the_file_opens() {
 }
 
 /// A `.vsdx` page of `shapes` small shapes, each one polyline of `points` points back to its start.
+#[expect(clippy::cast_precision_loss, reason = "the test's grid positions are small counts, exact in f64")]
 fn many_polylines(shapes: usize, points: usize) -> Vec<u8> {
     let pairs: Vec<&str> = (0..points).map(|i| if i % 2 == 0 { "0.5,1" } else { "1,0.5" }).collect();
     let a = format!("POLYLINE(0,0,{})", pairs.join(","));
@@ -367,14 +367,14 @@ fn warnings(saved: &serde_json::Value) -> Vec<String> {
 }
 
 /// **A drawing whose outlines are more than a read takes saves** (about 690,000 points fill a read): the shapes after the room is used are rectangles for other programs, each with its note,
-/// one note says how many they are, and every shape comes back as DiaCraft drew it. Before the budget the save was refused, and before `PolylineTo` rows were written it saved.
+/// one note says how many they are, and every shape comes back as DiaCraft drew it.
 #[test]
 fn a_drawing_past_the_reads_points_saves_with_the_last_shapes_as_rectangles() {
     let dir = Dir::new();
     let mut s = opened(&dir, &many_polylines(1_750, 400));
     let saved = run(&mut s, "file.save_as", json!({ "path": dir.path("a.odg") }));
     let said = warnings(&saved);
-    let summary: Vec<&String> = said.iter().filter(|w| w.contains("could not be read back with every outline as a path")).collect();
+    let summary: Vec<&String> = said.iter().filter(|w| w.contains("with every outline as a path, the file takes more memory")).collect();
     assert_eq!(summary.len(), 1, "one note says how many: {}", summary.len());
     let count: usize = summary[0].split(' ').next().unwrap().parse().unwrap();
     assert!((50..400).contains(&count), "the shapes past some 650,000 points are rectangles: {}", summary[0]);
@@ -390,7 +390,7 @@ fn a_drawing_past_the_reads_points_saves_with_the_last_shapes_as_rectangles() {
     assert_same_picture(s.document().unwrap(), again.document().unwrap(), "past the room");
 }
 
-/// A drawing of 600,000 points, just under the room, saves with every outline as a path and no note, as it did before the budget.
+/// A drawing of 600,000 points, just under the room, saves with every outline as a path and no note.
 #[test]
 fn a_drawing_just_under_the_room_saves_every_outline_as_a_path() {
     let dir = Dir::new();
@@ -412,6 +412,7 @@ fn dense_cells(color: &str) -> String {
 }
 
 /// One outline of thirteen points round the point (`cx`, `cy`) of a member, back to its first, at four decimals, as the art is written: a `RelMoveTo` and a `PolylineTo`.
+#[expect(clippy::cast_precision_loss, reason = "a dense outline's point index is below 14, exact in f64")]
 fn dense_section(ix: usize, (cx, cy): (f64, f64)) -> String {
     let at = |k: usize| {
         let a = std::f64::consts::TAU * (k % 14) as f64 / 14.0;
@@ -430,6 +431,11 @@ fn dense_section(ix: usize, (cx, cy): (f64, f64)) -> String {
 }
 
 /// A synthetic plant of the counts of the densest crop of the garden stencils, Curly Endive: 67 members (a footprint, 65 of art and one of words), 205 outlines and 2,665 points in all.
+#[expect(
+    clippy::cast_precision_loss,
+    clippy::cast_possible_truncation,
+    reason = "the dense plant's members and outline points are small counts, exact in f64 and below u32"
+)]
 fn dense_master() -> MasterSpec {
     let footprint = shape_with(
         6,
@@ -464,6 +470,7 @@ fn dense_master() -> MasterSpec {
 }
 
 /// A blank drawing with `count` dense plants.
+#[expect(clippy::cast_precision_loss, reason = "the dense plants' grid positions are small counts, exact in f64")]
 fn dense_plants(dir: &Dir, count: usize) -> Session {
     let bytes = VsdxBuilder::new().document_type(CT_STENCIL).master(dense_master()).page(PageSpec::new(1, "Page-1").without_part()).build();
     let path = dir.write("dense.vssx", &bytes);
@@ -486,8 +493,9 @@ fn dense_plants_save(count: usize, all_paths: bool) {
     let said = warnings(&saved);
     let past: usize = said
         .iter()
-        .find(|w| w.contains("could not be read back with every outline as a path"))
+        .find(|w| w.contains("with every outline as a path, the file takes more memory"))
         .map_or(0, |w| w.split(' ').next().unwrap().parse().unwrap());
+    eprintln!("OUTLINES {count} dense plants: {past} rectangles, {:?}", saved["warning_count"]);
     if all_paths {
         assert_eq!(past, 0, "every outline is a path: {said:?}");
     }
@@ -506,9 +514,8 @@ fn a_few_plants_of_the_densest_crop_save_with_every_outline_a_path() {
     dense_plants_save(3, true);
 }
 
-/// **150 plants save**, every outline a path or a rectangle that the notes say: the writer that wrote no polyline saved this many (measured 2026-12-03), so the save is not refused. With these plants
-/// the room for real outlines is closed by the memory a save may hold (the read of the group members' positions), and all of them are rectangles. 200 and more are refused for memory by both writers:
-/// the synthetic plant takes more of it than the real crop, of which 300 save.
+/// **150 plants save**, every outline a path or a rectangle that the notes say: the writer that wrote no polyline saved this many, so the save is not refused. About six
+/// outlines in ten are paths, which fill what a read takes, and the later ones are rectangles.
 ///
 /// It takes about 20 seconds and 1.1 GB, so it is not run by default: `cargo nextest run -p diacraft-engine --test it -E 'test(odg_polyline::)' --run-ignored all`.
 #[test]

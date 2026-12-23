@@ -4,8 +4,10 @@
 //! A tab shows the page's name as the document holds it and switches the drawing area to the page (`page.select`). The add
 //! button adds a page like the page on view and shows it. The All menu lists every page, which is how a page is reached when there are more tabs than the row
 //! holds. **The tabs of background pages come after those of the pages that are not backgrounds** (`tab_order`), set apart by a gap and a line, and are not dragged.
-//! The menu a right click opens has the six rows of and **Copy Page as Picture** after Duplicate (ours), each wired to the command that
+//! The menu a right click opens has the six rows of a page tab's menu and **Copy Page as Picture** after Duplicate (ours), each wired to the command that
 //! does it; a row that cannot run now is quiet and says why in its tooltip. The Insert tab's Pages group (`run_pages_control`) works on the page in view.
+
+mod paint_tab;
 
 use std::time::Duration;
 
@@ -16,14 +18,14 @@ use egui::{Align2, CornerRadius, Frame, Id, Key, Rect, Sense, Stroke, TextEdit, 
 use serde_json::json;
 
 use crate::app::DiacraftApp;
-use crate::edit::keyboard_menu::{MenuAgain, opened_again};
+use crate::edit::keyboard::keyboard_menu::{MenuAgain, opened_again};
 use crate::help::ScreenTips as _;
-use crate::icons::{self, Base, Icon};
-use crate::theme::{self, Tokens, size};
-use crate::widgets::{self, label_colour, paint_button_bg, text_width, tip};
+use crate::window::icons::{self, Base, Icon};
+use crate::window::theme::{self, Tokens, size};
+use crate::window::widgets::{self, label_colour, paint_button_bg, text_width, tip};
 
 /// The height of the row, in points.
-pub const ROW_H: f32 = 28.0;
+pub(crate) const ROW_H: f32 = 28.0;
 
 /// The most characters of a page's name a tab shows.
 const NAME_CHARS: usize = 40;
@@ -51,7 +53,7 @@ const GROUP_GAP: f32 = 8.0;
 /// A page tab being dragged to another place (`page.move`), the name being typed in a tab (`page.rename`), and the tab that shapes being moved are over, with when they came to it
 /// (they go to that page when let go: `shape.transfer_page`; it is drawn in the drawing area after a rest of `TRANSFER_DWELL`).
 #[derive(Default)]
-pub struct TabsState {
+pub(crate) struct TabsState {
     drag: Option<TabDrag>,
     rename: Option<Rename>,
     transfer: Option<(u32, Duration)>,
@@ -75,7 +77,7 @@ struct Rename {
 
 /// What the tab's Page copies of a structure ("A new lane's margin, and the margin
 /// Insert > Page gives" and "Insert > Page, the phases"): its orientation, each lane's title and thickness (so the number of lanes), the lanes' length (so, with the thicknesses, the frame's size),
-/// its style and the structure's margin, as `swimlane.info` tells them. The new page always gets one phase, whatever the structure on view has (step B, census).
+/// its style and the structure's margin, as `swimlane.info` tells them. The new page always gets one phase, whatever the structure on view has.
 #[derive(Clone, Debug, PartialEq)]
 struct Copied {
     orientation: String,
@@ -85,8 +87,11 @@ struct Copied {
     length: f64,
     /// The structure's style, `None` for one that names none.
     style: Option<String>,
-    /// The structure's margin, in paper inches: the new frame and lanes take it (observed census).
+    /// The structure's margin, in paper inches: the new frame and lanes take it.
     margin: f64,
+}
+
+/// What the tab's Page reads of the page on view's `page.setup` (R260, "Insert > Page, the new page's size and the new frame" and "Insert > Page on narrow pages and with portrait paper"):
 /// the printer paper's size as the paper is held, which the new page takes, and the widest the copied frame may be.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct NewPage {
@@ -95,7 +100,6 @@ struct NewPage {
     /// The widest the copied frame may be, in paper inches: the narrower of the page on view's width and the paper's, less twice a new frame's margin.
     frame_cap: f64,
 }
-
 
 impl TabsState {
     /// Notes the tab that shapes being moved are over now (`over`, none when they are over none), when they came to it, and asks for a frame when the rest of `TRANSFER_DWELL` ends.
@@ -204,7 +208,7 @@ impl DiacraftApp {
                     widgets::name_button(&resp, true, name);
                     self.note(format!("page-tab.{id}"), r, true);
                     let lifted = self.ui.tabs.drag.as_ref().is_some_and(|d| d.id == *id);
-                    paint_tab(ui, t, r, name, active, lifted, &resp, &font);
+                    paint_tab::paint_tab(ui, t, r, paint_tab::TabLook { name, active, lifted, resp: &resp, font: &font });
                     transfer = transfer_over(ui, t, r, *id, carrying && !active, pointer).or(transfer);
                     // Brought into view once, when the page changes: a scroll asked for every frame can ask for what a narrow
                     // row can never give and keep the window repainting.
@@ -299,7 +303,7 @@ impl DiacraftApp {
             }
             "Duplicate" => self.execute("page.duplicate", &json!({ "id": id })).map(|_| ()),
             "Copy Page as Picture" => self.execute("window.copyPagePicture", &json!({ "page": id })).map(|_| ()),
-            "Page Setup..." => self.open_page_setup(crate::page_setup::DialogTab::PageSize, Some(id)),
+            "Page Setup..." => self.open_page_setup(crate::dialogs::page_setup::DialogTab::PageSize, Some(id)),
             _ => {
                 self.open_reorder_pages();
                 Ok(())
@@ -361,13 +365,13 @@ impl DiacraftApp {
 
     /// The Cross-Functional Flowchart tab's Page: a page like the one on view but the printer paper's size, as
     /// the paper is held, holding a structure with as many lanes as the page on view's structure, in its orientation, **each lane with its title and thickness, the lanes as
-    /// long, the structure's style and its margin** (R260, "Insert > Page, what it copies" and "A new lane's margin, and the margin Insert > Page gives", observed census), and
+    /// long, the structure's style and its margin** (R260, "Insert > Page, what it copies" and "A new lane's margin, and the margin Insert > Page gives"), and
     /// none of its shapes, all in one undo step, "New Page", which is then on view. A page on view with no structure gets an empty page.
     fn insert_page_copying_lanes(&mut self, page: u32) -> diacraft_engine::Result<()> {
         let ids: Vec<u32> = self.selection().to_vec();
         // A page whose structures cannot be read gets the page alone, as it did before (the tab's Page still adds a page).
         let copy = self.session.execute("swimlane.info", &json!({ "ids": ids, "page": page })).ok().and_then(|answer| structure_to_copy(&answer));
-        // `Document::add_page` gives the new page one more than the highest id in use, so `swimlane.create` can name it in the same batch (`crates/doc/src/document.rs`).
+        // `Document::add_page` gives the new page one more than the highest id in use, so `swimlane.create` can name it in the same batch (`crates/doc/src/parts/document.rs`).
         let new_page = self.session().document().and_then(|doc| doc.pages.iter().map(|p| p.id).max()).and_then(|highest| highest.checked_add(1));
         let metric = self.session().document().is_some_and(|doc| Units::of_page(doc, page) == Units::Metric);
         let on_view = self
@@ -511,6 +515,7 @@ fn dwell_left(since: Duration, now: Duration) -> Option<Duration> {
 fn rename_field() -> Id {
     Id::unique("page_tab_rename")
 }
+
 /// The width of the strip of tabs of these widths: each tab and the gap after it, and the extra gap that sets the backgrounds apart when there are both kinds.
 fn strip_width(widths: &[f32], foreground: usize) -> f32 {
     let set_apart = foreground > 0 && foreground < widths.len();
@@ -523,8 +528,6 @@ fn strip_width(widths: &[f32], foreground: usize) -> f32 {
 /// and `diacraft-cli export --page N` do.
 pub(crate) fn tab_order(doc: &diacraft_engine::doc::Document) -> Vec<(u32, &str)> {
     doc.numbered_pages().map(|p| (p.id, &*p.name)).collect()
-}
-
 }
 
 /// The structure a `swimlane.info` answer gives the tab's Page to copy: the one holding the first selected part, else the page's first; `None` when the page has no structure.
@@ -546,10 +549,9 @@ fn structure_to_copy(answer: &serde_json::Value) -> Option<Copied> {
     })
 }
 
-/// What the tab's Page reads of the page on view's `page.setup` (R260, "Insert > Page, the new page's size and the new frame" and "Insert > Page on narrow pages and with portrait paper";  census):
 /// What `page.setup` gives the tab's Page, or `None` when the answer holds no readable paper or page width. The new page takes the printer paper's width and height as the paper is held
 /// (`page.setup`'s `paper.width` and `paper.height` are the sheet the way round it is held): portrait paper gives a portrait page. The cap uses `margin`, the copied structure's
-/// margin (observed census), or a new frame's when the page on view has no structure.
+/// margin, or a new frame's when the page on view has no structure.
 fn new_page_on_view(setup: &serde_json::Value, margin: Option<f64>, metric: bool) -> Option<NewPage> {
     let width = setup["width"].as_f64()?;
     let paper_width = setup["paper"]["width"].as_f64()?;
@@ -562,14 +564,14 @@ fn new_page_on_view(setup: &serde_json::Value, margin: Option<f64>, metric: bool
 }
 
 /// A new frame's margin at each side, in paper inches: 0.25 in in a US-units drawing and 7.5 mm in a metric one, the engine's one rule (`new_frame_margin_inches`, as
-/// `swimlane.create` makes it). The tab sends the copied structure's own margin, so this is only for a page on view with no structure (observed census).
+/// `swimlane.create` makes it). The tab sends the copied structure's own margin, so this is only for a page on view with no structure.
 fn new_frame_margin_inches(metric: bool) -> f64 {
     diacraft_engine::draw::container::swimlane::new_frame_margin_inches(if metric { Units::Metric } else { Units::Us })
 }
 
 /// The widest the copied frame may be, in paper inches: the narrower of the page on view's width and the paper's width as held, less twice the copied structure's margin (R260
-/// "A new lane's margin, and the margin Insert > Page gives", observed census: 8.268 - 0.5 = 7.768, 5.827 - 0.5 = 5.327 and 8.5 - 0.5 = 8 in, the margin being 0.25 in there). The old
-/// frame's width caps it too ([`new_page_steps`] takes the smaller, the reading of F518). For the lanes R260 tried, the frame's width is the lanes' length.
+/// "A new lane's margin, and the margin Insert > Page gives": 8.268 - 0.5 = 7.768, 5.827 - 0.5 = 5.327 and 8.5 - 0.5 = 8 in, the margin being 0.25 in there). The old
+/// frame's width caps it too ([`new_page_steps`] takes the smaller). For the lanes R260 tried, the frame's width is the lanes' length.
 fn copied_frame_width_cap(page_width: f64, paper_width: f64, margin: f64) -> f64 {
     (page_width.min(paper_width) - 2.0 * margin).max(0.0)
 }
@@ -581,7 +583,7 @@ fn new_page_params(page: u32) -> serde_json::Value {
 
 /// The commands the tab's Page sends as one undo step, "New Page": `page.add` ([`new_page_params`]), `page.size` making the new page `new_page` the printer paper's size as it is held
 /// ([`NewPage`]), and, when the page on view has a structure, `swimlane.create` on the new page with its orientation, each lane's title and thickness, the lanes' length,
-/// one phase whatever the structure on view has (step B, census), the style and the structure's margin (observed census). The lanes' length is
+/// one phase whatever the structure on view has, the style and the structure's margin. The lanes' length is
 /// capped at [`NewPage::frame_cap`]. A lane whose thickness or length cannot be told keeps `swimlane.create`'s. A page with no structure takes the page and its size alone.
 fn new_page_steps(page: u32, new_page: Option<u32>, copy: Option<Copied>, on_view: Option<NewPage>) -> Vec<serde_json::Value> {
     let mut steps = vec![json!({ "command": "page.add", "params": new_page_params(page) })];
@@ -641,11 +643,10 @@ fn transfer_over(ui: &Ui, t: &Tokens, r: Rect, id: u32, wanted: bool, pointer: O
     Some(id)
 }
 
-#[allow(clippy::too_many_arguments)]
-fn paint_tab(ui: &Ui, t: &Tokens, r: Rect, name: &str, active: bool, lifted: bool, resp: &egui::Response, font: &egui::FontId) {
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../unit-tests/crates/ui-egui/src/window/page_tabs/tests.rs"]
+mod tests;
 
 #[cfg(kani)]
+#[path = "../../../../kani-tests/crates/ui-egui/src/window/page_tabs/kani_proofs.rs"]
 mod kani_proofs;

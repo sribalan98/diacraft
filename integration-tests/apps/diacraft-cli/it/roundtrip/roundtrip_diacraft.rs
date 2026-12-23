@@ -1,8 +1,8 @@
 //! `diacraft-cli roundtrip --via diacraft`, `compare --content`, and the commands the trip is made of: the binary, run over packages built in code, and the one line each
 //! prints. The names a person made up here are `Secret`, and none may be in a line.
 //!
-//! **A VSDX file makes the whole trip** (wired the engine's save of a `.diacraft` drawing as a VSDX type to the model writer), and the tests that run it compare the content
-//! of what came back. **An `.odg` makes the whole trip too** (a drawing opened from an `.odg` is saved as `.diacraft` wired the `.odg` model writer,
+//! **A VSDX file makes the whole trip** (the engine's save of a `.diacraft` drawing as a VSDX type is wired to the model writer), and the tests that run it compare the content
+//! of what came back. **An `.odg` makes the whole trip too** (a drawing opened from an `.odg` is saved as `.diacraft`, and the `.odg` model writer is wired,
 //! which lifted the refusal of the last leg), and `an_odg_drawing_makes_the_whole_trip_and_the_content_check_says_what_it_found` holds the line to what the content check finds.
 
 use std::path::Path;
@@ -13,6 +13,7 @@ use serde_json::{Value, json};
 
 use crate::{BIN, TempDir, cli, cli_env, json_lines, s, text};
 
+/// The parts the bookkeeping of an edited save writes and the package structure around them: nothing a salted edit changes is a person's content in any of them.
 const BOOKKEEPING: [&str; 8] = [
     "/docProps/core.xml",
     "/docProps/app.xml",
@@ -60,7 +61,6 @@ fn shown(report: &Value) -> String {
     serde_json::to_string_pretty(report).unwrap()
 }
 
-/// The parts the bookkeeping of an edited save writes (design 4.4) and the package structure around them: nothing a salted edit changes is a person's content in any of them.
 /// The content of a trip whose one difference is the time of its last Save As, in `part`: the same, with that difference told by name as expected.
 fn assert_same_with_the_save_time_expected(content: &Value, part: &str) {
     assert_eq!(
@@ -367,15 +367,36 @@ fn a_name_of_another_format_and_a_diacraft_input_are_refused_in_words() {
     assert!(text(&run.stderr).contains("a .diacraft file already"), "{}", text(&run.stderr));
 }
 
-/// **An `.odg` makes the whole trip** (which wired the `.odg` model writer and so lifted Call 18's refusal, as had lifted the first leg's): it is opened and saved as
+/// A file of a format that no trip saves back as it came is refused before anything is made, whatever `--out` names.
+#[test]
+fn a_file_of_a_format_the_engine_only_imports_is_refused_in_words() {
+    let dir = TempDir::new("via-imports");
+    let drawio = diacraft_testkit::mxfile::mxfile(&[diacraft_testkit::mxfile::plain_page("Page-1", "")]).into_bytes();
+    let inputs: [(&str, Vec<u8>); 3] = [
+        ("flow.drawio", drawio),
+        ("graph.dot", b"digraph { a -> b }".to_vec()),
+        ("logo.svg", br#"<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"><rect width="40" height="40"/></svg>"#.to_vec()),
+    ];
+    for (name, bytes) in inputs {
+        let input = dir.write(name, &bytes);
+        for out in ["out.vsdx", "out.drawio", "out.odg"] {
+            let run = cli(&["roundtrip", s(&input), "--out", s(&dir.path(out)), "--via", "diacraft"], None);
+            assert_eq!(run.status.code(), Some(1), "{name} {out}: {}", text(&run.stderr));
+            assert!(text(&run.stderr).contains("another format") && run.stdout.is_empty(), "{name} {out}: {}", text(&run.stderr));
+            assert!(!dir.path(out).exists(), "{name} {out}: nothing was written");
+        }
+    }
+}
+
+/// **An `.odg` makes the whole trip** (the `.odg` model writer is wired, lifting Call 18's refusal, as the first leg was lifted earlier): it is opened and saved as
 /// `.diacraft`, the `.diacraft` file is opened in a new session and saved back as an `.odg`, and the line holds the content check of the input and the output. **The check says what it finds, and
 /// never same for a trip that changed the content**: the hand-built file of another program (version 1.3 on every part, no settings part, its own style names) differs from what the model writer
-/// gives back only where the writer's own rules say (its own version, an empty settings part, its own names for the automatic styles, its own generator),
+/// gives back only where the writer's own rules say (its own version, an empty settings part, its own names for the automatic styles, its own generator), and the content comparison
 /// counts those as nothing, so the drawing is the same content. An edit made first is told, and is a difference.
 #[test]
 fn an_odg_drawing_makes_the_whole_trip_and_the_content_check_says_what_it_found() {
     let dir = TempDir::new("via-odg");
-    let input = dir.write("in.odg", &crate::odg_save::drawing());
+    let input = dir.write("in.odg", &crate::steps::odg_save::drawing());
     let output = dir.path("out.odg");
     let (report, out) = visit(&input, &output, &[]);
     assert!(out.status.success(), "{}", text(&out.stderr));
@@ -409,14 +430,15 @@ fn an_odg_drawing_makes_the_whole_trip_and_the_content_check_says_what_it_found(
 /// The drawing of `odg_save`, as a template: the media type of a template in its `mimetype` and in the root row of its manifest.
 fn odg_template() -> Vec<u8> {
     use diacraft_container::zip::{ArchiveWriter, Method};
-    let template = format!("{}-template", crate::odg_save::DRAWING);
-    let package = diacraft_odg::package::Package::read(&crate::odg_save::drawing(), &diacraft_odg::Limits::default()).unwrap();
+    let template = format!("{}-template", crate::steps::odg_save::DRAWING);
+    let package = diacraft_odg::package::Package::read(&crate::steps::odg_save::drawing(), &diacraft_odg::Limits::default()).unwrap();
     let part = |name: &str| String::from_utf8(package.part(name).unwrap().to_vec()).unwrap();
     let mut w = ArchiveWriter::new();
     w.add("mimetype", template.as_bytes(), Method::Stored).unwrap();
     w.add("content.xml", part("content.xml").as_bytes(), Method::Deflated).unwrap();
     w.add("styles.xml", part("styles.xml").as_bytes(), Method::Deflated).unwrap();
-    w.add("META-INF/manifest.xml", part("META-INF/manifest.xml").replace(crate::odg_save::DRAWING, &template).as_bytes(), Method::Deflated).unwrap();
+    w.add("META-INF/manifest.xml", part("META-INF/manifest.xml").replace(crate::steps::odg_save::DRAWING, &template).as_bytes(), Method::Deflated)
+        .unwrap();
     w.finish().unwrap()
 }
 
@@ -439,7 +461,7 @@ fn a_template_makes_the_whole_trip_and_comes_back_as_a_template() {
     assert_same_with_the_save_time_expected(&report["content"], "meta.xml");
     assert_eq!(diacraft_odg::sniff(&std::fs::read(&output).unwrap()), Some(diacraft_odg::Variant::Template));
     // A drawing is still a drawing: `.odg` is its type, and `.otg` is refused for it.
-    let drawing_input = dir.write("in.odg", &crate::odg_save::drawing());
+    let drawing_input = dir.write("in.odg", &crate::steps::odg_save::drawing());
     let run = cli(&["roundtrip", s(&drawing_input), "--out", s(&dir.path("o.otg")), "--via", "diacraft"], None);
     assert_eq!(run.status.code(), Some(1), "{}", text(&run.stderr));
     assert!(text(&run.stderr).contains("--out must end in .odg"), "{}", text(&run.stderr));
@@ -449,7 +471,7 @@ fn a_template_makes_the_whole_trip_and_comes_back_as_a_template() {
 /// writes with styles of its own, which carry DiaCraft's own markup), written by hand from the ODF standard. The file holds its layer set (LibreOffice's five): one that the writer adds where the
 /// file had none still counts.
 fn two_pages_odg() -> Vec<u8> {
-    use crate::odg_save::{DRAWING, NS};
+    use crate::steps::odg_save::{DRAWING, NS};
     use diacraft_container::zip::{ArchiveWriter, Method};
     let rect = |name: &str, id: &str, x: u32| {
         let ids = if id.is_empty() { String::new() } else { format!("xml:id=\"{id}\" draw:id=\"{id}\" ") };
@@ -478,7 +500,7 @@ fn two_pages_odg() -> Vec<u8> {
     w.finish().unwrap()
 }
 
-/// **A trip whose only difference is DiaCraft's own carrier is the same content** (the second round): the writer gives the shapes of the second page styles of their
+/// **A trip whose only difference is DiaCraft's own carrier is the same content** (a second round of comparison): the writer gives the shapes of the second page styles of their
 /// own, copies of the style the pages share, and writes DiaCraft's attributes on them; the attributes count as nothing when only the written file has them, and the copies of a style count as
 /// one, so the file the trip wrote is the content of the one it started from, and the line says so.
 #[test]
@@ -499,7 +521,7 @@ fn an_odg_trip_whose_only_difference_is_diacrafts_carrier_is_the_same_content() 
         "the file holds DiaCraft's own carrier"
     );
     assert_same_with_the_save_time_expected(&report["content"], "meta.xml");
-    // `compare --content`, with the source first, leaves out the time of the save as the trip does (the owner's ruling Q-SMOKESAVETIME (a)), and tells it by name.
+    // `compare --content`, with the source first, leaves out the time of the save as the trip does, and tells it by name.
     let (line, status) = line_of(&["compare", "--content", s(&input), s(&output)]);
     assert!(status.status.success());
     assert_same_with_the_save_time_expected(&line["content"], "meta.xml");
@@ -611,8 +633,8 @@ fn with_core(inner: &str, width: &str) -> Vec<u8> {
     VsdxBuilder::new().core(&core).page(PageSpec::new(1, "Page").sheet(&format!(r#"<Cell N="PageWidth" V="{width}"/>"#))).build()
 }
 
-/// The owner's ruling Q-SMOKESAVETIME (a): `compare --content` leaves out the time of a save, which every Save As writes (two saves of one drawing a second apart are the same content), tells
-/// it by name as `expected`, and leaves out no other difference.
+/// `compare --content` leaves out the time of a save, which every Save As writes (two saves of one drawing a second apart are the same content),
+/// tells it by name as `expected`, and leaves out no other difference.
 #[test]
 fn compare_content_leaves_out_the_time_of_a_save_and_no_other_difference() {
     let dir = TempDir::new("cc-save-time");
@@ -687,7 +709,7 @@ fn compare_content_tells_a_part_a_person_named_by_its_role() {
 fn compare_content_of_two_formats_is_refused_in_words() {
     let dir = TempDir::new("cc-formats");
     let vsdx = dir.write("a.vsdx", &drawing());
-    let odg = dir.write("b.odg", &crate::odg_save::drawing());
+    let odg = dir.write("b.odg", &crate::steps::odg_save::drawing());
     for (a, b) in [(&vsdx, &odg), (&odg, &vsdx)] {
         let run = cli(&["compare", "--content", s(a), s(b)], None);
         assert_eq!(run.status.code(), Some(1), "{}", text(&run.stderr));

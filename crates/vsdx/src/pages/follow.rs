@@ -1,37 +1,27 @@
-//! The formulas that name a page the writer renamed (`page_names.rs`).
+//! The formulas and the links that name a page the writer renamed (`names.rs`), rewritten to name it by its new name.
 //!
-//! **A page the writer renames is named by DiaCraft and not by the person**, so no formula may be left reading `#REF!` for it: every formula that names such a page, by the name it had (the
-//! `NameU` a file's formulas use, or its `Name`) or by a number (`Pages[2]`, a page by its `NameU`), is rewritten to name the page by its new name, and keeps its
-//! value. A formula names a page by `Pages[<page>]!` before a reference or a call; the bytes between the brackets are replaced by the page's new universal name and every other
-//! byte of the formula is kept ([`diacraft_formula::page_index_spans`]). The page a name finds is the first page of the list that has the name as its `NameU` or its `Name`, and a number finds
-//! the first page whose `NameU` is it: as the evaluator finds it, against the pages as they were before the rename, so that a formula is rewritten only when it named the page that was renamed.
-//! A formula that still finds that page by what it says (a `Name` the page keeps when only its `NameU` is new) is left as it is.
-//!
-//! The rewrite reaches every sheet that holds a formula: the document's, a style's, a master's and its shapes', a page's and its shapes' (members of groups included). A cell that inherits its
-//! formula holds none of its own and is not touched: the sheet it inherits from is. Only a formula of the cell's own is rewritten, the cell's value, unit, error and every other field kept.
-//!
-//! **The links of a drawing follow the page too**. A link with no `Address` goes to a page of this drawing: its `SubAddress` is the page's name, or the page's name, a slash and a shape
-//! A `SubAddress` that is plain text (a cell with no formula of its own) and names a page the writer renamed is written with the page's new name,
-//! the blanks round it and the text after a slash kept; the page is found by its name as a click finds it, the first page with the name (and, after that, by its universal name, as the formulas do), against the pages as they
-//! were. The `SubAddress` of a link with an address (the fragment of a web address) is not a page's name and is left. A `SubAddress` that is a formula, as a link DiaCraft makes is, is rewritten as a formula is
-//! and counted as a link, its value naming the new name too. An `.odg`'s own page links
-//! are markup and follow in `page_hrefs.rs`.
+//! **A page the writer renames is named by DiaCraft and not by the person**, so no formula may be left reading `#REF!` for it: every formula that names such a page,
+//! by the name it had (the `NameU` a file's formulas use, or its `Name`) or by a number (`Pages[2]`, a page by its `NameU`), is rewritten
+//! to name the page by its new name, and keeps its value. A formula names a page by `Pages[<page>]!` before a reference or a call; the bytes between the brackets
+//! are replaced by the page's new universal name and every other byte of the formula is kept ([`diacraft_formula::page_index_spans`]). The links of a drawing follow
+//! the page too. [`follow_renames`] says which pages a name finds and which cells are rewritten; an
+//! `.odg`'s own page links are markup and follow in `hrefs.rs`.
+
+mod finder;
+mod targets;
+
+use finder::Finder;
+use targets::Targets;
 
 use std::collections::HashMap;
 use std::sync::Arc;
 
 use diacraft_doc::{
-    Cell, CellAddr, CellEdit, CellWrite, Document, FormulaSlot, MAX_SHAPE_DEPTH, Owner, Page, Shape, ShapeList, ShapeRef, Sheet, SheetRef, Value,
+    Cell, CellAddr, CellEdit, CellWrite, Document, FormulaSlot, MAX_SHAPE_DEPTH, Owner, Shape, ShapeList, ShapeRef, Sheet, SheetRef, Value,
     WriteOrigin,
 };
-use diacraft_formula::{Index, page_index_spans};
-struct Finder {
-    fn of<'p>(pages: impl Iterator<Item = &'p Arc<Page>>) -> Finder {
-    fn find(&self, index: &Index) -> Option<usize> {
-/// The pages of a list by the name a link names them by, and the names they have now, by position (the two lists are in the same order).
-struct Targets {
-    fn of(was: &Document, now: &Document) -> Targets {
-    fn followed(&self, text: &str) -> Option<String> {
+use diacraft_formula::page_index_spans;
+
 /// What a walk of the sheets finds to write: the formulas that follow a page and the links that do.
 #[derive(Default)]
 struct Found {
@@ -54,8 +44,6 @@ pub(crate) struct Followed {
     pub formulas: usize,
     /// How many links, the `SubAddress` of a `Hyperlink` row, were.
     pub links: usize,
-}
-
 }
 
 /// `source` with the index of each qualifier that named a renamed page replaced by the page's new name; `None` when no index is.
@@ -212,6 +200,18 @@ fn write_all(now: &mut Document, writes: Vec<(SheetRef, CellWrite)>) -> usize {
 
 /// Makes the formulas and the links of `now` that named a page of `was` that was renamed name it by its new name. `renamed` holds the new universal name of each page renamed, by its position in the
 /// list (the list is as long in both, and in the same order).
+///
+/// **Which page a name finds.** The first page of the list that has the name as its `NameU` or its `Name`, and a number finds the first page whose `NameU` is it: as the evaluator finds it, against
+/// the pages as they were before the rename, so that a formula is rewritten only when it named the page that was renamed. A formula that still finds that page by what it says (a `Name` the page
+/// keeps when only its `NameU` is new) is left as it is.
+///
+/// **Which cells.** Every sheet that holds a formula: the document's, a style's, a master's and its shapes', a page's and its shapes' (members of groups included). A cell that inherits its formula
+/// holds none of its own and is not touched: the sheet it inherits from is. Only a formula of the cell's own is rewritten, the cell's value, unit, error and every other field kept.
+///
+/// **Links.** A link with no `Address` goes to a page of this drawing: its `SubAddress` is the page's name, or the page's name, a slash and a shape. A `SubAddress` that is plain text (a cell with no
+/// formula of its own) and names a page the writer renamed is written with the page's new name, the blanks round it and the text after a slash kept; the page is found by its name as a click finds
+/// it, the first page with the name (and, after that, by its universal name, as the formulas do), against the pages as they were. The `SubAddress` of a link with an address (the fragment of a web
+/// address) is not a page's name and is left. A `SubAddress` that is a formula, as a link DiaCraft makes is, is rewritten as a formula is and counted as a link, its value naming the new name too.
 pub(crate) fn follow_renames(now: &mut Document, was: &Document, renamed: &HashMap<usize, Arc<str>>) -> Followed {
     if renamed.is_empty() {
         return Followed::default();

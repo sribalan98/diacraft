@@ -1,11 +1,20 @@
-//! A refresh of linked data (part E): what the rows a file holds now are to the rows a data set holds,
-//! and what a session remembers of the files it may read. The commands are `cmd/data_refresh.rs`, the writes to the drawing [`crate::draw::data_refresh`], and the file
+//! A refresh of linked data (part E): what the rows a file holds are to the rows a data set holds,
+//! and what a session remembers of the files it may read. The commands are `cmd/data/data_refresh.rs`, the writes to the drawing [`crate::draw::data_refresh`], and the file
 //! is read by [`crate::data_import::reread`].
+
+mod rows_by_key;
+mod yes;
+
+pub(crate) use rows_by_key::RowsByKey;
+pub(crate) use yes::Yes;
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 
 use diacraft_doc::data_sets::{Cell, DataSet, DataSetError, Key, KeyValue, Row};
+use serde_json::Value;
+
+use crate::cmd::{FilesRead, ReadHalf};
 
 /// Most files a session remembers as ones it may read. Past it a file is asked for again, which is safe.
 const MAX_TRUSTED_FILES: usize = 4_096;
@@ -13,13 +22,18 @@ const MAX_TRUSTED_FILES: usize = 4_096;
 /// Most data sets whose last try a session remembers, over all the drawings it has had.
 const MAX_TRIES: usize = 4_096;
 
-/// What a session remembers about the files of data sets. It is no part of a drawing: nothing of it is saved, and Undo changes none of it.
+/// What a session remembers about the files of data sets, and what was read of them beside it for its next command. It is no part of a drawing: nothing of it is saved, and Undo changes none of it.
 #[derive(Debug, Default)]
 pub(crate) struct FileMemory {
-    /// The paths the person picked in this session (an import, Change Data Source) or said to read.
-    trusted: HashSet<Box<str>>,
+    /// The paths picked in this session (an import, Change Data Source) or said to be read, each with whose yes it is. Shared with the command that is running, so that one
+    /// that fails can take back what it added.
+    trusted: Arc<HashMap<Box<str>, Yes>>,
     /// When a data set was last read or failed to be read, in seconds since 1970, by the drawing and the data set: one that failed is not due again at once.
     tries: HashMap<(u64, u32), i64>,
+    /// Each yes given since this memory was made for a reading beside the session ([`FileMemory::beside`]); `None` for the session's own.
+    given: Option<Vec<(Box<str>, Yes)>>,
+    /// What was read beside the session for the command that runs next.
+    held: Option<FilesRead>,
 }
 
 /// The rows a refresh gives a data set.
@@ -36,16 +50,76 @@ pub(crate) struct Matched {
 }
 
 impl FileMemory {
-    /// Notes that the person said this file may be read for the rest of the session.
+    /// Notes the yes of whoever this thread works for to this file, for the rest of the session. The person's takes the place of a program's, and no program changes the person's.
+    ///
+    /// For a program this is called only once its roots let the file be read and it was read ([`FileMemory::read`]).
     pub(crate) fn trust(&mut self, path: &str) {
-        if self.trusted.len() < MAX_TRUSTED_FILES {
-            self.trusted.insert(Box::from(path));
+        self.adopt(path, Yes::of_the_caller());
+    }
+
+    /// As [`FileMemory::trust`], for a yes that was given where the file was read, which may be beside the session.
+    pub(crate) fn adopt(&mut self, path: &str, yes: Yes) {
+        let known = self.trusted.get(path);
+        if matches!(known, Some(Yes::Person)) || (known.is_none() && self.trusted.len() >= MAX_TRUSTED_FILES) {
+            return;
         }
+        if let Some(given) = &mut self.given {
+            given.push((Box::from(path), yes.clone()));
+        }
+        Arc::make_mut(&mut self.trusted).insert(Box::from(path), yes);
+    }
+
+    /// The files said to be read as they are now, for a reading beside the session: what it is given a yes for is told by [`FileMemory::into_given`], and the session adopts it.
+    pub(crate) fn beside(&self) -> FileMemory {
+        FileMemory { trusted: Arc::clone(&self.trusted), given: Some(Vec::new()), ..FileMemory::default() }
+    }
+
+    /// Each yes given to a reading beside the session, with whose it is.
+    pub(crate) fn into_given(self) -> Vec<(Box<str>, Yes)> {
+        self.given.unwrap_or_default()
+    }
+
+    /// Keeps what was read beside the session for the command that runs next, or lets go of it.
+    pub(crate) fn hold(&mut self, read: Option<FilesRead>) {
+        self.held = read;
+    }
+
+    /// What was read beside the session for this call of the command `cmd`. It is given once, and a call it was not read for gets nothing: the command then reads its file itself.
+    pub(crate) fn take_held(&mut self, cmd: &str, params: &Value) -> Option<ReadHalf> {
+        self.held.take().and_then(|held| held.for_call(cmd, params))
     }
 
     /// Whether the file at `path` may be read without asking.
     pub(crate) fn trusts(&self, path: &str) -> bool {
-        self.trusted.contains(path)
+        self.trusted.get(path).is_some_and(|yes| yes.holds(path))
+    }
+
+    /// Runs `read`, which reads the file at `path`, when it may be read without asking, and by the yes that says so; `None` when none does.
+    pub(crate) fn read_trusted<T>(&self, path: &str, read: impl FnOnce() -> T) -> Option<T> {
+        self.trusted.get(path).filter(|yes| yes.holds(path)).map(|yes| yes.read(read))
+    }
+
+    /// [`FileMemory::read_trusted`], or with `yes_now`, the yes the caller gives with the call, by that one. The person's yes is kept as it was given, whether or not the file can be read
+    /// now. **A program's is kept only when the file was read**: a file its roots refuse it is not one the session may read.
+    pub(crate) fn read<T>(&mut self, path: &str, yes_now: bool, read: impl FnOnce() -> Result<T, String>) -> Option<Result<T, String>> {
+        if !yes_now {
+            return self.read_trusted(path, read);
+        }
+        let done = read();
+        if done.is_ok() || matches!(Yes::of_the_caller(), Yes::Person) {
+            self.trust(path);
+        }
+        Some(done)
+    }
+
+    /// The files said to be read, as they are.
+    pub(crate) fn trusted_files(&self) -> Arc<HashMap<Box<str>, Yes>> {
+        Arc::clone(&self.trusted)
+    }
+
+    /// Puts back the files taken by [`FileMemory::trusted_files`].
+    pub(crate) fn put_back_trusted(&mut self, trusted: Arc<HashMap<Box<str>, Yes>>) {
+        self.trusted = trusted;
     }
 
     pub(crate) fn note_try(&mut self, drawing: u64, set: u32, now: i64) {
@@ -80,8 +154,8 @@ fn left_out_value(set: &DataSet, identity: &str, text: &str) -> KeyValue {
     set.column(identity).map_or(KeyValue::Blank, |column| KeyValue::of(column.kind, &cell))
 }
 
-/// Whether each of `rows`, the data rows of a file in the order of the set's columns, was left out at import: by its key values, or by its place for a set keyed by row
-/// order. A row the file did not have then is kept.
+/// Whether each of `rows`, the data rows of a file in the order of the set's columns, was left out at import: by its key values, or by
+/// its place for a set keyed by row order. A row the file did not hold at the import is kept.
 ///
 /// A row the set holds that has the key of a row left out is kept: it takes the row of the file that it matches, and the other rows of that key stay out ([`held_by_set`]).
 pub(crate) fn left_out(set: &DataSet, entries: &[Vec<Arc<str>>], rows: &[Vec<Cell>]) -> Vec<bool> {
@@ -158,9 +232,9 @@ fn held_by_set(set: &DataSet, gone: &HashSet<Vec<KeyValue>>, keys: &[Option<Vec<
     held
 }
 
-/// The first column of the set's key that the file no longer has, if there is one.
+/// The first column of the set's key that the file does not have, if there is one.
 ///
-/// **A refresh of such a set changes nothing and says so** (owner's question: the census first, and this meanwhile): without the column no row could be told apart, and every
+/// **A refresh of such a set changes nothing and says so**: without the column no row could be told apart, and every
 /// link would be lost.
 pub(crate) fn missing_key_column<'a>(set: &'a DataSet, gone: &[Arc<str>]) -> Option<&'a str> {
     let Key::Columns(named) = set.key() else { return None };
@@ -227,7 +301,6 @@ fn by_key(set: &DataSet, new: Vec<Vec<Cell>>) -> Result<Matched, DataSetError> {
     Ok(Matched { rows, added, removed: set.rows().len().saturating_sub(kept), repeated })
 }
 
-    /// The rows with the key of row `row`, which [`same_key`] gives for one row: none when the set has no such row.
 /// The rows of the set whose key values are those of row `row`, which are the rows a shape in conflict could be linked to: none when the set has no such row, or is
 /// keyed by row order.
 pub(crate) fn same_key(set: &DataSet, row: u32) -> Vec<u32> {
@@ -235,13 +308,10 @@ pub(crate) fn same_key(set: &DataSet, row: u32) -> Vec<u32> {
     set.rows().iter().filter(|r| set.key_values(&r.values).as_ref() == Some(&wanted)).map(|r| r.id).collect()
 }
 
-#[cfg(kani)]
-mod kani_proofs {
-}
-
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#[path = "../../../../../unit-tests/crates/engine/src/io/import/data_refresh/tests.rs"]
+mod tests;
 
-    use super::*;
-}
+#[cfg(kani)]
+#[path = "../../../../../kani-tests/crates/engine/src/io/import/data_refresh/kani_proofs.rs"]
+mod kani_proofs;

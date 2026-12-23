@@ -4,8 +4,37 @@
 //! MCP). A top-level command is all or nothing: if it fails or panics, the document, its history and
 //! the revision are put back as they were and nothing is journaled.
 
+pub mod guard;
+pub mod history;
+pub mod journal;
+pub mod undo_label;
+
+pub(super) mod calc_index;
+mod clipboard;
+mod clocks;
+mod edit_phases;
+mod followed;
+mod held;
+mod held_memory;
+mod languages;
+pub(crate) mod let_go;
+mod preview;
+mod proofing;
+mod same;
+pub(crate) mod saveable;
+pub(super) mod setf_note;
+mod settings;
+pub(crate) mod side;
+mod state;
+
+pub use clipboard::{ClipboardOffer, CopiedShapes, Received};
+pub use held_memory::HeldMemory;
+pub use preview::{CommandPreview, PREVIEWABLE_COMMANDS, PreviewAsk, PreviewWork};
+
+pub(crate) use followed::Followed;
+
+pub(crate) use state::State;
 use std::borrow::Cow;
-use std::collections::BTreeMap;
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Weak};
@@ -17,63 +46,26 @@ use serde_json::Value;
 use crate::cmd::{self, CommandInfo, CommandSpec, command_specs, find_command};
 use crate::draw::Clipboard;
 use crate::error::{EngineError, Result, failed, internal, shown, shown_panic};
-use crate::file::{ContentStamp, OpenFile};
-use crate::guard;
+use crate::file::OpenFile;
 use crate::history::{History, Selected};
 use crate::journal::Journal;
 use crate::nativefile::StampWork;
 use crate::snap::{PageReads, SnapPage, SnapSettings};
 use crate::stencil::OpenedStencils;
-
-mod clipboard;
-mod held;
-mod languages;
-mod preview;
-mod proofing;
-mod saveable;
-mod side;
-pub use clipboard::{ClipboardOffer, CopiedShapes, Received};
-use diacraft_sheetxml::model::{EDIT_MODEL_BYTES, held_bytes_of};
+use diacraft_sheetxml::model::EDIT_MODEL_BYTES;
 use held::{Edit, Held};
-pub use preview::{CommandPreview, PREVIEWABLE_COMMANDS, PreviewAsk, PreviewWork};
+use same::same_drawing;
 pub(crate) use side::{DocEntry, DocId, DocKind, PAGES_WORDS, SAVE_WORDS, SideKind, SideSpec};
 
 /// Most levels of commands running commands. The registry's own commands never run each other more
 /// than a level or two deep; the cap turns a runaway recursion into an error instead of a stack overflow.
 const MAX_NESTING: u32 = 8;
 
-/// The open document and its undo history, and the file it was read from when it was opened from one. A session holds one for each of its documents ([`side`]).
-#[derive(Clone)]
-pub(crate) struct State {
-    doc: Arc<Document>,
-    history: History,
-    source: Option<OpenFile>,
-    clean: Arc<Document>,
-    baseline: Option<Arc<Document>>,
-    /// page now and in the baseline by [`Session::id_floor`]; it goes with the document, so a command that fails puts it back.
-    given_ids: BTreeMap<u32, u32>,
-    /// What `edit.copy` and `edit.cut` put aside: the shapes of this document, with the masters they use, or the shapes of another drawing read from the system clipboard
-    /// It goes with the document, so a new or opened drawing starts with none, and a command that fails puts it back as it was.
-    clipboard: Option<Clipboard>,
-    /// What a window read from another program, for `edit.paste_external`. It goes with the document, as the clipboard does.
-    incoming: Option<clipboard::Incoming>,
-    linked: Option<clipboard::Linked>,
-    /// **What the session holds of the model** ([`held`]): the document, its undo and redo steps and the documents a save keeps, by the allocations they hold between them, each
-    held: Held,
-    opened: u64,
-    baseline_extra: u64,
-    read_counted: bool,
-    /// The document is a stencil that has no file yet ([`Session::be_an_untitled_stencil`]). Once it is saved, its file says what it is.
-    untitled_stencil: bool,
-    fn is_unsaved(&self) -> bool {
-    fn note_read(&mut self, kept: bool) {
 /// The most words of follow rules one command's answer lists: the rest are counted.
 const MAX_FOLLOW_NOTES: usize = 64;
 /// The most characters of one of them.
 const MAX_FOLLOW_NOTE_CHARS: usize = 512;
 
-/// What a test makes the follow rules say or refuse (`Session::set_follow_double`), after the program's own rules have run.
-#[cfg(any(test, feature = "test-support"))]
 /// What the model of a drawing and its history may hold as an edit leaves it ([`EDIT_MODEL_BYTES`]): the count of [`held`].
 const MODEL_MOST: u64 = EDIT_MODEL_BYTES;
 
@@ -104,6 +96,22 @@ struct Snapshot {
     stencils: OpenedStencils,
     /// The side documents, as they were: `None` when the session had none.
     side: Option<side::SideSnapshot>,
+    /// The person's settings a command may change ([`settings`]).
+    settings: settings::PersonalSettings,
+}
+
+/// What [`Session::edit_step`] hands to the phases that follow its closure: the step asked for, the drawing before it and what the edit entered for its time.
+struct Finish<'a> {
+    label: &'a str,
+    /// What the edit may leave of this session's model.
+    figure: u64,
+    selected: Option<Selected>,
+    always: bool,
+    before: &'a Arc<Document>,
+    /// The document a pending content stamp keeps.
+    read: Option<Arc<Document>>,
+    routes: &'a crate::draw::EditRoutes,
+    setf: &'a crate::setf_note::EditSetf,
 }
 
 /// An engine session: at most one document, with its history, a journal of the commands run, and the
@@ -134,12 +142,8 @@ pub struct Session {
     /// command starts.
     follow_notes: Vec<String>,
     follow_unlisted: usize,
-    /// What a test makes the follow rules say, run after them.
-    #[cfg(any(test, feature = "test-support"))]
-    follow_double: Option<FollowDouble>,
-    /// Whether the test's rule says that it put the drawing back (`Followed::put_back`).
-    #[cfg(any(test, feature = "test-support"))]
-    follow_put_back: bool,
+    /// What a test has set for the follow rules, which they run after their own: nothing in the program (`test_support/follow.rs`).
+    follow_hook: crate::test_support::follow::FollowHook,
     /// The pages read for the snap, one for each page, by revision (`snap/reads.rs`): not part of the document. An edit moves the revision, and the read is then not found.
     reads: PageReads,
     /// What the model of the open document and its history may hold as an edit leaves it ([`MODEL_MOST`]; a test sets another, to see what is done at the figure).
@@ -155,7 +159,8 @@ pub struct Session {
     /// Whether this is a working copy, which nobody saves ([`Session::working_copy`]).
     copy: bool,
     /// What the running top-level command put aside to put back if it fails (`run_guarded`). It holds the documents of the history as they were when the command began, so that an edit
-    /// that lets go of an undo step to make room lets it go **here too** (a document held by the snapshot is not freed, and the count would credit a free that did not happen).
+    /// that lets go of an undo step to make room for the model lets it go **here too** (a document held by the snapshot is not freed, and the count would credit a free that did not happen). A step
+    /// that a limit of the history forces out, of steps or of bytes, stays here until the command ends.
     shadow: Option<Snapshot>,
     /// **What this session has told the process it holds** (the process-wide count): the count of [`held`], as it was after the last thing that moved it.
     /// Every place that sets [`State::held`] ends in [`Session::publish_held`], which sets the [`crate::memory::Hold`] of the session to it, **less what it was when the file was
@@ -168,6 +173,8 @@ pub struct Session {
     hold: crate::memory::Hold,
     /// The clock a save reads the time from while it is pinned ([`Session::pin_clock`]); `None` reads the system's. Not part of the document: a command that fails puts back nothing of it.
     clock: Option<i64>,
+    /// Where the picture a save from the model or a `.diacraft` save draws of the first page reads the time: the machine's clock, or a test's. Not part of the document.
+    pub(crate) picture_clock: fn() -> diacraft_render::Clock,
     /// What the save being committed records on the drawing ([`Session::record_save`]), which [`Session::mark_saved`] puts there; nothing outside a save.
     recorded: Recorded,
     /// What the passes that fingerprint the model have cost this session ([`Session::stamp_work`]), counted for the tests that hold the number of passes to one for each foreign open.
@@ -176,10 +183,10 @@ pub struct Session {
     /// (`calc_index.rs`). Not part of the document or its history: the commits of an edit use it while the edit runs, and what it holds is in the session's hold
     /// on the process's ledger ([`Session::publish_held`]).
     calc_index: crate::calc_index::KeptIndex,
-    /// The routing scene of each page the session has routed on, kept from one edit to the next and put right by pointer (`draw/route_scene.rs`). Not part of the document or its
+    /// The routing scene of each page the session has routed on, kept from one edit to the next and put right by pointer (`draw/route/route_scene.rs`). Not part of the document or its
     /// history: what the edit's routings use while it runs, counted in the session's hold on the process's ledger ([`Session::publish_held`]), let go with the drawing.
     route_scenes: crate::draw::route_scene::KeptScenes,
-    /// What a drop asks of a page's shapes, kept chunk by chunk from one command to the next (`draw/page_index.rs`). Not part of the document or its history, and
+    /// What a drop asks of a page's shapes, kept chunk by chunk from one command to the next (`draw/page/page_index.rs`). Not part of the document or its history, and
     /// nothing is told of an edit: what is kept is told apart by the chunk it was read from. Its own hold follows queries outside edits too and is let go with the drawing.
     page_index: crate::draw::page_index::KeptPageIndex,
     /// The files of data sets the person said may be read, and when each data set was last tried: the session's, not the drawing's.
@@ -196,9 +203,9 @@ pub struct Session {
     proofing: Option<Box<crate::proof::Proofing>>,
     /// The shapes the session last put on the system clipboard or read from it, which no drawing takes with it (`session/clipboard.rs`).
     mark: Option<clipboard::Mark>,
-    /// How many copies and cuts, and how many drawings, the session has had: what a window that waits on the system clipboard compares.
     /// Only present while a window prepares a wizard away from its active drawing.
     pub(crate) wizard_progress: Option<Arc<crate::startup_wizard::Progress>>,
+    /// How many copies and cuts, and how many drawings, the session has had: what a window that waits on the system clipboard compares.
     copies: u64,
     documents: u64,
     /// How much one Update of a master window may change: the instances it reaches and the members it adds and takes away (`master_window`). A test sets lower ones.
@@ -227,13 +234,9 @@ pub(crate) enum Restamp {
 
 impl Session {
     /// Long-running startup builders check this between source reads and diagram batches.
-    pub fn wizard_cancelled(&self) -> bool {
+    pub(super) fn wizard_cancelled(&self) -> bool {
         self.wizard_progress.as_ref().is_some_and(|progress| progress.cancelled())
     }
-
-    /// Whether the person asked a running builder to finish with its partial diagram.
-    pub fn wizard_stop_requested(&self) -> bool {
-    pub fn report_wizard_progress(&self, message: &str, can_stop: bool) {
 
     /// A session with no document: `file.new` makes one. **It is on the budget of the process** ([`crate::memory::Budget::process`]): every session of the running program counts what it holds
     /// and the reads it makes in the one budget, as the readers' limits say.
@@ -261,10 +264,7 @@ impl Session {
             setf_dropped: 0,
             follow_notes: Vec::new(),
             follow_unlisted: 0,
-            #[cfg(any(test, feature = "test-support"))]
-            follow_double: None,
-            #[cfg(any(test, feature = "test-support"))]
-            follow_put_back: false,
+            follow_hook: Default::default(),
             reads: PageReads::default(),
             model_most: MODEL_MOST,
             save_room: saveable::Room::default(),
@@ -276,6 +276,7 @@ impl Session {
             hold: budget.hold(0),
             budget,
             clock: None,
+            picture_clock: diacraft_render::Clock::system,
             recorded: Recorded::default(),
             stamp_work: std::sync::Mutex::new(StampWork::default()),
             calc_index: crate::calc_index::KeptIndex::default(),
@@ -297,14 +298,13 @@ impl Session {
         }
     }
 
-    #[cfg(any(test, feature = "test-support"))]
     /// The memory budget this session is on: the process's unless it was made on another ([`Session::with_budget`], `Session::isolated`). A session made on a clone of it counts beside this one.
     pub fn budget(&self) -> &crate::memory::Budget {
         &self.budget
     }
 
     /// A session that holds a **copy** of a drawing in order to read it (the window's export and print run the engine's commands on one, in the background): nobody saves it, so
-    /// its edits are not judged by what a `.diacraft` save writes ([`saveable`]). The edit's own figure still holds.
+    /// its edits are not judged by what a `.diacraft` save writes (`saveable`). The edit's own figure still holds.
     pub fn working_copy() -> Session {
         let mut session = Session::new();
         session.copy = true;
@@ -348,6 +348,11 @@ impl Session {
         self.comment_author = (name, initials);
     }
 
+    /// Takes the name and initials new comments are given from `from`, a session this one takes the place of (a file opened in the window): a setting of the person, not of the drawing.
+    pub fn carry_comment_author_from(&mut self, from: &Session) {
+        self.comment_author = from.comment_author.clone();
+    }
+
     /// Whether a new shape on a page with a theme takes it (Apply Theme to New Shapes, `theme.apply_to_new_shapes`; on at first).
     pub fn apply_theme_to_new_shapes(&self) -> bool {
         self.apply_theme_to_new_shapes
@@ -358,14 +363,13 @@ impl Session {
         self.apply_theme_to_new_shapes = on;
     }
 
-
-    /// The stamp of the drawing's content **as it was when it was read from a foreign file** (a VSDX one), or as the `.diacraft` file it was read from says it: the design's 4.4. It does not
+    /// The stamp of the drawing's content **as it was when it was read from a foreign file** (a VSDX one), or as the `.diacraft` file it was read from says it. It does not
     /// move with an edit, a save or an undo. `None` for a drawing that never came from a foreign file (a new one, one made from a template), and for one whose content could not be fingerprinted.
     ///
-    /// **A VSDX file's stamp is made when it is first asked for** (the pass was a third of the open's time), **and by no save of a VSDX file** (a drawing that is only saved as
+    /// **A VSDX file's stamp is made when it is first asked for** (the pass costs a third of an open's time), **and by no save of a VSDX file** (a drawing that is only saved as
     /// VSDX would pay for a stamp nothing reads): by `Session::content_unchanged` once the drawing is not the document it was read as, and by a Save As to `.diacraft`. It is made from **the
     /// document the drawing was read as, which the pending stamp keeps** (a clone of the `Arc` taken at the open, with no pass), so it does not depend on the baseline a save replaces. The
-    /// pass fingerprints that document, once, only when it fits beside what the process holds ([`crate::nativefile::stamp_fits`], asked at this moment), and gives `None` when it does not,
+    /// pass fingerprints that document, once, only when it fits beside what the process holds (`crate::nativefile::stamp_fits`, asked at this moment), and gives `None` when it does not,
     /// which a model writer reads as edited; and the document is let go of when the stamp is made.
     pub fn content_stamp(&self) -> Option<Stamp> {
         let file = self.source()?;
@@ -418,7 +422,7 @@ impl Session {
         }
     }
 
-    /// Raises the marks of the identifier ledger to the file's own (the design's 4.6): a `.diacraft` file says, for each page, the highest shape `ID` ever given on it, and an `ID` that has been a
+    /// Raises the marks of the identifier ledger to the file's own: a `.diacraft` file says, for each page, the highest shape `ID` ever given on it, and an `ID` that has been a
     /// shape's is not given again, though the shape was deleted before the file was saved. **A ledger raises a mark and never lowers one.**
     pub(crate) fn seed_ledger(&mut self, ledger: &diacraft_native::Ledger) {
         if let Some(state) = self.state.as_mut() {
@@ -543,28 +547,18 @@ impl Session {
     fn follow_parts(&self, after: &mut Document, before: &Document) -> std::result::Result<Followed, crate::draw::Problem> {
         let floor = |page: u32| self.id_floor(page);
         let followed = crate::draw::garden::follow(after, before, &floor)?.and(crate::draw::panel::follow(after, before, &floor)?);
-        #[cfg(any(test, feature = "test-support"))]
-        if let Some(double) = self.follow_double {
-            let notes = double(after, before).map_err(crate::draw::Problem::failed)?;
-            return Ok(followed.and(Followed { notes, put_back: self.follow_put_back, ..Followed::default() }));
+        if let Some(said) = crate::test_support::follow::said(self.follow_hook, after, before) {
+            let (notes, put_back) = said.map_err(crate::draw::Problem::failed)?;
+            return Ok(followed.and(Followed { notes, put_back, ..Followed::default() }));
         }
         Ok(followed)
-    }
-
-    /// Makes the follow rules also do what `double` does, after the program's own rules: for the tests of what the session does with them.
-    #[cfg(any(test, feature = "test-support"))]
-    pub fn set_follow_double(&mut self, double: Option<FollowDouble>) {
-        self.follow_double = double;
-    #[cfg(any(test, feature = "test-support"))]
-    pub fn set_follow_put_back(&mut self, put_back: bool) {
-        self.follow_put_back = put_back;
     }
 
     /// The params `spec` is run with ([`cmd::checked_params`]), if it is enabled.
     fn check<'a>(&self, spec: &CommandSpec, params: &'a Value) -> Result<Cow<'a, Value>> {
         let params = cmd::checked_params(spec, params)?;
         (spec.enabled)(self).map_err(|reason| EngineError::Disabled { cmd: spec.id.to_owned(), reason })?;
-        // A command that changes the drawing does not edit a shape on a locked layer (`cmd/locked.rs`).
+        // A command that changes the drawing does not edit a shape on a locked layer (`cmd/shape/locked.rs`).
         cmd::locked::refuse(self, spec, &params)?;
         Ok(params)
     }
@@ -583,8 +577,8 @@ impl Session {
     /// is checked by the write that sets it (`Document::rename_page`, `Document::add_page`), and a
     /// size is capped by the write that grows it.
     ///
-    /// **What it may grow to.** The count of what the session holds ([`held`]) is held to [`MODEL_MOST`]. A drawing whose Save writes a `.diacraft` file is held to what that save
-    /// writes as well ([`saveable`]), so that what an edit allows can be saved.
+    /// **What it may grow to.** The count of what the session holds (`held`) is held to `MODEL_MOST`. A drawing whose Save writes a `.diacraft` file is held to what that save
+    /// writes as well (`saveable`), so that what an edit allows can be saved.
     ///
     /// Commands make their changes here. Called outside a command, it records the step but adds no
     /// journal entry and has no panic guard.
@@ -593,8 +587,8 @@ impl Session {
     }
 
     /// [`Session::edit`] for an edit that may turn out to change nothing: `f` says with its value whether it changed the document. When it did
-    /// not, the document, the history and the revision stay as they were: no empty undo step, and the drawing is not made unsaved (of
-    /// the M3 review: moving a connector whose two ends are both glued moves nothing).
+    /// not, the document, the history and the revision stay as they were: no empty undo step, and the drawing is not made unsaved (a connector whose two ends are
+    /// both glued moves nothing).
     pub fn edit_if<T>(&mut self, label: &str, f: impl FnOnce(&mut Document) -> Result<(T, bool)>) -> Result<T> {
         self.edit_named(label, f, |_, _| None)
     }
@@ -612,8 +606,8 @@ impl Session {
     }
 
     /// [`Session::edit`] for a command that **records its step even when it leaves the drawing as it was**: Rotate Diagram and Flip Diagram, which the reference application makes a step of
-    /// however little they move (the owner's ruling of 2026-12-10). The step is undone and redone as any other, the revision moves and the drawing is unsaved; inside an undo group
-    /// the group records its step. An edit that fails records nothing, as ever.
+    /// however little they move. The step is undone and redone as any other, the revision moves and the drawing is unsaved;
+    /// inside an undo group the group records its step. An edit that fails records nothing, as ever.
     pub(crate) fn edit_always<T>(&mut self, label: &str, f: impl FnOnce(&mut Document) -> Result<T>) -> Result<T> {
         self.edit_step(label, None, true, |doc| f(doc).map(|value| (value, true)), |_, _| None)
     }
@@ -638,7 +632,7 @@ impl Session {
         let figure = self.model_most.saturating_sub(self.held_by_the_rest()).saturating_sub(self.side.parked_models());
         // The document a pending content stamp keeps is held beside the drawing and its history: a document of the count, never freed by what lets go of a step. (A stamp that has been made since
         // the count was made has let go of it: the count may be more than what is held, and says so.)
-        let mut read = self.kept_read();
+        let read = self.kept_read();
         let state = self.state.as_mut().ok_or_else(|| failed(label, "no document open"))?;
         state.note_read(read.is_some());
         let figure = figure.saturating_add(state.baseline_extra);
@@ -660,94 +654,57 @@ impl Session {
         let setf = crate::setf_note::EditSetf::enter();
         // The reads of containers the edit makes (a move's followers and membership, a fit) share one budget of work (`draw/container/page.rs`).
         let _container_work = crate::draw::container::EditWork::enter();
-        let (value, changed) = match f(&mut next) {
-            Ok(done) => done,
-            Err(refused) => {
-                // The edit made on the copy is thrown away, and a scene it was put right with is the drawing's again (`KeptScenes::sync`).
-                self.route_scenes.sync(&before);
-                return Err(refused);
-            }
-        };
+        let finish = Finish { label, figure, selected, always, before: &before, read, routes: &routes, setf: &setf };
+        // **Every way out of the edit but the commit** leaves the copy behind: a refusal, an edit that leaves the drawing as it was and one that a follow rule puts back. A scene that was
+        // put right with the copy is then the drawing's again (`KeptScenes::sync`).
+        let done = f(&mut next).and_then(|(value, changed)| self.finish_edit(finish, next, value, changed, name));
+        if !matches!(done, Ok((_, true))) {
+            self.route_scenes.sync(&before);
+        }
+        done.map(|(value, _)| value)
+    }
+
+    /// The part of [`Session::edit_step`] after its closure: what follows the edit on its copy `next`, the name and the judgement of the step, and the commit. The `bool` beside the value
+    /// is `true` when `next` is the drawing now. On `false`, or an error, the copy is thrown away.
+    fn finish_edit<T>(
+        &mut self,
+        mut step: Finish<'_>,
+        mut next: Document,
+        value: T,
+        changed: bool,
+        name: impl FnOnce(&Document, &T) -> Option<&'static str>,
+    ) -> Result<(T, bool)> {
         // **An edit that leaves the drawing as it was is no change, whatever it says**: a move by nothing, an end glued to the place it is at, a format to the value it holds
         // and the rest said they changed the drawing (they wrote the cells they were asked to write), recorded a step of the history, moved the revision and made the drawing unsaved,
         // for a drawing that was the same. The copy is compared with the document it was made from ([`same_drawing`]).
-        let changed = always || (changed && !same_drawing(&next, &before));
+        let changed = step.always || (changed && !same_drawing(&next, step.before));
         if !changed {
-            self.route_scenes.sync(&before);
-            return Ok(value);
+            return Ok((value, false));
         }
-        // A shape the edit landed on a connector's route sends the connector round it, in the step of the edit and after any split the edit made.
-        if let Err(problem) = crate::draw::route_landed(&mut next, &before) {
-            self.route_scenes.sync(&before);
-            return Err(problem.into_engine(label));
-        }
-        if let Err(problem) = crate::draw::settle_part_names(&mut next, &before) {
-            // The edit made on the copy is thrown away, and a scene it was put right with is the drawing's again (`KeptScenes::sync`).
-            self.route_scenes.sync(&before);
-            return Err(problem.into_engine(label));
-        }
-        // A design page takes the size and the scale of the largest page that uses it, in the step of the edit.
-        if let Err(problem) = crate::draw::decor::follow_pages(&mut next, &before) {
-            self.route_scenes.sync(&before);
-            return Err(problem.into_engine(label));
-        }
-        // The walls of a floor plan whose page the edit changed are drawn again, joined and opened where doors are, in the step of the edit.
-        if let Err(problem) = crate::draw::floorplan::follow(&mut next, &before) {
-            self.route_scenes.sync(&before);
-            return Err(problem.into_engine(label));
-        }
-        // The parts of a raised bed garden and of an electrical panel that the edit changed follow it, in the step of the edit.
-        let followed = match self.follow_parts(&mut next, &before) {
-            Ok(followed) => followed,
-            Err(problem) => {
-                self.route_scenes.sync(&before);
-                return Err(problem.into_engine(label));
-            }
-        };
+        let followed = self.follow_in_step(&mut next, step.before, step.label)?;
         // A rule may put the drawing back as it was (a breaker that went back to its space): that is no change and no step, and the rule's words are still said. Only a rule that said
         // something, or that says it put the drawing back, is asked about, so that every other edit pays nothing for the comparison.
-        if !always && (followed.put_back || !followed.notes.is_empty()) && same_drawing(&next, &before) {
-            self.route_scenes.sync(&before);
+        if !step.always && (followed.put_back || !followed.notes.is_empty()) && same_drawing(&next, step.before) {
             self.keep_follow_notes(followed.notes);
-            return Ok(value);
+            return Ok((value, false));
         }
-        crate::draw::fields::follow_edit(&before, &mut next);
-        if let Err(problem) = crate::draw::container::follow_edit(&before, &mut next) {
-            self.route_scenes.sync(&before);
-            return Err(problem.into_engine(label));
-        }
-        // members as its members and says so in a note, so the edit is no longer refused for it).
-        let refit = crate::draw::refit_groups(&before, &mut next).map_err(|problem| problem.into_engine(label))?;
-        // The fields of an org chart position's tree that read its data show what the edit gave it, in the step of the edit (provisional).
-        crate::draw::relayout::org_group::refresh_fields_after_edit(&before, &mut next);
-        // And the fields that read what the lists and the groups have just changed (a line glued to a group that is wider now).
-        crate::draw::fields::follow_edit(&shown, &mut next);
-        // The settling of names, the design pages and walls that follow, and the fields can route connectors too: any they left are said in the command's answer, before the refit's.
-        self.keep_left(routes.take_left());
-        self.setf_dropped = self.setf_dropped.saturating_add(setf.take());
+        self.fit_step(&step, &mut next)?;
         // The name of the step is chosen now, by what the edit and the steps after it made of the drawing.
-        let label = match self.group {
-            Some(_) => label,
-            None => match name(&next, &value) {
-                Some(chosen) => {
-                    check_label(chosen)?;
-                    chosen
-                }
-                None => label,
-            },
-        };
-        let plan = match self.plan_edit(label, figure, &before, &next, read.as_ref()) {
-            Ok(plan) => plan,
-            Err(refused) if read.is_some() => {
-                read = None;
-                self.plan_edit(label, figure, &before, &next, None).map_err(|_| refused)?
-        let verdict = match self.judge_saveable(label, &before, &next, read.as_ref(), &plan) {
-            Ok(verdict) => verdict,
-            Err(refused) => {
-                self.route_scenes.sync(&before);
-                return Err(refused);
-            }
-        };
+        step.label = self.step_name(step.label, &next, &value, name)?;
+        let admitted = self.admit(&mut step, &next)?;
+        self.commit_edit(step, next, admitted, followed)?;
+        Ok((value, true))
+    }
+
+    /// Puts the admitted copy `next` in the place of the document and records the step, with the ids and the words of the rules that followed the edit.
+    fn commit_edit(
+        &mut self,
+        step: Finish<'_>,
+        next: Document,
+        (plan, verdict): (held::Plan, Option<saveable::Verdict>),
+        followed: Followed,
+    ) -> Result<()> {
+        let Finish { label, selected, always, before, read, .. } = step;
         let state = self.state.as_mut().ok_or_else(|| failed(label, "no document open"))?;
         state.read_counted = state.read_counted && read.is_some();
         state.doc = Arc::new(next);
@@ -755,7 +712,7 @@ impl Session {
             self.judged.keep(&state.doc, verdict);
         }
         state.held = plan.held;
-        // What the history's own limit of bytes lets go of beyond what the plan did (the oldest undo steps): taken from the count once the command's snapshot has let go of them too.
+        // What the history's own limit of bytes lets go of beyond what the plan did (the oldest undo steps): taken from the count after the record. The command's snapshot keeps them until the command ends.
         let mut cut: Vec<Arc<Document>> = Vec::new();
         match self.group.as_mut() {
             Some(group) => {
@@ -765,8 +722,8 @@ impl Session {
             }
             None => {
                 state.history.drop_oldest_undo(plan.drop_undo);
-                let bytes = crate::odgfile::hold::unshared_bytes(&before, &state.doc);
-                state.history.record_selected(Arc::from(label), before, bytes, selected);
+                let bytes = crate::odgfile::hold::unshared_bytes(before, &state.doc);
+                state.history.record_selected(Arc::from(label), Arc::clone(before), bytes, selected);
                 cut = state.history.take_cut();
             }
         }
@@ -776,9 +733,11 @@ impl Session {
                 state.history.mark_drawing_cut();
             }
         }
-        Session::let_go_in_shadow(&mut self.shadow, plan.drop_undo);
+        // What made room for the model goes from the command's snapshot too, or it would not be freed. What the limits of the history forced out, of steps or of bytes, stays there, so that a command
+        // that fails leaves the history it found; it is freed when the command ends.
+        Session::let_go_in_shadow(&mut self.shadow, plan.drop_undo.saturating_sub(plan.forced));
         if let Some(state) = self.state.as_mut() {
-            Session::credit_history_cut(state, None, &mut self.shadow, cut, true);
+            Session::credit_history_cut(state, None, &self.shadow, cut, true);
         }
         self.publish_held();
         self.revision = self.revision.saturating_add(1);
@@ -786,12 +745,12 @@ impl Session {
             self.note_id(page, id);
         }
         self.keep_follow_notes(followed.notes);
-        Ok(value)
+        Ok(())
     }
 
     /// Runs `f` on a copy of the document and, when it says it changed the document, puts the copy in **as a change that is no undo step**: the drawing's **View settings**, which
-    /// are the window settings (`crate::view`, `window.settings.set`) and the AutoConnect box (`autoconnect.set`). The owner's ruling (2026-11-22, "Unsaved, not undo") and the
-    /// Turning a View setting marks the drawing changed, so a save keeps it and closing asks, and it is not a step of the history, so
+    /// are the window settings (`crate::view`, `window.settings.set`) and the AutoConnect box (`autoconnect.set`):
+    /// turning a View setting marks the drawing changed, so a save keeps it and closing asks, and it is not a step of the history, so
     /// Ctrl+Z goes on undoing the drawing's edits. So, against [`Session::edit_if`]:
     /// - **no step is recorded**, and the redo steps stay. Undo and redo carry what the drawing holds of these settings across ([`Session::step_history`],
     ///   [`crate::view::carry_settings`]), so they leave the settings alone;
@@ -870,7 +829,7 @@ impl Session {
         Ok(f(&edit))
     }
 
-    /// What the guard of a drawing that saves as `.diacraft` says of an edit that the figure admits ([`saveable`]): what to keep of the document it made, or the refusal in words
+    /// What the guard of a drawing that saves as `.diacraft` or as a VSDX file says of an edit that the figure admits ([`saveable`]): what to keep of the document it made, or the refusal in words
     /// (`None`: a drawing that does not save so). Nothing is changed.
     fn judge_saveable(
         &mut self,
@@ -880,10 +839,7 @@ impl Session {
         read: Option<&Arc<Document>>,
         plan: &held::Plan,
     ) -> Result<Option<saveable::Verdict>> {
-        if self.copy || !saveable::saves_as_diacraft(self.source()) {
-            return Ok(None);
-        }
-        let judged = saveable::Judged { before, next };
+        let Some(judged) = saveable::to_judge(self.source(), before, next).filter(|_| !self.copy) else { return Ok(None) };
         let mut work = saveable::Work::default();
         // The room a save has beside what the process holds, as the edit leaves it: the count of the drawing moves by what the edit adds, and what the others hold is as it is.
         let now = self.held_memory().total();
@@ -891,20 +847,11 @@ impl Session {
         let after = if plan.held.bytes >= kept { now.saturating_add(plan.held.bytes - kept) } else { now.saturating_sub(kept - plan.held.bytes) };
         let said = self.with_edit(label, before, next, read, |edit| {
             saveable::judge(self.save_room, &self.judged, &judged, || held::enlarges(edit, plan.added).is_some(), &mut work)
-                .and_then(|verdict| saveable::room_to_save(now, after).map(|()| verdict))
+                .and_then(|verdict| saveable::room_to_save(&verdict, now, after).map(|()| verdict))
         })?;
-        self.save_checks = self.save_checks.saturating_add(work.checks);
-        self.save_walks = self.save_walks.saturating_add(work.walks);
-        said.map(Some).map_err(|refused| {
-            let why = match refused {
-                saveable::Refused::TooLarge(what) => format!(
-                    "the edit was not made, because the drawing would be too large to save as a DiaCraft file ({what}). Save the drawing as a .vsdx file, or split it into smaller \
-                     drawings. Nothing was changed"
-                ),
-                saveable::Refused::PastCap((what, most)) => format!("the edit was not made, because a DiaCraft file holds at most {most} {what}. Nothing was changed"),
-            };
-            failed(&shown(label), why)
-        })
+        (self.save_checks, self.save_walks) = (self.save_checks.saturating_add(work.checks), self.save_walks.saturating_add(work.walks));
+        self.judged.pages_made = self.judged.pages_made.saturating_add(work.made);
+        said.map(Some).map_err(|refused| failed(&shown(label), saveable::refusal_words(refused, judged.vsdx)))
     }
 
     /// **What the session holds of the model**, at the least: the open document, its undo and redo steps and the documents a save keeps, by the allocations they hold between
@@ -913,15 +860,6 @@ impl Session {
     /// again, whole, when it passes the figure an edit may leave. `None` with no document.
     pub fn model_held(&self) -> Option<u64> {
         self.state.as_ref().map(|s| s.held.bytes)
-    }
-
-    /// What the session keeps of the routing scenes of the pages its edits have routed on, as accounted (`draw/route_scene.rs`): `0` until an edit routes. It is in the session's hold on
-    /// the process's ledger, beside [`Session::published_held`] and not in it.
-    pub fn route_scene_held(&self) -> u64 {
-    /// What the session has told the process that it holds: [`Session::model_held`] as it was after the last edit, undo, redo, group, failed command, open or save, `0` with no
-    /// document. The tests hold it to the count after every one of them; the process-wide handle of reads the same figure.
-    pub fn published_held(&self) -> u64 {
-        self.published
     }
 
     /// **Tells the process what the session holds**: after anything that moved the count (an edit, an undo, a redo, a group, a failed command put back, an open, a save), the
@@ -967,12 +905,17 @@ impl Session {
         docs.extend(read.as_deref());
         docs.extend(state.history.undo_documents().chain(state.history.redo_documents()).map(|d| &**d));
         docs.extend(self.group.as_ref().map(|g| &*g.start));
-        Some(held_bytes_of(docs, u64::MAX))
+        Some(held::held_bytes_with_stand_ins(docs))
     }
 
     /// The open document.
     pub fn document(&self) -> Option<&Document> {
         self.state.as_ref().map(|s| &*s.doc)
+    }
+
+    /// The open document, or the refusal for `cmd` when none is open.
+    pub(crate) fn document_or(&self, cmd: &str) -> Result<&Document> {
+        self.document().ok_or_else(|| failed(cmd, "no document open"))
     }
 
     /// Identifies the current model for a deferred operation without keeping the drawing alive. An empty handle means there is no drawing. Compare with
@@ -1017,7 +960,7 @@ impl Session {
 
     /// The file the open document was read from: its path and bytes as they were read. `None` when there is no document, or it was made
     /// by `file.new`. Undo and redo do not change it: they move the document, and the file is what it was opened from. **A new drawing keeps no
-    /// file's bytes** (NP10): a drawing made from a template, a built-in one or a template file, has `None` too, and its model carries
+    /// file's bytes**: a drawing made from a template, a built-in one or a template file, has `None` too, and its model carries
     /// everything the template held. A caller that wants the drawing's file asks [`Session::path`].
     pub fn source(&self) -> Option<&OpenFile> {
         self.state.as_ref().and_then(|s| s.source.as_ref())
@@ -1054,7 +997,7 @@ impl Session {
 
     /// Whether the drawing has changes that are not saved: the document is not the one the file holds. A frontend shows this in the title and
     /// asks before it discards the document. `false` with no document. A drawing from `file.new` is not unsaved until it is edited; undo back
-    /// to the saved state makes it clean again. **A View setting turned makes it unsaved** though it is no undo step ([`Session::edit_view`], [`Session::edit_snap_setting`]: the window
+    /// to the saved state makes it clean again. **A View setting turned makes it unsaved** though it is no undo step (`Session::edit_view`, `Session::edit_snap_setting`: the window
     /// settings, the AutoConnect box and the Snap & Glue options), and an undo back to the saved state is clean only when the settings are the saved ones too.
     pub fn is_dirty(&self) -> bool {
         self.state.as_ref().is_some_and(State::is_unsaved)
@@ -1145,20 +1088,13 @@ impl Session {
     /// again, and a `Sheet.<id>!` that the delete left dangling would name the new shape.
     pub(crate) fn mark_saved(&mut self, doc: &Arc<Document>, source: OpenFile, baseline: Document) {
         let recorded = std::mem::take(&mut self.recorded);
-        // **No pass is made here** (the blocker of the re-review): a stamp that is still pending keeps the document the drawing was read as, so the baseline that is about to
+        // **No pass is made here**: a stamp that is still pending keeps the document the drawing was read as, so the baseline that is about to
         // be replaced is not the thing the stamp depends on, and a save of a VSDX file that nothing asks the stamp of pays for none.
         if let Some(state) = self.state.as_mut() {
-            if let Some(old) = state.baseline.clone() {
-                for page in old.pages.iter() {
-                    if let Some((highest, _)) = crate::draw::page_stats(&old, page.id) {
-                        let mark = state.given_ids.entry(page.id).or_insert(0);
-                        *mark = (*mark).max(highest);
-                    }
-                }
-            }
+            state.keep_given_ids();
             // The model of the drawing is the one that was read, and what it took is what the next read leaves room for: the file that is written is its bytes only.
             let model = state.source.as_ref().map_or(0, OpenFile::model_bytes);
-            // The stamp of the content as it was read from a foreign file is the drawing's, not the file's: **a save does not move it** (the design's 4.4), so the file written has it still.
+            // The stamp of the content as it was read from a foreign file is the drawing's, not the file's: **a save does not move it**, so the file written has it still.
             let carried = state.source.as_ref().map(|old| old.content_stamp_cell().clone());
             let source = match carried {
                 Some(stamp) if source.content_stamp_cell().value().is_none() && !source.content_stamp_cell().is_pending() => {
@@ -1170,29 +1106,28 @@ impl Session {
             state.untitled_stencil = false;
             state.baseline = Some(Arc::new(baseline));
             state.clean = Arc::clone(doc);
-            record_on(state, recorded);
+            let written = Arc::clone(&state.doc);
+            state.record(recorded);
+            self.judged.saved(&written, state);
         }
-        // The model a save reads its file as is held beside the drawing (a model of its own, which shares nothing with it), and the one that was held before it is let go of: the
+        // The model a save reads its file as is held beside the drawing (it shares what is equal with it: `baseline`), and the one that was held before it is let go of: the
         // count is made again, whole, at the cost of the save.
         self.recount();
     }
 
     /// Takes from the count what the steps the history let go of by its own limits free ([`held::credit_cut`]), and lets those documents go. `group_start` is the document an undo
-    /// group began from. **The running command's snapshot holds the steps too** (it keeps the history to put back if the command fails): when the steps are the oldest undo
-    /// steps (`oldest_undo`: an edit that recorded a step) the snapshot lets go of them first, as it does for what a plan lets go of, so that what they free is freed now; in any other
-    /// case (an undo or a redo that cut a step of the other direction, a change of the limits) it holds them until the command ends, and the count says it may be more than what is held.
+    /// group began from. **The running command's snapshot holds the steps too** (it keeps the history to put back if the command fails), and keeps them until the command ends, so that a
+    /// command that fails leaves the history it found. When the steps are the oldest undo steps (`oldest_undo`: an edit that recorded a step) what they free is credited now, ahead of the end of
+    /// the command that frees it; in any other case (an undo or a redo that cut a step of the other direction, a change of the limits) it is not, and the count says it may be more than what is held.
     fn credit_history_cut(
         state: &mut State,
         group_start: Option<&Arc<Document>>,
-        shadow: &mut Option<Snapshot>,
+        shadow: &Option<Snapshot>,
         cut: Vec<Arc<Document>>,
         oldest_undo: bool,
     ) {
         if cut.is_empty() {
             return;
-        }
-        if oldest_undo {
-            Session::let_go_in_shadow(shadow, cut.len());
         }
         let mut kept: Vec<&Arc<Document>> = vec![&state.clean, &state.doc];
         kept.extend(group_start);
@@ -1206,9 +1141,10 @@ impl Session {
         state.held = held;
     }
 
-    /// Lets go of the oldest `n` undo steps in what the running command put aside, as the session did: a step that the snapshot still held would not be freed, and what the count
-    /// credits for it would not be. **The steps are then gone if the command fails** (the drawing and its other steps are put back, and the count with them, which may be more than what
-    /// is then held: it is marked so, and made again whole when it passes the figure).
+    /// Lets go of the oldest `n` undo steps in what the running command put aside, as the session did to make room for the model: a step that the snapshot still held would not be freed, and what
+    /// the count credits for it would not be. **The steps are then gone if the command fails** (the drawing and its other steps are put back, and the count with them, which may be more than what
+    /// is then held: it is marked so, and made again whole when it passes the figure). A step that a limit of the history forces out, of steps or of bytes, is not one of them: the snapshot keeps it
+    /// until the command ends.
     fn let_go_in_shadow(shadow: &mut Option<Snapshot>, n: usize) {
         if n == 0 {
             return;
@@ -1223,13 +1159,13 @@ impl Session {
     fn recount(&mut self) {
         let Some(bytes) = self.model_held_exact() else { return };
         let read = self.kept_read();
-        // What the model a save keeps adds to the count: the count with it, less the count without it (it shares nothing with the rest). **The document a pending stamp keeps is of the
+        // What the model a save keeps adds to the count: the count with it, less the count without it (what it shares with the drawing is in both). **The document a pending stamp keeps is of the
         // count without it**: it is not the model a save keeps, and the process counts what it holds beside the file's own model.
         let without = self.state.as_ref().map(|state| {
             let mut docs: Vec<&Document> = vec![&*state.doc, &*state.clean];
             docs.extend(read.as_deref());
             docs.extend(state.history.undo_documents().chain(state.history.redo_documents()).map(|d| &**d));
-            held_bytes_of(docs, u64::MAX)
+            held::held_bytes_with_stand_ins(docs)
         });
         if let Some(state) = self.state.as_mut() {
             state.read_counted = read.is_some();
@@ -1239,7 +1175,7 @@ impl Session {
         self.publish_held();
     }
 
-    /// The `ID` a new shape on `page` must be above (of the M3 review): the highest the session has given on the page, and the highest
+    /// The `ID` a new shape on `page` must be above: the highest the session has given on the page, and the highest
     /// the page holds in the file the session saved from or last saved to (its baseline). The page's own highest `ID` is taken by the command
     /// that makes the shape. `0` when there is none.
     pub fn id_floor(&self, page: u32) -> u32 {
@@ -1267,8 +1203,6 @@ impl Session {
         self.master_update_caps
     }
 
-    /// Gives an Update of a master window caps of its own, lower than the design's, for the tests of what a refusal says.
-    #[cfg(any(test, feature = "test-support"))]
     /// Notes that shape `id` was given on `page`: no later shape gets it ([`Session::id_floor`]).
     pub fn note_id(&mut self, page: u32, id: u32) {
         if let Some(state) = self.state.as_mut() {
@@ -1355,16 +1289,10 @@ impl Session {
         self.state.as_ref().map(|s| &s.history)
     }
 
-    /// Gives the open document's history other limits: `steps` and `bytes` in each direction ([`History::set_limits`]). A frontend that has less memory than
-    /// the default is made for lowers them; a new or opened document starts with the defaults again.
-            Session::credit_history_cut(state, self.group.as_ref().map(|g| &g.start), &mut self.shadow, cut, false);
-        }
-    }
-
     /// A number that moves whenever the document does: a frontend redraws when it differs from the one
     /// it drew. A command that fails or only reads leaves it alone, and **so does one that turns a window setting or the AutoConnect box** (`window.settings.set`, `autoconnect.set`,
-    /// [`Session::edit_view`]): a setting of these is no part of what the page is drawn or read from, and the drawing is changed all the same ([`Session::is_dirty`]). **A Snap & Glue
-    /// option moves it** though it is no undo step (`snap.set`, [`Session::edit_snap_setting`]): it decides which targets the snap reads.
+    /// `Session::edit_view`): a setting of these is no part of what the page is drawn or read from, and the drawing is changed all the same ([`Session::is_dirty`]). **A Snap & Glue
+    /// option moves it** though it is no undo step (`snap.set`, `Session::edit_snap_setting`): it decides which targets the snap reads.
     pub fn revision(&self) -> u64 {
         self.revision
     }
@@ -1404,11 +1332,16 @@ impl Session {
     /// A top-level command: a panic is caught and an error from it undoes what it did, so the
     /// session is as it was before, and a panic is reported as [`EngineError::Internal`].
     fn run_guarded(&mut self, cmd: &str, run: impl FnOnce(&mut Session) -> Result<Value>) -> Result<Value> {
-        self.shadow =
-            Some(Snapshot { state: self.state.clone(), revision: self.revision, stencils: self.stencils.clone(), side: self.side.snapshot() });
+        self.shadow = Some(Snapshot {
+            state: self.state.clone(),
+            revision: self.revision,
+            stencils: self.stencils.clone(),
+            side: self.side.snapshot(),
+            settings: self.personal_settings(),
+        });
         self.depth = 1;
         // The readers the command makes (the commands' own, the snap's, the format planners') take the steps for the cells that hold a formula and no saved value from one budget, the
-        // command's, and not each from a budget of its own (`draw/worked.rs`).
+        // command's, and not each from a budget of its own (`draw/sheet/worked.rs`).
         let _worked = crate::draw::worked::WorkedBudget::new(crate::draw::worked::WORKED_STEPS).enter();
         // What the command holds and reads is counted on the session's budget, in every helper it calls (`crate::memory::current`), and not on the process's: the process's for a session of the
         // program, and the test's own for a session that was made on one.
@@ -1438,9 +1371,10 @@ impl Session {
 
     /// Puts back what a failed command may have changed.
     fn restore(&mut self, snapshot: Snapshot) {
-        let Snapshot { state, revision, stencils, side } = snapshot;
+        let Snapshot { state, revision, stencils, side, settings } = snapshot;
         self.revision = revision;
         self.stencils = stencils;
+        self.put_back_personal_settings(settings);
         match side {
             None => {
                 self.state = state;
@@ -1475,10 +1409,10 @@ impl Session {
         let selected = if undo { state.history.next_undo_selected().cloned() } else { None };
         let stepped = if undo { state.history.undo(current, bytes) } else { state.history.redo(current, bytes) };
         let (label, doc) = stepped.ok_or_else(|| failed(cmd, if undo { state.history.undo_refusal() } else { state.history.redo_refusal() }))?;
-        state.doc = crate::view::carry_settings(doc, &settings);
+        state.doc = self.judged.carried(doc, |doc| crate::view::carry_settings(doc, &settings));
         // The history's limit of bytes may have let a step go as it took the other direction's: what that frees is taken from the count.
         let cut = state.history.take_cut();
-        Session::credit_history_cut(state, None, &mut self.shadow, cut, false);
+        Session::credit_history_cut(state, None, &self.shadow, cut, false);
         // The routing scenes are put right with the document gone back to or on to, and the edit after it is not told of what the step did.
         self.route_scenes.sync(&state.doc);
         self.revision = self.revision.saturating_add(1);
@@ -1487,8 +1421,6 @@ impl Session {
         Ok((label, selected))
     }
 
-    #[cfg(feature = "test-support")]
-    #[cfg(feature = "test-support")]
     /// Makes `doc` the document, with a fresh history. The old document is gone.
     pub(crate) fn replace_document(&mut self, cmd: &str, doc: Document) -> Result<()> {
         if self.group.is_some() {
@@ -1515,7 +1447,7 @@ impl Session {
         self.clipboard_goes_with_the_drawing();
         self.revision = self.revision.saturating_add(1);
         // The reads kept for the snap are of the drawing that is gone: the revision has moved, so none would be found, but each holds a page's index and targets (megabytes for a
-        // page of thousands of shapes), and nothing would drop them until another read took their page (of the re-review).
+        // page of thousands of shapes), and nothing would drop them until another read took their page.
         self.reads.clear();
     }
 
@@ -1548,6 +1480,7 @@ impl Session {
     pub(crate) fn replace_document_from(&mut self, cmd: &str, doc: Document, source: OpenFile) -> Result<()> {
         self.replace_document(cmd, doc)?;
         if let Some(state) = self.state.as_mut() {
+            self.judged.took(&state.doc, &source);
             state.attach(source);
         }
         self.publish_held();
@@ -1598,18 +1531,18 @@ impl Session {
             }
         };
         let read = self.kept_read();
-        // A group whose edits left the drawing as it was (a cell written and written back, a shape moved and moved back) is no change either: it is taken back, with its revision, and
-        // records no step (for the cells of the sheet commands).
+        // A group whose edits left the drawing as it was (a cell written and written back) is no change either: it is taken back and records no step. A setting it turned is no edit and
+        // stays: the revision then stays one past the one before, since what a frontend read of the settings for it is not the drawing's; else the revision goes back too.
         if result.is_ok()
             && group.as_ref().is_some_and(|g| g.edited && !g.keep)
-            && self.state.as_ref().is_some_and(|state| same_drawing(&state.doc, &before))
+            && let Some((revision, baseline)) = self.group_baseline(&before, revision)
         {
             // The count is the one the group began with, exactly, when no undo step was let go of to make room for its edits (they hold nothing now that the document before is back).
             let kept = self.state.as_mut().is_some_and(|state| {
                 state.note_read(read.is_some());
                 state.history.undo_len() >= undo_start
             });
-            self.undo_group(before, revision, group.map(|g| g.held), kept);
+            self.undo_group(baseline, revision, group.map(|g| g.held), kept);
             return result;
         }
         match (result, self.state.as_mut()) {
@@ -1628,8 +1561,8 @@ impl Session {
                     let bytes = crate::odgfile::hold::unshared_bytes(&before, &state.doc);
                     state.history.record(Arc::from(label), before, bytes);
                     let cut = state.history.take_cut();
-                    Session::let_go_in_shadow(&mut self.shadow, drop_undo);
-                    Session::credit_history_cut(state, None, &mut self.shadow, cut, true);
+                    // The steps `after_group` lets go of are the ones the limit of steps forces, and the record may let go of more for their bytes: the command's snapshot keeps them all, as for an edit.
+                    Session::credit_history_cut(state, None, &self.shadow, cut, true);
                 }
                 self.publish_held();
                 Ok(value)
@@ -1640,6 +1573,13 @@ impl Session {
                 Err(e)
             }
         }
+    }
+
+    /// The drawing the group began from with the settings the drawing holds now, when the group's edits left nothing else changed, and the revision it then has.
+    fn group_baseline(&self, before: &Arc<Document>, revision: u64) -> Option<(u64, Arc<Document>)> {
+        let state = self.state.as_ref()?;
+        let baseline = crate::view::carry_settings(Arc::clone(before), &crate::view::HeldSettings::of(&state.doc));
+        same_drawing(&state.doc, &baseline).then(|| (revision.saturating_add(u64::from(!Arc::ptr_eq(&baseline, before))), baseline))
     }
 
     /// Takes back a group's edits. They made no history steps, and undo, redo and a new document are
@@ -1666,41 +1606,11 @@ impl Session {
     }
 }
 
-fn same_drawing(a: &Document, b: &Document) -> bool {
-    a == b
-}
-
 impl Default for Session {
     fn default() -> Self {
         Session::new()
     }
 }
-
-/// **A save records its time**: on the drawing that was saved, on the one in the session and on what the next save compares with, all as the file holds it. It is no edit:
-/// the drawing is clean afterwards when it was before. A step of the history keeps its own time, and undo and redo give it the drawing's (`view::carry_settings`). A drawing that was what
-/// its stamp said before the save gave it a time is stamped again over the drawing with the time: the time is no edit of it.
-fn record_on(state: &mut State, recorded: Recorded) {
-    if let Some(at) = recorded.at {
-        let same = Arc::ptr_eq(&state.doc, &state.clean);
-        state.clean = crate::view::with_modified(Arc::clone(&state.clean), Some(&at));
-        state.doc = if same { Arc::clone(&state.clean) } else { crate::view::with_modified(Arc::clone(&state.doc), Some(&at)) };
-        state.baseline = state.baseline.take().map(|held| crate::view::with_modified(held, Some(&at)));
-    }
-    if let Some(restamp) = recorded.restamp
-        && let Some(source) = state.source.take()
-    {
-        let cell = match restamp {
-            Restamp::Pending => {
-                let cell = ContentStamp::pending();
-                cell.keep(Arc::clone(&state.doc));
-                cell
-            }
-            Restamp::Known(stamp) => ContentStamp::known(stamp),
-        };
-        state.source = Some(source.with_content_stamp_cell(cell));
-    }
-}
-
 
 /// Every name that enters the history comes through `edit` or `grouped`, and passes this: the rule page
 /// names follow ([`diacraft_doc::check_text`]), so a control character in a name a command was given
@@ -1709,6 +1619,14 @@ fn check_label(label: &str) -> Result<()> {
     diacraft_doc::check_text(label).map_err(|problem| failed(&shown(label), format!("the undo step name {problem}")))
 }
 
-/// What is held that a read of a file leaves room for ([`Session::held_memory`]).
 #[cfg(test)]
+#[path = "../../../unit-tests/crates/engine/src/session/tests.rs"]
 mod tests;
+
+#[cfg(any(test, feature = "test-support"))]
+#[path = "../../../unit-tests/crates/engine/src/session/seams.rs"]
+mod seams;
+
+#[cfg(any(test, feature = "test-support"))]
+#[path = "../../../unit-tests/crates/engine/src/session/probes.rs"]
+mod probes;

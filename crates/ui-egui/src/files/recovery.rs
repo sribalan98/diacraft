@@ -1,19 +1,23 @@
 //! Desktop AutoRecover. Timers use the testable window clock; package work is a worker job.
 
+mod cleaning;
+mod running;
+mod store;
+
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, Weak, mpsc};
 use std::time::Duration;
 
 use diacraft_engine::doc::Document;
+use diacraft_engine::file_access::{Access, ScopeHandle, allow_entry};
 use diacraft_engine::prefs::recent::{TimeZone, Timestamp, when_text};
 use egui::{Context, Id, RichText};
 
 use crate::app::DiacraftApp;
-use crate::prefs_host::{DEFAULT_RECOVERY_MINUTES, MOST_RECOVERY_MINUTES};
-use crate::theme::{self, Tokens, size};
-
-mod store;
+use crate::host::prefs_host::{DEFAULT_RECOVERY_MINUTES, MOST_RECOVERY_MINUTES};
+use crate::window::theme::{self, Tokens, size};
+use cleaning::Cleaning;
+use running::Running;
 use store::{Deadline, Record, Slot, Snapshot};
 
 /// How long a window that closes waits for the store's lock to take its copy away (the store's lock is held by a window that writes a copy, at most one at a time and
@@ -148,7 +152,6 @@ impl DiacraftApp {
     pub(crate) fn recovery_modal_open(&self) -> bool {
         self.recovery.offers_open
     }
-
 
     /// The window's recovery as the window state says it: the minutes between copies (0: off), how many copies the list holds and whether its card is open.
     pub(crate) fn recovery_state(&self) -> serde_json::Value {
@@ -462,13 +465,13 @@ impl DiacraftApp {
             }
             ui.add_space(6.0);
             ui.horizontal(|ui| {
-                crate::widgets::dialog_help(ui, "recovery", None);
+                crate::window::widgets::dialog_help(ui, "recovery", None);
                 let button = ui.add(egui::Button::new(words("Later", &t)).min_size(egui::vec2(84.0, 26.0)));
                 seen.push(("recovery.later".to_owned(), button.rect, true));
                 later = button.clicked();
             });
         });
-        crate::ask::keep_centred(ctx, modal.response.rect);
+        crate::dialogs::ask::keep_centred(ctx, modal.response.rect);
         for (name, rect, enabled) in seen {
             self.note(name, rect, enabled);
         }
@@ -480,14 +483,16 @@ impl DiacraftApp {
             && let Some(record) = self.recovery.records.get(index).cloned()
         {
             self.recovery.error = None;
-            self.recovery_work(ctx, move || if discard { discard_copy(&root, record) } else { open_copy(&root, record) });
+            // The thread works under the automation roots of the press: a program's reaches only the copies inside them.
+            let scope = ScopeHandle::capture();
+            self.recovery_work(ctx, move || scope.run(|| if discard { discard_copy(&root, record) } else { open_copy(&root, record) }));
         }
     }
+}
+
 /// Runs `job` on a thread of its own.
 fn start_thread(job: Box<dyn FnOnce() + Send>) -> std::io::Result<()> {
     std::thread::Builder::new().name("diacraft-recovery".to_owned()).spawn(job).map(drop)
-}
-
 }
 
 /// Takes the slot out of the place it was handed in.
@@ -497,7 +502,8 @@ fn take_slot(place: &Mutex<Option<Slot>>) -> Option<Slot> {
 
 /// What a press of Discard does, on the worker: a copy that is gone already is discarded.
 fn discard_copy(root: &Path, record: Record) -> Finished {
-    let result = store::discard(root, &record).map_err(|why| why.to_string());
+    let allowed = allow_entry(&record.drawing, Access::Write).map_err(|refusal| refusal.to_string());
+    let result = allowed.and_then(|_| store::discard(root, &record).map_err(|why| why.to_string()));
     Finished::Discard { path: record.drawing, result }
 }
 
@@ -573,10 +579,10 @@ fn left_marked(result: std::io::Result<()>) {
     }
 }
 
-struct Cleaning(Arc<AtomicUsize>);
-struct Running(Arc<AtomicUsize>);
-impl Cleaning {
-    fn spawn(&self, work: impl FnOnce() -> std::io::Result<()> + Send + 'static) {
-    fn wait(&self, until: Deadline) -> bool {
 #[cfg(test)]
+#[path = "../../../../unit-tests/crates/ui-egui/src/files/recovery/tests.rs"]
 mod tests;
+
+#[cfg(any(test, feature = "test-support"))]
+#[path = "../../../../unit-tests/crates/ui-egui/src/files/recovery/seams.rs"]
+mod seams;

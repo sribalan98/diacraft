@@ -1,6 +1,9 @@
 use diacraft_container::xml::{El, parse};
 
 use super::*;
+use crate::read::error::ReadError;
+
+pub(super) const TREE: &str = "<svg><g class=\"a b\" id=\"g\"><rect id=\"r\" class=\"c\" style=\"stroke: red\"/></g></svg>";
 
 /// The path to the element with `id` in the tree, the root first.
 fn path_to<'a>(el: &'a El, id: &str, path: &mut Vec<&'a El>) -> bool {
@@ -12,7 +15,7 @@ fn path_to<'a>(el: &'a El, id: &str, path: &mut Vec<&'a El>) -> bool {
     false
 }
 
-fn declared(css: &str, xml: &str, id: &str) -> Vec<(String, String)> {
+pub(super) fn declared(css: &str, xml: &str, id: &str) -> Vec<(String, String)> {
     let root = parse(xml.as_bytes()).unwrap();
     let mut path = Vec::new();
     assert!(path_to(&root, id, &mut path), "no element {id}");
@@ -24,8 +27,6 @@ fn declared(css: &str, xml: &str, id: &str) -> Vec<(String, String)> {
     found.sort();
     found
 }
-
-const TREE: &str = "<svg><g class=\"a b\" id=\"g\"><rect id=\"r\" class=\"c\" style=\"stroke: red\"/></g></svg>";
 
 #[test]
 fn a_rule_reaches_by_type_class_id_attribute_child_and_descendant() {
@@ -81,7 +82,4 @@ fn a_compound_with_two_different_ids_matches_nothing() {
         assert!(declared("#a#r{fill:red}", &xml, id).is_empty(), "id {id}");
     }
     assert_eq!(declared("#r#r{fill:red}", "<svg><rect id=\"r\"/></svg>", "r"), [("fill", "red")].map(|(k, v)| (k.to_owned(), v.to_owned())));
-}
-
-#[test]
 }

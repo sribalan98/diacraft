@@ -12,16 +12,13 @@ use std::sync::Arc;
 
 use diacraft_doc::{Cell, CellAddr, RowKey, Shape, Sheet, Value};
 
-use super::family_software_notation::masters;
-use super::group_master::{Factor, MemberFrame, MemberSpec};
-use super::kit::{self, GRID3, SIDES};
-use super::{
+use crate::stencil::family_software_notation::masters;
+use crate::stencil::group_master::{Factor, MemberFrame, MemberSpec};
+use crate::stencil::kit::{self, GRID3, SIDES};
+use crate::stencil::{
     CharRow, ConnectorLook, Dress, FieldDef, FieldKind, Flag, LineEnd, MasterSpec, More, Outline, Route, TextBox, TextSpec, drop_factor, number_text,
     pt,
 };
-
-#[cfg(test)]
-mod tests;
 
 /// The formula of an end that reads the Shape Data row `$row`: a number for each of the four words, as [`end_number`] has them, and 0 for any other text.
 macro_rules! end_formula {
@@ -49,7 +46,7 @@ macro_rules! relationship {
                 BEGIN_FORMULA, Cardinality, ConnectorLook, Dress, END_FORMULA, FieldDef, Flag, LineEnd, More, PATTERN_FORMULA, Route, fields,
             };
 
-            pub(super) const LOOK: ConnectorLook = ConnectorLook {
+            pub(in crate::stencil) const LOOK: ConnectorLook = ConnectorLook {
                 route: Route::RightAngle,
                 ..ConnectorLook::plain(
                     LineEnd::Formula { formula: BEGIN_FORMULA, value: Cardinality::$begin.number() },
@@ -58,7 +55,7 @@ macro_rules! relationship {
             };
             static DATA: [FieldDef; 3] = fields(Cardinality::$begin.word(), Cardinality::$end.word());
             static DRESS: Dress = Dress { line_pattern: Some(Flag::Formula(PATTERN_FORMULA)), data: &DATA, ..Dress::NONE };
-            pub(super) static MORE: More = More { dress: Some(&DRESS), hidden: false, brings: &[] };
+            pub(in crate::stencil) static MORE: More = More { dress: Some(&DRESS), hidden: false, brings: &[] };
         }
     };
 }
@@ -86,7 +83,7 @@ const NOTE_LINK: ConnectorLook = ConnectorLook { pattern: 2, route: Route::Strai
 
 // ---- the entities ---------------------------------------------------------------------------------------------------------------------
 
-/// The tint of an entity's header band: the theme's accent, lightened to 70 percent, or our blue (the design's section 4.7) when there is no theme.
+/// The tint of an entity's header band: the theme's accent, lightened to 70 percent, or our blue when there is no theme.
 const HEADER_FILL: &str = "MSOTINT(THEMEVAL(\"AccentColor\",RGB(58,127,192)),70)";
 
 const RECT: &[(f64, f64)] = &[(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)];
@@ -108,6 +105,7 @@ static KEYS_MORE: More = More { dress: Some(&ENTITY_DRESS), hidden: true, brings
 
 /// The header (0.4 inch), the keys (0.35) and the attributes (0.75): 1.5 inches in all.
 const KEYS_FRAMES: [MemberFrame; 3] = kit::compartments([0.4, 0.35, 0.75]);
+
 static KEYS_MEMBERS: [MemberSpec; 3] = [
     MemberSpec { name: "Attributes", frame: KEYS_FRAMES[2], outline: Outline::Polygon(RECT), points: &[], dress: Some(&ATTRIBUTES_DRESS) },
     MemberSpec { name: "Keys", frame: KEYS_FRAMES[1], outline: Outline::Polygon(RECT), points: &[], dress: Some(&KEYS_DRESS) },
@@ -116,7 +114,7 @@ static KEYS_MEMBERS: [MemberSpec; 3] = [
 
 /// The masters in the order the Shapes window lists them: the reference's six with DiaCraft's extras (Note after Primary Key Separator; One to One, One to Many, Many to Many
 /// and Note Link after Relationship), and Entity with Keys, hidden: folded into Entity, it stays for the drawings that hold it.
-pub(super) static MASTERS: [MasterSpec; 12] = [
+pub(in crate::stencil) static MASTERS: [MasterSpec; 12] = [
     masters::CROWS_FOOT_ENTITY,
     masters::CROWS_FOOT_ENTITY_WITH_ATTRIBUTES,
     masters::CROWS_FOOT_ATTRIBUTE,
@@ -125,7 +123,7 @@ pub(super) static MASTERS: [MasterSpec; 12] = [
     MasterSpec {
         identity: (SERIES, 3),
         id: "crows-foot.note",
-        name: super::names::master("crows-foot.note"),
+        name: crate::stencil::names::master("crows-foot.note"),
         width: 1.4,
         height: 0.8,
         outline: Outline::Code { build: kit::note, text: TextBox::FULL },
@@ -135,7 +133,7 @@ pub(super) static MASTERS: [MasterSpec; 12] = [
     MasterSpec {
         identity: (SERIES, 4),
         id: "crows-foot.relationship",
-        name: super::names::master("crows-foot.relationship"),
+        name: crate::stencil::names::master("crows-foot.relationship"),
         width: 36.07 / 25.4,
         height: 0.0,
         outline: Outline::Connector(relationship::LOOK),
@@ -145,7 +143,7 @@ pub(super) static MASTERS: [MasterSpec; 12] = [
     MasterSpec {
         identity: (SERIES, 5),
         id: "crows-foot.one-to-one",
-        name: super::names::master("crows-foot.one-to-one"),
+        name: crate::stencil::names::master("crows-foot.one-to-one"),
         width: 1.5,
         height: 0.0,
         outline: Outline::Connector(one_to_one::LOOK),
@@ -155,7 +153,7 @@ pub(super) static MASTERS: [MasterSpec; 12] = [
     MasterSpec {
         identity: (SERIES, 6),
         id: "crows-foot.one-to-many",
-        name: super::names::master("crows-foot.one-to-many"),
+        name: crate::stencil::names::master("crows-foot.one-to-many"),
         width: 1.5,
         height: 0.0,
         outline: Outline::Connector(one_to_many::LOOK),
@@ -165,7 +163,7 @@ pub(super) static MASTERS: [MasterSpec; 12] = [
     MasterSpec {
         identity: (SERIES, 7),
         id: "crows-foot.many-to-many",
-        name: super::names::master("crows-foot.many-to-many"),
+        name: crate::stencil::names::master("crows-foot.many-to-many"),
         width: 1.5,
         height: 0.0,
         outline: Outline::Connector(many_to_many::LOOK),
@@ -175,7 +173,7 @@ pub(super) static MASTERS: [MasterSpec; 12] = [
     MasterSpec {
         identity: (SERIES, 8),
         id: "crows-foot.note-link",
-        name: super::names::master("crows-foot.note-link"),
+        name: crate::stencil::names::master("crows-foot.note-link"),
         width: 1.5,
         height: 0.0,
         outline: Outline::Connector(NOTE_LINK),
@@ -185,7 +183,7 @@ pub(super) static MASTERS: [MasterSpec; 12] = [
     MasterSpec {
         identity: (SERIES, 2),
         id: "crows-foot.entity-with-keys",
-        name: super::names::master("crows-foot.entity-with-keys"),
+        name: crate::stencil::names::master("crows-foot.entity-with-keys"),
         width: 2.0,
         height: 1.5,
         outline: Outline::Group { members: &KEYS_MEMBERS, text: TextBox::FULL },
@@ -194,7 +192,7 @@ pub(super) static MASTERS: [MasterSpec; 12] = [
     },
 ];
 
-// ---- the entities as lists (the owner's ruling Q-CROWSFOOT-HOW (a), 2026-12-08) -------------------------------------------------
+// ---- the entities as lists -------------------------------------------------
 //
 // Entity and Entity With Attributes are classifier lists as UML Class's are (`draw::container::items`): a drop makes a Primary Key Attribute, a Primary Key Separator and two
 // Attributes, which stand on the page as shapes of their own (`hooks::uml_lists`), and an Attribute dropped on an entity joins it. The entity holds the name in a header band whose height is
@@ -211,13 +209,28 @@ const ATTRIBUTE_IN: f64 = 14.11 / 25.4;
 /// A cardinality: the minimum and the maximum of one side of a relationship, the four words of the fixed list. The masters name two of the four as the words they start with; the tests and the proof
 /// of the number table read the rest.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[allow(dead_code, reason = "the masters start with two of the four words: the tests and the proof of the line-end numbers read the others")]
-#[allow(dead_code, reason = "`ALL` and `of_word` are read by the tests and by `end_number`, which the proof of the line-end numbers reads")]
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "the masters start with two of the four words: the tests and the proof of the line-end numbers read the others")
+)]
+pub(in crate::stencil) enum Cardinality {
+    ExactlyOne,
+    ZeroOrOne,
+    OneOrMany,
+    ZeroOrMany,
+}
+
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "`ALL` and `of_word` are read by the tests and by `end_number`, which the proof of the line-end numbers reads")
+)]
 impl Cardinality {
     /// The four, in the order of the fixed list.
-    pub(super) const ALL: [Cardinality; 4] = [Cardinality::ExactlyOne, Cardinality::ZeroOrOne, Cardinality::OneOrMany, Cardinality::ZeroOrMany];
+    pub(in crate::stencil) const ALL: [Cardinality; 4] =
+        [Cardinality::ExactlyOne, Cardinality::ZeroOrOne, Cardinality::OneOrMany, Cardinality::ZeroOrMany];
 
     /// The word, as the Shape Data field holds it.
+    pub(in crate::stencil) const fn word(self) -> &'static str {
         match self {
             Cardinality::ExactlyOne => "Exactly one",
             Cardinality::ZeroOrOne => "Zero or one",
@@ -228,6 +241,7 @@ impl Cardinality {
 
     /// The line-end number of the cardinality (the table): exactly one 25 (two crossbars), zero or one 30 (a crossbar and a disc), one or many 28 (a fork and a crossbar), zero or many 29
     /// (a fork and a disc). The mark nearest the entity is the maximum and the farther one the minimum.
+    pub(in crate::stencil) const fn number(self) -> u8 {
         match self {
             Cardinality::ExactlyOne => 25,
             Cardinality::ZeroOrOne => 30,
@@ -237,18 +251,21 @@ impl Cardinality {
     }
 
     /// The cardinality a word names, if it is one of the four, spelled as the list spells it.
-    pub(super) fn of_word(word: &str) -> Option<Cardinality> {
+    pub(in crate::stencil) fn of_word(word: &str) -> Option<Cardinality> {
         Cardinality::ALL.into_iter().find(|c| c.word() == word)
     }
 }
 
 /// The line-end number of a cardinality word (the table, [`Cardinality::number`]). **A text that is none of the four words is 0, no mark**: a fixed list set to text no item matches shows no
 /// variant, whatever its length. The formulas of the masters ([`BEGIN_FORMULA`], [`END_FORMULA`]) say the same, and a test holds the two together.
-#[allow(
+#[cfg_attr(
+    not(test),
+    expect(
         dead_code,
         reason = "the formulas of the masters say the same numbers: the tests hold the two together and the proof of the line-end numbers reads this one"
+    )
 )]
-pub(super) fn end_number(word: &str) -> u8 {
+pub(in crate::stencil) fn end_number(word: &str) -> u8 {
     Cardinality::of_word(word).map_or(0, Cardinality::number)
 }
 
@@ -281,7 +298,7 @@ const fn fields(begin: &'static str, end: &'static str) -> [FieldDef; 3] {
 
 /// What an entity and its items add to what the family writes (ours): the header's height and the name's block in it, the Resize List handle on the right edge, and an
 /// item's height that follows its words and its place (`User.ItemIndex`, -1 out of any list).
-pub(super) fn finish(id: &str, shape: &mut Shape) {
+pub(in crate::stencil) fn finish(id: &str, shape: &mut Shape) {
     match id {
         "crows-foot.entity" | "crows-foot.entity-with-attributes" => finish_entity(shape),
         "crows-foot.attribute" => finish_item(shape, ATTRIBUTE_IN),
@@ -341,7 +358,7 @@ fn finish_item(shape: &mut Shape, alone: f64) {
 
 /// The search words of the master with this id, space separated, or `""`. Plain English: what the figure is called elsewhere and what it is used for, and the names of the
 /// inventory's sample list for the notation (C77: Entity, Attribute, Relationship, Primary Key Attribute, Primary Key Separator) that its purpose serves.
-pub(super) fn keywords(master_id: &str) -> &'static str {
+pub(in crate::stencil) fn keywords(master_id: &str) -> &'static str {
     match master_id {
         "crows-foot.entity" => "table record row attribute attributes column entity relationship diagram database",
         "crows-foot.entity-with-keys" => "primary key attribute separator pk keys table record entity column",
@@ -354,3 +371,7 @@ pub(super) fn keywords(master_id: &str) -> &'static str {
         _ => "",
     }
 }
+
+#[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/engine/src/stencil/families/drawn/crows_foot/tests.rs"]
+mod tests;

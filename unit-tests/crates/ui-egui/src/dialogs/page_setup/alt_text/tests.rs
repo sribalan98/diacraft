@@ -1,3 +1,8 @@
+use super::*;
+
+use diacraft_engine::draw::alt_text::Part;
+
+pub(super) fn part(text: &str, length: usize) -> Part {
     Part { text: text.to_owned(), length, from: diacraft_engine::doc::alt_text::Where::Own, formula: None, protected: false }
 }
 
@@ -13,4 +18,3 @@ fn only_a_text_that_was_changed_is_sent_and_a_page_with_nothing_changed_sends_no
     alt.description.shown.clear();
     assert!(alt.command(3).is_none(), "typed back to what it was");
 }
-

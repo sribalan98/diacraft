@@ -1,3 +1,15 @@
+//! What a picture's header says of its size and format.
+
+use super::bytes::{be32, le_i32, le16, le32};
+use super::{Format, Info, MAX_PICTURE_PIXELS, PIXELS_PER_INCH, WORDS_FORMATS, cut_short, jpeg_size, no_size, sniff, tiff_size};
+use crate::draw::Problem;
+
+/// What a picture's header says of it. Refused, in words, for bytes of no format, a header cut short, a size of 0 and a picture of more than [`MAX_PICTURE_PIXELS`] pixels.
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_precision_loss,
+    reason = "le16 values are 16-bit, a raster side is at most MAX_PICTURE_PIXELS (16,777,216), and a frame difference of two 32-bit values is below 2^32, exact in f64"
+)]
 pub fn inspect(bytes: &[u8]) -> Result<Info, Problem> {
     if bytes.is_empty() {
         return Err(Problem::bad("the file is empty"));
@@ -84,4 +96,3 @@ pub fn inspect(bytes: &[u8]) -> Result<Info, Problem> {
         Format::Svg => Err(Problem::bad(format!("the file is an SVG drawing, which is not taken here: it takes {WORDS_FORMATS}"))),
     }
 }
-

@@ -1,3 +1,7 @@
+use egui::{Rect, pos2};
+
+use super::super::{ARROW_GAP, ARROW_GAP_SELECTED, arrows_of};
+use super::Side;
 
 #[test]
 fn an_arrow_is_beyond_the_selection_handles_and_the_four_are_alike() {
@@ -15,4 +19,3 @@ fn an_arrow_is_beyond_the_selection_handles_and_the_four_are_alike() {
         assert!(by(Side::Right).zone.contains(pos2(b.right() + 2.0, b.center().y)));
     }
 }
-

@@ -1,3 +1,10 @@
+//! A pattern master built: its page, how big a unit of it is on paper, and its shapes.
+
+use kurbo::{Affine, BezPath, PathEl, Point, Rect, Vec2};
+
+use super::{Along, Part, Polyline, Tiling, Why};
+use crate::frames::limits::{MAX_PATTERN_COPIES, MAX_PATTERN_PIECES};
+
 /// The most points a line's path is flattened to for laying copies along it: past it the line is solid.
 const MAX_LINE_POINTS: usize = 100_000;
 
@@ -104,60 +111,104 @@ impl Tile {
             return Err(Why::Unusable);
         }
         let lines = polylines(path, tolerance)?;
-        // Counted before any copy is made.
+        // Counted before any copy is made: one that is cut at its outline's corners counts as its pieces.
         let mut total = 0.0;
         for line in &lines {
-            total += match along {
-                Along::Stretched => (line.length() / length).round().max(1.0),
-                _ => (line.length() / length).ceil(),
-            };
+            let (count, _) = spacing(along, line.length(), length);
+            total += if count <= 1.0 && line.closes() { (line.points.len() - 1) as f64 } else { count };
         }
         if !total.is_finite() || total > MAX_PATTERN_COPIES as f64 || total * self.rows_each() as f64 > MAX_PATTERN_PIECES as f64 {
             return Err(Why::TooMany);
         }
-        let half = self.height / 2.0;
         let mut out = Vec::new();
         for line in &lines {
             let len = line.length();
             if len <= 0.0 {
                 continue;
             }
-            let (count, step) = match along {
-                Along::Stretched => {
-                    let n = (len / length).round().max(1.0);
-                    (n as usize, len / n)
-                }
-                _ => ((len / length).ceil() as usize, length),
-            };
-            for c in 0..count {
+            let (count, step) = spacing(along, len, length);
+            // A copy that covers the whole of a closed outline has no chord: it is cut at the outline's corners and each piece is laid along its own edge.
+            if count <= 1.0 && line.closes() {
+                self.lay_along_edges(line, k, step, &mut out);
+                continue;
+            }
+            for c in 0..count as usize {
                 let s0 = c as f64 * step;
                 let s1 = (s0 + step).min(len);
-                let (p0, p1) = (line.at(s0), line.at(s1));
-                let chord = p1 - p0;
-                let span = chord.hypot();
-                if !(span.is_finite() && span > 1.0e-12) {
-                    continue;
-                }
-                let u = chord / span;
-                let n = Vec2::new(-u.y, u.x);
-                // A whole copy is stretched to its chord; the last of a tiled line, shorter than the master, keeps its length and is cut where the line ends.
-                let cut = s1 - s0 < step - 1.0e-9;
-                let sx = if cut { k } else { span / self.width };
-                let place = Affine::new([u.x * sx, u.y * sx, n.x * k, n.y * k, p0.x - n.x * k * half, p0.y - n.y * k * half]);
-                let clip = cut.then(|| {
-                    let margin = self.height + self.width + self.reach.width() + self.reach.height();
-                    Rect::new(self.reach.x0 - margin, self.reach.y0 - margin, span / k, self.reach.y1 + margin)
-                });
-                out.push((place, clip));
+                out.extend(self.lay_on_chord(line, (s0, s1), k, step));
             }
         }
         if out.is_empty() {
-            // A closed subpath stretched to one copy starts and ends on the same point, so no copy is made: the caller strokes the line plainly.
-            return Err(Why::Unusable);
+            return Err(Why::NoLength);
         }
         Ok(out)
     }
+
+    /// The copy from `s0` to `s1` along `line`, turned to the chord between them: a whole copy is stretched to its chord; the last of a tiled line, shorter than the master, keeps its
+    /// length and is cut where the line ends. `None` for a stretch with no chord.
+    fn lay_on_chord(&self, line: &Polyline, (s0, s1): (f64, f64), k: f64, step: f64) -> Option<(Affine, Option<Rect>)> {
+        let p0 = line.at(s0);
+        let chord = line.at(s1) - p0;
+        let span = chord.hypot();
+        if !(span.is_finite() && span > 1.0e-12) {
+            return None;
+        }
+        let cut = s1 - s0 < step - 1.0e-9;
+        let sx = if cut { k } else { span / self.width };
+        let place = self.place(p0, chord / span, (sx, k));
+        let clip = cut.then(|| {
+            let margin = self.margin();
+            Rect::new(self.reach.x0 - margin, self.reach.y0 - margin, span / k, self.reach.y1 + margin)
+        });
+        Some((place, clip))
+    }
+
+    /// The one copy that covers all of the closed `line`, a piece for each edge: each turned to its edge and clipped to the stretch of the tile that lies on it. `step` is the
+    /// length of line the copy takes, which is at least the line's.
+    fn lay_along_edges(&self, line: &Polyline, k: f64, step: f64, out: &mut Vec<(Affine, Option<Rect>)>) {
+        let len = line.length();
+        let cut = len < step - 1.0e-9;
+        let sx = if cut { k } else { len / self.width };
+        let margin = self.margin();
+        for (ends, along) in line.points.windows(2).zip(line.at.windows(2)) {
+            let (&[a, b], &[from, to]) = (ends, along) else { continue };
+            let edge = to - from;
+            if edge <= 1.0e-12 {
+                continue;
+            }
+            let u = (b - a) / edge;
+            // Tile inch `from / sx` lies on the edge's start. What the tile draws past its own two ends stays with the first and the last piece.
+            let x0 = if from > 1.0e-12 { from / sx } else { self.reach.x0 - margin };
+            let x1 = if to < len - 1.0e-9 || cut { to / sx } else { self.reach.x1 + margin };
+            out.push((self.place(a - u * from, u, (sx, k)), Some(Rect::new(x0, self.reach.y0 - margin, x1, self.reach.y1 + margin))));
+        }
+    }
+
+    /// The transform of the tile's frame to paper for a copy that starts at `start` and runs along the unit vector `u`, `sx` paper inches to a tile unit along it and `sy` across,
+    /// the middle of the tile's height on the line.
+    fn place(&self, start: Point, u: Vec2, (sx, sy): (f64, f64)) -> Affine {
+        let n = Vec2::new(-u.y, u.x);
+        let origin = start - n * (sy * self.height / 2.0);
+        Affine::new([u.x * sx, u.y * sx, n.x * sy, n.y * sy, origin.x, origin.y])
+    }
+
+    /// Farther than a copy's drawing reaches past a side it is not cut at.
+    fn margin(&self) -> f64 {
+        self.height + self.width + self.reach.width() + self.reach.height()
+    }
 }
+
+/// The copies a subpath of `len` takes of a tile `length` long, and how far apart they start: a stretched pattern fits a whole number of them, at least one.
+fn spacing(along: Along, len: f64, length: f64) -> (f64, f64) {
+    match along {
+        Along::Stretched => {
+            let n = (len / length).round().max(1.0);
+            (n, len / n)
+        }
+        _ => ((len / length).ceil(), length),
+    }
+}
+
 /// The subpaths of `path` as polylines true to `tolerance`, a closed one back to its start; at most [`MAX_LINE_POINTS`] points in all.
 fn polylines(path: &BezPath, tolerance: f64) -> Result<Vec<Polyline>, Why> {
     let mut out: Vec<Polyline> = Vec::new();
@@ -204,3 +255,6 @@ fn polylines(path: &BezPath, tolerance: f64) -> Result<Vec<Polyline>, Why> {
     Ok(out)
 }
 
+#[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/render/src/painting/fill/custom_pattern/tile/tests.rs"]
+mod tests;

@@ -1,5 +1,5 @@
-//! Insert › New Page › **Background Page...** opens Page Setup on Page Properties for a background page that is not made yet (the census's
-//! F375 point). The dialog shows Type Background, the name Background-N (the first N no page is called by), the background None, the drawing's units and a quiet,
+//! Insert › New Page › **Background Page...** opens Page Setup on Page Properties for a background page that is not made yet.
+//! The dialog shows Type Background, the name Background-N (the first N no page is called by), the background None, the drawing's units and a quiet,
 //! clear "Open page in new window" box; OK adds the page with what the draft holds, in one undo step, and Cancel and Esc add nothing. `page.add` itself, from a script, never opens a
 //! dialog. The fixture is a US drawing (inches), so the units are pinned.
 
@@ -8,7 +8,7 @@ use egui::{Key, Modifiers, Rect};
 use egui_kittest::kittest::{NodeT, Queryable};
 use serde_json::{Value, json};
 
-use crate::editing::{key, type_text};
+use crate::edit::text::editing::{key, type_text};
 use crate::support::{Rest, Window, click, drawing_window, press, run_command};
 
 fn pages(w: &Window) -> Vec<(u32, String, bool, Option<u32>)> {
@@ -55,7 +55,7 @@ fn opened() -> Window {
 fn type_name(w: &mut Window, text: &str) {
     let at = rect_of(w, "pagesetup.name").center();
     click(w, at);
-    key(w, Key::A, crate::saving::ctrl());
+    key(w, Key::A, crate::files::saving::ctrl());
     type_text(w, text);
 }
 
@@ -198,7 +198,7 @@ fn a_name_changed_in_the_draft_is_the_new_pages_name() {
 }
 
 /// Type Foreground in the draft makes a page that is not a background; the name the dialog offered when it opened stays, whatever the Type is switched to
-/// (owner ruling 2026-12-12, census part 60 addendum 1), and so does a name the person typed.
+/// and so does a name the person typed.
 #[test]
 fn foreground_in_the_draft_adds_a_page_that_is_not_a_background() {
     let mut w = opened();
@@ -313,7 +313,7 @@ fn the_units_are_the_drawings() {
     assert_eq!(draft(&w)["units"], "Millimeters");
 }
 
-/// CodeRabbit s5-13 #11: OK makes the new page with the setup the dialog showed, though a program changed the page it started from while the dialog was open.
+/// OK makes the new page with the setup the dialog showed, though a program changed the page it started from while the dialog was open.
 #[test]
 fn ok_gives_the_new_page_the_setup_the_dialog_showed() {
     let mut w = opened();
@@ -341,7 +341,7 @@ fn ok_gives_the_new_page_the_setup_the_dialog_showed() {
 #[test]
 #[ignore = "writes pictures of the new page's name to BGNAME_SHOTS, for a person to look at"]
 fn a_look_at_the_name_of_a_new_page_when_the_type_is_switched() {
-    use crate::stencils::{Textures, paint, save_png};
+    use crate::stencils::stencils::{Textures, paint, save_png};
     let dir = std::path::PathBuf::from(std::env::var_os("BGNAME_SHOTS").expect("BGNAME_SHOTS names the folder to write to"));
     std::fs::create_dir_all(&dir).unwrap();
     let textures = Textures::default();

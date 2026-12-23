@@ -1,3 +1,8 @@
+//! A line being written: its fields in order.
+
+use std::fmt::Write as _;
+
+use super::{Alias, BANNER, Coordinate, Does, FileMaster, JOIN, Local, Master, Member, Opens, Says, Size, Stencil, Top, Written, number, value};
 
 /// A line being written: its fields in order.
 struct Line(String);
@@ -23,11 +28,18 @@ impl Line {
         }
     }
 
+    pub(super) fn size(&mut self, key: &str, size: Option<Size>) -> Result<(), String> {
         match size {
             Some(size) => self.pair(key, &size_text(size)?),
             None => Ok(()),
         }
     }
+
+    pub(super) fn end(self, out: &mut String) {
+        out.push_str(&self.0);
+        out.push('\n');
+    }
+}
 
 /// An alias as it is written: [`JOIN`] where a small letter is followed by a capital.
 fn apart(key: &str) -> Result<String, String> {
@@ -44,6 +56,8 @@ fn apart(key: &str) -> Result<String, String> {
         out.push(c);
     }
     Ok(out)
+}
+
 fn size_text(size: Size) -> Result<String, String> {
     Ok(format!("{}:{}", number(size.0)?, number(size.1)?))
 }
@@ -355,4 +369,3 @@ pub fn write(s: &Stencil) -> Result<String, String> {
     }
     Ok(out)
 }
-

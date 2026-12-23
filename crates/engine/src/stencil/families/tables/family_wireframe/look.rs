@@ -67,11 +67,10 @@ pub(in crate::stencil) struct Look {
     pub lock_text_edit: bool,
     /// `ObjType` on drop (0 for the app deciding).
     pub obj_type: u8,
+    /// `GlueType` on drop (0 for the default).
+    pub glue_type: u8,
     /// `User.msvStructureType`: a container or a list.
     pub structure: Option<&'static str>,
-    /// The count of members the spec records (M4); 0 for a shape of one piece.
-    #[allow(dead_code, reason = "a transcription the family's tests compare the drawings with")]
-    pub members: u8,
     /// The words the members hold on drop, as the spec lists them (a placeholder of DiaCraft's own where the reference has a sentence, `FIELD` for a value worked out).
     pub texts: &'static [&'static str],
     pub menu: &'static [Menu],
@@ -100,6 +99,8 @@ pub(in crate::stencil) struct FieldPart {
     pub format: &'static str,
     /// Characters that follow the field in the text.
     pub after: &'static str,
+}
+
 /// A drawing function of a stencil: it writes the figure of a master into the kit.
 pub(in crate::stencil) type Draw = fn(&Wf, &mut Kit);
 
@@ -140,7 +141,7 @@ pub(in crate::stencil) fn text(t: &str) -> Cell {
     Cell::constant(Value::from_text(t)).with_unit("STR")
 }
 
-/// Our rule, M6 records the pin and the size of a block, not where the pin stands in it: a block whose middle at the pin would start left of the box stands with its left
+/// **Block place** (ours, M6 records the pin and the size of a block, not where the pin stands in it): a block whose middle at the pin would start left of the box stands with its left
 /// edge at the pin (a notification's message, flush left); any other is centred on its pin.
 fn left_anchored(x: f64, w: f64) -> bool {
     x - w / 2.0 < 0.0
@@ -180,6 +181,13 @@ pub(in crate::stencil) fn finish(wf: &'static Wf, draw: Draw, units: Units, shap
     let mut pen = Pen::new(&wf.facts);
     let one_d = wf.facts.one_d();
     pen.line_points(look.line_pt);
+    set_outline_line(&mut pen, look, one_d);
+    set_fill(&mut pen, look, one_d);
+    set_look(&mut pen, look);
+    let mut kit = Kit::new(pen, wf);
+    draw(wf, &mut kit);
+    let Kit { mut pen, mut styles, mut fields, mut spacing, bullet, .. } = kit;
+    let group = arrange_members(&mut pen, look, &mut styles, &mut fields, &mut spacing);
     figure::apply(pen, shape);
     for (at, style) in styles {
         if let Some(child) = shape.children.get_mut(at) {
@@ -213,10 +221,18 @@ pub(in crate::stencil) fn finish(wf: &'static Wf, draw: Draw, units: Units, shap
     menu(look, sheet);
     data(look, sheet);
     let _ = units;
+}
+
+/// Sets the outline's line pattern: an outline that fills is drawn with the wireframe's line where the observation reads none.
+fn set_outline_line(pen: &mut Pen, look: &Look, one_d: bool) {
     // An outline that fills (a bar, a menu, an icon) is drawn with the wireframe's line where the observation reads none, so that it shows; words alone (no fill, no line)
     // keep no line.
     let lined = look.line_pattern != 0 || (look.fill_pattern != 0 && !one_d);
     pen.number("LinePattern", if lined { 1.0 } else { 0.0 });
+}
+
+/// Sets the fill pattern and the wireframe's colours: a line drops with no fill, and a gradient fill is written solid.
+fn set_fill(pen: &mut Pen, look: &Look, one_d: bool) {
     // A line drops with no fill of its own; a fill read as a gradient (25 to 40) is written solid, which every picture draws.
     let fill = match look.fill_pattern {
         0 => 0.0,
@@ -226,9 +242,16 @@ pub(in crate::stencil) fn finish(wf: &'static Wf, draw: Draw, units: Units, shap
     pen.number("FillPattern", if one_d { 0.0 } else { fill });
     pen.set("LineColor", Cell::with_formula(kit::LINE, None));
     pen.set("FillForegnd", Cell::with_formula(kit::PAPER, None));
+}
+
+/// Sets the observed look's cells: its object type, text lock and state rows.
+fn set_look(pen: &mut Pen, look: &Look) {
     // An observed rounding is drawn in the outline's own geometry (a tile draws no `Rounding` cell): see the drawing functions.
     if look.obj_type != 0 {
         pen.number("ObjType", f64::from(look.obj_type));
+    }
+    if look.glue_type != 0 {
+        pen.number("GlueType", f64::from(look.glue_type));
     }
     if look.lock_text_edit {
         pen.number("LockTextEdit", 1.0);
@@ -236,17 +259,21 @@ pub(in crate::stencil) fn finish(wf: &'static Wf, draw: Draw, units: Units, shap
     for (name, value) in look.users {
         pen.user(name, UserValue::Number(figure::E::N(*value)));
     }
-    let mut kit = Kit::new(pen, wf);
-    draw(wf, &mut kit);
-    let Kit { mut pen, styles, fields, spacing, bullet, .. } = kit;
+}
+
+/// Draws a group's members over its figure, gives the group its words member last, or gives a plain shape its text.
+fn arrange_members(
+    pen: &mut Pen,
+    look: &Look,
+    styles: &mut Vec<(usize, kit::Style)>,
+    fields: &mut [(usize, Vec<FieldPart>)],
+    spacing: &mut [(usize, &'static str)],
+) -> bool {
     let group = !pen.members.is_empty();
     // A group's members draw over its own figure, which a group draws over them otherwise (`DisplayMode` 1).
     if group && !pen.paths.is_empty() {
         pen.members_over();
     }
-    let mut styles = styles;
-    let mut fields = fields;
-    let mut spacing = spacing;
     if group {
         if let Words::Text(words) = look.words
             && !pen.members.iter().any(|m| m.text == Some(words))
@@ -271,13 +298,13 @@ pub(in crate::stencil) fn finish(wf: &'static Wf, draw: Draw, units: Units, shap
                         i
                     }
                 };
-                for (i, _) in &mut styles {
+                for (i, _) in styles.iter_mut() {
                     *i = remap(*i);
                 }
-                for (i, _) in &mut fields {
+                for (i, _) in fields.iter_mut() {
                     *i = remap(*i);
                 }
-                for (i, _) in &mut spacing {
+                for (i, _) in spacing.iter_mut() {
                     *i = remap(*i);
                 }
             }
@@ -295,6 +322,7 @@ pub(in crate::stencil) fn finish(wf: &'static Wf, draw: Draw, units: Units, shap
             pen.length(name, formula);
         }
     }
+    group
 }
 
 /// Writes a cell of a master being built. The names are the builder's own, so the model refuses none; a write it does refuse (a row a drawing
@@ -342,8 +370,6 @@ fn data(look: &Look, sheet: &mut Sheet) {
     for (row, format) in look.formats {
         put(sheet, &CellAddr::in_row("Property", None, RowKey::name(row), "Format"), text(format));
     }
-}
-
 }
 
 /// Gives `shape` a text of fields, each reading its formula, and the `Field` section that holds them.

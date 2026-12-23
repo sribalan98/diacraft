@@ -52,6 +52,7 @@ fn the_ratios_of_the_vectors_are_worked_out_as_they_say() {
 /// A ratio that overflows, underflows or is not a number makes no scaling and says why; a size past the cap does too.
 #[test]
 fn a_ratio_or_a_size_that_is_not_usable_is_said_in_words() {
+    for (master, page) in [(1.0e300, 1.0e-300), (1.0e-300, 1.0e300), (f64::NAN, 1.0), (1.0, f64::NAN), (f64::INFINITY, 1.0), (1.0, 0.0), (0.0, 1.0)] {
         let s = Scaling::of(master, page);
         assert!(!s.beyond() && s.factor().is_none(), "{master}/{page}");
         assert!(s.note().is_some_and(|n| n.contains("not scaled") && n.contains("not a number")), "{master}/{page}: {:?}", s.note());
@@ -72,3 +73,5 @@ fn no_scale_is_followed_when_none_is_asked() {
     let none = Scaling::none();
     assert!(!none.beyond() && none.factor().is_none() && none.note().is_none());
     assert_eq!(none.scale(123.456), Some(123.456));
+    assert_eq!(none.scale(f64::INFINITY), Some(f64::INFINITY), "a value that is not scaled is passed on as it is: the caller's own checks refuse it");
+}

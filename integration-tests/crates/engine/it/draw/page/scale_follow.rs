@@ -1,4 +1,4 @@
-//! Three bugs that found around the drawing scale.
+//! Three faults around the drawing scale.
 //!
 //! 1. **A one-dimensional shape read from an `.odg` on a scaled page held its text block in the master's numbers** (`TxtWidth` 1.5 where the drawing units are 150 at 1:100). The save left the
 //!    cells of a label out of a connector with no text, so the shape read again inherited the cached values of its master's own cells, which are the master's size.
@@ -11,16 +11,15 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use diacraft_doc::{CellAddr, Document, Member, Owner, Resolved, Resolver, RowKey, ShapeRef, SheetRef};
-use diacraft_engine::Session;
 use diacraft_engine::stencil::{all_masters, find_stencil, stencils};
+use diacraft_engine::{Session, schedule::seams::follows_another};
 use diacraft_testkit::package::{MasterSpec, PageSpec, VsdxBuilder};
 use serde_json::{Value, json};
 
-use crate::edit::{doc, id_of};
-use crate::figure_scale::{drop_on, first_page, lengths_of, near, page_at};
-use crate::stencil_open::Dir;
-use crate::{check_session, run};
-
+use crate::draw::shapes::edit::{doc, id_of};
+use crate::stencil::model::figure_scale::{drop_on, first_page, lengths_of, near, page_at};
+use crate::stencil::store::stencil_open::Dir;
+use crate::{check_session, for_a_sweep, run};
 
 /// One test for each shipped stencil that holds a one-dimensional master, so that nextest runs the sweep in parallel and each test stays well under the 120-second limit. The guard below holds
 /// the list to the catalogue: a stencil that holds such a master without a line here fails, a stencil with none is not listed, and so does an id here that the catalogue no longer ships.
@@ -41,7 +40,7 @@ macro_rules! sweep_per_stencil {
             let listed: BTreeSet<&str> = SWEPT_STENCILS.iter().copied().collect();
             let swept: BTreeSet<&str> = stencils()
                 .iter()
-                .filter(|s| s.masters().iter().any(|m| m.is_connector() && !diacraft_engine::schedule::follows_another(m.id)))
+                .filter(|s| s.masters().iter().any(|m| m.is_connector() && !follows_another(m.id)))
                 .map(|s| s.id)
                 .collect();
             let missing: Vec<&str> = swept.difference(&listed).copied().collect();
@@ -317,7 +316,7 @@ fn resize_wider(s: &mut Session, id: u32, k: f64) -> bool {
 fn one_d_lengths(stencil: &str, k: f64) -> BTreeMap<&'static str, (Session, u32)> {
     let spec = find_stencil(stencil).unwrap_or_else(|| panic!("no built-in stencil {stencil}"));
     let mut out = BTreeMap::new();
-    for master in spec.masters().iter().filter(|spec| spec.is_connector() && !diacraft_engine::schedule::follows_another(spec.id)) {
+    for master in spec.masters().iter().filter(|spec| spec.is_connector() && !follows_another(spec.id)) {
         let mut s = page_at(k);
         let r = drop_on(&mut s, master.id);
         if !r["master"].is_null() {
@@ -331,7 +330,7 @@ fn one_d_lengths(stencil: &str, k: f64) -> BTreeMap<&'static str, (Session, u32)
 /// The one-dimensional masters the stencil `stencil` holds, by id: the sweep's coverage, and the guard's idea of which stencils have one.
 fn one_d_masters(stencil: &str) -> Vec<&'static str> {
     let spec = find_stencil(stencil).unwrap_or_else(|| panic!("no built-in stencil {stencil}"));
-    spec.masters().iter().filter(|spec| spec.is_connector() && !diacraft_engine::schedule::follows_another(spec.id)).map(|spec| spec.id).collect()
+    spec.masters().iter().filter(|spec| spec.is_connector() && !follows_another(spec.id)).map(|spec| spec.id).collect()
 }
 
 /// **The first bug, one stencil.** A line dropped at 1:100 holds its text block in drawing units (`TxtWidth` 150 for a line 150 long); read from an `.odg` it held the master's numbers (1.5).
@@ -340,15 +339,9 @@ fn sweep(stencil: &str) {
     let lines = one_d_masters(stencil);
     assert!(!lines.is_empty(), "{stencil}: the sweep covers the stencil: {} one-dimensional masters", lines.len());
     let mut failed: Vec<String> = Vec::new();
-    let (mut counted, mut refused) = (0, 0);
+    let mut counted = 0;
     for k in [100.0, 20.0, 8.0, 2.0, 0.05] {
         for (id, (mut s, shape)) in one_d_lengths(stencil, k) {
-            // A one-dimensional group is refused by an `.odg` save in words, with nothing lost (`odg_limits`).
-            if crate::odg_limits::LINE_GROUPS.contains(&id) {
-                crate::odg_limits::assert_refused_without_loss(id, crate::odg_limits::LINE_GROUP);
-                refused += 1;
-                continue;
-            }
             counted += 1;
             let before = lengths_of(doc(&s), shape);
             assert!(before.contains_key("TxtWidth"), "{id} at 1:{k}: the dropped line holds a text block");
@@ -369,9 +362,10 @@ fn sweep(stencil: &str) {
             }
         }
     }
-    assert!(counted + refused > 0, "{stencil}: the sweep covers the stencil's lines: {counted} checked and {refused} refused");
+    assert!(counted > 0, "{stencil}: the sweep covers the stencil's lines");
     assert!(failed.is_empty(), "{stencil}: {} drops differ after a trip through an .odg:\n{}", failed.len(), failed.join("\n"));
 }
+
 /// What a cell of a shape of the first page is, by inheritance.
 fn number(d: &Document, id: u32, cell: &str) -> f64 {
     let at = d.find_shape(Owner::Page(first_page(d)), id).unwrap_or_else(|| panic!("no shape {id}"));
@@ -442,7 +436,7 @@ fn every_master_is_dropped_at(k: f64) {
             && spec.report().is_none()
             && spec.built().is_none()
             && !spec.is_pattern_only()
-            && !diacraft_engine::schedule::follows_another(spec.id)
+            && !follows_another(spec.id)
     }) {
         let mut s = page_at(k);
         match s.execute("shape.drop", &json!({"master": spec.id, "page": 1, "x": 5.3, "y": 4.1})) {
@@ -743,7 +737,7 @@ fn a_master_formula_that_names_a_shape_the_instance_lacks_is_the_constant_of_its
 fn every_group_master_read_from_an_odg_names_its_own_group_in_the_formulas_it_holds() {
     let mut groups = 0;
     let mut failed: Vec<String> = Vec::new();
-    for spec in all_masters().filter(|spec| spec.is_group() && !diacraft_engine::schedule::follows_another(spec.id)) {
+    for spec in all_masters().filter(|spec| spec.is_group() && !follows_another(spec.id)) {
         let dir = Dir::new();
         let mut s = page_at(100.0);
         let r = drop_on(&mut s, spec.id);
@@ -753,8 +747,8 @@ fn every_group_master_read_from_an_odg_names_its_own_group_in_the_formulas_it_ho
         groups += 1;
         let id = id_of(&r);
         let page = first_page(doc(&s));
-        crate::embellishments::upright_odg_group(&mut s, page, id, spec.id);
-        let t = reopened(&mut s, &dir, "sweep.odg");
+        crate::stencil::families::embellishments::upright_odg_group(&mut s, page, id, spec.id);
+        let t = reopened(for_a_sweep(&mut s), &dir, "sweep.odg");
         let read = first_shape(&t);
         let bad = differences(&snap_of(doc(&s), id), &snap_of(doc(&t), read));
         if !bad.is_empty() {
@@ -965,7 +959,7 @@ fn a_uml_class_read_from_an_odg_grows_with_its_compartments_and_they_stay_inside
 fn every_group_master_read_from_an_odg_and_made_twice_as_wide_has_the_member_frames_of_the_drawing_never_saved() {
     let mut groups = 0;
     let mut failed: Vec<String> = Vec::new();
-    for spec in all_masters().filter(|spec| spec.is_group() && !diacraft_engine::schedule::follows_another(spec.id)) {
+    for spec in all_masters().filter(|spec| spec.is_group() && !follows_another(spec.id)) {
         let dir = Dir::new();
         let mut s = page_at(1.0);
         let r = drop_on(&mut s, spec.id);
@@ -976,10 +970,10 @@ fn every_group_master_read_from_an_odg_and_made_twice_as_wide_has_the_member_fra
         let mut saved = page_at(1.0);
         let saved_id = id_of(&drop_on(&mut saved, spec.id));
         let page = first_page(doc(&s));
-        crate::embellishments::upright_odg_group(&mut s, page, id, spec.id);
+        crate::stencil::families::embellishments::upright_odg_group(&mut s, page, id, spec.id);
         let saved_page = first_page(doc(&saved));
-        crate::embellishments::upright_odg_group(&mut saved, saved_page, saved_id, spec.id);
-        let mut t = reopened(&mut saved, &dir, "sweep.odg");
+        crate::stencil::families::embellishments::upright_odg_group(&mut saved, saved_page, saved_id, spec.id);
+        let mut t = reopened(for_a_sweep(&mut saved), &dir, "sweep.odg");
         let read = first_shape(&t);
         let page = first_page(doc(&s));
         let f = diacraft_engine::draw::shape_frame(doc(&s), page, id).unwrap();
@@ -1014,8 +1008,8 @@ fn every_group_master_read_from_an_odg_and_made_twice_as_wide_has_the_member_fra
 /// `GUARD(17.5*IF(DropOnPageScale>0,DropOnPageScale,1))`, a fixed length on the page's drop scale alone, and its terminals'
 /// frames are formulas of the group. Read from an `.odg`, the group's size was taken for its members' sum, so the terminals
 /// held values and were stretched when the group was made twice as wide; they keep their formulas now. **The contrast** is a
-/// UML class, whose height is the sum of its compartments (`GUARD(Sheet.6!Height+...)`): its members kept the values the file gave
-/// them until a later change, which carries the group's own formulas in its entry, so they keep their formulas too.
+/// UML class, whose height is the sum of its compartments (`GUARD(Sheet.6!Height+...)`): the group's own formulas ride in its entry, so its members
+/// keep their formulas too, not the values the file gives them.
 #[test]
 fn a_guarded_drop_scale_dimension_and_a_compartment_sum_both_keep_their_members_formulas() {
     let dir = Dir::new();
@@ -1023,7 +1017,7 @@ fn a_guarded_drop_scale_dimension_and_a_compartment_sum_both_keep_their_members_
         let mut s = page_at(1.0);
         let id = id_of(&drop_on(&mut s, "embellishments.silt-chain"));
         let page = first_page(doc(&s));
-        crate::embellishments::upright_odg_group(&mut s, page, id, "embellishments.silt-chain");
+        crate::stencil::families::embellishments::upright_odg_group(&mut s, page, id, "embellishments.silt-chain");
         (s, id)
     };
     let (mut never, id) = chain();
@@ -1057,7 +1051,7 @@ fn a_guarded_drop_scale_dimension_and_a_compartment_sum_both_keep_their_members_
     }
     assert_eq!(check_session(&never), Ok(()));
 
-    // The class, whose height is its members' sum, keeps those formulas too now: the group's own formulas ride in its entry.
+    // The class, whose height is its members' sum, keeps those formulas too: the group's own formulas ride in its entry.
     let class = || {
         let mut s = page_at(1.0);
         let id = id_of(&drop_on(&mut s, "legacy.uml-class.class"));

@@ -20,10 +20,10 @@ use egui::{Context, Key, vec2};
 use egui_kittest::kittest::Queryable;
 use serde_json::json;
 
-use crate::editing::{drag_tile_to, edit_window_with, key, key_without_waiting};
-use crate::fixture;
-use crate::saving::{ctrl, ctrl_shift};
-use crate::stencil_files::write_stencil;
+use crate::edit::text::editing::{drag_tile_to, edit_window_with, key, key_without_waiting};
+use crate::files::fixture;
+use crate::files::saving::{ctrl, ctrl_shift};
+use crate::stencils::stencil_files::write_stencil;
 use crate::support::{Rest, TempDir, Window, call, controlled_with, press, run_command};
 
 /// The label of the type, the owner's words.
@@ -38,6 +38,7 @@ const VBA_REL: &str = "http://schemas.microsoft.com/office/2006/relationships/vb
 /// The labels of the two image types.
 const SVG_LABEL: &str = "draw.io diagram in an SVG image (.drawio.svg)"; // brand-ok: a test names the label to hold it
 const PNG_LABEL: &str = "draw.io diagram in a PNG image (.drawio.png)"; // brand-ok: a test names the label to hold it
+
 // ------------------------------------------------------------------------------------------------------------------------------------------------ the browser's way
 
 /// Memory files for this thread while a test runs, and nothing left in the store after it.
@@ -462,7 +463,7 @@ fn the_import_card_goes_after_a_diagram_save_and_stays_after_another() {
 }
 
 /// A `.vsdm` of one shape with a macro project (one part, never run).
-fn with_macros() -> Vec<u8> {
+pub(crate) fn with_macros() -> Vec<u8> {
     let one = shape(1, &[fixture::placed(2.0, 5.5, 2.0, 1.0), fixture::rectangle(2.0, 1.0)].concat());
     VsdxBuilder::new()
         .document_type("application/vnd.ms-visio.drawing.macroEnabled.main+xml") // brand-ok: a content type the format defines
@@ -745,7 +746,6 @@ fn the_card_of_a_long_summary_stays_in_the_window() {
     let card = w.state().element("save-note").expect("the card").rect;
     assert!(egui::Rect::from_min_size(egui::pos2(0.0, 0.0), vec2(520.0, 400.0)).contains_rect(card), "{card:?}");
 }
-
 
 /// A diagram of two boxes inside the image its name says, written by the engine.
 fn image_of_a_diagram(dir: &TempDir, name: &str) -> PathBuf {

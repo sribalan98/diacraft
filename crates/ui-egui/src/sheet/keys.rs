@@ -1,17 +1,15 @@
-//! The keyboard of the sheet (design 5.9, of the window spec): moving around, starting an edit and the keys inside one.
+//! The keyboard of the sheet: moving around, starting an edit and the keys
+//! inside one.
 //!
-//! **Browsing** (the sheet has the focus and no edit is open): the arrows move one cell, up and down in a column of pairs (a line that has no cell in the column is passed over, and the
-//! column's end is the next section's header) and left and right along a line; Tab and Shift+Tab go on in reading order, on to the next line; Home and End are the ends of the line,
-//! Ctrl+Home and Ctrl+End the corners of the sheet; Page Up and Page Down scroll a screen and the selection with it, and Ctrl with them a screen sideways; Enter goes down (a
-//! spreadsheet's way: ours, R44 leaves it `unknown`); **F2** edits the formula's text, a **printable key** starts an edit with its character, **Delete and Backspace**
-//! clear the selected cell's own formula at once, with no editor opened; Ctrl+C copies the formula and Ctrl+V commits the clipboard's text as one; **Space or Enter on a header** folds the section or opens it; **Shift+F10** or the
-//! F10 opens the cell's right-click menu; **Ctrl+E opens the Edit Formula card**; **Escape gives the focus back to the drawing**.
-//!
-//! **Inside an edit**: Delete and Backspace delete text as any field's do, Enter commits and goes down, Tab commits and goes right, Escape cancels, and in typing mode the arrows commit and move where in F2 mode they move the caret.
-//!
-//! While the sheet has the focus its keys are its own, so Delete does not delete the shape selected in the drawing, the arrows do not nudge it and Ctrl+C does not copy it
-//! (`DiacraftApp::sheet_keys_held`); Ctrl+Z and Ctrl+Y are the drawing's undo and redo, whatever made the step. Moving is by **visual lines** (`pairs.rs`) and by what names a cell, so a
-//! fold or a change of the list's width keeps the selection where it was.
+//! Browsing: the arrows move one cell (up and down within a column of pairs, passing a line with no cell there), Tab and Shift+Tab go on
+//! in reading order, Home and End are the line's ends and Ctrl with them the sheet's corners, Page Up and Page Down scroll a screen with
+//! the selection (with Ctrl, sideways), Enter goes down (ours: R44 leaves it unknown), F2 or a printable key starts an edit, Delete and
+//! Backspace clear the cell's own formula, Ctrl+C and Ctrl+V copy and commit a formula, Space or Enter on a header folds it,
+//! Shift+F10 or the Menu key opens the right-click menu, Ctrl+E the Edit Formula card, and Escape gives the focus back to the drawing.
+//! In an edit, Enter commits and goes down, Tab right, Escape cancels, and the arrows commit and move in typing mode and move the caret
+//! in F2 mode. While the sheet has the focus its keys are its own (`DiacraftApp::sheet_keys_held`); Ctrl+Z and Ctrl+Y stay the drawing's.
+
+mod nav;
 
 use diacraft_engine::doc::Document;
 use egui::os::OperatingSystem;
@@ -23,7 +21,7 @@ use super::place_params;
 use super::scroll::Scroll;
 use super::view::{Sel, Stop, View};
 use crate::app::DiacraftApp;
-use crate::shortcuts::{consume_exact, types_text};
+use crate::commands::shortcuts::{consume_exact, types_text};
 
 /// The most lines a move looks through to find a place to stop at: a table's line of titles and a note have none, and a block of pairs is a few lines.
 const MAX_SCAN: u64 = 8_192;
@@ -83,8 +81,6 @@ impl Then {
     }
 }
 
-}
-
 impl DiacraftApp {
     /// Whether the sheet's keys are the ones in force: a sheet has the focus (the drawing's keys then stand aside). A text field of another part of the window that has the keyboard, a
     /// card or a menu over the window take it from the sheet; that is checked where the keys are run.
@@ -93,7 +89,8 @@ impl DiacraftApp {
         sheet.focus && sheet.tabs.get(sheet.active).is_some_and(|t| t.view.as_ref().is_some_and(|v| !v.is_gone()))
     }
 
-    /// Moves the selection of the tab on view one cell in the direction `then` says.
+    /// Moves the selection of the tab on view one cell in the direction `then` says. Moving is by visual lines (`pairs.rs`) and by what names a
+    /// cell, so a fold or a change of the list's width keeps the selection where it was.
     pub(crate) fn sheet_move_selection(&mut self, then: Then) {
         let Some(dir) = then.dir() else { return };
         self.sheet_navigate(|view, doc, sel| match sel {
@@ -193,12 +190,10 @@ impl DiacraftApp {
         let header = matches!(selected, Some(Sel::Header { .. }));
         // Before the input is borrowed: `Context::os` reads the context, which `input_mut` holds.
         let os = ctx.os();
-        let nav = ctx.input_mut(|i| take_nav(i, os, header));
-        if nav.enter || nav.space {
-            if let Some(Sel::Header { section }) = &selected {
-        if let Some(text) = nav.typed.filter(|_| !header) {
-        if let Some(text) = nav.paste {
-        if moved || nav.f2 || nav.delete || nav.menu || nav.escape || nav.formula {
+        let mut nav = ctx.input_mut(|i| take_nav(i, os, header));
+        let moved = self.nav_moves(active, &nav);
+        let entry_moved = self.nav_actions(ctx, &selected, header, &mut nav);
+        if moved || entry_moved || nav.f2 || nav.delete || nav.menu || nav.escape || nav.formula {
             ctx.request_repaint();
         }
     }
@@ -513,6 +508,8 @@ fn take_edit(i: &mut InputState, typing: bool) -> EditKeys {
     keys.f2 = i.consume_key(Modifiers::NONE, Key::F2);
     keys.formula = i.consume_key(Modifiers::COMMAND, Key::E);
     keys
-#[cfg(test)]
-mod tests {
 }
+
+#[cfg(test)]
+#[path = "../../../../unit-tests/crates/ui-egui/src/sheet/keys/tests.rs"]
+mod tests;

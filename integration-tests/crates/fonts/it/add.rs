@@ -1,6 +1,13 @@
 //! Faces a caller adds from memory: the way a browser shell or an embedded font reaches the database, and the way a damaged font
 //! must not.
 
+#![allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_precision_loss,
+    reason = "test fonts write OpenType table fields from known small sizes"
+)]
+
 use diacraft_fonts::FontDb;
 use diacraft_fonts::synth::SynthFont;
 

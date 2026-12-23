@@ -1,9 +1,8 @@
-//! What a route goes round, and the Behavior commands (`shape.behavior`, `shape.set_behavior`). The rules are the design's section 1.2,
-//! and the owner's rulings of
-//! 2026-11-25: **Q2** (gluing a connector writes `ObjType` 1 on a shape that reads none of 1, 2 and 4) and **Q3** (DiaCraft's own masters of the flowchart, organization chart and
-//! Gane-Sarson shapes hold `ObjType` 1, and Basic Shapes, containers, callouts, decorative shapes, arrows and text hold none: the Basic Shapes part by the owner's ruling
-//! (a), item 1), with item 2 as amended it and
-//! built it: the Swimlane and Separator masters, the lanes, the phases and both lists of a cross-functional flowchart hold 4, and its frame holds 1.
+//! What a route goes round, and the Behavior commands (`shape.behavior`, `shape.set_behavior`). The rules are:
+//! gluing a connector writes `ObjType` 1 on
+//! a shape that reads none of 1, 2 and 4, and DiaCraft's own masters of the flowchart, organization chart and Gane-Sarson shapes hold `ObjType` 1, and Basic Shapes, containers,
+//! callouts, decorative shapes, arrows and text hold none (item 1). Item 2: the Swimlane and Separator masters, the lanes, the phases and both lists of a
+//! cross-functional flowchart hold 4, and its frame holds 1.
 //!
 //! Every new cell is **saved and opened again in the three formats** (`.diacraft`, VSDX and `.odg`), from a new drawing (the model writers) and from a file edited and saved in its
 //! own format (the splice), and a connector no edit reached keeps its rows, byte for byte.
@@ -16,10 +15,10 @@ use diacraft_engine::stencil;
 use diacraft_engine::{EngineError, Session};
 use serde_json::{Value as Json, json};
 
-use crate::connect_style::{cell, z_pair};
-use crate::edit::{doc, drop_shape, id_of};
-use crate::native_common::Dir;
-use crate::odg_build::part_of;
+use crate::draw::connect::connectors::connect_style::{cell, z_pair};
+use crate::draw::shapes::edit::{doc, drop_shape, id_of};
+use crate::support::native_common::Dir;
+use crate::support::odg_build::part_of;
 use crate::{bad_params_msg, blank_session, check_session, run, snapshot};
 
 const FORMATS: [&str; 3] = ["diacraft", "vsdx", "odg"];
@@ -71,7 +70,7 @@ fn quiet(s: &Session) -> crate::Snapshot {
     crate::Snapshot { journal: Vec::new(), ..snapshot(s) }
 }
 
-// ---- Q3: the masters ----------------------------------------------------------------------------------------------------------------
+// ---- The masters ----------------------------------------------------------------------------------------------------------------
 
 /// What `ObjType` an instance of each two-dimensional master of the built-in stencil `stencil` reads, by master `id`.
 fn dropped(stencil: &str) -> Vec<(&'static str, Option<f64>)> {
@@ -123,7 +122,7 @@ fn the_decorative_and_arrow_masters_hold_none() {
 
 #[test]
 fn a_container_a_callout_and_a_text_box_hold_none() {
-    // A container, a callout and a text box (which has no master) are no shape people join in the sense of Q3: no `ObjType`.
+    // A container, a callout and a text box (which has no master) are no shape people join: no `ObjType`.
     let mut s = blank_session();
     let container = id_of(&run(&mut s, "container.add", json!({"x": 4.25, "y": 5.5, "width": 4.0, "height": 3.0})));
     let callout = id_of(&run(&mut s, "callout.insert", json!({"x": 4.0, "y": 5.0, "style": "speech_box", "text": "Hello"})));
@@ -138,14 +137,20 @@ fn a_container_a_callout_and_a_text_box_hold_none() {
 /// The ids of a cross-functional structure `swimlane.create` answered: `(frame, lane list, phase list, lanes, phases)`.
 fn parts_of(made: &Json) -> (u32, u32, u32, Vec<u32>, Vec<u32>) {
     let one = |key: &str| u32::try_from(made[key].as_u64().unwrap()).unwrap();
-    (one("frame"), one("lane_list"), one("phase_list"), crate::swimlane::ids(&made["lanes"]), crate::swimlane::ids(&made["phases"]))
+    (
+        one("frame"),
+        one("lane_list"),
+        one("phase_list"),
+        crate::draw::container::swimlane::ids(&made["lanes"]),
+        crate::draw::container::swimlane::ids(&made["phases"]),
+    )
 }
 
 #[test]
 fn the_lanes_the_phases_and_both_lists_a_window_made_hold_objtype_4_and_the_frame_holds_1() {
     // A cross-functional flowchart made by the window with two lanes: each lane, the list of lanes and the list of phases read 4, as the reference's do; the outer frame reads 1.
     for orientation in ["horizontal", "vertical"] {
-        let (mut s, made) = crate::swimlane::made(orientation);
+        let (mut s, made) = crate::draw::container::swimlane::made(orientation);
         let (frame, lane_list, phase_list, lanes, phases) = parts_of(&made);
         assert_eq!((lanes.len(), phases.len()), (2, 2));
         let d = doc(&s);
@@ -191,7 +196,7 @@ fn the_cross_functional_template_opens_with_lanes_and_lists_that_hold_4_and_a_fr
 
 #[test]
 fn a_swimlane_and_a_separator_dropped_on_a_page_with_lanes_make_lanes_and_phases_that_hold_4() {
-    let (mut s, made) = crate::swimlane::made("horizontal");
+    let (mut s, made) = crate::draw::container::swimlane::made("horizontal");
     let (_, _, _, lanes, phases) = parts_of(&made);
     let lane = id_of(&run(&mut s, "shape.drop", json!({"master": "xfunc.swimlane", "stencil": "cross-functional", "page": 1, "x": 3.0, "y": 7.0})));
     let phase = id_of(&run(&mut s, "shape.drop", json!({"master": "xfunc.separator", "stencil": "cross-functional", "page": 1, "x": 3.0, "y": 7.0})));
@@ -232,7 +237,7 @@ fn the_cross_functional_hidden_parts_hold_their_objtype_and_a_drop_reads_it_from
 #[test]
 fn a_glue_to_a_lane_writes_nothing_on_it_and_a_lane_is_no_obstacle_for_another_connector() {
     // A connector glued to a lane's edge leaves the lane at 4 (no write), and the lane is still no obstacle; the boxes in the lanes are.
-    let (mut s, made) = crate::swimlane::made("horizontal");
+    let (mut s, made) = crate::draw::container::swimlane::made("horizontal");
     let (_, _, _, lanes, _) = parts_of(&made);
     let (a, b) = (text_box(&mut s, 2.0, 7.0), text_box(&mut s, 5.0, 5.8));
     let before = doc(&s).clone();
@@ -271,7 +276,7 @@ fn strip_objtype(s: &mut Session, ids: &[u32]) {
 fn a_structure_an_earlier_build_made_keeps_what_it_holds_in_each_format_and_a_lane_made_after_it_holds_4() {
     // An older file holds lanes, phases and lists with no `ObjType`. A save changes none of them, in any format; only the shapes DiaCraft makes now hold 4.
     for ext in FORMATS {
-        let (mut s, made) = crate::swimlane::made("horizontal");
+        let (mut s, made) = crate::draw::container::swimlane::made("horizontal");
         let (frame, lane_list, phase_list, lanes, phases) = parts_of(&made);
         let old: Vec<u32> = [frame, lane_list, phase_list].into_iter().chain(lanes.iter().copied()).chain(phases.iter().copied()).collect();
         strip_objtype(&mut s, &old);
@@ -328,7 +333,7 @@ fn a_cross_functional_master_an_older_drawing_holds_is_found_again_and_keeps_wha
     }
 }
 
-// ---- Q2: gluing ---------------------------------------------------------------------------------------------------------------------------
+// ---- Gluing ---------------------------------------------------------------------------------------------------------------------------
 
 #[test]
 fn gluing_writes_objtype_1_on_a_shape_that_reads_0() {
@@ -613,8 +618,8 @@ fn shape_behavior_is_a_query_that_changes_nothing_and_refuses_in_words() {
     assert_eq!(refused(&mut s, "shape.behavior", json!({"ids": [999]})), "page 1 has no shape 999");
     assert!(refused(&mut s, "shape.behavior", json!({})).contains("`ids` must be an array of shape ids"));
     assert!(refused(&mut s, "shape.behavior", json!({"ids": [a], "page": 7})).contains("no page 7"));
-    let ids: Vec<u32> = (0..5_000).collect();
-    assert!(refused(&mut s, "shape.behavior", json!({ "ids": ids })).contains("`ids` must hold between 1 and 4096"));
+    let ids: Vec<u32> = (0..5_001).collect();
+    assert!(refused(&mut s, "shape.behavior", json!({ "ids": ids })).contains("`ids` must hold between 1 and 5000"));
 }
 
 #[test]
@@ -694,7 +699,7 @@ fn an_object_type_that_a_glue_wrote_and_one_a_master_holds_come_back_in_each_for
 #[test]
 fn the_cross_functional_parts_and_a_dropped_master_come_back_with_their_object_types_in_each_format() {
     for ext in FORMATS {
-        let (mut s, made) = crate::swimlane::made("horizontal");
+        let (mut s, made) = crate::draw::container::swimlane::made("horizontal");
         let (frame, lane_list, phase_list, lanes, phases) = parts_of(&made);
         let dir = Dir::new();
         let path = dir.path(&format!("structure.{ext}"));
@@ -820,33 +825,33 @@ fn odg_shape(content: &str, name: &str) -> String {
 /// markup byte for byte**; the save then saves again as no edit.
 #[test]
 fn a_glue_to_the_shapes_of_an_odg_another_program_made_is_saved_in_the_file_and_the_other_shapes_are_as_they_were() {
-    let dir = crate::odg_build::Dir::new();
-    let mut s = crate::odg_build::open_drawing(&dir, &crate::odg_file::four());
+    let dir = crate::support::odg_build::Dir::new();
+    let mut s = crate::support::odg_build::open_drawing(&dir, &crate::io::formats::odgfile::odg_file::four());
     let (a, b, c) = {
         let d = doc(&s);
-        (crate::odg_build::id_of(d, 0, "A"), crate::odg_build::id_of(d, 0, "B"), crate::odg_build::id_of(d, 0, "C"))
+        (crate::support::odg_build::id_of(d, 0, "A"), crate::support::odg_build::id_of(d, 0, "B"), crate::support::odg_build::id_of(d, 0, "C"))
     };
     let read = |d: &Document, id: u32| {
         let sheet = SheetRef::Shape(d.find_shape(Owner::Page(0), id).unwrap());
         diacraft_doc::Resolver::new(d).resolve(&sheet, &CellAddr::direct("ObjType")).and_then(|found| found.value.cell?.value.as_ref()?.number())
     };
     assert_eq!((read(doc(&s), a), read(doc(&s), b), read(doc(&s), c)), (None, None, None), "another program's shapes hold no ObjType");
-    let before = crate::odg_build::content_of(&dir.read("a.odg"));
+    let before = crate::support::odg_build::content_of(&dir.read("a.odg"));
     run(&mut s, "connector.add", json!({"from": {"id": a}, "to": {"id": b}, "page": 0}));
     run(&mut s, "connector.add", json!({"from": {"id": c}, "to": {"id": b}, "page": 0}));
-    let saved = crate::odg_file::save(&mut s);
+    let saved = crate::io::formats::odgfile::odg_file::save(&mut s);
     assert_eq!(saved["edited"], true, "{saved}");
     let bytes = dir.read("a.odg");
-    let after = crate::odg_build::content_of(&bytes);
+    let after = crate::support::odg_build::content_of(&bytes);
     // The shape no connector was glued to is the markup it was, and the three that were hold the cell in the attribute of their style.
     assert_eq!(odg_shape(&before, "D"), odg_shape(&after, "D"), "shape D was not reached");
     assert!(odg_shape(&before, "D").contains("draw:style-name=\"gr1\""));
     for name in ["A", "B", "C"] {
         assert_ne!(odg_shape(&before, name), odg_shape(&after, name), "shape {name} holds its new cell");
     }
-    let (back, _) = crate::odg_build::read_back(&bytes);
-    let at = |name: &str| crate::odg_build::id_of(&back, 0, name);
+    let (back, _) = crate::support::odg_build::read_back(&bytes);
+    let at = |name: &str| crate::support::odg_build::id_of(&back, 0, name);
     assert_eq!([read(&back, at("A")), read(&back, at("B")), read(&back, at("C")), read(&back, at("D"))], [Some(1.0), Some(1.0), Some(1.0), None]);
-    crate::odg_file::assert_reopens_as_saved(&dir, &mut s, "a.odg", 0);
-    crate::odg_file::assert_saves_again_as_no_edit(&dir, &mut s, "a.odg");
+    crate::io::formats::odgfile::odg_file::assert_reopens_as_saved(&dir, &mut s, "a.odg", 0);
+    crate::io::formats::odgfile::odg_file::assert_saves_again_as_no_edit(&dir, &mut s, "a.odg");
 }

@@ -122,7 +122,7 @@ impl Weigh {
 
     fn odf_shape(&mut self, odf: &OdfShape, was: Option<&OdfShape>) {
         self.said(|g| {
-            g.element(1);
+            g.element(1 + u64::from(odf.in_styles));
             if let Some(name) = &odf.style_name {
                 g.unpriced(name);
             }

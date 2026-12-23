@@ -246,3 +246,16 @@ fn a_refused_file_reports_what_the_reader_knew_and_where_it_stopped_and_names_no
     let out = cli(&["oracle", s(&path)], None);
     assert!(text(&out.stdout).contains("not well-formed at byte"), "{}", text(&out.stdout));
 }
+
+/// The sample line of `docs/cli.md` is one the program takes: it says the schema of the reports it writes, which `--aggregate` asks of every line.
+#[test]
+fn the_sample_line_of_the_page_says_the_schema_the_program_writes() {
+    let page = std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/cli.md")).unwrap();
+    let sample = page.split("$ diacraft-cli oracle --json").nth(1).and_then(|rest| rest.lines().nth(1)).expect("the sample line of oracle");
+    let said = sample.split(r#""schema":"#).nth(1).and_then(|rest| rest.split([',', '}']).next()).and_then(|number| number.parse::<u64>().ok());
+    let dir = TempDir::new("oracle-sample");
+    let path = dir.write("a.vsdx", &drawing());
+    let out = cli(&["oracle", s(&path), "--json"], None);
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    assert_eq!(said, json_lines(&out.stdout)[0]["schema"].as_u64(), "{sample}");
+}

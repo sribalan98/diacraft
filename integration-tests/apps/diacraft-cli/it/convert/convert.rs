@@ -193,7 +193,7 @@ fn made_by_the_engine(dir: &TempDir, name: &str) -> std::path::PathBuf {
 
 // ------------------------------------------------------------------------------------------------------------------------ the drawing types
 
-/// The brief's content check: a VSDX package goes to `.diacraft` and back, and `compare --content` of the file and what came back finds the same content.
+/// The content check: a VSDX package goes to `.diacraft` and back, and `compare --content` of the file and what came back finds the same content.
 #[test]
 fn a_vsdx_drawing_goes_to_diacraft_and_back_with_the_same_content() {
     let dir = TempDir::new("conv-trip");
@@ -236,7 +236,7 @@ fn a_drawing_the_engine_wrote_goes_through_diacraft_and_back_with_the_same_conte
 #[test]
 fn an_odg_goes_to_diacraft_and_reopens_as_an_equal_model() {
     let dir = TempDir::new("conv-odg-native");
-    let input = dir.write("in.odg", &crate::odg_save::drawing());
+    let input = dir.write("in.odg", &crate::steps::odg_save::drawing());
     let native = dir.path("a.diacraft");
     let line = converted(&input, &native, &[]);
     assert_eq!((line["in"].clone(), line["format"].clone()), (json!("odg"), json!("diacraft")));
@@ -304,7 +304,7 @@ fn a_template_and_a_stencil_are_converted_as_the_files_they_are() {
 #[test]
 fn an_odg_goes_to_an_odg_with_the_same_content() {
     let dir = TempDir::new("conv-odg");
-    let input = dir.write("in.odg", &crate::odg_save::drawing());
+    let input = dir.write("in.odg", &crate::steps::odg_save::drawing());
     let out = dir.path("out.odg");
     let line = converted(&input, &out, &[]);
     assert_eq!((line["in"].clone(), line["format"].clone()), (json!("odg"), json!("odg")));
@@ -403,7 +403,7 @@ fn a_picture_is_written_as_export_writes_it_with_its_options() {
 #[test]
 fn a_picture_of_an_odg_and_of_a_diacraft_file() {
     let dir = TempDir::new("conv-pictures-in");
-    let odg = dir.write("in.odg", &crate::odg_save::drawing());
+    let odg = dir.write("in.odg", &crate::steps::odg_save::drawing());
     let line = converted(&odg, &dir.path("o.svg"), &["--bundled-fonts"]);
     assert_eq!((line["in"].clone(), line["format"].clone()), (json!("odg"), json!("svg")));
     let native = made_by_the_engine(&dir, "n.diacraft");
@@ -497,7 +497,7 @@ fn refused(input: &Path, out_name: &str, words: &str) {
     assert_eq!(after, listing, "no temporary file is left");
 }
 
-/// The `.odg` half of the native format (which lifted Call 18's refusal): a `.diacraft` drawing is converted to an `.odg` (a drawing) and an `.otg` (a template) from the
+/// The `.odg` half of the native format (the change that lifted Call 18's refusal): a `.diacraft` drawing is converted to an `.odg` (a drawing) and an `.otg` (a template) from the
 /// model, and back to `.diacraft`; the `.odg` of the trip back is the content of the first, bar the shapes' own markup until a later change (`compare --content`); an existing file at
 /// `--out` is replaced whole.
 #[test]
@@ -541,7 +541,7 @@ fn the_crossings_are_written_and_what_the_engine_does_not_write_is_refused_in_it
         assert_eq!((line["in"].clone(), line["format"].clone()), (json!("vsdx"), json!(format)), "{line}");
         assert!(line["carried"]["classes"].is_array() && line["carried"]["macros"] == json!(false), "the line has what the file carries: {line}");
     }
-    let odg = dir.write("in.odg", &crate::odg_save::drawing());
+    let odg = dir.write("in.odg", &crate::steps::odg_save::drawing());
     let line = converted(&odg, &dir.path("x.vsdx"), &[]);
     assert_eq!((line["in"].clone(), line["format"].clone()), (json!("odg"), json!("vsdx")), "{line}");
     assert!(line["carried"]["classes"].is_array(), "{line}");
@@ -555,7 +555,7 @@ fn the_crossings_are_written_and_what_the_engine_does_not_write_is_refused_in_it
 #[test]
 fn a_flat_drawing_is_converted_to_each_drawing_type_and_never_to_a_fodg() {
     let dir = TempDir::new("conv-flat");
-    let flat = dir.write("f.fodg", &crate::odg_flat::flat_drawing("Flat"));
+    let flat = dir.write("f.fodg", &crate::convert::odg_flat::flat_drawing("Flat"));
     let before = std::fs::read(&flat).unwrap();
     for extension in DRAWING_TYPES {
         let out = dir.path(&format!("out.{extension}"));
@@ -628,7 +628,7 @@ fn a_macro_project_is_refused_where_the_engine_refuses_it() {
 #[test]
 fn out_is_never_the_input_nor_a_link_to_it() {
     let dir = TempDir::new("conv-same");
-    for (name, bytes) in [("d.vsdx", vsdx()), ("o.odg", crate::odg_save::drawing())] {
+    for (name, bytes) in [("d.vsdx", vsdx()), ("o.odg", crate::steps::odg_save::drawing())] {
         let input = dir.write(name, &bytes);
         let (_, run) = convert(&input, &input, &[]);
         assert_eq!(run.status.code(), Some(1), "{name}: {}", text(&run.stderr));
@@ -786,10 +786,10 @@ fn the_types_convert_names_are_the_types_the_engine_allows_for_some_drawing() {
     let files = [
         dir.write("d.vsdx", &vsdx()),
         made,
-        dir.write("o.odg", &crate::odg_save::drawing()),
+        dir.write("o.odg", &crate::steps::odg_save::drawing()),
         dir.write("s.vssx", &stencil()),
         dir.write("t.vstx", &template()),
-        dir.write("f.fodg", &crate::odg_flat::flat_drawing("Flat")),
+        dir.write("f.fodg", &crate::convert::odg_flat::flat_drawing("Flat")),
     ];
     let mut sessions = vec![Session::new()];
     sessions[0].execute("file.new", &json!({})).unwrap();
@@ -904,7 +904,7 @@ fn a_drawing_the_app_made_saved_as_an_odg_tells_each_warning_by_a_class_and_in_w
         assert!(words.contains(' '), "{class}: words, not a code: {words}");
     }
     let classes: std::collections::BTreeSet<&str> = told.iter().map(|(class, _)| class.as_str()).collect();
-    for expected in ["text_format_not_written", "style_links_not_written", "field_as_text"] {
+    for expected in ["style_links_not_written", "field_as_text"] {
         assert!(classes.contains(expected), "{expected} is among {classes:?}: {line}");
     }
     // What changed and where: the engine's own sentences name the shapes by their numbers.

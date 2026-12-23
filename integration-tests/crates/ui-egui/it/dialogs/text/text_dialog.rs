@@ -9,11 +9,10 @@ use serde_json::json;
 
 use diacraft_engine::doc::{CellAddr, Lookup, Owner, RowKey};
 
-use crate::editing::{drag_tile_to, drag_with, edit_window, key, shape_ids, type_text};
-use crate::saving::ctrl;
+use crate::edit::text::editing::{drag_tile_to, drag_with, edit_window, key, shape_ids, type_text};
+use crate::files::saving::ctrl;
 use crate::support::{Rest, Window, click, elements_named, run_command};
 
-/// A rectangle dropped at (4, 5) with the text "Hello", selected, on the US Letter fixture page (inches).
 /// A rectangle drawn with the Rectangle tool, which holds the document's default cells (the Basic Shapes
 /// Rectangle holds its own text size), with the words "Hello", selected.
 fn window_with_drawn_text() -> (Window, u32) {
@@ -26,6 +25,7 @@ fn window_with_drawn_text() -> (Window, u32) {
     (w, id)
 }
 
+/// A rectangle dropped at (4, 5) with the text "Hello", selected, on the US Letter fixture page (inches).
 fn window_with_text() -> (Window, u32) {
     let mut w = edit_window([1280.0, 900.0]);
     drag_tile_to(&mut w, "Rectangle", 4.0, 5.0);
@@ -677,7 +677,7 @@ fn a_stop_added_at_a_place_another_shape_holds_takes_that_stops_place_on_it() {
     assert_eq!(held_stops(&w, second), left_stops(&[2.0]));
 }
 
-/// The two shapes with the second selected first, so that the list reads "2 in Left": where each of the edits starts.
+/// The two shapes with the second selected first, so that the list reads "2 in Left": where each edit starts.
 fn mixed_showing_two_inches() -> (Window, u32, u32) {
     let (mut w, first, second) = window_with_two_stop_lists();
     open_tabs_on(&mut w, [second, first]);
@@ -904,7 +904,7 @@ fn a_mixed_selection_a_shape_of_which_is_full_takes_the_slot_in_place_of_a_stop(
     assert_eq!(held_stops(&w, second), left_stops(&[2.0, 9.0]));
 }
 
-// ---- the slot law (census answers (c)) -----------------------------------------------
+// ---- the slot law ------------------------------------------------------------
 
 /// Rectangle 1 holds 1 in Left and Rectangle 2 2 in Left, Rectangle 2 selected first. Add 0.5 in Left and OK: both hold exactly 0.5 in and 2 in, so Rectangle 1's own 1 in
 /// is gone (slot 1 changed and slot 2 is new). One Undo gives back 1 in and 2 in.
@@ -927,7 +927,7 @@ fn window_with_group_and_free_stop_lists() -> (Window, u32, u32, u32, u32) {
     (w, group, first, second, free)
 }
 
-/// **(c)**: the group selected first and the free rectangle second, so the list is the group's, empty. Add 5 in Left and OK: the group, both members and the free rectangle hold
+/// The group selected first and the free rectangle second, so the list is the group's, empty. Add 5 in Left and OK: the group, both members and the free rectangle hold
 /// 5 in Left alone, one row each, in one undo step. One Undo gives back 1, 2 and 4 in and the group's empty section.
 #[test]
 fn cm16_118_c_a_group_beside_a_free_shape_gives_everything_the_stop() {
@@ -973,7 +973,7 @@ fn a_changed_slot_of_a_groups_list_reaches_the_free_shape_and_keeps_its_other_st
     assert_eq!(held_stops(&w, free), left_stops(&[4.0, 8.0]), "the free rectangle's slot 2 stays");
 }
 
-// ---- one selected shape that holds several (census answer) ------------------------
+// ---- one selected shape that holds several ------------------------
 
 /// The drawing of [`window_with_two_stop_lists`] (Rectangle 1 with 1 in Left, Rectangle 2 with 2 in Left), grouped, the group selected → the window, the group and the two rectangles.
 fn window_with_grouped_stop_lists() -> (Window, u32, u32, u32) {
@@ -1063,7 +1063,7 @@ fn cm16_104_a_member_selected_alone_lists_its_own_stops() {
 #[ignore = "writes pictures of the Tabs tab to TABS_INNER_SHOTS, for a person to look at"]
 fn a_look_at_the_tabs_tab_on_a_group() {
     let dir = std::path::PathBuf::from(std::env::var_os("TABS_INNER_SHOTS").expect("TABS_INNER_SHOTS names the folder to write to"));
-    let textures = crate::stencils::Textures::default();
+    let textures = crate::stencils::stencils::Textures::default();
     let session = diacraft_testkit::fixtures::landscape_session();
     let app = diacraft_ui_egui::DiacraftApp::new(session, None).with_inline_pictures(diacraft_ui_egui::render_worker::bundled_drawer());
     let mut w = crate::support::fast_window_with(app, [1280.0, 900.0], textures.clone());
@@ -1081,15 +1081,15 @@ fn a_look_at_the_tabs_tab_on_a_group() {
     run_command(&mut w, "edit.select", json!({"ids": [group]}));
     w.rest();
     open(&mut w, "Tabs");
-    crate::stencils::save_png(&dir.join("group-own-list.png"), crate::stencils::paint(&w, &textures));
+    crate::stencils::stencils::save_png(&dir.join("group-own-list.png"), crate::stencils::stencils::paint(&w, &textures));
     type_in(&mut w, "textdialog.tabs.position", "3");
     click_on(&mut w, "textdialog.tabs.add");
-    crate::stencils::save_png(&dir.join("group-added.png"), crate::stencils::paint(&w, &textures));
+    crate::stencils::stencils::save_png(&dir.join("group-added.png"), crate::stencils::stencils::paint(&w, &textures));
     click_on(&mut w, "textdialog.ok");
     run_command(&mut w, "edit.select", json!({"ids": [ids[1]]}));
     w.rest();
     open(&mut w, "Tabs");
-    crate::stencils::save_png(&dir.join("member-after-ok.png"), crate::stencils::paint(&w, &textures));
+    crate::stencils::stencils::save_png(&dir.join("member-after-ok.png"), crate::stencils::stencils::paint(&w, &textures));
 }
 
 /// Pictures of the Tabs tab on two rectangles whose stops differ, before and after an Add and OK, written to the folder `TABS_SLOTS_SHOTS` names, for a person to look at. Not a test of anything.
@@ -1097,7 +1097,7 @@ fn a_look_at_the_tabs_tab_on_a_group() {
 #[ignore = "writes pictures of the Tabs tab to TABS_SLOTS_SHOTS, for a person to look at"]
 fn a_look_at_the_tabs_tab_on_shapes_whose_stops_differ() {
     let dir = std::path::PathBuf::from(std::env::var_os("TABS_SLOTS_SHOTS").expect("TABS_SLOTS_SHOTS names the folder to write to"));
-    let textures = crate::stencils::Textures::default();
+    let textures = crate::stencils::stencils::Textures::default();
     let session = diacraft_testkit::fixtures::landscape_session();
     let app = diacraft_ui_egui::DiacraftApp::new(session, None).with_inline_pictures(diacraft_ui_egui::render_worker::bundled_drawer());
     let mut w = crate::support::fast_window_with(app, [1280.0, 900.0], textures.clone());
@@ -1111,11 +1111,11 @@ fn a_look_at_the_tabs_tab_on_shapes_whose_stops_differ() {
     }
     let ids = shape_ids(&w);
     open_tabs_on(&mut w, [ids[1], ids[0]]);
-    crate::stencils::save_png(&dir.join("mixed-opened.png"), crate::stencils::paint(&w, &textures));
+    crate::stencils::stencils::save_png(&dir.join("mixed-opened.png"), crate::stencils::stencils::paint(&w, &textures));
     type_in(&mut w, "textdialog.tabs.position", "0.5");
     click_on(&mut w, "textdialog.tabs.add");
-    crate::stencils::save_png(&dir.join("mixed-added.png"), crate::stencils::paint(&w, &textures));
+    crate::stencils::stencils::save_png(&dir.join("mixed-added.png"), crate::stencils::stencils::paint(&w, &textures));
     click_on(&mut w, "textdialog.ok");
     open_tabs_on(&mut w, [ids[0], ids[1]]);
-    crate::stencils::save_png(&dir.join("first-after-ok.png"), crate::stencils::paint(&w, &textures));
+    crate::stencils::stencils::save_png(&dir.join("first-after-ok.png"), crate::stencils::stencils::paint(&w, &textures));
 }

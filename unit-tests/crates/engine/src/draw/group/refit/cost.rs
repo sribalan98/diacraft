@@ -89,6 +89,20 @@ pub(super) fn leaves_moved_out(doc: &Document, ids: &[u32]) -> Document {
     }
     after
 }
+
+fn refitted(before: &Document, after: &mut Document) -> Counted {
+    crate::tally::draw::reset();
+    let written = refit_n(before, after);
+    Counted {
+        work: crate::tally::draw::refit_steps(),
+        connects: crate::tally::draw::refit_connects_read(),
+        commits: crate::tally::draw::refit_commits(),
+        steps: crate::tally::draw::refit_commit_steps(),
+        written,
+    }
+}
+
+/// The worst case, and its yardstick: the same page with one sibling's leaf moved out.
 fn worst_and_yardstick(siblings: u32, wires: u32) -> (Counted, Counted) {
     let before = crowded(DEEPEST, siblings, wires);
     let everything: Vec<u32> = std::iter::once(CHAIN_LEAF).chain((0..siblings).map(sibling_leaf)).collect();
@@ -136,6 +150,7 @@ fn the_work_grows_with_the_groups_and_not_with_the_groups_times_the_connects() {
     assert!(double.steps - few.steps <= 200 * STEPS_FOR_A_GROUP, "{} steps more for 200 groups more", double.steps - few.steps);
 }
 
+/// The input for the cap: `chains` chains of three groups, one in the other, round two leaves each (the leaves are `10_000 + 10 * k` and `+ 1`).
 fn chains_of_three(chains: u32) -> Document {
     let mut page = PageBuilder::new();
     for k in 0..chains {
@@ -155,6 +170,7 @@ fn a_move_of_4096_members_each_in_three_groups_writes_what_the_allowance_reads_a
     let ids: Vec<u32> = (0..chains).map(|k| 10_000 + 10 * k).collect();
     let mut after = leaves_moved_out(&before, &ids);
     let kept = after.clone();
+    crate::tally::draw::reset();
     let report = refit_groups(&before, &mut after).unwrap();
     // A chain reads 2, 1 and 1 members: 2,500 chains take the 10,000 of the allowance, and the other 1,596 chains' groups are left as they were, and said.
     assert_eq!(report.written, 2_500 * 3);
@@ -162,6 +178,7 @@ fn a_move_of_4096_members_each_in_three_groups_writes_what_the_allowance_reads_a
     assert_eq!(report.left.len() + report.unlisted, left, "every group left is listed or counted");
     assert_eq!((report.left.len(), report.unlisted), (MAX_LEFT_LISTED, left - MAX_LEFT_LISTED));
     assert!(report.left.iter().all(|l| l.page == 1 && l.why.contains("members and an edit may read 10000")), "{:?}", report.left.first());
+    assert_eq!(crate::tally::draw::refit_commits(), 1);
     assert!(after != kept, "the groups that fit were written");
 }
 
@@ -174,8 +191,11 @@ fn a_budget_that_the_commit_does_not_fit_in_leaves_the_groups_as_they_were_and_t
     assert_eq!(refit_in(&before, &mut enough, Budget::DEFAULT_STEPS), 25);
     let mut starved = leaves_moved_out(&before, &all);
     let kept = starved.clone();
+    crate::tally::draw::reset();
+    let report = refit_within(&before, &mut starved, 1);
     assert_eq!(report.written, 0, "no group is written, and no error is the edit's");
     assert!(starved == kept, "the document is as the edit left it, every group whole");
+    assert_eq!(crate::tally::draw::refit_commits(), 0);
     // Every group the refits had written is said, with the reason.
     assert_eq!(report.left.len(), 25);
     assert!(report.left.iter().all(|l| l.why.starts_with("what reads its cells could not be worked out")), "{:?}", report.left.first());
@@ -202,9 +222,11 @@ fn the_budget_is_one_for_all_the_pages_of_an_edit_and_not_one_for_each() {
         }
         after
     };
+    crate::tally::draw::reset();
     let mut full = made();
     assert_eq!(refit_n(&before, &mut full), 2, "a group on each page");
     assert!(framed_on(&full, 1) && framed_on(&full, 2));
+    let both = crate::tally::draw::refit_commit_steps();
     let one = both / 2;
     // Enough for the first page and half of the second: the second page's commit finds the budget the first left it, and its group is left as it was.
     let mut short = made();
@@ -231,6 +253,9 @@ fn a_commit_the_budget_does_not_cover_spends_it_and_the_pages_after_it_are_left_
         after
     };
     // What the small page costs alone.
+    crate::tally::draw::reset();
+    assert_eq!(refit_n(&before, &mut moved_out(&[(2, 10)])), 1);
+    let small_alone = crate::tally::draw::refit_commit_steps();
     // A budget of three times that: the small page would fit in it, and the big page does not.
     let mut after = moved_out(&[(1, 1_000), (2, 10)]);
     assert_eq!(refit_in(&before, &mut after, small_alone * 3), 0, "the big page is left, and the budget is spent for the page after it");
@@ -299,3 +324,23 @@ fn the_members_an_edit_may_read_are_shared_by_its_groups_and_a_group_that_does_n
     assert_eq!(report.left.first().map(|l| l.id), Some(100_011), "the second, by its `ID`");
 }
 
+/// The counted steps of the worst case beside the yardstick's, for a person to read: run by hand with `--ignored --nocapture`.
+#[test]
+#[ignore = "counts the worst case beside the yardstick; run by hand with --ignored --nocapture"]
+fn the_worst_case_takes_no_more_than_a_few_times_the_yardstick_for_each_group() {
+    let (worst, yardstick) = worst_and_yardstick(1_000, 1_500);
+    let groups = u64::try_from(DEEPEST + 1_000).unwrap();
+    eprintln!(
+        "one group {} steps, {groups} groups {} steps: {} for each group beside {}",
+        yardstick.steps,
+        worst.steps,
+        worst.steps / groups,
+        yardstick.steps
+    );
+    assert!(
+        worst.steps <= yardstick.steps * groups * 3 + 10_000,
+        "the worst case is not linear in the groups: {} steps against {}",
+        worst.steps,
+        yardstick.steps
+    );
+}

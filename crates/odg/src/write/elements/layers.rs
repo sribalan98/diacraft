@@ -1,30 +1,26 @@
-//! The layer a new shape is written on (`draw:layer`; plan
-//!): `draw:layer` is the layer the shape is on, and `layout` only for a shape that is on none.
+//! The layer a new shape is written on: `draw:layer` names the layer the shape is on, and `layout` only a shape on none
+//! (`draw:layer`).
 //!
-//! * **What the reader resolves a name against** is the layer set of **the markup**: the page's own layer set, else the document's, made into the rows of the
-//!   page's `Layer` section before DiaCraft's document file puts its own rows over them. A `draw:layer` that names a layer is read as the **first** row of that name in
-//!   that set, and the five layers of LibreOffice are no rows (a shape on one has no `LayerMember`). The model's rows may be others than the markup's (a layer renamed
-//!   by an earlier save is carried by the document file, and `styles.xml` still holds the old name; a page the save adds has the document's set in its markup and the rows
-//!   the model gave it in the document file), so a name written from the model's rows can name no layer of the markup, or another row of it: the shape then lost its
-//!   layer or changed it when the file was opened again, with nothing in tier 2 and no read-back to say so (the full review).
-//! * **A new shape's layer** ([`PageLayers::of_shape`]): the first number of its `LayerMember` ("a shape's first layer in `LayerMember` becomes its `draw:layer`";    the layers are separated by `;`)
-//!   names a row of **the model's** page, and the name is written **only when that row of the markup's set has the same name**. The row
-//!   the reader then gives back is the first of that name in the markup's set ([`Layer::row`]), so that the cell is not carried as tier 2 when it is the model's, and is
-//!   when it is not (another membership, a name that is the first of an earlier row). A shape with no `LayerMember`, one whose first number is no row of the model's
-//!   page, one whose row's name the markup's row does not have (nor any row, for a page whose markup has no layer set), and one whose name cannot be written as an
-//!   attribute are written on `layout` and carry the cell, as the shape on no layer is.
-//!
-//! The maps are built **only for a page that gains a shape**, and charged to the memory a save may hold before they are made ([`PageLayers::of`]).
+//! The reader resolves a name against the layer set of **the markup** (the page's own, else the document's), as the first row of that name,
+//! and LibreOffice's five layers are no rows. The model's rows may be others: a layer an earlier save renamed rides in the document file while
+//! `styles.xml` holds the old name, and a page the save adds has the document's set in its markup and the model's rows in the document file. A name
+//! written from the model's rows alone could then name no layer of the markup, or another row of it, when the file is opened again, with nothing in
+//! tier 2 and no read-back to say so; [`PageLayers::of_shape`] writes a name only where the markup's row has it. The maps are built only for a page
+//! that gains a shape, charged to the memory a save may hold before they are made ([`PageLayers::of`]).
+mod new_layer;
+mod rows;
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use diacraft_doc::{Section, SectionKey, Sheet};
+use diacraft_doc::{Document, RawAttrs, Section, SectionKey, Sheet};
 
-use super::splice::has_bad_char;
-use super::{WriteError, WriteWork};
-use crate::read::layers::PRODUCER_LAYERS;
-use crate::read::names::Ns;
+use crate::read::document::layers::PRODUCER_LAYERS;
+use crate::read::values::names::Ns;
+use crate::write::{WriteError, WriteWork};
+use crate::write::{markup, splice, splice::has_bad_char};
+pub(crate) use new_layer::NewLayer;
+use rows::Rows;
 
 /// The layer of a shape that is on none.
 pub(crate) const DEFAULT_LAYER: &str = "layout";
@@ -34,6 +30,7 @@ const ROW_BYTES: u64 = 96;
 
 /// The words of a save refused for the memory the layers it adds would hold.
 const WORDS_HELD: &str = "memory for the layers a save adds to the layer set";
+
 /// The layer a new shape is written on, and the row the reader reads that name as.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Layer {
@@ -41,13 +38,6 @@ pub(crate) struct Layer {
     pub name: String,
     /// The row of the page's `Layer` section that reads back as the shape's `LayerMember` (`None`: the reader gives the shape none).
     pub row: Option<u32>,
-}
-
-struct Rows {
-    /// The `Name` of each row, by the row's `IX`.
-    by_ix: HashMap<u32, String>,
-    /// The first row of each name that is no layer of LibreOffice's.
-    first: HashMap<String, u32>,
 }
 
 /// The layers of one page: the markup's, which a name is resolved against, and the model's, which `LayerMember` numbers.
@@ -90,7 +80,13 @@ impl PageLayers {
         self.markup.first.get(name).copied()
     }
 
-    /// The layer the new shape whose own sheet is `sheet` is written on (see the module documentation).
+    /// The layer the new shape whose own sheet is `sheet` is written on. The first number of its `LayerMember` ("a shape's first layer in
+    /// `LayerMember` becomes its `draw:layer`"; the layers are separated by `;`) names a row of **the model's** page, and the name is written **only
+    /// when that row of the markup's set has the same name**. The row the reader then gives back is the first of that name in the markup's set
+    /// ([`Layer::row`]), so the cell is not carried as tier 2 when it is the model's, and is when it is not (another membership, a name that is the
+    /// first of an earlier row). A shape with no `LayerMember`, one whose first number is no row of the model's page, one whose row's name the
+    /// markup's row does not have (nor any row, for a page whose markup has no layer set), and one whose name cannot be written as an attribute are
+    /// written on `layout` and carry the cell, as a shape on no layer is.
     pub(crate) fn of_shape(&self, sheet: &Sheet) -> Layer {
         let layout = Layer { name: DEFAULT_LAYER.to_owned(), row: None };
         let Some(text) = sheet.cell("LayerMember").and_then(|c| c.value.as_ref()).map(|v| v.text()) else { return layout };
@@ -105,15 +101,37 @@ impl PageLayers {
 }
 
 impl super::frame::Editor<'_, '_> {
+    /// The `draw:layer` a shape read from a file is written with, and the row of the page's `Layer` section its name reads as; `read` is what the file wrote. A shape of the file keeps that
+    /// name, but **one put on a layer the file's own layer set does not declare**, which the model writer's save declares, takes that layer's.
+    pub(in crate::write) fn read_layer(
+        &mut self,
+        read: Option<&str>,
+        sheet: &Sheet,
+        page: &PageLayers,
+    ) -> Result<(Option<String>, Option<u32>), WriteError> {
+        if self.work.model_path {
+            let now = page.of_shape(sheet);
+            if now.row.is_some() && read != Some(now.name.as_str()) {
+                if self.declared_layers.is_none() {
+                    self.declared_layers = Some(declared_names(self.doc, self.work)?);
+                }
+                if !self.declared_layers.as_ref().is_some_and(|names| names.contains(&now.name)) {
+                    return Ok((Some(now.name), now.row));
+                }
+            }
+        }
+        Ok((read.map(str::to_owned), read.and_then(|name| page.row_named(name))))
+    }
+
     /// Writes the new flags of `layers`, layers the document's layer set declares whose `Visible`, `Print` or `Lock` the model changed (the
     /// layer's `draw:display` and `draw:protected` regenerated), on the first `draw:layer` of each name among `tags` (the set's layers the reader makes rows of, in order): an
     /// attribute that is there is written in its place, and one that is not is added only when it says other than its default (`always`, `false`). An attribute that already
     /// says what the flags are keeps its bytes. Each write is charged as the splice charges one; a name the set does not have is passed over.
-    pub(crate) fn reflag_layers(&mut self, tags: &[super::scan::LayerTag], layers: &[NewLayer]) -> Result<(), WriteError> {
+    pub(crate) fn reflag_layers(&mut self, tags: &[markup::scan::LayerTag], layers: &[NewLayer]) -> Result<(), WriteError> {
         if layers.is_empty() {
             return Ok(());
         }
-        let mut first: HashMap<&str, &super::scan::LayerTag> = HashMap::new();
+        let mut first: HashMap<&str, &markup::scan::LayerTag> = HashMap::new();
         for tag in tags {
             self.work.charge_steps(1)?;
             first.entry(tag.name.as_str()).or_insert(tag);
@@ -122,11 +140,11 @@ impl super::frame::Editor<'_, '_> {
             self.work.charge_steps(1)?;
             let Some(tag) = first.get(layer.name.as_str()) else { continue };
             let bytes = self.bytes;
-            let mut edit = super::attrs::TagEdit::untracked(bytes, tag.open, tag.scope, self.work)?;
+            let mut edit = splice::attrs::TagEdit::untracked(bytes, tag.open, tag.scope, self.work)?;
             let word = layer.display().unwrap_or("always");
             match edit.find(&mut self.scopes, Ns::Draw, "display", self.work) {
                 // What the word says, as the reader reads it (one rule for both).
-                Some(at) if crate::read::layers::display_flags(&edit.read_text(at)) == (layer.visible, layer.print) => {}
+                Some(at) if crate::read::document::layers::display_flags(&edit.read_text(at)) == (layer.visible, layer.print) => {}
                 Some(at) => {
                     self.work.charge_attribute(self.limits)?;
                     edit.set(&mut self.splicer, at, word)?;
@@ -139,7 +157,7 @@ impl super::frame::Editor<'_, '_> {
             }
             let protected = if layer.protected { "true" } else { "false" };
             match edit.find(&mut self.scopes, Ns::Draw, "protected", self.work) {
-                Some(at) if crate::read::units::boolean(&edit.read_text(at)).unwrap_or(false) == layer.protected => {}
+                Some(at) if crate::read::values::units::boolean(&edit.read_text(at)).unwrap_or(false) == layer.protected => {}
                 Some(at) => {
                     self.work.charge_attribute(self.limits)?;
                     edit.set(&mut self.splicer, at, protected)?;
@@ -160,8 +178,8 @@ impl super::frame::Editor<'_, '_> {
     /// declared on it. Each attribute is charged as the splice charges one. A part with no `office:master-styles` is refused in words: the layer would be lost to another program.
     pub(crate) fn put_layers(
         &mut self,
-        masters: Option<&super::scan::CommonStyles>,
-        set: Option<&super::scan::CommonStyles>,
+        masters: Option<&markup::scan::CommonStyles>,
+        set: Option<&markup::scan::CommonStyles>,
         layers: &[NewLayer],
     ) -> Result<(), WriteError> {
         if layers.is_empty() {
@@ -170,11 +188,11 @@ impl super::frame::Editor<'_, '_> {
         let Some(scope) = set.or(masters).map(|held| held.scope) else {
             return Err(WriteError::Unsupported("a new layer in a styles.xml with no office:master-styles to declare it in"));
         };
-        let (draw, declare) = match self.scopes.prefix_for(scope, super::scan::DRAW_URI, self.work) {
+        let (draw, declare) = match self.scopes.prefix_for(scope, markup::scan::DRAW_URI, self.work) {
             Some(prefix) => (prefix, String::new()),
             None => {
                 let fresh = self.scopes.fresh_prefix("draw", self.work);
-                let declare = format!(" xmlns:{fresh}=\"{}\"", super::scan::DRAW_URI);
+                let declare = format!(" xmlns:{fresh}=\"{}\"", markup::scan::DRAW_URI);
                 (fresh, declare)
             }
         };
@@ -206,6 +224,26 @@ impl super::frame::Editor<'_, '_> {
     }
 }
 
+/// The names the layer set of the file the model was read from declares: each `draw:layer`'s name, an attribute of ODF's drawing namespace by what the layer declares itself,
+/// else by what the root of the part it was read from declares. Every layer is charged its attributes, and one step, before it is looked at.
+fn declared_names(doc: &Document, work: &mut WriteWork) -> Result<HashSet<String>, WriteError> {
+    let Some(odf) = doc.ext.get().map(|data| &data.odf) else { return Ok(HashSet::new()) };
+    let root_of = |name: &str| odf.roots.iter().find(|(part, _)| &**part == name).map(|(_, attrs)| attrs);
+    let roots: Vec<&RawAttrs> = ["styles.xml", "content.xml"].into_iter().filter_map(root_of).collect();
+    let mut declared = HashSet::new();
+    for layer in &odf.layers {
+        work.charge_steps(layer.attrs.len().saturating_add(1))?;
+        for (name, value) in layer.attrs.iter() {
+            let Some(prefix) = name.strip_suffix(":name") else { continue };
+            let declaration = format!("xmlns:{prefix}");
+            let uri = layer.attrs.get(&declaration).or_else(|| roots.iter().find_map(|root| root.get(&declaration)));
+            if uri.map_or(prefix == "draw", |uri| uri == markup::scan::DRAW_URI) {
+                declared.insert(value.to_owned());
+            }
+        }
+    }
+    Ok(declared)
+}
 
 /// The layers of the model's pages (their `Layer` sections, `sections`) that the file's markup declares nowhere, each name once (the first page and row that has it decides its
 /// flags), in the order the pages and rows give them: not a row with no name, a name that is empty, holds a character the attribute cannot hold, or is one of LibreOffice's five, nor a name of a layer any
@@ -229,7 +267,7 @@ pub(crate) fn new_layers(sections: &[&Section], declared: &HashSet<String>, work
             {
                 continue;
             }
-            // The name is copied, and the set probed: charged by its bytes before it is kept (the security scan's MEDIUM).
+            // The name is copied, and the set probed: charged by its bytes before it is kept.
             work.hold(ROW_BYTES.saturating_add(name.len() as u64), WORDS_HELD)?;
             out.try_reserve(1).map_err(|_| starved(out.len()))?;
             out.push(NewLayer {
@@ -258,7 +296,7 @@ pub(crate) fn flags_of(row: &diacraft_doc::Row) -> Flags {
     (flag_of(row, "Visible", true), flag_of(row, "Print", true), flag_of(row, "Lock", false))
 }
 
-/// **Plan **: which of the rows of one layer decides its flags, `rows` being the first row of its name on each page, in the model's order, as
+/// **Which of the rows of one layer decides its flags**, `rows` being the first row of its name on each page, in the model's order, as
 /// `(now, was)`: the flags the row has, and those it had when the drawing was read. **The row the person changed decides**: the last row whose flags are not what they were (of
 /// two pages that both changed it, the later). `None` when no row changed: the layer set keeps what it says, and so the first page that has the layer, whose rows are the set's,
 /// still decides.
@@ -356,12 +394,12 @@ fn with_added(
                 continue;
             }
             let ix = row.ix.unwrap_or(0);
-            *row = Arc::new(crate::read::layers::layer_row(ix, &layer.name, layer.visible, layer.print, layer.protected));
+            *row = Arc::new(crate::read::document::layers::layer_row(ix, &layer.name, layer.visible, layer.print, layer.protected));
         }
     }
     for layer in added {
         let ix = u32::try_from(out.rows.len()).unwrap_or(u32::MAX);
-        out.rows.push(Arc::new(crate::read::layers::layer_row(ix, &layer.name, layer.visible, layer.print, layer.protected)));
+        out.rows.push(Arc::new(crate::read::document::layers::layer_row(ix, &layer.name, layer.visible, layer.print, layer.protected)));
     }
     Ok(Some(Arc::new(out)))
 }
@@ -430,11 +468,10 @@ fn starved(held: usize) -> WriteError {
     WriteError::Limit { what: "memory for the layers of a page", max: held as u64 }
 }
 
-    fn of(section: Option<&Section>, work: &mut WriteWork) -> Result<Rows, WriteError> {
 /// The markup of the layers `layers` that the save declares, between `head` and `tail` (what opens and closes the set or the element round them), each a `draw:layer` under
 /// the prefix `draw` with `on_each` (a declaration of it, or nothing) on its tag; each attribute is charged as the splice charges one.
 ///
-/// **What it costs** (the security scan's MEDIUM): the bytes of the whole text, every name as it is escaped (a `"` is six bytes written, an `&` five) and the fixed
+/// **What it costs**: the bytes of the whole text, every name as it is escaped (a `"` is six bytes written, an `&` five) and the fixed
 /// markup of each layer, are added up and charged to the memory a save may hold, and to the bytes it writes, **before a byte of it is made**; the text is made in one buffer
 /// of exactly that size, and a name is escaped into it a character at a time (no copy of it is made beside it).
 fn layers_text(
@@ -451,7 +488,7 @@ fn layers_text(
     let mut total = len(head).saturating_add(len(tail));
     for layer in layers {
         work.charge_steps(1)?;
-        total = total.saturating_add(each).saturating_add(super::splice::escaped_len(&layer.name, b'"'));
+        total = total.saturating_add(each).saturating_add(splice::escaped_len(&layer.name, b'"'));
         if let Some(display) = layer.display() {
             total = total.saturating_add(1 + len(draw) + len(":display=\"") + len(display) + 1);
         }
@@ -471,7 +508,7 @@ fn layers_text(
             text.push_str(piece);
         }
         for c in layer.name.chars() {
-            match super::splice::escaped(c, b'"') {
+            match splice::escaped(c, b'"') {
                 Some(escaped) => text.push_str(escaped),
                 None => text.push(c),
             }
@@ -496,9 +533,9 @@ fn layers_text(
 }
 
 #[cfg(test)]
-mod tests {
-    /// H02: the row the reader gives a name back as is the **markup's** first row of it, not the model's. The markup has `Notes` twice and the model's row 0 is renamed, so the
-    /// The security scan's MEDIUM: the names a save keeps of the layers it adds, and the markup it makes of them, are charged to the memory a save may hold
-            let escaped: u64 = names.iter().map(|n| super::super::splice::escaped_len(n, b'"')).sum();
-            section.rows.push(Arc::new(crate::read::layers::layer_row(u32::try_from(ix).unwrap(), name, *visible, *print, *lock)));
-}
+#[path = "../../../../../unit-tests/crates/odg/src/write/elements/layers/tests.rs"]
+mod tests;
+
+#[cfg(kani)]
+#[path = "../../../../../kani-tests/crates/odg/src/write/elements/layers/kani_proofs.rs"]
+mod kani_proofs;

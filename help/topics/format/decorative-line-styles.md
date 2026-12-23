@@ -14,7 +14,9 @@ DiaCraft has 30 line ends and 20 dash styles of its own for connectors and other
 3. Choose [Decorative Begin](ctl:DecorativeBeginMenu) for the start of the line, or [Decorative End](ctl:DecorativeEndMenu) for its finish.
 4. Choose a design from the list. Each row shows its picture and name.
 
-A design always points out of the line: the one at the start is turned half a turn. The size follows the line's weight, and the line's size setting for that end scales it as it does for a numbered end. A design's black parts follow your line colour. Its teal and rust parts keep their colour. Line transparency fades the whole design.
+A design always points out of the line: the one at the start is turned half a turn. The size follows the line's weight, and the line's size setting for that end scales it as it does for a numbered end.
+
+A design's black parts follow your line colour. Its teal and rust parts keep their colour. Line transparency fades the whole design.
 
 ## Choose a dash style {#dashes}
 
@@ -22,7 +24,9 @@ A design always points out of the line: the one at the start is turned half a tu
 2. Open [Line](ctl:LineColorGallery) and choose [Decorative Dashes](ctl:DecorativeDashMenu).
 3. Choose a style.
 
-The marks and gaps are measured in line weights, so a heavy line dashes longer. A style runs on around corners without starting over. It sets the line's cap too; you can change the cap afterwards and each mark keeps its seen length. To go back, choose one of the built-in [Dashes](ctl:LinePatternGallery) or No Line. A new line colour keeps the style.
+The marks and gaps are measured in line weights, so a heavy line dashes longer. A style runs on around corners without starting over. It sets the line's cap too; you can change the cap afterwards and each mark keeps its seen length.
+
+To go back, choose one of the built-in [Dashes](ctl:LinePatternGallery) or No Line. A new line colour keeps the style.
 
 ## Save and reopen {#save}
 

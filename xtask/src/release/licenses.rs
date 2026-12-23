@@ -1,21 +1,11 @@
-//! `cargo xtask licenses`: the notices that go with DiaCraft's programs.
+//! `cargo xtask licenses`: the notices that go with DiaCraft's programs, one file for each entry of [`policy::OUTPUTS`].
 //!
-//! MIT, BSD, Apache-2.0, Zlib and the other permissive licences of the crates the programs are built from ask that their notices and licence texts travel with
-//! the programs. This command makes two files at the root of the repository. `THIRD-PARTY-LICENSES.txt` lists every crate that `diacraft` and `diacraft-cli`
-//! are built from, on Linux, Windows and macOS (two builds), with its licence, the licence DiaCraft uses it under, and every licence and notice text once; it is
-//! kept in the repository, built into the desktop window's About panel, and put in every download (`packaging/package.sh`). `THIRD-PARTY-LICENSES-WEB.txt` is the
-//! same for the web build, `diacraft-web` on `wasm32-unknown-unknown`, which runs in the browser from the website: the web app's licences window shows it, and
-//! the app's page links it (`policy::OUTPUTS` says which platforms each file covers).
+//! The permissive licences of the crates the programs are built from ask that their notices and texts travel with the programs. A file lists every
+//! crate of its builds, with its licence, the licence DiaCraft uses it under, and every licence and notice text once. docs/development.md, "Files a
+//! command writes", says where the crates come from and what `--check` fails for.
 //!
-//! The desktop file also lists the language packs of `packaging/language-packs.txt` (module [`packs`]), and both commands hold the packs' licences to their own list.
-//!
-//! * `cargo xtask licenses` writes both files.
-//! * `cargo xtask licenses --check` fails when a crate has no licence text, when a crate's licence (or a licence file in it) is outside `deny.toml`'s list,
-//!   when a crate compiles C code that `policy.rs` does not name, when a list of `policy.rs` is stale, or when a file in the repository is not what the
-//!   lock says now. It reads `Cargo.lock` and the sources cargo has fetched (a platform's own crates are fetched by cargo, with a network, the first time).
-//!
-//! The pieces: [`gather`] asks cargo, [`assemble`] decides and collects, [`render`] writes, and [`policy`], [`spdx`], [`classify`] and [`files`] hold what
-//! they need.
+//! [`gather`] asks cargo, [`assemble`] decides and collects, [`render`] writes, [`packs`] adds the language packs, and [`policy`], [`spdx`],
+//! [`classify`] and [`files`] hold what they need.
 
 pub mod assemble;
 pub mod classify;
@@ -26,6 +16,7 @@ pub mod policy;
 pub mod render;
 pub mod spdx;
 
+use std::collections::BTreeSet;
 use std::path::Path;
 
 use assemble::{Assembly, Inputs, assemble_with};
@@ -43,11 +34,6 @@ pub fn run(root: &Path, args: &[&str]) -> Result<(), String> {
     }
 }
 
-/// The notices of the builds `inputs` holds, with the lists of `policy.rs` checked against them: the text, or the problems that stand in the way.
-pub fn notices(inputs: &Inputs) -> Result<(String, Assembly), Vec<String>> {
-    notices_with(inputs, true)
-}
-
 /// The notices for one file of `OUTPUTS`: the builds of its platforms alone.
 pub fn notices_for(inputs: &Inputs, output: &Output) -> Result<(String, Assembly), Vec<String>> {
     let part = inputs.only(output.triples);
@@ -63,6 +49,17 @@ fn notices_with(inputs: &Inputs, check_lists: bool) -> Result<(String, Assembly)
         return Err(assembly.problems);
     }
     Ok((render::render(&assembly, &inputs.builds), assembly))
+}
+
+/// The entries of the lists of `policy.rs` whose crate none of the `assemblies` holds, which must be those of every output: a crate may be built for one
+/// file alone, so the check of one file cannot tell.
+pub fn entries_of_crates_in_no_build<'a>(assemblies: impl IntoIterator<Item = &'a Assembly>) -> Vec<String> {
+    let crates: BTreeSet<&str> = assemblies.into_iter().flat_map(|a| a.entries.iter().map(|entry| entry.name.as_str())).collect();
+    policy::listed_crates()
+        .into_iter()
+        .filter(|(_, krate)| !crates.contains(krate))
+        .map(|(list, krate)| format!("xtask/src/release/licenses/policy.rs: {list} names {krate}, which is in no build: remove the entry"))
+        .collect()
 }
 
 fn problems_text(file: &str, problems: &[String]) -> String {
@@ -101,15 +98,21 @@ fn language_packs(root: &Path) -> Result<Vec<packs::Pack>, String> {
 /// The notices of one file of `OUTPUTS`, with the language packs in the one the desktop downloads carry.
 fn made(inputs: &Inputs, output: &Output, rows: &[packs::Pack]) -> Result<(String, Assembly), String> {
     let (text, assembly) = notices_for(inputs, output).map_err(|p| problems_text(output.file, &p))?;
-    let text = if output.language_packs { packs::with_packs(&text, rows)? } else { text };
+    let text = if output.language_packs { packs::with_packs(&text, render::next_section(&assembly), rows)? } else { text };
     Ok((text, assembly))
 }
 
 fn write(root: &Path) -> Result<(), String> {
     let rows = language_packs(root)?;
     let inputs = gather::inputs(root)?;
-    for output in OUTPUTS {
-        let (text, assembly) = made(&inputs, output, &rows)?;
+    // Every file is made before one is written, so that a list entry no build has a use for stops the command with the files as they were.
+    let all: Vec<(&Output, String, Assembly)> =
+        OUTPUTS.iter().map(|output| made(&inputs, output, &rows).map(|(text, assembly)| (output, text, assembly))).collect::<Result<_, _>>()?;
+    let unused = entries_of_crates_in_no_build(all.iter().map(|(_, _, assembly)| assembly));
+    if !unused.is_empty() {
+        return Err(unused.join("\n"));
+    }
+    for (output, text, assembly) in all {
         let path = root.join(output.file);
         std::fs::write(&path, &text).map_err(|e| format!("{}: {e}", path.display()))?;
         summary(&assembly, &inputs.only(output.triples), output.file);
@@ -123,6 +126,7 @@ fn check(root: &Path) -> Result<(), String> {
     let inputs = gather::inputs(root)?;
     // Every file is looked at before the first failure is told, so that one run shows what is out of date.
     let mut failures = Vec::new();
+    let mut assemblies = Vec::new();
     for output in OUTPUTS {
         let (text, assembly) = match made(&inputs, output, &rows) {
             Ok(made) => made,
@@ -132,6 +136,7 @@ fn check(root: &Path) -> Result<(), String> {
             }
         };
         summary(&assembly, &inputs.only(output.triples), output.file);
+        assemblies.push(assembly);
         let path = root.join(output.file);
         let have = match std::fs::read_to_string(&path) {
             Ok(have) => have,
@@ -150,6 +155,10 @@ fn check(root: &Path) -> Result<(), String> {
             continue;
         }
         println!("licenses: {} is current", output.file);
+    }
+    // Of every file or of none: a file that could not be made leaves its builds' crates out.
+    if assemblies.len() == OUTPUTS.len() {
+        failures.extend(entries_of_crates_in_no_build(&assemblies));
     }
     if failures.is_empty() { Ok(()) } else { Err(failures.join("\n")) }
 }

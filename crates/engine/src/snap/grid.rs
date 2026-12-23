@@ -1,52 +1,32 @@
-//! The lines of the grid and the ruler's subdivisions that a drag can snap to.
+//! The lines of the grid and the ruler's subdivisions that a drag can snap to (`docs/commands/page.md`, "The grid").
 //!
-//! **Units.** The cells are lengths in the page's **drawing units** (`V` holds inches, and a grid line in these
-//! cells shrinks on paper with the drawing). A line of the grid at `origin + n * pitch` drawing inches is at `(origin + n * pitch) / k` **paper
-//! inches**, where `k` is the drawing inches to a paper inch (`DrawingScale` over `PageScale`, [`crate::draw::units_per_inch`]). Everything this
-//! module hands out is in paper inches, the unit of the commands and of the window; the cells are read here, in drawing units, and divided once.
-//!
-//! **The grid is the reference application's as a research tester measured it** at 100% and 125% display scaling (the owner's
-//! rulings, which replace the project rule). The zoom is in logical points (`zoom` is screen points to a paper
-//! inch, 96 at 100%) and the display's scaling in device pixels to a point (`scaling`).
-//!
-//! - **A variable grid** (a density other than 0) has a **major** pitch and a **finest** one, each a value of **the ladder of the page's drawing
-//!   unit** (`DrawingScale`'s `U`, [`Ladder`]: 1, 2 and 5 times a power of ten for a decimal unit, halves and 3 for fractional inches, 6, 3 and 1 in
-//!   and halves for feet and inches), measured on the screen through the drawing scale. The major is one unit while a unit is 28.8 to
-//!   288 points on the screen, else the nearest ladder value that brings it inside. The finest is the smallest of the major's half and
-//!   the ladder values that go into the major a whole number of times that is at least a threshold apart on the screen and not under a spacing above
-//!   0; the threshold is the measured one of the display's scaling and the density, taken by how much larger the next
-//!   coarser step is; where even the major is too close the lines go to the smallest whole multiple of it that is not. Any other
-//!   density reads as Normal.
-//! - **A fixed grid** (`XGridDensity` 0 with a spacing above 0) is at the origin plus whole multiples of the spacing at
-//!   every zoom, in one gray; where its lines would be under 3.5 device pixels apart only every m-th of its lattice is kept. A spacing
-//!   of 0 draws, and snaps to, no line.
-//! - **Grays**: the lines at the origin plus whole multiples of the major take the darkest gray; within a major the steps at multiples
-//!   of half of it take the next, those at multiples of a fifth of it (a quarter on a fractional-inch or feet-and-inch page) the next, the rest the
-//!   lightest ([`GridLook::tone`]).
-//! - **Snapping**: a shape snaps to every line drawn, the finest as well as the majors ([`GridCells::grid`]).
-//!
-//! The rows the run did not settle are marked **provisional** where their numbers are named below, so that a later check changes those numbers alone.
-//!
-//! **The ruler's subdivisions** follow the ruler the window draws: ticks at the ruler's zero (`XRulerOrigin`) plus whole
-//! multiples of a pitch counted in the ruler's own unit (`DrawingScale`'s `U`), at least 8 screen points apart at density 32, 16 at 16 and 32 at
-//! 8 (any other density reads as 16): halves from an eighth for an inch and what is made of inches, steps of 1, 2 and 5 times a power of ten for
-//! every other unit.
-const MAJOR_LEAST: f64 = 28.8;
-/// ... and at most this many (ten times it; the run bracketed it between 288 and 292).
-const MAJOR_MOST: f64 = 288.0;
+//! The cells are lengths in the page's **drawing units**: a line at `origin + n * pitch` is at `(origin + n * pitch) / k` **paper inches**,
+//! `k` being the drawing inches to a paper inch ([`crate::draw::units_per_inch`]), divided once here; `zoom` is screen points to a paper inch and
+//! `scaling` device pixels to a point. A variable grid's major and finest pitches are values of the unit's [`Ladder`] (
+//! `major_of`, `finest_of`), and a density other than the four reads as Normal; a fixed grid is its origin plus multiples of its spacing;
+//! the grays are [`GridLook::tone`]'s; a shape snaps to every line drawn (
+//! [`GridCells::grid`]) and to the ruler's ticks ([`GridCells::ruler`]). Rows the measurements left open are marked **provisional** where their
+//! numbers are named.
 
+mod axis;
+mod grid_cells;
+mod grid_look;
+mod marks;
+
+pub use axis::Axis;
+pub use grid_cells::GridCells;
+pub use grid_look::GridLook;
+pub use marks::Marks;
+
+use self::grid_cells::{DIVISORS_RANGE, MAJOR_LEAST, MAJOR_MOST, MAX_MULTIPLE, RATIO_SPLIT};
+
+use diacraft_units::Unit;
 
 /// Measured at 125% display scaling: Coarse's threshold is 38.4 points (48 device px), a pitch that measures exactly it being drawn.
 const COARSE_AT_125: Thresholds = Thresholds { twice: 38.4, two_and_a_half: 38.4 };
 
-const MAX_MULTIPLE: f64 = 1.0e6;
-const RATIO_SPLIT: f64 = 2.25;
-const DIVISORS_RANGE: f64 = 1.0e4;
-
 /// The most values of a ladder one search reads: a bound for numbers that are no zoom anyone uses.
 const MAX_LADDER_VALUES: usize = 256;
-
-const ROOT_RULER_DENSITY: f64 = 32.0;
 
 /// A relative slack for "at least this many points apart", so that a pitch that lands exactly on the limit (8 drawing inches at 1/4 inch to the
 /// foot and 96 points to the inch) is not turned down by the last bit of a division.
@@ -58,7 +38,6 @@ const SLACK: f64 = 1.0e-9;
 struct Thresholds {
     twice: f64,
     two_and_a_half: f64,
-}
 }
 
 /// The pitches a page's unit allows, in that unit.
@@ -96,6 +75,7 @@ impl Ladder {
 
     /// The values of the ladder from `lo` to `hi` (to the relative slack), smallest first, at most [`MAX_LADDER_VALUES`] of them; none for a range that
     /// is no number above 0.
+    #[expect(clippy::cast_possible_truncation, reason = "exponents are clamped to -1100 to 1100, so fit i32")]
     fn values(self, lo: f64, hi: f64) -> Vec<f64> {
         if !(lo.is_finite() && hi.is_finite() && lo > 0.0 && hi >= lo) {
             return Vec::new();
@@ -154,6 +134,7 @@ impl Ladder {
 }
 
 /// How many of `small` make `large`, when that is a whole number (to the relative slack): `None` when it is not, or when it is too large to count.
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "the count is checked whole from 1 to u32::MAX")]
 fn times_in(small: f64, large: f64) -> Option<u32> {
     let n = large / small;
     let whole = n.round();
@@ -212,20 +193,10 @@ fn finest_of(ladder: Ladder, major: f64, unit_points: f64, least: Thresholds, sp
     (finest, times_in(finest, major).unwrap_or(1).max(1))
 }
 
-    fn new(pitch: f64, origin: f64, k: f64) -> Option<Marks> {
+#[cfg(test)]
+#[path = "../../../../unit-tests/crates/engine/src/snap/grid/tests.rs"]
+mod tests;
 
 #[cfg(kani)]
+#[path = "../../../../kani-tests/crates/engine/src/snap/grid/kani_proofs.rs"]
 mod kani_proofs;
-
-#[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-        assert!(
-            near(major_of(Ladder::Halves, 24.0), 3.0) && near(major_of(Ladder::Halves, 384.0), 0.5) && near(major_of(Ladder::Halves, 768.0), 0.25)
-        );
-        assert!(
-            x.lines.pitch * 96.0 >= 3.5 * (1.0 - 1e-9) && (x.lines.pitch - 0.005) * 96.0 < 3.5,
-            "the fewest kept lines that are 3.5 pixels apart"
-        );
-}

@@ -1,15 +1,16 @@
-//! Arrange > Direction (`swimlane.direction`; census F43 and census answer): a cross-functional flowchart runs from left to right, or,
-//! seen in a mirror, from right to left (`docs/editing-commands.md`). The first test is the census's own flowchart, in paper inches. The later ones are census answers
-//! Standing lanes keep the page's routing, a side title and a pool's name strip go to the other side with the frame moved by their width, and a pool turns too.
+//! Arrange > Direction (`swimlane.direction`): a cross-functional flowchart runs from left to right, or,
+//! seen in a mirror, from right to left (`docs/commands/containers.md`). The first test is a measured flowchart, in paper
+//! inches. The later ones hold that standing lanes keep the page's routing, a side title and a pool's name strip go to the other side with the frame
+//! moved by their width, and a pool turns too.
 
 use diacraft_doc::Document;
 use diacraft_engine::Session;
 use serde_json::{Value as Json, json};
 
-use crate::container::{assert_box, boxed, members};
-use crate::edit::{doc, drop_shape, id_of, num};
-use crate::odg_build::Dir;
-use crate::swimlane::{ids, made, structure, user_text};
+use crate::draw::container::container::{assert_box, boxed, members};
+use crate::draw::container::swimlane::{ids, made, structure, user_text};
+use crate::draw::shapes::edit::{doc, drop_shape, id_of, num};
+use crate::support::odg_build::Dir;
 use crate::{bad_params_msg, blank_session, check_session, run, snapshot};
 
 fn one_id(v: &Json, key: &str) -> u32 {
@@ -67,7 +68,7 @@ fn right_to_left_mirrors_the_flowchart_as_the_census_read_it_and_one_undo_gives_
     run(&mut s, "swimlane.resize", json!({"id": phases[0], "size": 4.75}));
     let top = rectangle(&mut s, 6.625, 7.0);
     let bottom = rectangle(&mut s, 6.625, 5.75);
-    // The census glued the connector to the whole shapes: a shape with no connection point is glued to that way.
+    // The connector is glued to the whole shapes: a shape with no connection point is glued that way.
     for shape in [top, bottom] {
         run(&mut s, "sheet.delete_section", json!({"id": shape, "section": "Connection"}));
     }
@@ -191,7 +192,7 @@ fn a_routing_style_that_takes_no_direction_is_left_as_it_is() {
 
 #[test]
 fn standing_lanes_run_from_the_right_with_their_phase_labels_at_the_right() {
-    // Not read for standing lanes: the owner's ruling of 2026-12-11, the same mirror until a census reading says otherwise.
+    // Not measured for standing lanes: the same mirror is DiaCraft's own.
     let (mut s, r) = made("vertical");
     let (frame, lane_list, phase_list) = (one_id(&r, "frame"), one_id(&r, "lane_list"), one_id(&r, "phase_list"));
     let (lanes, phases) = (ids(&r["lanes"]), ids(&r["phases"]));
@@ -346,7 +347,7 @@ fn same_box(what: &str, got: [f64; 4], want: [f64; 4]) {
 
 #[test]
 fn right_to_left_on_the_vertical_variant_mirrors_its_lanes_band_shapes_and_connectors() {
-    // Vertical, US units (census): four lanes 1.5 in wide and 7.5 tall side by side from x = 0.5, a band of 0.25 in for the separator's title at their left from 0.25.
+    // Vertical, US units: four lanes 1.5 in wide and 7.5 tall side by side from x = 0.5, a band of 0.25 in for the separator's title at their left from 0.25.
     let mut s = variant("vertical", "us");
     let st = structure(&mut s);
     let (frame, lane_list) = (one_id(&st, "frame"), one_id(&st, "lane_list"));
@@ -470,7 +471,7 @@ fn right_to_left_and_back_on_every_variant_keeps_what_the_lanes_hold_and_what_is
     }
 }
 
-// ---- census answers ------------------------------------------------------------------------------------------------------
+// ---- standing lanes, side titles and pools ------------------------------------------------------------------------------------------------------
 
 /// The page's routing as Page Setup says it: the style and the direction.
 fn routing(s: &mut Session) -> (String, String) {
@@ -620,7 +621,7 @@ fn a_side_title_keeps_its_side_in_each_format_and_after_a_later_edit() {
 
 #[test]
 fn an_ordinary_styles_title_stays_across_the_top_and_its_frame_does_not_move() {
-    // Read the ordinary styles' frame unmoved: the title bar is across the top and the edge band stays on its side.
+    // The ordinary styles' frame stays unmoved: the title bar is across the top and the edge band stays on its side.
     let mut s = variant("horizontal", "us");
     let st = structure(&mut s);
     let frame = one_id(&st, "frame");

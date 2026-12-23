@@ -11,6 +11,7 @@
 
 use std::io::{self, BufRead, Write};
 
+use diacraft_container::line_read::{Next, read_line, skip_line};
 use diacraft_engine::{guard, shown};
 use serde_json::{Map, Value, json};
 
@@ -26,7 +27,7 @@ const SUPPORTED_VERSIONS: [&str; 3] = [PROTOCOL_VERSION, "2025-03-26", "2024-11-
 /// Longest accepted line, in bytes without the line ending: 16 MiB. A longer one is answered with an error and skipped.
 pub const MAX_LINE_BYTES: usize = 16 * 1024 * 1024;
 
-/// Most messages in one batch. Batches were taken out of the protocol in 2025-06-18; older clients may still send them.
+/// Most messages in one batch. Batches are not in protocol revision 2025-06-18; clients of an earlier revision may still send them.
 pub const MAX_BATCH_MESSAGES: usize = 64;
 
 /// The keys a JSON-RPC message has. Another is refused, not ignored: a client that misspells `params` hears of it.
@@ -36,10 +37,10 @@ const ENVELOPE_KEYS: [&str; 4] = ["jsonrpc", "id", "method", "params"];
 const CALL_KEYS: [&str; 3] = ["name", "arguments", "_meta"];
 
 /// The most characters of a client's text an error repeats.
-const MOST_SHOWN: usize = 64;
+pub(crate) const MOST_SHOWN: usize = 64;
 
 /// The most characters of a caught panic's message a reply repeats.
-const MOST_PANIC: usize = 400;
+pub(crate) const MOST_PANIC: usize = 400;
 
 const PARSE_ERROR: i64 = -32700;
 const INVALID_REQUEST: i64 = -32600;
@@ -49,6 +50,7 @@ const INTERNAL_ERROR: i64 = -32603;
 
 /// What a request's method answers: a result, or an error code and message.
 type Outcome = Result<Value, (i64, String)>;
+
 /// Serves the client at the other end of `input` and `output` until `input` ends, on `backend`. Logs go to the
 /// `log` crate, never to `output`: that carries the protocol and nothing else.
 ///
@@ -83,10 +85,6 @@ pub fn serve_with(mut input: impl BufRead, mut output: impl Write, backend: &mut
     }
 }
 
-/// What one read of the input came to.
-pub(crate) enum Next {
-pub(crate) fn read_line(input: &mut impl BufRead, buf: &mut Vec<u8>, max: usize) -> io::Result<Next> {
-fn skip_line(input: &mut impl BufRead) -> io::Result<()> {
 /// `value` as one line of JSON, without the line ending. U+2028 and U+2029 are written as escapes: they are legal
 /// in JSON text, but some line readers split a line at them, so a value holding one (a page's name may) would
 /// arrive as two broken lines. Both spellings mean the same text.
@@ -224,7 +222,6 @@ fn handle_message(backend: &mut Backend, message: Value) -> Option<Value> {
 fn notification(method: &str) {
     log::debug!("ignoring notification `{}`", shown(method, MOST_SHOWN));
 }
-
 
 fn request(backend: &mut Backend, method: &str, params: Map<String, Value>) -> Outcome {
     match method {

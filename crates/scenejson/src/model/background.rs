@@ -1,5 +1,8 @@
 //! Stored page appearance is a native background page, never a foreground overlay.
-use super::cells::{formula, put, text};
+use super::{
+    cells::{formula, put, text},
+    price::{ROW, SECTION},
+};
 use crate::{ImportError, paint, setting::Setting, work::Budget};
 use diacraft_color::Rgba;
 use diacraft_doc::{Document, Page, Row, Section, Shape, ShapeList, ShapeType};
@@ -47,9 +50,9 @@ pub(super) fn apply(doc: &mut Document, colour: &Setting, b: &mut Budget<'_>) ->
         put(&mut sheet.cells, key, v, None, b)?;
     }
     let mut g = Section::new("Geometry", Some(0));
-    b.model(2048)?;
+    b.model(SECTION)?;
     for (at, (x, y)) in [(0., 0.), (1., 0.), (1., 1.), (0., 1.), (0., 0.)].into_iter().enumerate() {
-        b.model(2048)?;
+        b.model(ROW)?;
         let mut r = Row {
             ix: Some(u32::try_from(at).map_err(|_| ImportError::limit())?),
             row_type: Some(Arc::from(if at == 0 { "MoveTo" } else { "LineTo" })),

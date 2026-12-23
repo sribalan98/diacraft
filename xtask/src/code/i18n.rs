@@ -99,7 +99,7 @@ pub fn read_sources(root: &Path) -> Result<Vec<(String, String)>, String> {
     for path in found {
         let relative = path.strip_prefix(root).map_err(|_| format!("{} is outside the repository", path.display()))?;
         let relative = relative.components().map(|c| c.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/");
-        if crate::brands::is_test_path(&relative) {
+        if crate::release::brands::is_test_path(&relative) {
             continue;
         }
         let text = std::fs::read_to_string(&path).map_err(|e| format!("{relative}: {e}"))?;
@@ -112,16 +112,14 @@ pub fn read_sources(root: &Path) -> Result<Vec<(String, String)>, String> {
 /// `sources` without the files of the modules they declare behind `#[cfg(test)]` or `#[cfg(kani)]`.
 fn without_test_modules(sources: Vec<(String, String)>) -> Vec<(String, String)> {
     let held: Vec<String> =
-        sources.iter().flat_map(|(path, text)| source::test_modules(text).into_iter().map(move |name| module_at(path, &name))).collect();
+        sources.iter().flat_map(|(path, text)| source::test_modules(path, text).into_iter().map(|module| module_stem(&module.file))).collect();
     sources
         .into_iter()
         .filter(|(path, _)| !held.iter().any(|at| path.strip_prefix(at.as_str()).is_some_and(|rest| rest == ".rs" || rest.starts_with('/'))))
         .collect()
 }
 
-/// Where the module `name` that the file `path` declares lives, without its extension: beside `mod.rs`, `lib.rs` and `main.rs`, else in the file's own folder.
-fn module_at(path: &str, name: &str) -> String {
-    let (folder, file) = path.rsplit_once('/').unwrap_or(("", path));
-    let stem = file.strip_suffix(".rs").unwrap_or(file);
-    if matches!(stem, "mod" | "lib" | "main") { format!("{folder}/{name}") } else { format!("{folder}/{stem}/{name}") }
+/// The place of the module in the file at `file`: the file without its extension, or the folder of a `mod.rs`.
+fn module_stem(file: &str) -> String {
+    file.strip_suffix("/mod.rs").or_else(|| file.strip_suffix(".rs")).unwrap_or(file).to_owned()
 }

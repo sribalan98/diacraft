@@ -1,3 +1,5 @@
+//! Kani harnesses of where the middle leg of a Z crosses: the end [`zleg_end`] picks from the two boxes, and [`crossing`], the
+//! place of the leg between the two ends. Each harness says its law.
 
 use super::{Axis, Quad, Turn, ZLEG_BAND_HIGH, ZLEG_BAND_LOW, ZLEG_TOLERANCE, ZlegEnd, crossing, zleg_end};
 
@@ -34,6 +36,7 @@ fn any_turn() -> Option<Turn> {
 
 /// The gap between the boxes along the axis is the most of their least coordinates less the least of their most ones, and the leg turns near the end
 /// exactly when that gap is above the band's low bound and at most its high bound (each with the tolerance); a box with a corner of no number on the axis picks the begin.
+/// For any two boxes, NaN and the infinities included, seen along either axis; a corner of no number across the axis plays no part.
 #[kani::proof]
 #[kani::unwind(5)]
 fn the_leg_turns_near_the_end_exactly_when_the_gap_is_in_the_band() {
@@ -97,6 +100,8 @@ fn the_crossing_lies_between_the_ends() {
 }
 
 /// The crossing lies between any two finite ends, with any turn or none.
+/// Two ends that add up to more than the largest number, or of two signs that differ by more, are crossed half way with each end halved first, never
+/// at an infinity.
 #[kani::proof]
 fn the_crossing_lies_between_any_two_finite_ends() {
     let (from, to): (f64, f64) = (kani::any(), kani::any());

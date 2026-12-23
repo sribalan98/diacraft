@@ -18,7 +18,7 @@ use crate::{E, mismatch};
 
 const FIVE: [&str; 5] = ["ThemeIndex", "ColorSchemeIndex", "EffectSchemeIndex", "ConnectorSchemeIndex", "FontSchemeIndex"];
 
-// ---- item 1: the connector names read the root style's cell they map to -------------------------------------------------------------
+// ---- the connector names read the root style's cell they map to ---------------------------------------------------------------------
 
 /// What a root style holds in every file: a medium arrow size, a 0.75-point weight and a solid line.
 const ROOT: [(&str, &str); 4] = [("BeginArrowSize", "2"), ("EndArrowSize", "2"), ("LineWeight", "0.010416666666666666"), ("LinePattern", "1")];
@@ -39,6 +39,9 @@ impl Calculator for Echo {
         }
         Arc::new(e)
     }
+}
+
+#[expect(clippy::cast_possible_truncation, reason = "the test's colour is six hex digits")]
 fn c(hex: &str) -> E {
     let n = u32::from_str_radix(hex.trim_start_matches('#'), 16).unwrap();
     E::Col((n >> 16) as u8, (n >> 8) as u8, n as u8)
@@ -87,7 +90,7 @@ fn with_root(root: &[(&str, &str)], schemes: &str, formula: &str) -> Value {
 #[test]
 fn the_connector_names_with_no_theme_read_the_root_styles_cell_they_map_to() {
     // `ConnectorBeginSize` is `BeginArrowSize`, `ConnectorEndSize` is `EndArrowSize`, `ConnectorWeight` is `LineWeight` and
-    // `ConnectorPattern` is `LinePattern`. They gave 0, from a cell that no style has, on 538 cells (162 files, 61 sources).
+    // `ConnectorPattern` is `LinePattern`. A read of the name itself, which no style has, would give 0 on 538 cells (162 files, 61 sources).
     for (formula, want) in [
         (r#"THEMEVAL("ConnectorBeginSize")"#, E::N(2.0)),
         (r#"THEMEVAL("ConnectorEndSize")"#, E::N(2.0)),
@@ -125,22 +128,22 @@ fn the_other_names_of_the_table_read_their_mapped_cell_and_the_plain_ones_as_bef
     expect("ConnectorEnd", with_root(&root, "0", r#"THEMEVAL("ConnectorEnd")"#), E::N(13.0));
     expect("ConnectorRounding", with_root(&root, "0", r#"THEMEVAL("ConnectorRounding")"#), E::Any(0.25));
     expect("ShadowPattern", with_root(&root, "0", r#"THEMEVAL("ShadowPattern")"#), E::N(1.0));
-    // A name that is the cell's own is the same as before, and a name the table lacks is still an error.
+    // A name that is the cell's own reads that cell, and a name the table lacks is an error.
     expect("LineWeight", with_root(&root, "0", r#"THEMEVAL("LineWeight")"#), E::Any(0.0104));
     expect("FillPattern", with_root(&root, "0", r#"THEMEVAL("FillPattern")"#), E::N(1.0));
     expect("no such name", with_root(&root, "0", r#"THEMEVAL("ConnectorSize")"#), E::Err(diacraft_calc::CellError::Value));
-    // A default replaces the root, as it always did.
+    // A default replaces the root.
     expect("default", with_root(&root, "0", r#"THEMEVAL("ConnectorBeginSize",9)"#), E::N(9.0));
 }
 
 #[test]
 fn a_theme_that_is_selected_does_not_read_the_root_for_a_connector_name() {
     // The root is for the case with no theme: with one selected and no part in the file, the call is unsupported and the
-    // saved value stands, as it was.
+    // saved value stands.
     expect("selected", with_root(&ROOT, "40", r#"THEMEVAL("ConnectorBeginSize")"#), E::Unsupported);
 }
 
-// ---- item 3: VariantColor1 to 7 with no theme ----------------------------------------------------------------------------------------
+// ---- VariantColor1 to 7 with no theme ------------------------------------------------------------------------------------------------
 
 #[test]
 fn a_variant_colour_with_no_theme_is_the_tables_accent_colour() {
@@ -154,13 +157,13 @@ fn a_variant_colour_with_no_theme_is_the_tables_accent_colour() {
     expect("case", with_root(&[], "-", r#"THEMEVAL("variantcolor2")"#), c("9dbb61"));
     // A default replaces the table.
     expect("default", with_root(&[], "0", r#"THEMEVAL("VariantColor1",RGB(1,2,3))"#), c("010203"));
-    // The seventh is the table's `Dark`, black (settled: 39 cells in files with no theme part hold it).
+    // The seventh is the table's `Dark`, black (settled by a sample: 39 cells in files with no theme part hold it).
     expect("seventh", with_root(&[], "0", r#"THEMEVAL("VariantColor7")"#), c("000000"));
     // An eighth is no name at all.
     expect("eighth", with_root(&[], "0", r#"THEMEVAL("VariantColor8")"#), E::Err(diacraft_calc::CellError::Value));
 }
 
-// ---- item 4: THEMEVAL() in a cell the table does not cover ----------------------------------------------------------------------------
+// ---- THEMEVAL() in a cell the table does not cover ------------------------------------------------------------------------------------
 
 /// A shape whose character row 0 holds a bare `THEMEVAL()` with the marker in `ColorTrans`, a cell the table does not cover.
 fn bare_in_uncovered(schemes: &str) -> ShapeBuilder {
@@ -181,8 +184,8 @@ fn bare_value(root: Option<&str>, shape: ShapeBuilder) -> Value {
 
 #[test]
 fn a_bare_call_with_no_theme_in_a_cell_the_table_does_not_cover_is_not_an_error() {
-    // "the root style's cell of the host's name", and 0 where the root holds none. The call gave `#VALUE!` (the rule for a
-    // case no sample held), and files save 0 on 661 cells (33 files, 18 sources).
+    // "the root style's cell of the host's name", and 0 where the root holds none. Files save 0 on 661 cells
+    // (33 files, 18 sources).
     expect("no root cell", bare_value(None, bare_in_uncovered("0")), E::N(0.0));
     // The root's own cell, and not a constant 0.
     expect("root cell", bare_value(Some("0.25"), bare_in_uncovered("0")), E::Any(0.25));
@@ -195,8 +198,8 @@ fn a_bare_call_with_no_theme_in_a_cell_the_table_does_not_cover_is_not_an_error(
 
 #[test]
 fn a_bare_call_in_an_uncovered_cell_under_a_theme_is_the_root_styles_cell_too() {
-    // As rewrote it: "a host in no table gives the root style's cell of the host's own name, with or without a theme, and no
-    // call with no argument gives `#VALUE!`". (kept `#VALUE!` under a theme, and the rule has moved.)
+    // "a host in no table gives the root style's cell of the host's own name, with or without a theme, and no
+    // call with no argument gives `#VALUE!`".
     let shape = bare_in_uncovered("40");
     let mut doc = DocBuilder::new().page(1, PageBuilder::new().shape(shape)).build();
     doc.themes.push(ThemeXml::default().part());
@@ -204,7 +207,7 @@ fn a_bare_call_in_an_uncovered_cell_under_a_theme_is_the_root_styles_cell_too() 
     expect("theme", Evaluator::new(&doc, &mut diacraft_calc::EvalCtx::default()).evaluate(&at), E::N(0.0));
 }
 
-// ---- item 7: a number against a saved colour is an exact index ------------------------------------------------------------------------
+// ---- a number against a saved colour is an exact index --------------------------------------------------------------------------------
 
 /// Whether a cell `User.X` worked out from `formula` agrees with the saved colour `saved`.
 fn colour_agrees(formula: &str, saved: &str) -> bool {
@@ -233,7 +236,7 @@ fn a_computed_number_agrees_with_a_saved_colour_only_as_an_exact_palette_index()
     assert!(!colour_agrees("-1", "#ffffff"));
 }
 
-// ---- item 5: THEMEPROP on a sheet that reads no theme ----------------------------------------------------------------------------------
+// ---- THEMEPROP on a sheet that reads no theme ------------------------------------------------------------------------------------------
 
 fn scored_with(shape: ShapeBuilder, themes: usize) -> diacraft_calc::RecalcReport {
     let mut doc = doc_of(shape);
@@ -285,7 +288,7 @@ fn themeprop_under_an_explicit_theme_and_other_cells_on_a_sheet_with_no_theme_ar
     assert_eq!((r.left_out(), r.agreed, r.differed.len()), (0, 1, 1), "{r:?}");
 }
 
-// ---- item 6: a marker operand has its own reason ----------------------------------------------------------------------------------------
+// ---- a marker operand has its own reason ------------------------------------------------------------------------------------------------
 
 #[test]
 fn a_cell_reading_a_themed_operand_has_a_reason_of_its_own_and_is_no_unsupported_function() {
@@ -308,7 +311,7 @@ fn a_cell_reading_a_themed_operand_has_a_reason_of_its_own_and_is_no_unsupported
 
 #[test]
 fn a_function_a_file_made_up_is_unsupported_even_if_it_is_named_like_a_marker() {
-    // The markers were `THEMED` and `FARYEAR`: a call to a function of that name was counted as a cell reading a marker. They are not names now.
+    // `THEMED` and `FARYEAR` name no marker of the oracle: a call to a function of such a name is unsupported and is no cell reading a marker.
     let shape = ShapeBuilder::new(1).set(user("A"), cell("THEMED(1)", "1", None, None)).set(user("B"), cell("FARYEAR(1)", "1", None, None));
     let r = scored_with(shape, 0);
     assert_eq!((r.skipped.themed_operand, r.skipped.far_year_operand), (0, 0), "{r:?}");
@@ -316,7 +319,7 @@ fn a_function_a_file_made_up_is_unsupported_even_if_it_is_named_like_a_marker() 
     assert_eq!(r.unsupported.get("FARYEAR"), Some(&1), "{:?}", r.unsupported);
 }
 
-// ---- item 8: the real-file salt ---------------------------------------------------------------------------------------------------------
+// ---- the real-file salt -----------------------------------------------------------------------------------------------------------------
 
 /// A document with an agreeing cell of each kind of value, and one compared by its error alone.
 fn every_kind() -> Document {
@@ -338,8 +341,6 @@ fn every_kind() -> Document {
 
 pub(crate) fn salted(doc: &Document, calc: &mut dyn Calculator, policy: SaltPolicy) -> diacraft_calc::RecalcReport {
     recalc_all_salted(doc, &Budget::default(), EvalOptions { operands: OperandMode::Cached, ..EvalOptions::default() }, calc, Some(policy))
-}
-
 }
 
 #[test]

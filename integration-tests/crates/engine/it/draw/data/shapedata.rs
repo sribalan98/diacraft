@@ -1,7 +1,7 @@
 //! The Shape Data of a shape (`shapedata.list`, `shapedata.set`, `shapedata.define`, `shapedata.types`), through `Session::execute` as the control channel, the CLI and
 //! MCP call them. A field is a row of the shape's `Property` section ("one row per data item on a shape") with the cells `Label`, `Prompt`, `Type`, `Format`, `Value`,
 //! `SortKey`, `Invisible`, `Verify` (the Ask on drop cell), `LangID` and `Calendar`; has the rows this follows. The decisions the specs leave open are in
-//! `docs/editing-commands.md`, "Shape Data".
+//! `docs/commands/data.md`, "Shape Data".
 
 use std::sync::Arc;
 
@@ -9,8 +9,8 @@ use diacraft_doc::{Cell, Document, Master, Owner, Row, RowKey, Section, SectionK
 use diacraft_engine::Session;
 use serde_json::{Value as Json, json};
 
-use crate::edit::{doc, drop_shape};
-use crate::hyperlinks::edit_shape;
+use crate::draw::data::hyperlinks::edit_shape;
+use crate::draw::shapes::edit::{doc, drop_shape};
 use crate::{blank_session, check_session, run, snapshot};
 
 /// The message of a refusal in words.
@@ -597,7 +597,7 @@ fn a_shape_with_more_rows_than_are_read_is_refused_before_any_is_read() {
 #[test]
 fn a_file_with_a_text_past_the_cap_is_cut_and_a_call_that_reads_too_much_is_refused() {
     // The rows past what a call reads are more text than a part of a `.diacraft` file holds: the drawing stands for one read from a `.vsdx` file.
-    let mut s = crate::model_guard::foreign_session("shapedata-text");
+    let mut s = crate::io::disk::model_guard::foreign_session("shapedata-text");
     let id = shape(&mut s);
     let huge = "x".repeat(200_000);
     with_rows(&mut s, id, &[("Big", &[("Label", huge.as_str()), ("Value", huge.as_str()), ("Type", "0")])]);
@@ -724,4 +724,21 @@ fn a_change_of_type_alone_leaves_the_cell_a_setatref_row_names_as_it_was() {
         doc(&s).shape(&doc(&s).find_shape(Owner::Page(1), id).unwrap()).unwrap().sheet.cell("Height").unwrap().value.as_ref().unwrap().text(),
         "6"
     );
+}
+
+#[test]
+fn a_field_named_as_a_field_of_the_master_that_was_taken_off_is_added() {
+    let mut s = blank_session();
+    let first = shape(&mut s);
+    define(&mut s, first, json!([{"label": "Cost", "type": "number", "value": "5"}]));
+    run(&mut s, "master.from_shapes", json!({"stencil": "document", "page": 1, "shapes": [first], "name": "Priced"}));
+    let answer = run(&mut s, "shape.drop", json!({"master": "Priced", "stencil": "document", "page": 1, "x": 6.0, "y": 6.0}));
+    let instance = answer["id"].as_u64().and_then(|id| u32::try_from(id).ok()).unwrap();
+    define(&mut s, instance, json!([]));
+    assert_eq!(fields(&mut s, instance), Vec::<Json>::new(), "the master's field is off the shape");
+
+    let answer = s.execute("shapedata.define", &json!({"id": instance, "fields": [{"label": "Cost", "type": "number", "value": "7"}]}));
+    assert!(answer.is_ok(), "the field is added: {answer:?}");
+    let shown: Vec<_> = fields(&mut s, instance).iter().map(|f| (f["label"].clone(), f["value"].clone())).collect();
+    assert_eq!(shown, [(json!("Cost"), json!("7"))]);
 }

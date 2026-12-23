@@ -1,3 +1,8 @@
+use super::save_same::text_rows_same;
+use super::*;
+use crate::write::{paragraphs, styling};
+
+pub(super) fn sheet(cells: &[(&str, f64)]) -> Sheet {
     let mut s = Sheet::default();
     for (name, v) in cells {
         s.cells.insert(diacraft_doc::CellName::new(name), diacraft_doc::Cell::constant(diacraft_doc::Value::from_number(*v).unwrap()));
@@ -6,6 +11,7 @@
 }
 
 /// A sheet whose `User` section holds `n` modifier rows `ODFMod0` to `ODFMod{n-1}`, each valued its number, and the value of `changed` is 7.5.
+pub(super) fn modifiers(n: usize, changed: Option<usize>) -> Sheet {
     let mut section = diacraft_doc::Section::new("User", None);
     for i in 0..n {
         let mut row = diacraft_doc::Row { name: Some(std::sync::Arc::from(format!("ODFMod{i}"))), ..diacraft_doc::Row::default() };
@@ -20,6 +26,7 @@
 
 #[test]
 fn the_modifiers_of_a_sheet_are_indexed_once_and_each_is_one_look_and_a_step() {
+    // A search of the `User` rows for each modifier by a name made for it was quadratic in the rows and charged
     // nothing. Chained sizes: the steps follow the rows (4 times for 4 times the rows), and 20,000 modifiers take well under a second where the
     // search took tens of seconds.
     let mut counts = Vec::new();
@@ -109,6 +116,7 @@ fn a_change_of_a_user_row_is_carried_whole_unless_it_is_the_value_of_a_modifier(
     );
     refused(sheet_of(rows(&|r| r.push(row("More", &[]))), none), "a row added");
     refused(sheet_of(rows(&|_| {}), &|s| s.raw.push("k", "v")), "the section's attributes");
+    refused(sheet_of(rows(&|_| {}), &|s| s.passthrough.push(0, diacraft_doc::RawNode::Text(std::sync::Arc::from("x")))), "the section's elements");
     refused(
         sheet_of(rows(&|_| {}), &|s| drop(s.cells.insert(CellName::new("Flag"), Cell::constant(diacraft_doc::Value::from_text("1"))))),
         "the section's cells",
@@ -194,13 +202,17 @@ fn a_frames_map_follows_xform() {
     // A flip is no turn.
     let flipped = sheet(&[("PinX", 0.0), ("PinY", 0.0), ("LocPinX", 0.0), ("LocPinY", 0.0), ("Width", 1.0), ("Height", 1.0), ("FlipY", 1.0)]);
     assert_eq!(turn_of(&pose_2d(&flipped, &Affine::IDENTITY).unwrap()), None);
-    // A cell with no number is no pose.
+    // A value that is no number counts for 0, and a cell with no value is no pose.
+    let mut text = s.clone();
+    text.cells.insert(diacraft_doc::CellName::new("PinX"), diacraft_doc::Cell::constant(diacraft_doc::Value::from_text("text")));
+    let (x, y) = local_to_parent(&text).unwrap().apply(4.0, 1.0);
+    assert!(x.abs() < 1e-12 && (y - 3.0).abs() < 1e-12, "{x} {y}");
     let mut bad = s.clone();
-    bad.cells.insert(diacraft_doc::CellName::new("PinX"), diacraft_doc::Cell::constant(diacraft_doc::Value::from_text("text")));
+    bad.cells.insert(diacraft_doc::CellName::new("PinX"), diacraft_doc::Cell::default());
     assert!(local_to_parent(&bad).is_none());
 }
 
-/// Item 7: the place of the pin edited as a constant is an edit the frame cannot write, and a place with a formula, or another cell, is not.
+/// The place of the pin edited as a constant is an edit the frame cannot write, and a place with a formula, or another cell, is not.
 #[test]
 fn a_pin_place_that_is_a_constant_and_another_number_is_an_edit_and_is_carried() {
     use diacraft_doc::{Cell, CellName, Value};
@@ -582,17 +594,27 @@ fn a_style_cell_that_cannot_be_written_takes_with_it_only_the_cells_of_its_group
     }
 }
 
-/// Two sections of one name cannot be told apart in the file: a change that carries a section is refused when the model holds two of one key, and a model that
-/// holds two the file has already and carries none of them is not refused for it.
+/// The file carries the sections of one key together: a change of one of two takes both with it, in the order of the model, one that is taken away leaves the other to be carried, and a
+/// change beside them carries none.
 #[test]
-fn a_carried_section_is_refused_when_the_model_holds_two_of_its_key_and_two_that_are_not_carried_are_not() {
+fn a_change_of_one_of_two_sections_of_one_key_carries_both_and_a_change_beside_them_carries_none() {
     let old = with_sections(&[("Geometry", Some(0), 1.0), ("Property", None, 1.0)]);
     let change = |old: &Sheet, new: &Sheet| sheet_change(old, &std::sync::Arc::new(new.clone()), false, &mut 0);
     let twice = with_sections(&[("Geometry", Some(0), 1.0), ("Property", None, 2.0), ("Property", None, 3.0)]);
-    match change(&old, &twice) {
-        SheetChange::Refuse(words) => assert!(words.contains("two sections of one name"), "{words}"),
+    let carried = |old: &Sheet, new: &Sheet| match change(old, new) {
+        SheetChange::Edit { delta: Some(d), .. } => (d.sections, d.removed_sections),
         other => panic!("two sections of one key, carried: {other:?}"),
+    };
+    let second = with_sections(&[("Geometry", Some(0), 1.0), ("Property", None, 2.0), ("Property", None, 4.0)]);
+    for (was, now) in [(&old, &twice), (&twice, &second)] {
+        let (sections, gone) = carried(was, now);
+        assert!(gone.is_empty(), "{gone:?}");
+        assert_eq!(sections, now.sections[1..], "both, in the order of the model");
     }
+    let (sections, gone) = carried(&twice, &with_sections(&[("Geometry", Some(0), 1.0), ("Property", None, 2.0)]));
+    assert_eq!((sections.len(), gone.len()), (1, 0), "the one that is left");
+    let (sections, gone) = carried(&twice, &with_sections(&[("Geometry", Some(0), 1.0)]));
+    assert_eq!((sections.len(), gone.len()), (0, 1), "none is left");
     // The same two on both sides and a user cell beside them: nothing is carried of the sections, and the change is not refused.
     let both = with_sections(&[("Geometry", Some(0), 1.0), ("Property", None, 2.0), ("Property", None, 3.0)]);
     let mut with_cell = both.clone();
@@ -616,9 +638,13 @@ fn titled(title: &str, raw: &[(&str, &str)], comment: Option<&str>) -> Shape {
     shape
 }
 
+/// A `User` section that holds a standard title row and nothing else is the file's own markup and carries nothing, but one that also holds attributes
+/// or kept elements carries those: a change of them is a change (the section without its standard rows still holds them, `without_standard_rows`),
+/// and a save writes it.
 #[test]
 fn a_user_section_with_a_standard_title_row_still_carries_a_change_of_its_attributes_or_kept_elements() {
     let change = |old: &Shape, new: &Shape| {
+        shape_change(old, new, false, &paragraphs::runs::fixtures::no_palette, &mut 0, &mut crate::write::paragraphs::runs::fixtures::all_the_room())
     };
     let carried = |old: &Shape, new: &Shape, what: &str| match change(old, new) {
         ShapeChange::Edit { delta: Some(d), alt: None, .. } => assert!(d.sections.iter().any(|s| s.name.as_str() == "User"), "{what}: {d:?}"),
@@ -670,6 +696,9 @@ fn cells(list: &[(&str, &str)]) -> Sheet {
     s
 }
 
+fn colour_edit(names: &[(&'static str, &str)]) -> styling::stylemap::StyleEdit {
+    let value = |v: &str| styling::stylemap::CellVal { text: v.to_owned(), number: v.parse().ok(), unit: None };
+    styling::stylemap::StyleEdit {
         changes: names.iter().map(|(n, v)| (*n, Some(value(v)))).collect(),
         margins: Vec::new(),
         fill_kind: None,
@@ -735,7 +764,10 @@ fn the_flips_of_a_sheet_are_the_factors_on_its_axes_and_undone_they_leave_the_tu
     assert_eq!(flips_of(&cells(&[])), Some((1.0, 1.0)));
     assert_eq!(flips_of(&cells(&[("FlipX", "1")])), Some((-1.0, 1.0)));
     assert_eq!(flips_of(&cells(&[("FlipY", "1"), ("FlipX", "0")])), Some((1.0, -1.0)));
-    assert_eq!(flips_of(&cells(&[("FlipX", "x")])), None, "a flip that is no number");
+    assert_eq!(flips_of(&cells(&[("FlipX", "x")])), Some((1.0, 1.0)), "a flip that is no number is none");
+    let mut bad = Sheet::default();
+    bad.cells.insert(diacraft_doc::CellName::new("FlipX"), diacraft_doc::Cell::default());
+    assert_eq!(flips_of(&bad), None, "a flip with no value");
     // A shape turned 30 degrees and flipped any way has a linear part that is not 30 degrees as soon as it is flipped both ways (it is 210); with its
     // flips undone it is 30 in each of the four.
     let angle = 30f64.to_radians().to_string();
@@ -758,33 +790,45 @@ fn the_flips_of_a_sheet_are_the_factors_on_its_axes_and_undone_they_leave_the_tu
 }
 
 #[test]
-fn a_text_set_on_a_picture_or_an_object_frame_is_refused_in_words_and_on_a_text_frame_it_is_not() {
+fn a_text_set_on_a_frame_with_no_picture_is_refused_in_words_and_on_a_text_frame_it_is_not() {
+    use crate::write::elements::picture_words::WORDS_OBJECT_FRAME;
     use diacraft_doc::Text;
     use diacraft_doc::TextPart;
     let text = |s: &str| Some(std::sync::Arc::new(Text { parts: vec![TextPart::Chars(std::sync::Arc::from(s))], ..Default::default() }));
     let old = Shape { kind: ShapeType::Foreign, ..Shape::new(1) };
     let new = Shape { kind: ShapeType::Foreign, text: text("Ab"), ..Shape::new(1) };
-        ShapeChange::Refuse(words) => assert_eq!(words, WORDS_FRAME_TEXT),
+    match shape_change(&old, &new, false, &paragraphs::runs::fixtures::no_palette, &mut 0, &mut paragraphs::runs::fixtures::all_the_room()) {
+        ShapeChange::Refuse(words) => assert_eq!(words, WORDS_OBJECT_FRAME),
         other => panic!("{other:?}"),
     }
     // The same on a shape that is not a picture is an edit of the text.
     let old = Shape::new(1);
     let new = Shape { text: text("Ab"), ..Shape::new(1) };
-        ShapeChange::Refuse(words) => assert_ne!(words, WORDS_FRAME_TEXT, "{words}"),
+    match shape_change(&old, &new, false, &paragraphs::runs::fixtures::no_palette, &mut 0, &mut paragraphs::runs::fixtures::all_the_room()) {
+        ShapeChange::Refuse(words) => assert_ne!(words, WORDS_OBJECT_FRAME, "{words}"),
         ShapeChange::Edit { .. } => {}
         other => panic!("{other:?}"),
     }
-    // The refusal is for a picture on either side of the change: a shape that was one and is not, and one that was not and is.
+    // The refusal is for a frame on either side of the change: a shape that was one and is not, and one that was not and is.
     for (was, now) in [(ShapeType::Foreign, ShapeType::Shape), (ShapeType::Shape, ShapeType::Foreign)] {
         let old = Shape { kind: was.clone(), ..Shape::new(1) };
         let new = Shape { kind: now.clone(), text: text("Ab"), ..Shape::new(1) };
         assert!(
+            matches!(shape_change(&old, &new, false, &crate::write::paragraphs::runs::fixtures::no_palette, &mut 0, &mut crate::write::paragraphs::runs::fixtures::all_the_room()), ShapeChange::Refuse(words) if words == WORDS_OBJECT_FRAME),
             "{was:?} to {now:?}"
         );
     }
     // A picture frame whose text the model has not changed is no change at all.
     let frame = Shape { kind: ShapeType::Foreign, text: text("Ab"), ..Shape::new(1) };
     assert!(matches!(
+        shape_change(
+            &frame,
+            &frame.clone(),
+            false,
+            &crate::write::paragraphs::runs::fixtures::no_palette,
+            &mut 0,
+            &mut crate::write::paragraphs::runs::fixtures::all_the_room()
+        ),
         ShapeChange::Same
     ));
 }

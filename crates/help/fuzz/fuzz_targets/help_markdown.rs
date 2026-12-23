@@ -5,7 +5,7 @@
 //! most and a table at most 6 columns by 60 rows, and a run of text holds at most 512 spans; a topic that reads with no problem has segments that read back as themselves;
 //! translating with no catalog changes nothing, and with the fuzzed one gives a topic whose blocks are the English topic's.
 //!
-//! The recipe of a run by hand is in `docs/development.md` ("How a target is run by hand"); no corpus is committed.
+//! The recipe of a run by hand is in `docs/testing.md` ("How a target is run by hand"); no corpus is committed.
 #![no_main]
 
 use diacraft_help::catalog::{Catalog, segments, translate};

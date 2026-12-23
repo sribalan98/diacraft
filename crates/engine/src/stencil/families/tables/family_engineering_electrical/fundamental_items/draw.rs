@@ -1,4 +1,4 @@
-//! Our own figures of the Fundamental Items masters, written from the words of each look in (M18) and the points
+//! Our own figures of the Fundamental Items masters, written from the words of each look (M18) and the points
 //! it records (`facts.rs`). Each is drawn about the line between its connection points, so the classic file's smaller masters, whose looks the spec words alike, draw with the
 //! same builder in their own boxes.
 
@@ -8,6 +8,7 @@ use crate::stencil::maths::SameMaths;
 
 /// How many dashes stand for the cells left out between the two cell pairs.
 const DASHES: u32 = 5;
+
 /// A body's half length on a line of half length `half`, held to the room across it.
 fn body(c: &Cv, f: &F, share: f64, aspect: f64) -> (f64, f64) {
     let room = c.across(f) * 0.85;
@@ -32,7 +33,7 @@ pub(in crate::stencil) fn capacitor(c: &mut Cv) {
 }
 
 pub(in crate::stencil) fn inductor(c: &mut Cv) {
-    let (a, b) = (c.pt(0), c.pt(1));
+    let (a, b) = c.ends(0, 1, ((0.0, 0.0), (1.0, 0.0))); // bumps stand on their ends: the foot of the box without two points
     let f = c.line_frame(a, b);
     let r = f.half / 4.0;
     c.bumps(a, b, 4, 1.0);
@@ -131,7 +132,6 @@ pub(in crate::stencil) fn battery(c: &mut Cv) {
     parts::plus(c, f.at(-g * 3.0, p * 0.75), p * 0.18);
     parts::minus(c, f.at(g * 3.0, p * 0.75), p * 0.18);
 }
-
 
 /// Dash `k` of the line between the cell pairs at `-s` and `s`: where it starts and ends along the frame.
 fn dash(s: f64, k: u32) -> (f64, f64) {
@@ -248,7 +248,7 @@ pub(in crate::stencil) fn saw_tooth(c: &mut Cv) {
 }
 
 pub(in crate::stencil) fn step_function(c: &mut Cv) {
-    let (a, b) = (c.pt(2), c.pt(1));
+    let (a, b) = c.ends(2, 1, ((0.0, 0.02), (1.0, 0.98)));
     let x = (a.0 + b.0) / 2.0;
     c.line(&[a, (x, a.1), (x, b.1), b]);
 }

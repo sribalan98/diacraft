@@ -17,7 +17,7 @@ diacraft --control 7997
 
 The variable `DIACRAFT_CONTROL_PORT` names the port too. The channel listens only on this computer's own address, `127.0.0.1`, so another computer cannot reach it. It ends when the window closes.
 
-> The channel has no password: any program on this computer can connect and run any command, and open or save any file you can. Turn it on only while you use it, and keep its files to folders as below when what drives it is not yours.
+> The channel has no password: any program on this computer can connect and run any command. It can open or save any file you can that is not on a network share or a device path. Turn it on only while you use it, and keep its files to folders as below when what drives it is not yours.
 
 If another program already uses the port, DiaCraft starts without the channel and the status bar says so. Start it again with another port.
 
@@ -45,6 +45,7 @@ A command run this way does what the same control does in the window, and a chan
 ## What a program cannot do {#limits}
 
 - **Open a web or mail address.** Only your own click on a link does. Start the window with `--automation-open-links` to let a program's command open them.
+- **Start your browser.** When it saves a web page, the file is written. Only your own click on **OK** opens it in the browser.
 - **Delete a file for good.** When the bin cannot take a file, only your own press of **Delete permanently** deletes it.
 - **Add to your list of recent drawings.** Drawings it opens and saves are not put on it.
 

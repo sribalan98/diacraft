@@ -1,3 +1,7 @@
+//! A size the tester measured on a page.
+
+use super::Extent;
+use crate::stencil::meta::Units;
 
 /// A size the tester measured on a page.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -18,6 +22,7 @@ pub(crate) struct Measured {
 pub(crate) enum Page {
     /// The tester's blank metric drawing at 1:1, with no template: the blank-page sizes of the per-stencil specs' M5.
     Blank,
+    /// The page of a built-in template (its id) of the measured unit variant, its first page.
     Template(&'static str),
 }
 
@@ -31,6 +36,7 @@ pub(crate) enum Note {
     /// No scale explains the size (the US Telephone on the crime-scene page, the Power connection on the control-logic page): kept as the context's, and open.
     Unexplained,
 }
+
 impl Measured {
     /// A plain measurement.
     pub(crate) const fn at(master: &'static str, units: Units, page: Page, denominator: f64, extent: Extent) -> Measured {
@@ -42,4 +48,3 @@ impl Measured {
         Measured { note, ..self }
     }
 }
-

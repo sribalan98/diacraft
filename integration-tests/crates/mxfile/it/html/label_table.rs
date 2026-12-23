@@ -13,6 +13,7 @@ const BR: char = LINE_BREAK;
 
 /// What one paragraph and one run that are built cost.
 pub(crate) const BUILT: u64 = PARA_STEPS + RUN_STEPS;
+
 /// A label read, and what the read said.
 pub(crate) struct Got {
     pub(crate) label: Label,
@@ -79,7 +80,6 @@ pub(crate) fn sized(px: f64) -> RunFmt {
 pub(crate) fn coloured(r: u8, g: u8, b: u8) -> RunFmt {
     RunFmt { color: Some(Rgb::new(r, g, b)), ..fmt() }
 }
-
 
 // ---------------------------------------------------------------------------------------------------------------------------------------------------- text and references
 

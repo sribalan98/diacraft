@@ -1,14 +1,8 @@
-//! **What the family's masters do besides their look**: the Shape Data rows the specs keep hidden or hold as lengths, and the picture of a report master.
+//! What the mechanical and process engineering masters do besides their look: the Shape Data rows the specs keep hidden or hold as lengths, a
+//! fastener drawn to its thread, a label that grows to its text, and the picture of a report master.
 //!
-//! * Our rule, M10: a Shape Data row the spec reads as hidden is written `Invisible` 1; a number row whose value is a length (the fasteners' "5 mm") holds that length.
-//! * Our rule: a fastener whose thread is chosen from a list of metric sizes (`M5`) is drawn to that size: `User.SizeD` reads the thread's diameter, the
-//!   height follows it and the width follows the Length row (or the diameter), in the proportions of the master's drop and times the factor of a drop beyond the range of eight; the
-//!   thread's diameter row follows too. The proportions each standard size gives in the reference are not known: DiaCraft keeps the drop's.
-//! * Our rule: the US variants of Hex head and Helical spring hold the US file's data rows (a 1/4 in thread, a 3/4 in shaft; diameters of 1 and 3/4 in and a free length
-//!   of 1 1/2 in).
-//! * Our rule: a bubble or label whose menu has Resize Shape with Text grows to its text while that item is ticked (`User.ResizeWithText`): its width is the text's
-//!   width, never less than the drop's, and a round bubble keeps its height equal to its width. Unticked, the shape keeps the size it has.
-//! * Our rule, and the shape-report feature: a report master's own figure is a small table, which the Shapes window draws as its tile; a drop never places it.
+//! The rules are (M10), (the proportions each standard size gives are not known,
+//! Q5, so the drop's stand); Resize Shape with Text is on [`after`].
 
 use std::sync::Arc;
 
@@ -43,6 +37,7 @@ static REPORT: Facts = Facts {
 
 /// The table a report master's tile shows: a frame, a heading row and three columns of rows.
 const TABLE: &str = "R 0 0 1 1; M 0 .78 L 1 .78; M 0 .56 L 1 .56; M 0 .34 L 1 .34; M 0 .12 L 1 .12; M .3 0 L .3 1; M .65 0 L .65 1";
+
 /// Writes a cell of a master being built. The names are the builder's own, so the model refuses none.
 fn put(sheet: &mut Sheet, addr: &CellAddr, cell: Cell) {
     let written = sheet.set_cell(addr, cell);
@@ -97,6 +92,10 @@ fn size_formulas(eng: &Eng, data: &[crate::stencil::dress::FieldDef]) -> Option<
 }
 
 /// What the family writes after the look.
+///
+/// **Fit to text** (ours): a bubble or label whose menu has Resize Shape with Text grows to its text while that item is ticked
+/// (`User.ResizeWithText`): its width is the text's width, never less than the drop's, and a round bubble keeps its height equal to its width.
+/// Unticked, the shape keeps the size it has.
 pub(in crate::stencil) fn after(spec: &MasterSpec, eng: &Eng, units: Units, shape: &mut Shape) {
     let id = eng.facts.id;
     let data = spec.catalog().map_or(&[][..], |c| c.data);
@@ -140,7 +139,6 @@ pub(in crate::stencil) fn after(spec: &MasterSpec, eng: &Eng, units: Units, shap
         put(sheet, &addr, unit.map_or(cell.clone(), |u| cell.with_unit(u)));
     }
 }
-
 
 /// Draws a report master's picture over its placeholder.
 pub(in crate::stencil) fn report_picture(shape: &mut Shape) {

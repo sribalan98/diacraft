@@ -1,6 +1,8 @@
 //! What the tests of the package share: the packages of the spec's vectors, written by hand from the spec's text (section 8.2), a ZIP builder that can break any rule,
 //! and the models the tests write (a drawing of pages that show pictures, and the like). **No file here is a file another program made**: every byte is built by this code.
 
+pub use diacraft_testkit_base::rng::SplitMix as Rng;
+
 use std::sync::Arc;
 
 use diacraft_container::zip::{Archive, Method};
@@ -411,12 +413,6 @@ pub fn rebuilt(bytes: &[u8], mut change: impl FnMut(&str, Vec<u8>) -> Option<Vec
             Some(if name == "mimetype" { Item::stored(&name, &content) } else { Item::deflated(&name, &content) })
         })
         .collect()
-}
-
-/// A small deterministic generator for the tests that need bytes and choices without a crate for it (splitmix64).
-pub struct Rng(pub u64);
-
-impl Rng {
 }
 
 /// SHA-256 of `data` as lowercase hex (FIPS 180-4), written here so that the tests need no crate for the one pinned digest.

@@ -1,4 +1,4 @@
-//! Formatting with nothing selected from the window (the census's F388 and F390; owner ruling Q31): the Font, Paragraph and Shape Styles
+//! Formatting with nothing selected from the window: the Font, Paragraph and Shape Styles
 //! controls are live in a drawing with nothing selected, show the next shape's formatting, and a press sets what the next shapes drawn take, each press one undo step named after the
 //! control. The pointer is given to egui as a person's would be, and what is checked is the document.
 
@@ -8,7 +8,7 @@ use diacraft_ui_egui::ribbon::spec::Press;
 use egui::Modifiers;
 use serde_json::json;
 
-use crate::editing::{drag_with, edit_window, shape_ids};
+use crate::edit::text::editing::{drag_with, edit_window, shape_ids};
 use crate::support::{Rest, Window, click, run_command};
 
 const WIDE: [f32; 2] = [1280.0, 900.0];
@@ -38,6 +38,7 @@ const LIVE: [&str; 22] = [
     "FillColorGallery",
     "LineColorGallery",
 ];
+
 fn enabled(w: &Window, control: &str) -> bool {
     w.state().element(&format!("ribbon.Home.{control}")).unwrap_or_else(|| panic!("{control} is not drawn")).enabled
 }
@@ -57,7 +58,6 @@ fn hit(w: &mut Window, name: &str) {
 fn next_undo(w: &Window) -> Option<String> {
     w.state().session().history().and_then(|h| h.next_undo_label()).map(str::to_owned)
 }
-
 
 /// With a drawing open and nothing selected, the Font, Paragraph and Shape Styles controls are live, and they show the next shape: the Font Size box 12 points in a new drawing.
 #[test]

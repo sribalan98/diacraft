@@ -8,15 +8,15 @@ use egui::{Key, Modifiers, Rect};
 use egui_kittest::kittest::{NodeT, Queryable};
 use serde_json::json;
 
-use crate::editing::{drag_tile_to, edit_window, frame_of, key, shape_ids, type_text};
-use crate::saving::ctrl;
+use crate::edit::text::editing::{drag_tile_to, edit_window, frame_of, key, shape_ids, type_text};
+use crate::files::saving::ctrl;
 use crate::support::{Rest, Window, click, drag, drawing_window, elements_named, press, run_command};
 
 fn zoom_percent(w: &Window) -> f64 {
     w.state().window_state()["zoomPercent"].as_f64().expect("a zoom")
 }
 
-/// Alt+F6 zooms in, Alt+Shift+F6 zooms out and Ctrl+Shift+W fits the page to the window
+/// Alt+F6 zooms in, Alt+Shift+F6 zooms out and Ctrl+Shift+W fits the page to the window.
 /// The chords the window had before (Ctrl+= and Ctrl+-) still work. The keys are the
 /// Windows desktop's, so the window is told it runs there (on a Mac, Fit to Window has a key of its own: the next test).
 #[test]
@@ -76,11 +76,10 @@ fn on_a_mac_fit_to_window_is_command_0_and_command_shift_w_is_not_taken() {
     }
 }
 
-/// On a Mac, Command+Plus zooms the drawing in, beside Command+=. A German, Portuguese or Nordic Mac layout types `=` with Shift and the window
-/// takes it as `0` there (the layout's Command table), while `+` is a key of its own; before, Command+Plus was egui's own key and scaled the whole window
-/// instead. Elsewhere Ctrl+Plus is not a key of DiaCraft's (the shortcut list gives Ctrl+Plus to the web app only).
+/// Command+Plus zooms the drawing in, beside Command+=, and leaves the window's own scale alone; Ctrl+Plus does the same elsewhere. A German,
+/// Portuguese or Nordic Mac layout types `=` with Shift and the window takes it as `0` there (the layout's Command table), while `+` is a key of its own.
 #[test]
-fn on_a_mac_command_plus_zooms_the_drawing_in() {
+fn command_plus_zooms_the_drawing_in() {
     let mut w = drawing_window([1280.0, 720.0]);
     let command = Modifiers { mac_cmd: true, command: true, ..Modifiers::NONE };
     w.ctx.set_os(OperatingSystem::Mac);
@@ -93,9 +92,9 @@ fn on_a_mac_command_plus_zooms_the_drawing_in() {
     key(&mut w, Key::Minus, command);
     assert!(zoom_percent(&w) < twice);
     w.ctx.set_os(OperatingSystem::Windows);
-    let before = zoom_percent(&w);
+    run_command(&mut w, "view.zoom", json!({"percent": 100}));
     key(&mut w, Key::Plus, Modifiers { ctrl: true, command: true, ..Modifiers::NONE });
-    assert_eq!(zoom_percent(&w), before, "Ctrl+Plus is not DiaCraft's on Windows");
+    assert_eq!((zoom_percent(&w), w.ctx.zoom_factor()), (133.3, 1.0), "Ctrl+Plus zooms the drawing on Windows too");
 }
 
 // ---- distributed alignment ---------------------------------------------------------------------------------------------------------------
@@ -146,7 +145,7 @@ fn the_text_dialog_offers_distributed_alignment_and_the_engine_writes_horzalign_
     // The dialog opens on what the shape has.
     press(&mut w, "ribbon.Home.ParagraphDialog");
     assert_eq!(toggled(&w, "Distributed"), Some(Toggled::True), "Distributed is the choice the dialog opens on");
-    // The dialog's captions are the census's: Left, Centered, Right, Justified, and DiaCraft's Distributed.
+    // The dialog's captions: Left, Centered, Right, Justified, and DiaCraft's Distributed.
     assert_eq!(toggled(&w, "Justified"), Some(Toggled::False), "and Justified is not");
     click_on(&mut w, "textdialog.cancel");
     // Justify then Distributed are two different alignments: the one press and the other state differ.
@@ -183,8 +182,8 @@ fn near(a: f64, b: f64) -> bool {
     (a - b).abs() < 1e-3
 }
 
-/// "a group acts as one shape for resize, rotate and align". The Size & Position pane sized no group (its Width and Height were
-/// quiet for one, and `shape.size` refused it): now a size typed for a group is one `shape.size`, the group keeps its pin and its members follow it, in one undo step.
+/// "a group acts as one shape for resize, rotate and align". A size typed for a group in the Size &
+/// Position pane is one `shape.size`, the group keeps its pin and its members follow it, in one undo step.
 #[test]
 fn the_size_and_position_pane_sizes_a_group_and_its_members_follow() {
     let mut w = edit_window([1280.0, 900.0]);
@@ -248,6 +247,18 @@ fn open_more_shapes(w: &mut Window) {
 /// choice of one that is not open opens it and shows its masters.
 #[test]
 fn more_shapes_files_every_built_in_stencil_by_category_checks_the_open_ones_and_opens_the_rest() {
+    let mut w = edit_window([1280.0, 900.0]);
+    let (rows, checked) = rows_and_checks_of_every_category(&mut w);
+    let mut all = offered_stencils();
+    add_bundled_stencils(&mut all);
+    check_shipped_stencil_titles(&mut all);
+    check_every_stencil_has_a_row(rows, checked, all);
+    open_a_stencil_not_open(&mut w);
+    check_menu_stays_open_and_stencils_toggle(&mut w);
+}
+
+/// Opens a new drawing from Basic Flowchart, then reads every stencil `More Shapes` offers in each category, with the check marks beside them.
+fn rows_and_checks_of_every_category(w: &mut Window) -> (Vec<String>, Vec<String>) {
     const CATEGORIES: [&str; 11] = [
         "Business",
         "Engineering",
@@ -261,34 +272,33 @@ fn more_shapes_files_every_built_in_stencil_by_category_checks_the_open_ones_and
         "Software and Database",
         "Drawing Aids",
     ];
-    let mut w = edit_window([1280.0, 900.0]);
     // A new drawing from Basic Flowchart opens two of the stencils.
-    run_command(&mut w, "file.new", json!({"template": "basic_flowchart"}));
+    run_command(w, "file.new", json!({"template": "basic_flowchart"}));
     w.rest();
-    open_more_shapes(&mut w);
-    assert_eq!(drawn_names(&w, "shapes.category."), CATEGORIES, "the categories, in alphabetical order");
-    close_menus(&mut w);
+    open_more_shapes(w);
+    assert_eq!(drawn_names(w, "shapes.category."), CATEGORIES, "the categories, in alphabetical order");
+    close_menus(w);
     let (mut rows, mut checked) = (Vec::new(), Vec::new());
     for category in CATEGORIES {
-        open_category(&mut w, category);
+        open_category(w, category);
         let screen = Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 900.0));
-        assert!(screen.contains_rect(rect_of(&w, "shapes.submenu")), "{category}: the submenu is inside the window");
-        rows.extend(drawn_names(&w, "shapes.more.").into_iter().filter(|n| n != "open"));
+        assert!(screen.contains_rect(rect_of(w, "shapes.submenu")), "{category}: the submenu is inside the window");
+        rows.extend(drawn_names(w, "shapes.more.").into_iter().filter(|n| n != "open"));
         if category == "Flowchart" {
             assert!(rows.iter().any(|row| row == "Arrow Shapes"), "Flowchart holds Arrow Shapes: {rows:?}");
         }
-        checked.extend(drawn_names(&w, "shapes.open."));
-        // A folder inside the category is a menu of its own (Business > Business Process and Drill-down Diagram hold the stencils,
-        // Business > Brainstorming and Charts and Graphs those, Maps and Floor Plans > Building Plan those,
-        // Software and Database > Software and Web Diagram those, Software and Database > Database and Software those
-        //): its rows are read where it opens, and it opens inside the window.
-        let folders: Vec<String> = drawn_names(&w, "shapes.category.").into_iter().filter(|n| !CATEGORIES.contains(&n.as_str())).collect();
-        close_menus(&mut w);
+        checked.extend(drawn_names(w, "shapes.open."));
+        // A folder inside the category is a menu of its own (Business > Business Process and Drill-down Diagram hold stencils,
+        // Business > Brainstorming and Charts and Graphs others, Maps and Floor Plans > Building Plan others,
+        // Software and Database > Software and Web Diagram others, Software and Database > Database and Software others):
+        // its rows are read where it opens, and it opens inside the window.
+        let folders: Vec<String> = drawn_names(w, "shapes.category.").into_iter().filter(|n| !CATEGORIES.contains(&n.as_str())).collect();
+        close_menus(w);
         for folder in folders {
-            open_category(&mut w, category);
-            click_on(&mut w, &format!("shapes.category.{folder}"));
+            open_category(w, category);
+            click_on(w, &format!("shapes.category.{folder}"));
             w.rest();
-            let inside = rect_of(&w, &format!("shapes.submenuOf.{folder}"));
+            let inside = rect_of(w, &format!("shapes.submenuOf.{folder}"));
             assert!(screen.contains_rect(inside), "{category} > {folder}: the submenu is inside the window");
             let within = |w: &Window, prefix: &str| -> Vec<String> {
                 elements_named(w, prefix)
@@ -299,12 +309,12 @@ fn more_shapes_files_every_built_in_stencil_by_category_checks_the_open_ones_and
                     .map(|(name, ..)| name.strip_prefix(prefix).unwrap_or(&name).to_owned())
                     .collect()
             };
-            let folder_rows = within(&w, "shapes.more.");
+            let folder_rows = within(w, "shapes.more.");
             if category == "Business" && folder == "Business Process" {
                 assert!(folder_rows.iter().any(|row| row == "Arrow Shapes"), "Business > Business Process holds Arrow Shapes too: {folder_rows:?}");
             }
             rows.extend(folder_rows);
-            checked.extend(within(&w, "shapes.open."));
+            checked.extend(within(w, "shapes.open."));
             // A folder of more stencils than its menu shows at once (Engineering > Electrical Engineering) scrolls: the wheel over it brings the rest into view.
             for _ in 0..4 {
                 w.input_mut().events.push(egui::Event::PointerMoved(inside.center()));
@@ -318,21 +328,38 @@ fn more_shapes_files_every_built_in_stencil_by_category_checks_the_open_ones_and
                 for _ in 0..30 {
                     w.step();
                 }
-                rows.extend(within(&w, "shapes.more."));
-                checked.extend(within(&w, "shapes.open."));
+                rows.extend(within(w, "shapes.more."));
+                checked.extend(within(w, "shapes.open."));
             }
-            close_menus(&mut w);
-            key(&mut w, Key::Escape, Modifiers::NONE);
+            close_menus(w);
+            key(w, Key::Escape, Modifiers::NONE);
         }
     }
+    (rows, checked)
+}
+
+/// The stencils the engine offers in the gallery, with no master hidden.
+fn offered_stencils() -> Vec<&'static str> {
     // A gallery whose masters are all hidden (the legend parts) is offered nowhere.
-    let mut all: Vec<&str> = diacraft_engine::stencil::stencils().iter().filter(|s| s.offered()).map(|s| s.name).collect();
+    diacraft_engine::stencil::stencils().iter().filter(|s| s.offered()).map(|s| s.name).collect()
+}
+
+/// Adds the bundled stencils, listed as built in, to `all` and sorts them by title.
+fn add_bundled_stencils(all: &mut Vec<&'static str>) {
     // The bundled stencils are listed as built in.
     all.extend(diacraft_engine::stencil::bundled_rows::rows().iter().map(|row| row.title));
     all.sort_unstable();
+}
+
+/// Removes the two titles that stand in two folders each, and checks the shipped stencils are all there.
+fn check_shipped_stencil_titles(all: &mut Vec<&'static str>) {
     // Two titles stand in two folders each (Common Icons and Web and Media Icons, Software and Wireframe); a row is found by its title.
     all.dedup();
     assert!(all.len() >= 9 && all.contains(&"Network and Peripherals"), "the shipped stencils: {all:?}");
+}
+
+/// Checks every built-in stencil has a row in its category and the check marks are on the two the template opened.
+fn check_every_stencil_has_a_row(mut rows: Vec<String>, mut checked: Vec<String>, all: Vec<&'static str>) {
     // A stencil filed in two folders (Arrow Shapes: Flowchart and Business > Business Process) has a row in each.
     rows.sort();
     rows.dedup();
@@ -341,24 +368,28 @@ fn more_shapes_files_every_built_in_stencil_by_category_checks_the_open_ones_and
     assert_eq!(rows, all, "every built-in stencil has a row in its category, open or not");
     checked.sort();
     assert_eq!(checked, ["Basic Flowchart", "Cross-Functional Flowchart Shapes"], "the check marks are on the two the template opened");
+}
+
+/// Opens a stencil that is not open: the engine opens it, the window shows its masters.
+fn open_a_stencil_not_open(w: &mut Window) {
     // A stencil that is not open: a click opens it, the window shows its masters, and it carries a check mark from then on.
-    let engine_open = |w: &mut Window| -> Vec<String> {
-        let list = w.state_mut().execute("stencil.list", &json!({})).expect("stencil.list");
-        list["stencils"].as_array().expect("stencils").iter().filter_map(|s| s["id"].as_str().map(str::to_owned)).collect()
-    };
-    assert_eq!(engine_open(&mut w), ["flowchart", "cross-functional"]);
-    open_category(&mut w, "Flowchart");
-    click_on(&mut w, "shapes.more.Arrow Shapes");
-    assert_eq!(engine_open(&mut w), ["flowchart", "cross-functional", "arrows"], "the engine opened it, after the others");
+    assert_eq!(engine_open(w), ["flowchart", "cross-functional"]);
+    open_category(w, "Flowchart");
+    click_on(w, "shapes.more.Arrow Shapes");
+    assert_eq!(engine_open(w), ["flowchart", "cross-functional", "arrows"], "the engine opened it, after the others");
     assert_eq!(w.state().window_state()["stencil"], "arrows", "and the window shows it");
     assert!(w.state().element("shapes.tile.Right Arrow").is_some(), "its masters are in the window");
+}
+
+/// The menu stays open after the choice and checks the stencil at once; closing an open stencil at once follows.
+fn check_menu_stays_open_and_stencils_toggle(w: &mut Window) {
     // The menu stays open after the choice, and checks the stencil at once.
     assert!(w.state().element("shapes.submenuOf.Flowchart").is_some(), "the Flowchart submenu stays open");
-    let mut checked = drawn_names(&w, "shapes.open.");
+    let mut checked = drawn_names(w, "shapes.open.");
     checked.sort();
     assert_eq!(checked, ["Arrow Shapes", "Basic Flowchart", "Cross-Functional Flowchart Shapes"]);
-    close_menus(&mut w);
-    check_stencil_toggling(&mut w);
+    close_menus(w);
+    check_stencil_toggling(w);
     assert_eq!(w.state().ui_panics(), 0);
 }
 
@@ -426,7 +457,7 @@ fn open_category(w: &mut Window, category: &str) {
 /// Escape closes the submenu and then the menu.
 fn close_menus(w: &mut Window) {
     for _ in 0..2 {
-        crate::editing::key(w, egui::Key::Escape, egui::Modifiers::NONE);
+        crate::edit::text::editing::key(w, egui::Key::Escape, egui::Modifiers::NONE);
     }
 }
 

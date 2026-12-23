@@ -1,3 +1,6 @@
+//! A cap was passed: which, and its number.
+
+use super::LimitKind;
 
 /// A cap was passed: which, and its number. The reading is over and what it built is not to be used.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

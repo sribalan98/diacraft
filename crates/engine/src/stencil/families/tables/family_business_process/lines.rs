@@ -16,14 +16,18 @@ pub(super) static LINE_CURVE: [PathSpec; 1] =
 /// A level line with a small return hook on it.
 pub(super) static BRANCH_RETURN: [PathSpec; 2] =
     [open(&[to(0.0, 0.5), on(1.0, 0.5)]), open(&[to(0.38, 0.5), on(0.38, 0.9), on(0.46, 0.9), on(0.46, 0.7)])];
+
 /// A level line with a small branch mark that has no return hook.
 pub(super) static BRANCH_NO_RETURN: [PathSpec; 2] = [open(&[to(0.0, 0.5), on(1.0, 0.5)]), open(&[to(0.4, 0.5), on(0.4, 0.9), on(0.48, 0.9)])];
+
 /// A level line broken by a small zig-zag.
 pub(super) static INTERRUPT: [PathSpec; 2] =
     [open(&[to(0.0, 0.5), on(0.36, 0.5), to(0.44, 0.5), on(1.0, 0.5)]), open(&[to(0.36, 0.5), on(0.39, 1.0), on(0.41, 0.0), on(0.44, 0.5)])];
+
 /// A level line with a small square control mark on it.
 pub(super) static EXTERNAL_CONTROL: [PathSpec; 2] =
     [open(&[to(0.0, 0.5), on(1.0, 0.5)]), open(&[to(0.37, 0.2), on(0.43, 0.2), on(0.43, 0.8), on(0.37, 0.8), on(0.37, 0.2)])];
+
 /// A level line with a small double bar on it.
 pub(super) static REFINEMENT: [PathSpec; 2] =
     [open(&[to(0.0, 0.5), on(1.0, 0.5)]), open(&[to(0.42, 0.1), on(0.42, 0.9), to(0.46, 0.1), on(0.46, 0.9)])];
@@ -90,6 +94,7 @@ pub(super) static CORNER: [PathSpec; 1] = [open(&[to(0.0, 0.0), on(1.0, 0.0), on
 pub(super) static TURN_BACK: [PathSpec; 1] = [open(&[to(0.0, 0.0), Seg::Line(fw(0.0), fk(-0.9843)), Seg::Line(fw(1.0), fk(-0.9843)), on(1.0, 1.0)])];
 /// A zig-zag line (electronic information).
 pub(super) static ZIGZAG: [PathSpec; 1] = [open(&[to(0.0, 0.5), on(0.4, 0.5), on(0.5, 1.0), on(0.5, 0.0), on(0.6, 0.5), on(1.0, 0.5)])];
+
 /// The look of a figure drawn along its line: its ends, pattern and weight (M13). The custom pattern of the reference's striped push arrow (254) is drawn by the figure, so the line is solid
 /// and thin.
 pub(super) const fn look(begin: u8, end: u8, pattern: u8, weight_pt: f64) -> ConnectorLook {
@@ -122,4 +127,3 @@ const fn to(x: f64, y: f64) -> Seg {
 const fn on(x: f64, y: f64) -> Seg {
     Seg::Line(fw(x), fh(y))
 }
-

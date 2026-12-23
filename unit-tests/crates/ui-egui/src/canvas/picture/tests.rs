@@ -1,5 +1,73 @@
+use std::sync::Mutex;
+
+use egui::pos2;
 
 use super::*;
+use crate::render_worker::Drawer;
+
+/// A drawer whose nth picture leaves out what `script[n]` says, and one past its end nothing. It keeps the limits of each.
+struct Scripted {
+    script: Vec<LeftOut>,
+    asked: Arc<Mutex<Vec<Limits>>>,
+}
+
+/// A page nobody touches: a frame is drawn only when one was asked for, at the time it was asked for.
+struct Still {
+    pictures: Pictures,
+    session: Session,
+    ctx: Context,
+    now: Duration,
+    /// The waits asked for since the last frame.
+    wakes: Arc<Mutex<Vec<Duration>>>,
+    asked: Arc<Mutex<Vec<Limits>>>,
+}
+
+/// What a picture leaves out, by kind.
+type LeftOut = Vec<(SkipKind, usize)>;
+
+impl Still {
+    /// A page whose first picture, the one of a view that has just appeared, is whole, and whose pictures at rest leave out what `script` says.
+    fn new(script: &[&[(SkipKind, usize)]]) -> Still {
+        let mut session = diacraft_testkit::fixtures::landscape_session();
+        session.execute("shape.drop", &serde_json::json!({"master": "rectangle", "page": 1, "x": 4.0, "y": 4.0})).unwrap();
+        let (asked, wakes) = (Arc::new(Mutex::new(Vec::new())), Arc::new(Mutex::new(Vec::new())));
+        let script = std::iter::once(Vec::new()).chain(script.iter().map(|left_out| left_out.to_vec())).collect();
+        let drawer = Scripted { script, asked: Arc::clone(&asked) };
+        let (ctx, seen) = (Context::default(), Arc::clone(&wakes));
+        ctx.set_repaint_observer(move |info| seen.lock().unwrap().push(info.delay));
+        Still { pictures: Pictures::inline(Box::new(move || Box::new(drawer))), session, ctx, now: Duration::ZERO, wakes, asked }
+    }
+
+    /// Draws frames until nothing asks for one. Gives when each picture was asked for, in milliseconds, and the seconds its frame was given.
+    fn at_rest(&mut self) -> Vec<(u128, f64)> {
+        let mut seen = Vec::new();
+        for _ in 0..200 {
+            self.pictures.update(&self.ctx, &self.session, &want(), self.now);
+            for limits in self.asked.lock().unwrap().iter().skip(seen.len()) {
+                seen.push((self.now.as_millis(), limits.frame_time.unwrap().as_secs_f64()));
+            }
+            let Some(wait) = self.wakes.lock().unwrap().drain(..).min() else { return seen };
+            self.now += wait;
+        }
+        panic!("the page never came to rest: {seen:?}");
+    }
+
+    /// How many shapes and texts the window says are left out.
+    fn said(&self) -> usize {
+        self.pictures.skipped(1).iter().map(|s| s.count).sum()
+    }
+}
+
+impl Drawer for Scripted {
+    fn draw(&mut self, job: &Job) -> Rendered {
+        let mut asked = self.asked.lock().unwrap();
+        let skipped = self.script.get(asked.len()).into_iter().flatten();
+        let skipped = skipped.map(|(kind, count)| Skipped { kind: *kind, count: *count, first: String::new() }).collect();
+        asked.push(job.limits);
+        let (width, height) = (job.view.width, job.view.height);
+        Rendered { rgba_premul: vec![255; width as usize * height as usize * 4], width, height, skipped }
+    }
+}
 
 fn want() -> Want {
     Want {
@@ -80,6 +148,7 @@ fn an_image_too_large_for_a_texture_gives_up_its_margin_and_then_its_edge() {
 #[test]
 fn no_image_is_planned_past_the_back_ends_texture_limit() {
     for max_side in [2048.0_f32, 1024.0, 512.0] {
+        for (width, height, ppp) in [(2200.0, 800.0, 1.0), (1000.0, 1000.0, 1.5), (3000.0, 3000.0, 1.0), (800.0, 600.0, 2.0), (1700.0, 700.0, 1.0)] {
             let w = Want { area: Rect::from_min_size(pos2(0.0, 0.0), vec2(width, height)), ppp, max_side, ..want() };
             if let Some(p) = plan(&w) {
                 assert!(
@@ -110,6 +179,7 @@ fn hostile_numbers_make_no_plan() {
     assert!(plan(&Want { page_rect: Rect::from_min_size(pos2(f32::NAN, 0.0), vec2(1.0, 1.0)), ..want() }).is_none());
     assert!(plan(&Want { area: Rect::from_min_size(pos2(0.0, 0.0), vec2(0.5, 0.5)), ..want() }).is_none());
 }
+
 #[test]
 fn a_picture_asked_for_again_has_twice_the_time_for_each_asking_and_the_web_thread_has_neither() {
     let at_rest = limits_for(false, false, 0);
@@ -122,6 +192,54 @@ fn a_picture_asked_for_again_has_twice_the_time_for_each_asking_and_the_web_thre
     assert_eq!(limits_for(true, false, 2).frame_time, Some(MOVING_FRAME_TIME));
     assert_eq!(limits_for(false, true, 2).frame_time, Some(INLINE_FRAME_TIME));
     assert_eq!(limits_for(false, true, 0).frame_time, Some(INLINE_FRAME_TIME));
+}
+
+/// A machine that was slow for two pictures in a row is asked again after a second, though the second picture gained nothing: the page does not stay cut for as long as
+/// nobody touches it. The whole picture is the last one, and nothing asks for a frame after it.
+#[test]
+fn a_page_cut_by_two_slow_pictures_is_whole_once_the_machine_is_quick_again() {
+    for kind in [SkipKind::FrameBudget, SkipKind::TextBudget] {
+        let mut page = Still::new(&[&[(kind, 1)], &[(kind, 1)]]);
+        assert_eq!(page.at_rest(), [(0, 0.12), (150, 1.5), (150, 3.0), (1_150, 6.0)], "{kind:?}");
+        assert_eq!(page.said(), 0, "{kind:?}: the page is whole");
+    }
+}
+
+/// A page that is too heavy for every picture is asked for after one, four and fifteen seconds more, with no more time than the last asking at once, and then never again.
+#[test]
+fn a_page_that_stays_too_heavy_comes_to_rest_and_says_what_is_left_out() {
+    let heavy: &[(SkipKind, usize)] = &[(SkipKind::FrameBudget, 3), (SkipKind::TextBudget, 2)];
+    let mut page = Still::new(&[heavy; 20]);
+    assert_eq!(page.at_rest(), [(0, 0.12), (150, 1.5), (150, 3.0), (1_150, 6.0), (5_150, 6.0), (20_150, 6.0)]);
+    assert_eq!(page.said(), 5);
+    // The askings at once that gain something come before the waits, and take none of them away.
+    let mut page = Still::new(&[&[(SkipKind::FrameBudget, 9)], &[(SkipKind::FrameBudget, 6)], &[(SkipKind::FrameBudget, 3)], heavy, heavy, heavy]);
+    assert_eq!(page.at_rest(), [(0, 0.12), (150, 1.5), (150, 3.0), (150, 6.0), (1_150, 6.0), (5_150, 6.0), (20_150, 6.0)]);
+}
+
+/// Text past the characters a frame lays out is not missing for want of time: no wait helps it, so it is asked for again at once or not at all. Nor does a whole page wait.
+#[test]
+fn only_what_is_missing_for_want_of_time_is_asked_for_after_a_wait() {
+    let long: &[(SkipKind, usize)] = &[(SkipKind::TextCharBudget, 4)];
+    let mut page = Still::new(&[long; 20]);
+    assert_eq!(page.at_rest(), [(0, 0.12), (150, 1.5), (150, 3.0)]);
+    assert_eq!(page.said(), 4);
+    let mut page = Still::new(&[]);
+    assert_eq!(page.at_rest(), [(0, 0.12), (150, 1.5)]);
+}
+
+/// A page at rest loses nothing it has: a picture that a slower machine cut shorter than the one on the screen is not shown, and the window says what the shown one lacks.
+#[test]
+fn a_picture_asked_for_again_that_shows_less_does_not_take_the_place_of_the_one_on_the_screen() {
+    let cut = |count| [(SkipKind::FrameBudget, count)];
+    let mut page = Still::new(&[&cut(2), &cut(7), &cut(8), &cut(9), &cut(9)]);
+    let asked = page.at_rest();
+    assert_eq!((page.said(), page.pictures.image(1).unwrap().left_out), (2, 2));
+    assert_eq!(asked.len(), 6, "and it is asked for as often as any other: {asked:?}");
+    // One that shows more does.
+    let mut page = Still::new(&[&cut(2), &cut(7), &cut(1), &cut(1), &cut(1)]);
+    page.at_rest();
+    assert_eq!((page.said(), page.pictures.image(1).unwrap().left_out), (1, 1));
 }
 
 /// A view that is not shown gives up its worker and keeps its last image: the image is painted again when the view is shown, a request starts a worker again, and the image

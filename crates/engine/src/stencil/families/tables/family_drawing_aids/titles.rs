@@ -27,11 +27,14 @@ const DATE: [FieldText; 1] = LATER;
 const DRAWN_BY: [FieldText; 1] = one("CREATOR()");
 const REVISED: [FieldText; 1] = LATER;
 const SCALE: [FieldText; 1] = one("FORMAT(ThePage!PageScale,\"0.## u\")&\" = \"&FORMAT(ThePage!DrawingScale,\"0.## u\")");
+
 const PAGE: [FieldText; 2] = [
     FieldText { formula: "\"\"&PAGENUMBER()", shown: "1", char_row: 0, line_after: false },
     FieldText { formula: "\" of \"&PAGECOUNT()", shown: " of 1", char_row: 0, line_after: false },
 ];
+
 const FILENAME: [FieldText; 1] = LATER;
+
 const FILE_PATH: [FieldText; 2] = [
     FieldText { formula: "\"\"", shown: "", char_row: 0, line_after: false },
     FieldText { formula: "\"\"", shown: "", char_row: 0, line_after: false },
@@ -209,7 +212,7 @@ fn title_block(short: &str, fig: &mut Figure) {
 
 /// Zones and Frame: the page's size and middle, the frame between the margin handles, the zones' band inside it.
 fn page_sized(short: &str, fig: &mut Figure) {
-    // A drop stands a master that holds these on the page (`draw/page_sized.rs`).
+    // A drop stands a master that holds these on the page (`draw/page/page_sized.rs`).
     for (cell, text) in crate::draw::page_sized::CELLS {
         fig.cell(cell, formula(text).with_unit("IN"));
     }

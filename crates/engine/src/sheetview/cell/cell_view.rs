@@ -1,3 +1,9 @@
+//! A cell, as `sheet.read` gives it.
+
+use serde_json::{Value, json};
+
+use super::super::text::CellValue;
+use super::{FromView, Origin};
 
 /// A cell, as `sheet.read` gives it.
 #[derive(Clone, Debug, PartialEq)]
@@ -62,4 +68,3 @@ impl CellView {
         out
     }
 }
-

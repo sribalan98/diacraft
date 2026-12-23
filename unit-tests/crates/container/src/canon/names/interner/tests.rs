@@ -1,3 +1,8 @@
+use super::super::tests::{RULE, RULES, doc};
+use super::super::{resolve_within, scan, weight};
+use super::*;
+use crate::work::Work;
+use crate::xml::{El, Node};
 
 /// The `s:autos` of a document.
 fn find(root: &El) -> &El {
@@ -28,6 +33,8 @@ fn past_the_budget_every_name_is_read_as_written_whichever_document_is_first() {
     let _ = scan(&RULES, &RULE, &big, &mut interner, 0, &mut Work::default()).unwrap();
     assert!(interner.held < w_big, "{} held, {w_big} weighed", interner.held);
 }
+
+#[test]
 fn the_same_content_under_any_number_of_names_is_held_once() {
     let held = |names: &[&str]| {
         let mut interner = Interner::new(u64::MAX / 8);
@@ -37,4 +44,3 @@ fn the_same_content_under_any_number_of_names_is_held_once() {
     assert_eq!(held(&["x"]), held(&["x", "y", "z"]), "three of one content are held as one");
     assert!(held(&["x"]) > 0);
 }
-

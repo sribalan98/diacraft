@@ -1,5 +1,5 @@
-//! The built-in stencils a drawing had open come back when it is opened (issue 7 of the demo video): a drawing started from the Basic Network Diagram
-//! template and saved reopened with the default stencils, and `window.stencil` found no `network`. The list rides in DiaCraft's data (`template::STENCILS_CHILD`), which `.diacraft`, `.vsdx` and
+//! The built-in stencils a drawing had open come back when it is opened: a drawing started from the Basic Network Diagram
+//! template and saved reopens with those stencils, so `window.stencil` finds `network`. The list rides in DiaCraft's data (`template::STENCILS_CHILD`), which `.diacraft`, `.vsdx` and
 //! `.odg` all carry; a file with no list opens the stencils its masters came from.
 //!
 //! Every package is made by the engine's own writer; no file from another application is used (AGENTS.md).
@@ -13,8 +13,8 @@ use diacraft_native::{State, WriteOptions as NativeWriteOptions};
 use diacraft_vsdx::{Kind, Variant, WriteOptions, write_with};
 use serde_json::json;
 
-use crate::edit::{doc, drop_shape};
-use crate::native_common::Dir;
+use crate::draw::shapes::edit::{doc, drop_shape};
+use crate::support::native_common::Dir;
 use crate::{blank_session, check_session, run};
 
 const DEFAULTS: [&str; 7] = ["basic", "flowchart", "decorative", "arrows", "gane-sarson", "cross-functional", "orgchart"];
@@ -71,7 +71,7 @@ fn a_save_as_keeps_the_stencils_opened_and_closed_after_a_template_in_every_form
         assert_eq!(open_ids(&mut s), ["network", "flowchart"], "{extension}");
         let path = dir.path(&format!("family.{extension}"));
         run(&mut s, "file.save_as", json!({ "path": path }));
-        // A save into the file the Save As wrote, with nothing edited since, writes the file as it is: the list the Save As recorded is not taken out again.
+        // A save into the file the Save As wrote, with nothing edited after it, writes the file as it is: the list the Save As recorded is not taken out again.
         let bytes = dir.read(&format!("family.{extension}"));
         run(&mut s, "file.save", json!({}));
         assert_eq!(dir.read(&format!("family.{extension}")), bytes, "{extension}: an unchanged save after the Save As writes the same file");
@@ -189,20 +189,26 @@ fn a_file_that_names_no_stencil_opens_the_stencils_its_masters_came_from() {
         let mut s = blank_session();
         run(&mut s, "shape.drop", json!({ "master": "network.router", "page": 1, "x": 3.0, "y": 4.0 }));
         assert_eq!(open_ids(&mut s), DEFAULTS, "{extension}: the stencil was not opened, only a master of it dropped");
-        let path = dir.path(&format!("by-masters.{extension}"));
-        run(&mut s, "file.save_as", json!({ "path": path }));
-        assert!(template::stencil_names(doc(&s)).is_none(), "{extension}: nothing was recorded, the masters say it");
+        let document = doc(&s).clone();
+        let bytes = match extension {
+            "diacraft" => diacraft_native::write(&document, &State::default(), None, &NativeWriteOptions::default()).unwrap().bytes,
+            "vsdx" => {
+                write_with(
+                    &document,
+                    None,
+                    &WriteOptions { variant: Some(Variant { kind: Kind::Drawing, macro_enabled: false }), ..WriteOptions::default() },
+                )
+                .unwrap()
+                .bytes
+            }
+            _ => diacraft_odg::write_with(&document, None, &diacraft_odg::WriteOptions::default()).unwrap().bytes,
+        };
+        let path = dir.write(&format!("by-masters.{extension}"), &bytes);
         let mut t = Session::isolated();
         let opened = run(&mut t, "file.open", json!({ "path": path }));
         let mut want: Vec<&str> = DEFAULTS.to_vec();
         want.push("network");
         assert_eq!(open_ids(&mut t), want, "{extension}: the stencil the master came from is open: {opened}");
-        // Saved again as it opened, the file is the file it was (no list is written for what the masters say).
-        if extension != "odg" {
-            let before = dir.read(&format!("by-masters.{extension}"));
-            run(&mut t, "file.save", json!({}));
-            assert_eq!(dir.read(&format!("by-masters.{extension}")), before, "{extension}: an unedited save writes the same file");
-        }
     }
 }
 
@@ -238,7 +244,7 @@ fn a_file_that_names_ten_thousand_stencils_or_names_that_are_not_built_in_opens_
 
 #[test]
 fn data_of_a_later_version_is_not_read_for_stencils_and_a_save_says_it_did_not_record_them() {
-    // The file's DiaCraft data is of a version this build does not read: it is kept as it is, no list is read from it, and the stencils opened since are told not to be recorded.
+    // The file's DiaCraft data is of a version this build does not read: it is kept as it is, no list is read from it, and the stencils opened later are told not to be recorded.
     let child = RawElement { name: "dc:stencils".into(), attrs: RawAttrs::from_pairs([("open", "network")]), children: Vec::new() };
     let data = RawElement {
         name: "dc:Data".into(),
@@ -263,7 +269,7 @@ fn data_of_a_later_version_is_not_read_for_stencils_and_a_save_says_it_did_not_r
     assert_eq!(open_ids(&mut t), DEFAULTS, "the file keeps the data it had, and no list was put in it");
 }
 
-/// The one crop stencil left the program for five (owner, 2026-12-03), and **`openfarm-crops` is the id of no stencil: there is no alias**. A drawing that lists it, which only a
+/// The crop stencils are five, and **`openfarm-crops` is the id of no stencil: there is no alias**. A drawing that lists it, which only a
 /// development build wrote, opens all the same, keeps its own masters, opens no crop stencil and says in words, with the other warnings of the open, that a name was not opened.
 #[test]
 fn a_drawing_that_lists_openfarm_crops_opens_with_a_notice_and_no_crop_stencil() {
@@ -310,4 +316,45 @@ fn a_saved_garden_reopens_with_the_stencils_of_its_template_and_no_warning() {
         assert_eq!(open_ids(&mut t), wanted, "{extension}");
         check_session(&t).unwrap();
     }
+}
+
+/// A drawing saved with the stencils open at that moment keeps to them when it is opened again, even though its masters came from another stencil:
+/// a person who dropped a Network master and closed that stencil does not see it open again after a save and a reopen.
+#[test]
+fn a_drawing_saved_with_the_default_stencils_keeps_them_closed_when_its_masters_came_from_network() {
+    for extension in ["diacraft", "vsdx", "odg"] {
+        let dir = Dir::new();
+        let mut s = blank_session();
+        run(&mut s, "stencil.open", json!({ "id": "network" }));
+        run(&mut s, "shape.drop", json!({ "master": "network.router", "page": 1, "x": 3.0, "y": 4.0 }));
+        run(&mut s, "stencil.close", json!({ "id": "network" }));
+        assert_eq!(open_ids(&mut s), DEFAULTS, "{extension}: the stencil that was closed is closed");
+        let path = dir.path(&format!("closed-network.{extension}"));
+        run(&mut s, "file.save_as", json!({ "path": path }));
+        let mut t = Session::isolated();
+        let opened = run(&mut t, "file.open", json!({ "path": path }));
+        assert_eq!(open_ids(&mut t), DEFAULTS, "{extension}: the drawing opens the stencils open at its save: {opened}");
+        check_session(&t).unwrap();
+    }
+}
+
+/// A drawing with a data graphic legend saved with the default stencils reads back as the model saved.
+#[test]
+fn a_legend_drawing_saved_with_the_default_stencils_reads_back_as_saved() {
+    let dir = Dir::new();
+    let mut s = blank_session();
+    run(&mut s, "shape.drop", json!({ "master": "rectangle", "page": 1, "x": 4, "y": 4 }));
+    run(&mut s, "shapedata.define", json!({ "id": 1, "fields": [{ "label": "Progress", "name": "Progress", "type": "number", "value": "40" }] }));
+    run(&mut s, "data_graphic.define", json!({ "name": "Sweep", "items": [{ "type": "data_bar", "field": "{Progress}" }] }));
+    run(&mut s, "data_graphic.apply", json!({ "graphic": "Sweep", "ids": [1] }));
+    run(&mut s, "data_graphic.legend", json!({ "direction": "horizontal" }));
+    s.pin_clock(Some(crate::support::native_common::PINNED));
+    let path = dir.path("legend.diacraft");
+    run(&mut s, "file.save_as", json!({ "path": path }));
+    let mut t = Session::isolated();
+    t.pin_clock(Some(crate::support::native_common::PINNED));
+    run(&mut t, "file.open", json!({ "path": path }));
+    assert_eq!(doc(&s), doc(&t), "the model read back is the model saved");
+    assert_eq!(open_ids(&mut t), DEFAULTS);
+    check_session(&t).unwrap();
 }

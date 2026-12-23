@@ -1,8 +1,8 @@
 //! Opens and pastes Mermaid flowcharts as drawings of shapes and glued connectors.
 //!
-//! The reader ([`diacraft_mermaid`]) says what the text holds; here that becomes a drawing: each node an instance of a built-in master or a shape of its own outline ([`figures`], [`nodes`]),
-//! each link a connector glued to its two shapes ([`links`]), the whole laid out by Re-Layout Page in the direction the header asks for. What could not be kept is told on the card
-//! ([`words`]).
+//! The reader ([`diacraft_mermaid`]) says what the text holds; here that becomes a drawing: each node an instance of a built-in master or a shape of its own outline (`figures`, `nodes`),
+//! each link a connector glued to its two shapes (`links`), the whole laid out by Re-Layout Page in the direction the header asks for. What could not be kept is told on the card
+//! (`words`).
 //!
 //! An opened flowchart is a new drawing, as a draw.io file's is: the session keeps no file and no bytes, and the drawing opens clean with nothing to undo. A file is read as Mermaid when its
 //! name ends in `.mmd` or `.mermaid` and no other reader has claimed its bytes. A paste makes the same drawing, whose page it then copies from (`external/mermaid.rs`). DiaCraft writes no
@@ -50,7 +50,6 @@ const ROUTES: (f64, f64) = (1.0, 2.0);
 
 /// What is said of a drawing there is no memory for.
 const NO_MEMORY: &str = "the drawing needs more memory than is left";
-
 
 /// Why a text is refused.
 #[derive(Debug)]
@@ -124,6 +123,7 @@ pub(crate) fn is_named(name: &str) -> bool {
 pub(crate) fn is_ours(name: &str, bytes: &[u8]) -> bool {
     is_named(name) && !crate::import::is_package(bytes)
 }
+
 /// Whether `words` are those the file called `name` is refused in here. They say what a person can mend in a text, so a window shows them as they are.
 pub fn is_refusal(name: &str, words: &str) -> bool {
     let rest = words.strip_prefix(&*crate::shown(name, SHOWN_CHARS)).filter(|_| is_named(name));
@@ -213,12 +213,9 @@ pub(crate) fn open(s: &mut Session, cmd: &str, path: &str, bytes: Vec<u8>, reser
 /// # Errors
 /// The words of the refusal.
 pub fn read_unattended(bytes: &[u8], name: &str) -> std::result::Result<Option<(Document, Imported)>, String> {
-    if !is_ours(name, bytes) {
-        return Ok(None);
-    }
-    let reservation = crate::memory::reserve_read();
-    read(bytes, name, reservation.bytes()).map(Some).map_err(|refusal| refusal.said(name, &HeldMemory::default(), 0))
+    super::read_unattended(|| is_ours(name, bytes), |room| read(bytes, name, room), |refusal, held, reads| refusal.said(name, held, reads))
 }
 
 #[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/io/formats/mermaidfile/tests.rs"]
 mod tests;

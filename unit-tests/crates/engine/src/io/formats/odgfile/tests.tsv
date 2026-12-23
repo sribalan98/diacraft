@@ -1,0 +1,82 @@
+case	name	value	line	fill	kind	x	y	old	new	label	own_turn	id	own	put
+shape_colours			#123456	#6789ab										
+shape_colours			#abcdef	#6789ab										
+shape_colours			#123456	#abcdef										
+shape_colours			#abcdef	#abcdef										
+long_shape_cells	Width	1												
+long_shape_cells	Height	1												
+long_shape_cells	PinX	0.5												
+long_shape_cells	PinY	0.5												
+long_shape_cells	LocPinX	0.5												
+long_shape_cells	LocPinY	0.5												
+one_d_cells	BeginX	1												
+one_d_cells	BeginY	1												
+one_d_cells	EndX	3												
+one_d_cells	EndY	1												
+one_d_cells	PinX	2												
+one_d_cells	PinY	1												
+one_d_cells	Width	2												
+one_d_cells	Height	0												
+one_d_cells	LocPinX	1												
+one_d_outline					MoveTo	0								
+one_d_outline					LineTo	2								
+two_d_cells	PinX	5												
+two_d_cells	PinY	5												
+two_d_cells	Width	1												
+two_d_cells	Height	1												
+two_d_cells	LocPinX	0.5												
+two_d_cells	LocPinY	0.5												
+drops_glued						2.0	4.0							
+drops_glued						6.0	6.0							
+bend_target_edits								svg:y="3.675in"	svg:y="80.345mm"					
+bend_target_edits								svg:y2="4.175in"	svg:y2="93.045mm"					
+bend_target_attrs	svg:d	M 14478 6921 H 17907 V 9305 H 22225												
+bend_target_attrs	svg:viewBox	0 0 7748 2385												
+drops_bend						4.95	5.775							
+drops_bend						9.5	4.325							
+stock_target_edits								svg:y="6.175in"	svg:y="143.845mm"					
+stock_target_edits								svg:y2="6.675in"	svg:y2="156.545mm"					
+stock_target_attrs	svg:d	M 9398 13272 H 12827 V 15655 H 17145												
+stock_target_attrs	svg:viewBox	0 0 7748 2384												
+drops_stock_bend						2.95	5.775							
+drops_stock_bend						7.5	4.325							
+text_turns										Authored	0.35			
+text_turns										Chord	0.0			
+group_member_cells	PinX	1												
+group_member_cells	PinY	1												
+group_member_cells	Width	2												
+group_member_cells	Height	1												
+group_member_cells	LocPinX	1												
+group_member_cells	LocPinY	0.5												
+group_cells	Height	2												
+group_cells	PinX	5												
+group_cells	PinY	5												
+group_cells	LocPinX	2												
+group_cells	LocPinY	1												
+gradient_values		0												false
+gradient_values		1												true
+named_group_cells	PinX	1												
+named_group_cells	PinY	1												
+named_group_cells	Width	2												
+named_group_cells	Height	1												
+named_group_cells	LocPinX	1												
+named_group_cells	LocPinY	0.5												
+rounding_master_cells	PinX	1												
+rounding_master_cells	PinY	1												
+rounding_master_cells	Width	2												
+rounding_master_cells	Height	1												
+rounding_master_cells	LocPinX	1												
+rounding_master_cells	LocPinY	0.5												
+rounding_master_cells	Rounding	0.2												
+rounding_shapes												900		
+rounding_shapes												910	0	
+rounding_shapes												920	0.3	
+rounding_instance_cells	PinX	5												
+rounding_instance_cells	PinY	5												
+rounding_instance_cells	Width	2												
+rounding_instance_cells	Height	1												
+rounding_instance_cells	LocPinX	1												
+rounding_instance_cells	LocPinY	0.5												
+new_shape_outline					MoveTo	0	0							
+new_shape_outline					LineTo	Width	0							
+new_shape_outline					LineTo	Width	Height							

@@ -1,48 +1,35 @@
-//! AutoConnect in the window: the arrows round the shape the pointer rests on, the flyout of masters, and what a click, a drag and the keys do with them.
+//! AutoConnect in the window: the arrows round the shape the pointer rests on, the flyout of masters, and what a click, a drag and the keys
+//! do with them.
 //!
-//! **What the specifications say**: with AutoConnect
-//! on, pointing at a shape shows an arrow at each of its four sides; pointing at an arrow opens a strip of up to **four** masters taken from the Quick Shapes (the first of the
-//! stencil the Shapes window shows) and a faint preview of the one pointed at on the page; choosing one places it on that side and glues a connector to it; **a drag from an
-//! arrow onto a shape that is on the page joins the two**; a master dragged from the Shapes window onto an
-//! arrow is placed and joined the same way. When AutoConnect is off the arrows do not show. **Every change is one `connector.autoconnect`** (`cmd/autoconnect.rs`): a click sends
-//! `existing` (the nearest neighbour in that direction, else a copy), a master sends `master`, a drag sends `to`. **There is no circle handle and no "Glue to Shape"
-//! tip**: the connectors page describes them under its Web tab, which is the reference app's web version, and the desktop app's tab and published pictures show the arrows alone (took out what had built from the other reading).
-//!
-//! **A page-sized master** is known by the engine's drop on a copy of the drawing, as the dragged tile knows it. **Let go on an
-//! arrow it is dropped on the page and joined to nothing** (`tiles.rs`); **pointed at in the flyout it is previewed at the page's size on the page's middle**, with its figure at that size; clicked,
-//! it is made there and joined, as any master is.
-//!
-//! **Where the specifications are silent, and what is chosen** (each is on the check list):
-//! * **The delays.** No specification gives one. The arrows show once the pointer has rested on a shape for [`ARROWS_DELAY`], so that a pointer going across the page flashes none;
-//!   the flyout opens once the pointer has rested on an arrow for [`FLYOUT_DELAY`], and stays [`FLYOUT_GRACE`] after the pointer leaves the arrow and the flyout, so that it
-//!   survives the way from one to the other.
-//! * **The look.** The arrows are **pale sky blue** and, under the pointer, a **deeper blue** (the theme tokens `auto_arrow` and `auto_arrow_hot`, each 3:1 or more on the page and on
-//!   the canvas in both themes): the desktop's published pictures draw them so and the desktop pages name no colour in words, so the blues themselves are ours. The flyout is a
-//!   strip of tiles across the arrow's direction (a column beside a left or right arrow, a row beyond an up or down one: the spec says "a strip", and the preview of the shape
-//!   stands in the arrow's direction, so a strip across it leaves the preview in view), the masters' tiles drawn as the Shapes window draws them.
-//! * **The keys.** None is published ("Shortcut: none published"). **Alt with an arrow key is a click on that arrow for the one shape selected**, and **Alt+Shift with an arrow
-//!   key opens that arrow's flyout with the keyboard**: the arrow keys move between the masters, Enter drops the one that has the keyboard, Escape closes it.
-//! * **A drag let go over bare page makes nothing**, and a drag from an arrow ignores the Glue switch (it is a command of its own, not a connector end dropped).
-//! * **Which shapes have arrows**: a shape (not a group, not a connector) whose layers allow glue, with the Pointer Tool on and nothing being dragged. A shape with no connection point
-//!   has them too: the engine glues a connector to the whole of such a shape, so a click on one of its arrows is no longer refused. **A Raised Bed has none**
-//!   No connector joins one, and a drag from another shape's arrow takes no bed either.
+//! The rules are `docs/commands/connectors.md`, "AutoConnect in the window",
+//! which also names DiaCraft's own choices: the delays, the blues, the strip and the keys. **Every change is one
+//! `connector.autoconnect`**: a click sends `existing`, a master `master`, a drag `to`. A page-sized master is dropped on the page and joined to
+//! nothing, a Raised Bed has no arrows, and a shape with no connection point has them, as the
+//! engine glues to the whole of it. There is no circle handle and no "Glue to Shape" tip: the page that names them describes
+//! the reference app's web version, and the desktop shows the arrows alone.
 
+mod auto_state;
+mod side;
+mod update;
+
+pub use side::Side;
+
+pub(crate) use auto_state::AutoState;
 use std::sync::Arc;
 use std::time::Duration;
 
-use diacraft_engine::draw::route::Dir;
 use diacraft_engine::snap::{drop_copy, drop_preview};
 use egui::{Context, CornerRadius, Key, Modifiers, Painter, Pos2, Rect, Sense, Shape, Stroke, StrokeKind, Ui, pos2, vec2};
 use serde_json::{Value, json};
 
-use super::geom::P;
-use super::scene::{Item, Kind};
-use super::{Cx, HIT_REACH, Tool};
 use crate::app::DiacraftApp;
+use crate::edit::geom::P;
+use crate::edit::scene::{Item, Kind};
+use crate::edit::{Cx, HIT_REACH, Tool};
 use crate::help::ScreenTips as _;
-use crate::stencil_host::PersonDrop;
+use crate::host::stencil_host::PersonDrop;
 use crate::stencils::{Art, Figure, MasterInfo, StencilInfo};
-use crate::theme::Tokens;
+use crate::window::theme::Tokens;
 
 /// How long the pointer must rest on a shape for its arrows to show.
 pub const ARROWS_DELAY: Duration = Duration::from_millis(250);
@@ -71,15 +58,6 @@ const FLYOUT_OVERLAP: f32 = 2.0;
 /// The room kept between the flyout and the edge of the drawing area.
 const EDGE: f32 = 4.0;
 
-            Side::Right => "right",
-            Side::Left => "left",
-            Side::Up => "up",
-            Side::Down => "down",
-        }
-    }
-
-    fn dir(self) -> Dir {
-    fn of_key(key: Key) -> Option<Side> {
 /// One arrow of a shape, on the screen: a click on it joins the nearest neighbour or makes a copy, a rest on it opens the flyout, a drag from it onto a shape joins it.
 #[derive(Clone, Copy, Debug)]
 pub struct Arrow {
@@ -92,8 +70,6 @@ pub struct Arrow {
     pub zone: Rect,
 }
 
-/// The four arrows of a shape whose box is `b` on the screen, `gap` off its sides.
-pub fn arrows_of(b: Rect, gap: f32) -> [Arrow; 4] {
 /// The preview of the master under the pointer: where the shape would be on the page and how big, in paper inches, and the figure it is drawn with (a box where there is none).
 #[derive(Clone, Debug)]
 struct Ghost {
@@ -150,11 +126,6 @@ struct Flyout {
     asked: Vec<Asked>,
 }
 
-pub struct AutoState {
-    hover: Option<Hover>,
-    flyout: Option<Flyout>,
-    /// Where the pointer was in the last frame, over the drawing area.
-    pointer: Option<Pos2>,
 impl DiacraftApp {
     /// Whether the View > Visual Aids > AutoConnect box shows ticked: the drawing's box, with the program-wide setting over it (off, nothing is on).
     pub(crate) fn autoconnect_box(&self) -> bool {
@@ -193,18 +164,9 @@ impl DiacraftApp {
         })
     }
 
-            (super::gesture::Mode::Arrow { from, .. }, super::gesture::Target::Point { id, .. } | super::gesture::Target::Shape(id))
-                if id != *from =>
-            {
-                Some(id)
-            }
-            _ => None,
-        }
-    }
-
     /// The masters the flyout offers: **the Quick Shapes of the stencil the Shapes window shows** that the strip may offer, the first [`MAX_FLYOUT`] of them (the first four of the stencil that is selected, changed by what is in its Quick Shapes),
-    /// the stencil's first ones when it has none
-    /// And the next stencil's where it feeds the strip nothing ([`DiacraftApp::autoconnect_offer`], which `stencil.quick`'s `offer` agrees with); and the
+    /// the stencil's first ones when it has none,
+    /// and the next stencil's where it feeds the strip nothing ([`DiacraftApp::autoconnect_offer`], which `stencil.quick`'s `offer` agrees with); and the
     /// figure each is drawn with.
     fn flyout_masters(&mut self, ctx: &Context) -> Offer {
         let masters = self.autoconnect_offer();
@@ -282,7 +244,7 @@ impl DiacraftApp {
     }
 
     /// The middle of the side of shape `id`'s box that `side` is, in paper inches: where a drag from its arrow begins.
-    pub(super) fn auto_anchor(&self, id: u32, side: Side) -> Option<P> {
+    pub(in crate::edit) fn auto_anchor(&self, id: u32, side: Side) -> Option<P> {
         let item = self.ui.edit.scene.as_ref()?.get(id)?;
         let (xs, ys): (Vec<f64>, Vec<f64>) = item.corners.iter().copied().unzip();
         let (lo, hi) = (
@@ -308,22 +270,15 @@ impl DiacraftApp {
             return;
         }
         let now = self.clock.now();
-        // The keyboard's flyout belongs to the shape that was selected.
+        self.auto_keyboard_flyout();
         let inside = pointer.filter(|p| cx.area.contains(*p));
         self.ui.edit.auto.pointer = inside;
-        // A master from the Shapes window is being dragged: the page's arrows take it, so the pointer is over the page as far as they are concerned.
-        let dragging_tile = self.ui.edit.tile.is_some();
-        // A finger rests on nothing: the arrows of the one shape selected are up while the finger was the last to be used.
-        // The shape the pointer is on.
-            return;
-            return;
-        // The arrow the pointer is on opens its flyout after a rest, and a flyout the pointer has left goes after the grace.
-        let auto = &mut self.ui.edit.auto;
-        // What the flyout is now: its side, its shape and whether the keyboard opened it.
-            (Some(side), Some((was, from, _))) if was == side && from == hover.id => {
-                    from: hover.id,
-        // The flyout opens after the rest on its arrow.
-                let offer = self.flyout_masters(&ctx);
+        let dragging_tile = self.auto_dragging_tile();
+        let (finger, target) = self.auto_target_shape(cx, inside, over, dragging_tile);
+        let Some((hover_id, all)) = self.auto_hover_shape(ui, cx, target, finger, now) else { return };
+        let (on_arrow, in_flyout) = self.auto_pointer_arrow(inside, &all);
+        self.auto_flyout_follow(&ctx, hover_id, on_arrow, in_flyout, now);
+        self.auto_open_flyout(&ctx, now);
         self.auto_register_flyout(ui, cx);
     }
 
@@ -338,7 +293,7 @@ impl DiacraftApp {
     }
 
     /// The arrows that show, each with the shape and side it is for and the middle of what a press takes, on the screen.
-    pub(super) fn auto_arrow_hits(&self, cx: &Cx) -> Vec<((u32, Side), Pos2)> {
+    pub(in crate::edit) fn auto_arrow_hits(&self, cx: &Cx) -> Vec<((u32, Side), Pos2)> {
         let Some(h) = self.ui.edit.auto.hover.filter(|h| h.shown) else { return Vec::new() };
         let Some(item) = self.ui.edit.scene.as_ref().filter(|s| s.page == cx.page).and_then(|s| s.get(h.id)).filter(|i| i.kind == Kind::Shape) else {
             return Vec::new();
@@ -390,7 +345,7 @@ impl DiacraftApp {
             // Drag as well as click: a tile that only senses clicks leaves the drag under it to the drawing area, which would start a rubber band from the press.
             let response = ui.interact(*rect, ui.scope_id().with(("autoconnect_tile", i)), Sense::click_and_drag());
             let name = names.get(i).map_or("", String::as_str);
-            crate::widgets::name_button(&response, true, name);
+            crate::window::widgets::name_button(&response, true, name);
             let response = response.screen_tip(name);
             if response.hovered() {
                 hovered = Some(i);
@@ -436,7 +391,7 @@ impl DiacraftApp {
         (ghost.centre.0.is_finite() && ghost.centre.1.is_finite()).then_some(ghost)
     }
 
-    /// The preview of master `i` of the open flyout where it is page-sized: the page's size on its middle, where the click makes it, with the master's figure at that size
+    /// The preview of master `i` of the open flyout where it is page-sized: the page's size on its middle, where the click makes it, with the master's figure at that size.
     /// `None` for any other master. The engine's drop on a copy of the drawing says which it is; it is asked once for each tile and drawing, and what it showed is
     /// kept with the flyout.
     fn page_sized_ghost(&mut self, page: u32, i: usize, master: &MasterInfo) -> Option<Ghost> {
@@ -495,7 +450,7 @@ impl DiacraftApp {
 
     /// Runs one `connector.autoconnect`, and leaves the shape it made selected (a join leaves the connector). One with a master that waits for its stencil's file is followed when it is
     /// made.
-    pub(super) fn auto_run(&mut self, page: u32, params: &Value) {
+    pub(in crate::edit) fn auto_run(&mut self, page: u32, params: &Value) {
         let Some(answer) = self.run_drop("connector.autoconnect", params, PersonDrop::Arrow { page }) else { return };
         self.finish_arrow_drop(page, params, &answer);
     }
@@ -547,22 +502,22 @@ impl DiacraftApp {
             }
             return false;
         }
-        let Some(from) = self.single().filter(|item| item.kind == Kind::Shape && self.auto_takes(page, item.id)).map(|item| item.id) else {
+        let Some(mut from) = self.single().filter(|item| item.kind == Kind::Shape && self.auto_takes(page, item.id)).map(|item| item.id) else {
             return false;
         };
-        for key in [Key::ArrowRight, Key::ArrowLeft, Key::ArrowUp, Key::ArrowDown] {
+        let mut took = false;
+        for (key, shift) in crate::edit::keyboard::keys::alt_arrow_presses(ctx) {
             let Some(side) = Side::of_key(key) else { continue };
-            // Shift first: a key pressed with Shift also matches the plain one.
-            if ctx.input_mut(|i| i.consume_key(Modifiers::ALT | Modifiers::SHIFT, key)) {
+            took = true;
+            if shift {
                 self.auto_open_by_key(ctx, page, from, side);
-                return true;
-            }
-            if ctx.input_mut(|i| i.consume_key(Modifiers::ALT, key)) {
+            } else {
                 self.auto_make(page, from, side, None);
-                return true;
+                let Some(next) = self.single().filter(|i| i.kind == Kind::Shape && self.auto_takes(page, i.id)).map(|i| i.id) else { break };
+                from = next;
             }
         }
-        false
+        took
     }
 
     /// Opens the flyout of `side` of shape `from` for the keyboard: the first master has it.
@@ -636,8 +591,13 @@ impl DiacraftApp {
             if current {
                 painter.rect_stroke(*rect, CornerRadius::same(4), Stroke::new(1.5, t.accent), StrokeKind::Inside);
             }
-            crate::shapes_window::paint_art(painter, rect.shrink(5.0), art, t, true);
+            crate::stencils::shapes_window::paint_art(painter, rect.shrink(5.0), art, t, true);
         }
+    }
+}
+
+/// The four arrows of a shape whose box is `b` on the screen, `gap` off its sides.
+pub(crate) fn arrows_of(b: Rect, gap: f32) -> [Arrow; 4] {
     let c = b.center();
     let half = ARROW_BASE / 2.0;
     let make = |side: Side| {
@@ -734,9 +694,10 @@ fn paint_ghost(painter: &Painter, t: &Tokens, rect: Rect, outline: Option<&Arc<F
     }
 }
 
-    }
-}
-
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../../unit-tests/crates/ui-egui/src/edit/connectors/autoconnect/tests.rs"]
+mod tests;
+
+#[cfg(any(test, feature = "test-support"))]
+#[path = "../../../../../unit-tests/crates/ui-egui/src/edit/connectors/autoconnect/seams.rs"]
+mod seams;

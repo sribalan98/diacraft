@@ -46,12 +46,14 @@ fn number(doc: &Document, id: u32, name: &str) -> f64 {
 }
 
 fn counters_reset() {
+    crate::tally::draw::reset();
 }
 
 #[test]
 fn nothing_given_a_number_that_is_not_one_or_one_too_big_is_refused_and_nothing_changes() {
     let mut doc = doc_of(vec![plain(1, 1.0, 1.0)]);
     let before = doc.clone();
+    for (x, y) in [(None, None), (Some(f64::NAN), None), (None, Some(f64::INFINITY)), (Some(f64::NEG_INFINITY), Some(1.0)), (Some(1.0e300), None)] {
         let err = place_shapes(&mut doc, 1, &[1], x, y).unwrap_err();
         assert!(err.bad_params, "{x:?} {y:?}: {err:?}");
         assert_eq!(doc, before, "{x:?} {y:?}");
@@ -86,6 +88,9 @@ fn the_place_of_4096_shapes_on_a_page_of_20000_is_one_walk_with_no_search_and_on
     counters_reset();
     let moved = place_shapes(&mut doc, 1, &ids, Some(50.0), None).unwrap().moved;
     assert_eq!(moved, ids.len());
+    assert_eq!(crate::tally::draw::nodes_walked(), n as usize, "one visit to each shape of the page");
+    assert_eq!(crate::tally::draw::finds(), 0, "no search from the top of the page for a shape");
+    assert_eq!(crate::tally::draw::poses_read(), ids.len(), "the pose of each shape named, once");
     assert!(ids.iter().all(|id| pin_of(&doc, *id).0 == 50.0));
     assert_eq!(pin_of(&doc, 5), (50.0, 5.0), "y is where it was");
     assert_eq!(pin_of(&doc, 4_097), (f64::from(4_097 % 7), f64::from(4_097 % 11)), "a shape not named is where it was");
@@ -107,6 +112,8 @@ fn four_thousand_shapes_in_the_deepest_of_a_chain_of_150_groups_read_each_group_
     counters_reset();
     let moved = place_shapes(&mut doc, 1, &ids, Some(200.0), Some(100.0)).unwrap().moved;
     assert_eq!(moved, ids.len());
+    assert_eq!(crate::tally::draw::poses_read(), ids.len() + depth as usize, "each leaf once and each group once");
+    assert_eq!(crate::tally::draw::finds(), 0);
     // The groups shift their members by (0.5, 0.25) each, 150 of them: the pin is on the page where it was asked to be.
     for id in [1_000, 2_048, 5_095] {
         let (x, y) = pin_of(&doc, id);
@@ -130,6 +137,7 @@ fn the_ends_glued_are_found_with_one_pass_over_the_connect_rows_whatever_the_num
     counters_reset();
     let moved = place_shapes(&mut doc, 1, &ids, None, Some(3.0)).unwrap().moved;
     assert_eq!(moved, ids.len());
+    assert_eq!(crate::tally::draw::connect_rows_read(), n, "one pass over the {n} rows");
     assert_eq!((number(&doc, 7, "BeginY"), number(&doc, 7, "EndY")), (3.0, 3.0), "both ends of a free line moved");
     assert_eq!((number(&doc, 7, "BeginX"), number(&doc, 7, "EndX")), (0.0, 2.0), "and x was left alone");
 }
@@ -159,6 +167,7 @@ fn only_shapes_a_connector_can_follow_are_handed_to_the_routing() {
     let ids: Vec<u32> = (1..=4_097).collect();
     assert_eq!(place_shapes(&mut doc, 1, &ids, Some(5.0), None).unwrap().moved, 4_097);
     // The routing looks up the shape glued to (and, for a connector that is there, the connector): a handful, and not one for each shape named.
+    assert!(crate::tally::draw::finds() <= 8, "searches from the top of the page: {}", crate::tally::draw::finds());
 }
 
 /// A group at (`x`, `y`) of its parent, turned by `angle` radians, holding `members`.
@@ -287,16 +296,22 @@ fn a_chain_of_190_nested_groups_that_are_all_named_over_20000_shapes_is_one_walk
     let ids: Vec<u32> = (1..=depth).collect();
     let reset = || {
         counters_reset();
+    };
+    let subtree_nodes = || crate::tally::draw::subtree_nodes();
     // No connector on the page: no walk to find the groups that hold one, and no subtree walked.
     let mut doc = build(false);
     reset();
     assert_eq!(place_shapes(&mut doc, 1, &ids, Some(7.0), None).unwrap().moved, depth as usize);
+    assert_eq!((crate::tally::draw::nodes_walked(), subtree_nodes()), (total, 0));
     // A connector glued to the deepest shape: one more walk of the page, and one subtree (the outermost group's, which is the others') for the routing.
     let mut doc = build(true);
     reset();
     diacraft_doc::work::reset();
     assert_eq!(place_shapes(&mut doc, 1, &ids, Some(7.0), None).unwrap().moved, depth as usize);
     // The settling walks the page twice more: once for the shape handed to it (the outermost group), and once for the connector glued to the leaf and
+    // the leaf (the connector is not on the page, so that walk goes to the end).
+    assert_eq!(
+        crate::tally::draw::nodes_walked(),
         4 * total,
         "the page is walked to find the shapes and once more to find the groups that hold a connected one, and twice by the settling"
     );

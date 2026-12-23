@@ -7,11 +7,11 @@ use diacraft_doc::{Cell, CellName, Links, Master, Shape, ShapeList, Sheet, Style
 use diacraft_engine::Session;
 use serde_json::{Value as Json, json};
 
-use crate::alt_text_files::{ids, reopened};
-use crate::conn_points_files::with_content;
-use crate::edit::{doc, drop_shape};
-use crate::hyperlinks::edit_shape;
-use crate::odg_build::{Dir, Drawing, content_of, rect_on};
+use crate::draw::alt_text::alt_text_files::{ids, reopened};
+use crate::draw::connect::conn_points::conn_points_files::with_content;
+use crate::draw::data::hyperlinks::edit_shape;
+use crate::draw::shapes::edit::{doc, drop_shape};
+use crate::support::odg_build::{Dir, Drawing, content_of, rect_on};
 use crate::{blank_session, run};
 
 /// The id the test master takes, and the id of the test style sheet.
@@ -217,7 +217,7 @@ fn changed_elsewhere(path: &str, edits: &[(&str, &str)]) {
     std::fs::write(path, with_content(&bytes, &content)).unwrap();
 }
 
-/// Saved, reopened and asserted: the file's shadow markup, the shadow shown as before, and the own cells as before.
+/// Saved, reopened and asserted: the file's shadow markup, the shadow shown unchanged, and the own cells unchanged.
 #[track_caller]
 fn round_trip(s: &mut Session, name: &str, markup: (&str, &str, &str, f64, f64)) -> (Dir, String, Session) {
     let (want_shown, want_own) = (shown(s), own(s));
@@ -301,7 +301,7 @@ fn the_offsets_of_a_page_default_shadow_are_the_pages() {
 
 // ---- a shape with its own shadow cells ---------------------------------------------------------------------------------------------------
 
-/// **A shape that holds its whole shadow writes as before**: the attributes of its cells. The command gives the colour as a formula, which DiaCraft's data keeps; a colour another program gives
+/// **A shape that holds its whole shadow writes the attributes of its cells**. The command gives the colour as a formula, which DiaCraft's data keeps; a colour another program gives
 /// still wins.
 #[test]
 fn a_shadow_the_shape_holds_whole_is_written_from_its_cells() {
@@ -363,7 +363,7 @@ fn a_colour_set_on_another_programs_shadow_is_written_and_a_change_there_still_w
     let id = ids(&open)[0];
     run(&mut open, "shape.shadow", json!({"ids": [id], "color": "#aa0000"}));
     let want = shown(&mut open);
-    crate::odg_file::save_loose(&mut open);
+    crate::io::formats::odgfile::odg_file::save_loose(&mut open);
     assert_eq!(said(&path), [Some("visible".to_owned()), Some("#aa0000".to_owned()), None, None, None], "{}", graphics(&path));
     assert_data_of_the_colour_only(&graphics(&path));
     assert_eq!(shown(&mut opened_quietly(&path)), want);
@@ -373,7 +373,7 @@ fn a_colour_set_on_another_programs_shadow_is_written_and_a_change_there_still_w
 
 // ---- a shadow edited in another program wins ----------------------------------------------------------------------------------------------
 
-/// **An inner shadow that another program turns on is an outer shadow**: the file's hidden shadow had DiaCraft's data of an inner one, and the file's markup wins.
+/// **An inner shadow that another program turns on is an outer shadow**: the file's markup wins over DiaCraft's data of an inner one.
 #[test]
 fn a_hidden_inner_shadow_turned_on_elsewhere_is_an_outer_shadow() {
     let mut s = blank_session();
@@ -476,7 +476,7 @@ fn a_reopened_drawing_saved_again_keeps_the_shadow_and_its_markup() {
         let path = saved(&mut s, &dir, &format!("{name}.odg"));
         let (markup, want) = (said(&path), shown(&mut s));
         let mut open = opened_quietly(&path);
-        crate::odg_file::save(&mut open);
+        crate::io::formats::odgfile::odg_file::save(&mut open);
         assert_eq!(said(&path), markup, "{name}: a save in place");
         assert_eq!(shown(&mut opened_quietly(&path)), want, "{name}: after a save in place");
         let mut open = opened_quietly(&path);
@@ -510,7 +510,7 @@ fn a_colour_set_on_a_masters_shadow_in_place_is_written_and_the_rest_follows_the
     let id = ids(&open)[0];
     run(&mut open, "shape.shadow", json!({"ids": [id], "color": "#aa0000"}));
     let want = shown(&mut open);
-    crate::odg_file::save(&mut open);
+    crate::io::formats::odgfile::odg_file::save(&mut open);
     assert_said(&path, "visible", "#aa0000", "60%", 0.2, 0.1);
     let mut back = opened_quietly(&path);
     assert_eq!(shown(&mut back), want);
@@ -527,7 +527,7 @@ fn a_pattern_set_in_place_on_a_masters_inner_shadow_stays_hidden() {
     let mut open = opened_quietly(&path);
     put_on_opened(&mut open, &[("ShdwPattern", "1")]);
     let want = shown(&mut open);
-    crate::odg_file::save(&mut open);
+    crate::io::formats::odgfile::odg_file::save(&mut open);
     assert_said(&path, "hidden", "#102030", "60%", 0.2, 0.1);
     assert_eq!(shown(&mut opened_quietly(&path)), want);
 }
@@ -543,7 +543,7 @@ fn a_masters_shadow_switched_off_and_on_in_place_is_written_as_it_shows() {
         let id = ids(&open)[0];
         run(&mut open, "shape.shadow", json!({"ids": [id], "on": on}));
         let want = shown(&mut open);
-        crate::odg_file::save(&mut open);
+        crate::io::formats::odgfile::odg_file::save(&mut open);
         let [shadow, ..] = said(&path);
         assert_eq!(shadow.as_deref(), Some(if on { "visible" } else { "hidden" }), "on {on}");
         assert_eq!(shown(&mut opened_quietly(&path)), want, "on {on}");
@@ -570,7 +570,7 @@ fn a_type_set_to_the_pages_default_in_place_writes_the_pages_shadow() {
     let mut open = opened_quietly(&path);
     put_on_opened(&mut open, &[("ShapeShdwType", "0")]);
     let want = shown(&mut open);
-    crate::odg_file::save(&mut open);
+    crate::io::formats::odgfile::odg_file::save(&mut open);
     assert_said(&path, "hidden", "#102030", "60%", 0.15, 0.15);
     assert_eq!(shown(&mut opened_quietly(&path)), want);
     changed_elsewhere(&path, &[("draw:shadow=\"hidden\"", "draw:shadow=\"visible\"")]);

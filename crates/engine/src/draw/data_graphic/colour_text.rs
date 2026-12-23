@@ -1,11 +1,11 @@
 //! The text of a `visDGColorItem` row, read and written.
 //!
-//! * The text is the item's number in decimal digits, the field between single quotes, one character, `A` or `0`, and two tables, `D0` (the unique-value rows) and
+//! * **The text** is the item's number in decimal digits, the field between single quotes, one character, `A` or `0`, and two tables, `D0` (the unique-value rows) and
 //!   `R0` (the range rows), each tag once, **the table of the method in use first**. A unique-value row is `('value',fill,text)` and a range row `('lo','hi',fill,text)`, the parts
 //!   separated by a comma. A colour is `u` (none), `'Theme(RGB(r, g, b))'` or `'RGB(r,g,b)'`.
-//! * The reader takes both table orders and optional spaces after commas. A text in another form (another character, a tag missing or given twice, a bound that
+//! * **The reader** takes both table orders and optional spaces after commas. A text in another form (another character, a tag missing or given twice, a bound that
 //!   is not a number, an unknown colour form, an open bracket or quote, trailing text, a value that holds a quote) is not read whole. At most [`MAX_ASSIGNMENTS`] rows in a table.
-//! * The writer writes a colour as the reference does: none as `u`, the THEME of an RGB colour as it is held, and a `#rrggbb` (a colour picked in the palette, a
+//! * **The writer** writes a colour as the reference does: none as `u`, the THEME of an RGB colour as it is held, and a `#rrggbb` (a colour picked in the palette, a
 //!   theme colour picked, a colour given to a command) as the RGB colour of its value. A value or a bound that holds a quote, a bound that is no number, or a colour that is none of these (a
 //!   `theme:` word of the commands, which follows the theme as an RGB colour would not) has no such text, and DiaCraft's own rows hold the item.
 
@@ -64,7 +64,8 @@ impl<'t> Cursor<'t> {
     }
 }
 
-fn three(inner: &str) -> Option<(u8, u8, u8)> {
+/// The three numbers of the inside of `RGB(r, g, b)`.
+pub(super) fn three(inner: &str) -> Option<(u8, u8, u8)> {
     let mut parts = inner.split(',').map(|part| part.trim().parse::<u8>().ok());
     let (r, g, b) = (parts.next()??, parts.next()??, parts.next()??);
     parts.next().is_none().then_some((r, g, b))
@@ -225,32 +226,9 @@ pub(super) fn write(item: &Item, character: char) -> Option<String> {
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-}
+#[path = "../../../../../unit-tests/crates/engine/src/draw/data_graphic/colour_text/tests.rs"]
+mod tests;
 
 #[cfg(kani)]
-mod kani_proofs {
-    //! Kani harnesses of the reading of a `visDGColorItem` text:
-    //!
-    //! * `a_quoted_text_is_what_lies_between_its_first_two_quotes` (`Cursor::quoted`): for any part of a concrete text of quotes, letters and a comma, a quoted text
-    //!   is read exactly when the part starts with a quote and holds another; it is what lies between the two, holds no quote, and the reading goes on right after the
-    //!   second (its length, the two quotes and what is left are the part); else nothing is read;
-    //! * `a_bound_read_as_a_finite_number_is_a_number`, `a_bound_read_as_nan_or_an_infinity_is_no_number` and `a_bound_read_as_no_number_is_no_number` ([`number`]):
-    //!   with `diacraft_calc::parse_decimal` put out of the way by any finite `f64`, by NaN or an infinity, or by none, a bound is a number exactly in the first case.
-    //!   (One harness with a stub that kept what it gave in `static` atomics failed inside std's `atomic_load` under Kani, on no line of DiaCraft's: three stubs
-    //!   need no record).
-    //!
-    //! By reading, `rgb_of` and `three` read a leading `+` too (`RGB(+1,2,3)`), as `u8::from_str` does: harmless, noted for 0.3.1.
-    //!
-    //! **Not proved here:** that [`rgb_of`] reads `RGB(d,e,f)` back as its numbers: ` RGB(d,e,f) ` with each letter in either case and three digits
-    //! any ran CBMC out of memory, and with the letters as written past 600 s. That a number of three digits is read only up to 255 (`RGB(abc,7,0)`
-    //! with all three digits any ran CBMC out of memory, and `RGB(2bc,7,0)` with two any ran past 600 s): by reading, `parse::<u8>` refuses a number
-    //! above 255, and a unit test refuses a text holding `RGB(256,2,3)`. And that any text up to 24 bytes is read without a panic and only in the
-    //! form (`rgb_of`, `three`, `colour_text`), and the parse of a whole text ([`parse`]): symbolic text through `to_ascii_lowercase`, `split` and
-    //! `parse::<u8>` is the shape earlier groups found past 600 s at four bytes; `parse` builds `Vec`s of `String`s. Every step is total (`get`,
-    //! `strip_prefix`, `split`, `?`), so none panics by reading.
-
-    use super::{Cursor, number};
-}
+#[path = "../../../../../kani-tests/crates/engine/src/draw/data_graphic/colour_text/kani_proofs.rs"]
+mod kani_proofs;

@@ -1,5 +1,13 @@
 //! After an edit: recalculate what it changed through `calc`, then route again the connectors it moved.
 
+mod call_scope;
+mod edit_routes;
+mod lanes;
+mod route_phases;
+
+pub(crate) use call_scope::CallScope;
+pub(crate) use edit_routes::EditRoutes;
+
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 use diacraft_calc::{Budget, Changes, PageNames, PartNames};
@@ -8,34 +16,26 @@ use diacraft_route::Work;
 
 use crate::calc_index::{changes_between, commit_changed};
 
-use super::connector_glue;
-use super::connectors::{Planned, Routed, plan_route, plan_squared, write_planned};
-use super::glue;
-use super::jumps;
-use super::label;
-use super::obstacle_detour::{Lanes, ObstacleRouting};
-use super::read::Reader;
-use super::refit::{Left, MAX_LEFT_LISTED};
-use super::reroute::{EndIndex, Fate, connectors_to_route};
-use super::route_scene::with_scene;
-use super::scan::Located;
-use super::shapes::subtree_ids;
-use super::sheet::{changed_pages, comparison_base, moves_shape};
-use super::{Problem, require_page};
+use crate::draw::connectors::Planned;
+use crate::draw::label;
+use crate::draw::obstacle_detour::Lanes;
+use crate::draw::read::Reader;
+use crate::draw::refit::{Left, MAX_LEFT_LISTED};
+use crate::draw::scan::Located;
+use crate::draw::shapes::subtree_ids;
+use crate::draw::sheet::{changed_pages, comparison_base, moves_shape};
+use crate::draw::{Problem, require_page};
 
-// How many recalculations this thread has made, for the tests that hold a command to the few it needs. Not kept outside tests.
-#[cfg(test)]
-thread_local! {
-    pub(crate) static SETTLES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 /// How far two numbers of a cell may be and still be the same value: a recalculation gives a size its last digits again.
 const SAME_VALUE: f64 = 1.0e-9;
 
+/// **The most connectors one edit tries to route again**, outside the refit of a group, which has its own ([`crate::draw::MAX_REROUTED`]): 10,000, in all, however
 /// many times the edit routes (a move, a resize, a new connector, the Connectors menu), whatever the pages. A try costs the same whatever comes of it (a route that comes back as
 /// none, the test of a fixed route for a crossing), so it is the tries that are counted. Past the most the ends are where the recalculation put them (they follow the shapes
 /// they are glued to), the route is the one the connector had, and **the command's answer says the connector** (`groups_left`, `kind` `connector`, as a refit says the
 /// connectors it left). The specifications say nothing of what the reference application does with very many connectors, so the number is ours: a routing costs a few
-/// microseconds once the glue, the shapes and their points are read once for the edit ([`super::reroute::EndIndex`]), and 10,000 of them are less than the recalculation of their
-/// ends costs (the measures are in `tests/it/connect_cost.rs`). A call that no session makes (a library caller's) has the number for each call.
+/// microseconds once the glue, the shapes and their points are read once for the edit (`crate::draw::reroute::EndIndex`), and 10,000 of them are less than the recalculation of their
+/// ends costs (the measures are in `integration-tests/crates/engine/it/draw/connect/connectors/connect_cost.rs`). A call that no session makes (a library caller's) has the number for each call.
 pub const MAX_ROUTED_PER_EDIT: usize = 10_000;
 
 /// **The most commits of reached pages one inside another**: the routing of the pages a commit reached may place a glued end or refresh a field, which is a commit that reaches
@@ -46,7 +46,7 @@ thread_local! {
     /// How many routings of reached pages are running one inside another on this thread.
     static REACH_DEPTH: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
     /// The shapes whose fields the pages an edit reaches may still have refreshed, **in all, whatever the number of commits one inside another** (the edit's own refresh looks at
-    /// [`super::fields::MAX_AUTO_SHAPES`]): set when an edit begins ([`EditRoutes::enter`]) or, for a call outside an edit, when the outermost routing of reached pages does.
+    /// [`crate::draw::fields::MAX_AUTO_SHAPES`]): set when an edit begins ([`EditRoutes::enter`]) or, for a call outside an edit, when the outermost routing of reached pages does.
     static FIELD_SHAPES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
@@ -61,14 +61,12 @@ thread_local! {
 
 /// **The routing work of one edit**: every put right of the page's scene and every search for a way past other shapes of every call of the edit, in steps of `diacraft_route::Work`.
 /// The routes after it get the first try, and the answer says them. One search also has the router's own cap.
-pub const MAX_WORK_PER_EDIT: u64 = 50_000_000;
-
+const MAX_WORK_PER_EDIT: u64 = 50_000_000;
 
 thread_local! {
     static EDIT: std::cell::RefCell<Option<EditRouting>> = const { std::cell::RefCell::new(None) };
 }
 
-            FIELD_SHAPES.with(|left| left.set(super::fields::MAX_AUTO_SHAPES));
 /// For as long as it lives, one more routing of reached pages is running: `None` when that is more than [`MAX_REACH_DEPTH`].
 struct ReachDepth;
 
@@ -81,7 +79,7 @@ struct EditRouting {
 
 /// What a routing may spend: the evaluator's steps left (taken off as they are used), the most connectors it routes, and whether a budget that runs out in placing
 /// an end is a refusal.
-pub(super) struct Routing<'a> {
+pub(in crate::draw) struct Routing<'a> {
     pub steps: &'a mut u64,
     pub limit: usize,
     pub strict: bool,
@@ -94,9 +92,9 @@ pub(super) struct Routing<'a> {
 
 /// What [`route_after_within`] did: the connectors the edit moved that it did not route again because `limit` was reached (a refit of a group says them),
 /// and how many connectors it **tried** to route, whatever came of the try: the work is the attempts, and a connector whose route comes back as none costs what one
-/// that is routed costs. A fixed route set to reroute as needed or on crossover is tried by the test of whether a leg of it crosses a shape it is glued to
-/// And a test that finds none is a try all the same.
-pub(super) struct Rerouted {
+/// that is routed costs. A fixed route set to reroute as needed or on crossover is tried by the test of whether a leg of it crosses a shape it is glued to,
+/// and a test that finds none is a try all the same.
+pub(in crate::draw) struct Rerouted {
     pub left: Vec<u32>,
     pub attempted: usize,
     /// How many of the connectors tried came back with a route that was written.
@@ -112,7 +110,6 @@ pub(crate) struct Imported {
     pub routed: usize,
 }
 
-/// **The routing of an import** (the design's 5.3): the connectors `forced` on page `page` are routed as `connector.reset` routes them (their ends placed where the engine's rule
 impl ReachDepth {
     fn enter() -> Option<ReachDepth> {
         let depth = REACH_DEPTH.with(std::cell::Cell::get);
@@ -130,22 +127,20 @@ impl Drop for ReachDepth {
     }
 }
 
-}
-
 /// Recalculates what the edit changed on page `page`, so that the saved `V` values are right for the renderer and for the writer, then
-/// routes again the connectors the edit moved ([`super::reroute`] says which: a connector of ours that follows a shape in `touched` or is named
+/// routes again the connectors the edit moved (`crate::draw::reroute` says which: a connector of ours that follows a shape in `touched` or is named
 /// in `touched` or `extra`, and a connector of a file with a glued end that moved, unless its route is fixed). `before` is the document as the
 /// command found it, and what differs from it on the page is what the edit changed (`calc::changes_between`).
 ///
 /// **What is recalculated** (`calc::commit_changed`): the cells the edit wrote, and every cell that reads one of them, again and
 /// again: through its formula (`Width`, `Sheet.4!PinX`), through a function that carries a point between frames (`PAR(PNT(Sheet.4!Connections.X1,
-/// ...))`, which is how a connector follows its shape), through a `Connect` row, or through the master it inherits a formula from, **or through another page** (`Pages[Page-1]!Sheet.10!Width`:
+/// ...))`, which is how a connector follows its shape), through a `Connect` row, or through the master it inherits a formula from, **or through another page** (`Pages[Page-1]!Sheet.10!Width`,
 /// the commit goes on to the cells of the pages that name this one, and to what reads those, on whatever page). A cell
 /// elsewhere on the page keeps the value the file saved, whatever this evaluator would give for it; a cell that is recalculated is written only
 /// where the result differs from what it holds.
 ///
 /// **What it costs.** The cells that read a changed cell are found from the formulas of the page, once for each formula, and the cells
-/// worked out are those. `tests/it/edit_cost.rs` measures one move on a page of 500 shapes and 300 connectors. The writes themselves go
+/// worked out are those. `integration-tests/crates/engine/it/draw/shapes/edit_cost.rs` measures one move on a page of 500 shapes and 300 connectors. The writes themselves go
 /// through `write_batch` in chunks, one lookup build for each chunk.
 pub fn settle(doc: &mut Document, before: &Document, page: u32, touched: &[u32], extra: &[u32]) -> Result<(), Problem> {
     settle_forced(doc, before, page, touched, extra, &[])
@@ -153,9 +148,8 @@ pub fn settle(doc: &mut Document, before: &Document, page: u32, touched: &[u32],
 
 /// [`settle`] with connectors `forced` to be routed again whatever else holds: a hand edit or a fixed code does not stop them, and nor does an end
 /// that did not move (the Connectors menu, Reset Connector).
-pub fn settle_forced(doc: &mut Document, before: &Document, page: u32, touched: &[u32], extra: &[u32], forced: &[u32]) -> Result<(), Problem> {
-    #[cfg(test)]
-    SETTLES.with(|c| c.set(c.get().saturating_add(1)));
+pub(crate) fn settle_forced(doc: &mut Document, before: &Document, page: u32, touched: &[u32], extra: &[u32], forced: &[u32]) -> Result<(), Problem> {
+    crate::tally::draw::settled();
     require_page(doc, page)?;
     // A shape whose pin the edit wrote, and so no longer reads the cells that held it to a guide, is released first (`snap::hold`):
     // the cells the release writes are worked out with the rest of the edit.
@@ -174,7 +168,7 @@ pub fn settle_forced(doc: &mut Document, before: &Document, page: u32, touched: 
         commit(doc, page, &changes)?;
     }
     // A field in a shape the edit changed shows what the shape is now.
-    super::fields::refresh_changed(doc, page, &changes.cells);
+    crate::draw::fields::refresh_changed(doc, page, &changes.cells);
     // **A shape the recalculation moved or resized is changed by the edit as much as one the edit named**: a theme or a style gives the text another face, a text
     // grows a compartment, a formula reads a size; the connectors glued to those shapes are routed again with the rest.
     touched.extend(recalculated_shapes(written.as_ref().unwrap_or(before), doc, page));
@@ -257,7 +251,7 @@ fn shapes_glued_to_moved_ends(was: &Document, doc: &Document, page: u32) -> Vec<
         return Vec::new();
     }
     let wires: HashSet<u32> = glued.iter().map(|(wire, _, _)| *wire).collect();
-    let (Ok(new_at), Ok(old_at)) = (super::scan::find_named(doc, page, &wires), super::scan::find_named(was, page, &wires)) else {
+    let (Ok(new_at), Ok(old_at)) = (crate::draw::scan::find_named(doc, page, &wires), crate::draw::scan::find_named(was, page, &wires)) else {
         return Vec::new();
     };
     let (old, new) = (Reader::new(was), Reader::new(doc));
@@ -329,13 +323,13 @@ pub(crate) fn route_recalculated_pages(doc: &mut Document, was: &Document) -> Re
 pub(crate) fn route_recalculated_on_within(doc: &mut Document, was: &Document, pages: &[u32], steps: &mut u64) -> Result<(), Problem> {
     let _shared = crate::calc_index::SharedSteps::enter(*steps);
     // The cells the readers of the pages work out (an end that holds a formula and no saved value) draw on one budget for the call too, and not the 8 million each reader has.
-    let _worked = super::worked::WorkedBudget::new(super::worked::WORKED_STEPS).enter();
+    let _worked = crate::draw::worked::WorkedBudget::new(crate::draw::worked::WORKED_STEPS).enter();
     let mut routed = false;
     for page in pages {
         routed |= route_recalculated_within(doc, was, *page, steps)?;
     }
     if routed && (*steps == 0 || crate::calc_index::shared_steps_left() == Some(0)) {
-        return Err(Problem::failed("the page is too large to recalculate"));
+        return Err(Problem::past_steps());
     }
     Ok(())
 }
@@ -348,7 +342,7 @@ pub(crate) fn route_recalculated_within(doc: &mut Document, was: &Document, page
         return Ok(false);
     }
     if *steps == 0 || crate::calc_index::shared_steps_left() == Some(0) {
-        return Err(Problem::failed("the page is too large to recalculate"));
+        return Err(Problem::past_steps());
     }
     route_after_sharing(doc, was, page, &moved, &[], &[], steps)?;
     Ok(true)
@@ -358,7 +352,14 @@ pub(crate) fn route_recalculated_within(doc: &mut Document, was: &Document, page
 /// `touched`, or to one inside it, or named in `extra` or `forced`) are placed where calc cannot place them and **routed again**, and the jumps of those and of the
 /// connectors they cross are made again. `before` is the document as it was before the change that moved them (`ends_moved` compares the ends with it). A refit
 /// of a group calls this for the group whose frame moved a connection point a connector is glued to.
-pub(super) fn route_after(doc: &mut Document, before: &Document, page: u32, touched: &[u32], extra: &[u32], forced: &[u32]) -> Result<(), Problem> {
+pub(in crate::draw) fn route_after(
+    doc: &mut Document,
+    before: &Document,
+    page: u32,
+    touched: &[u32],
+    extra: &[u32],
+    forced: &[u32],
+) -> Result<(), Problem> {
     let _call = CallScope::enter();
     let mut steps = Budget::DEFAULT_STEPS;
     note_granted(steps);
@@ -399,7 +400,6 @@ fn route_after_sharing(
     Ok(())
 }
 
-/// **The most connectors one edit tries to route again**, outside the refit of a group, which has its own ([`super::MAX_REROUTED`]): 10,000, in all, however
 /// What is granted of `want` shapes when `left` are left, and what is left then: never more than asked or than there is, and exactly what is taken off.
 fn grant(left: usize, want: usize) -> (usize, usize) {
     let granted = want.min(left);
@@ -407,15 +407,13 @@ fn grant(left: usize, want: usize) -> (usize, usize) {
 }
 
 /// Runs `f` with `lanes` for the routes it makes on page `page`: a layout's (`relayout.rs`). A call inside it keeps them.
-pub(super) fn with_lanes<R>(page: u32, lanes: Lanes, f: impl FnOnce() -> R) -> R {
-    let held = LANES.with(|held| held.replace(Some((page, std::rc::Rc::new(lanes)))));
-    let out = f();
-    LANES.with(|now| *now.borrow_mut() = held);
-    out
+pub(in crate::draw) fn with_lanes<R>(page: u32, lanes: Lanes, f: impl FnOnce() -> R) -> R {
+    let _scope = lanes::LanesScope::enter(page, lanes);
+    f()
 }
 
 /// Runs `f` with the routing work the edit has left, and takes off what it spent.
-pub(super) fn with_edit_work<R>(f: impl FnOnce(&mut Work) -> R) -> R {
+pub(in crate::draw) fn with_edit_work<R>(f: impl FnOnce(&mut Work) -> R) -> R {
     let mut work = Work::new(OBSTACLE_STEPS.with(std::cell::Cell::get));
     let out = f(&mut work);
     OBSTACLE_STEPS.with(|left| left.set(work.left()));
@@ -427,8 +425,6 @@ fn lanes_of(page: u32) -> Option<std::rc::Rc<Lanes>> {
     LANES.with(|held| held.borrow().as_ref().filter(|(on, _)| *on == page).map(|(_, lanes)| std::rc::Rc::clone(lanes)))
 }
 
-/// call). Inside an edit the allowance is the edit's, given once when it begins ([`EditRoutes::enter`]).
-            FIELD_SHAPES.with(|left| left.set(super::fields::MAX_AUTO_SHAPES));
 /// Takes up to `want` shapes from what the edit has left to refresh the fields of the pages it reached: → how many it may.
 fn take_field_shapes(want: usize) -> usize {
     FIELD_SHAPES.with(|left| {
@@ -441,7 +437,7 @@ fn take_field_shapes(want: usize) -> usize {
 /// [`route_after`] within what `routing` allows: the recalculations it makes take their steps off, **whether or not they finish** (a call that routes again has only what the steps before it left), a
 /// budget that runs out is the refusal in words, except while what reads the new routes is worked out and `strict` is not set, and past `limit` attempts the connectors that are left, which the
 /// edit moved and which are not routed again, are returned with the count of the attempts.
-pub(super) fn route_after_within(
+pub(in crate::draw) fn route_after_within(
     doc: &mut Document,
     before: &Document,
     page: u32,
@@ -452,122 +448,39 @@ pub(super) fn route_after_within(
 ) -> Result<Rerouted, Problem> {
     let Routing { steps, limit, strict, anchors, follow } = routing;
     let _call = CallScope::enter();
-    // The shapes changed are found in one walk of the page, and the connectors linked to them and the shapes those are glued to in one more: not a search
-    // each, which was a walk of the page each (the re-review: a guide that carries a thousand shapes puts them all here).
-    let mut located = Located::default();
-    located.find(doc, page, touched.iter().copied())?;
-    let (reach, inside) = reach_of(doc, &located, touched);
-    // The connectors are those with a row naming a shape in `reach` or with one of their own in it (what `glue::place_ends` and `connectors_to_route`
-    // look at), and the shapes are what any row of those names: the far end of a connector too, which its placement reads.
-    let linked: Vec<u32> = doc
-                .filter(|c| reach.contains(&c.to_sheet) || reach.contains(&c.from_sheet) || inside.contains(&c.from_sheet))
-    located.find(doc, page, linked.into_iter().chain(extra.iter().copied()).chain(forced.iter().copied()).chain(follow.iter().copied()))?;
-    // An end calc cannot work out is put where the engine's rule says, and what reads it is worked out in its turn.
-    if glue::place_ends_within(doc, page, &reach, &inside, &mut located, steps, strict)? {
-        recalculate_within(doc, before, page, steps)?;
-    }
-    let mut pending = connectors_to_route(doc, before, page, &reach, touched, extra, forced, &mut located)?;
-    pending.extend(super::reroute::to_follow(doc, page, follow, &located)?);
-    // **A connector glued to a connector**: the connectors that are glued to a point of a connector or a line the edit changed follow it, and are routed after it, in rounds,
-    // as a draw.io page's chains are placed: each round routes the connectors whose targets are done, then places again the rows that the ends of the followers are glued to on the
-    // routes just made, and brings those ends up to date **before any line jump is made** (a connector glued to a routed one still held its old end then, crossed its target, and left a
-    // hop on it). A page where no end is glued to a point of a changed connector or line makes the one round it always made.
-    let interest: BTreeSet<u32> =
-        reach.iter().copied().chain(extra.iter().copied()).chain(forced.iter().copied()).chain(pending.iter().map(|next| next.id)).collect();
-    let mut glued = connector_glue::Follow::new(doc, page, &located, &interest);
-    let mut limit_left = limit;
-    let mut extra_points_left = super::hand::MAX_EXTRA_POINTS;
-    let mut left: Vec<u32> = Vec::new();
-    let (mut attempted, mut rounds) = (0usize, 0usize);
-    let mut routed_ids: Vec<u32> = Vec::new();
-    let mut routed_plans: Vec<Planned> = Vec::new();
-    let mut label_cells: Vec<(SheetRef, CellAddr)> = Vec::new();
-    let mut given_up: Vec<u32> = Vec::new();
-    loop {
-        rounds += 1;
-        let (to_route, later) = match glued.as_ref() {
-            Some(glued) if rounds < connector_glue::MAX_ROUNDS => glued.split(std::mem::take(&mut pending)),
-            _ => (std::mem::take(&mut pending), Vec::new()),
-        let (tried, past) = to_route.split_at(to_route.len().min(limit_left));
-        left.extend(past.iter().map(|next| next.id));
-        limit_left = limit_left.saturating_sub(tried.len());
-        attempted += tried.len();
-        let mut index = EndIndex::new(doc, page, &ids, &mut located)?;
-        // The tests of the fixed routes set to reroute as needed or on crossover, the routes and the labels are worked out on one reading of the page as it is before any
-        // connector is routed again here (a route reads its connector, the page's cells and the shapes its ends are glued to, which no other route or label writes), and
-        // then written.
-        let mut plan = |mut detours: Option<ObstacleRouting<'_>>| -> Result<_, Problem> {
-                let (planned, bend_fraction) = match index.fate(&reader, &located, &old, next, &mut extra_points_left) {
-                        labels.extend(super::hand::bend_write(&reader, at, moved.bend_fraction));
-                    Fate::Route => (plan_route(&reader, page, next, at, &mut index, &located, detours.as_mut())?, None),
-                };
-                if let Some(plan) = planned {
-                    labels.extend(super::hand::bend_write(&reader, at, bend_fraction));
-        };
-        // A way past other shapes is looked for in an edit's routes, and in no import's (an import routes as `connector.reset` does, and keeps the places its file gives the labels).
-        let available = OBSTACLE_STEPS.with(std::cell::Cell::get);
-        let (mut plans, labels) = if tried.is_empty() || anchors.is_some() || available == 0 {
-            plan(None)?
-        } else {
-            let mut work = Work::new(available);
-            let lanes = lanes_of(page);
-            let result = with_scene(page, |scene| plan(Some(ObstacleRouting::new(scene, &mut work, lanes.as_deref()))));
-            OBSTACLE_STEPS.with(|left| left.set(work.left()));
-            result?
-        };
-        given_up.extend(plans.iter().filter(|plan| plan.given_up).map(|plan| plan.id));
-        let framed: Vec<(SheetRef, CellAddr)> = plans.iter().flat_map(Planned::frame_written).collect();
-        write_planned(doc, page, &mut plans)?;
-        let round_cells: Vec<(SheetRef, CellAddr)> = labels.iter().map(|(sheet, write)| (sheet.clone(), write.addr.clone())).chain(framed).collect();
-        label::write(doc, labels)?;
-        crate::drawiofile::room::observe(doc)?;
-        routed_ids.extend(plans.iter().map(|plan| plan.id));
-        let Some(follow_up) = glued.as_mut() else {
-            label_cells.extend(round_cells);
-            routed_plans.extend(plans);
-            break;
-        match recalculate_routes(doc, page, &plans, Vec::new(), round_cells.clone(), steps) {
-            Err(problem) if strict => return Err(problem),
-            Ok(()) | Err(_) => {}
-        }
-        label_cells.extend(round_cells);
-        routed_plans.extend(plans);
-        follow_up.note_routed(doc, page, &tried_ids);
-        let connector_glue::Placed { changed: rows, targets, moved } = follow_up.place(doc, before, page, &tried_ids, rounds == 1)?;
-            match commit_within(doc, page, &changes, steps) {
-                Err(problem) if strict => return Err(problem),
-                Ok(()) | Err(_) => {}
-            }
-        }
-        pending = later;
-        let next_round: BTreeSet<u32> = follow_up.next_round(doc, page, &targets, &moved);
-            let mut found = connectors_to_route(doc, before, page, &reached, &[], &[], &[], &mut located)?;
-            found.retain(|next| next_round.contains(&next.id) && !pending.iter().any(|held| held.id == next.id));
-            pending.extend(found);
-        }
-        if pending.is_empty() || rounds >= connector_glue::MAX_ROUNDS || limit_left == 0 {
-            left.extend(pending.iter().map(|next| next.id));
-            break;
-        }
-    }
-    // A connector routed in two rounds is listed once, at the place of its first.
-    let mut listed: HashSet<u32> = HashSet::new();
-    routed_ids.retain(|id| listed.insert(*id));
-    note_routed(routed_ids.len());
-    // The jumps of the connectors routed and of those they cross.
-    if !routed_ids.is_empty() || !label_cells.is_empty() {
-        let hopped = if routed_ids.is_empty() { Vec::new() } else { jumps::rewrite(doc, before, page, &routed_ids, false)? };
-        crate::drawiofile::room::observe(doc)?;
-        match recalculate_routes(doc, page, &routed_plans, hopped, label_cells, steps) {
-            Err(problem) if strict => return Err(problem),
-            Ok(()) | Err(_) => {}
-        }
-    }
-    given_up.sort_unstable();
-    given_up.dedup();
-    Ok(Rerouted { left, attempted, routed: routed_ids.len(), not_around: given_up })
+    let mut state = route_phases::PhaseState {
+        doc,
+        before,
+        page,
+        touched,
+        extra,
+        forced,
+        steps,
+        limit,
+        strict,
+        anchors,
+        follow,
+        located: Located::default(),
+        reach: BTreeSet::new(),
+        inside: BTreeSet::new(),
+        pending: Vec::new(),
+        left: Vec::new(),
+        attempted: 0,
+        routed_ids: Vec::new(),
+        routed_plans: Vec::new(),
+        label_cells: Vec::new(),
+        given_up: Vec::new(),
+    };
+    route_phases::find_changed_shapes(&mut state)?;
+    route_phases::find_linked_shapes(&mut state)?;
+    route_phases::place_ends_and_find_pending(&mut state)?;
+    route_phases::route_glued_connectors(&mut state)?;
+    route_phases::list_routed_once(&mut state);
+    route_phases::rewrite_jumps(&mut state)?;
+    Ok(Rerouted { left: state.left, attempted: state.attempted, routed: state.routed_ids.len(), not_around: state.given_up })
 }
 
+/// **The routing of an import**: the connectors `forced` on page `page` are routed as `connector.reset` routes them (their ends placed where the engine's rule
 /// puts them, the route makes, the cells that read the routes worked out again), within the `steps` left, which it takes its own off. The own label of a connector in `anchors`
 /// is put where the file puts it along the new route, and not on the middle leg. The page is as it was where this refuses. The caller says how many connectors it may route: `forced` is
 /// all of them, and none is left to a limit here.
@@ -642,64 +555,32 @@ fn recalculate_routes(
     commit_within(doc, page, &changes, steps)
 }
 
-// How many connectors a call routed, for the tests that hold a refit to a count. Not kept outside tests.
-#[cfg(test)]
-thread_local! {
-    pub(crate) static ROUTED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-}
-
-// The steps of the evaluator the routings of this thread were handed in all: one budget for each place that makes one, for the tests that hold the pages one commit reaches to a total.
-#[cfg(test)]
-thread_local! {
-    pub(crate) static GRANTED: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
-}
-
-#[cfg(test)]
 fn note_granted(steps: u64) {
-    GRANTED.with(|c| c.set(c.get().saturating_add(steps)));
+    crate::tally::draw::steps_granted(steps);
 }
 
-#[cfg(not(test))]
-fn note_granted(_: u64) {}
-
-// How many connectors a call tried to route (a route that comes back as none is an attempt), for the tests that hold a refit to a count.
-#[cfg(test)]
-thread_local! {
-    pub(crate) static ATTEMPTED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-}
-
-#[cfg(test)]
 fn note_attempted(n: usize) {
-    ATTEMPTED.with(|c| c.set(c.get().saturating_add(n)));
+    crate::tally::draw::connector_attempted(n);
 }
 
-#[cfg(not(test))]
-fn note_attempted(_: usize) {}
-
-#[cfg(test)]
 fn note_routed(n: usize) {
-    ROUTED.with(|c| c.set(c.get().saturating_add(n)));
+    crate::tally::draw::connector_routed(n);
 }
-
-#[cfg(not(test))]
-fn note_routed(_: usize) {}
 
 /// After the text of a shape changed: the cells that read it (`SHAPETEXT(TheText)`, `TEXTWIDTH(TheText)`, a reference to `Sheet.4!TheText`) and
-/// what reads those are worked out again, and no others (of the M3 review). For this the text is a cell of the shape, `TheText`, so
+/// what reads those are worked out again, and no others. For this the text is a cell of the shape, `TheText`, so
 /// `calc` finds its readers as it finds those of any cell. Nothing is compared with an earlier document: the text is all that changed, and a
 /// page that `changes_between` would work out whole (a tree too large to index) is not worked out whole for it.
-pub(super) fn settle_text(doc: &mut Document, page: u32, at: &ShapeRef) -> Result<(), Problem> {
-    require_page(doc, page)?;
-    let changes = Changes { cells: vec![(SheetRef::Shape(at.clone()), CellAddr::direct("TheText"))], ..Changes::default() };
-    commit(doc, page, &changes)
+pub(in crate::draw) fn settle_text(doc: &mut Document, page: u32, at: &ShapeRef) -> Result<(), Problem> {
+    settle_texts(doc, page, std::slice::from_ref(at), None)
 }
 
 /// After a command changed the pages themselves (a page added, copied, renamed, deleted, moved, made a background): the cells whose formulas name a page that the change gave another
 /// reading, or read the list of pages (`PAGENAME()`, `PAGECOUNT()`), are worked out in one commit, in the budget of the evaluator, and **the connectors glued to the shapes of every page
-/// they moved are routed again** (gap F40). `before` is the document as the command found it: what the change gave another reading is found by comparing the lists of pages
+/// they moved are routed again**. `before` is the document as the command found it: what the change gave another reading is found by comparing the lists of pages
 /// ([`PageNames::between`]), which costs a comparison by pointer of each page for a change that gave nothing another reading. A commit the budget does not cover refuses the command, in
 /// words, with nothing changed.
-pub fn settle_pages(doc: &mut Document, before: &Document) -> Result<(), Problem> {
+pub(crate) fn settle_pages(doc: &mut Document, before: &Document) -> Result<(), Problem> {
     let names = PageNames::between(before, doc);
     if names.is_empty() {
         return Ok(());
@@ -708,7 +589,7 @@ pub fn settle_pages(doc: &mut Document, before: &Document) -> Result<(), Problem
     let Some(first) = doc.pages.iter().next().map(|p| p.id) else { return Ok(()) };
     let changes = Changes { page_names: names, ..Changes::default() };
     commit_routing(doc, first, &changes, None).map_err(|problem| {
-        if problem.bad_params || !problem.message.contains("too large to recalculate") {
+        if !problem.past_steps {
             return problem;
         }
         Problem::failed(format!(
@@ -719,8 +600,8 @@ pub fn settle_pages(doc: &mut Document, before: &Document) -> Result<(), Problem
 }
 
 /// After a command gave masters or styles other names (one renamed, added or taken away: a drop that brings a master, a paste that brings one, the `Theme` style made): the cells whose
-/// formulas read those names are worked out in one commit, in the budget of the evaluator, and **the connectors glued to the shapes of every page they moved are routed again** (
-/// gap F40). `before` is the document as the command found it: what was given another reading is found by comparing the lists of masters and styles ([`PartNames::between`]), which costs a
+/// formulas read those names are worked out in one commit, in the budget of the evaluator, and **the connectors glued to the shapes of every page they moved are routed again**.
+/// `before` is the document as the command found it: what was given another reading is found by comparing the lists of masters and styles ([`PartNames::between`]), which costs a
 /// comparison by pointer of each for a change that gave nothing another reading, and nothing is worked out for such a change. A commit the budget does not cover refuses the command, in words,
 /// with nothing changed.
 pub(crate) fn settle_part_names(doc: &mut Document, before: &Document) -> Result<(), Problem> {
@@ -732,7 +613,7 @@ pub(crate) fn settle_part_names(doc: &mut Document, before: &Document) -> Result
     let Some(first) = doc.pages.iter().next().map(|p| p.id) else { return Ok(()) };
     let changes = Changes { part_names: names, ..Changes::default() };
     commit_routing(doc, first, &changes, None).map_err(|problem| {
-        if problem.bad_params || !problem.message.contains("too large to recalculate") {
+        if !problem.past_steps {
             return problem;
         }
         Problem::failed(format!(
@@ -742,19 +623,21 @@ pub(crate) fn settle_part_names(doc: &mut Document, before: &Document) -> Result
     })
 }
 
-/// [`settle_text`] within `steps` of the evaluator, **the routing of the pages it reached included**, which it takes what it took off, whether or not it finished. A budget that runs out is the
-/// refusal [`commit_within`] gives. The fields of a reached page are refreshed by this, so that what their texts' commits take comes off the budget the routing of the pages the first commit
-/// reached shares.
-pub(super) fn settle_text_within(doc: &mut Document, page: u32, at: &ShapeRef, steps: &mut u64) -> Result<(), Problem> {
+/// [`settle_text`] of all of `shapes` of one page in one commit, within `steps` of the evaluator when given, the routing of the pages it reached included ([`commit_within`]).
+pub(in crate::draw) fn settle_texts(doc: &mut Document, page: u32, shapes: &[ShapeRef], steps: Option<&mut u64>) -> Result<(), Problem> {
     require_page(doc, page)?;
-    let changes = Changes { cells: vec![(SheetRef::Shape(at.clone()), CellAddr::direct("TheText"))], ..Changes::default() };
-    commit_within(doc, page, &changes, steps)
+    let cells = shapes.iter().map(|at| (SheetRef::Shape(at.clone()), CellAddr::direct("TheText"))).collect();
+    let changes = Changes { cells, ..Changes::default() };
+    match steps {
+        Some(steps) => commit_within(doc, page, &changes, steps),
+        None => commit(doc, page, &changes),
+    }
 }
 
 /// After cells were written by an edit that moved nothing (a replacement of texts, names and the values of shape data): the cells in `cells` and what reads them are
 /// worked out again, and no others, in one commit for the page. A text is a cell of its shape, `TheText`, so its readers are found as any cell's are. **The connectors glued to the shapes
 /// that recalculation moved or resized are routed again** ([`route_recalculated`]): the edit moved nothing itself, but a cell a formula reads can.
-pub(super) fn settle_cells(doc: &mut Document, page: u32, changed: Vec<(SheetRef, CellAddr)>) -> Result<(), Problem> {
+pub(crate) fn settle_cells(doc: &mut Document, page: u32, changed: Vec<(SheetRef, CellAddr)>) -> Result<(), Problem> {
     let written = doc.clone();
     if !work_out_cells(doc, page, changed)? {
         return Ok(());
@@ -780,13 +663,13 @@ fn work_out_cells(doc: &mut Document, page: u32, changed: Vec<(SheetRef, CellAdd
     }
     let changes = Changes { cells: changed, ..Changes::default() };
     commit(doc, page, &changes)?;
-    super::fields::refresh_changed(doc, page, &changes.cells);
+    crate::draw::fields::refresh_changed(doc, page, &changes.cells);
     Ok(true)
 }
 
 /// After an edit that changed where shapes are kept and not where they draw (group, ungroup, paste): the cells in `changes` are worked out
 /// with what reads them. **No end is placed by the engine's rule and no route is made again.** The shapes are carried together, each cell that
-/// holds a place carried with them (a glued end's cached value too, [`super::lift`]), so the ends are where they were; a route is rows in the
+/// holds a place carried with them (a glued end's cached value too, [`crate::draw::lift`]), so the ends are where they were; a route is rows in the
 /// connector's own frame, which does not change, so the rows a connector has are the route it keeps (a reroute would replace the route of a
 /// connector of a file with ours, and a placement the place the file's own application chose).
 ///
@@ -794,7 +677,7 @@ fn work_out_cells(doc: &mut Document, page: u32, changed: Vec<(SheetRef, CellAdd
 /// of it counts as changed, which works out cells nobody edited (a file's saved value would be replaced by this evaluator's where they differ).
 /// The caller names the cells it wrote, the pose cells of the shapes whose parent changed, and the cells of those that carry a point
 /// between frames.
-pub(super) fn settle_kept(doc: &mut Document, page: u32, changes: &Changes) -> Result<(), Problem> {
+pub(in crate::draw) fn settle_kept(doc: &mut Document, page: u32, changes: &Changes) -> Result<(), Problem> {
     require_page(doc, page)?;
     // A shape carried to another frame has its pin written: a hold to a guide it had is broken. The cells the release writes hold
     // the values they had, so nothing reads them differently.
@@ -804,7 +687,7 @@ pub(super) fn settle_kept(doc: &mut Document, page: u32, changes: &Changes) -> R
 
 /// [`settle_kept`] within `steps` of the evaluator's budget (the memory is the default): the caller shares one budget among many commits, and each takes what it used off, whether or not it
 /// finished. A budget that runs out is the refusal [`commit`] gives.
-pub(super) fn settle_kept_within(doc: &mut Document, page: u32, changes: &Changes, steps: &mut u64) -> Result<(), Problem> {
+pub(in crate::draw) fn settle_kept_within(doc: &mut Document, page: u32, changes: &Changes, steps: &mut u64) -> Result<(), Problem> {
     require_page(doc, page)?;
     crate::snap::hold::release_broken(doc, page, changes.cells.as_slice())?;
     commit_within(doc, page, changes, steps)
@@ -814,13 +697,18 @@ pub(super) fn settle_kept_within(doc: &mut Document, page: u32, changes: &Change
 /// `connectors` and the cells in `cells` (a label's, written with a route), and what reads those, are worked out, and no others (`Changes::only_if_read`). The same work
 /// [`route_after_within`] does for the routes it writes, in the budget a commit has when no edit shares one; a page that nothing reads a route on makes no commit. A budget that runs
 /// out is the refusal [`commit`] gives.
-pub(super) fn recalculate_written(doc: &mut Document, page: u32, connectors: &[ShapeRef], changed: Vec<(SheetRef, CellAddr)>) -> Result<(), Problem> {
+pub(in crate::draw) fn recalculate_written(
+    doc: &mut Document,
+    page: u32,
+    connectors: &[ShapeRef],
+    changed: Vec<(SheetRef, CellAddr)>,
+) -> Result<(), Problem> {
     let sections = connectors.iter().map(|at| (SheetRef::Shape(at.clone()), SectionKey::new("Geometry", Some(0)))).collect();
     recalculate_sections(doc, page, sections, changed)
 }
 
 /// [`recalculate_written`] for the sections it is told were written whole, which are not only the first `Geometry` section of a shape: Reverse Ends writes every section of a shape's path.
-pub(super) fn recalculate_sections(
+pub(in crate::draw) fn recalculate_sections(
     doc: &mut Document,
     page: u32,
     sections: Vec<(SheetRef, SectionKey)>,
@@ -832,7 +720,7 @@ pub(super) fn recalculate_sections(
 /// The commit of `changes` within `steps`, **the routing of the connectors of the pages it reached included** (the commits a refit of a group and the placing of a
 /// glued end make reached the pages that read what they wrote, and left their connectors where they were), which takes its steps from the same budget. **What it takes comes off `steps` whether
 /// or not it finishes**: after a commit that passed its budget the call has only what that commit did not take.
-pub(super) fn commit_within(doc: &mut Document, page: u32, changes: &Changes, steps: &mut u64) -> Result<(), Problem> {
+pub(in crate::draw) fn commit_within(doc: &mut Document, page: u32, changes: &Changes, steps: &mut u64) -> Result<(), Problem> {
     let _call = CallScope::enter();
     // A drawing of one page has no other page for a commit to reach, and keeps no copy of the document for it.
     let was = (doc.pages.len() >= 2).then(|| doc.clone());
@@ -843,7 +731,7 @@ pub(super) fn commit_within(doc: &mut Document, page: u32, changes: &Changes, st
     *steps = steps.saturating_sub(report.stats.steps);
     crate::drawiofile::room::observe(doc)?;
     if report.budget_exhausted || report.memory_exhausted {
-        return Err(Problem::failed("the page is too large to recalculate"));
+        return Err(Problem::past_steps());
     }
     match was {
         Some(was) => {
@@ -879,13 +767,13 @@ fn commit_routing(doc: &mut Document, page: u32, changes: &Changes, own: Option<
     // Only a caller that handles the sole page itself can skip the comparison after the commit.
     let was = (own.is_none() || doc.pages.len() >= 2).then(|| doc.clone());
     // A data graphic's tag shows a field of another shape's data, which a change of that data recalculates.
-    let watched = super::data_graphic::watch(doc, changes);
+    let watched = crate::draw::data_graphic::watch(doc, changes);
     let report = commit_changed(doc, &Budget::default(), crate::measure::eval_options(), page, changes);
     if report.budget_exhausted || report.memory_exhausted {
-        return Err(Problem::failed("the page is too large to recalculate"));
+        return Err(Problem::past_steps());
     }
     if let Some(before) = watched {
-        super::data_graphic::refresh_tags(doc, page, &before, changes)?;
+        crate::draw::data_graphic::refresh_tags(doc, page, &before, changes)?;
     }
     let Some(was) = was else { return Ok(()) };
     let reached = reached_pages(&was, doc, own);
@@ -899,7 +787,7 @@ fn commit_routing(doc: &mut Document, page: u32, changes: &Changes, own: Option<
 }
 
 /// [`commit`] for a commit that has no page of its own to leave to its caller (the cells of the sheets no page holds, `unpaged::work_out`): the connectors of **every** page it reached are routed again.
-pub(super) fn commit_reaching_all(doc: &mut Document, page: u32, changes: &Changes) -> Result<(), Problem> {
+pub(in crate::draw) fn commit_reaching_all(doc: &mut Document, page: u32, changes: &Changes) -> Result<(), Problem> {
     commit_routing(doc, page, changes, None)
 }
 
@@ -913,7 +801,7 @@ fn reached_pages(was: &Document, doc: &Document, except: Option<u32>) -> Vec<u32
 /// `was` is the document before the commit. A page is compared with its own copy before, so the cost is what the commit wrote. **The pages share one budget of the evaluator's
 /// steps, `steps`** (a page of its own is `Budget::DEFAULT_STEPS`, and the pages a commit reached together are no more), each routing and each refresh of fields taking off what it used; once it
 /// is spent the commit is refused, as a recalculation that passes its budget is, and the tries are the edit's, shared with every other routing ([`MAX_ROUTED_PER_EDIT`]), as are the shapes whose
-/// fields are refreshed ([`super::fields::MAX_AUTO_SHAPES`] in all). **A routing or a refresh that is itself a commit that reaches pages** (a glued end placed, the text of a field worked out)
+/// fields are refreshed ([`crate::draw::fields::MAX_AUTO_SHAPES`] in all). **A routing or a refresh that is itself a commit that reaches pages** (a glued end placed, the text of a field worked out)
 /// routes the pages it reaches in its turn, to at most [`MAX_REACH_DEPTH`] deep.
 fn route_reached_within(doc: &mut Document, was: &Document, reached: Vec<u32>, steps: &mut u64) -> Result<(), Problem> {
     if reached.is_empty() {
@@ -929,7 +817,7 @@ fn route_reached_within(doc: &mut Document, was: &Document, reached: Vec<u32>, s
     for id in reached {
         let changes = changes_between(&base, doc, id);
         // A field shows what the cell it reads is now: the shapes of the page whose cells the commit worked out.
-        super::fields::refresh_reached(doc, id, &changes.cells, take_field_shapes, steps)?;
+        crate::draw::fields::refresh_reached(doc, id, &changes.cells, take_field_shapes, steps)?;
         let mut moved: Vec<u32> = changes
             .cells
             .iter()
@@ -943,7 +831,7 @@ fn route_reached_within(doc: &mut Document, was: &Document, reached: Vec<u32>, s
         moved.dedup();
         if !moved.is_empty() {
             if *steps == 0 {
-                return Err(Problem::failed("the page is too large to recalculate"));
+                return Err(Problem::past_steps());
             }
             route_after_sharing(doc, was, id, &moved, &[], &[], steps)?;
         }
@@ -952,7 +840,7 @@ fn route_reached_within(doc: &mut Document, was: &Document, reached: Vec<u32>, s
 }
 
 /// The `ID`s of the shapes in `touched` and of everything inside them (a connector glued to a member of a group that moved has followed it), and
-/// of the shapes strictly inside them: the members, not the shapes the command named (round 1: a connector the command changes itself is not
+/// of the shapes strictly inside them: the members, not the shapes the command named (a connector the command changes itself is not
 /// a connector that is inside a shape it changed). `paths` holds where each of `touched` is (one walk of the page, `scan`): the first shape with its `ID`,
 /// as `find_shape` gives it.
 fn reach_of(doc: &Document, paths: &Located, touched: &[u32]) -> (BTreeSet<u32>, BTreeSet<u32>) {
@@ -975,24 +863,13 @@ pub(crate) fn has_error(reader: &Reader<'_>, sheet: &diacraft_doc::SheetRef, nam
 }
 
 #[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/draw/sheet/settle/budget_tests.rs"]
 mod budget_tests;
 
 #[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/draw/sheet/settle/name_tests.rs"]
 mod name_tests;
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-        doc.write_cell(&SheetRef::Shape(at.clone()), &CellAddr::direct("Width"), CellEdit::Value(Value::from_text("7")), WriteOrigin::Drawing)
-            .unwrap();
-        assert!(refused.message.contains("too large to recalculate"), "{}", refused.message);
-        assert_eq!(FIELD_SHAPES.with(std::cell::Cell::get), super::super::fields::MAX_AUTO_SHAPES, "the call is given its allowance");
-            assert_eq!(FIELD_SHAPES.with(std::cell::Cell::get), super::super::fields::MAX_AUTO_SHAPES - 10, "what the call took is not given back");
-        }
-        drop(outer);
-        let _next = CallScope::enter();
-        assert_eq!(FIELD_SHAPES.with(std::cell::Cell::get), super::super::fields::MAX_AUTO_SHAPES, "the next call is given its own");
-                .set(super::super::read::route_marker(), diacraft_doc::Cell::constant(Value::from_text("1")));
-            let held = super::super::page_mut(doc, 1).unwrap();
-}
+#[path = "../../../../../unit-tests/crates/engine/src/draw/sheet/settle/tests.rs"]
+mod tests;

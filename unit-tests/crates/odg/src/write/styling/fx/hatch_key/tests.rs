@@ -1,3 +1,4 @@
+use super::super::*;
 
 #[test]
 fn the_element_of_a_hatch_names_its_lines_and_its_colour() {

@@ -57,6 +57,7 @@ fn a_closed_run_passes_through_in_its_place() {
 }
 
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "the star's path index is a small count up to 5,000, exact in f64")]
 fn a_star_of_paths_at_one_point_costs_a_few_steps_for_each_and_not_the_square_of_them() {
     let n = 5_000_usize;
     let runs: Vec<Run> = (0..n).map(|i| line((0.0, 0.0), (1.0 + i as f64, 1.0))).collect();
@@ -69,6 +70,7 @@ fn a_star_of_paths_at_one_point_costs_a_few_steps_for_each_and_not_the_square_of
 }
 
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "the crowd's row index is a small count up to 1,000, exact in f64")]
 fn crowded_cells_are_refused_in_words_when_the_steps_run_out() {
     // Two crowds of starts 1.5 MERGE apart, in neighbouring cells: no start of one is within MERGE of a start of the other, and each lookup at one crowd reads the other.
     let n = 1_000_usize;

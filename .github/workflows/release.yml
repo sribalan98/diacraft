@@ -249,7 +249,7 @@ jobs:
       matrix:
         include:
           # Built on the oldest Ubuntu image GitHub offers for the CPU, so that the program runs on any Linux with glibc 2.35 or newer (Ubuntu 22.04, Debian 12), on
-          # both CPUs alike (owner, 2026-11-24).
+          # both CPUs alike.
           - arch: x86_64
             file_arch: x86_64
             runner: ubuntu-22.04
@@ -523,10 +523,6 @@ jobs:
       DIACRAFT_BUILD_YEAR: ${{ needs.plan.outputs.year }}
       DIACRAFT_REPOSITORY: ${{ github.repository }}
       PUBLISH: ${{ needs.plan.outputs.publish }}
-      # The print library's build script (winprint) builds a TLS stack for the host, and that includes aws-lc-sys, whose assembly on Windows needs NASM. The runner
-      # image has NASM; if it ever does not, this makes the crate use the objects it ships already assembled. (On the ARM runner the crate compiles its assembly with
-      # clang-cl instead, which the image has, with Visual Studio's Clang component: the variable does nothing there.)
-      AWS_LC_SYS_PREBUILT_NASM: "1"
       # The installer is made with WiX (below): one version, and the SHA-256 of its package.
       WIX_VERSION: 5.0.2
       WIX_SHA256: f30ef0c74e2a986126539c5780be93ac24e8136eaf723b1937b26272703ae173
@@ -580,7 +576,7 @@ jobs:
       #   shell: pwsh
       #   run: |
       #     $pfx = Join-Path $env:RUNNER_TEMP "signing.pfx"
-      #     []::WriteAllBytes($pfx, [Convert]::FromBase64String($env:WINDOWS_CERTIFICATE))
+      #     [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:WINDOWS_CERTIFICATE))
       #     $signtool = (Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" | Sort-Object FullName | Select-Object -Last 1).FullName
       #     foreach ($exe in "target\$env:TARGET\release\diacraft.exe", "target\$env:TARGET\release\diacraft-cli.exe") {
       #       & $signtool sign /f $pfx /p $env:WINDOWS_CERTIFICATE_PASSWORD /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 $exe
@@ -648,7 +644,7 @@ jobs:
       #   shell: pwsh
       #   run: |
       #     $pfx = Join-Path $env:RUNNER_TEMP "signing.pfx"
-      #     []::WriteAllBytes($pfx, [Convert]::FromBase64String($env:WINDOWS_CERTIFICATE))
+      #     [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:WINDOWS_CERTIFICATE))
       #     $signtool = (Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" | Sort-Object FullName | Select-Object -Last 1).FullName
       #     & $signtool sign /f $pfx /p $env:WINDOWS_CERTIFICATE_PASSWORD /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 /d "DiaCraft" "dist\diacraft-$env:VERSION-windows-$env:FILE_ARCH.msi"
       #     if ($LASTEXITCODE -ne 0) { throw "signtool failed on the installer" }
@@ -693,10 +689,11 @@ jobs:
   macos:
     name: macOS
     needs: [plan, draft, stencils, packs]
-    # Apple silicon. The Intel build is made on the same machine (a cross build, for the Intel Macs). Each build is packaged on its own, as a zip and a disk image (the owner,
-    # 2026-11-25: there is no universal download, one program for both chips).
+    # Apple silicon. The Intel build is made on the same machine (a cross build, for the Intel Macs). Each build is packaged on its own, as a zip and a disk image:
+    # there is no universal download, one program for both chips.
     runs-on: macos-26
-    timeout-minutes: 120
+    # It took 57 to 101 minutes in the runs of 0.2.7 and 0.2.8.
+    timeout-minutes: 180
     permissions:
       contents: write
     defaults:
@@ -1116,7 +1113,7 @@ jobs:
             echo '```'
           } >>"$GITHUB_STEP_SUMMARY"
 
-  # The websites go live last (the owner, 2026-11-24): once the site is built and every download is built, packaged and uploaded with its checksums, and only for a pushed tag
+  # The websites go live last: once the site is built and every download is built, packaged and uploaded with its checksums, and only for a pushed tag
   # that is not a pre-release. The condition has no status function, so GitHub's own `success()` applies to every job in `needs`: one that failed, was cancelled or was skipped (a run by
   # hand on a branch skips `checksums`) leaves the sites as they are. The job sends the pages (site-dist) to the Pages project `diacraft-site`, which serves diacraft.dev, and the web app
   # (app-dist) to `diacraft-app`, which serves diacraft.app, each as a production deployment (branch main). What it needs: the two projects, made once as Direct Upload projects with

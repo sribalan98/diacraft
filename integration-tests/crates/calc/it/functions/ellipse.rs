@@ -6,7 +6,7 @@
 
 use std::f64::consts::{FRAC_PI_2, PI};
 
-use diacraft_calc::CellError::{Num, Value as Bad};
+use diacraft_calc::CellError::Num;
 use diacraft_calc::{
     Budget, Calculator, CellAddress, CellKind, EvalCtx, EvalOptions, Evaluator, OperandMode, RecalcReport, SaltPolicy, Value, recalc_all_salted,
     recalc_all_with,
@@ -17,6 +17,8 @@ use diacraft_units::Unit;
 use diacraft_units::Unit::AngleDefault;
 
 use crate::{E, check_table, check_table_on, probe_addr};
+
+const TABLE: &str = include_str!("ellipse.tsv");
 
 // ---- the oracle compares the cells by the curve ----------------------------------------------------------------------------
 
@@ -61,16 +63,59 @@ fn near(a: f64, b: f64, eps: f64) -> bool {
 
 // ---- _ELLIPSE_THETA's vectors ---------------------------------------------------------------------------------------------------
 
+fn leak(s: &str) -> &'static str {
+    Box::leak(s.to_owned().into_boxed_str())
+}
+
+fn vectors(case: &str) -> Vec<(&'static str, &'static str, E)> {
+    diacraft_testkit_base::tsv::rows(TABLE)
+        .into_iter()
+        .filter(|r| r.get("case") == case)
+        .map(|r| {
+            let formula = leak(r.get("formula"));
+            let expected = match r.get("result") {
+                "n" => E::N(r.f64("number")),
+                "u" => E::U(r.f64("number"), diacraft_units::parse_unit(r.get("unit")).unwrap()),
+                "err" => E::Err(diacraft_calc::CellError::from_text(r.get("text")).unwrap()),
+                "n-eval" => E::N(number(r.get("text"))),
+                other => panic!("ellipse.tsv: unknown result {other:?}"),
+            };
+            (leak(r.id()), formula, expected)
+        })
+        .collect()
+}
+
+fn held_cases(case: &str) -> Vec<(&'static str, (f64, f64))> {
+    diacraft_testkit_base::tsv::rows(TABLE)
+        .into_iter()
+        .filter(|r| r.get("case") == case)
+        .map(|r| {
+            let args = leak(r.get("formula"));
+            let c = if r.get("text") == "theta+pi" { number(&format!("_ELLIPSE_THETA({args})")) + PI } else { r.f64("number") };
+            let d = number(&format!("_ELLIPSE_ECC({args},{c})"));
+            (args, (c, d))
+        })
+        .collect()
+}
+
+fn naive_rows(case: &str) -> Vec<(&'static str, Vec<f64>)> {
+    diacraft_testkit_base::tsv::rows(TABLE)
+        .into_iter()
+        .filter(|r| r.get("case") == case)
+        .map(|r| {
+            let formula = leak(r.get("formula"));
+            let wrong = r.get("text").split(',').map(|v| v.parse().unwrap()).collect();
+            (formula, wrong)
+        })
+        .collect()
+}
+
 /// A stretch along the old axis. Naive: the old angle unchanged is -2.6415926536, turning only the old axis's direction -2.8749460267,
 /// the shorter axis -1.3647833516. The stretch makes the axis across the old one the longer. A resize in proportion with a ratio under 1
 /// holds the old angle plus a quarter turn, since the longer axis is then the one across.
 #[test]
 fn theta_the_direction_of_the_resized_ellipses_longer_axis() {
-    check_table(&[
-        ("ELLIPSE_THETA", "_ELLIPSE_THETA(0.5,2,4,2,8,2)", E::U(-2.9355796784, AngleDefault)),
-        ("ELLIPSE_THETA", "_ELLIPSE_THETA(0.2,1.5,1,1,1,3)", E::U(-1.6702667908, AngleDefault)),
-        ("ELLIPSE_THETA", "_ELLIPSE_THETA(0.3,0.5,1,1,3,3)", E::U(0.3 - FRAC_PI_2, AngleDefault)),
-    ]);
+    check_table(&vectors("theta_the_direction_of_the_resized_ellipses_longer_axis"));
     // The naive readings are not what it gives.
     for naive in [-2.6415926536, -2.8749460267, -1.3647833516] {
         assert!(!near(number("_ELLIPSE_THETA(0.5,2,4,2,8,2)"), naive, 1e-6), "{naive}");
@@ -82,22 +127,14 @@ fn theta_the_direction_of_the_resized_ellipses_longer_axis() {
 /// The answer is between -pi and 0. Naive: an answer in [0, pi) gives 0.7; reducing by whole turns only gives 0.7168146928.
 #[test]
 fn theta_the_answer_lies_from_minus_pi_to_zero() {
-    check_table(&[
-        ("ELLIPSE_THETA", "_ELLIPSE_THETA(0.7,3,2,5,2,5)", E::U(0.7 - PI, AngleDefault)),
-        ("ELLIPSE_THETA", "_ELLIPSE_THETA(7,2,1,1,1,1)", E::U(7.0 - 3.0 * PI, AngleDefault)),
-    ]);
+    check_table(&vectors("theta_the_answer_lies_from_minus_pi_to_zero"));
 }
 
 /// V5 (for R3, step 2) and E1: a ratio of exactly 1 is a circle and its angle means nothing: 0, before the axes are looked at. Naive: computing the
 /// longer axis gives -1.5707963268, keeping the old angle -0.4. V6 (step 1): a width or height collapsed to 0 is 0 and divides by nothing.
 #[test]
 fn theta_a_ratio_of_one_and_a_collapsed_size_give_zero() {
-    check_table(&[
-        ("ELLIPSE_THETA", "_ELLIPSE_THETA(1.1,1,2,2,2,6)", E::U(0.0, AngleDefault)),
-        ("ELLIPSE_THETA", "_ELLIPSE_THETA(-0.4,1,3,3,6,6)", E::U(0.0, AngleDefault)),
-        ("ELLIPSE_THETA", "_ELLIPSE_THETA(0.2,1.5,1,1,0,2)", E::U(0.0, AngleDefault)),
-        ("ELLIPSE_THETA", "_ELLIPSE_THETA(0.2,1.5,1,1,2,0)", E::U(0.0, AngleDefault)),
-    ]);
+    check_table(&vectors("theta_a_ratio_of_one_and_a_collapsed_size_give_zero"));
     // Exactly 1 only: a ratio a billionth over is an ellipse, and its longer axis is computed (the circle stretched upward has it across).
     let almost = number("_ELLIPSE_THETA(1.1,1.000000001,2,2,2,6)");
     assert!(near(almost, -FRAC_PI_2, 1e-6), "{almost}");
@@ -128,12 +165,7 @@ fn theta_the_pose_of_the_shape_is_not_read() {
 /// A ratio of 0 is `#NUM!` by the project rule, and five arguments are `#VALUE!`.
 #[test]
 fn theta_invalid_arguments() {
-    check_table(&[
-        ("ELLIPSE_THETA", "_ELLIPSE_THETA(0.5,0,4,2,8,2)", E::Err(Num)),
-        ("ELLIPSE_THETA", "_ELLIPSE_THETA(0.5,2,4,2,8)", E::Err(Bad)),
-        ("ELLIPSE_THETA", "_ELLIPSE_THETA(0.5,2,4,2,8,2,1)", E::Err(Bad)),
-        ("ELLIPSE_THETA", "_ELLIPSE_THETA()", E::Err(Bad)),
-    ]);
+    check_table(&vectors("theta_invalid_arguments"));
 }
 
 // ---- _ELLIPSE_THETA's edge cases -------------------------------------------------------------------------------------------------
@@ -152,17 +184,7 @@ fn theta_the_longer_axis_on_x_takes_either_end_by_the_sign_of_rounding() {
 /// argument that is not finite; an error argument comes back as the result.
 #[test]
 fn theta_the_other_invalid_arguments_are_num_and_an_error_argument_comes_back() {
-    check_table(&[
-        ("E4", "_ELLIPSE_THETA(0.5,-2,4,2,8,2)", E::Err(Num)),
-        ("E4", "_ELLIPSE_THETA(0.5,2,0,2,8,2)", E::Err(Num)),
-        ("E4", "_ELLIPSE_THETA(0.5,2,4,-2,8,2)", E::Err(Num)),
-        ("E4", "_ELLIPSE_THETA(0.5,2,4,2,-8,2)", E::Err(Num)),
-        ("E4", "_ELLIPSE_THETA(0.5,2,4,2,8,-2)", E::Err(Num)),
-        ("E4", "_ELLIPSE_THETA(0.5,2,4,2,0,0)", E::Err(Num)),
-        ("E4", "_ELLIPSE_THETA(0.5,1,4,2,0,0)", E::Err(Num)),
-        ("E4", "_ELLIPSE_THETA(1/0,2,4,2,8,2)", E::Err(diacraft_calc::CellError::DivZero)),
-        ("E4", "_ELLIPSE_THETA(0.5,2,4,2,8,1/0)", E::Err(diacraft_calc::CellError::DivZero)),
-    ]);
+    check_table(&vectors("theta_the_other_invalid_arguments_are_num_and_an_error_argument_comes_back"));
 }
 
 /// E5 (our reasoning): an argument given with a unit goes through the usual conversion first: 30 degrees is a
@@ -179,13 +201,7 @@ fn theta_units_are_converted_first() {
 /// overflow); the same sizes with any other ratio are `#NUM!`, since a scale that is not finite is invalid.
 #[test]
 fn theta_steps_one_and_two_come_before_any_division() {
-    check_table(&[
-        ("ELLIPSE_THETA", "_ELLIPSE_THETA(0.3,1,1,1E-307,2,100)", E::U(0.0, AngleDefault)),
-        ("ELLIPSE_THETA", "_ELLIPSE_THETA(0.3,2,1,1E-307,2,100)", E::Err(Num)),
-        ("ELLIPSE_THETA", "_ELLIPSE_THETA(0.3,2,1E-307,1,100,2)", E::Err(Num)),
-        // A collapsed size is step 1 and divides nothing, even where the old size is tiny.
-        ("ELLIPSE_THETA", "_ELLIPSE_THETA(0.3,2,1,1E-307,0,100)", E::U(0.0, AngleDefault)),
-    ]);
+    check_table(&vectors("theta_steps_one_and_two_come_before_any_division"));
 }
 
 /// An instance evaluates its master's formula with its own `Width` and `Height`.
@@ -246,10 +262,7 @@ fn ecc_a_proportional_resize() {
 fn ecc_a_collapsed_size_is_one_along_zero() {
     ecc_is("ELLIPSE_ECC", "_ELLIPSE_ECC(0.2,1.5,1,1,0,2,0)", 1.0, 1e-12);
     ecc_is("ELLIPSE_ECC", "_ELLIPSE_ECC(0.2,1.5,1,1,2,0,0)", 1.0, 1e-12);
-    check_table(&[
-        ("ELLIPSE_ECC", "_ELLIPSE_ECC(0.2,1.5,1,1,0,2,0.1)", E::Err(Num)),
-        ("ELLIPSE_ECC", "_ELLIPSE_ECC(0.2,1.5,1,1,2,0,1)", E::Err(Num)),
-    ]);
+    check_table(&vectors("ecc_a_collapsed_size_is_one_along_zero"));
 }
 
 /// An `EllipticalArcTo` row on a shape 1.5 by 2 whose `C` holds `_ELLIPSE_THETA(2.5,4,3,1,Width,Height)` and whose `D` holds
@@ -288,15 +301,7 @@ fn ecc_a_seventh_argument_that_is_no_axis_is_measured_as_written() {
 /// `#VALUE!`.
 #[test]
 fn ecc_invalid_arguments() {
-    check_table(&[
-        ("E4", "_ELLIPSE_ECC(0.5,0,4,2,8,2,0)", E::Err(Num)),
-        ("E4", "_ELLIPSE_ECC(0.5,2,0,2,8,2,0)", E::Err(Num)),
-        ("E4", "_ELLIPSE_ECC(0.5,2,4,2,8,2,0)", E::N(number("_ELLIPSE_ECC(0.5,2,4,2,8,2,0)"))),
-        ("E4", "_ELLIPSE_ECC(0.5,2,4,2,0,0,0)", E::Err(Num)),
-        ("E4", "_ELLIPSE_ECC(0.5,2,4,2,8,2)", E::Err(Bad)),
-        ("E4", "_ELLIPSE_ECC(0.5,2,4,2,8,2,0,0)", E::Err(Bad)),
-        ("E4", "_ELLIPSE_ECC(0.5,2,4,2,8,2,1/0)", E::Err(diacraft_calc::CellError::DivZero)),
-    ]);
+    check_table(&vectors("ecc_invalid_arguments"));
     // The scales that are not finite: `sy` overflows.
     assert!(matches!(crate::eval("_ELLIPSE_ECC(0.3,2,1,1E-307,2,100,0)"), Value::Error(Num)));
 }
@@ -443,7 +448,7 @@ fn a_nearly_circular_ellipse_agrees_whatever_angle_rounding_chose() {
 }
 
 /// A different curve differs: another angle at the same ratio, another ratio at the same angle, and the reciprocal ratio at the same angle (the family
-/// of that changes the curve: wider than tall where the rule's is taller than wide). Each of the cells of the row differs where the
+/// of errors that changes the curve: wider than tall where the rule's is taller than wide). Each of the cells of the row differs where the
 /// pair it belongs to differs.
 #[test]
 fn a_different_curve_differs() {
@@ -577,6 +582,7 @@ fn many_arcs(n: usize) -> Document {
 /// A section of many `EllipticalArcTo` rows costs steps in proportion to its rows: doubling the rows doubles the steps, with the curve comparison
 /// in every cell, and a few dozen steps a cell is the most. Counted, never timed.
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "the test's counts are small")]
 fn a_section_of_many_arcs_costs_steps_in_proportion_to_its_rows() {
     let run = |n: usize| {
         let r = recalc_all_with(&many_arcs(n), &Budget::default(), cached());
@@ -598,7 +604,7 @@ fn a_budget_smaller_than_the_arcs_ends_the_run_inside_it() {
 
 // ---- a resize works the pair out again ----------------------------------------------------------------------------------------------
 
-/// And the application's own use of the functions: the cells read `Width` and `Height`, so resizing the shape works `C` out again and `D`
+/// The application's own use of the functions: the cells read `Width` and `Height`, so resizing the shape works `C` out again and `D`
 /// along the new `C` (the order), and the commit writes the numbers and no unit (a `D` has none, though the catalogue types it as a length).
 /// A cell nothing read is left as it was.
 #[test]
@@ -639,7 +645,7 @@ fn a_resize_of_the_shape_works_c_and_then_d_out_again() {
     assert_eq!(commit_changed(&mut moved, &Budget::default(), EvalOptions::default(), 1, &changes).written, 0);
 }
 
-// ----: the commit keeps a pair that names the same ellipse ------------------------------------------------------------------
+// the commit keeps a pair that names the same ellipse ------------------------------------------------------------------
 
 /// The saved text of a cell of the arc row `row`.
 fn saved_text(doc: &Document, name: &str, row: u32) -> String {
@@ -658,23 +664,16 @@ fn write(doc: &mut Document, name: &str, value: &str) {
     doc.write_cell(&SheetRef::Shape(shape), &CellAddr::direct(name), CellEdit::Value(DocValue::from_text(value)), WriteOrigin::Drawing).unwrap();
 }
 
-/// A recalculation that reaches a pair the file holds in other words than the rule leaves it as it is when the rule's pair names the same
-/// ellipse (the other end of an axis, the other axis with the reciprocal, a circle at any angle, a nearly round ellipse at whichever angle rounding
-/// chose): the bytes of the cells are the file's, and nothing is written. A pair that is another ellipse is written, which is what a recalculation is for.
+/// A recalculation that reaches a pair the file holds in other words than the rule leaves it as it is when the rule's pair names the same ellipse
+/// (the other end of an axis, the other axis with the reciprocal, a circle at any angle, a nearly round ellipse at whichever angle rounding chose):
+/// the bytes of the cells are the file's, and nothing is written. A pair that is another ellipse is written, which is what a recalculation is for.
 #[test]
 fn a_commit_keeps_a_saved_pair_that_names_the_same_ellipse() {
     use diacraft_calc::{Scope, commit_in};
 
     // (the resize, the angle the file holds, the ratio it holds): the half turn; the circle kept in proportion at another angle; a circle stretched
     // upward held at its longer axis; the same held at the other end of the x-axis; and a nearly round ellipse at the angle rounding chose.
-    let held = |args: &str, c: f64| (c, number(&format!("_ELLIPSE_ECC({args},{c})")));
-    let cases = [
-        ("0.5,2,4,2,8,2", held("0.5,2,4,2,8,2", number("_ELLIPSE_THETA(0.5,2,4,2,8,2)") + PI)),
-        ("0.5,1,3,3,6,6", held("0.5,1,3,3,6,6", 1.0)),
-        ("0.5,1,3,3,3,6", held("0.5,1,3,3,3,6", -FRAC_PI_2)),
-        ("0.5,1,3,3,3,6", held("0.5,1,3,3,3,6", -PI)),
-        ("0,2,1,1,1,2.0000000001", held("0,2,1,1,1,2.0000000001", -1.0)),
-    ];
+    let cases = held_cases("same_ellipse_held");
     let rows: Vec<ArcRow> = cases.iter().enumerate().map(|(i, (args, (c, d)))| saved_row(args, u32::try_from(i + 2).unwrap(), *c, *d)).collect();
     let before = arc_document(&rows);
     let mut doc = before.clone();
@@ -818,14 +817,11 @@ fn the_curve_rule_is_for_elliptical_arc_rows_and_a_d_that_reads_the_rows_own_c()
     assert!(report.differed[0].cell.contains('D'), "{report:?}");
 }
 
-/// A finite scale whose square overflows is `#NUM!`, and no finite wrong angle comes out of an infinity. The reviewer's example gave about -1.96
-/// where its answer is about -1.57; the same arguments with the old height 1E-100 stay an angle.
+/// A finite scale whose square overflows is `#NUM!`, and no finite wrong angle comes out of an infinity. An overflow let through would give about
+/// -1.96 where the answer is about -1.57; arguments with 1E-100 in place of 1E-307 stay an angle.
 #[test]
 fn an_overflow_of_the_sums_of_squares_is_num_and_not_a_finite_wrong_angle() {
-    check_table(&[
-        ("", "_ELLIPSE_THETA(0.5,2,1,1E-307,10,2)", E::Err(Num)),
-        ("", "_ELLIPSE_THETA(0.5,2,1,1E-100,1,2)", E::U(-FRAC_PI_2, AngleDefault)),
-    ]);
+    check_table(&vectors("an_overflow_of_the_sums_of_squares_is_num_and_not_a_finite_wrong_angle"));
     // `_ELLIPSE_ECC` measures with `hypot`, which does not overflow where the squares do: the same arguments give their (tiny, finite) ratio.
     let ratio = number("_ELLIPSE_ECC(0.5,2,1,1E-307,10,2,0)");
     assert!(ratio > 0.0 && ratio < 1e-300, "{ratio}");
@@ -835,26 +831,10 @@ fn an_overflow_of_the_sums_of_squares_is_num_and_not_a_finite_wrong_angle() {
 /// by whole turns only, the longer axis of a circle, moving 0 to -pi, a division by the collapsed size, the old ratio times `sx / sy`.
 #[test]
 fn the_naive_readings_the_vectors_exist_to_catch_are_not_given() {
-    let naive: &[(&str, &[f64])] = &[
-        ("_ELLIPSE_THETA(0.5,2,4,2,8,2)", &[-2.6415926536, -2.8749460267, -1.3647833516]),
-        ("_ELLIPSE_THETA(0.2,1.5,1,1,1,3)", &[-0.0994704640]),
-        ("_ELLIPSE_THETA(0.3,0.5,1,1,3,3)", &[-2.8415926536]),
-        ("_ELLIPSE_THETA(0.7,3,2,5,2,5)", &[0.7]),
-        ("_ELLIPSE_THETA(7,2,1,1,1,1)", &[0.7168146928]),
-        ("_ELLIPSE_THETA(1.1,1,2,2,2,6)", &[-FRAC_PI_2]),
-        ("_ELLIPSE_THETA(-0.4,1,3,3,6,6)", &[-0.4]),
-        ("_ELLIPSE_THETA(0.2,1.5,1,1,0,2)", &[-FRAC_PI_2]),
-        ("_ELLIPSE_THETA(0,2,1,1,1,1)", &[-PI]),
-        ("_ELLIPSE_ECC(0.5,2,4,2,8,2,-2.9355796784)", &[4.0, 2.0]),
-        ("_ELLIPSE_ECC(0.2,1.5,1,1,1,3,0)", &[2.1148670432]),
-        ("_ELLIPSE_ECC(1.1,1,2,2,2,6,0)", &[3.0]),
-        ("_ELLIPSE_ECC(1.1,1,2,2,2,6,-1.5707963268)", &[1.0 / 3.0]),
-        ("_ELLIPSE_ECC(0.3,0.5,1,1,3,3,-1.2707963268)", &[0.5]),
-        ("_ELLIPSE_ECC(0.2,1.5,1,1,0,2,0)", &[0.0]),
-    ];
-    for (formula, wrong) in naive {
+    let naive = naive_rows("naive_readings");
+    for (formula, wrong) in &naive {
         let got = number(formula);
-        for w in *wrong {
+        for w in wrong {
             assert!(!near(got, *w, 1e-6), "`{formula}` gave {got}, which is the naive reading {w}");
         }
     }

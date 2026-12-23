@@ -6,11 +6,13 @@ license.workspace = true
 rust-version.workspace = true
 description = "DiaCraft SVG: a page of a document written as SVG, and pasted SVG read into editable shapes within budgets"
 publish = false
+autotests = false
 
 [lints]
 workspace = true
 
 [dependencies]
+base64 = { workspace = true }
 diacraft-sort = { workspace = true }
 diacraft-color = { workspace = true }
 # The reader of pasted SVG: its XML is read by the container's bounded reader (no declarations, no entities of the file's own, nothing fetched).
@@ -22,6 +24,8 @@ kurbo = { workspace = true }
 svgtypes = { workspace = true }
 # The likely width of a letter, for the box of a pasted label.
 unicode-width = { workspace = true }
+# The clock the whole web page's time bound is read from, which also works in the browser (`Instant` of std panics there).
+web-time = { workspace = true }
 
 [dev-dependencies]
 # The reader's tests hold what it made to the evaluator (`diacraft_calc`) and run the engine's commands on it through a session of the testkit.
@@ -34,3 +38,8 @@ serde_json = { workspace = true }
 png = { workspace = true }
 # Reads the SVG back in the tests: its strict XML parser, which knows nothing of the writer.
 diacraft-opc = { workspace = true }
+proptest = { workspace = true }
+
+[[test]]
+name = "it"
+path = "../../integration-tests/crates/svg/it/main.rs"

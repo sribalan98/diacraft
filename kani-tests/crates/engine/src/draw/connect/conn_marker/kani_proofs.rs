@@ -1,3 +1,6 @@
+//! Kani proof that a number in a connection point marker is read exactly up to `u32::MAX`, and told from one past it and from text that is no number
+//! ([`canonical_number`]). The text is ten characters: `429496729`, then any ASCII one.
+
 use super::{Num, canonical_number};
 
 /// The shared numeric token of a marker's row and generation, at the u32 boundary.

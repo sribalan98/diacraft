@@ -9,13 +9,13 @@ use diacraft_engine::Session;
 use diacraft_engine::draw::shape_corners;
 use serde_json::{Value, json};
 
-use crate::edit::{doc, id_of, num};
+use crate::draw::shapes::edit::{doc, id_of, num};
 use crate::run;
-
-type P = (f64, f64);
 
 /// How near two places are the same one, in inches.
 const SAME: f64 = 1.0e-6;
+
+type P = (f64, f64);
 
 /// A new drawing of the Chen template in metric units with an entity and a relationship dropped at the places the template's picture gives them: their `ID`s.
 fn chen(relationship: P) -> (Session, u32, u32) {

@@ -1,25 +1,20 @@
-//! Writing an XML tree back to bytes.
-//!
-//! The tree of [`crate::xml`] keeps names as written, attributes in order, the whitespace between elements, text, CDATA, comments and
-//! processing instructions, and this writes all of them back. What a part states outside its root (the XML declaration, a byte order
-//! mark, a comment before or after the root) is not in the tree: [`split_document`] finds where the root starts and ends in the part's
-//! own bytes, so a save that edits a part can keep those bytes (`xml.rs`, "What it does not do").
-//!
-//! **What is written, and how.** Names and values are checked first, so that nothing written is not well-formed and a damaged tree is an
-//! [`XmlWriteError`] and not a damaged part: an element or attribute name that is not an XML name, a character XML 1.0 does not allow
-//! (a control character, NUL), two attributes of one name on one element, `--` in a comment, and a processing instruction that would end
-//! early. Attribute values are in double quotes, with `&`, `<` and `"` escaped, and a line feed, a carriage return and a tab as character
-//! references (a literal one would read back as a space). Text escapes `&`, `<` and `>`, and a carriage return as a reference; a line
-//! feed is written as it is. CDATA is written as CDATA, split where it holds `]]>`. An element with no children is written empty (`<a/>`).
-//! The quote style of an element read with single quotes changes to double quotes: R9 says a writer need not match it.
-//!
-//! The tree is written with an explicit stack, so no tree, however deep, makes the writer recurse. A tree read from a file is never deeper
-//! than [`crate::limits::XML_DEPTH_CEILING`].
+//! Writing an XML tree back to bytes: names as written,
+//! attributes in order, the white space between elements, text, CDATA, comments and processing instructions. What a part states outside
+//! its root (the XML declaration, a byte order mark, a comment before or after the root) is not in the tree: [`split_document`] finds where
+//! the root starts and ends in the part's own bytes, so a save that edits a part can keep those bytes. [`write_element`] says what is
+//! written and how; the tree is written with an explicit stack, so no tree, however deep, makes the writer recurse.
+
+mod root_writer;
+mod span_kind;
+mod xml_write_error;
+
+pub use root_writer::RootWriter;
+pub use span_kind::SpanKind;
+pub use xml_write_error::XmlWriteError;
 
 use std::collections::HashSet;
-use std::fmt;
 
-use crate::xml::{El, Node, is_name, xml_char};
+use crate::xml::{El, Node, escape, is_name};
 
 /// Where the direct children of the root element lie in the bytes of a part: see [`child_spans`].
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -29,6 +24,7 @@ pub struct ChildSpans {
     pub inner: (usize, usize),
     /// The children in order, each as its kind and its `[start, end)` bytes. They follow one another and cover `inner` exactly.
     pub children: Vec<(SpanKind, usize, usize)>,
+}
 
 /// Writes `root` as a document: `prolog` (the bytes before the root; see [`split_document`]), the root, then `epilog`. The prolog and epilog are
 /// copied as they are: they were read from a part that parsed, and they are not checked again. With neither, the document starts with
@@ -48,6 +44,14 @@ pub fn to_bytes(root: &El, prolog: &[u8], epilog: &[u8], declaration: bool) -> R
 }
 
 /// Writes one element and everything in it, with no declaration.
+///
+/// Names and values are checked first, so that nothing written is not well-formed and a damaged tree is an [`XmlWriteError`] and not a
+/// damaged part: an element or attribute name that is not an XML name, a character XML 1.0 does not allow (a control character, NUL),
+/// two attributes of one name on one element, `--` in a comment, and a processing instruction that would end early. Attribute values are
+/// in double quotes, with `&`, `<` and `"` escaped, and a line feed, a carriage return and a tab as character references (a literal
+/// one would read back as a space). Text escapes `&`, `<` and `>`, and a carriage return as a reference; a line feed is written as it
+/// is. CDATA is written as CDATA, split where it holds `]]>`. An element with no children is written empty (`<a/>`). An element read
+/// with single quotes is written with double quotes: R9 says a writer need not match the quote style.
 pub fn write_element(out: &mut Vec<u8>, root: &El) -> Result<(), XmlWriteError> {
     // (element, index of the next child to write)
     let mut stack: Vec<(&El, usize)> = Vec::new();
@@ -77,8 +81,6 @@ pub fn write_element(out: &mut Vec<u8>, root: &El) -> Result<(), XmlWriteError> 
     Ok(())
 }
 
-/// A document written **one child of its root at a time**, for a part whose tree is never held whole: the declaration (when asked), the root's start tag, each child as it
-/// is given, and the end tag. What it makes is what [`to_bytes`] makes of the root with those children, byte for byte (the start tag is left open until the first child
 /// The start tag of `el`: `<name a="v">`, or `<name a="v"/>` when it has no children.
 fn open(out: &mut Vec<u8>, el: &El) -> Result<(), XmlWriteError> {
     check_name(&el.name)?;
@@ -129,31 +131,21 @@ fn check_attributes(el: &El) -> Result<(), XmlWriteError> {
 }
 
 fn check_chars(s: &str, what: &'static str) -> Result<(), XmlWriteError> {
-    match s.chars().find(|c| !xml_char(*c)) {
-        Some(c) => Err(XmlWriteError::NotXmlChar { what, ch: u32::from(c) }),
+    match crate::xml::first_bad_char(s) {
+        Some((_, c)) => Err(XmlWriteError::NotXmlChar { what, ch: u32::from(c) }),
         None => Ok(()),
     }
 }
 
 fn escape_attribute(out: &mut Vec<u8>, value: &str) -> Result<(), XmlWriteError> {
     check_chars(value, "an attribute value")?;
-            other => {
-                let mut buf = [0u8; 4];
-                out.extend_from_slice(other.encode_utf8(&mut buf).as_bytes());
-            }
-        }
-    }
+    escape::attribute(out, value);
     Ok(())
 }
 
 fn text(out: &mut Vec<u8>, value: &str, what: &'static str) -> Result<(), XmlWriteError> {
     check_chars(value, what)?;
-            other => {
-                let mut buf = [0u8; 4];
-                out.extend_from_slice(other.encode_utf8(&mut buf).as_bytes());
-            }
-        }
-    }
+    escape::text(out, value);
     Ok(())
 }
 
@@ -244,9 +236,6 @@ pub fn split_document(bytes: &[u8]) -> Option<(usize, usize)> {
             _ => {}
         }
     }
-}
-
-/// What a direct child of the root element is, for [`child_spans`].
 }
 
 /// Where the direct children of the root element lie in the bytes of a part, so that a writer that changes a few of them can write the others as

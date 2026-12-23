@@ -1,19 +1,10 @@
-//! **What the electrical engineering family writes on a master besides its figure**: the observed look of each master (its line, text, text block, angle on drop,
-//! layout cells and frame, spec fields M6, M8, M12 and M13) and the finisher that puts the facts, the look and the drawing on a master's shape.
+//! What the electrical engineering family writes on a master besides its figure: the observed look of each master (spec fields M6, M8, M12 and M13)
+//! and the finisher that puts the facts, the look and the drawing on its shape.
 //!
-//! * Our rule: a figure is drawn in millimetres of the box the master drops at in the drawing's units (the US size where the spec records one, else the metric
-//!   one), and written as shares of the box, so that a resize reshapes it; a side of no length (a line drawn as a flat box) takes fixed lengths that follow the drop scale.
-//! * Our rule: a master the reference ships as a group is a group of DiaCraft's own members: the figure, the words the picture holds, and last the member
-//!   that holds the master's own text (the `.odg` writer's rule for a group's words), to which the group sends typing (`IsTextEditTarget` 0). A two-dimensional master is one
-//!   shape; a one-dimensional master is one shape too, whatever the reference's members (no one-dimensional group, the `.odg` rule), and so is a group the spec turns on
-//!   drop (the `.odg` writer keeps no turned group).
-//! * Our rule: a figure's outlines draw no fill and its solid marks (dots, arrowheads, bars) take the line's colour, so the figure follows a line colour or a
-//!   theme as one ink; a one-dimensional master drops with no fill of its own and draws its marks as outlines.
-//! * Our rule: the text block sits where the spec places it, its pin on the "Reposition Text" handle where the master has one, and it is at least wide and
-//!   tall enough for a short label in the master's text size, so a label does not wrap letter by letter on a small symbol. Where the spec says the text stays level when the
-//!   shape turns, `TxtAngle` is the shape's angle turned back.
-//! * Our rule: the text a master shows on drop as one inserted field is a field of its `Label` Shape Data row, so the reference designator (C1) shows
-//!   under the symbol and follows the row.
+//! The rules are (a figure is drawn in millimetres of the box the master drops at in the drawing's units, the US size
+//! where the spec records one, and written as shares of the box; a side of no length takes fixed lengths that follow the drop scale)
+//! (the member that holds the master's text comes last, as the `.odg` writer wants a group's words, and a one-dimensional master is one shape
+//! whatever the reference's members).
 
 use std::sync::Arc;
 
@@ -25,6 +16,8 @@ use crate::stencil::family_general::figure::{self, E, Facts, Member, UserValue, 
 use crate::stencil::group_master::{Factor, drop_factor};
 use crate::stencil::meta::Units;
 use crate::stencil::number_text;
+
+const MM_PER_INCH: f64 = 25.4;
 
 /// The least width of a text block, in inches, and the share of a line a block's height adds to the text size.
 const LEAST_WIDTH_IN: f64 = 0.5;
@@ -89,12 +82,14 @@ pub(in crate::stencil) struct Look {
     pub obj_type: u8,
     pub glue_type: u8,
     /// The words the reference's members show on drop, `None` for a field.
-    #[allow(dead_code, reason = "a transcription of the spec that the builders read where the picture holds words")]
     pub member_words: &'static [Option<&'static str>],
     pub kinds: Kinds,
-    #[allow(
+    #[cfg_attr(
+        not(test),
+        expect(
             dead_code,
             reason = "how the spec's public-description check ends: the order the looks are built in, which the family's tests and report count"
+        )
     )]
     pub class: Class,
     pub resize_mode: Option<u8>,
@@ -113,8 +108,6 @@ pub(in crate::stencil) struct Ee {
 
 /// The builder table of a stencil: the builder of master `id`, `None` for the placeholder.
 pub(in crate::stencil) type Builders = fn(&str) -> Option<fn(&mut Cv)>;
-
-const MM_PER_INCH: f64 = 25.4;
 
 impl Ee {
     pub(in crate::stencil) fn one_d(&self) -> bool {
@@ -252,10 +245,16 @@ pub(in crate::stencil) fn finish(ee: &'static Ee, builders: Builders, units: Uni
     let look = &ee.look;
     let box_mm = ee.box_mm(units);
     let tips = super::tables::tips(ee.facts.id);
+    let kit::Drawn { paths, words, points: points_at } = drawn_figure(ee, builders, box_mm);
+    let mut pen = figure::Pen::new(&ee.facts);
+    let solid = paths.iter().any(|p| p.fill);
+    pen_look(ee, look, solid, &mut pen);
+    let texts = pen_users(ee, &mut pen);
+    pen_handles(ee, look, &mut pen);
+    pen_points(points_at, &mut pen);
     let block = text_block(ee, box_mm, tips);
     let group = ee.group();
-    if group {
-        let figure_member = inked(Member::new("Figure", drawn.paths), solid);
+    pen_drawing(ee, look, paths, words, block, solid, &mut pen);
     figure::apply(pen, shape);
     if group && let Some(last) = shape.children.len().checked_sub(1).and_then(|at| shape.children.get_mut(at)) {
         let member = Arc::make_mut(last);
@@ -284,14 +283,21 @@ pub(in crate::stencil) fn finish(ee: &'static Ee, builders: Builders, units: Uni
     }
     if ee.one_d() {
         figure::frame(&ee.facts, units, shape);
+    }
+}
+
+/// The figure `builders` draws on the canvas of `ee`'s box.
+fn drawn_figure(ee: &'static Ee, builders: Builders, box_mm: (f64, f64)) -> kit::Drawn {
     let mut cv = Cv::new(ee, box_mm);
     match builders(ee.facts.id) {
         Some(build) => build(&mut cv),
         None => kit::placeholder(&mut cv),
     }
-    let drawn = cv.finish();
-    let mut pen = figure::Pen::new(&ee.facts);
-    let solid = drawn.paths.iter().any(|p| p.fill);
+    cv.finish()
+}
+
+/// Puts on `pen` the master's line and fill, and the ink of its marks.
+fn pen_look(ee: &Ee, look: &Look, solid: bool, pen: &mut figure::Pen) {
     if ee.one_d() {
         // A line drops with no fill of its own.
         pen.number("FillPattern", 0.0);
@@ -322,6 +328,10 @@ pub(in crate::stencil) fn finish(ee: &'static Ee, builders: Builders, units: Uni
     if let Some(mode) = look.resize_mode {
         pen.number("ResizeMode", f64::from(mode));
     }
+}
+
+/// Puts the spec's `User` rows on `pen`; a text row is left for the sheet and returned.
+fn pen_users(ee: &Ee, pen: &mut figure::Pen) -> Vec<(&'static str, &'static str)> {
     let mut texts = Vec::new();
     for (name, value) in ee.facts.user {
         match user_value(value) {
@@ -329,23 +339,46 @@ pub(in crate::stencil) fn finish(ee: &'static Ee, builders: Builders, units: Uni
             None => texts.push((*name, *value)),
         }
     }
+    texts
+}
+
+/// Puts on `pen` the places of the handles of a side of no length.
+fn pen_handles(ee: &Ee, look: &Look, pen: &mut figure::Pen) {
     for (at, axis, inches) in look.handles_in {
         let at = usize::from(*at);
         let Some(handle) = ee.facts.handles.get(at) else { continue };
         let (x, y) = if *axis == "x" { (own_inches(*inches), E::H(handle.y)) } else { (E::W(handle.x), own_inches(*inches)) };
         pen.handle_at(at, x, y);
     }
-    for (at, x, y) in drawn.points {
+}
+
+/// Puts the figure's formula connection points on `pen`.
+fn pen_points(points: Vec<(usize, E, E)>, pen: &mut figure::Pen) {
+    for (at, x, y) in points {
         pen.point_at(at, x, y);
     }
+}
+
+/// Puts the figure and text block on `pen`: as members of a group, or on the shape itself.
+fn pen_drawing(
+    ee: &Ee,
+    look: &Look,
+    paths: Vec<figure::Path>,
+    words: Vec<Member>,
+    block: Vec<(&'static str, String)>,
+    solid: bool,
+    pen: &mut figure::Pen,
+) {
+    if ee.group() {
+        let figure_member = inked(Member::new("Figure", paths), solid);
         pen.member(figure_member);
-        for word in drawn.words {
+        for word in words {
             pen.member(inked(word, false));
         }
         pen.member(text_member(ee, &block));
         pen.number("IsTextEditTarget", 0.0);
     } else {
-        pen.paths = drawn.paths;
+        pen.paths = paths;
         pen.text_points(look.text_pt);
         if let Words::Text(words) = look.words {
             pen.words(words);
@@ -356,7 +389,6 @@ pub(in crate::stencil) fn finish(ee: &'static Ee, builders: Builders, units: Uni
         for (name, formula) in block {
             pen.length(name, formula);
         }
-    }
     }
 }
 

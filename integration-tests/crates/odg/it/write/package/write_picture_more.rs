@@ -7,14 +7,14 @@ use std::sync::Arc;
 use diacraft_doc::{Cell, CellName, Document, Shape};
 use diacraft_odg::{Limits, WriteError, WriteOptions, read, write_with};
 
-use crate::build;
-use crate::drawing::Drawing;
-use crate::flat_write::small_png;
-use crate::write_core::{Open, PNG, compare, drawing_of, full_meta, open_bytes, part, part_bytes};
-use crate::write_new::{connector, glue, push_shape};
-use crate::write_picture::{
+use crate::package::flat_write::small_png;
+use crate::support::build;
+use crate::support::drawing::Drawing;
+use crate::write::package::write_picture::{
     PNG_HEAD, entry_names, frame_of, manifest_rows, named, noise, picture, pictures_of, save, save_with, shown, three, user_cell, vsdx_picture,
 };
+use crate::write::plan::write_core::{Open, PNG, compare, drawing_of, full_meta, open_bytes, part, part_bytes};
+use crate::write::shapes::write_new::{connector, glue, push_shape};
 
 /// A picture of the type `head` starts, padded to `n` bytes.
 fn of_type(head: &[u8], at: usize, n: usize) -> Vec<u8> {
@@ -33,12 +33,14 @@ fn refusal(r: Result<diacraft_odg::Written, WriteError>) -> (&'static str, Strin
 /// The entry's extension and the manifest row's media type are what the bytes say, whatever the model says the picture is, and each reads back as its kind.
 #[test]
 fn a_picture_is_typed_by_its_own_bytes_and_not_by_the_name_or_type_the_model_gives_it() {
-    let cases: [(&str, Vec<u8>, &str, &str); 5] = [
+    let cases: [(&str, Vec<u8>, &str, &str); 7] = [
         ("image/png", of_type(&PNG_HEAD, 0, 40), "png", "Bitmap"),
         ("image/jpeg", of_type(&[0xFF, 0xD8, 0xFF], 0, 40), "jpg", "Bitmap"),
         ("image/gif", of_type(b"GIF89a", 0, 40), "gif", "Bitmap"),
         ("image/bmp", of_type(b"BM", 0, 40), "bmp", "Bitmap"),
         ("image/emf", of_type(b" EMF", 40, 80), "emf", "EnhMetaFile"),
+        ("image/wmf", of_type(&[0xD7, 0xCD, 0xC6, 0x9A], 0, 40), "wmf", "EnhMetaFile"),
+        ("image/wmf", of_type(&[1, 0, 9, 0], 0, 40), "wmf", "EnhMetaFile"),
     ];
     for (media, bytes, ext, kind) in &cases {
         let mut o = three();
@@ -66,10 +68,10 @@ fn a_picture_is_typed_by_its_own_bytes_and_not_by_the_name_or_type_the_model_giv
 }
 
 /// A picture whose bytes are in none of the formats the reader holds is refused in words, and nothing is written (the model keeps it). Near misses of each
-/// signature, a Windows metafile and nothing at all are such; one of them among drawable pictures refuses the whole save.
+/// signature, a TIFF and nothing at all are such; one of them among drawable pictures refuses the whole save.
 #[test]
 fn a_picture_whose_type_cannot_be_told_is_refused_in_words_and_nothing_is_written() {
-    let wmf = [0xD7, 0xCD, 0xC6, 0x9A, 0, 0, 0, 0, 0, 0, 0, 0];
+    let tiff = [b'I', b'I', 42, 0, 8, 0, 0, 0];
     let near: Vec<(&str, Vec<u8>)> = vec![
         ("nothing", Vec::new()),
         ("GIF without its 8", b"GIF".to_vec()),
@@ -78,9 +80,9 @@ fn a_picture_whose_type_cannot_be_told_is_refused_in_words_and_nothing_is_writte
         ("an EMF signature a byte early", of_type(b" EMF", 39, 60)),
         ("an EMF signature a byte late", of_type(b" EMF", 41, 60)),
         ("an EMF signature misspelt", of_type(b" EME", 40, 60)),
-        ("a Windows metafile", wmf.to_vec()),
+        ("a Windows metafile's key misspelt", vec![0xD7, 0xCD, 0xC6, 0x9B, 0, 0, 0, 0]),
         ("a root that is not SVG's", b"<picture/>".to_vec()),
-        ("a TIFF", vec![b'I', b'I', 42, 0, 8, 0, 0, 0]),
+        ("a TIFF", tiff.to_vec()),
     ];
     for (what, bytes) in &near {
         let mut o = three();
@@ -94,7 +96,7 @@ fn a_picture_whose_type_cannot_be_told_is_refused_in_words_and_nothing_is_writte
     let mut o = three();
     let id = o.index.next_id(0).unwrap();
     push_shape(&mut o.doc, picture(id, "Good", (2.0, 8.0, 3.0, 2.0), &small_png()));
-    push_shape(&mut o.doc, picture(id + 1, "Bad", (6.0, 8.0, 3.0, 2.0), &wmf));
+    push_shape(&mut o.doc, picture(id + 1, "Bad", (6.0, 8.0, 3.0, 2.0), &tiff));
     assert_eq!(refusal(save(&o.doc, &o.bytes, &o.index)).0, "write_unsupported");
     // Nothing of the model changed by the refusal: the same model saved without the bad one is written.
     let page = Arc::make_mut(o.doc.pages.get_mut(0).unwrap());
@@ -165,7 +167,7 @@ fn the_same_bytes_twice_are_one_entry_named_by_both_frames_and_other_bytes_are_t
 fn a_name_the_package_its_manifest_or_the_part_already_holds_is_never_given_whatever_its_case() {
     let png = small_png();
     let dangling = "\n    <draw:custom-shape draw:name=\"Gone\" svg:x=\"1cm\" svg:y=\"1cm\" svg:width=\"1cm\" svg:height=\"1cm\"><text:p><text:a xlink:href=\"./Pictures/image4.png\" xlink:type=\"simple\">a hyperlink at the name</text:a></text:p><draw:enhanced-geometry svg:viewBox=\"0 0 21600 21600\" draw:type=\"rectangle\"/></draw:custom-shape>";
-    let d = Drawing::a4().page(&format!("{}{dangling}", crate::write_core::custom("s1", "1cm")));
+    let d = Drawing::a4().page(&format!("{}{dangling}", crate::write::plan::write_core::custom("s1", "1cm")));
     let mut files = d.files();
     files.push(("Pictures/image1.png".to_owned(), png.clone()));
     files.push(("pictures/IMAGE3.png".to_owned(), png.clone()));
@@ -226,7 +228,7 @@ fn a_picture_shaped_as_the_vsdx_reader_gives_one_is_written_with_tier_2_and_read
     assert!(!again.edited);
     let mut o2 = open_bytes(saved.bytes.clone());
     let s1 = named(&o2.doc, "s1").id;
-    crate::write_core::move_by(&mut o2.doc, 0, s1, 1.0, 0.0);
+    crate::write::plan::write_core::move_by(&mut o2.doc, 0, s1, 1.0, 0.0);
     let third = save(&o2.doc, &o2.bytes, &o2.index).unwrap();
     let (back, _) = read(&third.bytes, &Limits::default()).unwrap();
     assert_eq!(named(&back, "Picture.1").sheet.cell("ImgWidth").and_then(|c| c.formula.text()), Some("Width*1"));
@@ -267,7 +269,7 @@ fn what_a_frame_cannot_say_is_carried_as_tier_2_and_reads_back() {
     let mut o = three();
     let id = o.index.next_id(0).unwrap();
     // The outline of a rectangle (the model of a picture that was a shape), a user cell, a cell no style attribute says, a style cell with a formula, a link to a master.
-    let mut shape = crate::write_new::rectangle(id, "Picture.1", (2.0, 8.0, 3.0, 2.0));
+    let mut shape = crate::write::shapes::write_new::rectangle(id, "Picture.1", (2.0, 8.0, 3.0, 2.0));
     shape.kind = diacraft_doc::ShapeType::Foreign;
     shape.foreign = picture(id, "x", (2.0, 8.0, 3.0, 2.0), &png).foreign;
     user_cell(&mut shape, "Mark", 5.0);
@@ -297,7 +299,7 @@ fn what_a_frame_cannot_say_is_carried_as_tier_2_and_reads_back() {
 /// A frame has the four connection points ODF gives every shape: a connector glued to a new picture's rows 0 to 3 is written with the glue id of that point (the
 /// rows 0, 1, 2 and 3 are ids 0, 3, 2 and 1) and reads back glued to that row; one glued to a later row of a picture is refused in words.
 #[test]
-fn a_connector_is_glued_to_the_four_connection_points_of_a_new_picture_and_not_to_a_fifth() {
+fn a_connector_is_glued_to_the_four_connection_points_of_a_new_picture_and_to_a_later_row() {
     let png = small_png();
     for (row, glue_id) in [(0u32, 0u32), (1, 3), (2, 2), (3, 1)] {
         let mut o = three();
@@ -314,15 +316,17 @@ fn a_connector_is_glued_to_the_four_connection_points_of_a_new_picture_and_not_t
         let target = named(&back, "Picture.1").id;
         assert!(page.connects.iter().any(|c| c.to_sheet == target && c.to_part == Some(100 + row)), "row {row}: {:?}", page.connects);
     }
-    // A fifth point (row 4) is not a point a frame has: refused in words.
+    // A fifth row the picture has not is named all the same, and read back.
     let mut o = three();
     let id = o.index.next_id(0).unwrap();
     push_shape(&mut o.doc, picture(id, "Picture.1", (2.0, 8.0, 3.0, 2.0), &png));
     push_shape(&mut o.doc, connector(id + 1, (12.0, 3.0, 8.0, 12.0)));
     glue(&mut o.doc, id + 1, false, id, 4);
-    let (class, words) = refusal(save(&o.doc, &o.bytes, &o.index));
-    assert_eq!(class, "write_unsupported");
-    assert!(words.contains("past the four a frame has in ODF"), "{words}");
+    let saved = save(&o.doc, &o.bytes, &o.index).unwrap();
+    assert!(!part(&saved.bytes, "content.xml").contains("<draw:glue-point"));
+    let (back, _) = read(&saved.bytes, &Limits::default()).unwrap();
+    let rows: Vec<_> = back.pages.get(0).unwrap().connects.iter().map(|c| (c.to_sheet, c.to_part)).collect();
+    assert_eq!(rows, [(named(&back, "Picture.1").id, Some(104))]);
 }
 
 /// The entries of the new pictures come before the thumbnail, and so do their manifest rows.
@@ -474,7 +478,7 @@ fn a_copy_of_a_frame_the_file_holds_is_written_as_a_picture_of_its_own_and_the_f
     copy.id = o.index.next_id(0).unwrap();
     copy.name = Some(Arc::from("Copy"));
     copy.name_u = Some(Arc::from("Copy"));
-    crate::write_core::set_num(&mut copy, "PinX", 5.0);
+    crate::write::plan::write_core::set_num(&mut copy, "PinX", 5.0);
     push_shape(&mut o.doc, copy);
     let saved = save(&o.doc, &o.bytes, &o.index).unwrap();
     assert_eq!(pictures_of(&saved.bytes), ["Pictures/a.png", "Pictures/image1.png"]);
@@ -541,7 +545,7 @@ fn a_new_picture_is_written_into_a_package_saved_as_a_template() {
 /// share a name (`content.xml` is written first, so its picture is the first).
 #[test]
 fn pictures_on_a_page_and_on_a_master_page_are_named_once_over_the_two_parts() {
-    let mut d = Drawing::a4().page(&crate::write_core::custom("s1", "1cm"));
+    let mut d = Drawing::a4().page(&crate::write::plan::write_core::custom("s1", "1cm"));
     d.masters = d.masters.replace(
         r#"<style:master-page style:name="Default" style:page-layout-name="PM1"/>"#,
         r#"<style:master-page style:name="Default" style:page-layout-name="PM1"><draw:rect draw:name="bg" svg:x="1cm" svg:y="1cm" svg:width="2cm" svg:height="1cm"/></style:master-page>"#,
@@ -662,8 +666,8 @@ fn saved_as_a_drawing(o: &Open, thumbnail: bool, limits: Limits) -> Result<diacr
     )
 }
 
-/// Makes a new drawing from a template and saves it as a drawing, and a VSDX drawing saved as an `.odg` goes into that package: a new picture is written when the save
-/// asks for the other kind, and the package says the kind it was asked for.
+/// A new drawing made from a template is saved as a drawing, and a VSDX drawing saved as an `.odg` goes into the package of a template: a new picture
+/// is written when the save asks for the other kind, and the package says the kind it was asked for.
 #[test]
 fn a_new_picture_is_written_when_a_template_is_saved_as_a_drawing() {
     let mut o = template_three();
@@ -724,7 +728,7 @@ fn a_turned_new_picture_is_written_with_a_transform_and_reads_back_in_the_same_p
             let mut o = if flat {
                 let mut d = drawing_of(3);
                 d.meta = Some(full_meta());
-                open_bytes(crate::flat::Flat::of(&d).bytes())
+                open_bytes(crate::package::flat::Flat::of(&d).bytes())
             } else {
                 three()
             };
@@ -754,7 +758,7 @@ fn a_turned_new_picture_is_written_with_a_transform_and_reads_back_in_the_same_p
     }
 }
 
-/// A flipped new picture is written with `style:mirror="horizontal"` on its own style, a vertical flip as that mirror and a half turn more (it was refused before),
+/// A flipped new picture is written with `style:mirror="horizontal"` on its own style, a vertical flip as that mirror and a half turn more,
 /// alone or with a turn, and reads back with the flips the model has.
 #[test]
 fn a_flipped_new_picture_is_written_mirrored_and_reads_back_flipped() {
@@ -782,16 +786,16 @@ fn a_flipped_new_picture_is_written_mirrored_and_reads_back_flipped() {
     }
 }
 
-/// Adds a page to a drawing: the shapes of the new page go through the same writer as a page's own, so a picture on an added page names a new entry beside the one a picture
+/// When a page is added to a drawing, the shapes of the new page go through the same writer as a page's own, so a picture on an added page names a new entry beside the one a picture
 /// on a page of the file names (one book for the save: the second picture is `image2`, and the same bytes on both pages are one entry).
 #[test]
 fn pictures_on_an_added_page_and_on_a_page_of_the_file_share_the_names_and_the_entries_of_the_save() {
     let (png, bmp) = (small_png(), small_bmp());
-    let mut o = open_bytes(crate::write_page_ops::pages_of(2).bytes());
+    let mut o = open_bytes(crate::write::splice::write_page_ops::pages_of(2).bytes());
     let id = o.index.next_id(0).unwrap();
     push_shape(&mut o.doc, picture(id, "OnFile", (2.0, 8.0, 3.0, 2.0), &png));
     let shapes = vec![picture(1, "OnNew", (2.0, 8.0, 3.0, 2.0), &bmp), picture(2, "OnNewAgain", (6.0, 8.0, 3.0, 2.0), &png)];
-    let page = crate::write_page_ops::new_page(&o.doc, 7, "page3", shapes);
+    let page = crate::write::splice::write_page_ops::new_page(&o.doc, 7, "page3", shapes);
     o.doc.pages.push(Arc::new(page));
     let saved = save(&o.doc, &o.bytes, &o.index).expect("pictures on an added page are written");
     assert_eq!(pictures_of(&saved.bytes), ["Pictures/image1.png", "Pictures/image2.bmp"], "the same bytes on both pages are one entry");
@@ -807,8 +811,8 @@ fn pictures_on_an_added_page_and_on_a_page_of_the_file_share_the_names_and_the_e
     assert_eq!((on("OnFile"), on("OnNew"), on("OnNewAgain")), (Some(png.clone()), Some(bmp), Some(png)));
     assert!(!save(&o.doc, &saved.bytes, &saved.index).unwrap().edited, "a second save is no edit");
     // A page that holds only a picture, and no other change: the picture is the whole edit.
-    let mut o = open_bytes(crate::write_page_ops::pages_of(1).bytes());
-    let page = crate::write_page_ops::new_page(&o.doc, 9, "page2", vec![picture(1, "Only", (2.0, 8.0, 3.0, 2.0), &small_png())]);
+    let mut o = open_bytes(crate::write::splice::write_page_ops::pages_of(1).bytes());
+    let page = crate::write::splice::write_page_ops::new_page(&o.doc, 9, "page2", vec![picture(1, "Only", (2.0, 8.0, 3.0, 2.0), &small_png())]);
     o.doc.pages.push(Arc::new(page));
     let saved = save(&o.doc, &o.bytes, &o.index).unwrap();
     assert_eq!(pictures_of(&saved.bytes), ["Pictures/image1.png"]);
@@ -865,7 +869,7 @@ fn write_picture_files_for_libreoffice() {
     // The same file opened again, a shape moved, saved again.
     let mut again = open_bytes(saved.bytes.clone());
     let s1 = named(&again.doc, "s1").id;
-    crate::write_core::move_by(&mut again.doc, 0, s1, 1.0, 0.0);
+    crate::write::plan::write_core::move_by(&mut again.doc, 0, s1, 1.0, 0.0);
     write("types_moved.odg", &save(&again.doc, &again.bytes, &again.index).unwrap().bytes);
     // A picture as the VSDX reader gives one, with a connector glued to its bottom point.
     let mut o = three();
@@ -877,7 +881,7 @@ fn write_picture_files_for_libreoffice() {
     // A flat drawing with a picture that carries tier 2.
     let mut d = drawing_of(3);
     d.meta = Some(full_meta());
-    let mut o = open_bytes(crate::flat::Flat::of(&d).bytes());
+    let mut o = open_bytes(crate::package::flat::Flat::of(&d).bytes());
     let id = o.index.next_id(0).unwrap();
     push_shape(&mut o.doc, vsdx_picture(id, "Picture.1", (3.0, 6.0, 5.0, 4.0), &small_png()));
     write("flat.fodg", &save(&o.doc, &o.bytes, &o.index).unwrap().bytes);

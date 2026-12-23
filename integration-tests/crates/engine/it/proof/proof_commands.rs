@@ -3,15 +3,15 @@
 use std::sync::{Arc, Mutex};
 
 use diacraft_engine::Session;
-use diacraft_engine::file_access::{AutomationRoots, confine};
+use diacraft_engine::file_access::{AutomationRoots, confine_automation};
 use diacraft_engine::prefs::{DictionaryEntry, FileKind, FileName, ProfileChange, ProofingPrefs};
 use diacraft_engine::proof::ProofingSetup;
 use diacraft_testkit::package::VsdxBuilder;
 use serde_json::{Value, json};
 
-use crate::native_common::Dir;
-use crate::proof_common::*;
+use crate::proof::proof_common::*;
 use crate::run;
+use crate::support::native_common::Dir;
 
 fn word_list(words: &str) -> Vec<u8> {
     words.as_bytes().to_vec()
@@ -291,14 +291,55 @@ fn adding_a_dictionary_needs_a_write_grant_where_the_folders_are_kept() {
     s.set_proofing(ProofingSetup { person_dictionaries: Some(folder.clone().into()), ..ProofingSetup::default() });
     let here = std::path::PathBuf::from(dir.path("."));
     let read_only = AutomationRoots::new(&[here.as_path()], &[]).unwrap();
-    confine(read_only.as_ref(), || {
+    confine_automation(read_only.as_ref(), || {
         let why = refused(&mut s, "language.add_dictionary", json!({ "aff": aff, "dic": dic }));
         assert!(why.contains("write"), "{why}");
     });
     assert!(!std::path::Path::new(&folder).exists(), "nothing was made");
     let both = AutomationRoots::new(&[here.as_path()], &[here.as_path()]).unwrap();
-    confine(both.as_ref(), || {
+    confine_automation(both.as_ref(), || {
         run(&mut s, "language.add_dictionary", json!({ "aff": aff, "dic": dic }));
         assert_eq!(run(&mut s, "language.remove_dictionary", json!({ "language": "fy-NL" }))["removed"], 1);
     });
+}
+
+/// What a command saves to the person's files a failed batch could not take back, so a batch refuses it in words, as it refuses a save.
+#[test]
+fn a_command_that_saves_to_the_persons_files_is_refused_inside_a_batch_and_writes_nothing() {
+    let dir = Dir::new();
+    let aff = dir.write("src.aff", b"SET UTF-8\n");
+    let dic = dir.write("words.dic", b"2\nzorp\nflim\n");
+    let list = dir.write("list.txt", b"flim\n");
+    let folder = dir.path("person");
+    let (mut s, _drawing) = drawing(&texts(&["zorp"]));
+    let mut setup = custom("zork\n", "all");
+    setup.person_dictionaries = Some(folder.clone().into());
+    s.set_proofing(setup);
+    let changes = recording(&mut s);
+    let dictionaries = run(&mut s, "dictionary.list", json!({}));
+    let options = run(&mut s, "proofing.options", json!({}));
+    let mut allowed = Vec::new();
+    for (id, params) in [
+        ("dictionary.add_word", json!({ "word": "flim" })),
+        ("dictionary.remove_word", json!({ "word": "zork" })),
+        ("dictionary.new", json!({ "name": "Mine" })),
+        ("dictionary.attach", json!({ "file": list })),
+        ("dictionary.set_default", json!({ "dictionary": "Custom" })),
+        ("dictionary.set_language", json!({ "dictionary": "Custom", "language": "en-US" })),
+        ("dictionary.clear", json!({ "dictionary": "Custom" })),
+        ("dictionary.detach", json!({ "dictionary": "Custom" })),
+        ("proofing.options", json!({ "hide_errors": true })),
+        ("language.add_dictionary", json!({ "aff": aff, "dic": dic, "language": "fy-NL" })),
+        ("language.remove_dictionary", json!({ "language": "fy-NL" })),
+    ] {
+        match s.execute("command.batch", &json!({ "commands": [{ "command": id, "params": params }] })) {
+            Ok(_) => allowed.push(id),
+            Err(e) => assert!(e.to_string().contains(&format!("`{id}` cannot run inside a batch or other undo group")), "{e}"),
+        }
+    }
+    assert_eq!(allowed, Vec::<&str>::new(), "each is refused");
+    assert!(changes.lock().unwrap().is_empty(), "nothing is saved");
+    assert_eq!(run(&mut s, "dictionary.list", json!({})), dictionaries);
+    assert_eq!(run(&mut s, "proofing.options", json!({})), options);
+    assert!(!std::path::Path::new(&folder).exists(), "no dictionary was added");
 }

@@ -1,20 +1,10 @@
-//! Combine's sections: the rows of each original, carried exactly (SHAPEOPS-COMBINE).
+//! Combine's sections: the rows of each original carried exactly, each keeping its kind (SHAPEOPS-COMBINE; `docs/commands/draw.md` "What is
+//! written").
 //!
-//! Combine computes no area, so its sections are the originals' own paths and nothing is approximated: **a row keeps its kind** (a straight row stays straight,
-//! and an arc, an elliptical arc, an `Ellipse`, a NURBS, a spline and a Bezier row stay what they were). What changes is the frame. A shape's pose is a move, a
-//! turn and flips, never a scale, so every row type is carried by moving its points through the pose and writing its numbers again in the frame of the new
-//! shape:
-//!
-//! * a point (`X`, `Y`, the middle point of an elliptical arc, the points of a constructor, the centre of an `Ellipse`) is moved;
-//! * an `ArcTo`'s bow is a distance, so a turn leaves it, and a flip, which swaps right and left of the way of travel, **changes its sign**;
-//! * an elliptical arc's axis angle `C` is the direction of a vector, turned and flipped with the points; its ratio `D` is a ratio and stays;
-//! * knots, weights and a spline's degree are not lengths and stay;
-//! * `RelMoveTo`, `RelLineTo` and `RelEllipticalArcTo` become `MoveTo`, `LineTo` and `EllipticalArcTo` (R10 writes the coordinates as shares of the new box, as
-//!   formulas: it is the same move, line and arc), and the two relative Bezier rows (`RelCubBezTo` and `RelQuadBezTo`) keep their kind, their shares worked
-//!   out again for the new box.
-//!
-//! An `InfiniteLine` is not drawn on a page's paper and has no part in the shape's area: it is left out. A row the drawing code skips or draws by a fallback
-//! (a constructor that cannot be read) is carried as what it draws: a line to its end for a `PolylineTo`, a move for a `NURBSTo`.
+//! A pose is a move, a turn and flips, never a scale, so each row's points are moved through it into the made shape's frame: an `ArcTo`'s bow
+//! changes sign under a flip, an elliptical arc's `C` turns with the points and its `D` stays, and knots, weights and a degree stay. The
+//! relative rows become absolute ones as formulas, but `RelCubBezTo` and `RelQuadBezTo` keep their kind with their shares worked out again.
+//! An `InfiniteLine` is left out, and a constructor that cannot be read is carried as what it draws.
 
 use std::sync::Arc;
 
@@ -23,7 +13,8 @@ use diacraft_geom::{GeomRow, Nurbs, Polyline};
 use kurbo::{Affine, Point};
 
 use super::operand::Sect;
-use super::rows::{Frame, flagged, length, plain, share_text};
+use super::rows::{Frame, length, plain, share_text};
+use crate::stencil::flagged_section;
 
 /// A row in absolute coordinates, in whichever frame the points are in.
 #[derive(Clone, Debug, PartialEq)]
@@ -269,7 +260,7 @@ pub(crate) fn rel_row_of(carried: &CRow, ix: u32, frame: &Frame) -> Option<Arc<R
 
 /// The section a carried section becomes: its own rows in the new frame, and the values of its own `NoFill`, `NoLine`, `NoSnap` and `NoQuickDrag`.
 pub(super) fn section_of(rows: &[CRow], from: &Sect, frame: &Frame, ix: u32) -> Section {
-    let mut section = flagged(ix, from.flags.no_fill);
+    let mut section = flagged_section(ix, !from.flags.no_fill);
     for (name, on) in [("NoLine", from.flags.no_line), ("NoSnap", from.no_snap), ("NoQuickDrag", from.no_quick_drag)] {
         section.cells.insert(diacraft_doc::CellName::new(name), plain(if on { 1.0 } else { 0.0 }));
     }
@@ -279,15 +270,6 @@ pub(super) fn section_of(rows: &[CRow], from: &Sect, frame: &Frame, ix: u32) -> 
     section
 }
 
-/// A vector, for the tests of a direction: the unit vector at `angle`.
 #[cfg(test)]
-pub(super) fn unit(angle: f64) -> kurbo::Vec2 {
-    kurbo::Vec2::new(angle.cos(), angle.sin())
-}
-
-#[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-    use super::*;
-}
+#[path = "../../../../../unit-tests/crates/engine/src/draw/shapeops/carry/tests.rs"]
+mod tests;

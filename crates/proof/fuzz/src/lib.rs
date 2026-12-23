@@ -1,5 +1,5 @@
 //! The inputs and the properties of the proofing fuzz targets. It is a library so that the crate's own tests include this file
-//! (`crates/proof/tests/it/fuzz.rs`) and hold crafted inputs to the same law the fuzzer holds the bytes to.
+//! (`integration-tests/crates/proof/it/fuzz.rs`) and hold crafted inputs to the same law the fuzzer holds the bytes to.
 //!
 //! **The properties.** Nothing panics or hangs. A word list that reads and writes within the cap reads back to the same words, and a dictionary of it takes each of its
 //! words. Whatever bytes are a dictionary pair, registering it and checking with it does not fail. The findings of any text and spans are inside the text, in order, on

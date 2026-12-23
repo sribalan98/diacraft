@@ -1,4 +1,4 @@
-//! DiaCraft's own connector line ends and dash styles (the approved recipes of the 0.2.6 connector boards).
+//! DiaCraft's own connector line ends and dash styles (the approved recipes of the connector boards).
 //!
 //! The public surface is `shape.line_styles` (the list: 30 line ends and 20 dash styles, each with its stable id, its name, the board and position it was rebuilt from, and the
 //! geometry or the dash array of its recipe) and `shape.format` (`begin_marker`, `end_marker`, `dash_style`). The expected names, dimensions and arrays below are written from the
@@ -9,40 +9,7 @@ use serde_json::{Value, json};
 
 use crate::{bad_params_msg, blank_session, run};
 
-/// The 30 line ends in board order: `(id, name, board, position)`.
-const ENDS: [(&str, &str, &str, &str); 30] = [
-    ("reed-spear", "Reed Spear", "markers-01", "R1 C1"),
-    ("silt-delta", "Silt Delta", "markers-01", "R1 C2"),
-    ("gull-fork", "Gull Fork", "markers-01", "R1 C3"),
-    ("barbed-tern", "Barbed Tern", "markers-01", "R1 C4"),
-    ("mica-seed", "Mica Seed", "markers-01", "R2 C1"),
-    ("kelp-eye", "Kelp Eye", "markers-01", "R2 C2"),
-    ("salt-pearl", "Salt Pearl", "markers-01", "R2 C3"),
-    ("tide-halo", "Tide Halo", "markers-01", "R2 C4"),
-    ("folio-stop", "Folio Stop", "markers-01", "R3 C1"),
-    ("reed-window", "Reed Window", "markers-01", "R3 C2"),
-    ("pier-gate", "Pier Gate", "markers-01", "R3 C3"),
-    ("firth-crowfoot", "Firth Crowfoot", "markers-01", "R3 C4"),
-    ("quill-barb", "Quill Barb", "markers-02", "R1 C1"),
-    ("low-skeg", "Low Skeg", "markers-02", "R1 C2"),
-    ("needle-twin", "Needle Twin", "markers-02", "R1 C3"),
-    ("mooring-pin", "Mooring Pin", "markers-02", "R2 C1"),
-    ("xylem-cross", "Xylem Cross", "markers-02", "R2 C2"),
-    ("anchor-tee", "Anchor Tee", "markers-02", "R2 C3"),
-    ("shell-crescent", "Shell Crescent", "markers-02", "R3 C1"),
-    ("slip-hook", "Slip Hook", "markers-02", "R3 C2"),
-    ("lentil-pair", "Lentil Pair", "markers-02", "R3 C3"),
-    ("cove-socket", "Cove Socket", "markers-03", "R1 C1"),
-    ("bracken-fan", "Bracken Fan", "markers-03", "R1 C2"),
-    ("salt-lantern", "Salt Lantern", "markers-03", "R1 C3"),
-    ("stair-beak", "Stair Beak", "markers-03", "R2 C1"),
-    ("twill-knot", "Twill Knot", "markers-03", "R2 C2"),
-    ("harbor-cleat", "Harbor Cleat", "markers-03", "R2 C3"),
-    ("pebble-nest", "Pebble Nest", "markers-03", "R3 C1"),
-    ("furled-sail", "Furled Sail", "markers-03", "R3 C2"),
-    ("cutwater-tip", "Cutwater Tip", "markers-03", "R3 C3"),
-];
-
+const TABLE: &str = include_str!("decor_lines.tsv");
 
 /// The 20 dash styles in board order, as the recipe table gives them.
 const DASHES: [DashRow; 20] = [
@@ -70,6 +37,13 @@ const DASHES: [DashRow; 20] = [
 
 /// A dash style's row: `(id, name, board, position, array, cap)`: the marks and gaps in line weights, alternating, and the cap.
 type DashRow = (&'static str, &'static str, &'static str, &'static str, &'static [f64], &'static str);
+
+fn rows(case: &str, count: usize) -> Vec<diacraft_testkit_base::tsv::Row> {
+    let rows: Vec<_> = diacraft_testkit_base::tsv::rows(TABLE).into_iter().filter(|row| row.get("case") == case).collect();
+    assert_eq!(rows.len(), count, "{case}");
+    rows
+}
+
 fn styles(s: &mut Session) -> Value {
     run(s, "shape.line_styles", json!({}))
 }
@@ -84,7 +58,8 @@ fn the_list_names_the_30_line_ends_and_the_20_dash_styles_in_board_order() {
     let list = styles(&mut s);
     let ends = list["line_ends"].as_array().expect("line_ends");
     assert_eq!(ends.len(), 30);
-    for (end, (id, name, board, position)) in ends.iter().zip(ENDS) {
+    for (end, row) in ends.iter().zip(rows("ends", 30)) {
+        let (id, name, board, position) = (row.get("key"), row.get("name"), row.get("board"), row.get("position"));
         assert_eq!((text(end, "id"), text(end, "name"), text(end, "board"), text(end, "position")), (id, name, board, position));
     }
     let dashes = list["dash_styles"].as_array().expect("dash_styles");
@@ -189,19 +164,8 @@ fn the_recipes_nominal_lengths_spreads_forms_and_colours_are_the_geometry_of_the
         let parts = &end(&list, id)["parts"];
         parts.as_array().unwrap().iter().find(|p| p["paint"] == paint && !p["width"].is_null()).map(|p| p["width"].as_f64().unwrap()).unwrap()
     };
-    for (id, paint, w) in [
-        ("gull-fork", "teal", 3.0),
-        ("kelp-eye", "line", 2.0),
-        ("tide-halo", "teal", 3.0),
-        ("reed-window", "line", 2.0),
-        ("firth-crowfoot", "teal", 2.5),
-        ("xylem-cross", "line", 2.5),
-        ("shell-crescent", "line", 2.0),
-        ("slip-hook", "teal", 2.5),
-        ("cove-socket", "teal", 2.5),
-        ("twill-knot", "teal", 2.0),
-        ("pebble-nest", "teal", 1.5),
-    ] {
+    for row in rows("widths", 11) {
+        let (id, paint, w) = (row.get("key"), row.get("paint"), row.f64("width"));
         assert!(near(width(id, paint), w), "{id}: {}", width(id, paint));
     }
     // Secondary colours: ink (the line's own) beside teal, a teal dot in an ink outline, a rust disk on a teal arrow.
@@ -261,7 +225,8 @@ fn look(s: &mut Session, id: u32) -> Value {
 fn each_of_the_30_ends_is_selected_at_either_end_and_each_of_the_20_dash_styles_is_selected() {
     let mut s = blank_session();
     let id = connector(&mut s);
-    for (end_id, name, ..) in ENDS {
+    for row in rows("ends", 30) {
+        let (end_id, name) = (row.get("key"), row.get("name"));
         for key in ["begin_marker", "end_marker"] {
             let r = run(&mut s, "shape.format", json!({"ids": [id], key: end_id}));
             assert_eq!(r["formatted"], 1, "{name} {key}");
@@ -299,7 +264,7 @@ fn an_unknown_id_and_a_number_and_a_design_for_one_end_together_are_refused() {
 #[test]
 fn two_line_end_masters_differ_in_the_first_three_groups_of_their_unique_ids() {
     let ends = |s: &mut Session| {
-        let id = crate::edit::drop_shape(s, "line", 3.0, 3.0);
+        let id = crate::draw::shapes::edit::drop_shape(s, "line", 3.0, 3.0);
         run(s, "shape.format", json!({"ids": [id], "begin_marker": "reed-spear", "end_marker": "silt-delta"}));
         let d = s.document().unwrap().clone();
         let mut out: Vec<(String, String)> = d

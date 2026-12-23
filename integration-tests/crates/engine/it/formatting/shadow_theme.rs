@@ -8,8 +8,8 @@ use diacraft_engine::Session;
 use diacraft_testkit::theme::{ThemeXml, effect, srgb_clr};
 use serde_json::{Value, json};
 
-use crate::edit::{doc, drop_shape};
-use crate::format::{local, number, px, render};
+use crate::draw::shapes::edit::{doc, drop_shape};
+use crate::formatting::shape_cells::format::{local, number, px, render};
 use crate::{blank_session, check_session, run};
 
 const CELLS: [&str; 8] = [
@@ -22,6 +22,7 @@ const CELLS: [&str; 8] = [
     "ShapeShdwScaleFactor",
     "ShapeShdwBlur",
 ];
+
 /// A theme part numbered `scheme` whose six effect entries hold an outer shadow of 3 points blur and 9 points away at 45 degrees, or none.
 fn part(scheme: u32, shadow: bool) -> ThemeXml {
     let colour = srgb_clr("203040", &[("alpha", 60_000)]);
@@ -72,7 +73,6 @@ fn look(s: &mut Session, id: u32) -> Value {
 fn themed(s: &mut Session, id: u32, cell: &str) -> bool {
     run(s, "sheet.cell", json!({"id": id, "page": 1, "cell": cell}))["formula"] == json!("THEMEVAL()")
 }
-
 
 /// What the Format Painter sends for a source: the six constants of the look and the theme link.
 fn paint_params(l: &Value, target: u32) -> Value {
@@ -271,4 +271,19 @@ fn the_painted_shadow_is_drawn_as_the_sources_is_and_goes_with_the_theme() {
     assert_eq!(shadow_pixels(&s, target), drawn, "the same shadow, pixel for pixel in the strip");
     switch_effects(&mut s, 41);
     assert_eq!((shadow_pixels(&s, source), shadow_pixels(&s, target)), (0, 0), "the theme holds no shadow now");
+}
+
+/// A shadow that is on has only what is given written: its kind stays, be it simple, oblique or inner.
+#[test]
+fn a_new_transparency_keeps_the_kind_of_the_shadow() {
+    let mut kinds = Vec::new();
+    for kind in ["1", "2", "3"] {
+        let mut s = blank_session();
+        let id = drop_shape(&mut s, "rectangle", 3.0, 4.0);
+        run(&mut s, "shape.shadow", json!({"ids": [id], "preset": "bottom_right"}));
+        run(&mut s, "sheet.set_cell", json!({"id": id, "page": 1, "cell": "ShapeShdwType", "formula": kind}));
+        run(&mut s, "shape.shadow", json!({"ids": [id], "transparency": 20.0}));
+        kinds.push(look(&mut s, id)["shadow"]["kind"].clone());
+    }
+    assert_eq!(kinds, [json!(1), json!(2), json!(3)], "the kinds of three shadows after a new transparency");
 }

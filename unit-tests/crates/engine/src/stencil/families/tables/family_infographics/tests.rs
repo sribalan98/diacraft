@@ -1,11 +1,10 @@
 //! The Infographics family inside: its registration, the caps of what the finisher writes, the share each drawing reads, and the drag laws. The specs' own
-//! numbers are checked through the commands in `tests/it/infographics.rs`.
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+//! numbers are checked through the commands in `integration-tests/crates/engine/it/stencil/families/infographics.rs`.
 
 mod vectors;
 
+use super::STENCILS;
 use super::pictogram::figures;
-use super::{STENCILS, own_ids};
 use crate::stencil::hooks::charts::share_at;
 use crate::stencil::{MAX_ROWS, MAX_SECTIONS, MasterSpec, Units, ensure_master_in, find_master};
 use vectors::VECTORS;
@@ -57,4 +56,9 @@ fn a_pictogram_rows_ten_figures_and_a_star_rating_five() {
     assert_eq!(share_at(-1.0, 3.25), 0.0);
     assert_eq!(share_at(9.0, 3.25), 1.0);
     assert_eq!(share_at(1.0, 0.0), 0.0);
+}
+
+/// The ids of the family's masters, in order.
+pub(in crate::stencil) fn own_ids() -> impl Iterator<Item = &'static str> {
+    STENCILS.iter().flat_map(|s| s.masters().iter()).map(|m| m.id)
 }

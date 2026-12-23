@@ -203,7 +203,7 @@ fn vector_6_package() -> Vec<u8> {
         &mut items,
         "manifest.xml",
         manifest(
-            "1.2",
+            "1.3",
             "drawing",
             &[
                 ("document.xml", "document", ""),

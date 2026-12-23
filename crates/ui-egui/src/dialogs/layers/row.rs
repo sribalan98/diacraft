@@ -1,5 +1,25 @@
+//! A row of the Layer Properties list: a layer of the page as it was, or one made in the dialog.
+
+use diacraft_engine::draw::layers::Layer;
+use serde_json::{Map, Value, json};
+
 /// A row of the Layer Properties list: a layer of the page as it was, or one made in the dialog.
 #[derive(Clone, Debug, PartialEq)]
+pub(super) struct Row {
+    pub(super) was: Option<Layer>,
+    pub(super) name: String,
+    pub(super) visible: bool,
+    pub(super) print: bool,
+    pub(super) active: bool,
+    pub(super) lock: bool,
+    pub(super) snap: bool,
+    pub(super) glue: bool,
+    pub(super) colour: Option<(u8, u8, u8)>,
+    pub(super) transparency: f64,
+}
+
+impl Row {
+    pub(super) fn of(layer: &Layer) -> Row {
         Row {
             was: Some(layer.clone()),
             name: layer.name.clone(),
@@ -14,6 +34,7 @@
         }
     }
 
+    pub(super) fn made(name: &str) -> Row {
         Row {
             was: None,
             name: name.to_owned(),
@@ -29,6 +50,7 @@
     }
 
     /// The shapes on the layer (0 for a layer made here).
+    pub(super) fn shapes(&self) -> usize {
         self.was.as_ref().map_or(0, |l| l.shapes)
     }
 
@@ -37,6 +59,7 @@
     }
 
     /// The `layer.set` this row needs, or `None` when nothing of it changed.
+    pub(super) fn set_params(&self, page: u32) -> Option<Value> {
         let was = self.was.as_ref()?;
         let mut out = Map::new();
         if self.name != was.name {
@@ -69,6 +92,7 @@
     }
 
     /// The `layer.add` of a layer made in the dialog.
+    pub(super) fn add_params(&self, page: u32) -> Value {
         let mut out = Map::new();
         out.insert("page".into(), json!(page));
         out.insert("name".into(), json!(self.name));
@@ -93,4 +117,3 @@
         Value::Object(out)
     }
 }
-

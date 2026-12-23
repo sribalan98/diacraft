@@ -1,38 +1,34 @@
-//! The names a report may show: an element or attribute name is shown only when its namespace URI is one of [`NAMESPACES`]
-//! and its local name, under that namespace's own prefix, is in [`NAMES`]; anything else is [`UNLISTED`]. The prefix a file writes is
-//! never trusted: a file may bind `draw` to anything, or any prefix to the drawing namespace, and a name of another vocabulary, or a name
-//! under the drawing namespace that no spec records (`draw:MyPassword`), can be anything a person typed.
+//! The names a report may show: an element or attribute name is shown only when its namespace URI is one of [`NAMESPACES`] and its local name, under
+//! that namespace's own prefix, is in [`NAMES`]; anything else is [`UNLISTED`].
 //!
-//! **Where the lists come from.** [`NAMES`] holds every name of these namespaces that
-//! record, as they were on 2026-11-08: the names the
-//! project reads, writes or keeps. [`NAMESPACES`] holds the prefixes those specs use for them, with the URIs the OASIS ODF 1.4 schemas
-//! declare for those prefixes (<https://docs.oasis-open.org/office/OpenDocument/v1.4/os/schemas/OpenDocument-v1.4-schema.rng>, the manifest
-//! and the digital signature schemas beside it, read 2026-11-08), and `xml`'s from XML Namespaces 1.0. The specs record LibreOffice's
-//! `loext` names by prefix only and give no URI for it, so they are not listed until a spec records the URI (the report of the fix
-//! round asks); nor are DiaCraft's own extension names, whose version-tagged URI is not fixed yet.
+//! The prefix a file writes is never trusted: a file may bind `draw` to anything, or any prefix to the drawing namespace. A name that no spec records
+//! (`draw:MyPassword`) can be anything a person typed, so only the names the `.odg` specs record are listed, the names the project reads, writes or
+//! keeps. LibreOffice's `loext` names are not listed, since the specs give no URI for them, nor are DiaCraft's own extension names (their URI is `diacraft_doc::DIACRAFT_URN`, `urn:app.diacraft:extension`).
 
-use crate::ns::{MANIFEST, OFFICE, SCRIPT, XML};
+use crate::ns::{DC, DR3D, DRAW, FO, MANIFEST, META, OFFICE, SCRIPT, STYLE, SVG, TEXT, XML};
 
 /// What a name not in the vocabulary is shown as.
 pub(crate) const UNLISTED: &str = "(unlisted)";
 
-/// Each prefix the specs record, with its namespace URI.
+/// Each prefix the specs record, with the namespace URI the OASIS ODF 1.4 schemas declare for it
+/// (<https://docs.oasis-open.org/office/OpenDocument/v1.4/os/schemas/OpenDocument-v1.4-schema.rng>, and the manifest and digital signature schemas
+/// beside it), and `xml`'s from XML Namespaces 1.0.
 pub(crate) const NAMESPACES: &[(&str, &str)] = &[
     ("config", "urn:oasis:names:tc:opendocument:xmlns:config:1.0"),
-    ("dc", "http://purl.org/dc/elements/1.1/"),
-    ("dr3d", "urn:oasis:names:tc:opendocument:xmlns:dr3d:1.0"),
-    ("draw", "urn:oasis:names:tc:opendocument:xmlns:drawing:1.0"),
+    ("dc", DC),
+    ("dr3d", DR3D),
+    ("draw", DRAW),
     ("ds", "http://www.w3.org/2000/09/xmldsig#"),
     ("dsig", "urn:oasis:names:tc:opendocument:xmlns:digitalsignature:1.0"),
-    ("fo", "urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0"),
+    ("fo", FO),
     ("manifest", MANIFEST),
-    ("meta", "urn:oasis:names:tc:opendocument:xmlns:meta:1.0"),
+    ("meta", META),
     ("office", OFFICE),
     ("script", SCRIPT),
-    ("style", "urn:oasis:names:tc:opendocument:xmlns:style:1.0"),
-    ("svg", "urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0"),
+    ("style", STYLE),
+    ("svg", SVG),
     ("table", "urn:oasis:names:tc:opendocument:xmlns:table:1.0"),
-    ("text", "urn:oasis:names:tc:opendocument:xmlns:text:1.0"),
+    ("text", TEXT),
     ("xlink", "http://www.w3.org/1999/xlink"),
     ("xml", XML),
 ];
@@ -331,7 +327,5 @@ pub(crate) fn label(uri: Option<&str>, local: &str) -> &'static str {
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-}
+#[path = "../../../unit-tests/crates/odg/src/vocab/tests.rs"]
+mod tests;

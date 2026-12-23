@@ -1,3 +1,9 @@
+//! The text the parser reads: the header's line and what follows it, with one LF for each line end.
+
+use super::Preface;
+use crate::error::{Error, Refusal};
+use crate::notes::{Notes, class};
+
 /// The text the parser reads: the header's line and what follows it, with one LF for each line end.
 pub(crate) struct Source<'a> {
     pub(crate) text: String,
@@ -41,3 +47,6 @@ impl<'a> Source<'a> {
     }
 }
 
+#[cfg(test)]
+#[path = "../../../../unit-tests/crates/mermaid/src/preface/source/tests.rs"]
+mod tests;

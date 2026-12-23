@@ -2,11 +2,15 @@
 //! is VectorCraft's, with DiaCraft's deny list. This file names the products on purpose: it sits in
 //! `tests/`, which the scanner skips.
 
-use xtask::brands::{
+use xtask::release::brands::data::{WORDS, enough_words, run_with_floor};
+use xtask::release::brands::{
     BANNED_NAMES, COMPARED_NAMES, COMPARISON_FILES, DENY, EXCALIDRAW_NOTICE, Hit, IMPORT_KEY_FILE, Kind, LIBRARY_KEY_FILE, MARK_ABOVE,
-    NAME_EXCEPTIONS, PRODUCT_USES, PROVIDER_NAMES, SITE_PAGE_NAMES, TRADEMARK, WRONG_DOMAIN_EXCEPTIONS, allowed_in, denied_in, is_site_page, kind_of,
-    run, scan, scan_names, scan_text, scan_text_with, scan_wrong_domains, stale_uses,
+    NAME_EXCEPTIONS, PRODUCT_USES, PROVIDER_NAMES, SITE_PAGE_NAMES, TRADEMARK, WRONG_DOMAIN_EXCEPTIONS, allowed_in, denied_in, is_site_page,
+    is_test_path, kind_of, run, scan, scan_names, scan_text, scan_text_with, scan_wrong_domains, stale_uses,
 };
+
+const RUST: &str = "crates/engine/src/cmd/file.rs";
+const TABLE: &str = include_str!("brands.tsv");
 
 // ---------- known-wrong domains ----------
 
@@ -14,13 +18,18 @@ const WRONG_DOMAIN_USE: &str = "https://github.com/trunk-rs/trunk";
 
 // ---------- the uses the owner allows (owner, 2026-11-23: "Labels + site/docs format lists") ----------
 
-const SAVE_KINDS: &str = "crates/ui-egui/src/save_kinds.rs";
-const ABOUT: &str = "crates/ui-egui/src/splash.rs";
+const SAVE_KINDS: &str = "crates/ui-egui/src/files/save_kinds.rs";
+const ABOUT: &str = "crates/ui-egui/src/window/splash.rs";
+
+fn rows_for(case: &str, count: usize) -> Vec<diacraft_testkit_base::tsv::Row> {
+    let rows: Vec<_> = diacraft_testkit_base::tsv::rows(TABLE).into_iter().filter(|row| row.get("case") == case).collect();
+    assert_eq!(rows.len(), count, "{case}");
+    rows
+}
+
 fn hits(path: &str, text: &str) -> Vec<(usize, &'static str)> {
     scan_text(path, text).into_iter().map(|h| (h.line, h.term)).collect()
 }
-
-const RUST: &str = "crates/engine/src/cmd/file.rs";
 
 #[test]
 fn the_deny_list_is_the_vendors_and_the_names_of_the_tool_the_site_compares() {
@@ -59,12 +68,12 @@ fn visio_in_test_code_is_not() {
     // Code after a test module is scanned again.
     assert_eq!(hits(RUST, &format!("{in_cfg_test}fn g() {{ let z = \"Visio\"; }}\n")), [(7, "visio")]);
     for path in [
-        "crates/engine/tests/it/main.rs",
+        "integration-tests/crates/engine/it/main.rs",
         "crates/engine/src/tests.rs",
         "crates/engine/src/tests_file.rs",
         "crates/tools/src/text_tests.rs",
         "crates/engine/benches/open.rs",
-        "xtask/tests/it/brands.rs",
+        "integration-tests/xtask/it/release/brands/brands.rs",
     ] {
         assert!(hits(path, "const X: &str = \"Visio\";\n").is_empty(), "{path}");
         assert_eq!(kind_of(path), None, "{path}");
@@ -186,13 +195,13 @@ fn scope() {
     assert_eq!(kind_of("apps/diacraft-cli/src/main.rs"), Some(Kind::Rust));
     assert_eq!(kind_of("xtask/src/ci.rs"), Some(Kind::Rust));
     // The scanner lists the names it rejects.
-    assert_eq!(kind_of("xtask/src/brands.rs"), None);
+    assert_eq!(kind_of("xtask/src/release/brands.rs"), None);
     assert_eq!(kind_of("crates/ui-egui/Cargo.toml"), Some(Kind::Manifest));
     assert_eq!(kind_of("docs/notice.txt"), Some(Kind::Text));
     assert_eq!(kind_of("packaging/linux/nfpm.yaml"), Some(Kind::Text));
     // A Kani harness file is not shipped code: no ordinary build compiles it, and its `cover!` messages and assertions are not user-visible text.
-    assert_eq!(kind_of("crates/calc/src/kani_proofs.rs"), None);
-    assert_eq!(kind_of("crates/units/src/kani_proofs.rs"), None);
+    assert_eq!(kind_of("kani-tests/crates/calc/src/lib/kani_proofs.rs"), None);
+    assert_eq!(kind_of("kani-tests/crates/units/src/lib/kani_proofs.rs"), None);
     assert_eq!(kind_of("crates/calc/src/kani_proofs_extra.rs"), Some(Kind::Rust), "only the harness file's own name is skipped");
     for skipped in [".github/workflows/ci.yml", "notes/notes.txt", "build/gen.rs", "deny.toml"] {
         assert_eq!(kind_of(skipped), None, "{skipped}");
@@ -324,7 +333,7 @@ fn a_providers_name_is_a_hit_in_the_programs_text_and_data_but_in_the_one_file_o
     assert!(hits(IMPORT_KEY_FILE, "Azure Thing\tcloud.x\t12.7\t12.7\n").is_empty());
     assert_eq!(kind_of(LIBRARY_KEY_FILE), None, "so is the draw.io reader's key table");
     assert!(hits(LIBRARY_KEY_FILE, "mxgraph.aws4.thing\tcloud.x\tmaster\n").is_empty());
-    let beside = "crates/engine/src/stencil/family_cloud/more_keys.tsv";
+    let beside = "crates/engine/src/stencil/families/tables/family_cloud/more_keys.tsv";
     assert_eq!(kind_of(beside), Some(Kind::Data), "a data file beside it is scanned");
     assert_eq!(hits(beside, "Azure Thing\tcloud.x\n"), [(1, "azure")]);
     assert_eq!(hits(beside, concat!("Micro", "soft Thing\n")), [(1, DENY[0])]);
@@ -341,7 +350,7 @@ fn a_providers_name_is_a_hit_in_the_programs_text_and_data_but_in_the_one_file_o
 
 #[test]
 fn a_data_file_takes_the_mark_only_in_a_hash_comment() {
-    let beside = "crates/engine/src/stencil/family_cloud/more_keys.tsv";
+    let beside = "crates/engine/src/stencil/families/tables/family_cloud/more_keys.tsv";
     assert!(hits(beside, "Azure Thing\tcloud.x\t# brand-ok\n").is_empty(), "a mark in a `#` comment counts");
     assert_eq!(hits(beside, "Azure Thing\tcloud.x\tbrand-ok\n"), [(1, "azure")], "a bare mark is not a comment");
 }
@@ -490,8 +499,8 @@ fn the_tree_has_no_name_but_in_the_lines_the_list_exempts() {
             ("AGENTS.md".to_owned(), 2),
             ("NOTICE".to_owned(), 1),
             ("THIRD-PARTY-LICENSES-WEB.txt".to_owned(), 1),
-            ("THIRD-PARTY-LICENSES.txt".to_owned(), 2),
-            ("apps/diacraft-web/tests/it/html.rs".to_owned(), 1),
+            ("THIRD-PARTY-LICENSES.txt".to_owned(), 3),
+            ("integration-tests/apps/diacraft-web/it/html.rs".to_owned(), 1),
         ]
     );
 }
@@ -520,9 +529,9 @@ fn the_exports_allowlist_is_not_scanned_for_the_names_and_another_file_is() {
     let [art, ..] = banned();
     let dir = crate::TempDir::new("brands-allowlist");
     let line = format!("NOTICE :: Copyright (c) 2026 {art} Team\n");
-    dir.write(xtask::brands::NAME_LISTS[0], &line);
+    dir.write(xtask::release::brands::NAME_LISTS[0], &line);
     dir.write("xtask/src/export/other.txt", &line);
-    let names = scan_names(dir.path(), &files(&[xtask::brands::NAME_LISTS[0], "xtask/src/export/other.txt"]), BANNED_NAMES, &[]).unwrap();
+    let names = scan_names(dir.path(), &files(&[xtask::release::brands::NAME_LISTS[0], "xtask/src/export/other.txt"]), BANNED_NAMES, &[]).unwrap();
     assert_eq!(names.hits.iter().map(|h| h.path.as_str()).collect::<Vec<_>>(), ["xtask/src/export/other.txt"]);
 }
 
@@ -536,6 +545,16 @@ fn a_banned_name_in_a_kani_harness_file_is_not_reported_and_in_the_crate_next_to
     assert_eq!(paths, ["crates/x/src/lib.rs"]);
 }
 
+#[test]
+fn a_harness_file_under_kani_tests_is_skipped_as_one_beside_the_code_is() {
+    let dir = crate::TempDir::new("brands-kani-tests");
+    let path = "kani-tests/crates/x/src/lib/kani_proofs.rs";
+    // The name from the deny list, so that this file holds no product name of its own.
+    dir.write(path, &format!("fn proof() {{ kani::cover!(true, \"{}\"); }}\n", DENY[1]));
+    assert_eq!(kind_of(path), None);
+    assert!(is_test_path(path), "the export's classifiers read the same answer");
+    assert!(scan(dir.path(), &[path.to_string()]).unwrap().is_empty());
+}
 
 /// The domain written from pieces, so this file, which the gate scans like any other, does not hold it.
 fn wrong_domain() -> String {
@@ -569,7 +588,7 @@ fn the_tree_has_no_wrong_domain_but_in_the_line_the_list_is_written() {
     assert!(domains.hits.is_empty(), "{:#?}", domains.hits);
     assert!(domains.stale.is_empty(), "{:?}", domains.stale);
     let domain = wrong_domain();
-    assert_eq!(domains.exempt.iter().map(|h| (h.path.as_str(), h.domain)).collect::<Vec<_>>(), [("xtask/src/brands.rs", domain.as_str())]);
+    assert_eq!(domains.exempt.iter().map(|h| (h.path.as_str(), h.domain)).collect::<Vec<_>>(), [("xtask/src/release/brands.rs", domain.as_str())]);
 }
 
 /// A label the owner allows passes, as the literal it is, in the file that shows it. The name in other words, in an identifier, in
@@ -579,14 +598,8 @@ fn a_label_passes_and_the_name_in_other_words_or_an_identifier_fails() {
     let label = "Visio Drawing (.vsdx)";
     assert!(allowed_in(SAVE_KINDS).contains(&label));
     assert!(hits(SAVE_KINDS, &format!("const KIND: SaveKind = SaveKind {{ label: \"{label}\", extension: \"vsdx\" }};\n")).is_empty());
-    for (literal, why) in [
-        ("Save it as a Visio drawing", "other words"),
-        ("file.save_visio", "an identifier"),
-        ("visio_drawing", "an identifier"),
-        ("visio drawing (.vsdx)", "another case"),
-        ("Visio Drawing (.vsdx) for Visio", "the name again beside the label"),
-        ("Microsoft Visio Drawing (.vsdx)", "the company beside the label"),
-    ] {
+    for row in rows_for("label_use", 6) {
+        let (literal, why) = (row.get("input"), row.get("expected"));
         assert_eq!(hits(SAVE_KINDS, &format!("const L: &str = \"{literal}\";\n")).len(), 1, "{why}: {literal}");
     }
     // The label in a file it is not listed for.
@@ -613,7 +626,7 @@ fn the_trademark_line_passes_where_it_is_listed_and_nowhere_else() {
 /// The notice (owner, 2026-11-23: "a note about the OASIS OpenDocument format and that we are not affiliated with OASIS, LibreOffice or OpenOffice"): its first sentence is the one it has always
 /// had (the allowed use of the product's name); it says that OpenDocument Format is an OASIS Standard, whose marks LibreOffice and OpenOffice are, whose marks ArchiMate (owner, 2026-11-25: the
 /// architecture page names it, and the notice says whose it is), UML and BPMN are (that page names them too), that draw.io is a registered trademark of draw.io Ltd (0.2.4: the public
-/// text says the files DiaCraft writes are being tested by opening them in draw.io; owner, 2026-11-26: the Open dialog names draw.io diagrams, and the notice says whose mark
+/// text says the files DiaCraft writes are being tested by opening them in draw.io; the owner, 2026-11-26: the Open dialog names draw.io diagrams, and the notice says whose mark
 /// the name is), and that DiaCraft is not affiliated with or endorsed by the seven owners. The text
 /// is one paragraph, in NOTICE, the About box and every page's footer (`the_tree_holds_every_use_the_list_names` holds each place to it).
 #[test]
@@ -657,8 +670,10 @@ fn every_page_notice_and_the_about_box_say_whose_mark_excalidraw_is() {
     let root = xtask::root();
     let footer = format!("<p class=\"legal\">{TRADEMARK} {EXCALIDRAW_NOTICE}</p>");
     let files = xtask::repo_files(&root).unwrap();
-    let pages: Vec<&String> = files.iter().filter(|f| is_site_page(f)).collect();
-    assert!(pages.len() > xtask::brands::SITE_PAGES.len(), "the pages and the help's pages: {}", pages.len());
+    // A redirect page of a merged topic has no footer: it holds a title, a refresh and a canonical address only.
+    let redirect = |f: &str| xtask::pages::help::site::is_redirect(&std::fs::read_to_string(root.join(f)).unwrap());
+    let pages: Vec<&String> = files.iter().filter(|f| is_site_page(f) && !redirect(f)).collect();
+    assert!(pages.len() > xtask::release::brands::SITE_PAGES.len(), "the pages and the help's pages: {}", pages.len());
     for page in pages {
         let text = std::fs::read_to_string(root.join(page)).unwrap();
         assert_eq!(text.matches(&footer).count(), 1, "{page}: the footer's paragraph is the trademark line and the Excalidraw notice");
@@ -721,7 +736,7 @@ fn a_site_page_may_name_the_product_anywhere_and_no_other_file_may() {
         assert!(hits(page, &free).is_empty(), "{page}");
         assert_eq!(hits(page, &format!("<p>{name} by Microsoft, or Lucidchart</p>\n")), [(1, company), (1, "lucidchart")], "{page}");
         // The notice, which names the company, passes on a page the gate lists, and only there.
-        let listed = xtask::brands::SITE_PAGES.contains(&page);
+        let listed = xtask::release::brands::SITE_PAGES.contains(&page);
         assert_eq!(hits(page, &format!("<p class=\"legal\">{TRADEMARK}</p>\n")).is_empty(), listed, "{page}");
     }
     assert!(!hits("site/unlisted.html", &format!("<p class=\"legal\">{TRADEMARK}</p>\n")).is_empty());
@@ -750,8 +765,8 @@ fn a_site_page_may_name_the_product_anywhere_and_no_other_file_may() {
 fn the_sites_pages_name_the_product_and_pass() {
     let root = xtask::root();
     let files = xtask::repo_files(&root).unwrap();
-    let pages: Vec<&String> = files.iter().filter(|f| is_site_page(f) && !xtask::brands::is_help_page(f)).collect();
-    assert_eq!(pages.len(), xtask::brands::SITE_PAGES.len(), "{pages:?}");
+    let pages: Vec<&String> = files.iter().filter(|f| is_site_page(f) && !xtask::release::brands::is_help_page(f)).collect();
+    assert_eq!(pages.len(), xtask::release::brands::SITE_PAGES.len(), "{pages:?}");
     // A page of the help has the notice in its footer with no entry of its own, and no other vendor's name outside it.
     assert!(hits("site/help/a-topic.html", &format!("<p class=\"legal\">{TRADEMARK}</p>\n")).is_empty());
     assert!(!hits("site/help/a-topic.html", "<p>By Microsoft.</p>\n").is_empty());
@@ -764,7 +779,7 @@ fn the_sites_pages_name_the_product_and_pass() {
     }
 }
 
-// ---------- draw.io (owner, 2026-11-26: the Open dialog's filter names draw.io diagrams, once the terms of the name were read) ----------
+// ---------- draw.io (the owner, 2026-11-26: the Open dialog's filter names draw.io diagrams, once the terms of the name were read) ----------
 
 /// The name of the tool whose diagrams DiaCraft opens is a hit in a string of the program, in any case, as a whole word with its dot: its extension (`drawio`, `.dio`), and a word that
 /// only ends the same way, are none.
@@ -785,25 +800,14 @@ fn draw_io_is_a_hit_in_a_string_of_the_program_and_its_extension_is_not() {
 /// A name with a dot in it is one word, in the repository's check of names and in the site's (`has_word`): beside a letter or a digit it is no hit, and beside anything else it is.
 #[test]
 fn a_name_with_a_dot_is_one_whole_word() {
-    for (text, found) in [
-        ("draw.io", true),
-        ("a draw.io file", true),
-        ("(draw.io)", true),
-        ("draw.io-style", true),
-        ("draw.io, diagrams.net", true),
-        ("withdraw.io", false),
-        ("draw.iota", false),
-        ("drawio", false),
-        ("draw io", false),
-        ("draw.ios", false),
-        ("", false),
-    ] {
-        assert_eq!(xtask::brands::has_word(text, "draw.io"), found, "{text:?}");
+    for row in rows_for("whole_word", 11) {
+        let (text, found) = (row.get("input"), row.bool("expected"));
+        assert_eq!(xtask::release::brands::has_word(text, "draw.io"), found, "{text:?}");
     }
     assert!(
-        xtask::brands::has_word("a lucid b", "lucid")
-            && !xtask::brands::has_word("lucidity", "lucid")
-            && !xtask::brands::has_word("translucid", "lucid")
+        xtask::release::brands::has_word("a lucid b", "lucid")
+            && !xtask::release::brands::has_word("lucidity", "lucid")
+            && !xtask::release::brands::has_word("translucid", "lucid")
     );
 }
 
@@ -811,13 +815,13 @@ fn a_name_with_a_dot_is_one_whole_word() {
 /// engine's file commands: a literal that names the tool anywhere else, or beside the label in the same file, is a hit.
 #[test]
 fn the_label_of_the_open_filter_and_the_params_doc_are_uses_in_their_own_files_only() {
-    let (dialog, commands) = ("apps/diacraft/src/dialogs.rs", RUST);
+    let (dialog, commands) = ("crates/ui-egui/src/files/kinds.rs", RUST);
     let label = "draw.io diagrams (*.drawio, *.dio)";
     let doc = "a draw.io diagram (.drawio or .dio";
     assert!(PRODUCT_USES.contains(&(dialog, label)) && PRODUCT_USES.contains(&(commands, doc)));
     assert!(hits(dialog, &format!("const L: &str = \"{label}\";\n")).is_empty());
     assert_eq!(hits(dialog, &format!("const L: &str = \"{label} and draw.io\";\n")), [(1, "draw.io")], "a second mention is a hit");
-    assert_eq!(hits("apps/diacraft/src/other.rs", &format!("const L: &str = \"{label}\";\n")), [(1, "draw.io")]);
+    assert_eq!(hits("crates/ui-egui/src/files/other.rs", &format!("const L: &str = \"{label}\";\n")), [(1, "draw.io")]);
     assert!(hits(commands, &format!("const D: &str = \"or {doc}, and any file whose bytes are one\";\n")).is_empty());
     assert_eq!(hits(dialog, &format!("const D: &str = \"or {doc}\";\n")), [(1, "draw.io")], "the params doc's words are the engine's use only");
 }
@@ -877,7 +881,7 @@ fn the_tree_holds_every_use_the_list_names() {
     assert_eq!(stale_uses(&root, &files, PRODUCT_USES).unwrap(), Vec::<(String, String)>::new());
 }
 
-// ---------- the help tree (the design's section 11.3) ----------
+// ---------- the help tree ----------
 
 #[test]
 fn the_help_tree_and_its_catalogs_are_scanned_as_the_apps_text_and_a_site_only_field_may_name_the_product() {
@@ -925,4 +929,71 @@ fn a_text_of_product_uses_is_no_hit_in_a_help_file() {
     let found: Vec<(usize, &str)> =
         scan_text_with("help/topics/files/formats.md", &text, &[list.as_str()]).into_iter().map(|h| (h.line, h.term)).collect();
     assert_eq!(found, [(5, DENY[1])]);
+}
+
+/// The three root test trees hold test code only: unit tests, integration tests and Kani harnesses, whatever a file there is called. A folder of
+/// one of those names anywhere else is not a tree.
+#[test]
+fn every_file_of_the_three_test_trees_is_test_code() {
+    for path in [
+        "unit-tests/crates/a/src/b/tests.rs",
+        "unit-tests/crates/a/src/b/topic.rs",
+        "integration-tests/crates/a/it/main.rs",
+        "integration-tests/crates/a/it/canon/align.rs",
+        "integration-tests/crates/a/it/data.tsv",
+        "kani-tests/crates/a/src/lib/kani_proofs.rs",
+        "kani-tests/crates/a/src/zipdir/kani_k1.rs",
+    ] {
+        assert!(is_test_path(path), "{path}");
+    }
+    for path in ["crates/a/src/topic.rs", "docs/unit-tests/a.rs", "crates/a/integration-tests/b.rs", "unit-tests.rs"] {
+        assert!(!is_test_path(path), "{path}");
+    }
+}
+
+/// The window's translated words are read by a person as its English ones are, and so are the words the translators start from.
+#[test]
+fn a_vendor_name_in_the_translated_words_of_the_window_is_reported() {
+    for path in ["i18n/app/source.tsv", "i18n/app/locales/de/diacraft.tsv"] {
+        assert_eq!(hits(path, "ribbon\tOpen a drawing\tEine Lucidchart-Zeichnung öffnen\n"), [(1, "lucidchart")], "{path}");
+    }
+}
+
+/// The label that names the other diagram program keeps the name in every language. The name passes on no other row, and no other name on its row.
+#[test]
+fn a_translation_keeps_the_name_of_draw_io_that_its_english_text_holds() {
+    let (catalog, list) = ("i18n/app/locales/de/diacraft.tsv", "i18n/app/source.tsv");
+    assert!(hits(catalog, "ribbon\tCopy as draw.io Diagram\tAls draw.io-Diagramm kopieren\n").is_empty());
+    assert!(hits(list, "ribbon\tCopy as draw.io Diagram\tcrates/x/src/a.rs\tdraw.io is the name of another program.\n").is_empty());
+    assert!(hits(catalog, "\tOpen the draw.io file\tDie draw.io-Datei öffnen\n").is_empty(), "a row with no context");
+    assert_eq!(hits(catalog, "ribbon\tCopy as Diagram\tAls draw.io-Diagramm kopieren\n"), [(1, "draw.io")]);
+    assert_eq!(hits(catalog, "draw.io\tCopy\tKopieren\n"), [(1, "draw.io")], "the context is not the English text");
+    assert_eq!(hits(catalog, "ribbon\tCopy as draw.io Diagram\tWie in Lucidchart kopieren\n"), [(1, "lucidchart")]);
+    assert_eq!(hits("crates/x/src/words.tsv", "ribbon\tCopy as draw.io Diagram\tx\n"), [(1, "draw.io")], "the rule is the window's words'");
+}
+
+/// The words a sample diagram draws and the text of an icon's source are read by a person too; pictures and licence texts are not.
+#[test]
+fn a_vendor_name_in_a_sample_or_an_icon_is_reported() {
+    for path in ["samples/office.jsonl", "assets/icons/set/a.svg", "assets/icons/set/manifest.toml"] {
+        assert_eq!(kind_of(path), Some(Kind::Data), "{path}");
+        assert_eq!(hits(path, "A Lucidchart shape\n"), [(1, "lucidchart")], "{path}");
+    }
+    for path in ["assets/branding/cover.png", "assets/icons/set/LICENSE"] {
+        assert_eq!(kind_of(path), None, "{path}");
+    }
+}
+
+/// A folder of words that moved would leave the scan nothing to report, so the scan of this repository has a floor of the files it reads.
+#[test]
+fn the_scan_fails_where_it_reads_fewer_files_of_the_windows_words_than_the_tree_holds() {
+    let files = xtask::repo_files(&xtask::root()).unwrap();
+    enough_words(&files).unwrap();
+    let without: Vec<String> = files.into_iter().filter(|path| !path.starts_with(WORDS)).collect();
+    let error = enough_words(&without).unwrap_err();
+    assert!(error.contains("only 0 files of the window's words") && error.contains("fewer than 15"), "{error}");
+    let dir = crate::git_repo("brands-floor");
+    dir.write("notes.txt", "x\n");
+    let error = run_with_floor(dir.path()).unwrap_err();
+    assert!(error.contains("only 0 files of the window's words"), "{error}");
 }

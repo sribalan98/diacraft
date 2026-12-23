@@ -1,11 +1,16 @@
+//! The content types stream as a save makes it.
+
+use std::collections::{HashMap, HashSet};
 
 /// The rows of the content types: what each part is typed by.
 #[derive(Default)]
+pub(in crate::write) struct TypeBook {
     /// The `Default` rows: the two every package has, the held rows, and those the writer chose.
     pub defaults: Vec<(String, String)>,
     /// The `Default`s the writer chose and the type of each, by extension in lower case.
     chosen: HashMap<String, String>,
     /// The extensions of the `Default` rows the model holds: a part of such an extension is typed by an `Override`.
+    pub(super) held_defaults: HashSet<String>,
     pub overrides: Vec<(String, String)>,
     /// The thumbnails an edited save leaves out, whose `Default` rows stay.
     pub thumbnails: Vec<(String, String)>,
@@ -13,6 +18,9 @@
 
 impl TypeBook {
     /// How a part named `name` of type `ct` is typed: a `Default` of its extension (a row is made once), or an `Override` (`emit` says whether it is written: a part left out has no row of its own).
+    pub(super) fn part(&mut self, name: &str, ct: &str, emit: bool) {
+        crate::work::model_type();
+        let ct = if ct.is_empty() { crate::write::CT_OCTET } else { ct };
         let extension = extension_of(name);
         let by_default = match &extension {
             Some(ext) => self.by_default(ext, ct),
@@ -53,4 +61,3 @@ fn extension_of(name: &str) -> Option<String> {
     let (_, extension) = last.rsplit_once('.')?;
     (!extension.is_empty()).then(|| extension.to_ascii_lowercase())
 }
-

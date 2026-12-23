@@ -12,8 +12,8 @@ use diacraft_ui_egui::theme::Tokens;
 use egui::{Key, Modifiers, Shape};
 use serde_json::{Value as Json, json};
 
-use crate::editing::{at, drag_with, edit_window, frame_of, hold, key, shape_ids};
-use crate::selection_look::{AROUND_TWO, painted, three};
+use crate::edit::select_look::selection_look::{AROUND_TWO, painted, three};
+use crate::edit::text::editing::{at, drag_with, edit_window, frame_of, hold, key, shape_ids};
 use crate::support::{Rest, Window, button, fast_window, move_to, press, run_command};
 
 fn tool(w: &Window) -> String {
@@ -125,7 +125,7 @@ fn a_net_takes_the_shapes_wholly_inside_it_and_with_the_option_on_those_it_touch
     assert_eq!(w.state().ui_panics(), 0);
 }
 
-/// With the option off a net the old way (the shapes wholly inside it) still gives the shapes of V1: the rectangle and the diamond, not the ellipse.
+/// With the option off a net takes only the shapes wholly inside it, and so gives the shapes of V1: the rectangle and the diamond, not the ellipse.
 #[test]
 fn a_net_round_two_shapes_still_takes_those_two() {
     let (mut w, ids) = three();
@@ -138,10 +138,10 @@ fn a_net_round_two_shapes_still_takes_those_two() {
 /// Two rectangles, 1 at (2, 3) and 2 at (6, 2).
 fn two_rectangles() -> (Window, Vec<u32>) {
     let mut w = edit_window([1280.0, 900.0]);
-    crate::editing::drag_tile_to(&mut w, "Rectangle", 2.0, 3.0);
-    crate::editing::drag_tile_to(&mut w, "Rectangle", 6.0, 2.0);
+    crate::edit::text::editing::drag_tile_to(&mut w, "Rectangle", 2.0, 3.0);
+    crate::edit::text::editing::drag_tile_to(&mut w, "Rectangle", 6.0, 2.0);
     let ids = shape_ids(&w);
-    crate::editing::click_at(&mut w, 8.0, 1.5);
+    crate::edit::text::editing::click_at(&mut w, 8.0, 1.5);
     assert!(w.state().selection().is_empty());
     (w, ids)
 }
@@ -167,10 +167,10 @@ fn area_select_draws_a_net_from_a_press_on_a_shape_and_is_used_up_by_one_drag() 
 #[test]
 fn a_click_leaves_area_select_armed_and_escape_puts_it_down() {
     let (mut w, ids) = two_rectangles();
-    crate::editing::click_at(&mut w, 2.0, 3.0);
+    crate::edit::text::editing::click_at(&mut w, 2.0, 3.0);
     assert_eq!(w.state().selection(), &ids[..1], "the Pointer Tool selected rectangle 1");
     run_command(&mut w, "tool.area_select", json!({}));
-    crate::editing::click_at(&mut w, 8.0, 1.5);
+    crate::edit::text::editing::click_at(&mut w, 8.0, 1.5);
     assert_eq!(tool(&w), "area_select", "no drag, so the mode is still on");
     key(&mut w, Key::Escape, Modifiers::NONE);
     assert_eq!(tool(&w), "pointer");
@@ -233,7 +233,7 @@ fn the_option_applies_to_the_lasso_as_it_does_to_the_net() {
 #[test]
 fn a_lasso_with_shift_adds_to_the_selection() {
     let (mut w, ids) = three();
-    crate::editing::click_at(&mut w, 5.0, 3.0);
+    crate::edit::text::editing::click_at(&mut w, 5.0, 3.0);
     assert_eq!(w.state().selection(), &ids[2..]);
     run_command(&mut w, "tool.lasso_select", json!({}));
     stroke(&mut w, &[(1.6, 5.0), (4.4, 5.0), (4.4, 7.0), (1.6, 7.0)], Modifiers::SHIFT);

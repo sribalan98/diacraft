@@ -5,8 +5,8 @@ use diacraft_doc::{CellAddr, CellName, Owner, Resolver, SheetRef};
 use diacraft_engine::Session;
 use serde_json::json;
 
-use crate::edit::{doc, id_of};
-use crate::protect::{box_at, set};
+use crate::draw::protect::protect::{box_at, set};
+use crate::draw::shapes::edit::{doc, id_of};
 use crate::{blank_session, run};
 
 /// The page's x of the middle of shape `id`.

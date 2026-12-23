@@ -1,6 +1,18 @@
+//! The attributes of one start tag, found and changed in place: a value is replaced between its quotes, an attribute
+//! taken out goes with the white space before it, and one added follows the tag's last attribute; nothing else of the tag moves.
+//!
+//! Names are found by namespace and not by prefix, as the reader finds them (`read/values/names/attrs.rs`), so a file that binds `svg` to the W3C URI
+//! has its `svg:x` found under the name it has. A name the writer adds is never written under a prefix the file binds to
+//! another URI: it takes the least prefix bound in scope to ODF's namespace, or declares that namespace once on the tag under a prefix of its own,
+//! `svg1`, `svg2`, ... ([`Splicer::declare`]). Only attributes the ownership table owns are written ([`owns`]).
 
 use diacraft_container::xml_scan::{AttrSpan, TagParts, tag_attributes};
 
+use super::super::markup::scan::{DRAW_URI, SVG_URI, Scopes};
+use super::super::{WriteError, WriteWork};
+use super::{Splicer, escape_value, escaped_len};
+use crate::read::values::names::Ns;
+use crate::write::elements::own::owns;
 
 /// The attributes of a start tag.
 pub(crate) struct TagEdit<'a> {
@@ -82,6 +94,8 @@ impl<'a> TagEdit<'a> {
 
     /// The value of the attribute at `at` **as the reader reads it** (XML 1.0 section 3.3.3, `diacraft_container::xml`): each literal tab, line feed and carriage return
     /// (a `CR LF` is one) is a space, and the references are then resolved, so a tab written as `&#9;` stays one. [`TagEdit::text`] keeps a literal tab a tab, which is
+    /// the text of the bytes and not the name the reader gives the shape: an id written with a tab was `&#9;`, which the reader keeps, and
+    /// the shape's own `id<TAB>9` was `id 9` to it. The work is the value's length, which the tag's scan counted.
     pub(crate) fn read_text(&self, at: usize) -> String {
         let raw = self.spans.get(at).and_then(|a| self.bytes.get(a.value.0..a.value.1)).unwrap_or_default();
         let mut spaced: Vec<u8> = Vec::with_capacity(raw.len());
@@ -100,9 +114,14 @@ impl<'a> TagEdit<'a> {
     }
 
     /// Replaces the value of the attribute at `at`, in its own quotes. The attribute is the file's own, and keeps the name and the binding it has:
+    /// where the file binds `svg` to the W3C namespace, a `svg:width` is replaced under that binding (this edits what the file already says; the rule
+    /// that a name stands under ODF's own namespace governs only the attributes the writer adds, [`TagEdit::add`]).
     pub(crate) fn set(&self, splicer: &mut Splicer<'_>, at: usize, text: &str) -> Result<(), WriteError> {
         let a = self.spans.get(at).ok_or(WriteError::Mismatch("an attribute that is not on the tag"))?;
         self.check_owned(at, a)?;
+        let text = crate::fault::text(text);
+        splicer.replace(a.value.0, a.value.1, escape_value(&text, a.quote));
+        if crate::fault::repeated() {
             splicer.insert(self.parts.attrs_end, format!(" {}=\"1cm\"", self.name(a)));
         }
         let local = self.name(a).rsplit(':').next().unwrap_or_default();
@@ -128,6 +147,24 @@ impl<'a> TagEdit<'a> {
         Ok(())
     }
 
+    /// The tag as the file writes it, but for the attributes at `gone`, each taken out with the white space before it: `None` for a tag that is not text.
+    pub(crate) fn without(&self, gone: &[usize]) -> Option<String> {
+        let mut spans: Vec<&AttrSpan> = gone.iter().filter_map(|at| self.spans.get(*at)).collect();
+        spans.sort_unstable_by_key(|a| a.lead);
+        let mut out = String::new();
+        let mut from = self.open_at;
+        for a in spans {
+            out.push_str(std::str::from_utf8(self.bytes.get(from..a.lead)?).ok()?);
+            from = a.end;
+        }
+        // (The tag ends at its `>`, which the attributes' end is the last place before that a quote may hide.)
+        let rest = self.bytes.get(from..)?;
+        let past = self.parts.attrs_end.checked_sub(from)?;
+        let end = rest.iter().skip(past).position(|b| *b == b'>')?.checked_add(past)?.checked_add(1)?;
+        out.push_str(std::str::from_utf8(rest.get(..end)?).ok()?);
+        Some(out)
+    }
+
     /// Refuses an attribute the table does not own: the name written as the table spells it, by ODF's conventional prefix.
     fn check_owned(&self, at: usize, a: &AttrSpan) -> Result<(), WriteError> {
         let name = self.name(a);
@@ -147,8 +184,8 @@ impl<'a> TagEdit<'a> {
     }
 
     /// Adds `xml:id` valued `text` after the tag's last attribute (the prefix `xml` is bound without a declaration), unless the tag has one.
-    pub(crate) fn add_xml_id(&mut self, splicer: &mut Splicer<'_>, text: &str) -> Result<(), WriteError> {
-        let (spans, _) = (&self.spans, ());
+    pub(crate) fn add_xml_id(&self, splicer: &mut Splicer<'_>, text: &str) -> Result<(), WriteError> {
+        let spans = &self.spans;
         let has = spans.iter().any(|a| self.bytes.get(a.name.0..a.name.1) == Some(b"xml:id".as_slice()));
         if has {
             return Err(WriteError::Mismatch("an attribute the tag already has is not added again"));
@@ -186,6 +223,7 @@ impl<'a> TagEdit<'a> {
                     // **Once for the tag**: the editor makes one `TagEdit` for each edit of a shape, and the splicer knows what the edits before this one declared on the tag.
                     if splicer.declare(self.open_at, self.parts.attrs_end, &fresh, uri) {
                         work.attributes_written = work.attributes_written.saturating_add(1);
+                        if crate::fault::declared_twice() {
                             splicer.insert(self.parts.attrs_end, format!(" xmlns:{fresh}=\"{uri}\""));
                         }
                     }
@@ -194,6 +232,9 @@ impl<'a> TagEdit<'a> {
                 }
             },
         };
+        let text = crate::fault::text(text);
+        splicer.insert(self.parts.attrs_end, format!(" {prefix}:{local}=\"{}\"", escape_value(&text, b'"')));
+        if crate::fault::repeated() {
             splicer.insert(self.parts.attrs_end, format!(" {prefix}:{local}=\"1cm\""));
         }
         if self.track {
@@ -223,3 +264,15 @@ fn conventional(ns: Ns) -> Option<(&'static str, &'static str)> {
     match ns {
         Ns::Draw => Some(("draw", DRAW_URI)),
         Ns::Svg => Some(("svg", SVG_URI)),
+        Ns::Fo => Some(("fo", super::super::markup::scan::FO_URI)),
+        Ns::Style => Some(("style", super::super::markup::scan::STYLE_URI)),
+        Ns::Text => Some(("text", super::super::markup::scan::TEXT_URI)),
+        Ns::Dr3d => Some(("dr3d", super::super::markup::scan::DR3D_URI)),
+        Ns::Diacraft => Some((crate::ext::names::PREFIX, super::super::markup::scan::DIACRAFT_URI)),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/odg/src/write/splice/attrs/tests.rs"]
+mod tests;

@@ -1,3 +1,4 @@
+use super::chain::{fill_formula, text_formula};
 use super::*;
 
 #[test]
@@ -18,6 +19,7 @@ fn the_theme_of_an_rgb_colour_is_read_and_shown_as_the_reference_showed_it() {
     }
     assert_eq!(shown(191, 64, 64), Rgb(253, 0, 0));
     assert_eq!(shown(191, 159, 64), Rgb(253, 190, 0));
+    // The first sixteen rows of the generator, as the owner checked them: each base, and the colour it shows (rows 4 and 6 give 63 where the reference read 64).
     let rows = [
         ((191, 64, 64), (253, 0, 0)),
         ((191, 159, 64), (253, 190, 0)),
@@ -90,8 +92,8 @@ fn a_range_row_with_no_fill_is_the_themes_fill_mixed_with_white_by_its_place_and
     assert_eq!(swatch_word(&unique, 2), "");
     let coloured = Assignment { fill: "#00ff00".to_owned(), text_color: Some("#112233".to_owned()), ..range };
     assert_eq!(fill_formula(&coloured, 0).as_deref(), Some("RGB(0,255,0)"));
-    assert_eq!(text_formula(&coloured, 0).as_deref(), Some("RGB(17,34,51)"));
-    assert_eq!(text_formula(&Assignment { text_color: None, ..coloured }, 0), None, "Use Default sets no text colour");
+    assert_eq!(text_formula(&coloured).as_deref(), Some("RGB(17,34,51)"));
+    assert_eq!(text_formula(&Assignment { text_color: None, ..coloured }), None, "Use Default sets no text colour");
 }
 
 #[test]
@@ -106,11 +108,13 @@ fn the_formulas_of_the_assignments_are_one_if_for_each_in_table_order_and_the_ol
     // A field the shape lacks gives no chain.
     assert_eq!(fill_chain(&[item("{Status}", vec![on("On", "#00ff00")])], &fields, "RGB(1,2,3)"), None);
     // An expression's value is read from its row, as a number or a text.
+    let chain = fill_chain(&[item("A+1", vec![on("On", "#00ff00"), on("5", "Theme(RGB(191, 64, 64))")])], &fields, "RGB(1,2,3)").expect("a chain");
+    assert!(chain.more.is_empty(), "two rows stand in one formula");
     assert_eq!(
-        chain,
+        chain.formula,
         "IF(STRSAME(User.DiaCraftDgValue1,\"On\"),RGB(0,255,0),IF(IF(NOT(ISERRVALUE(User.DiaCraftDgValue1+0)),User.DiaCraftDgValue1=5,STRSAME(User.DiaCraftDgValue1,\"5\")),RGB(253,0,0),RGB(1,2,3)))"
     );
-    assert!(diacraft_formula::parse(&chain).ast.is_ok());
+    assert!(diacraft_formula::parse(&chain.formula).ast.is_ok());
 }
 
 #[test]

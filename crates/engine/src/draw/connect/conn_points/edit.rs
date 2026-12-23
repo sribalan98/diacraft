@@ -1,4 +1,4 @@
-//! The edit: doubling and halving the connection points of the shapes a call names (design §3 to §9).
+//! The edit: doubling and halving the connection points of the shapes a call names.
 //!
 //! **Two steps, read and then write.** [`prepare`] reads every shape the call names and works out, for each, what the call would do: the points a doubling makes (their places,
 //! formulas, ways out and rows), the points a halving takes and the glue it keeps; every budget is charged there, and a call that can change nothing is refused in words. Only then
@@ -7,6 +7,8 @@
 //!
 //! **A shape that cannot be changed is told, not refused as a call**: a group, a line, a connector, a shape on a locked layer, a shape past a cap of its own. The call
 //! is refused only when no shape is changed, with every reason.
+
+pub(super) use crate::draw::conn_refs::which_of;
 
 use std::collections::hash_map::Entry;
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -33,7 +35,7 @@ use crate::draw::conn_refs::{Fate, MAX_SCAN_BYTES, MAX_SCAN_CELLS, Place, RowEnt
 use crate::draw::connectors::TO_PART_BASE;
 use crate::draw::glue::WHOLE_SHAPE;
 use crate::draw::{Named, Problem, Which, page_mut, require_page, scan, settle, write_cells};
-use crate::stencil::number_text;
+use crate::stencil::{length_cell, number_text};
 
 /// How close two places must be for a point stored as a formula to stand where the edge says (inches).
 const PLACE_TOLERANCE: f64 = 1.0e-6;
@@ -138,15 +140,6 @@ struct Connectors {
     found: Named,
 }
 
-/// Which end a `Connect` row is of, by the cell it names.
-pub(super) fn which_of(from_cell: Option<&str>) -> Option<Which> {
-    match from_cell {
-        Some("BeginX" | "BeginY") => Some(Which::Begin),
-        Some("EndX" | "EndY") => Some(Which::End),
-        _ => None,
-    }
-}
-
 /// A `Connect` row to a point of a shape, in the page's order.
 #[derive(Clone, Copy, Debug)]
 struct GluedEnd {
@@ -174,6 +167,8 @@ struct Prepared {
     jobs: Vec<Job>,
     scale_note: Option<String>,
     work: super::OutlineWork,
+}
+
 impl Glue {
     fn of(doc: &Document, page: u32, shapes: &HashSet<u32>) -> Glue {
         let mut glue = Glue::default();
@@ -325,15 +320,6 @@ fn rounded(v: f64) -> f64 {
     if r == 0.0 || !r.is_finite() { 0.0 } else { r }
 }
 
-/// A cell holding a length in inches: its formula, if it has one, and its value.
-fn length_cell(b: &Blended) -> Cell {
-    let value = Value::from_text(&number_text(b.value));
-    match &b.formula {
-        Some(formula) => Cell::with_formula(formula, Some(value)).with_unit("IN"),
-        None => Cell::constant(value).with_unit("IN"),
-    }
-}
-
 fn plain_cell(n: f64) -> Cell {
     Cell::constant(Value::from_text(&number_text(n)))
 }
@@ -346,8 +332,8 @@ fn row_of(key: &RowKey, p: &NewPoint) -> Row {
         RowKey::Name(name) => row.name = Some(Arc::clone(name)),
     }
     for (name, cell) in [
-        ("X", length_cell(&p.x)),
-        ("Y", length_cell(&p.y)),
+        ("X", length_cell(p.x.formula.as_deref(), p.x.value)),
+        ("Y", length_cell(p.y.formula.as_deref(), p.y.value)),
         ("DirX", plain_cell(p.dir.0)),
         ("DirY", plain_cell(p.dir.1)),
         ("Type", plain_cell(p.kind)),
@@ -716,8 +702,6 @@ fn plan_halve(q: &Query<'_>, loaded: &Loaded, targets: &Targets, connectors: &Co
         follow: 0,
     };
     Ok((change, Outcome::Changed(Box::new(job))))
-}
-
 }
 
 /// The words of a call that changes nothing: every reason (§8.1).

@@ -1,6 +1,12 @@
+//! The file's colour table.
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
 /// The colours of the file whose numbers the fixed palette names otherwise.
 #[derive(Debug, Default)]
 pub(crate) struct Palette {
+    pub(super) changed: BTreeMap<u32, Arc<str>>,
 }
 
 impl Palette {
@@ -9,4 +15,3 @@ impl Palette {
         self.changed.get(&index)
     }
 }
-

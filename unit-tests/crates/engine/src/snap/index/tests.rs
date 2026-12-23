@@ -9,6 +9,7 @@ fn turned_corners(w: f64, h: f64, degrees: f64) -> [P; 4] {
 
 #[test]
 fn a_box_is_turned_when_its_sides_are_square_to_each_other_and_not_square_to_the_page_by_more_than_a_tolerance() {
+    assert!(is_turned(&turned_corners(2.0, 1.0, 30.0)) && is_turned(&turned_corners(2.0, 1.0, -30.0)) && is_turned(&turned_corners(1.0, 2.0, 135.0)));
     for degrees in [0.0, 90.0, 180.0, 270.0, 360.0, -90.0] {
         assert!(!is_turned(&turned_corners(2.0, 1.0, degrees)), "{degrees}");
     }
@@ -188,6 +189,7 @@ fn a_huge_shape_is_a_big_one_and_found_by_every_query() {
 
 #[test]
 fn many_big_shapes_are_all_in_the_index_and_found_by_the_window_they_meet() {
+    // Every big shape is in the index, past 256 as well.
     let n = 300u32;
     let items: Vec<Item> = (0..n).map(|i| item(i, -1000.0, -1000.0, 2000.0 + f64::from(i), 2000.0)).collect();
     let index = index_of(items);
@@ -252,11 +254,13 @@ fn a_window_wider_than_the_bound_costs_the_bound_not_the_width() {
 }
 
 /// A shape of a themed page draws the line its theme gives it, and the index says so. Its `LinePattern` holds the theme's marker, read as the
+/// picture reads it: read as 0, every shape of a Basic Flowchart drawing would be one with no line, and be passed over by the alignment of the adopted policy.
 #[test]
 fn a_shape_whose_line_the_theme_gives_draws_a_line() {
     let mut s = crate::Session::new();
     s.execute("file.new", &serde_json::json!({"template": "basic_flowchart", "units": "us"})).unwrap();
     let page = s.document().unwrap().first_foreground_page().unwrap().id;
+    let made = s.execute("shape.drop", &serde_json::json!({"master": "Process", "stencil": "flowchart", "page": page, "x": 3.0, "y": 3.0})).unwrap();
     let id = u32::try_from(made["id"].as_u64().unwrap()).unwrap();
     let index = ShapeIndex::build(s.document().unwrap(), page, 1.0, MAX_INDEXED);
     assert!(index.find(id).unwrap().line, "the Process draws its theme's line");

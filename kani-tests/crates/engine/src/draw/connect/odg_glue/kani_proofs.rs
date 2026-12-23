@@ -1,6 +1,12 @@
+//! Kani harnesses of the glue of a standard connector's ends: the page axis a glue point leaves its shape by, its number, and the better of two routes.
+
+use super::{Route, better};
+
 /// The tolerance of `odg_glue` (`EPS`).
 const GLUE_EPS: f64 = 1.0e-9;
 
+/// `better` of two routes given by whether each is across too narrow a gap, whether it passes near a shape, and its cost.
+fn better_of(x: (bool, bool, f64), y: (bool, bool, f64)) -> Option<bool> {
     let route = |(narrow, near, cost): (bool, bool, f64)| Route { narrow, near, cost, ends: 0.0, across: None };
     better(&route(x), &route(y))
 }
@@ -9,8 +15,11 @@ const GLUE_EPS: f64 = 1.0e-9;
 /// direction that is not finite or of no length; else first a page axis, of one unit along `x` or along `y`, **along which the direction goes** (its part there has the axis's sign
 /// and is not 0), along the larger part when they differ, and the other axis too only when the two parts are the same within the tolerance (at most three billionths of the larger, or
 /// of an inch for a short one); and the number of each axis is its side: 0 up, 1 right, 2 down, 3 left, one number for each axis. Every direction has a number of the four.
+/// **It holds for the largest parts too**: a direction whose two parts add up past the largest number (1.56E308 and 2.39E307) has a finite tolerance (the parts are halved
+/// before they are added) and leaves by one axis, not both.
 #[kani::proof]
 fn a_glue_point_leaves_by_the_page_axis_its_direction_goes_along_and_both_only_on_a_diagonal() {
+    use super::{axes_of, id_of};
     let v: (f64, f64) = (kani::any(), kani::any());
     let got = axes_of(v);
     let (ax, ay) = (v.0.abs(), v.1.abs());
@@ -83,4 +92,3 @@ fn of_two_routes_the_one_across_no_narrow_gap_then_away_from_shapes_then_cheaper
     // (no route is ever better than one that is better than it), and the law above holds.
     kani::cover!(xy.is_some() & yx.is_none(), "two routes told apart one way and as good the other");
 }
-

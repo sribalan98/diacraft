@@ -1,14 +1,14 @@
 //! A package whose master parts are read when they are asked for.
 //!
-//! [`LazyPackage::open`] reads the ZIP's central directory, `mimetype`, `manifest.xml` and `document.xml`, under the limits of [`read`](super::read), and keeps the
-//! bytes of the file, which are compressed. **No master part is inflated until [`LazyPackage::master`] asks for it**, and the masters most recently used are kept,
-//! at most [`CACHED_MASTERS`] of them and [`CACHED_BYTES`] of model: a master that alone is larger is given and not kept. [`LazyPackage::open_checked`] also reads
-//! every other part once, a part at a time, and lets each go: for a file a person opens, whose listing needs each master and which is refused when any part of it
-//! is damaged, as a whole read refuses it.
-//!
-//! **Every byte is hostile here too.** The directory is judged once and never again ([`Detached`]); each part is held to the part cap, and decoded under a budget of
-//! its own made of the same pools as a whole read's; the items of the parts a checked open reads are summed against what one open may read; and every master is
-//! held to the model's caps before it is given.
+//! [`LazyPackage::open`] reads the ZIP's central directory, `mimetype`, `manifest.xml` and `document.xml` under the limits of
+//! [`read`](super::read), and keeps the file's compressed bytes. **No master part is inflated until [`LazyPackage::master`] asks for it**,
+//! and the masters most recently used are kept, at most [`CACHED_MASTERS`] of them and [`CACHED_BYTES`] of model: a master that alone is
+//! larger is given and not kept. [`LazyPackage::open_checked`] also reads every other part once, a part at a time, for a file a person
+//! opens, which is refused when any part of it is damaged, as a whole read refuses it. **Every byte is hostile here too**: the directory
+//! is judged once ([`Detached`]), each part is held to the part cap and decoded under a budget made of a whole read's pools, the items
+//! of the parts a checked open reads are summed against what one open may read, and every master is held to the model's caps.
+
+mod fixed;
 
 use std::borrow::Cow;
 use std::cell::RefCell;
@@ -19,15 +19,17 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use diacraft_container::Work;
 use diacraft_container::zip::{Archive, Detached};
 use diacraft_doc::{Document, Master, SharedVec};
-use diacraft_sheetxml::model::{Budget, CodecError, DecodeNote, PartContext, decode_document_part, decode_master_part, decode_page_part, part_lists};
+use diacraft_sheetxml::model::{Budget, CodecError, DecodeNote, PartContext, decode_document_part, decode_page_part, part_lists};
 
-use super::{Blobs, Package, Plan, ReadNote, Record, read_manifest, read_notes};
+use super::{Blobs, Package, Plan, ReadNote, read_manifest, read_notes};
 use crate::error::NativeError;
 use crate::kind::{Kind, Sniffed, sniff_bytes};
-use crate::limits::{Limits, Pools, pools};
+use crate::limits::{Limits, pools};
 use crate::manifest;
 use crate::names::{DOCUMENT, NativeJudge};
 use crate::state::{self, highest_ids};
+
+use fixed::Fixed;
 
 /// The most parsed masters a package keeps.
 pub const CACHED_MASTERS: usize = 32;
@@ -63,15 +65,6 @@ struct Live {
     inflated: u64,
 }
 
-/// What every read of a part is made with: fixed once the document part is read.
-struct Fixed {
-    bytes: Cow<'static, [u8]>,
-    limits: diacraft_container::Limits,
-    pools: Pools,
-    records: Arc<HashMap<u32, Record>>,
-    context: PartContext,
-}
-
 /// A package opened without its pages and masters: see the module's documentation.
 pub struct LazyPackage {
     fixed: Fixed,
@@ -93,19 +86,9 @@ pub struct LazyPackage {
 /// go when the call returns, unless the caller keeps it.
 pub type Visit<'v> = dyn FnMut(&Document, usize, &Arc<Master>) + 'v;
 
-
 /// The blobs inflated so far, by number.
 type Loaded = HashMap<u32, Arc<[u8]>>;
 
-/// What one read of a part spent of its budget.
-struct Spent {
-    /// Bytes of model and of blobs.
-    bytes: u64,
-    items: u64,
-    fn with_package<T>(&self, live: &mut Live, with: impl FnOnce(&RefCell<Package<'_>>) -> Result<T, NativeError>) -> Result<T, NativeError> {
-    fn budget(&self, items: u64) -> Budget {
-    fn part<T>(
-    fn master(
 impl LazyPackage {
     /// Reads the directory, `mimetype`, the manifest and the document part of `bytes` within `limits`. No page or master part is inflated.
     ///
@@ -337,10 +320,11 @@ impl LazyPackage {
     pub fn cached(&self) -> CacheUse {
         let live = self.live();
         CacheUse { masters: live.cache.len(), bytes: live.cache_bytes }
+    }
+}
+
 impl fmt::Debug for LazyPackage {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("LazyPackage").field("kind", &self.kind).field("masters", &self.masters.len()).finish_non_exhaustive()
-    }
-}
     }
 }

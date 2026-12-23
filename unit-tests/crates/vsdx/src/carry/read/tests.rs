@@ -67,3 +67,5 @@ fn a_put_that_adds_nothing_to_the_text_or_the_foreign_data_is_charged_nothing_fo
     shell.foreign = Some(Arc::new(put));
     let (steps, _) = copy_cost(&mut SheetStamps::default(), &shape_copies(&foreign_target, &shell));
     assert!(steps >= 300, "the entries of the foreign data's slot: {steps}");
+    assert_eq!(copy_cost(&mut SheetStamps::default(), &shape_copies(&foreign_target, &Shape::new(1))).0, 1, "and nothing when the shell has none");
+}

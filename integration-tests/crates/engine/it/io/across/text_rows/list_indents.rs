@@ -1,7 +1,7 @@
 //! The source paragraph and its enclosing list level can each state their own indentation.
 
 use super::{BULLETS, Dir, below, opened, said_by, saved_as};
-use crate::odg_build::{Drawing, part_of};
+use crate::support::odg_build::{Drawing, part_of};
 use diacraft_container::xml::{self, El};
 
 // Distinct words so the reader comparison can identify all 44 positions, even on wrapped lines.
@@ -122,7 +122,7 @@ fn an_indent_edit_uses_the_new_cell_once_and_keeps_the_neighbour() {
     let source = drawing("", &format!(r#"{INDENTS} fo:margin-top="0.3cm""#), BULLETS);
     saved_as(&mut opened(&dir.write("source.odg", &source)), &dir, "mid.diacraft");
     let mut s = opened(&dir.path("mid.diacraft"));
-    let id = crate::edit::doc(&s).pages.get(0).unwrap().shapes.get(0).unwrap().id;
+    let id = crate::draw::shapes::edit::doc(&s).pages.get(0).unwrap().shapes.get(0).unwrap().id;
     let start = TITLE.len() + FIRST.len() + 2;
     crate::run(&mut s, "text.format", serde_json::json!({"ids": [id], "start": start, "end": start + 1, "indent": "increase"}));
     let content = part_of(&saved_as(&mut s, &dir, "edited.odg"), "content.xml");

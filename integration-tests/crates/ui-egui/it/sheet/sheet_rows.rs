@@ -4,15 +4,15 @@
 //! The design is the ShapeSheet window's (5.8 for Edit Formula, 5.12 for the rows and sections, 5.13 for the tab) and the spec of the window is
 //! (for what Insert Section lists and where Insert Row puts a row, R24 for the Editing group, R42 for Ctrl+E). The window adds and
 //! deletes rows and sections only through the engine's `sheet.add_row`, `sheet.delete_row`, `sheet.add_section` and `sheet.delete_section`; what a test asks of the engine's own
-//! rules is what `crates/engine/tests/it/sheet_rows.rs` holds, and these tests hold what the window sends, greys, shows and says.
+//! rules is what `integration-tests/crates/engine/it/sheetview/sheet_rows.rs` holds, and these tests hold what the window sends, greys, shows and says.
 
 use diacraft_doc::{DISPLAY_ORDER, RowKey};
 use diacraft_testkit::build::{DocBuilder, MasterBuilder, PageBuilder, ShapeBuilder};
 use egui::{Event, Key, Modifiers, Rect};
 use serde_json::{Value, json};
 
-use crate::sheet_window::{geometry_shape, is_drawn, one_page, open_shape, overlaps, rect_of, right_click, sheet, window_on};
-use crate::support::{Rest, Window, press, run_command};
+use crate::sheet::sheet_window::{geometry_shape, is_drawn, one_page, open_shape, overlaps, rect_of, right_click, sheet, window_on};
+use crate::support::{Rest, Window, click, press, run_command};
 
 // ---- the windows these tests open and the keys they press ------------------------------------------------------------------------------
 
@@ -124,7 +124,7 @@ fn card(w: &Window) -> Value {
     sheet(w)["card"].clone()
 }
 
-// ---- Insert Section (design 5.12) ------------------------------------------------------------------------------------------
+// ---- Insert Section ------------------------------------------------------------------------------------------
 
 /// The labels a card of Insert Section lists for any sheet: every section a sheet of some kind can take, with a Geometry section as the three kinds it comes in.
 fn insertable_somewhere() -> Vec<String> {
@@ -419,6 +419,41 @@ fn a_right_click_on_a_row_number_or_a_header_opens_the_menu_for_it() {
     assert!(!enabled(&w, "sheet.menu.Delete Row"), "a header is no row");
 }
 
+/// A right click on a row while a cell of another row is edited commits the edit first, as a press there does, and the menu acts on the row under the pointer.
+#[test]
+fn a_right_click_with_an_edit_open_commits_it_and_the_menu_is_for_the_row_under_the_pointer() {
+    let mut w = sheet_of(rich(), [1400.0, 900.0]);
+    select_cell(&mut w, "Scratch.A1");
+    typed(&mut w, "5");
+    assert!(sheet(&w)["edit"].is_object(), "typing opened an edit of A1: {}", sheet(&w)["edit"]);
+    let at = rect_of(&w, "sheet.row.Scratch.2").center();
+    right_click(&mut w, at);
+    assert!(is_drawn(&w, "sheet.menu.Delete Row"), "the menu is open");
+    press(&mut w, "sheet.menu.Delete Row");
+    w.rest();
+    assert_eq!(sent(&w, "sheet.set_cell").len(), 1, "the edit was committed");
+    assert_eq!(
+        sent(&w, "sheet.delete_row")[0].1,
+        json!({"id": 10, "page": 1, "section": "Scratch", "row": 2}),
+        "Delete Row takes the row the menu was opened on, not the row that was edited"
+    );
+}
+
+/// A right click on a row while an edit the engine refuses is open keeps the edit with its text, selects no row and opens no menu.
+#[test]
+fn a_right_click_with_a_refused_edit_open_keeps_it_and_opens_no_menu() {
+    let mut w = sheet_of(rich(), [1400.0, 900.0]);
+    select_cell(&mut w, "Scratch.A1");
+    typed(&mut w, "1/");
+    assert!(sheet(&w)["edit"].is_object(), "typing opened an edit of A1: {}", sheet(&w)["edit"]);
+    let at = rect_of(&w, "sheet.row.Scratch.2").center();
+    right_click(&mut w, at);
+    assert_eq!(sheet(&w)["edit"]["text"], json!("1/"), "the refused edit stays open with its text: {}", sheet(&w)["edit"]);
+    assert_eq!(sheet(&w)["menu"], json!(false), "no menu is open");
+    assert!(!is_drawn(&w, "sheet.menu.Delete Row"), "no menu is drawn");
+    assert_eq!(selected(&w)["row"], json!(0), "the selection stays on the edited row: {}", selected(&w));
+}
+
 /// Delete (Rows) deletes the selected row with `sheet.delete_row`: the rows below move up, the selection stays in its place, and one undo brings the row back.
 #[test]
 fn delete_row_deletes_the_selected_row() {
@@ -483,7 +518,7 @@ fn an_edit_that_is_open_is_committed_before_a_row_is_inserted_and_a_refused_one_
 
 // ---- refusals (the engine's own) ---------------------------------------------------------------------------------
 
-/// Each refusal of greys its control, with the engine's words: the rows the text makes, a section that cannot go.
+/// Each refusal of a section or a row greys its control, with the engine's words: the rows the text makes, a section that cannot go.
 #[test]
 fn each_refusal_of_sheet_rows_1_greys_its_control_with_the_engines_words() {
     let shape = ShapeBuilder::new(10)
@@ -897,4 +932,51 @@ fn the_sections_rows_and_editing_groups_are_drawn_and_named() {
         ],
         "a Scratch row selected: a row, not a cell"
     );
+}
+
+// ---- the scroll bar of the list --------------------------------------------------------------------------------------------------------
+
+/// A press in the track of the scroll bar, below the thumb or above it, moves the list a page.
+#[test]
+fn a_press_in_the_track_of_the_scroll_bar_moves_the_list_a_page() {
+    let mut w = sheet_of(geometry_shape(10, 5_000), [1400.0, 900.0]);
+    let first = |w: &Window| sheet(w)["first"].as_u64().unwrap();
+    let on_view = sheet(&w)["visible"][1].as_u64().unwrap() - sheet(&w)["visible"][0].as_u64().unwrap();
+    assert_eq!(first(&w), 0, "the list is at its top");
+    let track = rect_of(&w, "sheet.scroll");
+    click(&mut w, track.center());
+    w.rest();
+    let paged = first(&w);
+    assert!(paged > 0 && paged <= on_view, "a press below the thumb moves down a page of {on_view} lines, not to line {paged}");
+    click(&mut w, track.center());
+    w.rest();
+    assert!(first(&w) > paged, "and another press another page");
+}
+
+/// A press in the track of the horizontal scroll bar, right of the thumb, moves the table sideways a page.
+#[test]
+fn a_press_in_the_track_of_the_horizontal_scroll_bar_moves_the_table_a_page() {
+    let long = "a long cell value that makes the column as wide as it may be ".repeat(2);
+    let key = RowKey::name("Cost");
+    let shape = ShapeBuilder::new(10)
+        .cell("Width", "2")
+        .cell("Height", "1")
+        .cell("PinX", "4")
+        .cell("PinY", "4")
+        .row_cell("Property", None, key.clone(), "Label", &long)
+        .row_cell("Property", None, key.clone(), "Prompt", &long)
+        .row_cell("Property", None, key.clone(), "Value", &long)
+        .row_cell("Property", None, key, "Format", &long);
+    let mut w = window_on(one_page(shape), [400.0, 800.0]);
+    open_shape(&mut w, 10);
+    select_cell(&mut w, "Prop.Cost.Label");
+    let track = rect_of(&w, "sheet.hscroll");
+    let at = egui::pos2(track.right() - 2.0, track.center().y);
+    click(&mut w, at);
+    w.rest();
+    let paged = sheet(&w)["hscroll"].as_f64().unwrap();
+    assert!(paged > 0.0, "a press right of the thumb moves the table sideways: {}", sheet(&w)["hscroll"]);
+    click(&mut w, at);
+    w.rest();
+    assert!(sheet(&w)["hscroll"].as_f64().unwrap() > paged, "and another press another page");
 }

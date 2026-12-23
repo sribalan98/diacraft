@@ -1,3 +1,18 @@
+//! The sheets that name a page, for every page of a document and the sheets no page holds, kept from one edit to the next: see `docs/recalculation.md`.
+
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
+
+use diacraft_doc::{CellAddr, Document, Page, Sheet, SheetRef};
+
+use crate::eval::Evaluator;
+use crate::propagate::affected::{Found, MasterCross, Reader, classify_sheet, page_of};
+use crate::propagate::changes::{SectionFormulas, each_formula};
+use crate::rules;
+
+use super::{Designator, Entry, Gathered, LinkGlobal, LinkPage, MasterShapes, Named, PageNames, Target, Unpaged, Update, scan_formula, style_given};
+
+/// The sheets that name a page, for every page of a document and the sheets no page holds, kept from one edit to the next: see `docs/recalculation.md`.
 #[derive(Debug, Default)]
 pub(crate) struct PageLinks {
     pages: HashMap<u32, LinkPage>,
@@ -11,6 +26,7 @@ pub(crate) struct PageLinks {
     /// The sheets that name the document's sheet, a style's and a master's, in the order of the document.
     of_doc: Vec<SheetRef>,
     of_styles: Vec<SheetRef>,
+    pub(super) of_masters: Vec<SheetRef>,
     /// What the listing is charged, as accounted: every page's entries and the sheets no page holds.
     pub(crate) bytes: u64,
 }
@@ -233,6 +249,8 @@ impl PageLinks {
         gathered.out
     }
 }
+
+/// The cells of a sheet whose formulas (held, or given by a style) read something the listing looks for, each with what it reads: found by the walk of [`scan_sheet`](super::scan_sheet), for the readers of a change to the pages.
 fn scan_cells(ev: &mut Evaluator<'_, '_>, sheet: &SheetRef, data: &Sheet, memo: &mut SectionFormulas) -> Vec<(CellAddr, Named)> {
     // What a change to the pages gave another reading is a name a page is found by, a call that reads at run time or the list of pages: the sheets no page holds are not looked for.
     let look = Unpaged::default();
@@ -282,3 +300,6 @@ fn refresh(
     }
 }
 
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/calc/src/propagate/pages/page_links/tests.rs"]
+mod tests;

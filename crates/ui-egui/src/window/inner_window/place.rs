@@ -1,5 +1,9 @@
 //! Where a floating window stands: its corner and size in points, kept whole inside the program's window and sized by its edges.
 
+mod edges;
+
+pub use edges::Edges;
+
 use egui::{Pos2, Rect, Vec2, pos2, vec2};
 
 /// Where a floating window stands: its top-left corner and its size, in points of the program's window.
@@ -65,6 +69,4 @@ impl Place {
 /// `value` held between `low` and `high`; `low` when the value is no number or `high` is under `low`.
 fn between(value: f32, low: f32, high: f32) -> f32 {
     if !value.is_finite() || high < low { low } else { value.max(low).min(high) }
-}
-
 }

@@ -1,3 +1,4 @@
+//! A box on the page, sides parallel to its axes.
 
 /// A box on the page, sides parallel to its axes.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -22,6 +23,7 @@ impl Rect {
         self.y1 - self.y0
     }
 
+    pub(in crate::draw::container) fn area(&self) -> f64 {
         self.width() * self.height()
     }
 
@@ -40,4 +42,3 @@ impl Rect {
         other.x0 >= self.x0 - EPS && other.y0 >= self.y0 - EPS && other.x1 <= self.x1 + EPS && other.y1 <= self.y1 + EPS
     }
 }
-

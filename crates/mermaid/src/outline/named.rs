@@ -34,9 +34,9 @@ const NAMES: [Row; 29] = [
     (Outline::Document, true, &["lin-doc", "lined-document", "tag-doc", "tagged-document"]),
     (Outline::Cylinder, true, &["h-cyl", "horizontal-cylinder", "das", "lin-cyl", "lined-cylinder", "disk"]),
 ];
+
 /// A row of the table: the outline, whether it stands in for a closer one, and its names.
 type Row = (Outline, bool, &'static [&'static str]);
-
 
 /// The outline called `name`. A name the drawing has no outline for is a box, counted by the name.
 pub(crate) fn named(name: &str) -> Asked<'_> {

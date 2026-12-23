@@ -1,14 +1,14 @@
 //! The arithmetic of numbers with units, dimensions and currencies: `+ - * /`, `^`, the comparisons and the signs.
 //!
-//! Everything here works on operands already converted (the evaluator does `vDouble` and `vDoubleEx`), and on stored internal values
-//! The unit of a result decides only how its stored number shows. Each function is the steps of its
+//! Everything here works on operands already converted (the evaluator does `vDouble` and `vDoubleEx`), and on stored internal values:
+//! the unit of a result decides only how its stored number shows. Each function is the steps of its
 //! section, in order, first match wins.
 
 use diacraft_formula::{BinaryOp, Currency};
 use diacraft_units::{Quantity, Unit};
 
+use crate::eval::values::value::{CellError, Value};
 use crate::rules::COMPARE_TOLERANCE;
-use crate::value::{CellError, Value};
 
 /// An operand of `vDoubleEx`: a number, or a currency with its code.
 #[derive(Clone, Copy, Debug)]
@@ -71,10 +71,7 @@ fn currency_rule(a: Operand, b: Operand) -> Option<Result<Option<&'static Curren
 
 fn currency_result(amount: f64, rule: Result<Option<&'static Currency>, CellError>) -> Value {
     match rule {
-        Ok(currency) if amount.is_nan() => {
-            let _ = currency;
-            Value::Error(CellError::Num)
-        }
+        Ok(_) if amount.is_nan() => Value::Error(CellError::Num),
         Ok(currency) => Value::Currency { amount, currency },
         Err(e) => Value::Error(e),
     }
@@ -178,6 +175,7 @@ pub(crate) fn div(a: Operand, b: Operand, call: bool) -> Value {
 }
 
 /// `POW(base, exponent)` and `base ^ exponent`.
+#[expect(clippy::cast_possible_truncation, reason = "the dimension is a whole from -128 to 127")]
 pub(crate) fn pow(base: Quantity, exponent: Quantity) -> Value {
     let (b, e) = (base.stored, exponent.stored);
     if b == 0.0 {
@@ -208,11 +206,11 @@ pub(crate) fn pow(base: Quantity, exponent: Quantity) -> Value {
 
 /// The symbol and exact comparisons on two stored numbers (and the exact family).
 ///
-/// **Two infinities of one sign are equal** (our ruling: leaves infinity open, so the comparisons follow IEEE for an infinite number): `=`,
-/// `>=` and `<=` hold and `<>`, `>` and `<` do not. The gap `inf - inf` is NaN, which made every symbol comparison of two equal infinities false, `<>` too,
-/// so `(1E308*10) = (1E308*10)` was FALSE. An infinity against a number, or against the other infinity, is the plain order, which the gap gives
-/// (`inf - 5` is `inf`). Two finite numbers equal to the last bit are as before (their gap is 0), and **NaN, which no cell holds (`finish` makes `#NUM!` of
-/// one), is as before: every symbol comparison of it is false, `<>` too**, as its gap is NaN.
+/// **Two infinities of one sign are equal** (our rule: leaves infinity open, so the comparisons follow IEEE for an infinite number): `=`, `>=`
+/// and `<=` hold and `<>`, `>` and `<` do not. The gap `inf - inf` is NaN, which would make every symbol comparison of two equal infinities false,
+/// `<>` too, so that `(1E308*10) = (1E308*10)` would be FALSE. An infinity against a number, or against the other infinity, is the plain order, which
+/// the gap gives (`inf - 5` is `inf`). Two finite numbers equal to the last bit have a gap of 0, and **every symbol comparison of NaN, which no cell
+/// holds (`finish` makes `#NUM!` of one), is false, `<>` too**, as its gap is NaN.
 pub(crate) fn compare(op: BinaryOp, a: f64, b: f64) -> bool {
     let t = COMPARE_TOLERANCE;
     let same = a == b;
@@ -244,5 +242,5 @@ pub(crate) fn percent(q: Quantity) -> Value {
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../../unit-tests/crates/calc/src/eval/values/ops/tests.rs"]
+mod tests;

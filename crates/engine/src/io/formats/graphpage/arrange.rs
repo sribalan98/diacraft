@@ -1,26 +1,30 @@
 //! Where the nodes and the connectors of a page stand: its values worked out, its connectors routed, and a graph with no layout of its own laid out by Re-Layout Page's flowchart style with
 //! the page fitted round it.
 
-use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
+mod drawn;
 
-use diacraft_calc::{Budget, ReaderIndex, Scope, changes_between_with, commit_changed_with, commit_in};
-use diacraft_doc::{Cell, Document, Shape, ShapeList, Value};
+pub(crate) use drawn::{Drawn, Named, to_margins};
+
+use std::collections::HashMap;
+use std::ops::Range;
+
+use diacraft_calc::{Budget, Scope, commit_in, commit_scratch_estimate};
+use diacraft_doc::Document;
 use diacraft_layout::{Direction, Style};
+use diacraft_sheetxml::model::SharedUnits;
 
-use super::cells::put;
-use super::{LABEL_SPACE, NoMemory};
+use super::NoMemory;
 use crate::draw::relayout::{self, Request, Routing};
-use crate::draw::{self, Beside, MAX_ROUTED_PER_EDIT, TextExtent};
-use crate::drawiofile::room::Room;
-use crate::stencil::number_text;
+use crate::draw::{self, MAX_ROUTED_PER_EDIT};
+use crate::drawiofile::room::{Room, observe};
 
 /// The white space round a drawing that an import lays out, on every side of the page, in inches. A file that gives the places keeps them, with none.
 pub(crate) const MARGIN: f64 = 0.5;
 
-/// Most connectors whose values are worked out together. What the evaluator remembers of a page grows with its shapes and is let go when a commit ends, so the connectors of a large page are
-/// worked out in parts: the largest graphs would not fit in the memory otherwise.
-const TOGETHER: usize = 2_048;
+/// The most the evaluator remembers of the shapes it works out together, in bytes, by its own estimate: 64 MiB. What it remembers of a page grows with its shapes and is let go when a commit
+/// ends, so a page is worked out in parts: the largest graphs would not fit in the memory otherwise. A part is counted by what its shapes hold and not by their number, for a shape with many
+/// members has hundreds of cells (a task of a BPMN model has 12 shapes, and is remembered in 0.4 MB).
+const REMEMBERED: u64 = 64 << 20;
 
 /// What the arranging did beside placing the drawing.
 #[derive(Default)]
@@ -55,49 +59,60 @@ impl Flowing {
 pub(crate) fn within<T>(doc: &mut Document, room: u64, arrange: impl FnOnce(&mut Document) -> Option<T>) -> Result<T, NoMemory> {
     crate::drawiofile::show_in(doc, &[], crate::template::system_units());
     let meter = Room::new(doc, room).ok_or(NoMemory)?;
-    // A page worked out in parts needs far less than the whole of it would.
-    if doc.pages.iter().all(|page| page.shapes.len() <= TOGETHER) && !meter.finish_fits(doc) {
+    // A page is worked out in parts, which needs far less than the whole of it would.
+    if !meter.finish_fits(doc, REMEMBERED) {
         return Err(NoMemory);
     }
     let arranged = meter.enter(|| arrange(doc));
     arranged.filter(|_| meter.accepted(doc)).ok_or(NoMemory)
 }
 
-/// Works out every value of `page`. `None` when the memory ran out.
+/// Works out every value of `page`, whose equal sheets and sections are one allocation after it. `None` when the memory ran out.
 pub(crate) fn work_out(doc: &mut Document, page: u32) -> Option<()> {
-    work_out_in_parts(doc, page, TOGETHER)
+    work_out_in_parts(doc, page, REMEMBERED)
 }
 
-/// [`work_out`] of at most `together` connectors at a time. The shapes before the first connector are worked out with none of them on the page, and each part of them is put on it after the
-/// parts before: a connector reads the shapes it is glued to and nothing reads a connector, so no value is worked out twice.
-fn work_out_in_parts(doc: &mut Document, page: u32, together: usize) -> Option<()> {
-    let shapes = &doc.page(page)?.shapes;
-    let is_whole = shapes.len() <= together;
-    let first = shapes.iter().position(|shape| shape.sheet.cell("BeginX").is_some()).filter(|_| !is_whole).unwrap_or(shapes.len());
-    let connectors: Vec<Arc<Shape>> = shapes.iter().skip(first).cloned().collect();
-    if !connectors.is_empty() {
-        let nodes = shapes.iter().take(first).cloned().collect();
-        draw::page_mut(doc, page)?.shapes = ShapeList::from_vec(nodes);
-    }
-    let done = commit_in(doc, &Budget::default(), crate::measure::eval_options(), Scope::Page(page));
-    if done.memory_exhausted {
-        return None;
-    }
-    let mut index = ReaderIndex::new();
-    for part in connectors.chunks(together.max(1)) {
-        let before = doc.clone();
-        let held = draw::page_mut(doc, page)?;
-        part.iter().for_each(|shape| held.push_shape(Arc::clone(shape)));
-        let changes = changes_between_with(&mut index, &before, doc, page);
-        let done = commit_changed_with(&mut index, doc, &Budget::default(), crate::measure::eval_options(), page, &changes);
+/// [`work_out`] of as many shapes at a time as the evaluator remembers in `remembered` bytes, one at the least. All the shapes are on the page from the start, so what a cell reads of a shape of
+/// another part is worked out for it: a connector reads the shapes it is glued to.
+fn work_out_in_parts(doc: &mut Document, page: u32, remembered: u64) -> Option<()> {
+    let count = doc.page(page)?.shapes.len();
+    let mut units = SharedUnits::default();
+    let mut from = 0;
+    loop {
+        let to = end_of_part(doc, page, from..count, remembered);
+        let done = commit_in(doc, &Budget::default(), crate::measure::eval_options(), Scope::Shapes { page, from, to });
         if done.memory_exhausted {
             return None;
         }
+        hold_once(doc, page, from..to, &mut units)?;
+        observe(doc).ok()?;
+        if to >= count {
+            return Some(());
+        }
+        from = to;
+    }
+}
+
+/// Where the part of the shapes at `places` ends that starts with the first of them and is remembered in `most` bytes: after one shape at the least.
+fn end_of_part(doc: &Document, page: u32, places: Range<usize>, most: u64) -> usize {
+    let mut held = 0_u64;
+    let mut later = places.clone();
+    let past = later.find(|at| {
+        held = held.saturating_add(commit_scratch_estimate(doc, Scope::Shapes { page, from: *at, to: at.saturating_add(1) }));
+        held > most && *at > places.start
+    });
+    past.unwrap_or(places.end)
+}
+
+/// Gives the shapes at `places` of `page` the sheets and sections that `units` has met before in the place of equal ones of their own.
+fn hold_once(doc: &mut Document, page: u32, places: Range<usize>, units: &mut SharedUnits) -> Option<()> {
+    let shapes = &mut draw::page_mut(doc, page)?.shapes;
+    for at in places {
+        units.share(shapes.get_mut(at)?);
     }
     Some(())
 }
 
-    let Ok(Some(plan)) = draw::plan_around(doc, page, None, round, margin) else { return };
 /// Routes the connectors `ids`, as many as one open routes. → how many keep the straight line they have.
 pub(crate) fn route(doc: &mut Document, page: u32, ids: &[u32]) -> u64 {
     let tried = ids.get(..ids.len().min(MAX_ROUTED_PER_EDIT)).unwrap_or(ids);
@@ -121,7 +136,7 @@ pub(crate) fn part(doc: &mut Document, page: u32, drawn: &Drawn) {
 pub(crate) fn fit(doc: &mut Document, page: u32, drawn: &Drawn, margin: f64) -> Result<(), String> {
     let before = doc.clone();
     let round = draw::texts_box(doc, page, &drawn.texts);
-    draw::fit_around(doc, page, round, margin).map(|_| ()).map_err(|problem| {
+    draw::fit_around(doc, page, round, Some(margin)).map(|_| ()).map_err(|problem| {
         *doc = before;
         problem.message
     })
@@ -169,4 +184,5 @@ fn lay_out_with(doc: &mut Document, page: u32, flowing: &Flowing, drawn: &Drawn,
 }
 
 #[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/engine/src/io/formats/graphpage/arrange/tests.rs"]
 mod tests;

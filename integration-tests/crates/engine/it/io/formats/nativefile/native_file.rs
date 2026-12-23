@@ -8,9 +8,9 @@ use diacraft_doc::stamp::Stamp;
 use diacraft_engine::{EngineError, Session};
 use serde_json::{Value, json};
 
-use crate::edit::{doc, drop_shape};
-use crate::native_common::{Dir, PINNED, PINNED_ISO, made, opened, status, vsdx_drawing};
-use crate::odg_build::Drawing;
+use crate::draw::shapes::edit::{doc, drop_shape};
+use crate::support::native_common::{Dir, PINNED, PINNED_ISO, made, opened, status, vsdx_drawing};
+use crate::support::odg_build::Drawing;
 use crate::{blank_session, check_session, run};
 
 /// A `settings.xml` with a view setting.
@@ -20,7 +20,6 @@ const SETTINGS: &str = r#"<?xml version="1.0" encoding="UTF-8"?><office:document
 const RECT: &str =
     r#"<draw:rect draw:name="R" draw:style-name="gr1" svg:x="2cm" svg:y="3cm" svg:width="4cm" svg:height="2cm"><text:p>hello</text:p></draw:rect>"#;
 
-/// A drawing opened from an `.odg` is saved as `.diacraft`, its own format still saves, as it did, and a VSDX type is a save across the formats.
 /// What a drawing holds that a `.diacraft` file must keep, each by a word only it says: the values a common style's cells only approximate (a hatch, a dash and a
 /// marker the drawing does not define, a shadow, a padding, a writing mode), a value no cell can show, a paragraph style's alignment, tab leader and underline, a heading, a list and
 /// its style, a hyperlink, a field the text has no cell for, a paragraph's own attribute, a bookmark in an otherwise empty text, and what the document's containers hold that no
@@ -50,7 +49,6 @@ const TOKENS: [&str; 22] = [
     "PageLayerTok",
 ];
 
-/// **The plan's `odg_to_diacraft_and_reopen_is_the_same_model`** (and 4): a drawing opened from an `.odg` that holds what the `.odg` holds beside its drawing (a font
 /// A top-level shape as [`content_of`] sees it: its `ID`, its master and its frame cells.
 type ShapeSeen = (u32, Option<u32>, Vec<Option<diacraft_doc::Cell>>);
 /// What [`content_of`] gives: each page's name with its shapes, and the masters by name.
@@ -127,7 +125,7 @@ fn assert_same_after_a_reopen(what: &str, a: &mut Session, name: &str) {
         assert_eq!(read.props.created.as_deref(), Some(PINNED_ISO), "{what}");
         assert_eq!(read.props.modified, None, "{what}");
         std::sync::Arc::make_mut(&mut read.props).created.clone_from(&a.document().unwrap().props.created);
-        let read = crate::native_common::with_time_of(read, a.document().unwrap());
+        let read = crate::support::native_common::with_time_of(read, a.document().unwrap());
         assert!(a.document() == Some(&read), "{what}: the model read back is not the model saved, but for the dates of a new drawing");
     } else {
         assert!(a.document() == b.document(), "{what}: the model read back is not the model saved");
@@ -218,9 +216,9 @@ fn content_of(doc: &diacraft_doc::Document) -> ContentSeen {
     (pages, doc.masters.iter().map(|m| m.name_u.as_deref().map(str::to_owned)).collect())
 }
 
-/// **A `.diacraft` drawing saved as a VSDX type is written from the model alone** (`write_with(doc, None, ..)`: a `.diacraft` file keeps no VSDX file to write into), and
-/// the refusal of it is gone. For each of the six types the file is written, the working file becomes that type, a session of its own reads it with the drawing's content, and a
-/// save after an edit splices into the file the model writer made.
+/// **A `.diacraft` drawing saved as a VSDX type is written from the model alone** (`write_with(doc, None, ..)`: a `.diacraft` file keeps no VSDX file
+/// to write into). For each of the six types the file is written, the working file becomes that type, a session of its own reads it with the
+/// drawing's content, and a save after an edit splices into the file the model writer made.
 #[test]
 fn a_diacraft_drawing_saved_as_each_vsdx_type_is_written_from_the_model_and_reopens_with_its_content() {
     let dir = Dir::new();
@@ -261,14 +259,14 @@ fn a_drawing_read_from_a_vsdx_file_saved_as_diacraft_and_reopened_is_saved_as_a_
     // The content check of the VSDX files (`diacraft_vsdx::compare_content`): the file the drawing was read from, and the one a session of its own writes from the `.diacraft` file, with the
     // bookkeeping as the file had it (the content stamp says the drawing is the one the file held). An edit made there is a difference.
     let dir = Dir::new();
-    let original = crate::native_common::vsdx_drawing();
+    let original = crate::support::native_common::vsdx_drawing();
     let mut v = Session::isolated();
     run(&mut v, "file.open", json!({ "path": dir.write("a.vsdx", &original) }));
     run(&mut v, "file.save_as", json!({ "path": dir.path("a.diacraft") }));
     let mut t = Session::isolated();
     run(&mut t, "file.open", json!({ "path": dir.path("a.diacraft") }));
     run(&mut t, "file.save_as", json!({ "path": dir.path("b.vsdx") }));
-    crate::native_common::same_but_for_the_save_time(&original, &dir.read("b.vsdx"));
+    crate::support::native_common::same_but_for_the_save_time(&original, &dir.read("b.vsdx"));
     let limits = diacraft_vsdx::Limits::default();
     let mut e = Session::isolated();
     run(&mut e, "file.open", json!({ "path": dir.path("a.diacraft") }));
@@ -282,7 +280,7 @@ fn a_drawing_read_from_a_vsdx_file_saved_as_diacraft_and_reopened_is_saved_as_a_
     assert_eq!(content_of(r.document().unwrap()), content_of(e.document().unwrap()), "the file holds the edit");
 }
 
-/// A `.diacraft` drawing is saved as an `.odg` (Call 18's refusal is lifted), one with a background page too.
+/// A `.diacraft` drawing is saved as an `.odg`, one with a background page too.
 #[test]
 fn a_diacraft_drawing_is_saved_as_an_odg_with_its_background_page_too() {
     let dir = Dir::new();
@@ -298,6 +296,7 @@ fn a_diacraft_drawing_is_saved_as_an_odg_with_its_background_page_too() {
     assert!(again.document().unwrap().pages.iter().any(|p| p.background && &*p.name == "Back"), "the background page is in the `.odg`");
 }
 
+/// A drawing opened from an `.odg` is saved as `.diacraft`, its own format still saves, and a VSDX type is a save across the formats.
 #[test]
 fn an_odg_drawing_is_saved_as_diacraft_as_an_odg_and_as_a_vsdx_type() {
     let dir = Dir::new();
@@ -314,6 +313,7 @@ fn an_odg_drawing_is_saved_as_diacraft_as_an_odg_and_as_a_vsdx_type() {
     assert_eq!(across["variant"], "vsdx", "{across}");
 }
 
+/// **The plan's `odg_to_diacraft_and_reopen_is_the_same_model`**: a drawing opened from an `.odg` that holds what the `.odg` holds beside its drawing (a font
 /// face with its source, `meta.xml` with its fields, `settings.xml`, the entries nothing reads, the manifest's rows) and what it holds that the drawing's cells do not say (see
 /// [`TOKENS`]) is saved as `.diacraft` and opened in a session of its own: the model is the same, so nothing the `.odg` held is lost by the trip.
 #[test]
@@ -345,14 +345,14 @@ fn odg_to_diacraft_and_reopen_is_the_same_model() {
         r##"<style:style style:name="P3" style:family="paragraph"><style:paragraph-properties><style:tab-stops><style:tab-stop style:position="2cm" style:leader-text="AutoLeaderTok"/></style:tab-stops></style:paragraph-properties></style:style>"##
     ));
     let bytes = d.bytes();
-    let content = crate::odg_build::part_of(&bytes, "content.xml")
+    let content = crate::support::odg_build::part_of(&bytes, "content.xml")
         .replace("<office:body>", r#"<office:scripts><ext:s a="ScriptTok"/></office:scripts><office:body ext:ba="BodyAttrTok">"#)
         .replace("</office:drawing>", r#"<ext:drawchild a="DrawKidTok"/></office:drawing>"#)
         .replace(
             r#"<draw:page draw:name="page2" draw:master-page-name="Default">"#,
             r#"<draw:page draw:name="page2" draw:master-page-name="Default"><draw:layer-set><draw:layer draw:name="PageLayerTok"/></draw:layer-set>"#,
         );
-    let styles = crate::odg_build::part_of(&bytes, "styles.xml")
+    let styles = crate::support::odg_build::part_of(&bytes, "styles.xml")
         .replace("<office:master-styles>", r#"<office:master-styles><ext:mschild a="MasterStylesKidTok"/>"#)
         .replace(r#"<style:master-page style:name="Default" style:page-layout-name="PM1"/>"#, r#"<style:master-page style:name="Default" style:page-layout-name="PM1"/><style:master-page style:name="Empty" style:page-layout-name="PM1"><ext:mpkid a="MasterKidTok"/></style:master-page>"#);
     assert!(
@@ -361,7 +361,7 @@ fn odg_to_diacraft_and_reopen_is_the_same_model() {
     );
     let bytes = with_entry(&with_entry(&bytes, "content.xml", content.as_bytes()), "styles.xml", styles.as_bytes());
     let mut s = Session::isolated();
-    s.pin_clock(Some(crate::native_common::PINNED));
+    s.pin_clock(Some(crate::support::native_common::PINNED));
     run(&mut s, "file.open", json!({ "path": dir.write("a.odg", &bytes) }));
     let before = s.document().cloned().expect("a drawing");
     assert!(
@@ -380,7 +380,7 @@ fn odg_to_diacraft_and_reopen_is_the_same_model() {
     assert_eq!(status(&mut t)["format"], "diacraft");
     let after = t.document().cloned().expect("a drawing");
     assert_eq!(after.props.modified.as_deref(), Some(PINNED_ISO), "the time of the save");
-    let before = crate::native_common::with_time_of(before, &after);
+    let before = crate::support::native_common::with_time_of(before, &after);
     assert!(before == after, "the drawing is the same model after the trip");
     // The same after the encoding: each word is in the package's parts.
     let file = dir.read("a.diacraft");
@@ -681,7 +681,7 @@ fn a_new_session_from_a_vsdx_file_starts_its_ledger_at_what_the_file_holds() {
 #[test]
 fn the_content_stamp_is_kept_through_diacraft() {
     let dir = Dir::new();
-    // A drawing built in code whose file holds a part that nothing models (the reader holds it once has landed).
+    // A drawing built in code whose file holds a part that nothing models (the reader holds it).
     let mut v = Session::isolated();
     run(&mut v, "file.open", json!({ "path": dir.write("a.vsdx", &vsdx_drawing()) }));
     let stamp: Stamp = v.content_stamp().expect("a drawing read from a VSDX file is stamped when it is read");
@@ -699,7 +699,7 @@ fn the_content_stamp_is_kept_through_diacraft() {
     let mut t = opened(&dir.path("x.diacraft"));
     assert_eq!(t.content_stamp(), Some(stamp));
     assert_eq!(t.content_unchanged(), Some(true));
-    // What the VSDX reader holds beside the model (a part nothing models, once holds it) is the same after the trip, so the stamp is the fingerprint of the same model.
+    // What the VSDX reader holds beside the model (a part nothing models, which the reader holds) is the same after the trip, so the stamp is the fingerprint of the same model.
     let held = |s: &Session| s.document().unwrap().parts.iter().map(|p| p.name.to_string()).collect::<Vec<_>>();
     assert_eq!(held(&v), held(&t));
     assert!(v.document() == t.document());
@@ -1059,7 +1059,7 @@ fn the_names_a_template_gives_that_are_not_stencils_are_told_when_it_opens_as_a_
     // A VSDX template whose list names one stencil of ours and two names that are not: opened to be changed and saved as `.diacraft-template`, the list is kept as the file had it (the
     // open stencils are what it names), so the `.diacraft` template says the same, and a new drawing from it opens the one and says it ignored the two.
     let dir = Dir::new();
-    let vstx = dir.write("list.vstx", &crate::template::template_with_list(Some("flowchart;one;two")));
+    let vstx = dir.write("list.vstx", &crate::template::template::template_with_list(Some("flowchart;one;two")));
     let mut t = Session::isolated();
     let opened = run(&mut t, "file.open", json!({ "path": vstx, "edit_template": true }));
     assert_eq!(opened["stencils"], json!({"open": ["flowchart"], "ignored": 2}), "{opened}");
@@ -1089,7 +1089,7 @@ fn the_names_a_template_gives_that_are_not_stencils_are_told_when_it_opens_as_a_
 
 #[test]
 fn a_template_opened_as_a_new_drawing_keeps_the_ledger_of_the_template() {
-    // The design's 2.7: the ledger of the file still stands when it is a template. A shape of the template that was deleted before it was saved does not give its `ID` to a shape of the
+    // The ledger of the file still stands when it is a template. A shape of the template that was deleted before it was saved does not give its `ID` to a shape of the
     // new drawing, by either way a template is started from.
     let dir = Dir::new();
     let mut s = blank_session();

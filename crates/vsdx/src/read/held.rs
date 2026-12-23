@@ -1,69 +1,40 @@
-//! What the reader holds beside the model's own fields, so that the model is the only record of a drawing that came from a package (the native format's
-//! design, section 4.2).
+//! What the reader holds beside the model's own fields, so that the model is the only record of a drawing that came from a package.
 //!
-//! **A part is held unless the model rebuilds it from its own fields.** The model rebuilds the document part, the pages index and the masters index, each page
-//! and master part that was read as one, the themes (by their bytes), the property parts that were read (the fields of `DocProps`, `props_rest` and `custom`),
-//! `windows.xml` (held whole as a tree, in `VsdxHeld::windows`), the pictures that were loaded as `Media`, and DiaCraft's own solution part when the solutions
-//! index holds nothing else. **Every other part of the package is a `Part` of `Document::parts`**, with its name as the package has it, its content type (empty
-//! when no row gives it one), its role, the relationships from it, and its bytes, inflated: unknown parts, custom XML, comments, data connections and
-//! recordsets, validation and extensions parts, other programs' solutions and their index, a VBA project with its signatures, embeddings, the thumbnail,
-//! digital signatures, and any part a read did not take (a theme past the theme budget, a page part whose root is not a page's, a property part that is
-//! not XML). A relationships part whose source is not a part of the package, or is itself a relationships part, or cannot be parsed, is held as the bytes it is.
-//!
-//! **A relationship row is held unless a field of the model says the whole of it** (`VsdxHeld::rels`, with the part the row comes from in `Rel::source`, `/` for
-//! the package): the row of the pages index that names a page's part is the page's (`Page::rel_id`, `Page::part_name`), the row of the masters index that names a
-//! master's is the master's, and the row of a page's or master's part through which a picture was loaded is the picture's (`ForeignData::rel_id`,
-//! `Media::part`), **when the row's `Target` is spelled as the writer spells the target of a part**. A row spelled any other way (an absolute target, a
-//! percent-escape) is held with its own spelling. The rows from a held part are its own (`Part::rels`). **The writer takes the held rows first** and makes the
-//! others for what it writes, never reusing an `Id` or a part name a held row or part has (ASCII case-insensitively).
-//!
-//! **A content-type row is held when no part needs it** (`VsdxHeld::content_types`): an `Override` for a part that is not in the package, a `Default` for an
-//! extension no part relies on, and a row for a key that an earlier row has. The rows the parts need are the writer's to make (`Part::media_type` and the types of
-//! the parts it writes), and so are the two `Default` rows every package has, `rels` and `xml`. The `Default` rows come before the `Override` rows, each in file order.
-//!
-//! **`Page::part_name` is set when the part was read as the page's contents**, and is `None` otherwise (the row had no part, the part is missing, or its root is not
-//! `PageContents`): a page with no part name has no part of its own in the file. Two pages that name one part both have its name. The same holds for masters.
-//!
-//! **Everything is charged before it is kept** (`cost.rs`): the part, its strings, its relationships, and every row, as prices. **The bytes of a held part live once,
-//! and are the package's**: they are moved out of the `Package` into the document after the read (`move_parts`, F1 of this task), and not copied beside it, so the pool
-//! counts them once, as the package it deducted at the start; `Stats::memory_bytes` adds them when they move, so that the ledger of the process counts the model's own.
-//! **The move makes one `Arc<[u8]>` copy of a part at a time** (the model's type for the bytes of a part is `Arc<[u8]>`, which cannot take over the buffer of a `Vec`),
-//! so for a moment the largest held part is live twice: **that copy is checked against the pool before any part moves** (`Reader::room_to_move`: the room the pool has
-//! left, and the bytes of the package the move lets go of first, against the largest part), and a file whose copy does not fit is refused in words (`too_much_memory`).
-//! A file whose model the pool cannot hold is refused in the same words; one whose held parts are big is refused for the one copy and not for all of them. **Relationship lookups are maps**, and each
-//! part's relationships part is parsed once.
+//! `docs/diacraft-format.md` 3.14 says what is held: every part the model does not rebuild from its fields is a `Part` of `Document::parts`, with its
+//! bytes, and the relationship rows and content-type rows no field says are `VsdxHeld::rels` and `VsdxHeld::content_types`. A row that names a page's,
+//! a master's or a picture's part is that object's only while its `Target` is spelt as the writer spells it; a row spelt any other way (an absolute
+//! target, a percent-escape) is held with its own spelling. `Page::part_name` and `Master::part_name` are set only when the part was read as the
+//! object's contents, and two pages that name one part both have its name. Everything is charged before it is kept (`cost.rs`), but the bytes of a
+//! held part are the package's: [`move_parts`] moves them into the document once the read is done, after [`Reader::room_to_move`] has checked the one
+//! copy the move makes (`docs/architecture.md`, "Its charges"). Relationship lookups are maps, and each part's relationships part is parsed once.
+
+mod phases;
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use diacraft_doc::{ContentTypeRow, CustomProp, Document, Format, Kept, Part, PartRole, RawAttrs, Rel, SharedVec, VsdxHeld};
-use diacraft_opc::name::{fold, is_rels_part, lenient_decode, rels_part_name, rels_source};
+use diacraft_opc::name::{fold, lenient_decode, rels_part_name};
 use diacraft_opc::xml::{El, Node};
 use diacraft_opc::{Package, Rel as OpcRel, TargetMode};
 use diacraft_sheetxml::model::cost::push_bytes;
 use diacraft_sheetxml::price::{self, POINTER_BYTES, SEEN_ENTRY_BYTES, arc_str, heap, kept_bytes};
 
-use crate::cost;
 use crate::error::VsdxError;
+use crate::ns::{OD, THUMBNAIL, VIS};
+use crate::parts::props::{CT_CUSTOM, NS_CUSTOM, NS_VT};
 use crate::passthrough::{element_cost, raw_element};
-use crate::props::{CT_CUSTOM, NS_CUSTOM, NS_VT};
-use crate::reader::Reader;
+use crate::read::cost;
+use crate::read::reader::Reader;
 use crate::report::ReadReport;
 use crate::work;
+use crate::write::{CT_RELS, CT_XML};
 
-const VIS: &str = "http://schemas.microsoft.com/visio/2010/relationships/"; // brand-ok: a URI the format defines
 /// The start of the entry of `VsdxHeld::props_rest` that says the package names a property part it does not hold (`note_absent_property`).
 pub(crate) const ABSENT_PROPERTY: &str = "-absent/";
-const OD: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/";
-/// The type of the relationship to the thumbnail, and the base of the relationships to a digital signature's parts.
-const THUMBNAIL: &str = "http://schemas.openxmlformats.org/package/2006/relationships/metadata/thumbnail";
+/// The base of the types of the relationships to a digital signature's parts.
 const SIGNATURES: &str = "http://schemas.openxmlformats.org/package/2006/relationships/digital-signature/";
 const MS: &str = "http://schemas.microsoft.com/office/"; // brand-ok: a URI the format defines
-
-/// The content type of a relationships part, which every package has a `Default` row for.
-const CT_RELS: &str = "application/vnd.openxmlformats-package.relationships+xml";
-/// The content type a `Default` row for `xml` gives.
-const CT_XML: &str = "application/xml";
 
 /// What a role entry costs the map that finds a held part's role from the relationship that names it (a key, a role and the table's room).
 const ROLE_ENTRY_BYTES: u64 = 96;
@@ -219,7 +190,7 @@ impl<'p> Reader<'p> {
         if bytes.len() as u64 > self.limits.max_small_part_bytes {
             return Err(Unparsed::Memory);
         }
-        self.current_part = Some(crate::unheld::part_label("an XML part", name));
+        self.current_part = Some(crate::read::unheld::part_label("an XML part", name));
         let limits = self.xml_limits(bytes).map_err(|_| Unparsed::Memory)?;
         let root = crate::work::parse(bytes, &limits).map_err(|error| {
             // A tree past the items the pool can hold is a read past the pool, not a part that is too complex.
@@ -231,7 +202,7 @@ impl<'p> Reader<'p> {
         })?;
         let mut held = self.xml.note(&root);
         if root.is("coreProperties") || root.is("Properties") {
-            held = held.saturating_add(crate::props::field_scratch(&root));
+            held = held.saturating_add(crate::parts::props::field_scratch(&root));
         }
         self.take_exact(held).map_err(|_| Unparsed::Memory)?;
         Ok((root, held))
@@ -274,7 +245,8 @@ impl<'p> Reader<'p> {
             .filter(|(_, part)| self.pkg.part(part).is_some())
             .collect();
         let rel = format!("{OD}custom-properties");
-        let Some(target) = crate::props::property_part(&reached, &rel, CT_CUSTOM, |part| self.pkg.content_type(part)).map(str::to_owned) else {
+        let Some(target) = crate::parts::props::property_part(&reached, &rel, CT_CUSTOM, |part| self.pkg.content_type(part)).map(str::to_owned)
+        else {
             return self.note_absent_property(root_rels, &rel);
         };
         let Some(bytes) = self.bytes_of(&target) else { return Ok(()) };
@@ -319,7 +291,7 @@ impl<'p> Reader<'p> {
 
     /// **A property part the package's relationships name and the package does not hold** (a row of the type of `ty`, internal, whose target is no part): the
     /// list the document's `VsdxHeld` takes says so, as `-absent/{the type's last word}` (`core-properties`, `extended-properties`, `custom-properties`), so that a save of the
-    /// drawing as it was read writes no part where the file had none (`write/held.rs`, `properties`). The row itself is held with the package's others.
+    /// drawing as it was read writes no part where the file had none (`write/from_model/held/book.rs`, `properties`). The row itself is held with the package's others.
     pub(crate) fn note_absent_property(&mut self, root_rels: &diacraft_opc::Rels, ty: &str) -> Result<(), VsdxError> {
         let dangling = root_rels.items.iter().any(|r| r.ty == ty && r.target.as_deref().is_some_and(|t| self.pkg.part(t).is_none()));
         if !dangling {
@@ -348,9 +320,9 @@ impl<'p> Reader<'p> {
         let mut seen: Vec<&str> = Vec::new();
         let key = root.local();
         let core = key == "coreProperties";
-        let title = if core { crate::props::core_title(root) } else { None };
-        let owned: Vec<usize> = read.iter().filter_map(|field| crate::props::owned_field(root, field).map(|(index, _)| index)).collect();
-        let canonical: &[&str] = if core { &crate::props::CORE_ORDER } else { &crate::props::APP_ORDER };
+        let title = if core { crate::parts::props::core_title(root) } else { None };
+        let owned: Vec<usize> = read.iter().filter_map(|field| crate::parts::props::owned_field(root, field).map(|(index, _)| index)).collect();
+        let canonical: &[&str] = if core { &crate::parts::props::CORE_ORDER } else { &crate::parts::props::APP_ORDER };
         let mut rest = std::mem::take(&mut self.held.props_rest);
         let outcome = (|| {
             for (index, node) in root.children.iter().enumerate() {
@@ -369,7 +341,7 @@ impl<'p> Reader<'p> {
             if core {
                 let mut names = Kept::default();
                 let title_name = title.map(|(_, el)| el.name.as_str());
-                let root_name = root.attr("xmlns:cp").filter(|uri| *uri != crate::props::NS_CORE).map(|_| root.name.as_str());
+                let root_name = root.attr("xmlns:cp").filter(|uri| *uri != crate::parts::props::NS_CORE).map(|_| root.name.as_str());
                 for (field, name, usual) in [("root", root_name, "cp:coreProperties"), ("title", title_name, "dc:title")] {
                     if let Some(name) = name.filter(|name| *name != usual) {
                         self.take_items(1)?;
@@ -379,7 +351,7 @@ impl<'p> Reader<'p> {
                 }
                 self.push_rest(&mut rest, "coreProperties/-names", names)?;
             }
-            // The fields in the order the file had them, when that is not the order a writer makes them in (`write/props.rs`): the kept nodes are placed by it.
+            // The fields in the order the file had them, when that is not the order a writer makes them in (`write/beside_pages/props.rs`): the kept nodes are placed by it.
             let wrote: Vec<&str> = canonical.iter().copied().filter(|name| seen.contains(name)).collect();
             if wrote != seen && !seen.is_empty() {
                 let order = seen.join(",");
@@ -449,20 +421,24 @@ impl<'p> Reader<'p> {
         Ok(())
     }
 
-    /// Finishes the held part of a read: the parts, the rest of the relationships, the content-type rows, and the document's `VsdxHeld`. See the module
-    /// documentation for what is held.
+    /// Finishes the held part of a read: the parts, the rest of the relationships, the content-type rows, and the document's `VsdxHeld`. A content-type row is
+    /// held when no part needs it: an `Override` for a part that is not in the package, a `Default` for an extension no part relies on, and a row for a key an
+    /// earlier row has; the `Default` rows come before the `Override` rows, each in file order. The rows the parts need are the writer's to make, and so are the
+    /// `Default` rows for `rels` and `xml` that every package has. The writer takes the held rows first and never reuses an `Id` or a part name a held row or part has (ASCII case-insensitively).
     pub(crate) fn read_held(&mut self, doc: &mut Document) -> Result<(), VsdxError> {
-        let pkg: &'p Package = self.pkg;
         // The parts the model rebuilds, by folded name: found in the tables that hold them, so that nothing is made for each page and master. The set is scratch,
         // charged while it exists.
+        let (rebuilt, scratch) = self.rebuilt_parts(doc)?;
 
         // Pass 1: the relationships. A part the model rebuilds has its rows held beside the document's; a part held has them read with it, below.
+        let pending = self.relationships_pass(&rebuilt)?;
 
         // Pass 2: the parts. Their roles come from every row there is, which is why the rows are read first.
+        let (mut parts, empty) = self.parts_pass(pending)?;
+
         // The relationships parts nothing can own: held as the bytes they are.
-            let part = self.plan_part(name, content_type, PartRole::Other, len, Arc::clone(&empty), parts.len())?;
-            parts.push(part);
-        }
+        self.unowned_rels(&empty, &mut parts)?;
+
         let held_bytes = parts.iter().fold(0u64, |sum, part| sum.saturating_add(part.len as u64));
         self.notes.report.held_parts = parts.len();
         self.notes.report.held_bytes = held_bytes;
@@ -529,7 +505,7 @@ impl<'p> Reader<'p> {
         self.notes.warn("rels_unreadable", || {
             format!(
                 "the relationships part {} is not readable, and is held as the bytes it is",
-                crate::unheld::part_label("a relationships part", rels_name)
+                crate::read::unheld::part_label("a relationships part", rels_name)
             )
         });
         self.hold_unreadable(rels_name);
@@ -616,7 +592,6 @@ impl<'p> Reader<'p> {
     }
 }
 
-/// Moves the bytes of the held parts out of the package into the document, once the read is done and nothing reads the package again (F1): the bytes
 /// The role a relationship's type gives the part it names, if it says one.
 fn role_of_type(ty: &str) -> Option<PartRole> {
     let last = ty.rsplit('/').next().unwrap_or("");
@@ -671,6 +646,7 @@ fn extension_of(folded: &str) -> Option<&str> {
     folded.rsplit('/').next()?.rsplit_once('.').map(|(_, extension)| extension)
 }
 
+/// Moves the bytes of the held parts out of the package into the document, once the read is done and nothing reads the package again: the bytes
 /// live once, in the parts, and are not a copy beside the package's. **What no part keeps is let go first**, the bytes of every other part of the package (the pages, the
 /// pictures the model copied), so that the copy of each held part, which an `Arc<[u8]>` needs, is made beside less than the read held; the package gives each held part up
 /// as it is copied. The bytes are the pool's already, as the package it deducted, so they are not charged again; `memory_bytes` gains them, as the model's own.
@@ -763,12 +739,5 @@ fn custom_prop(el: &El) -> Option<CustomProp> {
 }
 
 #[cfg(test)]
-mod tests {
-        PendingPart {
-            name: Arc::from(name),
-            media_type: Arc::from("application/octet-stream"),
-            role: PartRole::Other,
-            rels: Arc::new(Vec::new()),
-            len,
-        }
-}
+#[path = "../../../../unit-tests/crates/vsdx/src/read/held/tests.rs"]
+mod tests;

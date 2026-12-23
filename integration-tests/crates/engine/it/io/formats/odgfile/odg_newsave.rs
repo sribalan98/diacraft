@@ -1,6 +1,6 @@
-//! 2026-11-14: what a drawing saved as an `.odg` could not carry, now carried. Each case opens an `.odg` made by the writer (a hand-made
-//! package that the writer then saved with what the case needs), applies the command, saves, **opens the file in a session of its own** and reads what came back, and
-//! saves again, which must be no edit.
+//! What a drawing saved as an `.odg` carries beside its shapes: the masters a drop brings, the snap options, the guides and the theme. Each case
+//! opens an `.odg` made by the writer (a hand-made package that the writer then saved with what the case needs), applies the command, saves, **opens
+//! the file in a session of its own** and reads what came back, and saves again, which must be no edit.
 
 use std::sync::Arc;
 
@@ -8,9 +8,9 @@ use diacraft_doc::{CellName, Document, Master, Shape, ShapeList};
 use diacraft_engine::Session;
 use serde_json::json;
 
-use crate::odg_build::{Dir, id_of, names_of, open_bytes_in, open_drawing, part_bytes, part_of, read_back};
-use crate::odg_file::{assert_saves_again_as_no_edit, four, save, shift};
+use crate::io::formats::odgfile::odg_file::{assert_saves_again_as_no_edit, four, save, shift};
 use crate::run;
+use crate::support::odg_build::{Dir, id_of, names_of, open_bytes_in, open_drawing, part_bytes, part_of, read_back};
 
 /// A master of `id` with one shape and one cell of its own: what a file that carries masters holds.
 fn master(id: u32) -> Master {
@@ -45,8 +45,8 @@ fn reopened(dir: &Dir, name: &str) -> Session {
     again
 }
 
-/// Item 4: `flatten` took every master out of the copy of every `.odg` save, the file's own included, so a file of three carried masters held none after one edit
-/// and one save. The masters the file held are kept, by their ids, by every save after it too.
+/// The masters a file carries are kept, by their ids, by the save after an edit and by every save after it too: the copy of the drawing that
+/// `flatten` gives the writer holds them all.
 #[test]
 fn a_save_after_shape_move_keeps_the_masters_the_file_carries() {
     let dir = Dir::new();
@@ -71,7 +71,7 @@ fn a_save_after_shape_move_keeps_the_masters_the_file_carries() {
     assert_eq!(masters_of(&read_back(&dir.read("a.odg")).0), held);
 }
 
-/// What a drop adds to the document is the file's too (NEWSAVE left it out): the master the drop brings is written beside the three the
+/// What a drop adds to the document is the file's too: the master the drop brings is written beside the three the
 /// file held, the shape it makes keeps its link to it, and a file read again has the four masters, equal to the session's, and the shape linked to the fourth.
 #[test]
 fn shape_drop_brings_a_master_the_save_carries_beside_the_masters_the_file_held() {
@@ -99,7 +99,7 @@ fn shape_drop_brings_a_master_the_save_carries_beside_the_masters_the_file_held(
     let _ = id_of;
 }
 
-/// A file with no masters gets the one a drop brings (it was left with none until a later change): the file has a document file, the shape is linked, and the file read
+/// A file with no masters gets the one a drop brings: the file has a document file, the shape is linked, and the file read
 /// again holds the master and saves again as no edit.
 #[test]
 fn shape_drop_in_a_file_that_carries_no_master_gives_it_the_master() {
@@ -114,9 +114,8 @@ fn shape_drop_in_a_file_that_carries_no_master_gives_it_the_master() {
     assert_saves_again_as_no_edit(&dir, &mut s, "a.odg");
 }
 
-/// Item 2: `snap.set` changes the words of `DocumentSettings`, which the model keeps among the unknown nodes of the document, and a save of a package compared
-/// them as it compared the rest of those nodes: refused. DiaCraft's document file carries them now (`words`), so the change is saved, read back by a session of its
-/// own, and a second save is no edit.
+/// `snap.set` changes the words of `DocumentSettings`, which the model keeps among the unknown nodes of the document. DiaCraft's document file
+/// carries them (`words`), so the change is saved, read back by a session of its own, and a second save is no edit.
 #[test]
 fn snap_set_is_saved_and_the_file_reads_back_the_same_options() {
     let dir = Dir::new();
@@ -135,7 +134,7 @@ fn snap_set_is_saved_and_the_file_reads_back_the_same_options() {
     let mut again = reopened(&dir, "a.odg");
     assert_eq!(run(&mut again, "snap.settings", json!({})), held, "a session of its own reads the options and the words as they were");
     assert_saves_again_as_no_edit(&dir, &mut s, "a.odg");
-    // The reopened drawing, opened again now that the first session has saved twice: saved with no change it is no edit, and with another change it is saved and
+    // The reopened drawing, opened again after the first session has saved twice: saved with no change it is no edit, and with another change it is saved and
     // read once more.
     let mut again = reopened(&dir, "a.odg");
     assert_saves_again_as_no_edit(&dir, &mut again, "a.odg");
@@ -145,7 +144,7 @@ fn snap_set_is_saved_and_the_file_reads_back_the_same_options() {
     assert_eq!(run(&mut reopened(&dir, "a.odg"), "snap.settings", json!({})), second);
 }
 
-/// The switches (`snap`, `glue`) are DiaCraft's own data, which the document file carried before this task: they are saved with the words.
+/// The switches (`snap`, `glue`) are DiaCraft's own data, which the document file carries: they are saved with the words.
 #[test]
 fn snap_set_of_the_switches_is_saved() {
     let dir = Dir::new();
@@ -189,9 +188,8 @@ fn guide_shapes(doc: &Document) -> Vec<Shape> {
     doc.pages.get(0).unwrap().shapes.iter().filter(|s| s.kind == diacraft_doc::ShapeType::Guide).map(|s| (**s).clone()).collect()
 }
 
-/// Item 3: `guide.add` was refused as "a new shape that is turned or flipped" (a vertical guide is turned a quarter turn). A guide is saved now, in the file as a shape of
-/// no size whose style says it is a guide (`diacraft:type`), and a session of its own reads it back as a guide with its cells; it moves, is deleted and is saved again
-/// as any shape is, and a second save is no edit.
+/// A guide is saved, in the file as a shape of no size whose style says it is a guide (`diacraft:type`), and a session of its own reads it back as a
+/// guide with its cells; it moves, is deleted and is saved again as any shape is, and a second save is no edit.
 #[test]
 fn guide_add_is_saved_and_read_back_as_a_guide() {
     let dir = Dir::new();
@@ -253,9 +251,8 @@ fn four_with_theme(id: &str) -> Vec<u8> {
     diacraft_odg::write_with(&doc, Some(&original), &diacraft_odg::WriteOptions::default()).expect("the writer saves the theme").bytes
 }
 
-/// A theme a document file carries is bytes and nothing more when the `odg` crate reads it (that crate is no reader of DrawingML), so a model read from an `.odg`
-/// had no colour scheme, no number a `ThemeIndex` selects it by and no fonts: `theme.list` said the theme was not in the drawing and a second `theme.apply` added
-/// it again. The engine reads the part when it opens the file, as the VSDX reader does.
+/// A theme a document file carries is bytes and nothing more when the `odg` crate reads it (that crate is no reader of DrawingML): the engine reads the part when it opens the file, as the VSDX reader does, so a model read from an `.odg`
+/// has its colour scheme, the number a `ThemeIndex` selects it by, and its fonts; `theme.list` finds the theme in the drawing and a second `theme.apply` adds nothing.
 #[test]
 fn theme_list_and_theme_apply_find_the_theme_a_file_carries_once_it_is_opened() {
     let dir = Dir::new();
@@ -279,25 +276,25 @@ fn theme_list_and_theme_apply_find_the_theme_a_file_carries_once_it_is_opened() 
 fn four_and_a_plain_shape() -> Vec<u8> {
     let mut drawing = four();
     drawing.auto.push_str(r#"<style:style style:name="gr3" style:family="graphic"><style:graphic-properties/></style:style>"#);
-    let shapes = crate::odg_build::rect_on("gr3", "T", (2.0, 13.0, 4.0, 2.0), "");
+    let shapes = crate::support::odg_build::rect_on("gr3", "T", (2.0, 13.0, 4.0, 2.0), "");
     drawing.pages = drawing.pages.replace("</draw:page>", &format!("{shapes}</draw:page>"));
     drawing.bytes()
 }
 
 fn look_of(s: &mut Session, name: &str) -> serde_json::Value {
     let at = names_of(s.document().unwrap(), 0).iter().position(|n| n == name).unwrap();
-    crate::odg_file::look(s, 0, at)
+    crate::io::formats::odgfile::odg_file::look(s, 0, at)
 }
 
 fn links_of(doc: &Document) -> Vec<(Option<u32>, Option<u32>, Option<u32>)> {
     doc.pages.get(0).unwrap().shapes.iter().map(|s| (s.sheet.links.line, s.sheet.links.fill, s.sheet.links.text)).collect()
 }
 
-/// Item 1: `theme.apply` was refused on save ("a change of the document's own fields, styles or masters"): it adds the theme part (carried by the document file
-///), the page's scheme cells (carried), the `Theme` style sheet and the shapes' links to it. The style sheet is an empty common style of `styles.xml` with
-/// its sheet in the document file, and each shape that follows it names it as its parent. The drawing a session of its own opens is the one the session holds: the same
-/// looks (shape `T` has no fill or line of its own, so its look is the theme's), the same style sheets and links, the same selection, and the same answers to the
-/// commands that follow the theme (`theme.apply` again is no change, `theme.variant` gives the look the session that never saved gives).
+/// `theme.apply` adds the theme part (carried by the document file), the page's scheme cells (carried), the `Theme` style sheet and the shapes' links
+/// to it. The style sheet is an empty common style of `styles.xml` with its sheet in the document file, and each shape that follows it names it as
+/// its parent. The drawing a session of its own opens is the one the session holds: the same looks (shape `T` has no fill or line of its own, so its
+/// look is the theme's), the same style sheets and links, the same selection, and the same answers to the commands that follow the theme
+/// (`theme.apply` again is no change, `theme.variant` gives the look the session that never saved gives).
 #[test]
 fn theme_apply_is_saved_and_the_drawing_a_session_of_its_own_opens_draws_it_the_same() {
     let dir = Dir::new();

@@ -1,43 +1,41 @@
 //! The Print view of the File view: the settings in a column at the left and the preview of the sheets filling the right, with a sheet
 //! control and a zoom control under the preview.
 //!
-//! **Settings** are the printer (the system's, or Save as PDF), copies, what to print, collation, two-sided printing and colour or black and white
-//! (and "Print range"), and under them what the page on view says about its paper: the paper, the way it
-//! is held, the scale and the sheets it takes. Those are the page's own cells (Page Setup's), read here, not set.
-//!
-//! **As the census saw them**: **Print What** is a list of five, Print All Pages (chosen
-//! on opening), Print Current Page, Current View, Print Selection (quiet with nothing selected) and Custom Print, with the **Pages** and **to**
-//! spinners at 1 under it; **Collation** is a list of two, Collated and Uncollated; and what DiaCraft does not have yet is drawn quiet with its
-//! name and a tip that says why: the **Edit Header & Footer** link beside Page Setup, and the printer list's own **Add Printer...** row and
-//! **Print to File** toggle.
-//!
-//! **The preview** shows one sheet of the print at a time as the printer would be given it (`print_preview.rs`): the sheet's paper, a faint line where
-//! its margins are, and the part of the page that lands on it. A page that takes several sheets shows a small map of them at the corner of the
-//! preview, the sheet on view marked, and a click on a sheet of the map goes to it ("shows sheet divisions", "double-clicking a tile zooms to it":
-//! a click on the map is the way here). Dragging pans a sheet larger than the preview, and the zoom control sets how large the sheet is.
-//!
-//! **Narrow windows.** Below [`WIDE_FROM`] points of width the preview goes under the settings and both scroll as one.
+//! The settings are the printer (the system's, or Save as PDF), copies, what to print, collation, two-sided printing and colour or black
+//! and white (and "Print range"; Print What and Collation as
+//! has them), and under them the page on view's own paper, orientation, scale and sheets, which Page
+//! Setup sets. The printer list's Add Printer... row and Print to File toggle are drawn quiet, with a tip that says why. The preview
+//! (`print_preview.rs`) shows one sheet at a time as a printer would be given it, with a map of a page's sheets that a click moves
+//! through; dragging pans a sheet larger than the preview. Below [`WIDE_FROM`] points of width the preview goes under the settings.
+
+mod preview;
+mod settings;
+mod sheet_lines;
+
+use preview::{draw_margins, draw_preview_bar, draw_sheet_map, place_sheet, printable_margins, sheet_keys, sheet_picture};
+use settings::{colour_section, page_setup_section, paper_section, print_or_cancel, print_what_section, printer_section};
 
 use std::sync::Arc;
 
 use diacraft_engine::print::JobPlan;
-use egui::{Align2, CornerRadius, Rect, Response, Sense, Shape, Stroke, StrokeKind, Ui, UiBuilder, pos2, vec2};
+use egui::{Align2, CornerRadius, Rect, Response, Sense, Stroke, StrokeKind, Ui, UiBuilder, pos2, vec2};
 
 use crate::app::DiacraftApp;
+use crate::backstage::print::{Destination, MAX_ZOOM, MIN_ZOOM, PageRange, Spinner, spin};
 use crate::help::ScreenTips as _;
-use crate::print::{Destination, Duplex, MAX_COPIES, MAX_ZOOM, MIN_ZOOM, PageRange, Spinner, spin};
+use crate::window::theme::{self, Tokens, size};
+use crate::window::widgets::{self, name_button, name_toggle, paint_button_bg, tip};
 
 /// What the quiet controls' tips say: why DiaCraft does not do it yet.
 const ADD_PRINTER_TIP: &str =
     "Add Printer...: DiaCraft does not add printers yet. Add one in your system's settings, then press Refresh (not available yet)";
+
 const PRINT_TO_FILE_TIP: &str =
     "Print to File: DiaCraft does not write a printer's own file yet. Save as PDF writes what a printer would be given (not available yet)";
-use crate::theme::{self, Tokens, size};
-use crate::widgets::{self, name_button, name_toggle, paint_button_bg, tip};
 
 /// The settings column's width when the view is wide, and the width from which it is.
 const SETTINGS_W: f32 = 300.0;
-pub const WIDE_FROM: f32 = 700.0;
+pub(crate) const WIDE_FROM: f32 = 700.0;
 
 /// The height of the strip of controls under the preview, and the room round the sheet in it.
 const BAR_H: f32 = 40.0;
@@ -141,88 +139,14 @@ impl DiacraftApp {
     }
 
     fn print_settings(&mut self, ui: &mut Ui, t: &Tokens, plan: &Result<Arc<JobPlan>, String>) {
-        let ctx = ui.ctx().clone();
         let to_pdf = self.ui.print.choices.destination == Some(Destination::Pdf);
         let running = self.printing_now();
-                self.note("print.cancel", r, true);
-                if resp.menu_tip("Stop the print before it reaches the printer").clicked() {
-                    self.cancel_print();
-                }
-            } else {
-                let enabled = self.can_print();
-                self.keytips_row("print.start", resp.id, enabled);
-                self.note("print.start", r, enabled);
-                if resp.menu_tip(tip(label, enabled)).clicked() && enabled {
-                    self.begin_print(&ctx, None);
-                let copies = self.ui.print.choices.copies;
-                if self.glyph_button(ui, t, down, ("print.copies.down", "Fewer copies"), Glyph::Minus, editable && copies > 1) {
-                    self.ui.print.choices.copies = copies - 1;
-                }
-                if self.glyph_button(ui, t, up, ("print.copies.up", "More copies"), Glyph::Plus, editable && copies < MAX_COPIES) {
-                    self.ui.print.choices.copies = copies + 1;
-                self.keytips_row("print.copies", ui.scope_id().with(button), editable);
-                self.note("print.copies", row, editable);
-            });
-        });
-        ui.add_space(12.0);
-
-            if self.ui.print.service.is_some() {
-                name_button(&resp, !self.ui.print.printers_loading(), "Refresh");
-                let enabled = !self.ui.print.printers_loading() && !running;
-                self.note("print.refresh", r, enabled);
-                if resp.menu_tip("List the printers again").clicked() && enabled {
-                    self.ui.print.forget_printers();
-                }
-            }
-        });
-        self.printer_choice(ui, t, running);
-        ui.add_space(14.0);
-
-        if let Some(range) = self.print_what(ui, t, running) {
-            self.choose_print_range(range);
-        }
-        ui.add_space(4.0);
-        self.custom_pages(ui, t, running);
-        ui.add_space(8.0);
-        let for_printer = matches!(self.ui.print.choices.destination, Some(Destination::Printer(_))) && !running;
-        self.collation(ui, for_printer);
-        let mut duplex = self.ui.print.choices.duplex;
-        self.note("print.duplex", combo.response.rect, combo_enabled);
-        for (d, r) in items {
-            self.note(format!("print.duplex.{}", d.word()), r, combo_enabled);
-        }
-        if for_printer && duplex != self.ui.print.choices.duplex {
-            self.ui.print.choices.duplex = duplex;
-        }
-        ui.add_space(8.0);
-        // Colour or black and white: for a printer and for Save as PDF alike (a PDF is what a printer would be given), and the preview follows it.
-        let colour = self.ui.print.choices.color().word();
-        let colours = [("color", "Color"), ("grayscale", "Black and white")];
-        if let Some(key) = self.segmented(ui, t, "print.color", &colours, colour, !running) {
-            self.ui.print.choices.grayscale = key == "grayscale";
-        }
-        ui.add_space(16.0);
-
-                for line in summary(plan, self.ui.print.sheet) {
-        let can_set_up = self.command_enabled("window.pageSetup").is_ok();
-        let can_edit_header_footer = self.command_enabled("window.headerFooter").is_ok();
-                        egui::Button::new(egui::RichText::new("Edit Header & Footer").font(theme::font(size::LABEL)))
-                            .min_size(egui::vec2(140.0, 24.0)),
-        self.keytips_row("print.headerFooter", header_footer.id, can_edit_header_footer);
-        self.keytips_row("print.page_setup", set_up.id, can_set_up);
-        self.note("print.headerFooter", header_footer.rect, can_edit_header_footer);
-        if header_footer.clicked()
-            && let Err(e) = self.execute("window.headerFooter", &serde_json::json!({}))
-        {
-            self.set_notice(&e.to_string());
-        }
-        self.note("print.page_setup", set_up.rect, can_set_up);
-        if set_up.clicked()
-            && let Err(e) = self.execute("window.pageSetup", &serde_json::json!({"tab": "Print Setup"}))
-        {
-            self.set_notice(&e.to_string());
-        }
-        if let Some(outcome) = self.ui.print.outcome.clone() {
+        print_or_cancel(self, ui, t, to_pdf, running);
+        printer_section(self, ui, t, running);
+        print_what_section(self, ui, t, running);
+        colour_section(self, ui, t, running);
+        paper_section(self, ui, t, plan);
+        page_setup_section(self, ui, t);
     }
 
     /// **Print What**: the five choices, one under another, the chosen one pressed. Print Selection is quiet with nothing selected on the page
@@ -379,7 +303,7 @@ impl DiacraftApp {
                     items.push((name.clone(), r.rect));
                 }
                 let r = ui.selectable_value(&mut next, Some(Destination::Pdf), egui::RichText::new("Save as PDF").font(theme::font(size::LABEL)));
-                items.push((crate::print::PDF_WORD.to_owned(), r.rect));
+                items.push((crate::backstage::print::PDF_WORD.to_owned(), r.rect));
                 // The list's own two rows, quiet: DiaCraft adds no printer and writes no printer's own file yet.
                 ui.separator();
                 let add = ui
@@ -430,10 +354,8 @@ impl DiacraftApp {
         let plan = match plan {
             Ok(plan) => Arc::clone(plan),
             Err(why) => {
-                let text = egui::RichText::new(why).font(theme::font(size::TAB)).color(t.notice_text);
                 let galley = ui.painter().layout(why.clone(), theme::font(size::TAB), t.notice_text, (area.width() - 2.0 * PAD).max(40.0));
                 ui.painter().galley(area.center() - galley.size() / 2.0, galley, t.notice_text);
-                let _ = text;
                 return;
             }
         };
@@ -445,48 +367,13 @@ impl DiacraftApp {
         let Some((page_plan, sheet)) = plan.sheet(n) else { return };
         let (sheet, page_plan) = (sheet.clone(), page_plan.clone());
 
-        let gutter = if page_plan.sheets.len() > 1 && area.width() >= 560.0 { map_size(&page_plan).x + 24.0 } else { 0.0 };
-        let points_per_inch = self.ui.print.zoom.map_or(fit, |z| z / 100.0 * POINTS_PER_INCH_AT_100);
-            self.ui.print.pan += drag.drag_delta();
-        }
-        self.ui.print.pan = vec2(self.ui.print.pan.x.clamp(-slack.x, slack.x), self.ui.print.pan.y.clamp(-slack.y, slack.y));
-        let at = room.center() + self.ui.print.pan;
-        // Where the margins are.
-        let printable = Rect::from_min_max(to_screen(sheet.printable.x0, sheet.printable.y0), to_screen(sheet.printable.x1, sheet.printable.y1));
-        // (A margin of a hundredth of a point is no margin: the sheet's own edge is drawn already.)
-        if (printable.min - sheet_rect.min).length() > 0.5 || (printable.max - sheet_rect.max).length() > 0.5 {
-            painter.add(Shape::dashed_line(
-        // The picture of the sheet, at a resolution that serves its size on the screen.
-        let generation = self.ui.pictures.generation();
-        let revision = self.session().revision();
-        let max_side = f64::from(ctx.input(|i| i.max_texture_side) as f32);
-        let ppi = crate::print_preview::resolution(f64::from(w), f64::from(ctx.pixels_per_point()), (sheet.width, sheet.height), max_side);
-        if let Some(doc) = self.session().document().cloned() {
-            let color = self.ui.print.choices.color();
-            let of = (generation, revision, self.ui.print.scope_serial, self.ui.print.clock_serial);
-            self.ui.print.preview.want(&ctx, &doc, of, n, &sheet, (ppi, color));
-        }
-        if let Some(shown) = self.ui.print.preview.shown_for(generation, self.ui.print.scope_serial, n) {
-            painter.image(shown.texture.id(), sheet_rect, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), t.picture_tint);
-        } else if self.ui.print.preview.busy() {
-            painter.text(sheet_rect.center(), Align2::CENTER_CENTER, "Drawing the sheet...", theme::font(size::LABEL), t.text_dim);
-        }
-        if let Some(lost) = self.ui.print.preview.lost() {
-            let galley = painter.layout(lost.to_owned(), theme::font(size::LABEL), t.notice_text, (area.width() - 2.0 * PAD).max(40.0));
-            painter.galley(pos2(area.center().x - galley.size().x / 2.0, area.bottom() - galley.size().y - 6.0), galley, t.notice_text);
-        }
-        self.note("print.sheet", sheet_rect, true);
-
-            self.sheet_map(ui, t, area, &plan, n);
-        }
-
-        self.preview_bar(ui, t, bar, (n, count), fit, &page_plan.name);
-
-                self.go_to_sheet(n.saturating_sub(1));
-            } else if next {
-                self.go_to_sheet((n + 1).min(count - 1));
-            }
-        }
+        let place = place_sheet(self, ui, t, area, &page_plan, &sheet);
+        let printable = printable_margins(&place, &sheet);
+        draw_margins(&place, t, printable);
+        sheet_picture(self, &ctx, t, area, &sheet, &place, n);
+        draw_sheet_map(self, ui, t, area, plan.as_ref(), &page_plan, n);
+        draw_preview_bar(self, ui, t, pane, (n, count), &place, &page_plan.name);
+        sheet_keys(self, &ctx, n, count);
     }
 
     pub(crate) fn go_to_sheet(&mut self, n: usize) {
@@ -504,12 +391,12 @@ impl DiacraftApp {
         let origin = pos2(area.right() - size.x - 14.0, area.top() + 14.0);
         let frame = Rect::from_min_size(origin, size).expand(5.0);
         ui.painter().rect(frame, CornerRadius::same(4), t.panel_fill, Stroke::new(1.0, t.separator), StrokeKind::Inside);
-        let first = page_plan.sheets.first().map_or(0, |s| s.number);
         for sheet in &page_plan.sheets {
             let r = Rect::from_min_size(origin + vec2(cell * sheet.col as f32, cell * sheet.row as f32), vec2(cell - 2.0, cell - 2.0));
             let resp = ui.interact(r, ui.scope_id().with(("print_map", sheet.number)), Sense::click());
             let selected = sheet.number == current;
-            name_toggle(&resp, true, selected, &format!("Sheet {}", sheet.number + 1));
+            let number = sheet_number(sheet.number);
+            name_toggle(&resp, true, selected, &format!("Sheet {number}"));
             let fill = if selected {
                 t.accent
             } else if resp.hovered() {
@@ -518,8 +405,8 @@ impl DiacraftApp {
                 t.page_fill
             };
             ui.painter().rect(r, CornerRadius::same(2), fill, Stroke::new(1.0, if selected { t.accent } else { t.page_border }), StrokeKind::Inside);
-            self.note(format!("print.map.{}", sheet.number + 1), r, true);
-            if resp.menu_tip(format!("Sheet {} (column {}, row {})", sheet.number + 1 - first + 1, sheet.col + 1, sheet.row + 1)).clicked() {
+            self.note(format!("print.map.{number}"), r, true);
+            if resp.menu_tip(format!("Sheet {number} (column {}, row {})", sheet.col + 1, sheet.row + 1)).clicked() {
                 self.go_to_sheet(sheet.number);
             }
         }
@@ -534,7 +421,7 @@ impl DiacraftApp {
             self.go_to_sheet(n - 1);
         }
         x += 36.0;
-        let label = format!("{} of {}", n + 1, count);
+        let label = format!("{} of {}", sheet_number(n), count);
         let font = theme::font(size::LABEL + 1.0);
         let width = widgets::text_width(ui, &label, &font);
         ui.painter().text(pos2(x - 14.0, y), Align2::LEFT_CENTER, &label, font, t.text);
@@ -606,6 +493,11 @@ fn paint_glyph(ui: &Ui, rect: Rect, glyph: Glyph, colour: egui::Color32) {
     }
 }
 
+/// The number a person reads for the sheet `at` of a print, 0 being the first: the bar under the preview, and the names and tips of the map's squares.
+fn sheet_number(at: usize) -> usize {
+    at.saturating_add(1)
+}
+
 /// How large a tile of the map of a page's sheets is, in points: the whole map is about 96 points on its longer side, and each tile 10 to 26.
 fn map_cell(page: &diacraft_engine::print::PagePlan) -> f32 {
     (96.0 / page.across.max(page.down).max(1) as f32).clamp(10.0, 26.0)
@@ -657,19 +549,10 @@ pub(crate) fn summary(plan: &JobPlan, sheet: usize) -> Vec<String> {
     } else {
         lines.push(format!("Prints at {}%.", inches(percent)));
     }
-    let n = page.sheets.len();
-    lines.push(if n == 1 { "Takes 1 sheet.".to_owned() } else { format!("Takes {n} sheets: {} across and {} down.", page.across, page.down) });
+    lines.extend(sheet_lines::of(page));
     lines
 }
 
 #[cfg(test)]
-mod tests {
-    use diacraft_engine::print::plan;
-        DocBuilder::new()
-            .page(
-                1,
-                page("11", "8.5").cell("PageLeftMargin", "0").cell("PageRightMargin", "0").cell("PageTopMargin", "0").cell("PageBottomMargin", "0"),
-            )
-            .page(2, page("17", "11").cell("PrintPageOrientation", "1").cell("PaperKind", "9"))
-            .build()
-}
+#[path = "../../../../../unit-tests/crates/ui-egui/src/backstage/print/print_view/tests.rs"]
+mod tests;

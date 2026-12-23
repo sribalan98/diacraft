@@ -75,6 +75,7 @@ const SLOTS: [SchemeSlot; 17] = [
     SchemeSlot::Tx2,
     SchemeSlot::PhClr,
 ];
+
 /// Any numbers, or none, for a part or for what a page asks.
 fn numbers() -> PartNumbers {
     PartNumbers { theme: kani::any(), colours: kani::any(), lists: kani::any() }
@@ -111,8 +112,12 @@ fn the_lists_answer_from_no_part_only_where_there_is_none() {
 fn a_matrix_number_asks_for_the_root_an_entry_from_1_to_99_a_style_from_0_to_3_or_none() {
     let (m, no_list): (f64, bool) = kani::any();
     match matrix_asks(m, no_list) {
-        None => assert!(no_list & m.is_finite() & (m.abs() >= 1.0)),
-        Some(Asked::Plain(Picked::Root)) => assert!(m.abs() < 1.0),
+        None => {
+            assert!(no_list & m.is_finite() & (m.abs() >= 1.0));
+        }
+        Some(Asked::Plain(Picked::Root)) => {
+            assert!(m.abs() < 1.0);
+        }
         Some(Asked::Plain(Picked::Number(n))) => {
             assert!(!no_list & (1..=99).contains(&n));
             assert!((n as f64 <= m) & (m < (n + 1) as f64));
@@ -121,7 +126,9 @@ fn a_matrix_number_asks_for_the_root_an_entry_from_1_to_99_a_style_from_0_to_3_o
             assert!(!no_list & (place < 4));
             assert!(((100 + place) as f64 <= m) & (m < (101 + place) as f64));
         }
-        Some(Asked::Plain(Picked::Past)) => assert!(!m.is_finite() | (!no_list & ((m <= -1.0) | (m >= 104.0)))),
+        Some(Asked::Plain(Picked::Past)) => {
+            assert!(!m.is_finite() | (!no_list & ((m <= -1.0) | (m >= 104.0))));
+        }
     }
     kani::cover!((m == 99.5) & !no_list, "a fraction is cut");
     kani::cover!((m == 103.0) & !no_list, "the last style");
@@ -135,8 +142,12 @@ fn a_matrix_number_asks_for_the_root_an_entry_from_1_to_99_a_style_from_0_to_3_o
 fn a_styles_number_picks_an_entry_from_1_up_or_none() {
     let number: Option<u32> = kani::any();
     match picked_by_style(number) {
-        Picked::Number(n) => assert!((n >= 1) & (number.map(|k| k as usize) == Some(n))),
-        Picked::Past => assert!((number == Some(0)) | number.is_none()),
+        Picked::Number(n) => {
+            assert!((n >= 1) & (number.map(|k| k as usize) == Some(n)));
+        }
+        Picked::Past => {
+            assert!((number == Some(0)) | number.is_none());
+        }
         Picked::Root => panic!("a style never names the root style"),
     }
     kani::cover!(number == Some(u32::MAX), "the largest number");
@@ -155,7 +166,9 @@ fn a_quick_style_colour_number_names_a_colour_inside_its_list_or_none() {
             assert!((n < 8) & (n < CUSTOM_COLOUR_ROWS.len()));
             assert!(if n == 0 { number.abs() < 1.0 } else { from(n) });
         }
-        Some(QuickNumber::Background) => assert!(from(8) & (8 < CUSTOM_COLOUR_ROWS.len())),
+        Some(QuickNumber::Background) => {
+            assert!(from(8) & (8 < CUSTOM_COLOUR_ROWS.len()));
+        }
         Some(QuickNumber::Variant { k, monotone_step }) => {
             assert!(k < CUSTOM_VARIANT_ROWS.len());
             assert!(from(if monotone_step { 100 + k } else { 200 + k }));
@@ -170,7 +183,6 @@ fn a_quick_style_colour_number_names_a_colour_inside_its_list_or_none() {
     kani::cover!(number == f64::NEG_INFINITY, "minus infinity");
 }
 
-
 /// The slot a name of the scheme stands for: `tx1`, `bg1`, `tx2` and `bg2` are the slots of `dk1`, `lt1`, `dk2` and `lt2`; any other is its own.
 fn named(slot: SchemeSlot) -> SchemeSlot {
     match slot {
@@ -183,8 +195,8 @@ fn named(slot: SchemeSlot) -> SchemeSlot {
 }
 
 /// [`custom_row_of`] and [`slot_of`] for every slot: a slot with a row in a custom set has a place in the list, and the Quick Style number of that place
-/// names the slot it stands for, so a set and a part give one number the same role; an alias takes the row of its slot, or none with it
-/// The numbers 0 to 7 name eight slots, each with its row.
+/// names the slot it stands for, so a set and a part give one number the same role; an alias takes the row of its slot, or none with it;
+/// the numbers 0 to 7 name eight slots, each with its row.
 #[kani::proof]
 fn a_slots_row_in_a_custom_set_is_in_the_list_and_is_its_quick_style_number() {
     let at: usize = kani::any();

@@ -7,7 +7,7 @@ use egui::{Key, Modifiers, Rect, Shape as Paint};
 use egui_kittest::kittest::{NodeT, Queryable};
 use serde_json::{Value as Json, json};
 
-use crate::editing::edit_window;
+use crate::edit::text::editing::edit_window;
 use crate::support::{Rest, Window, click, elements_named, move_to, press, run_command};
 
 fn undo_steps(w: &Window) -> usize {
@@ -426,6 +426,28 @@ fn the_page_breaks_box_draws_dashed_lines_where_the_page_passes_the_paper_and_is
     press(&mut w, "ribbon.View.ShowPageBreaks");
     w.rest();
     assert_eq!(w.state().canvas_report().page_breaks, (0, 0));
+}
+
+/// How many shapes the last frame painted.
+fn shapes_painted(w: &Window) -> usize {
+    fn count(shape: &Paint) -> usize {
+        if let Paint::Vec(shapes) = shape { shapes.iter().map(count).sum() } else { 1 }
+    }
+    w.output().shapes.iter().map(|clipped| count(&clipped.shape)).sum()
+}
+
+/// A break's dashes are painted where they can be seen: a poster of 100 by 100 inches near the largest zoom costs a frame no more than the window's size asks for.
+#[test]
+fn the_page_breaks_of_a_large_page_cost_no_more_than_the_window_shows() {
+    let mut w = us_window();
+    run_command(&mut w, "page.size", json!({"width": 100.0, "height": 100.0}));
+    run_command(&mut w, "view.zoom", json!({"percent": 1000}));
+    let before = shapes_painted(&w);
+    run_command(&mut w, "view.pageBreaks", json!({"on": true}));
+    let (across, down) = w.state().canvas_report().page_breaks;
+    assert!(across > 0 && down > 0, "the page passes the paper both ways: {across} and {down} lines");
+    let after = shapes_painted(&w);
+    assert!(after < before + 20_000, "the {} lines are {} painted shapes a frame", across + down, after - before);
 }
 
 #[test]

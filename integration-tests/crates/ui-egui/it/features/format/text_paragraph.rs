@@ -8,7 +8,7 @@ use egui::{Key, Modifiers};
 use egui_kittest::kittest::Queryable;
 use serde_json::json;
 
-use crate::editing::{click_at, edit_window, key, three_shapes};
+use crate::edit::text::editing::{click_at, edit_window, key, three_shapes};
 use crate::support::{Rest, TempDir, Window, elements_named, press, run_command};
 
 const WIDE: [f32; 2] = [1280.0, 900.0];
@@ -110,7 +110,7 @@ fn the_indent_buttons_step_a_quarter_inch_and_stop_at_nothing() {
     assert_eq!(look(&w, id).ind_left, 0.0, "no further");
 }
 
-/// The open menu reads as the census saw it.
+/// The open menu reads as the spec gives it.
 #[test]
 fn the_open_change_case_menu_reads_as_the_census_saw_it() {
     let (mut w, _id) = lines();
@@ -200,7 +200,7 @@ fn a_mixed_selection_is_half_a_bullet_and_a_press_puts_the_bullet_on_every_shape
 #[test]
 fn with_the_text_box_open_the_range_gets_the_case_and_its_paragraph_the_bullet() {
     let dir = TempDir::new("textfmt");
-    let (mut w, _) = crate::text_edit::labelled_window(&dir, |app| app);
+    let (mut w, _) = crate::edit::text::text_edit::labelled_window(&dir, |app| app);
     w.set_size(egui::vec2(WIDE[0], WIDE[1]));
     w.rest();
     click_at(&mut w, 3.0, 6.0);
@@ -234,7 +234,8 @@ fn with_the_text_box_open_the_range_gets_the_case_and_its_paragraph_the_bullet()
 
 #[test]
 fn the_window_lists_the_keys_the_new_controls_send() {
-    // The controls of this task carry the parameters of `format.text` and `format.toggle`, which the window lists with the keys they take.
+    // The bullet, indent, case and text direction controls carry the parameters of `format.text` and `format.toggle`, which the window lists with the
+    // keys they take.
     for key in ["bullet", "indent", "case", "direction", "vertical"] {
         let listed = diacraft_ui_egui::commands::find_ui_command("format.text").unwrap();
         assert!(diacraft_engine::param_keys(listed.params).unwrap().contains(&key), "format.text lists {key}");

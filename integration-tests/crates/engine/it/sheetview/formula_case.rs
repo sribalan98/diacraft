@@ -1,10 +1,10 @@
-//! A cell the catalogue lists is named in any letter case in a formula: `User.Score = WIDTH/1 in*12` with a Width of 4 inches is 48, as the reference application read it on the
-//! project's test PC (2026-11-27). Before, `WIDTH` named a cell no shape holds and read 0, and nothing worked the formula out again when `Width` changed.
+//! A cell the catalogue lists is named in any letter case in a formula: `User.Score = WIDTH/1 in*12` with a Width of 4 inches is 48, as the reference
+//! application read it on the project's test PC (2026-11-27). `WIDTH` reads the width, and the formula is worked out again when `Width` changes.
 
 use diacraft_doc::Document;
 use serde_json::json;
 
-use crate::edit::{doc, drop_shape, num};
+use crate::draw::shapes::edit::{doc, drop_shape, num};
 use crate::{blank_session, check_session, run};
 
 /// A rectangle with a `User.Score` row whose formula is `formula`. → the session and the shape.

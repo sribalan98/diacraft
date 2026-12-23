@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use crate::canvas::Canvas;
 use crate::clip::{self, Clip, ClipSet, RPart};
-use crate::model::{self, Drawn, Item, LinearPaint, Paint, Path, Picture, Placement, RadialPaint, Seg, Stroke};
+use crate::model::{self, Detail, Drawn, Item, LinearPaint, Paint, Path, Picture, Placement, RadialPaint, Seg, Stroke};
 use crate::xf::Xf;
 
 fn pt(xf: &Xf, p: [f32; 2]) -> [f32; 2] {
@@ -54,7 +54,8 @@ fn radial(xf: &Xf, r: &RadialPaint) -> RadialPaint {
     RadialPaint { center: xf.apply(r.center), basis: [right[0], right[1], up[0], up[1]], stops: r.stops.clone() }
 }
 
-fn paint(xf: &Xf, p: &Paint) -> Paint {
+/// `p` moved by `xf`: a gradient goes with it, as its own space.
+pub(crate) fn paint(xf: &Xf, p: &Paint) -> Paint {
     match p {
         Paint::Solid(c) => Paint::Solid(*c),
         Paint::Linear(l) => Paint::Linear(Arc::new(linear(xf, l))),
@@ -72,6 +73,7 @@ fn stroke(xf: &Xf, s: &Stroke) -> Stroke {
         miter_limit: s.miter_limit,
         dashes: s.dashes.iter().map(|d| d * k).collect(),
         dash_offset: s.dash_offset * k,
+        dash_caps_inside: s.dash_caps_inside,
     }
 }
 
@@ -121,6 +123,39 @@ fn axis_aligned_rect(p: &Path) -> Option<[f64; 4]> {
     clip::part_of(&clip::path_ops(p), false).and_then(|part| part.rect)
 }
 
+fn finite_paint(p: &Paint) -> bool {
+    match p {
+        Paint::Solid(_) => true,
+        Paint::Linear(l) => l.start.iter().chain(l.end.iter()).all(|v| v.is_finite()),
+        Paint::Radial(r) => r.center.iter().chain(r.basis.iter()).all(|v| v.is_finite()),
+    }
+}
+
+fn finite_stroke(s: &Stroke) -> bool {
+    finite_paint(&s.paint) && s.width.is_finite() && s.dash_offset.is_finite() && s.dashes.iter().all(|d| d.is_finite())
+}
+
+pub(crate) fn finite(drawn: &Drawn) -> bool {
+    match drawn {
+        Drawn::Path(p) => {
+            p.path.segs.iter().all(|s| match *s {
+                Seg::Move(a) | Seg::Line(a) => a.iter().all(|v| v.is_finite()),
+                Seg::Cubic(a, b, c) => [a, b, c].iter().all(|p| p.iter().all(|v| v.is_finite())),
+                Seg::Close => true,
+            }) && p.fill.as_ref().is_none_or(|f| finite_paint(&f.paint))
+                && p.stroke.as_ref().is_none_or(finite_stroke)
+        }
+        Drawn::Bitmap(b) => b.quad.iter().flatten().all(|v| v.is_finite()),
+        Drawn::Text(t) => {
+            t.basis.iter().all(|v| v.is_finite())
+                && match &t.placement {
+                    Placement::Origins(o) => o.iter().flatten().all(|v| v.is_finite()),
+                    Placement::Flow { origin, .. } => origin.iter().all(|v| v.is_finite()),
+                }
+        }
+    }
+}
+
 /// What an item costs to move: the points of its path, and a unit for anything else.
 fn cost(it: &Item) -> u64 {
     match &it.drawn {
@@ -161,6 +196,10 @@ pub(crate) fn merge(outer: &mut Canvas, inner: Picture, xf: &Xf, bound: &Clip, e
         }
         let Some(clip) = usize::try_from(it.clip).ok().and_then(|i| mapped.get(i)).and_then(Clone::clone) else { continue };
         let moved = item(xf, it);
+        if !finite(&moved.drawn) {
+            outer.note(Detail::RecordSkipped, || "a nested item whose numbers are not finite".to_owned());
+            continue;
+        }
         let points = match &moved.drawn {
             Drawn::Path(p) => clip::path_points(&p.path),
             _ => 0,
@@ -172,7 +211,7 @@ pub(crate) fn merge(outer: &mut Canvas, inner: Picture, xf: &Xf, bound: &Clip, e
 
 /// A picture whose header gave no frame: the frame becomes the extent of what it draws, and the items move to put its corner at the origin
 /// (a WMF with no window takes the box of what it draws).
-pub(crate) fn fit_to_extent(pic: &mut Picture) {
+pub(crate) fn fit_to_extent(pic: &mut Picture) -> [f64; 2] {
     let (mut lo, mut hi) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
     let mut grow = |p: [f64; 2]| {
         for k in 0..2 {
@@ -208,7 +247,7 @@ pub(crate) fn fit_to_extent(pic: &mut Picture) {
         }
     }
     if !(lo[0].is_finite() && hi[0].is_finite() && lo[1].is_finite() && hi[1].is_finite()) {
-        return;
+        return [0.0, 0.0];
     }
     let shift = Xf::translate(-lo[0], -lo[1]);
     for it in &mut pic.items {
@@ -221,4 +260,9 @@ pub(crate) fn fit_to_extent(pic: &mut Picture) {
     }
     pic.width = (hi[0] - lo[0]).max(1.0);
     pic.height = (hi[1] - lo[1]).max(1.0);
+    lo
 }
+
+#[cfg(test)]
+#[path = "../../../unit-tests/crates/metafile/src/nest/tests.rs"]
+mod tests;

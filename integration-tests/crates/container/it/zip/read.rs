@@ -5,7 +5,7 @@
 use diacraft_container::zip::{Archive, Entry, Judge, Method, Verdict};
 use diacraft_container::{ContainerError, Limits, Work};
 
-use crate::zipbuild::{Item, build, extra_record};
+use crate::support::zipbuild::{Item, build, extra_record};
 use crate::{class, class_with, read_all};
 
 /// A judge with rules of its own, as the `opc` crate's is: folders dropped, names given in another form, a smaller cap for one entry, one
@@ -366,7 +366,7 @@ fn bytes_after_the_end_record_are_counted_and_not_read() {
     assert_eq!(class(b"PK\x03\x04 and then nothing"), "zip_corrupt");
 }
 
-// ------------------------------------------------------------------------------------------------------------------------ `inflate_into`
+// ---------------------------------------------------------------------------------------------------------------------------------------- `inflate_into`
 
 /// A kilobyte of text that deflates.
 fn text(len: usize) -> Vec<u8> {
@@ -426,7 +426,7 @@ fn inflate_into_refuses_a_buffer_that_is_not_the_size_the_entry_states_and_what_
     }
 }
 
-// ---------------------------------------------------------------------------------------------------------------------------- `holds`
+// ---------------------------------------------------------------------------------------------------------------------------------------- `holds`
 
 #[test]
 fn holds_says_whether_an_entry_holds_bytes_the_caller_has_and_reads_it_as_inflate_does() {
@@ -510,7 +510,7 @@ fn directory_rows_is_the_count_the_read_makes_and_a_second_end_record_in_the_com
     let clean = w.finish().unwrap();
     assert_eq!(directory_rows(&clean).unwrap(), 3);
     assert_eq!(Archive::read(&clean, &Limits::default()).unwrap().entries().len(), 3);
-    // A comment that holds the signature of an end record counting 1,  whose own comment length (65,535) does not end where the file does.
+    // A comment that holds the signature of an end record counting 1, whose own comment length (65,535) does not end where the file does.
     let mut fake = vec![0x50, 0x4B, 0x05, 0x06, 0, 0, 0, 0, 1, 0, 1, 0, 46, 0, 0, 0, 0, 0, 0, 0, 0xFF, 0xFF];
     fake.extend_from_slice(b" and the rest of the comment");
     let mut with_comment = clean.clone();

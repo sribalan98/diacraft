@@ -61,4 +61,5 @@ pub struct Named {
 }
 
 #[cfg(test)]
+#[path = "../../../unit-tests/crates/graphml/src/graph/tests.rs"]
 mod tests;

@@ -150,9 +150,8 @@ fn a_formula_of_the_size_files_hold_parses() {
 
 #[test]
 fn work_is_linear_in_the_text() {
-    // Shapes that would cost more than their length if some step backed up over text it had read, each of a megabyte or so. The 60 s bound
-    // below is a hang guard and no measure of cost: a megabyte read quadratically takes hours, the linear reading a few hundredths of a
-    // second, so the minute is generous for a machine at load 50 and still tells one from the other.
+    // Shapes that would cost more than their length if some step backed up over text it had read, each of a megabyte or so: a megabyte
+    // read quadratically takes hours, the linear reading a few hundredths of a second.
     let cases: Vec<(&str, String)> = vec![
         ("a number and then spaces without end", format!("1{}$", " ".repeat(MAX_SOURCE_BYTES - 8))),
         ("numbers apart by spaces", "1 ".repeat(MAX_SOURCE_BYTES / 2 - 4)),
@@ -173,11 +172,9 @@ fn work_is_linear_in_the_text() {
         ("dots", "A.".repeat(MAX_SOURCE_BYTES / 2 - 4)),
     ];
     for (what, text) in cases {
-        let started = std::time::Instant::now();
         let kind = within(120, move || parse(&text).ast.err().map(|e| e.kind));
         // Every one is refused: none is a formula.
         assert!(kind.is_some(), "{what}");
-        assert!(started.elapsed().as_secs() < 60, "{what} took {:?}", started.elapsed());
     }
 }
 
@@ -185,7 +182,7 @@ fn work_is_linear_in_the_text() {
 fn review_a_valid_megabyte_of_blanks_is_read_in_one_pass() {
     // The shapes above are refused, most of them early, so none could show a step that backs up over blanks it has read. These are
     // formulas that parse, with the blanks where a lookahead looks (after a number, a unit, a name, before `%`, `^`, `!`, a bracket
-    // and a comma), a megabyte of text each. The 60 s bound is a hang guard and no measure of cost (a quadratic reading takes hours).
+    // and a comma), a megabyte of text each (a quadratic reading takes hours).
     let b = |n: usize| " ".repeat(n);
     let half = MAX_SOURCE_BYTES / 2 - 16;
     let tenth = MAX_SOURCE_BYTES / 10;
@@ -206,10 +203,8 @@ fn review_a_valid_megabyte_of_blanks_is_read_in_one_pass() {
     ];
     for (what, text) in cases {
         assert!(text.len() <= MAX_SOURCE_BYTES, "{what}: {}", text.len());
-        let started = std::time::Instant::now();
         let parsed = within(120, move || parse(&text).ast.is_ok());
         assert!(parsed, "{what}");
-        assert!(started.elapsed().as_secs() < 60, "{what} took {:?}", started.elapsed());
     }
 }
 

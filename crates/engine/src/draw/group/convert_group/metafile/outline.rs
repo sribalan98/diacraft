@@ -5,6 +5,7 @@ use std::rc::Rc;
 
 use diacraft_color::Rgba;
 use diacraft_metafile as mf;
+use diacraft_render::bez_of;
 use diacraft_svg::read::NoteKind;
 use diacraft_svg::shapes::{Colour, Ink, Line};
 use kurbo::{BezPath, ParamCurve as _, PathSeg, Point, Rect, Shape as _, Vec2};
@@ -16,20 +17,6 @@ use super::notes::{Notes, Said};
 const ELLIPSE: f64 = 1.0e-3;
 /// Where the curves of a figure are looked at: this many places along each.
 const LOOKS: u32 = 8;
-
-pub(super) fn bez_of(path: &mf::Path) -> BezPath {
-    let at = |p: mf::Pt| Point::new(f64::from(p[0]), f64::from(p[1]));
-    let mut out = BezPath::with_capacity(path.segs.len());
-    for seg in &path.segs {
-        match *seg {
-            mf::Seg::Move(a) => out.move_to(at(a)),
-            mf::Seg::Line(a) => out.line_to(at(a)),
-            mf::Seg::Cubic(a, b, c) => out.curve_to(at(a), at(b), at(c)),
-            mf::Seg::Close => out.close_path(),
-        }
-    }
-    out
-}
 
 /// The centre and the two radii of the ellipse a path is: one closed figure of four curves, going once round an ellipse whose axes run across and down.
 pub(super) fn ellipse_of(path: &mf::Path) -> Option<(Point, f64, f64)> {
@@ -147,9 +134,13 @@ pub(super) fn line(stroke: &mf::Stroke, segments: usize, map: &Map, notes: &mut 
         notes.add(Said::Reader(NoteKind::Dashes));
     }
     let width = stroke.width * map.lengths;
-    let pattern = Line::nearest_pattern(&stroke.dashes, stroke.width);
+    // The pattern is told by the marks as the pen gave them: a round dash cap inside them was taken off each.
+    let taken = if stroke.dash_caps_inside { stroke.width } else { 0.0 };
+    let marks: Vec<f64> = stroke.dashes.iter().map(|d| d + taken).collect();
+    let pattern = Line::nearest_pattern(&marks, stroke.width);
     Some(Line { ink: Ink::Solid(colour(first)), width, widest: width, cap, pattern, corners: None })
 }
 
 #[cfg(test)]
+#[path = "../../../../../../../unit-tests/crates/engine/src/draw/group/convert_group/metafile/outline/tests.rs"]
 mod tests;

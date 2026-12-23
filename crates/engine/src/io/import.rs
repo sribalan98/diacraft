@@ -1,10 +1,15 @@
 //! Shared bounded import report, serialization and presentation dispatch.
-mod by_name;
 
-pub(crate) use by_name::is_package;
+pub mod org_import;
+
+mod by_name;
+pub(crate) mod data_import;
+pub(crate) mod data_refresh;
+
 pub use by_name::{file_limit, probe_length};
 
 use crate::shown;
+pub(crate) use by_name::is_package;
 use diacraft_container::notes::{Classes, Notes};
 use serde_json::{Value, json};
 
@@ -32,7 +37,7 @@ const CLASS_CHARS: usize = 64;
 
 /// The class of the note that counts the shapes showing a picture with no visible pixels, which the import of a draw.io or Excalidraw file adds to the
 /// reader's notes.
-pub const NO_VISIBLE_PIXELS: &str = "picture_no_visible_pixels";
+pub(crate) const NO_VISIBLE_PIXELS: &str = "picture_no_visible_pixels";
 
 /// What the open of a file did beside the drawing: the classes the reader noted, with the finish's, and the connectors the engine routed.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -92,6 +97,8 @@ impl Imported {
     pub fn without_cases(mut self) -> Imported {
         for note in &mut self.notes {
             note.cases.clear();
+            // The names of the libraries of a draw.io file's stand-ins are text of the file too.
+            note.libraries.clear();
         }
         self
     }
@@ -138,6 +145,14 @@ impl Imported {
         Some(Imported { name, notes, routed: value.get("routed")?.as_u64()?, left_unrouted: value.get("left_unrouted")?.as_u64()? })
     }
 }
+
+/// Whether `file.open` reads `bytes`, the file at `path`, as a new drawing of another format than `.diacraft`, OpenDocument and VSDX: a draw.io file, a scene, a legacy XML drawing, an
+/// SVG, a DOT or GraphML graph, a Mermaid flowchart or a BPMN model. The readers' own sniffs decide, so a file a reader claims and then refuses counts.
+#[must_use]
+pub fn is_import(path: &str, bytes: &[u8]) -> bool {
+    crate::cmd::file::openers::is_import(path, bytes)
+}
+
 /// The card's first sentence for the file called `name`, of a format DiaCraft never writes: no save replaces it.
 pub(crate) fn opened_for_good(name: &str) -> String {
     format!("{name} was opened as a new drawing. Save asks for a new file, and {name} stays as it is.")
@@ -173,7 +188,7 @@ pub(crate) fn counted(note: &Note, (one, more, named): (&str, &str, bool)) -> St
 }
 
 /// Adds to `imported` the note of the shapes of `doc`'s pages that show a picture with no visible pixels, when there are any.
-pub fn note_no_visible_pixels(imported: &mut Imported, doc: &diacraft_doc::Document) {
+pub(crate) fn note_no_visible_pixels(imported: &mut Imported, doc: &diacraft_doc::Document) {
     let count = crate::draw::pictures::no_visible_pixels_count(doc);
     if count > 0 && imported.notes.len() < MAX_NOTES {
         imported.notes.push(Note { class: NO_VISIBLE_PIXELS.to_owned(), count, cases: Vec::new(), libraries: Vec::new() });
@@ -184,10 +199,12 @@ pub fn note_no_visible_pixels(imported: &mut Imported, doc: &diacraft_doc::Docum
 pub fn what_changed(imported: &Imported) -> Vec<String> {
     crate::drawiofile::words::legacy_changes(imported)
 }
+
 /// The import card including its save guidance.
 pub fn words(imported: &Imported) -> Vec<String> {
     crate::drawiofile::words::legacy_words(imported)
 }
 
 #[cfg(test)]
+#[path = "../../../../unit-tests/crates/engine/src/io/import/tests.rs"]
 mod tests;

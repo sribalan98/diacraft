@@ -1,5 +1,29 @@
+//! What an effect entry holds.
+
+use diacraft_doc::{
+    BevelEntry, CameraEntry, EffectEntry, GlowEntry, LightRigEntry, ReflectionEntry, Rotation3d, Scene3dEntry, ShadowEntry, Shape3dEntry,
+};
+
+use super::{Surface, Tone};
+
+/// What an effect entry holds.
+#[derive(Clone, Copy)]
+pub(super) struct Fx {
+    /// Radius and colour.
+    pub(super) glow: Option<(i64, Tone)>,
+    /// Blur, distance, direction and colour.
+    pub(super) shadow: Option<(i64, i64, i64, Tone)>,
+    /// Blur, start alpha, end position and distance.
+    pub(super) reflection: Option<(i64, i64, i64, i64)>,
+    /// Radius.
+    pub(super) soft_edge: Option<i64>,
+    /// Preset, width and height of the top bevel.
+    pub(super) bevel: Option<(&'static str, i64, i64)>,
+}
+
 impl Fx {
     /// The entry the theme part writes. A bevel carries its scheme's `surface` in an `a:scene3d` and an `a:sp3d`.
+    pub(super) fn entry(self, surface: Option<Surface>) -> EffectEntry {
         let bevel = self.bevel.zip(surface);
         EffectEntry {
             outer_shadow: self.shadow.map(|(blur_emu, dist_emu, dir, tone)| ShadowEntry {
@@ -52,4 +76,3 @@ impl Fx {
         }
     }
 }
-

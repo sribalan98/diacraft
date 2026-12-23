@@ -1,24 +1,11 @@
-//! What a produced shape takes from the first shape: its text and its formatting (SHAPEOPS-PROPS, SHAPEOPS-LAYER).
+//! What a made shape takes from the first shape: its text and its formatting (SHAPEOPS-PROPS, SHAPEOPS-LAYER; `docs/commands/draw.md`
+//! "What is written").
 //!
-//! **Copied from the first shape**, formula and value as they stand, where the first shape holds them itself or inherits them from its master (a shape that is an
-//! instance of a master is the usual first shape, and the produced shape has no master to inherit from):
-//!
-//! * the three style links, as the first shape has them (its own, or its master shape's, which is the link it reads);
-//! * every direct cell of the three families the catalogue lists: Line Format, Fill Format with the shadow, gradient and effect cells (glow, soft edges, bevel,
-//!   reflection, 3-D rotation, sketch), the theme and Quick Style cells, and the Text Block Format cells (margins, alignment, text background);
-//! * the `FillGradient` and `LineGradient` rows, as the shape reads them;
-//! * `LayerMember` (SHAPEOPS-LAYER);
-//! * where the command gives text, the text with its runs (the first shape's own, or its master's) and the `Character`, `Paragraph` and `Tabs` rows it
-//!   names: a command that gives none (Fragment) gives neither, since a first shape may hold a thousand rows of each and a Fragment may make ten thousand shapes.
-//!
-//! **The sections are shared.** A command that makes many shapes holds the sections once, as `Arc`s, and each made shape holds the same ones ([`super::apply`]), and
-//! what they cost to write ([`section_units`], rows and cells) is charged for each shape made before any is built (`MAX_LOOK_UNITS`).
-//!
-//! A value a style supplies is not copied: the produced shape reads the same style through the same link.
-//!
-//! **Not carried**: Shape Data, User-defined cells, Hyperlinks, Actions, Action Tags, Controls, Connection Points, Scratch, Events, Protection,
-//! Miscellaneous, Glue Info and Shape Layout. A formula that names anything the produced shape lacks is replaced by its value ([`freeze_unportable`]), and a text
-//! field by the text it shows.
+//! Copied, formula and value, where the first shape or its master holds them: the three style links, the direct cells of Line
+//! Format, Fill Format and Text Block Format with the shadow, gradient, effect, theme and Quick Style cells, the gradient rows, `LayerMember`, and,
+//! where the command gives text, the text with its runs and the `Character`, `Paragraph` and `Tabs` rows it names. A value a style supplies is not
+//! copied. The sections are shared as `Arc`s by the shapes made ([`super::apply`]), and what they cost ([`section_units`]) is charged for each before
+//! any is built (`MAX_LOOK_UNITS`). A formula that names what the made shape lacks becomes its value, and a field its text ([`freeze_unportable`]).
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -262,9 +249,5 @@ pub(super) fn freeze_unportable(cells: &mut [(CellName, Cell)], sections: &mut [
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-        for naming_something_missing in
-            ["Prop.Cost", "Sheet.4!PinX", "TheText", "Char.Size", "Geometry1.X1", "SHAPETEXT(TheText)", "Sheet.2!SHEETREF()"]
-}
+#[path = "../../../../../unit-tests/crates/engine/src/draw/shapeops/look/tests.rs"]
+mod tests;

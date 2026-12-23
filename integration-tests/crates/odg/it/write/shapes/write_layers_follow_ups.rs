@@ -1,19 +1,18 @@
-//! The small follow-ups the review parked. Each case runs with the real writer.
+//! Small follow-ups. Each case runs with the real writer.
 //!
-//! * A paragraph put in on a page **after the first** is read back against that page's shapes (hand mutant A2: the read-back looked every shape up on page 0 and no test
-//!   noticed).
-//! * The index of a part's styles is never walked for an edit in place, and a walk that is put back is counted (hand mutant B4: the old `index.retain`, uncharged).
+//! * A paragraph put in on a page **after the first** is read back against that page's shapes, not against those of the first.
+//! * The index of a part's styles is never walked for an edit in place: an edit takes a few steps.
 
 use std::sync::Arc;
 
 use diacraft_doc::{Document, Text, TextPart};
 use diacraft_odg::Limits;
 
-use crate::drawing::Drawing;
-use crate::write_core::{open, open_bytes, part, real, shape_mut};
-use crate::write_layers_parked::{Edit, in_place_page};
-use crate::write_layers_review::save_with;
-use crate::write_runs::{chars, shape};
+use crate::support::drawing::Drawing;
+use crate::write::plan::write_core::{open, open_bytes, part, real, shape_mut};
+use crate::write::shapes::write_layers_parked::{Edit, in_place_page};
+use crate::write::shapes::write_layers_review::save_with;
+use crate::write::text::write_runs::{chars, shape};
 
 /// The characters of each top-level shape of page `page`, one text each.
 fn texts_of(doc: &Document, page: usize) -> Vec<String> {
@@ -50,9 +49,9 @@ fn two_pages() -> Drawing {
     Drawing::a4().page(&shape("w", "0cm", "<text:p>zz</text:p>")).page(&shape("x", "6cm", "<text:p>ab</text:p>"))
 }
 
-/// The reviewer of (MEDIUM): the read-back of a paragraph put in looks the shape up on the page it is on. A paragraph put in on the **second** page is saved, and
-/// the file read again has it there and the first page as it was. Hand mutant A2 (`by_page.get(&rb.page_at)` to `.get(&0)` in `check_read_back`) looked the second page's
-/// shape up on the first page: the page has no read-back map of its own, and the save is refused as "a shape whose text was written is not read again".
+/// The read-back of a paragraph put in looks the shape up on the page it is on. A paragraph put in on the **second** page is saved, and the file read
+/// again has it there and the first page as it was. Looking the second page's shape up on the first page would refuse the save as "a shape whose text
+/// was written is not read again": the first page has no read-back map of its own.
 #[test]
 fn a_paragraph_put_in_on_the_second_page_is_saved_and_read_back_against_that_page() {
     let mut o = open(&two_pages());
@@ -99,7 +98,7 @@ fn a_paragraph_taken_out_on_the_second_page_is_read_back_against_that_page() {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------------------
-// The index of a part's styles: a walk that is put back is counted.
+// The index of a part's styles is not walked for an edit in place.
 
 /// What a save of [`in_place_page`] of `n` edits in place took of steps.
 fn steps_of(n: usize) -> u64 {
@@ -110,7 +109,7 @@ fn steps_of(n: usize) -> u64 {
 }
 
 /// The steps of a page of `n` edits in place are a few for each edit and **no more**: 3,608 for 400 edits (nine each), 14,408 for 1,600. A walk of the index of the part's
-/// styles for each edit (the old `index.retain`: a step for each of the `n + 1` keys, so about `n` squared) takes 83,407 steps at 400 and 1,293,607 at 1,600, which this bound
+/// styles for each edit (a step for each of the `n + 1` keys, so about `n` squared) takes 83,407 steps at 400 and 1,293,607 at 1,600, which this bound
 /// refuses at once whatever the ratio between sizes is.
 #[test]
 fn a_page_of_edits_in_place_takes_a_few_steps_for_each_edit_and_no_walk_of_the_index() {

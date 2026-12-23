@@ -1,38 +1,32 @@
-//! A data graphic definition drawn on shapes:
-//! `data_graphic.apply` with a `graphic`, the redraw an edit of a definition makes, and `data_graphic.remove`. The owner's ruling of 2026-12-10 gives the shape the
-//! reference's own structure, and its ruling of 2026-12-11 the reference's saved form: the page holds what [`super::page`] and [`super::instance`] say.
+//! A data graphic definition drawn on shapes: `data_graphic.apply` with a `graphic`, the redraw an edit of a definition makes, and
+//! `data_graphic.remove`.
+//! The shape has the reference's own structure, and the drawing its saved form ([`super::page`], [`super::instance`]).
 //!
-//! * A shape that has a data graphic names it and holds a member for each item the graphic draws on it, after any members of its own, in the order
-//!   the definition master saves them: the border first where Show border is on, then the items, the last of the list first. A shape that drew at least one becomes a group, keeping its
-//!   `ID`, frame, geometry, text and connections; its `LockCalcWH` is 1, so that the group is never fitted to the items that stand outside it, and its `DisplayMode` 1 where it has no
-//!   members of its own, so the items are drawn over it. A graphic that draws nothing on a shape (Color by Value alone) leaves it as it was but for its rows. Taking the
-//!   graphic off leaves the shape a group.
-//! * An item reads a Shape Data field by its label (`{Cost}`) or a ShapeSheet expression, which is worked out in the shape's own sheet (the `User` row
-//!   `DiaCraftDgValue` and the item's number, and for the second to fifth values of a data bar `F` and the value's number). An item whose field the shape lacks draws nothing on it.
-//! * Drawn: the Text callout (`callout`), the other 23 Text styles of the reference (`text_styles`) and DiaCraft's Sail Tag (Text); the thirteen data bar styles (`progress`,
-//!   `bar_styles`) and DiaCraft's Estuary Gauge, Ink Reservoir, Tidal Orbit and Harbor Dial (Data Bar); the eighteen icon sets (`icon_set`, `own_sets`). Color by Value colours the shape. An item
-//!   of another style draws nothing yet. `Show border` draws a rectangle round the items at the default position.
-//! * A redraw keeps the member of each item that stays, with its `ID`, and puts it at the item's place in the order, so that a move in the list moves no
-//!   shape on the page but in that order. A member whose item's style changed, and a member whose master is not the one its place in the order asks for, give a new member with a new
-//!   `ID`; members the definition does not ask for are taken out. Which item a member draws is told by its place before the change, as far as the masters agree.
-//! * A member keeps its pins when a redraw finds that a person moved it: a pin holds no formula, or one that reads no cell of the shape or of its
-//!   members. A member whose pins read them in a form DiaCraft does not write (a reference file's) keeps them too, until an edit changes its item's position or style. **A pin that is one
-//!   of the forms DiaCraft writes for its item's place is DiaCraft's** (an own place's pins refer only to the cells it needs, and Left Edge and Bottom Edge are the number 0), though
-//!   it reads no cell of the shape.
+//! The rules are in `docs/commands/data.md` "Data graphics on shapes". The shape holds a member for each item
+//! drawn, after its own, and becomes a group with `LockCalcWH` 1; an item reads a field by its label, or an expression worked out in the shape's own
+//! sheet through `User.DiaCraftDgValue`; a redraw keeps the member and `ID` of each item that stays, and a member a person moved keeps its pins.
+
+mod ids;
+pub(in crate::draw) mod locked;
+mod picture;
+mod write;
+
+use self::ids::Ids;
+use self::picture::picture_of;
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use diacraft_doc::{
-    Cell, CellAddr, Document, FormulaSlot, MAX_SHAPE_DEPTH, MAX_SHAPES_PER_PAGE, Master, Owner, RowKey, SectionKey, Shape, ShapeList, ShapeRef,
-    ShapeType, SheetRef, Value,
+    Cell, Document, FormulaSlot, MAX_SHAPE_DEPTH, MAX_SHAPES_PER_PAGE, Master, Owner, RowKey, SectionKey, Shape, ShapeList, ShapeRef, ShapeType,
+    SheetRef, Value,
 };
 
 use super::board::Board;
 use super::build::{UNITS_PER_INCH, frame};
 use super::callout;
 use super::colour::{self, Kept};
-use super::definition::{self, Definition, Item, ItemType, Position};
+use super::definition::{self, Definition, Item, ItemType, Position, same_name};
 use super::instance::{self, Shows};
 use super::own_sets;
 use super::page::{self, Definitions};
@@ -43,12 +37,11 @@ use super::{
     stored, style_master, text_formula, text_styles, user_value, value_row,
 };
 use crate::draw::names::instance_name;
-use crate::draw::read::Reader;
-use crate::draw::remap::sheet_refs;
 use crate::draw::settle::settle_cells;
 use crate::draw::shapedata::{Field, Kind};
 use crate::draw::shapes::{delete_shapes, page_stats, subtree_ids};
 use crate::draw::{Problem, fields, require_page, scan, shape_mut, units_per_inch};
+use crate::draw::{read::Reader, remap::sheet_refs};
 use crate::stencil::{MasterSpec, Units};
 
 /// The room between the border and the items, in units of a design.
@@ -289,10 +282,6 @@ impl Look {
     }
 }
 
-fn same_name(a: &str, b: &str) -> bool {
-    a.to_lowercase() == b.to_lowercase()
-}
-
 /// The field label in braces an item's field names, if it is one.
 pub(super) fn braced(field: &str) -> Option<&str> {
     field.trim().strip_prefix('{')?.strip_suffix('}').map(str::trim)
@@ -390,8 +379,6 @@ fn setting(item: &Item, name: &str, otherwise: f64) -> f64 {
     settings::text(item, name).and_then(diacraft_calc::parse_decimal).filter(|v| v.is_finite()).unwrap_or(otherwise)
 }
 
-/// The picture the value of a field is shown by: the one `asked` names, else the field's own, else its kind's.
-fn picture_of(asked: Option<&str>, field: Option<&Field>) -> String {
 /// What an item that shows a field's text reads, its value through the picture `asked` names.
 fn text_link(asked: Option<&str>, source: String, field: Option<&Field>) -> Linked {
     let row = field.map(|f| f.row.clone());
@@ -665,13 +652,6 @@ fn offset_step(units: Units, k: f64) -> f64 {
     settings::offset_amount(units) * k
 }
 
-/// The ids a page gives next: one above the highest it holds and above `above`.
-struct Ids {
-    next: u32,
-    /// The suffixes of the `visDGField` rows the drawing holds, and those this drawing gives.
-    suffixes: HashSet<u32>,
-    fn suffix(&mut self) -> u32 {
-    fn take(&mut self, count: usize) -> Result<u32, Problem> {
 fn number_cell(formula: String, value: f64) -> Cell {
     Cell::with_formula(&formula, Some(Value::from_text(&crate::stencil::number_text(value)))).with_unit("IN")
 }
@@ -683,11 +663,6 @@ fn pin_cell((formula, value): place::Written) -> Cell {
     } else {
         number_cell(formula, value)
     }
-}
-
-fn set(shape: &mut Shape, name: &str, cell: Cell) -> Result<(), Problem> {
-    shape.counted_sheet().set_cell(&CellAddr::direct(name), cell)?;
-    Ok(())
 }
 
 /// Names a member: as the member it takes the place of was named, else by its style while no shape of the page has that name, and else with its `ID` after a dot, and no `NameU`, as the
@@ -764,8 +739,8 @@ fn items_on(host: u32, drawing: &Drawing<'_>, listed: &[Field]) -> (Vec<(String,
 /// Writes on `member` the pins the member of `key` keeps, if it keeps them. → whether it did.
 fn put_kept_pins(on: &Around<'_>, member: &mut Shape, key: Key) -> Result<bool, Problem> {
     let Some((x, y)) = kept_pins(on.held.old, key, on.drawing.was, on.drawing.definition) else { return Ok(false) };
-    set(member, "PinX", without_gone(x, on.held.gone))?;
-    set(member, "PinY", without_gone(y, on.held.gone))?;
+    saved::set_cell(member, "PinX", without_gone(x, on.held.gone))?;
+    saved::set_cell(member, "PinY", without_gone(y, on.held.gone))?;
     Ok(true)
 }
 
@@ -829,11 +804,11 @@ fn item_member(on: &Around<'_>, n: usize, given: &mut HashSet<String>) -> Result
     } else {
         (format!("{} in", crate::stencil::number_text(b.width)), b.width)
     };
-    set(&mut member, "Width", number_cell(across.0, across.1))?;
-    set(&mut member, "Height", number_cell(format!("{} in", crate::stencil::number_text(b.height)), b.height))?;
+    saved::set_cell(&mut member, "Width", number_cell(across.0, across.1))?;
+    saved::set_cell(&mut member, "Height", number_cell(format!("{} in", crate::stencil::number_text(b.height)), b.height))?;
     if !put_kept_pins(on, &mut member, d.slot.key)? {
-        set(&mut member, "PinX", pin_cell(x))?;
-        set(&mut member, "PinY", pin_cell(y))?;
+        saved::set_cell(&mut member, "PinX", pin_cell(x))?;
+        saved::set_cell(&mut member, "PinY", pin_cell(y))?;
     }
     let shows = Shows { source: &d.source, value: d.value.as_deref(), label: &d.label };
     let default = d.default.then_some(drawing.definition.default_position);
@@ -938,11 +913,12 @@ fn draw(doc: &mut Document, page_id: u32, jobs: &[Job], definition: &Definition,
     let slots = slots_now(doc, definition);
     // Before anything is taken out, so that no `ID` is given twice.
     let (highest, _) = page_stats(doc, page_id).ok_or_else(|| Problem::bad(format!("there is no page {page_id}")))?;
-    let hosts: Vec<u32> = jobs.iter().map(|j| j.host).collect();
+    let hosts: Vec<u32> = locked::unlocked_hosts(doc, page_id, jobs.iter().map(|j| j.host).collect())?;
     let Leaving { gone, stay, anything } = leaving(doc, page_id, jobs, definition, &slots)?;
-    if !gone.is_empty() {
-        let mut going: Vec<u32> = gone.iter().copied().collect();
-        going.sort_unstable();
+    let mut going: Vec<u32> = gone.iter().copied().collect();
+    going.sort_unstable();
+    locked::refuse_deleting_parts(doc, page_id, &hosts, &stay, &going)?;
+    if !going.is_empty() {
         delete_shapes(doc, page_id, &going)?;
     }
     for at in places_of(doc, page_id, &hosts)? {
@@ -965,10 +941,7 @@ fn draw(doc: &mut Document, page_id: u32, jobs: &[Job], definition: &Definition,
         .and_then(|id| doc.masters.iter().find(|m| m.id == id).map(Arc::clone))
         .ok_or_else(|| Problem::failed("the data graphic is not where it was"))?;
     let before = doc.clone();
-    let mut made = Vec::new();
-    for plan in &plans {
-        made.extend(write_plan(doc, page_id, plan, definition, &defining, &stay)?);
-    }
+    let made = write::all(doc, page_id, &mut plans, &hosts, definition, &defining, &stay)?;
     crate::draw::settle::settle(doc, &before, page_id, &made, &[])?;
     finish(doc, page_id, &plans, definition)?;
     Ok(ids.next)
@@ -990,11 +963,9 @@ fn leaving(doc: &Document, page_id: u32, jobs: &[Job], definition: &Definition, 
 
 /// Once the members are on the page: the texts their tags show, the shapes' colours and the icons.
 fn finish(doc: &mut Document, page_id: u32, plans: &[Plan], definition: &Definition) -> Result<(), Problem> {
-    for plan in plans {
-        for (member, part, formula, format) in &plan.tags {
-            show_text(doc, page_id, plan, (*member, *part), formula, format.as_deref())?;
-        }
-    }
+    let texts = plans.iter().flat_map(|plan| plan.tags.iter().map(move |tag| (plan, tag)));
+    let texts = texts.map(|(plan, tag)| tag_text(doc, page_id, plan, tag)).collect::<Result<Vec<_>, _>>()?;
+    fields::insert_fields(doc, page_id, &texts, &fields::Env::none())?;
     let mut written = Vec::new();
     for plan in plans {
         written.extend(colour::colour(doc, page_id, &plan.at, &definition.items)?);
@@ -1021,77 +992,33 @@ fn check_room(doc: &Document, page_id: u32, plans: &[Plan], stay: &HashSet<u32>)
     Ok(())
 }
 
-/// Writes a shape's rows, its cells and its members, in place of the members `stay` that it holds. → the `ID`s of the members.
-fn write_plan(
-    doc: &mut Document,
-    page_id: u32,
-    plan: &Plan,
-    definition: &Definition,
-    master: &Master,
-    stay: &HashSet<u32>,
-) -> Result<Vec<u32>, Problem> {
-    if plan.at.path.len() + 2 >= MAX_SHAPE_DEPTH && !plan.members.is_empty() {
-        return Err(Problem::failed("the shape is inside too many groups to draw a data graphic on it"));
-    }
-    let shape = shape_mut(doc, page_id, &plan.at.path).ok_or_else(|| Problem::failed("the shape went away"))?;
-    page::write_host_rows(shape, master, definition.default_position)?;
-    for (row, formula) in &plan.values {
-        let cell = Cell::with_formula(formula, None);
-        shape.counted_sheet().set_cell(&CellAddr::in_row("User", None, RowKey::name(row), "Value"), cell)?;
-    }
-    if !plan.members.is_empty() {
-        let own = shape.children.iter().any(|c| !c.del && !stay.contains(&c.id));
-        let mut writes = vec![(CellAddr::direct("LockCalcWH"), Cell::constant(Value::from_text("1")))];
-        shape.kind = ShapeType::Group;
-        // The items stand over the shape's own geometry; a group a person made is drawn as it was.
-        if !own {
-            writes.push((CellAddr::direct("DisplayMode"), Cell::constant(Value::from_text("1"))));
-        }
-        colour::keep_and_write(doc, page_id, &plan.at, writes)?;
-    }
-    let shape = shape_mut(doc, page_id, &plan.at.path).ok_or_else(|| Problem::failed("the shape went away"))?;
-    let mut members: Vec<Arc<Shape>> = shape.children.iter().filter(|c| c.del || !stay.contains(&c.id)).cloned().collect();
-    members.extend(plan.members.iter().cloned().map(Arc::new));
-    shape.edit_members(|list| *list = ShapeList::from_vec(members));
-    if definition.hides_text {
-        let hidden = Cell::constant(Value::from_text("1")).with_unit("BOOL");
-        colour::keep_and_write(doc, page_id, &plan.at, vec![(CellAddr::direct("HideText"), hidden)])?;
-    }
-    Ok(plan.members.iter().map(|m| m.id).collect())
-}
-
-/// Puts a field into the text of the part `part` of member `member` of the shape of `plan`, which shows `formula` and follows it.
-fn show_text(
-    doc: &mut Document,
-    page_id: u32,
-    plan: &Plan,
-    (member, part): (usize, &str),
-    formula: &str,
-    format: Option<&str>,
-) -> Result<(), Problem> {
+/// The field to put into the text of the part `part` of member `member` of the shape of `plan`, which shows `formula` and follows it: the tag is found under the
+/// shape's place, and its own place is what the field goes to.
+fn tag_text(doc: &Document, page_id: u32, plan: &Plan, tag: &(usize, &'static str, String, Option<String>)) -> Result<fields::Placing, Problem> {
+    let &(member, part, ref formula, ref format) = tag;
     let wanted = plan.members.get(member).map(|m| m.id).ok_or_else(|| Problem::failed("the item went away"))?;
     let host = doc.shape(&plan.at).ok_or_else(|| Problem::failed("the shape went away"))?;
     let found = host.children.iter().enumerate().find(|(_, c)| !c.del && c.id == wanted).and_then(|(at, item)| {
-        let (tag_at, tag) = item.children.iter().enumerate().find(|(_, c)| user_value(c, super::PART_ROW).as_deref() == Some(part))?;
-        Some((u32::try_from(at).ok()?, u32::try_from(tag_at).ok()?, tag.id))
+        let tag_at = item.children.iter().position(|c| user_value(c, super::PART_ROW).as_deref() == Some(part))?;
+        Some((u32::try_from(at).ok()?, u32::try_from(tag_at).ok()?))
     });
-    let Some((at, tag_at, tag_id)) = found else { return Err(Problem::failed("the tag went away")) };
+    let Some((at, tag_at)) = found else { return Err(Problem::failed("the tag went away")) };
     let mut path = plan.at.path.clone();
     path.extend([at, tag_at]);
     let tag = ShapeRef { owner: Owner::Page(page_id), path };
-    let planned = fields::plan(doc, &tag, "custom", None, Some(formula), format)?;
-    fields::insert_field(doc, page_id, tag_id, None, &planned, &fields::Env::none())?;
-    Ok(())
+    let planned = fields::plan(doc, &tag, "custom", None, Some(formula), format.as_deref())?;
+    Ok(fields::Placing { at: tag, lead: String::new(), at_char: None, plan: planned })
 }
 
 // ---- the commands ----------------------------------------------------------------------------------------------------------------
 
 /// Takes the data graphic of each of the shapes `hosts` off: its members, the cells it wrote and its rows. → the `ID`s of the members taken out.
 pub(super) fn strip(doc: &mut Document, page_id: u32, hosts: &[u32]) -> Result<Vec<u32>, Problem> {
-    let places = places_of(doc, page_id, hosts)?;
+    let places = places_of(doc, page_id, locked::unlocked_hosts(doc, page_id, hosts)?)?;
     let members: Vec<u32> =
         places.iter().filter_map(|at| doc.shape(at)).flat_map(|h| h.children.iter().filter(|c| page::is_member(doc, c)).map(|c| c.id)).collect();
     if !members.is_empty() {
+        crate::draw::protect::refuse_deleting_locked(doc, page_id, &members)?;
         delete_shapes(doc, page_id, &members)?;
     }
     // Found again: taking members out moves the shapes that stood after them in their lists.
@@ -1143,7 +1070,7 @@ pub(crate) fn apply_definition(doc: &mut Document, page_id: u32, ids: &[u32], na
     let wanted: HashSet<u32> = hosts.iter().copied().collect();
     let old: Vec<u32> = graphics_on(doc, page_id)?.iter().filter(|g| g.host.is_some_and(|h| wanted.contains(&h))).map(|g| g.id).collect();
     if !old.is_empty() {
-        delete_shapes(doc, page_id, &old)?;
+        locked::delete_graphics(doc, page_id, &old)?;
     }
     let had_it = those_that_name(doc, page_id, &hosts, &definition.name)?;
     let others: Vec<u32> = hosts.iter().copied().filter(|id| !had_it.contains(id)).collect();
@@ -1342,7 +1269,5 @@ pub(crate) fn bring_definitions(doc: &mut Document, carried: &[Arc<Master>], sha
 }
 
 #[cfg(kani)]
-mod kani_proofs {
-    //!   a system call, which Kani does not model: the harness failed at once. `take` is two `checked_add`s on a `u32` and keeps `next` when it refuses, as reading it
-    //!   shows.
-}
+#[path = "../../../../../kani-tests/crates/engine/src/draw/data_graphic/host/kani_proofs.rs"]
+mod kani_proofs;

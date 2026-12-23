@@ -1,20 +1,11 @@
-//! What the decoder charges for the model it builds is at least what the model costs, for every kind of element that can repeat in a
-//! part. An element that costs one item but builds a few hundred bytes of model (an empty `<shape/>` built 338) let a file of eight pages of a million of them
-//! pass the open budget and abort the process at an allocation, which no test of text bytes or blob sizes could see.
+//! What the decoder charges for the model it builds is at least what the model costs, for every kind of element that can repeat in a part: an element
+//! that costs one item but builds a few hundred bytes of model (an empty `<shape/>` builds 338) would let a file of millions of them pass the open
+//! budget and abort the process at an allocation, which no test of text bytes or blob sizes could see.
 //!
-//! Each kind is decoded in a process of its own and measured two ways against the bytes the budget was charged for the same decode:
-//!
-//! * **Exactly, which is the law.** The binary's allocator counts what is asked for and given back (`GLOBAL` in `main.rs`), so the bytes and the allocations the
-//!   model keeps once the decode has returned are known to the byte, the same on every platform; the charge covers them, an eighth of them for the size classes
-//!   of the app's allocator (mimalloc, [`CLASS_SHARE`]) and, for each allocation, the most glibc adds to one ([`BLOCK_BYTES`]): [`law_need`].
-//! * **As the process sees it, within a margin.** The growth of the peak resident size, reset after the trees are built so that what grows is the decode's own,
-//!   stays within twice the charge ([`RSS_MARGIN`]). It is no measure of the model: it misses a vector's room that nothing has touched, and holds the
-//!   decode's transients and the placements of the platform's allocator. A count of 20,000 connects kept 118 bytes each, of which the process showed 52 to 71
-//!   on Fedora (glibc 2.44), 61 to 88 on Ubuntu 24.04 (glibc 2.39) and 98 on GitHub's runner, against a charge of 96: the room of their vector, which the
-//!   resident size never showed, was the shortfall.
-//!
-//! A kind is measured twice: with only the attributes it must have, and with every attribute the table lists (the worst case for the strings it keeps), and the
-//! kinds whose units need a name of their own get one.
+//! Each kind is decoded in a process of its own and measured two ways against the bytes the budget was charged for the same decode: **exactly, which
+//! is the law** ([`law_need`]: the binary's allocator counts what is asked for and given back, `GLOBAL` in `main.rs`), and **as the process sees it,
+//! within a margin** ([`RSS_MARGIN`]). A kind is measured twice: with only the attributes it must have, and with every attribute the table lists (the
+//! worst case for the strings it keeps), and the kinds whose units need a name of their own get one.
 #[cfg(target_os = "linux")]
 use std::process::Command;
 
@@ -24,6 +15,8 @@ use diacraft_sheetxml::model::{Budget, decode};
 use stats_alloc::Region;
 
 use super::model_table::{OneBlob, Root, context, dx, prepare, run, sample};
+
+use crate::support::status_kib;
 
 macro_rules! kinds {
     ($($test:ident: $name:literal, $count:expr, [$($covers:literal),*];)*) => {
@@ -73,6 +66,7 @@ kinds! {
     a_field_is_charged_what_it_costs: "fld", 16_385, ["fld"];
     a_wrapped_node_of_the_other_format_is_charged_what_it_costs: "odf-raw", 16_385, ["odf-raw"];
     a_held_value_is_charged_what_it_costs: "held", 16_385, ["held"];
+    a_hyperlink_round_a_shape_is_charged_what_it_costs: "link", 16_385, ["link"];
     a_paragraph_of_a_texts_data_is_charged_what_it_costs: "paragraph", 16_385, ["paragraph"];
     a_paragraph_with_its_style_is_charged_what_it_costs: "paragraph+style", 16_385, ["text-style", "held-style"];
     a_run_of_a_texts_data_is_charged_what_it_costs: "run", 16_385, ["run"];
@@ -160,6 +154,7 @@ const LONG_FORMULA_BYTES: usize = 10 * 1024;
 const LONG_RUN_BYTES: usize = 64 * 1024;
 /// The bytes of the kept text of a `long+kept` unit: 1 MiB.
 const LONG_KEPT_BYTES: usize = 1024 * 1024;
+
 /// The most the system's allocator (glibc's) adds to an allocation of the model, in bytes: a request of `n` bytes is a chunk of `n` and 8, rounded up to 16 and never
 /// under 32 ([`diacraft_sheetxml::model::cost::chunk`]), so at most 24 bytes more for a request of 8 bytes or more. A vector of hundreds of kibibytes is mapped on
 /// its own and rounded up to a page, at most 4 KiB once for the vector, which the charges of the thousands of units it holds cover. Measured exactly (glibc's own
@@ -184,43 +179,16 @@ const CLASS_SHARE: u64 = 8;
 /// 1.09 on the other (a held value of a style), and the decode's peak, counted with every reallocation a copy (what an allocator that cannot grow a block in
 /// place holds), reached 1.96 (the blob records), so that a margin under two could be passed by an allocator that copies. The law the test held before (the growth
 /// within the charge) failed a connect on GitHub's runner at 1.02.
+/// The growth of the peak resident size is reset after the trees are built, so that what grows is the decode's own. It is no measure of the model: it
+/// misses a vector's room that nothing has touched, and holds the decode's transients and the placements of the platform's allocator. A count of
+/// 20,000 connects kept 118 bytes each, of which the process showed 52 to 71 on Fedora (glibc 2.44), 61 to 88 on Ubuntu 24.04 (glibc 2.39) and 98 on
+/// GitHub's runner, against a charge of 96: the room of their vector, which the resident size never showed, was the shortfall.
 #[cfg(target_os = "linux")]
 const RSS_MARGIN: (u64, u64) = (2, 1);
 
 /// The elements that no kind above measures, and why: each is once in its owner (so that a million of them is a million owners, which are measured), or has
 /// nothing but text, which is charged by its length.
-const NOT_REPEATED: &[(&str, &str)] = &[
-    ("document", "one in a part"),
-    ("props", "one in a document"),
-    ("comment-list", "one in a document"),
-    ("validation", "one in a document"),
-    ("data-recordsets", "one in a document"),
-    ("data-connections", "one in the data sets"),
-    ("data-connection", "at most one in a data set, and 64 beside them"),
-    ("data-sort", "at most 64 in a document"),
-    ("data-set", "at most 64 in a document"),
-    ("data-source", "one in a data set"),
-    ("data-kept", "at most 256 in a data source"),
-    ("data-columns", "one in a data set"),
-    ("data-column", "at most 256 in a data set"),
-    ("data-rule", "at most 8 in a data set"),
-    ("same", "a reference: charged by the bytes of the name and a pointer, and the model of the unit is the first one's"),
-    ("solution", "one in a document"),
-    ("shape-data-sets", "one in a document"),
-    ("s", "a field of text, charged by its length"),
-    ("vsdx", "one in a slot"),
-    ("manifest", "one in a part"),
-    ("vsdx-held", "one in a document"),
-    ("props-rest", "one in the VSDX records"),
-    ("windows", "one in the VSDX records"),
-    ("meta", "one in the ODF data of a document"),
-    ("settings", "one in the ODF data of a document"),
-    ("master-page-attrs", "one in the ODF data of a page"),
-    ("layout-props", "one in the ODF data of a page"),
-    ("drawing-page-style", "one in the ODF data of a page"),
-    ("unmapped", "one in the ODF data of a style"),
-];
-
+const NOT_REPEATED: &str = include_str!("model_memory.tsv");
 
 /// What each kind was **measured** to cost beyond 32 bytes for each attribute and the bytes of its text (the largest of the two cases of the kind, an element
 /// with the attributes it must have and one with all of them, as the `model_memory` tests print them), by the elements it is made of: the table's figures are a
@@ -273,6 +241,7 @@ const MEASURED_NEEDS: &[(&[&str], u64)] = &[
     (&["rest"], 86),
     (&["odf-raw"], 137),
 ];
+
 /// What the child measured of the decode of a kind.
 #[cfg(target_os = "linux")]
 struct Measured {
@@ -379,14 +348,9 @@ fn shape_of(i: usize, inner: &str) -> String {
     format!("<QD:shape id=\"{i}\">{inner}</QD:shape>")
 }
 
-/// The parts of a model in which every container holds one thing, or few: what a decode of a part of **sparse** containers builds, which a part of dense ones
-/// does not show. A `BTreeMap` of cells allocates a leaf for eleven at its first cell (1,160 bytes), a vector allocates room for four at its first element, and
-/// a kind measured in a place where a thousand of it stand together (the tests above) pays a thousandth of that. Each unit here is a whole shape with the
-/// kind in it alone (the reviewer's sparse shapes, rows, sections and mixes, at twice what the charges were).
-fn sparse_part(which: &str, n: usize) -> (Root, String) {
+fn unit_of(which: &str, i: usize) -> String {
     let sheet_of = |inner: String| format!("<QD:sheet>{inner}</QD:sheet>");
     let section_of = |inner: String| format!("<QD:sheet><QD:Section N=\"User\">{inner}</QD:Section></QD:sheet>");
-    let unit = |i: usize| -> String {
     match which {
         "sheet-cell1" => shape_of(i, &sheet_of(cells_of(1))),
         "sheet-cells2" => shape_of(i, &sheet_of(cells_of(2))),
@@ -406,6 +370,7 @@ fn sparse_part(which: &str, n: usize) -> (Root, String) {
         }
         "paragraph-run" => shape_of(i, "<QD:text><QD:ext><QD:odf><QD:paragraph><QD:run/></QD:paragraph></QD:odf></QD:ext></QD:text>"),
         "held" => shape_of(i, "<QD:ext><QD:odf><QD:held group=\"fill\"/></QD:odf></QD:ext>"),
+        "link" => shape_of(i, "<QD:ext><QD:odf><QD:link/></QD:odf></QD:ext>"),
         "kept" => shape_of(i, "<QD:kept><QD:el name=\"a\"><QD:el name=\"b\"/></QD:el></QD:kept>"),
         "unknown" => format!("<QD:shape id=\"{i}\" future=\"1\"><zz><yy/></zz></QD:shape>"),
         // Kept trees with a few children, the first child of each being what makes a vector of room for four.
@@ -444,7 +409,14 @@ fn sparse_part(which: &str, n: usize) -> (Root, String) {
         ),
         other => panic!("no sparse unit {other}"),
     }
-    };
+}
+
+/// The parts of a model in which every container holds one thing, or few: what a decode of a part of **sparse** containers builds, which a part of
+/// dense ones does not show. A `BTreeMap` of cells allocates a leaf for eleven at its first cell (1,160 bytes), a vector allocates room for four at
+/// its first element, and a kind measured in a place where a thousand of it stand together (the tests above) pays a thousandth of that. Each unit
+/// here is a whole shape with the kind in it alone (sparse shapes, rows, sections and mixes; a charge taken from dense parts is about half what they
+/// take).
+fn sparse_part(which: &str, n: usize) -> (Root, String) {
     let inner = match which {
         // Rows of one cell each, in one section: the container of the rows is dense, and the container of each row's cells is not.
         "rows-of-one-cell" | "rows-of-two-cells" | "rows-of-four-cells" | "rows-of-twelve-cells" => {
@@ -460,13 +432,12 @@ fn sparse_part(which: &str, n: usize) -> (Root, String) {
         // Sections of one cell each, in one sheet.
         "sections-of-one-cell" => {
             let sections: String = (0..n).map(|s| format!("<QD:Section N=\"s{s}\"><QD:Cell N=\"c\"/></QD:Section>")).collect();
-            shape_of(1, &sheet_of(sections))
+            shape_of(1, &format!("<QD:sheet>{sections}</QD:sheet>"))
         }
-        _ => (0..n).map(unit).collect(),
+        _ => (0..n).map(|i| unit_of(which, i)).collect(),
     };
     (Root::Page, dx(&format!("<QD:page xmlns:QD=\"{}\">{inner}</QD:page>", diacraft_sheetxml::model::URN)))
 }
-
 
 /// A text of `len` bytes of the `i`th unit's own: its number, then letters (nothing XML or a formula's string would escape).
 fn long_text(len: usize, i: usize) -> String {
@@ -558,15 +529,6 @@ fn part_of(name: &str, n: usize, full: bool) -> (Root, String) {
     (root, format!("{}{units}{}", &first[..start], &first[end..]))
 }
 
-/// A line of `/proc/self/status`, in kibibytes.
-fn status_kib(key: &str) -> u64 {
-    let text = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
-    text.lines()
-        .find_map(|l| l.strip_prefix(key))
-        .and_then(|rest| rest.trim_start_matches(':').split_whitespace().next().and_then(|n| n.parse().ok()))
-        .unwrap_or(0)
-}
-
 #[test]
 #[ignore = "run by the tests below in a process of its own; alone it needs the kind in the environment"]
 fn memory_child() {
@@ -619,7 +581,7 @@ fn memory_child() {
 fn measure(name: &str, n: usize, full: bool) -> Measured {
     let exe = std::env::current_exe().unwrap();
     let out = Command::new(exe)
-        .args(["--exact", "model_memory::memory_child", "--ignored", "--nocapture", "--test-threads=1"])
+        .args(["--exact", "model::vocab::model_memory::memory_child", "--ignored", "--nocapture", "--test-threads=1"])
         .env(KIND, format!("{name}:{n}:{}", if full { "full" } else { "bare" }))
         .output()
         .unwrap();
@@ -642,6 +604,9 @@ fn measure(name: &str, n: usize, full: bool) -> Measured {
 
 /// **The law** (widened by to the allocator the app ships with): what a model that keeps `kept` bytes in `blocks` allocations needs of the
 /// allocator, its bytes, an eighth of them for mimalloc's size classes and, for each allocation, the most glibc adds to one. A charge is at least this.
+/// The bytes and the allocations the model keeps once the decode has returned are known to the byte, the same on every platform; the charge covers
+/// them, an eighth of them for the size classes of the app's allocator (mimalloc, [`CLASS_SHARE`]) and, for each allocation, the most glibc adds to
+/// one ([`BLOCK_BYTES`]).
 #[cfg(target_os = "linux")]
 fn law_need(kept: u64, blocks: u64) -> u64 {
     kept.saturating_add(kept / CLASS_SHARE).saturating_add(blocks.saturating_mul(BLOCK_BYTES))
@@ -687,17 +652,18 @@ fn check(name: &str, n: usize) {
 
 #[test]
 fn every_element_of_the_vocabulary_is_measured_or_says_why_it_is_not() {
+    let not_repeated = diacraft_testkit_base::tsv::rows(NOT_REPEATED);
     let mut missing = Vec::new();
     for def in vocab::ELEMENTS {
         let measured = COVERED.contains(&def.name);
-        let excused = NOT_REPEATED.iter().any(|(name, _)| *name == def.name);
+        let excused = not_repeated.iter().any(|row| row.get("name") == def.name);
         if measured == excused {
             missing.push(format!("{} ({})", def.name, if measured { "both measured and excused" } else { "neither" }));
         }
     }
     assert!(missing.is_empty(), "elements to measure, or to say why not: {missing:?}");
     // And everything that is covered or excused is in the table.
-    for name in COVERED.iter().copied().chain(NOT_REPEATED.iter().map(|(n, _)| *n)) {
+    for name in COVERED.iter().copied().chain(not_repeated.iter().map(|row| row.get("name"))) {
         assert!(vocab::element(name).is_some(), "{name} is not an element of the vocabulary");
     }
 }
@@ -762,6 +728,7 @@ fn every_kind_the_table_names_is_priced_as_the_table_says_and_not_at_the_default
         (el::ITEM, 96),
         (el::PART, 192),
         (el::HELD, 112),
+        (el::LINK, 112),
         (el::DEFINITION, 160),
         (el::FOREIGN, 112),
         (el::PICTURE, 96),

@@ -111,5 +111,5 @@ pub(super) fn listed_values(values: &[String]) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../unit-tests/crates/engine/src/diff/show/tests.rs"]
+mod tests;

@@ -7,6 +7,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use diacraft_engine::print::{Pages, plan};
 use diacraft_engine::{EngineError, Session};
 use diacraft_testkit::package::{DIR, PageSpec, VsdxBuilder};
+use diacraft_testkit_base::tool;
 use serde_json::{Value, json};
 
 use crate::{blank_session, check_session, run, snapshot};
@@ -49,7 +50,7 @@ fn drawing(dir: &Dir, name: &str, pages: &[(&str, &[(&str, &str)])]) -> Session 
     for (i, (page_name, extra)) in pages.iter().enumerate() {
         let mut all = vec![("PageScale", "1"), ("DrawingScale", "1")];
         all.extend_from_slice(extra);
-        builder = builder.page(PageSpec::new(i as u32 + 1, page_name).sheet(&cells(&all)));
+        builder = builder.page(PageSpec::new(u32::try_from(i).unwrap() + 1, page_name).sheet(&cells(&all)));
     }
     std::fs::write(dir.path(name), builder.build()).unwrap();
     let mut s = Session::isolated();
@@ -116,10 +117,29 @@ fn a_blank_drawing_prints_on_one_sheet() {
     let answer = run(&mut s, "file.print_preview", json!({}));
     assert_eq!(answer["sheet_count"], 1, "{answer}");
     assert_eq!(answer["pages"].as_array().unwrap().len(), 1);
-    // The new page is Letter sideways with no margins: the page is the sheet.
+    // The new page is Letter sideways with quarter inch margins: the page is the sheet, and the margins are inside it.
     let page = &answer["pages"][0];
     assert_eq!((page["paper"]["name"].as_str(), page["orientation"].as_str()), (Some("Letter"), Some("landscape")));
-    assert_eq!(page["printable"], json!({"left": 0.0, "top": 0.0, "width": 11.0, "height": 8.5}));
+    assert_eq!(page["printable"], json!({"left": 0.25, "top": 0.25, "width": 10.5, "height": 8.0}));
+}
+
+#[test]
+fn margins_of_zero_are_taken_and_kept() {
+    let dir = Dir::new();
+    let mut s = blank_session();
+    for cell in ["PageLeftMargin", "PageRightMargin", "PageTopMargin", "PageBottomMargin"] {
+        run(&mut s, "sheet.set_cell", json!({"page": 1, "cell": cell, "formula": "0"}));
+    }
+    run(&mut s, "page.size", json!({"page": 1, "width": 22, "height": 8.5}));
+    let path = dir.path("zero.vsdx");
+    run(&mut s, "file.save_as", json!({"path": path}));
+    let mut again = Session::isolated();
+    run(&mut again, "file.open", json!({"path": path}));
+    let answer = run(&mut again, "file.print_preview", json!({}));
+    let page = &answer["pages"][0];
+    assert_eq!(page["printable"], json!({"left": 0.0, "top": 0.0, "width": 11.0, "height": 8.5}), "{answer}");
+    // No margins, so the two sheets share no band: 22 inches is two of 11.
+    assert_eq!((answer["sheet_count"].as_u64(), page["across"].as_u64()), (Some(2), Some(2)), "{answer}");
 }
 
 #[test]
@@ -164,8 +184,7 @@ fn print_writes_a_pdf_with_a_page_for_each_sheet_and_the_drawing_is_not_touched(
 #[test]
 fn another_reader_finds_a_page_for_each_sheet() {
     use std::process::Command;
-    if Command::new("pdfinfo").arg("-v").output().is_err() {
-        eprintln!("SKIPPED: pdfinfo (poppler) is not on this machine");
+    if !tool::is_here("pdfinfo") {
         return;
     }
     let dir = Dir::new();
@@ -173,7 +192,7 @@ fn another_reader_finds_a_page_for_each_sheet() {
         &dir,
         "d.vsdx",
         &[
-            ("Wide", &[("PageWidth", "17"), ("PageHeight", "11"), ("PrintPageOrientation", "1")]),
+            ("Wide", &[("PageWidth", "17"), ("PageHeight", "11.5"), ("PrintPageOrientation", "1")]),
             ("Small", &[("PageWidth", "4"), ("PageHeight", "3")]),
         ],
     );
@@ -267,7 +286,7 @@ fn a_link_is_refused_unless_it_leads_to_the_open_drawing_and_then_the_drawing_it
 fn the_plan_the_window_asks_for_is_the_one_the_command_answers() {
     // The window plans through `print::plan` and the command describes the same plan.
     let dir = Dir::new();
-    let mut s = drawing(&dir, "d.vsdx", &[("Wide", &[("PageWidth", "17"), ("PageHeight", "11"), ("PrintPageOrientation", "1")])]);
+    let mut s = drawing(&dir, "d.vsdx", &[("Wide", &[("PageWidth", "17"), ("PageHeight", "11.5"), ("PrintPageOrientation", "1")])]);
     let direct = plan(s.document().unwrap(), Pages::All).unwrap();
     let answer = run(&mut s, "file.print_preview", json!({}));
     assert_eq!(answer, diacraft_engine::print::describe(&direct));
@@ -294,8 +313,7 @@ fn a_print_in_grayscale_has_no_colour_in_it() {
     let colour = run(&mut s, "file.print", json!({"path": dir.path("colour.pdf"), "color": "color"}));
     assert_eq!((grey["sheet_count"].as_u64(), colour["sheet_count"].as_u64()), (Some(1), Some(1)));
     assert_eq!(untouched(&s), before, "a print changes nothing in the drawing");
-    if Command::new("pdftoppm").arg("-v").output().is_err() {
-        eprintln!("SKIPPED: pdftoppm (poppler) is not on this machine");
+    if !tool::is_here("pdftoppm") {
         return;
     }
     let coloured = |name: &str| -> (usize, usize) {
@@ -341,7 +359,7 @@ fn three_pages_and_three_boxes() -> (Session, [u32; 3], [u64; 3]) {
     let mut boxes = [0u32; 3];
     for (i, x) in [2.0, 5.5, 9.0].into_iter().enumerate() {
         let answer = run(&mut s, "shape.drop", json!({"master": "rectangle", "page": 1, "x": x, "y": 4}));
-        boxes[i] = answer["id"].as_u64().or_else(|| answer["ids"][0].as_u64()).unwrap_or_else(|| panic!("no id in {answer}")) as u32;
+        boxes[i] = u32::try_from(answer["id"].as_u64().or_else(|| answer["ids"][0].as_u64()).unwrap_or_else(|| panic!("no id in {answer}"))).unwrap();
     }
     run(&mut s, "page.add", json!({"name": "Second"}));
     run(&mut s, "page.add", json!({"name": "Third"}));
@@ -377,10 +395,10 @@ fn each_scope_plans_its_own_pages_or_shapes() {
     // The window's own call is the same plan.
     let doc = s.document().unwrap();
     assert_eq!(plan(doc, Pages::Custom { from: 2, to: 3 }).unwrap().pages.iter().map(|p| u64::from(p.page)).collect::<Vec<_>>(), [second, third]);
-    let shapes = plan(doc, Pages::Selection { page: first as u32, shapes: vec![a, b] }).unwrap();
+    let shapes = plan(doc, Pages::Selection { page: u32::try_from(first).unwrap(), shapes: vec![a, b] }).unwrap();
     assert!(shapes.sheets().all(|(_, sheet)| sheet.shapes.as_deref() == Some(&[a, b][..])), "every sheet draws the two shapes only");
     let area = kurbo::Rect::new(1.0, 2.0, 6.0, 6.0);
-    let viewed = plan(doc, Pages::View { page: first as u32, area }).unwrap();
+    let viewed = plan(doc, Pages::View { page: u32::try_from(first).unwrap(), area }).unwrap();
     assert!(viewed.sheets().all(|(_, sheet)| sheet.area == Some(area)), "every sheet keeps the part in view");
     assert_eq!(untouched(&s), before, "a preview changes nothing");
 }
@@ -466,7 +484,7 @@ fn a_selection_print_keeps_the_sheets_the_selections_outline_reaches_past_its_bo
     let mut s = blank_session();
     run(&mut s, "page.size", json!({"width": 24.0, "height": 8.0, "page": 1}));
     let answer = run(&mut s, "shape.drop", json!({"master": "rectangle", "page": 1, "x": 2.0, "y": 4.0}));
-    let id = answer["id"].as_u64().or_else(|| answer["ids"][0].as_u64()).unwrap() as u32;
+    let id = u32::try_from(answer["id"].as_u64().or_else(|| answer["ids"][0].as_u64()).unwrap()).unwrap();
     let sheets = |s: &Session| {
         let selection = plan(s.document().unwrap(), Pages::Selection { page: 1, shapes: vec![id] }).unwrap();
         selection.sheets().count()
@@ -852,4 +870,59 @@ fn a_drawing_holds_no_header_footer_until_one_is_set() {
     run(&mut s, "file.save_as", json!({"path": path}));
     run(&mut s, "file.open", json!({"path": path}));
     assert_eq!(header_order(&s).0.iter().filter(|name| name.as_str() == "HeaderFooter").count(), 0, "no HeaderFooter in the file");
+}
+
+// ---- sheets cut as printing cuts them: the Page Setup readout, the window's page breaks and Auto Size ------------------
+
+/// A Letter sheet held sideways, the root style's quarter inch margins, and the page `width` by `height`.
+fn sideways_page(dir: &Dir, width: &str, height: &str) -> Session {
+    drawing(dir, "d.vsdx", &[("Page-1", &[("PageWidth", width), ("PageHeight", height), ("PaperKind", "1"), ("PrintPageOrientation", "2")])])
+}
+
+/// The `sheets` of `page.setup`, across and down.
+fn sheets_of(s: &mut Session) -> (Option<u64>, Option<u64>) {
+    let setup = run(s, "page.setup", json!({}));
+    (setup["sheets"]["across"].as_u64(), setup["sheets"]["down"].as_u64())
+}
+
+#[test]
+fn a_page_of_its_papers_size_prints_on_one_sheet_at_100_per_cent() {
+    let dir = Dir::new();
+    let mut s = sideways_page(&dir, "11", "8.5");
+    assert_eq!(run(&mut s, "file.print_preview", json!({}))["sheet_count"], 1);
+    assert_eq!(sheets_of(&mut s), (Some(1), Some(1)));
+}
+
+#[test]
+fn the_page_setup_readout_counts_the_sheets_printing_takes() {
+    let dir = Dir::new();
+    // 22 inches is past two sheets' 21.5.
+    let mut s = sideways_page(&dir, "22", "8.5");
+    assert_eq!(sheets_of(&mut s), (Some(3), Some(1)));
+    assert_eq!(run(&mut s, "file.print_preview", json!({}))["sheet_count"], 3);
+}
+
+#[test]
+fn a_page_break_stands_where_the_next_sheet_begins() {
+    let dir = Dir::new();
+    // Two sheets that share half an inch: the second begins 10.5 inches along.
+    let mut s = sideways_page(&dir, "21.5", "8.5");
+    let breaks = run(&mut s, "page.breaks", json!({}));
+    assert_eq!((breaks["x"].clone(), breaks["y"].clone()), (json!([10.5]), json!([])), "{breaks}");
+}
+
+#[test]
+fn auto_size_grows_a_page_by_the_paper_less_its_margins_so_that_it_prints_on_whole_sheets() {
+    let dir = Dir::new();
+    let mut s = sideways_page(&dir, "11", "8.5");
+    run(&mut s, "page.auto_size", json!({"on": true}));
+    run(&mut s, "shape.drop", json!({"master": "rectangle", "page": 1, "x": 11.5, "y": 4.0}));
+    let setup = run(&mut s, "page.setup", json!({}));
+    assert_eq!((setup["width"].as_f64(), setup["height"].as_f64()), (Some(21.5), Some(8.5)), "{setup}");
+    assert_eq!(sheets_of(&mut s), (Some(2), Some(1)));
+    run(&mut s, "shape.drop", json!({"master": "rectangle", "page": 1, "x": 4.0, "y": 9.5}));
+    let setup = run(&mut s, "page.setup", json!({}));
+    assert_eq!((setup["width"].as_f64(), setup["height"].as_f64()), (Some(21.5), Some(16.5)), "{setup}");
+    assert_eq!(sheets_of(&mut s), (Some(2), Some(2)));
+    assert_eq!(check_session(&s), Ok(()));
 }

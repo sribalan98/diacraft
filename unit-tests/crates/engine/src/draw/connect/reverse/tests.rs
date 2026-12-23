@@ -1,6 +1,7 @@
 use diacraft_geom::NurbsCurve;
 
 use super::*;
+use crate::draw::carried::{end_of, same_rows, transfer};
 
 fn pt(x: f64, y: f64) -> Point {
     Point::new(x, y)
@@ -184,6 +185,7 @@ fn the_references_of_a_swapped_formula_to_its_own_ends_name_the_other_end() {
     assert_eq!(swapped_refs("BeginX").as_deref(), Some("EndX"));
     assert_eq!(swapped_refs("SQRT((EndX-BeginX)^2+(EndY-BeginY)^2)").as_deref(), Some("SQRT((BeginX-EndX)^2+(BeginY-EndY)^2)"));
     // A swap turns the arguments, so the begin's formula names `BegTrigger` first again.
+    assert_eq!(swapped_refs("_WALKGLUE(EndTrigger,BegTrigger,WalkPreference)").as_deref(), Some("_WALKGLUE(BegTrigger,EndTrigger,WalkPreference)"));
     // Any letter case, and the text of the formula is otherwise kept.
     assert_eq!(swapped_refs("1 + beginy * 2").as_deref(), Some("1 + EndY * 2"));
     // Another shape's cell, a string, a row's cell and a formula with none are left as they are.
@@ -250,7 +252,135 @@ fn the_words_name_the_shapes_and_cap_the_list() {
     assert!(locked.refusal(1).contains("shape 8") && locked.refusal(1).contains("LockBegin or LockEnd"));
     let many = Reversal { locked: vec![1, 2, 3, 4, 5], ..Reversal::default() };
     assert!(many.refusal(5).contains("and 2 more"), "{}", many.refusal(5));
+    let done = Reversal { reversed: vec![3, 4], locked: vec![8], skipped: vec![NotReversed { id: 9, why: String::new() }], geometry_kept: vec![4] };
     let says = done.says();
     assert!(says.contains("Reversed 2 shapes") && says.contains("shape 4 could not be reversed") && says.contains("shapes 8, 9"), "{says}");
     assert!(Reversal { reversed: vec![3], ..Reversal::default() }.says().starts_with("Reversed shape 3"));
+}
+
+/// A new drawing with the commands `steps` run on it.
+fn session_with(steps: &[(&str, serde_json::Value)]) -> crate::Session {
+    let mut s = crate::Session::new();
+    for (command, params) in std::iter::once(&("file.new", serde_json::json!({}))).chain(steps) {
+        s.execute(command, params).unwrap_or_else(|e| panic!("{command} {params}: {e}"));
+    }
+    s
+}
+
+/// The points of the line of connector `id` of page 1: the corners of its route, and for a curve, which has none, places along the drawn path.
+fn line_of(doc: &diacraft_doc::Document, id: u32) -> Vec<P> {
+    if let Some(route) = crate::draw::hand::connector_path(doc, 1, id) {
+        return route.points;
+    }
+    let reader = Reader::new(doc);
+    let path = crate::draw::connector_glue::DrawnPath::of(&reader, &reader.find(1, id).unwrap(), 1.0).unwrap();
+    (0..=256).map(|n| path.at(path.length() * f64::from(n) / 256.0).unwrap()).collect()
+}
+
+/// The drawn line of connector `id` of page 1, and its begin and end as its cells hold them.
+fn drawn_and_ends(s: &crate::Session, id: u32) -> (Vec<P>, P, P) {
+    let doc = s.document().unwrap();
+    let reader = Reader::new(doc);
+    let sheet = SheetRef::Shape(reader.find(1, id).unwrap());
+    let at = |x: &str, y: &str| (reader.number(&sheet, x), reader.number(&sheet, y));
+    (line_of(doc, id), at("BeginX", "BeginY"), at("EndX", "EndY"))
+}
+
+fn apart(a: P, b: P) -> f64 {
+    (a.0 - b.0).hypot(a.1 - b.1)
+}
+
+/// Keeps the drawing: each reversed connector is the same line walked the other way, one glued to another that is reversed with it too.
+#[test]
+fn a_connector_reversed_with_the_one_it_is_glued_to_keeps_its_line() {
+    use serde_json::json;
+    for style in ["right_angle", "straight"] {
+        let mut s = session_with(&[
+            ("connector.add", json!({"page": 1, "from": {"x": 2, "y": 9}, "to": {"x": 7, "y": 7}})),
+            ("shape.draw", json!({"page": 1, "tool": "rectangle", "points": [[1, 1], [2, 2]]})),
+            ("connector.add", json!({"from": {"id": 2}, "to": {"id": 1, "x": 6, "y": 7}})),
+            ("connector.style", json!({"style": style, "ids": [1, 3]})),
+        ]);
+        let (mut want, _, _) = drawn_and_ends(&s, 3);
+        want.reverse();
+        s.execute("connector.reverse_ends", &json!({"ids": [1, 3]})).unwrap();
+        let (line, begin, end) = drawn_and_ends(&s, 3);
+        assert!(
+            apart(line[0], begin) < 1.0e-6 && apart(line[line.len() - 1], end) < 1.0e-6,
+            "{style}: the line {line:?} is drawn away from the ends {begin:?} and {end:?}"
+        );
+        assert!(line.len() == want.len() && line.iter().zip(&want).all(|(a, b)| apart(*a, *b) < 1.0e-6), "{style}: {line:?} is not {want:?}");
+    }
+}
+
+/// Keeps a label upright. One typed on a connector whose ends were swapped before it had any text is upright too.
+#[test]
+fn a_label_typed_after_the_ends_are_swapped_is_upright() {
+    use serde_json::json;
+    for style in ["right_angle", "straight", "curved"] {
+        let s = session_with(&[
+            ("shape.draw", json!({"page": 1, "tool": "rectangle", "points": [[5.8, 3.6], [6.6, 4.2]]})),
+            ("shape.draw", json!({"page": 1, "tool": "rectangle", "points": [[0.3, 5.8], [1.1, 6.4]]})),
+            ("connector.add", json!({"from": {"id": 1}, "to": {"id": 2}})),
+            ("connector.style", json!({"style": style, "ids": [3]})),
+            ("connector.reverse_ends", json!({"ids": [3]})),
+            ("shape.set_text", json!({"id": 3, "text": "Yes"})),
+        ]);
+        let reader = Reader::new(s.document().unwrap());
+        let sheet = SheetRef::Shape(reader.find(1, 3).unwrap());
+        let on_page = reader.number(&sheet, "Angle") + reader.number(&sheet, "TxtAngle");
+        assert!(on_page.cos() > 0.999_999, "{style}: the label lies at {:.1} degrees on the page", on_page.to_degrees());
+    }
+}
+
+/// How far `p` is from the line through `points`.
+fn off_line(points: &[P], p: P) -> f64 {
+    points
+        .windows(2)
+        .map(|w| {
+            let (a, b) = (w[0], w[1]);
+            let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+            let long = dx * dx + dy * dy;
+            let t = if long > 0.0 { (((p.0 - a.0) * dx + (p.1 - a.1) * dy) / long).clamp(0.0, 1.0) } else { 0.0 };
+            apart(p, (a.0 + t * dx, a.1 + t * dy))
+        })
+        .fold(f64::INFINITY, f64::min)
+}
+
+/// Three connectors in a chain, each glued by its end to a point of the next one of the chain; the ids run the way of the glue (`upward`) or against it.
+fn chain_of_three(style: &str, upward: bool) -> crate::Session {
+    use serde_json::json;
+    let drawn =
+        |from: (f64, f64), to: (f64, f64)| ("connector.add", json!({"page": 1, "from": {"x": from.0, "y": from.1}, "to": {"x": to.0, "y": to.1}}));
+    let mut s = session_with(&[drawn((2.0, 9.0), (7.0, 7.0)), drawn((1.0, 2.0), (3.0, 3.0)), drawn((9.0, 2.0), (8.0, 4.0))]);
+    // Each glue: the connector whose end is glued, the one it is glued to, and a place near the point.
+    let glues = if upward { [(2, 1, (6.0, 7.0)), (3, 2, (3.0, 4.0))] } else { [(2, 3, (8.5, 3.0)), (1, 2, (2.0, 4.0))] };
+    for (id, target, near) in glues {
+        let params = json!({"id": id, "end": "end", "target": {"id": target, "x": near.0, "y": near.1}});
+        s.execute("connector.reconnect", &params).unwrap_or_else(|e| panic!("{params}: {e}"));
+    }
+    s.execute("connector.style", &json!({"style": style, "ids": [1, 2, 3]})).unwrap();
+    s
+}
+
+/// Keeps the drawing for a chain of connectors reversed together, whichever way their ids run.
+#[test]
+fn a_chain_of_connectors_reversed_together_keeps_its_lines_whatever_the_order_of_their_ids() {
+    for style in ["right_angle", "straight", "curved"] {
+        for upward in [true, false] {
+            let mut s = chain_of_three(style, upward);
+            let before: Vec<Vec<P>> = (1..=3).map(|id| drawn_and_ends(&s, id).0).collect();
+            s.execute("connector.reverse_ends", &serde_json::json!({"ids": [1, 2, 3]})).unwrap();
+            for (id, was) in (1..=3).zip(&before) {
+                let (line, begin, end) = drawn_and_ends(&s, id);
+                let what = format!("{style}, upward {upward}, connector {id}: {line:?} for {was:?}");
+                assert!(apart(line[0], begin) < 1.0e-6 && apart(line[line.len() - 1], end) < 1.0e-6, "{what}: not drawn to its ends");
+                assert!(apart(begin, was[was.len() - 1]) < 1.0e-6 && apart(end, was[0]) < 1.0e-6, "{what}: the ends did not swap");
+                assert!(
+                    line.iter().all(|p| off_line(was, *p) < 1.0e-2) && was.iter().all(|p| off_line(&line, *p) < 1.0e-2),
+                    "{what}: the line moved"
+                );
+            }
+        }
+    }
 }

@@ -7,7 +7,7 @@
 use diacraft_doc::{Cell, CellAddr, Document, Lookup, Page, RowKey, Shape, Value};
 use diacraft_odg::{Limits, ReadReport, read};
 
-use crate::build::{DRAWING, package};
+use crate::support::build::{DRAWING, package};
 
 /// The namespace declarations of a part's root: ODF's (Part 3 §1.5) and DiaCraft's.
 pub const NS: &str = concat!(
@@ -190,6 +190,11 @@ pub fn shape(doc: &Document, page_at: usize, at: usize) -> &Shape {
 /// `passthrough` of the same shape.
 pub fn odf(shape: &Shape) -> diacraft_doc::Kept {
     shape.ext.get().map(|d| d.odf.kept.clone()).unwrap_or_default()
+}
+
+/// [`odf`] for a shape's text: what stands beside its paragraphs.
+pub fn odf_text(shape: &Shape) -> diacraft_doc::Kept {
+    shape.text.as_deref().and_then(|text| text.ext.get()).map(|d| d.odf.kept.clone()).unwrap_or_default()
 }
 
 /// [`odf`] for a page.

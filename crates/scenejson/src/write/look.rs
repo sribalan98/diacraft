@@ -86,4 +86,5 @@ pub fn corner_is_kept(kind: BoxKind, width: f64, height: f64, radius: f64) -> bo
 }
 
 #[cfg(kani)]
+#[path = "../../../../kani-tests/crates/scenejson/src/write/look/kani_proofs.rs"]
 mod kani_proofs;

@@ -6,8 +6,8 @@ use diacraft_engine::Session;
 use serde_json::{Value as Json, json};
 
 use super::{doc, host, num, shape, shape_of, shown_text, txt, user_of, value};
-use crate::clip_shapes::{fragment_of, paste_from};
-use crate::edit::drop_shape;
+use crate::draw::copy::clip_shapes::{fragment_of, paste_from};
+use crate::draw::shapes::edit::drop_shape;
 use crate::{blank_session, check_session, run, snapshot};
 
 /// The row a member of a data graphic says it is one by.
@@ -25,7 +25,7 @@ const YELLOW: &str = "#ffff00";
 const GREEN: &str = "#00ff00";
 const WHITE: &str = "#ffffff";
 
-/// The drawing of B, and what taking its group apart did to it.
+/// A group that holds two rectangles and a callout (B), and what taking it apart did.
 struct Taken {
     s: Session,
     a: u32,
@@ -53,6 +53,8 @@ struct Places {
     ids: Vec<u32>,
     places: Vec<(f64, f64)>,
     sizes: Vec<(f64, f64)>,
+}
+
 fn undo_steps(s: &Session) -> usize {
     snapshot(s).undo_steps
 }
@@ -444,7 +446,7 @@ fn color_by_value_fills_each_shape_by_its_range_and_no_data_graphic_gives_the_ol
         .iter()
         .enumerate()
         .map(|(n, v)| {
-            let id = host(&mut s, 1.0 + 2.0 * n as f64, 3.0);
+            let id = host(&mut s, 1.0 + 2.0 * u32::try_from(n).unwrap() as f64, 3.0);
             set_field(&mut s, id, "Progress", v);
             id
         })
@@ -835,12 +837,12 @@ fn a_connector_glued_to_a_shape_with_a_data_graphic_stays_glued_when_it_is_ungro
 
 // ----: Ungroup of a shape with a data graphic --------------------------------------------------------------
 
-/// A Text callout item for a field: the item of B.
+/// A Text callout item for a field (B).
 fn callout_item(field: &str) -> Json {
     json!({"type": "text", "style": "Text callout", "field": field})
 }
 
-/// Two rectangles grouped, the group given the Shape Data field Progress 50 and then the data graphic `name` of `items`: the drawing of B. → the two rectangles and the group.
+/// Two rectangles grouped, the group given the Shape Data field Progress 50 and then the data graphic `name` of `items` (B). → the two rectangles and the group.
 fn group_with_a_graphic(s: &mut Session, name: &str, items: Json) -> (u32, u32, u32) {
     let a = drop_shape(s, "rectangle", 2.0, 4.0);
     let b = drop_shape(s, "rectangle", 6.0, 4.0);
@@ -1096,8 +1098,6 @@ fn sheets_named(formula: &str) -> Vec<u32> {
         rest.get(digits.len()..).filter(|after| after.starts_with('!')).and(digits.parse().ok())
     };
     formula.split("Sheet.").skip(1).filter_map(digits_after).collect()
-}
-
 }
 
 fn a_group_with_every_place_taken_apart() -> Places {

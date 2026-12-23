@@ -1,0 +1,44 @@
+case	code	name
+languages	de	German
+languages	en	English
+languages	en-GB	British English
+languages	en-GB-alt-short	UK English
+languages	ar-001	Modern Standard Arabic
+languages	ga	Irish
+languages	gd	Scottish Gaelic
+languages	he	Hebrew
+languages	ca	Catalan
+languages	af	Afrikaans
+languages	es	Spanish
+languages	no	Norwegian
+languages	nb	Norwegian Bokmål
+languages	nn	Norwegian Nynorsk
+languages	quc	K’iche’
+languages	pa	Punjabi
+languages	pt	Portuguese
+languages	zh	Chinese
+languages	ar	Arabic
+languages	ja	Japanese
+languages	fr	French
+scripts	Latn	Latin
+scripts	Hans	Simplified
+scripts	Hant	Traditional
+scripts	Hans-alt-stand-alone	Simplified Han
+scripts	Arab	Arabic
+territories	AS	American Samoa
+territories	AT	Austria
+territories	CN	China
+territories	CO	Colombia
+territories	DE	Germany
+territories	ES	Spain
+territories	GB	United Kingdom
+territories	GB-alt-short	UK
+territories	GT	Guatemala
+territories	HK	Hong Kong SAR China
+territories	IE	Ireland
+territories	IL	Israel
+territories	NO	Norway
+territories	TW	Taiwan
+territories	US	United States
+territories	ZA	South Africa
+territories	029	Caribbean

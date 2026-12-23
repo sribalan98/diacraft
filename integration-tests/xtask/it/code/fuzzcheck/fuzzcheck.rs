@@ -1,5 +1,5 @@
 //! `cargo xtask fuzz-check` and its step of `ci`: every fuzz crate of the repository is type-checked with the gate's own
-//! toolchain, so a fuzz target that does not compile fails the gate (the `canon_compare` was never compiled:
+//! toolchain, so a fuzz target that does not compile fails the gate (its `canon_compare` was never compiled:
 //! the fuzz crates are workspaces of their own, which nothing built).
 
 use std::collections::HashSet;
@@ -7,18 +7,23 @@ use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
 use xtask::ci::Outcome;
-use xtask::fuzzcheck::{
-    self, Checked, check, check_crates, check_folder, command, encoded_rustflags, failed_target, find_crates, is_fuzz_manifest, members_of, resolve,
-    resolve_command, run_reading_errors, run_with, seed_lock, tail_of, unlisted_targets,
+use xtask::code::fuzzcheck::{
+    self, Checked, check, check_crates, check_folder, command, encoded_rustflags, failed_target, find_crates, fmt_command, is_fuzz_manifest,
+    members_of, resolve, resolve_command, run_reading_errors, run_with, seed_lock, tail_of, unlisted_targets,
 };
 
 use crate::{TempDir, git_repo};
 
 const MARKER: &str = "[package]\nname = \"x\"\n\n[package.metadata]\ncargo-fuzz = true\n";
 
+const GOOD: &str = "#![no_main]\nlibfuzzer_sys::fuzz_target!(|data: &[u8]| {\n    let _ = data.len();\n});\n";
+
 /// The break that started this: a raw string closed early by `\"#`, as in the target.
 const BROKEN: &str =
     "#![no_main]\nlibfuzzer_sys::fuzz_target!(|data: &[u8]| {\n    let s = r#\"{\"fill\":\"#ff0000\"}\"#;\n    let _ = (data, s);\n});\n";
+
+/// A target that compiles but whose layout is not the one rustfmt gives it.
+const UNFORMATTED: &str = "#![no_main]\nlibfuzzer_sys::fuzz_target!(|data: &[u8]| {\n        let _ = data.len();\n});\n";
 
 // --- the two dependencies the workspace's lock does not hold ---
 
@@ -28,8 +33,6 @@ const PINNED: [&str; 2] = ["libfuzzer-sys", "arbitrary"];
 
 const STAND_IN_FROM_B: &str = "libfuzzer-sys = { path = \"../../a/fuzz/stand-in/libfuzzer-sys\" }";
 
-/// A dependency that cannot be had, with the network down (a proxy nothing listens on), is a problem of the network or of the
-/// lock, and the step says so; it was reported as "fuzz targets that do not compile".
 // --- finding the fuzz crates ---
 
 #[test]
@@ -203,6 +206,14 @@ fn the_command_is_cargo_check_of_the_crates_manifest_with_the_stub_in_place_of_l
     assert_eq!(c.get_current_dir(), Some(Path::new("/r/crates/a/fuzz")), "cargo reads its configuration from the crate up");
 }
 
+#[test]
+fn the_format_command_is_cargo_fmt_check_of_the_crates_manifest() {
+    let c = fmt_command(Path::new("/r/crates/a/fuzz"));
+    let args = args_of(&c);
+    assert_eq!(args, ["fmt", "--check", "--manifest-path", "/r/crates/a/fuzz/Cargo.toml"], "{args:?}");
+    assert_eq!(c.get_current_dir(), Some(Path::new("/r/crates/a/fuzz")), "cargo reads its configuration from the crate up");
+}
+
 // --- targets the manifest does not list ---
 
 #[test]
@@ -237,6 +248,7 @@ fn the_unlisted_files_are_given_in_sorted_order() {
 fn repo_with_fuzz_crate(tag: &str, targets: &[(&str, &str)]) -> TempDir {
     let dir = git_repo(tag);
     dir.write("Cargo.toml", "[workspace]\nmembers = []\n");
+    dir.write("rustfmt.toml", &std::fs::read_to_string(xtask::root().join("rustfmt.toml")).unwrap());
     let mut manifest = String::from(
         "[package]\nname = \"a-fuzz\"\nversion = \"0.0.0\"\nedition = \"2024\"\npublish = false\n\n[package.metadata]\ncargo-fuzz = true\n\n\
          [dependencies]\nlibfuzzer-sys = { path = \"stand-in/libfuzzer-sys\" }\n\n[workspace]\n",
@@ -263,7 +275,6 @@ fn repo_with_fuzz_crate(tag: &str, targets: &[(&str, &str)]) -> TempDir {
     dir
 }
 
-const GOOD: &str = "#![no_main]\nlibfuzzer_sys::fuzz_target!(|data: &[u8]| {\n    let _ = data.len();\n});\n";
 fn run_check(dir: &TempDir, members: &HashSet<PathBuf>) -> Result<Outcome, String> {
     let target = dir.path().join("target-of-check");
     check(dir.path(), &target, members)
@@ -306,6 +317,15 @@ fn a_fuzz_target_that_does_not_compile_fails_the_check_and_is_named_with_its_cra
     assert!(err.contains("crates/a/fuzz"), "the crate is not named: {err}");
     assert!(err.contains("`a-fuzz` (bin \"canon_compare\")"), "the target is not named: {err}");
     assert!(!err.contains("\"good\""), "a target that compiles is named as broken: {err}");
+}
+
+#[test]
+fn a_fuzz_target_that_is_not_laid_out_fails_the_check_and_is_named_with_its_crate() {
+    let dir = repo_with_fuzz_crate("fuzz-unformatted", &[("good", GOOD), ("unformatted", UNFORMATTED)]);
+    let err = run_check(&dir, &HashSet::new()).unwrap_err();
+    assert!(err.contains("crates/a/fuzz"), "the crate is not named: {err}");
+    assert!(err.contains("not laid out"), "the error does not say the crate is not laid out: {err}");
+    assert!(!err.contains("does not compile"), "the target compiles, so it is not a compile error: {err}");
 }
 
 #[test]
@@ -392,7 +412,7 @@ fn this_repositorys_fuzz_crates_are_found_and_list_all_their_target_files() {
         assert!(crates.iter().any(|c| c == expected), "{expected} is not found among {crates:?}");
     }
     for dir in &crates {
-        let listed = fuzzcheck::bin_sources(&root.join(dir)).unwrap();
+        let listed = fuzzcheck::workspace_of(&root.join(dir)).unwrap().bins;
         assert!(!listed.is_empty(), "{dir} lists no target");
         assert_eq!(unlisted_targets(&root, dir, &files, &listed), Vec::<String>::new(), "{dir}");
     }
@@ -470,7 +490,7 @@ fn every_fuzz_crate_pins_libfuzzer_sys_and_arbitrary_to_the_same_exact_versions(
     }
 }
 
-// ---: what the first version let through (each of these failed on f0a331d) ---
+// --- failures and crates that are easy to miss ---
 
 /// A second crate in the fixture repository: `folder` holds a package `name` that is its own workspace, with the given dependencies
 /// (a line each) and bins (each `fuzz_targets/<name>.rs` of the given source), and the marker line if asked.
@@ -488,6 +508,8 @@ fn add_crate(dir: &TempDir, folder: &str, name: &str, marker: bool, dependencies
     dir.write(&format!("{folder}/.gitignore"), "target\nCargo.lock\n");
 }
 
+/// A dependency that cannot be had, with the network down (a proxy nothing listens on), is a problem of the network or of the lock, and the step says
+/// so, not that fuzz targets do not compile.
 #[test]
 fn a_failure_to_resolve_is_worded_as_a_network_or_lock_problem_and_never_as_a_compile_error() {
     let dir = repo_with_fuzz_crate("fuzz-no-net", &[("one", GOOD)]);
@@ -537,7 +559,7 @@ fn the_fuzz_locks_follow_the_workspace_lock_when_it_changes() {
     assert!(crate_lock().contains("version = 4"), "the lock did not follow the workspace's: {}", crate_lock());
 }
 
-/// A bin that needs a feature is skipped by a plain `cargo check`, and was counted as checked.
+/// A bin that needs a feature is skipped by a plain `cargo check`, which would count it as checked.
 #[test]
 fn a_bin_that_needs_a_feature_is_checked_with_every_feature_on() {
     let dir = repo_with_fuzz_crate("fuzz-required-features", &[("one", GOOD), ("gated", BROKEN)]);
@@ -557,7 +579,7 @@ fn code_under_cfg_fuzzing_is_type_checked() {
     assert!(err.contains("`a-fuzz` (bin \"one\")"), "code under cfg(fuzzing) was not checked: {err}");
 }
 
-// ---: the pieces ---
+// --- the pieces ---
 
 #[test]
 fn a_manifest_that_depends_on_libfuzzer_sys_is_a_fuzz_manifest_in_any_folder_and_in_any_spelling_of_the_dependency() {
@@ -710,7 +732,7 @@ fn the_members_are_the_manifests_of_the_packages_cargo_lists() {
     assert!(members_of(&serde_json::json!({})).is_empty());
 }
 
-/// And the pieces around it: the count in the error is the number of problems, each of the crates and each unscanned manifest.
+/// The count in the error is the number of problems, each of the crates and each unscanned manifest.
 #[test]
 fn the_error_counts_the_problems_of_every_kind() {
     let dir = repo_with_fuzz_crate("fuzz-two-problems", &[("one", BROKEN)]);

@@ -1,45 +1,38 @@
-//! The right-angle route of a connector: **the one place the routing rule is named**.
-//!
-//! (DiaCraft's own right-angle rule; a right-angle style exists and leaves its
-//! legs to the application, and says a direction is a lean and not a rule). Given the two ends and the way a connector leaves
-//! each (a connection point's direction, snapped to the nearest axis; none for a free end):
-//!
-//! 1. A free end is given a direction from the geometry. If the other end's direction points toward it, it faces back along the same
-//!    axis; otherwise it leaves sideways, on the side of the other end. Two free ends run along the longer of the two distances.
-//! 2. Two ends that face each other with the end ahead take a **Z**: out, across at the middle between them, and in. Aligned, that is
-//!    one straight leg. **Where both ends are glued to points that face no way and stand on their shapes' boxes**,
-//!    the leg across is not at the middle: it is [`Turn::distance`] (half the page's space between
-//!    shapes) out of one end, the one [`zleg_end`] picks from where the two boxes stand, unless half the way between the ends is less
-//!    than that.
-//! 3. Two ends at right angles whose corner is ahead of both take an **L**: out along one axis to the other's line.
-//! 4. Two ends that leave the same way take a **C**: out past both by the standoff and back in.
-//! 5. Anything else (an end behind the other, a corner behind) goes out of both ends by the standoff first and bridges between them: a
-//!    detour of up to six points.
-//!
-//! 6. **A route is never degenerate**. Rules 1 to 5 can give a route that doubles back on itself or runs over its own legs when
-//!    the ends line up (two ends at one height that face each other from behind, two that leave the same way at one height, a corner
-//!    that lands on a standoff point): a leg that goes out and the next that comes straight back along it, drawn as one line with a
-//!    second arrowhead on it. Such a route is replaced by the best of a few bridges between the two standoff points: a middle leg across
-//!    at the middle, at an end's own line, or one standoff beyond both. The best has no flaw, then fewest bends, then the shortest. Ends
-//!    that meet are one point twice, a connector of no length: the only route with a repeated vertex, since no leg is left to point an
-//!    arrowhead along.
-//!
-//! Legs are horizontal or vertical, never slanted. Points that repeat or lie on the line between their neighbours are dropped. Full routing
-//! (avoiding shapes, spreading parallel legs, the other route styles) replaces this function and nothing else.
+//! The right-angle route of a connector (ours, `docs/commands/connectors.md` "The route"; leaves
+//! the legs to the application, makes a direction a lean), from the two ends and the way the connector leaves each (a connection point's
+//! direction, snapped to an axis). **Rule 1** gives a free end a direction from the geometry (`directions`). **Rules 2 to 5** (`legs`): two ends that
+//! face each other with the end ahead take a **Z**, out, across at the middle, and in (2); two at right angles whose corner is ahead of both an **L**
+//! (3); two that leave the same way a **C**, out past both by the standoff and back in (4); anything else goes out of both ends by the standoff and
+//! bridges between them (5). A Z between points that face no way and stand on their shapes' boxes crosses [`Turn::distance`] out of the end
+//! [`zleg_end`] picks. **Rule 6: a route is never degenerate**: one that doubles back on itself or runs over its own
+//! legs is replaced by the best bridge between the two standoff points (`detour`). Legs are horizontal or vertical, never slanted, and points that
+//! repeat or lie on the line between their neighbours are dropped.
+
+pub mod routing;
+
+pub(super) mod hand;
+pub(super) mod jump_settings;
+pub(super) mod jumps;
+pub(super) mod landing;
+pub(super) mod obstacle;
+pub(super) mod obstacle_detour;
+pub(super) mod reroute;
+pub(crate) mod routable;
+pub(super) mod route_clear;
+pub(crate) mod route_scene;
+pub(super) mod rows;
+pub(super) mod style;
 
 use super::route_clear::Quad;
 
-/// A point, in page coordinates (drawing units).
-pub type P = (f64, f64);
-
 /// How far a connector goes straight out of an end before it turns, where it has to turn at once otherwise (drawing units).
-pub const STANDOFF: f64 = 0.25;
+pub(super) const STANDOFF: f64 = 0.25;
 
 /// Coordinates closer than this are the same.
 const EPS: f64 = 1.0e-9;
 
 /// The most points a route has.
-pub const MAX_POINTS: usize = 8;
+const MAX_POINTS: usize = 8;
 
 /// The gap between the two boxes across the middle leg, in drawing inches, above [`ZLEG_BAND_LOW`] and at most [`ZLEG_BAND_HIGH`], in
 /// which the leg stays near the end and not the begin (the table). The two bounds are a fit of the
@@ -55,7 +48,6 @@ pub(super) const JOG: f64 = STANDOFF;
 
 /// What a bend costs in a bridge, in the units of length: fewer bends win among bridges of about one length.
 pub(super) const BEND_COST: f64 = 0.5;
-
 
 /// The way a connector leaves an end, along an axis.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -87,6 +79,10 @@ pub struct Turn {
     pub distance: f64,
     pub near: ZlegEnd,
 }
+
+/// A point, in page coordinates (drawing units).
+pub(crate) type P = (f64, f64);
+
 impl Dir {
     /// The word the engine's commands take.
     pub const fn word(self) -> &'static str {
@@ -100,7 +96,7 @@ impl Dir {
 
     /// The axis direction nearest to the vector `(dx, dy)`: along x when the two are equally long. `None` for a vector of no length or one
     /// that is not a number.
-    pub fn from_vector(dx: f64, dy: f64) -> Option<Dir> {
+    pub(super) fn from_vector(dx: f64, dy: f64) -> Option<Dir> {
         if !(dx.is_finite() && dy.is_finite()) || (dx.abs() < EPS && dy.abs() < EPS) {
             return None;
         }
@@ -155,12 +151,21 @@ pub fn zleg_end(begin_box: &Quad, end_box: &Quad, across: Axis) -> ZlegEnd {
     if gap > ZLEG_BAND_LOW + ZLEG_TOLERANCE && gap <= ZLEG_BAND_HIGH + ZLEG_TOLERANCE { ZlegEnd::End } else { ZlegEnd::Begin }
 }
 
-pub(super) fn dot(a: P, b: P) -> f64 {
+pub(crate) fn dot(a: P, b: P) -> f64 {
     a.0 * b.0 + a.1 * b.1
 }
 
-pub(super) fn sub(a: P, b: P) -> P {
+pub(crate) fn sub(a: P, b: P) -> P {
     (a.0 - b.0, a.1 - b.1)
+}
+
+pub(crate) fn distance(a: P, b: P) -> f64 {
+    let d = sub(a, b);
+    d.0.hypot(d.1)
+}
+
+pub(crate) fn distance_squared(a: P, b: P) -> f64 {
+    dot(sub(a, b), sub(a, b))
 }
 
 pub(super) fn step(p: P, d: Dir, by: f64) -> P {
@@ -171,7 +176,7 @@ pub(super) fn step(p: P, d: Dir, by: f64) -> P {
 /// The route from `b` (leaving along `bdir`) to `e` (leaving along `edir`, so arriving the other way): the points in order, first `b`
 /// and last `e`, at most [`MAX_POINTS`]. A `turn` moves the middle leg of a Z out from the middle and plays no part in
 /// any other shape of route. Non-finite input gives the two ends joined.
-pub fn route(b: P, bdir: Option<Dir>, e: P, edir: Option<Dir>, turn: Option<Turn>) -> Vec<P> {
+fn route(b: P, bdir: Option<Dir>, e: P, edir: Option<Dir>, turn: Option<Turn>) -> Vec<P> {
     if !(b.0.is_finite() && b.1.is_finite() && e.0.is_finite() && e.1.is_finite()) {
         return vec![b, e];
     }
@@ -197,7 +202,8 @@ pub fn route(b: P, bdir: Option<Dir>, e: P, edir: Option<Dir>, turn: Option<Turn
     points
 }
 
-/// Both directions, the free ones filled in (rule 1).
+/// Both directions, the free ones filled in (rule 1): a free end faces back along the other end's axis when the other end's direction points toward
+/// it, and otherwise leaves sideways, on the side of the other end; two free ends run along the longer of the two distances.
 pub(super) fn directions(b: P, bdir: Option<Dir>, e: P, edir: Option<Dir>) -> (Dir, Dir) {
     let d = sub(e, b);
     match (bdir, edir) {
@@ -343,6 +349,7 @@ pub(super) fn length_of(points: &[P]) -> f64 {
 /// [`STANDOFF`], or shorter where two ends are so close that the full one would run over the other's (half the gap between them in `x` or
 /// in `y`), or none. The best has the fewest flaws (a route that does not leave along an end's direction counts one, any other flaw two),
 /// then the least of length and [`BEND_COST`] for each bend.
+#[expect(clippy::cast_precision_loss, reason = "a detour candidate has at most six points, exact in f64")]
 fn detour(b: P, u: Dir, e: P, v: Dir) -> Vec<P> {
     let across = |a: f64, c: f64| [(a + c) / 2.0, a, c, a.max(c) + JOG, a.min(c) - JOG];
     let standoffs: Vec<f64> = [STANDOFF, (b.0 - e.0).abs() / 2.0, (b.1 - e.1).abs() / 2.0, 0.0]
@@ -408,20 +415,9 @@ pub(super) fn tidy_all(points: Vec<P>) -> Vec<P> {
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../unit-tests/crates/engine/src/draw/route/tests.rs"]
+mod tests;
 
 #[cfg(kani)]
-mod kani_proofs {
-    //! Kani harnesses of where the middle leg of a Z crosses: the end [`zleg_end`] picks from the two boxes, and [`crossing`], the place of
-    //! the leg between the two ends.
-    //!
-    //! * `the_leg_turns_near_the_end_exactly_when_the_gap_is_in_the_band`, `the_end_picked_is_the_same_with_the_boxes_swapped` and
-    //!   `a_corner_of_no_number_on_the_axis_picks_the_begin`: for any two boxes, NaN and the infinities included, seen along either axis. A corner of no number across the
-    //!   axis plays no part;
-    //! * `the_crossing_lies_between_any_two_finite_ends`, with any turn or none (two ends that add up to more than the largest number, or of two
-    //!   signs differ by more, are crossed half way with each end halved first, no longer at an infinity), and `the_crossing_lies_between_the_ends` for ends no further
-    //!   out than half the largest number, with covers of a turn near either end;
-    //! * `the_crossing_is_half_way_without_a_turn_that_fits`, `(from + to) / 2.0` bit for bit for any finite ends whose half way is a number;
-    //! * `a_turn_that_fits_moves_the_leg_out_of_the_end_it_names`, for two ends and a turn of fixed numbers, near either end.
-}
+#[path = "../../../../kani-tests/crates/engine/src/draw/route/kani_proofs.rs"]
+mod kani_proofs;

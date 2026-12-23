@@ -2,13 +2,13 @@
 //! paragraph plan matches them to the text's paragraphs by content. So a newline typed before a held paragraph leaves its style on it,
 //! and an edit of one paragraph leaves the others': the held list is not read by the place of a paragraph in the new text.
 //!
-//! The texts are the ones the engine's edits make of `one\ntwo` (`engine/tests/it/text_ext.rs` holds that the three edits carry the slot forward).
+//! The texts are the ones the engine's edits make of `one\ntwo` (`integration-tests/crates/engine/it/draw/text/text_ext.rs` holds that the three edits carry the slot forward).
 
 use std::sync::Arc;
 
 use diacraft_doc::{Cell, CellName, OdfParagraph, OdfText, OdfTextStyle, Row, Section, Sheet, Text, TextPart, Value};
 
-use super::{Rows, Step, View, no_palette, plan, views};
+use super::{Rows, Step, View, fixtures::no_palette, plan, views};
 
 /// The paragraphs of a text of one run of `chars`.
 fn paragraphs_of(chars: &str) -> Vec<View> {

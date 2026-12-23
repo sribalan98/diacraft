@@ -1,3 +1,5 @@
+//! One member a build makes: a box with its words.
+
 /// One member a build makes: a box with its words.
 #[derive(Clone, Debug)]
 pub(crate) struct Cellbox {
@@ -24,4 +26,3 @@ impl Cellbox {
         Cellbox { at, size, text: text.into(), points: 8.0, align: (1, 1), fill: None, line_pt: 0.24, user: Vec::new(), bold: false }
     }
 }
-

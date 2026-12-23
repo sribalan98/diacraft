@@ -1,51 +1,34 @@
-//! Line ends (add a connector):
+//! Line ends:
 //! the `draw:marker` elements a save adds to `office:styles` of `styles.xml`, and the attributes of a style that name one.
 //!
-//! * **Names**: DiaCraft's own marker for a number is `DiaCraft_20_end_20_<n>`, `n` from 1 to 45 with no sign and no leading zero; a mark
-//!   drawn with a band (a hollow or open part, the last column) is `DiaCraft_20_end_20_<n>_20_t<k>`, `k` the band class, 1 to 99. The display name has spaces
-//!   (`DiaCraft end 16 t23`) and is always written, since LibreOffice rebuilds a marker's name from it. The reader knows a marker by its name alone, so one the
-//!   file holds under the name is **used as it is, whatever it draws**: a program that saves our file rewrites the path and rounds the curves, and the name is
-//!   still ours. Only the markers the file lacks are written, and the check of the bytes made looks at the form of those. A marker of DiaCraft's name that the
-//!   save left no style naming is taken out, and never another producer's.
-//! * **Width**: `draw:marker-start-width` and `-end-width` are the mark's spread (the for the numbers it does not measure) times
-//!   the `S` for the size class at the line's weight, `S` being the class's base plus the weight, in points; class 6 is 18 pt. The reader finds the
-//!   class again from the width within 0.1 pt.
-//! * **The band**: a hollow or open part is a band of β = w / `S`, w being the line's weight (0.25 pt for a weight of 0), as a band class k = round(100 β)
-//!   kept between 1 and 99; so the marker depends on the number and the band class, and a drawing holds one marker for each pair it uses.
-//! * **Centre**: `draw:marker-start-center` and `-end-center` are `true` for the marks centres on the vertex (9, 10, 11, 20, 21 and 42), and
-//!   written by no other.
-//! * **The art is ours**: [`super::marker_art`] draws it, one path of the union of the pieces, the same at every size class that gives one band.
-//!   **A custom end** (254) is a master the file has no place for: number 4's marker is written for it and the cell is carried by DiaCraft's extension (   [`drawn_as`]),
-//!   **but DiaCraft's own filled diamond** (a custom end that names the master `Filled Diamond`) is a marker of its own, [`DIAMOND`]: the diamond, as wide as ten
-//!   boxes of the master are tall ([`plan`]), with the cell carried all the same; a number past 45 and a size class outside 0 to 6 (read back as 2) have no art, and their cells are carried with no marker. A line weight past
-//!   [`MOST_WEIGHT_PT`] is a width no file can hold: a line end on it is refused in words. The 1,024-byte bound on a path is on the markers drawn here
-//!   ([`marker_art::MOST_PATH_BYTES`]); a held marker is used whatever its path.
+//! A marker is named `DiaCraft_20_end_20_<n>`, with `_20_t<k>` for a band class `k`, and its display name is always written. A marker the
+//! file holds under the name is used whatever it draws; only missing ones are written, and one of DiaCraft's name that no style names after the save
+//! is taken out. The width is the mark's spread times the `S` for the size class at the line's weight, and the band
+//! class is [`band_class`]'s. The art is [`super::super::styles::marker_art`]'s; a custom end (254) is number 4's marker ([`drawn_as`]), but for
+//! DiaCraft's filled diamond ([`DIAMOND`]), and its cell is carried. A line weight past [`MOST_WEIGHT_PT`] is refused in words; a number past
+//! 45 and a size class outside 0 to 6 are carried with no marker.
+mod def;
+mod key;
 
 use std::collections::{BTreeSet, HashMap};
 
-use super::emit::Pfx;
-use super::frame::Editor;
-use super::marker_art;
-use super::scan::{CommonStyles, MarkerDef, PartKind, scan_part};
-use super::{WriteError, WriteWork};
+use super::super::super::elements::frame::Editor;
+use super::super::super::markup::emit::Pfx;
+use super::super::super::markup::scan::{CommonStyles, MarkerDef, PartKind, scan_part};
+use super::super::super::{WriteError, WriteWork};
+use super::super::styles::marker_art;
 use crate::limits::Limits;
-use crate::read::props::{BAND_SUFFIX, MARKER_PREFIX, SIZE_BASES, diamond_width, parse_marker, spread};
+use crate::read::styling::props::{MARKER_PREFIX, SIZE_BASES, diamond_width, spread};
+pub(crate) use def::{Def, key_of};
+pub(crate) use key::Key;
 
-pub(crate) use crate::read::props::DIAMOND;
+pub(crate) use crate::read::styling::props::DIAMOND;
 
 /// The XLink namespace, by which a tile's fill image names its picture.
 const XLINK_URI: &str = "http://www.w3.org/1999/xlink";
 
 /// The prefix of DiaCraft's own marker names.
 pub(crate) const PREFIX: &str = MARKER_PREFIX;
-
-/// **A definition of `office:styles` of DiaCraft's own that a style names**: a line end's marker, a gradient or a hatch ([`super::fx`]), or a dash ([`super::dash`]). Each is
-    Fx(super::fx::Fx),
-    Dash(super::dash::DashKey),
-            .or_else(|| super::fx::Fx::of_name(name).map(Def::Fx))
-            .or_else(|| super::dash::DashKey::of_name(name).map(Def::Dash))
-    }
-}
 
 /// The words of a refusal of a marker the art could not be made for (every number and band class is built by a test, so this is not met).
 const WORDS_ART: &str = "a line end whose marker could not be drawn";
@@ -72,8 +55,6 @@ pub(crate) struct Art {
     pub centred: bool,
 }
 
-}
-
 /// What a line end is written as: its marker and the width of it in points.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Plan {
@@ -81,6 +62,12 @@ pub(crate) struct Plan {
     pub width: f64,
 }
 
+/// The markers a save looks for in a part: what `office:styles` holds and what the save needs and drops.
+struct HeldMarkers<'a> {
+    common: &'a CommonStyles,
+    held: &'a [MarkerDef],
+    needs: &'a BTreeSet<Def>,
+    gone: &'a BTreeSet<Def>,
 }
 
 impl Editor<'_, '_> {
@@ -96,16 +83,24 @@ impl Editor<'_, '_> {
         needs: &BTreeSet<Def>,
         gone: &BTreeSet<Def>,
     ) -> Result<(BTreeSet<Def>, BTreeSet<Def>), WriteError> {
-        let (mut wrote, mut removed): (BTreeSet<Def>, BTreeSet<Def>) = (BTreeSet::new(), BTreeSet::new());
         if needs.is_empty() && gone.is_empty() {
-            return Ok((wrote, removed));
+            return Ok((BTreeSet::new(), BTreeSet::new()));
         }
         let Some(common) = common else {
             if needs.is_empty() {
-                return Ok((wrote, removed));
+                return Ok((BTreeSet::new(), BTreeSet::new()));
             }
             return Err(WriteError::Unsupported("a styles part with no office:styles to put a line end's marker in"));
         };
+        let (wrote, removed, text) = self.held_markers(HeldMarkers { common, held, needs, gone })?;
+        self.queue_common_text(text);
+        Ok((wrote, removed))
+    }
+
+    /// The markers the file holds, by name, once: a look for each of at most 45 times 99; the ones gone are taken out and the ones missing are written.
+    fn held_markers(&mut self, args: HeldMarkers<'_>) -> Result<(BTreeSet<Def>, BTreeSet<Def>, String), WriteError> {
+        let HeldMarkers { common, held, needs, gone } = args;
+        let (mut wrote, mut removed): (BTreeSet<Def>, BTreeSet<Def>) = (BTreeSet::new(), BTreeSet::new());
         // The markers the file holds, by name, once: a look for each of at most 45 times 99.
         self.work.order_steps = self.work.order_steps.saturating_add(held.len() as u64);
         let mut by_name: HashMap<&str, Vec<&MarkerDef>> = HashMap::new();
@@ -146,7 +141,7 @@ impl Editor<'_, '_> {
                     text.push_str(&made);
                 }
                 // A tile's fill image names its picture by XLink, whose prefix is found where the element goes; the picture is the save's to add (`tiles.rs`).
-                Def::Fx(super::fx::Fx::Tile(tile)) => {
+                Def::Fx(super::super::super::styling::fx::Fx::Tile(tile)) => {
                     for _ in 0..6 {
                         self.work.charge_attribute(self.limits)?;
                     }
@@ -163,9 +158,9 @@ impl Editor<'_, '_> {
                 Def::Fx(fx) => {
                     // Up to ten stops and a dozen attributes: charged before the element is made.
                     let attributes = match fx {
-                        super::fx::Fx::Gradient(g) => 12usize.saturating_add(usize::from(g.n).saturating_mul(3)),
-                        super::fx::Fx::Hatch(_) => 6,
-                        super::fx::Fx::Tile(_) => 6,
+                        super::super::super::styling::fx::Fx::Gradient(g) => 12usize.saturating_add(usize::from(g.n).saturating_mul(3)),
+                        super::super::super::styling::fx::Fx::Hatch(_) => 6,
+                        super::super::super::styling::fx::Fx::Tile(_) => 6,
                     };
                     for _ in 0..attributes {
                         self.work.charge_attribute(self.limits)?;
@@ -180,13 +175,19 @@ impl Editor<'_, '_> {
             wrote.insert(def);
         }
         self.work.marker_art_steps = self.work.marker_art_steps.saturating_add(steps);
+        Ok((wrote, removed, text))
+    }
+
+    /// Puts the text of the markers the save adds in `common_text`.
+    fn queue_common_text(&mut self, text: String) {
         if text.is_empty() {
-            return Ok((wrote, removed));
+            return;
         }
         // Put in by `flush_common_styles`, with whatever else the save adds to `office:styles`.
         self.common_text.push_str(&text);
-        Ok((wrote, removed))
     }
+}
+
 /// The art of marker `key`, or the words of why there is none. `steps` counts the work.
 pub(crate) fn art(key: Key, steps: &mut u64) -> Result<Art, &'static str> {
     if key.number == DIAMOND {
@@ -198,6 +199,7 @@ pub(crate) fn art(key: Key, steps: &mut u64) -> Result<Art, &'static str> {
 }
 
 /// The size class a cell holds, when it is a whole number from 0 to 100 (`plan` refuses the ones the specification gives no base for).
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "the size class is checked whole from 0 to 100")]
 pub(crate) fn class_of(value: f64) -> Option<u32> {
     (value.is_finite() && value >= 0.0 && value.fract() == 0.0 && value <= 100.0).then(|| u32::from(value as u8))
 }
@@ -227,14 +229,17 @@ pub(crate) fn weight_pt(weight: Option<f64>) -> Result<f64, &'static str> {
 
 /// The band class of a mark at size class base `base` and line weight `weight_pt`: β = w / `S`, w the weight or 0.25 pt for a weight of 0, `S` the base
 /// plus the weight (the base alone for a weight of 0), as round(100 β) kept between 1 and 99.
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "the band is rounded and clamped to 1 to 99")]
 fn band_class(base: f64, weight_pt: f64) -> u32 {
     let w = if weight_pt > 0.0 { weight_pt } else { 0.25 };
     let beta = w / (base + weight_pt);
     // A share, and finite: the weight is in range (`plan` asks) and the base above 1.
     (100.0 * beta).round().clamp(1.0, 99.0) as u32
+}
+
 /// The number whose marker is drawn for the end `number`: the custom end (254) is drawn as number 4, the cell itself being tier 2 (the reader rebuilds 4
 /// from the marker, so a save that wrote no cell would lose the custom end); every other number is its own. DiaCraft's filled diamond is [`DIAMOND`], which a caller that knows the
-/// master by its name asks for ([`crate::write::stylemap::StyleEdit::diamonds`]).
+/// master by its name asks for ([`crate::write::styling::stylemap::StyleEdit::diamonds`]).
 pub(crate) fn drawn_as(number: u32) -> u32 {
     if number == 254 { 4 } else { number }
 }
@@ -340,4 +345,5 @@ pub(crate) fn check(
 }
 
 #[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/odg/src/write/splice/styles/markers/tests.rs"]
 mod tests;

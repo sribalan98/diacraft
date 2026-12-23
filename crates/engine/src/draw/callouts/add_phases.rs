@@ -1,10 +1,60 @@
+//! The phases of adding callouts: their room, tile, places, ids, shapes and ties.
+
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
+
+use super::super::read::Reader;
+use super::super::route::P;
+use super::super::ties::{CALLOUTS, Ties};
+use super::super::{Problem, checked, page_mut, write_cells};
+use super::{Added, GAP, MAX_CALLOUTS_PER_SHAPE, found_in, tie_writes_for};
+use crate::stencil::{CalloutFrame, CalloutStyle, Units, callout_shape};
+use diacraft_doc::{Document, MAX_SHAPES_PER_PAGE, Owner, ShapeRef, ShapeType, SheetRef};
+
+/// The size of a callout tile and the ids its members take.
+pub(super) struct Tile {
+    width: f64,
+    height: f64,
+    k: f64,
+    units: Units,
+    members: u32,
+}
+
+/// Where a callout goes and which shape it points at.
+type Placement = (P, Option<u32>);
+
+/// Refuses a page without room for the callouts and the shapes of their designs.
+pub(super) fn check_room(style: &CalloutStyle, count: usize, wanted: usize) -> Result<(), Problem> {
     // A design of several paints is a group: the callout and its members count.
     let each = style.members().saturating_add(1);
     if count.saturating_add(wanted.saturating_mul(each)) > MAX_SHAPES_PER_PAGE {
         return Err(Problem::failed(format!("a page holds at most {MAX_SHAPES_PER_PAGE} shapes")));
     }
+    Ok(())
+}
+
+/// The tile of a callout in the page's units and the members of its design.
+pub(super) fn tile(doc: &Document, page: u32, style: &CalloutStyle, k: f64, members: u32) -> Tile {
+    // A basic tile takes the size of the reference style in the page's units.
+    let units = Units::of_page(doc, page);
     let (size_x, size_y) = style.size_in(units);
     let (width, height) = (size_x * k, size_y * k);
+    Tile { width, height, k, units, members }
+}
+
+/// Where each callout goes and which shape each points at.
+pub(super) fn plan(
+    doc: &Document,
+    page: u32,
+    style: &CalloutStyle,
+    targets: &[u32],
+    at: Option<P>,
+    tile: &Tile,
+) -> Result<(Vec<Placement>, Vec<ShapeRef>), Problem> {
+    let (width, height, k) = (tile.width, tile.height, tile.k);
+    // Where each callout goes, and which shape each points at, found before anything is added.
+    let wanted = targets.len().max(1);
+    let mut plans: Vec<Placement> = Vec::with_capacity(wanted);
     let mut target_ats: Vec<ShapeRef> = Vec::with_capacity(wanted);
     {
         let reader = Reader::new(doc);
@@ -65,15 +115,48 @@
             }
         }
     }
+    Ok((plans, target_ats))
+}
+
+/// The place in the page's list where the callouts begin.
+pub(super) fn base(doc: &Document, page: u32) -> usize {
+    // The callouts go at the end of the page's list, so the place of each is known.
+    doc.page(page).map_or(0, |p| p.shapes.len())
+}
+
+/// The callouts and their members, given their ids and put at the end of the page.
+pub(super) fn add_shapes(
+    doc: &mut Document,
+    page: u32,
+    style: &CalloutStyle,
+    text: &str,
+    plans: &[Placement],
+    first: u32,
+    tile: &Tile,
+) -> Result<Vec<Added>, Problem> {
+    // Every `ID` is found before a shape is added, so a set that runs out leaves the page as it was.
+    let no_ids = || Problem::failed("no shape ids are left on the page");
     let mut ids: Vec<u32> = Vec::with_capacity(plans.len());
     for k_id in 0..plans.len() {
         // The callouts and their members take consecutive `ID`s: `each` for every callout.
+        let step = u32::try_from(k_id).ok().and_then(|n| n.checked_mul(tile.members.saturating_add(1)));
+        let id = step.and_then(|n| first.checked_add(n)).ok_or_else(no_ids)?;
+        id.checked_add(tile.members).ok_or_else(no_ids)?;
         ids.push(id);
     }
     let mut added: Vec<Added> = Vec::with_capacity(plans.len());
     for ((pin, target), id) in plans.iter().zip(ids) {
+        let frame =
+            CalloutFrame { pin: *pin, width: tile.width, height: tile.height, tip: style.default_tip(tile.width, tile.k, tile.units), units: tile.k };
         let shape = callout_shape(id, style, &frame, text);
         page_mut(doc, page).ok_or_else(|| Problem::failed("the page went away"))?.push_shape(Arc::new(shape));
+        added.push(Added { id, target: *target, members: tile.members });
+    }
+    Ok(added)
+}
+
+/// The ties from each callout to the shape it points at.
+pub(super) fn tie(doc: &mut Document, page: u32, added: &[Added], target_ats: &[ShapeRef], base: usize) -> Result<(), Problem> {
     // The ties are made with the shapes in the page, so that the formulas find their sheets.
     let mut writes = Vec::new();
     for (k_at, a) in added.iter().enumerate() {
@@ -83,3 +166,5 @@
             writes.extend(tie_writes_for(doc, page, (a.id, &c_at), (target, t_at))?);
         }
     }
+    write_cells(doc, writes)
+}

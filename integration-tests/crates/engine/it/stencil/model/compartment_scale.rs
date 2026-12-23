@@ -1,8 +1,7 @@
-//! Owner ruling, 2026-11-26: **the least height of a compartment follows the page's drop scale.** The seven masters of compartments (UML Class's `class`,
-//! `interface`, `enumeration`, `data-type` and `object`, and Crow's Foot's `entity` and `entity-with-keys`) held that least height as a constant in a formula
-//! (`MAX(0.4,TEXTHEIGHT(TheText,Width))`), which a drop beyond the range of eight leaves alone, so a class dropped at 1:20 or 1:100 was 0.85 inch tall on
-//! paper and not the master's 1.2. The formula now multiplies the least by the factor the drop wrote (`0.4*IF(Sheet.5!DropOnPageScale>0,Sheet.5!DropOnPageScale,1)`), so a drop
-//! beyond the range keeps the master's size on paper and the text keeps its margin. A drawing whose root has no such cell reads the factor as 1 and keeps the heights it had.
+//! **The least height of a compartment follows the page's drop scale.** The seven masters of compartments (UML Class's `class`,
+//! `interface`, `enumeration`, `data-type` and `object`, and Crow's Foot's `entity` and `entity-with-keys`) multiply that least height by the factor the
+//! drop wrote (`0.4*IF(Sheet.5!DropOnPageScale>0,Sheet.5!DropOnPageScale,1)`, where a drop beyond the range of eight would leave a constant alone), so a drop
+//! beyond the range keeps the master's size on paper and the text keeps its margin. A drawing whose root has no such cell reads the factor as 1 and keeps the master's heights.
 //!
 //! * Each of the seven, dropped at 1:1, 1:20 and 1:100, is as tall on paper as the master, and so is each of its compartments.
 //! * A text that is taller than the least is as tall on paper at every scale.
@@ -16,11 +15,10 @@ use diacraft_engine::snap::{DropMaster, drop_preview};
 use diacraft_testkit::package::{PageSpec, VsdxBuilder};
 use serde_json::{Value, json};
 
-use crate::edit::{doc, id_of};
-use crate::stencil_open::Dir;
+use crate::draw::shapes::edit::{doc, id_of};
+use crate::stencil::store::stencil_open::Dir;
 use crate::{blank_session, check_session, run};
 
-/// The master `id`: a shipped one, or a test-only legacy one (`legacy.<old id>`, moved the classifiers' compartments there).
 /// The seven masters of compartments.
 const SEVEN: [&str; 7] = [
     "legacy.uml-class.class",
@@ -35,6 +33,7 @@ const SEVEN: [&str; 7] = [
 /// The scales, as drawing inches to paper inch: the master's own, and two beyond the range of eight.
 const SCALES: [f64; 3] = [1.0, 20.0, 100.0];
 
+/// The master `id`: a shipped one, or a test-only legacy one (`legacy.<old id>`, which holds the classifiers' compartments).
 fn find_master(id: &str) -> Option<&'static diacraft_engine::stencil::MasterSpec> {
     diacraft_engine::stencil::synthetic::legacy::master(id).or_else(|| diacraft_engine::stencil::find_master(id))
 }
@@ -103,8 +102,8 @@ fn formula_of(d: &Document, id: u32, cell: &str) -> Option<String> {
 
 // ---- the seven, at three scales ---------------------------------------------------------------------------------------------------------
 
-/// **The ruling.** Each of the seven, dropped at 1:1, 1:20 and 1:100, is as tall on paper as the master: its answer says so, its cells say so, and so does each compartment. At 1:20 and
-/// 1:100 the compartments were as tall as their text only (0.85 inch for a class, 0.59 for an entity), since the least height was 0.02 and 0.004 inch on paper.
+/// **The seven.** Each of the seven, dropped at 1:1, 1:20 and 1:100, is as tall on paper as the master: its answer says so, its cells say so, and so does each compartment. At 1:20 and
+/// 1:100 an unscaled least height would be 0.02 and 0.004 inch on paper, so a compartment would be as tall as its text only (0.85 inch for a class, 0.59 for an entity).
 #[test]
 fn each_of_the_seven_is_as_tall_on_paper_at_1_to_20_and_1_to_100_as_at_1_to_1() {
     for master in SEVEN {
@@ -186,8 +185,8 @@ fn a_text_taller_than_the_least_is_as_tall_on_paper_at_every_scale() {
 
 // ---- the formula, and drawings that are older ------------------------------------------------------------------------------------------
 
-/// A drawing made by a file whose root style has no `DropOnPageScale` (every drawing before the ruling on F40): a cell found nowhere reads 0, so a formula that multiplied by it would
-/// make every compartment as tall as its text only. The formula reads 1 there, and the least heights are the ones they were.
+/// A drawing made by a file whose root style has no `DropOnPageScale`: a cell found nowhere reads 0, so a formula that multiplied by it would
+/// make every compartment as tall as its text only. The formula reads 1 there, and the least heights stay the master's.
 fn old_root_session(k: f64) -> (Session, Dir) {
     let dir = Dir::new();
     let root = r#"<StyleSheet ID="0" NameU="No Style" Name="No Style"><Cell N="EnableFillProps" V="1"/><Cell N="EnableLineProps" V="1"/><Cell N="EnableTextProps" V="1"/></StyleSheet>"#;
@@ -324,7 +323,7 @@ fn the_least_heights_survive_a_save_and_a_reopen_in_odg() {
 
 // ---- the window's ghost ------------------------------------------------------------------------------------------------------------------
 
-/// The ghost is the shape the drop makes, and now that shape is the master's size on paper: the preview says 1.2 inches for a class at every scale beyond the range.
+/// The ghost is the shape the drop makes, and that shape is the master's size on paper: the preview says 1.2 inches for a class at every scale beyond the range.
 #[test]
 fn the_ghost_of_each_of_the_seven_is_the_masters_size_on_paper() {
     for master in SEVEN {

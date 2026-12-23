@@ -1,16 +1,10 @@
-//! The guides that hold a distribution: one for each shape, the inner ones following the two outer ones.
+//! The guides that hold a distribution: one for each shape, the inner ones following the two outer ones (`docs/commands/shapes.md`
+//! "Distributing"; ours for the formulas).
 //!
-//! * "moving an outermost guide redistributes all the shapes"; ours for the formulas. After the shapes are placed, one guide is added for
-//!   each of them, upright across the page and level down it, **at the line the way spread**: the left, middle or right of the box across the page, the top, middle or bottom down it, and
-//!   for equal gaps the middle both ways, so that the gaps are held by the middles. Each shape is held to its guide by the cells of `snap/hold.rs`, and a hold it had on
-//!   that axis is let go of; the holds it has on the other axis stay. **The first and the last guide are the outermost, and have numbers for their places; each guide between them has a
-//!   formula of those two**, `G + Wk + (H - G - W) * k / (n - 1)` for the guide `k` of `n` counted from 0 in the order of the shapes (from the left, and from the top), where `Wk` is, for
-//!   each pair of neighbours before it, half the size of the first and half the size of the second added up, and `W` the same for all the pairs (both 0 along the edges and the middles,
-//!   and both turned over down the page, where the guides run the other way). Moving an outermost guide moves its shape and, by recalculation, every guide between and the shape held to
-//!   it, so the steps or the gaps stay equal; the sizes in the formula are those of the boxes when the guides were made. **An inner guide moved by hand** has its pin written over
-//!   (`guide.move`), which takes it out of the set: its shape follows it alone, and the others still follow the outer two. **An outer guide deleted** leaves the inner ones where they are,
-//!   with numbers. A shape that cannot be held (turned or flipped, a line, a member of a group, a guarded pin, or one a move lock kept off its guide) stays where it is and is listed, and
-//!   its guide is still made.
+//! Each shape is held to its guide by the cells of `snap/hold.rs`, and a hold it had on that axis is let go of. The first and the
+//! last guide have numbers for their places and each guide between them a formula of those two, so moving an outermost guide moves, by recalculation,
+//! every guide between and the shape held to it. A shape that cannot be held (turned or flipped, a line, a member of a group, a guarded pin, or one a
+//! move lock kept off its guide) stays where it is and is listed, and its guide is still made.
 
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -26,7 +20,7 @@ use crate::stencil::number_text;
 
 /// What a distribution with guides did.
 #[derive(Debug, Default, Clone, PartialEq)]
-pub struct Guided {
+pub(crate) struct Guided {
     /// How many shapes moved, and the shapes the move locks held.
     pub moved: ShapesMoved,
     /// The `ID`s of the guides made, in the order of the shapes along the axis.
@@ -39,7 +33,7 @@ pub struct Guided {
 
 /// Distributes the shapes `ids` of a page along `along` by `way` (see [`super::distribute_shapes`]) and adds the guides that hold them, their `ID`s above
 /// `above` (the session's floor, `Session::id_floor`). Nothing is added when the page cannot take a guide for each shape.
-pub fn distribute_with_guides(doc: &mut Document, page: u32, ids: &[u32], along: Along, way: Way, above: u32) -> Result<Guided, Problem> {
+pub(crate) fn distribute_with_guides(doc: &mut Document, page: u32, ids: &[u32], along: Along, way: Way, above: u32) -> Result<Guided, Problem> {
     let axis = if along == Along::Horizontal { Axis::X } else { Axis::Y };
     // Down the page the measuring is turned over: the guides' places are the keys with their sign changed, and the low edge is the top one.
     let sign = if along == Along::Horizontal { 1.0 } else { -1.0 };

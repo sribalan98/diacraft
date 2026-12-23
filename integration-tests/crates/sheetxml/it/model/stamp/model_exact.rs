@@ -1,8 +1,8 @@
 //! The codec's contract: `decode(encode(m)) == m` over generated models, through the XML bytes and the real reader, and an encoding that is a fixed
-//! point once a file has been read and written (the design's 2.3). The cases come from `MODEL_CASES` (64 by default); the loop the done-criteria ask for runs 4,096 a round, with a fresh
+//! point once a file has been read and written. The cases come from `MODEL_CASES` (64 by default); a longer loop runs 4,096 a round, with a fresh
 //! `PROPTEST_RNG_SEED` each round, under plain `cargo test` (an explicit `cases:` beats `PROPTEST_CASES`).
-use super::model_diff::first_difference;
-use super::model_util::*;
+use crate::model::model_diff::first_difference;
+use crate::model::model_util::*;
 use diacraft_doc::{Document, Passthrough, Placed};
 use diacraft_sheetxml::model::vocab;
 use diacraft_testkit::model::{ModelSize, any_document, fixture_documents_without_masters, fixture_master_documents, without_derived_theme_data};
@@ -10,6 +10,7 @@ use proptest::prelude::*;
 
 /// The built-in masters' drawings are taken in this many groups, one test each, which nextest runs side by side: together they take every drawing once.
 const MASTER_GROUPS: usize = 6;
+
 fn cases_from_env(name: &str, default: u32) -> u32 {
     std::env::var(name).ok().and_then(|v| v.parse().ok()).unwrap_or(default)
 }
@@ -178,7 +179,7 @@ fn two_processes_encode_the_same_bytes() {
     let mine = fixed_model_digest();
     let exe = std::env::current_exe().unwrap();
     let out = std::process::Command::new(exe)
-        .args(["--exact", "model_exact::child_digest", "--ignored", "--nocapture", "--test-threads=1"])
+        .args(["--exact", "model::stamp::model_exact::child_digest", "--ignored", "--nocapture", "--test-threads=1"])
         .output()
         .unwrap();
     let text = String::from_utf8_lossy(&out.stdout).into_owned();
@@ -211,7 +212,6 @@ fn each_document_comes_back(documents: &[(String, Document)]) {
         assert_eq!(pack(&back).document, pack(&stripped).document, "{name}");
     }
 }
-
 
 #[test]
 fn the_built_in_masters_come_back_group_1() {

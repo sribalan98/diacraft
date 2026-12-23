@@ -1,5 +1,12 @@
 //! Fills, lines, see-through fills, gradients and clips.
 
+#![allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_precision_loss,
+    reason = "test vectors write EMF record fields and use known small sizes and finite coordinates"
+)]
+
 use diacraft_color::Rgba;
 use diacraft_metafile::{Cap as MCap, Drawn, Join as MJoin, Paint as MPaint, Seg};
 use diacraft_render::{Gradient, GradientKind, GradientStop, Paint, Target};
@@ -32,7 +39,7 @@ fn read_figures(segs: &[Seg]) -> Vec<&[Seg]> {
     segs.chunk_by(|_, b| !matches!(b, Seg::Move(_))).collect()
 }
 
-/// As commit 6 amends it (owner ruling Q47 (a)): a line with butt caps and a mitre join needs a geometric pen,
+/// As amended: a line with butt caps and a mitre join needs a geometric pen,
 /// so it is its filled outline: the fill goes alone, then the line's outline in one `EMR_POLYPOLYGON16`, its outer edge
 /// clockwise and its hole counterclockwise, with a black brush, `WINDING` and `NULL_PEN`; at the frame's true size.
 #[test]
@@ -105,7 +112,7 @@ fn a_fill_and_a_line_on_another_path_are_two_items() {
     assert_eq!(read(&bytes).items.len(), 2);
 }
 
-/// As Q47 (a) leaves it: a fill and its round solid line on one closed path of lines are still one `EMR_POLYGON16` with the brush
+/// A fill and its round solid line on one closed path of lines are still one `EMR_POLYGON16` with the brush
 /// and the `EMR_CREATEPEN` pen.
 #[test]
 fn a_fill_and_its_round_line_are_one_polygon() {
@@ -142,8 +149,8 @@ fn v2_path() -> BezPath {
     p
 }
 
-/// As amend it: curves are `EMR_POLYBEZIER16` records, the brush deselected, with a round pen and no
-/// mitre limit. The round pen is the 28-byte `EMR_CREATEPEN` of (owner ruling 2026-11-30, Q41 (a)): 24 bytes fewer than the
+/// As amended: curves are `EMR_POLYBEZIER16` records, the brush deselected, with a round pen and no
+/// mitre limit. The round pen is the 28-byte `EMR_CREATEPEN`: 24 bytes fewer than the
 /// geometric pen it replaces, so 404 bytes and the same 17 records.
 #[test]
 fn v2_curves_and_a_raised_quadratic() {
@@ -180,7 +187,7 @@ fn point_counts(bytes: &[u8], ty: u32) -> Vec<u32> {
     records(bytes).iter().filter(|r| r.ty == ty).map(|r| r.u32_at(16)).collect()
 }
 
-/// As amends it: a long run is cut at the points one record may hold, 1,360 to a `POLYBEZIER16` record (a start and
+/// As amended: a long run is cut at the points one record may hold, 1,360 to a `POLYBEZIER16` record (a start and
 /// 453 curves) and 1,360 to a `POLYLINE16`, each going on from the last point.
 #[test]
 fn v2_long_runs_are_cut_at_the_record_caps() {
@@ -348,7 +355,7 @@ fn outline_item(bytes: &[u8], color: [u8; 4]) -> Vec<Vec<Seg>> {
     read_figures(&p.path.segs).into_iter().map(<[Seg]>::to_vec).collect()
 }
 
-/// As commit 6 amends it (owner ruling Q47 (a)): a dashed line is one filled outline of all its dashes,
+/// As amended: a dashed line is one filled outline of all its dashes,
 /// laid out by the writer as the renderer lays them out (kurbo's dashing, as the PNG has them), in one `EMR_POLYPOLYGON16` with a brush of the
 /// line's colour, `WINDING` and `NULL_PEN`: no pen, and no record of a dash of its own.
 #[test]
@@ -485,7 +492,7 @@ fn v3_odd_patterns_dots_and_long_patterns() {
     assert_eq!(records(&bytes).iter().find(|r| r.ty == 91).unwrap().body.len() + 8, 932);
 }
 
-/// As commit 6 amends it: a dashed rectangle's dashes turn its corners with the line's join, all of
+/// A dashed rectangle's dashes turn its corners with the line's join, all of
 /// them one outline. A fill held for the same path is written alone first.
 #[test]
 fn a_dashed_rectangle_turns_its_corners_and_its_fill_goes_first() {
@@ -537,7 +544,7 @@ fn a_dashed_rectangle_turns_its_corners_and_its_fill_goes_first() {
     assert!(through.contains(&[350, 1080]) && through.contains(&[360, 1090]) && !through.contains(&[350, 1090]), "{through:?}");
 }
 
-/// Owner ruling: a see-through fill over nothing is one opaque piece, its colour mixed over white (source over
+/// A see-through fill over nothing is one opaque piece, its colour mixed over white (source over
 /// destination, per channel, rounded half away from zero): (0, 128, 0) at alpha 128 over white is (127, 191, 127). No clip and no
 /// `EMR_ALPHABLEND`, which some programs drop: the fill shows in every program, and stays a plain shape when the picture is broken apart.
 #[test]

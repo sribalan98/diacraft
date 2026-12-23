@@ -1,8 +1,16 @@
-//! One cell as a sheet shows it (design 5.6): its formula as the file has it, the value it holds in its unit, where it comes from, and whether it parsed and can be worked out.
+//! One cell as a sheet shows it: its formula as the file has it, the value it holds in its unit, where it comes from, and whether it parsed and can be worked out.
 //!
 //! **Nothing is worked out here.** The value is the cached `V` the resolver finds (the model keeps it up to date on every commit): a read shows what the file or the last
 //! commit saved. Only a cell found nowhere that reads a printed formula as its default (the seven cells of Text Transform, the two picture sizes) has that formula worked out, on
 //! the sheet asked, within a budget of its own.
+
+mod cell_view;
+mod from_view;
+mod origin;
+
+pub use cell_view::CellView;
+pub use from_view::FromView;
+pub use origin::Origin;
 
 use std::cell::RefCell;
 use std::collections::HashSet;
@@ -12,12 +20,12 @@ use diacraft_calc::{
     Budget, CellAddress, EvalCtx, EvalOptions, EvalResult, Evaluator, OperandMode, Value as Calc, evaluate_text_with, function_names, reference_name,
     spell_row,
 };
-use diacraft_doc::{CellAddr, CellClass, Document, FormulaSlot, Keying, Resolved, Resolver, RowKey, SheetRef, Source, ValueKind, keying};
+use diacraft_doc::{CellAddr, CellClass, FormulaSlot, Keying, Resolved, Resolver, RowKey, SheetRef, Source, ValueKind, keying};
 use diacraft_formula::{Expr, Formula};
-use serde_json::{Value, json};
 
 use super::Counts;
 use super::text::{self, CellValue, Typed};
+use crate::draw::remap::page_names;
 
 /// The most nodes of a formula looked at to tell whether it calls a function the evaluator does not have.
 const MAX_SCAN_NODES: usize = 4_096;
@@ -27,8 +35,10 @@ const DEFAULT_FORMULA_STEPS: u64 = 20_000;
 
 /// The most steps a read of cells (a window of up to 2,000 lines, or one cell) works the cells with no saved value out in: a themed call is 25, so the lines of a window
 /// are far within it. Past them the cells that are left show as they did before, with the default of their kind.
-pub const READ_UNSAVED_STEPS: u64 = 1_000_000;
+pub(crate) const READ_UNSAVED_STEPS: u64 = 1_000_000;
 
+/// What a read of a cell is given: the resolver of the document, the sheet, and the evaluator that works out the cells that hold a formula and no saved value
+/// which shows them as the picture draws them and not as the default of their kind.
 pub(crate) struct Ctx<'r, 'd> {
     pub res: &'r Resolver<'d>,
     pub sheet: &'r SheetRef,
@@ -86,8 +96,6 @@ fn calls_unknown_function(formula: &Formula) -> bool {
     false
 }
 
-/// What a read of a cell is given: the resolver of the document, the sheet, and the evaluator that works out the cells that hold a formula and no saved value
-/// Which shows them as the picture draws them and not as the default of their kind.
 /// The state the evaluator of a read works in: the cells a formula reads are worked out as well (a cell it reads may have no saved value either), and the steps are
 /// [`READ_UNSAVED_STEPS`].
 pub(crate) fn read_eval_ctx() -> EvalCtx {
@@ -123,8 +131,8 @@ fn worked_typed(
     Some((typed, text::error_of(&answer).map(str::to_owned)))
 }
 
-/// Where a source is, for a view.
-fn from_of(doc: &Document, source: &Source) -> Option<FromView> {
+/// Where a source is, for a view. The resolver's maps by `ID` find the master and the style: a look up is one probe, however many the drawing holds.
+fn from_of(res: &Resolver<'_>, source: &Source) -> Option<FromView> {
     match source {
         Source::Local | Source::Default => None,
         Source::Master(at) => {
@@ -134,15 +142,15 @@ fn from_of(doc: &Document, source: &Source) -> Option<FromView> {
             Some(FromView {
                 kind: "master",
                 id,
-                name: doc.master(id).and_then(|m| m.name.clone().or_else(|| m.name_u.clone())).map(|n| n.to_string()),
-                shape: doc.shape(at).map(|s| s.id),
+                name: res.master(id).and_then(|m| m.name.clone().or_else(|| m.name_u.clone())).map(|n| n.to_string()),
+                shape: res.shape(at).map(|s| s.id),
                 family: None,
             })
         }
         Source::Style { id, family } => Some(FromView {
             kind: "style",
             id: *id,
-            name: doc.style(*id).and_then(|s| s.name.clone().or_else(|| s.name_u.clone())).map(|n| n.to_string()),
+            name: res.style(*id).and_then(|s| s.name.clone().or_else(|| s.name_u.clone())).map(|n| n.to_string()),
             shape: None,
             family: family.map(|f| match f {
                 diacraft_doc::Family::Line => "line",
@@ -188,7 +196,6 @@ pub(crate) fn view(
 ) -> Option<CellView> {
     let resolved = ctx.res.resolve(ctx.sheet, addr)?;
     counts.cells = counts.cells.saturating_add(1);
-    let doc = ctx.res.document();
     let origin = origin_of(&resolved.formula.source);
     let (formula_cell, value_cell) = (resolved.formula.cell, resolved.value.cell);
     let held_unit = value_cell.and_then(|c| c.unit.as_deref()).or_else(|| formula_cell.and_then(|c| c.unit.as_deref()));
@@ -216,7 +223,10 @@ pub(crate) fn view(
 
     let (mut formula, parsed, worked_out, guarded) = match formula_cell.map(|c| &c.formula) {
         Some(FormulaSlot::Local(f)) => {
-            (f.source.to_string(), f.is_parsed(), f.is_parsed() && !calls_unknown_function(f), formula_cell.is_some_and(|c| c.is_guarded()))
+            // A formula of the master names the master's shapes: it shows the shapes of the page that stand for them.
+            let shown_as = resolved.rebind.as_ref().and_then(|rebind| page_names(ctx.res, rebind, &f.source));
+            let source = shown_as.unwrap_or_else(|| f.source.to_string());
+            (source, f.is_parsed(), f.is_parsed() && !calls_unknown_function(f), formula_cell.is_some_and(|c| c.is_guarded()))
         }
         Some(FormulaSlot::NoFormula) => ("No Formula".to_owned(), true, true, false),
         Some(FormulaSlot::Absent | FormulaSlot::Inherit) => (typed.literal.clone(), true, true, false),
@@ -251,7 +261,7 @@ pub(crate) fn view(
         shown,
         error,
         origin,
-        from: from_of(doc, &resolved.formula.source),
+        from: from_of(ctx.res, &resolved.formula.source),
         guarded,
         parsed,
         worked_out,
@@ -287,6 +297,7 @@ pub(crate) fn class_word(class: CellClass) -> &'static str {
         CellClass::LineFamily => "line-family",
         CellClass::TextFamily => "text-family",
         CellClass::PageSheet => "page-sheet",
+        CellClass::LocalOnly => "local-only",
         CellClass::StyleFlag(_) => "style-flag",
         CellClass::StyleLocal => "style-local",
         CellClass::Unlisted => "unlisted",
@@ -294,7 +305,5 @@ pub(crate) fn class_word(class: CellClass) -> &'static str {
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-}
+#[path = "../../../../unit-tests/crates/engine/src/sheetview/cell/tests.rs"]
+mod tests;

@@ -36,7 +36,7 @@ A number with no unit is in the page's units: on a page in Feet and Inches, it i
 
 ## Units of time
 
-The units of time are for timelines and schedules. On such a page a drawing inch stands for one day: a shape 14 inches wide on a page in Weeks is 2 weeks wide, and the ruler marks days, hours or weeks along the page. You can type `3 days` or `12 hours` on such a page.
+The units of time are for timelines and schedules. On such a page a drawing inch stands for one day. A shape 14 inches wide on a page in Weeks is 2 weeks wide, and the ruler marks days, hours or weeks along the page. You can type `3 days` or `12 hours` on such a page.
 
 ## Units and the drawing scale
 
@@ -44,6 +44,6 @@ The Drawing Scale tab sets how a length on paper stands for a length in the draw
 
 A page keeps its units in the file: a DiaCraft drawing, a `.vsdx` drawing and an `.odg` drawing all keep them.
 
-## Not available yet
+## Limits
 
-A field in a shape's text that shows a length with no unit of its own still shows inches.
+A field in a shape's text that shows a length with no unit of its own shows inches.

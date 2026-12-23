@@ -51,7 +51,7 @@ impl<'d> Mapper<'_, 'd> {
 
     /// Whether the element of `owner` takes the label `label`.
     fn holds_a_label(&mut self, owner: &Item<'d>, label: &Item<'d>) -> bool {
-        match self.form(owner.sheet, &owner.node, owner.shape.foreign.is_some()) {
+        match self.form(owner.sheet, &owner.node, self.shows_foreign(&owner.node, owner.shape)) {
             Form::Box { .. } => {
                 let (place, label) = (self.place(owner.sheet, &owner.node), self.place(label.sheet, &label.node));
                 let middle = |place: &diacraft_scenejson::write::Place| [place.x + place.width / 2.0, place.y + place.height / 2.0];

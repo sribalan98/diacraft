@@ -1,3 +1,7 @@
+use serde_json::json;
+
+use super::super::{MAX_MASTERS, apply_quick, parse, tests::listed};
+use super::*;
 
 #[test]
 fn what_a_stencil_offers_is_its_first_four_quick_shapes_that_are_not_connectors_or_its_first_four_masters() {
@@ -33,4 +37,3 @@ fn a_hostile_group_costs_one_pass_and_is_capped() {
     assert!(quick.masters.len() <= MAX_MASTERS);
     assert_eq!(list[0].masters[0].id, "7");
 }
-

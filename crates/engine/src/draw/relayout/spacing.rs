@@ -1,45 +1,30 @@
-//! Auto Space and Spacing Options (Home, Arrange, Position).
+//! Auto Space and Spacing Options (Home, Arrange, Position; `docs/commands/diagrams.md` "Auto Space",
+//! after a change). The reading is ours where the specifications are silent.
 //!
-//! ("makes the gaps between shapes equal and keeps their alignment as it is, on the selection or on all shapes when none is
-//! selected"; Spacing Options sets the exact distance). The reading is ours where the specifications are silent (their dialog has "fields beyond the distance" they do not
-//! describe):
+//! What is spaced is the scope's (`scope::read_autospace`), each shape with its data graphic (`Piece::extent`), though a
+//! column or a row is read from the shapes' own boxes. The shapes are taken in columns and rows; the gap between one column (row) and the next is
+//! made the page's `AvenueSizeX` (`AvenueSizeY`) unless the call gives another, the first column and row stay, and which gaps close is
+//! the ([`Close`], [`LINE`], [`TOUCH`]). With `AvoidPageBreaks` on a shape that would land across a break goes off it.
+//! Connectors follow and are routed again, followers go with their shapes, and a shape on a locked layer is left.
 //!
-//! * **what is spaced** (the owner's rulings of 2026-11-29, after a change): with nothing selected, **only the shapes that a connector joins to another shape**
-//!   (`scope::read_autospace`), so a page of loose shapes does not move (before 0.2.6 every shape of the page was spaced); a selection that holds a joined shape spaces
-//!   **the chains** of its joined shapes, selected or not, and leaves the loose shapes selected with them where they are ((ii)); a selection of loose shapes only is
-//!   spaced as it is named (iii);
-//! * **what is measured** (the owner's ruling of 2026-11-29 on Q14): each shape **together with its data graphic** (`Piece::extent`): the gaps go between these joined
-//!   boxes. Which shapes make a column or a row is still read from their own boxes, so a graphic that reaches over the next shape does not make the two one column;
-//! * the shapes are taken in **columns** (shapes whose boxes overlap along x, one after another: a column is the span of a chain of overlapping ones) and in **rows** (the same
-//!   along y). A column keeps its shapes where they are in it, which is what "keeps their alignment" says;
-//! * the gap between one column and the next is made the **horizontal space** and the gap between one row and the next the **vertical space**, each **`AvenueSizeX` and
-//!   `AvenueSizeY` of the page** (the spacing box's "space between shapes") unless the call gives another, which is the distance the Spacing Options dialog types. The
-//!   leftmost column and the topmost row stay where they are, and the others move by the change of their gap, so no shape moves past where the gaps ask;
-//! * **which gaps close** (the owner's ruling of 2026-11-29 on Q30, [`Close`]): with nothing selected, a gap of at most [`LINE`] times the spacing, the boundary included
-//!   (to [`TOUCH`]), closes to the spacing, overlaps growing to it, and a wider gap is kept; with a selection that holds a joined shape, a column or a row that holds a selected shape
-//!   closes however wide its gap, and any other keeps its gap however narrow; with a selection of loose shapes every gap closes. **A group that keeps its gap moves by the same
-//!   distance as the group before it**, so the shapes after a kept gap move along with the shapes before it;
-//! * a shape moves by its own column's change along x and its own row's along y, and a shape that is where it should be is not written;
-//! * with `AvoidPageBreaks` on (Position, Avoid Page Breaks) a shape that would land across a
-//!   page break goes off it, as Move off Page Breaks does it;
-//! * connectors glued to the shapes follow and are routed again, and callouts and the members of a container go with the shape they follow; a shape on a locked layer is left.
-//!
-//! **Spacing Options** ([`set_spacing`]) writes `AvenueSizeX` and `AvenueSizeY`. They are lengths in the page's drawing units, as the cells are.
+//! **Spacing Options** ([`set_spacing`]) writes `AvenueSizeX` and `AvenueSizeY`, lengths in the page's drawing units as the cells are.
 
 use diacraft_doc::{CellAddr, CellEdit, Document, SheetRef, Value};
 use diacraft_sort::SharedSort as _;
 
 use super::breaks::{BREAK_MARGIN_INCHES, Breaks, delta_off, has_breaks, page_breaks};
+use super::moving::carry_out;
 use super::scope::{self, Closing, Piece};
-use super::{Current, Problem, carry_out, current};
+use super::{Current, Problem, current};
+use crate::draw::checked;
+use crate::draw::page::written::write_and_settle;
 use crate::draw::route::P;
-use crate::draw::{checked, write_cells};
 use crate::stencil::number_text;
 
 /// The tolerance of "overlap along an axis": boxes that only touch are in different columns. It is also how near a gap may be to [`LINE`] times the spacing and count as equal to it.
 const TOUCH: f64 = 1.0e-9;
 
-/// The widest gap, in spacings, that Auto Space closes with nothing selected ((i), the owner's ruling of 2026-11-29 on Q30): 4, the boundary included.
+/// The widest gap, in spacings, that Auto Space closes with nothing selected ((i)): 4, the boundary included.
 pub(super) const LINE: f64 = 4.0;
 
 /// What [`autospace`] did.
@@ -56,6 +41,8 @@ pub struct Spaced {
     pub rows: usize,
     /// The shapes on a locked layer that were left (the first of them).
     pub locked: Vec<u32>,
+    /// The containers on a locked layer that were passed over.
+    pub passed: Vec<u32>,
     /// How many shapes named are inside a group, and so are left to it.
     pub inside_groups: usize,
     /// Whether the document changed.
@@ -140,8 +127,8 @@ pub(super) fn spread(spans: &[(f64, f64)], reach: &[(f64, f64)], gap: f64, close
 }
 
 /// The distance each shape goes: along x by its column, along y by its row (a row is read from the top, so the topmost stays), and off the page breaks when asked. The columns and
-/// rows are made of the shapes' own boxes, the gaps are kept between their boxes joined with their data graphics' (`Piece::extent`), and `closing` says which gaps close
-/// On each axis with its own spacing.
+/// rows are made of the shapes' own boxes, the gaps are kept between their boxes joined with their data graphics' (`Piece::extent`), and `closing` says which gaps close,
+/// on each axis with its own spacing.
 fn plan(nodes: &[Piece], gap: (f64, f64), closing: &Closing, avoid: Option<(&Breaks, f64)>) -> (Vec<P>, usize, usize) {
     let across: Vec<(f64, f64)> = nodes.iter().map(|n| (n.bounds().0, n.bounds().2)).collect();
     let across_reach: Vec<(f64, f64)> = nodes.iter().map(|n| (n.extent().0, n.extent().2)).collect();
@@ -192,12 +179,13 @@ pub fn autospace(doc: &mut Document, page: u32, ids: Option<&[u32]>, gap: (Optio
         gap,
         columns,
         rows,
+        passed: Vec::new(),
         locked: scope.locked.clone(),
         inside_groups: scope.inside_groups,
         changed: false,
     };
-    carry_out(doc, page, &before, &paths, &[], false)?;
-    Ok(Spaced { changed: *doc != before, ..out })
+    let passed = carry_out(doc, page, &before, &paths, &[], false)?;
+    Ok(Spaced { changed: *doc != before, passed, ..out })
 }
 
 /// The distances between columns and between rows a call asks for, in drawing units: each is the page's when it is `None`.
@@ -229,7 +217,7 @@ pub fn spacing_of(doc: &Document, page: u32) -> Result<(f64, f64), Problem> {
     Ok(current(doc, page)?.avenue)
 }
 
-/// Spacing Options: writes `AvenueSizeX` and/or `AvenueSizeY` (drawing units, more than 0). → whether a cell changed.
+/// Spacing Options: writes `AvenueSizeX` and/or `AvenueSizeY` (drawing units, more than 0) and works out what reads them. → whether a cell changed.
 pub fn set_spacing(doc: &mut Document, page: u32, horizontal: Option<f64>, vertical: Option<f64>) -> Result<bool, Problem> {
     let have = current(doc, page)?.avenue;
     let sheet = SheetRef::Page(page);
@@ -247,12 +235,10 @@ pub fn set_spacing(doc: &mut Document, page: u32, horizontal: Option<f64>, verti
     if writes.is_empty() {
         return Ok(false);
     }
-    write_cells(doc, writes)?;
+    write_and_settle(doc, page, writes)?;
     Ok(true)
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-}
+#[path = "../../../../../unit-tests/crates/engine/src/draw/relayout/spacing/tests.rs"]
+mod tests;

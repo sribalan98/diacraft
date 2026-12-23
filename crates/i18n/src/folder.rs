@@ -15,7 +15,7 @@ const CATALOG_FILE: &str = "diacraft.tsv";
 /// Reads `dir`, which holds a folder for each language with a `diacraft.tsv` in it (`de/diacraft.tsv`), and looks texts up in the built-in catalogs with those rows over them,
 /// from now on. English is shown until the window says another language. It returns what was wrong, in words for the log: a folder that cannot be read, a catalog past
 /// [`MAX_CATALOG_BYTES`] (never read whole), a row left out, a language this program does not offer. None of it stops anything: a catalog that is not used leaves the built-in
-/// one as it was. At most [`MAX_LOCALES`] folders are looked at.
+/// one as it was. At most [`MAX_LOCALES`] folders are looked at. It is how a person sees a correction before it is built in.
 pub fn use_folder(dir: &Path) -> Vec<String> {
     let mut problems = Vec::new();
     let entries = match std::fs::read_dir(dir) {

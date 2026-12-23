@@ -1,19 +1,17 @@
-//! The eighteen decorative callouts of `docs/design/decorative-sets/0.2.6/` (in `docs/editing-commands.md`). Each is DiaCraft's own design, rebuilt here from the
-//! written recipe of its row in the manifest: a **160 by 90 logical annotation** of which one pixel is 1/96 inch, contours of 2 pixels and leaders of 1.5 where a recipe names no width, "thin" and
-//! "fine" guide rules of 1 pixel, an anchor of 4 pixels' radius, the text 8 pixels from the contour it is in, and the six shared inks. Where a recipe says nothing of a proportion, the drawing follows its
-//! board picture, and the record of each design (`callout-implementation.md` beside the boards) says what was chosen.
+//! The eighteen decorative callouts of `docs/design/decorative-sets/0.2.6/` (in `docs/commands/containers.md`): DiaCraft's own
+//! designs, rebuilt from the written recipe of each row of the manifest, with the proportions a recipe leaves open recorded in
+//! `docs/design/decorative-sets/0.2.6/implementation.md`, "Callouts". The gallery picture, `callout.insert`, the ties, a move, a resize and a save
+//! all use the cells built here, and no picture file is in the program.
 //!
-//! **One recipe.** The gallery picture, `callout.insert`, the ties, a move, a resize and a save all use the cells built here, and no picture file is in the program.
-//!
-//! **Cells.** Every coordinate of a figure is a formula of the box (`Width`, `Height`), of the end of the callout's leader (`Scratch.X1`, `Scratch.Y1`) or of the working in `Scratch` row `IX` 1 of the shape
-//! that holds the path, so a person can edit the figure and a resize or a move draws it again. A length a recipe states in pixels is a number of the page's drawing units (a pixel times the units to an
-//! inch the callout was made with). A stroke is a paper length (`LineWeight`).
-//!
-//! **One ink, one shape.** A shape has one fill and one line, so a design of one fill and one stroke is a single shape, as the basic callouts are, and a design of more is a **group**: the callout (which
-//! holds the tie, the end and the `User` rows), one member for each paint in drawing order, and on top a member that holds the words (an `.odg` drawing cannot save a new group that holds text of
-//! its own, so the callout sends typing to that member: `IsTextEditTarget` 0, as the UML and C4 groups do). A member's pose cells are ties to the group's size (`Sheet.<group>!Width*1`), and its `Scratch` row `IX` 0 is a tie to the
-//! callout's end, so a move, a resize, a copy and a tie reach every part. The inks are the design's own: the callout does not follow a theme.
+//! A design is a 160 by 90 annotation of logical pixels of 1/96 inch. Every coordinate is a formula of the box, of the leader's end (`Scratch.X1`,
+//! `Scratch.Y1`) or of the working in `Scratch` row `IX` 1; a length in pixels is a number of the page's drawing units, and a stroke a paper length
+//! (`LineWeight`). A design of one fill and one stroke is one shape; one of more is a group of the callout, a member for each paint and on top a
+//! member that holds the words (`IsTextEditTarget` 0, for an `.odg` group holds no text of its own), each tied to the group's size and end. The inks
+//! are the design's: no theme recolours it.
 
+mod dim;
+
+pub(super) use dim::Dim;
 use std::sync::Arc;
 
 use diacraft_doc::{Cell, Links, Section, Shape, ShapeList, ShapeType, Sheet, Text, Value};
@@ -44,12 +42,6 @@ const LEADER: f64 = 1.5;
 const RULE: f64 = 1.0;
 const BOLD: f64 = 3.0;
 
-pub(super) struct Dim {
-    fn pixels(&self, n: f64) -> f64 {
-    fn px(&self, n: f64) -> String {
-        number_text(self.pixels(n))
-    }
-}
 /// The half height of Lantern Pin's badge, a hexagon that stays regular.
 const LANTERN: &str = "MIN(Height*0.4,Width*0.5)";
 
@@ -71,6 +63,7 @@ const HEAD: f64 = 7.0;
 
 pub(super) const TERN_WHISPER: Design =
     design!(1, 1, 1, true, |d| (d.width * 0.055, 0.0), Teal, |d| inside(d, "0", "Height*0.18", "Width", "Height"), tern_whisper);
+
 pub(super) const PEBBLE_REPLY: Design = design!(
     1,
     1,
@@ -86,6 +79,7 @@ pub(super) const PEBBLE_REPLY: Design = design!(
     },
     pebble_reply
 );
+
 pub(super) const REED_LEADER: Design = design!(
     1,
     1,
@@ -96,9 +90,12 @@ pub(super) const REED_LEADER: Design = design!(
     |_| block("0", "Height*0.75", "Width*0.56", "Height"),
     reed_leader
 );
+
 pub(super) const SALT_BRACKET: Design =
     design!(1, 2, 1, false, below, Black, |_| block("Width*0.22", "Height*0.38", "Width", "Height*0.63"), salt_bracket);
+
 pub(super) const FOLDED_HUSK: Design = design!(1, 2, 2, false, below, Black, |d| inside(d, "0", "0", "Width", "Height"), folded_husk);
+
 pub(super) const LANTERN_PIN: Design = design!(
     1,
     2,
@@ -112,6 +109,7 @@ pub(super) const LANTERN_PIN: Design = design!(
     },
     lantern_pin
 );
+
 pub(super) const QUAY_ELBOW: Design = design!(
     1,
     3,
@@ -122,6 +120,7 @@ pub(super) const QUAY_ELBOW: Design = design!(
     |d| inside(d, "0", "Height-MIN(Height*0.85,Width*0.55)", "MIN(Height*0.85,Width*0.55)", "Height"),
     quay_elbow
 );
+
 pub(super) const SHELL_MURMUR: Design = design!(
     1,
     3,
@@ -133,6 +132,7 @@ pub(super) const SHELL_MURMUR: Design = design!(
     |_| block("Width*0.117", "Height*0.317", "Width*0.683", "Height*0.883"),
     shell_murmur
 );
+
 pub(super) const TIDE_PENNANT: Design = design!(
     1,
     3,
@@ -146,8 +146,10 @@ pub(super) const TIDE_PENNANT: Design = design!(
     },
     tide_pennant
 );
+
 pub(super) const INK_SPUR: Design =
     design!(2, 1, 1, true, |d| (d.width, d.height * 0.5), Paper, |_| block("Width*0.1", "Height*0.38", "Width*0.76", "Height*0.66"), ink_spur);
+
 pub(super) const MOORING_TAG: Design = design!(
     2,
     1,
@@ -161,6 +163,7 @@ pub(super) const MOORING_TAG: Design = design!(
     },
     mooring_tag
 );
+
 pub(super) const SPLIT_SPRIG: Design = design!(
     2,
     1,
@@ -171,6 +174,7 @@ pub(super) const SPLIT_SPRIG: Design = design!(
     |_| Block { sits: true, ..block("Width*0.05", "Height*0.73", "Width*0.6", "Height") },
     split_sprig
 );
+
 pub(super) const BAY_APERTURE: Design = design!(
     2,
     2,
@@ -181,6 +185,7 @@ pub(super) const BAY_APERTURE: Design = design!(
     |d| inside(d, "Width*0.33", "0", "Width", "Height*0.46"),
     bay_aperture
 );
+
 pub(super) const NET_FLOAT: Design = design!(
     2,
     2,
@@ -194,9 +199,12 @@ pub(super) const NET_FLOAT: Design = design!(
     },
     net_float
 );
+
 pub(super) const PEARL_SLIP: Design =
     design!(2, 2, 3, false, below, Black, |_| block("Width*0.32", "Height*0.38", "Width*0.89", "Height*0.62"), pearl_slip);
+
 pub(super) const CREASE_FLAG: Design = design!(2, 3, 1, false, below, Black, |d| inside(d, "Width*0.17", "0", "Width", "Height*0.73"), crease_flag);
+
 pub(super) const MARSH_POST: Design = design!(
     2,
     3,
@@ -210,6 +218,7 @@ pub(super) const MARSH_POST: Design = design!(
     },
     marsh_post
 );
+
 pub(super) const COVE_BRACE: Design = design!(
     2,
     3,
@@ -733,14 +742,7 @@ fn cove_brace(d: &Dim) -> Vec<Layer> {
     ]
 }
 
-
 // ---- the shape ---------------------------------------------------------------------------------------------------------------------
-
-/// The cell that holds an ink: the call and its value, as the formatting commands write a colour.
-fn ink(ink: Ink) -> Cell {
-    let (r, g, b) = ink.rgb();
-    Cell::with_formula(&format!("RGB({r},{g},{b})"), Some(Value::from_text(&format!("#{r:02x}{g:02x}{b:02x}"))))
-}
 
 /// A length on paper in points, `pixels` recipe pixels.
 fn paper(pixels: f64) -> Cell {
@@ -759,10 +761,10 @@ fn paint(sheet: &mut Sheet, layer: &Layer) {
     put(cells, "FillPattern", plain(f64::from(u8::from(layer.fill.is_some()))));
     put(cells, "LinePattern", plain(f64::from(u8::from(layer.line.is_some()))));
     if let Some(colour) = layer.fill {
-        put(cells, "FillForegnd", ink(colour));
+        put(cells, "FillForegnd", colour.cell());
     }
     if let Some((colour, width)) = layer.line {
-        put(cells, "LineColor", ink(colour));
+        put(cells, "LineColor", colour.cell());
         put(cells, "LineWeight", paper(width));
     }
 }

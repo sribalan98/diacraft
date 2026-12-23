@@ -1,3 +1,25 @@
+use super::*;
+
+const NUMBER_RULES: Rules = Rules { numbers: &[Name { ns: "", local: "len" }], ..Rules::NONE };
+
+fn diff(a: &str, b: &str) -> ContentDiff {
+    let ea = [Entry { name: "/p.xml", xml: true, bytes: a.as_bytes() }];
+    let eb = [Entry { name: "/p.xml", xml: true, bytes: b.as_bytes() }];
+    compare_entries(&ea, &eb, true, &NUMBER_RULES, &XmlLimits::default(), &mut Work::default()).unwrap()
+}
+
+fn same(a: &str, b: &str) -> bool {
+    let (ab, ba) = (diff(a, b), diff(b, a));
+    assert_eq!(ab.count, ba.count, "the count is symmetric: {a} against {b}");
+    ab.same()
+}
+
+fn only(d: &ContentDiff, found: Found, path: &str) {
+    assert_eq!(d.count, 1, "{:?}", d.shown);
+    assert_eq!(d.shown, [Difference { part: "/p.xml".to_owned(), path: path.to_owned(), found }]);
+}
+
+#[test]
 fn number_spelling_passes_on_a_number_typed_attribute_only() {
     assert!(same_number("1.50", "1.5") && same_number("15E-1", "1.5"));
     assert!(!same_number("2cm", "20mm"));
@@ -66,4 +88,3 @@ fn a_length_is_a_signed_decimal_and_a_unit_and_nothing_else() {
     // The same text in the lenient reading of a number is a number, and here it is only text.
     assert!(same_number("+0.1cm", "0.1cm") && same_number("1e-1cm", "0.1cm") && same_number("2.5e0cm", "2.5cm"));
 }
-

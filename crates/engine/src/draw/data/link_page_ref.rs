@@ -10,11 +10,11 @@ use std::sync::Arc;
 use diacraft_doc::{CellEdit, Document, Value};
 use diacraft_formula::{Formula, page_index_text};
 
-use super::links::{PageNamed, page_in};
+use crate::draw::links::{PageNamed, page_in};
 
 /// The edit that writes the `SubAddress` of a link whose `Address` is `address`: the formula that names the page when `sub_address` names one of this drawing, else the text alone.
 /// The value is `sub_address` either way.
-pub(super) fn sub_address_edit(doc: &Document, address: &str, sub_address: &str) -> CellEdit {
+pub(in crate::draw) fn sub_address_edit(doc: &Document, address: &str, sub_address: &str) -> CellEdit {
     let value = Value::from_text(sub_address);
     match reference(doc, address, sub_address) {
         Some(formula) => CellEdit::Formula { formula: Arc::new(formula), value: Some(value) },
@@ -29,8 +29,8 @@ fn reference(doc: &Document, address: &str, sub_address: &str) -> Option<Formula
     }
     let PageNamed { page, shape, .. } = page_in(doc, sub_address)?;
     let page = doc.page(page)?;
-    // The reference finds the first page of the list that has the name as its `NameU` or its `Name`: the name written is one that finds this page.
-    let finds = |name: &str| doc.pages.iter().find(|p| p.name_u.as_deref() == Some(name) || &*p.name == name).map(|p| p.id) == Some(page.id);
+    // A reference finds a page by its `NameU` before a `Name`: the name written is one that finds this page.
+    let finds = |name: &str| doc.page_a_formula_names(name).is_some_and(|p| p.id == page.id);
     let index = [page.name_u.as_deref(), Some(&*page.name)].into_iter().flatten().find(|name| finds(name))?;
     let mut source = format!("Pages{}!ThePage!PAGENAME()", page_index_text(index));
     if let Some(shape) = shape {

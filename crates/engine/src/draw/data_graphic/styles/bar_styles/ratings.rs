@@ -3,8 +3,8 @@
 
 use std::f64::consts::{FRAC_PI_2, PI};
 
-use super::super::build::{Part, Share};
 use super::{Body, Grows, Pieces, Together};
+use crate::draw::data_graphic::build::{Part, Share};
 use crate::draw::decor::Ink;
 
 /// The figures or stars of a row.
@@ -91,5 +91,5 @@ fn stars((x, y, _, _): (f64, f64, f64, f64), share: &Share, value: usize) -> Vec
 }
 
 #[cfg(kani)]
-mod kani_proofs {
-}
+#[path = "../../../../../../../kani-tests/crates/engine/src/draw/data_graphic/styles/bar_styles/ratings/kani_proofs.rs"]
+mod kani_proofs;

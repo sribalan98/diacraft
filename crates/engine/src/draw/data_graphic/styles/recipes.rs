@@ -4,8 +4,8 @@
 
 use std::f64::consts::PI;
 
-use super::build::{Part, Share, share_ref};
-use super::{Design, Follows};
+use crate::draw::data_graphic::build::{Part, Share};
+use crate::draw::data_graphic::{Design, Follows};
 use crate::draw::decor::Ink;
 
 /// A keyline: the outline of an element.
@@ -21,7 +21,7 @@ const UPRIGHT: (f64, f64) = (32.0, 120.0);
 const RADIAL: (f64, f64) = (48.0, 48.0);
 
 /// Every design in board order: `data-01` fills three rows of three (the last cell empty), then `data-02`.
-pub(super) static DESIGNS: [Design; 16] = [
+pub(in crate::draw::data_graphic) static DESIGNS: [Design; 16] = [
     Design {
         id: "estuary-gauge",
         name: "Estuary Gauge",
@@ -367,7 +367,7 @@ fn harbor_dial(share: &Share) -> Vec<Part> {
         .arc((cx - inner, r), (cx, r - inner))
         .to((cx - r, r));
     let at = (cx / 48.0, 1.0 - cy / 48.0);
-    let angle = format!("PI()*(1-{})", share_ref(share));
+    let angle = format!("PI()*(1-{})", share.reference);
     let turn = PI * (1.0 - share.value);
     let reach = needle / 48.0;
     let needle = Part::new("needle", (0.0, 0.0, 48.0, 48.0)).stroke(Ink::Black, 4.0).flat().segment(

@@ -1,12 +1,21 @@
 //! The craft-fonts build input, run as the build script runs it: `build_input.rs` is included here, so the code under test is the
 //! file `build.rs` compiles. Nothing it does may fail a build.
 
-#[path = "../../build_input.rs"]
+#![allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_precision_loss,
+    reason = "the test's manifest sizes are small and fit in usize on the platforms tested"
+)]
+
+#[path = "../../../../crates/fonts/build_input.rs"]
 mod under_test;
 
 use std::path::{Path, PathBuf};
 
 use diacraft_fonts::synth::SynthFont;
+#[cfg(unix)]
+use diacraft_testkit_base::tool;
 use under_test::{
     HANDWRITING_FILE, Row, build, checked_dir, handwriting, is_excluded_family, parse_manifest, read_manifest, rerun_directives, resolve_file,
 };
@@ -256,15 +265,13 @@ fn a_manifest_that_is_a_pipe_or_too_big_is_refused_and_does_not_hang_the_build()
     #[cfg(unix)]
     {
         let fifo = c.0.join("fonts/manifest.txt");
-        let made = std::process::Command::new("mkfifo").arg(&fifo).status().is_ok_and(|s| s.success());
-        if made {
+        if tool::is_here("mkfifo") {
+            assert!(std::process::Command::new("mkfifo").arg(&fifo).status().is_ok_and(|s| s.success()), "mkfifo makes the pipe");
             assert!(read_manifest(&fifo).is_err());
             let (src, warnings) = build(Some(&c.0), false);
             assert!(!src.contains("include_bytes!"));
             assert!(warnings.iter().any(|w| w.contains("not a regular file")), "{warnings:?}");
             std::fs::remove_file(&fifo).expect("remove the pipe");
-        } else {
-            eprintln!("SKIPPED the pipe case: mkfifo is not available");
         }
     }
     c.write("fonts/big.txt", &vec![b'#'; (under_test::MAX_MANIFEST_BYTES + 1) as usize]);

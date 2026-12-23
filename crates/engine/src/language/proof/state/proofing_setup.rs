@@ -1,3 +1,7 @@
+//! The person's settings as a host gives them to a session.
+
+use diacraft_prefs::{FileKind, Prefs, Profile, ProofingPrefs};
+use std::path::PathBuf;
 
 /// The person's settings as a host gives them to a session.
 #[derive(Clone, Debug, Default)]
@@ -16,9 +20,9 @@ impl ProofingSetup {
     /// host's to name.
     pub fn from_profile<T: Prefs>(profile: &Profile<T>) -> ProofingSetup {
         let options = profile.get().engine().proofing.clone();
-        let files = profile
-            .list_files(FileKind::Dictionary)
-            .unwrap_or_default()
+        let mut listed = profile.list_files(FileKind::Dictionary).unwrap_or_default();
+        listed.sort_by_key(|file| !options.dictionaries.iter().any(|entry| entry.file == file.file()));
+        let files = listed
             .into_iter()
             // At most the lists a person keeps and as many again that are no longer listed.
             .take(2 * diacraft_prefs::MAX_DICTIONARIES)
@@ -27,3 +31,7 @@ impl ProofingSetup {
         ProofingSetup { options, files, person_dictionaries: None, shipped_dictionaries: None }
     }
 }
+
+#[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/engine/src/language/proof/state/proofing_setup/tests.rs"]
+mod tests;

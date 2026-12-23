@@ -140,3 +140,21 @@ fn public_cardinality_marks_map_to_native_ends() {
         assert_eq!(number(&r.doc, 1, "EndArrow"), code, "{name}");
     }
 }
+#[test]
+fn a_binding_place_that_is_not_a_number_does_not_refuse_the_scene() {
+    // JSON has no NaN: the editor writes `null` for one. The import takes the saved end and reads no place from the binding.
+    let mut a = arrow();
+    a["endBinding"] = json!({"elementId":"target","fixedPoint":[null, null],"mode":"orbit"});
+    let r = read(&encoded(&[a, target()]), &Limits::default()).unwrap();
+    assert_eq!(r.doc.pages.get(0).unwrap().connects.len(), 1);
+}
+#[test]
+fn a_point_that_is_not_a_number_is_left_out_of_its_path() {
+    let mut a = arrow();
+    a["endBinding"] = Value::Null;
+    a["points"] = json!([[0, 0], [null, null], [96, 0], [192, 96]]);
+    let mut whole = a.clone();
+    whole["points"] = json!([[0, 0], [96, 0], [192, 96]]);
+    let r = read(&encoded(&[a]), &Limits::default()).unwrap();
+    assert_eq!(r.doc, read(&encoded(&[whole]), &Limits::default()).unwrap().doc);
+}

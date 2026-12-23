@@ -26,6 +26,9 @@ fn a_paste_reads_the_pages_layer_table_a_fixed_number_of_times() {
     }
     let clip = carried(&source, &ids);
     let mut dest = Document::new_blank();
+    let before = crate::tally::draw::tables_read();
+    let pasted = paste_shapes(&mut dest, 1, &clip, Placement::Offset(0.0, 0.0), 0, PasteRoute::Paste).unwrap();
+    let reads = crate::tally::draw::tables_read() - before;
     assert!(reads <= 4, "{reads} reads for {LAYERS} layers");
     assert_eq!(layers::read_layers(&dest, 1).unwrap().len(), LAYERS as usize);
     let last = dest.page(1).unwrap().shapes.get(pasted.ids.len() - 1).unwrap().sheet.lookup(&CellAddr::direct("LayerMember"));
@@ -41,6 +44,7 @@ fn many_pictures_of_one_length_are_not_compared_each_with_each() {
         for n in 0..PICTURES {
             let mut bytes = vec![shade; 2_000];
             bytes[..4].copy_from_slice(&n.to_le_bytes());
+            let media = Arc::new(Media { part: Arc::from(format!("media/p{n}.bin")), content_type: Arc::from("image/png"), bytes: Arc::from(bytes) });
             let shape = crate::stencil::picture_shape(n + 1, (1.0, 1.0), (1.0, 1.0), "Bitmap", media);
             let page = crate::draw::page_mut(&mut doc, 1).unwrap();
             page.push_shape(Arc::new(shape));
@@ -50,6 +54,9 @@ fn many_pictures_of_one_length_are_not_compared_each_with_each() {
     let source = drawing(1);
     let clip = carried(&source, &(1..=PICTURES).collect::<Vec<_>>());
     let mut dest = drawing(2);
+    crate::tally::draw::reset();
+    paste_shapes(&mut dest, 1, &clip, Placement::Offset(0.0, 0.0), 0, PasteRoute::Paste).unwrap();
+    let compared = crate::tally::draw::pictures_compared();
     assert!(compared <= PICTURES as usize, "{compared} comparisons of {PICTURES} pictures with {PICTURES}");
     assert_eq!(pictures::distinct(&dest).unwrap().len(), 2 * PICTURES as usize);
 }

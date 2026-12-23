@@ -1,16 +1,17 @@
 //! Hostile pages for text and data, counted: each loop of the writers of text and data gets an input built in code that makes it as long as a file can, and the work the read
-//! did is counted in the units each loop walks ([`ReadWork`]), because a fuzzer finds crashes and misses hangs (and the security finding: a
-//! counter that re-walked another's numbers). **A loop that depends on the input is charged to a unit, and the charge is linear in what the input holds**: the placeholders of a
+//! did is counted in the units each loop walks ([`ReadWork`]), because a fuzzer finds crashes and misses hangs (a counter that re-walked another's numbers was one). **A loop that depends on the input is charged to a unit, and the charge is linear in what the input holds**: the placeholders of a
 //! label and the ancestors each one looks through, the properties of a wrapper, the runs and paragraphs of a label, the links and page counts that wait for the last page. Nothing here
 //! asserts a time. Run the timed twins by hand on a quiet machine with
-//! `cargo test -p diacraft-mxfile --test it text_hostile::timed_text_and_data_twins -- --exact --ignored --nocapture`.
+//! `cargo test -p diacraft-mxfile --test it model::text_hostile::timed_text_and_data_twins -- --exact --ignored --nocapture`.
 
 use std::time::Instant;
 
 use diacraft_mxfile::{DrawioError, Limits, Read, ReadWork, read_counted};
+use diacraft_testkit_base::cost;
 
-use crate::mapping_vectors::shapes_model::model;
-use crate::text_vectors::{labelled, object, pages};
+use crate::model::mapping_vectors::shapes_model::model;
+use crate::model::text_vectors::{labelled, object, pages};
+
 // ------------------------------------------------------------------------------------------------------------------------------------ the memory, in a child under `ulimit -v`
 
 /// The scenario the child below runs, which its parent puts in its environment.
@@ -19,7 +20,6 @@ const TEXT_SCENARIO: &str = "MXFILE_TEXT_SCENARIO";
 
 /// A kind of shape: what it is, and how it is made for the place `i`.
 type Kind = (&'static str, Box<dyn Fn(usize) -> String>);
-
 
 /// A page of `cells` with the settings of a page of US Letter.
 fn page(cells: &str) -> String {
@@ -253,6 +253,18 @@ fn data_a_wrapper_with_the_most_properties_a_section_holds_is_made_and_one_more_
     let read = result.unwrap();
     assert_eq!(section_rows(&shapes(&read)[0], "Property"), 320_000, "the row past the cap is not made");
     assert_eq!(read.report.warnings["drawio_too_many_properties"].count, 1, "and is counted, once for the cell");
+    read.doc.check_limits().unwrap();
+}
+
+#[test]
+fn data_a_page_wrapper_with_the_most_properties_a_section_holds_keeps_the_cap_and_counts_the_rest_dropped() {
+    let limits = Limits { max_model_bytes: 4 << 30, ..Limits::default() };
+    let (result, _) = counted(&page_rooted(diacraft_doc::MAX_ROWS_PER_SECTION + 2, ""), &limits);
+    let read = result.unwrap();
+    let page = read.doc.pages.get(0).unwrap();
+    let rows: usize = page.sheet.sections.iter().filter(|s| s.name.as_str() == "Property").map(|s| s.rows.len()).sum();
+    assert_eq!(rows, diacraft_doc::MAX_ROWS_PER_SECTION, "the rows past the cap are not made");
+    assert_eq!(read.report.warnings["drawio_too_many_properties"].count, 1, "and the rows dropped are counted, once for the page");
     read.doc.check_limits().unwrap();
 }
 
@@ -529,24 +541,11 @@ fn text_child() {
     println!("PEAKS {peaks}");
 }
 
-/// Runs the child's `scenario` under `ulimit -v limit_kib`: whether it ended well (it never aborted), and what it printed.
-#[cfg(target_os = "linux")]
-fn run_child(scenario: &str, limit_kib: u64) -> (bool, String) {
-    let exe = std::env::current_exe().expect("the path of this test binary");
-    let script = format!("ulimit -v {limit_kib} && exec \"$0\" --exact text_hostile::text_child --ignored --nocapture --test-threads=1");
-    let out = std::process::Command::new("/bin/sh").arg("-c").arg(script).arg(exe).env(TEXT_SCENARIO, scenario).output().expect("run /bin/sh");
-    let (stdout, stderr) = (String::from_utf8_lossy(&out.stdout).into_owned(), String::from_utf8_lossy(&out.stderr).into_owned());
-    if !out.status.success() {
-        eprintln!("child `{scenario}` under {limit_kib} KiB ended with {:?}\nstdout:\n{stdout}\nstderr:\n{stderr}", out.status);
-    }
-    (out.status.success(), stdout)
-}
-
 #[cfg(target_os = "linux")]
 #[test]
 fn text_pages_of_the_most_text_and_data_end_as_a_read_or_a_refusal_in_words_and_never_abort_under_three_gigabytes() {
     for scenario in ["properties", "runs", "fields"] {
-        let (ended_well, stdout) = run_child(scenario, 3_000_000);
+        let (ended_well, stdout) = cost::run_child("model::text_hostile::text_child", TEXT_SCENARIO, scenario, 3_000_000);
         assert!(ended_well, "the child `{scenario}` aborted, or its assertion failed: {stdout}");
         let outcome = stdout.lines().find_map(|l| l.split_once("RESULT outcome ").map(|(_, rest)| rest)).unwrap_or("none").to_owned();
         let class = outcome.split_whitespace().next().unwrap_or("none");

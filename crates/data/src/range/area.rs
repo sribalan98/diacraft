@@ -1,3 +1,8 @@
+//! A rectangle of cells, from its first address to its last.
+
+use super::Address;
+use crate::{Error, MAX_CELLS, MAX_COLUMNS, MAX_ROWS};
+
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Area {
     pub first: Address,
@@ -8,8 +13,11 @@ impl Area {
     pub fn dimensions(self) -> Result<(usize, usize), Error> {
         let height = self.last.row.checked_sub(self.first.row).ok_or(Error::Invalid("reversed range"))? + 1;
         let width = self.last.col.checked_sub(self.first.col).ok_or(Error::Invalid("reversed range"))? + 1;
-        if height > MAX_ROWS || width > MAX_COLUMNS || height.saturating_mul(width) > MAX_CELLS {
-            return Err(Error::Limit("table dimensions"));
+        let cells = height.saturating_mul(width);
+        for (found, unit, most) in [(height, "rows", MAX_ROWS), (width, "columns", MAX_COLUMNS), (cells, "cells", MAX_CELLS)] {
+            if found > most {
+                return Err(Error::TooMany { found, unit, most });
+            }
         }
         Ok((height, width))
     }

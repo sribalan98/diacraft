@@ -1,9 +1,18 @@
+//! **A memory budget: the total of what is held that a read must leave room for, and the reads that are running** (see the [module](self)).
+
+use super::handle::Handle;
+use super::{CURRENT, Entered, Hold, Ledger, Reservation, current};
+use std::marker::PhantomData;
+use std::time::Duration;
+
 /// What every [`Hold`] of the process holds, summed.
 static PROCESS: Ledger = Ledger::new();
 
+/// **A memory budget: the total of what is held that a read must leave room for, and the reads that are running** (see the module). The process has one, [`Budget::process`],
 /// that every session of the program is on; a test that shares its process with others makes a budget of its own (`Budget::private`) so that what it holds, and the reads it runs, are
 /// its own. The handle is cheap to clone, and a clone is the same budget.
 #[derive(Clone, Debug)]
+pub struct Budget(pub(super) Handle);
 
 impl Budget {
     /// The budget of the process: the one the running program has, and the default of every session ([`crate::Session::new`]).
@@ -12,6 +21,8 @@ impl Budget {
         Budget(Handle::Static(&PROCESS))
     }
 
+    /// The bytes held on this budget that a read leaves room for: every [`Hold`] on it that is alive, summed. **The reservations of the reads that are running are not in it**
+    /// ([`Budget::reserved`]); see [`held`](crate::io::disk::memory::held).
     #[must_use]
     pub fn held(&self) -> u64 {
         self.0.held()
@@ -23,6 +34,7 @@ impl Budget {
         self.0.waiting()
     }
 
+    /// What the reads that are running on this budget have reserved ([`Budget::reserve_read`]); see [`reserved`](crate::io::disk::memory::reserved).
     #[must_use]
     pub fn reserved(&self) -> u64 {
         self.0.reserved()
@@ -83,6 +95,7 @@ pub fn read_limits() -> diacraft_vsdx::Limits {
 
 /// The limits of a read made beside `held` bytes: the reader's own, with `max_memory` what is left of the budget (nothing, when `held` is all of it or more).
 #[must_use]
+pub(crate) fn limits_beside(held: u64) -> diacraft_vsdx::Limits {
     let defaults = diacraft_vsdx::Limits::default();
     diacraft_vsdx::Limits { max_memory: defaults.max_memory.saturating_sub(held), ..defaults }
 }
@@ -96,15 +109,27 @@ pub fn reserve_read() -> Reservation {
 
 /// [`reserve_read`] that **waits up to `wait` for a read that is running to end** when it holds the room: the read that is made after it (the window's next Open after a Cancel, while the
 /// cancelled thread still parses) is then read against what the first leaves, as the real holds say, and is refused in words if the two do not fit together. It takes no part of what is free
-/// while a read holds the budget.
+/// while a read holds the budget. A read whose thread keeps a [`Turn`](crate::io::disk::memory::Turn) ends when its drawing has been handed over or dropped: a cancelled one leaves nothing.
 #[must_use]
 pub fn reserve_read_waiting(wait: Duration) -> Reservation {
     current().reserve_read_waiting(wait)
 }
 
 /// [`reserve_read`] for a read that **must not wait** (a stencil, read on the window's own thread): where a read holds the budget and less than a slice is free, it is given a slice
+/// ([`SLICE_BYTES`](crate::io::disk::memory::SLICE_BYTES)) beside the budget, one at a time, so that a small one is read beside the read that runs.
 #[must_use]
 pub fn reserve_read_brief() -> Reservation {
     current().reserve_read_brief()
 }
 
+#[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/engine/src/io/disk/memory/budget/probes.rs"]
+mod probes;
+
+#[cfg(any(test, feature = "test-support"))]
+#[path = "../../../../../../unit-tests/crates/engine/src/io/disk/memory/budget/seams.rs"]
+mod seams;
+
+#[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/engine/src/io/disk/memory/budget/tests.rs"]
+mod tests;

@@ -1,3 +1,7 @@
+//! One page of the file.
+
+use super::{FileCell, Wrapper};
+
 /// One page of the file.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Page {
@@ -16,6 +20,8 @@ pub struct Page {
     pub background_page: Option<BackgroundPage>,
     /// The page's data: the root cell's wrapper properties (W-R6). Names are held by W-R9 here too.
     pub data: Vec<(String, String)>,
+    /// The page's tags (W-R6): the root wrapper's `tags` attribute, written when not empty.
+    pub tags: Option<String>,
     /// In order; the first is `1` (W-R6). Empty means one layer `1` with no name.
     pub layers: Vec<Layer>,
     /// In the order they are written (W-R6): each after its parent.
@@ -32,6 +38,7 @@ pub struct BackgroundPage {
 }
 
 /// A layer of a page.
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Layer {
     /// `1`, `L2`, `L3`, … (W-R6).
     pub id: String,
@@ -39,6 +46,12 @@ pub struct Layer {
     pub name: String,
     pub visible: bool,
     pub locked: bool,
+    /// The wrapper's `link`.
+    pub link: Option<String>,
+    /// What the layer's wrapper holds beside the link: a layer is wrapped when it holds either.
+    pub wrapper: Wrapper,
+}
+
 impl Default for Page {
     fn default() -> Self {
         Page {
@@ -51,3 +64,9 @@ impl Default for Page {
             background: None,
             background_page: None,
             data: Vec::new(),
+            tags: None,
+            layers: Vec::new(),
+            cells: Vec::new(),
+        }
+    }
+}

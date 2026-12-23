@@ -4,7 +4,7 @@
 use diacraft_doc::{CellAddr, RowKey};
 use serde_json::json;
 
-use super::{MM, direct, drawing, drop_at, number, page, paper_size, run, user};
+use super::super::tests::{MM, direct, drawing, drop_at, number, page, paper_size, run, user};
 use crate::Session;
 use crate::stencil::meta::Units;
 
@@ -89,7 +89,7 @@ fn a_page_of_another_scale_follows_the_drop_rule() {
     assert_eq!(prop(&s, id, "UCount"), 1.0);
     // 1:50 is within it: the drawing size is kept, at the Rack Diagram's count.
     let mut s = drawing("metric");
-    let page = super::page(&s);
+    let page = super::super::tests::page(&s);
     run(&mut s, "page.scale", json!({"page": page, "paper": 1.0, "paper_unit": "mm", "drawing": 50.0, "drawing_unit": "mm"}));
     let id = drop_at(&mut s, "rack-equipment", "rack-equipment.switch", 40.0, 40.0);
     assert!((direct(&s, id, "Width") * MM - 482.6).abs() < 0.01, "drawing width {} mm", direct(&s, id, "Width") * MM);

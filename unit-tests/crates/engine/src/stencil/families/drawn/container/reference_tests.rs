@@ -1,9 +1,8 @@
 //! The Containers gallery (and, for a US drawing): the fourteen styles of `container.add` take the size on drop, the twelve connection points,
 //! the margin, the text size and margins and the lock of the reference style each is nearest to (M5, M6, M7, M9, M12, M19), connectors glued to a point follow a move and a resize, and a
 //! container of a drawing read from a file offers the nearest style by its master's name (M20). The decorative designs are not changed.
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 
 use diacraft_doc::{Cell, CellAddr, CellName, Document, Master, Owner, Resolver, Row, RowKey, Section, SectionKey, Shape, Sheet, SheetRef, Value};
 use serde_json::{Value as Json, json};
@@ -12,77 +11,48 @@ use crate::Session;
 use crate::stencil::Units;
 use crate::stencil::container::STYLES;
 
+const TABLE: &str = include_str!("reference_tests.tsv");
+
 const MM: f64 = 25.4;
 
 /// Where the twelve points stand, as shares of the box from its bottom-left corner: the order that begins at the top, and the one that begins at the left.
-const TOP_FIRST: [(f64, f64); 12] = [
-    (0.25, 1.0),
-    (0.5, 1.0),
-    (0.75, 1.0),
-    (1.0, 0.75),
-    (1.0, 0.5),
-    (1.0, 0.25),
-    (0.75, 0.0),
-    (0.5, 0.0),
-    (0.25, 0.0),
-    (0.0, 0.25),
-    (0.0, 0.5),
-    (0.0, 0.75),
-];
-const LEFT_FIRST: [(f64, f64); 12] = [
-    (0.0, 0.25),
-    (0.0, 0.5),
-    (0.0, 0.75),
-    (1.0, 0.25),
-    (1.0, 0.5),
-    (1.0, 0.75),
-    (0.25, 0.0),
-    (0.5, 0.0),
-    (0.75, 0.0),
-    (0.25, 1.0),
-    (0.5, 1.0),
-    (0.75, 1.0),
-];
+static TOP_FIRST: LazyLock<Vec<(f64, f64)>> = LazyLock::new(|| rows("top_first", 12).iter().map(|row| (row.f64("x"), row.f64("y"))).collect());
+
+static LEFT_FIRST: LazyLock<Vec<(f64, f64)>> = LazyLock::new(|| rows("left_first", 12).iter().map(|row| (row.f64("x"), row.f64("y"))).collect());
 
 /// One style of the gallery in its order: id, margin in millimetres (a metric drawing) and in inches (a US one), text size in points, text margins in points (left and right, top and
 /// bottom), whether the points start at the top.
-const ROWS: [StyleRow; 14] = [
-    ("frame", (3.0, 0.125), 12.0, (6.0, 4.0), true),
-    ("frame-centre", (6.0, 0.25), 10.0, (4.0, 4.0), false),
-    ("strip", (3.0, 0.125), 12.0, (6.0, 4.0), true),
-    ("strip-centre", (6.0, 0.25), 10.0, (4.0, 4.0), false),
-    ("tint", (6.0, 0.25), 10.0, (4.0, 4.0), false),
-    ("tint-strip", (3.0, 0.125), 12.0, (6.0, 4.0), true),
-    ("tint-strip-centre", (6.0, 0.25), 10.0, (4.0, 4.0), false),
-    ("dashed", (4.0, 0.15), 10.0, (4.0, 4.0), false),
-    ("dashed-strip", (3.0, 0.125), 12.0, (6.0, 4.0), true),
-    ("brackets", (3.0, 0.125), 10.0, (4.0, 4.0), false),
-    ("brackets-centre", (9.0, 0.375), 10.0, (4.0, 4.0), false),
-    ("heavy", (3.0, 0.125), 12.0, (6.0, 4.0), true),
-    ("heavy-tint", (3.0, 0.125), 12.0, (6.0, 4.0), true),
-    ("underline", (3.0, 0.125), 12.0, (6.0, 4.0), true),
-];
+static ROWS: LazyLock<Vec<StyleRow>> = LazyLock::new(|| {
+    rows("styles", 14)
+        .iter()
+        .map(|row| {
+            (
+                leak(row.get("name")),
+                (row.f64("margin_mm"), row.f64("margin_us")),
+                row.f64("text_pt"),
+                (row.f64("side_pt"), row.f64("end_pt")),
+                row.bool("top_first"),
+            )
+        })
+        .collect()
+});
 
 /// The reference gallery's fourteen universal names and the DiaCraft style each is nearest to (S-R6).
-const NEAREST: [(&str, &str); 14] = [
-    ("Plain", "frame"),
-    ("Notch", "frame-centre"),
-    ("Waves", "tint"),
-    ("Wire", "dashed"),
-    ("Belt", "heavy"),
-    ("Classic", "strip"),
-    ("Full sail", "strip-centre"),
-    ("Corners", "brackets"),
-    ("Alternating", "tint-strip"),
-    ("Banner", "heavy-tint"),
-    ("Picture Frame", "brackets-centre"),
-    ("Snapshot", "tint-strip-centre"),
-    ("Intersection", "underline"),
-    ("Translucent", "dashed-strip"),
-];
+static NEAREST: LazyLock<Vec<(&'static str, &'static str)>> =
+    LazyLock::new(|| rows("nearest", 14).iter().map(|row| (leak(row.get("name")), leak(row.get("style")))).collect());
+
 /// A style: its id, its margin in millimetres and in inches, its text size, its text margins in points and whether its points start at the top.
 type StyleRow = (&'static str, (f64, f64), f64, (f64, f64), bool);
 
+fn rows(case: &str, count: usize) -> Vec<diacraft_testkit_base::tsv::Row> {
+    let rows: Vec<_> = diacraft_testkit_base::tsv::rows(TABLE).into_iter().filter(|row| row.get("case") == case).collect();
+    assert_eq!(rows.len(), count, "{case}");
+    rows
+}
+
+fn leak(text: &str) -> &'static str {
+    Box::leak(text.to_owned().into_boxed_str())
+}
 
 /// A blank drawing, whose page measures in inches.
 fn session() -> Session {
@@ -133,8 +103,9 @@ fn near(a: f64, b: f64) -> bool {
 
 #[test]
 fn the_table_of_styles_is_the_gallery_in_its_order() {
+    assert_eq!(ROWS.len(), 14);
     let ids: Vec<&str> = STYLES.iter().map(|s| s.id).collect();
-    assert_eq!(ids, ROWS.map(|r| r.0));
+    assert_eq!(ids, ROWS.iter().map(|r| r.0).collect::<Vec<_>>());
 }
 
 #[test]
@@ -145,9 +116,12 @@ fn every_style_drops_at_its_reference_size_with_its_twelve_points_margin_text_an
 }
 
 fn every_style_drops_as_its_reference(units: Units) {
+    assert_eq!(ROWS.len(), 14);
+    assert_eq!(TOP_FIRST.len(), 12);
+    assert_eq!(LEFT_FIRST.len(), 12);
     let mut s = if units == Units::Metric { metric_session() } else { session() };
     let (width, height) = if units == Units::Metric { (75.0 / MM, 50.0 / MM) } else { (3.0, 2.0) };
-    for (id, (margin_mm, margin_us), text_pt, (side_pt, end_pt), top_first) in ROWS {
+    for (id, (margin_mm, margin_us), text_pt, (side_pt, end_pt), top_first) in ROWS.iter().copied() {
         let margin = if units == Units::Metric { margin_mm / MM } else { margin_us };
         let made = run(&mut s, "container.add", json!({ "style": id, "x": 4.0, "y": 5.0, "heading": "Heading" }));
         let c = id_of(&made);
@@ -158,8 +132,8 @@ fn every_style_drops_as_its_reference(units: Units) {
             assert!(near(number(doc, c, "PinX"), 4.0) && near(number(doc, c, "PinY"), 5.0), "{id}: the middle is where it was put");
             assert_eq!(rows_in(doc, c, "Connection"), 12, "{id}");
             assert_eq!(rows_in(doc, c, "Control"), 0, "{id}");
-            let want = if top_first { TOP_FIRST } else { LEFT_FIRST };
-            for (ix, (fx, fy)) in want.iter().enumerate() {
+            let want: &[(f64, f64)] = if top_first { &TOP_FIRST } else { &LEFT_FIRST };
+            for (ix, &(fx, fy)) in want.iter().enumerate() {
                 let ix = u32::try_from(ix).unwrap();
                 let (x, y) = (connection(doc, c, ix, "X"), connection(doc, c, ix, "Y"));
                 assert!(near(x, fx * width) && near(y, fy * height), "{id} ({units:?}): point {ix} at ({x}, {y})");
@@ -260,7 +234,8 @@ fn foreign_container(s: &mut Session, master_name: &str) -> u32 {
 
 #[test]
 fn a_container_of_a_reference_style_read_from_a_file_offers_its_nearest_style_and_keeps_its_cells() {
-    for (name, style) in NEAREST {
+    assert_eq!(NEAREST.len(), 14);
+    for &(name, style) in NEAREST.iter() {
         let mut s = session();
         let id = foreign_container(&mut s, name);
         let before = Arc::clone(&s.document().unwrap().shape(&s.document().unwrap().find_shape(Owner::Page(1), id).unwrap()).unwrap().sheet);

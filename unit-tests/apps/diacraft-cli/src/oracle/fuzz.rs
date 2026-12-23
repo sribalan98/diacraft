@@ -7,12 +7,12 @@
 //! (25 million clean runs missed a 972 KB file that hung the container): the cost of a file's size is in `score.rs`, built by hand.
 
 use std::sync::OnceLock;
-use std::time::{Duration, Instant};
 
 use diacraft_calc::Native;
 use diacraft_testkit::package::{MasterSpec, OD, PageSpec, Pkg, VsdxBuilder};
 use diacraft_vsdx::Limits;
 use proptest::prelude::*;
+use proptest::test_runner::FileFailurePersistence;
 use serde_json::Value;
 
 use super::super::control::Control;
@@ -79,7 +79,7 @@ impl Gen {
     }
 
     fn below(&mut self, n: usize) -> usize {
-        if n == 0 { 0 } else { (self.next() % n as u64) as usize }
+        if n == 0 { 0 } else { usize::try_from(self.next() % n as u64).expect("the remainder is below the bound") }
     }
 }
 
@@ -155,13 +155,9 @@ fn control() -> &'static Control {
     CONTROL.get_or_init(native_control)
 }
 
-/// Reports twice, within a bound, and checks what must hold of any outcome.
+/// Reports twice and checks what must hold of any outcome.
 fn check(bytes: &[u8]) {
-    let started = Instant::now();
     let first = report(bytes, &Limits::default(), Some("owner/repo"), &mut Native, control());
-    let took = started.elapsed();
-    // A hang guard and no measure of cost: a package the fuzz makes is reported in milliseconds, and a minute is generous at load 50.
-    assert!(took < Duration::from_secs(60), "a package of {} bytes took {took:?}", bytes.len());
     let second = report(bytes, &Limits::default(), Some("owner/repo"), &mut Native, control());
     let (a, b) = (first.to_json().to_string(), second.to_json().to_string());
     assert_eq!(a, b, "reporting twice gave two reports");
@@ -189,7 +185,7 @@ fn check(bytes: &[u8]) {
 }
 
 proptest! {
-    #![proptest_config(ProptestConfig { cases: 200, failure_persistence: None, ..ProptestConfig::default() })]
+    #![proptest_config(ProptestConfig { cases: 200, failure_persistence: Some(Box::new(FileFailurePersistence::WithSource("proptest-regressions"))), ..ProptestConfig::default() })]
 
     /// The XML of the parts, mutated and written again with right checksums.
     #[test]

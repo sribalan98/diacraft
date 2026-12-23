@@ -1,3 +1,7 @@
+use super::*;
+
+/// The cable of an Ethernet network: a long thin bar.
+pub(in crate::stencil) const ETHERNET: Pane = Pane::new(6.0, 0.12);
 
 #[test]
 fn a_share_is_written_to_nine_places_and_a_number_that_is_no_length_is_none_of_the_box() {

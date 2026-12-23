@@ -1,5 +1,5 @@
-//! A drawing started from a template, as the window sees it (review round 1): the Shapes window lists the stencils the template opened and not the
-//! ones the drawing before it had (M1), and a template that is a file is read on a thread, as a file to open is (L3). Every package is made by the
+//! A drawing started from a template, as the window sees it: the Shapes window lists the stencils the template opened and not the
+//! ones the drawing before it had, and a template that is a file is read on a thread, as a file to open is. Every package is made by the
 //! engine's own writer or built in code (`fixture.rs`); no template from another application is used.
 
 use std::time::{Duration, Instant};
@@ -9,10 +9,10 @@ use egui::Key;
 use egui_kittest::kittest::Queryable;
 use serde_json::json;
 
-use crate::editing::{edit_window_with, key};
-use crate::fixture;
-use crate::saving::ctrl;
-use crate::stencil_files::{picker, rows, tile_names};
+use crate::edit::text::editing::{edit_window_with, key};
+use crate::files::fixture;
+use crate::files::saving::ctrl;
+use crate::stencils::stencil_files::{picker, rows, tile_names};
 use crate::support::{Rest, TempDir, Watchdog, Window, controlled_with, send};
 
 const WIDE: [f32; 2] = [1280.0, 900.0];
@@ -28,8 +28,8 @@ fn template_file(dir: &TempDir, id: &str) -> std::path::PathBuf {
     path
 }
 
-/// The reviewer's first case: a new drawing from a template lists the stencils the template opened. The Shapes window kept the list it had read for
-/// the drawing before, because it keyed that list on the stencil files alone.
+/// A new drawing from a template lists the stencils the template opened. The Shapes window reads its list again for it: the list is kept by the
+/// built-in stencils open too, not by the stencil files alone.
 #[test]
 fn a_new_drawing_from_a_template_lists_the_stencils_the_template_opened() {
     let mut w = edit_window_with(WIDE, |app| app);
@@ -47,7 +47,7 @@ fn a_new_drawing_from_a_template_lists_the_stencils_the_template_opened() {
     assert_eq!(w.state().ui_panics(), 0);
 }
 
-/// The reviewer's second case: a template file opened through the window opens its own list, and a new blank drawing (Ctrl+N) has Basic Shapes again and nothing else built in.
+/// A template file opened through the window opens its own list, and a new blank drawing (Ctrl+N) has Basic Shapes again and nothing else built in.
 #[test]
 fn a_new_blank_drawing_after_a_template_file_was_opened_has_basic_shapes_alone() {
     let dir = TempDir::new("template-then-new");
@@ -173,7 +173,7 @@ fn a_template_file_that_is_refused_leaves_the_window_as_it_was() {
     assert_eq!(window.state().ui_panics(), 0);
 }
 
-/// N1 of the re-review: a template's answer carries the stencils it opened, and the Shapes window then shows the first of them and not the stencil the
+/// A template's answer carries the stencils it opened, and the Shapes window then shows the first of them and not the stencil the
 /// drawing before it showed; a blank drawing and a file that is not a template leave the stencil shown alone.
 /// A blank drawing opens Basic Shapes, so a Basic Shapes that was shown stays on view.
 #[test]
@@ -214,7 +214,7 @@ fn a_template_shows_its_first_stencil_and_a_blank_drawing_keeps_basic_shapes_on_
     assert_eq!(w.state().ui_panics(), 0);
 }
 
-/// N2 of the re-review: a template opened as a file is a new unnamed drawing, counted as one as `file.new` counts it.
+/// A template opened as a file is a new unnamed drawing, counted as one as `file.new` counts it.
 #[test]
 fn a_template_file_opened_is_counted_as_another_drawing_and_a_plain_file_is_not() {
     let dir = TempDir::new("counted");
@@ -260,7 +260,7 @@ fn a_template_file_opened_is_counted_as_another_drawing_and_a_plain_file_is_not(
     assert_eq!(window.state().ui_panics(), 0);
 }
 
-/// N3 of the re-review: a word that is neither a template nor written as a path is answered at once by the engine, and is not sent to a thread to be
+/// A word that is neither a template nor written as a path is answered at once by the engine, and is not sent to a thread to be
 /// refused there.
 #[test]
 fn a_typo_of_a_template_name_is_answered_at_once_and_not_read_as_a_file() {
@@ -284,8 +284,8 @@ fn a_typo_of_a_template_name_is_answered_at_once_and_not_read_as_a_file() {
     assert_eq!(window.state().ui_panics(), 0);
 }
 
-/// Issue 7 of the demo video: a drawing started from the Basic Network Diagram template, saved and opened again through the window has the stencils it had open: the
-/// Shapes window lists them and shows the first, and `window.stencil` finds `network` (it answered `no stencil network; the stencils are: Basic Shapes, ...`).
+/// A drawing started from the Basic Network Diagram template, saved and opened again through the window has the stencils it had open:
+/// the Shapes window lists them and shows the first, and `window.stencil` finds `network`.
 #[test]
 fn a_drawing_saved_from_the_network_template_opens_again_with_its_stencils_and_window_stencil_finds_network() {
     let dir = TempDir::new("network-reopened");

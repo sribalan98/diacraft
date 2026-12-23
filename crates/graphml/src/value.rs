@@ -1,14 +1,17 @@
 //! Values: the six types of a key, and the numbers, flags and colours of a look.
 
+mod kind;
+
 use std::sync::Arc;
 
 use diacraft_color::Rgba;
 
 use crate::limits::MAX_COORDINATE;
 
+pub(crate) use kind::Kind;
+
 /// The largest magnitude up to which every whole number is a 64-bit real.
 const EXACT: u64 = 1 << 53;
-
 
 /// What a data value is.
 #[derive(Clone, Debug, PartialEq)]
@@ -32,6 +35,7 @@ impl Value {
 /// Reads `text` as a value of `kind`. → the value, and whether the text was one: a text that is not is kept as a text.
 pub(crate) fn typed(kind: Kind, text: Arc<str>) -> (Value, bool) {
     let word = trimmed(&text);
+    #[expect(clippy::cast_precision_loss, reason = "`is_exact` holds: a real has this whole number")]
     let found = match kind {
         Kind::Text => return (Value::Text(text), true),
         Kind::Boolean => boolean(word).map(Value::Boolean),
@@ -105,8 +109,10 @@ pub(crate) fn colour(text: &str) -> Option<Rgba> {
     Rgba::from_hex(digits)
 }
 
-#[cfg(kani)]
-mod kani_proofs;
-
 #[cfg(test)]
+#[path = "../../../unit-tests/crates/graphml/src/value/tests.rs"]
 mod tests;
+
+#[cfg(kani)]
+#[path = "../../../kani-tests/crates/graphml/src/value/kani_proofs.rs"]
+mod kani_proofs;

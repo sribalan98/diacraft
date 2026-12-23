@@ -1,3 +1,5 @@
+//! What a master is to a timeline.
+
 /// What a master is to a timeline.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Role {
@@ -27,8 +29,18 @@ impl Role {
         })
     }
 
+    pub(super) fn is_timeline(self) -> bool {
+        matches!(self, Role::Timeline | Role::Expanded)
+    }
+
+    pub(super) fn is_milestone(self) -> bool {
         matches!(self, Role::Milestone | Role::SyncMilestone)
     }
+
+    pub(super) fn is_interval(self) -> bool {
+        matches!(self, Role::Interval | Role::SyncInterval)
+    }
+}
 
 /// The word of a role, as the dialog's kind.
 pub(crate) fn role_word(role: Role) -> &'static str {
@@ -40,4 +52,3 @@ pub(crate) fn role_word(role: Role) -> &'static str {
         Role::Elapsed => "elapsed_time",
     }
 }
-

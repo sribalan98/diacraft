@@ -1,3 +1,8 @@
+//! One of the two texts of a sheet, as [`read`](crate::data::alt_text::read) finds it.
+
+use super::Where;
+
+/// One of the two texts of a sheet, as [`read`](crate::data::alt_text::read) finds it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Text<'a> {
     /// The text: the value as it is. Empty when the row is missing, deleted, an error or holds no value.
@@ -22,3 +27,6 @@ pub fn is_blank(text: &str) -> bool {
     text.chars().all(char::is_whitespace)
 }
 
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/doc/src/data/alt_text/text/tests.rs"]
+mod tests;

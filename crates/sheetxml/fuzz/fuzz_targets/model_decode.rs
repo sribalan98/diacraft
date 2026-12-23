@@ -7,7 +7,7 @@
 //! a document the codec cannot give back, is a crash the fuzzer reports. The save's pre-flight is held to the open: at the limits of a package
 //! of a mebibyte, a document is saved and then decoded within the budget of those limits, or refused in words; never saved and then refused. **A part is read and written as a
 //! stream of the children of its root**: the bytes of every part are read by a source that holds them as bytes, and what the stream reads is what the tree of the
-//! same bytes reads, the same document, notes and budget; the save of bytes hands over the bytes the writer makes of the trees of the other save, and a refusal is in words.
+//! same bytes reads, the same document, notes and budget; the save hands over the bytes the writer makes of the trees of the save that holds every part, and a refusal is in words.
 #![no_main]
 
 use std::borrow::Cow;
@@ -18,9 +18,10 @@ use diacraft_container::limits::XML_DEPTH_CEILING;
 use diacraft_container::xml::{El, XmlLimits, parse_with, to_bytes};
 use diacraft_doc::Document;
 use diacraft_sheetxml::model::{
-    BlobId, BlobSource, Budget, CodecError, DecodeNote, MemBlobs, PartRole, PartSource, SavedBytes, decode, decode_from, decode_master, decode_page,
-    encode, encode_for_save, part_lists, save_parts, save_parts_bytes,
+    BlobId, BlobSource, Budget, CodecError, DecodeNote, MemBlobs, PartRole, PartSource, SaveThreads, decode, decode_from, decode_master, decode_page,
+    encode, part_lists, save_parts_owned,
 };
+use diacraft_sheetxml::test_support::encode_for_save;
 use libfuzzer_sys::fuzz_target;
 
 /// Gives blobs 0 to 3, small, and loses the rest.
@@ -172,82 +173,56 @@ fn budget_big() -> Budget {
     Budget::new(u64::MAX / 4, u64::MAX / 4, u64::MAX / 4)
 }
 
-/// The save of bytes: the bytes the writer makes of the trees of the save of every part, or a refusal in words that is a limit; and a package it hands over is read as a stream.
-fn saves_bytes_or_is_refused_in_words(doc: &Document, held: Option<&diacraft_sheetxml::model::Encoded>) {
-    let limits = small_limits();
-    let mut blobs = MemBlobs::new();
-    let (mut document, mut pages, mut masters) = (Vec::new(), Vec::new(), Vec::new());
-    let out = save_parts_bytes(doc, &mut blobs, &limits, &mut |part: SavedBytes<'_>| {
-        match part.role {
-            PartRole::Document => document = part.bytes.to_vec(),
-            PartRole::Page { .. } => pages.push(part.bytes.to_vec()),
-            PartRole::Master { .. } => masters.push(part.bytes.to_vec()),
-        }
-        Ok(())
-    });
-    match (out, held) {
-        (Ok(()), Some(e)) => {
-            // The bytes are the writer's bytes of the trees of the other save.
-            assert_eq!(document, to_bytes(&e.document, &[], &[], true).expect("writes"), "the document part");
-            for (bytes, (_, tree)) in pages.iter().zip(&e.pages) {
-                assert_eq!(bytes, &to_bytes(tree, &[], &[], true).expect("writes"), "a page part");
-            }
-            for (bytes, (_, tree)) in masters.iter().zip(&e.masters) {
-                assert_eq!(bytes, &to_bytes(tree, &[], &[], true).expect("writes"), "a master part");
-            }
-            let mut parts = vec![document];
-            parts.extend(pages);
-            parts.extend(masters);
-            streams_read_what_trees_read(&parts, e.pages.len(), &blobs);
-        }
-        // The stream holds a page to the items of one child, so it may save what the tree of a part cannot hold.
-        (Ok(()), None) => {}
-        (Err(CodecError::Limit { .. }), None) => {}
-        (Err(e), Some(_)) => panic!("the save of bytes refuses what the save of trees takes: {e}"),
-        (Err(other), _) => panic!("a save of bytes that is refused for a reason that is not a limit: {other}"),
-    }
-}
-
-/// A save that is made is a package the open takes: the parts decode within the budget of the limits it was checked against. A save that is refused is refused in
-/// words, as a limit. **The save a part at a time says what the save that holds every part says**, and the package it hands over is read by an open that asks for
-/// a part at a time and gives the document back.
+/// A save is a package the open takes, or is refused in words, as a limit. **What the save that holds every part takes, the save takes**, its bytes are what the writer
+/// makes of those trees, and the package it hands over is read by an open that asks for a part at a time and gives the document back.
 fn saves_or_is_refused_in_words(doc: &Document) {
     let limits = small_limits();
     let mut blobs = MemBlobs::new();
     let held = encode_for_save(doc, &mut blobs, &limits);
-    let mut streamed_blobs = MemBlobs::new();
+    let mut saved_blobs = MemBlobs::new();
     let (mut document, mut pages, mut masters) = (Vec::new(), Vec::new(), Vec::new());
-    let streamed = save_parts(doc, &mut streamed_blobs, &limits, &mut |part| {
-        let bytes = to_bytes(part.tree, &[], &[], true)?;
+    let saved = save_parts_owned(doc, &mut saved_blobs, &limits, SaveThreads::ONE, &mut |part| {
         match part.role {
-            PartRole::Document => document = bytes,
-            PartRole::Page { .. } => pages.push(bytes),
-            PartRole::Master { .. } => masters.push(bytes),
+            PartRole::Document => document = part.bytes,
+            PartRole::Page { .. } => pages.push(part.bytes),
+            PartRole::Master { .. } => masters.push(part.bytes),
         }
         Ok(())
     });
-    match (&held, &streamed) {
-        (Ok(_), Ok(())) => {}
-        (Err(a), Err(b)) => assert_eq!(a.to_string(), b.to_string(), "the two saves refuse in the same words"),
-        (a, b) => panic!("the save of every part says {:?} and the save a part at a time says {:?}", a.as_ref().err(), b.as_ref().err()),
+    let held = match held {
+        Ok(e) => Some(e),
+        Err(CodecError::Limit { .. }) => None,
+        Err(other) => panic!("a save of every part that is refused for a reason that is not a limit: {other}"),
+    };
+    match saved {
+        Ok(_) => {}
+        // The save holds a page to the items of one child, so what the tree of a part cannot hold it may take; what it refuses, the tree of a part cannot hold.
+        Err(CodecError::Limit { .. }) if held.is_none() => return,
+        Err(other) => panic!("the save refuses what the save of every part takes, or for a reason that is not a limit: {other}"),
     }
-    saves_bytes_or_is_refused_in_words(doc, held.as_ref().ok());
-    match held {
-        Ok(e) => {
-            let pages_of: Vec<&El> = e.pages.iter().map(|(_, p)| p).collect();
-            let masters_of: Vec<&El> = e.masters.iter().map(|(_, p)| p).collect();
-            let out = decode(&e.document, &pages_of, &masters_of, &blobs, &mut Budget::for_open(&limits), &mut Vec::new());
-            assert!(out.is_ok(), "a save the pre-flight passed is refused by the open: {:?}", out.err());
-            let l = XmlLimits { max_depth: XML_DEPTH_CEILING, ..XmlLimits::default() };
-            let root = parse_with(&document, &l).expect("the document part the save handed over parses");
-            let opened =
-                decode_from(&root, &mut Handed { pages, masters, limits: l }, &streamed_blobs, &mut Budget::for_open(&limits), &mut Vec::new())
-                    .expect("a package a save a part at a time handed over is opened by an open that asks for a part at a time");
-            assert!(opened == out.expect("checked"), "the two packages open to one document");
-        }
-        Err(CodecError::Limit { .. }) => {}
-        Err(other) => panic!("a save that is refused for a reason that is not a limit: {other}"),
+    let l = XmlLimits { max_depth: XML_DEPTH_CEILING, ..XmlLimits::default() };
+    let root = parse_with(&document, &l).expect("the document part the save handed over parses");
+    let mut source = Handed { pages: pages.clone(), masters: masters.clone(), limits: l };
+    let opened = decode_from(&root, &mut source, &saved_blobs, &mut Budget::for_open(&limits), &mut Vec::new())
+        .expect("a package a save handed over is opened by an open that asks for a part at a time");
+    let Some(e) = held else { return };
+    // The bytes are the writer's bytes of the trees of the save that holds every part.
+    assert_eq!(document, to_bytes(&e.document, &[], &[], true).expect("writes"), "the document part");
+    for (bytes, (_, tree)) in pages.iter().zip(&e.pages) {
+        assert_eq!(bytes, &to_bytes(tree, &[], &[], true).expect("writes"), "a page part");
     }
+    for (bytes, (_, tree)) in masters.iter().zip(&e.masters) {
+        assert_eq!(bytes, &to_bytes(tree, &[], &[], true).expect("writes"), "a master part");
+    }
+    let mut parts = vec![document];
+    parts.extend(pages);
+    parts.extend(masters);
+    streams_read_what_trees_read(&parts, e.pages.len(), &saved_blobs);
+    let pages_of: Vec<&El> = e.pages.iter().map(|(_, p)| p).collect();
+    let masters_of: Vec<&El> = e.masters.iter().map(|(_, p)| p).collect();
+    let out = decode(&e.document, &pages_of, &masters_of, &blobs, &mut Budget::for_open(&limits), &mut Vec::new());
+    assert!(out.is_ok(), "a save the pre-flight passed is refused by the open: {:?}", out.err());
+    assert!(opened == out.expect("checked"), "the two packages open to one document");
 }
 
 fn exercise(doc: Document) {

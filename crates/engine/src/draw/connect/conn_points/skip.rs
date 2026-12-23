@@ -1,3 +1,7 @@
+//! Why a shape could not be read: its own fault, or the call's.
+
+use super::Spent;
+
 /// Why a shape could not be read: its own fault, or the call's.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Skip {
@@ -16,4 +20,3 @@ impl Skip {
         }
     }
 }
-

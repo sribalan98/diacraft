@@ -1,15 +1,13 @@
-//! A shape's accessible title and description: `svg:title` is the row `visAltText` of the shape's `User` section and
-//! `svg:desc` the row `visAltDescription`.
+//! A shape's accessible title and description (`docs/commands/review.md`): `svg:title` is the
+//! row `visAltText` of the shape's `User` section and `svg:desc` the row `visAltDescription`.
 //!
-//! **What is read.** The first plain element of each kind among the shape's own children: character data and nothing else (no attribute, no element, comment or processing instruction in it), and
-//! at least one character. Its text is the row's `Value` as it is, with every space, line break and tab (a title of spaces is a row of spaces, which R13 counts as no alt text), in the
-//! form the files hold (`diacraft_doc::alt_text::standard_row`). **An element that is anything else stays kept markup** as it was before this mapping: an empty one, one with an attribute or a
-//! child, and the second of its kind. **An element that became a row is not kept**: the writer makes it again from the row, so a row and its element cannot disagree.
-//!
-//! **What DiaCraft's own data says over it.** A shape whose style carries a `User` section (DiaCraft's data: the rows the markup cannot say, as a formula in the title) is read with that section
-//! over the rows the markup gave. The elements are what another program edits, though, and LibreOffice keeps DiaCraft's attributes through an edit of a title: so where the carried section
-//! holds a row whose text is not the element's, **the element's text stands** ([`Alt::reconcile`]), as a row of the form the files hold, and an element another program took out empties the row.
-//! A carried section that holds no row for a text and an element that holds one is left to DiaCraft's data: it is how a shape whose text comes from its master is carried (`Gone`).
+//! **What is read.** The first plain element of each kind among the shape's own children: character data and nothing else (no attribute, element,
+//! comment or processing instruction), and at least one character. Its text is the row's `Value` as it is, with every space, line break and tab (
+//! a title of spaces is a row of spaces, which R13 counts as no alt text), in the form the files hold (`diacraft_doc::alt_text::standard_row`).
+//! **An element that is anything else stays kept markup**: an empty one, one with an attribute or a child, and the second of its kind. **An element
+//! that became a row is not kept**: the writer makes it again from the row, so a row and its element cannot disagree. A shape whose style carries a
+//! `User` section (DiaCraft's data) is read with that section over the rows the markup gave, and then [`Alt::reconcile`] lets the element's text
+//! stand.
 
 use std::sync::Arc;
 
@@ -17,9 +15,9 @@ use diacraft_container::xml::{El, Node};
 use diacraft_doc::alt_text::{DESCRIPTION_ROW, SECTION, TITLE_ROW, standard_row};
 use diacraft_doc::{Section, SectionKey, Sheet};
 
-use super::Reader;
-use super::names::{Names, Ns};
 use crate::error::OdgError;
+use crate::read::values::names::{Names, Ns};
+use crate::read::{Reader, cost};
 
 /// What the first plain `svg:title` and `svg:desc` among an element's children say.
 #[derive(Default)]
@@ -28,8 +26,6 @@ pub(crate) struct Alt<'t> {
     pub description: Option<(&'t El, String)>,
 }
 
-/// Whether `el` holds character data and nothing else, and some of it, with no attribute but namespace declarations: the text.
-fn plain_text(el: &El) -> Option<String> {
 impl Alt<'_> {
     /// Whether `child` is one of the elements that became a row.
     pub(crate) fn took(&self, child: &El) -> bool {
@@ -48,12 +44,12 @@ impl Alt<'_> {
         }
         let key = SectionKey::new(SECTION, None);
         if sheet.section(&key).is_none() {
-            r.take_items(super::cost::ALT_SECTION)?;
+            r.take_items(cost::ALT_SECTION)?;
             sheet.sections.push(Arc::new(Section::new(SECTION, None)));
         }
         for (name, text) in rows(self) {
             let Some(text) = text else { continue };
-            r.take_items(super::cost::ALT_ROW)?;
+            r.take_items(cost::ALT_ROW)?;
             r.take_cells(2)?;
             r.take_bytes(text.len())?;
             let section = sheet.section_mut(&key).map_err(OdgError::Model)?;
@@ -62,14 +58,19 @@ impl Alt<'_> {
         Ok(())
     }
 
-    /// After DiaCraft's data was put over the rows: the element's text stands where the carried row holds another (see the module documentation). A carried section that has no row for
-    /// a text the element holds is given it (a title added to a shape in another program, or by a save into the file, after the section was carried); a carried row whose element is
-    /// gone is emptied; a row that says the element's text keeps the form it was carried in (a formula in a title). **No `User` section after DiaCraft's data is none to reconcile**: that
-    /// is how a shape that takes its texts from its master is carried (`Gone`), and the elements it was written with are its master's.
-    pub(crate) fn reconcile(&self, r: &mut Reader, sheet: &mut Sheet) -> Result<(), OdgError> {
+    /// After DiaCraft's data was put over the rows: the element's text stands where the carried row holds another, since the element is what another
+    /// program edits (LibreOffice keeps DiaCraft's attributes through an edit of a title), and an element another program took out empties the row. A
+    /// carried section that has no row for a text the element holds is given it (a title added to a shape in another program, or by a save into the
+    /// file, after the section was carried); a carried row whose element is gone is emptied; a row that says the element's text keeps the form it was
+    /// carried in (a formula in a title). **No `User` section after DiaCraft's data is none to reconcile**: that is how a shape that takes its texts
+    /// from its master is carried (`Gone`), and the elements it was written with are its master's.
+    ///
+    /// Returns the names of the rows a carried section lacked and was given: the text of one may be the one the shape's master gives it (`kept::master_alt`).
+    pub(crate) fn reconcile(&self, r: &mut Reader, sheet: &mut Sheet) -> Result<Vec<&'static str>, OdgError> {
         let key = SectionKey::new(SECTION, None);
+        let mut given = Vec::new();
         for (name, native) in rows(self) {
-            let Some(section) = sheet.section(&key) else { return Ok(()) };
+            let Some(section) = sheet.section(&key) else { return Ok(given) };
             let held = section.rows.iter().position(|row| row.name.as_deref() == Some(name));
             let have =
                 held.and_then(|at| section.rows.get(at)).and_then(|row| row.cells.get("Value")).and_then(|c| c.value.as_ref()).map(|v| v.text());
@@ -77,18 +78,26 @@ impl Alt<'_> {
             if (held.is_none() && native.is_none()) || (held.is_some() && have.unwrap_or("") == want) {
                 continue;
             }
-            r.take_items(super::cost::ALT_ROW)?;
+            r.take_items(cost::ALT_ROW)?;
             r.take_cells(2)?;
             r.take_bytes(want.len())?;
             let section = sheet.section_mut(&key).map_err(OdgError::Model)?;
             let row = Arc::new(standard_row(name, want));
             match held.and_then(|at| section.rows.get_mut(at)) {
                 Some(slot) => *slot = row,
-                None => section.rows.push(row),
+                None => {
+                    section.rows.push(row);
+                    given.push(name);
+                }
             }
         }
-        Ok(())
+        Ok(given)
     }
+}
+
+/// A title's or description's text: character data and nothing else, non-empty, with only namespace declarations for attributes. The writer asks the same of a kept
+/// element (`write/elements/shapes/left_out.rs`, `AltRows`): change both together.
+fn title_text(el: &El) -> Option<String> {
     if el.attrs.iter().any(|(k, _)| k != "xmlns" && !k.starts_with("xmlns:")) {
         return None;
     }
@@ -116,7 +125,7 @@ pub(crate) fn find<'t>(names: &mut Names<'t>, el: &'t El) -> Alt<'t> {
         if slot.is_some() {
             continue;
         }
-        if let Some(text) = plain_text(child) {
+        if let Some(text) = title_text(child) {
             *slot = Some((child, text));
         }
     }
@@ -126,6 +135,4 @@ pub(crate) fn find<'t>(names: &mut Names<'t>, el: &'t El) -> Alt<'t> {
 /// The rows' texts, by row name.
 fn rows<'a>(alt: &'a Alt<'_>) -> [(&'static str, Option<&'a str>); 2] {
     [(TITLE_ROW, alt.title.as_ref().map(|(_, t)| t.as_str())), (DESCRIPTION_ROW, alt.description.as_ref().map(|(_, t)| t.as_str()))]
-}
-
 }

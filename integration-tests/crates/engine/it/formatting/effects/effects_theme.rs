@@ -9,9 +9,9 @@ use diacraft_engine::{EngineError, Session};
 use diacraft_testkit::theme::ThemeXml;
 use serde_json::{Value, json};
 
-use crate::edit::{doc, drop_shape};
-use crate::format::{fv, local, number};
-use crate::odg_build::Dir;
+use crate::draw::shapes::edit::{doc, drop_shape};
+use crate::formatting::shape_cells::format::{fv, local, number};
+use crate::support::odg_build::Dir;
 use crate::{blank_session, check_session, run};
 
 /// The effect cells the made drawing holds: what the root says of each, which the `Theme` style turns into the theme's call.
@@ -177,7 +177,7 @@ fn a_themed_lighting_angle_is_degrees_even_where_the_cell_is_marked_deg() {
 
 #[test]
 fn a_quick_style_adds_no_effect_cell_that_no_sheet_holds() {
-    // DiaCraft's own root holds no effect cell, and the shape holds none of its own even though the `Theme` style it follows now holds the 16: a Quick Style writes none.
+    // DiaCraft's own root holds no effect cell, and the shape holds none of its own even though the `Theme` style it follows holds the 16: a Quick Style writes none.
     let mut s = blank_session();
     run(&mut s, "theme.apply", json!({"theme": "tidepool", "page": 1}));
     let id = drop_shape(&mut s, "rectangle", 6.0, 4.0);

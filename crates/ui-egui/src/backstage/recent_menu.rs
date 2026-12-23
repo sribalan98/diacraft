@@ -1,21 +1,18 @@
-//! What a person does to the list of recent drawings beyond opening a row: the number of rows the list keeps (
-//! File › Options › Advanced › **Show this number of Recent Documents**), a row's menu, Favorites, Remove from list
-//! Clear non-favorite items and its question, Delete file, which moves the file to the system's bin (`system_bin.rs`), and the recent rows of
-//! the title-bar search.
+//! What a person does to the list of recent drawings beyond opening a row: the number of rows the
+//! list shows, a row's menu with Favorites, Remove from list, Clear non-favorite items
+//! and Delete file, which moves the file to the system's bin (`system_bin.rs`), and the recent rows of the title-bar search.
 //!
-//! **The number** is one of the person's settings (`[interface] recent_count` in `config.toml`), 0 to [`MOST_RECENT_COUNT`] (observed), [`DEFAULT_RECENT_COUNT`] at first
-//! (DiaCraft's until RQ6 answers). A window with no settings (a test, `DIACRAFT_NO_PREFS`) keeps it for its run. **It sets how many recent rows show, never how many are kept**
-//! (observed): 0 shows none and forgets none, it writes nothing to the list's file, and it never caps the favourites. A number typed in the Options box keeps
-//! the longest run of its leading digits that is 50 at most (999 gives 9, observed; 51 gives 5 and 120 gives 12, ours until RQ6 answers).
-//!
-//! **A row's menu** (the owner's ruling of 2026-11-29; the order is DiaCraft's until RQ5 answers): Open, Open a copy, a divider, Copy path to clipboard, a divider,
-//! Add to Favorites (Remove from Favorites on a favourite), Remove from list, Clear non-favorite items, a divider, Delete file ([`MENU`]). What a row does to the list is
-//! [`change_list`]; the list is the window's store of recent drawings (the `RecentStore`, `recent.rs`), which every action reaches through one place,
-//! `DiacraftApp::with_recent_store`.
-//!
-//! **The hook.** Draws the rows (Home's Recent tab, the Open page's Drawings tab) and calls [`DiacraftApp::recent_row_menu`] right after each; this file is the one
-//! place the menu attaches, so that the two tasks do not edit the same lines. The menu opens on a right click at the pointer, and on Shift+F10 or the Menu key under the row
-//! that has the keyboard (DiaCraft's until RQ4 answers).
+//! The number is the person's setting `[interface] recent_count` (`window.recentNumber` of `docs/commands/window.md`), from 0 to
+//! `MOST_RECENT_COUNT` and `DEFAULT_RECENT_COUNT` at first; it sets how many rows show, never how many are kept. The menu's rows are
+//! [`MENU`], in DiaCraft's order until RQ5 answers. The list draws its rows and calls `DiacraftApp::recent_row_menu` after each, the one
+//! place the menu attaches: it opens on a right click at the pointer, and on Shift+F10 or the Menu key under the row that has the
+//! keyboard. Every action reaches the store through `DiacraftApp::with_recent_store`.
+
+mod row_action;
+mod said;
+
+pub use row_action::RowAction;
+pub use said::Said;
 
 use std::path::{Path, PathBuf};
 
@@ -26,20 +23,20 @@ use egui::{Align2, Context, CornerRadius, Frame, Id, Key, Margin, Modifiers, Ord
 
 use crate::app::DiacraftApp;
 use crate::help::ScreenTips as _;
-use crate::theme::{self, Tokens, size};
+use crate::window::theme::{self, Tokens, size};
 
 /// The most recent drawings the list keeps, and the largest number the Options box takes (until RQ6 answers): the store's own cap.
-pub const MOST_RECENT_COUNT: u32 = 50;
+pub(crate) const MOST_RECENT_COUNT: u32 = 50;
 
 /// The number a profile starts with (until RQ6 answers).
-pub const DEFAULT_RECENT_COUNT: u32 = 50;
+pub(crate) const DEFAULT_RECENT_COUNT: u32 = 50;
 const _: () = assert!(DEFAULT_RECENT_COUNT <= MOST_RECENT_COUNT, "the default is a number the box takes");
 
 /// What Home's Recent tab says while the Options number is 0 (DiaCraft's words until RQ6 answers).
-pub const RECENT_OFF: &str = "The list of recent drawings is turned off in Options.";
+pub(crate) const RECENT_OFF: &str = "The list of recent drawings is turned off in Options.";
 
 /// The most recent drawings the title-bar search lists.
-pub const SEARCH_ROWS: usize = 5;
+pub(crate) const SEARCH_ROWS: usize = 5;
 
 /// The longest a name is shown in the words of the menu's actions, in characters.
 const SHOWN_NAME: usize = 64;
@@ -60,19 +57,6 @@ pub const MENU: [MenuRow; 10] = [
     MenuRow::Divider,
     MenuRow::Action(RowAction::Delete),
 ];
-
-/// Which list a row belongs to, for a menu that differs between them.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum RowList {
-    /// Home's Recent tab.
-    HomeRecent,
-    /// The Open page's Recent place, Drawings tab.
-    OpenDrawings,
-    /// Home's Favorites tab.
-    HomeFavorites,
-    /// The Open page's Recent place, Favorites tab (DiaCraft's until RQ7 answers).
-    OpenFavorites,
-}
 
 /// A row of the menu.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -121,8 +105,8 @@ impl RecentMenu {
 }
 
 impl DiacraftApp {
-    /// **The one place the menu reaches the window's list of recent drawings**: runs `f` on the store, or gives `None` when the window keeps no list. The window side
-    /// holds the store; this is wired to it when its hooks land.
+    /// **The one place the menu reaches the window's list of recent drawings**: runs `f` on the store, or gives `None` when the window keeps no list.
+    /// The window's list holds the store ([`DiacraftApp::recent_mut`]).
     fn with_recent_store<T>(&mut self, f: impl FnOnce(&mut RecentStore) -> T) -> Option<T> {
         if !self.recent().is_on() {
             return None;
@@ -135,15 +119,15 @@ impl DiacraftApp {
         Some(self.recent()).filter(|store| store.is_on())
     }
 
-    /// The hook a row calls once it is drawn (draws the rows): `response` is the row's, which senses clicks and takes the keyboard, `path` the drawing's path as the
-    /// list keeps it, and `list` where the row is. A right click opens the row's menu at the pointer; Shift+F10 or the Menu key, while the row has the keyboard, open it under the
-    /// row. A row of the menu that cannot run now is quiet, and its tip says why.
-    pub(crate) fn recent_row_menu(&mut self, response: &Response, path: &str, list: RowList) {
-        let _ = list;
+    /// The hook a row calls once it is drawn: `response` is the row's, which senses clicks and takes the keyboard, and `path` the drawing's path as
+    /// the list keeps it. A right click opens the row's menu at the pointer; Shift+F10 or the Menu key, while the row has the keyboard, open it under
+    /// the row. A row of the menu that cannot run now is quiet, and its tip says why.
+    pub(crate) fn recent_row_menu(&mut self, response: &Response, path: &str) {
         let ctx = response.ctx.clone();
+        let favorite = self.recent_store().and_then(|store| store.list().find(path)).is_some_and(|e| e.favorite);
+        let t = Tokens::get(&ctx);
         // A favourite carries a star (DiaCraft until RQ1 answers): over the corner of the row's page icon, on every list it is in.
-        if self.recent_store().and_then(|store| store.list().find(path)).is_some_and(|e| e.favorite) {
-            let t = Tokens::get(&ctx);
+        if favorite {
             let painter = ctx.layer_painter(response.layer_id).with_clip_rect(response.rect);
             paint_star(&painter, pos2(response.rect.left() + 31.0, response.rect.center().y + 7.0), 6.0, t.accent, t.backstage_fill);
         }
@@ -151,8 +135,6 @@ impl DiacraftApp {
             self.recent_menu.keyboard_menu = Some((response.id, response.rect.left_bottom(), true));
             ctx.request_repaint();
         }
-        let favorite = self.recent_store().and_then(|store| store.list().find(path)).is_some_and(|e| e.favorite);
-        let t = Tokens::get(&ctx);
         let mut chosen: Option<RowAction> = None;
         let popup = self.recent_popup(response);
         popup.show(|ui| {
@@ -197,8 +179,8 @@ impl DiacraftApp {
         let enabled = verdict.is_ok();
         let label = action.label();
         let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 24.0), if enabled { Sense::click() } else { Sense::hover() });
-        crate::widgets::name_button(&resp, enabled, label);
-        crate::widgets::paint_button_bg(ui, rect, &resp, enabled, false, t, 3);
+        crate::window::widgets::name_button(&resp, enabled, label);
+        crate::window::widgets::paint_button_bg(ui, rect, &resp, enabled, false, t, 3);
         let colour = if enabled { t.text } else { t.text_disabled };
         ui.painter().text(pos2(rect.left() + 12.0, rect.center().y), Align2::LEFT_CENTER, label, theme::font(size::LABEL), colour);
         self.note(format!("recent.menu.{}", action.key()), rect, enabled);
@@ -208,7 +190,6 @@ impl DiacraftApp {
         resp.clicked() && enabled
     }
 
-    /// The title-bar search's recent drawings ([`search_rows`]): the paths of at most five recent drawings, newest first, whose names hold every word of
     /// The number of recent drawings the File views show: Options › Advanced › Show this number of Recent Documents. Home shows the first ten at most, or fewer when
     /// this is smaller; the Open view shows this many; 0 shows none, and the list keeps them all.
     pub fn recent_count(&self) -> u32 {
@@ -221,6 +202,7 @@ impl DiacraftApp {
 
     /// Sets the number of recent drawings the File views show, kept with the person's settings: a number past [`MOST_RECENT_COUNT`] is that. **It changes only what shows**
     /// (observed): the list keeps every entry and writes nothing, and a number set back shows the same rows in the same order.
+    /// A window with no settings (a test, `DIACRAFT_NO_PREFS`) keeps the number for its run.
     pub(crate) fn set_recent_count(&mut self, count: u32) {
         let count = count.min(MOST_RECENT_COUNT);
         match self.prefs_mut() {
@@ -234,25 +216,24 @@ impl DiacraftApp {
     /// **Open a copy**: opens the file at `path` as a new drawing that has no file, named "Copy of plan.vsdx", after the question about unsaved changes. It is refused, in words, while
     /// the window holds that very file with changes that are not saved (the copy would not be what the person sees). `Err` holds the words of a refusal.
     pub fn open_copy(&mut self, ctx: &Context, path: &Path) -> Result<(), String> {
-        let own = self.session.path().is_some_and(|own| crate::system_bin::same_path(own, path));
-        if own && self.is_dirty() {
+        let own = self.session.drawing_path().is_some_and(|own| crate::host::system_bin::same_path(own, path));
+        if own && self.drawing_has_unsaved_work() {
             let words = format!(
                 "A copy of {} was not opened: the drawing open in this window is that file, and it has changes that are not saved. Save it or undo them first.",
-                crate::file_open::name_of(path)
+                crate::files::file_open::name_of(path)
             );
             return Err(words);
         }
-        self.ask_then(ctx, crate::save::Then::OpenCopy(path.to_path_buf()));
+        self.ask_then(ctx, crate::files::save::Then::OpenCopy(path.to_path_buf()));
         Ok(())
     }
 
     /// Reads the copy on a thread, as `open_path` reads a file (the question about unsaved changes was asked).
     pub(crate) fn open_copy_now(&mut self, ctx: &Context, path: PathBuf) {
-        if let Err(message) = self.start_open(ctx, path, None, crate::file_open::OpenKind::Copy { edit_template: false }) {
+        if let Err(message) = self.start_open(ctx, path, None, crate::files::file_open::OpenKind::Copy { edit_template: false }) {
             self.set_notice(&message);
         }
     }
-
 
     /// Whether the question of Clear non-favorite items is on the screen.
     pub fn clear_question_open(&self) -> bool {
@@ -275,12 +256,12 @@ impl DiacraftApp {
     }
 
     /// Runs `action` of a row's menu for the drawing at `path`, as a person's choice: the questions of Clear and Delete file are asked, and Open and Open a copy ask
-    /// about unsaved changes first. What it did is said in [`DiacraftApp::recent_said`] and the status bar.
+    /// about unsaved changes first. What it did is said in `DiacraftApp::recent_said` and the status bar.
     pub fn run_row_action(&mut self, ctx: &Context, path: &str, action: RowAction) {
         self.recent_menu.said = None;
         self.forget_bin_outcome();
         match action {
-            // As a click on the row: the drawing on view only closes the File view, and a file that is gone is told (the `open_recent`).
+            // As a click on the row: the drawing on view only closes the File view, and a file that is gone is told (`open_recent`).
             RowAction::Open => self.open_recent(ctx, path),
             RowAction::OpenCopy => {
                 if let Err(words) = self.open_copy(ctx, Path::new(path)) {
@@ -346,8 +327,8 @@ impl DiacraftApp {
                                 label.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &words));
                             });
                             let (rect, resp) = ui.allocate_exact_size(vec2(22.0, 22.0), Sense::click());
-                            crate::widgets::name_button(&resp, true, "Dismiss message");
-                            crate::widgets::paint_button_bg(ui, rect, &resp, true, false, &t, 4);
+                            crate::window::widgets::name_button(&resp, true, "Dismiss message");
+                            crate::window::widgets::paint_button_bg(ui, rect, &resp, true, false, &t, 4);
                             let c = rect.center();
                             let ink = Stroke::new(1.4, t.text);
                             ui.painter().line_segment([c + vec2(-4.0, -4.0), c + vec2(4.0, 4.0)], ink);
@@ -400,7 +381,7 @@ impl DiacraftApp {
             ui.add(egui::Label::new(egui::RichText::new(DETAIL).font(theme::font(size::LABEL)).color(t.text_dim)).wrap());
             ui.add_space(10.0);
             ui.horizontal_wrapped(|ui| {
-                crate::widgets::dialog_help(ui, "card_clear_recent", None);
+                crate::window::widgets::dialog_help(ui, "card_clear_recent", None);
                 let clear = ui.add(egui::Button::new(egui::RichText::new("Clear").font(theme::font(size::LABEL))).min_size(vec2(84.0, 26.0)));
                 cleared = clear.clicked();
                 drawn.push(("recent.clear.clear", clear.rect));
@@ -412,7 +393,7 @@ impl DiacraftApp {
                 drawn.push(("recent.clear.cancel", cancel.rect));
             });
         });
-        crate::ask::keep_centred(ctx, modal.response.rect);
+        crate::dialogs::ask::keep_centred(ctx, modal.response.rect);
         for (name, rect) in drawn {
             self.note(name, rect, true);
         }
@@ -459,7 +440,7 @@ fn paint_star(painter: &egui::Painter, centre: Pos2, r: f32, fill: egui::Color32
 
 /// What `action` does to the list in `store` for the drawing at `path`: Add to Favorites, Remove from Favorites, Remove from list, and Clear non-favorite items once its question
 /// is answered. **The files are never touched**: only the list changes. The other actions are the window's and leave the list alone (`None`).
-pub fn change_list(store: &mut RecentStore, path: &str, action: RowAction) -> Option<Said> {
+pub(crate) fn change_list(store: &mut RecentStore, path: &str, action: RowAction) -> Option<Said> {
     let name = shown(&name_text(path), SHOWN_NAME);
     let said = match action {
         RowAction::AddFavorite => match store.set_favorite(path, true) {
@@ -486,7 +467,7 @@ pub fn change_list(store: &mut RecentStore, path: &str, action: RowAction) -> Op
 }
 
 /// Whether Clear non-favorite items has anything to clear in `store`: a recent row that is not a favourite.
-pub fn has_clearable(store: &RecentStore) -> bool {
+pub(crate) fn has_clearable(store: &RecentStore) -> bool {
     store.recent().any(|e| !e.favorite)
 }
 
@@ -494,7 +475,7 @@ pub fn has_clearable(store: &RecentStore) -> bool {
 /// the newest of those whose file names hold every word, in any case. **Only the data**: the title-bar search box is not built yet, and the task that builds it draws these
 /// rows under its commands and runs a row as a click on a recent row does. Favourites that dropped off the recent list are not recent drawings, and are
 /// not listed.
-pub fn search_rows<'a>(store: &'a RecentStore, typed: &str) -> Vec<&'a RecentEntry> {
+pub(crate) fn search_rows<'a>(store: &'a RecentStore, typed: &str) -> Vec<&'a RecentEntry> {
     let words: Vec<String> = typed.split_whitespace().take(16).map(str::to_lowercase).collect();
     store
         .recent()
@@ -507,7 +488,9 @@ pub fn search_rows<'a>(store: &'a RecentStore, typed: &str) -> Vec<&'a RecentEnt
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::panic)]
+#[path = "../../../../unit-tests/crates/ui-egui/src/backstage/recent_menu/tests.rs"]
+mod tests;
 
-}
+#[cfg(any(test, feature = "test-support"))]
+#[path = "../../../../unit-tests/crates/ui-egui/src/backstage/recent_menu/seams.rs"]
+mod seams;

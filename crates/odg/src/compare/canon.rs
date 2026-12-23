@@ -1,218 +1,17 @@
-//! The content check for OpenDocument drawings: what "the same content" means for two `.odg` packages, as the lists the container's check
-//! ([`diacraft_container::canon`]) is given, and the comparison of a flat `.fodg` with a package (design section 4.3).
+//! The content check for OpenDocument drawings: the lists the container's check ([`diacraft_container::canon`]) is given for two `.odg` packages
+//! ([`CANON_RULES`]), and the comparison of a flat `.fodg` with a package or with another flat file, as the one flat document each side reads as.
 //!
-//! The rules are the container's: the same set of entries by their exact names, folders included; XML entries compared with spacing, attribute
-//! order, prefixes, namespace declarations and comments ignored; every other entry byte for byte. What this module adds is what only the format
-//! can say, and each entry below has its source.
-//!
-//! # The lists
-//!
-//! **Siblings whose order has no meaning** ([`CANON_RULES`]`.keyed`):
-//! * **Manifest rows (`manifest:file-entry`) by `manifest:full-path`.** Source: OpenDocument 1.4 Part 2, the manifest: each row describes one
-//!   file of the package, named by its full path, and the package's own directory is a separate list; are the
-//!   project's rules for the order a writer writes them in, which no reader depends on.
-//! * **Styles (`style:style`) by `style:family` and `style:name`.** Source: (ODF 1.4 Part 3 §16.1): a style is found by
-//!   family and name, and a container holds no two of one pair. This covers `office:styles` and `office:automatic-styles` alike, and no other
-//!   element holds a `style:style`. What is *not* keyed, because no source says its order has no meaning: `style:default-style`, `text:list-style`,
-//!   `style:page-layout` and `style:master-page` (a drawing's master pages are a list the person sees in order), the number styles, `draw:layer`
-//!   and `draw:layer-set` (the layer set is the order of the layers, and `the_layer_set_reordered_fails` plants it).
-//! * **Font faces (`style:font-face`) by `style:name`.** Source: a face is named, and a style names the face it uses.
-//! * **The named definitions of `office:styles`**: `draw:marker`, `draw:gradient`, `draw:opacity`, `draw:hatch`, `draw:stroke-dash` and
-//!   `draw:fill-image`, each by `draw:name`. Source: a style names its dash, gradient or marker, so the definitions
-//!   are a set by name.
-//!
-//! **What says which thing an element is** ([`CANON_RULES`]`.identified_by`): `draw:name`, `draw:id`, `xml:id`, `style:name`, `style:family`, `table:name` and `config:name`.
-//! The children of an element that are not keyed (the pages, the shapes of a page, the master pages, the layers, the settings) are set side by side by what they are, and not by the place
-//! they stand in: an element the written file adds (`office:font-face-decls`, in 100 sample files) or drops (`office:scripts`, in 291 of 320 flat sample files) is **one difference**, and
-//! every sibling after it is still compared, in depth, with its own (set by place, the root's children were each compared with the one beside them, and nothing inside was looked at: of 638
-//! differences planted in `content.xml` of 51 files, none was seen). An element that has some of these attributes is told from its siblings by its name and their values, so a page, a
-//! layer or a shape that changed, or was put in or taken out, is matched with the one it is; the same children in another order are **one** [`Found::Order`](diacraft_container::canon::Found::Order) (pages, shapes in z-order, layers
-//! are in an order the person sees, so an order is a difference), and what is inside them is still compared. The attributes only choose what is set beside what: every pair is compared in
-//! full. Source: ODF 1.4 Part 3 gives each to the element it names (`draw:name` to a page, a layer, a shape and a table, `draw:id` and `xml:id` to a shape and a glue point, `style:name` to a
-//! master page, a page layout and a list style, `style:family` to a default style, `config:name` to a setting). See `diacraft_container::canon` for the three keys and what each matches.
-//!
-//! **Lengths** (NP8, [`CANON_RULES`]`.lengths`): exactly the length attributes the `.odg` writer respells, each with `lengths.rs` or the line that
-//! writes it as its source. The writer gives a length as the shortest decimal that reads back, in the attribute's own unit (`2.50cm` is written
-//! `2.5cm`), so those attributes pass when the number is the same `f64` and the unit the same text (`2.5cm` is not `25mm`), **read as ODF reads a
-//! length** (a `-` and no `+`, no exponent, a unit of `cm`, `mm`, `in`, `pt`, `pc`, `px` or `%` directly after the number):
-//! `+2.5cm`, `25e-1cm` and `2.5e0cm` are not lengths, so they are text and differ from `2.5cm`. They are in `lengths` and never in `numbers`, whose
-//! reading is looser. Each is listed under the ODF 1.4 namespace and under the pre-standard W3C one that says the reader also takes
-//! (`fo` and `svg`):
-//! * `svg:x`, `svg:y`, `svg:width`, `svg:height` (a frame, `write/frame.rs` `put`, `write/shapes.rs` `place`), `svg:cx`, `svg:cy`, `svg:r`,
-//!   `svg:rx`, `svg:ry` (a circle's or an ellipse's centre form, `write/frame.rs`), `svg:x1`, `svg:y1`, `svg:x2`, `svg:y2` (a line's or a connector's
-//!   ends, `write/shapes.rs`);
-//! * `svg:stroke-width` (the cell `LineWeight`, `write/stylemap.rs`) and `draw:marker-start-width`, `draw:marker-end-width` (a line end's width,
-//!   `write/markers.rs` writes it as `{n}pt`);
-//! * `fo:padding-top`, `fo:padding-bottom`, `fo:padding-left`, `fo:padding-right` (the four margins of a text block, `write/stylemap.rs`);
-//! * `fo:margin-left`, `fo:margin-right`, `fo:margin-top`, `fo:margin-bottom`, `fo:text-indent`, `fo:line-height` (a length, `write/runs.rs`),
-//!   `fo:letter-spacing`, `fo:font-size` (`write/runs.rs`, `write/text.rs`), and `fo:page-width`, `fo:page-height` with the page's margins
-//!   (`write/stylemap.rs` `page_ops`);
-//! * **the percentages** (ruling Call 22: a number's spelling may differ, so `75%` is `75.0%` and is not `76%`): `draw:opacity`, `draw:shadow-opacity`,
-//!   `style:text-scale`, `style:text-position`, a gradient's `draw:start-intensity`, `draw:end-intensity`, `draw:border`, `draw:cx` and `draw:cy`, and a dash's
-//!   `draw:dots1-length`, `draw:dots2-length` and `draw:distance`, which may be percentages of the stroke width (a percentage
-//!   is a decimal number and `%`). Not under the W3C namespaces: they are the standard's own names. **`svg:stroke-opacity`**, "a number from 0 to 1, or a
-//!   percentage", is the one attribute of [`CANON_RULES`]`.numbers`: `0.5` is `0.50` and `75%` is `75.0%`, the unit being the same.
-//!
-//! What is **not** listed, so that a respelling in it is a difference: every integer or index (`draw:z-index`, `draw:corners`, `text:c`,
-//! `text:level`, a dash's `draw:dots1`), every angle, every name and every id (`007` is not `7`), `fo:padding` (the writer only takes it out),
-//! `draw:corner-radius`, `svg:viewBox`, `svg:d`, `draw:points` and `draw:transform` (text with numbers in it, which the writer keeps as written or
-//! writes whole).
-//!
-//! **Paragraphs** (`text:p`, `text:h`, `text:span`): white space is compared as the reader reads it (ODF 1.4 Part 3 §6.1.2): a run of
-//! white space is one space, a paragraph's first is dropped, and so is its last when it holds a tab, a line feed or a carriage return (white space that lays
-//! the file out; a run of spaces alone at the end is a space), and `text:s` stands for its `text:c` spaces. **Mixed content**
-//! ([`CANON_RULES`]`.exact_text`): the elements ODF lets stand inside paragraph content that hold text and children and are not paragraph
-//! elements: `text:a`, `text:meta`, `text:meta-field`, `text:ruby-base` and `text:execute-macro` (ODF 1.4 Part 3 §6.1 to §6.4). In them blank text
-//! is never ignored: a lone space between two spans of a link is a space and not indentation.
-//!
-//! # Empty containers
-//!
-//! **An empty container is the same as an absent one, for six elements and for no others** (`docs/diacraft-format.md` section 4.7): `office:meta`,
-//! `office:scripts`, `office:font-face-decls`, `office:styles`, `office:automatic-styles` and `office:master-styles`, by their namespace and local name
-//! (`EMPTY_CONTAINERS`, in [`CANON_RULES`]`.absent_when_empty`). An element of the six is *empty* when it has no attribute, no child element, no processing
-//! instruction and no text but white space (a namespace declaration and a comment are no content, as everywhere in the check); one that holds anything is
-//! compared as every element is. **Source:** a rule of that format that rests on ODF 1.3 Part 3, 3.2, 3.12, 3.14 and 3.15.2 to 3.15.4 and the schema, where each
-//! of the six is a container of optional content that has no attribute, so an empty one holds what an absent one holds. ODF does not say in words that the two
-//! are equivalent; the rule is made so that a writer that writes an empty container and one that leaves it out are not told apart (rows O9 and O9d of the format
-//! document's section 8.5).
-//!
-//! **Not on the list**, so each is compared as it is: `office:settings` (ODF needs at least one item set in it: row O9e), `office:body`, `office:drawing`, a
-//! `draw:page` (O9b), an empty paragraph (O9c), `draw:g`, `draw:frame` and every other element, and the name of one of the six in another namespace.
-//!
-//! **Where the rule is applied.** It is the container's rule (`Rules::absent_when_empty` of [`diacraft_container::canon`]), applied where a part's children are built,
-//! so it holds in every form of the check: two packages (the roots of `styles.xml`, `content.xml` and `meta.xml`, each compared as XML), a package against a flat
-//! file, and two flat files (the joined document). It leaves the joins alone: the container that two parts both hold is joined as before, and a joined container
-//! that is still empty is then an absent one. What the container's reading adds, each with a test in `tests/it/canon_empty.rs`:
-//! * a name written twice among the children of one element (a repeat, which the format never merges) is left out only when **every copy is empty**: an empty
-//!   `office:styles` before a full one is not the full one alone, since a reader that takes the first of two reads the file differently (a false same is not
-//!   allowed, and a false difference is);
-//! * the difference between a container that holds something and an empty one is the one container, an element on one side only, as against an absent one: it is
-//!   not located inside it.
-//!
-//! # What counts as nothing, and names that are free
-//!
-//! A program that writes a drawing again says things that are no fact about the drawing, and the check does not count them (`docs/diacraft-format.md` 4.5):
-//! * **Attributes that count as nothing wherever they stand** ([`CANON_RULES`]`.ignored_attributes`): `office:version` and `manifest:version` (it stands on the manifest's root
-//!   and on its rows, where an embedded object's row says the version of the object).
-//! * **A child that counts as nothing** (`ignored_children`): `meta:generator` under `office:meta`. A `meta.xml` that holds only a generator, or only an empty `office:meta`, holds nothing and
-//!   is the same as no `meta.xml` (the empty part, `EMPTY_PARTS`), and so is a `settings.xml` that holds nothing but an empty `office:settings`; under the root of a flat document an empty
-//!   `office:settings` is none (`EMPTY_UNDER`).
-//! * **The fields of `office:meta` in any order** (`unordered`, `META_FIELDS`): the order of a document's fields is no content, and the copies of one field are in the order written. A field
-//!   added, taken out or changed is a difference (`meta:user-defined` added, `dc:creator` or `meta:initial-creator` taken out, `meta:creation-date` added, `meta:print-date` taken out).
-//! * **The manifest's rows for what the entries say** (`derived_rows`, packages only): the rows are a set by their path (above), and a row that the other manifest has no row of the path of is
-//!   no difference when it names an entry that only its package holds (the entry is the difference, and is counted as one) or a plain folder that files of its package stand under (no media
-//!   type, or the row of `DiaCraft/` with the media type DiaCraft gives it). A folder with a media type that names a kind, a folder no file stands under, a row for no entry, a row for an
-//!   entry both hold that the other manifest does not list, and a row that differs in a media type or in any attribute but its version are differences.
-//! * **The names of automatic styles** (`free_names`, `FREE_NAMES`; the container's [`diacraft_container::canon::FreeNames`]): the children of the one `office:automatic-styles` of a
-//!   part or of a flat document are definitions (`style:style` by `style:family` and `style:name`, `text:list-style` and `style:page-layout` by `style:name`), and a reference names one by
-//!   its kind and family: two definitions of one content are the same under any names, and a shape that names one must name its match. **A common style's name is kept**, a definition that
-//!   has no match keeps its name (so a style whose property changed is one difference in that style), and a name inside an automatic style, a name that two definitions of one kind and
-//!   family hold, a document with two containers and a reference that asks for another family than the definition of its name has are compared as written.
-//! * **DiaCraft's own carrier counts as nothing when only the written file has it** (`ignored_when_extra`, `EXTRA_MARKUP`, `without_extra_carrier`): the entries under
-//!   `DiaCraft/` (ASCII case-insensitively, the folder included), their manifest rows and the attributes and elements of DiaCraft's namespace, that the second file has and the first has
-//!   not. **The check is oriented by it**: what the first file (the source) held of the carrier is compared as written, so an entry of it that the second lacks is a missing part, and an
-//!   object that rides only in a carrier entry of the second still leaves its own entry of the first missing.
-//! * **An `xml:id` beside an equal `draw:id` counts as nothing when only the written file has it** (`twinned`, `TWINNED`): a file of ODF 1.0 or 1.1 names a shape by `draw:id` alone,
-//!   and the file a visit writes says ODF 1.4, which takes `draw:id` only beside an `xml:id` (the schema's `common-draw-id-attlist`; both with equal values are one id).
-//!   **Oriented** as the carrier is: an `xml:id` the source holds is compared as written, so one the written file lacks is a difference, and one whose value is not the `draw:id`'s on its element
-//!   is a difference. It is the same element's twin and no other (an `xml:id` with no `draw:id` beside it is any attribute).
-//! * **Copies of an automatic style count as one, and a reference from one automatic style to another is resolved**: see `FREE_NAMES`. `style:parent-style-name` never
-//!   names an automatic style (§19.510).
-//! * **Not the same, as before**: a layer set added where the source had none, DiaCraft's own markup that the source held and the written file lacks, every property and every name that is
-//!   none of the above.
-//!
-//! * **A DOCTYPE in the manifest** ([`CANON_RULES`]`.doctype_parts`): `META-INF/manifest.xml` may begin with one DOCTYPE that holds only a name and an external id (and no
-//!   internal subset), as an old OpenOffice.org writer writes it (32 sample files). It declares nothing and is read and left out, as the package layer reads a manifest, so such a manifest
-//!   is read as one that has none: the DOCTYPE is no content (it was compared as bytes, and every such file differed). Any other DTD is refused as ever. This crate's own reading of a manifest
-//!   ([`parse_manifest`], for the rows of an empty part and of an entry only one package holds) reads it so too.
-//!
-//! The first four are lists of the container's check; the manifest's rows are the one rule that this crate applies itself, to each side's manifest before the entries are compared.
-//!
-//! # Keys, prefixes in values, and what the container bounds
-//!
-//! Every key is folded **exactly** ([`KeyFold::Exact`]): OpenDocument entry names and `style:name`s are compared as written. The attributes that
-//! hold prefixes (`Rules::qnames`) are none in a drawing's vocabulary that a writer of ours changes, so the list is empty. The container bounds what the
-//! lists make reachable: a paragraph's text is one string whose bytes are counted, a part may hold [`MAX_COMPARE_ITEMS`] items on each side, and the parts
-//! of both sides together [`MAX_COMPARE_BYTES`] (each package, half of that: [`compare_content`] holds the package reader to it).
-//!
-//! # A flat `.fodg` against a package (and against another flat file)
-//!
-//! A flat file has no entries, and its `office:automatic-styles` and `office:font-face-decls` hold what a package puts in two parts at once
-//! So when either side is flat, **both sides are put into the one flat document the other would read as**, and the
-//! documents are compared as one part, `office:document`:
-//! * a flat file's root children are put in the order (the standard's), the order of the file being no content, and the
-//!   ones that are repeated or foreign are kept as they are, after them, and **never merged**;
-//! * a package is read into the document its four XML parts give: `office:meta` from `meta.xml`, `office:settings` from `settings.xml`,
-//!   `office:scripts` and `office:body` from `content.xml`, `office:styles` and `office:master-styles` from `styles.xml`, and the two shared
-//!   children joined, `styles.xml`'s first (the order of `write/convert.rs`, which writes a package as a flat file). The root says the media
-//!   type the package says (`mimetype`, else the manifest's root row), and the `office:version` the parts state (several that differ read as
-//!   one text, which differs from any flat file's);
-//! * each child moved from a part root is given the declarations of the prefixes its names use (an element's, an attribute's, the default namespace's
-//!   for an element with none) that its own tags do not bind, so a prefix means what it meant in its part: **the declarations of the whole root are not
-//!   copied on every child**, since a root of a hundred thousand declarations with a hundred thousand children would be ten billion copies. Each copy is
-//!   charged (its text and a fixed cost) against what one side may add, and one that does not fit is refused (`too_much_xml`). A shared child joined after
-//!   another whose part bound other namespaces gives its own children the declarations of its part in the same way; two shared children whose plain
-//!   attributes disagree are two siblings (which a flat file does not have, so it is a reported difference and never a false same).
-//!   **Faces**: a `style:font-face` that stands in both parts and is *exactly* the same element in the same context of declarations is one (the writers of both
-//!   formats declare each face in both parts, and `write/convert.rs` writes it twice into a flat file), and so is one written twice in a container, on either side;
-//!   one that differs in an attribute or in what a prefix of it means is two. **A name both parts hold is a clash**: a child of the later
-//!   part with the `style:name` (and `style:family`) of a child of the earlier one, an automatic style or a page layout of one name in both, or a face that is not
-//!   that face. The package reader gives the content its own part's, a flat file's one container is read first-come, and `convert.rs` refuses to join them
-//!   (`names_are_disjoint`), so **no flat file is the same as such a package**: the joined root carries `part-name-clash-N` (the container and the words), a name
-//!   no flat file has, and the package differs from every flat file, as an attribute on one side only;
-//! * **a picture is compared by its bytes**. In a flat file the base64 of `office:binary-data` is read (white space skipped) and written back without line breaks,
-//!   and an `xlink:href` beside it is dropped (it is ignored). **In a package the href wins** (the reader follows it, whatever the element
-//!   holds): a `draw:image` or `draw:fill-image` whose `xlink:href` names an entry of the package gets that entry's bytes as `office:binary-data`, loses its href, and
-//!   loses the data beside it; one whose href names no entry (an address, a missing file) keeps the href as an attribute, so it differs from any flat file's picture.
-//!   **The media type is content** (ruling Call 23): a `draw:image` that names an entry and states no `draw:mime-type` is given the one `write/convert.rs` writes
-//!   for it, the manifest's media type for the entry or else the type its bytes' signature says, so that a flat file our converter wrote is the same; a flat file
-//!   with no type, or another, differs. A `draw:fill-image` is given none. The pictures of one side, with the declarations copied (above), may not add up to
-//!   more than a quarter of a part's cap (64 MiB by default): each copy is charged **the base64 it makes** (four thirds of the entry's bytes), a flat file's own data
-//!   is charged what it decodes to (the white space inside it is the file's own and costs nothing), so that a package that names one large picture a million times
-//!   is refused (`too_much_xml`, as [`OdgError::CompareCopies`], which says what was refused), not expanded. **One picture entry of about 48 MiB or more is refused
-//!   the same way, however few times it is named**: its one copy is charged as base64, and 48 MiB of picture is 64 MiB of base64, the whole budget (three sixteenths
-//!   of the cap on a part, less the media type's attribute and the declarations the parts' roots lend, which the copy shares the budget with). The same picture held
-//!   inline in a flat file is charged what it decodes to, so a flat file's picture is compared up to 64 MiB;
-//! * **the four parts of a package share one budget of items** (the smallest of the container's cap on one part's items, the reader's, and the comparison's
-//!   [`MAX_COMPARE_ITEMS`]: 2,000,000 by default), as a flat file's one document has: each part is parsed with what the parts before it left, so that two
-//!   parts each under the cap on one part and over it together are refused (`xml_too_complex`) before the second is built, and the trees of all four are
-//!   never held at once;
-//! * **what a flat file has no place for is not compared**: the entries of a package other than the four parts and the pictures its parts name
-//!   (the manifest, `mimetype`, `Thumbnails/`, `Configurations2/`, the signatures, macros, embedded objects, DiaCraft's own entries),
-//!   them. The check of a flat file against a package therefore says nothing of them;
-//! * **an attribute of a part's root** other than its version and its namespace declarations has no place on the joined root: it is put there as
-//!   `part-root-attribute-N` (with the part and the attribute as its value), a name no flat file has, so that it is reported, as an attribute on one
-//!   side only, and never dropped unseen. **No flat file can spell a marker**: a flat file's own root attribute in no namespace whose name starts
-//!   with `part-` (the start of both markers, `part-root-attribute-N` and `part-name-clash-N`) or with `flat-` is given a `flat-` before its name, so that
-//!   `part-name-clash-0` written by hand is the attribute `flat-part-name-clash-0` of that file and never the package's marker. Naming `flat-` as well makes the
-//!   renaming one-to-one (`part-x` and a hand-written `flat-part-x` stay two attributes, and so stay different), the file's own attributes are compared with their
-//!   values like any other, and a name with a prefix is in a namespace and is left as it is. The name is five bytes longer, so one within five bytes of the XML
-//!   limit on an attribute is refused as one past it (`xml_too_complex`).
-//!
-//! # What it does not see
-//!
-//! * A prefix used inside an attribute value, `xml:space`, the names a row names (the container's own list).
-//! * Embedded objects of a flat file (an inline `office:document` or `math:math` in `draw:object`) against a package's `Object 1/` entries, and
-//!   DiaCraft's extension (a child of a flat root against the entries of a package): both are reported as differences until a rule says how the
-//!   two forms spell them.
-//! * White space that stands alone against white space between empty containers: an element that holds nothing but white space (`<office:document-meta>`,
-//!   a newline, `</office:document-meta>`) has it as content, and one whose only children are empty containers that stand between white space has none (the
-//!   container is a child, so the white space is spacing, as everywhere). They differ: a false difference and never a false same.
-//! * A part that one package has and the other has not (`meta.xml` against none) is an entry, not an element, so it is a difference between two packages, whatever
-//!   the part holds. Against a flat file, which has no parts, a package's empty `office:meta` is none (see "Empty containers").
-//!
-//! # What it costs
-//!
-//! The container's: linear in the XML, `O(n log n)` in siblings of one key set (`Work::canon_steps`, `Work::canon_bytes`). **Free names add one pass over the container of automatic
-//! styles of each side** (the content of each style written out once and looked up once: 1.5 to 2.1 times the steps and 1.8 to 2.8 times the bytes the check counted before, measured on
-//! 100,000 styles by `tests/it/canon_free_names_scale.rs`, whatever the styles are: all alike, all different and matched, none matched), with a budget charged before anything is built (the
-//! container's weight, 64 MiB). The flat path adds one
-//! tree built for each side (parsed, joined, serialized and parsed again by the comparison: four times the XML of the side, which the part limits
-//! and the XML limits bound before anything is built), a few passes over each tree (`canon_steps`: the ranking of the root's children, the names a
-//! child uses, the join of two containers by maps, and the pictures), and the pictures' bytes and the declarations copied (`canon_bytes`). Measured
-//! (`tests/it/canon_scale.rs`, `canon_hostile.rs`): 7 steps for each declaration and each child of a root of 20,000 declarations and 20,000 children;
-//! 6.6 steps for each attribute of two containers of 20,000 attributes joined; 32 steps for each element of a flat file of 16,384 styles against its
-//! package (1.4 times a package against a package of the same size).
+//! The rules and their sources are `docs/diacraft-format.md` section 4: the lists in 4.5, a package against a flat file in 4.6, empty containers in
+//! 4.7, and the checker's limits and what it does not see in 4.8. Each list's constant below names its source again. The container applies the lists;
+//! this crate applies the manifest's rows itself ([`derived_rows`], to each side's manifest before the entries are compared), and builds the flat
+//! document of a package ([`package_document`]) and of a flat file ([`flat_document`]). What a comparison costs is on [`compare_content_counted`].
+
+mod added;
+mod faces;
+mod package;
+mod pictures;
+mod scopes;
+mod side;
 
 use std::collections::{HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -226,20 +25,19 @@ use diacraft_container::xml::{self, El, Node, ParseOptions, XmlError, write_elem
 use diacraft_container::{ContainerError, Work};
 
 use crate::error::{LimitKind, OdgError};
-use crate::flat::Form;
 use crate::limits::Limits;
-use crate::ns::{MANIFEST, OFFICE, PRESENTATION, XML};
+use crate::ns::{DC, DRAW, FO, MANIFEST, META, OFFICE, PRESENTATION, STYLE, SVG, XML};
+use crate::package::flat::Form;
 use crate::package::{Inflate, Package, percent_decode, read_package};
+use added::Added;
+use faces::Faces;
+use pictures::Pictures;
+use scopes::Scopes;
+use side::Side;
 
-const STYLE: &str = "urn:oasis:names:tc:opendocument:xmlns:style:1.0";
-const DRAW: &str = "urn:oasis:names:tc:opendocument:xmlns:drawing:1.0";
-const FO: &str = "urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0";
 const FO_W3C: &str = "http://www.w3.org/1999/XSL/Format";
-const SVG: &str = "urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0";
 const SVG_W3C: &str = "http://www.w3.org/2000/svg";
 const XLINK: &str = "http://www.w3.org/1999/xlink";
-const META: &str = "urn:oasis:names:tc:opendocument:xmlns:meta:1.0";
-const DC: &str = "http://purl.org/dc/elements/1.1/";
 const TABLE: &str = "urn:oasis:names:tc:opendocument:xmlns:table:1.0";
 const CONFIG: &str = "urn:oasis:names:tc:opendocument:xmlns:config:1.0";
 
@@ -248,8 +46,11 @@ const STYLE_KEY: &[Name] = &[name(STYLE, "family"), name(STYLE, "name")];
 const STYLE_NAME: &[Name] = &[name(STYLE, "name")];
 const DRAW_NAME: &[Name] = &[name(DRAW, "name")];
 
-/// The length attributes the writer respells, each under every namespace the format spells it in: the ODF 1.4 `fo` and `svg`, and the pre-standard W3C ones
-/// They are [`Rules::lengths`], read as ODF reads a length, and never [`Rules::numbers`].
+/// The length attributes the writer respells, each under every namespace the format spells it in: the ODF 1.4 `fo` and `svg`, and the pre-standard
+/// W3C ones. They are [`Rules::lengths`], read as ODF reads a length, and never [`Rules::numbers`].
+/// The writers that respell them: `write/elements/frame.rs` and `write/elements/shapes.rs` (a frame, a centre form, a line's ends),
+/// `write/styling/stylemap.rs` (`LineWeight`, the text margins, the page), `write/splice/styles/markers.rs` (a line end's width),
+/// `write/paragraphs/runs.rs` and `write/paragraphs/text.rs` (indents, spacing, sizes).
 const LENGTH_ATTRIBUTES: &[Name] = &[
     name(SVG, "x"),
     name(SVG_W3C, "x"),
@@ -282,7 +83,7 @@ const LENGTH_ATTRIBUTES: &[Name] = &[
     name(DRAW, "marker-start-width"),
     name(DRAW, "marker-end-width"),
     // The percentages the odg notes list and the dash's lengths, which may be percentages of the stroke width: a
-    // percentage is a decimal number directly followed by `%`, so `75%` is `75.0%` and is not `76%` (ruling Call 22).
+    // percentage is a decimal number directly followed by `%`, so `75%` is `75.0%` and is not `76%`.
     name(DRAW, "opacity"),
     name(DRAW, "shadow-opacity"),
     name(STYLE, "text-scale"),
@@ -329,8 +130,11 @@ const LENGTH_ATTRIBUTES: &[Name] = &[
 /// looser reading of [`Rules::numbers`], in which `0.5` is `0.50` and `75%` is `75.0%`, and the unit must be the same.
 const NUMBER_ATTRIBUTES: &[Name] = &[name(SVG, "stroke-opacity"), name(SVG_W3C, "stroke-opacity")];
 
-/// The six containers of a drawing that are the same as none when they are empty (`docs/diacraft-format.md` 4.7), in the office namespace: see "Empty containers" in
-/// the [module documentation](self). `office:settings` is not one of them (ODF wants at least one set of settings in it), nor is the body.
+/// The six containers of a drawing that are the same as none when they are empty (`docs/diacraft-format.md` 4.7), in the office namespace.
+/// `office:settings` is not one of them (ODF wants at least one set of settings in it), nor is the body. The container applies the rule where a
+/// part's children are built (`Rules::absent_when_empty`), so it holds between two packages, a package and a flat file, and two flat files; a joined
+/// container that is still empty is then an absent one, and a name repeated among one element's children is left out only when every copy is empty.
+/// The tests are `integration-tests/crates/odg/it/compare/canon_empty.rs`.
 const EMPTY_CONTAINERS: &[Name] = &[
     name(OFFICE, "meta"),
     name(OFFICE, "scripts"),
@@ -340,7 +144,7 @@ const EMPTY_CONTAINERS: &[Name] = &[
     name(OFFICE, "master-styles"),
 ];
 
-/// The attributes that count as nothing wherever they stand (for the second): `office:version`, on the root of every part and of a flat
+/// The attributes that count as nothing wherever they stand: `office:version`, on the root of every part and of a flat
 /// document, and `manifest:version`, on the manifest's root and on its rows (the root row says the version of the document, an embedded object's row the version of the object). A writer
 /// of the model says the one version it writes, which is no fact about the drawing.
 const IGNORED_ATTRIBUTES: &[Name] = &[name(OFFICE, "version"), name(MANIFEST, "version")];
@@ -388,6 +192,7 @@ const SECTION_STYLE: &[Takes] = &[style_of("section")];
 const RUBY_STYLE: &[Takes] = &[style_of("ruby")];
 const LIST_STYLE: &[Takes] = &[Takes { element: name(ODF_TEXT_NAMESPACE, "list-style"), family: "" }];
 const PAGE_LAYOUT: &[Takes] = &[Takes { element: name(STYLE, "page-layout"), family: "" }];
+
 /// The seven data styles, which share one family of names: a name that two of them hold is not told.
 const DATA_STYLES: &[Takes] = &[
     Takes { element: name(NUMBER, "number-style"), family: "" },
@@ -398,6 +203,7 @@ const DATA_STYLES: &[Takes] = &[
     Takes { element: name(NUMBER, "boolean-style"), family: "" },
     Takes { element: name(NUMBER, "text-style"), family: "" },
 ];
+
 const NUM_LIST_FORMAT: &[Takes] = &[Takes { element: name(NUMBER, "num-list-format"), family: "" }];
 
 /// The names that are free ("producers may name automatic styles freely"): the automatic styles of a part or of a flat document, which are
@@ -510,14 +316,14 @@ const EXACT_INLINE: &[Name] = &[
 /// The attributes that say which thing an element is, among its siblings (`Rules::identified_by`): the name of a page, a layer, a shape or a table (`draw:name`,
 /// `table:name`), the identifier of a shape or a glue point (`draw:id`, `xml:id`), the name of a master page, a page layout, a list style or a setting (`style:name`,
 /// `config:name`) and the family of a default style (`style:family`). Source: ODF 1.4 Part 3, where each names the one thing among its siblings that an element is (a drawing's
-/// `draw:name`, `draw:id`, `xml:id`; the style families; `style:name`; a setting's `config:name`), and the rules of that a style, a face and a named
+/// `draw:name`, `draw:id`, `xml:id`; the style families; `style:name`; a setting's `config:name`), and the rule that a style, a face and a named
 /// definition are found by their names. They are what the check sets the children of one parent side by side by (a child put in or taken out is then one difference), and
 /// never what two children are the same by: every pair is compared in full.
 const IDENTIFIED_BY: &[Name] =
     &[name(DRAW, "name"), name(DRAW, "id"), name(XML, "id"), name(STYLE, "name"), name(STYLE, "family"), name(TABLE, "name"), name(CONFIG, "name")];
 
-/// The lists of the content check for OpenDocument: see the [module documentation](self) for each entry and its source. Every key is folded exactly: ODF
-/// names are compared as written.
+/// The lists of the content check for OpenDocument (`docs/diacraft-format.md` 4.5), each with its source on its constant. Every key is folded
+/// exactly: ODF names are compared as written. No attribute holds a prefix that a writer of ours changes, so the list of qualified values is empty.
 pub const CANON_RULES: Rules = Rules {
     keyed: &[
         Keyed { child: name(MANIFEST, "file-entry"), key: FULL_PATH, fold: KeyFold::Exact },
@@ -558,9 +364,6 @@ const MARKER_START: &str = "part-";
 /// and two names of a flat file never become one.
 const OWN_ATTRIBUTE_PREFIX: &str = "flat-";
 
-/// Whether the name of an attribute of a flat file's root is one that is given [`OWN_ATTRIBUTE_PREFIX`]: in no namespace (no prefix: a prefix is bound to a namespace,
-/// whatever it is called) and starting [`MARKER_START`], or [`OWN_ATTRIBUTE_PREFIX`] itself. The second is what makes the renaming one-to-one: the names that are renamed
-/// are exactly those that start `part-` or `flat-`, and what they become starts `flat-`, so no renamed name is another attribute's own.
 /// The label a refusal that no part is named for is given (a pass of the check's own that is past a limit).
 const COMPARED: &str = "the parts compared";
 /// The name the one part of a flat comparison is shown under.
@@ -615,20 +418,35 @@ fn is_meta_part(entry: &str) -> bool {
     entry == "meta.xml"
 }
 
+/// Whether the name of an attribute of a flat file's root is one that is given [`OWN_ATTRIBUTE_PREFIX`]: in no namespace (no prefix: a prefix is
+/// bound to a namespace, whatever it is called) and starting [`MARKER_START`], or [`OWN_ATTRIBUTE_PREFIX`] itself. The second is what makes the
+/// renaming one-to-one: the names that are renamed are exactly those that start `part-` or `flat-`, and what they become starts `flat-`, so no
+/// renamed name is another attribute's own. A renamed name is five bytes longer, so one within five bytes of the XML limit on an attribute is refused
+/// as one past it (`xml_too_complex`).
 fn starts_like_a_marker(key: &str) -> bool {
     !key.contains(':') && (key.starts_with(MARKER_START) || key.starts_with(OWN_ATTRIBUTE_PREFIX))
 }
 
 /// Whether the drawings in `a` and `b` have the same content, or what differs: each is a package or a flat `.fodg` (by its first bytes), read within
 /// `limits` (so one that cannot be read is an error, with its class), then compared by [`CANON_RULES`]. `shown` of the answer lists the first 200
-/// differences, with the part and a path of element names and positions, and no name a person chose. See the [module documentation](self) for what
-/// a flat file is compared as.
+/// differences, with the part and a path of element names and positions, and no name a person chose. When either side is flat, both are compared as
+/// the one flat document they read as (`docs/diacraft-format.md` 4.6). Besides what 4.8 says the check does not see, `xml:space` is not read, and an
+/// element that holds only white space differs from one whose only children are empty containers between white space: a false difference, never a
+/// false same.
 pub fn compare_content(a: &[u8], b: &[u8], limits: &Limits) -> Result<ContentDiff, OdgError> {
     compare_content_counted(a, b, limits, &mut Work::default())
 }
 
-/// [`compare_content`], adding what the comparison cost to `work`: `canon_steps` and `canon_bytes`, and `xml_events` for the XML read, for the
-/// tests that hold a cost to a count.
+/// [`compare_content`], adding what the comparison cost to `work`: `canon_steps` and `canon_bytes`, and `xml_events` for the XML read, for the tests
+/// that hold a cost to a count.
+///
+/// The container's cost is linear in the XML and `O(n log n)` in the siblings of one key set. Free names add one pass over each side's container of
+/// automatic styles, with a budget charged before anything is built (the container's weight, 64 MiB): 1.5 to 2.1 times the steps and 1.8 to 2.8 times
+/// the bytes, measured on 100,000 styles by `integration-tests/crates/odg/it/compare/canon_free_names_scale.rs`. The flat path builds one tree for
+/// each side (parsed, joined, written and parsed again: four times the side's XML, which the part and XML limits bound before anything is built), and
+/// makes a few passes over it. Measured by `canon_scale.rs` and `canon_hostile.rs` there: 7 steps for each declaration and each child of a root of
+/// 20,000 of each, 6.6 steps for each attribute of two joined containers of 20,000, and 32 steps for each element of a flat file of 16,384 styles
+/// against its package (1.4 times a package against a package).
 pub fn compare_content_counted(a: &[u8], b: &[u8], limits: &Limits, work: &mut Work) -> Result<ContentDiff, OdgError> {
     match (Form::of(a), Form::of(b)) {
         (Form::Package, Form::Package) => compare_packages(a, b, limits, work),
@@ -730,7 +548,7 @@ fn parse_manifest(bytes: &[u8], limits: &Limits, work: &mut Work) -> Result<El, 
     xml::parse_with_options(bytes, &limits.container.xml, ParseOptions { allow_external_doctype: true, ..ParseOptions::default() }, work)
 }
 
-/// The parts of one side that counts as absent ([`EMPTY_PARTS`]: an empty `settings.xml` or `meta.xml`), and the side's manifest written again without the rows
+/// The parts of one side that count as absent ([`EMPTY_PARTS`]: an empty `settings.xml` or `meta.xml`), and the side's manifest written again without the rows
 /// that name them (`None` when there is none to leave out, or the manifest does not parse: it is then compared as it is, and the row is a difference, never a false same).
 fn empty_parts<'p>(entries: &[Entry<'p>], limits: &Limits, work: &mut Work) -> (Vec<&'p str>, Option<Vec<u8>>) {
     let gone: Vec<&'p str> = entries.iter().filter(|e| part_holds_nothing(e, &CANON_RULES, &limits.container.xml, work)).map(|e| e.name).collect();
@@ -758,7 +576,7 @@ fn empty_parts<'p>(entries: &[Entry<'p>], limits: &Limits, work: &mut Work) -> (
     }
 }
 
-/// The manifest rows of each side that counts as nothing, and each side's manifest written again without them (`None` for a side with none to leave out, or a manifest that
+/// The manifest rows of each side that count as nothing, and each side's manifest written again without them (`None` for a side with none to leave out, or a manifest that
 /// does not parse: it is then compared as it is, and every row is a difference, never a false same). A row is left out of a side's manifest when **the other side's manifest has no row
 /// of its path** and either:
 /// - it names an **entry that only this side holds**, a file or a folder: the row says what the entry says, and the entry is the difference (the thumbnail the writer wrote, the file of
@@ -786,16 +604,6 @@ fn derived_rows(a: &[Entry<'_>], b: &[Entry<'_>], limits: &Limits, work: &mut Wo
     (rewritten(&mut ra, &gone_a, work), rewritten(&mut rb, &gone_b, work))
 }
 
-/// One side's manifest rows (each full path, and the media type it states, `None` for none) and the names of its entries and the folders they stand under.
-struct Side<'e> {
-    rows: HashMap<String, Option<String>>,
-    names: HashSet<&'e str>,
-    folders: HashSet<&'e str>,
-}
-
-impl<'e> Side<'e> {
-    fn of(root: &El, entries: &[Entry<'e>]) -> Side<'e> {
-    fn derived(&self, other: &Side<'_>) -> HashSet<String> {
 /// The manifest `root` written again without the rows of the paths `gone`, or `None` when there are none to leave out or it cannot be written.
 fn rewritten(root: &mut El, gone: &HashSet<String>, work: &mut Work) -> Option<Vec<u8>> {
     if gone.is_empty() {
@@ -851,15 +659,6 @@ fn rank_in_part(part: &str, local: &str) -> Option<usize> {
     holds.then_some(rank)
 }
 
-struct Scopes {
-    bound: HashMap<String, Vec<String>>,
-}
-
-    fn enter(&mut self, el: &El) -> Vec<String> {
-    fn enter_all(&mut self, el: &El) {
-    fn leave(&mut self, pushed: Vec<String>) {
-    fn element<'n>(&self, name: &'n str) -> (&str, &'n str) {
-    fn attribute<'n>(&self, name: &'n str) -> (&str, &'n str) {
 fn is_declaration(key: &str) -> bool {
     key == "xmlns" || key.starts_with("xmlns:")
 }
@@ -888,29 +687,6 @@ fn put(buckets: &mut [Vec<Node>], rank: usize, node: Node) {
     }
 }
 
-/// What the check may add to one side beyond what the side holds, in bytes: a picture a part names, and a declaration put on a child that moves out of its
-/// part's root. Charged before anything is made, so that a file that names one large picture a million times, or whose root binds a prefix to a long address
-/// that a hundred thousand children use, is refused in words (`too_much_xml`) and not expanded. A quarter of the container's cap on one part (64 MiB by default).
-struct Added {
-    left: u64,
-    max: u64,
-}
-
-impl Added {
-    fn of(limits: &Limits) -> Added {
-    fn charge(&mut self, n: usize) -> Result<(), OdgError> {
-/// The package whose entries an `xlink:href` names (none for a flat file), and what the pictures may add.
-struct Pictures<'p, 'a> {
-    package: Option<&'p Package>,
-    added: &'a mut Added,
-}
-
-impl Pictures<'_, '_> {
-    fn charge(&mut self, n: usize) -> Result<(), OdgError> {
-        self.added.charge(n)
-    }
-}
-
 /// The entry an `href` names, with its bytes: percent-decoded with a leading `./` dropped, else as written (as the reader).
 fn entry_named<'p>(package: &'p Package, href: &str) -> Option<(String, &'p [u8])> {
     let decoded = percent_decode(href);
@@ -922,11 +698,11 @@ fn entry_named<'p>(package: &'p Package, href: &str) -> Option<(String, &'p [u8]
     package.part(plain).map(|bytes| (plain.to_owned(), bytes))
 }
 
-/// The media type of a picture the way `write/convert.rs` writes it into a flat file: the manifest's row for the entry when it has a type, else the type the
-/// bytes' own signature says (never the name's), else `application/octet-stream`.
+/// The media type of a picture the way `write/splice/package/convert.rs` writes it into a flat file: the manifest's row for the entry when it has a
+/// type, else the type the bytes' own signature says (never the name's), else `application/octet-stream`.
 fn media_of<'p>(package: &'p Package, name: &str, bytes: &[u8]) -> &'p str {
     let row = package.manifest().entry(name).and_then(|row| row.media_type.as_deref()).filter(|media| !media.is_empty());
-    row.unwrap_or_else(|| crate::picturetype::picture_kind(bytes).map_or("application/octet-stream", |kind| kind.media))
+    row.unwrap_or_else(|| crate::package::picturetype::picture_kind(bytes).map_or("application/octet-stream", |kind| kind.media))
 }
 
 /// `office:binary-data` as the picture's bytes: base64 read with white space skipped and written without line breaks. Text that is not base64 is left as
@@ -954,9 +730,9 @@ fn canonical_data(el: &mut El, pictures: &mut Pictures<'_, '_>, work: &mut Work)
 
 /// A `draw:image` or `draw:fill-image` is its picture's bytes.
 /// * In **a flat file** an `xlink:href` beside inline data is ignored: it is dropped.
-/// * In **a package** the reader follows the href whatever the element holds (`read/shapes.rs`), so the href wins. One that names an entry of the package is replaced by
+/// * In **a package** the reader follows the href whatever the element holds (`read/elements/shapes.rs`), so the href wins. One that names an entry of the package is replaced by
 ///   that entry as inline data, charged by the base64 it makes, and the data beside it (which the reader never looks at) is removed; and a `draw:image` that states no
-///   `draw:mime-type` is given the one `write/convert.rs` writes for it ([`media_of`]), so that a flat file written by a producer of ours is the same (ruling Call 23: the
+///   `draw:mime-type` is given the one `convert.rs` writes for it ([`media_of`]), so that a flat file written by a producer of ours is the same (the
 ///   media type is content). One that names no entry (an address, a missing file) is kept as an attribute, with the data beside it, so that it differs from any flat
 ///   file's picture.
 ///
@@ -1068,7 +844,7 @@ fn flat_document(bytes: &[u8], limits: &Limits, work: &mut Work) -> Result<El, O
     let mut scopes = Scopes::default();
     scopes.enter(&root);
     if scopes.element(&root.name) != (OFFICE, "document") {
-        return Err(OdgError::UnexpectedFlatRoot { root: crate::report::shown(&root.name) });
+        return Err(OdgError::UnexpectedFlatRoot { root: crate::report::shown_plain(&root.name) });
     }
     // A flat file has no place for the markers of a package's joined root: its own root attribute that starts like one is renamed, so that it can never be one.
     for (key, _) in &mut root.attrs {
@@ -1183,8 +959,6 @@ fn items_of(root: &El) -> usize {
     items
 }
 
-struct Faces {
-    fn repeats(&mut self, child: &El) -> bool {
 /// A flat file's one container of faces holds each face once: a face written twice exactly is one.
 fn drop_repeated_faces(container: &mut El) {
     let mut faces = Faces::default();
@@ -1223,10 +997,10 @@ fn name_key(child: &El, scopes: &mut Scopes) -> Option<u64> {
 /// and never a false same. With `faces`, a face that is written exactly as one before it, in the same context of declarations, is that one (a face declared in
 /// both parts is one; so is a face written twice in one part).
 ///
-/// **A name that both parts hold is a clash** (`clash` of the answer): a child of a later part with the `style:name` (and `style:family`) of a child of an earlier
-/// part, a face that is not that face, an automatic style of the same name in both. The package reader gives the content its own part's, while a flat file's one
-/// container is read first-come, and `write/convert.rs` refuses to join them (`names_are_disjoint`); no flat file is the same as such a package, and the caller
-/// says so.
+/// **A name that both parts hold is a clash** (`clash` of the answer): a child of a later part with the `style:name` (and `style:family`) of a child
+/// of an earlier part, a face that is not that face, an automatic style of the same name in both. The package reader gives the content its own
+/// part's, while a flat file's one container is read first-come, and `convert.rs` refuses to join them (`names_are_disjoint`); no flat file is the
+/// same as such a package, and the caller says so.
 fn join(pieces: Vec<Node>, faces: bool, added: &mut Added, work: &mut Work) -> Result<Joined, OdgError> {
     let mut out: Vec<El> = Vec::new();
     let mut clash = false;
@@ -1298,19 +1072,18 @@ fn join(pieces: Vec<Node>, faces: bool, added: &mut Added, work: &mut Work) -> R
     Ok(Joined { nodes: out.into_iter().map(Node::El).collect(), clash })
 }
 
-/// The document a package says: see the [module documentation](self).
+/// The one flat document a package reads as (`docs/diacraft-format.md` 4.6), each package read within half of what a comparison holds ([`halved`]):
+/// its four XML parts parsed with one budget of items between them (`package::package_parts`), the two shared children joined with `styles.xml`'s
+/// first ([`join`]), an attribute of a part's root or a name both parts hold put on the root under a marker ([`ROOT_ATTRIBUTE_MARKER`],
+/// [`NAME_CLASH_MARKER`]), and each picture an `xlink:href` names put in as its bytes ([`picture_element`]).
 fn package_document(bytes: &[u8], limits: &Limits, work: &mut Work) -> Result<El, OdgError> {
     let limits = &halved(limits);
     let package = read_package(bytes, limits, work, false, Inflate::All)?;
-                let joined = join(bucket, true, &mut added, work)?;
-                let joined = join(bucket, false, &mut added, work)?;
-    let mut attrs = vec![("xmlns:office".to_owned(), OFFICE.to_owned())];
-    if !versions.is_empty() {
-        attrs.push(("office:version".to_owned(), versions.join("|")));
-    for (i, text) in leftovers.into_iter().enumerate() {
-        attrs.push((format!("{ROOT_ATTRIBUTE_MARKER}{i}"), text));
+    let mut parts = package::package_parts(&package, limits, work)?;
+    let (children, clashes) = package::join_parts(std::mem::take(&mut parts.ranked), &mut parts.added, work)?;
+    let attrs = package::package_attrs(&package, &parts, &clashes);
     let mut root = El { name: DOCUMENT.to_owned(), attrs, children };
-    let mut pictures = Pictures { package: Some(&package), added: &mut added };
+    let mut pictures = Pictures { package: Some(&package), added: &mut parts.added };
     pictures_of(&mut root, 0, &mut Scopes::default(), &mut pictures, work)?;
     Ok(root)
 }
@@ -1342,5 +1115,5 @@ fn compare_flat(a: &[u8], form_a: Form, b: &[u8], form_b: Form, limits: &Limits,
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../unit-tests/crates/odg/src/compare/canon/tests.rs"]
+mod tests;

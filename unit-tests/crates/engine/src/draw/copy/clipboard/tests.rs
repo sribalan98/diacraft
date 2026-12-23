@@ -30,6 +30,32 @@ fn a_copy_keeps_no_id_of_the_shape_it_was_copied_from_and_every_other_attribute(
     assert_eq!(copied_raw(&plain), plain);
 }
 
+/// The cost of reading what a copy's formulas name, counted: a formula that names a shape by `ID` is read by the parser once or twice, and no other formula is.
+#[test]
+fn a_paste_of_4_096_shapes_reads_each_formula_that_names_a_shape_twice_at_most_and_no_other() {
+    use diacraft_testkit::build::{DocBuilder, PageBuilder, ShapeBuilder};
+    const SHAPES: u32 = 4_096;
+    let mut page = PageBuilder::new();
+    for i in 0..SHAPES {
+        let shape = ShapeBuilder::new(i + 1)
+            .cell("PinX", &(1.0 + f64::from(i % 64)).to_string())
+            .cell("PinY", &(1.0 + f64::from(i / 64)).to_string())
+            .cell("Width", "1")
+            .cell("Height", "1")
+            .formula("LocPinX", "Width*0.5", "0.5")
+            .formula("LocPinY", "Sheet.1!Height*0.5", "0.5");
+        page = page.shape(shape);
+    }
+    let built = DocBuilder::new().page(1, page).build();
+    let mut session = crate::Session::with_test_document(built).unwrap();
+    let ids: Vec<u32> = (1..=SHAPES).collect();
+    session.execute("edit.copy", &serde_json::json!({"ids": ids})).unwrap();
+    crate::tally::draw::reset();
+    session.execute("edit.paste", &serde_json::json!({})).unwrap();
+    let (parsed, naming) = (crate::tally::draw::formulas_parsed(), usize::try_from(SHAPES).unwrap());
+    assert!((naming..=2 * naming).contains(&parsed), "{parsed} formulas parsed for {naming} that name a shape");
+}
+
 #[test]
 fn a_clipboard_clone_shares_what_it_holds_and_counts_its_own_pastes() {
     let contents = Contents {
@@ -54,6 +80,7 @@ fn a_clipboard_clone_shares_what_it_holds_and_counts_its_own_pastes() {
     assert!(clip.is_empty());
     assert_eq!(clip.bounds(), (0.0, 0.0, 1.0, 1.0));
 }
+
 #[test]
 fn the_groups_above_a_shape_are_found_in_one_walk_outermost_first_and_a_bad_path_finds_none() {
     use crate::draw::{drop_shape, group_shapes};
@@ -120,6 +147,7 @@ fn with_ids(id: u32, name: &str, unique: &str, base: &str) -> Arc<Master> {
 
 #[test]
 fn a_built_in_master_held_with_the_unique_id_of_0_2_3_is_the_drawings_master_of_the_same_base_id() {
+    // A built-in master in a drawing may hold a `UniqueID` that is its `BaseID`'s text, or another one: the two are one master by the `BaseID`.
     let spec = crate::stencil::find_master("process").unwrap();
     // The `BaseID` the drawing's master holds: a master with a US and a metric size has its US variant's in a US drawing.
     let base = spec.guid_for(crate::stencil::Units::Us);

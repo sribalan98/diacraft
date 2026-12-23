@@ -1,15 +1,11 @@
-//! DiaCraft's 20 named dash styles: the approved recipes of the two 0.2.6 connector line-style boards, rebuilt as dash arrays.
-//! The designs are DiaCraft's own, drawn with AI help from the project's own prompts and rebuilt here in Rust; `docs/design/decorative-sets/0.2.6/connector-implementation.md` has a
-//! provenance row for each.
+//! DiaCraft's 20 named dash styles: the recipes of the two connector line-style boards, rebuilt as dash arrays.
 //!
-//! **An array is marks and gaps in line weights**, alternating, and starts with a mark at the first vertex (phase zero). A mark is the length **drawn along the path**: a round cap then adds
-//! half a weight past each end of it, as an SVG `stroke-dasharray` and the recipe boards do, and a flat (butt) cap adds nothing. So `[2, 4]` with round caps shows as three weights of ink and
-//! three of paper. A dash restarts at each `MoveTo` and runs on around corners (our rule), which is what stroking one path with a dash list does.
-//!
-//! **How a shape carries a style** (a DiaCraft rule; `docs/editing-commands.md`). The shape holds three things: `LinePattern` as a built-in **stand-in** (a row of the table, which other
-//! programs draw), `LineCap` as the style's cap, and the `User` row `DiaCraftDash` with the style's id. **The cells win**: the style is drawn only while `LinePattern` reads the stand-in. Choosing
-//! another pattern, no line or a theme's ends it, and `shape.format`'s `pattern` clears the row even for the stand-in's own number. A person may change the cap: the marks and gaps are then
-//! converted so that the mark as seen keeps its length (the rule gives the built-in lists).
+//! The designs are DiaCraft's own, drawn with AI help from the project's own prompts and rebuilt here in Rust; each has a provenance row in
+//! `ATTRIBUTION.md`. An array is marks and gaps in line weights, alternating, starting with a
+//! mark at the first vertex. A mark is the length drawn along the path: a round cap adds half a weight past each end, as an SVG
+//! `stroke-dasharray` and the boards do, and a flat cap adds nothing, so `[2, 4]` with round caps shows three weights of ink and three of
+//! paper. A dash restarts at each `MoveTo` and runs on around corners (DiaCraft's rule). How a shape
+//! carries a style, and why the cells win, is in `docs/commands/format.md` ([`DASH_ROW`], [`DashStyle::stand_in`]).
 
 /// The cap a style is drawn with, as `LineCap` holds it: 0 round, 1 flat (butt).
 pub const ROUND: u8 = 0;

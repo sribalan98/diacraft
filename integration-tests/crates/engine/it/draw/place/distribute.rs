@@ -1,4 +1,4 @@
-//! Distribute (`shape.distribute`, with and without `guides`; in and its vectors, and `docs/editing-commands.md`):
+//! Distribute (`shape.distribute`, with and without `guides`; in and its vectors, and `docs/commands/shapes.md`):
 //! three or more shapes spaced evenly between the outermost two, and the guides that hold them there.
 //!
 //! Numbers are paper inches on a page of the default scale. A shape is a rectangle put by its box, so the numbers read straight off the vectors.
@@ -8,13 +8,13 @@ use diacraft_engine::draw::shape_corners;
 use diacraft_engine::{EngineError, Session};
 use serde_json::{Value, json};
 
-use crate::edit::{doc, drop_shape, id_of, num};
+use crate::draw::shapes::edit::{doc, drop_shape, id_of, num};
 use crate::{blank_session, check_session, run, snapshot};
+
+const TOL: f64 = 1.0e-7;
 
 /// The box of a shape on page 1: (left, bottom, right, top).
 type B = (f64, f64, f64, f64);
-
-const TOL: f64 = 1.0e-7;
 
 fn near(a: f64, b: f64) -> bool {
     (a - b).abs() < TOL
@@ -625,4 +625,88 @@ fn a_page_that_cannot_hold_a_guide_for_each_shape_refuses_and_changes_nothing() 
     }
     let words = refused(&mut s, &json!({"ids": ids, "how": "space_across", "guides": true}));
     assert!(words.contains("at most"), "{words}");
+}
+
+/// All the guides of a distribution moved by one offset, as a drag of the selected guides moves them, are still a set: the inner guide goes with the outer two and keeps its formula, so
+/// an outer guide moved after it spaces it again. Catches a move that writes a number into the inner guide because it is named before the last one.
+#[test]
+fn the_guides_of_a_distribution_moved_together_are_still_a_set() {
+    let (mut s, [_, b, _], _, r) = guided_v65("center");
+    let made = ids_of(&r["guides"]);
+    run(&mut s, "guide.move", json!({"page": 1, "ids": made, "dx": 1.0, "dy": 0.0}));
+    let at: Vec<f64> = guides(&mut s).iter().map(|g| g.2).collect();
+    assert!(at.iter().zip([2.5, 5.0, 7.5]).all(|(g, w)| near(*g, w)), "{at:?}");
+    run(&mut s, "guide.move", json!({"id": made[2], "at": 9.5}));
+    assert!(near(guides(&mut s)[1].2, 6.0), "the inner guide is halfway between the outer two: {:?}", guides(&mut s));
+    assert!(near(middle_of(&s, b).0, 6.0), "and B is on it: {:?}", middle_of(&s, b));
+}
+
+/// The `PinX` formula of a guide on the first page, when it has one.
+fn inner_pin_formula(s: &Session, id: u32) -> Option<String> {
+    doc(s).page(1)?.shapes.iter().find(|sh| sh.id == id)?.sheet.cell("PinX").and_then(|c| c.formula.text().map(str::to_owned))
+}
+
+/// The guides of a distribution moved together in every order of the three are a set: the same places, and the same formula on the inner guide.
+#[test]
+fn the_guides_of_a_distribution_moved_together_keep_their_places_and_formula_in_every_order() {
+    let mut seen: Option<(Vec<f64>, Option<String>)> = None;
+    for order in [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]] {
+        let (mut s, [_, b, _], _, r) = guided_v65("center");
+        let made = ids_of(&r["guides"]);
+        let ids: Vec<u32> = order.iter().map(|i| made[*i]).collect();
+        let before = inner_pin_formula(&s, made[1]);
+        assert!(
+            before.as_ref().is_some_and(|f| f.contains(&format!("Sheet.{}!", made[0])) && f.contains(&format!("Sheet.{}!", made[2]))),
+            "{order:?}: {before:?}"
+        );
+        run(&mut s, "guide.move", json!({"page": 1, "ids": ids, "dx": 1.0, "dy": 0.0}));
+        let at: Vec<f64> = guides(&mut s).iter().map(|g| g.2).collect();
+        assert!(at.iter().zip([2.5, 5.0, 7.5]).all(|(g, w)| near(*g, w)), "{order:?}: {at:?}");
+        let after = inner_pin_formula(&s, made[1]);
+        assert_eq!(after, before, "{order:?}: the inner guide keeps its formula");
+        run(&mut s, "guide.move", json!({"id": made[2], "at": 9.5}));
+        assert!(near(guides(&mut s)[1].2, 6.0), "{order:?}: the inner guide still follows the outer two: {:?}", guides(&mut s));
+        assert!(near(middle_of(&s, b).0, 6.0), "{order:?}: and B is on it: {:?}", middle_of(&s, b));
+        let seen_now = (at, after);
+        match &seen {
+            Some(first) => assert_eq!(first, &seen_now, "{order:?}: the same places and formula as the first order"),
+            None => seen = Some(seen_now),
+        }
+    }
+}
+
+/// The inner guide follows both outer guides: moved with the first alone it is written a number, whichever of the pair is named first, and stays where it moved.
+#[test]
+fn moving_the_first_and_the_inner_guide_without_the_last_writes_the_inner_guide_a_number() {
+    for order in [[0, 1], [1, 0]] {
+        let (mut s, [_, b, _], _, r) = guided_v65("center");
+        let made = ids_of(&r["guides"]);
+        let ids: Vec<u32> = order.iter().map(|i| made[*i]).collect();
+        run(&mut s, "guide.move", json!({"page": 1, "ids": ids, "dx": 1.0, "dy": 0.0}));
+        let at: Vec<f64> = guides(&mut s).iter().map(|g| g.2).collect();
+        assert!(at.iter().zip([2.5, 5.0, 6.5]).all(|(g, w)| near(*g, w)), "{order:?}: {at:?}");
+        let inner = doc(&s).page(1).unwrap().shapes.iter().find(|sh| sh.id == made[1]).unwrap();
+        assert!(
+            inner.sheet.cell("PinX").is_some_and(|c| c.formula.text().is_none()),
+            "{order:?}: the inner guide has a number: {:?}",
+            inner.sheet.cell("PinX")
+        );
+        run(&mut s, "guide.move", json!({"id": made[2], "at": 9.5}));
+        assert!(near(guides(&mut s)[1].2, 5.0), "{order:?}: the inner guide stays where it moved: {:?}", guides(&mut s));
+        assert!(near(middle_of(&s, b).0, 5.0), "{order:?}: and B stays on it: {:?}", middle_of(&s, b));
+    }
+}
+
+/// A guide point and a line guide moved together each go by the offset of its own: both pins of the point, and the line across its own direction only.
+#[test]
+fn a_guide_point_and_a_line_guide_moved_together_each_go_by_their_own_offset() {
+    let mut s = blank_session();
+    let point = u32::try_from(run(&mut s, "guide.add", json!({"page": 1, "x": 2.0, "y": 3.0}))["id"].as_u64().unwrap()).unwrap();
+    let line = u32::try_from(run(&mut s, "guide.add", json!({"page": 1, "orientation": "vertical", "at": 4.0}))["id"].as_u64().unwrap()).unwrap();
+    let moved = run(&mut s, "guide.move", json!({"page": 1, "ids": [line, point], "dx": 1.0, "dy": 2.0}));
+    assert_eq!(moved["moved"], json!(true), "{moved}");
+    let listed = run(&mut s, "guide.list", json!({"page": 1}));
+    assert_eq!(listed["guides"], json!([{"id": line, "orientation": "vertical", "at": 5.0}]), "{listed}");
+    assert_eq!(listed["points"], json!([{"id": point, "x": 3.0, "y": 5.0}]), "{listed}");
+    assert_eq!(check_session(&s), Ok(()));
 }

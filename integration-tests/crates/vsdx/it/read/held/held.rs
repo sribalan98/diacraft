@@ -1,4 +1,4 @@
-//! What the reader holds beside the model's own fields (the native format's design, section 4.2): every part of the package that no field of
+//! What the reader holds beside the model's own fields: every part of the package that no field of
 //! the model rebuilds, the relationships the writer cannot make for itself, the content-type rows no part needs, the rest of the property parts, `windows.xml`,
 //! the part names of the pages and masters, and the elements and attributes of each place the reader types and gives no slot to.
 //!
@@ -14,9 +14,9 @@ use diacraft_opc::Package;
 use diacraft_testkit::package::{NS_2012, NS_R, OD, PK, PageSpec, Pkg, VIS, VsdxBuilder};
 use diacraft_vsdx::{OriginalBytes, WriteOptions, read, write_with};
 
-use crate::drops::Kind;
-use crate::emit::{el, to_xml};
+use crate::read::reader::drops::Kind;
 use crate::read_ok;
+use crate::support::emit::{el, to_xml};
 
 const MS: &str = "http://schemas.microsoft.com/office/2006/relationships/"; // brand-ok: a URI the format defines
 const MS_UI: &str = "http://schemas.microsoft.com/office/2007/relationships/ui/extensibility"; // brand-ok: a URI the format defines
@@ -61,6 +61,7 @@ pub(crate) const PLACES: &[Place] = &[
 /// names DiaCraft as the writer. The figures were first those of the save before the reader held anything. They moved by 28 bytes when the two
 /// data set lists of the fixture were given a namespace that is not the format's, so that the reader still holds them as bytes.
 const UNEDITED_SAVE: (usize, u32) = (9245, 171738540);
+
 // ------------------------------------------------------------------------------------------------------------------- the properties
 
 /// A custom property as the test compares it: its name, its type, its value and its other attributes.
@@ -115,7 +116,8 @@ fn text_of(rest: &Kept) -> String {
     dump(rest)
 }
 
-/// A package that holds each kind of part section 4.2 lists, in the places the format puts them.
+/// A package that holds media, embedded objects, custom XML, comments, data, validation, extensions, a macro project, the thumbnail, a ribbon part,
+/// signatures and a part nothing names, in the places the format puts them.
 pub(crate) fn everything_package() -> Vec<u8> {
     let foreign = r#"<Shape ID="1" Type="Foreign"><ForeignData ForeignType="Bitmap"><Rel r:id="rId1"/></ForeignData></Shape><Shape ID="2" Type="Foreign"><ForeignData ForeignType="Object" ObjectType="2"><Rel r:id="rId2"/></ForeignData></Shape>"#;
     let page = PageSpec::new(1, "P")
@@ -212,6 +214,14 @@ fn every_unmodelled_part_is_held_with_its_rels_and_bytes() {
     .map(str::to_owned)
     .collect();
     assert_eq!(held_names(&doc), expected);
+    rebuilt_parts_are_not_held(&doc);
+    held_parts_keep_the_package_bytes_and_types(&doc, &bytes);
+    held_part_relationships_are_their_own(&doc);
+    held_report_counts_the_parts_and_their_bytes(&doc, &report);
+    the_page_shows_both_pictures(&doc);
+}
+
+fn rebuilt_parts_are_not_held(doc: &Document) {
     // What the model rebuilds is not held: the document, the indexes, the pages, the pictures it loaded, the property parts.
     for part in [
         DOC,
@@ -223,16 +233,19 @@ fn every_unmodelled_part_is_held_with_its_rels_and_bytes() {
         "/docProps/core.xml",
         "/docProps/app.xml",
     ] {
-        assert!(held(&doc, part).is_none(), "{part} is the model's, and is not held");
+        assert!(held(doc, part).is_none(), "{part} is the model's, and is not held");
     }
+}
+
+fn held_parts_keep_the_package_bytes_and_types(doc: &Document, bytes: &[u8]) {
     // The package's bytes, exactly, and the content type and role of each.
-    let pkg = Package::read(&bytes, &diacraft_opc::Limits::default()).unwrap();
+    let pkg = Package::read(bytes, &diacraft_opc::Limits::default()).unwrap();
     for part in doc.parts.iter() {
         assert_eq!(part.format, Format::Vsdx);
         assert_eq!(&*part.bytes, pkg.part(&part.name).unwrap(), "{}", part.name);
     }
     let kinds = |name: &str| -> (String, PartRole) {
-        let p = held(&doc, name).unwrap_or_else(|| panic!("{name} is held"));
+        let p = held(doc, name).unwrap_or_else(|| panic!("{name} is held"));
         (p.media_type.to_string(), p.role)
     };
     assert_eq!(kinds("/visio/embeddings/oleObject1.bin"), (CT_OLE.to_owned(), PartRole::Embedding));
@@ -246,20 +259,29 @@ fn every_unmodelled_part_is_held_with_its_rels_and_bytes() {
     assert_eq!(kinds("/docProps/thumbnail.emf"), ("image/x-emf".to_owned(), PartRole::Thumbnail));
     assert_eq!(kinds("/_xmlsignatures/origin.sigs").1, PartRole::Signature);
     assert_eq!(kinds("/_xmlsignatures/sig1.xml").1, PartRole::Signature);
+}
+
+fn held_part_relationships_are_their_own(doc: &Document) {
     // The relationships from a held part are its own, with the id, type and target as written.
-    let ole = held(&doc, "/visio/embeddings/oleObject1.bin").unwrap();
+    let ole = held(doc, "/visio/embeddings/oleObject1.bin").unwrap();
     assert_eq!(ole.rels.len(), 1);
     assert_eq!(
         (&*ole.rels[0].source, &*ole.rels[0].id, &*ole.rels[0].kind, &*ole.rels[0].target, ole.rels[0].external),
         ("/visio/embeddings/oleObject1.bin", "rId1", &*format!("{OD}image"), "../media/image2.emf", false)
     );
-    assert_eq!(held(&doc, "/visio/vbaProject.bin").unwrap().rels.len(), 1);
-    assert_eq!(held(&doc, "/visio/solutions/solutions.xml").unwrap().rels.len(), 1);
-    assert!(held(&doc, "/extra/blob.dat").unwrap().rels.is_empty());
+    assert_eq!(held(doc, "/visio/vbaProject.bin").unwrap().rels.len(), 1);
+    assert_eq!(held(doc, "/visio/solutions/solutions.xml").unwrap().rels.len(), 1);
+    assert!(held(doc, "/extra/blob.dat").unwrap().rels.is_empty());
+}
+
+fn held_report_counts_the_parts_and_their_bytes(doc: &Document, report: &diacraft_vsdx::ReadReport) {
     // The report says how much is held, and the sum of the held bytes is the parts' bytes.
     assert_eq!(report.held_parts, doc.parts.len());
     assert_eq!(report.held_bytes, doc.parts.iter().map(|p| p.bytes.len() as u64).sum::<u64>());
     assert_eq!(report.skipped_counts.values().sum::<u64>(), 0, "nothing is skipped: {:?}", report.skipped_counts);
+}
+
+fn the_page_shows_both_pictures(doc: &Document) {
     // The model has the two pictures the page showed, by the parts they came from.
     let page = doc.pages.get(0).unwrap();
     let pictures: Vec<String> = page.shapes.iter().filter_map(|s| s.foreign.as_ref()?.picture.as_ref().map(|m| m.part.to_string())).collect();
@@ -675,7 +697,6 @@ fn a_style_without_an_id_a_page_without_an_id_and_a_master_shortcut_are_held_in_
     assert!(text.contains("[after 1] <n><MasterShortcut ID=\"9\" ShortcutURL=\"u\"/></n>"), "{text}");
     assert!(text.contains("[after 1] <n><Master NameU=\"no id\"/></n>"), "{text}");
 }
-
 
 #[test]
 fn an_unedited_splice_save_is_byte_identical_as_before() {

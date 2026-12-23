@@ -1,5 +1,18 @@
 //! Drawing a page off the UI thread, so the window never waits for a picture.
 //!
+//! The window sends a [`Job`] (a page, a view of it and the limits to draw within) and later takes back a [`Done`]. The worker thread owns
+//! the drawer and builds it there, so the machine's fonts are scanned off the window's thread ([`MakeDrawer`]); it draws only the newest
+//! job when several wait, stops between shapes a job that a newer request has made pointless ([`RenderWorker::submit`]), turns a panic
+//! in drawing into the answer's error, and makes the egui image too, so the window's thread only uploads it. Where a thread cannot be
+//! had (the web) or a test wants the order of events fixed, the same drawer runs inline ([`RenderWorker::inline`]), and the answer
+//! waits for the next [`RenderWorker::poll`]. The shape follows VectorCraft's render worker (`docs/provenance.md`).
+
+mod done;
+mod renderer_drawer;
+
+pub use done::Done;
+
+use renderer_drawer::RendererDrawer;
 
 use std::collections::VecDeque;
 use std::sync::Arc;
@@ -11,6 +24,7 @@ use diacraft_engine::doc::Document;
 use diacraft_engine::guard;
 use diacraft_engine::measure::SharedFonts;
 use diacraft_fonts::FontDb;
+use diacraft_render::{Cancel, Limits, Rendered, Renderer, View};
 use egui::ColorImage;
 use web_time::Instant;
 
@@ -42,7 +56,7 @@ pub trait Drawer: Send {
 
 /// What the window tells the thread.
 enum Msg {
-    Draw(Job),
+    Draw(Box<Job>),
     /// Everything asked for before this is of a document that is gone: drop what is kept for it.
     ClearCaches,
 }
@@ -119,6 +133,7 @@ impl RenderWorker {
     }
 
     /// Whether pictures are drawn on the calling thread (the web, which has no thread to give), so that a slow one is a frozen window.
+    pub(crate) fn is_inline(&self) -> bool {
         matches!(self.mode, Mode::Inline { .. })
     }
 
@@ -132,7 +147,7 @@ impl RenderWorker {
         match &mut self.mode {
             Mode::Thread { jobs, .. } => {
                 // The thread is gone only if the process is ending; there is then nobody to draw for.
-                let _ = jobs.send(Msg::Draw(job));
+                let _ = jobs.send(Msg::Draw(Box::new(job)));
             }
             Mode::Inline { drawer, done } => {
                 let answer = draw_guarded(drawer.as_mut(), &job);
@@ -167,6 +182,7 @@ impl RenderWorker {
 /// of the page, the one of the Print view's sheets, a print, and the commits that measure text for the blocks the renderer draws (the engine's
 /// `measure` module). Nothing is read from the machine here. The faces may still be being read when the window opens: the drawer is made on the
 /// worker's thread, which waits for them there, so the window never does.
+pub(crate) fn shared_drawer(fonts: SharedFonts) -> MakeDrawer {
     Box::new(move || Box::new(RendererDrawer::new(Renderer::with_shared_fonts(fonts.get()))))
 }
 
@@ -212,3 +228,5 @@ fn make_image(rendered: &mut Rendered) -> (Option<ColorImage>, usize) {
 }
 
 #[cfg(test)]
+#[path = "../../../../unit-tests/crates/ui-egui/src/canvas/render_worker/tests.rs"]
+mod tests;

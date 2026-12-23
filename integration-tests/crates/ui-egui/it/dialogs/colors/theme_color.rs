@@ -9,10 +9,12 @@ use diacraft_engine::formatting::{Rgb, ShapeLook, look_of};
 use diacraft_render::{Rendered, Renderer};
 use diacraft_ui_egui::DiacraftApp;
 use diacraft_ui_egui::render_worker::{Drawer, Job, MakeDrawer, bundled_drawer};
+use egui::accesskit::Role;
 use egui::{Key, Modifiers};
+use egui_kittest::kittest::{By, NodeT, Queryable};
 use serde_json::{Value, json};
 
-use crate::editing::{click_at, edit_window, key, three_shapes, type_text};
+use crate::edit::text::editing::{click_at, edit_window, key, three_shapes, type_text};
 use crate::support::{Rest, Window, click, elements_named, fast_window, move_to, run_command};
 
 const WIDE: [f32; 2] = [1280.0, 900.0];
@@ -613,4 +615,102 @@ fn a_page_past_the_budget_has_no_preview_and_says_why_once() {
     let words = w.state().window_state()["themePreview"]["refused"].as_str().unwrap_or_default().to_owned();
     assert!(words.contains("more than") && words.contains("apply the theme to see it"), "{words:?}");
     assert_eq!(w.state().window_state()["themePreview"]["made"], 0);
+}
+
+/// The hue of a red with a trace of blue is over 359, the end of the Hue box: showing the HSL boxes leaves the colour as it is.
+#[test]
+fn showing_the_hsl_boxes_changes_no_colour() {
+    let (mut w, ids) = themed("tidepool");
+    run_command(&mut w, "shape.format", json!({"ids": [ids[2]], "fill": "#ff0001"}));
+    open_fill_menu(&mut w);
+    hit(&mut w, "palette.fill.more");
+    hit(&mut w, "colors.tab.custom");
+    assert_eq!(w.state().window_state()["colorsDialog"]["new"], "#ff0001");
+    hit(&mut w, "colors.model.hsl");
+    assert_eq!(w.state().window_state()["colorsDialog"]["new"], "#ff0001", "the boxes changed the colour with no touch of the person's");
+}
+
+fn focused_spinner(w: &Window, label: &str) -> bool {
+    w.query_all(By::new().predicate(|node| node.is_focused())).any(|node| {
+        let node = node.accesskit_node();
+        node.role() == Role::SpinButton && node.label().as_deref() == Some(label)
+    })
+}
+
+fn tab_to_spinner(w: &mut Window, label: &str) {
+    for _ in 0..40 {
+        if focused_spinner(w, label) {
+            return;
+        }
+        key(w, Key::Tab, Modifiers::NONE);
+    }
+    panic!("Tab never reached the {label} box");
+}
+
+fn custom_hsl_from_hex(w: &mut Window, hex: &str) {
+    open_fill_menu(w);
+    hit(w, "palette.fill.more");
+    hit(w, "colors.tab.custom");
+    hit(w, "colors.hex");
+    key(w, Key::A, Modifiers::COMMAND);
+    type_text(w, hex);
+    key(w, Key::Enter, Modifiers::NONE);
+    hit(w, "colors.model.hsl");
+    assert_eq!(w.state().window_state()["colorsDialog"]["new"], hex);
+}
+
+fn tab_through_hsl_boxes(w: &mut Window, hex: &str) {
+    tab_to_spinner(w, "Hue");
+    for (label, next) in [("Hue", Some("Saturation")), ("Saturation", Some("Lightness")), ("Lightness", None)] {
+        key(w, Key::Tab, Modifiers::NONE);
+        assert_eq!(w.state().window_state()["colorsDialog"]["new"], hex, "leaving the {label} box with Tab changed the colour");
+        if let Some(next) = next {
+            assert!(focused_spinner(w, next), "Tab from {label} did not reach {next}");
+        }
+    }
+}
+
+#[test]
+fn tabbing_through_the_hsl_boxes_keeps_ff0001() {
+    let (mut w, _) = themed("tidepool");
+    custom_hsl_from_hex(&mut w, "#ff0001");
+    tab_through_hsl_boxes(&mut w, "#ff0001");
+}
+
+#[test]
+fn tabbing_through_the_hsl_boxes_keeps_a_colour_with_fractional_saturation_and_lightness() {
+    let (mut w, _) = themed("tidepool");
+    custom_hsl_from_hex(&mut w, "#7b3f21");
+    tab_through_hsl_boxes(&mut w, "#7b3f21");
+}
+
+#[test]
+fn typing_another_hue_and_leaving_the_box_with_tab_changes_the_colour() {
+    let (mut w, _) = themed("tidepool");
+    custom_hsl_from_hex(&mut w, "#ff0001");
+    tab_to_spinner(&mut w, "Hue");
+    key(&mut w, Key::A, Modifiers::COMMAND);
+    type_text(&mut w, "120");
+    key(&mut w, Key::Tab, Modifiers::NONE);
+    assert_eq!(w.state().window_state()["colorsDialog"]["new"], "#00ff00", "the typed hue did not change the colour");
+}
+
+/// OK right after a word that is no colour is refused in words, the second time as the first: the dialog stays, and the shape does not get the colour from before the typing.
+#[test]
+fn ok_after_a_hex_text_that_is_no_colour_is_refused_each_time() {
+    let (mut w, ids) = themed("tidepool");
+    let steps = w.state().session().history().unwrap().undo_len();
+    open_fill_menu(&mut w);
+    hit(&mut w, "palette.fill.more");
+    hit(&mut w, "colors.tab.custom");
+    for word in ["blue", "green"] {
+        hit(&mut w, "colors.hex");
+        key(&mut w, Key::A, Modifiers::COMMAND);
+        type_text(&mut w, word);
+        hit(&mut w, "colors.ok");
+        let dialog = w.state().window_state()["colorsDialog"].clone();
+        let refused = dialog["error"].as_str().is_some_and(|e| e.contains("#RRGGBB"));
+        assert!(refused, "OK took {word}, which is no colour, and closed the dialog: {dialog}");
+    }
+    assert_eq!(w.state().session().history().unwrap().undo_len(), steps, "the fill of {} was written", ids[2]);
 }

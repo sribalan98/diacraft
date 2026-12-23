@@ -1,38 +1,4 @@
-//! Doubling and halving connection points (the connection-point doubling design, a DiaCraft extra beyond the reference app: owner, 2026-11-26).
-//!
-//! **The edges of a shape and the points on them**. [`edges`] reads a shape's outline and splits it into edges (design §1), says which rows of its
-//! `Connection` section belong to which edge (§2) and how much room each edge has for a doubling under the minimum distance between points (§3.8);
-//! [`query_edges`] puts it into the answer of `shape.connection_edges` (§8.2), with the generation of each point from the marker of the points a doubling made
-//! ([`super::conn_marker`]).
-//!
-//! **The edit**. [`change_points`] doubles or halves the points of the edges of the shapes it is given (§3 to §8): a doubling puts a new point in the middle, by arc
-//! length, of every portion of an edge and moves nothing ([`layout`]); a halving takes away the points of the newest doubling of each edge and never an original one, closes the
-//! gaps in the numbering, and brings every reference to a row along: the `Connect` rows, the formulas that name a row and the marker (`conn_refs`). A connector glued to a point a
-//! halving takes away is glued to its successor on the same edge, else to the nearest point of the shape, else to the whole shape ([`edit`]). The shape takes the rows as its own
-//! when it inherits them ([`local`]). The whole call is one edit of a copy of the document: a refusal leaves the document as it was.
-//!
-//! **Lengths.** Everything is worked out in the shape's own frame, in the page's drawing units, as the cells hold it, and told in paper inches on the page: the shape's pose
-//! and its groups' carry a place to the page, and the page's drawing scale (`DrawingScale` over `PageScale`) turns drawing units into paper inches (§3.8.3). The minimum
-//! distance is a paper distance, so a wall 2 metres long at 1:100 is 20 millimetres on paper.
-//!
-//! **What it costs.** A call is bounded in every dimension and charged by the units its loops walk ([`OutlineWork`], the caps in [`edges`], the rows a call writes, the formulas
-//! its walk of the page looks at, the connector ends it renumbers, the calc steps a point on a curve costs each time its shape is resized); a shape that meets a cap of its own
-//! (too many rows, sections or edges) is refused in words or listed `truncated`, and a call that spends one of its own stops there: that shape and every later one is refused
-//! in words, so a list of hostile shapes costs no more than one.
-
-mod edges;
-mod edit;
-mod ends;
-pub mod layout;
-mod local;
-mod lost;
-
-pub use edges::{
-    CORNER_TURN, EdgeKind, MAX_ARC_CALLS, MAX_EDGES_PER_SHAPE, MAX_OUTLINE_ROWS, MAX_OUTLINE_SECTIONS, MAX_OUTLINE_STEPS, MAX_OUTLINE_WORK,
-    MAX_PATH_POINTS, MIN_EDGE, ON_EDGE, OutlineWork, Spent,
-};
-pub use layout::{doubling_adds, fits};
-pub(crate) use lost::{follow_rows, shapes_with_glued_points};
+//! A call under way: the document, the page's scale and what the call has spent.
 
 use std::collections::HashMap;
 
@@ -40,21 +6,26 @@ use diacraft_calc::row_refs::RowName;
 use diacraft_doc::{CellAddr, Document, ShapeRef, ShapeType, SheetRef};
 use diacraft_geom::kurbo::{Affine, Point};
 
-use self::edges::{Edge, OnEdge, OnEdges, Outline, PointRow, outline_of, point_rows, points_on, smallest_new_gap};
-use super::conn_marker::{self, Marker, NameIndex};
-use super::conn_refs::{MAX_RENUMBERED_ENDS, ScanWork};
-use super::{Problem, Reader, layers, require_page, scan};
-pub const MAX_CONNECTION_ROWS_READ: usize = 256;
+use super::edges::{Edge, EdgeKind, MAX_PATH_POINTS, OnEdge, OutlineWork, PointRow, outline_of, point_rows, points_on, smallest_new_gap};
+use super::{Loaded, Skip, doubling_adds, fits, layout};
+use crate::draw::conn_marker::{self, Marker, NameIndex};
+use crate::draw::{Problem, Reader, layers, require_page, scan};
 
 /// The most shapes one call names.
-pub const MAX_SHAPES_PER_CALL: usize = 4_096;
+pub const MAX_SHAPES_PER_CALL: usize = crate::draw::MAX_SHAPES_NAMED;
 
-/// The most steps a section may draw for a point on its curve to be written as a path formula (design §4.2).
 /// The slack a gap is compared with the minimum under, in paper inches: a gap of exactly the minimum, worked out in floating point, is room.
 const GAP_SLACK: f64 = 1.0e-9;
 
-/// Doubles or halves the connection points of the shapes the request names, on page `page`: see the module's account and `docs/editing-commands.md`. A call that changes nothing
-/// is refused in words, and so is one that cannot be made whole: **the document is left as it was**.
+/// A call under way: the document, the page's scale and what the call has spent.
+pub(super) struct Query<'a> {
+    pub(super) doc: &'a Document,
+    pub(super) reader: Reader<'a>,
+    page: u32,
+    pub(super) k: f64,
+    pub(super) min_gap: f64,
+    pub(super) work: OutlineWork,
+    locks: layers::Locks,
 }
 
 /// One edge of a shape, as the query tells it. Lengths and places are paper inches on the page.
@@ -97,7 +68,7 @@ pub struct ShapeEdges {
     pub other: Vec<u32>,
     /// How many connection points the shape holds in all.
     pub points: usize,
-    /// Whether some edge has room under the minimum distance and its doubling fits [`MAX_POINTS_PER_SHAPE`].
+    /// Whether some edge has room under the minimum distance and its doubling fits [`MAX_POINTS_PER_SHAPE`](crate::draw::conn_points::MAX_POINTS_PER_SHAPE).
     pub can_double: bool,
     /// Whether some edge has a point a doubling made, which a halving would take.
     pub can_halve: bool,
@@ -122,7 +93,7 @@ pub struct EdgesAnswer {
 
 impl<'a> Query<'a> {
     /// A call on page `page` under the minimum distance `min_gap` (paper inches), and the note on the page's scale.
-    fn start(doc: &'a Document, page: u32, min_gap: f64) -> (Query<'a>, Option<String>) {
+    pub(super) fn start(doc: &'a Document, page: u32, min_gap: f64) -> (Query<'a>, Option<String>) {
         let reader = Reader::new(doc);
         let (k, note) = page_scale(&reader, page);
         (Query { doc, reader, page, k, min_gap, work: OutlineWork::default(), locks: layers::Locks::default() }, note)
@@ -138,7 +109,7 @@ impl<'a> Query<'a> {
 
     /// The shape read as the call reads it, or the words that say why it cannot be: a shape that is not on the page, a group, a line, a connector, a shape on a locked layer, and
     /// one that went past a cap of its own or that the call has spent its limits on.
-    fn loaded(&mut self, id: u32, at: &ShapeRef) -> Result<Result<Loaded, String>, Problem> {
+    pub(super) fn loaded(&mut self, id: u32, at: &ShapeRef) -> Result<Result<Loaded, String>, Problem> {
         let Some(shape) = self.doc.shape(at) else { return Ok(Err(format!("shape {id} is not on the page"))) };
         if let Some(words) = refusal(&self.reader, id, &shape.kind, at) {
             return Ok(Err(words));
@@ -167,7 +138,7 @@ impl<'a> Query<'a> {
     }
 
     /// What a doubling of an edge would do: its gap, and how many points it would make (0 under the minimum distance).
-    fn room(&self, edge: &Edge, points: &[OnEdge]) -> (f64, u32) {
+    pub(super) fn room(&self, edge: &Edge, points: &[OnEdge]) -> (f64, u32) {
         let alongs: Vec<f64> = points.iter().map(|p| p.along).collect();
         let gap = smallest_new_gap(edge, &alongs) / self.k;
         let count = u32::try_from(points.len()).unwrap_or(u32::MAX);
@@ -309,20 +280,6 @@ fn name_terms(rows: &[PointRow], marker: &Marker) -> (Vec<Option<u32>>, HashMap<
     (named, added)
 }
 
-    /// The row each term of `marker` names, in the marker's order ([`name_terms`]).
-    term_rows: Vec<Option<u32>>,
-    /// The generation of each row a term of `marker` stands for ([`name_terms`]); every other row is an original.
-/// A call under way: the document, the page's scale and what the call has spent.
-struct Query<'a> {
-    doc: &'a Document,
-    reader: Reader<'a>,
-    page: u32,
-    k: f64,
-    min_gap: f64,
-    work: OutlineWork,
-    locks: layers::Locks,
-}
-
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../../../unit-tests/crates/engine/src/draw/connect/conn_points/query/tests.rs"]
+mod tests;

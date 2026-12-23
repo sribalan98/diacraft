@@ -1,26 +1,16 @@
-//! Kani proofs of group K6 of the 0.2.6-code Kani survey (task), beside the functions of the parent module; written by that group.
+//! Kani proofs of the decode of a compressed page, each step over **every** input of its size: the tables (`sextet`, `hex_digit`,
+//! `percent_byte`, `utf8_len`, `b64_length_ok`, `b64_quad`), the forgiving Base64 decode on the bytes after the trim (`base64_forgiving_bytes`,
+//! against WHATWG's steps) and the URI decode on the bytes before the check that they are UTF-8 (`uri_decode_bytes`, against ECMAScript's Decode).
+//! Every input byte is symbolic unless a harness fixes some, so a harness over `N` bytes holds for every text of `N` bytes; the decoders' loops run
+//! at most once per byte.
 //!
-//! The decode of a compressed page, each step over **every** input of its size:
-//! - **The tables.** `b64_value`, `hex_digit`, `percent_byte`, `utf8_len`, `b64_length_ok` and `b64_quad` are each exactly their table, for every byte, pair of bytes,
-//!   count and group: the Base64 alphabet of RFC 4648, the hexadecimal digits in either case, the leading ones of a UTF-8 lead byte, and the bits of a group of values.
-//! - **The forgiving Base64 decode** (step 1), on the bytes after the trim (`base64_forgiving_bytes`; `trim_js` asks Unicode's table of blanks, which is out of
-//!   reach on symbolic text): `Ok` exactly where WHATWG's forgiving-base64 decode succeeds, written as the standard writes its steps (remove the white space, then one or
-//!   two `=` at the end of a length that is a multiple of four, then fail a length that leaves one over four or a character outside the alphabet); the output is three
-//!   quarters of the values, made in the reserve set aside before the walk (no reallocation), and its bytes are the values' bits, eight at a time.
-//! - **The URI decode** (step 3), on the bytes before the check that they are UTF-8 (`uri_decode_bytes`; the lengths of `String::from_utf8` are out of reach): `Ok`
-//!   exactly where ECMAScript's Decode succeeds, written as a reader of tokens with a count of continuations still owed; each `%` is consumed with exactly two
-//!   hexadecimal digits, so the output is the input less two bytes for each `%`, never more than the input, and made in the reserve set aside before the walk; and on
-//!   an escape, its byte is Decode's.
-//!
-//! Every input byte is symbolic (all 256 values) unless a harness fixes some (the place of the `%` of an escape), so a harness over `N` bytes holds for every text of
-//! `N` bytes; a text that is shorter once its white space is removed is one of them. The decoders' loops run at most once per byte, so a harness's bound is its size
-//! and one or two.
-//!
-//! Out of reach (each tried in two forms, task): the URI decode of six and of nine bytes, which ran past ten minutes over every text and past the 20 GB of
-//! the gate over texts of escapes; and the bytes of eight Base64 bytes, whose second form (eight characters of the alphabet) took 270 s alone, past the time
-//! `cargo xtask kani` gives a harness among others. The answer and the size of eight Base64 bytes are proved; their bytes, for four and six.
+//! **Not proved here:** `trim_js` (Unicode's table of blanks) and the lengths of `String::from_utf8` (out of reach on symbolic text); the URI decode
+//! of six and of nine bytes (past ten minutes over every text, past 20 GB over texts of escapes); the bytes of eight Base64 bytes (270 s alone, past
+//! the time a harness is given among others: their answer and size are proved, and the bytes of four and of six).
 
-use super::{StepError, b64_length_ok, b64_quad, b64_value, base64_forgiving_bytes, escape_at, hex_digit, percent_byte, uri_decode_bytes, utf8_len};
+use diacraft_container::base64::sextet;
+
+use super::{StepError, b64_length_ok, b64_quad, base64_forgiving_bytes, escape_at, hex_digit, percent_byte, uri_decode_bytes, utf8_len};
 
 /// The Base64 alphabet of RFC 4648 (its table 1), in the order of the values.
 const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -44,18 +34,18 @@ enum Refusal {
 
 // ------------------------------------------------------------------------------------------------------------------------------------------------------------ the tables
 
-/// `b64_value` of **every** byte is the byte's place in the alphabet, and every character of the alphabet has its place: so the bytes outside the alphabet, and only
+/// `sextet` of **every** byte is the byte's place in the alphabet, and every character of the alphabet has its place: so the bytes outside the alphabet, and only
 /// they, have no value.
 #[kani::proof]
 fn a_base64_byte_is_its_place_in_the_alphabet_and_any_other_byte_has_no_value() {
     let c: u8 = kani::any();
-    let got = b64_value(c);
+    let got = sextet(c);
     if let Some(v) = got {
         assert!(ALPHABET.get(usize::from(v)) == Some(&c));
     }
     let place: usize = kani::any();
     kani::assume(place < ALPHABET.len());
-    assert!(b64_value(ALPHABET[place]) == u8::try_from(place).ok());
+    assert!(sextet(ALPHABET[place]) == u8::try_from(place).ok());
     kani::cover!(got.is_none(), "a byte outside the alphabet");
     kani::cover!(got == Some(0), "the first character");
     kani::cover!(got == Some(63), "the last character");
@@ -231,7 +221,7 @@ fn a_base64_text_of_eight_bytes_is_read_by_the_forgiving_rule_within_its_reserve
 }
 
 /// `base64_forgiving_bytes` of **every** `N` bytes it reads: byte `j` of the output is the bits `8j` to `8j + 8` of the values (six bits each, the first value's
-/// first), the layout of RFC 4648 written as a window of two values over the bits and not as the decoder's groups. A value is `b64_value` of a byte that has one
+/// first), the layout of RFC 4648 written as a window of two values over the bits and not as the decoder's groups. A value is `sextet` of a byte that has one
 /// (its table is proved above). → the decode, for the harness's covers.
 fn decodes_to_the_bits_of_its_values<const N: usize>() -> Result<Vec<u8>, StepError> {
     let raw: [u8; N] = kani::any();
@@ -239,7 +229,7 @@ fn decodes_to_the_bits_of_its_values<const N: usize>() -> Result<Vec<u8>, StepEr
     let mut values = [0u8; N];
     let mut count = 0usize;
     for c in raw {
-        if let Some(v) = b64_value(c) {
+        if let Some(v) = sextet(c) {
             if let Some(slot) = values.get_mut(count) {
                 *slot = v;
             }

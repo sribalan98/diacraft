@@ -32,6 +32,7 @@ fn strip(name: &'static str, frame: (f64, f64, f64, f64), text: &'static str) ->
     words(filled(part(name, frame, vec![rect(0.0, 0.0, 1.0, 1.0)]), &tint(6, 50)), text, 10.0)
 }
 
+#[expect(clippy::too_many_lines, reason = "drawing table: one arm per figure")]
 pub(super) fn draw(facts: &'static Facts, _extra: &'static Extra, fig: &mut Figure) {
     match facts.id {
         "matrix.basic-matrix-2x2" => two_by_two(fig, (0.0, 0.0, 1.0, 1.0), 0.02),

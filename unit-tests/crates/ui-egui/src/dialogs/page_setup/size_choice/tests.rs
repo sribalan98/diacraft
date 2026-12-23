@@ -5,7 +5,7 @@ use diacraft_engine::draw::{PageSetup, PaperSetup, ScaleSetup};
 use diacraft_units::Unit;
 
 use super::{OPENING, family_opening};
-use crate::page_setup::{Dialog, DialogTab, Draft, SizeOption, alt_text};
+use crate::dialogs::page_setup::{Dialog, DialogTab, Draft, SizeOption, alt_text};
 
 /// The sizes the reference does not list in the family they are filed under.
 const DIACRAFT_ONLY: [&str; 4] = ["executive", "statement", "a6", "arch_e"];

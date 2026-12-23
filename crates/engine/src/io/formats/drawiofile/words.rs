@@ -1,10 +1,10 @@
-//! What an import tells the person, in words (the design's §5.4): [`Imported`] is what the open of a draw.io file did beside the drawing, [`words`] is the card's
+//! What an import tells the person, in words: [`Imported`] is what the open of a draw.io file did beside the drawing, [`words`] is the card's
 //! sentences, one for each class that applies, with its count, and [`Imported::to_json`] and [`Imported::from_json`] are the result's `imported` field, which the window reads
 //! and words with [`words`] (it keeps no copy of the sentences, as `across::words` is for the save note).
 //!
 //! **The order** is M-WARN's (the classes of the mapping first, then the classes this feature adds, then the file's own warnings of R40), then the
-//! connectors the engine routed and those it could not. **A class this table has no sentence for is still said**, in a sentence of its own that gives the count and the class, so that a
-//! class a later task adds is never dropped without a word (a test reads the reader's source for every class it declares and holds each to a sentence here).
+//! connectors the engine routed and those it could not. **A class this table has no sentence for is still said**, in a sentence of its own that gives the count and the class, so that
+//! no class the reader counts is dropped without a word (a test reads the reader's source for every class it declares and holds each to a sentence here).
 //!
 //! **No sentence names the file's format**: the first names the file the person opened, as they know it, and the rest say what was left out, drawn plainly or not understood. The names
 //! in brackets are the file's own (a shape's name, a style key), escaped and cut by the reader and cut again here.
@@ -37,6 +37,7 @@ const SAYS: &[Say] = &[
         "drawio_stencil_style_dropped",
         "{n} shape{s} drawn from a stencil of the file lose{keeps_s} the colours, line styles, text and pictures the stencil sets inside",
     ),
+    say("drawio_stencil_overlap", "{n} shape{s} drawn from a stencil of the file {has} gaps where its filled parts lie partly over one another"),
     say("drawio_swimlane_fill_dropped", "{n} swimlane{s} had a body colour of {its} own, which is not kept"),
     say("drawio_effect_dropped", "{n} hand-drawn, glass or comic look{s} {is} drawn plain"),
     say("drawio_picture_not_embedded", "{n} picture{s} named by a web address {is} not shown; each address is kept as the shape's link"),
@@ -65,7 +66,7 @@ const SAYS: &[Say] = &[
     say("drawio_jump_dropped", "{n} connector{s} with line jumps lose{keeps_s} them"),
     say(
         "drawio_label_not_tied",
-        "{n} connector label{s} past the most DiaCraft ties to a connector {is} placed where the file puts {its} and {does} not follow the connector",
+        "{n} connector label{s} past the most DiaCraft ties to a connector {is} placed at {its} place in the file and {does} not follow the connector",
     ),
     say(
         "drawio_too_many_connections",
@@ -139,6 +140,8 @@ impl Imported {
         notes.shared_sort_by(|a, b| rank(&a.class).cmp(&rank(&b.class)).then_with(|| a.class.cmp(&b.class)));
         Imported { name: shown(name, NAME_CHARS), notes, routed: finished.routed, left_unrouted: finished.left_unrouted }
     }
+}
+
 const fn say(class: &'static str, text: &'static str) -> Say {
     Say { class, text, named: false }
 }
@@ -214,8 +217,6 @@ fn libraries_part(note: &Note) -> String {
         [] => String::new(),
     };
     format!(": {list}")
-}
-
 }
 
 /// The sentence of a note that a reader of another format made: a scene's, a graph's, a legacy XML drawing's, a BPMN model's or a Mermaid flowchart's.

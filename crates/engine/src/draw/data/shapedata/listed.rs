@@ -1,3 +1,6 @@
+//! The fields of a shape, in the order they are listed.
+
+use super::Field;
 
 /// The fields of a shape, in the order they are listed.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -12,4 +15,3 @@ impl Listed {
         self.fields.iter().filter(|f| f.invisible).count()
     }
 }
-

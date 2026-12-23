@@ -14,8 +14,8 @@ use diacraft_fonts::FontDb;
 use diacraft_render::with_text_measurer;
 use serde_json::json;
 
-use crate::native_common::Dir;
 use crate::run;
+use crate::support::native_common::Dir;
 
 /// A small chart whose titles wrap on a narrow card: two of them are the owner's cases ("Account Manager" over "Hugo Teixeira", "Head of Engineering" over "Bruno Alves").
 const STAFF: &str = "ID,Manager,Name,Title\n\
@@ -123,8 +123,8 @@ fn faults(d: &Document, id: u32, family: &str, picture: bool) -> Vec<String> {
     let mut homes = vec![("title", parts.title().map_or(id, |m| m.id))];
     homes.extend(name.map(|n| ("name", n)));
     let blocks: Vec<(&str, u32, Rect)> = homes.iter().map(|(what, at)| (*what, *at, block_of(d, *at))).collect();
-    // Two limits, both the owner's rulings of 2026-12-08. Whether the words fit is checked only on a card that shows no picture: beside an inserted picture the words keep
-    // M6's widths in this release, which a long name or title outgrows. And only on a card at least 0.5 in wide: the Shaded Vacancy keeps M4's 0.375 in, too narrow for a
+    // Two limits. Whether the words fit is checked only on a card that shows no picture: beside an inserted picture the words keep
+    // the widths they have, which a long name or title outgrows. And only on a card at least 0.5 in wide: the Shaded Vacancy keeps 0.375 in, too narrow for a
     // word at 8 pt. Overlap, crossing and bounds are checked on every card.
     let words_checked = !picture && w >= 0.5;
     for (what, at, block) in &blocks {
@@ -145,7 +145,7 @@ fn faults(d: &Document, id: u32, family: &str, picture: bool) -> Vec<String> {
                 out.push(format!("the {what}'s block {block:.3?} stands outside the round card {card:.3?}"));
             }
         }
-        // As the owner asked: a card that shows no picture gives its words the card, not the part beside the empty place of one.
+        // A card that shows no picture gives its words the card, not the part beside the empty place of one.
         if !picture && block.0 >= (card.0 + card.2) / 2.0 {
             out.push(format!("the {what}'s block {block:.3?} starts in the right half of the card {card:.3?}"));
         }
@@ -222,6 +222,7 @@ fn the_wizards_cards_keep_title_and_name_apart_and_clear_of_their_bars_in_every_
 }
 
 /// Drops each kind of position of `family` on a new page in `units`, gives each a long name and a title of two lines, and → the `ID`s of the positions.
+#[expect(clippy::cast_precision_loss, reason = "the kinds of a card are a few whole numbers, exact in f64")]
 fn every_kind(s: &mut Session, family: &str, units: &str) -> Vec<u32> {
     run(s, "file.new", json!({"units": units}));
     // A position dropped takes the page's family, which is Outline until a family is chosen.

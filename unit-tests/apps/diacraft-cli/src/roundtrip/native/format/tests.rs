@@ -1,3 +1,7 @@
+use diacraft_container::canon::{Difference, Found, MAX_SHOWN};
+use serde_json::Value;
+
+use super::super::{content_json, is_template, names_a_type_of, not_compared, wrong_type_words};
 use super::*;
 
 #[test]
@@ -55,6 +59,7 @@ fn the_content_of_a_check_is_the_count_exactly_and_the_first_two_hundred_differe
     let told = content_json(Format::Vsdx, &diff);
     assert_eq!((told["compared"].clone(), told["same"].clone(), told["count"].clone()), (json!(true), json!(false), json!(5_000_000)));
     assert_eq!(told["differences"].as_array().unwrap().len(), MAX_SHOWN);
+    assert_eq!(told["differences"][1], json!({ "part": "/visio/pages/page1.xml", "path": "/PageContents[0]/Shapes[0]/Shape[1]", "found": "value" }));
     assert_eq!(told["class"], Value::Null);
     // Every kind the check finds has a word of its own.
     let words: std::collections::BTreeSet<&str> = [
@@ -88,10 +93,9 @@ fn a_check_that_was_not_made_never_says_same_and_says_why_when_the_check_refused
     assert_eq!(not_compared(Some("xml_too_complex"))["class"], "xml_too_complex");
     assert_eq!(not_compared(None)["class"], Value::Null);
     // Two files that are not packages are not compared, and the class is the reader's.
-    let told = content_of(Format::Vsdx, b"nope", b"nope");
+    let told = content_of_a_trip(Format::Vsdx, b"nope", b"nope");
     assert_eq!((told["compared"].clone(), told["same"].clone()), (json!(false), Value::Null));
     assert!(told["class"].is_string(), "{told}");
-    let told = content_of(Format::Odg, b"nope", b"nope");
+    let told = content_of_a_trip(Format::Odg, b"nope", b"nope");
     assert_eq!((told["compared"].clone(), told["same"].clone()), (json!(false), Value::Null));
 }
-

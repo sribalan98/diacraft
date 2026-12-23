@@ -1,3 +1,4 @@
+use super::*;
 
 const TEN: [&str; 10] = [
     "theme:light",
@@ -26,6 +27,7 @@ fn view_of(picks: &[&str]) -> Vec<Vec<SwatchView>> {
         })
         .collect()
 }
+
 #[test]
 fn a_swatch_a_column_repeats_is_named_with_its_place_and_no_two_swatches_of_the_menu_share_a_name() {
     let columns = view_of(&TEN);

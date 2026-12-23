@@ -1,9 +1,9 @@
-//! The budgets of the walk as counts (design 7.8): shapes visited and bytes read, never time.
+//! The budgets of the walk as counts: shapes visited and bytes read, never time.
 
 use diacraft_testkit::package::{VsdxBuilder, shape_with};
 use serde_json::{Value, json};
 
-use crate::proof_common::*;
+use crate::proof::proof_common::*;
 use crate::run;
 
 /// A shape of the least cells that has `text`.

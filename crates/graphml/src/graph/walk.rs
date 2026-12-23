@@ -1,5 +1,7 @@
 //! The walk of a file: its graphs, and in each the nodes and edges of every level.
 
+mod pending;
+
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
@@ -14,6 +16,8 @@ use crate::look::{Group, read_edge, read_node};
 use crate::notes::{Notes, class};
 use crate::ns::{At, Space};
 use crate::value::flag;
+
+use pending::Pending;
 
 /// What a node and an edge hold beside their texts, values and points, with their places in the tables of the walk.
 const NODE_BYTES: usize = 768;
@@ -56,9 +60,6 @@ enum Way {
     Out,
 }
 
-impl<'a> Pending<'a> {
-    fn new(id: Option<&'a str>, ends: [(Option<&'a str>, Option<&'a str>); 2], directed: Option<bool>, usual: bool) -> Pending<'a> {
-    fn name(&self) -> String {
 impl Walk<'_, '_> {
     fn top(&mut self, el: &At<'_>) -> Result<Graph, Error> {
         let mut building = Building::default();
@@ -293,11 +294,4 @@ pub(crate) fn read(root: &At<'_>, budget: &mut Budget, notes: &mut Notes) -> Res
     }
     notes.count(class::GRAPHS_PAGED, u64::try_from(graphs.len().saturating_sub(1)).unwrap_or(u64::MAX));
     Ok(graphs)
-}
-struct Pending<'a> {
-    ends: [(&'a str, Option<&'a str>); 2],
-    id: &'a str,
-    edge: Edge,
-}
-
 }

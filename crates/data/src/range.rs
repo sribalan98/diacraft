@@ -1,4 +1,11 @@
-use crate::{Error, MAX_CELLS, MAX_COLUMNS, MAX_ROWS};
+//! Ranges of a worksheet as a person types them and as a workbook's defined names hold them (`A1:D20`, `'My Sheet'!$A$1:$D$20`): one static rectangle
+//! of one sheet, and nothing that would need a formula.
+
+mod address;
+mod area;
+
+pub(crate) use address::Address;
+pub(crate) use area::Area;
 
 /// A range as a person types it: `Sheet1!A1:D20` (a sheet's name in single quotes where it needs them, `'My Sheet'!A1:D20`), or `A1:D20` of the first worksheet, which names no sheet
 /// and so must give both corners: a lone `AB12` may be a name.
@@ -47,7 +54,5 @@ pub(crate) fn named_area(text: &str) -> Option<(String, Area)> {
 }
 
 #[cfg(kani)]
-mod kani_proofs {
-    /// The column one to three ASCII letters count up to: `A` is 1, `Z` 26, `AA` 27, in either case.
-    fn count(letters: &[u8]) -> usize {
-}
+#[path = "../../../kani-tests/crates/data/src/range/kani_proofs.rs"]
+mod kani_proofs;

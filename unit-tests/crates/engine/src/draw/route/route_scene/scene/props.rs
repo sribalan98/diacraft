@@ -1,14 +1,13 @@
-//! **A scene put right equals a scene read whole** (the design's section 7; the lesson: a kept index is compared with a fresh read after random sequences that
-//! include save, undo, redo, delete, duplicate, group and ungroup). One scene lives through a whole sequence of up to 40 edits of a session, and after each of them it is put right and held
-//! to a scene read whole from the same document, field by field and by the answers of its indexes, and to the oracle, which works the obstacles, the glue and the legs out by readers the scene
-//! does not use. A command of the sequence may fail and change nothing (the edits are made to go wrong too), but **none may panic**: a panic the guard caught is a bug, and fails the case.
-//!
-//! The edits include **shapes whose cells read other shapes** (`Sheet.2!PinX`, a member of a group as the reader or the one read), moved with the shape they read; a group added whose member repeats the `ID` of a shape that is there (a
-//! repeated `ID` met in the middle of a put right); and **put rights that are given too little work** and stop. What each put right that is complete reports is held to a model of the boxes the
-//! scene was settled on, kept apart from the scene's own table (`Settled`): a put right that stopped, or was made again, loses nothing of what the next one reports.
-//!
-//! **The run is the same run every time**: the sequences come from a fixed seed (a seed taken from the clock made the redos that worked 16 to 43 of the 20 the sequences need, and the test
-//! failed in 3 of 8 runs of one build and 1 of 8 of another). `ROUTE_SCENE_SEED=<n>` makes another run by hand and `ROUTE_SCENE_CASES=<n>` a longer one; the counts of what worked are held only to the fixed seed's.
+//! **A scene put right equals a scene read whole** (a kept index is compared with a fresh read after random sequences that include
+//! save, undo, redo, delete, duplicate, group and ungroup). One scene lives through a whole sequence of up to 40 edits of a session, and after each
+//! of them it is put right and held to a scene read whole from the same document, field by field and by its indexes' answers, and to the oracle,
+//! which works the obstacles, the glue and the legs out by readers the scene does not use. A command of the sequence may fail and change nothing (the
+//! edits are made to go wrong too), but **none may panic**: a panic the guard caught is a bug, and fails the case. The edits include **shapes whose
+//! cells read other shapes** (`Sheet.2!PinX`, a member of a group as the reader or the one read), moved with the shape they read; a group added whose
+//! member repeats the `ID` of a shape that is there; and **put rights that are given too little work** and stop. What each complete put right reports
+//! is held to a model of the boxes the scene was settled on (`Settled`): a put right that stopped, or was made again, loses nothing of what the next
+//! one reports. **The run is the same run every time** (a fixed seed); `ROUTE_SCENE_SEED=<n>` makes another run by hand and `ROUTE_SCENE_CASES=<n>` a
+//! longer one, and the counts of what worked are held only to the fixed seed's.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -35,6 +34,7 @@ static WORKED: Mutex<BTreeMap<String, u32>> = Mutex::new(BTreeMap::new());
 
 /// The seed a run is made from: `ROUTE_SCENE_SEED`, or the fixed one the gate uses.
 const FIXED_SEED: u64 = 7;
+
 /// One edit of the sequence. The numbers pick a shape of the page by position, or a value from a short list.
 #[derive(Clone, Debug)]
 enum Op {
@@ -234,59 +234,100 @@ impl World {
     fn apply(&mut self, op: &Op) -> Result<(), String> {
         let at = |k: u8| f64::from(k) / 255.0 * 12.0;
         match *op {
-            Op::Drop { master, x, y } => {
+            Op::Drop { master, x, y } => self.drop_shape(master, at(x), at(y)),
+            Op::Move { pick, dx, dy } => self.move_shape(pick, dx, dy),
+            Op::Resize { pick, w, h } => self.resize_shape(pick, at(w), at(h)),
+            Op::Rotate { pick, by } => self.rotate_shape(pick, by),
+            Op::Paste { pick } => self.paste_shape(pick),
+            Op::Duplicate { pick } => self.duplicate_shape(pick),
+            Op::Delete { pick } => self.delete_shape(pick),
+            Op::Group { a, b } => self.group_shapes(a, b),
+            Op::Ungroup { pick } => self.ungroup_shape(pick),
+            Op::Connect { a, b } => self.connect_shapes(a, b),
+            Op::Undo => self.undo(),
+            Op::Redo => self.redo(),
+            Op::Reopen { format } => self.reopen(format),
+            Op::MasterCell { value } => self.master_cell(value),
+            Op::PageNode { value } => self.page_node(value),
+            Op::Behavior { pick, placement } => self.set_behavior(pick, placement),
+            Op::Layer { pick, visible } => self.set_layer(pick, visible),
+            Op::MoveInner { pick, dx, dy } => self.move_inner(pick, dx, dy),
+            Op::Link { a, b, cell, plus } => self.link(a, b, cell, plus),
+            Op::Echo { pick } => self.echo(pick),
+            Op::Starve { pick, dx, dy, work } => self.starve(pick, dx, dy, work, op)?,
+        }
+        Ok(())
+    }
+
+    fn drop_shape(&mut self, master: u8, x: f64, y: f64) {
         let name = ["rectangle", "process", "decision", "5-point star", "container"][usize::from(master) % 5];
-                self.run("shape.drop", json!({"master": name, "page": 1, "x": at(x), "y": at(y)}));
-            }
-            Op::Move { pick, dx, dy } => {
+        self.run("shape.drop", json!({"master": name, "page": 1, "x": x, "y": y}));
+    }
+
+    fn move_shape(&mut self, pick: u8, dx: i8, dy: i8) {
         if let Some(id) = self.pick(pick) {
             self.run("shape.move", json!({"ids": [id], "dx": f64::from(dx) / 20.0, "dy": f64::from(dy) / 20.0}));
         }
     }
-            Op::Resize { pick, w, h } => {
-                if let Some(id) = self.pick(pick) {
-                    self.run("shape.resize", json!({"id": id, "x": 1.0, "y": 1.0, "width": 0.5 + at(w) / 3.0, "height": 0.5 + at(h) / 3.0}));
-                }
-            }
-            Op::Rotate { pick, by } => {
+
+    fn resize_shape(&mut self, pick: u8, w: f64, h: f64) {
+        if let Some(id) = self.pick(pick) {
+            self.run("shape.resize", json!({"id": id, "x": 1.0, "y": 1.0, "width": 0.5 + w / 3.0, "height": 0.5 + h / 3.0}));
+        }
+    }
+
+    fn rotate_shape(&mut self, pick: u8, by: u8) {
         if let Some(id) = self.pick(pick) {
             self.run("shape.rotate", json!({"ids": [id], "by": f64::from(by)}));
         }
     }
-            Op::Paste { pick } => {
+
+    fn paste_shape(&mut self, pick: u8) {
         if let Some(id) = self.pick(pick) {
             self.run("edit.copy", json!({"ids": [id]}));
             self.run("edit.paste", json!({"page": 1}));
         }
     }
-            Op::Duplicate { pick } => {
+
+    fn duplicate_shape(&mut self, pick: u8) {
         if let Some(id) = self.pick(pick) {
             self.run("shape.duplicate", json!({"ids": [id]}));
         }
     }
-            Op::Delete { pick } => {
+
+    fn delete_shape(&mut self, pick: u8) {
         if let Some(id) = self.pick(pick) {
             self.run("shape.delete", json!({"ids": [id]}));
         }
     }
-            Op::Group { a, b } => {
+
+    fn group_shapes(&mut self, a: u8, b: u8) {
         if let (Some(x), Some(y)) = (self.pick(a), self.pick(b)) {
             self.run("shape.group", json!({"ids": [x, y]}));
         }
     }
-            Op::Ungroup { pick } => {
+
+    fn ungroup_shape(&mut self, pick: u8) {
         if let Some(id) = self.pick(pick) {
             self.run("shape.ungroup", json!({"ids": [id]}));
         }
     }
-            Op::Connect { a, b } => {
+
+    fn connect_shapes(&mut self, a: u8, b: u8) {
         if let (Some(x), Some(y)) = (self.pick(a), self.pick(b)) {
             self.run("connector.add", json!({"from": {"id": x}, "to": {"id": y}}));
         }
     }
-            Op::Undo => self.run("edit.undo", json!({})),
-            Op::Redo => self.run("edit.redo", json!({})),
-            Op::Reopen { format } => {
+
+    fn undo(&mut self) {
+        self.run("edit.undo", json!({}));
+    }
+
+    fn redo(&mut self) {
+        self.run("edit.redo", json!({}));
+    }
+
+    fn reopen(&mut self, format: u8) {
         let name = ["a.vsdx", "a.odg", "a.diacraft"][usize::from(format) % 3];
         let path = self.dir.join(name).to_string_lossy().into_owned();
         if self.s.execute("file.save_as", &json!({"path": path})).is_ok() {
@@ -294,7 +335,8 @@ impl World {
             self.run("file.open", json!({"path": path}));
         }
     }
-            Op::MasterCell { value } => {
+
+    fn master_cell(&mut self, value: u8) {
         let objtype = ["0", "1", "4", "8"][usize::from(value) % 4];
         let _ = self.s.edit("master", |doc| {
             let Some(master) = doc.masters.get(usize::from(value) / 4 % doc.masters.len().max(1)).cloned() else { return Ok(()) };
@@ -311,29 +353,34 @@ impl World {
             Ok(())
         });
     }
-            Op::PageNode { value } => {
+
+    fn page_node(&mut self, value: u8) {
         let v = 0.05 + f64::from(value) / 255.0;
         self.run("page.set_routing", json!({"connector_to_shape": {"x": v, "y": v / 2.0}}));
     }
-            Op::Behavior { pick, placement } => {
+
+    fn set_behavior(&mut self, pick: u8, placement: u8) {
         if let Some(id) = self.pick(pick) {
             let placement = ["auto", "route_around", "none"][usize::from(placement) % 3];
             self.run("shape.set_behavior", json!({"ids": [id], "placement": placement}));
         }
     }
-            Op::Layer { pick, visible } => {
+
+    fn set_layer(&mut self, pick: u8, visible: bool) {
         if let Some(id) = self.pick(pick) {
             self.run("layer.add", json!({"name": "R"}));
             self.run("layer.assign", json!({"ids": [id], "layers": ["R"]}));
             self.run("layer.set", json!({"layer": "R", "visible": visible}));
         }
     }
-            Op::MoveInner { pick, dx, dy } => {
+
+    fn move_inner(&mut self, pick: u8, dx: i8, dy: i8) {
         if let Some(id) = self.pick_any(pick) {
             self.run("shape.move", json!({"ids": [id], "dx": f64::from(dx) / 20.0, "dy": f64::from(dy) / 20.0}));
         }
     }
-            Op::Link { a, b, cell, plus } => {
+
+    fn link(&mut self, a: u8, b: u8, cell: u8, plus: u8) {
         if let (Some(read), Some(id)) = (self.pick_any(a), self.pick_any(b)) {
             let cell = ["PinX", "PinY", "Width", "Height"][usize::from(cell) % 4];
             let formula = if cell.starts_with("Pin") {
@@ -344,7 +391,8 @@ impl World {
             self.run("sheet.set_cell", json!({"id": id, "page": 1, "cell": cell, "formula": formula}));
         }
     }
-            Op::Echo { pick } => {
+
+    fn echo(&mut self, pick: u8) {
         if let Some(id) = self.pick(pick) {
             let top = self.ids().into_iter().max().unwrap_or(0).saturating_add(1_000);
             let shape = made(group(top, (20.0, 0.0, 4.0, 4.0), "8", vec![placeable(id, (0.0, 0.0, 1.0, 1.0))]));
@@ -359,7 +407,8 @@ impl World {
             }
         }
     }
-            Op::Starve { pick, dx, dy, work } => {
+
+    fn starve(&mut self, pick: u8, dx: i8, dy: i8, work: u8, op: &Op) -> Result<(), String> {
         if let Some(id) = self.pick_any(pick) {
             self.run("shape.move", json!({"ids": [id], "dx": f64::from(dx) / 20.0, "dy": f64::from(dy) / 20.0}));
         }
@@ -368,8 +417,6 @@ impl World {
         let steps = u64::from(work) % 6;
         let changed = self.put_right(&doc, &mut Work::new(steps), &format!("with {steps} steps of work, after {op:?}"))?;
         worked(if changed.incomplete { "put right that stopped" } else { "put right that did not" });
-            }
-        }
         Ok(())
     }
 
@@ -470,7 +517,6 @@ fn worked(id: &str) {
     *WORKED.lock().unwrap().entry(id.to_owned()).or_insert(0) += 1;
 }
 
-
 fn seed() -> Option<u64> {
     std::env::var("ROUTE_SCENE_SEED").ok().and_then(|v| v.parse().ok())
 }
@@ -481,7 +527,7 @@ fn runner(cases: u32) -> TestRunner {
     TestRunner::new_with_rng(Config { cases, failure_persistence: None, ..Config::default() }, TestRng::from_seed(RngAlgorithm::ChaCha, &bytes))
 }
 
-/// A command the guard caught panicking is a bug, and no command that failed: `World::check` fails the case on it, as the random edits of `tests/it/edit_random.rs` do, so that a sequence
+/// A command the guard caught panicking is a bug, and no command that failed: `World::check` fails the case on it, as the random edits of `integration-tests/crates/engine/it/draw/shapes/edit_random.rs` do, so that a sequence
 /// whose undo panicked while it put the scenes right (or any other edit) is not taken for one whose undo had nothing to take back.
 #[test]
 fn a_panic_the_guard_caught_fails_the_case() {

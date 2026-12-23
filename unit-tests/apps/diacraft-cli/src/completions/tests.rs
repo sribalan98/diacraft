@@ -1,4 +1,4 @@
-//! The completion scripts, as text; `tests/it/ux.rs` runs the shells on them.
+//! The completion scripts, as text; `integration-tests/apps/diacraft-cli/it/term/ux.rs` runs the shells on them.
 
 use clap::ValueEnum;
 use clap_complete::Shell;
@@ -31,7 +31,7 @@ fn the_scripts_list_every_command_of_the_registry_for_run() {
     }
 }
 
-/// **The scripts complete the roots** (meets): the two flags are in the script of `mcp` and in the app's, for every shell, and in no other command's.
+/// **The scripts complete the roots**: the two flags are in the script of `mcp` and in the app's, for every shell, and in no other command's.
 #[test]
 fn every_script_has_the_root_flags_of_mcp_and_of_the_app() {
     for &shell in Shell::value_variants() {

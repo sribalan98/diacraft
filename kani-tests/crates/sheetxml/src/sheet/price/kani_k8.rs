@@ -1,23 +1,11 @@
-//! Kani proofs of group K8 of the 0.2.6-code Kani survey (task), beside the functions of the parent module; written by that group.
+//! Kani proofs of what the native and `.vsdx` readers charge each cell, for **every** `u64` or `usize` they are given: the margin ([`with_margin`]),
+//! the price made for a count ([`priced_for`]: the count less a ninth of it, since eight times the count over nine would saturate past `u64::MAX /
+//! 8`), a cell's floor ([`cell_floor`]) and the map of cells ([`cells_map_bytes`], [`cell_node_bytes`], for every place of fewer than 6 480 cells).
+//! The functions are integer only, and the map's walk of its levels is the one loop (four levels in the band, hence the bound of 6); `block`, `heap`
+//! and `arc_str` are proved in `crate::kani_proofs`.
 //!
-//! What they prove (rank 23 of the survey: what the native and `.vsdx` readers charge each cell), for **every** `u64` or `usize` they are given but
-//! the count of cells of a map (below):
-//!
-//! * **The margin** ([`with_margin`]): a charge is its price and an eighth of it rounded up, exactly while that is a number, and the largest number past
-//!   it; never under the price, and a larger price is never charged less.
-//! * **The price made for a count** ([`priced_for`]): eight ninths of the count rounded up, exactly; never above the count, monotone, and **charged with
-//!   its margin at least the count**, for every count (the price was eight times the count over nine, and that product saturated past
-//!   `u64::MAX / 8`, so the law failed from 2^61 + 2).
-//! * **A cell's floor** ([`cell_floor`]): charged with its margin, at least the figure of a cell's element and its characters wherever that figure is a
-//!   `u64`; never above that figure, and monotone in the characters.
-//! * **The map of cells** ([`cells_map_bytes`], [`cell_node_bytes`]), for every place of fewer than 6 480 cells: one more cell never lowers the price
-//!   of its place, so the price of one more cell is never clamped at nothing, it is exactly the difference of the two maps, and a map of no cell is
-//!   nothing: by induction on the count, **the charges of a place, cell by cell, add up to the price of its map**. The law for every count is past
-//!   Kani's reach: two walks of the 24 levels of the largest map, or of the 12 of a map of 2^32 cells, run past 600 s.
-//!
-//! `block`, `heap` and `arc_str` are proved for every size in `crate::kani_proofs` and not again here. No harness reaches a `Hold`, a
-//! hash map or a text: the functions are integer only, and the map's walk of its levels is the one loop (four levels in the band, hence the bound of
-//! 6).
+//! **Not proved here:** the map's law for every count (two walks of the 24 levels of the largest map, or of the 12 of a map of 2^32 cells, run past
+//! 600 s).
 
 use super::{cell_floor, cell_node_bytes, cells_map_bytes, priced_for, with_margin};
 use crate::model::cost::element_bytes;

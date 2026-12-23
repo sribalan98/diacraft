@@ -1,10 +1,8 @@
-//! The addendum from the review: **a save keeps no second copy of the parts the model holds.** The writer checks the file it made by reading it back, and
-//! that read moved every held part (an embedded object, a VBA project, a thumbnail) into the document it handed back, which the engine keeps as the baseline of the next save: two copies of
-//! every held part beside each other, one of them in no figure the session counts. Two parts of 256 MiB were opened, edited and saved at 2,149 MiB on `main`, and refused on the branch; one
-//! part of 256 MiB left 780 MiB held after a save, against 268 on `main`.
-//!
-//! The check of the file now reads it without moving the parts, and the baseline holds the bytes of the model's own (`Arc`s of the same bytes). Each case runs in a child under
-//! `ulimit -v 3000000`, on a file made before the child starts.
+//! **A save keeps no second copy of the parts the model holds.** The writer checks the file it made by reading it back. A read that moved every held
+//! part (an embedded object, a VBA project, a thumbnail) into the document it hands back, which the engine keeps as the baseline of the next save,
+//! would leave two copies of each beside each other, one of them in no figure the session counts. So the check reads the file without moving the
+//! parts, and the baseline holds the bytes of the model's own (`Arc`s of the same bytes). Each case runs in a child under `ulimit -v 3000000`, on a
+//! file made before the child starts.
 #[cfg(target_os = "linux")]
 use std::process::Command;
 
@@ -12,7 +10,7 @@ use diacraft_engine::Session;
 #[cfg(target_os = "linux")]
 use diacraft_testkit::package::{PageSpec, Pkg, VsdxBuilder, cell, shape};
 
-use crate::odg_build::Dir;
+use crate::support::odg_build::Dir;
 
 const SCENARIO: &str = "ENGINE_VSDX_HELD_PARTS";
 #[cfg(target_os = "linux")]
@@ -80,7 +78,7 @@ fn held_parts_child() {
 #[cfg(target_os = "linux")]
 fn run(path: &str, saves: usize) -> String {
     let exe = std::env::current_exe().unwrap();
-    let script = "ulimit -v 3000000 && exec \"$0\" --exact vsdx_held_parts::held_parts_child --ignored --nocapture --test-threads=1";
+    let script = "ulimit -v 3000000 && exec \"$0\" --exact io::disk::vsdx_held_parts::held_parts_child --ignored --nocapture --test-threads=1";
     let out = Command::new("/bin/sh").arg("-c").arg(script).arg(exe).env(SCENARIO, format!("{path}:{saves}")).output().unwrap();
     let text = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
     assert!(out.status.success() && text.contains("held parts: no abort"), "{path}: {text}");
@@ -105,7 +103,7 @@ fn two_held_parts_of_256_mib_are_opened_edited_and_saved_twice_under_the_address
 #[cfg(target_os = "linux")]
 fn a_saved_drawing_holds_its_parts_once() {
     // One part of 256 MiB: the session holds the file it opened (256 MiB, for a save into it) and the model holds the part (256 MiB); the baseline of the save is the model's. A second copy
-    // of the part, which the check of the file used to leave in the baseline, would make it 780 MiB.
+    // of the part, which the check of the file would leave in the baseline, would make it 780 MiB.
     let dir = Dir::new();
     let path = file_with_parts(&dir, 1, 256 << 20);
     let text = run(&path, 1);

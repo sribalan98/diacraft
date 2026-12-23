@@ -1,3 +1,9 @@
+//! One master of a stencil.
+
+use crate::stencils::tile_ends::Ends;
+
+use super::{Home, PatternUse};
+
 /// One master of a stencil.
 #[derive(Clone, Debug, PartialEq)]
 pub struct MasterInfo {
@@ -9,8 +15,8 @@ pub struct MasterInfo {
     pub height: f64,
     /// A one-dimensional connector; zero height is intentional.
     pub one_d: bool,
-    /// Whether the AutoConnect strip may offer it: `stencil.list`'s `autoconnect`, false for a part of a structure and a master of a stencil that does not feed the strip
-    /// True when the list says nothing.
+    /// Whether the AutoConnect strip may offer it: `stencil.list`'s `autoconnect`, false for a part of a structure and a master of a stencil that does not feed the strip;
+    /// true when the list says nothing.
     pub autoconnect: bool,
     /// Whether its drop is put in a structure (`stencil.list`'s `part`: a Swimlane, a Separator, a stencil file's master typed `Container` or `List`): let go on an AutoConnect
     /// arrow, it is dropped as any drop of it is, and joined to nothing.
@@ -53,3 +59,6 @@ impl MasterInfo {
     }
 }
 
+#[cfg(test)]
+#[path = "../../../../unit-tests/crates/ui-egui/src/stencils/master_info/tests.rs"]
+mod tests;

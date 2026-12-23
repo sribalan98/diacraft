@@ -3,7 +3,7 @@
 //! `xml_tree.rs` and `xml_hostile.rs` test the same code in depth, through `opc`.
 
 use diacraft_container::xml::{
-    Node, ParseOptions, ParseSize, Tree, XmlError, parse, parse_size, parse_with, parse_with_options, split_document, to_bytes,
+    Node, ParseOptions, ParseSize, PullLimits, Tree, XmlError, XmlText, parse, parse_size, parse_with, parse_with_options, split_document, to_bytes,
 };
 use diacraft_container::{ContainerError, Work, XmlLimits};
 
@@ -25,6 +25,53 @@ fn an_odf_part_reads_as_a_tree_and_writes_back_as_it_was_read() {
     assert_eq!(String::from_utf8(written).unwrap(), STYLES);
 }
 
+/// The bytes of a file are counted from its first one, a byte order mark being three of them.
+#[test]
+fn the_place_of_a_fault_is_counted_from_the_first_byte_of_the_file() {
+    let place = |bytes: &[u8]| match parse(bytes) {
+        Err(XmlError::Malformed { offset, .. }) => offset,
+        other => panic!("{other:?}"),
+    };
+    let plain = b"<a><b></c></a>";
+    let marked = [&[0xEF, 0xBB, 0xBF][..], plain].concat();
+    assert_eq!(place(&marked), place(plain) + 3);
+}
+
+/// The faults of a text that ends too early, a DOCTYPE and a byte that is not UTF-8 are named three bytes further on with the mark, in a tree and in a stream.
+#[test]
+fn a_byte_order_mark_moves_the_place_of_a_fault_by_its_three_bytes_in_a_tree_and_a_stream() {
+    let marked = |bytes: &[u8]| [&[0xEF, 0xBB, 0xBF][..], bytes].concat();
+    let named = |error: XmlError| match error {
+        XmlError::Malformed { offset, .. } | XmlError::EntityRefused { offset, .. } => offset,
+        other => panic!("{other:?}"),
+    };
+    let streamed = |bytes: &[u8]| -> XmlError {
+        let text = match XmlText::new(bytes) {
+            Ok(text) => text,
+            Err(error) => return error,
+        };
+        let limits = PullLimits { xml: XmlLimits::default(), max_document_nodes: usize::MAX };
+        let (mut pull, _) = match text.pull(&limits, ParseOptions::default()) {
+            Ok(begun) => begun,
+            Err(error) => return error,
+        };
+        loop {
+            match pull.next_child() {
+                Ok(Some(_)) => {}
+                Ok(None) => return pull.finish().expect_err("the document is refused"),
+                Err(error) => return error,
+            }
+        }
+    };
+    let cases: [(&[u8], bool); 3] = [(b"<a><b>".as_slice(), false), (b"<!DOCTYPE a><a/>".as_slice(), true), (b"<a>\xFF</a>".as_slice(), false)];
+    for (case, entity) in cases {
+        let plain = parse(case).unwrap_err();
+        assert_eq!(matches!(plain, XmlError::EntityRefused { .. }), entity, "{:?}", String::from_utf8_lossy(case));
+        assert_eq!(named(parse(&marked(case)).unwrap_err()), named(plain) + 3, "{:?}", String::from_utf8_lossy(case));
+        assert_eq!(named(streamed(&marked(case))), named(streamed(case)) + 3, "{:?}", String::from_utf8_lossy(case));
+    }
+}
+
 #[test]
 fn what_is_refused_has_its_class() {
     let class = |text: &str| parse(text.as_bytes()).unwrap_err().class();
@@ -41,6 +88,20 @@ fn what_is_refused_has_its_class() {
     let source = std::error::Error::source(&error).map(ToString::to_string);
     assert_eq!(source, Some(parse(b"<a>").unwrap_err().to_string()));
     assert!(std::error::Error::source(&ContainerError::NotZip).is_none());
+}
+
+/// The target of a processing instruction is an XML name: one that is not is no well-formed document, and the writer refuses it.
+#[test]
+fn a_processing_instruction_that_is_read_can_be_written() {
+    for target in ["pi", "a-b", "1x", "-a", "a%b"] {
+        let Ok(root) = parse(format!("<a><?{target} data?></a>").as_bytes()) else {
+            assert!(!["pi", "a-b"].contains(&target), "{target} is a name");
+            continue;
+        };
+        if let Err(e) = to_bytes(&root, b"", b"", false) {
+            panic!("<?{target} data?> was read, and the writer refuses it: {e}");
+        }
+    }
 }
 
 /// The class of what parsing `text` with the external DOCTYPE allowed gives, or `"read"`.

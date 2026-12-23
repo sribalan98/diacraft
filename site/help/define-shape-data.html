@@ -92,7 +92,7 @@
               <tbody>
                 <tr><th scope="row">Label</th><td>The name the Shape Data window shows</td></tr>
                 <tr><th scope="row">Type</th><td>String, Number, Boolean, Fixed List, Variable List, Date, Duration or Currency</td></tr>
-                <tr><th scope="row">Language</th><td>The language of the value, from a list of every language by its English name. Type in the box at the top of the list to find one. A new field shows the drawing's language</td></tr>
+                <tr><th scope="row">Language</th><td>The value's language, by English name. Type at the top of the list to find one. A new field shows the drawing's language</td></tr>
                 <tr><th scope="row">Format</th><td>How the value is shown. Type your own, or choose <strong>List formats</strong> beside the box. For a list, its items, apart at semicolons</td></tr>
                 <tr><th scope="row">Calendar</th><td>For a date: Gregorian, or the calendar the file gave the field</td></tr>
                 <tr><th scope="row">Value</th><td>The field's value</td></tr>
@@ -103,7 +103,13 @@
             </table>
           </div>
           <p>A box that does not apply to the type is greyed. <strong>Language</strong> applies to String, Fixed List, Variable List and Date, and <strong>Calendar</strong> to Date. A new field keeps the language it shows, whatever its type, and only a new Date field gets a calendar. <strong>List formats</strong> applies to every type but Boolean, Fixed List and Variable List.</p>
-          <p><strong>List formats</strong> shows each format as an example, and the one you choose goes into the <strong>Format</strong> box: a string as typed, in capitals or in lower case; a number with an example in the drawing's unit, such as Floating pt (2.75); a date such as 1993-10-03; a duration in weeks, days, hours, minutes or seconds. A duration in hours shows 36 hours as 36 eh., and one in hours and minutes shows 83 minutes as 1:23.</p>
+          <p><strong>List formats</strong> shows each format as an example, and the one you choose goes into the <strong>Format</strong> box. It lists:</p>
+          <ul>
+            <li>a string as typed, in capitals or in lower case;</li>
+            <li>a number with an example in the drawing's unit, such as Floating pt (2.75);</li>
+            <li>a date such as 1993-10-03;</li>
+            <li>a duration in weeks, days, hours, minutes or seconds. A duration in hours shows 36 hours as 36 eh., and one in hours and minutes shows 83 minutes as 1:23.</li>
+          </ul>
           <p>A type the file holds that DiaCraft does not know shows as <strong>Unknown</strong> with its number, and is kept unless you choose another.</p>
         </section>
         <section id="fields">
@@ -120,17 +126,18 @@
                 <tr><th scope="col">Box or button</th><th scope="col">What it holds or does</th></tr>
               </thead>
               <tbody>
-                <tr><th scope="row">Name</th><td>The name formulas use, as <code>Prop.</code> and the name. You type it for a new field; empty makes one from the label. An existing field's name cannot change</td></tr>
+                <tr><th scope="row">Name</th><td>The name formulas use, after <code>Prop.</code>. Type it for a new field, or leave it empty to make one from the label</td></tr>
                 <tr><th scope="row">Sort key</th><td>The order of the fields: a field with a key comes first, in the order of the keys</td></tr>
                 <tr><th scope="row">Move Up, Move Down</th><td>Move the chosen field. DiaCraft then writes every field's sort key as its place in the list, 0001, 0002 and so on</td></tr>
               </tbody>
             </table>
           </div>
-          <p>The list then shows each field's label, name and sort key. With developer mode off, DiaCraft makes a new field's name from its label.</p>
+          <p>The list then shows each field's label, name and sort key. An existing field's name cannot change. With developer mode off, DiaCraft makes a new field's name from its label.</p>
         </section>
         <section id="ask-on-drop">
           <h2>Ask on drop</h2>
-          <p>When you drop a shape from the Shapes window and a field of it has <strong>Ask on drop</strong> ticked, a small <strong>Shape Data</strong> card asks for the values of those fields, each with an editor of its type. <strong>OK</strong> sets the values you typed, as a step of its own after the drop. <strong>Cancel</strong> leaves the shape as it was dropped. A shape you paste or duplicate does not ask yet.</p>
+          <p>Drop a shape from the Shapes window that has fields with <strong>Ask on drop</strong> ticked. A small <strong>Shape Data</strong> card asks for the values of those fields, each with an editor of its type.</p>
+          <p><strong>OK</strong> sets the values you typed, as a step of its own after the drop. <strong>Cancel</strong> leaves the shape as it was dropped. A shape you paste or duplicate does not ask.</p>
         </section>
       </article>
       <aside class="rail">

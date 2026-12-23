@@ -1,20 +1,13 @@
-//! **Masters made from outline icons held as data.**
+//! Masters made from outline icons held as data (`docs/architecture.md`, "Icons"). An [`IconDef`] is one icon: a stable id, a name, a fixed GUID, its
+//! box, its stroke's weight and its runs of lines and Bezier curves in shares of the box (`x` to the right, `y` up). `cargo xtask icons` writes the
+//! definitions from the pinned files of `assets/icons/` (rows in `ATTRIBUTION.md`, the set's notice in `NOTICE`), so the program reads no icon file.
+//! [`icon_master`] makes the master of one definition and [`stencil_document`] a drawing of many, written and opened as any stencil; the built-in
+//! families draw from the definitions alone.
 //!
-//! An [`IconDef`] is one outline icon: a stable id, a name, a fixed GUID, the box it is drawn in, the weight of its stroke and its runs, each a start
-//! and the lines and Bezier curves from there, as shares of the box (x to the right, y up). `cargo xtask icons` writes such data from the pinned files
-//! of a permissively licensed set (`assets/icons/`; every file has its row in `ATTRIBUTION.md` and the set's notice is in `NOTICE`), so the program
-//! reads no icon file and fetches nothing. [`icon_master`] makes the master of one definition and [`stencil_document`] a drawing of many, which is
-//! written and opened like any stencil.
-//!
-//! **Editable ShapeSheet geometry, and no second picture.** A master has one `Geometry` section for each run, with `NoFill` 1, in the relative rows
-//! (`RelMoveTo`, `RelLineTo`, `RelQuadBezTo`, `RelCubBezTo`), whose cells are shares of `Width` and `Height`: a resize of any proportion carries every
-//! point with no formula, and each point is a cell a person can change. The line is the icon's own weight with round ends. No connection point is made:
-//! which places a connector joins an icon at is not decided yet.
-//!
-//! **No built-in stencil holds an icon.** Nothing here is in the catalogue: a family of icons is added to it only when it is published.
-//!
-//! **The data is held to the caps of a master** ([`MAX_ICONS`] icons in a set, and the sections and rows of [`crate::stencil`]'s masters), though it is
-//! generated: a definition out of bounds is refused and makes nothing.
+//! A master has one `Geometry` section a run, `NoFill` 1, in relative rows (`RelMoveTo`, `RelLineTo`, `RelQuadBezTo`, `RelCubBezTo`) of shares of
+//! `Width` and `Height`, so a resize carries every point and each point is a cell a person can change. The line is the icon's weight with round ends,
+//! and no connection point is made. A definition is held to [`MAX_ICONS`] and to the sections and rows of [`crate::stencil`]'s masters: one out of
+//! bounds is refused and makes nothing.
 
 use std::collections::BTreeSet;
 use std::sync::Arc;

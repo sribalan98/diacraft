@@ -1,15 +1,8 @@
-//! **What the mechanical and process engineering family writes on a master besides its figure**: the observed look of each master (its line, fill, text, text block,
-//! layout cells and frame, spec fields M6, M12 and M13), its menu's cells, and the finisher that puts the facts, the look and the figure (`kit.rs`) on a master's shape.
+//! What the mechanical and process engineering family writes on a master besides its figure: the observed look of each master (spec fields M6, M12
+//! and M13), its menu's cells, and the finisher that puts the facts, the look and the figure (`kit.rs`) on its shape.
 //!
-//! * Our rule, from the specs' M5: a two-dimensional master is a box; a one-dimensional master is framed **along** its line (the width is the length, the angle follows the
-//!   ends, the height the spec's), but the pipelines and the instrument signal lines, which are routable connectors (ObjType 2, GlueType 2), are DiaCraft's **routed** connector: its
-//!   frame is the connector tool's, and the spec's 30 by -30 mm drop is the line from the begin to the end.
-//! * Our rule: every master is one shape, not a group: the reference's members are the parts of its picture, which DiaCraft draws as the shape's own paths.
-//! * Our rule: a text block the spec places is written as shares of the box, and where the master has a "Reposition Text" handle the block's pin is that handle; a text that
-//!   "stays level" on a turned shape has `TxtAngle` `-Angle`. A routed line's text sits on its middle, 6 pt.
-//! * Our rule: a menu row that DiaCraft's figure follows writes a `User` cell of its own (a toggle turns it over, a choice among the rows of one kind writes its number);
-//!   the figure's words read the cell. A row no figure reads stays greyed, with its effect listed as not known.
-//! * Our rule: a one-dimensional master drops with no fill of its own (`FillPattern` 0).
+//! The rules are (M5; the pipelines and the instrument signal lines are DiaCraft's routed connector,
+//! [`routed`]); the text block is on [`text_block`] and the fill of a line on [`finish`].
 
 use std::sync::Arc;
 
@@ -19,8 +12,10 @@ use crate::stencil::family_general::figure::{self, E, Facts, Pen, UserValue, f};
 use crate::stencil::meta::Units;
 use crate::stencil::number_text;
 
+const MM_PER_INCH: f64 = 25.4;
 
 const MARGINS: [&str; 4] = ["LeftMargin", "RightMargin", "TopMargin", "BottomMargin"];
+
 /// How a master's text block is placed (M6).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(in crate::stencil) enum Block {
@@ -44,11 +39,6 @@ pub(in crate::stencil) struct Look {
     pub frame: Frame,
     pub line_pt: f64,
     pub line_pattern: u8,
-    /// The line ends' numbers at the begin and the end (the descriptor's look writes them; the tests hold it to these).
-    #[allow(dead_code, reason = "a transcription the tests hold the descriptors' line ends to")]
-    pub begin: u8,
-    #[allow(dead_code, reason = "a transcription the tests hold the descriptors' line ends to")]
-    pub end: u8,
     pub fill_pattern: u8,
     pub rounding_in: f64,
     pub text_pt: f64,
@@ -79,8 +69,6 @@ pub(in crate::stencil) struct Eng {
     pub look: Look,
     pub cells: &'static [(&'static str, f64)],
 }
-
-const MM_PER_INCH: f64 = 25.4;
 
 /// A cell of a length in points.
 fn points(pt: f64) -> Cell {
@@ -124,7 +112,9 @@ fn user_value(value: &str) -> Option<UserValue> {
     }
 }
 
-/// The text block's cells: each cell's name and formula, none for a block that is the whole box.
+/// The text block's cells (ours): each cell's name and formula, none for a block that is the whole box. A block the spec places
+/// is written as shares of the box, and where the master has a "Reposition Text" handle the block's pin is that handle. A text that stays level on
+/// a turned shape has `TxtAngle` `-Angle` ([`finish`]), and a routed line's text sits on its middle ([`routed`]).
 fn text_block(eng: &Eng, tips: &[&str]) -> Vec<(&'static str, String)> {
     let handle = text_handle(&eng.facts, tips);
     let (pin_x, pin_y, width, height) = match eng.look.block {

@@ -1,3 +1,7 @@
+//! The ways an end may leave: one, or any.
+
+use super::Dir;
+
 /// The ways an end may leave: one, or any.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DirSet(u8);
@@ -16,6 +20,8 @@ impl DirSet {
     }
 
     /// Whether more than one way is allowed.
+    #[cfg_attr(not(kani), expect(dead_code, reason = "the proof harness reads it"))]
+    pub(crate) const fn is_any(self) -> bool {
         self.0.count_ones() != 1
     }
 
@@ -31,3 +37,6 @@ impl DirSet {
     }
 }
 
+#[cfg(kani)]
+#[path = "../../../../kani-tests/crates/route/src/geom/dir_set/kani_k9.rs"]
+mod kani_k9;

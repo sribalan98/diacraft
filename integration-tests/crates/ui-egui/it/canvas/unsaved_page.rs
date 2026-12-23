@@ -1,4 +1,4 @@
-//! The window's own readers of a saved value that closes: the page's grid, ruler and size settings, which the drawing area reads on every frame, and the ticks
+//! The window's own readers of a saved value: the page's grid, ruler and size settings, which the drawing area reads on every frame, and the ticks
 //! of Assign to Layer. A cell that holds a formula and **no saved value** is what its formula works out to in each, as in the twin that holds the value beside the formula.
 //!
 //! **A frame does not work a cell out again.** The settings are kept for a drawing and a revision, and the counts say so: a window at rest makes no evaluator.

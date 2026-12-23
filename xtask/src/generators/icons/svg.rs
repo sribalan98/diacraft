@@ -1,5 +1,20 @@
 //! The part of SVG the icon importer reads: one outline icon of a pinned set, as runs of lines and Bezier curves.
 //!
+//! It is a closed subset: [`parse`] says what is read, and refuses everything else in words. The input is hostile: its size, its XML nodes, its runs
+//! and rows and the size of every number are capped before anything is built, and no input makes the reader panic, loop or recurse.
+
+mod builder;
+mod path_data;
+mod pen;
+mod pt;
+mod seg;
+
+pub use builder::{MARGIN, MAX_ROWS, MAX_RUNS};
+pub use pt::Pt;
+pub use seg::Seg;
+
+use builder::Builder;
+use path_data::PathData;
 
 /// The most bytes of one icon file.
 pub const MAX_SVG_BYTES: usize = 16 * 1024;
@@ -13,6 +28,9 @@ const MAX_COORD: f64 = 10_000.0;
 const SAME: f64 = 1.0e-9;
 
 const SVG_NAMESPACE: &str = "http://www.w3.org/2000/svg";
+/// What stands over a set's list of icons in the generated data, for both kinds of set. The engine's tests alone read the list.
+pub(super) const LIST_HEAD: &str =
+    "/// The icons of the pinned list, in its order.\n#[cfg_attr(not(test), expect(dead_code, reason = \"read by the icon data's tests\"))]\n";
 
 /// A subpath that draws something: where it starts and the pieces from there, at least one.
 #[derive(Clone, Debug, PartialEq)]
@@ -45,6 +63,14 @@ struct ViewBox {
 }
 
 /// Reads one icon file. The error says in words what is wrong, with no path.
+///
+/// It reads an `svg` element drawn with a round stroke and no fill, and `path` elements that hold nothing but their data. No other element,
+/// attribute, transform, style, clip, fill, `use`, text, DTD or processing instruction is read, because none of them could be turned into geometry
+/// without saying something the file does not say. The path data is the SVG grammar (all the commands, with implicit repeats). Elliptical arcs become
+/// cubic Beziers, which a resize of any proportion carries exactly.
+///
+/// One fill is read: a `path` filled with the stroke's own colour (`fill="currentColor"`) whose whole outline, control points included, fits in a
+/// square as wide as the stroke. Its round stroke covers its inside, so the outline alone draws what the file draws (a dot).
 pub fn parse(bytes: &[u8]) -> Result<Outline, String> {
     if bytes.len() > MAX_SVG_BYTES {
         return Err(format!("the file is too large ({} bytes, at most {MAX_SVG_BYTES})", bytes.len()));
@@ -162,7 +188,7 @@ fn clip(name: &str) -> String {
     name.chars().filter(|c| !c.is_control()).take(40).collect()
 }
 
-/// Whether the whole of `data` is path data the reader reads, within the budgets of one icon. The export check asks it to tell a path's coordinates
+/// Whether the whole of `data` is path data the reader reads, within the budgets of one icon: what tells a path's coordinates
 /// from words.
 pub fn is_path_data(data: &str) -> bool {
     data.len() <= MAX_SVG_BYTES && PathData::new(data).draw(&mut Builder::default()).is_ok()
@@ -223,4 +249,3 @@ fn covered(runs: &[Run], stroke: f64) -> bool {
     }
     !runs.is_empty() && high.x - low.x <= stroke && high.y - low.y <= stroke
 }
-

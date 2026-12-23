@@ -12,11 +12,9 @@ use diacraft_engine::Session;
 use diacraft_testkit::package::{MasterSpec, PageSpec, VsdxBuilder, shape, shape_with};
 use serde_json::{Value, json};
 
-use crate::edit::{doc, route};
-use crate::edit_foreign::{Dir, box_master, label_on_page, middle_leg_centre, point_of};
+use crate::draw::shapes::edit::{doc, route};
+use crate::draw::shapes::edit_foreign::{Dir, box_master, label_on_page, middle_leg_centre, point_of};
 use crate::{blank_session, check_session, run};
-
-type P = (f64, f64);
 
 const LINE: &str = r##"<Cell N="LinePattern" V="1"/><Cell N="LineColor" V="#000000"/><Cell N="LineWeight" V="0.01"/>"##;
 
@@ -31,6 +29,8 @@ const CONTROL: &str = r#"<Section N="Control"><Row N="TextPosition"><Cell N="X" 
 /// The text-transform cells of a connector besides its pin.
 const BLOCK: &str = r#"<Cell N="TxtLocPinX" V="0.5" F="TxtWidth*0.5"/><Cell N="TxtLocPinY" V="0.125" F="TxtHeight*0.5"/><Cell N="TxtWidth" V="1"/>
 <Cell N="TxtHeight" V="0.25"/><Cell N="TxtAngle" V="0"/>"#;
+
+type P = (f64, f64);
 
 /// The ends and the frame of connector 20, from box 10's right point (3, 2) to box 11's left point (7, 2), and its two route rows.
 fn frame() -> String {

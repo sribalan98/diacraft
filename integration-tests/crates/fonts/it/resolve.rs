@@ -24,7 +24,7 @@ fn width_points(face: &Face, text: &str, points: f64) -> f64 {
 }
 
 /// "Book Test Sans" (normal width, "x" 500 units) and "Book Test Sans Narrow" (width class 3, "x" 400 units), which shares the
-/// typographic family name. `narrow_first` decides which is added first, since load order used to decide between them.
+/// typographic family name. `narrow_first` decides which is added first, since the load order must not decide between them.
 fn book_sans(narrow_first: bool) -> FontDb {
     let mut narrow = SynthFont::new("Book Test Sans").advance('x', 400);
     narrow.legacy_family = Some("Book Test Sans Narrow".to_owned());

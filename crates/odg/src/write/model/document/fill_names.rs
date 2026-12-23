@@ -1,3 +1,10 @@
+//! The names the pictures of the fill images take, and the pictures already given one: the model's own entries and the entries the writer makes are no picture's, and a picture of the same bytes as an earlier one is that one's entry.
+
+use crate::limits::Limits;
+use crate::write::{WriteError, WriteWork};
+use diacraft_doc::Document;
+use std::collections::HashSet;
+use std::sync::Arc;
 
 /// A picture of a fill image definition, which the package made holds as an entry of its own: the entry's name, its bytes (the model's, shared) and the media type of its
 /// manifest row.
@@ -27,6 +34,7 @@ impl FillNames {
 
     /// The entry the picture `bytes` is written as: an earlier picture's of the same bytes, else `wanted` (the name its definition gave it) when the package can give it that name, else
     /// `Pictures/fill` and the least number no entry takes. Each name tried, and each earlier picture the bytes are compared with, is a step; the comparison of bytes is charged.
+    pub(super) fn name_for(
         &mut self,
         bytes: &Arc<[u8]>,
         wanted: Option<&str>,
@@ -46,9 +54,11 @@ impl FillNames {
                 }
             }
         }
+        let fits = |name: &str| crate::write::elements::shapes::entry_name_ok(name) && !super::super::reserved(name);
         let name = match wanted.filter(|w| fits(w)) {
             Some(w) if self.taken.insert(w.to_ascii_lowercase()) => w.to_owned(),
             _ => {
+                let ext = crate::package::picturetype::picture_kind(bytes).map_or("bin", |k| k.ext);
                 loop {
                     work.charge_steps(1)?;
                     let name = format!("Pictures/fill{}.{ext}", self.cursor);
@@ -63,4 +73,3 @@ impl FillNames {
         Ok(name)
     }
 }
-

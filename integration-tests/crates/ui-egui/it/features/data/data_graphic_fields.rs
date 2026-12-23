@@ -14,7 +14,7 @@ use diacraft_ui_egui::ribbon::spec::{Kind, Mark, all_tabs};
 use egui_kittest::kittest::Queryable;
 use serde_json::{Value as Json, json};
 
-use crate::stencils::{Textures, paint, save_png};
+use crate::stencils::stencils::{Textures, paint, save_png};
 use crate::support::{Rest, Window, fast_window_with, press, run_command};
 
 const GALLERY: &str = "ribbon.Data.DataGraphicCalloutsGallery";
@@ -31,6 +31,7 @@ const PRESETS: [(&str, &str, u64, u64); 6] = [
     ("DataGraphicPositionTopLeft", "Top, left", 2, 4),
     ("DataGraphicPositionTopRight", "Top, right", 4, 4),
 ];
+
 /// A window on the Data tab on a blank drawing, with a renderer that keeps its textures, so that a frame can be written out for a person to look at.
 fn data_window(size: [f32; 2]) -> (Window, Textures) {
     data_window_on(size, diacraft_testkit::fixtures::landscape_session())
@@ -366,7 +367,6 @@ fn rows_of(id: &str) -> Vec<(&'static str, &'static str)> {
     }
     found.unwrap_or_else(|| panic!("{id} is not on the ribbon"))
 }
-
 
 /// The ids of `rows` that the window drew as menu rows, from top to bottom.
 fn drawn_rows(w: &Window, rows: &[&str]) -> Vec<String> {

@@ -1,3 +1,7 @@
+//! How to shape one stretch of text.
+
+use crate::script::ScriptTag;
+
 /// How to shape one stretch of text.
 #[derive(Clone, Copy, Debug)]
 pub struct ShapeParams<'a> {
@@ -18,4 +22,3 @@ impl Default for ShapeParams<'_> {
         ShapeParams { rtl: false, script: None, language: None, nominal: true }
     }
 }
-

@@ -1,5 +1,5 @@
 //! Comments: `comment.add`, `comment.reply`, `comment.edit`, `comment.delete`, `comment.list`, `comment.markers`, `comment.next`, `comment.previous`
-//! and `comment.author`. The rules are named in `docs/editing-commands.md`, "Comments",
+//! and `comment.author`. The rules are named in `docs/commands/review.md`, "Comments",
 //! and in `draw/comments.rs` (the marker's place and a card's head).
 //!
 //! A comment is a row of the document's comment list (`diacraft_doc::Comments`): it names its page and its shape by `ID`, so it stays with the shape, whatever moves it.
@@ -13,7 +13,7 @@ use diacraft_doc::{Comment, CommentError, Comments, Document, NewComment, Owner}
 use diacraft_sort::SharedSort as _;
 use serde_json::{Value, json};
 
-use super::params::{optional_whole, page_for};
+use super::params::{optional_bool, optional_whole, page_for};
 use super::{CommandSpec, has_document, optional_text, required_text, required_u32};
 use crate::Session;
 use crate::draw::comments::{self as marker};
@@ -21,13 +21,14 @@ use crate::error::{Result, bad, failed};
 use crate::undo_label;
 
 /// The most comments one `comment.list` answers: the default and the highest `limit`.
-pub const DEFAULT_LIST: usize = 1_000;
-pub const MAX_LIST: usize = 10_000;
+const DEFAULT_LIST: usize = 1_000;
+const MAX_LIST: usize = 10_000;
 
 /// The most characters of an author's name or initials (the rule for names, `diacraft_doc::MAX_NAME_CHARS`).
 const MAX_AUTHOR_CHARS: usize = 255;
 const MAX_INITIALS_CHARS: usize = 8;
 
+#[expect(clippy::too_many_lines, reason = "command table")]
 pub(super) fn specs() -> Vec<CommandSpec> {
     vec![
         cmd!(
@@ -35,11 +36,11 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "New Comment",
             ["Review", "Comments"],
             None,
-            "text: text, the comment: at most 65536 bytes, not blank, no control character but a line break or a tab; \
-             id: whole number, optional, the shape the comment is on (default: the page); \
-             page: whole number, optional, the id of the page (default: the first page with the shape, else the first page that is not a background). \
-             The author is the one `comment.author` says, and the date and time are now, in UTC. A comment on a shape stays with it when it moves, and adding one turns the markers on. \
-             A drawing holds at most 100000 comments and 32 MiB of their text. One undo step",
+            "text: text, the comment: at most 65536 bytes, not blank, no control character but a line break or a tab; id: whole number, \
+             optional, the shape the comment is on (default: the page); page: whole number, optional. The id of the page (default: the \
+             first page with the shape, else the first page that is not a background). The author is the one `comment.author` says, and \
+             the date and time are those of the call, in UTC. A comment on a shape stays with it when it moves, and adding one turns the \
+             markers on. A drawing holds at most 100000 comments and 32 MiB of their text. One undo step",
             has_document,
             add
         ),
@@ -49,7 +50,7 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             ["Review", "Comments"],
             None,
             "comment: whole number, the comment to answer (a reply to a reply joins the thread of the comment it answers); text: text, as for comment.add. \
-             The reply sits where its comment sits. Its date is now, in UTC, and at least a second after the latest comment of that place, \
+             The reply sits where its comment sits. Its date is the call's, in UTC, and at least a second after the latest comment of that place, \
              as a file that holds no thread orders its comments by their dates. One undo step",
             has_document,
             reply
@@ -59,8 +60,8 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "Edit Comment",
             ["Review", "Comments"],
             None,
-            "comment: whole number, the comment or reply to change; text: text, the new text, as for comment.add. \
-             Its edit date is now, and at least a second after the date the comment was written. One undo step",
+            "comment: whole number, the comment or reply to change; text: text, the text that replaces it, as for comment.add. \
+             Its edit date is the call's, and at least a second after the date the comment was written. One undo step",
             has_document,
             edit
         ),
@@ -78,10 +79,10 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "Comments",
             ["Review", "Comments"],
             None,
-            "page: whole number, optional, only the comments of this page; id: whole number, optional, only the comments on this shape (with page, else the first page holding it); \
-             details: true or false, optional (default false), adds each comment's `anchor` ({x, y}: where its marker is, in paper inches), `shape_text` (the head of its card: the start of the \
-             shape's text) and `shape_gone` (the shape is not on the page: the marker is the page's); after: whole number, optional, only the comments after this one in the list; \
-             limit: whole number, optional, from 1 to 10000 (default 1000), at most this many. Says `markers` (whether the markers show), `total` (how many match) and `more`",
+            "page: whole number, optional, only the comments of this page; id: whole number, optional, only the comments on this shape (with page, else the first page holding it); details: \
+             true or false, optional (default false). With true it adds each comment's `anchor` ({x, y}: where its marker is, in paper inches) and `shape_text` (the head of its card: the \
+             start of the shape's text). It also adds `shape_gone` (the shape is not on the page: the marker is the page's); after: whole number, optional. Only the comments after this one \
+             in the list; limit: whole number, optional, from 1 to 10000 (default 1000), at most this many. Says `markers` (whether the markers show), `total` (how many match) and `more`",
             has_document,
             list
         ),
@@ -90,7 +91,7 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "Show Markup",
             ["Review", "Comments"],
             None,
-            "show: true or false, optional, whether the comments' markers show on the page (default: the other of what it is now). It is a setting of the drawing and no undo step, as the View settings are",
+            "show: true or false, optional, whether the comments' markers show on the page (default: the other of what it is). It is a setting of the drawing and no undo step, as the View settings are",
             has_document,
             markers
         ),
@@ -118,9 +119,9 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "Comment Author",
             ["Review", "Comments"],
             None,
-            "name: text, optional, the name the author of new comments is given (not blank, at most 255 characters, no control character); \
-             initials: text, optional, the author's initials (at most 8 characters; default: the first letters of the words of the name, at most three, in capitals). \
-             It is a setting of the session and not of the drawing: it says what it is now, and the name is written into a drawing only by a comment",
+            "name: text, optional. The author's name that comments added are given (not blank, at most 255 characters, no control character); \
+             initials: text, optional. The author's initials (at most 8 characters; default: the first letters of the words of the name, at most three, in capitals). \
+             It is a setting of the session and not of the drawing: it says what it is, and the name is written into a drawing only by a comment",
             always_open,
             author
         ),
@@ -216,7 +217,7 @@ fn add(s: &mut Session, p: &Value) -> Result<Value> {
     let text = required_text(p, "text", ID)?.to_owned();
     let shape = optional_whole(p, "id", ID)?;
     let named = optional_whole(p, "page", ID)?;
-    let doc = s.document().ok_or_else(|| failed(ID, "no document open"))?;
+    let doc = s.document_or(ID)?;
     unread_part(doc, ID)?;
     let ids: Vec<u32> = shape.into_iter().collect();
     let page = page_for(doc, named, &ids, ID)?;
@@ -297,11 +298,7 @@ fn delete(s: &mut Session, p: &Value) -> Result<Value> {
 /// Show Markup → `{markers}`.
 fn markers(s: &mut Session, p: &Value) -> Result<Value> {
     const ID: &str = "comment.markers";
-    let want = match p.get("show") {
-        None | Some(Value::Null) => None,
-        Some(Value::Bool(b)) => Some(*b),
-        Some(_) => return Err(bad(ID, "`show` must be true or false")),
-    };
+    let want = optional_bool(p, "show", ID)?;
     s.edit_view(ID, |doc| {
         let now = doc.comments.show_tags.unwrap_or(true);
         let next = want.unwrap_or(!now);
@@ -318,23 +315,25 @@ fn list(s: &mut Session, p: &Value) -> Result<Value> {
     let page = optional_whole(p, "page", ID)?;
     let shape = optional_whole(p, "id", ID)?;
     let after = optional_whole(p, "after", ID)?;
-    let details = match p.get("details") {
-        None | Some(Value::Null) => false,
-        Some(Value::Bool(b)) => *b,
-        Some(_) => return Err(bad(ID, "`details` must be true or false")),
-    };
+    let details = optional_bool(p, "details", ID)?.unwrap_or(false);
     let limit = match optional_whole(p, "limit", ID)? {
         None => DEFAULT_LIST,
         Some(n) => {
             usize::try_from(n).ok().filter(|n| (1..=MAX_LIST).contains(n)).ok_or_else(|| bad(ID, format!("`limit` must be from 1 to {MAX_LIST}")))?
         }
     };
-    let doc = s.document().ok_or_else(|| failed(ID, "no document open"))?;
+    let doc = s.document_or(ID)?;
+    if let Some(page) = page {
+        crate::draw::require_page(doc, page).map_err(|e| e.into_engine(ID))?;
+    }
     // A shape given with no page is looked for as the commands look for one.
     let page = match (page, shape) {
         (None, Some(id)) => Some(page_for(doc, None, &[id], ID)?),
         (named, _) => named,
     };
+    if let (Some(page), Some(id)) = (page, shape) {
+        crate::draw::require_shape(doc, page, id).map_err(|e| e.into_engine(ID))?;
+    }
     let c = &doc.comments;
     let matching: Vec<&Arc<Comment>> =
         c.iter().filter(|m| page.is_none_or(|pg| m.page == pg) && shape.is_none_or(|sh| m.shape == Some(sh))).collect();
@@ -398,7 +397,7 @@ fn stops(doc: &Document) -> Vec<&Arc<Comment>> {
 
 fn step(s: &Session, p: &Value, cmd: &str, forward: bool) -> Result<Value> {
     let from = optional_whole(p, "from", cmd)?;
-    let doc = s.document().ok_or_else(|| failed(cmd, "no document open"))?;
+    let doc = s.document_or(cmd)?;
     let all = stops(doc);
     if all.is_empty() {
         return Ok(json!({ "comment": Value::Null, "wrapped": false }));

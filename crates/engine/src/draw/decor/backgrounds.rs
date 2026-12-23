@@ -1,6 +1,6 @@
 //! The page background designs: the 24 of collection A, in the order of the two boards (twelve a board, read across and then down), and then the Sketch Paper, which no board shows.
 //! Each is DiaCraft's own design, drawn here as shapes from the proportions its recipe states: a share of the page's width or height, or logical units on the 400 by 300 page. **Nothing is
-//! traced from a picture.** `docs/design/decorative-sets/0.2.6/page-decoration-implementation.md` names, for each board design, the board and the place it was drawn from.
+//! traced from a picture.** `docs/design/decorative-sets/0.2.6/implementation.md` names, for each board design, the board and the place it was drawn from.
 
 use std::f64::consts::{FRAC_PI_3, PI, TAU};
 
@@ -181,6 +181,7 @@ fn nested_quay() -> Vec<Piece> {
 }
 
 /// A 1-unit teal grid of 7 % pitch over the foot of the page (five rows of 28 units), fading toward its top.
+#[expect(clippy::cast_precision_loss, reason = "the grid has five bands, exact in f64")]
 fn sounding_grid() -> Vec<Piece> {
     const PITCH: f64 = 28.0;
     const BANDS: [f64; 5] = [0.85, 0.65, 0.45, 0.25, 0.0];
@@ -304,6 +305,7 @@ fn reef_shelf() -> Vec<Piece> {
 }
 
 /// Five 2-unit teal ticks down the left edge, 11 % apart, growing longer.
+#[expect(clippy::cast_precision_loss, reason = "the ladder has five ticks, exact in f64")]
 fn salt_ladder() -> Vec<Piece> {
     [0.095, 0.165, 0.24, 0.31, 0.39]
         .into_iter()
@@ -341,6 +343,7 @@ fn firth_fan() -> Vec<Piece> {
 }
 
 /// Five mist discs drifting up from the lower left, their radii 1 % to 5 % of the width (4 to 20 units).
+#[expect(clippy::cast_precision_loss, reason = "the slope has five discs, exact in f64")]
 fn pebble_slope() -> Vec<Piece> {
     [(0.028, 0.96), (0.088, 0.9), (0.159, 0.84), (0.247, 0.77), (0.348, 0.68)]
         .into_iter()
@@ -358,6 +361,7 @@ fn tidal_fold() -> Vec<Piece> {
 }
 
 /// A share from 0 to 1 of the quantity `channel` of the mark `index`: `splitmix64` of the design's seed, the mark and the channel.
+#[expect(clippy::cast_precision_loss, reason = "the top 53 bits of a u64 are exact in f64, as is 2^53")]
 fn scatter(index: u32, channel: u8) -> f64 {
     let key = (PAPER_SEED << 32) | (u64::from(index) << 8) | u64::from(channel);
     // The top 53 bits: every one is a double that is exact, and the quotient stands in 0 to 1.
@@ -431,4 +435,5 @@ fn paper_specks() -> Piece {
 }
 
 #[cfg(kani)]
+#[path = "../../../../../kani-tests/crates/engine/src/draw/decor/backgrounds/kani_proofs.rs"]
 mod kani_proofs;

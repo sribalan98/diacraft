@@ -1,4 +1,4 @@
-use diacraft_odg::{DiffCounts, Dropped, ElementChange, HeaderChange, Moved, Unparsed};
+use diacraft_odg::{DiffCounts, Dropped, ElementChange, HeaderChange, Moved, Unparsed, Warning};
 
 use super::*;
 
@@ -70,6 +70,13 @@ fn element_paths_and_part_names_a_person_made_up_are_not_in_the_report() {
     assert_eq!(report["element_diff"]["parts"][1]["part"], "content.xml");
     assert!(!parts_identical(&diff));
     assert!(parts_identical(&PackageDiff { methods_changed: vec!["content.xml".to_owned()], ..PackageDiff::default() }));
+}
+
+#[test]
+fn warning_classes_keep_the_first_of_each_in_order() {
+    let warnings =
+        [Warning::BytesAfterEndRecord { count: 1 }, Warning::ManifestEntryIncomplete { count: 1 }, Warning::BytesAfterEndRecord { count: 2 }];
+    assert_eq!(warning_classes(&warnings), ["bytes_after_end_record", "manifest_entry_incomplete"]);
 }
 
 #[test]

@@ -1,3 +1,4 @@
+use diacraft_doc::Master;
 
 /// Masters of every group of series and the identity each has: Basic Shapes and the Basic Flowchart, every other library of the first batches, the two-digit series of the second batch,
 /// the Embellishments at series 40 and the hidden line end. A master that was renewed or rebuilt holds the one it writes now, which still spells its series.
@@ -22,6 +23,9 @@ const IDENTITIES: [(&str, &str); 17] = [
 ];
 
 #[test]
+fn a_master_is_copied_in_once_and_found_again() {
+    use super::super::{Units, ensure_master, find_master};
+    use diacraft_doc::Document;
     let mut doc = Document::new_blank();
     let rect = find_master("rectangle").unwrap();
     let ellipse = find_master("ellipse").unwrap();
@@ -44,6 +48,9 @@ const IDENTITIES: [(&str, &str); 17] = [
     assert_eq!(ensure_master(&mut other, rect).unwrap(), 42);
 }
 
+#[test]
+fn the_identities_of_a_sample_of_masters_are_the_text_they_are() {
+    use super::super::*;
     for (id, want) in IDENTITIES {
         let master = find_any(id).unwrap_or_else(|| panic!("no master {id}"));
         assert_eq!(master.guid(), want, "{id}");
@@ -63,6 +70,11 @@ const IDENTITIES: [(&str, &str); 17] = [
 }
 
 #[test]
+fn a_family_adds_nothing_to_the_cost_of_a_list_and_a_lookup_reads_one_table() {
+    use super::super::registry_tests::{run, session};
+    use super::super::synthetic::registry::{self, OBSERVED};
+    use super::super::{find_master, work};
+    use serde_json::json;
     let _installed = registry::install();
     let mut s = session();
     find_master(OBSERVED).unwrap();
@@ -72,6 +84,14 @@ const IDENTITIES: [(&str, &str); 17] = [
     let c = work::counts();
     assert_eq!((c.masters, c.geometry), (0, 0), "{c:?}");
     assert_eq!(c.indexed, 0, "the index is made once: {c:?}");
+}
+
+#[test]
+fn a_group_the_finisher_makes_drops_as_a_group_at_the_size_of_the_pages_units() {
+    use super::super::Units;
+    use super::super::registry_tests::{drop, id_of, inches, metric, near, number, page, session, spec};
+    use super::super::synthetic::registry::{self, GROUP};
+    use serde_json::json;
     let _installed = registry::install();
     let mut s = session();
     let p = page(&s);
@@ -89,6 +109,10 @@ const IDENTITIES: [(&str, &str); 17] = [
 }
 
 #[test]
+fn a_master_with_known_rows_and_one_observed_size_keeps_one_identity_and_one_size_on_every_page() {
+    use super::super::registry_tests::{drop, id_of, inches, master_entry, metric, near, number, open, page, run, session, spec};
+    use super::super::synthetic::registry::{self, OBSERVED, ONE};
+    use serde_json::json;
     let _installed = registry::install();
     let mut s = session();
     let before = spec(OBSERVED).guid();
@@ -139,6 +163,11 @@ const IDENTITIES: [(&str, &str); 17] = [
 }
 
 #[test]
+fn a_drop_of_a_late_master_makes_only_that_master_and_a_second_drop_makes_none() {
+    use super::super::lazy_tests::{page_of, session};
+    use super::super::synthetic::{self, NEEDLE_ID, NEEDLE_NAME};
+    use super::super::{find_master, work};
+    use serde_json::json;
     let _installed = synthetic::install();
     let mut s = session();
     let page = page_of(&s);
@@ -156,6 +185,9 @@ const IDENTITIES: [(&str, &str); 17] = [
 }
 
 #[test]
+fn a_lookup_by_id_or_name_reads_a_handful_of_descriptors_however_late_the_master_is() {
+    use super::super::synthetic::{self, NEEDLE_ID, NEEDLE_NAME};
+    use super::super::{find_master, work};
     let _installed = synthetic::install();
     assert_eq!(find_master("rectangle").unwrap().id, "rectangle");
     work::reset();
@@ -171,6 +203,11 @@ const IDENTITIES: [(&str, &str); 17] = [
 }
 
 #[test]
+fn two_masters_of_one_name_are_both_found_in_the_order_of_their_stencils_names() {
+    use super::super::find_master;
+    use super::super::lazy_tests::session;
+    use super::super::synthetic::{self, SHARED_IDS, SHARED_NAME};
+    use serde_json::json;
     let _installed = synthetic::install();
     let mut s = session();
     let answer = s.execute("stencil.search", &json!({"text": "shared gadget"})).unwrap();
@@ -181,8 +218,13 @@ const IDENTITIES: [(&str, &str); 17] = [
 }
 
 #[test]
+fn the_data_flow_master_is_what_it_was_and_takes_the_end_its_spec_records() {
+    use super::super::catalogue_tests::{dropped, effective, has_own_cell, sheet_of};
+    use super::super::*;
+    use diacraft_doc::Owner;
     let flow = find_master("gane-sarson.data-flow").unwrap();
     let look = flow.look().expect("a connector master has a look");
+    // The Data Flow ends in end 13 (M13 and M19).
     assert_eq!(look.numbers(), (0, 13, 1));
     assert!(flow.is_connector() && !flow.is_fixed_1d());
     let (doc, page, id) = dropped(flow, 4.0, 4.0);
@@ -199,6 +241,8 @@ const IDENTITIES: [(&str, &str); 17] = [
 
 #[test]
 fn a_drop_into_a_drawing_that_holds_the_master_of_0_2_5_adds_the_new_master_beside_it() {
+    use super::super::catalogue_tests::renewed::{CAT_R16, base_id, count, written_now};
+    use diacraft_doc::Document;
     let mut wrong = Vec::new();
     for (_, id, series, was, given) in CAT_R16 {
         let spec = crate::stencil::find_any(id).unwrap_or_else(|| panic!("no master {id}"));
@@ -215,8 +259,15 @@ fn a_drop_into_a_drawing_that_holds_the_master_of_0_2_5_adds_the_new_master_besi
     assert!(wrong.is_empty(), "{} of 105 masters:\n{}", wrong.len(), wrong.join("\n"));
 }
 
+/// Basic Shapes' Rectangle holds no `ObjType` (item 1) and so writes a new identity (`meta/renewed.rs`): a drop into a drawing that
+/// holds the Rectangle that held `ObjType` 1, on a page of either units, adds the new master beside it and leaves the old one the drawing's own.
 #[test]
 fn a_drop_of_the_rectangle_into_a_drawing_that_holds_the_one_with_objtype_1_adds_the_new_master_beside_it() {
+    use super::super::catalogue_tests::renewed::count;
+    use super::super::*;
+    use crate::Session;
+    use diacraft_doc::Document;
+    use serde_json::json;
     for (units, variant, page_units) in [("us", 1_u16, Units::Us), ("metric", 2, Units::Metric)] {
         let old = format!("{{D1AC0001-{variant:04X}-4000-8000-000000000001}}");
         let new = format!("{{D1AC0001-{variant:04X}-4000-8000-000000000039}}");
@@ -242,6 +293,8 @@ fn a_drop_of_the_rectangle_into_a_drawing_that_holds_the_one_with_objtype_1_adds
 }
 
 #[test]
+fn every_master_of_cat_r16_writes_its_new_identity_and_keeps_none_of_the_old() {
+    use super::super::catalogue_tests::renewed::{CAT_R16, base_id, written_now};
     let mut wrong = Vec::new();
     for (stencil, id, series, was, given) in CAT_R16 {
         let spec = crate::stencil::find_any(id).unwrap_or_else(|| panic!("no master {id}"));
@@ -260,6 +313,10 @@ fn a_drop_of_the_rectangle_into_a_drawing_that_holds_the_one_with_objtype_1_adds
     assert!(wrong.is_empty(), "{} of 105 masters:\n{}", wrong.len(), wrong.join("\n"));
 }
 
+/// A drawing's master that holds the `BaseID` `base`, with a `UniqueID` of its own.
+fn held_master(base: &str) -> Master {
+    use diacraft_doc::{Master, RawAttrs};
+    use std::sync::Arc;
     let mut raw = RawAttrs::new();
     raw.push("BaseID", base);
     Master { id: 1, unique_id: Some(Arc::from("{5A1D0001-1111-4222-8333-000000000001}")), raw, ..Master::default() }
@@ -267,6 +324,9 @@ fn a_drop_of_the_rectangle_into_a_drawing_that_holds_the_one_with_objtype_1_adds
 
 #[test]
 fn concave_contours_leave_their_notches_unfilled() {
+    use super::super::batch_tests::drop_at;
+    use super::super::find_master;
+    use super::super::flowchart_tests::{blank, px, render};
     for (id, empty) in [
         ("decorative.star-5", (0.08, 0.85)),
         ("decorative.cross", (0.1, 0.1)),
@@ -286,6 +346,12 @@ fn concave_contours_leave_their_notches_unfilled() {
 }
 
 #[test]
+fn every_new_node_resizes_rotates_copies_and_undoes_with_its_label() {
+    use super::super::batch_tests::{batch, drop_at, near, shape};
+    use super::super::flowchart_tests::{blank, instance_geometry, render, run};
+    use crate::draw::text_view;
+    use serde_json::json;
+    let _legacy = super::super::synthetic::legacy::install();
     for spec in batch().filter(|spec| !spec.is_connector()) {
         let mut s = blank();
         let id = drop_at(&mut s, spec.id, 4.0, 4.0);
@@ -321,6 +387,14 @@ fn concave_contours_leave_their_notches_unfilled() {
 }
 
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "the batch's figures are a small count, exact in f64")]
+fn mixed_batch_vsdx_roundtrip_retains_masters_geometry_text_and_connector_glue() {
+    use super::super::batch_tests::{batch, drop_at, near, shape};
+    use super::super::flowchart_tests::{Dir, blank, instance_geometry, num, render, run};
+    use crate::Session;
+    use crate::draw::text_view;
+    use serde_json::json;
+    let _legacy = super::super::synthetic::legacy::install();
     let mut s = blank();
     let mut ids = Vec::new();
     for (i, spec) in batch().enumerate() {
@@ -375,3 +449,4 @@ fn concave_contours_leave_their_notches_unfilled() {
     assert_eq!(reopened.document().unwrap().masters.len(), 13, "reuses the rounded master");
     drop_at(&mut reopened, "Process", 7.0, 4.0);
     assert_eq!(reopened.document().unwrap().masters.len(), 14, "legacy process is distinct");
+}

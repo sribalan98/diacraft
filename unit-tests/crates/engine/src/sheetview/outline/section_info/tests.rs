@@ -1,3 +1,4 @@
+use super::*;
 
 #[test]
 fn the_places_of_a_section_are_its_header_its_flags_its_titles_its_rows_and_its_note() {
@@ -35,3 +36,5 @@ fn the_places_of_a_section_are_its_header_its_flags_its_titles_its_rows_and_its_
     section.key = None;
     section.cells = vec!["A".into(), "B".into()];
     section.lines = 3;
+    assert_eq!((section.at(0), section.at(1), section.at(2), section.at(3)), (Some(Slot::Header), Some(Slot::Cell(0)), Some(Slot::Cell(1)), None));
+}

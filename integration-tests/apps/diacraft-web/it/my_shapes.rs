@@ -23,7 +23,7 @@ fn the_keys_and_the_budget_are_the_documented_ones() {
     assert_eq!(BrowserStore::new(Map::default()).kept_in(), KeptIn::Browser);
 }
 
-/// V-H7. A file is a key of its own, its bytes in base64, and reads back as the bytes. Catches a value that is not text a browser keeps, and bytes that come back changed.
+/// A file is a key of its own, its bytes in base64, and reads back as the bytes. Catches a value that is not text a browser keeps, and bytes that come back changed.
 #[test]
 fn v_h7_a_file_is_a_key_in_base64_and_reads_back() {
     let map = Map::default();
@@ -39,7 +39,7 @@ fn v_h7_a_file_is_a_key_in_base64_and_reads_back() {
     assert_eq!(store.read(&name("All.vssm"), 1000).unwrap(), Some(every_byte));
 }
 
-/// V-H7. The store over a test storage with a budget of 4 KiB refuses a write past it in the words, and writes nothing. Catches a write that is made and then reported, and a refusal
+/// The store over a test storage with a budget of 4 KiB refuses a write past it in the store's words, and writes nothing. Catches a write that is made and then reported, and a refusal
 /// that leaves a half-written key or the old file changed.
 #[test]
 fn v_h7_a_write_past_the_budget_is_refused_in_words_and_writes_nothing() {
@@ -61,7 +61,7 @@ fn v_h7_a_write_past_the_budget_is_refused_in_words_and_writes_nothing() {
     assert_eq!(store.read(&name("Big.vssx"), 10_000).unwrap(), Some(vec![8_u8; 3_040]), "the old file is as it was");
 }
 
-/// V-H7. The budget is met to the byte: names and values together, and one byte more is refused. Catches an off-by-one that lets a store fill past the budget.
+/// The budget is met to the byte: names and values together, and one byte more is refused. Catches an off-by-one that lets a store fill past the budget.
 #[test]
 fn v_h7_the_budget_is_counted_over_names_and_values_to_the_byte() {
     let key = key_of(&name("A.vssx"));
@@ -73,7 +73,7 @@ fn v_h7_the_budget_is_counted_over_names_and_values_to_the_byte() {
     }
 }
 
-/// V-H7. A write that cannot be made as text is refused and not carried out. Catches a size sum that overflows for a huge file.
+/// A write that cannot be made as text is refused and not carried out. Catches a size sum that overflows for a huge file.
 #[test]
 fn v_h7_the_lengths_are_counted_without_overflow() {
     assert_eq!(encoded_len(0), Some(0));
@@ -88,7 +88,7 @@ fn v_h7_the_lengths_are_counted_without_overflow() {
     assert_eq!((decoded_len("aGVsbG8="), decoded_len("aGVsbA=="), decoded_len("YWJj")), (5, 4, 3));
 }
 
-/// V-H7. A listing names the files that are there, Favorites first, with their sizes as bytes, and leaves out every key that is not one. Catches a list that reads other apps' keys, one that
+/// A listing names the files that are there, Favorites first, with their sizes as bytes, and leaves out every key that is not one. Catches a list that reads other apps' keys, one that
 /// names a file with a name no folder would take, and a size read from the text's length.
 #[test]
 fn v_h7_the_list_has_the_files_of_my_shapes_and_no_other_key() {
@@ -110,7 +110,7 @@ fn v_h7_the_list_has_the_files_of_my_shapes_and_no_other_key() {
     assert!(BrowserStore::new(map).read(&name("Pipes.vssx"), 10).is_ok());
 }
 
-/// V-H7. A value that is not base64 is a damaged file, said in words and no panic. Catches a read that unwraps.
+/// A value that is not base64 is a damaged file, said in words and no panic. Catches a read that unwraps.
 #[test]
 fn v_h7_a_damaged_value_is_said_in_words() {
     let map = Map::default();
@@ -119,7 +119,7 @@ fn v_h7_a_damaged_value_is_said_in_words() {
     assert!(words.contains("damaged"), "{words}");
 }
 
-/// V-H7. My Shapes and the settings have budgets of their own: a My Shapes of more than the settings' 1 MiB leaves the settings their whole 1 MiB, and settings that fill their 1 MiB leave My
+/// My Shapes and the settings have budgets of their own: a My Shapes of more than the settings' 1 MiB leaves the settings their whole 1 MiB, and settings that fill their 1 MiB leave My
 /// Shapes its whole 2 MiB. Catches the two being counted as one.
 #[test]
 fn v_h7_the_two_budgets_are_apart() {
@@ -143,7 +143,7 @@ fn v_h7_the_two_budgets_are_apart() {
     assert_eq!(store.list().unwrap().len(), 2);
 }
 
-/// V-H7. The window the page makes, with its session given the browser store: Add to My Shapes writes a key of My Shapes' and no key of the settings; a refusal is the browser store's words.
+/// The window the page makes, with its session given the browser store: Add to My Shapes writes a key of My Shapes' and no key of the settings; a refusal is the browser store's words.
 /// Catches a session that keeps My Shapes in memory in the browser, and a command that writes the settings.
 #[test]
 fn v_h7_the_page_keeps_my_shapes_in_the_storage_and_nothing_else() {

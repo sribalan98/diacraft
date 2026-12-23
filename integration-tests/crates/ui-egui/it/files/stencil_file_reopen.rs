@@ -13,9 +13,9 @@ use diacraft_ui_egui::FilePicker;
 use egui::Key;
 use serde_json::json;
 
-use crate::editing::{edit_window_with, key};
-use crate::saving::ctrl;
-use crate::stencil_files::{many_masters, open_from_the_flyout, opened_ids, picker, write_stencil};
+use crate::edit::text::editing::{edit_window_with, key};
+use crate::files::saving::ctrl;
+use crate::stencils::stencil_files::{many_masters, open_from_the_flyout, opened_ids, picker, write_stencil};
 use crate::support::{Rest, TempDir, Window};
 
 const CHILD: &str = "DIACRAFT_UI_FILE_REOPEN_CHILD";
@@ -31,7 +31,7 @@ fn alone(name: &str) -> bool {
         return true;
     }
     let out = std::process::Command::new(std::env::current_exe().unwrap())
-        .args(["--exact", &format!("stencil_file_reopen::{name}"), "--nocapture", "--test-threads=1"])
+        .args(["--exact", &format!("files::stencil_file_reopen::{name}"), "--nocapture", "--test-threads=1"])
         .env(CHILD, name)
         .output()
         .unwrap();

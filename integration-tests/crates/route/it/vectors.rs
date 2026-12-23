@@ -1,10 +1,14 @@
-//! The composed vectors: each is a small scene whose answer is worked out by hand from the design (§1.2 to §2.7), and each names the wrong result it catches.
+//! The composed vectors: each is a small scene whose answer is worked out by hand, and each names the wrong result it catches.
 
 use diacraft_route::{
     Clearance, Dir, MAX_COORD, MAX_QUERY_VISITS, Obstacle, Obstacles, Outcome, Overlap, Point, Rect, Settings, Wire, Wires, Work, enters_any, route,
 };
 
 use crate::support::{bends, end, free, go, length, obstacle, p, points, request, settings};
+
+// --- wires -----------------------------------------------------------------------------------------------------------------------------------------------------
+
+type Leg = ((f64, f64), (f64, f64));
 
 fn same(got: &[Point], want: &[Point]) {
     assert_eq!(got.len(), want.len(), "got {got:?}, wanted {want:?}");
@@ -191,10 +195,6 @@ fn the_stub_of_an_end_is_the_clearance_and_the_turn_comes_after_it() {
     assert!(got[last].y == got[last - 1].y && got[last - 1].x <= got[last].x - 1.0 + 1e-9, "{got:?}");
 }
 
-// --- wires -----------------------------------------------------------------------------------------------------------------------------------------------------
-
-type Leg = ((f64, f64), (f64, f64));
-
 fn wire(id: u32, legs: &[Leg], glued: Option<u32>) -> Wire {
     Wire { id, legs: legs.iter().map(|(a, b)| (p(a.0, a.1), p(b.0, b.1))).collect(), glued: [glued, None] }
 }
@@ -281,7 +281,9 @@ fn a_query_that_visits_too_many_entries_is_cut_and_says_so() {
     let mut work = Work::new(1_000_000);
     let q = all.query(&Rect { x0: 0.25, y0: 0.25, x1: 0.75, y1: 0.75 }, &mut work);
     assert!(q.cut);
-    assert!(work.spent() as usize <= MAX_QUERY_VISITS + 4, "spent {}", work.spent());
+    #[expect(clippy::cast_possible_truncation, reason = "a query visits at most 4,096 entries")]
+    let spent = work.spent() as usize;
+    assert!(spent <= MAX_QUERY_VISITS + 4, "spent {}", work.spent());
     assert!(q.hits.len() <= MAX_QUERY_VISITS);
 }
 

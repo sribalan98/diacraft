@@ -1,6 +1,7 @@
 use diacraft_doc::{Cell as DocCell, CellName, Page, RowKey};
 
 use super::*;
+use crate::tally::core;
 
 /// A shape that holds a scheme cell of its own, a number the page does not select, and a lock.
 fn shape_with_own_cells(id: u32) -> Shape {
@@ -20,8 +21,10 @@ fn the_locks_of_a_page_are_found_through_one_resolver_whatever_the_shapes() {
     let mut page = Page::new(1, "P");
     page.shapes = ShapeList::from_vec((1..=2_000).map(|id| Arc::new(shape_with_own_cells(id))).collect());
     doc.pages.push(Arc::new(page));
+    core::reset();
     let plan = plan_page(&doc, 1, [1001, 1001, 1001, 1001, 1001, 0, 0], None, EVERY_SELECTOR, None, &REMOVED_CELLS).unwrap().plan;
     assert_eq!(plan.len(), 2_000, "every shape has a number of its own to change");
+    assert_eq!(core::resolvers_made(), 1, "one resolver for the page, and not one for each shape");
 }
 
 #[test]
@@ -30,6 +33,9 @@ fn a_page_with_no_shape_that_has_a_number_of_its_own_makes_no_resolver() {
     let mut page = Page::new(1, "P");
     page.shapes = ShapeList::from_vec((1..=100).map(|id| Arc::new(Shape::new(id))).collect());
     doc.pages.push(Arc::new(page));
+    core::reset();
+    plan_page(&doc, 1, [0; 7], Some(1), EVERY_SELECTOR, None, &REMOVED_CELLS).unwrap();
+    assert_eq!(core::resolvers_made(), 0);
 }
 
 /// A shape with a colour scheme number of its own that its theme lock keeps, on layer 0.

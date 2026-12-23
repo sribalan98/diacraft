@@ -1,14 +1,15 @@
 //! Tests of the web app's module in parts and of the files beside it: where the module is cut, the manifest, the preloads, and what the check refuses.
 
-use super::app;
-use super::app_tests::{Dir, EMPTY_WASM, HEADERS, LOADER, glue_out, module, out_dir_with, repo, settings};
-use super::parts::{self, MAX_MODULE, MAX_PARTS, MODULE_BUDGET, PART_LIMIT};
+use super::super::app;
+use super::super::app::tests::{Dir, EMPTY_WASM, HEADERS, LOADER, glue_out, module, out_dir_with, repo, settings};
+use super::super::parts::{self, MAX_MODULE, MAX_PARTS, MODULE_BUDGET, PART_LIMIT};
 use serde_json::{Value, json};
 use std::fs;
+use xtask::release;
+
 // ----------------------------------------------------------------------------------------------------------------------------- the page
 
 const HEAD: &str = "<head><link rel=\"icon\" href=\"./i.png\"><link rel=\"modulepreload\" href=\"./g.js\" crossorigin=\"anonymous\"><link rel=\"preload\" href=\"./g_bg.wasm\" crossorigin=\"anonymous\" integrity=\"sha384-x\" as=\"fetch\" type=\"application/wasm\"></head><body></body>";
-
 
 // ----------------------------------------------------------------------------------------------------------------------------------- the cut
 
@@ -183,7 +184,7 @@ fn a_module_of_several_parts_is_cut_joined_and_checked() {
     assert!(sizes.iter().all(|s| *s <= PART_LIMIT) && sizes.iter().sum::<u64>() == bytes.len() as u64, "{sizes:?}");
     let joined: Vec<u8> = listed.iter().flat_map(|p| fs::read(out.path().join(p["file"].as_str().unwrap())).unwrap()).collect();
     assert_eq!(joined, bytes, "the parts, in order, are the module");
-    let report = app::check(out.path()).unwrap();
+    let report = app::check_with(out.path(), &[]).unwrap();
     assert_eq!(report.module.parts, sizes);
     assert!(report.lines().iter().any(|l| l.contains("in 3 parts, none over 8.00 MiB")), "{:?}", report.lines());
 }
@@ -193,16 +194,16 @@ fn a_module_over_the_budget_is_refused_by_the_check_and_one_at_it_is_not() {
     // The owner's ruling of 2026-12-15: at a release candidate, the next whole MiB above its module.
     assert_eq!(
         MODULE_BUDGET,
-        31 * 1024 * 1024,
+        32 * 1024 * 1024,
         "the budget is the next whole MiB above the release candidate's module, as the doc comment of MODULE_BUDGET gives it"
     );
     let at = module_of_size(MODULE_BUDGET as usize - 15);
     assert_eq!(at.len() as u64, MODULE_BUDGET);
-    app::check(out_dir_with(&at).path()).unwrap();
+    app::check_with(out_dir_with(&at).path(), &[]).unwrap();
     let over = module_of_size(MODULE_BUDGET as usize - 14);
     assert_eq!(over.len() as u64, MODULE_BUDGET + 1);
-    let error = app::check(out_dir_with(&over).path()).unwrap_err();
-    assert!(error.contains("over the budget of") && error.contains("docs/website.md"), "{error}");
+    let error = app::check_with(out_dir_with(&over).path(), &[]).unwrap_err();
+    assert!(error.contains("over the budget of") && error.contains("docs/web-app.md"), "{error}");
 }
 
 #[test]
@@ -224,7 +225,7 @@ fn a_module_just_over_32_mib_is_cut_into_five_parts() {
 fn refuses(change: impl Fn(&Dir), diagnostic: &str) {
     let out = out_dir_with(&module(&[(0, vec![1, b'x'])]));
     change(&out);
-    let error = app::check(out.path()).unwrap_err();
+    let error = app::check_with(out.path(), &[]).unwrap_err();
     assert!(error.contains(diagnostic), "expected {diagnostic:?} in {error:?}");
 }
 
@@ -357,7 +358,7 @@ fn a_manifest_that_is_not_the_one_the_loader_reads_is_refused() {
     refuses(|o| o.write("manifest.json", " ".repeat(parts::MAX_MANIFEST as usize + 1)), "at most");
     // And a vendor's name is no more in it than in the rest of the public text (the names come from the brands gate's list, so that this
     // file names none of them).
-    for name in xtask::brands::DENY {
+    for name in xtask::release::brands::DENY {
         refuses(
             |o| {
                 let mut m = manifest(o);
@@ -419,21 +420,21 @@ fn an_asset_that_is_missing_damaged_or_over_its_limit_is_refused() {
     root.write("THIRD-PARTY-LICENSES-WEB.txt", "Copyright (c) Microsoft Corporation\n");
     let out = Dir::new("named");
     app::assemble(root.path(), &root.path().join("dist/web"), out.path(), &settings("https://app.example.invalid"), None).unwrap();
-    assert!(app::check(out.path()).unwrap_err().contains("banned name microsoft"));
+    assert!(app::check_with(out.path(), &[]).unwrap_err().contains("banned name microsoft"));
     // The copyright line of a licence that the repository's own check keeps as the licence has it is kept here too.
-    let kept = xtask::brands::NAME_EXCEPTIONS.iter().find(|(file, _)| *file == "THIRD-PARTY-LICENSES-WEB.txt").map(|(_, line)| *line).unwrap();
+    let kept = release::brands::NAME_EXCEPTIONS.iter().find(|(file, _)| *file == "THIRD-PARTY-LICENSES-WEB.txt").map(|(_, line)| *line).unwrap();
     let root = repo();
     root.write("THIRD-PARTY-LICENSES-WEB.txt", format!("Copyright (c) 2026 {kept}\n"));
     let out = Dir::new("kept");
     app::assemble(root.path(), &root.path().join("dist/web"), out.path(), &settings("https://app.example.invalid"), None).unwrap();
-    app::check(out.path()).unwrap();
+    app::check_with(out.path(), &[]).unwrap();
     // ... and any other line with that name is not.
     let root = repo();
     let name = kept.split(' ').next().unwrap();
     root.write("THIRD-PARTY-LICENSES-WEB.txt", format!("Copyright (c) 2026 {kept}\nBy {name}\n"));
     let out = Dir::new("other");
     app::assemble(root.path(), &root.path().join("dist/web"), out.path(), &settings("https://app.example.invalid"), None).unwrap();
-    assert!(app::check(out.path()).unwrap_err().contains(&format!("banned name {}", name.to_lowercase())));
+    assert!(app::check_with(out.path(), &[]).unwrap_err().contains(&format!("banned name {}", name.to_lowercase())));
 }
 
 #[test]
@@ -510,7 +511,7 @@ fn the_check_wants_the_hashed_files_cached_for_good_and_the_start_script_is_the_
     assert!(!fs::read_to_string(out.path().join("index.html")).unwrap().contains("import init"), "Trunk's inline script is not what the page holds");
     let no_cache = HEADERS.replace("/parts/*\n  Cache-Control: public, max-age=31536000, immutable\n\n", "");
     out.write("_headers", no_cache);
-    assert!(app::check(out.path()).unwrap_err().contains("must be cached for good"));
+    assert!(app::check_with(out.path(), &[]).unwrap_err().contains("must be cached for good"));
 }
 
 /// The page is read in one pass: a page of two megabytes of tags is read in the time its size asks and not its size times its tags (a pass that lower-cased the whole page for each tag
@@ -523,7 +524,7 @@ fn a_page_full_of_tags_is_read_in_one_pass() {
     let for_thread = page.clone();
     std::thread::spawn(move || {
         let made = parts::preloads(&for_thread, &["parts/diacraft-web-1-aa.wasm".to_owned()]).map(|made| made.len());
-        let checked = parts::check_preloads_for_test(&for_thread, &[]);
+        let checked = super::check_preloads(&for_thread, &[]);
         // `Err` only if the test has stopped waiting, which it has then failed.
         let _ = sender.send((made, checked.is_err()));
     });
@@ -556,7 +557,7 @@ fn the_dictionaries_are_served_by_their_names_and_hashes_from_the_language_data(
     let data = language_data();
     let (out, made) = out_dir_from(Some(data.path()));
     made.unwrap();
-    app::check(out.path()).unwrap();
+    app::check_with(out.path(), &[]).unwrap();
     let m = manifest(&out);
     let keys: Vec<&String> = m["assets"].as_object().unwrap().keys().filter(|key| key.starts_with("dict-")).collect();
     assert_eq!(keys.len(), 8, "{keys:?}");
@@ -572,7 +573,7 @@ fn the_dictionaries_are_served_by_their_names_and_hashes_from_the_language_data(
 fn a_build_without_the_data_has_no_dictionary_and_passes() {
     let (out, made) = out_dir_from(None);
     made.unwrap();
-    app::check(out.path()).unwrap();
+    app::check_with(out.path(), &[]).unwrap();
     let m = manifest(&out);
     assert!(m["assets"].as_object().unwrap().keys().all(|key| !key.starts_with("dict-")));
     assert!(fs::read_dir(out.path().join("assets")).unwrap().all(|file| !file.unwrap().file_name().to_string_lossy().starts_with("dict-")));
@@ -596,7 +597,7 @@ fn the_check_refuses_a_folder_that_has_some_dictionaries_and_not_all() {
     m["assets"].as_object_mut().unwrap().remove("dict-en-au-aff");
     write_manifest(&out, &m);
     fs::remove_file(out.path().join(file)).unwrap();
-    let error = app::check(out.path()).unwrap_err();
+    let error = app::check_with(out.path(), &[]).unwrap_err();
     assert!(error.contains("assets, and the program fetches"), "{error}");
 }
 

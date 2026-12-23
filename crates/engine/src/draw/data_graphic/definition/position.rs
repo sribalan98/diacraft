@@ -1,3 +1,6 @@
+//! The positions of items.
+
+use super::{Horizontal, Vertical};
 
 /// A place: a horizontal and a vertical value. The default of a definition is Far Right and Middle.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

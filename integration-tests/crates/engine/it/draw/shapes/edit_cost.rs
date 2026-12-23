@@ -1,8 +1,7 @@
 //! What an edit costs on a large page: one move on a page of 500 shapes and 300 connectors.
 //!
-//! The recalculation of the whole page (`calc::commit_in` with `Scope::Page`) is what an edit cost before it worked out only what it changed, so
-//! its steps are the number the cost of an edit is set against. The cost is counted (`diacraft_calc::work`: the commits an edit makes and the
-//! steps they take), not timed: a time moves with the load on the machine, and a comparison of two times failed this test at a load of 46.
+//! The recalculation of the whole page (`calc::commit_in` with `Scope::Page`) gives the number the cost of an edit is set against. The cost is
+//! counted (`diacraft_calc::work`: the commits an edit makes and the steps they take), not timed: a time moves with the load on the machine.
 
 use diacraft_engine::draw::{End, attach_connector, drop_shape, settle};
 use diacraft_engine::stencil::find_master;
@@ -96,11 +95,11 @@ fn one_move_on_a_page_of_500_shapes_and_300_connectors() {
 
 #[test]
 fn a_move_of_the_most_ids_one_command_takes_on_a_page_of_that_many_shapes_is_bounded() {
-    // The hostile size: 4,096 ids (the cap of `shape.move`) on a page of 4,100 shapes, each one written and the page recalculated once.
+    // The hostile size: 5,000 ids (the cap of `shape.move`) on a page of 5,004 shapes, each one written and the page recalculated once.
     let mut s = blank_session();
     let rectangle = find_master("rectangle").unwrap();
     s.edit("build", |doc| {
-        for i in 0..4_100_u32 {
+        for i in 0..5_004_u32 {
             drop_shape(doc, 1, rectangle, 1.0 + f64::from(i % 80) * 2.0, 1.0 + f64::from(i / 80) * 2.0)
                 .map_err(|p| EngineError::Failed { cmd: "test".into(), msg: p.message })?;
         }
@@ -108,17 +107,17 @@ fn a_move_of_the_most_ids_one_command_takes_on_a_page_of_that_many_shapes_is_bou
     })
     .unwrap();
     let whole = steps_of_the_whole_page(&s);
-    let ids: Vec<u32> = (1..=4_096).collect();
+    let ids: Vec<u32> = (1..=5_000).collect();
     // Counted, not timed: one commit for the whole command, which takes no more steps than the page has (a commit for each id would be
-    // 4,096 commits, and a recalculation of the page for each, 4,096 times `whole`).
+    // 5,000 commits, and a recalculation of the page for each, 5,000 times `whole`).
     let (commits, steps) = recalculation_of(&mut s, "shape.move", &json!({"ids": ids, "dx": 0.5, "dy": 0.5}));
-    eprintln!("moving 4,096 shapes on a page of 4,100: {commits} commits of {steps} steps; the whole page is {whole} steps");
-    assert_eq!(commits, 1, "one commit for the 4,096 ids");
-    assert!(steps < whole, "{steps} steps for the move of 4,096 shapes, {whole} for the whole page");
-    let (commits, steps) = recalculation_of(&mut s, "shape.delete", &json!({"ids": (1..=4_096).collect::<Vec<u32>>()}));
-    eprintln!("deleting 4,096 shapes from a page of 4,100: {commits} commits of {steps} steps");
-    assert!(commits <= 1, "{commits} commits for the delete of 4,096 shapes");
-    assert!(steps < whole, "{steps} steps for the delete of 4,096 shapes, {whole} for the whole page");
+    eprintln!("moving 5,000 shapes on a page of 5,004: {commits} commits of {steps} steps; the whole page is {whole} steps");
+    assert_eq!(commits, 1, "one commit for the 5,000 ids");
+    assert!(steps < whole, "{steps} steps for the move of 5,000 shapes, {whole} for the whole page");
+    let (commits, steps) = recalculation_of(&mut s, "shape.delete", &json!({"ids": (1..=5_000).collect::<Vec<u32>>()}));
+    eprintln!("deleting 5,000 shapes from a page of 5,004: {commits} commits of {steps} steps");
+    assert!(commits <= 1, "{commits} commits for the delete of 5,000 shapes");
+    assert!(steps < whole, "{steps} steps for the delete of 5,000 shapes, {whole} for the whole page");
     assert_eq!(s.document().unwrap().page(1).unwrap().shapes.len(), 4);
 }
 

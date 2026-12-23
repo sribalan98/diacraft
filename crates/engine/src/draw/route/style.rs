@@ -1,6 +1,30 @@
+//! A connector's path style: right angle, straight or curved (`docs/commands/connectors.md`
+//! "Connector styles" and "The page's routing settings").
+//!
+//! A connector reads its own `ShapeRouteStyle` and `ConLineRouteExt`, or the page's `RouteStyle` and `LineRouteExt` where its own is 0
+//! ([`connector_style`]): style 2 is straight, appearance 2 on any other style is curved (`rows.rs`, `rows/cubic.rs`), anything else right angle,
+//! and a file's centre to centre (16) is left as it is. [`RouteStyle`] holds the 22 codes ([`route_style_of`], [`RouteStyle::code`],
+//! [`RouteStyle::family`], [`RouteStyle::direction`]); a directional style draws as right angle and leans ([`lean_of`]). The Connectors menu's three
+//! choices are [`StyleChoice`].
+
+mod flow;
+mod route_style;
+mod style_choice;
+mod way;
+
+pub use flow::Flow;
+pub use route_style::RouteStyle;
+pub use style_choice::StyleChoice;
+
+pub(crate) use way::Way;
 
 use diacraft_doc::{CellEdit, Document, SheetRef, Value};
 
+use crate::draw::read::Reader;
+use crate::draw::route::Dir;
+use crate::draw::scan;
+use crate::draw::settle::settle_forced;
+use crate::draw::{Problem, write_cells};
 use crate::stencil::number_text;
 
 /// What a connector draws.
@@ -146,11 +170,13 @@ fn number(n: f64) -> CellEdit {
 
 /// Gives connectors `ids` the style `choice` and routes them again; a hand edit (`ConFixedCode` 3) is undone. → how many connectors changed. A shape
 /// that is not a connector is an error and nothing changes. A connector that has the style already, and no hand edit, is left alone.
+pub(crate) fn set_connector_style(doc: &mut Document, page: u32, ids: &[u32], choice: StyleChoice) -> Result<usize, Problem> {
     set_connector_cells(doc, page, ids, choice.cells())
 }
 
 /// Gives connectors `ids` the routing style `style` (organization chart, flowchart, tree, network, centre to centre, simple, or one of the three of the menu) with straight
 /// legs, and routes them again as [`set_connector_style`] does: `ShapeRouteStyle` is its code and `ConLineRouteExt` 1. → how many connectors changed.
+pub(crate) fn set_connector_route_style(doc: &mut Document, page: u32, ids: &[u32], style: RouteStyle) -> Result<usize, Problem> {
     set_connector_cells(doc, page, ids, (f64::from(style.code()), 1.0))
 }
 
@@ -194,15 +220,18 @@ fn set_connector_cells(doc: &mut Document, page: u32, ids: &[u32], (style, appea
 
 /// Gives the page the default style `choice`: new connectors take it, and so do existing ones at their next route. Nothing is
 /// routed again. → whether a cell changed.
+pub(crate) fn set_page_style(doc: &mut Document, page: u32, choice: StyleChoice) -> Result<bool, Problem> {
     set_page_cells(doc, page, choice.cells())
 }
 
 /// [`set_page_style`] for a routing style with its direction: `RouteStyle` is its code and `LineRouteExt` 1. Nothing is routed again.
+pub(crate) fn set_page_route_style(doc: &mut Document, page: u32, style: RouteStyle) -> Result<bool, Problem> {
     set_page_cells(doc, page, (f64::from(style.code()), 1.0))
 }
 
 /// The page's `RouteStyle` and `LineRouteExt` made `(style, appearance)`. → whether a cell changed.
 fn set_page_cells(doc: &mut Document, page: u32, (style, appearance): (f64, f64)) -> Result<bool, Problem> {
+    crate::draw::require_page(doc, page)?;
     let sheet = SheetRef::Page(page);
     let mut writes = Vec::new();
     {
@@ -235,7 +264,7 @@ pub fn page_style(doc: &Document, page: u32) -> StyleChoice {
     }
 }
 
-// ---- the routing styles of ------------------------------------------------------------------------------------------
+// ---- the routing styles -------------------------------------------------------------------------------------------
 
 /// The words of a command, in one case with `_` between: `Left-To-Right` and `left to right` are `left_to_right`.
 fn normal(text: &str) -> String {
@@ -244,6 +273,7 @@ fn normal(text: &str) -> String {
 
 /// The style a `RouteStyle` or `ShapeRouteStyle` cell says: the code nearest the number, and **right angle for a 0** (the default), **for a number outside 0 to 22 or
 /// between two codes, and for one that is no number** (such a value is kept as the cell holds it and read by the cell's range).
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "the nearest whole number is checked from 0 to 22")]
 pub fn route_style_of(code: f64) -> RouteStyle {
     let nearest = code.round();
     if !(code.is_finite() && (code - nearest).abs() < 0.5 && (0.0..=22.0).contains(&nearest)) {
@@ -292,6 +322,7 @@ pub(crate) fn route_style(reader: &Reader<'_>, page: u32, sheet: &SheetRef) -> R
 
 /// The style of connector `id` on a page. A page or a shape that is not there and a shape that is not a connector are refused in words.
 pub fn connector_style(doc: &Document, page: u32, id: u32) -> Result<ConnectorStyle, Problem> {
+    crate::draw::require_page(doc, page)?;
     let reader = Reader::new(doc);
     let at = reader.find(page, id).ok_or_else(|| Problem::bad(format!("page {page} has no shape {id}")))?;
     let sheet = SheetRef::Shape(at);
@@ -306,3 +337,5 @@ pub fn connector_style(doc: &Document, page: u32, id: u32) -> Result<ConnectorSt
 }
 
 #[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/draw/route/style/tests.rs"]
+mod tests;

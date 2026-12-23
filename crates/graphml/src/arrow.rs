@@ -37,4 +37,5 @@ pub(crate) fn mark(name: &str) -> Option<(u8, bool)> {
 }
 
 #[cfg(test)]
+#[path = "../../../unit-tests/crates/graphml/src/arrow/tests.rs"]
 mod tests;

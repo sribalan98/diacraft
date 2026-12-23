@@ -9,7 +9,7 @@ const MAX_FACE_NAME_CHARS: usize = 64;
 /// The reason something was not drawn, or was drawn by a stand-in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum SkipKind {
-    /// The view is larger than the renderer draws ([`crate::limits::MAX_VIEW_SIDE`], [`crate::limits::MAX_VIEW_PIXELS`]) or has no area, or its
+    /// The view is larger than the renderer draws ([`crate::frames::limits::MAX_VIEW_SIDE`], [`crate::frames::limits::MAX_VIEW_PIXELS`]) or has no area, or its
     /// transform is not a finite one that can be inverted: nothing was drawn and the result has no pixels.
     ViewRefused,
     /// The page is not in the document.
@@ -78,6 +78,9 @@ pub enum SkipKind {
     MetafileCapReached,
     /// A picture whose bytes could not be decoded, or whose size is past the limits: a placeholder is drawn.
     PictureUndecoded,
+    /// A picture whose cells ask for `Brightness`, `Contrast`, `Gamma`, `Blur`, `Sharpen` or `Denoise`,
+    /// none of which is drawn. The count is of pictures; the first says which and what.
+    PictureAdjustment,
     /// A foreign shape with no picture to draw.
     NoPicture,
     /// An object the file holds that DiaCraft cannot draw and has no picture of (a table, an embedded object, a 3-D scene, a dimension line, ...): its frame is
@@ -85,7 +88,8 @@ pub enum SkipKind {
     ObjectPlaceholder,
     /// A fill pattern drawn by approximate artwork (hatches and stipples are our own art).
     PatternApproximate,
-    /// A `FillPattern` of 254 or a `LinePattern` of 254 (a master as the pattern): drawn as solid.
+    /// A `FillPattern` or a `LinePattern` of 254 whose master cannot be drawn as one (none of that name, past the caps, too many copies): a fill
+    /// paints its foreground and a line is solid.
     CustomPattern,
     /// A dash pattern so fine, or a path so long, that it would make too many dashes: drawn solid.
     DashesTooMany,
@@ -101,7 +105,7 @@ pub enum SkipKind {
     /// mark by: the path is drawn without it. The count is of paths.
     LineEndNoDirection,
     /// A line end that is a master (`BeginArrow` 254) that cannot be drawn as one, so number 4 is drawn in its place: the `USE` names no master, the master is no line end (its
-    /// `PatternFlags` lack 2), it has no geometry, it is past the caps of `limits::MAX_END_SECTIONS`, `MAX_END_ROWS`, `MAX_END_SHAPES` or `MAX_END_DEPTH`, or its box has no height. A master
+    /// `PatternFlags` lack 2), it has no geometry, it is past the caps of `limits::MAX_END_SECTIONS`, `MAX_END_ROWS`, `MAX_END_SHAPES` or `MAX_END_DEPTH`, the line has more pieces than copies of it are drawn (`MAX_PATTERN_COPIES`, `MAX_PATTERN_PIECES`), or its box has no height. A master
     /// that is drawn as the line end it is is not counted.
     CustomLineEnd,
     /// A compound line (double or triple) whose bands carry a dash pattern or a line end: no source says how they behave, so each band takes the stroke's dashes and the end is drawn
@@ -114,7 +118,7 @@ pub enum SkipKind {
     /// An inner shadow that is not drawn (the target cannot draw it, the frame had no room left for its layer, or the outline has too many
     /// pieces), or one whose blur is drawn narrower to bound its cost (`shadow-inner`).
     ShadowInner,
-    /// A blur the target cannot draw (a PDF, a black and white sheet): what it softens is drawn hard-edged.
+    /// A blur the target cannot draw (an EMF): what it softens is drawn hard-edged.
     BlurFlattened,
     /// An active glow that is not drawn: the target cannot draw it, or the frame had no room left for its layer (`glow`).
     Glow,
@@ -137,7 +141,7 @@ pub enum SkipKind {
     Sketch,
     /// A value that came from the theme and which the theme could not answer: the root style's value stands.
     ThemeUnanswered,
-    /// A cell with a formula and no saved value that the frame's steps for such cells did not reach: it was read as it would have been read with no formula
+    /// A cell with a formula and no saved value that the frame's steps for such cells did not reach: it was read as it would have been read with no formula.
     /// Counted once for each cell asked after the steps ran out; the frame that kept nothing of it draws it from the default.
     UnsavedUnanswered,
     /// A group nested deeper than the renderer walks: its members are not drawn.
@@ -278,6 +282,7 @@ impl Skips {
             .collect()
     }
 }
+
 /// Adds `more` to `into`: the counts of one kind are added, and the first of a kind is the earliest.
 pub fn merge_skipped(into: &mut Vec<Skipped>, more: Vec<Skipped>) {
     for item in more {
@@ -295,3 +300,6 @@ fn cut_name(name: &str) -> String {
     if chars.next().is_some() { format!("{kept}\u{2026}") } else { kept }
 }
 
+#[cfg(test)]
+#[path = "../../../../unit-tests/crates/render/src/frames/skips/tests.rs"]
+mod tests;

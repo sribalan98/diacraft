@@ -21,6 +21,7 @@ pub const MAX_MANIFEST_BYTES: u64 = 1 << 20;
 /// The handwriting face DiaCraft carries, relative to the crate's folder: the upstream file,
 /// unchanged, with its `OFL.txt` beside it.
 pub const HANDWRITING_FILE: &str = "faces/handwriting/Caveat-Regular.ttf";
+
 /// One face a manifest lists.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Row {
@@ -141,21 +142,18 @@ pub fn read_manifest(path: &Path) -> Result<String, String> {
 pub fn render(faces: &[(Row, PathBuf)]) -> String {
     let mut src = String::from("pub(crate) static CRAFT_FONTS: &[CraftFont] = &[\n");
     for (row, path) in faces {
-        let scripts: Vec<String> = row.scripts.iter().map(|s| format!("{s:?}")).collect();
         // `write!` into a `String` cannot fail.
         let _ = writeln!(
             src,
-            "    CraftFont {{ family: {:?}, style: {:?}, scripts: &[{}], bytes: include_bytes!({:?}) }},",
+            "    CraftFont {{ family: {:?}, style: {:?}, bytes: include_bytes!({:?}) }},",
             row.family,
             row.style,
-            scripts.join(", "),
             path.display().to_string()
         );
     }
     src.push_str("];\n");
     src
 }
-
 
 /// The Rust source of `HANDWRITING_FACE`: the face's bytes on a desktop build, and none on `wasm32`, whose module does not carry the
 /// face, so that the web build stays small (the browser fetches it).

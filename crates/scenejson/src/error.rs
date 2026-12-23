@@ -25,6 +25,9 @@ impl ImportError {
     pub(crate) fn malformed() -> Self {
         Self::new(ErrorKind::Malformed, "scenejson_malformed", "the scene JSON is damaged or has conflicting fields")
     }
+    pub(crate) fn live_memory() -> Self {
+        Self::new(ErrorKind::OutOfMemory, "scenejson_out_of_memory", "the scene exceeds the live memory limit")
+    }
     pub(crate) fn limit() -> Self {
         Self::new(ErrorKind::TooComplex, "scenejson_too_complex", "the scene exceeds its parsing or work limit")
     }

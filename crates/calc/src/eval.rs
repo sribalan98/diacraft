@@ -1,44 +1,50 @@
 //! The evaluator: a formula's tree reduced to one value, against the document model.
 //!
-//! **Where it runs.** A formula runs on the *inheritor*: the sheet it was asked on, whichever sheet holds the
-//! text (a master shape, a style), so `Width` in an inherited `LocPinX` is the instance's own. [`Evaluator`] holds the document, a
-//! resolver of it and an [`EvalCtx`], and `Evaluator::evaluate` takes the cell it is to work out.
+//! **Where it runs.** A formula runs on the *inheritor*: the sheet it was asked on, whichever sheet holds the text (a master shape, a
+//! style), so `Width` in an inherited `LocPinX` is the instance's own. [`Evaluator`] holds the document, a resolver of it and an [`EvalCtx`], and
+//! `Evaluator::evaluate` takes the cell it is to work out. [`OperandMode::Cached`] reads a referenced cell as the file saved it, so that each cell is tested
+//! alone; [`OperandMode::Live`] works it out first, memoised, as a recalculation after an edit does. Both read a failing cell at its last good value.
 //!
-//! **Operands.** [`OperandMode::Cached`] reads a referenced cell as the file saved it (what the scans of the sample files of the specs did, so each
-//! cell is tested alone), and [`OperandMode::Live`] works the referenced cell out first, memoised, with cycles and depth bounded
-//! (what a recalculation after an edit does). Both read a failing cell at its last good value.
-//!
-//! **Hostile input.** A formula and a document are as hostile as the file they came from. Every node and every cell read costs a step
-//! of the [`Budget`], and a spent budget, a cycle and a chain deeper than [`MAX_NATIVE_DEPTH`] give [`LOOP_ERROR`] and are counted in
-//! [`EvalStats`]. Native recursion follows the nesting of one formula (at most `diacraft_formula::MAX_NESTING`) and a left-leaning
-//! chain `a+b+c+...` is walked in a loop; a chain of cells in Live mode is walked with an explicit stack (`cells::prewarm`).
+//! **Hostile input.** Every node and every cell read costs a step of the [`Budget`], and a spent budget, a cycle and a chain deeper than [`MAX_NATIVE_DEPTH`]
+//! give [`LOOP_ERROR`], counted in [`EvalStats`]. Native recursion follows the nesting of one formula (at most `diacraft_formula::MAX_NESTING`), a chain
+//! `a+b+c+...` is walked in a loop, and a chain of cells in Live mode with an explicit stack (`cells::prewarm`).
+
+pub(crate) mod calls;
+mod context;
+pub(crate) mod dry_runs;
+pub(crate) mod reading;
+pub(crate) mod references;
+pub(crate) mod values;
+
+pub use context::budget::Budget;
+pub use context::eval_ctx::EvalCtx;
+pub use context::eval_options::{Clock, EvalOptions, FileInfo, OperandMode, SetfMode};
+pub use context::eval_stats::EvalStats;
+pub use reading::cell_address::CellAddress;
+
+pub(crate) use calls::site::Site;
+pub(crate) use context::ctx_slot::CtxSlot;
+pub(crate) use context::env::Env;
+use context::scratch_hold::ScratchHold;
 
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use diacraft_doc::{CellAddr, Document, Owner, Rebind, Resolver, RowKey, SectionKey, SheetRef};
+use diacraft_doc::{CellAddr, Document, Owner, Resolver, RowKey, SectionKey, SheetRef};
 use diacraft_formula::{BinaryOp, Call, Expr, Number, UnaryOp, currency_by_code};
 use diacraft_units::{Quantity, Unit};
 
-use crate::cells::{CellEval, CellKey};
-use crate::ops;
-use crate::registry::{self, Kind};
-use crate::row_names::RowNames;
+use crate::eval::calls::registry::{self, Kind};
+use crate::eval::references::row_names::RowNames;
+use crate::eval::references::shapes::{PeerLevel, ShapeIndex};
+use crate::eval::values::ops;
+use crate::eval::values::strnum::multidimensional;
+use crate::eval::values::value::{CellError, Rgb, Value};
+use crate::functions::field_text::colour_as_number;
 use crate::rules::{BAD_ARGUMENT_ERROR, LOOP_ERROR, MAX_NATIVE_DEPTH, UNITS_PER_STEP};
-use crate::shapes::{PeerLevel, ShapeIndex};
-use crate::strnum::multidimensional;
-use crate::value::{CellError, Rgb, Value};
-    /// **The documented behaviour, and the default** (documented behaviour wins over): the call is 0, and the formula it
-    /// ([`MAX_SETF_WRITES`](crate::rules::MAX_SETF_WRITES), [`MAX_SETF_ROUNDS`](crate::rules::MAX_SETF_ROUNDS) and the commit's own [`Budget`]).
-    #[default]
-    Perform,
-    /// **M1 the reading, kept as a setting:** working formulas out never writes. The call is 0 whatever its target says, and nothing is queued.
-    pub fonts: Option<crate::fn_measure::Fonts>,
-/// How much work and memory an evaluation may use. A step is meant to stand for a bounded cost, and does wherever work is charged (M2
-/// And the fix rounds of Task 6): a node of a formula, a cell read, each [`rules::UNITS_PER_STEP`](crate::rules::UNITS_PER_STEP)
-    /// Whether the budget ran out, of steps or of memory. Everything after that gives [`LOOP_ERROR`].
+
 thread_local! {
     static SCRATCH: RefCell<Option<Arc<dyn ScratchAllowance>>> = const { RefCell::new(None) };
 }
@@ -61,23 +67,25 @@ pub struct Evaluator<'d, 'c> {
     /// What an instance's master is called in a formula (`shapes::master_stem`), by the master's `ID`, for the masters found.
     pub(crate) stems: HashMap<u32, Option<Arc<str>>>,
     /// The document's pages, masters, styles and faces by name, each listed on first use (`names.rs`).
-    pub(crate) names: crate::names::DocNames,
+    pub(crate) names: crate::eval::references::names::DocNames,
     /// The ties of each shape's `Relationships` cell, read once: `None` for a shape with no such cell.
-    pub(crate) ties: HashMap<SheetRef, Option<Arc<crate::fn_cells::Ties>>>,
-    /// What each page's `Connect` records say, by shape, found when a validation function first asks (`fn_validation.rs`).
-    pub(crate) glue: HashMap<u32, Arc<crate::fn_validation::GlueIndex>>,
+    pub(crate) ties: HashMap<SheetRef, Option<Arc<crate::functions::cells::Ties>>>,
+    /// What each page's `Connect` records say, by shape, found when a validation function first asks (`functions/validation.rs`).
+    pub(crate) glue: HashMap<u32, Arc<crate::functions::validation::GlueIndex>>,
     /// The names of the rows of a section as a sheet sees them, listed when a reference to a row finds nothing under its exact spelling
     /// (`row_names.rs`).
     pub(crate) row_names: HashMap<(SheetRef, SectionKey), Rc<RowNames>>,
     /// The keys of the rows of a section as a sheet sees them, in order, listed when a reference to a row by its number first needs them (`row_numbers.rs`).
     pub(crate) row_order: HashMap<(SheetRef, SectionKey), Rc<Vec<RowKey>>>,
-    /// The group whose scheme cells a shape reads in place of the page's, for a shape in a group (`fn_color.rs`).
+    /// The group whose scheme cells a shape reads in place of the page's, for a shape in a group (`functions/color.rs`).
     pub(crate) scheme_groups: HashMap<SheetRef, Option<SheetRef>>,
     /// The drawing's language (`diacraft_doc::lang::reading_language`), which a run with no `LangID` anywhere is in: read the first time a measure needs it
-    /// (`fn_measure.rs`), as the renderer reads it once a frame.
+    /// (`functions/measure.rs`), as the renderer reads it once a frame.
     pub(crate) document_language: std::cell::OnceCell<diacraft_doc::lang::Tag>,
     /// The styles that can give a sheet a formula the listing of the sheets that name a page or the graph of a page looks at, found when first asked (`pages.rs`).
-    pub(crate) style_reach: Option<Rc<crate::pages::StyleReach>>,
+    pub(crate) style_reach: Option<Rc<crate::propagate::pages::StyleReach>>,
+    /// The theme's answers, by the look of the sheet that asked (`theme/look_answers.rs`).
+    pub(crate) looks: crate::theme::look_answers::LookAnswers,
     depth: usize,
 }
 
@@ -87,6 +95,14 @@ impl<'d> Evaluator<'d, 'static> {
     /// works many cells out over its life builds them once. [`Evaluator::new`] lends a context and is for a caller that has one.
     pub fn owning(doc: &'d Document, ctx: EvalCtx) -> Evaluator<'d, 'static> {
         Evaluator::with_slot(doc, CtxSlot::Own(Box::new(ctx)))
+    }
+
+    /// [`Evaluator::owning`] over a resolver the caller made, for a document whose styles and pages the caller has already put in maps by `ID`
+    /// ([`Resolver::sharing`]): the evaluator reads those lists no more.
+    pub fn owning_over(res: Resolver<'d>, ctx: EvalCtx) -> Evaluator<'d, 'static> {
+        let mut evaluator = Evaluator::owning(res.document(), ctx);
+        evaluator.res = res;
+        evaluator
     }
 }
 
@@ -113,6 +129,7 @@ impl<'d, 'c> Evaluator<'d, 'c> {
             scheme_groups: HashMap::new(),
             document_language: std::cell::OnceCell::new(),
             style_reach: None,
+            looks: Default::default(),
             depth: 0,
         }
     }
@@ -133,10 +150,16 @@ impl<'d, 'c> Evaluator<'d, 'c> {
         &self.ctx.opts
     }
 
-
     /// The statistics so far.
     pub fn stats(&self) -> EvalStats {
         self.ctx.stats
+    }
+
+    /// Whether the sheet holds an end cell (`BeginX`, `BeginY`, `EndX` or `EndY`): what `IS1D` reads (a connector or a line).
+    pub(crate) fn has_ends(&mut self, sheet: &SheetRef) -> bool {
+        ["BeginX", "BeginY", "EndX", "EndY"]
+            .iter()
+            .any(|cell| self.res.resolve(sheet, &CellAddr::direct(cell)).is_some_and(|r| r.formula.cell.is_some() || r.value.cell.is_some()))
     }
 
     /// Runs `work` with the file's first theme part selected where a sheet reads no theme (the narrowing: the oracle's
@@ -188,7 +211,7 @@ impl<'d, 'c> Evaluator<'d, 'c> {
     }
 
     /// Enters `n` levels of native depth at once: a cell read in place stacks the frames of the whole read (resolve, work out, evaluate),
-    /// which weigh many times a node's, so it counts as [`CELL_HOP_DEPTH`] levels (M1: a chain of 170 cells read from inside a function
+    /// which weigh many times a node's, so it counts as [`CELL_HOP_DEPTH`](crate::rules::CELL_HOP_DEPTH) levels (a chain of 170 cells read from inside a function
     /// overflowed 512 KiB when each counted as one).
     pub(crate) fn enter_n(&mut self, n: usize) -> bool {
         if self.depth.saturating_add(n) > MAX_NATIVE_DEPTH {
@@ -325,12 +348,20 @@ impl<'d, 'c> Evaluator<'d, 'c> {
             return b;
         }
         match op {
-            BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Div => {
-                let x = match self.read_operand(&a, env) {
-                    Ok(x) => x,
-                    Err(e) => return e,
-                };
-                let y = match self.read_operand(&b, env) {
+            BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Div => self.binary_arithmetic(op, &a, &b, env, call),
+            BinaryOp::Pow => self.binary_power(&a, &b, env),
+            BinaryOp::Cat => self.binary_join(&a, &b),
+            _ => self.binary_compare(op, &a, &b, env),
+        }
+    }
+
+    /// The arithmetic operators: both sides by `vDouble`, then `addSub`, `mul` or `div`.
+    fn binary_arithmetic(&mut self, op: BinaryOp, a: &Value, b: &Value, env: &Env, call: bool) -> Value {
+        let x = match self.read_operand(a, env) {
+            Ok(x) => x,
+            Err(e) => return e,
+        };
+        let y = match self.read_operand(b, env) {
             Ok(y) => y,
             Err(e) => return e,
         };
@@ -341,23 +372,27 @@ impl<'d, 'c> Evaluator<'d, 'c> {
             _ => ops::div(x, y, call),
         }
     }
-            BinaryOp::Pow => {
-                let x = match self.read_double_arith(&a, env) {
-                    Ok(x) => x,
-                    Err(e) => return e,
-                };
-                let y = match self.read_double_arith(&b, env) {
+
+    /// The power operator: both sides by `vDouble`, then `pow`.
+    fn binary_power(&mut self, a: &Value, b: &Value, env: &Env) -> Value {
+        let x = match self.read_double_arith(a, env) {
+            Ok(x) => x,
+            Err(e) => return e,
+        };
+        let y = match self.read_double_arith(b, env) {
             Ok(y) => y,
             Err(e) => return e,
         };
         ops::pow(x, y)
     }
-            BinaryOp::Cat => {
-                let x = match self.read_text(&a) {
-                    Ok(x) => x,
-                    Err(e) => return e,
-                };
-                let y = match self.read_text(&b) {
+
+    /// The join operator: both sides as text, under the text limit and charged for its length.
+    fn binary_join(&mut self, a: &Value, b: &Value) -> Value {
+        let x = match self.read_text(a) {
+            Ok(x) => x,
+            Err(e) => return e,
+        };
+        let y = match self.read_text(b) {
             Ok(y) => y,
             Err(e) => return e,
         };
@@ -373,18 +408,38 @@ impl<'d, 'c> Evaluator<'d, 'c> {
         s.push_str(&y);
         Value::Text(Arc::from(s))
     }
-            _ => {
-                // The comparisons: both sides by `vDouble`, a string that cannot convert counting as 0.
-                let x = match self.read_double_lenient(&a, env) {
-                    Ok(x) => x,
-                    Err(e) => return e,
-                };
-                let y = match self.read_double_lenient(&b, env) {
+
+    /// The comparisons: both sides by `vDouble`, a string that cannot convert counting as 0.
+    fn binary_compare(&mut self, op: BinaryOp, a: &Value, b: &Value, env: &Env) -> Value {
+        // Two colours compared with `=` compare their bytes, and `<>` is its negation; ordering them is left as it was.
+        if let (BinaryOp::Eq | BinaryOp::Ne, Value::Color(x), Value::Color(y)) = (op, a, b) {
+            return Value::Bool((x == y) == (op == BinaryOp::Eq));
+        }
+        let (index_a, index_b) = (self.colour_against_a_number(op, a, b), self.colour_against_a_number(op, b, a));
+        let (a, b) = (index_a.as_ref().unwrap_or(a), index_b.as_ref().unwrap_or(b));
+        let x = match self.read_double_lenient(a, env) {
+            Ok(x) => x,
+            Err(e) => return e,
+        };
+        let y = match self.read_double_lenient(b, env) {
             Ok(y) => y,
             Err(e) => return e,
         };
         Value::Bool(ops::compare(op, x.stored, y.stored))
     }
+
+    /// A colour compared with a number (`<`, `>`, `<=`, `>=`, `=`, `<>`) reads as its index in the drawing's colour table, the fixed palette included, and as 0 where the table does not
+    /// hold it. `None` for every other pair.
+    fn colour_against_a_number(&mut self, op: BinaryOp, colour: &Value, other: &Value) -> Option<Value> {
+        let compared = matches!(op, BinaryOp::Lt | BinaryOp::Le | BinaryOp::Gt | BinaryOp::Ge | BinaryOp::Eq | BinaryOp::Ne);
+        let (true, Value::Color(_), Value::Number(_)) = (compared, colour, other) else { return None };
+        // The table is read through for the colour, up to its six digits an entry, so that is what the look costs.
+        if !self.work(self.doc.colors.len().saturating_mul(8)) {
+            return Some(Value::Error(LOOP_ERROR));
+        }
+        match colour_as_number(self.doc, colour.clone()) {
+            Value::Color(_) => Some(Value::num(0.0)),
+            number => Some(number),
         }
     }
 
@@ -406,19 +461,19 @@ impl<'d, 'c> Evaluator<'d, 'c> {
             if let Some(value) = crate::action::command(self, c, env) {
                 return value;
             }
-            // A function that does something (opens a file, runs a macro) is no-one's to run in a check of a diagram: its call does nothing, its arguments are not worked out, and it is TRUE
+            // A function that does something (opens a file, runs a macro) is no-one's to run in a check of a diagram: its call does nothing, its arguments are not worked out, and it is TRUE.
             // Anywhere else it is an unknown function.
-            if self.ctx.opts.validation && crate::expressions::is_action_function(&c.name) {
+            if self.ctx.opts.validation && crate::eval::dry_runs::expressions::is_action_function(&c.name) {
                 return Value::Bool(true);
             }
             return Value::unsupported(&c.name.to_ascii_uppercase());
         };
-        if c.args.len() < usize::from(def.min) || (def.max != crate::registry::MANY && c.args.len() > usize::from(def.max)) {
-            crate::setf::note_bad_call(&mut self.ctx.calls, c);
+        if c.args.len() < usize::from(def.min) || (def.max != crate::eval::calls::registry::MANY && c.args.len() > usize::from(def.max)) {
+            crate::eval::calls::setf::note_bad_call(&mut self.ctx.calls, c);
             return Value::Error(BAD_ARGUMENT_ERROR);
         }
         let site = Site { call: c, env, target };
-        match def.kind {
+        let value = match def.kind {
             Kind::Lazy(f) => f(self, &site),
             Kind::Eager(f) => {
                 let mut slots: Vec<Option<Value>> = Vec::with_capacity(c.args.len());
@@ -432,7 +487,8 @@ impl<'d, 'c> Evaluator<'d, 'c> {
                 }
                 f(self, &site, &slots)
             }
-        }
+        };
+        without_nan(value)
     }
 }
 
@@ -448,31 +504,17 @@ pub fn with_scratch_allowance<T>(allowance: Arc<dyn ScratchAllowance>, run: impl
     run()
 }
 
-#[derive(Debug)]
-struct ScratchHold {
-    allowance: Arc<dyn ScratchAllowance>,
-    bytes: u64,
-}
-
-impl ScratchHold {
-    fn take(&mut self, bytes: u64) -> bool {
-    fn release(&mut self, bytes: u64) {
-    steps_left: u64,
-    bytes_cap: u64,
-    bytes_held: u64,
-    /// ([`crate::rules::FIRST_THEME_PART`]). See [`Evaluator::under_first_theme_part`].
-    /// out makes them. **Only a cell worked out as itself puts its calls here** ([`crate::setf::ask`]); a cell read as an operand keeps them with its own result and asks
-    /// for none.
-    pub(crate) setf: Vec<crate::setf::SetfEffect>,
-    /// The calls of the cell being worked out now, in the order they were reached (`setf.rs`): [`Evaluator::compute_cell`] opens a list for each cell it runs and
-    /// hands it on with the cell's result ([`CellEval::setf`](crate::cells::CellEval)), so a call belongs to the cell that holds it, and to the cell whose
-    /// `EVALCELL` or string formula reached it.
-    pub(crate) calls: crate::setf::OpenCalls,
-    shared: Option<ScratchHold>,
-            shared: SCRATCH.with_borrow(|slot| slot.as_ref().map(|allowance| ScratchHold { allowance: Arc::clone(allowance), bytes: 0 })),
-            calls: crate::setf::OpenCalls::default(),
-
-    /// The next number of `RAND`: xorshift64*, in `[0, 1)`.
+/// A function's result, with a number that is not a number made `#NUM!`: a number, a currency, a point or a constructor holding one
+/// becomes the error, as the arithmetic does.
+fn without_nan(value: Value) -> Value {
+    let has_nan = match &value {
+        Value::Number(q) => q.stored.is_nan(),
+        Value::Currency { amount, .. } => amount.is_nan(),
+        Value::Point(p) => p.x.stored.is_nan() || p.y.stored.is_nan(),
+        Value::Constructor(c) => c.numbers.iter().any(|n| n.is_nan()),
+        _ => false,
+    };
+    if has_nan { Value::Error(CellError::Num) } else { value }
 }
 
 /// A number literal as a value: its stored number, unit and dimension.
@@ -508,5 +550,5 @@ pub(crate) fn literal_number(n: &Number) -> Value {
 }
 
 #[cfg(test)]
-mod scratch_tests {
-}
+#[path = "../../../unit-tests/crates/calc/src/eval/tests.rs"]
+mod tests;

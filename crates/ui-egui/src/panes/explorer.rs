@@ -1,21 +1,21 @@
-//! Drawing Explorer: a tree of the document: the foreground pages and the background pages, each with
-//! its Shapes and Layers folders, the styles, the masters and the patterns. A row for a page goes to that page (`page.select`), a row for a shape selects it
-//! (`window.explorerPick`), F2 renames (`window.explorerRename`), and folders open and close (`window.explorerBranch`).
+//! Drawing Explorer: a tree of the document: the foreground and background pages, each
+//! with its Shapes and Layers folders, the styles, the masters and the patterns.
 //!
-//! **The work is bounded** (counted by tests, `work.rs`): the tree is worked out from the document once for each revision of the drawing, a folder's names are
-//! read when it is open, and only the rows in view are drawn.
-//!
-//! **A right click on the drawing (the first row), a page, a shape, a style or a master opens its ShapeSheet** (the Drawing Explorer row): the
-//! document's, the page's, the shape's, the style's, and the master's first top-level shape (DiaCraft has no master window, so the explorer
-//! opens the shape of the master, where its cells are).
-//!
-//! Choices no specification settles (ours): a master whose pattern flags name a fill pattern, a line pattern or a line end is listed under that name and not under
-//! Masters; a page the sheet's `UIVisibility` hides from lists is listed all the same, as the page tabs list it.
+//! A page's row goes to the page (`page.select`), a shape's selects it (`window.explorerPick`), F2 renames (`window.explorerRename`) and folders
+//! open and close (`window.explorerBranch`). A right click on the drawing, a page, a shape, a style or a master opens its ShapeSheet;
+//! a master's is its first top-level shape's. The work is bounded (counted by tests through
+//! `test_support/work.rs`): the tree is made once for each revision, a folder's names are read when it is open, and only the rows in view are
+//! drawn. Ours, where no specification settles it: a master whose pattern flags name a fill pattern, a line pattern or a line end is listed
+//! under that name and not under Masters, and a page `UIVisibility` hides is listed, as the page tabs list it.
 
+mod branch;
 mod commands;
 mod rename;
 mod rows;
+mod sheet_of;
 mod tree;
+
+pub use branch::Branch;
 
 use std::collections::{HashMap, HashSet};
 
@@ -23,27 +23,22 @@ use egui::{Align2, Key, Modifiers, Sense, Ui, pos2, vec2};
 use serde_json::{Value, json};
 
 use crate::app::DiacraftApp;
-use crate::edit::keyboard_menu::{MenuAgain, opened_again};
-use crate::theme::{self, Tokens, size};
-use crate::widgets::{self, paint_button_bg};
+use crate::edit::keyboard::keyboard_menu::{MenuAgain, opened_again};
+use crate::window::theme::{self, Tokens, size};
+use crate::window::widgets::{self, paint_button_bg};
+use crate::work;
 
 use diacraft_engine::EngineError;
 use diacraft_engine::doc::{CellAddr, Document, Resolver, ShapeType, SheetRef};
 use rename::Naming;
 use rows::{Glyph, Look, ROW_H, element_of};
+use sheet_of::SheetOf;
 use tree::{Line, Node, Tree};
-
-    const fn unfolded_at_first(self) -> bool {
-    fn of_master(flags: Option<u32>) -> Branch {
-    fn at(self) -> usize {
-        Branch::ALL.iter().position(|b| *b == self).unwrap_or(0)
-    }
-}
 
 /// What the tree remembers: the branches and folders the person has folded or opened, the tree as it was made for the last revision, the row last picked and the
 /// name being typed.
 #[derive(Default)]
-pub struct ExplorerState {
+pub(crate) struct ExplorerState {
     chosen: HashMap<Branch, bool>,
     open: HashSet<Node>,
     /// Counts the folds and unfolds, so that the rows are laid out again after one.
@@ -99,8 +94,6 @@ impl ExplorerState {
     }
 }
 
-enum SheetOf {
-    fn of(node: Node) -> Option<SheetOf> {
 impl DiacraftApp {
     /// The window state's word for the branches that are unfolded.
     pub(crate) fn explorer_state(&self) -> Value {
@@ -173,29 +166,36 @@ impl DiacraftApp {
         let mut acts = Vec::new();
         let mut focused = false;
         space(ui, first);
-        for line in tree.lines.get(first..last).unwrap_or_default().to_vec() {
-            let words = self.session.document().map_or_else(String::new, |doc| tree.caption(doc, &line));
-            let glyph = self.session.document().map_or(Glyph::None, |doc| glyph_of(doc, tree, &line));
+        let lines = tree.lines.get(first..last).unwrap_or_default().to_vec();
+        for (line, (words, glyph)) in lines.iter().zip(self.explorer_looks(tree, &lines)) {
             let selected = match line.node {
                 Node::Page(page) => Some(page) == current,
                 Node::Shape { page, id } => Some(page) == current && marked.contains(&id),
                 _ => false,
             };
-            let row = rows::draw(ui, t, &line, &Look { words: &words, glyph, marked: selected });
+            let row = rows::draw(ui, t, line, &Look { words: &words, glyph, marked: selected });
             focused |= row.row.has_focus() || row.arrow.as_ref().is_some_and(egui::Response::has_focus);
             let name = element_of(line.node);
             self.note(name.clone(), row.row.rect, true);
             if let Some(arrow) = &row.arrow {
                 self.note(format!("explorer.toggle.{}", name.trim_start_matches("explorer.")), arrow.rect, true);
             }
-            self.row_pressed(&line, &row, &mut acts);
+            self.row_pressed(line, &row, &mut acts);
             if let Some(of) = SheetOf::of(line.node) {
                 self.sheet_row_menu(&row.row, of);
             }
-            self.explorer_name_box(ui, t, tree, &line, row.words);
+            self.explorer_name_box(ui, t, tree, line, row.words);
         }
         space(ui, total.saturating_sub(last));
         (acts, focused)
+    }
+
+    /// The words and the icon of each of the rows `lines`, read with one resolver of the drawing for them all.
+    fn explorer_looks(&self, tree: &mut Tree, lines: &[Line]) -> Vec<(String, Glyph)> {
+        let Some(doc) = self.session.document() else { return lines.iter().map(|_| (String::new(), Glyph::None)).collect() };
+        work::count(|w| w.explorer_resolvers_made += 1);
+        let resolver = Resolver::new(doc);
+        lines.iter().map(|line| (tree.caption(doc, line), glyph_of(doc, &resolver, tree, line))).collect()
     }
 
     /// What a press on a row or on its arrow asks for.
@@ -322,7 +322,7 @@ impl DiacraftApp {
 }
 
 /// The icon of a row.
-fn glyph_of(doc: &Document, tree: &Tree, line: &Line) -> Glyph {
+fn glyph_of(doc: &Document, resolver: &Resolver<'_>, tree: &Tree, line: &Line) -> Glyph {
     match line.node {
         Node::Page(_) => Glyph::Page,
         Node::Branch(_) | Node::Shapes(_) | Node::Layers(_) | Node::Members { .. } => Glyph::Folder,
@@ -333,7 +333,7 @@ fn glyph_of(doc: &Document, tree: &Tree, line: &Line) -> Glyph {
             let Some((shape, at)) = tree.shape_of(doc, line).zip(tree.shape_ref(line)) else { return Glyph::Shape };
             match shape.kind {
                 ShapeType::Guide => Glyph::Guide,
-                _ if is_one_d(doc, &SheetRef::Shape(at)) => Glyph::Connector,
+                _ if is_one_d(resolver, &SheetRef::Shape(at)) => Glyph::Connector,
                 ShapeType::Group => Glyph::Group,
                 _ => Glyph::Shape,
             }
@@ -342,11 +342,10 @@ fn glyph_of(doc: &Document, tree: &Tree, line: &Line) -> Glyph {
 }
 
 /// Whether a shape has two ends: a connector or a line.
-fn is_one_d(doc: &Document, sheet: &SheetRef) -> bool {
-    let res = Resolver::new(doc);
+fn is_one_d(resolver: &Resolver<'_>, sheet: &SheetRef) -> bool {
     ["BeginX", "EndX"]
         .iter()
-        .all(|name| res.resolve(sheet, &CellAddr::direct(name)).is_some_and(|f| f.formula.cell.is_some() || f.value.cell.is_some()))
+        .all(|name| resolver.resolve(sheet, &CellAddr::direct(name)).is_some_and(|f| f.formula.cell.is_some() || f.value.cell.is_some()))
 }
 
 /// The words of a refused command for the status bar: its own, without the name of the command.
@@ -358,5 +357,5 @@ fn refusal_words(e: &EngineError) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../unit-tests/crates/ui-egui/src/panes/explorer/tests.rs"]
+mod tests;

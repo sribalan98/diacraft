@@ -1,3 +1,7 @@
+//! Why a file was refused (W-R12): each says what passed which cap, in words, by `Display`.
+
+use crate::error::size_words;
+
 /// Why a file was refused (W-R12): each says what passed which cap, in words, by `Display`. A page is named by its name, cut and escaped; a value of the file's
 /// own attributes has no page, and an empty name.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -72,4 +76,3 @@ impl std::fmt::Display for FileWriteError {
 }
 
 impl std::error::Error for FileWriteError {}
-

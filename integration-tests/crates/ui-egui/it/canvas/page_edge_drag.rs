@@ -5,7 +5,7 @@ use diacraft_ui_egui::theme::select::BOX_MARGIN;
 use egui::{Event, Modifiers, PointerButton, vec2};
 use serde_json::{Value, json};
 
-use crate::editing::{at, drag_with, edit_window, frame_of, shape_ids};
+use crate::edit::text::editing::{at, drag_with, edit_window, frame_of, shape_ids};
 use crate::support::{Rest, Window, input, move_to, run_command};
 
 fn near(a: f64, b: f64) -> bool {

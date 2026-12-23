@@ -18,10 +18,18 @@ fn committed() -> Vec<recipe::Recipe> {
     recipe::parse(&fs::read_to_string(path).unwrap()).unwrap()
 }
 
+/// The masters a recipe places, each once, in the order it first places them.
+fn masters_of(recipe: &recipe::Recipe) -> Vec<&str> {
+    let mut seen = std::collections::HashSet::new();
+    recipe.steps.iter().filter_map(recipe::Step::master).filter(|m| seen.insert(*m)).collect()
+}
+
 #[test]
 fn the_arguments_ask_for_a_write_or_a_check() {
     let write = parse_args(&os(&["--recipes", "r.txt", "--out", "p", "--table", "t.rs"])).unwrap();
     assert_eq!(write.mode, Mode::Write { out: "p".into(), only: None, sheet: None, pages: None });
+    let some =
+        parse_args(&os(&["--recipes", "r.txt", "--out", "p", "--table", "t.rs", "--only", "a,b", "--sheet", "s.png", "--pages", "look"])).unwrap();
     assert_eq!(
         some.mode,
         Mode::Write { out: "p".into(), only: Some(vec!["a".into(), "b".into()]), sheet: Some("s.png".into()), pages: Some("look".into()) }
@@ -106,6 +114,7 @@ fn every_committed_recipe_makes_its_drawing_from_its_own_masters() {
     let recipes = committed();
     assert!(!recipes.is_empty());
     for r in &recipes {
+        let masters = masters_of(r);
         assert!((1..=12).contains(&masters.len()), "{}: {} masters", r.template, masters.len());
         draw::make(r).unwrap_or_else(|e| panic!("{e}"));
     }
@@ -150,6 +159,18 @@ fn the_check_names_a_missing_a_stale_and_a_left_over_picture_and_a_stale_table()
 }
 
 #[test]
+fn the_table_names_each_picture_from_its_crates_folder() {
+    let made = vec![Made { template: "basic_flowchart".into(), digest: "0123456789abcdef".into(), png: Vec::new() }];
+    let text = table_text(&made, "previews");
+    let row = "    (\"basic_flowchart\", \"0123456789abcdef\", include_bytes!(concat!(env!(\"CARGO_MANIFEST_DIR\"), \"/previews/basic_flowchart.png\"))),\n";
+    assert!(text.contains(row), "{text}");
+    assert!(text.contains("#[rustfmt::skip]") && text.ends_with("];\n"));
+    let root = scratch("from-crate");
+    fs::create_dir_all(root.join("crates/ui-egui/src/backstage/template_previews")).unwrap();
+    fs::write(root.join("crates/ui-egui/Cargo.toml"), "").unwrap();
+    let table = root.join("crates/ui-egui/src/backstage/template_previews/table.rs");
+    assert_eq!(pictures_from_crate(&table, &root.join("crates/ui-egui/previews")).unwrap(), "previews");
+    assert_eq!(pictures_from_crate(&table, &root.join("assets/previews")).unwrap(), "../../assets/previews");
     fs::remove_dir_all(&root).unwrap();
 }
 

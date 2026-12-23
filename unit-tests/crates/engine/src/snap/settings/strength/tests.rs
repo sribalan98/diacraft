@@ -1,3 +1,10 @@
+use std::sync::Arc;
+
+use diacraft_doc::Document;
+
+use super::super::SnapSettings;
+use super::super::tests::{doc_with, words};
+use super::*;
 
 #[test]
 fn the_switches_are_the_parts_and_nothing_else_is() {
@@ -45,6 +52,8 @@ fn the_strengths_are_kept_in_the_part_for_the_values_that_are_not_the_defaults_o
 #[test]
 fn an_attribute_that_is_not_a_strength_in_range_is_not_read_and_is_dropped_by_the_next_change() {
     let mut doc = Document::new_blank();
+    let odd =
+        [("strength_grid", "1000"), ("strength_ruler", "-1"), ("strength_guides", "ten"), ("strength_points", " 7"), ("strength_extensions", "21")];
     assert!(doc.set_diacraft_child("snap", Some(&odd)));
     let read = SnapSettings::of(&doc);
     assert_eq!(read.strength, Strength { extensions: 21, ..Strength::default() });
@@ -70,4 +79,3 @@ fn data_of_another_version_holds_no_strength_and_refuses_one() {
     assert!(!SnapSettings { strength: Strength { grid: 8, ..Strength::default() }, ..SnapSettings::default() }.apply(&mut doc), "refused");
     assert_eq!(doc.diacraft, kept);
 }
-

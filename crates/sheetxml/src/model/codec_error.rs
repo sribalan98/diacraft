@@ -1,3 +1,9 @@
+//! Why a model could not be encoded or decoded.
+
+use std::fmt;
+
+use diacraft_container::xml::XmlWriteError;
+
 /// Why a model could not be encoded or decoded.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CodecError {

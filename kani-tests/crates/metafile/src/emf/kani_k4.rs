@@ -1,12 +1,12 @@
-//! Kani proofs of group K4 of the 0.2.6-code Kani survey (task), beside the functions of the parent module; written by that group.
+//! Kani proofs of the frame in device pixels that an EMF header gives.
 //!
 //! A header's sizes are the file's, so they may lie. These harnesses prove that the frame in device pixels (`frame_px`), worked out of the
 //! header's frame, device and millimetre sizes, is finite and not empty whenever it is given, and is not given when the header says the device
 //! is 0 millimetres on an axis.
 //!
-//! Out of reach here: `points` (the points of a poly record read inside it for every count and place). CBMC ran out of memory on a record of
-//! 24 bytes and ran past 600 seconds on the one smaller retry of 16 bytes: the vector built from a symbolic count of points, each two
-//! integers made `f64`, compared at a symbolic index.
+//! Out of reach here: `points` (the points of a poly record read inside it for every count and place). CBMC runs out of memory on a record of
+//! 24 bytes and past 600 seconds on one of 16 bytes: the vector built from a symbolic count of points, each two integers made `f64`, compared
+//! at a symbolic index.
 use super::*;
 
 /// A header whose frame, device and millimetre sizes are the numbers given (each a 32-bit integer of the file, as `read_header` reads them).

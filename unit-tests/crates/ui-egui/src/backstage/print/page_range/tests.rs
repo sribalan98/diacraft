@@ -1,3 +1,4 @@
+use super::*;
 
 #[test]
 fn page_range_words_round_trip() {

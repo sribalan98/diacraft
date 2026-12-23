@@ -9,8 +9,8 @@ use std::sync::Arc;
 use diacraft_doc::{Cell, CellAddr, Document, RowKey, Value};
 use diacraft_odg::{Limits, WriteOptions, read, write_with};
 
-use crate::drawing::Drawing;
-use crate::visit_styles::{assert_same, part, source_of, through_codec, visit};
+use crate::support::drawing::Drawing;
+use crate::write::model::shapes_as_read::visit_styles::{assert_same, part, source_of, through_codec, visit};
 
 fn text_box(paragraphs: &str) -> String {
     format!(r#"<draw:frame svg:x="1cm" svg:y="1cm" svg:width="5cm" svg:height="2cm"><draw:text-box>{paragraphs}</draw:text-box></draw:frame>"#)
@@ -359,7 +359,7 @@ fn a_paragraph_style_that_names_a_declared_face_comes_back() {
 }
 
 /// A weight ODF 1.4 lists no value for (an earlier version took any text) is written as the value it lists nearest, and the text the file had rides in DiaCraft's own attribute beside it, as the
-/// held values of do: in a span's style that states it, and in the text properties of a paragraph style. A second visit gives the same bytes.
+/// held values do: in a span's style that states it, and in the text properties of a paragraph style. A second visit gives the same bytes.
 #[test]
 fn a_weight_odf_1_4_lists_no_value_for_is_written_as_one_it_lists_and_comes_back() {
     let drawing = Drawing::a4()
@@ -443,4 +443,28 @@ fn a_second_visit_of_the_text_vectors_is_the_same_bytes() {
     let (doc, _) = read(&first, &Limits::default()).unwrap();
     let again = write_with(&through_codec(&doc), None, &unedited()).unwrap();
     assert_eq!(again.bytes, first, "a write of the model read back is the same bytes");
+}
+
+/// **The list style a master page's text names is in `styles.xml`**, where the master page is: after a visit it is still there, from a package and from a flat drawing (whose one part held it), so
+/// that the bullets of the master page have their style.
+#[test]
+fn the_list_style_of_a_master_pages_text_stays_in_the_part_of_the_master_page() {
+    let mut drawing = Drawing::a4().page("");
+    drawing.styles_auto.push_str(concat!(
+        r#"<text:list-style style:name="ML1"><text:list-level-style-bullet text:level="1" text:bullet-char="*">"#,
+        r#"<style:list-level-properties text:min-label-width="0.6cm"/></text:list-level-style-bullet></text:list-style>"#
+    ));
+    drawing.masters = drawing.masters.replace(
+        r#"style:page-layout-name="PM1"/>"#,
+        concat!(
+            r#"style:page-layout-name="PM1"><draw:frame svg:x="1cm" svg:y="1cm" svg:width="5cm" svg:height="2cm"><draw:text-box>"#,
+            r#"<text:list text:style-name="ML1"><text:list-item><text:p>Berth</text:p></text:list-item></text:list></draw:text-box></draw:frame></style:master-page>"#
+        ),
+    );
+    for (route, bytes) in [("package", source_of(&drawing)), ("flat", crate::package::flat::Flat::of(&drawing).bytes())] {
+        let (written, _) = visit(&bytes).unwrap_or_else(|e| panic!("{route}: {e}"));
+        let (styles, content) = (part(&written, "styles.xml"), part(&written, "content.xml"));
+        assert!(styles.contains(r#"<text:list text:style-name="ML1""#), "{route}: the master page names its list style: {styles}");
+        assert!(styles.contains(r#"<text:list-style style:name="ML1""#), "{route}: `styles.xml` lost the list style; `content.xml`: {content}");
+    }
 }

@@ -1,21 +1,12 @@
 //! The Design tab's own controls: the Themes and Variants galleries, and what the Layout group's Connectors menu shows and sends.
 //!
-//! **Themes and variants.** The galleries are filled from `theme.list` (the engine's catalogue and what the page on view has), read once for each
-//! revision of the drawing, each page and each selection ([`DiacraftApp::refresh_design_view`]). A tile is drawn here from the theme's own colours (the
-//! ground, the ink, six accents), so no picture of another application is copied. A press on a tile sends `theme.apply` (a right click offers the
-//! current page and all pages) and a press on a variant sends `theme.variant`. Both name the page on view.
-//!
-//! **Live preview** (`theme_preview.rs`). A tile or a row under the pointer asks for its theme, variant or colours to be shown on the page, which is drawn from a copy of the
-//! drawing with the theme applied while the pointer is there (a preview is no edit: no undo step, no unsaved mark, the redo stack kept).
-//!
-//! **Variants and Colors.** The engine keeps four variants of each theme and of each colour set (`theme.variant`): the strip's four tiles pick one for the
-//! colours and the styles together, and the Colors menu picks one for the colours alone. A page with a colour set shows that set's four variants, on its
-//! theme or on the set's own part. The More menu's Effects and Connectors sub-menus hold a tile for each scheme `theme.list` offers (`scheme_tiles.rs`),
-//! and Embellishment its four levels, the page's marked; all three are quiet while the page on view has no theme.
-//!
-//! **Connectors.** The rows are static controls that name `connector.style` and `connector.line_jumps`. A press adds what only the window knows: the page
-//! on view, and the connectors among the shapes selected (`design_params`). With none selected the style is the page's default for new connectors
-//! Show Line Jumps is the page's check box, and shows the page's `LineJumpCode`.
+//! The galleries are filled from `theme.list`, read once for each revision, page and selection ([`DiacraftApp::refresh_design_view`]). A tile
+//! is drawn here from the theme's own colours, so no picture of another application is copied. A tile sends `theme.apply` (a right click offers
+//! the current page or all pages) and a variant `theme.variant`, both for the page on view; a tile under the pointer is previewed on the page
+//! (`theme_preview.rs`), which is no edit. The strip's four variants pick the colours and the styles together, and the Colors menu the colours
+//! alone. The More menu's Effects and Connectors (`scheme_tiles.rs`) and Embellishment are quiet on a page with no theme.
+//! The Connectors rows are static controls: a press adds the page on view and the connectors selected (`design_params`), and
+//! with none selected the style is the page's default for new connectors.
 
 use std::sync::Arc;
 
@@ -29,10 +20,10 @@ use serde_json::{Value, json};
 use super::controls::{Cx, chosen};
 use super::spec::{Body, Ctl, Mark};
 use crate::app::DiacraftApp;
-use crate::format::MAX_LOOKED_AT;
+use crate::features::format::MAX_LOOKED_AT;
 use crate::help::ScreenTips as _;
-use crate::theme::{self, Tokens, size};
-use crate::widgets::{self, label_colour, paint_button_bg};
+use crate::window::theme::{self, Tokens, size};
+use crate::window::widgets::{self, label_colour, paint_button_bg};
 
 /// The most shapes of a selection a press asks the engine about when it looks for connectors.
 const MAX_SELECTED: usize = 65_536;
@@ -49,8 +40,6 @@ const THEME_COLUMNS: usize = 3;
 const THEMES_WIDTH: f32 = THEME_COLUMNS as f32 * MENU_TILE.x + (THEME_COLUMNS as f32 - 1.0) * 6.0 + 16.0;
 const VARIANTS_WIDTH: f32 = 4.0 * MENU_TILE.x + 3.0 * 6.0 + 16.0;
 
-/// How many tiles a strip shows: the Themes strip three, the Variants strip the four variants, and either one in a narrow window.
-pub const fn strip_tiles(body: Body, compact: bool) -> usize {
 /// The colours a tile is drawn in.
 #[derive(Clone, Copy, Debug)]
 struct Look {
@@ -92,7 +81,7 @@ pub(super) struct SchemeEntry {
 
 /// What the Design tab shows of the page on view.
 #[derive(Debug, Default)]
-pub struct DesignState {
+pub(crate) struct DesignState {
     /// The drawing's generation and revision, the page and the shapes selected on it that this was read for.
     key: Option<(u64, u64, u32, Vec<u32>)>,
     themes: Arc<Vec<ThemeTile>>,
@@ -145,11 +134,9 @@ struct Tile<'a> {
     preview: Option<PreviewRequest>,
 }
 
-}
-
 impl DesignState {
     /// The theme whose four variants the page shows: the colour set it has, whose colours they are; else the theme of the list it has. `None` when
-    /// the page has no theme of the list and no colour set (a page whose theme is `custom` for another reason keeps its variants quiet, as before).
+    /// the page has no theme of the list and no colour set (a page whose theme is `custom` for another reason keeps its variants quiet).
     fn variant_source(&self) -> Option<&ThemeTile> {
         self.page_color_set
             .as_deref()
@@ -216,7 +203,7 @@ impl DiacraftApp {
     /// The page on view, found without changing anything (`current_page` remembers the first tab it falls back on).
     pub(crate) fn page_on_view(&self) -> Option<u32> {
         let doc = self.session.document()?;
-        self.ui.page.filter(|p| doc.page(*p).is_some()).or_else(|| crate::page_tabs::tab_order(doc).first().map(|(id, _)| *id))
+        self.ui.page.filter(|p| doc.page(*p).is_some()).or_else(|| crate::window::page_tabs::tab_order(doc).first().map(|(id, _)| *id))
     }
 
     /// Whether the page on view shows line jumps (its `LineJumpCode` is not 0, Page Setup's Add line jumps to is not None): what Show Line Jumps shows, read from
@@ -308,6 +295,8 @@ impl DiacraftApp {
     }
 }
 
+/// How many tiles a strip shows: the Themes strip three, the Variants strip the four variants, and either one in a narrow window.
+pub(crate) const fn strip_tiles(body: Body, compact: bool) -> usize {
     match (body, compact) {
         (_, true) => 1,
         (Body::Variants, false) => 4,
@@ -337,22 +326,22 @@ fn six(list: &Value) -> Option<[Rgb; 6]> {
     Some(out)
 }
 
-fn parse_theme(t: &Value) -> Option<ThemeTile> {
+fn parse_tile(t: &Value, ground: Option<Rgb>, ink: Option<Rgb>) -> Option<ThemeTile> {
     let c = t.get("colours")?;
-    let ground = c.get("background").and_then(colour).or_else(|| c.get("light1").and_then(colour))?;
-    let look = Look { ground, ink: c.get("dark1").and_then(colour)?, accents: six(c.get("accents")?)? };
+    let look = Look { ground: ground?, ink: ink?, accents: six(c.get("accents")?)? };
     let variants = t.get("variants")?.as_array()?.iter().filter_map(|v| six(v.get("colours")?)).collect();
     Some(ThemeTile { id: t.get("id")?.as_str()?.to_owned(), name: t.get("name")?.as_str()?.to_owned(), look, variants })
 }
 
-/// A colour set of `theme.list`, whose four colour variants are the ones a page that has it shows: its light background and the text on it, its six
-/// accents, and the six colours of each variant.
+fn parse_theme(t: &Value) -> Option<ThemeTile> {
+    let c = t.get("colours")?;
+    parse_tile(t, c.get("background").and_then(colour).or_else(|| c.get("light1").and_then(colour)), c.get("dark1").and_then(colour))
+}
+
+/// A colour set of `theme.list`, whose four colour variants are the ones a page that has it shows: its light background and the text on it, its six accents, and the six colours of each variant.
 fn parse_set(s: &Value) -> Option<ThemeTile> {
     let c = s.get("colours")?;
-    let look =
-        Look { ground: c.get("light_background").and_then(colour)?, ink: c.get("text_on_light").and_then(colour)?, accents: six(c.get("accents")?)? };
-    let variants = s.get("variants")?.as_array()?.iter().filter_map(|v| six(v.get("colours")?)).collect();
-    Some(ThemeTile { id: s.get("id")?.as_str()?.to_owned(), name: s.get("name")?.as_str()?.to_owned(), look, variants })
+    parse_tile(s, c.get("light_background").and_then(colour), c.get("text_on_light").and_then(colour))
 }
 
 /// A custom set of `theme.list`.
@@ -371,6 +360,8 @@ fn parse_custom(s: &Value) -> Option<CustomTile> {
 
 fn theme_named<'a>(list: &'a [ThemeTile], id: &str) -> Option<&'a ThemeTile> {
     list.iter().find(|t| t.id == id)
+}
+
 /// The name `connector.style` gives a choice.
 fn style_word(choice: StyleChoice) -> &'static str {
     match choice {
@@ -707,7 +698,7 @@ pub(super) fn body_width(body: Body) -> f32 {
         Body::Variants => VARIANTS_WIDTH,
         Body::ThemeEffects | Body::ThemeConnectors => super::scheme_tiles::WIDTH,
         Body::Callouts => super::callouts::WIDTH,
-        Body::Layouts => crate::relayout_ui::WIDTH,
+        Body::Layouts => crate::features::relayout::WIDTH,
         Body::Masters => super::change_shape::GALLERY_WIDTH,
         Body::QuickStyles => super::quick_styles::WIDTH,
         Body::None
@@ -719,17 +710,15 @@ pub(super) fn body_width(body: Body) -> f32 {
         | Body::RuleSources
         | Body::LinkedRows => 0.0,
         Body::Windows => super::window_rows::WIDTH,
-        Body::PageBackgrounds | Body::PageBorders => crate::page_design_ui::WIDTH,
-        Body::OrgStyles => crate::org_style_ui::WIDTH,
-        Body::OrgFamilies => crate::org_family_ui::WIDTH,
-        Body::DataGraphics => crate::data_graphic_ui::WIDTH,
-        Body::ContainerStyles => crate::container_ui::menu_width(),
-        Body::SwimlaneStyles => crate::swimlane_ui::STYLE_MENU_WIDTH,
+        Body::PageBackgrounds | Body::PageBorders => crate::features::page_design::WIDTH,
+        Body::OrgStyles => crate::features::org::style::WIDTH,
+        Body::OrgFamilies => crate::features::org::family::WIDTH,
+        Body::DataGraphics => crate::features::data::graphic::WIDTH,
+        Body::ContainerStyles => crate::features::container::menu_width(),
+        Body::SwimlaneStyles => crate::features::swimlane::STYLE_MENU_WIDTH,
     }
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-}
+#[path = "../../../../unit-tests/crates/ui-egui/src/ribbon/design/tests.rs"]
+mod tests;

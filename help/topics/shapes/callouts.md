@@ -51,6 +51,6 @@ A DiaCraft drawing, a `.vsdx` drawing and an `.odg` drawing keep a callout, its 
 
 A program or a script can add a callout with [callout.insert](cmd:callout.insert). For a decorative group, [callout.list](cmd:callout.list) identifies the member holding its words in `text_shape`. Give that member’s id to [shape.set_text](cmd:shape.set_text) to edit the label.
 
-## Not available yet
+## Limits
 
-A callout cannot point at a shape inside a group.
+A callout cannot point at a shape inside a group. When you put a shape into a group, its callouts let go of it, and their pointers end where they were.

@@ -6,8 +6,8 @@ use diacraft_engine::draw::shown_parts_with;
 use egui::{Modifiers, Pos2};
 use serde_json::{Value, json};
 
-use crate::editing::{at, drag_with, edit_window};
-use crate::guides::page_id;
+use crate::edit::guides::guides::page_id;
+use crate::edit::text::editing::{at, drag_with, edit_window};
 use crate::support::{Rest, Window, click, move_to, run_command};
 
 const HORIZONTAL: &str = "dimensioning-engineering.horizontal";

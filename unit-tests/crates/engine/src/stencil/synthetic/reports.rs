@@ -73,6 +73,7 @@ static DOOR_DATA: [FieldDef; 12] = [
     s("BaseElevation", "Base elevation", "0"),
     s("VisJustification", "Door within wall offset", "Center"),
 ];
+
 static WINDOW_DATA: [FieldDef; 9] = [
     s("visWndwHeight", "Window height", "1300 mm"),
     s("RefLn", "Reference Line Offset", "0"),
@@ -84,6 +85,7 @@ static WINDOW_DATA: [FieldDef; 9] = [
     s("FireRating", "Fire rating", ""),
     s("WndwNumber", "Window number", ""),
 ];
+
 static SPACE_DATA: [FieldDef; 16] = [
     s("Name", "Name", ""),
     s("LocationID", "Space ID", ""),
@@ -102,6 +104,7 @@ static SPACE_DATA: [FieldDef; 16] = [
     s("visArea", "Calculated area", "9 m^2"),
     s("BaseElevation", "Base elevation", "0"),
 ];
+
 static CHAIR_DATA: [FieldDef; 14] = [
     s("ShapeClass", "Shape class", "Asset"),
     s("ShapeType", "Shape type", "Furniture"),
@@ -118,6 +121,7 @@ static CHAIR_DATA: [FieldDef; 14] = [
     s("ProductNumber", "Product number", ""),
     s("BaseElevation", "Base elevation", "0"),
 ];
+
 static COMPUTER_DATA: [FieldDef; 14] = [
     s("ShapeClass", "Shape class", "Location"),
     s("ShapeType", "Shape type", "Computer"),
@@ -134,6 +138,7 @@ static COMPUTER_DATA: [FieldDef; 14] = [
     s("BelongsTo", "Belongs To", ""),
     s("Modify", "Modified", ""),
 ];
+
 static VESSEL_DATA: [FieldDef; 5] = [
     s("SubType", "Vessel Type", "Curved Ends"),
     s("Description", "Description", ""),
@@ -141,6 +146,7 @@ static VESSEL_DATA: [FieldDef; 5] = [
     s("Manufacturer", "Manufacturer", ""),
     s("Model", "Model", ""),
 ];
+
 static PIPELINE_DATA: [FieldDef; 6] = [
     s("Description", "Description", ""),
     s("LineSize", "Line Size", ""),
@@ -149,6 +155,7 @@ static PIPELINE_DATA: [FieldDef; 6] = [
     s("DesignPressure", "Design Pressure", ""),
     s("DesignTemperature", "Design Temperature", ""),
 ];
+
 static VALVE_DATA: [FieldDef; 6] = [
     s("SubType", "Valve type", "Wedge Gate"),
     s("Description", "Description", ""),
@@ -178,10 +185,13 @@ static VALVE_MORE: More = More { dress: Some(&VALVE_DRESS), hidden: false, bring
 
 static VESSEL_USER: [UserRow; 2] =
     [UserRow { name: "ShapeClass", value: UserValue::Text("Equipment") }, UserRow { name: "PEComponentTag", value: UserValue::Text("E-0") }];
+
 static PIPELINE_USER: [UserRow; 2] =
     [UserRow { name: "ShapeClass", value: UserValue::Text("Pipelines") }, UserRow { name: "PEComponentTag", value: UserValue::Text("P-0") }];
+
 static VALVE_USER: [UserRow; 2] =
     [UserRow { name: "ShapeClass", value: UserValue::Text("Valve") }, UserRow { name: "PEComponentTag", value: UserValue::Text("V-0") }];
+
 static INSTRUMENT_USER: [UserRow; 2] =
     [UserRow { name: "ShapeClass", value: UserValue::Text("Instrument") }, UserRow { name: "PEComponentTag", value: UserValue::Text("I-0") }];
 
@@ -226,10 +236,10 @@ static MASTERS: [(&str, &str, &More, &Catalog); 18] = [
     ("syn-rep.valve-list", "Fixture Valve list", &More::NONE, &VALVE_LIST_CATALOG),
     ("syn-rep.instrument-list", "Fixture Instrument list", &More::NONE, &INSTRUMENT_LIST_CATALOG),
 ];
+
 const fn s(row: &'static str, label: &'static str, value: &'static str) -> FieldDef {
     FieldDef { row, label, kind: FieldKind::String, value, prompt: "" }
 }
-
 
 /// Hides the rows of [`HIDDEN_ROWS`] the master holds.
 fn finish(_: &MasterSpec, _: Units, shape: &mut Shape) {

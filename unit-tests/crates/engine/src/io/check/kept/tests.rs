@@ -61,6 +61,9 @@ fn a_held_value_is_in_the_file_once_for_each_time_it_was_held_and_is_told_by_its
     );
     assert_eq!(held_lost(&[twin.clone(), twin.clone()], std::slice::from_ref(&twin), &m), Class::Geometry.bit(), "two held, one back");
     assert_eq!(held_lost(&[line_end], &[], &m), Class::LineEnds.bit());
+    let hyperlink = held(HeldGroup::Link, &[("xlink:href", "http://example.org")]);
+    assert_eq!(held_lost(std::slice::from_ref(&hyperlink), std::slice::from_ref(&hyperlink), &m), 0);
+    assert_eq!(held_lost(&[hyperlink], &[], &m), Class::Hyperlinks.bit());
 }
 
 #[test]
@@ -80,5 +83,43 @@ fn only_a_held_value_that_spells_the_cells_is_passed_over_for_them() {
         held(HeldGroup::Glue, &[("svg:x", "1cm")]),
     ] {
         assert!(!spells_the_cells(&other), "{other:?}");
+    }
+}
+
+/// The record of a custom shape's element, which held a bare paragraph.
+#[test]
+fn the_words_of_a_shape_stand_in_place_of_the_empty_paragraph_its_element_held() {
+    let element = |name: &str, children: Vec<RawNode>| RawElement { name: std::sync::Arc::from(name), attrs: RawAttrs::new(), children };
+    let record = |children: Vec<RawNode>| {
+        let node = RawNode::Element(element("draw:custom-shape", children));
+        Held { kept: Passthrough::from_nodes(vec![Placed { after: 0, node }]), ..held(HeldGroup::Geometry, &[]) }
+    };
+    let bare = [record(vec![RawNode::Element(element("text:p", Vec::new()))])];
+    let written = [record(Vec::new())];
+    let mut shape = Shape::new(1);
+    let lost = |shape: &Shape, found: &[Held]| {
+        let of = |values| without_bare_paragraph(Cow::Borrowed(values), shape, &meter());
+        held_lost(&of(&bare), &of(found), &meter())
+    };
+    assert_eq!(lost(&shape, &written), Class::Geometry.bit(), "a shape of no words asks for its empty paragraph");
+    shape.text = Some(std::sync::Arc::new(Text { parts: vec![TextPart::Chars("quay".into())], ..Text::default() }));
+    assert_eq!(lost(&shape, &written), 0, "an element that holds the words");
+    assert_eq!(lost(&shape, &bare), 0, "a file that carries the record as it was");
+}
+
+#[test]
+fn the_formatting_of_as_many_paragraphs_is_asked_for_as_a_text_has_and_held() {
+    let chars = |text: &str| TextPart::Chars(text.into());
+    for (parts, wanted) in [
+        (vec![], 1),
+        (vec![chars("ebb")], 1),
+        (vec![chars("\n")], 2),
+        (vec![chars("ebb\r\nflood\rslack\n")], 4),
+        (vec![chars("ebb\r"), TextPart::Cp(1), chars("\nflood")], 2),
+        (vec![chars("on "), TextPart::Fld { ix: 0, text: "1\n2".into() }], 2),
+    ] {
+        let text = Text { parts, ..Text::default() };
+        assert_eq!(paragraphs_asked(9, &text), wanted, "{:?}", text.parts);
+        assert_eq!(paragraphs_asked(1, &text), 1, "{:?}", text.parts);
     }
 }

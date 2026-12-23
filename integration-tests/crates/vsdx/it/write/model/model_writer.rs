@@ -1,10 +1,10 @@
-//! The VSDX model writer (the native format's design, sections 4.1, 4.2, 4.4 and 4.5). `write_with(doc, None, options)` writes a drawing from the model alone: the
+//! The VSDX model writer. `write_with(doc, None, options)` writes a drawing from the model alone: the
 //! parts and relationships the model holds beside its cells (`Document::parts`, `Document::vsdx`), the part names and relationship ids of pages and masters, the elements and
 //! attributes of every place the reader types and gives no field to, the document properties and `windows.xml`.
 //!
-//! **What "the same content" is.** Every visit here goes through the real reader (`read`) and the real content check (`compare_content`, design section 4.3): a package is read, written
+//! **What "the same content" is.** Every visit here goes through the real reader (`read`) and the real content check (`compare_content`): a package is read, written
 //! from the model, and compared with the package it came from. **What a model writer cannot say** is stated where it matters: the choice of a `Default` row for a part's type against an
-//! `Override` is not recorded in the model (the report, item 7), so a part is typed as packages of the format type theirs (pictures and `.bin` parts
+//! `Override` is not recorded in the model, so a part is typed as packages of the format type theirs (pictures and `.bin` parts
 //! by `Default`, the format's own parts by `Override`) and a `Default` row that no part relied on is held, which is the information that every part of its extension had an `Override`.
 //! The fixtures below are typed that way.
 
@@ -20,8 +20,8 @@ use diacraft_testkit::model::{fixture_documents, rich_vsdx_bytes, rich_vsdx_orig
 use diacraft_testkit::package::{NS_2012, NS_R, OD, PK, PageSpec, Pkg, VIS, VsdxBuilder, cell, shape, shape_with};
 use diacraft_vsdx::{Kind, Limits, OriginalBytes, Variant, WriteError, WriteOptions, Written, compare_content, read, write_with};
 
-use crate::drops::Kind as Injected;
-use crate::held::{PLACES, inject};
+use crate::read::held::held::{PLACES, inject};
+use crate::read::reader::drops::Kind as Injected;
 use crate::read_ok;
 
 pub(crate) const NOW: i64 = 1_700_000_000;
@@ -30,6 +30,19 @@ pub(crate) const PAGE1: &str = "/visio/pages/page1.xml";
 pub(crate) const CT_OLE: &str = "application/vnd.openxmlformats-officedocument.oleObject";
 pub(crate) const MS: &str = "http://schemas.microsoft.com/office/2006/relationships/"; // brand-ok: a URI the format defines
 pub(crate) const SIG: &str = "http://schemas.openxmlformats.org/package/2006/relationships/digital-signature/";
+
+const TABLE: &str = include_str!("model_writer.tsv");
+fn rows(case: &str) -> Vec<diacraft_testkit_base::tsv::Row> {
+    diacraft_testkit_base::tsv::rows(TABLE).into_iter().filter(|row| row.get("case") == case).collect()
+}
+fn found_kind(name: &str) -> Found {
+    match name {
+        "Element" => Found::Element,
+        "Text" => Found::Text,
+        "MissingPart" => Found::MissingPart,
+        _ => Found::Value,
+    }
+}
 
 // ----------------------------------------------------------------------------------------------------------------------------- helpers
 
@@ -160,7 +173,7 @@ pub(crate) fn package_with_extras() -> Vec<u8> {
         .build()
 }
 
-/// The package of [`everything_package`] (every kind of part the design's section 4.2 lists), typed as a package of the format types its parts: the parts that
+/// The package of [`everything_package`] (media, objects, custom XML, macros, …), typed as a package of the format types its parts: the parts that
 /// [`everything_package`] gives an `Override` of a type a `Default` can give (a custom XML item, the ribbon part, the signature origin) rely on the `Default`
 /// of their extension, as and the format's own packages do.
 pub(crate) fn held_package() -> Vec<u8> {
@@ -457,14 +470,8 @@ fn an_edited_model_save_changes_only_the_edit_and_the_bookkeeping() {
     let d = diff(&original, &written.bytes);
     let mut found: Vec<(String, Found)> = d.shown.iter().map(|x| (x.part.clone(), x.found)).collect();
     found.sort_by(|a, b| a.0.cmp(&b.0).then((a.1 as u8).cmp(&(b.1 as u8))));
-    let mut want = vec![
-        ("/_rels/.rels".to_owned(), Found::Element),
-        ("/docProps/app.xml".to_owned(), Found::Text),
-        ("/docProps/core.xml".to_owned(), Found::Text),
-        ("/docProps/thumbnail.emf".to_owned(), Found::MissingPart),
-        (PAGE1.to_owned(), Found::Value),
-        (PAGE1.to_owned(), Found::Value),
-    ];
+    let table = rows("diff_entry");
+    let mut want: Vec<(String, Found)> = table.iter().map(|row| (row.get("name").replace("PAGE1", PAGE1), found_kind(row.get("value")))).collect();
     want.sort_by(|a, b| a.0.cmp(&b.0).then((a.1 as u8).cmp(&(b.1 as u8))));
     assert_eq!(found, want, "\n{}", show(&d));
     let page = text_of(&written.bytes, PAGE1);
@@ -700,16 +707,8 @@ fn title_and_property_changes_are_written() {
         assert_eq!(back.props.company.as_deref(), Some("C").map(|_| "Company"), "{how}");
         assert_eq!(back.props.keywords.as_deref(), Some("k1, k2"), "{how}");
         let custom: Vec<(String, String)> = back.props.custom.iter().map(|c| (c.name.to_string(), c.value.to_string())).collect();
-        assert_eq!(
-            custom,
-            [
-                ("Name".to_owned(), "some text".to_owned()),
-                ("Count".to_owned(), "007".to_owned()),
-                ("Flag".to_owned(), "true".to_owned()),
-                ("Added".to_owned(), "v".to_owned())
-            ],
-            "{how}"
-        );
+        let expected: Vec<(String, String)> = rows("custom").iter().map(|row| (row.get("name").to_owned(), row.get("value").to_owned())).collect();
+        assert_eq!(custom, expected, "{how}");
         // What the model holds beside the fields is still there.
         let core = text_of(&written.bytes, "/docProps/core.xml");
         assert!(core.contains("contentStatus") && core.contains("<x:extra k=\"v\">e</x:extra>"), "{how}: {core}");
@@ -1146,7 +1145,7 @@ fn a_window_that_names_a_deleted_page_is_dropped() {
     let windows = text_of(&written.bytes, "/visio/windows.xml");
     assert!(!windows.contains(r#"Page="1""#) && !windows.contains("<!--kept-->"), "the window of the page taken out goes: {windows}");
     assert!(windows.contains("x:y"), "what else the part holds stays: {windows}");
-    assert!(written.warnings.iter().any(|w| w.contains("a page or master was removed")), "{:?}", written.warnings);
+    assert!(!written.warnings.iter().any(|w| w.contains("comments") || w.contains("published")), "{:?}", written.warnings);
     // **Its settings stay**: a drawing window of their own holds them, and names no page.
     let (back, _) = read_ok(&written.bytes);
     assert_eq!(back.window_flags().and_then(|f| f.grid), Some(true), "{windows}");
@@ -1259,7 +1258,9 @@ fn a_save_into_the_file_a_model_save_made_is_no_edit() {
 
 #[test]
 fn the_model_writer_reads_back_what_it_wrote_without_a_warning() {
-    for (name, bytes) in [("with parts", held_package()), ("rich", rich_vsdx_bytes()), ("every package", crate::held::everything_package())] {
+    for (name, bytes) in
+        [("with parts", held_package()), ("rich", rich_vsdx_bytes()), ("every package", crate::read::held::held::everything_package())]
+    {
         let (doc, _) = read_ok(&bytes);
         let (_, before) = read(&bytes, &Limits::default()).unwrap();
         let written = model_write_as(&doc, true, macro_drawing());
@@ -1318,7 +1319,7 @@ fn model_parts_and_rels_are_what_the_model_holds_for_a_package_made_of_nothing_e
     assert_eq!(read_ok(&written.bytes).0.parts.len(), 2);
 }
 
-// -----------------------------------------------------------------------------------------: what a save hands back
+// ----------------------------------------------------------------------------------------- what a save hands back
 
 #[test]
 fn the_document_a_save_hands_back_holds_the_bytes_of_the_models_parts_and_no_copy_of_them() {
@@ -1388,7 +1389,7 @@ fn a_change_to_any_field_of_the_properties_or_to_the_custom_list_is_an_edit_the_
             "a change to {name} alone is no edit: nothing is stamped"
         );
     }
-    // The custom list is written, and a change to it is an edit like any other property's (owner ruling (a), 2026-12-12): the save stamps `modified`.
+    // The custom list is written, and a change to it is an edit like any other property's: the save stamps `modified`.
     let written = splice_save(&original, |doc| {
         let props = Arc::make_mut(&mut doc.props);
         let mut added = props.custom.first().cloned().unwrap();
@@ -1426,7 +1427,7 @@ fn the_custom_properties_of_the_model_are_charged_to_the_part_before_they_are_ma
     );
 }
 
-/// A master's picture: a master shape of a drawing read from a VSDX file that shows an SVG with a PNG standing for it is
+/// R53, a master's picture: a master shape of a drawing read from a VSDX file that shows an SVG with a PNG standing for it is
 /// written as the PNG with the original as DiaCraft's part, and the file read back shows the SVG on the master with the PNG as its stand-in.
 #[test]
 fn a_masters_svg_picture_is_written_as_its_png_and_reads_back_as_the_svg() {

@@ -1,3 +1,8 @@
+//! The shapes of one level that share a name: the first, and for a name that more than one shape holds, the first of each `ID`.
+
+use std::collections::HashMap;
+
+use diacraft_doc::ShapeList;
 
 /// The shapes of one level that share a name: the first, and for a name that more than one shape holds, the first of each `ID`.
 pub(crate) enum Places {
@@ -15,3 +20,4 @@ impl Places {
             (Places::Many { by_id, .. }, Some(id)) => by_id.get(&id).copied(),
         }
     }
+}

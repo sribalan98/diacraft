@@ -1,5 +1,10 @@
+use std::path::{Path, PathBuf};
+
+use super::*;
 
 /// A scratch folder under `TMPDIR`, made at a name nothing else holds and removed on drop.
+struct Dir(PathBuf);
+
 impl Dir {
     fn new(prefix: &str) -> Dir {
         Dir::new_under(&std::env::temp_dir(), prefix)
@@ -40,6 +45,10 @@ fn make_private_folder(dir: &Path) -> std::io::Result<()> {
     std::fs::create_dir(dir)
 }
 
+#[test]
+fn the_selector_gives_up_on_an_adapter_whose_test_hangs_and_remembers_it() {
+    use std::sync::mpsc::channel;
+
     fn ready() -> ProbeReply {
         // The healthy probe's answer is already queued when its deadline starts.
         let (reply, ready) = channel();
@@ -48,6 +57,7 @@ fn make_private_folder(dir: &Path) -> std::io::Result<()> {
     }
 
     let dir = Dir::new("diacraft-gpu-hang");
+    let store = crate::marker::Store::new(Some(dir.path().to_owned()), "0.2.4");
     store.reset();
     let marker = dir.path().join(format!("{}{}{}", marker::MARKER_PREFIX, std::process::id(), marker::MARKER_SUFFIX));
     let setup = Setup {
@@ -106,6 +116,14 @@ fn make_private_folder(dir: &Path) -> std::io::Result<()> {
     assert_eq!(setup.memory.fail_chosen(), Some(fallback.key()), "the selected back end was recorded");
     let files: Vec<_> = std::fs::read_dir(dir.path()).unwrap().map(|e| e.unwrap().file_name()).collect();
     assert_eq!(files, [std::ffi::OsStr::new(marker::LEFT_OUT_FILE)], "both probe markers were cleared");
+    assert_eq!(
+        crate::marker::Store::new(Some(dir.path().to_owned()), "0.2.4").open(),
+        [hung.key()],
+        "the next start reads the excluded back end from disk"
+    );
+}
+
+#[test]
 fn a_scratch_folder_never_takes_or_removes_a_folder_it_did_not_make() {
     let base = Dir::new("diacraft-gpu-hang-test-base");
     let prefix = "diacraft-gpu-hang-test";

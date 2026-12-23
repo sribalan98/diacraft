@@ -1,28 +1,27 @@
-//! The id of a shape of an ODF 1.0 or 1.1 drawing is written as ODF 1.4 takes it (ODF 1.4 Part 3 §19.8,
-//! the schema's `common-draw-id-attlist`).
+//! The id of a shape of an ODF 1.0 or 1.1 drawing is written as ODF 1.4 takes it (ODF 1.4
+//! Part 3, the schema's `common-draw-id-attlist`). A visit of such a drawing is written from the model and says `office:version="1.4"`, and the ODF
+//! 1.4 schema takes `draw:id` only beside an `xml:id` (a part of those versions has no `xml:id`).
 //!
-//! **What the full gate found.** A visit of an ODF 1.0 or 1.1 drawing is written from the model and says `office:version="1.4"`, and its shapes carried `draw:id` and no `xml:id`, as the file
-//! had them (a part of those versions has no `xml:id`). The ODF 1.4 schema takes `draw:id` only beside an `xml:id`, so the part failed it (`invalid_attribute id rect at rect`).
-//!
-//! **What comes back.** A shape written with `draw:id` is written with an `xml:id` of the same value, and a connector that names a shape names it by that. An id the schema cannot take (a name
-//! that is no NCName) is no id: the shape is written with none, and a connector glued to it gets one of the writer's own (`id<n>`). A part that declares ODF 1.0 or 1.1 and is saved into (the
-//! splice) keeps what it says: `draw:id` alone. What a file of ODF 1.2 or later says of its ids, both attributes, comes back as it was.
-//!
-//! A visit is the crate-level one of PL5, as `visit_shapes.rs` makes it. Every read-back goes through the real reader, every part written is held to the ODF 1.4 RelaxNG schema when
-//! `ODF_SCHEMA_RNG` names it (`model_safe::schema_errors`), and the tests also assert the attributes themselves, so that they are red without the schema. Every input is built in code from
-//! the ODF 1.4 Part 3 vocabulary.
+//! A shape written with `draw:id` is written with an `xml:id` of the same value, and a connector that names a shape names it by that. An id the
+//! schema cannot take (a name that is no NCName) is no id: the shape is written with none, and a connector glued to it gets one of the writer's own
+//! (`id<n>`). A part that declares ODF 1.0 or 1.1 and is saved into (the splice) keeps what it says: `draw:id` alone. What a file of ODF 1.2 or later
+//! says of its ids, both attributes, comes back as it was. A visit is the crate-level one `visit_shapes.rs` makes. Every read-back goes through the
+//! real reader, every part written is held to the ODF 1.4 RelaxNG schema when `ODF_SCHEMA_RNG` names it (`model_safe::schema_errors`), and the tests
+//! also assert the attributes, so that they are red without the schema.
 
 use diacraft_container::xml::{El, Node};
 use diacraft_doc::Document;
 use diacraft_odg::{Limits, OriginalPackage, WriteOptions, read, write_with};
 
-use crate::drawing::Drawing;
-use crate::flat::Flat;
-use crate::gate_valid::old;
-use crate::model_safe::{model_same, schema_errors};
-use crate::visit_styles::{GR1, part, through_codec, visit};
+use crate::package::flat::Flat;
+use crate::support::drawing::Drawing;
+use crate::write::model::plan::model_safe::{model_same, schema_errors};
+use crate::write::model::shapes_as_read::gate_valid::old;
+use crate::write::model::shapes_as_read::visit_styles::{GR1, part, through_codec, visit};
 
 const FRAME: &str = r#"svg:x="2cm" svg:y="3cm" svg:width="4cm" svg:height="2cm""#;
+
+const CONNECTOR: &str = r#"<draw:connector draw:style-name="gr1" draw:start-shape="n1" draw:start-glue-point="1" draw:end-shape="n2" draw:end-glue-point="3" svg:x1="6cm" svg:y1="4cm" svg:x2="9cm" svg:y2="4cm"/>"#;
 
 /// One element of a part that holds an id: its name, its `xml:id` and its `draw:id`.
 type Held = (String, Option<String>, Option<String>);
@@ -57,8 +56,8 @@ fn some(s: &str) -> Option<String> {
 }
 
 /// What the ODF 1.4 schema says of every part of `bytes` (nothing when no schema is named), **but for the element `draw:connector`**: a connector the file of ODF 1.0 or 1.1 wrote with no
-/// `svg:viewBox` (the schema of those versions has none, ODF 1.4's asks for it) is written with none, as it was before this task, and is a class of its own that this task leaves alone
-/// (the report names it). Every other error, an id's above all, fails.
+/// `svg:viewBox` (the schema of those versions has none, ODF 1.4's asks for it) is written with none, and is a class of its own that this check
+/// leaves out. Every other error, an id's above all, fails.
 fn assert_valid(bytes: &[u8], what: &str) {
     let Some(checked) = schema_errors(bytes, what) else { return };
     if let Err(e) = checked {
@@ -111,8 +110,8 @@ fn same_twice(what: &str, source: &[u8]) -> (Vec<u8>, Vec<u8>) {
     assert!(found.is_empty(), "{what}: the content check finds the second visit differs: {found:#?}");
     assert_valid(&once, what);
     assert_valid(&twice, what);
-    // (A page with a connector is not held to the model: a shape that shares an automatic style with a connector is written under a name of its own, as it was before this task, and a
-    // model holds the name the file gave the style.)
+    // (A page with a connector is not held to the model: a shape that shares an automatic style with a connector is written under a name of its own,
+    // and a model holds the name the file gave the style.)
     if !part(source, "content.xml").contains("<draw:connector") {
         assert_eq!(model_same(&model(source), &model(&once)), Ok(()), "{what}: the model read from the file written is the file visited's");
         assert_eq!(model_same(&model(&once), &model(&twice)), Ok(()), "{what}: and the second visit's");
@@ -169,7 +168,7 @@ fn a_connector_glued_to_shapes_with_draw_id_alone_in_an_odf_1_0_file_stays_glued
 
 // ------------------------------------------------------------------------------------------------------------------------------------------------ every kind of shape
 
-/// Each kind of shape the full gate named, in the form ODF 1.0 gives it, with `draw:id` alone.
+/// Each kind of shape, in the form ODF 1.0 gives it, with `draw:id` alone.
 fn kinds() -> Vec<(&'static str, String, &'static str)> {
     vec![
         ("a rectangle", format!(r#"<draw:rect draw:style-name="gr1" draw:id="k1" {FRAME}/>"#), "draw:rect"),
@@ -401,7 +400,7 @@ fn the_package_a_visit_wrote_is_saved_as_a_flat_document_with_its_ids_as_pairs()
 
 fn moved(source: &[u8]) -> (Document, diacraft_odg::ShapeIndex) {
     let (mut doc, report) = read(source, &Limits::default()).unwrap();
-    crate::write_core::move_by(&mut doc, 0, 1, 1.0, 0.0);
+    crate::write::plan::write_core::move_by(&mut doc, 0, 1, 1.0, 0.0);
     (doc, report.index)
 }
 

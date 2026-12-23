@@ -1,51 +1,38 @@
 //! Fields in a shape's text: Insert, Text, Field.
+//! The rules are in `docs/commands/clipboard.md` "Fields".
 //!
-//! **What is kept.** A field is a `fld` of the shape's text (`TextPart::Fld`: the row's `IX` and the text it shows) and the row of that `IX` in the shape's `Field` section, with
-//! `Value` (a formula, and the value it gave), `Format` (the picture that turns the value into text) and `Type` (0 text, 2 number, 5 date, 6 duration, 7 currency). **What it shows is the
-//! value through the format** (`calc::field_text`), which is what the file stores in the `fld` as well. The `.odg` writer says `PAGENUMBER()`, `PAGECOUNT()`, `FILENAME()` and
-//! `NOW()` as the fields of that format and any other field as the text it shows, with a save note.
+//! A field is a `fld` of the text (`TextPart::Fld`: the row's `IX` and the text shown) and the row of that `IX` in the `Field` section, with `Value`,
+//! `Format` and `Type`; it shows the value through the format (`calc::field_text`), as the file's `fld` stores it.
 //!
-//! **The categories** are, each field the function maps it to: Custom Formula, Date/Time (`DOCCREATION()`, `NOW()`,
-//! `DOCLASTEDIT()`, `DOCLASTPRINT()`), Document Info, Geometry (`Height`, `Width`, `Angle`), Object Info, Page Info, Shape Data (`Prop.<row>`) and User-defined Cells (`User.<row>`).
-//!
-//! **Project rules** (ours; the specs leave them open, and the check list lists them):
-//!
-//! * A new field is the row whose `IX` is one more than the highest of the shape's `Field` rows and its `fld`s, from 0. A shape holds at most [`MAX_FIELDS`] fields.
-//! * A field is made with the format its kind has by default, which the Data Format list can change, and **never with none**: an empty picture gives empty text
-//!   So a text field with an empty `Format` shows nothing. A text is `@` (`FIELDPICTURE(37)`, the text as it is), a number, a duration or a currency
-//!   `esc(0)` (`FIELDPICTURE(0)`, the plain number), a date or a time `{<211>}` (the date and the time, `M/d/yyyy h:mm am/pm`), a length `esc(7)` (two places and the unit) and an angle
-//!   `esc(12)` (degrees). A shape data field has the format its row has when that is a picture, and its kind's otherwise (a row of a list holds its items there, no picture). The format
-//!   is the text of `FIELDPICTURE`'s answer, so a field made in the dialog and one made by a program say the same. A format that is given blank is not given.
-//! * The Object Info `Type` field is `TYPEDESC()`: the specs do not say which of `TYPE` and `TYPEDESC` the field uses, and the text is what a person reads.
-//! * The clock is the session's (`Session::now`), **in UTC**: the build reads no time zone. A drawing that has no creation or last edit date yet (a new one) shows the time it
-//!   is made at, and a print date it has not got shows nothing. `FILENAME()` and `DIRECTORY()` are the session's file, empty for a drawing never saved.
-//! * A field **updates by itself** when what it reads changes through an edit, of its shape or of another that its shape is glued to or reads
-//!   ([`follow_edit`]: the dimension of a shape that moved shows the new length), and when a page is added, renamed, taken away,
-//!   copied or moved: the text shown is worked out again from the row. A field that reads the clock or the file's name is worked out again by `text.update_fields`, which is also the way to
-//!   bring every field up to date after a file is opened (a file's own text is kept as it was saved until then). **A field on a background page that reads the page** (`PAGENUMBER`,
-//!   `PAGENAME`: an OpenDocument master page's page number among them) shows the page that uses the background, so no refresh works it out to the background page's own
-//!   answer: it keeps the text it has. **A save that gives a page the name a VSDX file keeps** works out only the fields that show a page's name
-//!   ([`refresh_page_name_fields`]): the rename is the writer's, so the text a file holds in the other fields is kept.
-//!
-//! **Hostile input.** A call counts at most [`MAX_FIELDS_PER_CALL`] fields ([`MAX_AUTO_FIELDS`] for an edit's own refresh) before it works any out, skips a shape of more than [`MAX_FIELDS`] and says how many it skipped, works within
-//! one evaluation budget for all of them, and walks at most [`MAX_WALK`] shapes; the work follows the number of fields (see [`refresh`]).
+//! A field is worked out again after an edit (`follow_edit`) and by `text.update_fields`, and one that shows a page's name by a VSDX save that
+//! renames the page ([`refresh_page_name_fields`]). A call counts at most [`MAX_FIELDS_PER_CALL`] fields ([`MAX_AUTO_FIELDS`] for an
+//! edit's own), skips and counts a shape of more than [`MAX_FIELDS`], and walks at most [`MAX_WALK`] shapes in one budget ([`refresh`]).
 
-use std::borrow::Cow;
-use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
-
-use diacraft_calc::{Budget, CellAddress, EvalCtx, EvalOptions, Evaluator, FileInfo, Value as Calc, colour_as_number, field_text};
-use diacraft_doc::{
-    Cell, CellAddr, CellEdit, CellWrite, Document, FormulaSlot, Owner, Resolver, RowKey, SectionKey, ShapeList, ShapeRef, SheetRef, Text, TextPart,
-    Value, WriteOrigin,
-};
-
-use super::worked::Worked as CellReader;
-use super::{Problem, require_page, require_shape, shape_mut, shown_parts, write_cells};
-
+mod env;
 mod follow;
+mod insert;
+mod kind;
+mod refresh_phases;
+mod scope;
+
+pub use env::Env;
+pub use insert::{Placing, insert_field, insert_fields, sample};
+pub use kind::Kind;
+pub use scope::Scope;
 
 pub(crate) use follow::follow_edit;
+pub(crate) use kind::prop_kind;
+use kind::row_picture;
+use std::collections::HashSet;
+use std::sync::Arc;
+
+use diacraft_calc::{CellAddress, Evaluator, Value as Calc, colour_as_number, field_text_within};
+use diacraft_doc::{
+    CellAddr, CellEdit, CellWrite, Document, Owner, Resolver, RowKey, SectionKey, ShapeList, ShapeRef, SheetRef, TextPart, Value, WriteOrigin,
+};
+
+use crate::draw::worked::Worked as CellReader;
+use crate::draw::{Problem, require_page, require_shape, shown_parts};
 
 /// The most fields one shape holds.
 pub const MAX_FIELDS: usize = 1_024;
@@ -56,9 +43,9 @@ pub const MAX_AUTO_FIELDS: usize = 10_000;
 /// The most shapes one walk of the pages looks at.
 pub const MAX_WALK: usize = 2_000_000;
 /// The most shapes the walk that follows an edit looks at (past it the rest are left to `text.update_fields`).
-pub const MAX_AUTO_WALK: usize = 100_000;
+const MAX_AUTO_WALK: usize = 100_000;
 /// The most shapes an edit's own refresh looks at.
-pub const MAX_AUTO_SHAPES: usize = 256;
+pub(crate) const MAX_AUTO_SHAPES: usize = 256;
 /// The most steps of the evaluator one call may take for the fields it works out.
 pub const MAX_STEPS: u64 = 5_000_000;
 /// The longest a custom formula or a format is, in characters (the picture language's own cap).
@@ -75,8 +62,6 @@ const TEXT_FORMAT: &str = "@";
 /// The number format: `FIELDPICTURE(0)`, the plain number (`0.####`).
 const NUMBER_FORMAT: &str = "esc(0)";
 
-/// The picture a field of `kind` is made with when nothing says another: never an empty one.
-pub fn default_format(kind: Kind) -> &'static str {
 const DATE_TIME: &[Choice] = &[
     choice("creation", "Creation Date/Time", "DOCCREATION()", Kind::Date, DATE_FORMAT),
     choice("current", "Current Date/Time", "NOW()", Kind::Date, DATE_FORMAT),
@@ -134,7 +119,7 @@ pub const CATEGORIES: [Category; 8] = [
 ];
 
 /// The formats the Data Format list offers, by kind, as `(code, label)`: `FIELDPICTURE(code)` is the text a `Format` cell holds.
-pub const DATE_FORMATS: [(u32, &str); 14] = [
+pub(crate) const DATE_FORMATS: [(u32, &str); 14] = [
     (22, "M/d/y"),
     (24, "MMM d, yyyy"),
     (25, "MMMM d, yyyy"),
@@ -155,7 +140,7 @@ pub const DATE_FORMATS: [(u32, &str); 14] = [
 /// writes the picture between double braces, as the files hold a date field's. Four differ from the table: code 201 has `d` where the table has `dd` (SDD D1: `October 3`, not
 /// `October 03`), code 208 has `d` where the table has `D`, and codes 213 and 214 have `h` and `mm` where the table has `H` and `m`, since the table's `H` is an hour of 24 and
 /// its pictures show `17:00 PM` and `17:0:00 PM` where the menu showed `5:00 PM` and `5:00:00 PM`.
-pub const SHAPE_DATE_PICTURES: [(u32, &str); 17] = [
+pub(super) const SHAPE_DATE_PICTURES: [(u32, &str); 17] = [
     (200, "M/d/yyyy"),
     (201, "dddd, MMMM d, yyyy"),
     (202, "MMMM d, yyyy"),
@@ -176,13 +161,11 @@ pub const SHAPE_DATE_PICTURES: [(u32, &str); 17] = [
 ];
 
 /// The number formats, by code.
-pub const NUMBER_FORMATS: [(u32, &str); 8] =
+pub(crate) const NUMBER_FORMATS: [(u32, &str); 8] =
     [(2, "0"), (4, "0.0"), (6, "0.00"), (3, "0 u"), (5, "0.0 u"), (7, "0.00 u"), (12, "degrees"), (15, "0 #/#")];
 
 /// The text formats, by code.
-pub const TEXT_FORMATS: [(u32, &str); 3] = [(37, "as it is"), (38, "lower case"), (39, "UPPER CASE")];
-    fn options(&self) -> EvalOptions {
-    fn document<'d>(&self, doc: &'d Document) -> Cow<'d, Document> {
+pub(crate) const TEXT_FORMATS: [(u32, &str); 3] = [(37, "as it is"), (38, "lower case"), (39, "UPPER CASE")];
 
 /// One field of a category.
 #[derive(Clone, Copy, Debug)]
@@ -202,8 +185,6 @@ pub struct Category {
     pub label: &'static str,
     /// The fields that are always the same; those of Shape Data and User-defined Cells are the shape's rows.
     pub choices: &'static [Choice],
-}
-
 }
 
 /// What a field is to be made of, checked.
@@ -278,7 +259,6 @@ pub type Listed = (String, String, String, Kind, String);
 /// The new texts of the fields of one shape: the page, the shape and the (`IX`, text) pairs.
 type TextChanges = (u32, ShapeRef, Vec<(u32, String)>);
 
-    fn of_value(value: &Calc) -> Kind {
 /// A row of a section of the shape: its name, its `Type` cell and its `Format` cell's text.
 type RowFacts = (String, Option<f64>, String);
 
@@ -303,12 +283,6 @@ impl Tally {
             return false;
         }
         true
-    }
-
-    /// The fields counted as skipped, and whether the budget is spent.
-    #[cfg(kani)]
-    pub(crate) fn skipped_and_over(&self) -> (usize, bool) {
-        (self.skipped, self.over)
     }
 
     /// Counts the fields the shape shows (its own text's, or its master's when it holds none: [`inherited_fields`]), and keeps the shape when it shows at most [`MAX_FIELDS`] of them and the
@@ -338,6 +312,8 @@ const fn choice(id: &'static str, label: &'static str, formula: &'static str, ki
     Choice { id, label, formula, kind, format }
 }
 
+/// The picture a field of `kind` is made with when nothing says another: never an empty one.
+pub(crate) fn default_format(kind: Kind) -> &'static str {
     match kind {
         Kind::Text => TEXT_FORMAT,
         Kind::Number | Kind::Duration | Kind::Currency => NUMBER_FORMAT,
@@ -389,7 +365,7 @@ pub(crate) fn writable(name: &str) -> bool {
 }
 
 /// The fields of a category for shape `id`: the same ones for each category but Shape Data and User-defined Cells, which are the shape's rows (`Prop.<row>`, `User.<row>`).
-pub fn choices_of(doc: &Document, page: u32, id: Option<u32>, category: &Category) -> Result<Vec<Listed>, Problem> {
+pub(crate) fn choices_of(doc: &Document, page: u32, id: Option<u32>, category: &Category) -> Result<Vec<Listed>, Problem> {
     let section = match category.id {
         "shape_data" => "Property",
         "user_cell" => "User",
@@ -416,8 +392,6 @@ pub fn choices_of(doc: &Document, page: u32, id: Option<u32>, category: &Categor
         .collect())
 }
 
-/// The kind a shape data row's `Type` says (0 string, 2 number, 5 date, 6 duration, 7 currency; the lists are strings).
-fn row_picture(type_cell: Option<f64>, format: &str) -> String {
 /// The format a caller gave: none when it gave none or a blank one, which is no picture (an empty picture gives empty text).
 fn given(format: Option<&str>) -> Option<&str> {
     format.filter(|f| !f.trim().is_empty())
@@ -547,11 +521,11 @@ fn keeps_its_text(res: &Resolver<'_>, at: &ShapeRef, ix: u32, names_only: bool, 
     (names_only && !reads_a_page_name(res, at, ix)) || (on_background && reads_the_page(res, at, ix))
 }
 
-fn work_row(ev: &mut Evaluator<'_, '_>, res: &Resolver<'_>, cells: &CellReader<'_>, at: &ShapeRef, ix: u32, language: Option<&str>) -> Worked {
+fn work_row(ev: &mut Evaluator<'_, '_>, res: &Resolver<'_>, cells: &CellReader<'_>, at: &ShapeRef, ix: u32, most: usize) -> Worked {
     let value = ev.evaluate(&CellAddress::new(SheetRef::Shape(at.clone()), row_addr(ix, "Value")));
     let format = format_of(res, cells, at, ix);
     // A colour is shown as the number that names it; the cell's own value stays the colour.
-    let shown = field_text(&colour_as_number(res.document(), value.clone()), &format, language);
+    let shown = field_text_within(&colour_as_number(res.document(), value.clone()), &format, res.document().props.language.as_deref(), most);
     Worked { value, format, shown }
 }
 
@@ -599,10 +573,11 @@ fn next_ix(doc: &Document, at: &ShapeRef) -> Result<(u32, usize), Problem> {
     Ok((next, count))
 }
 
-/// The cells a worked value is kept in: `V` and `U`, written as a result of the evaluation.
-fn cache_edit(value: &Calc) -> Option<CellEdit> {
+/// The cells a worked value is kept in: `V` and `U`, written as a result of the evaluation, with the `U` a recalculation gives them ([`diacraft_calc::cached_unit`]).
+fn cache_edit(res: &Resolver<'_>, sheet: &SheetRef, addr: CellAddr, value: &Calc) -> Option<(SheetRef, CellAddr, CellEdit)> {
     let encoded = diacraft_calc::encode(value)?;
-    Some(CellEdit::Cached { value: Value::from_text(&encoded.v), error: None, unit: encoded.u.map(|u| Arc::from(u.as_str())) })
+    let unit = diacraft_calc::cached_unit(res, sheet, &addr, &encoded, false);
+    Some((sheet.clone(), addr, CellEdit::Cached { value: Value::from_text(&encoded.v), error: None, unit }))
 }
 
 /// Writes results of an evaluation into cells (the origin that a guard does not stop).
@@ -684,103 +659,6 @@ fn with_part(parts: &[TextPart], at: usize, part: TextPart) -> Result<Vec<TextPa
     Ok(out)
 }
 
-/// Puts a field into shape `id` of a page at character `at` of its text (the end when `None`), as the plan says: its row is made, what it shows is worked out and the `fld` is put in the text,
-/// as one edit. Refused, with the document as it was, for a shape that holds [`MAX_FIELDS`] fields, a place past the text, and a formula whose value is an error or a function that cannot be
-/// worked out.
-pub fn insert_field(doc: &mut Document, page: u32, id: u32, at_char: Option<usize>, plan: &Planned, env: &Env) -> Result<Inserted, Problem> {
-    let at = require_shape(doc, page, id)?;
-    let was = doc.clone();
-    let (ix, count) = next_ix(doc, &at)?;
-    if count >= MAX_FIELDS {
-        return Err(Problem::failed(format!("a shape holds at most {MAX_FIELDS} fields")));
-    }
-    // The place counts the characters the shape shows: its own text, or its master's when it holds none, which the field is put into as the shape's own.
-    let (old_parts, ext) = {
-        let shape = doc.shape(&at).ok_or_else(|| Problem::failed("the shape went away"))?;
-        (shown_parts(doc, &at).into_owned(), shape.text.as_ref().map(|t| t.ext.clone()).unwrap_or_default())
-    };
-    let total: usize = old_parts.iter().map(|p| if let TextPart::Chars(s) = p { s.chars().count() } else { 0 }).fold(0, usize::saturating_add);
-    let at_char = at_char.unwrap_or(total);
-    // The place is checked before anything is written.
-    with_part(&old_parts, at_char, TextPart::Fld { ix, text: Arc::from("") })?;
-    let sheet = SheetRef::Shape(at.clone());
-    let type_now = plan.kind.map_or(0, Kind::type_cell);
-    // The format is a string, and a string says `STR`.
-    let format_cell = Cell::constant(Value::from_text(&plan.format)).with_unit("STR");
-    write_cells(
-        doc,
-        vec![
-            (sheet.clone(), row_addr(ix, "Value"), CellEdit::Cell(Cell::with_formula(&plan.formula, None))),
-            (sheet.clone(), row_addr(ix, "Format"), CellEdit::Cell(format_cell)),
-            (sheet.clone(), row_addr(ix, "Type"), CellEdit::Value(Value::from_text(&type_now.to_string()))),
-        ],
-    )?;
-    super::settle::settle_cells(doc, page, vec![(sheet.clone(), row_addr(ix, "Value")), (sheet.clone(), row_addr(ix, "Format"))])?;
-    // Worked out with the session's clock and file, which the commit of the edit has not got.
-    let (worked, language) = {
-        let evaldoc = env.document(doc);
-        let mut ctx = EvalCtx::new(env.options(), Budget::with_steps(MAX_STEPS));
-        let res = Resolver::new(&evaldoc);
-        let cells = CellReader::new(&evaldoc);
-        let mut ev = Evaluator::new(&evaldoc, &mut ctx);
-        let language = evaldoc.props.language.clone();
-        (work_row(&mut ev, &res, &cells, &at, ix, language.as_deref()), language)
-    };
-    let mut results: Vec<(SheetRef, CellAddr, CellEdit)> = Vec::new();
-    let mut format = worked.format.clone();
-    let mut shown = worked.shown.clone();
-    let kind = match &worked.value {
-        Calc::Error(e) => {
-            let words = format!("the field's formula {} gives {}", crate::error::shown(&plan.formula), e.text());
-            return Err(if plan.category == "custom" { Problem::bad(words) } else { Problem::failed(words) });
-        }
-        Calc::Unsupported(name) if !lacks_input(name) => {
-            return Err(Problem::bad(format!(
-                "the field's formula {} uses {}, which DiaCraft does not work out",
-                crate::error::shown(&plan.formula),
-                crate::error::shown(name)
-            )));
-        }
-        Calc::Unsupported(_) => plan.kind.unwrap_or(Kind::Text),
-        value => plan.kind.unwrap_or_else(|| Kind::of_value(value)),
-    };
-    if let Some(edit) = cache_edit(&worked.value) {
-        results.push((sheet.clone(), row_addr(ix, "Value"), edit));
-    }
-    // A custom formula's type is what it gave, and a field that has no format (a custom formula's, a user cell's, a row of shape data that holds none) has its kind's, never an empty one
-    // An empty picture gives empty text.
-    let mut writes = Vec::new();
-    if plan.kind.is_none() {
-        writes.push((sheet.clone(), row_addr(ix, "Type"), CellEdit::Value(Value::from_text(&kind.type_cell().to_string()))));
-    }
-    if format.trim().is_empty() {
-        format = default_format(kind).to_owned();
-        writes.push((sheet.clone(), row_addr(ix, "Format"), CellEdit::Value(Value::from_text(&format))));
-        shown = field_text(&colour_as_number(doc, worked.value.clone()), &format, language.as_deref());
-    }
-    write_cells(doc, writes)?;
-    write_results(doc, results)?;
-    let shown = shown.unwrap_or_default();
-    let parts = with_part(&old_parts, at_char, TextPart::Fld { ix, text: Arc::from(shown.as_str()) })?;
-    let shape = shape_mut(doc, page, &at.path).ok_or_else(|| Problem::failed("the shape went away"))?;
-    shape.text = Some(Arc::new(Text { parts, ext }));
-    super::settle::settle_text(doc, page, &at)?;
-    // What the field shows may widen or lengthen a shape that is sized to its text: the connectors glued to it follow.
-    super::settle::route_recalculated(doc, &was, page)?;
-    Ok(Inserted { ix, at: at_char, formula: plan.formula.clone(), format, shown, kind })
-}
-
-/// What `insert_field` would show, with nothing changed: on a copy of the document, which is let go of.
-pub fn sample(doc: &Document, page: u32, id: u32, plan: &Planned, env: &Env) -> Result<Inserted, Problem> {
-    let mut probe = doc.clone();
-    insert_field(&mut probe, page, id, None, plan, env)
-}
-
-    fn shows_names_only(&self) -> bool {
-        matches!(self, Scope::PageNames)
-    }
-}
-
 fn has_fields(shape: &diacraft_doc::Shape) -> bool {
     shape.text.as_ref().is_some_and(|t| t.parts.iter().any(|p| matches!(p, TextPart::Fld { .. })))
 }
@@ -791,7 +669,7 @@ fn inherited_fields<'a>(res: &Resolver<'a>, at: &ShapeRef, shape: &diacraft_doc:
     if shape.text.is_some() || (shape.master.is_none() && shape.master_shape.is_none()) {
         return None;
     }
-    let master = super::text_edit::master_text(res, at)?;
+    let master = crate::draw::text_edit::master_text(res, at)?;
     master.parts.iter().any(|p| matches!(p, TextPart::Fld { .. })).then_some(master.parts.as_slice())
 }
 
@@ -819,7 +697,7 @@ fn walk_page(doc: &Document, res: &Resolver<'_>, page: u32, visited: &mut usize,
         if *visited > max {
             return Err(());
         }
-        let mut path = base.clone();
+        let mut path = base;
         path.push(u32::try_from(at).unwrap_or(u32::MAX));
         tally.take(res, page, ShapeRef { owner: Owner::Page(page), path: path.clone() }, shape);
         if !shape.children.is_empty() && path.len() < diacraft_doc::MAX_SHAPE_DEPTH {
@@ -859,8 +737,8 @@ fn tally_of(doc: &Document, scope: Scope<'_>, strict: bool) -> Result<Tally, Pro
             }
         }
         Scope::Shapes(page, ids) => {
-            // Found in one walk of the page, where a search for each walked the page from its top for each; the first one named that is missing is refused.
-            let named = super::scan::Named::of(doc, page, ids.iter().copied())?;
+            // Found in one walk of the page, where a search for each would walk it from its top; the first one named that is missing is refused.
+            let named = crate::draw::scan::Named::of(doc, page, ids.iter().copied())?;
             for id in ids {
                 let at = named.require(*id)?;
                 if let Some(shape) = doc.shape(&at) {
@@ -917,99 +795,34 @@ fn refresh_within(doc: &mut Document, scope: Scope<'_>, env: &Env, strict: bool,
     if found.is_empty() {
         return Ok(Refreshed { skipped, ..Refreshed::default() });
     }
-    // The background pages: a field there that reads the page shows the page that uses the background, and keeps the text it has.
-    let backgrounds: HashSet<u32> = doc.pages.iter().filter(|p| p.background).map(|p| p.id).collect();
-    // Worked out on the document as it is; nothing is changed until all are.
-    let mut changes: Vec<TextChanges> = Vec::new();
-    let mut results: Vec<(SheetRef, CellAddr, CellEdit)> = Vec::new();
-    // The shapes that show their master's text whose rows were worked out to another text, and how many fields: their rows are written, and no `Text`.
-    let mut rows_only: Vec<(u32, ShapeRef)> = Vec::new();
-    let mut rows_updated = 0usize;
-    let mut examined = 0usize;
-    // Whether the fields passed the budget the call shares: the call is refused, after what they took is charged.
-    let mut passed = false;
-    let used = {
-        let evaldoc = env.document(doc);
-        let mut ctx = EvalCtx::new(env.options(), Budget::with_steps(left.as_deref().map_or(MAX_STEPS, |left| MAX_STEPS.min(*left))));
-        let language = evaldoc.props.language.clone();
-        let mut ev = Evaluator::new(&evaldoc, &mut ctx);
-        'shapes: for f in &found {
-            let Some(shape) = doc.shape(&f.at) else { continue };
-            let sheet = SheetRef::Shape(f.at.clone());
-            // The shape's own `Field` rows by `IX`, and what each field shows now: each made once for the shape.
-            let mut rows: HashMap<u32, &Arc<diacraft_doc::Row>> = HashMap::new();
-            if let Some(section) = doc.sheet_of(&sheet).and_then(|s| s.section(&SectionKey::new("Field", None))) {
-                super::text_edit::master_text(&res, &f.at).map_or(Cow::Borrowed(&[][..]), |m| diacraft_calc::inherited_parts(&res, &f.at, &m.parts))
-                let own = rows.get(ix).copied();
-                // A `fld` with no row at all (a file's own text, which no row explains) shows what it was saved with: nothing says how to work it out.
-                if own.is_none() && !has_inherited_row(&res, &f.at, &mut inherited, *ix) {
-                    continue;
-                }
-                let value_cell = own.and_then(|r| r.cells.get("Value"));
-                if keeps_its_text(&res, &f.at, *ix, names_only, backgrounds.contains(&f.page)) {
-                    continue;
-                if !env.complete
-                    && (value_cell.and_then(|c| c.formula.text()).is_some_and(|s| {
-                    }) || (f.inherited && value_formula(&res, &f.at, *ix).is_some_and(|s| s.contains("FILENAME") || s.contains("DIRECTORY"))))
-                {
-                    continue;
-                }
-                examined += 1;
-                let worked = work_row(&mut ev, &res, &cells, &f.at, *ix, language.as_deref());
-                        results.push((sheet.clone(), row_addr(*ix, "Value"), edit));
-                        rows_updated += 1;
-                        results.push((sheet.clone(), row_addr(*ix, "Value"), edit));
-                    }
-                }
-                if ev_exhausted(&ev) {
-                    if strict {
-                    passed = left.is_some();
-                    spent = true;
-                    break;
-                }
-            }
-            if !new_texts.is_empty() {
-                changes.push((f.page, f.at.clone(), new_texts));
-            }
-            if row_written {
-                rows_only.push((f.page, f.at.clone()));
-            }
-            if spent {
-                break 'shapes;
-            }
-        }
-        ev.stats().steps
-    };
+    let backgrounds = refresh_phases::background_pages(doc);
+    let work = refresh_phases::work_fields(doc, env, &found, names_only, &backgrounds, strict, left.as_deref())?;
     let mut left = left;
     if let Some(left) = left.as_deref_mut() {
-        *left = left.saturating_sub(used);
+        *left = left.saturating_sub(work.used);
     }
-    if passed {
-        return Err(Problem::failed("the page is too large to recalculate"));
+    if work.passed {
+        return Err(Problem::past_steps());
     }
-    let mut updated = 0usize;
-    for (page, at, texts) in &changes {
-            Some(left) => super::settle::settle_text_within(doc, *page, at, left)?,
-            None => super::settle::settle_text(doc, *page, at)?,
-        }
-    }
-    Ok(Refreshed { updated, examined, skipped, steps: used })
+    let updated = refresh_phases::apply_changes(doc, &work.changes, work.results, work.rows_updated)?;
+    refresh_phases::settle_changes(doc, &work.changes, &work.rows_only, left)?;
+    Ok(Refreshed { updated, examined: work.examined, skipped, steps: work.used })
 }
 
 fn ev_exhausted(ev: &Evaluator<'_, '_>) -> bool {
     ev.exhausted()
 }
 
-/// The edit's own refresh for the shapes whose cells an edit changed: at most [`MAX_AUTO_SHAPES`] of them, each looked at where it is (no search), with no clock and no
+/// The edit's own refresh for the shapes whose cells an edit changed: at most [`MAX_AUTO_SHAPES`] of them, each looked at once, where it is (no search), with no clock and no
 /// file name. A failure leaves the texts as they were. The shapes past them, and those that only the recalculation changed, are brought up to date when the edit ends ([`follow_edit`]);
 /// this refresh comes before the connectors are routed, which a shape sized to its text can move.
-pub fn refresh_changed(doc: &mut Document, page: u32, changed: &[(SheetRef, CellAddr)]) {
+pub(crate) fn refresh_changed(doc: &mut Document, page: u32, changed: &[(SheetRef, CellAddr)]) {
     let mut refs: Vec<ShapeRef> = Vec::new();
     {
-        let res = Resolver::new(doc);
+        let (res, mut seen) = (Resolver::new(doc), HashSet::<ShapeRef>::new());
         for (sheet, _) in changed {
             let SheetRef::Shape(at) = sheet else { continue };
-            if at.owner != Owner::Page(page) || refs.contains(at) {
+            if at.owner != Owner::Page(page) || !seen.insert(at.clone()) {
                 continue;
             }
             let Some(shape) = doc.shape(at) else { continue };
@@ -1025,7 +838,7 @@ pub fn refresh_changed(doc: &mut Document, page: u32, changed: &[(SheetRef, Cell
                     break;
                 }
                 let child = at.child(u32::try_from(place).unwrap_or(u32::MAX));
-                if shows_fields(&res, &child, member) && !refs.contains(&child) {
+                if shows_fields(&res, &child, member) && seen.insert(child.clone()) {
                     refs.push(child);
                 }
             }
@@ -1056,7 +869,7 @@ pub(crate) fn refresh_shapes(doc: &mut Document, page: u32, refs: &[ShapeRef]) {
 /// shapes of it whose cells the commit changed, `cells`, are refreshed as those of the edited page are, within what the edit has left for all the pages it reached: `take` says how many of the shapes
 /// asked for it may be refreshed (at most [`MAX_AUTO_SHAPES`] in all, whatever the pages and the commits one inside another), and `steps` is the evaluator's. Past either the fields are left as
 /// they are, for the end of the edit ([`follow_edit`]).
-pub(super) fn refresh_reached(
+pub(in crate::draw) fn refresh_reached(
     doc: &mut Document,
     page: u32,
     changed: &[(SheetRef, CellAddr)],
@@ -1086,7 +899,7 @@ pub(super) fn refresh_reached(
     }
     // **A budget that is spent refuses the call, in words, as the routing does** (what is left to refresh is not left as it is, with the call said to have worked).
     if *steps == 0 {
-        return Err(Problem::failed("the page is too large to recalculate"));
+        return Err(Problem::past_steps());
     }
     refs.truncate(take(refs.len()));
     if refs.is_empty() {
@@ -1094,13 +907,13 @@ pub(super) fn refresh_reached(
     }
     // As for the edited page, a refresh that cannot be made for another reason leaves the text as it was, and the row, which is right, is what a save writes; a budget that runs out is refused.
     match refresh_within(doc, Scope::Refs(page, &refs), &Env::none(), false, Some(steps)) {
-        Err(problem) if !problem.bad_params && problem.message.contains("too large to recalculate") => Err(problem),
+        Err(problem) if problem.past_steps => Err(problem),
         _ => Ok(()),
     }
 }
 
 /// The edit's own refresh for every page (a page was added, renamed, taken away, copied or moved), with the clock and the file `env` gives: a failure leaves the texts as they were.
-pub fn refresh_all_after_edit(doc: &mut Document, env: &Env) {
+pub(crate) fn refresh_all_after_edit(doc: &mut Document, env: &Env) {
     // As above: a refresh that cannot be made leaves the texts as they were.
     let _ = refresh(doc, Scope::All, env, false);
 }
@@ -1141,7 +954,7 @@ fn count_fields(doc: &Document) -> Option<usize> {
 
 /// What a save into an `.odg` file says of the fields made since the file was read (`baseline`): the splice writer puts a field only where the file had one, so a new one is written as the text it
 /// shows. `None` when there is none, and when the drawings are too big to count.
-pub fn new_fields_note(doc: &Document, baseline: Option<&Document>) -> Option<String> {
+pub(crate) fn new_fields_note(doc: &Document, baseline: Option<&Document>) -> Option<String> {
     let now = count_fields(doc)?;
     let before = baseline.map_or(Some(0), count_fields)?;
     let new = now.checked_sub(before).filter(|n| *n > 0)?;
@@ -1152,3 +965,7 @@ pub fn new_fields_note(doc: &Document, baseline: Option<&Document>) -> Option<St
         if new == 1 { "s" } else { "" },
     ))
 }
+
+#[cfg(kani)]
+#[path = "../../../../../kani-tests/crates/engine/src/draw/data/fields/kani_proofs.rs"]
+mod kani_proofs;

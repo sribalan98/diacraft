@@ -1,24 +1,26 @@
 //! Several views of one drawing in the window: the set of views, the one in front, and the commands that open, show and close them.
 //!
-//! The view in front keeps its state where the window always had it, in the seven fields of [`UiState`] that [`ParkedView`] repeats (the page and the zoom of each page, the
+//! The view in front keeps its state where the window always had it, in the seven fields of [`UiState`](crate::state::UiState) that [`ParkedView`] repeats (the page and the zoom of each page, the
 //! drawing area, the page tab last scrolled to, what the last frame drew, the picture and the editing state). Every other view is parked in a `ParkedView`, and making a view
 //! active swaps the two, so that nothing that reads the active view has to know there is more than one (`switch.rs`). The tool, the Format Painter and what the pages are read
 //! with belong to the window and move to the view that comes to the front ([`crate::edit::EditState::hand_over`]). The drawing, its undo steps and the View tab's boxes are
 //! every view's.
 
-use std::collections::HashMap;
+mod menu;
+mod names;
+mod parked_view;
+mod switch;
+mod tabs;
+
+pub(crate) use parked_view::ParkedView;
+
 use std::sync::Arc;
 
-use egui::Rect;
 use serde_json::{Value, json};
 
 use crate::app::DiacraftApp;
 use crate::canvas::picture::{PictureSource, Pictures};
 use crate::canvas::view::View;
-mod menu;
-mod names;
-mod switch;
-mod tabs;
 
 /// The most views one drawing has.
 pub(crate) const MOST_VIEWS: usize = 8;
@@ -28,7 +30,6 @@ const HIDDEN_PIXELS: u64 = 24_000_000;
 
 /// What a close of the drawing's only view says.
 pub(crate) const ONLY_VIEW: &str = "This is the drawing's only window, and it stays open.";
-
 
 /// A view in the set.
 struct Entry {
@@ -58,12 +59,6 @@ pub(crate) struct DrawingViews {
 /// Which view: counted from 1 in the run, and never given to a second view.
 pub(crate) type ViewId = u32;
 
-    page: Option<u32>,
-    views: HashMap<u32, View>,
-    pictures: Pictures,
-    edit: EditState,
-    fn opened_like(ui: &UiState, source: &Arc<PictureSource>) -> ParkedView {
-    fn swap_with(&mut self, ui: &mut UiState) {
 impl DrawingViews {
     /// One view, in front, with pictures drawn on worker threads in the machine's faces until the window is given another source.
     pub(crate) fn new() -> DrawingViews {
@@ -302,7 +297,7 @@ impl Default for DrawingViews {
 /// (a count that grows) and the pixels its image holds. The image of the view hidden longest goes first, and then the next, until the rest fit. → the places in `hidden` of the images
 /// to let go, oldest first.
 fn images_to_drop(hidden: &[(u64, u64)], budget: u64) -> Vec<usize> {
-    // 128 bits hold the sum of any number of 64-bit counts the window can have (at most 16 views), so the sum never wraps and never saturates.
+    // 128 bits hold the sum of any number of 64-bit counts the window can have (at most `MOST_VIEWS` views), so the sum never wraps and never saturates.
     let mut total = hidden.iter().fold(0_u128, |sum, (_, pixels)| sum.saturating_add(u128::from(*pixels)));
     let mut oldest_first: Vec<usize> = (0..hidden.len()).collect();
     oldest_first.sort_by_key(|place| hidden.get(*place).map_or(0, |(at, _)| *at));
@@ -328,4 +323,5 @@ pub(crate) fn no_such_view(id: u64) -> String {
 }
 
 #[cfg(test)]
+#[path = "../../../../unit-tests/crates/ui-egui/src/window/drawing_views/tests.rs"]
 mod tests;

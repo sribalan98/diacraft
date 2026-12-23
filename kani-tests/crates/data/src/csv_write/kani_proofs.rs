@@ -2,6 +2,7 @@
 //!
 //! **Not proved here:** texts with characters past ASCII (a blank there is Unicode's, and so are the four full-width formula signs), and longer texts. The unit tests
 //! hold them.
+use super::writer::{is_plain_number, would_run};
 
 macro_rules! guard_harnesses {
     ($($name:ident: $n:literal),* $(,)?) => {

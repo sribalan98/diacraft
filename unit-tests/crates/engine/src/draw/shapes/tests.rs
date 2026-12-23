@@ -38,8 +38,11 @@ fn the_connectors_glued_to_a_shape_that_goes_are_found_in_one_walk_of_the_page_a
     // 100,000 connectors glued to one shape: a search from the top of the page for each row is about 5e9 visits, which takes tens of seconds.
     let n = 100_000_u32;
     let mut doc = document_with_connectors_glued_to_a_box(n);
+    crate::tally::draw::reset();
     let gone: BTreeSet<u32> = [1].into_iter().collect();
     let ids = unglue_connectors(&mut doc, 1, &gone).unwrap();
+    assert_eq!(crate::tally::draw::finds(), 0, "no connector was looked for by itself");
+    assert_eq!(ids.len(), n as usize);
     // Each begin is the constant of the value it held, with the unit a plain point has.
     let at = doc.find_shape(diacraft_doc::Owner::Page(1), 50_000).unwrap();
     let shape = doc.shape(&at).unwrap();
@@ -49,6 +52,11 @@ fn the_connectors_glued_to_a_shape_that_goes_are_found_in_one_walk_of_the_page_a
 
 /// How many shapes the walks of the page have visited since [`reset_walks`].
 fn walked() -> usize {
+    crate::tally::draw::nodes_walked()
+}
+
+fn reset_walks() {
+    crate::tally::draw::reset();
 }
 
 #[test]
@@ -66,18 +74,22 @@ fn a_page_with_no_row_that_glues_a_shape_that_stays_costs_no_walk() {
 }
 
 #[test]
+#[expect(clippy::cast_possible_truncation, reason = "MAX_CONNECTORS_ALONG is the engine's connector cap of 4,096, below u32")]
 fn the_connectors_glued_to_a_shape_are_found_in_a_few_walks_of_the_page_and_not_one_search_each() {
     // 4,000 connectors glued to one shape: a search of the page for each would be 8e6 visits; the walks are three at most (what is inside the shapes named, the connectors; the walk
     // that finds the shapes named stops at the first).
     let n = MAX_CONNECTORS_ALONG as u32 - 96;
     let doc = document_with_connectors_glued_to_a_box(n);
+    crate::tally::draw::reset();
     reset_walks();
     let along = glued_connectors(&doc, 1, &[1]).unwrap();
     assert_eq!(along, (2..n + 2).collect::<Vec<u32>>(), "in ascending order");
+    assert_eq!(crate::tally::draw::finds(), 0, "no connector was looked for by itself");
     assert!(walked() <= 3 * (n as usize + 1), "{} shapes walked on a page of {}", walked(), n + 1);
 }
 
 #[test]
+#[expect(clippy::cast_possible_truncation, reason = "MAX_CONNECTORS_ALONG is the engine's connector cap of 4,096, below u32")]
 fn more_connectors_than_a_delete_takes_are_refused_in_words() {
     let n = MAX_CONNECTORS_ALONG as u32;
     let doc = document_with_connectors_glued_to_a_box(n);
@@ -148,4 +160,48 @@ fn a_connect_row_that_names_no_end_cell_leaves_its_connector_alone() {
     let gone: BTreeSet<u32> = [1].into_iter().collect();
     assert!(unglue_connectors(&mut doc, 1, &gone).unwrap().is_empty());
     assert_eq!(doc, before);
+}
+
+#[test]
+fn deleting_every_other_shape_of_a_page_leaves_the_rest_in_order() {
+    let mut doc = Document::new_blank();
+    let shapes: Vec<Arc<Shape>> = (1..=1_000).map(|id| Arc::new(Shape::new(id))).collect();
+    if let Some(page) = page_mut(&mut doc, 1) {
+        page.shapes = ShapeList::from_vec(shapes);
+    }
+    let ids: Vec<u32> = (2..=1_000).step_by(2).collect();
+    delete_shapes(&mut doc, 1, &ids).unwrap();
+    let left: Vec<u32> = doc.page(1).unwrap().shapes.iter().map(|shape| shape.id).collect();
+    assert_eq!(left, (1..=1_000).step_by(2).collect::<Vec<u32>>());
+}
+
+#[test]
+fn deleting_a_group_and_a_member_of_it_takes_out_both_and_the_groups_other_members() {
+    let mut doc = Document::new_blank();
+    let mut group = Shape::new(1);
+    group.children = ShapeList::from_vec(vec![Arc::new(Shape::new(2)), Arc::new(Shape::new(3))]);
+    if let Some(page) = page_mut(&mut doc, 1) {
+        page.shapes = ShapeList::from_vec(vec![Arc::new(Shape::new(10)), Arc::new(group), Arc::new(Shape::new(11))]);
+    }
+    delete_shapes(&mut doc, 1, &[1, 2]).unwrap();
+    let left: Vec<u32> = doc.page(1).unwrap().shapes.iter().map(|shape| shape.id).collect();
+    assert_eq!(left, [10, 11]);
+}
+
+/// Deletes every shape of a page of 100,000 plain shapes: `cargo nextest run -p diacraft-engine --run-ignored only -E 'test(deleting_a_page_of_plain_shapes_is_timed)' --no-capture`.
+#[test]
+#[ignore = "timing, run by hand"]
+fn deleting_a_page_of_plain_shapes_is_timed() {
+    let n = 100_000_u32;
+    let mut doc = Document::new_blank();
+    let shapes: Vec<Arc<Shape>> = (1..=n).map(|id| Arc::new(Shape::new(id))).collect();
+    if let Some(page) = page_mut(&mut doc, 1) {
+        page.shapes = ShapeList::from_vec(shapes);
+    }
+    let ids: Vec<u32> = (1..=n).collect();
+    let started = std::time::Instant::now();
+    delete_shapes(&mut doc, 1, &ids).unwrap();
+    let spent = started.elapsed();
+    assert!(doc.page(1).unwrap().shapes.is_empty());
+    eprintln!("TIMING delete {n} shapes: {:.3} ms", spent.as_secs_f64() * 1e3);
 }

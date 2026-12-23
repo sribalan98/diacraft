@@ -5,9 +5,10 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use diacraft_desktop::logging::{
-    AppLogger, DEFAULT_FILTER, Filter, KEEP, LOG_FILE, MAX_FILE_BYTES, MAX_PENDING, Sink, format_line, log_dir_in, log_dir_with, prefs_enabled_with,
-    rotate, timestamp,
+    AppLogger, DEFAULT_FILTER, Filter, KEEP, LOG_FILE, MAX_FILE_BYTES, MAX_PENDING, Sink, format_line, log_dir_in, prefs_enabled_with, rotate,
+    timestamp,
 };
+use diacraft_desktop::test_support::log_dir_with;
 use log::{Level, LevelFilter, Log};
 
 struct TempDir(PathBuf);
@@ -67,7 +68,7 @@ fn the_log_lives_in_the_config_folder_under_diacraft_logs() {
     assert_eq!(log_dir_with("windows", &env(&[("HOME", "/h")])), None);
 }
 
-/// The owner's ruling (2026-11-29): the Windows `-portable.zip` ships an empty `portable` marker, and the log now follows it as the settings do: a file named
+/// The Windows `-portable.zip` ships an empty `portable` marker, and the log follows it as the settings do: a file named
 /// `portable` next to the program (next to the `.app` on macOS) puts the log in `config/logs` beside the program. `DIACRAFT_CONFIG_DIR` still comes first, and
 /// a folder named `portable` is no marker.
 #[test]

@@ -65,7 +65,7 @@
           <p class="label label-wire crumb"><a href="/">DiaCraft</a><i aria-hidden="true">/</i><span>Architecture diagrams</span></p>
           <h1>Enterprise and integration <em>architecture diagrams.</em></h1>
           <p class="lead">Show how systems, applications and data connect, with the shapes DiaCraft has today: the C4 model’s people, systems, containers and components, UML and BPMN shapes, boxes and other basic shapes in containers, network devices and computers, connectors with labels and arrowheads, layers for each view and Shape Data on each system.</p>
-          <p class="sub">DiaCraft has stencils for the C4 model, UML, BPMN, networks and cloud services, and none yet for ArchiMate or for integration patterns. This page says what you can draw with them and with the general shapes.</p>
+          <p class="sub">DiaCraft has stencils for the C4 model, UML, BPMN, networks and cloud services, and none for ArchiMate or for integration patterns. This page says what you can draw with them and with the general shapes.</p>
           <div class="actions"><a class="btn" href="/#download">Download DiaCraft <span class="arrow arrow-down" aria-hidden="true"></span></a><a data-app="" href="https://diacraft.app/" class="btn btn-ghost">Open DiaCraft in your browser <span class="arrow" aria-hidden="true"></span></a></div>
         </div>
         <div class="title-block">
@@ -91,7 +91,8 @@
         </section>
         <section id="uml-bpmn">
           <h2>UML and BPMN</h2>
-          <p>For the software inside a container, the UML stencils have classes that grow as you type, interfaces and packages, use cases, lifelines and messages, activities, state machines, components and deployment nodes. For the business processes the systems serve, the BPMN Diagram template opens tasks, gateways, events, pools and lanes after BPMN 2.0.2. For the data, the crow’s foot and Chen database notations each have a template too. <a href="/features.html#stencils">Every stencil, on the Features page</a></p>
+          <p>For the software inside a container, the UML stencils have classes that grow as you type, and interfaces and packages. They also have use cases, lifelines and messages, communication diagrams, activities, state machines, components and deployment nodes.</p>
+          <p>For the business processes the systems serve, the BPMN Diagram template opens tasks, gateways, events, pools and lanes after BPMN 2.0.2. For the data, the crow’s foot and Chen database notations each have a template too. <a href="/features.html#stencils">Every stencil, on the Features page</a></p>
         </section>
         <section id="systems">
           <h2>Systems, applications and data stores</h2>
@@ -105,10 +106,10 @@
         </section>
         <section id="containers">
           <h2>Group systems in containers</h2>
-          <p>Select the shapes of a domain, a zone or a team and choose <strong>Insert → Container</strong> to put a frame with a heading round them, in one of 14 styles. The members move, copy and delete with their container, a shape you drop into it joins it, and the Container Format tab sets its margins and fits it to its contents.</p>
+          <p>Select the shapes of a domain, a zone or a team and choose <strong>Insert → Container</strong> to put a frame with a heading round them, in one of 14 styles. The members move, copy and delete with their container, and a shape you drop into it joins it. The Container Format tab sets its margins and fits it to its contents.</p>
           <figure class="sheet-fig sheet-fig-wide">
             <div class="sheet-scroll" tabindex="0" role="group" aria-label="Integration architecture drawn in DiaCraft">
-              <img class="sheet-paper" src="/assets/hashed/sheet-integration.510e0bf5cf01.webp" alt="An integration architecture in three containers. Applications holds Web shop and Warehouse app, Integration layer holds API gateway and Message broker, and Systems of record holds ERP and an Orders database. Arrows run from Web shop to API gateway, labelled HTTPS; from Warehouse app to Message broker, labelled Stock events; from API gateway to Message broker, labelled Order events; from Message broker to ERP, labelled Orders, stock; and from ERP to Orders database, labelled SQL." width="1280" height="541" loading="lazy" />
+              <img class="sheet-paper" src="/assets/hashed/sheet-integration.c4909466880a.webp" alt="An integration architecture in three containers. Applications holds Web shop and Warehouse app, Integration layer holds API gateway and Message broker, and Systems of record holds ERP and an Orders database. Arrows run from Web shop to API gateway, labelled HTTPS; from Warehouse app to Message broker, labelled Stock events; from API gateway to Message broker, labelled Order events; from Message broker to ERP, labelled Orders, stock; and from ERP to Orders database, labelled SQL." width="1280" height="541" loading="lazy" />
             </div>
             <figcaption>An integration architecture: five rectangles of Basic Shapes and the Database shape in three containers, joined by labelled connectors, with the Tidepool theme. It was drawn with DiaCraft’s command line, and the picture is the part of the page with the shapes, from <code>diacraft-cli export</code>.<span class="sheet-hint"> Scroll the picture sideways to see all of it.</span></figcaption>
           </figure>
@@ -125,7 +126,7 @@
         </section>
         <section id="archimate">
           <h2>ArchiMate views with the general shapes</h2>
-          <p>DiaCraft has no ArchiMate stencil yet: none of the notation’s element shapes, icons or relationship line styles. You can still sketch a view of a model with what it has:</p>
+          <p>DiaCraft has no ArchiMate stencil: none of the notation’s element shapes, icons or relationship line styles. You can still sketch a view of a model with what it has:</p>
           <ul>
             <li><strong>A container for each layer of the model,</strong> such as business, application and technology, with the layer’s name as its heading. Put its shapes on a layer of the drawing as well, to show, hide or lock that layer.</li>
             <li><strong>A shape for each element,</strong> with its name as its text and its type in a Shape Data field you define.</li>
@@ -141,14 +142,14 @@
         <section id="share">
           <h2>Lay it out and share it</h2>
           <p><strong>Re-Layout Page</strong> arranges a page as a hierarchy, a compact tree, a radial or a circular layout, or as a flow. Export a page as SVG or PDF for your documentation, or as PNG for a slide, and save the drawing as <code>.vsdx</code>, <code>.drawio</code>, <code>.odg</code> or <code>.diacraft</code>.</p>
-          <p>The command line tool converts and exports drawings in a script, and through its MCP server an AI agent can create a diagram from your description or edit the drawing open on your screen. <a href="/guides/agents.html">Draw with an AI agent</a></p>
+          <p>The command line tool converts and exports drawings in a script. Through its MCP server, an AI agent can create a diagram from your description or edit the drawing open on your screen. <a href="/guides/agents.html">Draw with an AI agent</a></p>
         </section>
         <section id="limits">
-          <h2>What it does not have yet</h2>
+          <h2>What it does not have</h2>
           <ul>
             <li><strong>Notations and icons.</strong> No ArchiMate stencil, and no icon set for integration patterns.</li>
             <li><strong>Databases.</strong> Shape Data comes from a text file or a workbook, or is typed in: a shape cannot be linked to a database.</li>
-            <li><strong>An early release.</strong> Many controls of the window are shown but do not work yet.</li>
+            <li><strong>An early release.</strong> Many controls of the window are greyed, and their tips say “Not available yet”.</li>
           </ul>
         </section>
       </article>
@@ -165,7 +166,7 @@
             <li><a href="#archimate"><span>ArchiMate views</span></a></li>
             <li><a href="#data"><span>Data on each shape</span></a></li>
             <li><a href="#share"><span>Lay it out and share it</span></a></li>
-            <li><a href="#limits"><span>What it does not have yet</span></a></li>
+            <li><a href="#limits"><span>What it does not have</span></a></li>
           </ol>
         </nav>
       </aside>

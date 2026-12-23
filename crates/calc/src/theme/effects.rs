@@ -1,22 +1,20 @@
-//! The effect cells a theme answers (the table; `shape-effects.md`):
-//! the glow, the reflection, the soft edges, the top bevel with its contour, material and light, and the five sketch cells.
+//! The effect cells a theme answers (the table; `shape-effects.md`): the
+//! glow, the reflection, the soft edges, the top bevel with its contour, material and light, and the five sketch cells.
 //!
 //! **Where each is read.** The entry the effect matrix picks of the effect or connector scheme's `a:effectStyleLst`. For a sketch it is the
-//! `vt:lineStyle` of the same number, which runs one position ahead: the **effect** matrix picks it, whatever the line
-//! matrix holds.
+//! `vt:lineStyle` of the same number, which runs one position ahead: the **effect** matrix picks it, whatever the line matrix holds.
 //!
-//! **What stands where the entry says nothing.** The root style's cell, but for what the table gives a number: no `a:bevelT` is no bevel (0),
-//! no `a:sp3d` no material (0) and an `a:sp3d` that names none the schema's `warmMatte`, no `a:scene3d` no light (0), and a line style with no `vt:sketch`
-//! no sketch (0). A name the tables do not list is never made into a number: the root's cell too.
-//!
-//! **A colour that names `phClr`** (the glow's, the contour's) takes the colour `QuickStyleShadowColor` picks, as the shadow of the same entry does.
+//! **What stands where the entry says nothing.** The root style's cell, but for what the table gives a number: no `a:bevelT` is no bevel (0), no
+//! `a:sp3d` no material (0) and an `a:sp3d` that names none the schema's `warmMatte`, no `a:scene3d` no light (0), and a line style with no `vt:sketch` no
+//! sketch (0). A name the tables do not list is never made into a number: the root's cell too. A colour that names `phClr` (the glow's, the contour's) takes the
+//! colour `QuickStyleShadowColor` picks, as the shadow of the same entry does.
 
 use diacraft_doc::{EffectEntry, ThemeColour};
 
 use crate::eval::Evaluator;
-use crate::theme_eval::{DIR_PER_DEGREE, Found, Out, Picked, QColour, Sel, length, unsupported, whole};
-use crate::theme_names::{Effect, P};
-use crate::value::Value;
+use crate::eval::values::value::Value;
+use crate::theme::eval::{DIR_PER_DEGREE, Found, Out, Picked, QColour, Sel, length, unsupported, whole};
+use crate::theme::names::{Effect, P};
 
 /// DrawingML's percentages: 100000ths.
 const SHARE: f64 = 100_000.0;
@@ -59,6 +57,8 @@ const DEFAULT_POINTS: u32 = 5;
 
 impl<'d> Evaluator<'d, '_> {
     /// What the theme gives for the effect cell `effect`, whose property is `p` (for the root's cell).
+    // The shares and turns are below 2^53.
+    #[expect(clippy::cast_possible_truncation, clippy::cast_precision_loss, reason = "shares and turns are below 2^53")]
     pub(crate) fn effect_property(&mut self, sel: &Sel<'d>, p: P, effect: Effect) -> Out<Value> {
         if matches!(
             effect,
@@ -156,9 +156,11 @@ fn number_of(table: &[&str], name: &str) -> Option<u32> {
 }
 
 /// A percentage of DrawingML as a share, held to 0 to 1.
+#[expect(clippy::cast_precision_loss, reason = "DrawingML percentages are small whole numbers")]
 fn share(n: i64) -> Value {
     Value::num((n as f64 / SHARE).clamp(0.0, 1.0))
 }
 
 #[cfg(kani)]
+#[path = "../../../../kani-tests/crates/calc/src/theme/effects/kani_proofs.rs"]
 mod kani_proofs;

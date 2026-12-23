@@ -6,6 +6,7 @@ license.workspace = true
 rust-version.workspace = true
 description = "DiaCraft metafiles: EMF, EMF+ and WMF pictures read to a display list of paths, bitmaps and text runs, with every length and count checked"
 publish = false
+autotests = false
 
 [lints]
 workspace = true
@@ -14,9 +15,21 @@ workspace = true
 # Counts of the work the reader does (`work`), for the tests that hold a cost to a count and not to a time. Never part of the app.
 test-support = []
 
-# Standalone (layer 0): no workspace crate at all, and no dependency: the readers are written over byte slices and build for wasm32.
+# Standalone (layer 0): no workspace crate at all. The readers are written over byte slices and build for wasm32.
+[dependencies]
+# Region clips that putting paths together cannot make: the path library `diacraft-emf` and the engine use, on craft-geom's paths
+# and kurbo's.
+craft-geom = { workspace = true }
+craft-pathops = { workspace = true }
+kurbo = { workspace = true }
+# The code pages of a WMF font's text.
+encoding_rs = { workspace = true }
 
 [dev-dependencies]
 # This crate's own tests read the counts of its work, so they turn its `test-support` feature on, whichever package is tested.
 diacraft-metafile = { workspace = true, features = ["test-support"] }
 proptest = { workspace = true }
+
+[[test]]
+name = "it"
+path = "../../integration-tests/crates/metafile/it/main.rs"

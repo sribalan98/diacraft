@@ -1,35 +1,16 @@
-//! The marker of the connection points a doubling added: the User row `DiaCraftAddedPoints` (design §3.1).
+//! The marker of the connection points a doubling added: the `User` row `DiaCraftAddedPoints` (`docs/commands/draw.md`,
+//! "Connection points: double and halve").
 //!
-//! **Which doubling made a point** is kept where every format keeps it, in a cell. The shape's `User` row `DiaCraftAddedPoints` holds in `Value` a formula that
-//! names each added point of the shape by reference, with its generation as the factor, beside the marker `User.DiaCraftRoute` that DiaCraft gives its connectors:
-//!
-//! ```text
-//! 0*(1*Connections.X5+1*Connections.X6+2*Connections.X9)
-//! ```
-//!
-//! A reference moves with its row: the renumbering of `conn_refs` renumbers it with every other reference to the row, a copy of the shape keeps it (it names its own
-//! sheet, so the copy's remapping leaves it), and a program that renumbers references when it renumbers rows keeps it right. Its value is always 0, so it means
-//! nothing to a program that does not know it. A row that has a name is named by it (`1*Connections.Row_3.X`).
-//!
-//! **Read safely.** The marker is a list, not a formula to evaluate, and it is read by its text. A point is *added*, with generation *g*, only when the
-//! formula is exactly of the form above (no white space, no qualifier, `Connections` and `X` as written, whole numbers with no leading zero, a row's name a plain word)
-//! and the term gives *g* from 1 to 255 and names a row the section has, not deleted, that no other term names. **A formula of any other form** (a reference that
-//! another program turned into `#REF!`, more than 256 terms, more than 8 KiB) **makes every point of the shape an original**; **a term that breaks a rule makes
-//! its row an original** and the other terms stand. An original is never removed by a halving, so a marker that is lost, dropped or damaged is safe.
-//!
-//! **Every term that names a row counts toward it, whatever generation it gives** (a term of 0, 256 or 2^32 still names its row, so a row it shares with a term of
-//! generation 1 is named twice and is an original), **and under any spelling of the row**: `Connections.X1` and `Connections.Tally.X` are two terms for the row at
-//! `IX` 0 when it is named `Tally`. A row is told by its [`Found::identity`], the number the section gives it (its `IX`, or its place in a section keyed by name),
-//! and the spelling a term has is kept apart from it, so that a lone term still stands, and is renumbered, as it is written.
-//!
-//! **A name is read as a reference reads it**: the row of that spelling first, and only when no row spells it so the first row of the name in any letter case ([`NameIndex`]).
-//! A row whose name differs from another's only in case is another row, so `Connections.ROW_5.X` names the row `ROW_5` and `Connections.Row_5.X` the row `Row_5`, and a text that
-//! spells a name in a case no row has (`row_5` where the rows are `Row_5` and `ROW_5`) names the first. A term keeps the spelling the section gives its row, so everything after
-//! the reading (a generation, a halving's renumbering) finds the row by that spelling, and never by another case of it.
-//!
-//! [`parse`] reads a text against the rows a caller says there are ([`Found`]), [`read`] and [`read_in`] read a shape's marker against the rows the shape has, [`write`] writes
-//! it, and [`Marker::renumbered`] turns the list into the list of the same points after a renumbering: a term of a moved row renumbered, a term of a removed row
-//! dropped and **never mapped to a successor**, which could make an original an added point.
+//! Its `Value` names each added point by reference, with its generation as the factor: `0*(1*Connections.X5+2*Connections.X9)`, or
+//! `1*Connections.Row_3.X` for a named row; a reference moves with its row, and the value is always 0. It is read by its text: a formula of any other
+//! form makes every point of the shape an original, a term that breaks a rule makes its row one, and a halving never removes an original. Every term
+//! that names a row counts toward it, whatever generation it gives and under any spelling: a row is told by its [`Found::identity`], and a name is
+//! read as a reference reads it, the row of that spelling first, then the first of the name in any case (`NameIndex`). [`parse`], `read` and
+//! [`read_in`] read a marker, [`write`](fn@crate::draw::conn_marker::write) writes it, and [`Marker::renumbered`] follows a renumbering.
+
+mod name_index;
+
+pub(crate) use name_index::NameIndex;
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -39,8 +20,8 @@ use diacraft_doc::{
     Cell, CellAddr, Counted, Document, FormulaSlot, Lookup, MAX_NAME_BYTES, Owner, RowKey, RowShape, SectionKey, ShapeRef, Sheet, SheetRef, Value,
 };
 
-use super::read::Reader;
-use super::{Problem, shape_mut};
+use crate::draw::read::Reader;
+use crate::draw::{Problem, shape_mut};
 
 /// The `N` of the marker's row in the shape's `User` section.
 pub const MARKER_ROW: &str = "DiaCraftAddedPoints";
@@ -55,9 +36,8 @@ pub const MAX_MARKER_TERMS: usize = 256;
 pub const MAX_MARKER_BYTES: usize = 8 * 1024;
 
 /// The most rows of a shape's `Connection` section that a read of the marker looks at, counted over the shape, its master and its styles before any is merged: the
-/// same 256 a snap reads and a doubling reads (design §9).
-pub const MAX_ROWS_CHECKED: usize = 256;
-
+/// same 256 a snap reads and a doubling reads.
+const MAX_ROWS_CHECKED: usize = 256;
 
 /// One added point: its row, and which doubling of its edge made it (1 for the first, 2 for the next).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -171,9 +151,6 @@ impl Marker {
         self.terms.is_empty()
     }
 
-    /// The generation of the point on `row`: 0 for an original (a row no term names). **A name is told by the spelling the term has it in**, which is the spelling the section
-    /// gives the row ([`parse`] writes it so, whatever case a text spelled it in), and not in any case: a row whose name differs from another's only in case is another row
-
     /// The newest generation among the terms: `None` when there are none.
     pub fn newest(&self) -> Option<u8> {
         self.terms.iter().map(|t| t.generation).max()
@@ -194,11 +171,11 @@ impl Marker {
     }
 }
 
-/// ([`parse`]), and a halving's reading of which row each of the marker's terms names (`conn_points`). A look at each of two maps, however many rows share a name.
 /// The marker's cell: `User.DiaCraftAddedPoints.Value`.
 pub fn marker_cell() -> CellAddr {
     CellAddr::in_row("User", None, RowKey::name(MARKER_ROW), "Value")
 }
+
 fn key_of(row: &RowName) -> Key {
     match row {
         RowName::Number(n) => Key::Number(*n),
@@ -214,7 +191,7 @@ fn is_plain(name: &str) -> bool {
 
 /// The text of one term: `<generation>*Connections.X<number>`, or `<generation>*Connections.<name>.X` for a row by its name. The inverse of [`parse_term`] for a
 /// term [`Marker::with_terms`] accepts.
-pub fn print_term(term: &Term) -> String {
+fn print_term(term: &Term) -> String {
     match &term.row {
         RowName::Number(n) => format!("{}*Connections.X{n}", term.generation),
         RowName::Name(name) => format!("{}*Connections.{name}.X", term.generation),
@@ -235,7 +212,7 @@ fn canonical_number(text: &str) -> Option<Num> {
 }
 
 /// One term of the formula by its text: the inverse of [`print_term`]. `None` for any text of another form, which makes the whole marker void.
-pub fn parse_term(text: &str) -> Option<RawTerm> {
+fn parse_term(text: &str) -> Option<RawTerm> {
     let (generation, rest) = text.split_once('*')?;
     let generation = match canonical_number(generation)? {
         Num::Fits(n) => n,
@@ -275,10 +252,6 @@ pub fn parse_formula(text: &str) -> Option<Vec<RawTerm>> {
 /// The generation a term gives, if it is one: a whole number from 1 to [`MAX_GENERATION`] and no other.
 pub fn term_generation(written: u32) -> Option<u8> {
     u8::try_from(written).ok().filter(|g| *g >= 1)
-}
-
-#[cfg(kani)]
-mod kani_proofs {
 }
 
 /// The terms of `raw` that stand under the rules: a row `resolve` says is there (and gives in its own spelling and by its identity), named by no other
@@ -360,7 +333,7 @@ pub(crate) fn read(reader: &Reader<'_>, at: &ShapeRef) -> Marker {
     parse(&text, &rows_of(&keys))
 }
 
-/// [`read`] for a caller that has a document and no reader.
+/// `read` for a caller that has a document and no reader.
 pub fn read_in(doc: &Document, at: &ShapeRef) -> Marker {
     read(&Reader::new(doc), at)
 }
@@ -444,11 +417,14 @@ fn remove_row(counted: &mut Counted<'_>) {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#[cfg(any(test, feature = "test-support"))]
+#[path = "../../../../../unit-tests/crates/engine/src/draw/connect/conn_marker/probes.rs"]
+mod probes;
 
-            for row in
-                [RowName::Number(1), RowName::Number(256), RowName::Number(u32::MAX), RowName::Name("Row_3".into()), RowName::Name("X5".into())]
-            {
-}
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/draw/connect/conn_marker/tests.rs"]
+mod tests;
+
+#[cfg(kani)]
+#[path = "../../../../../kani-tests/crates/engine/src/draw/connect/conn_marker/kani_proofs.rs"]
+mod kani_proofs;

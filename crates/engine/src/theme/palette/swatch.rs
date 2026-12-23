@@ -1,3 +1,8 @@
+//! One swatch of the palette: what it is called, the colour it comes to on this page, and what picking it writes.
+
+use super::{ThemePick, colour_name};
+use crate::formatting::Rgb;
+
 /// One swatch of the palette: what it is called, the colour it comes to on this page, and what picking it writes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Swatch {
@@ -15,4 +20,3 @@ impl Swatch {
         }
     }
 }
-

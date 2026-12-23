@@ -1,3 +1,8 @@
+use crate::draw::remap::may_name_by_id;
+
+use super::*;
+
+pub(super) fn names(pages: &[(u32, &str, Option<&str>)]) -> PageNames {
     let (mut any, mut universal) = (HashMap::new(), HashMap::new());
     for (id, name, name_u) in pages {
         if let Some(n) = name_u {
@@ -10,6 +15,7 @@
 }
 
 /// The changed shapes of one level, each its old name and `ID` and the ones it has now, each the first holder of its name.
+pub(super) fn level(changed: &[(&str, u32, &str, u32)]) -> Level {
     let mut level = Level::default();
     for (old, was, now, id) in changed {
         level.add(Arc::from(*old), *was, Arc::from(*now), *id, true);
@@ -33,11 +39,21 @@ fn a_page_qualified_sheet_reference_is_found_with_its_page_and_strings_and_quote
 }
 
 #[test]
+fn a_page_qualified_sheet_reference_is_read_with_blanks_and_before_a_call() {
+    let refs = |s: &str| page_sheet_refs(s).into_iter().map(|(i, a, e, id)| (i, s.get(a..e).unwrap().to_owned(), id)).collect::<Vec<_>>();
+    let found = [(Index::Name("Page-1".into()), "12".to_owned(), 12)];
+    assert_eq!(refs("Pages[Page-1]! Sheet.12 !Width"), found);
+    assert_eq!(refs("DEPENDSON(1,Pages[Page-1]!Sheet.12!SheetRef())"), found);
+    assert!(refs("Pages[Page-1]!Data Sheet.12!Width").is_empty(), "a shape of that name, not shape 12");
+}
+
+#[test]
 fn a_formula_of_the_page_names_the_new_ids_and_one_of_another_page_is_told_whether_it_names_them() {
     let pages = names(&[(1, "Page-1", Some("Page-1")), (2, "Two", Some("Page-2")), (7, "7", None)]);
     let map: HashMap<u32, u32> = [(3, 9)].into_iter().collect();
     let on = |src: &str| rewritten(src, 1, &map, &pages);
     assert_eq!(on("Sheet.3!Width*2").as_deref(), Some("Sheet.9!Width*2"));
+    assert_eq!(on("Pages[Page-1]!Sheet.3!Width").as_deref(), Some("Pages[Page-1]!Sheet.9!Width"), "a formula of the page that names its own page");
     assert_eq!(on("Pages[Two]!Sheet.3!Width"), None, "another page's shape 3");
     assert_eq!(
         on("Sheet.4!Width+Sheet.3!Height+Pages[Page-1]!Sheet.3!PinX").as_deref(),
@@ -57,6 +73,7 @@ fn a_formula_of_the_page_names_the_new_ids_and_one_of_another_page_is_told_wheth
     assert!(names_changed("Pages['7']!Sheet.3!Width", 7, &map, &pages, None));
     // By the name of a changed shape of the page's top level.
     assert!(names1("Pages[Page-1]!Rectangle!Width") && names1("Pages['Page-1']!'Rectangle'!Width"));
+    assert!(names1("DEPENDSON(1,Pages[Page-1]!Rectangle!SheetRef())"), "a call names it as a reference to a cell does");
     assert!(!names1("Pages[Two]!Rectangle!Width") && !names1("Pages[Page-1]!Diamond!Width") && !names1("Rectangle!Width"));
 }
 
@@ -99,6 +116,7 @@ fn a_whole_name_is_read_whatever_the_id_and_what_is_written_never_reads_another_
     reached.after.insert(Arc::from("Ellipse"), 9);
     assert_eq!(on(&reached, "Rectangle!Width").as_deref(), Some("Ellipse!Width"));
 }
+
 /// A cell of shape `id` on page `page`.
 fn cell_of(s: &crate::Session, page: u32, id: u32, name: &str) -> Cell {
     let d = s.document().unwrap();
@@ -120,6 +138,7 @@ fn a_formula_of_another_page_reading_an_unnamed_instance_becomes_its_value_when_
     let master = shape_with(5, r#" Type="Shape""#, &frame(r#"<Cell N="Width" V="2"/>"#));
     let instance = shape_with(7, r#" Type="Shape" Master="1""#, &frame(r#"<Cell N="Width" V="2"/>"#));
     let other = shape_with(8, r#" NameU="Other" Name="Other" Type="Shape""#, &frame(r#"<Cell N="Width" V="3"/>"#));
+    let reader = shape_with(9, r#" NameU="Reader" Name="Reader" Type="Shape""#, &frame(r#"<Cell N="Width" V="2" F="Pages[Page-1]!Disc.7!Width"/>"#));
     let kept = shape_with(10, r#" NameU="Kept" Name="Kept" Type="Shape""#, &frame(r#"<Cell N="Width" V="3" F="Pages[Page-1]!Other!Width"/>"#));
     let built = VsdxBuilder::new()
         .master(MasterSpec::new(1, "Disc").shapes(&master))
@@ -149,4 +168,19 @@ fn a_formula_of_another_page_reading_an_unnamed_instance_becomes_its_value_when_
     let undone = cell_of(&s, 2, 9, "Width");
     assert_eq!(undone.formula.text(), Some("Pages[Page-1]!Disc.7!Width"), "one undo gives the formula back");
     assert_eq!(undone.value.as_ref().and_then(diacraft_doc::Value::number), Some(2.0));
+}
+
+#[test]
+fn a_page_is_named_by_its_name_u_before_an_earlier_pages_name() {
+    // `Pages[X]` is page 2, whose `NameU` is X, though page 1 has X as its `Name`.
+    let mut doc = Document::empty();
+    for (id, name, name_u) in [(1, "X", "A"), (2, "B", "X")] {
+        let mut page = Page::new(id, name);
+        page.name_u = Some(Arc::from(name_u));
+        doc.pages.push(Arc::new(page));
+    }
+    let names = PageNames::of(&doc);
+    assert_eq!(names.page(&Index::Name("X".into())), Some(2));
+    assert_eq!(names.page(&Index::Name("A".into())), Some(1));
+    assert_eq!(names.page(&Index::Name("B".into())), Some(2));
 }

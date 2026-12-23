@@ -6,9 +6,14 @@ license.workspace = true
 rust-version.workspace = true
 description = "DiaCraft OpenDocument Drawing: the .odg package (mimetype, manifest, parts), its reader into the ShapeSheet model, and an element-level comparison of two packages"
 publish = false
+autotests = false
 
 [lints]
 workspace = true
+
+[features]
+# Helpers the tests of this crate call across the crate boundary, never part of a program.
+test-support = []
 
 # The colour lookup proofs supply the standard hash map with fixed seeds. Comparing the complete
 # cell names needs a longer byte comparison than the small tables need for their probe loops.
@@ -30,21 +35,28 @@ diacraft-formula = { workspace = true }
 diacraft-geom = { workspace = true }
 # The ShapeSheet XML codec (layer 2): DiaCraft's cells in a drawing are carried by the code that carries them in the other format.
 diacraft-sheetxml = { workspace = true }
-# The value a date or a time field's element states (`read/units.rs`): all date conversion goes through jiff (AGENTS.md).
+# The value a date or a time field's element states (`read/values/units.rs`): all date conversion goes through jiff (AGENTS.md).
 jiff = { workspace = true }
 # The preset shapes (`read/preset/`, ported from DeckCraft) are built as kurbo paths.
 kurbo = { workspace = true }
 
 [dev-dependencies]
+# This crate's own tests use the test-support helpers, so they turn it on, whichever package is tested.
+diacraft-odg = { workspace = true, features = ["test-support"] }
 proptest = { workspace = true }
+diacraft-testkit-base = { workspace = true }
 # The tests of a save count the sections the model's own lookups scanned (`diacraft_doc::work`), so they turn the model's `test-support` feature on.
 diacraft-doc = { workspace = true, features = ["test-support"] }
-# The tests' own ZIP writer (`tests/it/zipbuild.rs`) builds what no honest writer makes (a `mimetype` with an extra field, a stored entry
+# The tests' ZIP writer (`crates/testkit-base/src/zip.rs`) builds what no honest writer makes (a `mimetype` with an extra field, a stored entry
 # that is encrypted): the versions the container crate uses.
 flate2 = { version = "1.1.11", default-features = false, features = ["rust_backend"] }
 crc32fast = "1.5.6"
-# The doors and the models of the tests (`tests/it/door.rs`). The testkit depends on the engine, which depends on this crate; Cargo allows
-# that cycle for a dev-dependency, and the tests that use it are integration tests (`tests/it`), which link this crate once.
+# The doors and the models of the tests (`integration-tests/crates/odg/it/read/door.rs`). The testkit depends on the engine, which depends on this crate; Cargo allows
+# that cycle for a dev-dependency, and the tests that use it are integration tests (`integration-tests/crates/odg/it`), which link this crate once.
 diacraft-testkit = { workspace = true }
-# The counting allocator of the test binary (`tests/it/main.rs`): `memory_counted` counts what a read keeps.
+# The counting allocator of the test binary (`integration-tests/crates/odg/it/main.rs`): `memory_counted` counts what a read keeps.
 stats_alloc = { workspace = true }
+
+[[test]]
+name = "it"
+path = "../../integration-tests/crates/odg/it/main.rs"

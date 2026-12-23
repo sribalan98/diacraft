@@ -194,6 +194,23 @@ fn background(lines: &[Line], block: &BlockStyle, has_text: bool) -> Option<Back
 /// `DrawingScale`), or `None` to lay the text out with no wrapping and align it within its own widest line. A width of zero or less is
 /// laid out one cluster to a line, and a width that isn't a number is read as `None`. With `TextDirection` 1 the characters
 /// run down the block: see [`crate::vertical`].
+///
+/// The steps, each as the specs say:
+///
+/// - split the text into paragraphs at line feeds and into lines at U+2028, and read each paragraph's format from the
+///   run holding its last character;
+/// - pick a face for every grapheme cluster by script, through `Font`, `AsianFont` and `ComplexScriptFont` and then any face that has the
+///   glyph, and size raised and lowered letters, small capitals and complex script;
+/// - shape at nominal advances, with no kerning, and break lines at Unicode opportunities, greedily, trimming trailing spaces
+///   and splitting a word too wide for the line;
+/// - order right-to-left text by the Unicode bidirectional algorithm, and mirror a right-to-left paragraph (`Flags` 1: see `place`);
+/// - set each line from its largest size, `SpLine` and the baseline three quarters down its box, align lines
+///   inside margins and indents, and place tabs, bullets, underlines, strikeouts and the one rectangle of a text background.
+///
+/// **Without a real font.** The faces a drawing names are usually Microsoft's, which are never bundled, so on most machines text is laid
+/// out in a stand-in: `fonts` picks a metric-compatible open face where one is installed and a bundled face otherwise. Line heights and
+/// baselines do not depend on the face, but widths do, so where text wraps and how wide a block measures can differ
+/// from the original. A stored `TxtWidth` stands at load.
 pub fn lay_out(runs: &[Run], block: &BlockFormat, width: Option<f64>, db: &FontDb) -> Laid {
     if block.text_direction == 1 { lay_out_down(runs, block, width, db) } else { lay_out_across(runs, block, width, db, false) }
 }

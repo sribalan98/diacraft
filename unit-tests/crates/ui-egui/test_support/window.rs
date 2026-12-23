@@ -1,5 +1,16 @@
+//! What the window's tests ask that needs nothing private to a window file: the licences window and the list it shows, the proofing
+//! dictionaries read in the frame, and the build the splash names.
+
 #[cfg(not(target_arch = "wasm32"))]
 use std::sync::OnceLock;
+
+use diacraft_engine::build_info::BuildInfo;
+
+use crate::app::DiacraftApp;
+#[cfg(not(target_arch = "wasm32"))]
+use crate::window::licenses::{COLUMNS, TEXT, wrap_rows};
+
+impl DiacraftApp {
     /// Whether the Third-party licences window is open.
     pub fn licenses_open(&self) -> bool {
         self.ui.licenses.is_some()
@@ -23,10 +34,11 @@ use std::sync::OnceLock;
         self.build = build;
         self
     }
+}
+
 /// The rows of [`TEXT`], made once.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn rows() -> &'static [String] {
     static ROWS: OnceLock<Vec<String>> = OnceLock::new();
     ROWS.get_or_init(|| wrap_rows(TEXT, COLUMNS))
 }
-

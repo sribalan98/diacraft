@@ -138,9 +138,11 @@ static ACCENT: Dress = Dress { fill: Some("THEMEVAL(\"AccentColor\",RGB(52,101,1
 static DARK: Dress = Dress { fill: Some("THEMEVAL(\"AccentColor\",RGB(52,101,164))"), chars: REVERSED, ..Dress::NONE };
 /// An outlined marker with a dark number.
 static LIGHT: Dress = Dress { chars: MEDIUM, ..Dress::NONE };
+
 /// The label beside a marker.
 static LABEL: Dress =
     Dress { fill_pattern: Some(0), line_pattern: Some(Flag::Off), chars: MEDIUM, text: TextSpec::Plain("Add your text here"), ..Dress::NONE };
+
 /// A caption under or beside a step.
 static CAPTION: Dress =
     Dress { fill_pattern: Some(0), line_pattern: Some(Flag::Off), chars: MEDIUM, text: TextSpec::Plain("Add your text here"), ..Dress::NONE };
@@ -190,8 +192,10 @@ pub(super) static MULTI_DOCUMENT: [MemberSpec; 3] = [
 
 static NAME_FIELD: [FieldText; 1] = [FieldText { formula: "Sheet.5!Prop.Name", shown: "Process Name", char_row: 0, line_after: false }];
 static ID_FIELD: [FieldText; 1] = [FieldText { formula: "Sheet.5!Prop.ID", shown: "A0", char_row: 0, line_after: false }];
+
 static NAME_TEXT: Dress =
     Dress { fill_pattern: Some(0), line_pattern: Some(Flag::Off), chars: SMALL, text: TextSpec::Fields(&NAME_FIELD), ..Dress::NONE };
+
 static ID_TEXT: Dress =
     Dress { fill_pattern: Some(0), line_pattern: Some(Flag::Off), chars: SMALL, text: TextSpec::Fields(&ID_FIELD), ..Dress::NONE };
 
@@ -203,8 +207,10 @@ pub(super) static ACTIVITY_BOX: [MemberSpec; 3] = [
 ];
 
 static NODE_FIELD: [FieldText; 1] = [FieldText { formula: "Sheet.5!Prop.Number", shown: "", char_row: 0, line_after: false }];
+
 static NODE_TEXT: Dress =
     Dress { fill_pattern: Some(0), line_pattern: Some(Flag::Off), chars: SMALL, text: TextSpec::Fields(&NODE_FIELD), ..Dress::NONE };
+
 static NODE_DOT: Dress = Dress { fill: Some("LineColor"), ..Dress::NONE };
 
 /// A small filled dot with its number beside it on the right.
@@ -282,6 +288,7 @@ pub(super) static DIAMOND_5: [MemberSpec; 2] =
 /// A flat chevron as a member of a list (the stand-alone master keeps its handles; a member is a plain copy).
 static MEMBER_CHEVRON: [PathSpec; 1] =
     [crate::stencil::family_flowchart::draw::poly![(0.0, 0.0), (0.84, 0.0), (1.0, 0.5), (0.84, 1.0), (0.0, 1.0), (0.16, 0.5)]];
+
 static MEMBER_DOWN_CHEVRON: [PathSpec; 1] =
     [crate::stencil::family_flowchart::draw::poly![(0.0, 1.0), (0.5, 0.75), (1.0, 1.0), (1.0, 0.25), (0.5, 0.0), (0.0, 0.25)]];
 
@@ -372,6 +379,7 @@ pub(super) static VERTICAL_CAPTION_LIST: [MemberSpec; 3] = [
     member("Caption Step", frame!(0, 0.345, 1, 0.655), &CAPTION_BOX, &LIGHT),
     member("Caption Step", frame!(0, 0, 1, 0.31), &CAPTION_BOX, &LIGHT),
 ];
+
 const fn member(name: &'static str, frame: MemberFrame, paths: &'static [PathSpec], dress: &'static Dress) -> MemberSpec {
     MemberSpec { name, frame, outline: Outline::Paths { paths, text: FULL }, points: &[], dress: Some(dress) }
 }
@@ -381,4 +389,3 @@ const fn member(name: &'static str, frame: MemberFrame, paths: &'static [PathSpe
 const fn beside(name: &'static str, frame: MemberFrame, dress: &'static Dress, text: TextBox) -> MemberSpec {
     MemberSpec { name, frame, outline: Outline::Paths { paths: &pin_figures::LABEL, text }, points: &[], dress: Some(dress) }
 }
-

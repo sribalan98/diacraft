@@ -1,4 +1,4 @@
-//! The Custom Dictionaries window (design 9.7): the person's word lists, the default first, and Edit Word List.
+//! The Custom Dictionaries window: the person's word lists, the default first, and Edit Word List.
 //!
 //! Every button is one `dictionary.*` command of the engine: the lists are the person's settings, so nothing here is an undo step and nothing is written into a
 //! drawing.
@@ -201,7 +201,7 @@ impl DiacraftApp {
     }
 
     /// One frame of the window: the card and what a press on it chose.
-    pub(crate) fn custom_dictionaries_dialog(&mut self, ctx: &egui::Context, t: crate::theme::Tokens) {
+    pub(crate) fn custom_dictionaries_dialog(&mut self, ctx: &egui::Context, t: crate::window::theme::Tokens) {
         let Some(mut dialog) = self.ui.proof.dictionaries.take() else { return };
         // A word list file that was chosen is added by now: the lists are read again when the files change.
         if self.take_word_list_added() {
@@ -246,4 +246,5 @@ fn entries(answer: &Value) -> Vec<Entry> {
 }
 
 #[cfg(test)]
+#[path = "../../../../../unit-tests/crates/ui-egui/src/window/proof/dictionaries_dialog/tests.rs"]
 mod tests;

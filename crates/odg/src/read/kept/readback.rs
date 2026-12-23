@@ -1,10 +1,10 @@
 //! Whether the reader reads an attribute's text, asked by name: the question the save puts to each attribute it writes, so that a save the
 //! reader would then refuse or misread is found before it is given. Each answer is the reader's own parser's, never a copy of it.
 
-use super::geometry::{self, Budget};
-use super::names::Ns;
-pub(crate) use super::text::MOST_SPACES;
-use super::{shapes, units};
+use crate::read::elements::geometry::{self, Budget};
+pub(crate) use crate::read::elements::text::MOST_SPACES;
+use crate::read::values::names::Ns;
+use crate::read::{elements::shapes, values::units};
 
 /// Whether the reader reads `text` as the attribute `local` of `ns` on a shape element. An attribute the reader takes as any text is read.
 pub(crate) fn reads(ns: Ns, local: &str, text: &str) -> bool {
@@ -20,7 +20,7 @@ pub(crate) fn reads(ns: Ns, local: &str, text: &str) -> bool {
         (Ns::Style, "print-orientation") => matches!(text, "portrait" | "landscape"),
         (Ns::Draw, "points") => matches!(geometry::points(text, usize::MAX, &mut Budget::new(usize::MAX)), Ok(Some(_))),
         (Ns::Draw, "modifiers") => text.split_ascii_whitespace().all(|t| units::number_any(t).is_some()),
-        // A custom shape's own glue points: pairs of numbers (writes no formula there), and their ways out, one angle each.
+        // A custom shape's own glue points: pairs of numbers (no formula there), and their ways out, one angle each.
         (Ns::Draw, "glue-points") => {
             let mut count = 0usize;
             text.split_ascii_whitespace().all(|t| {
@@ -47,5 +47,5 @@ pub(crate) fn reads(ns: Ns, local: &str, text: &str) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../../unit-tests/crates/odg/src/read/kept/readback/tests.rs"]
+mod tests;

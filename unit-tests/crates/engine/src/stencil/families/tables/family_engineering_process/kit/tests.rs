@@ -1,3 +1,6 @@
+use super::*;
+
+/// Reads the whole figure, saying the first fault: the family's tests hold every master's figure to it.
 pub(in crate::stencil) fn strict(text: &str) -> Result<Vec<Path>, String> {
     let parts = expanded(text, 1.0);
     if parts.len() > MAX_PATHS || text.split(';').filter(|p| !p.trim().is_empty()).count() > MAX_PATHS {
@@ -32,4 +35,14 @@ fn the_words_make_paths_and_a_fault_ends_only_its_path() {
     // The stroked runs under one condition share a section; a filled path and a filled circle keep their own.
     let shared = paths("R 0 0 1 1; M 0 0 L 1 1; ~C .5 .5 .2; D .5 .5 .1; {User.A=1}M 0 1 L 1 0; C .5 .5 .1", 2.0);
     assert_eq!(shared.len(), 4, "{shared:?}");
+}
+
+/// `^R` gives a figure its box and draws nothing; the lines beside it are drawn all the same.
+#[test]
+fn a_line_beside_an_invisible_box_is_still_drawn() {
+    for figure in ["^R 0 0 1 1; M 0 0 L 1 0", "^R 0 0 1 1; M .2 .75 A .8 .75 .5 .92", "M .15 .5 L .85 .5; ^R 0 0 1 1"] {
+        let made = paths(figure, 1.0);
+        let runs = made.iter().filter(|p| p.stroke).flat_map(|p| &p.segs).filter(|s| matches!(s, Seg::Move(..))).count();
+        assert_eq!(runs, 1, "{figure}: one run is stroked, the line and not the box: {made:?}");
+    }
 }

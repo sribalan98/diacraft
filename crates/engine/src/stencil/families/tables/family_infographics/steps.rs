@@ -20,6 +20,8 @@ pub(super) const HINT: &str = "Describe this step";
 pub(crate) static SHADOW_ACTIONS: [ActionRow; 2] =
     [ActionRow::new("AutomaticShadow", "Automatic Shadow").checked(), ActionRow::new("ManualShadow", "Manual Shadow")];
 
+const WHOLE: Frame = (0.0, 0.0, 1.0, 1.0);
+
 /// The numbers of a set's steps, and of a single step.
 const NUMBERS: [&str; 3] = ["1", "2", "3"];
 
@@ -31,8 +33,6 @@ fn sub(outer: Frame, (x0, y0, x1, y1): Frame) -> Frame {
     let (ox, oy, ow, oh) = (outer.0, outer.1, outer.2 - outer.0, outer.3 - outer.1);
     (kit::tidy(ox + x0 * ow), kit::tidy(oy + y0 * oh), kit::tidy(ox + x1 * ow), kit::tidy(oy + y1 * oh))
 }
-
-const WHOLE: Frame = (0.0, 0.0, 1.0, 1.0);
 
 fn dark() -> String {
     format!("SHADE({},30)", kit::highlight())
@@ -104,7 +104,7 @@ fn panel(pen: &mut Pen, frame: Frame, pt: f64) {
 fn studs(count: usize, top: f64) -> Vec<Path> {
     (0..count)
         .map(|k| {
-            #[allow(clippy::cast_precision_loss, reason = "a few studs")]
+            #[expect(clippy::cast_precision_loss, reason = "a few studs")]
             let (k, n) = (k as f64, count as f64);
             let x0 = kit::tidy((k + 0.2) / n);
             kit::rect(x0, 1.0 - top, kit::tidy(x0 + 0.6 / n), 1.0)
@@ -145,7 +145,16 @@ fn isometric(pen: &mut Pen, look: &mut Look, shaded: bool) {
     pen.member(paint("Right", WHOLE, vec![right], &side_r));
 }
 
+/// The margins of a master whose text field states 0 pt (M6), on the shape and on the member that holds words.
+fn no_margins(pen: &mut Pen) {
+    for side in ["LeftMargin", "RightMargin", "TopMargin", "BottomMargin"] {
+        pen.number(side, 0.0);
+        pen.members = std::mem::take(&mut pen.members).into_iter().map(|m| m.cell(side, kit::points(0.0))).collect();
+    }
+}
+
 /// Draws a step master.
+#[expect(clippy::too_many_lines, reason = "drawing table: one arm per figure")]
 pub(super) fn draw(facts: &'static Facts, pen: &mut Pen, look: &mut Look) {
     look.no_words_member = true;
     let pt = look.text_pt;
@@ -154,7 +163,7 @@ pub(super) fn draw(facts: &'static Facts, pen: &mut Pen, look: &mut Look) {
         "ribbon-step" => ribbon(pen, WHOLE, "0", pt),
         "3-set-ribbon-step" => {
             for k in 0..3 {
-                #[allow(clippy::cast_precision_loss, reason = "three steps")]
+                #[expect(clippy::cast_precision_loss, reason = "three steps")]
                 let x = k as f64 * 0.306;
                 ribbon(pen, (kit::tidy(x), kit::tidy(0.557 - x * 0.91), kit::tidy(x + 0.388), kit::tidy(1.0 - x * 0.91)), three(k), pt);
             }
@@ -162,7 +171,7 @@ pub(super) fn draw(facts: &'static Facts, pen: &mut Pen, look: &mut Look) {
         "banner-step" => banner(pen, WHOLE, "00", pt),
         "3-set-banner-step" => {
             for k in 0..3 {
-                #[allow(clippy::cast_precision_loss, reason = "three steps")]
+                #[expect(clippy::cast_precision_loss, reason = "three steps")]
                 let (x, tall) = (k as f64 * 0.34, 0.6 + k as f64 * 0.2);
                 banner(pen, (kit::tidy(x), kit::tidy(1.0 - tall), kit::tidy(x + 0.32), 1.0), three(k), pt);
             }
@@ -170,7 +179,7 @@ pub(super) fn draw(facts: &'static Facts, pen: &mut Pen, look: &mut Look) {
         "arrow-card-step" => arrow_card(pen, WHOLE, "0", pt),
         "3-set-arrow-card-step" => {
             for k in 0..3 {
-                #[allow(clippy::cast_precision_loss, reason = "three steps")]
+                #[expect(clippy::cast_precision_loss, reason = "three steps")]
                 let at = k as f64;
                 arrow_card(
                     pen,
@@ -212,7 +221,7 @@ pub(super) fn draw(facts: &'static Facts, pen: &mut Pen, look: &mut Look) {
         "numbered-brick-step-with-caption" => brick_with_caption(pen, WHOLE, Some("0"), 0.342, pt),
         "3-set-numbered-brick-step-with-caption" => {
             for k in 0..3 {
-                #[allow(clippy::cast_precision_loss, reason = "three steps")]
+                #[expect(clippy::cast_precision_loss, reason = "three steps")]
                 let at = k as f64;
                 brick_with_caption(
                     pen,
@@ -226,7 +235,6 @@ pub(super) fn draw(facts: &'static Facts, pen: &mut Pen, look: &mut Look) {
         "brick-step-with-caption" => brick_with_caption(pen, WHOLE, None, 0.495, pt),
         "3-set-brick-step-with-caption" => {
             for k in 0..3 {
-                #[allow(clippy::cast_precision_loss, reason = "three steps")]
                 let at = k as f64;
                 brick_with_caption(
                     pen,
@@ -237,10 +245,13 @@ pub(super) fn draw(facts: &'static Facts, pen: &mut Pen, look: &mut Look) {
                 );
             }
         }
-        "numbered-brick-step" => brick(pen, WHOLE, Some("0"), 2, pt),
+        "numbered-brick-step" => {
+            brick(pen, WHOLE, Some("0"), 2, pt);
+            no_margins(pen);
+        }
         "3-set-numbered-brick-step" => {
             for k in 0..3 {
-                #[allow(clippy::cast_precision_loss, reason = "three steps")]
+                #[expect(clippy::cast_precision_loss, reason = "three steps")]
                 let at = k as f64;
                 brick(pen, (kit::tidy(at * 0.336), 0.0, kit::tidy(at * 0.336 + 0.328), kit::tidy(0.6 + at * 0.2)), Some(three(k)), 2, pt);
             }
@@ -277,8 +288,14 @@ pub(super) fn draw(facts: &'static Facts, pen: &mut Pen, look: &mut Look) {
             look.no_words_member = false;
             look.locked = false;
         }
-        "isometric-block" => isometric(pen, look, false),
-        "smart-isometric-block" => isometric(pen, look, true),
+        "isometric-block" => {
+            isometric(pen, look, false);
+            no_margins(pen);
+        }
+        "smart-isometric-block" => {
+            isometric(pen, look, true);
+            no_margins(pen);
+        }
         _ => {}
     }
 }

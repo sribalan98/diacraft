@@ -1,19 +1,20 @@
-//! Part A: the findings of the narrow re-review (26776f5), each with a test written to fail on that commit.
+//! What a save passes, an open takes: the depth of a part, the instructions and the comments no writer can write, and what a kept node is charged,
+//! each with a test.
 //!
-//! * **Depth.** `encode_for_save` passed parts that an open at `open_limits()` refused for depth (the open kept the container's default of 200 levels, and a
-//!   part of 200 nested shapes is 205 levels deep).
-//! * **A processing instruction no writer can write.** The reader takes `<??>` and `<?1a d?>`; the decoder kept it, and the save could not write it.
+//! * **Depth.** What `encode_for_save` passes opens at `open_limits()`, whose depth is the container's ceiling: the container's default of 200 levels
+//!   would refuse a part of 200 nested shapes, which is 205 levels deep.
+//! * **A processing instruction no writer can write.** The reader refuses a part that holds one whose target is no XML name (`<??>`, `<?1a d?>`). A tree
+//!   made by other means can hold one: the decoder drops it, since the save could not write it.
 use std::sync::Arc;
 
 use diacraft_container::limits::XML_DEPTH_CEILING;
 use diacraft_container::xml::{El, Node, XmlLimits, parse_with, to_bytes};
 use diacraft_container::{Limits, xml};
 use diacraft_doc::{Document, Page};
-use diacraft_sheetxml::model::{
-    Budget, CodecError, DecodeNote, MemBlobs, URN, check_decodes, decode, decode_page, encode_for_save, open_limits, part_lists, preflight,
-};
+use diacraft_sheetxml::model::{Budget, CodecError, DecodeNote, MemBlobs, URN, decode, decode_page, open_limits, part_lists};
+use diacraft_sheetxml::test_support::{check_decodes, encode_for_save, preflight};
 
-use super::model_util::native_limits;
+use crate::model::model_util::{native_limits, parse_made};
 
 const HUGE: u64 = 1 << 40;
 
@@ -29,8 +30,9 @@ fn page_text(inner: &str) -> String {
     format!("<page xmlns=\"{URN}\" id=\"1\">{inner}</page>")
 }
 
+/// The tree of `xml`; an instruction written with the target `made-` or `made-1a` holds the empty target or `1a` in it.
 fn parse(xml: &str) -> El {
-    parse_with(xml.as_bytes(), &native_limits()).unwrap()
+    parse_made(xml)
 }
 
 fn page_of(inner: &str) -> Result<(Page, Vec<DecodeNote>), CodecError> {
@@ -195,13 +197,15 @@ fn through_save(inner: &str) -> (Vec<DecodeNote>, Result<(), String>) {
 #[test]
 fn a_processing_instruction_with_no_target_is_dropped_with_a_note_and_the_drawing_saves() {
     for (what, inner) in [
-        ("an empty target in an unknown element of a shape", "<shape><zz><??></zz></shape>"),
-        ("a digit first", "<shape><zz><?1a d?></zz></shape>"),
-        ("an unknown element of the page", "<zz><??></zz>"),
-        ("an unknown element of a sheet", "<shape><sheet><zz><??></zz></sheet></shape>"),
-        ("an unknown element of a connect", "<connect><zz><??></zz></connect>"),
-        ("a namespace on the element", "<shape><q:zz xmlns:q=\"urn:q\"><??></q:zz></shape>"),
+        ("an empty target in an unknown element of a shape", "<shape><zz><?made-?></zz></shape>"),
+        ("a digit first", "<shape><zz><?made-1a d?></zz></shape>"),
+        ("an unknown element of the page", "<zz><?made-?></zz>"),
+        ("an unknown element of a sheet", "<shape><sheet><zz><?made-?></zz></sheet></shape>"),
+        ("an unknown element of a connect", "<connect><zz><?made-?></zz></connect>"),
+        ("a namespace on the element", "<shape><q:zz xmlns:q=\"urn:q\"><?made-?></q:zz></shape>"),
     ] {
+        let written = page_text(&inner.replace("made-", ""));
+        assert!(parse_with(written.as_bytes(), &native_limits()).is_err(), "{what}: the reader refuses the part");
         let (notes, saved) = through_save(inner);
         assert_eq!(saved, Ok(()), "{what}");
         assert_eq!(notes, vec![DecodeNote::Unknown { count: 1 }], "{what}: the instruction is counted as unknown");
@@ -231,7 +235,7 @@ fn an_unknown_instruction_in_an_element_is_charged_its_item_whether_it_is_kept_o
         HUGE - budget.items
     };
     let kept = items("<shape><zz><?t d?></zz></shape>");
-    let dropped = items("<shape><zz><??></zz></shape>");
+    let dropped = items("<shape><zz><?made-?></zz></shape>");
     // Dropped, the node still cost the parse an item; the note costs one more.
     assert_eq!(dropped, kept + 1);
 }
@@ -296,8 +300,9 @@ fn the_encoder_refuses_in_words_an_instruction_it_cannot_write_and_takes_one_it_
 
 #[test]
 fn the_instruction_the_fuzzer_found_decodes_and_saves() {
-    // `crash-pi-empty-target.bin` of the re-review: a master part with an empty-target instruction in an unknown element.
-    let part = format!("<master xmlns=\"{URN}\" id=\"7\"><shape><zz><??></zz></shape></master>");
+    // `crash-pi-empty-target.bin`: a master part with an empty-target instruction in an unknown element.
+    let part = format!("<master xmlns=\"{URN}\" id=\"7\"><shape><zz><?made-?></zz></shape></master>");
+    assert!(parse_with(part.replace("made-", "").as_bytes(), &native_limits()).is_err(), "the reader refuses the part");
     let document = format!("<document xmlns=\"{URN}\"><master-ref id=\"7\" part=\"masters/master7.xml\"/></document>");
     let (document, master) = (parse(&document), parse(&part));
     let lists = part_lists(&document).unwrap();
@@ -370,9 +375,9 @@ fn an_unknown_comment_that_xml_cannot_write_is_dropped_and_counted_as_lost_and_a
 
 #[test]
 fn the_characters_of_an_unknown_element_that_a_dropped_node_leaves_side_by_side_are_one_run_and_come_back() {
-    // The instruction `<??>` is dropped and the two texts it stood between are one text, as a read of what is written gives them back; text and CDATA are one run,
+    // The instruction with the empty target is dropped and the two texts it stood between are one text, as a read of what is written gives them back; text and CDATA are one run,
     // an empty CDATA is no node, and a comment that is kept ends the run.
-    let inner = "<shape><zz>pa<??>dded<![CDATA[x]]><![CDATA[]]><!-- c -->y<![CDATA[z]]></zz></shape>";
+    let inner = "<shape><zz>pa<?made-?>dded<![CDATA[x]]><![CDATA[]]><!-- c -->y<![CDATA[z]]></zz></shape>";
     let (page, notes) = page_of(inner).unwrap();
     assert_eq!(notes, vec![DecodeNote::Unknown { count: 1 }]);
     let shape = page.shapes.get(0).unwrap();

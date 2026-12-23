@@ -19,8 +19,8 @@ use diacraft_ui_egui::{ControlRequest, DiacraftApp};
 use egui::{Key, Modifiers};
 use serde_json::json;
 
-use crate::editing::{click_at, click_with, drag_with, frame_of, key, shape_ids, type_text};
-use crate::fixture::{self, placed, rectangle};
+use crate::edit::text::editing::{click_at, click_with, drag_with, frame_of, key, shape_ids, type_text};
+use crate::files::fixture::{self, placed, rectangle};
 use crate::support::{Rest, TempDir, Window, click, controlled_with, fast_window, move_to, run_command, send};
 
 const WIDE: [f32; 2] = [1280.0, 900.0];
@@ -990,7 +990,7 @@ fn draw_window(dir: &TempDir, shapes: &str, size: [f32; 2]) -> Window {
     w
 }
 
-/// The owner's extra (2026-11-25): the shape operations are also on the Draw tab, in a group of their own after Create and Convert, as a menu of the very items of
+/// The shape operations are also on the Draw tab, in a group of their own after Create and Convert, as a menu of the very items of
 /// the Developer tab's Operations, which keeps its place and its id.
 #[test]
 fn the_draw_tab_has_an_operations_menu_with_the_items_of_the_developer_tabs() {

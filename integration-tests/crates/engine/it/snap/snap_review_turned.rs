@@ -1,8 +1,8 @@
 //! Turned shapes: `shape.place` and `snap.at` use the box `shape.move` uses, and a turned shape far from the
-//! origin is still turned (review L7).
+//! origin is still turned.
 
 use diacraft_doc::{Document, RowKey};
-use diacraft_engine::draw::{Turn, connection_points, drop_shape, rotate_shapes};
+use diacraft_engine::draw::{Turn, connection_points, drop_shape, turn_shapes};
 use diacraft_engine::snap::{Axis, Rect, SnapPage, Target, bounds_of, box_of};
 use diacraft_engine::stencil::find_master;
 use diacraft_testkit::build::{DocBuilder, PageBuilder, ShapeBuilder};
@@ -10,6 +10,8 @@ use serde_json::json;
 
 use super::snap_review_fixes::{ask, near, page_of, session_of, vector_settings};
 use crate::run;
+
+const DIAMOND: [(f64, f64); 5] = [(1.0, 0.0), (2.0, 0.5), (1.0, 1.0), (0.0, 0.5), (1.0, 0.0)];
 
 const FAR: [f64; 8] = [0.0, 1.0e4, 1.0e5, 1.0e6, 1.0e7, 1.0e8, 1.0e9, 1.0e10];
 
@@ -20,7 +22,7 @@ type Sides = (f64, f64, f64, f64);
 fn turned_ellipse(degrees: f64) -> (Document, u32, f64, f64) {
     let mut doc = page_of(&[]);
     let info = drop_shape(&mut doc, 1, find_master("ellipse").unwrap(), 5.0, 5.0).unwrap();
-    rotate_shapes(&mut doc, 1, &[info.id], Turn::To(degrees.to_radians())).unwrap();
+    turn_shapes(&mut doc, 1, &[info.id], Turn::To(degrees.to_radians()), None).unwrap();
     (doc, info.id, info.width, info.height)
 }
 
@@ -54,7 +56,7 @@ fn shape_place_snaps_a_turned_shape_by_the_box_round_its_paths_as_shape_move_doe
 fn snap_at_shifts_the_own_points_of_a_turned_shape_by_the_move_of_its_path_box() {
     // `snap.at` with `ids` carries the shapes' connection points with the box the caller gives, by how far the box is from the box of the shapes now. For a turned shape that is
     // the box round its paths (the box `shape.move` and the window's preview move), and not the box round its corners, which is 0.21 and 0.27 inch out for the 2 by 1 ellipse at
-    // 30 degrees: the points were carried that far off, and a point 0.02 inch from another shape's was no hit.
+    // 30 degrees: carrying the points by the corner box would put a point 0.02 inch from another shape's out of reach.
     let (mut doc, ellipse, ..) = turned_ellipse(30.0);
     let target = drop_shape(&mut doc, 1, find_master("rectangle").unwrap(), 11.0, 9.0).unwrap();
     let own = connection_points(&doc, 1, ellipse).into_iter().find(|p| p.index == 0).expect("the ellipse's first connection point");
@@ -93,8 +95,6 @@ fn box_round(points: &[(f64, f64)], loc: (f64, f64), degrees: f64) -> (f64, f64,
     let high = |v: &[f64]| v.iter().copied().fold(f64::NEG_INFINITY, f64::max);
     (low(&xs), low(&ys), high(&xs), high(&ys))
 }
-
-const DIAMOND: [(f64, f64); 5] = [(1.0, 0.0), (2.0, 0.5), (1.0, 1.0), (0.0, 0.5), (1.0, 0.0)];
 
 /// A diamond that fills a 2 by 1 inch frame (its pin at the middle of the frame) at `pin`, turned `degrees`.
 fn diamond(id: u32, pin: (f64, f64), degrees: f64) -> ShapeBuilder {
@@ -138,8 +138,8 @@ fn paths_of(doc: &Document) -> (Option<Sides>, usize, usize) {
 #[test]
 fn a_turned_shape_far_from_the_origin_has_the_box_round_its_paths_as_it_has_at_the_origin() {
     // The 2 by 1 diamond turned 30, 135 and -60 degrees with its pin at (off + 5.3, off + 5.3): the box round its paths is the same size as at the origin, to the rounding of
-    // the numbers at that distance (at 1e8 a step is 1.5e-8 inch). Before, the shape's sides were held to a billionth of their own length and a turned shape at 1e8 was no
-    // longer square to itself: no box round its paths, and no count.
+    // the numbers at that distance (at 1e8 a step is 1.5e-8 inch). A shape's sides are held to a billionth of their own length and the noise of its
+    // corners: by the length alone a turned shape at 1e8 is not square to itself, and has no box round its paths and no count.
     for degrees in [30.0, 135.0, -60.0] {
         let want = box_round(&DIAMOND, (1.0, 0.5), degrees);
         for off in FAR {

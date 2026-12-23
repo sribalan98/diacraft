@@ -48,8 +48,8 @@ fn a_name_smuggled_through_percent_encoding_is_judged_after_it_is_decoded() {
 
 #[test]
 fn a_percent_escape_of_an_unreserved_character_is_refused() {
-    // A part name "must not percent-encode ... any unreserved character": a letter, a digit, `-`, `.`, `_`, `~`. (Review finding 4:
-    // `%41.xml` read as `/A.xml`, and a test pinned `a%2eb.xml` as `/a.b.xml`.) The class is `invalid_part_name`, and a traversal
+    // A part name "must not percent-encode ... any unreserved character": a letter, a digit, `-`, `.`, `_`, `~`.
+    // (`%41.xml` read as `/A.xml`, and a test pinned `a%2eb.xml` as `/a.b.xml`.) The class is `invalid_part_name`, and a traversal
     // spelled this way (`%2e%2e/`, above) is still `path_traversal`, because that is judged first.
     for name in
         ["%41.xml", "a%2eb.xml", "a%2Eb.xml", "a%7Eb.xml", "a%5Fb.xml", "a%2Db.xml", "a%30b.xml", "visio/%64ocument.xml", "a%61.xml", "a%20b%41.xml"]
@@ -69,7 +69,7 @@ fn a_percent_escape_of_an_unreserved_character_is_refused() {
 
 #[test]
 fn a_name_that_only_decodes_to_the_content_types_stream_is_refused() {
-    // Review finding 5: `%5BContent_Types%5D.xml` read as a part named like the stream, and `part("[Content_Types].xml")` returned its
+    // `%5BContent_Types%5D.xml` read as a part named like the stream, and `part("[Content_Types].xml")` returned its
     // bytes. Under R4 a writer would put two items of one name in the file. Refused after decoding, in any ASCII case.
     for name in ["%5BContent_Types%5D.xml", "%5bcontent_types%5d.XML", "%5BContent_Types]%2Exml"] {
         let class = class_of_more(vec![Item::stored(name, b"<Types/>")]);

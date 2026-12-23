@@ -1,16 +1,40 @@
 //! The series of a master's identity: the four hexadecimal digits of the GUID, so 0 to 65,535. These tests hold the identities of a sample of masters to
 //! their bytes, hold the masters of a high series to identities of their own, and hold every shipped identity to one master.
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::collections::BTreeMap;
+use std::sync::LazyLock;
 
 use diacraft_doc::{Document, RawAttrs};
 use diacraft_sheetxml::model::stamp_of_bytes;
 
 use super::*;
 
-// ---- the text of an identity -----------------------------------------------------------------------------------------------------------------
-fn the_identities_of_a_sample_of_masters_are_the_text_they_are() {
+const TABLE: &str = include_str!("series_tests.tsv");
+
+/// Of each shipped stencil: the highest ordinal the pin counts, how many masters the stencil has up to it, and the stamp of their lines
+/// `ordinal id guid us-guid metric-guid`, in the order of the ordinals. A master added with a higher ordinal is no part of the stamp; a master
+/// renumbered, renamed by its id or given another GUID is.
+static PINS: LazyLock<Vec<(&'static str, u16, usize, &'static str)>> = LazyLock::new(|| {
+    rows("pins", 17)
+        .iter()
+        .map(|row| {
+            (leak(row.get("stencil")), u16::try_from(row.i64("top")).unwrap(), usize::try_from(row.i64("count")).unwrap(), leak(row.get("stamp")))
+        })
+        .collect()
+});
+
+/// The masters that moved to another stencil and keep their identity: `(id, the stencil whose series they hold)`. They are counted where their series is.
+static MOVED: LazyLock<Vec<(&'static str, &'static str)>> =
+    LazyLock::new(|| rows("moved", 3).iter().map(|row| (leak(row.get("master")), leak(row.get("number")))).collect());
+
+/// The masters the pin names by an ordinal they do not write now, with the ordinal each had: UML Class's classifiers, which are lists,
+/// Up Ribbon, the generic Ribbon renamed (S-R10), Pentagon, the 6-Point Star, Heart and the Cross, drawn anew (S-R8, S-R10),
+/// and the nineteen of BPMN Shapes. The stamp reads them as the pinned build wrote them, from the ordinal each had
+/// here: no master keeps that identity.
+static REBUILT: LazyLock<Vec<(&'static str, u16)>> =
+    LazyLock::new(|| rows("rebuilt", 27).iter().map(|row| (leak(row.get("master")), u16::try_from(row.i64("number")).unwrap())).collect());
+
+/// The masters that have a size for each unit system (the network masters the Network and Peripherals and Computers and Monitors specs size). Their two unit identities are not in the stamp, which reads them as the base identity three times.
 const GAINED_UNIT_SIZES: [&str; 8] = [
     "process",
     "network.ethernet",
@@ -21,11 +45,9 @@ const GAINED_UNIT_SIZES: [&str; 8] = [
     "network.wireless-access-point",
     "computers.laptop",
 ];
-/// The masters that moved to another stencil and keep their identity: `(id, the stencil whose series they hold)`. They are counted where their series is.
-const MOVED: [(&str, &str); 3] = [("decorative.star-5", "decorative"), ("decorative.star-6", "decorative"), ("decorative.cross", "decorative")];
 
-/// The masters of Basic and Decorative Shapes that (and of the Organization Chart Shapes that) gave a US and a metric variant (`/`, M5), beside the identity they had: their pinned line says that
-/// identity for both units, as the build that pinned it wrote it, and the test asks for their variants besides.
+/// The masters of Basic and Decorative Shapes (and of the Organization Chart Shapes) that hold a US and a metric variant (`/`, M5), beside their base identity: their pinned line says that
+/// identity for both units, and the test asks for their variants besides.
 const GIVEN_VARIANTS: [&str; 19] = [
     "rectangle",
     "square",
@@ -40,7 +62,7 @@ const GIVEN_VARIANTS: [&str; 19] = [
     "trapezoid",
     "decorative.star-5",
     "decorative.lightning-bolt",
-    // The six 0.2.5 positions have the US and the metric size records, beside the identity a 0.2.5 drawing holds.
+    // The six organization chart positions have the US and the metric size records, beside the base identity a drawing holds.
     "orgchart.executive",
     "orgchart.manager",
     "orgchart.position",
@@ -49,44 +71,26 @@ const GIVEN_VARIANTS: [&str; 19] = [
     "orgchart.vacancy",
 ];
 
-/// The masters that were rebuilt under a new identity after the pins were taken, with the ordinal each had (UML Class's classifiers, lists; Up Ribbon, which
-/// was the generic Ribbon: S-R10; Pentagon, the 6-Point Star, Heart and the Cross, drawn anew: S-R8 and S-R10; and the nineteen of BPMN Shapes, rebuilt by
-///). The stamp reads them as the pinned build wrote them, from the ordinal each had here: no master keeps that identity.
-const REBUILT: [(&str, u16); 27] = [
-    ("uml-class.class", 1),
-    ("uml-class.interface", 2),
-    ("uml-class.enumeration", 3),
-    ("decorative.ribbon", 8),
-    ("pentagon", 8),
-    ("decorative.star-6", 2),
-    ("decorative.heart", 5),
-    ("decorative.cross", 7),
-    ("bpmn.task", 1),
-    ("bpmn.gateway", 2),
-    ("bpmn.start-event", 3),
-    ("bpmn.end-event", 4),
-    ("bpmn.intermediate-event", 5),
-    ("bpmn.sub-process", 6),
-    ("bpmn.expanded-sub-process", 7),
-    ("bpmn.call-activity", 8),
-    ("bpmn.data-object", 9),
-    ("bpmn.data-store", 10),
-    ("bpmn.message", 11),
-    ("bpmn.group", 12),
-    ("bpmn.text-annotation", 13),
-    ("bpmn.pool", 14),
-    ("bpmn.lane", 15),
-    ("bpmn.sequence-flow", 16),
-    ("bpmn.message-flow", 17),
-    ("bpmn.association", 18),
-    ("bpmn.data-association", 19),
-];
 // ---- every shipped identity is one master's ----------------------------------------------------------------------------------------------------
 
 /// The series of the `UniqueID` a copy is given when its own is taken in a drawing (`bring::unique_id_for`).
 const COPY_SERIES: u16 = 3;
 /// The series of the hidden line-end masters.
 const LINE_END_SERIES: u16 = 22;
+
+fn rows(case: &str, count: usize) -> Vec<diacraft_testkit_base::tsv::Row> {
+    let rows: Vec<_> = diacraft_testkit_base::tsv::rows(TABLE).into_iter().filter(|row| row.get("case") == case).collect();
+    assert_eq!(rows.len(), count, "{case}");
+    rows
+}
+
+fn leak(text: &str) -> &'static str {
+    Box::leak(text.to_owned().into_boxed_str())
+}
+
+// ---- the text of an identity -----------------------------------------------------------------------------------------------------------------
+
+#[test]
 fn a_copy_whose_identity_is_taken_gets_a_unique_id_of_its_own() {
     let rectangle = find_master("rectangle").unwrap();
     let mut other = build_master_in(rectangle, 1, Units::Us);
@@ -96,7 +100,7 @@ fn a_copy_whose_identity_is_taken_gets_a_unique_id_of_its_own() {
     let mut doc = Document::new_blank();
     doc.add_master(other).unwrap();
     let added = ensure_master(&mut doc, rectangle).unwrap();
-    // The series 3 text was the copy's `UniqueID` before a change; a copy whose `UniqueID` the drawing holds gets a GUID of its own now, told apart in the first three groups
+    // A copy whose `UniqueID` the drawing holds gets a GUID of its own, told apart in the first three groups
     // (`bring::unique_id_for`), and keeps the rectangle's `BaseID`.
     let (held, copy) = (doc.masters.get(0).unwrap().unique_id.clone().unwrap(), doc.master(added).unwrap());
     let copied = copy.unique_id.clone().unwrap();
@@ -104,34 +108,12 @@ fn a_copy_whose_identity_is_taken_gets_a_unique_id_of_its_own() {
     assert_eq!(copy.raw.get("BaseID"), Some(rectangle.guid_for(Units::Us).as_str()));
 }
 
-/// Of each shipped stencil: the highest ordinal it had, how many masters it had up to it, and the stamp of their lines `ordinal id guid us-guid metric-guid`, in the order of the ordinals, as
-/// the build before a change (`0296a661e`) wrote them. A master added with a higher ordinal is no part of the stamp; a master renumbered, renamed by its id or given another GUID is.
-const PINS: [(&str, u16, usize, &str); 17] = [
-    ("basic", 12, 12, "0924fe0782938966"),
-    ("flowchart", 18, 18, "cbfc1305e98493cc"),
-    ("decorative", 8, 8, "a8ea5332dd247e12"),
-    ("arrows", 8, 8, "40470891957fa3be"),
-    ("gane-sarson", 4, 4, "c62e2f82478f49d3"),
-    ("cross-functional", 2, 2, "9391e5acb03de2d2"),
-    ("orgchart", 6, 6, "c35ffc6eb369af2e"),
-    ("uml-class", 15, 15, "030cea954dd81757"),
-    ("uml-usecase", 9, 9, "8e5b1f7e0582b69f"),
-    ("uml-sequence", 14, 14, "70849f6d8d56682f"),
-    ("bpmn", 19, 19, "3fdac17d88e0e0df"),
-    ("c4", 12, 12, "3dd182ef8721c7b9"),
-    ("network", 12, 12, "8a6d20543f9e232c"),
-    // Deleted the 14 hidden masters this series held, so the pin is of the two that are left (ordinals 3 and 15).
-    ("computers", 16, 2, "bf96c8d05c99badb"),
-    ("crows-foot", 8, 8, "1c857a00ae42c9e8"),
-    ("chen", 11, 11, "6c04d70ecf322e54"),
-    ("embellishments", 18, 18, "7bccdfa1ef8bbdc3"),
-];
-
-/// The masters that gained a size for each unit system after the pins were taken (the network masters the Network and Peripherals and Computers and Monitors specs size). Their two unit identities are new and are not in the stamp, which reads them as the pinned build wrote them: the base identity three times.
-
 #[test]
 fn no_master_of_a_shipped_stencil_changed_identity() {
-    for (id, top, count, want) in PINS {
+    assert_eq!(PINS.len(), 17);
+    assert_eq!(MOVED.len(), 3);
+    assert_eq!(REBUILT.len(), 27);
+    for (id, top, count, want) in PINS.iter().copied() {
         assert!(builtin_stencil(id).is_some(), "no stencil {id}");
         let home = |held: &'static str, m: &MasterSpec| MOVED.iter().find(|(moved, _)| *moved == m.id).map_or(held, |(_, series)| series);
         let was = |m: &MasterSpec| REBUILT.iter().find(|(rebuilt, _)| *rebuilt == m.id).map_or(m.identity.1, |(_, at)| *at);
@@ -140,8 +122,8 @@ fn no_master_of_a_shipped_stencil_changed_identity() {
             .flat_map(|s| s.masters().iter().filter(move |m| home(s.id, m) == id))
             .filter(|m| was(m) <= top)
             .map(|m| {
-                // A master renewed, or one 0.2.7 gave other drop sizes, writes an ordinal of its own and keeps none of the pinned build's: the stamp reads the ordinal that
-                // build wrote. The identity it writes now is held by the table test of `catalogue_tests::renewed` and by the list's own (`meta/renewed.rs`).
+                // A master renewed, or one given other drop sizes, writes an ordinal of its own and keeps none of the pinned build's: the stamp reads the ordinal that
+                // build wrote. The identity it writes is held by the table test of `catalogue_tests::renewed` and by the list's own (`meta/renewed.rs`).
                 if m.written_identity() != m.identity {
                     let (series, at) = (m.identity.0, was(m));
                     let was_written = format!("{{D1AC{series:04X}-0000-4000-8000-{at:012X}}}");
@@ -240,7 +222,6 @@ fn a_drawing_holds_series_255_256_and_65535_with_one_ordinal_as_three_masters_an
     let again: Vec<u32> = specs.iter().map(|s| ensure_master(&mut doc, s).unwrap()).collect();
     assert_eq!((again, doc.masters.len()), (first, 3), "Finds each by its identity, and adds none");
 }
-
 
 /// What is wrong with the identities of `listed` (the masters of stencils) and `ends` (the hidden line ends): an identity a drawing may hold two of them by (compares in any case),
 /// a master of a stencil in the series of the copies or of the line ends, and a line end outside its series. Which other series a master takes is no matter.

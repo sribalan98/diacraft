@@ -6,9 +6,9 @@ use diacraft_engine::draw::{ConnectorPath, PathStyle, connector_path};
 use diacraft_testkit::package::{MasterSpec, PageSpec, VsdxBuilder, shape, shape_with};
 use serde_json::json;
 
-use crate::connect_style::{cell, z_pair};
-use crate::edit::{doc, drop_shape, geometry, id_of, num, route};
-use crate::edit_foreign::{Dir, opened};
+use crate::draw::connect::connectors::connect_style::{cell, z_pair};
+use crate::draw::shapes::edit::{doc, drop_shape, geometry, id_of, num, route};
+use crate::draw::shapes::edit_foreign::{Dir, opened};
 use crate::{Snapshot, check_session, run, snapshot};
 
 type P = (f64, f64);

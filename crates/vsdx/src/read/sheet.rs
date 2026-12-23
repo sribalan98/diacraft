@@ -16,7 +16,7 @@ pub(crate) use diacraft_sheetxml::{SheetTally, Took, style_link};
 
 use crate::error::VsdxError;
 use crate::ns::Scope;
-use crate::reader::Reader;
+use crate::read::reader::Reader;
 
 impl Reader<'_> {
     /// Reads a `PageSheet` or a `DocumentSheet`: an element that is only a sheet. Its attributes are the links, and every other one in `raw`

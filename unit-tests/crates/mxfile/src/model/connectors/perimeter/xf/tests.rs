@@ -1,3 +1,5 @@
+use super::super::tests::{near, pt};
+use super::*;
 
 #[test]
 fn a_point_of_the_box_goes_to_the_page_turned_and_comes_back() {

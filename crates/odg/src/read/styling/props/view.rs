@@ -1,3 +1,11 @@
+//! The chains a conversion reads through, nearest first.
+
+use super::super::styles::{Kind, P, Resolved, StyleSet, Tab};
+use super::super::typed::{Prop, Typed};
+use crate::read::Reader;
+use crate::read::styling::props::Hit;
+use crate::read::values::units::{self, Length};
+use std::rc::Rc;
 
 /// Which kinds of property a layer of a view serves.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -20,8 +28,7 @@ impl<'a> View<'a> {
     pub(crate) fn hit(&self, r: &mut Reader, kind: Kind, p: P) -> Option<Hit> {
         for (layer, (resolved, serves)) in self.layers.iter().enumerate() {
             let applies = match serves {
-                Serves::All => true,
-                Serves::GraphicDefault => true,
+                Serves::All | Serves::GraphicDefault => true,
                 Serves::ParagraphDefault => kind != Kind::Graphic,
             };
             r.style_step();
@@ -93,4 +100,3 @@ impl<'a> View<'a> {
         None
     }
 }
-

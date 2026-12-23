@@ -19,13 +19,14 @@ diacraft-vsdx = { path = "..", features = ["test-support"] }
 diacraft-opc = { path = "../../opc" }
 diacraft-doc = { path = "../../doc" }
 diacraft-sheetxml = { path = "../../sheetxml" }
+diacraft-container = { path = "../../container" }
 # The archives of `src/package.rs`, which is the package builder of `crates/testkit` (the seeds are the packages the tests of this crate build): the same two crates it writes them with.
 # The testkit itself is not a dependency, since it brings the engine.
 flate2 = { version = "1.1.11", default-features = false, features = ["rust_backend"] }
 crc32fast = "1.5.6"
 
 # A workspace of its own: cargo-fuzz needs nightly and sanitizer flags, so this crate stays out of DiaCraft's workspace and its lockfile
-# (`xtask/src/stats.rs` skips a nested `fuzz` folder).
+# (`xtask/src/code/stats.rs` skips a nested `fuzz` folder).
 [workspace]
 
 # The seeds, the properties and the plan of `vsdx_carry` that the targets share.

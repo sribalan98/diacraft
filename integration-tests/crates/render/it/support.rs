@@ -1,5 +1,7 @@
 //! Building documents and reading pixels.
 
+pub(crate) mod meta_build;
+
 use std::time::Duration;
 
 use diacraft_doc::{Cell, CellAddr, Document, RowKey, Value};
@@ -16,7 +18,6 @@ pub struct Pic {
     pub page_h: f64,
 }
 
-#[allow(dead_code)] // Helpers the other test files use.
 impl Pic {
     /// The premultiplied pixel at `(x, y)` paper inches, y up.
     pub fn at(&self, x: f64, y: f64) -> [u8; 4] {
@@ -90,6 +91,8 @@ impl Pic {
     pub fn ink_pixels(&self) -> usize {
         self.r.rgba_premul.chunks(4).filter(|p| p[3] > 0 && (p[0] < 200 || p[1] < 200 || p[2] < 200)).count()
     }
+}
+
 /// A document builder whose root style holds what every real file's does: a solid white fill, a black round line of 0.01 inch, no shadow.
 pub fn base() -> DocBuilder {
     DocBuilder::new().root(|r| {
@@ -185,8 +188,6 @@ pub fn rect(id: u32, x: f64, y: f64, w: f64, h: f64) -> ShapeBuilder {
 /// A cell on the `Geometry` section 0 itself (`NoFill`, `NoLine`, `NoShow`).
 pub fn geom_flag(sb: ShapeBuilder, name: &str, value: &str) -> ShapeBuilder {
     sb.set(CellAddr::in_section("Geometry", Some(0), name), Cell::constant(Value::from_text(value)))
-}
-
 }
 
 fn near(a: u8, b: u8, tol: u8) -> bool {

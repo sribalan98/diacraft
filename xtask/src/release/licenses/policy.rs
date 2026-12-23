@@ -1,6 +1,7 @@
 //! What the licence tool is told by hand: the platforms and programs it covers, and the few places where what a crate says about itself is not enough.
 //!
-//! Every list here is checked against what the tool finds: an entry that matches nothing is an error, so a list cannot go stale unseen.
+//! Every list here is checked against what the tool finds: an entry that matches nothing is an error, so a list cannot go stale unseen. A crate that a list
+//! names and that no build holds is one such entry.
 
 /// The programs DiaCraft ships as downloads (`cargo build --release -p diacraft -p diacraft-cli`).
 pub const PROGRAMS: &[&str] = &["diacraft", "diacraft-cli"];
@@ -52,17 +53,9 @@ pub const SKIPPED_FILES: &[(&str, &str, &str)] =
     &[("petgraph", "assets/images/LICENSE.md", "the licence of a picture in petgraph's documentation, which is not compiled into a program")];
 
 /// Files of a licence outside `deny.toml`'s list that a crate carries inside its own, listed and reviewed, as (crate, file in the crate, what the notices say of it).
-/// The text still goes in the notices, as the licence asks; the check does not fail on it. The sentence is read by the people who get the programs.
-///
-/// `wayland-protocols-plasma` (2026-11-22): the crate is MIT, but the protocol description files its macro turns into Rust code come from
-/// KDE's plasma-wayland-protocols, whose files say LGPL-2.1-or-later. winit's KWin blur support on Linux uses them. AGENTS.md says no LGPL code is
-/// depended on, so this is the owner's to decide (docs/gaps.md): the entry is the notice, not a decision.
-pub const REVIEWED_FILES: &[(&str, &str, &str)] = &[(
-    "wayland-protocols-plasma",
-    "plasma-wayland-protocols/COPYING.LIB",
-    "the text of the GNU Lesser General Public License. The crate's own licence is MIT, but the protocol description files that its macro turns into Rust code \
-     come from KDE's plasma-wayland-protocols, whose files say LGPL-2.1-or-later",
-)];
+/// The text still goes in the notices, as the licence asks; the check does not fail on it. The sentence is read by the people who get the programs. No crate
+/// of the builds carries such a file.
+pub const REVIEWED_FILES: &[(&str, &str, &str)] = &[];
 
 /// Crates that compile C or C++ code into a program (they have a build dependency on `cc` or `cmake`), as (crate, what it compiles and where its notice is).
 /// A crate like that must be listed, so that nobody ships native code without looking at its notices.
@@ -105,11 +98,20 @@ pub struct Output {
     pub language_packs: bool,
 }
 
+/// Each crate that a list here names, with the name of the list.
+pub fn listed_crates() -> Vec<(&'static str, &'static str)> {
+    let native = NATIVE_CODE.iter().map(|(krate, _)| ("NATIVE_CODE", *krate));
+    let skipped = SKIPPED_FILES.iter().map(|(krate, ..)| ("SKIPPED_FILES", *krate));
+    let reviewed = REVIEWED_FILES.iter().map(|(krate, ..)| ("REVIEWED_FILES", *krate));
+    let listed = LISTED_FILES.iter().map(|(krate, _)| ("LISTED_FILES", *krate));
+    native.chain(skipped).chain(reviewed).chain(listed).collect()
+}
+
 /// `text` with the addresses of [`MOVED_ADDRESSES`] brought up to date, every other byte kept.
 pub fn rewrite_addresses(text: &str) -> String {
     MOVED_ADDRESSES.iter().fold(text.to_owned(), |text, (from, to, _)| text.replace(*from, to))
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../unit-tests/xtask/src/release/licenses/policy/tests.rs"]
+mod tests;

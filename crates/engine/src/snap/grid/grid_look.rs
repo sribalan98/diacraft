@@ -1,3 +1,7 @@
+//! The grid of one axis as it is drawn: its finest lines, which are also the lines a drag snaps to, and how they are grouped into majors and levels of subdivision, each of which takes one of the four grays.
+
+use super::{Ladder, Marks};
+
 /// The grid of one axis as it is drawn: its finest lines, which are also the lines a drag snaps to, and how they are grouped into
 /// majors and levels of subdivision, each of which takes one of the four grays.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -34,4 +38,3 @@ impl GridLook {
         }
     }
 }
-

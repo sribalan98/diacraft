@@ -88,4 +88,5 @@ pub fn wanted_base(arrowsize: f64, penwidth: f64) -> f64 {
 }
 
 #[cfg(test)]
+#[path = "../../../unit-tests/crates/dot/src/arrow/tests.rs"]
 mod tests;

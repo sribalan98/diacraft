@@ -6,6 +6,7 @@ use super::*;
 /// than it must** (an unknown element of a newer version that has an attribute of that name is counted), which is the safe side: a part that is thought to name a
 /// blob it does not is copied less often, and one that names a blob is never thought to name none. `None` when there are more than [`MAX_NAMED`]. **Only the tests use it now**: a part is
 /// read as a stream and scanned ([`blobs_named_bytes`]), and the tests hold the scan to what a tree says.
+fn blobs_named(tree: &El) -> Option<Vec<u32>> {
     let mut named: Vec<u32> = Vec::new();
     let mut stack: Vec<&El> = vec![tree];
     while let Some(el) = stack.pop() {
@@ -102,5 +103,9 @@ fn a_part_in_utf_16_is_scanned_as_the_text_it_is() {
 
 #[test]
 fn more_blob_numbers_than_a_package_has_entries_name_no_blobs_the_part_could_be_copied_by() {
+    let named = u32::try_from(MAX_NAMED).unwrap();
+    let many: String = (0..named + 1).map(|i| format!("<b blob=\"{i}\"/>")).collect();
+    assert_eq!(blobs_named_bytes(format!("<a>{many}</a>").as_bytes()), None);
+    let fits: String = (0..named).map(|i| format!("<b blob=\"{i}\"/>")).collect();
     assert_eq!(blobs_named_bytes(format!("<a>{fits}</a>").as_bytes()).map(|v| v.len()), Some(MAX_NAMED));
 }

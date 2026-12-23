@@ -3,8 +3,8 @@
 use std::sync::Arc;
 
 use diacraft_doc::{
-    Cell, CellAddr, CellEdit, DocError, Document, FormulaSlot, Origin, Owner, Resolver, RowKey, ShapeRef, SheetRef, Source, Value, WriteOrigin,
-    WriteOutcome,
+    CachedUnit, Cell, CellAddr, CellEdit, DocError, Document, FormulaSlot, Origin, Owner, Resolver, RowKey, ShapeRef, SheetRef, Source, Value,
+    WriteOrigin, WriteOutcome,
 };
 use diacraft_testkit::build::{DocBuilder, MasterBuilder, PageBuilder, ShapeBuilder, StyleBuilder};
 
@@ -308,7 +308,7 @@ fn held_rows(doc: &Document, at: &SheetRef, section: &diacraft_doc::SectionKey) 
 }
 
 fn cached(text: &str) -> CellEdit {
-    CellEdit::Cached { value: Value::from_text(text), error: None, unit: None }
+    CellEdit::Cached { value: Value::from_text(text), error: None, unit: CachedUnit::Keep }
 }
 
 fn y_of(ix: u32) -> CellAddr {
@@ -352,7 +352,7 @@ fn a_value_or_a_formula_written_to_a_row_the_instance_lacks_gives_it_the_type_as
 
 #[test]
 fn a_row_the_instance_holds_with_no_type_is_given_the_masters_by_the_next_write_to_it() {
-    // A row an older build saved: it has its `IX` and its cell, and no `T`.
+    // A row saved without its `T`: it has its `IX` and its cell.
     let mut doc = box_doc(ShapeBuilder::new(10).master(1).row_inh("Geometry", Some(0), RowKey::Ix(3), "Y", Some("3")));
     let at = shape(&[0]);
     assert_eq!(held_rows(&doc, &at, &geometry()), [(Some(3), None)]);
@@ -548,13 +548,13 @@ fn a_write_of_another_value_to_a_cell_that_holds_its_value_as_text_drops_the_tex
     let at = shape(&[0]);
     let mut doc = doc_with(ShapeBuilder::new(10).set(CellAddr::direct("Value"), held_as_text("Seats left")));
     // The same value again (a result that equals the text): the cell is still the text.
-    let same = CellEdit::Cached { value: Value::from_text("Seats left"), error: None, unit: None };
+    let same = CellEdit::Cached { value: Value::from_text("Seats left"), error: None, unit: CachedUnit::Keep };
     write(&mut doc, &at, "Value", same, WriteOrigin::Evaluation);
     assert_eq!(local(&doc, &at, "Value").and_then(Cell::text), Some("Seats left"));
     // Another value, whatever writes it: the old value's text goes, so a writer gives the value once, as `V`.
     for (name, edit, origin) in [
         ("a value", CellEdit::Value(Value::from_text("Gone")), WriteOrigin::Drawing),
-        ("a result", CellEdit::Cached { value: Value::from_text("Gone"), error: None, unit: None }, WriteOrigin::Evaluation),
+        ("a result", CellEdit::Cached { value: Value::from_text("Gone"), error: None, unit: CachedUnit::Keep }, WriteOrigin::Evaluation),
         (
             "a formula with a result",
             CellEdit::Formula { formula: Arc::new(diacraft_formula_parse("1+1")), value: Some(Value::from_text("Gone")) },
@@ -578,4 +578,18 @@ fn a_write_of_another_value_to_a_cell_that_holds_its_value_as_text_drops_the_tex
     write(&mut doc, &at, "Value", CellEdit::Cell(whole), WriteOrigin::Drawing);
     let cell = local(&doc, &at, "Value").unwrap();
     assert_eq!((cell.value.as_ref().map(Value::text), cell.text()), (Some("Gone"), Some("Seats left")));
+}
+
+/// The write of a result sets the unit it is given, takes the unit away when told to, and leaves the one the cell has otherwise.
+#[test]
+fn a_cached_result_sets_keeps_or_takes_away_the_unit_as_it_is_told() {
+    let mut doc = DocBuilder::new().page(1, PageBuilder::new().shape(ShapeBuilder::new(1).cell_u("Width", "1", "IN"))).build();
+    let at = shape(&[0]);
+    let mut held = Vec::new();
+    for unit in [CachedUnit::Keep, CachedUnit::Set(Arc::from("MM")), CachedUnit::Keep, CachedUnit::Clear] {
+        write(&mut doc, &at, "Width", CellEdit::Cached { value: Value::from_text("2"), error: None, unit }, WriteOrigin::Evaluation);
+        held.push(local(&doc, &at, "Width").and_then(|c| c.unit.as_deref().map(str::to_owned)));
+    }
+    let unit = |u: &str| Some(u.to_owned());
+    assert_eq!(held, [unit("IN"), unit("MM"), unit("MM"), None]);
 }

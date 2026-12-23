@@ -9,11 +9,11 @@ use diacraft_ui_egui::render_worker::bundled_drawer;
 use egui::{Key, Modifiers, vec2};
 use serde_json::json;
 
-use crate::draw_tools::part_caption;
-use crate::editing::{click_at, key, shape_ids, type_text};
-use crate::saving::ctrl;
-use crate::selection_look::painted;
-use crate::stencils::{Textures, paint, save_png};
+use crate::edit::draw::draw_tools::part_caption;
+use crate::edit::select_look::selection_look::painted;
+use crate::edit::text::editing::{click_at, key, shape_ids, type_text};
+use crate::files::saving::ctrl;
+use crate::stencils::stencils::{Textures, paint, save_png};
 use crate::support::{Rest, Window, fast_window_with, press, run_command};
 
 const SPLIT: &str = "ribbon.Insert.TextBoxInsertMenu";

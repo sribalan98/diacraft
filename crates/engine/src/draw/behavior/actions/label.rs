@@ -48,4 +48,5 @@ pub(super) fn read(menu: &str) -> Marked {
 }
 
 #[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/engine/src/draw/behavior/actions/label/tests.rs"]
 mod tests;

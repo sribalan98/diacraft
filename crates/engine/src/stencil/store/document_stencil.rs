@@ -9,9 +9,20 @@
 //! (`Disc.7!`, which finds the instance of `ID` 7 that has no name of its own, of the master whose `NameU` is `Disc`), for a rename that must leave a `NameU`
 //! as it is.
 
-use diacraft_formula::Qualifier;
+mod use_kind;
+mod uses;
+
+use diacraft_doc::{Document, FormulaSlot, Sheet};
 use diacraft_vsdx::{MasterNames, sheet_use_names};
 use serde_json::{Value, json};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
+
+use crate::draw::data_graphic::definition;
+use crate::draw::may_name_by_id;
+use crate::stencil::{MAX_LISTED_MASTERS, MasterEntry, ModelCost, OpenedStencil};
+
+pub(crate) use use_kind::Use;
+pub(crate) use uses::{MAX_SCANNED_SHAPES, Uses};
 
 /// The id of the Document Stencil in `stencil.list` and in every command that takes a stencil.
 pub(crate) const ID: &str = "document";
@@ -113,10 +124,10 @@ pub(crate) fn listing(doc: &Document) -> Value {
 /// Adds to `stems` the stem of each qualifier of the formula `source` that ends in a point and digits, as the calculation reads a qualifier (`diacraft_calc::shape_name_of`). → `false` when the
 /// set is past [`MAX_READ_STEMS`] and a stem was left out.
 fn add_stems(source: &str, stems: &mut HashSet<String>) -> bool {
-    let Ok(spans) = diacraft_formula::reference_spans(source) else { return true };
-    for span in spans {
-        let [Qualifier::Path(segments)] = span.reference.qualifiers.as_slice() else { continue };
-        let Some(whole) = diacraft_calc::shape_name_of(segments) else { continue };
+    let Ok(chains) = diacraft_formula::qualifier_chains(source) else { return true };
+    for chain in chains {
+        let [Some(qualifier)] = chain.as_slice() else { continue };
+        let Some(whole) = diacraft_calc::shape_name_of(&qualifier.path) else { continue };
         let Some((stem, _)) = diacraft_calc::name_and_id(&whole) else { continue };
         if stems.len() >= MAX_READ_STEMS && !stems.contains(stem) {
             return false;
@@ -126,3 +137,6 @@ fn add_stems(source: &str, stems: &mut HashSet<String>) -> bool {
     true
 }
 
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/stencil/store/document_stencil/tests.rs"]
+mod tests;

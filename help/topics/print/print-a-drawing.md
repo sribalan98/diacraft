@@ -13,13 +13,13 @@ The list under Settings chooses what the print holds:
 
 | Choice | Prints |
 |---|---|
-| Print All Pages | Every page in the order of the page tabs, but not a background page on its own or a hidden page. This is the choice when the view opens. |
+| Print All Pages | Every page in the order of the page tabs, but no background page on its own and no hidden page. The view opens on it. |
 | Print Current Page | The page on view. |
 | Current View | The part of the page on view that the window shows. Zoom in on the drawing first to print a part of a page. |
-| Print Selection | The shapes selected, at their places on the page, with nothing else and no background page. It is greyed when nothing is selected. A shape inside a group prints with its group. |
+| Print Selection | The shapes selected, at their places on the page, with no background page. A shape in a group prints with its group. |
 | Custom Print | The pages from the number in Pages to the number in to, counted along the page tabs from 1. |
 
-Pages and to are both 1 when the view opens. Changing either one chooses Custom Print. Raising Pages past to raises to with it, and neither goes past the number of pages the drawing has.
+Print Selection is greyed when nothing is selected. Pages and to are both 1 when the view opens. Changing either one chooses Custom Print. Raising Pages past to raises to with it, and neither goes past the number of pages the drawing has.
 
 The preview follows the choice at once. Use the arrows under it, or [Page Down](key:PageDown) and [Page Up](key:PageUp), to see each sheet.
 
@@ -35,11 +35,28 @@ The preview follows the choice at once. Use the arrows under it, or [Page Down](
 
 Choose **Edit Header & Footer** under Settings. Type text in the Left, Center or Right box of the header or the footer. Leave a box empty to print nothing there.
 
-Use **Insert Field** beside a box to add the sheet number, the number of sheets in the job, the drawing page's name, the file name, the date or the time. DiaCraft fills them in when it prepares the print. The date and time are your computer's local ones, written the way your region writes them: in the United States 12/12/26 or Saturday, December 12, 2026, and 2:05:00 PM. Type &T for the hours and minutes on a 24-hour clock, such as 14:05. A drawing that is not saved yet prints the name Save would give it, such as Drawing1.diacraft. Type two ampersands to print a single ampersand; an ampersand followed by a letter that is not a field, or at the end of the text, prints nothing.
+Use **Insert Field** beside a box to add the sheet number, the number of sheets in the job, the drawing page's name, the file name, the date or the time. DiaCraft fills them in when it prepares the print.
 
-Set the shared font, size and colour. The two margins are distances in inches from the top and bottom edges of the sheet to the text, a quarter of an inch in a new drawing. If needed, the print reserves room for a line there without changing the page setup saved in the drawing. These settings belong to the whole drawing and appear on every printed sheet and in the print preview, not on the drawing canvas. **OK** keeps the changes; **Cancel** leaves them alone.
+- The date and time are your computer's local ones, written the way your region writes them. In the United States that is 12/12/26 or Saturday, December 12, 2026, and 2:05:00 PM.
+- Type &T for the hours and minutes on a 24-hour clock, such as 14:05.
+- A drawing that has no file prints the name Save would give it, such as Drawing1.diacraft.
+- Type two ampersands to print a single ampersand. An ampersand followed by a letter that is not a field, or at the end of the text, prints nothing.
 
-## What is not available yet {#not-yet}
+Set the shared font, size and colour. The two margins are distances in inches from the top and bottom edges of the sheet to the text, a quarter of an inch in a new drawing. The text prints over the drawing and moves neither the margins nor the page.
+
+These settings belong to the whole drawing. They appear on every printed sheet and in the print preview, not on the drawing canvas. **OK** keeps the changes; **Cancel** leaves them alone.
+
+## How a page lands on paper {#sheets}
+
+At 100 %, a page no larger than its paper prints on one sheet, from the paper's top left corner, or centred on the paper when the page says so. Nothing is cut at the margins, but a printer cannot print right to the edges of its paper, so keep what matters a little way in.
+
+A larger page prints on several sheets, left to right and then down. Each sheet holds the paper's full length of the page, and the next one starts that length less the two margins further along. So neighbouring sheets repeat a band as wide as the margins, which helps you tape them together.
+
+An empty sheet prints too. A page fitted to a number of sheets is scaled to fill the inside of those sheets' margins.
+
+When the page and its paper are held different ways, such as a landscape page on portrait paper, the Print view says so under the sheet count. It gives the number of sheets this takes. Page Setup... turns the paper.
+
+## Greyed controls {#not-yet}
 
 These are shown but greyed, and their tips say why:
 
@@ -48,8 +65,12 @@ These are shown but greyed, and their tips say why:
 
 ## Paper and margins {#paper}
 
-The paper and the way it is held belong to each page. The Print view shows them under Paper, and Page Setup... changes them. The margins and the print zoom belong to the page too, but Page Setup cannot change them yet: it shows them as the page holds them.
+The paper and the way it is held belong to each page. The Print view shows them under Paper, and Page Setup... changes them. The margins and the print zoom belong to the page too. Page Setup shows them and does not change them. A new drawing's margins are a quarter of an inch (6.35 mm).
 
 ## Print from a program {#programs}
 
-The command [file.print](cmd:file.print) writes the PDF a printer would be given, and [file.print_preview](cmd:file.print_preview) says what a print puts on paper. Both take `scope`: `all`, `current`, `view`, `selection` or `custom`, with the page, the part in view, the shapes or the first and last page that the scope needs. They never open the Print view. In the window, [print.set](cmd:print.set) makes the same choices as the controls. Read the stored text with [file.print_header_footer](cmd:file.print_header_footer), and edit it with [file.set_print_header_footer](cmd:file.set_print_header_footer).
+The command [file.print](cmd:file.print) writes the PDF a printer would be given, and [file.print_preview](cmd:file.print_preview) says what a print puts on paper. They never open the Print view.
+
+Both take `scope`: `all`, `current`, `view`, `selection` or `custom`. They also take what the scope needs: the page, the part in view, the shapes, or the first and last page.
+
+In the window, [print.set](cmd:print.set) makes the same choices as the controls. Read the stored text with [file.print_header_footer](cmd:file.print_header_footer), and edit it with [file.set_print_header_footer](cmd:file.set_print_header_footer).

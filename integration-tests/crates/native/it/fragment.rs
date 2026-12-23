@@ -289,10 +289,8 @@ fn more_masters_than_a_selection_uses_are_refused() {
         f.document.masters.push(Arc::new(Master { id: 100 + id, ..Master::default() }));
         f.masters.push(MasterIdentity { id: 100 + id, unique_is_unique: false, base_is_unique: false });
     }
-    match fragment::encode(&f) {
-        Err(e) => assert!(matches!(e, FragmentError::TooLarge(_)), "{e}"),
-        Ok(bytes) => assert!(matches!(decode(&bytes), Err(FragmentError::TooLarge(_)))),
-    }
+    let e = fragment::encode(&f).expect_err("refused when it is written");
+    assert!(matches!(e, FragmentError::TooLarge(_)), "{e}");
 }
 
 /// A group of members that together pass the most shapes a copy holds: counted before anything is made of them.
@@ -306,11 +304,29 @@ fn more_shapes_than_a_copy_holds_are_refused() {
     page.shapes = ShapeList::from_vec(vec![Arc::new(group)]);
     doc.pages.push(Arc::new(page));
     let f = Fragment { document: doc, bounds: [0.0, 0.0, 1.0, 1.0], entries: vec![Entry::default()], masters: vec![], source: None };
-    match fragment::encode(&f) {
-        Err(e) => assert!(matches!(e, FragmentError::TooLarge(_)), "{e}"),
-        Ok(bytes) => assert!(matches!(decode(&bytes), Err(FragmentError::TooLarge(_)))),
+    let e = fragment::encode(&f).expect_err("refused when it is written");
+    assert!(matches!(e, FragmentError::TooLarge(_)), "{e}");
+}
+
+/// Every picture is a part of the fragment's package, and a reader takes at most 20,000 parts.
+#[test]
+fn a_copy_that_is_written_can_be_pasted_however_many_pictures_it_shows() {
+    let shapes: Vec<Arc<Shape>> = (1..=20_000_u32)
+        .map(|id| {
+            let bytes: Arc<[u8]> = Arc::from([&[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A][..], &id.to_le_bytes()[..]].concat());
+            Arc::new(pictured(id, &media(&format!("media/image{id}.png"), &bytes)))
+        })
+        .collect();
+    let entries = vec![Entry::default(); shapes.len()];
+    let mut doc = Document::empty();
+    let mut page = Page::new(1, "Clipboard");
     page.shapes = ShapeList::from_vec(shapes);
     doc.pages.push(Arc::new(page));
+    let f = Fragment { document: doc, bounds: [0.0, 0.0, 1.0, 1.0], entries, masters: vec![], source: None };
+    if let Ok(bytes) = fragment::encode(&f)
+        && let Err(e) = decode(&bytes)
+    {
+        panic!("the copy was written, and a paste of it is refused: {e}");
     }
 }
 
@@ -427,8 +443,8 @@ fn the_web_page_s_copy_names_no_file_and_is_the_same_shapes() {
     assert_eq!(fragment::without_source(&padded).unwrap(), web, "only the fragment, not what follows it");
 }
 
-/// The owner's ruling of 2026-12-05: a version-1 fragment, which only builds of 0.2.6 before its release wrote, is refused as one this build does not
-/// know, by a paste, by the read of the source and by the web page's copy alike. A source of length 0 is no source.
+/// A version-1 fragment, which only unreleased builds wrote, is refused as one this build does not know, by a paste, by the read of the source and by
+/// the web page's copy alike. A source of length 0 is no source.
 #[test]
 fn version_one_is_refused() {
     let (meta, package) = split(&encoded());

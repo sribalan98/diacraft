@@ -1,6 +1,6 @@
 //! The fuzz target `graphml_open` of `crates/engine/fuzz` run here: its law (`fuzz/src/graph.rs`, which `external_fuzzed` includes) held to crafted files and to files made of the format's elements.
 
-use crate::external_fuzzed::law::graph as law;
+use crate::io::clipboard::external_fuzzed::law::graph as law;
 
 #[test]
 fn the_law_holds_for_crafted_files() {
@@ -27,6 +27,7 @@ fn the_law_holds_for_a_file_whose_damage_has_a_long_name() {
 }
 
 #[test]
+#[expect(clippy::cast_possible_truncation, reason = "the round's kind is 0 to 4 and a byte is the state's low bits")]
 fn the_law_holds_for_files_made_of_the_formats_elements() {
     let mut state = 0x2545_F491_4F6C_DD1D_u64;
     for round in 0..600_usize {

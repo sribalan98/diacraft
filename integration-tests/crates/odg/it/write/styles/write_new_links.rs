@@ -1,4 +1,4 @@
-//! Item 3: a new shape whose three links name one style sheet ("a VSDX shape whose three links name one style sheet is written
+//! A new shape whose three links name one style sheet ("a VSDX shape whose three links name one style sheet is written
 //! with an automatic style whose `style:parent-style-name` is that style's name and which sets only the shape's local cells"). The shape a person dropped after a theme was
 //! written on the root with the theme's look as constants, which no variant moves; now it names the `Theme` style as its parent and reads back with the links, so that it follows
 //! the theme after the file is opened again. Each case saves a model, reads the bytes back with the reader and compares, and saves again, which must be no edit.
@@ -8,13 +8,13 @@ use std::sync::Arc;
 use diacraft_doc::{Links, Shape};
 use diacraft_odg::{Limits, WriteError, read};
 
-use crate::drawing::Drawing;
-use crate::write_core::{Open, custom, open, open_bytes, part, real};
-use crate::write_new::{a_line, connector, push_shape, rectangle};
-use crate::write_styles_new::style_sheet;
+use crate::support::drawing::Drawing;
+use crate::write::plan::write_core::{Open, custom, open, open_bytes, part, real};
+use crate::write::shapes::write_new::{a_line, connector, push_shape, rectangle};
+use crate::write::styles::write_styles_new::style_sheet;
+
 /// Makes a new shape of one kind on the given links.
 type MakeShape = Box<dyn Fn(Links) -> Shape>;
-
 
 fn all(id: u32) -> Links {
     Links { line: Some(id), fill: Some(id), text: Some(id) }
@@ -156,7 +156,7 @@ fn drawing_whose_styles_is(empty: bool) -> Open {
             *bytes = drawing.styles_xml().replace("<office:styles></office:styles>", "<office:styles/>").into_bytes();
         }
     }
-    let o = open_bytes(crate::build::package(crate::build::DRAWING, files));
+    let o = open_bytes(crate::support::build::package(crate::support::build::DRAWING, files));
     assert_eq!(part(&o.bytes, "styles.xml").contains("<office:styles/>"), empty);
     o
 }
@@ -214,4 +214,34 @@ fn a_marker_and_a_style_sheet_added_to_office_styles_are_one_edit_in_the_order_t
             assert!(!again.edited && again.bytes == saved.bytes, "{why}: a second save is no edit");
         }
     }
+}
+
+/// A new shape, line and connector whose line and fill are on a graphic style of the file and whose text is on a paragraph style of the file: each names the first as the parent of its
+/// graphic style and the second as the parent of its paragraph style, and the file reads back with the links the model has.
+#[test]
+fn a_new_shape_whose_text_is_on_a_paragraph_style_names_it_from_its_paragraph_style() {
+    let drawing = Drawing::a4()
+        .common(r#"<style:style style:name="Box" style:family="graphic"/><style:style style:name="Lead" style:family="paragraph"/>"#)
+        .page(&custom("s1", "1cm"));
+    let mut o = open(&drawing);
+    let id = |name: &str| o.doc.styles.iter().find(|s| s.name_u.as_deref() == Some(name)).unwrap().id;
+    let links = Links { line: Some(id("Box")), fill: Some(id("Box")), text: Some(id("Lead")) };
+    let first = o.index.next_id(0).unwrap();
+    push_shape(&mut o.doc, on(rectangle(first, "Rectangle.1", (2.0, 3.0, 4.0, 2.0)), links));
+    push_shape(&mut o.doc, on(a_line(first + 1), links));
+    push_shape(&mut o.doc, on(connector(first + 2, (2.0, 20.0, 9.0, 21.0)), links));
+    let saved = real(&o.doc, &o.bytes, &o.index).unwrap_or_else(|e| panic!("not saved: {e}"));
+    let content = part(&saved.bytes, "content.xml");
+    for (parent, count) in [("Box", 3), ("Lead", 3)] {
+        assert_eq!(content.matches(&format!("style:parent-style-name=\"{parent}\"")).count(), count, "{parent}: {content}");
+    }
+    let (back, report) = read(&saved.bytes, &Limits::default()).unwrap();
+    assert_eq!(report.warnings, Vec::<String>::new());
+    let shapes: Vec<&Arc<Shape>> = back.pages.get(0).unwrap().shapes.iter().collect();
+    for new in &shapes[1..] {
+        assert_eq!(links_of(new), (links.line, links.fill, links.text));
+    }
+    let reread = open_bytes(saved.bytes.clone());
+    let again = real(&reread.doc, &reread.bytes, &reread.index).unwrap();
+    assert!(!again.edited && again.bytes == saved.bytes, "a second save is no edit");
 }

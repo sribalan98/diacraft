@@ -6,7 +6,7 @@
 use diacraft_doc::{CellAddr, RowKey, Shape};
 use diacraft_odg::TEXT_OBJECT_ROW;
 
-use crate::drawing::{Drawing, cell_at, only};
+use crate::support::drawing::{Drawing, cell_at, only};
 
 /// The text of the `User.ODFTextObject.Value` cell of a shape, when it has one.
 fn marked(s: &Shape) -> Option<String> {

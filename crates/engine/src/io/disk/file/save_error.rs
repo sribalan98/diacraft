@@ -1,3 +1,8 @@
+//! Why a file was not written.
+
+use std::fmt;
+use std::path::{Path, PathBuf};
+
 /// Why a file was not written.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SaveError {
@@ -106,6 +111,7 @@ pub fn write_target(target: &Path, bytes: &[u8]) -> Result<(), SaveError> {
     // judged. **A link that stands at the name by now is refused** (`Refusal::Swapped`), and never written through: the answer of `save_target` is never a link (the drawing's own file,
     // reached by a link, is the file the link leads to), so a link here was put there since.
     let real = crate::file_access::allow_entry(target, crate::file_access::Access::Write).map_err(SaveError::Refused)?;
+    diacraft_prefs::written(craft_atomic::atomic_write(&real, bytes)).map_err(|e| classify_save(&e))
 }
 
 /// [`save_target`] and then [`write_target`]: what a save to `path` does.
@@ -114,3 +120,6 @@ pub fn save_file(path: &Path, bytes: &[u8], own: Option<&Path>) -> Result<(), Sa
     write_target(&target, bytes)
 }
 
+#[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/engine/src/io/disk/file/save_error/tests.rs"]
+mod tests;

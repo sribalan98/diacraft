@@ -45,6 +45,7 @@ fn screen(w: f32, h: f32) -> Rect {
     Rect::from_min_size(Pos2::ZERO, vec2(w, h))
 }
 
+/// In a window with room for it the panel is 836 × 470 points at 1, 1.5, 2 and 3 pixels to the point, never larger in a larger
 /// window; at one pixel to the point it is the copy's own pixels, and above one it is more pixels than the copy, so it is drawn from the cover.
 #[test]
 fn the_panel_is_836_by_470_points_at_every_density_and_drawn_from_the_cover_above_one_pixel_to_the_point() {
@@ -68,6 +69,7 @@ fn in_a_small_window_the_panel_shrinks_to_fit_at_one_and_at_two_pixels_to_the_po
         let small = panel_size(screen(w, h));
         assert!(small.x <= w - 2.0 * MARGIN && small.y <= h - 2.0 * MARGIN, "{w} × {h}: {small:?}");
         assert!(small.x < ART_SIZE.x && small.y < ART_SIZE.y, "{w} × {h}: smaller than the picture, never larger: {small:?}");
+        assert!((small.x - (w - 2.0 * MARGIN)).abs() < 1e-3 || (small.y - (h - 2.0 * MARGIN)).abs() < 1e-3, "{w} × {h}: as large as fits: {small:?}");
         assert!((small.x / small.y - ART_SIZE.x / ART_SIZE.y).abs() < 1e-4, "{w} × {h}: the picture keeps its shape");
     }
     let small = panel_size(screen(480.0, 320.0));
@@ -134,6 +136,7 @@ fn the_zone_is_inside_the_picture_and_has_room() {
     const {
         assert!(TEXT_ZONE[0] >= 0.0 && TEXT_ZONE[1] >= 0.0 && TEXT_ZONE[2] <= ART_SIZE.x && TEXT_ZONE[3] <= ART_SIZE.y);
         assert!(TEXT_ZONE[2] - TEXT_ZONE[0] >= 200.0 && TEXT_ZONE[3] - TEXT_ZONE[1] >= 108.0);
+        // The zone ends as far above the picture's bottom edge as it starts from its left edge.
         assert!(ART_SIZE.y - TEXT_ZONE[3] == TEXT_ZONE[0]);
         assert!(LEGAL_ZONE[0] == TEXT_ZONE[0] && LEGAL_ZONE[3] < TEXT_ZONE[1]);
     }

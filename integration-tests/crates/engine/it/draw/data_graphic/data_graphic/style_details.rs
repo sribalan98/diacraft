@@ -6,8 +6,8 @@ use diacraft_engine::Session;
 use serde_json::{Value as Json, json};
 
 use super::{doc, shape, user_of};
-use crate::edit::drop_shape;
-use crate::native_common::Dir;
+use crate::draw::shapes::edit::drop_shape;
+use crate::support::native_common::Dir;
 use crate::{blank_session, check_session, run};
 
 /// A rectangle with the Shape Data fields Progress and Target, which are numbers, and Status, which is words.

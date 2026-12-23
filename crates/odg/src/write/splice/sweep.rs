@@ -1,11 +1,29 @@
+//! One pass over the source, or over a unit of it.
+
+use super::super::{WriteError, WriteWork};
+use crate::limits::Limits;
+use crate::write::splice::Edit;
+use crate::write::splice::What;
 
 /// The deepest a moved unit inside a moved unit is followed: the container's depth cap with room to spare.
 const MOST_NESTING: usize = 256;
+
+/// The words of a refusal of a name or text that holds a character XML 1.0 does not allow (written as it is, such a character would make a file that
+/// does not open).
+pub(crate) const WORDS_XML_CHAR: &str = "a name or text with a character XML 1.0 does not allow (a control character other than tab, line feed and carriage return, or U+FFFE or U+FFFF): the file would not open";
+
+/// One pass over the source, or over a unit of it.
+pub(super) struct Sweep<'a> {
+    pub(super) source: &'a [u8],
+    pub(super) edits: &'a [Edit],
+    pub(super) units: &'a [(usize, usize)],
+    pub(super) limits: &'a Limits,
 }
 
 impl Sweep<'_> {
     /// Copies the source from `lo` to `hi` into `out` with the edits made in it: those that start at `lo` or `hi` too, unless `inside`, which
     /// is a unit's payload (its edits are the ones of its own bytes: an insertion at its edges is another place's, and so is the unit's own taking out).
+    pub(super) fn run(&self, lo: usize, hi: usize, inside: bool, depth: usize, out: &mut Vec<u8>, work: &mut WriteWork) -> Result<(), WriteError> {
         if depth > MOST_NESTING {
             return Err(WriteError::Mismatch("moved units nest deeper than elements do"));
         }
@@ -67,9 +85,14 @@ impl Sweep<'_> {
 fn put(out: &mut Vec<u8>, bytes: &[u8]) -> Result<(), WriteError> {
     out.try_reserve(bytes.len()).map_err(|_| WriteError::Limit { what: "memory for a part", max: bytes.len() as u64 })?;
     out.extend_from_slice(bytes);
+    Ok(())
+}
 
 /// Whether `text` holds a character XML 1.0 does not allow, by the rule the reader's own parser applies.
 pub(crate) fn has_bad_char(text: &str) -> bool {
     diacraft_container::xml::first_bad_char(text).is_some()
 }
 
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/odg/src/write/splice/sweep/tests.rs"]
+mod tests;

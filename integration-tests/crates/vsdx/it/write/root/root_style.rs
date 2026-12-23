@@ -23,6 +23,13 @@ use diacraft_vsdx::{OriginalBytes, WriteOptions, Written, read, write_with};
 use crate::read_ok;
 
 const NOW: i64 = 1_700_000_000;
+const TABLE: &str = include_str!("root_style.tsv");
+
+fn rows_for(case: &str, count: usize) -> Vec<diacraft_testkit_base::tsv::Row> {
+    let rows: Vec<_> = diacraft_testkit_base::tsv::rows(TABLE).into_iter().filter(|row| row.get("case") == case).collect();
+    assert_eq!(rows.len(), count, "{case}");
+    rows
+}
 
 fn write_new(doc: &Document) -> Written {
     write_with(doc, None, &WriteOptions { now: Some(NOW), ..WriteOptions::default() }).unwrap_or_else(|e| panic!("{e}"))
@@ -66,19 +73,8 @@ fn has_section(style: &El, name: &str) -> bool {
 /// The root a new drawing held before a change: the flags, a fill, a line, the middle, the margins and a `Character` row with a size and a colour.
 fn old_root() -> Style {
     let mut sheet = Sheet::default();
-    for (name, value) in [
-        ("EnableLineProps", "1"),
-        ("EnableFillProps", "1"),
-        ("EnableTextProps", "1"),
-        ("FillPattern", "1"),
-        ("LinePattern", "1"),
-        ("LineWeight", "0.01"),
-        ("VerticalAlign", "1"),
-        ("LeftMargin", "0.05555556"),
-        ("RightMargin", "0.05555556"),
-        ("TopMargin", "0.05555556"),
-        ("BottomMargin", "0.05555556"),
-    ] {
+    for row in rows_for("old_root", 11) {
+        let (name, value) = (row.get("name"), row.get("value"));
         sheet.cells.insert(CellName::new(name), Cell::constant(Value::from_text(value)));
     }
     let mut row = Row { ix: Some(0), ..Row::default() };
@@ -98,32 +94,6 @@ fn drawing_with_old_root() -> Document {
     doc
 }
 
-/// The cells of the `Paragraph` row 0 of the root style of a new drawing, them but for `TextPosAfterBullet`, which a reader takes as 0 when it is missing.
-const PARAGRAPH: [(&str, &str); 12] = [
-    ("Bullet", "0"),
-    ("BulletFont", "0"),
-    ("BulletFontSize", "-1"),
-    ("BulletStr", ""),
-    ("Flags", "0"),
-    ("HorzAlign", "1"),
-    ("IndFirst", "0"),
-    ("IndLeft", "0"),
-    ("IndRight", "0"),
-    ("SpAfter", "0"),
-    ("SpBefore", "0"),
-    ("SpLine", "-1.2"),
-];
-
-/// The cells whose absence a reader takes as 0 where the program assumes another value, with that value.
-const READING: [(&str, &str, &str); 6] = [
-    ("Paragraph", "HorzAlign", "1"),
-    ("Paragraph", "SpLine", "-1.2"),
-    ("Paragraph", "BulletFontSize", "-1"),
-    ("Character", "FontScale", "1"),
-    ("Character", "ComplexScriptSize", "-1"),
-    ("", "DefaultTabStop", "0.5"),
-];
-
 fn reading_cell(root: &El, section: &str, name: &str) -> Option<String> {
     if section.is_empty() { direct(root).get(name).cloned() } else { row0(root, section)?.get(name).cloned() }
 }
@@ -134,7 +104,8 @@ fn reading_cell(root: &El, section: &str, name: &str) -> Option<String> {
 fn a_new_drawing_is_written_with_a_paragraph_row_in_its_root_style() {
     let root = root_of(&write_new(&Document::new_blank()).bytes);
     let paragraph = row0(&root, "Paragraph").expect("style 0 holds a Paragraph section with a row IX 0");
-    for (name, value) in PARAGRAPH {
+    for row in rows_for("paragraph", 12) {
+        let (name, value) = (row.get("name"), row.get("value"));
         assert_eq!(paragraph.get(name).map(String::as_str), Some(value), "Paragraph row 0, {name}");
     }
 }
@@ -143,17 +114,8 @@ fn a_new_drawing_is_written_with_a_paragraph_row_in_its_root_style() {
 fn a_new_drawings_root_style_holds_the_whole_text_block_and_the_cells_of_the_first_run() {
     let root = root_of(&write_new(&Document::new_blank()).bytes);
     let block = direct(&root);
-    for (name, value) in [
-        ("LeftMargin", "0.05555556"),
-        ("RightMargin", "0.05555556"),
-        ("TopMargin", "0.05555556"),
-        ("BottomMargin", "0.05555556"),
-        ("VerticalAlign", "1"),
-        ("DefaultTabStop", "0.5"),
-        ("TextBkgnd", "0"),
-        ("TextBkgndTrans", "0"),
-        ("TextDirection", "0"),
-    ] {
+    for row in rows_for("block", 9) {
+        let (name, value) = (row.get("name"), row.get("value"));
         assert_eq!(block.get(name).map(String::as_str), Some(value), "{name}");
     }
     let character = row0(&root, "Character").expect("a Character row 0");
@@ -192,7 +154,8 @@ fn a_new_drawings_root_style_reads_back_as_the_model_it_was_written_from() {
 fn a_drawing_of_an_earlier_build_gets_the_cells_whose_absence_reads_otherwise_when_it_is_written_from_the_model() {
     let written = write_new(&drawing_with_old_root());
     let root = root_of(&written.bytes);
-    for (section, name, value) in READING {
+    for row in rows_for("reading", 6) {
+        let (section, name, value) = (row.get("section"), row.get("name"), row.get("value"));
         assert_eq!(reading_cell(&root, section, name).as_deref(), Some(value), "{section} {name}");
     }
     // Only those: a cell that reads as assumed when it is left out is not written.
@@ -220,7 +183,8 @@ fn the_model_writers_own_plan_gives_the_same_cells_and_gives_the_callers_root_ba
     let doc = held_drawing_with_old_root();
     let written = write_new(&doc);
     let root = root_of(&written.bytes);
-    for (section, name, value) in READING {
+    for row in rows_for("reading", 6) {
+        let (section, name, value) = (row.get("section"), row.get("name"), row.get("value"));
         assert_eq!(reading_cell(&root, section, name).as_deref(), Some(value), "{section} {name}");
     }
     assert_eq!(written.document.style(0).map(|s| &s.sheet), doc.style(0).map(|s| &s.sheet), "the baseline's root is the caller's own");
@@ -292,7 +256,7 @@ fn a_drawing_read_from_a_package_is_written_from_the_model_with_the_root_the_fil
 
 #[test]
 fn a_drawing_read_from_a_package_whose_root_is_the_one_diacraft_made_before_is_written_as_it_is() {
-    // The sparse root an older DiaCraft made, behind a package: nothing is owed to what an older DiaCraft wrote before 1.0.0 (owner, 2026-12-05), so it is the file's own root like any other.
+    // The sparse root behind a package is the file's own root like any other: nothing is owed to what DiaCraft wrote before 1.0.0.
     let (mut doc, _) = read_ok(&sparse_package());
     doc.styles = SharedVec::from_vec(vec![Arc::new(old_root())]);
     assert!(doc.vsdx.as_deref().is_some_and(|held| !held.holds_windows_alone()), "the drawing holds a package");

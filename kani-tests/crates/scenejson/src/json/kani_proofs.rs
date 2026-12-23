@@ -1,3 +1,13 @@
+//! Kani proofs of the bounded lexical pass of the scene JSON reader on hostile bytes: `string_end` and `value_end` over **every** input of up to
+//! eight bytes and from **every** start, the bracket count of `value_end` over every input of up to six bytes (eight runs out of memory), and
+//! `capped_string` over every input of up to eight bytes with no backslash and every cap (ten runs out of memory), and over `\u` escapes of every
+//! value.
+//!
+//! **Not proved here:** `object` and `preflight` (they decode with `serde_json`; `object`'s walk is `array`'s with a key and a colon before each
+//! value); `array`'s walk (past 600 s over eight bytes and over six; each value ends where `value_end` says, which is proved); `capped_string` with a
+//! backslash anywhere (past 600 s over ten bytes and over eight, as each law calls it twice); the depth cap of 64 in `value_end` and `preflight`
+//! (eight bytes open at most eight brackets; the cap is one comparison after each opening one); that brackets pair by kind (`value_end` counts depth
+//! only, so `[}` ends a value, as a cover shows; `preflight` refuses such a scene through `serde_json` before any walk).
 use super::*;
 
 /// The first `n` bytes of `all`, for a length `n` of the checker's choosing, so that a harness covers every input up to `N` bytes.

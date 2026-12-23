@@ -1,21 +1,19 @@
-//! The findings of the first CodeRabbit pass of 0.2.6 on the engine's container, swimlane and drop code (`s1-00` of the triage record). Each test names its finding. The
-//! lengths are paper inches on a page of the default scale, where they are the cells' own.
+//! The engine's container, swimlane and drop code. The lengths are paper inches on a page of the default scale, where they are the cells' own.
 
 use diacraft_doc::{Cell, CellAddr, Document, Owner, Resolver, RowKey, SheetRef, Value};
 use diacraft_engine::Session;
 use diacraft_engine::draw::container::title_member;
 use serde_json::{Value as Json, json};
 
-use crate::container::{add_container, ties};
-use crate::edit::{doc, drop_shape, id_of, num};
-use crate::odg_build::Dir;
-use crate::swimlane::{codes, ids, made, structure, user_text};
+use crate::draw::container::container::{add_container, ties};
+use crate::draw::container::swimlane::{codes, ids, made, structure, user_text};
+use crate::draw::shapes::edit::{doc, drop_shape, id_of, num};
+use crate::support::odg_build::Dir;
 use crate::{blank_session, check_session, run, snapshot};
 
 /// The paper-inch length of a flowchart lane's title strip, 10 mm.
 const LANE_STRIP: f64 = 10.0 / 25.4;
 
-// ---- #15: a lane insert styles the new lane alone -------------------------------------------------------------------------------------------------------------
 // ---- helpers ------------------------------------------------------------------------------------------------------------------------------------------------
 
 /// Writes a cell of the shape `id` (a member of a group too) of page 1, as a file would hold it: `sheet.set_cell` adds no `User` row.
@@ -73,6 +71,7 @@ fn frame_of(r: &Json) -> u32 {
     u32::try_from(r["frame"].as_u64().unwrap()).unwrap()
 }
 
+// ---- a lane insert styles the new lane alone -------------------------------------------------------------------------------------------------------------
 
 /// A person's own colour, fill and strip on a lane and a title colour on the frame, which a later insert must leave alone.
 fn paint(s: &mut Session, frame: u32, lane: u32) {
@@ -92,7 +91,7 @@ fn assert_painted(s: &Session, frame: u32, lane: u32, after: &str) {
 
 #[test]
 fn inserting_a_lane_leaves_the_frame_and_the_other_lanes_as_they_are() {
-    // s1-00 #15 (a lane added to a styled structure takes its look; nothing else of it does).
+    // A lane added to a styled structure takes its look; nothing else of it does.
     let (mut s, r) = made("horizontal");
     let (frame, lanes) = (frame_of(&r), ids(&r["lanes"]));
     paint(&mut s, frame, lanes[0]);
@@ -112,7 +111,7 @@ fn inserting_a_lane_leaves_the_frame_and_the_other_lanes_as_they_are() {
 
 #[test]
 fn inserting_a_separator_leaves_the_frame_and_the_lanes_as_they_are() {
-    // s1-00 #15: a separator splits a phase; no lane is restyled. With no phases, the first separator makes their list, which takes the inside's fill.
+    // A separator splits a phase; no lane is restyled. With no phases, the first separator makes their list, which takes the inside's fill.
     let (mut s, r) = made("horizontal");
     let (frame, lanes) = (frame_of(&r), ids(&r["lanes"]));
     paint(&mut s, frame, lanes[0]);
@@ -134,11 +133,11 @@ fn inserting_a_separator_leaves_the_frame_and_the_lanes_as_they_are() {
     assert!(near(num(doc(&s), list, "FillPattern"), 1.0));
 }
 
-// ---- #14: a dropped structure's strip keeps its length ---------------------------------------------------------------------------------------------------------
+// ---- a dropped structure's strip keeps its length ---------------------------------------------------------------------------------------------------------
 
 #[test]
 fn a_lane_inserted_into_a_dropped_swimlane_keeps_the_strips_length() {
-    // s1-00 #14 (`drop_scale::built_in_fit`): a structure dropped on a 1:4 page is drawn at the master's own inches, its strip 10 mm of them.
+    // `drop_scale::built_in_fit`: a structure dropped on a 1:4 page is drawn at the master's own inches, its strip 10 mm of them.
     let mut s = blank_session();
     run(&mut s, "page.scale", json!({"paper": 1.0, "drawing": 4.0}));
     let dropped = run(&mut s, "shape.drop", json!({"master": "xfunc.swimlane", "stencil": "cross-functional", "page": 1, "x": 4.0, "y": 5.0}));
@@ -153,7 +152,7 @@ fn a_lane_inserted_into_a_dropped_swimlane_keeps_the_strips_length() {
     }
 }
 
-// ---- #4: a plain list takes containers one after another -------------------------------------------------------------------------------------------------------
+// ---- a plain list takes containers one after another -------------------------------------------------------------------------------------------------------
 
 /// A rectangle typed `List` that holds nothing: a list nothing lays out.
 fn plain_list(s: &mut Session) -> u32 {
@@ -164,7 +163,7 @@ fn plain_list(s: &mut Session) -> u32 {
 
 #[test]
 fn a_plain_list_takes_a_second_typed_container_and_stays_a_plain_list() {
-    // s1-00 #4: a list a call puts containers in does not turn into a list of lanes.
+    // A list a call puts containers in does not turn into a list of lanes.
     let mut s = blank_session();
     let list = plain_list(&mut s);
     let a = add_container(&mut s, json!({"x": 2.0, "y": 3.0, "width": 1.5, "height": 1.0}));
@@ -188,11 +187,11 @@ fn a_plain_list_takes_a_second_typed_container_and_stays_a_plain_list() {
     assert_eq!(run(&mut back, "container.add_member", json!({"ids": [c], "container": list}))["joined"], json!([{"shape": c, "container": list}]));
 }
 
-// ---- #9: Margins passes over a lane on a locked layer ----------------------------------------------------------------------------------------------------------
+// ---- Margins passes over a lane on a locked layer ----------------------------------------------------------------------------------------------------------
 
 #[test]
 fn margins_of_a_frame_pass_over_a_lane_on_a_locked_layer() {
-    // s1-00 #9: the registry checks the shapes named; a lane the frame reaches is passed over, and noted.
+    // The registry checks the shapes named; a lane the frame reaches is passed over, and noted.
     let (mut s, r) = made("horizontal");
     let (frame, lanes) = (frame_of(&r), ids(&r["lanes"]));
     run(&mut s, "layer.add", json!({"name": "Frozen"}));
@@ -208,7 +207,7 @@ fn margins_of_a_frame_pass_over_a_lane_on_a_locked_layer() {
     check_session(&s).unwrap();
 }
 
-// ---- #7: the heading side it already has -------------------------------------------------------------------------------------------------------------------------
+// ---- the heading side it already has -------------------------------------------------------------------------------------------------------------------------
 
 /// A container of the style `style`, and the member of its group (the container itself for an older style) whose fill a person changes.
 fn styled_container(s: &mut Session, style: &str) -> (u32, u32) {
@@ -221,7 +220,7 @@ fn styled_container(s: &mut Session, style: &str) -> (u32, u32) {
 
 #[test]
 fn choosing_the_heading_side_a_container_has_changes_nothing() {
-    // s1-00 #7: `side=top` on a container whose heading is at the top draws nothing again, keeps a person's fill and makes no undo step; for a design and for an older style.
+    // `side=top` on a container whose heading is at the top draws nothing again, keeps a person's fill and makes no undo step; for a design and for an older style.
     for style in ["marsh-header", "tint"] {
         let mut s = blank_session();
         let (c, part) = styled_container(&mut s, style);
@@ -238,7 +237,7 @@ fn choosing_the_heading_side_a_container_has_changes_nothing() {
     }
 }
 
-// ---- #3, #10: a person's formula survives a change of design -----------------------------------------------------------------------------------------------------
+// ---- a person's formula survives a change of design -----------------------------------------------------------------------------------------------------
 
 /// A container of the design `marsh-header` and its title member.
 fn designed(s: &mut Session) -> (u32, u32) {
@@ -254,7 +253,7 @@ fn rgb_formula(hex: &str) -> String {
 
 #[test]
 fn a_title_colour_formula_that_gives_the_designs_ink_is_kept_by_another_design() {
-    // s1-00 #3 (a colour a person chose stays). The design writes its ink as a constant, so a formula is the person's, saved value or none.
+    // A colour a person chose stays. The design writes its ink as a constant, so a formula is the person's, saved value or none.
     for saved in [true, false] {
         let mut s = blank_session();
         let (c, title) = designed(&mut s);
@@ -269,7 +268,7 @@ fn a_title_colour_formula_that_gives_the_designs_ink_is_kept_by_another_design()
 
 #[test]
 fn a_margin_formula_equal_to_the_designs_padding_is_kept_by_another_design() {
-    // s1-00 #10: the padding the design writes is a constant; a formula of the same length is the person's.
+    // The padding the design writes is a constant; a formula of the same length is the person's.
     let mut s = blank_session();
     let (c, title) = designed(&mut s);
     let mut want = Vec::new();
@@ -287,11 +286,11 @@ fn a_margin_formula_equal_to_the_designs_padding_is_kept_by_another_design() {
     }
 }
 
-// ---- #12: a title field that reads its own cells is not moved onto the container -------------------------------------------------------------------------------
+// ---- a title field that reads its own cells is not moved onto the container -------------------------------------------------------------------------------
 
 #[test]
 fn a_designed_container_whose_title_reads_its_own_cells_is_refused_an_older_style() {
-    // s1-00 #12: `container.style` refuses to move a heading that reads its holder's own cells, in both directions.
+    // `container.style` refuses to move a heading that reads its holder's own cells, in both directions.
     let mut s = blank_session();
     let (c, title) = designed(&mut s);
     run(&mut s, "text.insert_field", json!({"id": title, "category": "geometry", "field": "width"}));
@@ -306,11 +305,11 @@ fn a_designed_container_whose_title_reads_its_own_cells_is_refused_an_older_styl
     run(&mut s, "container.style", json!({"ids": [c], "style": "reed-sleeve"}));
 }
 
-// ---- #16: a text margin cell is no margin ----------------------------------------------------------------------------------------------------------------------
+// ---- a text margin cell is no margin ----------------------------------------------------------------------------------------------------------------------
 
 #[test]
 fn a_lanes_text_margin_cell_is_no_margin_and_the_default_stands() {
-    // s1-00 #16: the reference's cell is read only where it holds a number, and a lane has no other margin.
+    // The reference's cell is read only where it holds a number, and a lane has no other margin.
     let (mut s, r) = made("horizontal");
     let lane = ids(&r["lanes"])[0];
     put(&mut s, lane, &user_addr("msvSDContainerMargin"), text_row("none"));
@@ -319,11 +318,11 @@ fn a_lanes_text_margin_cell_is_no_margin_and_the_default_stands() {
     assert!(near(info["containers"][0]["margin"].as_f64().unwrap(), 0.25), "{info}");
 }
 
-// ---- #17: a style row that is a formula with no saved value ---------------------------------------------------------------------------------------------------
+// ---- a style row that is a formula with no saved value ---------------------------------------------------------------------------------------------------
 
 #[test]
 fn words_typed_on_a_bar_are_white_when_the_style_row_is_an_unsaved_formula() {
-    // s1-00 #17. DiaCraft writes the row as a constant text; a hand-made file may hold a formula and no value.
+    // DiaCraft writes the row as a constant text; a hand-made file may hold a formula and no value.
     let (s, r) = made("horizontal");
     let frame = frame_of(&r);
     let mut model = doc(&s).clone();
@@ -335,11 +334,10 @@ fn words_typed_on_a_bar_are_white_when_the_style_row_is_an_unsaved_formula() {
     assert_eq!(colour_of(doc(&s), frame, &char_colour()).as_deref(), Some("#ffffff"));
 }
 
-// ---- #11: DoNotContain wherever it comes ------------------------------------------------------------------------------------------------------------------------
+// ---- DoNotContain wherever it comes ------------------------------------------------------------------------------------------------------------------------
 
 #[test]
 fn a_shape_whose_do_not_contain_comes_after_32_categories_is_refused() {
-    // s1-00 #11.
     let mut s = blank_session();
     let shape = drop_shape(&mut s, "rectangle", 2.0, 8.0);
     let words: Vec<String> = (1..=32).map(|n| format!("c{n}")).chain(std::iter::once("DoNotContain".to_owned())).collect();
@@ -351,11 +349,11 @@ fn a_shape_whose_do_not_contain_comes_after_32_categories_is_refused() {
     assert_eq!(snapshot(&s), before);
 }
 
-// ---- #13: a title block frame is not snapped off the middle of its page --------------------------------------------------------------------------------------
+// ---- a title block frame is not snapped off the middle of its page --------------------------------------------------------------------------------------
 
 #[test]
 fn a_page_sized_frame_dropped_by_a_guide_stays_on_the_middle_of_the_page() {
-    // s1-00 #13. The guide stands 0.04 in past the right edge the master's box would have had round the drop point.
+    // The guide stands 0.04 in past the right edge the master's box would have had round the drop point.
     let mut s = blank_session();
     const MASTER_WIDTH: f64 = 8.267_716_535_433_072;
     run(&mut s, "snap.set", json!({"ruler": false, "grid": false, "guides": true}));
@@ -368,4 +366,81 @@ fn a_page_sized_frame_dropped_by_a_guide_stays_on_the_middle_of_the_page() {
     assert!(near(pin, width / 2.0), "the frame stands on the middle of the page: PinX {pin}, Width {width}: {out}");
     assert_eq!((out["snap"]["dx"].as_f64(), out["snap"]["dy"].as_f64()), (Some(0.0), Some(0.0)), "{out}");
     check_session(&s).unwrap();
+}
+
+/// A group made of two classes holds what the classes hold: it stands over none of their items, and a move of it moves them.
+#[test]
+fn a_group_of_two_classes_goes_with_the_items_the_classes_hold() {
+    use crate::draw::container::classifier_lists::{dropped, items};
+
+    let mut s = blank_session();
+    let first = dropped(&mut s, "uml-class.class", 2.0, 6.0);
+    let second = dropped(&mut s, "uml-class.class", 6.0, 6.0);
+    let held: Vec<u32> = [first, second].into_iter().flat_map(|class| items(&mut s, class)).collect();
+    assert_eq!(held.len(), 6, "the fixture: two classes of three items");
+    let bottoms = |s: &Session| -> Vec<f64> { held.iter().map(|id| diacraft_engine::draw::shape_corners(doc(s), 1, *id).unwrap()[0].1).collect() };
+    let before = bottoms(&s);
+    let group = run(&mut s, "shape.group", json!({"ids": [first, second]}))["id"].clone();
+    run(&mut s, "shape.move", json!({"ids": [group], "dx": 0.0, "dy": 1.0}));
+    let risen: Vec<f64> = bottoms(&s).iter().zip(&before).map(|(now, was)| now - was).collect();
+    assert!(risen.iter().all(|by| (by - 1.0).abs() < 1.0e-6), "the group went up by 1, and the items by {risen:?}");
+}
+
+/// A container that stands in a lane holds its shapes inside it when the flowchart turns.
+#[test]
+fn a_container_in_a_lane_holds_its_shapes_inside_it_when_the_flowchart_turns() {
+    use crate::draw::container::container::{boxed, members};
+
+    let (mut s, r) = made("horizontal");
+    let frame = u32::try_from(r["frame"].as_u64().unwrap()).unwrap();
+    let small = |s: &mut Session, x: f64| id_of(&run(s, "shape.draw", json!({"page": 1, "tool": "rectangle", "points": [[x, 5.5], [x + 0.5, 5.8]]})));
+    let (a, b) = (small(&mut s, 2.5), small(&mut s, 5.0));
+    let inner = id_of(&run(&mut s, "container.add", json!({"ids": [a, b]})));
+    run(&mut s, "swimlane.orientation", json!({"id": frame, "orientation": "vertical"}));
+    assert_eq!(members(&mut s, inner), [a, b], "it still holds the two");
+    let outer = boxed(doc(&s), inner);
+    for id in [a, b] {
+        let held = boxed(doc(&s), id);
+        let inside = held.0 >= outer.0 && held.1 >= outer.1 && held.2 <= outer.2 && held.3 <= outer.3;
+        assert!(inside, "shape {id} at {held:?} is outside its container at {outer:?}");
+    }
+}
+
+/// A class that stands in a lane keeps its items one under another when the flowchart turns.
+#[test]
+fn a_class_in_a_lane_keeps_its_items_one_under_another_when_the_flowchart_turns() {
+    use crate::draw::container::classifier_lists::{at, dropped, items};
+
+    let mut s = blank_session();
+    let made = run(&mut s, "swimlane.create", json!({"lanes": 2, "phases": 0, "x": 1.0, "y": 8.0, "length": 6.0, "thickness": 3.0}));
+    let class = dropped(&mut s, "uml-class.class", 4.0, 6.5);
+    let held = items(&mut s, class);
+    assert_eq!(held.len(), 3, "the fixture: a class of three items");
+    let stacked = |s: &Session| {
+        held.windows(2).all(|pair| at(s, pair[1]).3 <= at(s, pair[0]).1 + 1.0e-6 && (at(s, pair[1]).0 - at(s, pair[0]).0).abs() < 1.0e-6)
+    };
+    assert!(stacked(&s), "the fixture: one under another");
+    run(&mut s, "swimlane.orientation", json!({"id": made["frame"], "orientation": "vertical"}));
+    assert_eq!(items(&mut s, class), held);
+    let places: Vec<_> = held.iter().map(|id| at(&s, *id)).collect();
+    assert!(stacked(&s), "the items of the class at {places:?}, the class at {:?}", at(&s, class));
+}
+
+/// A lane's label turned, by itself or with the whole flowchart, leaves the lane the line its style draws on every edge.
+#[test]
+fn a_lane_keeps_the_edge_line_of_its_style_when_its_label_turns() {
+    use crate::draw::container::swimlane::{EDGE, cell_text};
+
+    for turn in ["swimlane.orientation", "swimlane.rotate_label"] {
+        let (mut s, r) = made("horizontal");
+        let lanes = ids(&r["lanes"]);
+        let was: Vec<f64> = lanes.iter().map(|lane| num(doc(&s), *lane, "LineWeight")).collect();
+        let params = if turn == "swimlane.orientation" { json!({"id": lanes[0], "orientation": "vertical"}) } else { json!({"ids": lanes}) };
+        run(&mut s, turn, params);
+        for (lane, weight) in lanes.iter().zip(was) {
+            assert_eq!(cell_text(doc(&s), *lane, "LineColor"), EDGE, "{turn}: the colour of lane {lane}'s edges");
+            let now = num(doc(&s), *lane, "LineWeight");
+            assert!((now - weight).abs() < 1e-9, "{turn}: lane {lane}'s edges were {weight} in thick and are {now}");
+        }
+    }
 }

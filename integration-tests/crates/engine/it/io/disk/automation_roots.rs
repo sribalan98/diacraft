@@ -11,8 +11,8 @@ use diacraft_engine::file_access::{self, AutomationRoots};
 use diacraft_engine::{EngineError, OpenProblem, Session};
 use serde_json::{Value, json};
 
-use crate::pictures::real_png;
-use crate::stencil_open::stencil_bytes;
+use crate::draw::pictures::pictures::real_png;
+use crate::stencil::store::stencil_open::stencil_bytes;
 use crate::{blank_session, run, snapshot};
 
 /// A folder holding `read` (the read root), `write` (the write root) and `outside`, each with the files the commands read: a drawing, a stencil, a template and a picture. The files outside
@@ -60,7 +60,7 @@ impl World {
 
     /// Runs `work` with the roots in force.
     fn confined<T>(&self, work: impl FnOnce() -> T) -> T {
-        file_access::confine(Some(&self.roots), work)
+        file_access::confine_automation(Some(&self.roots), work)
     }
 }
 
@@ -243,18 +243,22 @@ fn a_root_of_one_kind_grants_nothing_of_the_other() {
     let reads = AutomationRoots::new(&[&w.base.join("read")], &[]).unwrap().unwrap();
     let mut s = session();
     let before = snapshot(&s);
-    let e = file_access::confine(Some(&reads), || s.execute("file.save_as", &json!({"path": w.p("write/x.diacraft")}))).unwrap_err().to_string();
+    let e = file_access::confine_automation(Some(&reads), || s.execute("file.save_as", &json!({"path": w.p("write/x.diacraft")})))
+        .unwrap_err()
+        .to_string();
     assert!(e.contains("not granted") && e.contains("--automation-write-root"), "{e}");
     assert_eq!(snapshot(&s), before);
     assert!(
-        file_access::confine(Some(&reads), || s.execute("stencil.open", &json!({"path": w.p("read/stencil.vssx")}))).is_ok(),
+        file_access::confine_automation(Some(&reads), || s.execute("stencil.open", &json!({"path": w.p("read/stencil.vssx")}))).is_ok(),
         "the read root reads"
     );
     let writes = AutomationRoots::new(&[], &[&w.base.join("write")]).unwrap().unwrap();
-    let e = file_access::confine(Some(&writes), || s.execute("stencil.open", &json!({"path": w.p("write/stencil.vssx")}))).unwrap_err().to_string();
+    let e = file_access::confine_automation(Some(&writes), || s.execute("stencil.open", &json!({"path": w.p("write/stencil.vssx")})))
+        .unwrap_err()
+        .to_string();
     assert!(e.contains("not granted") && e.contains("--automation-read-root"), "{e}");
     assert!(
-        file_access::confine(Some(&writes), || s.execute("file.save_as", &json!({"path": w.p("write/ok.diacraft")}))).is_ok(),
+        file_access::confine_automation(Some(&writes), || s.execute("file.save_as", &json!({"path": w.p("write/ok.diacraft")}))).is_ok(),
         "the write root writes"
     );
 }
@@ -318,4 +322,24 @@ fn a_refusal_changes_nothing_and_a_command_after_it_works() {
         assert_eq!(snapshot(&s), before);
     }
     w.confined(|| s.execute("file.save_as", &json!({"path": w.p("write/after.vsdx")}))).unwrap();
+}
+
+/// `stencil.open` and `stencil.save_as` look for an open stencil by the file a path leads to, before they read or write it: a path that automation may not reach is refused before
+/// that look. A stencil the person has open is asked for by a share's name of the same file (`//dir` names a local folder on Unix), which the look would find.
+#[cfg(unix)]
+#[test]
+fn a_stencil_is_not_looked_for_on_a_share_before_it_is_refused() {
+    let w = World::new();
+    let mut s = blank_session();
+    let file = w.p("outside/stencil.vssx");
+    run(&mut s, "stencil.open", json!({"path": file}));
+    let by_share = format!("/{file}");
+    for roots in [None, Some(&w.roots)] {
+        for (command, params) in [("stencil.open", json!({"path": by_share})), ("stencil.save_as", json!({"stencil": "basic", "path": by_share}))] {
+            let answer = file_access::confine_automation(roots, || s.execute(command, &params));
+            let error = answer.map_or_else(|e| e.to_string(), |found| format!("not refused: {found}"));
+            assert!(error.contains("automation path rejected"), "{command}, roots {}: {error}", roots.is_some());
+        }
+    }
+    assert_eq!(w.bytes("outside/stencil.vssx"), Some(stencil_bytes()), "the file is as it was");
 }

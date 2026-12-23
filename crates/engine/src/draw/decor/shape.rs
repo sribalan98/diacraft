@@ -1,13 +1,21 @@
-//! How a design is drawn: lengths that follow the page, and the shape each piece becomes (`docs/editing-commands.md`, "Page designs").
+//! How a design is drawn: lengths that follow the page, and the shape each piece becomes (`docs/commands/themes.md`, "Page designs").
 //!
 //! A design is drawn on a logical page of 400 by 300 units. One unit, `U`, is `MIN(PageWidth/400, PageHeight/300)` of the page the design is put on, so a share of the page's width or height
 //! stretches with the page and a fixed number of units (a stroke, a title band, a cut corner) grows with the smaller of the two. Every length of every shape is a formula of the page's own cells,
 //! so a page that changes size draws the design again with nothing rewritten.
 
+mod ink;
+mod len;
+
+pub use ink::Ink;
+
+pub(super) use len::Len;
+
 use std::sync::Arc;
 
 use diacraft_doc::{Cell, CellName, Links, Row, Section, Shape, ShapeType, Sheet, Text, TextPart, Value};
 
+use crate::draw::rows::sum_of;
 use crate::stencil::number_text;
 
 /// The width of the logical page a design is drawn on, in units.
@@ -19,29 +27,6 @@ const UNIT: &str = "MIN(ThePage!PageWidth/400,ThePage!PageHeight/300)";
 /// `U` times this is a length on paper (strokes and text): the page's scale divided out.
 const PAPER: &str = "ThePage!PageScale/ThePage!DrawingScale";
 
-    fn cell(self) -> Cell {
-pub(super) struct Len {
-    pub w: f64,
-    pub h: f64,
-    pub u: f64,
-}
-
-impl Len {
-    pub(super) const fn new(w: f64, h: f64, u: f64) -> Len {
-        Len { w, h, u }
-    }
-
-    pub(super) fn plus(self, other: Len) -> Len {
-        Len::new(self.w + other.w, self.h + other.h, self.u + other.u)
-    }
-
-    pub(super) fn minus(self, other: Len) -> Len {
-        self.plus(other.times(-1.0))
-    }
-
-    pub(super) fn times(self, k: f64) -> Len {
-    pub(super) fn value(self, page: (f64, f64)) -> f64 {
-    fn cell(self, page: (f64, f64)) -> Cell {
 /// The size of a title's letters, in logical units.
 const TITLE_SIZE: f64 = 13.0;
 /// The room beside a title's letters, in logical units.
@@ -162,6 +147,8 @@ pub(super) struct TitleWords {
     pub parts: Vec<TextPart>,
     /// The `Field` section the fields of the words read.
     pub fields: Option<Arc<Section>>,
+}
+
 impl Places {
     fn x(&self, x: Co) -> Cell {
         formula_cell(&[(x.f, "Width"), (x.u, UNIT)], x.f * self.size.0 + x.u * self.unit).with_unit("IN")
@@ -181,25 +168,11 @@ pub(super) fn unit_of(page: (f64, f64)) -> f64 {
 
 /// A cell holding the sum of `coefficient × reference` over `terms`, those whose coefficient is not 0; a constant 0 when there is none.
 fn formula_cell(terms: &[(f64, &str)], value: f64) -> Cell {
-    let mut formula = String::new();
-    for (k, reference) in terms {
-        let k_text = number_text(*k);
-        if k_text == "0" {
-            continue;
-        }
-        let (sign, magnitude) = k_text.strip_prefix('-').map_or(("+", k_text.as_str()), |m| ("-", m));
-        if !formula.is_empty() || sign == "-" {
-            formula.push_str(sign);
-        }
-        formula.push_str(reference);
-        if magnitude != "1" {
-            formula.push('*');
-            formula.push_str(magnitude);
-        }
-    }
     let value = Value::from_text(&number_text(value));
-    if formula.is_empty() { Cell::constant(value) } else { Cell::with_formula(&formula, Some(value)) }
+    let Some(formula) = sum_of(terms) else { return Cell::constant(value) };
+    Cell::with_formula(&formula, Some(value))
 }
+
 /// A share of the box.
 pub(super) const fn at(f: f64) -> Co {
     Co { f, u: 0.0 }
@@ -209,7 +182,6 @@ pub(super) const fn at(f: f64) -> Co {
 pub(super) const fn past(f: f64, u: f64) -> Co {
     Co { f, u }
 }
-
 
 fn cell_f(value: f64) -> Cell {
     Cell::constant(Value::from_text(&number_text(value)))
@@ -404,8 +376,6 @@ pub(super) fn piece_shape(id: u32, piece: &Piece, mark: &str, page: (f64, f64), 
     }
     sheet.sections.push(Arc::new(mark_section(mark)));
     shape
-}
-
 }
 
 /// The title shape: words in a box with no fill and no line, in the ink and place of the design.

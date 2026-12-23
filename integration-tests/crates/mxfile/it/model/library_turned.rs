@@ -11,45 +11,48 @@ use diacraft_mxfile::{Limits, Read, library, read};
 const ANNOTATION_1: &str = "shape=mxgraph.flowchart.annotation_1;align=left;html=1;whiteSpace=wrap;";
 const ANNOTATION_2: &str = "shape=mxgraph.flowchart.annotation_2;align=left;html=1;whiteSpace=wrap;";
 
+const VECTORS: &str = include_str!("library_turned.tsv");
+
 /// One way a file may turn an annotation, and the frame the reader makes of it: the keys, the frame's size in inches, `Angle` and `TxtAngle` in degrees, and whether `FlipX` and
 /// `FlipY` are set.
 type Frame = (&'static str, (f64, f64), f64, f64, (bool, bool));
 
-const FRAMES: [Frame; 14] = [
-    // A box 100 by 60 px, each direction.
-    ("", (1.0, 0.6), 0.0, 0.0, (false, false)),
-    ("direction=south;", (0.6, 1.0), -90.0, 90.0, (false, false)),
-    ("direction=west;", (1.0, 0.6), 180.0, 180.0, (false, false)),
-    ("direction=north;", (0.6, 1.0), 90.0, -90.0, (false, false)),
-    // With `rotation`, which adds to the direction's turn.
-    ("direction=west;rotation=30;", (1.0, 0.6), 150.0, 180.0, (false, false)),
-    ("direction=south;rotation=30;", (0.6, 1.0), -120.0, 90.0, (false, false)),
-    ("direction=north;rotation=30;", (0.6, 1.0), 60.0, -90.0, (false, false)),
-    // The two flips change places for `south` and `north`, and a label's turn counts the other way round under one flip.
-    ("direction=south;flipV=1;", (0.6, 1.0), -90.0, -90.0, (true, false)),
-    ("direction=south;flipH=1;", (0.6, 1.0), -90.0, -90.0, (false, true)),
-    ("direction=west;flipH=1;", (1.0, 0.6), 180.0, 180.0, (true, false)),
-    ("direction=north;flipH=1;", (0.6, 1.0), 90.0, 90.0, (false, true)),
-    ("direction=south;flipH=1;flipV=1;", (0.6, 1.0), -90.0, 90.0, (true, true)),
-    ("direction=west;flipV=1;flipH=1;", (1.0, 0.6), 180.0, 180.0, (true, true)),
-    ("direction=north;flipV=1;", (0.6, 1.0), 90.0, 90.0, (true, false)),
-];
-
-/// One label place of and the pins the reader gives it for each of `east`, `south`, `west` and `north`.
+/// One place of a label and the pins the reader gives it for each of `east`, `south`, `west` and `north`.
 type Place = (&'static str, [(&'static str, &'static str); 4]);
 
-const PLACES: [Place; 4] = [
-    ("labelPosition=right;", [("Width*1.5", "Height*0.5"), ("Width*0.5", "Height*1.5"), ("-Width*0.5", "Height*0.5"), ("Width*0.5", "-Height*0.5")]),
-    ("labelPosition=left;", [("-Width*0.5", "Height*0.5"), ("Width*0.5", "-Height*0.5"), ("Width*1.5", "Height*0.5"), ("Width*0.5", "Height*1.5")]),
-    (
-        "verticalLabelPosition=top;",
-        [("Width*0.5", "Height*1.5"), ("-Width*0.5", "Height*0.5"), ("Width*0.5", "-Height*0.5"), ("Width*1.5", "Height*0.5")],
-    ),
-    (
-        "verticalLabelPosition=bottom;",
-        [("Width*0.5", "-Height*0.5"), ("Width*1.5", "Height*0.5"), ("Width*0.5", "Height*1.5"), ("-Width*0.5", "Height*0.5")],
-    ),
-];
+fn leak(text: &str) -> &'static str {
+    Box::leak(text.to_owned().into_boxed_str())
+}
+
+// A box 100 by 60 px, each direction.
+// With `rotation`, which adds to the direction's turn.
+// The two flips change places for `south` and `north`, and a label's turn counts the other way round under one flip.
+fn frames() -> Vec<Frame> {
+    diacraft_testkit_base::tsv::rows(VECTORS)
+        .into_iter()
+        .filter(|r| r.get("case") == "frames")
+        .map(|r| (leak(r.get("keys")), (r.f64("w"), r.f64("h")), r.f64("angle"), r.f64("text_angle"), (r.bool("flip_x"), r.bool("flip_y"))))
+        .collect()
+}
+
+fn places() -> Vec<Place> {
+    diacraft_testkit_base::tsv::rows(VECTORS)
+        .into_iter()
+        .filter(|r| r.get("case") == "places")
+        .map(|r| {
+            let pin = |n: &str| (leak(r.get(&format!("pin{n}_x"))), leak(r.get(&format!("pin{n}_y"))));
+            (leak(r.get("keys")), [pin("0"), pin("1"), pin("2"), pin("3")])
+        })
+        .collect()
+}
+
+fn flip_cases(case: &str) -> Vec<(&'static str, &'static str, &'static str)> {
+    diacraft_testkit_base::tsv::rows(VECTORS)
+        .into_iter()
+        .filter(|r| r.get("case") == case)
+        .map(|r| (leak(r.get("keys")), leak(r.get("pin_x")), leak(r.get("pin_y"))))
+        .collect()
+}
 
 fn model(cells: &str) -> String {
     format!(
@@ -107,7 +110,7 @@ fn close(a: f64, b: f64, what: &str) {
 /// the page: its middle is the cell's.
 #[test]
 fn dlib_v23_a_turned_annotation_has_the_turned_frame() {
-    for (keys, (w, h), angle, text_angle, (flip_x, flip_y)) in FRAMES {
+    for (keys, (w, h), angle, text_angle, (flip_x, flip_y)) in frames() {
         let shape = only(&format!("{ANNOTATION_1}{keys}"), "Check the totals", 100.0, 60.0);
         close(num(&shape, "Width").unwrap_or(f64::NAN), w, &format!("{keys} Width"));
         close(num(&shape, "Height").unwrap_or(f64::NAN), h, &format!("{keys} Height"));
@@ -140,7 +143,7 @@ fn dlib_r29_the_stand_ins_block_in_the_turned_frame_is_the_cells_box() {
 /// block's size changes `Width` and `Height` about for `south` and `north`.
 #[test]
 fn dlib_v27_a_label_beside_a_turned_annotation_has_the_pin_of_its_side_in_the_frame() {
-    for (keys, pins) in PLACES {
+    for (keys, pins) in places() {
         for (way, (pin_x, pin_y)) in ["", "direction=south;", "direction=west;", "direction=north;"].into_iter().zip(pins) {
             let shape = only(&format!("{ANNOTATION_2}{keys}{way}"), "Note", 50.0, 100.0);
             assert_eq!(formula(&shape, "TxtPinX").as_deref(), Some(pin_x), "{keys}{way} TxtPinX");
@@ -211,7 +214,7 @@ fn dlib_v31_two_rows_of_the_key_table_turn() {
     }
 }
 
-/// The owner's ruling (a): draw.io's older `or` is DiaCraft's Summing Junction (a circle with two diagonals) and its `summing_function` is DiaCraft's Or
+/// Draw.io's older `or` is DiaCraft's Summing Junction (a circle with two diagonals) and its `summing_function` is DiaCraft's Or
 /// (a circle with an upright cross); the newer `or_2` and `summing_junction` are as before.
 #[test]
 fn dlib_v33_or_and_summing_function_are_the_masters_with_their_own_pictures() {
@@ -229,20 +232,10 @@ fn label_pins(keys: &str, w: f64, h: f64) -> (Option<String>, Option<String>, f6
     (formula(&shape, "TxtPinX"), formula(&shape, "TxtPinY"), deg(&shape, "TxtAngle"))
 }
 
-/// The owner's ruling (a): a flip does not move a label, so a flipped shape's pins are mirrored back.
+/// A flip does not move a label, so a flipped shape's pins are mirrored back.
 #[test]
 fn v65_a_flip_does_not_move_a_label_beside_its_shape() {
-    for (keys, pin_x, pin_y) in [
-        ("labelPosition=right;align=left;", "Width*1.5", "Height*0.5"),
-        ("labelPosition=right;align=left;flipH=1;", "-Width*0.5", "Height*0.5"),
-        ("labelPosition=right;align=left;flipV=1;", "Width*1.5", "Height*0.5"),
-        ("labelPosition=right;align=left;flipH=1;flipV=1;", "-Width*0.5", "Height*0.5"),
-        ("labelPosition=left;align=right;flipH=1;", "Width*1.5", "Height*0.5"),
-        ("verticalLabelPosition=bottom;verticalAlign=top;", "Width*0.5", "-Height*0.5"),
-        ("verticalLabelPosition=bottom;verticalAlign=top;flipV=1;", "Width*0.5", "Height*1.5"),
-        ("verticalLabelPosition=top;verticalAlign=bottom;flipV=1;", "Width*0.5", "-Height*0.5"),
-        ("verticalLabelPosition=bottom;verticalAlign=top;flipH=1;", "Width*0.5", "-Height*0.5"),
-    ] {
+    for (keys, pin_x, pin_y) in flip_cases("v65_a_flip_does_not_move_a_label_beside_its_shape") {
         let (x, y, _) = label_pins(keys, 100.0, 60.0);
         assert_eq!((x.as_deref(), y.as_deref()), (Some(pin_x), Some(pin_y)), "{keys}");
     }

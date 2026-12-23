@@ -10,8 +10,9 @@
 
 use diacraft_container::xml::{El, Node, parse, write_element};
 use diacraft_doc::{Cell, CellName, Cells, MAX_CELLS_PER_CONTAINER, MAX_ROWS_PER_SECTION, MAX_SECTIONS_PER_SHEET};
-use diacraft_sheetxml::build::{cell_attrs, sheet_only_el};
+use diacraft_sheetxml::build::sheet_only_el;
 use diacraft_sheetxml::patch::patch_sheet_children;
+use diacraft_sheetxml::test_support::cell_attrs;
 use diacraft_sheetxml::{Caps, Cx, PatchError, Scope, SheetReader, Vocabulary, Warnings, cells_delta};
 use libfuzzer_sys::fuzz_target;
 

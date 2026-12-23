@@ -1,3 +1,5 @@
+//! One `Paragraph` row's cells and the `Tabs` row beside it, resolved.
+
 /// One tab stop of a `Tabs` row: where, and how text sits on it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TabStop {
@@ -18,7 +20,7 @@ pub struct ParaFormat {
     pub bullet_size: f64,
     /// `BulletStr`: replaces the table's mark when not empty.
     pub bullet_string: String,
-    /// `Flags`: 1 is right to left, anything else is left to right. A right-to-left paragraph mirrors its indents, alignment, bullet and tab stops
+    /// `Flags`: 1 is right to left, anything else is left to right. A right-to-left paragraph mirrors its indents, alignment, bullet and tab stops:
     /// `ind_left` is then the indent on the right, `ind_right` the one on the left, and `halign` 0 puts a line against the right.
     pub flags: u8,
     /// `HorzAlign`: 0 left, 1 centred, 2 right, 3 justified, 4 force-justified; 6 to 8 justify as 3, anything else reads as 1. In a right-to-left paragraph 0 is

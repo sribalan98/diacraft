@@ -1,4 +1,4 @@
-use crate::{native_common::Dir, run, session_with_history, snapshot};
+use crate::{run, session_with_history, snapshot, support::native_common::Dir};
 use diacraft_engine::Session;
 use diacraft_testkit::scenejson::{encoded, rect};
 use serde_json::json;
@@ -302,13 +302,14 @@ fn freehand_native_roundtrip_retains_vector_resizing() {
 
 #[test]
 fn embedded_images_survive_writers_and_render() {
-    use diacraft_testkit::scenejson_media::{b64, jpeg, png};
+    use diacraft_testkit::mxfile::base64;
+    use diacraft_testkit::scenejson_media::{jpeg, png};
     for (mime, bytes) in [("image/png", png()), ("image/jpeg", jpeg())] {
         let dir = Dir::new();
         let mut e = rect("image", 0., 0., 96., 96.);
         e["type"] = json!("image");
         e["fileId"] = json!("pic");
-        let scene=serde_json::to_vec(&json!({"type":"excalidraw","version":2,"elements":[e],"files":{"pic":{"mimeType":mime,"dataURL":format!("data:{mime};base64,{}",b64(&bytes))}}})).unwrap();
+        let scene=serde_json::to_vec(&json!({"type":"excalidraw","version":2,"elements":[e],"files":{"pic":{"mimeType":mime,"dataURL":format!("data:{mime};base64,{}",base64(&bytes))}}})).unwrap();
         let path = dir.write("image.json", &scene);
         let mut s = Session::new();
         run(&mut s, "file.open", json!({"path":path}));
@@ -424,6 +425,7 @@ fn mixed_scene_has_one_model_with_expected_notes_and_relationships() {
     assert_eq!(std::fs::read(path).unwrap(), bytes);
 }
 
+#[expect(clippy::cast_possible_truncation, reason = "the blended channel divided by 255 stays 0 to 255")]
 fn exported_scene_pixels(elements: &[serde_json::Value]) -> (u32, u32, Vec<u8>) {
     let dir = Dir::new();
     let path = dir.write("review.json", &encoded(elements));
@@ -480,8 +482,8 @@ fn review_transparent_text_leaves_no_visible_glyphs() {
 fn review_inactive_frame_conversion_keeps_native_world_pose_after_group_and_reopen() {
     let dir = Dir::new();
     let mut s = crate::blank_session();
-    let a = run(&mut s, "shape.drop", json!({"master":"rectangle","page":1,"x":4.,"y":4.}))["id"].as_u64().unwrap() as u32;
-    let b = run(&mut s, "shape.drop", json!({"master":"ellipse","page":1,"x":7.,"y":6.}))["id"].as_u64().unwrap() as u32;
+    let a = u32::try_from(run(&mut s, "shape.drop", json!({"master":"rectangle","page":1,"x":4.,"y":4.}))["id"].as_u64().unwrap()).unwrap();
+    let b = u32::try_from(run(&mut s, "shape.drop", json!({"master":"ellipse","page":1,"x":7.,"y":6.}))["id"].as_u64().unwrap()).unwrap();
     run(&mut s, "sheet.set_cell", json!({"id":a,"cell":"PinX","formula":"IF(TRUE,4,PNTX(PAR(PNT(0,0))))"}));
     run(&mut s, "sheet.set_cell", json!({"id":a,"cell":"PinY","formula":"IF(TRUE,4,PNTY(LOC(PNT(0,0))))"}));
     let corners = |s: &Session| diacraft_engine::draw::shape_corners(s.document().unwrap(), 1, a).unwrap();
@@ -562,7 +564,7 @@ fn duplicated_coloured_pages_resize_their_backgrounds_independently() {
     let mut s = Session::new();
     run(&mut s, "file.open", json!({"path":path}));
     run(&mut s, "page.size", json!({"page":1,"width":2.5,"height":3.5}));
-    let copy = run(&mut s, "page.duplicate", json!({"id":1}))["id"].as_u64().unwrap() as u32;
+    let copy = u32::try_from(run(&mut s, "page.duplicate", json!({"id":1}))["id"].as_u64().unwrap()).unwrap();
     run(&mut s, "page.size", json!({"page":1,"width":1.,"height":1.}));
     fn background_size(s: &Session, page: u32) -> (f64, f64) {
         let back = &s.document().unwrap().background_chain(page)[0];
@@ -701,7 +703,7 @@ fn renaming_pages_cannot_steal_a_copied_background() {
     run(&mut s, "page.rename", json!({"id":id,"name":"Copied"}));
     run(&mut s, "page.rename", json!({"id":1,"name":name}));
     run(&mut s, "page.size", json!({"page":id,"width":4.5,"height":5.5}));
-    assert_eq!(colour_width(&s, id as u32), 4.5);
+    assert_eq!(colour_width(&s, u32::try_from(id).unwrap()), 4.5);
 }
 #[test]
 fn a_glued_route_label_keeps_its_attachment_when_both_targets_move() {
@@ -754,7 +756,7 @@ fn deep_leaf_moves_do_not_pay_for_unmoved_ancestor_prefixes() {
 fn region_child(locale: &str) -> String {
     let exe = std::env::current_exe().expect("the path of this test binary");
     let out = std::process::Command::new(&exe)
-        .args(["--exact", "scenejson_open::units_under_a_system_region", "--ignored", "--nocapture", "--test-threads=1"])
+        .args(["--exact", "io::formats::scenejsonfile::scenejson_open::units_under_a_system_region", "--ignored", "--nocapture", "--test-threads=1"])
         .env("LC_ALL", locale)
         .env("LC_MEASUREMENT", "")
         .env("DIACRAFT_NO_PREFS", "1")
@@ -873,6 +875,11 @@ fn an_older_scene_opens_with_its_corners_font_label_and_ends() {
 }
 
 #[test]
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "the sampled point is a positive share of the picture's width and height"
+)]
 fn a_part_of_an_ellipse_is_drawn_as_a_wedge() {
     let mut e = rect("pie", 0., 0., 192., 192.);
     e["type"] = json!("ellipse");

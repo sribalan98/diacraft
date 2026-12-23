@@ -1,3 +1,10 @@
+//! The result of a save.
+
+use crate::WriteWork;
+use crate::index::ShapeIndex;
+use crate::write::SaveNote;
+use std::fmt;
+
 /// The result of a save.
 #[derive(Clone)]
 pub struct Written {
@@ -11,6 +18,7 @@ pub struct Written {
     /// What the save said.
     pub notes: Vec<SaveNote>,
     /// Whether the model had changed: an unedited save is the original, copied. It says nothing of the media type: a save as the other kind
+    /// ([`WriteOptions::variant`](crate::write::WriteOptions::variant)) of a model that did not change is no edit, and the package it gives is the original's but for the two
     /// statements of the media type.
     pub edited: bool,
     /// What the save cost.

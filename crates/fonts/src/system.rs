@@ -1,16 +1,12 @@
 //! Reading the font folders of the machine: the seam that keeps the file system out of the web build.
 //!
-//! On every target but `wasm32` this lists the platform's font folders and catalogues the font files under them. On `wasm32`
-//! there is no file system to read, so both functions give nothing, and a browser shell supplies faces through
-//! [`FontDb::add_font_data`](crate::FontDb::add_font_data) instead. Everything the folders can make us do is capped: how
-//! deep to go, how many entries to look at, how many faces to keep, how many bytes to read of one file, and how long the whole scan
-//! may run ([`SCAN_TIME`]). A scan that runs out of time keeps what it has and logs one line.
+//! On every target but `wasm32` this lists the platform's font folders and catalogues the font files under them; on `wasm32` both functions give nothing, and a
+//! browser shell supplies faces through [`FontDb::add_font_data`](crate::FontDb::add_font_data). Everything the folders can make us do is capped: the depth, the
+//! entries, the faces kept, the bytes read of one file, and the time of the whole scan ([`SCAN_TIME`]), past which it keeps what it has and logs one line.
 //!
-//! **A folder on a mount that hangs still hangs**: the time is checked between system calls, and a call that never returns is not
-//! interrupted. Building the database is therefore work for a thread that is not the user interface's.
-//!
-//! The folder lists are adapted from DeckCraft's `crates/fonts/src/fontdb.rs` (`docs/provenance.md`), without the folders that
-//! belong to Microsoft Office and without reading fontconfig's configuration.
+//! **A folder on a mount that hangs still hangs**: the time is checked between system calls, so building the database is work for a thread that is not the
+//! user interface's. The folder lists are adapted from DeckCraft's `crates/fonts/src/fontdb.rs` (`docs/provenance.md`), without the folders that belong to
+//! Microsoft Office and without reading fontconfig's configuration.
 
 use std::path::PathBuf;
 
@@ -20,9 +16,11 @@ use crate::catalog::{Entry, Origin};
 /// takes a few milliseconds; a folder that links back to the root of the disk would take minutes.
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) const SCAN_TIME: std::time::Duration = std::time::Duration::from_secs(8);
+
 /// How far below a font folder the scan goes, and how many directory entries it looks at in all.
 #[cfg(not(target_arch = "wasm32"))]
 const MAX_DEPTH: usize = 8;
+
 #[cfg(not(target_arch = "wasm32"))]
 const MAX_DIR_ENTRIES: usize = 200_000;
 
@@ -30,6 +28,7 @@ const MAX_DIR_ENTRIES: usize = 200_000;
 /// not a folder of any application's install.
 #[cfg(not(target_arch = "wasm32"))]
 const WINDOWS_USER_FONTS: &str = "Microsoft\\Windows\\Fonts"; // brand-ok
+
 /// The platform's font folders, the system's and the user's. Empty on `wasm32`.
 #[cfg(target_arch = "wasm32")]
 pub fn font_dirs() -> Vec<PathBuf> {
@@ -39,7 +38,6 @@ pub fn font_dirs() -> Vec<PathBuf> {
 /// Catalogue the font files under `dirs`, adding to `out` until it holds `limit` entries. Nothing on `wasm32`.
 #[cfg(target_arch = "wasm32")]
 pub(crate) fn scan(_dirs: &[PathBuf], _origin: Origin, _limit: usize, _out: &mut Vec<Entry>) {}
-
 
 /// The platform's font folders, the system's and the user's.
 #[cfg(not(target_arch = "wasm32"))]

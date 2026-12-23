@@ -4,10 +4,6 @@
 use diacraft_container::canon::{Definition, Entry, FreeNames, IgnoredUnder, KeyFold, Keyed, Name, Reference, Rules, Takes, compare_entries};
 use diacraft_container::{Work, XmlLimits};
 
-const fn n(local: &'static str) -> Name {
-    Name { ns: "", local }
-}
-
 const FREE: FreeNames = FreeNames {
     container: n("Autos"),
     definitions: &[Definition { element: n("Def"), family: Some(n("fam")) }, Definition { element: n("List"), family: None }],
@@ -30,6 +26,7 @@ const RULES: Rules = Rules {
 };
 
 struct Rng(u64);
+
 /// A document: definitions with unique (family, name) pairs and references to existing ones, built from `names` (a rename map).
 struct Spec {
     defs: Vec<(String, &'static str, u64)>,
@@ -38,6 +35,8 @@ struct Spec {
     embedded: Vec<usize>,
     gens: u64,
     meta_title: bool,
+}
+
 impl Rng {
     fn next(&mut self) -> u64 {
         self.0 ^= self.0 << 13;
@@ -50,6 +49,8 @@ impl Rng {
     }
 }
 
+const fn n(local: &'static str) -> Name {
+    Name { ns: "", local }
 }
 
 fn spec(rng: &mut Rng) -> Spec {

@@ -210,7 +210,7 @@ fn vector_6_an_unknown_part_from_a_newer_minor_version() {
         &mut items,
         "manifest.xml",
         manifest(
-            "1.2",
+            "1.3",
             "drawing",
             &[
                 ("document.xml", "document", ""),

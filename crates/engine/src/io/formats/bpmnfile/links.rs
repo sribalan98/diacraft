@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use diacraft_bpmn::model::{End, Frame, Link, LinkKind, Page, Point};
 use diacraft_doc::{Cell, Connect, Connects, Document, Links, Rows, Shape, Text, TextPart, Value};
+use diacraft_sheetxml::model::SharedUnits;
 use kurbo::BezPath;
 
 use super::grid::Frames;
@@ -14,7 +15,7 @@ use crate::draw::{Beside, EndGlue, ImportedEnd, TextExtent, imported_line, page_
 use crate::graphpage::arrange::{Drawn, Named};
 use crate::graphpage::cells::put;
 use crate::graphpage::instances::{Instances, Unmade};
-use crate::graphpage::lettering::{Align, Letters, Paragraph, Ruler, letters_height, set_edge_block};
+use crate::graphpage::lettering::{Letters, Ruler, letters_height, paragraphs, set_edge_block};
 use crate::graphpage::node::{Bundles, Place, between, facing};
 use crate::graphpage::parted::parted;
 use crate::graphpage::path::{self, SAME, append, follow_width, half_way, place_text};
@@ -56,8 +57,6 @@ pub(super) struct Made {
     pub(super) on_links: Vec<(usize, bool, usize)>,
 }
 
-fn paragraphs(text: &str) -> Vec<Paragraph<'_>> {
-    text.split('\n').map(|text| Paragraph { align: Align::Centre, text }).collect()
 impl Ends<'_> {
     /// The shape `end` is glued to, and its box. `None` for an end at nothing that holds glue.
     fn shape(&self, end: End) -> Option<(u32, Frame)> {
@@ -71,8 +70,6 @@ impl Ends<'_> {
             End::Link(_) | End::Free => None,
         }
     }
-}
-
 }
 
 /// The size of the text of a connector, in inches.
@@ -92,16 +89,24 @@ pub(super) fn way(page: &Page) -> f64 {
     Drawn { names: names.collect(), ..Drawn::default() }.way(true)
 }
 
-/// Puts the connectors of `page` on the page `id`, in front of its shapes.
+/// Charges `meter` for all the connectors of `page`, before one of them is made.
+pub(super) fn charge(page: &Page, meter: &mut Meter) -> Result<(), NoMemory> {
+    page.links.iter().try_for_each(|link| {
+        let label = &link.label;
+        let texts = [&label.id, &label.name, &label.documentation, &label.text].iter().map(|text| text.len()).fold(0, usize::saturating_add);
+        let points = link.path.len().saturating_mul(POINT_BYTES);
+        meter.charge(LINK_BYTES.saturating_add(points).saturating_add(texts.saturating_mul(TEXT_COPIES)))
+    })
+}
+
+/// Puts the connectors of `page` on the page `id`, in front of its shapes, what one has like another before it as one allocation. [`charge`] has charged for them.
 pub(super) fn make(doc: &mut Document, id: u32, page: &Page, ends: &Ends<'_>, given: &mut Instances, meter: &mut Meter) -> Result<Made, Unmade> {
     let mut made = Made { first: doc.page(id).map_or(0, |page| page.shapes.len()), ..Made::default() };
     let mut ruler = Ruler::new();
     let mut glue: Vec<Connect> = Vec::new();
+    let mut units = SharedUnits::default();
     for (at, link) in page.links.iter().enumerate() {
         let label = &link.label;
-        let texts = [&label.id, &label.name, &label.documentation, &label.text].iter().map(|text| text.len()).fold(0, usize::saturating_add);
-        let points = link.path.len().saturating_mul(POINT_BYTES);
-        meter.charge(LINK_BYTES.saturating_add(points).saturating_add(texts.saturating_mul(TEXT_COPIES)))?;
         let shape_id = given.next_id()?;
         let (begin, finish) = (ends.shape(link.from), ends.shape(link.to));
         let path = parted(&link.path);
@@ -131,7 +136,9 @@ pub(super) fn make(doc: &mut Document, id: u32, page: &Page, ends: &Ends<'_>, gi
         }));
         glue.extend(rows);
         made.ids.push(shape_id);
-        page_mut(doc, id).ok_or(NoMemory)?.push_shape(Arc::new(shape));
+        let mut shape = Arc::new(shape);
+        units.share(&mut shape);
+        page_mut(doc, id).ok_or(NoMemory)?.push_shape(shape);
     }
     if let Some(held) = page_mut(doc, id) {
         held.connects = Connects::from_vec(glue);

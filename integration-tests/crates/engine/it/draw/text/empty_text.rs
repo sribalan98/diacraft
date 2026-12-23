@@ -1,23 +1,22 @@
-//! **Empty text takes the text away, and what a shape's master says in its place is not drawn.** A shape that holds no `Text` of its own shows its master's (a member of a
-//! group master and a line hold their master's placeholder until it is typed over), and a shape whose own `Text` has nothing in it shows nothing: the master's plays no part
-//! `shape.set_text` with `""` and a range that takes every character away both left the shape with no `Text` at all, so the placeholder came back: a UML Interface whose
-//! attributes were cleared still drew `+ attribute : Type`.
+//! **Empty text takes the text away, and what a shape's master says in its place is not drawn.** A shape that holds no `Text` of its own shows its
+//! master's (a member of a group master and a line hold their master's placeholder until it is typed over), and a shape whose own `Text` has
+//! nothing in it shows nothing: the master's plays no part. So `shape.set_text` with `""`, and a range that takes every character away,
+//! leave the shape an empty `Text` of its own, and a UML Interface whose attributes were cleared draws no `+ attribute : Type`.
 //!
-//! * A compartment cleared of its text draws no text, keeps its least height and goes back to it after more lines were typed.
-//! * Every master of every shipped stencil: each shape of its drop that shows text shows none after `shape.set_text ""`. The one exception is a text that a rule of the engine
-//!   writes and that is locked against typing (the Panel Directory): there the rule's own words come back, never the master's placeholder.
-//! * A range that takes away every character of a text typed over a placeholder leaves the shape empty (the window's text box sends a range).
-//! * `.diacraft`, `.vsdx` and `.odg` keep the empty text, and so does an undo and redo of it.
-//! * A shape that inherits nothing keeps no `Text` for an empty text, as it always did.
+//! A compartment cleared of its text draws no text, keeps its least height and goes back to it after more lines were typed. Each shape of the drop of
+//! every master of every shipped stencil that shows text shows none after `shape.set_text ""`, but a text that a rule of the engine writes and that
+//! is locked against typing (the Panel Directory), where the rule's own words come back, never the master's placeholder. A range that takes
+//! away every character of a text typed over a placeholder leaves the shape empty (the window's text box sends a range); `.diacraft`, `.vsdx` and
+//! `.odg` keep the empty text, and so do an undo and a redo; a shape that inherits nothing keeps no `Text` for an empty text.
 
 use diacraft_doc::{CellAddr, Document, Owner, Resolver, SheetRef, TextPart};
 use diacraft_engine::Session;
 use diacraft_engine::stencil::all_masters;
-use diacraft_render::{Rendered, Renderer, View};
+use diacraft_render::{Rendered, View};
 use serde_json::json;
 
-use crate::edit::{doc, id_of};
-use crate::stencil_open::Dir;
+use crate::draw::shapes::edit::{doc, id_of};
+use crate::stencil::store::stencil_open::Dir;
 use crate::{blank_session, run};
 
 const PX_PER_INCH: f64 = 100.0;
@@ -31,12 +30,18 @@ const OPERATIONS: &str = "+ operation()";
 /// The masters whose text is the engine's own, with what its rule writes on one dropped in a new drawing. An empty text on such a shape is followed, in the same edit, by the rule's
 /// words, and the master locks the text against typing. The Panel Directory writes its text again after an edit.
 const WRITTEN_BY_A_RULE: [(&str, &str); 1] = [("residential-equipment.panel-directory", "No enclosure in the drawing")];
+
 fn render(s: &Session) -> Rendered {
     let doc = s.document().unwrap();
     let view = View::fit_page(doc, 1, PX_PER_INCH).unwrap();
-    Renderer::new().render(doc, 1, &view)
+    crate::support::untimed::renderer().render(doc, 1, &view)
 }
 
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "pixel coordinates are clamped to the frame's width and height just after"
+)]
 fn dark(r: &Rendered, x: f64, y: f64) -> bool {
     let (width, height) = (r.width as usize, r.height as usize);
     let col = ((x * PX_PER_INCH) as usize).min(width - 1);
@@ -184,7 +189,7 @@ fn a_compartment_that_grew_is_as_tall_as_its_least_height_again_once_it_is_clear
 #[test]
 fn a_range_that_takes_away_all_the_text_typed_over_a_placeholder_leaves_the_compartment_empty() {
     // The window's text box opens on the characters the shape shows (the placeholder's eighteen) and sends the range that changed: typing over all of them and then deleting everything is `0..18` then `0..4`
-    // (a range counts the characters the shape shows).
+    // (A range counts the characters the shape shows.)
     let mut s = blank_session();
     let class = drop_master(&mut s, "legacy.uml-class.class");
     let attributes = member_showing(doc(&s), class, ATTRIBUTES);
@@ -234,7 +239,6 @@ fn a_replace_with_nothing_that_takes_all_the_text_typed_over_a_placeholder_leave
     run(&mut s, "edit.undo", json!({}));
     assert_eq!(shown(doc(&s), attributes), "secret");
 }
-
 
 /// A shape of a master shows text it does not hold: the master's placeholder. After `shape.set_text ""` it shows none, in every stencil: UML Class and its kin, crow's foot and Chen's
 /// entities, C4, BPMN, the use case and the rest, a group's members and a plain shape alike.

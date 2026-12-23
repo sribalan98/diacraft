@@ -17,3 +17,15 @@ fn inside_portably_the_digits_are_the_crates_and_outside_they_are_the_systems() 
         assert!(portable::on(), "the inner work puts back the outer's");
     });
 }
+
+#[test]
+fn a_sine_with_its_cosine_and_a_length_are_the_crates_inside_portably() {
+    let (s, c, l) = portably(|| {
+        let (s, c) = sin_cos(1.396751086952158);
+        (s, c, hypot(-0.337, 0.349))
+    });
+    let (of_crate_s, of_crate_c) = libm::sincos(1.396751086952158);
+    assert_eq!([s, c, l].map(f64::to_bits), [of_crate_s, of_crate_c, libm::hypot(-0.337, 0.349)].map(f64::to_bits));
+    assert_eq!(sin_cos(0.1).0.to_bits(), 0.1_f64.sin().to_bits());
+    assert_eq!(hypot(3.0, 4.0).to_bits(), 5.0_f64.to_bits());
+}

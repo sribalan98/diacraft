@@ -1,5 +1,10 @@
 use super::*;
 
+/// The caps of a save check that holds `held_back` bytes of the model's pool back.
+fn holding(held_back: u64) -> SaveCaps {
+    SaveCaps { held_back, ..SaveCaps::open() }
+}
+
 #[test]
 fn an_xml_part_is_held_to_the_least_of_what_the_limits_say_of_an_entry_and_what_the_budget_is_sized_for() {
     let with = |max_part_bytes: u64| Limits { max_part_bytes, ..Limits::default() };
@@ -113,6 +118,7 @@ fn a_child_may_have_more_than_a_tree_of_an_open_up_to_what_the_address_space_lea
     // As the model grows the room comes down, by what the model takes, to what is left beside it (and never past the address space).
     let edit = super::super::EDIT_MODEL_BYTES;
     assert_eq!(child_items_for(&limits(usize::MAX), edit), save_room_items(edit).min(OPEN_ELEMENT_ITEMS));
+    assert!(child_items_for(&limits(usize::MAX), edit) >= OPEN_TREE_ITEMS, "a drawing held at the most an edit leaves still has the room of a tree");
     let more = edit + (512 << 20);
     assert!(child_items_for(&limits(usize::MAX), more) < child_items_for(&limits(usize::MAX), edit), "a larger model, a smaller child");
     assert_eq!(child_items_for(&limits(usize::MAX), u64::MAX), 0);
@@ -130,4 +136,68 @@ fn a_floor_or_a_total_as_large_as_the_most_is_enough_and_one_more_is_refused_in_
     assert_eq!(items_within(0, 0), Ok(()));
     assert_eq!(items_within(11, 10), Err(CodecError::Limit { what: "items in the drawing", max: 10 }));
     assert_eq!(items_within(u64::MAX, u64::MAX), Ok(()));
+}
+
+#[test]
+fn a_save_is_held_to_the_least_of_what_the_limits_of_its_open_and_the_caps_of_its_check_say() {
+    let limits = crate::model::open_limits();
+    let loose = SaveCaps {
+        held_back: 0,
+        part_bytes: u64::MAX,
+        package_bytes: u64::MAX,
+        blob_bytes: u64::MAX,
+        items: u64::MAX,
+        part_items: u64::MAX,
+        child_items: u64::MAX,
+        document_items: u64::MAX,
+        parts: u64::MAX,
+    };
+    let run = save_caps(&limits, 0, &loose);
+    assert_eq!(
+        (run.package.max_part_bytes, run.package.max_package_bytes, run.package.max_parts),
+        (limits.max_part_bytes, limits.max_package_bytes, limits.max_parts)
+    );
+    assert_eq!((run.items, run.part_bytes, run.document_items), (Budget::for_open(&limits).items, part_cap(&limits), part_items_for(&limits, 0)));
+    assert_eq!((run.child_items, run.part_items), (u64::MAX, FORMAT_PART_ITEMS), "a child's items are cut by what the save has room for, later");
+    let tight = SaveCaps { part_bytes: 10, package_bytes: 20, items: 30, part_items: 40, child_items: 50, document_items: 60, parts: 7, ..loose };
+    let run = save_caps(&limits, 0, &tight);
+    assert_eq!((run.package.max_part_bytes, run.package.max_package_bytes, run.package.max_parts), (10, 20, 7));
+    assert_eq!((run.items, run.part_bytes, run.document_items, run.child_items, run.part_items), (30, 10, 60, 50, 40));
+    assert_eq!(run.part_error, ("bytes in one part as written", 10));
+}
+
+#[test]
+fn the_room_a_check_says_it_leaves_is_what_it_can_still_hold_back() {
+    let mut doc = Document::empty();
+    let mut page = diacraft_doc::Page::new(1, "P");
+    page.shapes.push(std::sync::Arc::new(diacraft_doc::Shape::new(1)));
+    doc.pages.push(std::sync::Arc::new(page));
+    let caps = SaveCaps::open();
+    let left = save_room_within(&doc, &caps).expect("a drawing a save writes");
+    assert!(left < crate::model::OPEN_POOL_BYTES);
+    assert!(save_check_within(&doc, &holding(left)).is_ok(), "all that is left can be held back");
+    assert!(save_check_within(&doc, &holding(left + 1)).is_err(), "and no more");
+    let held = save_room_within(&doc, &holding(1 << 20)).expect("a margin it has");
+    assert_eq!(held, left - (1 << 20), "what a check holds back is not left over");
+}
+
+/// The open holds the tree of the document part beside the pages it reads, so a drawing whose document part has more items than are free (100 styles of 1,500 cells of their own: some 450,000
+/// items) may grow by less than its own pool is short of: what a check says is left over is what is left with that tree held.
+#[test]
+fn the_room_a_check_says_it_leaves_counts_the_tree_of_a_large_document_part() {
+    let mut doc = Document::empty();
+    for id in 1..=100 {
+        let mut sheet = diacraft_doc::Sheet::default();
+        for k in 0..1_500 {
+            let value = diacraft_doc::Value::from_text(&format!("{id}"));
+            sheet.cells.insert(diacraft_doc::CellName::new(&format!("c{k}")), diacraft_doc::Cell::constant(value));
+        }
+        doc.styles.push(std::sync::Arc::new(diacraft_doc::Style { id, sheet: std::sync::Arc::new(sheet), ..diacraft_doc::Style::default() }));
+    }
+    let mut page = diacraft_doc::Page::new(1, "P");
+    page.shapes.push(std::sync::Arc::new(diacraft_doc::Shape::new(1)));
+    doc.pages.push(std::sync::Arc::new(page));
+    let left = save_room_within(&doc, &SaveCaps::open()).expect("a drawing a save writes");
+    assert!(save_check_within(&doc, &holding(left)).is_ok(), "all that is left can be held back");
+    assert!(save_check_within(&doc, &holding(left + 1)).is_err(), "and no more");
 }

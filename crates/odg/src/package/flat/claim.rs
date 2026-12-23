@@ -1,3 +1,6 @@
+//! What a flat drawing's root says it is: the media type on `office:mimetype`, sorted.
+
+use crate::Variant;
 use crate::package::{DRAWING_MEDIA_TYPE, TEMPLATE_MEDIA_TYPE};
 
 /// What a flat drawing's root says it is: the media type on `office:mimetype`, sorted.
@@ -46,3 +49,6 @@ fn is_other_kind(media: &str) -> bool {
     matches!(kind, "text" | "text-master" | "text-web" | "spreadsheet" | "presentation" | "chart" | "formula" | "image" | "database")
 }
 
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/odg/src/package/flat/claim/tests.rs"]
+mod tests;

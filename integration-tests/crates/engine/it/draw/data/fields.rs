@@ -1,7 +1,7 @@
 //! Fields and characters in a shape's text (`text.insert_field`, `text.field_choices`, `text.field_sample`, `text.update_fields`, `text.insert`), through `Session::execute` as
 //! the control channel, the CLI and MCP call them. A field is a `fld` of the text and a row of the shape's `Field` section;
 //! lists the categories and maps each field to its function. The decisions the specs leave open are in
-//! `docs/editing-commands.md`, "Fields".
+//! `docs/commands/clipboard.md`, "Fields".
 
 use std::sync::Arc;
 
@@ -10,8 +10,8 @@ use diacraft_engine::Session;
 use diacraft_engine::draw::text_view;
 use serde_json::{Value as Json, json};
 
-use crate::edit::{doc, drop_shape};
-use crate::hyperlinks::edit_shape;
+use crate::draw::data::hyperlinks::edit_shape;
+use crate::draw::shapes::edit::{doc, drop_shape};
 use crate::{bad_params_msg, blank_session, check_session, run, snapshot};
 
 /// 2026-01-01T00:00:00Z.
@@ -391,6 +391,25 @@ fn a_sample_shows_what_a_field_would_show_and_changes_nothing() {
 }
 
 #[test]
+fn fields_put_at_once_leave_the_drawing_as_it_was_when_one_of_them_is_refused() {
+    use diacraft_engine::draw::fields::{Env, Placing, insert_fields, plan};
+    let mut s = blank_session();
+    let (first, second) = (labelled(&mut s, "a"), labelled(&mut s, "b"));
+    let mut drawing = doc(&s).clone();
+    let asked: Vec<Placing> = [(first, "1+1"), (second, "1/0")]
+        .into_iter()
+        .map(|(id, formula)| {
+            let at = drawing.find_shape(Owner::Page(1), id).unwrap();
+            let plan = plan(&drawing, &at, "custom", None, Some(formula), None).unwrap();
+            Placing { at, lead: String::new(), at_char: None, plan }
+        })
+        .collect();
+    let refused = insert_fields(&mut drawing, 1, &asked, &Env::none()).unwrap_err();
+    assert!(refused.message.contains("#DIV/0!"), "{}", refused.message);
+    assert!(drawing == *doc(&s), "the drawing holds part of what was refused");
+}
+
+#[test]
 fn update_fields_shows_the_clock_again_and_says_how_many_changed() {
     let mut s = blank_session();
     s.pin_clock(Some(NEW_YEAR));
@@ -469,7 +488,7 @@ fn text_insert_is_refused_in_words_and_changes_nothing() {
     let _ = bad_params_msg;
 }
 
-// ---- the cost of working fields out (the review's third round, third finding) -------------------------------------------------------------------------------------------------
+// ---- the cost of working fields out -------------------------------------------------------------------------------------------------
 
 /// A shape holding `count` fields, numbered from 0, each showing `stale`; with `rows`, each has a `Field` row whose `Value` is the formula given (and the value 1) and whose `Format` is the picture
 /// given (none when it is empty).
@@ -625,7 +644,7 @@ fn a_refresh_that_stops_at_its_budget_settles_the_rows_it_wrote() {
     );
     let bytes =
         VsdxBuilder::new().master(MasterSpec::new(1, "Tag").shapes(&shape(5, &master))).page(PageSpec::new(1, "Page-1").shapes(&instance)).build();
-    let dir = crate::stencil_open::Dir::new();
+    let dir = crate::stencil::store::stencil_open::Dir::new();
     let path = dir.write("budget.vsdx", &bytes);
     let mut s = diacraft_engine::Session::isolated();
     run(&mut s, "file.open", json!({"path": path}));
@@ -650,4 +669,91 @@ fn a_refresh_that_stops_at_its_budget_settles_the_rows_it_wrote() {
     // The saved value is far wider than the five characters shown, which a worked-out width is not: the text is the master's, which `SHAPETEXT` does not read and a measure does.
     let width: f64 = said(&doc).parse().unwrap();
     assert!(width > 0.0 && width < 10.0, "the cell that reads the text was worked out again: {width}");
+}
+
+#[test]
+fn a_refresh_of_fields_whose_pictures_grow_their_values_builds_no_more_than_one_text_takes() {
+    let mut s = blank_session();
+    let (formula, picture) = (format!("\"{}\"", "x".repeat(256)), "@".repeat(4_095));
+    put_shapes(&mut s, vec![field_shape(5, 8, "a", Some((&formula, &picture)))]);
+    let done = run(&mut s, "text.update_fields", json!({"id": 5}));
+    let text = shown(&s, 5);
+    assert!(text.len() <= diacraft_calc::rules::MAX_TEXT_BYTES, "{} bytes of text", text.len());
+    // The field that fits shows its value through its picture; the others show what they showed.
+    assert_eq!(text.len(), 1 + 256 * 4_095 + 7);
+    assert_eq!(done["updated"], 1, "{done}");
+    check_session(&s).unwrap();
+}
+
+#[test]
+fn a_field_named_many_times_in_a_text_is_shown_only_when_all_of_them_fit_in_one_text() {
+    let mut s = blank_session();
+    let (formula, picture) = (format!("\"{}\"", "x".repeat(256)), "@".repeat(16));
+    // Row 0 named 1,024 times: 4 KiB each would be 4 MiB of one text. Row 0 named 8 times: 32 KiB, which fits.
+    let named = |id: u32, times: usize| {
+        let mut shape = field_shape(id, 1, "a", Some((&formula, &picture)));
+        let text = Arc::make_mut(shape.text.as_mut().unwrap());
+        text.parts = vec![diacraft_doc::TextPart::Fld { ix: 0, text: Arc::from("a") }; times];
+        shape
+    };
+    put_shapes(&mut s, vec![named(5, 1_024), named(6, 8)]);
+    let done = run(&mut s, "text.update_fields", json!({}));
+    assert_eq!(shown(&s, 5), "a".repeat(1_024), "{done}");
+    assert_eq!(shown(&s, 6), "x".repeat(256 * 16 * 8), "{done}");
+    check_session(&s).unwrap();
+}
+
+/// A field whose new text is past what one text takes keeps the text it shows, and that text takes its room: a field worked out after it takes only what is left.
+#[test]
+fn the_text_a_field_keeps_counts_against_what_the_other_fields_may_take() {
+    let mut s = blank_session();
+    let quoted = |c: &str, n: usize| format!("\"{}\"", c.repeat(n));
+    // Row 1 gives 700 KiB, which an empty text takes. Row 0 gives 2 MiB, which no text takes, and keeps the 600,000 bytes it shows.
+    let mut shape = field_shape(5, 2, "b", Some((&quoted("y", 256), &"@".repeat(2_800))));
+    let section = Arc::make_mut(&mut shape.sheet).section_mut(&SectionKey::new("Field", None)).unwrap();
+    let row = Arc::make_mut(section.rows.iter_mut().next().unwrap());
+    row.cells.insert("Value".into(), Cell::with_formula(&quoted("x", 512), Some(Value::from_text("1"))));
+    row.cells.insert("Format".into(), Cell::constant(Value::from_text(&"@".repeat(4_095))));
+    Arc::make_mut(shape.text.as_mut().unwrap()).parts[1] = diacraft_doc::TextPart::Fld { ix: 0, text: Arc::from("a".repeat(600_000)) };
+    put_shapes(&mut s, vec![shape]);
+    let done = run(&mut s, "text.update_fields", json!({"id": 5}));
+    let text = shown(&s, 5);
+    assert!(text.len() <= diacraft_calc::rules::MAX_TEXT_BYTES, "{} bytes of text", text.len());
+    assert_eq!(text.len(), 1 + 600_000 + 1, "{done}");
+    check_session(&s).unwrap();
+}
+
+#[test]
+fn a_refresh_of_more_field_text_than_one_call_takes_is_refused_and_writes_nothing() {
+    let mut s = blank_session();
+    let (formula, picture) = (format!("\"{}\"", "x".repeat(256)), "@".repeat(4_095));
+    // Each shape's field comes to 1 MiB; the call's steps, at 64 bytes to a step, are for some 305 MiB.
+    put_shapes(&mut s, (10..330).map(|id| field_shape(id, 1, "a", Some((&formula, &picture)))).collect());
+    let before = shown(&s, 10);
+    let words = refused(&mut s, "text.update_fields", json!({}));
+    assert!(words.contains("more work than one call"), "{words}");
+    assert_eq!(shown(&s, 10), before);
+    assert_eq!(shown(&s, 329), before);
+}
+
+/// A field whose formula gave a date and gives a plain number now holds no `DATE`: the update of the fields writes the number it shows.
+#[test]
+fn an_update_takes_the_old_kinds_unit_from_a_field_whose_result_is_a_number_now() {
+    let mut s = blank_session();
+    let id = labelled(&mut s, "Due ");
+    run(&mut s, "text.insert_field", json!({"id": id, "category": "custom", "formula": "IF(Width>1 in,DATE(2031,3,7),5)"}));
+    let value = |s: &Session| {
+        let d = doc(s);
+        let shape = d.shape(&d.find_shape(Owner::Page(1), id).unwrap()).unwrap();
+        let row = shape.sheet.section(&SectionKey::new("Field", None)).unwrap().row(&RowKey::Ix(0)).unwrap();
+        let cell = row.cells.get("Value").unwrap();
+        (cell.value.as_ref().map(|v| v.text().to_owned()), cell.unit.as_deref().map(str::to_owned))
+    };
+    assert_eq!(value(&s).1.as_deref(), Some("DATE"));
+    // The width is set with no recalculation, so that the update of the fields is what works the row out.
+    edit_shape(&mut s, id, |shape| {
+        Arc::make_mut(&mut shape.sheet).cells.insert("Width".into(), Cell::constant(Value::from_text("0.5")).with_unit("IN"));
+    });
+    run(&mut s, "text.update_fields", json!({"id": id}));
+    assert_eq!(value(&s), (Some("5".to_owned()), None));
 }

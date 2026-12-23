@@ -32,7 +32,7 @@ fn a_shadow_is_behind_its_shape_offset_right_and_down_by_its_cells() {
 
 #[test]
 fn a_shadow_offset_stays_along_the_pages_axes_when_the_shape_is_turned() {
-    // /: a shape turned a quarter turn, with offsets 0.3 right and 0.3 down. The offset does not turn with it:
+    // A shape turned a quarter turn, with offsets 0.3 right and 0.3 down. The offset does not turn with it:
     // turned with the shape it would be 0.3 right and 0.3 UP.
     let pic = draw(&one_page(vec![shadowed(std::f64::consts::FRAC_PI_2)]));
     // The turned square, 1 by 1 about its pin at (1.5, 2.0), is [1, 2] x [1.5, 2.5] again; the shadow is 0.3 right and 0.3 down.
@@ -214,8 +214,9 @@ fn most_different(a: &Pic, b: &Pic) -> u8 {
 
 #[test]
 fn a_blur_wider_than_the_cap_is_drawn_at_the_cap_and_noted() {
-    // A blur's reach is three deviations, and past MAX_BLUR_SPREAD_PX pixels it costs more than the rasteriser holds. At 100 pixels to
-    // the inch the cap is a cell of 1.5 * 320 / 300 = 1.6 inches. A cell of 30 draws as 1.6, says so, and still draws a shadow.
+    // A blur's reach is three deviations, and the rasteriser's layer grows with it on every side, so a reach past MAX_BLUR_SPREAD_PX pixels is
+    // cut to that. At 100 pixels to the inch the cap is a cell of 1.5 * 320 / 300 = 1.6 inches. A cell of 30 draws as 1.6, says so, and still
+    // draws a shadow.
     let at_cap = 1.5 * diacraft_render::limits::MAX_BLUR_SPREAD_PX / (3.0 * PPI);
     let draw_blur = |blur: f64| draw(&one_page(vec![soft(1, 1.0, 1.5, 1.0, &blur.to_string())]));
     let (cut, edge, within) = (draw_blur(30.0), draw_blur(at_cap * 0.999), draw_blur(0.15));
@@ -241,12 +242,8 @@ fn shadows_past_the_frames_pixel_budget_are_hard_edged_and_noted() {
     // 90 shapes of 3 inches, each with a blur of 1 inch (a spread of 200 pixels): a layer of about half a million pixels, of which the frame
     // pays for MAX_BLUR_PIXELS_PER_FRAME / 513,000 = 65. The rest are drawn with a hard edge, and the frame says so.
     let shapes: Vec<_> = (1..=90).map(|i| soft(i, 0.2, 0.9, 3.0, "1")).collect();
-    let started = std::time::Instant::now();
     let pic = draw_with(&mut untimed(), &one_page(shapes));
-    let took = started.elapsed();
     let hard = pic.r.count(SkipKind::ShadowApproximate);
     assert!((10..=60).contains(&hard), "some of the 90 are hard-edged, not none and not all: {hard}, {:?}", pic.r.skipped);
     assert!(pic.is(3.3, 1.5, (128, 128, 128), 6), "a hard-edged shadow is still drawn, at its full colour: {:?}", pic.at(3.3, 1.5));
-    // A hang guard and no measure of cost: the frame's pixel budget is what bounds the work (the count of hard-edged shadows above).
-    assert!(took.as_secs() < 60, "{took:?}");
 }

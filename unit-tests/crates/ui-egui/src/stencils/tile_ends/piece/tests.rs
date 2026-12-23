@@ -1,3 +1,6 @@
+use super::super::tests::{line, near};
+use super::super::*;
+use super::*;
 
 #[test]
 fn a_number_that_is_no_mark_has_none_and_a_custom_end_is_drawn_as_number_4() {
@@ -52,4 +55,3 @@ fn the_end_mark_of_a_zigzag_turns_along_its_last_segment() {
     // An open mark leaves the line running on to the vertex.
     assert!(near(*lines[0].last().unwrap(), (0.2, -0.2)), "{:?}", lines[0]);
 }
-

@@ -1,7 +1,7 @@
 //! A model with no diagram is laid out: every flow begins and ends on the outlines of the shapes it joins, and goes there without a loop.
 
 use super::*;
-use crate::edit::geometry;
+use crate::draw::shapes::edit::geometry;
 
 /// How far off an outline an end may be, in inches.
 const ON: f64 = 0.01;
@@ -62,6 +62,9 @@ impl Opened {
             let (length, square) = (self.path_length(id), (to.0 - from.0).abs() + (to.1 - from.1).abs());
             assert!(length <= square + ON, "{flow} goes {length} in to cover {square} in: {:?}", geometry(self.doc(), id));
         }
+    }
+}
+
 fn outline_of(master: &str) -> Outline {
     match master {
         "Gateway" => Outline::Diamond,
@@ -69,9 +72,6 @@ fn outline_of(master: &str) -> Outline {
         // An activity is a rounded box.
         "Task" => Outline::Box(0.1),
         _ => Outline::Box(0.0),
-    }
-}
-
     }
 }
 

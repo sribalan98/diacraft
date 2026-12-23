@@ -104,3 +104,18 @@ fn a_marked_group_closes_however_wide_and_an_unmarked_one_keeps_its_gap_however_
     let (d, _) = spread(&spans, &spans, 0.5, Close::Marked(&[]));
     assert!(near_all(&d, &[0.0; 4]), "{d:?}");
 }
+
+#[test]
+fn a_width_that_reads_the_space_between_shapes_follows_a_change_of_it() {
+    // What a command works out again is what it changed and what reads it.
+    let mut s = crate::Session::new();
+    s.execute("file.new", &serde_json::json!({"units": "us"})).unwrap();
+    s.execute("shape.draw", &serde_json::json!({"page": 1, "tool": "rectangle", "points": [[1.0, 1.0], [2.0, 2.0]]})).unwrap();
+    s.execute("page.spacing", &serde_json::json!({"page": 1, "horizontal": 0.5})).unwrap();
+    s.execute("sheet.set_cell", &serde_json::json!({"page": 1, "id": 1, "cell": "Width", "formula": "ThePage!AvenueSizeX + 1 in"})).unwrap();
+    let width =
+        |s: &mut crate::Session| s.execute("sheet.cell", &serde_json::json!({"page": 1, "id": 1, "cell": "Width"})).unwrap()["value"].as_f64();
+    assert_eq!(width(&mut s), Some(1.5));
+    s.execute("page.spacing", &serde_json::json!({"page": 1, "horizontal": 1.5})).unwrap();
+    assert_eq!(width(&mut s), Some(2.5), "the width reads the space the command wrote");
+}

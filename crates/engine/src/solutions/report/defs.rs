@@ -1,37 +1,16 @@
-//! The ten report definitions DiaCraft ships, as data: a name, the shapes a report reads, how it makes its rows and its columns.
+//! The ten report definitions DiaCraft ships, as data (`docs/commands/file.md`, "Shape reports").
 //!
-//! * **Inventory** comes first. It has no class test: it counts the shapes of
-//!   the page that come from a master, and DiaCraft's own connectors, by the name of the master, one row for each name ([`Rows::ByMaster`]), and its rules
-//!   are in `inventory.rs`. What it counts, its two columns, Master Name and Quantity, and their order are the reference's, so it is not provisional.
-//!
-//! **Every one of the nine others is DiaCraft's own and provisional.** No source gives the columns of the reference's report definitions or their order
-//! What its Move report reports, or the format its definitions are held in. The
-//! columns are the shape's text and the shown Shape Data rows of the class the report reads, in the order the stencil specifications give them
-//! (the D rows and each master's M10), and a hidden row is left out unless a column says otherwise ([`Column::even_hidden`]).
-//!
-//! * **The Maps reports** read the class rows the floor-plan masters carry in Shape Data: a door's `Prop.ShapeType`
-//!   is `Door`, a window's `Window`, a space's `Space`, and an asset is a shape whose `Prop.ShapeClass` is `Asset` (the furniture and equipment)
-//!   or whose `Prop.ShapeType` is `Asset`, `Computer` or `Printer` (the resource labels). The door rows
-//!   are and the doors' own rows, the window rows and the windows' own, the space rows
-//!   and the spaces' own, the asset rows and the resource labels' M10.
-//! * **The Move report** lists the assets with the space each belongs to (`Prop.BelongsTo`), which the masters hold hidden: its column reads
-//!   the row even so. What the reference's Move report shows is not known.
-//! * **The process lists** read `User.ShapeClass`: `Equipment` (the equipment specifications), `Pipelines`
-//!   `Valve` and `Instrument`. Their columns are the ones the reference's lists
-//!   have, in its order and with its labels (and the reading of the other three), and each list starts with **Displayed
-//!   Text**, which is always there. No process list has a Tag column. An empty field stays empty.
-//! * **The Valve list**: Displayed Text, Description, Line Size, Valve Class, Manufacturer and Model. Its Displayed Text is as the
-//!   other three lists' ([`Source::TextOrTag`]), but the tag `V-0`, the tag of a valve that has no number, counts as none.
-//! * Provisional: the Equipment, Pipeline and Instrument lists show as Displayed Text the shape's text or, where it has none, its
-//!   component tag (`User.PEComponentTag`, [`Source::TextOrTag`]): the reading has no Tag column and begins a pump's row with its tag. Equipment: Displayed
-//!   Text, Description, Manufacturer, Material, Model. Pipeline: Displayed Text, Description, Line Size, Schedule, Design Pressure, Design Temperature and
-//!   Quantity, which is 1 for each row ([`Source::One`]: a row for each pipeline shape, and what the reference counts is not read). Instrument: Displayed
-//!   Text, Description, Connection Size, Service, Manufacturer, Model; an instrument has no Shape Data, so its cells after the first hold
-//!   nothing until a person adds rows of those names.
-//! * **The order of the four lists' rows** is the order of names of their Displayed Text (
-//!   [`Rows::EachShapeByText`]); the other reports keep the order of the page.
+//! **Inventory** comes first: it counts by the name of the master
+//! ([`Rows::ByMaster`], rules in `inventory.rs`); what it counts and its two columns are the reference's, so it is not provisional. **The nine others
+//! are DiaCraft's own and provisional**: no source gives the reference's columns or their order, what its Move report
+//! reports, or the format its definitions are held in. Their columns are the shape's text and the shown Shape Data rows of the class read, in the
+//! stencil specifications' order (the D rows and M10 rows named at each report); a hidden row is left out unless a column says otherwise
+//! ([`Column::even_hidden`]). The four process lists take the reference's columns, order and labels,
+//! start with Displayed Text ([`Source::TextOrTag`]) and go by it ([`Rows::EachShapeByText`]); the rest keep the
+//! page's.
 
 static DOOR_FILTER: [Match; 1] = [class_is("ShapeType", &["Door"])];
+
 static DOOR_COLUMNS: [Column; 7] = [
     text(),
     prop("door_height", "VisDoorHeight", "Door height"),
@@ -42,7 +21,8 @@ static DOOR_COLUMNS: [Column; 7] = [
     prop("base_elevation", "BaseElevation", "Base elevation"),
 ];
 
-/// The doors of the page.
+/// The doors of the page: `Prop.ShapeType` `Door`; the door rows and the doors'
+/// own.
 pub static DOOR_SCHEDULE: Report = Report {
     id: "door-schedule",
     name: "Door schedule",
@@ -54,6 +34,7 @@ pub static DOOR_SCHEDULE: Report = Report {
 };
 
 static WINDOW_FILTER: [Match; 1] = [class_is("ShapeType", &["Window"])];
+
 static WINDOW_COLUMNS: [Column; 7] = [
     text(),
     prop("window_height", "visWndwHeight", "Window height"),
@@ -64,7 +45,7 @@ static WINDOW_COLUMNS: [Column; 7] = [
     prop("window_number", "WndwNumber", "Window number"),
 ];
 
-/// The windows of the page.
+/// The windows of the page: `Prop.ShapeType` `Window`; the window rows and the windows' own.
 pub static WINDOW_SCHEDULE: Report = Report {
     id: "window-schedule",
     name: "Window schedule",
@@ -76,6 +57,7 @@ pub static WINDOW_SCHEDULE: Report = Report {
 };
 
 static SPACE_FILTER: [Match; 1] = [class_is("ShapeType", &["Space"])];
+
 static SPACE_COLUMNS: [Column; 12] = [
     text(),
     prop("name", "Name", "Name"),
@@ -91,7 +73,7 @@ static SPACE_COLUMNS: [Column; 12] = [
     prop("base_elevation", "BaseElevation", "Base elevation"),
 ];
 
-/// The spaces of the page.
+/// The spaces of the page: `Prop.ShapeType` `Space`; the space rows and the spaces' own.
 pub static SPACE_REPORT: Report = Report {
     id: "space-report",
     name: "Space report",
@@ -103,6 +85,7 @@ pub static SPACE_REPORT: Report = Report {
 };
 
 static ASSET_FILTER: [Match; 2] = [class_is("ShapeClass", &["Asset"]), class_is("ShapeType", &["Asset", "Computer", "Printer"])];
+
 static ASSET_COLUMNS: [Column; 10] = [
     text(),
     prop("name", "Name", "Name"),
@@ -116,7 +99,9 @@ static ASSET_COLUMNS: [Column; 10] = [
     prop("base_elevation", "BaseElevation", "Base elevation"),
 ];
 
-/// The furniture, equipment and resource labels of the page.
+/// The furniture, equipment and resource labels of the page: a shape whose `Prop.ShapeClass` is `Asset` (the furniture and equipment) or
+/// whose `Prop.ShapeType` is `Asset`, `Computer` or `Printer` (the resource labels); the asset rows and the
+/// resource labels' M10.
 pub static ASSET_REPORT: Report = Report {
     id: "asset-report",
     name: "Asset report",
@@ -135,7 +120,8 @@ static MOVE_COLUMNS: [Column; 5] = [
     prop("asset_number", "AssetNumber", "Asset number"),
 ];
 
-/// The assets of the page with the space each belongs to.
+/// The assets of the page with the space each belongs to (`Prop.BelongsTo`), which the masters hold hidden: its column reads the row even so.
+/// What the reference's Move report shows is not known.
 pub static MOVE_REPORT: Report = Report {
     id: "move-report",
     name: "Move report",
@@ -147,6 +133,7 @@ pub static MOVE_REPORT: Report = Report {
 };
 
 static EQUIPMENT_FILTER: [Match; 1] = [user_class(&["Equipment"])];
+
 static EQUIPMENT_COLUMNS: [Column; 5] = [
     displayed_text(None),
     prop("description", "Description", "Description"),
@@ -155,7 +142,7 @@ static EQUIPMENT_COLUMNS: [Column; 5] = [
     prop("model", "Model", "Model"),
 ];
 
-/// The process equipment of the page.
+/// The process equipment of the page: `User.ShapeClass` `Equipment`.
 pub static EQUIPMENT_LIST: Report = Report {
     id: "equipment-list",
     name: "Equipment list",
@@ -167,6 +154,7 @@ pub static EQUIPMENT_LIST: Report = Report {
 };
 
 static PIPELINE_FILTER: [Match; 1] = [user_class(&["Pipelines"])];
+
 static PIPELINE_COLUMNS: [Column; 7] = [
     displayed_text(None),
     prop("description", "Description", "Description"),
@@ -177,7 +165,7 @@ static PIPELINE_COLUMNS: [Column; 7] = [
     Column { key: "quantity", label: "Quantity", source: Source::One, even_hidden: false },
 ];
 
-/// The pipelines of the page.
+/// The pipelines of the page: `User.ShapeClass` `Pipelines`.
 pub static PIPELINE_LIST: Report = Report {
     id: "pipeline-list",
     name: "Pipeline list",
@@ -189,6 +177,7 @@ pub static PIPELINE_LIST: Report = Report {
 };
 
 static VALVE_FILTER: [Match; 1] = [user_class(&["Valve"])];
+
 static VALVE_COLUMNS: [Column; 6] = [
     displayed_text(Some("V-0")),
     prop("description", "Description", "Description"),
@@ -198,7 +187,7 @@ static VALVE_COLUMNS: [Column; 6] = [
     prop("model", "Model", "Model"),
 ];
 
-/// The valves of the page.
+/// The valves of the page: `User.ShapeClass` `Valve`.
 pub static VALVE_LIST: Report = Report {
     id: "valve-list",
     name: "Valve list",
@@ -210,6 +199,7 @@ pub static VALVE_LIST: Report = Report {
 };
 
 static INSTRUMENT_FILTER: [Match; 1] = [user_class(&["Instrument"])];
+
 static INSTRUMENT_COLUMNS: [Column; 6] = [
     displayed_text(None),
     prop("description", "Description", "Description"),
@@ -219,7 +209,8 @@ static INSTRUMENT_COLUMNS: [Column; 6] = [
     prop("model", "Model", "Model"),
 ];
 
-/// The instruments of the page.
+/// The instruments of the page: `User.ShapeClass` `Instrument`. An instrument has no Shape Data, so its cells after the
+/// first hold nothing until a person adds rows of those names.
 pub static INSTRUMENT_LIST: Report = Report {
     id: "instrument-list",
     name: "Instrument list",
@@ -266,7 +257,7 @@ pub static REPORTS: [&Report; 10] = [
 pub enum Source {
     /// The text the shape shows: its own, or its master's while it holds none, its fields' results in place.
     Text,
-    /// [`Source::Text`], or where the shape shows none the shape's component tag (`User.PEComponentTag`): the Displayed Text of the four process lists
+    /// [`Source::Text`], or where the shape shows none the shape's component tag (`User.PEComponentTag`): the Displayed Text of the four process lists.
     /// A tag equal to `unnumbered` shows as none: the Valve list's `V-0`.
     TextOrTag { unnumbered: Option<&'static str> },
     /// The shown value of the Shape Data row of this name (`Prop.<row>`), matched in any letter case.

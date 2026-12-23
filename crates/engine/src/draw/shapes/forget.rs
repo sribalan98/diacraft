@@ -1,18 +1,19 @@
 //! What a delete takes out of a page besides the shapes themselves: the callouts and the data graphics that go with them, the comments on them and their links to data, the ends of connectors
-//! glued to them (each becomes a plain point where it was), what is held to them, and the `Connect` rows that name them. [`forget`] is the part of a delete that
+//! glued to them (each becomes a plain point where it was), what is held to them, the ties of containers, lists and callouts that name them, and the
+//! `Connect` rows that name them. [`forget`] is the part of a delete that
 //! `delete_shapes` and the rest of the deletes share; an Update of a master that takes members away from instances does the same for them ([`forget_members`]), so that nothing names a shape that is gone.
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use diacraft_doc::{Connects, Document, Owner, ShapeRef};
 use diacraft_sort::SharedSort as _;
 
-use super::data_graphic::Going;
-use super::shapes::{end_cells, named_by, remove_at, subtree_ids, unglue_connectors};
-use super::{Problem, page_mut, scan, write_cells};
+use crate::draw::data_graphic::Going;
+use crate::draw::shapes::{end_cells, named_by, remove_at, subtree_ids, unglue_connectors};
+use crate::draw::{Problem, page_mut, scan, shape_mut, write_cells};
 
 /// What a delete forgot of the shapes that go.
-pub(super) struct Forgotten {
+pub(in crate::draw) struct Forgotten {
     /// The `ID`s of everything that goes: the shapes named, what is inside them, and the callouts and data graphics that go with them.
     pub gone: BTreeSet<u32>,
     /// The connectors that had an end glued to a shape that goes: each such end is a plain point where it was.
@@ -31,6 +32,8 @@ pub(crate) struct Leaving {
     pub ends: usize,
     /// The `ID`s of everything that goes with the members: the members and what is inside them (but not what stays), the callouts and the data graphics.
     pub gone: BTreeSet<u32>,
+}
+
 /// How many ends of connectors outside `gone` are glued to a shape inside it: the two rows of one end are one end.
 fn glued_ends(doc: &Document, page: u32, gone: &BTreeSet<u32>) -> usize {
     let Some(held) = doc.page(page) else { return 0 };
@@ -45,7 +48,7 @@ fn glued_ends(doc: &Document, page: u32, gone: &BTreeSet<u32>) -> usize {
 
 /// The data graphics that show a shape in `gone` and go with it, but not one that is itself a shape in `stays`.
 fn graphics_going(doc: &Document, page: u32, gone: &BTreeSet<u32>, stays: &BTreeSet<u32>) -> Result<Going, Problem> {
-    let mut going = super::data_graphic::delete_extra(doc, page, gone)?;
+    let mut going = crate::draw::data_graphic::delete_extra(doc, page, gone)?;
     if stays.is_empty() {
         return Ok(going);
     }
@@ -55,10 +58,21 @@ fn graphics_going(doc: &Document, page: u32, gone: &BTreeSet<u32>, stays: &BTree
     Ok(going)
 }
 
-/// Forgets what names the shapes at `paths` (whose `ID`s, and those of everything inside them, are `gone`) before they are taken out: the callouts tied to them when `callouts` is set
-/// The data graphics that show them, the comments on them and their links to data, the ends glued to them, what is held to them and their `Connect` rows. The callouts and the
+/// The `ID`s of the shapes of page `page` at `paths`.
+fn ids_at(doc: &Document, page: u32, paths: &[Vec<u32>]) -> Vec<u32> {
+    paths.iter().filter_map(|path| doc.shape(&ShapeRef { owner: Owner::Page(page), path: path.clone() }).map(|shape| shape.id)).collect()
+}
+
+/// Forgets what names the shapes at `paths` (whose `ID`s, and those of everything inside them, are `gone`) before they are taken out: the callouts tied to them when `callouts` is set,
+/// the data graphics that show them, the comments on them and their links to data, the ends glued to them, what is held to them and their `Connect` rows. The callouts and the
 /// data graphics that go with them are added to `paths` after the shapes named, and their `ID`s to `gone` in the answer. The shapes are not taken out.
-pub(super) fn forget(doc: &mut Document, page: u32, paths: &mut Vec<Vec<u32>>, gone: &BTreeSet<u32>, callouts: bool) -> Result<Forgotten, Problem> {
+pub(in crate::draw) fn forget(
+    doc: &mut Document,
+    page: u32,
+    paths: &mut Vec<Vec<u32>>,
+    gone: &BTreeSet<u32>,
+    callouts: bool,
+) -> Result<Forgotten, Problem> {
     forget_but(doc, page, paths, (gone, &BTreeSet::new()), callouts)
 }
 
@@ -72,27 +86,34 @@ fn forget_but(
     callouts: bool,
 ) -> Result<Forgotten, Problem> {
     let mut gone = gone.clone();
+    let mut writes = Vec::new();
     if callouts {
-        let extra = super::callouts::delete_extra_but(doc, page, paths, &gone, stays)?;
+        let (extra, kept) = crate::draw::callouts::staying::delete_extra_held(doc, page, paths, &gone, stays)?;
         // A callout on a locked layer is not deleted with the shape it is tied to.
         let going = extra.paths.iter().filter_map(|path| {
             let at = ShapeRef { owner: Owner::Page(page), path: path.clone() };
             doc.shape(&at).map(|s| (s.id, at, &**s))
         });
-        super::layers::refuse_locked_followers(doc, page, going, "deleted")?;
+        crate::draw::layers::refuse_locked_followers(doc, page, going, "deleted")?;
+        // Nor is one that holds a shape on a locked layer, and one that stays is not on a locked layer either: it loses its tie, which writes it.
+        crate::draw::layers::refuse_locked_in_group(doc, page, &ids_at(doc, page, &extra.paths), "deleted")?;
+        let staying: Vec<u32> = kept.iter().map(|(id, _)| *id).collect();
+        crate::draw::layers::refuse_locked(doc, page, &staying)?;
         if !extra.paths.is_empty() {
             gone.extend(extra.gone.iter().copied());
         }
         paths.extend(extra.paths);
-        if !extra.writes.is_empty() {
-            write_cells(doc, extra.writes)?;
-        }
+        writes = extra.writes;
     }
     // The data graphics that show a shape that goes go with it (`data_graphic`), or they would show nothing.
     let graphics = graphics_going(doc, page, &gone, stays)?;
     if !graphics.paths.is_empty() {
+        crate::draw::data_graphic::host::locked::refuse_locked_going(doc, page, &ids_at(doc, page, &graphics.paths))?;
         gone.extend(graphics.gone.iter().copied());
         paths.extend(graphics.paths);
+    }
+    if !writes.is_empty() {
+        write_cells(doc, writes)?;
     }
     // **A `Connect` row, a glued end and a hold name a shape by its `ID`, and an `ID` finds the first shape that has it** (document order): on a page that
     // repeats an `ID` (a file may keep a deleted shape beside a live one of its `ID`), an `ID` of the shapes taken out whose first shape stays
@@ -103,20 +124,20 @@ fn forget_but(
         doc.comments.remove_shapes(page, &named);
     }
     // And their links to data, in this same step.
-    super::data_linking::forget_shapes(doc, page, &named);
+    crate::draw::data_linking::forget_shapes(doc, page, &named);
     let ends = glued_ends(doc, page, &named);
     let unglued = unglue_connectors(doc, page, &named)?;
-    // A shape held to a shape that goes (a guide, or whatever a file's alignment cells name) stays where it is, released, so that no formula names it
-    // Its rows go below.
+    // A shape held to a shape that goes (a guide, or whatever a file's alignment cells name) stays where it is, released, so that no formula names it;
+    // its rows go below.
     let (named_ids, gone_ids): (HashSet<u32>, HashSet<u32>) = (named.iter().copied().collect(), gone.iter().copied().collect());
     crate::snap::hold::release_holders(doc, page, &named_ids, &gone_ids)?;
+    // No container, member or callout keeps a tie to a shape that is gone, so that a new shape given its `ID` is not a member of anything.
+    crate::draw::container::release(doc, page, &named)?;
     if let Some(p) = page_mut(doc, page) {
         let kept = p.connects.iter().filter(|c| !named.contains(&c.to_sheet) && !named.contains(&c.from_sheet)).cloned().collect();
         p.connects = Connects::from_vec(kept);
     }
     Ok(Forgotten { gone, unglued, ends })
-}
-
 }
 
 /// Forgets what names the members at `paths` of page `page` and everything inside them, as a delete does, for an Update that is about to take them out of their instances, except what names a
@@ -147,4 +168,27 @@ pub(crate) fn take_out_found(doc: &mut Document, page: u32, ids: &BTreeSet<u32>)
         remove_at(doc, page, path);
     }
     Ok(())
+}
+
+/// Takes out the shapes at `paths`, taking every listed place of one parent out in one pass, the deeper and later parents first.
+pub(super) fn remove_paths(doc: &mut Document, page: u32, mut paths: Vec<Vec<u32>>) {
+    paths.shared_sort_by(|a, b| b.cmp(a));
+    paths.dedup();
+    let mut by_parent: BTreeMap<Vec<u32>, Vec<usize>> = BTreeMap::new();
+    for path in paths {
+        if let Some((last, parent)) = path.split_last()
+            && let Ok(last) = usize::try_from(*last)
+        {
+            by_parent.entry(parent.to_vec()).or_default().push(last);
+        }
+    }
+    for (parent, gone) in by_parent.into_iter().rev() {
+        if parent.is_empty() {
+            if let Some(p) = page_mut(doc, page) {
+                p.remove_shapes(&gone);
+            }
+        } else if let Some(shape) = shape_mut(doc, page, &parent) {
+            shape.remove_members(&gone);
+        }
+    }
 }

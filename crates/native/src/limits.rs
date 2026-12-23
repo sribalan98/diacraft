@@ -1,20 +1,15 @@
-//! What a read or a write of a package may hold: the container's limits, the file's own, and **the memory** (the plan's).
+//! What a read or a write of a package may hold: the container's limits, the file's own, and **the memory**.
 //!
-//! **The memory is counted per process.** [`Limits::max_memory`] is what this crate's read or write may take at once, **beside what the process holds already**:
-//! the engine gives [`Limits::beside`] the figure of everything else it holds (another open drawing, its file, a stencil), as the VSDX reader's `Limits::max_memory`
-//! does, so that two sessions and a read in progress share one budget and never each take all of it.
-//!
-//! **What a read holds** is the file (a slice, as the container reads it), the directory of the archive, the tree of the part in hand (and the document part's, beside it while the pages
-//! are read), that part's bytes twice (as inflated, and as the strings of its tree), the blobs and the model it makes ([`OPEN_WORST_BYTES`] adds them: 2.9 GB at the
-//! largest file, of the 3 GB an address limit of `ulimit -v 3000000` leaves). The pools of the codec's [`Budget`] and the limits of each parse are what [`Pools`] sets from `max_memory` **before anything
-//! is made**: the file's own length, the directory and **the document part's tree up to what no pool counts** ([`OPEN_DOCUMENT_FREE_ITEMS`], 41 MB; it was shared
-//! out with the rest, so that a read short of memory held that much more than `max_memory`) are taken first, and **what is left is shared by the four pools in the proportion
-//! the open's defaults have them in**, so that a smaller `max_memory` makes every pool smaller and a read that would pass one is refused in words. **What a read may hold
-//! is never more than `max_memory`**: [`Limits::read_peak`] is that sum, counted from the pools, and a test holds it to `max_memory` at the default and at the engine's budget.
-//!
-//! **What a write holds** is the model it writes (as the codec counts it), the codec's own room for the part in hand ([`SAVE_WORST_BYTES`] adds them) and, **made by
-//! this crate**, the package: the bytes of its entries as they are written, and the serialized and deflated copies of the part in hand. Each is taken from
-//! `max_memory` before it is made, and the package is never more than [`Limits::max_file_bytes`].
+//! **The memory is counted per process.** [`Limits::max_memory`] is what this crate's read or write may take at once **beside what the
+//! process holds already**: the engine gives [`Limits::beside`] the figure of everything else it holds (another open drawing, its file,
+//! a stencil), as the VSDX reader's `Limits::max_memory` does, so that two sessions and a read share one budget. **A read** holds the
+//! file, the archive's directory, the trees and bytes of the parts in hand, the blobs and the model ([`OPEN_WORST_BYTES`] adds them:
+//! 2.9 GB at the largest file, of the 3 GB that `ulimit -v 3000000` leaves); its pools are set from `max_memory` before anything is made,
+//! in the proportion the open's defaults have them, so it never holds more (`Limits::read_peak`, which a test holds to `max_memory`).
+//! **A write** holds the model, the codec's room for the part in hand ([`SAVE_WORST_BYTES`] adds them) and the package this crate makes,
+//! each taken from `max_memory` before it is made; the package is never more than [`Limits::max_file_bytes`].
+
+mod pools;
 
 use diacraft_container::zip::Entry;
 use diacraft_sheetxml::model::cost::{BASE_BYTES, TREE_ITEM_BYTES};
@@ -24,6 +19,8 @@ use diacraft_sheetxml::model::{
 };
 
 use crate::error::NativeError;
+
+pub(crate) use pools::Pools;
 
 /// What a read of a package holds in the worst case, apart from what a process has before it opens anything: the pools of [`OPEN_WORST_BYTES`] without
 /// [`BASE_BYTES`]. The default of [`Limits::max_memory`].
@@ -66,7 +63,6 @@ impl Limits {
         Limits { max_memory: MAX_MEMORY.saturating_sub(held), ..Limits::default() }
     }
 
-
     /// The limits of a save made when the process holds `held` bytes **in all, the model of the drawing included once**: what the caller passes is the figure it counts for
     /// the whole process (the engine's `held.total()`), and nothing else. A save holds, beside that, what the codec makes while it writes a part and no one else counts: **the
     /// tree of the child in hand** at the items that fit beside the model ([`save_child_items`]) and [`TREE_ITEM_BYTES`] an item, **the tables its check of equal sheets keeps**
@@ -92,13 +88,10 @@ impl Limits {
     }
 }
 
-/// What a read may spend, from [`Limits`] and the length of the file: each pool is the open's own, shrunk in proportion to the memory that is left.
 impl Default for Limits {
     fn default() -> Limits {
         Limits { container: open_limits(), max_file_bytes: OPEN_FILE_BYTES, max_memory: MAX_MEMORY, threads: 1 }
     }
-}
-
 }
 
 /// The bytes an XML part may be, inflated, at `container`'s limits: the container's own cap of an entry, and never more than [`OPEN_PART_BYTES`] (a part is held
@@ -114,8 +107,8 @@ pub(crate) fn directory_bytes(bytes: &[u8], container: &diacraft_container::Limi
     let file_len = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
     let most_rows = u64::try_from(container.max_parts.saturating_mul(2).saturating_add(16)).unwrap_or(u64::MAX);
     let by_size = (file_len / 46 + 1).min(most_rows);
-    // The count is the container's own, the one the read makes the directory by (a rule of this crate's for where the end record stands was not, and a comment can hold a
-    // second one); a file it refuses has no count, and is charged as the most it could hold.
+    // The count is the container's own, the one the read makes the directory by (a rule of this crate's for where the end record stands would be another, since a comment can hold
+    // a second one); a file it refuses has no count, and is charged as the most it could hold.
     let rows = diacraft_container::zip::directory_rows(bytes).map_or(by_size, |counted| counted.min(most_rows));
     let kept = rows.min(u64::try_from(container.max_parts).unwrap_or(u64::MAX));
     let name = u64::try_from(container.max_part_name_bytes).unwrap_or(u64::MAX);
@@ -127,8 +120,8 @@ pub(crate) fn directory_bytes(bytes: &[u8], container: &diacraft_container::Limi
 
 /// The bytes of the document part's tree that no pool counts: its first [`OPEN_DOCUMENT_FREE_ITEMS`] items, which the decode holds beside the tree of the child in hand and the
 /// model (what it has beyond them is taken from the model's pool, [`Budget::reserve_tree`]). The tree is parsed at the items of the tree pool, so a pool of fewer holds a
-/// tree of fewer. [`OPEN_WORST_BYTES`] holds this much beside the pools, and [`pools`] takes it out of the room before it shares the rest (it was shared out
-/// with the rest, so that a read short of memory held this much more than `max_memory`).
+/// tree of fewer. [`OPEN_WORST_BYTES`] holds this much beside the pools, and [`pools`] takes it out of the room before it shares the rest (shared out
+/// with the rest, it would let a read short of memory hold this much more than `max_memory`).
 pub(crate) fn document_tree_bytes(tree_items: u64) -> u64 {
     tree_items.min(OPEN_DOCUMENT_FREE_ITEMS).saturating_mul(TREE_ITEM_BYTES)
 }
@@ -170,30 +163,6 @@ pub(crate) fn pools(limits: &Limits, bytes: &[u8]) -> Result<Pools, NativeError>
     })
 }
 
-    /// the pools were made from**, less the file and the directory ([`pools`] takes the tree out of the room before it shares out the rest).
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-    use super::*;
-
-            bytes[at..].copy_from_slice(&(comment as u16).to_le_bytes());
-    /// The gap GATE.e142.F1 found and did not test: [`MAX_MEMORY`] counts the document part's tree beside the four pools ([`OPEN_WORST_BYTES`]), but `pools` shared the
-    /// whole room out among the four, so that a read short of memory held the tree (41 MB) **beside** a budget that was already spent: up to `max_memory` and 41 MB more. What a read
-    /// holds is counted here from the pools themselves (the file, the directory, the four pools and the tree the pool of items allows), at the crate's default and at every budget
-    /// below it that leaves any room, and is never more than the memory the read was given.
-}
-
-#[cfg(test)]
-mod comment_tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-        with_comment[at..].copy_from_slice(&(fake.len() as u16).to_le_bytes());
-        with_comment.extend_from_slice(&fake);
-        assert_eq!(
-            diacraft_container::zip::Archive::read(&with_comment, &container).unwrap().entries().len(),
-            50_000,
-            "the container reads all of them"
-        );
-        crowded[at..].copy_from_slice(&(comment.len() as u16).to_le_bytes());
-}
+#[path = "../../../unit-tests/crates/native/src/limits/tests.rs"]
+mod tests;

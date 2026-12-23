@@ -1,3 +1,7 @@
+use anstyle::Style;
+
+use super::super::paint;
+use super::Palette;
 
 #[test]
 fn paint_wraps_the_text_in_its_style_only_when_asked() {
@@ -6,4 +10,3 @@ fn paint_wraps_the_text_in_its_style_only_when_asked() {
     assert!(painted.starts_with('\u{1b}') && painted.contains("failed") && painted.ends_with("\u{1b}[0m"), "{painted:?}");
     assert_eq!(paint(true, Style::new(), "plain"), "plain", "no style, no codes");
 }
-

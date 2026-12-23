@@ -1,3 +1,4 @@
+use super::*;
 
 #[test]
 fn the_work_of_passes_adds_up() {

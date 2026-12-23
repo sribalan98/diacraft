@@ -1,16 +1,12 @@
-//! A re-emitter for the preservation tests: the model back to the XML tree it was read from, as far as the model holds it.
-//!
-//! This is **not the M3 writer** and nothing in the crate uses it. M3's writer patches the original tree and keeps what the model does not hold
-//! This builds a tree from the model alone, in a fixed order, to ask one question of the reader: does
+//! A re-emitter for the preservation tests: the model back to the XML tree it was read from, as far as the model holds it. It is **not the writer**,
+//! and nothing in the crate uses it: the writer patches the original tree and keeps what the model does not hold;
+//! this builds a tree from the model alone, in a fixed order, to ask one question of the reader: does
 //! everything the file said come back as the same text **in the same place**? `raw` wins over a typed field wherever it holds the attribute
-//! (`crates/vsdx/src/passthrough.rs`), as a writer must do.
-//!
-//! **Position.** An element's unknown children are kept with `Placed::after`, the number of typed children before them in the file. The
-//! emitter puts each one back where that says: after that many typed children, in the order the lists hold them (a sheet's own list first:
-//! its triggers, then the element's). The typed children come in the model's order (cells as they were read, sections, then text, data, foreign data,
-//! `Shapes`), which is the order a writer that holds nothing else could give, so fixtures keep their known children in it. [`signature`] then
-//! compares the sequence exactly: a comment, an instruction or an unknown element that came back one place off is a different signature.
-//! (Until the first review this put every unknown node after the typed ones, and sorted the cells, so five of six mutants of `after` survived.)
+//! (`crates/vsdx/src/passthrough.rs`), as a writer must do. **Position.** An element's unknown children are kept with `Placed::after`, the number of
+//! typed children before them in the file, and are put back after that many typed children, in the order the lists hold them (a sheet's own list
+//! first: its triggers, then the element's). The typed children come in the model's order (cells as they were read, sections, then text, data,
+//! foreign data, `Shapes`), which is the order a writer that holds nothing else could give, so fixtures keep their known children in it.
+//! [`signature`] compares the sequence exactly: a comment, an instruction or an unknown element one place off is a different signature.
 
 use diacraft_doc::{
     Cell, CellPlace, Cells, Document, ForeignData, Master, Page, Passthrough, Row, Section, Shape, ShapeList, Sheet, Style, Text, TextPart,
@@ -360,7 +356,7 @@ pub fn contents(root: &str, shapes_of: &ShapeList, connects_of: &diacraft_doc::C
 /// What the VSDX side of an extension slot holds, as text: each key and what is held under it.
 fn rest_text(out: &mut String, rest: &diacraft_doc::VsdxRest) {
     for (key, kept) in &rest.0 {
-        out.push_str(&format!("[{key}{}]", crate::held::dump(kept)));
+        out.push_str(&format!("[{key}{}]", crate::read::held::held::dump(kept)));
     }
 }
 
@@ -418,7 +414,7 @@ pub fn held_slots(doc: &Document) -> String {
     out.push_str(&format!("[title {}][props {:?}]", doc.title, doc.props));
     if let Some(held) = &doc.vsdx {
         for (key, kept) in &held.props_rest {
-            out.push_str(&format!("[{key}{}]", crate::held::dump(kept)));
+            out.push_str(&format!("[{key}{}]", crate::read::held::held::dump(kept)));
         }
     }
     out

@@ -6,8 +6,13 @@ license.workspace = true
 rust-version.workspace = true
 description = "DiaCraft's one sort: every sort of a list that is not hot goes through it, so the WebAssembly module holds one copy of the standard library's sort for them"
 publish = false
+autotests = false
 
 [lints]
 workspace = true
 
 [dependencies]
+
+[[test]]
+name = "it"
+path = "../../integration-tests/crates/sort/it/main.rs"

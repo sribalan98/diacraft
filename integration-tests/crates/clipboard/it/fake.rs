@@ -32,13 +32,13 @@ pub struct Board {
     pub woken: usize,
 }
 
-pub type Shared = Arc<Mutex<Board>>;
-
 pub struct Fake {
     board: Shared,
     wake: mpsc::Receiver<()>,
     waker: mpsc::Sender<()>,
 }
+
+pub type Shared = Arc<Mutex<Board>>;
 
 impl Fake {
     pub fn new(board: &Shared) -> Fake {
@@ -115,6 +115,8 @@ impl Backend for Fake {
         }
         Ok(())
     }
+}
+
 /// The format of a program's own that the tests offer.
 pub fn shapes() -> Format {
     Format::Custom(CustomFormat::new("DiaCraft Shapes", "app.diacraft.shapes", "application/x-diacraft-shapes").unwrap())
@@ -131,6 +133,4 @@ pub fn counted(calls: &Arc<AtomicUsize>, bytes: &'static [u8]) -> impl FnOnce(&R
 
 pub fn count(calls: &Arc<AtomicUsize>) -> usize {
     calls.load(Ordering::SeqCst)
-}
-
 }

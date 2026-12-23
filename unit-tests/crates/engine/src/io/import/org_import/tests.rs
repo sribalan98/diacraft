@@ -24,6 +24,7 @@ fn compact() -> (diacraft_doc::Document, u32, [u32; 4]) {
     let mut list = Vec::new();
     for (k, (member, part)) in members.iter().zip(["look", "look", "title", "name"]).enumerate() {
         let mut shape = diacraft_doc::Shape::new(*member);
+        shape.master_shape = Some(first + u32::try_from(k).unwrap());
         shape.kind = ShapeType::Shape;
         let sheet = Arc::make_mut(&mut shape.sheet);
         for (cell, value) in [("PinX", "0.5"), ("PinY", "0.25"), ("Width", "0.4"), ("Height", "0.2")] {
@@ -84,6 +85,8 @@ fn belt() -> (diacraft_doc::Document, u32, u32) {
     let field = |formula: &str| {
         let mut fields = diacraft_doc::Section::new("Field", None);
         let mut row = diacraft_doc::Row { ix: Some(0), ..diacraft_doc::Row::default() };
+        row.cells
+            .insert(CellName::new("Value"), diacraft_doc::Cell::with_formula(formula, Some(diacraft_doc::Value::from_text("x"))).with_unit("STR"));
         fields.rows.push(Arc::new(row));
         Arc::new(fields)
     };
@@ -141,7 +144,37 @@ fn a_name_longer_than_a_card_holds_is_refused_in_words() {
     assert!(err.contains("512"), "{err}");
 }
 
+/// A table of `people` employees, five to a manager, the first at the head.
+fn staff(people: u32) -> Table {
+    let key = |n: u32| Cell::Text(format!("P{n}").into());
+    Table {
+        headers: vec!["Identifier".into(), "Reports To".into(), "Name".into()],
+        rows: (0..people)
+            .map(|n| vec![key(n), if n == 0 { Cell::Blank } else { key((n - 1) / 5) }, Cell::Text(format!("Person {n}").into())])
+            .collect(),
+        blank_formulas: 0,
+    }
+}
+
+#[test]
+fn an_import_reads_the_chart_as_often_for_forty_employees_as_for_ten() {
+    let reads = |people: u32| {
+        let mut s = crate::Session::isolated();
+        s.execute("file.new", &serde_json::json!({"template": "organization_chart"})).unwrap();
+        let table = staff(people);
+        let map = Mapping { identifier: 0, reports_to: 1, name: 2, title: None, properties: vec![] };
+        let plan = forest(&table, &map).unwrap();
+        let base = s.document().unwrap().first_foreground_page().unwrap().id;
+        crate::tally::draw::reset();
+        let answer = place_chart(&mut s, base, true, &map, &table, &plan).unwrap();
+        assert_eq!(answer["links"], serde_json::json!(people - 1));
+        crate::tally::draw::positions_read()
+    };
+    assert_eq!(reads(40), reads(10), "the chart is read for the command, not for each person in it");
+}
+
 proptest! {
+    #![proptest_config(proptest::prelude::ProptestConfig { failure_persistence: Some(Box::new(proptest::test_runner::FileFailurePersistence::WithSource("proptest-regressions"))), ..proptest::prelude::ProptestConfig::default() })]
     #[test]
     fn org_import_places_every_row_with_a_terminating_manager_chain_once(
         parents in prop::collection::vec(0u8..24,1..20)
@@ -150,6 +183,7 @@ proptest! {
             headers: vec!["Employee".into(), "Supervisor".into()],
             rows: parents.iter().enumerate().map(|(i,&p)| {
                 let supervisor = if p == 0 { Cell::Blank } else { Cell::Number(f64::from(p)) };
+                vec![Cell::Number(f64::from(u32::try_from(i+1).unwrap())),supervisor]
             }).collect(),
             blank_formulas: 0,
         };

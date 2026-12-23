@@ -1,7 +1,21 @@
+//! **The stand-in of a `draw:gradient`** (LibreOffice measured): the cells DiaCraft draws another
+//! program's gradient with ([`stand_in`]), made once, when the definition is read, and shared by every style that names it. The definition and the
+//! fill that names it are held as written (`odfdoc.rs`, `held.rs`), so nothing here is written back: this is what DiaCraft **draws**.
+//!
+//! The colours run along a ramp of places 0 to 1 ([`ramp_of`]), each scaled toward black by its intensity, and `draw:border` is a band of the start
+//! colour. A layout with a centre is taken to the nearest of DiaCraft's origins ([`dir_of`]), and the rows' places are divided by the writer's own
+//! ratio of the two programs' sizes from that origin (`write::fx::lo_scale_of`). **What DiaCraft cannot draw** stays a difference: bands of an
+//! ellipse, a square or a rectangle that keep the gap between their sides, a circle on a box that is not square, the turn of a layout that has a
+//! centre, and a centre between DiaCraft's origins. More than [`MOST_ROWS`] rows are drawn from ten places evenly along the gradient.
 
 use diacraft_container::xml::El;
 use diacraft_sort::SharedSort as _;
 
+use crate::error::OdgError;
+use crate::read::values::names::{LOEXT_URI, Names, Ns};
+use crate::read::values::units;
+use crate::read::{Reader, values};
+use crate::write::styling::fx::lo_scale_of;
 
 /// The most rows of `FillGradient` DiaCraft draws (only the first ten count).
 pub(crate) const MOST_ROWS: usize = 10;
@@ -109,6 +123,7 @@ fn rgb_of(c: [u8; 3]) -> Rgb {
 }
 
 /// A channel rounded to a byte.
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "a finite channel is rounded and clamped to 0 to 255")]
 fn byte(v: f64) -> u8 {
     if v.is_finite() { v.round().clamp(0.0, 255.0) as u8 } else { 0 }
 }
@@ -147,6 +162,9 @@ pub(crate) fn third(percent: f64) -> u8 {
     }
 }
 
+/// `FillGradientDir` for a layout with a centre at (`cx`, `cy`) percent of the box from its top left, taken to the nearest of the origins: each
+/// of `cx` and `cy` read as 0, 50 or 100 % by thirds, a corner or the centre, and the middle of the top or bottom edge as a radial layout (DiaCraft
+/// has no rectangular one there); the middle of the left or right edge, which DiaCraft has no layout from, as the centre.
 pub(crate) fn dir_of(layout: Layout, cx: f64, cy: f64) -> u8 {
     let rectangular = matches!(layout, Layout::Square | Layout::Rectangular);
     match (third(cx), third(cy), rectangular) {
@@ -165,6 +183,7 @@ pub(crate) fn dir_of(layout: Layout, cx: f64, cy: f64) -> u8 {
     }
 }
 
+/// `FillGradientAngle` for a `draw:angle` of `degrees`: 90 degrees less it, from 0 up to a whole turn, in radians.
 pub(crate) fn angle_of(degrees: f64) -> f64 {
     let turned = (90.0 - degrees).rem_euclid(360.0);
     // `rem_euclid` of a number just under 0 may round up to the whole turn itself.
@@ -197,6 +216,8 @@ fn ramp_of(d: &Definition) -> Vec<(f64, Rgb)> {
     ramp
 }
 
+/// The stand-in of a definition: the direction, the angle and the rows of the table for its layout, each row's place divided by the writer's ratio
+/// *k* from the layout's origin (`write::fx::lo_scale_of`: 2 from a corner, 1.58 from an edge's middle, 1 from the centre).
 pub(crate) fn stand_in(d: &Definition) -> StandIn {
     let b = (d.border / 100.0).clamp(0.0, 1.0);
     let ramp = ramp_of(d);
@@ -231,6 +252,10 @@ pub(crate) fn stand_in(d: &Definition) -> StandIn {
 }
 
 /// At most [`MOST_ROWS`] rows: the rows without the two that only hold an end, when that is enough, or else the colours at ten places evenly from 0 to 1.
+#[expect(clippy::cast_precision_loss, reason = "MOST_ROWS is 10, so the count and indices are exact in f64")]
+fn thin(rows: Vec<(f64, Rgb)>) -> Vec<([u8; 3], f64)> {
+    let out =
+        |list: &[(f64, Rgb)]| list.iter().map(|(at, c)| ([byte(c[0]), byte(c[1]), byte(c[2])], values::cells::round9(at.clamp(0.0, 1.0)))).collect();
     if rows.len() <= MOST_ROWS {
         return out(&rows);
     }
@@ -248,3 +273,5 @@ pub(crate) fn stand_in(d: &Definition) -> StandIn {
 }
 
 #[cfg(test)]
+#[path = "../../../../../unit-tests/crates/odg/src/read/styling/gradient/tests.rs"]
+mod tests;

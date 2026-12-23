@@ -21,7 +21,7 @@ The window opens with the other panes at the right of the drawing area: see [Ope
 
 One row for each field: its label at the left and its value at the right. Rest the pointer on a value to see the field's prompt, with its whole label when the label is cut short.
 
-- With nothing selected, the title is **Shape Data - ThePage**, and the window says to select a shape: the page's own data is not shown yet.
+- With nothing selected, the title is **Shape Data - ThePage**, and the window says to select a shape: the page's own data is not shown.
 - With several shapes selected, the window lists nothing and says to select one.
 - A shape with no data says so: **Define Shape Data...** adds fields.
 
@@ -34,7 +34,7 @@ Each value has an editor of its field's type:
 - **Text, a number, a date, a duration or a currency**: a box. It shows the value through the field's format. Type the new value, then press [Enter](key:Enter) or leave the box.
 - **Boolean**: a list of **TRUE** and **FALSE**.
 - **Fixed list**: a list of the field's items.
-- **Variable list**: a list of the items and **New value...**, which turns the row into a box for a value the list does not have yet.
+- **Variable list**: a list of the items and **New value...**, which turns the row into a box for a value the list does not have.
 
 Each value you change is one step that [Undo](cmd:edit.undo) takes back. A value the field refuses, such as text in a number field, is refused in words under the field and in the status bar.
 
@@ -50,7 +50,9 @@ Click a date's value, and a button **...** appears beside its box. The button op
 
 Press [Escape](key:Escape), or click outside the calendar, to close it and keep the value as it was.
 
-Your system's region says which day a week begins on: Sunday in the United States, for example, and Monday in the United Kingdom. In the browser version the browser's language says it. The box beside the calendar always shows the month before the day, such as `3/12/2026` for 12 March 2026. You can still type a date there, month first or as `2026-03-12`.
+Your system's region says which day a week begins on: Sunday in the United States, for example, and Monday in the United Kingdom. In the browser version the browser's language says it.
+
+The box beside the calendar always shows the month before the day, such as `3/12/2026` for 12 March 2026. You can still type a date there, month first or as `2026-03-12`.
 
 ## Add or change the fields {#define}
 

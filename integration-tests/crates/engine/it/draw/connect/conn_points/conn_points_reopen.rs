@@ -1,13 +1,13 @@
-//! A halving after a save and a reopen removes the same points it would have removed before the save (design §11.4), in VSDX and `.diacraft`; and a file whose
+//! A halving after a save and a reopen removes the same points it would have removed before the save, in VSDX and `.diacraft`; and a file whose
 //! marker was taken out has originals only and nothing to halve. The `.odg` writer for changed points has its tests in `conn_points_files`: what is held here
 //! of `.odg` is only that the marker, which no `.odg` of ours wrote before, does not stop a drawing being saved and read again.
 
 use serde_json::json;
 
-use crate::conn_points::{act, marker, params, places, rect, refused, v21_b};
-use crate::edit::doc;
-use crate::native_common::{Dir, opened, pinned};
+use crate::draw::connect::conn_points::conn_points::{act, marker, params, places, rect, refused, v21_b};
+use crate::draw::shapes::edit::doc;
 use crate::run;
+use crate::support::native_common::{Dir, opened, pinned};
 
 /// Saves the drawing of `s` as `name.<ext>` and opens it in a session of its own.
 fn reopened(s: &mut diacraft_engine::Session, ext: &str) -> diacraft_engine::Session {
@@ -71,5 +71,5 @@ fn a_doubled_shape_saved_as_odg_is_written_and_read_again() {
     assert!(doc(&again).pages.get(0).is_some_and(|p| p.shapes.iter().next().is_some()));
     // The marker and the six points ride in DiaCraft's own data of the file (tier 2), so the drawing reads back as it was saved.
     assert_eq!(places(&again, id).len(), 6);
-    assert_eq!(crate::conn_points::marker_text(&again, id).as_deref(), Some("0*(1*Connections.X5+1*Connections.X6)"));
+    assert_eq!(crate::draw::connect::conn_points::conn_points::marker_text(&again, id).as_deref(), Some("0*(1*Connections.X5+1*Connections.X6)"));
 }

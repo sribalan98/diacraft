@@ -8,10 +8,10 @@
 
 use serde_json::{Value, json};
 
-use super::params::{optional_whole, page_for, required_ids};
-use super::{CommandSpec, has_document, optional_text};
 use crate::Session;
-use crate::error::{Result, bad, failed, shown};
+use crate::cmd::params::{known_keys, optional_bool, optional_colour, optional_number, optional_whole, required_ids, target_page};
+use crate::cmd::{CommandSpec, has_document, optional_text};
+use crate::error::{Result, bad, shown};
 use crate::formatting::{
     FxLook, GradientFormat, GradientKind, GradientLook, GradientTarget, MAX_GRADIENT_STOPS, QuickStyle, QuickTile, Rgb, SKETCH_MAX_AMOUNT,
     SKETCH_MAX_SEED, ShadowFormat, ShadowLook, SketchFormat, SketchFromStyle, SketchHeld, SketchLook, StopFormat, StopLook, THEME_NUMBER_CELLS,
@@ -19,31 +19,32 @@ use crate::formatting::{
 };
 
 /// The words of `LineCap` (what files draw, whatever MS-VSDX names them), in the order of the cell's numbers.
-pub(super) const CAPS: [&str; 3] = ["round", "flat", "square"];
+pub(in crate::cmd) const CAPS: [&str; 3] = ["round", "flat", "square"];
 /// The words of `CompoundType`, in the order of the cell's numbers.
-pub(super) const COMPOUNDS: [&str; 5] = ["single", "double", "thick_thin", "thin_thick", "triple"];
-
-pub(super) fn specs() -> Vec<CommandSpec> {
+pub(in crate::cmd) const COMPOUNDS: [&str; 5] = ["single", "double", "thick_thin", "thin_thick", "triple"];
 
 /// The most cells and numbers a `theme` names: an effect has at most eight cells and the theme's call reads ten numbers.
 const MAX_THEME_ENTRIES: usize = 16;
+
+#[expect(clippy::too_many_lines, reason = "command table")]
+pub(in crate::cmd) fn specs() -> Vec<CommandSpec> {
     vec![
         cmd!(
             "shape.gradient",
             "Gradient Fill",
             ["Home", "Shape Styles"],
             None,
-            "ids: array of whole numbers, the shapes to give the gradient (a group is formatted through the shapes inside it). A shape with LockFormat is not formatted and is listed in the answer's locked, with says, the words of why, a call of only such shapes is refused in words, and a member with LockFromGroupFormat is passed over by a format given to its group; \
-             page: whole number, optional, the id of the page (default: the first page holding all the shapes); \
-             target: text, optional, fill (the default) or line: which of the two gradients is set; \
-             on: boolean, optional, false to turn the gradient off (its stops stay) and anything else given turns it on; \
-             kind: text, optional, linear, radial, rectangular or path: the layout, and with it origin; \
-             origin: text, optional, where a radial or rectangular gradient starts: center (the default), top_left, top_right, bottom_left or bottom_right, and for a radial one also top or bottom; \
-             direction: whole number, optional, from 0 to 13: the layout and its origin as the cell FillGradientDir holds them (0 linear, 1 to 7 radial, 8 to 12 rectangular, 13 along the path), which kind and origin name; \
-             angle: number, optional, degrees clockwise from the right as seen on the page, for a linear gradient (90 runs from the top to the bottom); \
-             rotate_with_shape: boolean, optional, whether a fill's gradient turns with the shape (the default of a shape is true); \
-             stops: array, optional, from 2 to 10 objects {position: number from 0 to 1, color: text #RRGGBB, transparency: number from 0 to 100, optional, 0 by default}, which replace the stops the shape has \
-             (turned on with none given the shape keeps its own, or gets two: its colour and a lighter one)",
+            "ids: array of whole numbers, the shapes to give the gradient (a group is formatted through the shapes inside it). A shape with LockFormat is not formatted \
+             and is listed in the answer's locked, with says, the words of why. A call of only such shapes is refused in words, and a member with LockFromGroupFormat is \
+             passed over by a format given to its group; page: whole number, optional. The id of the page (default: the first page holding all the shapes); target: text, \
+             optional, fill (the default) or line: which of the two gradients is set; on: boolean, optional. With false the gradient turns off (its stops stay), and \
+             anything else given turns it on; kind: text, optional, linear, radial, rectangular or path: the layout, and with it origin; origin: text, optional. Where a \
+             radial or rectangular gradient starts: center (the default), top_left, top_right, bottom_left or bottom_right, and for a radial one also top or bottom; \
+             direction: whole number, optional, from 0 to 13. It is the layout and its origin as the cell FillGradientDir holds them (0 linear, 1 to 7 radial, 8 to 12 \
+             rectangular, 13 along the path), which kind and origin name; angle: number, optional. Degrees clockwise from the right as seen on the page, for a linear \
+             gradient (90 runs from the top to the bottom); rotate_with_shape: boolean, optional. Whether a fill's gradient turns with the shape (the default of a shape \
+             is true); stops: array, optional. From 2 to 10 objects {position: number from 0 to 1, color: text #RRGGBB, transparency: number from 0 to 100, optional, 0 \
+             by default}. They replace the stops the shape has. Turned on with none given, the shape keeps its own, or gets two: its colour and a lighter one",
             has_document,
             shape_gradient
         ),
@@ -52,20 +53,20 @@ const MAX_THEME_ENTRIES: usize = 16;
             "Shadow",
             ["Home", "Shape Styles"],
             None,
-            "ids: array of whole numbers, the shapes to give the shadow (a group is formatted through the shapes inside it). A shape with LockFormat is not formatted and is listed in the answer's locked, with says, the words of why, a call of only such shapes is refused in words, and a member with LockFromGroupFormat is passed over by a format given to its group; \
-             page: whole number, optional, the id of the page (default: the first page holding all the shapes); \
-             on: boolean, optional, false to take the shadow away (written on the shape even where it shows none) and anything else given turns it on; \
-             preset: text, optional, a shadow to start from: none, bottom_right, bottom, bottom_left, right, center, left, top_right, top or top_left (the settings below replace the preset's); \
-             color: text, optional, the colour of the shadow as #RRGGBB (black for a shadow that was off); \
-             transparency: number, optional, from 0 (opaque) to 100 (clear), 60 for a shadow that was off; \
-             size: number, optional, the size of the shadow in percent of the shape, from 0 to 200 (a number outside is held to the range), 100 for a shadow that was off; \
-             blur: number, optional, in points on the paper from 0 to 100 (a number outside is held to the range), 4 for a shadow that was off; \
-             angle: number, optional, degrees clockwise from the right as seen on the page (90 is straight down), 45 for a shadow that was off; \
-             distance: number, optional, in points on the paper from 0 to 1000, 4 for a shadow that was off; \
-             theme: object, optional, {cells, quick} as shape.formatting gives it in shadow_theme, how a shadow follows the theme, as the Format Painter passes it on: cells names the cells of the shadow that are the call THEMEVAL() \
-             (ShdwForegnd, ShdwForegndTrans, ShdwPattern, ShapeShdwType, ShapeShdwOffsetX, ShapeShdwOffsetY, ShapeShdwScaleFactor, ShapeShdwBlur) and quick the whole numbers the call reads on the shape \
-             (QuickStyleEffectsMatrix, QuickStyleShadowColor and the scheme cells such as ThemeIndex, from 0 to 65535). A cell named that the shape reads the theme in already is left as it is, one the shape holds a value in where its master or a style calls the theme is taken out so that it reads the call, and any other is written as the call. A number is written where the shape holds another, \
-             and a setting given beside them for a cell named is not written to it. Turns the shadow on, and not together with on false or the preset none",
+            "ids: array of whole numbers, the shapes to give the shadow (a group is formatted through the shapes inside it). A shape with LockFormat is not formatted and is listed in the \
+             answer's locked, with says, the words of why. A call of only such shapes is refused in words, and a member with LockFromGroupFormat is passed over by a format given to its group; \
+             page: whole number, optional. The id of the page (default: the first page holding all the shapes); on: boolean, optional. With false the shadow is taken away (written on the shape \
+             even where it shows none), and anything else given turns it on; preset: text, optional, a shadow to start from. It is none, bottom_right, bottom, bottom_left, right, center, left, \
+             top_right, top or top_left, and the settings below replace the preset's; color: text, optional. The colour of the shadow as #RRGGBB (black for a shadow that was off); \
+             transparency: number, optional, from 0 (opaque) to 100 (clear), 60 for a shadow that was off; size: number, optional. The size of the shadow in percent of the shape, from 0 to 200 \
+             (a number outside is held to the range), 100 for a shadow that was off; blur: number, optional. It is in points on the paper from 0 to 100 (a number outside is held to the range), \
+             4 for a shadow that was off; angle: number, optional. Degrees clockwise from the right as seen on the page (90 is straight down), 45 for a shadow that was off; distance: number, \
+             optional. It is in points on the paper from 0 to 1000, 4 for a shadow that was off; theme: object, optional. {cells, quick} as shape.formatting gives it in shadow_theme, how a \
+             shadow follows the theme, as the Format Painter passes it on. Its cells names the cells of the shadow that are the call THEMEVAL() (ShdwForegnd, ShdwForegndTrans, ShdwPattern, \
+             ShapeShdwType, ShapeShdwOffsetX, ShapeShdwOffsetY, ShapeShdwScaleFactor, ShapeShdwBlur). Its quick is the whole numbers the call reads on the shape (QuickStyleEffectsMatrix, \
+             QuickStyleShadowColor and the scheme cells such as ThemeIndex, from 0 to 65535). A cell named that the shape reads the theme in already is left as it is. One the shape holds a \
+             value in where its master or a style calls the theme is taken out so that it reads the call, and any other is written as the call. A number is written where the shape holds \
+             another, and a setting given beside them for a cell named is not written to it. Turns the shadow on, and not together with on false or the preset none",
             has_document,
             shape_shadow
         ),
@@ -74,22 +75,22 @@ const MAX_THEME_ENTRIES: usize = 16;
             "Sketch",
             ["Home", "Shape Styles"],
             None,
-            "ids: array of whole numbers, the shapes to give the hand-drawn sketch (a group is formatted through the shapes inside it). A shape with LockFormat is not formatted and is listed in the answer's locked, with says, the words of why, a call of only such shapes is refused in words, and a member with LockFromGroupFormat is passed over by a format given to its group; \
-             page: whole number, optional, the id of the page (default: the first page holding all the shapes); \
-             on: boolean, optional, false to turn the sketch off (only SketchEnabled is written, so the shape keeps its other settings) and anything else given turns it on; \
-             amount: whole number, optional, the points of each segment that are moved, from 0 to 25 (a number outside is held to the range), 5 for a shape that holds none of its own; \
-             line: number, optional, how far the points of the line move, in percent of the step between them from 0 to 100 (held to the range), 20 for a shape that holds none of its own; \
-             fill: number, optional, the same for the outline of the fill, 20 for a shape that holds none of its own; \
-             weight: number, optional, what the line is widened by, in points from 0 to 50 (held to the range), 0 for a shape that holds none of its own; \
-             seed: whole number, optional, from 0 to 65535 (held to the range), which of the sketches is drawn, made from the ids of the page and the shape for a shape that holds none of its own or a 0; \
-             new_seed: boolean, optional, true for the next seed after the one the shape holds, not together with seed; \
-             only: boolean, optional, true to write only the cells of the settings given, with no default, as the Format Painter does. It writes no seed either, except with on true, which keeps the seed the shape holds and gives the first seed to a shape that holds none; \
-             theme: object, optional, {cells, quick} as shape.formatting gives it in effects_theme.sketch, how the four amounts follow the theme, as the Format Painter passes them on: cells names the cells that are the call THEMEVAL() \
-             (SketchAmount, SketchLineChange, SketchFillChange, SketchLineWeight) and quick the whole numbers the call reads on the shape \
-             (QuickStyleEffectsMatrix, QuickStyleShadowColor and the scheme cells such as ThemeIndex, from 0 to 65535). A cell named that the shape reads the theme in already is left as it is, one the shape holds a value in where its master or a style calls the theme is taken out so that it reads the call, and any other is written as the call. \
-             A number is written where the shape holds another, and a setting given beside them for a cell named is not written to it. Not together with on false; \
-             from_style: array of text, optional, of amount, line, fill and weight, the settings given that come from a style of the shape they were read from, as the Format Painter sends them: \
-             each is written only where the shape holds a value of its own there, or its master or styles give it another one",
+            "ids: array of whole numbers, the shapes to give the hand-drawn sketch (a group is formatted through the shapes inside it). A shape with LockFormat is not formatted and is listed in the \
+             answer's locked, with says, the words of why. A call of only such shapes is refused in words, and a member with LockFromGroupFormat is passed over by a format given to its group; page: \
+             whole number, optional. The id of the page (default: the first page holding all the shapes); on: boolean, optional. With false the sketch is turned off (only SketchEnabled is written, so \
+             the shape keeps its other settings), and anything else given turns it on; amount: whole number, optional. The points of each segment that are moved, from 0 to 25 (a number outside is \
+             held to the range), 5 for a shape that holds none of its own; line: number, optional. How far the points of the line move, in percent of the step between them from 0 to 100 (held to the \
+             range), 20 for a shape that holds none of its own; fill: number, optional. The same for the outline of the fill, 20 for a shape that holds none of its own; weight: number, optional. What \
+             the line is widened by, in points from 0 to 50 (held to the range), 0 for a shape that holds none of its own; seed: whole number, optional, from 0 to 65535 (held to the range). It is \
+             which of the sketches is drawn, made from the ids of the page and the shape for a shape that holds none of its own or a 0; new_seed: boolean, optional. With true the seed is the next \
+             after the one the shape holds, not together with seed; only: boolean, optional. With true only the cells of the settings given are written, with no default, as the Format Painter does. \
+             It writes no seed either, except with on true, which keeps the seed the shape holds and gives the first seed to a shape that holds none; theme: object, optional. {cells, quick} as \
+             shape.formatting gives it in effects_theme.sketch, how the four amounts follow the theme, as the Format Painter passes them on. Its cells names the cells that are the call THEMEVAL() \
+             (SketchAmount, SketchLineChange, SketchFillChange, SketchLineWeight). Its quick is the whole numbers the call reads on the shape (QuickStyleEffectsMatrix, QuickStyleShadowColor and the \
+             scheme cells such as ThemeIndex, from 0 to 65535). A cell named that the shape reads the theme in already is left as it is. One the shape holds a value in where its master or a style \
+             calls the theme is taken out so that it reads the call, and any other is written as the call. A number is written where the shape holds another, and a setting given beside them for a \
+             cell named is not written to it. Not together with on false; from_style: array of text, optional, of amount, line, fill and weight, the settings given that come from a style of the shape \
+             they were read from, as the Format Painter sends them. Each is written only where the shape holds a value of its own there, or its master or styles give it another one",
             has_document,
             shape_sketch
         ),
@@ -98,11 +99,11 @@ const MAX_THEME_ENTRIES: usize = 16;
             "Quick Styles",
             ["Home", "Shape Styles"],
             None,
-            "ids: array of whole numbers, the shapes to put the style on (a group is formatted through the shapes inside it). A shape with LockFormat is not formatted and is listed in the answer's locked, with says, the words of why, a call of only such shapes is refused in words, and a member with LockFromGroupFormat is passed over by a format given to its group; \
-             page: whole number, optional, the id of the page (default: the first page holding all the shapes); \
-             row: whole number, optional, from 1 to 6: the row of the Theme Styles in the gallery, with column; \
-             column: whole number, optional, from 1 to 7: the column of the Theme Styles, with row; \
-             variant: whole number, optional, from 0 to 3: one of the four Variant Styles instead of row and column",
+            "ids: array of whole numbers, the shapes to put the style on (a group is formatted through the shapes inside it). A shape with LockFormat is not formatted \
+             and is listed in the answer's locked, with says, the words of why. A call of only such shapes is refused in words, and a member with LockFromGroupFormat \
+             is passed over by a format given to its group; page: whole number, optional. The id of the page (default: the first page holding all the shapes); row: \
+             whole number, optional, from 1 to 6. It is the row of the Theme Styles in the gallery, with column; column: whole number, optional, from 1 to 7: the \
+             column of the Theme Styles, with row; variant: whole number, optional, from 0 to 3. It is one of the four Variant Styles instead of row and column",
             has_document,
             shape_quick_style
         ),
@@ -112,22 +113,11 @@ const MAX_THEME_ENTRIES: usize = 16;
             ["Home", "Shape Styles"],
             None,
             "ids: array of whole numbers, the shapes the styles are for (the first shape inside the first one named gives the look of every tile); \
-             page: whole number, optional, the id of the page (default: the first page holding all the shapes)",
+             page: whole number, optional. The id of the page (default: the first page holding all the shapes)",
             has_document,
             shape_quick_styles
         ),
     ]
-}
-
-/// The number `p` gives for `key`, if it gives one: finite.
-pub(super) fn optional_number(p: &Value, key: &str, cmd: &str) -> Result<Option<f64>> {
-    match p.get(key) {
-        None | Some(Value::Null) => Ok(None),
-        Some(v) => match v.as_f64() {
-            Some(n) if n.is_finite() => Ok(Some(n)),
-            _ => Err(bad(cmd, format!("`{key}` must be a number"))),
-        },
-    }
 }
 
 /// A number in `from` to `to` (both included), if `p` gives one.
@@ -139,22 +129,8 @@ fn optional_in(p: &Value, key: &str, from: f64, to: f64, unit: &str, cmd: &str) 
     }
 }
 
-/// The truth `p` gives for `key`, if it gives one.
-pub(super) fn optional_bool(p: &Value, key: &str, cmd: &str) -> Result<Option<bool>> {
-    match p.get(key) {
-        None | Some(Value::Null) => Ok(None),
-        Some(Value::Bool(b)) => Ok(Some(*b)),
-        Some(_) => Err(bad(cmd, format!("`{key}` must be true or false"))),
-    }
-}
-
-    let Some(text) = optional_text(p, key, cmd)? else { return Ok(None) };
 fn hex(c: Rgb) -> String {
     c.hex()
-}
-
-    let doc = s.document().ok_or_else(|| failed(cmd, "no document open"))?;
-    page_for(doc, named, ids, cmd)
 }
 
 // ---- shape.gradient ----------------------------------------------------------------------------------------------------------------
@@ -169,6 +145,9 @@ fn stops_of(p: &Value, cmd: &str) -> Result<Option<Vec<StopFormat>>> {
     let mut out = Vec::with_capacity(list.len());
     for (n, item) in list.iter().enumerate() {
         let at = |what: &str| format!("stop {n}: `{what}`");
+        if let Some(map) = item.as_object() {
+            known_keys(map, &["position", "color", "transparency"], format_args!("stop {n}"), "a stop takes position, color and transparency", cmd)?;
+        }
         let position = item.get("position").and_then(Value::as_f64).filter(|v| (0.0..=1.0).contains(v));
         let position = position.ok_or_else(|| bad(cmd, format!("{} must be a number from 0 to 1", at("position"))))?;
         let colour = item.get("color").and_then(Value::as_str).and_then(Rgb::parse);
@@ -204,7 +183,7 @@ fn shape_gradient(s: &mut Session, p: &Value) -> Result<Value> {
     let origin = optional_text(p, "origin", ID)?;
     let direction = match optional_whole(p, "direction", ID)? {
         None => None,
-        Some(n) if n <= 13 => Some(n as u8),
+        Some(n) if n <= 13 => u8::try_from(n).ok(),
         Some(_) => return Err(bad(ID, "`direction` must be a whole number from 0 to 13")),
     };
     if direction.is_some() && (kind.is_some() || origin.is_some()) {
@@ -234,12 +213,12 @@ fn shape_gradient(s: &mut Session, p: &Value) -> Result<Value> {
         return Err(bad(ID, "`angle` must be from -360000 to 360000 degrees"));
     }
     // A shape with LockFormat is passed over and listed, and a call every shape of which has it is refused.
-    let (ids, passed) = super::protect::formattable(s, page, &ids, ID)?;
+    let (ids, passed) = crate::cmd::protect::formattable(s, page, &ids, ID)?;
     let mut out = s.edit_if("Gradient", |doc| {
         let formatted = format_gradient(doc, page, &ids, target, &format).map_err(|problem| problem.into_engine(ID))?;
         Ok((json!({ "page": page, "target": target.word(), "formatted": formatted }), formatted > 0))
     })?;
-    super::protect::note(&passed, "formatted", &mut out);
+    crate::cmd::protect::note(&passed, "formatted", &mut out);
     Ok(out)
 }
 
@@ -294,16 +273,21 @@ fn shape_shadow(s: &mut Session, p: &Value) -> Result<Value> {
         return Err(bad(ID, "nothing to set: give at least one of on, preset, color, transparency, size, blur, angle, distance or theme"));
     }
     // A shape with LockFormat is passed over and listed, and a call every shape of which has it is refused.
-    let (ids, passed) = super::protect::formattable(s, page, &ids, ID)?;
+    let (ids, passed) = crate::cmd::protect::formattable(s, page, &ids, ID)?;
     let mut out = s.edit_if("Shadow", |doc| {
         let formatted = format_shadow(doc, page, &ids, &format).map_err(|problem| problem.into_engine(ID))?;
         Ok((json!({ "page": page, "formatted": formatted }), formatted > 0))
     })?;
-    super::protect::note(&passed, "formatted", &mut out);
+    crate::cmd::protect::note(&passed, "formatted", &mut out);
     Ok(out)
 }
 
 /// A whole number from 0 to [`THEME_NUMBER_MAX`] that `v` is.
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "a whole number that is not negative, checked just before; a value past u64's range saturates"
+)]
 fn theme_number(v: &Value) -> Option<u32> {
     let n = v.as_u64().or_else(|| v.as_f64().filter(|n| n.fract() == 0.0 && *n >= 0.0).map(|n| n as u64))?;
     u32::try_from(n).ok().filter(|n| *n <= THEME_NUMBER_MAX)
@@ -311,7 +295,7 @@ fn theme_number(v: &Value) -> Option<u32> {
 
 /// The `theme` a call gives: how the cells of `effect` follow the theme, checked against the cells the effect can link and the numbers the theme's call reads.
 /// `None` where none is given or it names nothing.
-pub(super) fn theme_param(p: &Value, cmd: &str, effect: ThemedEffect) -> Result<Option<ThemeLink>> {
+pub(in crate::cmd) fn theme_param(p: &Value, cmd: &str, effect: ThemedEffect) -> Result<Option<ThemeLink>> {
     let Some(value) = p.get("theme").filter(|v| !v.is_null()) else { return Ok(None) };
     let Some(map) = value.as_object() else {
         let place = match effect {
@@ -422,13 +406,13 @@ fn shape_sketch(s: &mut Session, p: &Value) -> Result<Value> {
         return Err(bad(ID, "nothing to set: give at least one of on, amount, line, fill, weight, seed, new_seed or theme"));
     }
     // A shape with LockFormat is passed over and listed, and a call every shape of which has it is refused.
-    let (ids, passed) = super::protect::formattable(s, page, &ids, ID)?;
+    let (ids, passed) = crate::cmd::protect::formattable(s, page, &ids, ID)?;
     let mut out = s.edit_if("Sketch", |doc| {
         let changed = format_sketch(doc, page, &ids, &format).map_err(|problem| problem.into_engine(ID))?;
         let any = !changed.is_empty();
         Ok((json!({ "page": page, "formatted": changed.len(), "changed": changed }), any))
     })?;
-    super::protect::note(&passed, "formatted", &mut out);
+    crate::cmd::protect::note(&passed, "formatted", &mut out);
     Ok(out)
 }
 
@@ -450,12 +434,12 @@ fn shape_quick_style(s: &mut Session, p: &Value) -> Result<Value> {
         _ => return Err(bad(ID, "`row` and `column` go together: give both or neither")),
     };
     // A shape with LockFormat is passed over and listed, and a call every shape of which has it is refused.
-    let (ids, passed) = super::protect::formattable(s, page, &ids, ID)?;
+    let (ids, passed) = crate::cmd::protect::formattable(s, page, &ids, ID)?;
     let mut out = s.edit_if("Quick Style", |doc| {
         let formatted = format_quick_style(doc, page, &ids, style).map_err(|problem| problem.into_engine(ID))?;
         Ok((json!({ "page": page, "formatted": formatted, "matrix": style.matrix, "colour": style.colour }), formatted > 0))
     })?;
-    super::protect::note(&passed, "formatted", &mut out);
+    crate::cmd::protect::note(&passed, "formatted", &mut out);
     Ok(out)
 }
 
@@ -464,7 +448,7 @@ fn stop_json(stop: &StopLook) -> Value {
 }
 
 /// A gradient as the replies hold it.
-pub(super) fn gradient_json(g: &GradientLook) -> Value {
+pub(in crate::cmd) fn gradient_json(g: &GradientLook) -> Value {
     let kind = GradientKind::of_dir(g.dir);
     json!({
         "direction": g.dir,
@@ -477,7 +461,7 @@ pub(super) fn gradient_json(g: &GradientLook) -> Value {
 }
 
 /// A shadow as the replies hold it.
-pub(super) fn shadow_json(s: &ShadowLook) -> Value {
+pub(in crate::cmd) fn shadow_json(s: &ShadowLook) -> Value {
     json!({
         "color": hex(s.colour),
         "transparency": s.transparency,
@@ -511,7 +495,7 @@ fn theme_json(link: &ThemeLink) -> Value {
 }
 
 /// The fill's and line's transparency, pattern, gradients, cap, compound line, shadow and sketch, the keys `shape.formatting` adds to a shape's entry.
-pub(super) fn fx_json(fx: &FxLook) -> Vec<(&'static str, Value)> {
+pub(in crate::cmd) fn fx_json(fx: &FxLook) -> Vec<(&'static str, Value)> {
     let mut out = vec![
         ("fill_pattern", json!(fx.fill_pattern)),
         ("fill_transparency", json!(fx.fill_transparency)),
@@ -528,7 +512,7 @@ pub(super) fn fx_json(fx: &FxLook) -> Vec<(&'static str, Value)> {
     out.extend(held_json(&fx.sketch_held).map(|held| ("sketch_held", held)));
     // Said only of a shadow that takes a cell from the theme, drawn or switched off by the theme: what the Format Painter passes on as a link.
     out.extend(fx.shadow_theme.as_ref().map(|link| ("shadow_theme", theme_json(link))));
-    out.extend(super::shape_effects::effects_json(&fx.effects));
+    out.extend(crate::cmd::shape_effects::effects_json(&fx.effects));
     // The same for the other effects, each that has a cell the theme answers, by its name.
     if !fx.effect_themes.is_empty() {
         let links: serde_json::Map<String, Value> =
@@ -564,7 +548,7 @@ fn shape_quick_styles(s: &mut Session, p: &Value) -> Result<Value> {
     const ID: &str = "shape.quick_styles";
     let ids = required_ids(p, "ids", ID)?;
     let page = target_page(s, p, &ids, ID)?;
-    let doc = s.document().ok_or_else(|| failed(ID, "no document open"))?;
+    let doc = s.document_or(ID)?;
     let look = quick_tiles(doc, page, &ids).map_err(|problem| problem.into_engine(ID))?;
     let variants: Vec<Value> = look.variants.iter().enumerate().map(|(n, t)| tile_json(t, json!({ "variant": n }))).collect();
     let styles: Vec<Value> = look.styles.iter().enumerate().map(|(n, t)| tile_json(t, json!({ "row": n / 7 + 1, "column": n % 7 + 1 }))).collect();
@@ -572,5 +556,5 @@ fn shape_quick_styles(s: &mut Session, p: &Value) -> Result<Value> {
 }
 
 #[cfg(kani)]
-mod kani_proofs {
-}
+#[path = "../../../../../kani-tests/crates/engine/src/cmd/format/effects/kani_proofs.rs"]
+mod kani_proofs;

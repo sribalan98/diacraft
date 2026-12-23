@@ -3,32 +3,39 @@
 //! The rule engine works on a small, metadata-independent model so it can be
 //! unit-tested; `from_metadata` builds that model from `cargo metadata`.
 
-use serde_json::Value;
-    /// orders before it (`INTRA_LAYER_ORDER`).
-    fn layer(self) -> Option<u8> {
-        match self {
-            Class::Layer(l) => Some(l),
-            Class::Standalone => Some(0),
-            Class::Testkit => Some(6),
-            Class::Exempt => None,
-        }
-    }
-}
+mod class;
+mod violation;
 
-/// The layering table (design section 6). Names are package names without the `diacraft-` prefix.
-/// Crates added later are appended; the builder may split or merge crates, and the table follows.
+pub use class::Class;
+pub use violation::Violation;
+
+use serde_json::Value;
+use std::fmt::Write as _;
+use std::path::Path;
+
+/// The marker before the generated crates table in a page.
+pub const TABLE_START: &str = "<!-- generated: crates -->";
+/// The marker after the generated crates table in a page.
+pub const TABLE_END: &str = "<!-- end generated -->";
+/// The page that holds the generated crates table, from the root of the repository.
+pub const PAGE: &str = "docs/architecture.md";
+/// The fewest crates the table of the repository lists, just under the workspace's members: a `cargo metadata` that lost crates fails the check.
+pub const MIN_CRATES: usize = 45;
+
+/// The layering table. Names are package names without the `diacraft-` prefix.
+/// Crates added later are appended; the builder may split or merge crates, and the table follows. Each row has a crate in the workspace:
+/// [`check_workspace`] refuses one that has none.
 pub const TABLE: &[(&str, Class)] = &[
     // L0: unit-typed values, curves, theme colours, the formula parser and printer
     ("units", Class::Layer(0)),
     ("geom", Class::Layer(0)),
     ("color", Class::Layer(0)),
     ("formula", Class::Layer(0)),
-    // L0, standalone: the bounded ZIP and XML layer of both package formats, OPC packages, EMF and WMF, DXF
-    // tags, spreadsheet readers for data linking
+    // L0, standalone: the bounded ZIP and XML layer of both package formats, OPC packages, EMF and WMF, spreadsheet
+    // readers for data linking
     ("container", Class::Standalone),
     ("opc", Class::Standalone),
     ("metafile", Class::Standalone),
-    ("dxf", Class::Standalone),
     ("data", Class::Standalone),
     // The one sort of the lists that are not hot: any crate may use it, and it uses none, so the web module holds one copy of the standard sort for them.
     ("sort", Class::Standalone),
@@ -46,16 +53,14 @@ pub const TABLE: &[(&str, Class)] = &[
     // L1: the document model and the font database
     ("doc", Class::Layer(1)),
     ("fonts", Class::Layer(1)),
-    // L2: recalculation, text layout, shape operations, graph layout, connector routing, plug-ins, the ShapeSheet XML codec
+    // L2: recalculation, text layout, graph layout, connector routing, the ShapeSheet XML codec
     // The spelling check over craft-proof: paragraphs, custom dictionaries and dictionary sources. It uses `doc` and `fonts` (layer 1) and the standalone
     // `container` and `prefs`, and no document model, so that the window's live check and the engine's walk share it.
     ("proof", Class::Layer(2)),
     ("calc", Class::Layer(2)),
     ("text", Class::Layer(2)),
-    ("pathops", Class::Layer(2)),
     ("layout", Class::Layer(2)),
     ("route", Class::Layer(2)),
-    ("plugins", Class::Layer(2)),
     // The ShapeSheet XML codec carved out of `vsdx`: the cells, sections and rows of a sheet as XML, for the VSDX package and the OpenDocument
     // one. It uses the document model (layer 1) and the container's XML tree (layer 0, standalone), so a format crate of layer 3 uses it.
     ("sheetxml", Class::Layer(2)),
@@ -77,22 +82,20 @@ pub const TABLE: &[(&str, Class)] = &[
     ("graphml", Class::Layer(3)),
     ("bpmn", Class::Layer(3)),
     ("mermaid", Class::Layer(3)),
-    ("vsd", Class::Layer(3)),
     ("vdx", Class::Layer(3)),
     ("svg", Class::Layer(3)),
     ("pdf", Class::Layer(3)),
     ("pptx", Class::Layer(3)),
     ("emf", Class::Layer(3)),
-    ("cadimport", Class::Layer(3)),
-    ("interchange", Class::Layer(3)),
-    // L4: tool state machines
-    ("tools", Class::Layer(4)),
     // L5: sessions, undo, the command registry, guard, recovery, file I/O, macros
     ("engine", Class::Layer(5)),
     // L6: the egui interface and the MCP server
     ("ui-egui", Class::Layer(6)),
     ("mcp", Class::Layer(6)),
     ("testkit", Class::Testkit),
+    // The base of the test helpers: the ZIP writer, the seeded streams and the memory probes, with no DiaCraft type, so that the standalone crates may take it too. It depends on no
+    // workspace crate and is a dev-dependency of the others (the testkit takes it as a normal one).
+    ("testkit-base", Class::TestBase),
     // L7: the desktop app, the CLI, the web build and tooling
     ("diacraft", Class::Exempt),
     ("cli", Class::Exempt),
@@ -103,7 +106,7 @@ pub const TABLE: &[(&str, Class)] = &[
 ];
 
 /// Explicit orderings *within* a layer (earlier may be used by later). A crate may not use another of
-/// its own layer until the design says it should. Add a chain here, with the reason, when it does. A chain names crates as
+/// its own layer until a chain here says it should. Add a chain here, with the reason, when it does. A chain names crates as
 /// `TABLE` does (no `diacraft-` prefix), all of one layer, none twice, and no two chains order a pair both ways: `chain_problems`
 /// checks that, as part of `check`, so a chain that would allow nothing, or too much, fails the layers step. Standalone crates count
 /// as layer 0, and a chain may order them among themselves only: a standalone crate then uses the one before it and no other
@@ -142,8 +145,8 @@ pub const UI_MIN_LAYER: u8 = 6;
 
 /// A crate named like a UI toolkit that holds data and no toolkit, and the one crate below L6 that may use it, as
 /// `(workspace crate without the prefix, dependency)`. `epaint_default_fonts` is the bytes of two typefaces (Hack and Ubuntu Light,
-/// and three more behind a feature this workspace leaves off: NOTICE, and the lock test in `tests/it/workspace.rs`), and nothing in it
-/// draws or opens a window. The `fonts` crate takes the first two from it by name, so that the font database has its last-resort faces
+/// and three more behind a feature this workspace leaves off: NOTICE, and the lock test in `integration-tests/xtask/it/ci/workspace.rs`), and nothing in it
+/// draws or opens a window. The `fonts` crate takes the first two through its functions, so that the font database has its last-resort faces
 /// on every target, the web build included, with no dependency on layer 6. Add a pair here only for a data crate, with its reason.
 pub const UI_EXCEPTIONS: &[(&str, &str)] = &[("fonts", "epaint_default_fonts")];
 
@@ -168,11 +171,11 @@ pub struct Crate {
     pub deps: Vec<Dep>,
 }
 
-                write!(f, "{krate}: unknown workspace crate; register it in xtask/src/layers.rs TABLE (design section 6)")
-                write!(f, "intra-layer chain [{chain}]: {reason} (INTRA_LAYER_ORDER, xtask/src/layers.rs)")
-            }
-        }
-    }
+struct TableRow {
+    rank: u8,
+    layer: String,
+    name: String,
+    description: String,
 }
 
 fn intra_layer_allowed(from: &str, to: &str, chains: &[&[&str]]) -> bool {
@@ -289,6 +292,15 @@ pub fn check(crates: &[Crate]) -> Vec<Violation> {
     check_with_chains(crates, INTRA_LAYER_ORDER)
 }
 
+/// [`check`] for the crates of the workspace itself, which hold every name of [`TABLE`]: a row that no crate has is a violation too, since a
+/// crate made later under that name would take a layer that nobody chose for it.
+pub fn check_workspace(crates: &[Crate]) -> Vec<Violation> {
+    let mut out = check(crates);
+    let empty = TABLE.iter().filter(|(name, _)| !crates.iter().any(|c| short_name(&c.name) == *name));
+    out.extend(empty.map(|(name, _)| Violation::NoCrate { name: (*name).to_owned() }));
+    out
+}
+
 /// [`check`] with the given intra-layer chains in place of `INTRA_LAYER_ORDER`.
 pub fn check_with_chains(crates: &[Crate], chains: &[&[&str]]) -> Vec<Violation> {
     let mut out = chain_problems(chains);
@@ -297,16 +309,25 @@ pub fn check_with_chains(crates: &[Crate], chains: &[&[&str]]) -> Vec<Violation>
             out.push(Violation::Unregistered { krate: c.name.clone() });
             continue;
         };
-        if class == Class::Exempt {
-            continue;
-        }
         let layer = class.layer().unwrap_or(0);
         for d in &c.deps {
             // Self dev-dependencies (e.g. to enable features in tests) are fine.
             if d.name == c.name {
                 continue;
             }
+            // The base of the test helpers has one rule for every crate, the apps and the build tool included.
+            if d.workspace && classify(&d.name) == Some(Class::TestBase) {
+                out.extend(test_base_use(&c.name, class, d.kind));
+                continue;
+            }
+            if class == Class::Exempt {
+                continue;
+            }
             if d.workspace {
+                if class == Class::TestBase {
+                    out.push(Violation::TestBaseHasWorkspaceDep { krate: c.name.clone(), dep: d.name.clone() });
+                    continue;
+                }
                 if class == Class::Standalone {
                     // Another standalone crate that a chain orders before this one, and nothing else.
                     let ordered = classify(&d.name) == Some(Class::Standalone) && intra_layer_allowed(&c.name, &d.name, chains);
@@ -344,6 +365,13 @@ pub fn check_with_chains(crates: &[Crate], chains: &[&[&str]]) -> Vec<Violation>
     out.sort_by_key(|v| v.to_string());
     out.dedup();
     out
+}
+
+/// Why `krate`, of `class`, may not take the base of the test helpers as a `kind` dependency: a dev-dependency is open to every crate, and a
+/// normal one to the testkit alone.
+fn test_base_use(krate: &str, class: Class, kind: DepKind) -> Option<Violation> {
+    let allowed = kind == DepKind::Dev || (class == Class::Testkit && kind == DepKind::Normal);
+    (!allowed).then(|| Violation::TestBaseAsNormalDep { krate: krate.to_owned() })
 }
 
 /// Build the model from `cargo metadata --format-version 1 --no-deps`.
@@ -389,7 +417,113 @@ pub fn describe(class: Option<Class>) -> String {
         Some(Class::Layer(l)) => format!("L{l}"),
         Some(Class::Standalone) => "L0 standalone".into(),
         Some(Class::Testkit) => "testkit".into(),
+        Some(Class::TestBase) => "test base".into(),
         Some(Class::Exempt) => "exempt".into(),
         None => "UNREGISTERED".into(),
     }
+}
+
+fn table_rows(meta: &Value) -> Result<Vec<TableRow>, String> {
+    let packages = meta["packages"].as_array().ok_or("metadata: no packages array")?;
+    let members: Option<Vec<&str>> = meta["workspace_members"].as_array().map(|ids| ids.iter().filter_map(Value::as_str).collect());
+    let mut rows = Vec::with_capacity(packages.len());
+    for package in packages {
+        if let Some(members) = &members {
+            let id = package["id"].as_str().unwrap_or_default();
+            if !members.contains(&id) {
+                continue;
+            }
+        }
+        let name = package["name"].as_str().ok_or("package without name")?.to_owned();
+        let description = package["description"]
+            .as_str()
+            .filter(|text| !text.trim().is_empty())
+            .ok_or_else(|| format!("{name}: no description in its Cargo.toml"))?
+            .to_owned();
+        let class = classify(&name);
+        let rank = match class {
+            Some(class) => class.layer().unwrap_or(7),
+            None => u8::MAX,
+        };
+        rows.push(TableRow { rank, layer: describe(class), name, description });
+    }
+    rows.sort_by(|a, b| a.rank.cmp(&b.rank).then_with(|| a.name.cmp(&b.name)));
+    Ok(rows)
+}
+
+fn markdown_cell(text: &str) -> String {
+    text.replace('|', "\\|").replace(['\n', '\r'], " ")
+}
+
+/// The Markdown table of every workspace member: its layer, name and the description in its `Cargo.toml`.
+pub fn table_from_metadata(meta: &Value) -> Result<String, String> {
+    Ok(markdown_table(table_rows(meta)?))
+}
+
+/// The table of [`table_from_metadata`] for the page, refused when it lists fewer than `floor` crates.
+pub fn page_table(meta: &Value, floor: usize) -> Result<String, String> {
+    let rows = table_rows(meta)?;
+    if rows.len() < floor {
+        return Err(format!("{PAGE}: cargo metadata gave {} workspace crates, fewer than the {floor} the workspace holds", rows.len()));
+    }
+    Ok(markdown_table(rows))
+}
+
+fn markdown_table(rows: Vec<TableRow>) -> String {
+    let mut out = String::from("| Layer | Crate | Description |\n|---|---|---|\n");
+    for row in rows {
+        // Writing to a `String` cannot fail.
+        let _ = writeln!(out, "| {} | `{}` | {} |", row.layer, markdown_cell(&row.name), markdown_cell(&row.description));
+    }
+    out
+}
+
+/// Replaces the text between `TABLE_START` and `TABLE_END` in `text` with `table`.
+pub fn replace_table(text: &str, table: &str) -> Result<String, String> {
+    let start = text.find(TABLE_START).ok_or_else(|| format!("missing `{TABLE_START}`"))? + TABLE_START.len();
+    let end = text
+        .get(start..)
+        .and_then(|rest| rest.find(TABLE_END))
+        .map(|at| start + at)
+        .ok_or_else(|| format!("missing `{TABLE_END}` after `{TABLE_START}`"))?;
+    let before = text.get(..start).unwrap_or_default();
+    let after = text.get(end..).unwrap_or_default();
+    let table = table.trim_end_matches(['\n', '\r']);
+    Ok(format!("{before}\n{table}\n{after}"))
+}
+
+fn read_table_page(path: &Path) -> Result<String, String> {
+    std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+/// Rewrites the generated crates table between the markers in `path`.
+pub fn write_table(path: &Path, table: &str) -> Result<(), String> {
+    let text = read_table_page(path)?;
+    let new = replace_table(&text, table).map_err(|e| format!("{}: {e}", path.display()))?;
+    std::fs::write(path, new).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+/// Fails when the generated crates table between the markers in `path` differs from `table`.
+pub fn check_table(path: &Path, table: &str) -> Result<(), String> {
+    if is_current(path, table)? {
+        Ok(())
+    } else {
+        Err(format!("{}: the generated crates table is out of date; run `cargo xtask layers --write-table {}`", path.display(), path.display()))
+    }
+}
+
+/// The check of the page that `cargo xtask layers` runs: fails when the table between the markers in `path` differs from `table`.
+pub fn check_page(path: &Path, table: &str) -> Result<(), String> {
+    if is_current(path, table)? {
+        Ok(())
+    } else {
+        Err(format!("{}: the generated crates table is out of date; run `cargo xtask layers --write`", path.display()))
+    }
+}
+
+/// Whether the text between the markers in `path` is `table`.
+fn is_current(path: &Path, table: &str) -> Result<bool, String> {
+    let text = read_table_page(path)?;
+    let new = replace_table(&text, table).map_err(|e| format!("{}: {e}", path.display()))?;
+    Ok(new == text)
 }

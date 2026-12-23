@@ -1,3 +1,14 @@
+//! What reading the shapes of one part needs ([`Cx`]): the style set with its resolver and style sheets, the package whose parts the pictures name,
+//! and the shape styles, sections and texts that the part's shapes share.
+
+use std::collections::HashMap;
+use std::rc::Rc;
+
+use super::{ShapeStyle, Shared};
+use crate::package::Package;
+use crate::read::styling::sheets::Sheets;
+use crate::read::styling::styles::{File, Resolver, StyleSet};
+use crate::read::styling::texts::StyleTexts;
 
 /// What reading the shapes of one part needs.
 pub(crate) struct Cx<'a> {
@@ -11,6 +22,7 @@ pub(crate) struct Cx<'a> {
     /// Each shape style worked out, by its graphic and paragraph style.
     pub styles: HashMap<(Option<usize>, Option<usize>, bool), Rc<ShapeStyle>>,
     /// Sections that are the same for many shapes, built once and shared (the model's sections are behind `Arc`): a rectangle's geometry,
+    /// and the connection rows of each size (at most [`super::MOST_SHARED`] sizes).
     pub shared: &'a mut Shared,
     /// The values of the style set's texts shown in cells, for as long as `set` is borrowed (`texts.rs`).
     pub texts: StyleTexts<'a>,
@@ -20,3 +32,16 @@ pub(crate) struct Cx<'a> {
     pub legacy: bool,
 }
 
+impl<'a> Cx<'a> {
+    pub(crate) fn new(
+        set: &'a StyleSet,
+        res: &'a mut Resolver,
+        sheets: &'a Sheets,
+        package: Option<&'a Package>,
+        file: File,
+        shared: &'a mut Shared,
+        legacy: bool,
+    ) -> Cx<'a> {
+        Cx { set, res, sheets, package, file, styles: HashMap::new(), shared, texts: StyleTexts::of(set), legacy }
+    }
+}

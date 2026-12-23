@@ -1,3 +1,14 @@
+//! **The record of an extrusion made from inherited values**: the fingerprint of each part over the attributes written, and the bevel heights that are in the depth.
+
+use crate::ext::fingerprint::Fp;
+use crate::extrusion::MOST;
+use crate::extrusion::Name;
+use crate::extrusion::PARTS;
+use crate::extrusion::Part;
+use crate::extrusion::decimal;
+use crate::extrusion::fingerprint;
+use crate::extrusion::plain_number;
+
 /// The most bytes a record's text may hold: six fingerprints and one number.
 pub(crate) const MOST_RECORD_BYTES: usize = 160;
 
@@ -42,4 +53,3 @@ impl Record {
         self.parts.get(part.at()) == Some(&fingerprint(part.names(), value))
     }
 }
-

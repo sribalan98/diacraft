@@ -27,6 +27,8 @@ done
 "$python" -m venv "$stage/layout-tools"
 python="$stage/layout-tools/bin/python"
 "$python" -m pip --isolated install --disable-pip-version-check --no-cache-dir --only-binary=:all: --require-hashes -r "$here/layout-requirements.txt"
+# The tests of the layout program run with the packages just installed, so that a release whose layout program is wrong stops here.
+"$python" -B "$here/test_layout.py"
 
 # A runner may still be releasing a previous volume. Retry creation before mounting anything.
 attempt=1

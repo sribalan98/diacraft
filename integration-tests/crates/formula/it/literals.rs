@@ -1,4 +1,4 @@
-//! Strings, colours, the absence of an error literal, and the GUID token: .
+//! Strings, colours, the absence of an error literal, and the GUID token.
 
 use diacraft_formula::{Expr, ParseErrorKind, parse};
 
@@ -6,6 +6,7 @@ use crate::{err, ok, shape};
 
 /// A GUID as the files write it: `{`, eight, four, four, four and twelve hexadecimal digits, `}`.
 const GUID: &str = "{00000000-1111-2222-3333-444444444444}";
+
 fn text(src: &str) -> String {
     match ok(src) {
         Expr::Str(s) => s.to_string(),
@@ -82,7 +83,6 @@ fn an_error_value_has_no_literal() {
     assert_eq!(shape("IF(4<2,REF(),7)"), "(call IF (< 4 2) (call REF) 7)");
     assert_eq!(shape("ISERROR(REF())"), "(call ISERROR (call REF))");
 }
-
 
 fn guid_argument(src: &str) -> String {
     let Expr::Call(c) = ok(src) else { panic!("{src}") };

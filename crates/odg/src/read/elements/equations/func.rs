@@ -1,5 +1,21 @@
+//! One function of one argument, or two.
+
 /// One function of one argument, or two.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Func {
+    Abs,
+    Sqrt,
+    Sin,
+    Cos,
+    Tan,
+    Atan,
+    Min,
+    Max,
+    Atan2,
+}
+
+impl Func {
+    pub(super) fn of(name: &str) -> Option<(Func, usize)> {
         Some(match name {
             "abs" => (Func::Abs, 1),
             "sqrt" => (Func::Sqrt, 1),
@@ -15,6 +31,7 @@
     }
 
     /// The ShapeSheet function the translation calls.
+    pub(super) fn shown(self) -> &'static str {
         match self {
             Func::Abs => "ABS",
             Func::Sqrt => "SQRT",
@@ -28,4 +45,3 @@
         }
     }
 }
-

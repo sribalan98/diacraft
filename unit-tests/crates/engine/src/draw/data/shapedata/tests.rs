@@ -1,3 +1,5 @@
+use super::*;
+
 #[test]
 fn a_type_cell_is_a_whole_number_or_of_an_unknown_type() {
     assert_eq!(type_number(5.0), Some(5));
@@ -37,6 +39,7 @@ fn a_date_never_set_is_a_plain_zero() {
     assert_eq!(shown_of(Kind::Date, "0", None, ""), "");
     assert_eq!(shown_of(Kind::Date, "0", Some("DATE"), ""), "12/30/1899");
 }
+
 #[test]
 fn dates_are_read_in_the_forms_a_person_types() {
     assert_eq!(date_text("2026-03-04").as_deref(), Some("2026-03-04T00:00:00"));
@@ -46,6 +49,9 @@ fn dates_are_read_in_the_forms_a_person_types() {
     assert_eq!(date_text("3/4/2026 2:30 pm").as_deref(), Some("2026-03-04T14:30:00"));
     assert_eq!(date_text("3/4/2026 12:05 AM").as_deref(), Some("2026-03-04T00:05:00"));
     assert_eq!(date_text("3/4/2026 12:05 PM").as_deref(), Some("2026-03-04T12:05:00"));
+    for bad in
+        ["", "3/4/26", "2026-3", "2026-03-04-05", "3/4/2026 25:00", "3/4/2026 13:00 pm", "3/4/2026 1:61", "a/b/cccc", "2026/03/04 x", "99999-01-01"]
+    {
         assert_eq!(date_text(bad), None, "{bad}");
     }
     // The calendar says whether the day is one.

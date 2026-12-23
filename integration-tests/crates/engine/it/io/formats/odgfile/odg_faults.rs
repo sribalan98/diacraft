@@ -1,4 +1,4 @@
-//! The faults that milestone 1 measured in the `.odg` save (failure classes F1 to F5 and the refusals
+//! The faults measured in the `.odg` save (failure classes F1 to F5 and the refusals
 //!), one test for each of its vectors, run through the engine's own commands and the file they save. Every drawing is built by hand from the standard
 //! (`odg_build.rs`); what is read back is read by the `odg` crate's reader.
 //!
@@ -13,13 +13,18 @@ use diacraft_doc::Document;
 use diacraft_engine::Session;
 use serde_json::json;
 
-use crate::odg_build::{DRAWING, Dir, Drawing, content_of, id_of, open_bytes_in, open_drawing, package, part_bytes, part_of, read_back, rect};
-use crate::odg_file::{assert_reopens_as_saved, assert_saves_again_as_no_edit, edit_cases, four, refused, save, save_loose, shift};
+use crate::io::formats::odgfile::odg_file::{
+    assert_reopens_as_saved, assert_saves_again_as_no_edit, edit_cases, four, refused, save, save_loose, shift, without_label_styles,
+};
+use crate::support::odg_build::{
+    DRAWING, Dir, Drawing, content_of, id_of, open_bytes_in, open_drawing, package, part_bytes, part_of, read_back, rect,
+};
 use crate::{check_session, run};
 
 // ---- V9: a manifest with the OpenOffice.org document type declaration --------------------------------------------------------------------------------
 
 const OOO_DOCTYPE: &str = "<!DOCTYPE manifest:manifest PUBLIC \"-//OpenOffice.org//DTD Manifest 1.0//EN\" \"Manifest.dtd\">";
+
 // ---- helpers ------------------------------------------------------------------------------------------------------------------------------------
 
 /// The start tag of the element at the start of `text`: from its `<` through its `>`.
@@ -240,7 +245,7 @@ fn every_kind_of_edit_in_an_odf_1_0_or_1_1_document_writes_what_that_version_has
             edit(&mut s, &doc);
             let saved = s.execute("file.save", &json!({})).unwrap_or_else(|e| panic!("{what}: {e}"));
             assert_eq!(saved["edited"], true, "{what}");
-            crate::odg_file::assert_clean(&saved, &what);
+            crate::io::formats::odgfile::odg_file::assert_clean(&saved, &what);
             let content = content_of(&dir.read("a.odg"));
             assert!(content.contains(&format!("office:version=\"{version}\"")), "{what}: {content}");
             assert!(!content.contains("xml:id="), "{what}: {content}");
@@ -268,7 +273,7 @@ fn routed(name: &str, (from, from_glue): (&str, u32), (to, to_glue): (&str, u32)
 
 /// V3 (F2): shapes A, B and C, a connector from A to B and a connector from C to B, each glued to a connection point of B. A moves 0.5 inch to
 /// the right: the save changes A and the connector from A to B, and every other connector keeps its bytes. **Where the extra routes came from**: the engine's
-/// line jumps (`draw/jumps.rs`) rebuilt every connector whose legs cross the old or the new route of one it routed, and wrote its rows again
+/// line jumps (`draw/route/jumps.rs`) rebuilt every connector whose legs cross the old or the new route of one it routed, and wrote its rows again
 /// though it needed no jump, in the form the engine writes them (collinear points dropped, other formulas), so the model's connector changed and the save
 /// wrote its `svg:d` again. Tried with the neighbour entering B at the same point as the moved connector, across the moved connector's old route and not
 /// its new one, and glued to the point below.
@@ -337,7 +342,10 @@ fn a_move_routes_again_only_the_connectors_glued_to_the_shape_it_moved() {
             }
             text
         };
-        assert_eq!(kept(&content), kept(&content_of(&drawing.bytes())), "{case}: nothing else of the part changed");
+        // (Each connector that was routed again has a style of its own, which holds the place of its label.)
+        let (rest, styles) = without_label_styles(&kept(&content));
+        assert_eq!(styles, 1 + usize::from(lands), "{case}: the styles of the connectors that were routed again");
+        assert_eq!(rest, kept(&content_of(&drawing.bytes())), "{case}: nothing else of the part changed");
         assert_saves_again_as_no_edit(&dir, &mut s, "a.odg");
     }
 }
@@ -352,32 +360,39 @@ fn picture_frame(inside: &str) -> Vec<u8> {
     Drawing::new().page(&[frame, rect("A", (12.0, 3.0, 4.0, 2.0), "hello")].concat()).file("Pictures/p.png", &small_png()).bytes()
 }
 
-/// V5 (F3): text set on a picture frame. No spec says where a graphic frame's text goes in the file and the reader reads none from the picture,
-/// so the save is refused in words and nothing is written; the way out is to take the text back, and the drawing then saves. The same for an object.
+/// V5 (F3): text set on a picture frame is written in its `draw:image`, and is the shape's when the file is read again. **An object frame has no place for one**: the save is refused in words
+/// and nothing is written; the way out is to take the text back, and the drawing then saves.
 #[test]
-fn text_set_on_a_picture_or_object_frame_is_refused_in_words_and_writes_nothing() {
+fn text_set_on_a_picture_is_written_in_its_image_and_on_an_object_frame_it_is_refused_in_words() {
+    for (case, bytes) in [("a picture with an empty paragraph in it", picture_frame("<text:p/>")), ("a picture with no paragraph", picture_frame(""))]
+    {
+        let dir = Dir::new();
+        let mut s = open_bytes_in(&dir, "a.odg", &bytes);
+        let frame = id_of(s.document().unwrap(), 0, "P");
+        run(&mut s, "shape.set_text", json!({ "id": frame, "text": "Ab" }));
+        save(&mut s);
+        let content = content_of(&dir.read("a.odg"));
+        assert!(content.contains("Ab</text:p></draw:image>") || content.contains("Ab</text:span></text:p></draw:image>"), "{case}: {content}");
+        assert_eq!(content.matches("<text:p").count(), 2, "{case}: one paragraph in the picture and one in the rectangle: {content}");
+        assert_reopens_as_saved(&dir, &mut s, "a.odg", 0);
+        assert_saves_again_as_no_edit(&dir, &mut s, "a.odg");
+    }
     let object = String::from(
         "<draw:frame draw:style-name=\"gr1\" draw:layer=\"layout\" draw:name=\"P\" svg:width=\"4cm\" svg:height=\"3cm\" svg:x=\"2cm\" svg:y=\"3cm\"><draw:object xlink:href=\"./Object 1\" xlink:type=\"simple\" xlink:show=\"embed\" xlink:actuate=\"onLoad\"><text:p/></draw:object><draw:image xlink:href=\"Pictures/p.png\" xlink:type=\"simple\"/></draw:frame>",
     );
     let object =
         Drawing::new().page(&object).file("Pictures/p.png", &small_png()).file("Object 1/content.xml", b"<office:document-content/>").bytes();
-    for (case, bytes) in [
-        ("a picture with an empty paragraph in it", picture_frame("<text:p/>")),
-        ("a picture with no paragraph", picture_frame("")),
-        ("an object", object),
-    ] {
-        let dir = Dir::new();
-        let mut s = open_bytes_in(&dir, "a.odg", &bytes);
-        let frame = id_of(s.document().unwrap(), 0, "P");
-        run(&mut s, "shape.set_text", json!({ "id": frame, "text": "Ab" }));
-        let before = dir.read("a.odg");
-        let said = refused(&mut s);
-        assert!(said.contains("a text on a picture or an object frame"), "{case}: {said}");
-        assert_eq!(dir.read("a.odg"), before, "{case}: nothing was written");
-        assert!(s.is_dirty(), "{case}");
-        run(&mut s, "edit.undo", json!({}));
-        assert_eq!(save(&mut s)["edited"], false, "{case}: the drawing is the file's again");
-    }
+    let dir = Dir::new();
+    let mut s = open_bytes_in(&dir, "a.odg", &object);
+    let frame = id_of(s.document().unwrap(), 0, "P");
+    run(&mut s, "shape.set_text", json!({ "id": frame, "text": "Ab" }));
+    let before = dir.read("a.odg");
+    let said = refused(&mut s);
+    assert!(said.contains("a text on an object frame"), "{said}");
+    assert_eq!(dir.read("a.odg"), before, "nothing was written");
+    assert!(s.is_dirty());
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(save(&mut s)["edited"], false, "the drawing is the file's again");
     // A text frame, whose text is in its `draw:text-box`, is not refused, and what is written is read back from where it is written.
     let text_frame = "<draw:frame draw:style-name=\"gr1\" draw:layer=\"layout\" draw:name=\"T\" svg:width=\"4cm\" svg:height=\"3cm\" svg:x=\"2cm\" svg:y=\"3cm\"><draw:text-box><text:p>old</text:p></draw:text-box></draw:frame>";
     let dir = Dir::new();
@@ -476,7 +491,7 @@ fn mirrored(horizontal: bool, vertical: bool) -> Drawing {
     Drawing::new().page(&shape)
 }
 
-/// V6 (F5, Ruling: against): a custom shape with both mirrors, turned 90 degrees and then to 30. The session reads `Angle` 30
+/// V6 (F5, against): a custom shape with both mirrors, turned 90 degrees and then to 30. The session reads `Angle` 30
 /// with both flips; the file read again must give 30 with both flips (the transform holds the angle and the mirrors the flips; the measured save gave 210),
 /// and draw the shape where the session does.
 #[test]
@@ -486,7 +501,7 @@ fn a_turn_of_a_shape_flipped_both_ways_reads_back_as_the_angle_asked() {
     let id = id_of(s.document().unwrap(), 0, "F");
     run(&mut s, "shape.rotate", json!({ "ids": [id], "angle": 30 }));
     let (made, read) = saved_and_read(&dir, &mut s);
-    let angle = |doc: &Document| crate::odg_build::frame_of(doc, 0, "F")[4].to_degrees();
+    let angle = |doc: &Document| crate::support::odg_build::frame_of(doc, 0, "F")[4].to_degrees();
     assert!((angle(&made) - 30.0).abs() < 1e-6, "the session holds 30 degrees: {}", angle(&made));
     assert!((angle(&read) - 30.0).abs() < 1e-6, "the file reads as 30 degrees and not 210: {}", angle(&read));
     assert_eq!(flips(&read, "F"), (true, true));
@@ -520,7 +535,11 @@ fn a_turn_of_a_shape_with_any_flips_reads_back_as_the_session_holds_it_at_every_
             for (p, q) in a.iter().zip(b.iter()) {
                 assert!((p.0 - q.0).abs() < 1e-6 && (p.1 - q.1).abs() < 1e-6, "{what}: {a:?} against {b:?}");
             }
-            crate::odg_build::same_frame(crate::odg_build::frame_of(&made, 0, "F"), crate::odg_build::frame_of(&read, 0, "F"), &what);
+            crate::support::odg_build::same_frame(
+                crate::support::odg_build::frame_of(&made, 0, "F"),
+                crate::support::odg_build::frame_of(&read, 0, "F"),
+                &what,
+            );
             assert_saves_again_as_no_edit(&dir, &mut s, "a.odg");
         }
     }
@@ -538,7 +557,11 @@ fn a_flip_that_the_transform_holds_is_kept_by_a_turn_in_the_mirrors() {
     run(&mut s, "shape.rotate", json!({ "ids": [id], "angle": 30 }));
     let (made, read) = saved_and_read(&dir, &mut s);
     assert_eq!(flips(&read, "F"), (false, true));
-    crate::odg_build::same_frame(crate::odg_build::frame_of(&made, 0, "F"), crate::odg_build::frame_of(&read, 0, "F"), "the turned frame");
+    crate::support::odg_build::same_frame(
+        crate::support::odg_build::frame_of(&made, 0, "F"),
+        crate::support::odg_build::frame_of(&read, 0, "F"),
+        "the turned frame",
+    );
     let content = content_of(&dir.read("a.odg"));
     assert!(content.contains("draw:mirror-vertical=\"true\"") && !content.contains("scale (1 -1)"), "{content}");
 }
@@ -557,7 +580,11 @@ fn a_change_of_both_flips_is_written_and_the_undo_saves_them_back() {
         assert_eq!(flips(s.document().unwrap(), "F"), (!horizontal, !vertical), "{what}: the session's flips");
         let (made, read) = saved_and_read(&dir, &mut s);
         assert_eq!(flips(&read, "F"), (!horizontal, !vertical), "{what}: the file's flips");
-        crate::odg_build::same_frame(crate::odg_build::frame_of(&made, 0, "F"), crate::odg_build::frame_of(&read, 0, "F"), &what);
+        crate::support::odg_build::same_frame(
+            crate::support::odg_build::frame_of(&made, 0, "F"),
+            crate::support::odg_build::frame_of(&read, 0, "F"),
+            &what,
+        );
         run(&mut s, "edit.undo", json!({}));
         run(&mut s, "edit.undo", json!({}));
         let (_, read) = saved_and_read(&dir, &mut s);
@@ -725,7 +752,6 @@ fn a_content_part_with_no_automatic_styles_gets_the_element_and_the_new_style_in
     assert!(content.contains("<o:automatic-styles><st:style ") && content.contains("</o:automatic-styles><o:body"), "{content}");
     assert_reopens_as_saved(&dir, &mut s, "a.odg", 0);
 }
-
 
 /// A drawing of ODF 1.1 with a frame that holds an embedded object (`Object 1`, with its replacement image) and a rectangle, whose manifest is the
 /// OpenOffice.org 2 one: a document type declaration with an external id and no internal subset. `thumbnail` says whether the package holds a thumbnail.

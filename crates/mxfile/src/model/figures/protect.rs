@@ -3,13 +3,12 @@
 //! `aspect=fixed` keeps the shape's ratio when it is resized (S-R21), which `LockAspect` 1 says; `locked` does not include it.
 //! The others (`cloneable`, `bendable`, `foldable`, `connectable` and the rest) are lost. A lock is written only when it is on, so a shape that is free has no protection cell.
 
-use diacraft_doc::Sheet;
+use diacraft_doc::{Cell, Sheet};
 
-use super::kit::{plain, put};
 use crate::style::{Key, Style};
 
 /// The lock cells a style asks for, as the names of the cells.
-pub(super) fn locks(style: &Style) -> Vec<&'static str> {
+pub(in crate::model) fn locks(style: &Style) -> Vec<&'static str> {
     let locked = style.flag(Key::Locked);
     let mut out = Vec::new();
     let on = |key: Key| locked || !style.flag(key);
@@ -38,12 +37,12 @@ pub(super) fn locks(style: &Style) -> Vec<&'static str> {
 }
 
 /// Writes the lock cells of a shape.
-pub(super) fn write(sheet: &mut Sheet, style: &Style) {
+pub(in crate::model) fn write(sheet: &mut Sheet, style: &Style) {
     for name in locks(style) {
-        put(&mut sheet.cells, name, plain(1.0));
+        sheet.cells.put(name, Cell::number(1.0));
     }
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../../unit-tests/crates/mxfile/src/model/figures/protect/tests.rs"]
+mod tests;

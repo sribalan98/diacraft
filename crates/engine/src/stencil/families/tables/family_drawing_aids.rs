@@ -1,22 +1,12 @@
-//! **The Drawing Aids stencils** (0.2.6): Annotations, Banners, Custom Line Patterns, Custom Patterns - Scaled and - Unscaled, Dimensioning - Engineering, Drawing Tool
-//! Shapes, Icon Sets, Symbols and Title Blocks, 306 masters in ten new stencils of the Drawing Aids category, series 720 to 729, and **Dimensioning - Architectural** (series 730), a
-//! stencil of its own that lists the engineering definitions where they match and keeps two of its own. The masters follow `/`,
-//! drawn by DiaCraft from the words of those descriptions (M18): nothing is traced from another application's drawing.
-//!
-//! * [`FAMILY`] is the registration of the family: the stencils, names, series, what is known of each master, the search words, the import keys and the finisher.
-//! * [`facts`] and [`extra`] hold what each spec records of each master, [`masters`] the descriptors and the catalogue: all three are written by a generator from the specs.
-//! * [`build`] is the finisher: it draws a master with the General batch's pen (`family_general::figure`) and the drawing of its stencil, and gives it its words, text format, style,
-//!   kind cells and hidden Shape Data.
-//! * The drawings and behaviours are our own: [`annotations`], [`banners`], [`patterns`] (the three pattern stencils), [`dims`] (the dimensions that measure themselves), [`tools`] (the
-//!   constructions by their ends), [`icons`] (one shape, several icons), [`symbols`] and [`titles`] (title blocks whose fields fill themselves).
-//!
-//! * Our rule, after a change: a master with the one metric size its spec records has one identity, and a drop on a US page takes the metric size until a tester reads
-//!   the US file (each spec's Q1). A master whose spec records a US size too (a census size, or the Room measure of the US templates) has a US identity of that size.
-//! * Our rule: a stencil's Quick Shapes are the masters the reference shows above its divider, in the reference's order (S-R1); a stencil with no divider shows DiaCraft's
-//!   default, its first masters.
-//! * **AIDS-1D-1** (ours): a one-dimensional master is one shape that draws its whole figure; DiaCraft makes no one-dimensional group (a `.odg` file holds none).
-//! * Our rule, on the owner's ruling: Dimensioning - Architectural lists the 26 names of the US file in that file's order; 24 are the definitions of
-//!   Dimensioning - Engineering (one master, one identity), and Horizontal baseline (1 in on paper) and Room measure (millimetres, its own page default) are its own.
+//! The Drawing Aids stencils: Annotations, Banners, Custom Line Patterns, Custom Patterns - Scaled and - Unscaled, Dimensioning - Engineering,
+//! Drawing Tool Shapes, Icon Sets, Symbols and Title Blocks (306 masters in ten stencils, series 720 to 729), and Dimensioning - Architectural
+//! (series 730), which lists the engineering definitions where they match. The masters follow `/`,
+//! drawn by DiaCraft from their words (M18), and the family's rules are in.
+//! [`FAMILY`] registers the family; [`facts`], [`extra`] and [`masters`]
+//! are written by a generator from the specs, and [`build`] is the finisher. The drawings are [`annotations`], [`banners`], [`patterns`], [`dims`]
+//! (dimensions that measure themselves), [`tools`] (constructions by their ends), [`icons`], [`symbols`] and [`titles`] (title blocks whose fields
+//! fill themselves). A stencil's Quick Shapes are those the reference shows above its divider, in its order (S-R1), else DiaCraft's
+//! default. A one-dimensional master is one shape that draws its whole figure, which an `.odg` holds with its two ends.
 
 mod annotations;
 mod banners;
@@ -35,9 +25,9 @@ mod tools;
 
 use diacraft_doc::Shape;
 
-use super::family::Family;
-use super::family_general::figure::Facts;
-use super::{ConnectorLook, LineEnd, MasterSpec, More, Outline, StencilSpec, Units, names, tree};
+use crate::stencil::family::Family;
+use crate::stencil::family_general::figure::Facts;
+use crate::stencil::{ConnectorLook, LineEnd, MasterSpec, More, Outline, StencilSpec, Units, names, tree};
 use spec::Extra;
 
 /// A master that wears nothing of the generic dress: the finisher writes what it holds.
@@ -64,7 +54,7 @@ const STENCIL_NAMES: [(&str, &str); 11] = [
     ("dimensioning-architectural", "Dimensioning - Architectural"),
 ];
 
-/// The series of the stencils: the band 720 to 749 (`` brief).
+/// The series of the stencils: the band 720 to 749.
 const SERIES: [(&str, u16); 11] = [
     ("annotations", 720),
     ("banners", 721),
@@ -110,6 +100,8 @@ static TABLES: [(u16, &[Facts], &[Extra], Draw); 11] = [
     (730, &facts::DIM_ARCHITECTURAL, &extra::DIM_ARCHITECTURAL, dims::draw),
 ];
 
+/// The registration of the family: its stencils follow the earlier ones in More Shapes, under Drawing Aids.
+pub(in crate::stencil) static FAMILY: Family = Family {
     stencils: &STENCILS,
     stencil_names: &STENCIL_NAMES,
     master_names: &masters::NAMES,
@@ -121,11 +113,6 @@ static TABLES: [(u16, &[Facts], &[Extra], Draw); 11] = [
     ..Family::EMPTY
 };
 
-/// Whether the master `id` is one of this family's (its stencils' ids are its first part): the family's own tests hold its sizes and identities.
-#[cfg(test)]
-#[cfg(test)]
-#[cfg(test)]
-#[cfg(test)]
 /// A drawing function of a stencil: draws the master `facts` names on the figure.
 type Draw = fn(&MasterSpec, &'static Facts, &'static Extra, Units, &mut build::Figure);
 
@@ -159,6 +146,10 @@ fn keywords(id: &str) -> &'static str {
     masters::WORDS.iter().find(|(known, _)| *known == id).map_or("", |(_, words)| words)
 }
 
-/// The registration of the family: its stencils follow the earlier ones in More Shapes, under Drawing Aids.
-pub(super) static FAMILY: Family = Family {
+#[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/engine/src/stencil/families/tables/family_drawing_aids/tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/engine/src/stencil/families/tables/family_drawing_aids/fixtures.rs"]
+pub(crate) mod fixtures;

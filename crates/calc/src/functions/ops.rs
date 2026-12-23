@@ -6,10 +6,10 @@
 
 use diacraft_formula::{BinaryOp, UnaryOp};
 
-use crate::convert::slot;
+use crate::eval::calls::convert::slot;
+use crate::eval::calls::registry::{FnDef, eager};
+use crate::eval::values::value::Value;
 use crate::eval::{Evaluator, Site};
-use crate::registry::{FnDef, eager};
-use crate::value::Value;
 
 macro_rules! binary_calls {
     ($($f:ident => $op:expr, $call:expr;)*) => {
@@ -69,6 +69,7 @@ fn binary(ev: &mut Evaluator<'_, '_>, site: &Site<'_>, slots: &[Option<Value>], 
     };
     ev.binary(op, a, b, site.env, call)
 }
+
 fn uminus(ev: &mut Evaluator<'_, '_>, site: &Site<'_>, slots: &[Option<Value>]) -> Value {
     match slot(slots, 0) {
         Ok(v) => ev.unary(UnaryOp::Minus, v.clone(), site.env),
@@ -89,4 +90,3 @@ fn pct(ev: &mut Evaluator<'_, '_>, site: &Site<'_>, slots: &[Option<Value>]) -> 
         Err(e) => e,
     }
 }
-

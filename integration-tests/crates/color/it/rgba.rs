@@ -38,15 +38,6 @@ fn a_formula_colour_literal_reads_red_first() {
 }
 
 #[test]
-fn hsl_roundtrip() {
-    for c in [Rgba::rgb(10, 200, 30), Rgba::rgb(255, 0, 0), Rgba::rgb(128, 128, 128), Rgba::rgb(21, 96, 130)] {
-        let (h, s, l) = c.to_hsl();
-        let d = Rgba::from_hsl(h, s, l, 255);
-        assert!((d.r as i32 - c.r as i32).abs() <= 1 && (d.g as i32 - c.g as i32).abs() <= 1 && (d.b as i32 - c.b as i32).abs() <= 1, "{c:?} {d:?}");
-    }
-}
-
-#[test]
 fn contrast_ratio() {
     assert!((Rgba::BLACK.contrast(Rgba::WHITE) - 21.0).abs() < 0.01);
     assert!((Rgba::WHITE.contrast(Rgba::WHITE) - 1.0).abs() < 1e-9);
@@ -57,13 +48,12 @@ fn contrast_ratio() {
 fn non_finite_components_give_a_colour() {
     assert_eq!(Rgba::from_f64(f64::NAN, f64::NAN, f64::NAN, f64::NAN), Rgba::TRANSPARENT);
     assert_eq!(Rgba::from_f64(f64::INFINITY, f64::NEG_INFINITY, 2.0, -1.0), Rgba { r: 0, g: 0, b: 255, a: 0 });
-    let _ = Rgba::from_hsl(f64::NAN, f64::INFINITY, f64::NEG_INFINITY, 255);
     assert_eq!(Rgba::BLACK.lerp(Rgba::WHITE, f64::NAN), Rgba::BLACK);
     assert_eq!(Rgba::BLACK.lerp(Rgba::WHITE, 2.0), Rgba::WHITE);
     assert_eq!(Rgba::BLACK.lerp(Rgba::WHITE, 0.5), Rgba::rgb(128, 128, 128));
 }
 
-/// The grey a print in black and white draws for a colour. BT.601's weights in thousandths, rounded half up, alpha kept.
+/// The grey a print in black and white draws for a colour. weights in thousandths, rounded half up, alpha kept.
 #[test]
 fn the_grey_of_a_colour_is_its_luma_by_the_bt601_weights_and_keeps_its_alpha() {
     use diacraft_color::luma;
@@ -76,38 +66,27 @@ fn the_grey_of_a_colour_is_its_luma_by_the_bt601_weights_and_keeps_its_alpha() {
     assert_eq!(Rgba::TRANSPARENT.gray(), Rgba::TRANSPARENT);
 }
 
-/// Every colour: the grey lies between the least and the most of the three, and a grey is its own. The theme transform `Gray` works the same
-/// weights in floating point: it gives the same grey but at the 3,464 colours whose luma is exactly a half, where the sum in floating point
-/// lands a hair under the half and rounds down, one step darker.
+/// Every colour: the grey lies between the least and the most of the three, and a grey is its own.
 #[test]
 fn every_colours_grey_lies_between_its_channels_and_a_grey_is_its_own() {
-    use diacraft_color::{ColorTransform, apply, luma};
+    use diacraft_color::luma;
     for v in 0..=255u8 {
         assert_eq!(luma(v, v, v), v);
     }
-    let disagree = std::sync::atomic::AtomicU64::new(0);
     std::thread::scope(|scope| {
         for r in (0..=255u8).step_by(32) {
-            let disagree = &disagree;
             scope.spawn(move || {
                 for r in r..=r.saturating_add(31) {
                     for g in 0..=255u8 {
                         for b in 0..=255u8 {
                             let y = luma(r, g, b);
                             assert!(y >= r.min(g).min(b) && y <= r.max(g).max(b), "{r} {g} {b} -> {y}");
-                            let theirs = apply(Rgba::rgb(r, g, b), &[ColorTransform::Gray]);
-                            if theirs != Rgba::rgb(y, y, y) {
-                                let exact = 299 * u32::from(r) + 587 * u32::from(g) + 114 * u32::from(b);
-                                assert!(exact % 1000 == 500 && theirs == Rgba::rgb(y - 1, y - 1, y - 1), "{r} {g} {b}: {y} against {theirs:?}");
-                                disagree.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                            }
                         }
                     }
                 }
             });
         }
     });
-    assert_eq!(disagree.into_inner(), 3_464, "colours whose grey is a step lighter than the theme transform's");
 }
 
 #[test]

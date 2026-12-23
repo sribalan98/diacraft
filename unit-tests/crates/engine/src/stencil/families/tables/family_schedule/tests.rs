@@ -16,6 +16,7 @@ use crate::stencil::flowchart::b01_tests::every_item;
 const MM_PER_INCH: f64 = 25.4;
 /// Where a test drops a shape: its centre, in page inches.
 pub(super) const AT: (f64, f64) = (5.0, 5.0);
+
 /// The stencils in the order the family lists them, their titles and how many masters each shows.
 const STENCILS: [(&str, &str, usize); 4] =
     [("calendar", "Calendar Shapes", 40), ("gantt", "Gantt Chart Shapes", 14), ("pert", "PERT Chart Shapes", 9), ("timeline", "Timeline Shapes", 20)];
@@ -32,6 +33,7 @@ const DIFFERENCES: [(&str, &str); 4] = [
 
 /// The masters that follow another shape and refuse a page with nothing to follow: a test drops what they follow first, as the tester did.
 const FOLLOWERS: [&str; 3] = ["timeline.expanded-timeline", "timeline.synchronized-milestone", "timeline.synchronized-interval"];
+
 /// One master's vectors, from its M20 line and its stencil's order table.
 pub(super) struct Vector {
     pub stencil: &'static str,
@@ -58,6 +60,7 @@ pub(super) fn run(s: &mut Session, id: &str, params: Value) -> Value {
 }
 
 /// A blank drawing in `units` whose clock reads `today` (`YYYY-MM-DD`, midnight UTC).
+#[expect(clippy::cast_possible_truncation, reason = "a test date's whole seconds lie within jiff's years -9999 to 9999 and fit i64")]
 pub(super) fn drawing_on(units: &str, today: &str) -> Session {
     let mut s = Session::new();
     let day = crate::schedule::dates::parse(today).unwrap();
@@ -70,7 +73,6 @@ pub(super) fn drawing_on(units: &str, today: &str) -> Session {
 pub(super) fn drawing(units: &str) -> Session {
     drawing_on(units, "2026-11-28")
 }
-
 
 /// Drops on the page what the master `id` needs to follow, away from where the tests drop it.
 pub(super) fn prepare(s: &mut Session, id: &str) {

@@ -13,15 +13,11 @@ use diacraft_doc::{Issue, MAX_ISSUES, MAX_RULE_SETS, MAX_RULES, Passthrough, Pro
 use super::CodecError;
 use super::decode::{Dec, Ours, limit};
 use super::encode::Encoder;
+use super::escape::setting;
 use super::ext::Keyed;
 use super::kept::Rest;
 use super::vocab::{at, el};
-use crate::ns::Scope;
-
-fn flag_text(on: bool) -> String {
-    if on { "1" } else { "0" }.to_owned()
-fn setting(text: &str) -> Option<bool> {
-}
+use crate::sheet::ns::Scope;
 
 impl Encoder<'_> {
     /// The `validation` element: the part's name, the properties, what the model kept of the root, then each rule set and each issue in order.
@@ -249,6 +245,13 @@ impl Dec<'_> {
         self.finish_record(attrs, nodes, "issue", &id.to_string());
         i.kept = diacraft_doc::Kept { raw: rest.raw, kept: rest.kept };
         Ok(i)
+    }
+}
+
+fn flag_text(on: bool) -> String {
+    if on { "1" } else { "0" }.to_owned()
+}
+
 /// What a refusal of the validation says: the cap that was passed, or the id used twice.
 fn refusal(dec: &Dec<'_>, e: &ValidationError) -> CodecError {
     match e {
@@ -261,8 +264,5 @@ fn refusal(dec: &Dec<'_>, e: &ValidationError) -> CodecError {
         ValidationError::DuplicateRuleId { .. } => dec.bad("two rules of one rule set with one number"),
         ValidationError::DuplicateIssueId(_) => dec.bad("two issues with one number"),
         ValidationError::IdsExhausted => dec.bad("a validation that is not valid"),
-    }
-}
-
     }
 }

@@ -1,7 +1,19 @@
+//! What `meta.xml` gave: the title, the fields of [`DocProps`] it says, and the nodes kept whole.
+
+use crate::read::kept::keep::Field;
+use diacraft_doc::{DocProps, Passthrough};
+use std::sync::Arc;
 
 /// What `meta.xml` gave: the title, the fields of [`DocProps`] it says, and the nodes kept whole.
 #[derive(Default)]
 pub(crate) struct Meta {
+    pub(super) title: Option<Arc<str>>,
+    pub(super) props: DocProps,
+    pub(super) kept: Passthrough,
+}
+
+impl Meta {
+    pub(super) fn set(&mut self, field: Field, text: &str) {
         let value: Arc<str> = Arc::from(text);
         let p = &mut self.props;
         match field {
@@ -18,4 +30,3 @@ pub(crate) struct Meta {
         }
     }
 }
-

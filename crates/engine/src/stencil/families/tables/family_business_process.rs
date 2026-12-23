@@ -1,16 +1,12 @@
-//! **The Business Process stencils** (0.2.6): Compliance, EPC Diagram, Fault Tree Analysis, Cause and Effect Diagram, Audit Diagram, IT Service Management, Process Improvement
-//! Flowchart, House of Quality, TQM Diagram, Value Stream Map, Work Flow Diagram and Drill-down Diagram Shapes: 243 masters in 12 stencils, series 448 to 459, closed in a new session, under
-//! Business > Business Process (and Business > Drill-down Diagram for the drill-down set).
+//! The Business Process stencils: Compliance, EPC Diagram, Fault Tree Analysis, Cause and Effect Diagram, Audit Diagram, IT Service Management,
+//! Process Improvement Flowchart, House of Quality, TQM Diagram, Value Stream Map, Work Flow Diagram and Drill-down Diagram Shapes: 243 masters in 12
+//! stencils, series 448 to 459, closed in a new session, under Business > Business Process (the drill-down set under Business > Drill-down Diagram).
 //!
-//! The masters follow `/*.md`: what was observed of each (fields M1 to M14) is data in [`tables`], written by the task's generator from the specs, and every drawing is
-//! DiaCraft's own, written from each master's look words (M18). Generic titles replace the framework names: the reference titles stay
-//! input keys.
-//!
-//! * [`tables`]: the masters, their catalogue rows, names, aliases, search words and the finisher's facts ([`spec::Extra`]);
-//! * [`figures`] and [`lines`]: the outlines of the shapes of one piece and of the lines;
-//! * [`finish`]: what the generic build does not write: margins, alignment, the text block, the control handles, rules a handle moves, hidden data rows and the ends of a slanted line;
-//! * [`pictures`]: the pictograms with their name below (Compliance, IT Service Management, Work Flow Diagram), drawn on the workflow family's pen;
-//! * [`house`]: the House of Quality, whose matrices grow by whole cells.
+//! The masters follow `/*.md`, with the family's rules: what was observed of each (M1 to M14)
+//! is data in [`tables`], written by a generator from the specs, and every drawing is DiaCraft's own, from each master's look words (M18).
+//! Generic titles replace the framework names, and the reference titles stay input keys. [`tables`] holds
+//! the masters and the finisher's facts ([`spec::Extra`]), [`figures`] and [`lines`] the outlines, [`finish`] what the generic build does not write,
+//! [`pictures`] the pictograms on the workflow family's pen, and [`house`] the House of Quality.
 
 mod figures;
 mod finish;
@@ -22,11 +18,11 @@ mod tables;
 
 use diacraft_doc::Shape;
 
-use super::family::Family;
-use super::{MasterSpec, StencilSpec, Units, names, tree};
+use crate::stencil::family::Family;
+use crate::stencil::{MasterSpec, StencilSpec, Units, names, tree};
 
 /// The registration of the family.
-pub(super) static FAMILY: Family = Family {
+pub(in crate::stencil) static FAMILY: Family = Family {
     stencils: &STENCILS,
     stencil_names: &tables::STENCIL_NAMES,
     stencil_aliases: &tables::REFERENCE_TITLES,
@@ -40,7 +36,7 @@ pub(super) static FAMILY: Family = Family {
 };
 
 /// The twelve stencils, smallest first in build order and in the order of the reference's Business Process folder in More Shapes. Each takes the catalogue's own Quick Shapes rule (the first
-/// four shown masters that are not lines): the specs leave the reference's divider an owner's question (each spec's Q1).
+/// four shown masters that are not lines): the specs leave the reference's divider open (each spec's Q1).
 static STENCILS: [StencilSpec; 12] = [
     stencil("compliance", &tables::COMPLIANCE),
     stencil("epc", &tables::EPC),
@@ -74,4 +70,5 @@ fn finish_master(spec: &MasterSpec, units: Units, shape: &mut Shape) {
 }
 
 #[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/engine/src/stencil/families/tables/family_business_process/tests.rs"]
 mod tests;

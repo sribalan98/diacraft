@@ -10,6 +10,7 @@ fn us(origin: PrintOrigin) -> PrintOrigin {
     PrintOrigin { region: Some("en-US".to_owned()), ..origin }
 }
 
+/// The date and time fields are the computer's local date and time, written in the region's formats: in the United
 /// States the short date `7/1/09`, the full date `Wednesday, July 1, 2009` (no zero before the day) and the time with seconds `11:30:00 PM`.
 #[test]
 fn the_date_and_time_fields_are_the_computers_local_ones_in_the_regions_formats() {
@@ -40,9 +41,11 @@ fn the_fields_are_told_in_the_zone_the_print_names() {
     assert!(fields.short_date.is_empty() && fields.long_date.is_empty() && fields.time.is_empty());
 }
 
+/// F: `&t` prints the time with seconds as the region writes it, and `&T` hours and minutes on the 24-hour clock.
 #[test]
 fn the_time_has_seconds_and_the_short_time_hours_and_minutes() {
     let zone = TimeZone::fixed(jiff::tz::Offset::from_hours(0).unwrap());
+    let fields = us(PrintOrigin { unix_seconds: Some(a_summer_night()), zone: Some(zone), ..PrintOrigin::default() }).fields(&Document::new_blank());
     assert_eq!((fields.time.as_str(), fields.short_time.as_str()), ("11:30:00 PM", "23:30"));
 }
 
@@ -52,9 +55,12 @@ fn the_time_has_seconds_and_the_short_time_hours_and_minutes() {
 fn the_date_and_time_follow_the_regions_formats() {
     let zone = TimeZone::fixed(jiff::tz::Offset::from_hours(0).unwrap());
     let told = |tag: &str| {
+        let origin =
+            PrintOrigin { unix_seconds: Some(a_summer_night()), zone: Some(zone.clone()), region: Some(tag.to_owned()), ..PrintOrigin::default() };
         origin.fields(&Document::new_blank())
     };
     let german = told("de-DE");
+    assert!(german.long_date.contains("Mittwoch") && german.long_date.contains("Juli") && german.long_date.contains("2009"), "{}", german.long_date);
     assert!(german.short_date.contains("07") && german.short_date.contains("09"), "{}", german.short_date);
     assert_eq!((german.time.as_str(), german.short_time.as_str()), ("23:30:00", "23:30"));
     let japanese = told("ja-JP");

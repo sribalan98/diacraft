@@ -153,7 +153,7 @@ fn a_move_reads_the_one_shape_it_changed() {
     );
     let mut scene = Scene::read(&doc, 1, &mut plenty());
     let before = scene.reads();
-    let poses = crate::draw::read::POSES_READ.with(std::cell::Cell::get);
+    let poses = crate::tally::draw::poses_read();
     shift(&mut doc, 7, 0.0, 3.0);
     scene.put_right(&doc, 1, &mut plenty());
     let after = scene.reads();
@@ -166,7 +166,7 @@ fn a_move_reads_the_one_shape_it_changed() {
     );
     assert_eq!(after.whole, before.whole, "not the page whole");
     // The readers' own count: a shape read is the poses of its box's four corners, and no other shape's.
-    let poses = crate::draw::read::POSES_READ.with(std::cell::Cell::get) - poses;
+    let poses = crate::tally::draw::poses_read() - poses;
     assert!(poses <= 8, "{poses} poses were read for one shape");
     assert_same(&scene, &Scene::read(&doc, 1, &mut plenty()), "a move");
 }

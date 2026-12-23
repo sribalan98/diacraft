@@ -4,6 +4,17 @@
 //! A set's field is in the row the shape's record says the set put it in. Without a record it is in the row of its own name when that row has its label. A field that is in no row of the shape is
 //! given a new one, under its own name or, when that is used, the first of `<name>_2`, `<name>_3` and so on that is free, as a new field of a shape is named.
 
+mod given;
+mod held;
+mod places;
+
+pub(super) use given::{Given, given_by, name_new};
+pub(super) use held::Held;
+pub(super) use places::Places;
+
+use std::collections::{BTreeMap, HashMap, HashSet};
+
+use crate::draw::shapedata::Field;
 
 /// The longest record that is read or written, in bytes.
 pub(super) const MAX_RECORD_BYTES: usize = 256 * 1024;
@@ -84,4 +95,3 @@ pub(super) fn places(held: &Held<'_>, record: &Record, given: &[Given], staying:
     }
     out
 }
-

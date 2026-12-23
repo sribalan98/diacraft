@@ -1,3 +1,8 @@
+use super::super::tests::{RULE, RULES, S, doc};
+use super::*;
+use crate::canon::QName;
+use crate::canon::names::{Slot, resolve};
+use crate::work::Work;
 
 #[test]
 fn the_signatures_are_interned_and_matched_by_what_they_say_without_the_name() {
@@ -27,4 +32,3 @@ fn copies_of_a_class_on_one_side_count_as_one() {
     let (mut nc, _) = resolve(&RULES, &c, &b, &mut Work::default()).unwrap().unwrap();
     assert_eq!(kinds(&mut nc)[..2], [Some(true), Some(false)]);
 }
-

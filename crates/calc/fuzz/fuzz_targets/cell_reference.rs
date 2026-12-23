@@ -1,26 +1,12 @@
-//! `cargo fuzz run cell_reference`: the text of a cell reference, and the dry run of a formula. The input is any bytes, read as text by lossy
-//! UTF-8 (a byte that is no character becomes U+FFFD, so the fuzzer reaches every text and the properties stay about text).
+//! `cargo fuzz run cell_reference`: the text of a cell reference, and the dry run of a formula, on any bytes read as text by lossy UTF-8.
 //!
-//! **`cell_address`** reads the text as one reference with no sheet before it. It gives a cell or a refusal in words, never a panic, and a cell it gives
-//! **has a reference that reads back as it**: `reference_name` of the cell is a text of at most the bytes `cell_address` reads, and `cell_address` of that text
-//! is the same cell (the inverse the commands rest on: a program sends back the `ref` it was given). Where the text has white space at its ends or a name in
-//! quotes, the reading is the cell all the same.
+//! A byte that is no character becomes U+FFFD, so the fuzzer reaches every text and the properties stay about text. The same text goes to four
+//! readers, and none of them panics: `cell_address` gives a cell that reads back from its reference, or a refusal in words; `page_index_spans` and
+//! `reference_spans` give spans in order, on character boundaries; `Locator::locate` finds the cells the references name and writes nothing; and
+//! `evaluate_text`, on the bytes after the first, is a dry run within its budget that leaves the document as it was. The comment above each check
+//! says what it holds.
 //!
-//! **`evaluate_text`** then tries the same text as a formula, with a small budget, on a document that holds a few cells to read (a page, and the document's
-//! sheet with a formula that reads another): the first byte of the input picks the sheet (the document's, the page's, the root style's, one that is not
-//! there) and the cell the text is for (none, a cell that holds a formula, a cell of an action row), and the rest is the text. A text is a value, a
-//! parse error or the answer for an action cell, and never a panic; **the steps it took never pass the budget**; a parse error's offset is inside the
-//! text (or is the parser's own length limit); and **the document is the same after**, which the borrow already says and a clone compared says again.
-//! A text of the mutating kind (`SETF`, a cycle, a chain of cells, `EVALTEXT` of `EVALTEXT`) is a value or an error within the budget.
-//!
-//! **`page_index_spans`** reads the same text for where the index of each `Pages[..]` qualifier sits: in order, inside the text on character boundaries, each between a `[` and a `]`.
-//!
-//! **`reference_spans`** reads the same text for where each cell reference sits in it: the parser's error when it does not parse (the one `parse` gives), else spans
-//! inside the text on character boundaries in the order the references begin, each covering text that read alone is the reference it holds (a name with spaces, which the second
-//! reading of a text finds, may read alone as an operation if a word operator stands in it), with its segments inside it; and
-//! **`Locator::locate`** finds the cell each of the first references names on the same document, within the same budget and never a panic, writing nothing.
-//!
-//! The recipe of a run by hand is in `docs/development.md` ("How a target is run by hand"); nothing here needs a corpus, and none is committed.
+//! The recipe of a run by hand is in `docs/testing.md` ("How a target is run by hand"); nothing here needs a corpus, and none is committed.
 #![no_main]
 
 use std::sync::OnceLock;
@@ -56,7 +42,10 @@ fn document() -> &'static Document {
 fuzz_target!(|data: &[u8]| {
     let all = String::from_utf8_lossy(data);
 
-    // The reference: read, and spelled back.
+    // The reference: the text read as one reference with no sheet before it, a cell or a refusal in words. A cell has a reference that reads back as
+    // it: `reference_name` gives a text of at most the bytes `cell_address` reads, and `cell_address` of that text is the same cell (the inverse the
+    // commands rest on: a program sends back the `ref` it was given). White space at the text's ends or a name in quotes reads as the cell all the
+    // same.
     match cell_address(&all) {
         Ok(addr) => {
             let spelled = reference_name(&addr).expect("a cell that was read has a reference");
@@ -77,7 +66,10 @@ fuzz_target!(|data: &[u8]| {
         last_end = end;
     }
 
-    // Where the references of the text sit, and which cell each names.
+    // Where the references of the text sit, and which cell each names: the parser's error when the text does not parse (the one `parse` gives), else
+    // spans in the order the references begin, on character boundaries, each covering a text that read alone is the reference it holds, with its
+    // segments inside it. `Locator::locate` finds the cell each of the first 64 names on the same document, within the same budget, and writes
+    // nothing.
     match reference_spans(&all) {
         Err(e) => assert_eq!(Some(e), parse(&all).ast.err(), "the error is the parser's"),
         Ok(spans) => {
@@ -126,7 +118,12 @@ fuzz_target!(|data: &[u8]| {
         }
     }
 
-    // The dry run: the first byte chooses the sheet and the cell, the rest is the text.
+    // The dry run of the text as a formula, with a small budget, on a document of a few cells to read (a page, and the document's sheet with a
+    // formula that reads another): the first byte chooses the sheet (the document's, the page's, the root style's, one that is not there) and the
+    // cell the text is for (none, a cell that holds a formula, a cell of an action row), and the rest is the text. A text is a value, a parse error
+    // or the answer for an action cell; the steps never pass the budget; a parse error's offset is inside the text (or is the parser's own length
+    // limit); and the document is the same after, which the borrow already says and a clone compared says again. A text of the mutating kind (`SETF`,
+    // a cycle, a chain of cells, `EVALTEXT` of `EVALTEXT`) is a value or an error within the budget.
     let Some((&pick, rest)) = data.split_first() else { return };
     let text = String::from_utf8_lossy(rest);
     let doc = document();

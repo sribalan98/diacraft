@@ -1,18 +1,11 @@
 //! Expected values transcribed from the clean functional mapping, in native order.
+#![deny(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::cast_precision_loss)]
 use super::{STENCIL, new_drawing, number_of, page_of, parts_of, rows_of, run};
 use diacraft_doc::{Resolver, SectionKey};
 use diacraft_engine::{Session, draw::shape_frame};
 use serde_json::json;
 
-pub(super) struct Expected {
-    pub(super) id: &'static str,
-    pub(super) key: &'static str,
-    pub(super) mm: (f64, f64),
-    pub(super) degrees: f64,
-    pub(super) aspect: bool,
-    pub(super) group: bool,
-    pub(super) height: bool,
-}
+pub(crate) const SLOTS: [Expected; 41] = [
     measured("embellishments.tide-spandrel", "Wave corner", (20.0, 20.0), 0.0, (true, false, false)),
     measured("embellishments.salt-stitch", "Braid section", (10.0, 20.0), 0.0, (false, false, false)),
     measured("embellishments.reed-rosette", "Op-art tile", (20.0, 20.0), 0.0, (false, false, false)),
@@ -56,24 +49,36 @@ pub(super) struct Expected {
     measured("embellishments.frost-panes", "Photo frame", (185.0, 272.0), 0.0, (false, false, false)),
 ];
 
-pub(super) fn expected(id: &str) -> Option<&Expected> {
+pub(crate) struct Expected {
+    pub(crate) id: &'static str,
+    pub(crate) key: &'static str,
+    pub(crate) mm: (f64, f64),
+    pub(crate) degrees: f64,
+    pub(crate) aspect: bool,
+    pub(crate) group: bool,
+    pub(crate) height: bool,
+}
+
 const fn measured(id: &'static str, key: &'static str, mm: (f64, f64), degrees: f64, locks: (bool, bool, bool)) -> Expected {
     Expected { id, key, mm, degrees, aspect: locks.0, group: locks.1, height: locks.2 }
 }
-pub(super) const SLOTS: [Expected; 41] = [
+
+pub(crate) fn expected(id: &str) -> Option<&Expected> {
     SLOTS.iter().find(|slot| slot.id == id)
 }
+
 fn quick(s: &mut Session) -> serde_json::Value {
     run(s, "stencil.quick", json!({"stencil":STENCIL}))["stencils"][0].clone()
 }
 
 #[test]
+#[expect(clippy::cast_possible_truncation, reason = "a shape id from the engine is a whole number within u32")]
 fn resolved_aliases_are_scoped_and_drop_at_the_measured_size_on_either_page() {
     for metric in [false, true] {
         let mut s = new_drawing();
         let page = page_of(&s);
         if metric {
-            crate::stencil_meta::make_metric(&mut s, page);
+            crate::stencil::model::stencil_meta::make_metric(&mut s, page);
         }
         run(&mut s, "stencil.open", json!({"id":STENCIL}));
         for slot in &SLOTS {
@@ -129,11 +134,12 @@ fn resolved_aliases_are_scoped_and_drop_at_the_measured_size_on_either_page() {
     }
 }
 
-pub(super) fn is_frame(s: &Expected) -> bool {
+pub(crate) fn is_frame(s: &Expected) -> bool {
     s.key.ends_with(" frame")
 }
 
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "a frame's pixel index is a small count, exact in f64")]
 fn all_nine_frames_enclose_an_empty_centre_and_store_their_page_margin() {
     use diacraft_doc::{CellAddr, RowKey};
     use diacraft_render::{Renderer, View};
@@ -195,6 +201,7 @@ fn all_nine_frames_enclose_an_empty_centre_and_store_their_page_margin() {
 }
 
 #[test]
+#[expect(clippy::cast_possible_truncation, reason = "a shape id from the engine is a whole number within u32")]
 fn the_four_frame_thickness_cells_redraw_the_band_and_undo_restores_it() {
     for (key, fraction) in [("Chiseled frame", 0.054), ("Square frame", 0.027), ("Photo frame", 0.054), ("Art deco frame", 0.068)] {
         let mut s = new_drawing();
@@ -209,6 +216,7 @@ fn the_four_frame_thickness_cells_redraw_the_band_and_undo_restores_it() {
         assert_eq!(rows_of(s.document().unwrap(), page, id), before, "{key} Undo");
     }
 }
+
 #[test]
 fn quick_defaults_and_reset_follow_function_and_custom_empty_lists_survive_reopen() {
     let mut s = new_drawing();
@@ -295,7 +303,7 @@ fn fitted_pulse_and_winding_weights_survive_resize_and_reopen() {
 fn metric_border_h1_changes_height_and_first_member_in_one_model_edit() {
     let mut s = new_drawing();
     let page = page_of(&s);
-    crate::stencil_meta::make_metric(&mut s, page);
+    crate::stencil::model::stencil_meta::make_metric(&mut s, page);
     let spec = diacraft_engine::stencil::find_master("embellishments.silt-chain").unwrap();
     let selected = super::drop(&mut s, spec.id, 3.0, 3.0);
     let untouched = super::drop(&mut s, spec.id, 8.0, 3.0);
@@ -332,7 +340,7 @@ fn metric_border_h1_changes_height_and_first_member_in_one_model_edit() {
 fn metric_button_x_movement_and_comb_text_are_separate_effects() {
     let mut s = new_drawing();
     let page = page_of(&s);
-    crate::stencil_meta::make_metric(&mut s, page);
+    crate::stencil::model::stencil_meta::make_metric(&mut s, page);
     let button = super::drop(&mut s, "embellishments.pebble-sill", 3.0, 3.0);
     let other = super::drop(&mut s, "embellishments.pebble-sill", 5.0, 3.0);
     let x = |s: &Session, id| {

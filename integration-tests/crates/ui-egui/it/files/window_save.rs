@@ -11,16 +11,15 @@ use egui::{Key, ViewportCommand, ViewportEvent, ViewportId};
 use egui_kittest::kittest::Queryable;
 use serde_json::{Value, json};
 
-use crate::editing::{drag_tile_to, edit_window_with, frame_of, key, key_without_waiting, shape_ids};
-use crate::fixture;
-use crate::saving::{ctrl, ctrl_shift};
+use crate::edit::text::editing::{drag_tile_to, edit_window_with, frame_of, key, key_without_waiting, shape_ids};
+use crate::files::fixture;
+use crate::files::saving::{ctrl, ctrl_shift};
 use crate::support::{Rest, TempDir, Window, click, commands, press, run_command};
 use diacraft_ui_egui::{FilePicker, SavePicker};
 
 /// A new drawing's settings.
 const NEW: (bool, bool, bool, bool) = (true, true, true, false);
 
-/// Test 1 of the brief: a new drawing saved as `.diacraft` comes back with the grid and the rulers on, as it showed them before the save (the concern 1).
 fn save_picker(answer: PathBuf) -> SavePicker {
     Arc::new(move |_| Some(answer.clone()))
 }
@@ -57,6 +56,7 @@ fn shown(w: &Window) -> (bool, bool, bool, bool) {
     shown
 }
 
+/// A new drawing saved as `.diacraft` comes back with the grid and the rulers on, as it showed them before the save.
 #[test]
 fn a_new_drawing_saved_as_diacraft_reopens_with_the_grid_and_the_rulers_on() {
     let dir = TempDir::new("winsave-new");
@@ -69,7 +69,7 @@ fn a_new_drawing_saved_as_diacraft_reopens_with_the_grid_and_the_rulers_on() {
     assert_eq!(shown(&again), NEW, "the grid and the rulers on, as before the save");
 }
 
-/// Test 2 of the brief: the grid turned off by its box is off again in a window that opens the saved file, as `.diacraft` and as VSDX; the box turned is an edit of the
+/// The grid turned off by its box is off again in a window that opens the saved file, as `.diacraft` and as VSDX; the box turned is an edit of the
 /// drawing (the title's star, and closing asks) and no undo step (Ctrl+Z leaves it).
 #[test]
 fn the_grid_turned_off_is_off_again_after_a_save_and_a_reopen() {
@@ -98,7 +98,7 @@ fn the_grid_turned_off_is_off_again_after_a_save_and_a_reopen() {
     assert!(w.state().is_dirty());
 }
 
-/// The owner's ruling, 2026-11-22: "Unsaved, not undo": the Grid box turned, then a shape moved, then Ctrl+Z: the move is undone and the grid stays off. Ctrl+Z
+/// "Unsaved, not undo": the Grid box turned, then a shape moved, then Ctrl+Z: the move is undone and the grid stays off. Ctrl+Z
 /// again takes the shape's drop back, and once more has nothing to undo: the grid is off all the way, and the drawing is still changed.
 #[test]
 fn ctrl_z_after_a_box_and_a_move_undoes_only_the_move() {
@@ -200,7 +200,7 @@ fn an_opened_vsdx_saved_in_place_keeps_the_settings_turned() {
     assert_eq!(shown(&again), (false, true, true, true));
 }
 
-/// Test 3 of the brief, from the window: a VSDX file opened and saved with its settings untouched keeps its windows part byte for byte.
+/// A VSDX file opened and saved with its settings untouched keeps its windows part byte for byte.
 #[test]
 fn an_opened_vsdx_saved_with_its_settings_untouched_keeps_its_windows_part() {
     let dir = TempDir::new("winsave-keep");

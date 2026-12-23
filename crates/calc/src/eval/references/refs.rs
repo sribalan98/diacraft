@@ -1,14 +1,13 @@
 //! Reading a reference: which sheet a qualifier names, and which cell a dotted path is.
 //!
-//! A qualifier sets the reference context of the one call or reference right after it: `Sheet.12!PinX`, `Door!Width`,
-//! `Pages[Site-2]!Sheet.9!EndY`, `LISTSHEETREF()!Width`, `ThePage!User.Origin`, `TheDoc!User.Count`, `Styles!Callout!LineWeight`.
-//! A path is a cell directly under the sheet, or a section, a row and a cell (`Scratch.B3`, `Char.Size[2]`, `Geometry2.X4`,
-//! `Prop.Cost.Label`), with the row numbers. **A cell directly under the sheet that the catalogue lists is named in any letter case** (`WIDTH` reads
-//! the cell `Width`: the project's test PC showed the reference application do so); a row's name matches in any case too.
+//! A qualifier sets the reference context of the one call or reference right after it: `Sheet.12!PinX`, `Door!Width`, `Pages[Site-2]!Sheet.9!EndY`,
+//! `LISTSHEETREF()!Width`, `ThePage!User.Origin`, `TheDoc!User.Count`, `Styles!Callout!LineWeight`. A path is a cell directly under the sheet, or a section, a row
+//! and a cell (`Scratch.B3`, `Char.Size[2]`, `Geometry2.X4`, `Prop.Cost.Label`), with the row numbers. **A cell directly under the sheet that the
+//! catalogue lists is named in any letter case** (`WIDTH` reads `Width`, `docs/commands/sheet.md`); a row's name matches in any case too.
 //!
-//! **A reference outside a formula**: [`cell_address`] reads the text of one reference with no sheet before it, by the formula parser and
-//! the same mapping of its path, and [`reference_name`] is its inverse, so that a command names a cell as a formula does and gives back the name it was
-//! given. Both are bounded ([`MAX_REFERENCE_BYTES`]), and a refusal is a [`RefError`] that says why.
+//! **A reference outside a formula**: [`cell_address`] reads the text of one reference with no sheet before it, by the formula parser and the same mapping of its
+//! path, and [`reference_name`] is its inverse, so that a command names a cell as a formula does and gives back the name it was given. Both are bounded
+//! ([`MAX_REFERENCE_BYTES`]), and a refusal is a [`RefError`] that says why.
 
 use std::borrow::Cow;
 use std::collections::HashSet;
@@ -21,13 +20,12 @@ use diacraft_doc::{
 };
 use diacraft_formula::{CellRef, Expr, Index, ParseError, ParseErrorKind, Qualifier, Segment};
 
+use crate::eval::references::row_names::{RowNames, Spelled, fold};
+use crate::eval::references::shapes::{ShapeIndex, master_stem, peer_names};
+use crate::eval::values::value::{CellError, Value};
 use crate::eval::{Env, Evaluator};
-use crate::row_names::{RowNames, Spelled, fold};
 use crate::row_numbers::{Numbered, numbered_form};
 use crate::rules::{KEY_BYTES, LOOP_ERROR, MISSING_ROW_ERROR, NAME_ENTRY_BYTES, UNITS_PER_STEP};
-use crate::shapes::{ShapeIndex, master_stem, peer_names};
-use crate::value::{CellError, Value};
-
 
 /// The longest text [`cell_address`] reads, in bytes: three names of the model's longest (1,024 bytes), each in single quotes with every character a
 /// quote that is doubled, and their dots, make 6,152, so no honest reference is refused. A project rule that bounds what a hostile text costs to parse.
@@ -161,16 +159,16 @@ impl Evaluator<'_, '_> {
                 let n: u32 = id.name.parse().ok()?;
                 self.sheet_by_id(n, env, here, container, use_rebind)
             }
-            [name] if name.index.is_none() => self.sheet_by_name(segments, env, here, container),
+            [name] if name.index.is_none() => self.sheet_by_name(segments, here, container),
             // `<name>.<number>`: the number is digits, which need not fit an `ID` where the whole name is a shape's.
             [name, id]
                 if name.index.is_none() && id.index.is_none() && (id.name.bytes().all(|b| b.is_ascii_digit()) || id.name.parse::<u32>().is_ok()) =>
             {
-                self.sheet_by_name(segments, env, here, container)
+                self.sheet_by_name(segments, here, container)
             }
             // A bare name that holds points (`a.b.7`, `Big disc.8`): the whole run is the name, and the steps are tried on it. A style is found by its first word only, as before.
             _ if !matches!(container, Some(Container::Styles)) && segments.iter().all(|s| s.index.is_none()) => {
-                self.sheet_by_name(segments, env, here, container)
+                self.sheet_by_name(segments, here, container)
             }
             _ => None,
         }
@@ -213,11 +211,9 @@ impl Evaluator<'_, '_> {
     fn sheet_by_name(
         &mut self,
         segments: &[Segment],
-        env: &Env,
         here: &Option<SheetRef>,
         container: Option<Container>,
     ) -> Option<(Option<SheetRef>, Option<Container>)> {
-        let _ = env;
         let first = segments.first()?;
         match container {
             Some(Container::Styles) => {
@@ -473,7 +469,7 @@ fn default_cell(section: &str) -> &'static str {
 }
 
 /// A trailing number split off a name: `B3` is `B` and 3, `X` has none. A name that is all digits has no name part. Digits that do not fit a `u32` are
-/// an error, never a name with its digits left off: `A4294967296` was read as `A`, row 1, and a write to it would have landed on the wrong cell.
+/// an error, never a name with its digits left off: `A4294967296` read as `A` would be row 1, and a write to it would land on the wrong cell.
 pub(crate) fn split_digits(name: &str) -> Result<(&str, Option<u32>), RefError> {
     let cut = name.trim_end_matches(|c: char| c.is_ascii_digit()).len();
     match (name.get(..cut), name.get(cut..)) {
@@ -575,6 +571,7 @@ fn read_path(path: &[Segment]) -> Result<CellAddr, RefError> {
         }
     }
 }
+
 /// The cell a text names: **one reference with no sheet before it**, as a formula spells it (`Width`, `Geometry1.X2`, `Scratch.B3`, `Char.Size[2]`,
 /// `Prop.Cost`, `Prop.Cost.Label`, `User.Total.Prompt`). The text is read by the formula parser and its path
 /// is mapped as a formula's reference is, so a cell is named in a command as in a formula. White space at the ends is allowed; a leading `=` is not,
@@ -717,7 +714,7 @@ pub fn name_and_id(whole: &str) -> Option<(&str, u32)> {
 }
 
 /// The sections the catalogue lists the cells of: its batches are catalogued in full (names the ones
-/// that are not, and `Reviewer` is not listed yet; `User`, `Property` and `Hyperlink` are catalogued so `Prop.<name>.Ask`,
+/// that are not, and `Reviewer` is not listed yet; `User`, `Property` and `Hyperlink` are catalogued, so `Prop.<name>.Ask`,
 /// a cell no `Property` row holds, is one of these), so the cells it lists for one are the cells MS-VSDX gives its rows.
 fn catalogued_sections() -> &'static HashSet<&'static str> {
     static SECTIONS: OnceLock<HashSet<&'static str>> = OnceLock::new();

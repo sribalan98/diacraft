@@ -1,14 +1,14 @@
 //! One link given to several shapes at once (`hyperlink.add`), as Insert, Links, Link does with more than one shape selected ("With
-//! several shapes", census F379). The two rectangles of F379 are linked in **one undo step**, "Insert Hyperlinks", and one Undo clears both.
+//! several shapes"). The two rectangles are linked in **one undo step**, "Insert Hyperlinks", and one Undo clears both.
 //!
-//! The brief's provisional rule, still open at the census: the links are **added**: a shape keeps the links it holds and gains the new ones after
+//! Provisional: the links are **added**: a shape keeps the links it holds and gains the new ones after
 //! them. A shape on a locked layer is passed over and named in `skipped`; with every shape named on one the call is refused in words.
 
 use diacraft_doc::{Document, Owner, RowKey, SectionKey};
 use diacraft_engine::Session;
 use serde_json::{Value as Json, json};
 
-use crate::edit::{doc, drop_shape};
+use crate::draw::shapes::edit::{doc, drop_shape};
 use crate::{bad_params_msg, blank_session, check_session, run, snapshot};
 
 const WEB: &str = "https://example.org/start";
@@ -50,7 +50,7 @@ fn two_rectangles() -> (Session, u32, u32) {
     (s, a, b)
 }
 
-/// F379: two rectangles selected, one link typed, OK. Both are linked, in one undo step named "Insert Hyperlinks", and one Undo clears both.
+/// Two rectangles selected, one link typed, OK. Both are linked, in one undo step named "Insert Hyperlinks", and one Undo clears both.
 #[test]
 fn two_rectangles_gain_the_link_in_one_undo_step_and_one_undo_clears_both() {
     let (mut s, a, b) = two_rectangles();
@@ -190,8 +190,8 @@ fn the_add_is_refused_whole_for_a_bad_link_an_unknown_shape_or_too_many_links() 
     let many: Vec<Json> = (0..256).map(|n| json!({"address": format!("https://example.org/{n}")})).collect();
     let msg = refused(&mut s, json!({"ids": ids, "links": many}));
     assert!(msg.contains("65536"), "{msg}");
-    // And so is their text: five boxes of 4,096 three-byte characters on 4,096 shapes is past 64 MiB.
-    let ids: Vec<u32> = (1..=4096).collect();
+    // And so is their text: five boxes of 4,096 three-byte characters on 5,000 shapes is past 64 MiB.
+    let ids: Vec<u32> = (1..=5000).collect();
     let long = "\u{20ac}".repeat(4096);
     let link = json!({"description": long, "address": long, "sub_address": long, "extra_info": long, "frame": long});
     let msg = refused(&mut s, json!({"ids": ids, "links": [link]}));
@@ -199,9 +199,26 @@ fn the_add_is_refused_whole_for_a_bad_link_an_unknown_shape_or_too_many_links() 
     assert_eq!(snapshot(&s), before);
 }
 
-/// The params doc names the keys the command takes, in order (kept here, out of the sweep's tests, which are at their size).
+/// The params doc names the keys the command takes, in order (kept here, not in `command_sweep.rs`, which is at its size).
 #[test]
 fn the_params_doc_names_the_keys_of_hyperlink_add() {
     let keys = diacraft_engine::param_keys(diacraft_engine::find_command("hyperlink.add").unwrap().params).unwrap();
     assert_eq!(keys, ["ids", "links", "page"]);
+}
+
+/// The first link of a shape made from a master is the master's row. Taken off, it is a deleted row of the shape, and a new link stands in a row of its own.
+#[test]
+fn a_link_added_after_the_link_of_the_master_was_taken_off_is_held() {
+    let mut s = blank_session();
+    let first = drop_shape(&mut s, "rectangle", 2.0, 3.0);
+    run(&mut s, "hyperlink.set", json!({"id": first, "links": [{"address": "https://example.org/master"}]}));
+    run(&mut s, "master.from_shapes", json!({"stencil": "document", "page": 1, "shapes": [first], "name": "Linked"}));
+    let answer = run(&mut s, "shape.drop", json!({"master": "Linked", "stencil": "document", "page": 1, "x": 6.0, "y": 6.0}));
+    let instance = answer["id"].as_u64().and_then(|id| u32::try_from(id).ok()).unwrap();
+    run(&mut s, "hyperlink.set", json!({"id": instance, "links": []}));
+
+    let answer = s.execute("hyperlink.add", &json!({"ids": [instance], "links": [{"address": WEB}]}));
+    assert!(answer.is_ok(), "the link is added: {answer:?}");
+    let links = links_of(&mut s, instance);
+    assert_eq!(links.iter().map(|l| l["address"].clone()).collect::<Vec<_>>(), [json!(WEB)]);
 }

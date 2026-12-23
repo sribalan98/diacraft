@@ -3,8 +3,8 @@
 
 use std::sync::Arc;
 
-use super::super::{Alias, Catalog, Family, MasterSpec, Points, Size, Sizes, Units, length_formula, mm, number_text, plain, put};
 use super::{ARTWORK, SERIES};
+use crate::stencil::{Alias, Catalog, Family, MasterSpec, Points, Size, Sizes, Units, length_formula, mm, number_text, plain, put};
 use diacraft_doc::{Cell, Row, Section, Shape};
 
 // A single record provides the descriptor's actual drop size, its measured metadata and its input-only scoped alias.
@@ -77,6 +77,7 @@ slots!(
     (40, "harbor-spool", "Weave tile", 20.0, 20.0, 0.0, Free),
     (41, "frost-panes", "Photo frame", 185.0, 272.0, 0.0, Free),
 );
+
 pub(in crate::stencil) const QUICK: &[&str] = &["embellishments.copper-wake", "embellishments.tide-spandrel"];
 
 #[derive(Clone, Copy, PartialEq)]
@@ -133,7 +134,7 @@ fn finish(spec: &MasterSpec, _units: Units, shape: &mut Shape) {
     }
     if matches!(slot.lock, Lock::HeightUngroup) {
         put(cells, "LockHeight", plain(1.0));
-        let factor = super::super::drop_factor(super::super::Factor::Shape);
+        let factor = crate::stencil::drop_factor(crate::stencil::Factor::Shape);
         put(cells, "Height", length_formula(&format!("GUARD({}*{factor})", spec.height), spec.height));
     }
     if matches!(slot.lock, Lock::HeightUngroup | Lock::AspectUngroup | Lock::Ungroup) {

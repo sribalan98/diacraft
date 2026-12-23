@@ -1,6 +1,6 @@
 use super::*;
 
-/// The drawing inches to a paper inch of the scales the task asks for, and a page's paper (Letter and A4) in inches.
+/// The drawing inches to a paper inch of the scales the tests use, and a page's paper (Letter and A4) in inches.
 const SCALES: [(&str, f64); 3] = [("1:1", 1.0), ("1:100", 100.0), ("1/4 in = 1 ft", 48.0)];
 const LETTER: (f64, f64) = (11.0, 8.5);
 const A4: (f64, f64) = (11.693_307, 8.267_717);
@@ -33,6 +33,7 @@ fn the_ladders_majors_and_finest_steps_are_whole_divisions() {
     assert!(near(decimal(28.7), 2.0) && near(decimal(14.4), 2.0) && near(decimal(5.0), 10.0));
     assert!(near(decimal(289.0), 0.5) && near(decimal(700.0), 0.2));
     // Fractional inches: 3 past an inch (2 is no step), halves under it; feet and inches: 2 ft past a foot, 6 in and 3 in under it.
+    assert!(near(major_of(Ladder::Halves, 24.0), 3.0) && near(major_of(Ladder::Halves, 384.0), 0.5) && near(major_of(Ladder::Halves, 768.0), 0.25));
     assert!(near(major_of(Ladder::FeetInches, 24.0), 2.0) && near(major_of(Ladder::FeetInches, 384.0), 0.5));
     assert!(near(major_of(Ladder::FeetInches, 768.0), 0.25));
     // The ladders.
@@ -97,6 +98,7 @@ fn a_fixed_grid_is_at_the_origin_plus_multiples_of_the_spacing_whatever_the_zoom
     let x = cells.look(Axis::X, 100.0, 96.0, 1.0).unwrap();
     let every = x.lines.pitch * 100.0 / 0.5;
     assert!(x.fixed && every > 1.0 && (every - every.round()).abs() < 1e-9 && near(x.lines.origin * 100.0, 0.3), "{x:?}");
+    assert!(x.lines.pitch * 96.0 >= 3.5 * (1.0 - 1e-9) && (x.lines.pitch - 0.005) * 96.0 < 3.5, "the fewest kept lines that are 3.5 pixels apart");
     // Per axis: the y lines use the y cells.
     let cells = GridCells { density: (0.0, 0.0), spacing: (0.5, 0.25), origin: (0.0, 0.1), ..GridCells::default() };
     assert!(near(cells.grid(Axis::Y, 1.0, 96.0, 1.0).unwrap().pitch, 0.25));

@@ -1,27 +1,22 @@
-//! What a drawing says of how its window shows it: whether the grid, the rulers, the guides and the connection points show (the View tab's Ruler, Grid and Guides
-//! boxes and its Visual Aids' Connection Points).
+//! What a drawing says of how its window shows it: whether the grid, the rulers, the guides and the connection points show (the View tab's
+//! Ruler, Grid and Guides boxes and its Visual Aids' Connection Points).
 //!
-//! **The settings are the drawing's**: the model holds them as a VSDX file's windows part holds them (`diacraft_doc::WindowFlags`, the
-//! flags of the drawing `Window`), so a save writes them in every format, and the engine says what a drawing shows ([`diacraft_engine::view`]): a drawing with no windows part
-//! shows what a new drawing shows (the grid, the rulers and the guides on, the connection points off), and one with a part shows its flags, with the grid and the rulers off,
-//! the guides on and the connection points off where its window holds no value.
-//!
-//! **The window is thin.** It shows what [`window_settings_of`] reads of the drawing when one is opened or made, and again after any command that changed the drawing's
-//! windows part (a batch, a program's `window.settings.set`: [`DiacraftApp::followed_window_settings`]); and a box turned runs the engine's `window.settings.set`, which
-//! makes the drawing unsaved and **is no undo step** (the owner's ruling, 2026-11-22: "Unsaved, not undo"): Ctrl+Z goes on undoing the drawing's edits and leaves
-//! the boxes as they were turned (`crate::commands`). The window's own toggles ([`crate::state::UiState`]'s `show_grid` and the
-//! rest) are what it draws from, and always what the drawing shows when a command has ended.
+//! The settings are the drawing's, held as a VSDX file's windows part holds them (`diacraft_doc::WindowFlags`), so a save writes them in every
+//! format, and the engine says what a drawing shows ([`diacraft_engine::view`]). The window is thin: it shows what
+//! `window_settings_of` reads when a drawing is opened or made and after a command that changed the windows part
+//! (`DiacraftApp::followed_window_settings`), and a box turned runs `window.settings.set`, which makes the drawing unsaved and is no undo step,
+//! so Ctrl+Z leaves the boxes as they were turned. The window draws from its own toggles ([`crate::state::UiState`]'s `show_grid` and the
+//! rest), which are what the drawing shows whenever a command has ended.
+
+pub use diacraft_engine::view::{NEW_DRAWING, ViewSettings};
 
 use std::sync::Arc;
 
 use diacraft_engine::doc::{Document, RawElement, WindowFlags};
-pub use diacraft_engine::view::{NEW_DRAWING, ViewSettings};
 use serde_json::json;
 
 use crate::app::DiacraftApp;
 
-/// What `doc` shows ([`diacraft_engine::view::view_settings`]).
-pub fn window_settings_of(doc: &Document) -> ViewSettings {
 impl DiacraftApp {
     /// Shows the View settings `settings`: the four boxes of the View tab, and what the drawing area draws (hidden guides are not selected or dragged).
     pub(crate) fn show_window_settings(&mut self, settings: ViewSettings) {
@@ -58,7 +53,7 @@ impl DiacraftApp {
         }
     }
 
-    /// Shows what the drawing open now shows ([`window_settings_of`]), and notes its windows part; a new drawing's settings when no drawing is open.
+    /// Shows what the drawing open now shows (`window_settings_of`), and notes its windows part; a new drawing's settings when no drawing is open.
     pub(crate) fn showed_drawings_window_settings(&mut self) {
         let settings = self.session().document().map_or(NEW_DRAWING, window_settings_of);
         self.show_window_settings(settings);
@@ -75,6 +70,8 @@ impl DiacraftApp {
     }
 }
 
+/// What `doc` shows ([`diacraft_engine::view::view_settings`]).
+pub(crate) fn window_settings_of(doc: &Document) -> ViewSettings {
     diacraft_engine::view::view_settings(doc)
 }
 
@@ -93,5 +90,5 @@ pub(crate) fn same_part(a: Option<&Arc<RawElement>>, b: Option<&Arc<RawElement>>
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../unit-tests/crates/ui-egui/src/window/window_settings/tests.rs"]
+mod tests;

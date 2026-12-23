@@ -1,7 +1,7 @@
 //! A flip (or a turn, a resize, a move, a fill, a line or a text) made in the session is never lost silently by the `.odg` model writer.
 //!
-//! The model writer wrote a custom shape of a file with the `draw:enhanced-geometry` its file held, whose own mirrors (`draw:mirror-horizontal`, `draw:mirror-vertical`) said what the
-//! shape's flips were **when the file was read**. A flip made in the session since was in no file it wrote: the shape came back unflipped, with nothing said. Each case here opens a
+//! The model writer writes a custom shape of a file with the `draw:enhanced-geometry` its file held, whose own mirrors (`draw:mirror-horizontal`, `draw:mirror-vertical`) say what the
+//! shape's flips were **when the file was read**. A flip made in the session is written in the file it saves: each case here opens a
 //! drawing of one shape by a route that is written by the model writer (a `.odg` saved as `.diacraft` and opened again, so that no file is there to splice into; a flat `.fodg`; a drawing of
 //! another format), makes the edit through the commands, saves it as an `.odg`, opens that, and holds what the session had: the pose, the turn and both flips, **read from the file's own
 //! markup as well as with DiaCraft's data**. A save that cannot keep an edit says so in words; nothing is dropped without being said.
@@ -10,43 +10,21 @@ use diacraft_engine::{EngineError, Session};
 use proptest::prelude::*;
 use serde_json::json;
 
-use crate::conn_points_files::without_extension_attributes;
-use crate::edit::doc;
-use crate::native_common::opened;
-use crate::odg_build::{Dir, Drawing, content_of, open_bytes_in, open_drawing};
-use crate::odg_file::{look, text_at};
+use crate::draw::connect::conn_points::conn_points_files::without_extension_attributes;
+use crate::draw::shapes::edit::doc;
+use crate::io::formats::odgfile::odg_file::{look, text_at};
 use crate::run;
+use crate::support::native_common::opened;
+use crate::support::odg_build::{Dir, Drawing, content_of, open_bytes_in, open_drawing};
+
+const TABLE: &str = include_str!("odg_flip_model.tsv");
 
 /// The shapes of the drawings, as `(kind, how)`: **what** it is (a custom shape with an asymmetric outline, so that a mirror is no no-op, a rectangle, an ellipse, a circle by its centre, a
 /// polygon, a polyline, a path, a text box, a regular polygon, a custom shape of a 3-D extrusion, whose mirrors are written and read like any other's) and what its file already holds of its pose (`plain`, `turned` by a `draw:transform`,
 /// `flipped` by a transform that mirrors it, `mirrored` by the geometry's own mirror, `text-turned`, `glued`: a glue point of its own).
-pub(crate) const CASES: [(&str, &str); 25] = [
-    ("custom", "plain"),
-    ("custom", "turned"),
-    ("custom", "mirrored"),
-    ("custom", "mirrored-v"),
-    ("custom", "flipped"),
-    ("custom", "text-turned"),
-    ("custom", "glued"),
-    ("custom", "extruded"),
-    ("rect", "plain"),
-    ("rect", "turned"),
-    ("rect", "flipped"),
-    ("rect", "glued"),
-    ("ellipse", "plain"),
-    ("ellipse", "turned"),
-    ("ellipse", "glued"),
-    ("ellipse", "centred"),
-    ("circle", "centred"),
-    ("polygon", "plain"),
-    ("polygon", "turned"),
-    ("polyline", "plain"),
-    ("path", "plain"),
-    ("path", "flipped"),
-    ("frame", "plain"),
-    ("frame", "turned"),
-    ("regular-polygon", "plain"),
-];
+pub(crate) static CASES: std::sync::LazyLock<Vec<(&'static str, &'static str)>> =
+    std::sync::LazyLock::new(|| rows("cases", 25).iter().map(|row| (leak(row.get("kind")), leak(row.get("how")))).collect());
+
 /// How a drawing of one shape reaches the session, by what writes its next Save As to an `.odg`: **`model`**, the `.odg` opened and saved as a `.diacraft` file and opened again (no `.odg`
 /// is there to splice into, so the model writer writes the shape as the shape it was read as), **`flat`**, a flat `.fodg` (no Save As splices into it either), and **`splice`**, the `.odg`
 /// itself (its Save As splices into a copy of it).
@@ -55,15 +33,12 @@ pub(crate) const ROUTES: [&str; 3] = ["model", "flat", "splice"];
 /// The cells of a pose that a file says by its own markup (the flips and the turn): all that matter to a program that reads nothing of DiaCraft's.
 const MARKUP: [&str; 3] = ["Angle", "FlipX", "FlipY"];
 
+const EDITS: [&str; 7] = ["h", "v", "hv", "turn", "h+turn", "resize", "move"];
+
 // ---- the outline of a flipped polygon, read from the standard markup alone -------------------------------------------------------------
 
 /// A triangle `draw:polygon`: the vertices (0, 0), (4000, 0) and (1000, 3000) in the view box `0 0 4000 3000`, on a frame 4 cm by 3 cm whose top left is at (3 cm, 2 cm).
 const TRIANGLE: &str = "<draw:polygon draw:style-name=\"gr1\" draw:text-style-name=\"P1\" draw:layer=\"layout\" draw:name=\"S\" xml:id=\"s\" draw:id=\"s\" svg:width=\"4cm\" svg:height=\"3cm\" svg:x=\"3cm\" svg:y=\"2cm\" svg:viewBox=\"0 0 4000 3000\" draw:points=\"0,0 4000,0 1000,3000\"><text:p/></draw:polygon>";
-
-/// The triangle's corners on the page, in centimetres from its top left, sorted: as the file has it, and mirrored on each axis within its frame.
-const AS_DRAWN: [(f64, f64); 3] = [(3.0, 2.0), (4.0, 5.0), (7.0, 2.0)];
-const MIRRORED_ACROSS: [(f64, f64); 3] = [(3.0, 2.0), (6.0, 5.0), (7.0, 2.0)];
-const MIRRORED_DOWN: [(f64, f64); 3] = [(3.0, 5.0), (4.0, 2.0), (7.0, 5.0)];
 
 // ---- the size of a flipped plain element, read from the standard markup alone ----------------------------------------------------------
 
@@ -118,6 +93,15 @@ struct Standard {
     grows: Option<String>,
 }
 
+fn rows(case: &str, count: usize) -> Vec<diacraft_testkit_base::tsv::Row> {
+    let rows: Vec<_> = diacraft_testkit_base::tsv::rows(TABLE).into_iter().filter(|row| row.get("case") == case).collect();
+    assert_eq!(rows.len(), count, "{case}");
+    rows
+}
+
+fn leak(text: &str) -> &'static str {
+    Box::leak(text.to_owned().into_boxed_str())
+}
 
 /// The element of a shape named `S`, 6 by 3 centimetres at (3, 3) when it holds its place and else by the transform that puts it about there, as the file of another program writes it.
 pub(crate) fn element(kind: &str, how: &str) -> String {
@@ -289,7 +273,7 @@ pub(crate) fn save_checked(s: &mut Session, dir: &Dir, name: &str) -> (Saved, Op
 /// either: a number its file holds in another form is the sentence that says so, which names no class.
 fn saved_clean(route: &str, said: Option<&serde_json::Value>) -> Result<(), String> {
     match said {
-        Some(said) if route == "splice" => crate::save_check_odg_splice::names_nothing(said),
+        Some(said) if route == "splice" => crate::io::check::save_check_odg_splice::names_nothing(said),
         Some(said) => names_no_class(said),
         None => Ok(()),
     }
@@ -308,8 +292,6 @@ fn names_no_class(said: &serde_json::Value) -> Result<(), String> {
 fn read_without_data(dir: &Dir, name: &str, bytes: &[u8]) -> Session {
     opened(&dir.write(name, &without_extension_attributes(bytes)))
 }
-
-const EDITS: [&str; 7] = ["h", "v", "hv", "turn", "h+turn", "resize", "move"];
 
 /// The words a save that does not keep an edit holds, for a case that may be refused: `None` for a case that must be kept.
 ///
@@ -334,7 +316,7 @@ fn an_edit_of_the_pose_is_in_the_odg_a_save_as_writes_or_the_save_is_refused_in_
     let mut misses: Vec<String> = Vec::new();
     let mut kept = 0usize;
     for route in ROUTES {
-        for (kind, how) in CASES {
+        for (kind, how) in CASES.iter().copied() {
             for what in EDITS {
                 let dir = Dir::new();
                 let case = format!("{route}, {kind} {how}, {what}");
@@ -381,7 +363,7 @@ fn an_edit_of_the_pose_is_in_the_odg_a_save_as_writes_or_the_save_is_refused_in_
 fn an_edit_of_the_pose_of_a_flat_drawing_is_in_the_flat_file_a_save_writes_or_the_save_is_refused_in_words() {
     let mut misses: Vec<String> = Vec::new();
     let mut kept = 0usize;
-    for (kind, how) in CASES {
+    for (kind, how) in CASES.iter().copied() {
         for what in EDITS {
             let dir = Dir::new();
             let case = format!("{kind} {how}, {what}");
@@ -410,13 +392,15 @@ fn an_edit_of_the_pose_of_a_flat_drawing_is_in_the_flat_file_a_save_writes_or_th
     assert!(kept > 50, "most cases keep their edit, and {kept} did");
 }
 
-/// The repro of the F41 note: open an `.odg`, save it as `.diacraft`, open that, flip a custom shape, a rectangle and an ellipse, save as an `.odg`, open it. The shape comes back with
+/// Open an `.odg`, save it as `.diacraft`, open that, flip a custom shape, a rectangle and an ellipse, save as an `.odg`, open it. The shape comes back with
 /// the flip, **and the file says it as a mirror of the geometry** (`draw:mirror-horizontal`, `draw:mirror-vertical`) for the programs that read nothing of DiaCraft's.
 #[test]
 fn a_flip_of_a_custom_shape_a_rectangle_and_an_ellipse_of_an_odg_is_in_the_odg_a_save_as_writes() {
     for route in ["model", "flat"] {
         for kind in ["custom", "rect", "ellipse"] {
-            for (what, mirrors) in [("h", [true, false]), ("v", [false, true]), ("hv", [true, true])] {
+            for row in rows("mirrors", 3) {
+                let what = row.get("what");
+                let mirrors = [row.bool("horizontal"), row.bool("vertical")];
                 let dir = Dir::new();
                 let mut s = open_by(route, &dir, &element(kind, "plain"));
                 let id = the_shape(&s);
@@ -481,7 +465,7 @@ fn a_flip_of_a_shape_read_from_a_vsdx_file_is_in_the_odg_a_save_as_writes() {
     for master in ["rectangle", "ellipse", "right_triangle"] {
         for what in ["h", "v", "hv", "h+turn"] {
             let dir = Dir::new();
-            let mut first = crate::native_common::pinned();
+            let mut first = crate::support::native_common::pinned();
             run(&mut first, "shape.drop", json!({ "master": master, "page": 1, "x": 4.0, "y": 5.0 }));
             run(&mut first, "file.save_as", json!({ "path": dir.path("a.vsdx") }));
             let mut s = opened(&dir.path("a.vsdx"));
@@ -500,7 +484,7 @@ fn a_flip_of_a_shape_read_from_a_vsdx_file_is_in_the_odg_a_save_as_writes() {
 fn a_text_given_to_a_shape_of_an_odg_is_in_the_odg_a_save_as_writes() {
     let mut misses: Vec<String> = Vec::new();
     for route in ["model", "flat"] {
-        for (kind, how) in CASES {
+        for (kind, how) in CASES.iter().copied() {
             for text in [" ", "a", " a", "a ", "a  b", "ab cd"] {
                 let dir = Dir::new();
                 let mut s = open_by(route, &dir, &element(kind, how));
@@ -525,7 +509,7 @@ fn a_text_given_to_a_shape_of_an_odg_is_in_the_odg_a_save_as_writes() {
 /// The places of the connection rows of the first shape: (`X`, `Y`) of each, in the shape's own frame.
 fn row_places(s: &Session) -> Vec<(f64, f64)> {
     let id = the_shape(s);
-    crate::conn_points::points(s, id).iter().map(|p| (p.x, p.y)).collect()
+    crate::draw::connect::conn_points::conn_points::points(s, id).iter().map(|p| (p.x, p.y)).collect()
 }
 
 /// **A glue point element a shape's file held stays where the page reads it**: LibreOffice places a `draw:glue-point` in the page's axes, so one the file gave a shape of its own
@@ -589,7 +573,7 @@ fn a_turn_of_a_file_shape_a_connector_is_glued_to_at_its_glue_point_is_saved_wit
         let saved = run(&mut s, "file.save", json!({}));
         assert_eq!(saved["edited"], true, "{kind}: {saved}");
         // The element written again and the row's way out, which the page's axes give no direction for, come back.
-        crate::odg_file::assert_clean(&saved, kind);
+        crate::io::formats::odgfile::odg_file::assert_clean(&saved, kind);
         let want_rows = row_places(&s);
         let want_ends = ends_in_cm(&s);
         let bytes = dir.read("a.odg");
@@ -631,7 +615,7 @@ fn a_turn_of_a_file_shape_whose_glue_point_element_cannot_be_written_again_is_re
 /// The connection rows of the first shape with their ways out: (`X`, `Y`, `DirX`, `DirY`) of each, in the shape's own frame.
 fn rows_with_ways(s: &Session) -> Vec<[f64; 4]> {
     let id = the_shape(s);
-    crate::conn_points::points(s, id).iter().map(|p| [p.x, p.y, p.dir.0, p.dir.1]).collect()
+    crate::draw::connect::conn_points::conn_points::points(s, id).iter().map(|p| [p.x, p.y, p.dir.0, p.dir.1]).collect()
 }
 
 /// Shapes of a file with connection rows that [`CASES`] does not hold: a text frame with a `draw:glue-point` of its own, upright and turned (LibreOffice places it on the box the frame takes up
@@ -650,16 +634,15 @@ fn more_elements() -> Vec<(String, String)> {
 }
 
 /// **The connection rows of a shape of the file come back as the session has them**, after a flip, a turn, a resize or a move saved into the drawing's own `.odg`, into
-/// the flat file it was opened from, or by the model writer's Save As: each row's place and way out, read back with DiaCraft's data, and the save's check names nothing. Before, a turned polygon, polyline or path read its
-/// standard rows back on the box its outline took up on the page (or, once written as a custom shape for a flip, on its frame), a turned text frame and a custom shape whose glue point ids
-/// leave a gap kept their `draw:glue-point` where the old turn put it, and a way out the page's axes do not hold was written `auto` and lost. (A save that is refused is the pose matrix's to judge.)
+/// the flat file it was opened from, or by the model writer's Save As: each row's place and way out, read back with DiaCraft's data, and the save's check names nothing. (A save that is refused is the pose matrix's to judge.)
 #[test]
 fn the_connection_rows_of_a_shape_of_the_file_come_back_as_the_session_has_them_after_an_edit_of_its_pose() {
-    let mut shapes: Vec<(String, String)> = CASES.iter().map(|(kind, how)| (format!("{kind} {how}"), element(kind, how))).collect();
+    let mut shapes: Vec<(String, String)> = CASES.iter().map(|&(kind, how)| (format!("{kind} {how}"), element(kind, how))).collect();
     shapes.extend(more_elements());
     let mut misses: Vec<String> = Vec::new();
     let mut kept = 0usize;
-    for (route, file) in [("splice", "a.odg"), ("flat", "a.fodg"), ("model", "out.odg")] {
+    for row in rows("routes_files", 3) {
+        let (route, file) = (row.get("route"), row.get("file"));
         for (name, shape) in &shapes {
             for what in EDITS {
                 let dir = Dir::new();
@@ -693,15 +676,14 @@ fn the_connection_rows_of_a_shape_of_the_file_come_back_as_the_session_has_them_
 
 /// **A flip of a turned polygon, polyline or path of the file that a connector is glued to at a standard point is refused in words**, as a turn of it is: the
 /// save writes the flipped outline as a custom shape, whose standard points LibreOffice puts at the middles of its frame, while the session's rows are where they were on the box the turned
-/// outline took up on the page, so LibreOffice would end the connector elsewhere (1.5 to 2.4 cm away in this task's drawings, measured). A move of such a shape is saved, and so is a flip of
+/// outline took up on the page, so LibreOffice would end the connector elsewhere (1.5 to 2.4 cm away in these drawings, measured). A move of such a shape is saved, and so is a flip of
 /// one that is not turned, whose box is its frame.
 #[test]
 fn a_flip_of_a_turned_polygon_of_the_file_glued_at_a_standard_point_is_refused_in_words() {
     let connector = "<draw:connector draw:style-name=\"gr1\" draw:text-style-name=\"P1\" draw:layer=\"layout\" draw:name=\"C\" draw:start-shape=\"s\" draw:start-glue-point=\"0\" svg:x1=\"6cm\" svg:y1=\"3cm\" svg:x2=\"16cm\" svg:y2=\"8cm\" svg:d=\"M 6000 3000 L 16000 8000\" svg:viewBox=\"0 0 10001 5001\"><text:p/></draw:connector>";
     for kind in ["polygon", "polyline", "path"] {
-        for (how, what, refused) in
-            [("turned", "h", true), ("turned", "v", true), ("turned", "h+turn", true), ("turned", "move", false), ("plain", "h", false)]
-        {
+        for row in rows("refused", 5) {
+            let (how, what, refused) = (row.get("how"), row.get("what"), row.bool("refused"));
             let dir = Dir::new();
             let case = format!("a {kind} {how}, {what}");
             let mut s = open_drawing(&dir, &Drawing::new().page(&format!("{}{connector}", element(kind, how))));
@@ -709,9 +691,9 @@ fn a_flip_of_a_turned_polygon_of_the_file_glued_at_a_standard_point_is_refused_i
             edit(&mut s, id, what);
             match (s.execute("file.save", &json!({})), refused) {
                 (Err(EngineError::Failed { msg, .. }), true) => {
-                    assert!(msg.contains(crate::odg_frameglue::WORDS_TURNED_GLUE), "{case}: refused in other words: {msg}");
+                    assert!(msg.contains(crate::io::formats::odgfile::odg_frameglue::WORDS_TURNED_GLUE), "{case}: refused in other words: {msg}");
                 }
-                (Ok(said), false) => crate::odg_file::assert_clean(&said, &case),
+                (Ok(said), false) => crate::io::formats::odgfile::odg_file::assert_clean(&said, &case),
                 (other, _) => panic!("{case}: {}: {other:?}", if refused { "saved" } else { "not saved" }),
             }
         }
@@ -720,7 +702,7 @@ fn a_flip_of_a_turned_polygon_of_the_file_glued_at_a_standard_point_is_refused_i
 
 /// **The model writer refuses a connector LibreOffice would end elsewhere**, in the words of a save into the file: a Save As to an `.odg` of a drawing opened again from a
 /// `.diacraft` file, or from a flat file, whose polygon, polyline or path a connector is glued to at a standard point. After a turn, the shape is written as its outline, and LibreOffice puts
-/// the point on the box the turned outline takes up on the page (0.8 to 6 cm away in this task's drawings, measured). A flip writes a custom shape that lists the points: LibreOffice leaves one
+/// the point on the box the turned outline takes up on the page (0.8 to 6 cm away in these drawings, measured). A flip writes a custom shape that lists the points: LibreOffice leaves one
 /// where it is while it is inside the box the turned frame takes up, so a flip alone of a shape its file turned is saved, and a flip with a turn is refused for the point that falls outside
 /// (point 1 here, 0.6 cm) and saved for the one that does not. A move is saved, and so is a flip, or a flip and a turn, of a shape that was upright.
 #[test]
@@ -754,7 +736,7 @@ fn the_model_writer_refuses_a_turned_outline_glued_at_a_standard_point_in_words(
                     edit(&mut s, id, what);
                     match (s.execute("file.save_as", &json!({ "path": dir.path("out.odg") })), refused) {
                         (Err(EngineError::Failed { msg, .. }), true) => {
-                            if !msg.contains(crate::odg_frameglue::WORDS_TURNED_GLUE) {
+                            if !msg.contains(crate::io::formats::odgfile::odg_frameglue::WORDS_TURNED_GLUE) {
                                 misses.push(format!("{case}: refused in other words: {msg}"));
                             }
                         }
@@ -976,12 +958,15 @@ fn assert_corners(bytes: &[u8], want: &[(f64, f64)], case: &str) {
 }
 
 /// **A flipped polygon is drawn mirrored by the markup alone**. A triangle read from an `.odg`, saved as a `.diacraft` file, opened, flipped by `shape.flip` and saved as an
-/// `.odg` was written as a custom shape whose path was the rectangle of the frame: its own rows are shares (`RelMoveTo`, `RelLineTo`), which the writer of a new outline did not read, so a
-/// program that reads none of DiaCraft's data drew a filled rectangle. The corners are the mirrored triangle's, on the same frame, in the first `.odg` and in the one a second visit writes;
+/// `.odg` is written as a custom shape whose path is the mirrored triangle: its own rows are shares (`RelMoveTo`, `RelLineTo`), which the writer of a new outline reads, so a
+/// program that reads none of DiaCraft's data draws the mirrored triangle. The corners are the mirrored triangle's, on the same frame, in the first `.odg` and in the one a second visit writes;
 /// unflipped, the polygon is written as it was.
 #[test]
 fn a_flipped_polygon_of_an_odg_is_drawn_mirrored_by_the_standard_markup_of_the_odg_a_save_as_writes() {
-    for (what, want) in [("none", AS_DRAWN), ("h", MIRRORED_ACROSS), ("v", MIRRORED_DOWN)] {
+    let corners = rows("corners", 9);
+    for what in ["none", "h", "v"] {
+        let want: Vec<(f64, f64)> = corners.iter().filter(|row| row.get("what") == what).map(|row| (row.f64("x"), row.f64("y"))).collect();
+        assert_eq!(want.len(), 3, "{what}");
         let dir = Dir::new();
         let mut s = open_by("model", &dir, TRIANGLE);
         let id = the_shape(&s);
@@ -1131,8 +1116,7 @@ fn pt(cm: f64) -> f64 {
 }
 
 /// **A flipped rectangle and a flipped ellipse keep their size in the standard markup**. A `draw:rect` and a `draw:ellipse` of an `.odg`, 56.69 pt tall, flipped by
-/// `shape.flip` and saved as an `.odg` through the model writer, are written as custom shapes. Their style was the file's, which says nothing of `draw:auto-grow-height`, so LibreOffice
-/// fitted the new custom shape to its text: 27.3 pt tall. The frame, the outline in its view box and the style hold the source's size on each axis, flipped across, down and both,
+/// `shape.flip` and saved as an `.odg` through the model writer, are written as custom shapes. Their style is the file's, which says nothing of `draw:auto-grow-height`, so it is set to `"false"` on the style they name and LibreOffice keeps their size rather than fitting the custom shape to its text. The frame, the outline in its view box and the style hold the source's size on each axis, flipped across, down and both,
 /// turned or not, from a length in points and in centimetres, and in the file a second visit writes. Unflipped, each is the element it was, on its style as it was. A shape with only an
 /// empty paragraph keeps its frame and outline and gets no attribute: R48 asks it of a shape that holds text.
 #[test]
@@ -1188,8 +1172,7 @@ fn flip_and_measure(route: &str, tag: &str, (written, size): ((&str, &str), (f64
     }
 }
 
-/// **Every plain element written as a custom shape keeps its frame**: the other elements a flip turns into a custom shape (a circle by its centre, the triangle of
-/// as a polygon with a text, a polyline, a path of lines, a regular polygon, a text box), and a rectangle whose outline was edited, each on a style that says nothing of
+/// **Every plain element written as a custom shape keeps its frame**: the other elements a flip turns into a custom shape (a circle by its centre, the triangle as a polygon with a text, a polyline, a path of lines, a regular polygon, a text box), and a rectangle whose outline was edited, each on a style that says nothing of
 /// the frame growing, have `draw:auto-grow-height="false"` in the style they name.
 #[test]
 fn every_plain_element_of_an_odg_that_is_written_as_a_custom_shape_holds_its_frame() {
@@ -1255,7 +1238,7 @@ fn a_rectangle_that_shares_a_flipped_rectangles_style_keeps_its_own_as_it_was() 
             plain_on_gr9("rect", "T", ("6cm", "2cm"), "", "<text:p>t</text:p>")
         );
         let mut s = open_whole("model", &dir, &drawing_on_gr9(&shapes));
-        let id = crate::odg_build::id_of(doc(&s), 0, flipped);
+        let id = crate::support::odg_build::id_of(doc(&s), 0, flipped);
         edit(&mut s, id, "h");
         let Saved::File(_, bytes) = save_and_reopen(&mut s, &dir, "out.odg") else { panic!("{flipped}: refused") };
         let other = if flipped == "S" { "T" } else { "S" };
@@ -1267,12 +1250,8 @@ fn a_rectangle_that_shares_a_flipped_rectangles_style_keeps_its_own_as_it_was() 
 #[test]
 fn the_save_check_accepts_the_flipped_rectangle_and_ellipse_in_their_custom_shape_form() {
     let mut shapes = String::new();
-    for (tag, name, x, y, para) in [
-        ("rect", "R", 3, 2, "<text:p>Ruby</text:p>"),
-        ("ellipse", "E", 3, 6, "<text:p>Opal</text:p>"),
-        ("rect", "R0", 11, 2, "<text:p/>"),
-        ("ellipse", "E0", 11, 6, "<text:p/>"),
-    ] {
+    for row in rows("shapes", 4) {
+        let (tag, name, x, y, para) = (row.get("tag"), row.get("name"), row.get("x"), row.get("y"), row.get("para"));
         shapes.push_str(&format!(
             r#"<draw:{tag} draw:style-name="gr9" draw:name="{name}" svg:x="{x}cm" svg:y="{y}cm" svg:width="6cm" svg:height="2cm">{para}</draw:{tag}>"#
         ));
@@ -1298,21 +1277,19 @@ fn the_save_check_still_reports_a_changed_outline_or_text_on_a_flipped_rectangle
     run(&mut s, "file.save_as", json!({ "path": dir.path("first.odg") }));
     let bytes = dir.read("first.odg");
     let content = content_of(&bytes);
-    // Unstamped carried rows (as in older files) still read back verbatim. Dropping one corner thus changes the
+    // Unstamped carried rows still read back verbatim. Dropping one corner thus changes the
     // standard outline while the checked cells, width, height, centre, mirror and view box all still agree.
     let stamp = value_of(&content, "diacraft:fp-s-Geometry-0").expect("the carried rectangle rows have a fingerprint");
     let content = content.replace(&format!(" diacraft:fp-s-Geometry-0=\"{stamp}\""), "");
-    let rows = |doc: &diacraft_doc::Document| {
+    let section = |doc: &diacraft_doc::Document| {
         doc.pages.get(0).unwrap().shapes.get(0).unwrap().sheet.section(&diacraft_doc::SectionKey::new("Geometry", Some(0))).unwrap().clone()
     };
-    for (class, from, to) in [
-        ("geometry", "L 21600 21600 21600 0 0 0 0 21600", "L 21600 21600 21600 0 0 21600"),
-        ("text", "<text:p>Ruby</text:p>", "<text:p>Amber</text:p>"),
-    ] {
+    for row in rows("changes", 2) {
+        let (class, from, to) = (row.get("class"), row.get("from"), row.get("to"));
         let changed = content.replace(from, to);
         assert_ne!(changed, content);
-        let again = opened(&dir.write("changed.odg", &crate::conn_points_files::with_content(&bytes, &changed)));
-        assert_eq!(rows(&before), rows(doc(&again)));
+        let again = opened(&dir.write("changed.odg", &crate::draw::connect::conn_points::conn_points_files::with_content(&bytes, &changed)));
+        assert_eq!(section(&before), section(doc(&again)));
         let checked = diacraft_engine::check::compare(&before, doc(&again), false).to_json();
         let classes = checked["classes"].as_array().unwrap();
         assert!(classes.iter().any(|c| c["class"] == class && c["count"] == 1), "{class}: {checked}");
@@ -1343,7 +1320,7 @@ fn ends_in_cm(s: &Session) -> Vec<(String, [f64; 4])> {
         .collect()
 }
 
-/// Makes the files LibreOffice is asked to open for the check is a script outside the repository: `lo_flip.py` and `lo_compare.py` in the run folder of the task: a shape of an
+/// Makes the files LibreOffice is asked to open (the check is a script outside the repository: `lo_flip.py` and `lo_compare.py` in the run folder): a shape of an
 /// `.odg` file (a custom shape, a rectangle, an ellipse, each with a glue point of its own) given an edit by each route that the model writer writes (`.diacraft`, `.fodg`) and saved as an
 /// `.odg`, a connector glued to its own point and one to a standard point, and what the session has of each file: the flips, the turn and the ends of the connectors. Run with `ODGFLIP_LO_DIR` set
 /// to an empty folder: `cargo test -p diacraft-engine --test it write_the_files_for_libreoffice -- --ignored`.
@@ -1362,7 +1339,8 @@ fn write_the_files_for_libreoffice() {
                     edit(&mut s, id, what);
                 }
                 // A connector from the glue point the file gave the shape (row 4) and one from a standard point (row 2: the bottom's middle), to free places on the page.
-                for (point, to) in [(4, (7.5, 9.0)), (2, (2.0, 8.5))] {
+                for row in rows("points", 2) {
+                    let (point, to) = (row.i64("point"), (row.f64("x"), row.f64("y")));
                     run(&mut s, "connector.add", json!({ "from": { "id": id, "point": point }, "to": { "x": to.0, "y": to.1 } }));
                 }
                 let Saved::File(_, bytes) = save_and_reopen(&mut s, &dir, "out.odg") else { panic!("{route} {kind} {what}: refused") };
@@ -1432,7 +1410,7 @@ fn a_group_made_of_shapes_an_odg_held_is_paired_with_the_files_by_place_and_the_
     // The shapes share automatic styles, so the file cannot say their numbers and numbers them by place: all of them are in it.
     for what in ["group", "flip", "turn", "connected"] {
         let dir = Dir::new();
-        let mut first = open_drawing(&dir, &crate::odg_file::four());
+        let mut first = open_drawing(&dir, &crate::io::formats::odgfile::odg_file::four());
         run(&mut first, "file.save_as", json!({ "path": dir.path("through.diacraft") }));
         let mut s = opened(&dir.path("through.diacraft"));
         let ids: Vec<u32> = doc(&s).pages.get(0).expect("a page").shapes.iter().map(|x| x.id).collect();
@@ -1440,7 +1418,7 @@ fn a_group_made_of_shapes_an_odg_held_is_paired_with_the_files_by_place_and_the_
         if what == "connected" {
             run(&mut s, "connector.add", json!({ "from": { "id": c, "point": 3 }, "to": { "id": d, "point": 1 } }));
         }
-        let group = crate::edit::id_of(&run(&mut s, "shape.group", json!({ "page": 0, "ids": [a, b] })));
+        let group = crate::draw::shapes::edit::id_of(&run(&mut s, "shape.group", json!({ "page": 0, "ids": [a, b] })));
         match what {
             "flip" => drop(run(&mut s, "shape.flip", json!({ "ids": [group], "axis": "vertical" }))),
             "turn" => drop(run(&mut s, "shape.rotate", json!({ "ids": [group], "angle": 20.0 }))),

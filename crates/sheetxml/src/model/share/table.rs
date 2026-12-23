@@ -1,20 +1,31 @@
+//! The units of one kind a decode has read, in a table where no unit is an allocation of its own.
+
+use std::collections::HashMap;
+
+use super::{Made, Slot};
 
 /// How many different units one key holds. A unit past it is not entered, and a unit equal to it is decoded as it is.
 pub const BUCKET_MAX: usize = 4;
+
 /// The end of a list of units.
 const NO_UNIT: u32 = u32::MAX;
 
 /// The most bytes of one chunk of streams, unless a stream is longer: a table that holds a few units holds a few kilobytes (its first chunk is as long as its first stream), and a
 /// table of millions of them holds chunks that are each one allocation of their own, so that no unit is a small allocation between the model's.
-const LAST_CHUNK_BYTES: usize = 1 << 20;
+pub(super) const LAST_CHUNK_BYTES: usize = 1 << 20;
 
+/// The units of one kind a decode has read: **no unit is an allocation of its own** (a box and a `Vec` for each unit would spread the model
+/// beside the table between small allocations, which a walk of the model, and every edit after the read, would pay for). The head of the list of the units under a key is in a map, the units
 /// are in one array that grows by doubling, each with the place of the next unit under its key, and the streams are in chunks that are large allocations (up to
 /// [`LAST_CHUNK_BYTES`]). Each key holds the different units that have it, at most [`BUCKET_MAX`].
+pub(in crate::model) struct Table<T> {
     heads: HashMap<u128, u32>,
     slots: Vec<Slot<T>>,
     chunks: Vec<Vec<u8>>,
 }
 
+impl<T> Table<T> {
+    pub(super) fn new() -> Table<T> {
         Table { heads: HashMap::new(), slots: Vec::new(), chunks: Vec::new() }
     }
 
@@ -67,6 +78,9 @@ const LAST_CHUNK_BYTES: usize = 1 << 20;
     }
 
     /// Enters a unit under its key, if the key has room for another, **its stream of `len` bytes made by `fill` at the end of a chunk**: the stream is no allocation of its own, not even
+    /// for the moment it is made in (a box made and let go for each unit would be a hole in the memory the model is being built in). `false`, and nothing entered, when the key has no room, the
+    /// room for the stream cannot be had, or `fill` did not make `len` bytes.
+    pub(in crate::model) fn put_with(&mut self, key: u128, len: usize, made: Made<T>, fill: impl FnOnce(&mut Vec<u8>)) -> bool {
         if !self.has_room(key) {
             return false;
         }
@@ -86,12 +100,17 @@ const LAST_CHUNK_BYTES: usize = 1 << 20;
         self.slots.push(Slot { items: made.items, unknown: made.unknown, value: made.value, next, chunk: chunk_at, start, len: stream_len });
         true
     }
+}
+
+/// The bytes `len` from `start` of the chunk `chunk` of `chunks`, or `None` when the chunk is not there or does not hold them all ([`Table::stream_of`]).
+fn stream_in(chunks: &[Vec<u8>], chunk: u32, start: u32, len: u32) -> Option<&[u8]> {
     let start = usize::try_from(start).ok()?;
     let end = start.checked_add(usize::try_from(len).ok()?)?;
     chunks.get(usize::try_from(chunk).ok()?)?.get(start..end)
 }
 
 /// [`Table::new_chunk_for`] of a table whose last chunk has this `(capacity, length)`, or none.
+fn chunk_for(last: Option<(usize, usize)>, len: usize) -> Option<usize> {
     match last {
         Some((capacity, used)) if capacity.saturating_sub(used) >= len => None,
         Some((capacity, _)) => Some(capacity.saturating_mul(2).min(LAST_CHUNK_BYTES).max(len)),
@@ -99,3 +118,14 @@ const LAST_CHUNK_BYTES: usize = 1 << 20;
     }
 }
 
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/sheetxml/src/model/share/table/fixtures.rs"]
+mod fixtures;
+
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/sheetxml/src/model/share/table/probes.rs"]
+mod probes;
+
+#[cfg(kani)]
+#[path = "../../../../../kani-tests/crates/sheetxml/src/model/share/table/kani_proofs.rs"]
+mod kani_proofs;

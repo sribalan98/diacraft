@@ -1,61 +1,33 @@
-//! The held values of a shape (the native-format design's §3.3 and §3.4): what an `.odg` says of a shape that cells can only approximate,
-//! kept exactly beside the stand-in cells, each with the stamp of the cells it stands beside as the reader set them. A writer of ODF uses a value while its stamp still matches.
-//!
-//! # Which value is which
-//!
-//! [`Value`] names each value R22 lists, with its group ([`diacraft_doc::HeldGroup`], which only groups them), its source and **its stamp, by the list for that value and not by
-//! the group's**: [`Value::stamp`] is the one place the lists are, for the reader now and for the writer that checks a value later. A group may hold several values on a
-//! shape (a fill has its style and its opacity name, a text its three).
-//!
-//! | Value | Held (as written) | Stamped by |
-//! |---|---|---|
-//! | [`Value::FillStyle`], [`Value::HatchFill`] | the shape's own automatic style's `draw:fill` (when it is `gradient`, `hatch` or `bitmap`) with its `draw:fill-gradient-name`, `-hatch-name`, `-hatch-solid`, `-image-name` and the other `draw:fill-image-*` | `FillPattern`, `FillGradientEnabled`, `FillGradientDir` and the rows of `FillGradient`; `FillGradientAngle` for a fill (the stand-in's angle); and `FillForegnd` for a hatch |
-//! | [`Value::FillOpacity`] | `draw:opacity-name` | `FillForegndTrans` |
-//! | [`Value::Dash`] | `draw:stroke-dash`, a dash DiaCraft did not write | none |
-//! | [`Value::LineJoin`] | `draw:stroke-linejoin` | `LineCap` |
-//! | [`Value::ForeignMarker`] | `draw:marker-start` or `-end` naming a marker DiaCraft did not write, with its `-width` and `-center` | that end's arrow and size cells |
-//! | [`Value::OwnMarkerWidth`] | the `-width` (and `-center`) of a marker DiaCraft wrote, or of an end that names no marker (an empty name) (R22 holds the widths no size class matches; **this reader holds every such width**, which is exactly good while the stamp is) | that end's arrow and size cells and `LineWeight` |
-//! | [`Value::Shadow`] | every `shadow` attribute of the style (`draw:shadow`, `-color`, `-opacity`, `-offset-x`, `-offset-y`, `-blur`, `loext:shadow-*`) | `ShdwPattern`, `ShapeShdwType` |
-//! | [`Value::TextJustify`], [`Value::TextPadding`], [`Value::TextWriting`] | `draw:textarea-vertical-align="justify"`; `fo:padding` as one attribute; the graphic style's `style:writing-mode` | `VerticalAlign`; the four margins; `TextDirection` |
-//! | [`Value::TabStops`] | the graphic style's `style:tab-stop-distance` and its `style:tab-stops` element | none |
-//! | [`Value::Frame2d`], [`Value::CircleCentre`], [`Value::Frame1d`] | a shape's `draw:transform` with its `svg:x`, `svg:y`, `svg:width` and `svg:height` (a 1-D shape's `svg:x1` to `svg:y2`); the form a circle or ellipse given by its centre was written in; **an attribute the reader does not read as the attribute it is** (a length that is no length, a transform that does not close) **is not held**, and the report says it was read as absent ([`pairs_read`]) | none: judged by the pose on the page |
-//! | [`Value::Layer`] | `draw:layer` | none |
-//! | [`Value::EnhancedGeometry`] | **nothing but its stamp**: the element itself stays in the shape's kept markup (`odf.kept`), where the splice writer reads it | the `Geometry` sections and the `User` rows `ODFEq<i>` |
-//! | [`Value::Extrusion`] | the `draw:extrusion` the custom geometry says, when it says one | the cells an extrusion is made from (`crate::extrusion::CELLS`) |
-//! | [`Value::Route`], [`Value::ConnectorType`] | a connector's `svg:d`, `svg:viewBox` and `draw:line-skew`; its `draw:type` (or, when it has none, an empty value: its absence) | none |
-//! | [`Value::CornerRadii`] | a rectangle's `draw:corner-radius`, `svg:rx` and `svg:ry` | none |
-//! | [`Value::PlainOutline`] | an element holding the plain shape's own element name and the attributes that give its outline (`draw:kind`, the angles; `draw:corners`, `draw:concave`, `draw:sharpness`) | the `Geometry` sections |
-//! | [`Value::ViewBox`], [`Value::PathData`] | a polyline's or polygon's `svg:viewBox`; a path's `svg:d` and `svg:viewBox` | none; the `Geometry` sections |
-//!
-//! The glue points are held on the rows ([`crate::read::connectors`]), stamped by [`diacraft_doc::stamp_row`].
-//!
-//! **Copied, not lifted** (R22 says the reader lifts `draw:line-skew`, the corner radii and the glue elements out of the shape's kept markup): they are copied into the value, and the kept
-//! markup is as it was, since the splice writer reads them there and an unedited save is the file's bytes. **The values of a common style** are not held here: a style sheet holds what
-//! no cell reads in its own slot (`Style.ext.odf`, `odfdoc.rs`).
-//!
-//! # Cost
-//!
-//! A style's values are made **once, when the style is read** ([`style_templates`], charged there), and every shape that names the style shares the same attribute lists behind their
-//! pointers, so a 1 MiB attribute the style holds is one copy for any number of shapes and groups. A shape charges [`super::cost::HELD`] items for each value it holds, and the
-//! values it makes from its own element are charged by their attributes' count and bytes, before they are made; a list of attributes that repeats (a `draw:layer` of every shape)
-//! is interned and shared ([`intern`], at most [`super::shapes::MOST_SHARED`] lists).
+//! The held values of a shape (`docs/diacraft-format.md` 3.15): what an `.odg` says of a shape that cells can only
+//! approximate, kept exactly beside the stand-in cells, each with the stamp of the cells it stands beside as the reader set them. A writer of ODF
+//! uses a value while its stamp still matches. [`Value`] names each value R22 lists, with what is held of it, and [`Value::stamp`] is the one place
+//! the list of its stamp is, by value and not by group ([`diacraft_doc::HeldGroup`] only groups them). The glue points are held on their rows
+//! (`connectors.rs`, stamped by [`diacraft_doc::stamp_row`]). R22 says the reader lifts `draw:line-skew`, the corner radii and the glue elements out
+//! of the kept markup: they are copied into the value, and the kept markup stays as it was, since the splice writer reads them there. **Cost**: a
+//! style's values are made once, when the style is read ([`style_templates`]), and shared by every shape that names it; a shape charges
+//! [`crate::read::cost::HELD`] items for each value it holds and its own attributes by count and bytes before they are made, and a list of attributes
+//! that repeats is interned ([`intern`], at most [`crate::read::elements::shapes::MOST_SHARED`] lists).
+
+mod element;
+mod templates;
 
 use std::sync::Arc;
 
 use diacraft_container::xml::El;
 use diacraft_doc::{
     Held, HeldGroup, HeldStyleValue, OdfParagraph, OdfRun, OdfShape, OdfText, OdfTextStyle, Passthrough, RawAttrs, RawElement, RawNode, Row, RowKey,
-    SectionKey, Sheet, Stamp, TextGroup, stamp_all, stamp_cells, stamp_rows_named, stamp_sections, stamp_text_group, stamp_text_row,
+    SectionKey, Sheet, Stamp, TextGroup, stamp_all, stamp_cells, stamp_rows_named, stamp_sections,
 };
 
-use super::Reader;
-use super::names::{Attr, Attrs, Names, Ns};
-use super::shapes::{Kindof, Shared, element_cost, raw_element};
-use super::styles::{Kind, OdfStyle, P, StyleSet};
-use super::text::ParaOdf;
-use super::typed::{Marker, Name, Typed};
-use super::units;
+use super::stamps::TextStamps;
 use crate::error::OdgError;
+use crate::read::elements::shapes::{Kindof, Shared};
+use crate::read::elements::text::ParaOdf;
+use crate::read::styling::styles::{Kind, OdfStyle, P, StyleSet};
+use crate::read::styling::typed::{Marker, Name, Typed};
+use crate::read::values::names::{Attr, Attrs, Names, Ns};
+use crate::read::values::units;
+use crate::read::{Reader, cost, elements};
 
 /// The attribute a held [`Value::Extrusion`] says, by which a writer finds it.
 pub(crate) const EXTRUSION: &str = "draw:extrusion";
@@ -72,33 +44,64 @@ pub(crate) enum End {
     End,
 }
 
-/// One held value of a shape: see the module documentation.
+/// One held value of a shape: what is held, as written, and what it is stamped by ([`Value::stamp`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Value {
+    /// The shape's own automatic style's `draw:fill` when it is `gradient` or `bitmap`, with its `draw:fill-gradient-name`, `-image-name` and the
+    /// other `draw:fill-image-*`; stamped by `FillPattern`, `FillGradientEnabled`, `FillGradientDir`, the rows of `FillGradient` and
+    /// `FillGradientAngle` (the stand-in's angle).
     FillStyle,
+    /// A `hatch` fill, with its `draw:fill-hatch-name` and `-hatch-solid`; stamped by `FillPattern`, `FillGradientEnabled`, `FillGradientDir`, the
+    /// rows of `FillGradient` and `FillForegnd`.
     HatchFill,
+    /// `draw:opacity-name`; stamped by `FillForegndTrans`.
     FillOpacity,
+    /// `draw:stroke-dash`, a dash DiaCraft did not write; no stamp.
     Dash,
     /// `draw:stroke="dash"`: the line is drawn with the dash, which the cells say as a `LinePattern` of 2 or more and the model writer cannot write natively; stamped by it.
     DashStroke,
+    /// `draw:stroke-linejoin`; stamped by `LineCap`.
     LineJoin,
+    /// `draw:marker-start` or `-end` naming a marker DiaCraft did not write, with `-width` and `-center`; stamped by the end's arrow and size cells.
     ForeignMarker(End),
+    /// The `-width` (and `-center`) of a marker DiaCraft wrote, or of an end that names no marker; stamped by that end's arrow and size cells and
+    /// `LineWeight`. Every such width is held, not only those no size class matches, which is exact while the stamp is.
     OwnMarkerWidth(End),
+    /// Every shadow attribute of the style (`draw:shadow`, `-color`, `-opacity`, `-offset-x`, `-offset-y`, `-blur`, `loext:shadow-*`); stamped by
+    /// `ShdwPattern` and `ShapeShdwType`.
     Shadow,
+    /// `draw:textarea-vertical-align="justify"`; stamped by `VerticalAlign`.
     TextJustify,
+    /// `fo:padding` as one attribute; stamped by the four margins.
     TextPadding,
+    /// The graphic style's `style:writing-mode`; stamped by `TextDirection`.
     TextWriting,
+    /// The graphic style's `style:tab-stop-distance` and its `style:tab-stops` element; no stamp.
     TabStops,
+    /// A shape's `draw:transform` with its `svg:x`, `svg:y`, `svg:width` and `svg:height`, judged by the pose on the page. An attribute not read as
+    /// what it is (a length that is no length, a transform that does not close) is not held; the report says it was read as absent ([`pairs_read`]).
     Frame2d,
+    /// The form a circle or an ellipse given by its centre was written in; judged by the pose on the page.
     CircleCentre,
+    /// A one-dimensional shape's `svg:x1` to `svg:y2` with its transform; judged by the pose on the page.
     Frame1d,
+    /// `draw:layer`; no stamp.
     Layer,
+    /// **Nothing but its stamp**, by the `Geometry` sections and the `User` rows `ODFEq<i>`: the element itself stays in the shape's kept markup
+    /// (`odf.kept`), where the splice writer reads it.
     EnhancedGeometry,
+    /// A connector's `svg:d`, `svg:viewBox` and `draw:line-skew`; no stamp.
     Route,
+    /// A connector's `draw:type`, or an empty value when it has none (its absence); no stamp.
     ConnectorType,
+    /// A rectangle's `draw:corner-radius`, `svg:rx` and `svg:ry`; no stamp.
     CornerRadii,
+    /// An element holding the plain shape's own element name and the attributes that give its outline (`draw:kind`, the angles; `draw:corners`,
+    /// `draw:concave`, `draw:sharpness`); stamped by the `Geometry` sections.
     PlainOutline,
+    /// A polyline's or polygon's `svg:viewBox`; no stamp.
     ViewBox,
+    /// A path's `svg:d` and `svg:viewBox`; stamped by the `Geometry` sections.
     PathData,
     /// The element the shape was read from, for the shapes whose outline the element does not give (a line, a connector, a custom shape, a picture or object frame): **no stamp**, the
     /// element is what the file said. The shapes whose outline is the element's own hold [`Value::PlainOutline`] instead.
@@ -191,7 +194,7 @@ type Found<'t> = (Value, Pairs<'t>, Option<&'t El>);
 pub(crate) type FoundText<'t> = (TextGroup, Pairs<'t>);
 
 impl Value {
-    /// The group of the value is in.
+    /// The group the value is in.
     pub(crate) fn group(self) -> HeldGroup {
         match self {
             Value::FillStyle | Value::HatchFill | Value::FillOpacity => HeldGroup::Fill,
@@ -306,13 +309,11 @@ pub(crate) fn style_templates<'t>(
     paragraph: Option<&'t El>,
 ) -> Result<Vec<Template>, OdgError> {
     let mut found: Vec<Found<'t>> = Vec::new();
-        // The cells say neither the name nor the kind left unsaid, so the value is held with the attributes as written (272 trips lost a gradient reference so).
-    // The charge: a template and its attribute lists, and the tab stops' element, before any list is made.
-    let mut items = 0usize;
-    let mut bytes = 0usize;
-    for (_, pairs, element) in &found {
-            kept.push(0, RawNode::Element(raw_element(element)));
-    Ok(out)
+    let unread = templates::graphic_templates(names, graphic, &mut found);
+    warn_unread(r, unread);
+    templates::paragraph_template(names, paragraph, &mut found);
+    templates::charge_templates(r, &found)?;
+    Ok(templates::build_templates(found))
 }
 
 /// Whether cells with the `LinePattern` `pattern` and the `LineCap` `cap` write the dash of DiaCraft's own that `own` (the pattern and the flat form its name says) names: the pattern is the name's, and the
@@ -322,7 +323,7 @@ pub(crate) fn cells_give_dash(own: (u8, bool), pattern: Option<f64>, cap: Option
 }
 
 /// The values a shape gets from the templates of its own automatic graphic style `graphic`: the foreign dash, the foreign markers and the widths of DiaCraft's own, and the
-/// others as they are. Each is charged ([`super::cost::HELD`]) before it is made; its stamp is that of `sheet`, the shape's sheet as read.
+/// others as they are. Each is charged ([`crate::read::cost::HELD`]) before it is made; its stamp is that of `sheet`, the shape's sheet as read.
 pub(crate) fn from_style(r: &mut Reader, set: &StyleSet, graphic: Option<usize>, sheet: &Sheet, out: &mut Vec<Held>) -> Result<(), OdgError> {
     let Some(style) = graphic.and_then(|g| set.get(g)) else { return Ok(()) };
     // Whether the style itself names a dash DiaCraft wrote **and the cells give the same name back**: the pattern the dash's name says is the `LinePattern` the reader made of it (its lengths are the
@@ -342,8 +343,8 @@ pub(crate) fn from_style(r: &mut Reader, set: &StyleSet, graphic: Option<usize>,
             // cells cannot say, is held, and the writer then names no dash of DiaCraft's own beside it (`write::held`).
             Value::DashStroke if regenerated() => continue,
             Value::ForeignMarker(end) => match marker_of(style, end) {
-                // No line end (an empty name), or no marker name of its own (a width alone): the width is held under the width's value, and the name is the cells' to write. (an
-                // empty name's width and centre flag were held by nothing, so a style written again said neither, and the end read its parent's width.)
+                // No line end (an empty name), or no marker name of its own (a width alone): the width is held under the width's value, and the name is the cells' to write. (An
+                // empty name's width and centre flag would else be lost: a style written anew would say neither and its end read the parent's width.)
                 Some(Marker::Empty | Marker::Own(_)) | None => Value::OwnMarkerWidth(end),
                 Some(Marker::Other | Marker::Missing | Marker::Unresolved) => Value::ForeignMarker(end),
             },
@@ -361,7 +362,7 @@ pub(crate) fn from_style(r: &mut Reader, set: &StyleSet, graphic: Option<usize>,
         } else {
             template.attrs.clone()
         };
-        r.take_items(super::cost::HELD)?;
+        r.take_items(cost::HELD)?;
         out.push(Held { group: value.group(), stamp: value.stamp(sheet), attrs, kept: template.kept.clone() });
     }
     Ok(())
@@ -376,44 +377,23 @@ fn marker_of(style: &OdfStyle, end: End) -> Option<Marker> {
     }
 }
 
-/// The attributes of `attrs` that `wanted` names (by namespace and local name), as written, in the order written.
-fn pairs_of<'t>(attrs: &Attrs<'t>, wanted: &[(Ns, &str)]) -> Vec<(&'t str, &'t str)> {
-    attrs.iter().filter(|a| wanted.iter().any(|(ns, local)| a.ns == *ns && a.local == *local)).map(|a| (a.name, a.value)).collect()
-}
-
-/// [`pairs_of`] for the attributes of a shape's frame, **less each one the reader does not read as the attribute it is** (`svg:y2="infcm"`, `NaNcm`, `1e999cm` and `1e308cm` are no length, a
-/// length being a decimal number and a unit; a transform that does not close is none either). The frame is held as text and given back as it was while the cells are as the read made
-/// them; the reader read such an attribute as absent, and a text it does not read, held and written back, was a file the save made and then refused ("the reader does not read what the
-/// save wrote as y2", found by the hostile-file sweeps: a drawing that opened could not be saved as an `.odg`). Such a text is not held, and the report says so, once
-/// whatever the number, in words that hold none of the file's text. The writer reads a frame attribute that is not held as the reader did, absent.
-fn pairs_read<'t>(r: &mut Reader, attrs: &Attrs<'t>, wanted: &[(Ns, &str)]) -> Vec<(&'t str, &'t str)> {
-    let mut unread = 0u64;
-    let pairs: Vec<(&'t str, &'t str)> = attrs
-        .iter()
-        .filter(|a| wanted.iter().any(|(ns, local)| a.ns == *ns && a.local == *local))
-        .filter(|a| {
-            let reads = super::readback::reads(a.ns, a.local, a.value);
-            unread = unread.saturating_add(u64::from(!reads));
-            reads
-        })
-        .map(|a| (a.name, a.value))
-        .collect();
+/// Warns of `unread` attributes, of a shape or of a graphic style, that hold no value the reader reads.
+fn warn_unread(r: &mut Reader, unread: u64) {
     if unread > 0 {
         r.warn_counted("frame_attribute_unread", unread, || {
-            "a coordinate, a size or a transform of a shape is no value the reader reads (a length is a decimal number and a unit): it was read as absent, and its text is not kept".to_owned()
+            "a coordinate, a size or a transform of a shape, or the width or centre flag of a line end in a style, is no value the reader reads (a length is a decimal number and a unit): it was read as absent, and its text is not kept".to_owned()
         });
     }
-    pairs
 }
 
-/// A list of attributes shared by every shape that holds the same one: a list that is short is interned, up to [`super::shapes::MOST_SHARED`] of them, and a repeat costs nothing.
+/// A list of attributes shared by every shape that holds the same one: a list that is short is interned, up to [`crate::read::elements::shapes::MOST_SHARED`] of them, and a repeat costs nothing.
 /// A new list is charged (two items for each attribute and its bytes) before it is made.
 pub(crate) fn intern(r: &mut Reader, shared: &mut Shared, pairs: &[(&str, &str)]) -> Result<RawAttrs, OdgError> {
     if pairs.is_empty() {
         return Ok(RawAttrs::new());
     }
     let bytes = pairs.iter().map(|(n, v)| n.len() + v.len()).fold(0usize, usize::saturating_add);
-    let key = (bytes <= super::shapes::MOST_INTERNED_BYTES).then(|| {
+    let key = (bytes <= elements::shapes::MOST_INTERNED_BYTES).then(|| {
         let mut key = String::with_capacity(bytes + 2 * pairs.len());
         for (n, v) in pairs {
             key.push_str(n);
@@ -430,7 +410,7 @@ pub(crate) fn intern(r: &mut Reader, shared: &mut Shared, pairs: &[(&str, &str)]
     r.take_bytes(bytes)?;
     let made = RawAttrs::from_pairs(pairs.iter().copied());
     if let Some(key) = key {
-        shared.keep_attr_list(key, &made);
+        shared.keep_attr_list(r, key, &made);
     }
     Ok(made)
 }
@@ -444,45 +424,10 @@ fn extrusion_pairs<'a>(says: &'a str, parts: &'a str, record: Option<&'a str>) -
 
 /// The values a shape's own element gives (the Frame and Geometry rows), pushed to `out`, charged before they are made; their stamps are those of `sheet`.
 pub(crate) fn from_element(r: &mut Reader, shared: &mut Shared, src: &Source<'_, '_>, sheet: &Sheet, out: &mut Vec<Held>) -> Result<(), OdgError> {
-    let a = src.attrs;
-    let put = |r: &mut Reader,
-               shared: &mut Shared,
-               out: &mut Vec<Held>,
-               value: Value,
-               pairs: Vec<(&str, &str)>,
-               kept: Passthrough|
-     -> Result<(), OdgError> {
-        r.take_items(super::cost::HELD)?;
-    };
-    if let Some(layer) = pairs_non_empty(pairs_of(a, &[(Ns::Draw, "layer")])) {
-        put(r, shared, out, Value::Layer, layer, Passthrough::new())?;
-    }
-        put(r, shared, out, Value::Frame1d, pairs, Passthrough::new())?;
-        put(r, shared, out, Value::Frame2d, pairs, Passthrough::new())?;
-        put(r, shared, out, Value::CircleCentre, pairs, Passthrough::new())?;
-            put(r, shared, out, Value::EnhancedGeometry, Vec::new(), Passthrough::new())?;
-                put(r, shared, out, Value::Extrusion, extrusion_pairs(says, &parts, src.record), Passthrough::new())?;
-                put(r, shared, out, Value::Route, route, Passthrough::new())?;
-            put(r, shared, out, Value::ConnectorType, pairs_of(a, &[(Ns::Draw, "type")]), Passthrough::new())?;
-                put(r, shared, out, Value::CornerRadii, radii, Passthrough::new())?;
-                put(r, shared, out, Value::ViewBox, view_box, Passthrough::new())?;
-                put(r, shared, out, Value::PathData, path, Passthrough::new())?;
-            }
-        }
-        _ => {}
-    }
-    // A callout, a dimension line and a 3-D scene: the element they were read from, stamped by the `Geometry` sections, and the turn and the flips the reader gave them, which the writer toggles
-    // what the model has now against (the bullet on objects written again, item 1). A form control is none of these: a copy never writes it again.
-        put(r, shared, out, Value::ObjectElement, Vec::new(), kept)?;
-        put(r, shared, out, Value::Pose, pairs, Passthrough::new())?;
-    }
-    // The element the shape was read from: a plain shape's own element and the attributes beside its frame that give its outline (stamped by the `Geometry` sections:
-    // a polygon, polyline or path, a rectangle, a circle or ellipse, a regular polygon and a text frame have the outline the element implies), and for any other shape the element alone.
-            put(r, shared, out, Value::PlainOutline, Vec::new(), kept)?;
-            put(r, shared, out, Value::Element, Vec::new(), kept)?;
-        }
-        None => {}
-    }
+    element::layer_value(r, shared, src, sheet, out)?;
+    element::frame_and_kind_values(r, shared, src, sheet, out)?;
+    element::object_element(r, shared, src, sheet, out)?;
+    element::plain_element(r, shared, src, sheet, out)?;
     Ok(())
 }
 
@@ -494,7 +439,7 @@ fn intern_outline(r: &mut Reader, shared: &mut Shared, name: &str, outline: &[(&
     if bare {
         key.push('\u{1}');
     }
-    if bytes <= super::shapes::MOST_INTERNED_BYTES {
+    if bytes <= elements::shapes::MOST_INTERNED_BYTES {
         for (n, v) in outline {
             key.push('\u{0}');
             key.push_str(n);
@@ -515,8 +460,8 @@ fn intern_outline(r: &mut Reader, shared: &mut Shared, name: &str, outline: &[(&
     };
     let mut kept = Passthrough::new();
     kept.push(0, RawNode::Element(RawElement { name: Arc::from(name), attrs: RawAttrs::from_pairs(outline.iter().copied()), children }));
-    if bytes <= super::shapes::MOST_INTERNED_BYTES {
-        shared.keep_kept_list(key, &kept);
+    if bytes <= elements::shapes::MOST_INTERNED_BYTES {
+        shared.keep_kept_list(r, key, &kept);
     }
     Ok(kept)
 }
@@ -554,7 +499,7 @@ pub(crate) fn keep(r: &mut Reader, shape: &mut diacraft_doc::Shape, data: OdfSha
     if data == OdfShape::default() {
         return Ok(());
     }
-    r.take_items(super::cost::EXT_SHAPE)?;
+    r.take_items(cost::EXT_SHAPE)?;
     let slot = &mut shape.ext.make_mut().odf;
     slot.kept = data.kept;
     slot.style_name = data.style_name;
@@ -568,19 +513,19 @@ pub(crate) fn named(r: &mut Reader, shared: &mut Shared, attrs: &Attrs<'_>, ns: 
     attrs.peek(ns, local).map(|name| name_of(r, shared, name)).transpose()
 }
 
-/// The name of an automatic style a shape named, shared by every shape that names it (a name of at most [`super::shapes::MOST_INTERNED_BYTES`] bytes is interned, up to
-/// [`super::shapes::MOST_SHARED`] of them): charged by its bytes when it is first made.
+/// The name of an automatic style a shape named, shared by every shape that names it (a name of at most [`crate::read::elements::shapes::MOST_INTERNED_BYTES`] bytes is interned, up to
+/// [`crate::read::elements::shapes::MOST_SHARED`] of them): charged by its bytes when it is first made.
 pub(crate) fn name_of(r: &mut Reader, shared: &mut Shared, name: &str) -> Result<Arc<str>, OdgError> {
     if let Some(found) = shared.style_name(name) {
         return Ok(found);
     }
     r.take_bytes(name.len())?;
     let made: Arc<str> = Arc::from(name);
-    shared.keep_style_name(&made);
+    shared.keep_style_name(r, &made);
     Ok(made)
 }
 
-/// The values the `style:paragraph-properties` of a style give (the alignment spelled `start` or `end`, the line spacing) and its `style:text-properties` (an underline's colour and
+/// The values the `style:paragraph-properties` of a style give (the alignment spelled `start` or `end`, a last line's alignment and a writing mode the cells do not write, the line spacing) and its `style:text-properties` (an underline's colour and
 /// width and a style other than `solid`, the same for the line-through and the overline, a lowercase transform, a percentage position), for the element it is given: an automatic
 /// **paragraph** style gives its paragraph properties' (held for each paragraph that names it), an automatic **text** style its text properties' (held for each run), and a
 /// **common** style of a style sheet both (held in the style's own slot, [`for_sheet`]). Charged before they are made.
@@ -603,7 +548,7 @@ pub(crate) fn text_templates<'t>(
 }
 
 /// The attributes of `paragraph` and `text` (the properties elements of a style) that give a value of a group, by group, as written and borrowed from the tree: what
-/// [`text_templates`] makes templates of, and what an automatic graphic or paragraph style holds in its remainder ([`super::styles`]).
+/// [`text_templates`] makes templates of, and what an automatic graphic or paragraph style holds in its remainder ([`crate::read::styling::styles`]).
 pub(crate) fn found_text<'t>(names: &mut Names<'t>, paragraph: Option<&'t El>, text: Option<&'t El>) -> Vec<FoundText<'t>> {
     let mut found: Vec<FoundText<'t>> = Vec::new();
     let mut walk = |names: &mut Names<'t>, el: Option<&'t El>, groups: &dyn Fn(&Attrs<'t>, &mut Vec<FoundText<'t>>)| {
@@ -615,17 +560,20 @@ pub(crate) fn found_text<'t>(names: &mut Names<'t>, paragraph: Option<&'t El>, t
         }
     };
     walk(names, paragraph, &|attrs, found| {
-        let align: Vec<(&str, &str)> = attrs
-            .iter()
-            .filter(|a| a.ns == Ns::Fo && matches!(a.local, "text-align" | "text-align-last") && matches!(a.value, "start" | "end"))
-            .map(|a| (a.name, a.value))
-            .collect();
-        let spacing: Vec<(&str, &str)> = attrs
-            .iter()
-            .filter(|a| a.ns == Ns::Style && matches!(a.local, "line-spacing" | "line-height-at-least"))
-            .map(|a| (a.name, a.value))
-            .collect();
-        for (group, pairs) in [(TextGroup::HorzAlign, align), (TextGroup::SpLine, spacing)] {
+        let pick = |wanted: &dyn Fn(&Attr<'t>) -> bool| -> Vec<(&'t str, &'t str)> {
+            attrs.iter().filter(|a| wanted(a)).map(|a| (a.name, a.value)).collect()
+        };
+        // The cells write a last line's alignment for a justified text whose last line is justified too, and for no other.
+        let justified = attrs.peek(Ns::Fo, "text-align") == Some("justify");
+        let align = pick(&|a| {
+            a.ns == Ns::Fo
+                && (matches!(a.local, "text-align" | "text-align-last") && matches!(a.value, "start" | "end")
+                    || a.local == "text-align-last" && !(justified && a.value == "justify"))
+        });
+        // `Flags` writes `lr-tb` and `rl-tb`: the short forms and the vertical modes, which no cell of a paragraph says, are the file's.
+        let writing = pick(&|a| a.ns == Ns::Style && a.local == "writing-mode" && !matches!(a.value, "lr-tb" | "rl-tb"));
+        let spacing = pick(&|a| a.ns == Ns::Style && matches!(a.local, "line-spacing" | "line-height-at-least"));
+        for (group, pairs) in [(TextGroup::HorzAlign, align), (TextGroup::Flags, writing), (TextGroup::SpLine, spacing)] {
             if !pairs.is_empty() {
                 found.push((group, pairs));
             }
@@ -634,7 +582,7 @@ pub(crate) fn found_text<'t>(names: &mut Names<'t>, paragraph: Option<&'t El>, t
     walk(names, text, &|attrs, found| {
         let line = |word: &str| -> Vec<(&str, &str)> {
             // The type the cells write is `single` or `double` for a line that is on and none for one that is off: a type beside a line that is off, or one of another kind, is the file's
-            // (`style:text-line-through-type="none"` beside a style of `none` was lost on a copy).
+            // (`style:text-line-through-type="none"` beside a style of `none` would be lost on a copy otherwise).
             let on = attrs.peek(Ns::Style, &format!("text-{word}-style")).is_some_and(|v| v != "none");
             attrs
                 .iter()
@@ -649,7 +597,7 @@ pub(crate) fn found_text<'t>(names: &mut Names<'t>, paragraph: Option<&'t El>, t
                 .collect()
         };
         // The family a face's cell holds is written as the face's name (`style:font-name`), and a family no declared face has is not written at all: the family as the file spelled it
-        // is the file's, held beside the cell (`fo:font-family` beside `style:font-name` was lost on every copy, and a family alone with it).
+        // is the file's, held beside the cell (`fo:font-family` beside `style:font-name` would be lost on every copy otherwise, and a family alone with it).
         let family = |local: &str| -> Vec<(&str, &str)> {
             attrs
                 .iter()
@@ -681,8 +629,14 @@ pub(crate) fn found_text<'t>(names: &mut Names<'t>, paragraph: Option<&'t El>, t
 
 /// The values a **common** style of a style sheet gives that its cells only approximate, held in the style's own slot as a shape holds the values its own
 /// automatic style gives it: the style's [`Template`]s as [`Held`] values stamped by the cells of the style sheet (`sheet`, as the reader set them), and its text templates as
-/// [`HeldStyleValue`]s stamped by row 0 of the sheet's `Paragraph` or `Character` section. Each is charged ([`super::cost::HELD`]) before it is made.
-pub(crate) fn for_sheet(r: &mut Reader, set: &StyleSet, at: usize, sheet: &Sheet, odf: &mut diacraft_doc::OdfStyle) -> Result<(), OdgError> {
+/// [`HeldStyleValue`]s stamped by row 0 of the sheet's `Paragraph` or `Character` section. Each is charged ([`crate::read::cost::HELD`]) before it is made.
+pub(crate) fn for_sheet(
+    r: &mut Reader,
+    stamps: &mut TextStamps,
+    (set, at): (&StyleSet, usize),
+    sheet: &Sheet,
+    odf: &mut diacraft_doc::OdfStyle,
+) -> Result<(), OdgError> {
     let Some(style) = set.get(at) else { return Ok(()) };
     from_style(r, set, Some(at), sheet, &mut odf.held)?;
     let row_of = |section: &str| -> Row {
@@ -690,12 +644,12 @@ pub(crate) fn for_sheet(r: &mut Reader, set: &StyleSet, at: usize, sheet: &Sheet
     };
     let (paragraph, run) =
         if style.text_templates.is_empty() { (Row::default(), Row::default()) } else { (row_of("Paragraph"), row_of("Character")) };
-    r.take_items(style.text_templates.len().saturating_mul(super::cost::HELD))?;
+    r.take_items(style.text_templates.len().saturating_mul(cost::HELD))?;
     for template in &style.text_templates {
         let row = if template.group.is_paragraph() { &paragraph } else { &run };
         odf.text_held.push(HeldStyleValue {
             group: template.group,
-            stamp: Some(stamp_text_group(row, template.group)),
+            stamp: Some(stamps.group(r, row, template.group)?),
             attrs: template.attrs.clone(),
             kept: Passthrough::new(),
         });
@@ -705,36 +659,20 @@ pub(crate) fn for_sheet(r: &mut Reader, set: &StyleSet, at: usize, sheet: &Sheet
     Ok(())
 }
 
-/// The held style of a paragraph or a run: the name it named (`None` is held too), the stamp of its row, and the values its automatic style gives, each stamped by its group of the
-/// row, and `spelled`, the values of what the style stated that the cells say otherwise ([`super::spelled`]). A `row` that the sheet does not hold (a row with no cell of
-/// its own is no row) stamps as an empty one. Charged by the caller.
-fn text_style(set: &StyleSet, style: Option<usize>, name: Option<std::sync::Arc<str>>, row: &Row, spelled: Vec<HeldStyleValue>) -> OdfTextStyle {
-    let mut held = style
-        .and_then(|at| set.get(at))
-        .map(|s| {
-            s.text_templates
-                .iter()
-                .map(|t| HeldStyleValue {
-                    group: t.group,
-                    stamp: Some(stamp_text_group(row, t.group)),
-                    attrs: t.attrs.clone(),
-                    kept: Passthrough::new(),
-                })
-                .collect::<Vec<_>>()
-        })
-        .unwrap_or_default();
-    held.extend(spelled);
-    OdfTextStyle { name, stamp: Some(stamp_text_row(row)), held }
-}
-
 /// The `.odg` data of a shape's text (`Text.ext.odf`): one paragraph for each `text:p` of the file, in its order, with the style it named and its held values, and one run for
 /// each `text:span`. Charged before it is made; the rows are those of `sheet` as the reader set them. A text with no paragraph has none.
-pub(crate) fn text_odf(r: &mut Reader, set: &StyleSet, sheet: &Sheet, paras: &[ParaOdf]) -> Result<Option<OdfText>, OdgError> {
+pub(crate) fn text_odf(
+    r: &mut Reader,
+    stamps: &mut TextStamps,
+    set: &StyleSet,
+    sheet: &Sheet,
+    paras: &[ParaOdf],
+) -> Result<Option<OdfText>, OdgError> {
     if paras.is_empty() {
         return Ok(None);
     }
     // The slot, and one item for each held value (a record is 40 bytes). The paragraphs and the runs were charged when they were read, which is when they were first held.
-    let mut items = super::cost::EXT_TEXT;
+    let mut items = cost::EXT_TEXT;
     for para in paras {
         items = items.saturating_add(held_count(set, para.style));
         for span in &para.spans {
@@ -756,14 +694,14 @@ pub(crate) fn text_odf(r: &mut Reader, set: &StyleSet, sheet: &Sheet, paras: &[P
                 let row = span.row.map_or(&empty, |ix| row_of("Character", ix));
                 let spelled = match span.style {
                     Some(at) => {
-                        let values = spelling.run(r, set, at, span.row, row)?;
+                        let values = spelling.run(r, stamps, set, at, span.row, row)?;
                         let (count, values) = (values.len(), values.to_vec());
                         r.take_items(count)?;
                         values
                     }
                     None => Vec::new(),
                 };
-                text_style(set, span.style, span.name.clone(), row, spelled)
+                stamps.style(r, (set, span.style), span.name.clone(), row, spelled)?
             } else {
                 OdfTextStyle::default()
             };
@@ -776,20 +714,17 @@ pub(crate) fn text_odf(r: &mut Reader, set: &StyleSet, sheet: &Sheet, paras: &[P
         }
         let own = para.own_row.map(|ix| (ix, row_of("Character", ix)));
         let mut spelled = {
-            let values = spelling.paragraph(r, set, para.style, own)?;
+            let values = spelling.paragraph(r, stamps, set, para.style, own)?;
             let (count, values) = (values.len(), values.to_vec());
             r.take_items(count)?;
             values
         };
         let row = row_of("Paragraph", para.row);
-        if !para.levels.is_empty()
-            && let Some(at) = para.style
-            && row.cells.get("Bullet").and_then(|cell| cell.value.as_ref()?.number()).is_some_and(|n| n != 0.0)
-        {
-            spelling.hold_list_indents(r, set, at, row, &mut spelled)?;
+        if let Some(at) = para.style {
+            spelling.hold_of_the_row(r, stamps, (set, at), (para.row, row), !para.levels.is_empty(), &mut spelled)?;
         }
         paragraphs.push(OdfParagraph {
-            style: text_style(set, para.style, para.name.clone(), row, spelled),
+            style: stamps.style(r, (set, para.style), para.name.clone(), row, spelled)?,
             characters: Some(para.characters),
             runs,
             element: para.element.clone(),
@@ -870,14 +805,14 @@ pub(crate) fn shape_data<'t>(
         &[((Ns::Svg, "x"), "PinX"), ((Ns::Svg, "y"), "PinY"), ((Ns::Svg, "width"), "Width"), ((Ns::Svg, "height"), "Height")]
     };
     let units = units_of(r, attrs, sheet, frame)?;
-    if let Some(odf_text) = text_odf(r, set, sheet, &paragraphs)?
+    if let Some(odf_text) = text_odf(r, &mut shared.text_stamps, set, sheet, &paragraphs)?
         && let Some(text) = shape.text.as_mut()
     {
         Arc::make_mut(text).ext.make_mut().odf = odf_text;
     }
-    keep(r, shape, OdfShape { kept, style_name, held: held_values, units })
+    keep(r, shape, OdfShape { kept, style_name, held: held_values, units, in_styles: false })
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../../unit-tests/crates/odg/src/read/kept/held/tests.rs"]
+mod tests;

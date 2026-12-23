@@ -14,6 +14,7 @@ use crate::value::{Point, point};
 
 /// Most characters of an edge's name in a note.
 const NAME_CHARS: usize = 64;
+
 /// What an end of an edge is glued to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Glue {
@@ -92,7 +93,6 @@ impl EdgeLook {
         self.tail.glue == self.head.glue && matches!(self.tail.glue, Glue::Point(_))
     }
 }
-
 
 /// Which ends have a mark: the tail's and the head's.
 fn marked(attributes: &Attributes, directed: bool, notes: &mut Notes) -> (bool, bool) {

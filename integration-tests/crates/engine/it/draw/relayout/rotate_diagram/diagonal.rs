@@ -1,26 +1,25 @@
-//! Rotate Diagram of a diagonal link between boxes that are not square: census the reading of the
-//! reference application, in words and numbers. A 12 by 12 inch page; two boxes of 2 by 1 inches, A (1, 9) and B (9.25, 1.0625); a connector glued from the whole of A to the whole of B;
-//! nothing selected; Rotate Right four times. The boxes keep their sizes and do not turn: what turns is the gap between their edges on each axis, 6.25 across and 6.9375 down before the
-//! first turn, and four turns put both back where they started.
+//! Rotate Diagram of a diagonal link between boxes that are not square. A 12 by 12 inch page; two boxes of 2 by 1 inches, A (1, 9) and B (9.25, 1.0625);
+//! a connector glued from the whole of A to the whole of B; nothing selected; Rotate Right four times. The boxes keep their sizes and do not turn: what turns is the gap between their edges on each axis,
+//! 6.25 across and 6.9375 down before the first turn, and four turns put both back where they started.
 
 use diacraft_engine::Session;
 use diacraft_testkit::package::{MasterSpec, PageSpec, VsdxBuilder, shape_with};
 use serde_json::json;
 
 use super::{P, assert_pins, file_connector, parts, turned_in_one_step};
-use crate::connect_whole::reopened;
-use crate::edit::{doc, num};
-use crate::edit_foreign::{Dir, box_master};
+use crate::draw::connect::connectors::connect_whole::reopened;
+use crate::draw::shapes::edit::{doc, num};
+use crate::draw::shapes::edit_foreign::{Dir, box_master};
 use crate::run;
 
-/// A (shape 1) and B (shape 2) after each Rotate Right, as the census read them.
+/// A (shape 1) and B (shape 2) after each Rotate Right.
 const TURNS: [[P; 2]; 4] =
     [[(9.59375, 8.65625), (0.65625, 1.40625)], [(9.25, 1.0625), (1.0, 9.0)], [(0.65625, 1.40625), (9.59375, 8.65625)], [(1.0, 9.0), (9.25, 1.0625)]];
 
-/// The census's drawing as a file holds it: boxes of 2 by 1 with a connection point on the middle of each side, A (1) at (1, 9) and B (2) at (9.25, 1.0625), and connector 3 glued from
 /// Each end of connector 3 is glued to the whole of its box: a `ToPart` of 3, and no connection point.
 const WHOLE: [(u32, u32); 2] = [(1, 3), (2, 3)];
 
+/// The drawing as a file holds it: boxes of 2 by 1 with a connection point on the middle of each side, A (1) at (1, 9) and B (2) at (9.25, 1.0625), and connector 3 glued from
 /// the whole of A, at the middle of A's bottom side (1, 8.5), to the whole of B, at the middle of B's left side (8.25, 1.0625).
 fn census_drawing() -> (Session, Dir) {
     two_boxes([(1.0, 9.0), (9.25, 1.0625)], [(1.0, 8.5), (8.25, 1.0625)])
@@ -58,9 +57,9 @@ fn four_right_turns_with_nothing_selected_bring_a_diagonal_link_back_as_the_cens
         assert_pins(&format!("A and B after turn {}", k + 1), &s, &[1, 2], want);
         assert_eq!(parts(&s, 3), WHOLE, "turn {}: both ends are still glued to the whole of their boxes", k + 1);
         if k == 0 {
-            // The census read the end at the middle of B's right side, (1.65625, 1.40625), and the begin at the middle of A's bottom side, (9.59375, 8.15625). The begin is the side
-            // the router takes for whole-shape glue, which before any turn leaves A by its right side where the census read its bottom one; so the begin is on a side of A that
-            // faces B, its left or its bottom.
+            // Measured: the end at the middle of B's right side, (1.65625, 1.40625), and the begin at the middle of A's bottom side, (9.59375,
+            // 8.15625). Here the begin is the side the router takes for whole-shape glue, which before any turn leaves A by its right side where the
+            // bottom one was measured; so the begin is on a side of A that faces B, its left or its bottom.
             let d = doc(&s);
             let (begin, end) = ((num(d, 3, "BeginX"), num(d, 3, "BeginY")), (num(d, 3, "EndX"), num(d, 3, "EndY")));
             assert!(near(end, (1.65625, 1.40625)), "the end is at {end:?}, the middle of B's right side is (1.65625, 1.40625)");
@@ -130,13 +129,14 @@ fn a_straight_link_keeps_the_offset_of_its_middles_across_it_and_the_gap_along_i
     turned_in_one_step(&mut s, "rotate_right", &[]);
     assert_pins("A and B after one turn", &s, &[1, 2], &[(4.25, 7.25), (4.75, 5.25)]);
     assert_eq!(parts(&s, 3), WHOLE, "both ends are still glued to the whole of their boxes");
-    // The census read one straight line through the middle of the 1.5 the two now overlap across, (4.5, 6.75) to (4.5, 5.75). The router places a whole-shape end where it
-    // routes, which here is the middle of each side, so each end is asserted on the side that faces the other box: A's bottom and B's top.
+    // Measured: one straight line through the middle of the 1.5 the two now overlap across, (4.5, 6.75) to (4.5, 5.75). The router places a
+    // whole-shape end where it routes, which here is the middle of each side, so each end is asserted on the side that faces the other box: A's
+    // bottom and B's top.
     let d = doc(&s);
     let (begin, end) = ((num(d, 3, "BeginX"), num(d, 3, "BeginY")), (num(d, 3, "EndX"), num(d, 3, "EndY")));
     assert!((begin.1 - 6.75).abs() < 1.0e-6 && (3.25..=5.25).contains(&begin.0), "the begin is at {begin:?}, not on A's bottom side");
     assert!((end.1 - 5.75).abs() < 1.0e-6 && (3.75..=5.75).contains(&end.0), "the end is at {end:?}, not on B's top side");
-    // Turns 2 to 4, as the census read them: the link turns on round, and the fourth turn puts both back.
+    // Turns 2 to 4: the link turns on round, and the fourth turn puts both back.
     for (k, want) in [[(6.0, 6.5), (3.0, 6.0)], [(4.75, 5.25), (4.25, 7.25)], [(3.0, 6.0), (6.0, 6.5)]].iter().enumerate() {
         turned_in_one_step(&mut s, "rotate_right", &[]);
         assert_pins(&format!("A and B after turn {}", k + 2), &s, &[1, 2], want);
@@ -155,12 +155,13 @@ fn an_offset_across_a_link_longer_than_the_other_axis_holds_comes_apart_and_four
     turned_in_one_step(&mut s, "rotate_right", &[]);
     assert_pins("A and B after one turn", &s, &[1, 2], &[(6.75, 6.25), (0.75, 4.75)]);
     assert_eq!(parts(&s, 3), WHOLE, "both ends are still glued to the whole of their boxes");
-    // The census read the end at the middle of B's right side and the begin at the middle of A's bottom side, (6.75, 5.75); the router takes A's left side, (5.75, 6.25).
+    // Measured: the end at the middle of B's right side and the begin at the middle of A's bottom side, (6.75, 5.75); the router takes A's left side,
+    // (5.75, 6.25).
     let d = doc(&s);
     let (begin, end) = ((num(d, 3, "BeginX"), num(d, 3, "BeginY")), (num(d, 3, "EndX"), num(d, 3, "EndY")));
     assert!(near(end, (1.75, 4.75)), "the end is at {end:?}, the middle of B's right side is (1.75, 4.75)");
     assert!(near(begin, (5.75, 6.25)) || near(begin, (6.75, 5.75)), "the begin is at {begin:?}, on no side of A that faces B");
-    // Turns 2 to 4, as the census read them: the next turns keep the 0.5 gap up and down, so the fourth turn does not put the two back. A is 0.5 left of where it started and
+    // Turns 2 to 4: the next turns keep the 0.5 gap up and down, so the fourth turn does not put the two back. A is 0.5 left of where it started and
     // B 0.5 right: B ends 2.5 right of A, not 1.5 (the limit of the rule).
     for (k, want) in [[(5.0, 3.0), (2.5, 8.0)], [(0.75, 4.75), (6.75, 6.25)], [(2.5, 8.0), (5.0, 3.0)]].iter().enumerate() {
         turned_in_one_step(&mut s, "rotate_right", &[]);

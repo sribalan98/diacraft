@@ -7,12 +7,12 @@
 
 use std::sync::Arc;
 
-use diacraft_doc::{Cell, CellAddr, Document, RowKey, Value};
+use diacraft_doc::{Cell, CellAddr, Document, RawAttrs, RowKey, Value};
 use diacraft_odg::{Limits, WriteOptions, compare_content, read, write_with};
 use diacraft_sheetxml::model::{Budget, MemBlobs, decode, encode};
 
-use crate::drawing::Drawing;
-use crate::flat::Flat;
+use crate::package::flat::Flat;
+use crate::support::drawing::Drawing;
 
 /// The parts a visit is judged by.
 const DRAWING_PARTS: [&str; 2] = ["content.xml", "styles.xml"];
@@ -24,16 +24,20 @@ pub(crate) const GR1: &str =
 
 const UNUSED_GRAPHIC: &str =
     r##"<style:style style:name="gr9" style:family="graphic"><style:graphic-properties draw:fill="solid" draw:fill-color="#00ff00"/></style:style>"##;
+
 const UNUSED_PARAGRAPH: &str =
     r#"<style:style style:name="P9" style:family="paragraph"><style:paragraph-properties fo:text-align="center"/></style:style>"#;
+
 const UNUSED_TEXT: &str = r##"<style:style style:name="T9" style:family="text"><style:text-properties fo:color="#ff0000"/></style:style>"##;
 
+// ------------------------------------------------------------------------------------------------------------------------------------------------ a text's formatting in a graphic style
 
 /// A graphic style that states text and paragraph properties and no graphic ones: the formatting of a text no run or paragraph style states.
 const TEXT_ONLY: &str = r##"<style:style style:name="grT" style:family="graphic"><style:paragraph-properties fo:text-align="center"/><style:text-properties fo:font-size="14pt" fo:font-weight="bold" fo:color="#336699"/></style:style>"##;
 
 /// The one difference a rectangle with no characters has after the visit: a `style:graphic-properties` element that holds DiaCraft's data (the rows the shape has beside the standard ones).
-const CARRIED: [&str; 1] = ["content.xml /document-content[0]/automatic-styles[0]/style#0/graphic-properties[0] Element"];
+pub(crate) const CARRIED: [&str; 1] = ["content.xml /document-content[0]/automatic-styles[0]/style#0/graphic-properties[0] Element"];
+
 /// The model through the whole-model codec, as a `.diacraft` file holds it.
 pub(crate) fn through_codec(doc: &Document) -> Document {
     let mut blobs = MemBlobs::new();
@@ -51,7 +55,7 @@ fn unedited() -> WriteOptions {
     WriteOptions { content_unchanged: true, ..WriteOptions::default() }
 }
 
-/// The package of `drawing` written as ODF 1.4, the version the model writer writes (the version is no class of this task).
+/// The package of `drawing` written as ODF 1.4, the version the model writer writes (the version is no class of these tests).
 pub(crate) fn source_of(drawing: &Drawing) -> Vec<u8> {
     let mut drawing = drawing.clone();
     drawing.version = "1.4".to_owned();
@@ -231,7 +235,7 @@ fn a_style_with_no_name_comes_back_unnamed() {
             .auto(r#"<style:style style:family="paragraph"><style:paragraph-properties fo:text-align="center"/></style:style><style:style style:family="text"><style:text-properties fo:font-size="9pt"/></style:style>"#)
             .page(&rect("")),
     );
-    // A common style with no name (closed before this task: its test is kept).
+    // A common style with no name.
     let written = assert_same(
         "a common graphic style",
         &Drawing::a4()
@@ -243,7 +247,7 @@ fn a_style_with_no_name_comes_back_unnamed() {
 
 #[test]
 fn a_master_page_with_no_name_comes_back_unnamed_and_a_reference_to_it_stays_a_reference() {
-    // A master page nothing names (closed before this task: its test is kept).
+    // A master page nothing names.
     let mut unnamed = Drawing::a4().page(&rect(""));
     unnamed.masters.push_str(r#"<style:master-page style:page-layout-name="PM1"/>"#);
     assert_same("a master page no page names", &unnamed);
@@ -260,7 +264,7 @@ fn a_master_page_with_no_name_comes_back_unnamed_and_a_reference_to_it_stays_a_r
 
 #[test]
 fn a_graphic_style_of_attributes_no_cell_reads_comes_back() {
-    // Closed before this task: the style is written, and its test is kept.
+    // The style is written.
     assert_same(
         "an automatic style",
         &Drawing::a4().auto(r#"<style:style style:name="gr1" style:family="graphic"><style:graphic-properties draw:textarea-horizontal-align="justify"/></style:style>"#).page(&rect("gr1")),
@@ -275,9 +279,8 @@ fn a_graphic_style_of_attributes_no_cell_reads_comes_back() {
     );
 }
 
-/// The text half of the class (handed, which closed it: the cause was `held_style` in `write/text/model.rs`, which returned no style when a run's or a paragraph's cells and
-/// held values write nothing, and with it the span and the style name): a run or a paragraph whose automatic style holds only attributes no cell reads (`fo:language`, `fo:orphans`) comes back as
-/// it was. `visit_text.rs` has the rest of the class.
+/// The text half of the class (`write/model/text_model.rs`): a run or a paragraph whose automatic style holds only attributes no cell reads (`fo:language`, `fo:orphans`)
+/// comes back as it was. `visit_text.rs` has the rest of the class.
 #[test]
 fn a_text_style_of_attributes_no_cell_reads_comes_back() {
     assert_same(
@@ -381,32 +384,31 @@ fn two_common_styles_of_one_name_come_back() {
     assert_same("a style after the two", &with_common(&after, "After"));
 }
 
-/// The second automatic style of a name is found by no reference. It is kept under a name of its own, and nothing is refused: a style the save made is there once.
+/// A `.diacraft` file of DiaCraft 0.2.8 holds the second automatic style of a name, which no reference finds, under a name of its own: it is written under that name, and nothing is refused.
 #[test]
 fn the_second_automatic_style_of_a_name_is_kept_under_a_name_of_its_own() {
     let repeat = r##"<style:style style:name="gr1" style:family="graphic"><style:graphic-properties draw:fill="solid" draw:fill-color="#ff0000"/></style:style>"##;
-    let source = source_of(&Drawing::a4().auto(GR1).auto(repeat).page(&rect("gr1")));
-    let (written, _) = visit(&source).unwrap();
+    let (doc, _) = read(&source_of(&Drawing::a4().auto(GR1).auto(repeat).page(&rect("gr1"))), &Limits::default()).unwrap();
+    let mut doc = through_codec(&doc);
+    // The words 0.2.8 holds it in.
+    for kept in doc.ext.make_mut().odf.styles.iter_mut().filter(|kept| &*kept.family == "repeat:graphic") {
+        kept.family = Arc::from("unused:graphic");
+        kept.name = Arc::from("gr1_2");
+        let element = Arc::make_mut(&mut kept.element);
+        element.attrs = RawAttrs::from_pairs([("style:name", "gr1_2"), ("style:family", "graphic")]);
+    }
+    assert_eq!(kept_styles(&doc), ["unused:graphic/gr1_2"]);
+    let written = write_with(&through_codec(&doc), None, &unedited()).unwrap().bytes;
     let content = part(&written, "content.xml");
     assert!(content.contains("#336699") && content.contains("#ff0000"), "both styles are written: {content}");
     assert_eq!(content.matches(r#"style:name="gr1""#).count(), 1, "{content}");
+    assert_eq!(content.matches(r#"style:name="gr1_2""#).count(), 1, "{content}");
     let (again, _) = visit(&written).unwrap();
     assert_eq!(written, again, "a second visit is the same bytes");
-    // The name a repeat is given is not one the file holds.
-    let green = r##"<style:style style:name="gr1_2" style:family="graphic"><style:graphic-properties draw:fill="solid" draw:fill-color="#00ff00"/></style:style>"##;
-    let crowded = Drawing::a4().auto(GR1).auto(repeat).auto(green).page(&format!("{}{}", rect("gr1"), rect("gr1_2")));
-    let (written, _) = visit(&source_of(&crowded)).unwrap();
-    let content = part(&written, "content.xml");
-    for fill in ["#336699", "#ff0000", "#00ff00"] {
-        assert_eq!(content.matches(fill).count(), 1, "{fill} once: {content}");
-    }
-    assert!(content.contains(r#"style:name="gr1_3""#), "the repeat takes the next number the file does not hold: {content}");
 }
 
-/// **Not closed here**: the repeat of an automatic style's name is written under the name the file wrote it with, so that a name two definitions of one family hold is compared as written. The
-/// model writer's check of the styles a save made (`check_styles` in `write/mod.rs`, which no stream owns) asks each style it made to be there once, and the repeat is there too.
+/// A name two definitions of one family hold is written as the file had it, and the look is the first's, which every reference finds.
 #[test]
-#[ignore = "write/mod.rs check_styles counts the file's own repeat of a name as a second style the save made"]
 fn the_second_automatic_style_of_a_name_is_written_under_the_name_it_had() {
     assert_same(
         "a repeat",
@@ -420,8 +422,8 @@ fn the_second_automatic_style_of_a_name_is_written_under_the_name_it_had() {
 // ------------------------------------------------------------------------------------------------------------------------------------------------ class 2: kept style data
 
 /// A graphic automatic style's kept data beyond the attributes of its graphic properties in the five namespaces (its own attributes, its paragraph and text properties, its other children,
-/// the children of its graphic properties, an attribute in another namespace) comes back where it stood. The writer of the style is `new_style_with` (`write/styles.rs`), which the caller that
-/// knows the style's name hands the style's kept data to (`remainder_of` in `write/shapes/asread.rs`). Written back by that task: this test was red on its base.
+/// the children of its graphic properties, an attribute in another namespace) comes back where it stood. The writer of the style is `new_style_with` (`write/styling/styles.rs`), which the caller that
+/// knows the style's name hands the style's kept data to (`remainder_of` in `write/model/shapes_as_read.rs`).
 #[test]
 fn the_kept_data_of_a_graphic_style_comes_back_where_it_stood() {
     let loext = |mut d: Drawing| {
@@ -458,10 +460,9 @@ fn the_kept_data_of_a_graphic_style_comes_back_where_it_stood() {
     }
 }
 
-/// **Handed to ** (`read/styles.rs`, which the style stream owns): `style:writing-mode` in the paragraph properties of a graphic style is a property the reader's table maps
-/// (`P::WritingMode`) and then keeps in no cell and no held value, so the attribute is lost on the way in and no writer can give it back. Red on the base and on this branch.
+/// `style:writing-mode` in the paragraph properties of a graphic style says which side a line begins at: `lr-tb` is what a drawing has with no such attribute, so no cell of the shape says it,
+/// and the style of the file does.
 #[test]
-#[ignore = "The reader maps style:writing-mode of a graphic style's paragraph properties and keeps it nowhere"]
 fn the_writing_mode_of_the_paragraph_properties_of_a_graphic_style_comes_back() {
     assert_same(
         "paragraph properties",
@@ -471,28 +472,34 @@ fn the_writing_mode_of_the_paragraph_properties_of_a_graphic_style_comes_back() 
     );
 }
 
-/// **Not closed here**: a style that underlines or strikes says its `type` where the file stated the style alone (the cells write both). The group `Style` is held by its spelling (class 5);
-/// the groups `Underline` and `Strike` hold the attributes *beyond* the cells, so the absence of a `type` has no place to be held.
+/// A common style that underlines or strikes and says no `type` is written with the type its cells say, `single`: that is the default of the attribute, so the text looks the same. The groups
+/// `Underline` and `Strike` hold the attributes beyond the cells, and an attribute that is absent is none.
 #[test]
-#[ignore = "The underline's and the strike-through's type has no place to be held absent"]
-fn an_underlined_style_that_says_no_type_comes_back() {
-    for text_properties in [r#"style:text-underline-style="solid""#, r#"style:text-line-through-style="solid""#] {
-        assert_same(
-            text_properties,
-            &with_common(
-                &format!(r#"<style:style style:name="U1" style:family="graphic"><style:text-properties {text_properties}/></style:style>"#),
-                "U1",
-            ),
-        );
+fn an_underlined_style_that_says_no_type_is_written_with_the_single_type_its_cells_say() {
+    for (text_properties, written_type) in
+        [(r#"style:text-underline-style="solid""#, "text-underline-type"), (r#"style:text-line-through-style="solid""#, "text-line-through-type")]
+    {
+        let source = source_of(&with_common(
+            &format!(r#"<style:style style:name="U1" style:family="graphic"><style:text-properties {text_properties}/></style:style>"#),
+            "U1",
+        ));
+        let (written, found) = visit(&source).unwrap();
+        assert_eq!(found, [format!("styles.xml /document-styles[0]/styles[0]/style#0/text-properties[0]/@{written_type} Attribute")]);
+        assert!(part(&written, "styles.xml").contains(&format!(r#"style:{written_type}="single""#)));
+        let look = |bytes: &[u8]| {
+            let (doc, _) = read(bytes, &Limits::default()).unwrap();
+            let sheet = doc.styles.iter().find(|style| style.name.as_deref() == Some("U1")).map(|style| style.sheet.sections.clone());
+            sheet.expect("the style sheet")
+        };
+        assert_eq!(look(&source), look(&written), "the cells of the style sheet, and the look with them");
+        assert_eq!(visit(&written).unwrap(), (written, Vec::new()), "a second visit is the same file");
     }
 }
 
-// ------------------------------------------------------------------------------------------------------------------------------------------------: a text's formatting in a graphic style
 /// A rectangle of the style `grT` holding `body`.
 fn text_rect(body: &str) -> String {
     format!(r#"<draw:rect draw:style-name="grT" svg:x="2cm" svg:y="3cm" svg:width="4cm" svg:height="2cm">{body}</draw:rect>"#)
 }
-
 
 #[test]
 fn foreign_style_property_elements_keep_their_attributes_and_children() {

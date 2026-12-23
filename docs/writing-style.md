@@ -2,22 +2,24 @@
 
 Say the point first, in plain words, then stop. Detail goes to the one page that owns it.
 
-This guide is for the text you add or write again. Leave other text alone: 0.3.0 brings the existing pages to it ([roadmap](../ROADMAP.md)). [`help/README.md`](../help/README.md) holds the format of help topics, and [progress-doc-templates](progress-doc-templates.md) how the scored pages are kept.
+Every page follows this guide. [`help/README.md`](../help/README.md) adds the format of help topics.
 
 ## 1. Know the reader
 
-Each page has one kind of reader. The reader sets the limits.
+Each page has one kind of reader. The kind sets the limits, counted in words.
 
 | Kind | Pages | Sentence | Paragraph or list item | Table cell |
 |---|---|---|---|---|
-| Plain | `README.md`, `ROADMAP.md`, `SECURITY.md`, `CONTRIBUTING.md`, the website, help topics, release notes | aim for 20 words; never over 30 | 60 words, 4 sentences | 25 words |
-| Tooltip | `help/tips.tsv` | aim for 20 words | 1 or 2 sentences, 200 characters | none |
-| Reference | `docs/cli.md`, `docs/mcp.md`, `docs/scene-json-import.md` | aim for 25; never over 40 | 80 words | 40 words |
-| Status | `docs/roadmap.md`, `docs/gaps.md`, `docs/target-app-parity.md`, `docs/file-format-parity.md`, the other `*-parity.md` and `parity-*.md` pages | aim for 25; never over 40 | 80 words | 40 words; evidence cells 80, with links |
-| Contributor | `docs/development.md`, `docs/releasing.md`, `docs/website.md`, `docs/branding.md`, `docs/provenance.md`, `docs/code-conventions.md`, `help/README.md`, this page | aim for 25; never over 40 | 100 words | 60 words |
-| Low-level | `docs/architecture.md`, `docs/control-protocol.md`, `docs/diacraft-format.md`, the command reference (`docs/editing-commands.md`), crate READMEs after their first paragraph | never over 40 | 150 words | 80 words |
+| Plain | `README.md`, `ROADMAP.md`, `SECURITY.md`, `CONTRIBUTING.md`, `docs/stencils.md`, the website, help topics, release notes | aim for 20; never over 30 | 60, at most 4 sentences | 25 |
+| Tooltip | `help/tips.tsv` | aim for 20 | 1 or 2 sentences, 200 characters | none |
+| Reference | `docs/cli.md`, `docs/mcp.md`, `docs/scene-json-import.md` | aim for 25; never over 40 | 80 | 40 |
+| Status | `docs/gaps.md`, the `*-parity.md` and `parity-*.md` pages | aim for 25; never over 40 | 80 | 40; evidence cells 80, with links |
+| Contributor | the other pages of `docs/`, `help/README.md`, `i18n/README.md` | aim for 25; never over 40 | 100 | 60 |
+| Low-level | `docs/architecture.md`, `docs/control-protocol.md`, `docs/diacraft-format.md`, `docs/recalculation.md`, `docs/editing-commands.md`, `docs/commands/`, `docs/testing.md`, `docs/proofs.md`, `docs/design/`, crate READMEs after their first paragraph | never over 40 | 150 | 80 |
 
-Low-level pages may carry exact detail: field names, limits, byte layouts, code paths. Every other rule here still applies to them.
+The agent rules (`AGENTS.md`) and the records (`ATTRIBUTION.md`, `docs/provenance.md`) take the contributor limits. `xtask/src/pages/docs_check/style/kind.rs` gives the kind of every path.
+
+Low-level pages may carry exact detail: field names, limits, byte layouts, code paths and spec ids. Every other rule here still applies to them.
 
 A crate README opens with one plain paragraph: what the crate does and who uses it.
 
@@ -47,18 +49,18 @@ Use the reader's words, and the same word for the same thing every time.
 
 Leave out:
 
-- **Time words in reference text**: now, no longer, since, yet, currently, new. They go stale.
-- **Internal ids**: the ids of tasks, decisions and findings, commit hashes, and quotes with a date. A crate path belongs on contributor and low-level pages only.
+- **Time words in reference, status and low-level text**: now, no longer, since, yet, currently, new. They go stale.
+- **Internal ids on plain, reference and status pages**: the ids of tasks, decisions, findings and spec rules, commit hashes, and quotes with a date. A crate path belongs on contributor and low-level pages only.
 - **Project tics**: "its own", "the one", "as it is".
 - **Filler**: please, simply, just, easily, very, note that, in order to.
 
 **The terms of the reference app are fine.** ShapeSheet, master, stencil, Shape Data, Data Graphics, KeyTips and cell names are the reader's own words. Explain a cell name once in a help topic.
 
-**Naming another product.** [`AGENTS.md`](../AGENTS.md), "Assets", says where the reference product's name may stand: file-type labels, the lists of formats, the trademark notice and the website's pages. Elsewhere name the file type ("VSDX drawings") or say "the reference app". The exact texts are `PRODUCT_USES` in `xtask/src/brands.rs`.
+**Naming another product.** [`AGENTS.md`](../AGENTS.md), "Assets", says where the reference product's name may stand: file-type labels, the lists of formats, the trademark notice and the website's pages. Elsewhere name the file type ("VSDX drawings") or say "the reference app". The exact texts are `PRODUCT_USES` in `xtask/src/release/brands.rs`.
 
 **Other programs in help topics.** A topic may name a program, or speak of "another program", where the reader hands something over: a file opened or saved, the clipboard, or a file that something else changed.
 
-- Name only these programs: Excalidraw, LibreOffice Draw, draw.io and the reference app. `xtask/src/brands.rs` allows them. The names of draw.io and the reference app stand only in the texts of `PRODUCT_USES`, and `cargo xtask brands` refuses them anywhere else.
+- Name only Excalidraw, LibreOffice Draw, draw.io and the reference app. The names of draw.io and the reference app stand only in the `PRODUCT_USES` texts; `cargo xtask brands` refuses them anywhere else.
 - Every other program is "another program". A name also stands where it is part of a format's name ("Graphviz DOT file").
 - Say what DiaCraft reads, and what it puts in the file or on the clipboard.
 - You may warn that another program can drop or change that data. Say nothing more about how another program behaves: nobody tests that for every release.
@@ -71,45 +73,59 @@ Leave out:
 
 ## 4. Keep history out
 
-Git and the release notes hold history. A reference or status page says what is true today.
+Git and the changelog (`site/changelog.html`) hold history. A page says what is true today.
 
-- No page has a revision table or a list of its changes.
-- Text about one release after another stands in the changelog only (`site/changelog.html`).
+- No page has a revision table, a dated log or a list of its changes.
+- Text about one release after another stands in the changelog only.
 - A status cell gives the state. It does not tell how the state came about ("was ...", "after the fix of ...").
-- The scored progress pages keep one line: `> **Last reviewed:** YYYY-MM-DD`.
 
-## 5. One fact, one page
+## 5. Scored pages
+
+`ROADMAP.md`, `docs/gaps.md` and the parity pages give scores. `SCORED` in `xtask/src/pages/docs_check.rs` lists them.
+
+- **Status line.** A scored page has one line under its H1: `> **Last reviewed:** YYYY-MM-DD`. The date moves when the scores are checked against evidence again, not on every edit. The line holds the date and nothing else. Other pages have no status line.
+- **Target.** The opening paragraph says what the page measures against.
+- **Numbers.** Every headline number has a kind: `measured (source)` or `estimated (method)`. Scores err low. Grade by behaviour, not by whether a menu item exists.
+- **Checklist rows.** A row is `| Area | Feature | P0/P1/P2 | D/P/M |`. D counts 1.0, P 0.5 and M 0. Priorities weigh 3, 2 and 1.
+- **Honesty.** A scored page states that the reference app was never taken apart. What it does comes from public documentation and public sample files. The files DiaCraft writes are tested by opening them in the reference app, LibreOffice Draw and draw.io. A claim about how the reference app behaves stays marked unverified until research has observed it.
+
+## 6. One fact, one page
 
 A fact that changes lives on one page. Other pages link to it or use a generated value. When the fact changes, change it on its owner page.
 
 | Fact | Owner page |
 |---|---|
-| Counts of stencils, masters, templates and commands | `ROADMAP.md`, "Headline numbers" |
-| Count of Kani proofs | `docs/development.md`, "Proved today" |
-| Size of the web build | `docs/hardware-parity.md`, the "Builds" row |
-| Rust version | `docs/development.md`, "Tools" |
+| Counts of stencils, masters and templates | `docs/stencils.md`, generated from the stencil index; `ROADMAP.md` and `README.md` show its line |
+| Count of commands | the index of `docs/commands/`, generated from the command registry |
+| Count of Kani proofs; the Kani version | `docs/proofs.md` |
+| Counts of tests and fuzz targets | `docs/testing.md` |
+| Rust version; the steps of the gate | `docs/development.md` |
+| Size budget of the web build | `docs/web-app.md` |
+| Measured size of the web build | `docs/hardware-parity.md` |
 | Downloads and system needs | the website's download section, for users; `docs/releasing.md`, for builders |
 | File types that DiaCraft opens and saves | the help topic `guides/file-formats.md`, for users; `docs/file-format-parity.md`, for the status |
-| Release history | `site/changelog.html` (the What's New topic of the help is made from it) |
-| What a command does | `docs/editing-commands.md`; `docs/cli.md` and `docs/mcp.md` say only how to call it |
+| Release history | `site/changelog.html` (the help's What's New topic is made from it) |
+| What a command does | `docs/commands/`; `docs/cli.md`, `docs/mcp.md` and `docs/control-protocol.md` say only how to call it |
+| The rules of a scored page | this page, section 5 |
 
-## 6. What is checked
+## 7. What is checked
 
 | Check | What it holds |
 |---|---|
-| `cargo xtask docs` | only the scored progress pages have a status line, and it holds a date alone; no table row stands twice in a page |
-| `cargo xtask help check` | the format of topics, tooltips and help tables, and their links; it refuses a tooltip over 400 characters, where section 1 asks for 200 |
+| `cargo xtask docs` | in `ROADMAP.md` and the pages directly in `docs/`, the status lines of section 5 and no table row twice; the style of every Markdown page (below); the harness table of `docs/proofs.md` |
+| `cargo xtask help check` | the format of help topics, tooltips and help tables, and their links; a tooltip of at most 400 characters |
 | `cargo xtask brands` | the names of products |
 | `cargo xtask site` | the website's links, metadata and generated parts |
 
-No check measures the other limits of section 1: read your text against them. 0.3.0 plans checks of lengths, ids, history and facts that stand on two pages.
+The style part of `cargo xtask docs` measures each sentence, paragraph, list item and table cell against the limits of the page's kind. It also finds ids on plain, reference and status pages; time words on reference, status and low-level pages; and a parenthesis inside a parenthesis on plain pages. Outside the release notes it finds a history heading, a table of dated rows and, except on low-level pages, a line that starts "Since 0.".
+
+The style part skips a generated block, from a line that starts `<!-- generated:` to the line `<!-- end generated -->`. A tool writes that text, and the tool's own check holds it. A generated block with no end is an error on every page.
+
+A finding is an error. `xtask/src/pages/docs_check/held-back.txt` lists the pages, or folders ending in `/`, whose findings only warn, each with a tab and its reason. A folder row does not cover a `README.md` below it. A row with no finding left is an error, so the list only shrinks. The check finds only what this section names. Read your text against the rest: the "aim for" lengths, the four sentences of a plain paragraph, the tooltip limit of 200 characters, "no longer", project tics, filler and the words of the website.
 
 ## Sources
 
-- Google developer documentation style guide, "Paragraph structure": "avoid walls of text"; "put the most important information first in a paragraph". https://developers.google.com/style/paragraph-structure (read 2026-12-11)
-- Same guide, "Sentence structure" (condition before instruction) and "Headings and titles" (sentence case; bare infinitive for tasks). https://developers.google.com/style/sentence-structure, https://developers.google.com/style/headings (read 2026-12-11)
-- Same guide, "Voice and tone": avoid jargon and placeholder phrases like "please note". https://developers.google.com/style/tone (read 2026-12-11)
-- ASD-STE100 Simplified Technical English, as summarised in Wikipedia. https://en.wikipedia.org/wiki/Simplified_Technical_English (read 2026-12-11)
-  - At most 20 words in a procedure sentence, 25 in a descriptive one.
-  - One topic per paragraph, at most six sentences.
-  - Do not omit articles, verbs or subjects to make text shorter.
+Read on 2026-12-11:
+
+- Google developer documentation style guide. [Paragraph structure](https://developers.google.com/style/paragraph-structure): "avoid walls of text", and the most important information first. [Sentence structure](https://developers.google.com/style/sentence-structure): a condition before its instruction. [Headings](https://developers.google.com/style/headings): sentence case, a bare infinitive for a task. [Voice and tone](https://developers.google.com/style/tone): no jargon, no "please note".
+- [ASD-STE100 Simplified Technical English](https://en.wikipedia.org/wiki/Simplified_Technical_English), as Wikipedia sums it up. At most 20 words in a procedure sentence and 25 in a descriptive one. One topic per paragraph, at most six sentences. No articles, verbs or subjects left out to make text shorter.

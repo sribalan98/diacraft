@@ -13,9 +13,9 @@ use diacraft_ui_egui::work;
 use egui::{Key, Modifiers, Pos2, vec2};
 use serde_json::{Value, json};
 
-use crate::editing::{at, click_at, edit_window, hold, key};
-use crate::fixture;
-use crate::guides::{add_guide, bounds};
+use crate::edit::guides::guides::{add_guide, bounds};
+use crate::edit::text::editing::{at, click_at, edit_window, hold, key};
+use crate::files::fixture;
 use crate::support::{Rest, TempDir, Window, button, fast_window, move_to, run_command};
 
 type P = (f64, f64);

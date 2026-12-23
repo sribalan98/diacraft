@@ -7,6 +7,11 @@ struct CurveForm {
     degree: f64,
     control: Vec<P>,
     knots: Vec<f64>,
+}
+
+/// A route, its control points and its listed knots.
+type Golden = (&'static [P], &'static [P], &'static [f64]);
+
 fn same(a: &[P], b: &[P]) -> bool {
     a.len() == b.len() && a.iter().zip(b).all(|(p, q)| (p.0 - q.0).abs() < 1.0e-9 && (p.1 - q.1).abs() < 1.0e-9)
 }
@@ -82,8 +87,6 @@ fn drawio_curve_file(points: &[(f64, f64)]) -> Vec<u8> {
     .into_bytes()
 }
 
-}
-
 fn curve_form(rows: &[std::sync::Arc<diacraft_doc::Row>]) -> CurveForm {
     let kinds: Vec<String> = rows.iter().map(|row| row.row_type.as_deref().unwrap_or("").to_owned()).collect();
     let number = |row: &diacraft_doc::Row, name: &str| {
@@ -138,5 +141,37 @@ fn a_drawio_curve_reads_as_the_engine_cubic_for_the_same_route() {
         for (a, b) in got.knots.iter().zip(&want.knots) {
             assert!((a - b).abs() < 5.0e-5, "{local:?}: {:?} against {:?}", got.knots, want.knots);
         }
+    }
+}
+
+#[test]
+fn the_control_points_and_knots_of_these_routes_are_these_to_the_last_bit() {
+    let golden: [Golden; 5] = [
+        (&[(0.1, 0.1), (2.3, 1.7)], &[(0.1, 0.1), (0.6499999999999999, 0.5), (1.75, 1.3), (2.3, 1.7)], &[0.0, 0.0, 0.0, 0.0, 0.9067647005823628]),
+        (
+            &[(0.1, 0.2), (0.7, 0.2), (0.7, 1.3)],
+            &[(0.1, 0.2), (0.25, 0.2), (0.7, 0.2), (0.7, 1.0250000000000001), (0.7, 1.3)],
+            &[0.0, 0.0, 0.0, 0.0, 0.3400367627183862, 0.7361989068518766],
+        ),
+        (
+            &[(0.0, 0.0), (0.3, 0.0), (0.3, 1.9), (0.6, 1.9)],
+            &[(0.0, 0.0), (0.3, 0.0), (0.3, 0.95), (0.3, 1.9), (0.6, 1.9)],
+            &[0.0, 0.0, 0.0, 0.0, 0.6411794687223781, 1.2823589374447562],
+        ),
+        (
+            &[(0.0, 0.0), (2.1, 0.0), (2.1, 0.1), (2.2, 0.1), (2.2, 5.7), (7.9, 5.7)],
+            &[(0.0, 0.0), (1.05, 0.0), (2.1, 0.0), (2.1, 0.1), (2.2, 0.1), (2.2, 2.9000000000000004), (2.2, 5.7), (7.9, 5.7)],
+            &[0.0, 0.0, 0.0, 0.0, 0.7007932013876212, 1.0855730807414612, 2.052814289311255, 3.919778551303315, 6.583318384766379],
+        ),
+        (
+            &[(1.0, 1.0), (1.0000001, 1.0), (2.9, 1.0), (4.0, 1.0), (4.0, 2.7)],
+            &[(1.0, 1.0), (1.75, 1.0), (4.0, 1.0), (4.0, 2.2750000000000004), (4.0, 2.7)],
+            &[0.0, 0.0, 0.0, 0.0, 1.0865656906050367, 2.0265716007519416],
+        ),
+    ];
+    for (route, control, listed) in golden {
+        let made = control_points(route);
+        assert_eq!(made, control, "{route:?}");
+        assert_eq!(knots(&made), listed, "{route:?}");
     }
 }

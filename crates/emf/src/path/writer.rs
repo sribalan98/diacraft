@@ -1,3 +1,19 @@
+//! The writer of path figures.
+
+use crate::limits::{MAX_CURVE_POINTS, MAX_LINE_POINTS};
+use crate::path::Step;
+use crate::records::{Out, ty};
+
+/// Writes the figures of a path, a run at a time.
+pub(super) struct Writer<'a> {
+    pub(super) out: &'a mut Out,
+    pub(super) cur: [i32; 2],
+    pub(super) curves: bool,
+    pub(super) run: Vec<[i32; 2]>,
+}
+
+impl Writer<'_> {
+    pub(super) fn flush(&mut self) {
         let Some(last) = self.run.last().copied() else {
             return;
         };
@@ -22,6 +38,7 @@
         self.run.clear();
     }
 
+    pub(super) fn step(&mut self, s: Step) {
         match s {
             Step::Start(p) => {
                 self.flush();
@@ -57,4 +74,3 @@
         }
     }
 }
-

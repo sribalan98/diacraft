@@ -18,6 +18,7 @@ pub(super) const MEASURE: [FieldText; 1] = [FieldText { formula: "User.LengthTex
 /// How close to a circle holding the other the radii may differ before Arc tangents draws no belt: the contacts of the two circles then fall together and their arcs have nothing to
 /// span.
 const BELT_LIMIT: &str = "Width*0.9999";
+
 fn n(x: f64) -> E {
     E::N(x)
 }
@@ -59,6 +60,7 @@ fn measure(short: &str, fig: &mut Figure) {
 }
 
 /// Draws a master of the stencil.
+#[expect(clippy::too_many_lines, reason = "drawing table: one arm per figure")]
 pub(super) fn draw(spec: &MasterSpec, facts: &'static Facts, _extra: &'static Extra, _units: Units, fig: &mut Figure) {
     let short = spec.id.split('.').nth(1).unwrap_or("");
     let s = |text: &str| text.to_owned();
@@ -191,7 +193,6 @@ pub(super) fn draw(spec: &MasterSpec, facts: &'static Facts, _extra: &'static Ex
         _ => looks::plain(facts, fig),
     }
 }
-
 
 /// The three tangent masters (S-R8). The circles stand at the two ends, and handle 1 and handle 2 set their radii.
 ///

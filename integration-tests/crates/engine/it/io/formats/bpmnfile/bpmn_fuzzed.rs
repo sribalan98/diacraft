@@ -1,6 +1,6 @@
 //! The fuzz target `model_open` of `crates/engine/fuzz` run here: its law (`fuzz/src/model.rs`, included below) held to crafted files and to models made of random elements.
 
-#[path = "../../fuzz/src/model.rs"]
+#[path = "../../../../../../../crates/engine/fuzz/src/model.rs"]
 mod law;
 
 #[test]

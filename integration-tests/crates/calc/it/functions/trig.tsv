@@ -1,0 +1,72 @@
+case	formula	result	number	unit	dim	text
+all_vectors	SIN(7/0)	err				#DIV/0!
+all_vectors	ATAN2(NA(),1)	err				#N/A
+all_vectors	DEG(7/0)	err				#DIV/0!
+all_vectors	SIN(30 deg)	n	0.5			
+all_vectors	SIN(30)	n	-0.9880316240928618			
+inverse_functions	ACOS(0)	u	1.5707963267948966	DA		
+inverse_functions	ACOS(-1)	u	3.141592653589793	DA		
+inverse_functions	ACOS(0.5)	u	1.0471975511965976	DA		
+inverse_functions	ACOS(1.5)	err				#VALUE!
+inverse_functions	ACOS(-1.5)	err				#VALUE!
+inverse_functions	ACOS(1)	u	0.0	DA		
+inverse_functions	ASIN(1)	u	1.5707963267948966	DA		
+inverse_functions	ASIN(-0.5)	u	-0.5235987755982988	DA		
+inverse_functions	ASIN(2)	err				#VALUE!
+inverse_functions	ATAN(1)	u	0.7853981633974483	DA		
+inverse_functions	ATAN(-1)	u	-0.7853981633974483	DA		
+inverse_functions	ATAN(1E300)	u	1.5707963267948966	DA		
+inverse_functions	ATAN2(2,0)	u	1.5707963267948966	DA		
+inverse_functions	ATAN2(0,2)	u	0.0	DA		
+inverse_functions	ATAN2(1,1)	u	0.7853981633974483	DA		
+inverse_functions	ATAN2(1,SQRT(3))	u	0.5235987755982988	DA		
+inverse_functions	ATAN2(-3,-3)	u	-2.356194490192345	DA		
+inverse_functions	ATAN2(3,-3)	u	2.356194490192345	DA		
+inverse_functions	ATAN2(0,0)	u	0.0	DA		
+inverse_functions	ATAN2(0,-2)	u	3.141592653589793	DA		
+inverse_functions	ATAN2(1 ft,12 in)	u	0.7853981633974483	DA		
+inverse_functions	ATAN2(-1E-30,-2)	u	-3.141592653589793	DA		
+inverse_functions	ATAN2(1.25,2.25)	u	0.507098504392337	DA		
+inverse_functions	ATAN2(-(3-3),-2)	u	3.141592653589793	DA		
+ang360_units_and_ranges	ANG360(395 deg)	u	0.6108652381980153	DEG		
+ang360_units_and_ranges	ANG360(-9.8 rad)	u	2.7663706143591726	RAD		
+ang360_units_and_ranges	ANG360(-90 deg)	u	4.71238898038469	DEG		
+ang360_units_and_ranges	ANG360(45)	u	1.0177028497428964	DA		
+ang360_units_and_ranges	ANG360(400 deg)	u	0.6981317007977318	DEG		
+ang360_units_and_ranges	ANG360(1.5 rad)	u	1.5	RAD		
+ang360_units_and_ranges	ANG360(1.5)	u	1.5	DA		
+ang360_units_and_ranges	ANG360(-1E-20)	u	0.0	DA		
+ang360_units_and_ranges	ANG360(360 deg)	u	0.0	DEG		
+ang360_units_and_ranges	ANG360("goat")	err				#VALUE!
+the_sine_family	COS(45 deg)	n	0.7071067811865476			
+the_sine_family	COS(60 deg)	n	0.5			
+the_sine_family	COS(1)	n	0.5403023058681398			
+the_sine_family	COS(0 deg)	n	1.0			
+the_sine_family	COSH(45 deg)	n	1.3246090892520057			
+the_sine_family	COSH(1)	n	1.5430806348152437			
+the_sine_family	COSH(0)	n	1.0			
+the_sine_family	COSH(-1)	n	1.5430806348152437			
+the_sine_family	COSH(1000)	err				#NUM!
+the_sine_family	SIN(45 deg)	n	0.7071067811865475			
+the_sine_family	SIN(1)	n	0.8414709848078965			
+the_sine_family	SIN(1 rad)	n	0.8414709848078965			
+the_sine_family	SINH(45 deg)	n	0.8686709614860095			
+the_sine_family	SINH(1)	n	1.1752011936438014			
+the_sine_family	SINH(0)	n	0.0			
+the_sine_family	SINH(-1)	n	-1.1752011936438014			
+the_sine_family	SINH(1000)	err				#NUM!
+the_sine_family	TAN(45 deg)	n	1.0			
+the_sine_family	TAN(1)	n	1.5574077246549023			
+the_sine_family	TANH(-45 deg)	n	-0.6557942026326724			
+the_sine_family	TANH(-45)	n	-1.0			
+the_sine_family	TANH(0)	n	0.0			
+the_sine_family	TANH(1)	n	0.7615941559557649			
+deg_and_rad	DEG(PI()/4)	u	0.7853981633974483	DEG		
+deg_and_rad	DEG(30 deg)	u	0.5235987755982988	DEG		
+deg_and_rad	DEG(1.5 rad)	u	1.5	DEG		
+deg_and_rad	SIN(DEG(PI()/2))	n	1.0			
+deg_and_rad	RAD(45)	u	0.7853981633974483	RAD		
+deg_and_rad	RAD(180)	u	3.141592653589793	RAD		
+deg_and_rad	RAD(45 deg)	u	0.7853981633974483	RAD		
+deg_and_rad	RAD(1.5 rad)	u	1.5	RAD		
+deg_and_rad	RAD(ATAN2(1,1))	u	0.7853981633974483	RAD		

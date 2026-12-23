@@ -5,7 +5,9 @@ summary: Draw a flowchart in swimlanes: add lanes and separators, turn or mirror
 keywords: cross-functional flowchart, swimlane, swimlanes, lanes, lane, phase, phases, separator, function, process, responsibility, orientation, direction, right to left, mirror, rotate lane label, margins, style
 description: Draw a flowchart in swimlanes: add lanes and separators, turn or mirror the structure, move lanes, set their margins and labels and choose a style.
 ---
-A cross-functional flowchart shows who does each step of a process: each person or team has a lane, and phases cut across the lanes in time. A shape you drop in a lane belongs to it and moves with it. While the page on view has such a structure, the Cross-Functional Flowchart tab shows at the right end of the tab row.
+A cross-functional flowchart shows who does each step of a process. Each person or team has a lane, and phases cut across the lanes in time.
+
+A shape you drop in a lane belongs to it and moves with it. While the page on view has such a structure, the Cross-Functional Flowchart tab shows at the right end of the tab row.
 
 ## Start one {#start}
 
@@ -25,16 +27,19 @@ Select a lane, then on the Cross-Functional Flowchart tab:
 
 - [Swimlane](ctl:InsertSwimlane) adds a lane after it, or at the end when no lane is selected. The arrow of the button offers [Insert Swimlane Before](ctl:SwimlaneInsertBefore) and [Insert Swimlane After](ctl:SwimlaneInsertAfter). The new lane is as thick as the one beside it, and the lanes after it make room.
 - [Separator](ctl:InsertSeparator) splits a phase in two, so that the lanes are divided in time. A structure with no phases gets two. The lanes keep their length.
-- [Page](ctl:InsertPage) adds a page the size of the printer paper, with a structure of the same lanes, titles, thicknesses and style and one phase, ready for the next part of the process.
+- [Page](ctl:InsertPage) adds a page the size of the printer paper, ready for the next part of the process. Its structure has the same lanes, titles, thicknesses and style, and one phase.
 
 The lane or phase made is selected.
 
-A lane's own menu, which you open with a right click or with [Shift+F10](key:Shift+F10) on a selected lane, holds **Insert 'Swimlane' Before** and **Insert 'Swimlane' After**, in a group of their own after **Cut**, **Copy** and **Paste**. The menu of a lane or a phase also has **Swimlane**, with **Insert Separator** and **Rotate Lane Label**.
+Open a lane's own menu with a right click, or with [Shift+F10](key:Shift+F10) on a selected lane. It holds **Insert 'Swimlane' Before** and **Insert 'Swimlane' After**, in a group of their own after **Cut**, **Copy** and **Paste**. The menu of a lane or a phase also has **Swimlane**, with **Insert Separator** and **Rotate Lane Label**.
 
 ## Arrange the structure {#arrange}
 
 - [Orientation](ctl:SwimlaneOrientation): [Horizontal](ctl:SwimlaneHorizontal) puts the lanes one under the next, [Vertical](ctl:SwimlaneVertical) side by side.
-- [Direction](ctl:SwimlaneDirection): [Left to Right](ctl:SwimlaneLeftToRight), or [Right to Left](ctl:SwimlaneRightToLeft) for the mirror image. Lane labels go to the right end, the phases run from the right, and the shapes in the lanes move with them. Vertical lanes then run from the right, with the phase labels on the right side. A title down the left side of the frame, or a pool's name strip, goes to the right side too, and the frame moves by its width, so the lanes stay where they are. If the lanes lie across the page and the page's connector routing has a direction, it changes too; vertical lanes leave it as it is. The way the structure runs is marked.
+- [Direction](ctl:SwimlaneDirection): [Left to Right](ctl:SwimlaneLeftToRight), or [Right to Left](ctl:SwimlaneRightToLeft) for the mirror image. The way the structure runs is marked.
+  - Right to Left puts the lane labels at the right end. The phases run from the right, and the shapes in the lanes move with them. Vertical lanes then run from the right, with the phase labels on the right side.
+  - A title down the left side of the frame, or a pool's name strip, goes to the right side too. The frame moves by its width, so the lanes stay where they are.
+  - If the lanes lie across the page and the page's connector routing has a direction, it changes too. Vertical lanes leave it as it is.
 - [Margins](ctl:ContainerMargins): the room kept round the shapes in each lane, from nine lengths in the page's units. The length the structure has is marked.
 - [Move Earlier](ctl:SwimlaneEarlier) and [Move Later](ctl:SwimlaneLater): move the lane selected one place along the lanes, with what it holds. You can also drag a lane or a phase by its label to another place.
 
@@ -43,7 +48,7 @@ Drag the edge of a lane to make it thicker: the lanes after it make room. Resize
 ## Design {#design}
 
 - [Rotate Lane Label](ctl:RotateLaneLabel) moves the label strip of the lanes selected from their side to their top, or back. The words stay.
-- [Style](ctl:SwimlaneStyles) gives the structure one of twelve styles: with or without fill, with the title across the top or down the side. The structure's style is marked. See [Containers](topic:containers#swimlane-styles).
+- [Style](ctl:SwimlaneStyles) gives the structure one of twelve styles: with or without fill, with the title across the top or down the side. The structure's style is marked. See [Containers](topic:containers#swimlane-styles). A style is not applied when the frame, a lane or a phase is on a locked layer, and a message names the shape.
 
 Each choice on the tab is one step, so [Ctrl+Z](key:Cmd+Z) takes it back.
 

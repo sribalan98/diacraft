@@ -1,14 +1,42 @@
 //! Opening a file from the window: choosing it, reading it off the UI thread, and what the person is told.
 //!
+//! **Nothing here waits on the UI thread.** The Open dialog runs on a thread of its own (`pick_and_open`), and the file is read on another
+//! (`open_path`), which runs `file.open` in a session of its own: it reads the file whole, checks it and builds the document. A finished
+//! session replaces the drawing only if that is still the version Open began with, so **a file that cannot be opened leaves the open
+//! document exactly as it was**, and a panic in reading is caught on that thread and is a message. The dialog is the desktop app's
+//! (`FilePicker`, [`DiacraftApp::with_file_picker`]), since this crate depends on no windowing back end; in the browser the page chooses the
+//! file (`file_host.rs`), and it is read on the page's thread a frame after the progress card is drawn. A refusal is told by its **kind**
+//! ([`OpenProblem`]: "is damaged", "is not a drawing file"), never by a class name or the reader's own text, and the reader's warnings go to
+//! the status bar's list (`findings.rs`), not to a dialog.
+
+mod opening;
+mod reading;
+mod swap;
+
+pub(crate) use opening::Opening;
+
+use reading::Reading;
+
+use std::path::{Path, PathBuf};
+use std::sync::atomic::Ordering;
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 
-use diacraft_engine::{EngineError, OpenProblem, Session, guard, shown};
+use diacraft_engine::{EngineError, OpenProblem, Session, guard, memory::Turn, shown};
 use egui::{Align2, Context, CornerRadius, Frame, Margin, Order, Rect, Sense, Stroke, Ui, vec2};
 use serde_json::{Value, json};
 
 use crate::app::DiacraftApp;
+use crate::features::data::file::chooser_closed;
+use crate::files::chooser::{self, Answer, Chooser};
+use crate::files::file_dialog::FileDialog;
+use crate::help::ScreenTips as _;
+use crate::host::control::ControlReply;
+use crate::host::file_host::Want;
+use crate::window::findings;
+use crate::window::theme::{self, Tokens, size};
+use crate::window::widgets;
 
 /// The most characters of a file's name the messages hold.
 const NAME_CHARS: usize = 64;
@@ -136,6 +164,7 @@ impl DiacraftApp {
         // With a host (the browser) the page chooses the file, and answers later with a path in the engine's memory (`file_host.rs`).
         if self.has_file_host() {
             if self.can_pick_file() {
+                self.opening.pick = self.host_chooser(ctx, FileDialog::Open, Want::Drawing).map(Chooser::of_any_drawing);
             }
             return;
         }
@@ -146,6 +175,9 @@ impl DiacraftApp {
         if !self.can_pick_file() {
             return;
         }
+        match self.start_chooser(ctx, FileDialog::Open, "diacraft-open-dialog", move || picker()) {
+            Ok(chooser) => self.opening.pick = Some(chooser.of_any_drawing()),
+            Err(words) => self.set_notice(&words),
         }
     }
 
@@ -186,6 +218,7 @@ impl DiacraftApp {
                 "{name} was not opened: earlier files that were cancelled are still waiting on the disk. Wait for them to give up, or restart DiaCraft."
             ));
         }
+        // A label being typed is part of the drawing the person is leaving.
         self.commit_pending_text();
         let outgoing = self.session.document_version();
         let (tx, done) = channel();
@@ -196,8 +229,8 @@ impl DiacraftApp {
         let reading = Reading::begin(&self.opening.readers);
         let name_for_job = path.clone();
         let spawned = self.run_in_background("diacraft-open", move || {
-            // Counted until the thread ends, even if nobody is waiting for its answer any more.
-            let _reading = reading;
+            // Counted until the thread ends, even if nobody is waiting for its answer any more. The next read waits until the drawing of this one is handed over or dropped.
+            let (_reading, _turn) = (reading, Turn::begin());
             let outcome = guard::catch_panic(|| {
                 let read = match kind {
                     OpenKind::Open { edit_template } => reader(&path, edit_template),
@@ -205,6 +238,7 @@ impl DiacraftApp {
                     OpenKind::Copy { edit_template } => read_copy_in_new_session(&path, edit_template),
                 };
                 read.map(|mut opened| {
+                    opened.stencil_notes = crate::stencils::stencil_files::reopen(&mut opened.session, &stencils);
                     // A program that waits on the control channel is told too: the answer of the open lists the stencils that were left out.
                     if !opened.stencil_notes.is_empty()
                         && let Some(answer) = opened.result.as_object_mut()
@@ -215,7 +249,7 @@ impl DiacraftApp {
                 })
             })
             .unwrap_or_else(|msg| Err(Failure::Panicked(msg)));
-            // The window may have been closed meanwhile; there is nobody to tell.
+            // The window may have been closed, or the opening cancelled, meanwhile: there is nobody to tell, and the drawing is dropped here.
             let _ = tx.send(outcome);
             wake.request_repaint();
         });
@@ -232,6 +266,7 @@ impl DiacraftApp {
     /// blocked and nothing can stop it; the window stops waiting for it. **What the thread brings back, if it ever does, is thrown away**: the
     /// drawing that is open stays as it is, and another file can be opened at once. A caller waiting on the control channel is told it was
     /// cancelled. → whether a file was being opened.
+    pub(crate) fn cancel_open(&mut self) -> bool {
         let Some(job) = self.opening.job.take() else { return false };
         log::warn!("opening {} was cancelled after {} s", job.name, self.clock.now().saturating_sub(job.started).as_secs());
         // With a host the reading may not have begun: it is dropped. What the host keeps of the file is let go.
@@ -255,6 +290,15 @@ impl DiacraftApp {
         // A program's `window.recent {action: "open"}`: no question, nothing recorded.
         // It is read under the automation roots that were in force when the program asked.
         if let Some((path, scope)) = self.opening.queued.take()
+            && let Err(message) = scope.run(|| self.start_queued_open(ctx, path))
+        {
+            self.set_notice(&message);
+        }
+        match chooser::answered(&mut self.opening.pick, ctx) {
+            // Asks first if the drawing has unsaved changes: a file replaces it without a word otherwise.
+            Some(Answer::Chosen(path)) => self.ask_then(ctx, crate::files::save::Then::Open(path)),
+            Some(Answer::Failed) => self.set_notice(chooser_closed()),
+            Some(Answer::Nothing) | None => {}
         }
         let finished = match self.opening.job.as_ref().map(|j| j.done.try_recv()) {
             None => return,
@@ -276,6 +320,7 @@ impl DiacraftApp {
         // again when the stencil's file has come or failed (`stencil_wait.rs`). The drawing on view stays as it was meanwhile.
         if let Err(Failure::Refused(EngineError::NotLoaded { stencil, .. })) = &outcome
             && self.has_stencil_host()
+            && self.ui.stencil_files.open_reruns < crate::host::stencil_host::MOST_RERUNS
         {
             let stencil = stencil.clone();
             self.gather_for_open(&stencil, job.name, job.path, job.kind, job.origin, job.reply);
@@ -286,9 +331,20 @@ impl DiacraftApp {
         self.release_file(&job.path);
         let outcome = match outcome {
             Ok(_) if !job.outgoing.ptr_eq(&self.session.document_version()) => Err(Failure::DrawingChanged),
+            // The stencils open for editing stay open, with their changes, as `file.open` keeps them.
+            Ok(mut opened) => {
+                opened.session.carry_comment_author_from(&self.session);
+                opened.session.carry_editable_stencils(&mut self.session).map(|()| opened).map_err(Failure::Refused)
+            }
+            other => other,
+        };
+        match outcome {
+            Ok(opened) => {
+                self.replace_session(opened.session);
                 self.began_opened_drawing(&opened.result, Some(&job.path));
                 // After the drawing's own notices are cleared: the stencils that did not open again are said beside the drawing that was read.
                 if !opened.stencil_notes.is_empty() {
+                    self.set_drawing_notice(&crate::stencils::stencil_files::notes_message(&opened.stencil_notes));
                 }
                 // What the person opened in the window goes to the top of the list of recent drawings: a drawing with a file of its own, and no template
                 // made into a new drawing, no import with no file, no stencil.
@@ -358,6 +414,7 @@ impl DiacraftApp {
         let total = file.and_then(|f| f.get("warning_count")).and_then(Value::as_u64).unwrap_or(warnings.len() as u64);
         // An import's `warning_count` adds up the counts of every class (forty shapes are forty), and its warnings are the sentences, one for each class: the list says how many
         // sentences there are past the first twenty, not how many times something happened.
+        let total = crate::files::open_note::sentences_of(result).unwrap_or(total);
         self.opening.reading = findings::from_reading(&warnings, total);
         self.opening.read_notes = (warnings, total);
         // The card of an import, and its folder, or none for any other drawing.
@@ -431,6 +488,7 @@ impl DiacraftApp {
                     });
                     ui.add_space(8.0);
                     ui.horizontal(|ui| {
+                        crate::window::widgets::dialog_help(ui, "card_opening", None);
                         let cancel =
                             ui.add(egui::Button::new(egui::RichText::new("Cancel").font(theme::font(size::LABEL))).min_size(vec2(84.0, 26.0)));
                         self.note("opening.cancel", cancel.rect, true);
@@ -439,6 +497,7 @@ impl DiacraftApp {
                         }
                     });
                 });
+            crate::dialogs::ask::keep_centred(&ctx, modal.response.rect);
             // Escape is Cancel, as in a dialog. Nothing else is under way that Escape could mean while a file is being read.
             if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
                 cancelled = true;
@@ -573,6 +632,7 @@ pub fn refusal_text(name: &str, problem: OpenProblem) -> String {
 /// not that the file is no drawing**: one made by a newer version of the format, or one that needs a part this DiaCraft does not know. The engine reports both as
 /// [`OpenProblem::NotAPackage`] and says which in its own words (they begin `made by a newer DiaCraft (format 2.0)` and `the file needs a part`, the words of the format's
 /// section 2.4), and a person is told so: the file is not damaged and is no wrong kind, and a newer DiaCraft opens it. **A damaged legacy XML drawing** says what is wrong, with the line and the column.
+pub(crate) fn refusal_words(name: &str, problem: OpenProblem, engine_words: &str) -> String {
     if problem == OpenProblem::NotAPackage {
         if let Some(rest) = engine_words.strip_prefix("made by a newer DiaCraft") {
             // ` (format 2.0): ...`: the version, when it is the plain numbers it is.
@@ -628,3 +688,7 @@ fn failure_text(name: &str, failure: &Failure, had_document: bool) -> String {
     };
     if had_document { format!("{what} The drawing that was open is still open.") } else { what }
 }
+
+#[cfg(test)]
+#[path = "../../../../unit-tests/crates/ui-egui/src/files/file_open/tests.rs"]
+mod tests;

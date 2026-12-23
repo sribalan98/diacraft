@@ -1,3 +1,10 @@
+//! Why a master was not brought in.
+
+use std::fmt;
+
+use crate::stencil::refs;
+
+use super::MAX_BRING_NODES;
 
 /// Why a master was not brought in. The target is as it was.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -45,4 +52,3 @@ impl fmt::Display for Refusal {
 }
 
 impl std::error::Error for Refusal {}
-

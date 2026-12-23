@@ -1,5 +1,6 @@
 use super::*;
 use crate::Limits;
+use diacraft_doc::PartRole;
 
 #[test]
 fn a_name_says_what_an_entry_is_for() {
@@ -22,10 +23,11 @@ fn a_name_says_what_an_entry_is_for() {
         ("manifest.rdf", PartRole::Other),
         ("", PartRole::Other),
     ] {
-        assert_eq!(role_of(name), role, "{name:?}");
+        assert_eq!(odf_role_of(name), role, "{name:?}");
     }
 }
 
+pub(super) fn el(text: &str) -> El {
     diacraft_container::xml::parse(text.as_bytes()).expect("well-formed")
 }
 
@@ -60,9 +62,15 @@ fn a_charge_is_items_and_whole_items_of_bytes_and_a_charge_past_the_room_is_refu
     // Text is charged at nine eighths of its length, rounded up: 227 bytes are 256, the four items left.
     assert!(charge(&mut r, 0, 227).is_ok(), "the four left, in bytes");
 }
+
 /// A plain text element has no attribute and nothing but text; layout is white space between elements.
 #[test]
 fn a_plain_field_is_text_alone_and_layout_is_white_space() {
+    assert_eq!(el("<a>x y</a>").plain_text().as_deref(), Some("x y"));
+    assert_eq!(el("<a/>").plain_text().as_deref(), Some(""));
+    assert_eq!(el("<a><![CDATA[c]]>d</a>").plain_text().as_deref(), Some("cd"));
+    for not in [r#"<a k="v">x</a>"#, r#"<a xmlns:x="urn:x">x</a>"#, "<a>x<b/></a>", "<a><!--c-->x</a>"] {
+        assert_eq!(el(not).plain_text(), None, "{not}");
     }
     assert!(is_layout(&Node::Text(" \n\t".to_owned())) && is_layout(&Node::Text(String::new())));
     assert!(!is_layout(&Node::Text(" x ".to_owned())) && !is_layout(&Node::Comment(" ".to_owned())));

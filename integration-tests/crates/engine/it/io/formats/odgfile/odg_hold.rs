@@ -1,11 +1,9 @@
-//! What the engine holds beside the drawing an `.odg` save is given, and what flattening costs across saves.
-//! The cases that claim a memory bound run in a **child process under `ulimit -v 3000000`**, as `odg_memory.rs` does: a process that is out of memory
+//! What the engine holds beside the drawing an `.odg` save is given, and what flattening costs across saves. The cases that claim a memory bound run in a **child process under `ulimit -v 3000000`**, as `odg_memory.rs` does: a process that is out of memory
 //! aborts, and a child that aborts fails the parent. Each ends as a save or as a refusal in words, never as an abort.
 //!
-//! The inputs are the review's: eight groups of 20,000 rectangles and 175,000 loose ones with four rounds of `shape.format` on the groups (32 commands; the save
-//! aborted with "memory allocation of 1160 bytes failed"), a group of 175,000 members whose members were written six times (aborted), and a save, an undo and a small
-//! edit four times over a group of 175,000 (the pages the index holds alone: aborted); a file of 4,000 rectangles with 3,990 deleted and of 8,000 with 7,990
-//! deleted (refused for "more than 0 bytes"); and 45,000 new rectangles saved and 10,000 more (refused: every save flattened every shape ever flattened).
+//! The inputs: eight groups of 20,000 rectangles and 175,000 loose ones with four rounds of `shape.format` on the groups (32 commands), a group of 175,000 members whose members are written six times, and a save, an undo and a small
+//! edit four times over a group of 175,000 (the pages the index holds alone); a file of 4,000 rectangles with 3,990 deleted and of 8,000 with 7,990
+//! deleted; and 45,000 new rectangles saved and 10,000 more.
 
 #![cfg(target_os = "linux")]
 
@@ -15,9 +13,9 @@ use std::sync::Arc;
 use diacraft_engine::{EngineError, Session};
 use serde_json::json;
 
-use crate::odg_build::{Dir, Drawing};
-use crate::odg_file::{assert_reopens_as_saved, assert_saves_again_as_no_edit, save};
+use crate::io::formats::odgfile::odg_file::{assert_reopens_as_saved, assert_saves_again_as_no_edit, save};
 use crate::run;
+use crate::support::odg_build::{Dir, Drawing};
 
 const SCENARIO: &str = "ODG_ENGINE_HOLD_SCENARIO";
 
@@ -55,6 +53,7 @@ fn grouped_many(groups: usize, each: usize, top: usize) -> Vec<u8> {
 }
 
 /// Every member of the first group written, as a command that edits what a group holds does.
+#[expect(clippy::cast_precision_loss, reason = "the test's round number is a small count, exact in f64")]
 fn edit_members(s: &mut Session, round: usize) {
     s.edit("Test edit", |doc| {
         let page = Arc::make_mut(doc.pages.get_mut(0).unwrap());
@@ -79,7 +78,7 @@ fn how(result: &Result<serde_json::Value, EngineError>) -> String {
         Ok(v) => format!("saved(edited={})", v["edited"]),
         Err(e) => {
             let text = e.to_string();
-            if text.contains("of memory") || text.contains("past a limit") || text.contains("more memory than a save may") {
+            if text.contains("of memory") || text.contains("past a limit") || text.contains("memory than a save may") {
                 format!("refused(memory, {})", text.chars().take(160).collect::<String>())
             } else {
                 format!("refused({text})")
@@ -131,7 +130,7 @@ fn child() {
             s.execute("file.save", &json!({}))
         }
         // The members written and saved (the index holds the saved pages), the save undone and a small edit made (it drops the redo steps), and then the members
-        // written `edits` times more: the pages of the save are held by the index alone, and the review's input (four of them aborted).
+        // written `edits` times more: the pages of the save are held by the index alone.
         "saved_pages" => {
             let inner: String = (0..175_000).map(rect).collect();
             let outer: String = (175_000..350_000).map(rect).collect();
@@ -159,7 +158,7 @@ fn child() {
 /// Runs the child's `scenario` under `ulimit -v 3000000` and gives what it printed.
 fn run_child(scenario: &str, edits: usize) -> String {
     let exe = std::env::current_exe().expect("the path of this test binary");
-    let script = "ulimit -v 3000000 && exec \"$0\" --exact odg_hold::child --ignored --nocapture --test-threads=1";
+    let script = "ulimit -v 3000000 && exec \"$0\" --exact io::formats::odgfile::odg_hold::child --ignored --nocapture --test-threads=1";
     let out = Command::new("/bin/sh")
         .arg("-c")
         .arg(script)
@@ -170,8 +169,8 @@ fn run_child(scenario: &str, edits: usize) -> String {
         .expect("run /bin/sh");
     let (stdout, stderr) = (String::from_utf8_lossy(&out.stdout).into_owned(), String::from_utf8_lossy(&out.stderr).into_owned());
     assert!(
-        out.status.success(),
-        "the child `{scenario}` ({edits} edits) aborted, or its assertion failed: {:?}\nstdout:\n{stdout}\nstderr:\n{stderr}",
+        out.status.success() && stdout.contains("1 passed"),
+        "the child `{scenario}` ({edits} edits) aborted, ran no test or failed an assertion: {:?}\nstdout:\n{stdout}\nstderr:\n{stderr}",
         out.status
     );
     let line = stdout.lines().find(|l| l.starts_with("RESULT")).unwrap_or("no RESULT line").to_owned();
@@ -179,15 +178,14 @@ fn run_child(scenario: &str, edits: usize) -> String {
     line
 }
 
-/// **Group members are counted**: eight groups of 20,000 and 175,000 loose rectangles, `shape.format` on each group four rounds over, the review's
-/// 32 commands. The save aborted at three rounds' margin; it is a save or a refusal in words.
+/// **Group members are counted**: eight groups of 20,000 and 175,000 loose rectangles, `shape.format` on each group four rounds over, 32 commands. It is a save or a refusal in words.
 #[test]
 fn a_save_after_four_rounds_of_formatting_eight_groups_of_20000_ends_as_a_save_or_a_refusal_and_does_not_abort() {
     let line = run_child("format_groups", 4);
     assert!(line.contains("class=saved") || line.contains("class=refused(memory"), "{line}");
 }
 
-/// **The members of one group are counted**: a group of 175,000 members written six times (four peaked at exactly the limit, six aborted).
+/// **The members of one group are counted**: a group of 175,000 members written six times.
 #[test]
 fn a_save_after_six_edits_of_every_member_of_a_group_of_175000_ends_as_a_save_or_a_refusal_and_does_not_abort() {
     let line = run_child("group", 6);
@@ -202,7 +200,7 @@ fn a_save_an_undo_a_small_edit_and_four_more_writes_of_a_group_of_175000_ends_as
 }
 
 /// **A mass delete does not make the save impossible**: 4,000 rectangles with 3,990 deleted in one command, and 8,000 with 7,990 deleted in two. Each is
-/// saved, and the file read again is the drawing. The history is priced by what the shapes held, and the refusal that said "more than 0 bytes" never comes.
+/// saved, and the file read again is the drawing. The history is priced by what the shapes held, and a refusal never names a limit of nothing.
 #[test]
 fn a_file_of_rectangles_with_nearly_all_deleted_saves_and_a_refusal_never_names_a_limit_of_nothing() {
     for (n, keep) in [(4_000usize, 10usize), (8_000, 10)] {
@@ -223,10 +221,8 @@ fn a_file_of_rectangles_with_nearly_all_deleted_saves_and_a_refusal_never_names_
     }
 }
 
-/// **A save does not flatten what an earlier save flattened**: 35,000 new rectangles saved, then 10,000 more, and both saves are made (the second was
-/// refused with "save after adding fewer", advice that could not work: every save flattened every shape ever flattened, and the budget held the sum). The shapes
-/// the first save flattened are given again, at a step each, and the file read again holds all 45,000. **It was 45,000 and then 10,000 until a later change** (
-/// the `.odg` model at 64 bytes an item, where it was 54), whose gate refuses the second save of those (more than the 2,766 MiB a save may hold).
+/// **A save does not flatten what an earlier save flattened**: 35,000 new rectangles saved, then 10,000 more, and both saves are made. The shapes
+/// the first save flattened are given again, at a step each, and the file read again holds all 45,000. The gate holds the `.odg` model at 64 bytes an item (more than the 2,766 MiB a save may hold is refused).
 #[test]
 fn rectangles_added_after_a_save_of_35000_are_saved_too_and_the_first_are_given_again_and_not_flattened_again() {
     let dir = Dir::new();

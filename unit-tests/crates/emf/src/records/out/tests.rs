@@ -1,3 +1,4 @@
+use super::*;
 
 #[test]
 fn points_are_charged_to_their_cap() {

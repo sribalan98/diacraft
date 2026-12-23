@@ -196,7 +196,7 @@ fn ui_inspect_keeps_the_whole_notice() {
 #[test]
 #[ignore = "writes a picture of the refusal note's tooltip to KILO_REFUSALNOTE_SHOTS, for a person to look at"]
 fn a_look_at_the_tooltip_of_a_long_refusal_note() {
-    use crate::stencils::{Textures, paint, save_png};
+    use crate::stencils::stencils::{Textures, paint, save_png};
     let dir = std::path::PathBuf::from(std::env::var_os("KILO_REFUSALNOTE_SHOTS").expect("KILO_REFUSALNOTE_SHOTS names the folder to write to"));
     let textures = Textures::default();
     let (session, list) = refused_session();

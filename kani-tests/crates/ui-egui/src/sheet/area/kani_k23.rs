@@ -1,8 +1,7 @@
-//! Kani proofs of group K23 of the 0.2.6-code Kani survey (task), beside the functions of the parent module; written by that group.
-//!
-//! The sizes the sheet area takes in the middle band (`below_sizes`, `beside_sizes`), for a band of **every** width or height an `f32` holds, NaN and both infinities
-//! included: each `clamp` in them has its least under its most and no bound that is no number, so neither function panics; the sheet is never under its least nor over its
-//! most; and the drawing keeps its room (its least and its rulers and tabs) beside the sheet at its most. One macro makes the three harnesses of each function.
+//! Kani proofs of the sizes the sheet area takes in the middle band (`below_sizes`, `beside_sizes`), for a band of **every** width or height an `f32`
+//! holds, NaN and both infinities included: each `clamp` in them has its least under its most and no bound that is no number, so neither function
+//! panics; the sheet is never under its least nor over its most; and the drawing keeps its room (its least and its rulers and tabs) beside the sheet
+//! at its most. One macro makes the three harnesses of each function.
 
 use super::{DRAWING_FRAME, DRAWING_MIN, SHARE, SHEET_MIN, below_sizes, beside_sizes};
 
@@ -71,6 +70,6 @@ sizes!(
     a_band_with_no_room_gives_the_sheet_beside_its_least,
     the_sheet_beside_at_its_most_leaves_the_drawing_its_room_and_opens_at_45_percent
 );
+
 /// The widest band these harnesses take the sizes of exactly: 2^24 points, where a band less the room the drawing keeps is still a whole `f32`. A screen is some thousands.
 const EXACT_BAND: f32 = 16_777_216.0;
-

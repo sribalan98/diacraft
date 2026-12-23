@@ -1,32 +1,13 @@
 //! `SETF`: the call that writes a formula into another cell.
 //!
-//! **A `SETF` writes when its cell is worked out, as the pages say** (2026-11-17: documented behaviour wins over earlier rulings of
-//! ours; it takes this over, which had a recalculation write nothing). The old reading is kept as a setting, [`SetfMode::Inert`].
-//!
-//! * **The call** is 0, and asks for the write it names: the cell it names and the formula it gives. The target is `GETREF(cell)` or a string that names
-//!   a cell; anything else is an error (`#VALUE!`), a cell found nowhere is `#REF!`, and a formula that does not parse is `#VALUE!`
-//!   and leaves the target as it was. The formula is the text of the second argument's result, a number printed in its unit, and a blank one writes nothing.
-//! * **The target is not read**. The cell a `GETREF` names is located and written: nothing
-//!   works its formula out for the call, a change to it does not run the call, and what its formula reads, costs or goes round in is none of the call's. A reference to
-//!   the same cell anywhere else in the formula (`SETF(GETREF(User.N),User.N+1)`) is a read like any other (`facts.rs`).
-//! * **A call's write is asked for by the cell that holds it, worked out as itself**. The call keeps its write with the result of the cell it is
-//!   worked out in (`CellEval::setf`: the cell's own formula's calls, and those an `EVALCELL` or a string read as a formula in it reaches), and the write is queued
-//!   by [`ask`] when that cell is worked out *as itself* ([`Evaluator::evaluate_cell`]): because an input it reads changed, because a pass works every cell out, or
-//!   because a dynamic call (`EVALCELL`) works the formula out. A formula that reads the cell's value (0) works the cell out in place for that value and asks for
-//!   nothing, so a cell worked out for some other input (`Go + Width` after `Width` changed) does not make `Go` write over a person's value at its target. A cell
-//!   that is dirty is worked out once, in place or as itself, and asks once however many cells read it or times it is asked for in one pass.
-//! * **The commit makes the writes** ([`settle`]), after the cells it worked out have all been worked out (the queue is performed when the evaluation
-//!   ends), in the order the calls were reached, as writes of origin [`WriteOrigin::Setf`] (the formula becomes the cell's own, and no guard stops it). Of
-//!   the calls that name one cell the last wins, and a call whose target holds the text already writes nothing, which is how a `SETF` that is worked out again by
-//!   the change it made comes to rest. The cells that read what was written are then worked out again, in the same commit, and so on.
-//! * **The loop and work budgets.** At most [`MAX_SETF_WRITES`] formulas are written in one commit and at most [`MAX_SETF_ROUNDS`] rounds of working out again are
-//!   made, so a `SETF` that sets itself off (a counter, two cells that write each other, a chain of cells that each write the next) ends there, and every
-//!   round is charged to the commit's own [`Budget`]; a call past either cap, and one past [`MAX_SETF_QUEUED`] in one pass, is dropped and counted in the report.
-//!   A commit whose budget ran out makes no `SETF` write: a run cut short is no result to act on.
-//! * **Where it does not write.** The evaluator holds the document and never changes it; only the commits above make writes. The comparison with a file's saved
-//!   values ([`crate::recalc_all`]), the dry run of a typed formula ([`crate::evaluate_text`]) and the work of the document before an edit write nothing: the first
-//!   and the last take [`SetfMode::Inert`], the dry run drops the queue. An action cell is never worked out by any of them: only a person or a program that
-//!   chooses its item runs it, and `action.rs` is the way.
+//! A `SETF` writes when its cell is worked out ([`SetfMode::Perform`]), as `docs/commands/sheet.md`, "SETF in a recalculation", says, and its value is 0.
+//! The cell its `GETREF` names is located and written, never read. The write rides with the
+//! result of the cell the call is worked out in (`CellEval::setf`), and [`ask`] queues it only when that cell is worked out *as itself*
+//! ([`Evaluator::evaluate_cell`]): a formula that reads the cell's value asks for nothing, so a cell worked out for some other input does not write over a
+//! person's value at its target. The commit makes the writes once its cells are all worked out ([`settle`], [`WriteOrigin::Setf`]), within
+//! [`MAX_SETF_WRITES`], [`MAX_SETF_ROUNDS`] and [`MAX_SETF_QUEUED`]. The evaluator never changes the document: the oracle ([`crate::recalc_all`]) and the
+//! work of the document before an edit take [`SetfMode::Inert`], the dry run ([`crate::evaluate_text`]) drops the queue, and an action cell runs only through
+//! `action.rs`.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -35,12 +16,13 @@ use diacraft_doc::{Cell, CellAddr, CellClass, CellEdit, Document, FormulaSlot, L
 use diacraft_formula::{Call, Expr, Formula, Number};
 use diacraft_units::{Unit, parse_unit};
 
-use crate::cells::CellEval;
-use crate::commit::CommitReport;
+use crate::eval::reading::cells::CellEval;
+use crate::eval::values::strnum::format_number;
+use crate::eval::values::value::{CellError, Value};
 use crate::eval::{Budget, CellAddress, EvalCtx, Evaluator, SetfMode, Site};
+use crate::propagate::commit::CommitReport;
+use crate::propagate::commit_memory::CommitMemory;
 use crate::rules::{BAD_ARGUMENT_ERROR, LOOP_ERROR, MAX_SETF_QUEUED, MAX_SETF_ROUNDS, MAX_SETF_WRITES};
-use crate::strnum::format_number;
-use crate::value::{CellError, Value};
 
 /// One write a `SETF` call asks for: the cell, and the formula to give it.
 #[derive(Clone, Debug)]
@@ -63,7 +45,7 @@ pub(crate) struct OpenCalls {
 }
 
 /// What a commit's rerun of the cells a round changed gives back: its report, and the effects it queued.
-pub(crate) type Rerun<'a> = dyn FnMut(&mut Document, &Budget, Vec<(SheetRef, CellAddr)>) -> (CommitReport, Vec<SetfEffect>) + 'a;
+pub(crate) type Rerun<'a> = dyn FnMut(&mut Document, &Budget, &mut CommitMemory, Vec<(SheetRef, CellAddr)>) -> (CommitReport, Vec<SetfEffect>) + 'a;
 
 /// `SETF(target, value)`: 0, and the write queued under [`SetfMode::Perform`]. See the module documentation.
 pub(crate) fn setf(ev: &mut Evaluator<'_, '_>, site: &Site<'_>) -> Value {
@@ -302,9 +284,16 @@ pub(crate) fn perform(doc: &mut Document, effects: Vec<SetfEffect>, left: &mut u
 }
 
 /// Makes the `SETF` writes a commit's working-out queued, works out again what they changed with `rerun`, and goes on while that queues more, within the loop
-/// budget ([`MAX_SETF_WRITES`] writes, [`MAX_SETF_ROUNDS`] rounds) and the work budget (`budget`, less what the commit has taken). Everything the rounds do is added to
-/// `report`.
-pub(crate) fn settle(doc: &mut Document, budget: &Budget, mut effects: Vec<SetfEffect>, report: &mut CommitReport, rerun: &mut Rerun<'_>) {
+/// budget ([`MAX_SETF_WRITES`] writes, [`MAX_SETF_ROUNDS`] rounds), the work budget (`budget`, less what the commit has taken) and the memory the commit has left
+/// (`memory`). Everything the rounds do is added to `report`.
+pub(crate) fn settle(
+    doc: &mut Document,
+    budget: &Budget,
+    mut effects: Vec<SetfEffect>,
+    report: &mut CommitReport,
+    memory: &mut CommitMemory,
+    rerun: &mut Rerun<'_>,
+) {
     let mut writes_left = MAX_SETF_WRITES;
     let mut rounds = 0_usize;
     while !effects.is_empty() {
@@ -319,12 +308,12 @@ pub(crate) fn settle(doc: &mut Document, budget: &Budget, mut effects: Vec<SetfE
         if changed.is_empty() {
             return;
         }
-        let left = Budget { steps: budget.steps.saturating_sub(report.stats.steps), bytes: budget.bytes };
+        let left = Budget { steps: budget.steps.saturating_sub(report.stats.steps), bytes: memory.left() };
         if left.steps == 0 {
             report.budget_exhausted = true;
             return;
         }
-        let (mut next, more) = rerun(doc, &left, changed);
+        let (mut next, more) = rerun(doc, &left, memory, changed);
         if writes_left == 0 {
             // Every write is made: what the cells worked out again reach is the calls already dropped, and is not counted a second time.
             next.setf_dropped = 0;

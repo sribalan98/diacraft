@@ -16,11 +16,11 @@ use diacraft_opc::{Limits, Package};
 use diacraft_testkit::package::{PageSpec, Pkg, VsdxBuilder, shape, shape_with};
 use serde_json::json;
 
-use crate::connect_walkglue::{cell_tag, connect_row, page_part, written};
-use crate::connect_whole::{box_of, end_at, on_outline, reopened};
-use crate::drawio_paste::{RICH, model, paste, shapes_of};
-use crate::edit::doc;
-use crate::edit_foreign::Dir;
+use crate::draw::connect::connectors::connect_walkglue::{cell_tag, connect_row, page_part, written};
+use crate::draw::connect::connectors::connect_whole::{box_of, end_at, on_outline, reopened};
+use crate::draw::shapes::edit::doc;
+use crate::draw::shapes::edit_foreign::Dir;
+use crate::io::formats::drawiofile::drawio_paste::{RICH, model, paste, shapes_of};
 use crate::{blank_session, check_session, run};
 
 /// The formula of the begin's cells and of the end's.
@@ -241,7 +241,7 @@ fn assert_first_page_dressed(xml: &str, before: &str) {
 }
 
 /// The names of the parts that differ between the two packages, added and removed ones included.
-fn changed_parts(before: &[u8], after: &[u8]) -> Vec<String> {
+pub(crate) fn changed_parts(before: &[u8], after: &[u8]) -> Vec<String> {
     let (before, after) = (parts(before), parts(after));
     let mut names: Vec<String> = before.keys().chain(after.keys()).filter(|n| before.get(*n) != after.get(*n)).cloned().collect();
     names.sort();
@@ -379,7 +379,11 @@ fn undo_after_the_save_and_a_save_again_still_writes_the_formulas() {
     unrelated_edit(&mut s);
     run(&mut s, "file.save", json!({}));
     run(&mut s, "edit.undo", json!({}));
-    assert_eq!(*doc(&s), crate::native_common::with_time_of(before, doc(&s)), "undo is the drawing before the edit, but for the time of the save");
+    assert_eq!(
+        *doc(&s),
+        crate::support::native_common::with_time_of(before, doc(&s)),
+        "undo is the drawing before the edit, but for the time of the save"
+    );
     assert!(s.is_dirty());
     run(&mut s, "file.save", json!({}));
     let xml = page_part(&std::fs::read(&path).unwrap());

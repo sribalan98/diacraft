@@ -1,6 +1,9 @@
 //! Labels: their text, how it is set and where it stands.
 
 mod html;
+mod letters;
+
+pub use letters::Letters;
 
 use diacraft_color::Rgba;
 use diacraft_container::text::turns_text_round;
@@ -11,7 +14,6 @@ use crate::error::Error;
 use crate::limits::{MAX_LABEL_CHARS, MAX_SIZE};
 use crate::look::Point;
 use crate::notes::{Notes, class};
-use crate::ns::At;
 use crate::value::{colour, coordinate, flag, real, trimmed};
 
 /// Families that name no face: the program that draws them puts the usual one of the computer there.
@@ -93,10 +95,10 @@ impl Label {
 }
 
 /// The label of `owner` among its `labels`: the first that has a text. Each other one with a text is counted.
-pub(crate) fn read(labels: &[At<'_>], owner: Owner<'_>, notes: &mut Notes) -> Option<Label> {
+pub(crate) fn read(labels: &[&El], owner: Owner<'_>, notes: &mut Notes) -> Option<Label> {
     let mut found = None;
-    for el in labels {
-        if el.attr("hasText").and_then(flag) == Some(false) || is_blank(el.el) {
+    for &el in labels {
+        if el.attr("hasText").and_then(flag) == Some(false) || is_blank(el) {
             continue;
         }
         if found.is_some() {
@@ -115,8 +117,8 @@ pub(crate) fn hold(label: Option<&Label>, budget: &mut Budget) -> Result<(), Err
     budget.text(label.lines.iter().map(|line| line.len().saturating_add(LINE_BYTES)).fold(family, usize::saturating_add))
 }
 
-fn one(el: &At<'_>, owner: Owner<'_>, notes: &mut Notes) -> Option<Label> {
-    let text = text(el.el);
+fn one(el: &El, owner: Owner<'_>, notes: &mut Notes) -> Option<Label> {
+    let text = text(el);
     let text = if html::is_html(&text) {
         notes.add(class::LABEL_HTML_AS_TEXT, owner.id);
         html::text(&text)
@@ -171,7 +173,7 @@ fn lines(text: &str, owner: &str, notes: &mut Notes) -> Option<Vec<String>> {
 }
 
 /// Where the file puts the label of a node: at one of the places inside it, or where the label's own box is. One that is outside and gives no box is counted.
-fn place(el: &At<'_>, owner: Owner<'_>, notes: &mut Notes) -> Place {
+fn place(el: &El, owner: Owner<'_>, notes: &mut Notes) -> Place {
     match el.attr("modelName") {
         None | Some("internal") => {
             let Some(position) = el.attr("modelPosition") else { return Place::default() };
@@ -201,13 +203,13 @@ fn place(el: &At<'_>, owner: Owner<'_>, notes: &mut Notes) -> Place {
 }
 
 /// The middle of the box of label `el`, whose corner is measured from that of a node of `size`, from the middle of the node. `None` for a label with no box.
-fn middle(el: &At<'_>, size: (f64, f64)) -> Option<Point> {
+fn middle(el: &El, size: (f64, f64)) -> Option<Point> {
     let number = |name: &str| coordinate(el.attr(name)?);
     let along = |corner: f64, length: f64, size: f64| corner + (length - size) * 0.5;
     Some((along(number("x")?, number("width")?, size.0), along(number("y")?, number("height")?, size.1)))
 }
 
-fn align(el: &At<'_>, notes: &mut Notes) -> Option<Align> {
+fn align(el: &El, notes: &mut Notes) -> Option<Align> {
     let name = el.attr("alignment")?;
     let found = match name {
         "left" => Some(Align::Left),
@@ -221,7 +223,7 @@ fn align(el: &At<'_>, notes: &mut Notes) -> Option<Align> {
     found
 }
 
-fn letters(el: &At<'_>, notes: &mut Notes) -> Letters {
+fn letters(el: &El, notes: &mut Notes) -> Letters {
     let size = el.attr("fontSize").and_then(|text| {
         let size = size(text);
         if size.is_none() {
@@ -263,7 +265,7 @@ fn size(text: &str) -> Option<f64> {
 }
 
 /// The colour attribute `name` of `el`, when it has one and `shown` does not say that it is not drawn.
-fn shown_colour<'a>(el: &At<'a>, name: &str, shown: &str) -> Option<&'a str> {
+fn shown_colour<'a>(el: &'a El, name: &str, shown: &str) -> Option<&'a str> {
     el.attr(name).filter(|_| el.attr(shown).and_then(flag) != Some(false))
 }
 
@@ -277,7 +279,7 @@ pub(crate) fn checked_colour(name: &str, text: &str, notes: &mut Notes) -> Optio
 }
 
 /// Counts what the drawing has no place for: the border of a label, its turn and its icon.
-fn count_lost(el: &At<'_>, notes: &mut Notes) {
+fn count_lost(el: &El, notes: &mut Notes) {
     if shown_colour(el, "lineColor", "hasLineColor").is_some() {
         notes.add(class::LABEL_STYLE_DROPPED, "lineColor");
     }
@@ -300,4 +302,5 @@ fn count_lost(el: &At<'_>, notes: &mut Notes) {
 }
 
 #[cfg(test)]
+#[path = "../../../unit-tests/crates/graphml/src/label/tests.rs"]
 mod tests;

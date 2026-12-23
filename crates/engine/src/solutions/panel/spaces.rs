@@ -1,17 +1,9 @@
 //! **Which part is in which space**, and what an edit does to that.
 //!
-//! **The truth is the cells.** Nothing keeps a list: a part is in a space when its pin is aimed at it ([`enclosure::aim`]), it is not marked with a conflict, and no part before it in the
-//! page's order is there. A space a part left is therefore free.
-//!
-//! **After an edit** of a page, in the edit's own undo step:
-//! 1. A part that was in a space of an enclosure the edit moved, and that the edit did not move, moves with it by the same distance. An enclosure that is resized or deleted
-//!    carries nothing.
-//! 2. The parts that stood in a space before the edit and still do keep it, first and in the page's order. Then the others that are aimed at a space take theirs one after another, from the
-//!    back of the page to the front (the order for a paste): the place it is aimed at when it is free, else the nearest free place of the same enclosure ([`nearest`]), else none,
-//!    and then the part stays where it was put with `User.Conflict` 1. A part marked so before, which the edit did not move, stays marked until it is moved onto a free space.
-//! 3. A part in a space is put on its middle; a part aimed at none, and one whose enclosure is gone, is in none and is not marked.
-//!
-//! A part whose pin a `GUARD` protects is never moved: it holds the space it is aimed at when that is free, and is marked when it is not.
+//! **The truth is the cells.** Nothing keeps a list: a part is in a space when its pin is aimed at it (`enclosure::aim`), it is not marked with a
+//! conflict, and no part before it in the page's order is there, so a space a part left is free. What an edit does to the parts of a page, in its own
+//! undo step, is `Plan`'s. A part whose pin a `GUARD` protects is never moved: it holds the space it is aimed at when that is free, and is marked
+//! when it is not.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -21,11 +13,11 @@ use diacraft_doc::{CellAddr, CellEdit, CellName, CellWrite, Document, Owner, Row
 use super::enclosure::{Budget, PageParts, Part, Place, Word, aim, read_page, same_point};
 use super::nearest::nearest_free;
 use super::{Edits, listed};
-use crate::draw::read::Reader;
+use crate::draw::Reader;
 use crate::draw::route::P;
 use crate::draw::settle::{settle, settle_cells};
 use crate::draw::shapes::move_each;
-use crate::draw::{Problem, require_shape, shape_mut};
+use crate::draw::{Problem, require_shape_indexed, shape_mut};
 
 /// The enclosure and place a part is in or aimed at.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -56,6 +48,14 @@ enum Fate {
     Loose,
 }
 
+/// What the rules decide for the parts of a page, before anything is written. **After an edit** of a page, in the edit's own undo step:
+/// 1. A part that was in a space of an enclosure the edit moved, and that the edit did not move, moves with it by the same distance. An
+///    enclosure that is resized or deleted carries nothing.
+/// 2. The parts that stood in a space before the edit and still do keep it, first and in the page's order. Then the others that are aimed at a space
+///    take theirs one after another, from the back of the page to the front (the order for a paste): the place it is aimed at when it is free,
+///    else the nearest free place of the same enclosure (`nearest`), else none, and then the part stays where it was put with `User.Conflict` 1. A
+///    part marked so before, which the edit did not move, stays marked until it is moved onto a free space.
+/// 3. A part in a space is put on its middle; a part aimed at none, and one whose enclosure is gone, is in none and is not marked.
 #[derive(Debug, Default)]
 struct Plan {
     /// Parts to be on a place.
@@ -63,6 +63,8 @@ struct Plan {
     /// Parts to be marked.
     marked: Vec<u32>,
     notes: Vec<String>,
+}
+
 impl Seats {
     fn free(&self, grid: u32, place: Place) -> bool {
         place.spaces().all(|space| !self.taken.contains_key(&(grid, space)))
@@ -157,9 +159,6 @@ fn spaces_of(place: Place) -> String {
     format!("{} {}", if spaces.len() == 1 { "space" } else { "spaces" }, listed(&spaces))
 }
 
-/// What the rules decide for the parts of a page, before anything is written.
-}
-
 fn plan(old: &PageParts, old_seats: &Seats, now: &PageParts) -> Plan {
     let before: HashMap<u32, &Part> = old.parts.iter().map(|p| (p.id, p)).collect();
     let by_id: HashMap<u32, &Part> = now.parts.iter().map(|p| (p.id, p)).collect();
@@ -235,7 +234,7 @@ fn put_back(doc: &mut Document, before: &Document, page: u32, ids: &[u32]) -> Re
         let Some(old) = before.find_shape(Owner::Page(page), *id).and_then(|at| before.shape(&at)) else { continue };
         let cells: Vec<_> =
             ["PinX", "PinY"].into_iter().map(|name| (CellAddr::direct(name), old.sheet.cells.get(&CellName::new(name)).cloned())).collect();
-        let at = require_shape(doc, page, *id)?;
+        let at = require_shape_indexed(doc, page, *id)?;
         let shape = shape_mut(doc, page, &at.path).ok_or_else(|| Problem::failed("the shape went away"))?;
         let sheet = Arc::make_mut(&mut shape.sheet);
         for (addr, cell) in cells {
@@ -285,7 +284,7 @@ fn apply(doc: &mut Document, before: &Document, page: u32, old: &PageParts, now:
         if mark == part.conflict || !edits.allow(1) {
             continue;
         }
-        let at = require_shape(doc, page, part.id)?;
+        let at = require_shape_indexed(doc, page, part.id)?;
         let addr = CellAddr::in_row("User", None, RowKey::name("Conflict"), "Value");
         let edit = CellEdit::Value(Value::from_text(if mark { "1" } else { "0" }));
         writes.push((SheetRef::Shape(at), CellWrite { addr, edit, origin: WriteOrigin::AutomationForce }));

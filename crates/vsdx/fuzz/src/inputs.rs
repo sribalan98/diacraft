@@ -1,21 +1,14 @@
 //! How the bytes of a target become a package the reader meets.
 //!
-//! Changing the archive's own bytes is stopped by the container's checksums nearly always, and a part of free bytes is not XML: so a target that only did that would explore the archive
-//! reader (which `crates/container/fuzz` already fuzzes) and not the reader above it. **The input is a recipe instead**: one part of a seed package (the plain one or the one that carries
-//! the data of the other format) is replaced by bytes, or has bytes spliced into it, and the package is packed again with right checksums, so the reader meets what a hostile file made by hand
-//! would be. One input in eight is the bytes as they are.
-//!
-//! | byte | meaning |
-//! |---|---|
-//! | 0 | a value that is 7 modulo 8 says the rest is the package, as it is |
-//! | 1 | bit 0: the seed (0 plain, 1 carried); bit 1: 0 replaces the part, 1 splices into it (2 bytes where, 2 bytes how many to cut, the rest is put there); the other six bits: the part, by place |
-//! | 2 | the pool of a second read: 0 none, else this many 4 KiB beside what the read holds |
-//! | the rest | the replacement or the splice: **a byte below 48 is one of [`SNIPPETS`]** (a tag, an entity, a namespace, a number at an edge, the carrier's words), any other byte is itself, so a short input is already XML that changes what the reader sees |
+//! Changing the archive's own bytes is stopped by the container's checksums nearly always, and a part of free bytes is not XML: so a target that only
+//! did that would explore the archive reader (which `crates/container/fuzz` already fuzzes) and not the reader above it. **The input is a recipe
+//! instead** ([`input`]): one part of a seed package is replaced by bytes, or has bytes spliced into it, and the package is packed again with right
+//! checksums, so the reader meets what a hostile file made by hand would be.
 
 use crate::seeds::{SHAPE_DATA_SETS_PART, pack, seeds};
 
 /// Fragments that change what an XML reader sees: a tag, an entity, a namespace, a quote, a number at an edge, and the words of the carrier's items. The first 40 are those of the proptest
-/// properties of `tests/it/fuzz.rs`.
+/// properties of `integration-tests/crates/vsdx/it/read/reader/fuzz.rs`.
 pub const SNIPPETS: [&str; 48] = [
     "<",
     ">",
@@ -90,7 +83,8 @@ pub struct Input {
     pub carried: bool,
 }
 
-/// Puts the rest of `payload` (as [`expand`] makes it) into `part` where its first four bytes say, taking out as many bytes as they say.
+/// Puts the rest of `payload` (as [`expand`] makes it) into `part` where its first four bytes say, taking out as many bytes as they say: two bytes
+/// where, two bytes how many to cut.
 fn splice(part: &mut Vec<u8>, payload: &[u8]) {
     let (head, insert) = payload.split_at(payload.len().min(4));
     let insert = expand(insert);
@@ -114,7 +108,12 @@ pub fn shape_data_sets_input(data: &[u8]) -> Option<Vec<u8>> {
     Some(pack(&items))
 }
 
-/// The package a target's bytes make, or `None` when they are too short to say.
+/// The package a target's bytes make, or `None` when they are too short to say. One input in eight is the bytes as they are: a first byte that is 7
+/// modulo 8 says the rest is the package. Else the second byte says what changes: bit 0 the seed (0 the plain one, 1 the one that carries the data of
+/// the other format), bit 1 whether the rest replaces the part (0) or is spliced into it (1, by [`splice`]), and the other six bits the part, by
+/// place. The third byte is the pool of a second read: 0 none, else this many 4 KiB beside what the read holds. The rest is the replacement or the
+/// splice: **a byte below 48 is one of [`SNIPPETS`]** (a tag, an entity, a namespace, a number at an edge, the carrier's words), any other byte is
+/// itself, so a short input is already XML that changes what the reader sees.
 pub fn input(data: &[u8]) -> Option<Input> {
     let (&first, rest) = data.split_first()?;
     if first % 8 == 7 {

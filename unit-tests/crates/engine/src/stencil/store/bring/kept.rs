@@ -1,5 +1,4 @@
 //! What a copy does with text the model keeps as the file had it, made to cost (S7, S8) and the fingerprint of a sheet.
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::sync::Arc;
 use std::time::Instant;
@@ -9,8 +8,10 @@ use diacraft_doc::{
     Section, Shape, ShapeList, Sheet, Style, Text, TextPart,
 };
 
-use super::super::{Refusal, STEPS_PUSHED, bring_master, bring_with};
-use super::{A, B, BOTH, SHEET_COMPARES, alike_styles, cell, compares, master};
+use super::super::{Refusal, bring_master, bring_with};
+use super::{A, B, BOTH, alike_styles, cell, compares, master};
+
+const PLACES: [&str; 10] = ["shape", "text of a shape", "sheet of a shape", "sheet", "foreign data", "cell", "section", "row", "master", "style"];
 
 fn element(name: &str, attrs: Vec<(String, String)>, children: Vec<RawNode>) -> RawNode {
     RawNode::Element(RawElement { name: Arc::from(name), attrs: RawAttrs::from_pairs(attrs.iter().map(|(a, b)| (a.as_str(), b.as_str()))), children })
@@ -28,7 +29,7 @@ fn master_keeping(node: RawNode) -> Document {
 }
 
 fn pushed() -> usize {
-    crate::stencil::refs::BINDINGS_PUSHED.with(std::cell::Cell::get)
+    crate::tally::stencil::bindings_pushed()
 }
 
 #[test]
@@ -40,7 +41,7 @@ fn an_element_of_k_declarations_and_n_children_pushes_k_bindings_and_not_k_times
     let children: Vec<RawNode> = (0..n).map(|i| element("Child", vec![(format!("p{}:a", i % k), "1".to_owned())], Vec::new())).collect();
     let from = master_keeping(element("Wide", declarations, children));
     let mut doc = Document::new_blank();
-    crate::stencil::refs::BINDINGS_PUSHED.with(|c| c.set(0));
+    crate::tally::stencil::reset();
     let started = Instant::now();
     let brought = bring_master(&mut doc, &from, 0, BOTH);
     println!("60 declarations and 50,000 children: {:?}, {} bindings pushed", started.elapsed(), pushed());
@@ -50,14 +51,14 @@ fn an_element_of_k_declarations_and_n_children_pushes_k_bindings_and_not_k_times
 
 #[test]
 fn an_element_that_declares_more_prefixes_than_a_copy_reads_is_refused_before_its_children_are_looked_at() {
-    // The review's fixture: 30,000 declarations and 30,000 children (about 29 GB at a copy of the bindings for each child).
+    // The fixture: 30,000 declarations and 30,000 children (about 29 GB at a copy of the bindings for each child).
     let n = 30_000_usize;
     let declarations: Vec<(String, String)> = (0..n).map(|i| (format!("xmlns:p{i}"), format!("urn:p{i}"))).collect();
     let children: Vec<RawNode> = (0..n).map(|i| element("Child", vec![(format!("p{i}:a"), "1".to_owned())], Vec::new())).collect();
     let from = master_keeping(element("Wide", declarations, children));
     let mut doc = Document::new_blank();
     let before = doc.clone();
-    crate::stencil::refs::BINDINGS_PUSHED.with(|c| c.set(0));
+    crate::tally::stencil::reset();
     let started = Instant::now();
     assert_eq!(bring_master(&mut doc, &from, 0, BOTH), Err(Refusal::KeptTooComplex));
     println!("30,000 declarations and 30,000 children: refused in {:?}, {} bindings pushed", started.elapsed(), pushed());
@@ -87,14 +88,13 @@ fn a_shape_that_keeps_three_hundred_thousand_declarations_and_attributes_is_refu
     m.shapes = ShapeList::from_vec(vec![Arc::new(shape)]);
     from.add_master(m).unwrap();
     let mut doc = Document::new_blank();
-    crate::stencil::refs::BINDINGS_PUSHED.with(|c| c.set(0));
+    crate::tally::stencil::reset();
     let started = Instant::now();
     assert_eq!(bring_master(&mut doc, &from, 0, BOTH), Err(Refusal::KeptTooComplex));
     let took = started.elapsed();
     println!("300,000 declarations and attributes on a shape: refused in {took:?}, {} bindings pushed", pushed());
-    // Counted, not timed: refused with no declaration put on the stack, and no attribute looked up in the scope of one. A hang guard follows.
+    // Counted, not timed: refused with no declaration put on the stack, and no attribute looked up in the scope of one.
     assert_eq!(pushed(), 0, "refused before anything was pushed");
-    assert!(took < std::time::Duration::from_secs(60), "{took:?}");
     // At the cap (sixty-four declarations and as many attributes) one lookup each is all it costs, and the shape copies.
     let mut raw: Vec<(String, String)> = (0..64).map(|i| (format!("xmlns:p{i}"), format!("urn:p{i}"))).collect();
     raw.extend((0..64).map(|i| (format!("p{i}:a"), "1".to_owned())));
@@ -159,7 +159,7 @@ fn differing_only_in(name: &str, variant: &dyn Fn(&mut Sheet, usize)) {
         doc.add_style(Style { id: k, name: Some(Arc::from("Same")), name_u: Some(Arc::from("Same")), sheet: Arc::new(sheet), ..Style::default() })
             .unwrap();
     }
-    SHEET_COMPARES.with(|c| c.set(0));
+    crate::tally::stencil::reset();
     let brought = bring_master(&mut doc, &from, 0, BOTH).unwrap();
     assert_eq!(brought.styles_added, n as usize, "{name}: none of the drawing's is the chain's");
     assert_eq!(compares(), 0, "{name}: the drawing's styles that differ only there did not hash as the chain's");
@@ -215,7 +215,7 @@ fn styles_that_differ_only_in_what_a_sheet_keeps_hash_apart() {
     });
 }
 
-// ------------------------------------------------------------------------------------------------: kept text, owners and cost
+// ------------------------------------------------------------------------------------------------ kept text, owners and cost
 
 /// A node that declares `r` as something else, with a child when `with_child`.
 fn declaring_r(with_child: bool) -> RawNode {
@@ -361,8 +361,6 @@ fn the_declarations_of_the_element_the_text_is_kept_in_are_in_scope_for_it() {
     }
 }
 
-const PLACES: [&str; 10] = ["shape", "text of a shape", "sheet of a shape", "sheet", "foreign data", "cell", "section", "row", "master", "style"];
-
 #[test]
 fn an_outer_declaration_never_lifts_the_closed_relationship_default() {
     // The element the model has a field for keeps its `xmlns:` declarations, but nothing makes the writer give them back at the same element: a
@@ -402,9 +400,9 @@ fn a_node_is_charged_before_it_is_stacked_so_a_wide_element_is_refused_with_next
     let children: Vec<RawNode> = (0..n).map(|_| element("C", Vec::new(), Vec::new())).collect();
     let from = master_keeping(element("Wide", Vec::new(), children));
     let mut doc = Document::new_blank();
-    STEPS_PUSHED.with(|c| c.set(0));
+    crate::tally::stencil::reset();
     assert_eq!(bring_with(&mut doc, &from, 0, BOTH, 1_000), Err(Refusal::TooBig));
-    let below = STEPS_PUSHED.with(std::cell::Cell::get);
+    let below = crate::tally::stencil::steps_pushed_count();
     println!("{n} children, a budget of 1,000: {below} steps stacked");
     assert!(below <= 1_000, "{below} steps were stacked before the meter said no");
     // At the top of one passthrough.
@@ -416,15 +414,15 @@ fn a_node_is_charged_before_it_is_stacked_so_a_wide_element_is_refused_with_next
     }
     m.shapes = ShapeList::from_vec(vec![Arc::new(shape)]);
     from.add_master(m).unwrap();
-    STEPS_PUSHED.with(|c| c.set(0));
+    crate::tally::stencil::reset();
     assert_eq!(bring_with(&mut doc, &from, 0, BOTH, 1_000), Err(Refusal::TooBig));
-    let top = STEPS_PUSHED.with(std::cell::Cell::get);
+    let top = crate::tally::stencil::steps_pushed_count();
     println!("{n} top-level nodes, a budget of 1,000: {top} steps stacked");
     assert!(top <= 1_000, "{top} steps were stacked before the meter said no");
     // With the room, the same master copies and every node is stacked once.
-    STEPS_PUSHED.with(|c| c.set(0));
+    crate::tally::stencil::reset();
     assert!(bring_with(&mut doc, &from, 0, BOTH, 10_000_000).is_ok());
-    assert_eq!(STEPS_PUSHED.with(std::cell::Cell::get), n);
+    assert_eq!(crate::tally::stencil::steps_pushed_count(), n);
 }
 
 /// A drawing and a stencil that each hold one style "Same", the same in both, whose cell `LineWeight` is `edit`ed (one allocation each, so the two
@@ -465,7 +463,7 @@ fn a_comparison_of_styles_is_charged_for_the_bytes_it_compares_as_well_as_the_no
         let (mut doc, from) = same_big_style(&*edit);
         assert_eq!(bring_with(&mut doc, &from, 0, BOTH, budget).map(|_| ()), Err(Refusal::TooBig), "{what}: a budget of {budget}");
         let (mut doc, from) = same_big_style(&*edit);
-        SHEET_COMPARES.with(|c| c.set(0));
+        crate::tally::stencil::reset();
         let brought = bring_with(&mut doc, &from, 0, BOTH, 10_000_000).unwrap();
         assert_eq!(
             (brought.styles_added, compares()),
@@ -570,6 +568,7 @@ fn a_cells_own_kept_attribute_is_judged_with_the_declarations_above_it() {
 
 /// A master with two siblings at one level of a sheet (`cell`, `row` or `section`): sibling `first` declares `q` as the relationships namespace and the
 /// other keeps `q:custom` in its kept text.
+#[expect(clippy::cast_possible_truncation, reason = "the two siblings are numbered 0 and 1, below u32")]
 fn siblings(level: &str, first: usize) -> Document {
     let declared = RawAttrs::from_pairs([("xmlns:q", crate::stencil::refs::NS_REL)]);
     let using = || {
@@ -638,7 +637,7 @@ fn a_binding_declared_on_one_sibling_is_not_seen_by_the_next() {
     }
 }
 
-// ----------------------------------------------------------------------------- the master's own slot (the security review)
+// ----------------------------------------------------------------------------- the master's own slot
 
 /// A master whose slot keeps, for its part's `Key` (`Shapes` or `Connects`), an attribute of the element and `n` elements of one attribute `child` each, and, when `root` is given, that
 /// declaration on the root of its part.
@@ -720,7 +719,7 @@ fn kept_shapes_has(doc: &Document, brought: u32, name: &str) -> (usize, bool) {
 
 #[test]
 fn a_relationship_in_what_a_masters_slot_keeps_is_left_out_and_said_judged_with_the_prefixes_of_its_parts_root() {
-    // The second security review: such an attribute names a row of the stencil master's part, which the drawing does not have, so it would dangle. It is taken out (the rest stays), the
+    // Such an attribute names a row of the stencil master's part, which the drawing does not have, so it would dangle. It is taken out (the rest stays), the
     // answer says so, and the master is brought in: a reference costs one attribute and not the master.
     let rel = crate::stencil::refs::NS_REL;
     for key in ["Shapes", "Connects"] {

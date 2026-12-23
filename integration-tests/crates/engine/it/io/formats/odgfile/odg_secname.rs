@@ -8,7 +8,7 @@ use diacraft_calc::{Budget, CellAddress, Changes, EvalCtx, EvalOptions, Value as
 use diacraft_doc::{Cell, CellAddr, CellEdit, Document, Lookup, Owner, RowKey, SectionKey, ShapeRef, SheetRef, Value, WriteOrigin};
 use diacraft_odg::{Limits, OriginalPackage, WriteOptions, read, write_with};
 
-use crate::odg_build::{Drawing, content_of};
+use crate::support::odg_build::{Drawing, content_of};
 
 const MODIFIERS: &str = r#"draw:modifiers="5400 7""#;
 

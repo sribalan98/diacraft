@@ -1,3 +1,12 @@
+//! The judge [`Archive::read`](crate::zip::Archive::read) uses, for a package whose names are plain names compared exactly.
+
+use crate::ContainerError;
+use crate::limits::Limits;
+use crate::work::Work;
+
+use super::{Entry, Judge, Verdict};
+
+/// The judge [`Archive::read`](crate::zip::Archive::read) uses, for a package whose names are plain names compared exactly. Every row is kept,
 /// folders included, under the name it has, with the part limit as its cap and counted. Refused, for the name a row has and for its
 /// name as written when a Unicode path field replaced it: a leading slash, a backslash, a drive letter or a `..` segment
 /// (`path_traversal`); an empty name, and one longer than the name limit (`invalid_part_name`); a Unicode path that is a folder where the
@@ -79,4 +88,3 @@ fn check_plain_name(name: &str, max_name: usize) -> Result<(), ContainerError> {
     }
     Ok(())
 }
-

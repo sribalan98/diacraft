@@ -119,8 +119,9 @@ fn a_picture_face_read_from_a_folder_is_passed_over_as_one_added_from_memory_is(
 
 // The colour emoji face of a Mac keeps, beside each picture, a `glyf` outline of two contours of one point each at
 // the corners of the glyph's box. The reader gives those points as a path, which is not empty and encloses no area: the renderer fills it
-// with nothing. The first fix asked only whether the path was empty, so the face was still picked for the check mark, and the PNG left a
-// gap there with no note. The faces below are built in code the same way (a 26-byte glyph of two one-point contours, and an `sbix` strike).
+// with nothing. The check asks whether the path encloses area, not only whether it is empty, so a face whose points enclose none is passed over and
+// the PNG leaves no gap there without a note. The faces below are built in code the same way (a 26-byte glyph of two one-point contours, and an
+// `sbix` strike).
 
 /// A face shaped as the Mac's colour emoji face is: the check mark is a picture whose outline is two points, and the cross is not in it.
 fn point_pictures() -> SynthFont {

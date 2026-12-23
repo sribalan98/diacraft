@@ -10,8 +10,8 @@ use egui::{Key, Modifiers};
 use egui_kittest::kittest::Queryable;
 use serde_json::json;
 
-use crate::editing::{frame_of, key, shape_ids, type_text};
-use crate::operations::{developer_window, two_squares, undo_steps};
+use crate::edit::text::editing::{frame_of, key, shape_ids, type_text};
+use crate::features::operations::operations::{developer_window, two_squares, undo_steps};
 use crate::support::{Rest, TempDir, Window, click, elements_named, run_command};
 
 const FOLD_SHAPE_DESIGN: &str = "ribbon.Developer.fold.GroupShapeDesign";

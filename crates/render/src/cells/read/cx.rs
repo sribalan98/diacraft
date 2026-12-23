@@ -1,29 +1,19 @@
-//! document's [`Resolver`]. Two things need more than the saved text, and both are narrow.
-//!
-//! * The seven `Text Transform` cells and the two picture size cells that a file leaves out read a printed formula,
-//!   `Width*0.5` and the like. [`Cx::num`] works those out itself: they are a cell's name and a factor.
-//! * A value that is the marker `Themed` has no number to read: about a third of page shapes
-//!   reach it for `FillPattern`. It is asked of the theme, by `calc`'s evaluator running the cell's own formula (`THEMEVAL()`) on the
-//!   sheet that asked, and the answer is kept. When the theme cannot answer, the cell reads as missing and the
-//!   caller's default stands, and the frame says so.
-//! * A cell with a formula and **no value saved anywhere on the way** (`holds_unsaved_formula`: a style's `THEMEVAL()` with no `V` beside it, say) saved nothing to
-//!   draw: its formula is worked out, on the sheet that asked and with the cells it reads worked out as well, and the answer is kept. A result that is
-//!   no value leaves the cell as it was read.
-//! * A cell whose value is **a master's or a style's, beside a call that answers for the shape** (`Resolved::inherits_instance_cache`: `THEMEVAL` and the rest of
-//!   `INSTANCE_ANSWERED_CALLS`) is worked out the same way, on the shape, and the saved value stands where the shape has no answer.
-//!   Nothing else is evaluated: a cell with a value of its own stands as saved.
+//! The reading context of one frame: the resolver, the evaluator for themed values, and what the frame has to report.
 
 use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use diacraft_calc::{Budget, CellAddress, CellError, EvalCtx, EvalOptions, Evaluator, OperandMode, Value as Calc};
+use diacraft_calc::{CellAddress, CellError, EvalCtx, Evaluator, Value as Calc};
 use diacraft_color::Rgba;
 use diacraft_doc::lang::{self, Tag};
-use diacraft_doc::{CellAddr, Document, Reading, Resolved, Resolver, RowKey, ShapeRef, SheetRef};
+use diacraft_doc::{CellAddr, Document, Reading, Resolved, Resolver, RowKey, SheetRef};
 
-use crate::skips::{SkipKind, Skips};
-use crate::worked::WorkedCache;
+use crate::cells::worked::WorkedCache;
+use crate::frames::limits::{MAX_THEME_STEPS_PER_SHAPE, MAX_UNSAVED_STEPS_PER_SHAPE};
+use crate::frames::skips::{SkipKind, Skips};
+
+use super::{Allowance, Quiet, Val};
 
 /// A bound on a length that a file gives as `1.#INF`: past every page, short of overflowing arithmetic.
 const BIG: f64 = 1.0e15;
@@ -39,34 +29,39 @@ pub(crate) struct Cx<'a, 'c> {
     pub res: Resolver<'a>,
     ev: RefCell<Evaluator<'a, 'c>>,
     themed: RefCell<HashMap<(SheetRef, CellAddr), Val>>,
+    /// Whether something that was kept was let go of for want of room: the table above, or the cells `own` has worked out.
+    let_go: Cell<bool>,
     skips: RefCell<Skips>,
     /// How many [`Quiet`]s are held.
     quiet: Cell<u32>,
     /// The language the drawing is read in (`lang::reading_language`), read the first time a run asks for it.
     document_language: OnceCell<Tag>,
-    /// The context the cells with a formula and no saved value are worked out in, with steps of its own ([`UNSAVED_STEPS`]) (`unsaved`). Read operands as worked out.
+    /// The context the cells with a formula and no saved value are worked out in, with steps of its own (`unsaved`). Read operands as worked out.
     own: RefCell<EvalCtx>,
     /// What the earlier frames of this document worked out, when the caller keeps them ([`WorkedCache`]): asked before a cell is worked out, and added to after.
     kept: Option<Arc<WorkedCache>>,
-    /// The steps `own` was given: what it spent is this less what it has left, and is charged to the cache when the reading ends (`Drop`).
-    allotted: u64,
+    /// What this reading may spend and keep. Of the steps of the cells `own` is for it spent these less what is left, and they are charged to the cache when the reading ends (`Drop`).
+    allowed: Allowance,
+    /// The steps not given out yet, of the themed cells and of those `own` is for: each shape has a bound of its own ([`Cx::next_shape`]).
+    later: Cell<(u64, u64)>,
 }
 
-/// While one is held, [`Cx::note`] notes nothing but a frame that ran out of work. Dropped, even by a panic that unwinds, it lets the notes through again.
-pub(crate) struct Quiet<'q>(&'q Cell<u32>);
 impl<'a, 'c> Cx<'a, 'c> {
     pub(crate) fn new(doc: &'a Document, ctx: &'c mut EvalCtx) -> Cx<'a, 'c> {
+        let allowed = Allowance::of_reading();
         Cx {
             doc,
             res: Resolver::new(doc),
             ev: RefCell::new(Evaluator::new(doc, ctx)),
             themed: RefCell::new(HashMap::new()),
+            let_go: Cell::new(false),
             skips: RefCell::new(Skips::default()),
             quiet: Cell::new(0),
             document_language: OnceCell::new(),
-            own: RefCell::new(unsaved_ctx(UNSAVED_STEPS)),
+            own: RefCell::new(allowed.unsaved_ctx()),
             kept: None,
-            allotted: UNSAVED_STEPS,
+            allowed,
+            later: Cell::new((0, 0)),
         }
     }
 
@@ -74,19 +69,58 @@ impl<'a, 'c> Cx<'a, 'c> {
     /// of another document is not used, and a cell is then worked out as it was before there was one.
     ///
     /// The steps for the cells with no saved value are then **the document's**: this reading has no more than the cache has left, and charges the cache what it spends when
-    /// it ends, so that the frames of a document spend [`MAX_STEPS_PER_DOCUMENT`] in all and not that much each.
+    /// it ends, so that the frames of a document spend [`MAX_STEPS_PER_DOCUMENT`](crate::cells::worked::MAX_STEPS_PER_DOCUMENT) in all and not that much each.
     pub(crate) fn with_kept(mut self, cache: Option<&Arc<WorkedCache>>) -> Cx<'a, 'c> {
         self.kept = cache.filter(|c| c.is_for(self.doc)).cloned();
-        let steps = self.allotted;
+        let steps = self.allowed.unsaved_steps;
         self.with_unsaved_steps(steps)
     }
 
-    /// This reading with `steps` for the cells it works out that have no saved value (a share of a parallel walk has a part of the frame's, `share.rs`), **or the cache's
-    /// if it has fewer left**.
+    /// This reading with `steps` for the cells it works out that have no saved value, **or the cache's if it has fewer left**.
     pub(crate) fn with_unsaved_steps(mut self, steps: u64) -> Cx<'a, 'c> {
-        self.allotted = self.kept.as_ref().map_or(steps, |cache| steps.min(cache.steps_left()));
-        *self.own.borrow_mut() = unsaved_ctx(self.allotted);
+        self.allowed.unsaved_steps = self.kept.as_ref().map_or(steps, |cache| steps.min(cache.steps_left()));
+        let own = self.allowed.unsaved_ctx();
+        self.later.set((self.later.get().0, self.allowed.unsaved_steps.saturating_sub(own.steps_left())));
+        *self.own.borrow_mut() = own;
         self
+    }
+
+    /// This reading with what `allowed` lets it spend and keep: a frame's, or a share's part of it. The context it was made with is [`Allowance::themed_ctx`]'s.
+    pub(crate) fn with(mut self, allowed: Allowance) -> Cx<'a, 'c> {
+        self.allowed = allowed;
+        self.ev.borrow_mut().keep_theme_answers(allowed.theme_answers);
+        self.later.set((allowed.theme_steps.saturating_sub(self.ev.borrow().steps_left()), 0));
+        self.with_unsaved_steps(allowed.unsaved_steps)
+    }
+
+    /// Another shape begins, and the frame has looked at its clock: the evaluator of the themed cells has [`MAX_THEME_STEPS_PER_SHAPE`] for it, and the other [`MAX_UNSAVED_STEPS_PER_SHAPE`], or what
+    /// is left. One that ran out stays out.
+    ///
+    /// The cells that `own` has worked out are let go of once they take half of its memory: a shape reads its own cells and those of a few others, and a page of any length must not run out of memory
+    /// for the shapes it is past.
+    pub(crate) fn next_shape(&self) {
+        if self.allowed.is_half_full(&self.own.borrow()) {
+            self.own.borrow_mut().invalidate();
+            self.let_go.set(true);
+        }
+        let (themed, unsaved) = self.later.get();
+        if themed == 0 && unsaved == 0 {
+            return;
+        }
+        let part = |out: bool, most: u64, have: u64, later: u64| if out { 0 } else { most.saturating_sub(have).min(later) };
+        let (mut ev, mut own) = (self.ev.borrow_mut(), self.own.borrow_mut());
+        let for_themed = part(ev.exhausted(), MAX_THEME_STEPS_PER_SHAPE, ev.steps_left(), themed);
+        let for_unsaved = part(own.stats.budget_exhausted, MAX_UNSAVED_STEPS_PER_SHAPE, own.steps_left(), unsaved);
+        ev.grant_steps(for_themed);
+        own.grant_steps(for_unsaved);
+        self.later.set((themed.saturating_sub(for_themed), unsaved.saturating_sub(for_unsaved)));
+    }
+
+    /// Whether a share of a walk had too little of anything that [`Allowance`] names, and the walk in order could answer more, or spend fewer steps or more. **Where no share did, the walk in order lets
+    /// go of nothing either**: what the shares hold together is less than half of what it may.
+    pub(crate) fn fell_short(&self) -> bool {
+        let ev = self.ev.borrow();
+        ev.exhausted() || ev.theme_answers_full() || self.unsaved_exhausted() || self.let_go.get() || self.allowed.is_half_full(&self.own.borrow())
     }
 
     /// Whether the steps for the cells with no saved value ran out in this reading.
@@ -132,12 +166,6 @@ impl<'a, 'c> Cx<'a, 'c> {
             self.skips.borrow_mut().set_first(kind, sample);
         }
     }
-
-    /// Panics while holding one of the cells open, as a bug that did so would: the test of `fault.rs` that a caught panic frees them.
-    #[cfg(test)]
-    #[allow(clippy::panic)]
-    pub(crate) fn panic_holding(&self, held: crate::fault::Holding) -> ! {
-        use crate::fault::Holding;
 
     /// What the frame noted, leaving the list empty.
     pub(crate) fn take_skips(&self) -> Skips {
@@ -215,7 +243,7 @@ impl<'a, 'c> Cx<'a, 'c> {
     ///
     /// **The cost.** The answer is asked for, in order, of the frame's own table, of the cache of the document ([`WorkedCache`]) and of the formula;
     /// one that was worked out is put in the cache for the frames that follow, so a page is worked out once for as long as the document is the same. The formula is worked
-    /// out in a context with steps of its own ([`UNSAVED_STEPS`]), and **when those run out the cell is read as it was before, the frame says so
+    /// out in a context with steps of its own, and **when those run out the cell is read as it was before, the frame says so
     /// ([`SkipKind::UnsavedUnanswered`]) and nothing is kept of it**: a later frame, with steps of its own, works it out.
     fn unsaved(&self, at: &SheetRef, addr: &CellAddr, found: &Resolved<'_>) -> Val {
         let key = (at.clone(), addr.clone());
@@ -225,7 +253,7 @@ impl<'a, 'c> Cx<'a, 'c> {
             return known;
         }
         if let Some(kept) = self.kept.as_ref().and_then(|cache| cache.get(&key)) {
-            self.themed.borrow_mut().insert(key, kept.clone());
+            self.keep(key, &kept);
             return kept;
         }
         let asked = CellAddress::new(at.clone(), addr.clone());
@@ -237,22 +265,14 @@ impl<'a, 'c> Cx<'a, 'c> {
             // The steps ran out on the way: what was worked out is not the cell's answer, so none is kept (the frame reads the cell as it was, and the next works it out).
             self.note(SkipKind::UnsavedUnanswered, || format!("the cell {} of a sheet", addr.cell.as_str()));
             let val = self.val_found(at, addr, found);
-            self.themed.borrow_mut().insert(key, val.clone());
+            self.keep(key, &val);
             return val;
         }
-        let val = match answer {
-            Some(Calc::Number(q)) if q.stored.is_finite() => Val::Num(q.stored),
-            Some(Calc::Bool(b)) => Val::Num(if b { 1.0 } else { 0.0 }),
-            Some(Calc::Color(c)) => Val::Color(Rgba::rgb(c.r, c.g, c.b)),
-            Some(Calc::Text(t)) => Val::Text(t),
-            // The theme answered that it holds no value: a stop past its entry's list, as for a marker.
-            Some(Calc::Error(CellError::Na)) => Val::Missing,
-            _ => self.val_found(at, addr, found),
-        };
+        let val = answer.as_ref().and_then(answered).unwrap_or_else(|| self.val_found(at, addr, found));
         if let Some(cache) = &self.kept {
             cache.put(key.clone(), val.clone());
         }
-        self.themed.borrow_mut().insert(key, val.clone());
+        self.keep(key, &val);
         val
     }
 
@@ -313,31 +333,40 @@ impl<'a, 'c> Cx<'a, 'c> {
         }
     }
 
-    /// The theme's answer for a cell whose value is the marker. Kept per cell.
+    /// The theme's answer for a cell whose value is the marker, which has no number to read: `calc`'s
+    /// evaluator runs the cell's own `THEMEVAL()` on the sheet that asked. About a third of page shapes reach it for `FillPattern`, so `calc` keeps the answer for every sheet the
+    /// theme reads alike (`Evaluator::theme_answer`), and what it does not keep (any other formula) is kept here per cell. When the theme cannot answer, the cell reads as missing, the
+    /// caller's default stands and the frame says so, once for each cell.
     fn themed(&self, at: &SheetRef, addr: &CellAddr) -> Val {
+        let asked = CellAddress::new(at.clone(), addr.clone());
+        let by_look = self.ev.borrow_mut().theme_answer(&asked);
+        if let Some(val) = by_look.as_ref().and_then(answered) {
+            return val;
+        }
         let key = (at.clone(), addr.clone());
         // Each borrow ends in the statement that takes it: none is open while the next is taken, or while `note` runs.
         let known = self.themed.borrow().get(&key).cloned();
         if let Some(known) = known {
             return known;
         }
-        let asked = CellAddress::new(at.clone(), addr.clone());
-        let answer = self.ev.borrow_mut().evaluate(&asked);
-        let val = match answer {
-            Calc::Number(q) if q.stored.is_finite() => Val::Num(q.stored),
-            Calc::Bool(b) => Val::Num(if b { 1.0 } else { 0.0 }),
-            Calc::Color(c) => Val::Color(Rgba::rgb(c.r, c.g, c.b)),
-            Calc::Text(t) => Val::Text(t),
-            // The theme answered that it holds no value: a stop past its entry's list. The row has no
-            // colour, which the stop reader drops, and nothing is left unanswered.
-            Calc::Error(CellError::Na) => Val::Missing,
-            _ => {
-                self.note(SkipKind::ThemeUnanswered, || format!("the cell {} of a sheet", addr.cell.as_str()));
-                self.theme_fallback(addr)
-            }
-        };
-        self.themed.borrow_mut().insert(key, val.clone());
+        let answer = by_look.unwrap_or_else(|| self.ev.borrow_mut().evaluate(&asked));
+        let val = answered(&answer).unwrap_or_else(|| {
+            self.note(SkipKind::ThemeUnanswered, || format!("the cell {} of a sheet", addr.cell.as_str()));
+            self.theme_fallback(addr)
+        });
+        self.keep(key, &val);
         val
+    }
+
+    /// Keeps what a cell of a sheet reads as, for the next time this reading asks for it. A walk reads the cells of one shape after another and comes back to those of a page or a master alone, so
+    /// a full table is emptied: it costs those few again, and the table of a page of any length holds no more than [`Allowance::cells`].
+    fn keep(&self, key: (SheetRef, CellAddr), val: &Val) {
+        let mut kept = self.themed.borrow_mut();
+        if kept.len() >= self.allowed.cells {
+            kept.clear();
+            self.let_go.set(true);
+        }
+        kept.insert(key, val.clone());
     }
 
     /// What a marker reads as when the theme cannot answer:
@@ -438,14 +467,22 @@ impl Drop for Cx<'_, '_> {
         if let Some(cache) = &self.kept
             && let Ok(own) = self.own.try_borrow()
         {
-            cache.spend(self.allotted.saturating_sub(own.steps_left()));
+            cache.spend(self.allowed.unsaved_steps.saturating_sub(self.later.get().1).saturating_sub(own.steps_left()));
         }
     }
 }
-/// The context of the cells with no saved value, with `steps` to spend: `Live`, so that a cell such a formula reads is worked out as well (a cell it reads may have no saved
-/// value either).
-fn unsaved_ctx(steps: u64) -> EvalCtx {
-    EvalCtx::new(EvalOptions { operands: OperandMode::Live, ..EvalOptions::default() }, Budget::with_steps(steps))
+
+/// What a formula's result reads as, or `None` for one that is no value of a drawing: an error, a function `calc` lacks, a kind no cell of a picture holds. `#N/A` is the theme's answer that it
+/// holds no value, a stop past its entry's list: the row has no colour, which the stop reader drops, and nothing is left unanswered.
+fn answered(answer: &Calc) -> Option<Val> {
+    Some(match answer {
+        Calc::Number(q) if q.stored.is_finite() => Val::Num(q.stored),
+        Calc::Bool(b) => Val::Num(if *b { 1.0 } else { 0.0 }),
+        Calc::Color(c) => Val::Color(Rgba::rgb(c.r, c.g, c.b)),
+        Calc::Text(t) => Val::Text(Arc::clone(t)),
+        Calc::Error(CellError::Na) => Val::Missing,
+        _ => return None,
+    })
 }
 
 /// A colour index from a number: whole numbers only, anything else is 0.
@@ -453,8 +490,10 @@ fn to_index(n: f64) -> i64 {
     if n.is_finite() && (0.0..1.0e9).contains(&n) { n.round() as i64 } else { 0 }
 }
 
-mod tests {
-    use std::sync::Arc;
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/render/src/cells/read/cx/tests.rs"]
+mod tests;
 
-    #[test]
-}
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/render/src/cells/read/cx/fault.rs"]
+mod fault;

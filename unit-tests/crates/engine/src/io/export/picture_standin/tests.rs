@@ -1,3 +1,7 @@
+use super::*;
+
+use std::sync::OnceLock;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 fn png(bytes: &[u8]) -> (u32, u32, Vec<u8>) {
     let mut reader = png::Decoder::new(Cursor::new(bytes)).read_info().unwrap();
@@ -32,6 +36,7 @@ fn an_svg_is_drawn_at_the_size_given_on_a_transparent_ground() {
 #[test]
 fn a_call_draws_within_its_bounds_and_counts_what_it_draws() {
     // A WebP that does not read costs the frame it will be a placeholder in.
+    let broken = Wanted { media: png_media(b"RIFF\0\0\0\0WEBPnone".to_vec()), kind: Original::Webp, size: (20, 10), first: String::new(), more: 0 };
     let mut small = Budget::new(Bounds { pixels: 199, ..SAVE });
     assert!(!small.admit(&broken));
     let w = |n: usize, size: (u32, u32)| {
@@ -44,9 +49,32 @@ fn a_call_draws_within_its_bounds_and_counts_what_it_draws() {
     assert!(!late.admit(&w(0, (1, 1))), "past the time of the call");
     assert!(budget.admit(&w(0, (10, 5))) && budget.admit(&w(0, (10, 4))));
     assert!(!budget.admit(&w(0, (10, 2))), "one pixel row past 100");
+    assert!(!budget.admit(&w(usize::try_from(len).unwrap() + 1, (1, 1))), "past the bytes");
     assert!(budget.admit(&w(0, (5, 2))));
     assert!(!budget.admit(&w(0, (1, 1))), "a fourth picture");
     assert_eq!((budget.drawn, budget.pixels, budget.input), (3, 100, 3 * len));
+}
+
+/// The time of a call is read from the clock it was given, moved by hand here: a picture is admitted up to the call's total and refused at it, and a picture drawn once the total has
+/// passed has no time left and is the placeholder.
+#[test]
+fn the_time_of_a_call_is_read_from_the_clock_it_was_given() {
+    static PASSED_MS: AtomicU64 = AtomicU64::new(0);
+    static START: OnceLock<Instant> = OnceLock::new();
+    fn clock() -> Instant {
+        *START.get_or_init(Instant::now) + Duration::from_millis(PASSED_MS.load(Ordering::SeqCst))
+    }
+    let many = br#"<svg xmlns="http://www.w3.org/2000/svg" width="30" height="30"><rect width="5" height="5"/><rect x="10" width="5" height="5"/><rect x="20" width="5" height="5"/><text x="1" y="20">words</text></svg>"#;
+    let w = Wanted { media: png_media(many.to_vec()), kind: Original::Svg, size: (30, 30), first: String::new(), more: 0 };
+    let total = u64::try_from(SAVE.total.as_millis()).unwrap();
+    let mut budget = Budget::timed(SAVE, clock);
+    PASSED_MS.store(total - 1, Ordering::SeqCst);
+    assert!(budget.admit(&w), "a millisecond before the total");
+    PASSED_MS.store(total, Ordering::SeqCst);
+    assert!(!budget.admit(&w), "at the total of the call");
+    assert!(!budget.draw(&w).1, "no time is left to draw it with");
+    PASSED_MS.store(0, Ordering::SeqCst);
+    assert!(budget.draw(&w).1, "and with time left it is drawn");
 }
 
 /// A picture whose drawing the time of the call cut off is the placeholder, not a part of the picture.
@@ -92,4 +120,25 @@ fn the_placeholder_is_the_size_asked_and_has_a_cross_and_an_outline() {
     let at = |x: usize, y: usize| px[(y * 7 + x) * 4];
     assert_eq!((at(0, 2), at(3, 0), at(3, 2), at(1, 2)), (150, 150, 170, 232));
     assert_eq!(png(&placeholder((0, 0))).0, 1);
+}
+
+#[test]
+fn a_picture_that_lost_a_shape_to_a_bug_in_drawing_it_is_a_part_of_the_picture() {
+    let lost = |kind: SkipKind| [Skipped { kind, count: 1, first: "shape 1".to_owned() }];
+    assert!(drawn_in_part(&lost(SkipKind::ShapeFailed)), "a shape is missing and the picture stands for the whole drawing");
+    assert!(drawn_in_part(&lost(SkipKind::Recovered)));
+    assert!(!drawn_in_part(&lost(SkipKind::Guide)), "a guide is never drawn");
+}
+
+/// A drawing is searched for pictures in one pass over its masters, and not by a search from the first master for each of them.
+#[test]
+fn the_search_of_a_drawing_for_pictures_passes_over_its_masters_a_few_times() {
+    let mut doc = Document::empty();
+    for id in 1..=1_000 {
+        doc.add_master(diacraft_doc::Master { id, ..diacraft_doc::Master::default() }).expect("room for the master");
+    }
+    diacraft_doc::work::reset();
+    assert!(for_writer(&doc).is_none(), "a drawing with no such picture is written as it is");
+    let read = diacraft_doc::work::list_reads();
+    assert!(read <= 10_000, "1,000 masters were looked through by reading {read} elements out of the lists");
 }

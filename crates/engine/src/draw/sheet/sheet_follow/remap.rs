@@ -1,5 +1,17 @@
+//! What a call numbers again, in one section of one sheet.
+
+use std::collections::HashMap;
+use std::ops::Range;
+use std::sync::Arc;
+
+use diacraft_doc::{CellAddr, RowKey, SheetRef, ix_to_row_number};
+use diacraft_formula::{RefSpan, SegmentSpan};
+
+use super::Fate;
+
 /// What a call numbers again, in one section of one sheet.
 #[derive(Clone, Debug)]
+pub(in crate::draw) struct Remap {
     /// The sheet that holds the section.
     pub sheet: SheetRef,
     /// The section's name in a file (`Geometry`, `Scratch`, `Connection`).
@@ -16,6 +28,7 @@
 }
 
 impl Remap {
+    pub(in crate::draw) fn new(sheet: SheetRef, name: &str) -> Remap {
         Remap {
             sheet,
             name: Arc::from(name),
@@ -28,10 +41,12 @@ impl Remap {
     }
 
     /// Whether nothing is numbered again.
+    pub(in crate::draw) fn is_empty(&self) -> bool {
         self.sections.is_empty() && self.rows.is_empty() && self.named_rows.is_empty() && self.named_places.is_empty()
     }
 
     /// How a reference to the cell `addr` of `sheet`, spelled as `span` says in `source`, is written now: `None` for a reference that is as it was.
+    pub(super) fn edit(&self, sheet: &SheetRef, addr: &CellAddr, span: &RefSpan, source: &str) -> Option<(Range<usize>, String)> {
         if *sheet != self.sheet {
             return None;
         }
@@ -85,6 +100,7 @@ fn numbered_row_segment<'a>(span: &'a RefSpan, row_name: &str) -> Option<&'a Seg
     }
     Some(segment)
 }
+
 /// The edit that puts `number` where a segment of a path holds one: the digits in its `[index]`, the digits that end its name (`X4`, `Geometry3`), or, for a row's name with
 /// none (`Scratch.A` is row 1), the number added after the name. `row` is false for a section's name, which always ends in its number.
 fn renumbered(source: &str, segment: &SegmentSpan, number: u32, row: bool) -> Option<(Range<usize>, String)> {
@@ -100,4 +116,3 @@ fn renumbered(source: &str, segment: &SegmentSpan, number: u32, row: bool) -> Op
     }
     Some((end.checked_sub(digits)?..end, number.to_string()))
 }
-

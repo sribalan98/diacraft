@@ -1,33 +1,27 @@
 //! Insert, Text, Field: the Field dialog.
 //!
-//! **The dialog** (the list): a **Category** list (Custom Formula, Date/Time, Document Info, Geometry, Object Info, Page Info, Shape Data, User-defined Cells), the **Field name** list of the category
-//! chosen, a **Custom formula** box for the first category, a **Sample data format** that says how the field will look, a **Data Format** list (the pictures `FORMAT` reads, by the kind of
-//! the field: dates, numbers or text, and the field's own first) and **OK** and **Cancel**. What the lists hold is the engine's (`text.field_choices`), and the sample is its answer to
-//! `text.field_sample`, which changes nothing; **OK sends one `text.insert_field`** (one undo step, "Insert field"). A refusal of the engine (a formula that gives an error, say) is said in the
-//! dialog, which stays open.
-//!
-//! **Where the field goes** ("double-click the shape to open its text and put the cursor where the field goes, then Field"): with a text box open, a text edit ends first and what was typed
-//! is kept, the field goes where the caret was, and the box opens again after it; with one shape selected and no box, at the end of its text. Field is greyed out with neither. The dialog is the
-//! window command `window.field {close?}`.
-//!
-//! **The same dialog for a data graphic item**: More Fields... of the Data field list of the item editor
-//! (`data_graphic_item_ui.rs`) opens it over the editor with the categories Shape Data, Date/Time, Document Info, Page Info, Geometry, User-defined Cells and Custom Formula (no Object
-//! Info), a Custom formula box that is live for Custom Formula alone, and neither the sample nor the Data Format list. No category is chosen as it opens. **OK gives the editor the field and
-//! sends nothing**: a Shape Data field by its label in braces, a field of another category by the formula Insert > Field would put in the text, and a custom formula as typed. Shape Data
-//! and User-defined Cells list the rows of the shape selected; with none selected, Shape Data lists nothing and has no words, so OK waits for another category. Cancel and Escape change nothing.
+//! A Category list, the Field name list of the category chosen, a Custom formula box, a sample and a Data Format list. The lists are the
+//! engine's (`text.field_choices`), and the sample is its answer to `text.field_sample`, which changes nothing. OK sends one `text.insert_field`,
+//! one undo step, at the caret of an open text box, which ends its edit first and opens again after the field, or at the end of the text of the
+//! one shape selected; a refusal is said in the dialog, which stays open. More Fields... of a data graphic item's editor opens it with the
+//! categories, a Custom formula box live for Custom Formula alone and no sample or Data Format list, and its OK gives the editor the
+//! field and sends nothing. `docs/commands/clipboard.md`, "Fields" and "The Insert tab in the window", gives the rules.
+
+mod dialog_phases;
+
+use dialog_phases::{field_custom_formula, field_enter_key, field_error_and_buttons, field_escape_key, field_formats, field_lists};
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use diacraft_engine::Result;
 use diacraft_engine::doc::Document;
-use diacraft_engine::draw::data_graphic::definition::MAX_FIELD_CHARS;
 use diacraft_engine::draw::shapedata;
-use diacraft_engine::{EngineError, Result};
-use egui::{Context, Id, Key, Modifiers, RichText, TextEdit, vec2};
+use egui::{Context, Id, RichText};
 use serde_json::{Map, Value, json};
 
 use crate::app::DiacraftApp;
-use crate::insert_links::{ROW_H, heading, list_row};
-use crate::theme::{self, Tokens, size};
+use crate::commands::bad;
+use crate::window::theme::{self, Tokens, size};
 
 /// Counts the openings, so that each has a card of its own: egui keeps the size and the scroll of a card by its id.
 static OPENINGS: AtomicU64 = AtomicU64::new(0);
@@ -79,7 +73,7 @@ enum Purpose {
 
 /// The Field dialog while it is open.
 #[derive(Clone, Debug)]
-pub struct FieldDialog {
+pub(crate) struct FieldDialog {
     /// Which opening this is: each has a card of its own.
     opening: u64,
     page: u32,
@@ -101,6 +95,13 @@ pub struct FieldDialog {
     error: Option<String>,
     /// The sample is out of date: asked again before the next frame draws.
     stale: bool,
+}
+
+/// What a press in the Field dialog chose, taken after the card is drawn.
+#[derive(Default)]
+struct Pressed {
+    ok: bool,
+    cancel: bool,
 }
 
 impl FieldDialog {
@@ -169,8 +170,6 @@ impl FieldDialog {
     }
 }
 
-fn bad(cmd: &str, msg: impl Into<String>) -> EngineError {
-    EngineError::BadParams { cmd: cmd.to_owned(), msg: msg.into() }
 impl DiacraftApp {
     /// The dialog's state for the window state and the tests: `null` when it is closed.
     pub(crate) fn field_state(&self) -> Value {
@@ -353,16 +352,14 @@ impl DiacraftApp {
     }
 
     pub(crate) fn field_dialog(&mut self, ctx: &Context, t: Tokens) {
+        self.field_prepare();
         let Some(mut dialog) = self.ui.insert.field.take() else { return };
-        let for_item = dialog.for_item();
         let screen = ctx.content_rect();
         let width = (screen.width() - 60.0).clamp(320.0, 580.0);
-        let (mut ok, mut cancel) = (false, false);
+        let mut pressed = Pressed::default();
         // A list that is open closes on Escape in the frame it is pressed, before the dialog could see it: whether one is open is asked before the dialog is drawn.
         let list_open = egui::Popup::is_any_open(ctx);
-        if !list_open && ctx.memory(|m| m.focused().is_none()) && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Enter)) {
-            ok = dialog.can_ok();
-        }
+        field_enter_key(ctx, list_open, &dialog, &mut pressed);
         let mut seen: Vec<(String, egui::Rect, bool)> = Vec::new();
         let mut changed = false;
         let modal =
@@ -370,58 +367,15 @@ impl DiacraftApp {
                 ui.set_width(width);
                 ui.label(RichText::new("Field").font(theme::font(size::TAB + 1.0)).color(t.text));
                 ui.add_space(8.0);
-                        heading(ui, &t, "Category");
-                        egui::ScrollArea::vertical().id_salt("field_categories").max_height(ROW_H * 8.0 + 8.0).auto_shrink([false, true]).show(
-                            ui,
-                            |ui| {
-                                    if list_row(ui, &t, &label, chosen, key, &mut seen) && !chosen {
-                            },
-                        );
-                    });
-                    ui.vertical(|ui| {
-                        ui.set_width(column);
-                        heading(ui, &t, "Field name");
-                                if list_row(ui, &t, &f.label, at == dialog.field, format!("field.field.{}", f.id), &mut seen) && at != dialog.field {
-                                    dialog.field = at;
-                                    dialog.format = 0;
-                                    changed = true;
-                                }
-                            }
-                        });
-                    });
-                });
-                if custom || for_item {
-                    heading(ui, &t, "Custom formula");
-                    changed |= out.response.changed();
-                    ui.add_space(6.0);
-                }
-                if !for_item {
-                        let shown = if dialog.format == 0 {
-                            "Default".to_owned()
-                        } else {
-                            formats.get(dialog.format - 1).map_or_else(String::new, |f| f.label.clone())
-                        };
-                        let combo = egui::ComboBox::from_id_salt("field_format")
-                            .selected_text(RichText::new(shown).font(theme::font(size::LABEL)))
-                            .width(200.0);
-                    if for_item {
-                        crate::widgets::dialog_help(ui, "data_graphic_field", None);
-                    } else {
-                        crate::widgets::dialog_help(ui, "field", None);
-                        let b = ui
-                            .add_enabled(enabled, egui::Button::new(RichText::new(label).font(theme::font(size::LABEL))).min_size(vec2(84.0, 26.0)));
-                            if is_ok { ok = true } else { cancel = true }
-                        }
-                    }
-                });
+                changed |= field_lists(ui, &t, width, &mut dialog, &mut seen);
+                changed |= field_custom_formula(ui, &t, &mut dialog, &mut seen);
+                changed |= field_formats(ui, &t, &mut dialog, &mut seen);
+                field_error_and_buttons(ui, &t, &dialog, &mut seen, &mut pressed);
             });
-        crate::ask::keep_centred(ctx, modal.response.rect);
-            dialog.stale = !for_item;
-        if cancel {
-            self.close_field();
-        } else if ok {
-            self.apply_field();
-        }
+        crate::dialogs::ask::keep_centred(ctx, modal.response.rect);
+        self.field_note_seen(seen);
+        field_escape_key(ctx, list_open, &mut pressed);
+        self.field_finish(dialog, pressed, changed);
     }
 }
 
@@ -499,6 +453,4 @@ fn formats_of(list: Option<&Value>) -> Vec<Format> {
                 .collect()
         })
         .unwrap_or_default()
-}
-
 }

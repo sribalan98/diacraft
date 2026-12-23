@@ -17,6 +17,7 @@ fn walk(body: &str, items: u64) -> Result<u64, CodecError> {
 
 #[test]
 fn a_hostile_page_has_a_bounded_walk_a_name_is_given_when_its_unit_is_closed_and_a_same_stands_only_where_a_unit_does() {
+    // The input: a section that holds a `same` for a name that a later unit gives, and a `same` for the section: no walk comes round to itself, at any
     // budget (the walk of the part is a tree of what was named before).
     let cycle = "<d:shape id=\"1\"><d:sheet><d:Section N=\"U\" def=\"5\"><d:same of=\"1\"/></d:Section></d:sheet></d:shape>\
                      <d:shape id=\"2\"><d:sheet def=\"1\"><d:same of=\"5\"/></d:sheet></d:shape>\
@@ -37,6 +38,7 @@ fn a_hostile_page_has_a_bounded_walk_a_name_is_given_when_its_unit_is_closed_and
     // A `same` stands where a unit does and for a unit of the kind the place holds, as the decoder reads one: not for a section where a sheet stands, not in a row.
     let kind = "<d:shape id=\"1\"><d:sheet><d:Section N=\"U\" def=\"1\"/></d:sheet></d:shape><d:shape id=\"2\"><d:same of=\"1\"/></d:shape>";
     let plain = "<d:shape id=\"1\"><d:sheet><d:Section N=\"U\" def=\"1\"/></d:sheet></d:shape><d:shape id=\"2\"/>";
+    assert!(walk(kind, u64::MAX).unwrap() > walk(plain, u64::MAX).unwrap(), "an element like any other, one item and its attribute, is still walked");
     let in_a_row = "<d:shape id=\"1\"><d:sheet def=\"1\"/></d:shape><d:shape id=\"2\"><d:sheet><d:Section N=\"U\"><d:Row><d:same of=\"1\"/></d:Row></d:Section></d:sheet></d:shape>";
     let row_without = "<d:shape id=\"1\"><d:sheet def=\"1\"/></d:shape><d:shape id=\"2\"><d:sheet><d:Section N=\"U\"><d:Row><d:other of=\"1\"/></d:Row></d:Section></d:sheet></d:shape>";
     assert_eq!(walk(in_a_row, u64::MAX).unwrap(), walk(row_without, u64::MAX).unwrap(), "a `same` in a row is not a unit's place");

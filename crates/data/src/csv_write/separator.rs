@@ -1,3 +1,4 @@
+//! What separates the fields of a record.
 
 /// What separates the fields of a record.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -38,3 +39,7 @@ impl Separator {
         Separator::ALL.into_iter().find(|s| s.word().eq_ignore_ascii_case(word.trim()))
     }
 }
+
+#[cfg(test)]
+#[path = "../../../../unit-tests/crates/data/src/csv_write/separator/tests.rs"]
+mod tests;

@@ -6,13 +6,17 @@
 //! `keys`. A click selects a master and places nothing: a drag places one, and Ctrl+Enter inserts the selected ones (-16
 //! and -35).
 
+mod filter;
 mod float;
 mod keys;
 mod menus;
 mod scrollbar;
+mod tiles;
 mod titles;
 
-use egui::{Align2, CornerRadius, Frame, Rect, Role, Sense, Stroke, StrokeKind, Ui, WidgetInfo, pos2, vec2};
+pub use keys::{Drawn, KeyboardMenu, Part};
+
+use egui::{Align2, CornerRadius, Rect, Role, Sense, Stroke, StrokeKind, Ui, WidgetInfo, pos2, vec2};
 use serde_json::json;
 
 use std::sync::Arc;
@@ -23,16 +27,14 @@ use diacraft_engine::stencil::store::{self, LoadState};
 use crate::app::DiacraftApp;
 use crate::edit::geom::P;
 use crate::help::ScreenTips as _;
-use crate::icon_image;
-use crate::icons;
-use crate::inner_window::{FloatAsk, Window};
 use crate::stencils::metrics::Metrics;
 use crate::stencils::selection::{Grid, Selection};
 use crate::stencils::{self, Art, Kind, MasterInfo, Scratch, StencilInfo, stack};
-use crate::theme::{self, Tokens, size};
-use crate::widgets::{self, paint_button_bg};
-
-pub use keys::{Drawn, KeyboardMenu, Part};
+use crate::window::icon_image;
+use crate::window::icons;
+use crate::window::inner_window::{FloatAsk, Window};
+use crate::window::theme::{self, Tokens, size};
+use crate::window::widgets::{self, paint_button_bg};
 
 const FILTER_CHARS: usize = 128;
 const FILTER_SCAN_CHARS: usize = 4_096;
@@ -41,7 +43,7 @@ const FILTER_SCAN_CHARS: usize = 4_096;
 const HEADER: f32 = 36.0;
 const PAD: f32 = 12.0;
 const GUTTER: f32 = 8.0;
-/// The side of a master's tile in points (owner 2026-11-23: a tenth smaller than the 80 it was).
+/// The side of a master's tile in points.
 const TILE_SIDE: f32 = 72.0;
 const TILE_GAP: f32 = 6.0;
 /// The share of a tile's side its picture takes (a 43-point figure in the 72-point card), so the picture keeps its place in the card at any side.
@@ -56,7 +58,6 @@ const MORE_ROW: f32 = 22.0;
 /// What a command is told when it works on the selected masters and none is.
 const NO_MASTER_SELECTED: &str = "no master is selected in the Shapes window";
 
-/// A master as `stencil.copy` names it: its id, and the stencil a drop of it names (`edit/tiles.rs`).
 /// What an empty Quick Shapes group says.
 const QUICK_HINT: &str = "Drop Quick Shapes here";
 
@@ -129,7 +130,6 @@ enum Figured {
 /// The API uses the same normalizer; other text fields and their input events are untouched.
 struct ShapeFilterBuffer<'a>(&'a mut String);
 
-
 impl DiacraftApp {
     /// The Shapes window as it stands: the strip, the floating window or the docked pane.
     pub(crate) fn shapes_window(&mut self, ui: &mut Ui, t: Tokens) {
@@ -159,7 +159,7 @@ impl DiacraftApp {
         self.more_shapes_row(ui, t, &stencils);
         // Choosing or closing a stencil may have changed the list in this pass.
         let stencils = self.stencil_list();
-        // While a search is on, its results take the place of the title list and of the open stencil's tiles (census, owner ruling (a)):
+        // While a search is on, its results take the place of the title list and of the open stencil's tiles:
         // no title row of any stencil, none of the results either, and no divider to move; Stop search brings the list back as it was. The box and More Shapes above stay.
         if self.ui.stencils.search.is_none() {
             self.title_list(ui, t, m, &stencils);
@@ -259,8 +259,8 @@ impl DiacraftApp {
     }
 
     /// The search box: the prompt **Search shapes**, an arrow that does nothing
-    /// yet and a magnifier at its right, a cross that clears the words. **Typing narrows the masters of the stencil on view by name** (the filter
-    ///), **and Enter or the magnifier searches every stencil** (`shapes.search`): the results are the stencil `search`, each
+    /// yet and a magnifier at its right, a cross that clears the words. **Typing narrows the masters of the stencil on view by name** (the filter),
+    /// **and Enter or the magnifier searches every stencil** (`shapes.search`): the results are the stencil `search`, each
     /// stencil's matches under its name. **While the results are on view the magnifier is Stop search**, which takes them away, and the box has no
     /// cross of its own. Clearing the words clears the search.
     fn stencil_filter(&mut self, ui: &mut Ui, t: &Tokens, m: &Metrics, width: f32) {
@@ -279,57 +279,17 @@ impl DiacraftApp {
         let cross = has_query && !stop;
         let text_end = if cross { clear.left() } else { arrow.left() } - 2.0;
         let text_rect = r.shrink2(vec2(7.0, 2.0)).with_max_x(text_end.max(r.left() + 8.0));
-        let mut buffer = ShapeFilterBuffer(&mut query);
-        // The words go in a child of the window's `Ui`, not in `ui.put`: `put` leaves the window's cursor at the bottom of the words' rectangle, two points above the box's own bottom
-        // edge, and what follows then begins there, over the edge. The words are centred between the box's top and bottom, as a field's are.
-        let mut field = ui.new_child(egui::UiBuilder::new().max_rect(text_rect).layout(egui::Layout::left_to_right(egui::Align::Center)));
-                .id(id)
-                .font(theme::font(12.0))
-                .frame(Frame::NONE)
-                .margin(vec2(0.0, 2.0))
-                .align(Align2::LEFT_CENTER)
-                .desired_width(text_rect.width())
-                .min_size(text_rect.size())
-        self.ui.stencils.filter_focus = response.has_focus().then_some(id);
-            ui.painter().rect_stroke(r, 5.0, Stroke::new(1.5, t.accent), StrokeKind::Inside);
-        }
-        // Enter in the box searches, and the box keeps the keyboard so that the words can be changed and searched again.
-            ui.memory_mut(|m| m.request_focus(id));
-        }
-        self.note("shapes.search", r, true);
-        self.note("shapes.filter", text_rect, true);
-        if cross && self.clear_filter(ui, t, id, clear) {
+        let state = filter::FilterState { stop, has_query, r, id, magnifier, arrow, clear, cross, text_rect };
+        let response = self.filter_field(ui, t, &state, &mut query);
+        let (enter, cleared) = self.filter_enter_and_clear(ui, t, &state, &response);
+        if cleared {
             query.clear();
         }
-        // What the arrow opens is not known: it is drawn, and does nothing.
-        let options = ui.interact(arrow, id.with("options"), Sense::hover());
-        widgets::name_button(&options, false, "Search options");
-        icons::chevron(ui.painter(), arrow.center(), 3.0, t.text_disabled);
-        self.note("shapes.searchArrow", arrow, false);
-        options.screen_tip(widgets::tip("Search options", false));
-        let go = ui.interact(magnifier, id.with("go"), Sense::CLICK);
-        let usable = stop || has_query;
-        widgets::name_button(&go, usable, if stop { "Stop search" } else { "Start search" });
-        paint_button_bg(ui, magnifier, &go, usable, false, t, 4);
-        if stop {
-            paint_cross(ui, magnifier.center(), 4.0, t.text);
-        } else {
-            icons::paint(
-                ui.painter(),
-                Rect::from_center_size(magnifier.center(), vec2(14.0, 14.0)),
-                icons::Icon::of(icons::Base::Magnifier),
-                t,
-                has_query,
-            );
-        }
-        self.note("shapes.search.button", magnifier, usable);
-        let pressed = go.screen_tip(if stop { "Stop search" } else { "Search every stencil for these words (Enter)" }).clicked() && usable;
-        if query != self.ui.stencils.filter
-        if stop && pressed {
+        self.filter_search_controls(ui, t, &state, enter, &query);
     }
 
     /// The cross that empties the search box `field`. → whether it was pressed.
-    fn clear_filter(&mut self, ui: &mut Ui, t: &Tokens, field: egui::Id, r: Rect) -> bool {
+    fn clear_filter(&mut self, ui: &Ui, t: &Tokens, field: egui::Id, r: Rect) -> bool {
         let response = ui.interact(r, field.with("clear"), Sense::CLICK);
         widgets::name_button(&response, true, "Clear shape filter");
         paint_button_bg(ui, r, &response, true, false, t, 4);
@@ -342,37 +302,18 @@ impl DiacraftApp {
         pressed
     }
 
-    /// Only matching actual masters are laid out. Geometry is read only for tiles in view. **A stencil's gallery is its Quick Shapes above a thin divider and the rest below it**
-    /// And the Quick Shapes stencil and the search results are one run of tiles for each stencil their masters are in, under its name. A run of
+    /// Only matching actual masters are laid out. Geometry is read only for tiles in view. **A stencil's gallery is its Quick Shapes above a thin divider and the rest below it**,
+    /// and the Quick Shapes stencil and the search results are one run of tiles for each stencil their masters are in, under its name. A run of
     /// the search results shows its first four, with More results under them where it holds more.
     fn master_tiles(&mut self, ui: &mut Ui, t: &Tokens, width: f32, stencil: &StencilInfo) {
         // A stencil whose file is on its way, or could not be had, shows its title and no tile: there is nothing to drag.
-        let file = self.stencil_file_of_pane(stencil);
-        if file != LoadState::Ready {
+        if self.waiting_for_stencil_file(ui, t, width, stencil) {
             return;
         }
         // The results are not narrowed by name: they matched on words of the names and of the search words.
+        let gallery = self.gallery_layout(ui, width, stencil);
         // Where the gallery's rows begin: how far it is scrolled.
-            let top = ui.cursor().top();
-            let mut quick_end: Option<f32> = None;
-            let mut quick_tiles: Vec<Rect> = Vec::new();
-            for part in &parts {
-                    quick_end = Some(area.center().y);
-                if part.masters.is_empty() {
-                    continue;
-                }
-                for row in part.masters.chunks(columns) {
-                let rows = part.masters.len().div_ceil(columns);
-                let (area, _) = ui.allocate_exact_size(vec2(width, rows as f32 * (side + TILE_GAP) - TILE_GAP + under), Sense::hover());
-                        pos2(area.left() + inset + (i % columns) as f32 * (side + TILE_GAP), area.top() + (i / columns) as f32 * (side + TILE_GAP)),
-                        vec2(side, side),
-                    );
-                    if part.quick {
-                        quick_tiles.push(r);
-                    quick_end = Some(area.bottom() - PAD);
-                }
-            if let Some(divider) = quick_end.filter(|_| stencil.kind == Kind::Normal) {
-                    tiles: quick_tiles,
+        self.show_gallery(ui, t, width, stencil, gallery);
     }
 
     /// **More results...** under a heading of the search results that holds more than it shows: a press shows every match of the heading
@@ -462,7 +403,7 @@ impl DiacraftApp {
                     again.widget_info(|| WidgetInfo::labeled(Role::Button, true, "Try Again"));
                     self.note("shapes.tryAgain", again.rect, true);
                     if again.clicked() {
-                        let _ = self.execute("shapes.retryStencil", &json!({ "id": stencil.id }));
+                        self.execute_or_say("shapes.retryStencil", &json!({ "id": stencil.id }));
                         ui.ctx().request_repaint();
                     }
                     let close = ui.button("Close");
@@ -470,7 +411,7 @@ impl DiacraftApp {
                     close.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("Close {}", stencil.name)));
                     self.note("shapes.failedClose", close.rect, true);
                     if close.clicked() {
-                        let _ = self.execute("shapes.closeStencil", &json!({ "id": stencil.id }));
+                        self.execute_or_say("shapes.closeStencil", &json!({ "id": stencil.id }));
                     }
                 });
             }
@@ -539,18 +480,23 @@ impl DiacraftApp {
                 let (area, _) = ui.allocate_exact_size(vec2(ui.available_width(), side + TILE_GAP), Sense::hover());
                 let r = Rect::from_center_size(pos2(area.center().x, area.top() + side / 2.0), vec2(side, side));
                 let unique = names.get(master.name.as_str()) == Some(&1);
-                self.master_tile(ui, t, r, master, unique, at < stencil.quick);
+                self.master_tile(ui, t, r, master, unique, at < stencil.quick, &stencil.id);
             }
         });
         self.ui.touch.gallery_offset = (area_top - rows_top).max(0.0);
         self.note("shapes.strip.gallery", shown.inner_rect, true);
     }
 
-    /// One tile. `quick`: it is in its stencil's Quick Shapes group (the part above the divider). **A click selects it** (with Ctrl or Shift, into
+    /// One tile. `quick`: it is in its stencil's Quick Shapes group (the part above the divider). `shown`: the id of the stencil on view. **A click selects it** (with Ctrl or Shift, into
     /// the selection) and places nothing; a primary drag selects it alone and places it; a right click opens its menu.
-    fn master_tile(&mut self, ui: &mut Ui, t: &Tokens, r: Rect, master: &MasterInfo, unique_name: bool, quick: bool) {
+    ///
+    /// Every tile keeps its place in the inspection report, its node for a screen reader and its focus. The menu, tip and drop work is done only for a tile in view, one that holds the
+    /// keyboard, one that is dragged and one whose menu is open: a stencil holds thousands.
+    #[expect(clippy::too_many_arguments, reason = "what a tile is and what of the gallery it stands in")]
+    fn master_tile(&mut self, ui: &Ui, t: &Tokens, r: Rect, master: &MasterInfo, unique_name: bool, quick: bool, shown: &str) {
+        let in_view = r.intersects(ui.clip_rect());
         // Expensive master/bitmap artwork is read only for the uniform cards in view.
-        let art = if r.intersects(ui.clip_rect()) { self.art_of(ui.ctx(), master) } else { Art::Box(master.width, master.height) };
+        let art = if in_view { self.art_of(ui.ctx(), master) } else { Art::Box(master.width, master.height) };
         let enabled = self.session.document().is_some();
         let key = master.key();
         let resp = ui.interact(r, ui.scope_id().with(("master", &key)), if enabled { Sense::click_and_drag() } else { Sense::hover() });
@@ -603,31 +549,37 @@ impl DiacraftApp {
             self.ui.stencils.pane.reveal_tile = None;
             ui.scroll_to_rect_animation(r, None, egui::style::ScrollAnimation::none());
         }
+        let idle = !in_view && !dragging && !resp.has_focus() && !resp.context_menu_opened();
         if enabled {
-            self.ui.touch.tile_drawn(ui.ctx().cumulative_pass_nr(), r.intersect(ui.clip_rect()), ui.layer_id(), &key);
             self.pane_focusable(ui, &resp, Part::Tile(key.clone()));
-            self.tile_input(ui, &resp, master);
-            self.tile_menu(&resp, master, quick);
+            if !idle {
+                self.ui.touch.tile_drawn(ui.ctx().cumulative_pass_nr(), r.intersect(ui.clip_rect()), ui.layer_id(), &key);
+                self.tile_input(ui, &resp, master);
+                self.tile_menu(&resp, master, quick, shown);
+            }
         }
         if let Some(prompt) = &master.prompt {
             let prompt = prompt.clone();
             ui.ctx().accesskit_node_builder(resp.id, move |node| node.set_description(prompt));
         }
         if self.shapes_tips() {
-            resp.shapes_tip(&master.name);
+            if idle {
+                resp.describe_for_accessibility(&master.name);
+            } else {
+                resp.shapes_tip(&master.name);
+            }
         }
     }
 
     /// The right-click menu of a tile: **Copy** (`shapes.copy`), and **Add to Quick Shapes** for a master below the divider or **Remove from Quick Shapes** for one above it
-    /// (`stencil.add_quick`, `stencil.remove_quick`). A master of the search results is in the group of the stencil it was found in.
-    fn tile_menu(&mut self, tile: &egui::Response, master: &MasterInfo, quick: bool) {
+    /// (`stencil.add_quick`, `stencil.remove_quick`). A master of the search results is in the group of the stencil it was found in, any other in the group of the stencil `shown`.
+    fn tile_menu(&mut self, tile: &egui::Response, master: &MasterInfo, quick: bool, shown: &str) {
         let t = Tokens::get(&tile.ctx);
-        let stencil = master.home.as_ref().map(|h| h.id.clone()).or_else(|| self.current_stencil());
-        let Some(stencil) = stencil else { return };
+        let stencil = master.home.as_ref().map_or(shown, |h| h.id.as_str());
         let mut chosen = None;
         self.shapes_context_menu(tile).show(|ui| {
             // In the results a master may or may not be one of its stencil's Quick Shapes: the stencil's own list says.
-            let in_group = quick || self.is_quick_shape(&stencil, &master.id);
+            let in_group = quick || self.is_quick_shape(stencil, &master.id);
             chosen = self.master_menu(ui, &t, in_group);
         });
         let Some(chosen) = chosen else { return };
@@ -802,6 +754,7 @@ impl DiacraftApp {
     }
 }
 
+impl DiacraftApp {
     /// The stencils the window lists: the session's `stencil.list` (its own and the files opened), read again when the stencils opened change, or when the page on view has other units (a master
     /// with a US and a metric size is listed at the size a drop on that page has).
     pub fn stencil_list(&mut self) -> Arc<Vec<StencilInfo>> {
@@ -817,7 +770,9 @@ impl DiacraftApp {
                 .chain(stencils.iter().map(|s| s.id().to_owned()))
                 .chain(stencils.awaited().iter().map(|a| format!("awaited {}", a.id())))
                 .chain(std::iter::once(units.word().to_owned()))
+                .chain(std::iter::once(format!("changes {}", stencils.changes())))
                 .collect();
+            self.ui.stencils.id_lists = self.ui.stencils.id_lists.saturating_add(1);
             if self.ui.stencils.list.is_none() || self.ui.stencils.listed_for != opened {
                 let of_page = page.map_or_else(|| json!({}), |page| json!({"page": page}));
                 let answer = self.session.execute("stencil.list", &of_page).ok();
@@ -847,7 +802,7 @@ impl DiacraftApp {
         }
         let list = Arc::clone(self.ui.stencils.list.get_or_insert_with(|| Arc::new(stencils::builtin())));
         let selected = self.ui.stencils.current.as_ref().and_then(|id| list.iter().find(|s| &s.id == id)).or(list.first()).map(|s| s.id.clone());
-        // While a search is on, its results are the view: no other stencil is on view beside them (census, owner ruling (a)). Whatever puts another
+        // While a search is on, its results are the view: no other stencil is on view beside them. Whatever puts another
         // stencil on view (a command, More Shapes opening one, a template that opens others) ends the search, and the stencil it chose shows with the box empty.
         if self.ui.stencils.search.is_some() && selected.as_deref() != Some(stencils::SEARCH_ID) && list.iter().any(|s| s.kind == Kind::Search) {
             self.ui.stencils.search = None;
@@ -985,32 +940,6 @@ impl DiacraftApp {
         self.ui.stencils.reset_scroll = true;
     }
 
-    /// A master of the Shapes window let go **inside the gallery** ("a person adds or removes them by dragging across the divider"): let go above the divider
-    /// it becomes a Quick Shape of its stencil, at the tile it was let go on (the end when on none), and let go below it, it is one no more. → whether the window took it (the pointer
-    /// was in either part), so that it is not dropped on the page.
-    pub(crate) fn drop_in_gallery(&mut self, ctx: &egui::Context, master: &MasterInfo) -> bool {
-        let Some(pointer) = ctx.input(|i| i.pointer.latest_pos()) else { return false };
-        // A window that floats is over the drawing: a master let go on it, outside the gallery, goes nowhere.
-        let on_floating = self.ui.panes.floats.covers(pointer);
-        let Some(zones) = self.ui.stencils.zones.clone() else { return on_floating };
-        let result = if zones.quick.contains(pointer) {
-            let at = zones.tiles.iter().position(|r| r.contains(pointer));
-            let mut params = json!({"stencil": zones.stencil, "master": master.id});
-            if let (Some(at), Some(map)) = (at, params.as_object_mut()) {
-                map.insert("at".to_owned(), json!(at));
-            }
-            self.execute("stencil.add_quick", &params)
-        } else if zones.rest.contains(pointer) {
-            self.execute("stencil.remove_quick", &json!({"stencil": zones.stencil, "master": master.id}))
-        } else {
-            return on_floating;
-        };
-        if let Err(e) = result {
-            self.set_notice(&e.to_string());
-        }
-        true
-    }
-
     /// The pane's keys (`keys.rs`), and the search box's: egui releases a text field's focus on Escape before drawing, so that frame is reserved before
     /// canvas shortcuts run.
     pub(crate) fn prepare_shape_filter_keys(&mut self, ctx: &egui::Context) {
@@ -1061,12 +990,11 @@ impl DiacraftApp {
             })
     }
 
-
     /// What a master's tile shows: its figure in code (a built-in master), its icon (a master of a stencil file that has one), its own outline (read once),
     /// or a box.
     pub(crate) fn art_of(&mut self, ctx: &egui::Context, master: &MasterInfo) -> Art {
         if master.stencil.is_none()
-            && let Some(base) = stencils::drawn_in_code(&master.name)
+            && let Some(base) = stencils::drawn_in_code(&master.id)
         {
             return Art::Icon(base);
         }
@@ -1149,8 +1077,8 @@ impl DiacraftApp {
     /// holds it ([`Figured::CannotBe`] when the window's session does not have it). **A stencil file is never read again for this**: the session takes the model the window
     /// read when the file was opened, so a read that holds the budget, a file that is gone and a link put in its place change nothing here. **A bundled stencil the window's session does not
     /// hold is read from the program's bytes, and when that is refused room because a file is being read** (the open thread holds the memory a read may use, and the stencil is past the room
-    /// it is given beside it: `diacraft_engine::memory`) it is [`Figured::Later`]: it is not remembered as one that cannot be read, **and it is not asked for again while a read holds the budget**
-    /// The bytes are parsed on the window's thread each time it is asked for, until the room refuses it, and a frame asks for every tile of it. It is asked for once
+    /// it is given beside it: `diacraft_engine::memory`) it is [`Figured::Later`]: it is not remembered as one that cannot be read, **and it is not asked for again while a read holds the budget**:
+    /// the bytes are parsed on the window's thread each time it is asked for, until the room refuses it, and a frame asks for every tile of it. It is asked for once
     /// more when no read holds the budget.
     fn figure_of_master(&mut self, master: &MasterInfo) -> Figured {
         let Some(id) = &master.stencil else {
@@ -1221,6 +1149,7 @@ fn tile_grid(usable_width: f32, total: usize) -> (f32, usize) {
     (side, columns)
 }
 
+/// A master as `stencil.copy` names it: its id, and the stencil a drop of it names (`edit/drawing/tiles.rs`).
 fn copy_entry(master: &MasterInfo) -> serde_json::Value {
     json!({"master": master.id, "stencil": master.stencil.as_ref().or(master.member_of.as_ref())})
 }
@@ -1238,6 +1167,7 @@ fn paint_chevron(ui: &Ui, c: egui::Pos2, left: bool, colour: egui::Color32) {
     ui.painter().line_segment([a, b], Stroke::new(1.5, colour));
     ui.painter().line_segment([b, z], Stroke::new(1.5, colour));
 }
+
 /// How many masters of `masters` have each name: a name two of them share is no alias of a tile.
 fn name_counts(masters: &[MasterInfo]) -> std::collections::HashMap<&str, usize> {
     let mut names = std::collections::HashMap::new();
@@ -1366,10 +1296,11 @@ pub(crate) fn paint_art(painter: &egui::Painter, rect: Rect, art: &Art, t: &Toke
                 }
             }
             // The lines as the master's pattern says, and the marks of its line ends (`tile_ends.rs`).
-            crate::tile_ends::paint(painter, figure, &at, pen, t.stencil_fill);
+            crate::stencils::tile_ends::paint(painter, figure, &at, pen, t.stencil_fill);
         }
     }
 }
+
 /// Puts the bundled stencils that wait for their files among `list`, each after the last stencil of its list that is there (first when none is), with no master: the gallery says
 /// "Loading…" or why. They are taken out of `available`, which More Shapes offers to open.
 fn list_awaited(awaited: &[diacraft_engine::stencil::Awaited], list: &mut Vec<StencilInfo>, available: &mut Vec<stencils::AvailableStencil>) {
@@ -1412,6 +1343,5 @@ fn gallery_message(ui: &mut Ui, width: f32, message: &str, t: &Tokens) {
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-}
+#[path = "../../../../unit-tests/crates/ui-egui/src/stencils/shapes_window/tests.rs"]
+mod tests;

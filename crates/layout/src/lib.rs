@@ -1,35 +1,18 @@
 //! Graph layout: placing the shapes of a diagram by the connectors between them.
 //!
 //! [`layout`] takes a [`Graph`] (the boxes of the shapes and the connectors, each from one shape to another) and [`Settings`] (a [`Style`] and the spaces between
-//! shapes) and gives the middle of each shape. It changes nothing and knows nothing of a document: the engine builds the graph from a page, writes the places as
-//! cell writes, and routes the connectors again.
+//! shapes) and gives the middle of each shape; [`org_chart`] lays out an org chart (`org.rs`). Neither changes anything or knows a document: the engine builds the
+//! graph from a page, writes the places as cell writes, and routes the connectors again. The reference application publishes no layout algorithm,
+//! so every rule is DiaCraft's own: `docs/commands/diagrams.md`, "Re-Layout Page" and "The layout of a chart", states
+//! them, and each [`Style`] names the module that lays it out.
 //!
-//! **The styles** are the five of the Re-Layout Page gallery (of the UI specifications; the reference application publishes their names and no
-//! algorithm, so every rule below is **ours**):
-//!
-//! * [`Style::Flowchart`], in four directions: layers along the flow, with the order inside them that crosses connectors least, set across so that connectors run
-//!   straight where they can (`layered.rs`). A connector that passes a layer takes no room in it: it has a **lane** round its shapes, which [`layout_lanes`] gives back (`lanes.rs`);
-//! * [`Style::Hierarchy`], four directions and three alignments of a parent over its children (`tree.rs`);
-//! * [`Style::CompactTree`], eight outlines: the shapes in a column or a row and each level set off from the one before (`tree.rs`);
-//! * [`Style::Radial`]: a tree in rings about its root (`round.rs`);
-//! * [`Style::Circular`]: every shape on one circle, joined shapes near each other (`round.rs`).
-//!
-//! **What every style does the same way.** The diagram is split into its separate parts (shapes joined, by connectors in either direction, are one part), each part is
-//! laid out by itself, and the parts are set in rows (`pack.rs`), in the order of their places on the page now. Shapes keep their sizes. No two boxes overlap, at the
-//! spaces asked for or more. The whole result is then moved so that its top-left corner is where the top-left corner of the diagram was. A connector between a
-//! shape and itself, and one repeated, are ignored. Positions are decided from the order and the places the shapes have now, so a diagram laid out twice comes out the
-//! same, and one that is already laid out changes little.
-//!
-//! **Bounds** (the diagram is hostile input). At most [`MAX_NODES`] shapes and [`MAX_EDGES`] connectors; a flowchart's stand-in points for connectors that cross layers
-//! are counted before any is made and refused past [`MAX_DUMMIES`]; every pass charges a [`Work`] before it runs and the sum may not pass [`MAX_WORK`]. Every walk is
-//! a loop over lists kept in a few vectors, so a chain of a hundred thousand shapes or a ring of them costs no stack. A refusal is an [`Error`] with the limit in words.
+//! **Bounds** (the diagram is hostile input): [`MAX_NODES`] shapes, [`MAX_EDGES`] connectors, and a [`Work`] charged before every pass, up to [`MAX_WORK`].
+//! Every walk is a loop over a few vectors, so a chain of a hundred thousand shapes costs no stack, and a refusal is an [`Error`] with the limit in words.
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 #![forbid(unsafe_code)]
 
 mod forest;
 mod frame;
-#[cfg(kani)]
-mod kani_proofs;
 mod lanes;
 mod layered;
 mod model;
@@ -39,17 +22,14 @@ mod place;
 mod round;
 mod tree;
 
-pub use model::{
-    Align, Direction, Error, Graph, MAX_DUMMIES, MAX_EDGES, MAX_NODES, MAX_SIZE, MAX_WORK, Node, OrgSettings, Settings, Side, Spread, Style, Work,
-};
+pub use lanes::Lane;
+pub use model::{Align, Direction, Error, Graph, MAX_EDGES, MAX_NODES, MAX_SIZE, MAX_WORK, Node, OrgSettings, Settings, Side, Spread, Style, Work};
 
 use forest::{components, csr};
 use frame::{Frame, Item};
 use lanes::Laid;
-pub use lanes::Lane;
 use model::size;
 
-/// The middle of each shape of `graph`, as `settings` ask, in the order of `graph.nodes`. See the module documentation.
 /// A diagram laid out.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Layout {
@@ -69,6 +49,11 @@ enum Laying<'a> {
 /// The connectors of a diagram or of a part of it, and the room across the flow that the label of each asks for.
 type Edges<'a> = (&'a [(u32, u32)], &'a [f64]);
 
+/// The middle of each shape of `graph`, as `settings` ask, in the order of `graph.nodes`. Each separate part of the diagram (shapes joined by connectors
+/// either way) is laid out by itself, and the parts are set in rows (`pack.rs`) in the order of their places on the page. Shapes keep their sizes, no two
+/// boxes overlap at the spaces asked for or more, and the whole is moved so that its top-left corner is where the diagram's was. A connector from a shape
+/// to itself, and one repeated, are ignored. The places start from the order and the places the shapes have, so a diagram laid out twice comes out the
+/// same, and one that is already laid out changes little.
 pub fn layout(graph: &Graph, settings: &Settings) -> Result<Vec<(f64, f64)>, Error> {
     layout_with(graph, settings, &mut Work::new())
 }
@@ -173,6 +158,7 @@ fn by_parts(graph: &Graph, edges: Edges<'_>, space: (Frame, (f64, f64)), laying:
     let parts = components(&items, edges.0);
     let mut laid = match parts.as_slice() {
         [_] => {
+            #[expect(clippy::cast_possible_truncation, reason = "a layout holds at most MAX_NODES shapes")]
             let all: Vec<u32> = (0..items.len() as u32).collect();
             lay_part(laying, &items, edges, &all, gaps, work)?
         }
@@ -183,6 +169,7 @@ fn by_parts(graph: &Graph, edges: Edges<'_>, space: (Frame, (f64, f64)), laying:
 }
 
 /// The parts laid out one by one and set in rows: each part's boxes begin at the corner it is given.
+#[expect(clippy::cast_possible_truncation, reason = "a layout holds at most MAX_NODES shapes and MAX_EDGES connectors")]
 fn lay_parts(items: &[Item], (edges, rooms): Edges<'_>, parts: &[Vec<u32>], how: (&Laying<'_>, (f64, f64)), work: &mut Work) -> Result<Laid, Error> {
     let (laying, gaps) = how;
     let n = items.len();
@@ -260,3 +247,7 @@ fn anchor(graph: &Graph, laid: &mut Laid) {
         laid.each().for_each(|p| *p = (p.0 + dx, p.1 + dy));
     }
 }
+
+#[cfg(kani)]
+#[path = "../../../kani-tests/crates/layout/src/lib/kani_proofs.rs"]
+mod kani_proofs;

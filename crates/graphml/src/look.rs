@@ -4,6 +4,7 @@ mod edge;
 mod node;
 
 use diacraft_color::Rgba;
+use diacraft_container::xml::El;
 
 use crate::label::checked_colour;
 use crate::limits::MAX_SIZE;
@@ -104,7 +105,7 @@ fn line(el: &At<'_>, notes: &mut Notes) -> Line {
 }
 
 /// The coordinate attribute `name` of `el`. One that is no number in reach is counted.
-fn measure(el: &At<'_>, name: &str, notes: &mut Notes) -> Option<f64> {
+fn measure(el: &El, name: &str, notes: &mut Notes) -> Option<f64> {
     let text = el.attr(name)?;
     let found = coordinate(text);
     if found.is_none() {
@@ -119,4 +120,5 @@ fn kind<'a>(el: &At<'a>) -> &'a str {
 }
 
 #[cfg(test)]
+#[path = "../../../unit-tests/crates/graphml/src/look/tests.rs"]
 mod tests;

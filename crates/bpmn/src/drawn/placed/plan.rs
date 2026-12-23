@@ -1,3 +1,15 @@
+//! What one diagram shows, sorted into pools, shapes and connectors before anything is placed.
+
+use std::collections::{HashMap, HashSet};
+
+use super::{Enclosure, Shown, place, thing};
+use crate::error::Error;
+use crate::geometry::{Extent, Scale, units_per_inch};
+use crate::model::{End, Link, Page};
+use crate::notes::class;
+use crate::raw::{Drawn, Owner, RawDiagram, RawEdge, RawShape, Ref};
+use crate::resolve::{Model, Thing};
+
 /// A connector of the page: the flow, its edge and its two ends.
 struct Drawable<'d, 'a> {
     flow: usize,
@@ -7,6 +19,10 @@ struct Drawable<'d, 'a> {
 }
 
 /// What one diagram shows, sorted into pools, shapes and connectors before anything is placed.
+pub(super) struct Plan<'d, 'a, 'm> {
+    diagram: &'d RawDiagram<'a>,
+    pub(super) diagrams: &'d [RawDiagram<'a>],
+    pub(super) model: &'m mut Model<'a>,
     participants: Vec<(usize, &'d RawShape<'a>)>,
     /// The lanes of each process, in the order the processes are met.
     lanes: Vec<(usize, Vec<(usize, &'d RawShape<'a>)>)>,
@@ -14,9 +30,12 @@ struct Drawable<'d, 'a> {
     ends: HashMap<Thing, End>,
 }
 
+impl<'d, 'a, 'm> Plan<'d, 'a, 'm> {
+    pub(super) fn new(diagram: &'d RawDiagram<'a>, diagrams: &'d [RawDiagram<'a>], model: &'m mut Model<'a>) -> Plan<'d, 'a, 'm> {
         Plan { diagram, diagrams, model, participants: Vec::new(), lanes: Vec::new(), nodes: Vec::new(), ends: HashMap::new() }
     }
 
+    pub(super) fn page(mut self, shown: &mut Shown) -> Result<Page, Error> {
         let units = self.units();
         self.sort_shapes(shown)?;
         let pools = self.sort_pools(shown)?;
@@ -251,4 +270,3 @@ struct Drawable<'d, 'a> {
 fn along(shape: &RawShape<'_>, is_vertical: bool) -> f64 {
     shape.bounds.valid().map_or(f64::INFINITY, |bounds| if is_vertical { bounds.x } else { bounds.y })
 }
-

@@ -1,6 +1,3 @@
-# Rows of expected.tsv that do not match today: stencil, master, page, the work that fixes it. Sorted by stencil, master and page, one line each.
-# seed-1, seed-2, seed-3: the planned size fixes; org-family: the question about the org chart families; us-unread: the US size DiaCraft
-# drops comes from no blank-page US reading; unlisted: found by this test and in no planned fix yet; separator-band: a DiaCraft phase is the band between two separators, not a line of no width (kept for 0.2.7 by the owner; the remodel is later work).
 alarm-access-control	alarm-access-control.card-access	us	us-unread
 cross-functional	xfunc.separator	metric	separator-band
 cross-functional	xfunc.separator	us	separator-band

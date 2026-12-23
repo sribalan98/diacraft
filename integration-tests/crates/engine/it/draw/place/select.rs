@@ -8,7 +8,7 @@ use diacraft_doc::{Cell, CellAddr, ForeignData, RawAttrs, RowKey, Shape, ShapeLi
 use diacraft_engine::Session;
 use serde_json::{Value as Json, json};
 
-use crate::shapeops::{Build, assert_unchanged, error_of, ids, line, put, rect, session_with};
+use crate::draw::shapeops::shapeops::{Build, assert_unchanged, error_of, ids, line, put, rect, session_with};
 use crate::{blank_session, run, snapshot};
 
 fn length(n: f64) -> Cell {
@@ -560,7 +560,7 @@ fn a_shape_whose_geometry_is_hostile_costs_the_budget_and_is_taken_by_its_box() 
     assert_eq!(answer["coarse"], 1, "{answer}");
 }
 
-// ---- the cost of hostile geometry and hostile layer lists (the security scan's three findings) -----------------------------------------
+// ---- the cost of hostile geometry and hostile layer lists -----------------------------------------
 
 /// A shape box (1, 1) to (2, 2) with a second section of one cubic whose two control points are `far` times its size away: a curve that a fine tolerance cuts into millions of pieces.
 fn far_curve(far: f64) -> Shape {
@@ -637,7 +637,7 @@ fn instances_of_a_listing_master(count: u32, list: &str, locked: &[u32]) -> Sess
 fn holding(count: u32, bytes: usize) -> Session {
     let cell = text_cell(&"9".repeat(bytes));
     // A list of a megabyte on tens of thousands of shapes is more text than a `.diacraft` file holds: the drawing stands for one read from a `.vsdx` file.
-    let mut s = crate::model_guard::foreign_session("layer-list");
+    let mut s = crate::io::disk::model_guard::foreign_session("layer-list");
     put(&mut s, (1..=count).map(|id| Build::new(id, 1.0, 1.0).cell("LayerMember", cell.clone()).build()).collect());
     layers(&mut s, &[0]);
     s

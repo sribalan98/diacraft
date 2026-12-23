@@ -5,17 +5,20 @@
 mod cells;
 mod geometry;
 mod paint;
+mod pose;
 mod text;
+
+pub use super::values::PX_PER_IN;
 
 use std::sync::Arc;
 
-use diacraft_doc::{Document, Links, Section, Shape, ShapeList, ShapeType, Sheet, alt_text};
-use kurbo::{Affine, Point, Vec2};
+use diacraft_doc::{Cell, Document, Links, Section, Shape, ShapeList, ShapeType, Sheet, alt_text};
+use kurbo::{Affine, Point};
 
 use super::error::{Note, NoteKind, ReadError};
 use super::scene::{Alt, Axes, GroupItem, Item, ShapeItem};
-pub use super::values::PX_PER_IN;
-use cells::{Maker, angle, length, number};
+use cells::Maker;
+pub(super) use pose::Pose;
 
 /// Every shape is linked to the root style, as the shapes of every reader are: a cell nobody writes reads the same default in each.
 const ROOT_LINKS: Links = Links { line: Some(0), fill: Some(0), text: Some(0) };
@@ -77,15 +80,15 @@ impl<'n> Builder<'n> {
     /// The cells of a frame.
     pub(super) fn frame(&mut self, sheet: &mut Sheet, pose: Pose) {
         let cells = &mut sheet.cells;
-        cells::put(cells, "PinX", length(settled(pose.pin.x)));
-        cells::put(cells, "PinY", length(settled(pose.pin.y)));
-        cells::put(cells, "Width", length(pose.width));
-        cells::put(cells, "Height", length(pose.height));
-        cells::put(cells, "LocPinX", self.cells.formula("Width*0.5", pose.width * 0.5));
-        cells::put(cells, "LocPinY", self.cells.formula("Height*0.5", pose.height * 0.5));
-        cells::put(cells, "Angle", angle(pose.angle));
+        cells.put("PinX", Cell::inches(settled(pose.pin.x)));
+        cells.put("PinY", Cell::inches(settled(pose.pin.y)));
+        cells.put("Width", Cell::inches(pose.width));
+        cells.put("Height", Cell::inches(pose.height));
+        cells.put("LocPinX", self.cells.formula("Width*0.5", pose.width * 0.5));
+        cells.put("LocPinY", self.cells.formula("Height*0.5", pose.height * 0.5));
+        cells.put("Angle", Cell::angle(pose.angle));
         for flat in ["FlipX", "FlipY"] {
-            cells::put(cells, flat, number(0.0));
+            cells.put(flat, Cell::number(0.0));
         }
     }
 
@@ -147,7 +150,7 @@ impl<'n> Builder<'n> {
                 let inner = Arc::make_mut(&mut shape.sheet);
                 for (name, off) in [("PinX", bounds.x0), ("PinY", bounds.y0)] {
                     let at = inner.cells.get(name).and_then(|c| c.value.as_ref()).and_then(diacraft_doc::Value::number).unwrap_or(0.0);
-                    cells::put(&mut inner.cells, name, length(settled(at - off)));
+                    inner.cells.put(name, Cell::inches(settled(at - off)));
                 }
                 Arc::new(shape)
             })
@@ -180,8 +183,8 @@ pub fn document_of(top: Vec<Arc<Shape>>, size: (f64, f64)) -> Result<(Document, 
     if let Some(slot) = doc.pages.iter().position(|p| p.id == page).and_then(|at| doc.pages.get_mut(at)) {
         let page = Arc::make_mut(slot);
         let mut sheet = Sheet::clone(&page.sheet);
-        cells::put(&mut sheet.cells, "PageWidth", length(size.0 / PX_PER_IN));
-        cells::put(&mut sheet.cells, "PageHeight", length(size.1 / PX_PER_IN));
+        sheet.cells.put("PageWidth", Cell::inches(size.0 / PX_PER_IN));
+        sheet.cells.put("PageHeight", Cell::inches(size.1 / PX_PER_IN));
         page.sheet = Arc::new(sheet);
         page.shapes = ShapeList::from_vec(top);
     }
@@ -210,12 +213,11 @@ pub(super) fn turn(axes: Axes) -> f64 {
     if angle.abs() < 1.0e-9 || !angle.is_finite() { 0.0 } else { angle }
 }
 
-pub(super) struct Pose {
-    fn corners(&self) -> [Point; 4] {
 /// `n`, with zero for what is zero but for rounding.
 fn settled(n: f64) -> f64 {
     if n.abs() < 1.0e-10 { 0.0 } else { n }
 }
 
 #[cfg(test)]
+#[path = "../../../../unit-tests/crates/svg/src/read/build/tests.rs"]
 mod tests;

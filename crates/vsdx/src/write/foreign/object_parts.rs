@@ -11,17 +11,18 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use diacraft_doc::{Document, Format, Media, Part, PartRole, Rel};
+use diacraft_doc::{Document, Format, Media, Part, PartRole, Rel, is_macro_part};
 use diacraft_opc::name::{fold, is_rels_part, rels_source, resolve};
 
 use super::page_rows::Leads;
-use super::parts::{RelRow, RelsTree, relative_target, rels_name};
-use super::{Plan, R, REMOVABLE_TARGETS, VBA_PROJECT};
-use crate::holds::is_macro_type;
+use crate::ns::REMOVABLE_TARGETS;
+use crate::parts::macro_type::is_macro_type;
+use crate::write::trees::parts::{RelRow, RelsTree, relative_target, rels_name};
+use crate::write::{Plan, R, VBA_PROJECT};
 
 impl<'a> Plan<'a> {
     /// Writes the embeddings the drawing holds and the file lacks. → the parts that a row taken away for one of them reached, for [`Plan::objects_gone`] to look at.
-    pub(super) fn objects_back(&mut self) -> R<Vec<String>> {
+    pub(in crate::write) fn objects_back(&mut self) -> R<Vec<String>> {
         let doc = self.doc;
         let Some(held) = doc.vsdx.as_deref() else { return Ok(Vec::new()) };
         // What this save took out on purpose is in the file as it was read, and is not lacking.
@@ -58,15 +59,11 @@ impl<'a> Plan<'a> {
     fn pictures_by_part(&self) -> HashMap<String, &'a Arc<Media>> {
         let doc = self.doc;
         let mut found = HashMap::new();
-        let mut stack: Vec<_> = doc.pages.iter().map(|p| &p.shapes).chain(doc.masters.iter().map(|m| &m.shapes)).collect();
-        while let Some(shapes) = stack.pop() {
-            for shape in shapes.iter() {
+        let lists = doc.pages.iter().map(|p| &p.shapes).chain(doc.masters.iter().map(|m| &m.shapes));
+        // The last list first, and list by list in each: the first picture met this way under a part name is the one kept.
+        for (shape, _) in lists.rev().flat_map(|shapes| shapes.walk().list_by_list()) {
             if let Some(media) = shape.foreign.as_ref().and_then(|f| f.picture.as_ref()) {
                 found.entry(fold(&media.part)).or_insert(media);
-            }
-                if !shape.children.is_empty() {
-                    stack.push(&shape.children);
-                }
             }
         }
         found
@@ -122,16 +119,19 @@ impl<'a> Plan<'a> {
     }
 
     /// Takes out the embeddings the drawing let go, and the parts among `loose` that nothing reaches.
-    pub(super) fn objects_gone(&mut self, loose: Vec<String>) -> R<()> {
+    pub(in crate::write) fn objects_gone(&mut self, loose: Vec<String>) -> R<()> {
         let now: HashSet<String> = self.doc.parts.iter().map(|p| fold(&p.name)).collect();
+        // The object of a frame the drawing holds is not let go, though the drawing holds its file under an `.odg`'s name.
+        let held = self.held_frames().embeddings;
         let gone: Vec<String> = self
             .base
             .parts
             .iter()
-            .filter(|p| is_embedding(p) && !now.contains(&fold(&p.name)) && self.alive(&p.name))
+            .filter(|p| is_embedding(p) && !now.contains(&fold(&p.name)) && !held.contains(&fold(&p.name)) && self.alive(&p.name))
             .map(|p| p.name.to_string())
             .collect();
         let mut candidates = loose;
+        candidates.append(&mut self.new_rows.loose);
         if !gone.is_empty() {
             self.drop_rows_to(&gone.iter().map(|name| fold(name)).collect())?;
             // What the embeddings reach is read before their relationships go.
@@ -147,13 +147,14 @@ impl<'a> Plan<'a> {
             return Ok(());
         }
         let reached = self.all_targets()?;
+        let shown = self.pictures_by_part();
         let mut seen = HashSet::new();
-        // A part the drawing holds stays: the next save would look for it.
+        // A part the drawing holds or shows stays: the next save would look for it.
         let unreached: Vec<String> = candidates
             .into_iter()
             .filter(|name| {
                 let key = fold(name);
-                !reached.contains(&key) && !self.keep.contains(&key) && !now.contains(&key) && seen.insert(key)
+                !reached.contains(&key) && !self.keep.contains(&key) && !now.contains(&key) && !shown.contains_key(&key) && seen.insert(key)
             })
             .collect();
         self.remove_parts(&unreached);
@@ -183,16 +184,17 @@ impl<'a> Plan<'a> {
         }
         Ok(())
     }
+}
 
 /// Whether a part is an embedding of a VSDX package.
 fn is_embedding(part: &Part) -> bool {
     part.format == Format::Vsdx && part.role == PartRole::Embedding
 }
 
-/// The folded names of the parts that are a macro project or a signature of one, by their type or by a row that says so. A page can name such a part as its object: it is macro content all the
-/// same, and only the person's choice about macros says whether a file holds it.
+/// The folded names of the parts that are a macro project or a signature of one, by their role, name or type, or by a row that says so. A page can name such a part as its object: it is macro content
+/// all the same, and only the person's choice about macros says whether a file holds it.
 fn macro_names(doc: &Document) -> HashSet<String> {
-    let typed = |part: &Part| is_macro_type(&part.media_type);
+    let typed = |part: &Part| is_macro_part(part) || is_macro_type(&part.media_type);
     let mut names: HashSet<String> = doc.parts.iter().filter(|p| typed(p)).map(|p| fold(&p.name)).collect();
     let rows = doc.vsdx.iter().flat_map(|held| held.rels.iter()).chain(doc.parts.iter().flat_map(|p| p.rels.iter()));
     for row in rows.filter(|row| !row.external && (&*row.kind == VBA_PROJECT || row.kind.contains("/vbaProjectSignature"))) {
@@ -204,5 +206,4 @@ fn macro_names(doc: &Document) -> HashSet<String> {
 /// Whether a relationship leads to a part of the package of a kind that goes with the last row that reaches it.
 fn is_removable(row: &RelRow) -> bool {
     !row.external && REMOVABLE_TARGETS.iter().any(|kind| row.ty.ends_with(kind))
-}
 }

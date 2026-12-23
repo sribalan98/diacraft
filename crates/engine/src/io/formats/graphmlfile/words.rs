@@ -1,4 +1,4 @@
-//! What the open of a GraphML file tells the person: a sentence for each class of that applied.
+//! What the open of a GraphML file tells the person: a sentence for each class of note that applied.
 
 use diacraft_graphml::notes::class;
 
@@ -75,4 +75,5 @@ pub(crate) fn sentence(note: &Note) -> Option<String> {
 }
 
 #[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/engine/src/io/formats/graphmlfile/words/tests.rs"]
 mod tests;

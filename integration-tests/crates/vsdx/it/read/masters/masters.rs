@@ -41,7 +41,7 @@ fn a_master_shortcut_is_not_modelled_and_is_never_fetched() {
     assert_eq!(doc.masters.len(), 0, "A Masters with only shortcut rows is normal");
     // The shortcut is held in place, as the row it is, and never fetched.
     assert_eq!(report.skipped_counts.len(), 0);
-    let held = crate::held::dump(crate::held::rest(&doc.ext.get().expect("the document's slot").vsdx, "Masters")[0]);
+    let held = crate::read::held::held::dump(crate::read::held::held::rest(&doc.ext.get().expect("the document's slot").vsdx, "Masters")[0]);
     assert!(held.contains("[after 0] <n><MasterShortcut ID=\"9\" ShortcutURL=\"https://example.invalid/x\"/></n>"), "{held}");
 }
 
@@ -158,7 +158,7 @@ fn a_master_with_no_id_is_skipped_and_reported() {
     let (doc, report) = read_builder(VsdxBuilder::new().without_masters_part().with(pkg));
     assert_eq!(doc.masters.iter().map(|m| m.id).collect::<Vec<_>>(), [2]);
     assert_eq!(report.skipped_counts.len(), 0);
-    let held = crate::held::dump(crate::held::rest(&doc.ext.get().expect("the document's slot").vsdx, "Masters")[0]);
+    let held = crate::read::held::held::dump(crate::read::held::held::rest(&doc.ext.get().expect("the document's slot").vsdx, "Masters")[0]);
     assert!(held.contains("[after 0] <n><Master Name=\"A\"/></n>"), "the row with no `ID` is held in place: {held}");
 }
 

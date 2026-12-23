@@ -1,5 +1,14 @@
+//! The styles of a read, each distinct text of each [`CellKind`] parsed once.
+
+use std::collections::{BTreeMap, HashMap};
+use std::sync::Arc;
+
+use diacraft_sort::SharedSort as _;
+
+use super::{CellKind, Ignored, Key, Resolver, Span, Style, Val, defaults, grammar, named, warn};
 use crate::error::{DrawioError, shown};
 use crate::report::{Reading, Unit};
+
 /// How many ignored key names the report names (S-R6).
 pub const TOP_IGNORED: usize = 20;
 
@@ -9,6 +18,8 @@ const CASE_NAME_CHARS: usize = 120;
 /// One distinct style text of one kind: its style, the unknown keys it names and how many cells use it.
 #[derive(Debug)]
 struct Entry {
+    pub(super) style: Arc<Style>,
+    /// The ignored key names of the text, each with how many times the text names it, by name; the names past [`MAX_IGNORED_NAMES`](crate::style::MAX_IGNORED_NAMES) are in `other_ignored`.
     ignored: Box<[(Box<str>, u32)]>,
     other_ignored: u32,
     /// How many times the cache gave this style out.
@@ -121,6 +132,7 @@ impl StyleCache {
         Ok(())
     }
 }
+
 /// Reads the style text `source` of a cell of `kind`: the defaults of the kind unless it starts with `;`, then its pieces in order (S-R1, S-R2). Each piece is charged to the read
 /// before it is applied, and a named style's keys before they are.
 fn parse_style(source: &str, kind: CellKind, reading: &mut Reading<'_>) -> Result<Parsed, DrawioError> {

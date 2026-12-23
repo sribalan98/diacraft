@@ -1,3 +1,7 @@
+//! A presentation made one slide at a time.
+
+use crate::{Error, Parts, Properties, Slide, properties, slide, xml};
+
 /// The most slides of a deck, hidden ones included: as many as a drawing may have pages.
 pub const MAX_SLIDES: usize = 1_000;
 /// The most bytes of the finished file.
@@ -14,6 +18,7 @@ pub struct Deck {
     app: String,
     slides: usize,
     added: usize,
+    pub(super) hidden: usize,
     left_out: Vec<String>,
 }
 
@@ -71,3 +76,11 @@ impl Deck {
         Ok(self.parts.package.finish()?)
     }
 }
+
+#[cfg(test)]
+#[path = "../../../unit-tests/crates/pptx/src/deck/tests.rs"]
+mod tests;
+
+#[cfg(kani)]
+#[path = "../../../kani-tests/crates/pptx/src/deck/kani_proofs.rs"]
+mod kani_proofs;

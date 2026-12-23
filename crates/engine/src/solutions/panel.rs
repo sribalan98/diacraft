@@ -1,18 +1,12 @@
-//! **Residential electrical panels**: what the engine does with the enclosures, breakers, fillers,
-//! symbols and directory of a drawing. A shape is a part of a panel by the word its `User.DiaCraftPart` row holds (`enclosure-8`, `enclosure-12`, `enclosure-24`, `breaker-1`,
-//! `breaker-2`, `filler`, `symbol-1`, `symbol-2`, `load`, `directory`), whatever its master. Only a page's top-level shapes are parts.
+//! **Residential electrical panels**: what the engine does with the
+//! enclosures, breakers, fillers, symbols and directory of a drawing. A shape is a part of a panel by the word its `User.DiaCraftPart` row holds,
+//! whatever its master; only a page's top-level shapes are parts.
 //!
-//! **The truth is the cells.** No rule keeps a list of its own: which space a breaker has and which circuit a symbol names are worked out from the shapes each time, so a file that
-//! comes back from another program with new shape ids still works. A rule reads a part's own cells, writes only cells of parts of the same document and never trusts them.
-//!
-//! * [`enclosure`]: the word and the grid of an enclosure's spaces, and what a pin is aimed at.
-//! * [`spaces`] and [`nearest`]: a part goes into a space, onto the nearest free one when its space is taken, and with its enclosure.
-//! * [`circuits`]: the schematic symbols name the breakers of their circuit.
-//! * [`directory`]: the Panel Directory lists every space.
-//! * [`follow`] (called by `Session::edit_if`, on the copy of the drawing an edit made) runs them after an edit that changed a part, and [`inspect`] answers `panel.inspect`.
-//!
-//! **Limits** (design, "Limits and hostile input"): at most 5,000 top-level shapes of a page, 64 enclosures, 4,096 parts and 1,024 symbols are read, and one edit writes at most 16,384
-//! cells; each Panel Directory holds the whole list, so one edit writes at most 64 of them (the next edit writes the rest). A notice says when a limit stopped a rule. A number that is not finite makes a shape no part, and every name is cut to 120 characters.
+//! **The truth is the cells.** No rule keeps a list of its own: which space a breaker has and which circuit a symbol names are worked out from the
+//! shapes each time, so a file that comes back from another program with new shape ids still works. A rule reads a part's own cells, writes only
+//! cells of parts of the same document and never trusts them. `enclosure`, `spaces` and `nearest`,
+//! `circuits` and `directory` are run by `follow` after an edit that changed a part, within the limits its doc gives, and
+//! [`inspect`] answers `panel.inspect`.
 
 mod circuits;
 mod directory;
@@ -20,19 +14,18 @@ mod enclosure;
 mod nearest;
 mod spaces;
 
+pub use enclosure::{COLUMNS, WIDTH};
+
 use std::collections::HashSet;
 use std::sync::Arc;
 
 use diacraft_doc::{CHUNK, Document, Owner, Page, Shape, ShapeList, ShapeRef};
+use enclosure::{Budget, PageParts, Word, read_page, word_of};
 use serde::Serialize;
-
-pub use enclosure::{COLUMNS, FIRST_ROW, FIXED_HEIGHT, ROW_PITCH, WIDTH};
-
-use enclosure::{Budget, PageParts, read_page, word_of};
 use spaces::{Seats, standing};
 
 use crate::draw::Problem;
-use crate::draw::read::Reader;
+use crate::draw::Reader;
 use crate::session::Followed;
 
 /// The most cells the rules of one edit write.
@@ -114,6 +107,11 @@ struct PageSurvey {
 struct Survey {
     pages: Vec<PageSurvey>,
     cut: bool,
+}
+
+/// Shapes of a list with their places in it.
+type Placed<'a> = Vec<(usize, &'a Arc<Shape>)>;
+
 impl Edits {
     fn new() -> Edits {
         Edits { notes: Vec::new(), writes: MAX_WRITES, directories: MAX_DIRECTORY_WRITES, cut: false, put_back: false }
@@ -169,8 +167,6 @@ fn listed(spaces: &[u32]) -> String {
     }
 }
 
-}
-
 /// Reads the parts of every page of `doc`, within the limits.
 fn survey(doc: &Document) -> Survey {
     let reader = Reader::new(doc);
@@ -189,9 +185,8 @@ fn survey(doc: &Document) -> Survey {
 
 /// The shapes of `now` that are not in `was` (an edit replaced, added or took them away), and the ones of `was` not in `now`, each with its place in its list. The chunks the two lists
 /// share are passed over, so a page of many shapes costs what the edit touched.
-#[allow(clippy::type_complexity)]
-fn differing<'a>(now: &'a ShapeList, was: &'a ShapeList) -> (Vec<(usize, &'a Arc<Shape>)>, Vec<(usize, &'a Arc<Shape>)>) {
-    fn outside<'a>(list: &'a ShapeList, other: &ShapeList) -> Vec<(usize, &'a Arc<Shape>)> {
+fn differing<'a>(now: &'a ShapeList, was: &'a ShapeList) -> (Placed<'a>, Placed<'a>) {
+    fn outside<'a>(list: &'a ShapeList, other: &ShapeList) -> Placed<'a> {
         let shared: HashSet<*const Vec<Arc<Shape>>> = other.chunk_arcs().iter().map(Arc::as_ptr).collect();
         list.chunk_arcs()
             .iter()
@@ -245,11 +240,17 @@ fn changed_parts(after: &Document, before: &Document) -> (Vec<u32>, bool) {
 /// Follows an edit with the panel's rules: `after` is the copy of the drawing the edit made, `before` the drawing as the edit found it, and `floor` gives, for a
 /// page, the `ID` a new shape of it must be above (the rules make no shape). The rules' words go into the command's answer under `follow_notes`. A page the edit did not touch is
 /// passed over, and a drawing with nothing to write is left as it is, so that an edit that changed nothing is no step. An error refuses the edit.
+///
+/// **Limits**: at most 5,000 top-level shapes of a page, 64 enclosures, 4,096 parts and 1,024 symbols are read, and one edit writes at most
+/// [`MAX_WRITES`] cells; each Panel Directory holds the whole list, so one edit writes at most [`MAX_DIRECTORY_WRITES`] of them (the next edit writes
+/// the rest). A notice says when a limit stopped a rule. A number that is not finite makes a shape no part, and every name is cut to 120 characters.
 pub(crate) fn follow(after: &mut Document, before: &Document, _floor: &dyn Fn(u32) -> u32) -> Result<Followed, Problem> {
     let (pages, any) = changed_parts(after, before);
     if !any {
         return Ok(Followed::default());
     }
+    // The drawing as the edit left it, to tell after the rules which parts they wrote; kept only when a layer of some page is locked.
+    let edited = after.pages.iter().any(|p| crate::draw::layers::has_locked_layer(after, p.id)).then(|| after.clone());
     let mut edits = Edits::new();
     let (mut old_budget, mut budget) = (Budget::new(), Budget::new());
     for page in pages {
@@ -259,9 +260,22 @@ pub(crate) fn follow(after: &mut Document, before: &Document, _floor: &dyn Fn(u3
     circuits::follow(after, before, &mut found, &mut edits)?;
     // The directory is written from the circuits as the symbols' rules left them.
     directory::follow(after, &found, &mut edits)?;
+    if let Some(edited) = edited {
+        refuse_locked_writes(before, &edited, after)?;
+    }
     let cut = old_budget.cut || budget.cut || found.cut;
     let put_back = edits.put_back;
     Ok(Followed { notes: edits.finish(cut), put_back, ..Followed::default() })
+}
+
+/// The rules write no part of a panel on a locked layer: refuses the edit when one they found, in the drawing `before` it, is written by them. `edited` is
+/// the drawing as the edit left it and `after` as the rules left it. The Panel Directory is left out: it is the list the rules make of the other parts.
+fn refuse_locked_writes(before: &Document, edited: &Document, after: &Document) -> Result<(), Problem> {
+    for page in survey(before).pages {
+        let found: Vec<u32> = page.parts.parts.iter().filter(|p| p.word != Word::Directory).map(|p| p.id).collect();
+        crate::draw::layers::refuse_locked_changes(edited, after, page.id, &found)?;
+    }
+    Ok(())
 }
 
 /// What `panel.inspect` answers for page `only`, or for every page: the enclosures and what their spaces hold, the symbols and the spaces of the breakers they name (on any page), and
@@ -310,4 +324,5 @@ pub fn inspect(doc: &Document, only: Option<u32>) -> Inspection {
 }
 
 #[cfg(test)]
+#[path = "../../../../unit-tests/crates/engine/src/solutions/panel/tests.rs"]
 mod tests;

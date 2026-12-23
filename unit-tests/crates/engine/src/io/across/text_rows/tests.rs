@@ -20,6 +20,7 @@ fn odg_text_of(n: u32) -> Document {
         for ix in 1..=n {
             let (size, indent) = (row_of("Size", &format!("0.{ix}")), row_of("IndLeft", &format!("0.{ix}")));
             sheet.set_cell(&CellAddr::in_row("Character", None, RowKey::Ix(ix), "Size"), size.cells.get("Size").unwrap().clone()).unwrap();
+            sheet.set_cell(&CellAddr::in_row("Paragraph", None, RowKey::Ix(ix), "IndLeft"), indent.cells.get("IndLeft").unwrap().clone()).unwrap();
             let style = |row: &Row| diacraft_doc::OdfTextStyle { name: None, stamp: Some(stamp_text_row(row)), held: Vec::new() };
             paragraphs.push(OdfParagraph {
                 style: style(&indent),
@@ -37,6 +38,7 @@ fn odg_text_of(n: u32) -> Document {
     doc
 }
 
+/// **The work is counted in proportion to the rows** : the stamps of the rows are looked up by hash and not by a scan of the rows given cells, so the steps
 /// charged double with the rows, and every paragraph and run is stamped again by the row it stands on.
 #[test]
 fn the_work_of_standing_the_held_styles_on_their_rows_is_counted_by_the_rows() {

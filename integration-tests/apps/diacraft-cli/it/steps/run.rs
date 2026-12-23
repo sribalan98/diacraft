@@ -7,6 +7,8 @@ use serde_json::{Value, json};
 
 use crate::{BIN, TempDir, cli, cli_env, json_lines, s, text};
 
+const MIB: usize = 1024 * 1024;
+
 #[test]
 fn run_prints_one_line_per_step() {
     let out = cli(&["run", "--cmd", "file.new", "--cmd", "page.add", "--params", r#"{"name":"A"}"#, "--cmd", "document.inspect"], None);
@@ -38,7 +40,7 @@ fn run_a_new_blank_drawing_has_basic_shapes_alone() {
     assert_eq!(open, ["basic"]);
 }
 
-/// A session with no window starts with no drawing, as before the window's start on a blank one: no `file.new` is run for it.
+/// A session with no window starts with no drawing, not with the window's blank one: no `file.new` is run for it.
 #[test]
 fn run_starts_with_no_drawing_and_runs_no_file_new() {
     let out = cli(&["run", "--cmd", "document.inspect"], None);
@@ -314,8 +316,6 @@ fn run_takes_at_most_64_mib_of_steps() {
     assert!(out.stdout.is_empty());
 }
 
-const MIB: usize = 1024 * 1024;
-
 /// A JSON array of one valid step, padded with blanks to exactly `total` bytes.
 fn padded_array(total: usize) -> Vec<u8> {
     let mut array = b"[{\"command\":\"app.version\"}".to_vec();
@@ -549,7 +549,7 @@ fn stencil_search_runs_as_a_step() {
     assert!(text(&out.stderr).contains("step 0 (stencil.search)") && text(&out.stderr).contains("has no words in it"), "{}", text(&out.stderr));
 }
 
-/// :the commands that edit a connector's path run as steps. `connector.edit_path` moves a leg (with `snap` it says the line it went to), `connector.reroute` sets when
+/// The commands that edit a connector's path run as steps. `connector.edit_path` moves a leg (with `snap` it says the line it went to), `connector.reroute` sets when
 /// the connector may take a new path, and `connector.reset` takes the path back to the routed one and the setting to freely.
 #[test]
 fn the_connector_path_commands_run_as_steps() {
@@ -1226,7 +1226,7 @@ fn a_source_date_epoch_that_is_not_a_number_is_ignored() {
     assert!(out.is_file(), "the drawing was not saved");
 }
 
-/// A step a lock refuses whole fails, so the run stops there with exit status 1 and the lock's words on standard error. The Cut of the same shape answers.
+/// A step a lock refuses stops the run with exit status 1 and the lock's words on standard error. The same shape's Cut answers, `cut` 0.
 #[test]
 fn a_delete_of_only_a_locked_shape_stops_the_run_with_status_1() {
     let steps = [

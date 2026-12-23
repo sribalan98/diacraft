@@ -1,4 +1,4 @@
-//! What the open of a legacy XML drawing tells, in words: one sentence for each class of that applies.
+//! What the open of a legacy XML drawing tells, in words: one sentence for each class of note that applies.
 
 use diacraft_vdx::Report;
 use diacraft_vdx::report::{self, CLASSES};
@@ -68,4 +68,5 @@ pub(super) fn from_report(name: &str, report: &Report) -> Imported {
 }
 
 #[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/engine/src/io/formats/legacyxmlfile/words/tests.rs"]
 mod tests;

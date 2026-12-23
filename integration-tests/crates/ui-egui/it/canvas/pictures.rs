@@ -10,7 +10,7 @@ use diacraft_render::{Limits, Rendered, SkipKind, Skipped};
 use diacraft_ui_egui::render_worker::{Drawer, Job, MakeDrawer};
 use serde_json::json;
 
-use crate::fixture;
+use crate::files::fixture;
 use crate::support::{Rest, TempDir, Window, call, controlled_with};
 
 /// What a scripted drawer was asked, and how often its caches were dropped.
@@ -82,12 +82,12 @@ fn until_quiet(window: &mut Window, log: &Log) {
     panic!("the window kept asking for pictures");
 }
 
-/// The review's case: a picture at rest that hit the frame budget counted as full, so the shapes in front and the later labels stayed missing
-/// until the view moved. It is asked for again, with twice the time and then four times, and no more than that.
+/// A picture at rest that hits the frame budget is not counted as full, so the shapes in front and the later labels do not stay missing
+/// until the view moves: it is asked for again at once, with twice the time and then four times, and no more than that until a second has passed.
 #[test]
 fn a_picture_at_rest_that_ran_out_of_time_is_asked_for_again_with_more_time_a_bounded_number_of_times() {
     // The first picture (the view is new, so it is rough) is whole; at rest, three pictures each leave fewer out than the last. The third is
-    // never asked for: two askings again is the bound.
+    // not asked for yet: two askings again is the bound of those at once, and no second passes here (the later ones are in `settled_page.rs`).
     let (make, log) = scripted(&[0, 90, 40, 10, 1]);
     let (mut window, _tx, _dir) = open_demo(make);
     until_quiet(&mut window, &log);
@@ -105,7 +105,7 @@ fn a_picture_at_rest_that_ran_out_of_time_is_asked_for_again_with_more_time_a_bo
     assert!(inspected["findings"]["lines"].to_string().contains("10 shapes left out because the page took too long"), "{inspected}");
 }
 
-/// A picture that is whole is not asked for again, and neither is one that left out as many as the picture before it (asking cannot help).
+/// A picture that is whole is not asked for again, and one that left out as many as the picture before it is not asked for again at once (it gained nothing).
 #[test]
 fn a_whole_picture_is_not_asked_for_again_and_neither_is_one_that_gained_nothing() {
     let (make, log) = scripted(&[0, 0]);
@@ -119,7 +119,7 @@ fn a_whole_picture_is_not_asked_for_again_and_neither_is_one_that_gained_nothing
     assert_eq!(log.asked.lock().unwrap().len(), 3, "the second asking left out as many as the first, so there was no third");
 }
 
-/// The review's case for the old file's media outliving it: opening another drawing tells the drawer to drop what it kept.
+/// The old file's media do not outlive it: opening another drawing tells the drawer to drop what it kept.
 #[test]
 fn opening_another_drawing_drops_what_the_renderer_kept_for_the_old_one() {
     let (make, log) = scripted(&[0, 0, 0, 0]);
@@ -142,7 +142,7 @@ fn opening_another_drawing_drops_what_the_renderer_kept_for_the_old_one() {
     assert_eq!(log.cleared.load(Ordering::SeqCst), 2);
 }
 
-/// The review's case for a hung mount: the progress card has a Cancel button (and Escape does the same), the drawing that was open stays,
+/// A hung mount: the progress card has a Cancel button (and Escape does the same), the drawing that was open stays,
 /// and the next Open is not told to wait.
 #[test]
 fn the_progress_card_can_be_cancelled_with_its_button_or_escape() {

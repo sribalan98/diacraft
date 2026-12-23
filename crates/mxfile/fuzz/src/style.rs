@@ -1,10 +1,6 @@
 //! The input and the properties of the fuzz target `mxfile_style`: bytes become a style string, a colour value, a number or a list of styles, and the style reader is
-//! held to its contract on them. The target and the reader's own tests include this file by its path (`fuzz_targets/mxfile_style.rs`, `crates/mxfile/tests/it/style_props.rs`), so
+//! held to its contract on them. The target and the reader's own tests include this file by its path (`fuzz_targets/mxfile_style.rs`, `integration-tests/crates/mxfile/it/style/style_props.rs`), so
 //! that a seed corpus and random inputs are held to the same law the fuzzer holds the bytes to, and the inputs the target crashed on are replayed through the same code.
-//!
-//! **The input.** The first byte, modulo 8, picks what the rest is: 0, a style string read for a shape; 4, the same read for a connector; 1, a colour value (which is then also the
-//! colour of a fill and a line); 2, a number (which is then also a width, a flag and a size); any other, the styles of many cells, one for each line, read through one cache, each
-//! as a shape or a connector in turn.
 //!
 //! **The properties.** The reader never panics and never hangs; the work it counts never passes the budget it was given, whether it reads or refuses; what it gives is the same
 //! the second time; a number it holds is finite and within the read's range; every value is what its key's type says; a colour that is read writes itself out and reads back as
@@ -158,7 +154,9 @@ fn many(text: &str) {
     let _ = cache.finish(&mut reading);
 }
 
-/// The contract of the style reader on `data`; panics when it breaks it.
+/// The contract of the style reader on `data`; panics when it breaks it. The first byte, modulo 8, picks what the rest is: 0, a style string read for a shape;
+/// 4, the same read for a connector; 1, a colour value (which is then also the colour of a fill and a line); 2, a number (which is then also a width, a flag
+/// and a size); any other, the styles of many cells, one for each line, read through one cache, each as a shape or a connector in turn.
 pub fn check(data: &[u8]) {
     let (mode, body) = data.split_first().map_or((0, &[][..]), |(m, b)| (*m, b));
     let text = text_of(body);

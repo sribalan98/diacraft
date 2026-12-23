@@ -1,4 +1,4 @@
-//! Several views of one drawing in the window: the set of views, the row of tabs, New Window, Switch Windows and the keys that switch (the rules VIEWSET, VIEWNAME, VIEWCMD, VIEWKEY).
+//! Several views of one drawing in the window: the set of views, the row of tabs, New Window, Switch Windows and the keys that switch.
 //! The commands are run as a program would and the keys and the pointer are given to egui as a person's are; what is checked is the state the window answers with and the
 //! controls it drew.
 
@@ -9,9 +9,9 @@ use egui::{Event, Key, KeyboardShortcut, Modifiers, PointerButton, pos2};
 use egui_kittest::kittest::{NodeT, Queryable};
 use serde_json::{Value, json};
 
-use crate::editing::{at, edit_window, frame_of, hold, key, type_text};
-use crate::keytips::{WIDE, alt_tap, linux_window, typed};
-use crate::saving::{ctrl, ctrl_shift};
+use crate::edit::text::editing::{at, edit_window, frame_of, hold, key, type_text};
+use crate::files::saving::{ctrl, ctrl_shift};
+use crate::ribbon::keytips::{WIDE, alt_tap, linux_window, typed};
 use crate::support::{Rest, Window, click, drawing_window, elements_named, input, move_to, press, run_command};
 
 const SIZE: [f32; 2] = [900.0, 600.0];
@@ -83,7 +83,7 @@ fn two_pages(w: &mut Window) -> (u32, Vec<u32>, Vec<u32>) {
     (pages[1], first, second)
 }
 
-/// V-A1: a drawing has one view and no row of tabs, and its title is its name. New Window opens a second view on the same page at the same zoom, in front, named with a number: the
+/// A drawing has one view and no row of tabs, and its title is its name. New Window opens a second view on the same page at the same zoom, in front, named with a number: the
 /// row of tabs shows both and the program window's title names the second. It is no change of the drawing.
 #[test]
 fn new_window_opens_a_second_view_on_the_same_page_at_the_same_zoom() {
@@ -153,7 +153,7 @@ fn a_press_on_a_tab_shows_its_view_and_a_press_on_its_cross_closes_it() {
     assert_eq!(w.state().ui_panics(), 0);
 }
 
-/// V-A2: an edit made in one view shows in the other, Undo is the drawing's, and both names carry the star of a drawing with changes that are not saved.
+/// An edit made in one view shows in the other, Undo is the drawing's, and both names carry the star of a drawing with changes that are not saved.
 #[test]
 fn an_edit_in_one_view_is_in_the_other_and_undo_is_the_drawings() {
     let mut w = drawing_window(SIZE);
@@ -172,7 +172,7 @@ fn an_edit_in_one_view_is_in_the_other_and_undo_is_the_drawings() {
     assert_eq!(undo_steps(&w), steps);
 }
 
-/// V-A3: each view keeps its page, zoom, middle and selection through any number of switches.
+/// Each view keeps its page, zoom, middle and selection through any number of switches.
 #[test]
 fn each_view_keeps_its_page_zoom_middle_and_selection() {
     let mut w = drawing_window(SIZE);
@@ -204,7 +204,7 @@ fn each_view_keeps_its_page_zoom_middle_and_selection() {
     assert_eq!(w.state().ui_panics(), 0);
 }
 
-/// V-A4: text typed in a shape's box is sent as one undo step when another view is shown, and the box closes.
+/// Text typed in a shape's box is sent as one undo step when another view is shown, and the box closes.
 #[test]
 fn showing_another_view_sends_the_text_being_typed_as_one_step() {
     let mut w = drawing_window(SIZE);
@@ -224,7 +224,7 @@ fn showing_another_view_sends_the_text_being_typed_as_one_step() {
     assert_eq!(text, "abc");
 }
 
-/// V-A5: the tool and the Format Painter belong to the window: on in one view, on in the next.
+/// The tool and the Format Painter belong to the window: on in one view, on in the next.
 #[test]
 fn the_tool_and_the_format_painter_stay_on_when_another_view_is_shown() {
     let mut w = drawing_window(SIZE);
@@ -247,7 +247,7 @@ fn the_tool_and_the_format_painter_stay_on_when_another_view_is_shown() {
     assert!(!state(&w)["formatPainter"].is_null(), "and still on when the first is shown again");
 }
 
-/// V-A6: the drawing's only view cannot be closed, a ninth view is refused, and a view that is not there is refused, each in words that say why. A refusal changes nothing.
+/// The drawing's only view cannot be closed, a ninth view is refused, and a view that is not there is refused, each in words that say why. A refusal changes nothing.
 #[test]
 fn the_limits_of_the_views_are_refused_in_words() {
     let mut w = drawing_window(SIZE);
@@ -275,7 +275,7 @@ fn the_limits_of_the_views_are_refused_in_words() {
     assert_eq!(w.state().ui_panics(), 0);
 }
 
-/// V-A7: a view takes the lowest number that no view of the drawing has, and an id that no view has had.
+/// A view takes the lowest number that no view of the drawing has, and an id that no view has had.
 #[test]
 fn a_new_view_takes_the_lowest_free_number_and_a_new_id() {
     let mut w = drawing_window(SIZE);
@@ -289,7 +289,7 @@ fn a_new_view_takes_the_lowest_free_number_and_a_new_id() {
     assert_eq!(entry(&w, 4)["number"], 1);
 }
 
-/// V-A8: Ctrl+F6 and Ctrl+Tab go to the next view and wrap round, and with Shift the other way. A Mac binds Command+F6 and neither Ctrl+Tab nor Ctrl+F6. A browser's tab keeps Ctrl+Tab.
+/// Ctrl+F6 and Ctrl+Tab go to the next view and wrap round, and with Shift the other way. A Mac binds Command+F6 and neither Ctrl+Tab nor Ctrl+F6. A browser's tab keeps Ctrl+Tab.
 #[test]
 fn the_keys_step_through_the_views_in_the_order_they_were_opened() {
     let mut w = drawing_window(SIZE);
@@ -308,7 +308,8 @@ fn the_keys_step_through_the_views_in_the_order_they_were_opened() {
     assert_eq!(active(&w), 1);
     key(&mut w, Key::Tab, ctrl_shift());
     assert_eq!(active(&w), 3, "with Shift it goes back, and wraps round the other end");
-    use diacraft_ui_egui::shortcuts::{bound_keys, kept_by_browser, shortcut_of};
+    use diacraft_ui_egui::shortcuts::seams::bound_keys;
+    use diacraft_ui_egui::shortcuts::{kept_by_browser, shortcut_of};
     let mac = |key: Key, shift: bool| KeyboardShortcut::new(if shift { Modifiers::COMMAND | Modifiers::SHIFT } else { Modifiers::COMMAND }, key);
     assert_eq!(shortcut_of(OperatingSystem::Mac, "window.nextView", false), Some(mac(Key::F6, false)));
     assert_eq!(shortcut_of(OperatingSystem::Mac, "window.previousView", false), Some(mac(Key::F6, true)));
@@ -335,7 +336,7 @@ fn the_keys_do_nothing_with_one_view() {
     assert!(w.state().command_enabled("window.previousView").is_err());
 }
 
-/// V-A9: the ribbon's Switch Windows lists the views in order with the one in front ticked and then Close Window; a click on a row shows its view; Alt, W, W, 1 does the same; the
+/// The ribbon's Switch Windows lists the views in order with the one in front ticked and then Close Window; a click on a row shows its view; Alt, W, W, 1 does the same; the
 /// status bar's menu lists the same rows. With one view Close Window is quiet.
 #[test]
 fn switch_windows_lists_the_views_in_the_ribbon_the_key_tips_and_the_status_bar() {
@@ -400,7 +401,7 @@ fn close_window_in_the_ribbon_closes_the_view_in_front() {
     assert_eq!(ids(&w), [1]);
 }
 
-/// V-A10: two views show page 1 at 100 % scrolled differently, and the page grows on its left. Both keep what they show where it was: no shape jumps in the view that was not in front.
+/// Two views show page 1 at 100 % scrolled differently, and the page grows on its left. Both keep what they show where it was: no shape jumps in the view that was not in front.
 #[test]
 fn a_page_that_grows_carries_the_middle_of_every_view_that_shows_it() {
     let mut w = drawing_window(SIZE);
@@ -425,7 +426,7 @@ fn a_page_that_grows_carries_the_middle_of_every_view_that_shows_it() {
     );
 }
 
-/// V-A11: a program adds a shape to a page the view in front does not show: what is selected in the view in front stays selected.
+/// A program adds a shape to a page the view in front does not show: what is selected in the view in front stays selected.
 #[test]
 fn a_program_adding_to_another_page_leaves_the_selection_of_the_view_in_front() {
     let mut w = drawing_window(SIZE);
@@ -440,7 +441,7 @@ fn a_program_adding_to_another_page_leaves_the_selection_of_the_view_in_front() 
     assert_eq!(selection(&w), vec![first_shapes[0]], "the selection of page 1 is kept");
 }
 
-/// V-A12: a new drawing closes every view but one, which shows the first page, fitted, with the name of the new drawing.
+/// A new drawing closes every view but one, which shows the first page, fitted, with the name of the new drawing.
 #[test]
 fn a_new_drawing_leaves_one_view() {
     let mut w = drawing_window(SIZE);
@@ -459,7 +460,7 @@ fn a_new_drawing_leaves_one_view() {
     assert_eq!(titles(&w), ["Drawing2:1", "Drawing2:2"], "numbering starts again");
 }
 
-/// V-A14: a shape selected in one view and deleted in another is no longer selected there, and a page deleted in another view leaves the view on the first page.
+/// A shape selected in one view and deleted in another is no longer selected there, and a page deleted in another view leaves the view on the first page.
 #[test]
 fn a_view_drops_what_the_drawing_lost_while_it_was_not_shown() {
     let mut w = drawing_window(SIZE);
@@ -546,7 +547,7 @@ fn a_magnifier_drag_that_moves_the_page_is_taken_back_when_another_window_comes_
 }
 
 /// A window of `size` points that paints its frames into `textures`, with frames a quarter of a second apart: a tab scrolled into view in a narrow row needs a few of them.
-fn look_window(size: [f32; 2], textures: &crate::stencils::Textures) -> Window {
+fn look_window(size: [f32; 2], textures: &crate::stencils::stencils::Textures) -> Window {
     let app = diacraft_ui_egui::DiacraftApp::new(diacraft_testkit::fixtures::landscape_session(), None)
         .with_inline_pictures(diacraft_ui_egui::render_worker::bundled_drawer())
         .with_clock(diacraft_ui_egui::clock::Clock::manual())
@@ -561,7 +562,7 @@ fn look_window(size: [f32; 2], textures: &crate::stencils::Textures) -> Window {
 #[test]
 #[ignore = "writes pictures of the row of tabs to VIEWS_SHOTS, for a person to look at"]
 fn a_look_at_the_row_of_tabs() {
-    use crate::stencils::{Textures, paint, save_png};
+    use crate::stencils::stencils::{Textures, paint, save_png};
     let dir = std::path::PathBuf::from(std::env::var_os("VIEWS_SHOTS").expect("VIEWS_SHOTS names the folder to write to"));
     std::fs::create_dir_all(&dir).unwrap();
     for (width, height) in [(900.0_f32, 600.0_f32), (390.0, 700.0)] {

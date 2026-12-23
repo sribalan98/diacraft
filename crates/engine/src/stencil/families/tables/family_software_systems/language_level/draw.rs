@@ -1,4 +1,4 @@
-//! **Our own geometry of the 12 Language Level Shapes**, written from the words about each look in (M18) and the
+//! **Our own geometry of the 12 Language Level Shapes**, written from the words about each look (M18) and the
 //! handles and points it records (`facts.rs`). A one-dimensional figure is drawn in the line's own frame: x along it from the begin, y across it.
 //!
 //! * Our rule: Flowchart shapes holds `User.Kind` (0 Process, 1 Decision, 2 Document, 3 Input/Output), which its four menu rows choose as one undoable write; the

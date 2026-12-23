@@ -1,3 +1,9 @@
+//! A field of the draft: a row of the shape as it was (`row`), or one made in the dialog.
+
+use serde_json::{Value, json};
+
+use super::Live;
+
 /// A field of the draft: a row of the shape as it was (`row`), or one made in the dialog.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Draft {
@@ -18,6 +24,13 @@ pub(crate) struct Draft {
     pub sort_key: String,
     pub invisible: bool,
     pub ask: bool,
+    /// What the label, format, prompt and sort key boxes and the two ticks held when the dialog opened: one that is not changed is not sent.
+    pub was_label: String,
+    pub was_format: String,
+    pub was_prompt: String,
+    pub was_sort_key: String,
+    pub was_invisible: bool,
+    pub was_ask: bool,
     /// The `LangID` cell's text, and what it was when the dialog opened.
     pub lang_id: String,
     pub was_lang_id: String,
@@ -28,6 +41,7 @@ pub(crate) struct Draft {
 
 impl Draft {
     /// A field made in the dialog, whose Language box shows the drawing's language `language`.
+    pub(super) fn made(language: &str) -> Draft {
         Draft {
             row: None,
             name: String::new(),
@@ -42,6 +56,12 @@ impl Draft {
             sort_key: String::new(),
             invisible: false,
             ask: false,
+            was_label: String::new(),
+            was_format: String::new(),
+            was_prompt: String::new(),
+            was_sort_key: String::new(),
+            was_invisible: false,
+            was_ask: false,
             lang_id: language.to_owned(),
             was_lang_id: String::new(),
             calendar: None,
@@ -49,6 +69,7 @@ impl Draft {
         }
     }
 
+    pub(super) fn of(field: &Value) -> Draft {
         let text = |key: &str| field.get(key).and_then(Value::as_str).unwrap_or("").to_owned();
         let calendar = field.get("calendar").and_then(Value::as_u64).and_then(|n| u32::try_from(n).ok());
         // A value that shows nothing is typed as nothing (a date never set holds a plain 0); a truth value is typed as its words, the others as the engine stores them (which a person can type
@@ -60,6 +81,7 @@ impl Draft {
         } else {
             text("value")
         };
+        let flag = |key: &str| field.get(key).and_then(Value::as_bool).unwrap_or(false);
         Draft {
             row: Some(text("row")),
             name: text("row"),
@@ -72,6 +94,14 @@ impl Draft {
             value,
             prompt: text("prompt"),
             sort_key: text("sort_key"),
+            invisible: flag("invisible"),
+            ask: flag("ask"),
+            was_label: text("label"),
+            was_format: text("format"),
+            was_prompt: text("prompt"),
+            was_sort_key: text("sort_key"),
+            was_invisible: flag("invisible"),
+            was_ask: flag("ask"),
             lang_id: text("lang_id"),
             was_lang_id: text("lang_id"),
             calendar,
@@ -80,6 +110,7 @@ impl Draft {
     }
 
     /// What the list says of the field.
+    pub(super) fn caption(&self) -> String {
         let mut text = if self.label.trim().is_empty() { "(new field)".to_owned() } else { self.label.trim().to_owned() };
         if self.invisible {
             text.push_str("  (hidden)");
@@ -89,6 +120,7 @@ impl Draft {
 
     /// The field as `shapedata.define` takes it: a box of a field the shape has is sent only when it was changed, a box that is greyed for the field's type (`live`) not at all, and the engine
     /// checks what is sent.
+    pub(super) fn json(&self, live: Live) -> Value {
         let new = self.row.is_none();
         let mut map = serde_json::Map::new();
         match &self.row {
@@ -106,10 +138,23 @@ impl Draft {
                 map.insert("value".to_owned(), json!(self.value));
             }
         }
+        if (new && !self.label.trim().is_empty()) || (!new && self.label != self.was_label) {
             map.insert("label".to_owned(), json!(self.label.trim()));
         }
         if new || self.kind != self.was_kind {
             map.insert("type".to_owned(), json!(self.kind));
+        }
+        for (key, value, was) in
+            [("format", &self.format, &self.was_format), ("prompt", &self.prompt, &self.was_prompt), ("sort_key", &self.sort_key, &self.was_sort_key)]
+        {
+            if new || value != was {
+                map.insert(key.to_owned(), json!(value));
+            }
+        }
+        for (key, value, was) in [("invisible", self.invisible, self.was_invisible), ("ask", self.ask, self.was_ask)] {
+            if new || value != was {
+                map.insert(key.to_owned(), json!(value));
+            }
         }
         // A new field is given the language the box shows or would show; a field the shape has sends it only when its box is live and it changed.
         if (new || live.language) && self.lang_id != self.was_lang_id {
@@ -124,4 +169,3 @@ impl Draft {
         Value::Object(map)
     }
 }
-

@@ -1,3 +1,5 @@
+use super::*;
+use crate::parts::package::VsdxHeld;
 
 fn element(name: &str, attrs: &[(&str, &str)], children: Vec<RawNode>) -> RawElement {
     RawElement { name: Arc::from(name), attrs: RawAttrs::from_pairs(attrs.iter().copied()), children }
@@ -144,6 +146,8 @@ fn a_window_of_type_one_is_a_drawing_window_as_the_word_is() {
 
 #[test]
 fn a_prefix_does_not_matter_and_another_root_is_not_the_part() {
+    let prefixed =
+        element("v:Windows", &[], vec![RawNode::Element(element("v:Window", &[("WindowType", "Drawing")], vec![flag_element("v:ShowGrid", "1")]))]);
     assert_eq!(WindowFlags::of(&prefixed).grid, Some(true));
     let other = element("Settings", &[], vec![window(&[("WindowType", "Drawing")], &[("ShowGrid", "1")])]);
     assert_eq!(WindowFlags::of(&other), WindowFlags::default());
@@ -167,6 +171,7 @@ fn an_empty_part_and_odd_values_give_nothing_and_a_document_says_whether_it_hold
         doc.vsdx = Some(Arc::new(VsdxHeld { windows: Some(Arc::new(part)), ..VsdxHeld::default() }));
         doc
     };
+    assert_eq!(holding(element("Windows", &[], Vec::new())).window_flags(), None, "a part with no window holds no settings");
     let stencil = element("Windows", &[], vec![window(&[("ID", "0"), ("WindowType", "Stencil")], &[])]);
     assert_eq!(holding(stencil).window_flags(), None, "nor does one with a stencil's window alone");
     let blank = element("Windows", &[], vec![window(&[("ID", "0"), ("WindowType", "Drawing")], &[])]);
@@ -183,6 +188,7 @@ fn a_flag_is_changed_where_it_is_and_nothing_else_changes() {
     let drawing = RawNode::Element(element(
         "Window",
         &[("ID", "0"), ("WindowType", "Drawing"), ("ShowGuides", "1")],
+        vec![text("\n  "), RawNode::Element(element("ShowGrid", &[("x", "y")], vec![text("1")])), text("\n  "), flag_element("SnapSettings", "295")],
     ));
     let root = element("Windows", &[("ClientWidth", "800")], vec![window(&[("ID", "1"), ("WindowType", "Stencil")], &[]), drawing]);
     let wanted = WindowFlags { grid: Some(false), guides: Some(false), ..WindowFlags::default() };
@@ -233,6 +239,7 @@ fn a_missing_flag_goes_in_at_its_place() {
     assert_eq!(WindowFlags::of(&out), all);
     // A window with no child of the list: last. One with only later children: before the first of them.
     let bare = element("Windows", &[], vec![window(&[("WindowType", "Drawing")], &[("Unknown", "1")])]);
+    assert_eq!(names(first_window(&WindowFlags { grid: Some(false), ..WindowFlags::default() }.written(&bare).unwrap())), ["Unknown", "ShowGrid"]);
     let later = element("Windows", &[], vec![window(&[("WindowType", "Drawing")], &[("SnapSettings", "1"), ("TabSplitterPos", "0.5")])]);
     assert_eq!(
         names(first_window(&WindowFlags { rulers: Some(false), ..WindowFlags::default() }.written(&later).unwrap())),

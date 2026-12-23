@@ -266,6 +266,7 @@ fn share(of: &str, f: f64) -> String {
 /// The block of a form's labels: where the lines stand, from the top line's letters to the bottom line's, as wide as the box; its words
 /// are the lines, top first, as far apart as the set sets them (control-plane's two lines are 0.82 of their size apart, where DiaCraft's own spacing
 /// of 1.2 would push the second out of the picture). `None` for a form with no label.
+#[expect(clippy::cast_precision_loss, reason = "a label holds at most four lines, so the count is at most three, exact in f64")]
 fn label_words(labels: &[IconLabel], fit: &Fit) -> Option<(Words, String)> {
     let mut lines: Vec<&IconLabel> = labels.iter().collect();
     lines.sort_by(|a, b| b.at.1.total_cmp(&a.at.1));

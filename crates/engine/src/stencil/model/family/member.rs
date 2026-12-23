@@ -1,3 +1,8 @@
+//! One master of a stencil's listing ([`StencilSpec::members`](crate::stencil::StencilSpec::members)): a master of its own or one another stencil defines.
+
+use super::Context;
+
+/// One master of a stencil's listing ([`StencilSpec::members`](crate::stencil::StencilSpec::members)): a master of its own or one another stencil defines.
 #[derive(Clone, Copy)]
 pub(crate) struct Member {
     /// The id of the master.

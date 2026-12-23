@@ -3,7 +3,7 @@
 use diacraft_doc::check_text;
 use serde_json::{Value, json};
 
-use super::{CommandSpec, has_document, nearest, optional_text};
+use crate::cmd::{CommandSpec, has_document, nearest, optional_text};
 use crate::error::{bad, failed, not_loaded, shown};
 use crate::{EngineError, Result, Session, find_command};
 
@@ -16,7 +16,7 @@ const STEP_KEYS: [&str; 2] = ["command", "params"];
 /// A step with no `params`.
 static NO_PARAMS: Value = Value::Null;
 
-pub(super) fn specs() -> Vec<CommandSpec> {
+pub(in crate::cmd) fn specs() -> Vec<CommandSpec> {
     vec![cmd!(
         "command.batch",
         "Run Commands Together",
@@ -31,7 +31,9 @@ pub(super) fn specs() -> Vec<CommandSpec> {
 
 /// Runs the steps in order as one undo step → `{results}`, each step's result in order. If a step
 /// fails, none of the steps has any effect and the error names it: `batch step 2 (`page.rename`) failed: …`.
-/// A batch cannot hold a batch, an undo or redo, or a new document: they do not fit in one step.
+/// That covers the person's settings a step changed in the session (`session/settings.rs`).
+/// A batch cannot hold a batch, an undo or redo, or a new document: they do not fit in one step. Nor a command that saves to the person's files (the `dictionary.*` commands that change a
+/// list, `proofing.options`, `language.add_dictionary`, `language.remove_dictionary`): a failed batch could not take that back.
 fn run(s: &mut Session, p: &Value) -> Result<Value> {
     const ID: &str = "command.batch";
     if s.in_group() {

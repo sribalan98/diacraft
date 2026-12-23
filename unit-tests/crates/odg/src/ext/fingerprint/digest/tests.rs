@@ -1,3 +1,8 @@
+use super::super::*;
+use crate::ext::fingerprint::fixtures::fnv1a;
+use crate::ext::fingerprint::tests::cell;
+use crate::ext::fingerprint::tests::custom;
+use diacraft_doc::Value;
 
 /// The published test vectors of FNV-1a over 64 bits (the algorithm the file's bytes mean).
 #[test]
@@ -6,6 +11,8 @@ fn the_hash_is_fnv_1a_over_64_bits_with_its_published_vectors() {
     assert_eq!(fnv1a(b"a"), 0xaf63_dc4c_8601_ec8c);
     assert_eq!(fnv1a(b"b"), 0xaf63_df4c_8601_f1a5);
     assert_eq!(fnv1a(b"foobar"), 0x8594_4171_f739_67e8);
+    // A digest is that hash over its fields, each its length as eight bytes and then its bytes, and the name of the thing is the first field.
+    assert_eq!(Digest::new("x").finish().0, fnv1a(b"\x01\0\0\0\0\0\0\0x"));
     // The same fields in another order, or cut in another place, are another fingerprint.
     let ab = Digest::new("x").text("a").text("b").finish();
     assert_ne!(ab, Digest::new("x").text("b").text("a").finish());
@@ -39,6 +46,8 @@ fn a_cell_is_hashed_as_a_whole_number_a_lower_case_text_a_formula_or_none() {
     assert_ne!(cell_fp("EndArrow", Some(&four)), cell_fp("EndArrow", None), "present against absent");
     assert_ne!(cell_fp("EndArrow", Some(&four)), cell_fp("BeginArrow", Some(&four)), "the name is part of it");
     assert_ne!(cell_fp("EndArrow", Some(&four)), cell_fp("EndArrow", Some(&cell(Value::from_number(5.0).unwrap()))));
+    assert_eq!(cell_fp("FillForegnd", Some(&cell(Value::from_text("#FF0000")))), cell_fp("FillForegnd", Some(&cell(Value::from_text("#ff0000")))));
+    assert_ne!(cell_fp("FillForegnd", Some(&cell(Value::from_text("#ff0000")))), cell_fp("FillForegnd", Some(&cell(Value::from_text("#ff0001")))));
     let formula = Cell::with_formula("THEMEVAL(\"AccentColor1\")", Some(Value::from_text("#4472c4")));
     assert_ne!(cell_fp("FillForegnd", Some(&formula)), cell_fp("FillForegnd", None));
     // A whole number is its integer up to a quadrillion (one under it, whole), and a number at it or past it is a decimal: the two are told apart by the digest.
@@ -53,4 +62,3 @@ fn a_cell_is_hashed_as_a_whole_number_a_lower_case_text_a_formula_or_none() {
     inches.unit = Some("IN".into());
     assert_eq!(cell_fp("EndArrow", Some(&inches)), cell_fp("EndArrow", Some(&four)));
 }
-

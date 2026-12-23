@@ -2,10 +2,10 @@
 //! `DOCMD` the files hold; every other effect is DiaCraft's own code (`hooks::extras`), so no formula of a file is worked out to run it. The items whose labels say what they do are read as they say (the
 //! reference's effects were not seen, `/`).
 
-use super::super::meta::ActionRow;
 use super::plan::{Effect, High, Item, Straight};
 use crate::draw::actions::{Behaviour, Bound, Dialog, Literal, Local};
 use crate::stencil::hooks::extras::{EVEN_EXTENSIONS, STRAIGHTEN_BOW, STRAIGHTEN_WAVES};
+use crate::stencil::meta::ActionRow;
 
 /// The most rows a master's menu holds.
 pub(super) const MAX_ITEMS: usize = 8;

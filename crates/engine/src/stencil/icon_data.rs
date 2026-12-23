@@ -9,8 +9,6 @@
 //! **No geometry is made here.** The data is static, so a listing or a search of a stencil that shows icons reads none of it; a master's `Geometry` is
 //! made from its definition only when the master is built.
 
-#![allow(dead_code, reason = "the published icons other stencil batches take are listed before their stencils land")]
-
 /// Tabler Icons (outline, MIT; `assets/icons/tabler/`, the notice in `NOTICE`).
 pub(crate) mod tabler {
     #![allow(clippy::approx_constant, clippy::excessive_precision, reason = "generated shares of a view box, written with nine decimals")]
@@ -20,6 +18,7 @@ pub(crate) mod tabler {
     include!("icon_data/tabler.rs");
 
     /// The definition of the icon whose id is `id` (`tabler.dice-5`).
+    #[cfg_attr(not(test), expect(dead_code, reason = "read by the icon data's tests"))]
     pub(crate) fn by_id(id: &str) -> Option<&'static IconDef> {
         TABLER.iter().copied().find(|def| def.id == id)
     }
@@ -35,10 +34,12 @@ pub(crate) mod kubernetes {
     include!("icon_data/kubernetes.rs");
 
     /// The definition of the icon whose id is `id` (`kubernetes.pod`).
+    #[cfg_attr(not(test), expect(dead_code, reason = "read by the icon data's tests"))]
     pub(crate) fn by_id(id: &str) -> Option<&'static FilledIcon> {
         KUBERNETES.iter().copied().find(|def| def.id == id)
     }
 }
 
 #[cfg(test)]
+#[path = "../../../../unit-tests/crates/engine/src/stencil/icon_data/tests.rs"]
 mod tests;

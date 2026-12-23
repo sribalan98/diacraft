@@ -1,3 +1,14 @@
+use diacraft_testkit::build::{DocBuilder, PageBuilder, ShapeBuilder};
+use diacraft_testkit_base::cost;
+
+use super::*;
+
+/// The variable of the C library that says how many arenas a process has, read as the process starts.
+const ONE_ARENA: &str = "MALLOC_ARENA_MAX";
+
+/// What `pages` pages of `n` shapes of a kind hold when read and made ready, page after page in one process: by what the heap of the process holds ([`heap_bytes`]; bytes of
+/// the middle page, the first left out, which may make what the process keeps for good), and by the estimate the cache charges. **The middle page and not the mean**, so that one page
+/// at which the measure of the heap misses free room does not move the figure.
 struct Held {
     index_real: f64,
     targets_real: f64,
@@ -99,6 +110,7 @@ fn the_counts_are_the_threads_own_and_start_again_on_reset() {
     assert_eq!(counts(), Counts::default());
 }
 
+/// Each price of a set of targets, one at a time and together: a bound on their sum alone would miss a change in one price. The prices are measured (`adapter.rs`), and a change of them is a change of these numbers.
 #[test]
 fn each_price_of_a_set_of_targets_is_pinned_and_they_add_up() {
     use crate::snap::adapter::price;
@@ -212,6 +224,8 @@ fn the_cap_of_the_reads_a_session_keeps_is_sixty_four_mebibytes() {
     assert!(cache.held_bytes() <= 67_108_864 && cache.held_bytes() + each > 67_108_864, "the sum is within the cap, and one more would pass it");
 }
 
+/// `make_ready` makes, for each kind of query, what a query of that kind asks for: the index of the shapes and **one** set of targets, which the
+/// query that comes after finds (a page made ready for a resize that asked of no side would build none).
 #[test]
 fn make_ready_makes_the_index_and_the_one_set_of_targets_each_kind_of_query_asks_for() {
     let doc = doc(30);
@@ -277,12 +291,43 @@ fn a_cache_holds_reads_up_to_its_cap_exactly_and_not_a_byte_more() {
 /// The process's anonymous resident memory in bytes (`RssAnon` of its status file): what the heap holds, which is what the charge is for.
 fn anon_bytes() -> u64 {
     let text = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
+    text.lines().find_map(|l| l.strip_prefix("RssAnon:")).and_then(|r| r.split_whitespace().next()).and_then(|n| n.parse::<u64>().ok()).unwrap_or(0)
+        * 1024
+}
+
+/// What the heap of the process holds in bytes: its anonymous resident memory less the room the heap keeps free. The read of a page of stock shapes uses ten times what it keeps and the
+/// heap keeps that room, so that by the resident memory alone one page holds nothing and the next, which is like it, 24 MiB. **The room is measured by filling it** with small blocks until
+/// eight steps of them in a row make the process grow by all that they take: from then on nothing is free. Room too small for a block counts as held, and so does the room of an arena
+/// that is not this thread's: a process that is measured has one arena ([`ONE_ARENA`]). 0 where the process cannot say its memory.
+fn heap_bytes() -> u64 {
+    const STEP: usize = 8_192;
+    const STEPS_THAT_GROW: usize = 8;
+    /// Steps of a little over a MiB: 128 bytes a block with the allocator's own word, and its place in the list.
+    const MOST_STEPS: usize = 768;
+    // A list for each step: one list of them all would itself lie in the free room, and be taken for what the heap holds.
+    let mut steps: Vec<Vec<Box<[u8; 120]>>> = Vec::new();
+    let mut now = anon_bytes();
+    let (mut grew, mut before_they_grew) = (0, now);
+    while now > 0 && grew < STEPS_THAT_GROW {
+        assert!(steps.len() < MOST_STEPS, "the free room of the heap has no end");
+        steps.push((0..STEP).map(|_| Box::new([1; 120])).collect());
+        let then = std::mem::replace(&mut now, anon_bytes());
+        if now >= then + (STEP * 120) as u64 {
+            grew += 1;
+        } else {
+            (grew, before_they_grew) = (0, now);
+        }
+    }
+    // A step takes what the last of them made the process grow by, its list with it.
+    let step = (now - before_they_grew) / STEPS_THAT_GROW as u64;
+    now - step * steps.len() as u64
 }
 
 /// A measurement, not a test: what the library's set of targets holds for each thing the adapter gives it, by the process's resident memory, building `sets` sets of `n` of the
 /// thing `what` (0 objects upright, 1 objects turned, 2 points, 3 lines) and keeping them. Run with `--ignored --nocapture`.
 #[test]
 #[ignore = "a measurement, not a test: SNAP_MEASURE_KIND=0..3 SNAP_MEASURE_N=<things> prints bytes a thing; run with --ignored --nocapture"]
+#[expect(clippy::cast_precision_loss, reason = "the byte counts are small, exact in f64")]
 fn measure_what_the_library_holds_for_each_part() {
     use craft_snap as cs;
     let n: u32 = std::env::var("SNAP_MEASURE_N").ok().and_then(|v| v.parse().ok()).unwrap_or(10_000);
@@ -333,6 +378,14 @@ fn measure_what_the_library_holds_for_each_part() {
     eprintln!("MEASURE part={what} n={n}: {:.0} bytes a thing; report {report:?}", bytes as f64 / f64::from(sets - 1) / f64::from(n));
 }
 
+/// `pages` pages of `n` shapes each, of the kind `kind`: 0 upright 1 by 1 boxes, 1 the same turned (no paths), 2 stock shapes turned, 3 stock shapes upright. The stock shapes of a page
+/// are instances of the first `n` masters of the built-in stencils, one of each while there are so many. The drawing is given those masters alone and no instance of them: a drop reads
+/// the masters and the shapes the drawing has already, so that the drops of all the masters would take many minutes and the masters alone take seconds.
+fn measured_doc(pages: u32, n: u32, kind: u32) -> diacraft_doc::Document {
+    let mut doc = diacraft_testkit::fixtures::blank_document();
+    let named = if kind < 2 { 0 } else { n as usize };
+    let masters = crate::stencil::all_masters().filter(|m| !m.is_connector() && !m.is_pattern_only()).take(named);
+    let held: Vec<u32> = masters.map(|m| crate::stencil::ensure_master(&mut doc, m).unwrap()).collect();
     let mut built = DocBuilder::new();
     for p in 1..=pages {
         let mut page = PageBuilder::new().cell("PageWidth", "400").cell("PageHeight", "400");
@@ -355,15 +408,31 @@ fn measure_what_the_library_holds_for_each_part() {
     doc
 }
 
+#[expect(clippy::cast_precision_loss, reason = "the byte counts are small, exact in f64")]
 fn held_by_pages(pages: u32, n: u32, kind: u32) -> Held {
     let doc = measured_doc(pages, n, kind);
     let settings = SnapSettings { alignment_box: true, snap_handles: true, ..SnapSettings::default() };
     let mut reads = Vec::new();
+    let mut index_and_targets = Vec::new();
     for p in 1..=pages {
         let page = Arc::new(SnapPage::read(&doc, p).unwrap());
+        let after_read = heap_bytes();
+        let _ = page.shapes(&doc);
+        let after_index = heap_bytes();
+        crate::snap::make_ready(&doc, &page, &settings, &[1], crate::snap::Kind::Box { framed: false });
+        let after_targets = heap_bytes();
+        if p > 1 {
+            index_and_targets.push((after_index.saturating_sub(after_read), after_targets.saturating_sub(after_index)));
+        }
+        reads.push(page);
+    }
+    index_and_targets.sort_unstable_by_key(|(index, targets)| index + targets);
+    let (index_bytes, target_bytes) = index_and_targets[index_and_targets.len() / 2];
     let last = reads.last().unwrap();
     let index = last.shapes(&doc);
     Held {
+        index_real: index_bytes as f64,
+        targets_real: target_bytes as f64,
         charged: last.held_bytes(),
         charged_index: index.held_bytes(),
         report: last.target_report().unwrap(),
@@ -372,8 +441,11 @@ fn held_by_pages(pages: u32, n: u32, kind: u32) -> Held {
     }
 }
 
+/// A measurement, not a test: what a page's index and set of targets hold, by the estimate and by the heap of the process, page after page in one process. Run with
 /// `--ignored --nocapture`; the prices of `adapter.rs` and `index.rs` were set from it, and it is run again to see that the charge is over what is held.
 #[test]
+#[ignore = "a measurement, not a test: SNAP_MEASURE_KIND=0..3 SNAP_MEASURE_N=<shapes> prints bytes per page by the estimate and by the heap; run with --ignored --nocapture"]
+#[expect(clippy::cast_precision_loss, reason = "the byte counts are small, exact in f64")]
 fn measure_what_a_kept_read_holds() {
     let n: u32 = std::env::var("SNAP_MEASURE_N").ok().and_then(|v| v.parse().ok()).unwrap_or(10_000);
     let kind: u32 = std::env::var("SNAP_MEASURE_KIND").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
@@ -393,6 +465,28 @@ fn measure_what_a_kept_read_holds() {
     );
 }
 
+/// **The charge is over what a page holds**: the middle one of five pages of 4,000 shapes of the kinds the measurement found dearest and cheapest, the index and the targets
+/// by the heap against the charge. The case `test` starts itself again in a process whose heap is one arena ([`ONE_ARENA`]) and measures there. Where the process cannot say its memory
+/// (no `/proc`), there is nothing to compare. **Run by hand** (the two tests below are ignored: what a process holds depends on its allocator). Measured on a Linux machine with glibc on 2026-12-22: a page
+/// of turned stock shapes holds 5.6 MiB and is charged 7.6, one of upright boxes 3.2 and 7.7.
+///
+/// **To check the prices** when they change (the object, point and line prices of `adapter.rs`, the index's of `index.rs`): the gate holds each price
+/// and the sum of a page's parts by pure counts (`each_price_of_a_set_of_targets_is_pinned_and_they_add_up` and its fellows), which do not depend on
+/// the allocator. What a page really holds is measured by four ignored tests: from the repository,
+/// `MALLOC_ARENA_MAX=1 cargo nextest run -p diacraft-engine --lib --run-ignored only --no-capture -E 'test(/snap::reads::tests::(measure_|a_page_of_.*in_memory)/)'`
+/// runs all four. The two named `measure_...` print the bytes a shape (`SNAP_MEASURE_KIND` 0 to 3 chooses the kind of page and `SNAP_MEASURE_N` the
+/// number of shapes; the kinds are in `measured_doc`), and the two named `a_page_of_..._in_memory` assert that the charge of a page is over what it
+/// holds. Set the prices from the first, and see the second two pass.
+#[expect(clippy::cast_precision_loss, reason = "the byte counts are small, exact in f64")]
+fn assert_charged_over_held(kind: u32, test: &str) {
+    if anon_bytes() == 0 {
+        return;
+    }
+    if std::env::var_os(ONE_ARENA).is_none() {
+        let (ended_well, _) = cost::run_child(&format!("snap::reads::tests::{test}"), ONE_ARENA, "1", 3_000_000);
+        assert!(ended_well, "kind {kind}: the case in a process of one arena failed, as it says above");
+        return;
+    }
     let held = held_by_pages(6, 4_000, kind);
     let real = held.index_real + held.targets_real;
     assert!(
@@ -408,8 +502,11 @@ fn measure_what_a_kept_read_holds() {
 #[test]
 #[ignore = "resident-memory measurement; allocator-dependent"]
 fn a_page_of_upright_shapes_is_charged_more_than_it_holds_in_memory() {
+    assert_charged_over_held(0, "a_page_of_upright_shapes_is_charged_more_than_it_holds_in_memory");
 }
 
 #[test]
 #[ignore = "resident-memory measurement; allocator-dependent"]
 fn a_page_of_turned_stock_shapes_is_charged_more_than_it_holds_in_memory() {
+    assert_charged_over_held(2, "a_page_of_turned_stock_shapes_is_charged_more_than_it_holds_in_memory");
+}

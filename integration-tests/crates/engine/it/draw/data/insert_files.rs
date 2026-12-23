@@ -9,8 +9,8 @@ use diacraft_doc::{Owner, RowKey, SectionKey, Shape, ShapeType};
 use diacraft_engine::Session;
 use serde_json::{Value as Json, json};
 
-use crate::odg_build::Dir;
-use crate::pictures::real_png;
+use crate::draw::pictures::pictures::real_png;
+use crate::support::odg_build::Dir;
 use crate::{blank_session, run};
 
 /// Opens the file `path` in a session of its own.
@@ -135,8 +135,7 @@ fn a_drawing_read_from_a_file_and_given_a_link_a_field_and_a_picture_keeps_them_
         std::fs::write(&file, &png).unwrap();
         run(&mut s, "insert.picture", json!({"path": file, "page": page, "x": 8.0, "y": 3.0}));
         let want_links = run(&mut s, "hyperlink.list", json!({"id": ids[0], "page": page}))["links"].clone();
-        // (the save into a VSDX file writes a picture new to a page the file has, as a new page's picture is written: a row of the page part to a part that holds it.
-        // refused it, in words.)
+        // The save into a VSDX file writes a picture new to a page the file has, as a new page's picture is written: a row of the page part to a part that holds it.
         let saved = run(&mut s, "file.save", json!({}));
         if ext == "odg" {
             // An `.odg` edited in place holds a field only where the file had one: the new field is written as the text it shows, and the save says so.

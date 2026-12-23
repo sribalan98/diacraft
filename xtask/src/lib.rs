@@ -5,26 +5,19 @@
 //! The commands are in `main.rs`; the checks are modules here so the integration tests can reach them.
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 #![forbid(unsafe_code)]
+#![allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_precision_loss,
+    reason = "the tooling casts bounded counts, sizes and generated coordinates"
+)]
 
-pub mod assets;
-pub mod brands;
 pub mod ci;
-pub mod deny;
-pub mod docs_check;
-pub mod fuzzcheck;
-pub mod help;
-pub mod i18n;
-pub mod icons;
-pub mod kani;
-pub mod langdata;
-pub mod layers;
-pub mod licenses;
-pub mod mcp;
-pub mod parity;
-pub mod previews;
-pub mod stats;
-pub mod stencils;
-pub mod version;
+pub mod code;
+pub mod generators;
+pub mod layout;
+pub mod pages;
+pub mod release;
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -38,7 +31,7 @@ pub const GARDEN_PANEL_COLLECTIONS_PATH: &str = "downloads/0.2.6/garden-panel-co
 pub const GARDEN_PANEL_COLLECTIONS_SHA256: &str = "dbd75c4c77c54b099785c9c6b81ac3884b4ddd821f548f5e00b56dc7e12739c3";
 
 /// The line that installs the test runner the workspace tests need.
-pub const NEXTEST_INSTALL: &str = "cargo install cargo-nextest --locked --version 0.9.152";
+const NEXTEST_INSTALL: &str = "cargo install cargo-nextest --locked --version 0.9.152";
 
 /// The SHA-256 of `bytes`, in lower-case hexadecimal.
 pub fn sha256(bytes: &[u8]) -> String {
@@ -128,3 +121,7 @@ pub fn require_nextest(installed: bool, run: impl FnOnce() -> Result<(), String>
     }
     run()
 }
+
+#[cfg(test)]
+#[path = "../../unit-tests/xtask/test_support.rs"]
+mod test_support;

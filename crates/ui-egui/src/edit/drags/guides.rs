@@ -1,39 +1,25 @@
 //! Guides in the window: drawn on the drawing area, dragged out of a ruler, moved and deleted with the pointer and the keyboard; and **guide
 //! points**, dragged out of the corner where the rulers meet.
 //!
-//! **A guide is a page shape** (`docs/editing-commands.md`), and every change to one is a command: a drag out of a ruler is `guide.add` at its
-//! release, a drag of a guide is `guide.move`, Delete on a selected guide is `guide.delete`, each one undo step as the engine makes it. The lines drawn
-//! are the engine's reading of the page for the snap (`SnapPage::guides`: a guide that lies along an axis, and `SnapPage::slanted`: a guide that lies along
-//! none, which the spec documents the reference app to have, R12, and which a turned shape's own side parallel to it snaps to, R13: it is drawn like the others but has no
-//! band to take hold of: it is not selected, moved or deleted here), so a guide is drawn where shapes snap to it.
-//!
-//! What the feature rows give: the View tab's Guides box hides or shows the guides of the
-//! page on view; dragging from a ruler places a guide; Delete removes a selected one; a shape dragged to a guide is glued to it and follows it when it
-//! moves. The rest is **ours** and listed in the task's report: the line is drawn across the whole drawing area (its geometry is an unbounded line,
-//! and a guide can lie off the page); the top ruler gives a horizontal guide and the left one a vertical guide; a
-//! guide is not snapped while it is placed or dragged (`guide.add` and `guide.move` take no `snap`); a shape under the pointer is taken before a guide
-//! that runs across it; a guide is hidden, and cannot be taken hold of, while the Guides box is off; a drag out of a ruler with the box off shows the
-//! guides again, so that the guide made is seen; the new guide is selected.
-//!
-//! **A guide point**: a drag from the rulers' corner shows two crossed lines and places a point where it is let go, one
-//! `guide.add` with `x` and `y`; it is drawn as a small cross. **A click on the cross selects nothing** (it falls to what lies under it): Select by Type with
-//! Guides selects it (and so does the drag that made it). The selected point is dragged by its cross, over any shape there, with one `guide.move`, and the
-//! shapes held to it go with it; Delete deletes it (the shapes held to it stay where they are, released, and one Undo brings the hold back). Size & Position and Shape Data show it while it is selected, and the status bar says where it is. The
-//! window holds one or several guides: Select by Type › Guides takes every guide of the page, points and lines, and one Delete removes them all in one
-//! step named Delete (`guide.delete` with `ids`). A drag by one guide moves that guide alone and selects it alone; moving several together is not read and is not built.
+//! The rules are `docs/commands/page.md`, "Guides" (and "Guides in the window"), "Grid,
+//! rulers, guides and snapping". **Every change to a guide is a command**: a drag out of a ruler is
+//! `guide.add` at its release, a drag of guides `guide.move`, Delete `guide.delete`, each one undo step. **The lines drawn are the engine's
+//! reading of the page for the snap** (`SnapPage::guides`, and `SnapPage::slanted` for a guide along no axis, drawn with no
+//! band to take hold of), so a guide is drawn where shapes snap to it. Its line runs across the whole drawing area, since its geometry is an
+//! unbounded line, and a guide is not snapped while it is placed or dragged.
 
 use std::collections::HashSet;
 
-use diacraft_engine::snap::{Axis, GuideLine, GuidePoint, SlantedGuide};
+use diacraft_engine::snap::{Axis, GuideLine, GuidePoint, SlantedGuide, SnapPage};
 use egui::{CornerRadius, CursorIcon, Painter, Pos2, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 use serde_json::json;
 
-use super::geom::P;
 use super::snapping::sent;
-use super::{Cx, HIT_REACH, inch};
 use crate::app::DiacraftApp;
 use crate::canvas::grid::ruler_label;
-use crate::theme::{self, Tokens};
+use crate::edit::geom::P;
+use crate::edit::{Cx, HIT_REACH, inch};
+use crate::window::theme::{self, Tokens};
 
 /// The width of a guide's line, of a selected one, and of the band under a selected one, in points.
 const LINE: f32 = 1.0;
@@ -54,7 +40,7 @@ const MAX_SLANTED_DRAWN: usize = 256;
 
 /// A guide being dragged out of a ruler, or a guide point out of the corner where the rulers meet.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum RulerDrag {
+pub(crate) enum RulerDrag {
     /// A line guide: `Y` (a horizontal guide) from the top ruler, `X` (a vertical one) from the left ruler. `at` is where it would go, in paper inches
     /// along `axis`, while the pointer is over the drawing area; `None` over the ruler or elsewhere.
     Line { axis: Axis, at: Option<f64> },
@@ -81,42 +67,36 @@ impl DiacraftApp {
         }
     }
 
-    /// The guides of `page` as the snap reads them, if they are read for the drawing as it is now.
+    /// The page as the snap reads it, if it is read for `page` of the drawing as it is now.
+    pub(in crate::edit) fn kept_page(&self, page: u32) -> Option<&SnapPage> {
+        let key = (self.ui.generation, self.session.revision(), page);
+        self.ui.edit.snap_page.as_ref().filter(|cache| cache.key() == key).map(|cache| &*cache.page)
+    }
+
+    /// The guides of the kept page.
     fn guides_now(&self, page: u32) -> &[GuideLine] {
-        let key = (self.ui.generation, self.session.revision(), page);
-        match &self.ui.edit.snap_page {
-            Some(cache) if cache.key() == key => &cache.page.guides,
-            _ => &[],
-        }
+        self.kept_page(page).map_or(&[], |kept| &kept.guides)
     }
 
-    /// The guides of `page` that lie along no axis, as the snap reads them, if they are read for the drawing as it is now.
+    /// The guides of the kept page that lie along no axis.
     fn slanted_now(&self, page: u32) -> &[SlantedGuide] {
-        let key = (self.ui.generation, self.session.revision(), page);
-        match &self.ui.edit.snap_page {
-            Some(cache) if cache.key() == key => &cache.page.slanted,
-            _ => &[],
-        }
+        self.kept_page(page).map_or(&[], |kept| &kept.slanted)
     }
 
-    /// The guide points of `page` as the snap reads them, if they are read for the drawing as it is now.
+    /// The guide points of the kept page.
     fn points_now(&self, page: u32) -> &[GuidePoint] {
-        let key = (self.ui.generation, self.session.revision(), page);
-        match &self.ui.edit.snap_page {
-            Some(cache) if cache.key() == key => &cache.page.points,
-            _ => &[],
-        }
+        self.kept_page(page).map_or(&[], |kept| &kept.points)
     }
 
     /// The selected guide point, when exactly one guide is selected and it is a point of the page.
-    pub(super) fn selected_point(&self, page: u32) -> Option<GuidePoint> {
+    pub(in crate::edit) fn selected_point(&self, page: u32) -> Option<GuidePoint> {
         let id = self.ui.edit.guide()?;
         self.points_now(page).iter().find(|g| g.id == id).copied()
     }
 
     /// The selected guide point when `p` is on its cross and guides show: what a press there takes hold of (the nearest, when several selected points lie near). A point
     /// that is not selected takes no press.
-    pub(super) fn selected_point_hit(&self, cx: &Cx, p: P) -> Option<GuidePoint> {
+    pub(in crate::edit) fn selected_point_hit(&self, cx: &Cx, p: P) -> Option<GuidePoint> {
         if !self.ui.show_guides {
             return None;
         }
@@ -169,7 +149,7 @@ impl DiacraftApp {
     }
 
     /// The guide whose line `p` is within reach of (the nearest), when guides show. Reads the page as the last frame did.
-    pub(super) fn guide_hit(&self, cx: &Cx, p: P) -> Option<GuideLine> {
+    pub(in crate::edit) fn guide_hit(&self, cx: &Cx, p: P) -> Option<GuideLine> {
         if !self.ui.show_guides {
             return None;
         }
@@ -183,14 +163,14 @@ impl DiacraftApp {
     }
 
     /// Selects guide `id` alone: the shapes are no longer selected, nor are other guides.
-    pub(super) fn select_guide(&mut self, page: u32, id: u32) {
+    pub(in crate::edit) fn select_guide(&mut self, page: u32, id: u32) {
         self.ui.edit.selection.clear();
         self.ui.edit.selection_page = Some(page);
         self.ui.edit.guides = vec![id];
     }
 
     /// Drops the guides selected that are gone from the page (an undo took them away), or all of them when guides are hidden.
-    pub(super) fn prune_guide(&mut self, page: u32) {
+    pub(in crate::edit) fn prune_guide(&mut self, page: u32) {
         if self.ui.edit.guides.is_empty() {
             return;
         }
@@ -369,7 +349,7 @@ impl DiacraftApp {
         // The expanded Shapes panel registers its resize handle at this shared edge before the ruler.
         // Leave its grab band plus one point of clearance out of the ruler's interaction rectangle;
         // ruler painting still uses the full strip, and the minimised strip and a floating pane have no resize handle.
-        let left_start = if self.ui.shapes_collapsed || self.ui.panes.floats.is_floating(crate::inner_window::Window::Shapes) {
+        let left_start = if self.ui.shapes_collapsed || self.ui.panes.floats.is_floating(crate::window::inner_window::Window::Shapes) {
             bounds.left()
         } else {
             (bounds.left() + ui.style().interaction.resize_grab_radius_side + 1.0).min(area.left())
@@ -469,7 +449,7 @@ impl DiacraftApp {
 
     /// The drag of guide `id` ended at `to` (paper inches along its axis): `guide.move`, and the shapes held to it are kept painted where they go until
     /// the picture shows them there.
-    pub(super) fn finish_guide_move(&mut self, page: u32, (id, from, to): (u32, f64, f64), held: &[u32]) {
+    pub(in crate::edit) fn finish_guide_move(&mut self, page: u32, (id, from, to): (u32, f64, f64), held: &[u32]) {
         if (to - from).abs() < 1.0e-6 {
             return;
         }
@@ -481,7 +461,7 @@ impl DiacraftApp {
 
     /// The drag of several selected guides ended, the one pressed having moved by `by` (paper inches): one `guide.move` of all of them by that offset (`ids`, `dx`, `dy`: one undo step
     /// named Move Objects; a line moves across its own direction only), and the shapes held to the one pressed are kept painted where they go until the picture shows them there.
-    pub(super) fn finish_guides_move(&mut self, page: u32, ids: Vec<u32>, by: P, held: &[u32]) {
+    pub(in crate::edit) fn finish_guides_move(&mut self, page: u32, ids: Vec<u32>, by: P, held: &[u32]) {
         if by.0.abs() < 1.0e-6 && by.1.abs() < 1.0e-6 {
             return;
         }
@@ -492,7 +472,7 @@ impl DiacraftApp {
     }
 
     /// The drag of guide point `id` ended: `guide.move`, and the shapes held to it are kept painted where they go until the picture shows them there.
-    pub(super) fn finish_point_move(&mut self, page: u32, id: u32, (from, to): (P, P), held: &[u32]) {
+    pub(in crate::edit) fn finish_point_move(&mut self, page: u32, id: u32, (from, to): (P, P), held: &[u32]) {
         if (to.0 - from.0).abs() < 1.0e-6 && (to.1 - from.1).abs() < 1.0e-6 {
             return;
         }
@@ -516,7 +496,7 @@ impl DiacraftApp {
     }
 
     /// The cursor over a guide: across a line, or to move the selected point.
-    pub(super) fn guide_cursor(&self, cx: &Cx, p: P) -> Option<CursorIcon> {
+    pub(in crate::edit) fn guide_cursor(&self, cx: &Cx, p: P) -> Option<CursorIcon> {
         if self.selected_point_hit(cx, p).is_some() {
             return Some(CursorIcon::Move);
         }
@@ -546,7 +526,7 @@ pub(crate) fn held_by(doc: &diacraft_engine::doc::Document, page: u32, id: u32) 
     let mut held: Vec<u32> = part
         .connects
         .iter()
-        .take(super::scene::MAX_CONNECTS)
+        .take(crate::edit::scene::MAX_CONNECTS)
         .filter(|c| c.to_sheet == id && c.from_part.is_some_and(|p| HELD_PARTS.contains(&p)))
         .map(|c| c.from_sheet)
         .collect();
@@ -556,7 +536,7 @@ pub(crate) fn held_by(doc: &diacraft_engine::doc::Document, page: u32, id: u32) 
 }
 
 /// Where a guide point is, as the rulers read it (the page's unit, at the drawing's scale), x then y; `None` where that is no number.
-pub(super) fn point_words(cx: &Cx, at: P) -> Option<String> {
+pub(in crate::edit) fn point_words(cx: &Cx, at: P) -> Option<String> {
     let s = &cx.settings;
     let unit = diacraft_engine::lengths::ruler_unit(s.ruler_unit);
     let per_unit = diacraft_engine::lengths::inches_per_unit(unit);
@@ -592,7 +572,6 @@ fn paint_cross(painter: &Painter, t: &Tokens, centre: Pos2, selected: bool) {
     }
 }
 
-/// One guide's line across the drawing area, at `at` paper inches along `axis`; a selected one wider, in the selection's colour, over a band.
 /// A guide along no axis, drawn across the drawing area through its place along its direction. → whether it was drawn (its numbers are finite).
 fn paint_slanted_guide(painter: &Painter, t: &Tokens, cx: &Cx, g: &SlantedGuide) -> bool {
     let p = cx.screen_at(g.at);
@@ -607,6 +586,7 @@ fn paint_slanted_guide(painter: &Painter, t: &Tokens, cx: &Cx, g: &SlantedGuide)
     true
 }
 
+/// One guide's line across the drawing area, at `at` paper inches along `axis`; a selected one wider, in the selection's colour, over a band.
 fn paint_guide_line(painter: &Painter, t: &Tokens, cx: &Cx, axis: Axis, at: f64, selected: bool) {
     if selected {
         paint_across(painter, cx, axis, at, Stroke::new(HALO, t.guide_halo));

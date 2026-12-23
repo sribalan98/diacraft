@@ -4,14 +4,15 @@
 //!
 //! * (ours, the Q16 default): the fill patterns repeat their tile, `PatternFlags` 4, and the scaled stencil's scale with the page, 16388; the line patterns are 1 (deformed
 //!   along the line, not scaled: whether the reference scales them is unknown).
-//! * Our rule: Pattern help is an ordinary master, no pattern: a framed note in DiaCraft's own words. Every other master of the three stencils is a pattern.
-//! * Our rule: a line pattern's tile is a sample stroke through the middle of its box, four repeats of its dashes (eight of the dots); its own line weight is the line's it
-//!   is put on (S-R4 of that spec). A fill tile draws what repeats, its lines in the tile's own colour.
+//! * **Pattern help** (ours): an ordinary master, no pattern: a framed note in DiaCraft's own words. Every other master of the three stencils is a pattern.
+//! * Our rule: a line pattern's tile is a sample stroke through the middle of its box, four repeats of its dashes; its own line weight is the line's it is put on (S-R4
+//!   of that spec). A dot tile is eight filled black dots half as tall as the box, with no line. A fill tile draws what repeats, its lines in the tile's own colour.
 
-use super::build::Figure;
+use super::build::{Figure, number};
 use super::looks;
 use super::spec::Extra;
-use crate::stencil::family_general::figure::{E, Facts, Path, Seg, h, w};
+use crate::stencil::bands::Ends;
+use crate::stencil::family_general::figure::{E, Facts, Path, Seg, banded, h, w};
 use crate::stencil::{MasterSpec, Units};
 
 /// The fill tiles, in drawing words (shares of the tile, y up).
@@ -90,6 +91,7 @@ const FILLS: [(&str, &str); 55] = [
     ("dolomite", "M 0 0.25 L 1 0.25; M 0 0.75 L 1 0.75; M 0.3 0.25 L 0.35 0.75; M 0.8 0.75 L 0.85 1; M 0.8 0 L 0.85 0.25"),
     ("none", ""),
 ];
+
 /// The dashes of one period of a line pattern, as shares of the period: (dash, gap) pairs in order; a dot is a dash of 0.02.
 fn period(family: &str) -> (&'static [(f64, f64)], usize) {
     const BORDER: [(f64, f64); 3] = [(0.5, 0.12), (0.02, 0.12), (0.02, 0.22)];
@@ -113,6 +115,7 @@ fn period(family: &str) -> (&'static [(f64, f64)], usize) {
 }
 
 /// Draws a line pattern's tile.
+#[expect(clippy::cast_precision_loss, reason = "the line pattern repeats at most eight times, exact in f64")]
 pub(super) fn draw_line(spec: &MasterSpec, facts: &'static Facts, _extra: &'static Extra, _units: Units, fig: &mut Figure) {
     let short = spec.id.split('.').nth(1).unwrap_or("");
     if short == "pattern-help" {
@@ -131,12 +134,21 @@ pub(super) fn draw_line(spec: &MasterSpec, facts: &'static Facts, _extra: &'stat
             at += dash + gap;
         }
     }
-    fig.pen.path(Path { segs, fill: false, stroke: true, hidden: None });
+    let sample = Path { segs, fill: false, stroke: true, hidden: None };
+    if family == "dot" {
+        // The dots' own line is off (M13, "18. Dot2" and "19. DotX2": LinePattern 0, FillForegnd 0),
+        // so each dot is a filled band, half as wide as the tile is tall, in the fill's colour.
+        let size = (facts.metric_mm.0 / 25.4, facts.metric_mm.1 / 25.4);
+        for dot in banded(&[sample], size, size.1 * 0.5, Ends::Round) {
+            fig.pen.path(dot);
+        }
+        fig.cell("FillForegnd", number(0.0));
+    } else {
+        fig.pen.path(sample);
+    }
     // An invisible box gives the tile its painted size.
     looks::words(fig, "^R 0 0 1 1");
-    let _ = facts;
 }
-
 
 /// Draws a fill pattern's tile.
 pub(super) fn draw_fill(spec: &MasterSpec, facts: &'static Facts, _extra: &'static Extra, _units: Units, fig: &mut Figure) {

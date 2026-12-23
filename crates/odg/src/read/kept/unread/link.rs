@@ -1,3 +1,6 @@
+//! A container on the way to what is kept: its name as written and, for a master page, the attribute that says which one.
+
+use diacraft_container::xml::El;
 
 /// A container on the way to what is kept: its name as written and, for a master page, the attribute that says which one.
 #[derive(Clone, Copy, Debug)]

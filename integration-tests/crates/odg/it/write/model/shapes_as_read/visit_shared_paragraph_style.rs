@@ -1,4 +1,4 @@
-//! GATEDE7D-HELD-PSTYLE, a regression of the guard for held paragraph face names: two paragraphs of one automatic paragraph style come back from a visit through `.diacraft` each
+//! A regression of the guard for held paragraph face names: two paragraphs of one automatic paragraph style come back from a visit through `.diacraft` each
 //! with a paragraph style that carries the text properties the file's style stated (`style:font-name`, `fo:font-size`), **whether the paragraph's text is in a span or bare**. The text properties
 //! of a paragraph style are the style's, and a paragraph that names it is drawn with them: a paragraph whose style lost them is drawn in the default style's face and size.
 //!
@@ -10,9 +10,9 @@ use std::sync::Arc;
 use diacraft_doc::FaceName;
 use diacraft_odg::{Limits, WriteOptions, read, write_with};
 
-use crate::drawing::Drawing;
-use crate::flat::Flat;
-use crate::visit_styles::{part, source_of, through_codec, visit};
+use crate::package::flat::Flat;
+use crate::support::drawing::Drawing;
+use crate::write::model::shapes_as_read::visit_styles::{part, source_of, through_codec, visit};
 
 /// Two faces of two families: `Ark` (sans) and `Cove` (serif).
 const FACES: &str = concat!(
@@ -180,7 +180,7 @@ fn written_without(source: &[u8], keep: impl Fn(&FaceName) -> bool) -> Vec<u8> {
     write_with(&doc, None, &WriteOptions { content_unchanged: true, ..WriteOptions::default() }).unwrap().bytes
 }
 
-/// **A face the table lost** (the part declares no face of the name the style names, GATE1622-CROSS-FONTNAME): the paragraph whose text is bare is written with the declared face of the family its text
+/// **A face the table lost** (the part declares no face of the name the style names): the paragraph whose text is bare is written with the declared face of the family its text
 /// is in, and the paragraph whose text is all in a span, which has no text of its own on the style's row, still has the text properties of the style, in either order. A paragraph that asks second
 /// and cannot take the style as it was made is given a style of its own that carries them, and not one that lost them.
 #[test]
@@ -202,4 +202,34 @@ fn a_face_the_table_lost_leaves_both_paragraphs_the_text_properties_of_their_sty
         let face = attr(&text_properties(&content, bare).unwrap(), "style:font-name").unwrap();
         assert_eq!(family_of(&content, &face).as_deref(), Some("Ark Sans"), "{order}: the bare paragraph's style {bare} names {face}: {content}");
     }
+}
+
+/// **What an automatic style of a paragraph or of a run has from its parent comes back**: a paragraph on a style whose parent, a common style, states the size of its text, and a run on such a style, are of
+/// that size after a visit, whether the style written names its parent or states what the parent did.
+#[test]
+fn the_size_a_paragraph_and_a_run_have_from_the_parent_of_their_style_comes_back() {
+    let common = concat!(
+        r#"<style:style style:name="Lead" style:family="paragraph"><style:text-properties fo:font-size="30pt"/></style:style>"#,
+        r#"<style:style style:name="Loud" style:family="text"><style:text-properties fo:font-size="30pt"/></style:style>"#
+    );
+    let auto = concat!(
+        r#"<style:style style:name="P1" style:family="paragraph" style:parent-style-name="Lead"><style:paragraph-properties fo:text-align="center"/></style:style>"#,
+        r#"<style:style style:name="T1" style:family="text" style:parent-style-name="Loud"><style:text-properties fo:font-style="italic"/></style:style>"#
+    );
+    let page = concat!(
+        r#"<draw:rect svg:x="1cm" svg:y="1cm" svg:width="6cm" svg:height="3cm"><text:p text:style-name="P1">Berth</text:p></draw:rect>"#,
+        r#"<draw:rect svg:x="1cm" svg:y="6cm" svg:width="6cm" svg:height="3cm"><text:p>a <text:span text:style-name="T1">quay</text:span></text:p></draw:rect>"#
+    );
+    let source = source_of(&Drawing::a4().common(common).auto(auto).page(page));
+    // The size of the paragraph's row and of the run's, in points.
+    let sizes = |bytes: &[u8]| {
+        let (doc, _) = read(bytes, &Limits::default()).unwrap();
+        [(0, 0), (1, 1)].map(|(at, ix)| {
+            let shape = crate::support::drawing::shape(&doc, 0, at);
+            crate::support::drawing::row_cell(shape, "Character", None, ix, "Size").map(|c| (crate::support::drawing::num(Some(c)) * 72.0).round())
+        })
+    };
+    assert_eq!(sizes(&source), [Some(30.0); 2], "the drawing as it is read");
+    let (written, _) = visit(&source).unwrap();
+    assert_eq!(sizes(&written), [Some(30.0); 2], "the paragraph and the run after the visit: {}", part(&written, "content.xml"));
 }

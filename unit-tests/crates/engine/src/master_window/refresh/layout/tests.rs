@@ -1,3 +1,5 @@
+use super::super::tests::{list, parent};
+use super::*;
 
 #[test]
 fn a_master_of_one_shape_gives_its_instances_that_shapes_kind_and_members() {
@@ -19,3 +21,4 @@ fn a_deleted_shape_of_the_master_gives_no_member() {
     let shapes = list(vec![Shape { del: true, ..Shape::new(1) }, Shape::new(2)]);
     let layout = Layout::of(&shapes);
     assert_eq!((layout.kind, layout.top), (ShapeType::Unspecified, Some(2)));
+}

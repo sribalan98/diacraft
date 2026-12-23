@@ -7,17 +7,19 @@
 use diacraft_doc::{CellAddr, Document, Lookup, Owner, Resolver, ShapeRef, SheetRef};
 use diacraft_engine::draw::shape_corners;
 use diacraft_engine::{EngineError, Session};
-use diacraft_render::{Rendered, Renderer, View};
+use diacraft_render::{Rendered, View};
 use serde_json::{Value as Json, json};
 
-use crate::edit::{doc, drop_shape, id_of};
-use crate::edit_foreign::Dir;
-use crate::protect::{box_at, lock};
+use crate::draw::protect::protect::{box_at, lock};
+use crate::draw::shapes::edit::{doc, drop_shape, id_of};
+use crate::draw::shapes::edit_foreign::Dir;
 use crate::{Snapshot, bad_params_msg, blank_session, check_session, run, snapshot};
 
-type P = (f64, f64);
-
 const TOL: f64 = 1.0e-8;
+
+const PX_PER_INCH: f64 = 100.0;
+
+type P = (f64, f64);
 
 fn near(a: f64, b: f64) -> bool {
     (a - b).abs() < TOL
@@ -93,11 +95,9 @@ fn assert_frame(what: &str, d: &Document, id: u32, want: (f64, f64, f64, f64)) {
     );
 }
 
-const PX_PER_INCH: f64 = 100.0;
-
 fn render(s: &Session) -> Rendered {
     let d = s.document().unwrap();
-    Renderer::new().render(d, 1, &View::fit_page(d, 1, PX_PER_INCH).unwrap())
+    crate::support::untimed::renderer().render(d, 1, &View::fit_page(d, 1, PX_PER_INCH).unwrap())
 }
 
 fn assert_same_picture(s: &Session, before: &Rendered, what: &str) {
@@ -284,6 +284,32 @@ fn an_add_that_cannot_be_made_is_refused_in_words_and_changes_nothing() {
     }
 }
 
+/// The exception (`observed`): `LockDelete` keeps a group from Delete, and `LockGroup` alone decides whether it is taken apart.
+#[test]
+fn a_group_locked_against_deletion_is_taken_apart_and_gives_its_members_up() {
+    let locked = || {
+        let (mut s, a, b, _) = three();
+        let g = group(&mut s, &[a, b]);
+        lock(&mut s, g, "LockDelete", "1");
+        let words = refused(&mut s, "shape.delete", json!({"ids": [g]}));
+        assert!(words.contains("is locked against deletion"), "{words}");
+        (s, a, b, g)
+    };
+    let there = |s: &Session, id: u32| s.document().unwrap().find_shape(Owner::Page(1), id).is_some();
+    let (mut s, a, b, g) = locked();
+    let answer = run(&mut s, "shape.ungroup", json!({"ids": [g]}));
+    assert_eq!((&answer["ungrouped"], &answer["ids"]), (&json!(1), &json!([a, b])), "{answer}");
+    assert!(answer.get("locked").is_none() && answer.get("says").is_none(), "nothing is said of the lock: {answer}");
+    assert!(!there(&s, g) && there(&s, a) && there(&s, b), "the group is gone and its members are there");
+    // Remove from Group takes one member and then the last, and the group goes away with it.
+    let (mut s, a, b, g) = locked();
+    remove(&mut s, &[a]);
+    assert!(there(&s, g), "a group of one member stays");
+    let answer = remove(&mut s, &[b]);
+    assert_eq!((&answer["deleted"], answer.get("says")), (&json!([g]), None), "{answer}");
+    assert!(!there(&s, g) && there(&s, a) && there(&s, b), "the group went with its last member");
+}
+
 #[test]
 fn a_group_locked_against_changes_to_its_members_takes_no_member_and_gives_none_up() {
     let (mut s, a, b, c) = three();
@@ -455,7 +481,7 @@ fn a_removal_that_cannot_be_made_is_refused_in_words_and_changes_nothing() {
     assert!(bad_params_msg(&e).contains("not in a group"), "{e}");
 }
 
-/// As ruled by the census: removing the last member of a group deletes the
+/// Removing the last member of a group deletes the
 /// group in the same step, named Remove from Group, and a single Undo brings the group back with the member in it.
 #[test]
 fn the_last_member_removed_deletes_the_group_in_the_same_undo_step() {
@@ -463,7 +489,7 @@ fn the_last_member_removed_deletes_the_group_in_the_same_undo_step() {
     let g = group(&mut s, &[a, b]);
     let (ca, cb) = (corners(doc(&s), a), corners(doc(&s), b));
     let picture = render(&s);
-    // The first member goes: the group stays with the other, as before.
+    // The first member goes: the group stays with the other.
     let r = remove(&mut s, &[a]);
     assert_eq!(r.get("deleted"), None, "no group went with the first member: {r}");
     assert_eq!((top(doc(&s)), members(doc(&s), g)), (vec![g, a, c], vec![b]));
@@ -699,8 +725,8 @@ fn a_membership_changed_in_a_drawing_read_from_an_odg_is_saved_as_odg() {
     }
 }
 
-/// Removing the members of a group of a drawing read from an `.odg`, one at a time or both at once, is saved as the `.odg` writer saves a Remove from Group and an Ungroup
-/// The file read again holds the rectangles as plain shapes and no group.
+/// Removing the members of a group of a drawing read from an `.odg`, one at a time or both at once, is saved as the `.odg` writer saves a Remove from Group and an Ungroup:
+/// the file read again holds the rectangles as plain shapes and no group.
 #[test]
 fn a_group_deleted_by_removing_its_last_member_is_saved_as_odg_and_read_again_with_no_group() {
     let (mut s, a, b, _) = three();
@@ -735,4 +761,121 @@ fn a_group_deleted_by_removing_its_last_member_is_saved_as_odg_and_read_again_wi
         assert_eq!(held, vec![0; loose + 2], "{name}: two more plain rectangles and no group: {held:?}");
         assert_eq!(check_session(&again), Ok(()), "{name}");
     }
+}
+
+/// A member of a group inside a group and a member of the group round it, which stands above the inner group, taken out in one call: each goes up one level.
+#[test]
+fn members_of_a_group_and_of_the_group_round_it_leave_in_one_call_each_by_one_level() {
+    let (mut s, a, b, c) = three();
+    let d = box_at(&mut s, 9.0, 2.0);
+    let inner = group(&mut s, &[b, c]);
+    let outer = group(&mut s, &[a, inner, d]);
+    let before: Vec<(u32, [P; 4])> = [a, b, c, d].iter().map(|id| (*id, corners(doc(&s), *id))).collect();
+    remove(&mut s, &[b, d]);
+    let now = doc(&s);
+    assert_eq!(
+        (top(now), members(now, outer), members(now, inner)),
+        (vec![outer, d], vec![a, inner, b], vec![c]),
+        "the page, the outer group and the inner group"
+    );
+    for (id, want) in before {
+        assert_corners("each draws where it did", now, id, want);
+    }
+    assert_eq!(check_session(&s), Ok(()));
+}
+
+/// The parts of a design are not grouped among themselves: a change of the container's look would find and draw again only the parts that are its own members.
+#[test]
+fn the_parts_of_a_design_are_not_made_a_group() {
+    use crate::draw::container::container::add_container;
+
+    let mut s = blank_session();
+    let c = add_container(&mut s, json!({"style": "folio-tab"}));
+    let parts: Vec<u32> = shape_of(doc(&s), c).children.iter().map(|part| part.id).collect();
+    assert!(parts.len() > 2, "{parts:?}");
+    let before = snapshot(&s);
+    let answer = s.execute("shape.group", &json!({"ids": [parts[0], parts[1]]}));
+    assert!(answer.is_err(), "two parts of the design became a group: {answer:?}");
+    assert_eq!(snapshot(&s), before);
+}
+
+/// The items of a data graphic are not grouped among themselves: taking the graphic off finds only the items that are the shape's own members, and would leave the group.
+#[test]
+fn the_items_of_a_data_graphic_are_not_made_a_group() {
+    let mut s = blank_session();
+    let host = box_at(&mut s, 3.0, 3.0);
+    run(&mut s, "shapedata.define", json!({"id": host, "fields": [{"label": "Cost", "type": "number", "value": 5}]}));
+    let items = json!([{"type": "text", "field": "{Cost}"}, {"type": "data_bar", "field": "{Cost}"}]);
+    run(&mut s, "data_graphic.define", json!({"name": "Costs", "items": items}));
+    run(&mut s, "data_graphic.apply", json!({"graphic": "Costs", "ids": [host]}));
+    let drawn = members(doc(&s), host);
+    assert_eq!(drawn.len(), 2, "{drawn:?}");
+    let before = snapshot(&s);
+    let answer = s.execute("shape.group", &json!({"ids": drawn}));
+    assert!(answer.is_err(), "two items of a data graphic became a group: {answer:?}");
+    assert_eq!(snapshot(&s), before);
+}
+
+/// A page with an instance, shape 1, of a master of three squares: it shows two, shapes 2 and 3, and leaves out the last, which the master has at the end of its frame.
+fn an_instance_that_leaves_out_the_last_square() -> Session {
+    use diacraft_testkit::build::{DocBuilder, MasterBuilder, PageBuilder, ShapeBuilder};
+    let part = |id: u32, x: f64| {
+        let sized = ShapeBuilder::new(id).cell("Width", "1").cell("Height", "1").cell("LocPinX", "0.5").cell("LocPinY", "0.5");
+        sized.cell("PinX", &x.to_string()).cell("PinY", "0.5")
+    };
+    let frame = |id: u32| {
+        let sized = ShapeBuilder::new(id).group().cell("Width", "6").cell("Height", "1").cell("LocPinX", "3").cell("LocPinY", "0.5");
+        sized.cell("PinX", "4").cell("PinY", "4")
+    };
+    let master = MasterBuilder::new().name("Pair").shape(frame(5).child(part(6, 0.5)).child(part(7, 2.5)).child(part(8, 5.5)));
+    let kept = |id: u32, of: u32| ShapeBuilder::new(id).master_shape(of);
+    let instance = frame(1).master(9).child(kept(2, 6)).child(kept(3, 7)).child(kept(u32::MAX, 8).deleted());
+    let built = DocBuilder::new().master(9, master).page(1, PageBuilder::new().shape(instance)).build();
+    let mut s = blank_session();
+    s.edit("Open", |d| {
+        *d = built;
+        Ok(())
+    })
+    .unwrap();
+    s
+}
+
+/// An instance whose member was deleted holds a marker for it, which is no shape: the group fits the members it shows.
+#[test]
+fn a_group_fits_the_members_it_shows_and_not_a_deleted_one() {
+    let mut s = an_instance_that_leaves_out_the_last_square();
+    run(&mut s, "shape.move", json!({"ids": [2], "dx": 0.25, "dy": 0.0}));
+    let shown = bounds(&[corners(doc(&s), 2), corners(doc(&s), 3)]);
+    let group = bounds(&[corners(doc(&s), 1)]);
+    assert!(near(group.0, shown.0) && near(group.2, shown.2), "the group is {group:?} and its members {shown:?}");
+}
+
+/// The size a person gives such an instance stays, and a member moved after that makes it the box of the members it shows.
+#[test]
+fn an_instance_made_wider_keeps_that_size_until_a_member_moves_and_then_fits_the_members_it_shows() {
+    let mut s = an_instance_that_leaves_out_the_last_square();
+    run(&mut s, "sheet.set_cell", json!({"id": 1, "page": 1, "cell": "LocPinX", "formula": "Width*0.5"}));
+    run(&mut s, "shape.resize", json!({"id": 1, "x": 1.0, "y": 3.5, "width": 12.0, "height": 1.0}));
+    let group = bounds(&[corners(doc(&s), 1)]);
+    assert!(near(group.2 - group.0, 12.0), "the group is {group:?}");
+    run(&mut s, "shape.move", json!({"ids": [2], "dx": 0.25, "dy": 0.0}));
+    let shown = bounds(&[corners(doc(&s), 2), corners(doc(&s), 3)]);
+    let group = bounds(&[corners(doc(&s), 1)]);
+    assert!(near(group.0, shown.0) && near(group.2, shown.2), "the group is {group:?} and its members {shown:?}");
+}
+
+/// The refusal to change the parts of a design names, as the way to go, only commands that there are.
+#[test]
+fn the_refusal_to_change_the_parts_of_a_design_names_commands_that_exist() {
+    use crate::draw::container::container::add_container;
+
+    let mut s = blank_session();
+    let c = add_container(&mut s, json!({"style": "folio-tab"}));
+    let part = shape_of(doc(&s), c).children.iter().map(|part| part.id).next().unwrap();
+    let words = s.execute("shape.remove_from_group", &json!({"ids": [part]})).unwrap_err().to_string();
+    let named: Vec<&str> =
+        words.split(|ch: char| !(ch.is_ascii_lowercase() || ch == '_' || ch == '.')).filter(|word| word.starts_with("container.")).collect();
+    assert!(!named.is_empty(), "{words}");
+    let missing: Vec<&str> = named.into_iter().filter(|id| diacraft_engine::find_command(id).is_none()).collect();
+    assert!(missing.is_empty(), "no such command: {missing:?}");
 }

@@ -1,5 +1,5 @@
 //! The shadows, hatches and gradients DiaCraft makes are written natively in an `.odg`, by the model writer and by the splice, and
-//! read back as the same cells. What ODF has no attribute for rides in DiaCraft's data, and a program that draws the markup (LibreOffice, measured by hand: `lo_fx.rs`) draws them.
+//! read back as the same cells. What ODF has no attribute for rides in DiaCraft's data, and a program that draws the markup draws them (checked by hand: what LibreOffice draws of the written file, against the cells).
 //!
 //! Every read-back goes through the real reader. Every input is built in code.
 
@@ -8,12 +8,13 @@ use std::sync::Arc;
 use diacraft_doc::{Cell, CellName, Document, Row, Section, Shape, Value};
 use diacraft_odg::{Limits, WriteOptions, read, write_with};
 
-use crate::drawing::Drawing;
-use crate::model_safe::rect;
-use crate::model_safe::{part, schema_errors};
-use crate::model_write::blank;
-use crate::write_core::{num_of, real, shape_mut};
-use crate::write_new::{push_shape, rectangle};
+use crate::support::drawing::Drawing;
+use crate::write::model::document::model_write::blank;
+use crate::write::model::plan::model_safe::rect;
+use crate::write::model::plan::model_safe::{part, schema_errors};
+use crate::write::plan::write_core::{num_of, real, shape_mut};
+use crate::write::shapes::write_new::{push_shape, rectangle};
+
 /// The cells of the shape that are the shadow's.
 const SHADOW: [&str; 9] = [
     "ShdwPattern",
@@ -89,7 +90,6 @@ impl Rng {
         (self.next() % 257) as f64 / 256.0
     }
 }
-
 
 /// A new drawing with one rectangle (id 1), A4 portrait, as the engine makes one.
 fn one_shape() -> Document {
@@ -302,15 +302,15 @@ fn the_colour_of_a_shadow_comes_back_whatever_case_it_was_made_in() {
 }
 
 /// A drawing made by hand with one rectangle whose style is `gr1` (a solid fill), opened as a file: the splice writes into it.
-fn a_file() -> (Vec<u8>, crate::write_core::Open) {
+fn a_file() -> (Vec<u8>, crate::write::plan::write_core::Open) {
     let auto = r##"<style:style style:name="gr1" style:family="graphic"><style:graphic-properties draw:stroke="none" draw:fill="solid" draw:fill-color="#336699"/></style:style>"##;
     let bytes = Drawing::a4().auto(auto).page(&rect("gr1", "2cm")).bytes();
-    let opened = crate::write_core::open_bytes(bytes.clone());
+    let opened = crate::write::plan::write_core::open_bytes(bytes.clone());
     (bytes, opened)
 }
 
 /// The shape of the file, id and all, made to be changed.
-fn the_shape(o: &mut crate::write_core::Open) -> &mut Shape {
+fn the_shape(o: &mut crate::write::plan::write_core::Open) -> &mut Shape {
     let id = o.doc.pages.iter().find(|p| !p.background).unwrap().shapes.iter().next().unwrap().id;
     shape_mut(&mut o.doc, 0, id)
 }
@@ -338,7 +338,7 @@ fn a_shadow_set_on_a_shape_of_a_file_is_written_into_its_style_and_reads_back() 
     // (The schema is asked of what the model writer makes; a file made by hand keeps its own version and parts, and the schema of ODF 1.4 refuses a version of 1.3.)
 }
 
-/// The same shares set on the shape of a file whose style says a solid fill: the splice writes `draw:opacity`, and the ground's cell of a solid fill is carried ((a)).
+/// The same shares set on the shape of a file whose style says a solid fill: the splice writes `draw:opacity`, and the ground's cell of a solid fill is carried.
 #[test]
 fn the_shares_of_a_solid_fill_set_on_a_shape_of_a_file_come_back_as_the_cells_they_were() {
     for shares in SHARES {
@@ -350,13 +350,13 @@ fn the_shares_of_a_solid_fill_set_on_a_shape_of_a_file_come_back_as_the_cells_th
         let (back, _) = read(&saved.bytes, &Limits::default()).unwrap();
         assert_eq!(lines(first(&back), &SHARES_OF_A_FILL), want, "shares {shares:?}");
         // Saved again with the ground changed alone, and then the marks alone.
-        let mut next = crate::write_core::open_bytes(saved.bytes.clone());
+        let mut next = crate::write::plan::write_core::open_bytes(saved.bytes.clone());
         number(the_shape(&mut next), "FillBkgndTrans", 0.75);
         let want = lines(&*the_shape(&mut next), &SHARES_OF_A_FILL);
         let again = real(&next.doc, &next.bytes, &next.index).unwrap_or_else(|e| panic!("shares {shares:?}: the second save was refused: {e}"));
         let (back, _) = read(&again.bytes, &Limits::default()).unwrap();
         assert_eq!(lines(first(&back), &SHARES_OF_A_FILL), want, "shares {shares:?}, the ground changed");
-        let mut last = crate::write_core::open_bytes(again.bytes.clone());
+        let mut last = crate::write::plan::write_core::open_bytes(again.bytes.clone());
         number(the_shape(&mut last), "FillForegndTrans", 0.1);
         let want = lines(&*the_shape(&mut last), &SHARES_OF_A_FILL);
         let third = real(&last.doc, &last.bytes, &last.index).unwrap_or_else(|e| panic!("shares {shares:?}: the third save was refused: {e}"));
@@ -381,7 +381,7 @@ fn assert_hidden_inner(bytes: &[u8], what: &str) {
     assert!(!props.contains("loext:shadow-blur"), "{what}: {props}");
 }
 
-/// **And the owner's ruling (a)**: ODF has no inner shadow, so the file says no shadow, and the cells ride in DiaCraft's data.
+/// ODF has no inner shadow, so the file says no shadow, and the cells ride in DiaCraft's data.
 #[test]
 fn an_inner_shadow_is_written_hidden_and_reads_back_with_its_type_and_offsets() {
     let mut doc = one_shape();
@@ -434,11 +434,11 @@ fn an_inner_shadow_set_on_a_shape_of_a_file_is_written_hidden_and_reads_back() {
 }
 
 /// A file that DiaCraft wrote with a shape of an outer shadow, opened: the splice writes into it.
-fn a_file_with(with: impl FnOnce(&mut Document, u32)) -> crate::write_core::Open {
+fn a_file_with(with: impl FnOnce(&mut Document, u32)) -> crate::write::plan::write_core::Open {
     let mut doc = one_shape();
     with(&mut doc, 1);
     let written = write_with(&doc, None, &WriteOptions::default()).unwrap();
-    crate::write_core::open_bytes(written.bytes)
+    crate::write::plan::write_core::open_bytes(written.bytes)
 }
 
 /// The splice: a change of the type alone turns the shadow of the file hidden, and a change back turns it visible.
@@ -454,7 +454,7 @@ fn a_change_of_the_type_alone_hides_and_shows_the_shadow_of_a_file() {
     assert_eq!(lines(first(&back), &SHADOW), want, "outer to inner");
 
     // And back: the file now holds the inner shadow, which DiaCraft reads whole; its type alone goes back to 1.
-    let mut o = crate::write_core::open_bytes(saved.bytes);
+    let mut o = crate::write::plan::write_core::open_bytes(saved.bytes);
     assert_eq!(cell_num(the_shape(&mut o), "ShapeShdwType"), Some(3.0));
     number(the_shape(&mut o), "ShapeShdwType", 1.0);
     let want = lines(first(&o.doc), &SHADOW);
@@ -479,7 +479,7 @@ fn edits_of_an_inner_shadow_of_a_file_keep_it_hidden() {
     // Off, then on again, each saved into the file the last save made.
     let mut bytes = saved.bytes;
     for on in [0.0, 1.0] {
-        let mut o = crate::write_core::open_bytes(bytes);
+        let mut o = crate::write::plan::write_core::open_bytes(bytes);
         number(the_shape(&mut o), "ShdwPattern", on);
         let want = lines(first(&o.doc), &SHADOW);
         let saved = real(&o.doc, &o.bytes, &o.index).unwrap_or_else(|e| panic!("the save was refused: {e}"));
@@ -732,7 +732,7 @@ fn with_shares(shape: &mut Shape, (marks, ground): (Option<f64>, Option<f64>)) {
     }
 }
 
-/// R13, the owner's ruling (a): one `draw:opacity` is the marks' share, and the reader gives the ground the same share only where the fill is a hatch over its ground. The ground's cell
+/// One `draw:opacity` is the marks' share, and the reader gives the ground the same share only where the fill is a hatch over its ground. The ground's cell
 /// of any other fill, equal to the marks' share or not, is DiaCraft's data and comes back; a model with no such cell reads back with none.
 #[test]
 fn the_shares_of_a_fill_come_back_as_the_cells_they_were_for_a_solid_an_empty_and_a_hatch_fill() {
@@ -756,11 +756,14 @@ fn the_shares_of_a_fill_come_back_as_the_cells_they_were_for_a_solid_an_empty_an
 // ------------------------------------------------------------------------------------------------------------------ the splice
 
 /// A rectangle of the model, as a new shape of the file (`id` the next one the file's index gives).
-fn a_new_shape_of(o: &mut crate::write_core::Open, name: &str) -> u32 {
+fn a_new_shape_of(o: &mut crate::write::plan::write_core::Open, name: &str) -> u32 {
     // The index counts the shapes of the file; the ones the test has added since are the model's alone.
     let added = o.doc.pages.iter().find(|p| !p.background).unwrap().shapes.iter().map(|s| s.id).max().unwrap_or(0);
     let id = o.index.next_id(0).unwrap().max(added + 1);
-    crate::write_new::push_shape(&mut o.doc, crate::write_new::rectangle(id, name, (8.0 + f64::from(id) * 3.0, 3.0, 2.0, 2.0)));
+    crate::write::shapes::write_new::push_shape(
+        &mut o.doc,
+        crate::write::shapes::write_new::rectangle(id, name, (8.0 + f64::from(id) * 3.0, 3.0, 2.0, 2.0)),
+    );
     id
 }
 
@@ -866,7 +869,7 @@ fn a_gradient_set_on_a_shape_of_a_file_is_written_into_its_style_and_changed_lat
     assert_eq!(lines(first(&back), &GRADIENT), want_cells);
     assert_eq!(rows_of(first(&back)), want_rows);
     // The file is opened again and the gradient changed: the new definition is there, and the old one, which no style names, is gone.
-    let mut again = crate::write_core::open_bytes(first_save.bytes.clone());
+    let mut again = crate::write::plan::write_core::open_bytes(first_save.bytes.clone());
     let id = again.doc.pages.iter().find(|p| !p.background).unwrap().shapes.iter().next().unwrap().id;
     with_gradient(&mut again.doc, id, 3.0, 0.0, &[("#00ff00", 0.0, 0.0), ("#ffff00", 0.0, 0.5), ("#0000ff", 0.0, 1.0)]);
     let want = (lines(first(&again.doc), &GRADIENT), rows_of(first(&again.doc)));
@@ -881,7 +884,7 @@ fn a_gradient_set_on_a_shape_of_a_file_is_written_into_its_style_and_changed_lat
     let (back, _) = read(&second.bytes, &Limits::default()).unwrap();
     assert_eq!((lines(first(&back), &GRADIENT), rows_of(first(&back))), want);
     // The gradient taken off: the fill is solid again and no definition is left.
-    let mut third = crate::write_core::open_bytes(second.bytes.clone());
+    let mut third = crate::write::plan::write_core::open_bytes(second.bytes.clone());
     let id = third.doc.pages.iter().find(|p| !p.background).unwrap().shapes.iter().next().unwrap().id;
     number(shape_mut(&mut third.doc, 0, id), "FillGradientEnabled", 0.0);
     let off = real(&third.doc, &third.bytes, &third.index).unwrap_or_else(|e| panic!("the save with the gradient off was refused: {e}"));
@@ -902,7 +905,7 @@ fn a_foreign_file() -> Vec<u8> {
 fn the_gradients_and_hatches_of_other_programs_stay_as_they_are_through_a_save_of_the_model_and_of_the_splice() {
     let source = a_foreign_file();
     // The model writer: the drawing is read and written from the model alone.
-    let written = crate::model_safe::visit(&source);
+    let written = crate::write::model::plan::model_safe::visit(&source);
     let styles = part(&written.bytes, "styles.xml").unwrap();
     assert!(styles.contains("draw:name=\"Gradient_20_1\"") && styles.contains("draw:name=\"Hatch_20_1\""), "{styles}");
     assert!(!styles.contains("DiaCraft_20_gradient") && !styles.contains("DiaCraft_20_hatch"), "{styles}");
@@ -913,7 +916,7 @@ fn the_gradients_and_hatches_of_other_programs_stay_as_they_are_through_a_save_o
         diff.shown.iter().filter(|d| d.part == "content.xml" || d.part == "styles.xml").map(|d| format!("{} {}", d.part, d.path)).collect();
     assert!(drawing.is_empty(), "{drawing:?}");
     // The splice: the fill colour of the gradient's shape is edited, and the shadow of the other is turned off. Another program's gradient and hatch stay.
-    let mut o = crate::write_core::open_bytes(source.clone());
+    let mut o = crate::write::plan::write_core::open_bytes(source.clone());
     let ids: Vec<u32> = o.doc.pages.iter().find(|p| !p.background).unwrap().shapes.iter().map(|s| s.id).collect();
     colour(shape_mut(&mut o.doc, 0, ids[0]), "FillForegnd", "#123456");
     number(shape_mut(&mut o.doc, 0, ids[1]), "ShdwPattern", 0.0);
@@ -1038,9 +1041,9 @@ fn any_look_a_drawing_holds_is_written_and_read_back_as_the_same_cells_or_refuse
         let mut ids = Vec::new();
         for k in 0..4u32 {
             let id = k + 1;
-            let mut shape = crate::write_new::rectangle(id, &format!("S{id}"), (2.0 + f64::from(k) * 3.0, 3.0, 2.0, 2.0));
+            let mut shape = crate::write::shapes::write_new::rectangle(id, &format!("S{id}"), (2.0 + f64::from(k) * 3.0, 3.0, 2.0, 2.0));
             any_look(&mut shape, &mut rng);
-            crate::write_new::push_shape(&mut doc, shape);
+            crate::write::shapes::write_new::push_shape(&mut doc, shape);
             ids.push(id);
         }
         let before: Vec<Vec<String>> = doc.pages.iter().find(|p| !p.background).unwrap().shapes.iter().map(|s| full_lines(s)).collect();
@@ -1075,7 +1078,7 @@ fn any_look_a_drawing_holds_is_written_and_read_back_as_the_same_cells_or_refuse
             moved.id = base + 1 + k as u32;
             moved.name_u = Some(Arc::from(format!("S{}", k + 1)));
             want.push(full_lines(&moved));
-            crate::write_new::push_shape(&mut o.doc, moved);
+            crate::write::shapes::write_new::push_shape(&mut o.doc, moved);
         }
         match real(&o.doc, &o.bytes, &o.index) {
             Ok(w) => {
@@ -1104,7 +1107,7 @@ fn any_look_set_on_the_shapes_of_a_file_twice_is_written_and_read_back_as_the_sa
     let mut rng = Rng(0x0000_ed17 ^ seed());
     let (mut saved, mut refused) = (0u32, 0u32);
     for round in 0..rounds(120) {
-        let mut o = crate::write_core::open_bytes(source.clone());
+        let mut o = crate::write::plan::write_core::open_bytes(source.clone());
         let ids: Vec<u32> = o.doc.pages.iter().find(|p| !p.background).unwrap().shapes.iter().map(|s| s.id).collect();
         for id in &ids {
             if rng.below(4) != 0 {
@@ -1128,7 +1131,7 @@ fn any_look_set_on_the_shapes_of_a_file_twice_is_written_and_read_back_as_the_sa
                         graphic_props(&current.bytes).replace("&lt;", "<").replace("&quot;", "\""),
                         graphic_props(&w.bytes).replace("&lt;", "<").replace("&quot;", "\"")
                     );
-                    let mut next = crate::write_core::open_bytes(w.bytes.clone());
+                    let mut next = crate::write::plan::write_core::open_bytes(w.bytes.clone());
                     let ids: Vec<u32> = next.doc.pages.iter().find(|p| !p.background).unwrap().shapes.iter().map(|s| s.id).collect();
                     for id in &ids {
                         if rng.below(3) == 0 {
@@ -1155,7 +1158,7 @@ fn any_look_set_on_the_shapes_of_a_file_twice_is_written_and_read_back_as_the_sa
 
 #[test]
 fn a_new_shape_with_a_gradient_a_hatch_and_a_shadow_is_written_into_a_flat_drawing_and_its_definitions_go_in_the_one_document() {
-    let mut o = crate::write_core::open_bytes(crate::flat_write::three().bytes());
+    let mut o = crate::write::plan::write_core::open_bytes(crate::package::flat_write::three().bytes());
     let (g, h, s) = (a_new_shape_of(&mut o, "G"), a_new_shape_of(&mut o, "H"), a_new_shape_of(&mut o, "S"));
     with_gradient(&mut o.doc, g, 1.0, 0.0, &[("#ff0000", 0.0, 0.0), ("#0000ff", 0.0, 1.0)]);
     with_pattern(&mut o.doc, h, 22, "#202020", "#ffff00");
@@ -1164,8 +1167,8 @@ fn a_new_shape_with_a_gradient_a_hatch_and_a_shadow_is_written_into_a_flat_drawi
         .iter()
         .map(|(id, names)| lines(o.doc.pages.iter().find(|p| !p.background).unwrap().shapes.iter().find(|x| x.id == *id).unwrap(), names))
         .collect();
-    let saved = crate::flat_write::save(&o.doc, &o.bytes, &o.index).unwrap_or_else(|e| panic!("the save was refused: {e}"));
-    let text = crate::flat_write::text_of(&saved.bytes);
+    let saved = crate::package::flat_write::save(&o.doc, &o.bytes, &o.index).unwrap_or_else(|e| panic!("the save was refused: {e}"));
+    let text = crate::package::flat_write::text_of(&saved.bytes);
     // The definitions are in the one `office:styles` of the document, once each, and the styles name them.
     let styles =
         text.split("<office:styles>").nth(1).and_then(|r| r.split("</office:styles>").next()).unwrap_or_else(|| panic!("no office:styles in {text}"));
@@ -1191,7 +1194,7 @@ fn counted(n: u32) -> (diacraft_odg::WriteWork, usize, usize) {
     let mut doc = blank(0);
     for k in 0..n {
         let id = k + 1;
-        let mut shape = crate::write_new::rectangle(id, &format!("S{id}"), (2.0 + f64::from(k % 40) * 0.5, 3.0, 0.4, 0.4));
+        let mut shape = crate::write::shapes::write_new::rectangle(id, &format!("S{id}"), (2.0 + f64::from(k % 40) * 0.5, 3.0, 0.4, 0.4));
         let (r, g, b) = (k % 256, (k / 256) % 256, (k / 65_536) % 256);
         let hex = |x: u32, y: u32, z: u32| format!("#{x:02x}{y:02x}{z:02x}");
         if k % 2 == 0 {
@@ -1209,7 +1212,7 @@ fn counted(n: u32) -> (diacraft_odg::WriteWork, usize, usize) {
         number(&mut shape, "ShdwPattern", 1.0);
         number(&mut shape, "ShapeShdwType", 1.0);
         length(&mut shape, "ShapeShdwBlur", 0.05);
-        crate::write_new::push_shape(&mut doc, shape);
+        crate::write::shapes::write_new::push_shape(&mut doc, shape);
     }
     let mut work = diacraft_odg::WriteWork::default();
     let written = diacraft_odg::write_counted(&doc, None, &WriteOptions::default(), &mut work)
@@ -1259,7 +1262,7 @@ fn with_parts_changed(bytes: &[u8], change: impl Fn(&str, String) -> String) -> 
             (name.to_owned(), data)
         })
         .collect();
-    crate::build::write(Some("application/vnd.oasis.opendocument.graphics"), &entries)
+    crate::support::build::write(Some("application/vnd.oasis.opendocument.graphics"), &entries)
 }
 
 /// A save by LibreOffice (26.8.2.2, measured) gives every shape of a file the parent style `standard`, whose fill is solid: the solid stand-in of a hatch or a stipple is then what the parent
@@ -1269,11 +1272,11 @@ fn with_parts_changed(bytes: &[u8], change: impl Fn(&str, String) -> String) -> 
 fn a_hatch_and_a_stipple_keep_their_pattern_when_a_program_gives_the_shape_a_parent_style_with_a_solid_fill() {
     let mut doc = one_shape();
     with_pattern(&mut doc, 1, 4, "#a02010", "#fff0c0");
-    let second = crate::write_new::rectangle(2, "S2", (5.0, 3.0, 2.0, 2.0));
-    crate::write_new::push_shape(&mut doc, second);
+    let second = crate::write::shapes::write_new::rectangle(2, "S2", (5.0, 3.0, 2.0, 2.0));
+    crate::write::shapes::write_new::push_shape(&mut doc, second);
     with_pattern(&mut doc, 2, 9, "#a02010", "#fff0c0");
-    let third = crate::write_new::rectangle(3, "S3", (8.0, 3.0, 2.0, 2.0));
-    crate::write_new::push_shape(&mut doc, third);
+    let third = crate::write::shapes::write_new::rectangle(3, "S3", (8.0, 3.0, 2.0, 2.0));
+    crate::write::shapes::write_new::push_shape(&mut doc, third);
     with_gradient(&mut doc, 3, 0.0, 30.0, &[("#ff0000", 0.0, 0.0), ("#0000ff", 0.0, 1.0)]);
     number(shape_mut(&mut doc, 0, 3), "FillPattern", 5.0);
     let want: Vec<Vec<String>> = doc.pages.iter().find(|p| !p.background).unwrap().shapes.iter().map(|s| full_lines(s)).collect();

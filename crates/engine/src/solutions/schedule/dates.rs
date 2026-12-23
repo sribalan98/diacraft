@@ -1,8 +1,8 @@
 //! Dates for the schedule builders, all through `jiff` (AGENTS.md): a date as the serial a cell holds (whole days from 30 December 1899), weekdays,
 //! months and the words a calendar shows in the languages DiaCraft offers.
 
-use jiff::ToSpan;
 use jiff::civil::{Date, Weekday};
+use jiff::{Span, ToSpan};
 
 /// The day a serial counts from.
 const EPOCH: Date = Date::constant(1899, 12, 30);
@@ -62,14 +62,14 @@ pub(crate) fn date_of(serial: f64) -> Option<Date> {
         return None;
     }
     // The cast is exact: the serial is held to a few million days above.
-    #[allow(clippy::cast_possible_truncation, reason = "the serial is held to a few million days just above")]
+    #[expect(clippy::cast_possible_truncation, reason = "the serial is held to a few million days just above")]
     let days = serial.floor() as i64;
-    EPOCH.checked_add(days.days()).ok()
+    add_days(EPOCH, days)
 }
 
-/// The date `days` after `date` (before it when negative); `None` past the calendar.
-pub(crate) fn add_days(date: Date, days: i64) -> Option<Date> {
-    date.checked_add(days.days()).ok()
+/// The date `days` after `date` (before it when negative); `None` past the calendar or when `days` is too large for a span.
+pub fn add_days(date: Date, days: i64) -> Option<Date> {
+    date.checked_add(Span::new().try_days(days).ok()?).ok()
 }
 
 /// The first day of the month `month` (1 to 12) of `year`; `None` for a month or a year the calendar does not have.
@@ -126,7 +126,7 @@ pub(crate) fn week_start(date: Date, first: u8) -> Option<Date> {
 /// Today's date by the clock `now` gives (seconds since 1970, UTC); `None` with no clock.
 pub(crate) fn today(now: Option<i64>) -> Option<Date> {
     let days = now?.div_euclid(86_400);
-    Date::constant(1970, 1, 1).checked_add(days.days()).ok()
+    add_days(Date::constant(1970, 1, 1), days)
 }
 
 /// The language named `name` (letter case aside), else English.
@@ -168,5 +168,5 @@ pub(crate) fn begin_week_on(first: u8) -> u8 {
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../../unit-tests/crates/engine/src/solutions/schedule/dates/tests.rs"]
+mod tests;

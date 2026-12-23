@@ -1,12 +1,38 @@
+//! The names a formula finds a master or a style by.
 //!
-//! **The gap.** `Masters[Door]!`, `Styles!Callout!`, `USE("Door")`, `MASTERNAME()` and `NAME()` read the names of the masters and styles. A master or a style that is renamed, added or
-//! taken away changes what those find, and no cell is written that a graph holds, so the cells kept the values they had: a formula that named a master a drop had brought stayed `#REF!`,
-//! and one that named the old name of a renamed style went on reading it.
+//! **The gap.** `Masters[Door]!`, `Styles!Callout!`, `USE("Door")`, `MASTERNAME()` and `NAME()` read the names of the masters and styles. A master or
+//! a style that is renamed, added or taken away changes what those find, and no cell is written that a graph holds, so without more the cells would
+//! keep the values they have: a formula that names a master a drop brings would stay `#REF!`, and one that names the old name of a renamed style
+//! would go on reading it.
 //!
 //! **What is done.** [`PartNames::between`] compares the lists of masters and styles of two documents, and says which names find another master or style (or none) and which masters and
 //! styles have other names. It costs a comparison by pointer where nothing changed. [`readers`] walks the sheets of the drawing for the cells whose formulas read what changed, held or
+//! inherited, a step for each `SEARCHED_PER_STEP` (`walk.rs`) bytes searched and a step a node of a formula that may matter, and [`crate::commit_changed_across`] works them out in the one commit
 //! ([`crate::Changes::part_names`]). The walk is made only when a name changed.
 
+mod name_change;
+mod part_names;
+mod qualified_name;
+mod uses;
+mod walk;
+
+pub use part_names::PartNames;
+
+use name_change::NameChange;
+use qualified_name::QualifiedName;
+use uses::Uses;
+use walk::Walk;
+
+use std::collections::HashMap;
+use std::ops::ControlFlow;
+use std::sync::Arc;
+
+use crate::eval::Evaluator;
+use crate::propagate::affected::Reader;
+use crate::propagate::changes::SectionFormulas;
+use crate::propagate::pages::Gathered;
+use crate::recalc::walk_sheets_until;
+use diacraft_doc::{Owner, SheetRef};
 
 /// The names a master or a style has, as far as a formula reads them.
 type Names = [Option<Arc<str>>; 3];

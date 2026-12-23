@@ -1,13 +1,13 @@
-//! **A drawing or a template that names bundled stencils opens with them** (found while testing it): the read of the file held the whole memory budget while the stencils it names
-//! were read, so each was given only the slice of a read that must not wait (`memory::SLICE_BYTES`), and a large stencil was refused as if another file were being read. A saved garden
-//! drawing lost its crops.
+//! **A drawing or a template that names bundled stencils opens with them**: the stencils it names are opened after the read of the file has given its room back,
+//! so each is given the room that is free, not the slice a read that must not wait has beside another (`memory::SLICE_BYTES`), and a large stencil is
+//! not refused as if another file were being read. A saved garden drawing keeps its crops.
 //!
-//! **No case rests on the size of a bundled stencil** (the one crop stencil of 253 masters was split into five smaller ones, and a person's own large stencil meets the same fault): where a
+//! **No case rests on the size of a bundled stencil** (a person's own large stencil meets the same limit): where a
 //! stencil must be read under the drawing's reservation to fail, the slice is taken first ([`slice_taken`]); where a stencil must be refused, the session is full
 //! ([`opened_with_no_room`]).
 //!
 //! A case that holds memory runs on a budget of its own ([`Budget::private`]), which its sessions share (`Session::with_budget`): the reads' reservations and what is held are the case's, and
-//! the cases of one process do not charge each other (they once ran in a process of their own each).
+//! the cases of one process do not charge each other.
 
 use diacraft_engine::memory::Budget;
 use diacraft_engine::stencil::bundled_rows;
@@ -15,11 +15,11 @@ use diacraft_engine::{Session, memory};
 use serde_json::{Value, json};
 
 use crate::run;
-use crate::stencil_open::{Dir, open, stencil_bytes};
+use crate::stencil::store::stencil_open::{Dir, open, stencil_bytes};
+
 // ---------------------------------------------------------------------------------------------------- The list of the next save
 
 const FORMATS: [&str; 3] = ["diacraft", "vsdx", "odg"];
-
 
 /// Takes the slice of a read that must not wait, as another stencil being read beside a read that has ended would hold it. A stencil read while a drawing's read still holds the budget is then
 /// given nothing, **whatever its size**; one read after the drawing's read has given its room back is given what is left of the budget.
@@ -211,7 +211,7 @@ fn a_stencil_that_could_not_be_opened_stays_listed_at_the_next_save() {
     }
 }
 
-/// **A stencil that a person closes leaves the list**, as before: one that was open, and one that was refused and opened since.
+/// **A stencil that a person closes leaves the list**: one that was open, and one that was refused and opened later.
 #[test]
 fn a_stencil_that_a_person_closes_leaves_the_list() {
     let dir = Dir::new();
@@ -250,7 +250,7 @@ fn drawing_that_lists(list: &str) -> Vec<u8> {
     diacraft_vsdx::write_with(&document, None, &options).unwrap().bytes
 }
 
-/// **An id this build does not have stays in the list** (a stencil of a later release, or the old id of one that was split), whatever the person opens or closes; a path is not an id and
+/// **An id this build does not have stays in the list** (a stencil of a later release, or the id of one that was split), whatever the person opens or closes; a path is not an id and
 /// is not written.
 #[test]
 fn an_id_this_build_does_not_have_stays_listed() {

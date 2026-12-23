@@ -1,26 +1,21 @@
 //! KeyTips: the small letter boxes that Alt or F10 puts over the ribbon.
 //!
-//! **The letters are data.** Each tab, group and ribbon control carries its key in `spec.rs` (`""`: none, so no box), and so does each row of a menu; the File
-//! view's rail entries carry theirs in `backstage.rs`, the first level's other controls are [`CHROME`] here, the rows of a colour palette [`palette_rows`] and the
-//! controls of the File view's pages [`NEW_SEARCH`], [`NEW_TILES`], [`OPEN_KEYS`] and [`PRINT_KEYS`]. A row the spec marks `unknown` has no key until a measurement gives
-//! it one.
-//!
-//! **The keys are read before egui reads them** ([`DiacraftApp::keytips_input`], from the window's `raw_input_hook`), so that while the boxes show, no key reaches a
-//! text box, the focus, the shortcut table or the drawing. A key that presses a control only records which ([`Target`]), and the control, drawn in the same
-//! frame, does what a click on it does ([`DiacraftApp::keytips_take`]).
-//!
-//! **The levels** are the first level, the File view's rail and the pages it opens by key (New, Open and Print; Escape goes back to the rail), a tab's, the card of
-//! a folded group and a menu a key opened, with what was typed of a two-character key. In a menu each row with a key has a box, its sub-menus being levels of their own (the boxes are on the sub-menu open deepest), and a
-//! key clicks its row as a pointer would (egui's accessibility click). The arrows, Enter and Space are egui's, and Escape closes the menu and goes back a level.
-//! Where the reference's behaviour is not yet read (a wrong key, narrowing, F10 while showing), the project rules of are built.
-//!
-//! **The collapsed ribbon**: a tab's key shows that tab's body over the page, and the body folds away when the KeyTips and any menu of it are gone.
-//!
-//! **Where** ([`Reach`], read each frame): the Windows and Linux desktop take Alt and F10. A Mac desktop takes a tap of Option, or of Shift+Option, only
-//! once the person chose it ([`MacKeyTips`]). The browser version takes Alt+Period, Control+Period where the browser runs on a Mac, and Alt and F10
-//! only in a browser and kind of window measured safe (`page_host.rs`).
+//! The letters are data: each tab, group, ribbon control and menu row carries its key in `spec.rs` (`""`: no box), the File view's rail in
+//! `backstage.rs`, and the rest here ([`CHROME`], [`palette_rows`], [`NEW_SEARCH`], [`NEW_TILES`], [`OPEN_KEYS`], [`PRINT_KEYS`]). The keys are
+//! read before egui reads them ([`DiacraftApp::keytips_input`], from the window's `raw_input_hook`), so that while the boxes show no key reaches a
+//! text box, the focus, the shortcut table or the drawing. A key that presses a control records a [`Target`], and the control, drawn in the same
+//! frame, does what a click does ([`DiacraftApp::keytips_take`]); a menu row is clicked by egui's accessibility click. The levels are the first,
+//! the File view's rail and the pages it opens, a tab, a folded group's card and a menu, and Escape goes back one. With the ribbon collapsed, a
+//! tab's key shows its body over the page until the boxes and its menus are gone. `reach.rs` says which keys show the boxes on each platform.
 
-use egui::accesskit::{Action as AccessAction, ActionRequest, TreeId};
+mod input;
+mod mac_key_tips;
+mod reach;
+
+pub(crate) use mac_key_tips::MacKeyTips;
+use reach::Reach;
+
+use egui::accesskit::Action as AccessAction;
 use egui::os::OperatingSystem;
 use egui::{Align2, Context, CornerRadius, Event, Id, Key, LayerId, Modifiers, Order, Rect, Stroke, StrokeKind, Vec2, pos2, vec2};
 use serde_json::{Value, json};
@@ -28,9 +23,9 @@ use serde_json::{Value, json};
 use super::controls::ctl_enabled;
 use super::spec::{self, Body, Ctl, Group, Kind, Palette, TabContext};
 use crate::app::DiacraftApp;
-use crate::new_page::NewTab;
+use crate::backstage::new_page::NewTab;
 use crate::state::BackstagePage;
-use crate::theme::{self, Tokens};
+use crate::window::theme::{self, Tokens};
 
 /// The key of the File tab.
 pub(crate) const FILE_KEY: &str = "F";
@@ -44,6 +39,10 @@ const SEARCH_ELEMENT: &str = "titlebar.search";
 /// The name the title bar draws the account under.
 const ACCOUNT_ELEMENT: &str = "titlebar.account";
 
+/// The first level beside the tabs. **Undo** waits for its list of actions (`2` opens it in the reference application, and DiaCraft has no such list:
+/// not `ready`). **Search** (`Q`) opens the title bar's search box. **The right end**: the account, Share and the arrow at the ribbon's lower
+/// right, which does nothing until the menu of how the ribbon shows is built; none of the three does anything yet, so their boxes are greyed. Share
+/// has no box where the tab row is too narrow to draw it, and the arrow none while the ribbon is collapsed.
 pub(crate) const CHROME: &[Chrome] = &[
     Chrome { key: "1", element: "qat.Save", button: Some("Save"), ready: true },
     Chrome { key: "2", element: "qat.Undo", button: Some("Undo"), ready: false },
@@ -70,7 +69,7 @@ const MAX_ROWS: usize = 200;
 pub(crate) const NEW_TILES: [(&str, &str); 2] = [("backstage.tile.blank", "D"), ("backstage.tile.template.basic_diagram", "L")];
 
 /// The New page's search box S, which puts the keyboard in it, and the magnifier button G, which starts the search (the twins of the reference's "Search for
-/// online templates" and "Start searching"; the owner's ruling of 2026-12-12). The last is whether the key puts the keyboard on the control rather than clicking it.
+/// online templates" and "Start searching"). The last is whether the key puts the keyboard on the control rather than clicking it.
 pub(crate) const NEW_SEARCH: [(&str, &str, bool); 2] = [("backstage.template.search", "S", true), ("backstage.template.search_button", "G", false)];
 
 /// The keys of the Featured tiles after those two, by their place: a ninth and later take none.
@@ -85,7 +84,7 @@ pub(crate) const RECENT_KEYS: [&str; 7] = ["Y3", "Y4", "Y5", "Y6", "Y7", "Y8", "
 
 /// The Print page's controls, their keys, and whether the key puts the keyboard on the control rather than clicking it: Copies, Pages and to are numbers with a
 /// button on each side, so the key moves the keyboard to the plus button, or to the minus button at the highest value, from which Space or Enter changes the
-/// number (the owner's ruling of 2026-12-10). Zoom, Cancel, Refresh and the choices the reference has no twin of have none.
+/// number. Zoom, Cancel, Refresh and the choices the reference has no twin of have none.
 pub(crate) const PRINT_KEYS: [(&str, &str, bool); 9] = [
     ("print.start", "P", false),
     ("print.copies", "N", true),
@@ -121,7 +120,8 @@ const RAIL_ROOMY_H: f32 = 58.0;
 const RAIL_BESIDE_ICON: Vec2 = vec2(24.0, 19.0);
 /// The rows above and below its own that a box tries when its own row is full.
 const ROWS_TRIED: [f32; 5] = [0.0, 1.0, -1.0, 2.0, -2.0];
-/// A control of the first level or of the File view that is not a tab nor an entry of the rail: the Quick Access Toolbar's buttons, numbered from the left
+
+/// A control of the first level or of the File view that is not a tab nor an entry of the rail: the Quick Access Toolbar's buttons, numbered from the left,
 /// Search, and the controls at the right end.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Chrome {
@@ -134,10 +134,6 @@ pub(crate) struct Chrome {
     pub ready: bool,
 }
 
-/// The first level beside the tabs. **Undo** waits for its list of actions (`2` opens it in the reference application, and DiaCraft has no such list; the task that
-/// builds it flips its `ready`). **Search** (`Q`) opens the title bar's search box. **The right end**: the account, Share and the arrow at the
-/// ribbon's lower right, which does nothing until the menu of how the ribbon shows is built; none of the three does anything yet, so their boxes are greyed. Share has
-/// no box where the tab row is too narrow to draw it, and the arrow none while the ribbon is collapsed.
 /// What a press of a key asks of a control that the next drawing does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Target {
@@ -195,11 +191,6 @@ struct Tap {
     spoiled: bool,
 }
 
-/// What shows KeyTips on a Mac desktop: nothing until the person chooses a key in File, Options, Advanced (`window.macKeyTips`).
-/// What the window this one runs in takes to show the boxes.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Reach {
-    fn as_the_desktop(self) -> bool {
 /// What the window keeps of KeyTips.
 #[derive(Debug, Default)]
 pub struct KeyTips {
@@ -475,61 +466,10 @@ impl DiacraftApp {
     /// KeyTips take are removed from `events`.
     pub(crate) fn keytips_input(&mut self, ctx: &Context, events: &mut Vec<Event>) {
         self.keytips_system(ctx);
-        // A press a frame before that no control took (a control that stopped being drawn) is forgotten.
-        self.ui.keytips.press = None;
-        let os = ctx.os();
-        if self.in_browser() {
-            drop_chord_text(os, events);
-        }
-        if !self.keytips_possible() {
-            self.ui.keytips.tap = None;
-            self.ui.keytips.chord_held = false;
-            self.ui.keytips.rows.clear();
-            self.ui.keytips.asked = None;
-            self.close_keytips();
-            return;
-        }
-        let reach = self.keytips_reach();
-        let browser = matches!(reach, Reach::Browser { .. });
-        // On the Mac and in a browser, a modifier pressed on its own is part of the chord or the tap to come: Control before the period, Shift with Option.
-        let modifiers_wait = matches!(reach, Reach::Browser { .. } | Reach::Mac(_));
-                        self.ui.keytips.chord_held = false;
-                    }
-                    self.alt_key(ctx, reach, *key, *pressed, *repeat, *modifiers);
-                    if browser && crate::shortcuts::is_keytips_chord(os, *physical_key, Some(*key), *modifiers) =>
-                    self.spoil_tap();
-                    if !std::mem::replace(&mut self.ui.keytips.chord_held, true) {
-                        self.toggle_by_key(ctx);
-                    self.ui.keytips.chord_held = false;
-                    if !(reach == Reach::Mac(MacKeyTips::ShiftOption) && is_shift(*key)) {
-                        self.spoil_tap();
-                    }
-                }
-                Event::Key { key, pressed: true, modifiers, .. } => {
-                    self.spoil_tap();
-                    ate = self.key_pressed(ctx, *key, *modifiers);
-                    let to_a_box = self.keytips_in_menu() && ctx.text_edit_focused();
-                    if (self.ui.keytips.open.is_some() || ate) && !to_a_box {
-                        continue;
-                    }
-                }
-                Event::ModifiersChanged(modifiers) => self.tap_modifiers(reach, *modifiers),
-                    self.spoil_tap();
-                    self.close_keytips();
-                }
-                Event::MouseWheel { .. } => self.spoil_tap(),
-                Event::WindowFocused(false) => {
-                    self.ui.keytips.tap = None;
-                    self.ui.keytips.chord_held = false;
-                    self.close_keytips();
-                }
-                _ => {}
-            }
-            kept.push(event);
-        }
-        // A key asked for a row of an open menu or a control of a page: egui takes it as a click on it, or as the keyboard moved to it.
-        if let Some((id, action)) = self.ui.keytips.asked.take() {
-        self.ui.keytips.rows.clear();
+        let Some((reach, browser, os)) = input::begin_input(self, ctx, events) else { return };
+        let modifiers_wait = input::modifiers_wait(reach);
+        let mut kept = input::read_key_events(self, ctx, os, reach, browser, modifiers_wait, events);
+        input::finish_input(self, ctx, &mut kept);
         *events = kept;
     }
 
@@ -1055,7 +995,7 @@ fn drop_chord_text(os: OperatingSystem, events: &mut Vec<Event>) {
     for event in std::mem::take(events).into_iter().rev() {
         match &event {
             Event::Key { key, physical_key, pressed, modifiers, .. } => {
-                chord_next = *pressed && crate::shortcuts::is_keytips_chord(os, *physical_key, Some(*key), *modifiers);
+                chord_next = *pressed && crate::commands::shortcuts::is_keytips_chord(os, *physical_key, Some(*key), *modifiers);
             }
             Event::Text(_) if chord_next => continue,
             Event::ModifiersChanged(_) => {}
@@ -1089,7 +1029,6 @@ fn keyed_controls(group: &'static Group) -> impl Iterator<Item = &'static Ctl> {
 fn object_gone(before: TabContext, now: TabContext) -> bool {
     (before.container && !now.container) || (before.sheet && !now.sheet) || (before.swimlane && !now.swimlane) || (before.org_chart && !now.org_chart)
 }
-
 
 /// Where a box of `size` points wants to be on its control `anchor`.
 fn desired(anchor: Rect, size: Vec2, spot: Spot) -> Rect {
@@ -1151,26 +1090,13 @@ fn inside(r: Rect, screen: Rect) -> Rect {
 }
 
 #[cfg(test)]
+#[path = "../../../../unit-tests/crates/ui-egui/src/ribbon/keytips/spec_rows.rs"]
 mod spec_rows;
 
 #[cfg(test)]
-mod tests {
-        let new: Vec<&str> = NEW_SEARCH
-            .iter()
-            .map(|(_, key, _)| *key)
-            .chain(NEW_TILES.iter().map(|(_, key)| *key))
-            .chain(MORE_TILE_KEYS)
-            .chain(RESERVED_NEW)
-            .collect();
-            assert_eq!(
-                tab.groups.iter().map(|g| g.label).collect::<Vec<_>>(),
-                groups.iter().map(|(c, ..)| *c).collect::<Vec<_>>(),
-                "{label}'s groups"
-            );
-        let row = |menu: &str, item: &str| {
-            all_menus().into_iter().find(|m| m.id == menu).and_then(|m| m.items.iter().find(|i| i.id == item)).map(|i| i.key)
-        };
-}
+#[path = "../../../../unit-tests/crates/ui-egui/src/ribbon/keytips/tests.rs"]
+mod tests;
 
 #[cfg(kani)]
+#[path = "../../../../kani-tests/crates/ui-egui/src/ribbon/keytips/kani_k23.rs"]
 mod kani_k23;

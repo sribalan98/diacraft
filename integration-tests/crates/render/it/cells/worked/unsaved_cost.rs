@@ -8,7 +8,8 @@
 use std::sync::Arc;
 
 use diacraft_calc::{CellAddress, EvalCtx, EvalOptions, Evaluator, Value};
-use diacraft_doc::{Cell, CellAddr, CellEdit, Document, Owner, ShapeRef, SheetRef, WriteOrigin};
+use diacraft_doc::{Cell, CellAddr, CellEdit, Document, Owner, RowKey, ShapeRef, SheetRef, WriteOrigin};
+use diacraft_render::export::export_limits;
 use diacraft_render::{Limits, Parallel, Renderer, SkipKind, WorkedCache};
 use diacraft_testkit::build::{ShapeBuilder, StyleBuilder};
 use diacraft_testkit::theme::ThemeXml;
@@ -46,7 +47,7 @@ fn themed_square(i: u32) -> ShapeBuilder {
 }
 
 /// A page of `n` small squares that all link the style `Theme`, whose twelve cells hold `THEMEVAL()` and no value, and a document that holds a theme part.
-fn themed_by_a_style(n: u32) -> Document {
+pub(crate) fn themed_by_a_style(n: u32) -> Document {
     let mut style = StyleBuilder::new().name("Theme");
     for name in THEMED {
         style = style.set(CellAddr::direct(name), Cell::with_formula("THEMEVAL()", None));
@@ -204,6 +205,49 @@ fn the_frames_of_a_document_work_out_at_most_the_steps_its_cache_has_in_all() {
         assert_eq!(cache.answers(), kept, "frame {frame}: and nothing more was kept");
         assert!(again.r.count(SkipKind::UnsavedUnanswered) > 0);
     }
+}
+
+/// A formula with no saved value of a little over a million steps, which gives `answer`: a text of a thousand letters grown to a million, and each letter of that replaced.
+fn a_million_steps(answer: &str) -> Cell {
+    let thousand = "a".repeat(1_000);
+    Cell::with_formula(&format!("LEN(SUBSTITUTE(SUBSTITUTE(\"{thousand}\",\"a\",\"{thousand}\"),\"a\",\"b\"))*0+{answer}"), None)
+}
+
+/// The cells of `doc` that a frame of these limits leaves to their defaults, and the steps it spends on them, with no clock to end it.
+fn left_and_spent(doc: &Arc<Document>, limits: Limits) -> (usize, u64) {
+    let cache = WorkedCache::with_steps(Arc::clone(doc), u64::MAX);
+    let mut renderer = Renderer::new();
+    renderer.set_worked_cache(Some(Arc::clone(&cache)));
+    renderer.set_limits(Limits { frame_time: None, text_time: None, label_time: None, ..limits });
+    let pic = draw_with(&mut renderer, doc);
+    (pic.r.count(SkipKind::UnsavedUnanswered), cache.steps_spent())
+}
+
+#[test]
+fn an_export_works_out_the_cells_of_a_page_that_a_frame_of_the_window_has_no_steps_for() {
+    let squares = (0..40).map(|i| rect(i + 1, 0.05 * f64::from(i), 0.0, 0.04, 0.04).set(CellAddr::direct("LineCap"), a_million_steps("1")));
+    let doc = Arc::new(one_page(squares.collect()));
+    let (left, spent) = left_and_spent(&doc, Limits::default());
+    assert!(left > 0 && spent <= Limits::default().max_unsaved_steps, "a window's frame left {left} cells, after {spent} steps");
+    let (left, spent) = left_and_spent(&doc, export_limits());
+    assert_eq!(left, 0, "cells an export left to their defaults, after {spent} steps");
+    assert!(spent > 40_000_000, "{spent} steps");
+}
+
+/// The clock of an export is looked at between shapes: what one shape of a crafted file can ask for is bounded beside it.
+#[test]
+fn one_shape_of_an_export_takes_no_more_steps_than_a_whole_frame_of_the_window() {
+    let mut shape = shape_at(1, 0.5, 0.5, 1.0, 1.0).row_type("Geometry", Some(0), RowKey::Ix(1), "MoveTo");
+    for row in 2..=60 {
+        shape = shape
+            .row_type("Geometry", Some(0), RowKey::Ix(row), "LineTo")
+            .set(CellAddr::in_row("Geometry", Some(0), RowKey::Ix(row), "X"), a_million_steps("0.5"))
+            .row_cell("Geometry", Some(0), RowKey::Ix(row), "Y", "0.5");
+    }
+    let (left, spent) = left_and_spent(&Arc::new(one_page(vec![shape])), export_limits());
+    let most = Limits::default().max_unsaved_steps;
+    assert!(spent <= most, "{spent} steps for one shape, and {most} is the most there are");
+    assert!(left > 20, "and the picture says which cells were left: {left} of 59");
 }
 
 #[test]

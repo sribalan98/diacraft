@@ -9,14 +9,15 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use diacraft_engine::formatting::{Case, ShapeLook, look_of};
 use diacraft_testkit::build::ShapeBuilder;
-use diacraft_ui_egui::shortcuts::{KeyTaker, bound_keys, parse, press_matches, types_text};
+use diacraft_ui_egui::shortcuts::seams::bound_keys;
+use diacraft_ui_egui::shortcuts::{KeyTaker, parse, press_matches, types_text};
 use egui::os::OperatingSystem;
 use egui::{Event, Key, KeyboardShortcut, Modifiers};
 use serde_json::{Value, json};
 
-use crate::editing::{edit_window, edit_window_with, hold, key, shape_ids, three_shapes, type_text};
-use crate::saving::ctrl;
-use crate::sheet_window::{one_page, open_shape, sheet, window_on};
+use crate::edit::text::editing::{edit_window, edit_window_with, hold, key, shape_ids, three_shapes, type_text};
+use crate::files::saving::ctrl;
+use crate::sheet::sheet_window::{one_page, open_shape, sheet, window_on};
 use crate::support::{Rest, Window, click, press, run_command};
 
 const WIDE: [f32; 2] = [1280.0, 900.0];

@@ -10,11 +10,11 @@
 use diacraft_i18n::tl;
 use egui::{RichText, Ui};
 
-use super::{OptionsDialog, OptionsTab, check_row_width};
+use super::{OptionsDialog, OptionsTab, check_row_width, row};
 use crate::app::DiacraftApp;
-use crate::prefs_host::{DEFAULT_RECOVERY_MINUTES, MOST_RECOVERY_MINUTES};
-use crate::theme::{self, Tokens, size};
-use crate::widgets::text_width;
+use crate::host::prefs_host::{DEFAULT_RECOVERY_MINUTES, MOST_RECOVERY_MINUTES};
+use crate::window::theme::{self, Tokens, size};
+use crate::window::widgets::text_width;
 
 /// The words of the check box, which the box of minutes and the word "minutes" follow in the row.
 const CAPTION: &str = "Save AutoRecover information every";
@@ -50,11 +50,6 @@ impl RecoveryDraft {
     pub(super) fn of(start: u16) -> RecoveryDraft {
         let shown = if start > 0 { start } else { DEFAULT_RECOVERY_MINUTES };
         RecoveryDraft { start, on: start > 0, minutes: shown.to_string(), error: None }
-    }
-
-    /// The check box and the box as they show now. For tests and agents.
-    pub(super) fn shown(&self) -> (bool, String) {
-        (self.on, self.minutes.clone())
     }
 
     /// What OK would do: a clear box is the 0 and its minutes are not read.
@@ -124,7 +119,7 @@ fn recovery_row(ui: &mut Ui, t: &Tokens, draft: &mut RecoveryDraft, seen: &mut V
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing.x = 6.0;
         let width = 26.0 + text_width(ui, CAPTION, &theme::font(size::LABEL));
-        if check_row_width(ui, t, CAPTION, draft.on, true, "options.recovery".to_owned(), "", seen, width) {
+        if check_row_width(ui, t, row(CAPTION, draft.on, true, "options.recovery".to_owned(), ""), width, seen) {
             draft.on = !draft.on;
             draft.error = None;
         }
@@ -143,4 +138,9 @@ fn recovery_row(ui: &mut Ui, t: &Tokens, draft: &mut RecoveryDraft, seen: &mut V
 }
 
 #[cfg(kani)]
+#[path = "../../../../../kani-tests/crates/ui-egui/src/backstage/options_dialog/save/kani_proofs.rs"]
 mod kani_proofs;
+
+#[cfg(any(test, feature = "test-support"))]
+#[path = "../../../../../unit-tests/crates/ui-egui/src/backstage/options_dialog/save/seams.rs"]
+mod seams;

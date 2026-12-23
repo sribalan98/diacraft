@@ -1,5 +1,5 @@
 //! A rule the files of the reference application keep and a saved drawing with data graphics broke. The reference application opened such a drawing with no message and showed
-//! **no shape at all** (the release check of the owner's ruling on the saved form), where a drawing of the same build with no data graphic opened whole. A reader that leaves shapes out in silence
+//! **no shape at all** (the release check of the saved form), where a drawing of the same build with no data graphic opened whole. A reader that leaves shapes out in silence
 //! gives no other sign, so the rule is held here on the saved package as the format's reader alone reads it.
 //!
 //! **The shapes inside a master are numbered from 5** (at least 4 in every sample; the published format says at
@@ -18,9 +18,9 @@ use diacraft_engine::stencil::MASTER_SHAPE_ID;
 use serde_json::{Value as Json, json};
 
 use super::{every, plain, saved};
-use crate::data_graphic::shape_of;
-use crate::edit::drop_shape;
-use crate::native_common::{Dir, opened};
+use crate::draw::data_graphic::data_graphic::shape_of;
+use crate::draw::shapes::edit::drop_shape;
+use crate::support::native_common::{Dir, opened};
 use crate::{blank_session, check_session, run};
 
 /// The drawing of the release check: three rectangles of the stencil with the Shape Data Cost (a number) and Status (a text), and a data graphic of a data bar on Cost and a colour by value on

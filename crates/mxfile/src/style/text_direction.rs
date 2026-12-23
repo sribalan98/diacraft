@@ -1,3 +1,6 @@
+//! The direction of a label's paragraphs (S-R40): right to left where the style says `textDirection=rtl`, and left to right for every other value or none: `ltr`, `auto` and `default` (our reading: nothing says what `default` is for a label), and the vertical values, which no specification maps to a direction of the paragraph.
+
+/// The direction of a label's paragraphs (S-R40): right to left where the style says `textDirection=rtl`, and left to right for every other value
 /// or none: `ltr`, `auto` and `default` (our reading: nothing says what `default` is for a label), and the vertical values, which no specification maps to a direction of the paragraph.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum TextDirection {
@@ -22,4 +25,3 @@ impl TextDirection {
         }
     }
 }
-

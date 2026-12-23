@@ -1,11 +1,11 @@
-//! The drawing a DOT file opens as: the test vectors of that end in shapes, cells and glue. The reader's own tests (`crates/dot`) hold the language and the values.
+//! The drawing a DOT file opens as: the test vectors that end in shapes, cells and glue. The reader's own tests (`crates/dot`) hold the language and the values.
 
 use diacraft_doc::{Document, Resolver, SectionKey, SheetRef};
 use diacraft_engine::Session;
 use serde_json::json;
 
-use crate::edit::{geometry, route};
-use crate::native_common::Dir;
+use crate::draw::shapes::edit::{geometry, route};
+use crate::support::native_common::Dir;
 use crate::support::opened::{Opened, assert_near, assert_white_space, near};
 use crate::{run, snapshot};
 

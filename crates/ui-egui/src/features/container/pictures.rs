@@ -1,5 +1,11 @@
-/// The pictures of the tiles of the designs, by design and by the pixels they were drawn at.
+//! The pictures of the tiles of the designs, by design.
+
+use crate::tile_pictures::TilePictures;
+
+/// The pictures of the tiles of the designs, by design.
 #[derive(Default)]
+pub(super) struct Pictures {
+    pub(super) kept: TilePictures<&'static str>,
 }
 
 impl std::fmt::Debug for Pictures {
@@ -7,4 +13,3 @@ impl std::fmt::Debug for Pictures {
         f.debug_struct("Pictures").field("kept", &self.kept.len()).finish()
     }
 }
-

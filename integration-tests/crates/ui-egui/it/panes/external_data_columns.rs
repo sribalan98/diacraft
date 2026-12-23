@@ -1,5 +1,5 @@
-//! Column Settings and Types and Units of the External Data window, vectors
-//! And the drag of a heading's edge. The pointer and the keys are given to egui as a person's would be, and what is checked is what the window drew and
+//! Column Settings and Types and Units of the External Data window, vectors,
+//! and the drag of a heading's edge. The pointer and the keys are given to egui as a person's would be, and what is checked is what the window drew and
 //! what the drawing holds.
 //!
 //! No command imports a file yet, so the tests add the data sets to the model as an import will, in one undo step named Import Data.
@@ -15,8 +15,8 @@ use egui::{Key, Modifiers, Rect, vec2};
 use egui_kittest::kittest::{NodeT, Queryable};
 use serde_json::{Value, json};
 
-use crate::editing::{key, type_text};
-use crate::saving::ctrl;
+use crate::edit::text::editing::{key, type_text};
+use crate::files::saving::ctrl;
 use crate::support::{Rest, Window, click, drag, elements_named, fast_window, run_command};
 
 // ---- the drawing -------------------------------------------------------------------------------------------------------------------------
@@ -351,7 +351,7 @@ fn type_entries(w: &Window) -> Vec<String> {
     seen.into_iter().map(|(_, label)| label).collect()
 }
 
-/// Census (2026-12-13): the Type list names the column's own type first, with "(default)", and then the others in alphabetical order: String (default), Boolean, Currency, Date,
+/// The Type list names the column's own type first, with "(default)", and then the others in alphabetical order: String (default), Boolean, Currency, Date,
 /// Duration, Number for a text column, and Number (default), Boolean, Currency, Date, Duration, String for a number column. The list stays as it is when another type is chosen.
 #[test]
 fn the_type_list_starts_with_the_columns_own_type_and_goes_on_by_name() {
@@ -537,7 +537,7 @@ fn the_command_opens_the_dialog_of_the_data_set_named_and_says_why_it_cannot() {
 #[test]
 #[ignore = "writes pictures of Column Settings and Types and Units to EXTDATA_DUMP, for a person to look at"]
 fn a_look_at_the_column_dialogs() {
-    use crate::stencils::{Textures, paint, save_png};
+    use crate::stencils::stencils::{Textures, paint, save_png};
     let dir = std::path::PathBuf::from(std::env::var_os("EXTDATA_DUMP").expect("EXTDATA_DUMP names the folder to write to"));
     for (theme, width, height) in [("light", 1280.0_f32, 900.0_f32), ("dark", 1280.0, 900.0), ("light", 640.0, 480.0)] {
         let names = ["Part", "Qty", "Length", "Price", "Ordered", "A column with a very long name that has to be cut short somewhere"];

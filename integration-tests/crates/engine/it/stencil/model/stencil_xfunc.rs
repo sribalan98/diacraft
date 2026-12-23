@@ -1,5 +1,6 @@
-//! 0.2.6: the Cross-Functional Flowchart Shapes: its four shown masters and three hidden structure parts, the
+//! The Cross-Functional Flowchart Shapes: its four shown masters and three hidden structure parts, the
 //! structure a first lane makes, the separator a bare page refuses, and the cells the specification gives the parts.
+#![deny(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::cast_precision_loss)]
 
 use diacraft_doc::{CellAddr, Document, Resolver, RowKey, SectionKey, SheetRef};
 use diacraft_engine::Session;
@@ -81,6 +82,7 @@ fn id_of(v: &Value) -> u32 {
 }
 
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "the frame has 30 connection points, exact in f64")]
 fn xf_v1_the_stencil_shows_four_masters_in_the_specifications_order_and_holds_the_three_parts_hidden() {
     let masters = builtin_stencil("cross-functional").unwrap().masters();
     let listed: Vec<(&str, &str)> = masters.iter().map(|m| (m.id, m.name)).collect();

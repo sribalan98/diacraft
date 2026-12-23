@@ -133,6 +133,7 @@ fn fixed_bytes_start_at_the_least_point_wind_the_largest_clockwise_and_sort_by_f
 }
 
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "the test's polygon area is far below 2^53")]
 fn an_outline_is_flattened_rounded_and_capped() {
     let mut p = BezPath::new();
     p.move_to((0.4, 0.4));
@@ -190,4 +191,57 @@ fn a_path_out_of_range_is_left_out() {
     q.move_to((0.0, f64::NAN));
     q.line_to((1.0, 0.0));
     assert_eq!(plan(q.iter(), Affine::IDENTITY), None);
+}
+
+fn line_of(points: &[(f64, f64)]) -> BezPath {
+    let mut p = BezPath::new();
+    for (i, q) in points.iter().enumerate() {
+        if i == 0 { p.move_to(*q) } else { p.line_to(*q) }
+    }
+    p
+}
+
+fn seen(path: &BezPath) -> Option<Vec<PathEl>> {
+    dots_seen(path.elements(), Affine::IDENTITY, 2.0)
+}
+
+#[test]
+fn a_dot_is_a_line_of_the_least_length_about_its_middle_and_along_its_direction() {
+    let ends = |a, b| Some(vec![PathEl::MoveTo(Point::from(a)), PathEl::LineTo(Point::from(b))]);
+    assert_eq!(seen(&line_of(&[(10.0, 10.0), (10.25, 10.0)])), ends((9.125, 10.0), (11.125, 10.0)));
+    assert_eq!(seen(&line_of(&[(10.0, 10.25), (10.0, 10.0)])), ends((10.0, 11.125), (10.0, 9.125)));
+    let mut curve = BezPath::new();
+    curve.move_to((10.0, 10.0));
+    curve.quad_to((10.25, 10.0), (10.25, 10.0));
+    assert_eq!(seen(&curve), ends((9.125, 10.0), (11.125, 10.0)));
+}
+
+#[test]
+fn a_figure_of_no_length_a_closed_one_and_one_of_two_points_stay_as_they_are() {
+    assert_eq!(seen(&line_of(&[(10.0, 10.0), (10.0, 10.0)])), None);
+    assert_eq!(seen(&line_of(&[(10.0, 10.0), (11.0, 10.0)])), None);
+    let mut closed = line_of(&[(10.0, 10.0), (10.25, 10.0)]);
+    closed.close_path();
+    assert_eq!(seen(&closed), None);
+    assert_eq!(seen(&BezPath::new()), None);
+}
+
+#[test]
+fn a_dot_among_long_figures_and_after_a_close_is_stretched_alone() {
+    let mut p = line_of(&[(0.0, 0.0), (10.0, 0.0)]);
+    p.extend(line_of(&[(20.0, 20.0), (20.25, 20.0)]));
+    p.extend(line_of(&[(30.0, 30.0), (40.0, 30.0)]));
+    p.close_path();
+    p.line_to((30.25, 30.0));
+    let pts: Vec<(f64, f64)> = seen(&p).unwrap().iter().filter_map(|el| el.end_point()).map(Point::into).collect();
+    assert_eq!(pts, [(0.0, 0.0), (10.0, 0.0), (19.125, 20.0), (21.125, 20.0), (30.0, 30.0), (40.0, 30.0), (29.125, 30.0), (31.125, 30.0)]);
+}
+
+#[test]
+fn flat_caps_keep_a_dot_and_square_and_round_caps_lengthen_it() {
+    let dot = line_of(&[(10.0, 10.0), (10.25, 10.0)]);
+    assert_eq!(capped_dots(dot.clone(), Cap::Butt, 2.0), dot);
+    for cap in [Cap::Square, Cap::Round] {
+        assert_eq!(capped_dots(dot.clone(), cap, 2.0), line_of(&[(9.125, 10.0), (11.125, 10.0)]));
+    }
 }

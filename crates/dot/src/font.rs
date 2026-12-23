@@ -67,4 +67,5 @@ fn last_words(name: &str) -> (&str, Vec<&str>) {
 }
 
 #[cfg(test)]
+#[path = "../../../unit-tests/crates/dot/src/font/tests.rs"]
 mod tests;

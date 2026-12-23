@@ -1,6 +1,6 @@
 //! What is known of each of the 290 masters besides its figure (`meta::Catalog`), and the other names a master is found by (`family::Alias`).
 //!
-//! * Our rule: a master has the one size its spec observed in the metric file (`Sizes::Observed`), so it is one master with one identity on every page. Its connection points are
+//! * **One size** (ours): a master has the one size its spec observed in the metric file (`Sizes::Observed`), so it is one master with one identity on every page. Its connection points are
 //!   held at the observed count (`Points::Observed`), its layers are the observed ones (the drop that applies them is the core flowchart task's), and what no source says of it is in words.
 //! * The `Actions` and `User` rows are **not** here: the finisher writes them ([`super::build`]), because a row of a classic menu holds `BeginGroup`, and a row of the later notation a tag key,
 //!   which the catalogue's row type does not carry.
@@ -31,11 +31,14 @@ const TABLES: [(u16, &[Def]); 12] = [
     (291, &data::TERMINATORS),
 ];
 
+static CATALOGS: [Catalog; MASTERS] = catalogs();
+
 /// The table the family registers.
 pub(super) static BY_IDENTITY: [((u16, u16), &Catalog); MASTERS] = by_identity();
 
 /// The aliases the family registers.
 pub(super) static ALIASES: [Alias; MASTERS + masters::REFERENCE_NAMES.len()] = aliases();
+
 /// What no source says of a master of `kind`: the specs' `unknown` fields and the parts of the reference master DiaCraft leaves out.
 const fn unknown(kind: Kind) -> &'static [&'static str] {
     match kind {
@@ -84,6 +87,7 @@ const fn unknown(kind: Kind) -> &'static [&'static str] {
 }
 
 /// What is known of the master `def` describes.
+#[expect(clippy::cast_possible_truncation, reason = "a workflow master's points table holds at most four points, exact in u16")]
 const fn catalog(def: &Def) -> Catalog {
     Catalog {
         sizes: Sizes::Observed { us: None, metric: Some(mm(def.mm.0, def.mm.1)) },
@@ -110,8 +114,6 @@ const fn catalogs() -> [Catalog; MASTERS] {
     }
     out
 }
-
-static CATALOGS: [Catalog; MASTERS] = catalogs();
 
 /// Each master's identity with its catalogue.
 const fn by_identity() -> [((u16, u16), &'static Catalog); MASTERS] {
@@ -148,4 +150,3 @@ const fn aliases() -> [Alias; MASTERS + masters::REFERENCE_NAMES.len()] {
     }
     out
 }
-

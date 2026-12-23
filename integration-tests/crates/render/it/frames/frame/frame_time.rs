@@ -18,12 +18,14 @@ pub(crate) fn diagram(columns: u32, rows: u32, shadows: bool) -> diacraft_doc::D
 
 /// As [`diagram`] on a page of `page_w` by `page_h` inches.
 pub(crate) fn diagram_on(columns: u32, rows: u32, shadows: bool, page_w: f64, page_h: f64) -> diacraft_doc::Document {
-    // Master 1: a rounded box (a few geometry rows), filled by style 3, with its text style.
-    let box_master = MasterBuilder::new().shape(
+    let box_master = box_master();
+    let line_master = line_master();
+    let page = PageBuilder::new()
         .cell("PageWidth", &page_w.to_string())
         .cell("PageHeight", &page_h.to_string())
         .cell("PageScale", "1")
         .cell("DrawingScale", "1");
+    let page = place_grid(page, columns, rows);
     let shadow = |s: StyleBuilder| {
         if shadows {
             s.cell("ShdwPattern", "1")
@@ -51,6 +53,11 @@ pub(crate) fn diagram_on(columns: u32, rows: u32, shadows: bool, page_w: f64, pa
         .master(2, line_master)
         .page(1, page)
         .build()
+}
+
+/// Master 1: a rounded box (a few geometry rows), filled by style 3, with its text style.
+fn box_master() -> MasterBuilder {
+    MasterBuilder::new().shape(
         geometry_of(
             shape_at(1, 0.0, 0.0, 1.2, 0.6).formula("LocPinX", "Width*0.5", "0.6").formula("LocPinY", "Height*0.5", "0.3"),
             vec![
@@ -63,13 +70,20 @@ pub(crate) fn diagram_on(columns: u32, rows: u32, shadows: bool, page_w: f64, pa
         )
         .links(Some(3), Some(3), Some(3))
         .cell("Rounding", "0.08"),
-    );
-    let line_master = MasterBuilder::new().shape(
+    )
+}
+
+/// Master 2: a line with a filled arrow at its end.
+fn line_master() -> MasterBuilder {
+    MasterBuilder::new().shape(
         geometry_of(shape_at(1, 0.0, 0.0, 1.0, 0.0), vec![("MoveTo", vec![("X", 0.0), ("Y", 0.0)]), ("LineTo", vec![("X", 1.0), ("Y", 0.0)])])
             .links(Some(3), Some(3), Some(3))
             .cell("EndArrow", "4"),
-    );
-    let mut page = PageBuilder::new()
+    )
+}
+
+/// Places the boxes of master 1 and the connectors of master 2 in a grid on `page`.
+fn place_grid(mut page: PageBuilder, columns: u32, rows: u32) -> PageBuilder {
     let mut id = 1u32;
     for r in 0..rows {
         for c in 0..columns {
@@ -100,6 +114,7 @@ pub(crate) fn diagram_on(columns: u32, rows: u32, shadows: bool, page_w: f64, pa
             }
         }
     }
+    page
 }
 
 #[test]

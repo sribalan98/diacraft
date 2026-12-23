@@ -1,33 +1,20 @@
-//! The person's settings: the one store of the window, the command line and the MCP server, for the language, translation and help features, the proofing options and
-//! the connection-point distance of Options.
+//! The person's settings: the one store of the window, the command line and the MCP server.
 //!
-//! **What is kept, and where** (design 6.1). `config.toml`, with a `[section]` for each area, in the platform's config folder (`$XDG_CONFIG_HOME/diacraft/` or
-//! `~/.config/diacraft/` on Linux, `~/Library/Application Support/diacraft/` on macOS, `%APPDATA%\diacraft\` on Windows), through craft-settings: saved atomically, with a
-//! backup (`config.toml.bak`), a broken file moved aside (`config.broken-<time>.toml`) and a file from a newer build never written over. Beside it, `proofing/dictionaries/*.dic` and
-//! `proofing/autocorrect/<language>.tsv`, written whole through `craft-atomic`. In the browser the same text is the `localStorage` key `diacraft.config` and each file is a key
-//! `diacraft.proofing.<folder>/<name>` (`apps/diacraft-web`). **`DIACRAFT_NO_PREFS`** (set to anything) and an empty **`DIACRAFT_CONFIG_DIR`** open a profile in memory:
-//! nothing is read or written, and the run keeps its changes and its words until it ends. `DIACRAFT_CONFIG_DIR` set to a folder moves the profile there. Tests are isolated the
-//! same way.
+//! `config.toml` holds a `[section]` for each area and is saved by craft-settings, atomically and with a backup (`config.toml.bak`); the
+//! proofing files lie beside it. `docs/architecture.md`, "The person's settings", gives the folders, the browser's keys, `DIACRAFT_NO_PREFS`
+//! and `DIACRAFT_CONFIG_DIR`. [`EnginePrefs`] holds the sections the engine reads, so the command line and the MCP server read what the window
+//! does; each program opens a [`Profile`] of its own type on the same file, and craft-settings merges key by key and keeps the keys a type
+//! does not know. A key is added by a field of a section, or a section of a type that implements [`Prefs`]: no list of keys is kept ([`diff`]).
 //!
-//! **Who owns what.** [`EnginePrefs`] holds the sections the engine reads (`[proofing]`, `[autocorrect]`, `[language]`), so the command line and the MCP server read what the window
-//! does. The window's type holds those and its own (`diacraft_ui_egui::prefs_host::WindowPrefs`), and each program opens a [`Profile`] of its type on the same file: craft-settings merges
-//! key by key and keeps keys a type does not know, so two programs with different types share one file safely.
-//!
-//! **A key is added by adding a field** to a section, or a section to a type that implements [`Prefs`]: the store holds no list of keys, names a change by reading the keys
-//! ([`diff`]), and keeps what it does not know. The interface language, the tips and search, and CPDOUBLE's minimum distance each add their keys to the window's
-//! type and change nothing here.
-//!
-//! **The list of recent drawings** (`recent.rs` and `recent_disk.rs`) is kept apart from the settings, in `recent.toml` in the platform's folder for state
-//! (`$XDG_STATE_HOME/diacraft/` or `~/.local/state/diacraft/` on Linux, `%LOCALAPPDATA%\diacraft\` on Windows, the folder of `config.toml` on macOS), beside `config.toml` in
-//! portable mode and under `DIACRAFT_CONFIG_DIR`, and not at all under `DIACRAFT_NO_PREFS`. Only the window keeps one ([`RecentStore`]); its paths are the person's own data and
-//! no note names one.
-//!
-//! **Hostile input.** The file, its text and the lists in it are read as hostile: `config.toml` is read only up to [`MAX_CONFIG_BYTES`], a file that is not UTF-8 text or is too big
-//! is moved aside unread, every list is capped and every entry checked ([`EnginePrefs::bring_into_range`]), and the files beside it are named by [`FileName`], a plain name
-//! that cannot leave its folder. What is wrong is said once, in words, in the [`Report`] of opening; the app never stops for it.
+//! The list of recent drawings ([`RecentStore`]) is kept apart. Every file and list is hostile input ([`MAX_CONFIG_BYTES`], [`FileName`],
+//! [`EnginePrefs::bring_into_range`]), and what is wrong is said once in the [`Report`] of opening; the app never stops for it.
 
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 #![forbid(unsafe_code)]
+
+pub mod my_shapes;
+pub mod recent;
+pub mod words;
 
 mod change;
 #[cfg(not(target_arch = "wasm32"))]
@@ -37,15 +24,11 @@ mod disk;
 mod files;
 mod host;
 mod locale;
-pub mod my_shapes;
 mod profile;
-pub mod recent;
-#[cfg(not(target_arch = "wasm32"))]
-mod recent_disk;
 mod safe;
 mod sections;
 mod text;
-pub mod words;
+mod written;
 
 pub use change::{Change, MAX_CHANGES, changes_json, diff};
 pub use craft_settings::Settings;
@@ -64,15 +47,17 @@ pub use my_shapes::{
 };
 pub use my_shapes::{KeptIn, MemoryStore, MyShapesError, MyShapesFile, MyShapesName, MyShapesStore};
 pub use profile::{Profile, ProfileChange, Report, Tick};
-pub use recent::{RecentEntry, RecentError, RecentStore, RecentTick};
 #[cfg(not(target_arch = "wasm32"))]
-pub use recent_disk::{Os, RecentOptions, RecentPlace, RecentReport, RecentRule, recent_dir};
-pub(crate) use safe::shown;
+pub use recent::disk::{Os, RecentOptions, RecentPlace, RecentReport, RecentRule, recent_dir};
+pub use recent::{RecentEntry, RecentError, RecentStore, RecentTick};
 pub use sections::{
     ALL_LANGUAGES, AutoCorrectExceptions, AutoCorrectPrefs, DEFAULT_LANGUAGE, DictionaryEntry, EnginePrefs, LanguagePrefs, MAX_DICTIONARIES,
     MAX_DICTIONARY_NAME_CHARS, MAX_EDITING_LANGUAGES, MAX_EXCEPTION_CHARS, MAX_EXCEPTIONS, Prefs, ProofingPrefs, ThemesPrefs,
 };
 pub use words::{MAX_DICT_FILE_BYTES, MAX_WORD_CHARS, MAX_WORDS, WordError, WordFile};
+pub use written::written;
+
+pub(crate) use safe::shown;
 
 /// The version of `config.toml`'s layout every program of DiaCraft writes. A program that finds a larger one in the file leaves it as it is.
 pub const SCHEMA_VERSION: u32 = 1;
@@ -100,3 +85,6 @@ pub(crate) fn many_keys_note(has: &str, keys: usize) -> String {
 pub(crate) fn newer_note(file: u32, app: u32) -> String {
     format!("config.toml was written by a newer DiaCraft (settings version {file}; this one reads {app}); it is shown and left as it is")
 }
+#[cfg(any(test, feature = "test-support"))]
+#[path = "../../../unit-tests/crates/prefs/test_support.rs"]
+pub mod test_support;

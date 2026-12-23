@@ -1,3 +1,8 @@
+//! A parsed metafile.
+
+use std::sync::Arc;
+
+use super::{Path, Report, Seg};
 
 /// How a line ends.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -59,6 +64,9 @@ pub struct Stroke {
     /// On, off, on, off... in frame units; empty is solid.
     pub dashes: Vec<f64>,
     pub dash_offset: f64,
+    /// Whether a round dash cap lay inside the lengths the pen gave (an EMF+ pen): each mark in `dashes` is then a width shorter than
+    /// the pen's entry, so that the line's round caps make it as long again.
+    pub dash_caps_inside: bool,
 }
 
 /// A path to fill, stroke or both (the fill first).

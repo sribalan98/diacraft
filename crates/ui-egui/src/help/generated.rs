@@ -118,7 +118,7 @@ fn menu_of(command: &str) -> &'static str {
 
 fn shortcuts(os: OperatingSystem, web: bool, write: KeyWriter<'_>) -> String {
     let mut by_menu: BTreeMap<&'static str, BTreeMap<String, Vec<String>>> = BTreeMap::new();
-    for listed in crate::shortcuts::key_list(os, web) {
+    for listed in crate::commands::shortcuts::key_list(os, web) {
         if !known(listed.command) {
             continue;
         }
@@ -204,7 +204,7 @@ fn commands(os: OperatingSystem, web: bool, write: KeyWriter<'_>) -> String {
                     continue;
                 }
                 seen.push((command, ctl.args));
-                let key = crate::shortcuts::key_for(os, web, command, ctl.args);
+                let key = crate::commands::shortcuts::key_for(os, web, command, ctl.args);
                 let label = submenu_of(top, ctl).map_or_else(|| ctl.label.to_owned(), |menu| format!("{}: {}", menu.label, ctl.label));
                 rows.push_str(&command_row(write, &label, key, description(ctl)));
             }
@@ -219,7 +219,7 @@ fn commands(os: OperatingSystem, web: bool, write: KeyWriter<'_>) -> String {
     }
     let mut others: Vec<(String, String)> = Vec::new();
     for (id, label, menu) in unreached() {
-        let key = crate::shortcuts::key_for(os, web, id, "");
+        let key = crate::commands::shortcuts::key_for(os, web, id, "");
         let describes = diacraft_help::embedded().tips().get(id).map(|tip| tip.description.as_str());
         let place = menu.join(", ");
         let row = command_row(write, label, key, describes.or(Some(place.as_str())));
@@ -236,5 +236,5 @@ fn commands(os: OperatingSystem, web: bool, write: KeyWriter<'_>) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../unit-tests/crates/ui-egui/src/help/generated/tests.rs"]
+mod tests;

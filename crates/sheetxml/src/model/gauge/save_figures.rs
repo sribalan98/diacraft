@@ -1,5 +1,11 @@
+//! The figures of a drawing that its save is held to.
+
+use super::{Broken, SaveGrowth};
+
+/// The figures of a drawing that its save is held to (see the `gauge` module). Each is at the least what the save makes, and saturating.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct SaveFigures {
+    /// Bytes the open of the file is charged, at the least as far as the price of each element goes: [`held_bytes_of`](crate::model::weigh::held_bytes_of)'s prices for each place a file says an
     /// object, the characters of the strings, and a formula's parsed nodes. An open is charged some times this, which the guard's factor covers.
     pub charge: u64,
     /// Bytes of the largest XML part.

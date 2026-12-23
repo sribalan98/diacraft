@@ -1,18 +1,13 @@
 //! Where a paragraph's lines start across the block and how tall each is.
 //!
-//! A line's near limit `a` is the area's near edge plus `IndLeft`, plus `IndFirst` on a paragraph's first line, and its far limit
-//! `z` is the area's far edge less `IndRight`; a place outside the block moves to the nearest point on its edge, and an `IndRight`
-//! too large for the room gives way to `IndLeft`. Text aligned to the start begins at `a`, aligned to the end finishes at `z`, centred is
-//! centred between them, all by the line's width without its trailing spaces. Justified text stretches the gaps of every line but a
-//! paragraph's last. A bullet sits at `a` on the first line and pushes that line's text in by `TextPosAfterBullet`.
-//!
-//! **A right-to-left paragraph is the mirror image** (design call, which replaced the rule
-//! that alignment 0 and 2 keep their sides). The near edge of a left-to-right paragraph is the block's left and the far one its right; the near edge of a
-//! right-to-left one is the right and the far one the left. So `IndLeft`, the start indent, is on the right and `IndRight`, the stop indent, on the left, the
-//! first-line indent counts from the start indent, a bullet stands at the right, and tab stops are measured from the right edge. Everything is measured, broken
-//! into lines and placed as for a left-to-right paragraph, in a frame whose origin is the near edge and whose `x` runs away from it, and only
-//! then turned about the block's width into the block's own frame ([`align`]): alignment 0 is the start (the near side) in either direction, and 2 the end
-//! (the far side), which is what puts a line aligned 0 against the right. A paragraph with any other `Flags` than 1 is not touched.
+//! A line's near limit `a` is the area's near edge plus `IndLeft`, plus `IndFirst` on a paragraph's first line, and its far limit `z` is the
+//! area's far edge less `IndRight`; a place outside the block moves to the nearest point on its edge (on the area's, where a negative margin
+//! takes the area past the block), and an `IndRight` too large for the room gives way to `IndLeft`. Text aligned to
+//! the start begins at `a`, to the end finishes at `z`, and centred sits between them, by the line's width without its trailing spaces.
+//! Justified text stretches the gaps of every line but a paragraph's last. A bullet sits at `a` on the first line and pushes that line's text
+//! in by `TextPosAfterBullet`. **A right-to-left paragraph** (`Flags` 1) is the mirror image:
+//! its near edge is the block's right, so `IndLeft` is on the right, a bullet stands at the right and tab stops count from
+//! the right edge ([`align`]). Any other `Flags` is left to right.
 
 use std::ops::Range;
 
@@ -67,9 +62,11 @@ pub(crate) fn clamp_to(v: f64, lo: f64, hi: f64) -> f64 {
 pub(crate) fn measure(block: &BlockStyle, width: Option<f64>, style: &ParaStyle, gap: f64) -> (Measure, f64, f64, Option<f64>) {
     let hi = width.unwrap_or(f64::INFINITY);
     let (near, far) = if style.rtl { (block.right, block.left) } else { (block.left, block.right) };
-    let a_first = clamp_to(near + style.ind_left + style.ind_first, 0.0, hi);
-    let a_rest = clamp_to(near + style.ind_left, 0.0, hi);
-    let z = width.map(|w| clamp_to(w - far - style.ind_right, 0.0, hi));
+    // A negative margin takes the area past the block, so a place moves in from there and not from the block's edge.
+    let (lo, end) = (near.min(0.0), hi - far.min(0.0));
+    let a_first = clamp_to(near + style.ind_left + style.ind_first, lo, end);
+    let a_rest = clamp_to(near + style.ind_left, lo, end);
+    let z = width.map(|w| clamp_to(w - far - style.ind_right, lo, end));
     let room = |a: f64, pushed: f64| z.map_or(f64::INFINITY, |z| z.max(a) - a - pushed);
     let m = Measure { first_x: a_first + gap - near, first_avail: room(a_first, gap), rest_x: a_rest - near, rest_avail: room(a_rest, 0.0) };
     (m, a_first, a_rest, z)
@@ -145,6 +142,11 @@ pub(crate) fn plan_lines(
 
 /// Set where every line of a paragraph starts, once the far limit is known. `a_first` and `a_rest` are the near limits, `gap` the first line's bullet push, `z`
 /// the far limit (all from the paragraph's near edge, as [`measure`] gives them), and `edge` the width of the block a right-to-left paragraph is turned about.
+///
+/// Alignment 0 is the start (the near side) in either direction and 2 the end (the far side), so a right-to-left line aligned 0 lies
+/// against the right. A right-to-left paragraph is measured, broken and placed as a left-to-right one, in a frame whose origin is its near
+/// edge with `x` running away from it, and only then turned about `edge` into the block's frame.
+#[expect(clippy::cast_precision_loss, reason = "the spaces of a line are its clusters, far below 2^53")]
 pub(crate) fn align(para: &mut ParaPlan, a_first: f64, a_rest: f64, gap: f64, z: f64, edge: f64) {
     let n = para.lines.len();
     let has_bullet = para.bullet.is_some();

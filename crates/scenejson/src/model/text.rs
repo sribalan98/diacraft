@@ -1,6 +1,7 @@
 //! Editable plain text and its native paragraph and character cells.
 use super::{
     cells::{put, text},
+    price::{ROW, SECTION, TEXT},
     styles::{choice, number},
 };
 use crate::{ImportError, scene::Element, setting::Setting, tables, work::Budget};
@@ -34,7 +35,7 @@ pub(super) fn apply(shape: &mut Shape, e: &Element, b: &mut Budget<'_>) -> Resul
         (_, Some(saved)) => saved.as_str(),
         _ => "",
     };
-    b.model(u64::try_from(content.len()).map_err(|_| ImportError::limit())?.saturating_mul(8) + 8192)?;
+    b.model(u64::try_from(content.len()).map_err(|_| ImportError::limit())?.saturating_mul(8) + TEXT)?;
     let clean = sanitize(content);
     if clean != content {
         b.note("text_sanitized", &e.id)?;
@@ -48,6 +49,8 @@ pub(super) fn apply(shape: &mut Shape, e: &Element, b: &mut Budget<'_>) -> Resul
             put(&mut g.cells, "NoFill", 1., None, b)?;
         }
     }
+    // The character and paragraph sections, each with its one row.
+    b.model(2 * (SECTION + ROW))?;
     let mut chars = Section::new("Character", None);
     let mut r = Row { ix: Some(0), ..Default::default() };
     let size = number(&e.font_size, tables::USUAL_SIZE, tables::SIZES[0], tables::SIZES[1], b)? / 96.;
@@ -100,4 +103,5 @@ fn kept(c: char) -> char {
 }
 
 #[cfg(kani)]
+#[path = "../../../../kani-tests/crates/scenejson/src/model/text/kani_proofs.rs"]
 mod kani_proofs;

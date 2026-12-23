@@ -10,9 +10,9 @@ use serde_json::json;
 
 use diacraft_ui_egui::ribbon::spec::{CANVAS_MENU, CONNECTOR_MENU, Ctl, EMPTY_CANVAS_MENU, LANE_MENU, TabContext, visible_tabs};
 
-use crate::editing::edit_window;
+use crate::edit::text::editing::edit_window;
 use crate::support::{Rest, Window, click, elements_named, move_to, run_command};
-use crate::tall_menus::bring_into_view;
+use crate::window::widgets::tall_menus::bring_into_view;
 
 /// Windows from the least the app takes to a large one, in points.
 const SIZES: [[f32; 2]; 7] = [[480.0, 320.0], [640.0, 480.0], [900.0, 600.0], [1280.0, 720.0], [1280.0, 1000.0], [1600.0, 900.0], [1920.0, 1080.0]];

@@ -52,4 +52,5 @@ fn nurbs_back(from: Point, row: &CRow) -> Option<CRow> {
 }
 
 #[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/draw/pen/reverse/tests.rs"]
 mod tests;

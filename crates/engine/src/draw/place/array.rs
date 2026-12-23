@@ -10,15 +10,15 @@
 
 use diacraft_doc::{Document, SheetRef};
 
-use super::arrange::{Rect, SAME_PLACE, Target, page_points, targets};
-use super::clipboard::{MAX_COPY_SHAPES, paste_at_each};
-use super::read::Reader;
-use super::route::P;
-use super::{MAX_COORD, PasteRoute, Pasted, Placement, Problem, copy_shapes};
+use crate::draw::arrange::{Rect, SAME_PLACE, Target, page_points, targets};
+use crate::draw::clipboard::{MAX_COPY_SHAPES, paste_at_each};
+use crate::draw::read::Reader;
+use crate::draw::route::P;
+use crate::draw::{MAX_COORD, PasteRoute, Pasted, Placement, Problem, copy_shapes};
 
 /// What a spacing measures.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Between {
+pub(crate) enum Between {
     /// From one centre to the next.
     Centers,
     /// From an edge of one place to the nearest edge of the next.
@@ -27,7 +27,7 @@ pub enum Between {
 
 /// What an array asks for: the places, how far apart and which way. Lengths are drawing units.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct ArrayGrid {
+pub(crate) struct ArrayGrid {
     /// How many rows, the shapes named being in the first.
     pub rows: u32,
     pub columns: u32,
@@ -40,8 +40,6 @@ pub struct ArrayGrid {
     pub match_rotation: bool,
 }
 
-/// Copies the shapes `ids` of page `page` to every place of the grid but the first, which is theirs, in one paste. The copies take `ID`s above `above`.
-pub fn array_shapes(doc: &mut Document, page: u32, ids: &[u32], grid: &ArrayGrid, above: u32) -> Result<Pasted, Problem> {
 impl ArrayGrid {
     /// The distances from the shapes named to every other place, row by row. Refused, in words: more shapes than one paste may make (`each` is what one copy holds), places that would lie on
     /// each other, and a place past what a page may hold.
@@ -115,6 +113,8 @@ impl ArrayGrid {
     }
 }
 
+/// Copies the shapes `ids` of page `page` to every place of the grid but the first, which is theirs, in one paste. The copies take `ID`s above `above`.
+pub(crate) fn array_shapes(doc: &mut Document, page: u32, ids: &[u32], grid: &ArrayGrid, above: u32) -> Result<Pasted, Problem> {
     let clip = copy_shapes(doc, page, ids)?;
     let offsets = grid.places(doc, page, ids, clip.shape_count())?;
     let places: Vec<Placement> = offsets.into_iter().map(|(dx, dy)| Placement::Offset(dx, dy)).collect();
@@ -131,4 +131,5 @@ fn within_page(bounds: &Rect, offsets: &[P]) -> Result<(), Problem> {
 }
 
 #[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/draw/place/array/tests.rs"]
 mod tests;

@@ -1,3 +1,5 @@
+//! What a label is read against: the cell it belongs to.
+
 /// What a label is read against: the cell it belongs to.
 #[derive(Debug, Clone, Copy)]
 pub struct Options<'a> {
@@ -7,9 +9,12 @@ pub struct Options<'a> {
     pub math: bool,
     /// The cell's id as the file wrote it, to name the cell in a case of a warning; empty for none.
     pub cell: &'a str,
+    /// Each line feed in the text of an HTML label is a line break, as draw.io has it for a cell whose style has no `nl2Br=0` (S-R26). Off, it is white space, as in HTML.
+    pub line_feeds_break: bool,
 }
 
 impl Default for Options<'_> {
     fn default() -> Self {
-        Options { font_px: 12.0, math: false, cell: "" }
+        Options { font_px: 12.0, math: false, cell: "", line_feeds_break: false }
     }
+}

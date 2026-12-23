@@ -1,42 +1,42 @@
 //! Re-Layout Page, Auto Space, Rotate Diagram, Spacing Options and page breaks (Auto Align in `autoalign.rs`): the commands behind the Design tab's Layout group, Home, Arrange, Position and
-//! View, Show, Page Breaks. The rules are in `draw/relayout/` and `docs/editing-commands.md` ("Re-Layout Page, Auto Space and page breaks", "Rotate Diagram").
+//! View, Show, Page Breaks. The rules are in `draw/relayout/` and `docs/commands/diagrams.md` ("Re-Layout Page", "Auto Space", "Page breaks", "Rotate Diagram and Flip Diagram").
 //!
 //! Every length is in **paper inches**, as in the other editing commands; the page's cells hold drawing units and the command turns them at its edge. A page is named by `page`; left
 //! out, it is the first page that holds every shape named, else the first page that is not a background. A command that names `ids` works on those shapes, and one that does not
 //! works on every shape of the page.
 
-use diacraft_doc::{CellAddr, CellEdit, Document, SheetRef, Value as CellValue};
+use diacraft_doc::Document;
 use serde_json::{Value, json};
 
-use super::params::{optional_number, optional_whole, required_ids};
-use super::{CommandSpec, has_document, optional_text};
 use crate::Session;
+use crate::cmd::params::{optional_bool, optional_number, optional_whole, required_ids};
+use crate::cmd::{CommandSpec, has_document, optional_text};
 use crate::draw::relayout::{self, Current, Request, Routing, Way};
 use crate::draw::{self, units_per_inch};
 use crate::error::{Result, bad, failed};
-use crate::stencil::number_text;
 
-pub(super) fn specs() -> Vec<CommandSpec> {
+#[expect(clippy::too_many_lines, reason = "command table")]
+pub(in crate::cmd) fn specs() -> Vec<CommandSpec> {
     vec![
         cmd!(
             "page.relayout",
             "Re-Layout Page",
             ["Design", "Layout"],
             None,
-            "style: text, optional, flowchart, hierarchy, compact_tree, radial or circular (default: the page's own, which is a flowchart where it holds none); \
-             direction: text, optional, for a flowchart or a hierarchy top_to_bottom, bottom_to_top, left_to_right or right_to_left, for a compact_tree down_right, right_down, right_up, up_right, up_left, left_up, left_down or down_left \
-             (the first word is the way the shapes of a parent run, the second the way each level is set off); alignment: text, optional, for a hierarchy start, center or end \
-             (left, middle, right, top and bottom are taken for them): where a parent is over its children; \
-             spacing: number, optional, paper inches, the space between shapes both ways (AvenueSizeX and AvenueSizeY of the page); spacing_x: number, optional, the space along x; spacing_y: number, optional, the space along y (these win over spacing); \
-             block_x: number, optional, BlockSizeX in paper inches; block_y: number, optional, BlockSizeY; depth: whole number, optional, 0 to 3, PlaceDepth; flip: whole number, optional, 0 to 15, PlaceFlip (these are kept in the page for a file and the layout does not read them); \
-             connector_style: text, optional, right_angle or straight, the style of the connectors, written only with apply_routing; appearance: text, optional, straight or curved, written the same way; \
-             apply_routing: true or false, optional (default false), writes the style and the appearance, each the one given or the page's: on the whole page to the page's RouteStyle and LineRouteExt, so that the connectors follow it \
-             and a connector that holds a style of its own keeps it, and with ids to the cells of the connectors of the selection (those named and those joining shapes named) and not to the page. With it false nothing of the routing style is written; \
-             enlarge_page: true or false, optional, the page's ResizePage: the page is enlarged to take the drawing in, by whole sheets of its paper; \
-             ids: array of whole numbers, optional, the shapes to lay out (default: every shape of the page); \
-             page: whole number, optional, the id of the page (default: the first page that holds the shapes named, else the first page that is not a background). \
-             The shapes keep their sizes and none overlaps another, the corner of the diagram stays where it was, the connectors glued to the shapes are routed again, and the choice is written into the page's cells (PlaceStyle and the others). \
-             A shape on a locked layer is left where it is and said in the answer's locked, and a call that changes nothing because every shape is on one fails. At most 20000 shapes and 10000 connectors are laid out at once, and a page with more is refused in words",
+            "style: text, optional, flowchart, hierarchy, compact_tree, radial or circular (default: the page's own, which is a flowchart where it holds none); direction: text, optional. For a flowchart or a \
+             hierarchy it is top_to_bottom, bottom_to_top, left_to_right or right_to_left. For a compact_tree it is down_right, right_down, right_up, up_right, up_left, left_up, left_down or down_left: the \
+             first word is the way the shapes of a parent run, the second the way each level is set off; alignment: text, optional. For a hierarchy it is start, center or end (left, middle, right, top and \
+             bottom are taken for them): where a parent is over its children; spacing: number, optional, paper inches. The space between shapes both ways (AvenueSizeX and AvenueSizeY of the page); spacing_x: \
+             number, optional, the space along x; spacing_y: number, optional, the space along y. These win over spacing; block_x: number, optional, BlockSizeX in paper inches; block_y: number, optional, \
+             BlockSizeY; depth: whole number, optional, 0 to 3, PlaceDepth; flip: whole number, optional, 0 to 15, PlaceFlip. These are kept in the page for a file and the layout does not read them; \
+             connector_style: text, optional, right_angle or straight. It is the style of the connectors, written only with apply_routing; appearance: text, optional, straight or curved, written the same way; \
+             apply_routing: true or false, optional (default false). It writes the style and the appearance, each the one given or the page's. On the whole page they go to the page's RouteStyle and \
+             LineRouteExt, so that the connectors follow it and a connector that holds a style of its own keeps it. With ids they go to the cells of the connectors of the selection (those named and those \
+             joining shapes named) and not to the page. With it false nothing of the routing style is written; enlarge_page: true or false, optional, the page's ResizePage. The page is enlarged to take the \
+             drawing in, by whole sheets of its paper; ids: array of whole numbers, optional, the shapes to lay out (default: every shape of the page); page: whole number, optional. The id of the page \
+             (default: the first page that holds the shapes named, else the first page that is not a background). The shapes keep their sizes and none overlaps another, the corner of the diagram stays where \
+             it was, the connectors glued to the shapes are routed again, and the choice is written into the page's cells (PlaceStyle and the others). A shape on a locked layer is left where it is and said in \
+             the answer's locked, and a call that changes nothing because every shape is on one fails. At most 20000 shapes and 10000 connectors are laid out at once, and a page with more is refused in words",
             has_shapes,
             relayout_page
         ),
@@ -54,15 +54,15 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "Auto Space",
             ["Home", "Arrange", "Position"],
             None,
-            "ids: array of whole numbers, optional, the shapes selected: when one of them is joined to another shape by a connector, the chains of the joined ones are spaced \
-             (every shape joined to them through connectors, directly or through others, selected or not), a column or a row that holds a shape named closing its gap however wide and any other keeping its gap, \
-             and the loose shapes named are left, and when none of them is joined, the shapes named are spaced and every gap closes \
-             (default: the shapes of the page that a connector joins to another shape, where a gap of at most 4 times the space closes and a wider one is kept, and loose shapes are left); \
-             horizontal: number, optional, paper inches, the space between one column of shapes and the next (default: the page's AvenueSizeX); vertical: number, optional, the space between one row and the next (default: AvenueSizeY); \
-             page: whole number, optional, the id of the page. \
-             The leftmost column and the topmost row stay, a gap that closes becomes the space, and a column or a row that keeps its gap moves as far as the one before it. \
-             The shapes of a column or a row keep their places in it, each shape is measured with its data graphic, and with the page's AvoidPageBreaks on a shape is not left across a page break. \
-             A call that moves nothing is no undo step, and one whose every shape is on a locked layer fails",
+            "ids: array of whole numbers, optional, the shapes selected. When one of them is joined to another shape by a connector, the chains of the joined ones are \
+             spaced (every shape joined to them through connectors, directly or through others, selected or not). A column or a row that holds a shape named closes \
+             its gap however wide, any other keeps its gap, and the loose shapes named are left. When none of them is joined, the shapes named are spaced and every \
+             gap closes. By default it is the shapes of the page that a connector joins to another shape, where a gap of at most 4 times the space closes and a wider \
+             one is kept. Loose shapes are left; horizontal: number, optional, paper inches. The space between one column of shapes and the next (default: the page's \
+             AvenueSizeX); vertical: number, optional, the space between one row and the next (default: AvenueSizeY); page: whole number, optional, the id of the \
+             page. The leftmost column and the topmost row stay, a gap that closes becomes the space, and a column or a row that keeps its gap moves as far as the one \
+             before it. The shapes of a column or a row keep their places in it, each shape is measured with its data graphic, and with the page's AvoidPageBreaks on \
+             a shape is not left across a page break. A call that moves nothing is no undo step, and one whose every shape is on a locked layer fails",
             has_shapes,
             autospace
         ),
@@ -71,15 +71,15 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "Rotate Diagram",
             ["Home", "Arrange", "Position"],
             None,
-            "how: text, rotate_right, rotate_left, flip_horizontal or flip_vertical: the places of the shapes that connectors join turn a quarter turn or are mirrored, and no shape turns, flips or changes size, \
-             and each pair of joined shapes keeps the gap between their edges; \
-             ids: array of whole numbers, optional, the shapes selected (default: every joined set of the page, each turned about the middle of the box that holds its shapes, and each one that would cover a shape that stays pushed on until it is clear of it): \
-             a shape named turns about the shape it hangs from (a connector leads from that one's begin to it), a shape not named that hangs below a turned one goes along without turning, \
-             a turned part that would cover a shape that stays goes on until it is clear of it too, and a shape named with nothing upstream of it keeps its place; \
-             page: whole number, optional, the id of the page. \
-             A loose shape never moves, a connector whose two shapes turned about each other takes the sides that face each other (no end is glued again: an end glued to a connection point stays on the same point, and an end glued to the whole of a shape stays so), \
-             the glued connectors are routed again, and every call is one undo step, Rotate Diagram or Flip Diagram, even when nothing moves. \
-             A call that names nothing on a page whose every joined shape is on a locked layer fails",
+            "how: text, rotate_right, rotate_left, flip_horizontal or flip_vertical. The places of the shapes that connectors join turn a quarter turn or are mirrored, \
+             and no shape turns, flips or changes size. Each pair of joined shapes keeps the gap between their edges; ids: array of whole numbers, optional, the shapes \
+             selected. By default it is every joined set of the page, each turned about the middle of the box that holds its shapes, and each one that would cover a \
+             shape that stays pushed on until it is clear of it. A shape named turns about the shape it hangs from (a connector leads from that one's begin to it). A \
+             shape not named that hangs below a turned one goes along without turning, and a turned part that would cover a shape that stays goes on until it is clear \
+             of it too. A shape named with nothing upstream of it keeps its place; page: whole number, optional, the id of the page. A loose shape never moves. A \
+             connector whose two shapes turned about each other takes the sides that face each other. No end is glued again: an end glued to a connection point stays on \
+             the same point, and an end glued to the whole of a shape stays so. The glued connectors are routed again, and every call is one undo step, Rotate Diagram \
+             or Flip Diagram, even when nothing moves. A call that names nothing on a page whose every joined shape is on a locked layer fails",
             has_shapes,
             rotate_diagram
         ),
@@ -88,9 +88,9 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "Spacing Options",
             ["Home", "Arrange", "Position"],
             None,
-            "horizontal: number, optional, more than 0, paper inches, the page's AvenueSizeX: the space Auto Space and Re-Layout Page leave between shapes along x; \
-             vertical: number, optional, more than 0, AvenueSizeY, the space along y (give horizontal, vertical or both); \
-             page: whole number, optional, the id of the page (default: the first page that is not a background)",
+            "horizontal: number, optional, more than 0, paper inches. It is the page's AvenueSizeX: the space Auto Space and Re-Layout Page \
+             leave between shapes along x; vertical: number, optional, more than 0. It is AvenueSizeY, the space along y (give horizontal, \
+             vertical or both); page: whole number, optional, the id of the page (default: the first page that is not a background)",
             has_document,
             spacing
         ),
@@ -109,7 +109,7 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "Move off Page Breaks",
             ["Home", "Arrange", "Position"],
             None,
-            "ids: array of whole numbers, optional, the shapes to move (default: every shape of the page), a shape that a page break runs across goes along that axis to the side of the break it is nearer, until it is a twentieth of an inch from it, and a shape too large for one sheet is left and counted, \
+            "ids: array of whole numbers, optional, the shapes to move (default: every shape of the page). A shape that a page break runs across goes along that axis to the side of the break it is nearer, until it is a twentieth of an inch from it. A shape too large for one sheet is left and counted, \
              page: whole number, optional, the id of the page. A call whose every shape is on a locked layer fails",
             has_shapes,
             move_off_page_breaks
@@ -145,14 +145,14 @@ pub(super) fn specs() -> Vec<CommandSpec> {
 }
 
 /// Whether some page of the drawing has a shape: what Re-Layout Page and Auto Space work on.
-pub(super) fn has_shapes(s: &Session) -> std::result::Result<(), String> {
+pub(in crate::cmd) fn has_shapes(s: &Session) -> std::result::Result<(), String> {
     let doc = s.document().ok_or_else(|| "no document open".to_owned())?;
     if doc.pages.iter().any(|p| !p.shapes.is_empty()) { Ok(()) } else { Err("the drawing has no shapes to lay out".to_owned()) }
 }
 
 /// The page a call works on: the one named; else, for a call that names shapes, the first page that holds them all; else the first that is not a background.
-pub(super) fn target_page(s: &Session, p: &Value, ids: Option<&[u32]>, cmd: &str) -> Result<u32> {
-    let doc = s.document().ok_or_else(|| failed(cmd, "no document open"))?;
+pub(in crate::cmd) fn target_page(s: &Session, p: &Value, ids: Option<&[u32]>, cmd: &str) -> Result<u32> {
+    let doc = s.document_or(cmd)?;
     let named = optional_whole(p, "page", cmd)?;
     match (named, ids) {
         (Some(id), _) if doc.page(id).is_some() => Ok(id),
@@ -163,23 +163,15 @@ pub(super) fn target_page(s: &Session, p: &Value, ids: Option<&[u32]>, cmd: &str
 }
 
 /// The shapes `p` names under `ids`, if it names any.
-pub(super) fn optional_ids(p: &Value, cmd: &str) -> Result<Option<Vec<u32>>> {
+pub(in crate::cmd) fn optional_ids(p: &Value, cmd: &str) -> Result<Option<Vec<u32>>> {
     match p.get("ids") {
         None | Some(Value::Null) => Ok(None),
         Some(_) => required_ids(p, "ids", cmd).map(Some),
     }
 }
 
-fn optional_bool(p: &Value, key: &str, cmd: &str) -> Result<Option<bool>> {
-    match p.get(key) {
-        None | Some(Value::Null) => Ok(None),
-        Some(Value::Bool(b)) => Ok(Some(*b)),
-        Some(_) => Err(bad(cmd, format!("`{key}` must be true or false"))),
-    }
-}
-
 /// A length in paper inches, more than 0 and within what the page may hold: in drawing units.
-pub(super) fn length(p: &Value, key: &str, cmd: &str, k: f64) -> Result<Option<f64>> {
+pub(in crate::cmd) fn length(p: &Value, key: &str, cmd: &str, k: f64) -> Result<Option<f64>> {
     match optional_number(p, key, cmd)? {
         None => Ok(None),
         Some(v) if v > 0.0 && v * k <= draw::MAX_COORD => Ok(Some(v * k)),
@@ -264,12 +256,12 @@ fn settings_json(doc: &Document, page: u32, now: &Current) -> Value {
 fn layout_settings(s: &mut Session, p: &Value) -> Result<Value> {
     const ID: &str = "page.layout";
     let page = target_page(s, p, None, ID)?;
-    let doc = s.document().ok_or_else(|| failed(ID, "no document open"))?;
+    let doc = s.document_or(ID)?;
     let now = relayout::current(doc, page).map_err(|e| e.into_engine(ID))?;
     Ok(settings_json(doc, page, &now))
 }
 
-/// Lays out the shapes → `{page, style, direction, alignment, place_style, nodes, joins, moved, routed, not_reglued, locked, inside_groups, followers, cells, enlarged, spacing}`. A layout that
+/// Lays out the shapes → `{page, style, direction, alignment, place_style, nodes, joins, moved, routed, not_reglued, locked, locked_connectors, inside_groups, followers, cells, enlarged, spacing}`. A layout that
 /// changes nothing is no undo step.
 fn relayout_page(s: &mut Session, p: &Value) -> Result<Value> {
     const ID: &str = "page.relayout";
@@ -290,11 +282,13 @@ fn relayout_page(s: &mut Session, p: &Value) -> Result<Value> {
             map.insert("routed".into(), json!(done.routed));
             map.insert("not_reglued".into(), json!(done.not_reglued));
             map.insert("locked".into(), json!(done.locked));
+            map.insert("locked_connectors".into(), json!(done.locked_connectors));
             map.insert("inside_groups".into(), json!(done.inside_groups));
             map.insert("followers".into(), json!(done.followers));
             map.insert("cells".into(), json!(done.cells));
             map.insert("enlarged".into(), json!(done.enlarged));
         }
+        crate::cmd::container::note_locked(doc, page, &done.passed, &mut out).map_err(|e| e.into_engine(ID))?;
         if done.nodes == 0 && !done.locked.is_empty() && !(gives_a_setting(p) && settings_changed(&before, doc, page)) {
             return Err(layer_refusal(ID, &done.locked, "laid out"));
         }
@@ -325,14 +319,14 @@ fn gives_a_setting(p: &Value) -> bool {
 
 /// Whether a layout changed a setting of the page's layout, what [`settings_json`] shows. A layout writes the page's layout cells where it holds none of its own, which says no
 /// more than the page said already, and routes the connectors again: neither is a layout of the shapes (with every shape on a locked layer, none was laid out).
-pub(super) fn settings_changed(before: &Document, after: &Document, page: u32) -> bool {
+pub(in crate::cmd) fn settings_changed(before: &Document, after: &Document, page: u32) -> bool {
     let settings = |doc: &Document| relayout::current(doc, page).ok().map(|now| settings_json(doc, page, &now));
     settings(before) != settings(after)
 }
 
 /// The failure of a layout, a spacing or a move whose every shape is on a locked layer.
-pub(super) fn layer_refusal(cmd: &str, locked: &[u32], done: &str) -> crate::error::EngineError {
-    failed(cmd, super::protect::on_locked_layer(&super::protect::shapes_are(locked), done))
+pub(in crate::cmd) fn layer_refusal(cmd: &str, locked: &[u32], done: &str) -> crate::error::EngineError {
+    failed(cmd, crate::cmd::protect::on_locked_layer(&crate::cmd::protect::shapes_are(locked), done))
 }
 
 /// Spaces the shapes → `{page, shapes, moved, columns, rows, spacing: {x, y}, locked, inside_groups}`: those named, or with none named those of the page that connectors join. A call that
@@ -348,13 +342,13 @@ fn autospace(s: &mut Session, p: &Value) -> Result<Value> {
         if !done.changed && done.shapes == 0 && !done.locked.is_empty() {
             return Err(layer_refusal(ID, &done.locked, "spaced"));
         }
-        Ok((spaced_json(page, &done, k), done.changed))
+        Ok((spaced_json(doc, page, &done, k).map_err(|e| e.into_engine(ID))?, done.changed))
     })
 }
 
 /// What a spacing of page `page` did, as the answer of a call says it. `k` is the page's drawing units to the paper inch.
-pub(super) fn spaced_json(page: u32, done: &relayout::Spaced, k: f64) -> Value {
-    json!({
+pub(in crate::cmd) fn spaced_json(doc: &Document, page: u32, done: &relayout::Spaced, k: f64) -> std::result::Result<Value, draw::Problem> {
+    let mut out = json!({
         "page": page,
         "shapes": done.shapes,
         "moved": done.moved,
@@ -363,11 +357,13 @@ pub(super) fn spaced_json(page: u32, done: &relayout::Spaced, k: f64) -> Value {
         "spacing": { "x": done.gap.0 / k, "y": done.gap.1 / k },
         "locked": done.locked,
         "inside_groups": done.inside_groups,
-    })
+    });
+    crate::cmd::container::note_locked(doc, page, &done.passed, &mut out)?;
+    Ok(out)
 }
 
-/// Turns or mirrors the places of the joined shapes → `{page, how, shapes, moved, locked, inside_groups, followers}`. **Every call is one undo step**, Rotate Diagram or
-/// Flip Diagram, even when nothing moves, as the reference application records it (the owner's ruling of 2026-12-10).
+/// Turns or mirrors the places of the joined shapes → `{page, how, shapes, moved, locked, locked_connectors, inside_groups, followers}`. **Every call is one undo step**, Rotate Diagram or
+/// Flip Diagram, even when nothing moves, as the reference application records it.
 fn rotate_diagram(s: &mut Session, p: &Value) -> Result<Value> {
     const ID: &str = "shape.rotate_diagram";
     const WAYS: &str = "`how` must be rotate_right, rotate_left, flip_horizontal or flip_vertical";
@@ -392,6 +388,7 @@ fn rotate_diagram(s: &mut Session, p: &Value) -> Result<Value> {
             "shapes": done.shapes,
             "moved": done.moved,
             "locked": done.locked,
+            "locked_connectors": done.locked_connectors,
             "inside_groups": done.inside_groups,
             "followers": done.followers,
         }))
@@ -420,12 +417,8 @@ fn avoid_page_breaks(s: &mut Session, p: &Value) -> Result<Value> {
     let on = optional_bool(p, "on", ID)?.ok_or_else(|| bad(ID, "missing `on`"))?;
     let page = target_page(s, p, None, ID)?;
     s.edit_if("Avoid Page Breaks", |doc| {
-        let now = relayout::current(doc, page).map_err(|e| e.into_engine(ID))?.avoid_page_breaks;
-        if now != on {
-            let edit = CellEdit::Value(CellValue::from_text(&number_text(f64::from(u8::from(on)))));
-            draw::write_cells(doc, vec![(SheetRef::Page(page), CellAddr::direct("AvoidPageBreaks"), edit)]).map_err(|e| e.into_engine(ID))?;
-        }
-        Ok((json!({ "page": page, "on": on }), now != on))
+        let changed = relayout::set_avoid_page_breaks(doc, page, on).map_err(|e| e.into_engine(ID))?;
+        Ok((json!({ "page": page, "on": on }), changed))
     })
 }
 
@@ -439,7 +432,7 @@ fn move_off_page_breaks(s: &mut Session, p: &Value) -> Result<Value> {
         if !done.changed && done.shapes == 0 && !done.locked.is_empty() {
             return Err(layer_refusal(ID, &done.locked, "moved"));
         }
-        let out = json!({
+        let mut out = json!({
             "page": page,
             "shapes": done.shapes,
             "moved": done.moved,
@@ -447,6 +440,7 @@ fn move_off_page_breaks(s: &mut Session, p: &Value) -> Result<Value> {
             "locked": done.locked,
             "inside_groups": done.inside_groups,
         });
+        crate::cmd::container::note_locked(doc, page, &done.passed, &mut out).map_err(|e| e.into_engine(ID))?;
         Ok((out, done.changed))
     })
 }
@@ -456,7 +450,7 @@ fn move_off_page_breaks(s: &mut Session, p: &Value) -> Result<Value> {
 fn page_breaks(s: &mut Session, p: &Value) -> Result<Value> {
     const ID: &str = "page.breaks";
     let page = target_page(s, p, None, ID)?;
-    let doc = s.document().ok_or_else(|| failed(ID, "no document open"))?;
+    let doc = s.document_or(ID)?;
     let breaks = relayout::page_breaks(doc, page).map_err(|e| e.into_engine(ID))?;
     let k = units_per_inch(doc, page);
     Ok(json!({
@@ -469,17 +463,11 @@ fn page_breaks(s: &mut Session, p: &Value) -> Result<Value> {
 
 /// → `{on, held}`: whether the drawing shows its page breaks, and what its data holds (`null` for nothing).
 fn page_breaks_settings(s: &mut Session, _: &Value) -> Result<Value> {
-    let doc = s.document().ok_or_else(|| failed("page_breaks.settings", "no document open"))?;
-    Ok(json!({ "on": crate::view::page_breaks_on(doc), "held": crate::view::page_breaks_held(doc) }))
+    crate::cmd::view_setting(s, "page_breaks.settings", crate::view::page_breaks_on, crate::view::page_breaks_held)
 }
 
-/// Turns the Page Breaks box on or off → `{on, held}`. **No undo step** (the owner's ruling of 2026-11-22, "Unsaved, not undo", which extends to the settings of the
+/// Turns the Page Breaks box on or off → `{on, held}`. **No undo step** ("Unsaved, not undo", which extends to the settings of the
 /// View tab's Visual Aids): the drawing is changed and unsaved, and Ctrl+Z leaves the box alone.
 fn set_page_breaks(s: &mut Session, p: &Value) -> Result<Value> {
-    const ID: &str = "page_breaks.set";
-    let on = optional_bool(p, "on", ID)?.ok_or_else(|| bad(ID, "missing `on`"))?;
-    s.edit_view(ID, |doc| {
-        let changed = crate::view::set_page_breaks(doc, on).map_err(|words| failed(ID, words))?;
-        Ok((json!({ "on": crate::view::page_breaks_on(doc), "held": crate::view::page_breaks_held(doc) }), changed))
-    })
+    crate::cmd::set_view_setting(s, p, "page_breaks.set", crate::view::page_breaks_on, crate::view::page_breaks_held, crate::view::set_page_breaks)
 }

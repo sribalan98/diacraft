@@ -6,34 +6,48 @@ license.workspace = true
 rust-version.workspace = true
 description = "DiaCraft reader and writer of .drawio diagram files: reads a file into the ShapeSheet model within budgets, and writes whole files, stencils and labels within the reader's caps"
 publish = false
+autotests = false
 
 [lints]
 workspace = true
 
+[features]
+# The conversions from pixels to the model and the effect keys, for the tests that read them. Never part of a program.
+test-support = []
+
 # Layer 3, a file format. It reads the file through the container (layer 0, standalone: the bounded XML tree, the bounded inflate and the character references of a label),
-# looks colour names up in `color` (layer 0) and builds the document model (layer 1). It never uses `odg`, `vsdx` or `native`, crates of its own layer: no chain inside the layer. Every dependency builds for wasm32.
+# looks colour names up in `color` (layer 0), takes the cubic of a curved connector from `geom` (layer 0) and builds the document model (layer 1). It never uses `odg`, `vsdx` or `native`, crates of its own layer: no chain inside the layer. Every dependency builds for wasm32.
 # The admission harnesses model only the unused wording of a refused budget.
 [package.metadata.kani.flags]
 unstable = ["stubbing"]
 
 [dependencies]
+base64 = { workspace = true }
 diacraft-color = { workspace = true }
 diacraft-sort = { workspace = true }
 diacraft-container = { workspace = true }
 diacraft-doc = { workspace = true }
 diacraft-formula = { workspace = true }
+diacraft-geom = { workspace = true }
 # The writer of files deflates a compressed page and a stencil (`write_file.rs`), with the pure-Rust backend the container inflates with.
 flate2 = { version = "1.1.11", default-features = false, features = ["rust_backend"] }
 
 [dev-dependencies]
-# The counting allocator of the test binary (`tests/it/main.rs`): `memory_counted` counts what a read keeps.
+# This crate's own tests read through `test-support`, so they turn it on, whichever package is tested.
+diacraft-mxfile = { workspace = true, features = ["test-support"] }
+# The counting allocator of the test binary (`integration-tests/crates/mxfile/it/main.rs`): `memory_counted` counts what a read keeps.
 stats_alloc = { workspace = true }
 proptest = { workspace = true }
 # The tests of the connectors hold the cached values of a read to the evaluator's (`diacraft_calc::recalc_all_with`: a full evaluation of the drawing against what it holds), and
 # the frame cells of a connector to the engine's own `connector.add` through a session of the testkit (which needs `serde_json` for the command's params).
 diacraft-calc = { workspace = true }
 serde_json = { workspace = true }
-# The tests' encoder (`diacraft_testkit::mxfile`) builds the files; the fuzz target's recipe (`fuzz/src/lib.rs`, which `tests/it/fuzz.rs` includes) deflates with the same crate the
+# The tests' encoder (`diacraft_testkit::mxfile`) builds the files; the fuzz target's recipe (`fuzz/src/lib.rs`, which `integration-tests/crates/mxfile/it/read/fuzz.rs` includes) deflates with the same crate the
 # container does (`flate2`, a dependency of the crate). The testkit depends on the engine, which will depend on this crate; Cargo allows that cycle for a dev-dependency, and the
-# tests that use it are integration tests (`tests/it`), which link this crate once.
+# tests that use it are integration tests (`integration-tests/crates/mxfile/it`), which link this crate once.
 diacraft-testkit = { workspace = true }
+diacraft-testkit-base = { workspace = true }
+
+[[test]]
+name = "it"
+path = "../../integration-tests/crates/mxfile/it/main.rs"

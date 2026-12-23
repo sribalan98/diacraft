@@ -1,32 +1,25 @@
-//! The styles of a cross-functional flowchart (owner ruling 2026-11-30, CFF Q3 (a)): the twelve tiles of the Cross-Functional Flowchart tab's
-//! Style gallery, put on a structure's frame, lists and lanes in one step (`swimlane.style`). `docs/editing-commands.md` ("Swimlanes") has the rules.
+//! The styles of a cross-functional flowchart: the twelve tiles of the tab's Style gallery, put on a structure's frame, lists and lanes in one step
+//! (`swimlane.style`). The rules are in `docs/commands/containers.md` "Styles". A structure's style is its frame's
+//! `User.DiaCraftSwimlaneStyle`, one of [`FLOWCHART_STYLES`]' ids, and a new structure is Style No Fill 1; the frame fills its bars,
+//! the lists the inside and each lane its label strip, with a line of `EDGE_INK` on every edge, and the frame grows outside its
+//! lists.
 //!
-//! * The row is ours. A structure's style is the `User.DiaCraftSwimlaneStyle` row of its frame, one of [`FLOWCHART_STYLES`]' ids. **A new structure is Style No Fill 1**
-//!   ("A new flowchart is Style No Fill 1"). A frame with no such row (a pool's, or one of another program) has no style, and keeps the look it was drawn with
-//!   until a person applies one.
-//! * Our rule: a shape has one fill, and the table has two inks on a part, the bars #115472 and the inside white or #7098AA. **The frame fills its bars and nothing else**: its
-//!   title bar (its heading strip, as thick as it is, across the top for the four ordinary styles and down the left for the four Side Title ones) and, for a style with one, an edge band a third as
-//!   thick on the other of the two sides. **The inside is the lists' fill**: none for a No Fill style (the page shows white) and #7098AA for a with Fill one; the list of lanes lies behind the
-//!   phases, so that the separators stay seen. **Each lane fills its label strip** #115472, its outline taking no fill (`NoFill` 1, so that a click inside still selects it), and its label is white.
-//! * Our rule, `lists.rs`: the frame grows outside its lists for its bars, as a pool's frame does for its name strip, so that no lane or phase moves.
-//! * **What tells the styles apart** (R260 as measured by census answer): **every style draws a line of #0C445E on every edge of the frame and of each lane** (`EDGE_INK`, as thin as
-//!   DiaCraft's outline is); an ordinary "2" has no edge band (the frame's near-left area takes the inside colour); **a "3" is its "1" with lane title bands a fifth wider**
-//!   (12 mm against 10: each lane's band is the style's, through its strip and its text block). The edge band's thickness is ours (R260 read its colour and no size).
-//! * **A style keeps the unit the structure is drawn at**: a lane's title band is scaled from the one it has by the two styles' bands, so that a structure dropped on a scaled
-//!   page, whose lanes are measured in the master's inches, stays in them when a person applies a style. A frame with no style takes the paper inch.
-//! * A style is **one undo step** ("Apply Style", the command's), and the style a structure has already makes none. A pool keeps BPMN's look, and a structure another program drew keeps its own cells.
+//! A style keeps the unit the structure is drawn at: a lane's title band is scaled from the one it has by the two styles' bands. A style is one undo
+//! step ("Apply Style"), the style a structure has already makes none, and a pool and a structure another program drew keep their own looks.
 
 pub use crate::stencil::container::BAR_INK;
 pub use crate::stencil::swimlane::{
-    DEFAULT_FLOWCHART_STYLE, EDGE_INK, FILL_INK, FLOWCHART_STYLE_COLUMNS, FLOWCHART_STYLES, FlowchartStyle, find_flowchart_style,
+    DEFAULT_FLOWCHART_STYLE, EDGE_INK, FLOWCHART_STYLE_COLUMNS, FLOWCHART_STYLES, FlowchartStyle, find_flowchart_style,
 };
+
+pub(crate) use crate::stencil::swimlane::FILL_INK;
 use diacraft_doc::{CellAddr, Document, Lookup, RowKey, ShapeRef, SheetRef};
 
 use super::lists::{Anchor, Role, Trigger, direction, is_pool, own_role, relayout, right_to_left};
 use super::page::Page;
 use super::settings::{length_cell, number_cell, put as put_row, text_cell};
 use super::{restyle, restyling};
-use crate::draw::{Problem, Reader, shape_mut};
+use crate::draw::{Problem, Reader, layers, shape_mut};
 use crate::stencil::container::{BAND_ROW, STYLE_ROW};
 use crate::stencil::container::{BAR_TEXT, Bars, FRAME_BAR_EDGE_STYLE, FRAME_BAR_STYLE, LANE_BAR_STYLE, Side, colour, find_style};
 use crate::stencil::swimlane::FLOWCHART_STYLE_ROW;
@@ -36,7 +29,7 @@ pub const SAMPLE_WIDTH: f64 = 3.6;
 pub const SAMPLE_HEIGHT: f64 = 2.4;
 
 /// The words of a style that is none: the table's ids.
-pub fn unknown_words(word: &str) -> String {
+pub(crate) fn unknown_words(word: &str) -> String {
     let ids: Vec<&str> = FLOWCHART_STYLES.iter().map(|s| s.id).collect();
     format!("`style` is one of {}, not `{}`", ids.join(", "), crate::error::shown(word))
 }
@@ -119,7 +112,7 @@ fn edge_line(doc: &mut Document, page: u32, at: usize, style: &FlowchartStyle) -
     put_cell(doc, page, at, &CellAddr::direct("LineColor"), colour(EDGE_INK))
 }
 
-/// [`restyle`] that keeps the shape's own `LineWeight`: the parts of a cross-functional flowchart hold the specification's (0.75 pt), which a look's own weight would replace.
+/// [`restyle()`] that keeps the shape's own `LineWeight`: the parts of a cross-functional flowchart hold the specification's (0.75 pt), which a look's own weight would replace.
 fn restyle_keeping(
     doc: &mut Document,
     page: u32,
@@ -222,6 +215,11 @@ pub(super) fn apply_in_unit(doc: &mut Document, page: u32, target: Option<u32>, 
         (s, phases, lanes, was, backwards)
     };
     let frame = s.frame.ok_or_else(|| Problem::failed("the structure lost its frame"))?;
+    let written: Vec<u32> =
+        std::iter::once(frame).chain(std::iter::once(s.lanes)).chain(phases.iter().copied()).chain(lanes.iter().copied()).collect();
+    if let Some((id, layer)) = layers::first_locked(doc, page, &written)? {
+        return Err(Problem::bad(layers::locked_words(id, &layer)));
+    }
     lanes_behind_phases(doc, page, s.lanes, &phases)?;
     // The frame: its bars, the title bar on the style's side.
     let side = match (style.side_title, backwards) {
@@ -259,7 +257,7 @@ pub(super) fn apply_in_unit(doc: &mut Document, page: u32, target: Option<u32>, 
 
 /// The style of the structure `target` is a part of (the page's first when none), as its frame names it: what `swimlane.style` compares with the style asked for, so that the style a structure has
 /// already is no change and no undo step.
-pub fn style_of_structure(doc: &Document, page: u32, target: Option<u32>) -> Result<Option<&'static FlowchartStyle>, Problem> {
+pub(crate) fn style_of_structure(doc: &Document, page: u32, target: Option<u32>) -> Result<Option<&'static FlowchartStyle>, Problem> {
     let p = Page::read(doc, page)?;
     let s = super::swimlane::structure_for(&p, target)?;
     match s.frame {
@@ -291,7 +289,6 @@ pub(super) fn follow(doc: &mut Document, page: u32, part: u32, strip: Option<f64
         _ => Ok(()),
     }
 }
-
 
 /// A drawing of a structure of two lanes and two phases with no words, wearing the style `id` by the very change `swimlane.style` makes: what the Style gallery draws its pictures of, so that a tile
 /// cannot show a look the command does not make.

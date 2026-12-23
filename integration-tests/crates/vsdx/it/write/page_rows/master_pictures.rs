@@ -15,8 +15,8 @@ use diacraft_testkit::package::{MasterSpec, PageSpec, VsdxBuilder, shape};
 use diacraft_testkit::picture::{SVG_RED, webp_2x2};
 use diacraft_vsdx::{Kind, OriginalBytes, Variant, WriteOptions, Written, write_with};
 
-use crate::model_writer::{NOW, new_picture_shape, picture};
 use crate::read_ok;
+use crate::write::model::model_writer::{NOW, new_picture_shape, picture};
 
 const PNG: [u8; 8] = [0x89, b'P', b'N', b'G', 1, 2, 3, 4];
 const PNG_B: [u8; 8] = [0x89, b'P', b'N', b'G', 9, 8, 7, 6];
@@ -30,6 +30,8 @@ struct Named {
     ty: String,
     target: Option<String>,
     bytes: Option<Vec<u8>>,
+}
+
 fn options() -> WriteOptions {
     WriteOptions { now: Some(NOW), ..WriteOptions::default() }
 }
@@ -82,8 +84,6 @@ fn drawing(masters: Vec<Master>) -> Document {
         page.shapes.push(Arc::new(instance));
     }
     doc
-}
-
 }
 
 /// The `Rel`s of every master part, found from the root of the package as a reader finds them: the document, its masters index, the index's rows.

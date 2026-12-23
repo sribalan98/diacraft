@@ -27,7 +27,8 @@
 # What it needs: the programs link only the C library, the math library and libgcc_s, which rpm finds in them and turns into Requires itself (with the version of each symbol the
 # build needs). They load the other libraries by name when they start, and the spec names those by soname, with no version (a Requires that Fedora's package of the library
 # answers on every Fedora and for both CPUs). The script reads the names out of the programs and stops when one is no soname that a Requires or Recommends line of the spec
-# names, so that a new dependency of the program cannot leave the package behind.
+# names, so that a new dependency of the program cannot leave the package behind. A `diacraft` whose bytes name no keyboard library or no window system stops it too: the
+# scan has then read nothing to check.
 #
 # The version field is the tag's: 0.2.4, and 0.2.4~rc1 for v0.2.4-rc1 (rpm sorts a ~ before the release, as Fedora's guidelines use it for a pre-release). A label that is no tag (a
 # rehearsal's dev-<commit>) gives the workspace's version with the label after a ~, so that it sorts before the release it leads to. The release field is 1.
@@ -101,6 +102,7 @@ for program in diacraft diacraft-cli; do
         esac
     done
 done
+check_window_libraries "$bin/diacraft"
 
 stage=$(mktemp -d "${TMPDIR:-/tmp}/diacraft-rpm.XXXXXX")
 trap 'rm -rf "$stage"' EXIT

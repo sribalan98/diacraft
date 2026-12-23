@@ -2,8 +2,6 @@
 //! thousand shapes, shapes nested to the depth the model allows, `ID`s used up, coordinates past any page, a page with an `ID` twice, and junk
 //! parameters with a clipboard to paste. The cost claims are for the fixtures built here and for nothing else.
 
-use std::time::{Duration, Instant};
-
 use diacraft_doc::{Document, MAX_SHAPE_DEPTH};
 use diacraft_engine::draw::{MAX_GROUP_DEPTH, MAX_UNGROUP_MEMBERS};
 use diacraft_engine::{EngineError, Session};
@@ -11,7 +9,7 @@ use diacraft_testkit::build::{DocBuilder, PageBuilder, ShapeBuilder};
 use diacraft_testkit::strategies::junk_values;
 use serde_json::{Value, json};
 
-use crate::edit::{doc, id_of};
+use crate::draw::shapes::edit::{doc, id_of};
 use crate::{blank_session, check_session, run, snapshot};
 
 /// A plain box: a pin, a size one inch each way, and its local pin in the middle.
@@ -45,46 +43,42 @@ fn session_with(built: Document) -> Session {
 }
 
 /// Runs `f`, which is one command, and counts the recalculation it made (`diacraft_calc::work`): the commits and their steps. Counted, not timed:
-/// a command that names the most ids a command takes makes one commit at the most, and a time moves with the load on the machine. The one bound
-/// on time is a hang guard of a minute, no measure of cost.
+/// a command that names the most ids a command takes makes one commit at the most.
 fn counted(what: &str, f: impl FnOnce()) -> (u64, u64) {
     diacraft_calc::work::reset();
-    let started = Instant::now();
     f();
-    let took = started.elapsed();
     let (commits, steps) = (diacraft_calc::work::commits(), diacraft_calc::work::steps());
     eprintln!("{what}: {commits} commits of {steps} steps");
     assert!(commits <= 1, "{what} made {commits} commits");
-    assert!(took < Duration::from_secs(60), "{what} took {took:?}: a hang");
     (commits, steps)
 }
 
 #[test]
 fn the_most_ids_a_command_takes_on_a_page_of_that_many_shapes_is_bounded() {
-    // 4,096 ids (the cap) on a page of 4,100 shapes: copy, paste, duplicate, group, ungroup and cut, each in one command.
-    let mut s = session_with_boxes(4_100);
-    let ids: Vec<u32> = (1..=4_096).collect();
-    counted("copying 4,096 shapes of 4,100", || {
+    // 5,000 ids (the cap) on a page of 5,004 shapes: copy, paste, duplicate, group, ungroup and cut, each in one command.
+    let mut s = session_with_boxes(5_004);
+    let ids: Vec<u32> = (1..=5_000).collect();
+    counted("copying 5,000 shapes of 5,004", || {
         run(&mut s, "edit.copy", json!({"ids": ids}));
     });
-    assert_eq!(s.clipboard().unwrap().len(), 4_096);
-    counted("pasting 4,096 shapes on a page of 4,100", || {
+    assert_eq!(s.clipboard().unwrap().len(), 5_000);
+    counted("pasting 5,000 shapes on a page of 5,004", || {
         run(&mut s, "edit.paste", json!({}));
     });
-    assert_eq!(doc(&s).page(1).unwrap().shapes.len(), 4_100 + 4_096);
-    counted("duplicating 4,096 shapes", || {
+    assert_eq!(doc(&s).page(1).unwrap().shapes.len(), 5_004 + 5_000);
+    counted("duplicating 5,000 shapes", || {
         run(&mut s, "shape.duplicate", json!({"ids": ids}));
     });
     let mut group = Value::Null;
-    counted("grouping 4,096 shapes", || {
+    counted("grouping 5,000 shapes", || {
         group = run(&mut s, "shape.group", json!({"ids": ids}));
     });
-    assert_eq!(group["members"], 4_096);
+    assert_eq!(group["members"], 5_000);
     let g = id_of(&group);
-    counted("ungrouping a group of 4,096 shapes", || {
+    counted("ungrouping a group of 5,000 shapes", || {
         run(&mut s, "shape.ungroup", json!({"ids": [g]}));
     });
-    counted("cutting 4,096 shapes", || {
+    counted("cutting 5,000 shapes", || {
         run(&mut s, "edit.cut", json!({"ids": ids}));
     });
     assert_eq!(check_session(&s), Ok(()));
@@ -94,9 +88,9 @@ fn the_most_ids_a_command_takes_on_a_page_of_that_many_shapes_is_bounded() {
 fn ids_asked_for_again_and_again_cost_what_the_shapes_they_name_cost() {
     let mut s = session_with_boxes(200);
     let g = id_of(&run(&mut s, "shape.group", json!({"ids": (1..=150).collect::<Vec<u32>>()})));
-    // 4,096 times the id of a group of 150 shapes: one group, copied once.
-    let again = vec![g; 4_096];
-    counted("copying one group named 4,096 times", || {
+    // 5,000 times the id of a group of 150 shapes: one group, copied once.
+    let again = vec![g; 5_000];
+    counted("copying one group named 5,000 times", || {
         run(&mut s, "edit.copy", json!({"ids": again}));
     });
     assert_eq!((s.clipboard().unwrap().len(), s.clipboard().unwrap().shape_count()), (1, 151));
@@ -108,31 +102,31 @@ fn ids_asked_for_again_and_again_cost_what_the_shapes_they_name_cost() {
     both.extend(vec![g; 3_000]);
     run(&mut s, "edit.copy", json!({"ids": both}));
     assert_eq!(s.clipboard().unwrap().len(), 1);
-    // Two shapes named 4,096 times between them are two shapes.
-    let twice: Vec<u32> = (0..4_096).map(|i| 151 + (i % 2)).collect();
+    // Two shapes named 5,000 times between them are two shapes.
+    let twice: Vec<u32> = (0..5_000).map(|i| 151 + (i % 2)).collect();
     let made = run(&mut s, "shape.group", json!({"ids": twice}));
     assert_eq!(made["members"], 2);
-    counted("ungrouping one group named 4,096 times", || {
-        run(&mut s, "shape.ungroup", json!({"ids": vec![id_of(&made); 4_096]}));
+    counted("ungrouping one group named 5,000 times", || {
+        run(&mut s, "shape.ungroup", json!({"ids": vec![id_of(&made); 5_000]}));
     });
 }
 
 #[test]
 fn a_page_of_a_hundred_thousand_shapes_is_walked_once_for_all_the_ids_a_command_names() {
-    // 100,000 shapes and 4,096 ids spread over them: a search for each id from the top of the page is about 2e8 visits; one walk is 1e5.
+    // 100,000 shapes and 5,000 ids spread over them: a search for each id from the top of the page is about 2e8 visits; one walk is 1e5.
     let mut s = session_with_boxes(100_000);
-    let ids: Vec<u32> = (0..4_096).map(|i| 1 + i * 24).collect();
-    let copy = counted("copying 4,096 shapes spread over a page of 100,000", || {
+    let ids: Vec<u32> = (0..5_000).map(|i| 1 + i * 19).collect();
+    let copy = counted("copying 5,000 shapes spread over a page of 100,000", || {
         run(&mut s, "edit.copy", json!({"ids": ids}));
     });
     let paste = counted("pasting them", || {
         run(&mut s, "edit.paste", json!({}));
     });
-    let group = counted("grouping 4,096 shapes spread over a page of 100,000", || {
+    let group = counted("grouping 5,000 shapes spread over a page of 100,000", || {
         run(&mut s, "shape.group", json!({"ids": ids}));
     });
     eprintln!("on a page of 100,000 boxes with no connector: copy {copy:?}, paste {paste:?}, group {group:?}");
-    assert_eq!(doc(&s).page(1).unwrap().shapes.len(), 100_000 + 4_096 - 4_096 + 1);
+    assert_eq!(doc(&s).page(1).unwrap().shapes.len(), 100_000 + 5_000 - 5_000 + 1);
 }
 
 #[test]
@@ -192,7 +186,7 @@ fn shapes_nested_as_deep_as_the_model_allows_are_copied_pasted_and_taken_apart_a
     run(&mut s, "shape.group", json!({"ids": [1, 1_000]}));
     assert_eq!(check_session(&s), Ok(()));
     // A drawing grouped to that depth is saved and read again.
-    let dir = crate::edit_foreign::Dir::new();
+    let dir = crate::draw::shapes::edit_foreign::Dir::new();
     let path = dir.path("deep.vsdx");
     run(&mut s, "file.save_as", json!({"path": path}));
     let mut t = Session::isolated();
@@ -318,6 +312,7 @@ fn session_with_a_group_of(members: u32) -> Session {
 }
 
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "the test's step counts are below a few million, exact in f64")]
 fn the_ungroup_of_one_group_of_many_members_costs_in_proportion_to_its_members() {
     // One id may name a group of any number of members: ids are capped, members are not, so the work of an ungroup must not grow with the square of
     // them. Counted, not timed (a ratio of two timings failed this test under load): the steps of the recalculation (`diacraft_calc::work`), which
@@ -423,6 +418,7 @@ fn session_with_connectors_glued_to_a_group(n: u32) -> Session {
 }
 
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "the test's step counts are below a few million, exact in f64")]
 fn the_ungroup_of_a_group_that_very_many_connectors_are_glued_to_costs_in_proportion_to_them() {
     // Each connector glued to the group is made a plain point where it was. Finding them was a search of the page from the top for each `Connect` row,
     // about the product of the two; it is one walk of the page now (`scan::scan`). Counted, not timed: the steps of the recalculation for four times

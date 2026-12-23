@@ -10,9 +10,9 @@ use diacraft_opc::{Limits, Package};
 use diacraft_testkit::package::{PageSpec, Pkg, VsdxBuilder};
 use serde_json::{Value, json};
 
-use crate::native_common::{Dir, PINNED};
-use crate::odg_build::{Drawing, rect};
-use crate::relayout::page_cell;
+use crate::draw::relayout::relayout::page_cell;
+use crate::support::native_common::{Dir, PINNED};
+use crate::support::odg_build::{Drawing, rect};
 use crate::{blank_session, run};
 
 // ---- the VSDX drawing window's ShowPageBreaks ----
@@ -32,7 +32,13 @@ fn laid_out() -> Session {
     let mut s = blank_session();
     s.pin_clock(Some(PINNED));
     let shapes: Vec<u32> = (0..3)
-        .map(|i| crate::edit::id_of(&run(&mut s, "shape.drop", json!({"master": "rectangle", "page": 1, "x": 2.0 + 3.0 * f64::from(i), "y": 4.0}))))
+        .map(|i| {
+            crate::draw::shapes::edit::id_of(&run(
+                &mut s,
+                "shape.drop",
+                json!({"master": "rectangle", "page": 1, "x": 2.0 + 3.0 * f64::from(i), "y": 4.0}),
+            ))
+        })
         .collect();
     for w in shapes.windows(2) {
         run(&mut s, "connector.add", json!({"from": {"id": w[0], "point": 3}, "to": {"id": w[1], "point": 1}}));
@@ -163,7 +169,7 @@ fn breaks(s: &mut Session) -> Value {
 }
 
 /// A VSDX file whose drawing window says the page breaks show opens with the box ticked; an unedited save keeps the windows part byte for byte; the box turned off is
-/// written where the file holds it, and nothing else of the part, and no DiaCraft data, is written. (neither read nor wrote the file's own child.)
+/// written where the file holds it, and nothing else of the part, and no DiaCraft data, is written.
 #[test]
 fn a_vsdx_files_show_page_breaks_is_read_and_written_back_where_it_is() {
     let dir = Dir::new();

@@ -2,12 +2,15 @@ use diacraft_engine::sheetview::Counts;
 
 use super::*;
 
+impl View {
     /// Resolves the cells of the engine lines `from` up to `to` that are not held, and lets go of the lines far from them. → what was read. (The window reads by visual lines,
     /// `read_visual`; this is the same one run by engine line, which the tests of the cache use.)
     pub fn read(&mut self, doc: &Document, from: u64, to: u64) -> Work {
         self.evict(from, to);
         self.read_run(doc, from, to)
     }
+}
+
 /// An outline of sections with `lines` lines each, named `A`, `B` and so on.
 fn outline(lines: &[u64]) -> Outline {
     let mut sections = Vec::new();

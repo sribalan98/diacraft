@@ -1,3 +1,16 @@
+//! The app, core and custom property parts of a save.
+
+use diacraft_doc::Document;
+use diacraft_opc::dates::is_w3cdtf;
+
+use crate::ns::{OD, PK, rel_type};
+use crate::parts::props::{CT_APP, CT_CORE, CT_CUSTOM};
+use crate::write::beside_pages::props;
+use crate::write::{Plan, R};
+
+impl Plan<'_> {
+    /// The app property part: a new one when the model changes the manager or company and the file has none, then its patch.
+    pub(super) fn patch_app_part(&mut self, base: &Document, doc: &Document) -> R<()> {
         let app_rel = rel_type(OD, "extended-properties");
         if !self.new_file
             && (base.props.manager != doc.props.manager || base.props.company != doc.props.company)
@@ -26,6 +39,12 @@
             }
             self.warnings.append(&mut warnings);
         }
+        Ok(())
+    }
+
+    /// The core property part: its patch, or a new one when the file has none.
+    pub(super) fn patch_core_part(&mut self, base: &Document, doc: &Document, fields_changed: bool) -> R<()> {
+        let time = self.opts.now.and_then(props::format_time);
         let core_rel = rel_type(PK, "core-properties");
         if let Some(part) = self.property_part(&core_rel, CT_CORE) {
             let title = (!self.new_file && base.title != doc.title).then_some(&*doc.title);
@@ -59,6 +78,12 @@
             let tree = props::new_core(Some(&doc.title), &doc.props, created, time.as_deref());
             self.add_property_part("core", &core_rel, CT_CORE, tree)?;
         }
+        Ok(())
+    }
+
+    /// The custom property part: the model's list, and the recalculation flag when no list was written.
+    pub(super) fn write_custom(&mut self, custom: Option<Vec<diacraft_doc::CustomProp>>) -> R<()> {
+        // **The part holds the VSDX custom properties, and only they are compared**: the user-defined fields of an `.odg` ride in DiaCraft's part, which compares
         // them. A model written as a new drawing does not list the build number and the unit system its first save gave the file, and they are no edit; a list a person took down to
         // nothing, in a model that came from a package, is written empty (`props::custom_to_write`).
         let listed = custom.is_some();
@@ -80,3 +105,6 @@
                 None => self.add_property_part("custom", &rel_type(OD, "custom-properties"), CT_CUSTOM, props::new_custom(true))?,
             }
         }
+        Ok(())
+    }
+}

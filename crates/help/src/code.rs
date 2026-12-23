@@ -1,10 +1,32 @@
+//! What a rule of the help format says is wrong.
+
+use std::fmt;
+
+/// What a rule of the help format says is wrong. A [`Problem`](crate::Problem) carries one, with the line it was found on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum Code {
     // sizes
+    /// The topic is larger than [`MAX_TOPIC_BYTES`](crate::MAX_TOPIC_BYTES).
+    TopicTooLarge,
+    /// A line is longer than [`MAX_LINE_BYTES`](crate::MAX_LINE_BYTES).
+    LineTooLong,
+    /// The header is larger than [`MAX_HEADER_BYTES`](crate::MAX_HEADER_BYTES).
+    HeaderTooLarge,
+    /// More than [`MAX_BLOCKS`](crate::MAX_BLOCKS) blocks.
+    TooManyBlocks,
+    /// More than [`MAX_SPANS`](crate::MAX_SPANS) spans in a run of text.
+    TooManySpans,
+    /// More than [`MAX_TOPICS`](crate::MAX_TOPICS) topics, or the topics hold more than [`MAX_BUNDLE_BYTES`](crate::MAX_BUNDLE_BYTES).
     BundleTooLarge,
     /// Two topics with one id.
     TopicDuplicate,
+    /// More than [`MAX_ALIASES`](crate::MAX_ALIASES) aliases.
+    TooManyAliases,
+    /// An alias that is the id of a topic.
+    AliasTaken,
+    /// An alias that a topic lists already.
+    AliasRepeated,
     // header
     /// The file has no header.
     NoHeader,
@@ -43,6 +65,7 @@ pub enum Code {
     AnchorDuplicate,
     /// A heading with no ASCII letter or digit to make an anchor from.
     AnchorEmpty,
+    /// A list nested more than [`MAX_LIST_DEPTH`](crate::MAX_LIST_DEPTH) levels.
     ListTooDeep,
     /// A list line indented other than by two spaces a level.
     ListIndent,
@@ -58,6 +81,9 @@ pub enum Code {
     CodeLanguage,
     /// A table row with another number of cells than the header.
     TableShape,
+    /// A table wider than [`MAX_TABLE_COLUMNS`](crate::MAX_TABLE_COLUMNS).
+    TableTooWide,
+    /// A table taller than [`MAX_TABLE_ROWS`](crate::MAX_TABLE_ROWS).
     TableTooTall,
     /// A table whose second row is not the separator row.
     TableSeparator,
@@ -86,6 +112,7 @@ pub enum Code {
     UnknownEscape,
     /// A link inside a link.
     LinkInLink,
+    /// A link target longer than [`MAX_TARGET_BYTES`](crate::MAX_TARGET_BYTES).
     TargetTooLong,
     /// A link target that is none of the kinds.
     TargetSyntax,
@@ -104,17 +131,22 @@ pub enum Code {
     RowDuplicate,
     /// A row with an escape the format does not have.
     RowEscape,
+    /// A row longer than [`MAX_ROW_BYTES`](crate::MAX_ROW_BYTES).
     RowTooLong,
     /// A control character in a row.
     RowControl,
     /// More rows than a table holds.
     TooManyRows,
+    /// A description longer than [`MAX_DESCRIPTION_CHARS`](crate::MAX_DESCRIPTION_CHARS), or missing.
+    DescriptionLength,
+    /// More than [`MAX_KEYWORDS`](crate::MAX_KEYWORDS) keywords.
     TooManyKeywords,
     /// A help map place that is none of the kinds.
     PlaceSyntax,
     /// A help map target that is neither a topic, a topic and an anchor, nor `none` with a note.
     MapTarget,
     // catalogs
+    /// A catalog larger than [`MAX_CATALOG_BYTES`](crate::MAX_CATALOG_BYTES).
     CatalogTooLarge,
     /// A catalog row with a context the format does not have.
     CatalogContext,
@@ -137,6 +169,7 @@ pub enum Code {
 
 impl Code {
     /// The words of the rule, for a person who has to fix the file. They hold no line and no text of the file.
+    #[expect(clippy::too_many_lines, reason = "message table: one arm per message")]
     pub const fn words(self) -> &'static str {
         match self {
             Code::TopicTooLarge => "the topic is larger than a topic may be (256 KiB)",
@@ -146,6 +179,9 @@ impl Code {
             Code::TooManySpans => "a run of text has more than 512 spans of emphasis, code and links; the rest of it is cut",
             Code::BundleTooLarge => "the topics are more than a bundle may hold",
             Code::TopicDuplicate => "two topics have the same id",
+            Code::TooManyAliases => "more than 32 aliases; the rest are dropped",
+            Code::AliasTaken => "an alias is the id of a topic: an id is one topic's own or one topic's alias",
+            Code::AliasRepeated => "two entries of `aliases` name the same id",
             Code::NoHeader => "the file does not start with a header (a line of three dashes, `key: value` lines, a line of three dashes)",
             Code::HeaderNotClosed => "the header is never closed by a line of three dashes",
             Code::HeaderLine => "a header line is not `key: value`",
@@ -225,4 +261,3 @@ impl fmt::Display for Code {
         f.write_str(self.words())
     }
 }
-

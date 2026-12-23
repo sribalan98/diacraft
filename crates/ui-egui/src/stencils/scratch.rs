@@ -1,3 +1,12 @@
+//! A session that is only for drawing the tiles of one stencil: it has the stencil open and a drawing of its own that each master is dropped on.
+
+use diacraft_engine::Session;
+use serde_json::json;
+
+use super::{Figure, MasterInfo, figure_in};
+
+/// A session that is only for drawing the tiles of one stencil: it has the stencil open and a drawing of its own that each master is dropped on. **A stencil is taken as the window's session
+/// holds it** (a stencil file or a bundled one), and a file is read once, when it is opened. The person's drawing is never used for this.
 pub struct Scratch {
     session: Session,
     /// What the scratch session calls the stencil.
@@ -33,3 +42,6 @@ impl Scratch {
     }
 }
 
+#[cfg(test)]
+#[path = "../../../../unit-tests/crates/ui-egui/src/stencils/scratch/tests.rs"]
+mod tests;

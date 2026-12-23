@@ -1,17 +1,17 @@
-//! Part B: **equal sheets and sections are one allocation** (the design's 2.3, "shared pointers are not part of the value"). A decode keeps one copy
-//! of each sheet and each section it reads and gives every equal one that copy, charged once; a write makes its own copy of what it changes; and nothing a caller
-//! can compare shows the difference.
+//! **Equal sheets and sections are one allocation**. A decode keeps one copy of each sheet and each section it reads and gives every equal one that
+//! copy, charged once; a write makes its own copy of what it changes; and nothing a caller can compare shows the difference.
 use std::sync::Arc;
 
 use diacraft_container::xml::{El, parse_with};
 use diacraft_doc::{Document, Page, Section, Sheet};
 use diacraft_sheetxml::model::cost::element_bytes;
 use diacraft_sheetxml::model::{
-    Budget, CodecError, DecodeNote, MemBlobs, SHARE_ENTRY_BYTES, SHARED_REF_BYTES, URN, check_decodes, decode, decode_master, decode_page, encode,
-    encode_for_save, open_limits,
+    Budget, CodecError, DecodeNote, MemBlobs, SHARE_ENTRY_BYTES, SHARED_REF_BYTES, URN, decode, decode_master, decode_page, encode, open_limits,
 };
+use diacraft_sheetxml::test_support::{check_decodes, encode_for_save};
 
-use super::model_util::native_limits;
+use crate::model::model_util::native_limits;
+use crate::support::status_kib;
 
 const HUGE: u64 = 1 << 40;
 const D: &str = "diacraft";
@@ -19,15 +19,6 @@ const D: &str = "diacraft";
 // ------------------------------------------------------------------------------------------------------------------------------- what it costs, measured
 
 const KIND: &str = "SHEETXML_SHARE_KIND";
-
-/// A line of `/proc/self/status`, in kibibytes.
-fn status_kib(key: &str) -> u64 {
-    let text = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
-    text.lines()
-        .find_map(|l| l.strip_prefix(key))
-        .and_then(|rest| rest.trim_start_matches(':').split_whitespace().next().and_then(|n| n.parse().ok()))
-        .unwrap_or(0)
-}
 
 fn page_text(root_attrs: &str, inner: &str) -> String {
     format!("<{D}:page xmlns:{D}=\"{URN}\"{root_attrs} id=\"1\">{inner}</{D}:page>")
@@ -307,7 +298,7 @@ fn the_unknown_content_of_a_shared_unit_is_counted_each_time_it_is_read() {
 
 #[test]
 fn the_unknown_count_of_a_shared_unit_takes_no_attribute_left_by_the_element_before_it() {
-    // The review's case: an `ext` with two attributes nobody reads, before a section that three shapes hold. What the `ext` left is its own to count (two), and not
+    // The case: an `ext` with two attributes nobody reads, before a section that three shapes hold. What the `ext` left is its own to count (two), and not
     // the section's: a section that counted it would give each shape that holds the same section two more.
     let section = format!("<{D}:Section N=\"User\"><{D}:Row N=\"r\"><{D}:Cell N=\"Value\" V=\"1\"/></{D}:Row></{D}:Section>");
     let inner = format!(
@@ -936,7 +927,7 @@ fn share_child() {
 fn measured(kind: &str, n: usize) -> (u64, u64) {
     let exe = std::env::current_exe().unwrap();
     let out = std::process::Command::new(exe)
-        .args(["--exact", "model_share::share_child", "--ignored", "--nocapture", "--test-threads=1"])
+        .args(["--exact", "model::share::model_share::share_child", "--ignored", "--nocapture", "--test-threads=1"])
         .env(KIND, format!("{kind}:{n}"))
         .output()
         .unwrap();
@@ -993,7 +984,7 @@ proptest::proptest! {
 
 #[test]
 fn the_floor_of_a_drawing_of_the_usual_shapes_is_most_of_what_the_open_charges() {
-    let doc = super::model_capacity::drawing("typical", 300, 3);
+    let doc = crate::model::save::model_capacity::drawing("typical", 300, 3);
     let (floor, charged) = (diacraft_sheetxml::model::held_bytes(&doc), charged_held(&doc));
     assert!(floor <= charged && floor * 10 >= charged * 5, "a floor of {floor} against {charged}");
     assert_eq!(diacraft_sheetxml::model::held_bytes(&Document::empty()), 0, "a document of nothing writes no sheet, and the floor counts none");
@@ -1159,7 +1150,7 @@ fn the_fingerprint_the_spec_gives_for_its_vector_is_the_one_the_encoder_writes_a
     let at = text.find("fp=\"").expect("a fingerprint is written") + 4;
     let fp = &text[at..at + 16];
     println!("VECTOR page: {text}");
-    let spec = include_str!("../../../../docs/diacraft-format.md");
+    let spec = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/diacraft-format.md"));
     assert!(spec.contains(&format!("fp=\"{fp}\"")), "the spec's vector gives another fingerprint than the encoder's {fp}: {text}");
     // A reader that finds the same text accepts the name, and one that finds the unit edited does not.
     let ok = read_of(&inner_of(&text)).expect("opens");

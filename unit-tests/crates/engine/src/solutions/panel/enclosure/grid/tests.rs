@@ -1,3 +1,6 @@
+use super::*;
+
+use super::super::tests::grid;
 
 fn near(a: P, b: P) -> bool {
     (a.0 - b.0).abs() < 1e-9 && (a.1 - b.1).abs() < 1e-9
@@ -21,4 +24,3 @@ fn a_box_twice_as_large_has_spaces_twice_as_far_apart() {
     (g.width, g.height) = (g.width * 2.0, g.height * 2.0);
     assert!(near(g.middle(1), (2.12, g.height - 2.12)));
 }
-

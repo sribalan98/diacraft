@@ -1,3 +1,19 @@
+//! The window commands of the Data tab and the External Data window: shape data, data graphics, linking and refresh.
+
+use diacraft_engine::Result;
+use serde_json::{Map, Value};
+
+use super::{bad, flag, number, optional_text, text};
+use crate::app::DiacraftApp;
+
+impl DiacraftApp {
+    /// Whether the data command `id` can run now, and if not why; `None` for an id of another area.
+    pub(super) fn data_enabled(&self, id: &str) -> Option<std::result::Result<(), String>> {
+        Some(match id {
+            // Quick Import and the Data Selector end in `data.import`, which needs a drawing and nothing else.
+            "window.quickImport" | "window.dataSelector" | "window.externalData"
+            // Edit Item opens on a data graphic of the drawing, which the command names.
+            | "window.dataGraphicItem" => self.drawing_verdict(),
             // The Shape Data dialog sends `shapedata.define` for the one shape selected.
             "window.defineShapeData" => self.define_data_enabled(),
             "window.dataField" => self.command_enabled("data_graphic.field"),
@@ -8,10 +24,11 @@
             "window.renameDataGraphic" => self.command_enabled("data_graphic.rename"),
             "window.newDataGraphic" | "window.editDataGraphic" => self.data_graphic_edit_verdict(id),
             "window.addShapeDataSet" => self.command_enabled("shapedata.set_add"),
+            "window.deleteShapeDataSet" => self.delete_shape_data_set_verdict(),
             "window.askShapeData" => self.command_enabled("shapedata.set"),
-            // Link Data needs a data set, Link to Selected Shapes shapes too, and Unlink from Row a linked shape selected (`link_data_wizard.rs`).
+            // Link Data needs a data set, Link to Selected Shapes shapes too, and Unlink from Row a linked shape selected (`features/data/link_wizard.rs`).
             "window.linkData" => self.link_data_enabled(),
-            // Refresh All and Refresh Data need a data set, Configure Refresh too, Autolink After Refresh a drawing, and Select Matching Row the engine's `data.resolve` (`refresh_data.rs`).
+            // Refresh All and Refresh Data need a data set, Configure Refresh too, Autolink After Refresh a drawing, and Select Matching Row the engine's `data.resolve` (`features/data/refresh.rs`).
             "window.refreshAll" | "window.refreshData" => self.refresh_enabled(),
             "window.configureRefresh" => self.configure_refresh_enabled(),
             "window.autolinkAfterRefresh" => self.autolink_after_refresh_enabled(),
@@ -26,14 +43,29 @@
             | "window.showLinkedShapes"
             | "window.renameDataSet"
             | "window.sourceProperties" => self.external_data_row_verdict(id),
+            _ => return None,
+        })
+    }
+
+    /// Whether `window.deleteShapeDataSet` can run: the drawing has a shape data set.
+    fn delete_shape_data_set_verdict(&self) -> std::result::Result<(), String> {
         self.command_enabled("shapedata.set_delete")?;
         let any = self.session.document().is_some_and(|doc| !doc.shape_data_sets.sets.is_empty());
         if any { Ok(()) } else { Err("the drawing has no shape data sets".to_owned()) }
     }
+
+    /// Runs the command `id` of the data sets: import, the External Data window, linking and refresh; `None` for an id of another area.
+    pub(super) fn data_command(&mut self, id: &str, p: &Map<String, Value>) -> Result<Option<Value>> {
+        match id {
+            "window.quickImport" | "window.dataSelector" => self.data_import_command(id, flag(id, p, "close")?.unwrap_or(false)),
+            "window.linkData" => self.link_data_command(p)?,
+            "window.refreshAll" => return self.refresh_all_command().map(Some),
             "window.refreshData" => self.refresh_data_command(p)?,
             "window.configureRefresh" => self.configure_refresh_command(p)?,
             "window.autolinkAfterRefresh" => self.autolink_after_refresh_command(p)?,
             "window.selectMatchingRow" => self.select_matching_row_command(p)?,
+            "window.linkRow" => return self.link_row_command(p).map(Some),
+            "window.unlinkFromRow" => return self.unlink_from_row().map(Some),
             "window.externalData" => self.external_data_command(flag(id, p, "shown")?, optional_text(id, p, "dock")?)?,
             "window.externalDataArrange"
             | "window.showLinkedRow"
@@ -42,6 +74,14 @@
             | "window.showLinkedShapes"
             | "window.renameDataSet"
             | "window.sourceProperties" => self.external_data_row_command(id, p)?,
+            _ => return Ok(None),
+        }
+        Ok(Some(self.window_state()))
+    }
+
+    /// Runs the command `id` of data graphics and shape data; `None` for an id of another area.
+    pub(super) fn data_graphic_command(&mut self, id: &str, p: &Map<String, Value>) -> Result<Option<Value>> {
+        match id {
             "window.dataGraphicItem" => self.data_graphic_item_command(p)?,
             "window.newDataGraphic" | "window.editDataGraphic" => {
                 self.data_graphic_edit_command(id, flag(id, p, "close")?.unwrap_or(false), optional_text(id, p, "name")?)?
@@ -102,3 +142,8 @@
                     self.delete_data_graphic_command(text(id, p, "name")?)?;
                 }
             }
+            _ => return Ok(None),
+        }
+        Ok(Some(self.window_state()))
+    }
+}

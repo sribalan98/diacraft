@@ -1,4 +1,4 @@
-//! GATE1622-CROSS-FONTNAME at the crate level (regression of the held paragraph values): the face a paragraph's style names by `style:font-name` is written as a face the part declares,
+//! At the crate level (regression of the held paragraph values): the face a paragraph's style names by `style:font-name` is written as a face the part declares,
 //! whatever came of the model's table of fonts in between. The paragraph's text properties are held as the file stated them while the cells they rest on are as they were, and the name in them is the
 //! declaration's own (`Mono1`), which the table must still hold: a table that lost the declaration (a file another program rewrote, a text brought from another drawing) wrote the name undeclared, and
 //! LibreOffice drew the text in its fallback face. Now the name is the one of the declared face of **the family the paragraph's own text is in**, as the cells say it, and a name that is declared, or
@@ -12,8 +12,8 @@ use std::sync::Arc;
 use diacraft_doc::FaceName;
 use diacraft_odg::{Limits, WriteOptions, read, write_with};
 
-use crate::drawing::Drawing;
-use crate::visit_styles::{part, source_of, through_codec};
+use crate::support::drawing::Drawing;
+use crate::write::model::shapes_as_read::visit_styles::{part, source_of, through_codec};
 
 /// Four faces: two families, the second declared three times under three names.
 const FACES: &str = concat!(
@@ -83,7 +83,7 @@ fn a_graphic_style_selects_the_exact_face_name_for_each_script() {
     use diacraft_doc::{Cell, CellAddr, RowKey, Value};
 
     let style = r##"<style:style style:name="gr1" style:family="graphic"><style:text-properties style:font-name="Body" style:font-name-asian="Body" style:font-name-complex="Body" fo:color="#AABBCC"/></style:style>"##;
-    let mut drawing = Drawing::a4().auto(style).page(&crate::visit_styles::rect("gr1"));
+    let mut drawing = Drawing::a4().auto(style).page(&crate::write::model::shapes_as_read::visit_styles::rect("gr1"));
     drawing.fonts =
         r#"<style:font-face style:name="Body" svg:font-family="First"/><style:font-face style:name="body" svg:font-family="Second"/>"#.to_owned();
     let (doc, _) = drawing.read();

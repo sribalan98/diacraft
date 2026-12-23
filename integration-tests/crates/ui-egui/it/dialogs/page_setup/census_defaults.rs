@@ -1,5 +1,4 @@
-//! A new blank US drawing's Layout and Routing tab and Spacing dialog against the UI census (the Kilo seeds
-//!). The drawing is made with `file.new` in US units, because the gate runs with `LC_ALL=C`, which would make a metric drawing.
+//! A new blank US drawing's Layout and Routing tab and Spacing dialog. The drawing is made with `file.new` in US units, because the gate runs with `LC_ALL=C`, which would make a metric drawing.
 
 use diacraft_engine::Session;
 use diacraft_ui_egui::DiacraftApp;
@@ -46,7 +45,7 @@ fn words(pairs: &[(&str, &str)]) -> Vec<(String, String)> {
     pairs.iter().map(|(x, y)| ((*x).to_owned(), (*y).to_owned())).collect()
 }
 
-/// The tab on a new blank US drawing shows the census's values.
+/// The tab on a new blank US drawing shows the values the spec gives.
 #[test]
 fn a_new_us_drawing_shows_the_census_layout_and_routing_values() {
     let mut w = new_us_drawing();
@@ -68,7 +67,7 @@ fn a_new_us_drawing_shows_the_census_layout_and_routing_values() {
     assert_eq!(w.state().ui_panics(), 0);
 }
 
-/// Enable connector splitting is ticked on a new blank US drawing, and its page writes `PageShapeSplit` 1 (the owner's ruling, 2026-11-29).
+/// Enable connector splitting is ticked on a new blank US drawing, and its page writes `PageShapeSplit` 1.
 #[test]
 fn a_new_us_drawing_ticks_enable_connector_splitting() {
     let mut w = new_us_drawing();
@@ -76,7 +75,7 @@ fn a_new_us_drawing_ticks_enable_connector_splitting() {
     assert_eq!(tab(&w)["other"]["split"], true, "Enable connector splitting is ticked");
 }
 
-/// The Spacing dialog of a new blank US drawing shows the census's four pairs.
+/// The Spacing dialog of a new blank US drawing shows the four pairs the spec gives.
 #[test]
 fn a_new_us_drawings_spacing_dialog_shows_the_census_values() {
     let mut w = new_us_drawing();

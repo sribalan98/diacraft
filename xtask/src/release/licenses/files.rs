@@ -19,7 +19,22 @@ const NESTED_DEPTH: usize = 6;
 const MOST_ENTRIES: usize = 50_000;
 
 /// Folders of a crate that are not compiled into a program.
-const SKIPPED_DIRS: &[&str] = &["target", ".git", ".github", "node_modules", "tests", "test", "benches", "examples", "docs", "doc", "fuzz"];
+const SKIPPED_DIRS: &[&str] = &[
+    "target",
+    ".git",
+    ".github",
+    "node_modules",
+    "tests",
+    "test",
+    "unit-tests",
+    "integration-tests",
+    "kani-tests",
+    "benches",
+    "examples",
+    "docs",
+    "doc",
+    "fuzz",
+];
 
 /// Extensions that make a file source code or data and not a licence, whatever its name (`src/copying.rs`).
 const NOT_TEXT: &[&str] =

@@ -1,3 +1,6 @@
+//! Kani proof of what a walk of a section is charged ([`SectionCost::walk`]), for every count: 64 and six fifths, rounded up, of a sum (the cells,
+//! three for each step and one for each 512 of the curve work). Six times the sum stops at `u64::MAX` before the fifths are taken.
+
 use super::*;
 
 /// Counts of this target's usize width. The multiplication saturates *before* the fifths

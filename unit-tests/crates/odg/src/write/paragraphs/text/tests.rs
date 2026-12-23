@@ -1,3 +1,6 @@
+use super::*;
+use diacraft_doc::{Cell, CellName, Row, Section, Value};
+use diacraft_doc::{Text, TextPart};
 
 const BOLD: &[(&str, f64)] = &[("Style", 1.0), ("Size", 0.25)];
 const ITALIC: &[(&str, f64)] = &[("Style", 2.0), ("Size", 0.25)];
@@ -24,22 +27,6 @@ fn a_refreshed_field_is_its_own_tags_around_the_new_characters() {
 fn chars(s: &str) -> TextPart {
     TextPart::Chars(Arc::from(s))
 }
-/// The walks of every family's index are what a save is charged at the end of its part: the walks of the families add, and a family never walked adds none.
-#[test]
-fn the_walks_of_every_family_s_index_add_up_for_the_save() {
-    let mut texts = TextStyles::default();
-    assert_eq!(texts.index_walks(), 0, "no index, no walk");
-    for (family, keys) in [(Fam::Paragraph, 3usize), (Fam::Text, 7), (Fam::Graphic, 11)] {
-        let mut index = StyleKeys::new((0..keys).map(|k| (format!("key{k}"), k)).collect());
-        if family != Fam::Graphic {
-            index.retain(|_, place| *place != 0);
-            index.retain(|_, _| true);
-        }
-        texts.index.insert(family, index);
-    }
-    // Paragraph: 3 + 2; text: 7 + 6; graphic: never walked.
-    assert_eq!(texts.index_walks(), 3 + 2 + 7 + 6);
-}
 
 #[test]
 fn the_paragraphs_written_are_read_back_and_must_read_as_the_text_the_model_has() {
@@ -62,6 +49,7 @@ fn the_paragraphs_written_are_read_back_and_must_read_as_the_text_the_model_has(
     assert!(why(check(9, vec![(0, "x".into())])).contains("not in the part"));
 }
 
+/// The check of the paragraphs written, each by itself: a `text:p` that is the child of a list and not of a list
 /// item is refused (the reader skips it), and a paragraph put in must name the paragraph style the writer named for it.
 #[test]
 fn a_paragraph_in_a_list_that_is_no_items_child_and_a_paragraph_with_another_style_are_refused() {
@@ -224,6 +212,7 @@ fn text_is_written_as_writes_it_and_reads_back_as_it_was() {
 
 #[test]
 fn a_count_of_spaces_is_clamped_as_the_reader_clamps_it_and_never_built_past_what_the_model_says() {
+    // `text:c` was parsed up to a million and a string of that many characters built for each element.
     let ns = |n: &str| -> Option<&'static str> { Some(local_name(n.split_once(':')?.1)) };
     let content = r#"a<text:s text:c="999999"/>b<text:s text:c="0"/><text:s text:c="-4"/><text:s/>"#;
     let (tokens, _) = tokenize(content.as_bytes(), 0, content.len(), &ns).unwrap();
@@ -253,6 +242,7 @@ fn a_count_of_spaces_is_clamped_as_the_reader_clamps_it_and_never_built_past_wha
 #[test]
 fn the_tokens_of_an_element_name_its_bytes_and_the_reading_gives_the_offset_it_stands_at() {
     let ns = |n: &str| -> Option<&'static str> { Some(local_name(n.split_once(':')?.1)) };
+    let content = "a <t:bookmark t:name=\"B\"/> b<t:title>T&amp;U</t:title><t:reference-mark t:name=\"r\"></t:reference-mark><t:soft-page-break/>";
     let (tokens, structure) = tokenize(content.as_bytes(), 0, content.len(), &ns).unwrap();
     assert!(structure);
     let at = |needle: &str| content.find(needle).unwrap();
@@ -305,6 +295,9 @@ fn the_tokens_of_an_element_name_its_bytes_and_the_reading_gives_the_offset_it_s
     let (tokens, _) = tokenize(content.as_bytes(), 0, content.len(), &ns).unwrap();
     let [Token::Mark { bytes }, Token::Field { bytes: field, chars, .. }] = tokens.as_slice() else { panic!("{tokens:?}") };
     assert_eq!((*bytes, *field, chars.len()), ((0, mark.len()), (mark.len(), content.len()), 0));
+    for content in
+        ["<t:title><t:span>x</t:span></t:title>", "<t:bookmark>x</t:bookmark>", "</t:bookmark>", "</t:title>", "<t:bookmark t:name=\"a", "<t:title>x"]
+    {
         assert!(tokenize(content.as_bytes(), 0, content.len(), &ns).is_none(), "{content}");
     }
 }
@@ -352,7 +345,7 @@ fn an_edit_in_place_leaves_the_white_space_after_it_read_as_it_was() {
     );
 }
 
-/// The milestone-1 rerun's item 3: an edit in place that reaches the paragraph's last character takes the white space the reader dropped at the paragraph's end with it
+/// An edit in place that reaches the paragraph's last character takes the white space the reader dropped at the paragraph's end with it
 /// (what a span held after its last character stayed after the new text); an edit that stops before it, and one with anything after the node but the ends of spans,
 /// leave it. A space that ends the paragraph is a character of the model and goes only when the edit takes it.
 #[test]
@@ -370,6 +363,7 @@ fn an_edit_in_place_that_reaches_the_paragraphs_last_character_takes_the_white_s
     assert_eq!(try_edit(span, "Hello", "Help"), Some((11, 14, "p".to_owned())), "the last characters: the line feed goes with them");
     assert_eq!(try_edit(span, "Hello", "Hello!"), Some((13, 14, "!".to_owned())), "text typed at the end: the line feed is where it goes");
     assert_eq!(try_edit(span, "Hello", "Hell"), Some((12, 14, String::new())), "the last character taken out");
+    assert_eq!(try_edit(span, "Hello", "Jello"), Some((8, 9, "J".to_owned())), "an edit that stops before the last character leaves the line feed");
     // A run of two spans, the last one's space: the same, in the last.
     let two = "<t:span>Hello</t:span><t:span> there\n</t:span>";
     assert_eq!(try_edit(two, "Hello there", "Hello you"), Some((31, 37, "you".to_owned())), "the last span's node to its end");
@@ -382,6 +376,7 @@ fn an_edit_in_place_that_reaches_the_paragraphs_last_character_takes_the_white_s
     assert_eq!(try_edit(spaced, "Hello ", "World "), Some((8, 13, "World".to_owned())));
     assert_eq!(try_edit(spaced, "Hello ", "World"), Some((8, 14, "World".to_owned())), "the whole text, its space with it");
     assert_eq!(try_edit(spaced, "Hello ", "Hello !"), Some((14, 14, "!".to_owned())), "typed after the space");
+    assert_eq!(try_edit(spaced, "Hello ", "Hello"), None, "the space alone taken out puts nothing after the word: the paragraph is written whole");
     // A paragraph whose last node holds no white space at its end is unchanged by it.
     assert_eq!(try_edit("<t:span>Hello</t:span>", "Hello", "World"), Some((8, 13, "World".to_owned())));
 }
@@ -423,6 +418,9 @@ fn where_a_tag_and_an_end_tag_end_is_told_by_quotes_and_by_the_name() {
     // An end tag is `</`, the name and `>` at once.
     assert_eq!(end_tag_after(b"</t:a>", 0, "t:a"), Some(6));
     assert_eq!(end_tag_after(b"xx</t:a>yy", 2, "t:a"), Some(8));
+    for (bytes, name) in
+        [(&b"</t:a >"[..], "t:a"), (b"</t:b>", "t:a"), (b"xxt:a>", "t:a"), (b"<t:a>", "t:a"), (b"</t:a", "t:a"), (b"</t:aa>", "t:a"), (b"", "t:a")]
+    {
         assert_eq!(end_tag_after(bytes, 0, name), None, "{}", String::from_utf8_lossy(bytes));
     }
     assert_eq!(end_tag_after(b"</t:a>", 9, "t:a"), None, "a start past the end");
@@ -462,20 +460,29 @@ fn shape(parts: Vec<TextPart>, characters: &[(u32, &[(&str, f64)])], paragraphs:
     }
     s
 }
+
 #[test]
 fn a_text_that_is_the_same_by_the_cells_of_its_rows_is_no_edit_whatever_the_ix_of_the_rows_are() {
     let a = shape(vec![chars("ab"), TextPart::Cp(1), chars("cd")], &[(0, &[]), (1, BOLD)], &[]);
     let same = shape(vec![chars("ab"), TextPart::Cp(7), chars("cd")], &[(0, &[]), (7, BOLD)], &[]);
     assert!(
+        text_edit(&a, &same, &runs::fixtures::no_palette, &mut 0, &mut runs::fixtures::all_the_room()).unwrap().is_none(),
         "the engine numbers the rows of a text anew when it formats part of it"
     );
     // The same characters under rows whose cells differ are an edit; so is a change of a cell of a row the text uses.
     let other = shape(vec![chars("ab"), TextPart::Cp(1), chars("cd")], &[(0, &[]), (1, ITALIC)], &[]);
+    let edit = text_edit(&a, &other, &runs::fixtures::no_palette, &mut 0, &mut runs::fixtures::all_the_room()).unwrap().unwrap();
     assert_eq!(edit.steps, [Step::Edit { old: 0, new: 0 }]);
     // A row nothing in the text uses, changed to cells the old rows have none like, is a format with no character to carry it: refused, and not no edit. The
     // same rows renumbered, or the cells of a row it already had, are no change.
     let a = shape(vec![chars("ab")], &[(0, &[]), (5, BOLD)], &[]);
     let b = shape(vec![chars("ab")], &[(0, &[]), (5, ITALIC)], &[]);
+    assert!(text_edit(&a, &b, &runs::fixtures::no_palette, &mut 0, &mut runs::fixtures::all_the_room()).unwrap_err().contains("no character"));
+    let renumbered = shape(vec![chars("ab")], &[(0, &[]), (9, BOLD)], &[]);
+    assert!(text_edit(&a, &renumbered, &runs::fixtures::no_palette, &mut 0, &mut runs::fixtures::all_the_room()).unwrap().is_none());
+    let fewer = shape(vec![chars("ab")], &[(0, &[])], &[]);
+    assert!(
+        text_edit(&a, &fewer, &runs::fixtures::no_palette, &mut 0, &mut runs::fixtures::all_the_room()).unwrap().is_none(),
         "a row gone is no format with nothing to carry it"
     );
 }
@@ -484,12 +491,14 @@ fn a_text_that_is_the_same_by_the_cells_of_its_rows_is_no_edit_whatever_the_ix_o
 fn a_retype_inside_a_run_is_one_edited_paragraph_and_the_others_are_kept() {
     let old = shape(vec![chars("one\ntwo\nthree")], &[], &[]);
     let new = shape(vec![chars("one\ntwx\nthree")], &[], &[]);
+    let edit = text_edit(&old, &new, &runs::fixtures::no_palette, &mut 0, &mut runs::fixtures::all_the_room()).unwrap().unwrap();
     assert_eq!(edit.steps, [Step::Keep { old: 0, new: 0 }, Step::Edit { old: 1, new: 1 }, Step::Keep { old: 2, new: 2 }]);
     assert_eq!(edit.written(), [(1, "twx".to_owned())]);
     assert!(edit.old[0].chars.is_empty() && edit.new[2].chars.is_empty(), "what is kept is let go");
     assert!(edit.holds_text());
     // Nothing is text but an empty paragraph written: no text to hold.
     let blank = shape(vec![chars("one\n")], &[], &[]);
+    let edit = text_edit(&old, &blank, &runs::fixtures::no_palette, &mut 0, &mut runs::fixtures::all_the_room()).unwrap().unwrap();
     assert!(edit.steps.iter().any(|s| matches!(s, Step::Remove { .. })));
 }
 
@@ -497,8 +506,10 @@ fn a_retype_inside_a_run_is_one_edited_paragraph_and_the_others_are_kept() {
 fn a_paragraph_added_or_taken_away_is_an_insert_or_a_remove() {
     let old = shape(vec![chars("a\nc")], &[], &[]);
     let more = shape(vec![chars("a\nb\nc")], &[], &[]);
+    let edit = text_edit(&old, &more, &runs::fixtures::no_palette, &mut 0, &mut runs::fixtures::all_the_room()).unwrap().unwrap();
     assert_eq!(edit.steps, [Step::Keep { old: 0, new: 0 }, Step::Insert { new: 1 }, Step::Keep { old: 1, new: 2 }]);
     assert_eq!(edit.written(), [(1, "b".to_owned())]);
+    let edit = text_edit(&more, &old, &runs::fixtures::no_palette, &mut 0, &mut runs::fixtures::all_the_room()).unwrap().unwrap();
     assert_eq!(edit.steps, [Step::Keep { old: 0, new: 0 }, Step::Remove { old: 1 }, Step::Keep { old: 2, new: 1 }]);
     assert!(edit.written().is_empty() && !edit.holds_text());
 }
@@ -508,6 +519,8 @@ fn a_row_in_force_holds_across_paragraphs_and_the_last_pp_before_a_paragraph_s_e
     // `cp` 1 holds from the start to the end of both paragraphs: both are one run of the bold row.
     let s = shape(vec![TextPart::Cp(1), chars("ab\ncd")], &[(0, &[]), (1, BOLD)], &[]);
     let views = {
+        let (mut c, mut p) =
+            (Rows::of(&s.sheet, false, &runs::fixtures::no_palette, &mut 0), Rows::of(&s.sheet, true, &runs::fixtures::no_palette, &mut 0));
         runs::views(s.text.as_ref(), &mut c, &mut p, &mut 0).unwrap()
     };
     assert_eq!(views.len(), 2);
@@ -519,12 +532,16 @@ fn a_row_in_force_holds_across_paragraphs_and_the_last_pp_before_a_paragraph_s_e
     let aligned: &[(&str, f64)] = &[("HorzAlign", 1.0)];
     let s = shape(vec![chars("ab"), TextPart::Pp(1), chars("\ncd")], &[], &[(0, &[]), (1, aligned)]);
     let views = {
+        let (mut c, mut p) =
+            (Rows::of(&s.sheet, false, &runs::fixtures::no_palette, &mut 0), Rows::of(&s.sheet, true, &runs::fixtures::no_palette, &mut 0));
         runs::views(s.text.as_ref(), &mut c, &mut p, &mut 0).unwrap()
     };
     assert!(views.iter().all(|v| v.pp.as_deref().is_some_and(|p| p.key.contains("HorzAlign"))));
     // A text with no marker has row 0, and no style when row 0 has no cell.
     let plain = shape(vec![chars("ab")], &[(0, &[])], &[]);
     let views = {
+        let (mut c, mut p) =
+            (Rows::of(&plain.sheet, false, &runs::fixtures::no_palette, &mut 0), Rows::of(&plain.sheet, true, &runs::fixtures::no_palette, &mut 0));
         runs::views(plain.text.as_ref(), &mut c, &mut p, &mut 0).unwrap()
     };
     assert!(views[0].runs.is_empty() && views[0].pp.is_none());
@@ -533,6 +550,7 @@ fn a_row_in_force_holds_across_paragraphs_and_the_last_pp_before_a_paragraph_s_e
 #[test]
 fn what_the_writer_does_not_write_is_refused_in_words() {
     let ok = shape(vec![chars("ab")], &[], &[]);
+    let words = |new: Shape| text_edit(&ok, &new, &runs::fixtures::no_palette, &mut 0, &mut runs::fixtures::all_the_room()).unwrap_err();
     assert!(words(shape(vec![TextPart::Tp(0), chars("ab")], &[], &[])).contains("tab stop marker"));
     assert!(words(shape(vec![TextPart::Cp(0), chars("x")], &[(0, &[("Locale", 3.0)])], &[])).contains("no attribute of a text style"));
     assert!(words(shape(vec![TextPart::Pp(0), chars("x")], &[], &[(0, &[("Tabs", 3.0)])])).contains("no attribute of a paragraph style"));
@@ -545,12 +563,22 @@ fn what_the_writer_does_not_write_is_refused_in_words() {
         let row = Arc::make_mut(section.rows.get_mut(0).unwrap());
         row.cells.insert(CellName::new("Size"), Cell::read(Some("1/4"), Some("0.25"), None, None, &mut 1_000));
     }
+    let edit = text_edit(&ok, &formula, &runs::fixtures::no_palette, &mut 0, &mut runs::fixtures::all_the_room()).unwrap().unwrap();
     assert!(edit.new[0].runs.iter().any(|r| r.props.as_ref().is_some_and(|p| p.key.contains("Size=0.25"))), "{edit:?}");
     // A text of more than 16 MiB, and of more paragraphs than a retext holds.
     let big = shape(vec![TextPart::Chars(Arc::from("x".repeat(MOST_EDITED_TEXT + 1)))], &[], &[]);
+    assert!(text_edit(&ok, &big, &runs::fixtures::no_palette, &mut 0, &mut runs::fixtures::all_the_room()).unwrap_err().contains("16 MiB"));
+    let lines = shape(vec![TextPart::Chars(Arc::from("\n".repeat(runs::MOST_PARAGRAPHS)))], &[], &[]);
+    assert!(
+        text_edit(&ok, &lines, &runs::fixtures::no_palette, &mut 0, &mut runs::fixtures::all_the_room())
+            .unwrap_err()
+            .contains("2,000,000 paragraphs")
+    );
     // The cells a row's attributes are written from: bold, italic, underline, strike, size, colour.
     let cells: &[(&str, f64)] = &[("Style", 7.0), ("Size", 14.0 / 72.0), ("Strikethru", 1.0), ("DblUnderline", 0.0), ("Case", 1.0)];
     let rich = shape(vec![TextPart::Cp(0), chars("x")], &[(0, cells)], &[]);
+    let (mut c, mut p) =
+        (Rows::of(&rich.sheet, false, &runs::fixtures::no_palette, &mut 0), Rows::of(&rich.sheet, true, &runs::fixtures::no_palette, &mut 0));
     let views = runs::views(rich.text.as_ref(), &mut c, &mut p, &mut 0).unwrap();
     let props = views[0].runs[0].props.clone().unwrap();
     let attrs: Vec<(String, String)> = props
@@ -641,6 +669,7 @@ fn a_range_that_is_not_in_the_text_is_a_fault_and_not_an_empty_piece() {
 }
 
 /// A paragraph of `chars` with runs `(start, end, key)`; a key that is empty is a run with no row.
+pub(super) fn paragraph(chars: &str, runs: &[(usize, usize, &str)]) -> View {
     let props = |key: &str| {
         (!key.is_empty()).then(|| {
             Arc::new(Props {
@@ -659,6 +688,7 @@ fn a_range_that_is_not_in_the_text_is_a_fault_and_not_an_empty_piece() {
         ..View::default()
     }
 }
+
 fn token(style: Option<&str>) -> Token {
     Token::SpanOpen { style: style.map(str::to_owned), at: 0 }
 }
@@ -731,6 +761,7 @@ fn the_style_of_each_run_of_n_and_4n_spans_is_found_in_steps_that_grow_with_n() 
     assert!((2_000..=2 * 2_000 + 2).contains(&large), "{large}");
     // Two runs that begin at one place are not a step back: the segment the first one stopped at is the second one's, and nothing is walked again (a step for the
     // segment passed over and a step for each looked at: 1 + 1 + 1 + 1).
+    let tokens = vec![token(Some("T0")), chars_token(1), Token::SpanClose { end: 0 }, token(Some("T1")), chars_token(1), Token::SpanClose { end: 0 }];
     let runs =
         [runs::Run { start: 0, end: 1, props: None }, runs::Run { start: 1, end: 2, props: None }, runs::Run { start: 1, end: 2, props: None }];
     let mut steps = 0u64;
@@ -758,4 +789,44 @@ fn the_style_a_row_has_is_the_first_one_a_span_names_for_it() {
         [("a".to_owned(), "T1".to_owned())],
         "the first of a row's, none for a run with no span's style, none for a row that writes nothing"
     );
+}
+
+/// The edit in the markup of a text whose line break at the end the data says (`was_in_data`), or did not say.
+fn in_markup(old: &Shape, new: &Shape, was_in_data: bool) -> Option<TextEdit> {
+    text_edit_in_markup(old, new, &runs::fixtures::no_palette, (&mut 0, &mut runs::fixtures::all_the_room()), was_in_data).unwrap()
+}
+
+#[test]
+fn the_markup_has_no_paragraph_for_a_line_break_typed_at_the_end_and_the_data_says_it() {
+    let of = |s: &str| shape(vec![chars(s)], &[], &[]);
+    // Typed after the words: every paragraph is kept, and the data changes alone.
+    let edit = in_markup(&of("a"), &of("a\n"), false).unwrap();
+    assert_eq!((edit.steps.as_slice(), edit.in_data), ([Step::Keep { old: 0, new: 0 }].as_slice(), true));
+    assert!(edit.written().is_empty() && !edit.holds_text());
+    // A second one is the empty line that is seen.
+    let edit = in_markup(&of("a\n"), &of("a\n\n"), true).unwrap();
+    assert_eq!((edit.steps.as_slice(), edit.in_data), ([Step::Keep { old: 0, new: 0 }, Step::Insert { new: 1 }].as_slice(), true));
+    // Taken away again; and no edit of the same text, said as it was.
+    let edit = in_markup(&of("a\n"), &of("a"), true).unwrap();
+    assert_eq!((edit.steps.as_slice(), edit.in_data), ([Step::Keep { old: 0, new: 0 }].as_slice(), false));
+    assert!(in_markup(&of("a\n"), &of("a\n"), true).is_none());
+    // Words typed into a text that the data says the end of.
+    let edit = in_markup(&of("a\n"), &of("b\n"), true).unwrap();
+    assert_eq!((edit.written(), edit.in_data), (vec![(0, "b".to_owned())], true));
+}
+
+#[test]
+fn an_empty_last_paragraph_of_the_file_a_line_with_a_look_of_its_own_and_a_text_of_no_character_are_not_left_out() {
+    let of = |s: &str| shape(vec![chars(s)], &[], &[]);
+    // The file has the paragraph: another program draws a line there, which stays.
+    let edit = in_markup(&of("a\n"), &of("b\n"), false).unwrap();
+    assert_eq!((edit.steps.as_slice(), edit.in_data), ([Step::Edit { old: 0, new: 0 }, Step::Keep { old: 1, new: 1 }].as_slice(), false));
+    // The line after the last line break has a paragraph row of its own.
+    let rows: &[(u32, &[(&str, f64)])] = &[(0, &[]), (1, &[("HorzAlign", 2.0)])];
+    let own = shape(vec![TextPart::Pp(0), chars("a\n"), TextPart::Pp(1)], &[], rows);
+    let edit = in_markup(&shape(vec![TextPart::Pp(0), chars("a")], &[], rows), &own, false).unwrap();
+    assert!(!edit.in_data && edit.new.len() == 2);
+    // Nothing but a line break: two empty paragraphs, which no character tells apart from one.
+    let edit = in_markup(&of("a"), &of("\n"), false).unwrap();
+    assert!(!edit.in_data && edit.new.len() == 2);
 }

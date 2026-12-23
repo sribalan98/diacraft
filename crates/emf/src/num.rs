@@ -28,6 +28,7 @@ impl TextCell {
     /// letters' tops, y down. Left and top are the floor of the corners' least x and y, right and bottom the ceiling of their greatest; a
     /// corner within 10⁻⁹ of a whole pixel counts as on it. Not clamped to the picture. A share whose product with the em is not a finite number
     /// counts as 0, and an edge past `i32` stops at it.
+    #[expect(clippy::cast_precision_loss, reason = "a piece's advance sum is far below 2^53")]
     pub(crate) fn bounds(self) -> [i32; 4] {
         let d = f64::from(self.unit);
         let em = f64::from(self.height.unsigned_abs()) * d;
@@ -53,6 +54,7 @@ impl TextCell {
 }
 
 /// `v` rounded half away from zero to a whole number, or `None` when it is not finite or lies past `limit` either way. Never wraps.
+#[expect(clippy::cast_possible_truncation, reason = "the rounded value is finite and its magnitude is checked to be at most i32::MAX")]
 pub(crate) fn round_within(v: f64, limit: f64) -> Option<i32> {
     if !v.is_finite() {
         return None;
@@ -79,7 +81,7 @@ pub(crate) fn over_channel(c: u8, a: u8, under: u8) -> u8 {
     u8::try_from((2 * sum + 255) / 510).unwrap_or(u8::MAX)
 }
 
-/// `c` laid over the opaque colour `under`: an opaque colour, each channel by [`over_channel`] (as amends it).
+/// `c` laid over the opaque colour `under`: an opaque colour, each channel by [`over_channel`] (as amended).
 pub(crate) fn over(c: Rgba, under: Rgba) -> Rgba {
     Rgba { r: over_channel(c.r, c.a, under.r), g: over_channel(c.g, c.a, under.g), b: over_channel(c.b, c.a, under.b), a: 255 }
 }
@@ -97,8 +99,6 @@ pub(crate) fn frame_edge(pixels: u32) -> i32 {
     i32::try_from(hundredths).unwrap_or(i32::MAX)
 }
 
-#[cfg(test)]
-pub(crate) fn split(total: usize, max: usize) -> Vec<usize> {
 /// The slot of the next object of a kind whose slots are `first` and `first + 1`: the other of the one in use, else `first`.
 pub(crate) fn next_slot(first: u32, current: Option<u32>) -> u32 {
     match current {
@@ -110,8 +110,8 @@ pub(crate) fn next_slot(first: u32, current: Option<u32>) -> u32 {
 /// The units of a run of text whose em is `em` whole twips: the twips to a unit, `d`, and the height of the run's font in those
 /// units, `h`.
 ///
-/// Up to [`MAX_TEXT_HEIGHT`] twips (12 pt) `d` is 1 and `h` is `em`, and so it is past [`MAX_LOW_TWIPS_PER_UNIT`] times that (1,200 pt), whose
-/// text is written as before the owner's ruling. Between, `d` is the smallest whole number from `low`, `em` over 240 rounded up, to 2 × `low` + 2
+/// Up to [`MAX_TEXT_HEIGHT`] twips (12 pt) `d` is 1 and `h` is `em`, and so it is past [`MAX_LOW_TWIPS_PER_UNIT`] times that (1,200 pt), where
+/// the run keeps twips as a run of 12 pt does. Between, `d` is the smallest whole number from `low`, `em` over 240 rounded up, to 2 × `low` + 2
 /// that divides `em`, so that `h` × `d` is `em` and the size is exact, or `low` when none does. `h` is `em` / `d` rounded half away from zero and
 /// is never above 240.
 pub(crate) fn text_units(em: i32) -> (i32, i32) {
@@ -127,6 +127,7 @@ pub(crate) fn text_units(em: i32) -> (i32, i32) {
 
 /// `v` pixels taken to a whole pixel by `to` (the floor or the ceiling), `v` counting as whole within 10⁻⁹ of a whole number, and within
 /// `i32`; 0 for a value that is not a number.
+#[expect(clippy::cast_possible_truncation, reason = "the value is clamped to i32::MIN to i32::MAX")]
 fn pixel_edge(v: f64, to: fn(f64) -> f64) -> i32 {
     let near = v.round();
     let v = if (v - near).abs() <= 1.0e-9 { near } else { v };
@@ -151,10 +152,9 @@ pub(crate) fn advances(places: &[i32], end: i32) -> Vec<i32> {
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-}
+#[path = "../../../unit-tests/crates/emf/src/num/tests.rs"]
+mod tests;
 
 #[cfg(kani)]
+#[path = "../../../kani-tests/crates/emf/src/num/kani_proofs.rs"]
 mod kani_proofs;

@@ -1,18 +1,18 @@
 //! The filled diamond and what a connector that uses it does (DD18).
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use diacraft_doc::{CellAddr, Document, FormulaSlot, Master, Owner, Resolver, SheetRef};
 use diacraft_render::{Renderer, View};
 
-use super::super::*;
 use crate::Session;
 use crate::draw;
+use crate::stencil::*;
 
 /// The side of the diamond's alignment box, `h`.
 const H: f64 = 0.05;
 
 /// A connector master of the tests: a solid line whose begin is the filled diamond, as UML composition's will be.
 static COMPOSITION_MORE: More = More { dress: None, hidden: false, brings: &["line-end.filled-diamond"] };
+
 static COMPOSITION: MasterSpec = MasterSpec {
     id: "t.composition",
     name: "Test Composition",
@@ -123,7 +123,7 @@ fn the_filled_diamond_is_a_line_end_pattern_pointing_right_with_its_pin_on_its_t
 #[test]
 fn only_the_hidden_line_ends_hold_a_pattern_flag_and_every_other_master_holds_none() {
     // A master is a line end only when its flags say so; a drawing that holds a master of the catalogue must not find a stencil figure used as a line end.
-    // A master its family declares a pattern holds that pattern's flag (the garden tiles, the pattern stencils, held by its family's tests).
+    // A master its family declares a pattern holds that pattern's flag (the garden tiles and the pattern stencils, held by its family's tests).
     for spec in all_masters() {
         let mut doc = Document::new_blank();
         let id = ensure_master(&mut doc, spec).unwrap();
@@ -165,6 +165,11 @@ fn a_connector_whose_begin_names_the_filled_diamond_brings_the_master_into_the_d
 }
 
 #[test]
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "a place on the page at 200 pixels to the inch is not negative and fits usize"
+)]
 fn a_dropped_connector_draws_the_filled_diamond_at_its_begin_pointing_out_of_the_line() {
     // The composition and V18 together, as the engine puts them: the connector is dropped, and its begin shows a diamond 20 box heights long (0.2 inch at the blank
     // document's weight of 0.01 inch), 0.1 inch across, whose tip is the begin point. A plain line there is 0.01 inch wide.
@@ -207,7 +212,7 @@ fn a_dropped_connector_draws_the_filled_diamond_at_its_begin_pointing_out_of_the
 fn a_dropped_connector_with_the_filled_diamond_is_saved_as_an_odg_with_the_diamonds_marker_and_reads_back_with_its_use() {
     // The engine's copy of a new connector for an `.odg` keeps the `USE` of its custom end (it holds the end as a constant of the number otherwise), so that the writer knows the master
     // by its name and writes the diamond's marker, and a file read again still draws the line from its master and not as number 4.
-    use super::super::flowchart_tests::{Dir, render as render_session, run};
+    use crate::stencil::flowchart_tests::{Dir, render as render_session, run};
     let mut doc = Document::new_blank();
     let page = doc.pages.get(0).unwrap().id;
     draw::drop_shape(&mut doc, page, &COMPOSITION, 3.0, 4.0).unwrap();
@@ -250,7 +255,7 @@ fn a_dropped_connector_with_the_filled_diamond_is_saved_as_an_odg_with_the_diamo
 /// another program (what the marker draws there is the thing to see).
 #[test]
 fn the_odg_of_a_dropped_composition_can_be_written_to_look_at() {
-    use super::super::flowchart_tests::{Dir, run};
+    use crate::stencil::flowchart_tests::{Dir, run};
     let mut doc = Document::new_blank();
     let page = doc.pages.get(0).unwrap().id;
     let info = draw::drop_shape(&mut doc, page, &COMPOSITION, 3.0, 4.0).unwrap();

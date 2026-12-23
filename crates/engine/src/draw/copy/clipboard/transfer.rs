@@ -1,14 +1,12 @@
-//! Moving or copying shapes to another page of the drawing (`shape.transfer_page`).
+//! Moving or copying shapes to another page of the drawing (`shape.transfer_page`, `docs/commands/clipboard.md` "Moving shapes to another page"): a
+//! copy and a paste that leave the clipboard alone and, for a move, the removal a cut makes, in one undo step. It takes what Copy and Cut take: a
+//! container's members, a shape's callouts and data graphics, and a list of lanes' frame. A
+//! move a lock refuses changes nothing.
 //!
-//! A transfer is a copy and a paste that leave the clipboard alone, and, for a move, the removal a cut makes of the originals; the command makes them one undo step. What leaves the
-//! page is what Copy and Cut take: the shapes named with all inside them, a container with its members, a shape with the callouts tied to it
-//! and the data graphics that show it, and a list of lanes with its frame. A move is refused in words, with nothing changed, when a lock keeps any of what it would take.
-//!
-//! The paste ([`PasteRoute::Transfer`]) keeps the shapes at their place on paper whatever the drawing scales of the two pages ([`scale_between`]): they go as one, the middle of their
-//! pins to where it is as far from the page's corner on paper, with their sizes and the distances between them as they are in drawing units ([`on_paper`]), so a container still holds
-//! its members. It carries the layers by name ([`carry_layers`]), gives a picture a relationship of its own on the new page ([`unbind_page_relationships`]) and moves the comments of a
-//! move ([`bring_comments`]). It does not arrange the copies in the page's containers and lists. The glue between shapes that travel together stays; a connector left behind loses the
-//! end that was glued to a shape that went.
+//! The paste ([`PasteRoute::Transfer`]) keeps the shapes at their place on paper whatever the two pages' scales ([`scale_between`], [`on_paper`]),
+//! carries the layers by name ([`carry_layers`]), gives a picture a relationship on the new page ([`unbind_page_relationships`]) and moves a move's
+//! comments ([`bring_comments`]). It does not arrange the copies in the page's containers and lists; a connector left behind loses the end glued to a
+//! shape that went.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -79,6 +77,12 @@ pub(super) fn carry_layers(
     if notes.is_empty() { Ok(carried) } else { Err(Problem::failed(notes.join("; "))) }
 }
 
+/// Whether something of the shape itself is a relationship of its page: its picture or object, or markup that no field of the drawing holds.
+pub(super) fn belongs_to_its_page(shape: &Shape) -> bool {
+    shape.foreign.as_ref().is_some_and(|data| data.rel_id.is_some())
+        || crate::stencil::refs::without_relationships(&shape.raw, &shape.passthrough).is_some()
+}
+
 /// A copy made by a transfer takes off what ties it to the page it was on: a picture's relationship (the destination gives it one of its own when the drawing is saved), and refuses what
 /// cannot move: an embedded object, a picture that is not held, a relationship of the page that nothing here knows. Any other route leaves the copy as it is.
 pub(super) fn unbind_page_relationships(copy: &mut Shape, transferring: bool) -> Result<(), Problem> {
@@ -88,6 +92,8 @@ pub(super) fn unbind_page_relationships(copy: &mut Shape, transferring: bool) ->
     if crate::stencil::refs::without_relationships(&copy.raw, &copy.passthrough).is_some() {
         return Err(Problem::failed("the selection contains an unrecognized relationship local to its page"));
     }
+    // The copy names no relationship, so nothing of it belongs to the part of another page.
+    copy.set_rel_source(None);
     let embedded = copy.ext.get().is_some();
     let Some(data) = copy.foreign.as_mut().filter(|data| data.rel_id.is_some()) else { return Ok(()) };
     let cannot_move = data.picture.is_none()
@@ -165,7 +171,9 @@ pub(crate) fn transfer_shapes(doc: &mut Document, source: u32, target: u32, ids:
 }
 
 #[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/engine/src/draw/copy/clipboard/transfer/tests.rs"]
 mod tests;
 
 #[cfg(kani)]
+#[path = "../../../../../../kani-tests/crates/engine/src/draw/copy/clipboard/transfer/kani_proofs.rs"]
 mod kani_proofs;

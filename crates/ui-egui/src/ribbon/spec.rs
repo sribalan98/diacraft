@@ -1,22 +1,29 @@
 //! What the ribbon holds: tabs, their groups in order, and each group's controls, as tables.
 //!
-//! A control's `id` is the
-//! name the map gives it. Its caption is a label the map confirms ([`Ctl::l`]) or, where the map has none, a caption of
-//! DiaCraft's own that stands in until a source confirms one ([`Ctl::g`]; the map says not to derive a label from an id,
-//! so none is derived: each is written out by hand and [`unconfirmed_captions`] lists them). A control works only when it
-//! names a [`Ctl::command`] that exists; every other control is drawn disabled.
-//!
-//! Sizes are the layout's own choice (the map gives order and names, not sizes): a [`Slot::Big`] is a
-//! large button, a [`Slot::Stack`] a column of up to three small ones with their labels, a [`Slot::Rows`] rows of small
-//! icon buttons (Font, Paragraph), a [`Slot::Gallery`] a wide strip of tiles.
+//! A control's `id` is the name the map gives it.
+//! Its caption is a label the map confirms ([`Ctl::l`]) or, where the map has none, a caption of DiaCraft's own written out by hand until a
+//! source confirms one ([`Ctl::g`], listed by `unconfirmed_captions`): the map says not to derive a label from an id. A control works only
+//! when it names a [`Ctl::command`] that exists; every other control is drawn disabled. Sizes are the layout's own choice, since the map gives
+//! order and names and not sizes: a [`Slot::Big`] is a large button, a [`Slot::Stack`] a column of up to three small
+//! ones with their labels, a [`Slot::Rows`] rows of small icon buttons (Font, Paragraph), and a [`Slot::Gallery`] a wide strip of tiles.
+
+mod ctl;
+mod group;
+
+pub use ctl::Ctl;
+pub use group::Group;
+
+use ctl::REROUTE_ITEMS;
+pub(crate) use ctl::{MINI_BRING_TO_FRONT, MINI_SEND_TO_BACK, MINI_STYLES};
 
 use diacraft_i18n::{n_, nc_};
 
 use super::arrow_pairs::{ITEMS as ARROW_PAIRS, ROWS as ARROW_PAIR_ROWS};
 use super::line_ends::NAMES;
 use super::line_styles::{BEGIN_MARKER_ITEMS, DASH_STYLE_ITEMS, END_MARKER_ITEMS};
-use crate::i18n::{RIBBON, RIBBON_GROUP, RIBBON_TAB, ribbon_label_in};
-use crate::icons::{Badge, Base, Icon};
+use crate::window::i18n::{RIBBON, RIBBON_TAB, ribbon_label_in};
+use crate::window::icons::{Badge, Base, Icon};
+
 /// A transparency item of the Fill or the Line menu: `format.shape` with the key and the percent. **Ids of items under a map id are ours**, as are their captions (the map lists the
 /// galleries and not what is in them).
 macro_rules! transparency {
@@ -36,7 +43,7 @@ macro_rules! effect_none {
         c($id, i(Base::Shadow)).l($label).cmd_with($command, $args)
     };
 }
-/// A shadow preset of the Effects menu: `format.shadow` with the preset's word (`shape.shadow`). The gallery's contents are `named` only, so the words are ours.
+/// An Effects shadow preset: `format.shadow` with its word (`shape.shadow`). The gallery is `named` only; words ours.
 macro_rules! shadow {
     ($id:literal, $label:expr, $word:literal) => {
         c($id, i(Base::Shadow)).g($label).cmd_with("format.shadow", concat!("{\"preset\":\"", $word, "\"}"))
@@ -72,7 +79,8 @@ macro_rules! line_end {
             .sample(Sample::Arrow { number: $n, begin: false })
     };
 }
-
+/// The rows of the menu of a part of a cross-functional flowchart that has one of its own, a lane or a phase: the rows of [`CANVAS_MENU`] (but Connection Points) and the Swimlane submenu
+/// with `$insert` and its dividers after the clipboard rows.
 macro_rules! swimlane_part_menu {
     ($($insert:expr),*) => {
         &[
@@ -95,7 +103,6 @@ macro_rules! swimlane_part_menu {
         ]
     };
 }
-
 const PLUS: Badge = Badge::Plus;
 const NONE: &[Ctl] = &[];
 
@@ -103,8 +110,10 @@ const NONE: &[Ctl] = &[];
 /// holds equal to these), written here so that the list of translated words has them.
 // i18n: draw.io is the name of another program and stays as it is.
 const COPY_DRAWIO: &str = n_!("Copy as draw.io Diagram");
+
 // i18n: Excalidraw is the name of another program and stays as it is.
 const COPY_EXCALIDRAW: &str = n_!("Copy as Excalidraw");
+
 // i18n: Excalidraw is the name of another program and stays as it is.
 const COPY_PAGE_EXCALIDRAW: &str = n_!("Copy Page as Excalidraw");
 
@@ -112,15 +121,15 @@ const COPY_PAGE_EXCALIDRAW: &str = n_!("Copy Page as Excalidraw");
 
 const PASTE_ITEMS: &[Ctl] = &[
     c("Paste", i(Base::Clipboard)).k("P").g(n_!("Paste")).cmd("clipboard.paste"),
-    // Paste Special... with the census's ellipsis: the dialog of `paste_special.rs`.
+    // Paste Special... with the ellipsis the spec gives: the dialog of `paste_special.rs`.
     c("PasteSpecialDialog", i(Base::Clipboard)).k("S").l(n_!("Paste Special...")).cmd("window.pasteSpecial"),
-    // Paste as Hyperlink, the label the census saw: a link to the address the clipboard's text is, or to the drawing copied shapes came from.
+    // Paste as Hyperlink, the label the spec gives: a link to the address the clipboard's text is, or to the drawing copied shapes came from.
     c("PasteAsHyperlink", i(Base::Link)).k("H").l(n_!("Paste as Hyperlink")).cmd("window.pasteAsHyperlink"),
-    // The row reads Duplicate, as the census saw it; the id and the KeyTip are the control list's.
+    // The row reads Duplicate, as the spec has it; the id and the KeyTip are the control list's.
     c("PasteDuplicate", i(Base::Pages)).k("L").l(n_!("Duplicate")).cmd("clipboard.duplicate"),
 ];
 /// The items of Change Case: the dialog's Case box, one at a time. **Their parameters are `text.format`'s.** The
-/// captions are the four the census saw; the Text dialog's Case box keeps its own words.
+/// captions are the four the spec gives; the Text dialog's Case box keeps its own words.
 const CASE_ITEMS: &[Ctl] = &[
     // i18n: Change Case: the letters as they were typed.
     c("TextNormalCase", i(Base::CaseAa)).k("N").l(n_!("Normal")).cmd_with("format.text", r#"{"case":"normal"}"#).mark(Mark::Case("normal")),
@@ -251,6 +260,7 @@ const SHADOW_ITEMS: &[Ctl] = &[
         .l(n_!("Shadow Options..."))
         .cmd_with("format.options", r#"{"tab":"Effects","section":"Shadow"}"#),
 ];
+
 // The other five galleries show their "No ..." item, their group names with nothing under them until the reference's tiles are measured, and an options item that opens
 // the gallery's section of the Format Shape pane.
 const REFLECTION_ITEMS: &[Ctl] = &[
@@ -576,8 +586,7 @@ const CANVAS_SWIMLANE_AFTER: Ctl = c("CanvasSwimlaneAfter", i(Base::Table).with(
     .cmd_with("window.swimlaneDo", r#"{"op":"insert","value":"after"}"#);
 const CANVAS_SWIMLANE_DIVIDE_AFTER: Ctl = c("CanvasSwimlaneDivideAfter", i(Base::Line)).separator();
 
-/// The rows of the Swimlane submenu of the right-click menu of a lane or a phase. **The submenu is a deliberate addition of DiaCraft's own** (the owner's ruling of 2026-12-10): the reference's
-/// lane and phase menus do not have it. **Their ids are ours.**
+/// The Swimlane rows of a lane or phase menu: **DiaCraft's own deliberate addition**, which the reference's lane and phase menus lack. **Ids ours.**
 const SWIMLANE_MENU_ITEMS: &[Ctl] = &[
     c("CanvasSwimlaneSeparator", i(Base::Line).with(PLUS)).g(n_!("Insert Separator")).cmd_with("window.swimlaneDo", r#"{"op":"separator"}"#),
     c("CanvasSwimlaneRotate", i(Base::TextTurn)).l(n_!("Rotate Lane Label")).cmd_with("window.swimlaneDo", r#"{"op":"rotate_label"}"#),
@@ -596,8 +605,8 @@ const SWIMLANE_ORIENTATION_ITEMS: &[Ctl] = &[
         .mark(Mark::SwimlaneOrientation("vertical")),
 ];
 
-/// The rows of the Direction menu of the Cross-Functional Flowchart tab (census F43: a menu of two fixed choices, the structure's marked).
-/// **The captions are the census's, and the ids ours.**
+/// The rows of the Direction menu of the Cross-Functional Flowchart tab (a menu of two fixed choices, the structure's marked).
+/// **The captions are the spec's, and the ids ours.**
 const SWIMLANE_DIRECTION_ITEMS: &[Ctl] = &[
     c("SwimlaneLeftToRight", i(Base::ArrowRight))
         .l(n_!("Left to Right"))
@@ -610,7 +619,7 @@ const SWIMLANE_DIRECTION_ITEMS: &[Ctl] = &[
 ];
 
 /// The rows of the menu of Home, Tools, Connection Point. **Their ids are ours**, and so are the words: a DiaCraft extra beyond the reference app. They act
-/// on every edge of the shapes selected, and are greyed when that would change nothing (`edit/conn_edges.rs`). The control has no command of its own, since the Connection Point tool is not built;
+/// on every edge of the shapes selected, and are greyed when that would change nothing (`edit/connectors/conn_edges.rs`). The control has no command of its own, since the Connection Point tool is not built;
 /// when it is, the control becomes a split button, the tool on its face and these rows on its arrow.
 const CONNECTION_POINT_ITEMS: &[Ctl] = &[
     c("ConnectionPointsDouble", i(Base::Dot).with(PLUS))
@@ -632,15 +641,15 @@ const CANVAS_CONNECTION_POINT_ITEMS: &[Ctl] = &[
         .cmd_with("window.connectionPointsDo", r#"{"action":"halve","target":"menu"}"#),
 ];
 
-/// Cut, Copy and Paste of the drawing's menus: the clipboard rows each menu of the drawing starts with, an open text's too ([`TEXT_MENU`]).
+/// Cut, Copy and Paste of the drawing's menus: the clipboard rows each menu of the drawing starts with, an open text's too (`TEXT_MENU`).
 const CANVAS_CUT: Ctl = c("CanvasCut", i(Base::Scissors)).l(n_!("Cut")).cmd("clipboard.cut");
 const CANVAS_COPY: Ctl = c("CanvasCopy", i(Base::Pages)).l(n_!("Copy")).cmd("clipboard.copy");
 const CANVAS_PASTE: Ctl = c("CanvasPaste", i(Base::Clipboard)).l(n_!("Paste")).cmd("clipboard.paste");
 
 /// The menu of an open text, which a right click on it or Shift+F10 in it opens: the clipboard rows, the Text dialog's Font and Paragraph pages, Bullets and the
-/// Field dialog, and the two rows DiaCraft has no command for, greyed. Cut, Copy and Paste act on the words of the box (`edit/text_menu.rs`). **The ids of the new rows are ours**; the words are the
-/// census's.
-pub const TEXT_MENU: &[Ctl] = &[
+/// Field dialog, and the two rows DiaCraft has no command for, greyed. Cut, Copy and Paste act on the words of the box (`edit/typing/text_menu.rs`). **The ids of the new rows are ours**; the words are the
+/// spec's.
+pub(crate) const TEXT_MENU: &[Ctl] = &[
     CANVAS_CUT,
     CANVAS_COPY,
     CANVAS_PASTE,
@@ -654,9 +663,9 @@ pub const TEXT_MENU: &[Ctl] = &[
 ];
 
 /// The rows of the menu a right click on the drawing area opens. **Their ids are ours**; the words are the map's (and its note that
-/// "Cut" and "Copy" are the words of a right-click menu), except Duplicate, which is ours, **Connection Points**, after Container and before Format Shape, **Data**, before Format Shape as the census has it, and **Edit Alt Text...**, whose place after Format Shape is ours too: the shape's
-/// menu of has no such row, and the specification's route to the section is Format Shape, then the Alt Text section. **Group** is one submenu of the Home tab's five rows, in place of the separate Group and Ungroup rows, and
-/// **Hyperlink...** and **Add Comment**, after Container, are the census's rows (-2 and -3), running the window commands DiaCraft has for them, and so is
+/// "Cut" and "Copy" are the words of a right-click menu), except Duplicate, which is ours, **Connection Points**, after Container and before Format Shape, **Data**, before Format Shape as the spec has it, and **Edit Alt Text...**, whose place after Format Shape is ours too: the menu of a
+/// shape has no such row, and the specification's route to the section is Format Shape, then the Alt Text section. **Group** is one submenu of the Home tab's five rows, in place of the separate Group and Ungroup rows, and
+/// **Hyperlink...** and **Add Comment**, after Container, are the spec's rows, running the window commands DiaCraft has for them, and so is
 /// **Edit Text** after them, which opens the text of the shape right-clicked as F2 and a double click do (`window.editText`).
 pub const CANVAS_MENU: &[Ctl] = &[
     CANVAS_CUT,
@@ -677,11 +686,11 @@ pub const CANVAS_MENU: &[Ctl] = &[
 ];
 
 /// The **Paste Special...** row of a right-click menu: on an empty part of the page ([`EMPTY_CANVAS_MENU`]) and on a picture, after Paste, where
-/// `controls.rs` puts it, as the census saw them; a plain shape's menu has none.
-pub const CANVAS_PASTE_SPECIAL: Ctl = c("CanvasPasteSpecial", i(Base::Clipboard)).l(n_!("Paste Special...")).cmd("window.pasteSpecial");
+/// `controls.rs` puts it, as the spec gives them; a plain shape's menu has none.
+pub(crate) const CANVAS_PASTE_SPECIAL: Ctl = c("CanvasPasteSpecial", i(Base::Clipboard)).l(n_!("Paste Special...")).cmd("window.pasteSpecial");
 
 /// **Hyperlink...** in the menu of a shape with links: **Edit Hyperlinks...**, after the links listed by name (`link_rows.rs`; item 6).
-pub const CANVAS_EDIT_HYPERLINKS: Ctl = c("CanvasHyperlink", i(Base::Link)).l(n_!("Edit Hyperlinks...")).cmd("window.hyperlinks");
+pub(crate) const CANVAS_EDIT_HYPERLINKS: Ctl = c("CanvasHyperlink", i(Base::Link)).l(n_!("Edit Hyperlinks...")).cmd("window.hyperlinks");
 
 /// Shortcuts to the existing drawing grid controls, without opening the View tab: Show Grid and Snap to Grid, which are the View tab's boxes, and
 /// Grid Settings..., which opens the Ruler & Grid dialog on the page on view. **Their ids and words are ours**, as the submenu's are.
@@ -693,8 +702,8 @@ const CANVAS_GRID_ITEMS: &[Ctl] = &[
 
 /// The short menu a right click on no shape opens: Cut, Copy, Copy Page as Excalidraw, Paste, Paste Special...,
 /// Hyperlink... and Add Comment, and nothing of a shape. **Paste Special...** opens the Paste Special dialog.
-/// **Grid, the first row, is DiaCraft's own addition**: the census read no Grid entry on this menu, and the owner ruled on 2026-12-12 that
-/// the submenu stays as a deliberate difference from the reference menu.
+/// **Grid, the first row, is DiaCraft's own addition**: the reference has no Grid entry on this menu, and the submenu stays as a
+/// deliberate difference from the reference menu.
 pub const EMPTY_CANVAS_MENU: &[Ctl] = &[
     c("CanvasGridMenu", i(Base::Grid)).g(n_!("Grid")).menu(CANVAS_GRID_ITEMS),
     CANVAS_CUT,
@@ -707,18 +716,15 @@ pub const EMPTY_CANVAS_MENU: &[Ctl] = &[
 ];
 
 /// The menu a right click on the ribbon's tab row or body opens: **Add to Quick Access Toolbar**,
-/// **Customize the Ribbon...**, **Collapse the Ribbon** and **Hide Quick Access Toolbar**, in the census's order. **Their ids are ours.** The two
+/// **Customize the Ribbon...**, **Collapse the Ribbon** and **Hide Quick Access Toolbar**, in the order the spec gives. **Their ids are ours.** The two
 /// rows that need a Quick Access Toolbar that can change have no command yet, so they are drawn greyed; the other two run the window commands
 /// DiaCraft has for them.
-pub const RIBBON_MENU: &[Ctl] = &[
+pub(crate) const RIBBON_MENU: &[Ctl] = &[
     c("RibbonAddToQuickAccess", i(Base::Star)).g(n_!("Add to Quick Access Toolbar")),
     c("RibbonCustomize", i(Base::Gear)).g(n_!("Customize the Ribbon...")).cmd_with("window.options", r#"{"tab":"Customize Ribbon"}"#),
     c("RibbonCollapse", i(Base::Collapse)).g(n_!("Collapse the Ribbon")).cmd_with("window.ribbon", r#"{"collapsed":true}"#),
     c("RibbonHideQuickAccess", i(Base::Eye)).g(n_!("Hide Quick Access Toolbar")),
 ];
-
-/// The rows of the menu of a part of a cross-functional flowchart that has one of its own, a lane or a phase: the rows of [`CANVAS_MENU`] (but Connection Points) and the Swimlane submenu
-/// With `$insert` and its dividers after the clipboard rows.
 /// The menu a right click on a lane opens: the rows of a phase's menu, with Insert 'Swimlane' Before and Insert 'Swimlane' After after the clipboard rows, in a group of their own
 /// between two dividers.
 pub const LANE_MENU: &[Ctl] =
@@ -739,12 +745,11 @@ const CANVAS_DATA_ITEMS: &[Ctl] = &[
     c("CanvasUnlinkRow", i(Base::Link).with(Badge::Cross)).g(n_!("Unlink from Row")).cmd("window.unlinkFromRow"),
 ];
 
-const REROUTE_ITEMS: &[Ctl] = &[
 /// The rows of the menu a right click on a connector opens (Cut, Copy, Paste, Delete, **Edit Text**, Bring to Front and Send to Back are the rows the one-dimensional
 /// shape's menu pictures, in its order; Edit Text opens the text of the connector right-clicked as F2 and a double click do, `window.editText`), and the rows of a connector's own: **Right-Angle Connector**, **Straight Connector** and
 /// **Curved Connector** (each sends `connector.style` with the connectors selected, which routes them again; their place above Reset Connector and their words are ours,
 /// the design call), **Reset Connector**, which "is on a connector's right-click menu", and the Reroute choices, which the
-/// specifications give no menu of their own (the report's Q2: they are put here, where Reset Connector is). **Their ids are ours.**
+/// specifications give no menu of their own; they are put here, where Reset Connector is. **Their ids are ours.**
 pub const CONNECTOR_MENU: &[Ctl] = &[
     c("ConnectorCut", i(Base::Scissors)).l(n_!("Cut")).cmd("clipboard.cut"),
     c("ConnectorCopy", i(Base::Pages)).l(n_!("Copy")).cmd("clipboard.copy"),
@@ -790,7 +795,7 @@ const ALIGN_RIGHT: Ctl =
 const ALIGN_JUSTIFY: Ctl =
     c("AlignJustify", i(Base::TextJustify)).k("AJ").l(n_!("Justify")).cmd_with("format.text", r#"{"align":"justify"}"#).press(Press::Justify);
 
-/// The rows of the mini toolbar's Align Text menu: the three vertical alignments, a divider, and the four horizontal ones, in the order of the census.
+/// The rows of the mini toolbar's Align Text menu: the three vertical alignments, a divider, and the four horizontal ones, in the order the spec gives.
 const MINI_ALIGN_TEXT_ITEMS: &[Ctl] = &[
     TEXT_ALIGN_TOP,
     TEXT_ALIGN_MIDDLE,
@@ -1033,7 +1038,7 @@ const PICTURE_ITEMS: &[Ctl] = &[
     c("InsertM365Picture", i(Base::Picture)).k("S").l(n_!("Stock Images")),
     c("ClipArtInsertDialog", i(Base::Picture)).k("O").l(n_!("Online Pictures")),
 ];
-/// The rows of the Symbol menu: the symbols a drawing's text most often wants (`insert_symbol.rs`, ours: the map names the gallery and not what is in it), each sending `window.symbol`, and More Symbols.
+/// The rows of the Symbol menu: the symbols a drawing's text most often wants (`insert/symbol.rs`, ours: the map names the gallery and not what is in it), each sending `window.symbol`, and More Symbols.
 const SYMBOL_ITEMS: &[Ctl] = &[
     c("SymbolCopyright", i(Base::Symbol)).g(n_!("\u{a9} Copyright")).cmd_with("window.symbol", r#"{"text":"\u00a9"}"#),
     c("SymbolRegistered", i(Base::Symbol)).g(n_!("\u{ae} Registered")).cmd_with("window.symbol", r#"{"text":"\u00ae"}"#),
@@ -1198,7 +1203,7 @@ static DRAW: Tab = Tab {
             &[Slot::Big(c("DrawConvertInkToText", i(Base::TextA).with(Badge::Arrow)).k("T2").l(n_!("Ink to Text")))],
         )
         .k("ZO"),
-        // **A DiaCraft extra beyond the map** (owner, 2026-11-25): the shape operations are hard to find under Developer, Shape Design, so the Draw tab has a
+        // **A DiaCraft extra beyond the map**: the shape operations are hard to find under Developer, Shape Design, so the Draw tab has a
         // menu of the same items ([`DRAW_OPERATIONS`]: the Developer menu's and Fit Curve), in a group of its own after Convert: it is the last group, so the row gives it up first when the
         // window is narrow. The control has an id of its own (`DrawShapeOperations`); Developer keeps `OperationsMenu`, as the map has it.
         g(
@@ -1232,8 +1237,8 @@ const FIT_ITEMS: &[Ctl] = &[
     c("PageFitToDrawing", i(Base::Fit)).k("F").l(n_!("Fit to Drawing")).cmd("page.fit_to_drawing"),
     c("MorePageSizes", i(Base::Page)).k("M").l(n_!("More Page Sizes...")).cmd_with("window.pageSetup", r#"{"tab":"Page Size"}"#),
 ];
-/// The row under Change Style's tiles (census; the id is the map's): **Apply Automatic Layouts to Shape Styles**, a check item checked when the window
-/// opens. The mark is the window's own (provisional), and a family chosen sends it as `orgchart.change_family`'s `layout` (`org_ui.rs`).
+/// The row under Change Style's tiles (the id is the map's): **Apply Automatic Layouts to Shape Styles**, a check item checked when the window
+/// opens. The mark is the window's own (provisional), and a family chosen sends it as `orgchart.change_family`'s `layout` (`features/org.rs`).
 const ORG_FAMILY_ITEMS: &[Ctl] =
     &[c("LayoutApplyToShapeStyle", i(Base::Swap)).l(n_!("Apply Automatic Layouts to Shape Styles")).check().cmd("window.orgChartAutoLayout")];
 /// The rows under the Themes gallery's tiles. No Theme is ours (names it and the map has no id for it): it sends `theme.apply` with `none`.
@@ -1242,7 +1247,7 @@ const THEME_TILES: &[Ctl] = &[
     c("ThemeNone", i(Base::Square)).g(n_!("No Theme")).cmd_with("theme.apply", r#"{"theme":"none"}"#).mark(Mark::NoTheme),
     c("ThemeApplyToNewShapes", i(Base::Palette)).k("A").l(n_!("Apply Theme to New Shapes")).check().cmd("theme.apply_to_new_shapes"),
 ];
-/// The row under the Colors menu's colour variants, the drawing's own sets and the built-in sets: New Theme Colors (`theme_colours_dialog.rs`), quiet on a page with no theme.
+/// The row under the Colors menu's colour variants, the drawing's own sets and the built-in sets: New Theme Colors (`dialogs/theme_colours.rs`), quiet on a page with no theme.
 const COLOUR_ITEMS: &[Ctl] = &[c("ThemeColorsCreateNew", i(Base::Plus)).l(n_!("Create New Theme Colors...")).cmd("window.themeColors")];
 /// The four levels of the Embellishment sub-menu: each sends `theme.embellishment` for the page on view, and the page's is marked.
 const EMBELLISHMENT_ITEMS: &[Ctl] = &[
@@ -1389,19 +1394,19 @@ static DESIGN: Tab = Tab {
 
 // ---------------------------------------------------------------------------------------------------- Data
 
-/// The menu of Refresh All: Refresh All, Refresh Data... and the check item Autolink After Refresh (the census read its caption; its id is ours).
+/// The menu of Refresh All: Refresh All, Refresh Data... and the check item Autolink After Refresh (the caption the spec gives; its id is ours).
 const REFRESH_ITEMS: &[Ctl] = &[
     c("DataRefreshAllDialog", i(Base::Refresh)).g(n_!("Refresh All")).cmd("window.refreshAll"),
     c("DataRefreshDialog", i(Base::Refresh)).k("D").l(n_!("Refresh Data...")).cmd("window.refreshData"),
     c("DataAutolinkAfterRefresh", i(Base::Refresh)).k("L").g(n_!("Autolink After Refresh")).check().cmd("window.autolinkAfterRefresh"),
 ];
-/// Insert Legend (`data-graphics.md`): Horizontal lays the field containers of the legend side by side and Vertical one under the next (`data_graphic.legend`). The KeyTips are the census's.
+/// Insert Legend (`data-graphics.md`): Horizontal lays the field containers of the legend side by side and Vertical one under the next (`data_graphic.legend`). The KeyTips are the spec's.
 const LEGEND_ITEMS: &[Ctl] = &[
     c("LegendInsertHorizontal", i(Base::Table)).k("H").g(n_!("Horizontal")).cmd_with("data_graphic.legend", r#"{"direction":"horizontal"}"#),
     c("LegendInsertVertical", i(Base::Table)).k("V").g(n_!("Vertical")).cmd_with("data_graphic.legend", r#"{"direction":"vertical"}"#),
 ];
 /// The rows of Advanced Data Graphics under the gallery's tiles: the two dialogs and the drawing's own Apply after Linking Data to Shapes (`data_graphic.after_link`).
-/// The captions are the census's (`VC-CUSTOM-bc7267ed8d35`, `VC-CUSTOM-5b586ce2841a`, `VC-CUSTOM-50c264b25acd`).
+/// The captions are the spec's.
 const ADV_GRAPHICS: &[Ctl] = &[
     c("DataGraphicCreateNew", i(Base::Chart).with(PLUS)).k("C").l(n_!("Create New Data Graphic...")).cmd("window.newDataGraphic"),
     c("DataGraphicEdit", i(Base::Chart)).k("E").l(n_!("Edit Data Graphic...")).cmd("window.editDataGraphic"),
@@ -1747,8 +1752,8 @@ static VIEW: Tab = Tab {
         )
         .k("ZE"),
         // Presentation Mode (`presentation.rs`): the drawing's pages one at a time, full screen, F5. Full Screen is ours: the browser
-        // version's own full screen, which asks the browser for the keys it keeps (`page_host.rs`); the map has no such control, and it is another thing than Presentation Mode
-        // Neither starts the other. On the desktop the Full Screen control cannot run, and says why.
+        // version's own full screen, which asks the browser for the keys it keeps (`page_host.rs`); the map has no such control, and it is another thing than Presentation Mode:
+        // neither starts the other. On the desktop the Full Screen control cannot run, and says why.
         g(
             "GroupDocumentViews",
             n_!("Views"),
@@ -1780,7 +1785,7 @@ static VIEW: Tab = Tab {
             ],
         )
         .k("ZS")
-        // The launcher opens the Ruler & Grid dialog (`ruler_grid_dialog.rs`).
+        // The launcher opens the Ruler & Grid dialog (`dialogs/ruler_grid.rs`).
         .launch(c("RulerAndGridDialog", i(Base::Ruler)).k("L").l(n_!("Ruler & Grid")).cmd("window.rulerGrid")),
         g(
             "GroupZoom",
@@ -1788,7 +1793,7 @@ static VIEW: Tab = Tab {
             true,
             i(Base::Magnifier),
             &[
-                // Opens the Zoom dialog (`zoom_dialog.rs`).
+                // Opens the Zoom dialog (`dialogs/zoom.rs`).
                 Slot::Big(c("ZoomDialog", i(Base::Magnifier)).k("Q").l(n_!("Zoom")).cmd("window.zoomDialog")),
                 Slot::Big(c("ZoomFitToWindow", i(Base::Fit)).k("F").g(n_!("Fit to Window")).cmd("view.fitPage")),
                 Slot::Big(c("ZoomPageWidth", i(Base::Resize)).k("I").g(n_!("Page Width")).cmd("view.fitWidth")),
@@ -1870,7 +1875,7 @@ const SHEET_ITEMS: &[Ctl] = &[
 
 /// The first row of the right-click menus of a shape and of the page while the Developer tab is on: the sheet of the shape under the
 /// pointer, or the page's when the click was on no shape. **The id is ours.**
-pub const CANVAS_SHOW_SHEET: Ctl = c("CanvasShowShapeSheet", i(Base::Table)).l(n_!("Show ShapeSheet")).cmd_with("window.shapesheet", "{}");
+pub(crate) const CANVAS_SHOW_SHEET: Ctl = c("CanvasShowShapeSheet", i(Base::Table)).l(n_!("Show ShapeSheet")).cmd_with("window.shapesheet", "{}");
 /// The Operations menu: Union, Combine, Fragment, Intersect, Subtract, Join, Trim and Offset run the window's `operations.*` commands on the shapes selected
 /// (Offset's row opens its dialog, `operations.offsetDialog`) and are enabled when the engine says the operation can run on them (`operations.rs`); Update Alignment Box runs
 /// `operations.updateAlignmentBox` and is enabled with a shape selected. **The Developer tab's menu has the nine items the map lists** (`OperationsMenu`): Fit Curve is not among
@@ -1912,7 +1917,7 @@ const DRAW_OPERATIONS: &[Ctl] = &[
 ];
 
 /// The label of the Developer tab.
-pub const DEVELOPER_TAB: &str = n_!("Developer");
+pub(crate) const DEVELOPER_TAB: &str = n_!("Developer");
 
 static DEVELOPER: Tab = Tab {
     id: "TabDeveloper",
@@ -2122,7 +2127,7 @@ static ORG_CHART: Tab = Tab {
             true,
             i(Base::Rect),
             &[
-                // Change Style is the gallery of the families, as the reference's (owner ruling Q39-B (a)); the twelve styles are Card Styles, a label and an id of
+                // Change Style is the gallery of the families, as the reference's; the twelve styles are Card Styles, a label and an id of
                 // DiaCraft's own (no specification names them).
                 Slot::Big(
                     c("OrgChartChangeStyle", i(Base::Rect))
@@ -2183,8 +2188,8 @@ static ORG_CHART: Tab = Tab {
 
 // ---------------------------------------------------------------------------------------------------- Help
 
-/// The five buttons of the reference's tab and About DiaCraft, DiaCraft's own addition after What's New (issue #29). `OfficeFeedbackIcon` of Microsoft's control
-/// list is drawn nowhere.
+/// The five buttons of the reference's tab and About DiaCraft, DiaCraft's own addition after What's New.
+/// `OfficeFeedbackIcon` of Microsoft's control list is drawn nowhere.
 static HELP: Tab = Tab {
     id: "HelpTab",
     label: n_!("Help"),
@@ -2212,8 +2217,8 @@ static HELP: Tab = Tab {
 
 // ------------------------------------------------------------------------------------------------ Container Format
 
-/// The nine lengths of the Container Format tab's Margins menu in a metric drawing: the census's rows, each sending its
-/// inches to `container.margin`. The window shows this list or [`CONTAINER_MARGIN_ITEMS_US`] by the page's units (`container_ui.rs`).
+/// The nine lengths of the Container Format tab's Margins menu in a metric drawing: the rows the spec gives, each sending its
+/// inches to `container.margin`. The window shows this list or [`CONTAINER_MARGIN_ITEMS_US`] by the page's units (`features/container.rs`).
 pub(crate) const CONTAINER_MARGIN_ITEMS_METRIC: &[Ctl] = &[
     c("ContainerMargin1", i(Base::Resize))
         .g(n_!("0 mm"))
@@ -2253,7 +2258,7 @@ pub(crate) const CONTAINER_MARGIN_ITEMS_METRIC: &[Ctl] = &[
         .mark(Mark::ContainerMargin("40 mm")),
 ];
 
-/// The same nine rows in a drawing of US units: the census's lengths in inches.
+/// The same nine rows in a drawing of US units: the lengths the spec gives in inches.
 pub(crate) const CONTAINER_MARGIN_ITEMS_US: &[Ctl] = &[
     c("ContainerMargin1", i(Base::Resize))
         .g(n_!("0 in"))
@@ -2410,7 +2415,7 @@ static CONTAINER_FORMAT: Tab = Tab {
 };
 
 /// The label of the Cross-Functional Flowchart tab.
-pub const CROSS_FUNCTIONAL_TAB: &str = n_!("Cross-Functional Flowchart");
+pub(crate) const CROSS_FUNCTIONAL_TAB: &str = n_!("Cross-Functional Flowchart");
 
 /// The contextual tab of a page that has swimlanes ("Cross-functional Flowchart" tab, groups Insert ("Swimlane") and Design ("Rotate Lane Label"); lists
 /// a third group between them, Anordnen in the German screenshot it was read from, whose English name and controls no source gives: ours is Arrange, holding the orientation, which
@@ -2450,7 +2455,7 @@ static CROSS_FUNCTIONAL_FLOWCHART: Tab = Tab {
                 Slot::Big(
                     c("SwimlaneOrientation", i(Base::Swap)).k("O").g(n_!("Orientation")).cmd("window.swimlaneDo").menu(SWIMLANE_ORIENTATION_ITEMS),
                 ),
-                // Census F43: after Orientation, as the reference's Arrange group has it.
+                // After Orientation, as the reference's Arrange group has it.
                 Slot::Big(
                     c("SwimlaneDirection", i(Base::ArrowRight)).k("D").l(n_!("Direction")).cmd("window.swimlaneDo").menu(SWIMLANE_DIRECTION_ITEMS),
                 ),
@@ -2477,7 +2482,7 @@ static CROSS_FUNCTIONAL_FLOWCHART: Tab = Tab {
                         .l(n_!("Rotate Lane Label"))
                         .cmd_with("window.swimlaneDo", r#"{"op":"rotate_label"}"#),
                 ),
-                // (owner ruling 2026-11-30, CFF Q3 (a)): the twelve styles of R260 as amended (four rows of three), the one the structure has marked.
+                // The twelve styles of R260 as amended (four rows of three), the one the structure has marked.
                 Slot::Big(
                     c("SwimlaneStyles", i(Base::Container)).k("T").l(n_!("Style")).cmd("window.swimlaneDo").menu(NONE).body(Body::SwimlaneStyles),
                 ),
@@ -2490,12 +2495,12 @@ static CROSS_FUNCTIONAL_FLOWCHART: Tab = Tab {
 // ------------------------------------------------------------------------------------------------ ShapeSheet Design
 
 /// The label of the ShapeSheet Design tab.
-pub const SHEET_DESIGN_TAB: &str = n_!("ShapeSheet Design");
+pub(crate) const SHEET_DESIGN_TAB: &str = n_!("ShapeSheet Design");
 
 /// The contextual tab of the ShapeSheet window: View, Sections, Rows, Editing and
 /// Formula Tracing. It shows while the sheet has the focus. **The ids and the labels are the map's and the spec's** (the April 2025 image names Link and Style Explorer). In this
 /// feature View's Formulas, Values and Sections work, and so do the Sections, Rows and Editing groups (Insert and Delete Section and Row, Edit Formula, and Shape
-/// Data, Link and Shape Action, which add a row to the sheet); Style Explorer and Formula Tracing are later work (design 2): they are drawn quiet, with the tooltip "(not available yet)".
+/// Data, Link and Shape Action, which add a row to the sheet); Style Explorer and Formula Tracing are later work: they are drawn quiet, with the tooltip "(not available yet)".
 static SHEET_DESIGN: Tab = Tab {
     id: "TabShapeSheetDesign",
     label: SHEET_DESIGN_TAB,
@@ -2588,9 +2593,11 @@ static SHEET_DESIGN: Tab = Tab {
         .k("ZF"),
     ],
 };
+/// The name of the File tab, which comes first and opens the File view, not a ribbon body.
+pub(crate) const FILE_TAB: &str = n_!("File");
 
 /// The id of the File tab, as the other tabs have theirs ([`Tab::id`]): the translated labels are looked up by it.
-pub const FILE_TAB_ID: &str = "TabFile";
+pub(crate) const FILE_TAB_ID: &str = "TabFile";
 
 /// What kind of control it is, which decides how it draws and what a press does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -2662,13 +2669,13 @@ pub enum Body {
     ThemeEffects,
     /// The tiles of the Variants menu's Connectors sub-menu: the same schemes, each drawn with their connectors (`ribbon/scheme_tiles.rs`).
     ThemeConnectors,
-    /// The tiles of the container gallery (`container_ui.rs`).
+    /// The tiles of the container gallery (`features/container.rs`).
     ContainerStyles,
-    /// The nine margins of the Container Format tab, in the units of the page on view (`container_ui.rs`).
+    /// The nine margins of the Container Format tab, in the units of the page on view (`features/container.rs`).
     ContainerMargins,
     /// The tiles of the Callout gallery: the engine's fourteen, drawn as pictures (`ribbon/callouts.rs`).
     Callouts,
-    /// The tiles of the Re-Layout Page gallery: the layouts of the engine, each a picture of what it makes (`relayout_ui.rs`).
+    /// The tiles of the Re-Layout Page gallery: the layouts of the engine, each a picture of what it makes (`features/relayout.rs`).
     Layouts,
     /// The tiles of the Change Shape gallery: the masters of the stencils that are open, for the shapes selected (`ribbon/change_shape.rs`).
     Masters,
@@ -2676,17 +2683,17 @@ pub enum Body {
     QuickStyles,
     /// The check boxes of the ShapeSheet window's Show Sections card, one for each section the sheet on top shows (`sheet/cards.rs`).
     SheetSections,
-    /// The tiles of the Backgrounds gallery: the engine's page background designs, drawn by the renderer (`page_design_ui.rs`).
+    /// The tiles of the Backgrounds gallery: the engine's page background designs, drawn by the renderer (`features/page_design.rs`).
     PageBackgrounds,
-    /// The tiles of the Borders & Titles gallery (`page_design_ui.rs`).
+    /// The tiles of the Borders & Titles gallery (`features/page_design.rs`).
     PageBorders,
-    /// The tiles of the Card Styles gallery of the Org Chart tab: the default and the twelve style families (`org_style_ui.rs`).
+    /// The tiles of the Card Styles gallery of the Org Chart tab: the default and the twelve style families (`features/org/style.rs`).
     OrgStyles,
-    /// The tiles of the Change Style gallery of the Org Chart tab: the families of org chart shapes (`org_family_ui.rs`; owner ruling Q39-B (a)).
+    /// The tiles of the Change Style gallery of the Org Chart tab: the families of org chart shapes (`features/org/family.rs`).
     OrgFamilies,
-    /// The Data Graphics gallery of the Data tab: the fields of the shape, the sixteen styles and No Data Graphic (`data_graphic_ui.rs`).
+    /// The Data Graphics gallery of the Data tab: the fields of the shape, the sixteen styles and No Data Graphic (`features/data/graphic.rs`).
     DataGraphics,
-    /// The tiles of the Cross-Functional Flowchart tab's Style gallery: the engine's twelve styles, drawn as pictures with their names (`swimlane_ui.rs`).
+    /// The tiles of the Cross-Functional Flowchart tab's Style gallery: the engine's twelve styles as named pictures (`features/swimlane.rs`).
     SwimlaneStyles,
     /// The rows of Rules to Check: the drawing's rule sets, each ticked while it is checked (`ribbon/rule_rows.rs`).
     RuleSets,
@@ -2790,7 +2797,6 @@ pub enum Slot {
     Gallery(Ctl),
 }
 
-/// A group: its controls in order, its label under them, and whether it has a launcher at its lower right.
 /// A tab.
 #[derive(Clone, Copy, Debug)]
 pub struct Tab {
@@ -2800,7 +2806,6 @@ pub struct Tab {
     pub key: &'static str,
     pub groups: &'static [Group],
 }
-
 
 /// What decides which tabs are on the row beyond the default ones.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -2817,8 +2822,6 @@ pub struct TabContext {
     pub sheet: bool,
 }
 
-/// The name of the File tab, which comes first and opens the File view, not a ribbon body.
-pub const FILE_TAB: &str = n_!("File");
 pub(super) const fn i(base: Base) -> Icon {
     Icon::of(base)
 }
@@ -2866,83 +2869,8 @@ pub(super) const fn c(id: &'static str, icon: Icon) -> Ctl {
     }
 }
 
-impl Ctl {
-    /// The caption, which the map confirms.
-    const fn l(mut self, label: &'static str) -> Ctl {
-    pub(super) const fn g(mut self, label: &'static str) -> Ctl {
-    const fn of(mut self, context: &'static str) -> Ctl {
-        self.context = context;
-        self
-    }
-
-    /// Its KeyTip.
-    const fn k(mut self, key: &'static str) -> Ctl {
-        self.key = key;
-        self
-    }
-
-    const fn menu(mut self, items: &'static [Ctl]) -> Ctl {
-        self.kind = Kind::Menu;
-        self.items = items;
-        self
-    }
-
-    const fn split(mut self, items: &'static [Ctl]) -> Ctl {
-        self.kind = Kind::Split;
-        self.items = items;
-        self
-    }
-
-    const fn gallery(mut self, items: &'static [Ctl]) -> Ctl {
-        self.kind = Kind::Gallery;
-        self.items = items;
-        self
-    }
-
-    const fn check(mut self) -> Ctl {
-    const fn separator(mut self) -> Ctl {
-        self.kind = Kind::Separator;
-        self.label = "";
-        self
-    }
-
-    const fn combo(mut self) -> Ctl {
-        self.kind = Kind::Combo;
-        self
-    }
-
-    const fn cmd(mut self, command: &'static str) -> Ctl {
-    pub(super) const fn cmd_with(mut self, command: &'static str, args: &'static str) -> Ctl {
-        self.command = Some(command);
-        self.args = args;
-        self
-    }
-
-    const fn press(mut self, press: Press) -> Ctl {
-    const fn palette(mut self, key: &'static str, none: Option<&'static str>) -> Ctl {
-        // The captions are ours, so they are marked unconfirmed (`unconfirmed_palette_captions`).
-    const fn keyed_rows(mut self) -> Ctl {
-    pub(super) const fn sample(mut self, sample: Sample) -> Ctl {
-    const fn mark(mut self, mark: Mark) -> Ctl {
-    const fn body(mut self, body: Body) -> Ctl {
-        self.body = body;
-        self
-    }
-}
-
 const fn g(id: &'static str, label: &'static str, confirmed: bool, icon: Icon, slots: &'static [Slot]) -> Group {
     Group { id, label, confirmed, slots, launcher: None, icon, key: "" }
-}
-
-    const fn k(mut self, key: &'static str) -> Group {
-        self.key = key;
-        self
-    }
-
-    const fn launch(mut self, c: Ctl) -> Group {
-        self.launcher = Some(c);
-        self
-    }
 }
 
 /// The name over a group of rows of a menu (`Kind::Heading`), as the reference's galleries name their groups (`shape-effects.md`). It does nothing and has no command.
@@ -2977,7 +2905,7 @@ pub fn visible_tabs(cx: TabContext) -> Vec<&'static Tab> {
 }
 
 /// The whole row for `cx`, File first: each tab's id and its label.
-pub fn tab_row(cx: TabContext) -> Vec<(&'static str, &'static str)> {
+pub(crate) fn tab_row(cx: TabContext) -> Vec<(&'static str, &'static str)> {
     std::iter::once((FILE_TAB_ID, FILE_TAB)).chain(visible_tabs(cx).into_iter().map(|t| (t.id, t.label))).collect()
 }
 
@@ -2993,11 +2921,9 @@ pub fn tab_names(cx: TabContext) -> Vec<&'static str> {
 
 /// The tab with this label, whether or not it shows now.
 pub fn tab_by_label(label: &str) -> Option<&'static Tab> {
-    visible_tabs(TabContext { developer: true, org_chart: true, container: true, swimlane: true, sheet: true }).into_iter().find(|t| t.label == label)
+    all_tabs().into_iter().find(|t| t.label == label)
 }
 
-impl Ctl {
-impl Group {
 /// The control of the Home tab with this id, wherever it sits: what a pane that does what a Home control does asks for (Format Shape's colours).
 pub(crate) fn home_control(id: &str) -> Option<&'static Ctl> {
     let mut found = None;
@@ -3016,23 +2942,3 @@ pub(crate) fn home_control(id: &str) -> Option<&'static Ctl> {
 pub fn all_tabs() -> Vec<&'static Tab> {
     visible_tabs(TabContext { developer: true, org_chart: true, container: true, swimlane: true, sheet: true })
 }
-
-/// The captions of the rows of the colour palettes that are ours and not confirmed by the map: the tab, the group, the control the palette
-/// belongs to and the words.
-pub fn unconfirmed_palette_captions() -> Vec<(&'static str, &'static str, &'static str, &'static str)> {
-    let mut out = Vec::new();
-    for tab in all_tabs() {
-        for group in tab.groups {
-            group.walk(&mut |c| {
-                if let Some(palette) = &c.palette {
-                    for caption in palette.none.iter().chain([&palette.more, &palette.default]).filter(|caption| !caption.confirmed) {
-                        out.push((tab.label, group.id, c.id, caption.text));
-                    }
-                }
-            });
-        }
-    }
-    out
-}
-#[cfg(test)]
-mod tests;

@@ -1,3 +1,7 @@
+use super::*;
+
+#[test]
+#[expect(clippy::cast_possible_truncation, reason = "MAX_VISITS and the other Spent MAX_ caps are small, below u32")]
 fn the_first_budget_of_a_call_is_the_engines_caps_and_each_later_one_is_what_the_call_has_left() {
     let mut spent = Spent::new();
     let b = spent.budget();

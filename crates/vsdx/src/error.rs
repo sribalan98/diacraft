@@ -5,17 +5,21 @@
 //! cap passed (`too_many_pages`, `too_many_styles`, ...). [`VsdxError::kind`] says which of three things a person is told, as `opc`'s
 //! [`ErrorKind`] does for the container. A message never repeats text from the file raw: it holds numbers, part names (escaped) and words.
 
+mod limit_kind;
+
+pub use limit_kind::LimitKind;
+
 use std::fmt;
 
 use diacraft_opc::{ErrorKind, OpcError, XmlError};
-use diacraft_sheetxml::{LimitError, LimitKind as SheetKind};
+use diacraft_sheetxml::LimitError;
 
 /// Why a file was not read.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum VsdxError {
     /// The container: not a package, damaged, or past one of `opc`'s limits.
     Package(OpcError),
-    /// The package has no VSDX document: no document relationship, its target is not a part, or the part's root is not the document element
+    /// The package has no VSDX document: no document relationship, its target is not a part, or the part's root is not the document element.
     /// The words say which.
     NoDrawingParts(&'static str),
     /// A part the reader needs whole (the document part, the pages index, the masters index) is not XML it accepts: not well-formed, a DTD

@@ -1,18 +1,18 @@
-//! The Paste Special dialog (vector V10): Home › Clipboard ›
-//! Paste › Paste Special..., the right-click menu of an empty part of the page and of a picture, and Ctrl+Alt+V.
+//! The Paste Special dialog: Home › Clipboard › Paste › Paste Special..., the right-click menu of an empty part of the page and of a picture,
+//! and Ctrl+Alt+V.
 //!
-//! **What it shows.** Title Paste Special. An **As** list of the formats the system clipboard holds that DiaCraft reads, one entry for each kind, in the order
-//! a plain Paste tries them, with the first selected: the one a plain Paste takes (`system_clipboard/special.rs`). Under the list a **Result** line says in one
-//! sentence what the selected entry makes. Two choices, **Paste** (selected) and **Paste link**, and a **Display as icon** box: the last two are shown and
-//! always quiet, as the census saw them, since DiaCraft makes no link to another program's data and no embedded object. Then **OK** and **Cancel**.
-//!
-//! **OK** runs `window.pasteSpecial {format}`, which reads the selected format alone and pastes it where a plain Paste would, as one undo step, and selects
-//! what it made. A refusal of that format is said in the dialog in words, which stays open; no other format takes its place. A clipboard that changed since
-//! it was listed pastes nothing, and the dialog says so and lists it again. **Cancel** and Escape change nothing.
-//!
-//! **Reading the clipboard never blocks the window**: the list and the read are the host's, on its own thread, and are polled each frame
-//! (`advance_paste_special`). A host that cannot list (the browser's, none at all) leaves the command quiet, and so does a program's call over the control
-//! channel, which reads nothing of the system clipboard. A program that wants a format pasted names it (`format`), and no dialog opens.
+//! The As list holds the formats on the system clipboard that DiaCraft reads, one entry for each kind, in the order a plain Paste tries them
+//! (`system_clipboard/special.rs`), with a Result line for the one selected. Paste link and Display as icon are shown and always quiet:
+//! DiaCraft makes no link to another program's data and no embedded object. OK runs `window.pasteSpecial {format}`, which reads that format
+//! alone and pastes it as a plain Paste would, one undo step; a refusal, or a clipboard that changed since it was listed, is said in the dialog.
+//! The list and the read are the host's, on its own thread, polled each frame (`advance_paste_special`), so the window never blocks. A host
+//! that cannot list, and a program's call, leave the command quiet. `docs/commands/clipboard.md`, "Paste Special", gives the rules.
+
+mod asked;
+mod list;
+
+use asked::Asked;
+use list::List;
 
 use diacraft_engine::EngineError;
 use diacraft_engine::doc::{Owner, ShapeType};
@@ -20,8 +20,8 @@ use egui::{Context, Id, Key, Modifiers, RichText, vec2};
 use serde_json::{Value, json};
 
 use crate::app::DiacraftApp;
-use crate::system_clipboard::{Ask, Listed, OneRead, PasteFormat, PendingAnswer, ShapesOffer};
-use crate::theme::{self, Tokens, size};
+use crate::host::system_clipboard::{Ask, Listed, OneRead, PasteFormat, PendingAnswer, ShapesOffer};
+use crate::window::theme::{self, Tokens, size};
 
 const COMMAND: &str = "window.pasteSpecial";
 
@@ -49,8 +49,8 @@ pub(crate) struct SpecialDialog {
     selected: Option<PasteFormat>,
     /// Why nothing was pasted, or why nothing could be listed.
     said: Option<String>,
-    /// The session's count of drawings when it opened: another drawing closes it.
-    document: u64,
+    /// The window's generation of the drawing when it opened: another drawing closes it.
+    generation: u64,
 }
 
 /// A read of one format on its way.
@@ -59,9 +59,7 @@ pub(crate) struct OneReading {
     ask: Ask,
     /// Whether the dialog's OK asked for it: Cancel drops it, and what it ends with is said in the dialog.
     dialog: bool,
-    document: u64,
-}
-
+    generation: u64,
 }
 
 impl DiacraftApp {
@@ -132,13 +130,8 @@ impl DiacraftApp {
             .as_mut()
             .and_then(|host| host.list_paste_formats(wake))
             .ok_or_else(|| failed("the system clipboard cannot be listed"))?;
-        self.board.special = Some(SpecialDialog {
-            ask: Ask { page, at },
-            phase: Phase::Listing(pending),
-            selected: None,
-            said: None,
-            document: self.session.document_serial(),
-        });
+        self.board.special =
+            Some(SpecialDialog { ask: Ask { page, at }, phase: Phase::Listing(pending), selected: None, said: None, generation: self.ui.generation });
         Ok(())
     }
 
@@ -175,7 +168,7 @@ impl DiacraftApp {
             .as_mut()
             .and_then(|host| host.read_format(format, snapshot, wake))
             .ok_or_else(|| failed("the system clipboard cannot be read"))?;
-        self.board.one = Some(OneReading { pending, ask, dialog, document: self.session.document_serial() });
+        self.board.one = Some(OneReading { pending, ask, dialog, generation: self.ui.generation });
         if let Some(open) = self.board.special.as_mut() {
             open.said = None;
         }
@@ -184,9 +177,9 @@ impl DiacraftApp {
 
     /// The frame's look at the answers of the host: the list, and a read of one format, which is pasted.
     pub(crate) fn advance_paste_special(&mut self) {
-        let document = self.session.document_serial();
+        let generation = self.ui.generation;
         // The dialog and its read go with the drawing they were about.
-        if self.board.special.as_ref().is_some_and(|d| d.document != document) {
+        if self.board.special.as_ref().is_some_and(|d| d.generation != generation) {
             self.close_paste_special();
         }
         if let Some(dialog) = self.board.special.as_mut()
@@ -205,7 +198,7 @@ impl DiacraftApp {
             }
         }
         let Some(mut reading) = self.board.one.take() else { return };
-        if reading.document != document {
+        if reading.generation != generation {
             log::debug!("a Paste Special read was dropped: another drawing");
             return;
         }
@@ -306,7 +299,7 @@ impl DiacraftApp {
             ui.add_space(8.0);
             asked = asked.or(buttons(ui, can_ok, &mut seen));
         });
-        crate::ask::keep_centred(ctx, modal.response.rect);
+        crate::dialogs::ask::keep_centred(ctx, modal.response.rect);
         for (name, rect, enabled) in seen {
             self.note(name, rect, enabled);
         }
@@ -332,20 +325,13 @@ impl DiacraftApp {
     }
 }
 
-struct Asked {
-    ok: bool,
-    cancel: bool,
-}
-
-impl Asked {
-    fn or(self, other: Asked) -> Asked {
 fn failed(msg: impl Into<String>) -> EngineError {
     EngineError::Failed { cmd: COMMAND.to_owned(), msg: msg.into() }
 }
 
 /// An engine error as the dialog says it: its words, as a sentence.
 fn sentence(e: &EngineError) -> String {
-    let words = match e {
+    let words = match &e.clone().without_past_steps() {
         EngineError::Failed { msg, .. }
         | EngineError::BadParams { msg, .. }
         | EngineError::StencilUnavailable { msg, .. }
@@ -377,14 +363,6 @@ fn choices(ui: &mut egui::Ui, t: Tokens, seen: &mut Vec<(String, egui::Rect, boo
     });
 }
 
-/// The As list's rows.
-struct List<'a> {
-    dialog: &'a mut SpecialDialog,
-    formats: &'a [PasteFormat],
-    reading: bool,
-    t: Tokens,
-    seen: &'a mut Vec<(String, egui::Rect, bool)>,
-    fn rows(&mut self, ui: &mut egui::Ui) -> bool {
 /// The Result line of the entry selected, a line while a format is read, and what the dialog says.
 fn said_lines(
     ui: &mut egui::Ui,
@@ -412,7 +390,7 @@ fn said_lines(
 fn buttons(ui: &mut egui::Ui, can_ok: bool, seen: &mut Vec<(String, egui::Rect, bool)>) -> Asked {
     let mut asked = Asked::default();
     ui.horizontal(|ui| {
-        crate::widgets::dialog_help(ui, "paste_special", None);
+        crate::window::widgets::dialog_help(ui, "paste_special", None);
         for (words, key, primary) in [("OK", "paste_special.ok", true), ("Cancel", "paste_special.cancel", false)] {
             let enabled = !primary || can_ok;
             let b = ui.add_enabled(enabled, egui::Button::new(RichText::new(words).font(theme::font(size::LABEL))).min_size(vec2(84.0, 26.0)));
@@ -428,7 +406,7 @@ fn buttons(ui: &mut egui::Ui, can_ok: bool, seen: &mut Vec<(String, egui::Rect, 
 /// The dialog's keys: Escape is Cancel, Enter is OK, and Up and Down move the selection in the list.
 fn keys(ctx: &Context, dialog: &mut SpecialDialog, formats: &[PasteFormat], reading: bool) -> Asked {
     let cancel = ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape));
-    let ok = ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Enter));
+    let ok = crate::window::widgets::take_default_enter(ctx);
     let down = ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::ArrowDown));
     let up = ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::ArrowUp));
     if (down || up) && !reading {
@@ -447,5 +425,5 @@ fn keys(ctx: &Context, dialog: &mut SpecialDialog, formats: &[PasteFormat], read
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../unit-tests/crates/ui-egui/src/dialogs/paste_special/tests.rs"]
+mod tests;

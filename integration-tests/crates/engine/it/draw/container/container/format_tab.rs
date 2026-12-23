@@ -1,17 +1,19 @@
-//! Seeds and census: `container.info` says for each container whether a selection of it brings the
+//! `container.info` says for each container whether a selection of it brings the
 //! Container Format tab (`format_tab`). A container that holds `User.msvSDContainerNoRibbon` TRUE, its own or inherited, does not: a cross-functional flowchart's frame, lists, lanes,
 //! phases and separators, a BPMN pool and lane, a UML Activity's containers and a legend's containers all hold it. A UML classifier does not either. A container with no such row,
-//! or with it FALSE, does. `window_acts` says whether the window's container commands act on it: not on a list that holds the row, nor on a classifier, as before.
+//! or with it FALSE, does. `window_acts` says whether the window's container commands act on it: not on a list that holds the row, nor on a
+//! classifier.
 
 use diacraft_doc::{CellAddr, Owner, RowKey, SheetRef};
 use diacraft_engine::Session;
 use serde_json::json;
 
 use super::{add_container, info};
-use crate::edit::{doc, drop_shape, id_of};
-use crate::swimlane::{codes, ids, made, user_text};
+use crate::draw::container::swimlane::{codes, ids, made, user_text};
+use crate::draw::shapes::edit::{doc, drop_shape, id_of};
 use crate::{blank_session, run};
 
+/// The masters of the parts: each holds the row TRUE, so none brings a tab. A part that is a member of a structure is dropped into one.
 const NO_TAB_MASTERS: [(&str, Option<&str>); 19] = [
     ("xfunc.frame", Some("cross-functional")),
     ("xfunc.lane-list", Some("cross-functional")),
@@ -74,7 +76,6 @@ fn every_part_of_a_swimlane_structure_brings_no_format_tab() {
     }
 }
 
-/// The masters of the parts that the census read: each holds the row TRUE, so none brings a tab. A part that is a member of a structure is dropped into one.
 #[test]
 fn the_masters_of_the_parts_the_census_read_bring_no_format_tab() {
     let mut problems = Vec::new();
@@ -120,7 +121,7 @@ fn a_dropped_swimlane_list_and_phase_list_take_the_rule_from_their_masters_cells
 fn a_bpmn_pool_its_lane_and_its_list_bring_no_format_tab() {
     let mut s = blank_session();
     let pool = id_of(&run(&mut s, "shape.drop", json!({"master": "bpmn.pool", "page": 1, "x": 4.0, "y": 5.0})));
-    let lane = number(&crate::swimlane::structure(&mut s)["lanes"][0]["id"]);
+    let lane = number(&crate::draw::container::swimlane::structure(&mut s)["lanes"][0]["id"]);
     let list = codes(doc(&s), lane).get(&5).and_then(|l| l.first().copied()).expect("the lane names its list");
     for (what, id) in [("the pool's lane list", list), ("the pool", pool), ("the lane", lane)] {
         assert!(!format_tab(&mut s, id), "{what}");
@@ -171,6 +172,7 @@ fn the_window_acts_on_every_container_but_a_list_that_holds_the_row_and_a_classi
 }
 
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "the three masters are indexed below three, exact in f64")]
 fn a_classifier_brings_no_format_tab_whatever_its_row_says() {
     let mut s = blank_session();
     for (n, master) in ["uml-class.class", "uml-class.interface", "uml-class.enumeration"].into_iter().enumerate() {

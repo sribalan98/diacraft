@@ -1,3 +1,5 @@
+//! The whole pixels of a target that a layer takes: the left top corner, in the target's units, and the size.
+
 /// The whole pixels of a target that a layer takes: the left top corner, in the target's units, and the size.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LayerPixels {
@@ -13,4 +15,3 @@ impl LayerPixels {
         u64::from(self.width).saturating_mul(u64::from(self.height))
     }
 }
-

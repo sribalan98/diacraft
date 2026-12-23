@@ -1,4 +1,4 @@
-//! (owner ruling 2026-11-30, Q47 (a)): a line that needs a geometric pen is its filled outline. These tests hold the outline's own
+//! A line that needs a geometric pen is its filled outline. These tests hold the outline's own
 //! rules beside the vectors: the union under the non-zero rule and its fallback, the fixed bytes, the 32-bit forms, and the objects selected
 //! around it (`NULL_PEN`, a live pen deleted, the state a restore or a GetDC section brings back).
 

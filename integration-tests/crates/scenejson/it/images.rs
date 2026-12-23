@@ -1,22 +1,29 @@
+#[path = "../../../../crates/testkit/src/formats/scenejson_media.rs"]
+mod inputs;
+
+pub use inputs::{jpeg, png};
+
 use super::support::*;
 use diacraft_scenejson::{Limits, read};
+use diacraft_testkit_base::base64::base64;
 use serde_json::{Value, json};
 use std::sync::Arc;
-#[path = "../../../testkit/src/scenejson_media.rs"]
-mod inputs;
-pub use inputs::{b64, jpeg, png};
+
 pub fn image(id: &str, file: &str) -> Value {
     let mut e = rect(id, 0., 0., 96., 96.);
     e["type"] = json!("image");
     e["fileId"] = json!(file);
     e
 }
+
 pub fn scene(elements: &[Value], bytes: &[u8], mime: &str) -> Vec<u8> {
-    serde_json::to_vec(&json!({"type":"excalidraw","version":2,"elements":elements,"files":{"pic":{"id":"pic","mimeType":mime,"dataURL":format!("data:{mime};base64,{}",b64(bytes))}}})).unwrap()
+    serde_json::to_vec(&json!({"type":"excalidraw","version":2,"elements":elements,"files":{"pic":{"id":"pic","mimeType":mime,"dataURL":format!("data:{mime};base64,{}",base64(bytes))}}})).unwrap()
 }
+
 pub fn media(r: &diacraft_scenejson::Read, at: usize) -> &Arc<diacraft_doc::Media> {
     r.doc.pages.get(0).unwrap().shapes.get(at).unwrap().foreign.as_ref().unwrap().picture.as_ref().unwrap()
 }
+
 #[test]
 fn png_and_jpeg_import() {
     for (mime, bytes) in [("image/png", png()), ("image/jpeg", jpeg())] {
@@ -25,6 +32,7 @@ fn png_and_jpeg_import() {
         assert_eq!(media(&r, 0).content_type.as_ref(), mime);
     }
 }
+
 #[test]
 fn reused_media_shares_one_allocation() {
     let e = (0..2000).map(|i| image(&format!("i{i}"), "pic")).collect::<Vec<_>>();
@@ -33,17 +41,20 @@ fn reused_media_shares_one_allocation() {
         assert!(Arc::ptr_eq(media(&r, 0), media(&r, i)));
     }
 }
+
 #[test]
 fn unreferenced_payload_is_not_decoded() {
     let r = read(&scene(&[rect("a", 0., 0., 1., 1.)], b"damaged payload", "image/png"), &Limits::default()).unwrap();
     assert!(!r.report.notes.contains_key("scenejson_image_unavailable"));
 }
+
 #[test]
 fn mime_mismatch_uses_actual_bytes() {
     let r = read(&scene(&[image("a", "pic")], &png(), "image/jpeg"), &Limits::default()).unwrap();
     assert_eq!(media(&r, 0).content_type.as_ref(), "image/png");
     assert_eq!(r.report.notes["scenejson_image_mime_mismatch"].count, 1);
 }
+
 #[test]
 fn unsupported_crop_is_reported() {
     let mut e = image("a", "pic");
@@ -55,6 +66,7 @@ fn unsupported_crop_is_reported() {
     assert_eq!(number(&r.doc, 1, "FlipX"), 1.);
     assert_eq!(number(&r.doc, 1, "Angle"), -0.5);
 }
+
 #[test]
 fn missing_and_remote_media_remain_inert() {
     for file in ["missing", "https://example.invalid/a.png"] {
@@ -83,6 +95,7 @@ fn thin_jpeg_scratch_is_admitted_before_decoding() {
     let error = read(&scene(&[image("a", "pic")], &data, "image/jpeg"), &limits).unwrap_err();
     assert!(error.words.contains("memory"), "{error}");
 }
+
 #[test]
 fn jpeg_scans_are_funded_before_decoding() {
     let mut data = jpeg();
@@ -92,4 +105,13 @@ fn jpeg_scans_are_funded_before_decoding() {
     let limits = Limits { max_work: 100_000, ..Default::default() };
     let error = read(&scene(&[image("a", "pic")], &data, "image/jpeg"), &limits).unwrap_err();
     assert!(error.words.contains("limit"), "{error}");
+}
+
+#[test]
+fn the_rounded_corners_of_a_picture_are_drawn_or_reported() {
+    let plain = read(&scene(&[image("a", "pic")], &png(), "image/png"), &Limits::default()).unwrap();
+    let mut e = image("a", "pic");
+    e["roundness"] = json!({"type": 3});
+    let rounded = read(&scene(&[e], &png(), "image/png"), &Limits::default()).unwrap();
+    assert!(rounded.doc != plain.doc || rounded.report.notes.len() > plain.report.notes.len(), "{:?}", rounded.report.notes.keys());
 }

@@ -101,4 +101,5 @@ fn root_content(svg: &[u8]) -> Option<usize> {
 }
 
 #[cfg(kani)]
+#[path = "../../../../kani-tests/crates/scenejson/src/write/carrier/kani_proofs.rs"]
 mod kani_proofs;

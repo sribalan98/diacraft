@@ -1,4 +1,4 @@
-//! The Line menu's More Lines rows and its thirteen arrow choices, and the Fill & Line tab's folds, number steps, Direction list and Rounding presets
+//! The Line menu's More Lines rows and its thirteen arrow choices, and the Fill & Line tab's folds, number steps, Direction list and Rounding presets.
 //! The pointer is
 //! given to egui as a person's would be; what is checked is the cells the commands wrote, the undo history and the elements the window drew.
 
@@ -11,10 +11,10 @@ use egui::accesskit::Toggled;
 use egui_kittest::kittest::{NodeT, Queryable};
 use serde_json::json;
 
-use crate::editing::{drag_tile_to, edit_window, key, legacy_drop, shape_ids};
-use crate::effects_pane::{assert_near, cell, number, steps};
-use crate::formatfx::{click_on, shown_in, type_in};
-use crate::stencils::{Textures, paint, save_png};
+use crate::edit::text::editing::{drag_tile_to, edit_window, key, legacy_drop, shape_ids};
+use crate::panes::effects_pane::{assert_near, cell, number, steps};
+use crate::panes::formatfx::{click_on, shown_in, type_in};
+use crate::stencils::stencils::{Textures, paint, save_png};
 use crate::support::{Rest, Window, fast_window_with, move_to, run_command};
 
 const WIDE: [f32; 2] = [1280.0, 900.0];
@@ -181,8 +181,8 @@ fn two_connectors_that_differ_mark_no_arrow_row() {
 }
 
 fn close_menus(w: &mut Window) {
-    crate::editing::key(w, egui::Key::Escape, egui::Modifiers::NONE);
-    crate::editing::key(w, egui::Key::Escape, egui::Modifiers::NONE);
+    crate::edit::text::editing::key(w, egui::Key::Escape, egui::Modifiers::NONE);
+    crate::edit::text::editing::key(w, egui::Key::Escape, egui::Modifiers::NONE);
 }
 
 // ---- folds --------------------------------------------------------------------------------------------------------------------------------
@@ -389,9 +389,9 @@ fn shoot(dir: &Path, w: &mut Window, textures: &Textures, name: &str) {
 
 /// Writes pictures of the Line menu's lists and of the Fill & Line tab, wide and narrow, into the folder `FILLLINE_FRAMES` names, for a person to look at. Nothing is asserted on them.
 #[test]
+#[ignore = "writes pictures of the line menus and the fill and line tab to FILLLINE_FRAMES, for a person to look at"]
 fn pictures_of_the_line_menus_and_the_fill_and_line_tab() {
-    let Some(dir) = std::env::var_os("FILLLINE_FRAMES") else { return };
-    let dir = PathBuf::from(dir);
+    let dir = PathBuf::from(std::env::var_os("FILLLINE_FRAMES").expect("FILLLINE_FRAMES names the folder to write to"));
     for (size, tag) in [(WIDE, "wide"), ([800.0, 900.0], "narrow")] {
         let (mut w, textures) = picture_window(size);
         open_line_menu(&mut w);

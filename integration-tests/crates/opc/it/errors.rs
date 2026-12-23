@@ -1,4 +1,4 @@
-//! What a caller shows: the class word for a harness, and `kind()` for a person (review finding 13), and the warnings that say what was
+//! What a caller shows: the class word for a harness, and `kind()` for a person, and the warnings that say what was
 //! odd about a package that read.
 
 use diacraft_opc::name::rels_source;
@@ -58,7 +58,7 @@ fn the_kind_of_what_a_real_read_gives_is_what_a_person_would_say() {
     assert_eq!(kind(&package_with(vec![Item::stored("../a", b"1")]), &d), ErrorKind::Damaged);
     assert_eq!(kind(&package_with(vec![Item::stored("a", &[0; 200])]), &Limits { max_part_bytes: 100, ..Limits::default() }), ErrorKind::TooBig);
     assert_eq!(kind(&rows_only(1000, 0), &Limits { max_parts: 10, ..Limits::default() }), ErrorKind::TooBig);
-    // A count with a bit flipped is damage, not "too big" (finding 13).
+    // A count with a bit flipped is damage, not "too big".
     let mut flipped = package_with(vec![Item::stored("a", b"1")]);
     let at = flipped.len() - 22;
     flipped[at + 11] |= 0x80;

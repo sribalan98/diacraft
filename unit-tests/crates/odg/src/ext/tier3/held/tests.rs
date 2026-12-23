@@ -1,3 +1,8 @@
+use super::super::super::fingerprint::{cell_fp, name_fp, text_fp};
+use super::super::*;
+use crate::ext::tier3::tests::*;
+use diacraft_doc::{Cell, CellName, Section, Text, TextPart, Value};
+use std::sync::Arc;
 
 /// Each kind of output changed makes its own item stale, and only it: the text, the names, the outline (the master link and the sections), and a cell.
 #[test]
@@ -14,6 +19,7 @@ fn an_item_whose_outputs_changed_is_stale_and_taken_out_and_no_other_is() {
         }
         let v = judge(&mut t, &natives, &Sheet::default());
         let stale: HashSet<Key> = v.stale.iter().cloned().collect();
+        let want: HashSet<Key> = if what == "outline" { HashSet::from([Key::Master, outline_key(Some(0))]) } else { HashSet::from([key.clone()]) };
         assert_eq!(stale, want, "{what}");
         // The stale items are gone with their fingerprints; the others, and the items that have no output, are as they were.
         assert_eq!(t.text.is_some(), what != "text", "{what}");
@@ -303,12 +309,26 @@ fn a_turn_a_line_a_gone_cell_or_nothing_carried_leaves_the_pin_alone() {
     gone.gone.push(Gone::Cell("PinX".to_owned()));
     assert!(untouched(gone, &native), "a pin the model lacks");
     let mut gone = carried(&[("LocPinX", 0.0)]);
-    gone.gone.push(Gone::Cell("LocPinY".to_owned()));
+    gone.gone.push(Gone::Cell("PinY".to_owned()));
     assert!(!untouched(gone, &native), "the other axis's cell is no reason");
-    // A place that is no number and a markup with no pin are not worked out.
+    // A place that is said to be gone is 0: the pin is at the edge, in the markup's turn too.
+    for (angle, wanted) in [(0.0, [7.0, 4.0]), (std::f64::consts::PI, [11.0, 6.0])] {
+        let mut native = native.clone();
+        native.cells.insert(CellName::new("Angle"), cell(angle));
+        let mut t = Tier2 { gone: vec![Gone::Cell("LocPinX".to_owned()), Gone::Cell("LocPinY".to_owned())], ..Tier2::default() };
+        derive_pins(&mut t, &native);
+        for (name, want) in ["PinX", "PinY"].into_iter().zip(wanted) {
+            let pin = number(t.cells.get(name)).unwrap();
+            assert!((pin - want).abs() < 1e-9, "a turn of {angle}: {name} {pin}");
+        }
+    }
+    // A place with no value and a markup with no pin are not worked out; one that is no number is at 0.
+    let mut valueless = Tier2::default();
+    valueless.cells.insert(CellName::new("LocPinX"), Cell::new());
+    assert!(untouched(valueless, &native));
     let mut text = Tier2::default();
     text.cells.insert(CellName::new("LocPinX"), Cell::constant(Value::from_text("left")));
-    assert!(untouched(text, &native));
+    assert!(!untouched(text, &native));
     assert!(untouched(carried(&[("LocPinX", 0.0)]), &sheet_of(&[("Width", 4.0)])));
 }
 
@@ -336,6 +356,8 @@ fn a_carried_size_and_ends_are_judged_by_themselves() {
 #[test]
 fn an_item_is_changed_when_any_one_of_what_stands_for_it_changed() {
     let changed = |now: &Tier2, was: &Tier2, key: &Key| Held::of(now).changed_from(&Held::of(was), key);
+    let base =
+        || Tier2 { name: Some("a".into()), name_u: Some("u".into()), master: Some(1), master_shape: Some(2), text: Some(text()), ..Tier2::default() };
     // Nothing changed: no key is.
     let geometry = Key::Section(SectionKey::new("Geometry", Some(0)));
     let cell_key = Key::Cell("EndArrow".to_owned());
@@ -465,6 +487,7 @@ fn the_pin_of_a_turned_or_flipped_shape_is_the_centre_less_the_map_of_the_place(
     let held = carried(&[("PinX", 9.0), ("PinY", 3.0), ("LocPinX", 0.0)]);
     let t = derive(&held, &frame(&[("Angle", quarter)]));
     assert!(close(number(t.cells.get("PinX")), 9.0) && close(number(t.cells.get("PinY")), 3.0));
+    let moved = sheet_of(&[("PinX", 14.0), ("PinY", 5.0), ("LocPinX", 2.0), ("LocPinY", 1.0), ("Width", 4.0), ("Height", 2.0), ("Angle", quarter)]);
     let t = derive(&held, &moved);
     assert!(close(number(t.cells.get("PinX")), 14.0) && close(number(t.cells.get("PinY")), 3.0), "{:?}", t.cells);
     // A pin with no place is the markup's: derived from the native place, it is the native pin, so a carried one that is not that is taken out.
@@ -501,10 +524,12 @@ fn a_place_that_is_not_finite_gives_no_pin() {
     }
 }
 
+/// A turn the style carries that is the markup's (a formula `30 deg` whose value is the markup's angle, within LibreOffice's grid of 0.01
 /// degree: it wrote 0.5 as 0.50004) is no reason to leave the pin alone; one that says another turn is. The tolerance is inclusive.
 #[test]
 fn a_carried_turn_that_is_the_markups_does_not_stop_the_pin_being_derived() {
     let quarter = std::f64::consts::FRAC_PI_2;
+    let native = sheet_of(&[("PinX", 9.0), ("PinY", 5.0), ("LocPinX", 2.0), ("LocPinY", 1.0), ("Width", 4.0), ("Height", 2.0), ("Angle", quarter)]);
     let derived = |t: &mut Tier2, native: &Sheet| {
         derive_pins(t, native);
         t.cells.contains_key("PinX")
@@ -515,12 +540,14 @@ fn a_carried_turn_that_is_the_markups_does_not_stop_the_pin_being_derived() {
         let mut t = carried(&[("LocPinX", 0.0), ("Angle", carried_angle)]);
         assert_eq!(derived(&mut t, &native), wanted, "a carried angle of {carried_angle}");
     }
+    // Probe D as LibreOffice wrote it: a carried angle of 0.5 radian (a formula `28.6479 deg`) and the markup's 0.50004.
     let lo = sheet_of(&[("PinX", 9.0), ("PinY", 5.0), ("LocPinX", 2.0), ("LocPinY", 1.0), ("Width", 4.0), ("Height", 2.0), ("Angle", 0.50004)]);
     let mut t = carried(&[("LocPinX", 0.0), ("Angle", 0.5)]);
     assert!(derived(&mut t, &lo), "0.5 against 0.50004: the pin is derived");
     // The markup's turn is the one used: the pin is the centre less the map of the place by the markup's angle, not the carried one's.
     let mut t = carried(&[("LocPinX", 0.0), ("Angle", quarter + 1.7e-4)]);
     derive_pins(&mut t, &native);
+    assert!((number(t.cells.get("PinY")).unwrap() - 3.0).abs() < 1e-9 && (number(t.cells.get("PinX")).unwrap() - 9.0).abs() < 1e-9, "{:?}", t.cells);
     // Exactly the tolerance is the markup's, past it is not (an unturned markup: the angle the markup has is 0).
     let flat = sheet_of(&[("PinX", 9.0), ("PinY", 5.0), ("LocPinX", 2.0), ("LocPinY", 1.0), ("Width", 4.0), ("Height", 2.0)]);
     let mut t = carried(&[("LocPinX", 0.0), ("Angle", TURN_TOLERANCE)]);
@@ -542,6 +569,8 @@ fn a_carried_turn_that_is_the_markups_does_not_stop_the_pin_being_derived() {
     assert!(t.cells.contains_key("Angle"));
 }
 
+/// A carried pin is compared with the edge by the place worked out with the markup's size (`Width*0.25` of the width now), and not by the
+/// place's cached value (of the width it was written at): a file carries `PinX` with `LocPinX` `Width*0.25`, and LibreOffice widened the shape from 4 to 8 with
 /// the left edge kept. The pin is stale, and is the edge plus the place now.
 #[test]
 fn a_carried_pin_is_compared_by_the_place_worked_out_with_the_markups_size() {

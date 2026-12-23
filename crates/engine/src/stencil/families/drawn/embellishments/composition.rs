@@ -1,14 +1,13 @@
 //! Fits the board motifs into their measured functional boxes on a newly built master.
 //! Geometry stays in shares of its member's frame. Members spanning the box keep the shape's frame, including its open margins, on an ODG round trip.
 
-use super::super::{Co, Factor, MasterSpec, Outline, OwnedPath, Seg, fh, fw, number_text, path_sections, put};
 use super::{
     BURR_DISK, COPPER_BASE, FIRTH_DOT, FOLIO_CENTRE, Frame, KELP_LEAVES, KELP_STEM, Placed, REED_CORE, REEF_CENTRE, REEF_TICKS, SALT_STITCHES, WHOLE,
 };
+use crate::stencil::{Co, Factor, MasterSpec, Outline, OwnedPath, Seg, fh, fw, number_text, path_sections, put};
 use diacraft_doc::{Cell, Shape, Sheet};
 use std::sync::Arc;
 
-type Pair = (f64, f64);
 #[derive(Clone, Copy)]
 struct Stamp {
     left: f64,
@@ -19,6 +18,8 @@ struct Stamp {
     mirror: bool,
     paper_unit: f64,
 }
+
+type Pair = (f64, f64);
 
 impl Stamp {
     fn fit(glyph: &MasterSpec, box_size: Pair, region: (f64, f64, f64, f64), quarter_turn: bool, mirror: bool) -> Stamp {
@@ -63,6 +64,8 @@ impl Stamp {
             // The board builders use axis-aware half arcs for both circles and ellipses.
             other => other,
         }
+    }
+}
 
 /// The existing member boxes that the first two boards use. The later boards already use a common frame.
 fn member_box(at: u16, part: usize) -> Placed {
@@ -78,9 +81,6 @@ fn member_box(at: u16, part: usize) -> Placed {
         (16, 2) => REEF_TICKS,
         (17, 1) => FIRTH_DOT,
         _ => WHOLE,
-    }
-}
-
     }
 }
 
@@ -137,7 +137,7 @@ fn add_joins(at: u16, part: usize, paths: &mut Vec<OwnedPath>, stamp: Stamp, box
     }
 }
 
-/// A repeated mark stays a subpath of its original paint section. The gallery reads eight sections per member.
+/// A repeated mark stays a subpath of its original paint section, so the sections of a member do not grow with the stamps.
 fn figure(outline: &Outline, glyph: &MasterSpec, part: usize, box_size: Pair, stamps: &[Stamp]) -> Vec<OwnedPath> {
     let Outline::Code { build, .. } = outline else { return Vec::new() };
     let at = glyph.identity.1;

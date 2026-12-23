@@ -1,3 +1,17 @@
+//! Kani proofs of two reads of a ZIP directory's bytes, for **every** offset and length up to `usize::MAX`:
+//! - a central row read again (`row_fields`), in a file of 50 bytes: given exactly when it is inside the file, starts with its signature, and its
+//!   name, extra field and comment fill its length;
+//! - the next bytes the cursor takes ([`Fields::take`]), of 12: given exactly when they are inside the slice.
+//!
+//! Anything else is a `zip_corrupt` error, and no sum wraps. The models of the signatures and numbers (`stands`, `le2`, `le4`) are in
+//! `zip/dir/kani_k1.rs`, with the proofs of the directory's other reads.
+
+use core::ptr;
+
+use super::super::kani_k1::{AREA, le2, le4, stands};
+use super::super::{ROW_OFFSET_FIELD, ROW_SIGNATURE, row_fields};
+use super::Fields;
+use crate::ContainerError;
 
 /// The bytes of a file whose central row (46 bytes, its signature in place) is at its start, with 4 bytes after it; the lengths of the row's
 /// name, extra field and comment are at most 2 each, and every other byte is any (its first bound, 8 bytes after and lengths of 4, ran out of
@@ -72,4 +86,3 @@ fn a_take_is_ok_exactly_when_its_bytes_are_there_and_moves_the_cursor_past_them_
     kani::cover!(!there & (at < AREA), "a count that runs past the end");
     kani::cover!(at.checked_add(n).is_none(), "a start and a count whose sum passes the largest offset");
 }
-

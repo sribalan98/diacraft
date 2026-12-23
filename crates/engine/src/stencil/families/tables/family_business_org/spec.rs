@@ -33,6 +33,8 @@ pub(crate) struct Org {
     pub block: Option<Block>,
     /// The words the master shows on drop (M6), where it shows some.
     pub shows: &'static str,
+    /// `ObjType` of a master that is no position (M12), 0 for a position.
+    pub obj: u8,
     /// The control handle's place, in shares of the box (M8), for a master with one.
     pub handle: Option<(f64, f64)>,
 }

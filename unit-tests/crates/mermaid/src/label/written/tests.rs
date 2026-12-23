@@ -1,11 +1,11 @@
 use std::borrow::Cow;
 
-use super::{Entity, Written, entity, has_icon, has_tag, line_break};
+use super::{Written, has_icon, has_tag, line_break};
 use crate::cursor::Cursor;
+use crate::label::tests::shown;
 use crate::limits::MAX_LABEL_CHARS;
 use crate::notes::{Notes, class};
 
-fn shown(raw: &str) -> String {
 #[test]
 fn another_name_stays_as_it_is_written_and_is_counted() {
     let mut notes = Notes::default();
@@ -71,9 +71,6 @@ fn quotes_hold_anything_but_a_quote() {
     assert!(Written::quoted(&mut Cursor::new("\"open", 0)).is_err());
     assert_eq!(Written::quoted(&mut Cursor::new("none", 0)).unwrap(), None);
     assert_eq!(Written::unquoted(Cow::Borrowed("`")), Written::plain("`"), "one backtick is no Markdown string");
-}
-
-#[test]
 }
 
 #[test]

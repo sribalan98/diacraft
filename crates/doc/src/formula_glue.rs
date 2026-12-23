@@ -1,59 +1,40 @@
-//! Connections worked out from glue formulas (the rules are ours).
+//! Connections worked out from glue formulas (`docs/commands/connectors.md`, "Connections a file's
+//! formulas make").
 //!
-//! **What a glue formula is**. A shape whose cells place it on a Connection row of another shape is connected to that shape, whether or not the page holds a
-//! `Connect` element for the pair. Three forms name one target shape `T` and one of its Connection rows `k` (counted from 1, as formulas count them):
-//!
-//! * **(a) a 1-D end:** `BeginX` and `BeginY`, or `EndX` and `EndY`, are both `PAR(PNT(Sheet.T!Connections.Xk, Sheet.T!Connections.Yk))`. One record for each end glued so.
-//! * **(b) a pin and an angle:** `PinX` and `PinY` are `LOCTOPAR(PNT(Sheet.T!Connections.Xk, Sheet.T!Connections.Yk), Sheet.T!…, …)` and `Angle` is
-//!   `ANGLETOPAR(…, Sheet.T!…, …)`. Two records: the pin's and the angle's.
-//! * **(c) a pin with an offset:** `PinX` is `PNTX` and `PinY` is `PNTY` of such a `LOCTOPAR(PNT(…))`, each plus or minus a length, and `Angle` is not tied to `T`. One record.
-//!
-//! A pin whose two cells name the same row of the same target is glued (forms (b) and (c) alike, and a bare `LOCTOPAR` pin with a free angle is (c)'s one record); its angle adds
-//! the second record only when it is an `ANGLETOPAR` read in `T`'s frame. The forms are matched on the parsed tree the cell holds, never on its text.
-//!
-//! **What DiaCraft does with them**. When a page is opened, [`derive_document`] adds to the page's [`Connects`] a record with
-//! [`Connect::derived`] set for each glue of these forms that no `Connect` of the page already records for the same shape and cell (`BeginX` and `BeginY` are one end,
-//! `EndX` and `EndY` the other, `PinX` and `PinY` the pin; a record with no `FromCell` says which by its `FromPart`). The records are what give a 1-D end: `FromCell` `BeginX` (`FromPart` 9) or `EndX`
-//! (12), `ToCell` `Connections.Xk`, `ToPart` 100 + k − 1; a pin's is `FromCell` `PinX` (`FromPart` 14, the pin) and an angle's `FromCell` `Angle` (`FromPart` 13), each with the same
-//! `ToCell` and `ToPart` (the spec's Q2 leaves these open: they are ours until it is settled). Everything that reads a page's connections then reads them as it reads the file's.
-//!
-//! **What is never written**: no writer stores a derived record ([`Connects::written`]). A VSDX save leaves it out, as the reference application's own
-//! saves do, and a `.diacraft` save keeps the formulas, from which the next open derives it again.
-//!
-//! **What makes no record**: a target that is not a shape of the page, the shape itself, a row the target does not have (its own, its master's or a style's),
-//! two cells of one end or of the pin that name different targets or rows, a cell whose formula is inherited (a member of a master formula names the master's shapes), and any
-//! other formula. No warning is given, and the cells keep what the file holds.
-//!
-//! **Cost.** One walk of each page's shapes, with no recursion. A cell is looked at only when its formula is local and parsed; the match walks a few nodes of it. The rows of
-//! a target are read once per target, and only up to [`MAX_TARGET_ROWS`].
+//! A shape whose cells place it on a Connection row `k` of another shape `T` is connected to `T` whether or not the page holds a `Connect` element
+//! for the pair. There are three forms: **(a)** a 1-D end whose two cells are
+//! `PAR(PNT(Sheet.T!Connections.Xk, Sheet.T!Connections.Yk))`, one record for each end; **(b)** a pin of `LOCTOPAR(PNT(…), Sheet.T!…, …)` and an
+//! `ANGLETOPAR` angle read in `T`'s frame, two records, the pin's and the angle's; **(c)** a pin that `PNTX` and `PNTY` pick out of such a
+//! `LOCTOPAR`, plus or minus a length, or a bare `LOCTOPAR` pin with a free angle, one record. When a page is opened, [`derive_document`] adds a
+//! [`Connect::derived`] record for each glue no `Connect` of the page records for the same shape and cell, and
+//! no writer stores one ([`Connects::written`]): a `.diacraft` save keeps the formulas, and the next open derives it again.
+
+mod glued;
+mod target_rows;
+
+pub use glued::{FROM_BEGIN, FROM_END};
+
+use glued::Glued;
+use target_rows::TargetRows;
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use diacraft_formula::{BinaryOp, Call, CellRef, Expr, Qualifier};
 
-use crate::cell::FormulaSlot;
-use crate::document::Document;
-use crate::part::{Connect, Connects, Page};
-use crate::resolve::Resolver;
-use crate::shape::Shape;
-use crate::sheet::{RowKey, SectionKey};
-use crate::sheet_ref::{Owner, ShapeRef, SheetRef};
-/// `FromPart` of a shape's angle.
-pub const FROM_ANGLE: u32 = 13;
-/// `FromPart` of a shape's pin.
-pub const FROM_PIN: u32 = 14;
+use crate::parts::document::Document;
+use crate::parts::part::{Connect, Connects, Page};
+use crate::parts::shape::Shape;
+use crate::sheet::cell::FormulaSlot;
+use crate::sheet::resolve::Resolver;
+use crate::sheet::sheet_ref::{Owner, ShapeRef};
+
 /// `ToPart` of a target's first Connection row: the row with `IX` `n` is 100 + `n`.
-pub const TO_CONNECTION_BASE: u32 = 100;
-pub const MAX_TARGET_ROWS: usize = 4_096;
+pub(crate) const TO_CONNECTION_BASE: u32 = 100;
 
 /// The most `+` and `-` terms an offset pin may add before its `PNTX` or `PNTY` (form (c)): a pin of more is no glue of the forms.
 const MAX_OFFSET_TERMS: usize = 8;
 
-enum Glued {
-    fn of_record(connect: &Connect) -> Option<Glued> {
-    fn cell_name(self) -> &'static str {
-    fn part_code(self) -> u32 {
 /// A glue a formula names: the target shape's `ID` and the Connection row, counted from 1.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Target {
@@ -62,6 +43,19 @@ struct Target {
 }
 
 /// Adds the derived records of every page of `doc` and says how many it added: [`derived_by_page`], then [`put_derived`].
+///
+/// A record is what give a 1-D end: `FromCell` `BeginX` (`FromPart` 9) or `EndX` (12), `ToCell`
+/// `Connections.Xk` and `ToPart` 100 + k − 1. A pin's is `FromCell` `PinX` (`FromPart` 14) and an angle's `FromCell` `Angle` (`FromPart` 13), each
+/// with the same `ToCell` and `ToPart`; the spec's Q2 leaves these two open, and they are ours until it is settled. `BeginX` and `BeginY` are one
+/// end, `EndX` and `EndY` the other and `PinX` and `PinY` the pin, and a record with no `FromCell` says which by its `FromPart`.
+///
+/// **What makes no record**, and no warning, the cells keeping what the file holds: a target that is not a shape of the page, the
+/// shape itself, a row the target does not have (its own, its master's or a style's), two cells of one end or of the pin that name different targets
+/// or rows, a cell whose formula is inherited (a member of a master formula names the master's shapes), and any other formula. The forms are matched
+/// on the parsed tree a cell holds, never on its text.
+///
+/// **Cost.** One walk of each page's shapes, with no recursion. A cell is looked at only when its formula is local and parsed, and the match walks a
+/// few nodes of it. The rows of a target are read once for each target, and only up to `MAX_TARGET_ROWS`.
 pub fn derive_document(doc: &mut Document) -> usize {
     let found = derived_by_page(doc);
     put_derived(doc, found)
@@ -97,11 +91,11 @@ pub fn put_derived(doc: &mut Document, found: Vec<(usize, Vec<Connect>)>) -> usi
 
 /// The derived records of one page, in the order of its shapes (a parent before its members), each shape's begin, end, pin and angle in that order. The page's own records
 /// (those not derived) say which cells already have one.
-pub fn derive_page(res: &Resolver<'_>, page: &Page) -> Vec<Connect> {
+pub(crate) fn derive_page(res: &Resolver<'_>, page: &Page) -> Vec<Connect> {
     derive_page_within(res, page, usize::MAX)
 }
 
-/// [`derive_page`], stopping once `most` records are made: what a reader that keeps a budget asks, so that it makes no more of them than it can pay for and one.
+/// `derive_page`, stopping once `most` records are made: what a reader that keeps a budget asks, so that it makes no more of them than it can pay for and one.
 pub fn derive_page_within(res: &Resolver<'_>, page: &Page, most: usize) -> Vec<Connect> {
     let refs = shape_refs(page);
     let recorded: HashSet<(u32, Glued)> =
@@ -111,6 +105,9 @@ pub fn derive_page_within(res: &Resolver<'_>, page: &Page, most: usize) -> Vec<C
     let mut stack: Vec<&Arc<Shape>> = page.shapes.iter().rev().collect();
     while let Some(shape) = stack.pop() {
         stack.extend(shape.children.iter().rev());
+        if shape.del {
+            continue;
+        }
         for (glued, target) in glues_of(shape) {
             if out.len() >= most {
                 return out;
@@ -150,21 +147,13 @@ fn shape_refs(page: &Page) -> HashMap<u32, ShapeRef> {
         for (i, child) in shape.children.iter().enumerate().rev() {
             stack.push((at.child(u32::try_from(i).unwrap_or(u32::MAX)), child));
         }
+        if !shape.del {
             refs.entry(shape.id).or_insert(at);
         }
+    }
     refs
 }
 
-/// Whether a target has a Connection row, read once per target.
-struct TargetRows<'r, 'a> {
-    res: &'r Resolver<'a>,
-    refs: &'r HashMap<u32, ShapeRef>,
-    /// The rows each target has, counted from 1; `None` for a target that is no shape of the page or has too many rows to read.
-    known: HashMap<u32, Option<HashSet<u32>>>,
-}
-
-impl TargetRows<'_, '_> {
-    fn has(&mut self, target: Target) -> bool {
 /// The glues a shape's own formulas make, in the order begin, end, pin, angle.
 fn glues_of(shape: &Shape) -> Vec<(Glued, Target)> {
     let sheet = &shape.sheet;
@@ -282,5 +271,5 @@ fn call<'e>(expr: &'e Expr, name: &str, arity: usize) -> Option<&'e Call> {
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../unit-tests/crates/doc/src/formula_glue/tests.rs"]
+mod tests;

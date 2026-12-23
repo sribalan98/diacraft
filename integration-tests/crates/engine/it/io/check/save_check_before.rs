@@ -1,14 +1,9 @@
-//! `file.check_compatibility`, the save made in memory and not committed (plan 0.3, PL8; the native-format design's 4.1 and the amendment A1 of the plan).
-//!
-//! The command makes a save as `file.save_as` (or `file.save`, when it is given no `path`) makes it, up to the disk: the target judged, the writer run in memory, the file read back and compared.
-//! It answers `{writer, format, variant, carried, checked, bytes}` and **writes nothing and changes nothing in the session**; it fails as the save would. **Every file here is made by code** (the VSDX
-//! files by the testkit's builder, the `.odg` files by `odg_build`), and every read-back goes through the real readers.
-//!
-//! * [`the_dry_run_writes_no_file_and_changes_nothing`]: the folder, the target, `file.status`, the snapshot, the dirty flag, the journal and the counts of memory, for each writer.
-//! * [`the_dry_run_answers_what_the_save_then_says`]: the vectors of (the drawing, a connector whose route style is the page's own, is written by the `.odg` writer, so its dry run and its save both succeed and say the same, which `odg_visit_shapes.rs` asserts) and a macro project across, the dry run's `carried` and `checked` equal the save's as JSON.
-//! * [`the_dry_run_fails_as_the_save_would`]: a macro project the type cannot hold, a `.fodg`, a link, a stencil to `.odg`, a file changed on the disk (and `force`), no file yet, a name that is no type.
-//! * [`a_dry_run_before_each_save_changes_none_of_them`]: a property over the chains of saves, each run in twin sessions, once with a dry run before every save: the same bytes, the same result.
-//! * the costs: the writer and the reader each run once for a dry run and once for a save, 64 dry runs in a row hold nothing, and a dry run with no room is refused in words in a child under `ulimit -v`.
+//! `file.check_compatibility`, the save made in memory and not committed. The command makes a save as `file.save_as` (or `file.save`, when it is
+//! given no `path`) makes it, up to the disk: the target judged, the writer run in memory, the file read back and compared. It answers
+//! `{writer, format, variant, carried, checked, bytes}` and **writes nothing and changes nothing in the session**; it fails as the save would.
+//! **Every file here is made by code** (the VSDX files by the testkit's builder, the `.odg` files by `odg_build`), and every read-back goes through
+//! the real readers. Each test says what it holds; the costs: the writer and the reader each run once for a dry run and once for a save, 64 dry runs
+//! in a row hold nothing, and a dry run with no room is refused in words in a child under `ulimit -v`.
 
 use std::path::Path;
 
@@ -18,10 +13,10 @@ use diacraft_engine::{EngineError, Session, check};
 use diacraft_testkit::package::{PageSpec, VsdxBuilder};
 use serde_json::{Value, json};
 
-use crate::across::vsdx_with_styles as vsdx_drawing;
-use crate::native_common::{Dir, pinned};
-use crate::odg_build::{Drawing, glued, rect, rect_on};
-use crate::resave_sweep::{Chain, Edit, Files, Step, TARGETS, add_live, assert_covers, chains_of, first_page, plain};
+use crate::io::across::across::vsdx_with_styles as vsdx_drawing;
+use crate::io::disk::resave_sweep::{Chain, Edit, Files, Step, TARGETS, add_live, assert_covers, chains_of, first_page, plain};
+use crate::support::native_common::{Dir, pinned};
+use crate::support::odg_build::{Drawing, glued, rect, rect_on};
 use crate::{Snapshot, run, snapshot};
 
 const CHECK: &str = "file.check_compatibility";
@@ -129,6 +124,8 @@ struct Tally {
     carried: usize,
     refused: usize,
 }
+
+type Plant = fn(&mut Document);
 
 /// The params of the command a step runs in the twin `tag`: a Save As writes a file of its own for each twin.
 type ParamsOf<'a> = Box<dyn Fn(&str) -> Value + 'a>;
@@ -306,7 +303,7 @@ fn odg_with_a_connector() -> Vec<u8> {
 
 /// A `.vsdm` with a VBA project beside a rectangle.
 fn vsdm() -> Vec<u8> {
-    crate::across::vsdm_with_vba()
+    crate::io::across::across::vsdm_with_vba()
 }
 
 /// An `.odg` with a Basic project of two files.
@@ -317,8 +314,6 @@ fn odg_with_basic() -> Vec<u8> {
         .file("Basic/script-lc.xml", b"<library:libraries>the check before a save</library:libraries>")
         .bytes()
 }
-
-type Plant = fn(&mut Document);
 
 fn classes(answer: &Value) -> Vec<(String, u64)> {
     answer["checked"]["classes"]
@@ -447,6 +442,8 @@ fn session_of(dir: &Dir, vector: &Vector) -> Session {
 
 /// **The dry run answers what the save then says**: for each vector of the spec the dry run's `carried`, `checked`, `bytes` and `variant` equal the `file.save_as` that follows, as JSON, and the
 /// answer shows what the vector expects of the check.
+/// The vectors are those of the check (the drawing, a connector whose route style is the page's own, is
+/// written by the `.odg` writer, so its dry run and its save both say the same, which `odg_visit_shapes.rs` asserts) and a macro project across.
 #[test]
 fn the_dry_run_answers_what_the_save_then_says() {
     for vector in vectors() {
@@ -454,7 +451,7 @@ fn the_dry_run_answers_what_the_save_then_says() {
         let mut s = session_of(&dir, &vector);
         let params = json!({ "path": dir.path(vector.to) });
         let (answer, saved) = match vector.plant {
-            Some(plant) => check::with_tamper(plant, || (dry_ok(&mut s, params.clone()), run(&mut s, "file.save_as", params.clone()))),
+            Some(plant) => check::seams::with_tamper(plant, || (dry_ok(&mut s, params.clone()), run(&mut s, "file.save_as", params.clone()))),
             None => (dry_ok(&mut s, params.clone()), run(&mut s, "file.save_as", params.clone())),
         };
         assert!((vector.shows)(&answer), "{}: the answer shows what the vector expects: {answer}", vector.label);
@@ -548,11 +545,11 @@ fn the_dry_run_fails_as_the_save_would() {
     let (kind, words) = fails_alike(&mut stencil, &dir, json!({ "path": dir.path("s.odg") }), "a stencil to .odg");
     assert_eq!(kind, "bad_params", "{words}");
     assert!(words.contains("stencil"), "{words}");
-    // A refusal of a writer: a page with no size is no page an `.odg` is made for, which the writer says in words.
-    let mut sizeless = open(&dir, "u.vsdx", &crate::native_common::vsdx_drawing());
-    let (kind, words) = fails_alike(&mut sizeless, &dir, json!({ "path": dir.path("u.odg") }), "a refusal of the .odg writer");
+    // A refusal of a writer: no two pages of an `.odg` have one name, which the writer says in words.
+    let mut twice = open(&dir, "u.vsdx", &VsdxBuilder::new().page(PageSpec::new(1, "One")).page(PageSpec::new(2, "One")).build());
+    let (kind, words) = fails_alike(&mut twice, &dir, json!({ "path": dir.path("u.odg") }), "a refusal of the .odg writer");
     assert_eq!(kind, "failed", "{words}");
-    assert!(words.contains("first page"), "{words}");
+    assert!(words.contains("two pages under one name"), "{words}");
     assert!(!Path::new(&dir.path("u.odg")).exists());
     // A drawing with no file: Save has nowhere to write.
     let mut fresh = new_drawing(&dir);
@@ -641,7 +638,7 @@ fn many_shapes_vsdx(count: u32, id: impl Fn(u32) -> u32) -> Vec<u8> {
     VsdxBuilder::new().page(PageSpec::new(1, "P").sheet(r#"<Cell N="PageWidth" V="11"/><Cell N="PageHeight" V="8.5"/>"#).shapes(&shapes)).build()
 }
 
-/// A counter of the comparisons the check makes in this thread: the hook a test plants in the file read back is called once for each (`check::with_tamper`).
+/// A counter of the comparisons the check makes in this thread: the hook a test plants in the file read back is called once for each (`check::seams::with_tamper`).
 fn comparisons() -> (std::rc::Rc<std::cell::Cell<u32>>, impl FnMut(&mut Document) + 'static) {
     comparisons_with(|_| {})
 }
@@ -683,15 +680,15 @@ fn the_writer_and_the_reader_each_run_once_for_a_dry_run_and_once_for_a_save() {
         }
         let params = json!({ "path": dir.path(to) });
         let (reads, hook) = comparisons();
-        let first = diacraft_engine::file::saves_made();
-        let answer = check::with_tamper(hook, || dry_ok(&mut s, params.clone()));
+        let first = diacraft_engine::file::seams::saves_made();
+        let answer = check::seams::with_tamper(hook, || dry_ok(&mut s, params.clone()));
         assert_eq!(answer["writer"], writer, "{answer}");
-        assert_eq!(diacraft_engine::file::saves_made() - first, 1, "{writer}: the dry run makes one file");
+        assert_eq!(diacraft_engine::file::seams::saves_made() - first, 1, "{writer}: the dry run makes one file");
         assert_eq!(reads.get(), compared, "{writer}: the dry run reads it back and compares it {compared} time(s)");
         let (reads, hook) = comparisons();
-        let first = diacraft_engine::file::saves_made();
-        let saved = check::with_tamper(hook, || run(&mut s, "file.save_as", params.clone()));
-        assert_eq!(diacraft_engine::file::saves_made() - first, 1, "{writer}: the save makes one file, and not a second after the first");
+        let first = diacraft_engine::file::seams::saves_made();
+        let saved = check::seams::with_tamper(hook, || run(&mut s, "file.save_as", params.clone()));
+        assert_eq!(diacraft_engine::file::seams::saves_made() - first, 1, "{writer}: the save makes one file, and not a second after the first");
         assert_eq!(reads.get(), compared, "{writer}: the save reads it back and compares it {compared} time(s)");
         assert_eq!((&answer["carried"], &answer["checked"], &answer["bytes"]), (&saved["carried"], &saved["checked"], &saved["bytes"]), "{writer}");
     }
@@ -711,14 +708,14 @@ fn a_hundred_thousand_shapes_of_one_number_are_answered_or_refused_alike_by_the_
     // As `.diacraft` the file is made, and the check is out of steps in both.
     let params = json!({ "path": dir.path("b.diacraft") });
     let (reads, hook) = comparisons_with(last_shape_renumbered);
-    let first = diacraft_engine::file::saves_made();
-    let (answer, saved) = check::with_tamper(hook, || (dry_ok(&mut s, params.clone()), run(&mut s, "file.save_as", params.clone())));
+    let first = diacraft_engine::file::seams::saves_made();
+    let (answer, saved) = check::seams::with_tamper(hook, || (dry_ok(&mut s, params.clone()), run(&mut s, "file.save_as", params.clone())));
     assert_eq!((&answer["carried"], &answer["checked"], &answer["bytes"]), (&saved["carried"], &saved["checked"], &saved["bytes"]));
     // (The plan expected the budget of steps to be reached here. It is not: the check pairs shapes of one number in the order they are in, and finds the one renumbered at its place, in steps in
     // proportion to the shapes. The answer is the same in both, and each made one file and compared once.)
     assert_eq!(classes(&answer), vec![("shape-numbers".to_owned(), 1)], "{}", answer["checked"]);
     assert_eq!(answer["checked"]["done"], json!(true), "{}", answer["checked"]);
-    assert_eq!(diacraft_engine::file::saves_made() - first, 2, "one file for the dry run and one for the save");
+    assert_eq!(diacraft_engine::file::seams::saves_made() - first, 2, "one file for the dry run and one for the save");
     assert_eq!(reads.get(), 2, "one comparison for each");
 }
 
@@ -759,7 +756,7 @@ fn kept(s: &mut Session) -> Kept {
     }
 }
 
-/// The edit of a step, made in a session: the same as makes it, so that the twins make the same one. `picture` is the number of the picture an edit inserts.
+/// The edit of a step, made in a session: the same as the chains make it, so that the twins make the same one. `picture` is the number of the picture an edit inserts.
 fn make_edit(s: &mut Session, files: &Files, edit: Edit, which: usize, text: &str, picture: u8) {
     let page = first_page(s);
     let Some(doc) = s.document() else { return };
@@ -924,7 +921,7 @@ mod children {
     use serde_json::{Value, json};
 
     use super::{CHECK, kind_and_words};
-    use crate::native_common::Dir;
+    use crate::support::native_common::Dir;
 
     const SCENARIO: &str = "ENGINE_CHECK_BEFORE_SCENARIO";
     const FILE: &str = "ENGINE_CHECK_BEFORE_FILE";
@@ -1070,7 +1067,8 @@ mod children {
     /// Runs the child's `scenario` under `ulimit -v 3000000`: whether it ended well, and what it printed.
     fn run_child(scenario: &str, file: Option<&str>) -> (bool, String) {
         let exe = std::env::current_exe().expect("the path of this test binary");
-        let script = "ulimit -v 3000000 && exec \"$0\" --exact save_check_before::children::dry_run_child --ignored --nocapture --test-threads=1";
+        let script =
+            "ulimit -v 3000000 && exec \"$0\" --exact io::check::save_check_before::children::dry_run_child --ignored --nocapture --test-threads=1";
         let mut command = Command::new("/bin/sh");
         command.arg("-c").arg(script).arg(exe).env(SCENARIO, scenario);
         if let Some(file) = file {
@@ -1104,11 +1102,11 @@ mod children {
 
 // ------------------------------------------------------------------------------------------------------------------------------- timed, by hand
 
-/// **A dry run is not slower than the save it stands for** (the yardstick of the task's crafted inputs: the `file.save_as` of the same drawing, back to back, in a twin session). `#[ignore]`d: no test
+/// **A dry run is not slower than the save it stands for** (the yardstick of the crafted inputs: the `file.save_as` of the same drawing, back to back, in a twin session). `#[ignore]`d: no test
 /// of the ordinary run asserts a time (the counts above are what the ordinary run holds). Run by hand: `cargo test -p diacraft-engine --test it save_check_before::timed -- --ignored --nocapture`. It prints
 /// both times for 20,000 shapes through each model writer, and fails when the dry run takes more than a quarter longer than the save and more than 100 ms over it.
 #[test]
-#[ignore = "a timed run, by hand: cargo test -p diacraft-engine --test it save_check_before::timed -- --ignored --nocapture"]
+#[ignore = "a timed run, by hand: cargo test -p diacraft-engine --test it io::check::save_check_before::timed -- --ignored --nocapture"]
 fn timed_a_dry_run_is_not_slower_than_the_save_it_stands_for() {
     let bytes = many_shapes_vsdx(20_000, |k| k);
     for (to, through_diacraft) in [("b.odg", false), ("b.vsdx", true), ("b.diacraft", false)] {

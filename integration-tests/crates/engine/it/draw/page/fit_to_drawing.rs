@@ -1,8 +1,8 @@
-//! Fit to Drawing (owner ruling 2026-11-30, Q36 (a)): `page.fit_to_drawing` gives the page the size of the box round its shapes plus the
+//! Fit to Drawing: `page.fit_to_drawing` gives the page the size of the box round its shapes plus the
 //! page's print margins on each side, carries the shapes so that the box sits inside those margins, and turns Auto Size off.
 //!
-//! The vectors are ours, composed from those rows: a new drawing's page is Letter landscape with Auto Size off and print margins of 0
-//! The stock rectangle is 1.5 by 1 inch, given a line 0.01 inch wide (`drop_on`).
+//! The vectors are ours, composed from those rows: a new drawing's page is Letter landscape with Auto Size off and print margins of 0.25 inch,
+//! the stock rectangle is 1.5 by 1 inch, given a line 0.01 inch wide (`drop_on`).
 
 use diacraft_doc::{Cell, CellAddr, CellEdit, Owner, SheetRef, Value, WriteOrigin};
 use diacraft_engine::draw::{connection_points, shape_frame};
@@ -129,14 +129,14 @@ fn fit_v3_guides_and_shapes_on_hidden_layers_are_not_fitted_to() {
     run(&mut s, "layer.add", json!({"name": "Notes", "page": 1, "visible": false}));
     run(&mut s, "layer.assign", json!({"ids": [hidden], "layers": ["Notes"], "page": 1}));
     let r = fit(&mut s, json!({"page": 1}));
-    close(&r["width"], 1.51);
-    close(&r["height"], 1.01);
-    assert!(near_pin(pin(&s, 1, a), (0.755, 0.505)), "{:?}", pin(&s, 1, a));
+    close(&r["width"], 1.51 + 0.5);
+    close(&r["height"], 1.01 + 0.5);
+    assert!(near_pin(pin(&s, 1, a), (1.005, 0.755)), "{:?}", pin(&s, 1, a));
     // The hidden shape and the guide are carried with the rest: the drawing does not change in itself.
-    assert!(near_pin(pin(&s, 1, hidden), (8.0 - 2.245, 1.0 - 3.495)), "{:?}", pin(&s, 1, hidden));
+    assert!(near_pin(pin(&s, 1, hidden), (8.0 - 1.995, 1.0 - 3.245)), "{:?}", pin(&s, 1, hidden));
     let guides = run(&mut s, "guide.list", json!({"page": 1}));
     let at = guides["guides"].as_array().and_then(|g| g.first()).and_then(|g| g["at"].as_f64()).unwrap_or(f64::NAN);
-    assert!(near(at, 9.5 - 2.245), "the guide went with the shapes: {guides}");
+    assert!(near(at, 9.5 - 1.995), "the guide went with the shapes: {guides}");
     assert_eq!(check_session(&s), Ok(()));
 }
 
@@ -145,7 +145,7 @@ fn fit_v4_a_glued_connector_is_carried_with_its_shapes_and_its_route_is_kept() {
     let mut s = blank_session();
     let a = drop_on(&mut s, 1, 2.0, 2.0);
     let b = drop_on(&mut s, 1, 6.0, 5.0);
-    let joiner = run(&mut s, "connector.add", json!({"from": {"id": a}, "to": {"id": b}}))["id"].as_u64().unwrap() as u32;
+    let joiner = u32::try_from(run(&mut s, "connector.add", json!({"from": {"id": a}, "to": {"id": b}}))["id"].as_u64().unwrap()).unwrap();
     let rows_before = {
         let d = s.document().unwrap();
         d.shape(&d.find_shape(Owner::Page(1), joiner).unwrap()).unwrap().sheet.sections.clone()
@@ -169,9 +169,9 @@ fn fit_v5_the_width_of_a_shapes_line_is_in_the_box() {
     // 36 points is half an inch: the line reaches a quarter of an inch past the shape's frame on each side.
     run(&mut s, "shape.format", json!({"ids": [a], "weight": 36}));
     let r = fit(&mut s, json!({}));
-    close(&r["width"], 2.0);
-    close(&r["height"], 1.5);
-    assert!(near_pin(pin(&s, 1, a), (1.0, 0.75)), "{:?}", pin(&s, 1, a));
+    close(&r["width"], 2.0 + 0.5);
+    close(&r["height"], 1.5 + 0.5);
+    assert!(near_pin(pin(&s, 1, a), (1.25, 1.0)), "{:?}", pin(&s, 1, a));
 }
 
 #[test]
@@ -205,18 +205,18 @@ fn fit_v7_a_page_that_fits_its_drawing_already_is_no_undo_step() {
 #[test]
 fn fit_v8_a_page_is_fitted_to_its_own_shapes_and_not_to_its_background_page() {
     let mut s = blank_session();
-    let back = run(&mut s, "page.add", json!({"name": "Back", "background": true}))["id"].as_u64().unwrap() as u32;
+    let back = u32::try_from(run(&mut s, "page.add", json!({"name": "Back", "background": true}))["id"].as_u64().unwrap()).unwrap();
     let mark = drop_on(&mut s, back, 10.0, 8.0);
     run(&mut s, "page.background", json!({"page": 1, "background": back}));
     drop_on(&mut s, 1, 3.0, 4.0);
     let r = fit(&mut s, json!({"page": 1}));
-    close(&r["width"], 1.51);
+    close(&r["width"], 1.51 + 0.5);
     assert_eq!(pin(&s, back, mark), (10.0, 8.0), "The background page is not touched");
     assert_eq!(cell(&s, back, "PageWidth").as_deref(), Some("11"));
     // A background page is fitted when it is named.
     let r = fit(&mut s, json!({"page": back}));
-    close(&r["width"], 1.51);
-    assert!(near_pin(pin(&s, back, mark), (0.755, 0.505)));
+    close(&r["width"], 1.51 + 0.5);
+    assert!(near_pin(pin(&s, back, mark), (1.005, 0.755)));
 }
 
 #[test]
@@ -259,4 +259,50 @@ fn fit_v11_a_page_whose_size_is_protected_is_refused_in_words() {
     let e = s.execute("page.fit_to_drawing", &json!({})).unwrap_err();
     assert!(e.to_string().contains("protected"), "{e}");
     assert_eq!(snapshot(&s).document, before.document);
+}
+
+#[test]
+fn fit_v12_a_data_graphic_keeps_its_formulas_and_still_follows_its_shape() {
+    let mut s = blank_session();
+    let host = drop_on(&mut s, 1, 3.0, 5.0);
+    let applied = run(&mut s, "data_graphic.apply", json!({"design": "reef-beads", "ids": [host]}));
+    let graphic = u32::try_from(applied["graphics"][0]["graphic"].as_u64().unwrap()).unwrap();
+    let formula = |s: &Session, graphic: u32, name: &str| -> Option<String> {
+        let d = s.document()?;
+        let at = d.find_shape(Owner::Page(1), graphic)?;
+        d.shape(&at)?.sheet.cell(name)?.formula.text().map(str::to_owned)
+    };
+    let before_x = formula(&s, graphic, "PinX");
+    let before_y = formula(&s, graphic, "PinY");
+    for (name, text) in [("PinX", &before_x), ("PinY", &before_y)] {
+        let text = text.as_deref().unwrap_or_else(|| panic!("the graphic's {name} has no formula"));
+        assert!(text.contains(&format!("Sheet.{host}!")), "the graphic's {name} reads its shape: {text}");
+    }
+    let gap = |s: &Session, graphic: u32| -> f64 {
+        let d = s.document().unwrap();
+        let host_frame = shape_frame(d, 1, host).unwrap();
+        let graphic_frame = shape_frame(d, 1, graphic).unwrap();
+        host_frame.pin_y - host_frame.height * 0.5 - (graphic_frame.pin_y + graphic_frame.height * 0.5)
+    };
+    let before_gap = gap(&s, graphic);
+    let host_before = pin(&s, 1, host);
+    let r = fit(&mut s, json!({}));
+    assert_eq!(r["fitted"], json!(true));
+    assert!(!near_pin(pin(&s, 1, host), host_before), "the fit shifted the contents");
+    assert_eq!(formula(&s, graphic, "PinX"), before_x, "the graphic's PinX keeps its formula");
+    assert_eq!(formula(&s, graphic, "PinY"), before_y, "the graphic's PinY keeps its formula");
+    let d = s.document().unwrap();
+    let host_after = shape_frame(d, 1, host).unwrap();
+    let graphic_after = shape_frame(d, 1, graphic).unwrap();
+    assert!(near(graphic_after.pin_x, host_after.pin_x), "the graphic stands under its shape: {graphic_after:?} {host_after:?}");
+    assert!(gap(&s, graphic) > 0.0 && near(gap(&s, graphic), before_gap), "the graphic stands below its shape at its new place");
+    let moved_from = pin(&s, 1, host);
+    run(&mut s, "shape.move", json!({"ids": [host], "dx": 1.0, "dy": -0.5}));
+    assert!(near_pin(pin(&s, 1, host), (moved_from.0 + 1.0, moved_from.1 - 0.5)), "the shape moved by hand");
+    let d = s.document().unwrap();
+    let host_moved = shape_frame(d, 1, host).unwrap();
+    let graphic_moved = shape_frame(d, 1, graphic).unwrap();
+    assert!(near(graphic_moved.pin_x, host_moved.pin_x), "the graphic follows its shape: {graphic_moved:?} {host_moved:?}");
+    assert!(near(graphic_moved.pin_y - host_moved.pin_y, graphic_after.pin_y - host_after.pin_y), "the graphic keeps its place below the shape");
+    assert_eq!(check_session(&s), Ok(()));
 }

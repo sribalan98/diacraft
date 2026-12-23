@@ -6,9 +6,9 @@
 use diacraft_engine::Session;
 use serde_json::{Value, json};
 
-use crate::odg_build::{Dir, content_of};
-use crate::odg_file::assert_saves_again_as_no_edit;
-use crate::stencils2_support::{assert_reads_back_as_made, drawn};
+use crate::io::formats::odgfile::odg_file::assert_saves_again_as_no_edit;
+use crate::stencil::families::stencils2_support::{assert_reads_back_as_made, drawn};
+use crate::support::odg_build::{Dir, content_of};
 use crate::{blank_session, run};
 
 /// The pixels to the inch the two pictures are drawn at: a pixel is 0.005 inch (an eighth of a millimetre).
@@ -29,7 +29,7 @@ pub(crate) fn attr(content: &str, open: &str, name: &str) -> Option<String> {
 /// The file `bytes` opened as a program that knows only the standard reads it: every attribute of DiaCraft's namespace taken out of the drawing, so that each shape is what its markup says.
 pub(crate) fn markup_only(bytes: &[u8]) -> Session {
     let dir = Dir::new();
-    let path = dir.write("markup.odg", &crate::conn_points_files::without_extension_attributes(bytes));
+    let path = dir.write("markup.odg", &crate::draw::connect::conn_points::conn_points_files::without_extension_attributes(bytes));
     let mut s = Session::isolated();
     run(&mut s, "file.open", json!({ "path": path }));
     s
@@ -39,7 +39,7 @@ pub(crate) fn markup_only(bytes: &[u8]) -> Session {
 fn ink(doc: &diacraft_doc::Document) -> (usize, Vec<bool>) {
     let page = doc.pages.get(0).unwrap().id;
     let view = diacraft_render::View::fit_page(doc, page, FINE).unwrap();
-    let mut renderer = diacraft_render::Renderer::new();
+    let mut renderer = crate::support::untimed::renderer();
     renderer.set_paper(Some(diacraft_color::Rgba::WHITE));
     let frame = renderer.render(doc, page, &view);
     assert!(frame.skipped.is_empty(), "everything was drawn: {:?}", frame.skipped);
@@ -96,7 +96,8 @@ pub(crate) fn path_data(content: &str, what: &str) -> String {
 fn changed_link(insert: Option<&str>, cells: &[(&str, &str)]) -> (Session, u32, u32) {
     let mut s = blank_session();
     let page = s.document().unwrap().pages.get(0).unwrap().id;
-    // The first batch's Comm-link, 1.5 inches long (gave `network.comm-link` its spec's length and frame): the drop copies its master into the drawing.
+    // The first batch's Comm-link, 1.5 inches long (`network.comm-link` has its spec's length and frame): the drop copies its master into the
+    // drawing.
     let _legacy = diacraft_engine::stencil::synthetic::legacy::install();
     let made = run(&mut s, "shape.drop", json!({ "master": "legacy.comm-link", "stencil": "legacy-network", "page": page, "x": 4.0, "y": 3.0 }));
     let id = u32::try_from(made["id"].as_u64().unwrap_or_else(|| panic!("a shape: {made}"))).unwrap();

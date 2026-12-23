@@ -5,14 +5,14 @@ use serde_json::{Value, json};
 
 use super::{Gesture, Place, Window, show, title_input};
 use crate::app::DiacraftApp;
-use crate::external_data::DataDock;
 use crate::panes::Pane;
-use crate::theme::Tokens;
+use crate::panes::external_data::DataDock;
+use crate::window::theme::Tokens;
 
 /// What a float was asked for: the corner and the size of the window, each as far as the asker said. What is left out is where and as large as the window floated last, or as it
 /// was docked.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct FloatAsk {
+pub(crate) struct FloatAsk {
     pub x: Option<f32>,
     pub y: Option<f32>,
     pub width: Option<f32>,

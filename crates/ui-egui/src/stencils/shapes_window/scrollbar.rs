@@ -4,8 +4,8 @@
 
 use egui::{Rect, Sense, Shape, Stroke, Ui, pos2, vec2};
 
-use crate::theme::Tokens;
-use crate::widgets;
+use crate::window::theme::Tokens;
+use crate::window::widgets;
 
 /// How wide the bar is, in points. The gallery's gap at its right is 12, so the bar lies over no tile.
 pub(super) const WIDTH: f32 = 10.0;
@@ -51,7 +51,7 @@ fn dragged_to(shown: &Shown, began: f32, by: f32) -> f32 {
 
 /// Draws the bar of a list that has more rows than it shows, as `name` (and `name.up`, `name.down`), and answers the offset the person asked
 /// for, if any.
-pub(super) fn scroll_bar(ui: &mut Ui, t: &Tokens, shown: Shown, name: &str) -> Option<(Rect, Option<f32>)> {
+pub(super) fn scroll_bar(ui: &Ui, t: &Tokens, shown: Shown, name: &str) -> Option<(Rect, Option<f32>)> {
     if shown.most() <= 0.5 || shown.area.height() < END * 2.0 + MIN_THUMB {
         return None;
     }
@@ -95,7 +95,5 @@ pub(super) fn scroll_bar(ui: &mut Ui, t: &Tokens, shown: Shown, name: &str) -> O
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used)]
-
-}
+#[path = "../../../../../unit-tests/crates/ui-egui/src/stencils/shapes_window/scrollbar/tests.rs"]
+mod tests;

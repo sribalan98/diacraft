@@ -1,4 +1,4 @@
-//! Where a text block sits and what its background covers, built in code from the vectors of (item 2).
+//! Where a text block sits and what its background covers, built in code from the vectors of the text block.
 //!
 //! The face is built in code (`quill`: every letter 0.6 of an em wide), so the width of a line is known to the thousandth and no machine
 //! font enters. At 0.2 inch a line of `AAAA` is 0.48 inch wide and its line box, at `SpLine` -1.2, is 0.24 inch tall.

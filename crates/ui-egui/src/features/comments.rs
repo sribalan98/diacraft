@@ -1,28 +1,23 @@
 //! Comments in the window: the Comments pane, the markers on the page, New Comment, Show Markup, and Previous and Next.
 //!
-//! **What the specifications say**: Review, Comments, **New Comment** adds a comment to the selected shape, or to the page when nothing is selected;
-//! a comment on a shape stays with it when it moves and shows as an icon beside the shape (a page's comment, in a corner of the page); clicking the icon opens the comment, and the X on it deletes it; the **Comments
-//! pane** keeps the comments and replies beside the drawing, where they can be read, added, edited and answered, in cards that show the author, the age, a delete X, the text and a reply box, headed by the text of
-//! the shape each belongs to, under a **Filter by** list and a **New Comment** button; **Show Markup** shows or hides the markers; Previous and Next step through the comments. **Comments are not printed**: the
-//! markers are painted by this window over the page's picture and are no part of what print, export or the pictures draw.
-//!
-//! **Every change is a command** (`comment.add`, `comment.reply`, `comment.edit`, `comment.delete`, `comment.markers`, `comment.author`): this file reads `comment.list` and sends the others. What is only the window's
-//! is not a command: the text being typed, which card is open, and the filter.
-//!
-//! **Where the specifications are silent, and what is chosen** (each is on the check list):
-//! * **The marker** is a small speech bubble in the accent colour with the author's initial, at the top right corner of the shape (a page's comment: inside the page's top right corner); the one that is open has a ring.
-//!   A thread is one marker. It is drawn only while Show Markup is on.
-//! * **The age** is the date and time of the comment as it was written, in UTC (`2031-03-07 20:05`), and not "21 minutes ago": the window keeps no wall clock of its own.
-//! * **Filter by** is a drop-down list that shows the entry chosen: All, chosen at first; Page, the threads of the page on view; Recent, every thread, and choosing it
-//!   brings the page of the newest comment into view; Collapsed; Expanded; then one entry for each author of the comments, in the order they first wrote, which lists the comments and replies that author
-//!   wrote. No thread counts as collapsed, so Collapsed lists none and Expanded every one.
-//! * **The list's order** is page by page, a page's own comments before the comments on its shapes, and otherwise the order they were made; replies are under their comment.
-//! * **Expand Comment** is a button of the card that is chosen. Until it is pressed the card's comment is in a box to type in; then it is shown as text, in full, which takes less
-//!   height, and the button is Collapse Comment, which takes it back to the box.
-//! * **Previous and Next** are two buttons of the pane and go to the comment's page and select its shape, as `comment.next` and `comment.previous` say.
-//! * **The Comments button** at the right of the title bar opens and closes the pane.
+//! Give the controls, and `docs/commands/review.md`,
+//! "What the window does with comments", the pane, the cards, Filter by, Expand Comment and the list's order.
+//! Every change is a command (`comment.add`, `comment.reply`, `comment.edit`, `comment.delete`, `comment.markers`, `comment.author`): this file reads
+//! `comment.list` and sends the others. What is only the window's is not a command: the text being typed, which card is open, and the filter.
+//! Comments are not printed: the markers are painted by this window over the page's picture, and are no part of print, export or the pictures.
+
+mod author;
+mod filter;
+mod shown;
+mod typed;
+
+use author::Author;
+use filter::Filter;
+use shown::Shown;
+use typed::Boxed;
 
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use egui::{Align2, CornerRadius, Key, Modifiers, Painter, Pos2, Rect, RichText, Sense, Shape, Stroke, StrokeKind, TextEdit, Ui, pos2, vec2};
 use serde_json::{Value, json};
@@ -31,8 +26,8 @@ use crate::app::DiacraftApp;
 use crate::edit::Cx;
 use crate::help::ScreenTips as _;
 use crate::panes::Pane;
-use crate::theme::{self, Tokens, size};
-use crate::widgets::{self, label_colour, paint_button_bg};
+use crate::window::theme::{self, Tokens, size};
+use crate::window::widgets::{self, label_colour, paint_button_bg};
 
 /// The longest text a comment's box takes, in bytes: the engine's cap, so that what is typed is what can be posted.
 const TEXT_MAX: usize = diacraft_engine::doc::MAX_COMMENT_TEXT_BYTES;
@@ -45,7 +40,6 @@ const MARKER: f32 = 20.0;
 const MAX_STACK: usize = 3;
 /// The most markers a frame draws.
 const MAX_MARKERS: usize = 500;
-
 
 /// One comment as `comment.list` gave it.
 #[derive(Clone, Debug, PartialEq)]
@@ -80,35 +74,18 @@ pub(crate) struct Listing {
     more: bool,
 }
 
-struct Author {
-    name: String,
-    initials: String,
-}
-
-impl Author {
-    fn wrote(&self, row: &Row) -> bool {
-    fn words(&self) -> String {
 /// A comment being written.
 #[derive(Clone, Debug, Default)]
 struct Compose {
     page: u32,
     shape: Option<u32>,
     text: String,
-    /// The box takes the keyboard on its first frame.
-    fresh: bool,
 }
 
-enum Filter {
-    const FIXED: [Filter; 5] = [Filter::All, Filter::Page, Filter::Recent, Filter::Collapsed, Filter::Expanded];
-    fn words(&self) -> String {
-    fn key(&self) -> &'static str {
-    fn lists(&self, root: &Row, rows: &[Row], on_view: Option<u32>) -> bool {
-    fn shows(&self, row: &Row) -> bool {
-    fn none_listed(&self) -> &'static str {
 /// What the window keeps of comments: not in the drawing, and not saved.
 #[derive(Default)]
-pub struct CommentsUi {
-    listing: Option<Listing>,
+pub(crate) struct CommentsUi {
+    listing: Option<Arc<Listing>>,
     composing: Option<Compose>,
     /// The comment that is open: the card is marked, and its marker has a ring.
     pub(crate) open: Option<u32>,
@@ -124,8 +101,10 @@ pub struct CommentsUi {
     author: Option<(String, String)>,
     /// The card to bring into view on the next frame.
     scroll_to: Option<u32>,
-    /// The reply or edit box that was just opened takes the keyboard.
-    focus_next: bool,
+    /// The box that takes the keyboard: the one that was just opened, or the one whose text a press would have dropped.
+    focus_next: Option<Boxed>,
+    /// The threads the pane lists, and the height of each card.
+    shown: Shown,
     /// The pass in which a box of the pane held the keyboard: it had the focus, or an Escape took it (the drawing's keys leave Escape to the box, which cancels).
     keys_pass: Option<u64>,
 }
@@ -159,9 +138,9 @@ impl DiacraftApp {
                     in_pane_order(&mut listing.rows, doc.pages.iter().map(|p| p.id));
                 }
             }
-            self.ui.comments.listing = Some(listing);
+            self.ui.comments.listing = Some(Arc::new(listing));
         }
-        self.ui.comments.listing.get_or_insert_with(Listing::default)
+        self.ui.comments.listing.get_or_insert_with(Arc::default)
     }
 
     /// Whether the markers of the comments show (Show Markup).
@@ -186,9 +165,12 @@ impl DiacraftApp {
             [one] if self.ui.edit.selection_page() == Some(page) => Some(*one),
             _ => None,
         });
-        self.ui.comments.composing = Some(Compose { page, shape, text: String::new(), fresh: true });
-        self.ui.comments.reply = None;
-        self.ui.comments.edit = None;
+        if !self.go_to_typed_box() {
+            self.ui.comments.composing = Some(Compose { page, shape, text: String::new() });
+            self.ui.comments.reply = None;
+            self.ui.comments.edit = None;
+            self.ui.comments.focus_next = Some(Boxed::New);
+        }
         self.ui.panes.open(Pane::Comments);
         Ok(())
     }
@@ -287,14 +269,14 @@ impl DiacraftApp {
         let listing = self.ui.comments.listing.clone().unwrap_or_default();
         // The row of the buttons: New Comment, Previous, Next.
         ui.horizontal(|ui| {
-            let new = text_button(ui, t, "New Comment", true, "comments.new");
+            let new = text_button(ui, t, "New Comment", true);
             self.note("comments.new", new.rect, true);
             if new.clicked() {
                 let _ = self.execute("window.newComment", &json!({}));
             }
             for (label, forward, key) in [("Previous", false, "comments.previous"), ("Next", true, "comments.next")] {
                 let enabled = !listing.rows.is_empty();
-                let b = text_button(ui, t, label, enabled, key);
+                let b = text_button(ui, t, label, enabled);
                 self.note(key, b.rect, enabled);
                 if b.clicked() {
                     let _ = self.execute("window.stepComment", &json!({ "forward": forward }));
@@ -312,20 +294,7 @@ impl DiacraftApp {
         }
         ui.add_space(6.0);
         self.compose_box(ui, t);
-        // The cards.
-        let filter = self.ui.comments.filter.clone();
-        let roots: Vec<&Row> = listing.rows.iter().filter(|r| r.parent.is_none() && filter.lists(r, &listing.rows, on_view)).collect();
-        if roots.is_empty() && self.ui.comments.composing.is_none() {
-            let words = if listing.rows.is_empty() {
-                "No comments yet. New Comment adds one to the shape selected, or to the page."
-            } else {
-                filter.none_listed()
-            };
-            ui.add(egui::Label::new(RichText::new(words).font(theme::font(size::LABEL)).color(t.text_dim)).wrap());
-        }
-        for root in roots {
-            self.card(ui, t, root, &listing.rows, &filter);
-        }
+        self.comment_cards(ui, t, &listing, on_view);
         if listing.more {
             ui.add(
                 egui::Label::new(
@@ -395,7 +364,7 @@ impl DiacraftApp {
     }
 
     /// Whether a box of the Comments pane holds the keyboard now: in this pass or the one before, so that an Escape that took the focus from it as the pass began is the box's
-    /// and not the drawing's (which would clear the selection). Found the Escape was consumed before the pane saw it.
+    /// and not the drawing's (which would clear the selection). The Escape was consumed before the pane saw it.
     pub(crate) fn comment_keys_held(&self, ctx: &egui::Context) -> bool {
         self.ui.comments.keys_pass.is_some_and(|pass| ctx.cumulative_pass_nr().saturating_sub(pass) <= 1)
     }
@@ -431,19 +400,16 @@ impl DiacraftApp {
         );
         self.note("comments.compose", edit.rect, true);
         edit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::MultilineTextInput, true, "New comment"));
-        if compose.fresh {
-            edit.request_focus();
-            compose.fresh = false;
-        }
+        self.take_keys_wish(ui, &edit, Boxed::New);
         let escaped = self.box_keys(ui, &edit, escape);
-        let post_keys = edit.has_focus() && ui.input_mut(|i| crate::shortcuts::consume_exact(i, Modifiers::COMMAND, Key::Enter));
+        let post_keys = edit.has_focus() && ui.input_mut(|i| crate::commands::shortcuts::consume_exact(i, Modifiers::COMMAND, Key::Enter));
         let can_post = !compose.text.trim().is_empty();
         let (mut post, mut cancel) = (post_keys && can_post, escaped);
         ui.horizontal(|ui| {
-            let b = text_button(ui, t, "Post", can_post, "comments.post");
+            let b = text_button(ui, t, "Post", can_post);
             self.note("comments.post", b.rect, can_post);
             post |= b.clicked();
-            let c = text_button(ui, t, "Cancel", true, "comments.cancel");
+            let c = text_button(ui, t, "Cancel", true);
             self.note("comments.cancel", c.rect, true);
             cancel |= c.clicked();
         });
@@ -471,7 +437,7 @@ impl DiacraftApp {
     }
 
     /// One thread: the card of a comment and its replies, those the Filter by entry shows.
-    fn card(&mut self, ui: &mut Ui, t: &Tokens, root: &Row, all: &[Row], filter: &Filter) {
+    fn card(&mut self, ui: &mut Ui, t: &Tokens, root: &Row, replies: &[&Row], filter: &Filter) {
         let open = self.ui.comments.open == Some(root.id);
         let frame = egui::Frame::new()
             .fill(if open { t.accent_soft } else { t.tile_fill })
@@ -495,17 +461,17 @@ impl DiacraftApp {
             if head_resp.clicked() {
                 opened = true;
             }
-            self.thread_entries(ui, t, root, all, filter);
+            self.thread_entries(ui, t, root, replies, filter);
             // The reply box, or its button.
             if self.ui.comments.reply.as_ref().is_some_and(|(to, _)| *to == root.id) {
                 self.reply_box(ui, t, root.id);
             } else {
-                let b = text_button(ui, t, "Reply", true, "comments.reply");
+                let b = text_button(ui, t, "Reply", true);
                 self.note(format!("comments.reply.{}", root.id), b.rect, true);
-                if b.clicked() {
+                if b.clicked() && !self.go_to_typed_box() {
                     self.ui.comments.reply = Some((root.id, String::new()));
                     self.ui.comments.edit = None;
-                    self.ui.comments.focus_next = true;
+                    self.ui.comments.focus_next = Some(Boxed::Reply(root.id));
                 }
             }
         });
@@ -521,11 +487,11 @@ impl DiacraftApp {
     }
 
     /// The comment of a thread and the replies to it, those the Filter by entry shows.
-    fn thread_entries(&mut self, ui: &mut Ui, t: &Tokens, root: &Row, all: &[Row], filter: &Filter) {
+    fn thread_entries(&mut self, ui: &mut Ui, t: &Tokens, root: &Row, replies: &[&Row], filter: &Filter) {
         if filter.shows(root) {
             self.entry(ui, t, root, false);
         }
-        for reply in all.iter().filter(|r| r.parent == Some(root.id) && filter.shows(r)) {
+        for reply in replies {
             ui.add_space(4.0);
             ui.horizontal(|ui| {
                 ui.add_space(14.0);
@@ -570,11 +536,11 @@ impl DiacraftApp {
         let expanded = self.ui.comments.expanded == Some(row.id);
         if self.ui.comments.edit.as_ref().is_some_and(|(id, _)| *id == row.id) {
             self.edit_box(ui, t, row.id);
-        } else if chosen && !expanded {
+        } else if chosen && !expanded && !self.another_text_typed(row.id) {
             self.text_box(ui, row);
         } else {
             // The chosen card's comment is changed in its box, so as text it has no Edit button, and the card is then less tall than with the box.
-            self.comment_text(ui, t, row, !chosen);
+            self.comment_text(ui, t, row, !chosen || !expanded);
         }
         if chosen {
             self.expand_button(ui, t, row.id, expanded);
@@ -587,12 +553,12 @@ impl DiacraftApp {
         if !editable {
             return;
         }
-        let b = text_button(ui, t, "Edit", true, "comments.edit");
+        let b = text_button(ui, t, "Edit", true);
         self.note(format!("comments.edit.{}", row.id), b.rect, true);
-        if b.clicked() {
+        if b.clicked() && !self.go_to_typed_box() {
             self.ui.comments.edit = Some((row.id, row.text.clone()));
             self.ui.comments.reply = None;
-            self.ui.comments.focus_next = true;
+            self.ui.comments.focus_next = Some(Boxed::Edit(row.id));
         }
     }
 
@@ -610,14 +576,14 @@ impl DiacraftApp {
         edit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::MultilineTextInput, true, "Comment text"));
         if edit.changed() {
             self.ui.comments.edit = Some((row.id, text));
-            self.ui.comments.reply = None;
+            self.ui.comments.reply.take_if(|(_, typed)| typed.trim().is_empty());
         }
     }
 
     /// Expand Comment, which shows the chosen card's comment as text; then Collapse Comment, which takes it back to its box.
     fn expand_button(&mut self, ui: &mut Ui, t: &Tokens, id: u32, expanded: bool) {
         let label = if expanded { "Collapse Comment" } else { "Expand Comment" };
-        let b = text_button(ui, t, label, true, "comments.expand");
+        let b = text_button(ui, t, label, true);
         self.note(format!("comments.expand.{id}"), b.rect, true);
         if b.clicked() {
             self.ui.comments.expanded = (!expanded).then_some(id);
@@ -638,16 +604,14 @@ impl DiacraftApp {
         let escaped = self.box_keys(ui, &edit, escape);
         self.note(format!("comments.editbox.{id}"), edit.rect, true);
         edit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::MultilineTextInput, true, "Comment text"));
-        if std::mem::take(&mut self.ui.comments.focus_next) {
-            edit.request_focus();
-        }
+        self.take_keys_wish(ui, &edit, Boxed::Edit(id));
         let can = !text.trim().is_empty();
         let (mut save, mut cancel) = (false, escaped);
         ui.horizontal(|ui| {
-            let s = text_button(ui, t, "Save", can, "comments.save");
+            let s = text_button(ui, t, "Save", can);
             self.note("comments.save", s.rect, can);
             save = s.clicked();
-            let c = text_button(ui, t, "Cancel", true, "comments.cancel_edit");
+            let c = text_button(ui, t, "Cancel", true);
             self.note("comments.cancel_edit", c.rect, true);
             cancel |= c.clicked();
         });
@@ -676,16 +640,14 @@ impl DiacraftApp {
         let escaped = self.box_keys(ui, &edit, escape);
         self.note(format!("comments.replybox.{to}"), edit.rect, true);
         edit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::MultilineTextInput, true, "Reply"));
-        if std::mem::take(&mut self.ui.comments.focus_next) {
-            edit.request_focus();
-        }
+        self.take_keys_wish(ui, &edit, Boxed::Reply(to));
         let can = !text.trim().is_empty();
         let (mut post, mut cancel) = (false, escaped);
         ui.horizontal(|ui| {
-            let p = text_button(ui, t, "Post", can, "comments.reply_post");
+            let p = text_button(ui, t, "Post", can);
             self.note("comments.reply_post", p.rect, can);
             post = p.clicked();
-            let c = text_button(ui, t, "Cancel", true, "comments.reply_cancel");
+            let c = text_button(ui, t, "Cancel", true);
             self.note("comments.reply_cancel", c.rect, true);
             cancel |= c.clicked();
         });
@@ -712,9 +674,9 @@ impl DiacraftApp {
             initials_box.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, "Author initials"));
             let (mut ok, mut cancel) = (false, false);
             ui.horizontal(|ui| {
-                let s = text_button(ui, t, "OK", !name.trim().is_empty(), "comments.author_ok");
+                let s = text_button(ui, t, "OK", !name.trim().is_empty());
                 ok = s.clicked();
-                let c = text_button(ui, t, "Cancel", true, "comments.author_cancel");
+                let c = text_button(ui, t, "Cancel", true);
                 cancel = c.clicked();
             });
             if ok {
@@ -738,7 +700,7 @@ impl DiacraftApp {
                 )
                 .truncate(),
             );
-            let b = text_button(ui, t, "Change", true, "comments.author");
+            let b = text_button(ui, t, "Change", true);
             self.note("comments.author", b.rect, true);
             if b.clicked() {
                 self.ui.comments.author = Some(current.clone());
@@ -753,7 +715,7 @@ impl DiacraftApp {
         let resp = ui.interact(r, ui.scope_id().with("comments_button"), if enabled { Sense::click() } else { Sense::hover() });
         widgets::name_button(&resp, enabled, "Comments");
         widgets::paint_button_bg(ui, r, &resp, enabled, self.pane_open(Pane::Comments), t, 4);
-        crate::icons::paint(ui.painter(), r.shrink(5.0), crate::icons::Icon::of(crate::icons::Base::Bubble), t, enabled);
+        crate::window::icons::paint(ui.painter(), r.shrink(5.0), crate::window::icons::Icon::of(crate::window::icons::Base::Bubble), t, enabled);
         let count = self.comment_count();
         if count > 0 {
             let badge = Rect::from_center_size(r.right_top() + vec2(-3.0, 4.0), vec2(12.0, 12.0));
@@ -819,16 +781,16 @@ fn row_of(v: &Value) -> Option<Row> {
 }
 
 /// A button with text: the pane's own look, from the tokens.
-pub(crate) fn text_button(ui: &mut Ui, t: &Tokens, label: &str, enabled: bool, name: &str) -> egui::Response {
+pub(crate) fn text_button(ui: &mut Ui, t: &Tokens, label: &str, enabled: bool) -> egui::Response {
     let width = widgets::text_width(ui, label, &theme::font(size::LABEL)) + 18.0;
     let (r, resp) = ui.allocate_exact_size(vec2(width, 24.0), if enabled { Sense::click() } else { Sense::hover() });
     widgets::name_button(&resp, enabled, label);
     paint_button_bg(ui, r, &resp, enabled, false, t, 4);
     ui.painter().rect_stroke(r, CornerRadius::same(4), Stroke::new(1.0, t.input_border), StrokeKind::Inside);
     ui.painter().text(r.center(), Align2::CENTER_CENTER, label, theme::font(size::LABEL), label_colour(t, enabled));
-    let _ = name;
     resp
 }
+
 /// Where the markers of the thread roots of the page `page` go on the screen `area` (`screen_at` turns a place of the page, in paper inches, into a point of it).
 ///
 /// **One pass, and every marker is where it is by arithmetic:** a root whose anchor or screen place is not a finite number, or is off the area, has no marker (a file's anchor can be anywhere, and a step
@@ -869,7 +831,5 @@ pub(crate) fn places<'a>(rows: &'a [Row], page: u32, area: Rect, screen_at: impl
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-}
+#[path = "../../../../unit-tests/crates/ui-egui/src/features/comments/tests.rs"]
+mod tests;

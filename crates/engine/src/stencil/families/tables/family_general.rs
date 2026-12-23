@@ -3,57 +3,61 @@
 //! written in code from the words of its spec and drawn by this family's finisher (`figure.rs`); the observed facts are in each module's `facts.rs`, its descriptors in its `masters.rs`,
 //! and what the catalogue knows of each master in `tables.rs`.
 //!
-//! * Our rule: the 5-Point Star, the 6-Point Star and the Cross, drawn for Decorative Shapes before, are Basic Shapes' now, under their old ids; Decorative Shapes still finds
-//!   them by those ids and names. The Ribbon is the Up Ribbon, under its old id, found by its old name too. The 8-Point Star and the Burst are DiaCraft's own and stay in Decorative Shapes.
-//!   The 5-Point Star keeps its identity; the others drawn anew since 0.2.5 (Pentagon, the 6-Point Star, Heart, Cross and Up Ribbon) have new ones and keep the old among theirs (`meta.rs`).
+//! * Our rule: the 5-Point Star, the 6-Point Star and the Cross, drawn for Decorative Shapes before, are Basic Shapes' now, under their
+//!   old ids; Decorative Shapes still finds them by those ids and names. The Ribbon is the Up Ribbon, under its old id, found by its old name too.
+//!   The 8-Point Star and the Burst are DiaCraft's own and stay in Decorative Shapes. A master drawn anew writes a new identity, and its old one
+//!   names no master (`meta/renewed.rs`).
 //! * Our rule: each stencil's default Quick Shapes are the masters the reference shows above its divider, in its order. A choice the drawing saved comes first.
+
+pub(in crate::stencil) mod figure;
+pub(in crate::stencil) mod tables;
 
 use std::sync::Arc;
 
 use diacraft_doc::Shape;
 
 #[cfg(feature = "stencil-tables")]
-use super::decorative;
-use super::family::{Alias, Family};
-use super::meta::{self, Units};
-use super::{MasterSpec, StencilSpec, basic, names, tree};
+use crate::stencil::decorative;
+use crate::stencil::family::{Alias, Family};
+use crate::stencil::meta::{self, Units};
+use crate::stencil::{MasterSpec, StencilSpec, basic, names, tree};
 use figure::{Facts, Pen};
 
-pub(super) mod figure;
-pub(super) mod tables;
 #[cfg(feature = "stencil-tables")]
-pub(super) mod blocks {
+pub(in crate::stencil) mod blocks {
     pub(in crate::stencil) mod draw;
     pub(in crate::stencil) mod facts;
     pub(in crate::stencil) mod masters;
     pub(in crate::stencil) mod shared;
 }
+
 #[cfg(feature = "stencil-tables")]
-pub(super) mod blocks_raised {
+pub(in crate::stencil) mod blocks_raised {
     pub(in crate::stencil) mod draw;
     pub(in crate::stencil) mod facts;
     pub(in crate::stencil) mod masters;
 }
+
 #[cfg(feature = "stencil-tables")]
-pub(super) mod blocks_perspective {
+pub(in crate::stencil) mod blocks_perspective {
     pub(in crate::stencil) mod draw;
     pub(in crate::stencil) mod facts;
     pub(in crate::stencil) mod masters;
 }
+
 #[cfg(feature = "stencil-tables")]
-pub(super) mod graph_math {
+pub(in crate::stencil) mod graph_math {
     pub(in crate::stencil) mod draw;
     pub(in crate::stencil) mod facts;
     pub(in crate::stencil) mod masters;
 }
+
 #[cfg(feature = "stencil-tables")]
-pub(super) mod venn {
+pub(in crate::stencil) mod venn {
     pub(in crate::stencil) mod draw;
     pub(in crate::stencil) mod facts;
     pub(in crate::stencil) mod masters;
 }
-#[cfg(test)]
-mod tests;
 
 const STENCIL_NAMES: [(&str, &str); 5] = [
     ("blocks", "Blocks"),
@@ -126,7 +130,7 @@ static STENCILS: [StencilSpec; 5] = [
 static ALIASES: [Alias; 11] = [
     Alias::id("star_5", "decorative.star-5"),
     Alias::id("star_6", "decorative.star-6"),
-    // In Basic Shapes only: with no stencil named, "cross" is found by name as before, and Pin Marking's Cross is not hidden (release lead, merge 16).
+    // In Basic Shapes only: with no stencil named, "cross" is found by name, and Pin Marking's Cross is not hidden.
     Alias::id("cross", "decorative.cross").in_stencil("basic"),
     Alias::id("decorative.up-ribbon", "decorative.ribbon"),
     Alias::name("Ribbon", "decorative.ribbon"),
@@ -156,10 +160,10 @@ static FIGURES: [(&[Facts], Draw); 7] = [
 
 /// What every program has of this family: the figures of Basic Shapes and what the catalogue knows of its masters. Names, aliases and search words are the stencil index's.
 #[cfg(not(feature = "stencil-tables"))]
-pub(super) static FAMILY: Family = Family { catalog: &tables::CATALOG, finish: Some(finish), ..Family::EMPTY };
+pub(in crate::stencil) static FAMILY: Family = Family { catalog: &tables::CATALOG, finish: Some(finish), ..Family::EMPTY };
 
 #[cfg(feature = "stencil-tables")]
-pub(super) static FAMILY: Family = Family {
+pub(in crate::stencil) static FAMILY: Family = Family {
     stencils: &STENCILS,
     stencil_names: &STENCIL_NAMES,
     master_names: &tables::MASTER_NAMES,
@@ -170,6 +174,7 @@ pub(super) static FAMILY: Family = Family {
     finish: Some(finish),
     ..Family::EMPTY
 };
+
 /// A drawing function of a family's figures.
 type Draw = fn(&str, &mut Pen);
 
@@ -178,11 +183,6 @@ fn figure_of(id: &str) -> Option<(&'static Facts, Draw)> {
     FIGURES.iter().find_map(|(facts, draw)| facts.iter().find(|f| f.id == id).map(|f| (f, *draw)))
 }
 
-/// The ids of the General batch's own masters.
-#[cfg(test)]
-pub(super) fn own_ids() -> impl Iterator<Item = &'static str> {
-#[cfg(test)]
-pub(super) fn us_evidence() -> std::collections::BTreeSet<&'static str> {
 /// Draws the figure of a master the family owns over its descriptor's placeholder, and shows the lengths of a metric variant in millimetres.
 fn finish(spec: &MasterSpec, units: Units, shape: &mut Shape) {
     let Some((facts, draw)) = figure_of(spec.id) else { return };
@@ -200,3 +200,10 @@ fn finish(spec: &MasterSpec, units: Units, shape: &mut Shape) {
     }
 }
 
+#[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/engine/src/stencil/families/tables/family_general/tests.rs"]
+mod tests;
+
+#[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/engine/src/stencil/families/tables/family_general/fixtures.rs"]
+pub(in crate::stencil) mod fixtures;

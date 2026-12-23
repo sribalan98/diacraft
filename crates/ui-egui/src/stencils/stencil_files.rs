@@ -1,21 +1,14 @@
-//! Stencil files from the window (over the `stencil.open`, `stencil.close` and `shape.drop {stencil}`).
+//! Stencil files from the window: `stencil.open`, `stencil.close` and `shape.drop {stencil}`.
 //!
-//! **More Shapes, Open Stencil** shows the desktop app's native chooser on a thread of its own (the app gives it with [`DiacraftApp::with_stencil_picker`]; the
-//! crate depends on no dialog library; in the browser the page's host chooses the file and the engine's memory keeps it while the stencil is open, `file_host.rs`), and the file chosen goes to `stencil.open`. The stencil then has a title row in the Shapes
-//! window and is the one shown, with a tile for each master that is not hidden; **Close on the row's menu** sends `stencil.close`. A tile is dragged onto the page
-//! or inserted with Ctrl+Enter as the built-in ones are, and sends `shape.drop` with the stencil's id; a master the engine refuses (a picture or another part of the file it
-//! cannot carry across, gap F7) is told in the status bar in the engine's words, and the drawing is as it was.
-//!
-//! **The file is read on the window's thread** (the engine's `stencil.open` reads it there: the session is the window's, and the engine has no way to hand a
-//! stencil read elsewhere to it), so a very large stencil holds the window while it is read, up to what a drawing file may be (gap U22). The
-//! window commands are `shapes.openStencil {path?}` (no `path`: the chooser) and `shapes.closeStencil {id}`.
-//!
-//! **A drawing read from a file** is a new session, so the stencils opened are opened in it by the thread that reads the file (`file_open.rs`) **as the window holds them, and not read again**
-//! where the file looks as it did when it was read (the model is shared, so a file is parsed once for as long as the window has it open); a file that changed since (its size or modified
-//! time) is read again by the path the window opened it from, and a stencil whose file is gone, or does not fit the memory a read may use beside the drawing, is not in the list after and **is said**
-//! (the window's message and `stencil_notes` in the answer of the open). A stencil opened by a program through the engine's own command
-//! has no path the window knows: it is listed, and used, but not opened again after a drawing is read.
+//! More Shapes, Open Stencil shows the desktop app's native chooser on a thread of its own ([`DiacraftApp::with_stencil_picker`]: the
+//! crate depends on no dialog library); in the browser the page's host chooses the file and the engine's memory keeps it while the
+//! stencil is open (`file_host.rs`). The stencil then has a title row in the Shapes window and is the one shown, Close on the row's menu
+//! sends `stencil.close`, and a tile dropped or inserted with Ctrl+Enter sends `shape.drop` with the stencil's id. The file is read on
+//! the window's thread (gap U22 of `docs/gaps.md`), and a drawing read from a file opens the stencils again in its own
+//! session (`reopen`). The window commands `shapes.openStencil` and `shapes.closeStencil`, and what becomes of a master the engine
+//! refuses (gap F7), are in `docs/commands/stencils.md`.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::{TryRecvError, channel};
@@ -28,15 +21,14 @@ use egui::Context;
 use serde_json::{Value, json};
 
 use crate::app::DiacraftApp;
-use crate::data_file::chooser_closed;
-use crate::file_open::FilePicker;
+use crate::features::data::file::chooser_closed;
+use crate::files::file_open::FilePicker;
 
 /// How often the window looks again at the dialog's thread if the thread has not woken it.
 const POLL: Duration = Duration::from_millis(250);
 
 /// The most stencils a message names that were not opened again: the rest are counted.
 const MOST_NAMED: usize = 3;
-
 
 /// A stencil file the window has open, as the thread that reads a drawing is given it: the path it was opened from, the scope it was opened in, and the model the window's session holds, which the
 /// new session takes where the file is as it was.
@@ -66,11 +58,11 @@ impl DiacraftApp {
     }
 
     /// Shows the chooser on a thread of its own, and opens what it chooses.
-    pub fn pick_stencil(&mut self, ctx: &Context) {
+    pub(crate) fn pick_stencil(&mut self, ctx: &Context) {
         // With a host (the browser) the page chooses the file and keeps it in the engine's memory while the stencil is open (`file_host.rs`).
         if self.has_file_host() {
             if self.can_pick_stencil() {
-                self.ui.stencils.pick = self.host_choose(ctx, crate::file_host::Want::Stencil);
+                self.ui.stencils.pick = self.host_choose(ctx, crate::host::file_host::Want::Stencil);
             }
             return;
         }
@@ -166,41 +158,47 @@ impl DiacraftApp {
     }
 
     /// `stencil.close` of the stencil opened with this id; the Shapes window shows the first stencil if it was showing this one.
-    pub fn close_stencil(&mut self, id: &str) -> Result<()> {
+    pub(crate) fn close_stencil(&mut self, id: &str) -> Result<()> {
         self.execute("stencil.close", &json!({ "id": id })).map(|_| ())
     }
 
     /// The paths the window opened its stencils from, in the order opened: what a thread that reads a drawing opens again in the session it makes.
+    /// The stencil files the window has open, for the session a drawing is read into. One that is open for editing is not among them: that session takes it over as it is, with its
+    /// changes (`Session::carry_editable_stencils`).
     pub(crate) fn stencil_paths(&self) -> Vec<OpenFile> {
         let held = |id: &str| self.session.stencils().get(id).cloned();
-        self.ui.stencils.files.iter().map(|(id, path, scope)| OpenFile { path: path.clone(), scope: scope.clone(), held: held(id) }).collect()
+        let read_only = self.ui.stencils.files.iter().filter(|(id, ..)| !self.is_editable_stencil(id));
+        read_only.map(|(id, path, scope)| OpenFile { path: path.clone(), scope: scope.clone(), held: held(id) }).collect()
     }
 
-    /// A session read from a file replaced the old one, and opened the stencils again: the ids they have now are found by their files, and the stencil that was
-    /// shown is shown again.
+    fn is_editable_stencil(&self, id: &str) -> bool {
+        self.session.editable_stencils().any(|stencil| stencil.id == id)
+    }
+
+    /// A session read from a file replaced the old one, and opened the stencils again: the ids they have now are found by their files, and every id the window keeps of them
+    /// follows (`StencilState::renumber`).
     pub(crate) fn stencils_after_open(&mut self) {
         let before = std::mem::take(&mut self.ui.stencils.files);
-        let shown_before = self.ui.stencils.current.clone();
-        let order_before = self.ui.stencils.order.clone();
+        // The id each stencil file had, and the one it has now: `None` where it did not open again.
+        let mut ids = HashMap::new();
         for (old, path, scope) in before {
             // The engine knows a stencil by the file its name leads to, links followed, and the window keeps the name it was given: the two differ through a
             // link, and on macOS every temporary folder is under one (`/var` is `/private/var`), where the stencil was lost here. A file that is gone
             // leads nowhere, and its stencil did not open again.
             // (A file in the engine's memory, the browser's, has one name and is no link: it is its own file, `memfs`.)
             let file = if diacraft_engine::memfs::active() { Some(path.clone()) } else { std::fs::canonicalize(&path).ok() };
-            let found = file.and_then(|file| self.session.stencils().of_file(&file).map(|s| s.id().to_owned()));
-            let Some(id) = found else { continue };
-            if shown_before.as_deref() == Some(old.as_str()) {
-                self.ui.stencils.current = Some(id.clone());
+            // One that is open for editing came over with its id.
+            let found = if self.is_editable_stencil(&old) {
+                Some(old.clone())
+            } else {
+                file.and_then(|file| self.session.stencils().of_file(&file).map(|s| s.id().to_owned()))
+            };
+            if let Some(id) = &found {
+                self.ui.stencils.files.push((id.clone(), path, scope));
             }
-            // Its place in the title list goes with it.
-            for place in order_before.iter().enumerate().filter(|(_, known)| **known == old).map(|(at, _)| at).collect::<Vec<_>>() {
-                if let Some(slot) = self.ui.stencils.order.get_mut(place) {
-                    *slot = id.clone();
-                }
-            }
-            self.ui.stencils.files.push((id, path, scope));
+            ids.insert(old, found);
         }
+        self.ui.stencils.renumber(&ids);
         // A stencil whose file did not open again is not shown.
         let listed: Vec<String> = self.session.stencils().iter().map(|s| s.id().to_owned()).collect();
         if self.ui.stencils.current.as_ref().is_some_and(|id| id.starts_with("file-") && !listed.contains(id)) {
@@ -214,6 +212,12 @@ impl DiacraftApp {
     pub(crate) fn command_open_stencil(&mut self, path: Option<&str>) -> Result<Value> {
         if let Some(path) = path {
             return self.open_stencil_file(Path::new(path));
+        }
+        if self.in_control_request {
+            return Err(EngineError::Disabled {
+                cmd: "shapes.openStencil".to_owned(),
+                reason: "a program's call opens no file dialog: give a `path`".to_owned(),
+            });
         }
         if !self.can_pick_stencil() {
             let why = match self.file_dialog_busy() {
@@ -239,7 +243,7 @@ impl DiacraftApp {
 pub(crate) fn reopen(session: &mut Session, files: &[OpenFile]) -> Vec<String> {
     let mut notes = Vec::new();
     for OpenFile { path, scope, held } in files {
-        let name = crate::file_open::name_of(path);
+        let name = crate::files::file_open::name_of(path);
         let Some(text) = path.to_str() else {
             notes.push(format!("{name} was not opened again in the new drawing: its name is not text DiaCraft can use."));
             continue;
@@ -256,11 +260,12 @@ pub(crate) fn reopen(session: &mut Session, files: &[OpenFile]) -> Vec<String> {
     }
     notes
 }
+
 /// The words for a stencil that did not open again: why, by the kind of trouble, and that it is not in the new drawing's stencils.
 fn not_opened_again(name: &str, error: &EngineError) -> String {
     match error {
         EngineError::CannotOpen { problem, msg, .. } => {
-            format!("{} It was not opened again in the new drawing.", crate::file_open::refusal_words(name, *problem, msg))
+            format!("{} It was not opened again in the new drawing.", crate::files::file_open::refusal_words(name, *problem, msg))
         }
         other => format!("The stencil {name} was not opened again in the new drawing: {other}"),
     }
@@ -280,12 +285,5 @@ pub(crate) fn notes_message(notes: &[String]) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-    use super::*;
-        assert_eq!(
-            not_opened_again("Big.vssx", &refused),
-            "There is not enough memory to open Big.vssx. It was not opened again in the new drawing."
-        );
-}
+#[path = "../../../../unit-tests/crates/ui-egui/src/stencils/stencil_files/tests.rs"]
+mod tests;

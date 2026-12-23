@@ -9,7 +9,7 @@ use egui::{Key, Modifiers, Pos2, Rect, vec2};
 use egui_kittest::kittest::Queryable;
 use serde_json::json;
 
-use crate::editing::{at, key, shape_ids};
+use crate::edit::text::editing::{at, key, shape_ids};
 use crate::support::{Rest, Window, click, run_command, window};
 
 fn app() -> DiacraftApp {
@@ -71,7 +71,7 @@ fn the_command_opens_the_window_with_the_list_and_a_close_button() {
     run_command(&mut w, "app.licenses", json!({}));
     assert!(open(&w));
     let state = &w.state().window_state()["licenses"];
-    assert_eq!(state["rows"], licenses::rows().len());
+    assert_eq!(state["rows"], diacraft_ui_egui::test_support::window::rows().len());
     assert_eq!(state["offset"], 0.0);
     for name in ["licenses.title", "licenses.list", "licenses.close"] {
         assert!(w.state().element(name).is_some(), "{name} is in ui.elements");

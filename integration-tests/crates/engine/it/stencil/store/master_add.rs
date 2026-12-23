@@ -10,9 +10,9 @@ use diacraft_engine::Session;
 use diacraft_engine::test_support::{add_side_stencil, side_document, side_undo_steps};
 use serde_json::{Value, json};
 
-use crate::document_stencil::drawing;
-use crate::edit::{doc, drop_shape, id_of, num};
-use crate::stencil_open::{Dir, open, refusal, with_stencil};
+use crate::draw::shapes::edit::{doc, drop_shape, id_of, num};
+use crate::stencil::store::document_stencil::drawing;
+use crate::stencil::store::stencil_open::{Dir, open, refusal, with_stencil};
 use crate::{blank_session, run};
 
 // ---------------------------------------------------------------------------------------------------------------------------------- helpers
@@ -74,9 +74,7 @@ fn unit_of(d: &Document, master: &Master, cell: &str) -> (Option<String>, Option
     (held(&master.sheet), held(&page.sheet))
 }
 
-// ------------------------------------------------------------------------------------------------------------------------------------ V-D1
-
-/// V-D1. `master.new` on a stencil adds `Master.0`, no shapes, with the page sheet of the stencil's units, then `Master.1`; each is one undo step, and the two have identities of their own.
+/// `master.new` on a stencil adds `Master.0`, no shapes, with the page sheet of the stencil's units, then `Master.1`; each is one undo step, and the two have identities of their own.
 /// Catches a master that has no page sheet or one in the system's units, a name that does not count up, a step that is missing or doubled, and masters that share a `UniqueID` or `BaseID`.
 #[test]
 fn a_new_master_is_empty_named_in_order_and_has_the_page_sheet_of_the_stencils_units() {
@@ -135,9 +133,7 @@ fn a_new_master_of_the_document_stencil_is_the_drawings_with_its_properties_and_
     assert!(words.contains("1 to 255 characters"), "{words}");
 }
 
-// ------------------------------------------------------------------------------------------------------------------------------------ V-D2
-
-/// V-D2. A page holds a rectangle at (2, 3) of 1 by 1 inches and an instance of a master. `master.from_shapes` adds one master of the two, their joint box at the master page's origin and the
+/// A page holds a rectangle at (2, 3) of 1 by 1 inches and an instance of a master. `master.from_shapes` adds one master of the two, their joint box at the master page's origin and the
 /// page that box's size. The rectangle's copy holds the fill and the text it drew with. The instance's copy names no master. The page is unchanged, and a drop of the new master has the joint box's
 /// size. Catches a master that keeps the page's places, a page sheet that is not the box, a copy that loses its fill or its text or still names a master of the drawing, shapes of the page that
 /// are moved or lost, and a drop of another size.
@@ -306,9 +302,7 @@ fn a_master_from_shapes_on_layers_lists_those_layers() {
     assert_eq!(answer["layers"][1]["color"], "#336699");
 }
 
-// ------------------------------------------------------------------------------------------------------------------------------------ V-D3
-
-/// V-D3. `master.copy_to` of a master of Basic Shapes into an editable stencil adds it, and a second copy adds it again with `.1`, keeping its `BaseID` and taking a `UniqueID` of its own
+/// `master.copy_to` of a master of Basic Shapes into an editable stencil adds it, and a second copy adds it again with `.1`, keeping its `BaseID` and taking a `UniqueID` of its own.
 /// Catches a copy that finds the master it added before, a name that is not numbered, and a copy that shares the first one's `UniqueID`.
 #[test]
 fn copying_a_master_from_another_stencil_always_adds_it_and_numbers_the_name() {
@@ -346,9 +340,7 @@ fn masters_are_copied_from_the_document_stencil_a_file_and_the_same_stencil_to_a
     assert_eq!(names(doc(&drawn)), ["Box", "Ring", "Star", "Box.1"], "a master of the drawing is copied into the drawing's own list");
 }
 
-// ------------------------------------------------------------------------------------------------------------------------------------ V-D4
-
-/// V-D4. `stencil.copy` of Box and Star, then `master.paste` into an editable stencil, adds Box and Star. `edit.copy` of shapes a person drew, then `master.paste`, adds one master made of them.
+/// `stencil.copy` of Box and Star, then `master.paste` into an editable stencil, adds Box and Star. `edit.copy` of shapes a person drew, then `master.paste`, adds one master made of them.
 /// Catches a paste that makes a master of the instances, one that adds nothing, and a paste of drawn shapes that is made of the wrong shapes.
 #[test]
 fn a_paste_adds_the_masters_that_stencil_copy_left_or_one_master_of_the_shapes_copied() {
@@ -386,7 +378,7 @@ fn a_paste_adds_the_masters_that_stencil_copy_left_or_one_master_of_the_shapes_c
     assert!(words.contains("clipboard"), "{words}");
 }
 
-/// A dropped shape with text typed on it is no copy of its master (takes only an instance with nothing of its own but its place): a paste makes a master of it, and the text
+/// A dropped shape with text typed on it is no copy of its master (only an instance with nothing of its own but its place is taken for its master): a paste makes a master of it, and the text
 /// comes with it. The same for a member of a group instance. Catches a paste that takes such an instance for its master and drops the text without a word.
 #[test]
 fn a_paste_of_an_instance_with_text_of_its_own_keeps_the_text() {
@@ -402,9 +394,7 @@ fn a_paste_of_an_instance_with_text_of_its_own_keeps_the_text() {
     assert!(texts.iter().any(|text| text.contains("Pump 3")), "the typed text is in the master: {texts:?}");
 }
 
-// ------------------------------------------------------------------------------------------------------------------------------------ V-D5
-
-/// V-D5. `master.cut` of Box from an editable stencil removes it and leaves it on the clipboard, and a paste into another stencil adds it, one undo step each. Catches a cut that does not
+/// `master.cut` of Box from an editable stencil removes it and leaves it on the clipboard, and a paste into another stencil adds it, one undo step each. Catches a cut that does not
 /// remove, one that leaves nothing to paste, and steps that are more or fewer than one.
 #[test]
 fn a_cut_removes_the_master_and_a_paste_into_another_stencil_adds_it_one_step_each() {
@@ -426,9 +416,7 @@ fn a_cut_removes_the_master_and_a_paste_into_another_stencil_adds_it_one_step_ea
     assert!(words.contains("no master"), "{words}");
 }
 
-// ------------------------------------------------------------------------------------------------------------------------------------ V-D6
-
-/// V-D6. `master.move` of Star to 0 puts it first, `to` past the end puts it last, several masters keep their order, and the moves are undone one at a time. Catches a place counted from 1,
+/// `master.move` of Star to 0 puts it first, `to` past the end puts it last, several masters keep their order, and the moves are undone one at a time. Catches a place counted from 1,
 /// a place past the end that is refused, masters that swap, and a listing that keeps the old order.
 #[test]
 fn moving_masters_puts_them_at_a_place_keeping_their_order_and_clamps_the_place() {
@@ -455,9 +443,7 @@ fn moving_masters_puts_them_at_a_place_keeping_their_order_and_clamps_the_place(
     assert_eq!(steps(&s, &id), before, "a move that changes nothing is no step");
 }
 
-// ------------------------------------------------------------------------------------------------------------------------------------ V-D7
-
-/// V-D7. Each command on a stencil file that is open to read only, and on a stencil that comes with DiaCraft, is refused in the words of a master command, and changes nothing. A stencil that
+/// Each command on a stencil file that is open to read only, and on a stencil that comes with DiaCraft, is refused in the words of a master command, and changes nothing. A stencil that
 /// holds 4,096 masters takes no more. Catches a command that edits a read-only file's listing, one that forgets the check, and a limit that is not held.
 #[test]
 fn every_command_refuses_a_read_only_stencil_and_a_full_one_in_words() {

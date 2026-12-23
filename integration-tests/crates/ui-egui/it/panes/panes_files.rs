@@ -15,9 +15,9 @@ use diacraft_ui_egui::work;
 use egui::{Key, Modifiers};
 use serde_json::json;
 
-use crate::editing::{frame_of, key, type_text};
-use crate::fixture;
-use crate::saving::ctrl;
+use crate::edit::text::editing::{frame_of, key, type_text};
+use crate::files::fixture;
+use crate::files::saving::ctrl;
 use crate::support::{Rest, TempDir, Window, click, controlled_with, run_command, send};
 
 /// A window with a new drawing, as the app starts (revision 1).

@@ -1,0 +1,33 @@
+case	name	value
+writer	Microsoft Visio	reference_app
+writer	Visio	reference_app
+writer	microsoft visio	other
+writer	VISIO	other
+writer	Microsoft Visio 	other
+writer	 Visio	other
+writer	Visio Viewer	other
+writer	My Visio Tool	other
+zip_rule	no end record	no_end_record
+zip_rule	ZIP64 end record is not before	zip64_locator_order
+zip_rule	no ZIP64 end record where	zip64_record_missing
+zip_rule	ZIP64 end record is too short	zip64_record_short
+zip_rule	single-disk	multi_disk
+zip_rule	directory does not end before	directory_overlaps_end
+zip_rule	which do not fit in the	row_count_exceeds_directory
+zip_rule	no central directory row	directory_row_missing
+zip_rule	longer than 65,535	row_over_65535
+zip_rule	leaves a value to its ZIP64	zip64_field_missing
+zip_rule	ZIP64 field is too short	zip64_field_short
+zip_rule	on another disk	entry_on_another_disk
+zip_rule	more rows than the end record	more_rows_than_counted
+zip_rule	flags as UTF-8	bad_utf8_name
+zip_rule	no local header	local_header_missing
+zip_rule	cut short	record_cut_short
+zip_rule	past anything this machine	offset_past_address_space
+zip_rule	entries overlap	entries_overlap
+zip_rule	runs into the central directory	data_runs_into_directory
+zip_rule	a folder has none	folder_with_data
+zip_rule	is not in the file	data_missing
+zip_rule	says it is	size_differs
+zip_rule	checksum of	checksum_differs
+zip_rule	cannot be read	inflate_failed

@@ -18,6 +18,7 @@ const DOCS: [&str; 12] = [
     "\u{FEFF}<a><b/></a>",
     "<a><b/><b>\u{4E00}\u{1F600}</b></a>",
 ];
+
 fn limits() -> PullLimits {
     PullLimits { xml: XmlLimits::default(), max_document_nodes: usize::MAX }
 }
@@ -40,7 +41,6 @@ fn treed(doc: &[u8]) -> Result<(El, Vec<El>), XmlError> {
     let kids = root.elements().cloned().collect();
     Ok((El { name: root.name, attrs: root.attrs, children: Vec::new() }, kids))
 }
-
 
 #[test]
 fn a_stream_gives_the_root_head_and_each_child_a_tree_would_hold_in_the_same_order() {

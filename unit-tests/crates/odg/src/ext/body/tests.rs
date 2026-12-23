@@ -1,3 +1,7 @@
+use super::*;
+use crate::limits::Limits;
+use diacraft_doc::{Cell, CellName, ForeignData, Media, RawAttrs, Shape, ShapeList, ShapeType};
+use diacraft_sheetxml::model::BlobSource;
 
 /// A root that declares DiaCraft's namespace and holds `children`.
 fn root(children: Vec<Node>) -> El {
@@ -7,6 +11,7 @@ fn root(children: Vec<Node>) -> El {
 fn blob(id: &str, text: &str) -> Node {
     Node::El(El { name: format!("{P}:blob"), attrs: vec![("id".to_owned(), id.to_owned())], children: vec![Node::Text(text.to_owned())] })
 }
+
 /// Base64 is the standard alphabet with padding, in both directions: the vectors of RFC 4648 and the two characters that follow the letters and digits.
 #[test]
 fn base64_is_the_standard_alphabet_with_padding_both_ways() {
@@ -35,6 +40,18 @@ fn base64_that_is_not_base64_is_no_bytes() {
     for text in ["Z$==", "Zg=A", "Zg===", "=Zg=", "Zg==Zg==", "Zm9v!", "Zm9v\u{e9}"] {
         assert_eq!(base64_decoded(text), None, "{text:?}");
     }
+}
+
+/// The decoder's answers that its padding and white-space rules keep: empty text, one padding, two, a character outside the alphabet, and a line break in the middle.
+#[test]
+fn padding_blanks_and_other_characters_read_as_the_decoder_rules_say() {
+    assert_eq!(base64_decoded("").as_deref(), Some(b"".as_slice()));
+    assert_eq!(base64_decoded("=").as_deref(), Some(b"".as_slice()));
+    assert_eq!(base64_decoded("==").as_deref(), Some(b"".as_slice()));
+    assert_eq!(base64_decoded("Zg=").as_deref(), Some(b"f".as_slice()));
+    assert_eq!(base64_decoded("Zg==").as_deref(), Some(b"f".as_slice()));
+    assert_eq!(base64_decoded("Z$=="), None);
+    assert_eq!(base64_decoded("Zm\n9v").as_deref(), Some(b"foo".as_slice()));
 }
 
 /// The refusal of a decode is the reader's budget of items for the two budgets the codec spends the reader's items as (its items and its bytes of model), the reader's
@@ -200,6 +217,7 @@ fn a_blob_whose_text_has_no_padding_is_charged_the_bytes_it_decodes_to() {
 /// A picture written is in the list of the blobs once, and read again it is the picture of the shape that named it.
 #[test]
 fn a_picture_is_written_as_a_blob_once_and_read_again() {
+    let media = |part: &str| Arc::new(Media { part: Arc::from(part), content_type: Arc::from("image/png"), bytes: Arc::from(vec![1u8, 2, 3, 4, 5]) });
     let shape = |id: u32, part: &str| {
         let mut s = Shape::new(id);
         s.kind = ShapeType::Foreign;

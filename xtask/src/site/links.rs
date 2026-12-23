@@ -1,3 +1,5 @@
+//! The links, hosts and files that the website's text names: which of them a page may name, and which file a local reference is.
+
 use super::File;
 use serde_json::Value;
 
@@ -169,7 +171,7 @@ pub(super) fn json(value: &Value, origins: &Origins, manifest: bool, file: &mut 
             }
         }
         Value::String(text) => {
-            super::brands(text, &[], xtask::brands::DENY)?;
+            super::brands(text, &[], xtask::release::brands::DENY)?;
             hosts(text, origins, "")?;
         }
         _ => {}

@@ -1,6 +1,10 @@
+//! The fields of `meta.xml` both formats say, in the order of [`Meta::set`]'s slots.
+
+use crate::read::values::names::Ns;
 
 /// The fields of `meta.xml` both formats say, in the order of [`Meta::set`]'s slots.
 #[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Field {
     Title,
     Description,
     Subject,
@@ -14,6 +18,9 @@
 }
 
 impl Field {
+    pub(super) const COUNT: usize = 10;
+
+    pub(super) fn of(ns: Ns, local: &str) -> Option<Field> {
         Some(match (ns, local) {
             (Ns::Dc, "title") => Field::Title,
             (Ns::Dc, "description") => Field::Description,
@@ -29,3 +36,7 @@ impl Field {
         })
     }
 
+    pub(super) fn slot(self) -> usize {
+        self as usize
+    }
+}

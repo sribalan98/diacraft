@@ -1,48 +1,45 @@
 //! The JSON of a written scene: its envelope, its elements and its pictures.
-use std::collections::HashMap;
+mod bound;
+mod bounded;
+mod clipboard_of;
+mod cropped;
+mod elements;
+mod file_of;
+mod files;
+mod held;
+mod num;
+mod out;
+mod pictures;
+mod point;
+mod round;
+mod said;
+pub use file_of::SOURCE;
+pub(super) use files::Files;
+pub(super) use out::Written;
+
 use std::io;
 
+use super::{Scene, WriteError, grouped};
 use diacraft_color::Rgba;
-use diacraft_doc::splitmix64;
-use serde::ser::{Serialize, SerializeMap, SerializeSeq, Serializer};
 
-use super::{Crop, Picture, Scene, WriteError, grouped, place};
-use crate::Limits;
-use crate::scene::{Binding, Element};
-use crate::setting::Setting;
-/// What a finished element has beside the fields of its record.
-pub(super) struct Written {
-struct Num(f64);
-struct Point<'a>(&'a [f64; 2]);
-/// A setting of an element: a number, a word or nothing.
-struct Said<'a>(&'a Setting);
-struct Round(f64, f64);
-struct Bound<'a>(&'a (String, &'static str));
-struct Held<'a>(&'a Binding, &'a str);
-struct Cropped<'a>(&'a Crop);
-struct Out<'a> {
-    element: &'a Element,
-    written: &'a Written,
-    now: i64,
-}
-pub(super) struct Files {
-    entries: Vec<File>,
+use bound::Bound;
+use bounded::Bounded;
+use clipboard_of::ClipboardOf;
+use cropped::Cropped;
+use elements::Elements;
+use file_of::FileOf;
+use held::Held;
+use num::Num;
+use out::Out;
+use pictures::Pictures;
+use point::Point;
+use round::Round;
+use said::Said;
+
 struct File {
     id: String,
     mime: &'static str,
     url: String,
-}
-impl Files {
-    pub(super) fn new(limits: &Limits) -> Files {
-    pub(super) fn id(&self, at: usize) -> Option<String> {
-    pub(super) fn add(&mut self, picture: &Picture<'_>) -> Result<Option<usize>, WriteError> {
-struct Pictures<'a>(&'a Scene);
-struct Elements<'a>(&'a Scene);
-struct FileOf<'a>(&'a Scene, Rgba);
-struct ClipboardOf<'a>(&'a Scene);
-struct Bounded {
-    text: Vec<u8>,
-    most: usize,
 }
 /// What stopped the writer. A bounded text gives two reasons, and the records of a scene none of their own.
 fn stopped(error: &serde_json::Error, most: usize) -> WriteError {

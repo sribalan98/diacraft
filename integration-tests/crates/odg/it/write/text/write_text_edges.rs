@@ -10,9 +10,9 @@ use std::sync::Arc;
 use diacraft_doc::{Cell, CellName, Row, Section, TextPart, Value};
 use diacraft_odg::WriteError;
 
-use crate::drawing::Drawing;
-use crate::write_core::{open, open_bytes, part, real, shape_mut};
-use crate::write_runs::{chars, id_of, row_cell, set_parts, set_row, shape, the_shape};
+use crate::support::drawing::Drawing;
+use crate::write::plan::write_core::{open, open_bytes, part, real, shape_mut};
+use crate::write::text::write_runs::{chars, id_of, row_cell, set_parts, set_row, shape, the_shape};
 
 const STYLES: &str = r#"<style:style style:name="T1" style:family="text"><style:text-properties fo:font-weight="bold"/></style:style><text:list-style style:name="L1"><text:list-level-style-bullet text:level="1" text:bullet-char="&#8226;"/></text:list-style>"#;
 
@@ -287,7 +287,7 @@ fn italic_run_beside(styles: &str, neighbour: &str) -> String {
 }
 
 /// A span that holds white space the reader collapses is not one whose characters the tokens count as the runs do: the paragraph's runs are not matched with its
-/// spans, and an italic run is not given the style of the bold span that the offsets of the spans would put it in (the review).
+/// spans, and an italic run is not given the style of the bold span that the offsets of the spans would put it in.
 #[test]
 fn a_paragraph_whose_white_space_collapses_names_no_style_for_a_run_of_another_look() {
     let styles = format!("{}{}", bold_style("T1"), italic_style("T2"));
@@ -303,7 +303,7 @@ fn a_paragraph_whose_white_space_collapses_names_no_style_for_a_run_of_another_l
 }
 
 /// A style the neighbour's span names that is a common style, and not an automatic one the part can count references to, is not the style a run is given: the run
-/// is given an automatic style of its row's attributes (the review).
+/// is given an automatic style of its row's attributes.
 #[test]
 fn a_run_is_not_given_a_common_style_a_span_beside_it_names() {
     let common = italic_style("Emphasis");
@@ -322,7 +322,7 @@ fn a_run_is_not_given_a_common_style_a_span_beside_it_names() {
 }
 
 /// A format set where no character is (an empty shape: the row has no run to be written on) is refused in words, and the rows of a text that are only numbered anew
-/// are no change (the review).
+/// are no change.
 #[test]
 fn a_format_on_a_shape_with_no_character_is_refused_and_rows_numbered_anew_are_no_edit() {
     let mut o = open(&drawing(STYLES, "<text:p/>"));
@@ -352,7 +352,7 @@ fn a_format_on_a_shape_with_no_character_is_refused_and_rows_numbered_anew_are_n
 }
 
 /// A paragraph written again keeps the `text:span` of each run that is unchanged, with the `xml:id` and the other attributes the span holds (ownership R8: an
-/// unchanged run keeps its span; the review, LOW): in the head the two paragraphs have in common, in the tail, and not a run whose text changed.
+/// unchanged run keeps its span): in the head the two paragraphs have in common, in the tail, and not a run whose text changed.
 #[test]
 fn a_paragraph_written_again_keeps_the_span_of_each_run_that_is_unchanged() {
     let kept = r#"<text:span text:style-name="T1" xml:id="s1" text:class-names="c">cd</text:span>"#;
@@ -407,13 +407,13 @@ fn a_span_is_kept_for_a_run_with_its_text_in_the_tail_and_its_row_and_for_no_oth
     assert!(!after.contains("xml:id"), "{after}");
 }
 
-/// A format on a paragraph with no character is lost whatever else the edit is (the re-review, parked 7, probe EMPTY_PARA_BOLD): a bold
+/// A format on a paragraph with no character is lost whatever else the edit is (probe EMPTY_PARA_BOLD): a bold
 /// row held by an empty paragraph the edit adds, or left at an empty last paragraph when the characters that used it are deleted. It is refused in words, as the
 /// same row is when nothing else changes. A row that no marker holds in force, or that holds only a stretch of no character amid characters (the engine leaves
 /// one when a formatted run is deleted), is no format a person sees and is saved; a row that a character of the text uses is saved.
 #[test]
 fn a_format_on_an_empty_paragraph_is_refused_beside_another_edit_of_the_text() {
-    let bold = |o: &mut crate::write_core::Open| set_row(o, "Character", 5, &[("Style", 1.0), ("Size", 0.25)]);
+    let bold = |o: &mut crate::write::plan::write_core::Open| set_row(o, "Character", 5, &[("Style", 1.0), ("Size", 0.25)]);
     // The row held by an empty paragraph that the edit adds (a marker and no character).
     let mut o = open(&drawing(STYLES, "<text:p>abc</text:p>"));
     bold(&mut o);

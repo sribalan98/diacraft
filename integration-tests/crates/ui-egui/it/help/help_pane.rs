@@ -1,4 +1,4 @@
-//! The Help pane of the right dock, its history, links, search, keys, the topics the program makes, and the browser version's fetched help
+//! The Help pane of the right dock, its history, links, search, keys, the topics the program makes, and the browser version's fetched help.
 //! Driven frame by frame; nothing here needs a network.
 
 use std::sync::{Arc, Mutex};
@@ -11,8 +11,8 @@ use egui::{Context, Key, Modifiers, OutputCommand, Rect};
 use egui_kittest::kittest::Queryable;
 use serde_json::{Value, json};
 
-use crate::editing::{drag_tile_to, edit_window, edit_window_with, key, shape_ids};
-use crate::saving::ctrl;
+use crate::edit::text::editing::{drag_tile_to, edit_window, edit_window_with, key, shape_ids};
+use crate::files::saving::ctrl;
 use crate::support::{Rest, Window, click, run_command};
 
 const SIZE: [f32; 2] = [1280.0, 900.0];
@@ -24,6 +24,8 @@ struct Fake {
     wanted: Mutex<usize>,
     released: Mutex<usize>,
 }
+
+type Log = Arc<Mutex<Vec<String>>>;
 
 impl Fake {
     fn serving(fetch: Fetch) -> Arc<Fake> {
@@ -99,8 +101,6 @@ fn alt() -> Modifiers {
 fn copied(w: &Window) -> Vec<String> {
     w.output().platform_output.commands.iter().filter_map(|c| if let OutputCommand::CopyText(t) = c { Some(t.clone()) } else { None }).collect()
 }
-
-type Log = Arc<Mutex<Vec<String>>>;
 
 fn recorder() -> (UrlOpener, Log) {
     let log: Log = Arc::default();
@@ -504,7 +504,7 @@ fn typing_in_the_search_box_shows_results_and_enter_opens_the_first() {
     open(&mut w, json!({}));
     click_on(&mut w, "help.search");
     for letter in ["u", "s", "e", " ", "h", "e", "l", "p"] {
-        crate::editing::type_text(&mut w, letter);
+        crate::edit::text::editing::type_text(&mut w, letter);
     }
     w.rest();
     assert_eq!(help(&w)["search"], "use help");
@@ -553,6 +553,26 @@ fn open_on_the_website_shows_for_a_published_topic_and_only_then() {
     assert_eq!(*log.lock().unwrap(), ["https://diacraft.dev/help/page-setup"]);
 }
 
+// ------------------------------------------------------------------------------------------------ a merged topic (its old ids are `aliases`)
+
+#[test]
+fn a_merged_topics_old_id_opens_the_topic_that_lists_it() {
+    let description = format!("description: {}\n", "d".repeat(150));
+    let fake = Fake::serving(packed(&[
+        home(),
+        topic("layers", "Layers", &format!("site: yes\n{description}aliases: layer-properties\n"), "## Part {#part}\n\nText.\n"),
+    ]));
+    let (opener, log) = recorder();
+    let mut w = served(&fake, |app| app.with_url_opener(opener));
+    open(&mut w, json!({"topic": "layer-properties", "anchor": "part"}));
+    assert_eq!(help(&w)["topic"], "layers");
+    assert_eq!(help(&w)["title"], "Layers");
+    assert_eq!(help(&w)["anchor"], "part");
+    assert!(help(&w)["notFound"].is_null() && !drawn(&w, "help.notfound"));
+    click_on(&mut w, "help.open_site");
+    assert_eq!(*log.lock().unwrap(), ["https://diacraft.dev/help/layers"], "the page of the topic, not of the old id");
+}
+
 // ------------------------------------------------------------------------------------------------ the keys
 
 #[test]
@@ -574,7 +594,7 @@ fn while_the_pane_has_the_keyboard_the_arrows_scroll_it_and_leave_the_shapes_alo
     open(&mut w, json!({"topic": "long"}));
     click_on(&mut w, "help.title");
     let (shape, count) = (shape_ids(&w)[0], shape_ids(&w).len());
-    let frame = crate::editing::frame_of(&w, shape);
+    let frame = crate::edit::text::editing::frame_of(&w, shape);
     let top = rect_of(&w, "help.title").top();
     key(&mut w, Key::ArrowDown, Modifiers::NONE);
     assert!(rect_of(&w, "help.title").top() < top, "a line down");
@@ -585,9 +605,9 @@ fn while_the_pane_has_the_keyboard_the_arrows_scroll_it_and_leave_the_shapes_alo
     assert!((rect_of(&w, "help.title").top() - top).abs() < 1.0, "back at the top");
     key(&mut w, Key::Delete, Modifiers::NONE);
     assert_eq!(shape_ids(&w).len(), count, "Delete is not the drawing's while the pane has the keyboard");
-    assert_eq!(crate::editing::frame_of(&w, shape), frame, "and the arrows moved no shape");
+    assert_eq!(crate::edit::text::editing::frame_of(&w, shape), frame, "and the arrows moved no shape");
     // A press on the drawing gives the keyboard back to it.
-    let on_page = crate::editing::at(&w, 1.0, 1.0);
+    let on_page = crate::edit::text::editing::at(&w, 1.0, 1.0);
     click(&mut w, on_page);
     w.rest();
     assert_eq!(help(&w)["keys"], false);

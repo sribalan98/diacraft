@@ -1,3 +1,20 @@
+//! Reading a row's attributes, its implicit `IX`, and its cells.
+
+use std::sync::Arc;
+
+use diacraft_container::xml::{El, Node};
+use diacraft_doc::{Keying, MAX_NAME_BYTES, Row};
+
+use super::{Cx, SheetReader};
+use crate::limits::{LimitError, LimitKind};
+use crate::sheet::diag::Diagnostics;
+use crate::sheet::ns::{Scope, Vocabulary};
+use crate::sheet::passthrough::{canonical_u32, read_flag, read_u32};
+use crate::sheet::price::{self, ROW_BYTES};
+
+impl SheetReader {
+    /// Charges and reads the attributes of a row into `row`.
+    pub(super) fn row_attrs_into(&mut self, el: &El, row: &mut Row) -> Result<(), LimitError> {
         // The row, and every string it keeps: its names, its type where it is new, and the attributes that go to `raw` (a number or a flag that reads as it is
         // written is typed).
         let mut bytes = ROW_BYTES;
@@ -23,6 +40,7 @@
                     if v.len() > MAX_NAME_BYTES {
                         return Err(LimitError { kind: LimitKind::NameBytes, max: MAX_NAME_BYTES as u64 });
                     }
+                    // An empty name is no name, and no reason to refuse the file: the attribute `N=""` is kept as it is.
                     if v.is_empty() {
                         row.raw.push(k, v);
                     } else {
@@ -48,6 +66,17 @@
                 _ => row.raw.push(k, v),
             }
         }
+        Ok(())
+    }
+
+    /// Reads the cells and other children of a row into `row`, giving the row's cells their read order, and notes the most cells one row has.
+    pub(super) fn read_row_cells<V: Vocabulary, D: Diagnostics>(
+        &mut self,
+        cx: &mut Cx<'_, D>,
+        row: &mut Row,
+        el: &El,
+        sc: &Scope<V>,
+    ) -> Result<(), LimitError> {
         let mut order = std::mem::take(&mut self.row_order);
         order.clear();
         let mut typed = 0usize;
@@ -69,8 +98,24 @@
         self.seal_order(&mut row.cells, &order)?;
         self.row_order = order;
         self.max_cells_in_one_place = self.max_cells_in_one_place.max(row.cells.len());
-    let wants_ix = match keying {
+        Ok(())
+    }
+}
+
+/// Whether a row that states no `IX` takes the count of earlier rows for one: in a section keyed by index, or keyed either way when the row has no name.
+pub(crate) fn counts_its_ix(keying: Keying, named: bool) -> bool {
+    match keying {
         Keying::Indexed => true,
-        Keying::Either => row.name.is_none(),
+        Keying::Either => !named,
         Keying::Named => false,
-    };
+    }
+}
+
+/// The `IX` an absent one takes: the count of earlier rows, where [`counts_its_ix`].
+pub(super) fn implicit_ix(keying: Keying, row: &Row, el: &El, before: usize) -> Option<u32> {
+    if counts_its_ix(keying, row.name.is_some()) && row.ix.is_none() && !el.attrs.iter().any(|(k, _)| k == "IX") {
+        Some(u32::try_from(before).unwrap_or(u32::MAX))
+    } else {
+        None
+    }
+}

@@ -48,8 +48,9 @@ fn a_text_measure_holds_the_cells_of_its_formats_too_in_any_case() {
     }
 }
 
-/// The formats of a text are cells of the shape's sheet, and the memo holds a cell once: three formulas of one shape that measure its text read the same cells, and
-/// the estimate holds them once (it held them for each formula, which is over what the commit holds for a master's shape that measures its text in three cells).
+/// The formats of a text are cells of the shape's sheet, and the memo holds a cell once: three formulas of one shape that measure its text read the
+/// same cells, and the estimate holds them once (held for each formula, they would be over what the commit holds for a master's shape that measures
+/// its text in three cells).
 #[test]
 fn the_formats_of_a_text_are_held_once_however_many_formulas_measure_it() {
     let none = commit_scratch_estimate(&page_of(2, 0, "1+1"), Scope::Page(1));

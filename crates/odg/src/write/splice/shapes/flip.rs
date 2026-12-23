@@ -1,31 +1,30 @@
-//! **A flip of a shape of the file, in a save into the file** (the bullet on flips; owner's ruling of 2026-12-05). The splice writer refused such a
-//! flip before; it now writes it by the kind of element:
+//! A flip of a shape of the file, in a save into the file (the bullet on flips), written by the kind of element:
 //!
-//! * **A custom shape** is edited in place (item 1): its `draw:enhanced-geometry` takes the mirrors of its page flips and the turn of its text that reads as the session's `TxtAngle`
-//!   ([`super::mirrors::changes`], the model writer's own rule), and its frame is written whole, the flipping term of a `draw:transform` dropped.
-//! * **A plain element** (a rectangle, a circle, an ellipse, a polygon, a polyline, a path, a regular polygon, a text frame) is rewritten in place as a `draw:custom-shape` holding the path of its
-//!   rows and the mirrors (item 2; the one place of the owner's pending choice of form is [`Form::Rewrite`], chosen by [`Editor::flip_form`]): the tags are renamed, the attributes of its kind
-//!   taken out, a text box's paragraphs moved up, and a `draw:enhanced-geometry` put last.
-//! * **A picture** keeps its element and gets `style:mirror` on its own style (item 3, [`super::picture::mirror_op`]).
-//! * A line or a connector is written by its ends (item 4, `compare`), and a group's members by their own kinds (item 5).
+//! * a custom shape is edited in place: its `draw:enhanced-geometry` takes the mirrors and the text's turn ([`super::mirrors::changes`]), and its
+//!   frame is written whole without the flipping term;
+//! * a plain element is rewritten in place as a `draw:custom-shape` of its rows' path and the mirrors ([`Form::Rewrite`], chosen by
+//!   [`Editor::flip_form`]);
+//! * a picture keeps its element and gets `style:mirror` on its own style ([`super::super::super::elements::picture::mirror_op`]);
+//! * a line or a connector is written by its ends, and a group's members by their own kinds.
 //!
 //! What the new markup does not say of the shape goes in DiaCraft's data on its style ([`rewritten_data`], [`picture_data`]).
 
 use diacraft_doc::{Cell, CellName, Cells, SectionKey, Sheet};
 
-use super::WriteError;
-use super::compare::{Flip, ShapeDiff};
-use super::emit::Pfx;
-use super::frame::Editor;
-use super::geometry::{NewOutline, PageWindow, glue_point_attributes, outline_on};
+use super::super::super::WriteError;
+use super::super::super::changes::compare::{Flip, ShapeDiff};
+use super::super::super::elements::frame::Editor;
+use super::super::super::elements::geometry::{NewOutline, PageWindow, glue_point_attributes, outline_on};
+use super::super::super::elements::own::{OutlineWrite, PageTurn, Tier2Delta, Tier2Edit, carry, cell_number, wrap_turn};
+use super::super::super::elements::transform::{flips_the_frame, parse_terms};
+use super::super::super::markup::emit::Pfx;
+use super::super::super::markup::scan::{ChildKind, Kid, Kind, ScanShape};
+use super::super::super::styling::stylemap::{GRAPHIC, Op, Val};
 use super::glue::element_text;
-use super::own::{OutlineWrite, PageTurn, Tier2Delta, Tier2Edit, carry, cell_number, wrap_turn};
-use super::scan::{ChildKind, Kid, Kind, ScanShape};
-use super::stylemap::{GRAPHIC, Op, Val};
-use super::transform::{flips_the_frame, parse_terms};
 use crate::ext::fingerprint::new_custom_outline_fp;
 use crate::read::Placed;
-use crate::read::names::Ns;
+use crate::read::values::names::Ns;
+use crate::write::elements;
 
 /// The words of a refusal of a flip of a shape that no program draws mirrored (the bullet on flips, item 6).
 pub(crate) const WORDS_KEPT_FLIP: &str =
@@ -162,7 +161,7 @@ impl Editor<'_, '_> {
         })
     }
 
-    pub(super) fn kids_of(&self, shape: &ScanShape) -> &[Kid] {
+    pub(in crate::write) fn kids_of(&self, shape: &ScanShape) -> &[Kid] {
         self.kids.get(shape.kids.0 as usize..shape.kids.1 as usize).unwrap_or_default()
     }
 
@@ -185,8 +184,8 @@ impl Editor<'_, '_> {
     }
 
     /// Whether the shape's `draw:transform` flips the frame (a negative determinant).
-    pub(super) fn transform_flips(&mut self, shape: &ScanShape) -> Result<bool, WriteError> {
-        let tag = super::attrs::TagEdit::untracked(self.bytes, shape.open, shape.scope, self.work)?;
+    pub(in crate::write) fn transform_flips(&mut self, shape: &ScanShape) -> Result<bool, WriteError> {
+        let tag = super::super::attrs::TagEdit::untracked(self.bytes, shape.open, shape.scope, self.work)?;
         Ok(tag
             .find(&mut self.scopes, Ns::Draw, "transform", self.work)
             .is_some_and(|at| parse_terms(&tag.text(at)).is_some_and(|terms| flips_the_frame(&tag.text(at), &terms))))
@@ -196,7 +195,7 @@ impl Editor<'_, '_> {
     pub(crate) fn mirror_geometry(&mut self, shape: &ScanShape, flip: &Flip) -> Result<Vec<(Ns, &'static str)>, WriteError> {
         let found = self.kids_of(shape).iter().find_map(|k| if let Kid::Geometry { open, scope, .. } = k { Some((*open, *scope)) } else { None });
         let Some((open, scope)) = found else { return Ok(Vec::new()) };
-        let mut tag = super::attrs::TagEdit::untracked(self.bytes, open, scope, self.work)?;
+        let mut tag = super::super::attrs::TagEdit::untracked(self.bytes, open, scope, self.work)?;
         let mut held: Vec<(&'static str, Option<(usize, String)>)> = Vec::new();
         for local in ["mirror-horizontal", "mirror-vertical", "text-rotate-angle", "text-path"] {
             let found = tag.find(&mut self.scopes, Ns::Draw, local, self.work).map(|at| (at, tag.text(at)));
@@ -204,7 +203,7 @@ impl Editor<'_, '_> {
         }
         let of = |local: &str| held.iter().find(|(l, _)| *l == local).and_then(|(_, f)| f.as_ref());
         // A fontwork is the one object the reader reads no text from: an extrusion's text turn is written as any custom shape's.
-        let object = of("text-path").and_then(|(_, v)| crate::read::units::boolean(v)).unwrap_or(false);
+        let object = of("text-path").and_then(|(_, v)| crate::read::values::units::boolean(v)).unwrap_or(false);
         // A turn of the text is written only for a change of the flips (the bullet on flips): a change of the text's own turn rides in DiaCraft's data.
         let text_turn = match (object, flip.changed()) {
             (false, true) => Some(flip.text_turn.ok_or(WriteError::Unsupported("a position, size or turn cell that is not a number"))?),
@@ -236,15 +235,10 @@ impl Editor<'_, '_> {
     pub(crate) fn rewrite_element(&mut self, shape: &ScanShape, change: &ShapeDiff, rename: bool) -> Result<(), WriteError> {
         let Some(flip) = &change.flip else { return Ok(()) };
         let empty = self.is_empty_element(shape);
-        let name_len = self.name_len(shape);
         if rename {
-            let new = self.custom_shape_name(shape);
-            self.splicer.replace(shape.open.0 + 1, shape.open.0 + 1 + name_len, new.clone());
-            if !empty {
-                self.splicer.replace(shape.close_start + 2, shape.close_start + 2 + name_len, new);
-            }
+            self.rename(shape, "custom-shape");
         }
-        let tag = super::attrs::TagEdit::new(self.bytes, shape.open, shape.scope, self.work)?;
+        let tag = super::super::attrs::TagEdit::new(self.bytes, shape.open, shape.scope, self.work)?;
         for (ns, local) in PLAIN_ONLY {
             if let Some(at) = tag.find(&mut self.scopes, ns, local, self.work) {
                 self.work.charge_attribute(self.limits)?;
@@ -328,12 +322,12 @@ impl Editor<'_, '_> {
     }
 
     /// The `draw:glue-point` elements for the rows past the four standard ones of `points`.
-    fn glue_text(&mut self, shape: &ScanShape, points: &super::compare::PointsEdit) -> Result<String, WriteError> {
+    fn glue_text(&mut self, shape: &ScanShape, points: &super::super::super::changes::compare::PointsEdit) -> Result<String, WriteError> {
         let Some(frame) = points.frame else { return Ok(String::new()) };
         let pfx = Pfx::of(&mut self.scopes, shape.scope, self.work);
         let mut made = String::new();
         for (row, point) in points.now.iter().enumerate().skip(4) {
-            let unwritten = WriteError::Unsupported(super::compare::WORDS_TURNED_GLUE);
+            let unwritten = WriteError::Unsupported(super::super::super::changes::compare::WORDS_TURNED_GLUE);
             if glue_point_attributes(row, point, &frame).is_none() {
                 return Err(unwritten);
             }
@@ -352,7 +346,6 @@ impl Editor<'_, '_> {
         shape: &ScanShape,
         change: &ShapeDiff,
         rewritten: &Rewritten,
-        rename: bool,
         (before, after): (&str, &str),
     ) -> Result<Vec<(Ns, &'static str)>, WriteError> {
         let Some(flip) = &change.flip else { return Ok(Vec::new()) };
@@ -377,7 +370,7 @@ impl Editor<'_, '_> {
         }
         // The extrusion its effect cells make.
         if let Some(made) = crate::extrusion::Extrusion::of(&change.shown, None) {
-            super::extrude::new_attributes(&made, &pfx, &mut text, &mut wrote);
+            super::super::shapes::extrude::new_attributes(&made, &pfx, &mut text, &mut wrote);
         }
         text.push_str("/>");
         self.work.charge_copy(text.len(), self.limits)?;
@@ -386,8 +379,7 @@ impl Editor<'_, '_> {
                 Some(points) => self.glue_text(shape, points)?,
                 None => String::new(),
             };
-            let name = if rename { self.custom_shape_name(shape) } else { self.name_of(shape) };
-            self.splicer.replace(shape.open.1.saturating_sub(2), shape.open.1, format!(">{before}{made}{after}{text}</{name}>"));
+            self.open_with(shape, &[before, &made, after, &text].concat());
         } else {
             self.splicer.insert(shape.close_start, text);
         }
@@ -410,12 +402,29 @@ impl Editor<'_, '_> {
         String::from_utf8_lossy(self.bytes.get(shape.open.0 + 1..end).unwrap_or_default()).into_owned()
     }
 
-    /// The qualified name of a `draw:custom-shape` under the prefix the element's own name has.
-    fn custom_shape_name(&self, shape: &ScanShape) -> String {
+    /// The qualified name of the element called `local`, under the prefix the element's own name has.
+    fn name_as(&self, shape: &ScanShape, local: &str) -> String {
         match self.name_of(shape).split_once(':') {
-            Some((prefix, _)) => format!("{prefix}:custom-shape"),
-            None => "custom-shape".to_owned(),
+            Some((prefix, _)) => format!("{prefix}:{local}"),
+            None => local.to_owned(),
         }
+    }
+
+    /// The name of the element's end tag after this save: that of its start tag, renamed by the save or as the file has it.
+    pub(crate) fn end_name(&self, shape: &ScanShape) -> String {
+        self.renamed.get(&shape.open.0).cloned().unwrap_or_else(|| self.name_of(shape))
+    }
+
+    /// Renames the element `local` of the same namespace, in its start tag and in its end tag; its attributes and children stay. An element written empty has no end tag yet: the name is kept
+    /// for the one that opens it ([`Editor::end_name`]).
+    pub(crate) fn rename(&mut self, shape: &ScanShape, local: &str) {
+        let name_len = self.name_len(shape);
+        let new = self.name_as(shape, local);
+        if !self.is_empty_element(shape) {
+            self.splicer.replace(shape.close_start + 2, shape.close_start + 2 + name_len, new.clone());
+        }
+        self.splicer.replace(shape.open.0 + 1, shape.open.0 + 1 + name_len, new.clone());
+        self.renamed.insert(shape.open.0, new);
     }
 }
 
@@ -437,7 +446,8 @@ pub(crate) fn kept_data(t: &mut Tier2Edit, sheet: &Sheet, flip: &Flip) {
     let mut carried = Cells::new();
     // A member of a turned or flipped group: a cell the model lacks is carried at 0, where "gone" would say the page's 0.
     if flip.outer != PageTurn::NONE {
-        carried.extend(super::picture::unsaid_by_the_model(sheet, (0.0, (true, true))).into_iter().map(|(name, zero)| (CellName::new(name), zero)));
+        carried
+            .extend(elements::picture::unsaid_by_the_model(sheet, (0.0, (true, true))).into_iter().map(|(name, zero)| (CellName::new(name), zero)));
     }
     for name in ["FlipX", "FlipY"] {
         let key = CellName::new(name);
@@ -466,7 +476,7 @@ pub(crate) fn picture_op(flip: &Flip, own: bool, transform_flips: bool) -> Optio
     if !flip.changed() && flip.now == (false, false) {
         return None;
     }
-    let op = super::picture::mirror_op(flip.now, true)?;
+    let op = super::super::super::elements::picture::mirror_op(flip.now, true)?;
     let inherited = !own && (flip.was.0 || (flip.was.1 && !transform_flips));
     match op.val {
         // Nothing of the shape's own to take out: nothing, or `none` over what the parent states.
@@ -504,11 +514,11 @@ pub(crate) fn rewritten_data(t: &mut Tier2Edit, sheet: &Sheet, rewritten: &Rewri
 
 /// What DiaCraft's data has to say of a picture written with `style:mirror` (the bullet on flips, item 3): its turn and flips when a read of the markup gives others.
 pub(crate) fn picture_data(t: &mut Tier2Edit, sheet: &Sheet, flip: &Flip) {
-    let (turn, flips) = super::picture::reading(flip.turn, flip.now, flip.outer);
+    let (turn, flips) = super::super::super::elements::picture::reading(flip.turn, flip.now, flip.outer);
     let mut carried = Cells::new();
     // A member of a turned or flipped group: a cell the model lacks is carried at 0, where "gone" would say the page's 0.
     if flip.outer != PageTurn::NONE {
-        carried.extend(super::picture::unsaid_by_the_model(sheet, (turn, flips)).into_iter().map(|(name, zero)| (CellName::new(name), zero)));
+        carried.extend(elements::picture::unsaid_by_the_model(sheet, (turn, flips)).into_iter().map(|(name, zero)| (CellName::new(name), zero)));
     }
     for (name, read) in [("Angle", turn), ("FlipX", f64::from(u8::from(flips.0))), ("FlipY", f64::from(u8::from(flips.1)))] {
         let key = CellName::new(name);

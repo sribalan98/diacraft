@@ -1,45 +1,34 @@
-//! The validation part (the package's `validation.xml`): read into
-//! [`Document::validation`], and written from it by every writer.
+//! The validation part (the package's `validation.xml`):
+//! read into [`Document::validation`], and written from it by every writer.
 //!
-//! **Read.** The part is found by the document's relationship of the type `validation` (never by name). Its `Validation` root holds `ValidationProperties`, `RuleSets` and `Issues`
-//! (`diacraft_doc::validation` names every attribute). **A part the model cannot hold exactly stays a part held as bytes**, as the comments part does, and the read says why: a root that is
-//! not `Validation`, a number or flag that is not one, an `ID` missing or used twice, an `IssueTarget`, `RuleInfo`, `RuleFilter` or `RuleTest` with an attribute or an element the model has no
-//! field for, an issue with no `RuleInfo`, a cap of the model (`diacraft_doc::MAX_RULE_SETS` and its kin), and a part over the small-part size
-//! ([`crate::limits::Limits::max_small_part_bytes`]). **Every other attribute and element is kept** in the `kept` of the record it was on (an element after the typed ones when the part is
-//! written), and `LastValidated` is optional (85 of 91 sample files omit it). **The `xml:space` of the six elements whose other attributes the model has no field for** (`ValidationProperties`,
-//! `RuleSets`, `Issues`, `RuleSetFlags`, `RuleFilter` and `RuleTest`) is kept in the `raw` of the record they sit on, under the element's name, a slash (no XML name holds one) and the
-//! attribute's name (`RuleTest/xml:space`), as the comments part keeps its lists' attributes, and is written on that element.
-//!
-//! **Written** by [`root`]: `Validation` with `ValidationProperties`, `RuleSets` and `Issues` as the model holds them, in the schema's order. A save into a file writes the part back **byte for byte
-//! while the model equals what was read**, and rewrites it from the model otherwise; a validation with nothing in it and no part read writes no part.
-//!
-//! **Never crash.** The tree is held in the pool and its items are charged before a record is made; every count is checked against the caps before the list is built, and
-//! [`diacraft_doc::Validation::check`] checks them all again.
+//! The part is found by the document's relationship of the type `validation` (never by name). Its `Validation` root holds `ValidationProperties`,
+//! `RuleSets` and `Issues` (`diacraft_doc::validation` names every attribute). A part the model cannot hold exactly stays a part held as bytes, and the read
+//! says why. [`root`] writes the part from the model, in the schema's order. A save into a file writes the part back **byte for byte while the model equals
+//! what was read**, and rewrites it from the model otherwise; a validation with nothing in it and no part read writes no part. The tree is held in the
+//! pool and its items are charged before a record is made, and every count is checked against the caps before a list is built
+//! ([`diacraft_doc::Validation::check`] checks them all again).
 
 use std::sync::Arc;
 
-use diacraft_doc::{Document, Issue, Kept, Properties, RawAttrs, RawNode, Rule, RuleSet, Validation};
+use diacraft_doc::{Document, Issue, Kept, Properties, RawAttrs, RawNode, Rule, RuleSet, Validation, digits};
 use diacraft_opc::xml::{El, Node};
+use diacraft_sheetxml::model::escape::setting;
 use diacraft_sheetxml::passthrough::{element_bytes, element_cost, keep, raw_element, to_tree};
 use diacraft_sheetxml::price::{arc_str, raw_attr_bytes};
 
 use crate::error::VsdxError;
-use crate::ns::{NS_2012, Scope, ScopeExt};
-use crate::reader::Reader;
-
-const VIS: &str = "http://schemas.microsoft.com/visio/2010/relationships/"; // brand-ok: a URI the format defines
+use crate::ns::{NS_2012, Scope, ScopeExt, VIS};
+use crate::parts::comments::keep_attr;
+use crate::read::reader::Reader;
 
 /// The number an issue's target gives for a page and for a shape that is none.
 const NO_ID: u32 = u32::MAX;
 
-/// Most attributes the model keeps beside the fields of one record: a part with more is not read.
-const MAX_RAW_ATTRS: usize = 32;
+/// Why a record that already holds the most attributes the model keeps beside its fields takes no more.
+const TOO_MANY_ATTRS: &str = "a record with more unknown attributes than the model keeps";
 
 /// Most elements the model keeps beside the typed ones, the whole part together: a part with more is not read.
 const MAX_KEPT_ELEMENTS: usize = 1_000;
-
-/// How many relationships of the type `validation` the reader tries before it gives up (a file can name any number, each at a part of its choosing).
-const MAX_CANDIDATES: usize = 4;
 
 /// What a record costs the model beside its strings: the struct, its place in a list and the `Arc` it is behind, at the codec's price for it.
 const SET_BYTES: u64 = 384;
@@ -51,7 +40,6 @@ const KEPT_ITEM_BYTES: u64 = 128;
 
 /// The elements whose `xml:space` is kept in the `kept.raw` of the record they sit on, under their name and a slash ([`keep_space`]).
 const CHILD_ELEMENTS: [&str; 6] = ["ValidationProperties", "RuleSets", "Issues", "RuleSetFlags", "RuleFilter", "RuleTest"];
-
 
 /// Why a validation part is not read into the model.
 enum Why {
@@ -68,25 +56,21 @@ struct Tally {
     kept_price: u64,
 }
 
-    /// wherever a file says**, so the first [`MAX_CANDIDATES`] of them (their targets once each) are tried in order, and the first whose part is a `Validation` of the format's namespace the
+impl<'p> Reader<'p> {
+    /// The validation part, found by the document's relationships of the type `validation`, into [`Document::validation`]. **A relationship of the type leads
+    /// wherever a file says**, so the first [`MAX_CANDIDATES`](super::candidates::MAX_CANDIDATES) of them (their targets once each) are tried in order, and the first whose part is a `Validation` of the format's namespace the
     /// model can hold is the validation part. A part the model cannot hold exactly stays a part held as bytes.
+    ///
+    /// **What the model cannot hold exactly**, and the read says so: a root that is not `Validation`, a number or flag that is not one, an `ID` missing or used
+    /// twice, an `IssueTarget`, `RuleInfo`, `RuleFilter` or `RuleTest` with an attribute or an element the model has no field for, an issue with no `RuleInfo`, a
+    /// cap of the model (`diacraft_doc::MAX_RULE_SETS` and its kin), and a part over the small-part size ([`crate::limits::Limits::max_small_part_bytes`]).
+    /// **Every other attribute and element is kept** in the `kept` of the record it was on (an element after the typed ones when the part is written), and
+    /// `LastValidated` is optional (85 of 91 sample files omit it). The `xml:space` of the elements of [`CHILD_ELEMENTS`], whose other attributes the model has no
+    /// field for, is kept in the `raw` of the record they sit on (`RuleTest/xml:space`), as the comments part keeps its lists' attributes, and is written on
+    /// that element.
     pub(crate) fn read_validation(&mut self, doc_rels: &diacraft_opc::Rels, doc: &mut Document) -> Result<(), VsdxError> {
         let ty = validation_type();
-        let mut tried: Vec<String> = Vec::new();
-        for target in doc_rels.items.iter().filter(|r| r.ty == ty).filter_map(|r| r.target.as_ref()) {
-            let key = diacraft_opc::name::fold(target);
-            if tried.contains(&key) {
-                continue;
-            }
-            if tried.len() >= MAX_CANDIDATES {
-                break;
-            }
-            tried.push(key);
-            if self.read_validation_part(target, doc)? {
-                break;
-            }
-        }
-        Ok(())
+        self.read_first_candidate(doc_rels, &ty, |reader, part| reader.read_validation_part(part, doc))
     }
 
     /// One candidate: whether it was taken into the model as the validation part.
@@ -126,13 +110,12 @@ struct Tally {
         self.rebuild(part)?;
         Ok(true)
     }
+}
+
 /// The relationship type of the validation part.
 #[must_use]
-pub fn validation_type() -> String {
+pub(crate) fn validation_type() -> String {
     format!("{VIS}validation")
-}
-fn number(text: &str) -> Option<u32> {
-    crate::comments::number(text)
 }
 
 /// The id an issue target names, where [`NO_ID`] names none.
@@ -140,26 +123,9 @@ fn id_or_none(id: u32) -> Option<u32> {
     (id != NO_ID).then_some(id)
 }
 
-fn flag(text: &str) -> Option<bool> {
-    match text {
-        "1" | "true" => Some(true),
-        "0" | "false" => Some(false),
-        _ => None,
-    }
-}
-
-/// Keeps one more attribute of a record the model has no field for, within [`MAX_RAW_ATTRS`] (checked before the pair is made).
-fn keep_attr(raw: &mut RawAttrs, name: &str, value: &str) -> Result<(), Why> {
-    if raw.len() >= MAX_RAW_ATTRS {
-        return Err(Why::Cap("a record with more unknown attributes than the model keeps"));
-    }
-    raw.push(name, value);
-    Ok(())
-}
-
 /// Keeps the `xml:space` of the child element `name` in the `raw` of the record it sits on, under `"{name}/xml:space"` (no XML name holds a slash).
 fn keep_space(raw: &mut RawAttrs, name: &str, value: &str) -> Result<(), Why> {
-    keep_attr(raw, &format!("{name}/xml:space"), value)
+    keep_attr(raw, &format!("{name}/xml:space"), value, Why::Cap(TOO_MANY_ATTRS))
 }
 
 /// Whether `name` is the key of an attribute of a child element in a record's `raw` ([`CHILD_ELEMENTS`]).
@@ -213,7 +179,7 @@ fn parse(root: &El, tally: &mut Tally) -> Result<Validation, Why> {
         if name == "xmlns" && value == NS_2012 {
             continue;
         }
-        keep_attr(&mut v.kept.raw, name, value)?;
+        keep_attr(&mut v.kept.raw, name, value, Why::Cap(TOO_MANY_ATTRS))?;
     }
     let (mut seen_sets, mut seen_issues) = (false, false);
     let mut typed = 0_usize;
@@ -266,7 +232,7 @@ fn properties(e: &El, kept: &mut RawAttrs) -> Result<Properties, Why> {
     for (k, val) in &e.attrs {
         match k.as_str() {
             "LastValidated" => p.last_validated = Some(Arc::from(val.as_str())),
-            "ShowIgnored" => p.show_ignored = Some(flag(val).ok_or(Why::Shape("a ShowIgnored that is not 0 or 1"))?),
+            "ShowIgnored" => p.show_ignored = Some(setting(val).ok_or(Why::Shape("a ShowIgnored that is not 0 or 1"))?),
             _ => {}
         }
     }
@@ -298,12 +264,12 @@ fn rule_set(e: &El, tally: &mut Tally) -> Result<RuleSet, Why> {
     let mut id = None;
     for (k, val) in &e.attrs {
         match k.as_str() {
-            "ID" => id = Some(number(val).ok_or(Why::Shape("a rule set id that is not a number"))?),
+            "ID" => id = Some(digits::<u32>(val).ok_or(Why::Shape("a rule set id that is not a number"))?),
             "Name" => set.name = Arc::from(val.as_str()),
             "NameU" => set.name_u = Arc::from(val.as_str()),
             "Description" => set.description = Arc::from(val.as_str()),
-            "Enabled" => set.enabled = flag(val).ok_or(Why::Shape("an Enabled that is not 0 or 1"))?,
-            _ => keep_attr(&mut set.kept.raw, k, val)?,
+            "Enabled" => set.enabled = setting(val).ok_or(Why::Shape("an Enabled that is not 0 or 1"))?,
+            _ => keep_attr(&mut set.kept.raw, k, val, Why::Cap(TOO_MANY_ATTRS))?,
         }
     }
     set.id = required(id, "a rule set with no ID")?;
@@ -331,7 +297,7 @@ fn rule_set_flags(e: &El, kept: &mut RawAttrs) -> Result<bool, Why> {
     let mut hidden = false;
     for (k, val) in &e.attrs {
         if k == "Hidden" {
-            hidden = flag(val).ok_or(Why::Shape("a Hidden that is not 0 or 1"))?;
+            hidden = setting(val).ok_or(Why::Shape("a Hidden that is not 0 or 1"))?;
         }
     }
     Ok(hidden)
@@ -342,13 +308,13 @@ fn rule(e: &El, tally: &mut Tally) -> Result<Rule, Why> {
     let mut id = None;
     for (k, val) in &e.attrs {
         match k.as_str() {
-            "ID" => id = Some(number(val).ok_or(Why::Shape("a rule id that is not a number"))?),
+            "ID" => id = Some(digits::<u32>(val).ok_or(Why::Shape("a rule id that is not a number"))?),
             "NameU" => r.name_u = Arc::from(val.as_str()),
             "Category" => r.category = Arc::from(val.as_str()),
             "Description" => r.description = Arc::from(val.as_str()),
-            "RuleTarget" => r.target = number(val).ok_or(Why::Shape("a RuleTarget that is not a number"))?,
-            "Ignored" => r.ignored = flag(val).ok_or(Why::Shape("an Ignored that is not 0 or 1"))?,
-            _ => keep_attr(&mut r.kept.raw, k, val)?,
+            "RuleTarget" => r.target = digits::<u32>(val).ok_or(Why::Shape("a RuleTarget that is not a number"))?,
+            "Ignored" => r.ignored = setting(val).ok_or(Why::Shape("an Ignored that is not 0 or 1"))?,
+            _ => keep_attr(&mut r.kept.raw, k, val, Why::Cap(TOO_MANY_ATTRS))?,
         }
     }
     r.id = required(id, "a rule with no ID")?;
@@ -395,9 +361,9 @@ fn issue(e: &El, tally: &mut Tally) -> Result<Issue, Why> {
     let mut id = None;
     for (k, val) in &e.attrs {
         match k.as_str() {
-            "ID" => id = Some(number(val).ok_or(Why::Shape("an issue id that is not a number"))?),
-            "Ignored" => i.ignored = flag(val).ok_or(Why::Shape("an Ignored that is not 0 or 1"))?,
-            _ => keep_attr(&mut i.kept.raw, k, val)?,
+            "ID" => id = Some(digits::<u32>(val).ok_or(Why::Shape("an issue id that is not a number"))?),
+            "Ignored" => i.ignored = setting(val).ok_or(Why::Shape("an Ignored that is not 0 or 1"))?,
+            _ => keep_attr(&mut i.kept.raw, k, val, Why::Cap(TOO_MANY_ATTRS))?,
         }
     }
     i.id = required(id, "an issue with no ID")?;
@@ -412,8 +378,8 @@ fn issue(e: &El, tally: &mut Tally) -> Result<Issue, Why> {
             }
             for (k, val) in &child.attrs {
                 match k.as_str() {
-                    "PageID" => i.page = id_or_none(number(val).ok_or(Why::Shape("a PageID that is not a number"))?),
-                    "ShapeID" => i.shape = id_or_none(number(val).ok_or(Why::Shape("a ShapeID that is not a number"))?),
+                    "PageID" => i.page = id_or_none(digits::<u32>(val).ok_or(Why::Shape("a PageID that is not a number"))?),
+                    "ShapeID" => i.shape = id_or_none(digits::<u32>(val).ok_or(Why::Shape("a ShapeID that is not a number"))?),
                     _ => return Err(Why::Shape("an issue target with an attribute the model has no field for")),
                 }
             }
@@ -424,8 +390,8 @@ fn issue(e: &El, tally: &mut Tally) -> Result<Issue, Why> {
             }
             for (k, val) in &child.attrs {
                 match k.as_str() {
-                    "RuleSetID" => set = Some(number(val).ok_or(Why::Shape("a RuleSetID that is not a number"))?),
-                    "RuleID" => rule_id = Some(number(val).ok_or(Why::Shape("a RuleID that is not a number"))?),
+                    "RuleSetID" => set = Some(digits::<u32>(val).ok_or(Why::Shape("a RuleSetID that is not a number"))?),
+                    "RuleID" => rule_id = Some(digits::<u32>(val).ok_or(Why::Shape("a RuleID that is not a number"))?),
                     _ => return Err(Why::Shape("a rule info with an attribute the model has no field for")),
                 }
             }
@@ -467,10 +433,6 @@ fn price(v: &Validation, tally: &Tally) -> u64 {
         total = total.saturating_add(ISSUE_BYTES).saturating_add(kept(&i.kept.raw));
     }
     total.saturating_add(kept(&v.kept.raw))
-}
-
-impl<'p> Reader<'p> {
-    /// The validation part, found by the document's relationships of the type `validation`, into [`Document::validation`]: see the module documentation. **A relationship of the type leads
 }
 
 /// An attribute list for a record: the typed attributes first, then what the file had beside them (the attributes of its child elements are written on those elements).

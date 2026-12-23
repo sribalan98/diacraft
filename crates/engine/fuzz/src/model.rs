@@ -1,4 +1,4 @@
-//! The law of the `model_open` target, which the engine's tests include (`tests/it/bpmn_fuzzed.rs`): the first bytes of a file called as a BPMN model is, which say how much of it may be
+//! The law of the `model_open` target, which the engine's tests include (`integration-tests/crates/engine/it/io/formats/bpmnfile/bpmn_fuzzed.rs`): the first bytes of a file called as a BPMN model is, which say how much of it may be
 //! read, and the same bytes opened as a model. No file is read.
 
 use diacraft_engine::bpmnfile;

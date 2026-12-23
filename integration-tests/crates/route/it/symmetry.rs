@@ -10,6 +10,8 @@ use crate::oracle::{Case, cost_of};
 use crate::props::case_strategy;
 use crate::support::{end, free, obstacle, p, request, settings};
 
+const TURNS: [Turn; 3] = [Turn::MirrorX, Turn::MirrorY, Turn::Quarter];
+
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Turn {
     MirrorX,
@@ -119,8 +121,6 @@ fn same_under(case: &Case, t: Turn, exact_work: bool) -> Result<(), String> {
     }
     Ok(())
 }
-
-const TURNS: [Turn; 3] = [Turn::MirrorX, Turn::MirrorY, Turn::Quarter];
 
 /// The vectors of `vectors.rs` as cases.
 fn vectors() -> Vec<Case> {

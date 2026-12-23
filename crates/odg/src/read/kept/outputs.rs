@@ -1,3 +1,4 @@
+//! The fingerprints of the native outputs a shape's markup has, for tier 3: what the reader compares the
 //! fingerprints the shape's own style carries with (`ext::tier3::judge`).
 //!
 //! They are made **once for a shape and only for what its fingerprints ask** (`ext::tier3::Needs`): the outline from the shape's element and its geometry
@@ -14,8 +15,12 @@ use crate::ext::fingerprint::{
     plain_of, shadow_fp, text_fp,
 };
 use crate::ext::tier3::{Natives, Needs};
+use crate::read::Reader;
+use crate::read::kept::stamps::charge;
+use crate::read::values::names::{Names, Ns};
 
 /// The natives `needs` asks of the shape `el`, whose outline (if it has one) is of `kind`.
+pub(in crate::read) fn natives<'t>(
     r: &mut Reader,
     names: &mut Names<'t>,
     el: &'t El,
@@ -38,9 +43,13 @@ use crate::ext::tier3::{Natives, Needs};
         // The formatting of the text as the markup says it: the rows the markup gave, before tier 2 is put over them. A part walked is an item.
         let mut steps = 0u64;
         out.format = Some(match shape.text.as_deref() {
-            Some(text) => format_fp(text, sheet, &mut steps),
+            Some(text) => format_fp(text, sheet, &mut steps, &mut r.ext.formats),
             None => plain_format_fp(0),
         });
+        let hashed = r.ext.formats.take_hashed();
+        charge(r, hashed)?;
+        let held = r.ext.formats.take_held();
+        r.holds_for_later(held);
         r.take_items(usize::try_from(steps).unwrap_or(usize::MAX))?;
     }
     if needs.foreign {
@@ -129,3 +138,5 @@ fn custom_outline<'t>(r: &mut Reader, names: &mut Names<'t>, eg: &'t El) -> Resu
 }
 
 #[cfg(test)]
+#[path = "../../../../../unit-tests/crates/odg/src/read/kept/outputs/tests.rs"]
+mod tests;

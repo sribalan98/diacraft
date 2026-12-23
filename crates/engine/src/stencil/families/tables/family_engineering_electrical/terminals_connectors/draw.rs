@@ -166,6 +166,7 @@ pub(in crate::stencil) fn coaxial_center_conductor(c: &mut Cv) {
 }
 
 /// A connector shell (a trapezoid with round corners) about the middle, with `rows` rows of `per_row` pin dots.
+#[expect(clippy::cast_precision_loss, reason = "a connector row has at most nine pins, exact in f64")]
 fn d_shell(c: &mut Cv, per_row: usize) {
     let (w, h) = (c.w, c.h);
     let k = h * 0.12;
@@ -208,6 +209,7 @@ pub(in crate::stencil) fn ac_out(c: &mut Cv) {
 }
 
 /// A shell and contact marks between the points: the round shell or the box, and `n` small contacts.
+#[expect(clippy::cast_precision_loss, reason = "a connector shell has two or three contacts, exact in f64")]
 fn shell(c: &mut Cv, round: bool, n: usize) {
     let (w, h) = (c.w, c.h);
     let o = c.mid();

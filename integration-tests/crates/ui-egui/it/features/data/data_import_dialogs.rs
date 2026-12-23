@@ -1,6 +1,8 @@
 //! In the window: Data, External Data, Custom Import opens the Data Selector, whose pages end in one `data.import`.
 //! Quick Import imports a file in one step, links rows to shapes by their text and says how far it got. The files are written by the tests, and all their values are invented.
 
+mod named_range;
+
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
@@ -9,11 +11,12 @@ use diacraft_opc::PackageWriter;
 use diacraft_ui_egui::DiacraftApp;
 use diacraft_ui_egui::prefs_host::{LocaleSource, MemoryHost, Profile, WindowPrefs};
 use diacraft_ui_egui::render_worker::bundled_drawer;
+use egui::accesskit::Role;
 use egui_kittest::kittest::{NodeT, Queryable};
 use serde_json::{Value, json};
 
-use crate::editing::{edit_window, edit_window_with, key, type_text};
-use crate::stencils::{Textures, paint, save_png};
+use crate::edit::text::editing::{edit_window, edit_window_with, key, type_text};
+use crate::stencils::stencils::{Textures, paint, save_png};
 use crate::support::{Rest, TempDir, Window, drag, fast_window_with, press, run_command};
 
 const RELS: &str = "http://schemas.openxmlformats.org/package/2006/relationships";
@@ -22,8 +25,6 @@ const SHEET: &str = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
 
 /// `ID,Name,Cost` with rows `1,Ann,12`, `2,Bo,20` and `3,Cy,7`.
 const COSTS: &str = "ID,Name,Cost\n1,Ann,12\n2,Bo,20\n3,Cy,7\n";
-
-mod named_range;
 
 /// The `definedName` elements of [`workbook`]: the named range `Prices`, which is `Data!A1:B3`.
 const PRICES: &str = r#"<definedName name="Prices">Data!$A$1:$B$3</definedName>"#;
@@ -298,6 +299,17 @@ fn the_text_page_takes_a_delimiter_typed_beside_other() {
     assert_eq!(data_sets(&mut w)[0]["source"]["delimiter"], json!("|"));
 }
 
+/// The box of the delimiter of the person's own is a text box to a screen reader.
+#[test]
+fn the_other_delimiter_box_is_named_as_a_text_box() {
+    let mut w = window();
+    let dir = TempDir::new("selector");
+    let path = file(&dir, "bars.txt", b"a|b\n1|2\n");
+    to_file_page(&mut w, "csv", &path);
+    next_to(&mut w, "table");
+    w.get_by_role_and_label(Role::TextInput, "Other delimiter");
+}
+
 /// A file that is not UTF-8 is read as Windows-1252, and the page says so.
 #[test]
 fn the_text_page_names_the_encoding_it_read() {
@@ -448,6 +460,18 @@ fn select_custom_range_fills_the_field_by_dragging_over_cells() {
     assert_eq!(sets[0]["rows"], json!(2));
 }
 
+/// The field of Select Custom Range is a text box to a screen reader.
+#[test]
+fn the_range_field_is_named_as_a_text_box() {
+    let mut w = window();
+    let dir = TempDir::new("selector");
+    let book = file(&dir, "book.xlsx", &workbook());
+    to_file_page(&mut w, "excel", &book);
+    next_to(&mut w, "table");
+    click_and_rest(&mut w, "data.selector.customRange");
+    w.get_by_role_and_label(Role::TextInput, "Range");
+}
+
 /// A range typed in the field that the workbook has none of is refused in words, and the box stays.
 #[test]
 fn a_range_that_is_not_there_is_refused_in_the_box() {
@@ -520,7 +544,7 @@ fn a_new_drawing_closes_the_dialogs() {
     assert!(quick(&w).is_null(), "{}", quick(&w));
 }
 
-/// Quick Import of a CSV file makes a data set, shows the four phases, and brings up the External Data window when the build has it.
+/// Quick Import of a CSV file makes a data set, shows the four phases, and brings up the External Data window.
 #[test]
 fn quick_import_of_a_csv_makes_a_set_and_opens_the_window() {
     let mut w = window();
@@ -541,9 +565,7 @@ fn quick_import_of_a_csv_makes_a_set_and_opens_the_window() {
     for name in ["data.quick.close", "data.quick.done"] {
         assert_eq!(enabled(&w, name), Some(true), "{name}");
     }
-    if diacraft_ui_egui::commands::find_ui_command("window.externalData").is_some() {
     assert_eq!(w.state().window_state()["externalData"]["shown"], json!(true));
-    }
     click_and_rest(&mut w, "data.quick.done");
     assert!(quick(&w).is_null());
 }
@@ -625,6 +647,14 @@ fn an_older_workbook_is_refused_with_the_forms_read() {
     let st = quick(&w);
     assert_eq!(st["stage"], json!("failed"), "{st}");
     assert!(st["message"].as_str().is_some_and(|m| m.contains("old.xls") && m.contains(".xlsx")), "{st}");
+}
+
+/// The path box of Quick Import is a text box to a screen reader.
+#[test]
+fn the_path_box_of_quick_import_is_named_as_a_text_box() {
+    let mut w = window();
+    run_command(&mut w, "window.quickImport", json!({}));
+    w.get_by_role_and_label(Role::TextInput, "Workbook");
 }
 
 /// Done with nothing typed says so and stays; Cancel closes the box.
@@ -814,8 +844,9 @@ fn a_look_at_the_files_a_new_run_offers() {
 
 /// Writes pictures of the dialogs into the folder `DATA_IMPORT_FRAMES` names, for a person to look at. Nothing is asserted on them.
 #[test]
+#[ignore = "writes pictures of the data import dialogs to DATA_IMPORT_FRAMES, for a person to look at"]
 fn pictures_of_the_dialogs() {
-    let Some(frames) = std::env::var_os("DATA_IMPORT_FRAMES").map(PathBuf::from) else { return };
+    let frames = std::env::var_os("DATA_IMPORT_FRAMES").map(PathBuf::from).expect("DATA_IMPORT_FRAMES names the folder to write to");
     let dir = TempDir::new("selector");
     let book = file(&dir, "book.xlsx", &workbook());
     let pairs = file(&dir, "pairs.csv", b"Part;Price;Stock\nBolt;0,10;400\nNut;0,05;900\n");

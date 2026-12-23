@@ -10,7 +10,7 @@ use egui::{Context, Id, Key, Modifiers, RichText, Ui, vec2};
 use serde_json::{Value, json};
 
 use crate::app::DiacraftApp;
-use crate::theme::{self, Tokens, size};
+use crate::window::theme::{self, Tokens, size};
 
 /// The rows and columns the card comes up with (design, "The window").
 const START_ROWS: &str = "1";
@@ -21,7 +21,7 @@ const MAX_FIELD: usize = 6;
 
 /// The card while it is open.
 #[derive(Clone, Debug)]
-pub struct RepeatPlantsCard {
+pub(crate) struct RepeatPlantsCard {
     /// The drawing the card was opened in: another drawing closes it, so that its `ID` is never used in another.
     generation: u64,
     page: u32,
@@ -37,7 +37,7 @@ pub struct RepeatPlantsCard {
 }
 
 impl DiacraftApp {
-    /// Opens the card for the plant `id` of `page` (the opener of `drop_dialogs::OWN`). A shape that is no longer there opens nothing and says why.
+    /// Opens the card for the plant `id` of `page` (the opener of `dialogs::drop::OWN`). A shape that is no longer there opens nothing and says why.
     pub(crate) fn open_repeat_plants(&mut self, page: u32, id: u32) {
         match self.session.execute("shapedata.list", &json!({"id": id, "page": page})) {
             Ok(answer) => {
@@ -53,7 +53,7 @@ impl DiacraftApp {
                     error: None,
                 });
             }
-            Err(e) => self.set_notice(&crate::shape_data::words(&e)),
+            Err(e) => self.set_notice(&crate::dialogs::shape_data::words(&e)),
         }
     }
 
@@ -84,7 +84,7 @@ impl DiacraftApp {
             }
             Err(e) => {
                 if let Some(open) = self.ui.repeat_plants.as_mut() {
-                    open.error = Some(crate::shape_data::words(&e));
+                    open.error = Some(crate::dialogs::shape_data::words(&e));
                 }
             }
         }
@@ -127,7 +127,7 @@ impl DiacraftApp {
             // OK takes counts the card can send; the line says why it does not take others.
             let can = refused(&d.rows, &d.columns).is_ok();
             ui.horizontal(|ui| {
-                crate::widgets::dialog_help(ui, "repeat_plants", None);
+                crate::window::widgets::dialog_help(ui, "repeat_plants", None);
                 for (label, key, is_ok) in [("OK", "repeat.ok", true), ("Cancel", "repeat.cancel", false)] {
                     let enabled = can || !is_ok;
                     let button = egui::Button::new(RichText::new(label).font(theme::font(size::LABEL))).min_size(vec2(84.0, 26.0));
@@ -139,14 +139,14 @@ impl DiacraftApp {
                 }
             });
         });
-        crate::ask::keep_centred(ctx, modal.response.rect);
+        crate::dialogs::ask::keep_centred(ctx, modal.response.rect);
         for (name, rect, enabled) in seen {
             self.note(name, rect, enabled);
         }
         if !egui::Popup::is_any_open(ctx) && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
             cancel = true;
         }
-        if !typing && !egui::Popup::is_any_open(ctx) && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Enter)) {
+        if !typing && crate::window::widgets::take_default_enter(ctx) {
             ok = true;
         }
         self.ui.repeat_plants = Some(d);
@@ -226,5 +226,5 @@ fn count_row(ui: &mut Ui, t: &Tokens, label: &str, key: &str, value: &mut String
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../unit-tests/crates/ui-egui/src/dialogs/garden/tests.rs"]
+mod tests;

@@ -1,3 +1,7 @@
+//! The way a flow runs in a routing style that has one: the four columns of the table.
+
+use crate::draw::route::Dir;
+
 /// The way a flow runs in a routing style that has one: the four columns of the table.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Flow {
@@ -29,6 +33,7 @@ impl Flow {
     }
 
     /// The code in one row of the table, given as its four columns in the order top to bottom, left to right, bottom to top, right to left.
+    pub(super) const fn code_in(self, row: (u8, u8, u8, u8)) -> u8 {
         match self {
             Flow::TopToBottom => row.0,
             Flow::LeftToRight => row.1,
@@ -37,4 +42,3 @@ impl Flow {
         }
     }
 }
-

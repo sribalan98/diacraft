@@ -1,3 +1,4 @@
+//! What the person asks the check to skip and to flag.
 
 /// What the person asks the check to skip and to flag.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -16,6 +17,8 @@ pub struct Options {
     pub grammar: bool,
 }
 
+impl Options {
+    pub(super) fn for_engine(self) -> craft_proof::Options {
         #[expect(clippy::needless_update, reason = "craft-proof's options may gain a field, which keeps its default")]
         craft_proof::Options {
             ignore_uppercase: self.ignore_uppercase,
@@ -54,4 +57,3 @@ impl From<&diacraft_prefs::ProofingPrefs> for Options {
         }
     }
 }
-

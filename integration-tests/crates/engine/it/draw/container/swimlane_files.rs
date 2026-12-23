@@ -6,10 +6,10 @@
 use diacraft_engine::Session;
 use serde_json::{Value as Json, json};
 
-use crate::container::{boxed, members, ties};
-use crate::edit::{doc, drop_shape};
-use crate::odg_build::Dir;
-use crate::swimlane::{ids, role, structure, user_text};
+use crate::draw::container::container::{boxed, members, ties};
+use crate::draw::container::swimlane::{ids, role, structure, user_text};
+use crate::draw::shapes::edit::{doc, drop_shape};
+use crate::support::odg_build::Dir;
 use crate::{blank_session, run};
 
 /// A page with a structure of three lanes and two phases, a shape in the second lane, the first lane's label rotated and its text typed. → the session
@@ -236,7 +236,7 @@ fn a_template_drawing_saved_and_opened_again_in_each_format_keeps_its_lanes() {
     }
 }
 
-/// What a style writes on the parts of the structure, as one value to compare: each part's fill, its colour, the frame's heading side and each lane's label colour, in the
+/// What a style writes on the parts of the structure, as one value to compare : each part's fill, its colour, the frame's heading side and each lane's label colour, in the
 /// page's order (back to front), which says that the list of lanes lies behind the phases.
 fn looks(s: &mut Session) -> Json {
     let st = structure(s);

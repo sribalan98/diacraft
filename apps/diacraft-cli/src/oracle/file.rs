@@ -1,10 +1,16 @@
 //! What the harness says about one file: its hash, its category, the sizes that confirm the caps, the cell and function names it uses and how,
 //! the saved values by kind, what did not parse, why it was refused, and the score `diacraft-calc`'s comparer gave.
 //!
-//! The reading is `diacraft_vsdx::read_partial`; the comparing is `diacraft_calc::recalc_all_using` (one comparer, and this is
+//! The reading is `diacraft_vsdx::read_partial`; the comparing is `diacraft_calc::recalc_all_salted` (one comparer, and this is
 //! the join). What is here is the part that is neither: the tallies of names (which cells and functions files use, by the spec's own lists),
 //! the category in the census's terms, and the JSON. **The salted control runs through [`examine`], the same function a file does.**
 
+mod findings;
+mod oracle_report;
+
+pub use oracle_report::OracleReport;
+
+pub(super) use findings::Findings;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
@@ -18,8 +24,8 @@ use super::control::Control;
 use super::names::{FUNCTIONS, RESERVED_USER_ROWS, TRIGGERS};
 use super::refusal::{Refusal, refusal_of};
 use super::score::{Summary, calc_json};
-use super::sha256::sha256_hex;
 use super::words::{ERRORS, UNITS, find_in, listed, listed_cell, section_word};
+use crate::roundtrip::sha256_hex;
 
 /// The version of the report's format, so a harness can tell a change. 2: the score is `diacraft-calc`'s, and a report says what
 /// was left out, what was not calculated, how many cells hold no formula, and what the salted control found. 3: `calc.real_salt`,
@@ -59,8 +65,6 @@ pub struct Category {
     pub routing_usable: bool,
 }
 
-    json: Json,
-    /// The report as JSON: the harness's output. See the module documentation for what is in it and what is not.
 /// A file read as far as it would be, and what the comparer made of it.
 pub(super) struct Examined {
     pub read_report: ReadReport,
@@ -92,22 +96,6 @@ struct CellTally {
     with_error: u64,
 }
 
-/// What the harness found in a document that read.
-pub(super) struct Findings {
-    cells: BTreeMap<(&'static str, &'static str), CellTally>,
-    cells_unlisted: CellTally,
-    calls: Calls,
-    errors: BTreeMap<&'static str, u64>,
-    units: BTreeMap<&'static str, u64>,
-    values: BTreeMap<&'static str, u64>,
-    triggers: BTreeMap<&'static str, u64>,
-    pub cached_formula_cells: u64,
-    glued_connectors: u64,
-    reserved_user_rows: BTreeMap<&'static str, u64>,
-}
-
-impl Findings {
-    fn new() -> Findings {
 /// The faces `TEXTWIDTH` and `TEXTHEIGHT` are measured with: the machine's and the bundled ones, found once for the run (reading the font folders
 /// costs a few kilobytes a face). The spec's measures were made with the open twins of Calibri, Arial, Times New Roman and Courier New, so a run
 /// on a machine without them measures in stand-ins, and the cells that did are left out under `text_stand_in` and counted there.
@@ -523,3 +511,7 @@ fn has_routing_geometry(shape: &Shape) -> bool {
         .sum();
     has("BeginX") && has("EndX") && rows_with_coordinates >= 2
 }
+
+#[cfg(test)]
+#[path = "../../../../unit-tests/apps/diacraft-cli/src/oracle/file/tests.rs"]
+pub(crate) mod tests;

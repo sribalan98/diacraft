@@ -3,4 +3,6 @@
 allow-unwrap-in-tests = true
 allow-expect-in-tests = true
 allow-panic-in-tests = true
+# Function length counts lines of code, not blank or comment lines.
+too-many-lines-threshold = 80
 cognitive-complexity-threshold = 30

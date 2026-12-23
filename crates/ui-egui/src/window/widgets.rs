@@ -4,16 +4,29 @@
 //! the pointer, the quiet colours of a control that cannot be used); the code is written for this window and the
 //! tokens are DiaCraft's own (`docs/provenance.md`).
 
-use egui::{Align2, Color32, CornerRadius, FontId, Rect, Response, Role, Stroke, StrokeKind, Ui, WidgetInfo, pos2, vec2};
+mod default_button;
+pub(crate) mod menu_scroll;
+mod rows_in_view;
+
+pub(crate) use default_button::take_default_enter;
+pub(crate) use rows_in_view::{follow_keyboard, room_of_rows, rows_in_view};
+
+use egui::{Align2, Color32, CornerRadius, FontId, Painter, Pos2, Rect, Response, RichText, Role, Stroke, StrokeKind, Ui, WidgetInfo, pos2, vec2};
 
 use crate::help::ScreenTips as _;
-use crate::icons::{self, Icon};
-use crate::theme::{self, Tokens, size};
-
-pub(crate) mod menu_scroll;
+use crate::window::icons::{self, Icon};
+use crate::window::theme::{self, Tokens, size};
 
 /// The side of a dialog's help button, in points.
 const HELP_BUTTON: f32 = 26.0;
+
+/// What a check box holds: nothing, a tick, or the dash of a mixed value, each with its ink.
+#[derive(Clone, Copy)]
+pub(crate) enum BoxMark {
+    Clear,
+    Tick(Color32),
+    Dash(Stroke),
+}
 
 /// The round **?** at the bottom left of a dialog, named Help: it opens the topic of the page or tab on view in the Help pane, and the dialog stays
 /// open. `dialog` is the dialog's id in the help map (`help/context.rs`, [`crate::help::DIALOGS`]) and `tab` the label of the page or tab on view. Every dialog
@@ -45,6 +58,7 @@ pub(crate) fn dialog_help_in(ui: &mut Ui, dialog: &'static str, tab: Option<&str
     );
 }
 
+pub(crate) fn dim_heading(ui: &mut Ui, t: &Tokens, words: &str) {
     ui.label(RichText::new(words).font(theme::font(size::LABEL)).color(t.text_dim));
 }
 
@@ -55,13 +69,13 @@ pub fn text_width(ui: &Ui, text: &str, font: &FontId) -> f32 {
 }
 
 /// The colour of a control's text.
-pub fn label_colour(t: &Tokens, enabled: bool) -> Color32 {
+pub(crate) fn label_colour(t: &Tokens, enabled: bool) -> Color32 {
     if enabled { t.text } else { t.text_disabled }
 }
 
 /// Paints the fill behind a button: tinted under the pointer, darker while pressed, the accent's tint while `selected`.
 /// Nothing for a control that cannot be used, unless it is `selected`.
-pub fn paint_button_bg(ui: &Ui, rect: Rect, response: &Response, enabled: bool, selected: bool, t: &Tokens, radius: u8) {
+pub(crate) fn paint_button_bg(ui: &Ui, rect: Rect, response: &Response, enabled: bool, selected: bool, t: &Tokens, radius: u8) {
     let fill = if enabled && response.is_pointer_button_down_on() {
         Some(t.pressed)
     } else if selected {
@@ -81,18 +95,23 @@ pub fn paint_button_bg(ui: &Ui, rect: Rect, response: &Response, enabled: bool, 
 }
 
 /// Names a response for assistive technology and for tests: a button called `label`, usable or not.
-pub fn name_button(response: &Response, enabled: bool, label: &str) {
+pub(crate) fn name_button(response: &Response, enabled: bool, label: &str) {
     response.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, label));
 }
 
 /// Names a response as a button that is pressed or not (Bold, Align Left): `selected` is whether it is pressed.
-pub fn name_toggle(response: &Response, enabled: bool, selected: bool, label: &str) {
+pub(crate) fn name_toggle(response: &Response, enabled: bool, selected: bool, label: &str) {
     response.widget_info(|| WidgetInfo::selected(Role::Button, enabled, selected, label));
 }
 
 /// Names a response as a check box.
-pub fn name_check(response: &Response, enabled: bool, checked: bool, label: &str) {
+pub(crate) fn name_check(response: &Response, enabled: bool, checked: bool, label: &str) {
     response.widget_info(|| WidgetInfo::selected(Role::CheckBox, enabled, checked, label));
+}
+
+/// Names a response as a text box.
+pub(crate) fn name_text_box(response: &Response, enabled: bool, label: &str) {
+    response.widget_info(|| WidgetInfo::labeled(Role::TextInput, enabled, label));
 }
 
 /// The text a tooltip shows: the label, with why a control that cannot be used is dimmed.
@@ -102,7 +121,7 @@ pub fn tip(label: &str, enabled: bool) -> String {
 
 /// A quiet input box drawn in `rect`: the hint in it, a magnifier at its left when `search`. For an input that does nothing yet
 /// (so it is not a text edit).
-pub fn paint_input(ui: &Ui, rect: Rect, hint: &str, search: bool, t: &Tokens, enabled: bool) {
+pub(crate) fn paint_input(ui: &Ui, rect: Rect, hint: &str, search: bool, t: &Tokens, enabled: bool) {
     let painter = ui.painter();
     painter.rect(rect, CornerRadius::same(4), t.input_fill, Stroke::new(1.0, t.input_border), StrokeKind::Inside);
     let mut x = rect.left() + 8.0;
@@ -134,6 +153,28 @@ pub fn divider(ui: &Ui, a: egui::Pos2, b: egui::Pos2, t: &Tokens) {
     ui.painter().line_segment([a, b], Stroke::new(1.0, t.group_divider));
 }
 
-#[cfg(test)]
-mod tests {
+/// A check box in the square `b`, filled with `fill` and edged with `edge`, holding `mark`.
+pub(crate) fn paint_check_box(painter: &Painter, b: Rect, fill: Color32, edge: Color32, mark: BoxMark) {
+    painter.rect(b, CornerRadius::same(2), fill, Stroke::new(1.0, edge), StrokeKind::Inside);
+    match mark {
+        BoxMark::Clear => {}
+        BoxMark::Tick(ink) => paint_tick(painter, b.center(), 1.0, Stroke::new(1.6, ink)),
+        BoxMark::Dash(ink) => paint_dash(painter, b.center(), ink),
+    }
 }
+
+/// The tick of a check box or of a menu's row, its middle at `centre`, at `scale` times the size a box of 14 points holds.
+pub(crate) fn paint_tick(painter: &Painter, centre: Pos2, scale: f32, ink: Stroke) {
+    let [start, turn, end] = [vec2(-4.0, 0.0), vec2(-1.0, 3.0), vec2(4.5, -3.5)].map(|from_centre| centre + from_centre * scale);
+    painter.line_segment([start, turn], ink);
+    painter.line_segment([turn, end], ink);
+}
+
+/// The dash of a check box whose value is mixed, its middle at `centre`.
+pub(crate) fn paint_dash(painter: &Painter, centre: Pos2, ink: Stroke) {
+    painter.line_segment([centre - vec2(4.0, 0.0), centre + vec2(4.0, 0.0)], ink);
+}
+
+#[cfg(test)]
+#[path = "../../../../unit-tests/crates/ui-egui/src/window/widgets/tests.rs"]
+mod tests;

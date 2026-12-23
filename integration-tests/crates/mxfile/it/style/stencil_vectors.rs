@@ -6,8 +6,13 @@
 use diacraft_mxfile::Read;
 use diacraft_testkit::mxfile::{base64, deflate_raw, encode};
 
-use crate::mapping_vectors::shapes_model::{S, close, only, read_cells, top, vtx, warning};
-use crate::text_vectors::oracle;
+use crate::model::mapping_vectors::shapes_model::{S, close, only, read_cells, top, vtx, warning};
+use crate::model::text_vectors::oracle;
+
+const CONNECTED: &str = "<shape w=\"10\" h=\"10\"><connections><constraint x=\"0\" y=\"0.25\" perimeter=\"0\"/><constraint x=\"1\" y=\"0.75\" name=\"E\"/></connections><foreground><rect x=\"0\" y=\"0\" w=\"10\" h=\"10\"/><fill/></foreground></shape>";
+
+/// A stencil to read: what it is, what its foreground holds and whether each section read has `NoFill` and `NoLine`.
+type Panel = (&'static str, String, &'static [(bool, bool)]);
 
 /// A vertex of `w` by `h` px at (0, 0) whose shape is the stencil of `xml`, with `more` of style behind it.
 fn cell(id: &str, xml: &str, more: &str, w: f64, h: f64) -> String {
@@ -177,7 +182,7 @@ fn a_stencil_that_fails_a_step_is_the_stand_in_and_the_page_stays_open() {
 #[test]
 fn a_stencil_with_a_document_type_refuses_the_open_as_a_page_with_one_does() {
     let xml = "<!DOCTYPE shape [<!ENTITY a \"b\">]><shape/>";
-    let file = crate::mapping_vectors::shapes_model::model("pageWidth=\"850\" pageHeight=\"1100\"", &cell("2", xml, "", 10.0, 10.0));
+    let file = crate::model::mapping_vectors::shapes_model::model("pageWidth=\"850\" pageHeight=\"1100\"", &cell("2", xml, "", 10.0, 10.0));
     let error = diacraft_mxfile::read(file.as_bytes(), &diacraft_mxfile::Limits::default()).unwrap_err();
     assert_eq!(error.class, "drawio_entity_refused");
 }
@@ -453,8 +458,6 @@ fn connections(shape: &diacraft_doc::Shape) -> Vec<(f64, f64)> {
         .collect()
 }
 
-const CONNECTED: &str = "<shape w=\"10\" h=\"10\"><connections><constraint x=\"0\" y=\"0.25\" perimeter=\"0\"/><constraint x=\"1\" y=\"0.75\" name=\"E\"/></connections><foreground><rect x=\"0\" y=\"0\" w=\"10\" h=\"10\"/><fill/></foreground></shape>";
-
 #[test]
 fn a_stencils_connections_give_the_connection_rows_unless_the_cell_has_its_own_points() {
     let read = read_stencil(CONNECTED, 100.0, 100.0);
@@ -550,7 +553,7 @@ fn what_a_shared_stencil_costs_each_of_its_cells_is_charged_even_when_it_draws_n
     let nothing = "<line x=\"1\" y=\"1\"/>".repeat(5_000);
     let style = format!("shape=stencil({});", encode(&shape_of(&format!("<path>{nothing}</path><stroke/>"))));
     let cells: String = (0..100).map(|i| vtx(&format!("c{i}"), "1", &style, 0.0, 0.0, 10.0, 10.0)).collect();
-    let file = crate::mapping_vectors::shapes_model::model("pageWidth=\"850\" pageHeight=\"1100\"", &cells);
+    let file = crate::model::mapping_vectors::shapes_model::model("pageWidth=\"850\" pageHeight=\"1100\"", &cells);
     let read = diacraft_mxfile::read(file.as_bytes(), &diacraft_mxfile::Limits::default()).unwrap();
     assert!(read.report.work.model_items >= 100 * 5_000, "{:?}", read.report.work);
     let tight = diacraft_mxfile::Limits { max_read_work: read.report.work.total() - 1, ..diacraft_mxfile::Limits::default() };
@@ -714,4 +717,71 @@ fn a_curves_row_follows_the_box_when_it_is_resized() {
             }
         }
     }
+}
+
+#[test]
+fn a_filled_figure_inside_an_earlier_one_is_painted_over_it_and_is_no_hole() {
+    // draw.io paints each figure over those before it, and the sections of one shape are filled together, where a box inside a box is a hole.
+    let read = read_stencil(
+        "<shape w=\"10\" h=\"10\"><background><rect x=\"0\" y=\"0\" w=\"10\" h=\"10\"/></background><foreground><fillstroke/><rect x=\"2\" y=\"2\" w=\"6\" h=\"6\"/><fillstroke/></foreground></shape>",
+        100.0,
+        100.0,
+    );
+    assert_eq!(flags(&read), [(false, false), (true, false)], "the inner box is lined and leaves the fill of the outer one whole");
+}
+
+// ------------------------------------------------------------------------------------------------------------------------------------------------- figures over figures
+
+/// A rectangle of the stencil's own space, painted by `paint`.
+fn painted(paint: &str, x: u32, y: u32, w: u32, h: u32) -> String {
+    format!("<rect x=\"{x}\" y=\"{y}\" w=\"{w}\" h=\"{h}\"/><{paint}/>")
+}
+
+/// A stencil of 100 by 100 holding `foreground`, read into a cell of 100 by 100 px.
+fn read_panel(foreground: &str) -> Read {
+    read_stencil(&format!("<shape w=\"100\" h=\"100\"><foreground>{foreground}</foreground></shape>"), 100.0, 100.0)
+}
+
+#[test]
+fn v79_a_filled_figure_inside_or_round_another_makes_no_hole() {
+    let outer = painted("fillstroke", 0, 0, 100, 100);
+    let inner = painted("fillstroke", 20, 20, 60, 60);
+    let cases: [Panel; 5] = [
+        ("inner after outer", format!("{outer}{inner}"), &[(false, false), (true, false)]),
+        ("an inner one with a fill and no line gives no section", format!("{outer}{}", painted("fill", 20, 20, 60, 60)), &[(false, false)]),
+        ("inner before outer", format!("{inner}{outer}"), &[(true, false), (false, false)]),
+        ("the same outline twice", format!("{outer}{outer}"), &[(false, false), (true, false)]),
+        ("three nested", format!("{outer}{inner}{}", painted("fillstroke", 40, 40, 20, 20)), &[(false, false), (true, false), (true, false)]),
+    ];
+    for (what, foreground, want) in cases {
+        let read = read_panel(&foreground);
+        assert_eq!(flags(&read), want, "{what}");
+        assert_eq!(warning(&read, "drawio_stencil_overlap").0, 0, "{what}");
+    }
+}
+
+#[test]
+fn v80_figures_partly_over_one_another_keep_their_fill_and_are_counted_once_a_shape() {
+    let two = format!("{}{}", painted("fillstroke", 0, 0, 60, 60), painted("fillstroke", 30, 30, 60, 60));
+    let read = read_panel(&two);
+    assert_eq!(flags(&read), [(false, false), (false, false)]);
+    assert_eq!(warning(&read, "drawio_stencil_overlap").0, 1);
+    let read = read_panel(&format!("{two}{}", painted("fillstroke", 40, 0, 60, 60)));
+    assert_eq!(flags(&read), [(false, false); 3]);
+    assert_eq!(warning(&read, "drawio_stencil_overlap").0, 1, "once for the shape");
+    // Figures that only touch are apart.
+    let touching = format!("{}{}", painted("fillstroke", 0, 0, 50, 100), painted("fillstroke", 50, 0, 50, 100));
+    let read = read_panel(&touching);
+    assert_eq!(flags(&read), [(false, false), (false, false)]);
+    assert_eq!(warning(&read, "drawio_stencil_overlap").0, 0);
+}
+
+#[test]
+fn v80_a_path_of_several_subpaths_is_one_section_with_the_holes_its_crossings_give() {
+    let path = "<path><move x=\"0\" y=\"0\"/><line x=\"100\" y=\"0\"/><line x=\"100\" y=\"100\"/><line x=\"0\" y=\"100\"/><close/><move x=\"20\" y=\"20\"/><line x=\"20\" y=\"80\"/><line x=\"80\" y=\"80\"/><line x=\"80\" y=\"20\"/><close/></path><fillstroke/>";
+    let read = read_panel(path);
+    assert_eq!(flags(&read), [(false, false)]);
+    assert_eq!(S(&only(&read)).geo()[0].kinds().iter().filter(|kind| kind.as_str() == "MoveTo").count(), 2);
+    assert_eq!(warning(&read, "drawio_stencil_overlap").0, 0);
+    holds(&read);
 }

@@ -1,3 +1,8 @@
+//! What a save does about the document's style sheets: the ones it adds, the ones it takes out, the ones of the file whose cells it carries, and the names the file holds every style by (for the parents of shapes).
+
+use crate::write::splice::styles::newstyles::NewStyle;
+use std::collections::{HashMap, HashSet};
+
 /// What a save does about the document's style sheets: the ones it adds, the ones it takes out, the ones of the file whose cells it carries, and the names the file holds
 /// every style by (for the parents of shapes).
 #[derive(Debug, Default)]
@@ -9,6 +14,8 @@ pub(crate) struct Plan {
     pub changed: Vec<u32>,
     /// The `style:name` of each style sheet of the model by its ID, made only when a shape's parent changes (it is the names a parent is written with).
     pub names: HashMap<u32, String>,
+    /// The IDs of the style sheets the file holds as paragraph styles, the only ones a shape's paragraph style can name as its parent; made with `names`.
+    pub paragraph: HashSet<u32>,
 }
 
 impl Plan {
@@ -17,4 +24,3 @@ impl Plan {
         self.new.is_empty() && self.gone.is_empty() && self.changed.is_empty()
     }
 }
-

@@ -7,7 +7,7 @@ use diacraft_engine::Session;
 use serde_json::{Value as Json, json};
 
 use super::{linked_to, rect, steps, undo_name, value};
-use crate::shapedata::refused;
+use crate::draw::data::shapedata::refused;
 use crate::{blank_session, run};
 
 /// Items: the key Label and the people Owner and Count.
@@ -17,7 +17,7 @@ const ITEMS: &str = "Label,Owner,Count\nA-1,Ann,21\nA-2,Bo,42\nA-3,Cy,63\n";
 fn shapes_saying(s: &mut Session, texts: &[&str]) -> Vec<u32> {
     let mut ids = Vec::new();
     for (n, text) in texts.iter().enumerate() {
-        let id = rect(s, 1.5 + n as f64 * 2.5);
+        let id = rect(s, 1.5 + f64::from(u32::try_from(n).unwrap()) * 2.5);
         run(s, "shape.set_text", json!({"id": id, "text": text}));
         ids.push(id);
     }

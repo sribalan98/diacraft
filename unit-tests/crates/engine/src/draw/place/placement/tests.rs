@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use diacraft_doc::{Connect, Connects, Shape, ShapeList};
+use diacraft_doc::{Cell, Connect, Connects, Shape, ShapeList, Value};
 
 use super::*;
 
@@ -70,6 +70,7 @@ fn page_of(n: u32) -> Document {
             for (name, value) in [("PinX", "5"), ("PinY", "5"), ("Width", "2"), ("Height", "1")] {
                 sheet.cells.insert(diacraft_doc::CellName::new(name), Cell::constant(Value::from_text(value)).with_unit("IN"));
             }
+            sheet.cells.insert(diacraft_doc::CellName::new("LocPinX"), Cell::with_formula("Width*0.5", Some(Value::from_text("1"))).with_unit("IN"));
             sheet
                 .cells
                 .insert(diacraft_doc::CellName::new("LocPinY"), Cell::with_formula("Height*0.5", Some(Value::from_text("0.5"))).with_unit("IN"));
@@ -89,8 +90,12 @@ fn the_pin_of_four_thousand_ninety_six_shapes_on_a_page_of_twenty_thousand_is_fo
     let n = 20_000_u32;
     let mut doc = page_of(n);
     let ids: Vec<u32> = (1..=4_096).collect();
+    crate::tally::draw::reset();
+    crate::tally::draw::reset();
     let pinned = pin_shapes(&mut doc, 1, &ids, PinAt::Place(Place::TopLeft)).unwrap();
     assert_eq!(pinned, 4_096);
+    assert_eq!(crate::tally::draw::nodes_walked(), n as usize, "one visit to each shape of the page");
+    assert_eq!(crate::tally::draw::finds(), 0, "no search from the top of the page for a shape");
     // And the same pin again is nothing to write: the document is as it was.
     let again = doc.clone();
     assert_eq!(pin_shapes(&mut doc, 1, &ids, PinAt::Place(Place::TopLeft)).unwrap(), 0);
@@ -102,8 +107,12 @@ fn the_size_of_four_thousand_ninety_six_shapes_on_a_page_of_twenty_thousand_is_o
     let n = 20_000_u32;
     let mut doc = page_of(n);
     let ids: Vec<u32> = (1..=4_096).collect();
+    crate::tally::draw::reset();
+    crate::tally::draw::reset();
     let sized = size_shapes(&mut doc, 1, &ids, Some(3.0), None).unwrap();
     assert_eq!(sized.sized, 4_096);
+    assert_eq!(crate::tally::draw::nodes_walked(), n as usize, "one visit to each shape of the page");
+    assert_eq!(crate::tally::draw::finds(), 0, "no shape of the 4,096 is looked up from the top of the page: none has a connector");
 }
 
 #[test]
@@ -111,6 +120,7 @@ fn the_routing_is_handed_the_shapes_a_connector_is_glued_to_and_no_others() {
     // 3 rectangles; a connector row glues connector 4 (not on the page: a row alone) to shape 2.
     let mut doc = page_of(3);
     if let Some(page) = crate::draw::page_mut(&mut doc, 1) {
+        page.connects = Connects::from_vec(vec![Connect { from_sheet: 4, from_cell: Some(Arc::from("BeginX")), to_sheet: 2, ..Connect::default() }]);
     }
     assert_eq!(glued_to(&doc, 1), HashSet::from([2]));
     assert!(glued_to(&doc, 9).is_empty(), "a page that is not there");
@@ -121,8 +131,12 @@ fn the_placements_of_four_thousand_ninety_six_shapes_are_one_walk() {
     let n = 20_000_u32;
     let doc = page_of(n);
     let ids: Vec<u32> = (1..=4_096).collect();
+    crate::tally::draw::reset();
+    crate::tally::draw::reset();
     let all = placements(&doc, 1, &ids).unwrap();
     assert_eq!(all.len(), 4_096);
+    assert_eq!(crate::tally::draw::nodes_walked(), n as usize);
+    assert_eq!(crate::tally::draw::finds(), 0);
     assert!(all.iter().all(|p| p.place == Some(Place::Center) && p.pin == (5.0, 5.0) && p.angle == 0.0));
     let err = placements(&doc, 1, &[1, n + 1]).unwrap_err();
     assert!(err.bad_params && err.message.contains("no shape"), "{err:?}");

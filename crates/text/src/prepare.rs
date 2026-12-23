@@ -5,8 +5,8 @@
 //! ends a paragraph and is kept only as which run held it, since that run sizes an empty paragraph.
 //!
 //! Rules: LF ends a paragraph and a last LF adds no paragraph; U+2028 breaks a line inside one; a stretch
-//! that is only the indentation of formatted XML draws nothing; CR and every other control character draw nothing
-//! The paragraph's format is the one of the run holding its last character (with the switch below).
+//! that is only the indentation of formatted XML draws nothing; CR and every other control character draw nothing;
+//! the paragraph's format is the one of the run holding its last character (with the switch below).
 
 use unicode_segmentation::UnicodeSegmentation;
 
@@ -17,6 +17,7 @@ use crate::model::{CharFormat, Run, style};
 /// one before the paragraph's end, as the run holding its last character gives; block rule says the one in force at its first
 /// character. The two specs disagree, and the vector is on the first's side, so that is the default. One line to flip.
 const PARAGRAPH_FORMAT_FROM_LAST_RUN: bool = true;
+
 /// What a cell is for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Kind {
@@ -88,6 +89,7 @@ impl Builder {
         }
         self.src += 1;
     }
+}
 
 /// A stretch holding only spaces, tabs and line ends, with at least one line feed and one space: the file's own indentation.
 fn is_indentation(text: &str) -> bool {
@@ -172,8 +174,6 @@ fn format_run(p: &Paragraph, lf_run: Option<u32>) -> u32 {
     let first = p.cells.first().map(|c| c.run).or(lf_run);
     let chosen = if PARAGRAPH_FORMAT_FROM_LAST_RUN { last } else { first };
     chosen.unwrap_or(0)
-}
-
 }
 
 /// What each character of `runs` draws, in order, given to `each` as letters after `Case`: a line feed for a break, and nothing for a character that draws nothing. A run that is only the

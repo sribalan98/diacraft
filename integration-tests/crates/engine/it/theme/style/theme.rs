@@ -12,8 +12,8 @@ use diacraft_engine::{EngineError, Session};
 use diacraft_opc::{Limits, Package};
 use serde_json::{Value, json};
 
-use crate::edit::{doc, drop_shape};
-use crate::format::{close, px, render};
+use crate::draw::shapes::edit::{doc, drop_shape};
+use crate::formatting::shape_cells::format::{close, px, render};
 use crate::{bad_params_msg, blank_session, check_session, run, snapshot};
 
 // Tidepool's accents, as the catalogue lists them: the first four of its palette are 1F8CA8, 2B5FA8, 4FB39A and E5B04B.
@@ -58,6 +58,7 @@ fn lin(c: u8) -> f64 {
     if x <= 0.04045 { x / 12.92 } else { ((x + 0.055) / 1.055).powf(2.4) }
 }
 
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "a channel is rounded and clamped to 0 to 255")]
 fn enc(l: f64) -> u8 {
     let x = if l <= 0.003_130_8 { l * 12.92 } else { 1.055 * l.powf(1.0 / 2.4) - 0.055 };
     (x * 255.0).round().clamp(0.0, 255.0) as u8
@@ -75,6 +76,7 @@ fn shade(rgb: (u8, u8, u8), k: f64) -> (u8, u8, u8) {
     (t(rgb.0), t(rgb.1), t(rgb.2))
 }
 
+#[expect(clippy::cast_possible_truncation, reason = "the test's colour is six hex digits")]
 fn rgb(hex: &str) -> (u8, u8, u8) {
     let v = u32::from_str_radix(hex.trim_start_matches('#'), 16).unwrap();
     ((v >> 16) as u8, (v >> 8) as u8, v as u8)
@@ -125,7 +127,7 @@ fn fnv(bytes: &[u8]) -> u64 {
 #[test]
 fn the_parts_of_the_five_themes_are_the_bytes_they_were() {
     // A drawing saved with a catalogue theme must read the same part after the model of an effect entry grows: nothing is added to an entry that
-    // holds none of the new elements. The pins were taken from the build before the change.
+    // holds none of the new elements. The pins are the bytes each theme's part holds.
     let got: Vec<(&str, usize, u64)> = theme::catalogue().iter().map(|t| (t.id, t.bytes.len(), fnv(&t.bytes))).collect();
     assert_eq!(got, PINNED_PARTS.to_vec());
 }
@@ -251,7 +253,7 @@ fn a_theme_recolours_a_shape_and_no_theme_gives_it_back() {
     let sel = theme::selection_of(d, 1).unwrap();
     assert_eq!(sel.numbers(), [1001, 1001, 1001, 1001, 1001, 0, 0]);
     // The instance follows the style through its master's shape, and holds no link of its own.
-    assert_eq!(crate::theme_master_links::follows(d, 1, id), (Some(style), Some(style), Some(style)));
+    assert_eq!(crate::theme::style::theme_master_links::follows(d, 1, id), (Some(style), Some(style), Some(style)));
     assert_eq!(d.shape(&d.find_shape(Owner::Page(1), id).unwrap()).unwrap().sheet.links, diacraft_doc::Links::default());
     // What the shape draws: a pale tint of the first accent inside (40 percent of it, in linear light), the accent's shade round it, the dark colour for text.
     let accent = rgb(TIDEPOOL_1);
@@ -601,7 +603,7 @@ fn a_themed_drawing_saves_the_part_and_opens_again_as_it_was() {
     assert_eq!(d.themes.get(0).unwrap().entries, theme::find("fernwood").unwrap().def.entries);
     assert_eq!(theme::selection_of(d, 1).unwrap().numbers(), [1002, 1002, 1002, 1002, 1002, 1, 1]);
     let style = theme::theme_style_id(d).expect("the Theme style is in the file");
-    assert_eq!(crate::theme_master_links::follows(d, 1, id), (Some(style), Some(style), Some(style)), "through its master's shape");
+    assert_eq!(crate::theme::style::theme_master_links::follows(d, 1, id), (Some(style), Some(style), Some(style)), "through its master's shape");
     assert_eq!(look(&mut t, id), l);
     assert_eq!(px(&render(&t), 3.0, 4.0), drawn);
     assert_eq!(page_theme(&mut t, 1)["theme"], "fernwood");
@@ -713,6 +715,7 @@ fn a_second_theme_is_added_to_the_file_by_a_second_save_and_the_first_part_is_no
 }
 
 #[test]
+#[expect(clippy::cast_precision_loss, clippy::cast_possible_truncation, reason = "the random operands are below 12, exact in f64 and usize")]
 fn a_random_run_of_theme_commands_among_edits_keeps_the_drawing_sound_and_undo_takes_it_all_back() {
     // A fixed-seed xorshift: a failure repeats. Themes, variants, scopes and pages that may not be there, between drops, formats, page adds and undo and redo.
     for seed in [0x9E37_79B9_7F4A_7C15_u64, 0xC2B2_AE3D_27D4_EB4F, 0x1656_67B1_9E37_79F9] {
@@ -799,7 +802,7 @@ fn links_of(s: &Session, id: u32) -> (Option<u32>, Option<u32>, Option<u32>) {
 
 /// The style links shape `id` of page 1 follows: its own, else those of its master's shape (a theme links the masters' shapes, and an instance keeps no link of its own).
 fn follows_of(s: &Session, id: u32) -> (Option<u32>, Option<u32>, Option<u32>) {
-    crate::theme_master_links::follows(doc(s), 1, id)
+    crate::theme::style::theme_master_links::follows(doc(s), 1, id)
 }
 
 #[test]
@@ -816,7 +819,7 @@ fn a_shape_a_box_and_a_connector_put_on_a_themed_page_follow_its_theme_in_the_sa
     assert_eq!(s.history().unwrap().undo_len(), steps + 1);
     // A text box keeps the no fill and no line it is made with, and its text is the theme's.
     let r = run(&mut s, "text.box", json!({"page": 1, "x": 5, "y": 7, "text": "Note"}));
-    let t = r["id"].as_u64().unwrap() as u32;
+    let t = u32::try_from(r["id"].as_u64().unwrap()).unwrap();
     assert_eq!(links_of(&s, t), (Some(style), Some(style), Some(style)));
     let l = look(&mut s, t);
     assert_eq!(
@@ -825,12 +828,12 @@ fn a_shape_a_box_and_a_connector_put_on_a_themed_page_follow_its_theme_in_the_sa
         "{l}"
     );
     // A connector and what AutoConnect makes.
-    let c = run(&mut s, "connector.add", json!({"from": {"id": a}, "to": {"id": b}}))["id"].as_u64().unwrap() as u32;
+    let c = u32::try_from(run(&mut s, "connector.add", json!({"from": {"id": a}, "to": {"id": b}}))["id"].as_u64().unwrap()).unwrap();
     assert_eq!(links_of(&s, c), (Some(style), Some(style), Some(style)));
     assert_eq!(look(&mut s, c)["line"], hex(rgb(TIDEPOOL_1)));
     let auto = run(&mut s, "connector.autoconnect", json!({"from": a, "direction": "down", "master": "square"}));
     for key in ["id", "connector"] {
-        let id = auto[key].as_u64().unwrap() as u32;
+        let id = u32::try_from(auto[key].as_u64().unwrap()).unwrap();
         assert_eq!(follows_of(&s, id), (Some(style), Some(style), Some(style)), "{key}");
     }
     // Applying the theme again finds every shape following it already.
@@ -838,7 +841,7 @@ fn a_shape_a_box_and_a_connector_put_on_a_themed_page_follow_its_theme_in_the_sa
     assert_eq!((r["shapes_linked"].clone(), r["changed_pages"].clone()), (json!(0), json!([])), "{r}");
     run(&mut s, "edit.undo", json!({}));
     assert!(
-        doc(&s).find_shape(Owner::Page(1), auto["id"].as_u64().unwrap() as u32).is_none(),
+        doc(&s).find_shape(Owner::Page(1), u32::try_from(auto["id"].as_u64().unwrap()).unwrap()).is_none(),
         "undo takes the autoconnected shape and its links away"
     );
     assert_eq!(check_session(&s), Ok(()));
@@ -856,17 +859,21 @@ fn a_page_with_no_theme_gives_a_new_shape_nothing() {
 
 #[test]
 fn a_drop_from_a_stencil_file_follows_the_theme_unless_the_master_links_a_style_of_its_own() {
-    let (mut s, _dir) = crate::stencil_open::with_stencil();
+    let (mut s, _dir) = crate::stencil::store::stencil_open::with_stencil();
     run(&mut s, "theme.apply", json!({"theme": "fernwood"}));
     let style = theme::theme_style_id(doc(&s)).unwrap();
-    // "Decision" links no style: the instance follows the theme. "Process" links the stencil's "Flow Normal" (3), which the drawing now holds under
+    // "Decision" links no style: the instance follows the theme. "Process" links the stencil's "Flow Normal" (3), which the drawing holds under
     // another ID: the instance has that style through its master, so the theme does not override it.
-    let decision =
-        run(&mut s, "shape.drop", json!({"master": "Decision", "stencil": "file-1", "page": 1, "x": 3, "y": 3}))["id"].as_u64().unwrap() as u32;
+    let decision = u32::try_from(
+        run(&mut s, "shape.drop", json!({"master": "Decision", "stencil": "file-1", "page": 1, "x": 3, "y": 3}))["id"].as_u64().unwrap(),
+    )
+    .unwrap();
     assert_eq!(follows_of(&s, decision), (Some(style), Some(style), Some(style)), "through its master");
     assert_eq!(links_of(&s, decision), (None, None, None));
-    let process =
-        run(&mut s, "shape.drop", json!({"master": "Process", "stencil": "file-1", "page": 1, "x": 6, "y": 3}))["id"].as_u64().unwrap() as u32;
+    let process = u32::try_from(
+        run(&mut s, "shape.drop", json!({"master": "Process", "stencil": "file-1", "page": 1, "x": 6, "y": 3}))["id"].as_u64().unwrap(),
+    )
+    .unwrap();
     assert_eq!(links_of(&s, process), (None, None, None), "its style is its master's");
     let (line, fill, text) = follows_of(&s, process);
     assert!(line.is_some_and(|l| l != style) && fill == line && text == line, "the master's own style: {line:?}");
@@ -878,13 +885,17 @@ fn a_drop_from_a_stencil_file_follows_the_theme_unless_the_master_links_a_style_
 
 #[test]
 fn applying_a_theme_leaves_an_instance_alone_whose_master_shape_links_a_style() {
-    // The instance has no link of its own, as a file's instances have none: the style it has is its master's, and a link of its own would outrank it
+    // The instance has no link of its own, as a file's instances have none: the style it has is its master's, and a link of its own would outrank it.
     // Only the instance of a master that links nothing is made to follow the theme.
-    let (mut s, _dir) = crate::stencil_open::with_stencil();
-    let decision =
-        run(&mut s, "shape.drop", json!({"master": "Decision", "stencil": "file-1", "page": 1, "x": 3, "y": 3}))["id"].as_u64().unwrap() as u32;
-    let process =
-        run(&mut s, "shape.drop", json!({"master": "Process", "stencil": "file-1", "page": 1, "x": 6, "y": 3}))["id"].as_u64().unwrap() as u32;
+    let (mut s, _dir) = crate::stencil::store::stencil_open::with_stencil();
+    let decision = u32::try_from(
+        run(&mut s, "shape.drop", json!({"master": "Decision", "stencil": "file-1", "page": 1, "x": 3, "y": 3}))["id"].as_u64().unwrap(),
+    )
+    .unwrap();
+    let process = u32::try_from(
+        run(&mut s, "shape.drop", json!({"master": "Process", "stencil": "file-1", "page": 1, "x": 6, "y": 3}))["id"].as_u64().unwrap(),
+    )
+    .unwrap();
     let before = look(&mut s, process);
     let r = run(&mut s, "theme.apply", json!({"theme": "cinderglow"}));
     assert_eq!(r["shapes_linked"], 3, "the three families of the one shape whose master links no style: {r}");
@@ -902,7 +913,7 @@ fn applying_a_theme_leaves_an_instance_alone_whose_master_shape_links_a_style() 
 /// Applying a theme works the whole page out again, and the `C` and `D` of an elliptical arc are not among the cells it
 /// rewrites: no argument of the arc changed (a theme writes the page's selector cells and the style links, and no size), and the rule's pair differs
 /// from the file's in 2.6% of the angles and 0.5% of the ratios, the family that holds the reciprocal among them, which would turn
-/// the arc into another curve. A circle made 3 by 3 and now 1.5 by 2 gives the rule (0, 0.75); the file holds (0, 4/3).
+/// the arc into another curve. A circle made 3 by 3 and then 1.5 by 2 gives the rule (0, 0.75); the file holds (0, 4/3).
 #[test]
 fn applying_a_theme_leaves_the_arcs_of_the_reciprocal_family_as_the_file_saved_them() {
     use diacraft_calc::{Budget, Changes, EvalOptions, commit_changed};

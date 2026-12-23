@@ -31,4 +31,5 @@ pub(super) fn kept(ids: &[u32], lanes: Vec<Lane>, straight_bends: bool) -> Lanes
 }
 
 #[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/draw/relayout/lanes/tests.rs"]
 mod tests;

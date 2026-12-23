@@ -312,6 +312,7 @@ pub(super) static VECTORS: [Vector; 290] = [
     Vector { stencil: "workflow-terminators-classic", id: "workflow-terminators-classic.start", name: "Start", hidden: false, size_mm: Some((10.0, 10.0)), line_mm: None, points: &[(0.0, 0.5), (0.5, 0.0), (1.0, 0.5), (0.5, 1.0)], text_pt: 10.0, layer: Some("Flowchart"), menu: &["Properties"] },
     Vector { stencil: "workflow-terminators-classic", id: "workflow-terminators-classic.terminate", name: "Terminate", hidden: false, size_mm: Some((10.0, 10.0)), line_mm: None, points: &[(0.5, 0.0), (0.5, 1.0), (0.0, 0.5), (1.0, 0.5)], text_pt: 10.0, layer: Some("Flowchart"), menu: &["Properties"] },
 ];
+
 /// One master's vectors. A one-dimensional master has `line_mm` (its length as dropped) and no size; the others have `size_mm`.
 pub(super) struct Vector {
     pub stencil: &'static str,
@@ -328,4 +329,3 @@ pub(super) struct Vector {
     /// The shortcut menu's own items, in order; empty where the vectors say nothing of the menu.
     pub menu: &'static [&'static str],
 }
-

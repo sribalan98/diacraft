@@ -1,14 +1,14 @@
 //! The fields of an `.odg` through an edit and a save in place. A field on a master page, which the reader makes a background page, shows the number
 //! of the page that uses it, so an edit's own refresh leaves its text as the file saved it, as for a background page: it is not worked out to the
 //! background page's own number. A field the refresh does change keeps its element in the file: the splice writes it again around the new characters
-//! (`crates/odg/src/write/zero.rs`). The drawings are written by hand (`odg_build`), a package and a flat file.
+//! (`crates/odg/src/write/paragraphs/zero.rs`). The drawings are written by hand (`odg_build`), a package and a flat file.
 
 use diacraft_doc::{Owner, TextPart};
 use diacraft_engine::Session;
 use serde_json::{Value as Json, json};
 
-use crate::odg_build::{DRAWING, Dir, Drawing, open_bytes_in, package, part_of, rect};
 use crate::run;
+use crate::support::odg_build::{DRAWING, Dir, Drawing, open_bytes_in, package, part_of, rect};
 
 /// A date field states its date in `text:date-value` and shows it in a form of the person's own.
 const DATE: &str = r#"on <text:date text:date-value="2026-03-04">4 March 2026</text:date>"#;
@@ -187,8 +187,8 @@ fn aliased_field_values_survive_two_native_visits() {
             run(&mut session, "file.save_as", json!({ "path": dir.path(&out) }));
             let content = part_of(&dir.read(&out), "content.xml");
             assert!(content.contains(&attrs), "{content}");
-            let found = crate::odg_keptns::found_in(&crate::save_check_misses::parse(&content));
-            let fields = crate::odg_keptns::named_in(&found, text_uri, kind);
+            let found = crate::io::formats::odgfile::odg_keptns::found_in(&crate::io::check::save_check_misses::parse(&content));
+            let fields = crate::io::formats::odgfile::odg_keptns::named_in(&found, text_uri, kind);
             assert_eq!(fields.len(), 1, "{content}");
             let value_name = format!("{kind}-value");
             let values: Vec<_> =
@@ -373,7 +373,7 @@ fn a_stale_page_number_on_a_page_is_brought_up_to_date_by_a_move_and_keeps_its_e
     }
 }
 
-/// The gate's case: the first page that has a shape is the background page made of the master page, so the edit moves the master's frame itself. Its field still
+/// The case: the first page that has a shape is the background page made of the master page, so the edit moves the master's frame itself. Its field still
 /// shows what the file saved (the number of the page that uses the master page, which the background page has none of), and the file keeps its element.
 #[test]
 fn a_move_of_the_masters_own_frame_leaves_its_page_number_field_as_the_file_saved_it() {

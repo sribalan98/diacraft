@@ -1,35 +1,23 @@
 //! Auto Align, and Auto Align & Space: the shapes that connectors join moved into line with one another (Home, Arrange, Align and Position).
 //!
-//! The rules are to 6; `docs/editing-commands.md` ("Auto Align, and Auto Align & Space") names what is ours. [`pair`] says
+//! The rules are to 6; `docs/commands/shapes.md` ("Auto Align, and Auto Align & Space") names what is ours. [`pair`] says
 //! how far a child is from being in line with its parent, [`walk`] which shape is placed after which, [`stack`] which children of one parent stand in a column or a row, and [`spots`]
 //! whether a shape would come to lie on another. Auto Align & Space puts each shape one space from the one it follows, on the same walk.
 //!
 //! **What it costs**: the reading of the scope, one pass over the connectors and a heap of them, and at most [`spots::MAX_LOOKS`] looks at a box near a shape that is moved.
 
-use std::collections::HashSet;
-
-use diacraft_doc::{Document, SheetRef};
-
-use super::breaks::{Breaks, delta_off};
-use super::scope::{self, Alignment, Closing, Piece};
-use super::spacing::{self, Spaced, within_line};
-use super::turn::{overlap, rect_at};
-use super::{Current, Problem, carry_out, current, moves_of};
-use crate::draw::move_lock::MoveLock;
-
 mod pair;
+mod placing;
 mod spots;
 mod stack;
-#[cfg(test)]
-mod tests;
 mod walk;
 
-use pair::{Lie, Link};
-use spots::Spots;
-use stack::Along;
+pub use placing::{Aligned, autoalign, autoalign_space};
+
+use crate::draw::move_lock::MoveLock;
+use pair::Link;
 use walk::Step;
 
-    by: Vec<Option<usize>>,
 /// Which shapes go along with which: those the walk reaches from a shape, directly or through others, up to a shape that something holds where it is.
 struct Below {
     /// For each shape, its place in a list that holds every shape before those that go along with it, and how many of the list go with it, itself included.
@@ -77,3 +65,7 @@ impl Below {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/draw/relayout/align/tests.rs"]
+mod tests;

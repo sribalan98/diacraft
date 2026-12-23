@@ -1,3 +1,12 @@
+//! The pieces of a style string ([`pieces`](fn@crate::style::grammar::pieces)).
+
+use super::Piece;
+
+/// The pieces of a style string ([`pieces`](fn@crate::style::grammar::pieces)).
+#[derive(Clone, Debug)]
+pub struct Pieces<'a> {
+    pub(super) rest: Option<&'a str>,
+    pub(super) offset: usize,
 }
 
 impl<'a> Iterator for Pieces<'a> {
@@ -15,3 +24,4 @@ impl<'a> Iterator for Pieces<'a> {
         self.offset = offset.saturating_add(text.len()).saturating_add(1);
         Some(Piece { text, offset })
     }
+}

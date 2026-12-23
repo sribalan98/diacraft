@@ -1,3 +1,11 @@
+//! What a drawing function writes.
+
+use diacraft_doc::Cell;
+
+use crate::stencil::number_text;
+
+use super::{E, Facts, Member, Path, constant_number, points_cell};
+
 /// A `User` row: its name and its value.
 #[derive(Clone, Debug)]
 pub(in crate::stencil) enum UserValue {
@@ -14,6 +22,15 @@ pub(in crate::stencil) struct Pen {
     /// Whether the shape being built is a member of a group, whose length factor is the group's.
     pub paths: Vec<Path>,
     pub members: Vec<Member>,
+    pub(super) users: Vec<(&'static str, UserValue)>,
+    pub(super) handles: Vec<(usize, E, E)>,
+    pub(super) points: Vec<(usize, E, E)>,
+    /// The rows whose tick follows a cell: the label and the formula.
+    pub(super) ticks: Vec<(&'static str, String)>,
+    pub(super) cells: Vec<(&'static str, Cell)>,
+    pub(super) text_size: Option<f64>,
+    /// The words the shape shows on drop.
+    pub(super) words: Option<&'static str>,
 }
 
 impl Pen {
@@ -127,4 +144,3 @@ impl Pen {
         }
     }
 }
-

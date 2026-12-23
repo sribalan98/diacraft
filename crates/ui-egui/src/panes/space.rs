@@ -1,3 +1,7 @@
+//! A space of the dock: one pane, or several that share it with tabs along the bottom.
+
+use super::Pane;
+
 /// A space of the dock: one pane, or several that share it with tabs along the bottom.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Space {
@@ -7,3 +11,7 @@ pub struct Space {
 }
 
 impl Space {
+    pub(super) fn on_top(&self) -> Option<Pane> {
+        self.panes.get(self.active).copied()
+    }
+}

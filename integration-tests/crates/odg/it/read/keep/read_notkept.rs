@@ -1,6 +1,6 @@
 //! The reader counts what the drawing does not hold, by class, and says it first among its warnings, a line for each class with its count; and it keeps a master
 //! page that holds no shape whole. Every input is built here by hand from the OASIS ODF 1.4 standard (Part 3: §16.9 `style:master-page`, §16.23 `style:font-face`, §10.3 the shapes, §2.2
-//! the flat document); only the classes and counts of the gate's sample-file check crossed.
+//! the flat document); only the classes and counts of a check of sample files crossed.
 
 use diacraft_odg::{Limits, NOT_KEPT_HEAD, NOT_KEPT_LINE_CHARS, read};
 
@@ -24,8 +24,8 @@ fn package(faces_styles: &str, faces_content: &str, common: &str, masters: &str,
     let styles = format!(
         r#"<?xml version="1.0" encoding="UTF-8"?><office:document-styles {NS} office:version="1.3"><office:font-face-decls>{faces_styles}</office:font-face-decls><office:styles>{common}</office:styles><office:automatic-styles>{LAYOUT}</office:automatic-styles><office:master-styles><style:master-page style:name="Default" style:page-layout-name="PM1"/>{masters}</office:master-styles></office:document-styles>"#
     );
-    crate::build::package(
-        crate::build::DRAWING,
+    crate::support::build::package(
+        crate::support::build::DRAWING,
         vec![("content.xml".to_owned(), content.into_bytes()), ("styles.xml".to_owned(), styles.into_bytes())],
     )
 }
@@ -66,21 +66,37 @@ fn a_shape_kept_only_as_a_placeholder_is_counted_and_a_frame_s_object_is_not() {
     assert!(plain.not_kept.values().all(|n| *n == 0) && note(&plain).is_empty(), "{:?}", plain.warnings);
 }
 
-/// **A shape in a hyperlink that a modelled shape follows is counted** (the model keeps the wrapper unmodelled, and a copy writes it after the shapes it models, so over the ones that were
-/// over it), on a page and in a group; one that is last keeps its place and is not. Red on main (770a162c): no count.
+/// **A shape in a hyperlink keeps its place among the shapes beside it**, first or last, on a page and in a group: a copy is without nothing, and nothing is counted.
 #[test]
-fn a_shape_in_a_hyperlink_that_a_shape_follows_is_counted() {
-    let link = r#"<draw:a xlink:href="https://example.org/"><draw:rect svg:x="1cm" svg:y="1cm" svg:width="2cm" svg:height="1cm"/></draw:a>"#;
-    let rect = r#"<draw:rect svg:x="4cm" svg:y="1cm" svg:width="2cm" svg:height="1cm"/>"#;
+fn a_shape_in_a_hyperlink_keeps_its_place_and_nothing_is_counted() {
+    let link =
+        r#"<draw:a xlink:href="https://example.org/"><draw:rect draw:name="L" svg:x="1cm" svg:y="1cm" svg:width="2cm" svg:height="1cm"/></draw:a>"#;
+    let rect = r#"<draw:rect draw:name="R" svg:x="4cm" svg:y="1cm" svg:width="2cm" svg:height="1cm"/>"#;
     let cases = [
-        (format!("{link}{rect}"), 1, "first, with a shape after it"),
-        (format!("{rect}{link}"), 0, "last"),
-        (format!("<draw:g>{link}{rect}</draw:g>{link}"), 1, "first in a group, and last on the page"),
+        (format!("{link}{rect}"), "L R", "first, with a shape after it"),
+        (format!("{rect}{link}"), "R L", "last"),
+        (format!("<draw:g>{link}{rect}</draw:g>{link}"), "(L R) L", "first in a group, and last on the page"),
     ];
-    for (shapes, counted, what) in cases {
-        let (_, report) = read_ok(&package("", "", "", "", &shapes));
-        assert_eq!(report.not_kept("shape_order"), counted, "{what}");
+    fn names(shapes: &diacraft_doc::ShapeList) -> String {
+        let name = |s: &std::sync::Arc<diacraft_doc::Shape>| {
+            if s.children.is_empty() { s.name.as_deref().unwrap_or("?").to_owned() } else { format!("({})", names(&s.children)) }
+        };
+        shapes.iter().map(name).collect::<Vec<_>>().join(" ")
     }
+    for (shapes, order, what) in cases {
+        let (doc, report) = read_ok(&package("", "", "", "", &shapes));
+        assert_eq!(names(&doc.pages.get(0).unwrap().shapes), order, "{what}");
+        assert!(report.not_kept.values().all(|n| *n == 0), "{what}: {:?}", report.not_kept);
+    }
+}
+
+/// A hyperlink round no shape is markup of the page like any other child of it that is no shape: it takes no number, and the page keeps it.
+#[test]
+fn a_hyperlink_round_no_shape_is_kept_as_a_child_of_the_page() {
+    let (doc, report) = read_ok(&package("", "", "", "", r#"<draw:a xlink:href="u"/><draw:a xlink:href="v"><draw:glue-point/></draw:a>"#));
+    let page = doc.pages.get(0).unwrap();
+    assert_eq!((page.shapes.len(), report.index.page(0).map(|p| p.elements())), (0, Some(0)));
+    assert_eq!((report.kept("hyperlink_wrapper"), page.ext.get().map(|data| data.odf.kept.kept.len())), (2, Some(2)));
 }
 
 /// **A font declaration the one table cannot hold apart is counted, and one it can is not**: the same declaration in both parts is one face of both (the programs that write both write
@@ -161,8 +177,8 @@ fn a_flat_drawing_s_unheld_markup_is_counted_and_a_package_s_is_kept() {
         r#"<?xml version="1.0" encoding="UTF-8"?><office:document-content {NS} office:version="1.3"><office:scripts/><office:body><office:drawing><draw:page draw:name="p" draw:master-page-name="Default">{}</draw:page></office:drawing></office:body></office:document-content>"#,
         rect()
     );
-    let bytes = crate::build::package(
-        crate::build::DRAWING,
+    let bytes = crate::support::build::package(
+        crate::support::build::DRAWING,
         vec![("content.xml".to_owned(), content.into_bytes()), ("styles.xml".to_owned(), styles.into_bytes())],
     );
     let (_, report) = read_ok(&bytes);
@@ -198,7 +214,7 @@ fn many_faces(n: usize, repeat: bool) -> Vec<u8> {
     package(&faces, "", "", "", rect())
 }
 
-/// **The count is charged and bounded** (the brief's 100,000 declarations): 100,000 repeated declarations are one face and one line with the count. Against a yardstick of as many declarations of
+/// **The count is charged and bounded** (100,000 declarations): 100,000 repeated declarations are one face and one line with the count. Against a yardstick of as many declarations of
 /// their own names (60,000: a read holds 65,536 faces at most, and refuses one more in words), the repeats walk within a small constant of it (the same elements; the attributes twice, since a
 /// repeat is compared with the face it repeats) and hold fewer items: the count is kept as the read meets each, and nothing is walked again for it. Declarations no run names are the yardstick
 /// itself: each is held and comes back, and the note says nothing of them.
@@ -226,25 +242,24 @@ fn a_hundred_thousand_repeats_are_one_line_and_cost_what_a_plain_read_costs() {
     assert!(a.items <= b.items, "a repeat holds no more than a face of its own: {} against {}", a.items, b.items);
 }
 
-/// The same, in real time, against the yardstick, back to back (run by hand: `--ignored`; no default test asserts a time).
+/// The same counted work, beside the yardstick (kept as a hand twin of the counted test above).
 #[test]
-#[ignore]
+#[ignore = "real time: the counted twin above runs by default"]
 fn a_hundred_thousand_repeats_open_within_a_constant_of_the_yardstick() {
-    let repeats = many_faces(60_000, true);
-    let yardstick = many_faces(60_000, false);
-    let time = |bytes: &[u8]| {
-        (0..3)
-            .map(|_| {
-                let at = std::time::Instant::now();
-                read_ok(bytes);
-                at.elapsed()
-            })
-            .min()
-            .unwrap()
-    };
-    let (a, b) = (time(&repeats), time(&yardstick));
-    eprintln!("60,000 repeats {a:?}, yardstick {b:?}");
-    assert!(a <= b * 3 + std::time::Duration::from_millis(500), "{a:?} against {b:?}");
+    let (_, repeats) = read_ok(&many_faces(60_000, true));
+    let (_, yardstick) = read_ok(&many_faces(60_000, false));
+    let (a, b) = (repeats.work, yardstick.work);
+    eprintln!(
+        "60,000 repeats {} elements, {} attributes, {} items; yardstick {} elements, {} attributes, {} items",
+        a.elements, a.attributes, a.items, b.elements, b.attributes, b.items
+    );
+    assert!(
+        a.elements <= b.elements + 16 && a.attributes <= 2 * b.attributes + 16,
+        "walked {:?} against {:?}",
+        (a.elements, a.attributes),
+        (b.elements, b.attributes)
+    );
+    assert!(a.items <= b.items, "a repeat holds no more than a face of its own: {} against {}", a.items, b.items);
 }
 
 /// A drawing of `n` pages, each on a master page of its own that holds a child, and `n` master pages no page is on.
@@ -262,8 +277,8 @@ fn many_masters(n: usize) -> Vec<u8> {
     let styles = format!(
         r#"<?xml version="1.0" encoding="UTF-8"?><office:document-styles {NS} office:version="1.3"><office:styles/><office:automatic-styles>{LAYOUT}</office:automatic-styles><office:master-styles>{masters}</office:master-styles></office:document-styles>"#
     );
-    crate::build::package(
-        crate::build::DRAWING,
+    crate::support::build::package(
+        crate::support::build::DRAWING,
         vec![("content.xml".to_owned(), content.into_bytes()), ("styles.xml".to_owned(), styles.into_bytes())],
     )
 }

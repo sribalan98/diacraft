@@ -3,10 +3,7 @@
 use std::fmt::Write as _;
 
 use super::notes::class;
-use super::{
-    Drawing, Error, ErrorKind, MAX_EDGES, MAX_FILE_BYTES, MAX_GRAPHS, MAX_LABEL_CHARS, MAX_NODES, MAX_POINTS_EACH, MAX_ROWS, MAX_VALUE_BYTES, Value,
-    read,
-};
+use super::*;
 
 const HEAD: &str =
     r#"<?xml version="1.0" encoding="UTF-8"?><graphml xmlns="http://graphml.graphdrawing.org/xmlns" xmlns:y="http://www.yworks.com/xml/graphml">"#;
@@ -19,9 +16,14 @@ fn file(body: &str) -> Result<Drawing, Error> {
 }
 
 fn graph(body: &str) -> Result<Drawing, Error> {
-    file(&format!(
-        r#"<key id="ng" for="node" yfiles.type="nodegraphics"/><key id="eg" for="edge" yfiles.type="edgegraphics"/><key id="s" for="all" attr.name="s"/><graph edgedefault="directed">{body}</graph>"#
-    ))
+    read(graph_text(body).as_bytes(), ROOM)
+}
+
+/// A file of one graph that holds `body`, with the keys of a node's look, of an edge's, and of a text of every element.
+fn graph_text(body: &str) -> String {
+    format!(
+        r#"{HEAD}<key id="ng" for="node" yfiles.type="nodegraphics"/><key id="eg" for="edge" yfiles.type="edgegraphics"/><key id="s" for="all" attr.name="s"/><graph edgedefault="directed">{body}</graph></graphml>"#
+    )
 }
 
 #[track_caller]
@@ -190,12 +192,82 @@ fn a_prefix_means_what_is_declared_round_it() {
     }
 }
 
-/// A name whose prefix many elements beside it declare is looked up within a limit: each of 20,000 names is asked for its prefix among 20,000 open elements
-/// that declare it (a prefix too long for the answer to be kept), 400 million steps for a file of 5 MB, and the steps grow with the square of the file.
+/// `declaring` looks called `name` that each declare a prefix of their own, and after them `asking` names with that prefix, which nothing round them binds. The
+/// prefix is too long for a scope to keep what it is bound to, so that each name is looked up.
+fn crowd(name: &str, declaring: usize, asking: usize) -> String {
+    let prefix = "p".repeat(65);
+    let declares = format!(r#"<{prefix}:{name} xmlns:{prefix}="http://www.yworks.com/xml/graphml" x="1" y="2"/>"#);
+    format!("{}{}", declares.repeat(declaring), format!("<{prefix}:b/>").repeat(asking))
+}
+
+/// What the file `text` holds, and the steps it takes to find the namespace of each of its names.
+#[track_caller]
+fn read_and_steps(text: &str) -> (Drawing, u64) {
+    let found = read(text.as_bytes(), ROOM).unwrap_or_else(|error| panic!("{error}"));
+    let limits = XmlLimits { max_depth: MAX_XML_DEPTH, max_nodes: MAX_XML_ITEMS, max_attr_bytes: MAX_ATTRIBUTE_BYTES };
+    let (tree, _) = parse_measured(text.as_bytes(), &limits, &mut Work::default()).unwrap();
+    let root = At::root(&tree).unwrap();
+    super::graph::read(&root, &mut Budget::new(ROOM), &mut Notes::default()).unwrap();
+    (found, root.steps())
+}
+
+/// A name whose prefix many elements beside it declare is looked up within a limit: each of 20,000 names was asked for its prefix among 20,000 open elements
+/// that declare it (a prefix too long for the answer to be kept), 400 million steps for a file of 5 MB. An element that is passed is open no longer, so the
+/// file is one of 40,000 elements whose first look is the node's: it takes 1 step, and may take one for each of its elements.
 #[test]
 fn a_prefix_that_many_elements_beside_it_declare_is_looked_up_within_a_limit() {
     let prefix = "p".repeat(65);
     let declaring = many(20_000, |_| format!(r#"<{prefix}:a xmlns:{prefix}="http://www.yworks.com/xml/graphml"/>"#));
     let asking = many(20_000, |_| format!("<{prefix}:b/>"));
-    too_large(graph(&format!(r#"<node id="n"><data key="ng">{declaring}{asking}</data></node>"#)), "namespace");
+    let body = format!(r#"<node id="n"><data key="ng">{declaring}{asking}</data></node>"#);
+    let found = graph(&body).unwrap();
+    let [node] = &found.graphs[0].nodes[..] else { panic!("one node: {}", found.graphs[0].nodes.len()) };
+    // The first look is an element that says nothing of the node but that it has a look.
+    let look = node.look.unwrap();
+    assert_eq!((look.geometry, look.outline, look.fill), (None, Outline::Box, None));
+    assert_eq!(found.notes.get(class::SHAPE_APPROXIMATED).unwrap().cases, ["a"]);
+    let (again, steps) = read_and_steps(&graph_text(&body));
+    assert_eq!(again, found);
+    assert!(steps <= 40_000, "{steps} steps for 40,000 elements");
+}
+
+/// Wherever a file holds looks beside each other, the names of all of them take a few steps each. Each of these files has 12,000 elements that declare a prefix
+/// and 12,000 names that ask for it, and none is refused.
+#[test]
+fn elements_beside_each_other_take_a_few_steps_each_wherever_a_file_holds_them() {
+    const EACH: usize = 12_000;
+    let crowd = |name: &str| crowd(name, EACH, EACH);
+    let node = |look: &str| graph_text(&format!(r#"<node id="n"><data key="ng">{look}</data></node>"#));
+    let edge = |look: &str| graph_text(&format!(r#"<node id="n"/><edge source="n" target="n"><data key="eg">{look}</data></edge>"#));
+    let a = crowd("a");
+    let files = [
+        ("in the look of a node", node(&format!("<y:ShapeNode>{a}</y:ShapeNode>"))),
+        ("the labels of a node", node(&format!("<y:ShapeNode>{}</y:ShapeNode>", crowd("NodeLabel")))),
+        ("before the looks of a proxy", node(&format!("<y:ProxyAutoBoundsNode>{a}<y:Realizers/></y:ProxyAutoBoundsNode>"))),
+        ("the looks of a proxy", node(&format!("<y:ProxyAutoBoundsNode><y:Realizers>{a}</y:Realizers></y:ProxyAutoBoundsNode>"))),
+        (
+            "the looks of a closed group",
+            node(&format!(
+                r#"<y:ProxyAutoBoundsNode><y:Realizers><y:GroupNode><y:State closed="true"/></y:GroupNode>{a}</y:Realizers></y:ProxyAutoBoundsNode>"#
+            )),
+        ),
+        ("before the state of a group", node(&format!(r#"<y:GroupNode>{a}<y:State closed="true"/></y:GroupNode>"#))),
+        ("in the look of an edge", edge(&format!("<y:PolyLineEdge>{a}</y:PolyLineEdge>"))),
+        ("the labels of an edge", edge(&format!("<y:PolyLineEdge>{}</y:PolyLineEdge>", crowd("EdgeLabel")))),
+        ("the points of an edge", edge(&format!("<y:PolyLineEdge><y:Path>{}</y:Path></y:PolyLineEdge>", crowd("Point")))),
+        ("the lists of pictures", format!(r#"{HEAD}<key id="r" yfiles.type="resources"/><graph/><data key="r">{a}</data></graphml>"#)),
+        (
+            "the pictures of a list",
+            format!(r#"{HEAD}<key id="r" yfiles.type="resources"/><graph/><data key="r"><y:Resources>{a}</y:Resources></data></graphml>"#),
+        ),
+    ];
+    let refused: Vec<(&str, String)> =
+        files.iter().filter_map(|(place, text)| read(text.as_bytes(), ROOM).err().map(|error| (*place, error.words))).collect();
+    assert!(refused.is_empty(), "{refused:?}");
+    // No reader goes more than twice through the same elements, and each time takes a step for a name that is bound and none for one that is not.
+    let most = u64::try_from(2 * EACH + 100).unwrap();
+    for (place, text) in files {
+        let (_, steps) = read_and_steps(&text);
+        assert!((1..=most).contains(&steps), "{place}: {steps} steps for {} elements", 2 * EACH);
+    }
 }

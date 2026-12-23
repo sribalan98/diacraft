@@ -1,5 +1,3 @@
-#![allow(clippy::unwrap_used)]
-
 use super::*;
 
 const GROUP: [&str; 12] = [
@@ -16,7 +14,9 @@ const GROUP: [&str; 12] = [
     "snap_to_members",
     "takes_drops",
 ];
+
 const BOX: [&str; 7] = ["show_handles", "show_control_handles", "show_box", "in_group", "splits", "non_printing", "joins_groups"];
+
 /// What `shape.behavior` says of a shape with these `fits` and values.
 fn shape(id: u32, fits: &[&str], values: Value) -> Value {
     let mut shape = values;
@@ -28,7 +28,6 @@ fn shape(id: u32, fits: &[&str], values: Value) -> Value {
 fn dialog(shapes: Vec<Value>) -> BehaviorDialog {
     BehaviorDialog { ids: Vec::new(), page: 1, shapes, draft: BTreeMap::new(), error: None }
 }
-
 
 /// A box is ticked when the shapes it fits agree, clear when none has it, mixed when they differ; a shape the box does not fit is not asked.
 #[test]

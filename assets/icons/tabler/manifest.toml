@@ -19,7 +19,7 @@ output = "crates/engine/src/stencil/icon_data/tabler.rs"
 constant = "TABLER"
 size_in = 1.0
 examples = ["tabler.bulb", "tabler.cloud"]
-examples_output = "crates/engine/tests/it/iconset/tabler_examples.rs"
+examples_output = "integration-tests/crates/engine/it/stencil/families/iconset/tabler_examples.rs"
 examples_constant = "EXAMPLES"
 
 [[icon]]

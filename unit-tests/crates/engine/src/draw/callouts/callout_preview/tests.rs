@@ -30,6 +30,7 @@ fn every_tile_draws_ink_on_white_and_no_two_tiles_are_the_same_picture() {
 /// pixels to the inch and the designs at 120.
 #[test]
 #[ignore = "writes a picture to the path in CALLOUT_SHEET"]
+#[expect(clippy::cast_possible_truncation, reason = "the sheet of contact-sheet tiles is a few hundred pixels wide, below u32")]
 fn a_contact_sheet_of_the_tiles_is_written_where_the_environment_says() {
     let Some(path) = std::env::var_os("CALLOUT_SHEET") else { return };
     let tiles: Vec<Preview> = CalloutStyle::all().map(|s| preview(s, if s.collection() == "basic" { 50.0 } else { 120.0 }).unwrap()).collect();

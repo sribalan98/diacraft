@@ -1,5 +1,12 @@
 //! Text: and its variants.
 
+#![allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_precision_loss,
+    reason = "test vectors write EMF record fields and use known small sizes and finite coordinates"
+)]
+
 use diacraft_color::Rgba;
 use diacraft_emf::{EmfArea, EmfOptions, EmfTarget, TextMode};
 use diacraft_fonts::Face;
@@ -156,7 +163,7 @@ fn v5_runs_a_font_cannot_say_are_outlines() {
         assert!(diacraft_emf::is_nothing_drawn(&t.finish().unwrap_err()), "nothing written");
     };
     declined(TextRun { x_scale: 1.2, ..run(&f, &l, at) }, TextMode::AsText);
-    // A made-up bold or slant, which the renderer hands over with the run is no GDI font's to say: outlines.
+    // A made-up bold or slant, which the renderer hands over with the run, is no GDI font's to say: outlines.
     declined(TextRun { embolden: 0.01, ..run(&f, &l, at) }, TextMode::AsText);
     declined(TextRun { slant: 0.2, ..run(&f, &l, at) }, TextMode::AsText);
     declined(TextRun { color: Rgba { r: 0, g: 0, b: 0, a: 128 }, ..run(&f, &l, at) }, TextMode::AsText);
@@ -259,7 +266,7 @@ fn v5_a_tab_splits_the_run() {
     assert_eq!(check_the_text_bounds(&bytes), vec![[24, 11, 34, 28], [72, 11, 84, 28]]);
 }
 
-// ---- Text above 12 pt: the units of a run (owner ruling Q58 (a)) ----
+// ---- Text above 12 pt: the units of a run ----
 
 /// `run` with an em of `pt` points.
 pub(crate) fn run_at<'a>(face: &'a Face, l: &'a Laid, to_paper: Affine, pt: f64) -> TextRun<'a> {
@@ -375,9 +382,9 @@ fn v32_variants_13_5_12_05_and_12_pt() {
     assert_eq!(of_type(&v5_at(12.0), 11).len(), 1, "the prologue's viewport extent only");
 }
 
-/// And the owner's ruling: a run of 12 pt or less keeps every byte it had before the ruling, record by record, but its `Bounds`
-/// A font of the em in twips, twips for its reference point and advances, f32 2540 / 1440 for its scales, no map record, and the
-/// font live for what follows. `Bounds` is its cell in device pixels, whose height follows the em.
+/// The units of a run above 12 pt change no byte of one of 12 pt or less, record by record, but its `Bounds`: a font of the em
+/// in twips, twips for its reference point and advances, f32 2540 / 1440 for its scales, no map record, and the font live for what follows. `Bounds`
+/// is its cell in device pixels, whose height follows the em.
 #[test]
 fn a_run_of_12_pt_or_less_keeps_every_byte_but_its_bounds() {
     let cells = [[24, 11, 60, 28], [24, 11, 60, 28], [24, 15, 60, 27], [24, 22, 60, 25]];
@@ -562,8 +569,7 @@ fn one_a(w: f64, h: f64, pt: f64) -> Vec<u8> {
     t.finish().unwrap()
 }
 
-/// 200 pt is 200 units of 20 twips; 1,200 pt, the last size kept, is 240 units of 100; above it the run is in twips
-/// as before the ruling.
+/// 200 pt is 200 units of 20 twips; 1,200 pt, the last size kept, is 240 units of 100; above it the run is in twips.
 #[test]
 fn v37_200_pt_1_200_pt_and_1_201_pt() {
     let bytes = one_a(8.0, 3.0, 200.0);
@@ -724,7 +730,7 @@ fn every_file_of_a_scene_with_large_text_holds_the_text_map() {
     assert!(scaled >= 20, "only {scaled} text records in units above a twip");
 }
 
-/// The same over recipes from a fixed generator, whatever they draw.
+/// The same over recipes from a fixed generator, fixed in number, whatever they draw.
 #[test]
 fn every_file_of_a_generated_scene_holds_the_text_map() {
     let mut state = 0x2545_F491_4F6C_DD1Du64;
@@ -734,9 +740,7 @@ fn every_file_of_a_generated_scene_holds_the_text_map() {
         state ^= state << 17;
         state
     };
-    let start = std::time::Instant::now();
-    let mut n = 0;
-    while n < 1_500 && start.elapsed() < std::time::Duration::from_secs(20) {
+    for n in 0..1_500 {
         let mut r = vec![9u8, if n % 2 == 0 { 1 } else { 5 }];
         for _ in 0..(next() % 12) {
             if next().is_multiple_of(2) {
@@ -750,7 +754,5 @@ fn every_file_of_a_generated_scene_holds_the_text_map() {
             check_the_text_map(&bytes);
             check_the_text_bounds(&bytes);
         }
-        n += 1;
     }
-    assert!(n >= 100, "only {n} recipes in the time");
 }

@@ -33,3 +33,17 @@ fn a_move_that_would_put_the_shape_across_the_next_break_goes_the_other_way() {
     // Breaks at 10, 12 and 30; the shape is [9, 13]. Right is the shorter way (1.5) and lands on [10.5, 14.5], across the break at 12; left (-3.5) lands on [5.5, 9.5].
     assert_eq!(off_breaks(9.0, 13.0, &[10.0, 12.0, 30.0], WIDE, 0.5), Some(-3.5));
 }
+
+#[test]
+fn a_width_that_reads_whether_page_breaks_are_avoided_follows_a_change_of_it() {
+    // What a command works out again is what it changed and what reads it.
+    let mut s = crate::Session::new();
+    s.execute("file.new", &serde_json::json!({"units": "us"})).unwrap();
+    s.execute("shape.draw", &serde_json::json!({"page": 1, "tool": "rectangle", "points": [[1.0, 1.0], [2.0, 2.0]]})).unwrap();
+    s.execute("sheet.set_cell", &serde_json::json!({"page": 1, "id": 1, "cell": "Width", "formula": "ThePage!AvoidPageBreaks+1"})).unwrap();
+    let width =
+        |s: &mut crate::Session| s.execute("sheet.cell", &serde_json::json!({"page": 1, "id": 1, "cell": "Width"})).unwrap()["value"].as_f64();
+    assert_eq!(width(&mut s), Some(1.0));
+    s.execute("page.avoid_page_breaks", &serde_json::json!({"page": 1, "on": true})).unwrap();
+    assert_eq!(width(&mut s), Some(2.0), "the width reads the page as the command left it");
+}

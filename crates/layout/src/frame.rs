@@ -37,7 +37,7 @@ impl Frame {
 
     /// The shape in the frame.
     pub(crate) fn item(self, node: &Node) -> Item {
-        let (w, h) = (crate::model::size(node.width), size(node.height));
+        let (w, h) = (size(node.width), size(node.height));
         let (c0, m0) = self.to_frame(node.x, node.y);
         if self.across_page() { Item { cs: h, ms: w, c0, m0 } } else { Item { cs: w, ms: h, c0, m0 } }
     }

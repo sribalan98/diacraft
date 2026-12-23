@@ -1,3 +1,11 @@
+use std::sync::Arc;
+
+use diacraft_doc::{
+    Document, Format, Kept, OdfShape, OdfStyle, Page, Part, PartRole, Passthrough, Placed, RawAttrs, RawElement, RawNode, Shape, ShapeList, Style,
+    VsdxHeld, VsdxRest,
+};
+
+pub(super) fn document_with_every_wrapper() -> Document {
     let raw = |name: &str| Arc::new(RawElement { name: Arc::from(name), attrs: RawAttrs::new(), children: Vec::new() });
     let bag = || RawAttrs::from_pairs([("a", "1")]);
     let mut d = Document::empty();
@@ -40,3 +48,5 @@
     shape.ext.make_mut().odf = OdfShape { units: bag(), ..OdfShape::default() };
     page.shapes = ShapeList::from_vec(vec![Arc::new(shape)]);
     d.pages.push(Arc::new(page));
+    d
+}

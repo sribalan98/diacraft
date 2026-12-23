@@ -12,6 +12,7 @@ const APP: &str = "Deploy the web app to Cloudflare Pages";
 const INSTALL: &str = "Install wrangler, the Cloudflare Pages tool";
 const GET_PAGES: &str = "Download the pages the site job made";
 const GET_APP: &str = "Download the web app the site job made";
+
 fn read(rel: &str) -> String {
     std::fs::read_to_string(xtask::root().join(rel)).unwrap_or_else(|e| panic!("{rel}: {e}"))
 }
@@ -75,7 +76,6 @@ fn value(text: &str, key: &str) -> String {
     let line = text.lines().map(str::trim).find(|l| l.starts_with(&prefix)).unwrap_or_else(|| panic!("no `{key}:` line in\n{text}"));
     line[prefix.len()..].trim().trim_matches('"').to_owned()
 }
-
 
 /// The owner's ruling (2026-11-24): the tag deploys diacraft.dev (the pages) and diacraft.app (the web app) together with the downloads. Each folder goes to the project of
 /// its own site, on the production branch the projects have, and a run by hand on a branch or a pre-release tag deploys nothing.

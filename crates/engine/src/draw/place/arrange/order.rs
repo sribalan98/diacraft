@@ -1,5 +1,72 @@
-use diacraft_doc::{Document, Owner, ShapeRef, SheetRef};
+//! The drawing order of the shapes of a list, by band, and what comes along with a container that is brought to the front.
 
+use std::collections::{BTreeMap, BTreeSet};
+
+use diacraft_doc::{Document, Owner, ShapeList, ShapeRef, SheetRef};
+use diacraft_sort::SharedSort as _;
+
+use super::{Stack, put_siblings, siblings, targets};
+use crate::draw::Problem;
+use crate::draw::container::regroup::with_held;
+use crate::draw::read::Reader;
+
+/// `DisplayLevel` -32768: no band.
+const RESERVED_BAND: f64 = -32_768.0;
+
+/// Changes the drawing order of shapes. Bring to Front and Bring Forward take what a container or a list holds along, so that a filled container does not cover it; Send to Back
+/// and Send Backward move the shapes named alone. → how many shapes changed place; when none did the document is not touched.
+pub(crate) fn order_shapes(doc: &mut Document, page: u32, ids: &[u32], to: Stack) -> Result<usize, Problem> {
+    let named = named(doc, page, ids)?;
+    let going = match to {
+        Stack::Front | Stack::Forward => with_held(doc, page, named, "reordered")?,
+        Stack::Back | Stack::Backward => named,
+    };
+    reorder(doc, page, &going, to)
+}
+
+/// [`order_shapes`] for the shapes named and nothing they hold.
+pub(in crate::draw) fn order_alone(doc: &mut Document, page: u32, ids: &[u32], to: Stack) -> Result<usize, Problem> {
+    let named = named(doc, page, ids)?;
+    reorder(doc, page, &named, to)
+}
+
+/// The shapes `ids` of the page and where each is.
+fn named(doc: &Document, page: u32, ids: &[u32]) -> Result<Vec<(u32, ShapeRef)>, Problem> {
+    Ok(targets(doc, &Reader::new(doc), page, ids)?.into_iter().map(|t| (t.id, t.at)).collect())
+}
+
+/// Moves the shapes `going` in the lists they are in. → how many changed place.
+fn reorder(doc: &mut Document, page: u32, going: &[(u32, ShapeRef)], to: Stack) -> Result<usize, Problem> {
+    // The positions picked in each list: the page's part (parent path empty) or a group's members.
+    let mut lists: BTreeMap<Vec<u32>, BTreeSet<usize>> = BTreeMap::new();
+    for (_, at) in going {
+        if let Some((last, parent)) = at.path.split_last() {
+            lists.entry(parent.to_vec()).or_default().insert(usize::try_from(*last).unwrap_or(usize::MAX));
+        }
+    }
+    // The deepest lists first: reordering a list changes the places of its members, which are on the way to the lists inside them.
+    let mut lists: Vec<(Vec<u32>, BTreeSet<usize>)> = lists.into_iter().collect();
+    lists.shared_sort_by_key(|(parent, _)| std::cmp::Reverse(parent.len()));
+    let mut moved = 0_usize;
+    for (parent, picked) in lists {
+        let Some(list) = siblings(doc, page, &parent) else { continue };
+        let bands = bands_of(doc, page, &parent, list.len());
+        let selected: Vec<bool> = (0..list.len()).map(|i| picked.contains(&i)).collect();
+        let new_order = restack(&selected, &bands, to);
+        let changed = new_order.iter().enumerate().filter(|(place, was)| selected.get(**was) == Some(&true) && place != *was).count();
+        if changed == 0 {
+            continue;
+        }
+        let reordered: ShapeList = new_order.iter().filter_map(|was| list.get(*was).cloned()).collect();
+        put_siblings(doc, page, &parent, reordered)?;
+        moved = moved.saturating_add(changed);
+    }
+    Ok(moved)
+}
+
+/// The band of each of the `len` shapes of a list (`None` for the reserved -32768), by inheritance.
+#[expect(clippy::cast_possible_truncation, reason = "the level is rounded and clamped to -1e9 to 1e9 (0 for a non-number)")]
+fn bands_of(doc: &Document, page: u32, parent: &[u32], len: usize) -> Vec<Option<i64>> {
     let reader = Reader::new(doc);
     (0..len)
         .map(|i| {
@@ -13,6 +80,7 @@ use diacraft_doc::{Document, Owner, ShapeRef, SheetRef};
 
 /// The new order of a list of `selected.len()` shapes: for each place, bottom first, the place the shape there had. `bands` is each shape's band
 /// (`None` for none).
+pub(super) fn restack(selected: &[bool], bands: &[Option<i64>], to: Stack) -> Vec<usize> {
     let n = selected.len();
     match to {
         Stack::Front => to_front(selected, bands),
@@ -93,3 +161,4 @@ fn step(selected: &[bool], bands: &[Option<i64>], up: bool) -> Vec<usize> {
         }
     }
     order
+}

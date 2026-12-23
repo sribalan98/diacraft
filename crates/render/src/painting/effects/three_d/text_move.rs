@@ -1,3 +1,11 @@
+//! How the text of a turned shape goes: with its face, or kept flat at the place its block's middle is seen.
+
+use std::borrow::Cow;
+
+use crate::lettering::text::TextBlock;
+
+use super::Placement;
+
 /// How the text of a turned shape goes: with its face, or kept flat at the place its block's middle is seen.
 #[derive(Clone, Debug)]
 pub(crate) struct TextMove {

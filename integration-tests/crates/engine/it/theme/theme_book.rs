@@ -11,8 +11,8 @@ use diacraft_testkit::package::{PageSpec, VsdxBuilder, cell, cell_f, shape_with}
 use diacraft_testkit::theme::{ThemeXml, scheme_clr, srgb_clr};
 use serde_json::json;
 
-use crate::native_common::{Dir, opened};
 use crate::run;
+use crate::support::native_common::{Dir, opened};
 
 const FIVE: [&str; 5] = ["ThemeIndex", "ColorSchemeIndex", "EffectSchemeIndex", "ConnectorSchemeIndex", "FontSchemeIndex"];
 
@@ -165,9 +165,9 @@ fn a_skewed_shadow_and_a_focused_gradient_survive_vsdx_and_diacraft_round_trips_
 #[test]
 fn an_odg_save_carries_the_theme_and_its_themed_cells_and_the_drawing_read_back_answers_the_same() {
     // What an `.odg` holds for these shapes: the theme part and the cells under `THEMEVAL()` ride in DiaCraft's own data, and DiaCraft reading
-    // the file again works the oblique shadow and the origins out as before. (ODF itself has no oblique shadow, and the writer puts a gradient
+    // the file again works the oblique shadow and the origins out. (ODF itself has no oblique shadow, and the writer puts a gradient
     // in the markup only from a shape's constant direction and stops, so the markup says these shapes' resolved accent as a solid fill and no
-    // shadow: the fallback it had before a change, which this test leaves as it is.)
+    // shadow: the fallback this test leaves as it is.)
     let dir = Dir::new();
     let mut v = opened(&dir.write("in.vsdx", &vsdx()));
     run(&mut v, "file.save_as", json!({ "path": dir.path("out.odg") }));

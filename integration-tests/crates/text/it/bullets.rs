@@ -2,7 +2,7 @@
 
 use diacraft_fonts::FontDb;
 use diacraft_fonts::synth::SynthFont;
-use diacraft_text::{BlockFormat, CharFormat, Laid, ParaFormat, Rgba, lay_out};
+use diacraft_text::{BlockFormat, CharFormat, Laid, ParaFormat, Rgba, lay_out, work};
 
 use crate::{cf, close, db, pt, run};
 
@@ -192,4 +192,14 @@ fn textposafterbullet_a_gap_on_a_paragraph_with_no_bullet_changes_nothing() {
     assert!(laid.lines[0].bullet.is_none());
     close(laid.lines[0].runs[0].glyphs[0].x, 0.0);
     close(laid.lines[0].x, 0.0);
+}
+
+#[test]
+fn the_search_for_the_mark_of_a_bullet_is_one_of_the_searches_of_the_block() {
+    // No `Symbol` on the machine, and the face of the text has no U+2022: the mark is searched for. The text itself needs no search.
+    let db = db(&[text_face(), marks("Marks")]);
+    work::reset();
+    let laid = lay(&db, &[run("a", &tenth(), &bullet_para(1))]);
+    assert_eq!(glyph_in(&laid, 0).1, "Marks");
+    assert_eq!(work::face_searches(), 1);
 }

@@ -1,3 +1,5 @@
+//! Which properties element of a style a property is on.
+
 /// Which properties element of a style a property is on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum Kind {
@@ -7,6 +9,7 @@ pub(crate) enum Kind {
 }
 
 impl Kind {
+    pub(super) fn at(self) -> usize {
         match self {
             Kind::Graphic => 0,
             Kind::Paragraph => 1,
@@ -26,4 +29,3 @@ impl Ord for Kind {
         self.at().cmp(&other.at())
     }
 }
-

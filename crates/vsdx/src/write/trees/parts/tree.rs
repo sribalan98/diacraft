@@ -1,5 +1,12 @@
+//! A part's tree, and the bytes before and after its root (a byte order mark, the XML declaration, comments), which the tree does not hold.
+
+use diacraft_opc::xml::{self, El, XmlLimits};
+
+use crate::VsdxError;
+use crate::write::WriteError;
 
 /// A part's tree, and the bytes before and after its root (a byte order mark, the XML declaration, comments), which the tree does not hold.
+pub(in crate::write) struct Tree {
     pub root: El,
     pub prolog: Vec<u8>,
     pub epilog: Vec<u8>,
@@ -10,6 +17,7 @@
 
 impl Tree {
     /// Parses the part `name`, within the default XML limits.
+    pub(in crate::write) fn parse(name: &str, bytes: &[u8]) -> Result<Tree, WriteError> {
         let root =
             xml::parse_with(bytes, &XmlLimits::default()).map_err(|error| WriteError::Original(VsdxError::Xml { part: name.to_owned(), error }))?;
         let (prolog, epilog) = match xml::split_document(bytes) {
@@ -20,20 +28,24 @@ impl Tree {
     }
 
     /// A tree for a part that is new: a standard declaration and a root.
+    pub(in crate::write) fn new(root: El) -> Tree {
         Tree { root, prolog: Vec::new(), epilog: Vec::new(), declare: true }
     }
 
     /// A tree for a part that is new and has **no XML declaration**: DiaCraft's solution part.
+    pub(in crate::write) fn bare(root: El) -> Tree {
         Tree { root, prolog: Vec::new(), epilog: Vec::new(), declare: false }
     }
 
     /// Makes the part be written with no XML declaration: the one it was read with is dropped, with the line end after it, and a part that had none is not given one. What else
     /// stands before the root (a byte order mark, comments) is the file's own and stays.
+    pub(in crate::write) fn drop_declaration(&mut self) {
         self.prolog = without_declaration(&self.prolog);
         self.declare = false;
     }
 
     /// The part as bytes.
+    pub(in crate::write) fn bytes(&self, name: &str) -> Result<Vec<u8>, WriteError> {
         xml::to_bytes(&self.root, &self.prolog, &self.epilog, self.declare).map_err(|error| WriteError::Xml { part: name.to_owned(), error })
     }
 }
@@ -64,3 +76,8 @@ fn without_declaration(bytes: &[u8]) -> Vec<u8> {
     let mut out = bytes.get(..span.start).unwrap_or_default().to_vec();
     out.extend_from_slice(bytes.get(span.end..).unwrap_or_default());
     out
+}
+
+#[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/vsdx/src/write/trees/parts/tree/tests.rs"]
+mod tests;

@@ -1,3 +1,4 @@
+//! A place of the window.
 
 /// A place of the window.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -52,8 +53,8 @@ impl Place {
         })
     }
 }
+
 /// A name in a place: letters, digits, underscores, dots and dashes.
 fn name_ok(s: &str) -> bool {
     !s.is_empty() && s.len() <= 96 && s.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'-'))
 }
-

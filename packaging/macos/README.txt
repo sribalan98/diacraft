@@ -7,7 +7,7 @@ Project page, documentation and bug reports: @REPO_URL@
 What is in this folder
   DiaCraft.app                  the drawing application (built for @CPU@ Macs)
   diacraft-cli                  the command line: convert and export drawings, run commands, serve MCP
-                                (it finds the stencils inside DiaCraft.app, so keep it beside the app)
+                                (it reads the stencils and dictionaries in DiaCraft.app, see Install)
   LICENSE-MIT, LICENSE-APACHE   the two licences DiaCraft is offered under; you may choose either
   NOTICE, ATTRIBUTION.md        credits, and where the pictures and fonts come from
   THIRD-PARTY-LICENSES.txt      the licence and notice texts of the libraries DiaCraft is built from (File, About,
@@ -17,6 +17,9 @@ Install
   From the disk image (the .dmg): open it and drag DiaCraft.app onto the Applications link beside it. From the zip: drag
   DiaCraft.app to your Applications folder. To use the command line from any terminal, copy diacraft-cli to
   /usr/local/bin (sudo cp diacraft-cli /usr/local/bin/).
+  diacraft-cli finds DiaCraft.app beside itself, in /Applications or in ~/Applications, and reads the stencils and the
+  dictionaries there. With the app in another folder, set DIACRAFT_STENCILS_DIR and DIACRAFT_LANGUAGE_PACKS_DIR to the
+  folders stencils and language-packs in its Contents/Resources.
 
 Uninstall
   Drag DiaCraft.app from Applications to the Bin. If you copied diacraft-cli to /usr/local/bin, remove it
@@ -44,7 +47,7 @@ Opening an app that is not signed
 
 The stencils
   The stencils (sets of shapes) that are not built into the program are files in DiaCraft.app, in Contents/Resources/stencils.
-  The app and diacraft-cli read a file the first time you use a shape of it.
+  The app and diacraft-cli read a file the first time you use a shape of it. Install above says where diacraft-cli finds the app.
 
 The spelling dictionaries
   The dictionaries are folders in DiaCraft.app, in Contents/Resources/language-packs, each with its licence texts in LICENCES.

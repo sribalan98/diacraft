@@ -6,9 +6,9 @@ use diacraft_engine::Session;
 use diacraft_engine::draw::connection_points;
 use serde_json::{Value as Json, json};
 
-use crate::draw_tools::{first_page, flag, kinds, local, near, near_p, num_of, num0, on_page};
-use crate::edit::{doc, id_of};
-use crate::native_common::{Dir, opened};
+use crate::draw::pen::draw_tools::{first_page, flag, kinds, local, near, near_p, num_of, num0, on_page};
+use crate::draw::shapes::edit::{doc, id_of};
+use crate::support::native_common::{Dir, opened};
 use crate::{blank_session, check_session, run, snapshot};
 
 const END_CELLS: [&str; 4] = ["BeginX", "BeginY", "EndX", "EndY"];
@@ -373,4 +373,216 @@ fn a_path_drawn_on_from_its_begin_and_a_loose_end_save_and_open_again_as_they_we
 /// A line from (`x`, 2) to (`x` + 4, 2) inches.
 fn the_line_at(s: &mut Session, x: f64) -> u32 {
     id_of(&run(s, "shape.draw", json!({"page": 1, "tool": "line", "points": [[x, 2], [x + 4.0, 2]]})))
+}
+
+// ---- a path that is not edited is not drawn on and not closed -------------------------------------------------------------------------
+
+/// An open path of three vertices, (1, 1), (3, 1) and (3, 2).
+fn the_path(s: &mut Session) -> u32 {
+    let id = id_of(&run(s, "shape.draw", json!({"page": 1, "tool": "line", "points": [[1, 1], [3, 1]]})));
+    go_on(s, id, "line", "end", json!([[3, 1], [3, 2]]));
+    id
+}
+
+/// A stroke on from the end vertex of shape `id`, and the segment that closes its path.
+fn carried_on_and_closed(id: u32, end: [f64; 2]) -> [(&'static str, Json); 2] {
+    let stroke = json!({"page": 1, "tool": "line", "points": [end, [end[0] + 2.0, end[1] + 2.0]], "continue": id});
+    [("shape.draw", stroke), ("shape.close", json!({"id": id}))]
+}
+
+/// "dragging, adding or deleting a vertex with the pencil and the other drawing tools is refused".
+#[test]
+fn a_shape_locked_against_editing_its_vertices_is_not_drawn_on_and_not_closed() {
+    let mut s = blank_session();
+    let id = the_path(&mut s);
+    run(&mut s, "sheet.set_cell", json!({"id": id, "cell": "LockVtxEdit", "formula": "1"}));
+    let before = snapshot(&s);
+    for (command, params) in carried_on_and_closed(id, [3.0, 2.0]) {
+        let answer = s.execute(command, &params);
+        assert!(answer.is_err(), "{command} edits the vertices of a shape with LockVtxEdit: {answer:?}");
+        assert_eq!(snapshot(&s), before, "{command}: a refusal changes nothing");
+    }
+}
+
+/// A cell that holds a `GUARD` is not overwritten by an edit of the path.
+#[test]
+fn a_guarded_cell_of_a_path_keeps_its_formula_when_the_path_is_drawn_on_or_closed() {
+    const GUARDED: &str = "GUARD(Width*0.4)";
+    for at in [0, 1] {
+        let mut s = blank_session();
+        let id = the_path(&mut s);
+        run(&mut s, "sheet.set_cell", json!({"id": id, "cell": "Geometry1.X2", "formula": GUARDED}));
+        let (command, params) = carried_on_and_closed(id, [3.0, 2.0])[at].clone();
+        // Refused, or done round the cell: the formula is the person's either way.
+        let answer = s.execute(command, &params);
+        let held = run(&mut s, "sheet.cell", json!({"id": id, "cell": "Geometry1.X2"}));
+        assert_eq!(held["formula"], json!(GUARDED), "{command} wrote over a guarded cell and answered {answer:?}");
+    }
+}
+
+/// A routed connector is no drawn path: `connector.edit_path` edits its route, and the frame that follows its ends keeps its formulas.
+#[test]
+fn a_routed_connector_is_not_drawn_on_and_not_closed() {
+    let mut s = blank_session();
+    let id = id_of(&run(&mut s, "connector.add", json!({"page": 1, "from": {"x": 5, "y": 1}, "to": {"x": 7, "y": 3}})));
+    let before = snapshot(&s);
+    for (command, params) in carried_on_and_closed(id, [7.0, 3.0]) {
+        let answer = s.execute(command, &params);
+        assert!(answer.is_err(), "{command} edits a routed connector as a drawn path: {answer:?}");
+        assert_eq!(snapshot(&s), before, "{command}: a refusal changes nothing");
+    }
+}
+
+/// A line of a file may hold its pin, size and angle as numbers, with no formulas of its ends (`pen/oned.rs`, "one that holds a value only is written too"): what moves its ends moves what is
+/// drawn, as on a line with the formulas.
+#[test]
+fn a_line_whose_pin_size_and_angle_are_numbers_is_drawn_where_a_command_puts_its_ends() {
+    const NUMBERS: [(&str, &str); 6] =
+        [("PinX", "4 in"), ("PinY", "2 in"), ("LocPinX", "2 in"), ("LocPinY", "0 in"), ("Width", "4 in"), ("Angle", "0 deg")];
+    let mut wrong = Vec::new();
+    for (command, params) in [
+        ("shape.move", json!({"ids": [1], "dx": 1, "dy": 1})),
+        ("shape.set_end", json!({"id": 1, "end": "end", "x": 6, "y": 4})),
+        ("shape.set_length", json!({"id": 1, "length": 2})),
+        ("shape.rotate", json!({"ids": [1], "by": 90})),
+    ] {
+        let [want, got] = [false, true].map(|numbers| {
+            let mut s = blank_session();
+            assert_eq!(the_line(&mut s), 1);
+            for (cell, formula) in NUMBERS.iter().filter(|_| numbers) {
+                run(&mut s, "sheet.set_cell", json!({"id": 1, "cell": cell, "formula": formula}));
+            }
+            run(&mut s, command, params.clone());
+            on_page(doc(&s), 1)
+        });
+        if want.len() != got.len() || !want.iter().zip(&got).all(|(a, b)| near_p(*a, *b)) {
+            wrong.push(format!("{command}: drawn at {got:?}, its ends are at {want:?}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// The pin of a line stands on its begin (`PinX` = `BeginX`) and its local pin is the number 0: the begin stays where it is when the vertex at the end is moved.
+#[test]
+fn a_line_pinned_at_its_begin_keeps_its_begin_when_its_end_vertex_is_moved() {
+    let mut s = blank_session();
+    let id = the_line(&mut s);
+    for (cell, formula) in [("PinX", "BeginX"), ("PinY", "BeginY"), ("LocPinX", "0 in")] {
+        run(&mut s, "sheet.set_cell", json!({"id": id, "cell": cell, "formula": formula}));
+    }
+    assert_path(doc(&s), id, &[(2.0, 2.0), (6.0, 2.0)]);
+    run(&mut s, "shape.vertex_move", json!({"id": id, "section": 0, "row": 2, "x": 6, "y": 4}));
+    assert_path(doc(&s), id, &[(2.0, 2.0), (6.0, 4.0)]);
+}
+
+#[test]
+fn a_line_is_drawn_to_its_ends_after_each_command_that_moves_them_whichever_cells_of_its_frame_are_numbers() {
+    // The pin goes with its local pin: a line whose `PinX` is a number holds its `LocPinX` as one too.
+    const PIN: [(&str, &str); 4] = [("PinX", "4 in"), ("PinY", "2 in"), ("LocPinX", "2 in"), ("LocPinY", "0 in")];
+    let commands = [
+        ("shape.move", json!({"ids": [1], "dx": 1, "dy": 1})),
+        ("shape.rotate", json!({"ids": [1], "by": 90})),
+        ("shape.flip", json!({"ids": [1], "axis": "horizontal"})),
+        ("shape.set_end", json!({"id": 1, "end": "end", "x": 6, "y": 5})),
+        ("shape.set_length", json!({"id": 1, "length": 2})),
+        ("shape.place", json!({"ids": [1], "x": 6, "y": 6})),
+        ("shape.vertex_move", json!({"id": 1, "section": 0, "row": 2, "x": 6, "y": 5})),
+        // The end dragged by its handle.
+        ("connector.reconnect", json!({"id": 1, "end": "end", "target": {"x": 6, "y": 5}})),
+    ];
+    let mut wrong = Vec::new();
+    for mix in 0..8_u32 {
+        let mut numbers: Vec<(&str, &str)> = Vec::new();
+        if mix & 1 != 0 {
+            numbers.extend(PIN);
+        }
+        if mix & 2 != 0 {
+            numbers.push(("Width", "4 in"));
+        }
+        if mix & 4 != 0 {
+            numbers.push(("Angle", "0 deg"));
+        }
+        for (command, params) in &commands {
+            let mut s = blank_session();
+            assert_eq!(the_line(&mut s), 1);
+            for (cell, formula) in &numbers {
+                run(&mut s, "sheet.set_cell", json!({"id": 1, "cell": cell, "formula": formula}));
+            }
+            run(&mut s, command, params.clone());
+            let d = doc(&s);
+            let [begin, end] = [("BeginX", "BeginY"), ("EndX", "EndY")].map(|(x, y)| (num_of(d, 1, x), num_of(d, 1, y)));
+            assert!(!(near_p(begin, (2.0, 2.0)) && near_p(end, (6.0, 2.0))), "{command} moved no end");
+            let drawn = on_page(d, 1);
+            if !matches!(drawn.as_slice(), [first, .., last] if near_p(*first, begin) && near_p(*last, end)) {
+                wrong.push(format!("{command}, numbers {numbers:?}: drawn at {drawn:?}, its ends are at {begin:?} and {end:?}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// A formula in `PinX` places a point of the line, and a number in `LocPinX` names that point.
+#[test]
+fn a_local_pin_that_is_a_number_keeps_its_share_of_the_line_when_a_command_changes_the_length() {
+    let commands = [
+        ("shape.set_end", json!({"id": 1, "end": "end", "x": 6, "y": 5})),
+        ("shape.set_length", json!({"id": 1, "length": 2})),
+        ("shape.vertex_move", json!({"id": 1, "section": 0, "row": 2, "x": 6, "y": 5})),
+    ];
+    for (command, params) in &commands {
+        let mut s = blank_session();
+        assert_eq!(the_line(&mut s), 1);
+        run(&mut s, "sheet.set_cell", json!({"id": 1, "cell": "LocPinX", "formula": "2 in"}));
+        run(&mut s, command, params.clone());
+        let d = doc(&s);
+        let [begin, end] = [("BeginX", "BeginY"), ("EndX", "EndY")].map(|(x, y)| (num_of(d, 1, x), num_of(d, 1, y)));
+        let length = (end.0 - begin.0).hypot(end.1 - begin.1);
+        assert!(!near(length, 4.0), "{command} left the length as it was");
+        assert!(near(num_of(d, 1, "LocPinX"), length / 2.0), "{command}: LocPinX {}, length {length}", num_of(d, 1, "LocPinX"));
+        assert_path(d, 1, &[begin, end]);
+    }
+}
+
+/// A level line of a stencil holds its `Angle` as 0 beside a `Width` that reads its ends along x only: its ends move, and it stays level.
+#[test]
+fn a_line_whose_width_reads_one_axis_keeps_its_angle_when_its_end_is_typed() {
+    let mut s = blank_session();
+    let id = the_line(&mut s);
+    for (cell, formula) in [("Width", "GUARD(EndX-BeginX)"), ("Angle", "0 deg")] {
+        run(&mut s, "sheet.set_cell", json!({"id": id, "cell": cell, "formula": formula}));
+    }
+    run(&mut s, "shape.set_end", json!({"id": id, "end": "end", "x": 6, "y": 5}));
+    assert!(near(num_of(doc(&s), id, "Angle"), 0.0), "the angle of a level line is not the chord's");
+}
+
+#[test]
+fn a_line_in_a_group_whose_frame_is_numbers_is_drawn_to_its_ends_when_the_group_is_resized() {
+    let mut s = blank_session();
+    let line = id_of(&run(&mut s, "shape.draw", json!({"page": 1, "tool": "line", "points": [[1, 1], [3, 2]]})));
+    let square = id_of(&run(&mut s, "shape.draw", json!({"page": 1, "tool": "rectangle", "points": [[4, 4], [5, 5]]})));
+    let group = id_of(&run(&mut s, "shape.group", json!({"ids": [line, square]})));
+    // Each cell of the line's ends and frame as the number it holds, with no formula.
+    for (cell, unit) in [
+        ("BeginX", "in"),
+        ("BeginY", "in"),
+        ("EndX", "in"),
+        ("EndY", "in"),
+        ("PinX", "in"),
+        ("PinY", "in"),
+        ("LocPinX", "in"),
+        ("Width", "in"),
+        ("Angle", "rad"),
+    ] {
+        let held = num_of(doc(&s), line, cell);
+        run(&mut s, "sheet.set_cell", json!({"id": line, "cell": cell, "formula": format!("{held} {unit}")}));
+    }
+    run(&mut s, "shape.resize", json!({"id": group, "x": 1, "y": 1, "width": 6, "height": 9}));
+    let d = doc(&s);
+    let [begin, end] = [("BeginX", "BeginY"), ("EndX", "EndY")].map(|(x, y)| (num_of(d, line, x), num_of(d, line, y)));
+    assert!(near_p(end, (3.0, 2.25)), "the line's end goes with the group's stretch: {end:?}");
+    let drawn = on_page(d, line);
+    assert!(
+        matches!(drawn.as_slice(), [first, .., last] if near_p(*first, begin) && near_p(*last, end)),
+        "drawn at {drawn:?}, its ends are at {begin:?} and {end:?}"
+    );
 }

@@ -1,21 +1,27 @@
 //! Reading the geometry of one shape for an edit of its points: the sections and rows in the shape's own frame, where each row ends, what each cell holds that an edit would
 //! overwrite (a `GUARD`, or a formula of another cell), and why the shape, a section or a row may not be edited at all.
 
+mod sec;
+mod vr;
+
+pub(crate) use sec::Sec;
+pub(crate) use vr::Vr;
+
 use diacraft_doc::{CellAddr, Document, EffectiveRow, FormulaSlot, Resolved, RowKey, ShapeRef, SheetRef};
 use diacraft_formula::Expr;
 use diacraft_geom::GeomRow;
 use kurbo::{Affine, Point, Size};
 
-use crate::draw::pen::edit::{MAX_CONTINUED_ROWS, end_of};
+use crate::draw::pen::edit::MAX_CONTINUED_ROWS;
 use crate::draw::protect::{CLEAR_LOCK, name_of};
-use crate::draw::shapeops::{CRow, MAX_SECTIONS_PER_SHAPE, carry, why_not};
+use crate::draw::shapeops::{MAX_SECTIONS_PER_SHAPE, carry, why_not};
 use crate::draw::{Pose, Problem, Reader, require_shape, units_per_inch};
 
 /// The most rows of one shape an edit reads or lists: the cap.
 pub(crate) const MAX_ROWS: usize = MAX_CONTINUED_ROWS;
 
-/// The cells of a row that an edit may write.
-const WRITTEN: [&str; 6] = ["X", "Y", "A", "B", "C", "D"];
+/// The cells of a row that an edit may write: the coordinates, and `E`, the constructor of a `NURBSTo` row.
+pub(crate) const WRITTEN: [&str; 7] = ["X", "Y", "A", "B", "C", "D", "E"];
 
 /// What a cell holds that an edit would overwrite and must not.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -53,6 +59,8 @@ enum Read {
     Infinite,
     /// A row the renderer leaves out, or one keyed by name.
     Unreadable,
+}
+
 impl Model {
     pub(crate) fn size(&self) -> Size {
         Size::new(self.size.0, self.size.1)
@@ -132,23 +140,27 @@ impl Model {
         }
     }
 
-    /// The name of a cell of a row, as a formula writes it: `Geometry1.X3` for the `X` of the row `IX` 3 of the section `IX` 0.
-    pub(crate) fn cell_name(&self, section: u32, row: u32, cell: &str) -> String {
-        format!("Geometry{}.{cell}{row}", section.saturating_add(1))
-    }
-
     /// Refuses an edit that would overwrite a cell of `row` of the section `si` that holds a `GUARD` or a formula of another cell, in words that name it.
     pub(crate) fn require_free(&self, si: usize, row: &Vr, cells: &[&str]) -> Result<(), Problem> {
         let Some((cell, how)) = row.held_in(cells) else { return Ok(()) };
         let section = self.sections.get(si).map_or(0, |s| s.ix);
-        let name = self.cell_name(section, row.ix, cell);
-        Err(Problem::failed(match how {
-            Binding::Guarded => format!("{name} holds GUARD, so the drawing window does not change it: the edit is refused"),
-            Binding::Bound => format!(
-                "{name} holds a formula of another cell (a control handle's, say), so writing it would cut the binding: move that cell instead"
-            ),
-        }))
+        Err(held_refusal(&cell_name(section, row.ix, cell), how))
     }
+}
+
+/// The name of a cell of a row, as a formula writes it: `Geometry1.X3` for the `X` of the row `IX` 3 of the section `IX` 0.
+fn cell_name(section: u32, row: u32, cell: &str) -> String {
+    format!("Geometry{}.{cell}{row}", section.saturating_add(1))
+}
+
+/// The refusal of an edit that would overwrite the cell `name`, which holds what `how` says.
+pub(crate) fn held_refusal(name: &str, how: Binding) -> Problem {
+    Problem::failed(match how {
+        Binding::Guarded => format!("{name} holds GUARD, so the drawing window does not change it: the edit is refused"),
+        Binding::Bound => {
+            format!("{name} holds a formula of another cell (a control handle's, say), so writing it would cut the binding: move that cell instead")
+        }
+    })
 }
 
 /// What a formula holds that an edit may not overwrite: `GUARD` anywhere, else any name but `Width` and `Height`, else nothing.
@@ -236,9 +248,10 @@ pub(crate) fn holds_guard(found: &Resolved<'_>) -> bool {
     matches!(binding_in(found), Some(Binding::Guarded))
 }
 
-/// What the formula a resolved cell holds is to an edit: `None` for a constant, or a formula of `Width` and `Height` only.
-fn binding_in(found: &Resolved<'_>) -> Option<Binding> {
+/// What the formula a resolved cell holds is to an edit: `None` for a constant, a formula of `Width` and `Height` only, or a path constructor of numbers alone.
+pub(crate) fn binding_in(found: &Resolved<'_>) -> Option<Binding> {
     match &formula_in(found)?.ast {
+        Ok(expr) if is_plain(expr) => None,
         Ok(expr) => binding_of(expr),
         // A formula that does not parse cannot be told from one that reads another cell.
         Err(_) => Some(Binding::Bound),
@@ -260,7 +273,6 @@ fn held_cells(row: &EffectiveRow<'_>, tied: &[&str]) -> Vec<(&'static str, Bindi
 fn own_cells(row: &EffectiveRow<'_>) -> Vec<&'static str> {
     WRITTEN
         .iter()
-        .chain(&["E"])
         .filter(|name| {
             row.cells
                 .iter()
@@ -283,8 +295,6 @@ fn tied_cells(row: &EffectiveRow<'_>, section: u32, first: u32) -> Vec<&'static 
             })
         })
         .collect()
-}
-
 }
 
 /// A row as the shape's own frame has it. `first` is the `IX` of the first row of its section, when the row is not that one.
@@ -403,6 +413,16 @@ pub(crate) fn read_paths(doc: &Document, page: u32, id: u32, at: &ShapeRef) -> M
 /// Reads shape `id` of page `page` for an edit of its points. A shape that is not there is a bad call; a shape that cannot be edited is read with its reason, so a query can
 /// say it.
 pub(crate) fn read(doc: &Document, page: u32, id: u32) -> Result<Model, Problem> {
+    read_for(doc, page, id, false)
+}
+
+/// [`read`] for a drawing tool that carries the shape's path on: the glue of a drawn line's ends is no bar ([`why_not`]).
+pub(crate) fn read_drawn_on(doc: &Document, page: u32, id: u32) -> Result<Model, Problem> {
+    read_for(doc, page, id, true)
+}
+
+/// Whether the path of a shape may be edited, and its rows: the one reading behind the edits of points and the drawing tools.
+fn read_for(doc: &Document, page: u32, id: u32, drawn_on: bool) -> Result<Model, Problem> {
     let at = require_shape(doc, page, id)?;
     let reader = Reader::new(doc);
     let sheet = SheetRef::Shape(at.clone());
@@ -411,7 +431,7 @@ pub(crate) fn read(doc: &Document, page: u32, id: u32) -> Result<Model, Problem>
         model.reason = Some(format!("shape {id} is a member of a group: its points are edited on a shape of the page itself"));
         return Ok(model);
     }
-    if let Some(why) = why_not(doc, page, id, &at)? {
+    if let Some(why) = why_not(doc, page, id, &at, drawn_on)? {
         model.reason = Some(why);
         return Ok(model);
     }

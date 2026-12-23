@@ -1,3 +1,16 @@
+//! The attributes, the text and nodes and the slot are covered by a cell's stamp as `cell_same` covers them.
+
+use std::sync::Arc;
+
+use diacraft_doc::package::Kept;
+use diacraft_doc::stamp::stamp_cells;
+use diacraft_doc::{Cell, CellExtra, Passthrough, RawAttrs, RawElement, RawNode};
+
+use super::{kept_attr, sheet_with, text};
+
+/// Checks a cell's stamp changes for its attributes, the text and nodes it keeps, and its slot: native data, ODF data and VSDX elements
+/// are three things, and an empty slot is none.
+pub(super) fn stamp_covers(base: &Cell, n: usize) {
     let stamp = |cell: &Cell| stamp_cells(&sheet_with(&[("A", cell.clone())]), &["A"]);
     let before = stamp(base);
     let edited = |edit: &dyn Fn(&mut Cell)| {
@@ -31,6 +44,7 @@
         edited(&|c| c.extra = Some(Arc::new(CellExtra::default()))),
         "an empty `extra` is not none, as the derived equality says, cell {n}"
     );
+    assert_ne!(before, edited(&|c| c.extra = Some(Arc::new(CellExtra { text: Some(text("t")), ..CellExtra::default() }))), "text inside, cell {n}");
     assert_ne!(
         edited(&|c| c.extra = Some(Arc::new(CellExtra { text: Some(text("t")), ..CellExtra::default() }))),
         edited(&|c| c.extra = Some(Arc::new(CellExtra { text: Some(text("u")), ..CellExtra::default() }))),
@@ -72,3 +86,4 @@
         edited(&|c| c.extra = with_ext(&|_| {})),
         "an empty slot is an absent one, as the equality says, cell {n}"
     );
+}

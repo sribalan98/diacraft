@@ -5,7 +5,7 @@ summary: Turn a page upright or on its side, give it a named size, fit it to its
 keywords: page, orientation, portrait, landscape, upright, sideways, size, page size, letter, a4, legal, tabloid, fit to drawing, auto size, grow, expand, more page sizes, design
 description: Turn a page upright or on its side, give it a named size, fit it to its shapes or let it grow as you draw, with the Design tab's Page Setup group.
 ---
-The Page Setup group at the left of the Design tab changes the page you are looking at: the way it is held, its size, and whether it grows as you draw. Each page has its own setup. To set up a background page, show it first.
+The Page Setup group at the left of the Design tab changes the page you are looking at. It sets the way the page is held, its size, and whether it grows as you draw. Each page has its own setup. To set up a background page, show it first.
 
 ## Turn the page {#orientation}
 
@@ -13,7 +13,9 @@ Choose [Orientation](ctl:PageOrientation), then [Portrait](ctl:PageOrientationPo
 
 ## Choose a size {#size}
 
-[Size](ctl:PageSize) lists the named sizes in five families, with the measurements of each: Standard (Letter, Legal, Tabloid and others), Metric (ISO), JIS, ANSI Engineering and ANSI Architectural. The page's size is marked. Choose a size and the page takes it, held the way it is held now, and the whole page comes into view. The list scrolls when the window is short.
+[Size](ctl:PageSize) lists the named sizes in five families, with the measurements of each. The families are Standard, such as Letter, Legal and Tabloid, Metric (ISO), JIS, ANSI Engineering and ANSI Architectural. The page's size is marked.
+
+Choose a size and the page takes it, held the way it is held now, and the whole page comes into view. The list scrolls when the window is short.
 
 Under the sizes:
 
@@ -22,7 +24,11 @@ Under the sizes:
 
 ## Let the page grow {#auto-size}
 
-[Auto Size](ctl:AutoSizePage) is pressed while the page grows by itself. With it on, a shape you drop or move past an edge of the page makes the page bigger by whole sheets of its printer paper. When the page grows past its left or bottom edge, the shapes move with it, and the view follows them so that nothing jumps on the screen. Click Auto Size again to turn it off: the page keeps the size it has. Choosing a size turns Auto Size off.
+[Auto Size](ctl:AutoSizePage) is pressed while the page grows by itself. With it on, a shape you drop or move past an edge of the page makes the page bigger by whole sheets of its printer paper. Each sheet counts as the size it prints after its margins.
+
+When the page grows past its left or bottom edge, the shapes move with it, and the view follows them so that nothing jumps on the screen.
+
+Click Auto Size again to turn it off: the page keeps the size it has. Choosing a size turns Auto Size off.
 
 ## Undo {#undo}
 

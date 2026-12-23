@@ -1,20 +1,19 @@
 //! The link with the theme that the cells of a shape's effects hold, as the Format Painter passes it on:
-//! which cells of an effect call `THEMEVAL()`, and the whole numbers the call reads. `shape.formatting` reads it ([`ThemeLink`] for each effect), and `shape.shadow`,
-//! `shape.glow`, `shape.reflection`, `shape.soft_edges`, `shape.bevel` and `shape.sketch` write it back with `theme`, so that the shape painted draws the source's effect and
-//! follows a later theme change as the source does.
+//! which cells of an effect call `THEMEVAL()`, and the whole numbers the call reads.
 //!
-//! **Which cells can be a link** is [`ThemedEffect::cells`], the one list. A cell not in it is painted as the constant the source shows: the bottom bevel, the depth, the 3-D
-//! rotation, and the sketch's switch and seed.
-//!
-//! **What a link writes** ([`plan_theme_link`]): each cell named is left as it is where the shape reads the theme there already (its own call, or no value of its own and a
-//! master's or a style's call). Where the shape holds a value of its own and its master or a style calls `THEMEVAL()` in the cell, **the shape's own value is taken out**, so
-//! that it reads the call again (the reference application does so, read for the top bevel's three cells); where nothing the shape inherits calls it, the cell is
-//! written as the call `THEMEVAL()` (ours: not read). Each number is the one the shape holds unless it holds another.
+//! `shape.formatting` reads it ([`ThemeLink`] for each effect), and `shape.shadow`, `shape.glow`, `shape.reflection`, `shape.soft_edges`,
+//! `shape.bevel` and `shape.sketch` write it back with `theme` ([`plan_theme_link`]), so that the shape painted draws the source's effect and follows
+//! a later theme change as the source does. **Which cells can be a link** is [`ThemedEffect::cells`], the one list. A cell not in it is painted as
+//! the constant the source shows: the bottom bevel, the depth, the 3-D rotation, and the sketch's switch and seed.
+
+mod themed_effect;
+
+pub use themed_effect::ThemedEffect;
 
 use diacraft_doc::{CellAddr, Document, FormulaSlot, Lookup, SheetRef, Source, cell_info};
 
 use super::look::Reader;
-use super::quick::{SCHEME_CELLS, SHADOW_CELLS};
+use super::quick::SCHEME_CELLS;
 use super::{Edits, New, local_cell};
 
 /// The cells of a shape the theme's call reads for its effects, beside the scheme cells: the entry of the effect list the effect is, and the colour that stands for the theme's
@@ -38,8 +37,6 @@ pub const THEME_NUMBER_CELLS: [&str; 10] = [
 /// The most a whole number of the theme's cells is (`ColorSchemeIndex` 65535 names a custom colour set).
 pub const THEME_NUMBER_MAX: u32 = 65_535;
 
-    /// contour, material and light are linked by the same rule (the owner's ruling), until a reading of them says otherwise; leaving a cell out of this list paints it as a
-    /// constant.
 /// How the cells of one effect of a shape follow the theme: the cells that hold the call `THEMEVAL()`, and the whole numbers the call reads on the sheet of the shape.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ThemeLink {
@@ -77,6 +74,7 @@ pub(super) fn calls_theme(r: &Reader<'_, '_>, sheet: &SheetRef, name: &str) -> b
 
 /// How the cells of `effect` of the shape at `sheet` follow the theme: the cells that call `THEMEVAL()` and the whole numbers the call reads. `None` where no cell of the effect
 /// does, an effect of constants.
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "the number is checked whole from 0 to THEME_NUMBER_MAX")]
 pub(super) fn link_of(r: &Reader<'_, '_>, sheet: &SheetRef, effect: ThemedEffect) -> Option<ThemeLink> {
     let cells: Vec<&'static str> = effect.cells().iter().copied().filter(|name| calls_theme(r, sheet, name)).collect();
     if cells.is_empty() {
@@ -128,9 +126,10 @@ fn inherits_a_call(r: &Reader<'_, '_>, sheet: &SheetRef, name: &str) -> bool {
     }
 }
 
-/// The link with the theme written: a cell named that the shape reads the theme in already is left; one the shape holds a value in, where its
-/// master or a style calls the theme, is taken out so that it reads the call; any other is the call `THEMEVAL()`. Each number is the one the shape holds unless
-/// it holds another, so that the theme answers the shape as it answers the shape the link was read from.
+/// The link with the theme written: a cell named that the shape reads the theme in already is left; one the shape
+/// holds a value in, where its master or a style calls the theme, is taken out so that it reads the call (the reference application does so, read for
+/// the top bevel's three cells); any other is the call `THEMEVAL()` (ours: not read). Each number is the one the shape holds unless it holds another,
+/// so that the theme answers the shape as it answers the shape the link was read from.
 pub(super) fn plan_theme_link(doc: &Document, r: &Reader<'_, '_>, sheet: &SheetRef, link: &ThemeLink, edits: &mut Edits) {
     for name in &link.cells {
         if follows_theme_already(r, sheet, name) {

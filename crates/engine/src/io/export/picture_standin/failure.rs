@@ -1,3 +1,7 @@
+//! A picture that could not be drawn: a shape that shows it, in words, how many more do, and its kind.
+
+use diacraft_doc::standin::Original;
+
 /// A picture that could not be drawn: a shape that shows it, in words, how many more do, and its kind. One for a picture, whatever the number of shapes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Failure {
@@ -16,6 +20,8 @@ impl Failure {
             n => format!("{first} and {n} more shapes"),
         }
     }
+}
+
 /// What a save says of each picture of `failed` in an `.odg`: the placeholder stands beside the original, which is kept.
 pub(crate) fn odg_words(failed: &[Failure]) -> impl Iterator<Item = String> + '_ {
     failed.iter().map(|f| {
@@ -31,4 +37,3 @@ pub(crate) fn vsdx_words(failed: &[Failure]) -> impl Iterator<Item = String> + '
         format!("the picture of {} could not be drawn for a VSDX file: its {kind} rides as DiaCraft's own data", f.shapes())
     })
 }
-

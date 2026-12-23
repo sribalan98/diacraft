@@ -1,20 +1,12 @@
-//! The Shape Data Sets window: a task pane that lists the drawing's shape
-//! data sets and gives them to shapes. The Shape Data window's right-click menu opens it (**Shape Data Sets...**), as `window.pane {pane: shape_data_sets}` does.
+//! The Shape Data Sets window: a task pane that lists the
+//! drawing's shape data sets and gives them to shapes, opened by the Shape Data window's Shape Data Sets... or `window.pane`.
 //!
-//! **What it holds**, top to bottom: **Shape data sets in document**, one row a set with a check box; **Add...**, **Delete**, **Rename** and **Define...**; under **Apply to**, **Shapes selected in
-//! drawing** and **Shapes selected in stencil**; **Remove existing data sets**; and **Apply**.
-//!
-//! **What is live**: Add... always; Delete, Rename and Define... for the set chosen (a click on its name; the first of the list until then), and greyed with no set at all; the two options,
-//! Remove existing data sets and Apply once a set is ticked, and Apply only with a shape selected. Shapes selected in stencil stays greyed: DiaCraft's stencils cannot be edited, so no set
-//! can be given to a stencil's shapes yet.
-//!
-//! **Every change is a command.** Add... runs `window.addShapeDataSet`, Delete `window.deleteShapeDataSet` and Define... `window.defineShapeData {set}`, which open the dialogs
-//! (`set_dialogs.rs`, `shape_data.rs`). Rename turns the row's name into a box, and Enter or leaving the box sends one `shapedata.set_rename` (Escape sends nothing). Apply sends one
-//! `shapedata.set_apply` for every set ticked and every shape selected; when a shape selected has `LockCustProp` on the engine refuses the whole call and the window shows the message **Shape Data definitions are
-//! protected** (`data_set_dialogs.rs`), as Delete does. What is ticked and chosen, and the box Remove existing data sets, are the pane's own view state. Ticking a set when none was ticked ticks Remove
-//! existing data sets too, and the box then stays as a person leaves it.
-//!
-//! The names of the sets are read from the drawing once a revision (`DataCache` of the Shape Data window does the same for a shape's fields).
+//! Every change is a command. Add..., Delete and Define... open their dialogs (`dialogs/data_set.rs`, `dialogs/shape_data.rs`), Rename sends one
+//! `shapedata.set_rename` on Enter or on leaving the box, and Apply one `shapedata.set_apply` for every set ticked and every shape selected. A
+//! shape with `LockCustProp` makes the engine refuse the whole call, and the window says that Shape Data definitions are protected. What is
+//! ticked and chosen, and Remove existing data sets, are the pane's own view: ticking the first set ticks that box too, which then stays as the
+//! person leaves it. Shapes selected in stencil stays greyed while DiaCraft's stencils cannot be edited. The names are read once a
+//! revision.
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -26,10 +18,10 @@ use egui::{Align2, CornerRadius, Id, Key, Rect, RichText, Sense, Stroke, StrokeK
 use serde_json::{Value, json};
 
 use crate::app::DiacraftApp;
+use crate::dialogs::shape_data::words;
 use crate::help::ScreenTips as _;
-use crate::insert_links::heading;
-use crate::shape_data::words;
-use crate::theme::{self, Tokens, size};
+use crate::insert::links::heading;
+use crate::window::theme::{self, Tokens, size};
 
 /// The height of a set's row, and of the list before it scrolls.
 const ROW_H: f32 = 22.0;
@@ -37,7 +29,7 @@ const LIST_H: f32 = 7.0 * ROW_H;
 
 /// What the pane keeps between frames.
 #[derive(Default)]
-pub struct SetsState {
+pub(crate) struct SetsState {
     /// The drawing and revision the names were read for.
     key: Option<(u64, u64)>,
     /// The names of the drawing's sets, in the order it lists them.
@@ -262,12 +254,12 @@ impl DiacraftApp {
         let define = chosen.is_some() && self.command_enabled("shapedata.set_define").is_ok();
         ui.horizontal_wrapped(|ui| {
             if self.data_sets_button(ui, "pane.sets.add", "Add...", add) {
-                let _ = self.execute("window.addShapeDataSet", &json!({}));
+                self.execute_or_say("window.addShapeDataSet", &json!({}));
             }
             if self.data_sets_button(ui, "pane.sets.delete", "Delete", delete)
                 && let Some(name) = chosen
             {
-                let _ = self.execute("window.deleteShapeDataSet", &json!({ "name": name }));
+                self.execute_or_say("window.deleteShapeDataSet", &json!({ "name": name }));
             }
             if self.data_sets_button(ui, "pane.sets.rename", "Rename", rename)
                 && let Some(name) = chosen
@@ -281,7 +273,7 @@ impl DiacraftApp {
             if self.data_sets_button(ui, "pane.sets.define", "Define...", define)
                 && let Some(name) = chosen
             {
-                let _ = self.execute("window.defineShapeData", &json!({ "set": name }));
+                self.execute_or_say("window.defineShapeData", &json!({ "set": name }));
             }
         });
     }
@@ -338,9 +330,13 @@ impl DiacraftApp {
             }
         }
     }
+}
+
 /// The id of the box a set is renamed in.
 fn rename_box_id() -> Id {
     Id::unique("shape_data_set_rename")
 }
 
-}
+#[cfg(test)]
+#[path = "../../../../unit-tests/crates/ui-egui/src/panes/shape_data_sets/tests.rs"]
+mod tests;

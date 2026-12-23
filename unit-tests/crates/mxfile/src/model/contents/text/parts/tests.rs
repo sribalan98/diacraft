@@ -1,3 +1,4 @@
+use super::*;
 
 #[test]
 fn the_parts_keep_a_line_feed_in_the_characters_before_it_and_a_marker_closes_them() {

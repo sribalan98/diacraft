@@ -1,26 +1,14 @@
-//! Kani proofs of group K4 of the 0.2.6-code Kani survey (task), beside the functions of the parent module; written by that group.
+//! Kani proofs of the sizes, places and pixels a device-independent bitmap's header gives. The bitmap comes from a hostile file (a metafile's bitmap
+//! record) or from another program (a pasted `CF_DIB` or `CF_DIBV5`), so every number in its header is the sender's: for **every** byte of a header
+//! of up to 52, 128 or 136 bytes and every length it is cut to, the sizes this module works out of it (`packed_info_len`, `row_bytes`, `profile`,
+//! `rows_start`, `rows_end`) never overflow or panic and stay inside the bytes; a pixel (`pixel`) reads only the bytes of its line that hold it; a
+//! palette entry (`palette`) is its red, green and blue; and one channel of a masked pixel (`field`) keeps its laws.
 //!
-//! A device-independent bitmap comes from a hostile file (a metafile's bitmap record) or from another program (a pasted `CF_DIB` or `CF_DIBV5`),
-//! so every number in its header is the sender's. These harnesses prove, for **every** byte of a header of up to 52, 128 or 136 bytes and every
-//! length it is cut to, that the sizes this module works out of it never overflow or panic and stay inside the bytes:
-//!
-//! - the length of a packed bitmap's info (`packed_info_len`): the header's size, the three masks after a 40-byte header, and four bytes for each
-//!   entry of the colour table, which holds at most 256 entries for a depth of 8 bits or less;
-//! - the bytes of the rows (`row_bytes`, through `Header::read`): whole 32-bit words, at least one row of one word, and at most 2^30 bytes, so
-//!   that a 32-bit address (the web build) holds them too;
-//! - a version 5 header's colour profile (`profile`): not empty, and inside the bytes;
-//! - where the rows start (`rows_start`): after the info, or after a profile that ends inside the bytes;
-//! - where the rows end at the latest (`rows_end`): at a profile that starts after them, or at the end of the bytes;
-//!
-//! and, for each depth the decoder takes, that a pixel (`pixel`) reads only the bytes of its line that hold it, so that a line of the stride the
-//! header gives always holds every pixel of the row; that a palette entry (`palette`) is its red, green and blue and is black past the table;
-//! and the laws of one channel of a masked pixel (`field`).
-//!
-//! **Not proved here:** that the rows take at most 160,065,536 bytes (4 × 40,000,000 pixels plus a padded word for each of 16,384 rows), which
-//! needs the header's pixel cap, a product of two symbolic numbers, against the stride times the height, a second product (the trap of a second
-//! circuit); the bound of 2^30 from the two sides' caps is proved instead. That a channel is the share of 255 rounded half up (a second divider
-//! beside the code's). The unit tests hold both.
+//! **Not proved here:** that the rows take at most 160,065,536 bytes (the header's pixel cap against the stride times the height, two products: the
+//! second-circuit trap; the bound of 2^30 from the two sides' caps is proved instead), and that a channel is the share of 255 rounded half up (a
+//! second divider beside the code's). The unit tests hold both.
 use super::*;
+use crate::limits::MAX_BITMAP_SIDE;
 
 /// The 32-bit little-endian word at `at` of the whole array (read past the length a harness cuts it to, for the laws only).
 fn word(b: &[u8], at: usize) -> u32 {

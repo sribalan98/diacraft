@@ -1,13 +1,13 @@
-//! Through the engine (PL5's second leg): the ids of the shapes of an ODF 1.0 drawing, `draw:id` and no `xml:id`, are written as ODF 1.4 takes them. A drawing is opened,
-//! Save As `.diacraft`, a new session opens that file, Save As `.odg`: every shape written with a `draw:id` carries an `xml:id` of the same value, a connector's ends still name the
+//! Through the engine: the ids of the shapes of an ODF 1.0 drawing, `draw:id` and no `xml:id`, are written as ODF 1.4 takes them. A drawing is opened,
+//! Save As `.diacraft`, a new session opens that file, Save As `.odg`: every shape written with a `draw:id` carries an `xml:id` of the same value, a connector's ends name the
 //! shapes and the glue is read back after the visit and after a second one, the content check finds nothing, and a visit of what came back is the same bytes (clock pinned). The
-//! crate-level tests of the same classes, with the ODF 1.4 schema, are `crates/odg/tests/it/visit_shape_ids.rs`.
+//! crate-level tests of the same classes, with the ODF 1.4 schema, are `integration-tests/crates/odg/it/write/model/shapes_as_read/visit_shape_ids.rs`.
 
 use serde_json::json;
 
-use crate::native_common::{Dir, opened, pinned};
-use crate::odg_build::{DRAWING, Drawing, GR1, GR2, P1, package, part_of};
 use crate::run;
+use crate::support::native_common::{Dir, opened, pinned};
+use crate::support::odg_build::{DRAWING, Drawing, GR1, GR2, P1, package, part_of};
 
 /// The parts a visit is judged by.
 const DRAWING_PARTS: [&str; 2] = ["content.xml", "styles.xml"];
@@ -44,8 +44,6 @@ fn flat_of(shapes: &str, version: &str) -> Vec<u8> {
 fn rect(id: &str, x: u32) -> String {
     format!(r#"<draw:rect draw:style-name="gr1" draw:id="{id}" svg:x="{x}cm" svg:y="3cm" svg:width="4cm" svg:height="2cm"/>"#)
 }
-
-const CONNECTOR: &str = r#"<draw:connector draw:style-name="gr1" draw:start-shape="n1" draw:start-glue-point="1" draw:end-shape="n2" draw:end-glue-point="3" svg:x1="6cm" svg:y1="4cm" svg:x2="9cm" svg:y2="4cm"/>"#;
 
 /// The visit of `source`, named `name` (`v.odg` or `v.fodg`): the file that came back, and what the content check finds in the drawing's two parts. `Err` is a refusal.
 fn visit(dir: &Dir, name: &str, source: &[u8]) -> Result<(Vec<u8>, Vec<String>), String> {

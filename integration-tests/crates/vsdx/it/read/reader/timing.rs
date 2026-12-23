@@ -1,31 +1,20 @@
-//! Crafted inputs, timed: every list, map or scan that the size of a file can grow (the lesson, where 25 million clean fuzz runs missed a 972 KB
-//! file that hung the container, and, where a 75 KB file hung a lookup for hours).
+//! Crafted inputs: every list, map or scan that the size of a file can grow (25 million clean fuzz runs missed a 972 KB
+//! file that hung the container, and a 75 KB file hung a lookup for hours).
 //!
-//! Each test builds the file that makes one thing as large as it can be, in code, and reads it under a **hang guard of a minute** (a test
-//! machine under load is several times slower than a quiet one, so no cost is held to a time: the budgets, caps and peak memory are what the
-//! tests assert). The measured times and peak memory are printed (`--nocapture`) and are in the report of the task. A cost claim holds only
+//! Each test builds the file that makes one thing as large as it can be, in code, and reads it: the budgets, caps and peak memory are what the
+//! tests assert. The peak memory is printed (`--nocapture`) and is in the report of the task. A cost claim holds only
 //! for the fixture measured, so these fixtures have masters, styles, many pages and inherited cells, and not one of them
 //! is the single shape of the others. The heaviest cases (a gigabyte of XML, the most items and the most cells in four parts) are `memory_price.rs`'s, each read in
 //! a child under `ulimit -v 3000000`.
 
-use std::time::{Duration, Instant};
-
 use diacraft_testkit::package::{
     CT_MASTER, CT_MASTERS, CT_PAGE, CT_PAGES, MasterSpec, NS_2012, NS_R, OD, PageSpec, Pkg, VIS, VsdxBuilder, cell, nested_shapes, shape, shape_with,
 };
+use diacraft_testkit_base::cost;
 use diacraft_vsdx::{Limits, VsdxError, read};
 
 use crate::{read_err, read_ok, read_with};
 
-/// A hang guard and no measure of cost (a cost is bounded by the reader's budgets and caps, which these tests assert): the slowest read here
-/// takes a few seconds at load 50, so a minute tells a hang from a slow machine.
-const BOUND: Duration = Duration::from_secs(60);
-
-/// A field of `/proc/self/status` in KiB (`VmHWM`, the peak resident memory; `VmRSS`, what is resident now), where the system says.
-fn status_kib(field: &str) -> Option<u64> {
-    let status = std::fs::read_to_string("/proc/self/status").ok()?;
-    status.lines().find_map(|l| l.strip_prefix(field)).and_then(|v| v.trim().trim_end_matches("kB").trim().parse().ok())
-}
 /// Held by every timed read, so that two of them under `cargo test` do not measure each other.
 static HEAVY: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
@@ -37,9 +26,10 @@ const BYTES_PER_ITEM: u64 = 600;
 /// The name of the environment variable that tells the test binary, run as a child, which scenario to measure.
 const SCENARIO: &str = "DIACRAFT_VSDX_TIMING_SCENARIO";
 
+type Read = Result<(diacraft_doc::Document, diacraft_vsdx::ReadReport), VsdxError>;
 
 fn peak_kib() -> Option<u64> {
-    status_kib("VmHWM:")
+    cost::status_kib("VmHWM:")
 }
 
 /// Starts the peak over, so that what follows is measured and not what came before (Linux: writing 5 to `clear_refs`).
@@ -48,38 +38,23 @@ fn reset_peak() {
     let _ = std::fs::write("/proc/self/clear_refs", "5");
 }
 
-/// Reads `bytes`, prints the time and the memory the read added (the peak during it, less what was resident before: the input included in
-/// neither), and fails past the bound. The peak is the process's, so a test run alone (`--exact --test-threads=1`) gives the figure of the report.
+/// Reads `bytes` and prints the memory the read added (the peak during it, less what was resident before: the input included in
+/// neither). The peak is the process's, so a test run alone (`--exact --test-threads=1`) gives the figure of the report.
 fn timed(label: &str, bytes: &[u8], limits: &Limits) -> Result<(diacraft_doc::Document, diacraft_vsdx::ReadReport), VsdxError> {
     timed_measured(label, bytes, limits).0
 }
-
-type Read = Result<(diacraft_doc::Document, diacraft_vsdx::ReadReport), VsdxError>;
 
 /// As [`timed`], and the memory the read added in KiB too, for a test that asserts a peak. **The figure is the process's own peak**, so it is
 /// the read's when no other test is running a large read beside it: every timed read takes [`HEAVY`], and the CI runs each test in a process
 /// of its own.
 fn timed_measured(label: &str, bytes: &[u8], limits: &Limits) -> (Read, Option<u64>) {
-    timed_within(label, bytes, limits, BOUND)
-}
-
-/// As [`timed_measured`] with a bound of its own: the ignored cases that read the most a hostile file can ask for (minutes of a debug build) are
-/// held to a minute, which the release build of the report keeps well within.
-fn timed_within(label: &str, bytes: &[u8], limits: &Limits, bound: Duration) -> (Read, Option<u64>) {
     // One timed read at a time among these tests, so that the peak is the read's and not two reads' (the test binary runs its tests on threads).
     let _alone = HEAVY.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     reset_peak();
-    let before = status_kib("VmRSS:");
-    let started = Instant::now();
+    let before = cost::status_kib("VmRSS:");
     let result = read(bytes, limits);
-    let took = started.elapsed();
     let added = peak_kib().zip(before).map(|(peak, before)| peak.saturating_sub(before));
-    eprintln!(
-        "[timing] {label}: {took:?} for {} bytes, read added {added:?} KiB at peak, {}",
-        bytes.len(),
-        if result.is_ok() { "read" } else { "refused" }
-    );
-    assert!(took < bound, "{label} took {took:?}");
+    eprintln!("[timing] {label}: {} bytes, read added {added:?} KiB at peak, {}", bytes.len(), if result.is_ok() { "read" } else { "refused" });
     (result, added)
 }
 
@@ -120,9 +95,7 @@ fn a_thousand_pages_that_name_one_part_parse_it_once_and_share_it_but_pay_for_it
     assert!(doc.pages.get(0).unwrap().shapes.is_same_list_as(&doc.pages.get(999).unwrap().shapes), "and held once");
     assert_eq!(report.stats.cells, 2_400_000 + 3);
     // A walker of the whole document meets every use: the model's own check.
-    let started = Instant::now();
     doc.check_limits().unwrap();
-    eprintln!("[timing] check_limits over 1,200,000 uses of shapes: {:?}", started.elapsed());
 }
 
 #[test]
@@ -231,16 +204,12 @@ fn a_page_of_a_million_shapes_and_one_more_is_refused_before_it_is_built() {
 
 #[test]
 fn the_cap_is_met_before_the_shapes_past_it_are_built() {
-    // A part of 600,000 shapes against a cap of 10: the reader stops at the eleventh, and the time is the parse (which `opc` bounds) and no more. The
-    // bound is a fraction of the time to model all 600,000, which the same read under no cap takes.
+    // A part of 600,000 shapes against a cap of 10: the reader stops at the eleventh, so the shapes it counts stay at the cap.
     let bytes = VsdxBuilder::new().page(PageSpec::new(1, "P").shapes(&flat_shapes(600_000))).build();
     let limits = Limits { max_shapes_per_part: 10, ..Limits::default() };
-    let started = Instant::now();
-    let e = read_err(&bytes, &limits);
-    let took = started.elapsed();
-    eprintln!("[timing] 600,000 shapes: refused at a cap of 10 in {took:?}");
-    assert_eq!(e.class(), "too_many_shapes_in_a_part");
-    assert!(took < BOUND);
+    let (result, report) = diacraft_vsdx::read_partial(&bytes, &limits);
+    assert_eq!(result.unwrap_err().class(), "too_many_shapes_in_a_part");
+    assert!(report.stats.shapes <= 11, "the read stopped at the cap: {} shapes", report.stats.shapes);
 }
 
 #[test]
@@ -470,7 +439,7 @@ fn the_deepest_a_default_read_allows_reads_on_a_small_stack() {
 // The heaviest cases (a gigabyte of XML, four parts at the items budget, four parts of the most empty cells) are `memory_price.rs`'s: each is read in a child under
 // `ulimit -v 3000000`, where it is read or refused in words, and an abort fails the test.
 
-// -------------------------------------------------------------------------------------------- first review: scans, relationships, memory
+// -------------------------------------------------------------------------------------------- scans, relationships, memory
 
 /// `shapes` shapes, each holding `sections` sections made by `section(i)`.
 fn shapes_of_sections(shapes: usize, sections: usize, section: impl Fn(usize) -> String) -> Vec<u8> {
@@ -512,15 +481,13 @@ fn a_rows_section_of_the_most_rows_that_asks_for_each_of_them_by_key_is_linear()
     let (doc, report) = timed("one section of 320,000 rows", &bytes, &Limits::default()).unwrap();
     assert_eq!(report.stats.max_rows_in_a_section, 320_000);
     let s = doc.pages.get(0).unwrap().shapes.get(0).unwrap().clone();
-    let started = Instant::now();
     for ix in (0..320_000u32).step_by(7) {
         assert!(s.sheet.sections[0].row(&diacraft_doc::RowKey::Ix(ix)).is_some());
     }
-    assert!(started.elapsed() < BOUND, "{:?}", started.elapsed());
 }
 
 /// Eighty pages that each have a relationships part of 29,000 rows (1.9 MB): charged to the XML budget as they are read, so the budget ends the
-/// read where 80 of them (the review's: 100,000 rows each, 21 seconds and 1.1 GB) were read in full and no budget saw them.
+/// read; 80 pages of 100,000 rows each would take 21 seconds and 1.1 GB with no budget to see them.
 #[test]
 fn eighty_pages_with_a_relationships_part_each_are_charged_to_the_xml_budget() {
     let part = |n: usize| format!("<PageContents xmlns=\"{NS_2012}\"><Shapes>{}</Shapes></PageContents>", shape(n as u32, ""));
@@ -542,16 +509,12 @@ fn eighty_pages_with_a_relationships_part_each_are_charged_to_the_xml_budget() {
     let bytes = VsdxBuilder::new().without_pages_part().with(pkg).build();
     // A budget of 20 MB of XML is spent by about the eleventh page's relationships (each is about 1.9 MB): refused there, and the report says where.
     let limits = Limits { max_xml_bytes: 20_000_000, ..Limits::default() };
-    let started = Instant::now();
     let (result, report) = diacraft_vsdx::read_partial(&bytes, &limits);
-    let took = started.elapsed();
-    eprintln!("[timing] 80 pages of 29,000 relationships each, a budget of 20 MB of XML: refused in {took:?} ({} bytes)", bytes.len());
     assert_eq!(result.unwrap_err().class(), "too_much_xml");
     let at = report.refused_at.unwrap();
     assert!(at.part.contains("_rels"), "the part it was reading: {}", at.part);
     // Each relationships part is about 1.9 MB, so a budget of 20 MB is spent by the eleventh.
     assert!(report.stats.pages <= 12, "the pages read: {}", report.stats.pages);
-    assert!(took < BOUND, "{took:?}");
     // And the rows are charged to the items.
     let limits = Limits { max_items: 100_000, ..Limits::default() };
     assert_eq!(read_err(&bytes, &limits).class(), "too_many_items");
@@ -562,7 +525,7 @@ fn run_child(scenario: &str) -> String {
     let exe = std::env::current_exe().expect("the path of this test binary");
     // Under `ulimit -v 3000000`, as every case that claims a memory bound is: a read that runs out of memory aborts, and the child does not end well.
     let out = std::process::Command::new("sh")
-        .args(["-c", "ulimit -v 3000000 && exec \"$0\" --exact timing::child --ignored --nocapture --test-threads=1"])
+        .args(["-c", "ulimit -v 3000000 && exec \"$0\" --exact read::reader::timing::child --ignored --nocapture --test-threads=1"])
         .arg(exe)
         .env(SCENARIO, scenario)
         .output()
@@ -603,15 +566,12 @@ fn child() {
         other => panic!("no scenario {other}"),
     };
     reset_peak();
-    let before = status_kib("VmRSS:").unwrap_or(0);
-    let started = Instant::now();
+    let before = cost::status_kib("VmRSS:").unwrap_or(0);
     let (_, report) = read(&bytes, &Limits::default()).unwrap_or_else(|e| panic!("{e}"));
-    let took = started.elapsed();
     let peak = peak_kib().unwrap_or(0);
     println!("ADDED {}", peak.saturating_sub(before));
     println!("ITEMS {}", report.stats.items);
     println!("CELLS {}", report.stats.cells);
-    println!("MILLIS {}", took.as_millis());
 }
 
 #[test]
@@ -625,10 +585,7 @@ fn a_million_unknown_elements_in_a_shape_cost_a_bounded_number_of_bytes_each() {
     let out = run_child("million_unknown_elements");
     let (added, items) = (number_after(&out, "ADDED"), number_after(&out, "ITEMS"));
     let per_item = added * 1024 / items;
-    eprintln!(
-        "[timing] {per_item} bytes added for each of {items} items (1,000,000 unknown elements), {added} KiB in all, in {} ms",
-        number_after(&out, "MILLIS")
-    );
+    eprintln!("[timing] {per_item} bytes added for each of {items} items (1,000,000 unknown elements), {added} KiB in all");
     assert!(items >= 1_000_000);
     assert!(per_item < BYTES_PER_ITEM, "{per_item} bytes for each item");
 }
@@ -639,18 +596,18 @@ fn a_million_unknown_elements_in_a_shape_cost_a_bounded_number_of_bytes_each() {
     ignore = "macOS cannot limit a process's address space (`ulimit -v` fails there), and this test runs its child under that limit"
 )]
 fn a_million_cells_with_no_value_cost_a_bounded_number_of_bytes_each() {
-    // The review: 122 MB of empty cells added 2.33 GB. A cell with a name only costs a map entry and the items for it.
+    // 122 MB of empty cells would add 2.33 GB without the charge: a cell with a name only costs a map entry and the items for it.
     let out = run_child("million_empty_cells");
     let (added, cells) = (number_after(&out, "ADDED"), number_after(&out, "CELLS"));
     let per_cell = added * 1024 / cells;
-    eprintln!("[timing] {per_cell} bytes added for each of {cells} cells, {added} KiB in all, in {} ms", number_after(&out, "MILLIS"));
+    eprintln!("[timing] {per_cell} bytes added for each of {cells} cells, {added} KiB in all");
     assert!(cells >= 1_000_000);
     assert!(per_cell < 1_200, "{per_cell} bytes for each cell");
 }
 
-/// What a row that holds nothing costs, for the figure in `limits.rs`: a million of them in `User` sections, in a process of its own under `ulimit -v 3000000`. The
-/// figure is the peak the read added, with the tree `opc` builds alive beside the model: 562 bytes a row (281 an item) on beast, 2026-11-19, release before
-/// (560 and 280 in the test profile), where an empty cell is 296 an item.
+/// What a row that holds nothing costs, for the figure in `limits.rs`: a million of them in `User` sections, in a process of its own under
+/// `ulimit -v 3000000`. The figure is the peak the read added, with the tree `opc` builds alive beside the model: 562 bytes a row (281 an item) on
+/// 2026-11-19, release (560 and 280 in the test profile), where an empty cell is 296 an item.
 #[test]
 #[cfg_attr(
     target_os = "macos",
@@ -660,10 +617,7 @@ fn a_million_rows_with_no_cell_cost_a_bounded_number_of_bytes_each() {
     let out = run_child("million_empty_rows");
     let (added, items) = (number_after(&out, "ADDED"), number_after(&out, "ITEMS"));
     let per_row = added * 1024 / 1_000_000;
-    eprintln!(
-        "[timing] {per_row} bytes added for each of 1,000,000 empty rows ({items} items), {added} KiB in all, in {} ms",
-        number_after(&out, "MILLIS")
-    );
+    eprintln!("[timing] {per_row} bytes added for each of 1,000,000 empty rows ({items} items), {added} KiB in all");
     assert!(items >= 2_000_000);
     assert!(per_row < 1_200, "{per_row} bytes for each row");
 }

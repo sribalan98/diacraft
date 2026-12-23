@@ -1,6 +1,34 @@
 //! Every vector of the batch, as data. An expected number is computed from the angle in the vector, so that the
 //! row says what it expects; the "page" values the spec prints to four digits are the same numbers.
 
+use crate::{E, check_table, eval, mismatch};
+
+const TABLE: &str = include_str!("trig.tsv");
+
+fn leak(s: &str) -> &'static str {
+    Box::leak(s.to_owned().into_boxed_str())
+}
+
+fn vectors(case: &str) -> Vec<(&'static str, &'static str, E)> {
+    diacraft_testkit_base::tsv::rows(TABLE)
+        .into_iter()
+        .filter(|r| r.get("case") == case)
+        .map(|r| {
+            let formula = leak(r.get("formula"));
+            let expected = match r.get("result") {
+                "n" => E::N(r.f64("number")),
+                "u" => E::U(r.f64("number"), diacraft_units::parse_unit(r.get("unit")).unwrap()),
+                "err" => E::Err(diacraft_calc::CellError::from_text(r.get("text")).unwrap()),
+                other => panic!("trig.tsv: unknown result {other:?}"),
+            };
+            (leak(r.id()), formula, expected)
+        })
+        .collect()
+}
+
+#[test]
+fn all_vectors() {
+    check_table(&vectors("all_vectors"));
 }
 
 #[test]
@@ -19,6 +47,7 @@ fn special_angles_are_not_snapped() {
 
 #[test]
 fn inverse_functions() {
+    check_table(&vectors("inverse_functions"));
     // The printed number: 0.5070985 stored, and 29.0546 degrees shown.
     let v = eval("ATAN2(1.25,2.25)");
     let diacraft_calc::Value::Number(q) = v else { panic!() };
@@ -28,6 +57,12 @@ fn inverse_functions() {
 
 #[test]
 fn ang360_units_and_ranges() {
+    check_table(&vectors("ang360_units_and_ranges"));
+}
+
+#[test]
+fn the_sine_family() {
+    check_table(&vectors("the_sine_family"));
     // The spec's printed values, to the digits it prints.
     let printed = |f: &str, want: f64| {
         let diacraft_calc::Value::Number(q) = eval(f) else { panic!("{f}") };
@@ -40,6 +75,7 @@ fn ang360_units_and_ranges() {
     printed("TANH(-45 deg)", -0.6558);
 }
 
+/// A finite number above 1E+15 and no error.
 #[test]
 fn tan_at_a_quarter_turn_is_finite_and_huge() {
     let v = eval("TAN(90 deg)");
@@ -49,3 +85,6 @@ fn tan_at_a_quarter_turn_is_finite_and_huge() {
 
 #[test]
 fn deg_and_rad() {
+    check_table(&vectors("deg_and_rad"));
+    let _ = mismatch;
+}

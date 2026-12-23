@@ -1,7 +1,6 @@
 //! The registration of families, through the commands a person and a program use, on the shipped catalogue with the family of the tests' own beside it
 //! (`synthetic::registry`): metadata that makes no identity, folders that open one stencil twice, aliases, the default Quick Shapes against a saved choice, memberships, long ids and the
 //! finisher.
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -16,7 +15,6 @@ use super::synthetic::registry::{
 use super::{MAX_SECTIONS, MasterSpec, Units, build_master_in, find_master, find_master_in, find_stencil, quick, stencils, tree, work};
 use crate::Session;
 
-fn session() -> Session {
 // ---- a default size held in a `User` row, on a scaled page -------------------------------------------------------------------------------
 
 /// The nominal size in inches of each master that holds default size rows, on a US and on a metric page.
@@ -29,45 +27,46 @@ const DEFAULTS: [(&str, [(f64, f64); 2]); 3] = [
 /// The drawing scales, as drawing units to a paper unit, and the factor each gives a length that keeps its size on paper: 1 within the range of eight.
 const SCALES: [(f64, f64); 5] = [(1.0, 1.0), (2.0, 1.0), (20.0, 20.0), (100.0, 100.0), (0.05, 0.05)];
 
+pub(super) fn session() -> Session {
     let mut s = Session::new();
     // US units: a blank drawing takes the system's measurement region, and these tests read a page measured in inches.
     s.execute("file.new", &json!({"units": "us"})).unwrap();
     s
 }
 
-fn run(s: &mut Session, command: &str, params: Value) -> Value {
+pub(super) fn run(s: &mut Session, command: &str, params: Value) -> Value {
     s.execute(command, &params).unwrap_or_else(|e| panic!("{command} {params}: {e}"))
 }
 
-fn page(s: &Session) -> u32 {
+pub(super) fn page(s: &Session) -> u32 {
     s.document().unwrap().pages.iter().next().unwrap().id
 }
 
-fn metric(s: &mut Session, page: u32) {
+pub(super) fn metric(s: &mut Session, page: u32) {
     run(s, "page.scale", json!({"page": page, "paper": 1, "paper_unit": "mm", "drawing": 1, "drawing_unit": "mm"}));
 }
 
-fn drop(s: &mut Session, params: Value) -> Value {
+pub(super) fn drop(s: &mut Session, params: Value) -> Value {
     run(s, "shape.drop", params)
 }
 
-fn id_of(answer: &Value) -> u32 {
+pub(super) fn id_of(answer: &Value) -> u32 {
     u32::try_from(answer["id"].as_u64().unwrap()).unwrap()
 }
 
-fn number(v: &Value) -> f64 {
+pub(super) fn number(v: &Value) -> f64 {
     v.as_f64().or_else(|| v.as_str().and_then(|t| t.parse().ok())).unwrap_or_else(|| panic!("no number in {v}"))
 }
 
 /// A cell of a shape as `sheet.cell` answers it, its number in inches.
-fn inches(s: &mut Session, id: u32, cell: &str) -> f64 {
+pub(super) fn inches(s: &mut Session, id: u32, cell: &str) -> f64 {
     let page = page(s);
     let answer = run(s, "sheet.cell", json!({"id": id, "page": page, "cell": cell}));
     let shown = number(&answer["value"]);
     if answer["unit"] == "MM" { shown / 25.4 } else { shown }
 }
 
-fn near(a: f64, b: f64) -> bool {
+pub(super) fn near(a: f64, b: f64) -> bool {
     (a - b).abs() < 1e-9
 }
 
@@ -79,17 +78,17 @@ fn entry(listing: &Value, id: &str) -> Value {
     found[0].clone()
 }
 
-fn open(s: &mut Session, id: &str) -> Value {
+pub(super) fn open(s: &mut Session, id: &str) -> Value {
     run(s, "stencil.open", json!({"id": id}));
     let listing = run(s, "stencil.list", json!({}));
     entry(&listing, id)
 }
 
-fn master_entry(stencil: &Value, id: &str) -> Value {
+pub(super) fn master_entry(stencil: &Value, id: &str) -> Value {
     stencil["masters"].as_array().unwrap().iter().find(|m| m["id"] == id).unwrap_or_else(|| panic!("{id} in {stencil}")).clone()
 }
 
-fn spec(id: &str) -> &'static MasterSpec {
+pub(super) fn spec(id: &str) -> &'static MasterSpec {
     find_master(id).unwrap_or_else(|| panic!("{id}"))
 }
 
@@ -115,7 +114,6 @@ fn found(s: &mut Session, text: &str) -> BTreeMap<String, Vec<String>> {
 // ---- a second master with known rows and one observed size -----------------------------------------------------------------------------
 
 #[test]
-fn a_master_with_known_rows_and_one_observed_size_keeps_one_identity_and_one_size_on_every_page() {
 fn only_two_sizes_that_are_variants_make_identities_in_the_shipped_catalogue() {
     for master in stencils().iter().flat_map(|s| s.masters()) {
         let expected = if master.has_unit_sizes() { 2 } else { 1 };
@@ -127,8 +125,8 @@ fn only_two_sizes_that_are_variants_make_identities_in_the_shipped_catalogue() {
     // The Decision has the variants of its two units.
     assert!(spec("decision").has_unit_sizes());
     // The General batch: its variants are exactly its masters whose specs record a US size beside the metric one.
-    let evidence = super::family_general::us_evidence();
-    let general: BTreeSet<&str> = super::family_general::own_ids().filter(|id| spec(id).has_unit_sizes()).collect();
+    let evidence = super::family_general::fixtures::us_evidence();
+    let general: BTreeSet<&str> = super::family_general::fixtures::own_ids().filter(|id| spec(id).has_unit_sizes()).collect();
     assert_eq!(general, evidence);
     assert_eq!(evidence.len(), 46);
     // A master with a metric reading alone has no variants: the Pentagon, which has the identity of the ordinal it writes alone (72, `meta/renewed.rs`).
@@ -211,7 +209,6 @@ fn a_default_size_a_person_types_stands_and_the_scale_survives_every_file() {
 }
 
 #[test]
-fn a_group_the_finisher_makes_drops_as_a_group_at_the_size_of_the_pages_units() {
 fn a_connector_with_two_lengths_drops_at_the_length_of_the_pages_units() {
     let _installed = registry::install();
     let mut s = session();
@@ -506,8 +503,4 @@ fn ids_up_to_the_key_budget_resolve_everywhere_and_persist_and_a_longer_key_name
         assert!(kept.contains(&long_id(bytes)), "{bytes}: {kept:?}");
     }
     std::fs::remove_dir_all(&dir).unwrap();
-}
-
-#[test]
-fn a_family_adds_nothing_to_the_cost_of_a_list_and_a_lookup_reads_one_table() {
 }

@@ -1,3 +1,11 @@
+//! Tier 3, a stale link to a master.
+//!
+//! An instance of a master holds only what differs from the master, and the rest is inherited: its geometry, its shape data (the `Prop` rows) and its
+//! user rows (the `User` rows). When another program edits the outline the master gave the shape, **the link is stale** (`ext::tier3::judge` takes it
+//! out), and the data was never in the markup. So **a stale link keeps the shape's own copies of the inherited shape data and user rows**: each
+//! `Prop` and `User` row of the master's counterpart that the shape does not hold itself is copied onto it. When the master is gone (a LibreOffice
+//! save drops DiaCraft's document file), the shape keeps what it holds. **Work**: one walk of each page that has a stale link, the
+//! shapes found by an index of the links by `ID`, the masters by an index made once, and each master's shapes by a map of their `ID`s made once.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -6,11 +14,12 @@ use diacraft_doc::{Document, Master, Row, Section, Shape};
 
 use crate::error::OdgError;
 use crate::index::ShapeIndex;
+use crate::read::Reader;
 
 use crate::ext::tier3::INHERITED_SECTIONS;
 use crate::index::MasterLink;
 
-/// What a shape with a stale link is linked to in the master.
+/// What a shape with a link is linked to in the master.
 enum Counterpart {
     /// The master's one live top-level shape (the shape is an instance).
     Single,
@@ -18,17 +27,37 @@ enum Counterpart {
     Member(u32),
 }
 
-/// A shape with a stale link: where it is, the master it was an instance of or a member of, and the shape of the master it stands for.
-struct Hit {
-    path: Vec<usize>,
-    master: Option<u32>,
+/// A shape with a link to a master (a stale one here): where it is, the master it is an instance of or a member of, and the shape of the master it stands for.
+pub(super) struct Hit {
+    pub path: Vec<usize>,
+    pub master: Option<u32>,
     counterpart: Counterpart,
 }
+
+/// The shapes of each master by `ID`, by the master's `ID`, made as they are asked for.
+pub(super) type ShapeMaps<'m> = HashMap<u32, HashMap<u32, &'m Shape>>;
 
 /// The rows of the inherited sections of a master's shape, by the section's name.
 type Rows = Vec<(&'static str, Vec<Arc<Row>>)>;
 
+impl Hit {
+    /// The shape of `master` the shape stands for.
+    pub(super) fn source<'m>(&self, r: &mut Reader, master: &'m Master, maps: &mut ShapeMaps<'m>) -> Result<Option<&'m Shape>, OdgError> {
+        match self.counterpart {
+            Counterpart::Single => single_shape(r, master),
+            Counterpart::Member(wanted) => {
+                let map = match maps.entry(master.id) {
+                    std::collections::hash_map::Entry::Occupied(held) => held.into_mut(),
+                    std::collections::hash_map::Entry::Vacant(free) => free.insert(ids_of(r, master)?),
+                };
+                Ok(map.get(&wanted).copied())
+            }
+        }
+    }
+}
+
 /// Gives each shape whose link to a master was stale and left out its own copies of the rows it inherited (see the module documentation).
+pub(in crate::read) fn keep_copies(r: &mut Reader, doc: &mut Document, index: &ShapeIndex) -> Result<(), OdgError> {
     let mut masters: Option<HashMap<u32, usize>> = None;
     for at in 0..index.pages() {
         let Some(held) = index.page(at) else { continue };
@@ -51,7 +80,7 @@ type Rows = Vec<(&'static str, Vec<Arc<Row>>)>;
             continue;
         }
         let mut copies: Vec<(Vec<usize>, Rows)> = Vec::new();
-        let mut shape_maps: HashMap<u32, HashMap<u32, &Shape>> = HashMap::new();
+        let mut shape_maps = ShapeMaps::new();
         for hit in &found {
             let Some(&mi) = hit.master.and_then(|m| by_id.get(&m)) else {
                 r.warn_counted("diacraft_stale_link_without_master", 1, || {
@@ -60,17 +89,7 @@ type Rows = Vec<(&'static str, Vec<Arc<Row>>)>;
                 continue;
             };
             let Some(master) = doc.masters.get(mi) else { continue };
-            let counterpart = match hit.counterpart {
-                Counterpart::Single => single_shape(r, master)?,
-                Counterpart::Member(wanted) => {
-                    let map = match shape_maps.entry(master.id) {
-                        std::collections::hash_map::Entry::Occupied(held) => held.into_mut(),
-                        std::collections::hash_map::Entry::Vacant(free) => free.insert(ids_of(r, master)?),
-                    };
-                    map.get(&wanted).copied()
-                }
-            };
-            let Some(source) = counterpart else { continue };
+            let Some(source) = hit.source(r, master, &mut shape_maps)? else { continue };
             copies.push((hit.path.clone(), inherited_rows(r, source)?));
         }
         let Some(page) = doc.pages.get_mut(at) else { continue };
@@ -83,7 +102,7 @@ type Rows = Vec<(&'static str, Vec<Arc<Row>>)>;
 }
 
 /// The shapes of a page whose `ID` is in `links`, with the path to each: one walk, the visits charged, a stack of its own.
-fn find(r: &mut Reader, shapes: &diacraft_doc::ShapeList, links: &HashMap<u32, MasterLink>) -> Result<Vec<Hit>, OdgError> {
+pub(super) fn find(r: &mut Reader, shapes: &diacraft_doc::ShapeList, links: &HashMap<u32, MasterLink>) -> Result<Vec<Hit>, OdgError> {
     let mut out: Vec<Hit> = Vec::new();
     // Each entry: the shape, its path, and the master of the nearest instance above it (a member's link is to that master).
     let mut stack: Vec<(&Shape, Vec<usize>, Option<u32>)> = Vec::new();
@@ -180,7 +199,7 @@ fn put_rows(r: &mut Reader, shapes: &mut diacraft_doc::ShapeList, path: &[usize]
 }
 
 /// The shape at `path` in `shapes`, mutably.
-fn shape_at<'s>(shapes: &'s mut diacraft_doc::ShapeList, path: &[usize]) -> Option<&'s mut Shape> {
+pub(super) fn shape_at<'s>(shapes: &'s mut diacraft_doc::ShapeList, path: &[usize]) -> Option<&'s mut Shape> {
     let (first, rest) = path.split_first()?;
     let mut shape = Arc::make_mut(shapes.get_mut(*first)?);
     for i in rest {
@@ -190,3 +209,5 @@ fn shape_at<'s>(shapes: &'s mut diacraft_doc::ShapeList, path: &[usize]) -> Opti
 }
 
 #[cfg(test)]
+#[path = "../../../../../unit-tests/crates/odg/src/read/kept/links/tests.rs"]
+mod tests;

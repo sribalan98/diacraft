@@ -12,13 +12,13 @@ use diacraft_ui_egui::shortcuts::KeyTaker;
 use eframe::App;
 use egui::accesskit::Role;
 use egui::os::OperatingSystem;
-use egui::{Event, Key, Modifiers, Pos2};
+use egui::{Event, Key, Modifiers, Pos2, Rect};
 use egui_kittest::kittest::{NodeT, Queryable};
 use serde_json::{Value, json};
 
-use crate::editing::{click_at, edit_window_with, key, legacy_drop, shape_ids, three_shapes, type_text};
-use crate::keytips::{alt_tap, linux_window, linux_window_with, typed};
-use crate::sheet_window::sheet;
+use crate::edit::text::editing::{click_at, edit_window_with, key, legacy_drop, shape_ids, three_shapes, type_text};
+use crate::ribbon::keytips::{alt_tap, linux_window, linux_window_with, typed};
+use crate::sheet::sheet_window::sheet;
 use crate::support::{Rest, TempDir, Window, click, run_command};
 
 const WIDE: [f32; 2] = [1280.0, 800.0];
@@ -668,6 +668,107 @@ fn window_search_answers_the_rows_and_runs_one() {
     assert!(refused.contains("row"), "{refused}");
 }
 
+/// A program that runs the row of a command that asks a person for a file is refused in words, as the command itself refuses a program's call.
+#[test]
+fn a_program_that_runs_the_row_of_open_stencil_is_refused() {
+    let (mut w, _) = rectangle();
+    let answer = w.state_mut().execute("window.search", &json!({"query": "open stencil"})).unwrap();
+    w.rest();
+    let row = answer["rows"].as_array().unwrap().iter().position(|r| r["id"] == "shapes.openStencil").expect("Open Stencil is listed");
+    let answer = w.state_mut().execute("window.search", &json!({ "run": row }));
+    w.rest();
+    assert!(answer.is_err(), "nothing was opened, and the answer says it ran: {answer:?}");
+}
+
+/// Every row of a command that asks a person for a file is refused with its words and changes nothing; a row that needs no file still runs.
+#[test]
+fn a_program_that_runs_rows_that_ask_for_a_file_is_refused() {
+    let mut w = edit_window_with(WIDE, |app: DiacraftApp| app.with_export_picker(Arc::new(|_| None)));
+    w.ctx.set_os(OperatingSystem::Nix);
+    w.rest();
+    let id = legacy_drop(&mut w, "rectangle", 4.0, 5.0);
+    w.state_mut().select(&[id]);
+    w.rest();
+    for (words, id) in [
+        ("open stencil", "shapes.openStencil"),
+        ("organization data import", "OrgChartDataImport"),
+        ("export picture", "ExportPicture"),
+        ("insert pictures", "PictureInsertFromFile"),
+    ] {
+        let answer = w.state_mut().execute("window.search", &json!({"query": words})).unwrap();
+        w.rest();
+        let rows = answer["rows"].as_array().unwrap();
+        let row = rows.iter().position(|r| r["id"] == id).unwrap_or_else(|| panic!("{id} is listed for {words:?}: {rows:?}"));
+        assert_eq!(rows[row]["enabled"], true, "{id} can run: {}", rows[row]);
+        let before = (revision(&w), w.state().notice().map(str::to_owned), query(&w), is_open(&w));
+        let refused = w.state_mut().execute("window.search", &json!({"run": row})).unwrap_err().to_string();
+        w.rest();
+        assert!(refused.contains("asks for a file"), "{id}: {refused}");
+        assert_eq!((revision(&w), w.state().notice().map(str::to_owned), query(&w), is_open(&w)), before, "{id}: nothing changes");
+        let empty = w.state_mut().execute("window.search", &json!({"query": ""})).unwrap();
+        w.rest();
+        assert!(empty["rows"].as_array().unwrap().iter().all(|r| r["id"] != id), "{id} was not noted as run: {empty}");
+    }
+    let answer = w.state_mut().execute("window.search", &json!({"query": "bold"})).unwrap();
+    w.rest();
+    let rows = answer["rows"].as_array().unwrap();
+    let row = rows.iter().position(|r| r["label"] == "Bold").expect("Bold is listed");
+    let before = revision(&w);
+    w.state_mut().execute("window.search", &json!({"run": row})).unwrap();
+    w.rest();
+    assert!(revision(&w) > before, "Bold ran");
+    assert!(!is_open(&w), "and the list closed");
+}
+
+// ---- the text in the box ---------------------------------------------------------------------------------------------------------------------------------------
+
+/// The rectangle of the painted text `words` inside `area`.
+fn painted_text_in(w: &Window, words: &str, area: Rect) -> Rect {
+    fn walk(shape: &egui::Shape, words: &str, area: Rect, out: &mut Vec<Rect>) {
+        match shape {
+            egui::Shape::Text(t) if t.galley.text() == words => {
+                let r = t.galley.rect.translate(t.pos.to_vec2());
+                if area.contains_rect(r) {
+                    out.push(r);
+                }
+            }
+            egui::Shape::Vec(inner) => inner.iter().for_each(|s| walk(s, words, area, out)),
+            _ => {}
+        }
+    }
+    let mut out = Vec::new();
+    for clipped in &w.output().shapes {
+        walk(&clipped.shape, words, area, &mut out);
+    }
+    assert_eq!(out.len(), 1, "`{words}` is painted once inside {area:?}: {out:?}");
+    out[0]
+}
+
+/// How far the middle of the painted text `words` lies from the middle of the box `box_rect`, in points.
+fn text_off_middle(w: &Window, words: &str, box_rect: Rect) -> f32 {
+    painted_text_in(w, words, box_rect).center().y - box_rect.center().y
+}
+
+/// The hint stands in the middle of the box.
+#[test]
+fn the_hint_is_centred_in_the_search_box() {
+    let (mut w, _) = rectangle();
+    open_with(&mut w, "");
+    let box_rect = w.state().element("titlebar.search").unwrap().rect;
+    let off = text_off_middle(&w, "Search", box_rect);
+    assert!(off.abs() <= 1.0, "the hint is {off} points off the middle of the box");
+}
+
+/// Typed words stand in the middle of the box.
+#[test]
+fn typed_words_are_centred_in_the_search_box() {
+    let (mut w, _) = rectangle();
+    open_with(&mut w, "zzqx");
+    let box_rect = w.state().element("titlebar.search").unwrap().rect;
+    let off = text_off_middle(&w, "zzqx", box_rect);
+    assert!(off.abs() <= 1.0, "the typed words are {off} points off the middle of the box");
+}
+
 // ---- the pictures a person looks at -----------------------------------------------------------------------------------------------------------------------------
 
 /// Pictures of the closed bar, the list for "group" (a menu row, and the list at its side), the same row greyed with nothing selected, the help row, and a narrow window's magnifier and
@@ -675,7 +776,7 @@ fn window_search_answers_the_rows_and_runs_one() {
 #[test]
 #[ignore = "writes pictures of the search box to HELPSEARCH_DUMP, for a person to look at"]
 fn a_look_at_the_search() {
-    use crate::stencils::{Textures, paint, save_png};
+    use crate::stencils::stencils::{Textures, paint, save_png};
     let dir = std::path::PathBuf::from(std::env::var_os("HELPSEARCH_DUMP").expect("HELPSEARCH_DUMP names the folder to write to"));
     for theme in ["light", "dark"] {
         let textures = Textures::default();

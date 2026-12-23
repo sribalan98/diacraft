@@ -4,10 +4,12 @@
 //! cells to the rows of the window's spec (for the order of the sections, R12 for the order of the cells, R14 for what a shape inserts).
 
 use std::collections::BTreeSet;
+use std::sync::LazyLock;
 
+use diacraft_doc::test_support::{section_for_spelling, section_rules};
 use diacraft_doc::{
     DISPLAY_ORDER, Owner, SECTION_SPELLINGS, SectionKind, ShapeRef, SheetKind, SheetRef, display_group, display_section, ix_to_row_number,
-    next_row_number, row_number_to_ix, section_for_spelling, section_rules, section_spelling,
+    next_row_number, row_number_to_ix, section_spelling,
 };
 use proptest::prelude::*;
 
@@ -91,19 +93,32 @@ const R4_PAGE: &[&str] = &[
 /// What a style's sheet shows of the groups of a shape, in order, after Style Properties (a project rule: first).
 const R5_STYLE: &[&str] = &["Style Properties", "Miscellaneous", "Group Properties", "Line Format", "Fill Format", "Character", "Paragraph", "Tabs"];
 
+// ---- the order of the cells of a section -----------------------------------------------------------------------------------
+
+const TABLE: &str = include_str!("display.tsv");
 
 /// The cells a section lists first, in the order the window lays them out, by the name a file gives each (the titles `Ask` and `Tip` are the
 /// cells `Verify` and `Prompt`, and `X Dynamics` and `X Behavior` are `XDyn` and `XCon`). A cell R12 does not name follows these, in the index's order
 /// (`catalogue_spec.rs` checks that). Shape Transform fills its three columns down; Geometry shows its five own cells above the columns X, Y, A to E.
-pub const R12_FIRST: &[(&str, &[&str])] = &[
-    ("Shape Transform", &["Width", "Height", "Angle", "PinX", "PinY", "LocPinX", "LocPinY", "FlipX", "FlipY", "ResizeMode"]),
-    ("Geometry", &["NoFill", "NoLine", "NoShow", "NoSnap", "NoQuickDrag", "X", "Y", "A", "B", "C", "D", "E"]),
-    ("Shape Data", &["Label", "Prompt", "Type", "Format", "Value", "SortKey", "Invisible", "Verify", "LangID", "Calendar"]),
-    ("User-defined Cells", &["Value", "Prompt"]),
-    ("Controls", &["X", "Y", "XDyn", "YDyn", "XCon", "YCon", "CanGlue", "Prompt"]),
-    ("Actions", &["Action", "Menu", "TagName", "ButtonFace", "SortKey", "Checked", "Disabled", "ReadOnly", "Invisible", "BeginGroup", "FlyoutChild"]),
-    ("Text Fields", &["Format", "Value", "Calendar", "ObjectKind"]),
-];
+pub static R12_FIRST: LazyLock<Vec<(&'static str, &'static [&'static str])>> = LazyLock::new(|| {
+    rows_for("r12_first")
+        .iter()
+        .map(|row| {
+            let label = leaked(row.get("name"));
+            let cells: Vec<&'static str> = row.get("value").split_whitespace().map(leaked).collect();
+            let cells: &'static [&'static str] = Box::leak(cells.into_boxed_slice());
+            (label, cells)
+        })
+        .collect()
+});
+
+fn rows_for(case: &str) -> Vec<diacraft_testkit_base::tsv::Row> {
+    diacraft_testkit_base::tsv::rows(TABLE).into_iter().filter(|row| row.get("case") == case).collect()
+}
+
+fn leaked(text: &str) -> &'static str {
+    Box::leak(text.to_owned().into_boxed_str())
+}
 
 // ---- the display group of a cell ------------------------------------------------------------------------------------------
 
@@ -262,7 +277,6 @@ fn every_section_is_in_the_order_once() {
     }
 }
 
-// ---- the order of the cells of a section -----------------------------------------------------------------------------------
 #[test]
 fn r12_shape_transform_starts_with_width_height_and_angle() {
     let cells = display_section("Shape Transform").expect("Shape Transform").cells;
@@ -281,7 +295,7 @@ fn r12_geometry_lists_its_own_cells_then_the_columns_x_y_and_a_to_e() {
 
 #[test]
 fn r12_a_section_of_rows_lists_its_column_titles_first() {
-    for (label, first) in R12_FIRST {
+    for (label, first) in R12_FIRST.iter() {
         let section = display_section(label).unwrap_or_else(|| panic!("{label} is not in the order"));
         assert!(section.cells.len() >= first.len(), "{label} lists fewer cells than R12 names");
         assert_eq!(&section.cells[..first.len()], *first, "{label}");
@@ -340,17 +354,13 @@ fn rows_made_by_the_text_or_owned_by_another_command_are_not_added_by_hand() {
 fn a_section_of_rows_that_takes_rows_can_be_inserted_on_the_sheets_the_design_names() {
     let shape_only = [SheetKind::Shape];
     let everywhere = [SheetKind::Shape, SheetKind::Page, SheetKind::Document, SheetKind::Style];
-    for (name, kinds) in [
-        ("Geometry", &shape_only[..]),
-        ("Connection Points", &shape_only),
-        ("Controls", &shape_only),
-        ("Scratch", &everywhere),
-        ("Shape Data", &everywhere),
-        ("User-defined Cells", &everywhere),
-        ("Hyperlinks", &everywhere),
-        ("Actions", &everywhere),
-        ("Action Tag", &everywhere),
-    ] {
+    for row in rows_for("section_rows") {
+        let name = row.get("name");
+        let kinds: &[SheetKind] = match row.get("value") {
+            "shape" => &shape_only,
+            "everywhere" => &everywhere,
+            other => panic!("display.tsv: unknown sheet kinds {other:?}"),
+        };
         let rules = section_rules(name);
         assert!(rules.rows_addable && rules.insertable && rules.deletable, "{name}");
         for kind in everywhere {
@@ -522,20 +532,8 @@ proptest! {
 
 #[test]
 fn a_section_is_spelled_in_a_reference_as_formula_language_r40_says() {
-    for (element, spelling) in [
-        ("ActionTag", "SmartTags"),
-        ("Character", "Char"),
-        ("Connection", "Connections"),
-        ("Control", "Controls"),
-        ("Field", "Fields"),
-        ("FillGradient", "FillGradientStops"),
-        ("Layer", "Layers"),
-        ("LineGradient", "LineGradientStops"),
-        ("Paragraph", "Para"),
-        ("Property", "Prop"),
-        ("Scratch", "Scratch"),
-        ("User", "User"),
-    ] {
+    for row in rows_for("spelling") {
+        let (element, spelling) = (row.get("name"), row.get("value"));
         assert_eq!(section_spelling(element), Some(spelling), "{element}");
         assert_eq!(section_for_spelling(spelling), Some(element), "{spelling}");
     }

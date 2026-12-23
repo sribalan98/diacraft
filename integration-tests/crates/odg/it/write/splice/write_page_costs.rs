@@ -2,7 +2,7 @@
 //! counting what each loop walks and never by time (`WriteWork`: edits, page steps, bytes).
 //!
 //! A drawing holds at most `diacraft_doc::MAX_PAGES` (1,000) pages: the reader refuses a file of more, so a save never writes one and a model of more is refused before the file is
-//! read. The brief's 10,000 pages are refused here; the reversal of 5,000 pages is the planning code's own test (`write::structure::tests`), which needs no file, and a whole save is
+//! read. 10,000 pages are refused here; the reversal of 5,000 pages is the planning code's own test (`write::structure::tests`), which needs no file, and a whole save is
 //! reversed at the most pages a drawing may hold.
 
 use std::sync::Arc;
@@ -11,9 +11,9 @@ use diacraft_doc::{Page, SharedVec};
 use diacraft_odg::Limits;
 use diacraft_odg::{OriginalPackage, WriteError, WriteOptions, WriteWork, Written, read, write_counted};
 
-use crate::drawing::Drawing;
-use crate::write_core::{Open, open};
-use crate::write_page_ops::{ids, names, pages_of};
+use crate::support::drawing::Drawing;
+use crate::write::plan::write_core::{Open, open};
+use crate::write::splice::write_page_ops::{ids, names, pages_of};
 
 /// A drawing of `n` empty pages `p0` to `p<n-1>`.
 fn many_pages(n: usize) -> Open {

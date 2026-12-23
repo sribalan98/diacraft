@@ -1,5 +1,5 @@
 //! The text and data half of Save As draw.io's mapping (M-OUT-TEXT, M-OUT-DATA, vectors, and the
-//! text and data parts of V38), with S-W4's HTML. The drawings are built by engine commands, saved with [`diacraft_engine::draw::save_drawio`], held to the file's text, and read
+//! text and data parts of V38), with the HTML of a label (S-W4). The drawings are built by engine commands, saved with [`diacraft_engine::draw::save_drawio_within`], held to the file's text, and read
 //! back with the draw.io reader and the engine's finish, as an opened file is.
 
 use diacraft_doc::{
@@ -11,8 +11,10 @@ use diacraft_engine::draw::{copy_diagram, shown_parts_with};
 use diacraft_testkit::build::{DocBuilder, PageBuilder, ShapeBuilder};
 use serde_json::{Value as Json, json};
 
-use crate::drawio_save_shapes::{attr, cell, key_of, reader_classes, reopen, save, style_of};
+use crate::io::formats::drawiofile::drawio_save_shapes::{attr, cell, key_of, reader_classes, reopen, save, style_of};
 use crate::{blank_session, run};
+
+const V33_KEYS: &str = "fontFamily=Arial;fontSize=12;fontColor=#000000;fontStyle=1;align=center;verticalAlign=middle;whiteSpace=wrap;spacing=0;spacingLeft=2;spacingRight=2;spacingTop=2;spacingBottom=2;";
 
 // ------------------------------------------------------------------------------------------------------------------------------------------------ the drawings and the file
 
@@ -257,8 +259,6 @@ fn v33_drawing() -> (Session, u32) {
     );
     (s, id)
 }
-
-const V33_KEYS: &str = "fontFamily=Arial;fontSize=12;fontColor=#000000;fontStyle=1;align=center;verticalAlign=middle;whiteSpace=wrap;spacing=0;spacingLeft=2;spacingRight=2;spacingTop=2;spacingBottom=2;";
 
 #[test]
 fn v33_one_bold_run_is_a_plain_label_with_the_cells_format() {

@@ -1,4 +1,4 @@
-//! Our own figures of the Maps and Charts masters, written from the words of each look in (M18) and the points
+//! Our own figures of the Maps and Charts masters, written from the words of each look (M18) and the points
 //! it records (`facts.rs`): radio masts, the stations of a network map (a square with its mark inside) and the telegraph and telephone marks. Every one of them is DiaCraft's
 //! own composition.
 

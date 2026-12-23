@@ -1,22 +1,22 @@
-//! **A custom shape with `draw:extrusion="true"` reads as the ordinary custom shape it is** (as amended,
-//! the owner's rulings (b) and Q-ODGEXTRUDE (a), 2026-12-07; the bullets on texts and flips): its outline, its listed
-//! glue points as rows 4 on, its text and its text block. It was an object DiaCraft could not draw, a placeholder called "3-D scene" with none of these. A fontwork stays such an object.
+//! **A custom shape with `draw:extrusion="true"` reads as the ordinary custom shape it is** (as amended, the
+//! bullets on texts and flips): its outline, its listed glue points as rows 4 on, its text and its
+//! text block. It is not an object DiaCraft cannot draw, a placeholder called "3-D scene" with none of these. A fontwork stays such an object.
 //!
-//! Two fixtures: a shape DiaCraft wrote (the writer's own output, whose style holds DiaCraft's data for the effect cells and whose geometry holds the extrusion gives them, since
-//!) and a shape in the form LibreOffice writes an extrusion, written here by hand.
+//! Two fixtures: a shape DiaCraft wrote (the writer's own output, whose style holds DiaCraft's data for the effect cells and whose geometry holds the extrusion gives them)
+//! and a shape in the form LibreOffice writes an extrusion, written here by hand.
 //!
-//! The effect cells that reads from the extrusion's markup are, tested in the engine (`effects_extrusion_read`).
+//! The effect cells that reads from the extrusion's markup are tested in the engine (`effects_extrusion_read`).
 
 use std::sync::Arc;
 
 use diacraft_doc::{Cell, CellName, Document, RawNode, Row, RowKey, Section, SectionKey, Shape, ShapeType, Text, TextPart, Value};
 use diacraft_odg::{Limits, ReadReport, WriteOptions, read, write_with};
 
-use crate::docfile::rebuild;
-use crate::drawing::{Drawing, cell, num, odf, page, row_cell, shape};
-use crate::model_write::blank;
-use crate::write_core::{Open, open, open_bytes, part, real, shape_mut};
-use crate::write_splice_flip::{attr, drawing, element, geometry, id_of, put, shape_named};
+use crate::ext::docfile::rebuild;
+use crate::support::drawing::{Drawing, cell, num, odf, page, row_cell, shape};
+use crate::write::model::document::model_write::blank;
+use crate::write::plan::write_core::{Open, open, open_bytes, part, real, shape_mut};
+use crate::write::plan::write_splice_flip::{attr, drawing, element, geometry, id_of, put, shape_named};
 
 /// The attributes of an extrusion as LibreOffice writes them on a `draw:enhanced-geometry` (the list, and the ones no cell takes: the origin, the rotation centre, the segments).
 const LIBREOFFICE_EXTRUSION: &str = concat!(
@@ -117,8 +117,8 @@ fn is_the_ordinary_shape(to: &Shape, from: &Shape, what: &str) {
     }
 }
 
-/// Q-ODGEXTRUDE (a): an extruded custom shape of another program's drawing reads whole, as its twin with no extrusion does, and it is no object (it was the placeholder
-/// "3-D scene").
+/// An extruded custom shape of another program's drawing reads whole, as its twin with no extrusion does, and it is no object, not the placeholder
+/// "3-D scene".
 #[test]
 fn an_extruded_custom_shape_of_another_program_reads_as_the_ordinary_custom_shape_it_is() {
     let (o, report) = open_report(drawing(&format!("{}{}", custom("E", "2cm", LIBREOFFICE_EXTRUSION), custom("F", "8cm", ""))).bytes());
@@ -315,7 +315,7 @@ fn a_shape_diacraft_wrote_with_an_extrusion_reads_back_with_its_outline_glue_poi
     assert!(!again.edited && again.bytes == o.bytes, "a save with no edit is no edit");
 }
 
-// ---- V106: an extrusion's listed glue points are rows (as noted: the case) --------------------------------------------
+// ---- V106: an extrusion's listed glue points are rows (the case) --------------------------------------------
 
 /// The ends of the connectors of `content`, in order.
 fn ends(content: &str) -> Vec<String> {
@@ -333,11 +333,11 @@ fn v106_an_extruded_shapes_listed_glue_points_are_rows_and_a_connector_keeps_its
     };
     let shapes =
         format!("{}{}{}{}", custom("E", "2cm", r#" draw:extrusion="true""#), connector("C4", 4, 1), connector("C5", 5, 2), connector("C2", 2, 3));
-    let mut doc = Drawing::a4().auto(crate::write_splice_flip::GR).page(&shapes).read().0;
+    let mut doc = Drawing::a4().auto(crate::write::plan::write_splice_flip::GR).page(&shapes).read().0;
     let e = shape_named(&doc, "E");
     assert_eq!(connection_rows(e), 6, "rows 4 and 5 are the listed points");
     // Row 4 is the top left corner, row 5 the bottom right one: the frame is 4 cm by 2 cm.
-    for (ix, (x, y)) in [(4, (0.0, crate::drawing::cm(2.0))), (5, (crate::drawing::cm(4.0), 0.0))] {
+    for (ix, (x, y)) in [(4, (0.0, crate::support::drawing::cm(2.0))), (5, (crate::support::drawing::cm(4.0), 0.0))] {
         let place = (num(row_cell(e, "Connection", None, ix, "X")), num(row_cell(e, "Connection", None, ix, "Y")));
         assert!((place.0 - x).abs() < 1e-9 && (place.1 - y).abs() < 1e-9, "row {ix}: {place:?}");
     }

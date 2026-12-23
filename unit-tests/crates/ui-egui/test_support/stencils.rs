@@ -1,3 +1,10 @@
+//! What the Shapes window's tests ask that needs nothing private to a stencil file: a window given stencil descriptors of its own, and what
+//! its tiles were drawn from and how much they read.
+
+use std::sync::Arc;
+
+use crate::app::DiacraftApp;
+use crate::stencils::{self, MasterInfo};
 
 impl DiacraftApp {
     /// Gives the Shapes window the stencils in `list` (an answer of `stencil.list`) instead of the engine's own: for an app whose engine
@@ -51,6 +58,11 @@ impl DiacraftApp {
         self.ui.stencils.scratch_opens
     }
 
+    /// How many times the window made the list of the open stencils' ids (a frame must make it a fixed number of times, whatever the gallery holds).
+    pub fn stencil_id_lists(&self) -> usize {
+        self.ui.stencils.id_lists
+    }
+
     /// How many figures and icons have been read for tiles: a stencil of hundreds of masters reads only those in view.
     pub fn tiles_read(&self) -> usize {
         self.ui.stencils.figures.len() + self.ui.stencils.icons.len()
@@ -60,3 +72,4 @@ impl DiacraftApp {
     pub fn tile_bytes(&self) -> usize {
         self.ui.stencils.figures.bytes().saturating_add(self.ui.stencils.icons.bytes())
     }
+}

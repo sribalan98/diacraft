@@ -7,15 +7,16 @@
 use diacraft_engine::draw::actions::row_dialog;
 use egui::containers::menu::{MenuConfig, MenuState, SubMenu};
 use egui::text::{LayoutJob, TextFormat};
-use egui::{Color32, CornerRadius, Rect, Response, Sense, Stroke, StrokeKind, Ui, Vec2, pos2, vec2};
+use egui::{Color32, Rect, Response, Sense, Stroke, Ui, Vec2, pos2, vec2};
 use serde_json::{Value, json};
 
 use super::controls::{self, Cx, Side};
 use crate::app::DiacraftApp;
 use crate::help::ScreenTips as _;
-use crate::icons;
-use crate::theme::{self, size};
-use crate::widgets::{self, label_colour, menu_scroll, paint_button_bg, text_width};
+use crate::window::icons;
+use crate::window::theme::{self, size};
+use crate::window::widgets::{self, label_colour, menu_scroll, paint_button_bg, text_width};
+use crate::window::widgets::{BoxMark, paint_check_box};
 
 /// The most items a menu draws: `shape.actions` reads at most 256 rows.
 const MAX_ITEMS: usize = 256;
@@ -175,10 +176,7 @@ fn paint(ui: &Ui, cx: Cx, rect: Rect, resp: &Response, item: &ShapeAction) {
     let painter = ui.painter();
     if item.checked {
         let b = Rect::from_center_size(pos2(rect.left() + 12.0, rect.center().y), Vec2::splat(13.0));
-        painter.rect(b, CornerRadius::same(2), cx.t.accent, Stroke::new(1.0, cx.t.input_border), StrokeKind::Inside);
-        let (a, m, z) = (b.left_top() + vec2(2.5, 6.5), b.left_top() + vec2(5.5, 9.5), b.left_top() + vec2(10.5, 3.5));
-        painter.line_segment([a, m], Stroke::new(1.6, cx.t.accent_text));
-        painter.line_segment([m, z], Stroke::new(1.6, cx.t.accent_text));
+        paint_check_box(painter, b, cx.t.accent, cx.t.input_border, BoxMark::Tick(cx.t.accent_text));
     }
     let colour = label_colour(&cx.t, item.enabled);
     let opens = !item.children.is_empty();
@@ -233,14 +231,14 @@ fn run(app: &mut DiacraftApp, page: u32, id: u32, row: &str) {
     let answer = match app.execute("shape.run_action", &json!({"page": page, "id": id, "row": row})) {
         Ok(answer) => answer,
         Err(e) => {
-            app.set_notice(&crate::shape_data::words(&e));
+            app.set_notice(&crate::dialogs::shape_data::words(&e));
             return;
         }
     };
     match answer.get("opens").and_then(Value::as_str) {
         Some("shape_data") => {
             if let Err(e) = app.execute("window.pane", &json!({"pane": "shape_data", "shown": true})) {
-                app.set_notice(&crate::shape_data::words(&e));
+                app.set_notice(&crate::dialogs::shape_data::words(&e));
             }
         }
         Some(_) => {

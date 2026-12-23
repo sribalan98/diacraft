@@ -1,3 +1,6 @@
+//! The units of a page, which choose between the two sizes a master has.
+
+use diacraft_doc::{Document, Page};
 
 /// The units of a page, which choose between the two sizes a master has.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -43,3 +46,7 @@ fn units_of(page: &Page) -> Units {
         _ => Units::Us,
     }
 }
+
+#[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/engine/src/stencil/model/meta/units/tests.rs"]
+mod tests;

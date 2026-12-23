@@ -1,14 +1,10 @@
-//! **The kind switches of the lines**: a menu item that turns a relationship into another kind (Set Connector Type), sets one of its
-//! ends (Set Begin Symbol and Set End Symbol) or a message's kind (Asynchronous, Message, Return Message). Each item is a handler of the family
-//! ([`Handler`]): in one undo step it writes the line's ends and pattern, the `User` and Shape Data rows of the kind, and the ticks of its group, the item chosen
-//! checked and the others not.
+//! The kind switches of the lines: a menu item that turns a relationship into another kind (Set Connector Type), sets
+//! one of its ends (Set Begin Symbol and Set End Symbol) or a message's kind (Asynchronous, Message, Return Message).
 //!
-//! * (ours, the specs' reading of the labels, their Q5): a kind's ends and pattern are those of the master of that kind in the same stencil (M13); the
-//!   composition's begin is the filled diamond, the master the line draws its end from, brought into the drawing when it is not there. A crow's foot end is the
-//!   cardinality word of the relationship's own Shape Data (keeps `BeginCardinality` and `EndCardinality`), whose formulas draw the mark; Default is the word a new
-//!   relationship starts with.
-//! * Our rule: the group an item ticks in is the items of its flyout, or the menu's own kind items (a message's): found by label among the shape's rows, and for a
-//!   begin or an end symbol among the rows after its heading item.
+//! Each item is a handler of the family ([`Handler`]): in one undo step it writes the line's ends and pattern, the `User` and Shape
+//! Data rows of the kind, and the ticks of its group, the item chosen checked and the others not. The kinds are
+//! (M13: a composition's begin is the filled diamond, brought into the drawing when it is not there; a crow's foot end is a cardinality
+//! word of the relationship's own Shape Data, `BeginCardinality` and `EndCardinality`); the group an item ticks in is on [`ticks`].
 
 use diacraft_doc::{CellAddr, Document, Owner, Resolver, RowKey, SheetRef};
 
@@ -43,10 +39,6 @@ const USE_CASE_GROUP: &[&str] = &["Association", "Dependency", "Extend", "Genera
 const MESSAGE_GROUP: &[&str] = &["Asynchronous", "Message", "Return Message"];
 const CROWS_GROUP: &[&str] = &["Default", "Zero or more", "1 or more", "1 and only 1", "Zero or 1"];
 const UB_GROUP: &[&str] = &["Aggregation", "Association", "Composition", "Dependency", "Inheritance"];
-
-/// The bytes the notation kinds take in the program: one record for each handler of the menus, its words and rows being the program's text.
-#[cfg(test)]
-pub(super) const RECORD_BYTES: usize = size_of::<Kind>();
 
 const BEGIN_WORD: &[(&str, &str)] = &[("BeginCardinality", "\"Zero or many\"")];
 const END_WORD: &[(&str, &str)] = &[("EndCardinality", "\"Exactly one\"")];
@@ -88,10 +80,11 @@ handlers! {
     UB_END_DEPENDENCY = "end_dependency", ub("Dependency", Side::End, End::N(12));
     UB_END_INHERITANCE = "end_inheritance", ub("Inheritance", Side::End, End::N(14));
 }
+
 /// A line end a kind writes.
 #[derive(Clone, Copy, Debug)]
 enum End {
-    /// An end of the table by its number (0: none).
+    /// An end of the table of line ends by its number (0: none).
     N(u8),
     /// The filled diamond of the composition (`USE("Filled Diamond")`).
     Composite,
@@ -214,7 +207,9 @@ fn apply(doc: &mut Document, page: u32, id: u32, kind: &Kind) -> Result<(), Prob
     crate::draw::sheet::apply(doc, &writes, true).map(|_| ())
 }
 
-/// The ticks of the kind's group on the shape: `(row, ticked)` for each item of the group.
+/// The ticks of the kind's group on the shape: `(row, ticked)` for each item of the group (ours: the group an item ticks in is
+/// the items of its flyout, or the menu's own kind items for a message's; found by label among the shape's rows, and for a begin or an end symbol
+/// among the rows after its heading item).
 fn ticks(doc: &Document, page: u32, id: u32, kind: &Kind) -> Vec<(String, bool)> {
     let Some(at) = doc.find_shape(Owner::Page(page), id) else { return Vec::new() };
     let sheet = SheetRef::Shape(at);
@@ -237,3 +232,6 @@ fn ticks(doc: &Document, page: u32, id: u32, kind: &Kind) -> Vec<(String, bool)>
         .collect()
 }
 
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/stencil/hooks/kinds/tests.rs"]
+pub(super) mod tests;

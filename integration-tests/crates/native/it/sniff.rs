@@ -124,6 +124,8 @@ fn a_kind_that_disagrees_with_the_manifest_is_damage() {
     assert_eq!(open_ok(&package(&items)).1.kind, Kind::Stencil);
 }
 
+// ------------------------------------------------------------------------------------------------------------------------------------
+
 /// A stored entry whose sizes and checksum are in a data descriptor after its data (flag bit 3), as a streaming writer makes one: the local header says 0 for the checksum and
 /// both sizes, and the central row has the real ones. With `signature` the descriptor starts with `PK\x07\x08`.
 fn with_descriptor(mut item: Item, signature: bool) -> Item {

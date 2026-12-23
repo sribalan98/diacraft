@@ -1,35 +1,25 @@
 //! Arithmetic, rounding and bits: the 26 functions, and `MOD` and `_MOD`.
 //!
-//! Each gives back a number in the unit of its first argument where the page says `vNum`. **A function that is not linear works on the number shown in
-//! the argument's unit** (`INT`, `INTUP`, `ROUND`, `TRUNC`, `MODULUS`, `LN`, `LOG10`: it, our rule, which no sample tests yet;  [`rules::NONLINEAR_ON_STORED`] flips it),
-//! as `CEILING` does by the samples and `FLOOR` by our rule: internal units, inches for
-//! a length, for `DL` or no unit. `SQRT` and `POW` are powers of the unit and read the same on both numbers, so they work on the stored value whatever the
-//! flag says. The linear ones (`ABS`, the bit functions, `MOD`, `MAX`) work on the stored value. An argument
-//! that cannot convert is `#VALUE!` (project rule), and an error argument comes back first.
+//! Each gives back a number in the unit of its first argument where the page says `vNum`. **A function that is not linear works on the number shown in the
+//! argument's unit** (`INT`, `INTUP`, `ROUND`, `TRUNC`, `LN`, `LOG10`, our rule, which [`crate::rules::NONLINEAR_ON_STORED`] flips), as `CEILING` does
+//! by the samples and `FLOOR` by our rule: internal units, inches for a length, for `DL` or no unit. **`MODULUS` is not one of them**:
+//! it works on the stored values, and a divisor with no unit counts inches for a length. `SQRT` and `POW` are powers of the
+//! unit and work on the stored value whatever the flag says, and so do the linear ones (`ABS`, the bit functions, `MOD`, `MAX`). An argument that cannot
+//! convert is `#VALUE!` (project rule), and an error argument comes back first.
 //!
-//! **The two remainders are exact.** `MODULUS` and the fold of an angle into a turn (`BOUND` of an angle, `GRAVITY`'s limits) are worked
-//! from the exact remainder of the two numbers (`%`, an `fmod`, which loses no digit at any size) and moved by the divisor or the turn with one sum, and
-//! not from `n - d * floor(n / d)`, whose product rounds at the extremes. The angle is reduced through the exact remainder by the `f64` turn, not to the
-//! nearest representable angle: at a size where the spacing of doubles passes a turn, it is the angle the stored number is, from 0 up to but not
-//! including `TAU`. A sum that rounds to the divisor, or to the turn, is not in the range: `MODULUS` gives the largest number below the divisor in size
-//! (with its sign), and an angle gives 0. [`fold_modulo`] and [`fold_remainder`] are the steps after the remainder, which Kani proves for every remainder
-//! (`kani_proofs.rs`).
+//! **The two remainders are exact.** `MODULUS` ([`floor_modulo`]) and the fold of an angle into a turn ([`wrap_turn`]) work from the exact remainder, not
+//! from `n - d * floor(n / d)`, whose product rounds at the extremes; Kani proves [`fold_modulo`] and [`fold_remainder`], the steps after it, for every remainder.
 
 use diacraft_units::{Quantity, Unit};
 
-use crate::convert::{float_range, signed_int, unsigned_int};
+use crate::eval::calls::convert::{bad_argument, float_range, signed_int, unsigned_int};
+use crate::eval::calls::registry::{FnDef, MANY, Slots, eager};
+use crate::eval::values::ops;
+use crate::eval::values::value::{CellError, Value};
 use crate::eval::{Evaluator, Site};
 use crate::maths;
-use crate::ops;
-use crate::registry::{FnDef, MANY, eager};
-use crate::rules::{BAD_ARGUMENT_ERROR, NONLINEAR_ON_STORED, SIGN_FUZZ};
-use crate::value::{CellError, Value};
+use crate::rules::{NONLINEAR_ON_STORED, SIGN_FUZZ};
 
-type Slots<'a> = &'a [Option<Value>];
-
-fn bad() -> Value {
-    Value::Error(BAD_ARGUMENT_ERROR)
-}
 pub(crate) static DEFS: &[FnDef] = &[
     eager("ABS", 1, 1, abs),
     eager("BITAND", 2, 2, bitand),
@@ -58,7 +48,6 @@ pub(crate) static DEFS: &[FnDef] = &[
     eager("TRUNC", 2, 2, trunc),
     eager("_MOD", 2, 2, mod_call),
 ];
-
 
 /// The number a non-linear function works on, by [`NONLINEAR_ON_STORED`]: the stored value, or the number shown in the argument's unit.
 fn basis(q: Quantity) -> f64 {
@@ -110,11 +99,11 @@ fn log10(ev: &mut Evaluator<'_, '_>, site: &Site<'_>, slots: Slots<'_>) -> Value
     unary(ev, site, slots, |q| if basis(q) <= 0.0 { Value::Error(CellError::Num) } else { unbasis(q, maths::log10(basis(q))) })
 }
 
-/// `SQRT`. **It works on the stored value whatever [`NONLINEAR_ON_STORED`] says**, as `POW` does: a root is a power of the unit, so the
-/// number shown and the stored number give the same result when the unit's dimension carries the power (`SQRT(9 ft^2)` is 3 ft, 36 stored inches, either way),
-/// and reading it through the number shown went wrong for the acre and the hectare, which are `Measure::Area` units that already hold square inches (their
-/// scale is not raised to the dimension): `SQRT(1 acre)` came out as 6,272,640 stored inches and not 2,504.52. `ops::finish` is the one place that says what
-/// an acre or a hectare becomes at a dimension other than 2 (`DL`), and `POW(1 acre, 0.5)` goes through it too.
+/// `SQRT`. **It works on the stored value whatever [`NONLINEAR_ON_STORED`] says**, as `POW` does: a root is a power of the unit, so
+/// the number shown and the stored number give the same result when the unit's dimension carries the power (`SQRT(9 ft^2)` is 3 ft, 36 stored inches,
+/// either way), and reading it through the number shown goes wrong for the acre and the hectare, which are `Measure::Area` units that already hold
+/// square inches (their scale is not raised to the dimension): `SQRT(1 acre)` would come out as 6,272,640 stored inches and not 2,504.52.
+/// `ops::finish` is the one place that says what an acre or a hectare becomes at a dimension other than 2 (`DL`), for `POW(1 acre, 0.5)` too.
 fn sqrt(ev: &mut Evaluator<'_, '_>, site: &Site<'_>, slots: Slots<'_>) -> Value {
     unary(ev, site, slots, |q| {
         // `unknown`: a negative value with an odd dimension. Project rule: `#NUM!`, the first of the two the page names.
@@ -204,10 +193,10 @@ fn shown_result(like: Quantity, x: f64) -> Value {
     if x.is_nan() { Value::Error(CellError::Num) } else { Value::Number(Quantity::from_shown(x, like.unit, like.dim())) }
 }
 
-/// A `multiple` (or a `MODULUS` divisor) as a count of the unit `number` is shown in: a plain number counts as it is, and a `multiple` that
+/// A `multiple` as a count of the unit `number` is shown in: a plain number counts as it is, and a `multiple` that
 /// carries a unit of its own is a length, so its stored internal value is shown in `number`'s unit (internal units when `number` is in `DL` or has no unit).
 ///
-/// **Two readings here are project rules, which no sample tests (B; check-list rows).** A `multiple` that is a reference to a typed
+/// **Two readings here are project rules, which no sample tests (check-list rows).** A `multiple` that is a reference to a typed
 /// length cell is a quantity in `DL`, which is a unit of its own, so it counts as its stored inches shown in `number`'s unit, and not as a plain number.
 /// A `multiple` of another measure than `number`'s (`CEILING(1 in, 1 deg)`) counts as its stored value shown in `number`'s unit, and is no error.
 fn multiple_in_unit_of(number: Quantity, multiple: Quantity) -> f64 {
@@ -246,8 +235,12 @@ fn to_multiple(ev: &mut Evaluator<'_, '_>, site: &Site<'_>, slots: Slots<'_>, ou
     if (n > 0.0) != (m > 0.0) {
         return Value::Error(CellError::Num);
     }
-    let steps = quotient(n.abs(), m.abs());
-    let steps = if outward { steps.ceil() } else { steps.floor() };
+    let q = quotient(n.abs(), m.abs());
+    // A quotient past the largest number is a multiple so small that the number is already on one to a double's precision.
+    if !q.is_finite() && n.is_finite() {
+        return Value::Number(number);
+    }
+    let steps = if outward { q.ceil() } else { q.floor() };
     let x = steps * m.abs();
     shown_result(number, if n < 0.0 { -x } else { x })
 }
@@ -265,16 +258,10 @@ fn modulus(ev: &mut Evaluator<'_, '_>, site: &Site<'_>, slots: Slots<'_>) -> Val
         Ok(q) => q,
         Err(e) => return e,
     };
-    // The divisor with no unit counts in the number's unit, as a `CEILING` multiple does (our rule): 7 ft modulo 3 is 1 ft.
+    // The stored values, whatever unit the number is shown in: a divisor with no unit counts inches for a length, so 7 ft modulo 3 is 0.
     let divisor = match ev.arg_double(site, slots, 1) {
         Ok(q) => match float_range(q) {
-            Ok(stored) => {
-                if NONLINEAR_ON_STORED {
-                    stored
-                } else {
-                    multiple_in_unit_of(number, q)
-                }
-            }
+            Ok(stored) => stored,
             Err(e) => return e,
         },
         Err(e) => return e,
@@ -282,16 +269,16 @@ fn modulus(ev: &mut Evaluator<'_, '_>, site: &Site<'_>, slots: Slots<'_>) -> Val
     if divisor == 0.0 {
         return Value::Error(CellError::DivZero);
     }
-    // The amount left after division, taking the divisor's sign.
-    unbasis(number, floor_modulo(basis(number), divisor))
+    // The amount left after division, taking the divisor's sign, shown in the number's unit.
+    same_unit(number, floor_modulo(number.stored, divisor))
 }
 
-/// `n` modulo `d`, taking the divisor's sign: the amount left after division, from 0 up to but not including `d` in size, with the sign of `d`
+/// `n` modulo `d`, taking the divisor's sign: the amount left after division, from 0 up to but not including `d` in size, with the sign of `d`.
 /// NaN for a `d` of zero and for a number that is not finite, which `MODULUS` answers as `#NUM!` (a zero divisor it refused first).
 ///
 /// **Through the exact remainder.** The page's rule is `n - d * floor(n / d)`, which agrees with this at the numbers the page works,
-/// but rounds at the extremes: a small negative `n` made `d` itself (`-1E-20` modulo 1 was 1, and so was `-1E-17`, up to about
-/// `-5.5E-17`), the product `d * floor` lost a divisor far below the number (`1E308` modulo `1E-308` was `-inf`), and `-2` modulo `3E38` was `3E38`.
+/// but rounds at the extremes: a small negative `n` makes `d` itself (`-1E-20` modulo 1 gives 1, and so does `-1E-17`, up to about
+/// `-5.5E-17`), the product `d * floor` loses a divisor far below the number (`1E308` modulo `1E-308` gives `-inf`), and `-2` modulo `3E38` gives `3E38`.
 /// `n % d` is exact (the remainder of two doubles is a double, of the sign of `n`, below `d` in size), and moving it a divisor when its sign
 /// differs from `d`'s is one sum. That sum rounds up to the divisor when the remainder is far below it, and a remainder is below the divisor in
 /// size, so that result is the largest number below `d` in size, with its sign.
@@ -331,9 +318,10 @@ fn mod_call(ev: &mut Evaluator<'_, '_>, site: &Site<'_>, slots: Slots<'_>) -> Va
     }
     same_unit(number, (number.stored % divisor.stored).abs())
 }
-
 /// `ROUND` and `TRUNC` on a number: `digits` places right of the point (left when negative). `lowest` is the digit below which the
 /// number comes back untouched (-9, -308) and 15 the digit above.
+// Hold the digit count to signed int range.
+#[expect(clippy::cast_possible_truncation, reason = "the digit count is within signed int range")]
 fn round_to(ev: &mut Evaluator<'_, '_>, site: &Site<'_>, slots: Slots<'_>, lowest: i64, truncate: bool) -> Value {
     let number = match ev.arg_double(site, slots, 0) {
         Ok(q) => q,
@@ -422,7 +410,7 @@ fn extreme(ev: &mut Evaluator<'_, '_>, site: &Site<'_>, slots: Slots<'_>, better
             _ => best = Some(q),
         }
     }
-    best.map_or_else(bad, Value::Number)
+    best.map_or_else(bad_argument, Value::Number)
 }
 
 fn sum(ev: &mut Evaluator<'_, '_>, site: &Site<'_>, slots: Slots<'_>) -> Value {
@@ -443,14 +431,14 @@ fn magnitude(ev: &mut Evaluator<'_, '_>, site: &Site<'_>, slots: Slots<'_>) -> V
         Ok(a) => a,
         Err(e) => return e,
     };
-    let [ca, a, cb, b] = all[..] else { return bad() };
+    let [ca, a, cb, b] = all[..] else { return bad_argument() };
     // `#DIM!` when the rise or the run is multidimensional.
     if a.dim() > 1 || a.dim() < 0 || b.dim() > 1 || b.dim() < 0 {
         return Value::Error(CellError::Dim);
     }
     let x = ca.stored * a.stored;
     let y = cb.stored * b.stored;
-    Value::num((x * x + y * y).sqrt())
+    Value::num(maths::hypot(x, y))
 }
 
 /// `BOUND(value, type, ignore, begin, end [, ignore, begin, end]...)`.
@@ -458,7 +446,7 @@ fn bound(ev: &mut Evaluator<'_, '_>, site: &Site<'_>, slots: Slots<'_>) -> Value
     let count = slots.len();
     // 2 + 3n arguments with n at least 1.
     if count < 5 || !(count - 2).is_multiple_of(3) {
-        return bad();
+        return bad_argument();
     }
     // An empty first argument, as the page's size-limit example has it, is 0 until a write gives it a number (`unknown`).
     let value = if slots.first().is_some_and(Option::is_none) {
@@ -503,7 +491,7 @@ fn bound(ev: &mut Evaluator<'_, '_>, site: &Site<'_>, slots: Slots<'_>) -> Value
         0 => bound_inclusive(v, &ranges),
         1 => bound_exclusive(v, &ranges),
         2 => v,
-        _ => return bad(),
+        _ => return bad_argument(),
     };
     // An angle is brought into 0 up to 2 pi; an infinite one has no turn and is 0.
     let bounded = if value.unit.measure() == diacraft_units::Measure::Angle {
@@ -516,11 +504,11 @@ fn bound(ev: &mut Evaluator<'_, '_>, site: &Site<'_>, slots: Slots<'_>) -> Value
 }
 
 /// `x` brought into 0 up to but not including a whole turn, for any finite `x`. NaN for a number that is not finite: it
-/// has no turn count, and `BOUND` answers it as 0, as it always has.
+/// has no turn count, and `BOUND` answers it as 0.
 ///
 /// **Through the exact remainder, and not the nearest angle in range.** `x % TAU` is the IEEE remainder of a truncating division, which is exact at
 /// every size (the remainder of two doubles is a double): no digit is lost, whatever the size of `x`, where `x - TAU * floor(x / TAU)` rounds its
-/// product and left the range from a few million radians up (`-9.3E-10` for `-6691341.02`, `-2.3E18` for `2E34`). So the answer is `x` modulo the
+/// product and leaves the range from a few million radians up (`-9.3E-10` for `-6691341.02`, `-2.3E18` for `2E34`). So the answer is `x` modulo the
 /// `f64` turn, `TAU`, as that number is: at a size where the spacing of doubles passes a turn, an angle has no turn count to keep, and this is the
 /// angle the stored number is, nothing nearer or farther. A negative remainder is moved up a turn, and that sum rounds, to a whole turn when the
 /// remainder is below half the spacing under `TAU` (4.4E-16): a turn is not in the range, and the angle a hair short of one is next to 0, so that
@@ -561,27 +549,33 @@ fn bound_inclusive(v: f64, ranges: &[(f64, f64)]) -> f64 {
     best.map_or(v, |(_, c)| c)
 }
 
-/// Whether each range lies inside another that is not identical to it, in `n log n`: the ranges sorted by `begin`, then by `end` from the
-/// largest, are swept with the largest `end` of the ranges before them, an identical group taken together. (A test of each against all
-/// the others is quadratic: 40,000 ranges took a second a cell.) The sort reads a zero of either sign as one number, as `==` and `<=` do, so a
-/// range from -0 comes after one from 0 that holds it; and the first range has no `end` before it, so it is inside nothing.
+/// Whether each range lies inside another that is not identical to it, in `n log n`: the ranges sorted by `begin`, then by `end` from the largest,
+/// are swept with the largest `end` of the ranges before them, an identical group taken together. (A test of each against all the others is
+/// quadratic: 40,000 ranges are 1.6 billion comparisons a cell.) The sort reads a zero of either sign as one number, as `==` and `<=` do, so a range
+/// from -0 comes after one from 0 that holds it; and the first range has no `end` before it, so it is inside nothing.
 fn nested_flags(ranges: &[(f64, f64)]) -> Vec<bool> {
     let key = |x: f64| if x == 0.0 { 0.0 } else { x };
     let mut order: Vec<usize> = (0..ranges.len()).collect();
-    order.sort_by(|&a, &b| key(ranges[a].0).total_cmp(&key(ranges[b].0)).then(key(ranges[b].1).total_cmp(&key(ranges[a].1))));
+    order.sort_by(|&a, &b| {
+        let (ab, ae) = ranges.get(a).copied().unwrap_or_default();
+        let (bb, be) = ranges.get(b).copied().unwrap_or_default();
+        key(ab).total_cmp(&key(bb)).then(key(be).total_cmp(&key(ae)))
+    });
     let mut flags = vec![false; ranges.len()];
     let mut max_end: Option<f64> = None;
     let mut i = 0;
     while i < order.len() {
         let Some(&first) = order.get(i) else { break };
-        let range = ranges[first];
+        let Some(range) = ranges.get(first).copied() else { break };
         let mut j = i + 1;
-        while order.get(j).is_some_and(|&k| ranges[k] == range) {
+        while order.get(j).is_some_and(|&k| ranges.get(k).is_some_and(|&r| r == range)) {
             j += 1;
         }
         let inside = max_end.is_some_and(|end| end >= range.1);
         for &k in order.get(i..j).unwrap_or(&[]) {
-            flags[k] = inside;
+            if let Some(flag) = flags.get_mut(k) {
+                *flag = inside;
+            }
         }
         max_end = Some(max_end.map_or(range.1, |end| end.max(range.1)));
         i = j;
@@ -616,14 +610,12 @@ fn bound_exclusive(v: f64, ranges: &[(f64, f64)]) -> f64 {
 }
 
 #[cfg(test)]
-mod tests {
-    /// `BOUND`'s sweep ends on a range that holds NaN, which is equal to no range, itself included, and so a group of its own. The sweep compared
-    /// a group's first range with itself and never moved on: before the fix this test does not end, and nextest stops it. No file brings NaN to
-    /// end started at minus infinity (the formula's side is `tests/it/math.rs`).
-}
+#[path = "../../../../unit-tests/crates/calc/src/functions/math/tests.rs"]
+mod tests;
 
 #[cfg(kani)]
-mod kani_k12;
-
-#[cfg(kani)]
+#[path = "../../../../kani-tests/crates/calc/src/functions/math/kani_k11.rs"]
 mod kani_k11;
+#[cfg(kani)]
+#[path = "../../../../kani-tests/crates/calc/src/functions/math/kani_k12.rs"]
+mod kani_k12;

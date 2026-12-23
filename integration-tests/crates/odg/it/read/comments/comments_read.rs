@@ -5,12 +5,12 @@
 use diacraft_doc::{Comment, Document, MAX_COMMENT_TEXT_BYTES, MAX_COMMENTS};
 use diacraft_odg::{Limits, read};
 
-use crate::drawing::{Drawing, NS, odf_page};
+use crate::support::drawing::{Drawing, NS, odf_page};
 
 /// The LibreOffice namespace its own comments are written in.
 const OOO: &str = r#"xmlns:officeooo="http://openoffice.org/2009/office""#;
 
-// ------------------------------------------------------------------------------------------------------ the security scan's finding: what a `text:s` stands for
+// ------------------------------------------------------------------------------------------------------ what a `text:s` stands for
 //
 // The binary's allocator counts (`GLOBAL`), and a count is only the read's when nothing else runs in the process, so each case runs in a child process of its own, as
 // `memory_counted` does.
@@ -296,7 +296,7 @@ fn counted_child() {
 fn child(case: &str) -> std::collections::HashMap<String, i128> {
     let exe = std::env::current_exe().unwrap();
     let out = std::process::Command::new(exe)
-        .args(["--exact", "comments_read::counted_child", "--ignored", "--nocapture", "--test-threads=1"])
+        .args(["--exact", "read::comments::comments_read::counted_child", "--ignored", "--nocapture", "--test-threads=1"])
         .env(CASE, case)
         .output()
         .unwrap();

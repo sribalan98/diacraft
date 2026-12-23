@@ -1,10 +1,41 @@
+//! What exists in the window and the engine, by name: `None` where the check does not look.
+
+use crate::pages::help::engine_commands;
+use std::collections::BTreeSet;
+use std::path::Path;
+
+/// The ribbon's declarations, by text.
+const RIBBON: [&str; 2] = ["crates/ui-egui/src/ribbon/spec.rs", "crates/ui-egui/src/ribbon/spec/ctl.rs"];
+
 /// The window's commands.
 const WINDOW_COMMANDS: &str = "crates/ui-egui/src/commands.rs";
+
 /// The window's registry of dialogs (`DIALOGS`).
 const DIALOGS: &str = "crates/ui-egui/src/help/context.rs";
 
+/// The window's panes.
+const PANES: &str = "crates/ui-egui/src/panes/pane.rs";
+
+/// The pages of the File view.
+const BACKSTAGE: &str = "crates/ui-egui/src/state/backstage_page.rs";
+
 /// The fewest of each kind the scan of the source accepts: fewer means a declaration changed its shape and the scan sees nothing, which would pass every link.
 const FLOOR_CONTROLS: usize = 200;
+
+const FLOOR_GROUPS: usize = 20;
+
+const FLOOR_TABS: usize = 10;
+
+const FLOOR_COMMANDS: usize = 150;
+
+const FLOOR_DIALOGS: usize = 40;
+
+const FLOOR_PANES: usize = 6;
+
+const FLOOR_PAGES: usize = 4;
+
+/// What exists in the window and the engine, by name: `None` where the check does not look. The window's own coverage test holds the dialogs, the
+/// panes and the File view's pages to the real ones.
 #[derive(Debug, Default)]
 pub struct Known {
     /// The ribbon's controls (menu items and launchers too).
@@ -27,6 +58,14 @@ impl Known {
     /// What the repository at `root` declares: the ribbon's controls, groups and tabs, the registered commands, the dialogs (`DIALOGS`), the panes and the File
     /// view's pages, read from the source as text.
     pub fn scan(root: &Path) -> Result<Known, String> {
+        let ribbon = read_sources(root, &RIBBON)?;
+        let mut commands: BTreeSet<String> = ids_after(&read_source(root, WINDOW_COMMANDS)?, "UiCommand {", Some("id:")).into_iter().collect();
+        let engine: BTreeSet<String> = engine_commands::sources(root)?.iter().flat_map(|text| ids_after(text, "cmd!(", None)).collect();
+        let engine_count = engine.len();
+        commands.extend(engine);
+        let controls: BTreeSet<String> = ribbon.iter().flat_map(|text| ids_after(text, "c(", None)).collect();
+        let groups: BTreeSet<String> = ribbon.iter().flat_map(|text| ids_after(text, "g(", None)).collect();
+        let tabs: BTreeSet<String> = ribbon.iter().flat_map(|text| ids_after(text, "Tab {", Some("id:"))).collect();
         let dialogs = dialogs_of(&read_source(root, DIALOGS)?);
         let panes = arms_between(&read_source(root, PANES)?, "const fn word(self)", "const fn title(self)");
         let pages = arms_between(&read_source(root, BACKSTAGE)?, "impl BackstagePage", "fn from_name");
@@ -41,6 +80,12 @@ impl Known {
         ] {
             if count < floor {
                 return Err(format!(
+                    "help: the scan of the source found only {count} {what} (at least {floor} are expected): a declaration changed its shape, so update the scan in xtask/src/pages/help/check/known.rs"
+                ));
+            }
+        }
+        // After the other floors, so that a broken declaration is named first; the window's commands alone pass the floor of all commands.
+        engine_commands::require_floor(engine_count)?;
         Ok(Known {
             controls: Some(controls),
             groups: Some(groups),
@@ -71,6 +116,10 @@ fn dialogs_of(text: &str) -> BTreeSet<String> {
 fn arms_between(text: &str, from: &str, to: &str) -> BTreeSet<String> {
     let block = text.split_once(from).and_then(|(_, r)| r.split_once(to)).map_or("", |(block, _)| block);
     block.match_indices("=> \"").filter_map(|(at, arrow)| block.get(at + arrow.len()..)?.split_once('"').map(|(word, _)| word.to_owned())).collect()
+}
+
+fn read_sources(root: &Path, rels: &[&str]) -> Result<Vec<String>, String> {
+    rels.iter().map(|rel| read_source(root, rel)).collect()
 }
 
 fn read_source(root: &Path, rel: &str) -> Result<String, String> {
@@ -121,4 +170,3 @@ fn skip_space(bytes: &[u8], mut i: usize) -> usize {
     }
     i
 }
-

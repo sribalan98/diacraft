@@ -1,10 +1,26 @@
+//! The As list's rows.
+
+use egui::RichText;
+
+use super::{Phase, SpecialDialog, label};
+use crate::host::system_clipboard::PasteFormat;
+use crate::window::theme::{self, Tokens, size};
+
 /// What the dialog says when the clipboard holds nothing DiaCraft reads.
 pub const NOTHING: &str = "The clipboard holds nothing DiaCraft can paste.";
 
+/// The As list's rows.
+pub(super) struct List<'a> {
+    pub(super) dialog: &'a mut SpecialDialog,
+    pub(super) formats: &'a [PasteFormat],
+    pub(super) reading: bool,
+    pub(super) t: Tokens,
+    pub(super) seen: &'a mut Vec<(String, egui::Rect, bool)>,
 }
 
 impl List<'_> {
     /// The rows; whether one was double-clicked (OK).
+    pub(super) fn rows(&mut self, ui: &mut egui::Ui) -> bool {
         ui.set_width(ui.available_width());
         let dim = |words: &str| RichText::new(words).font(theme::font(size::LABEL)).color(self.t.text_dim);
         match &self.dialog.phase {
@@ -35,4 +51,3 @@ impl List<'_> {
         .inner
     }
 }
-

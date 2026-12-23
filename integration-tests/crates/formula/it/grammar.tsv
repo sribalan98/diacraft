@@ -1,0 +1,75 @@
+case	src	op	rank	call	symbol	kind	offset	expect
+the_exact_comparisons_in_symbols_and_in_words	a _LT_ b	ExactLt						
+the_exact_comparisons_in_symbols_and_in_words	a _LE_ b	ExactLe						
+the_exact_comparisons_in_symbols_and_in_words	a _GT_ b	ExactGt						
+the_exact_comparisons_in_symbols_and_in_words	a _GE_ b	ExactGe						
+the_exact_comparisons_in_symbols_and_in_words	a _EQ_ b	ExactEq						
+the_exact_comparisons_in_symbols_and_in_words	a _NE_ b	ExactNe						
+the_exact_comparisons_in_symbols_and_in_words	a LT b	ExactLt						
+the_exact_comparisons_in_symbols_and_in_words	a LE b	ExactLe						
+the_exact_comparisons_in_symbols_and_in_words	a GT b	ExactGt						
+the_exact_comparisons_in_symbols_and_in_words	a GE b	ExactGe						
+the_exact_comparisons_in_symbols_and_in_words	a EQ b	ExactEq						
+the_exact_comparisons_in_symbols_and_in_words	a NE b	ExactNe						
+the_exact_comparisons_in_symbols_and_in_words	a gt b	ExactGt						
+the_exact_comparisons_in_symbols_and_in_words	a _gt_ b	ExactGt						
+the_exact_comparisons_in_symbols_and_in_words	a _Eq_ b	ExactEq						
+every_operator_symbol_and_its_rank	a^b	Pow	3					
+every_operator_symbol_and_its_rank	a*b	Mul	4					
+every_operator_symbol_and_its_rank	a/b	Div	4					
+every_operator_symbol_and_its_rank	a+b	Add	5					
+every_operator_symbol_and_its_rank	a-b	Sub	5					
+every_operator_symbol_and_its_rank	a&b	Cat	6					
+every_operator_symbol_and_its_rank	a<b	Lt	7					
+every_operator_symbol_and_its_rank	a<=b	Le	7					
+every_operator_symbol_and_its_rank	a>b	Gt	7					
+every_operator_symbol_and_its_rank	a>=b	Ge	7					
+every_operator_symbol_and_its_rank	a=b	Eq	8					
+every_operator_symbol_and_its_rank	a<>b	Ne	8					
+all_the_function_spellings_of_the_operators_are_calls	_ADD(13, 29)			_ADD	+			
+all_the_function_spellings_of_the_operators_are_calls	_CAT("x", 5)			_CAT	&			
+all_the_function_spellings_of_the_operators_are_calls	_DIV(6, 2 in)			_DIV	/			
+all_the_function_spellings_of_the_operators_are_calls	_EEQ(1, 2)			_EEQ	_EQ_			
+all_the_function_spellings_of_the_operators_are_calls	_EGE(1, 2)			_EGE	_GE_			
+all_the_function_spellings_of_the_operators_are_calls	_EGT(1, 2)			_EGT	_GT_			
+all_the_function_spellings_of_the_operators_are_calls	_ELE(1, 2)			_ELE	_LE_			
+all_the_function_spellings_of_the_operators_are_calls	_ELT(1, 2)			_ELT	_LT_			
+all_the_function_spellings_of_the_operators_are_calls	_ENE(1, 2)			_ENE	_NE_			
+all_the_function_spellings_of_the_operators_are_calls	_FEQ(1, 2)			_FEQ	=			
+all_the_function_spellings_of_the_operators_are_calls	_FGE(1, 2)			_FGE	>=			
+all_the_function_spellings_of_the_operators_are_calls	_FGT(13, 29)			_FGT	>			
+all_the_function_spellings_of_the_operators_are_calls	_FLE(1, 2)			_FLE	<=			
+all_the_function_spellings_of_the_operators_are_calls	_FLT(1, 2)			_FLT	<			
+all_the_function_spellings_of_the_operators_are_calls	_FNE(1, 2)			_FNE	<>			
+all_the_function_spellings_of_the_operators_are_calls	_MUL(1, 2)			_MUL	*			
+all_the_function_spellings_of_the_operators_are_calls	_SUB(1, 2)			_SUB	-			
+all_the_function_spellings_of_the_operators_are_calls	POW(1, 2)			POW	^			
+syntax_errors_say_where	1 +					UnexpectedEnd	3	
+syntax_errors_say_where	1 + * 2					ExpectedOperand	4	
+syntax_errors_say_where	1 2					ExpectedOperator	2	
+syntax_errors_say_where	F(1 2)					ExpectedArgumentSeparator	4	
+syntax_errors_say_where	F(1					ExpectedArgumentSeparator	3	
+syntax_errors_say_where	F(					UnexpectedEnd	2	
+syntax_errors_say_where	1 ? 2					ExpectedOperator	2	
+syntax_errors_say_where	?					ExpectedOperand	0	
+syntax_errors_say_where	1;2					ExpectedOperator	1	
+syntax_errors_say_where	F(1;2)					ExpectedArgumentSeparator	3	
+blanks_may_be_left_out_around_the_underscored_comparisons	5_GT_2							(_GT_ 5 2)
+blanks_may_be_left_out_around_the_underscored_comparisons	(1)_GT_2							(_GT_ 1 2)
+blanks_may_be_left_out_around_the_underscored_comparisons	1 _GT_2							(_GT_ 1 2)
+blanks_may_be_left_out_around_the_underscored_comparisons	1_GT_ 2							(_GT_ 1 2)
+blanks_may_be_left_out_around_the_underscored_comparisons	1_GT_(2)							(_GT_ 1 2)
+blanks_may_be_left_out_around_the_underscored_comparisons	1_GT_2							(_GT_ 1 2)
+blanks_may_be_left_out_around_the_underscored_comparisons	1_LT_2							(_LT_ 1 2)
+blanks_may_be_left_out_around_the_underscored_comparisons	1_LE_2							(_LE_ 1 2)
+blanks_may_be_left_out_around_the_underscored_comparisons	1_GE_2							(_GE_ 1 2)
+blanks_may_be_left_out_around_the_underscored_comparisons	1_EQ_2							(_EQ_ 1 2)
+blanks_may_be_left_out_around_the_underscored_comparisons	1_NE_2							(_NE_ 1 2)
+blanks_may_be_left_out_around_the_underscored_comparisons	1_gt_2							(_GT_ 1 2)
+blanks_may_be_left_out_around_the_underscored_comparisons	F(1)_EQ_2							(_EQ_ (call F 1) 2)
+blanks_may_be_left_out_around_the_underscored_comparisons	a _EQ_b							(_EQ_ @a @b)
+blanks_may_be_left_out_around_the_underscored_comparisons	a _EQ_b _NE_c							(_NE_ (_EQ_ @a @b) @c)
+blanks_may_be_left_out_around_the_underscored_comparisons	1 in_gt_2 in							(_GT_ 1IN 2IN)
+blanks_may_be_left_out_around_the_underscored_comparisons	"a"_EQ_"b"							(_EQ_ "a" "b")
+blanks_may_be_left_out_around_the_underscored_comparisons	-1_LT_-2							(_LT_ (neg 1) (neg 2))
+blanks_may_be_left_out_around_the_underscored_comparisons	1+1_EQ_2							(_EQ_ (+ 1 1) 2)

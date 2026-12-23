@@ -1,3 +1,14 @@
+//! **The six parts of an extrusion that are judged and read each on its own**.
+
+use crate::extrusion::COLOUR;
+use crate::extrusion::DEPTH;
+use crate::extrusion::LIGHT;
+use crate::extrusion::MATERIAL;
+use crate::extrusion::Name;
+use crate::extrusion::ON;
+use crate::extrusion::PARTS;
+use crate::extrusion::TURN;
+
 /// **The six parts of an extrusion that are judged and read each on its own**.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Part {
@@ -40,6 +51,7 @@ impl Part {
         PARTS.into_iter().find(|part| part.names().contains(&name))
     }
 
+    pub(super) fn at(self) -> usize {
         match self {
             Part::On => 0,
             Part::Depth => 1,
@@ -50,4 +62,3 @@ impl Part {
         }
     }
 }
-

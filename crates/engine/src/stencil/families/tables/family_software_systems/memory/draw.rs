@@ -1,4 +1,4 @@
-//! **Our own geometry of the 14 Memory Objects masters**, written from the words about each look in (M18) and the
+//! **Our own geometry of the 14 Memory Objects masters**, written from the words about each look (M18) and the
 //! handles and points it records (`facts.rs`).
 //!
 //! * Our rule: a segment, block or chunk drawn in depth is DiaCraft's one depth figure: the front face, and a top and a right face that reach back to its

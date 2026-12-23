@@ -6,6 +6,12 @@
 //! [`Value::Unsupported`], which a function the evaluator does not have gives, and which anything built on it shares, so that drawing
 //! uses the saved value as it does when a formula does not parse.
 
+mod cell_error;
+mod rgb;
+
+pub use cell_error::CellError;
+pub use rgb::Rgb;
+
 use std::sync::Arc;
 
 use diacraft_doc::SheetRef;
@@ -44,7 +50,7 @@ pub enum ConstructorKind {
 pub enum Value {
     /// A number with its unit and dimension; a date is a number whose unit is [`Unit::Date`].
     Number(Quantity),
-    /// A currency: the amount and the entry of it is in, or `None` for the undefined currency (ID -1).
+    /// A currency: the amount and its entry in the table of currencies, or `None` for the undefined currency (ID -1).
     Currency { amount: f64, currency: Option<&'static Currency> },
     /// A string.
     Text(Arc<str>),
@@ -58,7 +64,7 @@ pub enum Value {
     Constructor(Box<Constructor>),
     /// A sheet.
     Sheet(Box<SheetRef>),
-    /// A set of shapes: what the validation functions make and take (`fn_validation.rs`). Never stored in a cell, and never made outside a validation evaluation.
+    /// A set of shapes: what the validation functions make and take (`functions/validation.rs`). Never stored in a cell, and never made outside a validation evaluation.
     Set(Arc<Vec<SheetRef>>),
     /// An error value.
     Error(CellError),
@@ -102,7 +108,7 @@ impl Value {
 
     /// Whether this is an error or an unsupported function: what an argument may be that a function must not work on, and which it
     /// hands back.
-    pub fn is_failure(&self) -> bool {
+    pub(crate) fn is_failure(&self) -> bool {
         matches!(self, Value::Error(_) | Value::Unsupported(_))
     }
 
@@ -115,7 +121,7 @@ impl Value {
     }
 
     /// The bytes the value holds on the heap beyond itself, as accounted: its text, or its numbers.
-    pub fn heap_bytes(&self) -> u64 {
+    pub(crate) fn heap_bytes(&self) -> u64 {
         match self {
             Value::Text(t) => t.len() as u64,
             Value::Unsupported(n) => n.len() as u64,

@@ -86,3 +86,21 @@ fn the_most_fields_are_defined_and_set_with_work_that_follows_their_cells() {
     assert!(builds <= 64, "setting 512 values built {builds} lookups");
     check_session(&s).unwrap();
 }
+
+/// Forty shapes take the set in one edit. A page is worked out a few times for an edit; once or more for each shape is the work of the page times the shapes.
+#[test]
+fn a_set_applied_to_many_shapes_settles_the_page_for_the_command_and_not_for_each_shape() {
+    let mut s = blank_session();
+    run(&mut s, "shapedata.set_add", json!({"name": "Costs"}));
+    run(&mut s, "shapedata.set_define", json!({"name": "Costs", "fields": [{"label": "Cost", "type": "number", "value": "3"}]}));
+    let first = run(&mut s, "shape.drop", json!({"master": "rectangle", "page": 1, "x": 2.0, "y": 2.0}))["id"].clone();
+    let square =
+        json!({"ids": [first], "rows": 8, "row_spacing": 2.0, "columns": 8, "column_spacing": 2.0, "between": "centers", "match_rotation": false});
+    let copies = run(&mut s, "shape.array", square)["ids"].clone();
+    let forty: Vec<Json> = copies.as_array().unwrap().iter().take(40).cloned().collect();
+    diacraft_calc::work::reset();
+    let answer = run(&mut s, "shapedata.set_apply", json!({"sets": ["Costs"], "ids": forty}));
+    let commits = diacraft_calc::work::commits();
+    assert_eq!(answer["shapes"], json!(40));
+    assert!(commits <= 10, "the page was settled {commits} times for 40 shapes");
+}

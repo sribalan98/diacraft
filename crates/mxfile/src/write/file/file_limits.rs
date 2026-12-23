@@ -1,3 +1,5 @@
+//! The caps (W-R12).
+
 /// The caps (W-R12). `Default` is the reader's own (`crate::Limits::default()`): 1,000 pages, the model's shape cap,
 /// 32 MiB an attribute, 64 MiB a page, 256 MiB all pages and the file, 2,000,000 elements and 6,000,000 XML items a page.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -39,4 +41,3 @@ impl Default for FileLimits {
         }
     }
 }
-

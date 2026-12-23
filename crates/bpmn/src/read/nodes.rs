@@ -282,6 +282,8 @@ impl<'a> Reader<'a> {
         }
         Ok(true)
     }
+}
+
 /// The kind of task an element is, `None` for one that is none.
 fn task(el: &El) -> Option<Task> {
     Some(match el.local() {
@@ -339,6 +341,4 @@ fn gateway(el: &El) -> Option<Gateway> {
         "eventBasedGateway" => Gateway::ExclusiveEventStart,
         _ => return None,
     })
-}
-
 }

@@ -1,0 +1,55 @@
+case	name	formula	value	unit
+cells	ShdwPattern		1	
+cells	ShapeShdwType	GUARD(2)	2	
+cells	ShdwForegnd	RGB(18,52,86)	#123456	
+cells	ShdwForegndTrans		0.35	
+cells	ShapeShdwScaleFactor		0.8	
+cells	ShapeShdwBlur	6 pt	0.08333333333333333	PT
+cells	ShapeShdwOffsetX	Width*0.1	0.2	
+cells	ShapeShdwOffsetY		-0.125	IN
+cells	ShapeShdwObliqueAngle		0.5235987755982988	DEG
+cells	ReflectionTrans		0.4	
+cells	ReflectionSize	28%	0.28	
+cells	ReflectionBlur		0.09722222222222222	PT
+cells	ReflectionDist	4 pt	0.05555555555555555	PT
+cells	GlowColor	RGB(60,120,216)	#3c78d8	
+cells	GlowSize		0.1111111111111111	PT
+cells	GlowColorTrans	60%	0.6	
+cells	SoftEdgesSize	5 pt	0.06944444444444445	PT
+cells	BevelTopType		5	
+cells	BevelTopWidth	6 pt	0.08333333333333333	PT
+cells	BevelTopHeight		0.04166666666666666	PT
+cells	BevelBottomType	1+1	2	
+cells	BevelBottomWidth		0.0625	PT
+cells	BevelBottomHeight		0.02083333333333333	PT
+cells	BevelDepthColor	RGB(128,128,128)	#808080	
+cells	BevelDepthSize		0.1666666666666667	PT
+cells	BevelContourColor		#ff0000	
+cells	BevelContourSize	2 pt	0.02777777777777778	PT
+cells	BevelMaterialType		4	
+cells	BevelLightingType		12	
+cells	BevelLightingAngle		45	
+cells	RotationXAngle	30 deg	0.5235987755982988	DEG
+cells	RotationYAngle		0.1745329251994329	DEG
+cells	RotationZAngle		6.1	DEG
+cells	Perspective	45 deg	0.7853981633974483	DEG
+cells	KeepTextFlat		1	BOOL
+cells	DistanceFromGround	-12 pt	-0.1666666666666667	PT
+cells	RotationType		2	
+cells	ShapeShdwShow		1	
+themed	ReflectionSize	THEMEVAL()	0.5	
+themed	GlowSize	THEMEVAL()	Themed	
+themed	SoftEdgesSize	THEMEGUARD(THEMEVAL())	0.05	PT
+themed	BevelTopType	THEMEVAL()	Themed	
+changed	ShapeShdwBlur		0.02	
+changed	ReflectionTrans		0.9	
+changed	GlowColorTrans		0.1	
+changed	SoftEdgesSize		0.03	
+changed	BevelContourColor		#00ff00	
+changed	RotationZAngle		0.25	
+shadow_names	ShdwPattern			
+shadow_names	ShapeShdwType			
+shadow_names	ShapeShdwOffsetX			
+shadow_names	ShapeShdwOffsetY			
+shadow_names	ShapeShdwBlur			
+shadow_names	ShdwForegndTrans			

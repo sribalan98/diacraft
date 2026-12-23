@@ -1,3 +1,7 @@
+//! A budget: `charge` keeps what fits and refuses what does not.
+
+/// A budget: `charge` keeps what fits and refuses what does not. It never wraps, once it has refused it refuses everything after (even a charge of nothing), and the sum it
+/// keeps never passes the cap. Small enough to prove.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Cap {
     used: u64,
@@ -33,3 +37,6 @@ impl Cap {
     }
 }
 
+#[cfg(test)]
+#[path = "../../../../unit-tests/crates/mxfile/src/report/cap/tests.rs"]
+mod tests;

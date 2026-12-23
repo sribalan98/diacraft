@@ -6,7 +6,7 @@ use egui::{Context, Id, Key, Modifiers, Rect, RichText, Ui, vec2};
 use super::{Action, DictionariesDialog, Entry};
 use crate::app::DiacraftApp;
 use crate::help::ScreenTips as _;
-use crate::theme::{self, Tokens, size};
+use crate::window::theme::{self, Tokens, size};
 
 const ROW_H: f32 = 22.0;
 type Seen = Vec<(String, Rect, bool)>;
@@ -37,7 +37,7 @@ pub(super) fn show(app: &mut DiacraftApp, ctx: &Context, t: Tokens, dialog: &mut
                 }
             });
     });
-    crate::ask::keep_centred(ctx, modal.response.rect);
+    crate::dialogs::ask::keep_centred(ctx, modal.response.rect);
     for (name, rect, enabled) in seen {
         app.note(name, rect, enabled);
     }
@@ -152,7 +152,7 @@ fn lists_view(ui: &mut Ui, t: &Tokens, dialog: &mut DictionariesDialog, height: 
     }
     ui.add_space(8.0);
     ui.horizontal(|ui| {
-        crate::widgets::dialog_help(ui, "custom_dictionaries", None);
+        crate::window::widgets::dialog_help(ui, "custom_dictionaries", None);
         if button(ui, "close", tl!("Close"), true, seen).clicked() {
             *action = Some(Action::Close);
         }

@@ -1,25 +1,25 @@
-//! Developer › Shape Design › Protection (owner ruling 2026-11-30: a person can set the Protection locks): `shape.protection` reads the 25 locks of each shape and
-//! `shape.protect` sets and clears them, in one undo step. The rules are in `draw/protection.rs`; the window's dialog only gathers the boxes and sends one
-//! `shape.protect` (`ui-egui/src/protection_dialog.rs`).
+//! Developer › Shape Design › Protection (a person can set the Protection locks): `shape.protection` reads the 25 locks of each shape and
+//! `shape.protect` sets and clears them, in one undo step. The rules are in `draw/protect/protection.rs`; the window's dialog only gathers the boxes and sends one
+//! `shape.protect` (`crates/ui-egui/src/dialogs/protection.rs`).
 
 use crate::json_object;
 use diacraft_sort::SharedSort as _;
 use serde_json::{Value, json};
 
-use super::params::{optional_whole, page_for, required_ids};
-use super::{CommandSpec, has_document};
 use crate::Session;
+use crate::cmd::params::{required_ids, target_page};
+use crate::cmd::{CommandSpec, has_document};
 use crate::draw::protection::{self, Lock};
-use crate::error::{Result, bad, failed, shown};
+use crate::error::{Result, bad, shown};
 
-pub(super) fn specs() -> Vec<CommandSpec> {
+pub(in crate::cmd) fn specs() -> Vec<CommandSpec> {
     vec![
         cmd!(
             query "shape.protection",
             "Show Protection",
             ["Developer", "Shape Design"],
             None,
-            "ids: array of whole numbers, the shapes to describe, up to 4096; \
+            "ids: array of whole numbers, the shapes to describe, up to 5000; \
              page: whole number, optional, the id of the page (default: the first page holding all the shapes)",
             has_document,
             protection
@@ -29,22 +29,16 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "Protection",
             ["Developer", "Shape Design"],
             None,
-            "ids: array of whole numbers, the shapes to set, up to 4096; \
-             locks: object, each key a lock and each value true (locked) or false (free), at least one: width, height, aspect, move_x, move_y, rotate, begin, end, text_edit, \
-             format, select, delete, from_group_format, replace, theme_colors, theme_effects, theme_fonts, theme_connectors, theme_index (the Protection dialog's boxes), \
-             calc_wh, crop, cust_prop, group, variation and vtx_edit, or the name of the lock's cell (LockWidth). A lock a shape reads already is not written, and a guarded one is kept \
-             and named in the answer; \
-             page: whole number, optional, the id of the page (default: the first page holding all the shapes)",
+            "ids: array of whole numbers, the shapes to set, up to 5000; locks: object, each key a lock and each value true (locked) \
+             or false (free), at least one. The keys are width, height, aspect, move_x, move_y, rotate, begin, end, text_edit, \
+             format, select, delete, from_group_format, replace, theme_colors, theme_effects, theme_fonts, theme_connectors, \
+             theme_index (the Protection dialog's boxes), calc_wh, crop, cust_prop, group, variation and vtx_edit. A key may also be \
+             the name of the lock's cell (LockWidth). A lock a shape reads already is not written, and a guarded one is kept and \
+             named in the answer; page: whole number, optional, the id of the page (default: the first page holding all the shapes)",
             has_document,
             protect
         ),
     ]
-}
-
-fn target_page(s: &Session, p: &Value, ids: &[u32], cmd: &str) -> Result<u32> {
-    let named = optional_whole(p, "page", cmd)?;
-    let doc = s.document().ok_or_else(|| failed(cmd, "no document open"))?;
-    page_for(doc, named, ids, cmd)
 }
 
 /// The words of every lock, for an answer that refuses a key.
@@ -82,7 +76,7 @@ fn protection(s: &mut Session, p: &Value) -> Result<Value> {
     const ID: &str = "shape.protection";
     let ids = required_ids(p, "ids", ID)?;
     let page = target_page(s, p, &ids, ID)?;
-    let doc = s.document().ok_or_else(|| failed(ID, "no document open"))?;
+    let doc = s.document_or(ID)?;
     let shapes = protection::shape_locks(doc, page, &ids).map_err(|e| e.into_engine(ID))?;
     let shapes: Vec<Value> = shapes
         .iter()

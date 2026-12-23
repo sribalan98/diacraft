@@ -9,8 +9,8 @@ use diacraft_engine::Session;
 use serde_json::{Value as Json, json};
 
 use super::{doc, num, shape, user_of};
-use crate::clip_shapes::{fragment_of, paste_from};
-use crate::edit::drop_shape;
+use crate::draw::copy::clip_shapes::{fragment_of, paste_from};
+use crate::draw::shapes::edit::drop_shape;
 use crate::{blank_session, check_session, run, snapshot};
 
 fn undo_steps(s: &Session) -> usize {
@@ -141,7 +141,7 @@ fn edit_host(s: &mut Session, host: u32, change: impl FnOnce(&mut Shape)) {
 // ----: the host and its members ------------------------------------------------------------------------------------------
 
 /// The drawing: the square with Name Alpha and Progress 21, given the two items. → the session and the square.
-pub(super) fn vector() -> (Session, u32) {
+pub(crate) fn vector() -> (Session, u32) {
     let mut s = blank_session();
     let a = alpha(&mut s);
     define(&mut s, "Data Graphic", two_items());

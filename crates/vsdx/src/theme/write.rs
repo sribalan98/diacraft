@@ -1,20 +1,11 @@
-//! Writing a theme part: the inverse of `theme.rs` and `theme_entries.rs`.
+//! Writing a theme part: the inverse of `theme.rs` and `theme/entries.rs`.
 //!
-//! A [`ThemeDef`] is a theme as the reader sees one: the twelve colours, the two typefaces, the numbers the five components are selected by, and
-//! the entries the theme functions read ([`diacraft_doc::ThemeEntries`]: the background, the colour and style variants, the lists of the effect
-//! and connector schemes, and the reference app's line, fill and font extensions). [`theme_part_bytes`] makes the DrawingML part: `a:theme` with
-//! `a:themeElements` (`a:clrScheme`, `a:fontScheme`, `a:fmtScheme`), `a:objectDefaults` and `a:extraClrSchemeLst`, and every extension of
-//! R7 under the URI R7 gives it, each `vt:` element declaring its own namespace as the samples' do. **A part made here reads back as the
-//! definition it was made from** (`write_then_read_gives_the_definition` in `tests/it/theme_write.rs`): the reader finds the extensions by the
-//! child's name and not by the URI, the lists keep the lengths give, and `vt:lineStyles` holds one more entry
-//! than the line list it goes with.
-//!
-//! **What it does not write.** A slot of a list that is `None` (a position the reader could not read) and a fill that is `Other` (a pattern, a
-//! picture) have no text to write, so they are an error and not an invented entry. A [`ThemeDef`] holds no theme of Microsoft's: the ones DiaCraft
-//! ships are its own (`docs/provenance.md`).
-//!
-//! **Bounded.** A definition is written by a loop over its lists and no recursion, and every list the reader keeps is capped
-//! ([`diacraft_doc::MAX_THEME_ENTRIES`]): a definition longer than that is refused, since the reader would cut it.
+//! [`theme_part_bytes`] makes the DrawingML part of a [`ThemeDef`]: `a:theme` with `a:themeElements` (`a:clrScheme`, `a:fontScheme`, `a:fmtScheme`),
+//! `a:objectDefaults` and `a:extraClrSchemeLst`, and every extension of R7 under the URI R7 gives it, each `vt:` element declaring its own namespace as
+//! the samples' do. **A part made here reads back as the definition it was made from** (`write_then_read_gives_the_definition` in
+//! `integration-tests/crates/vsdx/it/theme/theme_write.rs`). A slot of a list that is `None` and a fill that is `Other` have no text to write, so they are an
+//! error and not an invented entry. A [`ThemeDef`] holds no theme of Microsoft's: the ones DiaCraft ships are its own (`docs/provenance.md`). A definition is
+//! written by a loop over its lists and no recursion, and every list is capped ([`diacraft_doc::MAX_THEME_ENTRIES`]).
 
 use diacraft_color::{ColorTransform, Rgba};
 use diacraft_doc::{
@@ -24,7 +15,7 @@ use diacraft_doc::{
 };
 use diacraft_opc::xml::{El, Node, XmlWriteError, to_bytes};
 
-use crate::theme::NS_VT;
+use crate::theme::{NS_VT, SLOTS};
 
 /// The namespace of `a:` (DrawingML's main namespace, Summary).
 const NS_A: &str = "http://schemas.openxmlformats.org/drawingml/2006/main";
@@ -43,10 +34,9 @@ const URI_FILL_STYLES: &str = "{56243398-1771-4C39-BF73-A5702A9C147F}";
 const URI_FONT_STYLES: &str = "{EBE24D50-EC5C-4D6F-A1A3-C5F0A18B936A}";
 const URI_STYLE_VARIANTS: &str = "{494CE47F-D151-47DC-95E8-85652EA8A67E}";
 
-/// The twelve slots of `a:clrScheme`, in order.
-const SLOTS: [&str; 12] = ["dk1", "lt1", "dk2", "lt2", "accent1", "accent2", "accent3", "accent4", "accent5", "accent6", "hlink", "folHlink"];
-
-/// A theme, as the reader sees one (see the module documentation).
+/// A theme, as the reader sees one: the twelve colours, the two typefaces, the numbers the five components are selected by, and the entries the theme functions
+/// read ([`diacraft_doc::ThemeEntries`]: the background, the colour and style variants, the lists of the effect and connector schemes, and the reference app's line,
+/// fill and font extensions).
 #[derive(Clone, Debug, PartialEq)]
 pub struct ThemeDef {
     /// The theme's name: `a:theme`'s `name`, and the name of the colour, font and format schemes.
@@ -79,6 +69,8 @@ pub enum ThemeWriteError {
     Xml(XmlWriteError),
 }
 
+type R<T> = Result<T, ThemeWriteError>;
+
 impl std::fmt::Display for ThemeWriteError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
@@ -95,8 +87,6 @@ impl From<XmlWriteError> for ThemeWriteError {
         ThemeWriteError::Xml(e)
     }
 }
-
-type R<T> = Result<T, ThemeWriteError>;
 
 /// An element with these attributes and child elements.
 fn el(name: &str, attrs: Vec<(&str, String)>, children: Vec<El>) -> El {
@@ -117,6 +107,7 @@ fn srgb(c: Rgba) -> El {
 }
 
 /// A whole number from a float in `lo..=hi`, 0 for NaN.
+#[expect(clippy::cast_possible_truncation, reason = "every caller clamps to a range inside i64")]
 fn scaled(x: f64, factor: f64, lo: f64, hi: f64) -> i64 {
     let v = x * factor;
     if v.is_finite() { v.round().clamp(lo, hi) as i64 } else { 0 }
@@ -323,8 +314,8 @@ fn shape_3d_el(shape: &Shape3dEntry) -> R<El> {
 fn shadow_el(s: &ShadowEntry) -> R<El> {
     let mut attrs = vec![("blurRad", s.blur_emu.to_string()), ("dist", s.dist_emu.to_string()), ("dir", s.dir.to_string())];
     for (name, scale) in [("sx", s.scale_x), ("sy", s.scale_y)] {
-        // The reader reads a scale it is not given as 1. A negative scale flips the shadow, and the vertical one says how an oblique shadow stands
-        // So it is written with its sign.
+        // The reader reads a scale it is not given as 1. A negative scale flips the shadow, and the vertical one says how an oblique shadow stands,
+        // so it is written with its sign.
         if (scale - 1.0).abs() > f64::EPSILON {
             attrs.push((name, scaled(scale, 100_000.0, -1.0e9, 1.0e9).to_string()));
         }
@@ -525,7 +516,11 @@ fn font_el(name: &str, latin: &str) -> El {
     el(name, Vec::new(), vec![face("a:latin", latin), face("a:ea", ""), face("a:cs", "")])
 }
 
-/// The theme part for `def`: a UTF-8 document with the declaration the samples' theme parts start with.
+/// The theme part for `def`: a UTF-8 document with the declaration the samples' theme parts start with. It reads back as `def`: the
+/// reader finds the extensions by the child's name and not by the URI, the lists keep the lengths give, and `vt:lineStyles` holds
+/// one more entry than the line list it goes with. A slot of a list that is `None` (a position the reader could not read) and a
+/// fill that is `Other` (a pattern, a picture) are an error ([`ThemeWriteError`]), and so is a list longer than [`diacraft_doc::MAX_THEME_ENTRIES`], which the
+/// reader would cut.
 pub fn theme_part_bytes(def: &ThemeDef) -> Result<Vec<u8>, ThemeWriteError> {
     let mut colour_kids: Vec<El> = Vec::with_capacity(13);
     for (name, colour) in SLOTS.iter().zip(def.colours) {

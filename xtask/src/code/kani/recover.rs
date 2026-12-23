@@ -5,9 +5,14 @@
 //! takes the harnesses the run left without a result (from Kani's own list of the crate's harnesses) and proves each one alone at `-j 1`, so that the
 //! cap that killed a crowd can only kill that one.
 
+use std::io::Read;
+use std::path::Path;
 use std::process::Command;
 
 use super::{Report, RunResult, judge, problems_of, prove_command, read_report};
+
+/// The most bytes of a manifest that are read.
+const MOST_MANIFEST_BYTES: u64 = 1024 * 1024;
 
 /// What the proof of a crate asks `cargo kani` to do: the `run` of [`prove_crate`] and of `prove_with` answers for each.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -20,7 +25,6 @@ pub enum Step<'a> {
     Alone(&'a str),
 }
 
-/// `cargo kani list` on one crate: its harnesses in a table on standard output. `--manifest-path` goes before `list`: the subcommand takes none.
 /// What a crate's proof came to when it passed: how many harnesses were proved, and which of them needed a run of their own.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Proved {
@@ -32,10 +36,50 @@ pub struct Proved {
 /// The `run` of the proof of a crate: the directory, what to do there, and what `cargo kani` came to.
 pub type Runner<'a> = dyn FnMut(&str, Step<'_>) -> RunResult + 'a;
 
+/// `cargo kani list` on one crate: its harnesses in a table on standard output. The crate is named with `-p` from the workspace's manifest and not by
+/// its own: `cargo kani` puts the `[package.metadata.kani.flags]` of the manifest it is given on the command line, `list` takes none of them, and a
+/// `cbmc-args` among them ends it at once (the odg crate's). `list` has options of its own only, so the unstable features that the crate's manifest
+/// turns on go after it: a crate whose harnesses stub functions could not be listed without them. A manifest that does not read names no crate, and
+/// the list is then given that manifest: `cargo kani` says what is wrong with it.
 pub fn list_command(dir: &str) -> Command {
-    let mut c = super::kani_in(dir);
+    let manifest = read_manifest(&crate::root().join(dir).join("Cargo.toml"));
+    let mut c = match manifest.as_ref().and_then(|m| m.get("package")?.get("name")?.as_str()) {
+        // `-p` takes every word up to the next option, so `--manifest-path` comes between it and `list`.
+        Some(name) => {
+            let mut c = crate::cargo();
+            c.args(["kani", "-p", name, "--manifest-path", "Cargo.toml"]);
+            c
+        }
+        None => super::kani_in(dir),
+    };
     c.arg("list");
+    for feature in manifest.as_ref().map(unstable_features).unwrap_or_default() {
+        c.args(["-Z", &feature]);
+    }
     c
+}
+
+/// The manifest at `path`, or none when it does not read.
+fn read_manifest(path: &Path) -> Option<toml::Table> {
+    let mut text = String::new();
+    std::fs::File::open(path).and_then(|file| file.take(MOST_MANIFEST_BYTES).read_to_string(&mut text)).ok()?;
+    toml::from_str(&text).ok()
+}
+
+/// The unstable features that `manifest` turns on, each once: those of `[package.metadata.kani.flags] unstable` (a name or a list of names), then
+/// the keys of `[package.metadata.kani.unstable]` set to `true`.
+fn unstable_features(manifest: &toml::Table) -> Vec<String> {
+    let Some(kani) = manifest.get("package").and_then(|p| p.get("metadata")?.get("kani")) else { return Vec::new() };
+    let mut names: Vec<String> = match kani.get("flags").and_then(|flags| flags.get("unstable")) {
+        Some(toml::Value::String(one)) => vec![one.clone()],
+        Some(toml::Value::Array(all)) => all.iter().filter_map(toml::Value::as_str).map(str::to_owned).collect(),
+        _ => Vec::new(),
+    };
+    let on = kani.get("unstable").and_then(toml::Value::as_table).into_iter().flatten();
+    names.extend(on.filter(|(_, set)| set.as_bool() == Some(true)).map(|(name, _)| name.clone()));
+    let mut seen = std::collections::BTreeSet::new();
+    names.retain(|name| seen.insert(name.clone()));
+    names
 }
 
 /// One harness proved alone: the crate's proof run with a single job, narrowed to the harness. `--exact` matches the whole name, so that a harness
@@ -114,7 +158,7 @@ fn absorb(report: &mut Report, other: Report) {
 fn no_result_words(names: &[String]) -> String {
     format!(
         "{} gave no result even when run alone (the solver ended without an answer, most likely for want of memory: give the run more, or make the \
-         harness smaller; docs/development.md, Proofs): {}",
+         harness smaller; docs/proofs.md): {}",
         names.len(),
         names.join(", ")
     )

@@ -9,12 +9,10 @@
 
 use std::sync::Arc;
 
-use crate::decode::keep_char;
+use crate::read::decode::keep_char;
+use crate::style::colour::{Spec, parse as parse_colour};
 
 use super::{Align, Link, Rgb, RunFmt};
-
-/// The longest text read as a colour, in bytes: `rgba(100.000000%, 100.000000%, 100.000000%, 1.000000)` is 53.
-const MAX_COLOUR_BYTES: usize = 64;
 
 /// The longest a family name is kept, in characters: a font name is short, and a run's format is compared as often as its text changes.
 pub(super) const MAX_FAMILY_CHARS: usize = 128;
@@ -25,29 +23,6 @@ pub(super) const MAX_LINK_BYTES: usize = 32 * 1024;
 /// The sizes in px that `font size` 1 to 7 stand for: HTML maps them to the keywords `x-small` to `xxx-large`, and CSS scales those by 3/4, 8/9, 1, 6/5, 3/2, 2 and 3 of
 /// `medium`, which a browser takes as 16 px (S-R25; 14.2 is 14.22 as the specification states it).
 const HTML_SIZES: [f64; 7] = [12.0, 14.2, 16.0, 19.2, 24.0, 32.0, 48.0];
-
-/// The colours CSS has by name that this reader knows, as `(name, red, green, blue)`: the sixteen of HTML 4 and `orange`, in order, for a binary search.
-/// The style reader's table (S-R17) holds the whole list of CSS's names.
-const NAMES: [(&str, u8, u8, u8); 18] = [
-    ("aqua", 0, 255, 255),
-    ("black", 0, 0, 0),
-    ("blue", 0, 0, 255),
-    ("fuchsia", 255, 0, 255),
-    ("gray", 128, 128, 128),
-    ("green", 0, 128, 0),
-    ("grey", 128, 128, 128),
-    ("lime", 0, 255, 0),
-    ("maroon", 128, 0, 0),
-    ("navy", 0, 0, 128),
-    ("olive", 128, 128, 0),
-    ("orange", 255, 165, 0),
-    ("purple", 128, 0, 128),
-    ("red", 255, 0, 0),
-    ("silver", 192, 192, 192),
-    ("teal", 0, 128, 128),
-    ("white", 255, 255, 255),
-    ("yellow", 255, 255, 0),
-];
 
 /// What a label's `style` attribute is read against.
 pub(super) struct Ctx {
@@ -60,14 +35,14 @@ pub(super) struct Ctx {
 }
 
 /// The size in px of `font size` `size`: 12, 14.2, 16, 19.2, 24, 32 and 48 for 1 to 7, and the nearest end for a size outside them (HTML clamps a legacy size to 1 to 7).
-pub fn html_font_px(size: i32) -> f64 {
+pub(crate) fn html_font_px(size: i32) -> f64 {
     let index = usize::try_from(size.clamp(1, 7).saturating_sub(1)).unwrap_or(0);
     HTML_SIZES.get(index).copied().unwrap_or(16.0)
 }
 
 /// The number a `font size` attribute gives, by HTML's rules for a legacy font size: white space at the start is skipped; a leading `+` or `-` makes the number relative to 3; the
 /// digits that follow are the number and anything after them is ignored; no digit is no size (`None`). The result is not clamped (that is [`html_font_px`]'s).
-pub fn legacy_font_size(value: &str) -> Option<i32> {
+pub(crate) fn legacy_font_size(value: &str) -> Option<i32> {
     let text = value.trim_start_matches([' ', '\t', '\n', '\x0C', '\r']);
     let (sign, digits) = match text.as_bytes().first() {
         Some(b'+') => (1_i64, text.get(1..)?),
@@ -201,62 +176,17 @@ fn decorate(value: &str, fmt: &mut RunFmt) {
     }
 }
 
-/// The colour a CSS value says: `#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa` (the alpha is not read), `rgb()` and `rgba()` (numbers or percentages, separated by commas, spaces or a
-/// slash, the alpha not read), and the names of [`NAMES`]. `transparent`, `inherit`, `currentColor` and anything else are no colour.
+/// The colour a CSS value says, by the one parser a style's colours are read with (S-R17): every form it reads, and the first colour of `light-dark()`. The opacity is not read.
+/// `transparent`, a keyword that names a colour by a cell (`default`, `inherit` and the rest) and anything else are no colour.
 pub(super) fn colour(value: &str) -> Option<Rgb> {
     let v = value.trim();
-    // No colour is written in more than a few dozen characters: a longer value is not looked at.
-    if v.len() > MAX_COLOUR_BYTES {
+    if v.eq_ignore_ascii_case("transparent") {
         return None;
     }
-    if let Some(hex) = v.strip_prefix('#') {
-        return hex_colour(hex);
-    }
-    let lower = v.to_ascii_lowercase();
-    if let Some(args) = lower.strip_prefix("rgba(").or_else(|| lower.strip_prefix("rgb(")) {
-        return function_colour(args.strip_suffix(')')?);
-    }
-    NAMES.binary_search_by(|(name, ..)| name.cmp(&lower.as_str())).ok().and_then(|i| NAMES.get(i)).map(|(_, r, g, b)| Rgb::new(*r, *g, *b))
-}
-
-/// The value of one hexadecimal digit.
-fn nibble(b: u8) -> Option<u8> {
-    char::from(b).to_digit(16).and_then(|d| u8::try_from(d).ok())
-}
-
-/// `rgb`, `rgba`, `rrggbb` or `rrggbbaa` after the `#`.
-fn hex_colour(hex: &str) -> Option<Rgb> {
-    if hex.len() > 8 {
-        return None;
-    }
-    let digits: Vec<u8> = hex.bytes().map(nibble).collect::<Option<_>>()?;
-    let pair = |i: usize| -> Option<u8> { digits.get(i)?.checked_mul(16)?.checked_add(*digits.get(i.checked_add(1)?)?) };
-    let one = |i: usize| -> Option<u8> { digits.get(i).map(|d| d.saturating_mul(17)) };
-    match digits.len() {
-        3 | 4 => Some(Rgb::new(one(0)?, one(1)?, one(2)?)),
-        6 | 8 => Some(Rgb::new(pair(0)?, pair(2)?, pair(4)?)),
+    match parse_colour(v)? {
+        Spec::Colour(c) => Some(Rgb::new(c.r, c.g, c.b)),
         _ => None,
     }
-}
-
-/// The arguments of `rgb(` or `rgba(`: three numbers, each a count of 0 to 255 or a percentage, and an alpha that is not read.
-fn function_colour(args: &str) -> Option<Rgb> {
-    let mut parts = args.split(|c: char| c == ',' || c == '/' || c.is_whitespace()).filter(|p| !p.is_empty());
-    let mut channel = || -> Option<u8> {
-        let part = parts.next()?;
-        let (number, percent) = match part.strip_suffix('%') {
-            Some(number) => (number, true),
-            None => (part, false),
-        };
-        let value: f64 = number.parse().ok()?;
-        if !value.is_finite() {
-            return None;
-        }
-        let counted = if percent { value * 255.0 / 100.0 } else { value };
-        // Finite times finite is finite or infinite and never NaN, and the clamp puts it in 0 to 255, so the cast loses nothing.
-        Some(counted.round().clamp(0.0, 255.0) as u8)
-    };
-    Some(Rgb::new(channel()?, channel()?, channel()?))
 }
 
 /// The address of a link, as S-R25 keeps it: with the white space browsers ignore taken out (the ends, and tabs and line feeds inside, so that `java<tab>script:` is what it is),
@@ -283,80 +213,5 @@ pub(crate) fn link_of(href: &str) -> Option<Link> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::super::Script;
-    use super::*;
-        let cases: [(&str, Option<i32>); 14] = [
-            ("5", Some(5)),
-            (" 5", Some(5)),
-            ("\n\t 7", Some(7)),
-            ("5px", Some(5)),
-            ("+1", Some(4)),
-            ("-1", Some(2)),
-            ("+0", Some(3)),
-            ("-9", Some(-6)),
-            ("0", Some(0)),
-            ("", None),
-            ("x", None),
-            ("+", None),
-            ("-x", None),
-            ("99999999999999999999", Some(1_000_000)),
-        ];
-        for (text, want) in [
-            ("Arial", Some("Arial")),
-            ("Arial, Helvetica", Some("Arial")),
-            ("\"Times New Roman\", serif", Some("Times New Roman")),
-            ("'Comic Sans MS'", Some("Comic Sans MS")),
-            ("  Verdana  ", Some("Verdana")),
-            ("\"\"", None),
-            ("", None),
-            (",Arial", None),
-            ("Ar\u{1}ial\u{FFFE}", Some("Arial")),
-            ("\u{1}\u{B}", None),
-        ] {
-        for (v, want) in [
-            ("bold", Some(true)),
-            ("BOLD", Some(true)),
-            ("bolder", Some(true)),
-            ("600", Some(true)),
-            ("700", Some(true)),
-            ("1000", Some(true)),
-            ("599", Some(false)),
-            ("400", Some(false)),
-            ("normal", Some(false)),
-            ("lighter", Some(false)),
-            ("heavy", None),
-            ("NaN", None),
-            ("inf", None),
-            ("1e3", Some(true)),
-        ] {
-        for (text, want) in [
-            ("#f00", Some((255, 0, 0))),
-            ("#F00F", Some((255, 0, 0))),
-            ("#ff8000", Some((255, 128, 0))),
-            ("#ff800080", Some((255, 128, 0))),
-            ("rgb(255, 0, 0)", Some((255, 0, 0))),
-            ("RGB(1,2,3)", Some((1, 2, 3))),
-            ("rgba(10, 20, 30, 0.5)", Some((10, 20, 30))),
-            ("rgb(100% 0% 50%)", Some((255, 0, 128))),
-            ("rgb(0 0 0 / 50%)", Some((0, 0, 0))),
-            ("rgb(300, -4, 7.6)", Some((255, 0, 8))),
-            ("Orange", Some((255, 165, 0))),
-            ("navy", Some((0, 0, 128))),
-            ("grey", Some((128, 128, 128))),
-            ("#ff", None),
-            ("#ggg", None),
-            ("#fffff", None),
-            ("#fffffffff", None),
-            ("#", None),
-            ("rgb(1,2)", None),
-            ("rgb(1,2,x)", None),
-            ("rgb(1,2,3", None),
-            ("transparent", None),
-            ("currentColor", None),
-            ("inherit", None),
-            ("", None),
-            ("rgb(NaN, 1, 2)", None),
-        ] {
-            assert_eq!(colour(text), want.map(|(r, g, b)| Rgb::new(r, g, b)), "{text:?}");
-}
+#[path = "../../../../unit-tests/crates/mxfile/src/html/css/tests.rs"]
+mod tests;

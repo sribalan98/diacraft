@@ -1,12 +1,11 @@
-//! The root style states what the renderer assumes: stating it changes nothing the renderer draws.
+//! The root style states what the renderer assumes: stating it changes nothing the renderer draws. `diacraft_doc::root_text::CELLS` are the text
+//! cells a root holds, each with the value the renderer assumes where nothing on a shape's way says. Two things must hold, and both are here, where
+//! the renderer and the model meet:
 //!
-//! `diacraft_doc::root_text::CELLS` are the text cells a root holds, each with the value the renderer assumes where nothing on a shape's way says. Two things must hold, and both are
-//! here, where the renderer and the model meet:
-//!
-//! * **The cells are the renderer's own defaults** (`diacraft_text`'s `ParaFormat`, `BlockFormat` and `CharFormat`), so that a reader of a file that takes the root's value and a renderer that
-//!   takes its own read one value.
-//! * **A drawing with the cells and the same drawing without them are drawn alike**, pixel for pixel, for text that leans on the root for its alignment, its spacing, its tab stops and its
-//!   size.
+//! * **The cells are the renderer's own defaults** (`diacraft_text`'s `ParaFormat`, `BlockFormat` and `CharFormat`), so that a reader of a file that
+//!   takes the root's value and a renderer that takes its own read one value.
+//! * **A drawing with the cells and the same drawing without them are drawn alike**, pixel for pixel, for text that leans on the root for its
+//!   alignment, its spacing, its tab stops and its size.
 //!
 //! The face is built in code (`quill`: every letter 0.6 of an em wide), so no machine font enters.
 

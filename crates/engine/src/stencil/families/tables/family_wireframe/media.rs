@@ -5,13 +5,16 @@
 
 use super::kit::{self, Bx, Kit, Member, Span, Style, WHOLE, fill, fill_when, hide, line, noline, part, rect, rounded};
 use super::look::Wf;
-use crate::stencil::family_general::figure::{Path, mm_member};
+use crate::stencil::bands::Ends;
+use crate::stencil::family_general::figure::{Path, banded, mm_member};
 
 const fn s(a: f64, b: f64) -> Span {
     Span::S(a, b)
 }
 
 /// Draws the media master of `wf`.
+#[expect(clippy::cast_precision_loss, reason = "the carousel has five dots and the call bar three controls, exact in f64")]
+#[expect(clippy::too_many_lines, reason = "drawing table: one arm per figure")]
 pub(in crate::stencil) fn draw(wf: &Wf, k: &mut Kit) {
     match wf.kind() {
         "audio-player" => player_bar(k, WHOLE, true),
@@ -146,12 +149,22 @@ fn player_bar(k: &mut Kit, at: (Span, Span), alone: bool) {
     if alone {
         k.add(part("Time", (Span::End(8.0, 6.2), Span::At(mid, 2.4)), time_strokes()).cell("LineColor", kit::cell_formula(kit::PAPER)));
     }
-    k.add(noline(fill(part("Volume", (Span::End(2.0, size), Span::At(mid, size)), kit::speaker(Bx::ALL)), kit::PAPER)));
+    k.add(noline(fill(part("Volume", (Span::End(2.0, size), Span::At(mid, size)), volume(size)), kit::PAPER)));
     let along = format!("{}+MAX({}-{},0)*{}", mm_member(9.0), kit::g("Width"), mm_member(9.0 + after), crate::stencil::number_text(played));
     let across = format!("{}*{}", kit::g("Height"), crate::stencil::number_text(mid));
     let knob = Member { frame: Some([along, across, mm_member(2.4), mm_member(2.4)]), ..part("Knob", WHOLE, vec![kit::disc()]) };
     k.add(noline(fill(knob, kit::PAPER)));
     let _ = (Member::new, fill_when, Style::TEXT);
+}
+
+/// The speaker of a player's bar, `size` mm square: its wave is a line and its own line is off, so the wave is a band in the member's fill.
+fn volume(size: f64) -> Vec<Path> {
+    let side = size / 25.4;
+    let mut paths = kit::speaker(Bx::ALL);
+    if let Some(wave) = paths.pop() {
+        paths.extend(banded(&[wave], (side, side), side * 0.09, Ends::Round));
+    }
+    paths
 }
 
 /// The mobile camera: a dark screen with a frame mark, a shutter button and a switch mark; Video Call shows the other person's picture with an end-call button and one's own picture in

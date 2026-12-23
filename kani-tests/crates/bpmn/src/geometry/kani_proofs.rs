@@ -1,7 +1,6 @@
 //! The units of a diagram and its places on the page, for every number a file can hold.
 
-use super::{MARGIN, USUAL_UNITS, across, strip, units_per_inch};
-use crate::limits::MAX_COORDINATE;
+use super::{USUAL_UNITS, strip, units_per_inch};
 
 /// Any number, or none: the units are a number from 1 to 10,000, the file's own where it is one, and else the usual ones.
 #[kani::proof]
@@ -25,8 +24,12 @@ fn units_are_the_files_in_range_and_else_the_usual_ones() {
 fn a_strip_is_as_wide_as_the_file_says_or_none() {
     let before: f64 = kani::any();
     match strip(before) {
-        Some(width) => assert!(width.to_bits() == before.to_bits() && width > 0.0),
-        None => assert!(before < 1.0 || before.is_nan()),
+        Some(width) => {
+            assert!(width.to_bits() == before.to_bits() && width > 0.0);
+        }
+        None => {
+            assert!(before < 1.0 || before.is_nan());
+        }
     }
     kani::cover!(strip(before).is_some(), "a strip");
     kani::cover!(before.is_nan(), "no number");

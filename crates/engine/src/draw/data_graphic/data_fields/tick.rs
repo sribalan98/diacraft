@@ -1,3 +1,5 @@
+//! Whether the shapes a tick is about have an item of a field.
+
 /// Whether the shapes a tick is about have an item of a field.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tick {
@@ -29,3 +31,6 @@ impl Tick {
     }
 }
 
+#[cfg(kani)]
+#[path = "../../../../../../kani-tests/crates/engine/src/draw/data_graphic/data_fields/tick/kani_proofs.rs"]
+mod kani_proofs;

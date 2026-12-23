@@ -1,29 +1,24 @@
-//! The General figures an `.odg` cannot hold as DiaCraft does (`docs/gaps.md` F25): ruled limits of the format's writer, held by an exact refusal that writes nothing and loses
-//! nothing. The eleven figures whose drop turns their group were such a limit until a later change; they are written now (`odg_flip.rs`).
+//! The General figures drawn as groups that an `.odg` says less of than DiaCraft does: a figure of the group's own beside its members, and the ends of a one-dimensional group. Each is saved, and
+//! reads back in DiaCraft as it was. (The eleven figures whose drop turns their group: `odg_flip.rs`.)
 
 use std::path::Path;
 
 use diacraft_doc::Shape;
 use diacraft_engine::Session;
-use serde_json::{Value, json};
+use serde_json::json;
 
-use crate::native_common::Dir;
-use crate::odg_build::open_drawing;
-use crate::odg_file::{assert_saves_again_as_no_edit, four};
-use crate::stencils2_support::{assert_reads_back_as_made, reopened};
+use crate::io::formats::odgfile::odg_file::{assert_saves_again_as_no_edit, four};
+use crate::stencil::families::stencils2_support::{assert_reads_back_as_made, reopened};
+use crate::support::odg_build::open_drawing;
 use crate::{blank_session, run};
 
-/// The one-dimensional figures drawn as groups, which the writer does not write yet.
+/// The one-dimensional figures drawn as groups: an `.odg` holds each as a group, with its ends in DiaCraft's data.
 pub(crate) const LINE_GROUPS: [&str; 4] =
     ["blocks.1d-single", "blocks.1d-single-open", "blocks-perspective.1d-left-right-arrow", "blocks-perspective.1d-up-down-arrow"];
 
-/// What the refusal of a one-dimensional group says.
-pub(crate) const LINE_GROUP: &str = "a new line or connector that is a group";
-
 /// The figures drawn as a group that draws a figure of its own beside its members (an end of a cylinder, a panel of a ribbon, a face's disc and mouth), whose own outline changes when the
-/// group is resized. **An `.odg` they were saved in keeps them resized**: the group's own `Geometry` rides in its entry of DiaCraft's document file, and a `draw:g` holds
-/// none, so the change is no edit of the group's element. Until a later change the writer took it for one and refused the ten that are not faces ("a change of the outline of this kind of
-/// shape element"), and the faces read back in the box of their eyes. Other programs draw only the members of each, as before.
+/// group is resized. **An `.odg` they are saved in keeps them resized**: the group's own `Geometry` rides in its entry of DiaCraft's document file, and a `draw:g` holds
+/// none, so the change is no edit of the group's element. Other programs draw only the members of each.
 pub(crate) const OWN_FIGURE_GROUPS: [&str; 13] = [
     "cube",
     "can",
@@ -40,61 +35,11 @@ pub(crate) const OWN_FIGURE_GROUPS: [&str; 13] = [
     "decorative.frowning-face",
 ];
 
-/// The refusal of a figure an `.odg` cannot hold, if `master` is one.
-pub(crate) fn refusal_of(master: &str) -> Option<&'static str> {
-    LINE_GROUPS.contains(&master).then_some(LINE_GROUP)
-}
-
 /// Whether a drop of `master` makes a group.
 pub(crate) fn drops_a_group(master: &str) -> bool {
     let mut s = blank_session();
     run(&mut s, "shape.drop", json!({"master": master, "page": 1, "x": 4.0, "y": 4.0}));
     s.document().unwrap().pages.get(0).unwrap().shapes.iter().any(|shape| !shape.children.is_empty())
-}
-
-/// What a save keeps of each shape of the first page: its members and the numbers of its frame.
-fn held(s: &Session) -> Vec<(usize, Vec<Option<String>>)> {
-    let frame = |shape: &Shape| {
-        ["PinX", "PinY", "Width", "Height", "Angle", "FlipX", "FlipY"]
-            .iter()
-            .map(|name| shape.sheet.cell(name).and_then(|c| c.value.as_ref()).map(|v| v.text().to_owned()))
-            .collect()
-    };
-    s.document().unwrap().pages.get(0).unwrap().shapes.iter().map(|shape| (shape.children.len(), frame(shape))).collect()
-}
-
-/// Drops `master` alone and holds the `.odg` save to its refusal in words, with nothing written, the drawing and its undo as they were, and the `.diacraft` and `.vsdx` saves of the same
-/// drawing, read again, to the shapes it had.
-#[track_caller]
-pub(crate) fn assert_refused_without_loss(master: &str, words: &str) {
-    let mut s = blank_session();
-    run(&mut s, "shape.drop", json!({"master": master, "page": 1, "x": 4.0, "y": 4.0}));
-    let (steps, before) = (s.history().unwrap().undo_len(), held(&s));
-    let dir = Dir::new();
-    let odg = dir.path("refused.odg");
-    let refused = s.execute("file.save_as", &json!({ "path": odg })).map(|said: Value| said.to_string()).expect_err(master).to_string();
-    assert!(refused.contains(words) && refused.contains("Nothing was written"), "{master}: {refused}");
-    assert!(!Path::new(&odg).exists(), "{master}: nothing is written");
-    assert_eq!((s.history().unwrap().undo_len(), s.is_dirty()), (steps, true), "{master}: the drawing and its undo are as they were");
-    assert_eq!(held(&s), before, "{master}");
-    assert_kept_elsewhere(&mut s, master);
-}
-
-/// The `.diacraft` and `.vsdx` saves of the drawing of `s`, read again, hold the shapes it has: the `.diacraft` file their frames too.
-#[track_caller]
-fn assert_kept_elsewhere(s: &mut Session, master: &str) {
-    let before = held(s);
-    let members = |of: &[(usize, Vec<Option<String>>)]| of.iter().map(|(members, _)| *members).collect::<Vec<_>>();
-    let dir = Dir::new();
-    for path in [dir.path("kept.diacraft"), dir.path("kept.vsdx")] {
-        run(s, "file.save_as", json!({ "path": path }));
-        let mut again = Session::isolated();
-        run(&mut again, "file.open", json!({ "path": path }));
-        assert_eq!(members(&held(&again)), members(&before), "{master} {path}");
-        if path.ends_with(".diacraft") {
-            assert_eq!(held(&again), before, "{master}: the .diacraft file keeps the shapes");
-        }
-    }
 }
 
 /// A quarter wider and a quarter lower, about the same pin.
@@ -125,13 +70,13 @@ fn frames_from(doc: &diacraft_doc::Document, from: usize) -> Vec<[f64; 4]> {
 
 /// Each figure drawn as a group with a figure of its own, dropped twice into an opened `.odg`, saved, and one of the two resized (moved first or not): **the file saves the
 /// resize** (in place and as another file of the drawing), reads back in DiaCraft as the same picture with the same connection points, and keeps the untouched one as it was; a second save is no
-/// edit. Before a change the ten that are not faces were refused here with nothing written: the change of the group's own outline was taken for an edit of its `draw:g`.
+/// edit.
 #[test]
 fn a_resized_figure_that_draws_a_figure_of_its_own_is_saved_by_an_opened_odg_and_reads_back_as_the_same_picture() {
     for master in OWN_FIGURE_GROUPS {
         for moved_first in [false, true] {
             let said = format!("{master}, moved first: {moved_first}");
-            let dir = crate::odg_build::Dir::new();
+            let dir = crate::support::odg_build::Dir::new();
             let mut s = open_drawing(&dir, &four());
             let id = dropped(&mut s, master, 0);
             let untouched = run(&mut s, "shape.drop", json!({"master": master, "page": 0, "x": 6.0, "y": 7.0}));
@@ -170,7 +115,7 @@ fn a_resized_figure_that_draws_a_figure_of_its_own_is_saved_by_an_opened_odg_and
         let mut s = blank_session();
         let id = dropped(&mut s, master, 1);
         resize(&mut s, id);
-        let dir = crate::odg_build::Dir::new();
+        let dir = crate::support::odg_build::Dir::new();
         run(&mut s, "file.save_as", json!({ "path": dir.path("a.odg") }));
         assert_reads_back_as_made(s.document().unwrap(), reopened(&dir).document().unwrap(), 0, &format!("{master} in a new drawing"));
     }

@@ -2,9 +2,12 @@
 //! headers agree; only stored and deflated entries; legal names. And the tree writer (`xml_out.rs`):
 //! a tree written and read again is the tree.
 
+use std::cell::Cell;
+
 use diacraft_opc::xml::{El, Node, SpanKind, XmlWriteError, child_spans, parse, split_document, to_bytes};
 use diacraft_opc::{Limits, Package, PackageWriter, WriteError};
 use proptest::prelude::*;
+use proptest::test_runner::TestRunner;
 
 use crate::content_types_xml;
 
@@ -22,6 +25,8 @@ struct Header {
     compressed: u32,
     size: u32,
     name: Vec<u8>,
+}
+
 fn types() -> Vec<u8> {
     content_types_xml(
         &[
@@ -37,8 +42,6 @@ fn types() -> Vec<u8> {
 
 fn writer() -> PackageWriter {
     PackageWriter::new(&types()).unwrap()
-}
-
 }
 
 fn u16_at(b: &[u8], at: usize) -> u16 {
@@ -676,18 +679,27 @@ proptest! {
         let back = parse(&bytes).unwrap_or_else(|e| panic!("{e}: {}", String::from_utf8_lossy(&bytes)));
         prop_assert_eq!(&back, &el);
     }
+}
 
-    #[test]
-    fn any_name_either_is_refused_or_comes_back(name in "(/[ -~\u{80}-\u{2FF}]{0,6}){1,4}") {
-        let mut w = writer();
-        match w.add(&name, b"data") {
-            Err(_) => {}
-            Ok(()) => {
+#[test]
+fn any_name_either_is_refused_or_comes_back() {
+    // Half the names end in an extension that `types()` types, so that the writer takes some of them.
+    let names = ("(/[ -~\u{80}-\u{2FF}]{0,6}){1,4}", proptest::option::of(prop_oneof![Just(".bin"), Just(".xml"), Just(".png")]))
+        .prop_map(|(name, extension)| name + extension.unwrap_or_default());
+    let accepted = Cell::new(0u32);
+    let mut runner = TestRunner::new(ProptestConfig { cases: 200, failure_persistence: None, ..ProptestConfig::default() });
+    runner
+        .run(&names, |name| {
+            let mut w = writer();
+            if w.add(&name, b"data").is_ok() {
+                accepted.set(accepted.get() + 1);
                 // It has to have a type to have been added: `.bin`/`.xml`/`.png` or an override.
                 let zip = w.finish().unwrap();
                 let pkg = Package::read(&zip, &Limits::default()).unwrap();
                 prop_assert_eq!(pkg.part(&name), Some(&b"data"[..]));
             }
-        }
-    }
+            Ok(())
+        })
+        .unwrap();
+    assert!(accepted.get() > 0, "no name at all was accepted");
 }

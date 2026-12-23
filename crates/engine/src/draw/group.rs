@@ -1,40 +1,24 @@
-//! Group and ungroup.
+//! Group and ungroup (a group is a `Shape` of `Type` `Group` whose `Shapes` hold its members; a member's cells are in the frame of its group).
+//! Members are carried between frames by [`super::lift`].
 //!
-//! (ours; a group is a `Shape` of `Type` `Group` whose `Shapes` hold its members; a member's cells are in the frame of its group).
-//! `shape.group` makes a group whose frame is the box that holds the members, in the frame
-//! they are in (the page's, or the group's they are in): its pin is the middle of the box, its `LocPinX` and `LocPinY` are half its `Width` and
-//! `Height` by formula (`Width*0.5`), its angle is 0. The members' cells are carried into it ([`super::lift`]: a move by minus the
-//! box's lower-left corner), so that each draws where it did. The group stands in the list where the topmost of its members stood, and the members
-//! keep the order they had. The shapes named must be in one list (the page's, or one group's members); a shape named with a group it is in is left
-//! to the group.
-//!
-//! the reference application renders Group live for one rectangle and greyed for a whole group.
-//! One shape alone makes a group that holds it, framed as any group is. One shape alone is refused when it is a group or a guide.
-//!
-//! (A) (what the reference application does: Group on one member of a group takes it out of the group and
-//! makes a new group that holds it alone, in front of everything on the page, in one undo step, **Group**). A member named alone is taken out as Remove from Group
-//! takes it ([`super::members::remove_from_group`], with its refusals), so it goes one level up, and a group
-//! left with no member goes with it. The new group is made there and brought to the front of that list. The reference was read for a group of
-//! the page: for a group inside a group, the front of the list the group is in is ours.
-//!
-//! `shape.ungroup` is the opposite for each group named: its members go to the list the group was in, in the place of the group, in their order,
-//! and their cells are carried out through the group's pose, which may be turned and flipped. The group's own cells go with it. **A connector
-//! glued to the group itself is left with that end a plain point where it was** (which this is for the group's shape). A group named
-//! with a group it is in is not ungrouped in the same call. A group that holds no members, which Convert to Group makes of a plain shape (
-//! (B), `draw/convert_group.rs`), has nothing to take apart: an ungroup of no group that has members, with such a group among them, is refused in words.
-//!
-//! A shape whose only members are its data graphic's was no group before its graphic: Ungroup of it takes nothing apart, leaves it as it is, and
-//! still makes one undo step, named "Ungroup". **A shape that holds members of its own besides the graphic's is taken apart as any group is**
-//! (the reading of B): its own members and its graphic's take its place and draw where they did, in one undo step named "Ungroup"; the
-//! shape goes, and with it its Shape Data, its data graphic's rows and its colours. Each of the graphic's members is left a shape of the page: an instance of
-//! its style's master that shows what it showed (the cells that read the shape are the constants of what they gave, `release_groups`, and so is the number
-//! of an icon, `data_graphic::keep_icon_numbers`), on the page's Data Graphic layer. It is no member of any shape's data graphic, so no list names a host
-//! for it.
-//!
-//! Neither command routes a connector again, and neither changes a Connect row: the `ID`s of the members stay, a glue is to a shape by its `ID`, and
-//! a formula that reaches a member by `Sheet.<id>` or by `PAR(PNT(...))` finds it where it is.
+//! The rules are in `docs/commands/shapes.md`, "Group and Ungroup": the frame and place of a new group, one shape alone,
+//! Group on one member, which takes it out as [`super::members::remove_from_group`] does and brings the new group to the front,
+//! and Ungroup, which leaves a connector glued to the group a plain point. A shape
+//! with a data graphic is ungrouped as `docs/commands/data.md`, "Data graphics on shapes", says (`release_groups`,
+//! `data_graphic::keep_icon_numbers`). Neither command routes a connector again or changes a `Connect` row: glue is by `ID`, and a formula that
+//! reaches a member by `Sheet.<id>` or `PAR(PNT(...))` finds it where it is.
 
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+pub mod convert_group;
+pub mod group_drop;
+
+pub(super) mod lift;
+pub(super) mod local;
+pub(super) mod members;
+pub(super) mod nested;
+mod rebuilt;
+pub(super) mod refit;
+
+use std::collections::{BTreeSet, HashSet};
 use std::sync::Arc;
 
 use diacraft_calc::Changes;
@@ -43,10 +27,11 @@ use diacraft_doc::{
     SheetRef,
 };
 
-use super::arrange::{Rect, Stack, order_shapes, put_siblings, siblings};
+use super::arrange::{Rect, Stack, order_alone, put_siblings, siblings};
+use super::container::regroup::{self, Left, Regroup};
 use super::lift::{Affine, Lift, POSE_CELLS, frame_cells, lift};
 use super::local::localise_geometry;
-use super::members::remove_from_group;
+use super::members::take_out;
 use super::nested::tie_to_group;
 use super::read::Reader;
 use super::remap::freeze_refs;
@@ -56,6 +41,7 @@ use super::settle::settle_kept;
 use super::shapes::unglue_connectors;
 use super::{Problem, checked, shape_mut};
 use crate::stencil::number_text;
+use rebuilt::{member_paths, replace_groups_by_members};
 
 /// The deepest a group may make shapes nest: 90 levels. The model allows 200 (`MAX_SHAPE_DEPTH`), but the reader of a file takes XML 200 elements deep
 /// and a level of group costs two (`Shape` and `Shapes`), so a drawing nested past about 98 levels could be saved and not read again.
@@ -64,20 +50,6 @@ pub const MAX_GROUP_DEPTH: usize = 90;
 /// The most members one `shape.ungroup` takes apart, the members of every group named together: 50,000, as many as one copy holds. The ids a command
 /// takes are capped, but one id may name a group of any number of members, and each member is carried, written and worked out.
 pub const MAX_UNGROUP_MEMBERS: usize = 50_000;
-
-// What the cells of a command cost to work out, for the tests that hold it to a count: one for each shape and cell it handles. Not kept outside tests.
-#[cfg(test)]
-thread_local! {
-    static WORK: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-}
-
-#[cfg(test)]
-fn note_work(n: usize) {
-    WORK.with(|w| w.set(w.get().saturating_add(n)));
-}
-
-#[cfg(not(test))]
-fn note_work(_: usize) {}
 
 /// What `shape.group` made.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -92,71 +64,15 @@ pub struct Grouped {
 
 /// What `shape.ungroup` did.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct Ungrouped {
+pub(crate) struct Ungrouped {
     /// How many groups were taken apart.
     pub groups: usize,
     /// The `ID`s of the shapes that were their members, in the order of the drawing.
     pub members: Vec<u32>,
 }
 
-/// Where the shapes of lists that had groups replaced by their members went: by the list (as it was named, the path of the shape it is in) the places of
-/// the groups in it, in order, with how many members each held.
-struct Rebuilt {
-    by_list: BTreeMap<Vec<u32>, ListShifts>,
-}
-
-/// The groups replaced in one list, by place, with the running total of how many places each moves the shapes after it on (its members less the one
-/// place it had): a place's shift is a lookup in the total, not a sum over the groups before it.
-struct ListShifts {
-    places: Vec<usize>,
-    /// `moved_on[i]` is the total for the groups at `places[0..=i]`.
-    moved_on: Vec<usize>,
-}
-
-impl Rebuilt {
-    /// The groups of each list by place, with how many members each holds.
-    fn new(by_list: BTreeMap<Vec<u32>, BTreeMap<usize, usize>>) -> Rebuilt {
-        let lists = by_list
-            .into_iter()
-            .map(|(list, groups)| {
-                let (mut places, mut moved_on, mut total) = (Vec::with_capacity(groups.len()), Vec::with_capacity(groups.len()), 0_usize);
-                for (place, members) in groups {
-                    total = total.saturating_add(members.saturating_sub(1));
-                    places.push(place);
-                    moved_on.push(total);
-                }
-                (list, ListShifts { places, moved_on })
-            })
-            .collect();
-        Rebuilt { by_list: lists }
-    }
-
-    /// How many places the shapes after place `index` of the list `list` moved on, for the groups before it that were replaced by their members: one
-    /// search of the places and one read of the running total.
-    fn shift(&self, list: &[u32], index: usize) -> usize {
-        let Some(shifts) = self.by_list.get(list) else {
-            note_work(1);
-            return 0;
-        };
-        // The steps of a binary search of the places: counted, so that a test holds the work to the logarithm and not to the groups before.
-        note_work(1 + usize::try_from(usize::BITS - shifts.places.len().leading_zeros()).unwrap_or(usize::MAX));
-        let before = shifts.places.partition_point(|place| *place < index);
-        before.checked_sub(1).and_then(|last| shifts.moved_on.get(last)).copied().unwrap_or(0)
-    }
-
-    /// The path now of the first member of the group that was at `group`: the shapes it was inside moved on for the groups before them in their lists, and
-    /// it took the place of the group, after those before it. The other members are this path with their number added to the last place
-    /// ([`with_place_on`]). Worked out once for a group, whatever its members.
-    fn first_member_path(&self, group: &[u32]) -> Vec<u32> {
-        let mut path: Vec<u32> = Vec::with_capacity(group.len());
-        for (level, step) in group.iter().enumerate() {
-            note_work(1);
-            let index = usize::try_from(*step).unwrap_or(usize::MAX);
-            let list = group.get(..level).unwrap_or_default();
-            path.push(u32::try_from(index.saturating_add(self.shift(list, index))).unwrap_or(u32::MAX));
-        }
-        path
-    }
+fn note_work(n: usize) {
+    crate::tally::draw::group_step(n);
 }
 
 /// Which ends of the connectors among `ids` are glued: `(ID, false)` for the begin and `(ID, true)` for the end. One pass over the page's `Connect`
@@ -212,7 +128,7 @@ fn group_shape(id: u32, rect: &Rect, members: Vec<Arc<Shape>>) -> Shape {
 
 /// The cells to work out after shapes have a new parent: the pose cells of each, the cells it wrote, and the cells of its own that carry a point
 /// between frames. `shapes` is each shape's `ID` and where it is now, and `written` the names of the cells written under each, in the same order
-/// ([`lift`] gives them so): one pass, linear in the shapes and the cells.
+/// ([`lift()`] gives them so): one pass, linear in the shapes and the cells.
 pub(super) fn reparent_changes(doc: &Document, shapes: &[(u32, ShapeRef)], written: &[Vec<&'static str>]) -> Vec<(SheetRef, CellAddr)> {
     let mut changed: Vec<(SheetRef, CellAddr)> = Vec::new();
     for ((_, at), names) in shapes.iter().zip(written) {
@@ -268,39 +184,31 @@ fn check_alone(doc: &Document, at: &ShapeRef) -> Result<(), Problem> {
     Ok(())
 }
 
-/// Takes the member `id`, which is at `at`, out of its group as Remove from Group does ((A)), and gives where it went: just above the group it left, or in the
-/// place of that group when it had no other member and went with it.
-fn take_out(doc: &mut Document, page: u32, id: u32, at: &ShapeRef) -> Result<ShapeRef, Problem> {
-    let removed = remove_from_group(doc, page, &[id])?;
-    let mut path = at.path.split_last().map(|(_, group)| group.to_vec()).unwrap_or_default();
-    if removed.groups.is_empty()
-        && let Some(place) = path.last_mut()
-    {
-        *place = place.checked_add(1).ok_or_else(|| Problem::failed("too many shapes"))?;
-    }
-    Ok(ShapeRef { owner: at.owner, path })
-}
-
-/// Makes a group of the shapes named ((A)), with an `ID` above `above` and above every `ID` on the page.
-pub fn group_shapes(doc: &mut Document, page: u32, ids: &[u32], above: u32) -> Result<Grouped, Problem> {
+/// Makes a group of the shapes named ((A)) and of what the containers among them hold, with an `ID` above `above` and
+/// above every `ID` on the page.
+pub(crate) fn group_shapes(doc: &mut Document, page: u32, ids: &[u32], above: u32) -> Result<Grouped, Problem> {
     let (scan, shapes) = scan::named(doc, page, ids)?;
-    let shapes = scan::outermost(shapes);
-    // The one member named alone, and where it is: it is taken out of its group before the new one is made.
-    let member = match shapes.as_slice() {
+    let named = scan::outermost(shapes);
+    let shapes = regroup::with_held(doc, page, named.clone(), "grouped")?;
+    // The one member named alone: it is taken out of its group, with what it holds, before the new one is made.
+    let member = match named.as_slice() {
         [] => return Err(Problem::bad("a group needs a shape")),
         [(id, only)] => {
-            check_alone(doc, only)?;
-            (only.path.len() > 1).then(|| (*id, only.clone()))
+            // A container named alone is grouped with what it holds.
+            if shapes.len() == 1 {
+                check_alone(doc, only)?;
+            }
+            (only.path.len() > 1).then_some(*id)
         }
         _ => None,
     };
     // The `ID` is chosen while the page holds every shape, so that a group that goes with its last member gives its own `ID` to nobody.
     let id = new_id(&scan, above)?;
-    let Some((member, at)) = member else { return group_list(doc, page, shapes, id) };
-    let now = take_out(doc, page, member, &at)?;
-    let made = group_list(doc, page, vec![(member, now)], id)?;
+    let Some(member) = member else { return group_list(doc, page, shapes, id) };
+    let (_, now) = take_out(doc, page, &[member])?;
+    let made = group_list(doc, page, now, id)?;
     // The reference application puts the new group in front of everything, not where the group the member left stands: Bring to Front.
-    order_shapes(doc, page, &[id], Stack::Front)?;
+    order_alone(doc, page, &[id], Stack::Front)?;
     Ok(Grouped { out_of_group: true, ..made })
 }
 
@@ -310,11 +218,8 @@ fn group_list(doc: &mut Document, page: u32, shapes: Vec<(u32, ShapeRef)>, id: u
     if shapes.iter().any(|(_, at)| at.path.split_last().map(|(_, up)| up) != Some(parent.as_slice())) {
         return Err(Problem::failed("shapes that are in different groups cannot be grouped together yet"));
     }
-    // The group is one level deeper than the members were, and a file holds no shapes nested deeper than the model allows.
-    let deepest = shapes.iter().filter_map(|(_, at)| doc.shape(at)).map(|shape| levels(shape)).max().unwrap_or(1);
-    if parent.len().saturating_add(1).saturating_add(deepest) > MAX_GROUP_DEPTH {
-        return Err(Problem::failed(format!("shapes are nested too deeply to group (at most {MAX_GROUP_DEPTH} levels)")));
-    }
+    check_members(doc, page, &parent, &shapes)?;
+    let regroup = Regroup::grouped(doc, page, &parent, &shapes, id)?;
     let member_ids: HashSet<u32> = shapes.iter().map(|(id, _)| *id).collect();
     let rect = {
         let reader = Reader::new(doc);
@@ -328,15 +233,61 @@ fn group_list(doc: &mut Document, page: u32, shapes: Vec<(u32, ShapeRef)>, id: u
     let guides: HashSet<u32> =
         shapes.iter().filter(|(_, at)| doc.shape(at).is_some_and(|s| s.kind == diacraft_doc::ShapeType::Guide)).map(|(id, _)| *id).collect();
     crate::snap::hold::release_holders(doc, page, &guides, &HashSet::new())?;
+    regroup::part(doc, page, &parent, &member_ids)?;
     // The members' cells go into the group's frame, whose origin is the box's lower-left corner.
     let items: Vec<Lift> = shapes.iter().map(|(id, at)| Lift { id: *id, at: at.clone(), by: Affine::translation(-rect.x0, -rect.y0) }).collect();
     let written = lift(doc, &items, &glued_ends(doc, page, &member_ids))?;
-    // The group takes the place of the topmost member.
-    let list = siblings(doc, page, &parent).ok_or_else(|| Problem::failed("the list of shapes went away"))?;
+    let group_ref = put_group(doc, page, &parent, &shapes, |members| group_shape(id, &rect, members))?;
+    // The cells to work out: the group's own, and what moved into it.
+    let moved: Vec<(u32, ShapeRef)> =
+        (0..shapes.len()).map(|k| (shapes.get(k).map_or(0, |(id, _)| *id), group_ref.child(u32::try_from(k).unwrap_or(u32::MAX)))).collect();
+    // An instance that becomes a member carries its master's geometry itself (so that a reader that does not know
+    // the master draws it) and holds its size and its pin as formulas of the group, as a file's nested instance does. The formulas keep
+    // the numbers the cells held, so nothing that reads them is worked out again.
+    let members: Vec<ShapeRef> = moved.iter().map(|(_, at)| at.clone()).collect();
+    localise_geometry(doc, page, &members)?;
+    let came_from = ShapeRef { owner: Owner::Page(page), path: parent.clone() };
+    let old_parent = if parent.is_empty() { None } else { doc.shape(&came_from).map(|shape| shape.id) };
+    tie_to_group(doc, id, &group_ref, &members, old_parent)?;
+    regroup.seat(doc, page, <[u32]>::to_vec)?;
+    let mut changed = reparent_changes(doc, &moved, &written);
+    let group_sheet = SheetRef::Shape(group_ref);
+    changed.extend(["PinX", "PinY", "Width", "Height", "LocPinX", "LocPinY"].map(|name| (group_sheet.clone(), CellAddr::direct(name))));
+    settle_kept(doc, page, &Changes { cells: changed, ..Changes::default() })?;
+    regroup.fit(doc, page)?;
+    Ok(Grouped { id, members: shapes.len(), out_of_group: false })
+}
+
+/// Refuses in words shapes of the list inside the shape at `parent` that are not grouped: the parts of a container of a design and of a data graphic, which are drawn by their members,
+/// and shapes that would be nested too deeply. The group is one level deeper than the members were, and a file holds no shapes nested deeper than the model
+/// allows.
+fn check_members(doc: &Document, page: u32, parent: &[u32], shapes: &[(u32, ShapeRef)]) -> Result<(), Problem> {
+    if !parent.is_empty() {
+        members::refuse_design(doc, &ShapeRef { owner: Owner::Page(page), path: parent.to_vec() })?;
+    }
+    for (id, at) in shapes {
+        members::refuse_graphic_member(doc, *id, at, "grouped")?;
+    }
+    let deepest = shapes.iter().filter_map(|(_, at)| doc.shape(at)).map(|shape| levels(shape)).max().unwrap_or(1);
+    if parent.len().saturating_add(1).saturating_add(deepest) > MAX_GROUP_DEPTH {
+        return Err(Problem::failed(format!("shapes are nested too deeply to group (at most {MAX_GROUP_DEPTH} levels)")));
+    }
+    Ok(())
+}
+
+/// Puts the group that `make` makes of the shapes `shapes`, all in the list inside the shape at `parent`, in the place of the topmost of them. → where it is.
+fn put_group(
+    doc: &mut Document,
+    page: u32,
+    parent: &[u32],
+    shapes: &[(u32, ShapeRef)],
+    make: impl FnOnce(Vec<Arc<Shape>>) -> Shape,
+) -> Result<ShapeRef, Problem> {
+    let list = siblings(doc, page, parent).ok_or_else(|| Problem::failed("the list of shapes went away"))?;
     let picked: BTreeSet<usize> = shapes.iter().filter_map(|(_, at)| at.path.last().and_then(|i| usize::try_from(*i).ok())).collect();
     let top = picked.last().copied().unwrap_or(0);
     let members: Vec<Arc<Shape>> = list.iter().enumerate().filter(|(i, _)| picked.contains(i)).map(|(_, s)| Arc::clone(s)).collect();
-    let group = Arc::new(group_shape(id, &rect, members));
+    let group = Arc::new(make(members));
     let mut rebuilt: Vec<Arc<Shape>> = Vec::with_capacity(list.len());
     let mut group_at = 0_usize;
     for (i, shape) in list.iter().enumerate() {
@@ -348,26 +299,10 @@ fn group_list(doc: &mut Document, page: u32, shapes: Vec<(u32, ShapeRef)>, id: u
             rebuilt.push(Arc::clone(shape));
         }
     }
-    put_siblings(doc, page, &parent, ShapeList::from_vec(rebuilt))?;
-    // The cells to work out: the group's own, and what moved into it.
-    let mut path = parent.clone();
+    put_siblings(doc, page, parent, ShapeList::from_vec(rebuilt))?;
+    let mut path = parent.to_vec();
     path.push(u32::try_from(group_at).map_err(|_| Problem::failed("too many shapes"))?);
-    let group_ref = ShapeRef { owner: Owner::Page(page), path };
-    let moved: Vec<(u32, ShapeRef)> =
-        (0..shapes.len()).map(|k| (shapes.get(k).map_or(0, |(id, _)| *id), group_ref.child(u32::try_from(k).unwrap_or(u32::MAX)))).collect();
-    // An instance that becomes a member carries its master's geometry itself (kept by so that a reader that does not know
-    // the master draws it) and holds its size and its pin as formulas of the group, as a file's nested instance does. The formulas keep
-    // the numbers the cells held, so nothing that reads them is worked out again.
-    let members: Vec<ShapeRef> = moved.iter().map(|(_, at)| at.clone()).collect();
-    localise_geometry(doc, page, &members)?;
-    let came_from = ShapeRef { owner: Owner::Page(page), path: parent.clone() };
-    let old_parent = if parent.is_empty() { None } else { doc.shape(&came_from).map(|shape| shape.id) };
-    tie_to_group(doc, id, &group_ref, &members, old_parent)?;
-    let mut changed = reparent_changes(doc, &moved, &written);
-    let group_sheet = SheetRef::Shape(group_ref);
-    changed.extend(["PinX", "PinY", "Width", "Height", "LocPinX", "LocPinY"].map(|name| (group_sheet.clone(), CellAddr::direct(name))));
-    settle_kept(doc, page, &Changes { cells: changed, ..Changes::default() })?;
-    Ok(Grouped { id, members: shapes.len(), out_of_group: false })
+    Ok(ShapeRef { owner: Owner::Page(page), path })
 }
 
 /// The `ID` of a new shape: above every one on the page and above `above`; the page has room for one more.
@@ -413,7 +348,7 @@ pub(crate) fn ungroup_names_a_graphic(doc: &Document, page: u32, ids: &[u32]) ->
 /// Takes apart the groups among the shapes named. A shape named that holds no members is left alone; when none holds any the document
 /// is not touched, and the call is refused in words if one of them is a group with no members. A shape whose only members are its data graphic's is left
 /// as it is; one that holds members of its own besides them is taken apart with them, and its graphic's members stay shapes of the page.
-pub fn ungroup_shapes(doc: &mut Document, page: u32, ids: &[u32]) -> Result<Ungrouped, Problem> {
+pub(crate) fn ungroup_shapes(doc: &mut Document, page: u32, ids: &[u32]) -> Result<Ungrouped, Problem> {
     let (_, shapes) = scan::named(doc, page, ids)?;
     let (with_members, rest): (Vec<_>, Vec<_>) =
         scan::outermost(shapes).into_iter().partition(|(_, at)| doc.shape(at).is_some_and(|s| !s.children.is_empty()));
@@ -474,6 +409,7 @@ pub fn ungroup_shapes(doc: &mut Document, page: u32, ids: &[u32]) -> Result<Ungr
     }
     let member_ids: HashSet<u32> = items.iter().map(|i| i.id).collect();
     let gone: BTreeSet<u32> = groups.iter().map(|(id, _)| *id).collect();
+    let regroup = Regroup::left(doc, page, &leaving_all(doc, &groups), "ungrouped")?;
     // The members of a data graphic that a group taken apart held are left shapes of the page, whose icons show what they showed.
     let places: Vec<ShapeRef> = groups.iter().map(|(_, at)| at.clone()).collect();
     super::data_graphic::keep_icon_numbers(doc, page, &places)?;
@@ -486,6 +422,7 @@ pub fn ungroup_shapes(doc: &mut Document, page: u32, ids: &[u32]) -> Result<Ungr
     let rebuilt = replace_groups_by_members(doc, page, &groups)?;
     let paths = member_paths(&rebuilt, &groups, &counts);
     let now: Vec<(u32, ShapeRef)> = items.iter().zip(paths).map(|(item, at)| (item.id, at)).collect();
+    regroup.seat(doc, page, |list| rebuilt.first_member_path(list))?;
     // A group that was a member of a group leaves its members in that group: the instances among them are tied to it, as `shape.group` ties the members it
     // makes, where the ties to the group that went were made numbers above. The ties keep the numbers, so nothing is worked out again.
     let mut from = 0_usize;
@@ -506,6 +443,13 @@ pub fn ungroup_shapes(doc: &mut Document, page: u32, ids: &[u32]) -> Result<Ungr
     Ok(Ungrouped { groups: groups.len(), members: now.iter().map(|(id, _)| *id).collect() })
 }
 
+/// The groups `groups` as every member leaves each and it goes with them.
+fn leaving_all<'a>(doc: &Document, groups: &'a [(u32, ShapeRef)]) -> Vec<Left<'a>> {
+    let members =
+        |at: &ShapeRef| -> Vec<u32> { doc.shape(at).map(|group| group.children.iter().map(|member| member.id).collect()).unwrap_or_default() };
+    groups.iter().map(|(id, at)| Left { id: *id, at, leaving: members(at), goes: true }).collect()
+}
+
 /// What the page keeps of the groups `gone`, which are about to be deleted with the members `items` carried out of them (an ungroup, and the removal of a group's last member from
 /// it, the same): a formula of a member (or of anything inside one) that names a group that is going would be worked out against a shape that is not there, and saved
 /// naming nothing, so each such cell is the constant of its cached value; a connector glued to a group itself is left with that end a plain point where it was; and no
@@ -519,8 +463,9 @@ pub(super) fn release_groups(doc: &mut Document, page: u32, items: &[Lift], gone
         let kept = p.connects.iter().filter(|c| !gone.contains(&c.to_sheet) && !gone.contains(&c.from_sheet)).cloned().collect();
         p.connects = Connects::from_vec(kept);
     }
-    // A group that goes keeps no link to data; the members carried out of it keep theirs.
+    // A group that goes keeps no link to data; the members carried out of it keep theirs. No container or callout keeps a tie to it.
     super::data_linking::forget_shapes(doc, page, gone);
+    super::container::release(doc, page, gone)?;
     Ok(unglued)
 }
 
@@ -562,89 +507,6 @@ fn freeze_names_of(doc: &mut Document, page: u32, items: &[Lift], named: &HashSe
     Ok(())
 }
 
-/// Where the members of each group went, in the order of the groups and of the members: `counts[i]` members for `groups[i]`. The path of a group's first
-/// member is worked out once for the group (a lookup for each level it is at, however many members it holds); the others are that path with the last
-/// place on by one for each.
-fn member_paths(rebuilt: &Rebuilt, groups: &[(u32, ShapeRef)], counts: &[usize]) -> Vec<ShapeRef> {
-    let mut out: Vec<ShapeRef> = Vec::with_capacity(counts.iter().fold(0_usize, |sum, n| sum.saturating_add(*n)));
-    for ((_, at), count) in groups.iter().zip(counts) {
-        let first = rebuilt.first_member_path(&at.path);
-        for k in 0..*count {
-            note_work(1);
-            out.push(ShapeRef { owner: at.owner, path: with_place_on(&first, k) });
-        }
-    }
-    out
-}
-
-/// `path` with its last place `k` on.
-fn with_place_on(path: &[u32], k: usize) -> Vec<u32> {
-    let mut path = path.to_vec();
-    if let Some(last) = path.last_mut() {
-        *last = u32::try_from(usize::try_from(*last).unwrap_or(usize::MAX).saturating_add(k)).unwrap_or(u32::MAX);
-    }
-    path
-}
-
-/// In each list that holds a group named, the group is replaced by its members, in its place and in their order. Each list is rebuilt once, the
-/// innermost and the latest first: a list inside a shape is found by the shape's place, which an earlier list's change would move.
-fn replace_groups_by_members(doc: &mut Document, page: u32, groups: &[(u32, ShapeRef)]) -> Result<Rebuilt, Problem> {
-    // The groups of each list by place, with how many members each holds.
-    let mut by_list: BTreeMap<Vec<u32>, BTreeMap<usize, usize>> = BTreeMap::new();
-    for (_, at) in groups {
-        if let Some((last, up)) = at.path.split_last() {
-            let members = doc.shape(at).map_or(0, |g| g.children.len());
-            by_list.entry(up.to_vec()).or_default().insert(usize::try_from(*last).unwrap_or(usize::MAX), members);
-        }
-    }
-    for (parent, places) in by_list.iter().rev() {
-        let list = siblings(doc, page, parent).ok_or_else(|| Problem::failed("the list of shapes went away"))?;
-        let mut rebuilt: Vec<Arc<Shape>> = Vec::with_capacity(list.len());
-        for (i, shape) in list.iter().enumerate() {
-            if places.contains_key(&i) {
-                rebuilt.extend(shape.children.iter().cloned());
-            } else {
-                rebuilt.push(Arc::clone(shape));
-            }
-        }
-        if rebuilt.len() > MAX_SHAPES_PER_PAGE {
-            return Err(Problem::failed(format!("a page holds at most {MAX_SHAPES_PER_PAGE} shapes")));
-        }
-        put_siblings(doc, page, parent, ShapeList::from_vec(rebuilt))?;
-    }
-    Ok(Rebuilt::new(by_list))
-}
-
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-        WORK.with(|w| w.set(0));
-        WORK.with(|w| w.get())
-    }
-
-    #[test]
-        WORK.with(|w| w.set(0));
-        let started = std::time::Instant::now();
-        let cells = reparent_changes(&doc, &shapes, &written);
-        let took = started.elapsed();
-        assert_eq!(WORK.with(|w| w.get()), 4 * usize::try_from(members).unwrap());
-        assert_eq!(cells.len(), (POSE_CELLS.len() + 3) * usize::try_from(members).unwrap());
-        // A hang guard and no measure of cost: the count above is the claim (a step for each member and each cell).
-        assert!(took < std::time::Duration::from_secs(60), "{took:?}");
-        eprintln!("listing the cells of 100,000 members: {took:?}");
-        WORK.with(|w| w.set(0));
-        let started = std::time::Instant::now();
-        let paths = member_paths(&rebuilt, &groups, &counts);
-        let took = started.elapsed();
-        let work = WORK.with(|w| w.get());
-        eprintln!("the paths of {} members of {} groups: {work} steps, {took:?}", paths.len(), groups.len());
-        // A hang guard and no measure of cost: the count above is the claim.
-        assert!(took < std::time::Duration::from_secs(60), "{took:?}");
-        WORK.with(|w| w.set(0));
-        let paths = member_paths(&rebuilt, &groups, &[50_000]);
-        let work = WORK.with(|w| w.get());
-        WORK.with(|w| w.set(0));
-        assert_eq!(WORK.with(|w| w.get()), 0, "nothing was handled");
-    }
-}
+#[path = "../../../../unit-tests/crates/engine/src/draw/group/tests.rs"]
+mod tests;

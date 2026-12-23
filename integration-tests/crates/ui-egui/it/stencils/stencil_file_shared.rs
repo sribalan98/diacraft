@@ -1,5 +1,5 @@
 //! **The previews of a stencil file the person opened use the read the window holds**: the file is read and parsed once, when it is opened, and the session that draws
-//! a master's outline takes the model the window's session has, as it does for a bundled stencil. Before, it opened the file again by its path, and the model was held twice.
+//! a master's outline takes the model the window's session has, as it does for a bundled stencil, so that the model is held once.
 //!
 //! Counted work, no time: how many times a stencil's bytes were parsed (`diacraft_engine::stencil::models_parsed`) and the bytes the process's ledger holds (`memory::held`).
 
@@ -9,8 +9,8 @@ use diacraft_engine::stencil::models_parsed;
 use diacraft_ui_egui::stencils::parse;
 use serde_json::json;
 
-use crate::editing::drag_tile_to;
-use crate::stencil_files::{many_masters, open_from_the_flyout, window};
+use crate::edit::text::editing::drag_tile_to;
+use crate::stencils::stencil_files::{many_masters, open_from_the_flyout, window};
 use crate::support::TempDir;
 
 const CHILD: &str = "DIACRAFT_UI_FILE_SHARE_CHILD";
@@ -25,7 +25,7 @@ fn alone(name: &str) -> bool {
         return true;
     }
     let out = std::process::Command::new(std::env::current_exe().unwrap())
-        .args(["--exact", &format!("stencil_file_shared::{name}"), "--nocapture", "--test-threads=1"])
+        .args(["--exact", &format!("stencils::stencil_file_shared::{name}"), "--nocapture", "--test-threads=1"])
         .env(CHILD, name)
         .output()
         .unwrap();

@@ -1,30 +1,22 @@
-//! **The Business visual stencils** (0.2.6): Brainstorming Shapes, Legend Shapes, Business Frameworks and Sticky Notes under Business > Brainstorming, and Charting Shapes,
-//! Marketing Diagrams, Cycle Diagram Shapes, Matrix Diagram Shapes and Pyramid Shapes under Business > Charts and Graphs: 167 masters in nine stencils, series 416 to 424, closed in a new
-//! session. The masters follow `/{brainstorming-shapes,legend-shapes,business-frameworks,sticky-notes,charting-shapes,marketing-diagrams,cycle-diagram-shapes,
-//! matrix-diagram-shapes,pyramid-shapes}.md`, drawn by DiaCraft from the words of those descriptions (M18): nothing is traced from another application's drawing.
+//! The Business visual stencils: Brainstorming Shapes, Legend Shapes, Business Frameworks and Sticky Notes under Business > Brainstorming, and
+//! Charting Shapes, Marketing Diagrams, Cycle Diagram Shapes, Matrix Diagram Shapes and Pyramid Shapes under Business > Charts and Graphs: 167
+//! masters in nine stencils, series 416 to 424, closed in a new session. The masters follow their pages in `/` and the rules,
+//!drawn by DiaCraft from the words of the descriptions (M18); the
+//! Business Model Canvas is left out.
 //!
-//! * [`FAMILY`] is the registration of the family: the stencils, names, series, what is known of each master, the import keys, the search words and the finisher.
-//! * [`facts`] and [`extra`] hold what each spec records of each master, [`masters`] the descriptors and the catalogue: all three are written by a generator from the specs.
-//! * [`build`] is the finisher: it draws a master with the General batch's pen (`family_general::figure`) and the drawing of its stencil, and gives it its words, text format, style,
-//!   kind cells and hidden Shape Data.
-//! * The drawings are our own: [`brainstorming`], [`legend`], [`frameworks`], [`sticky`], [`charting`], [`marketing`], [`cycle`], [`matrix`] and [`pyramid`], on the shapes of [`kit`].
-//! * `hooks::topics` holds the topic commands of the brainstorming topics.
-//!
-//! * Owner's ruling: the Business Model Canvas is left out: no master, drop, menu row, search hit or tile, and its reference
-//!   name maps to nothing, so a drawing that holds it keeps its own copy.
-//! * Our rule, after a change: a master whose spec records a US size beside the metric one has a variant for each (the main topic, the topic and the grid); every other master
-//!   has the one metric size its spec records, and one identity.
-//! * Our rule: a stencil's Quick Shapes are the masters the reference shows above its divider, in the reference's order; a stencil whose divider the tester did not see
-//!   takes the catalogue's default.
+//! [`FAMILY`] registers the family; [`facts`], [`extra`] and [`masters`] are written by a generator from the specs. [`build`] is the finisher: it
+//! draws a master with the General batch's pen (`family_general::figure`) and its stencil's drawing ([`brainstorming`], [`legend`], [`frameworks`],
+//! [`sticky`], [`charting`], [`marketing`], [`cycle`], [`matrix`] or [`pyramid`], on [`kit`]), and gives it its words, text format, style, kind cells
+//! and hidden Shape Data. `hooks::topics` holds the brainstorming topics' commands.
 
 mod brainstorming;
 mod build;
-pub(super) mod charting;
+pub(in crate::stencil) mod charting;
 mod cycle;
 mod extra;
 mod facts;
 mod frameworks;
-pub(super) mod kit;
+pub(in crate::stencil) mod kit;
 mod legend;
 mod marketing;
 mod masters;
@@ -35,9 +27,9 @@ mod sticky;
 
 use diacraft_doc::Shape;
 
-use super::family::Family;
-use super::family_general::figure::Facts;
-use super::{ConnectorLook, LineEnd, MasterSpec, More, Outline, Route, StencilSpec, Units, names, tree};
+use crate::stencil::family::Family;
+use crate::stencil::family_general::figure::Facts;
+use crate::stencil::{ConnectorLook, LineEnd, MasterSpec, More, Outline, Route, StencilSpec, Units, names, tree};
 use spec::Extra;
 
 /// A master that wears nothing of the generic dress: the finisher writes what it holds.
@@ -73,7 +65,7 @@ const STENCIL_NAMES: [(&str, &str); 9] = [
     ("pyramid", "Pyramid Shapes"),
 ];
 
-/// The series of the nine stencils: the first of the band 416 to 447 (`` brief).
+/// The series of the nine stencils: the first of the band 416 to 447.
 const SERIES: [(&str, u16); 9] = [
     ("brainstorming", 416),
     ("legend", 417),
@@ -112,6 +104,8 @@ static TABLES: [(u16, &[Facts], &[Extra], Draw); 9] = [
     (424, &facts::PYRAMID, &extra::PYRAMID, pyramid::draw),
 ];
 
+/// The registration of the family: its stencils follow the earlier ones in More Shapes, under Business.
+pub(in crate::stencil) static FAMILY: Family = Family {
     stencils: &STENCILS,
     stencil_names: &STENCIL_NAMES,
     master_names: &masters::NAMES,
@@ -123,7 +117,6 @@ static TABLES: [(u16, &[Facts], &[Extra], Draw); 9] = [
     ..Family::EMPTY
 };
 
-#[cfg(test)]
 /// A drawing function of a stencil: draws the master `facts` names on the pen.
 type Draw = fn(&'static Facts, &'static Extra, &mut build::Figure);
 
@@ -147,17 +140,15 @@ fn finish(spec: &MasterSpec, units: Units, shape: &mut Shape) {
     }
 }
 
-/// The ids of the family's masters.
-#[cfg(test)]
-pub(super) fn own_ids() -> impl Iterator<Item = &'static str> {
-    TABLES.iter().flat_map(|(_, facts, ..)| facts.iter()).map(|f| f.id)
-}
-
 /// The search words DiaCraft adds to a master of this family (field M1), by its id.
 fn keywords(id: &str) -> &'static str {
     masters::WORDS.iter().find(|(known, _)| *known == id).map_or("", |(_, words)| words)
 }
 
-/// The registration of the family: its stencils follow the earlier ones in More Shapes, under Business.
-pub(super) static FAMILY: Family = Family {
+#[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/engine/src/stencil/families/tables/family_business_visual/tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/engine/src/stencil/families/tables/family_business_visual/fixtures.rs"]
+pub(in crate::stencil) mod fixtures;

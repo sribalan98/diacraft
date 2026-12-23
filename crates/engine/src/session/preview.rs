@@ -7,9 +7,15 @@
 //! **Two steps, so that a window need not wait.** [`Session::prepare_preview`] is the cheap one: it counts the page's shapes up to the cap and takes
 //! what the work will read of the session (the drawing is shared, not copied), and it gives a [`PreviewWork`]. [`PreviewWork::run`] is the one that
 //! costs, the command or the theme applied on the copy: it holds nothing of the session, so it runs on any thread, and a window runs it on a thread of
-//! its own and draws the result when it comes. [`Session::preview_command`] and [`Session::preview_theme`] are the two steps one after the other.
+//! its own and draws the result when it comes. `Session::preview_command` and `Session::preview_theme` are the two steps one after the other.
+
+mod preview_work;
+mod theme_work;
+
+pub use preview_work::PreviewWork;
 
 use std::sync::Arc;
+use theme_work::ThemeWork;
 
 use diacraft_doc::Document;
 use serde_json::Value;
@@ -18,7 +24,7 @@ use super::{Session, State};
 use crate::calc_index::SharedSteps;
 use crate::error::{EngineError, Result, bad, failed, shown};
 use crate::history::History;
-use crate::theme::{self, Base, MAX_PREVIEW_SHAPES, PREVIEW_STEPS, PreviewChoice, PreviewRequest, shapes_up_to};
+use crate::theme::{self, Base, MAX_PREVIEW_SHAPES, PREVIEW_STEPS, PreviewRequest, shapes_up_to};
 
 /// The id a refusal of a preview is said for.
 const ID: &str = "preview.command";
@@ -58,13 +64,6 @@ pub enum PreviewAsk<'a> {
     Command { id: &'a str, params: &'a Value },
 }
 
-/// The theme preview, made ready: the drawing as it is, shared, and what to apply to it.
-struct ThemeWork {
-    doc: Arc<Document>,
-    page: u32,
-    choice: PreviewChoice,
-    base: Base,
-    fn run(self) -> Result<theme::Preview> {
 /// The preview of a command, made ready: a session that holds a copy of the drawing, and the command to run on it.
 struct CommandWork {
     /// Boxed: a session is a couple of kilobytes, and the work travels to a thread.
@@ -101,9 +100,6 @@ impl CommandWork {
     }
 }
 
-/// A preview made ready by [`Session::prepare_preview`]. It holds nothing of the session, so it can be sent to a thread.
-pub struct PreviewWork(Work);
-
 impl Session {
     /// The cheap step of a preview of `ask` on `page`: what is refused at once is refused here (`Err`: words for the person, **empty where a press would refuse too**), and what is
     /// not is made ready to run on any thread ([`PreviewWork::run`]).
@@ -120,27 +116,12 @@ impl Session {
         }
     }
 
-    /// A copy of the drawing with `request` applied to `page`, as `theme.apply` or `theme.variant` would apply it, and **nothing changed**: no command is run, so there is no undo step, no
-    /// revision and no unsaved mark, and the redo stack stays. A page past the preview's budget is refused in words.
-    pub fn preview_theme(&self, page: u32, request: &PreviewRequest) -> Result<theme::Preview> {
-        self.prepare_theme_preview(page, request)?.run()
-    }
-
     fn prepare_theme_preview(&self, page: u32, request: &PreviewRequest) -> Result<ThemeWork> {
         let state = self.state.as_ref().ok_or_else(|| failed(THEME_ID, "no document open"))?;
         let choice = request.choice(&state.doc).map_err(|e| e.into_engine(THEME_ID))?;
         let base = if crate::odgfile::is_odg(self.source()) { Base::FilesDefault } else { Base::Root };
         theme::within_shapes(&state.doc, &[page]).map_err(|e| e.into_engine(THEME_ID))?;
         Ok(ThemeWork { doc: Arc::clone(&state.doc), page, choice, base })
-    }
-
-    /// The drawing that `id` with `params` would make of `page`, worked out on a copy, or why there is none: an error where a press would refuse,
-    /// and [`CommandPreview::TooLarge`] past the preview's limits.
-    pub fn preview_command(&self, page: u32, id: &str, params: &Value) -> Result<CommandPreview> {
-        match self.prepare_command_preview(page, id, params)? {
-            Prepared::Work(work) => work.run(),
-            Prepared::TooLarge(words) => Ok(CommandPreview::TooLarge(words)),
-        }
     }
 
     fn prepare_command_preview(&self, page: u32, id: &str, params: &Value) -> Result<Prepared> {
@@ -182,5 +163,13 @@ impl Session {
 
 /// Whether a command was refused because its recalculation passed the steps.
 fn past_the_steps(problem: &EngineError) -> bool {
-    problem.to_string().contains("too large to recalculate")
+    matches!(problem, EngineError::PastSteps { .. })
 }
+
+#[cfg(test)]
+#[path = "../../../../unit-tests/crates/engine/src/session/preview/tests.rs"]
+mod tests;
+
+#[cfg(any(test, feature = "test-support"))]
+#[path = "../../../../unit-tests/crates/engine/src/session/preview/seams.rs"]
+mod seams;

@@ -46,6 +46,7 @@ fn a_file_named_as_a_legacy_xml_drawing_has_the_most_of_the_reader_that_takes_it
 
 /// Whatever a file starts with, the answer is the most of one of the readers.
 #[test]
+#[expect(clippy::cast_possible_truncation, reason = "the noise's random byte is the top eight bits of the seeded xorshift")]
 fn any_first_bytes_give_the_most_of_some_reader() {
     let mut state = 0x9E37_79B9_7F4A_7C15_u64;
     let starts: [&[u8]; 10] = [

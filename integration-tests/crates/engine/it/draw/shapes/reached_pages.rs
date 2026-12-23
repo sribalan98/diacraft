@@ -1,4 +1,4 @@
-//! The pages a commit reaches (the last of gap F40): **the commits a group's refit and the placing of a glued end make route the connectors of the pages they reach**, as the commit of
+//! The pages a commit reaches: **the commits a group's refit and the placing of a glued end make route the connectors of the pages they reach**, as the commit of
 //! any other command does (`settle::commit`), and **the fields in the text of a reached page show what they read**, as those of the edited page do.
 //!
 //! Each case is held to what no change may break (`page_readers::exact`): a full evaluation changes no cell after the command, undo and redo give the drawing back exactly (the document compared
@@ -12,9 +12,9 @@ use diacraft_engine::Session;
 use diacraft_testkit::build::{DocBuilder, MasterBuilder, ShapeBuilder};
 use serde_json::{Value, json};
 
-use crate::odg_build::{Dir, Drawing, id_of as odg_id_of, open_drawing};
-use crate::page_readers::{counted, exact, timed_twin, value};
-use crate::sheet_cross_pages::{settled, sheet_of};
+use crate::draw::page::page_readers::{counted, exact, timed_twin, value};
+use crate::sheetview::sheet_cross_pages::{settled, sheet_of};
+use crate::support::odg_build::{Dir, Drawing, id_of as odg_id_of, open_drawing};
 use crate::{blank_session, check_session, run};
 
 // ---- a write to a sheet no page holds -----------------------------------------------------------------------------------------------------------
@@ -22,6 +22,10 @@ use crate::{blank_session, check_session, run};
 /// A master (`METER`: an `ID` the new drawing's own masters do not have) holds a shape 5 of width 1. Page "Two" (2) holds two rectangles and a connector glued from the first to the second, and, with `reads`, the first rectangle's `PinX` reads the width
 /// of the master's shape by the master's name (`Masters[Meter]!`): it is where it was dropped (2), and no page holds an instance of the master. → the session, the first rectangle, the connector.
 const METER: u32 = 900;
+
+// ---- 256 pages, counted --------------------------------------------------------------------------------------------------------------------------
+
+const PAGES: u32 = 256;
 
 /// What the session of [`two_odg_pages`] holds: the ids of B, of C (page 1), of D and F (page 2) and the ids of the two pages.
 struct Odg {
@@ -299,10 +303,6 @@ fn a_field_in_the_text_of_a_page_another_page_reached_shows_what_it_reads() {
     assert_eq!(run(&mut s, "text.update_fields", json!({}))["updated"], json!(0), "no field is left that a refresh would change");
     assert_eq!(check_session(&s), Ok(()));
 }
-
-// ---- 256 pages, counted --------------------------------------------------------------------------------------------------------------------------
-
-const PAGES: u32 = 256;
 
 /// 256 pages, a field on each of the 255 after the first that shows the width of the rectangle on the first: a resize of it reaches every one of them in **one commit**, and the fields of
 /// every reached page are refreshed within the budget of a call (at most as many shapes as an edit's own refresh looks at), the others left to `text.update_fields`.

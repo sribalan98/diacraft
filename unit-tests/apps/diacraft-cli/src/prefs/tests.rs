@@ -16,7 +16,7 @@ fn a_word_a_command_adds_is_saved_as_it_is_made() {
     std::fs::create_dir_all(&dir).expect("a scratch folder");
     let (profile, _) = Profile::<EnginePrefs>::open(Location::Dir(dir.clone()));
     let shared = Arc::new(Mutex::new(profile));
-    let person = person_with(Some(&shared), None);
+    let person = person_with(Some(&shared), None, false);
     let mut session = Session::new();
     give_proofing(&mut session, &person);
     session.execute("dictionary.add_word", &json!({"word": "zork"})).expect("the word is added");

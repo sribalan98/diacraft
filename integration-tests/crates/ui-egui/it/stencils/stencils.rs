@@ -1,15 +1,17 @@
 //! The compact chooser lists the engine's stencils and the gallery filters actual masters by name.
 //! Imported catalogues, placement identity, keyboard ownership and preview work stay bounded.
 
+mod more_shapes;
+
 use diacraft_engine::Session;
 use diacraft_ui_egui::DiacraftApp;
 use diacraft_ui_egui::render_worker::bundled_drawer;
 use egui::{Event, Key, Modifiers, PointerButton, Pos2, Rect, Shape, pos2, vec2};
 use serde_json::{Value, json};
 
-use crate::editing::{at, drag_tile_to, drag_with, edit_window_with, frame_of, key, shape_ids};
-use crate::saving::ctrl;
-use crate::stencil_tiles::stencil_content_type;
+use crate::edit::text::editing::{at, drag_tile_to, drag_with, edit_window_with, frame_of, key, shape_ids};
+use crate::files::saving::ctrl;
+use crate::stencils::stencil_tiles::stencil_content_type;
 use crate::support::{Rest, TempDir, Window, button, click, drag, elements_named, fast_window_at, input, move_to, run_command};
 
 // ------------------------------------------------------------------------------------------------------------------ a look at the pane
@@ -63,11 +65,11 @@ fn tile_names(w: &Window) -> Vec<String> {
 }
 
 fn rows(w: &mut Window) -> Vec<String> {
-    crate::stencil_files::rows(w)
+    crate::stencils::stencil_files::rows(w)
 }
 
 fn pick_row(w: &mut Window, name: &str) {
-    crate::stencil_files::click_title(w, name);
+    crate::stencils::stencil_files::click_title(w, name);
 }
 
 fn shape_masters(w: &Window) -> Vec<String> {
@@ -116,7 +118,7 @@ fn each_stencil_the_engine_lists_has_a_row_and_a_click_shows_its_masters() {
     assert!(tile_names(&w).contains(&"Rectangle".to_owned()));
 }
 
-/// Every stencil the engine ships, the ones a new session leaves closed too (the second batch's: STENCIL2): opened, it has a row, and its tiles are its masters, each enabled. A stencil that
+/// Every stencil the engine ships, the ones a new session leaves closed too (the second batch's): opened, it has a row, and its tiles are its masters, each enabled. A stencil that
 /// ships later is covered by this test with no change to it.
 #[test]
 fn every_shipped_stencil_once_opened_shows_a_tile_for_each_of_its_masters() {
@@ -169,9 +171,9 @@ fn more_shapes_lists_the_stencils_and_a_choice_shows_its_masters() {
         click(&mut w, submenu);
         w.rest();
         names.extend(elements_named(&w, "shapes.more.").into_iter().map(|(n, ..)| n).filter(|n| n != "shapes.more.open"));
-        // A folder inside the category is a menu of its own (fills Business Process and Drill-down Diagram
-        // Brainstorming and Charts and Graphs, Building Plan
-        // Software and Web Diagram, Database and Software): its rows are read where it opens.
+        // A folder inside the category is a menu of its own (some folders fill from extra stencils: Business Process and Drill-down Diagram,
+        // Brainstorming and Charts and Graphs, Building Plan, Software and Web Diagram,
+        // Database and Software): its rows are read where it opens.
         let folders: Vec<(String, Rect)> = elements_named(&w, "shapes.category.")
             .into_iter()
             .filter(|(n, ..)| {
@@ -206,7 +208,7 @@ fn more_shapes_lists_the_stencils_and_a_choice_shows_its_masters() {
             w.rest();
             let name = folder.strip_prefix("shapes.category.").unwrap_or(&folder).to_owned();
             let inside = w.state().element(&format!("shapes.submenuOf.{name}")).expect("the folder's menu").rect;
-            // A folder's menu scrolls when it is taller than its room (Software holds the stencils, Electrical Engineering): its rows are the
+            // A folder's menu scrolls when it is taller than its room (Software holds its stencils, Electrical Engineering its own): its rows are the
             // ones in its column, scrolled out of view or not.
             names
                 .extend(elements_named(&w, "shapes.more.").into_iter().filter(|(_, r, ..)| inside.x_range().contains(r.center().x)).map(|(n, ..)| n));
@@ -215,14 +217,12 @@ fn more_shapes_lists_the_stencils_and_a_choice_shows_its_masters() {
             }
         }
     }
-    let mut titles: std::collections::BTreeSet<&str> = diacraft_engine::stencil::stencils().iter().filter(|s| s.offered()).map(|s| s.name).collect();
-    click(&mut w, more.rect.center());
-    click(&mut w, category);
-    click(&mut w, flowchart);
-    assert!(tile_names(&w).contains(&"Start/End".to_owned()));
+    more_shapes::one_row_per_stencil(&mut names);
+    let mut titles = more_shapes::offered_titles();
+    more_shapes::check_built_in_titles_and_choose_flowchart(&mut w, &more, &names, &mut titles);
 }
 
-/// The review's case for a stencil the window was not written for: a second stencil in the list, with masters of its own, appears with a
+/// A stencil the window was not written for: a second stencil in the list, with masters of its own, appears with a
 /// row, tiles and a More Shapes entry, and nothing in the window names it.
 #[test]
 fn a_fake_second_stencil_appears_with_no_change_in_the_window() {
@@ -240,7 +240,7 @@ fn a_fake_second_stencil_appears_with_no_change_in_the_window() {
     ]});
     let mut w = window_with(Some(list));
     assert_eq!(rows(&mut w), ["Basic Shapes", "Electrical Parts", "Nothing Yet"]);
-    // Only the actual masters appear, including a master that used to be a placeholder.
+    // Only the actual masters appear; a master the list holds is a real tile, not a placeholder.
     let basic = tile_names(&w);
     assert_eq!(basic.iter().filter(|n| *n == "Star").count(), 1, "{basic:?}");
     assert!(w.state().element("shapes.tile.Star").unwrap().enabled, "the list has a Star master, so its tile works");
@@ -308,7 +308,7 @@ fn new_libraries_drop_their_nodes_and_data_flow_is_a_real_connector() {
 
 #[test]
 fn filtering_uses_actual_names_and_ui_state_only_and_clears_when_switching() {
-    use crate::editing::type_text;
+    use crate::edit::text::editing::type_text;
     let mut w = window_with(None);
     let revision = w.state().session().revision();
     run_command(&mut w, "window.shapeFilter", json!({"query": "TRIANGLE"}));
@@ -343,7 +343,7 @@ fn filtering_uses_actual_names_and_ui_state_only_and_clears_when_switching() {
 
 #[test]
 fn filter_owns_typing_edit_shortcuts_and_escape_without_changing_the_canvas() {
-    use crate::editing::type_text;
+    use crate::edit::text::editing::type_text;
     let mut w = window_with(None);
     drag_tile_to(&mut w, "Rectangle", 4.0, 4.0);
     let id = shape_ids(&w)[0];
@@ -665,7 +665,7 @@ fn uniform_square_cards_keep_size_order_and_bounds_across_resizing_filters_and_s
     assert_eq!(w.state().ui_panics(), 0);
 }
 
-/// Owner, 2026-11-23: a tile is 72 points square at the default scale, a tenth less than the 80 it was, in every stencil of the engine and in the
+/// A tile is 72 points square at the default scale, a tenth less than the 80 it was, in every stencil of the engine and in the
 /// Quick Shapes group above the divider as well as below it; the starting width fits three of them.
 #[test]
 fn a_tile_is_72_points_square_at_the_default_scale() {
@@ -1475,8 +1475,8 @@ fn a_dragged_master_is_previewed_as_a_dashed_outline_of_its_shape_and_dropped_on
 #[test]
 fn a_masters_menu_holds_the_items_in_order() {
     let dir = TempDir::new("pane-master-menu");
-    let mut w = crate::stencil_files::window(crate::stencil_files::write_stencil(&dir, "Mine.vssx"));
-    crate::stencil_files::open_from_the_flyout(&mut w);
+    let mut w = crate::stencils::stencil_files::window(crate::stencils::stencil_files::write_stencil(&dir, "Mine.vssx"));
+    crate::stencils::stencil_files::open_from_the_flyout(&mut w);
     right_click(&mut w, "shapes.tile.Box");
     let names: Vec<(String, bool)> = menu(&w, "shapes.tileMenu.");
     let expected = [
@@ -1539,8 +1539,8 @@ fn a_masters_copy_takes_the_selection_when_the_tile_is_in_it_and_else_the_tile_a
 #[test]
 fn a_copy_of_a_stencil_files_master_is_pasted_with_its_master() {
     let dir = TempDir::new("pane-master-copy");
-    let mut w = crate::stencil_files::window(crate::stencil_files::write_stencil(&dir, "Mine.vssx"));
-    crate::stencil_files::open_from_the_flyout(&mut w);
+    let mut w = crate::stencils::stencil_files::window(crate::stencils::stencil_files::write_stencil(&dir, "Mine.vssx"));
+    crate::stencils::stencil_files::open_from_the_flyout(&mut w);
     right_click(&mut w, "shapes.tile.Box");
     click_on(&mut w, "shapes.tileMenu.copy");
     assert_eq!(page_shape_count(&w), 0);
@@ -1552,7 +1552,7 @@ fn a_copy_of_a_stencil_files_master_is_pasted_with_its_master() {
 /// system clipboard, from which another window pastes them.
 #[test]
 fn ctrl_c_in_the_gallery_copies_the_selected_masters() {
-    use crate::clipboard_shapes::{Shared, send, settle, window};
+    use crate::edit::clipboard::clipboard_shapes::{Shared, send, settle, window};
     let desk = Shared::default();
     let mut w = window(diacraft_testkit::fixtures::landscape_session(), 1, &desk, false);
     run_command(&mut w, "shape.drop", json!({"master": "square", "page": 1, "x": 2.0, "y": 2.0}));
@@ -1586,8 +1586,8 @@ fn shapes_copy_needs_a_selected_master_or_a_named_one() {
 #[test]
 fn a_titles_menu_holds_the_items_in_order() {
     let dir = TempDir::new("pane-title-menu");
-    let mut w = crate::stencil_files::window(crate::stencil_files::write_stencil(&dir, "Mine.vssx"));
-    crate::stencil_files::open_from_the_flyout(&mut w);
+    let mut w = crate::stencils::stencil_files::window(crate::stencils::stencil_files::write_stencil(&dir, "Mine.vssx"));
+    crate::stencils::stencil_files::open_from_the_flyout(&mut w);
     right_click(&mut w, "shapes.stencil.Mine");
     let expected = [
         ("edit", false),
@@ -1839,8 +1839,8 @@ fn a_drop_below_a_floating_quick_group_reaches_the_drawing() {
 #[test]
 fn a_stencil_file_starts_with_an_empty_quick_group_and_reset_gives_it_back() {
     let dir = TempDir::new("pane-quick");
-    let mut w = crate::stencil_files::window(crate::stencil_files::write_stencil(&dir, "Mine.vssx"));
-    crate::stencil_files::open_from_the_flyout(&mut w);
+    let mut w = crate::stencils::stencil_files::window(crate::stencils::stencil_files::write_stencil(&dir, "Mine.vssx"));
+    crate::stencils::stencil_files::open_from_the_flyout(&mut w);
     let hint = rect_of(&w, "shapes.quickHint");
     let divider = rect_of(&w, "shapes.quickDivider");
     assert!(hint.bottom() <= divider.top() + 0.5, "the hint stands above the divider");
@@ -1859,7 +1859,7 @@ fn a_stencil_file_starts_with_an_empty_quick_group_and_reset_gives_it_back() {
     click_on(&mut w, "shapes.titleMenu.reset");
     assert!(quick_of(&mut w, "file-1").is_empty() && drawn(&w, "shapes.quickHint"), "the file's first group is empty");
     assert_eq!(in_order(&w, "shapes.tile.").iter().map(|t| t.0.clone()).collect::<Vec<_>>(), ["Box", "Triangle", "Bad icon", "Empty"]);
-    crate::stencil_files::click_title(&mut w, "Basic Shapes");
+    crate::stencils::stencil_files::click_title(&mut w, "Basic Shapes");
     assert_eq!(quick_of(&mut w, "basic"), ["Rectangle", "Square", "Circle", "Ellipse", "Right Triangle", "Triangle", "Rotated Triangle", "Pentagon"]);
     assert!(rect_of(&w, "shapes.tile.Circle").bottom() <= rect_of(&w, "shapes.quickDivider").center().y);
 }
@@ -1877,7 +1877,7 @@ fn the_quick_shapes_title_gathers_the_groups_and_says_when_there_is_none() {
     click_on(&mut w, "shapes.stencil.Quick Shapes");
     assert_eq!(state(&w)["stencil"], "quick");
     assert_eq!(in_order(&w, "shapes.group.").iter().map(|g| g.0.clone()).collect::<Vec<_>>(), ["Basic Flowchart", "Basic Shapes"]);
-    // Four in the flowchart's group (the six but the two taken out) and Basic Shapes' seven (the eight but the Rectangle).
+    // Four in the flowchart's group (six, but for the two taken out) and Basic Shapes' seven (eight, but for the Rectangle).
     assert_eq!(in_order(&w, "shapes.tile.").len() + elements_named(&w, "shapes.tileId.").len(), 11);
     for stencil in ["flowchart", "basic"] {
         for master in quick_of(&mut w, stencil) {
@@ -1899,7 +1899,7 @@ fn hover(w: &mut Window, name: &str) {
     }
 }
 
-/// As the owner narrowed it: a tile's tip holds the shape's name only, whether the master has a prompt or not, and the
+/// A tile's tip holds the shape's name only, whether the master has a prompt or not, and the
 /// Options setting takes the tips away.
 #[test]
 fn a_tile_tip_holds_the_name_only_and_the_setting_takes_it_away() {
@@ -2187,7 +2187,7 @@ fn a_look_at_the_tiles_of_pipes_and_valves() {
 fn a_look_at_the_pane() {
     let dir = std::path::PathBuf::from(std::env::var_os("STENCIL_PANE_DUMP").expect("STENCIL_PANE_DUMP names the folder to write to"));
     let stencils = TempDir::new("pane-look");
-    let file = crate::stencil_files::write_stencil(&stencils, "Mine.vssx");
+    let file = crate::stencils::stencil_files::write_stencil(&stencils, "Mine.vssx");
     for (ppp, scale) in [(1.0_f32, "100"), (1.25, "125")] {
         for theme in ["light", "dark"] {
             let textures = Textures::default();
@@ -2265,7 +2265,7 @@ fn a_look_at_the_pane() {
 fn a_master_dragged_onto_the_page_after_a_search_gives_the_drawing_the_keyboard() {
     let mut w = window_with(None);
     click_on(&mut w, "shapes.filter");
-    crate::editing::type_text(&mut w, "branch");
+    crate::edit::text::editing::type_text(&mut w, "branch");
     key(&mut w, Key::Enter, Modifiers::NONE);
     drag_tile_to(&mut w, "Decision", 4.0, 5.0);
     assert_eq!(shape_ids(&w).len(), 1);
@@ -2279,7 +2279,7 @@ fn a_shape_dragged_on_the_page_gives_the_drawing_the_keyboard_the_search_box_had
     let mut w = window_with(None);
     drag_tile_to(&mut w, "Rectangle", 4.0, 5.0);
     click_on(&mut w, "shapes.filter");
-    crate::editing::type_text(&mut w, "rect");
+    crate::edit::text::editing::type_text(&mut w, "rect");
     drag_with(&mut w, (4.0, 5.0), (5.0, 5.0), Modifiers::NONE);
     key(&mut w, Key::Delete, Modifiers::NONE);
     assert!(shape_ids(&w).is_empty(), "Delete removes the shape dragged");
@@ -2287,7 +2287,7 @@ fn a_shape_dragged_on_the_page_gives_the_drawing_the_keyboard_the_search_box_had
 
 /// A window on a new drawing at 100% zoom on a display of `ppp` points, as [`window_with`] on a display at 100% (`support::fast_window_at`).
 fn scaled_window(ppp: f32) -> Window {
-    // The drawing `window_with` opens: a blank drawing takes the system's measurement region which opens other stencils than the tests read.
+    // The drawing `window_with` opens: a blank drawing takes the system's measurement region and so opens other stencils than the tests read.
     let session = diacraft_testkit::fixtures::landscape_session();
     let mut w = fast_window_at(DiacraftApp::new(session, None).with_inline_pictures(bundled_drawer()), [1280.0, 900.0], ppp);
     w.rest();
@@ -2303,7 +2303,7 @@ fn a_search_drop_and_a_page_drag_hand_the_keyboard_over_at_both_display_scalings
         // A master dragged from the search results takes the keyboard with the drop.
         let mut w = scaled_window(ppp);
         click_on(&mut w, "shapes.filter");
-        crate::editing::type_text(&mut w, "branch");
+        crate::edit::text::editing::type_text(&mut w, "branch");
         key(&mut w, Key::Enter, Modifiers::NONE);
         assert_eq!(w.state().window_state()["shapeFilter"], "branch", "{ppp}: the search box keeps its words");
         assert!(tile_names(&w).contains(&"Decision".to_owned()), "{ppp}: and its results");
@@ -2318,7 +2318,7 @@ fn a_search_drop_and_a_page_drag_hand_the_keyboard_over_at_both_display_scalings
         let mut w = scaled_window(ppp);
         drag_tile_to(&mut w, "Rectangle", 3.0, 6.0);
         click_on(&mut w, "shapes.filter");
-        crate::editing::type_text(&mut w, "rect");
+        crate::edit::text::editing::type_text(&mut w, "rect");
         drag_with(&mut w, (3.0, 6.0), (4.0, 6.0), Modifiers::NONE);
         key(&mut w, Key::Delete, Modifiers::NONE);
         assert!(shape_ids(&w).is_empty(), "{ppp}: Delete removes the shape dragged");
@@ -2332,7 +2332,7 @@ fn a_tile_let_go_in_the_pane_keeps_the_search_box_and_its_words() {
         let mut w = scaled_window(ppp);
         pick_row(&mut w, "Basic Flowchart");
         click_on(&mut w, "shapes.filter");
-        crate::editing::type_text(&mut w, "deci");
+        crate::edit::text::editing::type_text(&mut w, "deci");
         assert_eq!(tile_names(&w), ["Decision"], "{ppp}: the filter narrowed the gallery");
         let from = tile(&w, "Decision");
         let to = rect_of(&w, "shapes.stencil.Basic Flowchart").center();
@@ -2341,7 +2341,7 @@ fn a_tile_let_go_in_the_pane_keeps_the_search_box_and_its_words() {
         assert!(shape_ids(&w).is_empty(), "{ppp}: a tile let go in the pane places nothing");
         assert_eq!(w.state().window_state()["shapeFilter"], "deci", "{ppp}: the words stay");
         assert_eq!(tile_names(&w), ["Decision"], "{ppp}: the results stay");
-        crate::editing::type_text(&mut w, "s");
+        crate::edit::text::editing::type_text(&mut w, "s");
         assert_eq!(w.state().window_state()["shapeFilter"], "decis", "{ppp}: the box still takes typing");
         assert_eq!(tile_names(&w), ["Decision"], "{ppp}: and narrows the gallery by it");
     }
@@ -2355,7 +2355,7 @@ fn a_tile_dragged_over_the_page_and_let_go_in_the_pane_keeps_the_search_box() {
         let mut w = scaled_window(ppp);
         pick_row(&mut w, "Basic Flowchart");
         click_on(&mut w, "shapes.filter");
-        crate::editing::type_text(&mut w, "deci");
+        crate::edit::text::editing::type_text(&mut w, "deci");
         assert_eq!(tile_names(&w), ["Decision"], "{ppp}: the filter narrowed the gallery");
         let from = tile(&w, "Decision");
         let over = at(&w, 4.0, 5.0);
@@ -2376,7 +2376,7 @@ fn a_tile_dragged_over_the_page_and_let_go_in_the_pane_keeps_the_search_box() {
         assert!(shape_ids(&w).is_empty(), "{ppp}: a cancelled drop places nothing");
         assert_eq!(w.state().window_state()["shapeFilter"], "deci", "{ppp}: the words stay");
         assert_eq!(tile_names(&w), ["Decision"], "{ppp}: the results stay");
-        crate::editing::type_text(&mut w, "s");
+        crate::edit::text::editing::type_text(&mut w, "s");
         assert_eq!(w.state().window_state()["shapeFilter"], "decis", "{ppp}: the box still takes typing");
         assert_eq!(tile_names(&w), ["Decision"], "{ppp}: and narrows the gallery by it");
     }
@@ -2388,13 +2388,13 @@ fn a_failed_drop_keeps_the_search_box() {
     let list = json!({"stencils": [{"id": "stale", "name": "Stale", "masters": [{"id": "missing", "name": "Missing"}]}]});
     let mut w = window_with(Some(list));
     click_on(&mut w, "shapes.filter");
-    crate::editing::type_text(&mut w, "miss");
+    crate::edit::text::editing::type_text(&mut w, "miss");
     assert_eq!(tile_names(&w), ["Missing"]);
     drag_tile_to(&mut w, "Missing", 4.0, 5.0);
     assert!(shape_ids(&w).is_empty(), "a master the engine cannot find places no shape");
     assert!(w.state().notice().is_some_and(|n| n.contains("missing")), "the refusal is told: {:?}", w.state().notice());
     assert_eq!(w.state().window_state()["shapeFilter"], "miss", "the words stay");
-    crate::editing::type_text(&mut w, "ing");
+    crate::edit::text::editing::type_text(&mut w, "ing");
     assert_eq!(w.state().window_state()["shapeFilter"], "missing", "the box still takes typing");
 }
 
@@ -2405,12 +2405,12 @@ fn an_inline_text_editor_keeps_its_keyboard_after_the_handoff() {
     for ppp in [1.0_f32, 1.25] {
         let mut w = scaled_window(ppp);
         click_on(&mut w, "shapes.filter");
-        crate::editing::type_text(&mut w, "rect");
+        crate::edit::text::editing::type_text(&mut w, "rect");
         drag_tile_to(&mut w, "Rectangle", 4.0, 5.0);
         assert_eq!(shape_ids(&w).len(), 1, "{ppp}: the drop made one shape");
         key(&mut w, Key::F2, Modifiers::NONE);
         assert!(w.state().window_state()["editingText"].as_bool().unwrap(), "{ppp}: F2 opens the text box");
-        crate::editing::type_text(&mut w, "Pump");
+        crate::edit::text::editing::type_text(&mut w, "Pump");
         assert_eq!(w.state().window_state()["shapeFilter"], "rect", "{ppp}: the search box keeps its words");
         key(&mut w, Key::Escape, Modifiers::NONE);
         let doc = w.state().session().document().unwrap();

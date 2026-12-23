@@ -1,14 +1,46 @@
+//! The phases of a read of a whole package: opening it, the scoped read with its ahead workers, and the checked outcome.
+
+use std::sync::Arc;
+
+use diacraft_doc::Document;
+use diacraft_opc::Package;
+
+use super::Known;
+use crate::ahead::{Ahead, Closer, Hook, Lookahead};
+use crate::error::{LimitKind, VsdxError};
+use crate::limits::Limits;
+use crate::read::held::PendingPart;
+use crate::read::reader::Reader;
+use crate::read::twin::Twin;
+use crate::report::ReadReport;
 
 /// The most threads that work ahead on the parts of a read: the read builds the model on its own thread and is the one that limits the speed, so a few threads keep ahead of it (`ahead.rs`).
 const AHEAD_THREADS_MOST: usize = 3;
 
+/// Reads the package `bytes`: the package, with the threads its read uses.
+pub(super) fn open_package(bytes: &[u8], limits: &Limits, known: Option<&Known<'_>>) -> Result<(Package, usize), VsdxError> {
     let threads = if cfg!(target_arch = "wasm32") { 1 } else { diacraft_container::spare::threads_beside(limits.threads, limits.max_memory) };
     let read = match known {
         Some(known) => known.package(bytes, &limits.opc),
         None => Package::read_threads(bytes, &limits.opc, threads),
     };
+    let pkg = read.map_err(VsdxError::Package)?;
+    Ok((pkg, threads))
+}
+
+/// The scoped read of `pkg` with its workers ahead, and the outcome, report and held parts it gives.
+pub(super) fn read_in_scope<'p>(
+    pkg: &'p Package,
+    threads: usize,
+    bytes: &[u8],
+    limits: &'p Limits,
+    move_held: bool,
+    twin: Option<Twin<'p>>,
+) -> (Result<Document, VsdxError>, ReadReport, Vec<PendingPart>) {
     let workers = (threads - 1).min(AHEAD_THREADS_MOST);
     let ahead: Option<Arc<Ahead>> = (workers > 0).then(|| Arc::new(Ahead::new(limits.opc.xml.clone())));
+    let pkg_ref = pkg;
+    let (outcome, report, pending) = std::thread::scope(|scope| {
         // Whatever ends the read (it returns, or it unwinds), the threads are told to go, so that the scope can join them.
         let _closer = ahead.as_deref().map(Closer);
         let mut started = 0usize;
@@ -24,6 +56,7 @@ const AHEAD_THREADS_MOST: usize = 3;
             started += 1;
         }
         let mut reader = Reader::new(pkg_ref, limits, bytes.len());
+        reader.twin = twin;
         if let Some(ahead) = &ahead
             && started > 0
         {
@@ -55,6 +88,21 @@ const AHEAD_THREADS_MOST: usize = 3;
         }
     });
     drop(ahead);
+    (outcome, report, pending)
+}
+
+/// The outcome, its held parts moved into the document when `move_held`, and every cap checked once more.
+pub(super) fn checked_outcome(
+    outcome: Result<Document, VsdxError>,
+    mut pkg: Package,
+    pending: Vec<PendingPart>,
+    mut report: ReadReport,
+    move_held: bool,
+) -> (Result<Document, VsdxError>, ReadReport) {
+    match outcome {
+        Ok(mut doc) => {
+            if move_held {
+                crate::read::held::move_parts(&mut pkg, pending, &mut doc, &mut report);
             }
             // The cap of every sheet and the document as a whole, once more over what was built: the reader keeps each cap as it builds, so
             // this finds nothing, and a document that fails it must not be handed out.

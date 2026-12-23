@@ -1,10 +1,9 @@
 //! The fuzz target's law (`crates/bpmn/fuzz/src/lib.rs`), run on crafted bytes and on bytes made from a seed.
 
-#[path = "../../fuzz/src/lib.rs"]
+#[path = "../../../../crates/bpmn/fuzz/src/lib.rs"]
 mod law;
 
-/// Bytes that follow from `seed` alone.
-fn bytes(seed: u64, count: usize) -> Vec<u8> {
+use diacraft_testkit_base::rng::xorshift_bytes;
 
 /// Models whose every element is whole: the pieces that only open or only close one are left out.
 #[test]
@@ -14,7 +13,7 @@ fn the_law_holds_for_models_made_from_seeds() {
     assert!(whole.len() > 40 && whole.len() < law::PIECES.len());
     let mut read = 0;
     for seed in 0..3_000_u64 {
-        let mut data = bytes(seed, 4 + usize::try_from(seed % 40).unwrap());
+        let mut data = xorshift_bytes(seed, 4 + usize::try_from(seed % 40).unwrap());
         data.iter_mut().skip(1).for_each(|byte| *byte = whole[usize::from(*byte) % whole.len()]);
         law::exercise(&data);
         read += law::files(&data).iter().filter(|file| diacraft_bpmn::read(file, 1 << 28).is_ok()).count();
@@ -32,7 +31,7 @@ fn is_balanced(piece: &str) -> bool {
 #[test]
 fn the_law_holds_for_bytes_made_from_seeds() {
     for seed in 0..1_000_u64 {
-        let mut data = bytes(seed, 4 + usize::try_from(seed % 120).unwrap());
+        let mut data = xorshift_bytes(seed, 4 + usize::try_from(seed % 120).unwrap());
         if seed % 3 != 0 {
             data.iter_mut().for_each(|byte| *byte %= 70);
         }

@@ -1,5 +1,6 @@
-//! **real drops** of the Connectors and Callouts stencils (`/`): the 107 masters through `shape.drop`; a link's two ends, its points and its glue; a
-//! link that follows the shapes it is glued to; undo; and the three formats. The values of each master's M20 vector are held by the engine's own tests (`stencil/family_extras/tests.rs`).
+//! **Real drops** of the Connectors and Callouts stencils (`/`): the 107 masters through `shape.drop`; a link's two ends, its points and its glue; a
+//! link that follows the shapes it is glued to; undo; and the three formats. The values of each master's M20 vector are held by the engine's own tests.
+#![deny(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::cast_precision_loss)]
 
 use std::f64::consts::SQRT_2;
 use std::sync::Arc;
@@ -8,15 +9,16 @@ use diacraft_doc::{CellAddr, Document, Owner, Resolver, RowKey, SectionKey, Shee
 use diacraft_engine::Session;
 use serde_json::{Value as Json, json};
 
-use crate::endfill_roundtrip::{is, px, render};
-use crate::odg_build::Dir;
-use crate::stencil_meta::every_item;
+use crate::draw::place::endfill_roundtrip::{is, px, render};
+use crate::stencil::model::stencil_meta::every_item;
+use crate::support::odg_build::Dir;
 use crate::{blank_session, run, snapshot};
 
 const MM: f64 = 25.4;
 const CONNECTORS: usize = 69;
 const CALLOUTS: usize = 38;
 
+/// And `callouts.md`, S-R9: the one-dimensional Extras masters whose figure has a closed filled body drop with it
 /// filled, in the colour their spec observes (M13). Every other one-dimensional master drops with No Fill (`connector_default_fill.rs`).
 pub(crate) const FILLED_BODIES: [(&str, &str); 21] = [
     ("connectors.directed-line-2", BLACK),
@@ -41,9 +43,12 @@ pub(crate) const FILLED_BODIES: [(&str, &str); 21] = [
     ("callouts.balloon-horizontal", WHITE),
     ("callouts.balloon-vertical", WHITE),
 ];
+
 const BLACK: &str = "#000000";
 const WHITE: &str = "#FFFFFF";
 const GREY: &str = "#E6E6E6";
+
+const BLUE: [u8; 3] = [0x33, 0x66, 0xCC];
 
 /// A point inside a body of a link, in its own frame.
 type Inside = fn(&Session, u32) -> (f64, f64);
@@ -250,6 +255,7 @@ fn a_dimension_shows_the_length_it_spans_in_the_units_of_the_drawing() {
 }
 
 /// What a saved drawing holds of a link or a callout, to compare after a reopen: its ends or its pin and size, its points and its text.
+#[expect(clippy::cast_possible_truncation, reason = "a length in inches is within a few inches, so its millionths fit i64")]
 fn state(s: &Session, ids: &[u32]) -> Vec<(Vec<i64>, usize, usize, String)> {
     let round = |v: f64| (v * 1.0e6).round() as i64;
     ids.iter()
@@ -303,15 +309,15 @@ fn links_and_callouts_come_back_from_each_format_and_still_follow() {
         assert!(near(ends(&back, ids[0])[0], before[0] + 0.5), "{ext}: the glue lives");
         let mut as_saved = Session::isolated();
         run(&mut as_saved, "file.open", json!({ "path": path }));
-        assert_eq!(crate::native_odg::pixels_apart(doc(&s), doc(&as_saved)), 0, "{ext}: the picture");
+        assert_eq!(crate::io::formats::nativefile::native_odg::pixels_apart(doc(&s), doc(&as_saved)), 0, "{ext}: the picture");
         // A drawing opened from the file takes a drop of the same master again, and the master is the one the file brought.
         let again = drop_at(&mut back, "connectors.line-connector", 6.0, 6.0);
         assert_eq!(rows(&back, again, "Control"), 1, "{ext}");
     }
 }
 
-/// A glued link whose figure has an arc (Line connector's `ArcTo`, flat until its handle bends it) was refused by an `.odg` save ("route is not a path the writer writes"); the writer says arcs
-/// now, so it is a connector of the type `line` glued to the rectangle, its figure in DiaCraft's data, which reads back glued with the picture the session has.
+/// An `.odg` save writes a glued link whose figure has an arc (Line connector's `ArcTo`, flat until its handle bends it) as a connector of the type `line` glued to the
+/// rectangle, its figure in DiaCraft's data, which reads back glued with the picture the session has.
 #[test]
 fn an_odg_save_writes_a_glued_link_with_an_arc_as_a_connector_of_the_type_line() {
     let mut s = blank_session();
@@ -321,18 +327,17 @@ fn an_odg_save_writes_a_glued_link_with_an_arc_as_a_connector_of_the_type_line()
     let dir = Dir::new();
     let path = dir.path("drawing.odg");
     run(&mut s, "file.save_as", json!({ "path": path }));
-    let content = crate::odg_build::content_of(&dir.read("drawing.odg"));
+    let content = crate::support::odg_build::content_of(&dir.read("drawing.odg"));
     assert!(content.contains("<draw:connector ") && content.contains("draw:type=\"line\"") && content.contains("draw:start-shape="), "{content}");
     let mut back = Session::isolated();
     run(&mut back, "file.open", json!({ "path": path }));
     assert!(ends(&back, line).iter().zip(ends(&s, line)).all(|(x, y)| near(*x, y)), "the ends read back");
-    assert_eq!(crate::native_odg::pixels_apart(doc(&s), doc(&back)), 0, "the picture");
+    assert_eq!(crate::io::formats::nativefile::native_odg::pixels_apart(doc(&s), doc(&back)), 0, "the picture");
     let before = ends(&back, line);
     run(&mut back, "shape.move", json!({ "ids": [a], "dx": 0.5, "dy": 0.0 }));
     assert!(near(ends(&back, line)[0], before[0] + 0.5), "the glue lives");
 }
 
-/// The owner's ruling (and `callouts.md`, S-R9): the one-dimensional Extras masters whose figure has a closed filled body drop with it
 /// The fill colour a shape's `FillForegnd` resolves to.
 fn fill_colour(s: &Session, id: u32) -> String {
     let found = Resolver::new(doc(s)).resolve(&sheet_ref(s, id), &CellAddr::direct("FillForegnd"));
@@ -347,6 +352,7 @@ fn on_page(s: &Session, id: u32, (x, y): (f64, f64)) -> (f64, f64) {
 }
 
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "the filled-body list is small, exact in f64")]
 fn every_link_with_a_closed_body_drops_with_it_filled_in_its_colour() {
     let mut s = blank_session();
     for (n, (name, colour)) in FILLED_BODIES.into_iter().enumerate() {
@@ -369,8 +375,6 @@ fn over_blue(name: &str) -> (Session, u32) {
     run(&mut s, "shape.set_text", json!({ "id": id, "text": "" }));
     (s, id)
 }
-
-const BLUE: [u8; 3] = [0x33, 0x66, 0xCC];
 
 fn pixel(s: &Session, id: u32, at: (f64, f64)) -> [u8; 3] {
     let (x, y) = on_page(s, id, at);

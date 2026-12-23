@@ -1,3 +1,6 @@
+//! The shapes and the connectors between them.
+
+use super::Error;
 
 /// The most shapes one layout places.
 pub const MAX_NODES: usize = 100_000;
@@ -46,4 +49,3 @@ impl Graph {
         Ok(())
     }
 }
-

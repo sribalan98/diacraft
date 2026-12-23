@@ -21,18 +21,47 @@ fn polylines(path: &BezPath) -> Option<Vec<(Vec<Point>, bool)>> {
     Some(out)
 }
 
+/// `points` with a midpoint inserted in every segment whose difference of ends is not finite. The midpoint is
+/// `a / 2 + b / 2`, which stays finite when `a` and `b` nearly cancel or are opposite numbers near the limit.
+fn split_long(points: Vec<Point>, closed: bool) -> Vec<Point> {
+    fn finite_difference(a: Point, b: Point) -> bool {
+        (b.x - a.x).is_finite() && (b.y - a.y).is_finite()
+    }
+    fn midpoint(a: Point, b: Point) -> Point {
+        Point::new(a.x / 2.0 + b.x / 2.0, a.y / 2.0 + b.y / 2.0)
+    }
+    let mut out = Vec::with_capacity(points.len());
+    for (i, &b) in points.iter().enumerate() {
+        if let Some(&a) = i.checked_sub(1).and_then(|i| points.get(i))
+            && !finite_difference(a, b)
+        {
+            out.push(midpoint(a, b));
+        }
+        out.push(b);
+    }
+    if closed
+        && let (Some(&a), Some(&b)) = (points.last(), points.first())
+        && !finite_difference(a, b)
+    {
+        out.push(midpoint(a, b));
+    }
+    out
+}
+
 /// `path` as a fill, cut to `rect`. `None` if it has a curve.
 pub(crate) fn polygon(path: &BezPath, rect: Rect) -> Option<BezPath> {
     let mut out = BezPath::new();
     for (points, _) in polylines(path)? {
-        let clipped = clip_polygon(points, rect);
-        if clipped.len() >= 3 {
-            out.move_to(clipped[0]);
-            for p in &clipped[1..] {
+        let clipped = clip_polygon(split_long(points, true), rect);
+        if clipped.len() < 3 {
+            continue;
+        }
+        let Some((first, rest)) = clipped.split_first() else { continue };
+        out.move_to(*first);
+        for p in rest {
             out.line_to(*p);
         }
         out.close_path();
-    }
     }
     Some(out)
 }
@@ -42,17 +71,15 @@ fn clip_polygon(mut points: Vec<Point>, rect: Rect) -> Vec<Point> {
     type Inside = fn(Point, Rect) -> bool;
     type Cross = fn(Point, Point, Rect) -> Point;
     let sides: [(Inside, Cross); 4] = [
-        (|p, r| p.x >= r.x0, |a, b, r| Point::new(r.x0, a.y + (b.y - a.y) * (r.x0 - a.x) / (b.x - a.x))),
-        (|p, r| p.x <= r.x1, |a, b, r| Point::new(r.x1, a.y + (b.y - a.y) * (r.x1 - a.x) / (b.x - a.x))),
-        (|p, r| p.y >= r.y0, |a, b, r| Point::new(a.x + (b.x - a.x) * (r.y0 - a.y) / (b.y - a.y), r.y0)),
-        (|p, r| p.y <= r.y1, |a, b, r| Point::new(a.x + (b.x - a.x) * (r.y1 - a.y) / (b.y - a.y), r.y1)),
+        (|p, r| p.x >= r.x0, |a, b, r| Point::new(r.x0, a.y + (b.y - a.y) * ((r.x0 - a.x) / (b.x - a.x)))),
+        (|p, r| p.x <= r.x1, |a, b, r| Point::new(r.x1, a.y + (b.y - a.y) * ((r.x1 - a.x) / (b.x - a.x)))),
+        (|p, r| p.y >= r.y0, |a, b, r| Point::new(a.x + (b.x - a.x) * ((r.y0 - a.y) / (b.y - a.y)), r.y0)),
+        (|p, r| p.y <= r.y1, |a, b, r| Point::new(a.x + (b.x - a.x) * ((r.y1 - a.y) / (b.y - a.y)), r.y1)),
     ];
     for (inside, cross) in sides {
-        if points.is_empty() {
-            break;
-        }
+        let Some(&last) = points.last() else { break };
         let mut next = Vec::with_capacity(points.len() + 4);
-        let mut previous = points[points.len() - 1];
+        let mut previous = last;
         for current in points {
             match (inside(previous, rect), inside(current, rect)) {
                 (true, true) => next.push(current),
@@ -74,14 +101,14 @@ fn clip_polygon(mut points: Vec<Point>, rect: Rect) -> Vec<Point> {
 pub(crate) fn polyline(path: &BezPath, rect: Rect) -> Option<BezPath> {
     let mut out = BezPath::new();
     for (points, closed) in polylines(path)? {
-        let mut all = points;
+        let mut all = split_long(points, closed);
         if closed && let Some(first) = all.first().copied() {
             all.push(first);
         }
         // Whether the pen of `out` is at the end of the last segment kept.
         let mut pen: Option<Point> = None;
         for pair in all.windows(2) {
-            let (a, b) = (pair[0], pair[1]);
+            let &[a, b] = pair else { continue };
             match segment(a, b, rect) {
                 Some((c, d)) => {
                     if pen != Some(c) {

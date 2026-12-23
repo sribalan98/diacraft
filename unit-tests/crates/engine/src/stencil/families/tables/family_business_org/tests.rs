@@ -1,6 +1,5 @@
 //! The eleven org chart stencils against their specifications, through the commands a person's program runs: SV1 (each stencil's masters, in order, by id and name), SV2 (the
 //! units) and every master's M20 vectors ([`vectors`], read from the vectors' sentences alone), and each declared menu row run through `shape.run_action`.
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 mod vectors;
 
@@ -13,8 +12,7 @@ use vectors::{VECTORS, Vector};
 use crate::Session;
 use crate::stencil::flowchart::b01_tests::{every_item, number, run};
 
-/// The eleven stencils and their titles (each spec's), in their order in More Shapes: each family in its reference family's place in the reference's list (owner ruling,
-/// 2026-11-29, option (b)).
+/// The eleven stencils and their titles (each spec's), in their order in More Shapes: each family in its reference family's place in the reference's list.
 const STENCILS: [(&str, &str); 11] = [
     ("orgchart", "Outline - Organization Chart Shapes"),
     ("orgchart-shaded", "Shaded - Organization Chart Shapes"),
@@ -135,7 +133,7 @@ fn the_new_stencils_are_closed_in_a_new_drawing_and_all_stand_in_organization_ch
 
 #[test]
 fn more_shapes_files_the_eleven_stencils_under_organization_chart_in_the_reference_lists_order() {
-    // Owner ruling, 2026-11-29, option (b): Belt, Bound, Cards, Coin, Notch, Panel, Perspective, Petals, Pip, Shapetacular, Stone.
+    // Belt, Bound, Cards, Coin, Notch, Panel, Perspective, Petals, Pip, Shapetacular, Stone.
     let mut s = drawing("metric");
     let answer = run(&mut s, "stencil.list", json!({}));
     let all: Vec<Value> = ["stencils", "available"].iter().flat_map(|key| answer[*key].as_array().cloned().unwrap_or_default()).collect();
@@ -152,7 +150,7 @@ fn more_shapes_files_the_eleven_stencils_under_organization_chart_in_the_referen
 
 #[test]
 fn the_families_gallery_shows_the_reference_change_style_ten_in_its_order() {
-    // Owner ruling 2026-11-30, Q38-C (a): the Change Style gallery shows the reference's ten styles, no Cards.
+    // The Change Style gallery shows the reference's ten styles, no Cards.
     let gallery: Vec<&str> = crate::draw::relayout::org_family::families().into_iter().map(|(id, _)| id).collect();
     assert_eq!(gallery, ["outline", "tab", "side-bar", "split", "shaded", "round", "stack", "spacious", "underline", "raised"]);
     assert!(!gallery.contains(&"compact"), "Compact is no tile of the gallery");
@@ -160,7 +158,7 @@ fn the_families_gallery_shows_the_reference_change_style_ten_in_its_order() {
 
 #[test]
 fn the_name_member_holds_the_three_band_locks_and_no_lock_text_edit_and_rounds_picture_member_keeps_its_pin_when_hidden() {
-    // The name member holds LockMoveX, LockMoveY and LockRotate on every family. Owner ruling Q48 (a), 2026-12-07: it holds no LockTextEdit, so the name opens for typing
+    // The name member holds LockMoveX, LockMoveY and LockRotate on every family. It holds no LockTextEdit, so the name opens for typing
     // where the reference types it.
     // With the flag 1 Round's picture member keeps its PinX, PinY and LocPinY and takes LocPinX 0; Outline's moves to PinX 0 and half the card's height.
     let mut s = drawing("us");
@@ -181,7 +179,7 @@ fn the_name_member_holds_the_three_band_locks_and_no_lock_text_edit_and_rounds_p
     assert_ne!(held(&s, outline_name, &CellAddr::direct("LockTextEdit")), Some(1.0), "the Outline name member holds no LockTextEdit");
     let place =
         |s: &Session, frame: u32| ["Width", "Height", "PinX", "PinY", "LocPinX", "LocPinY"].map(|n| held(s, frame, &CellAddr::direct(n)).unwrap());
-    // The master holds the flag at 1 (the owner's ruling of 2026-12-08): 0 shows the frame's place, as Insert Picture writes it.
+    // The master holds the flag at 1: 0 shows the frame's place, as Insert Picture writes it.
     run(&mut s, "sheet.set_cell", json!({"id": id, "cell": "User.DiaCraftOrgPictureHidden", "formula": "0"}));
     let outline_shown = place(&s, outline_frame);
     run(&mut s, "sheet.set_cell", json!({"id": id, "cell": "User.DiaCraftOrgPictureHidden", "formula": "1"}));
@@ -207,7 +205,7 @@ fn the_name_member_holds_the_three_band_locks_and_no_lock_text_edit_and_rounds_p
 
 #[test]
 fn the_stack_positions_first_member_holds_lock_text_edit_where_the_outline_band_does_not() {
-    // /: the reference's Panel Sheet.2, M4's member 1 (the box), holds LockTextEdit 1; the Outline band holds the band's seven locks only.
+    // The reference's Panel Sheet.2, M4's member 1 (the box), holds LockTextEdit 1; the Outline band holds the band's seven locks only.
     let mut s = drawing("us");
     for master in [
         "orgchart-stack.executive",
@@ -381,7 +379,7 @@ fn differences(v: &Vector) -> Vec<String> {
     if let Some((pt, across, down)) = v.text {
         let words = holder(&s, id);
         // The vectors are the reference's cells, whose words stand beside a picture. A DiaCraft position holds its picture flag at 1 and centres the words of a card with no
-        // picture (the owner's ruling of 2026-12-08), so the alignment is read with the flag at 0, as Insert Picture writes it; and the title of a position with a
+        // picture, so the alignment is read with the flag at 0, as Insert Picture writes it; and the title of a position with a
         // `name` member stands at its block's foot (`VerticalAlign` 2) and grows upward, clear of the name.
         let flag = CellAddr::in_row("User", None, RowKey::name("DiaCraftOrgPictureHidden"), "Value");
         let position = held(&s, id, &flag).is_some();

@@ -5,20 +5,21 @@ use diacraft_engine::Session;
 use diacraft_testkit::package::{PageSpec, VsdxBuilder, shape};
 use serde_json::{Value, json};
 
-use crate::connect_whole::{glue_rows, reopened};
-use crate::edit::{doc, id_of, route};
-use crate::edit_foreign::Dir;
-use crate::protect::lock;
-use crate::relayout::{bounds, centres, glue_of, graphics_reaching, join, marks, same_places, squares, us_page};
+use crate::draw::connect::connectors::connect_whole::{glue_rows, reopened};
+use crate::draw::protect::protect::lock;
+use crate::draw::relayout::relayout::{bounds, centres, glue_of, graphics_reaching, join, marks, same_places, squares, us_page};
+use crate::draw::shapes::edit::{doc, id_of, route};
+use crate::draw::shapes::edit_foreign::Dir;
 use crate::{check_session, run, snapshot};
-
-type P = (f64, f64);
 
 const ALIGN: (&str, &str) = ("shape.autoalign", "Auto Align");
 const SPACE: (&str, &str) = ("shape.autoalign_space", "Auto Align & Space");
 
 /// The squares, joined in their order, and a loose one.
 const STEPS: [P; 5] = [(2.0, 8.0), (3.6, 8.2), (5.9, 7.9), (5.6, 5.0), (7.5, 8.15)];
+
+type P = (f64, f64);
+
 /// Squares of 1 inch at `at`, joined by a connector for each pair of `pairs` (places in the list, the first the one it begins on), on a page whose spacing is `spacing`.
 fn diagram(spacing: f64, at: &[P], pairs: &[(usize, usize)]) -> (Session, Vec<u32>) {
     let mut s = us_page(spacing);
@@ -139,7 +140,6 @@ fn a_link_of_more_than_four_spacings_is_left_with_nothing_selected_and_lined_up_
     let (mut s, ids) = diagram(0.75, &beside, &[(0, 1)]);
     aligned(&mut s, ALIGN, &ids, None, &[beside[0], (4.6, 10.0)]);
 }
-
 
 #[test]
 fn v59_a_chain_is_lined_up_from_its_first_shape_across_and_down_and_a_loose_shape_stays() {

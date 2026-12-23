@@ -1,3 +1,11 @@
+use diacraft_doc::Document;
+
+use super::super::super::current;
+use super::super::super::hostile::plain;
+use super::super::super::scope::read_alignment;
+use super::super::tests::joined;
+use super::Placing;
+use super::autoalign;
 
 /// Places the shapes of the page, lined up and then spaced → the most boxes either looked at. Every place is checked to be a number.
 fn looks(doc: &Document, n: usize) -> usize {
@@ -43,9 +51,14 @@ fn the_work_of_aligning_a_page_is_a_few_walks_of_it_and_no_search_for_a_shape() 
     let n = 2_000_u32;
     let mut doc = joined((1..=n).map(|id| plain(id, f64::from(id) * 1.5, 5.0 + f64::from(id % 3) / 10.0)).collect(), (1..n).map(|k| (k, k + 1)));
     let total = doc.page(1).unwrap().shapes.len();
+    crate::tally::draw::reset();
+    crate::tally::draw::reset();
     let done = autoalign(&mut doc, 1, None).unwrap();
     // The first stays; of the others one in three is level with it already.
     assert_eq!((done.shapes, done.moved, done.changed), (2_000, 1_333, true));
+    let walked = crate::tally::draw::nodes_walked();
+    assert!(walked <= 12 * total, "{walked} nodes walked for a page of {total} shapes");
+    assert!(crate::tally::draw::finds() <= 8, "searches from the top of the page: {}", crate::tally::draw::finds());
 }
 
 #[test]
@@ -56,3 +69,4 @@ fn a_selection_is_aligned_on_a_page_of_more_connectors_than_one_step_routes() {
     let done = autoalign(&mut doc, 1, Some(&[2])).unwrap();
     assert_eq!((done.shapes, done.moved), (3, 2), "the second is aligned and the third goes along");
     assert!(autoalign(&mut doc, 1, None).unwrap_err().message.contains("more than 10000 connectors"));
+}

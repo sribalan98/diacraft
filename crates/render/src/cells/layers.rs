@@ -7,6 +7,18 @@
 //!   names a row the page lacks drops that part, and a shape left with nothing is on no layer.
 //! * A layer's colour is laid over a shape on **exactly one** layer, and over no other.
 
+mod layer_table;
+mod verdict;
+
+pub(crate) use layer_table::LayerTable;
+pub(crate) use verdict::Verdict;
+
+use std::collections::HashSet;
+
+use diacraft_color::Rgba;
+use diacraft_doc::{CellAddr, SheetRef};
+
+use crate::cells::read::Cx;
 
 /// The colour a layer lays over a shape on that one layer: the line and text colour, with the alpha of `trans`.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -16,31 +28,14 @@ pub(crate) struct LayerColour {
 }
 
 /// The row numbers a `LayerMember` string lists: split on semicolons, trimmed, empty pieces dropped, a piece that is
-/// not digits dropped.
+/// not digits dropped. A list is a set, so a number named twice is one.
 pub(crate) fn parse_members(text: &str) -> Vec<u32> {
-    text.split(';').filter_map(|piece| piece.trim().parse::<u32>().ok()).take(1_024).collect()
+    let mut seen = HashSet::new();
+    text.split(';').filter_map(|piece| piece.trim().parse::<u32>().ok()).take(1_024).filter(|row| seen.insert(*row)).collect()
 }
 
-/// The layers of the shape at `at`, as row numbers of the table of its page. A list found on the master is carried through the master's
-/// table to the names, and the names to the page's table; a list of the shape's own is taken as it is.
-pub(crate) fn members_of(cx: &Cx<'_, '_>, at: &SheetRef, page: &LayerTable, masters: &mut HashMap<u32, LayerTable>) -> Vec<u32> {
-    let addr = CellAddr::direct("LayerMember");
-    let Some(found) = cx.res.resolve(at, &addr) else {
-        return Vec::new();
-    };
-    let Some(text) = cx.text_at(at, &addr) else {
-        return Vec::new();
-    };
-    let listed = parse_members(&text);
-    if listed.is_empty() {
-        return listed;
-    }
-    match &found.value.source {
-        Source::Master(master_shape) => {
-            let diacraft_doc::Owner::Master(id) = master_shape.owner else {
-                return listed;
-            };
-                .iter()
-                .filter_map(|ix| table.rows.get(ix))
-                .filter_map(|row| row.name_univ.as_deref())
-                .filter_map(|name| page.by_name(name))
+/// The layers of the shape at `at`, as row numbers of the table of its page: those its own `LayerMember` lists. A master shape's list counts for nothing, as the cell is not
+/// taken from a master.
+pub(crate) fn members_of(cx: &Cx<'_, '_>, at: &SheetRef) -> Vec<u32> {
+    cx.text_at(at, &CellAddr::direct("LayerMember")).map(|text| parse_members(&text)).unwrap_or_default()
+}

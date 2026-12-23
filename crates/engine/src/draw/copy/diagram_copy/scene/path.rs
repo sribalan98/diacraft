@@ -1,8 +1,9 @@
 //! The outline of a shape as the points of a scene's lines: curves as straight pieces that stay near them, and a path of too many points with as few left out as it takes.
 
 use diacraft_geom::is_closed;
-use diacraft_geom::kurbo::{Affine, Arc, BezPath, PathEl, Point, SvgArc};
+use diacraft_geom::kurbo::{Affine, BezPath, PathEl, Point, SvgArc};
 
+use crate::draw::diagram_copy::arcs;
 use crate::draw::diagram_copy::outline::Step;
 
 /// How near its curve a path stays, px, where its points are not too many.
@@ -15,8 +16,6 @@ const HALVINGS: u32 = 6;
 /// How many times the points that are kept a path may be cut into first, and the fewest it may always be cut into.
 const CUTS: usize = 4;
 const FEW_CUTS: usize = 1_024;
-/// How near its arc the curve of a large arc is, as a part of the arc's radius: nearer takes curves without number.
-const ARC_PART: f64 = 1e-9;
 
 /// A figure of an outline, in the shape's own frame.
 #[derive(Clone, Debug, PartialEq)]
@@ -100,14 +99,10 @@ pub(super) fn figures(steps: &[Step], scale: f64) -> Vec<Figure> {
             Step::Quad(c, p) => now.quad_to(c, p),
             Step::Cubic(a, b, p) => now.curve_to(a, b, p),
             Step::Arc { to, radii, rotation, sweep } => {
-                let tolerance = tolerance.max(radii.x.abs().max(radii.y.abs()) * ARC_PART);
                 let arc = SvgArc { from: pen, to, radii, x_rotation: rotation, large_arc: sweep.abs() > std::f64::consts::PI, sweep: sweep > 0.0 };
-                // An arc so large that its numbers are past use is drawn straight, as one with no radius is.
-                let usable =
-                    |arc: &Arc| arc.center.is_finite() && arc.radii.is_finite() && arc.start_angle.is_finite() && arc.sweep_angle.is_finite();
-                match Arc::from_svg_arc(&arc).filter(usable) {
-                    Some(arc) if tolerance.is_finite() => now.extend(arc.append_iter(tolerance)),
-                    _ => now.line_to(to),
+                match arcs::usable(&arc, tolerance) {
+                    Some((arc, tolerance)) => now.extend(arc.append_iter(tolerance)),
+                    None => now.line_to(to),
                 }
             }
             Step::Close => {
@@ -123,7 +118,7 @@ pub(super) fn figures(steps: &[Step], scale: f64) -> Vec<Figure> {
     out
 }
 
-fn end_of(step: &Step) -> Option<Point> {
+pub(in crate::draw::copy::diagram_copy) fn end_of(step: &Step) -> Option<Point> {
     match *step {
         Step::Move(p) | Step::Line(p) | Step::Quad(_, p) | Step::Cubic(_, _, p) | Step::Arc { to: p, .. } => Some(p),
         Step::Close => None,
@@ -146,6 +141,7 @@ pub(super) fn points(figure: &Figure, to_px: Affine, most: usize) -> (Vec<[f64; 
 
 /// How near its curves a path can stay with no more cuts than a few times `most`: [`NEAR`], and further for one of curves so large that the cuts at that would not end. Worked out from the
 /// control points, before any is cut: a curve is cut into at most `sqrt(m / near) + 1` pieces for the largest second difference `m` of its control points. `None` for numbers past use.
+#[expect(clippy::cast_precision_loss, reason = "most is at most MOST_POINTS (20,000), exact in f64")]
 fn nearest(path: &BezPath, most: usize) -> Option<f64> {
     let bend = |a: Point, b: Point, c: Point| (a.x - 2.0 * b.x + c.x).hypot(a.y - 2.0 * b.y + c.y);
     let (mut pen, mut roots) = (Point::ORIGIN, 0.0_f64);
@@ -254,4 +250,5 @@ fn thinned(points: &[[f64; 2]], near: f64) -> Vec<[f64; 2]> {
 }
 
 #[cfg(test)]
+#[path = "../../../../../../../unit-tests/crates/engine/src/draw/copy/diagram_copy/scene/path/tests.rs"]
 mod tests;

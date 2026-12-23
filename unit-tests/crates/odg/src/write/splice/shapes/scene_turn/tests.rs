@@ -1,21 +1,34 @@
+use std::sync::Arc;
+
+use diacraft_doc::{KeptStyle, Passthrough, Placed, RawAttrs, RawElement, RawNode};
+
+use super::super::super::shapes::scene_turn::*;
+use crate::write::markup::scan::PartKind;
+use crate::write::model::kept_styles::KeptStyles;
+
+const TRIANGLE: &str = "M0 0 L0 2000 3000 2000 Z";
 
 const LO_CAMERA: [(&str, &str); 3] =
     [("dr3d:projection", "perspective"), ("dr3d:vrp", "(0 0 10288.5714285714)"), ("dr3d:vpn", "(0 0 288.571428571429)")];
 
+pub(super) fn element(name: &str, attrs: &[(&str, &str)]) -> Placed {
     Placed {
         after: 0,
         node: RawNode::Element(RawElement { name: Arc::from(name), attrs: RawAttrs::from_pairs(attrs.iter().copied()), children: Vec::new() }),
     }
 }
 
+pub(super) fn scene_in(attrs: &[(&str, &str)], solids: Vec<Placed>, styles: &[KeptStyle]) -> SceneIn {
     let attrs: Vec<(String, String)> = attrs.iter().map(|(n, v)| ((*n).to_owned(), (*v).to_owned())).collect();
     let get = move |name: &str| attrs.iter().find(|(n, _)| n == name).map(|(_, v)| v.clone());
-    SceneIn::of(&get, &Passthrough::from_nodes(solids), styles).expect("a camera")
+    SceneIn::of(&get, &Passthrough::from_nodes(solids), KeptStyles::of(styles, PartKind::Content, false)).expect("a camera")
 }
 
 fn scene_of(attrs: &[(&str, &str)], solids: Vec<Placed>) -> SceneIn {
     scene_in(attrs, solids, &[])
 }
+
+pub(super) fn assert_near(got: f64, want: f64, tolerance: f64, what: &str) {
     assert!((got - want).abs() <= tolerance, "{what}: {got} is not {want}");
 }
 
@@ -29,6 +42,7 @@ fn frame((x, y, w, h): (f64, f64, f64, f64)) -> ((f64, f64), (f64, f64)) {
     ((x + w / 2.0, 11.0 - y - h / 2.0), (w, h))
 }
 
+pub(super) fn run(scene: &SceneIn, held: &str, frame_in: (f64, f64, f64, f64), degrees: f64, toggled: (bool, bool)) -> Turned {
     let (centre, size) = frame(frame_in);
     let was = Was { turn: 0.0, size };
     turned_scene(held, scene, toggled, &was, &Now { centre, size, turn: degrees.to_radians() }).expect("an axis")
@@ -140,6 +154,8 @@ fn the_cases_that_are_not_predicted_say_why() {
     let nested = element("dr3d:scene", &[]);
     let skewed = element("dr3d:cube", &[("dr3d:min-edge", "(0 0 0)"), ("dr3d:max-edge", "(1 1 1)"), ("dr3d:transform", "skewx (3)")]);
     let scaled = element("dr3d:extrude", &[("svg:d", TRIANGLE), ("draw:style-name", "gr2")]);
+    let props =
+        RawElement { name: Arc::from("style:graphic-properties"), attrs: RawAttrs::from_pairs([("dr3d:back-scale", "50%")]), children: Vec::new() };
     let style = KeptStyle {
         family: Arc::from("auto:graphic"),
         name: Arc::from("gr2"),

@@ -1,9 +1,8 @@
 # The command line
 
-`diacraft-cli` runs DiaCraft's commands without a window, for scripts and for agents. It reaches the same registry of
-commands the menus and the [control channel](control-protocol.md) do, so a command does the same thing wherever it is
-asked for. The reference app has never been taken apart: what the commands do is DiaCraft's own, and is not a claim about the reference
-app.
+`diacraft-cli` runs DiaCraft's commands without a window, for scripts and for agents. It reaches the same registry of commands as the menus and the [control channel](control-protocol.md), so a command does the same thing wherever it is asked for. What each command takes and answers is in [the command pages](commands/README.md). This page says how to call them.
+
+The reference app has never been taken apart: what the commands do is DiaCraft's own, and is no claim about the reference app.
 
 ```
 diacraft-cli mcp [--headless | --connect ADDR] [--automation-read-root DIR]... [--automation-write-root DIR]... [--bundled-fonts]
@@ -27,26 +26,23 @@ diacraft-cli --version
 diacraft-cli --help
 ```
 
-Results go to standard output and nothing else does: messages for people, and the log, go to standard error.
+Results go to standard output, and nothing else does. Messages for people, and the log, go to standard error.
 
 | Exit status | Meaning |
 |---|---|
-| 0 | It did what was asked. A reader that closed standard output early (`diacraft-cli run ... \| head -1`) is not a failure. |
+| 0 | It did what was asked. A reader that closed standard output early (`diacraft-cli run ... \| head -1`) is no failure. |
 | 1 | A step failed, a file could not be read, or a connection could not be made. Standard error says which. |
-| 2 | A mistake in the command line: an option that does not exist, a value left out, an option given twice. Nothing ran. |
+| 2 | A mistake in the command line: an option that does not exist, a value left out, an option given twice, a word that is not valid Unicode. Nothing ran. |
 
-`--version` and `--help` win over everything else on the line, a mistake in it included, as long as they come before a `--` (after it they are file names). With no command at all the usage
-is printed on standard error and the status is 2. The help is coloured and wrapped at a terminal, and plain everywhere else
-([Help, colour and the terminal](#help-colour-and-the-terminal)); `completions` and `man` write the shell scripts and the manual pages ([below](#shell-completions)).
+**A word that is not valid Unicode** (Linux lets a file have such a name) is refused in words, whatever it stands for: it is never read as the nearest text, which would name another file, and nothing is written. Rename the file first. The app, `diacraft`, given such a name as `FILE`, opens its window and says that it cannot open the file.
+
+`--version` and `--help` win over everything else on the line, a mistake included, when they come before a `--`. After a `--` they are file names. With no command at all, the usage goes to standard error and the status is 2.
 
 ## Help, colour and the terminal
 
-`diacraft-cli --help` prints one page, and `--help` anywhere on a line prints that same page (after a command too: `diacraft-cli export --help`). **When standard output is not a terminal** (a pipe, a
-file, a script) the page is plain text, the same bytes everywhere, with the line breaks of the table of its words (`apps/diacraft-cli/src/help/text.rs`). **At a terminal** it is the same words,
-wrapped to the terminal's width (kept between 40 and 120 columns; each paragraph and each option's description keeps its indent) and painted: headings in bold green, the names a person types
-(commands, options, and what stands in backticks) in bold cyan, the places to fill in (`FILE`, `ADDR`, `<command>`) in cyan. Stripping the colour codes from the painted page gives the plain one.
+`diacraft-cli --help` prints one page, and `--help` anywhere on a line prints the same page, after a command too. When standard output is not a terminal, the page is plain text, the same bytes everywhere. At a terminal the same words are wrapped to its width, kept between 40 and 120 columns, and painted. Stripping the colour codes from the painted page gives the plain one.
 
-**Whether to colour**, by `--color auto|always|never` (an option of every command, before or after it, given once; `auto` is the default) and the environment, in the order they are asked:
+`--color auto|always|never` is an option of every command, given once, and `auto` is the default. The first rule that matches decides:
 
 | Rule | Result |
 |---|---|
@@ -58,8 +54,7 @@ wrapped to the terminal's width (kept between 40 and 120 columns; each paragraph
 | the stream is a terminal and `TERM` is neither empty nor `dumb` (a Windows console has no `TERM` and needs none) | colour |
 | anything else (a pipe, a file, a dumb terminal) | plain |
 
-Each stream is judged on its own: the page by standard output, the words of a failure by standard error, so a person who sends the JSON to a file still sees a failure in colour. A terminal's width is
-read only for standard output, and only when it is a terminal: a pipe is never wrapped, so `diacraft-cli --help | grep ...` finds the same lines wherever it runs.
+Each stream is judged on its own: the help page by standard output, the words of a failure by standard error. Only standard output is wrapped, and only at a terminal, so `diacraft-cli --help | grep ...` finds the same lines everywhere.
 
 ```
 $ diacraft-cli --help | less -R                  # plain: a pipe
@@ -68,32 +63,20 @@ $ NO_COLOR=1 diacraft-cli --help                 # plain, at a terminal
 $ CLICOLOR_FORCE=1 diacraft-cli --help | less -R # painted, though a pipe
 ```
 
-**Colour is for people and never for programs.** It is in two places: the help page, and the words that tell a person that a command line is a mistake or that a step failed (`diacraft-cli:` in bold red,
-the words after it plain, on standard error). It is never in what a program reads: the JSON lines of `run`, `commands`, `export` and the rest, the MCP stream, the exit statuses, and the notes the MCP
-server writes on standard error (`diacraft-cli: MCP server on stdio, ...`) are the same bytes with every switch on, which `apps/diacraft-cli/tests/it/ux.rs` runs. Every escape is taken off the stream
-that is plain, so even a message that held one could never put one on a terminal. On Windows a console is put in the mode that understands the codes (an old console that has none gets the same colours
-through its own calls); a stream that is not a console gets no codes.
+**Colour is for people, never for programs.** It is on the help page and on the words that report a mistake or a failed step. The JSON lines, the MCP stream, the exit statuses and the MCP server's notes are the same bytes with every switch on. Every escape code is taken off a plain stream. On Windows a console is put in the mode that reads the codes, and a stream that is no console gets none.
 
-**The words of the options.** Every option stands where it likes, and a value is the next word whatever it begins with (`--out --bundled-fonts` names a file called `--bundled-fonts`). An option the command
-does not have, a value left out and an option given twice are mistakes (status 2, nothing ran), in the words `docs/cli.md` has always had (`unknown option `--x` for `export`; see --help`, `--out was given
-twice`, `--out needs a value`). `--` ends the options for every command (what follows is a file, `-odd.vsdx`, `--help` and `--version` included, so that `export --out p.svg -- --help` reads a drawing named `--help`; before it, a word with one dash is an option the command does not have,
-as in the app: it was a file name before), and a command line is read by clap (`apps/diacraft-cli/src/cli.rs` describes it, once, for the parser, the completions and the manual pages).
+**Options.** An option may stand anywhere, and its value is the next word whatever it begins with: `--out --bundled-fonts` names a file called `--bundled-fonts`. An unknown option, a value left out and an option given twice are mistakes, with status 2. `--` ends the options of every command, so what follows is a file name, `--help` included. Before it, a word with one dash is an unknown option.
 
 ## Shell completions
 
-`diacraft-cli completions SHELL [--program diacraft|diacraft-cli]` writes the completion script of a shell on standard output, and nothing else: SHELL is `bash`, `zsh`, `fish`, `powershell` or
-`elvish`. With `--program diacraft` the script is the app's, `diacraft`, which has options of its own (`--control PORT`, `--automation-read-root FOLDER` and `--automation-write-root FOLDER`, `--automation-open-links`, `--reset-graphics`, `--version`, `--help`, and the drawing to open). A shell or a program that is not
-named is a mistake (status 2). The script is made by the program that runs, so it lists that build's commands.
+`diacraft-cli completions SHELL [--program diacraft|diacraft-cli]` writes the completion script of a shell on standard output. SHELL is `bash`, `zsh`, `fish`, `powershell` or `elvish`. With `--program diacraft` the script is for the app, `diacraft`, and its own options. Another shell or program is a mistake, with status 2. The script lists the commands of the build that wrote it.
 
-What each script completes:
+The scripts complete:
 
-| | bash, zsh, fish, PowerShell | Elvish |
-|---|---|---|
-| The commands and the options of each | yes | yes |
-| The values of an option that takes a few: `--text` (`text`, `outlines`), `--via`, `--edit`, `--color`, `--program`, the shell of `completions`, the page of `man`, the usual pixel counts of `--dpi` | yes (PowerShell's are added after what clap_complete writes, which has none) | no (clap_complete writes none) |
-| `run --cmd`: every command id of the registry, the list `commands` prints, with its label in zsh, fish and PowerShell | yes | no |
-| Files **by their type**: a drawing where a drawing is read (the types `file.open` reads: `.diacraft`, `.diacraft-stencil`, `.diacraft-template`, the six VSDX types, `.odg`, `.otg`, `.fodg`, `.drawio`, `.dio`, `.svg`, `.svgz`, in any case of the letters; the list is the Open dialog's, and the dialog's draw.io types are `.drawio` and `.dio` only, so a diagram called `.xml` opens by its bytes and is not completed), a picture where `export` writes one (`.png`, `.svg`, `.pdf`), a `.csv` file where `report` writes one, the types `convert` writes after `--out`, the reports `oracle --aggregate` reads, and always the folders, so that a path can be walked (the folder of `--automation-read-root` and `--automation-write-root`, in `mcp` and in the app's script, is completed as a folder and no other path); a steps file (`run --commands`) completes every file | yes (bash: the word after the command, and the word after `--out`; PowerShell completes a path as it does for any program) | the shell completes a path as it does for any program |
-| Files **by their type**: a drawing where a drawing is read (the types `file.open` reads: `.diacraft`, `.diacraft-stencil`, `.diacraft-template`, the six VSDX types, `.odg`, `.otg`, `.fodg`, `.drawio`, `.dio`, `.svg`, `.svgz`, `.excalidraw`, `.json`, in any case of the letters; the list is the Open dialog's, and the dialog's draw.io types are `.drawio` and `.dio` only, so a diagram called `.xml` opens by its bytes and is not completed), a picture where `export` writes one (`.png`, `.svg`, `.pdf`), the types `convert` writes after `--out`, the reports `oracle --aggregate` reads, and always the folders, so that a path can be walked (the folder of `--automation-read-root` and `--automation-write-root`, in `mcp` and in the app's script, is completed as a folder and no other path); a steps file (`run --commands`) completes every file | yes (bash: the word after the command, and the word after `--out`; PowerShell completes a path as it does for any program) | the shell completes a path as it does for any program |
+- the commands, and the options of each, in every shell;
+- the values of an option that takes a few, such as `--text`, `--color`, `--via` and `--dpi`, in every shell but Elvish;
+- the command ids of `run --cmd`, in every shell but Elvish, with their labels in zsh, fish and PowerShell;
+- files by their type in bash, zsh and fish: a drawing where one is read, a picture where `export` writes one, a `.csv` file where `report` writes one, and folders. A root folder of `mcp` completes as a folder only.
 
 Where each shell looks:
 
@@ -105,47 +88,29 @@ Where each shell looks:
 | PowerShell | `diacraft-cli completions powershell \| Out-String \| Invoke-Expression` in `$PROFILE` (`notepad $PROFILE`) | |
 | Elvish | `eval (diacraft-cli completions elvish \| slurp)` in `rc.elv` | |
 
-For the app's own options add `--program diacraft` and name the file `diacraft` (`_diacraft`, `diacraft.fish`).
+For the app's options, add `--program diacraft` and name the file `diacraft`, `_diacraft` or `diacraft.fish`.
 
-**The packages.** The `.deb` installs both programs' scripts for bash, zsh and fish at the paths of the last column, and the manual pages (below) in `/usr/share/man/man1`; it writes them with the program it
-packages, so a package for the other CPU than the machine's is made without them and says so. **The `.rpm` does the same**, with zsh's in `/usr/share/zsh/site-functions`, Fedora's folder, and not in Debian's `vendor-completions`. The tarball, the Windows zip and the macOS app install nothing: their `README.txt` shows the commands above.
-The AppImage writes them through its command line (`./diacraft-<version>-linux-<cpu>.AppImage --cli completions bash`). The `.msi` adds none: `diacraft-cli completions powershell` is on the `PATH` it sets.
-`packaging/smoke.sh` makes each script, parses it with the shells that are there (`bash -n`, `zsh -n`, `fish --no-execute`, PowerShell's parser) and, run on an installed `.deb` or `.rpm`, looks for the files (zsh's in either folder). The tests ask bash, fish and PowerShell what they would complete (`apps/diacraft-cli/tests/it/ux.rs`); zsh and Elvish are not asked, and their scripts are read.
+**The packages.** The `.deb` and the `.rpm` install the scripts of both programs for bash, zsh and fish in the folders of the last column, and the manual pages in `/usr/share/man/man1`. The `.rpm` puts zsh's script in `/usr/share/zsh/site-functions`. A package built for another CPU than the machine's has no scripts, and says so.
 
-Bash registers the completion function for `diacraft-cli`. DiaCraft generates the function with an internal name that uses an underscore, so subcommands, options and drawing files complete after the hyphenated executable name.
+The tarball, the Windows zip and the macOS app install none, and their `README.txt` shows the commands above. The AppImage writes them through its command line: `./diacraft-<version>-linux-<cpu>.AppImage --cli completions bash`. The `.msi` adds none, and puts `diacraft-cli` on the `PATH`.
 
 ## Manual pages
 
-`diacraft-cli man [--list | PAGE]` writes a manual page in the format the `man` program reads, on standard output. The pages are `diacraft-cli` (the program and its commands), one for each command
-(`diacraft-cli-run`, `diacraft-cli-export`, ... as `git`'s are named) and `diacraft` (the app); `--list` names them, the program's first, one on a line. Read one with `diacraft-cli man diacraft-cli-run |
-man -l -`. A page says what the help page says (the sentences are the table's, by key), so a change of the table changes both. The `.deb` and the `.rpm` install them gzipped in `/usr/share/man/man1`.
+`diacraft-cli man [--list | PAGE]` writes a manual page on standard output, in the format `man` reads. The pages are `diacraft-cli`, one for each command (`diacraft-cli-run`, `diacraft-cli-export` and so on) and `diacraft` for the app. `--list` names them, one to a line. Read one with `diacraft-cli man diacraft-cli-run | man -l -`. A page says what the help page says.
 
 ## Fonts
 
-`run`, `export` and `roundtrip`, `convert` to a picture or presentation, and `mcp` when its session is the process's own, read the machine's font folders **once, at the start and before the
-first command**, and the faces they find, with the bundled ones, are the faces the engine measures text in and the faces an export draws it in.
-`mcp --connect ADDR` reads nothing (the session is the running app's and has the app's faces), and `mcp` in the default mode reads them only
-once it has chosen a headless session, not while it is still looking for the app. They are one set: a text block that grows
-with its text (`TEXTWIDTH` and `TEXTHEIGHT` in its cells) is sized, when a command changes what it reads, in the faces `export` draws it in, as the
-window does. `--bundled-fonts` reads nothing from the machine and uses the bundled faces alone, which are the same everywhere: a run, and the
-picture it exports, can be compared between machines. For `convert`, the option applies only to a picture or presentation (a convert to a drawing type draws nothing and sets no text, so the
-option is a mistake in the line there; `commands` sets no text, and `oracle` measures in the machine's faces for itself and leaves out the cells a stand-in face measured). A library or a test that sets no faces measures in the bundled
-ones.
+`run`, `export`, `roundtrip`, a `convert` to a picture or a presentation, and `mcp` in a session of its own read the machine's font folders once, before the first command. The faces found, with the bundled ones, are the faces text is measured and drawn in. `mcp --connect` reads none, because the app's session has its own faces.
 
-A letter the named face lacks is drawn in the first face that has it, and the PNG, the SVG and the PDF use that one face: the SVG names the face the
-PNG draws. **A face that holds its glyphs as pictures (a colour emoji face's bitmaps or colour layers) is passed over where its glyph's outline puts no
-ink on the page**, since a picture of a page is drawn from outlines (public issue 20): a blank outline, or one of points that
-enclose no area, as the colour emoji face of macOS keeps beside each picture. The same holds for the face the text names: a
-letter it has only as such a picture goes to a face that draws it. A letter that only such faces have is counted in `skipped` as `MissingGlyphs`, as a
-letter no face has is, and is drawn as the named face's missing-glyph box (or as nothing, where the named face is itself the picture face).
+`--bundled-fonts` reads nothing from the machine and uses the bundled faces alone, which are the same everywhere. A run and the picture it exports can then be compared between machines. For `convert` the option applies only to a picture or a presentation, and for a drawing type it is a mistake.
 
-To see why a letter is drawn in the face it is on a machine, run `cargo run --release -p diacraft-text --example explain_fonts -- --family NAME --text
-TEXT` in a checkout: it reads the machine's faces as `export` does and prints, for each letter, the named face, every face the fallback search looks at
-in its order (file, index, pass, picture tables, glyph, outline and its contours' areas, and the verdict), the face chosen and the face the layout drew.
+A letter the named face lacks is drawn in the first face that has it. A face that holds a glyph only as a picture, such as a colour emoji face, is passed over for that glyph. A letter that no face draws is counted in `skipped` as `MissingGlyphs`, and drawn as the named face's missing-glyph box.
+
+To see why a letter is drawn in a face, run `cargo run --release -p diacraft-text --example explain_fonts -- --family NAME --text TEXT` in a checkout. It prints, for each letter, every face the search looks at and the face chosen.
 
 ## `run`
 
-Runs commands in order, in a new headless session, and prints one JSON line for each:
+Runs commands in order, in a headless session of its own, and prints one JSON line for each:
 
 ```
 $ diacraft-cli run --cmd file.new --cmd page.add --params '{"name":"Second"}' --cmd document.inspect
@@ -154,89 +119,7 @@ $ diacraft-cli run --cmd file.new --cmd page.add --params '{"name":"Second"}' --
 {"command":"document.inspect","result":{"history":{"redo":0,"undo":1},"pages":[{"background":false,"id":1,"name":"Page-1"},{"background":false,"id":2,"name":"Second"}],"title":"Untitled","version":1},"step":2}
 ```
 
-**The language of a drawing.** `diacraft-cli run --cmd file.new --cmd document.language --params '{"language":"fr-FR"}' --cmd language.at` sets the drawing's language and reads it back: the
-second line answers `{"core":"fr-FR","language":"fr-FR","name":"French (France)"}` and the third `scope` `drawing`. `text.format` with `language` or `no_proofing` sets the language or
-Do not check spelling of shapes. See [Editing commands](editing-commands.md), "Language of text (LANG)".
-
-**Spelling.** `diacraft-cli run --cmd spelling.check_text --params '{"text":"teh cat"}'` proofs a text before you write it into a shape: the answer lists `teh` with
-suggestions. `diacraft-cli run --cmd file.open --params '{"path":"plan.vsdx"}' --cmd spelling.check` lists what a drawing holds. See [Editing commands](editing-commands.md), "Spelling (LANG)".
-
-`step` counts from 0 over everything the run was given, in the order it was given. The result is the command's own. The
-session starts with no document: begin with `--cmd file.new` (a hidden `file.new` would make the first line of output
-something nobody asked for). The commands that read a file are `file.open {path}` (a drawing, stencil or template: the six VSDX types, a draw.io diagram (`.drawio`, `.dio`), which opens as a new drawing, the three `.diacraft` kinds, an `.odg`, an `.otg` or a flat `.fodg`, below, and an SVG or SVGZ, which opens as a new drawing holding it as one picture), `file.new {template: path}`, `stencil.open {path}` and `insert.picture {path}`; `file.save` and `file.save_as {path}` write a drawing: a drawing is written whole beside its file and renamed over it, so a failed save leaves the old file, and a link at the path is refused unless it leads to the drawing's own file (gaps A5). A file that cannot be opened is an error that names the kind of trouble and never the path, and the document that was open stays open.
-
-**Sample diagrams**. `sample.list` names DiaCraft's five sample diagrams and `file.new {sample}` makes one, as File, New, Sample Diagrams does (`docs/editing-commands.md`): `diacraft-cli run --cmd file.new --params '{"sample":"office_network"}' --cmd file.export --params '{"path":"network.png"}'`. A sample's script is read under the same caps as `--commands`.
-
-**Finding a template.** `diacraft-cli run --cmd template.list --params '{"query":"gantt sched"}'` uses the same local catalogue search as File > New and needs no open drawing.
-
-**Reading a ShapeSheet**. `sheet.read`, `sheet.cell`, `sheet.sections` and `sheet.evaluate` read a sheet and write nothing (a query is no step of the history and is not journaled): `diacraft-cli run --cmd file.new --cmd shape.drop --params '{"master":"process","page":1,"x":5,"y":4}' --cmd sheet.cell --params '{"id":1,"cell":"Width"}' --cmd sheet.evaluate --params '{"id":1,"formula":"1+"}'` drops a Process shape and prints, for its width and for a formula that does not finish, lines such as
-
-```
-{"command":"sheet.cell","result":{"chain":[{"holds":false,"source":"local"},{"holds":true,"id":1,"name":"Process","shape":5,"source":"master"}],"class":"shape-only","default":{"formula":null,"shown":"0.0000 in","value":0.0},"error":null,"formula":"1.5 in","from":{"id":1,"kind":"master","name":"Process","shape":5},"guarded":false,"kind":"length","listed":true,"name":"Width","origin":"inherited","parsed":true,"ref":"Width","sheet":{"id":1,"kind":"shape","page":1},"shown":"1.5000 in","truncated":false,"unit":"IN","value":1.5,"worked_out":true},"step":2}
-{"command":"sheet.evaluate","result":{"budget_exhausted":false,"error":null,"parse_error":{"kind":"unexpected_end","offset":2,"words":"the formula ends too soon: something is due at character 3"},"sheet":{"id":1,"kind":"shape","page":1},"shown":"","steps":1,"unit":null,"value":null,"worked_out":false},"step":3}
-```
-
-The sheet is named by `id` (with `page`), `page`, `master` (with `id`), `style` or `document: true`, and a cell by the reference a formula uses (`Width`, `Geometry1.X2`, `Prop.Cost.Label`); `sheet.read` pages through a sheet with `from` and `count` (at most 2000 lines). See [Editing commands](editing-commands.md), "The ShapeSheet (SHEETWIN)".
-
-**Setting ShapeSheet cells**. `sheet.set_cell` and `sheet.set_cells` write a cell of a sheet as one undo step (the journal records them; a text that is the cell's own is no step): `diacraft-cli run --cmd file.new --cmd shape.drop --params '{"master":"process","page":1,"x":5,"y":4}' --cmd sheet.set_cell --params '{"id":1,"cell":"Width","formula":"3"}'` drops a Process shape and writes `3` in its Width, which reads `3 in` (a bare number is read in the unit the cell shows); the answer holds `{sheet, cell, changed, formula, value, unit, shown, error, origin, worked_out, recalculated}`. The same call again answers `changed: false` and `recalculated: {cells: 0, ...}`, and the first one worked out nine cells that read the width (`LocPinX`, the text block's cells, the geometry's `X` cells and the connection points'). An empty `formula` clears the cell's own formula and `force: true` writes past a `GUARD`; a refusal stops the run with a line that names the step, `diacraft-cli: step 4 (sheet.set_cell): invalid parameters for sheet.set_cell: the formula has an error: ...`, and exits with status 1. See [Editing commands](editing-commands.md), "The ShapeSheet (SHEETWIN)".
-
-**Asking for help**. `help.search`, `help.topic` and `help.topics` read DiaCraft's built-in help, with no drawing and no network: `diacraft-cli run --cmd help.search --params '{"query":"page size","limit":3}'` prints the three commands and three help topics that match best, each command with its menu and whether it can run now (in a run with no drawing, `Page Size` is `enabled: false` with `no document open`); `--cmd help.topic --params '{"id":"use-help"}'` prints one topic as Markdown, and `--cmd help.topics` the list of them. `diacraft-cli --help` is the command line's own help and not these. See [Editing commands](editing-commands.md), "Help for programs".
-
-**Rows and sections of a ShapeSheet**. `sheet.add_row`, `sheet.delete_row`, `sheet.add_section` and `sheet.delete_section` add and delete them, one undo step each: `diacraft-cli run --cmd file.new --cmd shape.drop --params '{"master":"process","page":1,"x":5,"y":4}' --cmd sheet.add_section --params '{"id":1,"section":"Scratch"}' --cmd sheet.add_row --params '{"id":1,"section":"Scratch"}'` gives the Process shape a Scratch section of one row and then a second row, whose answer is `{sheet, section: "Scratch", label: "2", row: 2, type: null, cells, renumbered}` (`cells` are the six cells a Scratch row holds, each at its default). With `--cmd sheet.set_cell --params '{"id":1,"cell":"Scratch.B1","formula":"Scratch.A2*2"}'` before a `sheet.add_row` with `"before":2`, the new row is row 2, the old row 2 is row 3, and the formula of `Scratch.B1` is written again as `Scratch.A3*2` and still reads 14: `renumbered` says `{rows: 1, formulas: 1, connects: 0, copied: {rows: 0, cells: 0}, work: {visited: 1, parsed: 1, located: 1}}`. A Process shape's own Geometry is its master's: `sheet.add_row` with `"section":"Geometry1","after":2` first takes a copy of its five rows as the shape's own, then puts the new row third, and says so in `renumbered`: `{rows: 3, copied: {rows: 5, cells: 15}, ...}` (three rows moved up one; a later edit of the master's rows no longer reaches this shape). A Geometry section made with `"variant":"Ellipse"` holds that one row alone, so `sheet.add_row` on it stops the run with `diacraft-cli: step 3 (sheet.add_row): invalid parameters for `sheet.add_row`: Geometry2 holds an Ellipse row, and a Geometry section that holds an Ellipse or an Infinite Line row holds that row alone: add the row to another Geometry section (sheet.add_section)` and exits with status 1. See [Editing commands](editing-commands.md), "The ShapeSheet (SHEETWIN)".
-
-**Connection points**. `shape.connection_edges` reads the edges of a shape's outline and the connection points on each, and what a doubling of each edge would make under a minimum distance between points, and writes nothing (a query is no step of the history and is not journaled): `diacraft-cli run --cmd file.new --cmd shape.drop --params '{"master":"rectangle","page":1,"x":3,"y":2}' --cmd shape.connection_edges --params '{"id":1,"min_gap":0.3}'` tells the Rectangle's four sides, one point on each (`points`), the smallest gap a doubling would make (`gap`, paper inches) and the points it would make (`adds`: 2 on the long sides, and 0 on the short ones, where the gap of 0.25 inch is under the 0.3 asked for). The last line:
-
-```
-{"command":"shape.connection_edges","result":{"min_gap":0.3,"page":1,"scale_note":null,"shapes":[{"can_double":true,"edges":[{"adds":2,"edge":0,"from":{"x":2.25,"y":1.5},"gap":0.375,"kind":"straight","length":1.5,"path":[{"x":2.25,"y":1.5},{"x":3.75,"y":1.5}],"points":[2],"rows":[2,2],"section":"Geometry1","steps":1,"to":{"x":3.75,"y":1.5}},{"adds":0,"edge":1,"from":{"x":3.75,"y":1.5},"gap":0.25,"kind":"straight","length":1.0,"path":[{"x":3.75,"y":1.5},{"x":3.75,"y":2.5}],"points":[3],"rows":[3,3],"section":"Geometry1","steps":1,"to":{"x":3.75,"y":2.5}},{"adds":2,"edge":2,"from":{"x":3.75,"y":2.5},"gap":0.375,"kind":"straight","length":1.5,"path":[{"x":3.75,"y":2.5},{"x":2.25,"y":2.5}],"points":[0],"rows":[4,4],"section":"Geometry1","steps":1,"to":{"x":2.25,"y":2.5}},{"adds":0,"edge":3,"from":{"x":2.25,"y":2.5},"gap":0.25,"kind":"straight","length":1.0,"path":[{"x":2.25,"y":2.5},{"x":2.25,"y":1.5}],"points":[1],"rows":[5,5],"section":"Geometry1","steps":1,"to":{"x":2.25,"y":1.5}}],"id":1,"other":[],"points":4,"refused":null,"truncated":false}],"units_per_inch":1.0},"step":2}
-```
-
-See [Editing commands](editing-commands.md), "Connection points: double and halve (CPDOUBLE)".
-
-**Doubling and halving connection points**. `shape.connection_points` puts a new connection point in the middle of every portion of the edges it is given and moves nothing (`"action":"double"`), or takes away the points of the newest doubling of each edge and never an original one (`"action":"halve"`), as one undo step, with every connector kept glued (`edge` names one edge by the number `shape.connection_edges` gives it, `at` the edge nearest a place on the page, and neither every edge of every shape named): `diacraft-cli run --cmd file.new --cmd shape.drop --params '{"master":"rectangle","page":1,"x":3,"y":2}' --cmd shape.connection_points --params '{"id":1,"action":"double","edge":2}' --cmd shape.connection_points --params '{"id":1,"action":"halve"}' --cmd shape.connection_points --params '{"id":1,"action":"halve"}'` doubles the Rectangle's top (1 point becomes 3, 4 in all become 6), halves it back (generation 1, the two points the doubling made) and then is refused, in words and with exit status 1, because nothing is left to halve. The lines of the last three commands:
-
-```
-{"command":"shape.connection_points","result":{"action":"double","changed":true,"min_gap":0.11811023622047245,"page":1,"reglued":[],"renumbered":0,"scale_note":null,"shapes":[{"edges":[{"after":3,"before":1,"edge":2,"generation":1,"kind":"straight"}],"id":1,"points_after":6,"points_before":4,"skipped":null,"skipped_edges":[]}]},"step":2}
-{"command":"shape.connection_points","result":{"action":"halve","changed":true,"min_gap":0.11811023622047245,"page":1,"reglued":[],"renumbered":0,"scale_note":null,"shapes":[{"edges":[{"after":1,"before":3,"edge":2,"generation":1,"kind":"straight"}],"id":1,"points_after":4,"points_before":6,"skipped":null,"skipped_edges":[]}]},"step":3}
-diacraft-cli: step 4 (shape.connection_points): `shape.connection_points` failed: nothing to halve: the edge has no points a doubling made
-```
-
-
-**Offset and Fit Curve**. `shape.offset {ids, distance}` makes the two sides of each shown section of the shapes named (a copy outside and one inside a closed path, one left and one right of an open one, with the formatting of the shape it copies, no fill and no text) and keeps the shapes, and `shape.fit_curve {ids, tolerance, flags?}` makes the paths of the shapes named of fewer segments within the tolerance (`flags`: 1 periodic splines, 2 circular arcs, 4 break at abrupt changes, a sum) and keeps them the same shapes. Both take their number in the cells' own units (inches on a page of the default scale), answer `{page, ids, deleted, kept, changed, not_fitted}` like the other shape operations (`ids` the shapes made, `changed` the shapes a fit made smaller, `not_fitted` the shapes it left as they were that hold something to fit), and each is one undo step; a Fit Curve that changes nothing is none. `diacraft-cli run --commands offset.jsonl` with the steps below draws a rectangle and offsets it by a quarter of an inch (the copies are shapes 2 and 3), and `diacraft-cli export` of the file the steps save draws them:
-
-```
-$ cat offset.jsonl
-{"command":"file.new"}
-{"command":"shape.drop","params":{"master":"rectangle","page":1,"x":4.0,"y":4.0}}
-{"command":"shape.offset","params":{"ids":[1],"distance":0.25}}
-{"command":"file.save_as","params":{"path":"offset.diacraft"}}
-$ diacraft-cli run --commands offset.jsonl | tail -2 | head -1
-{"command":"shape.offset","result":{"changed":[],"deleted":[],"ids":[2,3],"kept":null,"not_fitted":[],"page":1},"step":2}
-$ diacraft-cli export offset.diacraft --out offset.png
-```
-
-A distance of 0 or less, or one that is not a number, or under 0.0001 or over 350,000,000, is refused in words, as is a path that crosses itself in too many places (the library's limits, shared among the command's calls). See [Editing commands](editing-commands.md), "Offset and Fit Curve".
-
-**The six types**. `file.open` reads `.vsdx`, `.vsdm`, `.vssx`, `.vssm`, `.vstx` and `.vstm`, the type being the package's own (the content type of its document part) and not the extension; an extension that disagrees is a warning. **A template opens as a new drawing made from it**: the document is the template's content and the result says `file.new_from_template: true`, but the drawing has no file (`file.save` is an error that says to use `file.save_as`), the first edit makes it unsaved, and the template on the disk is never written; the drawing keeps no file's bytes, so the template's other parts are the model's and the first file saved from it, a `.diacraft` file or a VSDX type written from the model, says the drawing was created when it was made and, for a VSDX type, modified when it was saved. `file.open {path, edit_template: true}` opens the template file itself, to change it, and `file.save` then writes it. `file.save_as` takes the type from the extension; a Save As between the six rewrites the document's content type and keeps every other part (a drawing saved as a template, a template as a drawing, a drawing as a stencil, which keeps its pages and says so), and a stencil saved as a drawing or a template gets a part for each page that had none. **Macros** (`.vsdm`, `.vssm`, `.vstm`): the VBA project and its signatures are kept as bytes by every save, never run and never read. A file that holds a project, saved as `.vsdx`, `.vssx` or `.vstx`, is refused with `EngineError::MacrosNotAllowed` and nothing is written; `file.save_as {path, drop_macros: true}` leaves the project, its signatures and their relationships out of the new file (a page's or a master's relationship to the project too) and says so in `warnings` (`macros_dropped` counts the parts). That the reference app does the same is not known: it rests on the packaging and preservation specs and is on the check list of choices to compare.
-
-**A `.diacraft` file** (DiaCraft's own format). `file.open` also reads one, told by its bytes first and not its extension (`file`'s `variant` is `diacraft`, `diacraft-stencil` or `diacraft-template`), and `file.save` and `file.save_as` write one: `diacraft-cli run --cmd file.open --params '{"path":"a.vsdx"}' --cmd file.save_as --params '{"path":"a.diacraft"}'` opens a VSDX drawing and saves it as `.diacraft`, which is then the drawing's own file. The three kinds are chosen by the extension of the name (`.diacraft`, `.diacraft-stencil`, `.diacraft-template`); a `.diacraft` drawing is saved as a VSDX type from the drawing alone (the thumbnail and `Application` are the file's, and `modified` is the time of the save, while the drawing is the one its VSDX file held, and a drawing made from a template, which no file of its own was read for, is written with a new file's); it is saved as an `.odg` or an `.otg` from the drawing alone too (the `.odg` model writer; the thumbnail and the generator are the file's while the drawing is the one the file held, and a drawing made new is written with a new file's), and a drawing opened from a VSDX file is saved as an `.odg` or an `.otg`, and one opened from an `.odg` as a VSDX type, by the model writer of the target (a save across the formats: below). **A drawing opened from an `.odg` is saved as `.diacraft`** (`diacraft-cli run --cmd file.open --params '{"path":"a.odg"}' --cmd file.save_as --params '{"path":"a.diacraft"}'`; the file holds everything the `.odg` held, and keeps no original), and from the `.diacraft` drawing it goes on to a VSDX type. **A new drawing is a `.diacraft` drawing**: `file.new`, blank or from a template, keeps its model and no file's bytes, its first `file.save_as` to a `.diacraft` name writes the package from the model and copies nothing, and to a VSDX type writes the file from the model alone (`diacraft-cli run --cmd file.new --cmd file.save_as --params '{"path":"a.vsdx"}'`); a drawing opened from a `.vsdx` is saved by `file.save` as a `.vsdx`, silently, and `file.save_as` to a `.diacraft` name is the way to the new format. `diacraft-cli export` reads a `.diacraft` file too. See [Editing commands](editing-commands.md), "`.diacraft` files".
-
-**An OpenDocument drawing** (`.odg`). `file.open` also reads one, told by the package's own type and not the extension (`file.open`'s `file` says `variant: "odg"`),
-and `file.save` and `file.save_as` write it by splicing the edit into the file's own bytes, so what an edit did not touch is the file's: `diacraft-cli run --cmd file.open --params
-'{"path":"a.odg"}' --cmd shape.move --params '{"ids":[1],"dx":1,"dy":0}' --cmd file.save` moves a shape of a LibreOffice drawing and writes it back. A drawing is saved in its own
-format: an `.odg` is saved as an `.odg`, an `.otg` or as `.diacraft`, a `.diacraft` drawing or a new one as an `.odg` or an `.otg` from the drawing alone, and a VSDX file as an `.odg` or an `.otg` too, and an `.odg` as a VSDX type (a save across the formats: what the file written cannot say rides inside it, and the save result says what, in `carried`). **A change the `.odg` writer does not write is a refused save in its
-own words**, with nothing written and the file as it was: the step is named and the words follow, for example `diacraft-cli: step 2 (file.save): ... the drawing could not be saved: saving does
-not yet write this change: a dashed line (...)`. The thumbnail of an edited save is rendered, and `warnings` say what a new shape has that the file does not carry (only the text formatting a style sheet gives the text and the link to the Theme style, each by its kind, with how many shapes and the first: rounded corners, a shadow, a text block that is not the whole shape, shape data, the layer, other cells and sections and the text itself are carried), what a copy of a shape held that a new shape cannot, and that a signed drawing's signature no longer matches; **a callout, a dimension line, a 3-D scene or a form control that a save writes as a custom shape in place of its own element is named in the note `object_stand_in`** (the page and the shape; LibreOffice draws a plain shape in its place: a copy writes a callout, a dimension line, a scene and a text box beside an image map as their own elements, and a form control, or one of them that holds a text of the model or an outline drawn on it, as the stand-in), **and a turned 3-D scene whose box LibreOffice's fit could not be worked out in the note `scene_turn_approximate`** (the page and the shape; LibreOffice may draw it stretched); **every refusal but one for memory (which has its own words and its own way out), one for a shape an undo put back (which says to redo, `edit.redo`) and one for a group with no name that holds data (which names the group and says to name it, to put its data on a shape beside it or to use Save As for a `.diacraft` file) ends with the way out, `Undo the change (edit.undo) to save`**, and the answers of `connector.add` and `connector.style` carry no `warnings` list for a curved connector (the save writes it). A drawing template (`.otg`) opens as a new drawing made from it (below). **The open says what the drawing does not hold**: the first of `file.warnings` is then the line `What DiaCraft does not hold of this file: ...`, and a line for each class with its count follows (form controls, kept only as placeholders, shapes in hyperlinks, font declarations that repeat a name, style properties no copy writes, and the like); a save into the file keeps all of it, and a copy saved as another file is without it.
-**An `.odg` from the model, and the `.otg`**. `diacraft-cli run --cmd file.open --params '{"path":"a.diacraft"}' --cmd file.save_as --params '{"path":"a.odg"}'` writes an `.odg` from a `.diacraft` drawing, and so does a `file.new` drawing, blank or from a built-in template, saved to an `.odg` name (the package data of DiaCraft's own VSDX skeleton, which a template drawing holds, is left out: it is no person's): the `.odg` model writer makes the package from the drawing alone (no file to splice into), and the file written is the drawing's own, so a later `file.save` splices into it. The save's answer is the `.odg` save's (`variant` `odg` or `otg`, `kind`, `form: "package"`, `edited`: whether the drawing is not the content a file it was read from held). **The thumbnail and the generator follow the content stamp** and never the dirty flag: an `.odg` that visited `.diacraft` and comes back unedited keeps the thumbnail and the generator it was read with, an edit gives the thumbnail of an edited save and DiaCraft's generator, a drawing made new has no stamp and is given a rendered thumbnail. What the `.odg` cannot say of a drawing rides inside the file (a VSDX file's package data and the window settings among it), and the save's `carried` says what; a background page (a master page that holds shapes) added to the drawing is refused in words that say what is missing and name `.diacraft` and `.vsdx` as the ways out, with nothing written. **An `.otg`** (a drawing template) is a format to open and save and no built-in template: `file.open` of one makes a new unnamed drawing from it (`file` says `variant: "otg"`, `kind: "template"`, `new_from_template: true`), `edit_template: true` opens the template itself, and `file.save_as` to an `.otg` name writes a template (to an `.odg` name, a drawing). **A flat OpenDocument drawing** (`.fodg`, one XML document) is opened by `file.open` by what the file is and not by its name, as the model of the package that holds the same elements: `file` says `form: "flat"` (`"package"` for an `.odg`) and gives first, among `warnings`, a note of what Save does with it. **`file.save` writes it back as a flat file, in place**, whatever the file is called: unedited it is the file's own bytes (`edited: false`), an edit is spliced into the one document (what the edit did not touch is the file's own markup), and the answer says `form: "flat"`. A change the flat writer does not write (a master a stencil shape brings, a page added) is a refused save in words with nothing written, as for an `.odg`. **`file.save_as` writes it as another type**: a `.diacraft` file, an `.odg` or `.otg` package or a VSDX type, from the model, and the flat file stays as it was; `file.save_as` of it, or of any other drawing, to a `.fodg` name says Save As does not offer it. `export` draws a flat drawing as it draws a package.
-The save's answer is `{bytes, variant: "odg", kind, form, edited, macros_dropped: 0, dirty: false, warnings, warning_count, notes, carried, checked}` (`notes` is empty, or holds the save note: what the drawing holds that a LibreOffice save would drop; it is not a warning; `carried` and `checked` are the fields of the table under `convert`); `edited` is false for a drawing saved again with nothing changed, which
-writes the same bytes. See [Editing commands](editing-commands.md), "`.odg` files".
-
-**A draw.io file**. `diacraft-cli run --cmd file.open --params '{"path":"flow.drawio"}'` opens it as a new drawing with no file (told by its bytes, whatever its name; `.drawio`, `.dio` and `.xml`), and the answer has `file: {variant: "drawio", form, new_from_import: true, ...}`. Each page measures in the units the file says it has, else in those its paper size implies, else in the system's. It also has **`imported`**: `{name, notes: [{class, count, cases}], routed, left_unrouted}`, what the open left out, drew plainly or routed. `--cmd file.save_as --params '{"path":"flow.diacraft"}'` then writes it as a `.diacraft` file, a VSDX type or an `.odg`; `file.save` is refused as for any drawing that has no file. A file DiaCraft will not open is a step that fails in the engine's words, which name a class and no path (`drawio_library_not_drawing`, `drawio_ratio_exceeded`, `out_of_memory`). See [Editing commands](editing-commands.md), "draw.io files".
-
-**Asking before a save**. `diacraft-cli run --cmd file.open --params '{"path":"a.vsdx"}' --cmd file.check_compatibility --params '{"path":"a.odg"}'` prints what `file.save_as` of that path would carry and lose, `{writer, format, variant, carried, checked, bytes}`, and writes no file and changes nothing in the session: `writer` says which writer would make the file (`diacraft`, `vsdx_model`, `vsdx_splice`, `odg_model` or `odg_splice`), `carried` and `checked` are the fields the save's result holds (`checked` is `null` only for a save that is not checked: a `.diacraft` file written from a `.diacraft` drawing or a new one, and a draw.io file), and `bytes` is the size of the file. It takes `file.save_as`'s `drop_macros`, `drop_objects` and `force`, and with no `path` it asks about the drawing's own file, as `file.save` would save it. A save that would be refused ends the step in the save's words, with `file.check_compatibility` named as the step. It costs what the save costs less the disk. See [Editing commands](editing-commands.md), "".
-
-A step that fails ends the run. The failing step is named on standard error, and the status is 1; the lines of the steps
-before it were already printed, and the steps after it do not run. **A step a lock refuses whole is a failed step**: a delete or a move of only locked shapes ends the run, while one the
-lock refuses in part, and a Cut of only locked shapes (it still copies), print an `ok` line with `locked` and `says`:
+`step` counts from 0 over everything the run was given, in order, and `result` is the command's own answer. The session starts with no document, so begin with `file.new` or `file.open`. [The command tables](commands/README.md) list what each command takes.
 
 ### Where steps come from
 
@@ -247,10 +130,7 @@ lock refuses in part, and a Cut of only locked shapes (it still copies), print a
 | `--commands FILE` | The steps in the file. |
 | `--commands -` | The steps on standard input. Once per run. |
 
-Both forms may be mixed and repeated; the steps run in the order the options are given. A `--commands` source is either a
-JSON array of step objects or one step object per line (JSON Lines; blank lines are skipped, and a byte order mark at the
-start is ignored). A step object has `command` (or `id`, which means the same; not both) and, if the command takes any,
-`params`, an object:
+Both forms may be mixed and repeated, and the steps run in the order of the options. A `--commands` source is a JSON array of step objects, or one step object per line (JSON Lines). Blank lines are skipped, and a byte order mark at the start is ignored. A step object has `command`, or `id` with the same meaning but not both, and `params`, an object, when the command takes any:
 
 ```json
 [
@@ -260,10 +140,9 @@ start is ignored). A step object has `command` (or `id`, which means the same; n
 ]
 ```
 
-An empty source is no steps, which is not an error. Every source is read, and every step in it checked, before the first step runs. A step that is not an object, has no
-command, has a `params` that is not an object, or has a key other than `command`, `id` and `params` stops the run before
-anything has happened, and the error names the source and the step (`--commands steps.json: step 2 (entry 3): …`). What a
-command does with its parameters is the command's to check, and happens when its step runs.
+An empty source holds no steps, which is no error. Every source is read and every step checked before the first step runs. A step that is not an object, has no command, has a `params` that is not an object or has another key stops the run before anything happens. The error names the source and the step: `--commands steps.json: step 2 (entry 3): …`. A command checks its own parameters when its step runs.
+
+A file of steps that draws two boxes, glues a connector between them and saves the drawing:
 
 ```
 $ cat steps.jsonl
@@ -271,34 +150,13 @@ $ cat steps.jsonl
 {"command":"shape.drop","params":{"master":"rectangle","page":1,"x":3.0,"y":4.0}}
 {"command":"shape.drop","params":{"master":"rectangle","page":1,"x":9.0,"y":6.0}}
 {"command":"connector.add","params":{"from":{"id":1,"point":3},"to":{"id":2,"point":1}}}
-{"command":"page.set_routing","params":{"style":"flowchart","direction":"left_to_right","connector_to_shape":{"x":0.25,"y":0.3}}}
-{"command":"connector.path","params":{"id":3}}
-$ diacraft-cli run --commands steps.jsonl | tail -1
-{"command":"connector.path","result":{"editable":true,"hand_edited":false,"id":3,"page":1,"points":[[3.75,4.0],[6.0,4.0],[6.0,5.999999999],[8.25,5.999999999]],"reroute":"freely","route_style":{"code":6,"direction":"left_to_right","own":false,"style":"flowchart"},"style":"right_angle"},"step":5}
+{"command":"file.save_as","params":{"path":"boxes.diacraft"}}
+$ diacraft-cli run --commands steps.jsonl
 ```
 
-The connector draws a right-angle route whatever the direction (a directional style leans, and the router that follows will take it up). A direction the style does not take is refused in words, and the run stops there:
-`diacraft-cli: step 1 (page.set_routing): invalid parameters for `page.set_routing`: the style `right_angle` takes no direction: leave `direction` out`.
+### When a step fails
 
-**Reverse Ends**. `connector.reverse_ends` swaps the begin and the end of the connectors and lines it is given, in one undo step, each end staying glued to what it was glued to and the path walked the
-other way, so the arrow ends up at the other end ([Editing commands](editing-commands.md), "Reverse Ends"). `id` names one shape and `ids` several (at most 4,096); a shape that has no begin and end is left alone and
-listed in `skipped`, one whose `LockBegin` or `LockEnd` is on in `locked`, and a call that reverses none stops the run, in words. These are real lines: the connector between two boxes is reversed together with a box,
-and `connector.path` reads the route back from the other end.
-
-```
-$ cat steps.jsonl
-{"command":"file.new"}
-{"command":"shape.drop","params":{"master":"rectangle","page":1,"x":3.0,"y":4.0}}
-{"command":"shape.drop","params":{"master":"rectangle","page":1,"x":9.0,"y":6.0}}
-{"command":"connector.add","params":{"from":{"id":1,"point":3},"to":{"id":2,"point":1}}}
-{"command":"connector.reverse_ends","params":{"ids":[3,1]}}
-{"command":"connector.path","params":{"id":3}}
-$ diacraft-cli run --commands steps.jsonl | tail -2
-{"command":"connector.reverse_ends","result":{"begin":{"id":2,"point":1},"end":{"id":1,"point":3},"id":3,"ids":[3],"page":1,"reversed":1,"says":"Reversed shape 3: its begin and end are swapped, with their glue, and the arrows stay on the ends of the path. Left as it was: shape 1.","skipped":[{"id":1,"why":"shape 1 is not a connector or a line: it has no begin and end to swap"}]},"step":4}
-{"command":"connector.path","result":{"editable":true,"hand_edited":false,"id":3,"page":1,"points":[[8.25,6.0],[6.0,6.0],[6.0,4.000000001],[3.75,4.000000001]],"reroute":"freely","route_style":{"code":1,"direction":null,"own":false,"style":"right_angle"},"style":"right_angle"},"step":5}
-```
-
-The connector now begins at the second box and ends at the first, and its route runs from 8.25, 6 back to 3.75, 4: the line it was, the other way. The window's key for it, Ctrl+Alt+R, is listed with the command by `diacraft-cli commands`.
+A step that fails ends the run. Standard error names the failing step, and the status is 1. The lines of the steps before it were printed, and the steps after it do not run. A failed command changes nothing, so the session is as it was.
 
 ```
 $ diacraft-cli run --cmd file.new --cmd page.rename --params '{"id":99,"name":"x"}' --cmd page.add
@@ -306,41 +164,33 @@ $ diacraft-cli run --cmd file.new --cmd page.rename --params '{"id":99,"name":"x
 diacraft-cli: step 1 (page.rename): invalid parameters for `page.rename`: no page has id 99
 ```
 
-A failed command changes nothing (see the engine's rule in [`AGENTS.md`](../AGENTS.md)), and the session is as it was.
+A step that a lock refuses whole fails in the same way, such as a delete or a move of locked shapes alone. A step that the lock refuses in part, and a Cut of locked shapes alone, print their line with `locked` and `says`.
 
-**The page's routing settings and a connector's route**. `page.routing` says what a page holds of its routing (the style and direction, Separate, Overlap, Appearance, the line jump values and the four
-spacing groups in paper inches, and for each setting whether the page holds it), `page.set_routing` writes it in one undo step, and `connector.path` gives a connector's corners in paper inches, what it draws, the routing
-style it follows and its reroute setting ([Editing commands](editing-commands.md), "The page's routing settings"). A new `style` routes again the connectors that follow the page, and `routed` says how many. Set the page to the
-flowchart style from left to right, with a quarter inch by three tenths between connectors and shapes, and read the route of the connector between two boxes:
+### Files in a run
+
+- `file.open` reads every type the window opens, told by its bytes rather than its name; [File format parity](file-format-parity.md) lists them. A file that cannot be opened is an error that names the kind of trouble, never the path, and the open document stays open.
+- A draw.io, Excalidraw, legacy XML or SVG file opens as an untitled drawing with no file. The answer's `imported` says what the open left out or drew plainly.
+- A template opens as an untitled drawing made from it, and `edit_template: true` opens the template file itself.
+- `file.save` and `file.save_as` write the whole file beside the target and rename it over the target, so a failed save leaves the old file. A link at the path is refused unless it leads to the drawing's own file.
+- `file.check_compatibility` says what a `file.save_as` of a path would carry and lose, and writes nothing.
+- A save that the target type cannot hold is refused in words, with nothing written.
+
+The [file commands' page](commands/file.md) says what each file command does, under [`.diacraft` files and saves across formats](commands/file.md#diacraft-files-and-saves-across-formats), [`.odg` files](commands/file.md#odg-files), [draw.io files](commands/file.md#drawio-files) and [Legacy XML drawings](commands/file.md#legacy-xml-drawings).
 
 ### Limits
 
-The steps are untrusted input. A run takes at most **100,000 steps** and **64 MiB** of `--commands` text, counting all the
-sources together (not each). A run over either is refused before any step runs.
+The steps are untrusted input. A run takes at most **100,000 steps** and **64 MiB** of `--commands` text, all sources together. A run over either is refused before any step runs.
 
-Parsing JSON takes far more memory than the text is long (about 1.1 to 1.5 GiB for 16 MiB of small objects, and about 2 GiB for
-16 MiB of objects nested a hundred levels deep; measured on the release binary), and a JSON array is
-parsed whole before its steps can be counted. So two more limits keep the memory of a run in bounds:
+Parsing JSON takes far more memory than the text is long: about 1.1 to 1.5 GiB for 16 MiB of small objects. A JSON array is parsed whole before its steps can be counted, so two more limits hold:
 
-- The array form takes at most **16 MiB in all**: the arrays of all the `--commands` sources together. An array over that is
-  refused before it is parsed, and the error says to put the steps one to a line instead.
-- A line of JSON Lines takes at most **16 MiB**, as one line of the MCP server does.
+- The arrays of all `--commands` sources together take at most **16 MiB**. An array over that is refused before it is parsed, and the error says to write one step to a line.
+- A line of JSON Lines takes at most **16 MiB**, as a line of the MCP server does.
 
-Anything bigger is written as JSON Lines, a line to a step, which is parsed a line at a time and is limited by the 64 MiB and
-the 100,000 steps. A step may itself be large, and the parameters of every step are kept until the run ends: four lines of
-16 MiB each are within the limits, and hold about 5.6 GiB when they are small objects (one such line made the process peak at
-1,425 MiB, two at 2,848 MiB, so four hold four times one) and about 8 GiB when the objects are nested a hundred levels deep (one line
-peaked at 2,059 MiB; four are four times that).
-That is accepted: `run` reads the person's own file, every source is read before the first step runs, so a run that cannot get
-the memory ends before it has done anything, and a hostile file can end the process and nothing else.
+JSON Lines is parsed a line at a time, so anything bigger goes one step to a line. The parameters of every step are kept until the run ends, so four lines of 16 MiB may hold about 5.6 GiB. Every source is read before the first step runs, so a run that cannot get the memory ends before it has done anything.
 
 ## `commands`
 
-Prints every command as a JSON array, in the order the menus list them: its id, label, menu place, shortcut, parameter doc
-and whether it can run (`enabled`, and `disabled_reason` when it cannot). With no document open the commands that need one
-are listed as disabled.
-
-A command's `params` says what it takes. The snapping commands (`shape.move`, `shape.resize`, `shape.rotate`, `shape.drop`, `connector.add`, `connector.reconnect`, `snap.at`) take `snap`: `true`, or an object with `zoom` and, by command, `lock` (`shape.move`: `"x"` or `"y"`, the move keeps to that page axis), `nudge: {tick}` (`shape.move`: one press of an arrow key, `dx` and `dy` giving the direction, one of them 0, `tick` inches when nothing is ahead, else the ruler tick at the zoom), `view: [x0, y0, x1, y1]` (`shape.resize`: the window's visible part of the page in inches, so a width or height stops at that of a shape in it, every indexed shape when it is left out), `keep: "proportions"` (`shape.resize`: a corner keeps the shape's proportions, a side keeps the opposite side and the other axis grows about its middle) and `radius` (`shape.rotate`, with `angle`: how far the pointer is from the pin in inches, for how far another shape's angle pulls and for the rotation handle's step). A command takes only the words it has (`zoom` and `view` are every command's, `lock` and `nudge` `shape.move`'s, `keep` `shape.resize`'s, `radius` `shape.rotate`'s) and refuses the others in words. `snap.at` takes `edges` (an array of `left`, `bottom`, `right` and `top`), `keep`, `lock`, `nudge` (`{direction, tick}`), `view` and `rotate` (`{angle, radius}`) beside a place or a box, and tells what the matching command would do. Every `snap` result carries `marks`: lines with the shapes they run to, equal gaps with their lengths and chains, sizes and angles, each with its label, and `landed` (a resize that keeps proportions) and `angle` (a turn), and, for `shape.move`, `shape.place` and `snap.at`, `corner_boxes`: how many of the moving shapes lined up by the box round their corners where the box round their paths was meant (a turned shape lines up by the box round the paths it draws; one whose paths the call's budget could not pay for, or that draws none, keeps its corners). A hit on a line along no page axis (a side of a turned shape's own, a slanted guide) has a `normal` in degrees and no `axis`, and its mark has `axis` null; a resize of a turned or flipped shape tells `frame`, the box it comes to (`centre`, `width`, `height`, `angle`), and `snap.at` refuses `connect` beside a box, `edges`, `nudge`, `keep` and `rotate` in words. See `docs/editing-commands.md`, "Snap, grid and guides".
+Prints every command as a JSON array, in the order the menus list them: its id, label, menu place, shortcut, parameters and whether it can run. A command that cannot run has `enabled: false` and a `disabled_reason`. With no document open, the commands that need one are disabled.
 
 ```
 $ diacraft-cli commands | head -12
@@ -355,11 +205,11 @@ $ diacraft-cli commands | head -12
   },
 ```
 
-`app.version` answers `{app, version, git, year}`: the version, the build line (`git`, made from `git describe --tags --always --dirty` and the version by `apps/diacraft/build_info.rs`: `0.2.0` for a build of the tag `v0.2.0`, `0.2.0-dev+aab1664d` for a build made before that tag exists, whose describe text names the last release (`v0.1.0-1555-gaab1664d`), `0.2.0+12.aab1664d` twelve commits after the tag, `.dirty` last for an edit that is not committed, or `unknown` when the build had no git and no `DIACRAFT_BUILD_GIT`) and the year of that commit (`DIACRAFT_BUILD_YEAR`, then `SOURCE_DATE_EPOCH`, then 2026). The binary's build script takes them at build time and the command line hands them to the engine at its start, so the MCP server of `mcp --headless` says the same; with `--connect` the answer is the running app's.
+[The command tables](commands/README.md) list the same commands by group. `app.version` answers the version, the build's git description and the year of its commit.
 
 ## `mcp`
 
-Runs the [MCP server](mcp.md) on standard input and output, until the client closes its end. A release also holds it as an MCP bundle (`diacraft-mcp-<version>-<system>-<cpu>.mcpb`) that an app which installs MCP servers starts as `diacraft-cli mcp`: [Installing it from a bundle or a directory](mcp.md).
+Runs the [MCP server](mcp.md) on standard input and output, until the client closes its end. A release also holds it as an MCP bundle, `diacraft-mcp-<version>-<system>-<cpu>.mcpb`, which an app that installs MCP servers starts as `diacraft-cli mcp`: [Installing it from a bundle or a directory](mcp.md).
 
 | Option | Backend |
 |---|---|
@@ -367,77 +217,54 @@ Runs the [MCP server](mcp.md) on standard input and output, until the client clo
 | `--connect ADDR` | The running app's control channel, such as `127.0.0.1:7997`. Fails with status 1 if nothing answers there, or if what answers is not DiaCraft. |
 | neither | Looks for the app at `127.0.0.1:7997` once. If DiaCraft answers, the server uses it; if nothing answers, or another program does, it says why on standard error and runs headless. |
 
-`--automation-read-root DIR` and `--automation-write-root DIR` (each may be given again for more folders) keep the files the agent's commands read and write to those folders, in a session of this process: [Keeping files to the folders you grant](mcp.md#keeping-files-to-the-folders-you-grant). `DIACRAFT_AUTOMATION_READ_ROOT` and `DIACRAFT_AUTOMATION_WRITE_ROOT` give the folders of a kind that has no flag. A folder that is not there is status 2, `--connect` with a root flag is status 2, and the default mode with a root flag stops with status 1 if the app answers (give `--headless`). With none of them nothing is limited. `run`, `export`, `convert`, `roundtrip`, `oracle` and `compare` have no roots: they read and write the paths typed.
+**Automation roots.** `--automation-read-root DIR` and `--automation-write-root DIR` keep the files that the agent's commands read and write to those folders, in a session of this process. Each may be given again for more folders. `DIACRAFT_AUTOMATION_READ_ROOT` and `DIACRAFT_AUTOMATION_WRITE_ROOT` give the folders of a kind that has no flag. [Keeping files to the folders you grant](mcp.md#keeping-files-to-the-folders-you-grant) says more.
 
-`--bundled-fonts` sets text in the bundled faces alone, in a session of this process (see [Fonts](#fonts)); the app has the faces it read, so
-`--connect` with `--bundled-fonts` is an error (status 2) like `--connect` with `--headless`.
+- A folder that is not there is status 2, and so is `--connect` with a root flag.
+- The default mode with a root flag or variable, and `--connect` with a variable and no flag, stop with status 1 if the app answers. Give `--headless`.
+- With a root of either kind, the session keeps every change to your settings in memory only, and says so on standard error when it starts.
+- With no root, only a network share or a device path is refused to the agent's commands.
+- `run`, `export`, `convert`, `roundtrip`, `oracle` and `compare` have no roots: they read and write the paths typed.
 
-`--connect` and `--headless` together are an error (status 2).
+`--bundled-fonts` sets text in the bundled faces alone, in a session of this process ([Fonts](#fonts)). `--connect` with `--bundled-fonts` or with `--headless` is a mistake, with status 2.
 
-The default mode never drives another program. Other craft apps listen on port 7979 by default, and DiaCraft on 7997, so a
-program on 7997 that is not DiaCraft is not impossible. DiaCraft asks `ui.inspect` first and goes on only if the answer
-says `"app": "diacraft"`; it sends nothing else to a program that says anything else.
+The default mode never drives another program. Other Craft apps listen on port 7979 by default and DiaCraft on 7997, so another program on 7997 is possible. DiaCraft asks `ui.inspect` first, goes on only if the answer says `"app": "diacraft"`, and sends nothing else to any other program.
 
 ## `oracle`
 
-A harness over a folder of drawings: for each file it reads the bytes as a VSDX package, works every
-formula cell out with `diacraft-calc`, compares the result with the `V` and `E` the file saved, and prints a report. It opens the file in nothing else.
-**A report holds no formula text, no text from the file and no name a person made up**: it holds the SHA-256, the category, names that the spec's own lists
-hold (the cells, the functions, the 17 sections, the reserved user rows and the triggers), counts, error classes, and values only as the value they are
-(a number, a colour, a date) with a text shown as its length (`<text:12>`). A name a user made up (a `User` or `Property` row, a function a file defines,
-a cell the spec does not list) is content: it is counted and never named. The harness is `apps/diacraft-cli/src/oracle/`: it joins the reader
-(`diacraft-vsdx`) to the one comparer (`diacraft-calc`), and the format crate carries no harness, no name lists and no JSON.
+A harness over a folder of drawings. For each file it reads the bytes as a VSDX package, works every formula cell out with `diacraft-calc`, compares the result with the values and errors the file saved, and prints a report. It opens the file in nothing else.
 
 ```
 $ diacraft-cli oracle --json --source owner/repo drawing.vsdx
-{"schema":4,"sha256":"...","bytes":63505,"source":"owner/repo","read":true,"category":{...},"read_report":{...},"names":{...},"saved":{...},"formulas":{...},"calc":{"available":true,"control":{"passed":true,...},"cells":{...},"compared":812,"matched":790,...},"score":{"score":0.97,"matched":790,"compared":812,"coverage":0.41}}
+{"bytes":7964,"calc":{"available":true,"cells":{...},"compared":22,"control":{"passed":true,...},"coverage":1.0,"differed":0,"matched":22,...},"category":{...},"formulas":{...},"names":{...},"read":true,"read_report":{...},"saved":{...},"schema":7,"score":{"compared":22,"coverage":1.0,"matched":22,"score":1.0},"sha256":"...","source":"owner/repo"}
 ```
 
-**Every run begins with a salted control.** A score of 100% proves nothing by itself: a calculator that hands back the saved values, a comparer that compares nothing
-and a walk that skips a sheet each give it. So the harness first builds a small document whose saved values and errors are known to be wrong, writes it as a package and
-scores it through the function a file goes through. It passes only if every salted cell lands in `differed` (a wrong number, text and colour; an `E` the formula does not give;
-a failing formula with no `E`; the wrong `E`; an `E` beside `Themed` or an empty `V`; an inherited cell; a cell in a row of a section; one on each kind of sheet and at each depth),
-every honest cell agrees, and nothing was left out. **When it fails, the run has no score**: each report has `score: null` and `score_withheld: "control_failed"`, the
-`calc.control` member says which cells missed, and the command prints every report and then exits with status 1. The words form begins with a line `control passed: ...` or `control FAILED: ...`.
+**A report holds no text of the file.** It holds the SHA-256, the category, the names the spec lists, counts, error classes and values. A text shows only as its length, such as `<text:12>`. A name a person made up, such as a `User` row, is counted and never named.
 
-**Every scored file is salted too.** The control is one synthetic document, and a calculator that hands back the values a file saved (an echo) agrees with every
-cell of a real file: the control cells catch an echo, which would score 100% on real files. So after the walk the harness takes
-a fixed, seeded sample of the real cells that **agreed**, puts a wrong saved value of the cell's own kind in each (a number a size or 1 away, a Boolean flipped, a text no
-number reads as, a colour half a range off in every channel, a date a day later, a currency, point or constructor moved, a saved error replaced by another), works the cell
-out again with the same calculator and compares it with the same comparer. The sample is the first agreed cell of each kind of value in the file and one in a thousand of the
-rest, from a fixed seed, so a file with an agreeing cell has at least one and a second run salts the same cells. The salt is worked out on the budget the walk left and puts the
-counters back, so it changes no figure of the score and cannot end a file as `budget_exhausted`. **A salted cell that still agrees fails the file**, but for `ATAN2`'s
-zero-length rule (a call whose two operands read under 1E-6 agrees with any saved value, counted in `by_allowance`): its score is withheld
-(`score: null`, `score_withheld: "real_salt_failed"`), the words form says `real-file salt ... (FAILED)`, and the command ends with status 1 after printing every report.
+**Every run begins with a salted control.** A score of 100% proves nothing by itself: a calculator that echoes the saved values gives it. So the harness first scores a small document whose saved values are known to be wrong. The control passes only if every salted cell differs and every honest cell agrees. When it fails, each report has `score: null` and `score_withheld: "control_failed"`, and the status is 1.
+
+**Every scored file is salted too.** After the walk the harness takes a seeded sample of the real cells that agreed, gives each a wrong saved value of its own kind, and works it out again. The sample is the first agreed cell of each kind of value and one in a thousand of the rest, so a second run salts the same cells.
+
+A salted cell that still agrees fails the file, with `score: null` and `score_withheld: "real_salt_failed"`. The status is then 1, after every report. Two allowances let a salted cell agree by design, and `by_allowance` counts them. One is `ATAN2`'s rule for operands of zero length. The other is the pair of cells of an elliptical arc, when the arc is a circle or the salted angle names the other end of the same axis.
 
 | Part of a report | What it says |
 |---|---|
-| `sha256`, `bytes`, `source` | The file, as a run over many files names it, and where it came from (`--source`). |
-| `refusal` | When the file would not open: the class word (`not_zip`, `zip_corrupt`, `path_traversal`, `no_drawing_parts`, `xml_malformed`, `too_many_shapes`, ...), the kind (`not_a_package`, `too_big`, `damaged`) and a `detail` in words from a fixed set and numbers: for `zip_corrupt` the rule of the ZIP reader that fired; for `invalid_part_name` the rule; for `no_drawing_parts` which case (no relationship, no part, a root that is not the document element, a document element in a namespace the reader does not read); for an XML class the fault (`not well-formed at byte N`, `more than N items`, `nested deeper than N`, ...) and the part; for a limit of the reader the cap and the part and section it was reading. **A part is named only when its name is package structure** (letters, digits and `/ . _ -`, 80 bytes at the most); any other is `an XML part` or `a relationships part`, as a name a person typed is content, and a section the file made up is `<other section>`. A refused file is a report: it has `read: false`, its hash, and no cells. |
-| `category` | `drawing`, `stencil` or `template`; macros or not; the writer (`reference_app`, `other`, `unknown`, by `Application` of `docProps/app.xml` on the census's **exact** match of the reference app's own name, with or without its maker's name before it, no trimming and no folding of case); and the census's `oracle_usable` and `routing_usable` (with `glued_connectors`, how many connectors the routing term counted, a part that several pages share counted once), without its ZIP-level package traits, which the reader does not see (`package_traits: not_seen`). |
-| `read_report.stats` | The sizes that confirm the caps of and of the reader's own: styles, masters, pages, shapes in each page, the deepest nesting of shapes, cells, formula cells and nodes, XML items and bytes, the most cells in one place, sections in a sheet and rows in a section, bytes of pictures; and, for the container's caps and the XML limits: the size of the file, the rows of the ZIP directory, the longest part name, the largest part, the rows of `[Content_Types].xml`, the largest `.rels` part and its most rows, the most items in one XML tree, the deepest nesting and the longest attribute. **A file that was refused has a `read_report` too**, with what the reader knew when it stopped. |
-| `read_report.warnings`, `skipped` | Every warning and every item the model has no slot for, counted by class word. `skipped` is **exact and complete**: every place the reader drops something (a foreign attribute, a namespace declaration, a comment, an instruction or a child of an element it reads into a typed place) has a class, and a test injects each kind of thing at every position of a package and fails on one that is in neither the model nor this count. What is counted is in the file, which the session keeps (`file.open`, `Session::source`); it is not in the `Document`. |
-| `names`, `saved`, `formulas` | The cells and functions in use and how, the saved `V` and `E` kinds, the units, what did not parse (by class) and how many formula nodes were used. |
-| `calc.control` | What the salted control found on this run: `passed`, the salted cells caught and missed (by a fixed id such as `s03_page_sheet`), the honest cells that agreed. |
-| `calc.cells` | **Every cell of the document is counted once.** `formula` (the cells with an `F` of their own or `Inh`), and `not_formulas` (a `V` with no `F`, `No Formula`, and every cell of a deleted section or row; `with_saved_error` counts those that carry an `E`, which nothing can check), and `in_document` is their sum. |
-| `calc.compared`, `matched`, `differed` | The formula cells that were worked out and had a saved `V` or `E` to compare. The comparer is `diacraft-calc`'s alone: `E` first (so an `E` beside `Themed`, an empty `V` or none is still compared), then numbers within a relative 1E-9 (a floor of 1 on the size), a date within a second, text exactly, a colour by its channels. `agreed_by_allowance` counts the matched cells that an absolute 1E-9 would not have passed (a size above 1, the geometry batch's 1E-6, `MSOTINT`'s step, `ATAN2`'s two allowances, the curve below), so the score can be read both ways. `agreed_by_curve` counts, among them, the `C` and `D` cells of elliptical arcs that agree only because the pair they are part of describes the same ellipse as the file's (`_ELLIPSE_THETA`, `_ELLIPSE_ECC`: the other end of an axis, the other axis with the reciprocal ratio, any angle for a circle); a raw match is not counted there. |
-| `calc.left_out`, `left_out_total` | The formula cells left out, **by reason**: `action_cell`, `formula_not_parsed`, `reads_clock_or_machine` (`NOW`, `RAND`, the four `DOC*` dates, `FILENAME`, `DIRECTORY`, and any cell that reads one by a reference or a text read, by address), `themed_no_error` (the cell's own saved value is the `Themed` marker), `themed_operand` (the cell reads an operand saved as `Themed`, which is no value: 97,954 cells in the first recalculation score, counted before as `unsupported_unlisted`), `nothing_saved`, `inherited_no_formula`, `date_past_9999`, `date_past_9999_operand` (the cell reads a date past the year 9999), `stale_theme_colour` (a `THEMEVAL` colour under a scheme the file no longer selects, **narrowed in schema 7**: the cell is worked out with no theme and again with the file's first theme part selected, and is left out only when the saved colour is the second reading's and not the first's; every other cell under the rule's condition is scored, as a pass or a difference, so this count is the number the rule leaves out, which only a run can measure; a `THEMEPROP` on a sheet that reads no theme is scored now, and has no reason of its own), `machine_font_number` (a font cell, `Font`, `AsianFont` or `ComplexScriptFont`, whose evaluation gives a number other than 0: the number is a font number of the machine that saved the file), `theme_no_shadow` (a shadow property a theme answered on the branch where its effect entry holds no outer shadow: the entry decides, and not the value saved), `formula_must_fail` (the file saves a value and no `E`, and the cell's own formula reached a `REF()` or a cell its section can never hold and that `#REF!` is its result; a `#REF!` from a row, shape, page or master the file lacks is scored), `depth_limit` and `ambiguous_sheet` (a page, master or style whose `ID` an earlier one has). |
-| `calc.stale_theme_colour_by_function`, `stale_theme_colour_by_function_unlisted` | The cells counted in `left_out.stale_theme_colour`, tallied by the functions their formulas call: a cell is counted once under each function it names (so a cell that calls `IF` and `THEMEVAL` is in both), by the spec's names, and the names the spec does not list together in `..._unlisted`. A jump in `stale_theme_colour` between two runs can be traced to a kind of formula here; a rule that leaves out a cell because the first theme part gives the colour the no-theme reading gives too can hide a bug in the no-theme colours, and this is where it shows. |
-| `calc.not_calculated` | The formula cells that could not be: `unsupported` by function (named only when the spec lists it, else `unsupported_unlisted`: **a function the spec does not list, and nothing else**), and `unreached` when the budget ran out. |
-| `calc.real_salt` | The real-file salt of this file: `salted` cells given a wrong saved value, `caught` (differed, as they must), `by_allowance` (agreed only through `ATAN2`'s zero-length rule), `missed` (agreed with no allowance to say why: a failure), `not_checked` (chosen, and the budget the walk left was spent), `too_large` (agreed, and a value too large to copy), `by_kind` (salted and caught for each of `number`, `date`, `bool`, `text`, `colour`, `currency`, `point`, `constructor` and `error`), and the first `misses` by sheet, the spec's cell and function names and the kind. |
-| `calc.differences` | At most 50 differences, at most two of one kind of cell, each with the sheet by ids (`page`/`master`/`style` and its `id`, a shape's own `ID` and depth), the section and its `IX`, the row (`{"ix": 2}`, or `{"named": true}` and no name), the cell, `inherited`, the functions, the outcome (`value_differs`, `error_missing`, `error_unexpected`, `error_differs`, `value_and_error_differ`), and the expected and actual values. `by_function` and `by_cell` score every cell by the spec's names. |
-| `score` | Cells matched over cells compared, with the `coverage` (compared over formula cells) beside it: a score over one cell is a score, and the coverage says it is one cell. `null` when nothing was compared, and when the control failed. |
+| `sha256`, `bytes`, `source` | The file, and where it came from (`--source`). |
+| `refusal` | Why the file would not open: a class word such as `not_zip` or `too_many_shapes`, a kind, and a detail in fixed words. A part is named only when its name is package structure. |
+| `category` | Drawing, stencil or template; macros or not; the writer; whether the file can be used for formulas and for routing. |
+| `read_report` | The sizes the reader's caps are checked against, every warning, and every item the model has no slot for, by class. A refused file has one too. |
+| `names`, `saved`, `formulas` | The cells and functions in use, the kinds of saved values, the units, and what did not parse. |
+| `calc.control` | What the salted control caught and missed on this run. |
+| `calc.cells` | Every cell of the document, counted once: the formula cells and the rest. |
+| `calc.compared`, `matched`, `differed` | The formula cells worked out that had a saved value or error to compare. Numbers agree within a relative 1E-9, and `agreed_by_allowance` counts the cells that only an allowance passed. |
+| `calc.left_out` | The formula cells left out, by reason, such as `action_cell`, `reads_clock_or_machine` or `themed_operand`. |
+| `calc.not_calculated` | The cells that could not be worked out: `unsupported` by function, and `unreached` when the budget ran out. |
+| `calc.real_salt` | The real-file salt of this file: the cells salted, caught, passed by an allowance and missed, by kind of value. |
+| `calc.differences` | At most 50 differences, each with its sheet, section, row, cell, functions, outcome and the two values. |
+| `score` | Cells matched over cells compared, with `coverage`, the cells compared over the formula cells. `null` when nothing was compared or a salt failed. |
 
-Without `--json`, the same in a few lines of words. A file that is not a package is a report with its refusal and status 0. A file that cannot be read from disk
-(there is no such file, a folder, no permission, larger than the package cap and its overhead) is named on standard error, and the status is 1 once the rest are done.
-More than one file is one line each, in order.
+Without `--json` the report is a few lines of words. A file that is no package gives a report with its refusal, and status 0. A file that cannot be read from disk is named on standard error, and the status is 1 once the rest are done.
 
-`--aggregate` reads files of the lines `oracle --json` printed and prints one line of JSON, **totals first**: the reports read, the distinct files (one hash in two sources is one
-file, kept under the lesser source name), the files refused, the files whose control failed (in no figure), the files whose real-file salt failed (`real_salt_failed`, in no figure either, and the command ends with status 1 after printing the line) and the files scored, with `real_salt` added up over the files that read; the cells compared, matched and left out by
-reason, the cells not calculated, the cells with no formula, and the coverage. Then the score pooled over cells, by file, by source (each source counts once) and with each source
-cut to its first `--cap` files by hash (default 5), of a count of files from repositories that share a writer; each source lists its files, its refused files and
-its scored files. **A line that cannot be true stops the aggregate** with the file, the line and the reason: matched cells past compared ones, counts that do not add up to the
-formula cells, a score that is not its counts, a score under a control or a real-file salt that failed, a real-file salt whose caught, allowed and missed cells are not the salted ones, or a report of an older schema (schema 3 counts a `Themed` operand as its own reason, so it is not added to schema 2; schema 4 is a score by the project's own rules, so it is not added to schema 3).
+`--aggregate` reads files of `oracle --json` lines and prints one JSON line. Totals come first, then the score pooled over cells, by file, by source, and with each source cut to its first `--cap` files by hash, 5 by default. One hash in two sources is one file. A line that cannot be true stops the aggregate with the file, the line and the reason, and so does a report of an older schema.
 
 ## `export`
 
@@ -450,35 +277,35 @@ $ diacraft-cli export drawing.vsdx --page 2 --out page2.svg
 
 | Option | What it does |
 |---|---|
-| `FILE` | The drawing, read as `file.open` reads it (a `.diacraft` file, told by its bytes first, a `.vsdx`, `.vsdm` and the like, or an OpenDocument drawing, `.odg`, told by the package's own type, or a flat `.fodg`, told by its content, or a draw.io file, told by its root and finished as `file.open` finishes it, or an SVG or SVGZ, which is the new drawing `file.open` makes of it). A file that cannot be opened is an error that names the kind of trouble and never the path. |
-| `--out PATH` | Where to write, and what: `.png`, `.svg`, `.pdf`, `.html` (`.htm` too) or `.pptx` (any case). The file is written whole or not at all (a temporary file beside it, then a rename), so a failure leaves a file that was there as it was. It is never the drawing itself (a link to the drawing is caught too). |
-| `--page N` | The page's number, from 1: **the foreground pages first, in the order the file lists them, then the background pages, in theirs**, as the page tabs show them, `document.inspect` lists them and the status bar's "Page N of M" counts them. A VSDX file lists its background pages first, so its order is not this one. The default is page 1, the first page that is not a background. The result line names the page's `ID` and name. **For a web page or a presentation** `--page` is optional the other way: left out, every page that is not a background goes in the file, and `--page N` writes that one page alone. |
-| `--dpi N` | PNG only (a web page and a presentation refuse it): pixels to the inch, 96 by default, at most 2400. The picture is the page's size at that resolution, and a page that would pass 16,384 pixels a side or 64 million in all is an error. |
-| `--text MODE` | SVG, PDF and web page: `text` (the default) writes letters as text where the font allows it, and `outlines` writes every letter as paths. A presentation refuses it. |
-| `--transparent` | No white paper under the drawing. A PNG or an SVG has a clear page; a PDF is written without the white rectangle. A web page and a presentation are drawn on white paper and refuse it. |
-| `--bundled-fonts` | Draw in the bundled faces alone, which are the same on every machine (see [Fonts](#fonts)). |
+| `FILE` | The drawing, read as `file.open` reads it. A file that cannot be opened is an error that names the kind of trouble, never the path. |
+| `--out PATH` | Where to write, and what: `.png`, `.svg`, `.pdf`, `.html` or `.htm`, or `.pptx`, in any case. The file is written whole or not at all, and is never the drawing itself. |
+| `--page N` | The page's number from 1: the foreground pages first, then the background pages, as the page tabs show them. The default is the first foreground page. A web page or a presentation holds every foreground page unless `--page` names one. |
+| `--dpi N` | PNG only: pixels to the inch, 96 by default, at most 2400. A page over 16,384 pixels a side or 64 million in all is an error. |
+| `--text MODE` | SVG, PDF and web page: `text`, the default, writes letters as text where the face allows it, and `outlines` writes them as paths. |
+| `--transparent` | PNG, SVG and PDF: no white paper under the drawing. |
+| `--bundled-fonts` | Draw in the bundled faces alone ([Fonts](#fonts)). |
 
 What each format holds:
 
-* **PNG**: the page as the window draws it, in straight (not premultiplied) RGBA, with the physical size in the file.
-* **SVG**: paths in CSS pixels (96 to the inch), gradients, clips, blurred shadows as a Gaussian blur filter, a glow and soft edges as a blur filter under a mask, pictures as PNG data URIs, a shape that is drawn as a `<g>` whose `<title>` is its alt text title (its name when it has no alt text) and whose `<desc>` is its description, the page's alt text as the file's own `<title>` and `<desc>`, and each run of letters whose glyphs are one for one as a `<text>` element naming the face with an x for every letter; the letters are the ones drawn, after `Case` and small capitals (so "NASA plan" under Capitalize Each Word is "NASA Plan"), and a capital that is longer than its letter, such as "ß" drawn "SS", is outlines, as ligatures and joined and right-to-left scripts are. A bold or italic the face lacks, which the renderer makes up, stays text: `font-weight="700"` and `font-style="italic"`, with no stroke or lean of DiaCraft's own, so a viewer that has the face uses it and one that has not makes its own.
-* **Web page** (`.html`): one self-contained file, no other: every page that is not a background (or the one `--page N` counts), each as an inline `<svg>` drawn as the SVG export draws a page, under its name in a section, after a heading of the title (the drawing's file name without its type) and, with more than one page, a list of links to the pages. A shape's default link wraps its drawing (the web, FTP and mail addresses a click follows, and links to a page or shape of the file; any other address is left out and counted), a closed "Shape data" table holds each shown shape data row, and the file holds no script, loads nothing (its content policy forbids every fetch) and names no file outside itself. The line is `{out, format: "html", bytes, pages: [{id, name}], links: {written, refused}, data_rows, data_rows_left_out, skipped}`. `convert` does not write one: a web page is not a drawing type.
-* **Presentation** (`.pptx`; `docs/editing-commands.md`): a wide slide for each page that is not a background, or for the one `--page N` counts. A slide has the page's name as its title and the page under it as a picture, 2,400 pixels on its longer side, whole and centred on white paper. Each page is a picture: its shapes, links and shape data cannot be used in the presentation program. A page marked hidden gets a hidden slide. The file holds the drawing's document properties, with the time of the export (`SOURCE_DATE_EPOCH` sets it). The line is `{out, format: "pptx", bytes, slides, pages: [{id, name}], hidden: [{id, name}], width, height, properties_left_out, skipped}`, the size being the slide's in EMU (914,400 to the inch). `convert` writes the same file.
-* **PDF**: one page of the page's size at 72 points to the inch, vector paths, gradients as shadings, clips, pictures, and letters as text in an embedded subset of the face (so the text can be selected and searched) where the face's licence allows embedding (`OS/2` `fsType`), else outlines; the letters are the stored ones, so copying gives the text as typed, whatever `Case` and small capitals draw. A made-up bold is text in the regular face drawn with the fill-then-stroke mode and the renderer's stroke, and a made-up slant leans the text's matrix. **Shape effects are drawn** (`docs/editing-commands.md`): a blurred shadow, a glow, soft edges, a blurred reflection and a blurred inner shadow are soft masks made from pictures of the blur at 300 dots to the inch, the shapes and their text staying vector; what the bounds narrow or leave out is in `skipped` (`ShadowApproximate`, `Glow`, `SoftEdges`, `Reflection`, `ShadowInner`).
+- **PNG**: the page as the window draws it, in straight RGBA, with the physical size in the file.
+- **SVG**: paths in CSS pixels, 96 to the inch, with gradients, clips, blurred shadows and pictures as PNG data. Each shape is a group whose title and description are its alt text. A run of letters is text where each glyph is one letter, and outlines elsewhere.
+- **PDF**: one page at the page's size, with vector paths, gradients and pictures. Text is in an embedded subset of the face where its licence allows it, and outlines elsewhere. Shadows, glows, soft edges and reflections are soft masks drawn at 300 dots to the inch.
+- **Web page**: one self-contained `.html` file with each page as an inline SVG under its name. A shape's link wraps it, and a closed table holds its shown shape data. The file holds no script and loads nothing. `convert` does not write one.
+- **Presentation**: a wide slide for each page, with the page's name as its title and the page as one picture. The shapes, links and shape data cannot be edited in the presentation. A hidden page gives a hidden slide.
 
-`skipped` lists what the page left out or drew by a stand-in, with how many and the first of them in words, as the window counts it (`Skipped` in `crates/render`): an EMF or WMF picture whose header cannot be read is a placeholder, one drawn without some of its records says which of eight details it is (`MetafileRecordSkipped` and the like), a gradient direction or a shadow type is an approximation, a bevel or 3-D turn is not drawn yet (`Bevel`, `Rotation3d`), a hand-drawn sketch left plain because it needs too many points or the page has no work left for it is `Sketch`, a glow, soft edges, a reflection or an inner shadow left out or drawn smaller to bound the cost are `Glow`, `SoftEdges`, `Reflection` and `ShadowInner`, `TextAsOutlines` says letters that could not be written as text. The grid, rulers and guides are not in the picture, as in the window.
+`skipped` lists what the page left out or drew by a stand-in, each kind with a count and the first case in words. Examples are an EMF picture whose header cannot be read, a bevel or a 3-D turn, a hand-drawn sketch left plain, and letters written as outlines. The grid, the rulers and the guides are not drawn, as in the window.
 
-The line holds no raw U+2028 or U+2029, which a path may hold: they are written with their JSON escapes, so a program that splits lines at them still reads one line.
+The line escapes U+2028 and U+2029, so a program that splits lines at them still reads one line.
 
-**Printing.** The engine's `file.print_preview {page?, scope?}` says what a print of the drawing would put on paper (for each page its paper, the way the sheet is held, the scale, the sheets across and down, and the runs of sheets that share a paper), and `file.print {path, page?, scope?, text?, color?}` writes what a printer would be given: a PDF with a page for each sheet at the paper's size, with the page's part for that sheet on it (`diacraft-cli run --cmd file.print` reaches it after a `file.open`). `scope` chooses what to print, as the Print view's Print What does: `all` (the default), `current` with `page`, `view` with `page` and `view` `{left, bottom, right, top}` (the part of the page in view, inches from its lower left corner), `selection` with `page` and `shapes` (those shapes and nothing else) or `custom` with `from` and `to` (the pages that print, counted from 1; a range past them is refused in words): in `editing-commands.md`. `color: grayscale` writes it in black and white, every colour as its grey (`0.299 R + 0.587 G + 0.114 B`, in `editing-commands.md`); `color` is the default. It has the rules of an export's path; it sends nothing to a printer, which only the window does. A print the drawing cannot have (margins that leave no room, a page that takes more than 1,024 sheets, a print that would hold more than 256 megabytes of drawing) is an error in words.
+**Printing.** `file.print_preview` and `file.print` run in `run` after a `file.open`. `file.print` writes what a printer would get: a PDF with a page for each sheet of paper. [Printing](commands/file.md#printing), on the file commands' page, says how, with the headers and footers.
 
-**Where it writes.** Exactly where `--out` says. The command line has no granted folders: the automation roots of gaps A2 (`--automation-read-root`, `--automation-write-root`) are for `mcp` and the app's control channel, and this command writes the path its person typed. The engine's `file.export` (the same export, for a client other than the person who typed the path: `{path, page?, dpi?, text?, transparent?}`; `diacraft-cli run --cmd file.export` reaches it after a `file.open`) has the rules of a save, and under roots a write root as well: a link at the path is refused unless it leads to the open drawing, and then the drawing itself is refused, the extension is judged on the file that would be written, and the open drawing is never written.
+**Where it writes.** Exactly where `--out` says: the command line has no granted folders. The automation roots belong to `mcp` and to the app's control channel, and the engine's `file.export` keeps to them there.
 
-A mistake in the line (no `--out`, an extension that is not one of the five, an option for another format, a page below 1) is status 2 and writes nothing. A drawing that cannot be read or opened, a page the drawing does not have, a page too large for the format and a file that cannot be written are status 1, named on standard error.
+A mistake in the line, such as no `--out`, an unknown extension, an option for another format or a page below 1, is status 2. A drawing that cannot be opened, a missing page, a page too large and a file that cannot be written are status 1, named on standard error.
 
 ## `report`
 
-Runs one of the shape reports on a drawing and writes its rows as a CSV file, or lists the reports:
+Runs a shape report on a drawing and writes its rows as a CSV file, or lists the reports:
 
 ```
 $ diacraft-cli report plan.diacraft --report asset-report --out assets.csv
@@ -491,23 +318,21 @@ $ diacraft-cli report plan.diacraft --report inventory --all-pages --out invento
 
 | Option | What it does |
 |---|---|
-| `FILE` | The drawing, opened as `file.open` opens it (a template is the file itself, as in `convert`). |
-| `--list` | Prints the answer of `report.list`: each report's `id`, `name`, `description` and `columns`, and the limits. It runs no report and writes nothing, and it goes alone: with any other option it is a mistake in the line. |
-| `--report ID` | The report to run: its id as `--list` gives it (`inventory`, `asset-report`, `door-schedule`...), or its name in any letter case. `inventory` counts the shapes of each page that come from a master, and the Connector tool's connectors, by the name of the master: a record for each name, and with `--all-pages` one for each page and name (`editing-commands.md`). |
-| `--out PATH` | The file to write. Its name ends in `.csv`, in any letter case: another type is a mistake in the line, and nothing is read. The file is written whole or not at all (a temporary file beside it, then a rename) and is never the drawing itself. A link at the path is refused unless it leads to the drawing. |
-| `--all-pages` | Read every page that is not a background page, in order, and put the page's name in a first column, **Page**. Without it one page is read. |
-| `--page N` | Read page N, counted as `export` counts the pages (the default is 1). It does not go with `--all-pages`. |
-| `--separator WORD` | `comma` (the default), `semicolon` or `tab`, in any letter case. |
+| `FILE` | The drawing, opened as `file.open` opens it. A template is the file itself. |
+| `--list` | Prints each report's `id`, `name`, `description` and `columns`, and the limits. It writes nothing, and goes with no other option. |
+| `--report ID` | The report to run, by its id as `--list` gives it or by its name in any letter case. `inventory` counts the shapes of each page by the name of their master. |
+| `--out PATH` | The file to write, whose name ends in `.csv` in any letter case. It is written whole or not at all, and is never the drawing. A link at the path is refused unless it leads to the drawing. |
+| `--all-pages` | Read every foreground page in order, and put the page's name in a first column, **Page**. Without it one page is read. |
+| `--page N` | Read page N, counted as `export` counts the pages; 1 by default. It does not go with `--all-pages`. |
+| `--separator WORD` | `comma`, the default, `semicolon` or `tab`, in any letter case. |
 
-The line holds no raw U+2028 or U+2029, as `export`'s line holds none. It is the answer of the engine's `report.export` (see "Shape reports" in `editing-commands.md`): `bytes`, `pages` read, `matched` shapes, `rows` written, `read` shapes, `cut`, `notes` (the limits met, the fields that got a quote because a spreadsheet would run them, the fields cut at 32,767 characters) and the `path` as given. **A report that matches nothing writes no file**: the line has `matched: 0` and a `message`, and the status is 0. The file is UTF-8 with a byte order mark, a heading line, CR LF line ends and RFC 4180 quoting.
+The line is the answer of `report.export`: the bytes, the pages read, the shapes matched and read, the rows written, `cut`, `notes` and the `path` as given. A report that matches nothing writes no file: the line has `matched: 0` and a `message`, and the status is 0. The file is UTF-8 with a byte order mark, a heading line, CR LF line ends and RFC 4180 quoting. [Shape reports](commands/file.md#shape-reports), on the file commands' page, says what each report holds.
 
-**Where it writes.** Exactly where `--out` says: this command line has no granted folders. The engine's `report.export` (the same export for a client other than the person who typed the path) keeps to the folders `--automation-write-root` grants in `mcp` and the app's control channel.
-
-**Exit status.** 0 when the file is written or nothing matched; 1 when the drawing cannot be read or opened, a page the drawing does not have, a report that is not there, or a file that cannot be written (named on standard error, never with the path); 2 for a mistake in the line (no `--report` or no `--out`, an `--out` that does not end in `.csv`, `--list` with anything else, `--all-pages` with `--page`, a separator that is none of the three).
+The status is 0 when the file is written or nothing matched. It is 1 for a drawing that cannot be opened, a missing page or report, or a file that cannot be written, named on standard error without the path. It is 2 for a mistake in the line.
 
 ## `convert`
 
-Writes a drawing as another type, by the extension of `--out`. A drawing type is the engine's own Save As, so what is refused is refused in the engine's words; pictures and presentations use `export`:
+Writes a drawing as another type, by the extension of `--out`. A drawing type is the engine's own Save As, so a refusal is in the engine's words. A picture or a presentation goes the way `export` goes.
 
 ```
 $ diacraft-cli convert drawing.vsdx --out drawing.diacraft
@@ -522,61 +347,70 @@ $ diacraft-cli convert drawing.diacraft --out page1.png --page 1
 
 | Option | What it does |
 |---|---|
-| `FILE` | The drawing, stencil or template, opened as `file.open` opens it: a `.diacraft` file, a VSDX package, an OpenDocument drawing, a flat `.fodg` or a draw.io file (`.drawio`, `.dio`, `.xml` or any name: it opens as a new drawing, the line's `in` says `drawio`, and a refusal names its class, as in `drawio_ratio_exceeded`) or an SVG or SVGZ (a new drawing holding it as one picture, the line's `in` says `svg`), told by its bytes and not its name. **A template is converted as the file itself** (as `roundtrip` opens one, `edit_template`), not as a new drawing made from it. A file that cannot be opened is an error that names the kind of trouble and never the path. |
-| `--out PATH` | Where to write, and what: the extension, in any case, names the type. A drawing type: `.diacraft`, `.diacraft-stencil`, `.diacraft-template`, `.vsdx`, `.vsdm`, `.vssx`, `.vssm`, `.vstx`, `.vstm`, `.odg`, `.otg` or `.drawio` (`.dio`, its other name, is taken too, and `.drawio.svg` or `.drawio.png`, the diagram inside the picture of a page). A picture type: `.png`, `.svg` or `.pdf`. A presentation: `.pptx`. Any other extension (`.fodg` among them, which no Save As writes) is a mistake in the line. The file is written whole or not at all, and **it is never `FILE` itself** (a link to it, and another spelling of its path, are caught too). |
-| `--page N`, `--dpi N`, `--text MODE`, `--transparent`, `--bundled-fonts` | A picture's options, as `export` has them (the page's number from 1, the foreground pages counted before the background pages, and page 1 when it is left out, pixels to the inch of a PNG, letters as `text` or `outlines` in an SVG or a PDF, no white paper, the bundled faces alone). A presentation takes `--page` and `--bundled-fonts` alone. **For a drawing type each is a mistake in the line**: nothing is ignored. |
-| `--drop-macros`, `--drop-objects` | A drawing type (a mistake for a picture or presentation): leave the macro project, or the embedded objects of the other format, out of the file written. They are options and never required: without `--drop-macros` a macro project that the type cannot hold (a VSDX type that allows no macros, whatever language the project is in) refuses the save in words that name `.vsdm`, `.vssm` and `.vstm` as the other way out; with `--drop-objects` each shape that showed an object shows its picture. The drawing keeps both: the `.diacraft` file saved from it holds them. A `.drawio` file holds no macro project, so without `--drop-macros` a drawing that has one is refused; `--drop-objects` changes nothing in it (each object is written as its picture). |
-| `--compressed` | A `.drawio`, `.dio`, `.drawio.svg` or `.drawio.png` file only: write its pages compressed (plain without it). It is a mistake in the line for any other type. |
+| `FILE` | The drawing, stencil or template, opened as `file.open` opens it, by its bytes. A template is converted as the file itself, not as a drawing made from it. |
+| `--out PATH` | Where to write. The extension, in any case, names the type, as the list below says. The file is written whole or not at all, and never over `FILE`, through a link or another spelling of its path. |
+| `--page N`, `--dpi N`, `--text MODE`, `--transparent`, `--bundled-fonts` | A picture's options, as `export` has them. A presentation takes `--page` and `--bundled-fonts` alone. For a drawing type each is a mistake in the line. |
+| `--drop-macros`, `--drop-objects` | Drawing types only: leave the macro project, or the embedded objects, out of the file written. Without `--drop-macros`, a type that holds no macros refuses a drawing with a project. |
+| `--compressed` | A draw.io file only: write its pages compressed. |
 
-What each type holds:
+The types:
 
-* **A drawing type** is `file.open` and then `file.save_as`, run through the registry as `run` runs them, so a convert is exactly a Save As: the file is made whole in memory, goes to a temporary file beside the target and is renamed over it (a failed save leaves a file that was there as it was), a link at the target is refused unless it leads to the drawing's own file, a macro project is refused where the type cannot hold one, and every warning is the engine's. The command makes no edit. **Which pairs the engine writes is the engine's to say** (`Session::save_as_allows` is its table asked without saving, and the tests hold the list of types here to it); today: a VSDX package to any of the six VSDX types, to `.diacraft` (`.diacraft-stencil`, `.diacraft-template`) and, across the formats, to `.odg` and `.otg`; a `.diacraft` file to the three `.diacraft` types, to the six VSDX types and to `.odg` and `.otg`, from its model (a new drawing too); an `.odg` or `.otg` to an `.odg` or `.otg` (its own bytes spliced, in the kind the name says), to `.diacraft` and, across, to a VSDX type; **a flat `.fodg` to every drawing type** (a flat file is no package to splice into, so it is written from the model as a `.diacraft` drawing is, and the `.odg` is a package and never a flat file; the `.fodg` is left as it was). Any stencil to an `.odg` or an `.otg` is refused in the engine's words (status 1, nothing written), and **no pair writes a `.fodg`**: it is no type of the list, and naming one is the mistake of `--out`. A VSDX package that went to `.diacraft` and back has the same content (`compare --content`), an `.odg` that went to `.diacraft` reopens as an equal model, and so does a flat `.fodg`, whose `office:meta`, `office:settings` and inline pictures come with it. The `.odg` made of a flat file is the same content as the flat file (`compare --content`, a flat file against a package) for a drawing whose parts the model writer writes as they were read, and the save's own `warnings` say what it does not write yet (the named definitions and the style families of other kinds).
-* **A `.drawio` file** holds every page of the drawing, plain or compressed, written from the model: a stencil is refused, and what the file cannot hold is said after the line, **to standard error, one sentence a line** (the first sentence always: the file's name, its pages and that formulas, master shapes and other ShapeSheet data are not in it; then one sentence for each thing counted). The line's `checked` is `null` and its `parts` and `copied` are `null`. See [Editing commands](editing-commands.md), to 5.
-* **A picture type** is `export`'s path: the page is drawn as the window draws it, and the bytes are the ones `export` writes for the same options.
-* **A presentation** is also `export`'s path: each page that is not a background becomes one widescreen slide, as a picture rather than editable shapes.
+- **Drawings**: `.diacraft`, `.diacraft-stencil`, `.diacraft-template`, the six VSDX types, `.odg`, `.otg`, and draw.io's `.drawio`, `.dio`, `.drawio.svg` and `.drawio.png`. No type writes a `.fodg`.
+- **Pictures**: `.png`, `.svg` and `.pdf`, drawn as `export` draws them.
+- **Presentation**: `.pptx`, a wide slide for each foreground page, as a picture.
 
-The line is one object on standard output, with `in`, `out`, `format` and `bytes` for every kind. It holds no raw U+2028 or U+2029, as `export`'s line holds none: a path that has one is written with their JSON escapes, so a program that splits lines at them still reads one line:
+A convert to a drawing type is `file.open` and then `file.save_as`, run as `run` runs them, so it is exactly a Save As. Which pairs the engine writes is the engine's to say:
+
+- A VSDX package goes to any VSDX type, to the `.diacraft` types and to `.odg` and `.otg`.
+- A `.diacraft` file goes to the `.diacraft` types, the VSDX types, `.odg` and `.otg`.
+- An `.odg` or `.otg` goes to `.odg`, `.otg`, `.diacraft` and the VSDX types. A flat `.fodg` goes to every drawing type, and stays as it was.
+- A stencil to `.odg` or `.otg` is refused in the engine's words, with status 1.
+- A draw.io file holds every page and no stencil. What it cannot hold is said on standard error, one sentence to a line.
+
+The line is one object, with `in`, `out`, `format` and `bytes` for every type:
 
 | Field | What it says |
 |---|---|
-| `in` | The type of `FILE` as `file.open` names it (`vsdx`, `vsdm`, `vssx`, `vssm`, `vstx`, `vstm`, `diacraft`, `diacraft-stencil`, `diacraft-template`, `odg`, `otg`; `null` for a package whose type is none of them). |
-| `out`, `format` | `--out` as it was given, and the type written: its extension in lower case. |
+| `in` | The type of `FILE`, as `file.open` names it, such as `vsdx`, `diacraft`, `odg` or `drawio`. |
+| `out`, `format` | `--out` as it was given, and the type written. |
 | `bytes` | The size of the file written. |
-| `variant`, `macros_dropped` | A drawing type: the type the save wrote (the extension, without the dot), and how many parts of a macro project it left out. |
-| `parts` | A drawing type: for a save of a VSDX type, `{kept, rewritten, added, removed}`, the counts of the parts of the package; `null` for any other. |
-| `copied` | A drawing type: for a save as `.diacraft`, how many entries of the package were copied as they were from the file it was read from or last saved as; `null` for any other. |
-| `carried` | A drawing type: what the file carries of the data of the other format, the engine's own field `{classes, document_level, macros, objects, signatures_stale}` (`docs/diacraft-format.md`, 7.7): the classes in plain words ("line ends", "gradients", "style names", "window settings", ...), whether some of it is in DiaCraft's document data, whether a macro project or objects ride, and how many digital signatures no longer match the file. Empty classes and `false` for a save that carries nothing. It is never a warning. |
-| `checked` | A drawing type: what the check after the save found, the engine's own field `{done, classes: [{class, words, count}], as_values, reason}` (`docs/diacraft-format.md`, 7.7): after a save through a model writer (a VSDX file or an `.odg` written from the model, a `.diacraft` file written from a drawing of another format or made from a template file of one) the file is read back and compared with the drawing, class by class, and `classes` says each class that differs with the number of its items; `as_values` says that content is written in the forms the format holds (units, `Width*1` for `Width`, values from style sheets, links to style sheets), which is no difference; a formula that does not come back as a formula is counted in `formulas`; `done` is false, with `reason`, for a file written that could not be checked. A save that splices into the drawing's own VSDX file or `.odg` is checked the same way. `null` for the saves that are not checked (a `.diacraft` file written from a `.diacraft` drawing or a new one, and a draw.io file). It is never a warning. |
-| `warning_count`, `warnings` | A drawing type: the total warning count and the first 20 warnings, each as `{class, words}`. For a legacy XML drawing, what the open left out comes first, under the classes of `imported` (`vdx_element_unknown`, ...). `class` is a fixed word a program reads (`field_as_text`, `style_links_not_written`, `text_format_not_written`, `macro_project_dropped`, `signature_no_longer_holds`, ...: one for every kind of warning a save gives, the VSDX writer's, the `.odg` writer's notes (one for each variant of `SaveNote`), what the engine adds and the `.diacraft` writer's, which `diacraft-cli` holds to the sources of the warnings by a test), and **`other` only for a warning that no class knows**, which a person reads in the window's save note. `words` says what changed and where: **the engine's own sentence** for a warning that holds only words and numbers (the `.odg` writer's notes and the engine's own, which count shapes and name them by their numbers: `2 fields of shape 3 on page 0 have no element in an .odg that is read back as a field, ...`), and **a sentence of the class** for a warning that may name a part or hold the words of an error (the VSDX writer's), which holds nothing of the warning. `roundtrip` tells only the class word, as it always did: its report may cross to a person who must not see the file. |
-| `page`, `width`, `height`, `skipped` | A picture type: `export`'s fields (the page's `ID` and name, the size in the format's own units, and what the page left out or drew by a stand-in). |
-| `slides`, `pages`, `hidden`, `width`, `height`, `properties_left_out`, `skipped` | A presentation: `export`'s fields (the number of slides, the `ID` and name of each slide's page and of the hidden ones, the size of a slide in EMU, the custom properties left out, and what the pages left out or drew by a stand-in). |
+| `variant`, `macros_dropped` | A drawing type: the type the save wrote, and how many parts of a macro project it left out. |
+| `parts` | A VSDX type: how many parts of the package were kept, rewritten, added and removed. |
+| `copied` | A `.diacraft` type: how many entries were copied as they were from the file read. |
+| `carried` | A drawing type: what the file carries of the data of the other format, by class. [The format page](diacraft-format.md), section 7.7, says more. It is never a warning. |
+| `checked` | A drawing type: what the check after the save found. The file written is read back and compared with the drawing, class by class, and each class that differs is counted. |
+| `warning_count`, `warnings` | A drawing type: the count, and the first 20 warnings as `{class, words}`. `class` is a fixed word, and `other` only for a warning no class knows. |
+| `page`, `width`, `height`, `skipped` | A picture: the fields of `export`. |
+| `slides`, `pages`, `hidden`, `properties_left_out` | A presentation: the fields of `export`. |
 
-**Where it writes.** Exactly where `--out` says, as `export` does: the command line has no granted folders (the roots are `mcp`'s and the control channel's). A convert never writes its input, and it makes one file.
+**Where it writes.** Exactly where `--out` says, as `export` does. A convert never writes its input, and it makes one file. It converts one file at a time.
 
-A mistake in the line (no `FILE`, no `--out`, an extension that is not one of the types above, an option for another type, a page below 1) is status 2 and writes nothing. A file that cannot be read or opened, an engine refusal, a page the drawing does not have and a file that cannot be written are status 1, named on standard error in the engine's words or `export`'s, and never with the path. Batch conversion (many files, an output folder) is not part of `convert`.
+A mistake in the line, such as no `FILE`, no `--out`, an unknown extension, an option for another type or a page below 1, is status 2. A file that cannot be opened, a refusal, a missing page and a file that cannot be written are status 1, named on standard error without the path.
 
 ## `roundtrip`
 
+A harness for the round trip of many VSDX files:
+
 ```
 $ diacraft-cli roundtrip drawing.vsdx --out copy.vsdx --move 0.5,-0.25
-{"changed":{"other":[],"shape_count":1,"shapes":[{"cells":["PinX","PinY"],"other":[],"page":1,"sections":[],"shape":5,"under":[]}]},"model":{"differ":["page 1"],"differ_count":1,"equal":false,"reads_back":true},"moved":{...},"opened":true,"parts":{"changed":["/docProps/app.xml","/…/pages/page1.xml"],"changed_count":2,"identical":21,"in":23,"out":23,...},"saved":true,"sha256":"...","variant":"vsdx",...}
+{"bytes":7964,"changed":{"other":[],"shape_count":1,"shapes":[{"cells":["PinX","PinY"],"other":[],"page":1,"sections":[],"shape":1,"under":[]}]},"model":{"differ":["page 1"],"differ_count":1,"equal":false,"reads_back":true},"moved":{...},"opened":true,"parts":{"changed":["/docProps/core.xml","/…/pages/page1.xml"],"changed_count":2,"identical":15,"in":17,"out":17,...},"saved":true,"sha256":"...","variant":"vsdx",...}
 ```
 
-The tool for the round trip of many files of the VSDX formats. It opens `FILE` as `file.open` does (a template as the file itself, `edit_template: true`), optionally moves the first top-level shape of the first page that has one by `--move DX,DY` inches (`shape.move`), saves to `--out` as `file.save_as` does (the type is the extension of `--out`; every Save As writes the save time, so `docProps/core.xml` is among the parts that changed even with no edit), and prints **one line of JSON** about what the save changed. `--out` is never `FILE` (a file of a run is not to be written); a link to it is caught too.
+It reads a VSDX package, or an OpenDocument drawing ([below](#an-opendocument-drawing-odg-otg)), and opens it as `file.open` does, a template as the file itself. A file of any other format is reported with `opened: false`. With `--move DX,DY` it moves the first top-level shape of the first page that has one by that many inches. It saves to `--out` as `file.save_as` does, and prints one line of JSON about what the save changed. `--out` is never `FILE`, nor a link to it.
 
 | Field | What it says |
 |---|---|
-| `sha256`, `bytes`, `variant` | The input: its SHA-256, its size, and its type (`vsdx`, `vsdm`, `vssx`, `vssm`, `vstx`, `vstm`; `null` when the content type is none of them). |
-| `opened`, `refusal` | `false` with `refusal.class` (the reader's class word) when the file would not open; if the engine refused a file the reader had read, `class` is `engine`, with `error` (the kind of engine error: `cannot_open`, `failed`, `bad_params`...) and `problem` (the kind of trouble opening was: `damaged`, `too_big`, `out_of_memory`...: `too_big` is a file past a limit of the reader or one that the whole memory a read may use, 2.6 GB for the process, cannot hold (told by how far the refused read got, in its XML and not its pictures, and only when that is clearly past the budget: the doubt is for the file), and `out_of_memory` is a file that would be read alone but is not beside what the process holds, the model and the file the run keeps for the comparison included). The status is 0, so a run over many files goes on. |
-| `moved` | With `--move`: the page and shape moved and how many `shape.move` moved, or `error`, the kind of engine error as a word. |
-| `saved`, `save`, `save_error` | `file.save_as`'s result (bytes, type, how many parts were kept, rewritten, added and removed, `warning_count`, and `warnings`: the class word of each of the first 20 warnings, such as `property_part_kept`, `parts_without_content_type`, `stencil_keeps_pages`, `macro_project_dropped`, `signature_no_longer_holds`, or `other`), or `save_error.error`, the kind of engine error as a word (`macros_not_allowed` when a macro project would be lost, `failed`...). |
-| `parts` | The two packages part by part: `in` and `out` counts, `identical` (the same uncompressed bytes), and the parts that `changed`, were `added` or were `removed` (at most 50 of each, with the count). `expected` names the change every round trip has, the time of the Save As (`what` `save_time`, with `part`, `path` and `found`; `docProps/core.xml` is in `changed` for it). A name that is package structure is shown (a page part's, say); any other part is called `a part`. `content_types` and `relationships` say whether the rows are the same (relationships by part, as sets of `Id`, `Type`, `Target` and mode). |
-| `model` | Whether `--out` reads back as `FILE` read, but for the relationship ids a save writes of its own: `equal`, and what `differ` (`page 3`, `master 2`, `styles`, `document_sheet`...). |
-| `changed` | The shapes whose cells differ between the two models: the page, the shape's `ID`, the `ID`s of the groups above it, the names of the cells under it that differ, the predefined sections in which a cell or a row differs (`Geometry.row2.X`), and `other` (`text`, `data`, `picture`, `identity`, `links`, `unknown`). With no `--move` it should be empty. |
+| `sha256`, `bytes`, `variant` | The input: its hash, its size and its VSDX type. |
+| `opened`, `refusal` | `false` with the refusal's class when the file would not open, with the kind of engine error and of trouble when the engine refused it. |
+| `moved` | With `--move`: the page and shape moved, or the kind of engine error. |
+| `saved`, `save`, `save_error` | The result of the save, with the class word of each of its first 20 warnings, or the kind of error. |
+| `parts` | The two packages part by part: the counts, the identical parts, and the parts changed, added or removed. `expected` names the time of the Save As, which every round trip changes. |
+| `model` | Whether `--out` reads back as `FILE` read: `equal`, and what differs. |
+| `changed` | The shapes whose cells differ between the two models, by page, shape and cell. With no `--move` it is empty. |
 
-What may cross to a person who must not see the file is the hash, the type, counts, part names that are package structure (a part whose name holds anything but letters, digits and `/ . _ -`, or is long, is called `a part` or by its role: a name can hold a person's words), page and shape `ID`s, cell names in the spec's own spelling (any other is `(unlisted)`), the 17 predefined section names, and the class of each warning of the writer and of each error. **No formula, no value, no text and no name a person made up** is in the line. **No word the engine or the writer said is copied**: the fields of the save's result are picked, an error is told by its kind and a warning by its class (a fixed word from a table in the command, found by a phrase that no part name can hold; `other` for a warning the table does not know), and the text of a message is not used at all. Taking part names out of a text was tried first and cannot be made sure of: a name that holds another name, a name that is a word of the message, and the forms a message gives a name. A name told in the line is told by `part_label` in the lists of parts, and nowhere else. Tests build files whose page, master and parts are named in marks and words of every kind, with names that hold one another, that are words of the report, and that `escape_debug` and JSON change, and look for every piece of three characters that only the names have, in every line, with a property test (`apps/diacraft-cli/tests/it/roundtrip.rs`); a unit test looks for each phrase of the table in the writer's source, so that a reworded warning is noticed.
+**The line holds no content of the file**: no formula, value, text or name a person made up. It holds the hash, the type, counts, the part names that are package structure, page and shape `ID`s, the spec's cell and section names, and fixed class words. A part with any other name is called `a part`.
 
-What a clean round trip looks like: `parts.changed` is `["/docProps/app.xml"]` (the writer's name), nothing added or removed, `content_types.equal` and `relationships.equal` true, `model.equal` true, and `changed.shape_count` 0. Anything else is a finding. Open and save unchanged is `roundtrip FILE --out OUT`; open, move one shape and save is the same with `--move`. `run` does the same one step at a time (`--cmd file.open` with `edit_template`, `--cmd shape.move`, `--cmd file.save_as`), but needs the shape's `ID`.
+A clean round trip of a file DiaCraft wrote changes only `/docProps/core.xml`, which holds the time of the save. A clean round trip of another program's file changes `/docProps/core.xml` and `/docProps/app.xml`, which names the writer. Both add and remove nothing, and have equal content types, relationships and models, and no changed shape. Anything else is a finding.
 
 ### An OpenDocument drawing (`.odg`, `.otg`)
 
@@ -585,74 +419,62 @@ $ diacraft-cli roundtrip drawing.odg --out copy.odg
 {"bytes":10422,"bytes_dropped":{"count":0,"reasons":{}},"element_diff":{"parts":[],"parts_changed":0},"file_identical":true,"format":"odg","headers_rewritten":0,"opened":true,"parts":{"identical":9,...},"parts_identical":true,"read":{...},"rows_reordered":false,"saved":true,"saved_read":{...},"sha256":"...","variant":"odg"}
 ```
 
-A file whose extension is `.odg`, `.otg` or `.fodg`, or whose bytes say they are an OpenDocument drawing or drawing template (the manifest's root row, else `mimetype`), goes another way: `roundtrip` and `compare` work on the package, and the drawing is not opened by the engine for them (`run` and `mcp` open and save an `.odg` through `file.open` and `file.save`: see the paragraph "An OpenDocument drawing" above). The package is read (`diacraft_odg::Package`), written again with **every entry copied as it is** (its compressed bytes, method, flags, extra fields, dates and attributes, in the order the entries lie in the file: what an unedited save is), and the two packages are compared part by part and, for the XML parts, element by element. `--move` cannot be honoured yet: the line says `"moved": {"error": "not_supported"}` and the unedited round trip is made all the same. `--out` must have the variant's own extension (`.odg` for a drawing, `.otg` for a template); another is `"save_error": {"error": "other_type", "want": ...}` and nothing is written.
+A file named `.odg`, `.otg` or `.fodg`, or whose bytes say it is an OpenDocument drawing, goes another way. The package is read and written again with every entry copied as it is, in the order the entries lie in the file. Then the two packages are compared part by part, and element by element for the XML parts. `--move` is answered with `"moved": {"error": "not_supported"}`. `--out` must have the type's own extension, `.odg` or `.otg`.
 
 | Field | What it says |
 |---|---|
-| `format`, `variant` | `odg`, and `odg` or `otg` (`null` when the package does not say what it is). |
-| `opened`, `refusal` | `false` with `refusal.class` when the package is refused: `not_zip`, `missing_manifest`, `manifest_malformed`, `not_a_drawing`, `encrypted_package` (password-protected drawings are refused in v0.1), the container's classes. The status is 0. |
-| `read`, `saved_read` | The package read and the one written: how many `files`, `folders` and `manifest_rows`, whether `mimetype_regular` (first, stored, no extra field), `signed`, `has_macros`, and the class of each kind of warning (`mimetype_irregular`, `manifest_incomplete`, `manifest_lists_missing_file`, ...). |
-| `saved`, `save_error`, `out_bytes` | Whether `--out` was written, else why, by a word. |
-| `file_identical` | The file written is the file read, byte for byte. The copy writes a well-formed archive, so it is not always: it is false exactly when `bytes_dropped.count` is above 0, `headers_rewritten` is above 0 or `rows_reordered` is true, and those say why. Headers that agree are not enough: a file can have every entry's headers agree and still hold bytes no header announces. |
-| `bytes_dropped` | The bytes of the file read that lie outside every entry the copy writes, and that the copy leaves out: their `count`, and under `reasons` the bytes of each reason that has any, by a fixed word. `unannounced`: bytes no header announces, before the first entry, between two entries, after the last, or between the directory and the end records (one producer writes a data descriptor after entries whose flags announce none: those bytes). `descriptor_form`: a data descriptor of another form than its entry's local header announces (sizes of 8 bytes when the local header holds a ZIP64 record, of 4 when it does not), where flag bit 3 announces one and the announced form is not there. `directory_tail`: bytes of the directory after its last row (a digital signature record, or anything that is not a row). `zip64_end_records`: the ZIP64 end record and its locator (the copy's plain end record counts what they did). `archive_comment`: the archive's comment. `after_end_record`: bytes after the end record. `{"count": 0, "reasons": {}}` when nothing is left out. What this does not count: a data descriptor of the form the local header announces, which an entry copied under headers made anew from its row (see `headers_rewritten`) loses with its old headers, its data being the same compressed bytes. |
-| `headers_rewritten` | Entries copied under headers written anew from their rows (the central header wins): a local header that disagrees with its row (its name, method, flags, checksum or sizes, or the sizes its ZIP64 record gives), a row that leaves the local header's offset to a ZIP64 field, or flag bit 3 with no data descriptor of the form its local header announces (sizes of 8 bytes when the local header holds a ZIP64 record, of 4 when it does not). Such an entry's data is the same compressed bytes, and its descriptor goes with its old headers. 0 when every entry keeps its headers byte for byte. |
-| `rows_reordered` | The central directory lists the entries in another order than they lie in the file; the copy lists them as they lie. |
-| `parts_identical` | Every file of the one package is a file of the other with the same bytes. |
-| `parts` | `identical` (how many), and the parts whose trees differ (`element_changed`), that differ in bytes only (`bytes_only`), that do not parse (`unparsed`, with the XML class), that were `added` or `removed`, whose compression method changed (`methods_changed`), whose headers say something else (`headers_changed`, each with its fields: `version_made_by`, `version_needed`, `flags`, `time`, `date`, `attributes`, `extra`, `local_extra`, `comment`), and `order_changed`. At most 50 of each, with counts. |
-| `element_diff` | For each XML part whose tree differs: the `counts` of elements `added`, `removed`, `changed`, `moved` and changed in `whitespace` only, and their paths (`/office:document-content/office:body/office:drawing/draw:page[2]/draw:custom-shape[7]`), each change with the names of its `attributes` and whether its `text` changed. Empty in a clean round trip. |
+| `format`, `variant` | `odg`, and `odg` or `otg`. |
+| `opened`, `refusal` | `false` with the class when the package is refused, such as `not_zip`, `not_a_drawing` or `encrypted_package`. The status is 0. |
+| `read`, `saved_read` | The package read and the one written: their files, folders and manifest rows, whether they are signed or hold macros, and their warnings by class. |
+| `saved`, `save_error`, `out_bytes` | Whether `--out` was written, else why. |
+| `file_identical` | The file written is the file read, byte for byte. It is false exactly when one of the next three fields says the copy mended the archive. |
+| `bytes_dropped` | The bytes outside every entry that the copy leaves out, by reason, such as `unannounced` or `descriptor_form`. |
+| `headers_rewritten` | The entries copied under headers written again from their directory rows, because the local header disagreed. |
+| `rows_reordered` | The directory listed the entries in another order than they lie in the file. |
+| `parts_identical`, `parts` | Whether every file of one package is in the other with the same bytes, and the parts that differ, by kind. |
+| `element_diff` | For each XML part whose tree differs, the elements added, removed, changed and moved, by path. |
 
-What may cross: **no name a person chose**. A part is named only when the format fixes its name (`mimetype`, `content.xml`, `styles.xml`, `meta.xml`, `settings.xml`, `manifest.rdf`, `META-INF/manifest.xml`, `META-INF/documentsignatures.xml`, `Thumbnails/thumbnail.png`, `Configurations2/`), and is otherwise told by its role: `picture` (under `Pictures/`), `object` (`Object …/`, `ObjectReplacements/`), `macro` (`Basic/`, `Scripts/`), `signature` (another signature file under `META-INF/`) or `a part`. An element or an attribute is named only from a fixed vocabulary, resolved by its namespace URI and never by the prefix the file wrote: the names the project's ODF specs record, under each ODF namespace's own prefix (`draw:custom-shape`, `svg:x`; `<d:rect>` with `d` bound to the drawing namespace shows as `draw:rect`). Anything else, `<draw:MyPassword>` included, is `(unlisted)`. A place among siblings is a number. No text, value or message is in the line.
+A part is named only when the format fixes its name, such as `content.xml`, and is otherwise told by its role. A flat `.fodg` is read and written back through the flat writer with nothing edited, and the line has `form: "flat"`. A clean round trip has `parts_identical` and `file_identical` true and no changed element.
 
-**A flat drawing** (`.fodg`) is told by its content (an XML document whose root is the office namespace's `document`), not by its name, and is read with the `odg` crate's own reader: the line has `format: "odg"`, `form: "flat"`, `opened`, `variant` and `read` (`reads_back`, `form`, `pages`, `has_macros`, `linked_pictures`, `warning_count` and the class of each kind of warning), and then the file written again through the flat writer with nothing edited, which is the file's own bytes: `saved: true`, `file_identical` (true), `out_bytes` and `saved_read`. `--out` must be a `.fodg`: another name is `"save_error": {"error": "other_type", "want": "fodg"}` and nothing is written, since a flat file is not turned into a package. `--move` says `{"error": "not_supported"}` as it does for a package, and the unedited round trip is made all the same. A flat file that is refused is a report with `opened: false` and the class of the refusal (`xml_entity_refused` for a DOCTYPE, `xml_too_complex`, `xml_malformed` and the rest of the reader's), where a package reader said `not_zip`; no word of the file is in the line.
-
-A clean round trip of an `.odg`: `parts_identical` and `file_identical` true, `element_diff.parts_changed` 0, `saved_read` as `read`. A round trip whose `file_identical` is false with `parts_identical` true, and one of `bytes_dropped`, `headers_rewritten` and `rows_reordered` saying why, is the copy mending the archive and not a finding; `file_identical` false with none of the three saying anything would be one. To see which elements an edit of the drawing changed, open the `.odg` with `run`, edit and save it, and compare the two files with `compare`.
-
-### `--via diacraft`: the trip through `.diacraft`
+### Through `.diacraft`
 
 ```
 $ diacraft-cli roundtrip drawing.vsdx --out visit.vsdx --via diacraft --edit retext
 {"content":{"class":null,"compared":true,"count":1,"differences":[{"found":"element","part":"/…/pages/page1.xml","path":"/PageContents[0]/Shapes[0]/Shape[0]/Text[0]"}],"expected":[{"found":"text","part":"/docProps/core.xml","path":"/coreProperties[0]/modified[2]/#text[0]","what":"save_time"}],"same":false},"diacraft":{"bytes":6287},"edit":{"kind":"retext","page":1,"shape":1},"format":"vsdx","input":{"bytes":7111,"sha256":"..."},"model":{"differ":[],"differ_count":0,"same":true},"opened":true,"output":{"bytes":7129,"sha256":"..."},"refusal":null,"variant":"vsdx","via":"diacraft"}
 ```
 
-The same file with no edit: `"content":{"class":null,"compared":true,"count":0,"differences":[],"expected":[{"found":"text","part":"/docProps/core.xml","path":"/coreProperties[0]/modified[2]/#text[0]","what":"save_time"}],"same":true}`. Every Save As writes the save time, edited or not (`editing-commands.md`), so the trip names that one difference in `expected` and does not count it: `docProps/core.xml`'s `modified` (for an OpenDocument drawing `meta.xml`'s `dc:date`, or the new `meta.xml` of one that had none, when it says nothing else). Any other difference is in `differences` and counted, and `same` is then `false`. `compare --content` leaves out the same difference and no other (the owner's ruling Q-SMOKESAVETIME (a), 2026-12-09), told in `expected` the same way: two saves of one drawing a second apart are the same content, which the smoke test of a download (`packaging/smoke.sh`, "convert .vsdx to .diacraft and back") relies on. It is oriented as the trip is, the second file being the one a Save As wrote: a time that the second file lacks, or an element of the time changed beside its text, is counted.
+With `--via diacraft`, a VSDX package or an OpenDocument drawing makes the trip through DiaCraft's own format, in the engine and in two sessions:
 
-The instrument of the visits of many files (the native format design's section 10). A VSDX package or an OpenDocument drawing (`.odg`, `.fodg`) makes the trip that section 5 is about, **in the engine and not beside it**, in two sessions so that nothing the first one kept reaches the second:
+1. `file.open` the input, a template as the file itself;
+2. with `--edit KIND` or `--move DX,DY`, make the salted edit of the table below;
+3. `file.save_as` a `.diacraft` file of the input's kind in a scratch folder of the run, which is removed when the run ends;
+4. `file.open` that file in a second session;
+5. `file.save_as` the output, `--out`, in the format the input came in, and compare the content of the input and the output.
 
-1. `file.open` the input (a template as the file itself, `edit_template: true`);
-2. with `--edit KIND` or `--move DX,DY`, the salted edit of the table below;
-3. `file.save_as` a `.diacraft` in a scratch folder of this run (a stencil as `.diacraft-stencil`, a template as `.diacraft-template`, any other as `.diacraft`), which is removed when the run ends, whatever ended it: a folder of the system's temporary place (`TMPDIR`) that was not there before, with a mode only the run can use;
-4. `file.open` that file in a new session;
-5. `file.save_as` the output, `--out`, in the format the input came in, and the **content check** (the design's 4.3; `diacraft_vsdx::compare_content` for a VSDX package and `diacraft_odg::compare_content` for an `.odg`, a flat file compared with a package once it is split the way the reader splits it) of the input and the output.
+`--out` must end in a type of the input's format, and is never the input. A `.diacraft` input, a file of a format the engine only imports (draw.io, SVG, a graph and the like), a name of another format and the input as the output are status 1 with words. `--edit` goes only with `--via`, and `--edit` with `--move` is status 2.
 
-`--out` must end in a type of the input's format (`.vsdx`, `.vsdm`, `.vssx`, `.vssm`, `.vstx` or `.vstm` for a VSDX package; `.odg` for an OpenDocument drawing, `.otg` for an OpenDocument template, which the trip saves back as a template: the kind comes from the name, and a template written under an `.odg` name would be a drawing, which the content check counts as a difference no save made), and is never the input: a name of another format, a `.diacraft` input (it has made the trip) and the input itself as the output are status 1 with words, before anything is made. `--edit` is only for `--via`, and `--edit` with `--move` is status 2 (`--move DX,DY` with `--via` is the move edit with a delta of your own).
-
-**The salted edits** (plan ruling NP13). Each acts on the first top-level shape of the first page that has one, as `--move` picks it, by one engine command with fixed numbers, so the same file gets the same edit on every run and machine:
+Each salted edit acts on the first top-level shape of the first page that has one, with fixed numbers, so the same file gets the same edit on every run:
 
 | `--edit` | Command |
 |---|---|
 | `cell` | `shape.format {weight: 1.23}` |
 | `move` | `shape.move {dx: 0.125, dy: 0.125}` |
 | `retext` | `shape.set_text {text: "salt"}` |
-| `delete` | `shape.delete`, which takes along the connectors glued to the shape |
-| `add` | `shape.drop {master: "rectangle"}` at the centre of the page (of the first page that has a shape, else the first page) |
-
-**The line is one shape every time.** It is the plan's `{via, input, diacraft, output, edit, content, model}` and the fields a reader needs to tell a trip that finished from one that did not:
+| `delete` | `shape.delete`, which takes the glued connectors along |
+| `add` | `shape.drop {master: "rectangle"}` at the centre of the page |
 
 | Field | What it says |
 |---|---|
-| `via`, `format` | `diacraft`, and `vsdx` or `odg`: the format the input came in. |
-| `input` | `{sha256, bytes}` of the file read. |
-| `opened`, `variant` | Whether the engine opened the input, and its type as `file.status` says (`vsdx`, `vssx`, `vstx`, `odg`...; `null` before it opened). |
-| `edit` | `null` with no edit. Else `{kind, page, shape}` (a `move` also has `dx`, `dy`; an `add` names the new shape's `ID`), or `{kind, error}` when no edit could be made (`no_shape`: the file has no shape on any page to edit, for every kind but `add`) or `{kind, page, shape, error}` with the kind of engine error. |
-| `diacraft` | `null` until the `.diacraft` file was made, then `{bytes}`: its size. |
-| `output` | `null` until the output was made, then `{sha256, bytes}`. |
-| `content` | `{compared, same, count, differences, expected, class}`; `expected` is the time of the Save As (above), which `count`, `differences` and `same` leave out. **`same` is `true` or `false` only when the check was made** (`compared: true`); `count` is exact and `differences` are the first 200, each `{part, path, found}`: the part (a name that is package structure, else its role: `a part`, `picture`...), a path of element names and positions from the root (`/PageContents[0]/Shapes[0]/Shape[0]/Cell#1/@V`: no value and no name a person chose) and the kind (`missing_part`, `extra_part`, `bytes`, `element`, `attribute`, `value`, `text`, `instruction`, `order`). When the check was not made, `compared` is `false`, `same` and `count` are `null` and `differences` is empty; `class` is then the class of the check's own refusal (`xml_too_complex`, `package_too_large`...) or `null` when a leg ended the trip before it. |
-| `model` | `{same}`: whether the file written reads back as the drawing that was saved as `.diacraft` (the first session's model, after the edit, but for what a save writes of its own: the relationship ids and part names, and the file's bookkeeping in the slot of a page or master that held none, since a master a new shape brought has no part until a file is written; a slot that held something must come back equal), with `differ` and `differ_count` (`page 1`, `styles`...); `same` is `null` when the trip did not get so far, and `class` says why when the file written cannot be read. When the trip ends in a VSDX stencil, the check derives a missing master `Prompt` from the same single-shape description or master name available before writing. With neither value it expects the attribute to stay absent. An existing prompt, including an empty one, must match exactly. The `content` check still reports changes in the package. |
-| `refusal` | `null` when every leg was made. Else `{leg, error, problem, words}`: the leg the engine refused or could not make (`open`, `edit`, `save_diacraft`, `open_diacraft`, `save_back`), the kind of engine error (`cannot_open`, `failed`, `bad_params`, `disabled`, `no_shape`...), the kind of trouble opening was (`problem`, for `cannot_open`) and the engine's own words, which are the words `file.open` and `file.save_as` give a person: they carry no text of the file and no path, and a bug (`internal`) has none. |
+| `via`, `format` | `diacraft`, and `vsdx` or `odg`. |
+| `input`, `output` | The hash and the size of each file; `output` is `null` until it was made. |
+| `opened`, `variant` | Whether the engine opened the input, and its type. |
+| `edit` | `null` with no edit, else the kind, page and shape, or an error such as `no_shape`. |
+| `diacraft` | The size of the `.diacraft` file, or `null` until it was made. |
+| `content` | The content check: `compared`, `same`, `count` and the first 200 `differences`, each a part, a path of element names and a kind. The time of the Save As is in `expected` and is not counted. |
+| `model` | Whether the file written reads back as the drawing saved as `.diacraft`, and what differs. |
+| `refusal` | `null` when every leg was made. Else the leg refused, such as `open` or `save_back`, the kind of error and the engine's words. |
 
-**A trip that did not finish never says same.** A leg the engine refuses ends the visit with `refusal` in the line, status 0, the legs before it made (`diacraft` is there when the `.diacraft` file was) and `content.same` and `model.same` `null`: a harness that counts `same` true counts it as a failure, and one that counts `same` false does not count it as a difference. **Today** a VSDX package makes the whole trip, a stencil and a template in their own `.diacraft` types (a `.diacraft` drawing is saved as a VSDX type from the model alone), and an `.odg` drawing makes the whole trip too (the first leg, `save_diacraft`, and the last, `save_back`, wired the `.odg` model writer), the content check of its input and output being `diacraft_odg::compare_content`: a hand-built `.odg` of another program is not the same content, where the model writer writes what the other program wrote otherwise (the check counts the version attributes, the generator, an empty settings part and the names of automatic styles as the same content; a shape is written as it was read), and the differences are listed. A file that does not open is a report with `refusal.leg: "open"` and the engine's words; a scratch folder that cannot be made, a file written that cannot be read back and a mistake in the line are status 1 (messages on standard error) or 2.
-
-What may cross to a person who must not see the file is what the plain round trip lets cross (the hash, the sizes, the counts, a part's name when it is package structure, and the check's paths and kinds), and the engine's words of a refusal; the content of the file, a formula, a value, a text and a name a person made up are not in the line (`apps/diacraft-cli/tests/it/roundtrip_diacraft.rs` looks for the names of the files it builds in every line).
+**A trip that did not finish never says `same`.** A refused leg ends the trip with `refusal` in the line and status 0, and `content.same` and `model.same` are `null`. A scratch folder that cannot be made and a file written that cannot be read back are status 1. The line holds what the plain round trip lets through, and the engine's words of a refusal.
 
 ## `compare`
 
@@ -661,77 +483,59 @@ $ diacraft-cli compare before.odg after.odg
 {"element_diff":{"parts":[{"changed":[{"attribute_count":1,"attributes":["svg:x"],"path":"/office:document-content/office:body/office:drawing/draw:page/draw:rect[2]","reordered":false,"text":false}],"counts":{...},"part":"content.xml",...}],"parts_changed":1},"first":{"opened":true,"read":{...},"sha256":"...",...},"format":"odg","parts":{...},"parts_identical":false,"second":{...}}
 ```
 
-Compares two OpenDocument drawings, so that a harness can plant a difference of its own, an attribute changed or an element moved, and see it named. Each file is read as `roundtrip` reads it (`first` and `second`: `sha256`, `bytes`, `opened` or `refusal.class`, `variant`, `read`). When both open they are compared once (`diff_packages`): `parts_identical`, `parts` and `element_diff`, exactly as in the round trip's line above, with its rules for what may cross. A flat drawing (`.fodg`) is read in the same way (`first` or `second` has `form: "flat"`), and it has no parts: with a flat drawing on either side `parts` is `{"comparable": false, "class": "flat_not_compared"}` and there is no `parts_identical` and no `element_diff`. A file that does not open is a report with its class and no comparison, and the exit status is 0; a file that cannot be read from disk is status 1; anything but two files on the line is status 2. Nothing is written.
+Compares two OpenDocument drawings part by part and element by element, as `roundtrip` does, so that a harness can plant a difference and see it named. Each file has its `sha256`, `bytes`, `opened` or refusal class, `variant` and `read`. A flat `.fodg` on either side has no parts to compare, and `parts` says `flat_not_compared`. A file that does not open gives its class and status 0; a file that cannot be read from disk is status 1. Nothing is written.
 
-### `compare --content`: the same content
+### `compare --content`
 
 ```
 $ diacraft-cli compare --content before.vsdx after.vsdx
 {"content":{"class":null,"compared":true,"count":3,"differences":[{"found":"value","part":"/…/pages/page1.xml","path":"/PageContents[0]/Shapes[0]/Shape[0]/Cell#0/@V"},...],"same":false},"first":{"bytes":7111,"sha256":"..."},"format":"vsdx","second":{"bytes":7110,"sha256":"..."}}
 ```
 
-The content check of the design's section 4.3 on two files of one format, a VSDX package (any of the six types; part names compared as OPC compares them, spacing, attribute order, prefixes, comments and the way the zip is made ignored, a sheet's cells as a set by name) or an OpenDocument drawing (a flat one compared with a package). For a VSDX package three things say nothing and are the same (`docs/diacraft-format.md` 4.4): an empty `Colors`, `FaceNames`, `StyleSheets`, `DocumentSheet`, `Connects` or `Shapes` and an absent one, each only under its own parent (the document part's root, a page's or a master's root, a group's `Shape`), a relationships part on one side only that holds no row and none, and a shape's `Section`, `Text` and `ForeignData` children in any order among themselves (the sections keep their own order); a container or a relationships part that holds anything, an empty container under another parent, a part of any other name whatever its root holds, and every other child's place, still differ. Three more say nothing (`docs/diacraft-format.md` 4.4): **a relationship row that the format implies and the other package lacks**, a page's `master` row to the part of a master that a shape of the page names by its `Master` and its `page` row to the part of its `BackPage`, when the other package has no row of that type to that part and none of that `Id`; **a part's content type given where it had none** (a part with no type in one package and one in the other, a property part typed as the drawing in one and as its own kind in the other, and an `Override` for a relationships part against the `Default` for `rels`); and **a `Row` with no `IX`** against the same row whose `IX` is the count of the rows before it in its section (the rows of a section keyed by name keep an absent `IX` absent). A row for a master no shape uses, a row with another target, another `Id` or another type, two different types for a part that has one in both, a `Default` against an `Override` for a part typed in both, a row for no part, an `IX` that disagrees with the row's place, and a part that holds only an empty root of another name (a dropped unknown part) still differ. For an OpenDocument package these say nothing and are the same (`docs/diacraft-format.md` 4.5): **`office:version` and `manifest:version`**, wherever they stand; **an empty `settings.xml` or `meta.xml`** and none (a `meta.xml` that holds only a generator is one), and an empty `office:settings` under the root of a flat file and none; **the generator of `office:meta` and the order of its fields** (the copies of one field in the order written); **the manifest's rows in any order** and **a row that only says what an entry says** (a row for an entry only its package holds, a plain folder row that files stand under, and the row of the folder `DiaCraft/`); and **the names of automatic styles**: two automatic styles are the same when their content is (copies of one style count as one, and a reference from one automatic style to another is resolved to the content, a circle and a chain of more than 64 compared as written), a shape that names one must name its match, a style whose property changed is one difference in that style, and a common style's name is kept. **DiaCraft's own carrier counts as nothing when only the second file has it**: its entries under `DiaCraft/`, their manifest rows, and its attributes and elements; what the first file held is compared as written, so **the first file is the one the drawing came from** and `compare --content B A` need not give the count of `compare --content A B` for a file that has such markup. `meta:user-defined` fields added, `dc:creator` or `meta:initial-creator` taken out, `meta:creation-date` added, `meta:print-date` taken out, a layer set added where the source had none, a folder row typed as a kind, DiaCraft's own markup and every other difference still count. It does not open them as drawings: the check reads the packages. The line is `{format, first: {sha256, bytes}, second: {sha256, bytes}, content}` with `content` as the trip's line above: `same`, the exact `count` and the first 200 `differences` by part, path and kind. A file that is not a package is a report with `content.compared: false` and the reader's class, status 0. **The time of the second file's save** is left out and told in `expected` (`{"what":"save_time",...}`, as in a trip's line; always present, `[]` where nothing was left out). **Two files of different formats** (`vsdx` and `odg`) are refused in words, status 1 and no line, and so is **a `.diacraft` file**, which has no content check of its own (its content is the model: compare the files it came from, or the files a trip through it wrote); a file that cannot be read from disk is status 1; anything but two files and `--content` once is status 2. **One place is one difference, however much it differs**: a value that differs, an attribute or an element on one side only and a part on one side only are each one difference, so a change planted on a place the check already counts against the source (a value the trip wrote otherwise, inside an element or a style only one file has) does not raise the count, and against the file it was planted in it is one. `compare` without `--content` is as it was. **The children of an element that are not keyed are set side by side by what they are, and not by place** (`docs/diacraft-format.md` 4.3): an element the second file has and the first lacks, or the other way, is one difference and every sibling after it is still compared in depth with its own (a difference planted deep inside a later sibling is counted and found where it is); the same children in another order are one `order` and what is inside them is still found; and a manifest that begins with a DOCTYPE that holds only an external id (an old OpenOffice.org writer's) is read as one that has none.
+The content check of two files of one format: two VSDX packages, or two OpenDocument drawings, a flat one against a package. Spacing, attribute order, prefixes, comments and the way the archive is made are ignored, and a sheet's cells compare as a set. A few forms that say nothing are the same, such as an empty element against none; [the format page](diacraft-format.md), sections 4.4 and 4.5, lists them. The line has `content` as the `--via diacraft` trip has it.
 
-### `compare --changes`: what changed between two drawings
+### `compare --changes`
 
 ```
 $ diacraft-cli compare --changes older.vsdx newer.odg
 {"counts":{"data":1,"moved":1,"page_renamed":1,"shape_added":1,"shape_removed":1,"text":1},"cut":false,"items":[{"kind":"page_renamed","page":{"id":1,"name":"Flow"},"words":"Page Flow · Name: was Page-1, now Flow","item":"Name","was":"Page-1","now":"Flow"},...],"notes":[],"other":{"name":"older.vsdx","pages":1,"shapes":3},"same":false,"this":{"name":"newer.odg","pages":1,"shapes":3},"this_is":"newer","total":6}
 ```
 
-The two files are drawings of **any type** that `file.open` reads (the six VSDX types, `.diacraft` and its two other types, `.odg`, `.otg`, `.fodg`, `.drawio`), OLDER first and NEWER second. The line is the answer of the engine's `drawing.compare` query with NEWER as the drawing on view
-and OLDER as the other (`docs/editing-commands.md`, "Compare Drawings"): `{this, other, this_is, same, total, counts, items, cut, notes}`, each item a change with its `kind`, its `words`, its page and shape, and the values it `was` and `now` is. **Unlike the harness forms of `compare` above, this
-line carries the files' own texts, names and values**: these are a person's own files, and the command is for reading what changed in them. Neither file is changed. The status is 0 when both files open, whether or not they differ (`same` says so), 1 when a file cannot be read or does not open
-(words on standard error and no line), and 2 for a mistake in the line: one file or three, `--changes` with `--content`, `--changes` given twice, or a `--results` that goes without `--changes`, ends in anything but `.csv` or is given twice. The command has no roots, as `compare` has none: it reads the paths typed.
+Two drawings of any type `file.open` reads, OLDER first and NEWER second. The line is the answer of the engine's `drawing.compare` with NEWER as the drawing on view: each change with its kind, its words, its page and shape, and the values it was and is. **This line carries the files' own texts, names and values**, because the command is for reading what changed in a person's own files. Neither file is changed.
 
-**`--results FILE.csv`** also writes the listed items to that file as CSV (of `docs/editing-commands.md`): UTF-8 with a byte order mark, the header `Page,Shape ID,Shape name,Shape text,Kind,Item,Was,Now`, one record for each item in the order of the line, `Was` the OLDER file's value and `Now` the NEWER one's. The file is written whole or not at all (a temporary file in its folder, then a rename), never through a link, and the line is as it is without the option, but for a note in `notes` that says the file was saved. A name that cannot be written (no such folder, a folder, a link, a full disk) is status 1, with words on standard error, no line and no file.
+`--results FILE.csv` also writes the changes to a CSV file: UTF-8 with a byte order mark, the header `Page,Shape ID,Shape name,Shape text,Kind,Item,Was,Now`, and one record for each change. It is written whole or not at all, never through a link.
 
-## The log
+The status is 0 when both files open, whether or not they differ, and 1 when a file cannot be read or opened. A mistake in the line is status 2: one file or three, `--changes` with `--content`, or a `--results` that is not a `.csv` name or goes without `--changes`. [Compare Drawings](commands/review.md#compare-drawings), on the review commands' page, says more.
 
-Log records are written to standard error, one line each. `RUST_LOG` sets the level: `off`, `error`, `warn` (the default),
-`info`, `debug` or `trace`; anything else is reported and `warn` is used. Text a client sent that a record repeats is
-escaped first, so that a control character in it does not reach a terminal.
+## Other input types
 
-## Times
+`convert` and `export` take these types too, by their extension or their bytes. The line's `in` names the type, and `imported` counts by class what the open approximated or left out, with no text of the file (the names of draw.io's shape libraries, which the app's answer holds, are left out too). `convert` also says each class in a sentence on standard error. A refused file is status 1, with words.
 
-When `SOURCE_DATE_EPOCH` is set to a whole number of seconds, the times written into a drawing come from it, so the same commands give the same file; unset or not a valid number, the system's clock is read as before.
+| Type | Input | What it gives |
+|---|---|---|
+| draw.io | `.drawio`, `.dio`, `.xml`, `.drawio.svg` and `.drawio.png` | An untitled drawing. A library shape opens as a DiaCraft master, or as a rectangle. [Opening a draw.io file](commands/file.md#opening-a-drawio-file) says more. |
+| SVG | `.svg` and `.svgz` | An untitled drawing that holds the SVG as one picture. An SVG that DiaCraft keeps but does not draw shows as a placeholder, and `imported` counts it (`svg_picture_placeholder`). |
+| Legacy XML | `.vdx`, `.vsx` and `.vtx` | An untitled drawing or stencil. `report` reads them too. `roundtrip` does not take them, because no type writes them. |
+| Scene JSON | Excalidraw scenes and their saved clipboard | An untitled drawing of editable shapes, groups, connected labels, freehand and pictures. [The mapping](scene-json-import.md) lists what differs. |
+| Graphviz DOT | `.dot` and `.gv` | Editable shapes and glued connectors, laid out when the file gives no layout. |
+| GraphML | `.graphml` | Editable shapes, containers and glued connectors, with the graph's data as Shape Data. A compressed `.graphmlz` file is refused. |
+| BPMN 2.0 | `.bpmn` | BPMN shapes, pools and glued connectors, with a page for each diagram. |
+| Mermaid flowcharts | `.mmd` and `.mermaid` | Editable shapes and glued connectors, laid out in the direction the text asks for. |
+
+No type writes DOT, GraphML, BPMN or Mermaid. **An Excalidraw scene is written** by `convert` and `export` from any drawing but a stencil. `--out x.excalidraw` is one page, the first unless `--page` names another. `--out x.excalidraw.png` or `x.excalidraw.svg` is the picture of that page with the scene inside it, and takes the picture's options. What the file could not keep is said on standard error, one sentence to a line ([Excalidraw scenes](file-format-parity.md#excalidraw-scenes)).
 
 ## The settings
 
-`run` and `mcp` (a session of this process: `mcp --headless`, and `mcp` when it fell back to a headless session; not `--connect`, which drives the window's session and its settings) open the person's settings, `config.toml` and the dictionaries and AutoCorrect lists beside it, as the window does. What a command changes of them is saved as it is made (`diacraft_engine::prefs`; `docs/development.md`, "The person's settings"). A new drawing is made in the first editing language (`[language] editing`). They share one file with the window: the command line holds the engine's sections (`[proofing]`, `[autocorrect]`, `[language]`, `[themes]`) and keeps the window's own keys, and a key it does not know, as they are. The other commands (`commands`, `oracle`, `export`, `convert`, `roundtrip`, `compare`) read and write no settings.
+`run` and `mcp` in a session of this process open the person's settings, `config.toml`, and the dictionaries and AutoCorrect lists beside it, as the window does. `mcp --connect` uses the window's settings. What a command changes of them is saved as it is made. A drawing is made in the first editing language. The other commands read and write no settings.
 
-- `DIACRAFT_NO_PREFS` set to anything, the empty text too: nothing is read or written; what a run changes is kept in memory until it ends. **A script or an agent that must not touch the person's settings sets it.**
-- `DIACRAFT_CONFIG_DIR`: the folder of the settings in place of the platform's (`~/.config/diacraft` on Linux, `~/Library/Application Support/diacraft` on macOS, `%APPDATA%\diacraft` on Windows). Set but empty it does what `DIACRAFT_NO_PREFS` does.
-- What is wrong with the settings (a file that is broken, too big, not text or from a newer build, a folder that cannot be written) is said once on standard error, one `diacraft-cli: ...` line each, and the command goes on with the defaults or the file's values. A file that cannot be saved is said at the end. Standard output is not touched.
+- `DIACRAFT_NO_PREFS`, set to anything, even empty: nothing is read or written, and what a run changes is kept in memory until it ends. **A script or an agent that must not touch the person's settings sets it.**
+- `DIACRAFT_CONFIG_DIR`: the folder of the settings in place of the platform's, which is `~/.config/diacraft` on Linux, `~/Library/Application Support/diacraft` on macOS and `%APPDATA%\diacraft` on Windows. Set but empty, it does what `DIACRAFT_NO_PREFS` does.
+- A problem with the settings, such as a broken file or a folder that cannot be written, is said once on standard error. The command goes on with the defaults or the file's values, and standard output is not touched.
 
-## Scene JSON imports
+## The log
 
-**A legacy XML drawing, stencil or template** (`.vdx`, `.vsx` and `.vtx`). `run --cmd file.open` opens one as a new drawing or a new stencil ([Legacy XML drawings](editing-commands.md#legacy-xml-drawings)). `convert` saves it as any type its kind is saved as, or draws it as a picture, and `export` and `report` read it too. `in` is `vdx`, `vsx` or `vtx`. `convert` and `export` say what was left out in `imported`: each class and its count, and no text of the file. `roundtrip` does not take one, since nothing writes the three types.
+Log records go to standard error, one line each. `RUST_LOG` sets the level: `off`, `error`, `warn` (the default), `info`, `debug` or `trace`. Any other value is reported, and `warn` is used. Text from a client that a record repeats is escaped first, so a control character in it cannot reach a terminal.
 
-**A scene JSON file**. The existing `file.open` command also reads supported scene and saved clipboard JSON by their contents. It opens a new drawing with `file.variant: "excalidraw"`, `file.form: "scene"` or `"clipboard"` and `file.new_from_import: true`. The shared `imported` report lists counted approximations. Save As writes a native drawing, or a scene when the name ends in `.excalidraw`; the source has no save baseline. Automation read and write roots apply as they do to every other drawing.
+## Times
 
-`convert` accepts this input for `.diacraft`, `.vsdx` and `.odg` output and for PNG, SVG and PDF. `export` draws it through the same finished model. Conversion reports `in: "excalidraw"`; both commands keep the scene import report in `imported`, including when the output is a picture. The output cannot replace the input itself. Scene geometry, groups, connected paths/labels, freehand and supported embedded PNG/JPEG pictures use native editable content; [the mapping](scene-json-import.md) lists counted frame/appearance differences and resource limits.
-
-**An Excalidraw scene is written** by `convert` and by `export`, from any drawing but a stencil: `--out x.excalidraw` is one page (`--page N`, the first when left out), and `--out x.excalidraw.png` or `x.excalidraw.svg` the picture of that page with the scene inside it, which takes the picture's options (`--dpi`, `--text`, `--transparent`). The line is the answer of `file.export`, and the sentences of what the file could not keep follow on standard error, one a line ([Excalidraw scenes](file-format-parity.md#excalidraw-scenes)).
-
-## DOT graphs
-
-`convert` and `export` take a Graphviz DOT file whose name ends in `.dot` or `.gv`. `diacraft-cli convert graph.dot --out graph.diacraft` keeps the graph as editable shapes and glued connectors; `diacraft-cli export graph.gv --out graph.svg` draws it. The line's `in` says `dot`, and `imported` counts what was approximated or left out; `convert` also says each in a sentence on standard error. A graph the file gives no layout is laid out first. A file that is refused exits with 1 and names its line.
-
-DOT is input only: no `--out` type writes it.
-
-## GraphML graphs
-
-`convert` and `export` take a GraphML file, such as one yEd writes, whose name ends in `.graphml`. `diacraft-cli convert graph.graphml --out graph.diacraft` keeps the graph as editable shapes, containers and glued connectors, with its data as Shape Data; `diacraft-cli export graph.graphml --out graph.svg` draws it. The line's `in` says `graphml`, and `imported` counts what was approximated or left out by class, with no text of the file; `convert` also says each in a sentence on standard error. A graph the file gives no layout is laid out first. A file that is refused exits with 1, and so does a compressed `.graphmlz` file. No command writes GraphML.
-
-## BPMN models
-
-`convert` and `export` take a BPMN 2.0 model whose name ends in `.bpmn`. `diacraft-cli convert order.bpmn --out order.diacraft` keeps the model as editable BPMN shapes, pools and glued connectors; `diacraft-cli export order.bpmn --out order.svg` draws it. The line's `in` says `bpmn`, and `imported` counts what was approximated or left out; `convert` also says each in a sentence on standard error. Each diagram of the file is a page. A model with no diagram is laid out first. A file that is refused exits with 1 and says why.
-
-BPMN is input only: no `--out` type writes it.
-
-## Mermaid flowcharts
-
-`convert` and `export` take a Mermaid flowchart whose name ends in `.mmd` or `.mermaid`. `diacraft-cli convert flow.mmd --out flow.diacraft` keeps it as editable shapes and glued connectors; `diacraft-cli export flow.mmd --out flow.svg` draws it. The line's `in` says `mermaid`, and `imported` counts what was approximated or left out; `convert` also says each in a sentence on standard error. The drawing is laid out in the direction the text asks for. A text that is refused exits with 1 and says why, with the line for a mistake in the syntax.
-
-Mermaid is input only: no `--out` type writes it.
+When `SOURCE_DATE_EPOCH` is a whole number of seconds, the times written into a drawing come from it, so the same commands give the same file. Otherwise the system's clock is read.

@@ -1,15 +1,15 @@
 //! A connector glued to a connection point of a shape that was flipped or turned leaves the point in the direction the point
 //! faces, and goes round the shape it is glued to, by the shorter way, and not through it.
 //!
-//! The screenshot that raised it (the second slice's 12): a flowchart shape was flipped (Ctrl+H), the flip moved the connection point the
-//! connector was glued to from one side of the shape to the other, and the route's fixed detour ("above or to the right") carried the line across
-//! the shape. These tests use the built-in masters, the flips and turns the commands make, and the connection points' own directions.
+//! A flowchart shape flipped (Ctrl+H) has the connection point the connector is glued to moved from one side of the shape to the other, and the
+//! route's fixed detour ("above or to the right") would carry the line across the shape. These tests use the built-in masters, the flips and turns
+//! the commands make, and the connection points' own directions.
 
 use diacraft_doc::Document;
 use diacraft_engine::draw::{connection_points, shape_corners};
 use serde_json::json;
 
-use crate::edit::{doc, drop_shape, id_of, route};
+use crate::draw::shapes::edit::{doc, drop_shape, id_of, route};
 use crate::{blank_session, check_session, run};
 
 type P = (f64, f64);

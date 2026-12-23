@@ -1,3 +1,4 @@
+//! Which kind of document an id names.
 
 /// Which kind of document an id names.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

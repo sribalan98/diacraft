@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use diacraft_doc::{Document, Shape};
+use diacraft_doc::{Document, Owner, Shape, ShapeRef};
 
 use crate::stencil::{builtin_stencil, stencil_of_guid};
 
@@ -72,6 +72,9 @@ pub(crate) const DIMENSIONS: [&str; 2] = ["walls-shell-structure.controller-dime
 
 /// The stencils that hold the masters above: a drawing master of any other stencil is passed over at once.
 const STENCILS: [&str; 5] = ["walls-shell-structure", "walls-doors-windows", "electrical-telecom", "space-plan-resources", "crime-scene-indoor"];
+
+/// The cells of a shape that the walls, their outlines and the dimensions are worked out from.
+const READ: [&str; 13] = ["PinX", "PinY", "LocPinX", "LocPinY", "Angle", "FlipX", "FlipY", "Width", "Height", "BeginX", "BeginY", "EndX", "EndY"];
 
 /// What a floor-plan shape is to the behaviours of this module.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -146,22 +149,38 @@ pub(crate) fn kind_on_page(doc: &Document, page: u32, id: u32) -> Option<Kind> {
     master_kind(master)
 }
 
-/// The floor-plan shapes on the top level of a page, with their kinds, in the page's order.
-pub(crate) fn on_page<'a>(doc: &'a Document, page: u32, masters: &HashMap<u32, Kind>) -> Vec<(&'a Arc<Shape>, Kind)> {
+/// The floor-plan shapes on the top level of a page, with their places and kinds, in the page's order.
+pub(crate) fn on_page<'a>(doc: &'a Document, page: u32, masters: &HashMap<u32, Kind>) -> Vec<(ShapeRef, &'a Arc<Shape>, Kind)> {
     let Some(p) = doc.page(page) else { return Vec::new() };
-    p.shapes.iter().filter_map(|shape| kind_of(shape, masters).map(|kind| (shape, kind))).collect()
+    p.shapes
+        .iter()
+        .enumerate()
+        .filter_map(|(index, shape)| {
+            let at = ShapeRef::top(Owner::Page(page), u32::try_from(index).ok()?);
+            kind_of(shape, masters).map(|kind| (at, shape, kind))
+        })
+        .collect()
 }
 
 /// Whether an edit changed, added or took away on `page` a shape whose change changes how a wall is drawn (a wall, or a shape a wall may hold). Shapes the edit did not write are
-/// the same allocation in both drawings, so this costs a walk of the page's top level.
+/// the same allocation in both drawings, so this costs a walk of the page's top level. A shape whose text, data or colour alone changed is drawn as it was.
 pub(crate) fn page_changed(after: &Document, before: &Document, page: u32, masters: &HashMap<u32, Kind>) -> bool {
     let Some(now) = after.page(page) else { return false };
-    let Some(was) = before.page(page) else { return on_page(after, page, masters).iter().any(|(_, kind)| kind.touches_walls()) };
+    let Some(was) = before.page(page) else { return on_page(after, page, masters).iter().any(|(_, _, kind)| kind.touches_walls()) };
     if now.shapes.is_same_list_as(&was.shapes) {
         return false;
     }
     let (now, was) = (held(&now.shapes, masters), held(&was.shapes, masters));
-    now.len() != was.len() || now.iter().any(|(id, shape)| was.get(id).is_none_or(|old| !Arc::ptr_eq(old, shape)))
+    now.len() != was.len() || now.iter().any(|(id, shape)| was.get(id).is_none_or(|old| !Arc::ptr_eq(old, shape) && redrawn(old, shape, masters)))
+}
+
+/// Whether two states of a shape differ in what the walls' outlines, the dimensions and the holds are worked out from: the cells of its place, its size
+/// and its turn, and for a wall its `Geometry`, which the outline is written in.
+fn redrawn(was: &Shape, now: &Shape, masters: &HashMap<u32, Kind>) -> bool {
+    let outline = |shape: &Shape| shape.sheet.sections.iter().filter(|s| s.name.as_str() == "Geometry").cloned().collect::<Vec<_>>();
+    was.master != now.master
+        || READ.iter().any(|cell| was.sheet.cell(cell) != now.sheet.cell(cell))
+        || kind_of(now, masters) == Some(Kind::Wall) && outline(was) != outline(now)
 }
 
 /// The shapes of a list whose change changes how a wall is drawn, by their `ID`s.

@@ -1,8 +1,6 @@
 //! Unit tests of what the swimlane answers read: the work a read of a lane's label may do is the command's budget, charged for each part of the text it walks; and what a file's own
 //! cells make of a list is read once for a page read, with the reading of a frame's lists stopped at the third.
 
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
 use std::sync::Arc;
 
 use diacraft_doc::{Cell, CellAddr, CellName, RowKey, Shape, ShapeType, Text, TextPart, Value};
@@ -31,7 +29,7 @@ fn page_with_a_label_of(fields: usize) -> diacraft_doc::Document {
 
 #[test]
 fn a_label_of_a_million_field_parts_is_walked_at_a_step_for_each_part_and_no_further_than_the_cap() {
-    // The security scan's finding: the walk charged once and then visited every part that was no characters for nothing, so a label of a million fields was walked in full for 4 steps.
+    // A walk that charged once and then visited every part that was no characters for nothing would walk a label of a million fields in full for 4 steps.
     let doc = page_with_a_label_of(1_000_000);
     let p = Page::read(&doc, 1).unwrap();
     let before = p.work.left();
@@ -160,7 +158,7 @@ fn page_of(shapes: &[(u32, &str, String)]) -> diacraft_doc::Document {
 
 #[test]
 fn a_chain_of_a_hundred_thousand_containers_each_naming_the_next_as_its_list_is_read_without_walking_down_it() {
-    // The security scan's finding: a container's role followed the list it names through the role of that list, so a container naming a container naming a container... recursed
+    // A container's role followed the list it names through the role of that list, so a container naming a container naming a container... recursed
     // once for each link, and a file of such a chain overflowed the stack. A container names a list only when the shape it names is typed `List`.
     let n = 100_000_u32;
     let shapes: Vec<(u32, &str, String)> = (1..=n)

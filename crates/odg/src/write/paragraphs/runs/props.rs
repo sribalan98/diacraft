@@ -1,3 +1,9 @@
+//! What a row of the model comes to as a style: the attributes of its properties element, the faces it names, and whether it is a list's.
+
+use crate::write::paragraphs::runs::ListSpec;
+use crate::write::paragraphs::runs::Part;
+use crate::write::styling::stylemap::Op;
+
 /// What a row of the model comes to as a style: the attributes of its properties element, the faces it names, and whether it is a list's.
 #[derive(Debug, PartialEq)]
 pub(crate) struct Props {
@@ -28,3 +34,6 @@ impl Props {
     }
 }
 
+#[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/odg/src/write/paragraphs/runs/props/tests.rs"]
+mod tests;

@@ -1,3 +1,10 @@
+//! The masters a stencil lists, in order ([`Catalogue::listed`](super::Catalogue::listed)).
+
+use crate::stencil::MasterSpec;
+
+/// The masters a stencil lists, in order ([`Catalogue::listed`](super::Catalogue::listed)).
+#[derive(Clone)]
+pub(in crate::stencil) enum Listed {
     Own(std::slice::Iter<'static, MasterSpec>),
     Members(std::slice::Iter<'static, &'static MasterSpec>),
 }

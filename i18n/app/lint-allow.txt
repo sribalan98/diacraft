@@ -28,8 +28,8 @@ crates/ui-egui/src/ribbon/keytips.rs :: Level::File | Level::Page(_) => ("File",
 crates/ui-egui/src/ribbon/design.rs :: let page = self.current_page().ok_or_else(|| "no document open".to_owned())?;
 
 # A fault in the program, in English so that a bug report reads the same everywhere.
-crates/ui-egui/src/ribbon/controls.rs :: None => self.set_notice(&format!("internal error: `{}` names no Snap & Glue option; please report this bug", ctl.id)),
-crates/ui-egui/src/ribbon/controls.rs :: self.set_notice(&format!("internal error: the parameters of `{}` are not JSON ({e}); please report this bug", ctl.id));
+crates/ui-egui/src/ribbon/controls/command.rs :: None => app.set_notice(&format!("internal error: `{}` names no Snap & Glue option; please report this bug", ctl.id)),
+crates/ui-egui/src/ribbon/controls.rs :: return self.set_notice(&format!("internal error: the parameters of `{}` are not JSON ({e}); please report this bug", ctl.id));
 crates/ui-egui/src/ribbon/design.rs :: let internal = |what: &str| format!("internal error: `{}` {what}; please report this bug", ctl.id);
 crates/ui-egui/src/ribbon/design.rs :: serde_json::from_str(ctl.args).map_err(|e| internal(&format!("has parameters that are not JSON ({e})")))?
 crates/ui-egui/src/ribbon/design.rs :: let Some(map) = params.as_object_mut() else { return Err(internal("has parameters that are not an object")) };
@@ -44,7 +44,7 @@ crates/ui-egui/src/ribbon/quick_styles.rs :: painter.text(body.center(), egui::A
 # Sizes as numbers and unit symbols, which stay the same in every language, and a group name of the engine's size table.
 crates/ui-egui/src/ribbon/pickers.rs :: let dimension = if preset.group == "Metric (ISO)" || preset.group == "JIS" {
 crates/ui-egui/src/ribbon/pickers.rs :: format!("{} x {} mm", (preset.width * 25.4).round(), (preset.height * 25.4).round())
-crates/ui-egui/src/ribbon/pickers.rs :: format!("{} x {} in", crate::page_setup::number_text(preset.width), crate::page_setup::number_text(preset.height))
+crates/ui-egui/src/ribbon/pickers.rs :: format!("{} x {} in", crate::dialogs::page_setup::number_text(preset.width), crate::dialogs::page_setup::number_text(preset.height))
 
 # The JSON of an arrow pair's command, put together from its two numbers (`arrow_pairs.rs`).
 crates/ui-egui/src/ribbon/arrow_pairs.rs :: .cmd_with("format.shape", concat!("{\"begin_arrow\":", $begin, ",\"end_arrow\":", $end, "}"))

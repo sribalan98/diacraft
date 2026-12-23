@@ -1,45 +1,23 @@
-//! The system's bin, as a host gives it to the window: what **Delete file** on a recent drawing's row
-//! does. The owner chose it on 2026-11-29 as "Standard set + Delete file", described as "Also delete the file itself, with a confirmation, moving it to the system bin.",
-//! and ruled on 2026-12-03 for a bin that cannot take the file: "Warn, then allow permanent delete".
+//! The system's bin, as a host gives it to the window: what **Delete file** on a recent drawing's row does.
 //!
-//! * **The bin is the host's** ([`SystemBin`]), as the system clipboard is: the desktop app gives the window its platform's bin (`apps/diacraft/src/system_bin.rs`: the
-//!   Recycle Bin on Windows, the Trash on macOS and on Linux). **A window that was given none has no bin**, and Delete file refuses in words: a test that forgets to give
-//!   its own bin can never reach the person's, and the browser, which keeps no list of recent drawings, has none.
-//! * **It asks first** ([`DiacraftApp::ask_to_bin`]): "Move plan.vsdx to the Trash?", with the folder the file is in under it, **Move to Trash** and **Cancel**. Cancel has the
-//!   keyboard when the card appears, so Enter does not move the file, and Escape is Cancel.
-//! * **A bin that cannot take the file is asked about again.** When the host can tell so before it moves anything ([`SystemBin::cannot_take`]), a second question names the
-//!   file, its folder and why, says that the file will be deleted permanently, and has **Delete permanently** and **Cancel**, Cancel by default. Only its yes deletes
-//!   ([`SystemBin::delete_permanently`]).
-//! * **A host that does not trust its bin keeps a safety copy** (the owner's ruling of 2026-12-03, Windows). The status bar says where the copy is as soon as it is made.
-//!   When the bin then does not show the file ([`Taken::NotShown`]), the window says so, names the place of the copy and asks whether to delete it: **Delete copy** and
-//!   **Keep copy**, Keep copy by default. Copies left over are told in one line when the window is given the bin ([`SystemBin::kept_copies`]).
-//! * **Only a person says yes to a permanent delete.** A press of Delete permanently or Delete copy that the control channel's input made deletes nothing and says so;
-//!   and once such input has reached one of those questions, its yes takes a press of the pointer on the button, not of a key, and the keyboard is given back to the
-//!   other button, so that a program cannot aim the person's Enter at the delete. There is no command for Delete file.
-//! * **The window checks before it asks and again before it moves or deletes**, and refuses in words ("plan.vsdx was not deleted: ..."), doing nothing: the file is not there
-//!   any more, a folder or something else that is not a file is at its name, the window holds that file now (it is not deleted under the drawing), another file is on its
-//!   way to the bin, or there is no bin. A move or a delete that fails is the host's refusal, in its words, and never leads to the second question.
-//! * **The work runs on a thread of its own** ([`DiacraftApp::run_in_background`]): a bin on a network share may take its time, and the window is never held. Its answer is
-//!   taken before a frame ([`DiacraftApp::advance_bin`]), and the thread asks for that frame when it answers, so the words come with no input from the person.
-//! * **A move that does not answer is told**. Measured on Windows (2026-12-04): a drawing larger than the Recycle Bin may hold stayed where it was, with its
-//!   safety copy and no words, because the system's call waited on a question of its own that the person did not see (`apps/diacraft/src/system_bin.rs` says why). So
-//!   the safety copy's line is said on the page of the list too, which covers the status bar while the File view is open, and once a move has gone
-//!   [`UNANSWERED_AFTER`] of the window's time (`clock.rs`) with no answer, the page and the status bar say that the bin has not answered, that the system
-//!   ([`platform_system_name`]) may be asking whether to delete the file permanently, in a question that may be behind this window, and that a safety copy is kept
-//!   whatever the answer. The move goes on, and its answer, when it comes, ends it as ever (the copy removed or kept); nothing here answers or cancels the system's
-//!   question.
-//! * There is no undo step: the bin is how a person takes the file back.
+//! `docs/commands/file.md`, "Delete file", gives the questions, the checks before each step, the safety copy and the words. The bin is the
+//! host's ([`SystemBin`]), as the system clipboard is: the desktop app gives the window its platform's bin (`apps/diacraft/src/system_bin.rs`),
+//! and a window given none, a test's or the browser's, refuses Delete file in words, so a test can never reach the person's bin.
+//! The work runs on a thread of its own (`DiacraftApp::run_in_background`), as a bin on a network share may take its time, and its answer
+//! is taken before a frame (`DiacraftApp::advance_bin`). Only a person says yes to a permanent delete, and no command runs Delete file.
+//! There is no undo step: the bin is how a person takes the file back.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::Duration;
 
-use diacraft_engine::shown;
+use diacraft_engine::{file_access, shown};
 use egui::{Context, Id, Key, Modifiers, vec2};
 
 use crate::app::DiacraftApp;
-use crate::theme::{self, Tokens, size};
+use crate::files::file_open::name_of;
+use crate::window::theme::{self, Tokens, size};
 
 /// The longest a name or a folder is shown in the question and the words about the bin, in characters: a path can be any length, and a card is no place for all of it.
 const SHOWN_NAME: usize = 64;
@@ -48,8 +26,7 @@ const SHOWN_FOLDER: usize = 160;
 const SHOWN_PLACE: usize = 300;
 
 /// How long a move to the bin may go with no answer before the window says so, in the window's time (`clock.rs`).
-pub const UNANSWERED_AFTER: Duration = Duration::from_secs(1);
-
+pub(crate) const UNANSWERED_AFTER: Duration = Duration::from_secs(1);
 
 /// The system's bin: where a file goes when a person deletes it, and whence they can take it back.
 pub trait SystemBin: Send + Sync {
@@ -100,8 +77,8 @@ pub enum Taken {
 #[derive(Default)]
 pub(crate) struct Binning {
     host: Option<Arc<dyn SystemBin>>,
-    /// The file the question is about, while it is on the screen.
-    asking: Option<PathBuf>,
+    /// The file the question is about, while it is on the screen, and the automation roots it was asked under, which its yes is kept to.
+    asking: Option<(PathBuf, file_access::ScopeHandle)>,
     /// The second question, while it is on the screen: the bin cannot take the file, so delete it permanently?
     warning: Option<Warning>,
     /// The question about a copy, while it is on the screen: the bin does not show the file, so delete the copy too?
@@ -186,6 +163,8 @@ struct Card {
     details: Vec<String>,
     yes: (&'static str, String),
     no: (&'static str, &'static str),
+}
+
 impl Outcome {
     /// The words.
     pub fn words(&self) -> &str {
@@ -195,10 +174,6 @@ impl Outcome {
     }
 }
 
-/// The file's name as the words show it.
-fn name_of(path: &Path) -> String {
-    path.file_name().map_or_else(|| shown(&path.to_string_lossy(), SHOWN_NAME), |name| shown(&name.to_string_lossy(), SHOWN_NAME))
-}
 impl DiacraftApp {
     /// Gives the window the system's bin ([`SystemBin`]). With none, Delete file refuses in words. Safety copies left over are told in one line of the status bar, after
     /// what the start already says.
@@ -218,7 +193,7 @@ impl DiacraftApp {
     }
 
     /// Whether the window was given a bin.
-    pub fn has_system_bin(&self) -> bool {
+    pub(crate) fn has_system_bin(&self) -> bool {
         self.binning.host.is_some()
     }
 
@@ -232,9 +207,6 @@ impl DiacraftApp {
         self.binning.asking.is_some()
     }
 
-        self.binning.asking.as_deref()
-    }
-
     /// Whether the second question, "delete it permanently?", is on the screen.
     pub fn bin_warning_open(&self) -> bool {
         self.binning.warning.is_some()
@@ -244,7 +216,6 @@ impl DiacraftApp {
     pub fn bin_copy_question_open(&self) -> bool {
         self.binning.copy.is_some()
     }
-
 
     /// What the last Delete file said, until the next one.
     pub fn bin_outcome(&self) -> Option<&Outcome> {
@@ -256,7 +227,7 @@ impl DiacraftApp {
         self.binning.said = None;
     }
 
-    /// Why `path` cannot go to the bin now, as words that follow "was not deleted: ", or `None` when it can.
+    /// Why `path` cannot go to the bin now, as words that follow "was not deleted: ", or `None` when it can. A program's reaches only a file inside a write root.
     fn bin_refusal(&self, path: &Path) -> Option<String> {
         if self.binning.host.is_none() {
             return Some(format!("there is no {} to move it to", self.bin_name()));
@@ -264,11 +235,11 @@ impl DiacraftApp {
         if self.binning.moving.is_some() {
             return Some(format!("another file is on its way to the {}; try again when it is there", self.bin_name()));
         }
-        // The drawing the window holds is not deleted under it (ours).
-        if self.session.path().is_some_and(|own| same_path(own, path)) {
+        // The drawing the window holds is not deleted under it (ours), whichever document is in front of it.
+        if self.session.drawing_path().is_some_and(|own| same_path(own, path)) {
             return Some("it is the drawing open in this window".to_owned());
         }
-        not_movable(path)
+        file_access::allow_entry(path, file_access::Access::Write).map_or_else(|refusal| Some(refusal.to_string()), |_| not_movable(path))
     }
 
     /// Refuses to move `path` to the bin, in words, and moves nothing.
@@ -288,7 +259,7 @@ impl DiacraftApp {
         // A later question left standing is dropped, which deletes nothing.
         self.binning.warning = None;
         self.binning.copy = None;
-        self.binning.asking = Some(path.to_path_buf());
+        self.binning.asking = Some((path.to_path_buf(), file_access::ScopeHandle::capture()));
         self.binning.fresh = true;
         true
     }
@@ -364,7 +335,7 @@ impl DiacraftApp {
     }
 
     /// Runs `work` with the host's bin on a thread of its own: what it says on the way, and what it answers at its end, come before later frames, which the thread asks
-    /// for. `watched`: a move, which is told when it does not answer ([`UNANSWERED_AFTER`]).
+    /// for. `watched`: a move, which is told when it does not answer (`UNANSWERED_AFTER`).
     fn work(
         &mut self,
         ctx: &Context,
@@ -427,7 +398,7 @@ impl DiacraftApp {
         }
     }
 
-    /// Says, once, that a move has gone [`UNANSWERED_AFTER`] with no answer: the system's call may be waiting on a question of its own, in a window the person does not
+    /// Says, once, that a move has gone `UNANSWERED_AFTER` with no answer: the system's call may be waiting on a question of its own, in a window the person does not
     /// see, and the person is told where the safety copy is.
     fn tell_unanswered(&mut self, moving: &mut Moving) {
         if !moving.watched || moving.told || self.clock.now().saturating_sub(moving.since) < UNANSWERED_AFTER {
@@ -515,7 +486,7 @@ impl DiacraftApp {
 
     /// The question "Move plan.vsdx to the Trash?": Move to Trash moves the file, Cancel and Escape leave it.
     fn bin_first_question(&mut self, ctx: &Context, t: Tokens) {
-        let Some(path) = self.binning.asking.clone() else { return };
+        let Some((path, scope)) = self.binning.asking.clone() else { return };
         let bin = self.bin_name();
         let card = Card {
             id: "card_bin",
@@ -527,14 +498,14 @@ impl DiacraftApp {
         match self.bin_card(ctx, t, &card, false) {
             Some(true) => {
                 self.binning.asking = None;
-                self.move_to_bin(ctx, &path);
+                scope.run_beneath(|| self.move_to_bin(ctx, &path));
             }
             Some(false) => self.binning.asking = None,
             None => {}
         }
     }
 
-    /// The second question, when the bin cannot take the file (owner ruling 2026-12-03): it says that the file will be deleted permanently, and only **Delete permanently**
+    /// The second question, when the bin cannot take the file: it says that the file will be deleted permanently, and only **Delete permanently**
     /// deletes it. **A program cannot say yes** (`bin_card`).
     fn bin_warning(&mut self, ctx: &Context, t: Tokens) {
         let program = !self.person_acts();
@@ -608,7 +579,7 @@ impl DiacraftApp {
             }
             ui.add_space(10.0);
             ui.horizontal_wrapped(|ui| {
-                crate::widgets::dialog_help(ui, card.id, None);
+                crate::window::widgets::dialog_help(ui, card.id, None);
                 let button = ui.add(egui::Button::new(egui::RichText::new(&card.yes.1).font(theme::font(size::LABEL))).min_size(vec2(84.0, 26.0)));
                 yes = if program_used { button.clicked_by(egui::PointerButton::Primary) } else { button.clicked() };
                 drawn.push((card.yes.0, button.rect));
@@ -620,7 +591,7 @@ impl DiacraftApp {
                 drawn.push((card.no.0, other.rect));
             });
         });
-        crate::ask::keep_centred(ctx, modal.response.rect);
+        crate::dialogs::ask::keep_centred(ctx, modal.response.rect);
         for (name, rect) in drawn {
             self.note(name, rect, true);
         }
@@ -679,10 +650,10 @@ pub fn not_movable(path: &Path) -> Option<String> {
     }
 }
 
-}
-
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::panic)]
+#[path = "../../../../unit-tests/crates/ui-egui/src/host/system_bin/tests.rs"]
+mod tests;
 
-}
+#[cfg(any(test, feature = "test-support"))]
+#[path = "../../../../unit-tests/crates/ui-egui/src/host/system_bin/seams.rs"]
+mod seams;

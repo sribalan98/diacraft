@@ -1,3 +1,9 @@
+//! For as long as it lives, the routings made on this thread are one edit's: they share [`MAX_ROUTED_PER_EDIT`] tries, and keep what they left for the command's answer.
+
+use crate::draw::refit::Left;
+
+use super::{EDIT, EditRouting, FIELD_SHAPES, MAX_ROUTED_PER_EDIT, MAX_WORK_PER_EDIT, OBSTACLE_STEPS};
+
 /// For as long as it lives, the routings made on this thread are one edit's: they share [`MAX_ROUTED_PER_EDIT`] tries, and keep what they left for the
 /// command's answer. `Session::edit_if` takes it around the command's closure, as it takes the index of the page's readers (`calc_index::InUse`); one taken while another
 /// lives leaves the other's in place.
@@ -21,6 +27,7 @@ impl EditRoutes {
             true
         });
         if entered {
+            FIELD_SHAPES.with(|left| left.set(crate::draw::fields::MAX_AUTO_SHAPES));
             OBSTACLE_STEPS.with(|left| left.set(MAX_WORK_PER_EDIT));
         }
         EditRoutes { entered }
@@ -44,3 +51,7 @@ impl Drop for EditRoutes {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/engine/src/draw/sheet/settle/edit_routes/tests.rs"]
+mod tests;

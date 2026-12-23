@@ -1,3 +1,7 @@
+use super::*;
+use crate::MAX_COLUMNS;
+
+pub(super) fn bom(text: &str) -> String {
     format!("\u{feff}{text}")
 }
 
@@ -11,6 +15,9 @@ fn a_file_begins_with_the_byte_order_mark_and_every_record_ends_in_crlf() {
     assert_eq!(empty.finish().bytes, BYTE_ORDER_MARK);
 }
 
+#[test]
+fn a_field_a_spreadsheet_would_run_gets_a_quote_before_it_and_is_counted() {
+    let rows: &[&[&str]] = &[&["=1+2", "+SUM(A1)", "-1+2", "@cmd", "\u{ff1d}1", "\u{ff0b}1", "\u{ff0d}1", "\u{ff20}x", "=a,b", "-", "+", "'=kept"]];
     let mut writer = Writer::new(Separator::Comma, 1 << 20).unwrap();
     writer.record(rows[0]).unwrap();
     let written = writer.finish();
@@ -104,4 +111,3 @@ fn records_have_the_header_s_width() {
     let wide = vec!["x"; MAX_COLUMNS + 1];
     assert!(matches!(Writer::new(Separator::Comma, 1 << 20).unwrap().record(&wide), Err(Error::Limit("columns"))));
 }
-

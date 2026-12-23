@@ -1,0 +1,45 @@
+case	code	style	direction	cell	value	separate	overlap	appearance	word
+route	0	right_angle							
+route	1	right_angle							
+route	2	straight							
+route	3	org_chart	top_to_bottom						
+route	4	org_chart	left_to_right						
+route	5	flowchart	top_to_bottom						
+route	6	flowchart	left_to_right						
+route	7	tree	top_to_bottom						
+route	8	tree	left_to_right						
+route	9	network							
+route	10	org_chart	bottom_to_top						
+route	11	org_chart	right_to_left						
+route	12	flowchart	bottom_to_top						
+route	13	flowchart	right_to_left						
+route	14	tree	bottom_to_top						
+route	15	tree	right_to_left						
+route	16	centre_to_centre							
+route	17	simple	top_to_bottom						
+route	18	simple	left_to_right						
+route	19	simple	bottom_to_top						
+route	20	simple	right_to_left						
+route	21	simple	level_first						
+route	22	simple	upright_first						
+cells				RouteStyle	6.0				
+cells				LineAdjustFrom	1.0				
+cells				LineAdjustTo	3.0				
+cells				LineRouteExt	2.0				
+cells				PlowCode	1.0				
+cells				PageShapeSplit	1.0				
+cells				AvenueSizeX	0.5				
+cells				AvenueSizeY	0.6				
+cells				BlockSizeX	1.0				
+cells				BlockSizeY	1.1				
+cells				LineToLineX	0.2				
+cells				LineToLineY	0.25				
+cells				LineToNodeX	0.3				
+cells				LineToNodeY	0.35				
+adjust_codes	0.0					unrelated	by_style		
+adjust_codes	1.0					all	all		
+adjust_codes	2.0					none	none		
+adjust_codes	3.0					by_style	related		
+appearance_codes	0.0							straight	
+appearance_codes	1.0							straight	
+appearance_codes	2.0							curved	

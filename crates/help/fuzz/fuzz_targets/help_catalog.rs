@@ -4,7 +4,7 @@
 //! empty and says so when it is over 2 MiB, never has more than 20,000 rows, and its problems are within their cap; every row it keeps is in a known context with a
 //! source and a translation that are not empty; and a packed file is read or refused, never trusted: what `unpack` gives packs and unpacks to the same topics.
 //!
-//! The recipe of a run by hand is in `docs/development.md` ("How a target is run by hand"); no corpus is committed.
+//! The recipe of a run by hand is in `docs/testing.md` ("How a target is run by hand"); no corpus is committed.
 #![no_main]
 
 use diacraft_help::catalog::{CONTEXTS, Catalog, pack, unpack};

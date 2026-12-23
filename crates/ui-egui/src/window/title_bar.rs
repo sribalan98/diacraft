@@ -11,16 +11,16 @@ use serde_json::json;
 
 use crate::app::{DiacraftApp, TOP_BAR_MARGIN, TOP_BAR_ROW_HEIGHT, handed_to_os, window_button};
 use crate::help::ScreenTips as _;
-use crate::icons::{self, Base, Icon};
 use crate::ribbon::keytips::Target;
-use crate::theme::{self, Tokens, size};
-use crate::widgets::{self, text_width, tip};
+use crate::window::icons::{self, Base, Icon};
+use crate::window::theme::{self, Tokens, size};
+use crate::window::widgets::{self, text_width, tip};
 
 /// The application name, as the bar shows it after the drawing's.
-pub const APP_NAME: &str = "DiaCraft";
+pub(crate) const APP_NAME: &str = "DiaCraft";
 
 /// The Quick Access Toolbar's default controls, with the engine command each runs (`None`: nothing yet).
-pub const QAT: [(&str, Base, Option<&str>); 3] =
+pub(crate) const QAT: [(&str, Base, Option<&str>); 3] =
     [("Save", Base::Save, Some("file.save")), ("Undo", Base::Undo, Some("edit.undo")), ("Redo", Base::Redo, Some("edit.redo"))];
 
 const QAT_BUTTON: f32 = 28.0;

@@ -1,3 +1,6 @@
+//! Why a tree could not be written.
+
+use std::fmt;
 
 /// Why a tree could not be written.
 #[derive(Debug, Clone, PartialEq, Eq)]

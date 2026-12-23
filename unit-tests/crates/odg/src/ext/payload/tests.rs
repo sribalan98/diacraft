@@ -1,3 +1,5 @@
+use diacraft_doc::SectionKey;
+
 use super::*;
 use crate::limits::Limits;
 
@@ -10,6 +12,7 @@ fn heavy(cells: usize) -> Vec<(String, String)> {
     encode(&t).ok().flatten().unwrap_or_default()
 }
 
+/// The bytes of a fragment are charged before it is parsed, in the writer's decode too: the reader of a style charges the
 /// bytes of each attribute it reads, so a read of a drawing never shows the charge of the fragment, but the writer's decode has no such read before it: a value of
 /// 400,000 bytes (white space after the root, which parses) costs the items they stand for, and a budget under them refuses it.
 #[test]
@@ -27,8 +30,8 @@ fn the_bytes_of_a_fragment_are_charged_by_the_writers_decode() {
     assert!(matches!(decode_free(&Limits::default(), plain + 100, &pairs), Err(OdgError::Limit { .. })));
 }
 
-/// The writer's decode of what a style carries is given what is left of one budget for all the decodes of a save, and says what it took (the
-/// security review: a read of each style with a budget of its own let a save of many styles pass any cap).
+/// The writer's decode of what a style carries is given what is left of one budget for all the decodes of a save, and says what it took
+/// (a read of each style with a budget of its own would let a save of many styles pass any cap).
 #[test]
 fn a_decode_is_given_what_is_left_of_the_saves_budget_and_says_what_it_took() {
     let pairs = heavy(100);
@@ -60,7 +63,7 @@ fn sections(n: usize, value: f64) -> Vec<Arc<Section>> {
 }
 
 /// An overlay puts each section over the one of its key, or last, takes out the sections that are gone by their keys, and finds them with an index and a set
-/// and not with a search for each (the security review): the order of the sheet's sections is what a search for each would have made of it.
+/// and not with a search for each: the order of the sheet's sections is what a search for each would have made of it.
 #[test]
 fn an_overlay_replaces_the_section_of_a_key_puts_the_others_last_and_takes_out_what_is_gone() {
     let mut sheet = Sheet { sections: sections(5, 1.0), ..Sheet::default() };
@@ -69,17 +72,19 @@ fn an_overlay_replaces_the_section_of_a_key_puts_the_others_last_and_takes_out_w
         s.cells.insert(CellName::new("V"), diacraft_doc::Cell::constant(diacraft_doc::Value::from_number(7.0).unwrap()));
         Arc::new(s)
     }];
+    let gone =
+        vec![Gone::Section(SectionKey::new("S1", None)), Gone::Section(SectionKey::new("S4", None)), Gone::Section(SectionKey::new("Nothing", None))];
     assert!(overlay(&mut sheet, Cells::new(), put, &gone).is_ok());
     let names: Vec<(&str, Option<u32>)> = sheet.sections.iter().map(|s| (s.name.as_str(), s.ix)).collect();
     assert_eq!(names, [("S0", None), ("S2", None), ("S3", None), ("New", None), ("Geometry", Some(2))]);
     let value =
         |at: usize| sheet.sections.get(at).and_then(|s| s.cells.get("V")).and_then(|c| c.value.as_ref()).and_then(diacraft_doc::Value::number);
     assert_eq!((value(0), value(1), value(2)), (Some(9.0), Some(1.0), Some(7.0)), "S0 and S3 are replaced where they stand, S2 is as it was");
-    // A key put twice: the second takes the place of the first, which was put last.
+    // A key put twice is put twice: a sheet may hold two sections of one key, and the data carries them together.
     let mut sheet = Sheet::default();
     let twice = vec![Arc::new(Section::new("A", None)), Arc::new(Section::new("A", None))];
     assert!(overlay(&mut sheet, Cells::new(), twice, &[]).is_ok());
-    assert_eq!(sheet.sections.len(), 1);
+    assert_eq!(sheet.sections.len(), 2);
     // A key that is twice in the sheet: the first is the one that is replaced, and a removal takes out both.
     let mut sheet = Sheet { sections: vec![Arc::new(Section::new("D", None)), Arc::new(Section::new("D", None))], ..Sheet::default() };
     assert!(overlay(&mut sheet, Cells::new(), vec![sections(1, 1.0).remove(0)], &[]).is_ok());
@@ -145,6 +150,7 @@ fn a_list_of_removals_is_read_to_a_cap_and_charged_for_what_it_reads() {
     assert_eq!(decode_free(&limits, u64::MAX, &few).map(|(t, took)| (t.gone.len(), took)).ok(), Some((2, 2)));
 }
 
+pub(super) fn glue(begin: bool, to_sheet: u32) -> Glue {
     Glue {
         begin,
         to_sheet,
@@ -168,4 +174,29 @@ fn carried_glue_round_trips_as_one_token_for_each_end() {
     // The row it reads as is the engine's own form.
     let row = glue(true, 5).connect(9);
     assert_eq!((row.from_sheet, row.to_sheet, row.from_cell.as_deref(), row.to_cell.as_deref()), (9, 5, Some("BeginX"), Some("Connections.X2")));
+}
+
+/// **The two names a style's data carries are charged by their bytes**, as its fragments are: a style is decoded again for each shape that names it, and each copy of a name is a
+/// string of its own in the model, so that a name of 400,000 bytes which costs one item is a file of a few kilobytes that fills the memory.
+#[test]
+fn a_name_in_the_data_of_a_style_is_charged_by_its_bytes() {
+    let pairs = heavy(1);
+    let took = |pairs: &[(String, String)]| decode_free(&Limits::default(), u64::MAX, pairs).map(|(_, took)| took).unwrap_or_else(|e| panic!("{e}"));
+    let plain = took(&pairs);
+    for local in [names::NAME, names::NAME_U] {
+        let mut named = pairs.clone();
+        named.push((local.to_owned(), "n".repeat(400_000)));
+        let long = took(&named);
+        assert!(long >= plain + 400_000 / 64 - 8, "`{local}`: 400,000 bytes cost {} items, fewer than the 6,250 they stand for", long - plain);
+    }
+}
+
+/// A list of glue or removals that is white space is walked to its end by each shape that takes the style, so the walk is charged.
+#[test]
+fn a_list_of_white_space_is_charged_for_what_is_walked() {
+    for name in [names::CONNECTS, names::GONE] {
+        let pairs = vec![(name.to_owned(), " ".repeat(64_000))];
+        let took = decode_free(&Limits::default(), u64::MAX, &pairs).map(|(_, took)| took).unwrap_or_else(|e| panic!("{e}"));
+        assert!(took >= 1_000, "{name}: 64,000 bytes walked cost {took} items");
+    }
 }

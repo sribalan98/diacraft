@@ -1,36 +1,32 @@
-//! The first accessibility check: five rules a drawing's model can answer, run over the pages and the top-level shapes of a drawing.
+//! The first accessibility check: five rules a drawing's model can answer, run over the foreground pages and their top-level shapes; it only reads.
 //!
-//! **The rules** (the Office checker lists one that names the reference app, the alt-text rule; the other four are practices its pages advise, so what each says here is ours):
+//! The rules, what is looked at, what each rule reads and what the check costs are in `docs/commands/review.md`, "Alt text and the accessibility
+//! check". Alt text is [`diacraft_doc::alt_text::read`], own or
+//! inherited. A connector is skipped as the engine's routing takes one: an effective `ObjType` with the routable flag,
+//! or a one-dimensional shape with an end glued or a route DiaCraft wrote.
 //!
-//! | id | severity | what it finds |
-//! |---|---|---|
-//! | `alt_text_missing_on_shape` | Error | a checked shape that has no alt text |
-//! | `alt_text_missing_on_page` | Error | a foreground page that has no alt text |
-//! | `alt_text_is_file_name` | Error | alt text on a checked shape or a foreground page that is a file name or a web address |
-//! | `page_has_default_name` | Warning | a foreground page that still has a name made by default |
-//! | `hyperlink_has_no_description` | Warning | a hyperlink of a checked shape whose description is missing or only says its address |
-//!
-//! **What is looked at.** Every foreground page in page order (a background page is left out, with its shapes: they show on the pages that use it), and on each the page's own
-//! findings and then its **top-level shapes** in the page's drawing order. A top-level shape is skipped when it is deleted from its master, a guide, a connector (a one-dimensional shape whose
-//! effective `ObjType` has the routable flag and not the one that outranks it, **or one DiaCraft takes for a connector with no `ObjType`, such as one an `.odg` reader read
-//! (gives a connector made here the routable flag): a one-dimensional shape with an end glued or a route DiaCraft wrote**, as the engine's routing takes a connector), or on layers that are all hidden. **A group answers for itself and
-//! its members are not looked at**, so a group with no alt text is one finding whatever its members hold, and a group with alt text is none; a shape with text and no alt text is still a finding. The
-//! rows of a master's page sheet and the masters themselves are not checked.
-//!
-//! **What a rule reads.** Alt text is [`diacraft_doc::alt_text::read`]: own or inherited, so an instance whose master has the text has it. The file-name rule splits each
-//! text at white space, strips the trailing marks `.,;:!?)]}"'` from each word, and flags a word that, compared without case, ends in a dot and one of [`EXTENSIONS`] with a character before the
-//! dot, or begins with a web scheme or `www.`; **one finding per sheet**, naming the box (title, description or both). "Duplicate text" is not checked (no source says what it compares).
-//! The default-name rule takes `Page-` and digits, with more `-` and digits after it, for the page's `Name`, and, for a default of another language, a page whose universal
-//! name is `Page-` and digits while its `Name` is one word with no space or digit, a hyphen and digits. The hyperlink rule reads the shape's `Hyperlink` rows, its own and its master's,
-//! and finds a row with an address or a sub-address whose description is empty, white space, or equal to the address, both trimmed and compared without case: one finding for each row.
-//!
-//! **What it costs.** One resolver for the whole check, so the masters are mapped once; each shape costs a few cell reads. The check stops at [`MAX_FINDINGS`] findings or when it has
-//! walked [`MAX_SHAPES_WALKED`] top-level shapes (the most a frame of an export draws) and says so ([`Cut`]); a text is read through borrowed slices, and a hyperlink's text is compared up to
-//! [`MAX_LINK_TEXT`] characters. A shape with more than [`MAX_LINK_ROWS`] hyperlink rows has none of them read.
+//! The check stops at [`MAX_FINDINGS`] findings or after [`MAX_SHAPES_WALKED`] top-level shapes, and says so ([`Cut`]). One resolver serves it, a
+//! link's text is compared up to [`MAX_LINK_TEXT`] characters, and a shape with more than [`MAX_LINK_ROWS`] hyperlink rows has none read.
+
+pub mod alt_text;
+
+mod cut;
+mod field;
+mod fix;
+mod report;
+mod rule;
+mod severity;
+
+pub use cut::Cut;
+pub use field::Field;
+pub use fix::Fix;
+pub use report::Report;
+pub use rule::Rule;
+pub use severity::Severity;
 
 use std::collections::HashSet;
 
-use diacraft_doc::alt_text::{self, AltText};
+use diacraft_doc::alt_text::{self as doc_alt_text, AltText};
 use diacraft_doc::{Document, Owner, Page, RowKey, SectionKey, Shape, ShapeRef, ShapeType, SheetRef};
 
 use super::obstacle::{HiddenLayers, flags_of, obj_kind};
@@ -52,12 +48,12 @@ pub const EXTENSIONS: [&str; 28] = [
     "png", "jpg", "jpeg", "jpe", "jfif", "gif", "bmp", "dib", "tif", "tiff", "svg", "svgz", "emf", "wmf", "webp", "ico", "heic", "pdf", "vsd",
     "vsdx", "vsdm", "vss", "vssx", "vst", "vstx", "odg", "fodg", "diacraft",
 ];
+
 /// The schemes (and `www.`) that begin a web address for the rule.
 const ADDRESS_STARTS: [&str; 5] = ["http://", "https://", "ftp://", "file:", "www."];
 
 /// The cells that are the ends of a connector: a `Connect` row from one of them glues an end.
 const END_CELLS: [&str; 4] = ["BeginX", "BeginY", "EndX", "EndY"];
-
 
 /// One finding.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -74,11 +70,6 @@ pub struct Finding {
     pub name: String,
     pub message: String,
     pub fix: Fix,
-}
-
-    pub fn count_rule(&self, rule: Rule) -> usize {
-        self.findings.iter().filter(|f| f.rule == rule).count()
-    }
 }
 
 /// The state of one check.
@@ -100,7 +91,7 @@ impl Check<'_> {
 
     fn page_findings(&mut self, page: &Page) -> bool {
         let sheet = SheetRef::Page(page.id);
-        let alt = alt_text::read(self.reader.resolver(), &sheet);
+        let alt = doc_alt_text::read(self.reader.resolver(), &sheet);
         let name = page.name.chars().take(256).collect::<String>();
         let found = |rule: Rule, field: Option<Field>, message: String, fix: Fix| Finding {
             rule,
@@ -144,7 +135,7 @@ impl Check<'_> {
 
     fn shape_findings(&mut self, page: u32, shape: &Shape, at: ShapeRef) -> bool {
         let sheet = SheetRef::Shape(at);
-        let alt = alt_text::read(self.reader.resolver(), &sheet);
+        let alt = doc_alt_text::read(self.reader.resolver(), &sheet);
         let name = shape_name(shape);
         let found = |rule: Rule, field: Option<Field>, row: Option<String>, message: String, fix: Fix| Finding {
             rule,
@@ -229,7 +220,7 @@ fn word_is_file_or_address(word: &str) -> bool {
 }
 
 /// Whether a text holds a word that is a file name or a web address.
-pub fn is_file_or_address(text: &str) -> bool {
+fn is_file_or_address(text: &str) -> bool {
     text.split_whitespace().any(word_is_file_or_address)
 }
 
@@ -257,7 +248,7 @@ fn is_word_digits(name: &str) -> bool {
 }
 
 /// Whether a page's names say it still has the name it was given by default.
-pub fn has_default_name(name: &str, name_u: Option<&str>) -> bool {
+fn has_default_name(name: &str, name_u: Option<&str>) -> bool {
     is_page_digits(name, true) || (name_u.is_some_and(|u| is_page_digits(u, false)) && is_word_digits(name))
 }
 
@@ -323,7 +314,5 @@ pub fn check(doc: &Document, page: Option<u32>) -> Result<Report, Problem> {
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-}
+#[path = "../../../../unit-tests/crates/engine/src/draw/accessibility/tests.rs"]
+mod tests;

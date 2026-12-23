@@ -1,8 +1,6 @@
-//! Kani proofs of group K5 of the 0.2.6-code Kani survey (task), beside the functions of the parent module; written by that group.
-//!
-//! The bitmaps of raw pixels an EMF+ file holds (the caps of a bitmap): `raw_bitmap` takes the reader's `Canvas`, whose table of named clips
-//! is a hash map (out of Kani's reach), so its guard is the function `raw_layout`, and the copy loop's slices are restated here from the loop,
-//! for every input the guard passes. The guard's refusals are told apart by the lengths of their words, which differ (a comparison of the words
+//! Kani proofs of the bitmaps of raw pixels an EMF+ file holds (the caps of a bitmap): `raw_bitmap` takes the reader's `Canvas`, whose table of
+//! named clips is a hash map (out of Kani's reach), so its guard is the function `raw_layout`, and the copy loop's slices are restated here from the
+//! loop, for every input the guard passes. The guard's refusals are told apart by the lengths of their words, which differ (a comparison of the words
 //! themselves would be a search of a length that is not known).
 
 use super::{RawLayout, raw_layout};

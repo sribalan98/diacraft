@@ -1,4 +1,4 @@
-//! **A UML classifier saved as `.odg` looks in other programs as it does in DiaCraft.** Found by in headless LibreOffice 26.8.3.1: a Class and an Interface joined by an
+//! **A UML classifier saved as `.odg` looks in other programs as it does in DiaCraft.** In headless LibreOffice 26.8.3.1: a Class and an Interface joined by an
 //! association drew as boxes, but the connector went off the page to the left, and the keyword `«Stereotype»` stood over the Class's name. Three causes, each measured by taking the markup apart:
 //!
 //! * the keyword line and the template parameter box hold `HideText` (a Class shows no stereotype and no template parameter), yet their words were written as plain characters, so a program that draws the
@@ -13,8 +13,8 @@ use diacraft_container::xml::El;
 use diacraft_doc::{Document, Shape, TextPart};
 use serde_json::{Value as Json, json};
 
-use crate::odg_build::{Dir, content_of, part_of};
-use crate::save_check_misses::{all, parse};
+use crate::io::check::save_check_misses::{all, parse};
+use crate::support::odg_build::{Dir, content_of, part_of};
 use crate::{blank_session, run};
 
 /// The classifiers dropped: a Class at (4, 6) and an Interface at (8, 3), as `(id, id)` of the two groups.
@@ -128,7 +128,7 @@ fn a_class_saved_as_an_odg_holds_no_hidden_text_and_an_interface_holds_its_keywo
     }
     // The hidden words are DiaCraft's data and come back with the shapes that hold them.
     let back = reopened(&path);
-    let all_texts = texts(crate::edit::doc(&back));
+    let all_texts = texts(crate::draw::shapes::edit::doc(&back));
     for expected in ["\u{ab}Stereotype\u{bb}", "parameter", "\u{ab}Interface\u{bb}", "ClassName", "InterfaceName"] {
         assert!(all_texts.iter().any(|t| t == expected), "the words {expected:?} come back: {all_texts:?}");
     }
@@ -148,7 +148,7 @@ fn an_association_between_classifiers_names_the_sides_their_connection_points_ar
             run(&mut s, "connector.add", json!({"page": 1, "from": {"id": class, "point": from_row}, "to": {"id": interface, "point": to_row}}));
         assert_eq!(made["begin"]["point"], json!(from_row), "{what}: {made}");
         assert_eq!(made["end"]["point"], json!(to_row), "{what}: {made}");
-        let had = glue_of(crate::edit::doc(&s));
+        let had = glue_of(crate::draw::shapes::edit::doc(&s));
         let dir = Dir::new();
         let (path, said) = saved(&mut s, &dir, "glued.odg");
         assert_eq!(said["checked"]["classes"], json!([]), "{what}: the file reads back as the drawing is: {said}");
@@ -162,7 +162,7 @@ fn an_association_between_classifiers_names_the_sides_their_connection_points_ar
         let entries = part_of(&dir.read("glued.odg"), "DiaCraft/document.xml");
         assert!(entries.contains(r#"sides="3 1 2 0""#), "{what}: the group's entry says the id of each row's side: {entries}");
         let back = reopened(&path);
-        assert_eq!(glue_of(crate::edit::doc(&back)), had, "{what}: the glue reads back as it was");
+        assert_eq!(glue_of(crate::draw::shapes::edit::doc(&back)), had, "{what}: the glue reads back as it was");
         // A second save of what was read is no edit.
         let mut again = reopened(&path);
         let second = run(&mut again, "file.save", json!({}));

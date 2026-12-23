@@ -1,24 +1,24 @@
-//! The Ruler & Grid dialog's cells: the page's ten `Ruler & Grid` cells
-//! Read and written per axis in the dialog's words.
+//! The Ruler & Grid dialog's cells (`docs/commands/page.md`
+//!): the page's ten `Ruler & Grid` cells, read and written per axis in the dialog's words.
 //!
-//! | The dialog's field | Cells | Values |
-//! |---|---|---|
-//! | Grid spacing | `XGridDensity`, `YGridDensity` | Fine 8, Normal 4, Coarse 2, Fixed 0 |
-//! | Minimum spacing | `XGridSpacing`, `YGridSpacing` | a length of 0 or more; more than 0 for a fixed grid |
-//! | Grid origin | `XGridOrigin`, `YGridOrigin` | a length from the page's left edge, and up from its bottom edge, of either sign |
-//! | Subdivisions | `XRulerDensity`, `YRulerDensity` | Fine 32, Normal 16, Coarse 8 (the dialog's list has no Fixed) |
-//! | Ruler zero | `XRulerOrigin`, `YRulerOrigin` | as Grid origin |
+//! The values are those the cells take; the dialog's Subdivisions have
+//! no Fixed. A cell no sheet on the page's way holds reads the root's, and a density no list names is read as the
+//! grid and the ruler draw it ([`crate::snap::GridCells`]). Only a value that differs from the one the page reads is written, as a constant
+//! of the page's own sheet: a density as a plain number, a length in the page's drawing unit (the `U` of `DrawingScale`).
 //!
-//! **Reading.** A cell no sheet on the page's way holds reads the root's (densities 8 and 32, lengths 0), and a density no list names is read as
-//! the grid and the ruler draw it ([`crate::snap::GridCells`]): a grid density that rounds to 0 is Fixed, to 2 Coarse, to 8 Fine and anything else Normal;
-//! a ruler density that rounds to 32 is Fine, to 8 Coarse and anything else Normal. **Writing.** Only a value that differs from the one the page reads is written,
-//! each as a constant of the page's own sheet (a density as a plain number, a length in the page's drawing unit, the `U` of `DrawingScale`), so that a value the
-//! page holds already writes nothing. Every length here is in **drawing inches**; the commands turn paper inches into them at their edge.
+//! Every length here is in **drawing inches**; the commands turn paper inches into them at their edge.
+
+mod axis_change;
+mod subdivisions;
+
+pub use axis_change::AxisChange;
+pub use subdivisions::Subdivisions;
 
 use diacraft_doc::{Cell, CellAddr, CellEdit, Document, SheetRef, Value};
 use diacraft_units::{Measure, Unit};
 
-use super::{MAX_COORD, Problem, Reader, require_page, write_cells};
+use crate::draw::page::written::write_and_settle;
+use crate::draw::{MAX_COORD, Problem, Reader, require_page};
 use crate::snap::GridCells;
 
 /// Two values the same, as a dialog's draft and a cell's value are compared: within a billionth of the larger, or of 1.
@@ -111,7 +111,7 @@ impl GridKind {
     }
 
     /// The kind a cell's value is drawn as: rounded, 0 Fixed, 2 Coarse, 8 Fine, and any other number Normal (as `snap/grid.rs` reads it).
-    pub fn of_density(density: f64) -> GridKind {
+    pub(crate) fn of_density(density: f64) -> GridKind {
         if !density.is_finite() {
             return GridKind::Normal;
         }
@@ -135,7 +135,7 @@ impl GridKind {
 
 /// Why a length is refused, in words that follow the field's name ("Minimum spacing (Horizontal) must be 0 or more"). `fixed` is whether the axis's grid is
 /// Fixed once the call is made. `None`: the length is taken. The window and the command ask the same rule.
-pub fn length_refusal(field: LengthField, drawing_inches: f64, fixed: bool) -> Option<&'static str> {
+fn length_refusal(field: LengthField, drawing_inches: f64, fixed: bool) -> Option<&'static str> {
     if !drawing_inches.is_finite() {
         return Some("must be a number");
     }
@@ -195,7 +195,7 @@ fn same(a: f64, b: f64) -> bool {
 /// Writes what the call changes into page `page`, as constants of its own sheet: only the fields whose value differs from what the page reads (a call that asks
 /// for what is there writes nothing). → how many cells were written. A refusal is [`Problem::bad`] with the words of [`check`], `key` naming the field for the
 /// caller (`key(vertical, field)`).
-pub fn set_ruler_grid(
+pub(crate) fn set_ruler_grid(
     doc: &mut Document,
     page: u32,
     x: &AxisChange,
@@ -231,14 +231,10 @@ pub fn set_ruler_grid(
         }
     }
     let written = writes.len();
-    if written > 0 {
-        write_cells(doc, writes)?;
-    }
+    write_and_settle(doc, page, writes)?;
     Ok(written)
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-}
+#[path = "../../../../../unit-tests/crates/engine/src/draw/page/ruler_grid/tests.rs"]
+mod tests;

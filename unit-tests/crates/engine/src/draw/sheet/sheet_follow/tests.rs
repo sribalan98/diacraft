@@ -1,3 +1,5 @@
+use diacraft_doc::Value;
+use diacraft_formula::RefSpan;
 
 use super::*;
 
@@ -32,6 +34,7 @@ fn a_row_number_is_written_where_the_reference_spells_it_whatever_the_spelling()
     assert_eq!(at("Scratch.A9", 8), None);
     let other = CellAddr::in_row("User", None, RowKey::Ix(2), "A");
     assert_eq!(remap.edit(&SheetRef::Document, &other, &span("User.A3", 0), "User.A3"), None);
+    assert_eq!(remap.edit(&SheetRef::Style(1), &CellAddr::in_row("Scratch", None, RowKey::Ix(2), "A"), &span("Scratch.A3", 0), "Scratch.A3"), None);
 }
 
 #[test]
@@ -56,4 +59,55 @@ fn a_text_that_holds_a_name_in_any_letter_case_is_found_without_a_parse() {
     assert!(holds_ignoring_case("PAGES[x]", "pages["));
     assert!(!holds_ignoring_case("Page[1]", "pages["));
     assert!(holds_ignoring_case("anything", ""));
+}
+
+#[test]
+fn a_glue_row_that_names_its_point_and_gives_no_part_goes_with_the_point() {
+    // A row glued to a point that went is dropped. This one tells the point by its name alone, as a file may.
+    let mut s = crate::Session::new();
+    s.execute("file.new", &serde_json::json!({"units": "us"})).unwrap();
+    s.execute("shape.draw", &serde_json::json!({"page": 1, "tool": "rectangle", "points": [[1.0, 1.0], [2.0, 2.0]]})).unwrap();
+    s.execute("connector.add", &serde_json::json!({"page": 1, "from": {"id": 1, "point": 0}, "to": {"x": 4.0, "y": 4.0}})).unwrap();
+    let mut doc = s.document().unwrap().clone();
+    let on = |doc: &Document, id: u32| SheetRef::Shape(doc.find_shape(Owner::Page(1), id).unwrap());
+    let (shape, line) = (on(&doc, 1), on(&doc, 2));
+    for (cell, formula, value) in [("X", "Width*0.5", "0.5"), ("Y", "Height", "1")] {
+        let at = CellAddr::in_row("Connection", None, RowKey::Name(Arc::from("Foo")), cell);
+        sheet_mut(&mut doc, &shape).unwrap().set_cell(&at, Cell::with_formula(formula, Some(Value::from_text(value)))).unwrap();
+    }
+    for (cell, value) in [("BeginX", "1.5"), ("BeginY", "2")] {
+        let glued = Cell::with_formula("PAR(PNT(Sheet.1!Connections.Foo.X,Sheet.1!Connections.Foo.Y))", Some(Value::from_text(value)));
+        sheet_mut(&mut doc, &line).unwrap().set_cell(&CellAddr::direct(cell), glued).unwrap();
+    }
+    let page = crate::draw::page_mut(&mut doc, 1).unwrap();
+    let named = page.connects.iter().map(|c| Connect { to_cell: Some(Arc::from("Connections.Foo.X")), to_part: None, ..c.clone() }).collect();
+    page.connects = Connects::from_vec(named);
+    let mut s = crate::Session::with_test_document(doc).unwrap();
+    let deleted = s.execute("sheet.delete_row", &serde_json::json!({"page": 1, "id": 1, "section": "Connection", "row": "Foo"}));
+    assert!(deleted.is_ok(), "the row is deleted: {deleted:?}");
+    assert_eq!(s.document().unwrap().page(1).unwrap().connects.iter().count(), 0, "the glue row of the point went with it");
+}
+
+#[test]
+fn a_glue_row_goes_with_a_point_it_names_in_another_letter_case_and_stays_with_a_point_that_stays() {
+    for (row_cell, deleted, rows_left) in [("Connections.foo.X", "Foo", 0), ("Connections.Foo.X", "Bar", 1)] {
+        let mut s = crate::Session::new();
+        s.execute("file.new", &serde_json::json!({"units": "us"})).unwrap();
+        s.execute("shape.draw", &serde_json::json!({"page": 1, "tool": "rectangle", "points": [[1.0, 1.0], [2.0, 2.0]]})).unwrap();
+        s.execute("connector.add", &serde_json::json!({"page": 1, "from": {"id": 1, "point": 0}, "to": {"x": 4.0, "y": 4.0}})).unwrap();
+        let mut doc = s.document().unwrap().clone();
+        let shape = SheetRef::Shape(doc.find_shape(Owner::Page(1), 1).unwrap());
+        for name in ["Foo", "Bar"] {
+            for (cell, value) in [("X", "0.5"), ("Y", "1")] {
+                let at = CellAddr::in_row("Connection", None, RowKey::Name(Arc::from(name)), cell);
+                sheet_mut(&mut doc, &shape).unwrap().set_cell(&at, Cell::constant(Value::from_text(value))).unwrap();
+            }
+        }
+        let page = crate::draw::page_mut(&mut doc, 1).unwrap();
+        let named = page.connects.iter().map(|c| Connect { to_cell: Some(Arc::from(row_cell)), to_part: None, ..c.clone() }).collect();
+        page.connects = Connects::from_vec(named);
+        let mut s = crate::Session::with_test_document(doc).unwrap();
+        s.execute("sheet.delete_row", &serde_json::json!({"page": 1, "id": 1, "section": "Connection", "row": deleted})).unwrap();
+        assert_eq!(s.document().unwrap().page(1).unwrap().connects.iter().count(), rows_left, "{row_cell} with {deleted} deleted");
+    }
 }

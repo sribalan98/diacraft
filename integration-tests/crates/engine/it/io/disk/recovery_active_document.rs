@@ -7,8 +7,8 @@ use diacraft_engine::{Session, test_support::active_id};
 use diacraft_testkit::build::{DocBuilder, MasterBuilder, PageBuilder, ShapeBuilder};
 use serde_json::json;
 
-use crate::sheet_cross_pages::session_of;
-use crate::stencil_open::{Dir, num as page_num};
+use crate::sheetview::sheet_cross_pages::session_of;
+use crate::stencil::store::stencil_open::{Dir, num as page_num};
 use crate::{blank_session, run};
 
 /// A drawing with the master "Box" (ID 1) and one instance of it, 10, at (3, 5).
@@ -45,7 +45,7 @@ fn change_in_the_window(s: &mut Session) {
     run(s, "sheet.set_cell", json!({"id": 1, "page": 1, "cell": "FillForegnd", "formula": "4"}));
 }
 
-/// V-G9. Unsaved changes in the drawing, then `master.edit`, then a change in the master window: the recovery copy holds the drawing with its changes, and the version it is compared with is the
+/// Unsaved changes in the drawing, then `master.edit`, then a change in the master window: the recovery copy holds the drawing with its changes, and the version it is compared with is the
 /// drawing's. Catches a copy of the master's one page (the drawing's changes are in no copy) and a version that moves with the master window.
 #[test]
 fn the_copy_holds_the_drawing_with_its_changes_while_a_master_window_is_active() {

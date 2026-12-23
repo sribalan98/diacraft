@@ -1,5 +1,25 @@
+//! The pages index and the masters index, read for what they imply.
+
+use std::collections::HashMap;
+
+use diacraft_container::Work;
+use diacraft_container::xml::{XmlLimits, parse_counted};
+use diacraft_opc::Package;
+use diacraft_opc::name::fold;
+
+use crate::ns::{Scope, ScopeExt, VIS};
+use crate::passthrough::read_u32;
+
+use super::count;
 
 /// What the pages index and the masters index of a package say: which part each page and each master is, and each page's background page.
+pub(super) struct Index {
+    /// A page's part (folded) to the `ID` of its background page.
+    pub(super) back_of: HashMap<String, Option<u32>>,
+    /// A page's `ID` to its part (folded), the first of an `ID`.
+    pub(super) page_part: HashMap<u32, String>,
+    /// A master's `ID` to its part (folded), the first of an `ID`.
+    pub(super) master_part: HashMap<u32, String>,
 }
 
 /// Which index part is read.
@@ -8,6 +28,9 @@ enum Rows {
     Pages,
     Masters,
 }
+
+impl Index {
+    pub(super) fn read(package: &Package, limits: &XmlLimits, work: &mut Work) -> Option<Index> {
         let target_of = |rels: &diacraft_opc::Rels, word: &str| -> Option<String> {
             let ty = format!("{VIS}{word}");
             rels.of_type(&ty).find_map(|rel| rel.target.clone())
@@ -66,3 +89,4 @@ enum Rows {
         }
         Some(())
     }
+}

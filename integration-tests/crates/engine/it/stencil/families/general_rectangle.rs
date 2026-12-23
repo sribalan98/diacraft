@@ -6,7 +6,7 @@ use diacraft_engine::draw::connection_points;
 use diacraft_engine::snap::{Query, SnapPage, SnapSettings, Subject, Target, Use, snap};
 use serde_json::{Value, json};
 
-use crate::native_common::{Dir, opened};
+use crate::support::native_common::{Dir, opened};
 use crate::{blank_session, run};
 
 /// Where each point stands as shares of the box from the pin, by its number from 0: bottom, right, top, left, centre.

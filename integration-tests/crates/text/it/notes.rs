@@ -1,5 +1,5 @@
-//! `Note`: everything a layout did that the caller may want to say. Task 8 and the oracle rely on it being complete, so each way a
-//! text can come out other than as written has a note and a test here.
+//! `Note`: everything a layout did that the caller may want to say. The renderer and the oracle rely on it being complete, so each way a text can
+//! come out other than as written has a note and a test here.
 
 use diacraft_fonts::FontDb;
 use diacraft_fonts::synth::SynthFont;
@@ -74,7 +74,7 @@ fn count_panics<T>(f: impl FnOnce() -> T) -> (T, usize) {
 
 /// A database with a synthetic face in it that a read of its tables has made panic, so that it is set aside. The panic is injected
 /// where a damaged font's would be raised (`Face::guarded_read`): the reader in use, `read-fonts` 0.46, has none that a damaged font
-/// provokes, where 0.41.0 had one, which these tests used to search for.
+/// provokes (`read-fonts` 0.41.0 had one).
 fn db_with_a_set_aside_face() -> FontDb {
     let mut d = FontDb::empty();
     assert_eq!(d.add_font_data(SynthFont::new("Panics").ascii(600).build()).added, 1);
@@ -233,7 +233,7 @@ fn face_of(drawn: &[(char, String)], c: char) -> Option<&str> {
 
 #[test]
 fn a_mark_whose_picture_face_has_only_points_for_its_outline_is_drawn_in_a_face_with_a_real_outline() {
-    // The Mac result of the first fix: the check mark was set in the colour face, whose outline is two points, and the PNG drew nothing.
+    // A check mark set in the colour face, whose outline is two points, draws nothing in the PNG: it is set in another face.
     let (drawn, notes) = faces_and_notes(&point_faces(true), "Letters", "OK \u{2714} NO \u{2718} END");
     assert_eq!(face_of(&drawn, '\u{2714}'), Some("Outline Both"), "{drawn:?}");
     assert_eq!(face_of(&drawn, '\u{2718}'), Some("Outline Both"), "{drawn:?}");

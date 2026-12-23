@@ -1,3 +1,12 @@
+//! The names of the pages before and after a change.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use diacraft_doc::Document;
+
+/// The pages of a list by the name a link names them by, and the names they have now, by position (the two lists are in the same order).
+pub(super) struct Targets {
     /// By `Name`: the first page that has it.
     by_name: HashMap<Arc<str>, usize>,
     /// By `NameU`: the first page that has it.
@@ -9,6 +18,7 @@
 }
 
 impl Targets {
+    pub(super) fn of(was: &Document, now: &Document) -> Targets {
         let (mut by_name, mut by_universal) = (HashMap::new(), HashMap::new());
         let names =
             |doc: &Document| -> Vec<(Arc<str>, Option<Arc<str>>)> { doc.pages.iter().map(|p| (Arc::clone(&p.name), p.name_u.clone())).collect() };
@@ -35,6 +45,7 @@ impl Targets {
 
     /// `text`, the `SubAddress` of a link of this drawing, with the page it names given its new name; `None` when it names no page that was renamed. The page is the whole text, else the text up
     /// to a slash (the first that names a page: a page's name may hold a slash), as a click finds it, and the blanks round the text stay.
+    pub(super) fn followed(&self, text: &str) -> Option<String> {
         let lead = text.len() - text.trim_start().len();
         let body = text.trim();
         if body.is_empty() {
@@ -56,3 +67,4 @@ impl Targets {
         }
         None
     }
+}

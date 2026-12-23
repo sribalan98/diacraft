@@ -4,17 +4,13 @@
 //! **With no profile** (`DIACRAFT_NO_PREFS`, an empty `DIACRAFT_CONFIG_DIR`, a test) they are kept in memory for the run. The rest of the engine sees one thing, a [`FileHost`], and
 //! names a file by a [`FileName`], which is a plain name in a folder of the kind and nothing else: the names come from `config.toml` and from commands, which are hostile.
 
-use thiserror::Error;
+mod file_kind;
+mod file_name;
+mod prefs_error;
 
-use crate::shown;
-    pub(super) fn io(what: &str, e: &std::io::Error) -> PrefsError {
-        PrefsError::Io(format!("{what}: {}", shown(&e.to_string(), 160)))
-    }
-}
-    /// The most bytes of a file of the kind (design 6.2 and 6.3: 1 MB a dictionary, 1 MiB an AutoCorrect list).
-    pub const fn max_bytes(self) -> usize {
-        match self {
-            FileKind::Dictionary => super::words::MAX_DICT_FILE_BYTES,
+pub use file_kind::FileKind;
+pub use file_name::{FileName, MAX_STEM_CHARS};
+pub use prefs_error::PrefsError;
 
 /// What a [`FileHost::update`] makes of a file.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -42,7 +38,7 @@ pub trait FileHost: Send + Sync {
     fn list(&self, kind: FileKind) -> Result<Vec<FileName>, PrefsError>;
 
     /// Reads `file`, lets `change` decide what it becomes and does that: **one step**, so that a host that can lock holds the lock from the read to the write and two programs'
-    /// changes of one file are both made (design call). A `change` that fails changes nothing.
+    /// changes of one file are both made. A `change` that fails changes nothing.
     fn update(&self, file: &FileName, change: &mut dyn FnMut(Option<Vec<u8>>) -> Result<Edit, PrefsError>) -> Result<(), PrefsError> {
         let old = self.read(file, file.kind().max_bytes())?;
         apply(self, file, change(old)?)

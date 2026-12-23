@@ -1,4 +1,4 @@
-//! Item 1: **a page is read and written as a stream of its children.** A source that holds a part as bytes ([`PartSource::page_bytes`]) has the decoder read the
+//! **A page is read and written as a stream of its children.** A source that holds a part as bytes ([`PartSource::page_bytes`]) has the decoder read the
 //! root's start tag and then each child of the root, whole, one at a time, so that what is held of the part is the bytes and one child's tree; a page of any number of shapes is
 //! read, where a page held as a tree is at most [`OPEN_TREE_ITEMS`] items. What a stream reads is what the tree of the same bytes reads, and is charged the same.
 use std::borrow::Cow;
@@ -7,14 +7,14 @@ use std::sync::Arc;
 use diacraft_container::xml::{El, parse_with};
 use diacraft_doc::{Cell, CellAddr, Document, Master, Page, Shape, ShapeList, Value};
 use diacraft_sheetxml::model::{
-    Budget, CodecError, DecodeNote, OPEN_ELEMENT_ITEMS, OPEN_PART_BYTES, PartSource, check_decodes_from, decode, decode_from, open_limits,
-    written_len,
+    Budget, CodecError, DecodeNote, OPEN_ELEMENT_ITEMS, OPEN_PART_BYTES, PartSource, decode, decode_from, open_limits, written_len,
 };
+use diacraft_sheetxml::test_support::check_decodes_from;
 use diacraft_testkit::model::{ModelSize, any_document};
 use proptest::prelude::*;
 
-use super::model_diff::first_difference;
-use super::model_util::{Packed, native_limits, pack};
+use crate::model::model_diff::first_difference;
+use crate::model::model_util::{Packed, native_limits, pack};
 
 const HUGE: u64 = 1 << 40;
 
@@ -27,6 +27,7 @@ struct Bytes {
 
 /// What a decode gave: the drawing, the notes, and what was left of the budget (items, bytes, blob bytes).
 type Opened = Result<(Document, Vec<DecodeNote>, (u64, u64, u64)), CodecError>;
+
 impl Bytes {
     fn of(p: &Packed) -> Bytes {
         Bytes { pages: p.pages.clone(), masters: p.masters.clone(), asked: Vec::new() }
@@ -59,7 +60,6 @@ impl PartSource for Bytes {
         Ok(self.masters.get(index).map(|b| Cow::Borrowed(b.as_slice())))
     }
 }
-
 
 /// Opens the parts of `p` with its pages as `pages` says, as a stream of the children of each part and as the trees of the parts, each within a budget of its own (the same).
 fn both(p: &Packed, pages: &[Vec<u8>], budget: &Budget) -> (Opened, Opened) {

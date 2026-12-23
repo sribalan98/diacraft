@@ -1,38 +1,20 @@
 //! The units a page's measurements show in, and what a number field takes and shows in them (
-//! "Units and arithmetic in Size & Position").
+//! "Units and arithmetic in Size & Position"; `docs/commands/page.md`
 //!
-//! **The page's measurement units are the `U` of its `DrawingScale`**: the rulers count in them, the grid's ladder is theirs
-//! And Size & Position and the labels of the snap marks show lengths in them. `V` holds inches whatever `U` says, so choosing units
-//! changes how lengths read and nothing else.
-//!
-//! * Owner ruling, 2026-11-30, the list, `observed`; the codes are ours: Page Properties lists twenty units, in the order of [`MEASURE_UNITS`]. Each is
-//!   a `U` value: Inches `IN_F` and Miles `MI_F` (the fractional forms, whose grid counts in halves), Feet and Inches
-//!   `F_I`, the three "(decimal)" forms `IN`, `FT` and `MI`, Yards `YD`, the four metric units, the typographic units Picas `P`, Points `PT`, Ciceros `C` and Didots `D`, and the
-//!   elapsed time units `EW`, `ED`, `EH`, `EM` and `ES`. **Provisional:** no spec names a code beside a name; Picas could be `P_PT` and Ciceros `C_D` (the compounds), which
-//!   DiaCraft reads as the same lengths and shows in their larger unit.
-//! * Our rule, the first way: choosing units writes `DrawingScale`'s `U` and keeps its `V`, so the drawing scale (`PageScale` over `DrawingScale`) and
-//!   every stored number are unchanged ([`crate::draw::set_units`], `page.units`).
-//! * Our rule, **provisional**: no spec says how a length shows in a unit of time: **a drawing inch is an elapsed day.** The stored number carries over as it is,
-//!   since `V` is inches for a length and days for a duration: a shape 14 inches wide on a page in Weeks is 2 weeks wide, and 1 inch is 24 hours,
-//!   1,440 minutes or 86,400 seconds. The rulers and the grid count in that unit through the same factor, and a field takes a duration or a length.
-//! * The Size & Position reading "3 ft. 6 in.", `documented`; the rest ours: a length in feet and inches shows as whole feet and the inches left, to four places,
-//!   with the points: `3 ft. 6 in.`, `-1 ft. 0.5 in.`. A plain number typed on such a page is in feet (the larger unit, as the snap labels count it). Its rulers
-//!   write inches ([`ruler_unit`]), as they did before.
-//! * Our rule: the short name after a number: `in`, `ft`, `yd`, `mi`, `mm`, `cm`, `m`, `km`, `pt`, `p`, `c` and `d` for the pica, the cicero
-//!   and the didot (their formula suffixes in lower case, which a field reads back), and `ew.`, `ed.`, `eh.`, `em.` and `es.` for the units of time (
-//!   short forms, which end in a point). The fractional forms show as their decimal unit (`IN_F` as `in`).
-//!
-//! **What a field takes** (the window's Size & Position, Offset and the like): units (`21 in.` is 21 inches, `1 ft. 5 in.` is 17 inches, `2 cm`, `3'`, `4"`) and expressions with
-//! `+`, `-`, `*`, `/` and parentheses (`1 ft + 2 in`, `(3 + 4) * 2`, `10 in / 4`). **A comma between values is an error**, so `1 ft, 5 in` is refused in words. A number
-//! with no unit takes the unit the field shows (the page's measurement unit for a length, the degree for an angle).
-//!
-//! **How an expression is worked out** (ours; the page says only that the four operations work): a value is a number of inches (or degrees) with a dimension, 1 for a length and
-//! 0 for a plain number. A sum or a difference of a length and a plain number takes the plain number in the field's unit; a product or a quotient of a length and a plain number is
-//! a length; a length times a length, and a plain number divided by a length, are refused; a length over a length is a plain number. A quantity written `1 ft. 5 in.` (a number
-//! and a unit, then another number and a unit) is the sum of the two. Everything is held in **inches**; the window turns that into the drawing's units and back (the page's scale).
+//! The page's measurement units are the `U` of its `DrawingScale`, and `V`
+//! holds inches whatever `U` says, so choosing units changes how lengths read and nothing else. The codes are `U` values,
+//! a unit of time counts a drawing inch as an elapsed day,
+//! and the short names are the formula's short forms and the snap labels'. A
+//! field takes units and the four operations with parentheses, a comma between values is refused, and a number with no
+//! unit is in the field's unit ([`parse_length`]). Everything is held in inches; the window turns that into the drawing's units.
+
+mod dim;
+mod parser;
+
+pub use dim::Dim;
 
 use diacraft_units::{Measure, Unit, parse_unit};
-
+use parser::Parser;
 
 /// The Measurement units list, in its order.
 pub const MEASURE_UNITS: [MeasureUnit; 20] = [
@@ -61,23 +43,6 @@ pub const MEASURE_UNITS: [MeasureUnit; 20] = [
 /// The longest text a field is worked out from, in characters.
 pub const MAX_CHARS: usize = 120;
 
-#[derive(Clone, Debug, PartialEq)]
-enum Token {
-    Number(f64),
-    Word(String),
-    Plus,
-    Minus,
-    Star,
-    Slash,
-    Open,
-    Close,
-}
-
-struct Value {
-    number: f64,
-    dimension: u8,
-}
-
 /// The magnitude from which a number is shown with a power of ten.
 const BIGGEST_PLAIN: f64 = 1.0e12;
 
@@ -88,6 +53,18 @@ pub struct MeasureUnit {
     pub name: &'static str,
     /// The unit, whose code is the `U` the page's `DrawingScale` is given.
     pub unit: Unit,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+enum Token {
+    Number(f64),
+    Word(String),
+    Plus,
+    Minus,
+    Star,
+    Slash,
+    Open,
+    Close,
 }
 
 /// What a field reads a word as: the measures it takes, and what a plain number is.
@@ -109,24 +86,17 @@ impl Field {
     }
 }
 
-struct Parser<'a> {
-    tokens: &'a [Token],
-    at: usize,
-    field: Field,
-    /// The factor of the field's own unit to the base unit: what a plain number in a sum means.
-    default: f64,
-    fn expression(&mut self, depth: usize) -> Result<Value, String> {
-/// Works out what `text` says, in the base unit of `dim` (inches or degrees); a plain number is in `default`, the unit the field shows. The error is words for the person.
 const fn entry(name: &'static str, unit: Unit) -> MeasureUnit {
     MeasureUnit { name, unit }
 }
+
 /// The entry of the list that is `unit`, if it is one of the twenty.
 pub fn measure_unit(unit: Unit) -> Option<&'static MeasureUnit> {
     MEASURE_UNITS.iter().find(|m| m.unit == unit)
 }
 
 /// The entry a text names, in any case and with the spaces at its ends ignored: its `U` code (`IN_F`, `mm`, `ew`) or its words (`Feet and Inches`). `None` for anything else.
-pub fn measure_unit_named(text: &str) -> Option<&'static MeasureUnit> {
+pub(crate) fn measure_unit_named(text: &str) -> Option<&'static MeasureUnit> {
     let text = text.trim();
     MEASURE_UNITS
         .iter()
@@ -169,14 +139,14 @@ pub fn scale_form(unit: Unit, drawing: Unit, paper: Unit) -> Unit {
 /// The unit the paper side of a page's scale takes when its measurement units become `units` (ours): the two forms of the inch, and of the
 /// mile, are tied, so a paper side in one form follows units chosen in the other (Inches (decimal) on a page whose paper side is in fractional inches makes it decimal); a paper
 /// side in any other unit, or units that are no inch or mile, leave it as it is (`None`).
-pub fn tied_paper_unit(units: Unit, paper: Unit) -> Option<Unit> {
+pub(crate) fn tied_paper_unit(units: Unit, paper: Unit) -> Option<Unit> {
     let inch = |u: Unit| matches!(u, Unit::Inch | Unit::InchFine);
     let mile = |u: Unit| matches!(u, Unit::Mile | Unit::MileFine);
     ((inch(units) && inch(paper)) || (mile(units) && mile(paper))).then_some(units).filter(|u| *u != paper)
 }
 
-/// The unit a page's rulers write their numbers in (the project rule): the inch on a page in feet and inches, whose rulers count inches as they did before
-/// a ruler in feet, halved from an eighth of a foot, would write a number only every foot, the point and the didot for the compounds of picas and ciceros, and the
+/// The unit a page's rulers write their numbers in (the project rule): the inch on a page in feet and inches, whose rulers count inches
+/// (a ruler in feet, halved from an eighth of a foot, would write a number only every foot), the point and the didot for the compounds of picas and ciceros, and the
 /// page's unit otherwise.
 pub fn ruler_unit(unit: Unit) -> Unit {
     match unit {
@@ -187,7 +157,8 @@ pub fn ruler_unit(unit: Unit) -> Unit {
     }
 }
 
-/// The short name a number is followed by in `unit`; for a unit the rule names none, its formula suffix in lower case, or nothing.
+/// The short name a number is followed by in `unit`; for a unit the rule names none, its formula suffix in lower case, or
+/// nothing. The fractional forms take their decimal unit's (`IN_F` is `in`).
 pub fn short_name(unit: Unit) -> String {
     let name = match unit {
         Unit::Inch | Unit::InchFine => "in",
@@ -212,7 +183,6 @@ pub fn short_name(unit: Unit) -> String {
     name.to_owned()
 }
 
-    fn words(self) -> &'static str {
 fn tokens(text: &str) -> Result<Vec<Token>, String> {
     let chars: Vec<char> = text.chars().collect();
     let mut out = Vec::new();
@@ -289,6 +259,14 @@ fn tokens(text: &str) -> Result<Vec<Token>, String> {
     Ok(out)
 }
 
+/// Works out what `text` says, in the base unit of `dim` (inches or degrees); a plain number is in `default`, the unit the field shows. The error is
+/// words for the person.
+///
+/// The arithmetic is ours (only that the four operations work): a value is a number in the base unit with a dimension, 1
+/// for a length or an angle and 0 for a plain number. A sum or a difference of a length and a plain number takes the plain number in the field's
+/// unit; a product or a quotient of a length and a plain number is a length; a length times a length, and a plain number divided by a length, are
+/// refused; a length over a length is a plain number. A quantity written `1 ft. 5 in.` (a number and a unit, then another number and a unit) is the
+/// sum of the two.
 fn evaluate(text: &str, dim: Dim, default: Unit) -> Result<f64, String> {
     if text.chars().count() > MAX_CHARS {
         return Err(format!("A measurement is at most {MAX_CHARS} characters."));
@@ -379,4 +357,5 @@ pub fn angle_text(degrees: f64) -> String {
 }
 
 #[cfg(test)]
+#[path = "../../../../unit-tests/crates/engine/src/units/lengths/tests.rs"]
 mod tests;

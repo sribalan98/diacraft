@@ -8,7 +8,7 @@ use diacraft_engine::Session;
 use diacraft_testkit::package::{MasterSpec, PageSpec, VsdxBuilder, cell, cell_f, shape, shape_with};
 use serde_json::{Value, json};
 
-use crate::odg_build::Dir;
+use crate::support::odg_build::Dir;
 use crate::{bad_params_msg, check_session, run, snapshot};
 
 /// The inner XML of a text of two runs: `Hello world` and ` Hello`.
@@ -817,7 +817,7 @@ fn a_replacement_in_a_vsdx_is_saved_as_diacraft_and_read_again() {
 /// across the two formats is not written, and `file.save_as` says so.)
 #[test]
 fn a_replacement_in_an_odg_is_saved_and_read_again() {
-    use crate::odg_build::{Drawing, names_of, open_drawing, rect};
+    use crate::support::odg_build::{Drawing, names_of, open_drawing, rect};
     let dir = Dir::new();
     let drawing =
         Drawing::new().page(&[rect("Hello A", (2.0, 3.0, 4.0, 2.0), "Hello world"), rect("B", (12.0, 3.0, 4.0, 2.0), "say hello")].concat());
@@ -827,8 +827,8 @@ fn a_replacement_in_an_odg_is_saved_and_read_again() {
     let saved = run(&mut s, "file.save", json!({}));
     assert_eq!(saved["edited"], true, "{saved}");
     let again = reopened(&dir.path("a.odg"));
-    assert_eq!(crate::odg_file::text(&again, 0, "Bye A"), "Bye world");
-    assert_eq!(crate::odg_file::text(&again, 0, "B"), "say Bye");
+    assert_eq!(crate::io::formats::odgfile::odg_file::text(&again, 0, "Bye A"), "Bye world");
+    assert_eq!(crate::io::formats::odgfile::odg_file::text(&again, 0, "B"), "say Bye");
     assert_eq!(names_of(again.document().unwrap(), 0), ["Bye A", "B"]);
     assert_eq!(check_session(&again), Ok(()));
 }
@@ -847,6 +847,86 @@ fn a_replacement_in_a_new_drawing_is_saved_as_a_vsdx_by_the_model_writer_and_rea
     run(&mut s, "file.save_as", json!({ "path": path }));
     let again = reopened(&path);
     let page = doc(&again).pages.get(0).unwrap().id;
-    assert_eq!(chars(&again, page, a as u32), "Bye there");
+    assert_eq!(chars(&again, page, u32::try_from(a).unwrap()), "Bye there");
     assert_eq!(check_session(&again), Ok(()));
+}
+
+// ---------------------------------------------------------------------------------------------------------------------- Names a Replace gives
+
+/// The value of a cell of shape `id` of page 1, as `sheet.cell` answers it.
+fn cell_value(s: &mut Session, id: u32, cell: &str) -> f64 {
+    run(s, "sheet.cell", json!({"page": 1, "id": id, "cell": cell}))["value"].as_f64().unwrap()
+}
+
+/// A rename by Replace is a rename (`shape.rename`'s params doc: "A formula or link that read the shape by its old name reads it by Sheet.<ID>, so no value
+/// changes"). Catches a Replace in shape names that leaves a formula naming the old name, which then reads no shape.
+#[test]
+fn a_formula_that_reads_a_shape_by_its_name_still_reads_it_after_a_replace_renames_the_shape() {
+    let mut s = crate::blank_session();
+    let door = crate::draw::shapes::edit::drop_shape(&mut s, "rectangle", 2.0, 2.0);
+    let reader = crate::draw::shapes::edit::drop_shape(&mut s, "rectangle", 6.0, 2.0);
+    run(&mut s, "shape.rename", json!({"id": door, "name": "Door"}));
+    run(&mut s, "sheet.set_cell", json!({"page": 1, "id": reader, "cell": "Width", "formula": "Door!Width*2"}));
+    assert_eq!(cell_value(&mut s, reader, "Width"), 2.0 * cell_value(&mut s, door, "Width"));
+    let r = replaced(&mut s, json!({"what": "Door", "with": "Gate", "in": ["shape_name"], "page": 1}));
+    assert_eq!(r["replaced"], 1, "{r}");
+    assert_eq!(shape_names(&s, 1, door).0.as_deref(), Some("Gate"));
+    run(&mut s, "sheet.set_cell", json!({"page": 1, "id": door, "cell": "Width", "formula": "4"}));
+    assert_eq!(cell_value(&mut s, door, "Width"), 4.0);
+    assert_eq!(cell_value(&mut s, reader, "Width"), 8.0, "the reader's Width follows the renamed shape");
+    assert_eq!(check_session(&s), Ok(()));
+}
+
+/// As `shape.rename` does (`integration-tests/crates/engine/it/draw/data/rename.rs`, `a_formula_and_a_field_that_read_the_name_show_the_new_one`), what reads the name is worked out again; "What reads a changed text
+/// or cell ... is worked out again for the page, once". Catches a Replace in shape names after which `NAME()` still gives the old name.
+#[test]
+fn a_formula_that_reads_the_name_gives_the_new_one_after_a_replace_renames_the_shape() {
+    let mut s = crate::blank_session();
+    let id = crate::draw::shapes::edit::drop_shape(&mut s, "rectangle", 2.0, 2.0);
+    run(&mut s, "shape.rename", json!({"id": id, "name": "Door"}));
+    run(&mut s, "sheet.set_cell", json!({"page": 1, "id": id, "cell": "Height", "formula": "10-LEN(NAME())"}));
+    assert_eq!(cell_value(&mut s, id, "Height"), 6.0);
+    let r = replaced(&mut s, json!({"what": "Door", "with": "Doorway", "in": ["shape_name"], "page": 1}));
+    assert_eq!(r["replaced"], 1, "{r}");
+    assert_eq!(shape_names(&s, 1, id).0.as_deref(), Some("Doorway"));
+    assert_eq!(cell_value(&mut s, id, "Height"), 3.0, "10 less the length of the new name");
+}
+
+/// `shape.rename` refuses a name another shape of the same level holds in any letter case, and a `Sheet.<number>` of another shape (`integration-tests/crates/engine/it/draw/data/rename.rs`
+/// `a_name_that_cannot_be_given_is_refused_in_words`): two shapes of one name, or a name that reads as another shape's `ID`, make a formula by name read the wrong shape. Catches a Replace
+/// in shape names that gives either.
+#[test]
+fn a_replace_gives_no_shape_a_name_its_peer_holds_nor_the_sheet_name_of_another() {
+    let mut s = crate::blank_session();
+    let ids: Vec<u32> = [2.0, 5.0, 8.0].iter().map(|x| crate::draw::shapes::edit::drop_shape(&mut s, "rectangle", *x, 2.0)).collect();
+    for (id, name) in ids.iter().zip(["Box", "Crate", "Bin"]) {
+        run(&mut s, "shape.rename", json!({"id": id, "name": name}));
+    }
+    let (boxed, crate_id, bin) = (ids[0], ids[1], ids[2]);
+    assert!(s.execute("shape.rename", &json!({"id": crate_id, "name": "box"})).is_err(), "the rename refuses the peer's name");
+    replaced(&mut s, json!({"what": "Crate", "with": "box", "in": ["shape_name"], "page": 1}));
+    let lower = |id: u32| shape_names(&s, 1, id).0.map(|n| n.to_lowercase());
+    assert_ne!(lower(crate_id), lower(boxed), "two shapes of the page named alike");
+    let other = format!("Sheet.{boxed}");
+    replaced(&mut s, json!({"what": "Bin", "with": other, "in": ["shape_name"], "page": 1}));
+    assert_ne!(shape_names(&s, 1, bin).0, Some(other.clone()), "a name that reads as shape {boxed}");
+}
+
+/// One Replace All gives two shapes at one level the same name when its check reads only the drawing before the Replace. The first match keeps its
+/// new name and the later one is left as not allowed, as a name a peer holds is.
+#[test]
+fn a_replace_all_leaves_a_name_the_same_replace_has_already_given_to_a_peer() {
+    let mut s = crate::blank_session();
+    let first = crate::draw::shapes::edit::drop_shape(&mut s, "rectangle", 2.0, 2.0);
+    let second = crate::draw::shapes::edit::drop_shape(&mut s, "rectangle", 5.0, 2.0);
+    run(&mut s, "shape.rename", json!({"id": first, "name": "Gate1"}));
+    run(&mut s, "shape.rename", json!({"id": second, "name": "1Gate"}));
+    let r = replaced(&mut s, json!({"what": "1", "with": "", "in": ["shape_name"], "page": 1}));
+    assert_eq!(r["replaced"], 1, "{r}");
+    assert_eq!(r["skipped_total"], 1, "{r}");
+    assert_eq!(shape_names(&s, 1, first).0.as_deref(), Some("Gate"));
+    assert_eq!(shape_names(&s, 1, second).0.as_deref(), Some("1Gate"));
+    assert_eq!(r["skipped"][0]["id"], second);
+    assert_eq!(r["skipped"][0]["why"], "the result is not allowed there");
+    assert_eq!(check_session(&s), Ok(()));
 }

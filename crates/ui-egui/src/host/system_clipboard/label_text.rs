@@ -1,9 +1,9 @@
-//! The item a copy of selected label text puts on the system clipboard (the owner's Q45 (a)): the engine's offers
+//! The item a copy of selected label text puts on the system clipboard: the engine's offers
 //! ([`TextOffers`]) in the formats the window's system has, the rich one first and the plain text beside it.
 //!
-//! * A desktop gets Rich Text Format, under `Rich Text Format` on Windows, `public.rtf` on macOS and `text/rtf` on X11 and Wayland. No HTML goes with it: the
-//!   ruling names rich and plain text. **On Windows the Rich Text Format ends with a NUL**, as the string formats there do: the platform's own writer ends it
-//!   so, its readers stop at the first NUL, and a block of clipboard memory may be longer than what was put in it.
+//! * A desktop gets Rich Text Format, under `Rich Text Format` on Windows, `public.rtf` on macOS and `text/rtf` on X11 and Wayland. No HTML goes with
+//!   it: it carries rich and plain text. **On Windows the Rich Text Format ends with a NUL**, as the string formats there do: the platform's own
+//!   writer ends it so, its readers stop at the first NUL, and a block of clipboard memory may be longer than what was put in it.
 //! * A browser has no type for Rich Text Format: it gets the HTML of the same runs.
 
 use diacraft_clipboard::{CustomFormat, Format, Item};

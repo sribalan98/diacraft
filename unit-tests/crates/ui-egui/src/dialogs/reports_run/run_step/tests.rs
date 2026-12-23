@@ -1,8 +1,11 @@
+use super::*;
+use crate::app::DiacraftApp;
 
 #[test]
 fn a_report_chooser_that_fails_is_said_and_does_not_look_like_cancel() {
     use std::sync::Arc;
 
+    let failing: crate::files::export::ExportPicker = Arc::new(|_| panic!("the dialog could not be started"));
     let ctx = Context::default();
     let mut app = DiacraftApp::new(diacraft_engine::Session::new(), None).with_csv_picker(failing);
     app.execute("file.new", &json!({})).expect("a drawing");

@@ -6,7 +6,7 @@
 use diacraft_engine::Session;
 use serde_json::json;
 
-use crate::odg_build::{Dir, Drawing, open_drawing, part_of, rect};
+use crate::support::odg_build::{Dir, Drawing, open_drawing, part_of, rect};
 use crate::{page_names, run};
 
 const SAID: &str = "that named such a page now name it by its new name";
@@ -83,7 +83,7 @@ fn a_hyperlink_made_in_a_drawing_whose_page_the_save_renames_still_finds_the_pag
     let mut s = open_drawing(&dir, &odg_with_links());
     let (a, c) = {
         let doc = s.document().unwrap();
-        (crate::odg_build::id_of(doc, 0, "A"), crate::odg_build::id_of(doc, 1, "C"))
+        (crate::support::odg_build::id_of(doc, 0, "A"), crate::support::odg_build::id_of(doc, 1, "C"))
     };
     let first = s.document().unwrap().pages.get(0).unwrap().id;
     let links = json!([

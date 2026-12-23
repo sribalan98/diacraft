@@ -3,6 +3,7 @@ use std::sync::Arc;
 use diacraft_doc::{Cell, CellName, Row, Value};
 
 use super::*;
+use crate::write::splice;
 
 fn section(names: &[&str]) -> Section {
     let mut section = Section::new("Layer", None);
@@ -65,6 +66,7 @@ fn a_name_the_markups_row_does_not_have_is_not_written_whatever_the_model_s_row_
     assert_eq!(of(&markup, &markup, Some("0")).0, on("Notes", Some(0)));
 }
 
+/// The row the reader gives a name back as is the **markup's** first row of it, not the model's. The markup has `Notes` twice and the model's row 0 is renamed, so the
 /// model's first row of `Notes` is row 1 and the markup's is row 0: a shape on the model's row 1 is written under `Notes` and reads back as row 0 (and so is carried).
 #[test]
 fn the_row_a_name_reads_back_as_is_the_first_of_the_markups_rows_and_not_the_models() {
@@ -115,6 +117,7 @@ fn doc_of(names: &[String]) -> diacraft_doc::Document {
     doc
 }
 
+/// The names a save keeps of the layers it adds, and the markup it makes of them, are charged to the memory a save may hold
 /// **before** they are kept or made, by their bytes and not only by a count: a name of 64 MB of characters that grow when escaped (`"` to `&quot;`, `&` to `&amp;`) and
 /// 100,000 layers are each refused in words when the room is short, and with room, what is held (the names' bytes, the text's capacity) is at or under the charge.
 #[test]
@@ -140,6 +143,7 @@ fn the_layers_a_save_adds_are_charged_by_their_bytes_before_they_are_kept_or_wri
         let charged = room - work.memory_room;
         assert!(charged >= kept_bytes, "{what}: {kept_bytes} bytes of names kept for a charge of {charged}");
         // The markup: its bytes are what is charged, and the text holds no more.
+        let escaped: u64 = names.iter().map(|n| splice::escaped_len(n, b'"')).sum();
         let mut short =
             WriteWork { memory_room: escaped / 2, memory_cap: escaped / 2, step_cap: u64::MAX, byte_cap: u64::MAX, ..WriteWork::default() };
         let big = crate::limits::Limits { max_write_attributes: usize::MAX, ..limits.clone() };
@@ -175,6 +179,7 @@ fn the_row_that_decides_is_the_last_that_changed() {
 fn flagged(rows: &[(&str, bool, bool, bool)]) -> Section {
     let mut section = Section::new("Layer", None);
     for (ix, (name, visible, print, lock)) in rows.iter().enumerate() {
+        section.rows.push(Arc::new(crate::read::document::layers::layer_row(u32::try_from(ix).unwrap(), name, *visible, *print, *lock)));
     }
     section
 }

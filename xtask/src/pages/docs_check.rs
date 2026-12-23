@@ -1,10 +1,14 @@
-//! The progress docs' status lines, and what merges leave in the docs (docs/progress-doc-templates.md).
+//! The progress docs' status lines, and what merges leave in the docs (docs/writing-style.md, "Scored pages").
 //!
 //! A merge that keeps both sides of a conflict leaves a table row twice, or a second status line; neither is ever wanted. The
 //! status line itself belongs to the scored docs ([`SCORED`]) alone, and holds the date their scores were last checked against
 //! evidence and nothing else: `> **Last reviewed:** YYYY-MM-DD`. Git records when a doc changed and what changed, so a `Last
 //! updated` date, a list of changes or a history in a status line is refused, and so is a status line in any other doc.
+//! [`style`] holds every Markdown page to the docs style guide.
 
+pub mod style;
+
+use crate::code;
 use std::collections::HashMap;
 use std::path::Path;
 
@@ -18,7 +22,6 @@ const REVIEWED: &str = "> **Last reviewed:** ";
 pub const SCORED: &[&str] = &[
     "ROADMAP.md",
     "docs/gaps.md",
-    "docs/roadmap.md",
     "docs/parity-checklist.md",
     "docs/parity-evidence.md",
     "docs/target-app-parity.md",
@@ -27,6 +30,14 @@ pub const SCORED: &[&str] = &[
     "docs/hardware-parity.md",
     "docs/localization-parity.md",
 ];
+
+/// `cargo xtask docs`: the checks of merges and status lines, the style check, and the harness table of the proofs page. Fails when any does.
+pub fn cli(root: &Path) -> Result<(), String> {
+    let proofs =
+        code::kani::check_page(root, code::kani::MIN_CRATES).map(|()| println!("docs: the harness table of {} is current", crate::code::kani::PAGE));
+    let errors: Vec<String> = [run(root), style::run(root), proofs].into_iter().filter_map(Result::err).collect();
+    if errors.is_empty() { Ok(()) } else { Err(errors.join("\n")) }
+}
 
 /// Checks `ROADMAP.md` and `docs/*.md` under `root` (not the folders below `docs/`); prints each problem and fails
 /// if there were any. No page is left out.

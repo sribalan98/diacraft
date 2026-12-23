@@ -4,7 +4,7 @@
 use crate::stencil::family_icons::art::Pen;
 
 /// A foot seen from the side: the back of the leg and the heel, the sole, the toes, the instep and the front of the leg.
-pub(in crate::stencil::family_icons) fn foot(p: &mut Pen) {
+pub(in crate::stencil::families::tables::family_icons) fn foot(p: &mut Pen) {
     p.m(6.0, 2.0)
         .l(6.0, 12.0)
         .c(6.0, 14.0, 4.0, 15.5, 4.0, 18.0)
@@ -17,7 +17,7 @@ pub(in crate::stencil::family_icons) fn foot(p: &mut Pen) {
 }
 
 /// The heart as an organ: its body with the groove between the two sides, and the great vessels above it.
-pub(in crate::stencil::family_icons) fn heart_organ(p: &mut Pen) {
+pub(in crate::stencil::families::tables::family_icons) fn heart_organ(p: &mut Pen) {
     p.m(7.0, 9.0)
         .c(4.0, 11.0, 3.5, 16.0, 6.5, 19.5)
         .c(8.5, 21.8, 12.0, 22.5, 14.5, 20.5)
@@ -44,7 +44,7 @@ fn kidney(p: &mut Pen, right: bool) {
 }
 
 /// A pair of kidneys, their hollows facing, and the two ureters that run down from them and meet.
-pub(in crate::stencil::family_icons) fn kidneys(p: &mut Pen) {
+pub(in crate::stencil::families::tables::family_icons) fn kidneys(p: &mut Pen) {
     kidney(p, false);
     kidney(p, true);
     p.m(9.3, 11.0).c(11.0, 13.0, 11.0, 17.0, 11.2, 21.0);
@@ -52,7 +52,7 @@ pub(in crate::stencil::family_icons) fn kidneys(p: &mut Pen) {
 }
 
 /// Eyelashes: a closed eye's lid, a long flat curve, with five lashes along it.
-pub(in crate::stencil::family_icons) fn lashes(p: &mut Pen) {
+pub(in crate::stencil::families::tables::family_icons) fn lashes(p: &mut Pen) {
     p.m(1.0, 2.0).q(12.0, 6.0, 23.0, 2.0);
     for t in [0.15, 0.32, 0.5, 0.68, 0.85_f64] {
         // A point of the lid and the way out of it.
@@ -63,7 +63,7 @@ pub(in crate::stencil::family_icons) fn lashes(p: &mut Pen) {
 }
 
 /// Lips: the outline with the bow of the upper lip, and the line between the two.
-pub(in crate::stencil::family_icons) fn lips(p: &mut Pen) {
+pub(in crate::stencil::families::tables::family_icons) fn lips(p: &mut Pen) {
     p.m(1.0, 12.0)
         .c(4.0, 8.0, 7.0, 6.5, 9.5, 6.5)
         .c(10.8, 6.5, 11.5, 7.3, 12.0, 7.8)
@@ -76,7 +76,7 @@ pub(in crate::stencil::family_icons) fn lips(p: &mut Pen) {
 }
 
 /// A flexed arm: the upper arm from the shoulder, the forearm raised to a fist, and the curve of the biceps.
-pub(in crate::stencil::family_icons) fn muscular_arm(p: &mut Pen) {
+pub(in crate::stencil::families::tables::family_icons) fn muscular_arm(p: &mut Pen) {
     p.m(2.0, 21.0).l(15.0, 21.0).c(19.0, 21.0, 21.0, 18.0, 20.0, 14.0).l(19.5, 8.5);
     p.rounded(13.0, 2.5, 21.0, 8.5, 2.5);
     p.m(14.0, 8.5).l(14.5, 12.0).c(13.0, 10.0, 9.0, 9.5, 7.0, 11.5).c(5.5, 13.0, 4.5, 14.0, 2.0, 14.0);
@@ -85,14 +85,14 @@ pub(in crate::stencil::family_icons) fn muscular_arm(p: &mut Pen) {
 }
 
 /// A nose seen from the front: the two sides of the bridge, the wings of the nostrils and the tip between them.
-pub(in crate::stencil::family_icons) fn nose(p: &mut Pen) {
+pub(in crate::stencil::families::tables::family_icons) fn nose(p: &mut Pen) {
     p.m(10.0, 2.0).c(10.0, 7.0, 9.0, 10.0, 7.0, 13.5).c(5.0, 16.5, 4.0, 18.0, 5.5, 19.5).c(6.5, 20.5, 8.0, 20.0, 9.0, 19.5);
     p.m(14.0, 2.0).c(14.0, 7.0, 15.0, 10.0, 17.0, 13.5).c(19.0, 16.5, 20.0, 18.0, 18.5, 19.5).c(17.5, 20.5, 16.0, 20.0, 15.0, 19.5);
     p.m(9.5, 19.0).c(10.5, 21.0, 13.5, 21.0, 14.5, 19.0);
 }
 
 /// A hand held flat and cupped, palm up, as one that shelters what it holds: the palm and fingers, and the thumb raised.
-pub(in crate::stencil::family_icons) fn protecting_hand(p: &mut Pen) {
+pub(in crate::stencil::families::tables::family_icons) fn protecting_hand(p: &mut Pen) {
     p.m(1.0, 13.0)
         .l(6.0, 13.0)
         .c(10.0, 13.0, 16.0, 13.0, 19.0, 11.0)
@@ -103,7 +103,7 @@ pub(in crate::stencil::family_icons) fn protecting_hand(p: &mut Pen) {
 }
 
 /// A whole skeleton, standing: the skull, the shoulders, the spine with two ribs, the pelvis, the arms held out from the body and the legs.
-pub(in crate::stencil::family_icons) fn skeleton(p: &mut Pen) {
+pub(in crate::stencil::families::tables::family_icons) fn skeleton(p: &mut Pen) {
     p.circle(12.0, 2.8, 2.0);
     p.line(12.0, 4.8, 12.0, 13.5);
     p.line(8.5, 6.5, 15.5, 6.5);
@@ -117,7 +117,7 @@ pub(in crate::stencil::family_icons) fn skeleton(p: &mut Pen) {
 }
 
 /// The stomach: the gullet coming down into the bag, which bulges to the left and narrows to the gut leaving on the right.
-pub(in crate::stencil::family_icons) fn stomach(p: &mut Pen) {
+pub(in crate::stencil::families::tables::family_icons) fn stomach(p: &mut Pen) {
     p.m(13.0, 2.0)
         .l(13.0, 6.0)
         .c(9.0, 5.0, 4.0, 7.0, 4.0, 12.0)
@@ -133,7 +133,7 @@ pub(in crate::stencil::family_icons) fn stomach(p: &mut Pen) {
 }
 
 /// A tongue hanging from a smiling mouth, with its groove down the middle.
-pub(in crate::stencil::family_icons) fn tongue(p: &mut Pen) {
+pub(in crate::stencil::families::tables::family_icons) fn tongue(p: &mut Pen) {
     p.m(2.0, 6.0).c(7.0, 9.0, 17.0, 9.0, 22.0, 6.0);
     p.m(7.0, 8.2).l(7.0, 13.0).c(7.0, 18.0, 9.5, 21.0, 12.0, 21.0).c(14.5, 21.0, 17.0, 18.0, 17.0, 13.0).l(17.0, 8.2);
     p.line(12.0, 8.8, 12.0, 14.0);

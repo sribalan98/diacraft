@@ -1,3 +1,8 @@
+//! A partial edit; absent settings and other raw attributes and children stay as the file holds them.
+
+use super::PrintHeaderFooter;
+use diacraft_color::Rgba;
+
 /// A partial edit; absent settings and other raw attributes and children stay as the file holds them.
 #[derive(Clone, Debug, Default)]
 pub struct HeaderFooterEdit {
@@ -13,6 +18,7 @@ pub struct HeaderFooterEdit {
 }
 
 impl HeaderFooterEdit {
+    pub(super) fn changes(&self, before: &PrintHeaderFooter) -> bool {
         self.text.iter().flatten().zip(before.text.iter().flatten()).any(|(a, b)| a.as_ref().is_some_and(|a| a != b))
             || self.margins.iter().zip(before.margins).any(|(a, b)| a.is_some_and(|a| a != b))
             || self.font_family.as_ref().is_some_and(|name| name != &before.font_family)
@@ -22,4 +28,3 @@ impl HeaderFooterEdit {
             || self.color.is_some_and(|color| color != before.color)
     }
 }
-

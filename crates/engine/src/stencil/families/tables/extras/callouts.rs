@@ -1,4 +1,4 @@
-//! The Callouts stencil (`callouts`, GUID series 353): the thirty-eight masters of in DiaCraft's own order, drawn by DiaCraft. It is a
+//! The Callouts stencil (`callouts`, GUID series 353): its thirty-eight masters in DiaCraft's own order, drawn by DiaCraft. It is a
 //! stencil of its own beside the callout gallery, which stays (S-R2).
 //!
 //! **What the table says.** Sizes, drop vectors, handle places, connection points, locks, text blocks, styles and menus are the observed ones (M5 to M14); the figures are our drawings of the
@@ -7,7 +7,7 @@
 //! **Choices of ours**, where the spec says nothing: a leader callout's **begin is the leader's tip** (the end a person glues to the shape described) and its **end holds the text**; the
 //! text's box turns its side or its lower edge to the tip as the tip moves. A box callout, an oval callout and an annotation, which the reference makes of two members, are one shape each.
 
-use super::plan::{Align, Block, Effect, Frame, Item, Look, PLAIN, Path, Plan, Seg, Setting, WHOLE, area, handle, item, line, solid};
+use super::plan::{Align, Block, Effect, Frame, GLUING, Item, Look, PLAIN, Path, Plan, Seg, Setting, WHOLE, area, handle, item, line, solid};
 use crate::formatting::Rgb;
 
 /// A curly brace whose point is `Controls.Point` on the left, mirrored on the right.
@@ -56,6 +56,7 @@ const LEVEL: Block = Block {
     margin_pt: 4.0,
     words: WORDS,
 };
+
 const LEVEL_CENTRED: Block = Block { align: Align::Centre, ..LEVEL };
 
 /// Where the tip stands in the turned frame: the begin seen from the pin, a quarter turn back.
@@ -131,7 +132,7 @@ const BOX_CALLOUT: Plan = Plan {
     locks: &["LockHeight", "LockGroup", "LockRotate"],
     block: at_end("{24}", "{25}"),
     look: OPEN,
-    ..PLAIN
+    ..GLUING
 };
 
 const OVAL_CALLOUT: Plan = Plan {
@@ -163,13 +164,14 @@ const ANNOTATION: Plan = Plan {
     locks: &["LockGroup", "LockVtxEdit", "LockRotate"],
     block: Block { margin_pt: 4.0, ..LEVEL },
     look: OPEN,
-    ..PLAIN
+    ..GLUING
 };
 
 const GROWING: F = "GUARD(MAX({23.14},TEXTHEIGHT(TheText,Width)))";
 const GROWING_BRACES: F = "GUARD(MAX({24.39},TEXTHEIGHT(TheText,Width)))";
 
 const LINE_WITH_TEXT: Plan = grows(GROWING, &[line(&[Seg::M("0", "0"), Seg::L("0", "Height")])], &[("0", "Height*0.5")]);
+
 const PARTIAL_BRACKET: Plan = Plan {
     handles: &[handle("Arm", "{4.78}", "0", (2, 1), "Set the bracket's length")],
     locks: &["LockHeight", "LockCalcWH"],
@@ -179,6 +181,7 @@ const PARTIAL_BRACKET: Plan = Plan {
         &[("0", "Height*0.5")],
     )
 };
+
 const FULL_BRACKET: Plan =
     grows(GROWING, &[line(&[Seg::M("{3}", "Height"), Seg::L("0", "Height"), Seg::L("0", "0"), Seg::L("{3}", "0")])], &[("0", "Height*0.5")]);
 
@@ -214,6 +217,7 @@ const TEXT_WAYS: &[Item] = &[
     item("Medium", "Medium Paragraph", Effect::Choose { cell: "Paragraph", value: 1.0 }),
     item("Unlimited", "Unlimited Paragraph", Effect::Choose { cell: "Paragraph", value: 2.0 }),
 ];
+
 const TEXT_SETTINGS: &[(&str, Setting)] = &[("TextDir", Setting::Number(0.0)), ("Paragraph", Setting::Number(0.0))];
 
 /// Where the text handle of a bracket stands, and the brace's, which moves its point too.
@@ -581,6 +585,7 @@ const DATA_TEXT: Block = Block { pt: 8.0, align: Align::Centre, words: "", ..WHO
 
 const CUSTOM_1: Plan = data_callout("{25}", "{7.4}", &[DATA_LEADER, DATA_BOX], DATA_TEXT, 0.75);
 const CUSTOM_2: Plan = data_callout("{19}", "{19}", &[DATA_LEADER, DATA_BOX], DATA_TEXT, 0.24);
+
 const CUSTOM_3: Plan = data_callout(
     "{25.4}",
     "{19.05}",
@@ -644,6 +649,7 @@ family_stencil!(
         (38, "custom-callout-3", "Custom callout 3", "Custom callout 3", 38, "data callout shape data", (25.4, 19.05), CUSTOM_3),
     ]
 );
+
 /// How the text meets the leader.
 #[derive(Clone, Copy)]
 enum Meets {
@@ -653,14 +659,14 @@ enum Meets {
     Under,
 }
 
+type F = super::plan::F;
+
 const fn upright(width: F, height: F, meets: Meets) -> Frame {
     match meets {
         Meets::Side => Frame::Upright { width, height, x: "Width*0.5", y: "IF(BeginX<=EndX,Height,0)" },
         Meets::Under => Frame::Upright { width, height, x: "IF(BeginY<=EndY,0,Width)", y: "Height*0.5" },
     }
 }
-
-type F = super::plan::F;
 
 const fn leader(vector: (f64, f64), meets: Meets, paths: &'static [Path]) -> Plan {
     Plan {
@@ -671,7 +677,7 @@ const fn leader(vector: (f64, f64), meets: Meets, paths: &'static [Path]) -> Pla
         locks: &["LockVtxEdit", "LockCalcWH", "LockRotate"],
         block: LEVEL,
         look: INK,
-        ..PLAIN
+        ..GLUING
     }
 }
 
@@ -772,4 +778,3 @@ const fn data_callout(width: F, height: F, paths: &'static [Path], block: Block,
         ..PLAIN
     }
 }
-

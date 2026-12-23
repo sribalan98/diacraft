@@ -1,19 +1,20 @@
 //! The Insert tab's side of the engine: the hyperlinks of a shape (`hyperlink.set`, `hyperlink.list`, `hyperlink.follow`; `hyperlink.add` gives links to several), fields and characters in a shape's text
 //! (`text.insert_field`, `text.field_choices`, `text.field_sample`, `text.update_fields`, `text.insert`), and a picture from a file (`insert.picture`). The rules are named in
-//! `draw/links.rs`, `draw/fields.rs` and `draw/pictures.rs`, and in `docs/editing-commands.md`.
+//! `draw/data/links.rs`, `draw/data/fields.rs` and `draw/pictures.rs`, and in `docs/commands/clipboard.md`.
 
 use serde_json::{Map, Value, json};
 
-use super::params::{optional_number, optional_whole, page_for, required_ids};
+use super::params::{file_problem, known_keys, optional_number, optional_whole, page_for, required_ids, target_page};
 use super::{CommandSpec, has_document, optional_text, required_text, required_u32};
 use crate::Session;
 use crate::draw::fields::{self, Env, Scope};
 use crate::draw::links::{self, Link, LinkSpec, Target};
 use crate::draw::pictures::{self, Where};
 use crate::draw::{self};
-use crate::error::{Result, bad, failed};
+use crate::error::{Result, bad};
 use crate::undo_label;
 
+#[expect(clippy::too_many_lines, reason = "command table")]
 pub(super) fn specs() -> Vec<CommandSpec> {
     vec![
         cmd!(
@@ -21,16 +22,16 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "Pictures",
             ["Insert", "Illustrations"],
             None,
-            "path: text, the picture file: a PNG, JPEG, GIF, BMP, TIFF, EMF, WMF, SVG or SVGZ, told by its bytes and not by its name, of at most 64 MiB and 64 megapixels, an SVG (and what an SVGZ \
-             inflates to) at most 16 MiB (a GIF or a TIFF, and an SVG that DiaCraft does not draw, are kept and shown as a placeholder, and the answer's note says so, and a BMP whose every pixel is \
-             see-through is kept and shows nothing, and the note says it has no visible pixels); \
-             x: number, optional, inches from the page's left edge to the picture's middle (default: the middle of the page, with y); \
-             y: number, optional, inches from the page's bottom edge to the picture's middle; \
-             width: number, optional, more than 0, the picture's width in inches (default: its own at 96 pixels to the inch, made to fit within 80 percent of the page, and in proportion when only \
-             one of width and height is given); height: number, optional, more than 0, the picture's height in inches; \
-             page: whole number, optional, the id of the page (default: the first page that is not a background). \
-             The picture is a Foreign shape holding the file's bytes as they are (the same bytes held once however many shapes show them), on the active layers, in front, and is one undo step. \
-             The pictures of a drawing hold at most 512 MiB between them",
+            "path: text, the picture file: a PNG, JPEG, GIF, BMP, TIFF, EMF, WMF, SVG or SVGZ, told by its bytes and not by its name. It is at \
+             most 64 MiB and 64 megapixels, and an SVG (and what an SVGZ inflates to) at most 16 MiB. A GIF or a TIFF, and an SVG that DiaCraft \
+             does not draw, are kept and shown as a placeholder, and the answer's note says so. A BMP whose every pixel is see-through is kept \
+             and shows nothing, and the note says it has no visible pixels; x: number, optional. Inches from the page's left edge to the \
+             picture's middle (default: the middle of the page, with y); y: number, optional, inches from the page's bottom edge to the picture's \
+             middle; width: number, optional, more than 0. The picture's width in inches. By default it is its own at 96 pixels to the inch, made \
+             to fit within 80 percent of the page, and in proportion when only one of width and height is given; height: number, optional, more \
+             than 0. The picture's height in inches; page: whole number, optional, the id of the page (default: the first page that is not a \
+             background). The picture is a Foreign shape holding the file's bytes as they are (the same bytes held once however many shapes show \
+             them), on the active layers, in front, and is one undo step. The pictures of a drawing hold at most 512 MiB between them",
             has_document,
             insert_picture
         ),
@@ -39,15 +40,15 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "Hyperlinks",
             ["Insert", "Links"],
             None,
-            "id: whole number, the shape; \
-             links: array of objects, the shape's whole list of hyperlinks, each a row of its Hyperlink section (an empty list takes them all away). A link that gives name keeps that row \
-             (the cells it gives change and the others stay), a link with no name is a new row after the others (named Row_1, Row_2 and so on), and a row the list leaves out is taken away. \
-             A link gives description (text, the name its right-click menu lists), address (text, a web http or https, FTP or mailto address or a file, empty for a link in this drawing), \
-             sub_address (text, in this drawing a page's name or a shape as <page name>/<shape name> or <page name>/Sheet.<id>, and on a web address the fragment), extra_info (text), \
-             frame (text), new_window (true or false), default (true or false, at most one link is the default and a click follows it) and invisible (true or false, the link is left out of \
-             the right-click menu). A link needs an address or a sub-address. At most 256 links are taken, and 4096 characters of each text; \
-             page: whole number, optional, the id of the page (default: the first page with the shape); \
-             label: text, optional, the name of the undo step (default Hyperlinks, and the window's Hyperlinks dialog gives Insert Hyperlinks)",
+            "id: whole number, the shape; links: array of objects, the shape's whole list of hyperlinks, each a row of its Hyperlink section (an empty list \
+             takes them all away). A link that gives name keeps that row (the cells it gives change and the others stay). A link with no name is added as a \
+             row after the others (named Row_1, Row_2 and so on), and a row the list leaves out is taken away. A link gives description (text, the name its \
+             right-click menu lists) and address (text, a web http or https, FTP or mailto address or a file, empty for a link in this drawing). Its \
+             sub_address is a text: in this drawing a page's name or a shape as <page name>/<shape name> or <page name>/Sheet.<id>, and on a web address the \
+             fragment. It also gives extra_info (text), frame (text), new_window (true or false) and default (true or false, at most one link is the default \
+             and a click follows it). Its invisible (true or false) leaves the link out of the right-click menu. A link needs an address or a sub-address. At \
+             most 256 links are taken, and 4096 characters of each text; page: whole number, optional. The id of the page (default: the first page with the \
+             shape); label: text, optional, the name of the undo step (default Hyperlinks, and the window's Hyperlinks dialog gives Insert Hyperlinks)",
             has_document,
             set_links
         ),
@@ -56,14 +57,14 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "Insert Hyperlinks",
             ["Insert", "Links"],
             None,
-            "ids: array of whole numbers, the shapes, each given the links (a shape named twice gains them once); \
-             links: array of objects, the links to add, at least one, each a new row of every shape's Hyperlink section after the rows it has, which are kept as they are \
-             (named Row_1, Row_2 and so on, past the names the shape has). A link gives what hyperlink.set takes for a new one: description, address, sub_address, extra_info, \
-             frame, new_window, default (a link added as the default clears the default of the shape's other links) and invisible, and no name. A link needs an address or a \
-             sub-address, a shape holds at most 256 links, and one call adds at most 65536 links and 64 MiB of text in all; \
-             page: whole number, optional, the id of the page (default: the first page with all the shapes). \
-             A shape on a locked layer is passed over and listed in skipped, and with every shape named on one the call is refused. One undo step, Insert Hyperlinks. \
-             Answers {page, ids, added, skipped: [{id, why}]}: the shapes that gained the links and the rows made in all",
+            "ids: array of whole numbers, the shapes, each given the links (a shape named twice gains them once); links: array of objects, the links \
+             to add, at least one. Each is added as a row of every shape's Hyperlink section after the rows it has, which are kept as they are \
+             (named Row_1, Row_2 and so on, past the names the shape has). A link gives what hyperlink.set takes for a link it adds: description, \
+             address, sub_address, extra_info, frame, new_window, default (a link added as the default clears the default of the shape's other \
+             links) and invisible, and no name. A link needs an address or a sub-address, a shape holds at most 256 links, and one call adds at most \
+             65536 links and 64 MiB of text in all; page: whole number, optional. The id of the page (default: the first page with all the shapes). \
+             A shape on a locked layer is passed over and listed in skipped, and with every shape named on one the call is refused. One undo step, \
+             Insert Hyperlinks. Answers {page, ids, added, skipped: [{id, why}]}: the shapes that gained the links and the rows made in all",
             has_document,
             add_links
         ),
@@ -82,7 +83,7 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             ["Insert", "Links"],
             None,
             "id: whole number, the shape; link: text, optional, the name of one of its links (default: the link marked default, else the first that is not invisible); \
-             page: whole number, optional, the id of the page (default: the first page with the shape). Says where the link goes and does not go there, the window shows the page or shape \
+             page: whole number, optional. The id of the page (default: the first page with the shape). Says where the link goes and does not go there, the window shows the page or shape \
              and opens the web address. Only web, FTP and mail addresses and the links of this drawing are followed, and a file or another program is refused in words. The answer holds the \
              row's extra_info, which the window reads for the zoom of a link of this drawing, and a shape's name that its page does not hold is answered as the page, with a note",
             has_document,
@@ -93,17 +94,17 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "Field",
             ["Insert", "Text"],
             None,
-            "id: whole number, the shape; \
-             category: text, one of custom, date_time, document, geometry, object, page, shape_data and user_cell (the dialog's Custom Formula, Date/Time, Document Info, Geometry, Object Info, \
-             Page Info, Shape Data and User-defined Cells, and text.field_choices lists the fields of each); \
-             field: text, the field of the category (creation, current, last_edit or print of date_time, page_number of page, width of geometry and so on, and for shape_data and user_cell the name \
-             of one of the shape's rows), and not given for custom; \
-             formula: text, only for custom, the ShapeSheet formula whose result the field shows; \
-             format: text, optional, the picture that turns the value into text (default: a text @, a number esc(0), a date and time {<211>}, a length esc(7), an angle esc(12), a shape data row's \
-             own when it holds a picture, never none since an empty picture shows nothing, and a blank one is none given, and FIELDPICTURE(n) is the text a format code stands for); \
-             at: whole number, optional, the character of the shape's text the field goes before, from 0, not counting its fields (default: the end); \
-             page: whole number, optional, the id of the page (default: the first page with the shape). \
-             The field is a fld of the text and a row of the shape's Field section, shows what its formula gives through its format, and is one undo step",
+            "id: whole number, the shape; category: text, one of custom, date_time, document, geometry, object, page, shape_data and \
+             user_cell (the dialog's Custom Formula, Date/Time, Document Info, Geometry, Object Info, Page Info, Shape Data and \
+             User-defined Cells). The fields of each are listed by text.field_choices; field: text, the field of the category, not given \
+             for custom. It is creation, current, last_edit or print of date_time, page_number of page, width of geometry and so on, and \
+             for shape_data and user_cell the name of one of the shape's rows; formula: text, only for custom. The ShapeSheet formula whose \
+             result the field shows; format: text, optional, the picture that turns the value into text. The default is a text @, a number \
+             esc(0), a date and time {<211>}, a length esc(7), an angle esc(12), and a shape data row's own when it holds a picture. It is \
+             never none, as an empty picture shows nothing, and a blank one is none given. FIELDPICTURE(n) is the text a format code stands \
+             for; at: whole number, optional, the character of the shape's text the field goes before, from 0, not counting its fields \
+             (default: the end); page: whole number, optional. The id of the page (default: the first page with the shape). The field is a \
+             fld of the text and a row of the shape's Field section, shows what its formula gives through its format, and is one undo step",
             has_document,
             insert_field
         ),
@@ -112,7 +113,7 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "Field Choices",
             ["Insert", "Text"],
             None,
-            "id: whole number, optional, a shape: the Shape Data and User-defined Cells categories list its rows; \
+            "id: whole number, optional, a shape. The Shape Data and User-defined Cells categories list its rows; \
              page: whole number, optional, the id of the page (default: the first page with the shape, else the first page that is not a background)",
             has_document,
             field_choices
@@ -148,19 +149,12 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             None,
             "id: whole number, the shape; text: text, the characters to put in (a symbol, say); \
              at: whole number, optional, the character they go before, from 0, not counting the shape's fields (default: the end); \
-             page: whole number, optional, the id of the page (default: the first page with the shape). \
+             page: whole number, optional. The id of the page (default: the first page with the shape). \
              The runs and fields of the text are kept, as shape.set_text keeps them for a range, and nothing to put is no undo step",
             has_document,
             insert_text
         ),
     ]
-}
-
-/// The page the command works on (see [`page_for`]).
-fn target_page(s: &Session, p: &Value, id: u32, cmd: &str) -> Result<u32> {
-    let named = optional_whole(p, "page", cmd)?;
-    let doc = s.document().ok_or_else(|| failed(cmd, "no document open"))?;
-    page_for(doc, named, &[id], cmd)
 }
 
 /// A link as the answers give it.
@@ -182,7 +176,7 @@ fn link_json(doc: &diacraft_doc::Document, link: &Link) -> Value {
 
 fn text_key(map: &Map<String, Value>, key: &str, cmd: &str, n: usize) -> Result<Option<String>> {
     match map.get(key) {
-        None => Ok(None),
+        None | Some(Value::Null) => Ok(None),
         Some(Value::String(text)) => Ok(Some(text.clone())),
         Some(_) => Err(bad(cmd, format!("link {n}: `{key}` must be text"))),
     }
@@ -190,7 +184,7 @@ fn text_key(map: &Map<String, Value>, key: &str, cmd: &str, n: usize) -> Result<
 
 fn flag_key(map: &Map<String, Value>, key: &str, cmd: &str, n: usize) -> Result<Option<bool>> {
     match map.get(key) {
-        None => Ok(None),
+        None | Some(Value::Null) => Ok(None),
         Some(Value::Bool(on)) => Ok(Some(*on)),
         Some(_) => Err(bad(cmd, format!("link {n}: `{key}` must be true or false"))),
     }
@@ -211,9 +205,7 @@ fn specs_of(p: &Value, cmd: &str) -> Result<Vec<LinkSpec>> {
             return Err(bad(cmd, format!("link {n} must be an object")));
         };
         const KEYS: [&str; 9] = ["name", "description", "address", "sub_address", "extra_info", "frame", "new_window", "default", "invisible"];
-        if let Some(unknown) = map.keys().find(|k| !KEYS.contains(&k.as_str())) {
-            return Err(bad(cmd, format!("link {n} has an unknown key `{}`; a link takes {}", crate::error::shown(unknown), KEYS.join(", "))));
-        }
+        known_keys(map, &KEYS, format_args!("link {n}"), format_args!("a link takes {}", KEYS.join(", ")), cmd)?;
         out.push(LinkSpec {
             name: text_key(map, "name", cmd, n)?,
             description: text_key(map, "description", cmd, n)?,
@@ -231,7 +223,7 @@ fn specs_of(p: &Value, cmd: &str) -> Result<Vec<LinkSpec>> {
 
 /// The list the shape has now → `{page, id, links}`.
 fn answer(s: &Session, page: u32, id: u32, cmd: &str) -> Result<Value> {
-    let doc = s.document().ok_or_else(|| failed(cmd, "no document open"))?;
+    let doc = s.document_or(cmd)?;
     let listed = links::read_links(doc, page, id).map_err(|p| p.into_engine(cmd))?;
     let order = links::menu_order(&listed);
     let rows = listed.iter().enumerate().map(|(at, link)| {
@@ -250,7 +242,7 @@ fn set_links(s: &mut Session, p: &Value) -> Result<Value> {
     const ID: &str = "hyperlink.set";
     let id = required_u32(p, "id", ID)?;
     let specs = specs_of(p, ID)?;
-    let page = target_page(s, p, id, ID)?;
+    let page = target_page(s, p, &[id], ID)?;
     let label = match optional_text(p, "label", ID)? {
         Some(given) => {
             diacraft_doc::check_text(given).map_err(|problem| bad(ID, format!("`label` {problem}")))?;
@@ -265,14 +257,14 @@ fn set_links(s: &mut Session, p: &Value) -> Result<Value> {
     answer(s, page, id, ID)
 }
 
-/// Adds the links to every shape named (`draw/links.rs`) → `{page, ids, added, skipped: [{id, why}]}`, as one undo step, "Insert Hyperlinks".
+/// Adds the links to every shape named (`draw/data/links.rs`) → `{page, ids, added, skipped: [{id, why}]}`, as one undo step, "Insert Hyperlinks".
 fn add_links(s: &mut Session, p: &Value) -> Result<Value> {
     const ID: &str = "hyperlink.add";
     let ids = required_ids(p, "ids", ID)?;
     let specs = specs_of(p, ID)?;
     let named = optional_whole(p, "page", ID)?;
     let page = {
-        let doc = s.document().ok_or_else(|| failed(ID, "no document open"))?;
+        let doc = s.document_or(ID)?;
         page_for(doc, named, &ids, ID)?
     };
     let outcome =
@@ -285,7 +277,7 @@ fn add_links(s: &mut Session, p: &Value) -> Result<Value> {
 fn list_links(s: &mut Session, p: &Value) -> Result<Value> {
     const ID: &str = "hyperlink.list";
     let id = required_u32(p, "id", ID)?;
-    let page = target_page(s, p, id, ID)?;
+    let page = target_page(s, p, &[id], ID)?;
     answer(s, page, id, ID)
 }
 
@@ -295,8 +287,8 @@ fn follow_link(s: &mut Session, p: &Value) -> Result<Value> {
     const ID: &str = "hyperlink.follow";
     let id = required_u32(p, "id", ID)?;
     let name = super::optional_text(p, "link", ID)?;
-    let page = target_page(s, p, id, ID)?;
-    let doc = s.document().ok_or_else(|| failed(ID, "no document open"))?;
+    let page = target_page(s, p, &[id], ID)?;
+    let doc = s.document_or(ID)?;
     let listed = links::read_links(doc, page, id).map_err(|p| p.into_engine(ID))?;
     let link = links::pick(&listed, name).map_err(|p| p.into_engine(ID))?;
     let (target, note) = links::follow(doc, link).map_err(|p| p.into_engine(ID))?;
@@ -346,7 +338,7 @@ fn place_of(p: &Value, cmd: &str) -> Result<Option<usize>> {
 fn plan_of(s: &Session, p: &Value, page: u32, id: u32, cmd: &str) -> Result<fields::Planned> {
     let category = required_text(p, "category", cmd)?;
     let (field, formula, format) = (optional_text(p, "field", cmd)?, optional_text(p, "formula", cmd)?, optional_text(p, "format", cmd)?);
-    let doc = s.document().ok_or_else(|| failed(cmd, "no document open"))?;
+    let doc = s.document_or(cmd)?;
     let at = draw::require_shape_ref(doc, page, id).map_err(|e| e.into_engine(cmd))?;
     fields::plan(doc, &at, category, field, formula, format).map_err(|e| e.into_engine(cmd))
 }
@@ -371,7 +363,7 @@ fn insert_field(s: &mut Session, p: &Value) -> Result<Value> {
     const ID: &str = "text.insert_field";
     let id = required_u32(p, "id", ID)?;
     let at = place_of(p, ID)?;
-    let page = target_page(s, p, id, ID)?;
+    let page = target_page(s, p, &[id], ID)?;
     let holder = super::container::text_shape(s, page, id);
     let plan = plan_of(s, p, page, holder, ID)?;
     let env = env_of(s);
@@ -383,11 +375,11 @@ fn insert_field(s: &mut Session, p: &Value) -> Result<Value> {
 fn field_sample(s: &mut Session, p: &Value) -> Result<Value> {
     const ID: &str = "text.field_sample";
     let id = required_u32(p, "id", ID)?;
-    let page = target_page(s, p, id, ID)?;
+    let page = target_page(s, p, &[id], ID)?;
     let holder = super::container::text_shape(s, page, id);
     let plan = plan_of(s, p, page, holder, ID)?;
     let env = env_of(s);
-    let doc = s.document().ok_or_else(|| failed(ID, "no document open"))?;
+    let doc = s.document_or(ID)?;
     let made = fields::sample(doc, page, holder, &plan, &env).map_err(|e| e.into_engine(ID))?;
     Ok(inserted_json(page, id, &plan, &made))
 }
@@ -396,12 +388,13 @@ fn field_sample(s: &mut Session, p: &Value) -> Result<Value> {
 fn field_choices(s: &mut Session, p: &Value) -> Result<Value> {
     const ID: &str = "text.field_choices";
     let id = optional_whole(p, "id", ID)?;
-    let doc = s.document().ok_or_else(|| failed(ID, "no document open"))?;
+    let doc = s.document_or(ID)?;
     let page = match (id, optional_whole(p, "page", ID)?) {
         (_, Some(page)) => page,
         (Some(id), None) => page_for(doc, None, &[id], ID)?,
         (None, None) => doc.first_foreground_page().map(|pg| pg.id).ok_or_else(|| bad(ID, "the document has no pages"))?,
     };
+    draw::require_page(doc, page).map_err(|e| e.into_engine(ID))?;
     let mut categories = Vec::with_capacity(fields::CATEGORIES.len());
     for category in &fields::CATEGORIES {
         let listed = fields::choices_of(doc, page, id, category).map_err(|e| e.into_engine(ID))?;
@@ -431,7 +424,7 @@ fn update_fields(s: &mut Session, p: &Value) -> Result<Value> {
     let id = optional_whole(p, "id", ID)?;
     let named = optional_whole(p, "page", ID)?;
     let env = env_of(s);
-    let doc = s.document().ok_or_else(|| failed(ID, "no document open"))?;
+    let doc = s.document_or(ID)?;
     let page = match id {
         Some(id) => Some(page_for(doc, named, &[id], ID)?),
         None => named,
@@ -458,7 +451,7 @@ fn insert_text(s: &mut Session, p: &Value) -> Result<Value> {
     let id = required_u32(p, "id", ID)?;
     let text = required_text(p, "text", ID)?;
     let at = place_of(p, ID)?;
-    let page = target_page(s, p, id, ID)?;
+    let page = target_page(s, p, &[id], ID)?;
     let holder = super::container::text_shape(s, page, id);
     s.edit_if("Insert text", |doc| {
         let at = match at {
@@ -488,7 +481,7 @@ fn insert_picture(s: &mut Session, p: &Value) -> Result<Value> {
         _ => return Err(bad(ID, "`x` and `y` go together: give both or neither")),
     };
     let place = Where { centre, width: optional_number(p, "width", ID)?, height: optional_number(p, "height", ID)? };
-    let doc = s.document().ok_or_else(|| failed(ID, "no document open"))?;
+    let doc = s.document_or(ID)?;
     let page = match optional_whole(p, "page", ID)? {
         Some(page) => page,
         None => doc.first_foreground_page().map(|pg| pg.id).ok_or_else(|| bad(ID, "the document has no pages"))?,
@@ -557,8 +550,4 @@ fn insert_picture(s: &mut Session, p: &Value) -> Result<Value> {
 /// The picture the shape `id` of `page` shows.
 fn shown_picture(doc: &diacraft_doc::Document, page: u32, id: u32) -> Option<std::sync::Arc<diacraft_doc::Media>> {
     doc.page(page)?.shapes.iter().find(|shape| shape.id == id)?.foreign.as_ref()?.picture.clone()
-}
-
-/// The refusal for a file that was not read.
-fn file_problem(cmd: &str, error: crate::file::FileError) -> crate::error::EngineError {
 }

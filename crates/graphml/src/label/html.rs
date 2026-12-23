@@ -120,4 +120,5 @@ pub(super) fn text(html: &str) -> String {
 }
 
 #[cfg(test)]
+#[path = "../../../../unit-tests/crates/graphml/src/label/html/tests.rs"]
 mod tests;

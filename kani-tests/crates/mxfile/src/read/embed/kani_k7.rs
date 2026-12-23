@@ -1,17 +1,9 @@
-//! Kani proofs of group K7 of the 0.2.6-code Kani survey (task), beside the functions of the parent module; written by that group.
+//! Kani proofs of what a drawing inside a picture is read through: `chunk_bounds` for **every** file length, place and claimed length,
+//! counted in 128-bit numbers where nothing wraps; the walk of a PNG's chunks (`png_text`) on every 44 bytes after the signature, with a cap of up to
+//! four chunks; and `reference` for every text of up to 8 bytes, against production 2 of XML 1.0.
 //!
-//! What a drawing inside a picture is read through:
-//! - **`chunk_bounds`**, for **every** file length, place and claimed length: `Some((data, end, next))` exactly when the header (8 bytes), the data and the CRC (4 bytes)
-//!   end within the file, counted in 128-bit numbers where nothing wraps; then `data = at + 8 <= end = data + length < next = end + 4 <= len`. No addition wraps for any
-//!   input. Kani's target has a 64-bit `usize`; the function adds only by `checked_add`, so the web build's 32-bit one refuses where a sum would wrap, but that build is
-//!   not proved here.
-//! - **The walk of a PNG's chunks** (`png_text`), on every 44 bytes after the signature, every byte free, with a cap of up to four chunks: it charges 12 bytes of the
-//!   image to the read before it trusts a chunk's length, for each header it reads, and reads at most the cap's count of headers. What the walk does with a chunk of a
-//!   diagram's keyword is out of this proof: `diagram_data` is stubbed to find none, so the walk goes on past every `tEXt` and `zTXt` as past any other chunk, and
-//!   `std::fmt::format` (the words of a refusal) makes no text.
-//! - **`reference`**, for every text of up to 8 bytes, every byte free: exactly the reference XML reads at the start of the text, written as a reader that finds the
-//!   first `;` and reads what lies before it: one of the five entities, or `#` and decimal digits, or `#x` and hexadecimal digits, of a character XML holds
-//!   (production 2 of XML 1.0); `None` for anything else. So the length it gives never passes the text, and its character is one XML holds.
+//! **Not proved here:** `chunk_bounds` on the web build's 32-bit `usize` (Kani's target has a 64-bit one; the function adds only by `checked_add`);
+//! what the walk does with a chunk of a diagram's keyword (`diagram_data` is stubbed to find none, and `std::fmt::format` to make no text).
 
 use super::{SIGNATURE, chunk_bounds, png_text, reference};
 use crate::Limits;
@@ -33,6 +25,7 @@ const PNG: [u8; SIGNATURE] = [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
 /// The five entities XML predefines, each with its name and the character it is.
 const ENTITIES: [(&[u8], char); 5] =
     [(b"lt".as_slice(), '<'), (b"gt".as_slice(), '>'), (b"amp".as_slice(), '&'), (b"quot".as_slice(), '"'), (b"apos".as_slice(), '\'')];
+
 // ------------------------------------------------------------------------------------------------------------------------------------------------------------ chunk_bounds
 
 /// `chunk_bounds` of **every** length, place and claimed length is `Some` exactly when the chunk ends within the file, and then its three places are the header's end,
@@ -109,7 +102,6 @@ fn the_png_walk_charges_twelve_bytes_before_each_header_and_reads_at_most_its_ca
     kani::cover!((headers == 1) & (cap > 1), "a first chunk that is no IHDR, or one that does not fit");
     kani::cover!((headers == 3) & (cap == MOST_CHUNKS), "three chunks of no data and the end of the bytes");
 }
-
 
 /// Whether XML 1.0 holds the character of this number (production 2, `Char`).
 fn xml_holds(n: u32) -> bool {

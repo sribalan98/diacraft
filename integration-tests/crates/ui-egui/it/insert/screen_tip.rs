@@ -5,7 +5,7 @@ use diacraft_engine::draw::screen_tip::MAX_BYTES;
 use egui::{Key, Modifiers, Pos2};
 use serde_json::{Value, json};
 
-use crate::editing::{at, drag_tile_to, edit_window, key_without_waiting, shape_ids, type_text};
+use crate::edit::text::editing::{at, drag_tile_to, edit_window, key_without_waiting, shape_ids, type_text};
 use crate::support::{Rest, TempDir, Window, move_to, press, run_command};
 
 const SIZE: [f32; 2] = [1280.0, 900.0];
@@ -314,7 +314,7 @@ fn a_tip_of_many_lines_scrolls_in_its_box_and_the_buttons_stay_in_the_window() {
 #[ignore = "writes pictures of the ScreenTip dialog to SCREEN_TIP_SHOTS"]
 fn a_look_at_the_screentip_dialog() {
     let dir = std::path::PathBuf::from(std::env::var_os("SCREEN_TIP_SHOTS").expect("SCREEN_TIP_SHOTS names the folder to write to"));
-    let textures = crate::stencils::Textures::default();
+    let textures = crate::stencils::stencils::Textures::default();
     let session = diacraft_testkit::fixtures::landscape_session();
     let app = diacraft_ui_egui::DiacraftApp::new(session, None).with_inline_pictures(diacraft_ui_egui::render_worker::bundled_drawer());
     let mut w = crate::support::fast_window_with(app, SIZE, textures.clone());
@@ -326,7 +326,7 @@ fn a_look_at_the_screentip_dialog() {
         run_command(&mut w, "shape.set_screen_tip", json!({"page": 1, "id": id, "text": text}));
         run_command(&mut w, "edit.select", json!({"ids": [id]}));
         open_dialog(&mut w);
-        crate::stencils::save_png(&dir.join(name), crate::stencils::paint(&w, &textures));
+        crate::stencils::stencils::save_png(&dir.join(name), crate::stencils::stencils::paint(&w, &textures));
         press(&mut w, "screentip.cancel");
         w.rest();
     }

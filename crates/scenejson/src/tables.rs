@@ -12,6 +12,10 @@ pub(crate) const FAMILIES: [Family; 9] = [
     Family { number: 9, name: "Liberation Sans", line_height: 1.15 },
     Family { number: 10, name: "Assistant", line_height: 1.25 },
 ];
+
+/// The family of a text whose face has none in [`FAMILIES`].
+pub(crate) const OTHERWISE_FAMILY: &Family = &Family { number: 9, name: "Liberation Sans", line_height: 1.15 };
+
 /// The line height of a text whose family has no number.
 pub(crate) const OTHER_LINE_HEIGHT: f64 = 1.25;
 
@@ -44,6 +48,7 @@ pub(crate) const HEADS: [Head; 14] = [
 
 /// The other line ends of a drawing that a kind of the editor's draws as it is, and the nearest kind for each of the rest.
 const SAME_ENDS: [(u8, &str); 2] = [(42, "circle"), (41, "circle_outline")];
+
 const NEAREST_ENDS: [(&[u8], &str); 7] = [
     (&[2, 5, 6, 8, 13, 39], "triangle"),
     (&[14, 15, 17, 18, 19, 40], "triangle_outline"),
@@ -53,6 +58,7 @@ const NEAREST_ENDS: [(&[u8], &str); 7] = [
     (&[26], "cardinality_exactly_one"),
     (&[31, 32, 33, 35, 36, 37], "cardinality_zero_or_one"),
 ];
+
 /// A font family the source editor has a number for, and the line height, in font sizes, of a text in it that names none.
 pub(crate) struct Family {
     pub number: u8,
@@ -70,7 +76,6 @@ pub(crate) struct Head {
     /// Whether that line end looks otherwise, which the import says. Such a row is not the one a drawing's line end is written by.
     pub nearest: bool,
 }
-}
 
 /// How a line is drawn: whole, in dashes or in dots.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -80,6 +85,7 @@ pub enum Dash {
     Dashed,
     Dotted,
 }
+
 impl Dash {
     pub(crate) const NAMES: [&str; 3] = ["solid", "dashed", "dotted"];
     /// The `strokeStyle` that says it.
@@ -121,6 +127,7 @@ impl Dash {
 pub(crate) fn family(number: f64) -> Option<&'static Family> {
     FAMILIES.iter().find(|f| f64::from(f.number).to_bits() == number.to_bits())
 }
+
 /// The family called `name`.
 pub(crate) fn family_called(name: &str) -> Option<&'static Family> {
     FAMILIES.iter().find(|f| f.name == name)
@@ -129,10 +136,12 @@ pub(crate) fn family_called(name: &str) -> Option<&'static Family> {
 const fn head(name: &'static str, older: Option<&'static str>, end: u8, nearest: bool) -> Head {
     Head { name, older, end, nearest }
 }
+
 /// The line end called `name`, by the name of today or an older one.
 pub(crate) fn head_called(name: &str) -> Option<&'static Head> {
     HEADS.iter().find(|h| h.name == name || h.older == Some(name))
 }
+
 /// What draws the line end `end` of a drawing, `None` for no line end at all, and whether it is only the nearest kind. A line end of a number this table does not
 /// hold, or a person's own, is an `arrow`.
 pub(crate) fn head_for(end: f64) -> (Option<&'static str>, bool) {
@@ -148,5 +157,8 @@ pub(crate) fn head_for(end: f64) -> (Option<&'static str>, bool) {
     }
     let nearest = NEAREST_ENDS.iter().find(|(ends, _)| ends.iter().any(is));
     (Some(nearest.map_or("arrow", |(_, name)| name)), true)
+}
+
 #[cfg(test)]
+#[path = "../../../unit-tests/crates/scenejson/src/tables/tests.rs"]
 mod tests;

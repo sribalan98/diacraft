@@ -141,8 +141,10 @@ fn points(value: &str) -> Option<f64> {
     Some(if in_points { number } else { pixels_to_points(number) })
 }
 
-#[cfg(kani)]
-mod kani_proofs;
-
 #[cfg(test)]
+#[path = "../../../unit-tests/crates/mermaid/src/style/tests.rs"]
 mod tests;
+
+#[cfg(kani)]
+#[path = "../../../kani-tests/crates/mermaid/src/style/kani_proofs.rs"]
+mod kani_proofs;

@@ -1,3 +1,5 @@
+//! What a new layer is made with: `None` leaves the value.
+
 /// What a new layer is made with: `None` leaves the value.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Settings {
@@ -19,4 +21,3 @@ impl Settings {
         *self == Settings::default()
     }
 }
-

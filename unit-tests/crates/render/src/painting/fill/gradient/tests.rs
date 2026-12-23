@@ -34,6 +34,7 @@ fn boxed(w: f64, h: f64) -> Rect {
 
 #[test]
 fn grad_v5_a_linear_gradient_is_laid_out_in_the_unit_box() {
+    // 2 by 1, 45 degrees.
     let b = boxed(2.0, 1.0);
     near(t_at(45.0, b, 0.5, 0.5), 0.5, "the centre");
     near(t_at(45.0, b, 0.5, 1.0), 0.146_446_609_406_726_24, "the middle of the top edge");

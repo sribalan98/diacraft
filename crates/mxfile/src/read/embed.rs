@@ -1,5 +1,5 @@
 //! A drawing inside an image: the `content` attribute of an SVG's root, and a PNG's `tEXt` or
-//! `zTXt` chunk of the keyword `mxfile` or `mxGraphModel` before its first `IDAT`. [`unwrap`] gives the text a claimed image holds, which `file::read_sources` reads as a
+//! `zTXt` chunk of the keyword `mxfile` or `mxGraphModel` before its first `IDAT`. `unwrap` gives the text a claimed image holds, which `file::read_sources` reads as a
 //! `.drawio` file of that text.
 //!
 //! **The read decides by the bytes and never by the name**. An image that holds no drawing is `NotMine`, so that the next reader takes it; **a budget passed while
@@ -7,27 +7,25 @@
 //! chunks before its first `IDAT`: the picture around the diagram is neither read nor kept. Every loop charges its units to the read's work, every length is checked against the
 //! bytes left, and what a chunk or a value claims of itself is never trusted.
 
+use diacraft_color::hex_digit;
 use diacraft_container::Work;
 use diacraft_container::inflate::{self, InflateError};
 use diacraft_container::xml::{ParseOptions, XmlText, parse_with_options};
 
-use crate::decode::{self, StepError};
 use crate::error::{DrawioError, ErrorKind, class, size_words};
 use crate::limits::MAX_PROLOG_BYTES;
+use crate::read::decode::{self, StepError};
+use crate::read::sniff::{self, Kind, PNG_SIGNATURE, find, is_space};
 use crate::report::{Form, Reading, Unit};
-use crate::sniff::{self, Kind};
+use crate::write::file::{FileLimits, FileWriteError};
 use crate::write::{encode_component, escape, escaped_len};
-use crate::write_file::{FileLimits, FileWriteError};
+
 // ------------------------------------------------------------------------------------------------------------------------------------------------------------ PNG
 
 /// The bytes of a PNG's signature, which the sniff has seen.
-const SIGNATURE: usize = 8;
+const SIGNATURE: usize = PNG_SIGNATURE.len();
 
 // ------------------------------------------------------------------------------------------------------------------------------------------------------------ writing
-
-/// The eight bytes every PNG begins with.
-const PNG_SIGNATURE: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
-
 
 /// The picture a drawing is saved inside (W-R14): DiaCraft's export of one page.
 #[derive(Clone, Copy, Debug)]
@@ -193,15 +191,6 @@ fn document_type(rest: &[u8], limits: &crate::Limits) -> Option<usize> {
     Some(end)
 }
 
-fn is_space(c: u8) -> bool {
-    matches!(c, b' ' | b'\t' | b'\r' | b'\n')
-}
-
-/// The place of `needle` in `hay` at or after `from`.
-fn find(hay: &[u8], needle: &[u8], from: usize) -> Option<usize> {
-    hay.get(from..)?.windows(needle.len()).position(|w| w == needle).map(|p| p + from)
-}
-
 /// The value of the attribute `content` of the start tag whose attributes begin at `at`, with its references replaced: read to the tag's `>`, and no further. A tag that is not
 /// as XML writes one, or that has no `content` or two of them, is no drawing.
 fn content_of(body: &[u8], mut at: usize, reading: &mut Reading<'_>) -> Result<String, DrawioError> {
@@ -345,7 +334,7 @@ fn forms(value: String, reading: &mut Reading<'_>) -> Result<String, DrawioError
 /// no escape among them) the character of its number. A surrogate with no pair is left out, as R11 step 4 would remove it.
 pub(crate) fn unescape(bytes: &[u8]) -> Result<String, StepError> {
     let hex = |from: usize, n: usize| -> Option<u16> {
-        bytes.get(from..from.checked_add(n)?)?.iter().try_fold(0u16, |v, c| Some(v << 4 | u16::from(decode::hex_digit(*c)?)))
+        bytes.get(from..from.checked_add(n)?)?.iter().try_fold(0u16, |v, c| Some(v << 4 | u16::from(hex_digit(*c)?)))
     };
     let mut at = 0usize;
     let units = std::iter::from_fn(|| {
@@ -528,4 +517,5 @@ fn held(size: usize, limits: &FileLimits) -> Result<(), FileWriteError> {
 }
 
 #[cfg(kani)]
+#[path = "../../../../kani-tests/crates/mxfile/src/read/embed/kani_k7.rs"]
 mod kani_k7;

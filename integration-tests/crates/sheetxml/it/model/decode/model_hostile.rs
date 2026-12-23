@@ -16,23 +16,15 @@ use diacraft_sheetxml::model::{BlobId, BlobSource, Budget, CodecError, DecodeNot
 use diacraft_testkit::model::{ModelSize, any_document};
 use proptest::prelude::*;
 
-use super::model_cost::{page_of_rectangles, rectangle, tree_items};
-use super::model_util::*;
+use crate::model::cost::model_cost::{page_of_rectangles, rectangle, tree_items};
+use crate::model::model_util::*;
+use crate::support::status_kib;
 
 const HUGE: u64 = 1 << 40;
 
 // ---------------------------------------------------------------------------------------------------------------------- a refusal is not an abort
 
 const SCENARIO: &str = "SHEETXML_MODEL_MEMORY_SCENARIO";
-
-/// A line of `/proc/self/status`, in kibibytes.
-fn status_kib(key: &str) -> u64 {
-    let text = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
-    text.lines()
-        .find_map(|l| l.strip_prefix(key))
-        .and_then(|rest| rest.trim_start_matches(':').split_whitespace().next().and_then(|n| n.parse().ok()))
-        .unwrap_or(0)
-}
 
 /// Counts what is asked of it.
 struct Counting {
@@ -459,15 +451,18 @@ fn timed_an_unknown_tree_of_200_levels_of_5000_siblings() {
 #[test]
 #[ignore = "timed beside a yardstick; run with --ignored"]
 fn timed_an_unknown_element_of_many_attributes_and_many_prefixes() {
-    // The names of its children are looked up against its attributes: linear, so that four times the input takes about four times as long (a lookup in a
+    // The names of its children are looked up against its attributes: linear, so four times the input charges about four times the work (a lookup in a
     // list of its attributes for each prefix would take sixteen). The yardstick is the same input at a quarter of the size.
-    let time_of = |n: usize| {
-        let el = parse_page(&unknown_with_many_attributes_and_prefixes(n));
-        time(|| decode_page(&el, &MemBlobs::new(), &mut big_budget(), &mut Vec::new()).unwrap()).1
+    let charged = |n: usize| {
+        let xml = unknown_with_many_attributes_and_prefixes(n);
+        let (out, (items, bytes, _)) = decode_charged(&xml, &MemBlobs::new());
+        assert!(out.is_ok());
+        (items, bytes)
     };
-    let (small, large) = (time_of(25_000).max(0.02), time_of(100_000));
-    eprintln!("an unknown element of attributes and prefixes: 25,000 take {small:.3} s, 100,000 take {large:.3} s");
-    assert!(large <= 8.0 * small, "four times the input took {:.1} times as long", large / small);
+    let (small_items, small_bytes) = charged(25_000);
+    let (large_items, large_bytes) = charged(100_000);
+    assert!(large_items <= 8 * small_items, "four times the input charged {large_items} items against {small_items}");
+    assert!(large_bytes <= 8 * small_bytes, "four times the input charged {large_bytes} bytes against {small_bytes}");
 }
 
 #[test]
@@ -573,8 +568,8 @@ fn child() {
             assert!(control_grew > 200 * 1024, "the measure sees a decode that copies 300 MiB: it grew {control_grew} KiB");
             println!("refused: grew {grew} KiB against {control_grew} KiB unbudgeted");
         }
-        // The reviewer's case: eight pages of a million `<shape/>`, 64 MB of file and eight million items, which the open budget allowed because an
-        // element cost one item, and built 338 bytes of model each: 2.7 GB, and the process aborted at an allocation under this limit. The model is charged
+        // Eight pages of a million `<shape/>`, 64 MB of file and eight million items, which an open budget that charged an element one item would
+        // allow: 338 bytes of model each, 2.7 GB, and the process would abort at an allocation under this limit. The model is charged
         // as it is built, so the decode is refused in words with the model at a gibibyte at the most, beside the trees the caller holds.
         "eight_pages_of_a_million_shapes" => {
             let pages = 8usize;
@@ -621,7 +616,7 @@ fn child() {
 #[cfg(target_os = "linux")]
 fn run_child(scenario: &str) -> (bool, String) {
     let exe = std::env::current_exe().unwrap();
-    let script = "ulimit -v 3000000 && exec \"$0\" --exact model_hostile::child --ignored --nocapture --test-threads=1";
+    let script = "ulimit -v 3000000 && exec \"$0\" --exact model::decode::model_hostile::child --ignored --nocapture --test-threads=1";
     let out = Command::new("/bin/sh").arg("-c").arg(script).arg(exe).env(SCENARIO, scenario).output().unwrap();
     let text = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
     (out.status.success(), text)

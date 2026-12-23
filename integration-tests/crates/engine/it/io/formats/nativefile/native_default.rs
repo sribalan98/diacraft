@@ -1,16 +1,16 @@
 //! `.diacraft` is the default (the engine half of the switch): a new drawing keeps its model and no file's bytes (NP10), its first save is a `.diacraft` file, a Save As to a VSDX
 //! type writes it from the model, an opened `.vsdx` keeps saving as VSDX with nothing said, and the refusals that stay name `.diacraft` as a way out.
 //!
-//! The eight tests of the plan's step 1 are here, by their names (the two that said "until ODFTAG" say the opposite now: `.odg` to `.diacraft` is lifted).
+//! The eight tests of the plan's step 1 are here, by their names: `.odg` to `.diacraft` is lifted.
 
 use diacraft_doc::Document;
 use diacraft_engine::{EngineError, Session};
 use diacraft_sheetxml::model::{Budget, content_stamp, open_limits};
 use serde_json::{Value, json};
 
-use crate::edit::drop_shape;
-use crate::native_common::{Dir, PINNED, made, opened, status, vsdx_drawing};
-use crate::odg_build::Drawing;
+use crate::draw::shapes::edit::drop_shape;
+use crate::support::native_common::{Dir, PINNED, made, opened, status, vsdx_drawing};
+use crate::support::odg_build::Drawing;
 use crate::{check_session, run};
 
 /// The built-in templates a new drawing may start from, and the blank drawing (`None`).
@@ -74,7 +74,7 @@ fn entry_text(bytes: &[u8], name: &str) -> String {
 
 // ---- the model a new drawing starts with ------------------------------------------------------------------------------------------------
 
-/// Build the earlier Basic Diagram and Basic Flowchart packages from their original page and
+/// Build the Basic Diagram and Basic Flowchart packages from their original page and
 /// stencil definitions. Opening those files must still reproduce the released model fingerprints
 /// even though the built-in catalogue now starts different drawings.
 fn legacy_start(template: Option<&str>) -> Session {
@@ -91,9 +91,9 @@ fn legacy_start(template: Option<&str>) -> Session {
         draw::set_orientation(&mut doc, 1, draw::paper::Orientation::Landscape).unwrap();
         ["basic", "arrows"]
     };
-    assert!(diacraft_engine::template::set_stencil_names(&mut doc, &stencils));
-    // The earlier files held their scale in decimal inches, as the build that made them wrote a new page (moved a new page to fractional inches).
-    let doc = diacraft_testkit::fixtures::with_decimal_inch_scale(doc);
+    assert!(doc.set_diacraft_child(diacraft_engine::template::STENCILS_CHILD, Some(&[("open", stencils.join(";").as_str())])));
+    // The template files hold their scale in decimal inches, as the build that made them wrote a new page, and no print margins.
+    let doc = diacraft_testkit::fixtures::with_decimal_inch_scale(diacraft_testkit::fixtures::without_page_margins(doc));
     let options = diacraft_vsdx::WriteOptions {
         variant: Some(diacraft_vsdx::Variant { kind: diacraft_vsdx::Kind::Template, macro_enabled: false }),
         ..Default::default()
@@ -107,28 +107,31 @@ fn legacy_start(template: Option<&str>) -> Session {
     session
 }
 
-/// **The pins moved once since, on purpose** (the ruling on F40): the root style of a new drawing holds `DropOnPageScale` 1, as the root of every file of the corpus
-/// does. That is one cell in the root style and nothing else. **`pins` are the fingerprints of the model a new drawing starts with
-/// now; `before` are the old pins, which the model has once the cell is taken out of its root** (`without_root_factor`): so the test says that the one cell is all that moved, and
-/// that pages, shapes, masters, themes and their `ID`s are as they were.
+/// **The root style of a new drawing holds `DropOnPageScale` 1**, as the root of every file of the corpus
+/// does. That is one cell in the root style and nothing else. **`pins` are the fingerprints of the model a new drawing starts with;
+/// `before` are the pins without that cell, which the model has once it is taken out of its root** (`without_root_factor`): so the test says that the one cell is all that differs, and
+/// that pages, shapes, masters, themes and their `ID`s are the same.
 ///
-/// **And once more**: the root style of a new drawing states the text cells the renderer assumes, a `Paragraph` row, the rest of the text block and the cells of the first run.
-/// `without_text` are the pins as left them, which the model has once those cells are taken out of its root (`without_root_text_cells`).
+/// **The root style of a new drawing states the text cells the renderer assumes**: a `Paragraph` row, the rest of the text block and the cells of the first run.
+/// `without_text` are the pins without those cells, which the model has once they are taken out of its root (`without_root_text_cells`).
 ///
-/// **And once more** (the owner's ruling of 2026-11-30): a new drawing's page holds its two scale cells in fractional inches (`IN_F`). `fractional` are the pins as
-/// left them, which a new drawing's model has once those units are put back to `IN` (`with_decimal_inch_scale`); the earlier template files, which held `IN`, keep their pins.
+/// **A new drawing's page holds its two scale cells in fractional inches** (`IN_F`). `fractional` are the pins without those units, which a new drawing's model has once they are put back to `IN`
+/// (`with_decimal_inch_scale`); the template files, which hold `IN`, keep their pins.
 ///
-/// **And once more**: the `Theme` style DiaCraft makes holds the 16 theme effect cells, so the Basic Flowchart's model, which holds Fernwood's theme and its `Theme`
-/// style, moves in every one of the four layers; the blank drawing and Basic Diagram hold no `Theme` style and keep their pins.
+/// **The `Theme` style DiaCraft makes holds the 16 theme effect cells**, so the Basic Flowchart's model, which holds Fernwood's theme and its `Theme`
+/// style, differs in every one of the four layers; the blank drawing and Basic Diagram hold no `Theme` style and keep their pins.
 ///
-/// **And once more** (the owner's rulings Q-FLOWTEXT (a) and Q-FONTENTRY (1) of 2026-12-08): the font entry 3 of DiaCraft's own themes is the theme's dark colour, and five styles
+/// **The font entry 3 of DiaCraft's own themes is the theme's dark colour**, and five styles
 /// draw their words with it. The Basic Flowchart's four pins moved with its theme part; the pins of a blank drawing and of the Basic Diagram did not move.
 ///
-/// **Both changes hold**, so the Basic Flowchart's four pins are neither change's alone; the other eight are as they were.
+/// **The Basic Flowchart's four pins hold both changes**, neither alone; the other eight are the same.
+///
+/// **A new drawing's page holds quarter inch print margins**: `pins` has that model for the blank drawing, and `fractional`, `before` and `without_text` are of the model with the margins at 0
+/// (`without_page_margins`). The template files, which hold 0, keep their pins.
 #[test]
 fn earlier_template_files_still_start_their_exact_original_models() {
     let pins: [(Option<&str>, &str); 3] =
-        [(None, "062d13255b3de75e"), (Some("basic_diagram"), "35ed259ac307c896"), (Some("basic_flowchart"), "b10a334dae8c0137")];
+        [(None, "3db42d1d41aeafca"), (Some("basic_diagram"), "35ed259ac307c896"), (Some("basic_flowchart"), "b10a334dae8c0137")];
     let fractional: [(Option<&str>, &str); 3] =
         [(None, "f071ddd2747cb588"), (Some("basic_diagram"), "35ed259ac307c896"), (Some("basic_flowchart"), "b10a334dae8c0137")];
     let without_text: [(Option<&str>, &str); 3] =
@@ -147,7 +150,7 @@ fn earlier_template_files_still_start_their_exact_original_models() {
         assert_eq!(doc.pages.get(0).map(|p| p.name.to_string()).as_deref(), Some("Page-1"), "{template:?}");
         assert!(!s.is_dirty(), "{template:?}: a new drawing is not unsaved until it is edited");
         seen.push((template, fingerprint(doc)));
-        let decimal = diacraft_testkit::fixtures::with_decimal_inch_scale(doc.clone());
+        let decimal = diacraft_testkit::fixtures::with_decimal_inch_scale(diacraft_testkit::fixtures::without_page_margins(doc.clone()));
         usfrac.push((template, fingerprint(&decimal)));
         earlier.push((template, fingerprint(&diacraft_testkit::fixtures::without_root_factor(decimal.clone()))));
         dropscale.push((template, fingerprint(&diacraft_testkit::fixtures::without_root_text_cells(decimal))));
@@ -155,11 +158,11 @@ fn earlier_template_files_still_start_their_exact_original_models() {
     let want: Vec<(Option<&str>, String)> = pins.iter().map(|(template, pin)| (*template, (*pin).to_owned())).collect();
     assert_eq!(seen, want, "the model a new drawing starts with moved");
     let decimal: Vec<(Option<&str>, String)> = fractional.iter().map(|(template, pin)| (*template, (*pin).to_owned())).collect();
-    assert_eq!(usfrac, decimal, "the model a new drawing starts with is the one of but for the fractional inches of its scale");
+    assert_eq!(usfrac, decimal, "the model a new drawing starts with is the expected one but for the fractional inches of its scale");
     let was: Vec<(Option<&str>, String)> = before.iter().map(|(template, pin)| (*template, (*pin).to_owned())).collect();
     assert_eq!(earlier, was, "the model a new drawing starts with is the old one but for the factor and the text cells in the root style");
     let kept: Vec<(Option<&str>, String)> = without_text.iter().map(|(template, pin)| (*template, (*pin).to_owned())).collect();
-    assert_eq!(dropscale, kept, "the model a new drawing starts with is the one of but for the text cells in the root style");
+    assert_eq!(dropscale, kept, "the model a new drawing starts with is the expected one but for the text cells in the root style");
 }
 
 // ---- no bytes ---------------------------------------------------------------------------------------------------------------------------
@@ -169,7 +172,7 @@ fn earlier_template_files_still_start_their_exact_original_models() {
 #[test]
 fn a_new_drawing_keeps_no_template_bytes() {
     let dir = Dir::new();
-    let vstx = dir.write("t.vstx", &crate::template::template_with_list(None));
+    let vstx = dir.write("t.vstx", &crate::template::template::template_with_list(None));
     // A `.diacraft-template` made by the engine, from a drawing that has a theme and shapes.
     let mut maker = new_drawing(None);
     made(&mut maker);
@@ -287,7 +290,7 @@ fn a_new_drawing_save_as_vsdx_uses_the_model_writer_and_reads_back_equal() {
     for ext in ["vsdx", "vstx"] {
         let mut s = Session::isolated();
         s.pin_clock(Some(PINNED));
-        run(&mut s, "file.open", json!({ "path": dir.write("t.vstx", &crate::template::template_with_list(Some("basic"))) }));
+        run(&mut s, "file.open", json!({ "path": dir.write("t.vstx", &crate::template::template::template_with_list(Some("basic"))) }));
         assert!(s.source().is_none());
         let out = dir.path(&format!("copy.{ext}"));
         let saved = run(&mut s, "file.save_as", json!({ "path": out }));
@@ -334,7 +337,7 @@ fn an_opened_vsdx_save_keeps_vsdx_silently() {
 
 // ---- the refusals that stay -------------------------------------------------------------------------------------------------------------
 
-/// **Call 18's refusal is lifted** (which wires the `.odg` model writer built): a `.diacraft` drawing, one opened from a `.diacraft` file and a new drawing (which is
+/// **A `.diacraft` drawing is saved as an `.odg`**: a `.diacraft` drawing, one opened from a `.diacraft` file and a new drawing (which is
 /// one from the start, from a built-in template too) are saved as an `.odg`, and the file becomes the drawing's own. (`native_odg.rs` holds the rest: the model writer's file, the stamp,
 /// the visits.)
 #[test]
@@ -380,20 +383,20 @@ fn save_as_diacraft_of_an_odg_opened_drawing_is_saved_and_reopens_the_same() {
 }
 
 /// A save across the VSDX and OpenDocument formats is written, and the result says what the file carries; a name of no type is still refused in words that name the types,
-/// and `.diacraft` saves as it did.
+/// and a `.diacraft` file saves as itself.
 #[test]
 fn the_crossings_are_written_and_a_name_of_no_type_names_the_types() {
     let dir = Dir::new();
     let mut v = opened(&dir.write("a.vsdx", &vsdx_drawing()));
-    // (This fixture's first page has no size, which a package of an `.odg` is made for: the refusal says so, in words, and writes nothing.)
-    let words = refusal(&mut v, "file.save_as", json!({ "path": dir.path("out.odg") }));
-    assert!(words.contains("first page") && words.contains("Nothing was written"), "{words}");
+    // (The two pages of this fixture have no size: they are written on letter paper, and the save tells it.)
+    let saved = run(&mut v, "file.save_as", json!({ "path": dir.path("out.odg") }));
+    assert!(saved["warnings"].to_string().contains("2 pages of the drawing have no width or no height"), "{saved}");
     let mut o = opened(&dir.write("a.odg", &Drawing::new().page("").bytes()));
     let saved = run(&mut o, "file.save_as", json!({ "path": dir.path("out.vsdx") }));
     assert!(saved["carried"]["classes"].is_array(), "{saved}");
     let words = refusal(&mut o, "file.save_as", json!({ "path": dir.path("out.txt") }));
     assert!(words.contains(".diacraft") && words.contains(".odg") && words.contains(".vsdx"), "{words}");
-    assert_eq!(dir.files(), ["a.odg", "a.vsdx", "out.vsdx"], "nothing else is written");
+    assert_eq!(dir.files(), ["a.odg", "a.vsdx", "out.odg", "out.vsdx"], "nothing else is written");
     // `.diacraft` is a way out of every refusal: each saves as `.diacraft`.
     assert_eq!(run(&mut v, "file.save_as", json!({ "path": dir.path("v.diacraft") }))["variant"], "diacraft");
     assert_eq!(run(&mut o, "file.save_as", json!({ "path": dir.path("o.diacraft") }))["variant"], "diacraft");

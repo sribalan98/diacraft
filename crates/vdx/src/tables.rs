@@ -1,6 +1,8 @@
 //! The colour table and the font tables, and what the numbers of cells mean by them.
 
-use std::collections::{BTreeMap, HashMap};
+mod fonts;
+mod palette;
+
 use std::sync::Arc;
 
 use diacraft_color::{Rgba, fixed_color};
@@ -14,6 +16,9 @@ use crate::reader::Reader;
 use crate::report::FONT_UNKNOWN;
 use crate::values::whole;
 
+pub(crate) use fonts::Fonts;
+pub(crate) use palette::Palette;
+
 /// The first number of the colour table that the fixed palette does not name.
 const FIRST_OWN_COLOUR: u32 = 24;
 
@@ -25,11 +30,6 @@ const ENTRY_BYTES: u64 = 192;
 
 /// The attributes of a font the model's table has, beside its name.
 const FACE_ATTRIBUTES: [&str; 4] = ["UnicodeRanges", "CharSets", "Panos", "Flags"];
-
-    changed: BTreeMap<u32, Arc<str>>,
-    faces: HashMap<u32, Arc<str>>,
-    entries: HashMap<u32, Arc<str>>,
-}
 
 /// What a number in a font cell names.
 #[derive(Debug, PartialEq, Eq)]
@@ -134,4 +134,5 @@ fn colour(text: &str) -> Option<Rgba> {
 }
 
 #[cfg(test)]
+#[path = "../../../unit-tests/crates/vdx/src/tables/tests.rs"]
 mod tests;

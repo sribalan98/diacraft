@@ -1,4 +1,4 @@
-//! Item 1: **a page is written as a stream of its children** (`save_parts_bytes`) and its content stamp is taken the same way. The part is made a child at a
+//! **A page is written as a stream of its children** (`save_parts_owned`) and its content stamp is taken the same way. The part is made a child at a
 //! time and goes to the bytes of the part, held to the items of one tree for each child and to the bytes a part may have; the save's check reads those bytes as an open reads them.
 use std::borrow::Cow;
 use std::sync::Arc;
@@ -7,14 +7,15 @@ use diacraft_container::Limits;
 use diacraft_container::xml::{El, parse_with, to_bytes};
 use diacraft_doc::{Cell, CellAddr, Document, Master, Page, RawNode, Row, Section, Shape, ShapeList, Value};
 use diacraft_sheetxml::model::{
-    Budget, CodecError, MemBlobs, PartRole, PartSource, SavedBytes, content_stamp, decode_from, encode_for_save, open_limits, save_parts,
-    save_parts_bytes,
+    Budget, CodecError, MemBlobs, PartRole, PartSource, SaveThreads, SavedOwned, content_stamp, decode_from, open_limits, part_lists,
+    save_parts_owned,
 };
+use diacraft_sheetxml::test_support::encode_for_save;
 use diacraft_testkit::model::{ModelSize, any_document};
 use proptest::prelude::*;
 
-use super::model_diff::first_difference;
-use super::model_util::native_limits;
+use crate::model::model_diff::first_difference;
+use crate::model::model_util::native_limits;
 
 const HUGE: u64 = 1 << 40;
 
@@ -50,22 +51,25 @@ impl PartSource for Bytes {
 fn saved_bytes(doc: &Document, limits: &Limits) -> Saved {
     let mut blobs = MemBlobs::new();
     let mut parts = Vec::new();
-    let out = save_parts_bytes(doc, &mut blobs, limits, &mut |p: SavedBytes<'_>| {
-        parts.push((p.role, p.name.to_owned(), p.bytes.to_vec()));
+    let out = save_parts_owned(doc, &mut blobs, limits, SaveThreads::ONE, &mut |p: SavedOwned<'_>| {
+        parts.push((p.role, p.name.to_owned(), p.bytes));
         Ok(())
     });
-    (out, parts, blobs)
+    (out.map(drop), parts, blobs)
 }
 
-/// The parts the tree save hands over, written as bytes: the same parts, which the save of bytes must make.
+/// The parts the save that holds every part's tree makes, written as bytes and named as the document part lists them: what the save of bytes must make.
 fn saved_trees_as_bytes(doc: &Document, limits: &Limits) -> Vec<(PartRole, String, Vec<u8>)> {
-    let mut blobs = MemBlobs::new();
-    let mut parts = Vec::new();
-    save_parts(doc, &mut blobs, limits, &mut |p| {
-        parts.push((p.role, p.name.to_owned(), to_bytes(p.tree, &[], &[], true).unwrap()));
-        Ok(())
-    })
-    .unwrap();
+    let encoded = encode_for_save(doc, &mut MemBlobs::new(), limits).unwrap();
+    let lists = part_lists(&encoded.document).unwrap();
+    let written = |tree: &El| to_bytes(tree, &[], &[], true).unwrap();
+    let mut parts = vec![(PartRole::Document, String::new(), written(&encoded.document))];
+    for ((id, tree), (_, name)) in encoded.pages.iter().zip(&lists.pages) {
+        parts.push((PartRole::Page { id: *id }, name.clone(), written(tree)));
+    }
+    for ((id, tree), (_, name)) in encoded.masters.iter().zip(&lists.masters) {
+        parts.push((PartRole::Master { id: *id }, name.clone(), written(tree)));
+    }
     parts
 }
 
@@ -180,9 +184,8 @@ fn a_page_of_more_items_than_the_limits_tree_is_saved_as_a_stream_and_refused_as
     let doc = drawing(1, 400);
     let mut limits = open_limits();
     limits.xml.max_nodes = 1_000;
-    let tree = save_parts(&doc, &mut MemBlobs::new(), &limits, &mut |_| Ok(()));
+    let tree = encode_for_save(&doc, &mut MemBlobs::new(), &limits).map(drop);
     assert!(matches!(&tree, Err(CodecError::Limit { what: "XML items in one part", .. })), "{tree:?}");
-    assert!(matches!(encode_for_save(&doc, &mut MemBlobs::new(), &limits), Err(CodecError::Limit { .. })));
     let (out, parts, blobs) = saved_bytes(&doc, &limits);
     out.unwrap();
     assert_eq!(opened(&parts, &blobs).unwrap(), doc);
@@ -282,7 +285,7 @@ fn a_stamp_of_a_page_the_tree_of_a_part_could_not_hold_is_taken_and_charges_what
 }
 
 // ------------------------------------------------------------------------------------------------------------------------------- one child of more than a tree of an open
-// (B1): a part read as a stream may have a child of up to 4,000,000 items (what a part was held to before pages were streams), and a child beyond what the pool
+// B1: a part read as a stream may have a child of up to 4,000,000 items (what a part was held to before pages were streams), and a child beyond what the pool
 // of one tree holds is held beside the model by what it has beyond it.
 
 /// One group of `n` shapes that have `cells` cells of their own each: one child of the page root of many items.

@@ -1,47 +1,51 @@
-//! DiaCraft metafiles: Enhanced Metafiles (EMF), EMF+ and Windows Metafiles (WMF) read to a display list of filled and stroked paths,
-//! bitmaps and text runs in frame coordinates, so that the renderer needs no knowledge of the formats.
+//! DiaCraft metafiles: Enhanced Metafiles (EMF), EMF+ and Windows Metafiles (WMF) read to a display list of filled and stroked paths, bitmaps and text runs in frame coordinates, so that the renderer needs no knowledge of the formats.
 //!
 //! * **Which reader** is chosen from the bytes, never from a name or a label: [`sniff`].
-//! * **Which half of an EMF+ file** is played: the EMF+ records, with the EMF records of GetDC sections; the file's EMF records
-//!   draw it instead only when the EMF+ half cannot be played. The two are never mixed in one picture.
-//! * **Coordinates** go from logical units through the world transform, the window and viewport, and the header's device and
-//!   millimetres to device pixels, and the picture's frame (`Frame` over the device) is the rectangle the renderer stretches onto its box
-//!   A WMF's frame is the window its records set.
-//! * **Hostile input**: every length and count is checked against the bytes before it is used, no allocation is
-//!   sized from a count before that check, the caps are the named constants of [`limits`], a malformed record ends the walk with what was
-//!   drawn kept, and nothing in a file is passed to anything outside this crate. The work of a picture is charged to one budget that
-//!   nested metafiles share.
+//! * **Which half of an EMF+ file** is played: the EMF+ records, with the EMF records of GetDC sections, and the EMF records alone only when the EMF+ half
+//!   cannot be played. The two are never mixed in one picture.
+//! * **Coordinates** go to device pixels, and the picture's frame is the rectangle the renderer stretches onto its box; a WMF's frame is
+//!   the window its records set.
+//! * **Hostile input**: every length and count is checked against the bytes before it is used or sizes an allocation, the caps are [`limits`], a
+//!   malformed record ends the walk with what was drawn kept, and nothing in a file is passed outside this crate. Nested metafiles share one budget of work.
 //! * **What was left out** is in [`Picture::report`], by the names, and never dropped silently.
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 #![forbid(unsafe_code)]
 
+pub mod limits;
+
 mod bmp;
 mod bytes;
 mod canvas;
+mod charset;
 mod clip;
 mod dib;
 mod emf;
 mod gdi;
 mod geom;
-pub mod limits;
 mod model;
 mod nest;
+
+// Metafile bound the EMF+ record fields.
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "the EMF+ record fields and the clamped channel fit")]
 mod plus;
+mod raster;
+#[cfg(not(any(test, feature = "test-support")))]
+mod test_support;
 mod wmf;
-pub mod work;
 mod xf;
 
-use std::fmt;
-
 pub use bmp::bmp_file_header;
-use bytes::Bytes;
-use canvas::Canvas;
 pub use dib::{PackedBitmap, packed_dib};
-use limits::Budget;
 pub use model::{
     BitmapItem, Cap, Clip, ClipPart, Detail, Drawn, Fill, Font, HAlign, Image, Item, Join, Kind, LinearPaint, Paint, Path, PathItem, Picture,
     Placement, Pt, RadialPaint, Report, Seg, Stroke, TextItem, VAlign,
 };
+pub use test_support::work;
+
+use bytes::Bytes;
+use canvas::Canvas;
+use limits::Budget;
+use std::fmt;
 
 /// What a metafile starts as, by its bytes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -107,23 +111,24 @@ pub fn sniff(bytes: &[u8]) -> Option<Format> {
 /// gives a picture, with what was left out in its report.
 pub fn parse(bytes: &[u8]) -> Result<Picture, Error> {
     let mut budget = Budget::new();
-    let mut pic = parse_with(bytes, &mut budget, 0)?;
+    let (mut pic, _) = parse_with(bytes, &mut budget, 0)?;
     if let Some(what) = budget.reached {
         pic.report.note(Detail::CapReached, || format!("a cap was reached: {what}"));
     }
     Ok(pic)
 }
 
-/// As [`parse`], inside another metafile: the budget is shared and `depth` counts the metafiles around this one.
-pub(crate) fn parse_with(bytes: &[u8], budget: &mut Budget, depth: u32) -> Result<Picture, Error> {
+/// As [`parse`], inside another metafile: the budget is shared and `depth` counts the metafiles around this one. With the picture
+/// comes the point of the file's own device pixels that lies at the picture's (0, 0): the frame's corner.
+pub(crate) fn parse_with(bytes: &[u8], budget: &mut Budget, depth: u32) -> Result<(Picture, [f64; 2]), Error> {
     match sniff(bytes) {
         Some(Format::Emf) => read_emf(bytes, budget, depth),
-        Some(Format::Wmf) => wmf::read(Bytes(bytes), budget, depth),
+        Some(Format::Wmf) => wmf::read(Bytes(bytes), budget),
         None => Err(Error::NotMetafile),
     }
 }
 
-fn read_emf(bytes: &[u8], budget: &mut Budget, depth: u32) -> Result<Picture, Error> {
+fn read_emf(bytes: &[u8], budget: &mut Budget, depth: u32) -> Result<(Picture, [f64; 2]), Error> {
     let b = Bytes(bytes);
     let header = emf::read_header(b)?;
     let setup = emf::setup(&header);
@@ -134,22 +139,46 @@ fn read_emf(bytes: &[u8], budget: &mut Budget, depth: u32) -> Result<Picture, Er
     }
     let (items, clips, report) = cv.finish();
     let kind = if plus { Kind::EmfPlus } else { Kind::Emf };
-    Ok(assemble(kind, setup.frame, items, clips, report))
+    Ok(assemble(kind, setup.frame, setup.origin, items, clips, report))
 }
 
 /// The picture, with the frame the file gave or, when it gave none, the extent of what was drawn (the items then move to put its corner at
-/// the origin).
-pub(crate) fn assemble(kind: Kind, frame: Frame, items: Vec<Item>, clips: Vec<model::Clip>, report: Report) -> Picture {
+/// the origin). `corner` is where the items' (0, 0) lies in the file's device pixels; it comes back moved as the items are.
+pub(crate) fn assemble(
+    kind: Kind,
+    frame: Frame,
+    mut corner: [f64; 2],
+    items: Vec<Item>,
+    clips: Vec<model::Clip>,
+    report: Report,
+) -> (Picture, [f64; 2]) {
     let mut pic = Picture { kind, width: frame.width, height: frame.height, items, clips, report };
     if !frame.known {
-        nest::fit_to_extent(&mut pic);
+        let [x, y] = nest::fit_to_extent(&mut pic);
+        corner = [corner[0] + x, corner[1] + y];
     }
+    let mut kept = Vec::with_capacity(pic.items.len());
+    let mut dropped = 0usize;
+    for it in pic.items.drain(..) {
+        if nest::finite(&it.drawn) {
+            kept.push(it);
+        } else {
+            dropped += 1;
+        }
+    }
+    pic.items = kept;
+    pic.report.note_n(Detail::RecordSkipped, dropped, || "an item whose numbers are not finite".to_owned());
     if !(pic.width.is_finite() && pic.height.is_finite() && pic.width > 0.0 && pic.height > 0.0) {
         pic.width = 1.0;
         pic.height = 1.0;
     }
-    pic
+    (pic, corner)
 }
 
+#[cfg(any(test, feature = "test-support"))]
+#[path = "../../../unit-tests/crates/metafile/test_support.rs"]
+pub mod test_support;
+
 #[cfg(kani)]
+#[path = "../../../kani-tests/crates/metafile/src/lib/kani_proofs.rs"]
 mod kani_proofs;

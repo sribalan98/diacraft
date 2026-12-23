@@ -1,3 +1,5 @@
+use super::super::*;
+use crate::write::paragraphs::runs::tests::*;
 
 fn sorted(mut v: Vec<String>) -> Vec<String> {
     v.sort();
@@ -78,6 +80,7 @@ fn a_character_row_of_case_position_spacing_scale_and_faces_is_the_attributes_th
     );
     assert!(one(false, "Mystery", number(1.0)).is_err());
     // The faces are named, and write no attribute of their own.
+    let faces = row_props(&row(&[("Font", words("Arial")), ("AsianFont", words("SimSun")), ("ComplexScriptFont", words("Tahoma"))]), false, &palette)
         .unwrap()
         .unwrap();
     assert!(faces.ops.is_empty() && faces.writes());
@@ -89,6 +92,8 @@ fn a_character_row_of_case_position_spacing_scale_and_faces_is_the_attributes_th
 #[test]
 fn a_font_is_a_family_and_a_number_is_a_place_in_a_table_the_file_has_none_of() {
     // The engine copies the document's own font (0) into the rows it makes: no face is named for it, and a row of nothing else writes nothing.
+    let props =
+        row_props(&row(&[("Font", number(0.0)), ("AsianFont", number(0.0)), ("ComplexScriptFont", number(0.0))]), false, &palette).unwrap().unwrap();
     assert!(props.faces.is_empty() && !props.writes());
     // A family is named; a place past 0 has nothing to be looked up in.
     let props = row_props(&row(&[("Font", words("Arial")), ("AsianFont", number(0.0))]), false, &palette).unwrap().unwrap();
@@ -97,4 +102,3 @@ fn a_font_is_a_family_and_a_number_is_a_place_in_a_table_the_file_has_none_of() 
         assert!(one(false, cell, number(3.0)).is_err(), "{cell}");
     }
 }
-

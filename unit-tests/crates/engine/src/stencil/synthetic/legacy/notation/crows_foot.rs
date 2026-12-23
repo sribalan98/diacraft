@@ -1,4 +1,4 @@
-//! The first batch's crows-foot masters as they were on the base of `d1369ceb9`, before the spec's figures took their ids: test-only copies under ids, names
+//! The first batch's crows-foot masters as they were before the spec's figures took their ids: test-only copies under ids, names
 //! and a series of their own (`legacy.crows-foot.<id>`, series 904), for the tests whose subject is an operation on such a shape (compartments that follow their text, a group, a
 //! connector glued to its points) rather than the master itself (`synthetic::legacy`).
 #![allow(dead_code, reason = "a copy of a first-batch module: what its masters do not read is kept as it was")]
@@ -69,7 +69,7 @@ const NOTE_LINK: ConnectorLook = ConnectorLook { pattern: 2, route: Route::Strai
 
 // ---- the entities ---------------------------------------------------------------------------------------------------------------------
 
-/// The tint of an entity's header band: the theme's accent, lightened to 70 percent, or our blue (the design's section 4.7) when there is no theme.
+/// The tint of an entity's header band: the theme's accent, lightened to 70 percent, or our blue when there is no theme.
 const HEADER_FILL: &str = "MSOTINT(THEMEVAL(\"AccentColor\",RGB(58,127,192)),70)";
 
 const RECT: &[(f64, f64)] = &[(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)];
@@ -90,6 +90,7 @@ static ENTITY_MORE: More = More { dress: Some(&ENTITY_DRESS), hidden: false, bri
 
 /// The header (at least 0.4 inch tall) over the attributes (0.8): 1.2 inches in all.
 const ENTITY_FRAMES: [MemberFrame; 2] = kit::compartments([0.4, 0.8]);
+
 static ENTITY_MEMBERS: [MemberSpec; 2] = [
     MemberSpec { name: "Attributes", frame: ENTITY_FRAMES[1], outline: Outline::Polygon(RECT), points: &[], dress: Some(&ATTRIBUTES_DRESS) },
     MemberSpec { name: "Name", frame: ENTITY_FRAMES[0], outline: Outline::Polygon(RECT), points: &[], dress: Some(&HEADER_DRESS) },
@@ -97,6 +98,7 @@ static ENTITY_MEMBERS: [MemberSpec; 2] = [
 
 /// The header (0.4 inch), the keys (0.35) and the attributes (0.75): 1.5 inches in all.
 const KEYS_FRAMES: [MemberFrame; 3] = kit::compartments([0.4, 0.35, 0.75]);
+
 static KEYS_MEMBERS: [MemberSpec; 3] = [
     MemberSpec { name: "Attributes", frame: KEYS_FRAMES[2], outline: Outline::Polygon(RECT), points: &[], dress: Some(&ATTRIBUTES_DRESS) },
     MemberSpec { name: "Keys", frame: KEYS_FRAMES[1], outline: Outline::Polygon(RECT), points: &[], dress: Some(&KEYS_DRESS) },
@@ -185,10 +187,11 @@ pub(in crate::stencil::synthetic) static MASTERS: [MasterSpec; 8] = [
         more: &More::NONE,
     },
 ];
+
 /// A cardinality: the minimum and the maximum of one side of a relationship, the four words of the fixed list. The masters name two of the four as the words they start with; the tests and the proof
 /// of the number table read the rest.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[allow(dead_code, reason = "the masters start with two of the four words: the tests and the proof of the line-end numbers read the others")]
+#[expect(dead_code, reason = "the masters start with two of the four words: the tests and the proof of the line-end numbers read the others")]
 pub(super) enum Cardinality {
     ExactlyOne,
     ZeroOrOne,
@@ -196,21 +199,14 @@ pub(super) enum Cardinality {
     ZeroOrMany,
 }
 
-#[allow(dead_code, reason = "`ALL` and `of_word` are read by the tests and by `end_number`, which the proof of the line-end numbers reads")]
-pub(super) enum Cardinality {
-    ExactlyOne,
-    ZeroOrOne,
-    OneOrMany,
-    ZeroOrMany,
-}
-
+#[expect(dead_code, reason = "`ALL` and `of_word` are read by the tests and by `end_number`, which the proof of the line-end numbers reads")]
 impl Cardinality {
     /// The four, in the order of the fixed list.
     pub(super) const ALL: [Cardinality; 4] = [Cardinality::ExactlyOne, Cardinality::ZeroOrOne, Cardinality::OneOrMany, Cardinality::ZeroOrMany];
 
     /// The word, as the Shape Data field holds it.
     pub(super) const fn word(self) -> &'static str {
-    pub(super) const fn number(self) -> u8 {
+        match self {
             Cardinality::ExactlyOne => "Exactly one",
             Cardinality::ZeroOrOne => "Zero or one",
             Cardinality::OneOrMany => "One or many",
@@ -237,7 +233,7 @@ impl Cardinality {
 
 /// The line-end number of a cardinality word (the table, [`Cardinality::number`]). **A text that is none of the four words is 0, no mark**: a fixed list set to text no item matches shows no
 /// variant, whatever its length. The formulas of the masters ([`BEGIN_FORMULA`], [`END_FORMULA`]) say the same, and a test holds the two together.
-#[allow(
+#[expect(
     dead_code,
     reason = "the formulas of the masters say the same numbers: the tests hold the two together and the proof of the line-end numbers reads this one"
 )]
@@ -271,4 +267,3 @@ const fn fields(begin: &'static str, end: &'static str) -> [FieldDef; 3] {
         },
     ]
 }
-

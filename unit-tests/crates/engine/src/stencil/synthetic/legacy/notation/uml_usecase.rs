@@ -1,4 +1,4 @@
-//! The first batch's uml-usecase masters as they were on the base of `d1369ceb9`, before the spec's figures took their ids: test-only copies under ids, names
+//! The first batch's uml-usecase masters as they were before the spec's figures took their ids: test-only copies under ids, names
 //! and a series of their own (`legacy.uml-usecase.<id>`, series 902), for the tests whose subject is an operation on such a shape (compartments that follow their text, a group, a
 //! connector glued to its points) rather than the master itself (`synthetic::legacy`).
 #![allow(dead_code, reason = "a copy of a first-batch module: what its masters do not read is kept as it was")]
@@ -8,7 +8,7 @@ use crate::stencil::dress::{CellSet, RowCell};
 use crate::stencil::kit::{self, GRID3, RING8};
 use crate::stencil::{CharRow, ConnectorLook, Dress, LineEnd, MasterSpec, More, Outline, Point, Role, Route, TextBox, TextSpec, pt};
 
-/// The GUID series of this stencil's masters (design section 4.1).
+/// The GUID series of this stencil's masters.
 const SERIES: u16 = 902;
 
 /// 10 point plain type.
@@ -41,6 +41,7 @@ static SUBJECT_DRESS: Dress = Dress {
     role: Role::Container { heading: Side::Top, margin_in: 0.25 },
     ..Dress::NONE
 };
+
 static SUBJECT_MORE: More = More { dress: Some(&SUBJECT_DRESS), hidden: false, brings: &[] };
 
 /// A keyword over a line: `«include»` and `«extend»`, in small plain type.
@@ -97,6 +98,7 @@ pub(in crate::stencil::synthetic) static MASTERS: [MasterSpec; 9] = [
     line("legacy.uml-usecase.generalization", "Legacy Generalization", 8, straight(LineEnd::None, LineEnd::Number(16), 1), &More::NONE),
     line("legacy.uml-usecase.note-link", "Legacy Note Link", 9, straight(LineEnd::None, LineEnd::None, 2), &More::NONE),
 ];
+
 /// A straight line with these ends.
 const fn straight(begin: LineEnd, end: LineEnd, pattern: u8) -> ConnectorLook {
     ConnectorLook { begin, end, pattern, guard_pattern: false, route: Route::Straight, weight_pt: None, compound: None }

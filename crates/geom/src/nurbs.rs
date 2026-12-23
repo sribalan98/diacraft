@@ -3,13 +3,14 @@
 //! A spline with `n` control points lists `n` + 1 knots where the usual form has `n` + `degree` + 1, and the missing `degree` knots are
 //! the last one repeated. The curve is the textbook one over the knots from `u[degree]` to `u[n]`. It is turned into cubic
 //! Beziers span by span: exactly for a degree of 2 or 3 with equal weights, and otherwise by Hermite pieces that are cut in two until
-//! they are within [`crate::CURVE_TOLERANCE`] of the curve at the middle of their parameter range and at `degree - 3` more points
-//! spread over it (`degree` for a rational curve). That count is the least that cannot be fooled: a cubic through a piece's ends and
-//! their slopes differs from a polynomial curve of degree `d` by `u^2 (1-u)^2 q(u)` with `q` of degree `d - 4`, which has at most
-//! `d - 4` roots, so a nonzero error is seen at one of `d - 3` points; a rational curve's numerator has degree `d + 3`, so `d` points.
+//! they are within [`crate::CURVE_TOLERANCE`] of the curve at the middle of their parameter range and at the points `checks_for` counts.
 //! It is a check at points and not a bound: an error that is under the tolerance at every point can be over it between them. Where the
 //! cutting stops (`MAX_FIT_DEPTH`) short of the tolerance, the curve is still drawn and `segments` says it did not reach it, so the
 //! row can carry a warning.
+
+mod curve_problem;
+
+pub use curve_problem::CurveProblem;
 
 use kurbo::{Point, Size, Vec2};
 
@@ -45,8 +46,6 @@ struct Fit<'a> {
     checks: usize,
 }
 
-/// How many interior points a Hermite cubic is checked at, besides the middle, for a spline of this degree (see the module docs): `degree - 3` for a polynomial curve
-/// (at least 1) and `degree` for a rational one.
 /// A point of a spline with its derivative by the parameter `t`.
 #[derive(Clone, Copy)]
 struct Sample {
@@ -56,7 +55,7 @@ struct Sample {
 }
 
 /// A spline: its degree, control points, weights and the full knot vector of `points.len() + degree + 1` knots. The fields are private: only
-/// [`NurbsCurve::new`] and the two constructors that go through it make one, so the knots never fall and the counts always agree (review finding 2: with public
+/// [`NurbsCurve::new`] and the two constructors that go through it make one, so the knots never fall and the counts always agree (with public
 /// fields a caller could build a curve whose domain has its low end above its high end).
 #[derive(Clone, Debug, PartialEq)]
 pub struct NurbsCurve {
@@ -204,6 +203,7 @@ impl NurbsCurve {
 
     /// The point and the derivative by `t` of the curve at `t`, using the polynomial piece of span `s` (so a span's two ends are both
     /// reached from inside it). `None` if the weights make no sense or an index is missing.
+    #[expect(clippy::cast_precision_loss, reason = "the degree is at most 25")]
     fn eval_span(&self, s: usize, t: f64) -> Option<(Point, Vec2)> {
         let p = self.degree;
         let high = basis(&self.knots, s, p, t);
@@ -235,10 +235,11 @@ impl NurbsCurve {
     }
 
     /// The curve as segments from its start: each span is one cubic Bezier (exact for a degree of 2 or 3 with equal weights) or, for a
-    /// rational spline or a degree above 3, Hermite cubics cut until they are within [`crate::CURVE_TOLERANCE`] of the curve at three
-    /// points each; a degree 1 span is a straight line. The first segment starts at the curve's start, which is the pen for a clamped
-    /// spline. `Fitted::within_tolerance` is false where the cutting stopped short. `budget` is the work left to the caller, in units
-    /// of one multiplication; the curve takes what it uses and gives up with `TooMuchWork` when it is not enough.
+    /// rational spline or a degree above 3, Hermite cubics cut until they are within [`crate::CURVE_TOLERANCE`] of the curve at the
+    /// middle of each and at as many points more as the degree asks for; a degree 1 span is a straight line. The first segment starts at
+    /// the curve's start, which is the pen for a clamped spline. `Fitted::within_tolerance` is false where the cutting stopped short.
+    /// `budget` is the work left to the caller, in units of one multiplication; the curve takes what it uses and gives up with
+    /// `TooMuchWork` when it is not enough.
     pub(crate) fn segments(&self, budget: &mut u64) -> Result<Fitted, CurveProblem> {
         let first_weight = self.weights.first().copied().unwrap_or(1.0);
         let rational = self.weights.iter().any(|w| (w - first_weight).abs() > 1e-12 * first_weight.abs());
@@ -267,8 +268,9 @@ impl NurbsCurve {
     /// Adds the Hermite cubic through two samples of span `s`: its controls lie a third of the parameter step along each slope, which is
     /// the curve itself for a polynomial of degree 3 or less. With `depth` given, the cubic is checked against the curve at the middle of
     /// its parameter range, and then at `fit.checks` points `k / (checks + 1)` (an error that is antisymmetric about the middle is 0 there,
-    /// and a degree 5 S curve passed a check at the middle alone; the count is in the module docs), and cut in two where it strays more
+    /// and a degree 5 S curve passed a check at the middle alone; the count is `checks_for`'s), and cut in two where it strays more
     /// than the tolerance, down to `MAX_FIT_DEPTH` cuts. A piece that is kept past that depth, still too far off, clears `within_tolerance`.
+    #[expect(clippy::cast_precision_loss, reason = "the degree, and so the checks, is at most 25")]
     fn fit(&self, s: usize, from: Sample, to: Sample, depth: Option<u32>, fit: &mut Fit<'_>) -> Result<(), CurveProblem> {
         let third = (to.t - from.t) / 3.0;
         let (c1, c2) = (from.point + from.slope * third, to.point - to.slope * third);
@@ -313,8 +315,10 @@ impl NurbsCurve {
     }
 }
 
-#[cfg(kani)]
-mod kani_proofs;
+/// How many interior points a Hermite cubic is checked at, besides the middle, for a spline of this degree: `degree - 3` for a polynomial curve
+/// (at least 1) and `degree` for a rational one. That count is the least that cannot be fooled: a cubic through a piece's ends and their slopes differs
+/// from a polynomial curve of degree `d` by `u^2 (1-u)^2 q(u)` with `q` of degree `d - 4`, which has at most `d - 4` roots, so a nonzero error is seen at
+/// one of `d - 3` points; a rational curve's numerator has degree `d + 3`, so `d` points.
 fn checks_for(degree: usize, rational: bool) -> usize {
     if rational { degree } else { degree.saturating_sub(3).max(1) }
 }
@@ -336,6 +340,12 @@ fn ratio(a: f64, d: f64) -> f64 {
 }
 
 /// The degree as a whole number from 1 to `rules::MAX_DEGREE`.
+#[expect(
+    clippy::cast_precision_loss,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "the degree is whole, from 1 to MAX_DEGREE (25)"
+)]
 fn degree_of(degree: f64) -> Result<usize, CurveProblem> {
     let rounded = degree.round();
     let whole = degree.is_finite() && (degree - rounded).abs() <= 1e-9;
@@ -388,10 +398,13 @@ fn basis(knots: &[f64], s: usize, deg: usize, t: f64) -> Vec<f64> {
     n
 }
 
-
 /// The one test that has to live in the crate: it builds a `NurbsCurve` that `NurbsCurve::new` would refuse (knots that fall, or are not numbers), as a defence
-/// against a bug in this module, and the fields are private outside it. (Review finding 2: `t.clamp(low, high)` panics when `low` is above `high` or either
+/// against a bug in this module, and the fields are private outside it. (`t.clamp(low, high)` panics when `low` is above `high` or either
 /// is NaN, in shipped code, and WebAssembly has no guard.)
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../unit-tests/crates/geom/src/nurbs/tests.rs"]
+mod tests;
+
+#[cfg(kani)]
+#[path = "../../../kani-tests/crates/geom/src/nurbs/kani_proofs.rs"]
+mod kani_proofs;

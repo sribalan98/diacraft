@@ -1,6 +1,9 @@
 //! The kinds of change a comparison lists: a stable id and the words of each, the order the table gives them in, and the
 //! group each is shown under in the Compare pane.
 
+mod group;
+
+pub use group::{GROUPS, Group};
 
 /// Every kind, in the order of the table: the drawing's, then the organization chart's.
 pub const ALL: [Kind; 38] = [
@@ -86,7 +89,6 @@ pub enum Kind {
     Title,
     ReportsTo,
     PositionType,
-}
 }
 
 impl Kind {
@@ -179,7 +181,7 @@ impl Kind {
     }
 
     /// The kind an id names, or `None`. The organization chart's `data` is the drawing's `data`: one id, one kind.
-    pub fn of_id(id: &str) -> Option<Kind> {
+    pub(crate) fn of_id(id: &str) -> Option<Kind> {
         ALL.into_iter().find(|kind| kind.id() == id)
     }
 
@@ -196,11 +198,6 @@ impl Kind {
             _ => Group::Other,
         }
     }
-
-    /// Whether the kind is one of the organization chart's compare.
-    pub fn is_org(self) -> bool {
-        matches!(self, Kind::PositionAdded | Kind::PositionRemoved | Kind::Name | Kind::Title | Kind::ReportsTo | Kind::PositionType)
-    }
 }
 
 /// The group a kind id belongs to, for a program that reads `counts`: `None` for an id that is no kind.
@@ -209,5 +206,5 @@ pub fn group_of(id: &str) -> Option<Group> {
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../unit-tests/crates/engine/src/diff/kind/tests.rs"]
+mod tests;

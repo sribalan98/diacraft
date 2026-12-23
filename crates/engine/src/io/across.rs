@@ -1,3 +1,15 @@
+//! Saving across the VSDX and OpenDocument formats: a drawing read from a VSDX file saved as an `.odg` or an `.otg`, and one read from an `.odg`
+//! saved as one of the six VSDX types, each by the model writer of the target. **Nothing is stripped**: the model holds each format's data tagged
+//! with its format, each writer writes its own, and what the target cannot say rides in its carrier. The rules are in `docs/commands/file.md`
+//! and `docs/design/native-format.md` "Saving to a VSDX or OpenDocument file".
+//!
+//! * `hold` finds the macro project and the embedded objects a person may leave out ([`Options`]: options, never requirements), and `dropped` keeps
+//!   them out of every later save into the file a Save As wrote. `onto` makes the copy a model writer is given, with `fields`, `text_rows` and
+//!   `natively`; `classes` and [`note`] name what the file carries.
+//! * After a save across to VSDX the drawing becomes the model the file reads as when that holds everything the drawing did (`adopts`,
+//!   `adopts_by_working_file`); otherwise it is kept as it is, and a later save into the file says in words what it cannot write.
+
+pub mod note;
 
 pub(crate) mod classes;
 pub(crate) mod connector_text;
@@ -44,6 +56,7 @@ impl Options {
 /// `signatures` is how many digital signatures the file holds that no longer match it.
 pub(crate) fn carried_into_vsdx(doc: &diacraft_doc::Document, writer: diacraft_vsdx::Carried, signatures: u32) -> Result<Carried, &'static str> {
     let rides = writer.items > 0 || writer.parts > 0;
+    let mut found = if rides { classes::into_vsdx(doc, &writer)? } else { classes::Classes::default() };
     if rides && found.is_empty() {
         found.catch_all();
     }
@@ -69,6 +82,12 @@ pub(crate) fn carried_into_odg(doc: &diacraft_doc::Document, notes: &[diacraft_o
     Carried { classes: words, document_level, macros, objects, signatures_stale: signatures }
 }
 
+/// **A save across to a VSDX type refuses what a save of the drawing as an `.odg` refuses**, for a drawing that holds the data of an `.odg` (it was
+/// read from one, or from a `.diacraft` file made of one): **the `.odg` model writer's own rule** (`diacraft_odg::model_refusal`), which that writer
+/// calls too, so the two cannot drift. Without it the crossing (`.odg` to `.diacraft` to VSDX to `.diacraft` to `.odg`) would finish where the plain
+/// visit refuses (65 trips measured), and lose frames, pictures, tables, objects and paragraphs with no word. A VSDX drawing (one that holds no
+/// `.odg`'s data) is no crossing of this kind and is not judged here: its pictures are the VSDX writer's to write. → the words of the refusal, with
+/// the way out.
 pub(crate) fn crossing_refusal(doc: &diacraft_doc::Document) -> Option<String> {
     let holds_odf = doc.ext.get().is_some_and(|data| data.odf != diacraft_doc::OdfDoc::default());
     if !holds_odf {
@@ -95,7 +114,8 @@ pub(crate) fn adopts(written: &diacraft_vsdx::Written, given: &onto::Given) -> b
 ///   picture has** ([`onto::Given::boxed`]) **or ends glued to the whole of a shape that it gave the glue formulas** ([`onto::Given::dressed`]), **or connectors of DiaCraft's that it gave `ObjType` and `GlueType`** ([`onto::Given::routable`]), **or field rows that it gave what they lacked** ([`onto::Given::fielded`]), **or text rows that it made whole** ([`onto::Given::texts`]): the file reads back with the cells of that
 ///   box, of those formulas, of those two cells or of those rows, and the drawing does not hold them, so a Save into the file was refused "a change to the picture of a shape" (and would have written the plain places over the formulas);
 ///   **or shapes read from an `.odg` that it gave no link that is their master's** ([`onto::Given::unlinked`]), which a Save into the file would give the links back,
-///   **or sheets whose `User` or `Field` text it gave the unit `STR`** ([`onto::Given::stringed`]): the file reads back with the units and the drawing does not hold them.
+///   **or sheets whose `User` or `Field` text it gave the unit `STR`** ([`onto::Given::stringed`]): the file reads back with the units and the drawing does not hold them,
+///   **or instances whose copy of their master's embedded object it took out again** ([`onto::Given::inherited`]): the file reads back with no `ForeignData` on them.
 ///   A drawing that holds no such picture and no such end is written as the drawing holds it, and its file is what the drawing is: **a blank new drawing, whatever type it is saved as, is never made
 ///   another model** (it holds nothing of an `.odg`, so `boxed` and `dressed` are 0). This is the narrowest condition that closes the case: it asks for nothing but the pictures and the ends
 ///   themselves. A drawing made from an `.otg` template holds the frames of an `.odg`, and has no working file.
@@ -113,9 +133,16 @@ pub(crate) fn adopts_by_working_file(working: Option<crate::file::FileFormat>, g
                 || given.texts > 0
                 || given.unlinked > 0
                 || given.stringed > 0
+                || given.inherited > 0
         }
         Some(FileFormat::Vsdx) => false,
     }
+}
+
+/// Whether the save wrote objects of the drawing as embeddings while the drawing holds them as the entries of an `.odg`: the drawing then becomes what the file reads as, as for a picture
+/// ([`adopts_by_working_file`]), so that a later Save into the file compares it with the file's own embedding. A drawing of a VSDX file is never made another model.
+pub(crate) fn adopts_for_objects(working: Option<crate::file::FileFormat>, written: &diacraft_vsdx::Written) -> bool {
+    !matches!(working, Some(crate::file::FileFormat::Vsdx)) && !written.natively.is_empty()
 }
 
 /// Whether every item of carried data came back in the read of the file written (none stale, none gone, none left out of it): what is left of the gate of [`adopts`] when the options of the save left
@@ -151,3 +178,5 @@ pub(crate) fn style_link_words(doc: &diacraft_doc::Document) -> Result<Option<St
 }
 
 #[cfg(test)]
+#[path = "../../../../unit-tests/crates/engine/src/io/across/tests.rs"]
+mod tests;

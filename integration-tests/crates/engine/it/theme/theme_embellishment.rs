@@ -9,7 +9,7 @@ use diacraft_doc::{Cell, CellAddr, CellName, Owner, Resolver, SheetRef, Value as
 use diacraft_engine::{EngineError, Session};
 use serde_json::{Value, json};
 
-use crate::edit::{doc, drop_shape};
+use crate::draw::shapes::edit::{doc, drop_shape};
 use crate::{blank_session, check_session, run, snapshot};
 
 /// A scratch folder under `TMPDIR`, removed on drop.
@@ -32,6 +32,8 @@ impl Drop for Dir {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.0);
     }
+}
+
 // ---- helpers ----------------------------------------------------------------------------------------------------------------------------
 
 /// A drawing on Tidepool, in the first variant (which reads Embellishment 0), and one UML class on its page.
@@ -51,6 +53,7 @@ fn parts(s: &Session, class: u32) -> [u32; 4] {
 }
 
 /// The colour a cell holds as the last recalculation left it (what is drawn).
+#[expect(clippy::cast_possible_truncation, reason = "the test's colour is six hex digits")]
 fn drawn(s: &Session, id: u32, cell: &str) -> (u8, u8, u8) {
     let d = doc(s);
     let at = d.find_shape(Owner::Page(1), id).unwrap();
@@ -92,8 +95,6 @@ fn listed_levels(s: &mut Session) -> Vec<Value> {
 
 fn steps(s: &Session) -> usize {
     s.history().unwrap().undo_len()
-}
-
 }
 
 #[test]

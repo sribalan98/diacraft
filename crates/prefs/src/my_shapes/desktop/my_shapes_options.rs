@@ -1,3 +1,9 @@
+//! How to open My Shapes on the desktop.
+
+use std::path::PathBuf;
+
+use craft_settings::{Location, Probe};
+
 /// How to open My Shapes on the desktop.
 pub struct MyShapesOptions {
     /// Where the settings are (the same [`Location`] the profile was opened with).
@@ -28,4 +34,3 @@ impl MyShapesOptions {
         self
     }
 }
-

@@ -1,4 +1,4 @@
-//! What a halving does to the connectors glued to the points it removes or renumbers, and the keepers of the marker (design §6).
+//! What a halving does to the connectors glued to the points it removes or renumbers, and the keepers of the marker.
 //! The vectors are V21 (d). A doubling moves nothing, so it changes no connector
 //! cell and no `Connect` row.
 
@@ -6,11 +6,11 @@ use diacraft_doc::{Cell, CellAddr, Connect, Value as CellValue};
 use diacraft_engine::Session;
 use serde_json::json;
 
-use crate::conn_points::{
+use crate::draw::connect::conn_points::conn_points::{
     act, assert_places, diamond, formula_of, marker, marker_text, near, params, places, put_cell, rect, refused, shape_at, user_cell, v21_b,
 };
-use crate::conn_points_edges::{page_of, rectangle, session_with};
-use crate::edit::{doc, drop_shape, id_of, num};
+use crate::draw::connect::conn_points::conn_points_edges::{page_of, rectangle, session_with};
+use crate::draw::shapes::edit::{doc, drop_shape, id_of, num};
 use crate::{blank_session, check_session, run};
 
 fn connects(s: &Session) -> Vec<Connect> {
@@ -274,7 +274,7 @@ fn a_row_inserted_before_the_added_points_leaves_the_marker_naming_the_same_poin
 #[test]
 fn a_row_deleted_by_the_shapesheet_leaves_the_marker_right_or_void_and_never_names_an_original() {
     // An instance of a master keeps the numbers of its rows when one goes (a master's rows keep theirs), and the formulas that name the row that went read `REF()` there too
-    // (which was made before): the term of the deleted point is void and so is the marker, every point left is an original, and a halving takes none (safe).
+    // The term of the deleted point is void and so is the marker, every point left is an original, and a halving takes none (safe).
     let mut s = blank_session();
     let id = rect(&mut s, 2.0, 1.0);
     act(&mut s, id, "double", json!({"edge": 2}));
@@ -289,10 +289,10 @@ fn a_row_deleted_by_the_shapesheet_leaves_the_marker_right_or_void_and_never_nam
     // and a halving takes no original (safe).
     let mut own = rectangle(1, 2.0, 1.0);
     for (ix, (x, y)) in [(1.0, 1.0), (0.0, 0.5), (1.0, 0.0), (2.0, 0.5), (1.5, 1.0), (0.5, 1.0)].into_iter().enumerate() {
-        own = crate::conn_points_edges::point(own, u32::try_from(ix).unwrap(), x, y);
+        own = crate::draw::connect::conn_points::conn_points_edges::point(own, u32::try_from(ix).unwrap(), x, y);
     }
     let mut t = session_with(page_of(vec![own]));
-    crate::conn_points::put_marker(&mut t, 1, "0*(1*Connections.X5+1*Connections.X6)");
+    crate::draw::connect::conn_points::conn_points::put_marker(&mut t, 1, "0*(1*Connections.X5+1*Connections.X6)");
     assert_eq!(marker(&t, 1), [(4, 1), (5, 1)]);
     run(&mut t, "sheet.delete_row", json!({"id": 1, "section": "Connection", "row": 6}));
     assert_eq!(marker_text(&t, 1).as_deref(), Some("0*(1*Connections.X5+1*REF())"));

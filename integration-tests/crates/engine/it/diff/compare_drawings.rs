@@ -10,8 +10,8 @@ use diacraft_engine::diff::{self, Kind, Request};
 use serde_json::{Value, json};
 use std::sync::Arc;
 
-use crate::edit::{doc, drop_shape, id_of};
-use crate::native_common::Dir;
+use crate::draw::shapes::edit::{doc, drop_shape, id_of};
+use crate::support::native_common::Dir;
 use crate::{blank_session, run, snapshot};
 
 /// What a fixture holds: the ids of its rectangle, ellipse and connector.
@@ -197,6 +197,82 @@ fn two_shapes_of_one_id_with_two_unique_ids_are_no_pair() {
     assert_eq!(lone.len(), 2, "{:?}", kinds(&answer));
 }
 
+/// The title is a document property like the subject and the author, so a drawing whose title alone changed is not the same drawing.
+#[test]
+fn a_change_of_the_title_is_a_change_of_the_documents_properties() {
+    let (mut s, _) = fixture_a();
+    let a = doc(&s).clone();
+    run(&mut s, "document.set_properties", json!({"title": "Plant"}));
+    let b = doc(&s).clone();
+    let answer = diff::compare(&b, &a, ("B", "A"), &Request::default());
+    assert_eq!(kinds(&answer), vec![("properties", None)], "{:#?}", answer.items);
+    assert_eq!(answer.items[0].now.as_deref(), Some("Plant"));
+    assert!(!answer.same);
+}
+
+/// A cell with one formula on both sides that works out to another value is derived, and its cause is listed. The cause may be a cell of the
+/// document's own sheet: here it paints the rectangle in another colour.
+#[test]
+fn a_shape_painted_by_a_cell_of_the_document_is_told_when_that_cell_changes() {
+    let (mut s, f) = fixture_a();
+    run(&mut s, "sheet.add_section", json!({"document": true, "section": "User"}));
+    run(&mut s, "sheet.add_row", json!({"document": true, "section": "User", "name": "Tint"}));
+    run(&mut s, "sheet.set_cell", json!({"document": true, "cell": "User.Tint", "formula": "RGB(255,0,0)"}));
+    run(&mut s, "sheet.set_cell", json!({"id": f.rect, "cell": "FillForegnd", "formula": "TheDoc!User.Tint"}));
+    let a = doc(&s).clone();
+    run(&mut s, "sheet.set_cell", json!({"document": true, "cell": "User.Tint", "formula": "RGB(0,0,255)"}));
+    let b = doc(&s).clone();
+    let answer = diff::compare(&b, &a, ("B", "A"), &Request::default());
+    assert!(!answer.same, "the rectangle was red and is blue: {:#?}", answer.items);
+}
+
+/// Puts on the drawing's own sheet one row, `Cost`, of a section named `Prop`, whose cells no reference spells (a reference reads `Prop` as the section `Property`).
+fn document_row_with_no_reference(s: &mut Session, value: &str) {
+    s.edit("test: a row no reference spells", |d| {
+        let sheet = Arc::make_mut(&mut d.sheet);
+        sheet.sections.retain(|section| section.name.as_str() != "Prop");
+        let mut row = diacraft_doc::Row { name: Some(Arc::from("Cost")), ..diacraft_doc::Row::default() };
+        row.cells.insert(diacraft_doc::CellName::new("Value"), diacraft_doc::Cell::constant(diacraft_doc::Value::from_text(value)));
+        let mut section = diacraft_doc::Section::new("Prop", None);
+        section.rows.push(Arc::new(row));
+        sheet.sections.push(Arc::new(section));
+        Ok(())
+    })
+    .unwrap();
+}
+
+/// A changed cell of the document's own sheet is told under its reference, and where it has none under its section, its row and its own name.
+#[test]
+fn a_document_cell_that_no_reference_spells_is_named_with_its_section_and_row() {
+    let (mut s, _) = fixture_a();
+    document_row_with_no_reference(&mut s, "1");
+    let older = doc(&s).clone();
+    document_row_with_no_reference(&mut s, "2");
+    let answer = diff::compare(doc(&s), &older, ("B", "A"), &Request::default());
+    let items: Vec<_> = answer.items.iter().map(|i| i.item.as_deref()).collect();
+    assert_eq!(items, vec![Some("Prop.Cost.Value")], "{:#?}", answer.items);
+}
+
+/// Only the date of the save, the view and the selection are no change. The printed header and footer, the shape data sets and the rule sets are the drawing's too.
+#[test]
+fn a_change_of_what_the_drawing_holds_beside_its_pages_is_told() {
+    let (mut s, _) = fixture_a();
+    let mut same = Vec::new();
+    for (command, params) in [
+        ("file.set_print_header_footer", json!({"header_left": "Draft"})),
+        ("shapedata.set_add", json!({"name": "Costs"})),
+        ("process.import_rules", json!({"from": "diacraft"})),
+    ] {
+        let a = doc(&s).clone();
+        run(&mut s, command, params);
+        let answer = diff::compare(doc(&s), &a, ("B", "A"), &Request::default());
+        if answer.same {
+            same.push(command);
+        }
+    }
+    assert!(same.is_empty(), "the drawing after each of these is said to be the same: {same:?}");
+}
+
 /// A group moved as a whole is one change, and its members are none.
 #[test]
 fn v6_a_group_that_moved_is_one_change_and_its_members_are_none() {
@@ -210,6 +286,19 @@ fn v6_a_group_that_moved_is_one_change_and_its_members_are_none() {
     let answer = diff::compare(&b, &a, ("B", "A"), &Request::default());
     let moved: Vec<Option<u32>> = answer.items.iter().filter(|i| i.kind == Kind::Moved).map(|i| i.shape.as_ref().map(|s| s.id)).collect();
     assert_eq!(moved, vec![Some(group)], "{:?}", kinds(&answer));
+}
+
+/// A field whose value and label both changed is one item, of the value: it is named after the field and not after the label's cell, whose words are not the ones it tells.
+#[test]
+fn a_field_whose_label_and_value_changed_is_named_after_the_field() {
+    let (mut s, f) = fixture_a();
+    let a = doc(&s).clone();
+    run(&mut s, "shapedata.define", json!({"id": f.rect, "fields": [{"row": "Cost", "label": "Unit price", "type": "number", "value": 7}]}));
+    let b = doc(&s).clone();
+    let answer = diff::compare(&b, &a, ("B", "A"), &Request::default());
+    let data: Vec<_> =
+        answer.items.iter().filter(|i| i.kind.id() == "data").map(|i| (i.item.as_deref(), i.was.as_deref(), i.now.as_deref())).collect();
+    assert_eq!(data, vec![(Some("Prop.Cost"), Some("5"), Some("7"))], "{:#?}", answer.items);
 }
 
 /// A list is cut at the limit and the counts stay exact; the page and kind filters narrow the answer.
@@ -257,6 +346,74 @@ fn the_query_reads_the_other_file_and_changes_nothing() {
     assert!(answer["counts"]["moved"].as_u64().unwrap() >= 1);
     let removed = answer["items"].as_array().unwrap().iter().find(|i| i["kind"] == "shape_removed").unwrap();
     assert_eq!(removed["other"]["shape"], f.connector);
+}
+
+/// The layers of a shape are told by their names. A shape taken from one layer to another is told so though the number it holds is the same, the first layer having been deleted and the
+/// second renumbered.
+#[test]
+fn a_shape_put_on_another_layer_that_took_the_number_of_the_first_is_told() {
+    let (mut s, f) = fixture_a();
+    for name in ["Walls", "Pipes"] {
+        run(&mut s, "layer.add", json!({"page": 1, "name": name}));
+    }
+    run(&mut s, "layer.assign", json!({"page": 1, "ids": [f.rect], "layers": ["Walls"]}));
+    let a = doc(&s).clone();
+    run(&mut s, "layer.assign", json!({"page": 1, "ids": [f.rect], "layers": ["Pipes"]}));
+    run(&mut s, "layer.delete", json!({"page": 1, "layer": "Walls"}));
+    let b = doc(&s).clone();
+    let answer = diff::compare(&b, &a, ("B", "A"), &Request::default());
+    let layers: Vec<_> = answer.items.iter().filter(|i| i.kind.id() == "layers").collect();
+    assert_eq!(layers.len(), 1, "{:#?}", answer.items);
+    assert_eq!((layers[0].was.as_deref(), layers[0].now.as_deref()), (Some("Walls"), Some("Pipes")));
+}
+
+/// A shape on many layers is compared by all of them, and not by the part of the list that an item has room for.
+#[test]
+fn a_change_at_the_end_of_a_long_list_of_layers_is_told() {
+    let (mut s, f) = fixture_a();
+    let names: Vec<String> = (0..90).map(|n| format!("L{n}")).collect();
+    for name in &names {
+        run(&mut s, "layer.add", json!({"page": 1, "name": name}));
+    }
+    run(&mut s, "layer.assign", json!({"page": 1, "ids": [f.rect], "layers": names[..80]}));
+    let a = doc(&s).clone();
+    let other: Vec<&String> = names[..79].iter().chain(&names[85..86]).collect();
+    run(&mut s, "layer.assign", json!({"page": 1, "ids": [f.rect], "layers": other}));
+    let b = doc(&s).clone();
+    let answer = diff::compare(&b, &a, ("B", "A"), &Request::default());
+    assert!(!answer.same, "the shape left the layer L79 for L85: {:#?}", answer.items);
+    assert_eq!(kinds(&answer), vec![("layers", Some(f.rect))]);
+}
+
+/// Three shapes on a layer named `Walls`, which is then named `Partitions`.
+fn renamed_layer() -> (Session, Fixture, Document) {
+    let (mut s, f) = fixture_a();
+    run(&mut s, "layer.add", json!({"page": 1, "name": "Walls"}));
+    run(&mut s, "layer.assign", json!({"page": 1, "ids": [f.rect, f.ellipse, f.connector], "layers": ["Walls"]}));
+    let older = doc(&s).clone();
+    run(&mut s, "layer.set", json!({"page": 1, "layer": "Walls", "name": "Partitions"}));
+    (s, f, older)
+}
+
+/// A renamed layer is one change of the page's layers: the shapes on it follow it, and their layers have not changed.
+#[test]
+fn a_renamed_layer_is_one_item_and_the_shapes_on_it_are_not_listed() {
+    let (s, _, older) = renamed_layer();
+    let answer = diff::compare(doc(&s), &older, ("B", "A"), &Request::default());
+    assert_eq!(kinds(&answer), vec![("layer_list", None)], "{:#?}", answer.items);
+    let item = &answer.items[0];
+    assert_eq!((item.was.as_deref(), item.now.as_deref()), (Some("Walls"), Some("Partitions")), "{item:#?}");
+}
+
+#[test]
+fn a_shape_taken_off_a_renamed_layer_is_still_told() {
+    let (mut s, f, older) = renamed_layer();
+    run(&mut s, "layer.assign", json!({"page": 1, "ids": [f.ellipse], "layers": []}));
+    let answer = diff::compare(doc(&s), &older, ("B", "A"), &Request::default());
+    let shapes: Vec<_> = answer.items.iter().filter(|i| i.kind.id() == "layers").collect();
+    assert_eq!(shapes.len(), 1, "{:#?}", answer.items);
+    assert_eq!(shapes[0].shape.as_ref().map(|s| s.id), Some(f.ellipse), "{:#?}", shapes[0]);
+    assert_eq!((shapes[0].was.as_deref(), shapes[0].now.as_deref()), (Some("Walls"), Some("none")), "{:#?}", shapes[0]);
 }
 
 /// The other drawing is this drawing's own file on disk: what changed since the last save.

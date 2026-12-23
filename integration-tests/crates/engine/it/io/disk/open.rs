@@ -1,11 +1,13 @@
 //! `file.open`: a VSDX package built in code (`diacraft-testkit`), opened from disk through the command. Every way it can fail leaves the
-//! open document as it was (the M2 plan's Review Focus 5).
+//! open document as it was.
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use diacraft_engine::{EngineError, OpenProblem, Session};
 use diacraft_testkit::package::{CT_PAGE, MasterSpec, PageSpec, Pkg, VsdxBuilder, ZipItem, shape};
+#[cfg(unix)]
+use diacraft_testkit_base::tool;
 use serde_json::{Value, json};
 
 use crate::{blank_session, check_session, run, snapshot};
@@ -348,9 +350,10 @@ fn a_pipe_is_refused_at_once_and_does_not_block_the_reader() {
     let dir = Dir::new();
     let fifo = dir.path("pipe");
     // No `mkfifo` on the machine is no pipe to test with.
-    if !std::process::Command::new("mkfifo").arg(&fifo).status().is_ok_and(|s| s.success()) {
+    if !tool::is_here("mkfifo") {
         return;
     }
+    assert!(std::process::Command::new("mkfifo").arg(&fifo).status().is_ok_and(|s| s.success()), "mkfifo makes the pipe");
     let (tx, rx) = std::sync::mpsc::channel();
     let path = std::path::PathBuf::from(&fifo);
     std::thread::spawn(move || {
@@ -373,7 +376,7 @@ fn a_socket_is_refused_as_not_a_file_without_being_opened() {
 }
 
 /// A package that makes the reader warn more than the open lists, under an extension that is not its type: the open lists 20 warnings, **the extension's note first** and the
-/// reader's after it (it listed 21 when the note was put in after the cap), and the count is the whole (the review item 4).
+/// reader's after it, and the count is the whole.
 #[test]
 fn an_open_lists_twenty_warnings_with_the_extension_note_first_and_counts_them_all() {
     let dir = Dir::new();

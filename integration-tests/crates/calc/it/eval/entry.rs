@@ -17,6 +17,48 @@ use diacraft_testkit::build::{DocBuilder, MasterBuilder, PageBuilder, ShapeBuild
 use diacraft_units::{Quantity, Unit};
 use proptest::prelude::*;
 
+const TABLE: &str = include_str!("entry.tsv");
+
+fn rows_for(case: &str, count: usize) -> Vec<diacraft_testkit_base::tsv::Row> {
+    let rows: Vec<_> = diacraft_testkit_base::tsv::rows(TABLE).into_iter().filter(|r| r.get("case") == case).collect();
+    assert_eq!(rows.len(), count, "{case}");
+    rows
+}
+
+fn address(r: &diacraft_testkit_base::tsv::Row) -> CellAddr {
+    let cell = r.get("cell");
+    let geometry = r.option("geometry").map(|text| text.parse::<u32>().unwrap());
+    match r.get("row_kind") {
+        "none" => match r.option("section") {
+            Some(section) => CellAddr::in_section(section, geometry, cell),
+            None => CellAddr::direct(cell),
+        },
+        "ix" => {
+            let ix = RowKey::Ix(r.get("row").parse::<u32>().unwrap());
+            match r.option("section") {
+                Some(section) => CellAddr::in_row(section, geometry, ix, cell),
+                None => CellAddr { section: None, row: Some(ix), cell: cell.into() },
+            }
+        }
+        "name" => CellAddr::in_row(r.get("section"), None, RowKey::name(r.get("row")), cell),
+        other => panic!("entry.tsv: unknown row kind {other:?}"),
+    }
+}
+
+fn ref_error(name: &str) -> RefError {
+    match name {
+        "CellTakesNoRow" => RefError::CellTakesNoRow,
+        "SectionTakesNoRow" => RefError::SectionTakesNoRow,
+        "GeometryNumber" => RefError::GeometryNumber,
+        "RowZero" => RefError::RowZero,
+        "RowNotANumber" => RefError::RowNotANumber,
+        "NamedRowTakesNoRow" => RefError::NamedRowTakesNoRow,
+        "TooManyParts" => RefError::TooManyParts,
+        "NumberTooLarge" => RefError::NumberTooLarge,
+        other => panic!("entry.tsv: unknown reference error {other:?}"),
+    }
+}
+
 // --- cell_address ---
 
 fn ix(section: &str, geometry: Option<u32>, row: u32, cell: &str) -> CellAddr {
@@ -29,44 +71,13 @@ fn named(section: &str, row: &str, cell: &str) -> CellAddr {
 
 #[test]
 fn a_reference_names_the_cell_the_specs_vectors_give() {
-    let rows: Vec<(&str, &str, CellAddr)> = vec![
-        // The table.
-        ("R35", "Height", CellAddr::direct("Height")),
-        ("V24", "Char.Size[2]", ix("Character", None, 1, "Size")),
-        ("V24", "Char.Size", ix("Character", None, 0, "Size")),
-        ("V25", "Scratch.B3", ix("Scratch", None, 2, "B")),
-        ("V25", "Geometry2.X4", ix("Geometry", Some(1), 4, "X")),
-        ("V26", "User.Count", named("User", "Count", "Value")),
-        ("V26", "Actions.Go", named("Actions", "Go", "Menu")),
-        ("V26", "Controls.Handle", named("Control", "Handle", "X")),
-        ("V26", "Hyperlink.Site", named("Hyperlink", "Site", "Description")),
-        ("R35", "Prop.Cost.Label", named("Property", "Cost", "Label")),
-        // The task's own vectors.
-        ("T1", "Geometry1.X2", ix("Geometry", Some(0), 2, "X")),
-        ("T1", "Prop.Cost", named("Property", "Cost", "Value")),
-        // The flags of a Geometry section are cells of the section itself, with no row.
-        ("R40", "Geometry1.NoFill", CellAddr::in_section("Geometry", Some(0), "NoFill")),
-        ("R40", "Geometry3.NoShow", CellAddr::in_section("Geometry", Some(2), "NoShow")),
-        // The spellings of the table.
-        ("R40", "SmartTags.Tag1", named("ActionTag", "Tag1", "X")),
-        ("R40", "Fields.A[1]", ix("Field", None, 0, "A")),
-        ("R40", "FillGradientStops.GradientStopColor[3]", ix("FillGradient", None, 2, "GradientStopColor")),
-        ("R40", "Layers.Visible[2]", ix("Layer", None, 1, "Visible")),
-        ("R40", "Para.IndFirst[1]", ix("Paragraph", None, 0, "IndFirst")),
-        ("R40", "Connections.X3", ix("Connection", None, 2, "X")),
-        // A section's own file name is a name too, and an extension section is its own name.
-        ("R40", "Character.Size[2]", ix("Character", None, 1, "Size")),
-        ("R40", "Extra.Cell", named("Extra", "Cell", "Value")),
-        // A name in single quotes, and in white space.
-        ("E3", "'Width'", CellAddr::direct("Width")),
-        ("E3", "'My cell'", CellAddr::direct("My cell")),
-        ("E3", "  Width  ", CellAddr::direct("Width")),
-        ("E3", "Prop.'Unit price'.Value", named("Property", "Unit price", "Value")),
-    ];
+    let rows = rows_for("a_reference_names_the_cell_the_specs_vectors_give", 26);
     let mut failures = Vec::new();
-    for (id, text, expected) in &rows {
+    for r in &rows {
+        let (id, text) = (r.id(), r.get("reference"));
+        let expected = address(r);
         match cell_address(text) {
-            Ok(got) if got == *expected => {}
+            Ok(got) if got == expected => {}
             other => failures.push(format!("{id}: `{text}`: got {other:?}, expected {expected:?}")),
         }
     }
@@ -127,31 +138,19 @@ fn nothing_and_a_leading_equals_sign_are_refused_in_words() {
 
 #[test]
 fn a_form_no_cell_has_is_refused_with_the_reason() {
-    let rows: &[(&str, RefError, &str)] = &[
-        ("Width[2]", RefError::CellTakesNoRow, "a cell directly under the sheet takes no [row]"),
-        ("Char[2].Size", RefError::SectionTakesNoRow, "a section's name takes no [row]: the row goes after the cell, as in Char.Size[2]"),
-        ("Geometry.X1", RefError::GeometryNumber, "a Geometry section is named with its number, from 1: Geometry1"),
-        ("Geometry0.X1", RefError::GeometryNumber, "a Geometry section is named with its number, from 1: Geometry1"),
-        ("GeometryFoo.X1", RefError::GeometryNumber, "a Geometry section is named with its number, from 1: Geometry1"),
-        ("Scratch.A0", RefError::RowZero, "row numbers start at 1"),
-        ("Char.Size[0]", RefError::RowZero, "row numbers start at 1"),
-        ("Scratch.A[x]", RefError::RowNotANumber, "a row of an indexed section is a whole number: Scratch.A3 or Char.Size[2]"),
-        ("Prop.Cost[2]", RefError::NamedRowTakesNoRow, "a named row takes no [index]: Prop.Cost.Label"),
-        ("Prop.Cost.Label[2]", RefError::NamedRowTakesNoRow, "a named row takes no [index]: Prop.Cost.Label"),
-        ("Prop.Cost.Label.More", RefError::TooManyParts, "a reference has at most a section, a row and a cell: Prop.Cost.Label"),
-        ("Scratch.A4294967296", RefError::NumberTooLarge, "a number in the reference is larger than 4294967295"),
-        ("Geometry4294967296.X1", RefError::NumberTooLarge, "a number in the reference is larger than 4294967295"),
-    ];
-    for (text, error, words) in rows {
+    for r in rows_for("a_form_no_cell_has_is_refused_with_the_reason", 13) {
+        let text = r.get("reference");
+        let error = ref_error(r.get("error"));
+        let words = r.get("words");
         let e = cell_address(text).unwrap_err();
-        assert_eq!(&e, error, "{text}");
-        assert_eq!(e.to_string(), *words, "{text}");
+        assert_eq!(&e, &error, "{text}");
+        assert_eq!(e.to_string(), words, "{text}");
     }
 }
 
 #[test]
 fn a_row_number_too_large_to_hold_is_no_other_row() {
-    // `Scratch.A4294967296` was read as `Scratch.A`, row 1, because the digits that did not fit were dropped (a wrong cell for a write to land on).
+    // `Scratch.A4294967296` read as `Scratch.A`, row 1, by dropping the digits that do not fit, would be a wrong cell for a write to land on.
     assert_eq!(cell_address("Scratch.A4294967295").unwrap(), ix("Scratch", None, 4_294_967_294, "A"));
     assert_eq!(cell_address("Geometry1.X4294967295").unwrap(), ix("Geometry", Some(0), 4_294_967_295, "X"));
     assert_eq!(cell_address("Scratch.A99999999999").unwrap_err(), RefError::NumberTooLarge);
@@ -186,61 +185,20 @@ fn a_reference_is_at_most_eight_kibibytes_and_a_name_at_most_a_kibibyte() {
 
 #[test]
 fn a_cell_is_spelled_as_a_formula_names_it() {
-    let rows: Vec<(CellAddr, &str)> = vec![
-        (CellAddr::direct("PinX"), "PinX"),
-        (ix("Geometry", Some(0), 2, "X"), "Geometry1.X2"),
-        (ix("Geometry", Some(4), 17, "B"), "Geometry5.B17"),
-        (CellAddr::in_section("Geometry", Some(0), "NoFill"), "Geometry1.NoFill"),
-        (ix("Scratch", None, 0, "A"), "Scratch.A1"),
-        (ix("Scratch", None, 2, "B"), "Scratch.B3"),
-        (ix("Character", None, 1, "Size"), "Char.Size[2]"),
-        (ix("Character", None, 0, "Size"), "Char.Size[1]"),
-        (ix("Connection", None, 2, "X"), "Connections.X3"),
-        (ix("Paragraph", None, 0, "IndFirst"), "Para.IndFirst[1]"),
-        (ix("FillGradient", None, 2, "GradientStopColor"), "FillGradientStops.GradientStopColor[3]"),
-        (named("Property", "Cost", "Value"), "Prop.Cost.Value"),
-        (named("Property", "Cost", "Label"), "Prop.Cost.Label"),
-        (named("User", "Total", "Prompt"), "User.Total.Prompt"),
-        (named("Actions", "Go", "Menu"), "Actions.Go.Menu"),
-        (named("Control", "Handle", "X"), "Controls.Handle.X"),
-        (named("ActionTag", "Tag1", "X"), "SmartTags.Tag1.X"),
-        (named("Hyperlink", "Site", "Description"), "Hyperlink.Site.Description"),
-        (named("Extra", "Cell", "Value"), "Extra.Cell.Value"),
-        // A name that is no plain name is quoted, and a quote in it is doubled.
-        (CellAddr::direct("My cell"), "'My cell'"),
-        (CellAddr::direct("it's"), "'it''s'"),
-        (CellAddr::direct("3"), "'3'"),
-        (CellAddr::direct("TRUE"), "'TRUE'"),
-        (named("Property", "Unit price", "Value"), "Prop.'Unit price'.Value"),
-        (ix("Scratch", None, 0, "A b"), "Scratch.'A b'[1]"),
-    ];
-    for (addr, text) in &rows {
-        assert_eq!(reference_name(addr).as_deref(), Some(*text), "{addr:?}");
-        assert_eq!(cell_address(text).as_ref(), Ok(addr), "{text}");
+    for r in rows_for("a_cell_is_spelled_as_a_formula_names_it", 25) {
+        let addr = address(&r);
+        let text = r.get("reference");
+        assert_eq!(reference_name(&addr).as_deref(), Some(text), "{addr:?}");
+        assert_eq!(cell_address(text).as_ref(), Ok(&addr), "{text}");
     }
 }
 
 #[test]
 fn a_cell_with_no_reference_form_has_no_reference() {
-    let name_too_long = "a".repeat(1025);
-    let rows: Vec<(&str, CellAddr)> = vec![
-        ("no name", CellAddr::direct("")),
-        ("a name of 1,025 bytes", CellAddr::direct(&name_too_long)),
-        ("an unnamed row of a named section", ix("User", None, 0, "Value")),
-        ("an unnamed row of a Prop section", ix("Property", None, 3, "Label")),
-        ("a Geometry section with no number", CellAddr::in_section("Geometry", None, "NoFill")),
-        ("a Geometry row with no section number", ix("Geometry", None, 2, "X")),
-        ("a flag of a section that is not Geometry", CellAddr::in_section("Scratch", None, "A")),
-        ("a row with no section", CellAddr { section: None, row: Some(RowKey::Ix(1)), cell: "X".into() }),
-        ("a section number past what a reference holds", ix("Geometry", Some(u32::MAX), 1, "X")),
-        ("a row number past what a reference holds", ix("Scratch", None, u32::MAX, "A")),
-        ("a number on a section that has none", ix("Scratch", Some(3), 1, "A")),
-        ("a section another spelling takes", named("Prop", "Cost", "Value")),
-        ("an empty row name", named("User", "", "Value")),
-        ("a section of no name", named("", "Cost", "Value")),
-    ];
-    for (why, addr) in &rows {
-        assert_eq!(reference_name(addr), None, "{why}: {addr:?}");
+    for r in rows_for("a_cell_with_no_reference_form_has_no_reference", 14) {
+        let why = r.get("label");
+        let addr = address(&r);
+        assert_eq!(reference_name(&addr), None, "{why}: {addr:?}");
     }
 }
 
@@ -550,8 +508,8 @@ fn one_over_zero_reads_div_zero_and_the_document_is_the_same_after() {
 #[test]
 fn a_text_that_ends_where_an_operand_is_due_gives_the_parse_error_at_the_end() {
     let (doc, sheet) = shape_doc();
-    // The brief of expected `expected_operand` here. The formula parser says `unexpected_end` for a text that ends where an operand is due
-    // (its `ParseErrorKind::UnexpectedEnd`) and keeps `expected_operand` for a token that is no operand (`1+*2`); the offset is the one the brief gave.
+    // The formula parser says `unexpected_end` for a text that ends where an operand is due (its `ParseErrorKind::UnexpectedEnd`) and keeps
+    // `expected_operand` for a token that is no operand (`1+*2`). The offset is the end of the text.
     let e = evaluate(&doc, &sheet, None, "1+");
     assert_eq!(e.result, EvalResult::ParseError(ParseError { kind: ParseErrorKind::UnexpectedEnd, offset: 2 }));
     assert_eq!(e.nodes, 0);
@@ -766,6 +724,7 @@ fn a_formula_that_reads_the_end_of_a_long_chain_of_cells_does_not_recurse() {
 }
 
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "the test's name count is small")]
 fn a_text_that_names_a_cell_many_times_has_it_worked_out_once() {
     // 30,000 references to the end of a chain of 2,000 (about as many as the parser's limit of nodes allows): the chain is worked out once and the
     // references each cost a few steps, not a walk.

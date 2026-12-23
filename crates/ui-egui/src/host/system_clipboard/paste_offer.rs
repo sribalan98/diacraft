@@ -8,15 +8,15 @@ use diacraft_engine::external::{Content, External};
 use egui::Context;
 
 use crate::app::DiacraftApp;
-use crate::ask::Card;
-use crate::save::Then;
-use crate::theme::Tokens;
+use crate::dialogs::ask::Card;
+use crate::files::save::Then;
+use crate::window::theme::Tokens;
 
 /// The drawing offered.
 pub(crate) struct Offered {
     path: PathBuf,
-    /// The session's count of drawings when it was offered.
-    document: u64,
+    /// The window's generation of the drawing when it was offered.
+    generation: u64,
 }
 
 impl DiacraftApp {
@@ -27,7 +27,7 @@ impl DiacraftApp {
             return;
         }
         let Some(path) = files.drawings.first() else { return };
-        self.board.offered = Some(Offered { path: path.clone(), document: self.session.document_serial() });
+        self.board.offered = Some(Offered { path: path.clone(), generation: self.ui.generation });
     }
 
     /// Whether the card that offers a pasted drawing is on the screen.
@@ -38,7 +38,7 @@ impl DiacraftApp {
     /// Draws the card, if there is one, and answers it.
     pub(crate) fn paste_offer_card(&mut self, ctx: &Context, t: Tokens) {
         let Some(offered) = &self.board.offered else { return };
-        if offered.document != self.session.document_serial() {
+        if offered.generation != self.ui.generation {
             self.board.offered = None;
             return;
         }

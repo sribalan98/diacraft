@@ -1,8 +1,19 @@
+//! The camera's axes: `n` towards the viewer, `u` across the picture and `v` up it, and the eye (`dr3d:vrp` read in those axes).
+
+use super::Map;
+use crate::write::splice::shapes::scene_turn::Camera;
+use crate::write::splice::shapes::scene_turn::V3;
+use crate::write::splice::shapes::scene_turn::along;
+use crate::write::splice::shapes::scene_turn::dot;
+use crate::write::splice::shapes::scene_turn::minus;
+use crate::write::splice::shapes::scene_turn::plus;
+
 /// Two unit vectors that differ by less than this are the same.
 const SAME: f64 = 1e-9;
 
 /// The camera's axes: `n` towards the viewer, `u` across the picture and `v` up it, and the eye (`dr3d:vrp` read in those axes).
 #[derive(Clone, Copy, Debug)]
+pub(super) struct Axes {
     n: V3,
     u: V3,
     v: V3,
@@ -12,6 +23,7 @@ const SAME: f64 = 1e-9;
 
 impl Axes {
     /// The axes of a camera. A parallel scene is projected along the z axis, whatever `dr3d:vpn` and `dr3d:vup` say. `None` for vectors that give no axis.
+    pub(super) fn of(camera: &Camera) -> Option<Axes> {
         if !camera.perspective {
             return Some(Axes { n: [0.0, 0.0, 1.0], u: [1.0, 0.0, 0.0], v: [0.0, 1.0, 0.0], eye: [0.0; 3], parallel: true });
         }
@@ -34,6 +46,7 @@ impl Axes {
     }
 
     /// The picture of a point: its u and v over its depth along the line of sight (along z for a parallel scene). `None` for a point at or behind the eye.
+    pub(super) fn project(&self, p: V3) -> Option<(f64, f64)> {
         if self.parallel {
             return Some((p[0], p[1]));
         }
@@ -79,18 +92,30 @@ impl Axes {
     }
 
     /// The term that turns a scene by `angle`: `rotatez (<degrees>)` for the camera on the z axis, else the `matrix` of the turn.
+    pub(super) fn turn_term(&self, angle: f64) -> String {
+        if self.on_z() {
+            format!("rotatez ({})", fmt(super::super::super::super::elements::own::wrap_turn(angle).to_degrees()))
+        } else {
+            matrix_text(&self.turn_map(angle))
+        }
     }
 
     /// The term that stretches a scene by `k` along the picture's x axis.
+    pub(super) fn stretch_term(&self, k: f64) -> String {
         if self.on_z() { format!("scale ({} 1 1)", fmt(k)) } else { matrix_text(&self.stretch_map(k)) }
     }
 
     /// The term that mirrors a scene across the picture's x axis (`axis` 0) or its y axis (1).
+    pub(super) fn mirror_term(&self, axis: usize) -> String {
         if self.on_z() {
             return if axis == 0 { "scale (-1 1 1)" } else { "scale (1 -1 1)" }.to_owned();
         }
         matrix_text(&self.mirror_map(if axis == 0 { self.u } else { self.v }))
     }
+}
+
+fn cross(a: V3, b: V3) -> V3 {
+    [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
 }
 
 fn unit(a: V3) -> Option<V3> {
@@ -122,4 +147,3 @@ fn matrix_text(map: &Map) -> String {
     numbers.extend(map.t.iter().map(|t| length_text(*t)));
     format!("matrix ({})", numbers.join(" "))
 }
-

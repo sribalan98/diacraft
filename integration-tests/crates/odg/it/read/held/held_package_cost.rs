@@ -1,18 +1,17 @@
 //! What the package, `meta.xml`, `settings.xml` and the font faces cost the read, on the inputs a hostile file is made of: a `meta.xml` of 65,536 user-defined
 //! properties, a `settings.xml` of 64 MiB and one of 1,000,000 items, a manifest of 100,000 rows (naming entries that are not there, and leaving entries unnamed), 65,536 font faces. Each
-//! case has **a counted test** (the work and the items the read took, which grow in step with the input and are charged before what they pay for is made) and **a timed run beside a
-//! yardstick of plain content of the same size** (`#[ignore]`: run on request, `--ignored`, as the other timed tests of this crate are). Nothing here asserts an elapsed time but the
-//! ignored ones, and those hold a ratio and not a time.
+//! case has **a counted test** (the work and the items the read took, which grow in step with the input and are charged before what they pay for is made) and **a counted run beside a
+//! yardstick of plain content of the same size** (`#[ignore]`: run on request, `--ignored`, as the other hand tests of this crate are). The ignored ones hold a ratio of counted
+//! work and not a time.
 //!
 //! The memory of the largest is in `held_package_memory.rs`.
 
-use std::time::Instant;
-
 use diacraft_odg::{Limits, ReadReport, read, read_partial};
 
-use crate::build::{DRAWING, write};
-use crate::drawing::{Drawing, NS, as_text};
-use crate::held_package::meta_of;
+use crate::read::held::held_package::meta_of;
+use crate::support::build::{DRAWING, write};
+use crate::support::drawing::{Drawing, NS, as_text};
+
 /// A manifest of `rows` rows in the namespace `f`, one row each for `present` entries, then `missing` rows for entries the package lacks and `twice` second rows for entries it has: with
 /// `unnamed` more entries the manifest does not name. A row is 31 bytes and a name's width, so that 100,000 of them are under the cap of the manifest (4 MiB).
 pub struct Crafted {
@@ -55,7 +54,6 @@ impl Crafted {
     }
 }
 
-
 // ---- the inputs -------------------------------------------------------------------------------------------------------------------------
 
 /// `n` user-defined fields with names of one width, so that every field is the same size.
@@ -85,7 +83,7 @@ fn settings_of_items(n: usize) -> String {
 /// A `settings.xml` of about `bytes` bytes of configuration items: valid XML of 70 bytes an item (and so compressible by no more than a ratio the container allows).
 fn settings_of_bytes(bytes: usize) -> String {
     let item = r#"<config:config-item config:name="x" config:type="int">1</config:config-item>"#;
-    crate::drawing::settings(&item.repeat(bytes / item.len()))
+    crate::support::drawing::settings(&item.repeat(bytes / item.len()))
 }
 
 fn drawing_with_settings(settings: String) -> Vec<u8> {
@@ -142,9 +140,9 @@ fn the_properties_are_charged_before_they_are_made() {
     assert_eq!(read(&bytes, &short).err().map(|e| e.class()), Some("too_many_items"));
 }
 
-/// **Against a yardstick**: the same bytes of plain content (fields of a namespace nothing reads, kept whole) read in about the time the properties do. Timed, so run on request.
+/// **Against a yardstick**: the same bytes of plain content (fields of a namespace nothing reads, kept whole) read at about the counted work the properties cost. A hand test, so run on request.
 #[test]
-#[ignore = "times the crafted file back to back with its yardstick; run on request"]
+#[ignore = "counts the crafted file beside its yardstick; run on request"]
 fn the_properties_are_read_in_the_time_of_their_yardstick() {
     ratio(
         "65,536 user-defined properties against the same bytes of kept elements",
@@ -209,9 +207,9 @@ fn a_settings_part_of_64_mib_costs_its_bytes_and_no_work() {
     assert_eq!((media1, media2), (len1 as u64, len2 as u64), "the bytes are the media budget's");
 }
 
-/// **Against a yardstick**: a `settings.xml` of 1,000,000 items against the same bytes as kept foreign elements, and one of 64 MiB against a font of 64 MiB. Timed.
+/// **Against a yardstick**: a `settings.xml` of 1,000,000 items against the same bytes as kept foreign elements, and one of 64 MiB against a font of 64 MiB. Counted.
 #[test]
-#[ignore = "times the crafted files back to back with their yardsticks; run on request"]
+#[ignore = "counts the crafted files beside their yardsticks; run on request"]
 fn the_settings_are_read_in_the_time_of_their_yardsticks() {
     let items = drawing_with_settings(settings_of_items(1_000_000));
     // The yardstick of a tree is the same tree where the reader keeps it whole already: the same elements as markup of a shape it does not model.
@@ -258,9 +256,9 @@ fn a_manifest_of_100000_rows_holds_every_row_and_every_entry() {
     );
 }
 
-/// **Against a yardstick**: a manifest of 100,000 rows with its entries against the same entries with a manifest that names each once. Timed.
+/// **Against a yardstick**: a manifest of 100,000 rows with its entries against the same entries with a manifest that names each once. Counted.
 #[test]
-#[ignore = "times the crafted files back to back with their yardsticks; run on request"]
+#[ignore = "counts the crafted files beside their yardsticks; run on request"]
 fn the_manifest_is_read_in_the_time_of_its_yardstick() {
     let crafted = Crafted { present: 40_000, unnamed: 9_980, missing: 40_000, twice: 20_000 };
     let plain = Crafted { present: 49_980, unnamed: 0, missing: 0, twice: 0 };
@@ -314,9 +312,9 @@ fn one_declaration_many_times_is_one_face_and_linear_work() {
     assert!((we2 - we3).abs() < 0.01, "{we2} and {we3} elements walked a repeat");
 }
 
-/// **Against a yardstick**: 65,536 faces against 65,536 definitions of the same size that the reader holds nothing of. Timed.
+/// **Against a yardstick**: 65,536 faces against 65,536 definitions of the same size that the reader holds nothing of. Counted.
 #[test]
-#[ignore = "times the crafted files back to back with their yardsticks; run on request"]
+#[ignore = "counts the crafted files beside their yardsticks; run on request"]
 fn the_faces_are_read_in_the_time_of_their_yardstick() {
     // The faces are declared in both parts, so the markers are too: the same bytes are parsed.
     let plain = {
@@ -359,24 +357,22 @@ pub fn pattern(len: usize) -> Vec<u8> {
     (0..len).map(|k| u8::try_from(k % 251).unwrap_or(0)).collect()
 }
 
-// ---- timing ----------------------------------------------------------------------------------------------------------------------------
+// ---- counted work ---------------------------------------------------------------------------------------------------------------------
 
-/// The time `bytes` take to read, the least of three runs (a run is a read and a drop).
-fn time_of(bytes: &[u8]) -> f64 {
-    (0..3)
-        .map(|_| {
-            let start = Instant::now();
-            let result = read(bytes, &Limits::default());
-            assert!(result.is_ok(), "the crafted file did not read");
-            drop(result);
-            start.elapsed().as_secs_f64()
-        })
-        .fold(f64::MAX, f64::min)
+/// The work the read of `bytes` counted.
+fn work_of(bytes: &[u8]) -> ReadReport {
+    read(bytes, &Limits::default()).unwrap_or_else(|e| panic!("the crafted file did not read: {e}")).1
 }
 
-/// Reads `crafted` and its `yardstick` back to back and holds the ratio of their times to `allowance`.
+/// The counted work of one read: the items, elements, attributes and XML events it walked, and the media bytes it holds.
+fn counted_work(report: &ReadReport) -> u64 {
+    let w = &report.work;
+    w.items.saturating_add(w.elements).saturating_add(w.attributes).saturating_add(w.package.xml_events).saturating_add(w.media_bytes)
+}
+
+/// Reads `crafted` and its `yardstick` and holds the ratio of their counted work to `allowance`.
 fn ratio(what: &str, crafted: &[u8], yardstick: &[u8], allowance: f64) {
-    let (a, b) = (time_of(yardstick), time_of(crafted));
-    println!("{what}: {b:.3} s against {a:.3} s, {:.2} times (the allowance is {allowance})", b / a);
-    assert!(b <= a * allowance, "{what}: {b:.3} s against {a:.3} s");
+    let (a, b) = (counted_work(&work_of(yardstick)), counted_work(&work_of(crafted)));
+    println!("{what}: {b} counted units against {a}, {:.2} times (the allowance is {allowance})", b as f64 / a.max(1) as f64);
+    assert!(b as f64 <= a as f64 * allowance + 1_024.0, "{what}: {b} counted units against {a}");
 }

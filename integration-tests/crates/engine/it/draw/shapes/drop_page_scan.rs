@@ -9,8 +9,8 @@ use diacraft_doc::{CHUNK, Cell, CellAddr, Owner, RowKey, Shape, ShapeList, Shape
 use diacraft_engine::{EngineError, Session};
 use serde_json::{Value as Json, json};
 
-use crate::container::members;
-use crate::edit::{doc, drop_shape, id_of};
+use crate::draw::container::container::members;
+use crate::draw::shapes::edit::{doc, drop_shape, id_of};
 use crate::{blank_session, check_session, run};
 
 /// The sizes of page a repeated drop is counted on.
@@ -305,7 +305,7 @@ fn a_page_that_gains_a_container_after_a_drop_takes_the_next_drop_into_it() {
     }
     let free = drop_shape(&mut s, "rectangle", 7.0, 6.0);
     assert!(doc(&s).find_shape(Owner::Page(1), c).is_none());
-    assert!(!crate::container::ties(doc(&s), free).contains("DEPENDSON"), "{free} joined something");
+    assert!(!crate::draw::container::container::ties(doc(&s), free).contains("DEPENDSON"), "{free} joined something");
     check_session(&s).unwrap();
 }
 

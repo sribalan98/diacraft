@@ -6,12 +6,19 @@ license.workspace = true
 rust-version.workspace = true
 description = "DiaCraft MCP server: JSON-RPC 2.0 over stdio, driving a headless session or a running app"
 publish = false
+autotests = false
 
 [lints]
 workspace = true
 
+[features]
+# A clock of the tests' own for a connection's deadlines. Never part of a program.
+test-support = []
+
 # No egui, eframe, winit or rfd: this crate is below the window and outside it (`cargo xtask layers`).
 [dependencies]
+# The bounded reader of one line (`line_read`), which the app's control channel shares.
+diacraft-container = { workspace = true }
 diacraft-engine = { workspace = true }
 log = { workspace = true }
 # No `unbounded_depth` feature, anywhere: it provides the method that turns serde_json's recursion limit (128
@@ -21,7 +28,14 @@ serde_json = { workspace = true }
 thiserror = { workspace = true }
 
 [dev-dependencies]
+# This crate's own tests step the clock of a connection's deadlines through `test-support`, so they turn it on, whichever package is tested.
+diacraft-mcp = { workspace = true, features = ["test-support"] }
 diacraft-testkit = { workspace = true }
+diacraft-testkit-base = { workspace = true }
 proptest = { workspace = true }
-# The picture the roots' tests insert (`tests/it/automation_roots.rs`).
+# The picture the roots' tests insert (`integration-tests/crates/mcp/it/automation_roots.rs`).
 png = { workspace = true }
+
+[[test]]
+name = "it"
+path = "../../integration-tests/crates/mcp/it/main.rs"

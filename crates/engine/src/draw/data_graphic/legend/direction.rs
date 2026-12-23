@@ -1,3 +1,5 @@
+//! The direction of a legend.
+
 /// Which way the field containers of a legend lie.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Direction {
@@ -20,10 +22,10 @@ impl Direction {
     }
 
     /// What `User.msvSDListDirection` of the outer list holds: 0 lays its members left to right, 2 top to bottom.
+    pub(super) fn list_direction(self) -> &'static str {
         match self {
             Direction::Horizontal => "0",
             Direction::Vertical => "2",
         }
     }
 }
-

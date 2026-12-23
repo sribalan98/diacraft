@@ -1,3 +1,5 @@
+use super::*;
+
 /// The formula of a pin, none for a number.
 fn formula_of(w: &Written) -> Option<&str> {
     (!w.0.is_empty()).then_some(w.0.as_str())
@@ -33,3 +35,5 @@ fn a_pin_is_told_ours_from_a_pin_a_person_wrote_by_the_cells_it_refers_to() {
     // The reference's form of Far Right, with a gap scaled to the drawing, and one over another shape's width.
     assert_eq!(refers_of("Sheet.4!Width+Width*0.5+ThePage!User.msvDGCalloutGap*2", 4, Axis::Across), across_refers(Horizontal::FarRight));
     assert_eq!(refers_of("Sheet.9!Width", 4, Axis::Across), BTreeSet::from([Refers::Other]));
+    assert!(!ours_across(Some("Sheet.4!Width*1.5"), 3.0, 4, Horizontal::FarRight, 0.0), "a person's formula over the shape alone is not Far Right's");
+}

@@ -9,6 +9,8 @@ fn a_hex_colour_is_read_and_anything_else_is_not() {
     }
 }
 
+/// A pair of digits is two hexadecimal digits, and not a sign and one digit: `u8::from_str_radix` takes `+f` for 15, so `#+f+f+f` was read as a grey
+/// (the counterexample of `a_tiles_colour_is_read_exactly_from_a_hash_and_six_hexadecimal_digits`).
 #[test]
 fn a_sign_among_the_digits_is_no_colour() {
     for bad in ["#+f+f+f", "#+0+0+0", "#33+699", "#3366+9", "#-1-1-1"] {
@@ -43,6 +45,7 @@ fn the_list_is_capped() {
     assert_eq!(cards_from(&json!({ "templates": many }), None).len(), MAX_TEMPLATES);
 }
 
+/// A `template.list` that fails leaves no card. The New page still offers its Blank drawing tile, which starts a blank drawing.
 #[test]
 fn a_failed_template_list_leaves_the_blank_drawing_tile() {
     let mut app = DiacraftApp::new(diacraft_engine::Session::new(), None);

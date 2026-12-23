@@ -1,3 +1,4 @@
+use craft_pdf::write::backend::geom::Size;
 use craft_pdf::write::{Metadata, Writer};
 use diacraft_color::Rgba;
 use kurbo::Shape as _;
@@ -11,7 +12,8 @@ fn clipped_fills(n: usize, budget: u64) -> (Vec<u8>, Result<(), ExportError>) {
     let mut writer = Writer::new(settings, Metadata { creator: "test".to_owned(), producer: "test".to_owned(), ..Metadata::default() });
     let mut page = writer.document_mut().start_page_with(krilla::page::PageSettings::new(Size::from_wh(612.0, 792.0).unwrap()));
     let ended = {
-        let mut target = PdfTarget::new(page.surface(), Affine::scale(72.0), (612.0, 792.0), TextMode::AsOutlines)
+        let mut pictures = Pictures::default();
+        let mut target = PdfTarget::new(page.surface(), Affine::scale(72.0), (612.0, 792.0), TextMode::AsOutlines, &mut pictures)
             .with_print_limits(Rect::new(0.0, 0.0, 8.5, 11.0), budget);
         for i in 0..n {
             // Each shape is clipped to its own box, as a picture is to its frame.
@@ -60,4 +62,17 @@ fn once_the_budget_is_spent_nothing_more_reaches_the_page_not_even_a_clip_and_th
     assert!(all.len() > 2 * few.len(), "the 100 shapes whole are {} bytes against {} for the part the small budget took", all.len(), few.len());
     assert_eq!(lines(&all, "q"), lines(&all, "Q"));
     assert!(lines(&all, "q") >= 100, "a clip for each shape: {}", lines(&all, "q"));
+}
+
+#[test]
+fn an_export_past_the_bytes_it_may_hold_fails_in_words() {
+    let settings = krilla::SerializeSettings { compress_content_streams: false, ..Default::default() };
+    let mut writer = Writer::new(settings, Metadata { creator: "test".to_owned(), producer: "test".to_owned(), ..Metadata::default() });
+    let mut page = writer.document_mut().start_page_with(krilla::page::PageSettings::new(Size::from_wh(612.0, 792.0).unwrap()));
+    let mut pictures = Pictures::default();
+    let mut target = PdfTarget::new(page.surface(), Affine::scale(72.0), (612.0, 792.0), TextMode::AsOutlines, &mut pictures);
+    // An export has no print's budget of its own: what it may hold is the export's, and a count past it stops it.
+    assert!(!target.charge(MAX_EXPORT_BYTES as u64 + 1), "an export past its limit goes on writing");
+    let ended = target.finish();
+    assert!(matches!(&ended, Err(ExportError::TooLarge(why)) if why.contains("the file would pass")), "{ended:?}");
 }

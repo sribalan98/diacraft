@@ -68,4 +68,5 @@ pub(crate) fn says_something(el: &El) -> bool {
 }
 
 #[cfg(test)]
+#[path = "../../../unit-tests/crates/bpmn/src/text/tests.rs"]
 mod tests;

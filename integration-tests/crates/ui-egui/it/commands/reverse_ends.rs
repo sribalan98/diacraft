@@ -8,13 +8,13 @@ use egui::{Key, Modifiers};
 use egui_kittest::kittest::Queryable;
 use serde_json::json;
 
-use crate::editing::{at, click_at, edit_window, key, legacy_drop};
+use crate::edit::text::editing::{at, click_at, edit_window, key, legacy_drop};
 use crate::support::{Rest, Window, click, move_to, press, run_command};
-
-type P = (f64, f64);
 
 /// What a press of Ctrl+Alt holds on a desktop that is not a Mac's.
 const CTRL_ALT: Modifiers = Modifiers { alt: true, ctrl: true, shift: false, mac_cmd: false, command: true };
+
+type P = (f64, f64);
 
 fn page_id(w: &Window) -> u32 {
     w.state().session().document().unwrap().pages.get(0).unwrap().id

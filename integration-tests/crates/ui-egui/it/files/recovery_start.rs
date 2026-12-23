@@ -14,7 +14,7 @@ use egui::{Key, Modifiers, ViewportCommand};
 use egui_kittest::kittest::Queryable;
 use serde_json::json;
 
-use crate::editing::key;
+use crate::edit::text::editing::key;
 use crate::support::{Rest, TempDir, Window, click, commands, press, run_command, window};
 
 const SIZE: [f32; 2] = [900.0, 600.0];
@@ -37,7 +37,7 @@ fn let_the_interval_pass(w: &mut Window) {
 }
 
 /// Leaves one copy in `root` the way a window that ends without saving does: a shape dropped, the interval gone by, the window gone with no close.
-fn leave_a_copy(root: &Path) {
+pub(crate) fn leave_a_copy(root: &Path) {
     leave_a_copy_from(root, start(root));
 }
 
@@ -51,7 +51,7 @@ fn leave_a_copy_from(root: &Path, mut w: Window) {
 }
 
 /// How many folders of copies the store at `root` holds on disk now.
-fn copies_on_disk(root: &Path) -> usize {
+pub(crate) fn copies_on_disk(root: &Path) -> usize {
     std::fs::read_dir(root).unwrap().flatten().filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir())).count()
 }
 
@@ -375,7 +375,7 @@ fn the_card_tells_when_a_copy_was_written_as_the_recent_list_does() {
 #[test]
 #[ignore = "writes pictures of the Recover drawings card and the Save page to RECOVERY_SHOTS"]
 fn a_look_at_the_recover_drawings_card_and_the_save_page() {
-    use crate::stencils::{Textures, paint, save_png};
+    use crate::stencils::stencils::{Textures, paint, save_png};
     let dir = std::path::PathBuf::from(std::env::var_os("RECOVERY_SHOTS").expect("RECOVERY_SHOTS names the folder to write to"));
     std::fs::create_dir_all(&dir).unwrap();
     let root = TempDir::new("recovery-look");

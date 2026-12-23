@@ -1,6 +1,23 @@
 //! What a person's rename of a shape keeps reading it.
 //!
 //! A formula or a link that read the shape by its name reads it by `Sheet.<ID>` instead, so no value changes. A formula that reads the shape's name (`NAME()`) is worked out again.
+//! [`Renames`] does this for the renames of one edit: it looks at the drawing before a name is written, follows each rename once it is written, and makes what they share at the end.
+
+#[cfg(not(test))]
+#[path = "rename/uncounted.rs"]
+mod counts;
+mod named_links;
+mod renames;
+
+use std::sync::Arc;
+
+use diacraft_doc::{Document, FormulaSlot, ShapeList, ShapeRef, Sheet, SheetRef, Style};
+use diacraft_formula::Qualifier;
+
+use crate::draw::change_ids::{self, Move};
+use crate::draw::remap::cells;
+use crate::error::shown;
+pub(crate) use renames::Renames;
 
 /// The style sheets every drawing has of its own, which keep their names.
 const BUILT_IN_STYLES: [&str; 7] = ["No Style", "Text Only", "None", "Normal", "Guide", "Theme", "Connector"];
@@ -10,6 +27,15 @@ const MAX_NAME_CHARS: usize = 255;
 /// The longest name another shape or style may hold and still be the same name in another case, in bytes: a longer one is no name a person can type.
 const MAX_COMPARED_BYTES: usize = 4_096;
 
+/// A rename in progress: what [`Renames::plan`] read of the shape before its name was written.
+pub(crate) struct Renaming {
+    page: u32,
+    moved: Move,
+    captured: Option<(Arc<str>, u32)>,
+}
+
+/// A name a command may write: trimmed, 1 to [`MAX_NAME_CHARS`] characters and no control character.
+pub(crate) fn checked_name(text: &str) -> std::result::Result<&str, &'static str> {
     let name = text.trim();
     // A name of more bytes than the longest one can hold in characters is refused without a pass over it.
     if name.is_empty() || name.len() > MAX_NAME_CHARS.saturating_mul(4) || name.chars().count() > MAX_NAME_CHARS {
@@ -22,16 +48,21 @@ const MAX_COMPARED_BYTES: usize = 4_096;
 }
 
 /// Whether `held` is `name` in any letter case.
+pub(crate) fn same_name(held: Option<&str>, name: &str) -> bool {
     held.is_some_and(|held| held.len() <= MAX_COMPARED_BYTES && held.to_lowercase() == name.to_lowercase())
 }
 
 /// Why `name` cannot be the name of the shape of `ID` `id`: it reads `Sheet.<number>` with another number.
+pub(crate) fn reads_as_another(name: &str, id: u32) -> Option<String> {
     let (word, number) = name.split_once('.')?;
     let other = word.eq_ignore_ascii_case("Sheet") && number.parse::<u64>().is_ok_and(|n| n != u64::from(id));
     other.then(|| format!("{} reads as the shape of that number: give the shape another name.", shown(name)))
 }
 
 /// Whether another shape of the level holds `name`, as its `Name` or its `NameU`, in any case.
+pub(crate) fn held_by_a_peer(doc: &Document, at: &ShapeRef, name: &str) -> bool {
+    let this = at.path.last().and_then(|p| usize::try_from(*p).ok());
+    level_of(doc, at).is_some_and(|list| {
         list.iter()
             .enumerate()
             .filter(|(place, shape)| Some(*place) != this && !shape.del)
@@ -104,3 +135,11 @@ fn reads_style_named(source: &str, name: &str) -> bool {
         )
     })
 }
+
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/draw/data/rename/counts.rs"]
+mod counts;
+
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/draw/data/rename/tests.rs"]
+mod tests;

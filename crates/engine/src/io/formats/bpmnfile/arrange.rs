@@ -1,6 +1,11 @@
 //! Works a page out once everything is on it: a page with positions keeps them, and one without has its processes laid out, each area under the one before it, its boundary events put on their
 //! activities, its connectors routed and the page fitted round the drawing.
 
+mod arranged;
+mod unseen;
+
+pub(super) use arranged::Arranged;
+
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
@@ -27,15 +32,6 @@ const MOST_LAID_OUT: usize = 64;
 /// The space between two boundary events of one activity, from middle to middle, in inches.
 const EVENT_PITCH: f64 = 0.5;
 
-pub(super) struct Arranged {
-    /// Why a page was not laid out, or not fitted, in the words of the command that would not.
-    pub(super) refused: Option<String>,
-    /// The connectors that keep a straight first guess, past the most one open routes.
-    pub(super) left_unrouted: u64,
-}
-
-impl Arranged {
-    pub(super) fn add(&mut self, page: Arranged) {
 /// The shapes of one process on a page without positions, as places in the page's list of shapes.
 #[derive(Debug)]
 struct Block {
@@ -99,19 +95,23 @@ impl Built {
 
 /// Arranges the page `built`. `None` when the memory ran out.
 ///
-/// The whole page is worked out once, when its shapes stand where they stay: it is the dearest step, and a shape's pin and size hold their numbers from when it is made.
+/// The whole page is worked out once, when its shapes stand where they stay: it is the dearest step, and a shape's pin and size hold their numbers from when it is made. Before it and after it the
+/// members that draw nothing are off the page ([`unseen`]).
 pub(super) fn arrange(doc: &mut Document, built: &Built) -> Option<Arranged> {
     let page = built.page;
     if doc.page(page).is_none_or(|page| page.shapes.is_empty()) {
         return Some(Arranged::default());
     }
+    let figures = built.pools.1..built.links.first;
     let mut drawn = built.drawn();
-    if built.blocks.is_empty() {
-        work_out(doc, page)?;
-        let left_unrouted = route(doc, page, &drawn.unrouted);
-        part(doc, page, &drawn);
-        return Some(Arranged { left_unrouted, refused: None });
-    }
+    let refused = if built.blocks.is_empty() { None } else { unseen::without(doc, page, figures.clone(), |doc| place(doc, built, &mut drawn)) };
+    work_out(doc, page)?;
+    unseen::without(doc, page, figures, |doc| join(doc, built, &drawn, refused))
+}
+
+/// Puts the shapes of a page without positions where they stay, and lays the message flows that can be straight, which leave `drawn` with it. → why a layout was not made.
+fn place(doc: &mut Document, built: &Built, drawn: &mut Drawn) -> Option<String> {
+    let page = built.page;
     let mut refused = lay_out(doc, built);
     let mut moved = stack(doc, built);
     for (event, activity, along) in &built.attached {
@@ -127,16 +127,25 @@ pub(super) fn arrange(doc: &mut Document, built: &Built) -> Option<Arranged> {
     drawn.bundles.retain(|bundle| bundle.len() > 1);
     if doc.page(page).is_some_and(|page| page.shapes.len() > MAX_SHIFT_SHAPES) {
         // The fit carries so many shapes and no more, so a page past that stands at its margins from the start.
-        to_margins(doc, page, &drawn, MARGIN);
+        to_margins(doc, page, drawn, MARGIN);
     }
-    work_out(doc, page)?;
+    refused
+}
+
+/// Routes the connectors of a page that is worked out, and fits a page without positions round the drawing. `refused` is why a layout was not made. `None` when the memory ran out.
+fn join(doc: &mut Document, built: &Built, drawn: &Drawn, refused: Option<String>) -> Option<Arranged> {
+    let page = built.page;
     let mut arranged = Arranged { left_unrouted: route(doc, page, &drawn.unrouted), refused };
+    if built.blocks.is_empty() {
+        part(doc, page, drawn);
+        return Some(arranged);
+    }
     if tie_to_links(doc, built)? {
         let last: Vec<u32> = built.links.on_links.iter().filter_map(|(at, _, _)| built.links.ids.get(*at)).copied().collect();
         route(doc, page, &last);
     }
-    part(doc, page, &drawn);
-    if let Err(why) = fit(doc, page, &drawn, MARGIN) {
+    part(doc, page, drawn);
+    if let Err(why) = fit(doc, page, drawn, MARGIN) {
         arranged.refused.get_or_insert(why);
     }
     Some(arranged)
@@ -316,6 +325,7 @@ fn lay_messages(doc: &mut Document, built: &Built) -> HashSet<u32> {
 }
 
 /// How far from its activity's middle the event at `place` of `count` on it stands.
+#[expect(clippy::cast_precision_loss, reason = "a page holds at most MAX_NODES boundary events, exact in f64")]
 pub(super) fn along_activity(place: usize, count: usize) -> f64 {
     (place as f64 + 1.0 - (count as f64 + 1.0) / 2.0) * EVENT_PITCH
 }

@@ -5,18 +5,19 @@
 //!   own proportions.
 //! * [`block`] is **the one shared 3-D effect** of the 3-D files (**NET-3D-1**): an isometric block whose front face holds the 2-D picture.
 
-use super::super::family_general::figure::{E, Path, Pen, Seg as FigSeg, h, w};
+use crate::stencil::family_general::figure::{E, Path, Pen, Seg as FigSeg, h, w};
 use crate::stencil::network::glyphs::Pane;
 use crate::stencil::{OwnedPath, Seg};
 
 /// The whole box.
 pub(super) const WHOLE: Fr = Fr { x0: 0.0, y0: 0.0, x1: 1.0, y1: 1.0 };
 
-/// The most `Geometry` sections a picture keeps: a tile reads a shape's first eight that are shown (`edit/scene.rs`).
+/// The most `Geometry` sections a picture of this family keeps (ours).
 const MOST_SECTIONS: usize = 8;
 
 /// The depth of the shared 3-D block, as a share of the box.
 const DEPTH: f64 = 0.16;
+
 /// A part of the master's box, as shares of its width and height: left, bottom, right, top.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Fr {
@@ -28,7 +29,6 @@ pub(super) struct Fr {
 
 /// A stroke from a place of a frame to another.
 pub(super) type Stroke = ((f64, f64), (f64, f64));
-
 
 impl Fr {
     pub(super) const fn new(x0: f64, y0: f64, x1: f64, y1: f64) -> Fr {
@@ -64,6 +64,7 @@ fn tidy(v: f64) -> f64 {
 pub(super) fn share(v: f64) -> f64 {
     (v * 1.0e3).ceil() / 1.0e3
 }
+
 /// A closed polygon of the frame's places, filled and stroked.
 pub(super) fn poly(fr: Fr, points: &[(f64, f64)]) -> Path {
     Path::polygon(points.iter().map(|p| fr.at(*p)).collect())
@@ -143,7 +144,7 @@ fn inches(c: crate::stencil::Co, pane: Pane) -> f64 {
 }
 
 /// The paths of a picture in few sections: each filled path stays a section of its own (a filled section is one run), the strokes of one kind (line, the formula that hides them) share
-/// one, and filled parts past the sections a tile reads are drawn as their outlines (ours). The renderer fills a shape's sections as one path and lines them as one, so
+/// one, and filled parts past the sections a picture keeps are drawn as their outlines (ours). The renderer fills a shape's sections as one path and lines them as one, so
 /// the strokes look the same in one section as in many.
 pub(super) fn merged(paths: Vec<Path>) -> Vec<Path> {
     let (filled, open): (Vec<Path>, Vec<Path>) = paths.into_iter().partition(|p| p.fill);
@@ -231,7 +232,6 @@ pub(super) fn glyph(p: &mut Pen, paths: Vec<OwnedPath>, pane: Pane, fr: Fr, size
         p.path(Path { segs, fill: path.fill, stroke: lined, hidden: None });
     }
 }
-
 
 /// **The shared 3-D effect** (NET-3D-1): an isometric block, its top and its right side drawn behind its front face, which is the frame it gives back for the 2-D picture.
 pub(super) fn block(p: &mut Pen) -> Fr {

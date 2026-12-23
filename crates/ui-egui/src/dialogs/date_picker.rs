@@ -1,15 +1,13 @@
 //! The date picker of the Shape Data window: the button `...` beside a date value that has the
 //! keyboard, and the calendar it opens.
 //!
-//! **The calendar** shows, top to bottom, the month and year with **Previous Month** and **Next Month**, seven weekday headers, 42 days (six whole weeks, from the first day of the week on
-//! or before the month's 1st) and **Today**. The weeks begin on the day of the system's region (`lang::first_weekday`), read as the calendar opens. Every date it names is in words,
-//! so that a system that writes the day first cannot read one as the other: the heading is `March 2026`, and a day's name and tip are `Thursday, March 12, 2026`.
-//!
-//! **A pick** writes that day with the time of day the value held (midnight for a field with none) as one `shapedata.set`, which is one undo step, and closes the calendar. **Today** does
-//! the same for today's date in the machine's own time zone. Escape and a click outside close the calendar and write nothing. A day before 30 December 1899, the first the date serial
-//! holds, is greyed. What a pick writes is the project's rule until the reference application's own pick has been read.
-//!
-//! Choices no specification settles (ours): Previous Month stops at December 1899, as no earlier month has a day to pick, and Next Month at December 9999, the last month a date holds.
+//! The calendar shows the month and year with Previous Month and Next Month, seven weekday headers, 42 days (six whole weeks from the first day of
+//! the week on or before the month's 1st) and Today. The weeks begin on the day of the system's region (`lang::first_weekday`), read as the
+//! calendar opens. Every date it names is in words (`March 2026`, `Thursday, March 12, 2026`), so that a system that writes the day first cannot read
+//! one as the other. A pick writes that day with the time of day the value held (midnight for none) as one `shapedata.set`, one undo step, and closes
+//! the calendar; Today does the same for today in the machine's own time zone. Escape and a click outside write nothing. A day before 30 December
+//! 1899, the first the date serial holds, is greyed. What a pick writes is the project's rule until the reference application's
+//! own pick has been read. Ours: Previous Month stops at December 1899 and Next Month at December 9999.
 
 use egui::{Align, Align2, CornerRadius, Id, Layout, Response, RichText, Sense, Stroke, StrokeKind, Ui, Vec2, pos2, vec2};
 use jiff::Span;
@@ -21,7 +19,7 @@ use diacraft_units::Unit;
 
 use crate::app::DiacraftApp;
 use crate::help::ScreenTips as _;
-use crate::theme::{self, Tokens, size};
+use crate::window::theme::{self, Tokens, size};
 
 /// The room a date's box leaves at its right for the button, in points: the button and the space before it.
 pub(crate) const BUTTON_ROOM: f32 = 32.0;
@@ -71,6 +69,15 @@ struct Calendar {
     week_start: Weekday,
 }
 
+/// One day of the calendar grid: its place, date, the month shown, the chosen day and today.
+struct DayCell {
+    n: usize,
+    day: Option<Date>,
+    month: Date,
+    chosen: Option<Date>,
+    today: Option<Date>,
+}
+
 /// What a date field's value holds, as the calendar reads it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Held {
@@ -87,6 +94,11 @@ impl Held {
 }
 
 impl DiacraftApp {
+    /// Whether the date value of this row has, or has just had, the keyboard: its button is drawn, and its calendar may be open.
+    pub(crate) fn date_value_armed(&self, page: u32, id: u32, row: &str) -> bool {
+        matches!(&self.ui.panes.data.picker.armed, Some((p, i, r)) if (*p, *i) == (page, id) && r == row)
+    }
+
     /// The day a week begins on in the system's region.
     fn week_start(&self) -> Weekday {
         let tag = self.date_locale.date_tag().and_then(|text| lang::parse(&text).ok());
@@ -111,7 +123,7 @@ impl DiacraftApp {
             return;
         }
         let button = ui.add_enabled(enabled, egui::Button::new(RichText::new("...").font(theme::font(size::LABEL))).min_size(BUTTON));
-        crate::widgets::name_button(&button, enabled, "Pick a date");
+        crate::window::widgets::name_button(&button, enabled, "Pick a date");
         self.note(format!("{}.pick", field.name), button.rect, enabled);
         let button = button.screen_tip("Pick a date");
         let held = held(field.value, field.unit);
@@ -167,11 +179,11 @@ impl DiacraftApp {
             ui.label(RichText::new(heading).font(theme::font_strong(size::LABEL)).color(t.text));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 // From the right: Next Month, then Previous Month at its left.
-                let after = month_after(month);
+                let after = month_turned(month, 1);
                 if self.month_button(ui, t, "datepicker.next", "Next Month", 1.0, after.is_some()) {
                     turn = after;
                 }
-                let before = month_before(month);
+                let before = month_turned(month, -1);
                 if self.month_button(ui, t, "datepicker.prev", "Previous Month", -1.0, before.is_some()) {
                     turn = before;
                 }
@@ -199,7 +211,7 @@ impl DiacraftApp {
         for (week, days) in grid(shown.month, shown.week_start).chunks(WEEK).enumerate() {
             ui.horizontal(|ui| {
                 for (column, day) in days.iter().enumerate() {
-                    if self.day_cell(ui, t, week * WEEK + column, *day, shown.month, chosen, today) {
+                    if self.day_cell(ui, t, DayCell { n: week * WEEK + column, day: *day, month: shown.month, chosen, today }) {
                         picked = *day;
                     }
                 }
@@ -215,7 +227,7 @@ impl DiacraftApp {
         let can = today.is_some();
         let button =
             ui.add_enabled(can, egui::Button::new(RichText::new("Today").font(theme::font(size::LABEL))).min_size(vec2(ui.available_width(), 22.0)));
-        crate::widgets::name_button(&button, can, "Today");
+        crate::window::widgets::name_button(&button, can, "Today");
         self.note("datepicker.today", button.rect, can);
         let day = today?;
         button.screen_tip(day_words(day)).clicked().then_some(day)
@@ -224,9 +236,9 @@ impl DiacraftApp {
     /// **Previous Month** or **Next Month**: an arrow pointing the way `to` says (-1 left, 1 right).
     fn month_button(&mut self, ui: &mut Ui, t: &Tokens, element: &str, label: &str, to: f32, enabled: bool) -> bool {
         let (rect, response) = ui.allocate_exact_size(vec2(22.0, 20.0), if enabled { Sense::click() } else { Sense::hover() });
-        crate::widgets::name_button(&response, enabled, label);
-        crate::widgets::paint_button_bg(ui, rect, &response, enabled, false, t, 4);
-        let (c, ink) = (rect.center(), Stroke::new(1.5, crate::widgets::label_colour(t, enabled)));
+        crate::window::widgets::name_button(&response, enabled, label);
+        crate::window::widgets::paint_button_bg(ui, rect, &response, enabled, false, t, 4);
+        let (c, ink) = (rect.center(), Stroke::new(1.5, crate::window::widgets::label_colour(t, enabled)));
         let tip = pos2(c.x + 2.5 * to, c.y);
         for end in [pos2(c.x - 2.0 * to, c.y - 4.5), pos2(c.x - 2.0 * to, c.y + 4.5)] {
             ui.painter().line_segment([end, tip], ink);
@@ -236,15 +248,15 @@ impl DiacraftApp {
     }
 
     /// Day `n` of the grid. Gives whether it was clicked and can be picked.
-    #[allow(clippy::too_many_arguments)]
-    fn day_cell(&mut self, ui: &mut Ui, t: &Tokens, n: usize, day: Option<Date>, month: Date, chosen: Option<Date>, today: Option<Date>) -> bool {
+    fn day_cell(&mut self, ui: &mut Ui, t: &Tokens, cell: DayCell) -> bool {
+        let DayCell { n, day, month, chosen, today } = cell;
         let live = day.is_some_and(|day| day >= FIRST_DAY);
         let (rect, response) = ui.allocate_exact_size(CELL, if live { Sense::click() } else { Sense::hover() });
         let Some(day) = day else { return false };
         let words = day_words(day);
         let selected = chosen == Some(day);
-        crate::widgets::name_toggle(&response, live, selected, &words);
-        crate::widgets::paint_button_bg(ui, rect, &response, live, selected, t, 3);
+        crate::window::widgets::name_toggle(&response, live, selected, &words);
+        crate::window::widgets::paint_button_bg(ui, rect, &response, live, selected, t, 3);
         if today == Some(day) && !selected {
             ui.painter().rect_stroke(rect.shrink(1.0), CornerRadius::same(3), Stroke::new(1.0, t.accent), StrokeKind::Inside);
         }
@@ -265,9 +277,11 @@ impl DiacraftApp {
         let Some(value) = picked_value(day, time) else { return };
         match self.execute("shapedata.set", &json!({"id": field.id, "page": field.page, "row": field.row, "value": value})) {
             Ok(_) => self.field_accepted(),
-            Err(e) => self.field_refused(field.name, crate::shape_data::words(&e), field.page, &[field.id]),
+            Err(e) => self.field_refused(field.name, crate::dialogs::shape_data::words(&e), field.page, &[field.id]),
         }
     }
+}
+
 /// Reads a date field's `Value` cell: its text `value` and its `unit`. A date never set (a plain 0) opens December 1899. A value before day 0 opens it too, and one past the
 /// end of 9999 opens December 9999: the month of the nearest day the calendar holds.
 fn held(value: &str, unit: Option<&str>) -> Held {
@@ -296,20 +310,10 @@ fn grid(month: Date, week_start: Weekday) -> [Option<Date>; DAYS] {
     })
 }
 
-/// The month before `month`, if the calendar shows it.
-fn month_before(month: Date) -> Option<Date> {
-    if month <= FIRST_MONTH {
-        return None;
-    }
-    month.checked_sub(Span::new().months(1)).ok()
-}
-
-/// The month after `month`, if the calendar shows it.
-fn month_after(month: Date) -> Option<Date> {
-    if month >= LAST_MONTH {
-        return None;
-    }
-    month.checked_add(Span::new().months(1)).ok()
+/// The month `step` months after `month` (before it for a negative `step`), if the calendar shows it.
+fn month_turned(month: Date, step: i32) -> Option<Date> {
+    let turned = month.checked_add(Span::new().try_months(step).ok()?).ok()?;
+    (FIRST_MONTH..=LAST_MONTH).contains(&turned).then_some(turned)
 }
 
 /// `date` written by `format`.
@@ -350,12 +354,6 @@ fn picked_value(day: Date, time: Time) -> Option<String> {
     jiff::fmt::strtime::format("%Y-%m-%dT%H:%M:%S", day.to_datetime(time)).ok()
 }
 
-}
-
 #[cfg(test)]
-mod tests {
-        assert_eq!(
-            held("2026-11-29T00:00:00", Some("DATE")),
-            Held { month: date(2026, 11, 1), day: Some(date(2026, 11, 29)), time: Time::midnight() }
-        );
-}
+#[path = "../../../../unit-tests/crates/ui-egui/src/dialogs/date_picker/tests.rs"]
+mod tests;

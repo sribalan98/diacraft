@@ -1,5 +1,17 @@
 //! Which namespace an element is in, so that an element of another vocabulary is never read as a sheet's own.
 //!
+//! `container`'s tree keeps names as written (`x:note`) and resolves no namespace, so a reader that matched by local name would take a third
+//! party's `<x:Cell xmlns:x="urn:z">` for a cell. The reader keeps a [`Scope`], the default namespace and the prefixes in force with each
+//! element's own `xmlns` declarations applied as it is entered, and the caller's [`Vocabulary`] says which namespaces are the sheet's: a VSDX
+//! part reads two and no namespace at all, an `.odg` its extension namespace and nothing else. **The cost is bounded by the file, whatever it
+//! declares.** A frame holds only its own declarations and is charged ([`frame_bytes`]) before it is made, and an element that declares nothing
+//! is entered at the price of a reference count. The scopes of one root share a table, by prefix, of the open frames that declare it: an unbound
+//! prefix is one lookup, and a bound one is found nearest first by asking whether a candidate is an ancestor, in at most log2 of the depth steps
+//! ([`Scope::lookup_steps`]); a frame keeps the answers of the first eight prefixes asked of it. Closing a frame is work too, and counted with
+//! the lookups.
+
+mod declarers;
+mod frame;
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -7,11 +19,15 @@ use std::rc::{Rc, Weak};
 
 use diacraft_container::xml::El;
 
+use declarers::Declarers;
+use frame::Frame;
+
 /// The most answers a frame keeps of the prefixes asked of it. A frame is made for each element that declares a namespace, and a part can have millions: what
 /// each keeps is bounded, so that what a part of them holds is bounded by what [`FRAME_BYTES`] and [`PREFIX_BYTES`] charge, and not by the names its elements use.
 const ASKED_MAX: usize = 8;
 
 /// The longest prefix whose answer a frame keeps, in bytes: the answer is kept under a copy of the prefix, and a name in a part may be a
+/// mebibyte long, so that eight of them in each of sixteen frames would be 137 MiB of keys that nothing charges. A real prefix is a few bytes; a longer one is looked
 /// up in the table of open frames each time it is asked, which costs its bytes and keeps none.
 const ASKED_KEY_MAX: usize = 64;
 
@@ -20,6 +36,7 @@ const ASKED_KEY_MAX: usize = 64;
 pub const MAX_PREFIXES_PER_ELEMENT: usize = 1_024;
 
 /// What a frame costs, whatever it declares, **at the worst**: the frame itself, the pointers up to its ancestors, its tables, and the answers it may keep
+/// (`ASKED_MAX` of them). Measured (`model_scopes.rs`).
 pub const FRAME_BYTES: u64 = 1_808;
 
 /// What each prefix an element declares costs, beside the bytes of its name (kept twice, in the frame and in the table of open frames) and of its namespace:
@@ -44,6 +61,8 @@ pub trait Vocabulary: Copy {
 struct Shared {
     /// For each prefix, the open frames that declare it, in the order they were made.
     declared: RefCell<HashMap<String, Declarers>>,
+    /// The candidates and the ancestors looked at by prefix lookups, and the frames looked at and moved when one of several open frames of a prefix is
+    /// closed: the work, counted.
     steps: Cell<u64>,
     next_id: Cell<u64>,
 }
@@ -150,6 +169,8 @@ impl<V: Vocabulary> Scope<V> {
         el.is(local) && self.is_ours(el)
     }
 
+    /// How many frames this scope and every scope made from the same root have visited, in prefix lookups and in taking a closed frame out of the open ones:
+    /// the work they did, for a reader to hold to a limit and a test to a count (a time moves with the load on the machine).
     #[must_use]
     pub fn lookup_steps(&self) -> u64 {
         self.frame.shared.steps.get()
@@ -208,6 +229,12 @@ impl<V: Vocabulary> Scope<V> {
         self.binding(prefix).map(|uri| uri.to_string())
     }
 
+    /// Whether a declaration in force here binds `prefix`: [`Scope::bound`] for a caller with no use for the URI, so that a long one is not copied for each name that uses it.
+    #[must_use]
+    pub fn binds(&self, prefix: &str) -> bool {
+        self.binding(prefix).is_some()
+    }
+
     /// Whether the attribute `name` is `local` in the namespace `ns` here: it has a prefix, and the prefix is bound to `ns`.
     #[must_use]
     pub fn is_attr_in(&self, name: &str, local: &str, ns: &str) -> bool {
@@ -221,3 +248,6 @@ pub fn frame_bytes(prefixes: usize, bytes: u64) -> u64 {
     FRAME_BYTES.saturating_add(u64::try_from(prefixes).unwrap_or(u64::MAX).saturating_mul(PREFIX_BYTES)).saturating_add(bytes)
 }
 
+#[cfg(test)]
+#[path = "../../../../unit-tests/crates/sheetxml/src/sheet/ns/tests.rs"]
+mod tests;

@@ -1,3 +1,7 @@
+//! The `Type` of a shape.
+
+use std::sync::Arc;
+
 /// The `Type` of a shape.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub enum ShapeType {
@@ -37,4 +41,3 @@ impl ShapeType {
         }
     }
 }
-

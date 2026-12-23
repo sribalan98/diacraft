@@ -1,26 +1,23 @@
-//! The Text styles of the reference besides the Text callout: the Details each lists, as a measurement read them
-//! (2026-12-11), and DiaCraft's drawing of each. The Text callout is `callout`'s, and a style's label and value are laid out as its are.
+//! The Text styles of the reference besides the Text callout: the Details each lists, and DiaCraft's drawing of each.
+//! The Text callout is `callout`'s, and a style's label and value are laid out as its are.
 //!
-//! * Our rule: the reference's drawings are not described, and DiaCraft's looks are its own. One drawing for each name, inside the item's box, at the item's place. Mobile, Email,
-//!   Phone, Location, Dollar, Euro, Date, Currency and Time callout and Icon callout 1 to 4 have a picture of their own left of the words (`icons`). Text callout 2 has a bar at its left,
-//!   Text callout 3 a tinted box and Value label a tinted pill. Bubble callout and Oval callout stand their words on a bubble or an oval. Circle callout and Triangle callout show the value
-//!   alone, in a circle or a triangle. Heading 1 is a solid band with pale letters, Heading 2 stands on a thick line and Heading 3 is a tinted band with a mark at its left.
-//! * Our rule. A setting does what its name says on every style that lists it. Border Type Bottom is a line under the item and Outline a line round it, round the shape itself on
-//!   a bubble, an oval, a circle and a triangle. Fill Type Filled fills the item: white, or the style's own colour where white would not show. Callout Width is the width of the whole item,
-//!   1.25 inches where it is 0.
-//! * Our rule: the rows are read, what they do is not. Value Length of Circle callout and Triangle callout is how many times as wide as it starts the shape is made, so that a
-//!   long value fits: 1 to 10. Horizontal Offset (Left, None, Right) and Vertical Offset (Up, None, Down) of a Heading move it that way from its place by the amount Callout Offset moves
-//!   the others by: 1/8 in on a drawing in US units and 3 mm on a metric one ([`settings::offset_amount`]).
+//! The drawings are ours: the reference's are not described, and DiaCraft's looks are its own. One drawing for each name, inside the item's
+//! box, at the item's place, as the table of `docs/commands/data.md`, "Text styles", lists them; the pictures left of the words are `icons`'. What
+//! the settings do is in the same section (the offset of a Heading is `settings::offset_amount`).
 
 mod icons;
+mod paint;
+mod room;
 mod shapes;
 
 use self::icons::Icon;
-use super::board::{Board, line_of};
-use super::build::{Part, UNITS_PER_INCH};
-use super::definition::Item;
-use super::settings::{self, Detail, TEXT_CALLOUT, Takes};
-use super::{FIELD_PART, Linked, TAG_PART, callout};
+use self::paint::Paint;
+use self::room::Room;
+use crate::draw::data_graphic::board::{Board, line_of};
+use crate::draw::data_graphic::build::{Part, UNITS_PER_INCH};
+use crate::draw::data_graphic::definition::Item;
+use crate::draw::data_graphic::settings::{self, Detail, TEXT_CALLOUT, Takes};
+use crate::draw::data_graphic::{FIELD_PART, Linked, TAG_PART, callout};
 use crate::draw::decor::Ink;
 use crate::stencil::number_text;
 
@@ -40,6 +37,7 @@ const WIDTH: Detail = TEXT_CALLOUT[9];
 
 const LENGTH: Detail =
     Detail { row: "msvCalloutPropValueLength", caption: "Value Length", takes: Takes::Number, editor: "Number", choices: &[], default: "1" };
+
 const ACROSS: Detail = Detail {
     row: "msvCalloutPropHorizontalOffset",
     caption: "Horizontal Offset",
@@ -48,6 +46,7 @@ const ACROSS: Detail = Detail {
     choices: &["Left", "None", "Right"],
     default: "None",
 };
+
 const UP: Detail = Detail {
     row: "msvCalloutPropVerticalOffset",
     caption: "Vertical Offset",
@@ -58,13 +57,15 @@ const UP: Detail = Detail {
 };
 
 /// The rows of the Text styles that the Text callout does not have.
-pub(super) const OWN_ROWS: [Detail; 3] = [LENGTH, ACROSS, UP];
+pub(in crate::draw::data_graphic) const OWN_ROWS: [Detail; 3] = [LENGTH, ACROSS, UP];
 
 /// Mobile, Email, Phone, Location, Dollar, Euro, Date and Currency callout and Icon callout 1 to 4.
 const PICTURE: [Detail; 10] = [SHOW, FORMAT, SIZE, LABEL, starting(LABEL_SIZE, "6 pt"), BORDER, FILL, OFFSET, WIDTH, starting(POSITION, "Not Shown")];
+
 /// Time callout: as the other pictures, with a value size that is read without its unit.
 const TIME: [Detail; 10] =
     [SHOW, FORMAT, starting(SIZE, "6"), LABEL, starting(LABEL_SIZE, "6 pt"), BORDER, FILL, OFFSET, WIDTH, starting(POSITION, "Not Shown")];
+
 /// Text callout 2.
 const MARKED: [Detail; 8] = [SHOW, FORMAT, SIZE, LABEL, LABEL_SIZE, OFFSET, WIDTH, POSITION];
 /// Text callout 3.
@@ -77,8 +78,10 @@ const BUBBLE: [Detail; 10] = [SHOW, FORMAT, SIZE, LABEL, LABEL_SIZE, OFFSET, WID
 const OVAL: [Detail; 10] = [FORMAT, SIZE, OFFSET, starting(BORDER, "None"), starting(FILL, "Filled"), SHOW, POSITION, LABEL, LABEL_SIZE, WIDTH];
 /// Circle callout and Triangle callout.
 const ROUND: [Detail; 6] = [FORMAT, SIZE, OFFSET, starting(BORDER, "None"), starting(FILL, "Filled"), LENGTH];
+
 const HEADING_1: [Detail; 7] =
     [FORMAT, SIZE, starting(ACROSS, "Left"), starting(BORDER, "None"), starting(FILL, "Filled"), WIDTH, starting(UP, "Up")];
+
 const HEADING_2: [Detail; 7] = [FORMAT, SIZE, ACROSS, BORDER, FILL, WIDTH, UP];
 const HEADING_3: [Detail; 7] = [FORMAT, SIZE, ACROSS, starting(BORDER, "None"), starting(FILL, "Filled"), WIDTH, UP];
 
@@ -88,19 +91,6 @@ const HEADING_3: [Detail; 7] = [FORMAT, SIZE, ACROSS, starting(BORDER, "None"), 
 const LEAST_WORDS: f64 = 24.0;
 /// The units of a bubble's height that are its tail.
 const TAIL: f64 = 5.0;
-
-struct Room {
-    left: f64,
-    top: f64,
-    right: f64,
-    foot: f64,
-}
-
-impl Room {
-    const fn new(left: f64, top: f64, right: f64, foot: f64) -> Room {
-        Room { left, top, right, foot }
-    }
-}
 
 // ---- the styles -----------------------------------------------------------------------------------------------------------------
 
@@ -182,12 +172,12 @@ const fn starting(detail: Detail, default: &'static str) -> Detail {
 }
 
 /// Whether the Text style `style` is drawn here, or by the Text callout.
-pub(super) fn draws(style: &str) -> bool {
+pub(in crate::draw::data_graphic) fn draws(style: &str) -> bool {
     style == "Text callout" || Style::of(style).is_some()
 }
 
 /// The Details a new item of the style `style` has; none for a style that is not one of these.
-pub(super) fn table(style: &str) -> &'static [Detail] {
+pub(in crate::draw::data_graphic) fn table(style: &str) -> &'static [Detail] {
     Style::of(style).map_or(&[], Style::details)
 }
 
@@ -209,7 +199,7 @@ fn step(item: &Item, name: &str, [plus, minus]: [&str; 2]) -> f64 {
 }
 
 /// Which way the item stands from its place up and down, in steps of [`settings::offset_amount`] (1 above it, -1 under it): a Heading's Vertical Offset.
-pub(super) fn lift(item: &Item) -> f64 {
+pub(in crate::draw::data_graphic) fn lift(item: &Item) -> f64 {
     match Style::of(&item.style) {
         Some(Style::Heading(_)) => step(item, UP.caption, ["Up", "Down"]),
         _ => 0.0,
@@ -253,7 +243,7 @@ fn words_of(style: Style, item: &Item, width: f64) -> Item {
 }
 
 /// The Text item `item`: `name` is what its field is called, `tag` the formula and picture its value is shown by, `linked` what it reads.
-pub(super) fn draw(item: &Item, name: &str, tag: (String, Option<String>), linked: Linked) -> Board {
+pub(in crate::draw::data_graphic) fn draw(item: &Item, name: &str, tag: (String, Option<String>), linked: Linked) -> Board {
     match Style::of(&item.style) {
         None => callout::draw(item, name, tag, linked),
         Some(style @ (Style::Circle | Style::Triangle)) => badge(style, item, name, tag, linked),
@@ -261,14 +251,6 @@ pub(super) fn draw(item: &Item, name: &str, tag: (String, Option<String>), linke
     }
 }
 
-struct Paint {
-    filled: bool,
-    outlined: bool,
-    underlined: bool,
-}
-
-impl Paint {
-    fn of(item: &Item) -> Paint {
 /// A rectangle of the whole item filled with `ink`.
 fn ground((width, height): (f64, f64), ink: Ink) -> Part {
     Part::new("fill", (0.0, 0.0, width, height)).rectangle().fill(ink)
@@ -382,12 +364,10 @@ fn badge(style: Style, item: &Item, name: &str, tag: (String, Option<String>), l
     board
 }
 
-#[cfg(kani)]
-mod kani_proofs {
-}
-
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#[path = "../../../../../../unit-tests/crates/engine/src/draw/data_graphic/styles/text_styles/tests.rs"]
+mod tests;
 
-}
+#[cfg(kani)]
+#[path = "../../../../../../kani-tests/crates/engine/src/draw/data_graphic/styles/text_styles/kani_proofs.rs"]
+mod kani_proofs;

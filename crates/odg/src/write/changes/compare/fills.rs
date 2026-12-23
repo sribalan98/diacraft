@@ -1,9 +1,15 @@
+//! Where a fill cell (`FillPattern`, `FillGradientEnabled`) of a shape that holds none of its own is found: the drawing's style sheets by `ID`, indexed the first time one is asked for (a restyle of a colour on a shape whose styles state no fill), with each sheet looked at counted in the steps the comparison is held to.
+
+use diacraft_doc::Document;
+use std::collections::HashMap;
+
 /// The most style sheets a fill cell is looked for through for one shape.
 const MOST_STYLE_STEPS: usize = 64;
 
 /// Where a fill cell (`FillPattern`, `FillGradientEnabled`) of a shape that holds none of its own is found: the drawing's style sheets by `ID`, indexed the first
 /// time one is asked for (a restyle of a colour on a shape whose styles state no fill), with each sheet looked at counted in the steps the comparison is held to.
 pub(crate) struct Fills<'a> {
+    pub(super) document: &'a Document,
     by_id: std::cell::OnceCell<HashMap<u32, usize>>,
 }
 
@@ -57,3 +63,6 @@ impl<'a> Fills<'a> {
     }
 }
 
+#[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/odg/src/write/changes/compare/fills/tests.rs"]
+mod tests;

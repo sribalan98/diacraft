@@ -11,10 +11,11 @@ use diacraft_ui_egui::system_clipboard::{OneRead, PasteFormat, Platform, ShapesO
 use egui::{Event, Key, Modifiers};
 use serde_json::{Value, json};
 
-use crate::clipboard_external::png;
-use crate::clipboard_external_read::Clip;
-use crate::clipboard_shapes::{Host, Shared, blank, drawing, key_event, released, send, settle, shapes, window};
-use crate::editing::at;
+use crate::dialogs::enter_key::focus_on;
+use crate::edit::clipboard::clipboard_shapes::{Host, Shared, blank, drawing, key_event, released, send, settle, shapes, window};
+use crate::edit::text::editing::{at, key};
+use crate::host::clipboard_external::png;
+use crate::host::clipboard_external_read::Clip;
 use crate::support::{Rest, Window, call, click, controlled_with, fast_window, move_to, run_command};
 
 const PNG: &str = "image/png";
@@ -211,7 +212,7 @@ fn a_clipboard_changed_before_ok_pastes_nothing_says_so_and_lists_again() {
     assert_eq!(only_shape(&w).kind, ShapeType::Shape);
 }
 
-/// R4 as the census saw it: plain text, and a web address held as text, each list one entry, Unformatted Unicode Text.
+/// Plain text, and a web address held as text, each list one entry, Unformatted Unicode Text.
 #[test]
 fn plain_text_or_an_address_lists_one_entry_unformatted_unicode_text() {
     for text in ["Alpha", "https://example.org/a"] {
@@ -227,7 +228,7 @@ fn plain_text_or_an_address_lists_one_entry_unformatted_unicode_text() {
     }
 }
 
-/// R4 as the census saw it: a bitmap lists one entry, Bitmap, whichever of Windows' two names carry it; and Windows' two names of text are one entry. The
+/// A bitmap lists one entry, Bitmap, whichever of Windows' two names carry it; and Windows' two names of text are one entry. The
 /// list reads no format.
 #[test]
 fn a_bitmap_lists_one_entry_bitmap_whatever_names_carry_it() {
@@ -416,7 +417,7 @@ fn the_right_click_menus_of_the_page_and_of_a_picture_have_it_and_a_shapes_has_n
 #[test]
 #[ignore = "writes pictures of the dialog to PASTE_SPECIAL_DUMP, for a person to look at"]
 fn a_look_at_the_dialog() {
-    use crate::stencils::{Textures, paint, save_png};
+    use crate::stencils::stencils::{Textures, paint, save_png};
     let dir = std::path::PathBuf::from(std::env::var_os("PASTE_SPECIAL_DUMP").expect("PASTE_SPECIAL_DUMP names the folder to write to"));
     for (size, width) in [([640.0_f32, 480.0_f32], "narrow"), ([1280.0, 860.0], "wide")] {
         for (ppp, scale) in [(1.0_f32, "100"), (1.25, "125")] {
@@ -471,7 +472,7 @@ fn ok_after_a_click_on_empty_paper_pastes_at_the_click() {
     let desk = Shared::default();
     let mut w = window(drawing(false), 1, &desk, false);
     desk.lock().unwrap().other_program_puts(&[(TEXT, b"Alpha")]);
-    crate::editing::click_at(&mut w, 3.0, 2.0);
+    crate::edit::text::editing::click_at(&mut w, 3.0, 2.0);
     ctrl_alt_v(&mut w);
     hit(&mut w, "paste_special.ok");
     assert_eq!(special(&w), Value::Null, "the dialog closes: {:?}", w.state().notice());
@@ -479,4 +480,18 @@ fn ok_after_a_click_on_empty_paper_pastes_at_the_click() {
     let shape = doc.page(1).unwrap().shapes.iter().next_back().unwrap();
     let (x, y) = (cell(shape, "PinX"), cell(shape, "PinY"));
     assert!((x - 3.0).abs() < 0.02 && (y - 2.0).abs() < 0.02, "at the click: ({x}, {y})");
+}
+
+/// Enter on a row of the As list presses the row, and not OK as well.
+#[test]
+fn enter_on_a_row_of_the_list_selects_it_and_pastes_nothing() {
+    let desk = Shared::default();
+    let mut w = window(blank(), 1, &desk, false);
+    svg_png_and_text(&desk);
+    ctrl_alt_v(&mut w);
+    focus_on(&mut w, "paste_special.as.png", "PNG");
+    key(&mut w, Key::Enter, Modifiers::NONE);
+    let state = special(&w);
+    assert_eq!((&state["phase"], &state["selected"]), (&json!("listed"), &json!("png")), "Enter pasted too");
+    assert_eq!(shapes(&w), 0);
 }

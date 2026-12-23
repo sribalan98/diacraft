@@ -1,3 +1,8 @@
+//! A DrawingML theme part: the bytes, which are kept as they are unless a command edits them, and what the reader took from them for the colours and fonts a viewer needs.
+
+use crate::theme_data::ThemeEntries;
+use diacraft_color::{ColorScheme, Rgba};
+use std::sync::Arc;
 
 /// A DrawingML theme part: the bytes, which are kept as they are unless a command edits them, and what the
 /// reader took from them for the colours and fonts a viewer needs. The theme's selections and effects are in the `Theme`
@@ -9,8 +14,8 @@ pub struct Theme {
     pub part: Arc<str>,
     /// The part's bytes, verbatim.
     pub bytes: Arc<[u8]>,
-    /// `a:clrScheme`'s twelve colours, if the part has a colour scheme **and all twelve could be read**: no colour is invented
-    /// So one slot that cannot be read leaves this `None` and the others are in `slots`.
+    /// `a:clrScheme`'s twelve colours, if the part has a colour scheme **and all twelve could be read**: no colour is invented,
+    /// so one slot that cannot be read leaves this `None` and the others are in `slots`.
     pub colors: Option<ColorScheme>,
     /// The twelve slots of `a:clrScheme` one by one, in the order `dk1`, `lt1`, `dk2`, `lt2`, `accent1` to `accent6`, `hlink`, `folHlink`: a
     /// slot is `None` when the part has no such colour or it is not one the reader reads (an `a:srgbClr`, or an `a:sysClr` with its
@@ -39,6 +44,7 @@ pub struct SchemeId {
     pub scheme_enum: u32,
     pub scheme_guid: Option<Arc<str>>,
 }
+
 impl Theme {
     /// The colour a scheme slot holds in this part: `dk1` and `tx1` the first of `slots`, and so on. `None` for `phClr` (which stands for
     /// another colour), and for a slot the reader could not read.
@@ -62,4 +68,3 @@ impl Theme {
         self.slots.get(at).copied().flatten()
     }
 }
-

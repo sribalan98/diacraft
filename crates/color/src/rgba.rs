@@ -1,3 +1,4 @@
+//! An sRGB colour with straight alpha, components 0–255.
 
 use serde::{Deserialize, Serialize};
 
@@ -18,6 +19,7 @@ impl Rgba {
     pub const fn rgb(r: u8, g: u8, b: u8) -> Self {
         Rgba { r, g, b, a: 255 }
     }
+    #[expect(clippy::self_named_constructors, reason = "the sibling apps' name for it; the colour crate's callers are copied from them")]
     pub const fn rgba(r: u8, g: u8, b: u8, a: u8) -> Self {
         Rgba { r, g, b, a }
     }
@@ -50,6 +52,7 @@ impl Rgba {
     pub fn with_alpha(self, a: u8) -> Self {
         Rgba { a, ..self }
     }
+    #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "clamped to 0..=1 and rounded, so 0..=255")]
     pub fn from_f64(r: f64, g: f64, b: f64, a: f64) -> Self {
         let c = |v: f64| if v.is_finite() { (v.clamp(0.0, 1.0) * 255.0).round() as u8 } else { 0 };
         Rgba { r: c(r), g: c(g), b: c(b), a: c(a) }
@@ -89,6 +92,8 @@ impl Rgba {
         };
         (h * 60.0, s, l)
     }
+    /// Linear interpolation (straight alpha).
+    #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "rounded and clamped to 0 to 255")]
     pub fn lerp(self, o: Rgba, t: f64) -> Rgba {
         let t = if t.is_finite() { t.clamp(0.0, 1.0) } else { 0.0 };
         let m = |a: u8, b: u8| (a as f64 + (b as f64 - a as f64) * t).round().clamp(0.0, 255.0) as u8;
@@ -110,6 +115,8 @@ impl Default for Rgba {
 
 /// The luma of an sRGB colour, 0 to 255: `Y' = 0.299 R' + 0.587 G' + 0.114 B'`, the weights of ITU-R BT.601 on the encoded values, in
 /// thousandths and rounded half up, in whole numbers so that it is the same on every machine. It lies between the least and the most of the
+/// three (the weights add up to 1), so a grey (`r == g == b`) is its own luma.
+#[expect(clippy::cast_possible_truncation, reason = "the quotient is at most 255, checked above")]
 pub const fn luma(r: u8, g: u8, b: u8) -> u8 {
     // At most 1000 * 255 + 500 before the division: no overflow, and the quotient is at most 255.
     let y = (299 * r as u32 + 587 * g as u32 + 114 * b as u32 + 500) / 1000;
@@ -126,3 +133,6 @@ pub fn gray_pixels(rgba: &mut [u8]) {
     }
 }
 
+#[cfg(kani)]
+#[path = "../../../kani-tests/crates/color/src/rgba/kani_proofs.rs"]
+mod kani_proofs;

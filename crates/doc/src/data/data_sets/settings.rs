@@ -1,7 +1,17 @@
+//! A data set's settings.
+
+use super::LinkReplace;
+use std::sync::Arc;
+
 /// `Options` bit: the data set is not shown in the External Data window and takes no part in a refresh.
 pub const OPTION_NOT_IN_WINDOW: u32 = 1;
+
+/// `Options` bit: the data set is not listed in Refresh Data.
+pub(crate) const OPTION_NOT_IN_REFRESH_LIST: u32 = 2;
+
 /// `Options` bit: Configure Refresh cannot change the key or the overwrite box.
 pub const OPTION_KEY_FIXED: u32 = 4;
+
 /// `Options` bit: links are not copied with a copied shape.
 pub const OPTION_NO_COPIED_LINKS: u32 = 16;
 
@@ -29,7 +39,7 @@ impl Settings {
 
     /// Whether a refresh reads the data set: bit 1 takes it out of a refresh too.
     pub fn refreshes(&self) -> bool {
-        self.options & OPTION_NOT_IN_WINDOW == 0
+        self.shown_in_window()
     }
 
     /// Whether Refresh Data lists the data set (bits 1 and 2).
@@ -47,4 +57,3 @@ impl Settings {
         self.options & OPTION_NO_COPIED_LINKS == 0
     }
 }
-

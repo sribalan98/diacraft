@@ -6,7 +6,20 @@
 
 use std::sync::Arc;
 
+use diacraft_doc::test_support::complete_row_with;
 use diacraft_doc::{Cell, CellName, Document, Row, RowKey, Section, SectionKey, Sheet, Style, Value, root_text};
+
+const TABLE: &str = include_str!("root_text.tsv");
+
+fn rows_for(case: &str) -> Vec<diacraft_testkit_base::tsv::Row> {
+    diacraft_testkit_base::tsv::rows(TABLE).into_iter().filter(|row| row.get("case") == case).collect()
+}
+
+fn table_cells(case: &str) -> Vec<(String, String)> {
+    rows_for(case).iter().map(|row| (row.get("name").to_owned(), row.get("value").to_owned())).collect()
+}
+
+// ----------------------------------------------------------------------------------------------------------------------- a row past the first
 
 /// The text of the cell `name` in row 0 of the root's section `section`, or directly under the root when `section` is `None`.
 fn root_cell(doc: &Document, section: Option<&str>, name: &str) -> Option<String> {
@@ -21,27 +34,11 @@ fn style_cell(style: &Style, section: Option<&str>, name: &str) -> Option<String
     cell.value.as_ref().map(|v| v.text().to_owned())
 }
 
-/// The cells of the root's `Paragraph` row 0 that lists, with the value the root holds in every file of its census, but for `TextPosAfterBullet`
-/// (0), which is left out: a reader takes a cell that is missing as 0, and an OpenDocument style has no attribute for it.
-const PARAGRAPH: [(&str, &str); 12] = [
-    ("Bullet", "0"),
-    ("BulletFont", "0"),
-    ("BulletFontSize", "-1"),
-    ("BulletStr", ""),
-    ("Flags", "0"),
-    ("HorzAlign", "1"),
-    ("IndFirst", "0"),
-    ("IndLeft", "0"),
-    ("IndRight", "0"),
-    ("SpAfter", "0"),
-    ("SpBefore", "0"),
-    ("SpLine", "-1.2"),
-];
-
 #[test]
 fn a_new_documents_root_holds_a_paragraph_row_that_centres_and_spaces_lines_as_the_renderer_assumes() {
     let doc = Document::new_blank();
-    for (name, value) in PARAGRAPH {
+    for row in rows_for("paragraph") {
+        let (name, value) = (row.get("name"), row.get("value"));
         assert_eq!(root_cell(&doc, Some("Paragraph"), name).as_deref(), Some(value), "Paragraph row 0, {name}");
     }
 }
@@ -50,17 +47,8 @@ fn a_new_documents_root_holds_a_paragraph_row_that_centres_and_spaces_lines_as_t
 fn a_new_documents_root_holds_all_nine_text_block_cells() {
     let doc = Document::new_blank();
     // The four margins and the vertical alignment are the ones the root always held (4 points, the middle).
-    for (name, value) in [
-        ("LeftMargin", "0.05555556"),
-        ("RightMargin", "0.05555556"),
-        ("TopMargin", "0.05555556"),
-        ("BottomMargin", "0.05555556"),
-        ("VerticalAlign", "1"),
-        ("DefaultTabStop", "0.5"),
-        ("TextBkgnd", "0"),
-        ("TextBkgndTrans", "0"),
-        ("TextDirection", "0"),
-    ] {
+    for row in rows_for("block") {
+        let (name, value) = (row.get("name"), row.get("value"));
         assert_eq!(root_cell(&doc, None, name).as_deref(), Some(value), "{name}");
     }
 }
@@ -68,20 +56,8 @@ fn a_new_documents_root_holds_all_nine_text_block_cells() {
 #[test]
 fn a_new_documents_root_holds_the_character_cells_whose_absence_would_read_as_0() {
     let doc = Document::new_blank();
-    for (name, value) in [
-        ("Size", "0.1666667"),
-        ("Color", "0"),
-        ("Style", "0"),
-        ("Case", "0"),
-        ("Pos", "0"),
-        ("FontScale", "1"),
-        ("Letterspace", "0"),
-        ("DblUnderline", "0"),
-        ("Overline", "0"),
-        ("Strikethru", "0"),
-        ("DoubleStrikethrough", "0"),
-        ("ComplexScriptSize", "-1"),
-    ] {
+    for row in rows_for("character_row") {
+        let (name, value) = (row.get("name"), row.get("value"));
         assert_eq!(root_cell(&doc, Some("Character"), name).as_deref(), Some(value), "Character row 0, {name}");
     }
     // A face and a language are the person's, not the program's: the root names none.
@@ -144,7 +120,8 @@ fn completing_for_the_reading_adds_only_the_cells_whose_absence_reads_otherwise(
 fn completing_for_the_whole_adds_every_cell_and_a_root_that_has_them_all_is_left_alone() {
     let old = old_root();
     let done = root_text::complete(&old, root_text::Scope::Whole).expect("the root lacks cells");
-    for (name, value) in PARAGRAPH {
+    for row in rows_for("paragraph") {
+        let (name, value) = (row.get("name"), row.get("value"));
         assert_eq!(style_cell(&done, Some("Paragraph"), name).as_deref(), Some(value), "{name}");
     }
     assert!(root_text::complete(&done, root_text::Scope::Whole).is_none(), "nothing is missing: no new style");
@@ -171,28 +148,9 @@ fn a_cell_the_root_holds_is_never_changed_and_a_formula_stays_a_formula() {
     assert_eq!(done.sheet.sections.iter().filter(|s| s.name.as_str() == "Paragraph").count(), 1, "no second section");
 }
 
-// ----------------------------------------------------------------------------------------------------------------------- a row past the first
-
-/// The 12 cells of a `Character` row that name no face and no language, with the values the root states.
-const CHARACTER: [(&str, &str); 12] = [
-    ("Size", "0.1666667"),
-    ("Color", "0"),
-    ("Style", "0"),
-    ("Case", "0"),
-    ("Pos", "0"),
-    ("FontScale", "1"),
-    ("Letterspace", "0"),
-    ("DblUnderline", "0"),
-    ("Overline", "0"),
-    ("Strikethru", "0"),
-    ("DoubleStrikethrough", "0"),
-    ("ComplexScriptSize", "-1"),
-];
-
-fn sorted(cells: &[(&str, &str)]) -> Vec<(String, String)> {
-    let mut out: Vec<(String, String)> = cells.iter().map(|(n, v)| ((*n).to_owned(), (*v).to_owned())).collect();
-    out.sort();
-    out
+fn sorted(mut cells: Vec<(String, String)>) -> Vec<(String, String)> {
+    cells.sort();
+    cells
 }
 
 fn texts(cells: &diacraft_doc::Cells) -> Vec<(String, String)> {
@@ -205,10 +163,10 @@ fn a_row_past_the_first_states_the_cells_the_root_states_in_its_section() {
     let names = |section: &str| root_text::row_cells(section).map(|c| (c.name.to_owned(), c.value.to_owned())).collect::<Vec<_>>();
     let mut character = names("Character");
     character.sort();
-    assert_eq!(character, sorted(&CHARACTER));
+    assert_eq!(character, sorted(table_cells("character")));
     let mut paragraph = names("Paragraph");
     paragraph.sort();
-    assert_eq!(paragraph, sorted(&PARAGRAPH));
+    assert_eq!(paragraph, sorted(table_cells("paragraph")));
     assert!(names("Tabs").is_empty() && names("Geometry").is_empty() && names("character").is_empty(), "a text section only, by its exact name");
 }
 
@@ -221,7 +179,7 @@ fn a_row_past_the_first_is_given_the_cells_it_lacks_and_keeps_its_own() {
     cells.insert(CellName::new("Color"), Cell::with_formula("THEMEVAL()", Some(Value::from_text("Themed"))));
     cells.insert(CellName::new("LangID"), Cell::constant(Value::from_text("fr-FR")));
     assert_eq!(root_text::complete_row_cells("Character", &mut cells), 9);
-    let mut want = sorted(&CHARACTER);
+    let mut want = sorted(table_cells("character"));
     for (name, value) in [("Size", "0.111111111"), ("Style", "0"), ("Color", "Themed")] {
         want.iter_mut().find(|(n, _)| n == name).expect("a cell of the table").1 = value.to_owned();
     }
@@ -244,12 +202,12 @@ fn a_row_of_the_model_is_given_the_cells_wanted_with_its_nodes_in_place() {
     row.cells.insert(CellName::new("HorzAlign"), Cell::constant(Value::from_text("2")));
     row.passthrough = Passthrough::from_nodes(vec![Placed { after: 1, node: RawNode::Comment(Arc::from("after the cell")) }]);
     assert!(root_text::row_lacks("Paragraph", &row));
-    let added = root_text::complete_row_with("Paragraph", &mut row, |cell| cell.name != "SpLine");
+    let added = complete_row_with("Paragraph", &mut row, |cell| cell.name != "SpLine");
     assert_eq!(added, 10, "11 lacking, one left to the master");
     assert!(!row.cells.contains_key("SpLine"));
     assert_eq!(row.cells.get("HorzAlign").and_then(|c| c.value.as_ref()).map(Value::text), Some("2"));
     assert_eq!(row.passthrough.iter().map(|p| p.after).collect::<Vec<_>>(), [11], "the node stays after the row's last cell");
-    assert_eq!(root_text::complete_row_with("Paragraph", &mut row, |_| true), 1);
+    assert_eq!(complete_row_with("Paragraph", &mut row, |_| true), 1);
     assert!(!root_text::row_lacks("Paragraph", &row));
 }
 

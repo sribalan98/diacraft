@@ -1,17 +1,17 @@
-//! What a PDF makes of a blur and of a masked layer (the owner's ruling (a)). PDF has soft masks and no blur.
+//! What a PDF makes of a blur and of a masked layer: PDF has soft masks and no blur.
 //!
-//! * **A masked layer** (a glow, soft edges, a reflection's fade, an inner shadow) is its content, written as the page is, under a soft mask
-//!   of luminance made of its mask's steps: white where the content shows. A fade by a gradient is an axial shading of greys.
-//! * **A blur** is a picture at [`PIXELS_PER_POINT`] (300 dots to the inch of paper), made by the canvas's own rasteriser from the steps
-//!   inside it and cut to where they can ink. Where they are all of one colour (a shadow, a glow) the picture is a grey one of their cover,
-//!   the soft mask that colour is painted through; where the blur is the whole of a layer's mask (soft edges, an inner shadow) it is that
-//!   mask's grey; where there are more colours (a blurred reflection) it is a picture of them with a soft mask of its own.
-//! * Everything else stays vector.
+//! * **A masked layer** (a glow, soft edges, a reflection's fade, an inner shadow) is its content under a soft mask of luminance made of its mask's steps; a fade
+//!   by a gradient is an axial shading of greys.
+//! * **A blur** is a picture at [`PIXELS_PER_POINT`] (300 dots to the inch of paper), made by the canvas's own rasteriser and cut to where it can ink: a grey
+//!   picture of its cover for one colour (a shadow, a glow), the mask's grey where it is the whole mask (soft edges, an inner shadow), else a picture of its
+//!   colours with a soft mask of its own (a blurred reflection). Everything else stays vector.
 //!
-//! **Bounds.** The walk counts what these pictures hold against the frame's soft pixels before it asks for them
-//! ([`diacraft_render::Target::layer_pixels`], [`diacraft_render::Target::blur_layer_pixels`]) and narrows a blur that would reach past 320
-//! of them. A print counts a byte for each eight bytes of a picture's samples against its budget: a picture of a blur is smooth and is
-//! written compressed.
+//! **Bounds.** The walk counts these pictures against the frame's soft pixels before it asks for them, and narrows a blur that would reach past 320 of them. A
+//! print counts a byte for each eight bytes of a picture's samples, since a picture of a blur is smooth and is written compressed.
+
+mod grid;
+mod samples;
+mod shot;
 
 use std::borrow::Cow;
 use std::collections::HashMap;
@@ -20,10 +20,9 @@ use std::sync::Arc;
 use craft_pdf::write::backend as krilla;
 use diacraft_color::Rgba;
 use diacraft_render::export::ExportError;
-use diacraft_render::limits::{MAX_BLUR_PIXELS_PER_FRAME, MAX_VIEW_SIDE};
 use diacraft_render::{Gradient, GradientStop, Layer, Node, Op, Paint, Target as _, blurred_pixels, ink_bounds};
 use krilla::geom::{PathBuilder, Size};
-use krilla::image::{BitsPerComponent, CustomImage, Image, ImageColorspace};
+use krilla::image::Image;
 use krilla::mask::{Mask, MaskType};
 use krilla::num::NormalizedF32;
 use krilla::paint::{Fill, FillRule};
@@ -31,6 +30,10 @@ use krilla::stream::Stream;
 use kurbo::{Affine, Rect};
 
 use super::{BYTES_PER_PAINT, PdfTarget, in_range, rgb_of, unit, xf};
+
+use grid::Grid;
+use samples::Samples;
+use shot::Shot;
 
 /// The samples of a picture of a blur to a point, along each side: 300 to the inch of the paper the page is printed on.
 pub(super) const PIXELS_PER_POINT: f64 = 300.0 / 72.0;
@@ -52,30 +55,6 @@ struct Within {
     whole: bool,
 }
 
-/// The picture to be made of a blur.
-struct Shot {
-    /// Paper inches to the picture's samples.
-    from_paper: Affine,
-    /// Where it lies, in points.
-    place: Rect,
-    width: u16,
-    height: u16,
-}
-
-impl Shot {
-    fn samples(&self) -> u64 {
-        u64::from(self.width) * u64::from(self.height)
-    }
-}
-struct Grid {
-    /// The samples to a point, along each side.
-    density: f64,
-    /// The first column and the first row, in samples from the page's corner.
-    x0: f64,
-    y0: f64,
-    width: u16,
-    height: u16,
-    fn covering(seen: Rect) -> Grid {
 impl PdfTarget<'_> {
     /// The recording of what is inside the blurs and layers, begun if there is none.
     pub(super) fn capturing(&mut self) -> &mut diacraft_render::Recorder {
@@ -115,7 +94,7 @@ impl PdfTarget<'_> {
                     self.fill_with(path, &for_mask(paint, under), *even_odd, *paint_transform);
                 }
                 Op::Stroke { path, stroke, paint } => self.stroke_with(path, stroke, &for_mask(paint, under)),
-                Op::Image { image, place } => self.picture(image, *place),
+                Op::Image { image, place, gray } => self.picture(image, *place, *gray),
                 Op::Transform { transform, inner } => {
                     self.move_by(*transform);
                     self.write_steps(inner, inside, depth + 1);
@@ -201,7 +180,7 @@ impl PdfTarget<'_> {
     }
 
     /// Where the picture of a blur of `sigma` over `inner` is to be and how large: what the steps can ink and three deviations past it, no
-    /// farther than that past the page (or a print's printable part), within `area`, in whole samples. `None` when none of it shows.
+    /// farther than that past the page (or a print's sheet), within `area`, in whole samples. `None` when none of it shows.
     fn shot(&self, sigma: f64, inner: &[Node], area: Option<Rect>) -> Option<Shot> {
         let [a, b, c, d, ..] = self.to_px.as_coeffs();
         let reach = 3.0 * sigma.abs() * a.hypot(b).max(c.hypot(d));
@@ -213,8 +192,8 @@ impl PdfTarget<'_> {
         if let Some(area) = area {
             seen = seen.intersect(area);
         }
-        if let Some(limits) = &self.print {
-            seen = seen.intersect(self.page_to_px.transform_rect_bbox(limits.clip).inflate(reach, reach));
+        if let Some(clip) = self.print {
+            seen = seen.intersect(self.page_to_px.transform_rect_bbox(clip).inflate(reach, reach));
         }
         if !(seen.width() > 0.0 && seen.height() > 0.0) {
             return None;
@@ -262,10 +241,10 @@ impl PdfTarget<'_> {
     /// What `draw` writes as a stream of its own, for a soft mask: in the same place, against the same budget, with the same failures.
     fn stream_of(&mut self, draw: impl FnOnce(&mut PdfTarget<'_>)) -> Stream {
         let (to_px, size, scale, page_to_px) = (self.to_px, self.size, self.scale, self.page_to_px);
-        let (moved, text, print, written) = (self.moved, self.text, self.print, self.written);
+        let (moved, text, print, written, budget, spent) = (self.moved, self.text, self.print, self.written, self.budget, self.spent);
         let mut builder = self.surface.stream_builder();
         // The stream's surface is finished where `sub` ends, which gives `builder` back.
-        let (written, print, failed) = {
+        let (written, spent, failed) = {
             let mut sub = PdfTarget {
                 surface: builder.surface(),
                 to_px,
@@ -280,15 +259,18 @@ impl PdfTarget<'_> {
                 failed: None,
                 print,
                 written,
+                budget,
+                spent,
                 capture: None,
+                pictures: &mut *self.pictures,
             };
             draw(&mut sub);
             sub.unwind(0);
-            (sub.written, sub.print, sub.failed.take())
+            (sub.written, sub.spent, sub.failed.take())
         };
         let stream = builder.finish();
         self.written = written;
-        self.print = print;
+        self.spent = spent;
         if self.failed.is_none() {
             self.failed = failed;
         }
@@ -326,12 +308,6 @@ fn most_samples_covering(seen: Rect) -> u64 {
     if samples.is_finite() { samples as u64 } else { u64::MAX }
 }
 
-struct Samples {
-    width: u32,
-    height: u32,
-    grey: bool,
-    color: Arc<Vec<u8>>,
-    alpha: Option<Arc<Vec<u8>>>,
 /// `grey` of alpha `a` (premultiplied by it) over the grey `under`.
 fn over(grey: u8, a: u8, under: u8) -> u8 {
     // At most 255: the premultiplied grey is no more than `a`, and the rest no more than 255 - a.
@@ -376,4 +352,5 @@ fn one_colour(nodes: &[Node]) -> Option<Rgba> {
 }
 
 #[cfg(kani)]
+#[path = "../../../../kani-tests/crates/pdf/src/target/soft/kani_proofs.rs"]
 mod kani_proofs;

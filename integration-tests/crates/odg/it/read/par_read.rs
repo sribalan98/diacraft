@@ -2,37 +2,25 @@
 //! states for it, and the document, the report and every refusal (the media budget, a damaged file) are the single-threaded read's at 2, 7 and 31 threads.
 
 use diacraft_odg::{Limits, OdgError, ReadReport, read_partial};
+use diacraft_testkit_base::rng::nibble_bytes;
 
-use crate::build::{DRAWING, files, package, shapes};
+use crate::support::build::{DRAWING, files, package, shapes};
 
 const THREADS: [usize; 4] = [1, 2, 7, 31];
 
-/// Bytes that deflate to a part of their size, from a seed.
-fn bytes(len: usize, mut seed: u64) -> Vec<u8> {
-    let mut out = Vec::with_capacity(len);
-    while out.len() < len {
-        seed ^= seed << 13;
-        seed ^= seed >> 7;
-        seed ^= seed << 17;
-        out.extend(seed.to_le_bytes().iter().map(|b| b & 0x0F));
-    }
-    out.truncate(len);
-    out
-}
 const SIZES: [usize; 12] = [300_000, 90_000, 2_000, 400_000, 70_000, 100, 150_000, 80_000, 3_000, 260_000, 66_000, 500];
 
+type Outcome = (Result<diacraft_doc::Document, OdgError>, ReadReport);
 
 /// A drawing of 40 shapes and `kept` files of `sizes` bytes that nothing in it reads (the package keeps them in the model), half of them stored (`.png`) and half deflated.
 fn drawing(sizes: &[usize]) -> Vec<(String, Vec<u8>)> {
-    let mut parts = files(&crate::build::page("Page 1", &shapes(40)));
+    let mut parts = files(&crate::support::build::page("Page 1", &shapes(40)));
     for (k, size) in sizes.iter().enumerate() {
         let name = if k % 2 == 0 { format!("Pictures/p{k}.png") } else { format!("Objects/o{k}.dat") };
-        parts.push((name, bytes(*size, k as u64 + 1)));
+        parts.push((name, nibble_bytes(*size, k as u64 + 1)));
     }
     parts
 }
-
-type Outcome = (Result<diacraft_doc::Document, OdgError>, ReadReport);
 
 fn read_on(file: &[u8], limits: &Limits, threads: usize) -> Outcome {
     read_partial(file, &Limits { threads, ..limits.clone() })
@@ -64,7 +52,7 @@ fn a_damaged_file_is_left_out_and_named_alike_at_any_number_of_threads() {
     let mut parts = drawing(&SIZES);
     let marked: Vec<u8> = (0..150_000u32).map(|i| (i % 251) as u8).collect();
     parts.push(("Pictures/damaged.png".to_owned(), marked.clone()));
-    parts.push(("Pictures/after.png".to_owned(), bytes(120_000, 99)));
+    parts.push(("Pictures/after.png".to_owned(), nibble_bytes(120_000, 99)));
     let mut file = package(DRAWING, parts);
     let at = file.windows(64).position(|w| w == &marked[1000..1064]).expect("the stored bytes are in the file");
     file[at] ^= 0xFF;
@@ -83,7 +71,7 @@ fn the_media_budget_refuses_at_the_same_file_and_gives_back_what_a_damaged_one_t
         let mut parts = drawing(&[]);
         let marked: Vec<u8> = (0..100_000u32).map(|i| (i % 249) as u8).collect();
         for k in 0..count {
-            let data = if k == 1 && damage { marked.clone() } else { bytes(100_000, k as u64 + 7) };
+            let data = if k == 1 && damage { marked.clone() } else { nibble_bytes(100_000, k as u64 + 7) };
             parts.push((format!("Pictures/p{k}.png"), data));
         }
         let mut file = package(DRAWING, parts);

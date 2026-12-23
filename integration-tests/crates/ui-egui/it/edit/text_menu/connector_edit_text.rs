@@ -1,8 +1,8 @@
 //! Edit Text in a connector's right-click menu (the one-dimensional shape's menu lists
-//! Cut, Copy, Paste, Delete, **Edit Text**, Bring to Front and Send to Back; R7's "Not Kilo" note left the row for a task of its own). The row runs
+//! Cut, Copy, Paste, Delete, **Edit Text**, Bring to Front and Send to Back). The row runs
 //! `window.editText` on the connector right-clicked, and the text box opens where the connector's text goes: at its text block (`TxtPinX` and `TxtPinY`, which a
 //! connector DiaCraft routes keeps on the middle of its middle leg), not at the middle of the box round its route. A connector with no text yet gets a
-//! box as wide as a box over any shape, and a locked text (`LockTextEdit`) is refused in words (owner ruling Q33, 2026-11-29). On a selection of a connector and
+//! box as wide as a box over any shape, and a locked text (`LockTextEdit`) is refused in words. On a selection of a connector and
 //! another shape the shape menu's Edit Text opens the connector right-clicked, and the connector rows still come last. The pointer is given to the window as
 //! a person's would be.
 
@@ -14,7 +14,7 @@ use diacraft_ui_egui::ribbon::spec::CONNECTOR_MENU;
 use egui::{Event, Key, Modifiers, Pos2};
 use serde_json::json;
 
-use crate::editing::{at, drag_tile_to, edit_window, key, shape_ids, type_text};
+use crate::edit::text::editing::{at, drag_tile_to, edit_window, key, shape_ids, type_text};
 use crate::support::{Rest, Window, fast_window, move_to, press, run_command};
 
 type P = (f64, f64);
@@ -71,7 +71,7 @@ fn text_centre(w: &Window, id: u32) -> P {
     (x / n / per_inch, y / n / per_inch)
 }
 
-/// The connector's text block on the screen: the box round its four corners (`draw::text_block_place`). Since 0.2.5's in-place editor the editor is this block.
+/// The connector's text block on the screen: the box round its four corners (`draw::text_block_place`). The editor is this block.
 fn block_on_screen(w: &Window, id: u32) -> egui::Rect {
     let doc = w.state().session().document().unwrap();
     let page = page_of(w);
@@ -177,7 +177,7 @@ fn a_connectors_menu_draws_edit_text_between_delete_and_bring_to_front() {
     assert!(row_y(&w, "menu.ConnectorEditText") < row_y(&w, "menu.ConnectorBringToFront"), "and above Bring to Front");
 }
 
-/// The command alone, as on the base of this task: `window.editText` on a connector whose route turns a corner opens the box on its text, on the line, and not at
+/// The command alone: `window.editText` on a connector whose route turns a corner opens the box on its text, on the line, and not at
 /// the middle of the box round the route.
 #[test]
 fn window_edit_text_on_a_bent_connector_opens_the_box_on_the_line() {
@@ -354,13 +354,15 @@ fn a_look_at_a_connectors_edit_text() {
     let dir =
         std::path::PathBuf::from(std::env::var_os("CONNECTOR_EDIT_TEXT_SHOTS").expect("CONNECTOR_EDIT_TEXT_SHOTS names the folder to write to"));
     for (size, name) in [([1280.0_f32, 900.0_f32], "wide"), ([820.0, 640.0], "narrow")] {
-        let textures = crate::stencils::Textures::default();
+        let textures = crate::stencils::stencils::Textures::default();
         let session = diacraft_testkit::fixtures::landscape_session();
         let app = DiacraftApp::new(session, None).with_inline_pictures(bundled_drawer());
         let mut w = crate::support::fast_window_with(app, size, textures.clone());
         w.rest();
         run_command(&mut w, "view.zoom", json!({"percent": 100}));
-        let shot = |w: &Window, what: &str| crate::stencils::save_png(&dir.join(format!("{name}-{what}.png")), crate::stencils::paint(w, &textures));
+        let shot = |w: &Window, what: &str| {
+            crate::stencils::stencils::save_png(&dir.join(format!("{name}-{what}.png")), crate::stencils::stencils::paint(w, &textures))
+        };
         let (_, connector) = rectangle_and_a_bent_connector(&mut w);
         let centre = text_centre(&w, connector);
         let on_line = at(&w, centre.0, centre.1);

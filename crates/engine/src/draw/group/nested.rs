@@ -1,9 +1,20 @@
+//! What a nested instance holds of its group: its `Width` and `PinX` are `Sheet.<group>!Width*<factor>` and its `Height` and `PinY`
+//! `Sheet.<group>!Height*<factor>`, so the members follow the group when it is resized. The rule and the sample counts are in
+//! `docs/commands/shapes.md`, "Members made from a master" (the form is).
+//!
+//! The factor is the member's number over the group's, so the cell keeps the number it held, its cached value and its unit (`IN` when it had none).
+//! Where no form is given the value is kept, as the docs list: a one-dimensional instance among them, whose size and pin are formulas of its ends.
+//! No `Geometry` section, `LocPinX` or `LocPinY` is written here: the project rule adds an inherited
+//! cell only after an evaluation changes its result, which `calc` does when a member is resized.
 
 use std::f64::consts::PI;
 use std::sync::Arc;
 
 use diacraft_doc::{Cell, CellAddr, CellEdit, CellName, CellWrite, Document, FormulaSlot, ShapeRef, SheetRef, Value, WriteOrigin, WriteOutcome};
 
+use crate::draw::Problem;
+use crate::draw::arrange::same_angle;
+use crate::draw::read::Reader;
 
 /// The four cells R50 counts, with the axis each follows and whether it is a size (a size lies along the shape's own axes, so a turned shape's is not tied).
 const TIED: [(&str, Axis, bool); 4] = [("Width", Axis::X, true), ("Height", Axis::Y, true), ("PinX", Axis::X, false), ("PinY", Axis::Y, false)];
@@ -25,6 +36,12 @@ enum Axis {
 
 /// A cell of a member that is a tie to its group (`Sheet.<group>!Width*<factor>`): where it is and which of the group's cells it follows.
 #[derive(Clone, Debug)]
+pub(in crate::draw) struct Tie {
+    at: ShapeRef,
+    name: &'static str,
+    axis: Axis,
+}
+
 impl Axis {
     fn cell(self) -> &'static str {
         match self {
@@ -32,6 +49,10 @@ impl Axis {
             Axis::Y => "Height",
         }
     }
+}
+
+fn note_work(n: usize) {
+    crate::tally::draw::tie_step(n);
 }
 
 /// The text of the factor that takes `extent` to `value`, when there is one: the shortest decimal that gives the same number back (the text of an `f64`
@@ -82,6 +103,10 @@ fn tied_cell(local: Option<&Cell>, found: Option<&Cell>, group: u32, axis: Axis,
     Some(cell)
 }
 
+/// Writes `Width`, `Height`, `PinX` and `PinY` of each of `members` (the shapes in the group `group_id`, at `group`, which came from the group
+/// `parent` when they were in one) that is an instance of a master, or a member of one, as formulas of the group. → how many cells
+/// were written. A guarded cell is kept as it is, and so is any cell R50 gives no form for (`docs/commands/shapes.md`, "Members made from a master",
+/// lists them). The cost is a fixed number of lookups for each member.
 ///
 /// **No cell written here is worked out again**: each keeps the number it held, which is what its formula gives, so nothing that reads it has a new
 /// result, and a recalculation of the readers would only meet whatever the file's cached results differ from this evaluator's by (`calc`'s).
@@ -130,6 +155,7 @@ pub(crate) fn tie_to_group(doc: &mut Document, group_id: u32, group: &ShapeRef, 
 
 /// Makes each size and pin cell of `members`, shapes that are leaving the group `group_id`, whose own formula is a tie to that group's size the number it holds:
 /// the shape would go on following a group it is not in (Remove from Group). Any other formula is kept, as in [`tie_to_group`]. → how many cells were written.
+pub(in crate::draw) fn untie(doc: &mut Document, group_id: u32, members: &[ShapeRef]) -> Result<usize, Problem> {
     let mut writes: Vec<(SheetRef, CellWrite)> = Vec::new();
     {
         let reader = Reader::new(doc);
@@ -159,6 +185,7 @@ pub(crate) fn tie_to_group(doc: &mut Document, group_id: u32, group: &ShapeRef, 
 
 /// The cells of `members`, shapes directly in the group `group_id`, that are ties to it: the cells whose own formula is of the form
 /// this module writes. A cell with another formula is no tie, and a cell with none is none.
+pub(in crate::draw) fn ties_to(doc: &Document, group_id: u32, members: &[ShapeRef]) -> Vec<Tie> {
     let mut found = Vec::new();
     for at in members {
         note_work(1);
@@ -180,6 +207,7 @@ pub(crate) fn tie_to_group(doc: &mut Document, group_id: u32, group: &ShapeRef, 
 /// that takes the group's new size to it (the members stay where they are while the group around them is refitted). A cell that no factor
 /// can reach (a group of no extent along its axis, a factor out of range) holds its number as a value of its own: the old formula would give another number
 /// once the group's size is worked out. Nothing written here is worked out again, as in [`tie_to_group`]. → how many cells were written.
+pub(in crate::draw) fn retie(doc: &mut Document, group_id: u32, ties: &[Tie], extent: (f64, f64)) -> Result<usize, Problem> {
     let mut writes: Vec<(SheetRef, CellWrite)> = Vec::with_capacity(ties.len());
     {
         let reader = Reader::new(doc);
@@ -218,3 +246,5 @@ fn held_cell(local: Option<&Cell>, found: Option<&Cell>) -> Option<Cell> {
 }
 
 #[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/draw/group/nested/tests.rs"]
+mod tests;

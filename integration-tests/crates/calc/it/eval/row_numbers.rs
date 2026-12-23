@@ -8,6 +8,28 @@ use diacraft_testkit::build::{DocBuilder, MasterBuilder, PageBuilder, ShapeBuild
 
 use crate::{E, check_table_on, evaluate_at_probe, mismatch, probe_addr};
 
+const TABLE: &str = include_str!("row_numbers.tsv");
+
+fn leak(s: &str) -> &'static str {
+    Box::leak(s.to_owned().into_boxed_str())
+}
+
+fn vectors(case: &str, count: usize) -> Vec<(&'static str, &'static str, E)> {
+    let rows: Vec<_> = diacraft_testkit_base::tsv::rows(TABLE).into_iter().filter(|r| r.get("case") == case).collect();
+    assert_eq!(rows.len(), count, "{case}");
+    rows.into_iter()
+        .map(|r| {
+            let formula = leak(r.get("formula"));
+            let expected = match r.get("result") {
+                "any" => E::Any(r.f64("number")),
+                "err" => E::Err(diacraft_calc::CellError::from_text(r.get("text")).unwrap()),
+                other => panic!("row_numbers.tsv: unknown result {other:?}"),
+            };
+            (leak(r.id()), formula, expected)
+        })
+        .collect()
+}
+
 /// Two `Control` rows on a shape `width` inches wide, under the keys `first` and `second`.
 fn controls(shape: ShapeBuilder, first: &RowKey, second: &RowKey, width: &str) -> ShapeBuilder {
     shape
@@ -22,21 +44,7 @@ fn controls(shape: ShapeBuilder, first: &RowKey, second: &RowKey, width: &str) -
 
 /// The answers V65 gives for a shape 4 inches wide.
 fn v65_rows() -> Vec<(&'static str, &'static str, E)> {
-    vec![
-        ("V65", "Controls.X1", E::Any(1.0)),
-        ("V65", "Controls.X2", E::Any(2.0)),
-        ("V65", "Controls.X", E::Any(1.0)),
-        ("V65", "Controls.YDyn", E::Any(0.5)),
-        ("V65", "Controls.XDyn[2]", E::Any(0.2)),
-        ("V65", "Controls.XDyn2", E::Any(0.2)),
-        ("V65", "Controls.YDyn2", E::Any(0.75)),
-        ("V65", "Controls.XDyn[1]", E::Any(0.1)),
-        ("V65", "Controls.X0", E::Err(Ref)),
-        ("V65", "Controls.X3", E::Err(Ref)),
-        ("V65", "Controls.XDyn[3]", E::Err(Ref)),
-        ("V65", "Controls.XDyn[0]", E::Err(Ref)),
-        ("V65", "Controls.X99999999999", E::Err(Ref)),
-    ]
+    vectors("v65_rows", 13)
 }
 
 #[test]
@@ -59,16 +67,7 @@ fn a_rows_name_is_read_before_its_number() {
     // Rows named `X2` (`X` 1) and `a` (`X` 2), in that order.
     let setup =
         |shape: ShapeBuilder| shape.row_cell("Control", None, RowKey::name("X2"), "X", "1").row_cell("Control", None, RowKey::name("a"), "X", "2");
-    check_table_on(
-        setup,
-        &[
-            ("V66", "Controls.X2", E::Any(1.0)),
-            ("V66", "Controls.X1", E::Any(1.0)),
-            ("V66", "Controls.a", E::Any(2.0)),
-            ("V66", "Controls.x2", E::Any(1.0)),
-            ("V66", "Controls.X3", E::Err(Ref)),
-        ],
-    );
+    check_table_on(setup, &vectors("a_rows_name_is_read_before_its_number", 5));
 }
 
 /// The page of V67: a master whose shape holds `Control` rows `a` (`X` 1) and `b` (`X` 2), and an instance holding `b` (`X` 5) and a new row `c` (`X` 3), with the probe.
@@ -124,41 +123,12 @@ fn v68(shape: ShapeBuilder) -> ShapeBuilder {
 
 #[test]
 fn connections_and_actions_are_read_by_the_number_of_a_row_that_has_a_name() {
-    check_table_on(
-        v68,
-        &[
-            ("V68", "Connections.X1", E::Any(1.0)),
-            ("V68", "Connections.X2", E::Any(2.0)),
-            ("V68", "Connections.DirX[2]", E::Any(8.0)),
-            ("V68", "Connections.DirX1", E::Any(7.0)),
-            ("V68", "Connections.X", E::Any(1.0)),
-            ("V68", "Connections.X3", E::Err(Ref)),
-            ("V68", "Actions.Action[2]", E::Any(12.0)),
-            ("V68", "Actions.Action", E::Any(11.0)),
-            ("V68", "Actions.Action2", E::Any(12.0)),
-            ("V68", "Actions.C1", E::Any(1.0)),
-            ("V68", "Actions.D1", E::Any(0.0)),
-            ("V68", "Actions.D2", E::Any(1.0)),
-            ("V68", "Actions.Checked[2]", E::Any(0.0)),
-            ("V68", "Actions.Disabled2", E::Any(1.0)),
-            ("V68", "Actions.Action3", E::Err(Ref)),
-        ],
-    );
+    check_table_on(v68, &vectors("connections_and_actions_are_read_by_the_number_of_a_row_that_has_a_name", 15));
 }
 
 #[test]
 fn rows_of_user_and_prop_and_hyperlink_stay_read_by_name_only() {
-    check_table_on(
-        v68,
-        &[
-            ("V68", "User.Value[1]", E::Err(Ref)),
-            ("V68", "User.Value1", E::Err(Ref)),
-            ("V68", "User.p", E::Any(3.0)),
-            ("V68", "User.q.Value", E::Any(4.0)),
-            ("V68", "Prop.Value1", E::Err(Ref)),
-            ("V68", "Hyperlink.Address1", E::Err(Ref)),
-        ],
-    );
+    check_table_on(v68, &vectors("rows_of_user_and_prop_and_hyperlink_stay_read_by_name_only", 6));
 }
 
 #[test]
@@ -173,17 +143,7 @@ fn a_connections_row_keyed_by_ix_is_read_as_it_was() {
             "8",
         )
     };
-    check_table_on(
-        setup,
-        &[
-            ("V68", "Connections.X1", E::Any(1.0)),
-            ("V68", "Connections.X2", E::Any(2.0)),
-            ("V68", "Connections.X", E::Any(1.0)),
-            ("V68", "Connections.DirX[2]", E::Any(8.0)),
-            ("V68", "Connections.DirX2", E::Any(8.0)),
-            ("V68", "Connections.X3", E::Err(Ref)),
-        ],
-    );
+    check_table_on(setup, &vectors("a_connections_row_keyed_by_ix_is_read_as_it_was", 6));
 }
 
 #[test]
@@ -211,12 +171,7 @@ fn two_shapes(formula: &str) -> Document {
 #[test]
 fn a_row_of_another_shape_is_counted_on_that_shape() {
     // `Sheet.5!Controls.X1`: the rows counted are those of shape 5, not of the shape that reads.
-    for (formula, expected) in [
-        ("Sheet.5!Controls.X1", E::Any(1.0)),
-        ("Sheet.5!Controls.X2", E::Any(2.0)),
-        ("Sheet.5!Controls.XDyn[2]", E::Any(0.2)),
-        ("Sheet.5!Controls.X3", E::Err(Ref)),
-    ] {
+    for (_, formula, expected) in vectors("a_row_of_another_shape_is_counted_on_that_shape", 4) {
         let value = Evaluator::new(&two_shapes(formula), &mut EvalCtx::default())
             .evaluate(&CellAddress::new(SheetRef::Shape(ShapeRef::top(Owner::Page(1), 0)), probe_addr()));
         assert_eq!(mismatch(&value, &expected), None, "`{formula}`: {value:?}");

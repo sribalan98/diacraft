@@ -1,5 +1,5 @@
-//! Packs the stencil index (of the stencils-on-demand design): the files `stencil-index/*.tsv` that `cargo xtask stencils` writes, each checked with the reader the engine uses
-//! (`src/stencil/index/format.rs`, compiled here by its path), joined in the order `_catalogue.tsv` gives and deflated into `$OUT_DIR/stencil-index.bin`.
+//! Packs the stencil index: the files `stencil-index/*.tsv` that `cargo xtask stencils` writes, each checked with the reader the engine uses
+//! (`src/stencil/catalogue/index/format.rs`, compiled here by its path), joined in the order `_catalogue.tsv` gives and deflated into `$OUT_DIR/stencil-index.bin`.
 //!
 //! A file that is missing, one the order does not name and one that cannot be read (a merge conflict) stop the build, with the command that writes the index again. A build with the
 //! `stencil-tables` feature, which the generator is built with, warns instead and packs nothing, so that the generator can be built to write the index.
@@ -7,8 +7,8 @@
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 #![forbid(unsafe_code)]
 
-#[path = "src/stencil/index/format.rs"]
-mod format;
+#[path = "src/stencil/catalogue/index/format.rs"]
+pub mod format;
 
 use std::collections::HashSet;
 use std::io::Write as _;
@@ -54,7 +54,7 @@ fn packed(folder: &Path) -> Result<Vec<u8>, String> {
 
 fn main() {
     println!("cargo::rerun-if-changed={FOLDER}");
-    println!("cargo::rerun-if-changed=src/stencil/index/format.rs");
+    println!("cargo::rerun-if-changed=src/stencil/catalogue/index/format.rs");
     println!("cargo::rerun-if-changed=build.rs");
     // OUT_DIR is always set by cargo for a build script; without it nothing can be written, which is an error to show.
     let Some(out) = std::env::var_os("OUT_DIR") else {

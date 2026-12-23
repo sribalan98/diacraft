@@ -1,29 +1,53 @@
+//! The XML parser of one document: its limits and options, the depth and the items counted so far.
+
+mod events;
+
+use std::borrow::Cow;
+
+use quick_xml::events::{BytesStart, Event};
+
+use crate::limits::{XML_DEPTH_CEILING, XmlLimits};
+
+use super::{El, Encoding, Node, ParseOptions, XmlError, malformed};
 
 /// The longest entity or character reference this reader looks for the end of: `&#x10FFFF;` is 11 bytes. A `&` with no `;` within
 /// this many bytes is not a reference, and the search never runs on.
 const MAX_REFERENCE_BYTES: usize = 64;
 
+pub(super) struct Parser<'t> {
+    pub(super) limits: XmlLimits,
     options: ParseOptions,
     /// An accepted DOCTYPE was read: a second one is refused.
     doctype_seen: bool,
     max_depth: usize,
     /// The items of the tree being made (of the child being made, in a stream), against `limits.max_nodes`.
+    pub(super) nodes: usize,
     /// The items of the whole document so far, against `max_total`: a tree's own count, and the sum of the children of a stream.
     total: usize,
+    pub(super) max_total: usize,
     stack: Vec<El>,
     root: Option<El>,
     /// The events read: added to the caller's [`Work`] when the parse is done, whether it read or was refused.
+    pub(super) events: u64,
+    text: &'t str,
+    encoding: Encoding,
+    /// The bytes of a byte order mark that stand before the text, counted in the place of the part.
+    mark: usize,
+    pub(super) reader: quick_xml::Reader<&'t [u8]>,
     /// True once anything but blanks has been seen before the root: an XML declaration may only come first.
     prolog_content: bool,
     /// A stream: the children of the root are given one at a time ([`Pull`]) and are not kept in it.
+    pub(super) stream: bool,
     /// A child of the root that is complete, and has not been given yet.
     ready: Option<El>,
     /// The items of the child of a stream that was last given.
+    pub(super) last_child_nodes: usize,
     /// The last node under the root of a stream was a run of text: the text that follows it is the same run, and is not another item.
     root_text: bool,
 }
 
 impl<'t> Parser<'t> {
+    pub(super) fn new(text: &'t str, encoding: Encoding, mark: usize, limits: &XmlLimits, options: ParseOptions) -> Parser<'t> {
         let mut reader = quick_xml::Reader::from_str(text);
         let config = reader.config_mut();
         config.trim_text(false);
@@ -46,6 +70,7 @@ impl<'t> Parser<'t> {
             events: 0,
             text,
             encoding,
+            mark,
             reader,
             prolog_content: false,
             stream: false,
@@ -84,14 +109,32 @@ impl<'t> Parser<'t> {
     }
 
     /// Reads the whole document into a tree.
+    pub(super) fn run(&mut self) -> Result<El, XmlError> {
+        while !self.step()? {}
+        self.close()
+    }
+
+    /// The end of the part: the text and the byte order mark before it.
+    fn end(&self) -> usize {
+        self.text.len().saturating_add(self.mark)
     }
 
     /// The end of the document: nothing is open, and there was a root.
     fn close(&mut self) -> Result<El, XmlError> {
         if let Some(open) = self.stack.last() {
+            return Err(malformed(self.end(), format!("the element <{}> is never closed", open.name)));
+        }
+        self.root.take().ok_or_else(|| malformed(self.end(), "no root element"))
+    }
+
+    /// Reads one event, its error with its place in the part.
+    fn step(&mut self) -> Result<bool, XmlError> {
+        let mark = self.mark;
+        self.read_one().map_err(|e| e.moved(mark))
     }
 
     /// Reads one event. Gives `true` at the end of the document.
+    fn read_one(&mut self) -> Result<bool, XmlError> {
         let text = self.text;
         let offset = usize::try_from(self.reader.buffer_position()).unwrap_or(usize::MAX);
         self.events = self.events.saturating_add(1);
@@ -101,6 +144,8 @@ impl<'t> Parser<'t> {
         };
         let in_prolog = self.stack.is_empty() && self.root.is_none();
         match event {
+            Event::Decl(decl) => self.declaration(decl, offset, in_prolog)?,
+            Event::DocType(doctype) => self.doctype(doctype, offset, in_prolog)?,
             Event::Start(tag) => {
                 self.open(&tag, offset)?;
             }
@@ -112,6 +157,8 @@ impl<'t> Parser<'t> {
                 Some(el) => self.attach(el),
                 None => return Err(malformed(offset, "an end tag with nothing open")),
             },
+            event @ (Event::Text(_) | Event::GeneralRef(_) | Event::CData(_)) => self.character_data(event, offset)?,
+            event @ (Event::Comment(_) | Event::PI(_)) => self.comment_or_instruction(event, offset, in_prolog)?,
             Event::Eof => return Ok(true),
         }
         Ok(false)
@@ -120,6 +167,7 @@ impl<'t> Parser<'t> {
     // ------------------------------------------------------------------------------------------------------------ a stream
 
     /// The root's start tag of a stream, read: its name and attributes, with no children. A root that is empty (`<a/>`) is the whole document up to its end.
+    pub(super) fn root_head(&mut self) -> Result<El, XmlError> {
         loop {
             if let Some(head) = self.stack.first().or(self.root.as_ref()) {
                 let head = El { name: head.name.clone(), attrs: head.attrs.clone(), children: Vec::new() };
@@ -128,12 +176,14 @@ impl<'t> Parser<'t> {
                 return Ok(head);
             }
             if self.step()? {
+                return Err(malformed(self.end(), "no root element"));
             }
         }
     }
 
     /// The next child element of the root of a stream, whole, or `None` when the root ends. A text, a comment or an instruction directly under the root is read and
     /// let go. The child is counted against the limit of one tree; every item against the limit of the document.
+    pub(super) fn next_child(&mut self) -> Result<Option<El>, XmlError> {
         loop {
             if let Some(child) = self.ready.take() {
                 self.last_child_nodes = self.nodes;
@@ -145,6 +195,7 @@ impl<'t> Parser<'t> {
             }
             if self.step()? {
                 return match self.stack.last() {
+                    Some(open) => Err(malformed(self.end(), format!("the element <{}> is never closed", open.name))),
                     None => Ok(None),
                 };
             }
@@ -153,6 +204,7 @@ impl<'t> Parser<'t> {
 
     /// Reads to the end of the document, and refuses what follows the root as a tree would: a second root, text, an end tag. The children not yet given are read and
     /// let go.
+    pub(super) fn finish(&mut self) -> Result<(), XmlError> {
         while self.next_child()?.is_some() {}
         while !self.step()? {}
         self.close().map(drop)
@@ -369,6 +421,8 @@ fn line_ends(s: &str) -> Cow<'_, str> {
 /// XML 1.0 section 2.2: every character of the document must be a `Char`. A literal control character, NUL, or U+FFFE is not
 /// well-formed, in text, in CDATA, in a comment, in an instruction, or in an attribute value.
 fn check_chars(s: &str, offset: usize) -> Result<(), XmlError> {
+    match super::first_bad_char(s) {
+        Some((_, c)) => Err(malformed(offset, format!("the character U+{:04X} is not allowed in XML", u32::from(c)))),
         None => Ok(()),
     }
 }
@@ -411,6 +465,7 @@ fn attributes_are_separated(raw: &[u8]) -> bool {
 fn is_blank(s: &str) -> bool {
     s.bytes().all(|b| matches!(b, b' ' | b'\t' | b'\r' | b'\n'))
 }
+
 /// What a reference stands for.
 fn resolve_reference(body: &str, offset: usize) -> Result<Cow<'static, str>, XmlError> {
     if let Some(number) = body.strip_prefix('#') {
@@ -515,3 +570,8 @@ fn attribute_count(raw: &[u8]) -> usize {
         n += 1;
     }
     n
+}
+
+#[cfg(test)]
+#[path = "../../../../unit-tests/crates/container/src/xml/parser/tests.rs"]
+mod tests;

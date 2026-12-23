@@ -1,3 +1,7 @@
+//! The limits of a connection to the app.
+
+use std::time::Duration;
+
 /// The limits of a connection to the app.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ClientConfig {
@@ -23,4 +27,3 @@ impl Default for ClientConfig {
         }
     }
 }
-

@@ -1,23 +1,15 @@
-//! What the forms of an earlier ODF version that a visit writes in the form 1.4 takes cost (`write/model/forms.rs`, `read/odfdoc.rs`'s `restore_forms`, `read/styles.rs`'s
-//! `exact_value`).
-//!
-//! The walks are of the properties elements of a style kept whole: one step for each attribute, a set for the names it holds and the carriers written, and a map for the namespaces it declares, so
-//! that an element of many attributes costs what it has and no more. Each input is crafted as a hostile file is, **beside a yardstick of the same size** whose attributes need no change:
-//!
-//! * [`an_element_of_many_attributes_each_of_one_attribute_is_charged_and_carried_once`]: 20,000 attributes of `text:enable-numbering` under 20,000 prefixes of the text namespace, on the
-//!   paragraph properties of a style nothing names. The save writes one carrier, counts the rest, and charges the steps of the walk by the attributes (a count, in the units the loop walks).
-//! * [`an_element_of_many_carriers_is_restored_by_maps_and_counted`]: the file written, with 20,000 carriers under 20,000 prefixes of DiaCraft's namespace and 20,000 weights each carried: the read
-//!   restores one attribute and charges each attribute it looks at once.
-//! * [`the_chains_of_a_style_with_many_weights_cost_what_they_hold`]: a common style whose text properties carry many weights under many prefixes.
-//! * [`the_time_of_the_walks_is_of_the_order_of_the_yardstick`] (`#[ignore]`): the same inputs timed against the yardstick.
-
-use std::time::{Duration, Instant};
+//! What the forms of an earlier ODF version that a visit writes in the form 1.4 takes cost (`write/model/forms.rs`, `read/kept/odfdoc.rs`'s
+//! `restore_forms`, `read/styling/styles.rs`'s `exact_value`). The walks are of the properties elements of a style kept whole: one step for each
+//! attribute, a set for the names it holds and the carriers written, and a map for the namespaces it declares, so that an element of many attributes
+//! costs what it has and no more. Each input is crafted as a hostile file is, **beside a yardstick of the same size** whose attributes need no
+//! change; each test says its input, and [`the_time_of_the_walks_is_of_the_order_of_the_yardstick`] (`#[ignore]`) counts the same inputs against the
+//! yardstick.
 
 use diacraft_odg::{Limits, WriteOptions, WriteWork, read, write_counted};
 
-use crate::drawing::Drawing;
-use crate::gate_valid::old;
-use crate::visit_styles::{GR1, part, rect, through_codec};
+use crate::support::drawing::Drawing;
+use crate::write::model::shapes_as_read::gate_valid::old;
+use crate::write::model::shapes_as_read::visit_styles::{GR1, part, rect, through_codec};
 
 const TEXT: &str = "urn:oasis:names:tc:opendocument:xmlns:text:1.0";
 const FO: &str = "urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0";
@@ -49,6 +41,8 @@ fn saved(bytes: &[u8]) -> (diacraft_odg::Written, WriteWork) {
 /// **An element of 20,000 attributes the schemas have no place for.** Each is a `text:enable-numbering` under a prefix of its own. The save writes one carrier (the first), leaves the other
 /// 19,999 out and counts them, and charges the walk by the attributes: the steps it takes beyond the yardstick's (the same element with 20,000 attributes of `fo` that need no change) are
 /// at least the attributes the walk looks at and at most a small multiple of them.
+/// 20,000 attributes of `text:enable-numbering` under 20,000 prefixes of the text namespace, on the paragraph properties of a style nothing names.
+/// The save writes one carrier, counts the rest, and charges the steps of the walk by the attributes (a count, in the units the loop walks).
 #[test]
 fn an_element_of_many_attributes_each_of_one_attribute_is_charged_and_carried_once() {
     let (written, work) = saved(&hostile(N, TEXT, "enable-numbering", "false"));
@@ -75,6 +69,8 @@ fn an_element_of_many_attributes_each_of_one_attribute_is_charged_and_carried_on
 /// **An element of 20,000 carriers.** The file written, hostile: the paragraph properties of a style nothing names hold a carrier of `text:enable-numbering` under each of 20,000 prefixes of
 /// DiaCraft's namespace. The read restores the attribute once, in the place the first carrier stood, takes the other carriers out, and sees each attribute once (a count, against the yardstick of 20,000
 /// attributes of `fo` that carry nothing).
+/// The file written, with 20,000 carriers under 20,000 prefixes of DiaCraft's namespace and 20,000 weights each carried: the read restores one
+/// attribute and charges each attribute it looks at once.
 #[test]
 fn an_element_of_many_carriers_is_restored_by_maps_and_counted() {
     let carriers = hostile(N, DIA, "older-enable-numbering", "false");
@@ -98,6 +94,7 @@ fn an_element_of_many_carriers_is_restored_by_maps_and_counted() {
 /// **A common style whose text properties spell many weights**, each under a prefix of its own (`fo` bound to the standard's namespace by 20,000 prefixes of the root), each 250. Only the first of a
 /// name is the weight of the style (the group holds the first of each), and the others are properties no cell reads: the save writes one weight, in the form 1.4 lists, and one carrier, whatever
 /// the count, and charges no more than the same style whose weights are 700 (which 1.4 takes as they are).
+/// A common style whose text properties carry many weights under many prefixes.
 #[test]
 fn the_chains_of_a_style_with_many_weights_cost_what_they_hold() {
     let style = |weight: &str| {
@@ -118,39 +115,27 @@ fn the_chains_of_a_style_with_many_weights_cost_what_they_hold() {
     assert!(more - less <= 64, "the walk charges what the yardstick's does: {} against {}", work.steps_used(), yardstick.steps_used());
 }
 
-/// **Timing, against the yardstick** (`#[ignore]`: no default-run test asserts elapsed time): the hostile element of 20,000 attributes is saved and read in a time of the order of the same
-/// element whose attributes need no change. A walk that looked each attribute up in a list of the others would be a quadratic build, and this test would fail.
+/// **Counted, against the yardstick** (`#[ignore]`): the hostile element of 20,000 attributes is saved and read for the counted work of the same element whose attributes need no change.
 #[test]
-#[ignore = "a timing test: run it by name against the yardstick"]
+#[ignore = "a hand check of the counted work, against the yardstick"]
 fn the_time_of_the_walks_is_of_the_order_of_the_yardstick() {
     let (hostile_bytes, plain_bytes) = (hostile(N, TEXT, "enable-numbering", "false"), hostile(N, FO, "margin-left", "1cm"));
-    let best_of_three = |job: &dyn Fn()| {
-        (0..3)
-            .map(|_| {
-                let started = Instant::now();
-                job();
-                started.elapsed()
-            })
-            .min()
-            .unwrap_or_default()
-    };
-    let yardstick = best_of_three(&|| {
-        saved(&plain_bytes);
-    });
-    let took = best_of_three(&|| {
-        saved(&hostile_bytes);
-    });
-    let allowed = yardstick * 6 + Duration::from_millis(1_500);
-    assert!(took <= allowed, "the save of the hostile element took {took:?} against the yardstick's {yardstick:?}");
-    let carriers = hostile(N, DIA, "older-enable-numbering", "false");
-    let yardstick = best_of_three(&|| {
-        read(&plain_bytes, &Limits::default()).unwrap();
-    });
-    let took = best_of_three(&|| {
-        read(&carriers, &Limits::default()).unwrap();
-    });
+    let (_, work) = saved(&hostile_bytes);
+    let (_, yardstick) = saved(&plain_bytes);
     assert!(
-        took <= yardstick * 6 + Duration::from_millis(1_500),
-        "the read of the hostile carriers took {took:?} against the yardstick's {yardstick:?}"
+        work.steps_used().abs_diff(yardstick.steps_used()) <= 64,
+        "the save of the hostile element took {} steps against the yardstick's {}",
+        work.steps_used(),
+        yardstick.steps_used()
+    );
+    assert!(work.steps_used() >= N as u64, "an attribute is a step: {}", work.steps_used());
+    let carriers = hostile(N, DIA, "older-enable-numbering", "false");
+    let report = read(&carriers, &Limits::default()).unwrap().1;
+    let yardstick = read(&plain_bytes, &Limits::default()).unwrap().1;
+    assert!(
+        report.work.attributes <= yardstick.work.attributes + 4 * N as u64,
+        "the read of the hostile carriers charged {} attributes against the yardstick's {}",
+        report.work.attributes,
+        yardstick.work.attributes
     );
 }

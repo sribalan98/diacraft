@@ -1,7 +1,25 @@
+//! What a page's `background` and `backgroundImage` say, kept until the last page is read, and the colour it names.
+
+use super::Back;
+use crate::error::DrawioError;
+use crate::html::{self, Link};
+use crate::model::{Builder, contents, passes::cost};
+use crate::read::file::PageSettings;
+use crate::report::{Reading, page_case, warn};
+use crate::style::{Colour, Spec, colour};
+
 /// What a page's `background` and `backgroundImage` say, kept until the last page is read. `source_id` is the file's id of the page, by which links name it.
 ///
 /// # Errors
 /// The record would not fit in the memory of the model.
+pub(in crate::model) fn page(
+    b: &mut Builder,
+    reading: &mut Reading<'_>,
+    page: u32,
+    source_id: &str,
+    settings: &PageSettings,
+) -> Result<(), DrawioError> {
+    if source_id.len() <= contents::data::MAX_PAGE_ID && !b.pictures.pages.contains_key(source_id) {
         b.tally.charge(cost::text_bytes(source_id.len()).saturating_add(64))?;
         b.pictures.pages.insert(source_id.to_owned(), page);
     }
@@ -34,3 +52,8 @@ fn page_colour(b: &Builder, reading: &mut Reading<'_>, written: &str) -> Option<
         Some(Spec::Default) => None,
         _ => {
             let label = &b.label;
+            reading.note_lazy(crate::read::cells::warn::ATTRIBUTE_UNREADABLE, || page_case(label, "background"));
+            None
+        }
+    }
+}

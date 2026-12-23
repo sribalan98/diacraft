@@ -3,7 +3,7 @@
 //!
 //! A span is held to the one rule that makes it safe to rewrite by: the text it covers, read alone, is the reference the parser made of it.
 
-use diacraft_formula::{CellRef, Expr, Index, Qualifier, Segment, parse, quoted_qualifiers, reference_spans};
+use diacraft_formula::{CellRef, Expr, Index, Qualifier, Segment, parse, qualifier_chains, quoted_qualifiers, reference_spans};
 
 use crate::ok;
 
@@ -175,6 +175,34 @@ fn a_formula_of_thousands_of_references_is_read_once() {
     assert_eq!(spans.last().map(|s| s.end), Some(body.len() - 1));
     let cut: &CellRef = &spans[0].reference;
     assert_eq!(cut.path.len(), 2);
+}
+
+/// Each chain with a qualifier: for each qualifier the text of its names (or `None` for a call), from the outermost.
+fn chains(source: &str) -> Vec<Vec<Option<Vec<String>>>> {
+    qualifier_chains(source)
+        .unwrap()
+        .into_iter()
+        .map(|chain| {
+            chain.into_iter().map(|q| q.map(|q| q.segments.iter().map(|s| text(source, s.name.start, s.name.end).to_owned()).collect())).collect()
+        })
+        .collect()
+}
+
+fn named(rows: &[&[Option<&[&str]>]]) -> Vec<Vec<Option<Vec<String>>>> {
+    rows.iter().map(|chain| chain.iter().map(|q| q.map(|names| names.iter().map(|n| (*n).to_owned()).collect())).collect()).collect()
+}
+
+#[test]
+fn the_qualifiers_of_each_reference_and_each_call_are_listed_in_the_order_their_chains_begin() {
+    assert_eq!(chains("Sheet.4!SheetRef()"), named(&[&[Some(&["Sheet", "4"])]]), "a call is listed as a reference is");
+    assert_eq!(chains("Width+Sheet.4 !Width + Pages[2]! Sheet.5!X"), named(&[&[Some(&["Sheet", "4"])], &[Some(&["Pages"]), Some(&["Sheet", "5"])]]));
+    assert_eq!(
+        chains("Sheet.1!INDEX(0,Sheet.2!X)+LISTSHEETREF(Sheet.3!X)!Y"),
+        named(&[&[Some(&["Sheet", "1"])], &[Some(&["Sheet", "2"])], &[None], &[Some(&["Sheet", "3"])]])
+    );
+    assert_eq!(chains("Data Sheet.2!Width"), named(&[&[Some(&["Data Sheet", "2"])]]), "a name that holds a blank is one name");
+    assert!(chains("Width*2+\"Sheet.1!X\"+SUM(Height)").is_empty(), "no qualifier, and text in a string is none");
+    assert!(qualifier_chains("Sheet.1!Width+(").is_err(), "a text that does not parse");
 }
 
 mod props {

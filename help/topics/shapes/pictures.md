@@ -12,13 +12,15 @@ A picture becomes a shape on the page, which you can move, size and turn like ot
 1. Choose Insert, Pictures, then [Pictures](ctl:PictureInsertFromFile).
 2. Choose the file.
 
-The picture goes to the middle of the page, selected, as one step of Undo. It has its own size, at 96 pixels to the inch for a bitmap and at the size it states for an SVG, and is made smaller when it would pass 80 percent of the page.
+The picture goes to the middle of the page, selected, as one step of Undo. A bitmap is 96 pixels to the inch, and an SVG takes the size it states. A picture is made smaller when it would pass 80 percent of the page.
 
 A GIF and a TIFF are kept as they are and shown as a placeholder.
 
-A BMP whose pixels are all see-through shows nothing. In a 32-bit BMP the fourth byte of each pixel is how see-through it is, so a file that leaves that byte at 0 everywhere has no visible pixels. DiaCraft keeps such a picture as it is, and says so when you insert it, paste it or open a drawing that shows it.
+A BMP whose pixels are all see-through shows nothing. In a 32-bit BMP the fourth byte of each pixel is how see-through it is. A file that leaves that byte at 0 everywhere has no visible pixels.
 
-The other rows of the Pictures menu, **Stock Images** and **Online Pictures**, are not available yet, and neither are **Icons**, **Chart** and **CAD Drawing** beside it in the Illustrations group. For icons, use the icon stencils of the Shapes window: see [Add icons to a drawing](topic:icons).
+DiaCraft keeps such a picture as it is, and says so when you insert it, paste it or open a drawing that shows it.
+
+The other rows of the Pictures menu, **Stock Images** and **Online Pictures**, are not available yet. Nor are **Icons**, **Chart** and **CAD Drawing** in the Illustrations group. For icons, use the icon stencils of the Shapes window: see [Add icons to a drawing](topic:icons).
 
 ## Drop a picture file {#drop}
 
@@ -28,11 +30,13 @@ A drawing file you drop opens instead, after asking about unsaved changes, and s
 
 ## SVG drawings {#svg}
 
-An SVG goes in as a picture, drawn as DiaCraft draws a pasted SVG. An SVGZ is unpacked, and your drawing holds the plain SVG. An SVG that uses something DiaCraft does not draw, such as a filter or a mask, is kept as it is and shown as a placeholder, and the status bar says why. DiaCraft fetches nothing that an SVG names and runs none of its scripts.
+An SVG goes in as a picture, drawn as DiaCraft draws a pasted SVG. An SVGZ is unpacked, and your drawing holds the plain SVG. DiaCraft fetches nothing that an SVG names and runs none of its scripts.
+
+An SVG that uses something DiaCraft does not draw, such as a filter or a mask, is kept as it is. It shows as a placeholder, and the status bar says why.
 
 [Open](cmd:window.openView) also takes an `.svg` or `.svgz` file: it starts a new drawing with the picture in the middle of the page.
 
-A copied SVG file pastes as a picture. SVG that a program puts on the clipboard pastes as shapes, as [Paste from other programs](topic:paste-from-other-programs) says.
+A copied SVG file pastes as a picture. SVG that a program puts on the clipboard pastes as shapes, as [Copy and paste with other programs](topic:paste-from-other-programs) says.
 
 ## Turn a picture into shapes {#convert}
 

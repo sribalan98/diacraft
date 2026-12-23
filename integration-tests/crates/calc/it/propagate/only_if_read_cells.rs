@@ -6,7 +6,7 @@ use diacraft_calc::{Budget, Changes, CommitReport, EvalOptions, commit_changed, 
 use diacraft_doc::{CellAddr, Document, Lookup, Owner, RowKey, SectionKey, SheetRef};
 use diacraft_testkit::build::{DocBuilder, PageBuilder, ShapeBuilder};
 
-use crate::path_functions::{ln, mv, section};
+use crate::functions::path_functions::{ln, mv, section};
 
 fn user(name: &str) -> CellAddr {
     CellAddr::in_row("User", None, RowKey::name(name), "Value")
@@ -110,8 +110,8 @@ fn a_cell_that_reads_one_cell_of_a_route_nothing_names_is_left_as_it_was() {
     let mut doc = page();
     let before = doc.clone();
     let (report, commits) = commit_route(&mut doc, 3);
-    // What it cost before a reader of one cell was followed (measured on the code that listed a cell's readers by the cell alone): the page's graph, the one place followed, and nothing worked out.
-    // (39 on the code, and one more on the merged code: the cross-page work of looks at what names the page in every commit.)
+    // The cost is the page's graph, the one place followed and nothing worked out, and one step for the look at what names the page,
+    // which every commit takes.
     assert_eq!(report.stats.steps, 40, "a route nothing reads costs no more steps than it did ({report:?})");
     assert_eq!((commits, report.written), (0, 0), "nothing reads a cell of shape 3's rows: no commit ({report:?})");
     assert_eq!(doc, before);

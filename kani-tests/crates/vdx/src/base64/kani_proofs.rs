@@ -1,6 +1,8 @@
 //! The base64 decoder: for every byte and every state, with no text of a symbolic length.
 
-use super::{Decoder, Refused, digit};
+use diacraft_container::base64::sextet;
+
+use super::{Decoder, Refused};
 
 /// Any state the decoder can be in: fewer than four characters held, padding only behind two or three of them, and the bits of those alone.
 fn any_state() -> Decoder {
@@ -15,13 +17,13 @@ fn any_state() -> Decoder {
 #[kani::proof]
 fn the_alphabet_gives_each_character_a_value_of_its_own() {
     let (a, b): (u8, u8) = (kani::any(), kani::any());
-    if let Some(value) = digit(a) {
+    if let Some(value) = sextet(a) {
         assert!(value < 64);
-        assert!(a == b || digit(b) != Some(value));
+        assert!(a == b || sextet(b) != Some(value));
     }
-    kani::cover!(digit(a) == Some(0), "the first");
-    kani::cover!(digit(a) == Some(63), "the last");
-    kani::cover!(digit(a).is_none(), "no character of the alphabet");
+    kani::cover!(sextet(a) == Some(0), "the first");
+    kani::cover!(sextet(a) == Some(63), "the last");
+    kani::cover!(sextet(a).is_none(), "no character of the alphabet");
 }
 
 /// One character from any state: the state stays one the decoder can be in, a byte comes out exactly with the second, third and fourth character of a group, and
@@ -33,7 +35,7 @@ fn a_step_keeps_the_state_and_gives_a_byte_for_every_character_of_a_group_but_th
     let mut after = before;
     let out = after.take(byte);
     let blank = matches!(byte, b' ' | b'\t' | b'\r' | b'\n');
-    let character = digit(byte).is_some();
+    let character = sextet(byte).is_some();
     // Each cover stands in its arm after the last branch: the compiler copies one that stands between branches on the same value, and a copy is then out of reach.
     match out {
         Ok(out) => {
@@ -60,7 +62,7 @@ fn a_step_keeps_the_state_and_gives_a_byte_for_every_character_of_a_group_but_th
 #[kani::proof]
 fn a_group_gives_back_the_bytes_it_was_made_of() {
     let characters: [u8; 4] = kani::any();
-    let values = characters.map(digit);
+    let values = characters.map(sextet);
     let [Some(a), Some(b), Some(c), Some(d)] = values else { return };
     let mut decoder = Decoder::default();
     let out = characters.map(|character| decoder.take(character));

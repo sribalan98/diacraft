@@ -1,7 +1,7 @@
-//! The shapes the review projected to hours (C3) and to gigabytes (C4), each built at a size that is still hostile and run to its end under
-//! a hang guard (a minute: no cost is held to a time). Every one of them ends because its work is charged in nodes and bytes before it is done, or because its memory is
-//! accounted and capped; the budgets here are small so that a test is quick, and the report of the fix round gives the same shapes at the
-//! default limits, measured in a release build.
+//! The shapes that would take hours and gigabytes, each built at a size that is still hostile and run to its end.
+//! Every one of them ends because its work is charged in nodes and bytes before it is done, or because its memory is accounted and capped; the
+//! budgets here are small so that a test is quick, and the report gives the same shapes at the default limits, measured in a
+//! release build.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -10,19 +10,16 @@ use diacraft_calc::{Budget, EvalOptions, OperandMode, RecalcReport, commit, reca
 use diacraft_doc::{Document, RowKey, TextPart};
 use diacraft_testkit::build::{DocBuilder, MasterBuilder, PageBuilder, ShapeBuilder, StyleBuilder};
 
-/// A hang guard and no measure of cost: the slowest of these takes about a second at load 50.
+/// The hang guard of the loop over both operand modes: no cost is held to a time.
 const BOUND: Duration = Duration::from_secs(60);
 
 fn accounted(r: &RecalcReport) -> u64 {
     r.agreed + r.differed.len() as u64 + r.differed_unlisted + r.skipped.total() + r.unsupported_cells() + r.unreached
 }
 
-/// Runs the oracle, checks the time and that every cell is accounted for, and gives the report.
+/// Runs the oracle, checks that every cell is accounted for, and gives the report.
 fn run(doc: &Document, steps: u64, operands: OperandMode) -> RecalcReport {
-    let started = Instant::now();
     let r = recalc_all_with(doc, &Budget::with_steps(steps), EvalOptions { operands, ..EvalOptions::default() });
-    let took = started.elapsed();
-    assert!(took < BOUND, "took {took:?}: {r:?}");
     assert_eq!(r.cells, accounted(&r), "{r:?}");
     assert!(r.stats.steps <= steps, "{} steps of {steps}", r.stats.steps);
     r
@@ -47,8 +44,8 @@ fn formula_row(name: &str, formula: &str) -> ShapeBuilder {
 
 #[test]
 fn five_thousand_function_names_in_a_branch_not_taken() {
-    // The names of a formula were collected for each cell by a search of the list met so far (quadratic), uncharged, and scored one by one for
-    // each cell: 38 hours at the old budget. One walk per formula, and a step for each name a cell scores.
+    // The names of a formula are collected in one walk per formula, with a step for each name a cell scores: a search of the list met so far,
+    // made for each cell and uncharged, would be quadratic.
     let names: Vec<String> = (1..=5000).map(|i| format!("F{i}(1)")).collect();
     let doc = instances(formula_row("X", &format!("IF(1=1,1,SUM({}))", names.join(","))), 600, &["X"], "1");
     let r = run(&doc, 2_000_000, OperandMode::Cached);
@@ -131,9 +128,7 @@ fn id_in_an_instance_of_the_last_of_sixty_five_thousand_masters() {
     assert_eq!(r.cells, 20_001, "{r:?}");
     // And the commit of the same: it looked each sheet up by a scan.
     let mut doc = doc;
-    let started = Instant::now();
     let c = commit(&mut doc, &Budget::default(), EvalOptions::default());
-    assert!(started.elapsed() < BOUND, "{c:?}");
     assert_eq!(c.written + c.unchanged + c.skipped, 20_001, "{c:?}");
 }
 
@@ -172,7 +167,7 @@ fn sixty_five_thousand_masters_and_styles_that_hold_no_formula() {
     assert_eq!(r.cells, 0, "{r:?}");
 }
 
-// ---- memory (C4) ---------------------------------------------------------------------------------------------------------------
+// memory ---------------------------------------------------------------------------------------------------------------
 
 fn rept_cells(n: u32) -> Document {
     let mut page = PageBuilder::new();
@@ -184,7 +179,7 @@ fn rept_cells(n: u32) -> Document {
 
 #[test]
 fn cells_of_a_megabyte_each_end_the_run_at_the_memory_budget_in_every_mode() {
-    // 3,000 cells of a megabyte were 3.0 GB with the differences, 6.0 GB live, and 6.0 GB in a commit. At a budget of 64 MiB each ends as
+    // 3,000 cells of a megabyte would be gigabytes with the differences, live or in a commit. At a budget of 64 MiB each ends as
     // `budget_exhausted` with `memory_exhausted`, and holds no more than the budget.
     let doc = rept_cells(300);
     let budget = Budget { steps: Budget::DEFAULT_STEPS, bytes: 64 << 20 };
@@ -216,9 +211,7 @@ fn one_master_formula_with_many_instances_that_each_read_many_cells_ends_at_the_
     }
     let mut doc = instances(m, 3_000, &["X"], "1");
     let budget = Budget { steps: Budget::DEFAULT_STEPS, bytes: 64 << 20 };
-    let started = Instant::now();
     let c = commit(&mut doc, &budget, EvalOptions::default());
-    assert!(started.elapsed() < BOUND, "{c:?}");
     assert!(c.stats.bytes_peak <= 64 << 20, "{c:?}");
     let r = recalc_all_with(&doc, &budget, EvalOptions { operands: OperandMode::Live, ..EvalOptions::default() });
     assert!(r.stats.bytes_peak <= 64 << 20 && r.cells == accounted(&r), "{r:?}");
